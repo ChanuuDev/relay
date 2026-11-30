@@ -2822,8 +2822,20 @@ form.files-path { flex: 1; min-width: 0; }
 }
 
 /* ── 메모 의미 검색: 검색 결과 아래의 관련 메모, 그래프 「발견」의 의미 색인 줄 ── */
-.notes-related { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
-.notes-related h3 { display: flex; align-items: center; gap: 6px; margin: 0 10px 4px; font-size: var(--fs-10); font-weight: 600; letter-spacing: 0; color: var(--muted-foreground); }
+/* 아래 칸은 제목을 붙박아 두고 목록만 굴린다. 높이는 내용만큼이고(끌어서 정했으면 그 높이, 인라인 height), 자리가 모자라면 위 목록의 최소 높이를 남기고 줄어든다.
+   글자로 찾은 결과가 없어 혼자일 때([data-fill])는 남는 자리를 다 쓴다. */
+.notes-related { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; padding-top: 8px; }
+.notes-related[data-fill] { flex: 1 1 0; margin-top: 6px; border-top: 1px solid var(--border); }
+.notes-related > .notes-results { flex: 1 1 auto; }
+/* 검색 결과와 아래 칸 사이 경계: 1px 머리카락 선이고 위아래 5px까지 잡히며, 올리거나 끌면 파란 막대가 뜬다(가로 경계 .split-handle과 같은 모양). */
+.notes-related-handle { position: relative; z-index: 2; flex: 0 0 1px; background: var(--border); cursor: row-resize; touch-action: none; user-select: none; outline: none; }
+.notes-related-handle::after { content: ""; position: absolute; inset: -5px 0; }
+.notes-related-handle::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 3px; border-radius: 2px; transform: translateY(-50%);
+  background: var(--primary); opacity: 0; transition: opacity .15s ease-out .08s; pointer-events: none; }
+.notes-related-handle:is(:hover, :focus-visible, [data-dragging])::before { opacity: .85; }
+.notes-related-handle[data-dragging]::before { transition-delay: 0s; }
+@media (pointer: coarse) { .notes-related-handle::after { inset: -10px 0; } }
+.notes-related h3 { flex-shrink: 0; display: flex; align-items: center; gap: 6px; margin: 0 10px 4px; font-size: var(--fs-10); font-weight: 600; letter-spacing: 0; color: var(--muted-foreground); }
 .notes-related h3 svg { width: 12px; height: 12px; color: var(--notes-accent, var(--primary)); }
 .notes-result[data-related] { align-items: flex-start; }
 .notes-result[data-related] .tree-icon { margin-top: 2px; }

@@ -26,20 +26,20 @@ const bun = existsSync(bundled) ? bundled : "bun";
 const fake = path.join(root, "tests", "support", "fake-embedder.ts");
 
 /** 임베딩 서버를 띄우고, 메모와 임베딩 설정을 저장소에 넣은 뒤 Relay 서버를 다시 띄운다. 색인 워커가 모든 메모를 색인할 때까지 기다린다. */
-async function indexed() {
+async function indexed(items = NOTES) {
   const port = await freePort();
   embedder = spawn(bun, [fake, String(port)], { cwd: root, stdio: "ignore", windowsHide: true });
   await expect.poll(async () => { try { return (await fetch(`http://127.0.0.1:${port}/calls`, { signal: AbortSignal.timeout(500) })).ok; } catch { return false; } }, { timeout: 15000 }).toBe(true);
   await stop();
   const file = path.join(env.dir, "notes.json");
-  writeFileSync(file, JSON.stringify({ format: "relay-notes", schemaVersion: 1, items: NOTES }));
+  writeFileSync(file, JSON.stringify({ format: "relay-notes", schemaVersion: 1, items }));
   cli(["notes", "import", file]);
   // 자가 진단을 거쳐 설정을 저장한다(뜻을 담는 서버인지 확인한다).
   expect(cli(["embed", "setup", "--url", `http://127.0.0.1:${port}`, "--model", "fake-embed", "--dimensions", "16"])).toMatchObject({ saved: true, diagnosis: { ok: true } });
   await launch();
   // relay web이 뜨면 색인 워커가 스스로 돈다.
   await expect.poll(async () => (await (await fetch(`${env.url}/api/v1/notes/index-status`)).json() as { summary: { ready: number; total: number } }).summary, { timeout: 30000 })
-    .toEqual({ total: NOTES.length, ready: NOTES.length, pending: 0, failed: 0 });
+    .toEqual({ total: items.length, ready: items.length, pending: 0, failed: 0 });
 }
 
 test("의미 검색: 낱말이 달라도 뜻이 가까운 메모를 검색 결과 아래에 보이고, 그래프는 뜻이 가까운 메모를 잇고 「관련 없음」으로 물릴 수 있다", async ({ page }) => {
@@ -140,4 +140,124 @@ test("쉬다 꺼진 임베딩 서버: 처음에는 낱말로 답하고, 서버�
     await expect(related.locator(".notes-result", { hasText: "증분 동기화 설계" }).locator(".notes-result-snippet")).toContainText("밀린 변경을 다시 받아");
     await expect(notes.locator(".notes-related-note")).toHaveCount(0);
   } finally { await fetch(`http://127.0.0.1:${port}/exit`, { signal: AbortSignal.timeout(2000) }).catch(() => {}); }
+});
+
+test("뜻이 가까운 메모 칸은 경계를 위아래로 끌어 높이를 바꾸고, 다시 찾거나 다시 열어도 남으며, 두 번 누르면 내용에 맞춘다", async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+  // 「sync」가 글자 그대로 든 메모 둘(위 목록)과, 낱말은 다르고 뜻만 가까운 메모 여섯(아래 칸).
+  await indexed([
+    note("l-1", "sync 점검표", "아침마다 sync 상태를 본다.", 1),
+    note("l-2", "sync 로그 보는 법", "sync 로그는 날짜별로 쌓인다.", 2),
+    ...Array.from({ length: 6 }, (_unused, at) => note(`r-${at + 1}`, `동기화 기록 ${at + 1}`, `밀린 갱신을 다시 받아 재처리한 ${at + 1}번째 기록이다.`, 10 + at)),
+    note("n-cook", "김치찌개", "두부를 넣고 끓인다.", 30),
+  ]);
+  await ready(page);
+  const notes = page.locator(win("notes"));
+  const search = notes.locator("#notes-search");
+  const results = notes.getByRole("list", { name: "검색 결과" });
+  const related = notes.getByRole("region", { name: "관련 메모" });
+  const handle = notes.getByRole("separator", { name: "뜻이 가까운 메모 높이 조절" });
+  const footer = notes.locator(".notes-footer");
+  const open = async () => {
+    await page.locator(dock("메모")).click();
+    await expect(notes.locator(".notes-tree")).toContainText("동기화 기록 1");
+    if (await notes.getAttribute("data-maximized") === null) await notes.locator(".titlebar").dblclick({ position: { x: 200, y: 20 } });
+    await expect(notes).toHaveAttribute("data-maximized", "");
+    await search.fill("sync");
+    await expect(related.locator(".notes-result")).toHaveCount(6);
+  };
+  const height = async (locator: typeof related) => Math.round((await locator.boundingBox())!.height);
+  // 픽셀 반올림 차이는 1px까지 같은 높이로 본다.
+  const near = (locator: typeof related, value: number) => expect.poll(async () => Math.abs((await height(locator)) - value) <= 1).toBe(true);
+  const drag = async (by: number) => {
+    const edge = (await handle.boundingBox())!;
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2 + by, { steps: 6 });
+    await page.mouse.up();
+  };
+  const inline = () => related.evaluate((element) => (element as HTMLElement).style.height);
+  await open();
+
+  // 끌기 전: 아래 칸은 내용만큼만 차지하고(굴릴 것이 없다) 위 목록이 남는 자리를 쓴다. 아래 칸의 끝은 바닥 줄에 닿는다.
+  await expect(results.locator(".notes-result")).toHaveCount(2);
+  await expect(handle).toHaveAttribute("aria-valuetext", "내용에 맞춤");
+  await expect(handle).toHaveAttribute("aria-controls", "notes-related");
+  expect(await inline()).toBe("");
+  const fitted = await height(related);
+  const scroller = related.locator(".notes-results");
+  expect(await scroller.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+  const area = fitted + await height(results);
+  const bottom = async () => { const box = (await related.boundingBox())!; return Math.round(box.y + box.height - (await footer.boundingBox())!.y); };
+  expect(Math.abs(await bottom())).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: test.info().outputPath("related-fit.png") });
+
+  // 경계를 아래로 끌면 아래 칸이 그만큼 줄고 위 목록이 늘며, 아래 칸은 제목을 둔 채 목록만 굴린다.
+  await drag(160);
+  await near(related, fitted - 160);
+  await near(results, area - fitted + 160);
+  expect(await inline()).toBe(`${fitted - 160}px`);
+  await expect(handle).toHaveAttribute("aria-valuenow", String(fitted - 160));
+  await expect(handle).toHaveAttribute("aria-valuetext", `${fitted - 160}px`);
+  expect(await scroller.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(100);
+  await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await expect(related.locator("h3")).toBeInViewport({ ratio: 1 });
+  await expect(related.locator(".notes-result").last()).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: test.info().outputPath("related-small.png") });
+  // 위로 끌면 내용보다 넓게도 늘어난다(경계가 포인터를 따라온다).
+  await drag(-260);
+  await near(related, fitted + 100);
+  await near(results, area - fitted - 100);
+  await page.screenshot({ path: test.info().outputPath("related-large.png") });
+
+  // 다시 찾아도, 페이지를 다시 열어도 정한 높이가 남는다.
+  await search.fill("");
+  await expect(related).toHaveCount(0);
+  await search.fill("sync");
+  await near(related, fitted + 100);
+  await page.reload();
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+  await open();
+  await near(related, fitted + 100);
+
+  // 키보드: 위·아래 화살표로 24px씩, End는 위 목록이 두 줄(104px)을 지키는 데까지, Home은 제목과 한 줄(80px)까지.
+  await handle.focus();
+  await page.keyboard.press("ArrowUp");
+  await near(related, fitted + 124);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await near(related, fitted + 76);
+  await page.keyboard.press("End");
+  await near(results, 104);
+  await page.keyboard.press("Home");
+  await near(related, 80);
+  // 끌어도 그 끝을 넘지 않는다.
+  await drag(300);
+  await near(related, 80);
+  await drag(-2000);
+  await near(results, 104);
+  await expect(footer).toBeInViewport({ ratio: 1 });
+
+  // 두 번 누르면 내용에 맞춘 높이로 돌아가고, 기억한 높이도 지운다. Enter도 같다.
+  await handle.dblclick();
+  await near(related, fitted);
+  expect(await inline()).toBe("");
+  await expect(handle).toHaveAttribute("aria-valuetext", "내용에 맞춤");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("relay-split-v1") ?? "{}")["notes-related"])).toBeUndefined();
+  await drag(-40);
+  await near(related, fitted + 40);
+  await handle.focus();
+  await page.keyboard.press("Enter");
+  await near(related, fitted);
+
+  // 글자로 찾은 결과가 없으면 경계 없이 아래 칸이 목록 자리를 다 쓴다(정한 높이와 무관하게).
+  await drag(160);
+  await near(related, fitted - 160);
+  await search.fill("밀린 변경 wake");
+  await expect(related.locator(".notes-result").first()).toBeVisible();
+  await expect(results).toHaveCount(0);
+  await expect(handle).toHaveCount(0);
+  await near(related, area - 6);
+  expect(Math.abs(await bottom())).toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
 });

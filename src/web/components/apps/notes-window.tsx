@@ -1,4 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ClipboardEvent, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent,
+  type RefObject,
+} from "react";
 import {
   ChevronLeft, ChevronRight, Copy, Crosshair, Ellipsis, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, ListChevronsDownUp, Search, SquareArrowOutUpRight, SquarePen, Trash, TriangleAlert, Upload,
   Waypoints, X, Sparkles,
@@ -10,7 +13,7 @@ import { WindowTitleBar } from "../desktop/window-title-bar";
 import { AppIcon } from "../desktop/app-icons";
 import { DesktopMenu, type MenuEntry } from "../desktop/menu";
 import { NoteDocument } from "./note-editor";
-import { SplitView } from "../desktop/split-view";
+import { SplitView, saveSize, savedSize } from "../desktop/split-view";
 import {
   childMap, exportNotes, importNotes, isWithin, labelOf, memoReference, noteCounts, pathOf, previewOf, search, targetFolder, useNotes, visibleRows,
   type Folder, type Item, type Items, type Note, type NotesStatus, type NotesSync, type Row,
@@ -34,6 +37,8 @@ const timeOnly = new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-
 /** 카드에는 오늘이면 시각만, 아니면 날짜만 보인다. */
 const cardDate = (time: number) => (new Date(time).toDateString() === new Date().toDateString() ? timeOnly : shortDate).format(time);
 
+/** 검색 결과 아래 「뜻이 가까운 메모」 칸: 높이를 기억하는 이름, 칸과 위 목록이 지키는 가장 작은 높이, 화살표 키 한 번에 옮기는 높이. */
+const RELATED_SIZE = "notes-related", RELATED_ID = "notes-related", RELATED_MIN = 80, RESULTS_MIN = 104, RELATED_STEP = 24;
 const rowId = (id: string) => `notes-row-${id}`;
 const tabId = (id: string) => `notes-tab-${id}`;
 const focusRow = (id: string | null) => {
@@ -787,9 +792,14 @@ function SearchResults({ items, query, selected, onOpen }: { items: Items; query
   const { result, loading } = useNoteSearch(query);
   const found = useMemo(() => new Set(results.map((item) => item.id)), [results]);
   const related = (result?.items ?? []).filter((item) => !found.has(item.noteId) && items[item.noteId]?.kind === "note");
+  const heading = result?.searchMode === "hybrid" || result?.searchMode === "semantic" ? "뜻이 가까운 메모" : "관련 메모";
+  // 두 목록이 함께 있으면 그 사이 경계를 위아래로 끌어 아래 칸의 높이를 바꾼다. 끌기 전(null)에는 아래 칸이 내용만큼만 차지한다.
+  const split = results.length > 0 && related.length > 0;
+  const [height, setHeight] = useState<number | null>(() => savedSize(RELATED_SIZE) ?? null);
+  const list = useRef<HTMLUListElement>(null), pane = useRef<HTMLElement>(null);
   return <>
     {results.length > 0
-      ? <ul className="notes-results" aria-label="검색 결과">
+      ? <ul ref={list} className="notes-results" aria-label="검색 결과" style={split ? { minHeight: RESULTS_MIN } : undefined}>
         {results.map((item) => {
           const path = pathOf(items, item.parentId).map((folder) => folder.name).join(" › ");
           return <li key={item.id}>
@@ -801,8 +811,10 @@ function SearchResults({ items, query, selected, onOpen }: { items: Items; query
         })}
       </ul>
       : !related.length && !loading && <div className="notes-tree-empty" role="status">‘{query.trim()}’와 일치하는 메모가 없습니다.</div>}
-    {related.length > 0 && <section className="notes-related" aria-label="관련 메모">
-      <h3><Sparkles aria-hidden="true" />{result!.searchMode === "hybrid" || result!.searchMode === "semantic" ? "뜻이 가까운 메모" : "관련 메모"}</h3>
+    {split && <RelatedHandle label={heading} list={list} pane={pane} height={height} onResize={setHeight} />}
+    {related.length > 0 && <section ref={pane} id={RELATED_ID} className="notes-related" aria-label="관련 메모" data-fill={split ? undefined : ""}
+      style={split ? { minHeight: RELATED_MIN, ...(height === null ? {} : { height }) } : undefined}>
+      <h3><Sparkles aria-hidden="true" />{heading}</h3>
       <ul className="notes-results">
         {related.map((item) => <li key={item.noteId}>
           <button type="button" className="notes-result" data-related="" aria-current={item.noteId === selected || undefined} onClick={() => onOpen(item.noteId)}>
@@ -818,6 +830,68 @@ function SearchResults({ items, query, selected, onOpen }: { items: Items; query
     </section>}
     {result?.searchMode === "lexical_fallback" && result.fallbackReason !== "no_index" && <p className="notes-related-note" role="status">{FALLBACK_TEXT[result.fallbackReason ?? ""] ?? "낱말로만 찾았습니다."}</p>}
   </>;
+}
+
+/** 검색 결과(위)와 「뜻이 가까운 메모」(아래) 사이의 경계. 위아래로 끌어 아래 칸의 높이를 바꾼다(가로 경계 SplitView와 같은 모양, 같은 곳에 기억).
+ *  끌기 전에는 아래 칸이 내용만큼만 차지하고, 끈 뒤에는 정한 높이를 지킨다. 두 번 누르거나 Enter를 누르면 다시 내용에 맞춘다.
+ *  위 목록은 RESULTS_MIN, 아래 칸은 RELATED_MIN 아래로 줄지 않는다. 창이 작아져 정한 높이가 들어가지 않으면 CSS(flex)가 줄여 보이고 기억한 값은 그대로 둔다. */
+function RelatedHandle({ label, list, pane, height, onResize }: {
+  label: string; list: RefObject<HTMLUListElement | null>; pane: RefObject<HTMLElement | null>; height: number | null; onResize: (height: number | null) => void;
+}) {
+  const [shown, setShown] = useState({ now: RELATED_MIN, max: RELATED_MIN });
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ y: number; height: number; max: number; last: number | null } | null>(null);
+  /** 지금 보이는 높이와, 위 목록이 RESULTS_MIN을 지키는 한에서 가장 큰 높이. */
+  const measure = () => {
+    const now = pane.current?.offsetHeight ?? RELATED_MIN;
+    return { now, max: Math.max(RELATED_MIN, now + (list.current?.offsetHeight ?? RESULTS_MIN) - RESULTS_MIN) };
+  };
+  const within = (value: number, max: number) => Math.round(Math.min(max, Math.max(RELATED_MIN, value)));
+  const fit = () => { onResize(null); saveSize(RELATED_SIZE, null); };
+  // 보조 기술에 알릴 값(지금 높이·가장 큰 높이)은 두 목록의 크기가 바뀔 때마다 다시 잰다.
+  useLayoutEffect(() => {
+    const update = () => { const next = measure(); setShown((before) => (before.now === next.now && before.max === next.max ? before : next)); };
+    const observer = new ResizeObserver(update);
+    for (const element of [pane.current, list.current]) if (element) observer.observe(element);
+    update();
+    return () => observer.disconnect();
+  }, []);
+  const end = () => {
+    const from = drag.current;
+    if (!from) return;
+    drag.current = null;
+    setDragging(false);
+    if (from.last !== null) saveSize(RELATED_SIZE, from.last);
+  };
+  return <div className="notes-related-handle" role="separator" tabIndex={0} aria-orientation="horizontal" aria-controls={RELATED_ID} aria-label={`${label} 높이 조절`}
+    aria-valuemin={RELATED_MIN} aria-valuemax={shown.max} aria-valuenow={shown.now} aria-valuetext={height === null ? "내용에 맞춤" : `${shown.now}px`}
+    title="끌어서 높이 조절 · 두 번 눌러 내용에 맞춤" data-dragging={dragging ? "" : undefined}
+    onPointerDown={(event) => {
+      if (event.button !== 0) return;
+      const { now, max } = measure();
+      drag.current = { y: event.clientY, height: now, max, last: null };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setDragging(true);
+    }}
+    onPointerMove={(event) => {
+      const from = drag.current;
+      if (!from) return;
+      const moved = from.y - event.clientY;
+      // 눌렀다 떼기만 한 것(두 번 누르기 포함)은 높이를 정하지 않는다.
+      if (from.last === null && Math.abs(moved) < 2) return;
+      from.last = within(from.height + moved, from.max);
+      onResize(from.last);
+    }}
+    onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} onDoubleClick={fit}
+    onKeyDown={(event) => {
+      const { now, max } = measure();
+      const next = event.key === "ArrowUp" ? now + RELATED_STEP : event.key === "ArrowDown" ? now - RELATED_STEP : event.key === "Home" ? RELATED_MIN : event.key === "End" ? max : null;
+      if (next === null && event.key !== "Enter") return;
+      event.preventDefault(); event.stopPropagation();
+      if (next === null) { fit(); return; }
+      const value = within(next, max);
+      onResize(value); saveSize(RELATED_SIZE, value);
+    }} />;
 }
 
 /** 위치(폴더 경로) 표시. 누르면 그 폴더로 간다. */

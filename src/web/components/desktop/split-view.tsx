@@ -17,6 +17,17 @@ function saveWidth(name: string, width: number) {
   try { localStorage.setItem(STORE_KEY, JSON.stringify({ ...loadWidths(), [name]: width })); }
   catch { /* 저장 공간이 없어도 끌기는 동작한다. */ }
 }
+/** 끌어서 정한 칸 크기(px)를 같은 자리에 기억한다. SplitView가 아닌 경계(메모 검색의 「뜻이 가까운 메모」 칸 높이)가 쓴다. 기억한 값이 없으면 undefined. */
+export function savedSize(name: string): number | undefined {
+  const value = loadWidths()[name];
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+/** 크기를 기억한다. null이면 지워서 기본(내용에 맞춤)으로 돌아간다. */
+export function saveSize(name: string, size: number | null) {
+  if (size !== null) { saveWidth(name, Math.round(size)); return; }
+  try { const sizes = loadWidths(); delete sizes[name]; localStorage.setItem(STORE_KEY, JSON.stringify(sizes)); }
+  catch { /* 지우지 못해도 화면은 기본으로 돌아간다. */ }
+}
 
 /** 곁 패널(목록·트리·미리 보기)과 내용 사이 경계를 끌어 곁 패널 폭을 바꾼다(shadcn Resizable). 곁 패널은 기본으로 왼쪽이고 position="end"면 오른쪽이다.
  *  폭은 창마다 px로 기억하고, 창 크기를 바꿔도 곁 패널 폭은 그대로 둔다. 경계를 두 번 누르면 기본 폭으로 돌아간다.
