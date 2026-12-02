@@ -105,6 +105,7 @@ interface BlueprintState {
   removeBlueprint: (id: string) => void;
 
   addNode: (bpId: string, type: BlueprintNodeType, options?: { x?: number; y?: number; data?: Record<string, unknown>; autoWireToOutput?: boolean }) => string | null;
+  insertNodeOnEdge: (bpId: string, edgeId: string, type: BlueprintNodeType, data?: Record<string, unknown>) => string | null;
   moveNode: (bpId: string, nodeId: string, x: number, y: number, recordUndo?: boolean) => void;
   snapshotUndo: (bpId: string) => void;
   updateNodeData: (bpId: string, nodeId: string, patch: Record<string, unknown>) => void;
@@ -356,18 +357,57 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
     const existingCount = bp.graph.nodes.filter((n) => n.type !== "output").length;
     const x = options.x ?? Math.max(40, (output?.x ?? 620) - 420 + (existingCount % 2) * 32);
     const y = options.y ?? 60 + existingCount * 116;
-    const node = makeNode(type, Math.round(x), Math.round(y), options.data ?? {});
+    const promptCount = bp.graph.nodes.filter((n) => n.type === "prompt").length;
+    const defaultData = type === "prompt" && promptCount > 0 && !options.data?.title
+      ? { title: "중간 지시문", ...(options.data ?? {}) }
+      : (options.data ?? {});
+    const node = makeNode(type, Math.round(x), Math.round(y), defaultData);
     mutateGraph(bpId, (graph) => {
       const nextNodes = [...graph.nodes, node];
       const nextEdges = [...graph.edges];
       if (options.autoWireToOutput && output) {
         const outPort = NODE_PORTS[type].outputs[0];
-        const targetPort = type === "prompt" ? "directive" : "context";
+        const targetPort = type === "prompt" ? "directive" : type === "session" ? "sessions" : "context";
         if (outPort && canConnect(nextNodes, nextEdges, node.id, outPort.id, output.id, targetPort).ok) {
           const order = nextEdges.filter((e) => e.target === output.id && e.targetPort === targetPort).length;
           nextEdges.push({ id: newId("e"), source: node.id, sourcePort: outPort.id, target: output.id, targetPort, order });
         }
       }
+      return { ...graph, nodes: nextNodes, edges: nextEdges };
+    });
+    set({ selectedNodeId: node.id, selectedEdgeId: null, inspectorTab: "node" });
+    return node.id;
+  },
+
+  insertNodeOnEdge: (bpId, edgeId, type, data = {}) => {
+    const bp = get().blueprints[bpId];
+    if (!bp || type === "output") return null;
+    const edge = bp.graph.edges.find((e) => e.id === edgeId);
+    if (!edge) return null;
+    const src = bp.graph.nodes.find((n) => n.id === edge.source);
+    const dst = bp.graph.nodes.find((n) => n.id === edge.target);
+    if (!src || !dst) return null;
+    const midX = Math.round((src.x + dst.x) / 2);
+    const midY = Math.round((src.y + dst.y) / 2);
+    const promptData = type === "prompt" && !data.title ? { title: "중간 지시문", ...data } : data;
+    const node = makeNode(type, midX, midY, promptData);
+    const inPort = NODE_PORTS[type].inputs[0]?.id;
+    const outPort = NODE_PORTS[type].outputs[0]?.id;
+    if (!inPort || !outPort) return null;
+    mutateGraph(bpId, (graph) => {
+      // 가운데 끼운 노드가 겹치지 않도록 도착 노드가 가까우면 오른쪽으로 살짝 밀어 준다.
+      const shiftDst = dst.x - src.x < 560;
+      const placedX = shiftDst ? src.x + 310 : midX;
+      const inserted: BlueprintNode = { ...node, x: placedX, y: midY };
+      const nextNodes = [
+        ...graph.nodes.map((n) => (shiftDst && n.id === dst.id ? { ...n, x: placedX + 310 } : n)),
+        inserted,
+      ];
+      const nextEdges: BlueprintEdge[] = [
+        ...graph.edges.filter((e) => e.id !== edgeId),
+        { id: newId("e"), source: edge.source, sourcePort: edge.sourcePort, target: inserted.id, targetPort: inPort, order: 0 },
+        { id: newId("e"), source: inserted.id, sourcePort: outPort, target: edge.target, targetPort: edge.targetPort, order: edge.order, ...(edge.label ? { label: edge.label } : {}) },
+      ];
       return { ...graph, nodes: nextNodes, edges: nextEdges };
     });
     set({ selectedNodeId: node.id, selectedEdgeId: null, inspectorTab: "node" });

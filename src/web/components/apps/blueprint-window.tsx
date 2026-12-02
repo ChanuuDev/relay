@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  AlertTriangle, ArrowDown, ArrowUp, Bot, Check, CheckCircle2, ClipboardCopy, Code2, FileText,
-  Folder as FolderIcon, LayoutGrid, Link2, Plus, RefreshCw, Search, Send, Sparkles,
-  Trash2, Undo2, Unlink,
+  AlertTriangle, ArrowDown, ArrowUp, Bot, Check, CheckCircle2, ChevronRight, ClipboardCopy, Code2, FileText,
+  Folder as FolderIcon, FolderOpen, LayoutGrid, Link2, ListChevronsDownUp, Plus, RefreshCw, Search, Send, Sparkles,
+  Trash2, Undo2, Unlink, X,
 } from "lucide-react";
 import {
   blueprintCommand, blueprintLabel, blueprintReference, BOT_STATUS_LABELS, compileBlueprint,
@@ -14,11 +14,13 @@ import {
 } from "@relay/core";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
+import { SplitView } from "../desktop/split-view";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
 import { Textarea } from "../ui/textarea";
 import { useDesktop } from "../../lib/desktop-store";
-import { labelOf, useNotes, type Folder, type Item, type Items, type Note } from "../../lib/notes";
+import { childMap, labelOf, noteCounts, pathOf, search as searchNotes, useNotes, visibleRows, type Folder, type Item, type Items, type Note } from "../../lib/notes";
 import { resource, type BriefSession, type ListData } from "../../lib/queries";
 import { NODE_META, PALETTE_NODES, useBlueprints } from "../../lib/blueprint";
 import { BlueprintCanvas } from "./blueprint-canvas";
@@ -69,6 +71,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
   const sessionsQuery = useQuery(resource<ListData<Session>>("/api/v1/sessions?limit=80", isOpen));
 
   const [memoSearch, setMemoSearch] = useState("");
+  const [treeExpanded, setTreeExpanded] = useState<Record<string, true>>({});
   const [deliveryStyle, setDeliveryStyle] = useState<DeliveryStyle>("hybrid");
   const [orcaChatMode, setOrcaChatMode] = useState<string>("new");
   const [orcaKind, setOrcaKind] = useState<"handoff" | "question">("handoff");
@@ -131,16 +134,34 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
     setOrcaChatMode("new");
   }, [selectedBotId]);
 
-  const filteredMemos = useMemo(() => {
-    const q = memoSearch.trim().toLowerCase();
-    const all = [...foldersList, ...notesList];
-    if (!q) return all.slice(0, 40);
-    return all.filter((item) => {
-      const label = labelOf(item).toLowerCase();
-      const body = item.kind === "note" ? item.body.toLowerCase() : "";
-      return label.includes(q) || body.includes(q);
-    }).slice(0, 40);
-  }, [foldersList, notesList, memoSearch]);
+  const memoTree = useMemo(() => {
+    const map = childMap(items);
+    return { map, counts: noteCounts(items, map) };
+  }, [items]);
+
+  const memoHits = useMemo(
+    () => (memoSearch.trim() ? searchNotes(items, memoSearch) : []),
+    [items, memoSearch],
+  );
+
+  const toggleTreeFolder = (id: string, open?: boolean) => {
+    setTreeExpanded((cur) => {
+      const nextOpen = open ?? !cur[id];
+      if (Boolean(cur[id]) === nextOpen) return cur;
+      const next = { ...cur };
+      if (nextOpen) next[id] = true; else delete next[id];
+      return next;
+    });
+  };
+  const collapseAllTree = () => setTreeExpanded({});
+  const addSidebarItem = (item: Item) => {
+    if (!active) return;
+    if (item.kind === "note") {
+      addNode(active.id, "note", { data: { noteId: item.id, mode: "full" }, autoWireToOutput: true });
+    } else {
+      addNode(active.id, "folder", { data: { sourceKind: "folder", target: item.id, recursive: true, sortBy: "updated", maxNotes: 15 }, autoWireToOutput: true });
+    }
+  };
 
   const botItems = bots?.items ?? [];
   const adapterLabels = useMemo(() => new Map((bots?.adapters ?? []).map((a) => [a.id, a.label])), [bots?.adapters]);
@@ -287,157 +308,180 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
       {view === "bots" ? (
         <BlueprintBotsView />
       ) : (
-        <div className="bp-workspace">
-          {/* ── 좌측 팔레트 ────────────────────────────── */}
-          <aside className="bp-sidebar material-chrome" aria-label="설계도 및 노드 팔레트">
-            <section className="bp-side-block">
-              <div className="bp-side-head">
-                <h3>설계도 ({blueprints.length})</h3>
-                <Button type="button" variant="ghost" size="icon-xs" aria-label="새 설계도 만들기" title="새 설계도 만들기" onClick={() => createBlueprint()}>
-                  <Plus aria-hidden="true" />
-                </Button>
-              </div>
-              <div className="bp-bp-list" role="listbox" aria-label="블루프린트 목록">
-                {blueprints.map((bp) => {
-                  const selected = bp.id === active?.id;
-                  return (
-                    <div
-                      key={bp.id}
-                      role="option"
-                      aria-selected={selected}
-                      className="bp-bp-row"
-                      data-selected={selected ? "" : undefined}
-                      onClick={() => selectBlueprint(bp.id)}
-                    >
-                      <div className="bp-bp-row-main">
-                        <span className="bp-bp-row-title">{blueprintLabel(bp)}</span>
-                        <span className="bp-bp-row-sub">노드 {bp.graph.nodes.length} · 선 {bp.graph.edges.length}{bp.slug ? ` · ${bp.slug}` : ""}</span>
-                      </div>
-                      <button
-                        type="button"
-                        className="bp-row-del"
-                        aria-label={`${blueprintLabel(bp)} 삭제`}
-                        title="설계도 삭제"
-                        onClick={(e) => { e.stopPropagation(); removeBlueprint(bp.id); }}
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </button>
-                    </div>
-                  );
-                })}
-                {!blueprints.length && (
-                  <div className="bp-side-empty">
-                    <p>설계도가 없습니다.</p>
-                    <Button type="button" size="xs" onClick={() => createBlueprint()}>첫 설계도 만들기</Button>
-                  </div>
-                )}
-              </div>
-            </section>
-
-            {active && (
-              <>
-                <section className="bp-side-block">
-                  <div className="bp-side-head">
-                    <h3>노드 추가</h3>
-                    <span className="bp-muted">클릭·드래그</span>
-                  </div>
-                  <div className="bp-palette-grid">
-                    {PALETTE_NODES.map((type) => {
-                      const meta = NODE_META[type];
-                      return (
-                        <button
-                          key={type}
-                          type="button"
-                          className="bp-palette-btn"
-                          style={{ ["--node-accent" as string]: meta.color }}
-                          title={meta.hint}
-                          draggable
-                          onDragStart={(e) => startDragPayload(e, { kind: "node", type })}
-                          onClick={() => addNode(active.id, type, { autoWireToOutput: type === "note" || type === "folder" || type === "session" || type === "prompt" || type === "query" })}
-                        >
-                          <span className="bp-palette-dot" />
-                          <span>{meta.short}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-
-                <section className="bp-side-block bp-side-memos">
-                  <div className="bp-side-head">
-                    <h3>메모 · 폴더 ({notesList.length})</h3>
-                  </div>
-                  <div className="bp-search-wrap bp-search-compact">
-                    <Search aria-hidden="true" />
-                    <Input value={memoSearch} onChange={(e) => setMemoSearch(e.target.value)} placeholder="메모·폴더 검색 후 끌어 놓기" aria-label="캔버스에 넣을 메모 검색" />
-                  </div>
-                  <div className="bp-memo-list">
-                    {filteredMemos.map((item) => (
-                      <div
-                        key={item.id}
-                        className="bp-memo-chip"
-                        draggable
-                        onDragStart={(e) => startDragPayload(e, { kind: item.kind, id: item.id })}
-                      >
-                        <span className="bp-memo-icon">
-                          {item.kind === "folder" ? <FolderIcon aria-hidden="true" /> : <FileText aria-hidden="true" />}
-                        </span>
-                        <span className="bp-memo-name" title={labelOf(item)}>{labelOf(item)}</span>
-                        <button
-                          type="button"
-                          className="bp-memo-add"
-                          aria-label={`${labelOf(item)} 노드로 추가`}
-                          title="캔버스에 노드 추가 및 출력 연결"
-                          onClick={() => {
-                            if (item.kind === "note") {
-                              addNode(active.id, "note", { data: { noteId: item.id, mode: "full" }, autoWireToOutput: true });
-                            } else {
-                              addNode(active.id, "folder", { data: { sourceKind: "folder", target: item.id, recursive: true, sortBy: "updated", maxNotes: 15 }, autoWireToOutput: true });
-                            }
-                          }}
-                        >
-                          <Plus aria-hidden="true" />
-                        </button>
-                      </div>
-                    ))}
-                    {!filteredMemos.length && <p className="bp-muted bp-pad-sm">표시할 메모가 없습니다.</p>}
-                  </div>
-                </section>
-              </>
-            )}
-          </aside>
-
-          {/* ── 중앙 노드 캔버스 ───────────────────────── */}
-          <section className="bp-center">
-            {active && compiled ? (
-              <BlueprintCanvas
-                key={active.id}
-                blueprint={active}
-                items={items}
-                sessions={sessionMap}
-                compiled={compiled}
-                onOpenNote={openNoteInNotes}
-              />
-            ) : (
-              <div className="bp-empty-canvas">
-                <Sparkles aria-hidden="true" />
-                <h2>Relay Blueprint</h2>
-                <p>흩어진 메모·폴더·작업 세션·지시문을 노드로 엮어 하나의 설계도로 만들고, 원하는 봇에게 전달하세요.</p>
-                <div className="bp-empty-actions">
-                  <Button type="button" size="sm" onClick={() => createBlueprint({ title: "새 작업 설계도" })}>
-                    <Plus aria-hidden="true" />새 블루프린트 만들기
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" onClick={() => { setView("bots"); void fetchBots(); }}>
-                    <Bot aria-hidden="true" />연결된 봇 목록 보기 ({botItems.length})
+        <SplitView
+          name="blueprint"
+          label="설계도·메모 목록"
+          className="bp-split"
+          defaultWidth={272}
+          minWidth={200}
+          maxWidth={560}
+          minMain={340}
+          side={
+            <aside className="bp-sidebar material-chrome" aria-label="설계도 및 노드 팔레트">
+              <section className="bp-side-block">
+                <div className="bp-side-head">
+                  <h3>설계도 ({blueprints.length})</h3>
+                  <Button type="button" variant="ghost" size="icon-xs" aria-label="새 설계도 만들기" title="새 설계도 만들기" onClick={() => createBlueprint()}>
+                    <Plus aria-hidden="true" />
                   </Button>
                 </div>
-              </div>
-            )}
-          </section>
+                <div className="bp-bp-list" role="listbox" aria-label="블루프린트 목록">
+                  {blueprints.map((bp) => {
+                    const selected = bp.id === active?.id;
+                    return (
+                      <div
+                        key={bp.id}
+                        role="option"
+                        aria-selected={selected}
+                        className="bp-bp-row"
+                        data-selected={selected ? "" : undefined}
+                        onClick={() => selectBlueprint(bp.id)}
+                      >
+                        <div className="bp-bp-row-main">
+                          <span className="bp-bp-row-title">{blueprintLabel(bp)}</span>
+                          <span className="bp-bp-row-sub">노드 {bp.graph.nodes.length} · 선 {bp.graph.edges.length}{bp.slug ? ` · ${bp.slug}` : ""}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="bp-row-del"
+                          aria-label={`${blueprintLabel(bp)} 삭제`}
+                          title="설계도 삭제"
+                          onClick={(e) => { e.stopPropagation(); removeBlueprint(bp.id); }}
+                        >
+                          <Trash2 aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {!blueprints.length && (
+                    <div className="bp-side-empty">
+                      <p>설계도가 없습니다.</p>
+                      <Button type="button" size="xs" onClick={() => createBlueprint()}>첫 설계도 만들기</Button>
+                    </div>
+                  )}
+                </div>
+              </section>
 
-          {/* ── 우측 인스펙터 ──────────────────────────── */}
-          {active && compiled && (
-            <aside className="bp-inspector material-chrome" aria-label="속성 및 봇 전달">
+              {active && (
+                <>
+                  <section className="bp-side-block">
+                    <div className="bp-side-head">
+                      <h3>노드 추가</h3>
+                      <span className="bp-muted">클릭·드래그</span>
+                    </div>
+                    <div className="bp-palette-grid">
+                      {PALETTE_NODES.map((type) => {
+                        const meta = NODE_META[type];
+                        return (
+                          <button
+                            key={type}
+                            type="button"
+                            className="bp-palette-btn"
+                            style={{ ["--node-accent" as string]: meta.color }}
+                            title={meta.hint}
+                            draggable
+                            onDragStart={(e) => startDragPayload(e, { kind: "node", type })}
+                            onClick={() => addNode(active.id, type, { autoWireToOutput: type === "note" || type === "folder" || type === "session" || type === "prompt" || type === "query" })}
+                          >
+                            <span className="bp-palette-dot" />
+                            <span>{meta.short}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  <section className="bp-side-block bp-side-memos">
+                    <div className="bp-side-head">
+                      <h3>메모 · 폴더 ({notesList.length})</h3>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="폴더 모두 접기"
+                        title="폴더 모두 접기"
+                        disabled={!Object.keys(treeExpanded).length || Boolean(memoSearch.trim())}
+                        onClick={collapseAllTree}
+                      >
+                        <ListChevronsDownUp aria-hidden="true" />
+                      </Button>
+                    </div>
+                    <div className="bp-tree-search">
+                      <InputGroup>
+                        <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
+                        <InputGroupInput
+                          value={memoSearch}
+                          onChange={(e) => setMemoSearch(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === "Escape" && memoSearch) { e.stopPropagation(); setMemoSearch(""); } }}
+                          placeholder="메모·폴더 검색 후 끌어 놓기"
+                          aria-label="캔버스에 넣을 메모 검색"
+                          autoComplete="off"
+                          spellCheck={false}
+                          maxLength={200}
+                        />
+                        {memoSearch && (
+                          <InputGroupAddon align="inline-end">
+                            <InputGroupButton size="icon-xs" aria-label="검색어 지우기" onClick={() => setMemoSearch("")}>
+                              <X aria-hidden="true" />
+                            </InputGroupButton>
+                          </InputGroupAddon>
+                        )}
+                      </InputGroup>
+                    </div>
+                    {memoSearch.trim() ? (
+                      <BlueprintMemoSearch
+                        items={items}
+                        hits={memoHits}
+                        onAdd={addSidebarItem}
+                        onDragItem={(e, item) => {
+                          startDragPayload(e, { kind: item.kind, id: item.id });
+                          e.dataTransfer.setData("text/plain", labelOf(item));
+                        }}
+                      />
+                    ) : (
+                      <BlueprintMemoTree
+                        items={items}
+                        map={memoTree.map}
+                        counts={memoTree.counts}
+                        expanded={treeExpanded}
+                        onToggle={toggleTreeFolder}
+                        onAdd={addSidebarItem}
+                        onDragItem={(e, item) => {
+                          startDragPayload(e, { kind: item.kind, id: item.id });
+                          e.dataTransfer.setData("text/plain", labelOf(item));
+                        }}
+                      />
+                    )}
+                  </section>
+                </>
+              )}
+            </aside>
+          }
+          main={
+            active && compiled ? (
+              <SplitView
+                name="blueprint-inspector"
+                label="속성·전달 패널"
+                position="end"
+                className="bp-split-inner"
+                defaultWidth={316}
+                minWidth={240}
+                maxWidth={520}
+                minMain={240}
+                main={
+                  <section className="bp-center">
+                    <BlueprintCanvas
+                      key={active.id}
+                      blueprint={active}
+                      items={items}
+                      sessions={sessionMap}
+                      compiled={compiled}
+                      onOpenNote={openNoteInNotes}
+                    />
+                  </section>
+                }
+                side={
+                  <aside className="bp-inspector material-chrome" aria-label="속성 및 봇 전달">
               <div className="bp-insp-tabs" role="tablist">
                 <button
                   type="button"
@@ -677,11 +721,200 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                   </div>
                 )}
               </div>
-            </aside>
-          )}
-        </div>
+                  </aside>
+                }
+              />
+            ) : (
+              <section className="bp-center">
+                <div className="bp-empty-canvas">
+                  <Sparkles aria-hidden="true" />
+                  <h2>Relay Blueprint</h2>
+                  <p>흩어진 메모·폴더·작업 세션·지시문을 노드로 엮어 하나의 설계도로 만들고, 원하는 봇에게 전달하세요.</p>
+                  <div className="bp-empty-actions">
+                    <Button type="button" size="sm" onClick={() => createBlueprint({ title: "새 작업 설계도" })}>
+                      <Plus aria-hidden="true" />새 블루프린트 만들기
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => { setView("bots"); void fetchBots(); }}>
+                      <Bot aria-hidden="true" />연결된 봇 목록 보기 ({botItems.length})
+                    </Button>
+                  </div>
+                </div>
+              </section>
+            )
+          }
+        />
       )}
     </Window>
+  );
+}
+
+/** 메모 앱과 동일한 폴더·메모 계층 트리. 폴더를 펼쳐 개별 메모를 끌어다 놓거나, 폴더 자체를 통째로 끌어다 놓을 수 있다. */
+function BlueprintMemoTree({
+  items,
+  map,
+  counts,
+  expanded,
+  onToggle,
+  onAdd,
+  onDragItem,
+}: {
+  items: Items;
+  map: Map<string | null, Item[]>;
+  counts: Map<string, number>;
+  expanded: Record<string, true>;
+  onToggle: (id: string, open?: boolean) => void;
+  onAdd: (item: Item) => void;
+  onDragItem: (e: DragEvent, item: Item) => void;
+}) {
+  const rows = useMemo(() => visibleRows(items, expanded, map), [items, expanded, map]);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const treeRef = useRef<HTMLUListElement>(null);
+
+  const visible = new Set(rows.map((r) => r.item.id));
+  const tabbable = (focusedId && visible.has(focusedId) ? focusedId : rows[0]?.item.id) ?? null;
+
+  const focusRow = (id: string | undefined) => {
+    if (!id) return;
+    setFocusedId(id);
+    requestAnimationFrame(() => treeRef.current?.querySelector<HTMLElement>(`[data-bp-tree-id="${CSS.escape(id)}"]`)?.focus());
+  };
+
+  function onKeyDown(e: KeyboardEvent<HTMLUListElement>) {
+    const idx = rows.findIndex((r) => r.item.id === tabbable);
+    const row = rows[idx];
+    if (!row) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); focusRow(rows[Math.min(rows.length - 1, idx + 1)]?.item.id); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); focusRow(rows[Math.max(0, idx - 1)]?.item.id); }
+    else if (e.key === "ArrowRight" && row.item.kind === "folder") {
+      e.preventDefault();
+      if (row.hasChildren && !expanded[row.item.id]) onToggle(row.item.id, true);
+      else if (row.hasChildren) focusRow(rows[idx + 1]?.item.id);
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      if (row.item.kind === "folder" && expanded[row.item.id]) onToggle(row.item.id, false);
+      else if (row.item.parentId) focusRow(row.item.parentId);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (row.item.kind === "folder") onToggle(row.item.id);
+      else onAdd(row.item);
+    }
+  }
+
+  if (!rows.length) return <p className="bp-muted bp-pad-sm">표시할 메모나 폴더가 없습니다.</p>;
+
+  return (
+    <ul ref={treeRef} role="tree" aria-label="블루프린트 메모 트리" className="bp-memo-tree" onKeyDown={onKeyDown}>
+      {rows.map((row) => {
+        const { item, depth, hasChildren } = row;
+        const open = item.kind === "folder" && Boolean(expanded[item.id]);
+        const name = labelOf(item);
+        const count = item.kind === "folder" ? (counts.get(item.id) ?? 0) : 0;
+        return (
+          <li
+            key={item.id}
+            role="treeitem"
+            className="tree-item bp-tree-item"
+            data-bp-tree-id={item.id}
+            data-kind={item.kind}
+            aria-label={name}
+            aria-level={depth + 1}
+            aria-setsize={row.size}
+            aria-posinset={row.index + 1}
+            aria-expanded={item.kind === "folder" && hasChildren ? open : undefined}
+            tabIndex={item.id === tabbable ? 0 : -1}
+            draggable
+            onDragStart={(e) => onDragItem(e, item)}
+            onClick={() => {
+              setFocusedId(item.id);
+              if (item.kind === "folder") onToggle(item.id);
+            }}
+            onDoubleClick={() => {
+              if (item.kind === "note") onAdd(item);
+            }}
+            style={{ "--depth": depth } as CSSProperties}
+          >
+            <div className="tree-row bp-tree-row">
+              <span
+                className="tree-chevron"
+                aria-hidden="true"
+                data-hidden={item.kind === "folder" && hasChildren ? undefined : ""}
+                onClick={(e) => { e.stopPropagation(); if (hasChildren) onToggle(item.id); }}
+              >
+                <ChevronRight />
+              </span>
+              {item.kind === "folder"
+                ? (open ? <FolderOpen className="tree-icon" aria-hidden="true" /> : <FolderIcon className="tree-icon" aria-hidden="true" />)
+                : <FileText className="tree-icon" aria-hidden="true" />}
+              <span className="tree-label" title={name}>{name}</span>
+              {item.kind === "folder" && count > 0 && <span className="bp-tree-count" aria-hidden="true">{count}</span>}
+              <button
+                type="button"
+                className="bp-memo-add"
+                aria-label={`${name} 노드로 추가`}
+                title={item.kind === "folder" ? "폴더 전체를 노드로 추가 (드래그 가능)" : "이 메모를 노드로 추가 (드래그 가능)"}
+                onClick={(e) => { e.stopPropagation(); onAdd(item); }}
+              >
+                <Plus aria-hidden="true" />
+              </button>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** 검색어에 맞은 폴더·메모를 상위 경로와 함께 보여 주며, 그대로 캔버스에 끌어 놓거나 추가할 수 있다. */
+function BlueprintMemoSearch({
+  items,
+  hits,
+  onAdd,
+  onDragItem,
+}: {
+  items: Items;
+  hits: Item[];
+  onAdd: (item: Item) => void;
+  onDragItem: (e: DragEvent, item: Item) => void;
+}) {
+  if (!hits.length) return <p className="bp-muted bp-pad-sm">검색 결과가 없습니다.</p>;
+  const shown = hits.slice(0, 120);
+  return (
+    <div className="bp-search-results" role="list" aria-label="메모 검색 결과">
+      <div className="bp-search-meta">검색 결과 {hits.length}건 · 캔버스로 드래그하거나 + 클릭</div>
+      {shown.map((item) => {
+        const name = labelOf(item);
+        const crumb = pathOf(items, item.parentId).map((f) => f.name).join(" › ");
+        return (
+          <div
+            key={item.id}
+            role="listitem"
+            className="bp-search-row"
+            data-kind={item.kind}
+            draggable
+            onDragStart={(e) => onDragItem(e, item)}
+            onDoubleClick={() => onAdd(item)}
+          >
+            {item.kind === "folder"
+              ? <FolderIcon className="tree-icon" data-kind="folder" aria-hidden="true" />
+              : <FileText className="tree-icon" aria-hidden="true" />}
+            <div className="bp-search-row-text">
+              <span className="bp-search-row-title" title={name}>{name}</span>
+              {crumb && <span className="bp-search-row-path" title={crumb}>{crumb}</span>}
+            </div>
+            <button
+              type="button"
+              className="bp-memo-add"
+              aria-label={`${name} 노드로 추가`}
+              title={item.kind === "folder" ? "폴더 전체를 노드로 추가" : "이 메모를 노드로 추가"}
+              onClick={(e) => { e.stopPropagation(); onAdd(item); }}
+            >
+              <Plus aria-hidden="true" />
+            </button>
+          </div>
+        );
+      })}
+      {hits.length > shown.length && <p className="bp-muted bp-pad-sm">외 {hits.length - shown.length}건 · 검색어를 더 좁혀 주세요.</p>}
+    </div>
   );
 }
 

@@ -49,12 +49,55 @@ describe("Blueprint 공용 엔진 (@relay/core)", () => {
       ],
     };
     expect(canConnect(graph.nodes, graph.edges, "n1", "out", "n1", "in").ok).toBe(false);
-    expect(canConnect(graph.nodes, graph.edges, "n1", "out", "out", "directive").ok).toBe(false);
+    // context·directive 핀은 자유롭게 이어 지시문↔메모 흐름을 만들 수 있고, 최종 출력(blueprint)만 되돌릴 수 없다.
+    expect(canConnect(graph.nodes, graph.edges, "n1", "out", "p1", "in").ok).toBe(true);
+    expect(canConnect(graph.nodes, graph.edges, "p1", "out", "n1", "in").ok).toBe(true);
+    expect(canConnect(graph.nodes, graph.edges, "out", "out", "n1", "in").ok).toBe(false);
     expect(canConnect(graph.nodes, graph.edges, "p1", "out", "out", "directive").ok).toBe(true);
     expect(canConnect(graph.nodes, graph.edges, "n1", "out", "g1", "in").ok).toBe(false);
     // g2 → g1은 순환이므로 거부한다.
     expect(canConnect(graph.nodes, graph.edges, "g2", "out", "g1", "in").ok).toBe(false);
     expect(canConnect(graph.nodes, graph.edges, "g2", "out", "out", "context").ok).toBe(true);
+  });
+
+  test("임의 체인(최초 지시문 → 메모 A → 중간 지시문 → 메모 B → 메모 C → 출력)이 연결 순서대로 컴파일된다", () => {
+    const graph: BlueprintGraph = {
+      version: 1,
+      nodes: [
+        { id: "pStart", type: "prompt", x: 0, y: 0, data: { kind: "goal", title: "최초 지시문", text: "1단계 요구사항 파악" } },
+        { id: "nA", type: "note", x: 320, y: 0, data: { noteId: "mA", mode: "full", roleLabel: "1차 스펙" } },
+        { id: "pMid", type: "prompt", x: 640, y: 0, data: { kind: "rules", title: "중간 지시문", text: "2단계 제약 확인 후 구현" } },
+        { id: "nB", type: "note", x: 960, y: 0, data: { noteId: "mB", mode: "full" } },
+        { id: "nC", type: "note", x: 1280, y: 0, data: { noteId: "mC", mode: "full" } },
+        { id: "out", type: "output", x: 1600, y: 0, data: { budgetTokens: 8000, redactSecrets: true, deliveryStyle: "hybrid" } },
+      ],
+      edges: [
+        { id: "e1", source: "pStart", sourcePort: "out", target: "nA", targetPort: "in", order: 0 },
+        { id: "e2", source: "nA", sourcePort: "out", target: "pMid", targetPort: "in", order: 0 },
+        { id: "e3", source: "pMid", sourcePort: "out", target: "nB", targetPort: "in", order: 0 },
+        { id: "e4", source: "nB", sourcePort: "out", target: "nC", targetPort: "in", order: 0 },
+        { id: "e5", source: "nC", sourcePort: "out", target: "out", targetPort: "must", order: 0 },
+      ],
+    };
+    const notes = [
+      note("mA", "요구사항 메모", "로그인 API 명세 본문"),
+      note("mB", "보안 메모", "토큰 만료 정책 본문"),
+      note("mC", "검증 메모", "통합 테스트 체크리스트 본문"),
+    ];
+    const compiled = compileBlueprint(sampleBlueprint(graph), { notes, sessions: [] });
+    expect(compiled.manifest.prompts).toBe(2);
+    expect(compiled.manifest.notes.map((n) => n.id)).toEqual(["mA", "mB", "mC"]);
+    const md = compiled.markdown;
+    const i1 = md.indexOf("1단계 요구사항 파악");
+    const i2 = md.indexOf("로그인 API 명세 본문");
+    const i3 = md.indexOf("2단계 제약 확인 후 구현");
+    const i4 = md.indexOf("토큰 만료 정책 본문");
+    const i5 = md.indexOf("통합 테스트 체크리스트 본문");
+    expect(i1).toBeGreaterThan(-1);
+    expect(i1).toBeLessThan(i2);
+    expect(i2).toBeLessThan(i3);
+    expect(i3).toBeLessThan(i4);
+    expect(i4).toBeLessThan(i5);
   });
 
   test("compileBlueprint: 결정론적 순서, 우선순위 중복 제거, 섹션 추출, 비밀 가림, 경고·예산 축약", () => {

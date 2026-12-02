@@ -10,10 +10,10 @@ import {
 } from "@relay/core";
 import { Button } from "../ui/button";
 import { NODE_META, useBlueprints } from "../../lib/blueprint";
-import { labelOf, type Items } from "../../lib/notes";
+import { labelOf, previewOf, type Items } from "../../lib/notes";
 import type { BriefSession } from "../../lib/queries";
 
-export const NODE_WIDTH = 248;
+export const NODE_WIDTH = 268;
 const PIN_TOP = 48;
 const PIN_STEP = 24;
 
@@ -57,8 +57,9 @@ function nodeSubtitle(node: BlueprintNode, items: Items, sessions: Map<string, B
     case "note": {
       const item = node.data.noteId ? items[node.data.noteId] : undefined;
       const title = item ? labelOf(item) : "메모 선택 필요";
+      const excerpt = item?.kind === "note" ? previewOf(item) : "";
       const mode = node.data.mode === "full" ? "전문" : node.data.mode === "summary" ? "요약" : `섹션: ${node.data.heading || "?"}`;
-      return { title, detail: item ? `${mode}${node.data.roleLabel ? ` · ${node.data.roleLabel}` : ""}` : "우측 속성에서 메모를 고르세요" };
+      return { title, detail: item ? (excerpt ? `${mode} · ${excerpt}` : mode) : "좌측 트리에서 끌거나 우측에서 고르세요" };
     }
     case "folder": {
       const maxLabel = node.data.maxNotes ? `최대 ${node.data.maxNotes}건` : "전체";
@@ -133,10 +134,12 @@ export function BlueprintCanvas({
   const selectEdge = useBlueprints((s) => s.selectEdge);
   const moveNode = useBlueprints((s) => s.moveNode);
   const snapshotUndo = useBlueprints((s) => s.snapshotUndo);
+  const updateNodeData = useBlueprints((s) => s.updateNodeData);
   const removeNode = useBlueprints((s) => s.removeNode);
   const connectEdge = useBlueprints((s) => s.connectEdge);
   const removeEdge = useBlueprints((s) => s.removeEdge);
   const addNode = useBlueprints((s) => s.addNode);
+  const insertNodeOnEdge = useBlueprints((s) => s.insertNodeOnEdge);
   const setViewport = useBlueprints((s) => s.setViewport);
 
   const stageRef = useRef<HTMLDivElement>(null);
@@ -190,7 +193,7 @@ export function BlueprintCanvas({
 
   function onStagePointerDown(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0 && e.button !== 1) return;
-    if ((e.target as HTMLElement).closest(".bp-node, .bp-edge-hit, .bp-edge-delete, .bp-canvas-controls")) return;
+    if ((e.target as HTMLElement).closest(".bp-node, .bp-edge-hit, .bp-edge-toolbar, .bp-canvas-controls")) return;
     if (wire) { setWire(null); return; }
     selectNode(null);
     selectEdge(null);
@@ -237,7 +240,6 @@ export function BlueprintCanvas({
           return;
         }
       }
-      // 드래그 거리가 짧으면 클릭-투-커넥트 모드로 유지하고, 길게 끌다 빈 곳에 놓으면 취소한다.
       if (Math.hypot(wire.currX - wire.startX, wire.currY - wire.startY) > 14) setWire(null);
       return;
     }
@@ -248,6 +250,7 @@ export function BlueprintCanvas({
   }
 
   function onWheel(e: WheelEvent<HTMLDivElement>) {
+    if ((e.target as HTMLElement).closest(".bp-inline-textarea")) return;
     e.preventDefault();
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -268,7 +271,7 @@ export function BlueprintCanvas({
       minX = Math.min(minX, n.x);
       minY = Math.min(minY, n.y);
       maxX = Math.max(maxX, n.x + NODE_WIDTH);
-      maxY = Math.max(maxY, n.y + 130);
+      maxY = Math.max(maxY, n.y + 170);
     }
     const bw = Math.max(300, maxX - minX + 80);
     const bh = Math.max(240, maxY - minY + 80);
@@ -328,6 +331,11 @@ export function BlueprintCanvas({
     return out;
   }, [blueprint.graph.edges, nodeMap]);
 
+  const selectedEdgeGeom = useMemo(
+    () => (selectedEdgeId ? edgeGeoms.find((g) => g.edge.id === selectedEdgeId) ?? null : null),
+    [edgeGeoms, selectedEdgeId],
+  );
+
   const pinCompatible = (side: "in" | "out", nodeId: string, portId: string): boolean => {
     if (!wire || wire.fromSide === side) return false;
     const source = wire.fromSide === "out" ? wire.nodeId : nodeId;
@@ -336,6 +344,13 @@ export function BlueprintCanvas({
     const targetPort = wire.fromSide === "in" ? wire.portId : portId;
     return canConnect(blueprint.graph.nodes, blueprint.graph.edges, source, sourcePort, target, targetPort).ok;
   };
+
+  /** 인라인 입력 칸에서 조작할 때 캔버스 끌기·줌·노드 삭제 단축키로 새지 않게 막는다. */
+  const inlineGuard = (nodeId: string) => ({
+    onPointerDown: (e: PointerEvent) => { e.stopPropagation(); if (selectedNodeId !== nodeId) selectNode(nodeId); },
+    onKeyDown: (e: React.KeyboardEvent) => { e.stopPropagation(); },
+    onDoubleClick: (e: MouseEvent) => { e.stopPropagation(); },
+  });
 
   return (
     <div
@@ -370,7 +385,7 @@ export function BlueprintCanvas({
     >
       <div className="bp-world" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${pan.zoom})` }}>
         <svg className="bp-wires" width="1" height="1" overflow="visible" aria-hidden="true">
-          {edgeGeoms.map(({ edge, path, color, midX, midY }) => {
+          {edgeGeoms.map(({ edge, path, color }) => {
             const isSelected = selectedEdgeId === edge.id;
             return (
               <g key={edge.id} className="bp-edge-group" data-selected={isSelected ? "" : undefined}>
@@ -381,16 +396,6 @@ export function BlueprintCanvas({
                   d={path}
                   onClick={(e: MouseEvent) => { e.stopPropagation(); selectEdge(edge.id); }}
                 />
-                {isSelected && (
-                  <g
-                    className="bp-edge-delete"
-                    transform={`translate(${midX}, ${midY})`}
-                    onClick={(e: MouseEvent) => { e.stopPropagation(); removeEdge(blueprint.id, edge.id); }}
-                  >
-                    <circle r="11" />
-                    <path d="M -4 -4 L 4 4 M 4 -4 L -4 4" />
-                  </g>
-                )}
               </g>
             );
           })}
@@ -404,6 +409,42 @@ export function BlueprintCanvas({
             />
           )}
         </svg>
+
+        {selectedEdgeGeom && (
+          <div
+            className="bp-edge-toolbar material-chrome"
+            style={{ left: selectedEdgeGeom.midX, top: selectedEdgeGeom.midY }}
+            role="group"
+            aria-label="선택한 연결 편집"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="bp-edge-act"
+              title="이 연결 사이에 중간 지시문 끼워 넣기"
+              onClick={() => insertNodeOnEdge(blueprint.id, selectedEdgeGeom.edge.id, "prompt")}
+            >
+              <Plus aria-hidden="true" />지시문
+            </button>
+            <button
+              type="button"
+              className="bp-edge-act"
+              title="이 연결 사이에 메모 노드 끼워 넣기"
+              onClick={() => insertNodeOnEdge(blueprint.id, selectedEdgeGeom.edge.id, "note")}
+            >
+              <Plus aria-hidden="true" />메모
+            </button>
+            <button
+              type="button"
+              className="bp-edge-act bp-edge-act-del"
+              aria-label="연결 끊기"
+              title="연결 끊기 (Delete)"
+              onClick={() => removeEdge(blueprint.id, selectedEdgeGeom.edge.id)}
+            >
+              <X aria-hidden="true" />
+            </button>
+          </div>
+        )}
 
         {blueprint.graph.nodes.map((node) => {
           const meta = NODE_META[node.type];
@@ -424,7 +465,7 @@ export function BlueprintCanvas({
               data-warn={warnings.length ? "" : undefined}
               style={{ left: node.x, top: node.y, width: NODE_WIDTH, ["--node-accent" as string]: meta.color }}
               onPointerDown={(e) => {
-                if ((e.target as HTMLElement).closest(".bp-pin-btn, .bp-node-del")) return;
+                if ((e.target as HTMLElement).closest(".bp-pin-btn, .bp-node-del, .bp-inline-input, .bp-inline-textarea")) return;
                 e.stopPropagation();
                 selectNode(node.id);
                 nodeDrag.current = { nodeId: node.id, startX: e.clientX, startY: e.clientY, origX: node.x, origY: node.y, moved: false };
@@ -516,8 +557,78 @@ export function BlueprintCanvas({
               </div>
 
               <div className="bp-node-body">
-                <div className="bp-node-title">{info.title}</div>
-                <div className="bp-node-detail">{info.detail}</div>
+                {node.type === "prompt" ? (
+                  <>
+                    <input
+                      type="text"
+                      className="bp-inline-input bp-inline-title"
+                      aria-label="캔버스 지시 제목"
+                      value={node.data.title}
+                      placeholder={PROMPT_KIND_LABELS[node.data.kind]}
+                      maxLength={160}
+                      onChange={(e) => updateNodeData(blueprint.id, node.id, { title: e.target.value })}
+                      {...inlineGuard(node.id)}
+                    />
+                    <textarea
+                      className="bp-inline-textarea"
+                      aria-label="캔버스 지시문"
+                      value={node.data.text}
+                      placeholder="지시 사항이나 추가 메모를 바로 입력…"
+                      rows={3}
+                      maxLength={50000}
+                      onChange={(e) => updateNodeData(blueprint.id, node.id, { text: e.target.value })}
+                      {...inlineGuard(node.id)}
+                    />
+                  </>
+                ) : node.type === "note" ? (
+                  <>
+                    <div className="bp-node-title" title={info.title}>{info.title}</div>
+                    <div className="bp-node-detail" title={info.detail}>{info.detail}</div>
+                    <input
+                      type="text"
+                      className="bp-inline-input bp-inline-note"
+                      aria-label="캔버스 추가 메모"
+                      value={node.data.roleLabel ?? ""}
+                      placeholder="추가 메모 · 역할 입력 (선택)"
+                      maxLength={80}
+                      onChange={(e) => updateNodeData(blueprint.id, node.id, { roleLabel: e.target.value })}
+                      {...inlineGuard(node.id)}
+                    />
+                  </>
+                ) : node.type === "group" ? (
+                  <>
+                    <input
+                      type="text"
+                      className="bp-inline-input bp-inline-title"
+                      aria-label="섹션 제목"
+                      value={node.data.heading}
+                      placeholder="섹션 제목"
+                      maxLength={160}
+                      onChange={(e) => updateNodeData(blueprint.id, node.id, { heading: e.target.value })}
+                      {...inlineGuard(node.id)}
+                    />
+                    <div className="bp-node-detail">{info.detail}</div>
+                  </>
+                ) : node.type === "query" ? (
+                  <>
+                    <input
+                      type="text"
+                      className="bp-inline-input"
+                      aria-label="검색어"
+                      value={node.data.query}
+                      placeholder="검색어 입력…"
+                      maxLength={500}
+                      onChange={(e) => updateNodeData(blueprint.id, node.id, { query: e.target.value })}
+                      {...inlineGuard(node.id)}
+                    />
+                    <div className="bp-node-detail">{info.detail}</div>
+                  </>
+                ) : (
+                  <>
+                    <div className="bp-node-title" title={info.title}>{info.title}</div>
+                    <div className="bp-node-detail" title={info.detail}>{info.detail}</div>
+                  </>
+                )}
               </div>
             </article>
           );
