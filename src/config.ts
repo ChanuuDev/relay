@@ -4,12 +4,14 @@ import path from "node:path";
 import { RelayError, storageError } from "./errors";
 import { directory, integer } from "./validation";
 
+export interface OrcaBotConfig { enabled?: boolean; acceptRemote?: boolean; cli?: string | null; allowedBots?: string[]; pollSeconds?: number }
+export interface BotsConfig { orca?: OrcaBotConfig }
 /** shareFiles: 브라우저 모드 화면에서 이 PC의 파일을 보게 할지(기본 켜짐, false면 끔). src/remote/agent.ts */
 export interface RemoteConfig { url: string; token: string; deviceId?: string | null; deviceName?: string; shareFiles?: boolean }
 /** holidayApiKey: 공휴일 공공 API(한국천문연구원 특일 정보) 인증키. 로컬 모드에서 매일 00시에 공휴일을 받는다(src/planner/holidays.ts).
  *  holidayApiUrl은 시험용으로 RELAY_HOLIDAY_API_URL에서만 읽는다. */
 export interface Config { dataDirectory: string; databasePath: string; webHost: "127.0.0.1"; webPort: number; retentionDays: number; mode?: "local" | "remote"; remote?: RemoteConfig;
-  holidayApiKey?: string; holidayApiUrl?: string }
+  holidayApiKey?: string; holidayApiUrl?: string; bots?: BotsConfig }
 
 export function remoteUrl(input: unknown): string {
   if (typeof input !== "string" || !input.trim()) throw new RelayError("INVALID_CONFIG", "원격 서버 주소가 필요합니다.");
@@ -36,7 +38,7 @@ export function loadConfig(dataDir?: string, port?: string): Config {
   } catch (error) {
     if ((error as { code?: string }).code !== "ENOENT") throw new RelayError("INVALID_CONFIG", "config.json을 읽을 수 없거나 JSON 형식이 잘못되었습니다.");
   }
-  if (Object.keys(raw).some(k => !["webHost", "webPort", "retentionDays", "schemaVersion", "mode", "remote", "desktop", "holidayApiKey"].includes(k)) ||
+  if (Object.keys(raw).some(k => !["webHost", "webPort", "retentionDays", "schemaVersion", "mode", "remote", "desktop", "holidayApiKey", "bots"].includes(k)) ||
     (raw.webHost !== undefined && raw.webHost !== "127.0.0.1") ||
     (raw.schemaVersion !== undefined && raw.schemaVersion !== 1 && raw.schemaVersion !== 2) ||
     (raw.mode !== undefined && raw.mode !== "local" && raw.mode !== "remote") ||
@@ -62,11 +64,41 @@ export function loadConfig(dataDir?: string, port?: string): Config {
     throw new RelayError("INVALID_CONFIG", "holidayApiKey는 공백 없는 공공데이터포털 인증키 문자열이어야 합니다.");
   }
   const holidayUrl = process.env.RELAY_HOLIDAY_API_URL?.trim();
+  let bots: BotsConfig | undefined;
+  if (raw.bots !== undefined) {
+    if (!raw.bots || Array.isArray(raw.bots) || typeof raw.bots !== "object") throw new RelayError("INVALID_CONFIG", "config.json의 bots 설정은 객체여야 합니다.");
+    const rawBots = raw.bots as Record<string, unknown>;
+    if (Object.keys(rawBots).some(k => k !== "orca")) throw new RelayError("INVALID_CONFIG", "config.json의 bots에서 알 수 없는 키가 있습니다.");
+    let orca: OrcaBotConfig | undefined;
+    if (rawBots.orca !== undefined) {
+      if (!rawBots.orca || Array.isArray(rawBots.orca) || typeof rawBots.orca !== "object") throw new RelayError("INVALID_CONFIG", "bots.orca는 객체여야 합니다.");
+      const o = rawBots.orca as Record<string, unknown>;
+      if (Object.keys(o).some(k => !["enabled", "acceptRemote", "cli", "allowedBots", "pollSeconds"].includes(k))) {
+        throw new RelayError("INVALID_CONFIG", "bots.orca에 허용하지 않는 키가 있습니다.");
+      }
+      if (o.enabled !== undefined && typeof o.enabled !== "boolean") throw new RelayError("INVALID_CONFIG", "bots.orca.enabled는 boolean이어야 합니다.");
+      if (o.acceptRemote !== undefined && typeof o.acceptRemote !== "boolean") throw new RelayError("INVALID_CONFIG", "bots.orca.acceptRemote는 boolean이어야 합니다.");
+      if (o.cli !== undefined && o.cli !== null && (typeof o.cli !== "string" || !o.cli.trim())) throw new RelayError("INVALID_CONFIG", "bots.orca.cli는 문자열 또는 null이어야 합니다.");
+      if (o.allowedBots !== undefined && (!Array.isArray(o.allowedBots) || !o.allowedBots.every(v => typeof v === "string"))) {
+        throw new RelayError("INVALID_CONFIG", "bots.orca.allowedBots는 문자열 배열이어야 합니다.");
+      }
+      const pollSeconds = o.pollSeconds === undefined ? undefined : integer(o.pollSeconds, "bots.orca.pollSeconds", 5, 2, 300);
+      orca = {
+        ...(o.enabled !== undefined ? { enabled: o.enabled } : {}),
+        ...(o.acceptRemote !== undefined ? { acceptRemote: o.acceptRemote } : {}),
+        ...(o.cli !== undefined ? { cli: o.cli === null ? null : o.cli.trim() } : {}),
+        ...(o.allowedBots !== undefined ? { allowedBots: o.allowedBots as string[] } : {}),
+        ...(pollSeconds !== undefined ? { pollSeconds } : {}),
+      };
+    }
+    bots = { ...(orca ? { orca } : {}) };
+  }
   return { dataDirectory, databasePath: path.join(dataDirectory, "relay.db"),
     webHost: "127.0.0.1", webPort: integer(port, "port", configPort, 1, 65535), retentionDays,
     ...(raw.mode ? { mode: raw.mode as "local" | "remote" } : {}), ...(remote ? { remote } : {}),
     ...(typeof holidayKey === "string" && holidayKey.trim() ? { holidayApiKey: holidayKey.trim() } : {}),
-    ...(holidayUrl ? { holidayApiUrl: holidayUrl } : {}) };
+    ...(holidayUrl ? { holidayApiUrl: holidayUrl } : {}),
+    ...(bots ? { bots } : {}) };
 }
 
 export function ensureDataDirectory(config: Config) {

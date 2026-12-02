@@ -18,6 +18,7 @@ import iconCommand from "./public/icons/command.png" with { type: "file" };
 import iconSettings from "./public/icons/settings.png" with { type: "file" };
 import iconYouTube from "./public/icons/youtube.png" with { type: "file" };
 import iconNotes from "./public/icons/notes.png" with { type: "file" };
+import iconBlueprint from "./public/icons/blueprint.png" with { type: "file" };
 import iconFiles from "./public/icons/files.png" with { type: "file" };
 import iconViewer from "./public/icons/viewer.png" with { type: "file" };
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs" with { type: "file" };
@@ -86,6 +87,7 @@ export const assets = new Map<string, Asset>([
   ["/icons/settings.png", image(iconSettings, "image/png")],
   ["/icons/youtube.png", image(iconYouTube, "image/png")],
   ["/icons/notes.png", image(iconNotes, "image/png")],
+  ["/icons/blueprint.png", image(iconBlueprint, "image/png")],
   ["/icons/files.png", image(iconFiles, "image/png")],
   ["/icons/viewer.png", image(iconViewer, "image/png")],
   // PDF 미리 보기(pdf.js)의 작업 스레드. 화면 스크립트와 같은 출처라 CSP(script-src 'self')가 허용한다.

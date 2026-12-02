@@ -300,3 +300,78 @@ export const activityLog = pgTable("activity_log", {
   agent: text("agent").notNull(),
   createdAt: stamp("created_at").notNull(),
 }, (t) => [index("activity_log_user_created_idx").on(t.userId, t.createdAt)]);
+
+// ── Relay Blueprint · 다중 봇 전달 ────────────────────────
+
+export const blueprints = pgTable("blueprints", {
+  userId: text("user_id").notNull().references(() => users.id),
+  id: text("id").notNull(),
+  slug: text("slug"),
+  title: text("title").notNull().default(""),
+  description: text("description").notNull().default(""),
+  project: text("project").notNull().default(""),
+  graphVersion: integer("graph_version").notNull().default(1),
+  graphJson: jsonb("graph_json").$type<Record<string, unknown>>().notNull(),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+  revision: integer("revision").notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.userId, t.id] }),
+  index("blueprints_user_updated_idx").on(t.userId, t.updatedAt, t.id),
+]);
+
+export const blueprintsMeta = pgTable("blueprints_meta", {
+  userId: text("user_id").primaryKey().references(() => users.id),
+  revision: integer("revision").notNull().default(0),
+});
+
+export const blueprintDeliveries = pgTable("blueprint_deliveries", {
+  userId: text("user_id").notNull().references(() => users.id),
+  id: text("id").notNull(),
+  blueprintId: text("blueprint_id"),
+  blueprintTitle: text("blueprint_title").notNull().default(""),
+  compiledHash: text("compiled_hash").notNull(),
+  deliveryStyle: text("delivery_style").notNull(),
+  adapterId: text("adapter_id").notNull(),
+  targetId: text("target_id").notNull(),
+  targetName: text("target_name").notNull().default(""),
+  deviceId: text("device_id").notNull().default("local"),
+  subject: text("subject").notNull().default(""),
+  extraNote: text("extra_note").notNull().default(""),
+  optionsJson: jsonb("options_json").$type<Record<string, unknown>>().notNull().default({}),
+  state: text("state").notNull(),
+  externalRefJson: jsonb("external_ref_json").$type<Record<string, unknown> | null>(),
+  summary: text("summary"),
+  error: text("error"),
+  repliesJson: jsonb("replies_json").$type<Array<{ at: number; from: "bot" | "user"; text: string; messageId?: string }>>().notNull().default([]),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.userId, t.id] }),
+  index("blueprint_deliveries_bp_idx").on(t.userId, t.blueprintId, t.createdAt),
+  index("blueprint_deliveries_device_idx").on(t.userId, t.deviceId, t.state, t.createdAt),
+]);
+
+export const botProfiles = pgTable("bot_profiles", {
+  userId: text("user_id").notNull().references(() => users.id),
+  id: text("id").notNull(),
+  adapterId: text("adapter_id").notNull(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  deviceId: text("device_id").notNull().default("local"),
+  defaultDeliveryStyle: text("default_delivery_style").notNull().default("inline"),
+  configJson: jsonb("config_json").$type<Record<string, unknown>>().notNull().default({}),
+  secretJson: jsonb("secret_json").$type<Record<string, unknown>>().notNull().default({}),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
+
+export const botDeviceTargets = pgTable("bot_device_targets", {
+  userId: text("user_id").notNull().references(() => users.id),
+  deviceId: text("device_id").notNull(),
+  deviceName: text("device_name").notNull().default(""),
+  adapterId: text("adapter_id").notNull(),
+  targetsJson: jsonb("targets_json").$type<unknown[]>().notNull().default([]),
+  reportedAt: bigint("reported_at", { mode: "number" }).notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.deviceId, t.adapterId] })]);

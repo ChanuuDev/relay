@@ -254,9 +254,15 @@ test("캘린더: 서버가 옛 판이라 공휴일 응답에 출처가 없거나
   page.on("pageerror", (error) => errors.push(error.message));
   // 원격 서버가 화면보다 늦게 배포되면 sources 없이 답한다(실제 브라우저 모드 시험에서 찾은 문제).
   let shape: "old" | "broken" = "old";
-  await page.route("**/api/v1/holidays?**", (route) => route.fulfill({ json: shape === "old"
-    ? { schemaVersion: 1, from: "2026-01-01", to: "2026-12-31", items: [{ date: "2026-11-20", name: "옛 서버 공휴일", kind: "holiday" }] }
-    : { unexpected: true } }));
+  await page.route("**/api/v1/holidays?**", (route) => {
+    const url = new URL(route.request().url());
+    const from = url.searchParams.get("from") ?? "";
+    const to = url.searchParams.get("to") ?? "";
+    const isNov2026 = from <= "2026-11-20" && to >= "2026-11-20" && to < "2026-12-25";
+    return route.fulfill({ json: shape === "old" && isNov2026
+      ? { schemaVersion: 1, from: "2026-01-01", to: "2026-12-31", items: [{ date: "2026-11-20", name: "옛 서버 공휴일", kind: "holiday" }] }
+      : { unexpected: true } });
+  });
   await ready(page);
   await openApp(page, "캘린더", "calendar");
   const calendar = win(page, "calendar");

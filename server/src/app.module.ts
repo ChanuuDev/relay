@@ -33,6 +33,8 @@ import { HolidaysService } from "./holidays/holidays.service.js";
 import { PlannerService } from "./planner/planner.service.js";
 import { SessionsController } from "./sessions/sessions.controller.js";
 import { SessionsService } from "./sessions/sessions.service.js";
+import { BlueprintsController, BotsController, DeliveriesController } from "./blueprints/blueprints.controller.js";
+import { BlueprintsService } from "./blueprints/blueprints.service.js";
 
 @Module({})
 export class AppModule implements NestModule {
@@ -41,11 +43,11 @@ export class AppModule implements NestModule {
       module: AppModule,
       imports: [DatabaseModule.forRoot(db), ...(options.schedule === false ? [] : [ScheduleModule.forRoot()])],
       controllers: [HealthController, AuthController, DevicesController, SessionsController, NotesIndexController, NotesController, CalculatorController, FilesController, ImportController, PcsController, AgentController,
-        TasksController, BoardController, EventsController, HolidaysController, ActivityController],
+        TasksController, BoardController, EventsController, HolidaysController, ActivityController, BlueprintsController, BotsController, DeliveriesController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: "RELAY_LOG", useValue: options.log !== false },
-        AuthService, DevicesService, SessionsService, NotesService, NotesIndexService, CalculatorService, FilesService, ImportService, MaintenanceService, PcBroker, PlannerService, HolidaysService,
+        AuthService, DevicesService, SessionsService, NotesService, NotesIndexService, CalculatorService, FilesService, ImportService, MaintenanceService, PcBroker, PlannerService, HolidaysService, BlueprintsService,
         { provide: APP_FILTER, useClass: RelayErrorFilter },
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },

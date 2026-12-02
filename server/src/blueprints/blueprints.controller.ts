@@ -1,0 +1,170 @@
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } from "@nestjs/common";
+import type { Response } from "express";
+import {
+  blueprintId, parseBlueprintBatch, parseBlueprintGraph, parseBotProfileInput, parseBotTargetsReport,
+  parseDeliveryClaim, parseDeliveryReply, parseDeliveryReport, parseDeliveryRequest, RelayError,
+  type DeliveryState,
+} from "@relay/core";
+import { Auth, SkipIdempotency, type AuthContext } from "../common/decorators.js";
+import { BlueprintsService } from "./blueprints.service.js";
+
+const noQuery = (query: Record<string, unknown>, what: string) => {
+  if (Object.keys(query).length) throw new RelayError("INVALID_ARGUMENT", `${what}은(는) query를 받지 않습니다.`);
+};
+
+@Controller("api/v1/blueprints")
+export class BlueprintsController {
+  constructor(private readonly blueprints: BlueprintsService) {}
+
+  @Get()
+  async list(@Auth() auth: AuthContext, @Query() query: Record<string, unknown>, @Headers("if-none-match") ifNoneMatch: string | undefined, @Res() response: Response) {
+    noQuery(query, "블루프린트 목록");
+    const tag = `"${await this.blueprints.revision(auth.userId)}"`;
+    if (ifNoneMatch === tag) { response.status(304).setHeader("ETag", tag).end(); return; }
+    const data = await this.blueprints.list(auth.userId);
+    response.setHeader("ETag", `"${data.revision}"`).json(data);
+  }
+
+  @Post()
+  @HttpCode(200)
+  save(@Auth() auth: AuthContext, @Body() body: unknown, @Query() query: Record<string, unknown>) {
+    noQuery(query, "블루프린트 저장");
+    return this.blueprints.apply(auth.userId, parseBlueprintBatch(body));
+  }
+
+  @Post("preview")
+  @HttpCode(200)
+  @SkipIdempotency()
+  preview(@Auth() auth: AuthContext, @Body() body: unknown) {
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new RelayError("INVALID_ARGUMENT", "요청 본문이 객체여야 합니다.");
+    const req = body as { id?: unknown; slug?: unknown; title?: unknown; graph?: unknown; budget?: unknown; raw?: unknown };
+    return this.blueprints.preview(auth.userId, {
+      id: typeof req.id === "string" ? req.id : undefined,
+      slug: typeof req.slug === "string" ? req.slug : null,
+      title: typeof req.title === "string" ? req.title : undefined,
+      graph: parseBlueprintGraph(req.graph, "graph"),
+      ...(typeof req.budget === "number" ? { budget: req.budget } : {}),
+      ...(req.raw === true ? { raw: true } : {}),
+    });
+  }
+
+  @Get(":id")
+  getOne(@Auth() auth: AuthContext, @Param("id") id: string) {
+    return this.blueprints.get(auth.userId, id);
+  }
+
+  @Post(":id/compile")
+  @HttpCode(200)
+  @SkipIdempotency()
+  compile(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) {
+    const opts = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as { budget?: unknown; raw?: unknown };
+    return this.blueprints.compile(auth.userId, id, {
+      ...(typeof opts.budget === "number" ? { budget: opts.budget } : {}),
+      ...(opts.raw === true ? { raw: true } : {}),
+    });
+  }
+
+  @Post(":id/deliver")
+  @HttpCode(200)
+  deliver(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) {
+    return this.blueprints.deliver(auth.userId, id, parseDeliveryRequest(body));
+  }
+
+  @Get(":id/deliveries")
+  async deliveries(@Auth() auth: AuthContext, @Param("id") id: string, @Query("limit") limitRaw?: string) {
+    const { item } = await this.blueprints.get(auth.userId, id);
+    const limit = limitRaw ? Math.max(1, Math.min(200, Number(limitRaw) || 50)) : 50;
+    return { schemaVersion: 1 as const, items: await this.blueprints.listDeliveries(auth.userId, { blueprintId: item.id, limit }) };
+  }
+}
+
+@Controller("api/v1/bots")
+export class BotsController {
+  constructor(private readonly blueprints: BlueprintsService) {}
+
+  @Get()
+  list(@Auth() auth: AuthContext) {
+    return this.blueprints.listBots(auth.userId);
+  }
+
+  @Post("refresh")
+  @HttpCode(200)
+  @SkipIdempotency()
+  refresh(@Auth() auth: AuthContext) {
+    return this.blueprints.listBots(auth.userId);
+  }
+
+  @Post("report")
+  @HttpCode(200)
+  @SkipIdempotency()
+  report(@Auth() auth: AuthContext, @Body() body: unknown) {
+    const parsed = parseBotTargetsReport(body);
+    if (auth.deviceId && auth.deviceId !== parsed.deviceId) {
+      throw new RelayError("FORBIDDEN", "요청 기기 ID가 인증된 기기와 다릅니다.", 2, 403);
+    }
+    return this.blueprints.reportDeviceBots(auth.userId, parsed);
+  }
+
+  @Get("profiles")
+  async listProfiles(@Auth() auth: AuthContext) {
+    return { schemaVersion: 1 as const, items: await this.blueprints.listProfiles(auth.userId) };
+  }
+
+  @Post("profiles")
+  @HttpCode(200)
+  async saveProfile(@Auth() auth: AuthContext, @Body() body: unknown) {
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new RelayError("INVALID_ARGUMENT", "본문이 객체여야 합니다.");
+    const req = body as { delete?: unknown; upsert?: unknown };
+    if (req.delete !== undefined) {
+      const deleted = await this.blueprints.deleteProfile(auth.userId, blueprintId(req.delete, "delete"));
+      return { schemaVersion: 1 as const, deleted, bots: await this.blueprints.listBots(auth.userId) };
+    }
+    const profile = await this.blueprints.saveProfile(auth.userId, parseBotProfileInput(req.upsert ?? body));
+    return { schemaVersion: 1 as const, profile, bots: await this.blueprints.listBots(auth.userId) };
+  }
+}
+
+@Controller("api/v1/deliveries")
+export class DeliveriesController {
+  constructor(private readonly blueprints: BlueprintsService) {}
+
+  @Get()
+  async list(@Auth() auth: AuthContext, @Query("blueprintId") blueprintIdParam?: string, @Query("device") deviceId?: string, @Query("state") stateRaw?: string, @Query("limit") limitRaw?: string) {
+    const states = stateRaw ? stateRaw.split(",").filter(Boolean) as DeliveryState[] : undefined;
+    const limit = limitRaw ? Math.max(1, Math.min(200, Number(limitRaw) || 50)) : 50;
+    return {
+      schemaVersion: 1 as const,
+      items: await this.blueprints.listDeliveries(auth.userId, {
+        ...(blueprintIdParam ? { blueprintId: blueprintIdParam } : {}),
+        ...(deviceId ? { deviceId } : {}),
+        ...(states?.length ? { states } : {}),
+        limit,
+      }),
+    };
+  }
+
+  @Post(":id/claim")
+  @HttpCode(200)
+  @SkipIdempotency()
+  async claim(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) {
+    const { deviceId } = parseDeliveryClaim(body);
+    if (!auth.deviceId || auth.deviceId !== deviceId) throw new RelayError("FORBIDDEN", "인증된 기기만 전달 건을 선점할 수 있습니다.", 2, 403);
+    return { schemaVersion: 1 as const, delivery: await this.blueprints.claimDelivery(auth.userId, id, deviceId) };
+  }
+
+  @Post(":id/report")
+  @HttpCode(200)
+  @SkipIdempotency()
+  async report(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) {
+    const parsed = parseDeliveryReport(body);
+    if (!auth.deviceId || auth.deviceId !== parsed.deviceId) throw new RelayError("FORBIDDEN", "인증된 기기만 전달 상태를 보고할 수 있습니다.", 2, 403);
+    return { schemaVersion: 1 as const, delivery: await this.blueprints.reportDelivery(auth.userId, id, parsed) };
+  }
+
+  @Post(":id/reply")
+  @HttpCode(200)
+  async reply(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) {
+    const { body: text } = parseDeliveryReply(body);
+    return { schemaVersion: 1 as const, delivery: await this.blueprints.replyDelivery(auth.userId, id, text) };
+  }
+}

@@ -12,8 +12,10 @@ import v6Schema from "../src/db/migrations/006_init.sql" with { type: "text" };
 import v7Schema from "../src/db/migrations/007_init.sql" with { type: "text" };
 import v9Schema from "../src/db/migrations/009_init.sql" with { type: "text" };
 import v10Schema from "../src/db/migrations/010_init.sql" with { type: "text" };
-import latestSchema from "../src/db/migrations/011_init.sql" with { type: "text" };
+import v11Schema from "../src/db/migrations/011_init.sql" with { type: "text" };
 import noteIndexSchema from "../src/db/migrations/011_note_index.sql" with { type: "text" };
+import blueprintsSchema from "../src/db/migrations/012_blueprints.sql" with { type: "text" };
+import latestSchema from "../src/db/migrations/012_init.sql" with { type: "text" };
 import { CalculatorStore } from "../src/calculator/calculator.store";
 import { NoteStore } from "../src/notes/notes.store";
 import { SessionRepository } from "../src/session/session.repository";
@@ -158,8 +160,9 @@ describe("Database record migration", () => {
   });
 
   test("v10 databases gain the semantic index tables in place, keep their notes, and a deleted note takes its index with it", () => {
-    // 새로 만드는 저장소의 스키마는 v10 스키마에 색인 표를 붙인 것과 같다(두 파일이 어긋나지 않게 한다).
-    expect(latestSchema.replaceAll("\r\n", "\n")).toBe(`${v10Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${noteIndexSchema.replaceAll("\r\n", "\n")}`);
+    // 새로 만드는 저장소의 스키마는 v10 → v11 → v12 마이그레이션 조각을 순서대로 붙인 것과 같다(두 파일이 어긋나지 않게 한다).
+    expect(v11Schema.replaceAll("\r\n", "\n")).toBe(`${v10Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${noteIndexSchema.replaceAll("\r\n", "\n")}`);
+    expect(latestSchema.replaceAll("\r\n", "\n")).toBe(`${v11Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${blueprintsSchema.replaceAll("\r\n", "\n")}`);
     const db = new Database(path.join(dir, "relay.db"));
     db.exec(v10Schema);
     db.exec("PRAGMA user_version = 10");

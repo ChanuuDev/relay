@@ -27,6 +27,7 @@ import { reduced } from "../../lib/motion";
 import { useNoteGraph } from "../../lib/note-graph-prefs";
 import { NotesGraph, type GraphReturn } from "./notes-graph";
 import { useDesktop } from "../../lib/desktop-store";
+import { useBlueprints } from "../../lib/blueprint";
 import { navigate, sessionUrl } from "../../lib/store";
 
 const DRAG_TYPE = "application/x-relay-note";
@@ -327,6 +328,7 @@ export function NotesWindow() {
         { kind: "separator", id: "sep-locate" },
         { kind: "item", id: "locate", label: "목록에서 위치 보기", onSelect: keepFocus(() => { select(id, false); locate(id); }) },
         { kind: "item", id: "copy-id", label: "메모 ID 복사", onSelect: () => void copyReference(id) },
+        ...(popoutApp ? [] : [{ kind: "item", id: "add-bp", label: "블루프린트에 노드 추가", onSelect: () => { const it = items[id]; if (it?.kind === "note") useBlueprints.getState().addItemToBlueprint({ kind: "note", id: it.id, label: labelOf(it) }); } } satisfies MenuEntry]),
       ];
     }
     const item = target.id ? items[target.id] : undefined;
@@ -359,6 +361,7 @@ export function NotesWindow() {
       { kind: "item", id: "move", label: "다른 폴더로 이동…", onSelect: moveTo },
       { kind: "separator", id: "sep-copy" },
       { kind: "item", id: "copy-id", label: item.kind === "folder" ? "폴더 ID 복사" : "메모 ID 복사", onSelect: () => void copyReference(item.id) },
+      ...(popoutApp ? [] : [{ kind: "item", id: "add-bp", label: "블루프린트에 노드 추가", onSelect: () => useBlueprints.getState().addItemToBlueprint({ kind: item.kind, id: item.id, label: labelOf(item) }) } satisfies MenuEntry]),
       { kind: "separator", id: "sep-del" },
       { kind: "item", id: "delete", label: "삭제", onSelect: () => { menuNext.current.focus = item.parentId ?? null; removeItem(item.id); } },
     ];

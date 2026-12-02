@@ -2,6 +2,7 @@ import type { Config } from "../config";
 import { errorBody, RelayError } from "../errors";
 import { RemoteClient } from "./client";
 import { INDEX_API, MAX_IMAGE_UPLOAD_BYTES, MAX_INDEX_BODY_BYTES, parseSearch } from "@relay/core";
+import { BLUEPRINT_API } from "../blueprint/blueprint-api";
 import type { EmbedderHost } from "../notes/embed";
 import { checkRequest, checkWrite, MAX_IMPORT_BYTES, securityHeaders } from "../web/security";
 import { PID_HEADER } from "../web/control";
@@ -48,7 +49,8 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       const fileApi = url.pathname === "/api/v1/files" || url.pathname.startsWith("/api/v1/files/");
       const explicitFiles = url.pathname === "/api/v1/remote/files" || url.pathname.startsWith("/api/v1/remote/files/");
       const indexApi = INDEX_API.test(url.pathname);
-      const dataApi = indexApi || /^\/api\/v1\/(sessions(?:\/[^/]+(?:\/(?:updates|children|chain|actions))?)?|notes(?:\/export|\/import|\/images(?:\/[0-9a-f]{64})?)?|calculator\/history|tasks|board|events|holidays(?:\/sync)?|activity(?:\/day)?)$/.test(url.pathname);
+      const blueprintApi = BLUEPRINT_API.test(url.pathname);
+      const dataApi = indexApi || blueprintApi || /^\/api\/v1\/(sessions(?:\/[^/]+(?:\/(?:updates|children|chain|actions))?)?|notes(?:\/export|\/import|\/images(?:\/[0-9a-f]{64})?)?|calculator\/history|tasks|board|events|holidays(?:\/sync)?|activity(?:\/day)?)$/.test(url.pathname);
       if (!["GET", "POST", "PUT"].includes(request.method)) throw new RelayError("METHOD_NOT_ALLOWED", "지원하지 않는 HTTP 메서드입니다.", 2, 405);
       if ((fileApi || explicitFiles || image) && request.method === "GET") {
         const site = request.headers.get("sec-fetch-site");
@@ -96,8 +98,8 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       for (const name of ["content-type", "range", "if-none-match"]) { const value = request.headers.get(name); if (value) headers.set(name, value); }
       const response = await client.fetch(route, { method: request.method, headers,
         ...(request.method === "POST" ? { body: JSON.stringify(body) } : request.method === "PUT" ? { body: request.body } : {}) },
-        // 색인 API는 읽기이거나 워커가 스스로 다시 시도하는 요청이라 멱등 키를 붙이지 않는다(붙이면 검색 결과와 벡터가 서버에 하루 보관된다).
-        request.method === "POST" && !indexApi ? crypto.randomUUID() : undefined);
+        // 색인 API·읽기 전용 블루프린트 미리보기/컴파일/새로고침은 멱등 키를 붙이지 않는다.
+        request.method === "POST" && !indexApi && !/\/(preview|compile|refresh|report|claim)$/.test(url.pathname) ? crypto.randomUUID() : undefined);
       const outgoing = new Headers(localHeaders);
       for (const name of ["content-type", "content-length", "content-range", "accept-ranges", "etag", "content-disposition", "x-file-modified", "retry-after"]) {
         const value = response.headers.get(name); if (value) outgoing.set(name, value);

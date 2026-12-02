@@ -17,7 +17,15 @@ $data.SetFileDropList($files)
 $effect = [IO.MemoryStream]::new([byte[]](1, 0, 0, 0))
 try {
   $data.SetData('Preferred DropEffect', $effect)
-  [Windows.Forms.Clipboard]::SetDataObject($data, $true, 10, 50)
+  for ($i = 0; $i -lt 5; $i++) {
+    try {
+      [Windows.Forms.Clipboard]::SetDataObject($data, $true, 10, 80)
+      break
+    } catch {
+      if ($i -eq 4) { throw }
+      Start-Sleep -Milliseconds 150
+    }
+  }
 } finally { $effect.Dispose() }
 `;
 const encoded = Buffer.from(script, "utf16le").toString("base64");

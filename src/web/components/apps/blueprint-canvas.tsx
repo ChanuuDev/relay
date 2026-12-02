@@ -1,0 +1,562 @@
+import { useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type WheelEvent } from "react";
+import {
+  AlertTriangle, Compass, FileText, Filter, Folder as FolderIcon, Layers, Maximize2, MessageSquareText,
+  Minus, Network, Plus, Search, Send, Sparkles, Terminal, Trash2, X,
+} from "lucide-react";
+import {
+  canConnect, NODE_PORTS, PROMPT_KIND_LABELS, GROUP_PRIORITY_LABELS,
+  type Blueprint, type BlueprintEdge, type BlueprintNode, type BlueprintNodeType,
+  type BlueprintPortType, type BlueprintWarning, type CompiledBlueprint,
+} from "@relay/core";
+import { Button } from "../ui/button";
+import { NODE_META, useBlueprints } from "../../lib/blueprint";
+import { labelOf, type Items } from "../../lib/notes";
+import type { BriefSession } from "../../lib/queries";
+
+export const NODE_WIDTH = 248;
+const PIN_TOP = 48;
+const PIN_STEP = 24;
+
+const PORT_COLORS: Record<BlueprintPortType, string> = {
+  context: "#38bdf8",
+  directive: "#f59e0b",
+  blueprint: "#10b981",
+};
+
+function pinPoint(node: BlueprintNode, side: "in" | "out", portId: string): { x: number; y: number } {
+  const layout = NODE_PORTS[node.type];
+  const list = side === "in" ? layout.inputs : layout.outputs;
+  const idx = Math.max(0, list.findIndex((p) => p.id === portId));
+  return {
+    x: side === "in" ? node.x : node.x + NODE_WIDTH,
+    y: node.y + PIN_TOP + idx * PIN_STEP,
+  };
+}
+
+function bezierPath(x1: number, y1: number, x2: number, y2: number): string {
+  const dx = Math.max(54, Math.min(220, Math.abs(x2 - x1) * 0.52));
+  return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+}
+
+function NodeIcon({ type }: { type: BlueprintNodeType }) {
+  switch (type) {
+    case "note": return <FileText aria-hidden="true" />;
+    case "folder": return <FolderIcon aria-hidden="true" />;
+    case "session": return <Terminal aria-hidden="true" />;
+    case "prompt": return <MessageSquareText aria-hidden="true" />;
+    case "group": return <Layers aria-hidden="true" />;
+    case "filter": return <Filter aria-hidden="true" />;
+    case "graph_expand": return <Network aria-hidden="true" />;
+    case "query": return <Search aria-hidden="true" />;
+    case "output": return <Send aria-hidden="true" />;
+  }
+}
+
+function nodeSubtitle(node: BlueprintNode, items: Items, sessions: Map<string, BriefSession>): { title: string; detail: string } {
+  switch (node.type) {
+    case "note": {
+      const item = node.data.noteId ? items[node.data.noteId] : undefined;
+      const title = item ? labelOf(item) : "메모 선택 필요";
+      const mode = node.data.mode === "full" ? "전문" : node.data.mode === "summary" ? "요약" : `섹션: ${node.data.heading || "?"}`;
+      return { title, detail: item ? `${mode}${node.data.roleLabel ? ` · ${node.data.roleLabel}` : ""}` : "우측 속성에서 메모를 고르세요" };
+    }
+    case "folder": {
+      const maxLabel = node.data.maxNotes ? `최대 ${node.data.maxNotes}건` : "전체";
+      if (node.data.sourceKind === "tag") {
+        const tag = node.data.target ? (node.data.target.startsWith("#") ? node.data.target : `#${node.data.target}`) : "#태그 미지정";
+        return { title: tag, detail: maxLabel };
+      }
+      const folder = node.data.target ? items[node.data.target] : undefined;
+      return { title: folder ? labelOf(folder) : "폴더 선택 필요", detail: `${node.data.recursive ? "하위 포함" : "직속만"} · ${maxLabel}` };
+    }
+    case "session": {
+      const s = node.data.sessionId ? sessions.get(node.data.sessionId) : undefined;
+      return { title: s?.sessionName || (node.data.sessionId ? node.data.sessionId.slice(0, 12) : "세션 선택 필요"), detail: s ? `${s.agent}${node.data.includeHistory ? " · 이력 포함" : ""}${node.data.includeChain ? " · 체인" : ""}` : "세션을 선택하세요" };
+    }
+    case "prompt":
+      return {
+        title: node.data.title.trim() || PROMPT_KIND_LABELS[node.data.kind],
+        detail: node.data.text.trim().slice(0, 56) || "지시문을 입력하세요",
+      };
+    case "group":
+      return {
+        title: node.data.heading.trim() || "섹션 병합",
+        detail: `${GROUP_PRIORITY_LABELS[node.data.priority]}${node.data.budgetTokens ? ` · ${node.data.budgetTokens} tok` : ""}`,
+      };
+    case "filter": {
+      const parts: string[] = [];
+      if (node.data.excludeSuperseded) parts.push("대체 제외");
+      if (node.data.docStatuses?.length) parts.push(node.data.docStatuses.join(","));
+      if (node.data.docTypes?.length) parts.push(node.data.docTypes.join(","));
+      if (node.data.recentDays) parts.push(`${node.data.recentDays}일 이내`);
+      return { title: "조건 필터", detail: parts.join(" · ") || "모든 문서 통과" };
+    }
+    case "graph_expand":
+      return { title: `${node.data.depth}단계 이웃 확장`, detail: `${node.data.semantic ? "의미+링크" : "링크만"} · ${node.data.budgetTokens} tok` };
+    case "query":
+      return { title: node.data.query.trim() || "검색어 입력 필요", detail: `동적 검색 · 최대 ${node.data.limit}건` };
+    case "output":
+      return {
+        title: "설계도 출력",
+        detail: `예산 ${node.data.budgetTokens.toLocaleString()} tok · ${node.data.redactSecrets ? "비밀 가림" : "원문 유지"}`,
+      };
+  }
+}
+
+type DragWire = {
+  fromSide: "in" | "out";
+  nodeId: string;
+  portId: string;
+  portType: BlueprintPortType;
+  startX: number;
+  startY: number;
+  currX: number;
+  currY: number;
+};
+
+export function BlueprintCanvas({
+  blueprint,
+  items,
+  sessions,
+  compiled,
+  onOpenNote,
+}: {
+  blueprint: Blueprint;
+  items: Items;
+  sessions: Map<string, BriefSession>;
+  compiled: CompiledBlueprint;
+  onOpenNote: (noteId: string) => void;
+}) {
+  const selectedNodeId = useBlueprints((s) => s.selectedNodeId);
+  const selectedEdgeId = useBlueprints((s) => s.selectedEdgeId);
+  const selectNode = useBlueprints((s) => s.selectNode);
+  const selectEdge = useBlueprints((s) => s.selectEdge);
+  const moveNode = useBlueprints((s) => s.moveNode);
+  const snapshotUndo = useBlueprints((s) => s.snapshotUndo);
+  const removeNode = useBlueprints((s) => s.removeNode);
+  const connectEdge = useBlueprints((s) => s.connectEdge);
+  const removeEdge = useBlueprints((s) => s.removeEdge);
+  const addNode = useBlueprints((s) => s.addNode);
+  const setViewport = useBlueprints((s) => s.setViewport);
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [pan, setPan] = useState(() => ({
+    x: blueprint.graph.viewport?.x ?? 24,
+    y: blueprint.graph.viewport?.y ?? 24,
+    zoom: blueprint.graph.viewport?.zoom ?? 1,
+  }));
+  const [wire, setWire] = useState<DragWire | null>(null);
+  const [wireMessage, setWireMessage] = useState<string | null>(null);
+  const [dropActive, setDropActive] = useState(false);
+
+  const panDrag = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const nodeDrag = useRef<{ nodeId: string; startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null);
+
+  const nodeMap = useMemo(() => new Map(blueprint.graph.nodes.map((n) => [n.id, n])), [blueprint.graph.nodes]);
+  const warningsByNode = useMemo(() => {
+    const map = new Map<string, BlueprintWarning[]>();
+    for (const w of compiled.warnings) {
+      if (!w.nodeId) continue;
+      map.set(w.nodeId, [...(map.get(w.nodeId) ?? []), w]);
+    }
+    return map;
+  }, [compiled.warnings]);
+
+  const toWorld = (clientX: number, clientY: number) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return { x: 0, y: 0 };
+    return {
+      x: (clientX - rect.left - pan.x) / pan.zoom,
+      y: (clientY - rect.top - pan.y) / pan.zoom,
+    };
+  };
+
+  function showWireNotice(msg: string) {
+    setWireMessage(msg);
+    setTimeout(() => setWireMessage((cur) => (cur === msg ? null : cur)), 2400);
+  }
+
+  function finishWire(targetSide: "in" | "out", targetNodeId: string, targetPortId: string) {
+    if (!wire) return;
+    if (wire.fromSide === targetSide) { setWire(null); return; }
+    const source = wire.fromSide === "out" ? wire.nodeId : targetNodeId;
+    const sourcePort = wire.fromSide === "out" ? wire.portId : targetPortId;
+    const target = wire.fromSide === "in" ? wire.nodeId : targetNodeId;
+    const targetPort = wire.fromSide === "in" ? wire.portId : targetPortId;
+    const res = connectEdge(blueprint.id, source, sourcePort, target, targetPort);
+    if (!res.ok && res.reason) showWireNotice(res.reason);
+    setWire(null);
+  }
+
+  function onStagePointerDown(e: PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0 && e.button !== 1) return;
+    if ((e.target as HTMLElement).closest(".bp-node, .bp-edge-hit, .bp-edge-delete, .bp-canvas-controls")) return;
+    if (wire) { setWire(null); return; }
+    selectNode(null);
+    selectEdge(null);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    panDrag.current = { startX: e.clientX, startY: e.clientY, origX: pan.x, origY: pan.y };
+  }
+
+  function onStagePointerMove(e: PointerEvent<HTMLDivElement>) {
+    if (nodeDrag.current) {
+      const d = nodeDrag.current;
+      const dx = (e.clientX - d.startX) / pan.zoom;
+      const dy = (e.clientY - d.startY) / pan.zoom;
+      if (!d.moved && Math.hypot(dx, dy) > 2) {
+        d.moved = true;
+        snapshotUndo(blueprint.id);
+      }
+      if (d.moved) moveNode(blueprint.id, d.nodeId, d.origX + dx, d.origY + dy, false);
+      return;
+    }
+    if (wire) {
+      const pt = toWorld(e.clientX, e.clientY);
+      setWire((cur) => (cur ? { ...cur, currX: pt.x, currY: pt.y } : null));
+      return;
+    }
+    if (panDrag.current) {
+      const d = panDrag.current;
+      setPan((cur) => ({ ...cur, x: d.origX + (e.clientX - d.startX), y: d.origY + (e.clientY - d.startY) }));
+    }
+  }
+
+  function onStagePointerUp(e: PointerEvent<HTMLDivElement>) {
+    if (nodeDrag.current) {
+      nodeDrag.current = null;
+      return;
+    }
+    if (wire) {
+      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-bp-pin]");
+      if (el) {
+        const side = el.dataset.bpPinSide as "in" | "out" | undefined;
+        const nodeId = el.dataset.bpNodeId;
+        const portId = el.dataset.bpPortId;
+        if (side && nodeId && portId && !(side === wire.fromSide && nodeId === wire.nodeId && portId === wire.portId)) {
+          finishWire(side, nodeId, portId);
+          return;
+        }
+      }
+      // 드래그 거리가 짧으면 클릭-투-커넥트 모드로 유지하고, 길게 끌다 빈 곳에 놓으면 취소한다.
+      if (Math.hypot(wire.currX - wire.startX, wire.currY - wire.startY) > 14) setWire(null);
+      return;
+    }
+    if (panDrag.current) {
+      panDrag.current = null;
+      setViewport(blueprint.id, { x: Math.round(pan.x), y: Math.round(pan.y), zoom: Number(pan.zoom.toFixed(2)) });
+    }
+  }
+
+  function onWheel(e: WheelEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
+    const nextZoom = Math.max(0.45, Math.min(1.8, Number((pan.zoom * factor).toFixed(2))));
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const nextX = mx - ((mx - pan.x) / pan.zoom) * nextZoom;
+    const nextY = my - ((my - pan.y) / pan.zoom) * nextZoom;
+    setPan({ x: nextX, y: nextY, zoom: nextZoom });
+  }
+
+  function fitView() {
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (!rect || !blueprint.graph.nodes.length) { setPan({ x: 24, y: 24, zoom: 1 }); return; }
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of blueprint.graph.nodes) {
+      minX = Math.min(minX, n.x);
+      minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + NODE_WIDTH);
+      maxY = Math.max(maxY, n.y + 130);
+    }
+    const bw = Math.max(300, maxX - minX + 80);
+    const bh = Math.max(240, maxY - minY + 80);
+    const zoom = Math.max(0.55, Math.min(1.15, Math.min(rect.width / bw, rect.height / bh)));
+    const x = Math.round((rect.width - (maxX - minX) * zoom) / 2 - minX * zoom);
+    const y = Math.round((rect.height - (maxY - minY) * zoom) / 2 - minY * zoom);
+    setPan({ x, y, zoom });
+    setViewport(blueprint.id, { x, y, zoom: Number(zoom.toFixed(2)) });
+  }
+
+  function onDragOver(e: DragEvent<HTMLDivElement>) {
+    if (e.dataTransfer.types.includes("application/x-relay-bp")) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      if (!dropActive) setDropActive(true);
+    }
+  }
+
+  function onDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setDropActive(false);
+    const raw = e.dataTransfer.getData("application/x-relay-bp");
+    if (!raw) return;
+    try {
+      const payload = JSON.parse(raw) as { kind: "node"; type: BlueprintNodeType } | { kind: "note"; id: string } | { kind: "folder"; id: string };
+      const pt = toWorld(e.clientX, e.clientY);
+      const x = Math.round(pt.x - NODE_WIDTH / 2);
+      const y = Math.round(pt.y - 40);
+      if (payload.kind === "note") {
+        addNode(blueprint.id, "note", { x, y, data: { noteId: payload.id, mode: "full" }, autoWireToOutput: true });
+      } else if (payload.kind === "folder") {
+        addNode(blueprint.id, "folder", { x, y, data: { sourceKind: "folder", target: payload.id, recursive: true, sortBy: "updated", maxNotes: 15 }, autoWireToOutput: true });
+      } else if (payload.kind === "node") {
+        addNode(blueprint.id, payload.type, { x, y, autoWireToOutput: false });
+      }
+    } catch { /* ignore invalid drop */ }
+  }
+
+  const edgeGeoms = useMemo(() => {
+    const out: Array<{ edge: BlueprintEdge; path: string; color: string; midX: number; midY: number }> = [];
+    for (const edge of blueprint.graph.edges) {
+      const src = nodeMap.get(edge.source);
+      const dst = nodeMap.get(edge.target);
+      if (!src || !dst) continue;
+      const p1 = pinPoint(src, "out", edge.sourcePort);
+      const p2 = pinPoint(dst, "in", edge.targetPort);
+      const portSpec = NODE_PORTS[src.type].outputs.find((p) => p.id === edge.sourcePort);
+      const color = PORT_COLORS[portSpec?.type ?? "context"];
+      out.push({
+        edge,
+        path: bezierPath(p1.x, p1.y, p2.x, p2.y),
+        color,
+        midX: (p1.x + p2.x) / 2,
+        midY: (p1.y + p2.y) / 2,
+      });
+    }
+    return out;
+  }, [blueprint.graph.edges, nodeMap]);
+
+  const pinCompatible = (side: "in" | "out", nodeId: string, portId: string): boolean => {
+    if (!wire || wire.fromSide === side) return false;
+    const source = wire.fromSide === "out" ? wire.nodeId : nodeId;
+    const sourcePort = wire.fromSide === "out" ? wire.portId : portId;
+    const target = wire.fromSide === "in" ? wire.nodeId : nodeId;
+    const targetPort = wire.fromSide === "in" ? wire.portId : portId;
+    return canConnect(blueprint.graph.nodes, blueprint.graph.edges, source, sourcePort, target, targetPort).ok;
+  };
+
+  return (
+    <div
+      ref={stageRef}
+      className="bp-stage"
+      data-drop-active={dropActive ? "" : undefined}
+      data-connecting={wire ? "" : undefined}
+      tabIndex={0}
+      aria-label="블루프린트 노드 캔버스"
+      onPointerDown={onStagePointerDown}
+      onPointerMove={onStagePointerMove}
+      onPointerUp={onStagePointerUp}
+      onWheel={onWheel}
+      onDragOver={onDragOver}
+      onDragLeave={() => setDropActive(false)}
+      onDrop={onDrop}
+      onKeyDown={(e) => {
+        if ((e.target as HTMLElement).closest("input, textarea, select")) return;
+        if (e.key === "Escape" && wire) { setWire(null); return; }
+        if ((e.key === "Delete" || e.key === "Backspace")) {
+          if (selectedEdgeId) { e.preventDefault(); removeEdge(blueprint.id, selectedEdgeId); }
+          else if (selectedNodeId) { e.preventDefault(); removeNode(blueprint.id, selectedNodeId); }
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+          e.preventDefault();
+          useBlueprints.getState().undo(blueprint.id);
+        }
+      }}
+      style={{
+        backgroundPosition: `${pan.x}px ${pan.y}px`,
+        backgroundSize: `${24 * pan.zoom}px ${24 * pan.zoom}px`,
+      }}
+    >
+      <div className="bp-world" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${pan.zoom})` }}>
+        <svg className="bp-wires" width="1" height="1" overflow="visible" aria-hidden="true">
+          {edgeGeoms.map(({ edge, path, color, midX, midY }) => {
+            const isSelected = selectedEdgeId === edge.id;
+            return (
+              <g key={edge.id} className="bp-edge-group" data-selected={isSelected ? "" : undefined}>
+                <path className="bp-edge-glow" d={path} stroke={color} />
+                <path className="bp-edge-line" d={path} stroke={color} />
+                <path
+                  className="bp-edge-hit"
+                  d={path}
+                  onClick={(e: MouseEvent) => { e.stopPropagation(); selectEdge(edge.id); }}
+                />
+                {isSelected && (
+                  <g
+                    className="bp-edge-delete"
+                    transform={`translate(${midX}, ${midY})`}
+                    onClick={(e: MouseEvent) => { e.stopPropagation(); removeEdge(blueprint.id, edge.id); }}
+                  >
+                    <circle r="11" />
+                    <path d="M -4 -4 L 4 4 M 4 -4 L -4 4" />
+                  </g>
+                )}
+              </g>
+            );
+          })}
+          {wire && (
+            <path
+              className="bp-edge-draft"
+              stroke={PORT_COLORS[wire.portType]}
+              d={wire.fromSide === "out"
+                ? bezierPath(wire.startX, wire.startY, wire.currX, wire.currY)
+                : bezierPath(wire.currX, wire.currY, wire.startX, wire.startY)}
+            />
+          )}
+        </svg>
+
+        {blueprint.graph.nodes.map((node) => {
+          const meta = NODE_META[node.type];
+          const ports = NODE_PORTS[node.type];
+          const info = nodeSubtitle(node, items, sessions);
+          const warnings = warningsByNode.get(node.id) ?? [];
+          const isSelected = selectedNodeId === node.id;
+          const pinRows = Math.max(ports.inputs.length, ports.outputs.length);
+          const isOutput = node.type === "output";
+
+          return (
+            <article
+              key={node.id}
+              className="bp-node"
+              data-node-id={node.id}
+              data-node-type={node.type}
+              data-selected={isSelected ? "" : undefined}
+              data-warn={warnings.length ? "" : undefined}
+              style={{ left: node.x, top: node.y, width: NODE_WIDTH, ["--node-accent" as string]: meta.color }}
+              onPointerDown={(e) => {
+                if ((e.target as HTMLElement).closest(".bp-pin-btn, .bp-node-del")) return;
+                e.stopPropagation();
+                selectNode(node.id);
+                nodeDrag.current = { nodeId: node.id, startX: e.clientX, startY: e.clientY, origX: node.x, origY: node.y, moved: false };
+              }}
+              onDoubleClick={() => {
+                if (node.type === "note" && node.data.noteId && items[node.data.noteId]) onOpenNote(node.data.noteId);
+              }}
+            >
+              <header className="bp-node-head">
+                <span className="bp-node-icon"><NodeIcon type={node.type} /></span>
+                <span className="bp-node-kind">{meta.short}</span>
+                {warnings.length > 0 && (
+                  <span className="bp-node-warn" title={warnings.map((w) => w.message).join("\n")}>
+                    <AlertTriangle aria-hidden="true" />
+                  </span>
+                )}
+                {!isOutput && (
+                  <button
+                    type="button"
+                    className="bp-node-del"
+                    aria-label={`${meta.label} 노드 삭제`}
+                    title="노드 삭제"
+                    onClick={(e) => { e.stopPropagation(); removeNode(blueprint.id, node.id); }}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </button>
+                )}
+              </header>
+
+              <div className="bp-node-pins" style={{ height: pinRows * PIN_STEP + 8 }}>
+                {ports.inputs.map((port, idx) => {
+                  const compatible = pinCompatible("in", node.id, port.id);
+                  const active = wire?.fromSide === "in" && wire.nodeId === node.id && wire.portId === port.id;
+                  const top = idx * PIN_STEP + 14;
+                  return (
+                    <button
+                      key={port.id}
+                      type="button"
+                      className="bp-pin-btn bp-pin-in"
+                      style={{ top, ["--pin-color" as string]: PORT_COLORS[port.type] }}
+                      data-bp-pin=""
+                      data-bp-pin-side="in"
+                      data-bp-node-id={node.id}
+                      data-bp-port-id={port.id}
+                      data-compatible={compatible ? "" : undefined}
+                      data-active={active ? "" : undefined}
+                      title={`${port.label} 입력 (${port.type})`}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        if (wire && wire.fromSide === "out") { finishWire("in", node.id, port.id); return; }
+                        const pt = pinPoint(node, "in", port.id);
+                        setWire({ fromSide: "in", nodeId: node.id, portId: port.id, portType: port.type, startX: pt.x, startY: pt.y, currX: pt.x, currY: pt.y });
+                      }}
+                    >
+                      <span className="bp-pin-dot" />
+                      <span className="bp-pin-label">{port.label}</span>
+                    </button>
+                  );
+                })}
+                {ports.outputs.map((port, idx) => {
+                  const compatible = pinCompatible("out", node.id, port.id);
+                  const active = wire?.fromSide === "out" && wire.nodeId === node.id && wire.portId === port.id;
+                  const top = idx * PIN_STEP + 14;
+                  return (
+                    <button
+                      key={port.id}
+                      type="button"
+                      className="bp-pin-btn bp-pin-out"
+                      style={{ top, ["--pin-color" as string]: PORT_COLORS[port.type] }}
+                      data-bp-pin=""
+                      data-bp-pin-side="out"
+                      data-bp-node-id={node.id}
+                      data-bp-port-id={port.id}
+                      data-compatible={compatible ? "" : undefined}
+                      data-active={active ? "" : undefined}
+                      title={`${port.label} 출력 (${port.type})`}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        if (wire && wire.fromSide === "in") { finishWire("out", node.id, port.id); return; }
+                        const pt = pinPoint(node, "out", port.id);
+                        setWire({ fromSide: "out", nodeId: node.id, portId: port.id, portType: port.type, startX: pt.x, startY: pt.y, currX: pt.x, currY: pt.y });
+                      }}
+                    >
+                      <span className="bp-pin-label">{port.label}</span>
+                      <span className="bp-pin-dot" />
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="bp-node-body">
+                <div className="bp-node-title">{info.title}</div>
+                <div className="bp-node-detail">{info.detail}</div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {wireMessage && (
+        <div className="bp-wire-toast" role="status">
+          <AlertTriangle aria-hidden="true" />
+          <span>{wireMessage}</span>
+          <button type="button" onClick={() => setWireMessage(null)} aria-label="알림 닫기"><X aria-hidden="true" /></button>
+        </div>
+      )}
+
+      {wire && (
+        <div className="bp-wire-hint" role="status">
+          <Sparkles aria-hidden="true" />
+          <span>연결할 핀을 클릭하거나 드래그해 놓으세요 (Esc 취소)</span>
+        </div>
+      )}
+
+      <div className="bp-canvas-controls material-chrome" role="group" aria-label="캔버스 확대·축소">
+        <Button type="button" variant="ghost" size="icon-xs" aria-label="축소" title="축소"
+          onClick={() => setPan((p) => ({ ...p, zoom: Math.max(0.45, Number((p.zoom - 0.15).toFixed(2))) }))}>
+          <Minus aria-hidden="true" />
+        </Button>
+        <span className="bp-zoom-pct">{Math.round(pan.zoom * 100)}%</span>
+        <Button type="button" variant="ghost" size="icon-xs" aria-label="확대" title="확대"
+          onClick={() => setPan((p) => ({ ...p, zoom: Math.min(1.8, Number((p.zoom + 0.15).toFixed(2))) }))}>
+          <Plus aria-hidden="true" />
+        </Button>
+        <Button type="button" variant="ghost" size="icon-xs" aria-label="화면에 맞추기" title="화면에 맞추기" onClick={fitView}>
+          <Maximize2 aria-hidden="true" />
+        </Button>
+        <Button type="button" variant="ghost" size="icon-xs" aria-label="위치 초기화" title="위치 초기화"
+          onClick={() => setPan({ x: 24, y: 24, zoom: 1 })}>
+          <Compass aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
+  );
+}

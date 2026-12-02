@@ -14,6 +14,7 @@ import { useIndexStatus, useSemanticLinks } from "../../lib/semantic";
 import { focusOf, GRAPH_VIEWS, type GraphView } from "../../lib/graph-layout";
 import { useNoteGraph, type GraphLinkKind } from "../../lib/note-graph-prefs";
 import { pathOf, previewOf, search, useNotes, type Items } from "../../lib/notes";
+import { useBlueprints } from "../../lib/blueprint";
 import { GraphScene, type Camera, type SceneData } from "./notes-graph-scene";
 import { ContextPanel, InsightPanel, PathPanel, TOOLS, ToolRail, type GraphTool, type PathSlot } from "./notes-graph-tools";
 
@@ -615,6 +616,7 @@ function NodeCard({ node, items, data, view, colorOf, session, canOpenSession, o
     </div>
     <div className="graph-card-tools" role="group" aria-label="이 점으로 할 일">
       {node.kind !== "project" && <button type="button" onClick={() => onContext(node.id)} title="이 점을 중심으로 AI 에이전트에 건넬 맥락 묶음을 만듭니다"><Sparkles aria-hidden="true" />맥락에 담기</button>}
+      {(node.kind === "note" || node.kind === "folder") && <button type="button" onClick={() => useBlueprints.getState().addItemToBlueprint({ kind: node.kind === "folder" ? "folder" : "note", id: node.id, label: node.label })} title="블루프린트 캔버스에 노드로 추가합니다"><Share2 aria-hidden="true" />블루프린트에 추가</button>}
       <button type="button" onClick={() => onPath(node.id)} title="이 점에서 다른 점까지 어떻게 이어지는지 찾습니다"><Route aria-hidden="true" />경로 찾기</button>
       {node.kind === "note" && <button type="button" onClick={() => onLink(node.id)} title="다른 메모·세션을 눌러 이 메모 본문에 링크를 적습니다 (L)"><Link2 aria-hidden="true" />연결 만들기</button>}
     </div>

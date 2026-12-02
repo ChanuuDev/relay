@@ -22,13 +22,14 @@ function run(...args: string[]) {
 test("install-skills writes a real copy for Claude, Grok, Codex and Gemini and is idempotent", () => {
   const first = install();
   expect(first.schemaVersion).toBe(1);
-  expect(first.skills).toEqual(["relay-session", "relay-memo", "relay-graph", "relay-embedding"]);
+  expect(first.skills).toEqual(["relay-session", "relay-memo", "relay-graph", "relay-embedding", "relay-blueprint"]);
   // Skill by skill, so the relay-session rows come first as they always have.
   expect(first.targets.map(t => [t.skill, t.host, t.status])).toEqual([
     ["relay-session", "claude", "added"], ["relay-session", "grok", "added"], ["relay-session", "codex", "added"], ["relay-session", "gemini", "added"],
     ["relay-memo", "claude", "added"], ["relay-memo", "grok", "added"], ["relay-memo", "codex", "added"], ["relay-memo", "gemini", "added"],
     ["relay-graph", "claude", "added"], ["relay-graph", "grok", "added"], ["relay-graph", "codex", "added"], ["relay-graph", "gemini", "added"],
-    ["relay-embedding", "claude", "added"], ["relay-embedding", "grok", "added"], ["relay-embedding", "codex", "added"], ["relay-embedding", "gemini", "added"]]);
+    ["relay-embedding", "claude", "added"], ["relay-embedding", "grok", "added"], ["relay-embedding", "codex", "added"], ["relay-embedding", "gemini", "added"],
+    ["relay-blueprint", "claude", "added"], ["relay-blueprint", "grok", "added"], ["relay-blueprint", "codex", "added"], ["relay-blueprint", "gemini", "added"]]);
   const source = readFileSync(path.join(root, "skills/relay-session/SKILL.md"), "utf8");
   const claude = readFileSync(path.join(skillDir(".claude"), "SKILL.md"), "utf8");
   expect(claude).toContain("argument-hint: codex|claude|grok|cursor|gemini");
@@ -68,7 +69,7 @@ test("install-skills also installs relay-memo, which tells an agent how to read 
   // One skill's edited copy never blocks the other.
   writeFileSync(path.join(skillDir(".claude", "relay-memo"), "SKILL.md"), "edited");
   const again = install().targets.filter(t => t.host === "claude");
-  expect(again.map(t => [t.skill, t.status])).toEqual([["relay-session", "unchanged"], ["relay-memo", "skipped"], ["relay-graph", "unchanged"], ["relay-embedding", "unchanged"]]);
+  expect(again.map(t => [t.skill, t.status])).toEqual([["relay-session", "unchanged"], ["relay-memo", "skipped"], ["relay-graph", "unchanged"], ["relay-embedding", "unchanged"], ["relay-blueprint", "unchanged"]]);
 });
 
 test("install-skills also installs relay-graph, which tells an agent how to pick context from the notes graph", () => {
@@ -201,7 +202,8 @@ test("install-skills covers CODEX_HOME as well as ~/.codex", () => {
   const result = install(false, [orca, codexHome()]);
   expect(result.targets.filter(t => t.host === "codex").map(t => t.path)).toEqual([
     path.join(orca, "skills", "relay-session"), skillDir(".codex"), path.join(orca, "skills", "relay-memo"), skillDir(".codex", "relay-memo"),
-    path.join(orca, "skills", "relay-graph"), skillDir(".codex", "relay-graph"), path.join(orca, "skills", "relay-embedding"), skillDir(".codex", "relay-embedding")]);
+    path.join(orca, "skills", "relay-graph"), skillDir(".codex", "relay-graph"), path.join(orca, "skills", "relay-embedding"), skillDir(".codex", "relay-embedding"),
+    path.join(orca, "skills", "relay-blueprint"), skillDir(".codex", "relay-blueprint")]);
   expect(existsSync(path.join(orca, "skills", "relay-session", "agents", "openai.yaml"))).toBe(true);
   expect(existsSync(path.join(skillDir(".codex"), "agents", "openai.yaml"))).toBe(true);
 });
@@ -211,15 +213,16 @@ test("CLI install-skills writes into RELAY_USER_HOME and reports JSON or a table
   expect(json.exitCode).toBe(0);
   const data = JSON.parse(json.stdout.toString()) as { schemaVersion: number; skills: string[]; targets: { skill: string; host: string; status: string }[] };
   expect(data.schemaVersion).toBe(1);
-  expect(data.skills).toEqual(["relay-session", "relay-memo", "relay-graph", "relay-embedding"]);
+  expect(data.skills).toEqual(["relay-session", "relay-memo", "relay-graph", "relay-embedding", "relay-blueprint"]);
   expect(data.targets.map(t => `${t.skill}:${t.host}`)).toEqual(["relay-session:claude", "relay-session:grok", "relay-session:codex", "relay-session:gemini",
     "relay-memo:claude", "relay-memo:grok", "relay-memo:codex", "relay-memo:gemini",
     "relay-graph:claude", "relay-graph:grok", "relay-graph:codex", "relay-graph:gemini",
-    "relay-embedding:claude", "relay-embedding:grok", "relay-embedding:codex", "relay-embedding:gemini"]);
+    "relay-embedding:claude", "relay-embedding:grok", "relay-embedding:codex", "relay-embedding:gemini",
+    "relay-blueprint:claude", "relay-blueprint:grok", "relay-blueprint:codex", "relay-blueprint:gemini"]);
   expect(data.targets.every(t => t.status === "added")).toBe(true);
   const table = run();
   expect(table.exitCode).toBe(0);
-  expect(table.stdout.toString()).toContain("스킬  relay-session, relay-memo, relay-graph, relay-embedding");
+  expect(table.stdout.toString()).toContain("스킬  relay-session, relay-memo, relay-graph, relay-embedding, relay-blueprint");
   expect(table.stdout.toString()).toContain(path.join("skills", "relay-memo"));
   expect(table.stdout.toString()).toContain("이미 설치됨");
   expect(run("--force").exitCode).toBe(0);

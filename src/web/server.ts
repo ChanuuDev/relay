@@ -10,6 +10,12 @@ import { exportFileName, MAX_IMAGE_UPLOAD_BYTES, NOTE_IMAGES_PATH, NoteStore, pa
 import { createHash } from "node:crypto";
 import { INDEX_API, MAX_INDEX_BODY_BYTES, serveIndex, type SemanticIndex } from "@relay/core";
 import { EmbedderHost, RemoteIndex, loadEmbedding, localIndex, startIndexWorker } from "../notes/embed";
+import { BlueprintStore } from "../blueprint/blueprint.store";
+import { BLUEPRINT_API, serveBlueprintLocal } from "../blueprint/blueprint-api";
+import { BotRegistry } from "../bots/registry";
+import { OrcaBotAdapter } from "../bots/orca.adapter";
+import { WebhookBotAdapter } from "../bots/webhook.adapter";
+import { startBotDispatcher } from "../bots/dispatcher";
 import { CalculatorStore, parseHistoryAction } from "../calculator/calculator.store";
 import { parseBoardAction, parseEventBatch, parseEventFilter, parseTaskBatch, parseTaskFilter, PlannerStore } from "../planner/planner.store";
 import { startHolidaySync, syncLocalHolidays } from "../planner/holidays";
@@ -67,10 +73,12 @@ export interface Features {
   planner?: PlannerStore;
   /** 메모 의미 검색(POST /api/v1/notes/search, GET /api/v1/notes/index-status 등 @relay/core의 INDEX_API). host는 이 PC의 임베딩 서버로, 있으면 검색 질의를 벡터로 바꿔 싣는다. */
   index?: { engine: () => SemanticIndex; host?: EmbedderHost };
+  /** 블루프린트 설계도 저장소와 다중 봇 레지스트리(/api/v1/blueprints*, /api/v1/bots*, /api/v1/deliveries*). */
+  blueprints?: { store: BlueprintStore; registry: BotRegistry };
 }
 
 /** 세션 조회는 service(읽기 전용 연결)로 한다. 쓰기는 features에 준 저장소로만 하며 모두 같은 출처 JSON만 받는다. */
-export function handler(service: SessionService, config: Config, { notes, files, writer, calculator, planner, index }: Features = {}) {
+export function handler(service: SessionService, config: Config, { notes, files, writer, calculator, planner, index, blueprints }: Features = {}) {
   // 보안 헤더에 이 프로세스의 ID를 더한다. `relay web --close`가 이 값으로 종료할 서버를 찾는다.
   const pid = { [PID_HEADER]: String(process.pid) };
   const headers = { ...securityHeaders(config.webPort), ...pid };
@@ -301,9 +309,44 @@ export function handler(service: SessionService, config: Config, { notes, files,
       return new Response(asset.body, { headers: { ...headers, "Content-Type": asset.type } });
     } catch (error) { return failed(error, allow); }
   };
+  /** 블루프린트·봇·전달 API. 로컬 SQLite 저장소와 다중 봇 레지스트리로 처리한다. */
+  const serveBlueprints = async (request: Request, url: URL) => {
+    try {
+      if (!blueprints) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+      if (request.method !== "GET" && request.method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "GET 조회와 POST만 허용합니다.", 2, 405);
+      let body: unknown;
+      if (request.method === "POST") { checkWrite(request, config.webPort); body = await readBody(request); } else checkRequest(request, config.webPort);
+      const query = queryOf(url);
+      const result = await serveBlueprintLocal(
+        {
+          store: blueprints.store,
+          registry: blueprints.registry,
+          loadSources: async () => {
+            const noteItems = notes ? notes.list().items : [];
+            const sessions = service.repo.rows("", [], 200, 0);
+            let meta, cards, semanticLinks;
+            if (index) {
+              try {
+                const eng = index.engine();
+                const [m, l] = await Promise.all([eng.metaList(), eng.links()]);
+                meta = m.items;
+                semanticLinks = l.items;
+              } catch { /* 색인 메타 없이도 메모 컴파일은 진행한다. */ }
+            }
+            return { notes: noteItems, sessions, ...(meta ? { meta } : {}), ...(cards ? { cards } : {}), ...(semanticLinks ? { semanticLinks } : {}) };
+          },
+        },
+        request.method, url.pathname, query, body, request.headers.get("if-none-match"),
+      );
+      if (!result) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+      if (result.status === 304) return new Response(null, { status: 304, headers: { ...headers, ...(result.etag ? { ETag: result.etag } : {}) } });
+      return Response.json(result.body, { status: result.status, headers: { ...headers, ...(result.etag ? { ETag: result.etag } : {}) } });
+    } catch (error) { return failed(error, "GET, POST"); }
+  };
   const local = (request: Request): Response | Promise<Response> => {
     const target = new URL(request.url);
     if (INDEX_API.test(target.pathname)) return serveNotesIndex(request, target);
+    if (blueprints && BLUEPRINT_API.test(target.pathname)) return serveBlueprints(request, target);
     if (request.method === "POST") {
       const pathname = target.pathname;
       if (notes && pathname === NOTES_PATH) return saveNotes(request);
@@ -336,10 +379,18 @@ export function startServer(config: Config) {
   let host: EmbedderHost | undefined;
   try { const embedding = loadEmbedding(config.dataDirectory); if (embedding) host = new EmbedderHost(embedding); } catch { /* relay embed status가 알린다. */ }
   const engine = localIndex(writeDb, {}, host ? async (query, model) => (model.key === host!.key ? host!.query(query) : { failed: "model_mismatch" }) : undefined);
+  const blueprintStore = new BlueprintStore(writeDb);
+  const botRegistry = new BotRegistry(
+    [
+      new OrcaBotAdapter({ config: config.bots?.orca, deviceId: config.remote?.deviceId ?? "local", deviceName: config.remote?.deviceName }),
+      new WebhookBotAdapter(blueprintStore),
+    ],
+    () => blueprintStore.listProfiles(),
+  );
   let server;
   try {
     server = Bun.serve({ hostname: config.webHost, port: config.webPort,
-      fetch: handler(service, config, { notes, files: { launch: systemLauncher }, writer, calculator: new CalculatorStore(writeDb), planner: new PlannerStore(writeDb), index: { engine: () => engine, host } }),
+      fetch: handler(service, config, { notes, files: { launch: systemLauncher }, writer, calculator: new CalculatorStore(writeDb), planner: new PlannerStore(writeDb), index: { engine: () => engine, host }, blueprints: { store: blueprintStore, registry: botRegistry } }),
       maxRequestBodySize: config.mode === "remote" ? 256 * 1024 * 1024 : MAX_IMPORT_BYTES, development: false, reusePort: false });
   } catch (error) {
     db.close(); writeDb.close();
@@ -352,9 +403,11 @@ export function startServer(config: Config) {
   timer.unref();
   // 원격 모드면 브라우저 모드 화면이 이 PC의 파일을 볼 수 있게 서버에 연결해 둔다(remote.shareFiles: false면 켜지 않는다).
   const agent = startAgent(config);
+  // 원격 모드면 이 PC의 봇(Orca 등)을 서버에 보고하고, acceptRemote 설정 시 전달 요청을 가져가 실행한다.
+  const botDispatcher = startBotDispatcher(config, botRegistry);
   // 로컬 모드이고 공휴일 인증키가 있으면 매일 서울 00:00에 공휴일을 받는다.
   const holidays = startHolidaySync(config);
   const indexer = host && host.config.auto !== false ? startIndexWorker(() => (config.mode === "remote" ? new RemoteIndex(config) : engine), host) : null;
   let stopped = false;
-  return { server, async stop() { if (!stopped) { stopped = true; clearInterval(timer); agent.stop(); holidays.stop(); indexer?.stop(); host?.stop(); await server.stop(false); db.close(); writeDb.close(); } } };
+  return { server, async stop() { if (!stopped) { stopped = true; clearInterval(timer); agent.stop(); botDispatcher.stop(); holidays.stop(); indexer?.stop(); host?.stop(); await server.stop(false); db.close(); writeDb.close(); } } };
 }

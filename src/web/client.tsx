@@ -16,6 +16,7 @@ import { CommandWindow } from "./components/apps/command-window";
 import { SettingsWindow } from "./components/apps/settings-window";
 import { YouTubeWindow } from "./components/apps/youtube-window";
 import { NotesWindow } from "./components/apps/notes-window";
+import { BlueprintWindow } from "./components/apps/blueprint-window";
 import { FilesWindow } from "./components/apps/files-window";
 import { ViewerWindow } from "./components/apps/viewer-window";
 import { CalculatorWindow } from "./components/apps/calculator-window";
@@ -301,6 +302,7 @@ function App() {
       <SettingsWindow health={health.data} healthError={health.error} connection={connection} />
       <YouTubeWindow />
       <NotesWindow />
+      <BlueprintWindow copy={copy} />
       <FilesWindow />
       <ViewerWindow />
       <CalculatorWindow copy={copy} />

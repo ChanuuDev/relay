@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { recordInput, testApp, type TestApp } from "./helpers.js";
 
-const at = (offset: number) => new Date(Date.UTC(2026, 10, 1, 0, 0, offset)).toISOString();
+const base = Date.now() - 3_600_000;
+const at = (offset: number) => new Date(base + offset * 1000).toISOString();
 const session = (id: string, extra: Record<string, unknown> = {}) => ({
   id, provider: "openai", agent: "codex", providerSessionId: `p-${id}`, sessionName: null, model: null, workingDirectory: "C:/work",
   summary: `요약 ${id}`, parentSessionId: null, createdAt: at(1), updatedAt: at(2), endedAt: null, endReason: null, status: null, pinned: false, git: null, compaction: null, ...extra,
