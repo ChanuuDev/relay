@@ -1,0 +1,42 @@
+# 변경 이력 (Changelog)
+
+Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
+
+## 1.7.0 (2026-12-02)
+
+- 독립 Dock 앱 **블루프린트(Relay Blueprint)** 추가: 노드 기반 메모·폴더·세션·지시문 조립, 다중 봇 어댑터(Orca·Webhook), 전용 봇 목록 화면, `relay blueprint` CLI 및 `relay-blueprint` 스킬(DB v12)
+- 블루프린트 UX 고도화: 좌우 패널 드래그 리사이즈, 계층형 폴더·메모 트리 및 검색·드래그, 자유 중간 노드 체이닝·연결선 중간 삽입, 캔버스 노드 직접 인라인 편집
+- 모노레포 버전 동기화·검증 스크립트(`version:bump`·`version:check`), 설치 파일 구버전 자동 정리, `AGENTS.md` 버전 관리 지침 추가
+
+## 1.6.0 (2026-11-30)
+
+- 메모 의미 검색 도입: 임베딩 벡터 색인·의미 카드, `relay embed` CLI 및 `relay-embedding` 스킬(DB v11), 하이브리드 검색 순위 보정
+- 메모 멀티 탭, 본문 내 찾기, 목록 모두 접기·위치 찾기, 검색 화면 「뜻이 가까운 메모」 세로 경계 드래그 조절
+
+## 1.5.0 (2026-11-25)
+
+- 메모 지식 그래프 보기(Louvain 주제 묶음·미니맵·검색) 및 `relay graph` CLI·`relay-graph` 스킬 추가(DB v10)
+- 메모 별도 창(팝아웃·Dock 우클릭 새 창) 지원
+
+## 1.4.0 (2026-11-20)
+
+- Gemini(Antigravity) 프로바이더 및 아이콘 추가
+
+## 1.3.0 (2026-11-11)
+
+- 일정 관리 앱 4종(Tasks·업무 칸반·캘린더·잔디) 및 활동 기록 API 추가(DB v9)
+- 대한민국 법정 공휴일·대체공휴일·선거일 및 공공 특일 API 연동
+- 메모 표 열 너비 자동 배분 및 줄간격 선택(110~400%, 기본 200%)
+
+## 1.2.0 (2026-11-06)
+
+- 브라우저 모드(일반 브라우저 원격 접속) 및 파일 탐색기 PC 파일 중계 지원
+
+## 1.1.0 (2026-11-06)
+
+- 메모 이미지 첨부(DB v8), GitHub Markdown 풀 렌더링, 탐색기 텍스트·마크다운 파일 드래그 및 붙여넣기
+- `relay memo` CLI 및 `relay-memo` 스킬 추가, 설치형 앱의 동봉 `relay.exe` 빌드 시각 비교 갱신
+
+## 1.0.0 (2026-11-05)
+
+- Windows 설치형 Electron 앱·단독 CLI·원격 서버 정식 판(세션·메모·파일 탐색기·뷰어·계산기·오피스·펫·YouTube)

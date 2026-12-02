@@ -10,6 +10,11 @@ const result = spawnSync(process.execPath, [require.resolve("electron-builder/cl
 if (result.error) throw result.error;
 if (result.status !== 0) process.exit(result.status ?? 1);
 mkdirSync(release, { recursive: true });
+for (const name of readdirSync(release)) {
+  if (/^Relay-Setup-.*\.exe(\.blockmap)?$/i.test(name)) {
+    rmSync(path.join(release, name), { force: true });
+  }
+}
 for (const name of readdirSync(stage)) {
   if ((name.endsWith(".exe") && !name.includes("__")) || name.endsWith(".exe.blockmap")) {
     cpSync(path.join(stage, name), path.join(release, name));

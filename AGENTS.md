@@ -27,13 +27,27 @@
 
 이전 세션을 이어받을 때는 `relay-session` 스킬을 사용한다.
 
+## 버전 관리 지침
+
+Relay의 버전은 SemVer(`MAJOR.MINOR.PATCH`)를 따르며, 루트 `package.json`, `@relay/core`, `@relay/server`, `@relay/desktop`, `package-lock.json`을 항상 같은 값으로 유지한다.
+
+- **단일 명령으로 상향**: `package.json`이나 `package-lock.json`의 버전을 손으로 고치지 말고 반드시 `npm run version:bump -- <patch|minor|major|X.Y.Z>`를 실행한다. `npm run version:check`가 `npm run check`에 포함되어 패키지·락파일 버전 불일치를 막는다.
+- **버전 올림 기준**:
+  - `minor` (`X.(Y+1).0`): 새 앱·기능·CLI 명령·API 추가, 주요 UX 확장, DB 스키마 변경
+  - `patch` (`X.Y.(Z+1)`): 버그 수정, UI·성능 개선, 작은 UX 보완, 내부 리팩터링
+  - `major` (`(X+1).0.0`): 하위 호환이 깨지는 대규모 개편(사용자 확인 후 상향)
+  - **동결**: 문서(`README.md`, `AGENTS.md` 등)·테스트·CI만 바뀐 작업에서는 버전을 올리지 않는다.
+- **변경 이력 기록**: 버전을 올릴 때는 [CHANGELOG.md](CHANGELOG.md) 맨 위에 해당 버전(`## X.Y.Z (YYYY-MM-DD)`) 항목과 핵심 변경을 한두 줄로 덧붙인다.
+- **묶음 작업**: 한 작업 단위를 여러 커밋으로 나누더라도 마무리(배포) 시점에 한 번만 올린다.
+
 ## 작업 마무리 지침
 
-이 저장소에서 작업 단위를 끝내면 사용자에게 따로 묻지 않고 **검증 → 커밋 → 다시 설치 → 설치 파일 갱신 → 푸시**까지 무조건 수행한다. 문서만 바꾼 작업도 같다. 재설치·설치 파일 갱신·푸시를 건너뛴 채 작업을 끝냈다고 보고하지 않는다.
+이 저장소에서 작업 단위를 끝내면 사용자에게 따로 묻지 않고 **버전 올리기(코드 변경 시) → 검증 → 커밋 → 다시 설치 → 설치 파일 갱신 → 푸시**까지 무조건 수행한다. 문서만 바꾼 작업도 버전 올리기만 생략하고 나머지 단계는 모두 수행한다. 재설치·설치 파일 갱신·푸시를 건너뛴 채 작업을 끝냈다고 보고하지 않는다.
 
-1. **검증**: `npm run check`(typecheck → test → build → test:web)가 통과해야 한다. 실패하면 고친 뒤 다시 돌린다. 끝내 고치지 못하면 커밋·설치·푸시하지 않고 실패 내용을 그대로 알린다.
-2. **커밋**: `main`에 바로 커밋한다. 브랜치나 PR은 사용자가 요청할 때만 만든다.
-3. **다시 설치**: 현재 커밋으로 `npm run build`를 다시 돌린 뒤 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-cli.ps1 -Force`로 `~/.local/bin/relay.exe`와 훅·스킬을 바꾼다. 서버를 미리 닫지 않는다. 스크립트가 실행 중이라 잠긴 옛 파일을 옆으로 옮겨 교체하고, 옛 파일로 떠 있던 `relay web`을 같은 포트·저장소로 `relay web --reload` 해 출력에 `Web server restarted`를 남긴다. 그 줄이 없거나 `restart failed`면 `relay web --reload [--port <포트>]`를 직접 실행한다. 끝나면 `/api/v1/health`가 200이고 `build`가 새 값인지 확인한다(열린 화면은 그 값을 보고 스스로 새로 고친다).
-4. **설치 파일 갱신**: 3단계와 같은 빌드로 `npm run dist -w @relay/desktop`을 실행해 `installer/`의 `Relay-Setup-<버전>.exe`·`relay.exe`·`install-cli.ps1`·`install.cmd`를 새로 만든다. 이 명령은 `relay.exe`를 다시 빌드하지 않고 `dist/relay.exe`를 담으므로, 끝나면 `installer/relay.exe`가 설치한 `~/.local/bin/relay.exe`와 같은 내용(해시)인지 확인한다. 설치된 Windows 앱은 다시 설치하지 않는다. 앱은 동봉한 `relay.exe`가 더 나중에 빌드됐을 때만 CLI를 바꾸므로 새 CLI를 되돌리지 않는다. `installer/`는 Git에서 제외한 배포물이라 커밋하지 않는다.
-5. **푸시**: `git push origin main`. 원격이 앞서 있으면 `git pull --rebase` 뒤 다시 검증하고 푸시한다. 강제 푸시는 하지 않는다.
-6. **보고**: 커밋 해시, 설치와 서버 재시작 결과, 설치 파일 갱신 결과, 푸시 범위(`이전..이후`)를 짧게 알린다.
+1. **버전 올리기**: 앱·CLI·웹 화면·서버·데스크톱·스킬·공용 코어에 변화가 있으면 위 기준에 따라 `npm run version:bump -- <patch|minor>`로 버전을 올리고 `CHANGELOG.md`를 갱신한다. 문서·테스트·CI만 바꾼 경우 생략한다.
+2. **검증**: `npm run check`(secret scan → version check → typecheck → test → build → test:web → server → desktop)가 통과해야 한다. 실패하면 고친 뒤 다시 돌린다. 끝내 고치지 못하면 커밋·설치·푸시하지 않고 실패 내용을 그대로 알린다.
+3. **커밋**: `main`에 바로 커밋한다. 브랜치나 PR은 사용자가 요청할 때만 만든다.
+4. **다시 설치**: 현재 커밋으로 `npm run build`를 다시 돌린 뒤 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-cli.ps1 -Force`로 `~/.local/bin/relay.exe`와 훅·스킬을 바꾼다. 서버를 미리 닫지 않는다. 스크립트가 실행 중이라 잠긴 옛 파일을 옆으로 옮겨 교체하고, 옛 파일로 떠 있던 `relay web`을 같은 포트·저장소로 `relay web --reload` 해 출력에 `Web server restarted`를 남긴다. 그 줄이 없거나 `restart failed`면 `relay web --reload [--port <포트>]`를 직접 실행한다. 끝나면 `/api/v1/health`가 200이고 `appVersion`·`build`가 새 값인지 확인한다(열린 화면은 그 값을 보고 스스로 새로 고친다).
+5. **설치 파일 갱신**: 4단계와 같은 빌드로 `npm run dist -w @relay/desktop`을 실행해 `installer/`의 `Relay-Setup-<버전>.exe`·`relay.exe`·`install-cli.ps1`·`install.cmd`를 새로 만든다(이전 버전 `Relay-Setup-*.exe`는 스크립트가 자동 정리한다). 이 명령은 `relay.exe`를 다시 빌드하지 않고 `dist/relay.exe`를 담으므로, 끝나면 `installer/relay.exe`가 설치한 `~/.local/bin/relay.exe`와 같은 내용(해시)인지 확인한다. 설치된 Windows 앱은 다시 설치하지 않는다. 앱은 동봉한 `relay.exe`가 더 나중에 빌드됐을 때만 CLI를 바꾸므로 새 CLI를 되돌리지 않는다. `installer/`는 Git에서 제외한 배포물이라 커밋하지 않는다.
+6. **푸시**: `git push origin main`. 원격이 앞서 있으면 `git pull --rebase` 뒤 다시 검증하고 푸시한다. 강제 푸시는 하지 않는다.
+7. **보고**: 버전(`이전 → 이후` 또는 동결), 커밋 해시, 설치와 서버 재시작 결과, 설치 파일 갱신 결과, 푸시 범위(`이전..이후`)를 짧게 알린다.

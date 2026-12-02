@@ -2,8 +2,8 @@
 
 저장소 루트에서 `npm run build` 후 `npm run dist -w @relay/desktop`을 실행하면 설치 배포물을 이 폴더에 모읍니다.
 
-- `Relay-Setup-1.0.0.exe`: Windows용 Electron 앱 설치 파일입니다.
-- `Relay-Setup-1.0.0.exe.blockmap`: 설치 파일 업데이트에 사용하는 메타데이터입니다.
+- `Relay-Setup-<버전>.exe`: Windows용 Electron 앱 설치 파일입니다.
+- `Relay-Setup-<버전>.exe.blockmap`: 설치 파일 업데이트에 사용하는 메타데이터입니다.
 - `relay.exe`: CLI와 로컬 웹 서버가 들어 있는 단독 실행 파일입니다.
 - `install.cmd`: 같은 폴더의 CLI를 설치합니다. 훅·스킬·Windows 프로토콜도 등록합니다.
 - `install-cli.ps1`: PowerShell에서 설치 옵션을 지정할 때 사용합니다.
