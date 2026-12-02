@@ -23,14 +23,21 @@ function cleanEnv(): Record<string, string | undefined> {
   return env;
 }
 
-async function defaultRunner(executable: string, args: string[], options: { stdin?: string; timeoutMs?: number } = {}): Promise<SpawnResult> {
+export async function defaultRunner(executable: string, args: string[], options: { stdin?: string; timeoutMs?: number } = {}): Promise<SpawnResult> {
   const timeoutMs = options.timeoutMs ?? 30_000;
-  const proc = Bun.spawn([executable, ...args], {
-    env: cleanEnv(),
-    stdin: options.stdin !== undefined ? new TextEncoder().encode(options.stdin) : "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+  let proc;
+  try {
+    proc = Bun.spawn([executable, ...args], {
+      env: cleanEnv(),
+      stdin: options.stdin !== undefined ? new TextEncoder().encode(options.stdin) : "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      // 백그라운드(콘솔 없는) relay.exe가 orca.exe를 부를 때 Windows Terminal 창이 깜빡이며 뜨지 않게 CREATE_NO_WINDOW를 건다.
+      windowsHide: true,
+    });
+  } catch (error) {
+    return { exitCode: -1, stdout: "", stderr: error instanceof Error ? error.message : String(error) };
+  }
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; try { proc.kill(); } catch { /* ignore */ } }, timeoutMs);
   timer.unref?.();

@@ -95,7 +95,7 @@ export async function semanticLinks(config: Config): Promise<LinkItem[]> {
 
 function git(cwd: string, args: string[]): string | null {
   try {
-    const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "ignore", timeout: 3000 });
+    const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "ignore", timeout: 3000, windowsHide: true });
     return result.exitCode === 0 ? result.stdout.toString().trim() : null;
   } catch { return null; }
 }

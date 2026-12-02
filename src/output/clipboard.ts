@@ -31,7 +31,7 @@ function tools(): string[][] {
 
 async function pipe(command: string[], text: string): Promise<boolean> {
   let child;
-  try { child = Bun.spawn(command, { stdin: Buffer.from(text, "utf8"), stdout: "ignore", stderr: "ignore" }); }
+  try { child = Bun.spawn(command, { stdin: Buffer.from(text, "utf8"), stdout: "ignore", stderr: "ignore", windowsHide: true }); }
   catch { return false; }
   // xclip keeps owning the selection after reading; never let a clipboard tool stall the view.
   const timer = setTimeout(() => child.kill(), 3000);

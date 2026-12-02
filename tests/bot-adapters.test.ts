@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { compileBlueprint, createDefaultGraph, type Blueprint, type BotDelivery } from "@relay/core";
 import { BlueprintStore } from "../src/blueprint/blueprint.store";
-import { OrcaBotAdapter, type CommandRunner } from "../src/bots/orca.adapter";
+import { defaultRunner, OrcaBotAdapter, type CommandRunner } from "../src/bots/orca.adapter";
 import { BotRegistry } from "../src/bots/registry";
 import { WebhookBotAdapter } from "../src/bots/webhook.adapter";
-import { fixture } from "./helpers";
+import { fixture, root } from "./helpers";
 
 function sampleCompiled() {
   const bp: Blueprint = {
@@ -141,6 +145,38 @@ describe("OrcaBotAdapter", () => {
     });
     expect(receipt.state).toBe("failed");
     expect(receipt.error).toContain("bot unreachable");
+  });
+
+  test("defaultRunner는 존재하지 않는 실행 파일에서 예외 대신 실패 코드를 돌려주고, Windows 콘솔 없는 부모에서도 새 콘솔 창을 띄우지 않는다", async () => {
+    const missing = await defaultRunner("nonexistent-orca-binary-relay-test-9999", ["status", "--json"]);
+    expect(missing.exitCode).toBe(-1);
+
+    if (process.platform !== "win32") return;
+    // 콘솔이 없는 백그라운드 프로세스(detached + windowsHide)에서 defaultRunner로 콘솔 프로그램(powershell.exe)을 실행해도
+    // CREATE_NO_WINDOW가 적용되어 GetConsoleWindow() == 0(Windows Terminal 팝업 없음)이어야 한다.
+    const outFile = path.join(tmpdir(), `relay-orca-hide-${process.pid}-${Date.now()}.json`);
+    const psCheck = 'Add-Type -Name K -Namespace W -MemberDefinition "[DllImport(""kernel32.dll"")] public static extern IntPtr GetConsoleWindow(); [DllImport(""kernel32.dll"")] public static extern uint GetConsoleProcessList(uint[] list, uint count);"; $arr = New-Object uint[] 8; $n = [W.K]::GetConsoleProcessList($arr, 8); $hwnd = [W.K]::GetConsoleWindow().ToInt64(); Write-Output "hwnd=$hwnd count=$n"';
+    const adapterPath = path.join(root, "src", "bots", "orca.adapter.ts").replace(/\\/g, "/");
+    const script = `import { writeFileSync } from "node:fs"; import { defaultRunner } from ${JSON.stringify(adapterPath)}; const res = await defaultRunner("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", process.env.RELAY_TEST_PS!]); writeFileSync(process.env.RELAY_TEST_OUT!, JSON.stringify(res));`;
+    try {
+      const child = spawn(process.execPath, ["-e", script], {
+        detached: true,
+        windowsHide: true,
+        stdio: "ignore",
+        env: { ...process.env, RELAY_TEST_PS: psCheck, RELAY_TEST_OUT: outFile },
+      });
+      child.unref();
+      const deadline = Date.now() + 12_000;
+      while (Date.now() < deadline && (!existsSync(outFile) || readFileSync(outFile, "utf8").length === 0)) {
+        await Bun.sleep(100);
+      }
+      expect(existsSync(outFile)).toBe(true);
+      const res = JSON.parse(readFileSync(outFile, "utf8")) as { exitCode: number; stdout: string };
+      expect(res.exitCode).toBe(0);
+      expect(res.stdout.trim()).toBe("hwnd=0 count=0");
+    } finally {
+      rmSync(outFile, { force: true });
+    }
   });
 });
 

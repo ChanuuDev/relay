@@ -53,7 +53,7 @@ export function parseExcludedRanges(text: string): ExcludedRange[] {
 export function reservedPortRange(port: number): ExcludedRange | null {
   if (process.platform !== "win32") return null;
   try {
-    const result = Bun.spawnSync(["netsh", "interface", "ipv4", "show", "excludedportrange", "protocol=tcp"], { stdout: "pipe", stderr: "ignore" });
+    const result = Bun.spawnSync(["netsh", "interface", "ipv4", "show", "excludedportrange", "protocol=tcp"], { stdout: "pipe", stderr: "ignore", windowsHide: true });
     return parseExcludedRanges(result.stdout.toString()).find((range) => !range.administered && port >= range.start && port <= range.end) ?? null;
   } catch { return null; }
 }
@@ -71,7 +71,7 @@ export function freePort(port: number): { range: ExcludedRange | null } {
   if (process.platform !== "win32") throw new RelayError("INVALID_ARGUMENT", "--free-port는 Windows에서만 쓸 수 있습니다.");
   const script = `net stop winnat; netsh int ipv4 add excludedportrange protocol=tcp startport=${port} numberofports=1; net start winnat`;
   const launch = `$p = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-Command','${script}' -Verb RunAs -Wait -PassThru; exit $p.ExitCode`;
-  const result = Bun.spawnSync(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", launch], { stdout: "ignore", stderr: "ignore" });
+  const result = Bun.spawnSync(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", launch], { stdout: "ignore", stderr: "ignore", windowsHide: true });
   if (result.exitCode !== 0) throw new RelayError("ELEVATION_DENIED", "관리자 권한 요청이 거부되거나 실패해 포트 예약을 풀지 못했습니다.", 6, 500);
   return { range: reservedPortRange(port) };
 }
@@ -127,7 +127,7 @@ function legacyPid(port: number): number | null {
   if (process.platform !== "win32") return null;
   const script = `$c = Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; ` +
     "if ($c) { $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; if ($p -and $p.ProcessName -ieq 'relay') { $p.Id } }";
-  const result = Bun.spawnSync(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], { stdout: "pipe", stderr: "ignore" });
+  const result = Bun.spawnSync(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], { stdout: "pipe", stderr: "ignore", windowsHide: true });
   const pid = Number(result.stdout.toString().trim());
   return Number.isSafeInteger(pid) && pid > 0 ? pid : null;
 }

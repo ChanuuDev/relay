@@ -4,7 +4,7 @@ const TIMEOUT_MS = 1500;
 
 function git(cwd: string, args: string[]): string | null {
   try {
-    const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "ignore", timeout: TIMEOUT_MS });
+    const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "ignore", timeout: TIMEOUT_MS, windowsHide: true });
     return result.exitCode === 0 ? result.stdout.toString() : null;
   } catch { return null; }
 }

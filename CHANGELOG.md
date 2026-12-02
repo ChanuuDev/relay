@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.7.1 (2026-12-02)
+
+- 백그라운드 `relay.exe`가 Orca CLI·Git·클립보드 등 하위 프로세스를 호출할 때 Windows Terminal 창이 `0x800700e8` 오류와 함께 깜빡이며 뜨던 문제 수정(`Bun.spawn`·`Bun.spawnSync`에 `windowsHide: true` 적용)
+
 ## 1.7.0 (2026-12-02)
 
 - 독립 Dock 앱 **블루프린트(Relay Blueprint)** 추가: 노드 기반 메모·폴더·세션·지시문 조립, 다중 봇 어댑터(Orca·Webhook), 전용 봇 목록 화면, `relay blueprint` CLI 및 `relay-blueprint` 스킬(DB v12)

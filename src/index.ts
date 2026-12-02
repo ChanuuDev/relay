@@ -558,7 +558,7 @@ async function openBrowser(url: string) {
   try {
     const command = process.platform === "win32" ? ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", `Start-Process -FilePath '${url}' -ErrorAction Stop`] :
       process.platform === "darwin" ? ["open", url] : ["xdg-open", url];
-    const child = Bun.spawn(command, { stdout: "ignore", stderr: "ignore" });
+    const child = Bun.spawn(command, { stdout: "ignore", stderr: "ignore", windowsHide: true });
     if (await child.exited !== 0) throw new Error();
   } catch { process.stderr.write(`브라우저를 열지 못했습니다. 직접 접속하세요: ${url}\n`); }
 }
