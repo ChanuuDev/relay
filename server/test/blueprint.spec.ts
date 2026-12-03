@@ -63,8 +63,13 @@ describe("원격 Blueprint · Bot · Delivery API", () => {
     await t.get("/api/v1/blueprints").set("If-None-Match", '"1"').expect(304);
 
     const compiled = (await t.post("/api/v1/blueprints/remote-plan/compile", {}).expect(200)).body;
+    expect(compiled.contentMode).toBe("tree");
     expect(compiled.markdown).toContain("배포 점검");
-    expect(compiled.markdown).toContain("타임아웃은 30초다.");
+    expect(compiled.treeText).toContain("서버 정책 (n_doc)");
+    expect(compiled.markdown).not.toContain("타임아웃은 30초다.");
+
+    const compiledFull = (await t.post("/api/v1/blueprints/remote-plan/compile", { contentMode: "full" }).expect(200)).body;
+    expect(compiledFull.markdown).toContain("타임아웃은 30초다.");
 
     await t.post("/api/v1/blueprints", { upserts: [], deletes: ["bp_remote_1"] }).expect(200);
     expect((await t.get("/api/v1/blueprints").expect(200)).body.items).toEqual([]);

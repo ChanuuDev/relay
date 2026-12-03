@@ -67,7 +67,9 @@ export function startBotDispatcher(config: Config, registry: BotRegistry) {
           if (!delivery.blueprintId) throw new Error("블루프린트 ID가 없습니다.");
           const bp = await client.json<Blueprint>(`/api/v1/blueprints/${encodeURIComponent(delivery.blueprintId)}`);
           const sources = await loadRemoteSources();
-          const compiled = compileBlueprint(bp, sources);
+          const compiled = compileBlueprint(bp, sources, {
+            ...(delivery.deliveryStyle === "inline" ? { contentMode: "full" as const } : {}),
+          });
           const receipt = await registry.deliver({
             deliveryId: delivery.id, blueprintId: bp.id, blueprintTitle: delivery.blueprintTitle || bp.title,
             target: { adapterId: delivery.adapterId, targetId: delivery.targetId, deviceId, label: delivery.targetName, options: delivery.options },

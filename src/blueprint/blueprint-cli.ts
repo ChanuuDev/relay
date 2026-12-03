@@ -147,8 +147,9 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
   const bp = program.command("blueprint [id]")
     .description("노드로 조립한 메모 설계도 조회·컴파일·봇 전달 (relay-blueprint 스킬 참고)")
     .option("--budget <tokens>", "토큰 한도 어림 (600~32000)")
+    .option("--full", "ID 트리 외에 연결된 메모 본문까지 함께 포함")
     .option("--raw", "비밀번호·토큰처럼 보이는 값을 가리지 않음")
-    .action(async (id: string | undefined, o: { budget?: string; raw?: boolean }, c: Command) => {
+    .action(async (id: string | undefined, o: { budget?: string; full?: boolean; raw?: boolean }, c: Command) => {
       if (!id) { process.stdout.write(c.helpInformation()); return; }
       const config = loadConfig(c.optsWithGlobals().dataDir);
       const budget = o.budget !== undefined ? Number(o.budget) : undefined;
@@ -157,7 +158,12 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
       const found = resolveBlueprint(items, id);
       const shortId = shortBlueprintRefs(items.map((item) => item.id)).get(found.id) ?? found.id.slice(0, 8);
       const sources = await loadCompileSources(config);
-      const compiled = compileBlueprint(found, sources, { shortId, ...(budget !== undefined ? { budget } : {}), ...(o.raw ? { raw: true } : {}) });
+      const compiled = compileBlueprint(found, sources, {
+        shortId,
+        ...(budget !== undefined ? { budget } : {}),
+        ...(o.full ? { contentMode: "full" as const } : {}),
+        ...(o.raw ? { raw: true } : {}),
+      });
       process.stdout.write(c.optsWithGlobals().json ? `${deps.asciiJson(compiled)}\n` : compiled.markdown);
     });
 
@@ -270,9 +276,14 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
         const shortId = shortBlueprintRefs(list.map((item) => item.id)).get(found.id) ?? found.id.slice(0, 8);
         const notes = new NoteStore(db).list().items;
         const sessions = new SessionRepository(db).rows("", [], 200, 0);
-        const compiled = compileBlueprint(found, { notes, sessions }, { shortId, ...(budget !== undefined ? { budget } : {}), ...(o.raw ? { raw: true } : {}) });
         const outputNode = found.graph.nodes.find((n) => n.type === "output");
         const style: DeliveryStyle = (o.style as DeliveryStyle | undefined) ?? (outputNode?.type === "output" ? outputNode.data.deliveryStyle : target.defaultDeliveryStyle);
+        const compiled = compileBlueprint(found, { notes, sessions }, {
+          shortId,
+          ...(budget !== undefined ? { budget } : {}),
+          ...(o.raw ? { raw: true } : {}),
+          ...(style === "inline" ? { contentMode: "full" as const } : {}),
+        });
         const subject = o.subject || blueprintLabel(found);
         const deliveryId = `dlv_${crypto.randomUUID()}`;
         store.createDelivery({

@@ -37,7 +37,7 @@ export class BlueprintsController {
   @SkipIdempotency()
   preview(@Auth() auth: AuthContext, @Body() body: unknown) {
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new RelayError("INVALID_ARGUMENT", "요청 본문이 객체여야 합니다.");
-    const req = body as { id?: unknown; slug?: unknown; title?: unknown; graph?: unknown; budget?: unknown; raw?: unknown };
+    const req = body as { id?: unknown; slug?: unknown; title?: unknown; graph?: unknown; budget?: unknown; raw?: unknown; contentMode?: unknown };
     return this.blueprints.preview(auth.userId, {
       id: typeof req.id === "string" ? req.id : undefined,
       slug: typeof req.slug === "string" ? req.slug : null,
@@ -45,6 +45,7 @@ export class BlueprintsController {
       graph: parseBlueprintGraph(req.graph, "graph"),
       ...(typeof req.budget === "number" ? { budget: req.budget } : {}),
       ...(req.raw === true ? { raw: true } : {}),
+      ...(req.contentMode === "tree" || req.contentMode === "full" ? { contentMode: req.contentMode } : {}),
     });
   }
 
@@ -57,10 +58,11 @@ export class BlueprintsController {
   @HttpCode(200)
   @SkipIdempotency()
   compile(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) {
-    const opts = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as { budget?: unknown; raw?: unknown };
+    const opts = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as { budget?: unknown; raw?: unknown; contentMode?: unknown };
     return this.blueprints.compile(auth.userId, id, {
       ...(typeof opts.budget === "number" ? { budget: opts.budget } : {}),
       ...(opts.raw === true ? { raw: true } : {}),
+      ...(opts.contentMode === "tree" || opts.contentMode === "full" ? { contentMode: opts.contentMode } : {}),
     });
   }
 

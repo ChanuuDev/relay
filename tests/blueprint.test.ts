@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
-  autoLayoutGraph, blueprintReference, canConnect, compileBlueprint, createDefaultGraph,
+  autoLayoutGraph, blueprintReference, botDeliveryMessage, canConnect, compileBlueprint, createDefaultGraph,
   maskSecretUrl, parseBlueprint, resolveBlueprint, shortBlueprintRefs,
   type Blueprint, type BlueprintGraph, type NoteItem,
 } from "@relay/core";
@@ -60,7 +60,74 @@ describe("Blueprint 공용 엔진 (@relay/core)", () => {
     expect(canConnect(graph.nodes, graph.edges, "g2", "out", "out", "context").ok).toBe(true);
   });
 
-  test("임의 체인(최초 지시문 → 메모 A → 중간 지시문 → 메모 B → 메모 C → 출력)이 연결 순서대로 컴파일된다", () => {
+  test("계층형 주제 박스·메모 중첩 트리(A → A-1, A-2(→ A-2-1), A-3(→ A-3-1, A-3-2)): 본문 대신 ID 트리를 생성해 봇이 탐색하게 한다", () => {
+    const graph: BlueprintGraph = {
+      version: 1,
+      nodes: [
+        { id: "pGoal", type: "prompt", x: 0, y: 0, data: { kind: "goal", title: "업무 목표", text: "트리 구조를 따라 메모를 읽고 구현하세요." } },
+        { id: "gA", type: "group", x: 640, y: 120, data: { heading: "A", priority: "must", description: "최상위 주제 박스" } },
+        { id: "nA1", type: "note", x: 320, y: 0, data: { noteId: "note_a1_0001", mode: "ref", roleLabel: "핵심 스펙" } },
+        { id: "nA2", type: "note", x: 320, y: 140, data: { noteId: "note_a2_0002", mode: "ref" } },
+        { id: "nA21", type: "note", x: 0, y: 140, data: { noteId: "note_a21_003", mode: "ref" } },
+        { id: "gA3", type: "group", x: 320, y: 280, data: { heading: "A-3", priority: "must" } },
+        { id: "nA31", type: "note", x: 0, y: 260, data: { noteId: "note_a31_004", mode: "ref" } },
+        { id: "nA32", type: "note", x: 0, y: 380, data: { noteId: "note_a32_005", mode: "ref" } },
+        { id: "out", type: "output", x: 960, y: 120, data: { budgetTokens: 8000, redactSecrets: true, deliveryStyle: "hybrid", contentMode: "tree" } },
+      ],
+      edges: [
+        { id: "e0", source: "pGoal", sourcePort: "out", target: "out", targetPort: "directive", order: 0 },
+        { id: "e1", source: "nA1", sourcePort: "out", target: "gA", targetPort: "in", order: 0 },
+        { id: "e2", source: "nA21", sourcePort: "out", target: "nA2", targetPort: "in", order: 0 },
+        { id: "e3", source: "nA2", sourcePort: "out", target: "gA", targetPort: "in", order: 1 },
+        { id: "e4", source: "nA31", sourcePort: "out", target: "gA3", targetPort: "in", order: 0 },
+        { id: "e5", source: "nA32", sourcePort: "out", target: "gA3", targetPort: "in", order: 1 },
+        { id: "e6", source: "gA3", sourcePort: "out", target: "gA", targetPort: "in", order: 2 },
+        { id: "e7", source: "gA", sourcePort: "out", target: "out", targetPort: "must", order: 0 },
+      ],
+    };
+    const notes = [
+      note("note_a1_0001", "A-1", "본문 A-1의 아주 긴 상세 내용(기본 모드에서는 실리지 않음)"),
+      note("note_a2_0002", "A-2", "본문 A-2의 상세 내용"),
+      note("note_a21_003", "A-2-1", "본문 A-2-1의 상세 내용"),
+      note("note_a31_004", "A-3-1", "본문 A-3-1의 상세 내용"),
+      note("note_a32_005", "A-3-2", "본문 A-3-2의 상세 내용"),
+    ];
+    const compiled = compileBlueprint(sampleBlueprint(graph), { notes, sessions: [] });
+    expect(compiled.contentMode).toBe("tree");
+    expect(compiled.treeText).toBe([
+      "A — 최상위 주제 박스",
+      " └ A-1 (note_a1_) — 핵심 스펙",
+      " └ A-2 (note_a2_)",
+      "  └ A-2-1 (note_a21)",
+      " └ A-3",
+      "  └ A-3-1 (note_a31)",
+      "  └ A-3-2 (note_a32)",
+    ].join("\n"));
+    // 기본 트리 모드에서는 메모 본문 전체를 싣지 않고 ID와 탐색 명령을 전달한다.
+    expect(compiled.markdown).toContain("## 지시사항");
+    expect(compiled.markdown).toContain("트리 구조를 따라 메모를 읽고 구현하세요.");
+    expect(compiled.markdown).toContain("## 설계도 구조");
+    expect(compiled.markdown).toContain(" └ A-2 (note_a2_)");
+    expect(compiled.markdown).toContain("  └ A-2-1 (note_a21)");
+    expect(compiled.markdown).toContain("relay memo --find <ID>");
+    expect(compiled.markdown).not.toContain("본문 A-1의 아주 긴 상세 내용");
+    expect(compiled.markdown).not.toContain("본문 A-2-1의 상세 내용");
+
+    // 봇 전달 메시지(hybrid)에도 전체 계층 ID 트리가 그대로 실린다.
+    const msg = botDeliveryMessage(compiled, "hybrid", "우선 A-1부터 확인하세요.");
+    expect(msg).toContain("A — 최상위 주제 박스");
+    expect(msg).toContain("  └ A-3-2 (note_a32)");
+    expect(msg).toContain("우선 A-1부터 확인하세요.");
+    expect(msg).toContain("relay memo --find <ID>");
+    expect(msg).not.toContain("본문 A-1의 아주 긴 상세 내용");
+
+    // --full 모드에서는 본문까지 함께 포함한다.
+    const full = compileBlueprint(sampleBlueprint(graph), { notes, sessions: [] }, { contentMode: "full" });
+    expect(full.markdown).toContain("본문 A-1의 아주 긴 상세 내용");
+    expect(full.markdown).toContain("본문 A-2-1의 상세 내용");
+  });
+
+  test("임의 체인(최초 지시문 → 메모 A → 중간 지시문 → 메모 B → 메모 C → 출력)이 본문 포함 모드에서 연결 순서대로 컴파일된다", () => {
     const graph: BlueprintGraph = {
       version: 1,
       nodes: [
@@ -69,7 +136,7 @@ describe("Blueprint 공용 엔진 (@relay/core)", () => {
         { id: "pMid", type: "prompt", x: 640, y: 0, data: { kind: "rules", title: "중간 지시문", text: "2단계 제약 확인 후 구현" } },
         { id: "nB", type: "note", x: 960, y: 0, data: { noteId: "mB", mode: "full" } },
         { id: "nC", type: "note", x: 1280, y: 0, data: { noteId: "mC", mode: "full" } },
-        { id: "out", type: "output", x: 1600, y: 0, data: { budgetTokens: 8000, redactSecrets: true, deliveryStyle: "hybrid" } },
+        { id: "out", type: "output", x: 1600, y: 0, data: { budgetTokens: 8000, redactSecrets: true, deliveryStyle: "hybrid", contentMode: "full" } },
       ],
       edges: [
         { id: "e1", source: "pStart", sourcePort: "out", target: "nA", targetPort: "in", order: 0 },
@@ -87,12 +154,12 @@ describe("Blueprint 공용 엔진 (@relay/core)", () => {
     const compiled = compileBlueprint(sampleBlueprint(graph), { notes, sessions: [] });
     expect(compiled.manifest.prompts).toBe(2);
     expect(compiled.manifest.notes.map((n) => n.id)).toEqual(["mA", "mB", "mC"]);
-    const md = compiled.markdown;
-    const i1 = md.indexOf("1단계 요구사항 파악");
-    const i2 = md.indexOf("로그인 API 명세 본문");
-    const i3 = md.indexOf("2단계 제약 확인 후 구현");
-    const i4 = md.indexOf("토큰 만료 정책 본문");
-    const i5 = md.indexOf("통합 테스트 체크리스트 본문");
+    const bodyMd = compiled.markdown.slice(compiled.markdown.indexOf("## 필수 기준"));
+    const i1 = bodyMd.indexOf("1단계 요구사항 파악");
+    const i2 = bodyMd.indexOf("로그인 API 명세 본문");
+    const i3 = bodyMd.indexOf("2단계 제약 확인 후 구현");
+    const i4 = bodyMd.indexOf("토큰 만료 정책 본문");
+    const i5 = bodyMd.indexOf("통합 테스트 체크리스트 본문");
     expect(i1).toBeGreaterThan(-1);
     expect(i1).toBeLessThan(i2);
     expect(i2).toBeLessThan(i3);
@@ -128,8 +195,8 @@ describe("Blueprint 공용 엔진 (@relay/core)", () => {
       note("m1", "인증 정책", "토큰은 api_key = secret_demo_value_1234567890 로 두지 않는다."),
       note("m2", "배포 안내", "# 개요\n소개 문장\n## 체크리스트\n- 마이그레이션 확인\n## 기타\n제외될 줄"),
     ];
-    const first = compileBlueprint(bp, { notes, sessions: [] });
-    const second = compileBlueprint(bp, { notes, sessions: [] });
+    const first = compileBlueprint(bp, { notes, sessions: [] }, { contentMode: "full" });
+    const second = compileBlueprint(bp, { notes, sessions: [] }, { contentMode: "full" });
     expect(first.compiledHash).toBe(second.compiledHash);
     expect(first.markdown).toBe(second.markdown);
     // m1은 gMust(must)에서 1회만 포함되고 gRef(reference)에서는 중복 제거된다.
@@ -143,7 +210,7 @@ describe("Blueprint 공용 엔진 (@relay/core)", () => {
     expect(first.redacted).toBeGreaterThanOrEqual(1);
     expect(first.warnings.some((w) => w.code === "MISSING_NOTE" && w.nodeId === "n4")).toBe(true);
     // --raw 모드에서는 원문 유지
-    const raw = compileBlueprint(bp, { notes, sessions: [] }, { raw: true });
+    const raw = compileBlueprint(bp, { notes, sessions: [] }, { contentMode: "full", raw: true });
     expect(raw.markdown).toContain("secret_demo_value_1234567890");
   });
 
@@ -283,8 +350,15 @@ describe("SQLite BlueprintStore 및 로컬 HTTP API", () => {
 
       const compRes = await call("POST", `/api/v1/blueprints/${bp.id}/compile`, {});
       expect(compRes.status).toBe(200);
-      const compData = await compRes.json() as { markdown: string };
-      expect(compData.markdown).toContain("GET /health -> 200 OK");
+      const compData = await compRes.json() as { markdown: string; treeText: string; contentMode: string };
+      expect(compData.contentMode).toBe("tree");
+      expect(compData.treeText).toContain("API 명세 (n_spec)");
+      expect(compData.markdown).not.toContain("GET /health -> 200 OK");
+
+      const fullRes = await call("POST", `/api/v1/blueprints/${bp.id}/compile`, { contentMode: "full" });
+      expect(fullRes.status).toBe(200);
+      const fullData = await fullRes.json() as { markdown: string };
+      expect(fullData.markdown).toContain("GET /health -> 200 OK");
 
       const profRes = await call("POST", "/api/v1/bots/profiles", {
         upsert: {

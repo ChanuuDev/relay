@@ -138,18 +138,27 @@ export class BlueprintsService {
     };
   }
 
-  async compile(userId: string, idOrSlug: string, opts: { budget?: number; raw?: boolean } = {}): Promise<CompiledBlueprint> {
+  async compile(userId: string, idOrSlug: string, opts: { budget?: number; raw?: boolean; contentMode?: "tree" | "full" } = {}): Promise<CompiledBlueprint> {
     const { item, shortId } = await this.get(userId, idOrSlug);
     const sources = await this.loadSources(userId);
-    return compileBlueprint(item, sources, { shortId, ...(opts.budget !== undefined ? { budget: opts.budget } : {}), ...(opts.raw ? { raw: true } : {}) });
+    return compileBlueprint(item, sources, {
+      shortId,
+      ...(opts.budget !== undefined ? { budget: opts.budget } : {}),
+      ...(opts.raw ? { raw: true } : {}),
+      ...(opts.contentMode ? { contentMode: opts.contentMode } : {}),
+    });
   }
 
-  async preview(userId: string, input: { id?: string; slug?: string | null; title?: string; graph: BlueprintGraph; budget?: number; raw?: boolean }): Promise<CompiledBlueprint> {
+  async preview(userId: string, input: { id?: string; slug?: string | null; title?: string; graph: BlueprintGraph; budget?: number; raw?: boolean; contentMode?: "tree" | "full" }): Promise<CompiledBlueprint> {
     const sources = await this.loadSources(userId);
     return compileBlueprint(
       { id: input.id || "preview", slug: input.slug ?? null, title: input.title || "미리보기", graph: input.graph },
       sources,
-      { ...(input.budget !== undefined ? { budget: input.budget } : {}), ...(input.raw ? { raw: true } : {}) },
+      {
+        ...(input.budget !== undefined ? { budget: input.budget } : {}),
+        ...(input.raw ? { raw: true } : {}),
+        ...(input.contentMode ? { contentMode: input.contentMode } : {}),
+      },
     );
   }
 
@@ -270,12 +279,15 @@ export class BlueprintsService {
 
   async deliver(userId: string, idOrSlug: string, input: BotDeliveryInput): Promise<{ schemaVersion: 1; delivery: BotDelivery; compiled: CompiledBlueprint }> {
     const { item: bp, shortId } = await this.get(userId, idOrSlug);
-    const sources = await this.loadSources(userId);
-    const compiled = compileBlueprint(bp, sources, {
-      shortId, ...(input.budget !== undefined ? { budget: input.budget } : {}), ...(input.raw ? { raw: true } : {}),
-    });
     const outputNode = bp.graph.nodes.find((n) => n.type === "output");
     const deliveryStyle = input.deliveryStyle ?? (outputNode?.type === "output" ? outputNode.data.deliveryStyle : "hybrid");
+    const sources = await this.loadSources(userId);
+    const compiled = compileBlueprint(bp, sources, {
+      shortId,
+      ...(input.budget !== undefined ? { budget: input.budget } : {}),
+      ...(input.raw ? { raw: true } : {}),
+      ...(deliveryStyle === "inline" ? { contentMode: "full" as const } : {}),
+    });
     const subject = input.subject || blueprintLabel(bp);
     const now = Date.now();
     const id = `dlv_${randomUUID()}`;

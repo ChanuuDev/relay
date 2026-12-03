@@ -48,7 +48,7 @@ export async function serveBlueprintLocal(
   if (pathname === "/api/v1/blueprints/preview") {
     if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new RelayError("INVALID_ARGUMENT", "요청 본문이 객체여야 합니다.");
-    const req = body as { id?: unknown; slug?: unknown; title?: unknown; graph?: unknown; budget?: unknown; raw?: unknown };
+    const req = body as { id?: unknown; slug?: unknown; title?: unknown; graph?: unknown; budget?: unknown; raw?: unknown; contentMode?: unknown };
     const graph = parseBlueprintGraph(req.graph, "graph");
     const sources = await deps.loadSources();
     const compiled = compileBlueprint(
@@ -62,6 +62,7 @@ export async function serveBlueprintLocal(
       {
         ...(typeof req.budget === "number" ? { budget: req.budget } : {}),
         ...(req.raw === true ? { raw: true } : {}),
+        ...(req.contentMode === "tree" || req.contentMode === "full" ? { contentMode: req.contentMode } : {}),
       },
     );
     return { status: 200, body: compiled };
@@ -81,7 +82,7 @@ export async function serveBlueprintLocal(
     }
     if (sub === "compile") {
       if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
-      const opts = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as { budget?: unknown; raw?: unknown };
+      const opts = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as { budget?: unknown; raw?: unknown; contentMode?: unknown };
       const sources = await deps.loadSources();
       return {
         status: 200,
@@ -89,6 +90,7 @@ export async function serveBlueprintLocal(
           shortId,
           ...(typeof opts.budget === "number" ? { budget: opts.budget } : {}),
           ...(opts.raw === true ? { raw: true } : {}),
+          ...(opts.contentMode === "tree" || opts.contentMode === "full" ? { contentMode: opts.contentMode } : {}),
         }),
       };
     }
@@ -100,14 +102,15 @@ export async function serveBlueprintLocal(
     if (sub === "deliver") {
       if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
       const input = parseDeliveryRequest(body);
+      const outputNode = bp.graph.nodes.find((n) => n.type === "output");
+      const deliveryStyle = input.deliveryStyle ?? (outputNode?.type === "output" ? outputNode.data.deliveryStyle : "hybrid");
       const sources = await deps.loadSources();
       const compiled = compileBlueprint(bp, sources, {
         shortId,
         ...(input.budget !== undefined ? { budget: input.budget } : {}),
         ...(input.raw === true ? { raw: true } : {}),
+        ...(deliveryStyle === "inline" ? { contentMode: "full" as const } : {}),
       });
-      const outputNode = bp.graph.nodes.find((n) => n.type === "output");
-      const deliveryStyle = input.deliveryStyle ?? (outputNode?.type === "output" ? outputNode.data.deliveryStyle : "hybrid");
       const subject = input.subject || blueprintLabel(bp);
       const deliveryId = `dlv_${crypto.randomUUID()}`;
       const options = { ...(input.target.options ?? {}), ...(input.options ?? {}) };

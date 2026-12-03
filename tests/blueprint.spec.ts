@@ -68,15 +68,24 @@ test("블루프린트 독립 Dock 앱: 노드 조립 → 봇 목록에서 Webhoo
     await bpWin.getByLabel("슬러그 (선택)").fill("release-flow");
     await bpWin.getByLabel("지시 내용").fill("체크리스트를 순서대로 점검해 주세요.");
 
-    // 좌측 메모 목록에서 메모 '+' 클릭 → 캔버스에 메모 노드 자동 연결
+    // 좌측 메모 목록에서 메모 '+' 클릭 시 선택된 노드('작업 목표') 하위로 연결되거나, 선택 해제 상태면 강제 연결 없이 독립 배치
+    // 먼저 선택 해제 후 추가해 참고 컨텍스트로 강제 연결되지 않음을 확인하고, 주제 박스로 조립해 출력에 연결한다.
+    await bpWin.locator(".bp-stage").click({ position: { x: 20, y: 20 } });
     await bpWin.getByRole("button", { name: "릴리스 체크리스트 노드로 추가" }).click();
     await expect(bpWin.locator(".bp-node")).toHaveCount(3);
+    // 참고 컨텍스트로 자동 연결되지 않으므로 기존 지시문→출력 선 1개만 유지된다.
+    await expect(bpWin.locator(".bp-edge-line")).toHaveCount(1);
+
+    // 인스펙터의 '상위 연결 변경'으로 출력의 필수 기준에 연결한다.
+    await bpWin.getByLabel("상위 연결 변경").selectOption({ label: "출력 › 필수 기준" });
     await expect(bpWin.locator(".bp-edge-line")).toHaveCount(2);
 
-    // 3. 우측 '조립 · 봇 전달' 탭에서 실시간 컴파일 미리 보기 확인
+    // 3. 우측 '조립 · 봇 전달' 탭에서 계층 ID 트리 미리 보기 확인(본문 전체 대신 ID 참조)
     await bpWin.getByRole("tab", { name: "조립 · 봇 전달" }).click();
     await expect(bpWin.locator(".bp-preview-md")).toContainText("체크리스트를 순서대로 점검해 주세요.");
-    await expect(bpWin.locator(".bp-preview-md")).toContainText("마이그레이션 검증");
+    await expect(bpWin.locator(".bp-preview-md")).toContainText("릴리스 체크리스트 (note-bp-)");
+    await expect(bpWin.locator(".bp-preview-md")).toContainText("relay memo --find <ID>");
+    await expect(bpWin.locator(".bp-preview-md")).not.toContainText("마이그레이션 검증");
 
     // 4. 전용 '봇 목록' 화면으로 전환해 Webhook 봇 등록
     await bpWin.getByRole("tab", { name: /봇 목록/ }).click();
@@ -223,37 +232,45 @@ test("블루프린트: 사이드바 너비 드래그 조절, 폴더 트리 펼�
   await bpWin.getByRole("button", { name: "검색어 지우기" }).click();
   await expect(tree).toBeVisible();
 
-  // 3. 노드 안에서 지시문·추가 메모를 직접 입력 + 선 클릭으로 중간 지시문 끼워 넣기 + 메모↔메모 연결
+  // 3. 계층형 주제 박스(A → A-1, A-2 → A-2-1) 조립 + 인라인 편집 + 상위 연결 변경 + 트리 ID 출력 검증
   const promptNode = bpWin.locator('.bp-node[data-node-type="prompt"]').first();
   await promptNode.getByLabel("캔버스 지시 제목").fill("최초 지시문");
-  await promptNode.getByLabel("캔버스 지시문").fill("1단계: API 스펙을 먼저 검토하세요.");
+  await promptNode.getByLabel("캔버스 지시문").fill("트리의 메모 ID를 따라가며 작업하세요.");
 
-  // 기존 선(지시문 → 출력)을 클릭해 중간 지시문 끼워 넣기
-  await bpWin.locator(".bp-edge-hit").first().click({ force: true });
-  await bpWin.locator(".bp-edge-toolbar").getByRole("button", { name: "지시문" }).click();
-  await expect(bpWin.locator('.bp-node[data-node-type="prompt"]')).toHaveCount(2);
-  const midPrompt = bpWin.locator('.bp-node[data-node-type="prompt"]').nth(1);
-  await midPrompt.getByLabel("캔버스 지시 제목").fill("중간 지시문");
-  await midPrompt.getByLabel("캔버스 지시문").fill("2단계: 배포 규칙을 적용하세요.");
+  // 최상위 주제 박스 'A' 생성 후 제목/설명 인라인 입력 + 출력에 연결
+  await bpWin.locator(".bp-title-tools").getByRole("button", { name: "주제 박스" }).click();
+  const boxA = bpWin.locator('.bp-node[data-node-type="group"]').first();
+  await boxA.getByLabel("주제 박스 제목").fill("A");
+  await boxA.getByLabel("주제 박스 설명").fill("핵심 설계 묶음");
+  await bpWin.getByLabel("상위 연결 변경").selectOption({ label: "출력 › 필수 기준" });
 
-  // 펼쳐 둔 트리에서 개별 메모 2개 추가 → 메모 A에 인라인 추가 메모 입력 → 메모 A → 메모 B 체인 연결
+  // 'A'가 선택된 상태에서 'API 스펙'을 + 추가 → A 하위로 자동 연결 (A가 계속 선택 유지됨)
   await tree.getByRole("button", { name: "API 스펙 노드로 추가" }).click();
+  await expect(boxA).toContainText("하위 1");
+
+  // 하위 주제 박스 'A-2' 생성 후 상위 연결을 '주제 박스: A'로 설정, 그 아래 '배포 규칙' 추가
+  await bpWin.locator(".bp-title-tools").getByRole("button", { name: "주제 박스" }).click();
+  const boxA2 = bpWin.locator('.bp-node[data-node-type="group"]').nth(1);
+  await boxA2.getByLabel("주제 박스 제목").fill("A-2");
+  await bpWin.getByLabel("상위 연결 변경").selectOption({ label: "주제 박스: A" });
   await tree.getByRole("button", { name: "배포 규칙 노드로 추가" }).click();
+  await expect(boxA).toContainText("하위 2");
+  await expect(boxA2).toContainText("하위 1");
+
+  // 메모 노드에 인라인 추가 메모 입력
   const noteNodes = bpWin.locator('.bp-node[data-node-type="note"]');
   await expect(noteNodes).toHaveCount(2);
   await noteNodes.nth(0).getByLabel("캔버스 추가 메모").fill("기준 스펙");
 
-  // 메모 A의 out 핀 → 메모 B의 in 핀 클릭-투-커넥트
-  await noteNodes.nth(0).locator('[data-bp-pin-side="out"]').click();
-  await noteNodes.nth(1).locator('[data-bp-pin-side="in"]').click();
-
-  // 조립 미리 보기에서 최초 지시문 → 중간 지시문, 메모 2건, 추가 메모(role="기준 스펙") 모두 확인
+  // 조립 미리 보기에서 계층형 ID 트리(A / └ API 스펙 (n-spec) — 기준 스펙 / └ A-2 /  └ 배포 규칙 (n-rule)) 확인 (본문 미포함)
   await bpWin.getByRole("tab", { name: "조립 · 봇 전달" }).click();
   const preview = bpWin.locator(".bp-preview-md");
-  await expect(preview).toContainText("1단계: API 스펙을 먼저 검토하세요.");
-  await expect(preview).toContainText("2단계: 배포 규칙을 적용하세요.");
-  await expect(preview).toContainText('role="기준 스펙"');
-  await expect(preview).toContainText("응답은 UTF-8 JSON이다");
-  await expect(preview).toContainText("무중단 롤링 배포 필수");
+  await expect(preview).toContainText("트리의 메모 ID를 따라가며 작업하세요.");
+  await expect(preview).toContainText("A — 핵심 설계 묶음");
+  await expect(preview).toContainText(" └ API 스펙 (n-spec) — 기준 스펙");
+  await expect(preview).toContainText(" └ A-2");
+  await expect(preview).toContainText("  └ 배포 규칙 (n-rule)");
+  await expect(preview).not.toContainText("응답은 UTF-8 JSON이다");
+  await expect(preview).not.toContainText("무중단 롤링 배포 필수");
   expect(errors).toEqual([]);
 });

@@ -103,7 +103,13 @@ describe("relay blueprint CLI", () => {
     const compiled = runCli(dir, ["blueprint", "auth-guide"]);
     expect(compiled.code).toBe(0);
     expect(compiled.stdout).toContain("토큰 갱신 로직 점검");
-    expect(compiled.stdout).toContain("JWT 만료는 15분이다.");
+    expect(compiled.stdout).toContain("인증 명세 (note_api)");
+    expect(compiled.stdout).toContain("relay memo --find");
+    expect(compiled.stdout).not.toContain("JWT 만료는 15분이다.");
+
+    const compiledFull = runCli(dir, ["blueprint", "auth-guide", "--full"]);
+    expect(compiledFull.code).toBe(0);
+    expect(compiledFull.stdout).toContain("JWT 만료는 15분이다.");
 
     const json = runCli(dir, ["blueprint", "auth-guide", "--json"]);
     expect(json.code).toBe(0);

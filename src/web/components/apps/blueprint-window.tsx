@@ -2,15 +2,15 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEven
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle, ArrowDown, ArrowUp, Bot, Check, CheckCircle2, ChevronRight, ClipboardCopy, Code2, FileText,
-  Folder as FolderIcon, FolderOpen, LayoutGrid, Link2, ListChevronsDownUp, Plus, RefreshCw, Search, Send, Sparkles,
+  Folder as FolderIcon, FolderOpen, FolderTree, LayoutGrid, Link2, ListChevronsDownUp, Plus, RefreshCw, Search, Send, Sparkles,
   Trash2, Undo2, Unlink, X,
 } from "lucide-react";
 import {
-  blueprintCommand, blueprintLabel, blueprintReference, BOT_STATUS_LABELS, compileBlueprint,
-  DELIVERY_STATE_LABELS, DELIVERY_STYLE_LABELS, DELIVERY_STYLES, GROUP_PRIORITIES, GROUP_PRIORITY_LABELS,
-  PROMPT_KIND_LABELS, PROMPT_KINDS, shortBlueprintRefs,
+  blueprintCommand, blueprintLabel, blueprintReference, BOT_STATUS_LABELS, canConnect, compileBlueprint,
+  CONTENT_MODE_LABELS, CONTENT_MODES, DELIVERY_STATE_LABELS, DELIVERY_STYLE_LABELS, DELIVERY_STYLES,
+  GROUP_PRIORITIES, GROUP_PRIORITY_LABELS, NODE_PORTS, PROMPT_KIND_LABELS, PROMPT_KINDS, shortBlueprintRefs,
   type Blueprint, type BlueprintEdge, type BlueprintNode, type BotDelivery, type CompiledBlueprint,
-  type DeliveryStyle, type GroupPriority, type NoteItem, type PromptKind, type Session,
+  type ContentMode, type DeliveryStyle, type GroupPriority, type NoteItem, type PromptKind, type Session,
 } from "@relay/core";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
@@ -59,6 +59,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
   const updateNodeData = useBlueprints((s) => s.updateNodeData);
   const removeNode = useBlueprints((s) => s.removeNode);
   const removeEdge = useBlueprints((s) => s.removeEdge);
+  const retargetNodeOutput = useBlueprints((s) => s.retargetNodeOutput);
   const reorderEdge = useBlueprints((s) => s.reorderEdge);
   const autoLayout = useBlueprints((s) => s.autoLayout);
   const undo = useBlueprints((s) => s.undo);
@@ -144,6 +145,14 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
     [items, memoSearch],
   );
 
+  const selectedAttachTarget = selectedNode && selectedNode.type !== "output" ? selectedNode : null;
+  const selectedAttachName = selectedAttachTarget
+    ? (selectedAttachTarget.type === "group" ? (selectedAttachTarget.data.heading.trim() || "주제 박스")
+      : selectedAttachTarget.type === "note" && selectedAttachTarget.data.noteId && items[selectedAttachTarget.data.noteId] ? labelOf(items[selectedAttachTarget.data.noteId]!)
+      : selectedAttachTarget.type === "prompt" ? (selectedAttachTarget.data.title.trim() || PROMPT_KIND_LABELS[selectedAttachTarget.data.kind])
+      : NODE_META[selectedAttachTarget.type].short)
+    : null;
+
   const toggleTreeFolder = (id: string, open?: boolean) => {
     setTreeExpanded((cur) => {
       const nextOpen = open ?? !cur[id];
@@ -156,10 +165,12 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
   const collapseAllTree = () => setTreeExpanded({});
   const addSidebarItem = (item: Item) => {
     if (!active) return;
+    // 주제 박스 등 상위 노드가 선택돼 있으면 그 하위로 바로 붙이고, 아니면 강제 연결 없이 독립 노드로 배치한다.
+    const attach = selectedAttachTarget ? { attachTo: { nodeId: selectedAttachTarget.id }, selectNew: false } : { autoWireToOutput: false };
     if (item.kind === "note") {
-      addNode(active.id, "note", { data: { noteId: item.id, mode: "full" }, autoWireToOutput: true });
+      addNode(active.id, "note", { data: { noteId: item.id, mode: "ref" }, ...attach });
     } else {
-      addNode(active.id, "folder", { data: { sourceKind: "folder", target: item.id, recursive: true, sortBy: "updated", maxNotes: 15 }, autoWireToOutput: true });
+      addNode(active.id, "folder", { data: { sourceKind: "folder", target: item.id, recursive: true, sortBy: "tree", maxNotes: 30 }, ...attach });
     }
   };
 
@@ -275,6 +286,9 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                   <Button type="button" variant="ghost" size="xs" onClick={() => createBlueprint()}>
                     <Plus aria-hidden="true" />새 설계도
                   </Button>
+                  <Button type="button" variant="ghost" size="xs" disabled={!active} title="하위 메모와 주제를 묶을 새 주제 컨텍스트 박스 추가" onClick={() => active && addNode(active.id, "group")}>
+                    <FolderTree aria-hidden="true" />주제 박스
+                  </Button>
                   <Button type="button" variant="ghost" size="icon-sm" aria-label="자동 정렬" title="자동 정렬"
                     disabled={!active} onClick={() => active && autoLayout(active.id)}>
                     <Sparkles aria-hidden="true" />
@@ -381,7 +395,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                             title={meta.hint}
                             draggable
                             onDragStart={(e) => startDragPayload(e, { kind: "node", type })}
-                            onClick={() => addNode(active.id, type, { autoWireToOutput: type === "note" || type === "folder" || type === "session" || type === "prompt" || type === "query" })}
+                            onClick={() => addNode(active.id, type, { autoWireToOutput: false })}
                           >
                             <span className="bp-palette-dot" />
                             <span>{meta.short}</span>
@@ -428,6 +442,11 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                         )}
                       </InputGroup>
                     </div>
+                    <p className="bp-tree-attach-hint">
+                      {selectedAttachName
+                        ? <><strong>「{selectedAttachName}」</strong> 하위로 + 추가 · 빈 곳에 끌면 독립 배치</>
+                        : <>빈 곳에 끌면 독립 배치 · 주제 박스 위에 놓으면 하위 연결</>}
+                    </p>
                     {memoSearch.trim() ? (
                       <BlueprintMemoSearch
                         items={items}
@@ -519,6 +538,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                     onRemoveNode={(nodeId) => removeNode(active.id, nodeId)}
                     onReorderEdge={(edgeId, delta) => reorderEdge(active.id, edgeId, delta)}
                     onRemoveEdge={(edgeId) => removeEdge(active.id, edgeId)}
+                    onRetargetOutput={(nodeId, targetId, targetPort) => retargetNodeOutput(active.id, nodeId, targetId, targetPort)}
                     onSelectNode={(id) => selectNode(id)}
                     onOpenNote={openNoteInNotes}
                   />
@@ -568,6 +588,9 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                       <div className="bp-copy-row">
                         <Button type="button" variant="outline" size="xs" onClick={() => void copy(blueprintReference(active, shortId))}>
                           <Link2 aria-hidden="true" />참조 링크
+                        </Button>
+                        <Button type="button" variant="outline" size="xs" disabled={!compiled.treeText} onClick={() => void copy(compiled.treeText)}>
+                          <FolderTree aria-hidden="true" />트리 복사
                         </Button>
                         <Button type="button" variant="outline" size="xs" onClick={() => void copy(blueprintCommand(active.slug || shortId))}>
                           <Code2 aria-hidden="true" />CLI 복사
@@ -930,6 +953,7 @@ function NodeInspector({
   onRemoveNode,
   onReorderEdge,
   onRemoveEdge,
+  onRetargetOutput,
   onSelectNode,
   onOpenNote,
 }: {
@@ -944,6 +968,7 @@ function NodeInspector({
   onRemoveNode: (nodeId: string) => void;
   onReorderEdge: (edgeId: string, delta: -1 | 1) => void;
   onRemoveEdge: (edgeId: string) => void;
+  onRetargetOutput: (nodeId: string, targetId: string | null, targetPort?: string) => { ok: boolean; reason?: string };
   onSelectNode: (nodeId: string) => void;
   onOpenNote: (noteId: string) => void;
 }) {
@@ -954,15 +979,66 @@ function NodeInspector({
       .filter((e) => e.target === node.id)
       .sort((a, b) => a.targetPort.localeCompare(b.targetPort) || a.order - b.order);
   }, [blueprint.graph.edges, node]);
+  const outgoing: BlueprintEdge[] = useMemo(() => {
+    if (!node || node.type === "output") return [];
+    return blueprint.graph.edges.filter((e) => e.source === node.id);
+  }, [blueprint.graph.edges, node]);
+
+  const nodeDisplayLabel = (n: BlueprintNode) => {
+    if (n.type === "group") return `주제 박스: ${n.data.heading.trim() || "새 주제"}`;
+    if (n.type === "note") return `메모: ${n.data.noteId && items[n.data.noteId] ? labelOf(items[n.data.noteId]!) : "(미선택)"}`;
+    if (n.type === "folder") {
+      if (n.data.sourceKind === "tag") return `태그: ${n.data.target || "(미지정)"}`;
+      return `폴더: ${n.data.target && items[n.data.target] ? labelOf(items[n.data.target]!) : "(미선택)"}`;
+    }
+    if (n.type === "prompt") return `지시문: ${n.data.title.trim() || PROMPT_KIND_LABELS[n.data.kind]}`;
+    if (n.type === "output") return "설계도 출력";
+    return `${NODE_META[n.type].short} (${n.id.slice(0, 6)})`;
+  };
 
   const edgeSourceLabel = (edge: BlueprintEdge) => {
     const src = nodeMap.get(edge.source);
-    if (!src) return edge.source;
-    if (src.type === "note" && src.data.noteId && items[src.data.noteId]) return `메모: ${labelOf(items[src.data.noteId]!)}`;
-    if (src.type === "prompt") return `지시문: ${src.data.title || PROMPT_KIND_LABELS[src.data.kind]}`;
-    if (src.type === "group") return `섹션: ${src.data.heading || "병합"}`;
-    return `${NODE_META[src.type].short} (${src.id.slice(0, 6)})`;
+    return src ? nodeDisplayLabel(src) : edge.source;
   };
+
+  const edgeTargetLabel = (edge: BlueprintEdge) => {
+    const dst = nodeMap.get(edge.target);
+    if (!dst) return edge.target;
+    if (dst.type === "output") {
+      const p = NODE_PORTS.output.inputs.find((spec) => spec.id === edge.targetPort);
+      return `출력 › ${p?.label ?? edge.targetPort}`;
+    }
+    return nodeDisplayLabel(dst);
+  };
+
+  const parentChoices = useMemo(() => {
+    if (!node || node.type === "output") return [] as Array<{ value: string; label: string }>;
+    const withoutOwn = blueprint.graph.edges.filter((e) => e.source !== node.id);
+    const outPort = NODE_PORTS[node.type].outputs[0]?.id ?? "out";
+    const opts: Array<{ value: string; label: string }> = [];
+    const output = blueprint.graph.nodes.find((n) => n.type === "output");
+    // 주제 박스를 먼저 보여 주어 계층 조립을 쉽게 한다.
+    const candidates = blueprint.graph.nodes
+      .filter((n) => n.id !== node.id && n.type !== "output")
+      .sort((a, b) => (a.type === "group" ? -1 : 0) - (b.type === "group" ? -1 : 0));
+    for (const cand of candidates) {
+      const inPort = NODE_PORTS[cand.type].inputs[0]?.id;
+      if (!inPort) continue;
+      if (canConnect(blueprint.graph.nodes, withoutOwn, node.id, outPort, cand.id, inPort).ok) {
+        opts.push({ value: `${cand.id}::${inPort}`, label: nodeDisplayLabel(cand) });
+      }
+    }
+    if (output) {
+      for (const port of NODE_PORTS.output.inputs) {
+        if (canConnect(blueprint.graph.nodes, withoutOwn, node.id, outPort, output.id, port.id).ok) {
+          opts.push({ value: `${output.id}::${port.id}`, label: `출력 › ${port.label}` });
+        }
+      }
+    }
+    return opts;
+  }, [blueprint.graph.nodes, blueprint.graph.edges, node, items]);
+
+  const currentParentValue = outgoing.length === 1 ? `${outgoing[0]!.target}::${outgoing[0]!.targetPort}` : "";
 
   return (
     <div className="bp-node-insp">
@@ -1027,9 +1103,10 @@ function NodeInspector({
               <label className="bp-field">
                 <span>포함 방식</span>
                 <select className="bp-select" value={node.data.mode} onChange={(e) => onUpdateNode(node.id, { mode: e.target.value })}>
-                  <option value="full">본문 전체</option>
+                  <option value="ref">ID 참조만 (에이전트가 직접 조회 · 권장)</option>
                   <option value="summary">요약 (앞부분 / 의미 카드)</option>
                   <option value="section">특정 헤딩 섹션만</option>
+                  <option value="full">본문 전체 (본문 포함 모드일 때)</option>
                 </select>
               </label>
               {node.data.mode === "section" && (
@@ -1136,8 +1213,12 @@ function NodeInspector({
           {node.type === "group" && (
             <>
               <label className="bp-field">
-                <span>섹션 제목</span>
-                <Input value={node.data.heading} onChange={(e) => onUpdateNode(node.id, { heading: e.target.value })} placeholder="예: 핵심 아키텍처" maxLength={160} />
+                <span>주제 제목</span>
+                <Input value={node.data.heading} onChange={(e) => onUpdateNode(node.id, { heading: e.target.value })} placeholder="예: 결제 시스템 개편" maxLength={160} />
+              </label>
+              <label className="bp-field">
+                <span>주제 설명 · 지시 (선택)</span>
+                <Textarea value={node.data.description ?? ""} onChange={(e) => onUpdateNode(node.id, { description: e.target.value })} placeholder="이 주제에 묶인 메모들을 어떻게 참고할지 한두 줄로 적으세요." rows={3} maxLength={1000} />
               </label>
               <div className="bp-two-col">
                 <label className="bp-field">
@@ -1219,6 +1300,12 @@ function NodeInspector({
           {node.type === "output" && (
             <>
               <label className="bp-field">
+                <span>컴파일 방식</span>
+                <select className="bp-select" value={node.data.contentMode ?? "tree"} onChange={(e) => onUpdateNode(node.id, { contentMode: e.target.value as ContentMode })}>
+                  {CONTENT_MODES.map((m) => <option key={m} value={m}>{CONTENT_MODE_LABELS[m]}</option>)}
+                </select>
+              </label>
+              <label className="bp-field">
                 <span>토큰 예산 (600~32,000)</span>
                 <Input
                   type="number"
@@ -1242,9 +1329,45 @@ function NodeInspector({
             </>
           )}
 
+          {node.type !== "output" && (
+            <div className="bp-incoming bp-outgoing">
+              <h5>상위 연결 (어디에 붙일지)</h5>
+              <select
+                className="bp-select"
+                aria-label="상위 연결 변경"
+                value={currentParentValue}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val) { onRetargetOutput(node.id, null); return; }
+                  const [targetId, targetPort] = val.split("::");
+                  if (targetId) onRetargetOutput(node.id, targetId, targetPort);
+                }}
+              >
+                <option value="">(연결 안 함 — 독립 배치)</option>
+                {parentChoices.map((opt) => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+              {outgoing.length > 0 && (
+                <ul>
+                  {outgoing.map((edge) => (
+                    <li key={edge.id}>
+                      <button type="button" className="bp-incoming-name" onClick={() => onSelectNode(edge.target)}>
+                        → {edgeTargetLabel(edge)}
+                      </button>
+                      <div className="bp-incoming-btns">
+                        <button type="button" aria-label="상위 연결 끊기" title="연결 끊기" onClick={() => onRemoveEdge(edge.id)}><Unlink aria-hidden="true" /></button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
           {incoming.length > 0 && (
             <div className="bp-incoming">
-              <h5>들어오는 연결 순서 ({incoming.length})</h5>
+              <h5>하위 항목 순서 ({incoming.length})</h5>
               <ul>
                 {incoming.map((edge) => (
                   <li key={edge.id}>

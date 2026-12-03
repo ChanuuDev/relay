@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type WheelEvent } from "react";
 import {
-  AlertTriangle, Compass, FileText, Filter, Folder as FolderIcon, Layers, Maximize2, MessageSquareText,
+  AlertTriangle, Compass, FileText, Filter, Folder as FolderIcon, FolderTree, Maximize2, MessageSquareText,
   Minus, Network, Plus, Search, Send, Sparkles, Terminal, Trash2, X,
 } from "lucide-react";
 import {
-  canConnect, NODE_PORTS, PROMPT_KIND_LABELS, GROUP_PRIORITY_LABELS,
+  canConnect, NODE_PORTS, PROMPT_KIND_LABELS, GROUP_PRIORITY_LABELS, shortBlueprintRefs,
   type Blueprint, type BlueprintEdge, type BlueprintNode, type BlueprintNodeType,
   type BlueprintPortType, type BlueprintWarning, type CompiledBlueprint,
 } from "@relay/core";
@@ -44,7 +44,7 @@ function NodeIcon({ type }: { type: BlueprintNodeType }) {
     case "folder": return <FolderIcon aria-hidden="true" />;
     case "session": return <Terminal aria-hidden="true" />;
     case "prompt": return <MessageSquareText aria-hidden="true" />;
-    case "group": return <Layers aria-hidden="true" />;
+    case "group": return <FolderTree aria-hidden="true" />;
     case "filter": return <Filter aria-hidden="true" />;
     case "graph_expand": return <Network aria-hidden="true" />;
     case "query": return <Search aria-hidden="true" />;
@@ -58,7 +58,7 @@ function nodeSubtitle(node: BlueprintNode, items: Items, sessions: Map<string, B
       const item = node.data.noteId ? items[node.data.noteId] : undefined;
       const title = item ? labelOf(item) : "메모 선택 필요";
       const excerpt = item?.kind === "note" ? previewOf(item) : "";
-      const mode = node.data.mode === "full" ? "전문" : node.data.mode === "summary" ? "요약" : `섹션: ${node.data.heading || "?"}`;
+      const mode = node.data.mode === "ref" ? "ID 참조" : node.data.mode === "full" ? "본문" : node.data.mode === "summary" ? "요약" : `절: ${node.data.heading || "?"}`;
       return { title, detail: item ? (excerpt ? `${mode} · ${excerpt}` : mode) : "좌측 트리에서 끌거나 우측에서 고르세요" };
     }
     case "folder": {
@@ -81,7 +81,7 @@ function nodeSubtitle(node: BlueprintNode, items: Items, sessions: Map<string, B
       };
     case "group":
       return {
-        title: node.data.heading.trim() || "섹션 병합",
+        title: node.data.heading.trim() || "주제 박스",
         detail: `${GROUP_PRIORITY_LABELS[node.data.priority]}${node.data.budgetTokens ? ` · ${node.data.budgetTokens} tok` : ""}`,
       };
     case "filter": {
@@ -99,7 +99,7 @@ function nodeSubtitle(node: BlueprintNode, items: Items, sessions: Map<string, B
     case "output":
       return {
         title: "설계도 출력",
-        detail: `예산 ${node.data.budgetTokens.toLocaleString()} tok · ${node.data.redactSecrets ? "비밀 가림" : "원문 유지"}`,
+        detail: `${node.data.contentMode === "full" ? "트리 + 본문" : "계층 ID 트리"} · 예산 ${node.data.budgetTokens.toLocaleString()} tok`,
       };
   }
 }
@@ -151,11 +151,18 @@ export function BlueprintCanvas({
   const [wire, setWire] = useState<DragWire | null>(null);
   const [wireMessage, setWireMessage] = useState<string | null>(null);
   const [dropActive, setDropActive] = useState(false);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
 
   const panDrag = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const nodeDrag = useRef<{ nodeId: string; startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null);
 
   const nodeMap = useMemo(() => new Map(blueprint.graph.nodes.map((n) => [n.id, n])), [blueprint.graph.nodes]);
+  const noteShorts = useMemo(() => shortBlueprintRefs(Object.keys(items)), [items]);
+  const childCountByNode = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const e of blueprint.graph.edges) counts.set(e.target, (counts.get(e.target) ?? 0) + 1);
+    return counts;
+  }, [blueprint.graph.edges]);
   const warningsByNode = useMemo(() => {
     const map = new Map<string, BlueprintWarning[]>();
     for (const w of compiled.warnings) {
@@ -282,32 +289,49 @@ export function BlueprintCanvas({
     setViewport(blueprint.id, { x, y, zoom: Number(zoom.toFixed(2)) });
   }
 
+  function parseDropPayload(e: DragEvent): { kind: "node"; type: BlueprintNodeType } | { kind: "note"; id: string } | { kind: "folder"; id: string } | null {
+    const raw = e.dataTransfer.getData("application/x-relay-bp");
+    if (!raw) return null;
+    try { return JSON.parse(raw) as { kind: "node"; type: BlueprintNodeType } | { kind: "note"; id: string } | { kind: "folder"; id: string }; }
+    catch { return null; }
+  }
+
+  function dropIntoTarget(payload: { kind: "node"; type: BlueprintNodeType } | { kind: "note"; id: string } | { kind: "folder"; id: string }, targetNodeId: string) {
+    if (payload.kind === "note") {
+      addNode(blueprint.id, "note", { data: { noteId: payload.id, mode: "ref" }, attachTo: { nodeId: targetNodeId } });
+    } else if (payload.kind === "folder") {
+      addNode(blueprint.id, "folder", { data: { sourceKind: "folder", target: payload.id, recursive: true, sortBy: "tree", maxNotes: 30 }, attachTo: { nodeId: targetNodeId } });
+    } else if (payload.kind === "node") {
+      addNode(blueprint.id, payload.type, { attachTo: { nodeId: targetNodeId } });
+    }
+  }
+
   function onDragOver(e: DragEvent<HTMLDivElement>) {
     if (e.dataTransfer.types.includes("application/x-relay-bp")) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
       if (!dropActive) setDropActive(true);
+      if (dropTargetId) setDropTargetId(null);
     }
   }
 
   function onDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
     setDropActive(false);
-    const raw = e.dataTransfer.getData("application/x-relay-bp");
-    if (!raw) return;
-    try {
-      const payload = JSON.parse(raw) as { kind: "node"; type: BlueprintNodeType } | { kind: "note"; id: string } | { kind: "folder"; id: string };
-      const pt = toWorld(e.clientX, e.clientY);
-      const x = Math.round(pt.x - NODE_WIDTH / 2);
-      const y = Math.round(pt.y - 40);
-      if (payload.kind === "note") {
-        addNode(blueprint.id, "note", { x, y, data: { noteId: payload.id, mode: "full" }, autoWireToOutput: true });
-      } else if (payload.kind === "folder") {
-        addNode(blueprint.id, "folder", { x, y, data: { sourceKind: "folder", target: payload.id, recursive: true, sortBy: "updated", maxNotes: 15 }, autoWireToOutput: true });
-      } else if (payload.kind === "node") {
-        addNode(blueprint.id, payload.type, { x, y, autoWireToOutput: false });
-      }
-    } catch { /* ignore invalid drop */ }
+    setDropTargetId(null);
+    const payload = parseDropPayload(e);
+    if (!payload) return;
+    const pt = toWorld(e.clientX, e.clientY);
+    const x = Math.round(pt.x - NODE_WIDTH / 2);
+    const y = Math.round(pt.y - 40);
+    // 빈 캔버스에 끌어 놓으면 강제 연결 없이 독립 노드로 둔다(주제 박스·다른 노드 위에 놓으면 하위로 자동 연결).
+    if (payload.kind === "note") {
+      addNode(blueprint.id, "note", { x, y, data: { noteId: payload.id, mode: "ref" }, autoWireToOutput: false });
+    } else if (payload.kind === "folder") {
+      addNode(blueprint.id, "folder", { x, y, data: { sourceKind: "folder", target: payload.id, recursive: true, sortBy: "tree", maxNotes: 30 }, autoWireToOutput: false });
+    } else if (payload.kind === "node") {
+      addNode(blueprint.id, payload.type, { x, y, autoWireToOutput: false });
+    }
   }
 
   const edgeGeoms = useMemo(() => {
@@ -421,6 +445,14 @@ export function BlueprintCanvas({
             <button
               type="button"
               className="bp-edge-act"
+              title="이 연결 사이에 주제 박스 끼워 넣기"
+              onClick={() => insertNodeOnEdge(blueprint.id, selectedEdgeGeom.edge.id, "group")}
+            >
+              <Plus aria-hidden="true" />주제
+            </button>
+            <button
+              type="button"
+              className="bp-edge-act"
               title="이 연결 사이에 중간 지시문 끼워 넣기"
               onClick={() => insertNodeOnEdge(blueprint.id, selectedEdgeGeom.edge.id, "prompt")}
             >
@@ -454,6 +486,11 @@ export function BlueprintCanvas({
           const isSelected = selectedNodeId === node.id;
           const pinRows = Math.max(ports.inputs.length, ports.outputs.length);
           const isOutput = node.type === "output";
+          const childCount = childCountByNode.get(node.id) ?? 0;
+          const isDropTarget = dropTargetId === node.id;
+          const refShort = node.type === "note" && node.data.noteId ? (noteShorts.get(node.data.noteId) ?? node.data.noteId.slice(0, 8))
+            : node.type === "folder" && node.data.sourceKind === "folder" && node.data.target ? (noteShorts.get(node.data.target) ?? node.data.target.slice(0, 8))
+            : null;
 
           return (
             <article
@@ -463,7 +500,29 @@ export function BlueprintCanvas({
               data-node-type={node.type}
               data-selected={isSelected ? "" : undefined}
               data-warn={warnings.length ? "" : undefined}
+              data-drop-target={isDropTarget ? "" : undefined}
               style={{ left: node.x, top: node.y, width: NODE_WIDTH, ["--node-accent" as string]: meta.color }}
+              onDragOver={(e) => {
+                if (!e.dataTransfer.types.includes("application/x-relay-bp")) return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.dataTransfer.dropEffect = "copy";
+                if (dropActive) setDropActive(false);
+                if (dropTargetId !== node.id) setDropTargetId(node.id);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null) && dropTargetId === node.id) {
+                  setDropTargetId(null);
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setDropTargetId(null);
+                setDropActive(false);
+                const payload = parseDropPayload(e);
+                if (payload) dropIntoTarget(payload, node.id);
+              }}
               onPointerDown={(e) => {
                 if ((e.target as HTMLElement).closest(".bp-pin-btn, .bp-node-del, .bp-inline-input, .bp-inline-textarea")) return;
                 e.stopPropagation();
@@ -474,9 +533,18 @@ export function BlueprintCanvas({
                 if (node.type === "note" && node.data.noteId && items[node.data.noteId]) onOpenNote(node.data.noteId);
               }}
             >
+              {isDropTarget && (
+                <div className="bp-drop-badge" aria-hidden="true">
+                  {isOutput ? "여기에 놓으면 출력에 연결" : "여기에 놓으면 하위로 연결"}
+                </div>
+              )}
               <header className="bp-node-head">
                 <span className="bp-node-icon"><NodeIcon type={node.type} /></span>
                 <span className="bp-node-kind">{meta.short}</span>
+                {refShort && <span className="bp-node-badge" title={`Relay ID: ${refShort}`}>{refShort}</span>}
+                {!isOutput && (node.type === "group" || childCount > 0) && (
+                  <span className="bp-node-badge" title={`하위 연결 ${childCount}개`}>하위 {childCount}</span>
+                )}
                 {warnings.length > 0 && (
                   <span className="bp-node-warn" title={warnings.map((w) => w.message).join("\n")}>
                     <AlertTriangle aria-hidden="true" />
@@ -600,11 +668,21 @@ export function BlueprintCanvas({
                     <input
                       type="text"
                       className="bp-inline-input bp-inline-title"
-                      aria-label="섹션 제목"
+                      aria-label="주제 박스 제목"
                       value={node.data.heading}
-                      placeholder="섹션 제목"
+                      placeholder="주제 이름 (예: 결제 시스템)"
                       maxLength={160}
                       onChange={(e) => updateNodeData(blueprint.id, node.id, { heading: e.target.value })}
+                      {...inlineGuard(node.id)}
+                    />
+                    <textarea
+                      className="bp-inline-textarea"
+                      aria-label="주제 박스 설명"
+                      value={node.data.description ?? ""}
+                      placeholder="이 주제의 목적·지시 요약 (선택)"
+                      rows={2}
+                      maxLength={1000}
+                      onChange={(e) => updateNodeData(blueprint.id, node.id, { description: e.target.value })}
                       {...inlineGuard(node.id)}
                     />
                     <div className="bp-node-detail">{info.detail}</div>

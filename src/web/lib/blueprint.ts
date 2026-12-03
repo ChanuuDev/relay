@@ -35,18 +35,18 @@ export type BlueprintView = "canvas" | "bots";
 export type InspectorTab = "node" | "deliver";
 
 export const NODE_META: Record<BlueprintNodeType, { label: string; short: string; category: "source" | "directive" | "transform" | "output"; color: string; hint: string }> = {
-  note: { label: "메모", short: "메모", category: "source", color: "#0a84ff", hint: "Relay 메모 1건을 라이브 참조" },
-  folder: { label: "폴더 / 태그", short: "폴더·태그", category: "source", color: "#2bb573", hint: "폴더 또는 #태그 하위 메모 묶음" },
-  session: { label: "작업 세션", short: "세션", category: "source", color: "#5e6ad2", hint: "Agent 작업 세션 요약·이력" },
+  note: { label: "메모", short: "메모", category: "source", color: "#0a84ff", hint: "Relay 메모 1건을 ID로 참조" },
+  folder: { label: "폴더 / 태그", short: "폴더·태그", category: "source", color: "#2bb573", hint: "폴더 또는 #태그 하위 메모 트리 참조" },
+  session: { label: "작업 세션", short: "세션", category: "source", color: "#5e6ad2", hint: "Agent 작업 세션 요약·이력 참조" },
   prompt: { label: "지시문", short: "지시문", category: "directive", color: "#f59e0b", hint: "목표·제약·완료 조건 지시 블록" },
-  group: { label: "섹션 / 병합", short: "섹션", category: "transform", color: "#8b5cf6", hint: "여러 노드를 하나의 섹션과 우선순위로 묶음" },
+  group: { label: "주제 박스", short: "주제 박스", category: "transform", color: "#8b5cf6", hint: "폴더처럼 하위 메모·지시문·하위 주제를 계층으로 묶는 컨텍스트 박스" },
   filter: { label: "필터", short: "필터", category: "transform", color: "#06b6d4", hint: "문서 상태·유형·기간으로 걸러내기" },
   graph_expand: { label: "이웃 확장", short: "이웃 확장", category: "transform", color: "#ec4899", hint: "링크·의미 이웃 메모를 자동 확장" },
   query: { label: "동적 검색", short: "검색", category: "source", color: "#14b8a6", hint: "질의어로 관련 메모를 실행 시점에 수집" },
-  output: { label: "설계도 출력", short: "출력", category: "output", color: "#10b981", hint: "최종 컴파일·토큰 예산·봇 전달 출구" },
+  output: { label: "설계도 출력", short: "출력", category: "output", color: "#10b981", hint: "최종 계층 트리 조립·봇 전달 출구" },
 };
 
-export const PALETTE_NODES: BlueprintNodeType[] = ["note", "folder", "session", "prompt", "group", "filter", "graph_expand", "query"];
+export const PALETTE_NODES: BlueprintNodeType[] = ["group", "prompt", "note", "folder", "session", "filter", "graph_expand", "query"];
 
 export const newId = (prefix = "bp") =>
   `${prefix}_${typeof crypto.randomUUID === "function" ? crypto.randomUUID().slice(0, 12) : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`}`;
@@ -55,15 +55,15 @@ export function makeNode(type: BlueprintNodeType, x: number, y: number, dataPatc
   const id = newId("n");
   switch (type) {
     case "note":
-      return { id, type, x, y, data: { noteId: "", mode: "full", ...dataPatch } as Extract<BlueprintNode, { type: "note" }>["data"] };
+      return { id, type, x, y, data: { noteId: "", mode: "ref", ...dataPatch } as Extract<BlueprintNode, { type: "note" }>["data"] };
     case "folder":
-      return { id, type, x, y, data: { sourceKind: "folder", target: "", recursive: true, sortBy: "updated", maxNotes: 15, ...dataPatch } as Extract<BlueprintNode, { type: "folder" }>["data"] };
+      return { id, type, x, y, data: { sourceKind: "folder", target: "", recursive: true, sortBy: "tree", maxNotes: 30, ...dataPatch } as Extract<BlueprintNode, { type: "folder" }>["data"] };
     case "session":
       return { id, type, x, y, data: { sessionId: "", includeHistory: false, includeChain: false, ...dataPatch } as Extract<BlueprintNode, { type: "session" }>["data"] };
     case "prompt":
       return { id, type, x, y, data: { kind: "goal", title: "작업 목표", text: "", ...dataPatch } as Extract<BlueprintNode, { type: "prompt" }>["data"] };
     case "group":
-      return { id, type, x, y, data: { heading: "핵심 컨텍스트", priority: "must", ...dataPatch } as Extract<BlueprintNode, { type: "group" }>["data"] };
+      return { id, type, x, y, data: { heading: "새 주제", priority: "must", description: "", ...dataPatch } as Extract<BlueprintNode, { type: "group" }>["data"] };
     case "filter":
       return { id, type, x, y, data: { excludeSuperseded: true, ...dataPatch } as Extract<BlueprintNode, { type: "filter" }>["data"] };
     case "graph_expand":
@@ -71,7 +71,7 @@ export function makeNode(type: BlueprintNodeType, x: number, y: number, dataPatc
     case "query":
       return { id, type, x, y, data: { query: "", limit: 8, mode: "hybrid", ...dataPatch } as Extract<BlueprintNode, { type: "query" }>["data"] };
     case "output":
-      return { id, type, x, y, data: { budgetTokens: DEFAULT_BLUEPRINT_BUDGET, redactSecrets: true, deliveryStyle: "hybrid", ...dataPatch } as Extract<BlueprintNode, { type: "output" }>["data"] };
+      return { id, type, x, y, data: { budgetTokens: DEFAULT_BLUEPRINT_BUDGET, redactSecrets: true, deliveryStyle: "hybrid", contentMode: "tree", ...dataPatch } as Extract<BlueprintNode, { type: "output" }>["data"] };
   }
 }
 
@@ -104,13 +104,18 @@ interface BlueprintState {
   updateBlueprintMeta: (id: string, patch: Partial<Pick<Blueprint, "title" | "slug" | "project" | "description">>) => void;
   removeBlueprint: (id: string) => void;
 
-  addNode: (bpId: string, type: BlueprintNodeType, options?: { x?: number; y?: number; data?: Record<string, unknown>; autoWireToOutput?: boolean }) => string | null;
+  addNode: (
+    bpId: string,
+    type: BlueprintNodeType,
+    options?: { x?: number; y?: number; data?: Record<string, unknown>; autoWireToOutput?: boolean; attachTo?: { nodeId: string; portId?: string }; selectNew?: boolean },
+  ) => string | null;
   insertNodeOnEdge: (bpId: string, edgeId: string, type: BlueprintNodeType, data?: Record<string, unknown>) => string | null;
   moveNode: (bpId: string, nodeId: string, x: number, y: number, recordUndo?: boolean) => void;
   snapshotUndo: (bpId: string) => void;
   updateNodeData: (bpId: string, nodeId: string, patch: Record<string, unknown>) => void;
   removeNode: (bpId: string, nodeId: string) => void;
   connectEdge: (bpId: string, source: string, sourcePort: string, target: string, targetPort: string) => { ok: boolean; reason?: string };
+  retargetNodeOutput: (bpId: string, nodeId: string, targetId: string | null, targetPort?: string) => { ok: boolean; reason?: string };
   removeEdge: (bpId: string, edgeId: string) => void;
   reorderEdge: (bpId: string, edgeId: string, delta: -1 | 1) => void;
   autoLayout: (bpId: string) => void;
@@ -354,9 +359,23 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
     const bp = get().blueprints[bpId];
     if (!bp || type === "output") return null;
     const output = bp.graph.nodes.find((n) => n.type === "output");
+    const attachTarget = options.attachTo ? bp.graph.nodes.find((n) => n.id === options.attachTo!.nodeId) : undefined;
+    const attachPort = attachTarget
+      ? (options.attachTo?.portId
+        ?? (attachTarget.type === "output"
+          ? (type === "prompt" ? "directive" : type === "session" ? "sessions" : type === "group" ? "must" : "context")
+          : (NODE_PORTS[attachTarget.type].inputs[0]?.id ?? "in")))
+      : undefined;
     const existingCount = bp.graph.nodes.filter((n) => n.type !== "output").length;
-    const x = options.x ?? Math.max(40, (output?.x ?? 620) - 420 + (existingCount % 2) * 32);
-    const y = options.y ?? 60 + existingCount * 116;
+    let defaultX = Math.max(40, (output?.x ?? 620) - 420 + (existingCount % 2) * 32);
+    let defaultY = 60 + existingCount * 116;
+    if (attachTarget && attachPort) {
+      const siblingCount = bp.graph.edges.filter((e) => e.target === attachTarget.id && e.targetPort === attachPort).length;
+      defaultX = attachTarget.x - 320;
+      defaultY = attachTarget.y + siblingCount * 168;
+    }
+    const x = options.x ?? defaultX;
+    const y = options.y ?? defaultY;
     const promptCount = bp.graph.nodes.filter((n) => n.type === "prompt").length;
     const defaultData = type === "prompt" && promptCount > 0 && !options.data?.title
       ? { title: "중간 지시문", ...(options.data ?? {}) }
@@ -365,17 +384,22 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
     mutateGraph(bpId, (graph) => {
       const nextNodes = [...graph.nodes, node];
       const nextEdges = [...graph.edges];
-      if (options.autoWireToOutput && output) {
-        const outPort = NODE_PORTS[type].outputs[0];
-        const targetPort = type === "prompt" ? "directive" : type === "session" ? "sessions" : "context";
-        if (outPort && canConnect(nextNodes, nextEdges, node.id, outPort.id, output.id, targetPort).ok) {
+      const outPort = NODE_PORTS[type].outputs[0];
+      if (attachTarget && attachPort && outPort && canConnect(nextNodes, nextEdges, node.id, outPort.id, attachTarget.id, attachPort).ok) {
+        const order = nextEdges.filter((e) => e.target === attachTarget.id && e.targetPort === attachPort).length;
+        nextEdges.push({ id: newId("e"), source: node.id, sourcePort: outPort.id, target: attachTarget.id, targetPort: attachPort, order });
+      } else if (options.autoWireToOutput && output && outPort) {
+        const targetPort = type === "prompt" ? "directive" : type === "session" ? "sessions" : type === "group" ? "must" : "context";
+        if (canConnect(nextNodes, nextEdges, node.id, outPort.id, output.id, targetPort).ok) {
           const order = nextEdges.filter((e) => e.target === output.id && e.targetPort === targetPort).length;
           nextEdges.push({ id: newId("e"), source: node.id, sourcePort: outPort.id, target: output.id, targetPort, order });
         }
       }
       return { ...graph, nodes: nextNodes, edges: nextEdges };
     });
-    set({ selectedNodeId: node.id, selectedEdgeId: null, inspectorTab: "node" });
+    if (options.selectNew !== false) {
+      set({ selectedNodeId: node.id, selectedEdgeId: null, inspectorTab: "node" });
+    }
     return node.id;
   },
 
@@ -459,6 +483,36 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
     return { ok: true };
   },
 
+  retargetNodeOutput: (bpId, nodeId, targetId, targetPort) => {
+    const bp = get().blueprints[bpId];
+    if (!bp) return { ok: false, reason: "블루프린트를 찾을 수 없습니다." };
+    const srcNode = bp.graph.nodes.find((n) => n.id === nodeId);
+    if (!srcNode || srcNode.type === "output") return { ok: false, reason: "대상 노드를 찾을 수 없습니다." };
+    if (targetId === null) {
+      mutateGraph(bpId, (graph) => ({
+        ...graph,
+        edges: graph.edges.filter((e) => e.source !== nodeId),
+      }));
+      return { ok: true };
+    }
+    const dstNode = bp.graph.nodes.find((n) => n.id === targetId);
+    if (!dstNode) return { ok: false, reason: "연결할 상위 노드를 찾을 수 없습니다." };
+    const outPort = NODE_PORTS[srcNode.type].outputs[0]?.id ?? "out";
+    const resolvedPort = targetPort ?? (dstNode.type === "output" ? "must" : (NODE_PORTS[dstNode.type].inputs[0]?.id ?? "in"));
+    const withoutOld = bp.graph.edges.filter((e) => e.source !== nodeId);
+    const check = canConnect(bp.graph.nodes, withoutOld, nodeId, outPort, targetId, resolvedPort);
+    if (!check.ok) return check;
+    mutateGraph(bpId, (graph) => {
+      const kept = graph.edges.filter((e) => e.source !== nodeId);
+      const order = kept.filter((e) => e.target === targetId && e.targetPort === resolvedPort).length;
+      return {
+        ...graph,
+        edges: [...kept, { id: newId("e"), source: nodeId, sourcePort: outPort, target: targetId, targetPort: resolvedPort, order }],
+      };
+    });
+    return { ok: true };
+  },
+
   removeEdge: (bpId, edgeId) => {
     mutateGraph(bpId, (graph) => ({
       ...graph,
@@ -514,10 +568,14 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
       bpId = existing ? existing.id : get().createBlueprint({ title: item.label ? `${item.label} 설계도` : "새 블루프린트" });
       set({ selectedId: bpId });
     }
+    const bp = get().blueprints[bpId];
+    const selectedId = get().selectedNodeId;
+    const selectedNode = bp && selectedId ? bp.graph.nodes.find((n) => n.id === selectedId) : undefined;
+    const attachTo = selectedNode?.type === "group" ? { nodeId: selectedNode.id } : undefined;
     if (item.kind === "note") {
-      get().addNode(bpId, "note", { data: { noteId: item.id, mode: "full" }, autoWireToOutput: true });
+      get().addNode(bpId, "note", { data: { noteId: item.id, mode: "ref" }, ...(attachTo ? { attachTo } : {}) });
     } else {
-      get().addNode(bpId, "folder", { data: { sourceKind: "folder", target: item.id, recursive: true, sortBy: "updated", maxNotes: 15 }, autoWireToOutput: true });
+      get().addNode(bpId, "folder", { data: { sourceKind: "folder", target: item.id, recursive: true, sortBy: "tree", maxNotes: 30 }, ...(attachTo ? { attachTo } : {}) });
     }
     set({ view: "canvas" });
   },

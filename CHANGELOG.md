@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.8.0 (2026-12-03)
+
+- 블루프린트 계층형 조립 개편: 메모·폴더 드래그·추가 시 `참고 컨텍스트` 강제 연결을 제거하고, **주제 박스**(가상 폴더)와 노드 위 직접 드롭·인스펙터 `상위 연결 변경/해제`로 폴더처럼 계층 재구성
+- 계층형 ID 참조 트리 컴파일 기본화(`A / └ A-1 (id) / └ A-2 (id) /  └ A-2-1 (id)`): 전체 본문 대신 구조·지시사항·Relay ID를 봇에 전달해 에이전트가 `relay memo --find <ID>`로 찾아가며 파악하도록 개편(`--full`·`본문 포함` 모드 지원)
+
 ## 1.7.1 (2026-12-02)
 
 - 백그라운드 `relay.exe`가 Orca CLI·Git·클립보드 등 하위 프로세스를 호출할 때 Windows Terminal 창이 `0x800700e8` 오류와 함께 깜빡이며 뜨던 문제 수정(`Bun.spawn`·`Bun.spawnSync`에 `windowsHide: true` 적용)
