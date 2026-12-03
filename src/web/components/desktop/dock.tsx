@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useGSAP } from "@gsap/react";
 import { useMotionValue } from "framer-motion";
 import { APPS, APP_IDS, type AppId } from "../../lib/app-config";
+import { useBlueprints } from "../../lib/blueprint";
 import { useDesktop } from "../../lib/desktop-store";
 import { bounceIcon, fadeDot } from "../../lib/motion";
 import { Dock as MagnifyingDock, DockIcon, DockItem, DockLabel } from "../ui/dock";
@@ -31,6 +32,7 @@ export function Dock() {
   const focus = useDesktop((state) => state.focus);
   const dockOrder = useDesktop((state) => state.dockOrder);
   const setDockOrder = useDesktop((state) => state.setDockOrder);
+  const inboxUnread = useBlueprints((state) => state.inboxUnread);
   const barRef = useRef<HTMLDivElement>(null);
   const mouseX = useMotionValue(Infinity);
   // 모바일 탭바는 같은 순서로 보여 주기만 하고, 끌어 바꾸기는 데스크톱 Dock에서만 한다.
@@ -109,7 +111,14 @@ export function Dock() {
           onClick={() => launch(id)}
           onContextMenu={canPopOut(id) && !mobile ? (event) => { event.preventDefault(); openMenu(id, event.currentTarget); } : undefined}>
           {!mobile && <DockLabel>{APPS[id].title}</DockLabel>}
-          <DockIcon><AppIcon app={id} size={mobile ? 32 : 48} /></DockIcon>
+          <DockIcon>
+            <AppIcon app={id} size={mobile ? 32 : 48} />
+            {id === "blueprint" && inboxUnread > 0 && (
+              <span className="dock-badge" aria-label={`안 읽은 봇 응답 ${inboxUnread}건`}>
+                {inboxUnread > 99 ? "99+" : inboxUnread}
+              </span>
+            )}
+          </DockIcon>
           {mobile ? <span className="dock-label">{APPS[id].title}</span> : <span className="dock-dot" />}
         </DockItem>)}
     </MagnifyingDock>

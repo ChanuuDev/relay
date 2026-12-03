@@ -2,11 +2,12 @@ import { Database } from "bun:sqlite";
 import { chmodSync } from "node:fs";
 import { ensureDataDirectory, type Config } from "../config";
 import { RelayError, storageError } from "../errors";
-import schema from "./migrations/012_init.sql" with { type: "text" };
+import schema from "./migrations/013_init.sql" with { type: "text" };
 import noteIndex from "./migrations/011_note_index.sql" with { type: "text" };
 import blueprintsSchema from "./migrations/012_blueprints.sql" with { type: "text" };
+import inboxSchema from "./migrations/013_inbox.sql" with { type: "text" };
 
-export const DB_VERSION = 12;
+export const DB_VERSION = 13;
 
 export function checkVersion(db: Database) {
   const v = (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
@@ -232,8 +233,13 @@ function migrateV11(db: Database) {
   db.exec(blueprintsSchema);
 }
 
+// v13 adds the Relay Inbox so bots and agents can return full Markdown results directly to Relay.
+function migrateV12(db: Database) {
+  db.exec(inboxSchema);
+}
+
 /** steps[n] takes a version n+1 store to version n+2. */
-const steps = [migrateV1, migrateV2, migrateV3, migrateV4, migrateV5, migrateV6, migrateV7, migrateV8, migrateV9, migrateV10, migrateV11];
+const steps = [migrateV1, migrateV2, migrateV3, migrateV4, migrateV5, migrateV6, migrateV7, migrateV8, migrateV9, migrateV10, migrateV11, migrateV12];
 
 function initializeOrMigrate(db: Database) {
   const current = version(db);

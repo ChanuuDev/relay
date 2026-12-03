@@ -1,37 +1,40 @@
 import { create } from "zustand";
 import {
   autoLayoutGraph, blueprintCommand, blueprintLabel, blueprintReference, canConnect, compileBlueprint,
-  createDefaultGraph, DEFAULT_BLUEPRINT_BUDGET, NODE_PORTS, shortBlueprintRefs,
+  createDefaultGraph, DEFAULT_BLUEPRINT_BUDGET, INBOX_STATE_LABELS, NODE_PORTS, shortBlueprintRefs,
   type Blueprint, type BlueprintEdge, type BlueprintGraph, type BlueprintList, type BlueprintNode,
   type BlueprintNodeType, type BotDelivery, type BotDeliveryInput, type BotListResponse,
   type BotProfile, type BotProfileInput, type CompiledBlueprint, type DeliveryStyle,
+  type InboxListResponse, type InboxMessage, type InboxState,
 } from "@relay/core";
 import { useDesktop } from "./desktop-store";
 
 /* Relay Blueprint 화면 상태. 설계도는 `/api/v1/blueprints`로 동기화하고,
-   봇 목록과 전달 기록은 `/api/v1/bots`, `/api/v1/deliveries`로 읽고 쓴다. */
+   봇 목록·전달 기록·수신함은 `/api/v1/bots`, `/api/v1/deliveries`, `/api/v1/inbox`로 읽고 쓴다. */
 
 export type {
   Blueprint, BlueprintEdge, BlueprintGraph, BlueprintNode, BlueprintNodeType,
   BotDelivery, BotDeliveryInput, BotListResponse, BotProfile, BotProfileInput,
-  CompiledBlueprint, DeliveryStyle,
+  CompiledBlueprint, DeliveryStyle, InboxListResponse, InboxMessage, InboxState,
 };
 export {
   autoLayoutGraph, blueprintCommand, blueprintLabel, blueprintReference, canConnect,
-  compileBlueprint, createDefaultGraph, NODE_PORTS, shortBlueprintRefs,
+  compileBlueprint, createDefaultGraph, INBOX_STATE_LABELS, NODE_PORTS, shortBlueprintRefs,
 };
 
 const API = "/api/v1/blueprints";
 const BOTS_API = "/api/v1/bots";
 const PROFILES_API = "/api/v1/bots/profiles";
 const DELIVERIES_API = "/api/v1/deliveries";
+const INBOX_API = "/api/v1/inbox";
 const PENDING_KEY = "relay-blueprints-pending-v1";
 const SAVE_DELAY = 350;
 const POLL_MS = 4000;
+const INBOX_POLL_MS = 8000;
 const MAX_UNDO = 30;
 
 export type BlueprintSync = "saved" | "saving" | "offline" | "rejected";
-export type BlueprintView = "canvas" | "bots";
+export type BlueprintView = "canvas" | "bots" | "inbox";
 export type InspectorTab = "node" | "deliver";
 
 export const NODE_META: Record<BlueprintNodeType, { label: string; short: string; category: "source" | "directive" | "transform" | "output"; color: string; hint: string }> = {
@@ -90,6 +93,10 @@ interface BlueprintState {
   botsError: string | null;
   deliveries: BotDelivery[];
   deliveriesLoading: boolean;
+  inbox: InboxMessage[];
+  inboxUnread: number;
+  inboxLoading: boolean;
+  selectedInboxId: string | null;
   undoStack: Record<string, BlueprintGraph[]>;
 
   selectBlueprint: (id: string | null) => void;
@@ -131,6 +138,11 @@ interface BlueprintState {
   deliverBlueprint: (bpId: string, req: BotDeliveryInput) => Promise<{ delivery: BotDelivery; compiled: CompiledBlueprint }>;
   replyDelivery: (deliveryId: string, body: string) => Promise<BotDelivery>;
   openDeliveryChat: (deliveryId: string) => Promise<void>;
+  fetchInbox: () => Promise<InboxListResponse | null>;
+  selectInboxMessage: (id: string | null) => void;
+  openInboxMessage: (id: string) => Promise<void>;
+  markInboxRead: (target: string[] | "all", read?: boolean) => Promise<void>;
+  deleteInboxMessage: (id: string) => Promise<void>;
 }
 
 type Entry = { value: Blueprint | null; stamp: number };
@@ -308,6 +320,10 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
   botsError: null,
   deliveries: [],
   deliveriesLoading: false,
+  inbox: [],
+  inboxUnread: 0,
+  inboxLoading: false,
+  selectedInboxId: null,
   undoStack: {},
 
   selectBlueprint: (id) => set({ selectedId: id, selectedNodeId: null, selectedEdgeId: null }),
@@ -368,8 +384,10 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
           : (NODE_PORTS[attachTarget.type].inputs[0]?.id ?? "in")))
       : undefined;
     const existingCount = bp.graph.nodes.filter((n) => n.type !== "output").length;
-    let defaultX = Math.max(40, (output?.x ?? 620) - 420 + (existingCount % 2) * 32);
-    let defaultY = 60 + existingCount * 116;
+    const col = Math.floor(existingCount / 3);
+    const row = existingCount % 3;
+    let defaultX = Math.max(40, (output?.x ?? 620) - 420 - (col % 2) * 280 + row * 20);
+    let defaultY = 48 + row * 124;
     if (attachTarget && attachPort) {
       const siblingCount = bp.graph.edges.filter((e) => e.target === attachTarget.id).length;
       defaultX = attachTarget.x - 320;
@@ -652,6 +670,7 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json() as { items: BotDelivery[] };
       set({ deliveries: data.items, deliveriesLoading: false });
+      if (sync) void get().fetchInbox();
       return data.items;
     } catch {
       set({ deliveriesLoading: false });
@@ -671,6 +690,7 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
     if (!res.ok) throw new Error(await apiError(res, "봇에 전달할 수 없습니다."));
     const data = await res.json() as { delivery: BotDelivery; compiled: CompiledBlueprint };
     set((s) => ({ deliveries: [data.delivery, ...s.deliveries.filter((d) => d.id !== data.delivery.id)].slice(0, 60) }));
+    void get().fetchInbox();
     return data;
   },
 
@@ -696,6 +716,81 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
     });
     if (!res.ok) throw new Error(await apiError(res, "Orca 채팅을 열 수 없습니다."));
   },
+
+  fetchInbox: async () => {
+    set({ inboxLoading: true });
+    try {
+      const res = await fetch(`${INBOX_API}?limit=100`, { cache: "no-store" });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json() as InboxListResponse;
+      const curSel = get().selectedInboxId;
+      const keep = curSel && data.items.some((m) => m.id === curSel);
+      set({
+        inbox: data.items,
+        inboxUnread: data.unreadCount,
+        inboxLoading: false,
+        selectedInboxId: keep ? curSel : (data.items[0]?.id ?? null),
+      });
+      return data;
+    } catch {
+      set({ inboxLoading: false });
+      return null;
+    }
+  },
+
+  selectInboxMessage: (id) => set({ selectedInboxId: id }),
+
+  openInboxMessage: async (id) => {
+    const item = get().inbox.find((m) => m.id === id);
+    set({ view: "inbox", selectedInboxId: id });
+    if (item && item.readAt === null) {
+      await get().markInboxRead([id], true);
+    }
+  },
+
+  markInboxRead: async (target, read = true) => {
+    const now = read ? Date.now() : null;
+    const idSet = target === "all" ? null : new Set(target);
+    set((s) => {
+      const next = s.inbox.map((m) => (idSet === null || idSet.has(m.id) ? { ...m, readAt: now } : m));
+      return { inbox: next, inboxUnread: next.filter((m) => m.readAt === null).length };
+    });
+    try {
+      const res = await fetch(`${INBOX_API}/read`, {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(target === "all" ? { all: true, read } : { ids: target, read }),
+      });
+      if (res.ok) {
+        const data = await res.json() as { unreadCount: number };
+        set({ inboxUnread: data.unreadCount });
+      }
+    } catch { /* 다음 폴링에서 동기화 */ }
+  },
+
+  deleteInboxMessage: async (id) => {
+    set((s) => {
+      const next = s.inbox.filter((m) => m.id !== id);
+      return {
+        inbox: next,
+        inboxUnread: next.filter((m) => m.readAt === null).length,
+        selectedInboxId: s.selectedInboxId === id ? (next[0]?.id ?? null) : s.selectedInboxId,
+      };
+    });
+    try {
+      const res = await fetch(`${INBOX_API}/${encodeURIComponent(id)}/delete`, {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      if (res.ok) {
+        const data = await res.json() as { unreadCount: number };
+        set({ inboxUnread: data.unreadCount });
+      }
+    } catch { /* ignore */ }
+  },
 }));
 
 // ── 시작 & 생명주기 ────────────────────────────────────────
@@ -706,7 +801,9 @@ async function start() {
   await poll(true);
   if (useBlueprints.getState().status !== "ready") { setTimeout(() => void start(), 3000); return; }
   if (pending.size) schedule(0);
+  void useBlueprints.getState().fetchInbox();
   setInterval(() => void poll(), POLL_MS);
+  setInterval(() => { if (!document.hidden) void useBlueprints.getState().fetchInbox(); }, INBOX_POLL_MS);
 }
 function leaveNow() {
   writePending();

@@ -51,7 +51,7 @@ export class WebhookBotAdapter implements BotAdapter {
     if (found.secret.authHeader && found.secret.authToken) headers[found.secret.authHeader] = found.secret.authToken;
     else if (found.secret.authToken) headers.Authorization = found.secret.authToken.startsWith("Bearer ") ? found.secret.authToken : `Bearer ${found.secret.authToken}`;
 
-    const message = botDeliveryMessage(request.compiled, request.deliveryStyle, request.extraNote);
+    const message = botDeliveryMessage(request.compiled, request.deliveryStyle, request.extraNote, { deliveryId: request.deliveryId });
     const payload = {
       schemaVersion: 1,
       event: "relay.blueprint.deliver",
@@ -65,6 +65,8 @@ export class WebhookBotAdapter implements BotAdapter {
       deliveryStyle: request.deliveryStyle,
       referenceLine: request.compiled.referenceLine,
       cliCommand: request.compiled.cliCommand,
+      inboxReplyCommand: `relay inbox reply ${request.deliveryId} --stdin`,
+      inboxEndpoint: "/api/v1/inbox",
       compiledHash: request.compiled.compiledHash,
       tokens: request.compiled.tokens,
       message,

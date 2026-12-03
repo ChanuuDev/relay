@@ -31,6 +31,26 @@ relay blueprint <ID>
 - 주변 연관 메모가 필요하면 `relay graph neighbors <메모 ID> --depth 2`로 더 읽는다.
 - 작업이 끝나면 참고한 Blueprint ID와 핵심 메모 ID를 `relay update --summary`에 남긴다(내용 전문은 옮기지 않는다).
 
+## 결과 회신 (Relay 수신함)
+
+블루프린트 전달 메시지에 `relay:<deliveryId>` 발신자나 `## 결과 회신 (Relay Inbox)` 안내가 들어 있으면, `orca orchestration reply` 대신 **Relay 수신함**으로 결과를 직접 보낸다(`relay:...`는 Orca 터미널이 아니므로 `orca orchestration reply`가 `terminal_not_found`로 실패한다).
+
+```text
+# 긴 Markdown 보고서(권장): stdin으로 전문 전달
+relay inbox reply <deliveryId> --stdin <<'EOF'
+## 작업 결과 요약
+...
+EOF
+
+# 짧은 회신 또는 파일 전달
+relay inbox reply <deliveryId> --body "결과 요약"
+relay inbox reply <deliveryId> --file report.md --state finished
+```
+
+- `--state`: `finished`(작업 완료, 기본) · `waiting`(사용자 확인/질문 필요) · `working`(중간 보고) · `failed`(실패)
+- `relay:dlv_...` 형태를 그대로 넘겨도 자동으로 `dlv_...`로 정규화된다.
+- 전달 ID가 없는 독립 보고는 `relay inbox send --from "<봇 이름>" --subject "<제목>" --stdin`을 쓴다.
+
 ## 명령 목록
 
 | 명령 | 용도 |
@@ -41,6 +61,8 @@ relay blueprint <ID>
 | `relay blueprint link <ID\|slug>` | 다른 에이전트/채팅에 붙여 넣을 참조 문구 한 줄 출력 |
 | `relay blueprint bots [--adapter <종류>]` | 전달 가능한 봇 목록과 상태 확인 (Orca 봇, Webhook 봇 등) |
 | `relay blueprint send <ID\|slug> --bot <대상>` | 선택한 봇으로 설계도 전달 (`--adapter`, `--chat new\|home\|<id>`, `--type handoff\|question`, `--style link\|hybrid\|inline`, `--note "..."`) |
+| `relay inbox reply <deliveryId>` | 블루프린트 전달에 대한 작업 결과(Markdown 전문)를 Relay 수신함으로 회신 (`--body`, `--file`, `--stdin`, `--state`, `--subject`) |
+| `relay inbox [list] [--unread]` | 수신함에 도착한 봇 응답 목록 조회 (`show <ID>`, `read <ID\|--all>`, `delete <ID>`, `send`) |
 | `relay blueprint export\|import <파일>` | 블루프린트 JSON 내보내기·가져오기 |
 
 모든 명령에 `--json`을 붙이면 JSON(`schemaVersion: 1`, 한글 `\uXXXX` 안전 인코딩)을 낸다. 저장소를 따로 쓰면 `--data-dir <절대경로>`를 붙인다.

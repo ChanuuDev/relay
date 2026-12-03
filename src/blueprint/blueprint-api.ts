@@ -1,13 +1,13 @@
 import {
   blueprintId, blueprintLabel, compileBlueprint, parseBlueprintBatch, parseBlueprintGraph, parseBotProfileInput,
-  parseDeliveryReply, parseDeliveryRequest, resolveBlueprint, shortBlueprintRefs,
+  parseDeliveryReply, parseDeliveryRequest, parseInboxInput, parseInboxReadInput, resolveBlueprint, shortBlueprintRefs,
   type BotDelivery, type CompileSources, type LinkItem, type NoteCard, type NoteItem, type NoteMeta, type Session,
 } from "@relay/core";
 import type { BlueprintStore } from "./blueprint.store";
 import type { BotRegistry } from "../bots/registry";
 import { RelayError } from "../errors";
 
-export const BLUEPRINT_API = /^\/api\/v1\/(?:blueprints(?:\/(?:preview|[^/]+(?:\/(?:compile|deliver|deliveries))?))?|bots(?:\/(?:refresh|profiles|report))?|deliveries(?:\/[^/]+(?:\/(?:reply|claim|report|open))?)?)$/;
+export const BLUEPRINT_API = /^\/api\/v1\/(?:blueprints(?:\/(?:preview|[^/]+(?:\/(?:compile|deliver|deliveries))?))?|bots(?:\/(?:refresh|profiles|report))?|deliveries(?:\/[^/]+(?:\/(?:reply|claim|report|open))?)?|inbox(?:\/(?:read|[^/]+(?:\/delete)?))?)$/;
 
 export interface BlueprintApiDeps {
   store: BlueprintStore;
@@ -17,6 +17,7 @@ export interface BlueprintApiDeps {
 
 const SINGLE_BP = /^\/api\/v1\/blueprints\/([^/]+)(?:\/(compile|deliver|deliveries))?$/;
 const DELIVERY_ROUTE = /^\/api\/v1\/deliveries\/([^/]+)\/(reply|claim|report|open)$/;
+const INBOX_ITEM = /^\/api\/v1\/inbox\/([^/]+)(?:\/(delete))?$/;
 
 /** 로컬 Relay 웹 서버의 Blueprint·Bot·Delivery API 처리기. */
 export async function serveBlueprintLocal(
@@ -230,6 +231,47 @@ export async function serveBlueprintLocal(
       return { status: 200, body: { schemaVersion: 1, delivery: updated } };
     }
     throw new RelayError("NOT_FOUND", "로컬 모드에서는 지원하지 않는 경로입니다.", 3, 404);
+  }
+
+  // ── /api/v1/inbox ───────────────────────────────────────
+  if (pathname === "/api/v1/inbox") {
+    if (method === "GET") {
+      const limit = query.limit ? Math.max(1, Math.min(200, Number(query.limit) || 100)) : 100;
+      return {
+        status: 200,
+        body: deps.store.listInbox({
+          ...(query.unread === "1" || query.unread === "true" ? { unreadOnly: true } : {}),
+          ...(query.deliveryId ? { deliveryId: query.deliveryId } : {}),
+          ...(query.blueprintId ? { blueprintId: query.blueprintId } : {}),
+          limit,
+        }),
+      };
+    }
+    if (method === "POST") {
+      const created = deps.store.createInboxMessage(parseInboxInput(body));
+      return { status: 200, body: { schemaVersion: 1, item: created.item, ...(created.delivery ? { delivery: created.delivery } : {}) } };
+    }
+    throw new RelayError("METHOD_NOT_ALLOWED", "GET 조회와 POST 저장만 허용합니다.", 2, 405);
+  }
+  if (pathname === "/api/v1/inbox/read") {
+    if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
+    const res = deps.store.markInboxRead(parseInboxReadInput(body));
+    return { status: 200, body: { schemaVersion: 1, ...res } };
+  }
+  const inboxMatch = INBOX_ITEM.exec(pathname);
+  if (inboxMatch) {
+    const id = decodeURIComponent(inboxMatch[1]!);
+    const sub = inboxMatch[2];
+    if (!sub) {
+      if (method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", "GET만 허용합니다.", 2, 405);
+      const item = deps.store.getInboxMessage(id);
+      if (!item) throw new RelayError("NOT_FOUND", `수신함 메시지를 찾을 수 없습니다: ${id}`, 3, 404);
+      return { status: 200, body: { schemaVersion: 1, item } };
+    }
+    if (sub === "delete") {
+      if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
+      return { status: 200, body: { schemaVersion: 1, ...deps.store.deleteInboxMessage(id) } };
+    }
   }
 
   return undefined;

@@ -76,8 +76,9 @@ test("블루프린트 독립 Dock 앱: 노드 조립 → 봇 목록에서 Webhoo
     // 참고 컨텍스트로 자동 연결되지 않으므로 기존 지시문→출력 선 1개만 유지된다.
     await expect(bpWin.locator(".bp-edge-line")).toHaveCount(1);
 
-    // 인스펙터의 '상위 연결 변경'으로 출력의 필수 기준에 연결한다.
-    await bpWin.getByLabel("상위 연결 변경").selectOption({ label: "출력 › 필수 기준" });
+    // 인스펙터의 shadcn Select('상위 연결 변경')로 출력의 필수 기준에 연결한다.
+    await bpWin.getByRole("combobox", { name: "상위 연결 변경" }).click();
+    await page.getByRole("option", { name: "출력 › 필수 기준" }).click();
     await expect(bpWin.locator(".bp-edge-line")).toHaveCount(2);
 
     // 3. 우측 '조립 · 봇 전달' 탭에서 계층 ID 트리 미리 보기 확인(본문 전체 대신 ID 참조)
@@ -120,15 +121,27 @@ test("블루프린트 독립 Dock 앱: 노드 조립 → 봇 목록에서 Webhoo
     await expect(bpWin.locator(".bp-reply-thread")).toContainText("감사합니다, 진행해 주세요.");
     expect(mock.payloads).toHaveLength(2);
 
-    // 7. 캔버스 하단 대화형 전달 바: 첨부 칩(설계도·지시문·메모) 미리 보기 + 종이비행기 아이콘으로 바로 전송
+    // 7. 캔버스 하단 글래스모피즘 대화형 전달 바: 보이는 네이티브 select 없이 shadcn Select 유리 드롭다운 + 첨부 칩 미리 보기 + 종이비행기 전송
+    await expect(bpWin.locator("select:not([aria-hidden='true'])")).toHaveCount(0);
     const chatDock = bpWin.locator(".bp-chat-dock");
     await expect(chatDock).toBeVisible();
+    const chatGlass = await chatDock.locator(".bp-chat-card").evaluate((el) => getComputedStyle(el).backdropFilter);
+    expect(chatGlass).toContain("blur(");
     await expect(chatDock.locator(".bp-chat-attachments")).toContainText("릴리스 자동화 설계도");
     await expect(chatDock.locator(".bp-chat-attachments")).toContainText("릴리스 체크리스트");
     await chatDock.locator(".bp-attach-chip-main").click();
     await expect(chatDock.locator(".bp-chat-preview")).toContainText("릴리스 체크리스트 (note-bp-)");
     await chatDock.getByRole("button", { name: "미리 보기 닫기" }).click();
     await expect(chatDock.locator(".bp-chat-preview")).toHaveCount(0);
+
+    // 대화창 대상 봇 선택기도 shadcn 유리 Select를 사용한다.
+    await chatDock.getByRole("combobox", { name: "대화할 대상 봇" }).click();
+    const botMenu = page.locator('[data-slot="select-content"]');
+    await expect(botMenu).toBeVisible();
+    const menuGlass = await botMenu.evaluate((el) => getComputedStyle(el).backdropFilter);
+    expect(menuGlass).toContain("blur(");
+    await botMenu.getByRole("option", { name: "E2E 테스트 봇" }).click();
+    await expect(botMenu).toHaveCount(0);
 
     await chatDock.getByLabel("봇에게 보낼 메시지").fill("대화창에서 바로 전달합니다.");
     await chatDock.getByRole("button", { name: "설계도와 메시지 전송" }).click();
@@ -138,6 +151,32 @@ test("블루프린트 독립 Dock 앱: 노드 조립 → 봇 목록에서 Webhoo
     expect(chatPayload.message).toContain("대화창에서 바로 전달합니다.");
     await expect(chatDock.locator(".bp-chat-live")).toContainText("전달됨");
     await expect(chatDock.locator(".bp-chat-live")).toContainText("E2E 테스트 봇");
+
+    // 8. 봇이 Relay Inbox로 Markdown 전문 결과를 회신 → 수신함 탭에서 읽고 메모로 저장·읽음 처리 검증
+    const deliveryId = (chatPayload as { deliveryId?: string }).deliveryId!;
+    expect(deliveryId).toBeTruthy();
+    expect(chatPayload.message).toContain(`relay inbox reply ${deliveryId}`);
+    await page.evaluate(async (dlvId) => {
+      await fetch("/api/v1/inbox", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deliveryId: `relay:${dlvId}`,
+          state: "finished",
+          subject: "릴리스 점검 완료 보고",
+          body: "## 릴리스 점검 결과\n\n- `마이그레이션 검증` 통과\n- `헬스체크 200` 정상 확인",
+        }),
+      });
+    }, deliveryId);
+
+    // 수신함 탭으로 전환해 봇 응답 Markdown 전문 확인
+    await bpWin.getByRole("tab", { name: /수신함/ }).click();
+    const inboxList = bpWin.getByRole("listbox", { name: "수신함 메시지 목록" });
+    await expect(inboxList).toContainText("릴리스 점검 완료 보고");
+    await inboxList.getByRole("option", { name: /릴리스 점검 완료 보고/ }).click();
+    const reader = bpWin.locator(".bp-inbox-reader");
+    await expect(reader.locator(".bp-inbox-md h2")).toContainText("릴리스 점검 결과");
+    await expect(reader.locator(".bp-inbox-md code").first()).toContainText("마이그레이션 검증");
 
     expect(errors).toEqual([]);
   } finally {

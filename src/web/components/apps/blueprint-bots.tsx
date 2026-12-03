@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { useBlueprints } from "../../lib/blueprint";
+import { BpSelect } from "./blueprint-window";
 
 const CAP_LABELS: Record<string, string> = {
   discover: "자동 탐지",
@@ -199,12 +200,15 @@ export function BlueprintBotsView() {
               <span>봇 이름 *</span>
               <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="예: 리뷰 Webhook 봇" maxLength={120} required />
             </label>
-            <label className="bp-field">
+            <div className="bp-field">
               <span>기본 전달 방식</span>
-              <select className="bp-select" value={form.defaultDeliveryStyle} onChange={(e) => setForm({ ...form, defaultDeliveryStyle: e.target.value as DeliveryStyle })}>
-                {DELIVERY_STYLES.map((st) => <option key={st} value={st}>{DELIVERY_STYLE_LABELS[st]}</option>)}
-              </select>
-            </label>
+              <BpSelect
+                ariaLabel="기본 전달 방식"
+                value={form.defaultDeliveryStyle}
+                onValueChange={(v) => setForm({ ...form, defaultDeliveryStyle: v as DeliveryStyle })}
+                options={DELIVERY_STYLES.map((st) => ({ value: st, label: DELIVERY_STYLE_LABELS[st] }))}
+              />
+            </div>
             <label className="bp-field bp-field-wide">
               <span>Webhook URL {form.id ? "(변경할 때만 입력)" : "*"}</span>
               <Input

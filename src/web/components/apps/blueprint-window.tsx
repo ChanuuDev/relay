@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle, ArrowDown, ArrowUp, Bot, Check, CheckCircle2, ChevronRight, ClipboardCopy, Code2, ExternalLink, FileText,
-  Folder as FolderIcon, FolderOpen, FolderTree, LayoutGrid, Link2, ListChevronsDownUp, MessageSquareText, Paperclip, Plus,
+  Folder as FolderIcon, FolderOpen, FolderTree, Inbox, LayoutGrid, Link2, ListChevronsDownUp, MessageSquareText, Paperclip, Plus,
   RefreshCw, Search, Send, ShieldCheck, Sparkles, Terminal, Trash2, Undo2, Unlink, X,
 } from "lucide-react";
 import {
@@ -18,6 +18,7 @@ import { SplitView } from "../desktop/split-view";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { useDesktop } from "../../lib/desktop-store";
 import { childMap, labelOf, noteCounts, pathOf, search as searchNotes, useNotes, visibleRows, type Folder, type Item, type Items, type Note } from "../../lib/notes";
@@ -25,7 +26,56 @@ import { resource, type BriefSession, type ListData } from "../../lib/queries";
 import { NODE_META, PALETTE_NODES, useBlueprints } from "../../lib/blueprint";
 import { BlueprintCanvas } from "./blueprint-canvas";
 import { BlueprintBotsView } from "./blueprint-bots";
+import { BlueprintInboxView } from "./blueprint-inbox";
 import { BlueprintPickerDialog, type BlueprintPickerRequest, type BlueprintPickerResult } from "./blueprint-picker";
+
+const NONE_SELECT = "__none__";
+
+/** 블루프린트 전용 shadcn 유리 드롭다운(Radix Select). 빈 값("")을 안전하게 처리한다. */
+export function BpSelect({
+  value,
+  onValueChange,
+  options,
+  placeholder = "선택…",
+  allowEmptyLabel,
+  ariaLabel,
+  className,
+  disabled,
+  prefix,
+  side,
+}: {
+  value: string;
+  onValueChange: (next: string) => void;
+  options: Array<{ value: string; label: string }>;
+  placeholder?: string;
+  allowEmptyLabel?: string;
+  ariaLabel?: string;
+  className?: string;
+  disabled?: boolean;
+  prefix?: ReactNode;
+  side?: "top" | "bottom";
+}) {
+  const hasMatch = Boolean(value) && options.some((o) => o.value === value);
+  const controlledValue = hasMatch ? value : allowEmptyLabel ? NONE_SELECT : "";
+  return (
+    <Select
+      value={controlledValue}
+      onValueChange={(next) => onValueChange(next === NONE_SELECT ? "" : next)}
+      disabled={disabled}
+    >
+      <SelectTrigger size="sm" aria-label={ariaLabel} className={className ? `bp-select-trigger ${className}` : "bp-select-trigger"}>
+        {prefix}
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent position="popper" side={side} sideOffset={6} className="bp-select-content">
+        {allowEmptyLabel && <SelectItem value={NONE_SELECT}>{allowEmptyLabel}</SelectItem>}
+        {options.map((opt) => (
+          <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 
 const timeFmt = new Intl.DateTimeFormat("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -60,6 +110,8 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
   const botsLoading = useBlueprints((s) => s.botsLoading);
   const deliveries = useBlueprints((s) => s.deliveries);
   const deliveriesLoading = useBlueprints((s) => s.deliveriesLoading);
+  const inbox = useBlueprints((s) => s.inbox);
+  const inboxUnread = useBlueprints((s) => s.inboxUnread);
   const undoStack = useBlueprints((s) => s.undoStack);
 
   const selectBlueprint = useBlueprints((s) => s.selectBlueprint);
@@ -80,6 +132,8 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
   const undo = useBlueprints((s) => s.undo);
   const fetchBots = useBlueprints((s) => s.fetchBots);
   const fetchDeliveries = useBlueprints((s) => s.fetchDeliveries);
+  const fetchInbox = useBlueprints((s) => s.fetchInbox);
+  const openInboxMessage = useBlueprints((s) => s.openInboxMessage);
   const deliverBlueprint = useBlueprints((s) => s.deliverBlueprint);
   const replyDelivery = useBlueprints((s) => s.replyDelivery);
   const openDeliveryChat = useBlueprints((s) => s.openDeliveryChat);
@@ -107,21 +161,24 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
     if (!isOpen) return;
     void fetchBots();
     void fetchDeliveries(undefined, true);
-  }, [isOpen, fetchBots, fetchDeliveries]);
+    void fetchInbox();
+  }, [isOpen, fetchBots, fetchDeliveries, fetchInbox]);
 
   const hasActiveDelivery = useMemo(
     () => deliveries.some((d) => ["requested", "claimed", "sent", "working", "waiting"].includes(d.state)),
     [deliveries],
   );
 
-  // 진행 중인 봇 전달이 있으면 4초마다 Orca 상태·응답을 자동 동기화한다.
+  // 창이 열려 있는 동안 수신함(봇 회신)과 진행 중인 전달 상태를 4초마다 자동 동기화한다.
   useEffect(() => {
-    if (!isOpen || !hasActiveDelivery) return;
+    if (!isOpen) return;
     const timer = setInterval(() => {
-      if (!document.hidden) void fetchDeliveries(undefined, true);
+      if (document.hidden) return;
+      if (hasActiveDelivery) void fetchDeliveries(undefined, true);
+      else void fetchInbox();
     }, 4000);
     return () => clearInterval(timer);
-  }, [isOpen, hasActiveDelivery, fetchDeliveries]);
+  }, [isOpen, hasActiveDelivery, fetchDeliveries, fetchInbox]);
 
   const blueprints = useMemo(
     () => Object.values(blueprintsMap).sort((a, b) => b.updatedAt - a.updatedAt),
@@ -357,6 +414,19 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                   <Bot aria-hidden="true" />봇 목록
                   <span className="bp-count-pill" title={`전체 ${botItems.length}개 · 온라인 ${onlineBotsCount}개`}>{botItems.length}</span>
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={view === "inbox"}
+                  className="bp-mode-tab"
+                  data-active={view === "inbox" ? "" : undefined}
+                  onClick={() => { setView("inbox"); void fetchInbox(); }}
+                >
+                  <Inbox aria-hidden="true" />수신함
+                  {inboxUnread > 0
+                    ? <span className="bp-count-pill bp-count-pill-unread" title={`안 읽은 응답 ${inboxUnread}건`}>{inboxUnread}</span>
+                    : inbox.length > 0 && <span className="bp-count-pill" title={`전체 응답 ${inbox.length}건`}>{inbox.length}</span>}
+                </button>
               </div>
 
               {view === "canvas" && (
@@ -404,6 +474,14 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
     >
       {view === "bots" ? (
         <BlueprintBotsView />
+      ) : view === "inbox" ? (
+        <BlueprintInboxView
+          copy={copy}
+          onOpenBlueprint={(bpId) => {
+            selectBlueprint(bpId);
+            setView("canvas");
+          }}
+        />
       ) : (
         <SplitView
           name="blueprint"
@@ -602,10 +680,10 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                       </div>
                     </aside>
 
-                    {/* ── 캔버스 하단 대화형 전달 바 (지시문·메모·세션을 첨부 칩으로 표시) ── */}
-                    <section className="bp-chat-dock material-chrome" aria-label="대화형 설계도 전달">
+                    {/* ── 캔버스 하단 글래스모피즘 대화형 전달 바 ── */}
+                    <section className="bp-chat-dock" aria-label="대화형 설계도 전달">
                       {showAttachPreview && (
-                        <div className="bp-chat-preview" role="region" aria-label="첨부된 설계도 미리 보기">
+                        <div className="bp-chat-preview material-menu" role="region" aria-label="첨부된 설계도 미리 보기">
                           <div className="bp-chat-preview-head">
                             <span>첨부될 설계도 · 약 {compiled.tokens.toLocaleString()} tok</span>
                             <div className="bp-inline-actions">
@@ -621,155 +699,183 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                         </div>
                       )}
 
-                      {activeDeliveries[0] && (
-                        <div className="bp-chat-live" data-state={activeDeliveries[0].state}>
-                          <span className="bp-state-pill" data-state={activeDeliveries[0].state}>
-                            {(activeDeliveries[0].state === "sent" || activeDeliveries[0].state === "finished" || activeDeliveries[0].state === "waiting") && <CheckCircle2 aria-hidden="true" />}
-                            {DELIVERY_STATE_LABELS[activeDeliveries[0].state]}
-                          </span>
-                          <span className="bp-chat-live-text" title={activeDeliveries[0].error || activeDeliveries[0].summary || deliveryFallbackSummary(activeDeliveries[0])}>
-                            <strong>{activeDeliveries[0].targetName}</strong>
-                            {" · "}
-                            {activeDeliveries[0].error
-                              ? activeDeliveries[0].error
-                              : (() => {
-                                  const botReply = [...activeDeliveries[0].replies].reverse().find((r) => r.from === "bot");
-                                  return botReply?.text || activeDeliveries[0].summary || deliveryFallbackSummary(activeDeliveries[0]);
-                                })()}
-                          </span>
-                          <div className="bp-chat-live-actions">
-                            {activeDeliveries[0].adapterId === "orca" && (
-                              <button type="button" className="bp-open-orca-btn" title="Orca에서 이 봇 채팅 열기" onClick={() => void handleOpenDelivery(activeDeliveries[0]!)}>
-                                <ExternalLink aria-hidden="true" />Orca에서 열기
+                      {activeDeliveries[0] && (() => {
+                        const latest = activeDeliveries[0]!;
+                        const latestInbox = inbox.find((m) => m.deliveryId === latest.id)
+                          ?? (active ? inbox.find((m) => m.blueprintId === active.id) : undefined);
+                        const botReply = [...latest.replies].reverse().find((r) => r.from === "bot");
+                        const previewText = latest.error
+                          || (latestInbox ? latestInbox.body.replace(/^#+\s*/gm, "").replace(/\s+/g, " ").trim() : "")
+                          || botReply?.text
+                          || latest.summary
+                          || deliveryFallbackSummary(latest);
+                        return (
+                          <div className="bp-chat-live material-menu" data-state={latest.state}>
+                            <span className="bp-chat-live-dot" data-state={latest.state} aria-hidden="true" />
+                            <span className="bp-chat-live-state" data-state={latest.state}>
+                              {DELIVERY_STATE_LABELS[latest.state]}
+                            </span>
+                            {latestInbox ? (
+                              <button
+                                type="button"
+                                className="bp-chat-live-text bp-chat-live-open"
+                                title="수신함에서 전체 응답 보기"
+                                onClick={() => void openInboxMessage(latestInbox.id)}
+                              >
+                                <strong>{latest.targetName}</strong>
+                                {" · "}
+                                {previewText}
                               </button>
+                            ) : (
+                              <span className="bp-chat-live-text" title={previewText}>
+                                <strong>{latest.targetName}</strong>
+                                {" · "}
+                                {previewText}
+                              </span>
                             )}
+                            <div className="bp-chat-live-actions">
+                              {latestInbox && (
+                                <button
+                                  type="button"
+                                  className="bp-chat-live-link bp-chat-live-inbox"
+                                  title="수신함에서 전문 보기"
+                                  onClick={() => void openInboxMessage(latestInbox.id)}
+                                >
+                                  <Inbox aria-hidden="true" />수신함
+                                </button>
+                              )}
+                              {latest.adapterId === "orca" && (
+                                <button type="button" className="bp-chat-live-link" title="Orca에서 이 봇 채팅 열기" onClick={() => void handleOpenDelivery(latest)}>
+                                  <ExternalLink aria-hidden="true" />Orca
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="bp-chat-sync-btn"
+                                aria-label="전달 상태 새로고침"
+                                title="전달 상태·응답 확인"
+                                disabled={deliveriesLoading}
+                                onClick={() => { void fetchDeliveries(undefined, true); void fetchInbox(); }}
+                              >
+                                <RefreshCw className={deliveriesLoading ? "bp-spin" : undefined} aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
+                      <div className="bp-chat-card">
+                        <div className="bp-chat-attachments" aria-label="첨부된 설계도 컨텍스트">
+                          <button
+                            type="button"
+                            className="bp-attach-chip bp-attach-chip-main"
+                            data-open={showAttachPreview ? "" : undefined}
+                            title="클릭하여 첨부될 컴파일 설계도 미리 보기"
+                            onClick={() => setShowAttachPreview((v) => !v)}
+                          >
+                            <Paperclip aria-hidden="true" />
+                            <span>{blueprintLabel(active)}</span>
+                            <span className="bp-attach-tok">{compiled.tokens.toLocaleString()} tok</span>
+                          </button>
+                          {compiled.directives.slice(0, 2).map((d, idx) => (
                             <button
+                              key={`dir-${idx}`}
                               type="button"
-                              className="bp-chat-sync-btn"
-                              aria-label="전달 상태 새로고침"
-                              title="전달 상태·응답 확인"
-                              disabled={deliveriesLoading}
-                              onClick={() => void fetchDeliveries(undefined, true)}
+                              className="bp-attach-chip"
+                              data-kind="directive"
+                              title={d.text}
+                              onClick={() => setShowAttachPreview((v) => !v)}
                             >
-                              <RefreshCw className={deliveriesLoading ? "bp-spin" : undefined} aria-hidden="true" />
+                              <MessageSquareText aria-hidden="true" />
+                              <span>{d.title}</span>
+                            </button>
+                          ))}
+                          {compiled.manifest.notes.slice(0, 2).map((n) => (
+                            <button
+                              key={`note-${n.id}`}
+                              type="button"
+                              className="bp-attach-chip"
+                              data-kind="note"
+                              title={`${n.title} (${n.id})`}
+                              onClick={() => setShowAttachPreview((v) => !v)}
+                            >
+                              <FileText aria-hidden="true" />
+                              <span>{n.title}</span>
+                            </button>
+                          ))}
+                          {compiled.manifest.sessions.slice(0, 1).map((s) => (
+                            <button
+                              key={`sess-${s.id}`}
+                              type="button"
+                              className="bp-attach-chip"
+                              data-kind="session"
+                              title={s.label}
+                              onClick={() => setShowAttachPreview((v) => !v)}
+                            >
+                              <Terminal aria-hidden="true" />
+                              <span>{s.label}</span>
+                            </button>
+                          ))}
+                          {(() => {
+                            const total = compiled.directives.length + compiled.manifest.notes.length + compiled.manifest.sessions.length;
+                            const shown = Math.min(2, compiled.directives.length) + Math.min(2, compiled.manifest.notes.length) + Math.min(1, compiled.manifest.sessions.length);
+                            return total > shown ? (
+                              <button type="button" className="bp-attach-chip" onClick={() => setShowAttachPreview((v) => !v)}>
+                                +{total - shown}
+                              </button>
+                            ) : null;
+                          })()}
+                        </div>
+
+                        <form
+                          className="bp-chat-form"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (!selectedBot || sending) return;
+                            void handleDeliver(chatInput);
+                          }}
+                        >
+                          <textarea
+                            className="bp-chat-textarea"
+                            rows={1}
+                            value={chatInput}
+                            aria-label="봇에게 보낼 메시지"
+                            placeholder={selectedBot ? `${selectedBot.name}에게 메시지 입력… (Enter 전송)` : "전달할 봇이 없습니다 (봇 목록 확인)"}
+                            maxLength={2000}
+                            disabled={!selectedBot || sending}
+                            onChange={(e) => setChatInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.nativeEvent.isComposing) return;
+                              if (e.key === "Enter" && !e.shiftKey) {
+                                e.preventDefault();
+                                if (selectedBot && !sending) void handleDeliver(chatInput);
+                              }
+                            }}
+                          />
+                          <div className="bp-chat-footer">
+                            <BpSelect
+                              value={selectedBot?.id ?? ""}
+                              onValueChange={(next) => setSelectedBotId(next || null)}
+                              options={botItems.map((b) => ({ value: b.id, label: b.name }))}
+                              placeholder="봇 없음"
+                              ariaLabel="대화할 대상 봇"
+                              className="bp-chat-bot-trigger"
+                              disabled={!botItems.length}
+                              prefix={<Bot className="bp-chat-bot-icon" aria-hidden="true" />}
+                              side="top"
+                            />
+                            <button
+                              type="submit"
+                              className="bp-chat-send-btn"
+                              aria-label="설계도와 메시지 전송"
+                              title={selectedBot ? `${selectedBot.name}에게 설계도와 메시지 전송 (Enter)` : "전달할 봇을 선택하세요"}
+                              disabled={!selectedBot || sending}
+                            >
+                              <Send aria-hidden="true" />
                             </button>
                           </div>
-                        </div>
-                      )}
-
-                      <div className="bp-chat-attachments" aria-label="첨부된 설계도 컨텍스트">
-                        <button
-                          type="button"
-                          className="bp-attach-chip bp-attach-chip-main"
-                          data-open={showAttachPreview ? "" : undefined}
-                          title="클릭하여 첨부될 컴파일 설계도 미리 보기"
-                          onClick={() => setShowAttachPreview((v) => !v)}
-                        >
-                          <Paperclip aria-hidden="true" />
-                          <span>{blueprintLabel(active)}</span>
-                          <span className="bp-attach-tok">{compiled.tokens.toLocaleString()} tok</span>
-                        </button>
-                        {compiled.directives.slice(0, 2).map((d, idx) => (
-                          <button
-                            key={`dir-${idx}`}
-                            type="button"
-                            className="bp-attach-chip"
-                            data-kind="directive"
-                            title={d.text}
-                            onClick={() => setShowAttachPreview((v) => !v)}
-                          >
-                            <MessageSquareText aria-hidden="true" />
-                            <span>{d.title}</span>
-                          </button>
-                        ))}
-                        {compiled.manifest.notes.slice(0, 3).map((n) => (
-                          <button
-                            key={`note-${n.id}`}
-                            type="button"
-                            className="bp-attach-chip"
-                            data-kind="note"
-                            title={`${n.title} (${n.id})`}
-                            onClick={() => setShowAttachPreview((v) => !v)}
-                          >
-                            <FileText aria-hidden="true" />
-                            <span>{n.title}</span>
-                          </button>
-                        ))}
-                        {compiled.manifest.sessions.slice(0, 2).map((s) => (
-                          <button
-                            key={`sess-${s.id}`}
-                            type="button"
-                            className="bp-attach-chip"
-                            data-kind="session"
-                            title={s.label}
-                            onClick={() => setShowAttachPreview((v) => !v)}
-                          >
-                            <Terminal aria-hidden="true" />
-                            <span>{s.label}</span>
-                          </button>
-                        ))}
-                        {(() => {
-                          const total = compiled.directives.length + compiled.manifest.notes.length + compiled.manifest.sessions.length;
-                          const shown = Math.min(2, compiled.directives.length) + Math.min(3, compiled.manifest.notes.length) + Math.min(2, compiled.manifest.sessions.length);
-                          return total > shown ? (
-                            <button type="button" className="bp-attach-chip" onClick={() => setShowAttachPreview((v) => !v)}>
-                              +{total - shown}
-                            </button>
-                          ) : null;
-                        })()}
-                        <div className="bp-chat-bot-wrap">
-                          <Bot aria-hidden="true" />
-                          <select
-                            className="bp-chat-bot-select"
-                            aria-label="대화할 대상 봇"
-                            value={selectedBot?.id ?? ""}
-                            onChange={(e) => setSelectedBotId(e.target.value || null)}
-                          >
-                            {!botItems.length && <option value="">봇 없음</option>}
-                            {botItems.map((b) => (
-                              <option key={b.id} value={b.id}>
-                                {b.name} ({BOT_STATUS_LABELS[b.status]})
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                        </form>
                       </div>
-
-                      <form
-                        className="bp-chat-input-row"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (!selectedBot || sending) return;
-                          void handleDeliver(chatInput);
-                        }}
-                      >
-                        <textarea
-                          className="bp-chat-textarea"
-                          rows={1}
-                          value={chatInput}
-                          aria-label="봇에게 보낼 메시지"
-                          placeholder={selectedBot ? `${selectedBot.name}에게 메시지 입력… (Enter 전송 · 첨부 설계도 함께 전달)` : "전달할 봇이 없습니다 (상단 봇 목록 확인)"}
-                          maxLength={2000}
-                          disabled={!selectedBot || sending}
-                          onChange={(e) => setChatInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.nativeEvent.isComposing) return;
-                            if (e.key === "Enter" && !e.shiftKey) {
-                              e.preventDefault();
-                              if (selectedBot && !sending) void handleDeliver(chatInput);
-                            }
-                          }}
-                        />
-                        <button
-                          type="submit"
-                          className="bp-chat-send-btn"
-                          aria-label="설계도와 메시지 전송"
-                          title={selectedBot ? `${selectedBot.name}에게 설계도와 메시지 전송 (Enter)` : "전달할 봇을 선택하세요"}
-                          disabled={!selectedBot || sending}
-                        >
-                          <Send aria-hidden="true" />
-                        </button>
-                      </form>
                     </section>
                   </section>
                 }
@@ -889,51 +995,60 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                         </div>
                       </div>
 
-                      <label className="bp-field">
+                      <div className="bp-field">
                         <span>대상 봇</span>
-                        <select
-                          className="bp-select"
-                          aria-label="전달할 대상 봇"
+                        <BpSelect
+                          ariaLabel="전달할 대상 봇"
                           value={selectedBot?.id ?? ""}
-                          onChange={(e) => setSelectedBotId(e.target.value || null)}
-                        >
-                          {!botItems.length && <option value="">연결된 봇 없음 (봇 목록에서 확인)</option>}
-                          {botItems.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              [{adapterLabels.get(b.adapterId) ?? b.adapterId}] {b.name} ({BOT_STATUS_LABELS[b.status]})
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                          onValueChange={(next) => setSelectedBotId(next || null)}
+                          placeholder="연결된 봇 없음 (봇 목록에서 확인)"
+                          disabled={!botItems.length}
+                          options={botItems.map((b) => ({
+                            value: b.id,
+                            label: `[${adapterLabels.get(b.adapterId) ?? b.adapterId}] ${b.name} (${BOT_STATUS_LABELS[b.status]})`,
+                          }))}
+                        />
+                      </div>
 
                       {selectedBot?.adapterId === "orca" && (
                         <div className="bp-two-col">
-                          <label className="bp-field">
+                          <div className="bp-field">
                             <span>Orca 채팅</span>
-                            <select className="bp-select" value={orcaChatMode} onChange={(e) => setOrcaChatMode(e.target.value)}>
-                              <option value="new">새 채팅 시작</option>
-                              <option value="home">Home 채팅</option>
-                              {(selectedBot.chats ?? []).filter((c) => !c.closed && !c.home).map((c) => (
-                                <option key={c.id} value={c.id}>{c.title}</option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className="bp-field">
+                            <BpSelect
+                              ariaLabel="Orca 채팅"
+                              value={orcaChatMode}
+                              onValueChange={setOrcaChatMode}
+                              options={[
+                                { value: "new", label: "새 채팅 시작" },
+                                { value: "home", label: "Home 채팅" },
+                                ...(selectedBot.chats ?? []).filter((c) => !c.closed && !c.home).map((c) => ({ value: c.id, label: c.title })),
+                              ]}
+                            />
+                          </div>
+                          <div className="bp-field">
                             <span>전달 성격</span>
-                            <select className="bp-select" value={orcaKind} onChange={(e) => setOrcaKind(e.target.value as "handoff" | "question")}>
-                              <option value="handoff">작업 인계</option>
-                              <option value="question">질문 · 협의</option>
-                            </select>
-                          </label>
+                            <BpSelect
+                              ariaLabel="전달 성격"
+                              value={orcaKind}
+                              onValueChange={(v) => setOrcaKind(v as "handoff" | "question")}
+                              options={[
+                                { value: "handoff", label: "작업 인계" },
+                                { value: "question", label: "질문 · 협의" },
+                              ]}
+                            />
+                          </div>
                         </div>
                       )}
 
-                      <label className="bp-field">
+                      <div className="bp-field">
                         <span>전달 방식</span>
-                        <select className="bp-select" value={deliveryStyle} onChange={(e) => setDeliveryStyle(e.target.value as DeliveryStyle)}>
-                          {DELIVERY_STYLES.map((st) => <option key={st} value={st}>{DELIVERY_STYLE_LABELS[st]}</option>)}
-                        </select>
-                      </label>
+                        <BpSelect
+                          ariaLabel="전달 방식"
+                          value={deliveryStyle}
+                          onValueChange={(v) => setDeliveryStyle(v as DeliveryStyle)}
+                          options={DELIVERY_STYLES.map((st) => ({ value: st, label: DELIVERY_STYLE_LABELS[st] }))}
+                        />
+                      </div>
 
                       <label className="bp-field">
                         <span>전달 제목 (비우면 설계도 이름)</span>
@@ -1439,27 +1554,35 @@ function NodeInspector({
 
           {node.type === "note" && (
             <>
-              <label className="bp-field">
+              <div className="bp-field">
                 <span>연결할 메모</span>
-                <select className="bp-select" value={node.data.noteId} onChange={(e) => onUpdateNode(node.id, { noteId: e.target.value })}>
-                  <option value="">메모를 고르세요…</option>
-                  {notes.map((n) => <option key={n.id} value={n.id}>{labelOf(n)}</option>)}
-                </select>
-              </label>
+                <BpSelect
+                  ariaLabel="연결할 메모"
+                  value={node.data.noteId}
+                  onValueChange={(v) => onUpdateNode(node.id, { noteId: v })}
+                  allowEmptyLabel="메모를 고르세요…"
+                  options={notes.map((n) => ({ value: n.id, label: labelOf(n) }))}
+                />
+              </div>
               {node.data.noteId && items[node.data.noteId] && (
                 <Button type="button" variant="outline" size="xs" onClick={() => onOpenNote(node.data.noteId)}>
                   <FileText aria-hidden="true" />메모 앱에서 열기
                 </Button>
               )}
-              <label className="bp-field">
+              <div className="bp-field">
                 <span>포함 방식</span>
-                <select className="bp-select" value={node.data.mode} onChange={(e) => onUpdateNode(node.id, { mode: e.target.value })}>
-                  <option value="ref">ID 참조만 (에이전트가 직접 조회 · 권장)</option>
-                  <option value="summary">요약 (앞부분 / 의미 카드)</option>
-                  <option value="section">특정 헤딩 섹션만</option>
-                  <option value="full">본문 전체 (본문 포함 모드일 때)</option>
-                </select>
-              </label>
+                <BpSelect
+                  ariaLabel="포함 방식"
+                  value={node.data.mode}
+                  onValueChange={(v) => onUpdateNode(node.id, { mode: v })}
+                  options={[
+                    { value: "ref", label: "ID 참조만 (에이전트가 직접 조회 · 권장)" },
+                    { value: "summary", label: "요약 (앞부분 / 의미 카드)" },
+                    { value: "section", label: "특정 헤딩 섹션만" },
+                    { value: "full", label: "본문 전체 (본문 포함 모드일 때)" },
+                  ]}
+                />
+              </div>
               {node.data.mode === "section" && (
                 <label className="bp-field">
                   <span>섹션 제목 (예: API 명세)</span>
@@ -1475,21 +1598,29 @@ function NodeInspector({
 
           {node.type === "folder" && (
             <>
-              <label className="bp-field">
+              <div className="bp-field">
                 <span>대상 종류</span>
-                <select className="bp-select" value={node.data.sourceKind} onChange={(e) => onUpdateNode(node.id, { sourceKind: e.target.value, target: "" })}>
-                  <option value="folder">폴더</option>
-                  <option value="tag">#태그</option>
-                </select>
-              </label>
+                <BpSelect
+                  ariaLabel="대상 종류"
+                  value={node.data.sourceKind}
+                  onValueChange={(v) => onUpdateNode(node.id, { sourceKind: v, target: "" })}
+                  options={[
+                    { value: "folder", label: "폴더" },
+                    { value: "tag", label: "#태그" },
+                  ]}
+                />
+              </div>
               {node.data.sourceKind === "folder" ? (
-                <label className="bp-field">
+                <div className="bp-field">
                   <span>폴더 선택</span>
-                  <select className="bp-select" value={node.data.target} onChange={(e) => onUpdateNode(node.id, { target: e.target.value })}>
-                    <option value="">폴더를 고르세요…</option>
-                    {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                  </select>
-                </label>
+                  <BpSelect
+                    ariaLabel="폴더 선택"
+                    value={node.data.target}
+                    onValueChange={(v) => onUpdateNode(node.id, { target: v })}
+                    allowEmptyLabel="폴더를 고르세요…"
+                    options={folders.map((f) => ({ value: f.id, label: f.name }))}
+                  />
+                </div>
               ) : (
                 <label className="bp-field">
                   <span>태그 이름</span>
@@ -1501,13 +1632,18 @@ function NodeInspector({
                   <span>최대 건수</span>
                   <Input type="number" min={1} max={100} value={node.data.maxNotes ?? 15} onChange={(e) => onUpdateNode(node.id, { maxNotes: Math.max(1, Math.min(100, Number(e.target.value) || 15)) })} />
                 </label>
-                <label className="bp-field">
+                <div className="bp-field">
                   <span>정렬</span>
-                  <select className="bp-select" value={node.data.sortBy} onChange={(e) => onUpdateNode(node.id, { sortBy: e.target.value })}>
-                    <option value="updated">최근 수정 순</option>
-                    <option value="tree">트리 순</option>
-                  </select>
-                </label>
+                  <BpSelect
+                    ariaLabel="정렬"
+                    value={node.data.sortBy}
+                    onValueChange={(v) => onUpdateNode(node.id, { sortBy: v })}
+                    options={[
+                      { value: "updated", label: "최근 수정 순" },
+                      { value: "tree", label: "트리 순" },
+                    ]}
+                  />
+                </div>
               </div>
               {node.data.sourceKind === "folder" && (
                 <label className="bp-check">
@@ -1523,17 +1659,16 @@ function NodeInspector({
               <Button type="button" variant="outline" size="xs" onClick={() => onOpenPicker({ kind: "assign-session", sessionNodeId: node.id })}>
                 <Terminal aria-hidden="true" />세션 목록 다이얼로그에서 선택…
               </Button>
-              <label className="bp-field">
+              <div className="bp-field">
                 <span>작업 세션</span>
-                <select className="bp-select" value={node.data.sessionId} onChange={(e) => onUpdateNode(node.id, { sessionId: e.target.value })}>
-                  <option value="">세션을 고르세요…</option>
-                  {sessions.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      [{s.agent}] {s.sessionName || s.providerSessionId.slice(0, 10)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <BpSelect
+                  ariaLabel="작업 세션"
+                  value={node.data.sessionId}
+                  onValueChange={(v) => onUpdateNode(node.id, { sessionId: v })}
+                  allowEmptyLabel="세션을 고르세요…"
+                  options={sessions.map((s) => ({ value: s.id, label: `[${s.agent}] ${s.sessionName || s.providerSessionId.slice(0, 10)}` }))}
+                />
+              </div>
               <label className="bp-check">
                 <input type="checkbox" checked={Boolean(node.data.includeHistory)} onChange={(e) => onUpdateNode(node.id, { includeHistory: e.target.checked })} />
                 <span>진행 이력 포함</span>
@@ -1547,12 +1682,15 @@ function NodeInspector({
 
           {node.type === "prompt" && (
             <>
-              <label className="bp-field">
+              <div className="bp-field">
                 <span>지시 종류</span>
-                <select className="bp-select" value={node.data.kind} onChange={(e) => onUpdateNode(node.id, { kind: e.target.value as PromptKind })}>
-                  {PROMPT_KINDS.map((k) => <option key={k} value={k}>{PROMPT_KIND_LABELS[k]}</option>)}
-                </select>
-              </label>
+                <BpSelect
+                  ariaLabel="지시 종류"
+                  value={node.data.kind}
+                  onValueChange={(v) => onUpdateNode(node.id, { kind: v as PromptKind })}
+                  options={PROMPT_KINDS.map((k) => ({ value: k, label: PROMPT_KIND_LABELS[k] }))}
+                />
+              </div>
               <label className="bp-field">
                 <span>지시 제목</span>
                 <Input value={node.data.title} onChange={(e) => onUpdateNode(node.id, { title: e.target.value })} placeholder="예: 작업 목표" maxLength={160} />
@@ -1583,12 +1721,15 @@ function NodeInspector({
                 <Textarea value={node.data.description ?? ""} onChange={(e) => onUpdateNode(node.id, { description: e.target.value })} placeholder="이 주제에 묶인 메모들을 어떻게 참고할지 한두 줄로 적으세요." rows={3} maxLength={1000} />
               </label>
               <div className="bp-two-col">
-                <label className="bp-field">
+                <div className="bp-field">
                   <span>우선순위</span>
-                  <select className="bp-select" value={node.data.priority} onChange={(e) => onUpdateNode(node.id, { priority: e.target.value as GroupPriority })}>
-                    {GROUP_PRIORITIES.map((p) => <option key={p} value={p}>{GROUP_PRIORITY_LABELS[p]}</option>)}
-                  </select>
-                </label>
+                  <BpSelect
+                    ariaLabel="우선순위"
+                    value={node.data.priority}
+                    onValueChange={(v) => onUpdateNode(node.id, { priority: v as GroupPriority })}
+                    options={GROUP_PRIORITIES.map((p) => ({ value: p, label: GROUP_PRIORITY_LABELS[p] }))}
+                  />
+                </div>
                 <label className="bp-field">
                   <span>섹션 예산 (tok)</span>
                   <Input
@@ -1627,13 +1768,18 @@ function NodeInspector({
           {node.type === "graph_expand" && (
             <>
               <div className="bp-two-col">
-                <label className="bp-field">
+                <div className="bp-field">
                   <span>확장 깊이 (1~2)</span>
-                  <select className="bp-select" value={node.data.depth} onChange={(e) => onUpdateNode(node.id, { depth: Number(e.target.value) as 1 | 2 })}>
-                    <option value={1}>1단계 (직접 이웃)</option>
-                    <option value={2}>2단계 (이웃의 이웃)</option>
-                  </select>
-                </label>
+                  <BpSelect
+                    ariaLabel="확장 깊이"
+                    value={String(node.data.depth)}
+                    onValueChange={(v) => onUpdateNode(node.id, { depth: Number(v) as 1 | 2 })}
+                    options={[
+                      { value: "1", label: "1단계 (직접 이웃)" },
+                      { value: "2", label: "2단계 (이웃의 이웃)" },
+                    ]}
+                  />
+                </div>
                 <label className="bp-field">
                   <span>확장 예산 (tok)</span>
                   <Input type="number" min={400} max={16000} step={200} value={node.data.budgetTokens} onChange={(e) => onUpdateNode(node.id, { budgetTokens: Math.max(400, Math.min(16000, Number(e.target.value) || 3000)) })} />
@@ -1672,12 +1818,15 @@ function NodeInspector({
                   <Plus aria-hidden="true" />참고 컨텍스트 선택…
                 </Button>
               </div>
-              <label className="bp-field">
+              <div className="bp-field">
                 <span>컴파일 방식</span>
-                <select className="bp-select" value={node.data.contentMode ?? "tree"} onChange={(e) => onUpdateNode(node.id, { contentMode: e.target.value as ContentMode })}>
-                  {CONTENT_MODES.map((m) => <option key={m} value={m}>{CONTENT_MODE_LABELS[m]}</option>)}
-                </select>
-              </label>
+                <BpSelect
+                  ariaLabel="컴파일 방식"
+                  value={node.data.contentMode ?? "tree"}
+                  onValueChange={(v) => onUpdateNode(node.id, { contentMode: v as ContentMode })}
+                  options={CONTENT_MODES.map((m) => ({ value: m, label: CONTENT_MODE_LABELS[m] }))}
+                />
+              </div>
               <label className="bp-field">
                 <span>토큰 예산 (600~32,000)</span>
                 <Input
@@ -1689,12 +1838,15 @@ function NodeInspector({
                   onChange={(e) => onUpdateNode(node.id, { budgetTokens: Math.max(600, Math.min(32000, Number(e.target.value) || 8000)) })}
                 />
               </label>
-              <label className="bp-field">
+              <div className="bp-field">
                 <span>기본 전달 방식</span>
-                <select className="bp-select" value={node.data.deliveryStyle} onChange={(e) => onUpdateNode(node.id, { deliveryStyle: e.target.value as DeliveryStyle })}>
-                  {DELIVERY_STYLES.map((st) => <option key={st} value={st}>{DELIVERY_STYLE_LABELS[st]}</option>)}
-                </select>
-              </label>
+                <BpSelect
+                  ariaLabel="기본 전달 방식"
+                  value={node.data.deliveryStyle}
+                  onValueChange={(v) => onUpdateNode(node.id, { deliveryStyle: v as DeliveryStyle })}
+                  options={DELIVERY_STYLES.map((st) => ({ value: st, label: DELIVERY_STYLE_LABELS[st] }))}
+                />
+              </div>
               <label className="bp-check">
                 <input type="checkbox" checked={node.data.redactSecrets} onChange={(e) => onUpdateNode(node.id, { redactSecrets: e.target.checked })} />
                 <span>토큰·비밀번호처럼 보이는 값 자동 가림</span>
@@ -1705,22 +1857,17 @@ function NodeInspector({
           {node.type !== "output" && (
             <div className="bp-incoming bp-outgoing">
               <h5>상위 연결 (어디에 붙일지)</h5>
-              <select
-                className="bp-select"
-                aria-label="상위 연결 변경"
+              <BpSelect
+                ariaLabel="상위 연결 변경"
                 value={currentParentValue}
-                onChange={(e) => {
-                  const val = e.target.value;
+                allowEmptyLabel="(연결 안 함 — 독립 배치)"
+                options={parentChoices}
+                onValueChange={(val) => {
                   if (!val) { onRetargetOutput(node.id, null); return; }
                   const [targetId, targetPort] = val.split("::");
                   if (targetId) onRetargetOutput(node.id, targetId, targetPort);
                 }}
-              >
-                <option value="">(연결 안 함 — 독립 배치)</option>
-                {parentChoices.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
+              />
               {outgoing.length > 0 && (
                 <ul>
                   {outgoing.map((edge) => (

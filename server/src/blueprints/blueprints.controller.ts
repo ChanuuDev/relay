@@ -2,7 +2,7 @@ import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } fro
 import type { Response } from "express";
 import {
   blueprintId, parseBlueprintBatch, parseBlueprintGraph, parseBotProfileInput, parseBotTargetsReport,
-  parseDeliveryClaim, parseDeliveryReply, parseDeliveryReport, parseDeliveryRequest, RelayError,
+  parseDeliveryClaim, parseDeliveryReply, parseDeliveryReport, parseDeliveryRequest, parseInboxInput, parseInboxReadInput, RelayError,
   type DeliveryState,
 } from "@relay/core";
 import { Auth, SkipIdempotency, type AuthContext } from "../common/decorators.js";
@@ -168,5 +168,56 @@ export class DeliveriesController {
   async reply(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) {
     const { body: text } = parseDeliveryReply(body);
     return { schemaVersion: 1 as const, delivery: await this.blueprints.replyDelivery(auth.userId, id, text) };
+  }
+}
+
+@Controller("api/v1/inbox")
+export class InboxController {
+  constructor(private readonly blueprints: BlueprintsService) {}
+
+  @Get()
+  list(
+    @Auth() auth: AuthContext,
+    @Query("unread") unread?: string,
+    @Query("deliveryId") deliveryId?: string,
+    @Query("blueprintId") blueprintIdParam?: string,
+    @Query("limit") limitRaw?: string,
+  ) {
+    const limit = limitRaw ? Math.max(1, Math.min(200, Number(limitRaw) || 100)) : 100;
+    return this.blueprints.listInbox(auth.userId, {
+      ...(unread === "1" || unread === "true" ? { unreadOnly: true } : {}),
+      ...(deliveryId ? { deliveryId } : {}),
+      ...(blueprintIdParam ? { blueprintId: blueprintIdParam } : {}),
+      limit,
+    });
+  }
+
+  @Post()
+  @HttpCode(200)
+  @SkipIdempotency()
+  async create(@Auth() auth: AuthContext, @Body() body: unknown) {
+    const created = await this.blueprints.createInboxMessage(auth.userId, parseInboxInput(body));
+    return { schemaVersion: 1 as const, item: created.item, ...(created.delivery ? { delivery: created.delivery } : {}) };
+  }
+
+  @Post("read")
+  @HttpCode(200)
+  @SkipIdempotency()
+  async markRead(@Auth() auth: AuthContext, @Body() body: unknown) {
+    return { schemaVersion: 1 as const, ...(await this.blueprints.markInboxRead(auth.userId, parseInboxReadInput(body))) };
+  }
+
+  @Get(":id")
+  async getOne(@Auth() auth: AuthContext, @Param("id") id: string) {
+    const item = await this.blueprints.getInboxMessage(auth.userId, id);
+    if (!item) throw new RelayError("NOT_FOUND", `수신함 메시지를 찾을 수 없습니다: ${id}`, 3, 404);
+    return { schemaVersion: 1 as const, item };
+  }
+
+  @Post(":id/delete")
+  @HttpCode(200)
+  @SkipIdempotency()
+  async remove(@Auth() auth: AuthContext, @Param("id") id: string) {
+    return { schemaVersion: 1 as const, ...(await this.blueprints.deleteInboxMessage(auth.userId, id)) };
   }
 }

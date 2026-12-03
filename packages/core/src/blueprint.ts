@@ -51,6 +51,20 @@ export const DELIVERY_STATE_LABELS: Record<DeliveryState, string> = {
   cancelled: "취소됨",
 };
 
+export const INBOX_SENDER_KINDS = ["bot", "agent", "webhook", "system"] as const;
+export type InboxSenderKind = (typeof INBOX_SENDER_KINDS)[number];
+
+export const INBOX_STATES = ["info", "working", "waiting", "finished", "failed"] as const;
+export type InboxState = (typeof INBOX_STATES)[number];
+export const INBOX_STATE_LABELS: Record<InboxState, string> = {
+  info: "알림",
+  working: "진행 중",
+  waiting: "확인 필요",
+  finished: "완료",
+  failed: "실패",
+};
+export const MAX_INBOX_BODY = 100_000;
+
 export const BOT_CAPABILITIES = [
   "discover", "chats", "link_delivery", "inline_delivery", "file_attach", "status_poll", "reply", "cancel", "open_ui",
 ] as const;
@@ -253,6 +267,53 @@ export type BotDeliveryReportInput = {
   summary?: string | null;
   error?: string | null;
   reply?: BotDeliveryReply;
+};
+
+/** 봇·에이전트가 Relay로 돌려보낸 결과 메시지(수신함 항목). */
+export type InboxMessage = {
+  id: string;
+  deliveryId: string | null;
+  blueprintId: string | null;
+  blueprintTitle: string;
+  senderKind: InboxSenderKind;
+  adapterId: string;
+  senderId: string;
+  senderName: string;
+  subject: string;
+  body: string;
+  state: InboxState;
+  sourceKey: string | null;
+  meta: Record<string, unknown> | null;
+  readAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type InboxMessageInput = {
+  deliveryId?: string | null;
+  blueprintId?: string | null;
+  blueprintTitle?: string;
+  senderKind?: InboxSenderKind;
+  adapterId?: string;
+  senderId?: string;
+  senderName?: string;
+  subject?: string;
+  body: string;
+  state?: InboxState;
+  sourceKey?: string | null;
+  meta?: Record<string, unknown> | null;
+};
+
+export type InboxListResponse = {
+  schemaVersion: 1;
+  unreadCount: number;
+  items: InboxMessage[];
+};
+
+export type InboxReadInput = {
+  ids?: string[];
+  all?: boolean;
+  read: boolean;
 };
 
 export type BlueprintWarningCode =
@@ -720,6 +781,56 @@ export function parseDeliveryReply(raw: unknown): { body: string } {
   return { body };
 }
 
+/** 봇이 `relay:dlv_...` 핸들을 그대로 넘겨도 전달 ID(`dlv_...`)로 정규화한다. */
+export function normalizeDeliveryId(raw: string): string {
+  const trimmed = raw.trim();
+  return trimmed.startsWith("relay:") ? trimmed.slice("relay:".length).trim() : trimmed;
+}
+
+export function parseInboxInput(raw: unknown): InboxMessageInput {
+  const obj = asObj(raw, "수신함 메시지");
+  const body = asStr(obj.body, MAX_INBOX_BODY, "body").trim();
+  if (!body) fail("수신함 메시지 본문(body)을 입력하세요.");
+  const deliveryRaw = obj.deliveryId === undefined || obj.deliveryId === null ? "" : normalizeDeliveryId(asStr(obj.deliveryId, 160, "deliveryId"));
+  const blueprintRaw = obj.blueprintId === undefined || obj.blueprintId === null ? "" : asStr(obj.blueprintId, 120, "blueprintId").trim();
+  const blueprintTitle = obj.blueprintTitle === undefined || obj.blueprintTitle === null ? undefined : asStr(obj.blueprintTitle, MAX_BLUEPRINT_TITLE, "blueprintTitle").trim();
+  const senderKind = obj.senderKind === undefined || obj.senderKind === null ? undefined : oneOf(obj.senderKind, INBOX_SENDER_KINDS, "senderKind");
+  const adapterId = obj.adapterId === undefined || obj.adapterId === null ? undefined : asStr(obj.adapterId, 60, "adapterId").trim();
+  const senderId = obj.senderId === undefined || obj.senderId === null ? undefined : asStr(obj.senderId, 260, "senderId").trim();
+  const senderName = obj.senderName === undefined || obj.senderName === null ? undefined : asStr(obj.senderName, 120, "senderName").trim();
+  const subject = obj.subject === undefined || obj.subject === null ? undefined : asStr(obj.subject, 200, "subject").trim();
+  const state = obj.state === undefined || obj.state === null ? undefined : oneOf(obj.state, INBOX_STATES, "state");
+  const sourceKey = obj.sourceKey === undefined || obj.sourceKey === null ? undefined : asStr(obj.sourceKey, 240, "sourceKey").trim() || null;
+  const meta = obj.meta === undefined ? undefined : obj.meta === null ? null : { ...asObj(obj.meta, "meta") };
+  return {
+    ...(deliveryRaw ? { deliveryId: deliveryRaw } : {}),
+    ...(blueprintRaw ? { blueprintId: blueprintRaw } : {}),
+    ...(blueprintTitle !== undefined ? { blueprintTitle } : {}),
+    ...(senderKind ? { senderKind } : {}),
+    ...(adapterId !== undefined ? { adapterId } : {}),
+    ...(senderId !== undefined ? { senderId } : {}),
+    ...(senderName !== undefined ? { senderName } : {}),
+    ...(subject !== undefined ? { subject } : {}),
+    body,
+    ...(state ? { state } : {}),
+    ...(sourceKey !== undefined ? { sourceKey } : {}),
+    ...(meta !== undefined ? { meta } : {}),
+  };
+}
+
+export function parseInboxReadInput(raw: unknown): InboxReadInput {
+  const obj = asObj(raw, "읽음 처리");
+  const all = obj.all === true;
+  const read = obj.read !== false;
+  let ids: string[] | undefined;
+  if (!all) {
+    const arr = asArr(obj.ids, "ids");
+    if (!arr.length || arr.length > 200) fail("ids는 1~200개 배열이어야 합니다.");
+    ids = arr.map((item, i) => blueprintId(item, `ids[${i}]`));
+  }
+  return { ...(ids ? { ids } : {}), ...(all ? { all: true } : {}), read };
+}
+
 export function parseDeliveryClaim(raw: unknown): { deviceId: string } {
   const obj = asObj(raw, "선점 요청");
   const deviceId = asStr(obj.deviceId, 120, "deviceId").trim();
@@ -909,17 +1020,37 @@ export function renderBlueprintTree(nodes: readonly BlueprintTreeNode[]): string
   return lines.join("\n");
 }
 
+/** 봇이 작업 결과를 Relay 수신함으로 돌려보낼 때 쓸 안내 문단. */
+export function inboxReturnInstruction(deliveryId: string): string {
+  const id = normalizeDeliveryId(deliveryId);
+  return [
+    "## 결과 회신 (Relay Inbox)",
+    "",
+    `- 발신자 \`relay:${id}\`는 Orca 터미널이 아니므로 \`orca orchestration reply\`를 호출하지 말고 **Relay 수신함**으로 결과를 직접 보내 주세요:`,
+    `  - 긴 Markdown 보고서(권장): \`relay inbox reply ${id} --stdin\` (또는 \`--file <경로>\`)`,
+    `  - 짧은 회신: \`relay inbox reply ${id} --body "<결과 요약>"\``,
+    "  - 상태 옵션: `--state finished`(완료, 기본) | `--state waiting`(질문·확인 필요) | `--state working`(중간 보고) | `--state failed`(실패)",
+  ].join("\n");
+}
+
 /** 봇에 전달할 메시지 본문을 전달 스타일(link / hybrid / inline)에 따라 만든다. */
-export function botDeliveryMessage(compiled: CompiledBlueprint, style: DeliveryStyle, extraNote = ""): string {
+export function botDeliveryMessage(
+  compiled: CompiledBlueprint,
+  style: DeliveryStyle,
+  extraNote = "",
+  options?: { deliveryId?: string },
+): string {
   const note = extraNote.trim();
+  const returnBlock = options?.deliveryId ? `\n\n${inboxReturnInstruction(options.deliveryId)}` : "";
   if (style === "inline") {
-    return note ? `${compiled.referenceLine}\n\n## 추가 지시\n${note}\n\n---\n\n${compiled.markdown}` : compiled.markdown;
+    const base = note ? `${compiled.referenceLine}\n\n## 추가 지시\n${note}\n\n---\n\n${compiled.markdown}` : compiled.markdown;
+    return `${base.trimEnd()}${returnBlock}`;
   }
   if (style === "link") {
     const lines = [compiled.referenceLine, "", `- 실행 명령: \`${compiled.cliCommand}\``];
     if (note) lines.push("", "## 추가 지시", note);
     lines.push("", `먼저 \`${compiled.cliCommand}\`를 실행해 설계도 구조와 지시사항을 읽은 뒤, 필요한 메모를 \`relay memo --find <ID>\`로 찾아가며 작업을 진행해 주세요.`);
-    return lines.join("\n");
+    return `${lines.join("\n")}${returnBlock}`;
   }
   // hybrid(기본): 링크 + 지시사항 + 계층형 ID 트리(본문 전체 대신 구조와 ID 전달)
   const ref = compiled.slug || compiled.shortId;
@@ -949,7 +1080,7 @@ export function botDeliveryMessage(compiled: CompiledBlueprint, style: DeliveryS
     "",
     `위 트리 구조를 먼저 파악한 뒤 필요한 메모는 \`relay memo --find <ID>\`로 직접 찾아 읽으며 작업을 진행해 주세요(최신 설계도 다시 조회: \`relay blueprint ${ref}\`).`,
   );
-  return lines.join("\n");
+  return `${lines.join("\n")}${returnBlock}`;
 }
 
 /** 브라우저·Node·Bun 공통 순수 TS SHA-256 (UTF-8 입력 → 64자 소문자 hex). */

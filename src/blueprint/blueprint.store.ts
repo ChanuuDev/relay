@@ -1,8 +1,10 @@
 import type { Database } from "bun:sqlite";
 import {
-  BLUEPRINT_EXPORT_FORMAT, maskSecretUrl, parseBlueprintGraph,
+  BLUEPRINT_EXPORT_FORMAT, blueprintLabel, maskSecretUrl, normalizeDeliveryId, parseBlueprintGraph,
   type Blueprint, type BlueprintApplied, type BlueprintBatch, type BlueprintExport, type BlueprintList,
-  type BotDelivery, type BotDeliveryReply, type BotDeliveryReportInput, type BotProfile, type BotProfileInput, type DeliveryState, type DeliveryStyle,
+  type BotDelivery, type BotDeliveryReply, type BotDeliveryReportInput, type BotProfile, type BotProfileInput,
+  type DeliveryState, type DeliveryStyle, type InboxListResponse, type InboxMessage, type InboxMessageInput,
+  type InboxReadInput, type InboxSenderKind, type InboxState,
 } from "@relay/core";
 import { RelayError, storageError } from "../errors";
 
@@ -21,6 +23,13 @@ type DeliveryRow = {
 type ProfileRow = {
   id: string; adapter_id: string; name: string; description: string; device_id: string; default_delivery_style: DeliveryStyle;
   config_json: string; secret_json: string; enabled: number; created_at: number; updated_at: number;
+};
+
+type InboxRow = {
+  id: string; delivery_id: string | null; blueprint_id: string | null; blueprint_title: string;
+  sender_kind: InboxSenderKind; adapter_id: string; sender_id: string; sender_name: string;
+  subject: string; body: string; state: InboxState; source_key: string | null;
+  meta_json: string | null; read_at: number | null; created_at: number; updated_at: number;
 };
 
 export type StoredBotProfileSecret = {
@@ -50,6 +59,35 @@ const toDelivery = (row: DeliveryRow): BotDelivery => ({
   summary: row.summary, error: row.error, replies: safeJson<BotDeliveryReply[]>(row.replies_json, []),
   createdAt: row.created_at, updatedAt: row.updated_at,
 });
+
+const toInbox = (row: InboxRow): InboxMessage => ({
+  id: row.id,
+  deliveryId: row.delivery_id,
+  blueprintId: row.blueprint_id,
+  blueprintTitle: row.blueprint_title,
+  senderKind: row.sender_kind,
+  adapterId: row.adapter_id,
+  senderId: row.sender_id,
+  senderName: row.sender_name,
+  subject: row.subject,
+  body: row.body,
+  state: row.state,
+  sourceKey: row.source_key,
+  meta: safeJson<Record<string, unknown> | null>(row.meta_json, null),
+  readAt: row.read_at,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
+const compactSummary = (body: string, max = 180): string => {
+  const flat = body
+    .replace(/^#+\s*/gm, "")
+    .replace(/```[\s\S]*?```/g, "[코드]")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!flat) return "";
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+};
 
 const toProfile = (row: ProfileRow): BotProfile => {
   const secret = safeJson<Partial<StoredBotProfileSecret>>(row.secret_json, {});
@@ -168,8 +206,15 @@ export class BlueprintStore {
 
   getDelivery(id: string): BotDelivery | null {
     try {
-      const row = this.db.query("SELECT * FROM blueprint_deliveries WHERE id = ?").get(id) as DeliveryRow | null;
-      return row ? toDelivery(row) : null;
+      const key = normalizeDeliveryId(id);
+      if (!key) return null;
+      const row = this.db.query("SELECT * FROM blueprint_deliveries WHERE id = ?").get(key) as DeliveryRow | null;
+      if (row) return toDelivery(row);
+      if (key.length >= 6) {
+        const rows = this.db.query("SELECT * FROM blueprint_deliveries WHERE id LIKE ? LIMIT 2").all(`${key}%`) as DeliveryRow[];
+        if (rows.length === 1) return toDelivery(rows[0]!);
+      }
+      return null;
     } catch (error) { throw storageError(error); }
   }
 
@@ -187,7 +232,7 @@ export class BlueprintStore {
     } catch (error) { throw storageError(error); }
   }
 
-  updateDelivery(id: string, patch: Omit<BotDeliveryReportInput, "deviceId"> & { state?: DeliveryState }): BotDelivery {
+  updateDelivery(id: string, patch: Omit<BotDeliveryReportInput, "deviceId"> & { state?: DeliveryState; skipInboxSync?: boolean }): BotDelivery {
     try {
       return this.db.transaction(() => {
         const current = this.getDelivery(id);
@@ -199,13 +244,193 @@ export class BlueprintStore {
         const error = patch.error !== undefined ? patch.error : current.error;
         const now = Date.now();
         this.db.query(`UPDATE blueprint_deliveries SET state = ?, external_ref_json = ?, summary = ?, error = ?, replies_json = ?, updated_at = ? WHERE id = ?`)
-          .run(nextState, extRef ? JSON.stringify(extRef) : null, summary, error, JSON.stringify(replies), now, id);
-        return this.getDelivery(id)!;
+          .run(nextState, extRef ? JSON.stringify(extRef) : null, summary, error, JSON.stringify(replies), now, current.id);
+        // 봇 어댑터(Orca 폴링·Webhook 동기 응답)가 봇 회신을 받아 오면 수신함에도 자동 적재한다.
+        // 이미 봇이 relay inbox reply로 전문을 직접 보냈다면 잘린 Orca 스니펫으로 중복 생성하지 않는다.
+        if (!patch.skipInboxSync && patch.reply?.from === "bot" && patch.reply.text.trim()) {
+          const isSnippet = Boolean(patch.reply.messageId?.startsWith("chat:"));
+          const hasExplicit = isSnippet && Boolean(
+            this.db.query("SELECT id FROM inbox_messages WHERE delivery_id = ? AND source_key IS NULL LIMIT 1").get(current.id),
+          );
+          if (!hasExplicit) {
+            const sourceKey = `delivery-reply:${current.id}:${patch.reply.messageId ?? patch.reply.at}`;
+            const inboxState: InboxState = nextState === "failed" ? "failed" : nextState === "waiting" ? "waiting" : nextState === "working" ? "working" : "finished";
+            this.createInboxMessage({
+              deliveryId: current.id,
+              blueprintId: current.blueprintId,
+              blueprintTitle: current.blueprintTitle,
+              senderKind: current.adapterId === "webhook" ? "webhook" : "bot",
+              adapterId: current.adapterId,
+              senderId: current.targetId,
+              senderName: current.targetName,
+              subject: current.subject || current.blueprintTitle,
+              body: patch.reply.text.trim(),
+              state: inboxState,
+              sourceKey,
+              meta: isSnippet ? { truncatedSnippet: true, messageId: patch.reply.messageId } : (patch.reply.messageId ? { messageId: patch.reply.messageId } : null),
+            }, { skipDeliverySync: true });
+          }
+        }
+        return this.getDelivery(current.id)!;
       })();
     } catch (error) {
       if (error instanceof RelayError) throw error;
       throw storageError(error);
     }
+  }
+
+  // ── 수신함 (Relay Inbox) ───────────────────────────────────
+
+  unreadInboxCount(): number {
+    try {
+      return (this.db.query("SELECT COUNT(*) AS cnt FROM inbox_messages WHERE read_at IS NULL").get() as { cnt: number }).cnt;
+    } catch (error) { throw storageError(error); }
+  }
+
+  listInbox(filter: { unreadOnly?: boolean; deliveryId?: string; blueprintId?: string; limit?: number } = {}): InboxListResponse {
+    try {
+      const where: string[] = [];
+      const args: Array<string | number> = [];
+      if (filter.unreadOnly) where.push("read_at IS NULL");
+      if (filter.deliveryId) { where.push("delivery_id = ?"); args.push(normalizeDeliveryId(filter.deliveryId)); }
+      if (filter.blueprintId) { where.push("blueprint_id = ?"); args.push(filter.blueprintId); }
+      const limit = Math.max(1, Math.min(200, filter.limit ?? 100));
+      args.push(limit);
+      const sql = `SELECT * FROM inbox_messages${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC, id DESC LIMIT ?`;
+      const items = (this.db.query(sql).all(...args) as InboxRow[]).map(toInbox);
+      return { schemaVersion: 1, unreadCount: this.unreadInboxCount(), items };
+    } catch (error) { throw storageError(error); }
+  }
+
+  getInboxMessage(idOrPrefix: string): InboxMessage | null {
+    try {
+      const key = idOrPrefix.trim();
+      if (!key) return null;
+      const row = this.db.query("SELECT * FROM inbox_messages WHERE id = ?").get(key) as InboxRow | null;
+      if (row) return toInbox(row);
+      if (key.length >= 6) {
+        const rows = this.db.query("SELECT * FROM inbox_messages WHERE id LIKE ? LIMIT 2").all(`${key}%`) as InboxRow[];
+        if (rows.length === 1) return toInbox(rows[0]!);
+      }
+      return null;
+    } catch (error) { throw storageError(error); }
+  }
+
+  createInboxMessage(
+    input: InboxMessageInput,
+    options: { skipDeliverySync?: boolean } = {},
+  ): { item: InboxMessage; delivery: BotDelivery | null } {
+    try {
+      return this.db.transaction(() => {
+        const now = Date.now();
+        if (input.sourceKey) {
+          const existing = this.db.query("SELECT * FROM inbox_messages WHERE source_key = ? LIMIT 1").get(input.sourceKey) as InboxRow | null;
+          if (existing) {
+            const linked = existing.delivery_id ? this.getDelivery(existing.delivery_id) : null;
+            return { item: toInbox(existing), delivery: linked };
+          }
+        }
+        const delivery = input.deliveryId ? this.getDelivery(input.deliveryId) : null;
+        if (input.deliveryId && !delivery && !options.skipDeliverySync) {
+          // 전달 ID가 저장소에 없어도 봇의 보고를 버리지 않고 meta에 원래 ID를 기록한다.
+        }
+        const bp = delivery?.blueprintId
+          ? this.get(delivery.blueprintId)
+          : input.blueprintId ? this.get(input.blueprintId) : null;
+        const deliveryId = delivery?.id ?? null;
+        const blueprintId = bp?.id ?? delivery?.blueprintId ?? null;
+        const blueprintTitle = input.blueprintTitle?.trim() || delivery?.blueprintTitle || (bp ? blueprintLabel(bp) : "");
+        const adapterId = input.adapterId?.trim() || delivery?.adapterId || "cli";
+        const senderKind: InboxSenderKind = input.senderKind ?? (adapterId === "webhook" ? "webhook" : delivery ? "bot" : "agent");
+        const senderId = input.senderId?.trim() || delivery?.targetId || "";
+        const senderName = input.senderName?.trim() || delivery?.targetName || "에이전트";
+        const subject = input.subject?.trim() || delivery?.subject || blueprintTitle || "봇 응답";
+        const state: InboxState = input.state ?? "finished";
+        const body = input.body.trim();
+        const meta: Record<string, unknown> | null = input.deliveryId && !delivery
+          ? { ...(input.meta ?? {}), rawDeliveryId: input.deliveryId }
+          : (input.meta ?? null);
+
+        // 봇이 직접 relay inbox reply로 전문을 보냈다면, 같은 전달 건에 대해 앞서 폴링해 둔 잘린 Orca 스니펫을 전문으로 승격한다.
+        let item: InboxMessage;
+        if (!input.sourceKey && deliveryId) {
+          const snippet = this.db.query(
+            "SELECT * FROM inbox_messages WHERE delivery_id = ? AND source_key LIKE ? ORDER BY created_at DESC LIMIT 1",
+          ).get(deliveryId, `delivery-reply:${deliveryId}:chat:%`) as InboxRow | null;
+          if (snippet) {
+            this.db.query(`UPDATE inbox_messages
+              SET blueprint_id = ?, blueprint_title = ?, sender_kind = ?, adapter_id = ?, sender_id = ?, sender_name = ?,
+                  subject = ?, body = ?, state = ?, source_key = NULL, meta_json = ?, read_at = NULL, updated_at = ?
+              WHERE id = ?`)
+              .run(blueprintId, blueprintTitle, senderKind, adapterId, senderId, senderName, subject, body, state, meta ? JSON.stringify(meta) : null, now, snippet.id);
+            item = this.getInboxMessage(snippet.id)!;
+          } else {
+            const id = `inb_${crypto.randomUUID()}`;
+            this.db.query(`INSERT INTO inbox_messages
+              (id, delivery_id, blueprint_id, blueprint_title, sender_kind, adapter_id, sender_id, sender_name, subject, body, state, source_key, meta_json, read_at, created_at, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`)
+              .run(id, deliveryId, blueprintId, blueprintTitle, senderKind, adapterId, senderId, senderName, subject, body, state, null, meta ? JSON.stringify(meta) : null, now, now);
+            item = this.getInboxMessage(id)!;
+          }
+        } else {
+          const id = `inb_${crypto.randomUUID()}`;
+          this.db.query(`INSERT INTO inbox_messages
+            (id, delivery_id, blueprint_id, blueprint_title, sender_kind, adapter_id, sender_id, sender_name, subject, body, state, source_key, meta_json, read_at, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`)
+            .run(id, deliveryId, blueprintId, blueprintTitle, senderKind, adapterId, senderId, senderName, subject, body, state, input.sourceKey ?? null, meta ? JSON.stringify(meta) : null, now, now);
+          item = this.getInboxMessage(id)!;
+        }
+
+        let updatedDelivery: BotDelivery | null = delivery;
+        if (delivery && !options.skipDeliverySync) {
+          const nextDeliveryState: DeliveryState = state === "failed"
+            ? "failed"
+            : state === "waiting"
+              ? "waiting"
+              : state === "working"
+                ? "working"
+                : state === "finished"
+                  ? "finished"
+                  : delivery.state;
+          updatedDelivery = this.updateDelivery(delivery.id, {
+            state: nextDeliveryState,
+            summary: compactSummary(body) || delivery.summary,
+            ...(state === "failed" ? { error: compactSummary(body, 500) } : {}),
+            reply: { at: now, from: "bot", text: body.slice(0, 10_000), messageId: item.id },
+            skipInboxSync: true,
+          });
+        }
+        return { item, delivery: updatedDelivery };
+      })();
+    } catch (error) {
+      if (error instanceof RelayError) throw error;
+      throw storageError(error);
+    }
+  }
+
+  markInboxRead(input: InboxReadInput): { unreadCount: number } {
+    try {
+      const now = Date.now();
+      const readAt = input.read ? now : null;
+      if (input.all) {
+        this.db.query("UPDATE inbox_messages SET read_at = ?, updated_at = ? WHERE read_at IS NOT ?")
+          .run(readAt, now, readAt);
+      } else if (input.ids?.length) {
+        const stmt = this.db.query("UPDATE inbox_messages SET read_at = ?, updated_at = ? WHERE id = ?");
+        this.db.transaction(() => {
+          for (const id of input.ids!) stmt.run(readAt, now, id);
+        })();
+      }
+      return { unreadCount: this.unreadInboxCount() };
+    } catch (error) { throw storageError(error); }
+  }
+
+  deleteInboxMessage(id: string): { deleted: boolean; unreadCount: number } {
+    try {
+      const target = this.getInboxMessage(id);
+      const deleted = target ? this.db.query("DELETE FROM inbox_messages WHERE id = ?").run(target.id).changes > 0 : false;
+      return { deleted, unreadCount: this.unreadInboxCount() };
+    } catch (error) { throw storageError(error); }
   }
 
   // ── 사용자 등록 봇 프로필 (Webhook 등) ─────────────────────

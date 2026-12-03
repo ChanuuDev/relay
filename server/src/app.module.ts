@@ -33,7 +33,7 @@ import { HolidaysService } from "./holidays/holidays.service.js";
 import { PlannerService } from "./planner/planner.service.js";
 import { SessionsController } from "./sessions/sessions.controller.js";
 import { SessionsService } from "./sessions/sessions.service.js";
-import { BlueprintsController, BotsController, DeliveriesController } from "./blueprints/blueprints.controller.js";
+import { BlueprintsController, BotsController, DeliveriesController, InboxController } from "./blueprints/blueprints.controller.js";
 import { BlueprintsService } from "./blueprints/blueprints.service.js";
 
 @Module({})
@@ -43,7 +43,7 @@ export class AppModule implements NestModule {
       module: AppModule,
       imports: [DatabaseModule.forRoot(db), ...(options.schedule === false ? [] : [ScheduleModule.forRoot()])],
       controllers: [HealthController, AuthController, DevicesController, SessionsController, NotesIndexController, NotesController, CalculatorController, FilesController, ImportController, PcsController, AgentController,
-        TasksController, BoardController, EventsController, HolidaysController, ActivityController, BlueprintsController, BotsController, DeliveriesController],
+        TasksController, BoardController, EventsController, HolidaysController, ActivityController, BlueprintsController, BotsController, DeliveriesController, InboxController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: "RELAY_LOG", useValue: options.log !== false },

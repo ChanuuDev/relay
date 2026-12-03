@@ -1,23 +1,25 @@
 import { randomUUID } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, like, sql } from "drizzle-orm";
 import {
-  blueprintLabel, botDeliveryMessage, compileBlueprint, maskSecretUrl, parseBlueprintGraph, RelayError, resolveBlueprint, shortBlueprintRefs,
+  blueprintLabel, botDeliveryMessage, compileBlueprint, maskSecretUrl, normalizeDeliveryId, parseBlueprintGraph, RelayError, resolveBlueprint, shortBlueprintRefs,
   type Blueprint, type BlueprintApplied, type BlueprintBatch, type BlueprintGraph, type BlueprintList,
   type BotAdapterStatus, type BotDelivery, type BotDeliveryInput, type BotDeliveryReply, type BotDeliveryReportInput,
   type BotListResponse, type BotProfile, type BotProfileInput, type BotTarget, type CompileSources, type CompiledBlueprint,
-  type DeliveryState, type DeliveryStyle,
+  type DeliveryState, type DeliveryStyle, type InboxListResponse, type InboxMessage, type InboxMessageInput,
+  type InboxReadInput, type InboxSenderKind, type InboxState,
 } from "@relay/core";
 import { DB, lockUser, schema, type Db } from "../db/database.js";
 import { NotesService } from "../notes/notes.service.js";
 import { SessionsService } from "../sessions/sessions.service.js";
 
-const { blueprints, blueprintsMeta, blueprintDeliveries, botProfiles, botDeviceTargets, noteMeta, noteCards } = schema;
+const { blueprints, blueprintsMeta, blueprintDeliveries, botProfiles, botDeviceTargets, inboxMessages, noteMeta, noteCards } = schema;
 const DEVICE_ONLINE_MS = 3 * 60_000;
 
 type BlueprintRow = typeof blueprints.$inferSelect;
 type DeliveryRow = typeof blueprintDeliveries.$inferSelect;
 type ProfileRow = typeof botProfiles.$inferSelect;
+type InboxRow = typeof inboxMessages.$inferSelect;
 
 type ProfileSecret = { url?: string; authHeader?: string; authToken?: string; extraHeaders?: Record<string, string> };
 
@@ -36,6 +38,35 @@ const toDelivery = (row: DeliveryRow): BotDelivery => ({
   summary: row.summary, error: row.error, replies: (row.repliesJson ?? []) as BotDeliveryReply[],
   createdAt: row.createdAt, updatedAt: row.updatedAt,
 });
+
+const toInbox = (row: InboxRow): InboxMessage => ({
+  id: row.id,
+  deliveryId: row.deliveryId,
+  blueprintId: row.blueprintId,
+  blueprintTitle: row.blueprintTitle,
+  senderKind: row.senderKind as InboxSenderKind,
+  adapterId: row.adapterId,
+  senderId: row.senderId,
+  senderName: row.senderName,
+  subject: row.subject,
+  body: row.body,
+  state: row.state as InboxState,
+  sourceKey: row.sourceKey,
+  meta: (row.metaJson ?? null) as Record<string, unknown> | null,
+  readAt: row.readAt,
+  createdAt: row.createdAt,
+  updatedAt: row.updatedAt,
+});
+
+const compactSummary = (body: string, max = 180): string => {
+  const flat = body
+    .replace(/^#+\s*/gm, "")
+    .replace(/```[\s\S]*?```/g, "[코드]")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!flat) return "";
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+};
 
 const toProfile = (row: ProfileRow): BotProfile => {
   const secret = (row.secretJson ?? {}) as ProfileSecret;
@@ -312,7 +343,7 @@ export class BlueprintsService {
         const headers: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", ...(secret.extraHeaders ?? {}) };
         if (secret.authHeader && secret.authToken) headers[secret.authHeader] = secret.authToken;
         else if (secret.authToken) headers.Authorization = secret.authToken.startsWith("Bearer ") ? secret.authToken : `Bearer ${secret.authToken}`;
-        const message = botDeliveryMessage(compiled, deliveryStyle, input.extraNote ?? "");
+        const message = botDeliveryMessage(compiled, deliveryStyle, input.extraNote ?? "", { deliveryId: id });
         try {
           const res = await fetch(secret.url!, {
             method: "POST", headers, signal: AbortSignal.timeout(30_000),
@@ -320,13 +351,26 @@ export class BlueprintsService {
               schemaVersion: 1, event: "relay.blueprint.deliver", deliveryId: id, blueprintId: bp.id,
               shortId: compiled.shortId, slug: compiled.slug, title: blueprintLabel(bp), subject,
               extraNote: input.extraNote ?? "", deliveryStyle, referenceLine: compiled.referenceLine,
-              cliCommand: compiled.cliCommand, compiledHash: compiled.compiledHash, tokens: compiled.tokens,
+              cliCommand: compiled.cliCommand, inboxReplyCommand: `relay inbox reply ${id} --stdin`, inboxEndpoint: "/api/v1/inbox",
+              compiledHash: compiled.compiledHash, tokens: compiled.tokens,
               message, ...(deliveryStyle === "inline" ? { markdown: compiled.markdown } : {}), manifest: compiled.manifest,
             }),
           });
           const txt = await res.text().catch(() => "");
           if (!res.ok) await this.updateDeliveryRow(userId, id, { state: "failed", externalRef: { status: res.status }, error: `Webhook HTTP ${res.status}${txt ? `: ${txt.slice(0, 300)}` : ""}` });
-          else await this.updateDeliveryRow(userId, id, { state: "sent", externalRef: { status: res.status, profileId: row.id }, summary: txt.trim().slice(0, 500) || `HTTP ${res.status} 전달 완료` });
+          else {
+            let botReply: string | undefined;
+            try {
+              const parsed = JSON.parse(txt) as { reply?: unknown };
+              if (typeof parsed?.reply === "string" && parsed.reply.trim()) botReply = parsed.reply.trim().slice(0, 10_000);
+            } catch { /* 평문 응답은 summary로만 남긴다. */ }
+            await this.updateDeliveryRow(userId, id, {
+              state: "sent",
+              externalRef: { status: res.status, profileId: row.id },
+              summary: botReply ? compactSummary(botReply) : (txt.trim().slice(0, 500) || `HTTP ${res.status} 전달 완료`),
+              ...(botReply ? { reply: { at: Date.now(), from: "bot" as const, text: botReply } } : {}),
+            });
+          }
         } catch (error) {
           await this.updateDeliveryRow(userId, id, { state: "failed", error: error instanceof Error ? error.message : "Webhook 전송 실패" });
         }
@@ -337,18 +381,64 @@ export class BlueprintsService {
     return { schemaVersion: 1, delivery: toDelivery(saved!), compiled };
   }
 
-  private async updateDeliveryRow(userId: string, id: string, patch: { state?: DeliveryState; externalRef?: Record<string, unknown> | null; summary?: string | null; error?: string | null; reply?: BotDeliveryReply }) {
+  private async findDelivery(userId: string, idOrPrefix: string): Promise<DeliveryRow | null> {
+    const key = normalizeDeliveryId(idOrPrefix);
+    if (!key) return null;
+    const [exact] = await this.db.select().from(blueprintDeliveries).where(and(eq(blueprintDeliveries.userId, userId), eq(blueprintDeliveries.id, key))).limit(1);
+    if (exact) return exact;
+    if (key.length >= 6) {
+      const rows = await this.db.select().from(blueprintDeliveries).where(and(eq(blueprintDeliveries.userId, userId), like(blueprintDeliveries.id, `${key}%`))).limit(2);
+      if (rows.length === 1) return rows[0]!;
+    }
+    return null;
+  }
+
+  private async updateDeliveryRow(
+    userId: string,
+    id: string,
+    patch: { state?: DeliveryState; externalRef?: Record<string, unknown> | null; summary?: string | null; error?: string | null; reply?: BotDeliveryReply; skipInboxSync?: boolean },
+  ) {
     const [cur] = await this.db.select().from(blueprintDeliveries).where(and(eq(blueprintDeliveries.userId, userId), eq(blueprintDeliveries.id, id))).limit(1);
     if (!cur) throw new RelayError("NOT_FOUND", `전달 기록을 찾을 수 없습니다: ${id}`, 3, 404);
     const replies = patch.reply ? [...((cur.repliesJson ?? []) as BotDeliveryReply[]), patch.reply].slice(-50) : (cur.repliesJson ?? []);
+    const nextState = patch.state ?? (cur.state as DeliveryState);
     await this.db.update(blueprintDeliveries).set({
-      state: patch.state ?? cur.state,
+      state: nextState,
       externalRefJson: patch.externalRef !== undefined ? patch.externalRef : cur.externalRefJson,
       summary: patch.summary !== undefined ? patch.summary : cur.summary,
       error: patch.error !== undefined ? patch.error : cur.error,
       repliesJson: replies as BotDeliveryReply[],
       updatedAt: Date.now(),
     }).where(and(eq(blueprintDeliveries.userId, userId), eq(blueprintDeliveries.id, id)));
+
+    if (!patch.skipInboxSync && patch.reply?.from === "bot" && patch.reply.text.trim()) {
+      const isSnippet = Boolean(patch.reply.messageId?.startsWith("chat:"));
+      let skipSnippet = false;
+      if (isSnippet) {
+        const [explicit] = await this.db.select({ id: inboxMessages.id }).from(inboxMessages)
+          .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.deliveryId, cur.id), isNull(inboxMessages.sourceKey)))
+          .limit(1);
+        skipSnippet = Boolean(explicit);
+      }
+      if (!skipSnippet) {
+        const sourceKey = `delivery-reply:${cur.id}:${patch.reply.messageId ?? patch.reply.at}`;
+        const inboxState: InboxState = nextState === "failed" ? "failed" : nextState === "waiting" ? "waiting" : nextState === "working" ? "working" : "finished";
+        await this.createInboxMessage(userId, {
+          deliveryId: cur.id,
+          blueprintId: cur.blueprintId,
+          blueprintTitle: cur.blueprintTitle,
+          senderKind: cur.adapterId === "webhook" ? "webhook" : "bot",
+          adapterId: cur.adapterId,
+          senderId: cur.targetId,
+          senderName: cur.targetName,
+          subject: cur.subject || cur.blueprintTitle,
+          body: patch.reply.text.trim(),
+          state: inboxState,
+          sourceKey,
+          meta: isSnippet ? { truncatedSnippet: true, messageId: patch.reply.messageId } : (patch.reply.messageId ? { messageId: patch.reply.messageId } : null),
+        }, { skipDeliverySync: true });
+      }
+    }
   }
 
   async listDeliveries(userId: string, filter: { blueprintId?: string; deviceId?: string; states?: DeliveryState[]; limit?: number } = {}): Promise<BotDelivery[]> {
@@ -407,5 +497,151 @@ export class BlueprintsService {
     await this.updateDeliveryRow(userId, id, { reply: { at: Date.now(), from: "user", text: body } });
     const [updated] = await this.db.select().from(blueprintDeliveries).where(and(eq(blueprintDeliveries.userId, userId), eq(blueprintDeliveries.id, id))).limit(1);
     return toDelivery(updated!);
+  }
+
+  // ── 수신함 (Relay Inbox) ───────────────────────────────────
+
+  async unreadInboxCount(userId: string): Promise<number> {
+    const [row] = await this.db.select({ cnt: sql<number>`count(*)::int` }).from(inboxMessages)
+      .where(and(eq(inboxMessages.userId, userId), isNull(inboxMessages.readAt)));
+    return row?.cnt ?? 0;
+  }
+
+  async listInbox(userId: string, filter: { unreadOnly?: boolean; deliveryId?: string; blueprintId?: string; limit?: number } = {}): Promise<InboxListResponse> {
+    const conds = [eq(inboxMessages.userId, userId)];
+    if (filter.unreadOnly) conds.push(isNull(inboxMessages.readAt));
+    if (filter.deliveryId) conds.push(eq(inboxMessages.deliveryId, normalizeDeliveryId(filter.deliveryId)));
+    if (filter.blueprintId) conds.push(eq(inboxMessages.blueprintId, filter.blueprintId));
+    const limit = Math.max(1, Math.min(200, filter.limit ?? 100));
+    const [rows, unreadCount] = await Promise.all([
+      this.db.select().from(inboxMessages).where(and(...conds)).orderBy(desc(inboxMessages.createdAt), desc(inboxMessages.id)).limit(limit),
+      this.unreadInboxCount(userId),
+    ]);
+    return { schemaVersion: 1, unreadCount, items: rows.map(toInbox) };
+  }
+
+  async getInboxMessage(userId: string, idOrPrefix: string): Promise<InboxMessage | null> {
+    const key = idOrPrefix.trim();
+    if (!key) return null;
+    const [exact] = await this.db.select().from(inboxMessages).where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, key))).limit(1);
+    if (exact) return toInbox(exact);
+    if (key.length >= 6) {
+      const rows = await this.db.select().from(inboxMessages).where(and(eq(inboxMessages.userId, userId), like(inboxMessages.id, `${key}%`))).limit(2);
+      if (rows.length === 1) return toInbox(rows[0]!);
+    }
+    return null;
+  }
+
+  async createInboxMessage(
+    userId: string,
+    input: InboxMessageInput,
+    options: { skipDeliverySync?: boolean } = {},
+  ): Promise<{ item: InboxMessage; delivery: BotDelivery | null }> {
+    const now = Date.now();
+    if (input.sourceKey) {
+      const [existing] = await this.db.select().from(inboxMessages)
+        .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.sourceKey, input.sourceKey)))
+        .limit(1);
+      if (existing) {
+        const linked = existing.deliveryId ? await this.findDelivery(userId, existing.deliveryId) : null;
+        return { item: toInbox(existing), delivery: linked ? toDelivery(linked) : null };
+      }
+    }
+    const deliveryRow = input.deliveryId ? await this.findDelivery(userId, input.deliveryId) : null;
+    let bpRow: Blueprint | null = null;
+    const bpRef = deliveryRow?.blueprintId ?? input.blueprintId ?? null;
+    if (bpRef) {
+      try { bpRow = (await this.get(userId, bpRef)).item; } catch { bpRow = null; }
+    }
+    const deliveryId = deliveryRow?.id ?? null;
+    const blueprintId = bpRow?.id ?? deliveryRow?.blueprintId ?? null;
+    const blueprintTitle = input.blueprintTitle?.trim() || deliveryRow?.blueprintTitle || (bpRow ? blueprintLabel(bpRow) : "");
+    const adapterId = input.adapterId?.trim() || deliveryRow?.adapterId || "cli";
+    const senderKind: InboxSenderKind = input.senderKind ?? (adapterId === "webhook" ? "webhook" : deliveryRow ? "bot" : "agent");
+    const senderId = input.senderId?.trim() || deliveryRow?.targetId || "";
+    const senderName = input.senderName?.trim() || deliveryRow?.targetName || "에이전트";
+    const subject = input.subject?.trim() || deliveryRow?.subject || blueprintTitle || "봇 응답";
+    const state: InboxState = input.state ?? "finished";
+    const body = input.body.trim();
+    const meta: Record<string, unknown> | null = input.deliveryId && !deliveryRow
+      ? { ...(input.meta ?? {}), rawDeliveryId: input.deliveryId }
+      : (input.meta ?? null);
+
+    let savedRow: InboxRow;
+    if (!input.sourceKey && deliveryId) {
+      const [snippet] = await this.db.select().from(inboxMessages)
+        .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.deliveryId, deliveryId), like(inboxMessages.sourceKey, `delivery-reply:${deliveryId}:chat:%`)))
+        .orderBy(desc(inboxMessages.createdAt))
+        .limit(1);
+      if (snippet) {
+        const [updated] = await this.db.update(inboxMessages).set({
+          blueprintId, blueprintTitle, senderKind, adapterId, senderId, senderName,
+          subject, body, state, sourceKey: null, metaJson: meta, readAt: null, updatedAt: now,
+        }).where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, snippet.id))).returning();
+        savedRow = updated!;
+      } else {
+        const id = `inb_${randomUUID()}`;
+        const [inserted] = await this.db.insert(inboxMessages).values({
+          userId, id, deliveryId, blueprintId, blueprintTitle, senderKind, adapterId, senderId, senderName,
+          subject, body, state, sourceKey: null, metaJson: meta, readAt: null, createdAt: now, updatedAt: now,
+        }).returning();
+        savedRow = inserted!;
+      }
+    } else {
+      const id = `inb_${randomUUID()}`;
+      const [inserted] = await this.db.insert(inboxMessages).values({
+        userId, id, deliveryId, blueprintId, blueprintTitle, senderKind, adapterId, senderId, senderName,
+        subject, body, state, sourceKey: input.sourceKey ?? null, metaJson: meta, readAt: null, createdAt: now, updatedAt: now,
+      }).returning();
+      savedRow = inserted!;
+    }
+
+    let updatedDelivery: BotDelivery | null = deliveryRow ? toDelivery(deliveryRow) : null;
+    if (deliveryRow && !options.skipDeliverySync) {
+      const nextDeliveryState: DeliveryState = state === "failed"
+        ? "failed"
+        : state === "waiting"
+          ? "waiting"
+          : state === "working"
+            ? "working"
+            : state === "finished"
+              ? "finished"
+              : (deliveryRow.state as DeliveryState);
+      await this.updateDeliveryRow(userId, deliveryRow.id, {
+        state: nextDeliveryState,
+        summary: compactSummary(body) || deliveryRow.summary,
+        ...(state === "failed" ? { error: compactSummary(body, 500) } : {}),
+        reply: { at: now, from: "bot", text: body.slice(0, 10_000), messageId: savedRow.id },
+        skipInboxSync: true,
+      });
+      const [fresh] = await this.db.select().from(blueprintDeliveries)
+        .where(and(eq(blueprintDeliveries.userId, userId), eq(blueprintDeliveries.id, deliveryRow.id))).limit(1);
+      if (fresh) updatedDelivery = toDelivery(fresh);
+    }
+    return { item: toInbox(savedRow), delivery: updatedDelivery };
+  }
+
+  async markInboxRead(userId: string, input: InboxReadInput): Promise<{ unreadCount: number }> {
+    const now = Date.now();
+    const readAt = input.read ? now : null;
+    if (input.all) {
+      await this.db.update(inboxMessages).set({ readAt, updatedAt: now }).where(eq(inboxMessages.userId, userId));
+    } else if (input.ids?.length) {
+      await this.db.update(inboxMessages).set({ readAt, updatedAt: now })
+        .where(and(eq(inboxMessages.userId, userId), inArray(inboxMessages.id, input.ids)));
+    }
+    return { unreadCount: await this.unreadInboxCount(userId) };
+  }
+
+  async deleteInboxMessage(userId: string, idOrPrefix: string): Promise<{ deleted: boolean; unreadCount: number }> {
+    const target = await this.getInboxMessage(userId, idOrPrefix);
+    let deleted = false;
+    if (target) {
+      const rows = await this.db.delete(inboxMessages)
+        .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.id, target.id)))
+        .returning({ id: inboxMessages.id });
+      deleted = rows.length > 0;
+    }
+    return { deleted, unreadCount: await this.unreadInboxCount(userId) };
   }
 }

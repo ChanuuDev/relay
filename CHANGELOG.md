@@ -2,6 +2,12 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.11.0 (2026-12-03)
+
+- **Relay 수신함(Inbox) 구축**: 봇·에이전트가 `orca orchestration reply`(`terminal_not_found`) 대신 `relay inbox reply <deliveryId> --stdin|--body|--file` 또는 `POST /api/v1/inbox`로 전체 Markdown 작업 결과를 직접 회신하고, SQLite(v13)·PostgreSQL(`0007_inbox.sql`)에 저장·동기화하도록 구현
+- **블루프린트 수신함 UI 및 알림 배지**: 블루프린트 상단 `수신함` 탭(안 읽음 필터·검색·안전한 Markdown 전문 뷰어·메모로 저장·설계도 바로 이동·후속 회신·읽음/삭제)과 Dock·캔버스 상태 캡슐 안 읽음 연동 추가
+- **대화형 전달 바 글래스모피즘 단순화 및 shadcn Select 일원화**: 캔버스 하단 대화창을 단일 프로스트 유리 카드(`.bp-chat-card`) + 위쪽 독립 상태 캡슐(`.bp-chat-live`)로 정돈하고, 블루프린트 전체 드롭다운을 Relay 유리 메뉴(`.material-menu`) 기반 shadcn `<Select>`로 교체
+
 ## 1.10.0 (2026-12-03)
 
 - **캔버스 하단 대화형 전달 바** 추가: 설계도의 지시문·메모·작업 세션을 첨부 칩(클릭 시 컴파일 미리 보기)으로 보여 주고, 대화 입력창과 종이비행기 전송 버튼(`Enter`)으로 봇에게 바로 전달

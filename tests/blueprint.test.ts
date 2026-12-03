@@ -399,7 +399,7 @@ describe("SQLite BlueprintStore 및 로컬 HTTP API", () => {
       expect(botsData.items.some((b) => b.id === targetId)).toBe(true);
 
       const dlvRes = await call("POST", `/api/v1/blueprints/${bp.id}/deliver`, {
-        target: { adapterId: "webhook", targetId },
+        target: { adapterId: "webhook", targetId, label: "로컬 훅 봇" },
         subject: "검증 요청",
         extraNote: "확인 부탁드립니다.",
         deliveryStyle: "inline",
@@ -413,6 +413,30 @@ describe("SQLite BlueprintStore 및 로컬 HTTP API", () => {
       const replyRes = await call("POST", `/api/v1/deliveries/${dlvData.delivery.id}/reply`, { body: "추가 확인 완료" });
       expect(replyRes.status).toBe(200);
       expect(received).toHaveLength(2);
+      // Webhook 동기 reply("수신 완료")가 자동으로 수신함에 적재됐는지 확인
+      const inbox1 = await (await call("GET", "/api/v1/inbox")).json() as { unreadCount: number; items: Array<{ id: string; body: string }> };
+      expect(inbox1.unreadCount).toBe(1);
+      expect(inbox1.items[0]!.body).toContain("수신 완료");
+
+      // 봇이 relay:<deliveryId> 형태로 전문 Markdown 결과를 수신함에 회신하면 전달 상태도 finished로 동기화된다.
+      const botReturnRes = await call("POST", "/api/v1/inbox", {
+        deliveryId: `relay:${dlvData.delivery.id}`,
+        state: "finished",
+        body: "## 검증 보고서\n\n- `GET /health` 200 OK 확인\n- 모든 항목 정상",
+      });
+      expect(botReturnRes.status).toBe(200);
+      const botReturn = await botReturnRes.json() as { item: { id: string; senderName: string; subject: string; body: string }; delivery: { state: string } };
+      expect(botReturn.item.senderName).toBe("로컬 훅 봇");
+      expect(botReturn.item.subject).toBe("검증 요청");
+      expect(botReturn.delivery.state).toBe("finished");
+
+      // 읽음 처리 및 삭제
+      const readRes = await (await call("POST", "/api/v1/inbox/read", { ids: [botReturn.item.id], read: true })).json() as { unreadCount: number };
+      expect(readRes.unreadCount).toBe(1);
+      const readAll = await (await call("POST", "/api/v1/inbox/read", { all: true, read: true })).json() as { unreadCount: number };
+      expect(readAll.unreadCount).toBe(0);
+      const delRes = await (await call("POST", `/api/v1/inbox/${botReturn.item.id}/delete`, {})).json() as { deleted: boolean };
+      expect(delRes.deleted).toBe(true);
     } finally {
       mockHook.stop(true);
     }

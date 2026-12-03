@@ -139,7 +139,8 @@ describe("OrcaBotAdapter", () => {
     expect(replyCall.args).toContain("relay:dlv_100");
     expect(replyCall.args).toContain("--id");
     expect(replyCall.args).toContain("msg-42");
-    expect(replyCall.stdin).toBe("확인했습니다.");
+    expect(replyCall.stdin).toContain("확인했습니다.");
+    expect(replyCall.stdin).toContain("relay inbox reply dlv_100");
 
     // checkDelivery: Orca 채팅의 lastSaid 응답을 감지해 finished 상태와 봇 답장을 기록한다.
     const checked = await adapter.checkDelivery(delivery);

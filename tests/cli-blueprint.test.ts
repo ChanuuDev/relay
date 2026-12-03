@@ -137,13 +137,43 @@ describe("relay blueprint CLI", () => {
 
     const send = runCli(dir, ["blueprint", "send", "auth-guide", "--bot", "demo-bot", "--note", "검토 요청", "--json"], { RELAY_ORCA_CLI: cliPath });
     expect(send.code).toBe(0);
-    const sendJson = JSON.parse(send.stdout) as { delivery: { state: string; targetName: string } };
+    const sendJson = JSON.parse(send.stdout) as { delivery: { id: string; state: string; targetName: string } };
     expect(sendJson.delivery.state).toBe("sent");
     expect(sendJson.delivery.targetName).toBe("demo-bot");
     const calls = readFileSync(logPath, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { args: string[]; stdin: string });
     const sendCall = calls.find((c) => c.args[0] === "orchestration")!;
     expect(sendCall.stdin).toContain("Blueprint ID: auth-guide");
     expect(sendCall.stdin).toContain("검토 요청");
+    expect(sendCall.stdin).toContain(`relay inbox reply ${sendJson.delivery.id}`);
+
+    // 봇이 relay:<deliveryId>로 relay inbox reply 호출 → 수신함 저장·조회·읽음·삭제 검증
+    const inboxReply = runCli(dir, [
+      "inbox", "reply", `relay:${sendJson.delivery.id}`,
+      "--body", "## 검토 완료\n\nJWT 만료 정책 점검을 마쳤습니다.",
+      "--state", "finished",
+      "--json",
+    ]);
+    expect(inboxReply.code).toBe(0);
+    const replyJson = JSON.parse(inboxReply.stdout) as { item: { id: string; senderName: string; deliveryId: string }; delivery: { state: string } };
+    expect(replyJson.item.senderName).toBe("demo-bot");
+    expect(replyJson.item.deliveryId).toBe(sendJson.delivery.id);
+    expect(replyJson.delivery.state).toBe("finished");
+
+    const inboxList = runCli(dir, ["inbox", "--unread", "--json"]);
+    expect(inboxList.code).toBe(0);
+    const listJson = JSON.parse(inboxList.stdout) as { unreadCount: number; items: Array<{ id: string }> };
+    expect(listJson.unreadCount).toBe(1);
+    expect(listJson.items[0]!.id).toBe(replyJson.item.id);
+
+    const inboxShow = runCli(dir, ["inbox", "show", replyJson.item.id.slice(0, 10), "--mark-read"]);
+    expect(inboxShow.code).toBe(0);
+    expect(inboxShow.stdout).toContain("JWT 만료 정책 점검을 마쳤습니다.");
+
+    const unreadAfter = JSON.parse(runCli(dir, ["inbox", "--unread", "--json"]).stdout) as { unreadCount: number };
+    expect(unreadAfter.unreadCount).toBe(0);
+
+    const delOut = JSON.parse(runCli(dir, ["inbox", "delete", replyJson.item.id, "--json"]).stdout) as { deleted: boolean };
+    expect(delOut.deleted).toBe(true);
 
     const outFile = path.join(dir, "bp-export.json");
     expect(runCli(dir, ["blueprint", "export", outFile]).code).toBe(0);

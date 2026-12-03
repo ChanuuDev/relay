@@ -117,8 +117,8 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       for (const name of ["content-type", "range", "if-none-match"]) { const value = request.headers.get(name); if (value) headers.set(name, value); }
       const response = await client.fetch(route, { method: request.method, headers,
         ...(request.method === "POST" ? { body: JSON.stringify(body) } : request.method === "PUT" ? { body: request.body } : {}) },
-        // 색인 API·읽기 전용 블루프린트 미리보기/컴파일/새로고침은 멱등 키를 붙이지 않는다.
-        request.method === "POST" && !indexApi && !/\/(preview|compile|refresh|report|claim|open)$/.test(url.pathname) ? crypto.randomUUID() : undefined);
+        // 색인 API·읽기 전용 블루프린트 미리보기/컴파일/새로고침·수신함 상태 변경은 멱등 키를 붙이지 않는다.
+        request.method === "POST" && !indexApi && !/\/(preview|compile|refresh|report|claim|open|read|delete)$/.test(url.pathname) && url.pathname !== "/api/v1/inbox" ? crypto.randomUUID() : undefined);
       const outgoing = new Headers(localHeaders);
       for (const name of ["content-type", "content-length", "content-range", "accept-ranges", "etag", "content-disposition", "x-file-modified", "retry-after"]) {
         const value = response.headers.get(name); if (value) outgoing.set(name, value);

@@ -164,5 +164,28 @@ describe("원격 Blueprint · Bot · Delivery API", () => {
     }).set("X-Relay-Device", devA).expect(200)).body;
     expect(reported.delivery.state).toBe("sent");
     expect(reported.delivery.summary).toContain("Workstation-1");
+
+    // 봇이 원격 Relay Inbox에 작업 결과 전문을 회신 → 수신함 적재 + 전달 상태 finished 동기화 + 읽음/삭제 검증
+    const inboxCreated = (await t.post("/api/v1/inbox", {
+      deliveryId: `relay:${queued.delivery.id}`,
+      state: "finished",
+      body: "## 원격 작업 완료\n\n- 테스트 모두 통과",
+    }).set("X-Relay-Device", devA).expect(200)).body;
+    expect(inboxCreated.item.senderName).toBe("dev-bot");
+    expect(inboxCreated.item.blueprintId).toBe("bp_remote_1");
+    expect(inboxCreated.delivery.state).toBe("finished");
+
+    const inboxList = (await t.get("/api/v1/inbox").expect(200)).body;
+    expect(inboxList.unreadCount).toBe(1);
+    expect(inboxList.items[0].body).toContain("테스트 모두 통과");
+
+    const one = (await t.get(`/api/v1/inbox/${inboxCreated.item.id}`).expect(200)).body;
+    expect(one.item.id).toBe(inboxCreated.item.id);
+
+    const readOut = (await t.post("/api/v1/inbox/read", { ids: [inboxCreated.item.id], read: true }).expect(200)).body;
+    expect(readOut.unreadCount).toBe(0);
+
+    const delOut = (await t.post(`/api/v1/inbox/${inboxCreated.item.id}/delete`, {}).expect(200)).body;
+    expect(delOut.deleted).toBe(true);
   });
 });

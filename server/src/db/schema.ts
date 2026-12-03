@@ -375,3 +375,28 @@ export const botDeviceTargets = pgTable("bot_device_targets", {
   targetsJson: jsonb("targets_json").$type<unknown[]>().notNull().default([]),
   reportedAt: bigint("reported_at", { mode: "number" }).notNull(),
 }, (t) => [primaryKey({ columns: [t.userId, t.deviceId, t.adapterId] })]);
+
+export const inboxMessages = pgTable("inbox_messages", {
+  userId: text("user_id").notNull().references(() => users.id),
+  id: text("id").notNull(),
+  deliveryId: text("delivery_id"),
+  blueprintId: text("blueprint_id"),
+  blueprintTitle: text("blueprint_title").notNull().default(""),
+  senderKind: text("sender_kind").notNull().default("bot"),
+  adapterId: text("adapter_id").notNull().default(""),
+  senderId: text("sender_id").notNull().default(""),
+  senderName: text("sender_name").notNull().default(""),
+  subject: text("subject").notNull().default(""),
+  body: text("body").notNull(),
+  state: text("state").notNull().default("finished"),
+  sourceKey: text("source_key"),
+  metaJson: jsonb("meta_json").$type<Record<string, unknown> | null>(),
+  readAt: bigint("read_at", { mode: "number" }),
+  createdAt: bigint("created_at", { mode: "number" }).notNull(),
+  updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.userId, t.id] }),
+  index("inbox_messages_user_created_idx").on(t.userId, t.createdAt, t.id),
+  index("inbox_messages_user_unread_idx").on(t.userId, t.readAt, t.createdAt),
+  index("inbox_messages_user_delivery_idx").on(t.userId, t.deliveryId, t.createdAt),
+]);

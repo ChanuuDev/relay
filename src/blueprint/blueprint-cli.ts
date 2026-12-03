@@ -3,9 +3,9 @@ import path from "node:path";
 import type { Command } from "commander";
 import {
   blueprintLabel, blueprintReference, BOT_STATUS_LABELS, compileBlueprint, DELIVERY_STATE_LABELS, DELIVERY_STYLES,
-  parseBlueprintExport, resolveBlueprint, shortBlueprintRefs,
-  type Blueprint, type BlueprintList, type BotListResponse, type BotTarget, type CompileSources, type DeliveryStyle,
-  type NoteItem, type NoteList, type Session,
+  INBOX_STATE_LABELS, INBOX_STATES, normalizeDeliveryId, parseBlueprintExport, parseInboxInput, resolveBlueprint, shortBlueprintRefs,
+  type Blueprint, type BlueprintList, type BotDelivery, type BotListResponse, type BotTarget, type CompileSources,
+  type DeliveryStyle, type InboxListResponse, type InboxMessage, type InboxState, type NoteItem, type NoteList, type Session,
 } from "@relay/core";
 import { loadConfig } from "../config";
 import { openDatabase } from "../db/database";
@@ -334,5 +334,247 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
         const result = new BlueprintStore(db).merge(incoming);
         process.stdout.write(c.optsWithGlobals().json ? `${deps.asciiJson(result)}\n` : `블루프린트를 가져왔습니다: 추가 ${result.added} · 갱신 ${result.updated} · 그대로 ${result.kept}\n`);
       } finally { db.close(); }
+    });
+}
+
+async function readInboxBody(o: { body?: string; file?: string; stdin?: boolean }): Promise<string> {
+  if (o.file) {
+    try { return readFileSync(path.resolve(o.file), "utf8").trim(); }
+    catch { throw new RelayError("FILE_NOT_FOUND", `본문 파일을 읽을 수 없습니다: ${o.file}`, 3, 404); }
+  }
+  if (typeof o.body === "string" && o.body.trim()) return o.body.trim();
+  if (o.stdin || !process.stdin.isTTY) {
+    const raw = (await Bun.stdin.text()).trim();
+    if (raw) return raw;
+  }
+  invalid("본문이 비어 있습니다. --body \"...\", --file <경로>, 또는 --stdin(파이프 입력)으로 내용을 넘기세요.");
+}
+
+function inboxListText(data: InboxListResponse): string {
+  if (!data.items.length) return "수신함에 도착한 메시지가 없습니다.";
+  const lines = [`Relay 수신함 · ${data.items.length}건 (안 읽음 ${data.unreadCount}건)`, ""];
+  for (const msg of data.items) {
+    const unread = msg.readAt === null ? "●" : "○";
+    const state = INBOX_STATE_LABELS[msg.state] ?? msg.state;
+    const preview = msg.body.replace(/\s+/g, " ").trim().slice(0, 72);
+    const shortId = msg.id.slice(0, 12);
+    lines.push(`${unread} [${state}] ${msg.senderName || "봇"} · ${msg.subject || msg.blueprintTitle || "봇 응답"} (${formatTime(msg.createdAt)}) · ID: ${shortId}`);
+    if (preview) lines.push(`    ${preview}${msg.body.length > 72 ? "…" : ""}`);
+  }
+  lines.push("", "전문 읽기: relay inbox show <ID>", "모두 읽음: relay inbox read --all");
+  return lines.join("\n");
+}
+
+function inboxDetailText(msg: InboxMessage): string {
+  const lines = [
+    `# ${msg.subject || msg.blueprintTitle || "봇 응답"}`,
+    "",
+    `- ID: ${msg.id}`,
+    `- 보낸이: ${msg.senderName || "봇"}${msg.adapterId ? ` (${msg.adapterId})` : ""}`,
+    `- 상태: ${INBOX_STATE_LABELS[msg.state] ?? msg.state} · ${msg.readAt ? "읽음" : "안 읽음"}`,
+    `- 시각: ${formatTime(msg.createdAt)}`,
+    ...(msg.blueprintTitle ? [`- 설계도: ${msg.blueprintTitle}${msg.blueprintId ? ` (${msg.blueprintId.slice(0, 8)})` : ""}`] : []),
+    ...(msg.deliveryId ? [`- 전달 ID: ${msg.deliveryId}`] : []),
+    "",
+    msg.body,
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
+/** `relay inbox` 명령: 봇·에이전트가 작업 결과를 Relay 수신함으로 돌려보내고, 사용자가 조회·읽음 처리한다. */
+export function inboxCommands(program: Command, deps: { asciiJson: (value: unknown) => string }) {
+  async function listAction(o: { unread?: boolean; delivery?: string; blueprint?: string; limit?: string }, c: Command) {
+    const config = loadConfig(c.optsWithGlobals().dataDir);
+    const limit = o.limit !== undefined ? Number(o.limit) : 50;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) invalid("--limit: 1~200 사이의 정수를 입력하세요.");
+    let data: InboxListResponse;
+    if (config.mode === "remote") {
+      const qs = new URLSearchParams();
+      if (o.unread) qs.set("unread", "1");
+      if (o.delivery) qs.set("deliveryId", normalizeDeliveryId(o.delivery));
+      if (o.blueprint) qs.set("blueprintId", o.blueprint.trim());
+      qs.set("limit", String(limit));
+      data = await new RemoteClient(config).json<InboxListResponse>(`/api/v1/inbox?${qs.toString()}`);
+    } else {
+      const db = openDatabase(config, true);
+      try {
+        data = new BlueprintStore(db).listInbox({
+          ...(o.unread ? { unreadOnly: true } : {}),
+          ...(o.delivery ? { deliveryId: o.delivery } : {}),
+          ...(o.blueprint ? { blueprintId: o.blueprint } : {}),
+          limit,
+        });
+      } finally { db.close(); }
+    }
+    process.stdout.write(c.optsWithGlobals().json ? `${deps.asciiJson(data)}\n` : `${inboxListText(data)}\n`);
+  }
+
+  async function postInbox(
+    c: Command,
+    payload: {
+      deliveryId?: string;
+      blueprintId?: string;
+      senderName?: string;
+      subject?: string;
+      body: string;
+      state?: InboxState;
+    },
+  ) {
+    const parsed = parseInboxInput(payload);
+    const config = loadConfig(c.optsWithGlobals().dataDir);
+    let result: { schemaVersion: 1; item: InboxMessage; delivery?: BotDelivery | null };
+    if (config.mode === "remote") {
+      result = await new RemoteClient(config, 30_000).json<{ schemaVersion: 1; item: InboxMessage; delivery?: BotDelivery | null }>("/api/v1/inbox", parsed);
+    } else {
+      const db = openDatabase(config);
+      try {
+        const created = new BlueprintStore(db).createInboxMessage(parsed);
+        result = { schemaVersion: 1, item: created.item, ...(created.delivery ? { delivery: created.delivery } : {}) };
+      } finally { db.close(); }
+    }
+    const item = result.item;
+    process.stdout.write(c.optsWithGlobals().json
+      ? `${deps.asciiJson(result)}\n`
+      : `Relay 수신함에 저장했습니다 (${INBOX_STATE_LABELS[item.state] ?? item.state}) · ID: ${item.id}${item.deliveryId ? ` · 전달: ${item.deliveryId}` : ""}\n`);
+  }
+
+  const inbox = program.command("inbox")
+    .description("봇·에이전트 작업 결과 수신함 조회 및 결과 회신 (`relay inbox reply <deliveryId>`)")
+    .option("--unread", "안 읽은 메시지만 표시")
+    .option("--delivery <id>", "특정 전달 ID의 회신만 표시")
+    .option("--blueprint <id>", "특정 블루프린트의 회신만 표시")
+    .option("--limit <n>", "표시 건수 (1~200, 기본 50)")
+    .action((o, c: Command) => listAction(o, c));
+
+  inbox.command("list")
+    .description("수신함 메시지 목록 조회")
+    .option("--unread", "안 읽은 메시지만 표시")
+    .option("--delivery <id>", "특정 전달 ID의 회신만 표시")
+    .option("--blueprint <id>", "특정 블루프린트의 회신만 표시")
+    .option("--limit <n>", "표시 건수 (1~200, 기본 50)")
+    .action((o, c: Command) => listAction(o, c));
+
+  inbox.command("show <id>")
+    .description("수신함 메시지 전문 읽기")
+    .option("--mark-read", "읽으면서 읽음 처리")
+    .action(async (id: string, o: { markRead?: boolean }, c: Command) => {
+      const config = loadConfig(c.optsWithGlobals().dataDir);
+      let item: InboxMessage;
+      if (config.mode === "remote") {
+        const client = new RemoteClient(config);
+        item = (await client.json<{ item: InboxMessage }>(`/api/v1/inbox/${encodeURIComponent(id)}`)).item;
+        if (o.markRead && item.readAt === null) {
+          await client.json("/api/v1/inbox/read", { ids: [item.id], read: true });
+          item = { ...item, readAt: Date.now() };
+        }
+      } else {
+        const db = openDatabase(config, !o.markRead);
+        try {
+          const store = new BlueprintStore(db);
+          const found = store.getInboxMessage(id);
+          if (!found) throw new RelayError("NOT_FOUND", `수신함 메시지를 찾을 수 없습니다: ${id}`, 3, 404);
+          if (o.markRead && found.readAt === null) {
+            store.markInboxRead({ ids: [found.id], read: true });
+            item = store.getInboxMessage(found.id) ?? found;
+          } else {
+            item = found;
+          }
+        } finally { db.close(); }
+      }
+      process.stdout.write(c.optsWithGlobals().json ? `${deps.asciiJson({ schemaVersion: 1, item })}\n` : inboxDetailText(item));
+    });
+
+  inbox.command("reply <deliveryId>")
+    .description("블루프린트 전달(deliveryId)에 대한 봇 작업 결과를 Relay 수신함으로 회신")
+    .option("--body <text>", "회신 본문 (Markdown)")
+    .option("--file <path>", "회신 본문을 파일에서 읽음")
+    .option("--stdin", "표준 입력(stdin)에서 Markdown 본문을 읽음")
+    .option("--subject <title>", "메시지 제목 (생략 시 전달 제목 사용)")
+    .option("--sender <name>", "보낸이 이름 (생략 시 대상 봇 이름 사용)")
+    .option("--state <state>", `진행 상태: ${INBOX_STATES.join(" | ")} (기본 finished)`)
+    .action(async (deliveryId: string, o: { body?: string; file?: string; stdin?: boolean; subject?: string; sender?: string; state?: string }, c: Command) => {
+      if (o.state && !(INBOX_STATES as readonly string[]).includes(o.state)) invalid(`--state: ${INBOX_STATES.join(" | ")} 중 하나를 입력하세요.`);
+      const body = await readInboxBody(o);
+      await postInbox(c, {
+        deliveryId: normalizeDeliveryId(deliveryId),
+        ...(o.subject ? { subject: o.subject } : {}),
+        ...(o.sender ? { senderName: o.sender } : {}),
+        body,
+        state: (o.state as InboxState | undefined) ?? "finished",
+      });
+    });
+
+  inbox.command("send")
+    .description("독립 알림·보고 메시지를 Relay 수신함으로 전송")
+    .option("--body <text>", "메시지 본문 (Markdown)")
+    .option("--file <path>", "메시지 본문을 파일에서 읽음")
+    .option("--stdin", "표준 입력(stdin)에서 본문을 읽음")
+    .option("--subject <title>", "메시지 제목")
+    .option("--from <name>", "보낸이 이름 (예: AGY 봇)")
+    .option("--delivery <id>", "연결할 전달 ID")
+    .option("--blueprint <id>", "연결할 블루프린트 ID 또는 슬러그")
+    .option("--state <state>", `상태: ${INBOX_STATES.join(" | ")} (기본 finished)`)
+    .action(async (o: { body?: string; file?: string; stdin?: boolean; subject?: string; from?: string; delivery?: string; blueprint?: string; state?: string }, c: Command) => {
+      if (o.state && !(INBOX_STATES as readonly string[]).includes(o.state)) invalid(`--state: ${INBOX_STATES.join(" | ")} 중 하나를 입력하세요.`);
+      const body = await readInboxBody(o);
+      await postInbox(c, {
+        ...(o.delivery ? { deliveryId: normalizeDeliveryId(o.delivery) } : {}),
+        ...(o.blueprint ? { blueprintId: o.blueprint } : {}),
+        ...(o.from ? { senderName: o.from } : {}),
+        ...(o.subject ? { subject: o.subject } : {}),
+        body,
+        state: (o.state as InboxState | undefined) ?? "finished",
+      });
+    });
+
+  inbox.command("read [id]")
+    .description("수신함 메시지를 읽음(또는 --unread로 안 읽음) 처리")
+    .option("--all", "수신함의 모든 메시지를 처리")
+    .option("--unread", "안 읽음으로 되돌림")
+    .action(async (id: string | undefined, o: { all?: boolean; unread?: boolean }, c: Command) => {
+      if (!o.all && !id) invalid("메시지 ID 또는 --all을 지정하세요.");
+      const read = !o.unread;
+      const config = loadConfig(c.optsWithGlobals().dataDir);
+      let res: { unreadCount: number };
+      if (config.mode === "remote") {
+        const client = new RemoteClient(config);
+        let targetId = id;
+        if (targetId && !o.all) {
+          const found = await client.json<{ item: InboxMessage }>(`/api/v1/inbox/${encodeURIComponent(targetId)}`);
+          targetId = found.item.id;
+        }
+        res = await client.json<{ unreadCount: number }>("/api/v1/inbox/read", o.all ? { all: true, read } : { ids: [targetId!], read });
+      } else {
+        const db = openDatabase(config);
+        try {
+          const store = new BlueprintStore(db);
+          if (o.all) {
+            res = store.markInboxRead({ all: true, read });
+          } else {
+            const found = store.getInboxMessage(id!);
+            if (!found) throw new RelayError("NOT_FOUND", `수신함 메시지를 찾을 수 없습니다: ${id}`, 3, 404);
+            res = store.markInboxRead({ ids: [found.id], read });
+          }
+        } finally { db.close(); }
+      }
+      process.stdout.write(c.optsWithGlobals().json
+        ? `${deps.asciiJson({ schemaVersion: 1, ...res })}\n`
+        : `${read ? "읽음" : "안 읽음"} 처리했습니다. 남은 안 읽음: ${res.unreadCount}건\n`);
+    });
+
+  inbox.command("delete <id>")
+    .description("수신함 메시지 삭제")
+    .action(async (id: string, _o, c: Command) => {
+      const config = loadConfig(c.optsWithGlobals().dataDir);
+      let res: { deleted: boolean; unreadCount: number };
+      if (config.mode === "remote") {
+        res = await new RemoteClient(config).json<{ deleted: boolean; unreadCount: number }>(`/api/v1/inbox/${encodeURIComponent(id)}/delete`, {});
+      } else {
+        const db = openDatabase(config);
+        try { res = new BlueprintStore(db).deleteInboxMessage(id); } finally { db.close(); }
+      }
+      process.stdout.write(c.optsWithGlobals().json
+        ? `${deps.asciiJson({ schemaVersion: 1, ...res })}\n`
+        : (res.deleted ? `수신함 메시지를 삭제했습니다. 남은 안 읽음: ${res.unreadCount}건\n` : `삭제할 메시지를 찾지 못했습니다: ${id}\n`));
     });
 }

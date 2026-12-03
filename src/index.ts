@@ -17,7 +17,7 @@ import { transcriptModels } from "./hooks/transcript";
 import { EXPORT_FORMAT, NoteStore, parseExport, parseExportImages, type NoteItem } from "./notes/notes.store";
 import { findText, listText, MemoIndex, searchText } from "./notes/memo";
 import { embedCommands, memoDocCommands, rankedSearch, repoName, searchNotes, semanticLinks, toHits } from "./notes/embed-cli";
-import { blueprintCommands } from "./blueprint/blueprint-cli";
+import { blueprintCommands, inboxCommands } from "./blueprint/blueprint-cli";
 import { graphml, GraphTool, linkedText, mapText, mermaid, neighborsText, pathResultText, suggestText, type GraphSource, type SessionScope } from "./notes/graph";
 import { DEFAULT_BUDGET, MAX_BUDGET, MIN_BUDGET } from "./web/lib/graph-context";
 import { parseSearch, type NoteList } from "@relay/core";
@@ -238,6 +238,7 @@ memoDocCommands(memo, { asciiJson, memoIndex });
 embedCommands(program, { asciiJson, memoIndex });
 // 노드로 조립한 메모 설계도와 봇 전달. 쓰는 법은 relay-blueprint 스킬에 있다.
 blueprintCommands(program, { asciiJson });
+inboxCommands(program, { asciiJson });
 
 // 메모 지식 그래프를 AI 에이전트의 작업 맥락으로 읽는다. 메모 앱의 그래프 보기와 같은 계산을 쓰며, 쓰는 법은 relay-graph 스킬에 있다.
 const graph = program.command("graph").description("AI 에이전트용 메모 지식 그래프: 지도·맥락 묶음·이웃·경로·제안 연결 (relay-graph 스킬 참고)");
