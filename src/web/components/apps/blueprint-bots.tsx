@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  Bot, CheckCircle2, Globe, MessageSquare, Pencil, Plus, RefreshCw, Search, Send, Trash2, Webhook, X,
+  Bot, CheckCircle2, ExternalLink, Globe, MessageSquare, Pencil, Plus, RefreshCw, Search, Send, Trash2, Webhook, X,
 } from "lucide-react";
 import {
   BOT_STATUS_LABELS, DELIVERY_STATE_LABELS, DELIVERY_STYLE_LABELS, DELIVERY_STYLES,
@@ -48,11 +48,14 @@ export function BlueprintBotsView() {
   const botsLoading = useBlueprints((s) => s.botsLoading);
   const botsError = useBlueprints((s) => s.botsError);
   const deliveries = useBlueprints((s) => s.deliveries);
+  const deliveriesLoading = useBlueprints((s) => s.deliveriesLoading);
   const fetchBots = useBlueprints((s) => s.fetchBots);
+  const fetchDeliveries = useBlueprints((s) => s.fetchDeliveries);
   const saveBotProfile = useBlueprints((s) => s.saveBotProfile);
   const deleteBotProfile = useBlueprints((s) => s.deleteBotProfile);
   const pickBotForDelivery = useBlueprints((s) => s.pickBotForDelivery);
   const replyDelivery = useBlueprints((s) => s.replyDelivery);
+  const openDeliveryChat = useBlueprints((s) => s.openDeliveryChat);
 
   const [query, setQuery] = useState("");
   const [adapterFilter, setAdapterFilter] = useState<string>("all");
@@ -352,6 +355,9 @@ export function BlueprintBotsView() {
       <section className="bp-bots-section">
         <div className="bp-bots-head">
           <h3>최근 봇 전달 기록 ({deliveries.length})</h3>
+          <Button type="button" variant="outline" size="xs" disabled={deliveriesLoading} onClick={() => void fetchDeliveries(undefined, true)}>
+            <RefreshCw className={deliveriesLoading ? "bp-spin" : undefined} aria-hidden="true" />상태 동기화
+          </Button>
         </div>
         {replyError && <div className="bp-alert bp-alert-err" role="alert">{replyError}</div>}
         {deliveries.length === 0 ? (
@@ -371,6 +377,13 @@ export function BlueprintBotsView() {
                 </div>
                 {d.summary && <p className="bp-delivery-summary">{d.summary}</p>}
                 {d.error && <p className="bp-delivery-error">{d.error}</p>}
+                {d.adapterId === "orca" && (
+                  <div className="bp-delivery-actions">
+                    <button type="button" className="bp-open-orca-btn" onClick={() => void openDeliveryChat(d.id).catch((e) => setReplyError(e instanceof Error ? e.message : "Orca 채팅을 열 수 없습니다."))}>
+                      <ExternalLink aria-hidden="true" />Orca에서 채팅 열기
+                    </button>
+                  </div>
+                )}
                 {d.replies.length > 0 && (
                   <ul className="bp-reply-thread">
                     {d.replies.map((r, i) => (

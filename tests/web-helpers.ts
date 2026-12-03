@@ -181,6 +181,6 @@ export function useRelayServer() {
     await stop();
     const target = realpathSync(env.dir);
     if (path.dirname(target).toLowerCase() !== realpathSync(tmpdir()).toLowerCase() || !path.basename(target).startsWith("relay-browser-")) throw new Error("Unsafe cleanup");
-    rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    rmSync(target, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 });
   });
 }

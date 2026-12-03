@@ -363,7 +363,7 @@ export function handler(service: SessionService, config: Config, { notes, files,
     }
     return read(request);
   };
-  return config.mode === "remote" ? remoteHandler(config, local, index?.host) : local;
+  return config.mode === "remote" ? remoteHandler(config, local, index?.host, blueprints?.registry) : local;
 }
 
 export function startServer(config: Config) {

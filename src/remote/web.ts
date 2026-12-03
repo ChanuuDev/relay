@@ -1,8 +1,9 @@
 import type { Config } from "../config";
 import { errorBody, RelayError } from "../errors";
 import { RemoteClient } from "./client";
-import { INDEX_API, MAX_IMAGE_UPLOAD_BYTES, MAX_INDEX_BODY_BYTES, parseSearch } from "@relay/core";
+import { INDEX_API, MAX_IMAGE_UPLOAD_BYTES, MAX_INDEX_BODY_BYTES, parseSearch, type BotDelivery, type CompiledBlueprint } from "@relay/core";
 import { BLUEPRINT_API } from "../blueprint/blueprint-api";
+import type { BotRegistry } from "../bots/registry";
 import type { EmbedderHost } from "../notes/embed";
 import { checkRequest, checkWrite, MAX_IMPORT_BYTES, securityHeaders } from "../web/security";
 import { PID_HEADER } from "../web/control";
@@ -15,17 +16,20 @@ import { paths, REMOTE_PREFIX, remotePath } from "./paths";
 export { REMOTE_PREFIX };
 
 /** 로컬 보안 검사를 유지하고 허용한 API만 서버 간 중계한다. 인증·토큰은 브라우저로 보내지 않는다. */
-/** host는 이 PC의 임베딩 서버다. 있으면 검색 요청에 질의 벡터를 실어 보내, 원격 서버가 이 PC로 되물을 길(터널)이 없어도 의미 검색이 된다. */
-export function remoteHandler(config: Config, fallback: (request: Request) => Response | Promise<Response>, host?: EmbedderHost) {
+/** host는 이 PC의 임베딩 서버다. bots는 이 PC의 로컬 봇(Orca 등) 레지스트리다. */
+export function remoteHandler(config: Config, fallback: (request: Request) => Response | Promise<Response>, host?: EmbedderHost, bots?: BotRegistry) {
   const localHeaders = { ...securityHeaders(config.webPort), [PID_HEADER]: String(process.pid) };
+  const myDeviceId = config.remote?.deviceId;
+  const isLocalBotDevice = (deviceId: string) => deviceId === "local" || (Boolean(myDeviceId) && deviceId === myDeviceId);
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/api/v1/")) return fallback(request);
     try {
       checkRequest(request, config.webPort);
-      // 그림 올리기(최대 16MB)와 파일은 오래 걸릴 수 있다.
+      // 그림 올리기(최대 16MB), 파일, 봇 전달/회신은 오래 걸릴 수 있다.
       const image = url.pathname.startsWith("/api/v1/notes/images");
-      const client = new RemoteClient(config, url.pathname.includes("files") || image ? 120_000 : 8000);
+      const slowBot = /\/(deliver|reply)$/.test(url.pathname) && BLUEPRINT_API.test(url.pathname);
+      const client = new RemoteClient(config, url.pathname.includes("files") || image ? 120_000 : slowBot ? 75_000 : 12_000);
       if (url.pathname === "/api/v1/health" && request.method === "GET") {
         let status: Record<string, unknown> = { reachable: false };
         const started = Date.now();
@@ -43,6 +47,8 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       const search = request.method === "POST" && url.pathname === "/api/v1/notes/search";
       const wait = search ? Math.min(30_000, Math.max(0, Number(url.searchParams.get("wait")) || 0)) : 0;
       if (search) url.searchParams.delete("wait");
+      const syncDeliveries = request.method === "GET" && url.pathname === "/api/v1/deliveries" && url.searchParams.get("sync") === "1";
+      if (syncDeliveries) url.searchParams.delete("sync");
       let route = url.pathname + url.search;
       let encode = false;
       let body: unknown;
@@ -94,15 +100,100 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
         if ((!fileApi && !explicitFiles) || !url.pathname.endsWith("/content")) throw new RelayError("METHOD_NOT_ALLOWED", "파일 업로드만 PUT으로 보낼 수 있습니다.", 2, 405);
         if (request.headers.get("origin") !== url.origin || (request.headers.get("sec-fetch-site") != null && request.headers.get("sec-fetch-site") !== "same-origin")) throw new RelayError("FORBIDDEN", "이 화면에서 보낸 업로드만 받습니다.", 2, 403);
       }
+      // 이 PC의 로컬 봇 채팅 열기는 원격 서버를 거치지 않고 바로 로컬 어댑터(Orca 등)에서 실행한다.
+      const openDeliveryMatch = request.method === "POST" ? /^\/api\/v1\/deliveries\/([^/]+)\/open$/.exec(url.pathname) : null;
+      if (openDeliveryMatch) {
+        if (!bots) throw new RelayError("NOT_FOUND", "로컬 봇 어댑터를 사용할 수 없습니다.", 3, 404);
+        const deliveryId = decodeURIComponent(openDeliveryMatch[1]!);
+        const list = await client.json<{ items: BotDelivery[] }>("/api/v1/deliveries?limit=100");
+        const target = list.items.find((d) => d.id === deliveryId);
+        if (!target) throw new RelayError("NOT_FOUND", `전달 기록을 찾을 수 없습니다: ${deliveryId}`, 3, 404);
+        if (!isLocalBotDevice(target.deviceId)) throw new RelayError("FORBIDDEN", "다른 PC의 봇 채팅은 이 PC에서 직접 열 수 없습니다.", 2, 403);
+        const opened = await bots.openChat(target);
+        if (!opened.ok) throw new RelayError("INTERNAL_ERROR", opened.error || "봇 채팅을 열 수 없습니다.", 5, 502);
+        return Response.json({ schemaVersion: 1, ok: true }, { headers: localHeaders });
+      }
       const headers = new Headers();
       for (const name of ["content-type", "range", "if-none-match"]) { const value = request.headers.get(name); if (value) headers.set(name, value); }
       const response = await client.fetch(route, { method: request.method, headers,
         ...(request.method === "POST" ? { body: JSON.stringify(body) } : request.method === "PUT" ? { body: request.body } : {}) },
         // 색인 API·읽기 전용 블루프린트 미리보기/컴파일/새로고침은 멱등 키를 붙이지 않는다.
-        request.method === "POST" && !indexApi && !/\/(preview|compile|refresh|report|claim)$/.test(url.pathname) ? crypto.randomUUID() : undefined);
+        request.method === "POST" && !indexApi && !/\/(preview|compile|refresh|report|claim|open)$/.test(url.pathname) ? crypto.randomUUID() : undefined);
       const outgoing = new Headers(localHeaders);
       for (const name of ["content-type", "content-length", "content-range", "accept-ranges", "etag", "content-disposition", "x-file-modified", "retry-after"]) {
         const value = response.headers.get(name); if (value) outgoing.set(name, value);
+      }
+      // 원격 모드에서 이 PC의 로컬 봇(Orca 등)으로 전달 요청이 들어오면 '전달 대기'로 두지 않고 즉시 로컬 봇으로 실행해 결과를 서버에 보고한다.
+      if (bots && response.ok && request.method === "POST" && /^\/api\/v1\/blueprints\/[^/]+\/deliver$/.test(url.pathname)) {
+        const data = await response.json() as { schemaVersion: 1; delivery: BotDelivery; compiled: CompiledBlueprint };
+        let delivery = data.delivery;
+        if (delivery.state === "requested" && delivery.adapterId !== "webhook" && isLocalBotDevice(delivery.deviceId)) {
+          try {
+            await client.json(`/api/v1/deliveries/${encodeURIComponent(delivery.id)}/claim`, { deviceId: delivery.deviceId });
+            const receipt = await bots.deliver({
+              deliveryId: delivery.id,
+              blueprintId: delivery.blueprintId ?? data.compiled.blueprintId,
+              blueprintTitle: delivery.blueprintTitle,
+              target: { adapterId: delivery.adapterId, targetId: delivery.targetId, deviceId: delivery.deviceId, label: delivery.targetName, options: delivery.options },
+              subject: delivery.subject,
+              extraNote: delivery.extraNote,
+              deliveryStyle: delivery.deliveryStyle,
+              compiled: data.compiled,
+              options: delivery.options,
+            });
+            const reported = await client.json<{ delivery: BotDelivery }>(`/api/v1/deliveries/${encodeURIComponent(delivery.id)}/report`, { deviceId: delivery.deviceId, ...receipt });
+            delivery = reported.delivery;
+          } catch (error) {
+            const msg = error instanceof Error ? error.message : "로컬 봇 전달에 실패했습니다.";
+            const reported = await client.json<{ delivery: BotDelivery }>(`/api/v1/deliveries/${encodeURIComponent(delivery.id)}/report`, {
+              deviceId: delivery.deviceId, state: "failed", error: msg,
+            }).catch(() => null);
+            delivery = reported?.delivery ?? { ...delivery, state: "failed", error: msg };
+          }
+        }
+        outgoing.delete("content-length");
+        return Response.json({ ...data, delivery }, { status: response.status, headers: outgoing });
+      }
+      // 원격 모드에서 이 PC의 로컬 봇 전달 건에 회신하면 원격 DB 기록과 함께 로컬 봇에도 즉시 전송한다.
+      if (bots && response.ok && request.method === "POST" && /^\/api\/v1\/deliveries\/[^/]+\/reply$/.test(url.pathname)) {
+        const data = await response.json() as { schemaVersion: 1; delivery: BotDelivery };
+        let delivery = data.delivery;
+        const replyText = typeof (body as { body?: unknown } | null)?.body === "string" ? (body as { body: string }).body.trim() : "";
+        if (replyText && delivery.adapterId !== "webhook" && isLocalBotDevice(delivery.deviceId)) {
+          try {
+            const receipt = await bots.reply(delivery, replyText);
+            const reported = await client.json<{ delivery: BotDelivery }>(`/api/v1/deliveries/${encodeURIComponent(delivery.id)}/report`, { deviceId: delivery.deviceId, ...receipt });
+            delivery = reported.delivery;
+          } catch (error) {
+            const msg = error instanceof Error ? error.message : "봇 회신 전달 실패";
+            const reported = await client.json<{ delivery: BotDelivery }>(`/api/v1/deliveries/${encodeURIComponent(delivery.id)}/report`, {
+              deviceId: delivery.deviceId, state: delivery.state, error: msg,
+            }).catch(() => null);
+            delivery = reported?.delivery ?? { ...delivery, error: msg };
+          }
+        }
+        outgoing.delete("content-length");
+        return Response.json({ ...data, delivery }, { status: response.status, headers: outgoing });
+      }
+      // ?sync=1로 전달 목록을 조회하면 이 PC의 진행 중 봇 전달 상태를 Orca에서 확인해 원격 서버에도 즉시 반영한다.
+      if (bots && syncDeliveries && response.ok) {
+        const data = await response.json() as { schemaVersion: 1; items: BotDelivery[] };
+        const cutoff = Date.now() - 24 * 60 * 60_000;
+        const active = data.items.filter((d) => d.adapterId !== "webhook" && isLocalBotDevice(d.deviceId) && ["sent", "working", "waiting"].includes(d.state) && d.createdAt >= cutoff).slice(0, 6);
+        if (active.length) {
+          const updatedMap = new Map<string, BotDelivery>();
+          await Promise.all(active.map(async (d) => {
+            const receipt = await bots.checkDelivery(d);
+            if (!receipt) return;
+            const reported = await client.json<{ delivery: BotDelivery }>(`/api/v1/deliveries/${encodeURIComponent(d.id)}/report`, { deviceId: d.deviceId, ...receipt }).catch(() => null);
+            if (reported?.delivery) updatedMap.set(d.id, reported.delivery);
+          }));
+          if (updatedMap.size) {
+            data.items = data.items.map((item) => updatedMap.get(item.id) ?? item);
+          }
+        }
+        outgoing.delete("content-length");
+        return Response.json(data, { status: response.status, headers: outgoing });
       }
       if (encode && response.headers.get("content-type")?.includes("application/json")) {
         outgoing.delete("content-length");

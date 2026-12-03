@@ -107,4 +107,16 @@ export class BotRegistry {
     if (!adapter?.reply) throw new RelayError("INVALID_ARGUMENT", `${delivery.adapterId} 어댑터는 회신을 지원하지 않습니다.`);
     return adapter.reply(delivery, body);
   }
+
+  async checkDelivery(delivery: BotDelivery): Promise<BotDeliveryReceipt | null> {
+    const adapter = this.adapters.get(delivery.adapterId);
+    if (!adapter?.checkDelivery) return null;
+    try { return await adapter.checkDelivery(delivery); } catch { return null; }
+  }
+
+  async openChat(delivery: BotDelivery): Promise<{ ok: boolean; error?: string }> {
+    const adapter = this.adapters.get(delivery.adapterId);
+    if (!adapter?.openChat) return { ok: false, error: `${delivery.adapterId} 어댑터는 앱에서 바로 열기를 지원하지 않습니다.` };
+    return adapter.openChat(delivery);
+  }
 }

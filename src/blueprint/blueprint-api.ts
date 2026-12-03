@@ -7,7 +7,7 @@ import type { BlueprintStore } from "./blueprint.store";
 import type { BotRegistry } from "../bots/registry";
 import { RelayError } from "../errors";
 
-export const BLUEPRINT_API = /^\/api\/v1\/(?:blueprints(?:\/(?:preview|[^/]+(?:\/(?:compile|deliver|deliveries))?))?|bots(?:\/(?:refresh|profiles|report))?|deliveries(?:\/[^/]+(?:\/(?:reply|claim|report))?)?)$/;
+export const BLUEPRINT_API = /^\/api\/v1\/(?:blueprints(?:\/(?:preview|[^/]+(?:\/(?:compile|deliver|deliveries))?))?|bots(?:\/(?:refresh|profiles|report))?|deliveries(?:\/[^/]+(?:\/(?:reply|claim|report|open))?)?)$/;
 
 export interface BlueprintApiDeps {
   store: BlueprintStore;
@@ -16,7 +16,7 @@ export interface BlueprintApiDeps {
 }
 
 const SINGLE_BP = /^\/api\/v1\/blueprints\/([^/]+)(?:\/(compile|deliver|deliveries))?$/;
-const DELIVERY_ROUTE = /^\/api\/v1\/deliveries\/([^/]+)\/(reply|claim|report)$/;
+const DELIVERY_ROUTE = /^\/api\/v1\/deliveries\/([^/]+)\/(reply|claim|report|open)$/;
 
 /** 로컬 Relay 웹 서버의 Blueprint·Bot·Delivery API 처리기. */
 export async function serveBlueprintLocal(
@@ -177,24 +177,47 @@ export async function serveBlueprintLocal(
     if (method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", "GET만 허용합니다.", 2, 405);
     const states = query.state ? query.state.split(",").filter(Boolean) as BotDelivery["state"][] : undefined;
     const limit = query.limit ? Math.max(1, Math.min(200, Number(query.limit) || 50)) : 50;
-    return {
-      status: 200,
-      body: {
-        schemaVersion: 1,
-        items: deps.store.listDeliveries({
-          ...(query.blueprintId ? { blueprintId: query.blueprintId } : {}),
-          ...(query.device ? { deviceId: query.device } : {}),
-          ...(states?.length ? { states } : {}),
-          limit,
-        }),
-      },
-    };
+    let items = deps.store.listDeliveries({
+      ...(query.blueprintId ? { blueprintId: query.blueprintId } : {}),
+      ...(query.device ? { deviceId: query.device } : {}),
+      ...(states?.length ? { states } : {}),
+      limit,
+    });
+    if (query.sync === "1") {
+      const cutoff = Date.now() - 24 * 60 * 60_000;
+      const active = items.filter((d) => d.adapterId !== "webhook" && ["sent", "working", "waiting"].includes(d.state) && d.createdAt >= cutoff).slice(0, 6);
+      if (active.length) {
+        const updates = await Promise.all(active.map(async (d) => ({ d, receipt: await deps.registry.checkDelivery(d) })));
+        let changed = false;
+        for (const { d, receipt } of updates) {
+          if (!receipt) continue;
+          deps.store.updateDelivery(d.id, receipt);
+          changed = true;
+        }
+        if (changed) {
+          items = deps.store.listDeliveries({
+            ...(query.blueprintId ? { blueprintId: query.blueprintId } : {}),
+            ...(query.device ? { deviceId: query.device } : {}),
+            ...(states?.length ? { states } : {}),
+            limit,
+          });
+        }
+      }
+    }
+    return { status: 200, body: { schemaVersion: 1, items } };
   }
   const deliveryMatch = DELIVERY_ROUTE.exec(pathname);
   if (deliveryMatch) {
     if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
     const id = decodeURIComponent(deliveryMatch[1]!);
     const action = deliveryMatch[2]!;
+    if (action === "open") {
+      const current = deps.store.getDelivery(id);
+      if (!current) throw new RelayError("NOT_FOUND", `전달 기록을 찾을 수 없습니다: ${id}`, 3, 404);
+      const res = await deps.registry.openChat(current);
+      if (!res.ok) throw new RelayError("INTERNAL_ERROR", res.error || "봇 채팅을 열 수 없습니다.", 5, 502);
+      return { status: 200, body: { schemaVersion: 1, ok: true } };
+    }
     if (action === "reply") {
       const current = deps.store.getDelivery(id);
       if (!current) throw new RelayError("NOT_FOUND", `전달 기록을 찾을 수 없습니다: ${id}`, 3, 404);

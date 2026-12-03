@@ -120,6 +120,25 @@ test("블루프린트 독립 Dock 앱: 노드 조립 → 봇 목록에서 Webhoo
     await expect(bpWin.locator(".bp-reply-thread")).toContainText("감사합니다, 진행해 주세요.");
     expect(mock.payloads).toHaveLength(2);
 
+    // 7. 캔버스 하단 대화형 전달 바: 첨부 칩(설계도·지시문·메모) 미리 보기 + 종이비행기 아이콘으로 바로 전송
+    const chatDock = bpWin.locator(".bp-chat-dock");
+    await expect(chatDock).toBeVisible();
+    await expect(chatDock.locator(".bp-chat-attachments")).toContainText("릴리스 자동화 설계도");
+    await expect(chatDock.locator(".bp-chat-attachments")).toContainText("릴리스 체크리스트");
+    await chatDock.locator(".bp-attach-chip-main").click();
+    await expect(chatDock.locator(".bp-chat-preview")).toContainText("릴리스 체크리스트 (note-bp-)");
+    await chatDock.getByRole("button", { name: "미리 보기 닫기" }).click();
+    await expect(chatDock.locator(".bp-chat-preview")).toHaveCount(0);
+
+    await chatDock.getByLabel("봇에게 보낼 메시지").fill("대화창에서 바로 전달합니다.");
+    await chatDock.getByRole("button", { name: "설계도와 메시지 전송" }).click();
+    await expect.poll(() => mock.payloads.length).toBe(3);
+    const chatPayload = mock.payloads[2] as { message?: string };
+    expect(chatPayload.message).toContain("Blueprint ID: release-flow");
+    expect(chatPayload.message).toContain("대화창에서 바로 전달합니다.");
+    await expect(chatDock.locator(".bp-chat-live")).toContainText("전달됨");
+    await expect(chatDock.locator(".bp-chat-live")).toContainText("E2E 테스트 봇");
+
     expect(errors).toEqual([]);
   } finally {
     await new Promise<void>((resolve) => mock.server.close(() => resolve()));

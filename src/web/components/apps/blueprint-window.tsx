@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  AlertTriangle, ArrowDown, ArrowUp, Bot, Check, CheckCircle2, ChevronRight, ClipboardCopy, Code2, FileText,
-  Folder as FolderIcon, FolderOpen, FolderTree, LayoutGrid, Link2, ListChevronsDownUp, Plus, RefreshCw, Search, Send,
-  ShieldCheck, Sparkles, Terminal, Trash2, Undo2, Unlink, X,
+  AlertTriangle, ArrowDown, ArrowUp, Bot, Check, CheckCircle2, ChevronRight, ClipboardCopy, Code2, ExternalLink, FileText,
+  Folder as FolderIcon, FolderOpen, FolderTree, LayoutGrid, Link2, ListChevronsDownUp, MessageSquareText, Paperclip, Plus,
+  RefreshCw, Search, Send, ShieldCheck, Sparkles, Terminal, Trash2, Undo2, Unlink, X,
 } from "lucide-react";
 import {
   blueprintCommand, blueprintLabel, blueprintReference, BOT_STATUS_LABELS, canConnect, compileBlueprint,
@@ -31,6 +31,19 @@ const timeFmt = new Intl.DateTimeFormat("ko-KR", { month: "2-digit", day: "2-dig
 
 const toNoteItem = (item: Item): NoteItem => (item.kind === "note" ? item : { ...item, updatedAt: item.createdAt });
 
+function deliveryFallbackSummary(d: BotDelivery): string {
+  switch (d.state) {
+    case "requested": return "로컬 PC 봇 워커의 전달을 기다리고 있습니다…";
+    case "claimed": return `${d.targetName}에게 메시지를 전송하고 있습니다…`;
+    case "sent": return `${d.targetName}에 전달되었습니다. 봇 응답을 기다리는 중…`;
+    case "working": return `${d.targetName}이(가) 작업을 진행 중입니다…`;
+    case "waiting": return `${d.targetName}의 응답을 기다리고 있습니다…`;
+    case "finished": return `${d.targetName}의 응답이 도착했습니다.`;
+    case "failed": return "전달에 실패했습니다.";
+    case "cancelled": return "전달이 취소되었습니다.";
+  }
+}
+
 export function BlueprintWindow({ copy }: { copy: (value: string) => void | Promise<void> }) {
   const isOpen = useDesktop((s) => s.windows.blueprint.open);
   const openApp = useDesktop((s) => s.open);
@@ -46,6 +59,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
   const bots = useBlueprints((s) => s.bots);
   const botsLoading = useBlueprints((s) => s.botsLoading);
   const deliveries = useBlueprints((s) => s.deliveries);
+  const deliveriesLoading = useBlueprints((s) => s.deliveriesLoading);
   const undoStack = useBlueprints((s) => s.undoStack);
 
   const selectBlueprint = useBlueprints((s) => s.selectBlueprint);
@@ -68,6 +82,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
   const fetchDeliveries = useBlueprints((s) => s.fetchDeliveries);
   const deliverBlueprint = useBlueprints((s) => s.deliverBlueprint);
   const replyDelivery = useBlueprints((s) => s.replyDelivery);
+  const openDeliveryChat = useBlueprints((s) => s.openDeliveryChat);
 
   const items = useNotes((s) => s.items);
   const sessionsQuery = useQuery(resource<ListData<Session>>("/api/v1/sessions?limit=80", isOpen));
@@ -81,6 +96,8 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
   const [orcaKind, setOrcaKind] = useState<"handoff" | "question">("handoff");
   const [subject, setSubject] = useState("");
   const [extraNote, setExtraNote] = useState("");
+  const [chatInput, setChatInput] = useState("");
+  const [showAttachPreview, setShowAttachPreview] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendFeedback, setSendFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
@@ -89,8 +106,22 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
   useEffect(() => {
     if (!isOpen) return;
     void fetchBots();
-    void fetchDeliveries();
+    void fetchDeliveries(undefined, true);
   }, [isOpen, fetchBots, fetchDeliveries]);
+
+  const hasActiveDelivery = useMemo(
+    () => deliveries.some((d) => ["requested", "claimed", "sent", "working", "waiting"].includes(d.state)),
+    [deliveries],
+  );
+
+  // 진행 중인 봇 전달이 있으면 4초마다 Orca 상태·응답을 자동 동기화한다.
+  useEffect(() => {
+    if (!isOpen || !hasActiveDelivery) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) void fetchDeliveries(undefined, true);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [isOpen, hasActiveDelivery, fetchDeliveries]);
 
   const blueprints = useMemo(
     () => Object.values(blueprintsMap).sort((a, b) => b.updatedAt - a.updatedAt),
@@ -232,8 +263,9 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
     e.dataTransfer.effectAllowed = "copy";
   }
 
-  async function handleDeliver() {
+  async function handleDeliver(overrideNote?: string) {
     if (!active || !selectedBot) return;
+    const noteText = (overrideNote !== undefined ? overrideNote : extraNote).trim();
     setSending(true);
     setSendFeedback(null);
     try {
@@ -251,7 +283,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
           options,
         },
         subject: subject.trim() || blueprintLabel(active),
-        extraNote: extraNote.trim(),
+        extraNote: noteText,
         deliveryStyle,
         options,
       });
@@ -259,12 +291,21 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
         setSendFeedback({ ok: false, text: delivery.error || "전달에 실패했습니다." });
       } else {
         setSendFeedback({ ok: true, text: `${delivery.targetName}에게 전달했습니다 (${DELIVERY_STATE_LABELS[delivery.state]}).` });
-        setExtraNote("");
+        if (overrideNote !== undefined) setChatInput("");
+        else setExtraNote("");
       }
     } catch (err) {
       setSendFeedback({ ok: false, text: err instanceof Error ? err.message : "봇 전달에 실패했습니다." });
     } finally {
       setSending(false);
+    }
+  }
+
+  async function handleOpenDelivery(delivery: BotDelivery) {
+    try {
+      await openDeliveryChat(delivery.id);
+    } catch (err) {
+      setSendFeedback({ ok: false, text: err instanceof Error ? err.message : "Orca 채팅을 열 수 없습니다." });
     }
   }
 
@@ -560,6 +601,176 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                         })}
                       </div>
                     </aside>
+
+                    {/* ── 캔버스 하단 대화형 전달 바 (지시문·메모·세션을 첨부 칩으로 표시) ── */}
+                    <section className="bp-chat-dock material-chrome" aria-label="대화형 설계도 전달">
+                      {showAttachPreview && (
+                        <div className="bp-chat-preview" role="region" aria-label="첨부된 설계도 미리 보기">
+                          <div className="bp-chat-preview-head">
+                            <span>첨부될 설계도 · 약 {compiled.tokens.toLocaleString()} tok</span>
+                            <div className="bp-inline-actions">
+                              <Button type="button" variant="ghost" size="icon-xs" aria-label="첨부 전문 복사" title="전문 복사" onClick={() => void copy(compiled.markdown)}>
+                                <ClipboardCopy aria-hidden="true" />
+                              </Button>
+                              <Button type="button" variant="ghost" size="icon-xs" aria-label="미리 보기 닫기" onClick={() => setShowAttachPreview(false)}>
+                                <X aria-hidden="true" />
+                              </Button>
+                            </div>
+                          </div>
+                          <pre className="bp-preview-md bp-chat-preview-body">{compiled.markdown}</pre>
+                        </div>
+                      )}
+
+                      {activeDeliveries[0] && (
+                        <div className="bp-chat-live" data-state={activeDeliveries[0].state}>
+                          <span className="bp-state-pill" data-state={activeDeliveries[0].state}>
+                            {(activeDeliveries[0].state === "sent" || activeDeliveries[0].state === "finished" || activeDeliveries[0].state === "waiting") && <CheckCircle2 aria-hidden="true" />}
+                            {DELIVERY_STATE_LABELS[activeDeliveries[0].state]}
+                          </span>
+                          <span className="bp-chat-live-text" title={activeDeliveries[0].error || activeDeliveries[0].summary || deliveryFallbackSummary(activeDeliveries[0])}>
+                            <strong>{activeDeliveries[0].targetName}</strong>
+                            {" · "}
+                            {activeDeliveries[0].error
+                              ? activeDeliveries[0].error
+                              : (() => {
+                                  const botReply = [...activeDeliveries[0].replies].reverse().find((r) => r.from === "bot");
+                                  return botReply?.text || activeDeliveries[0].summary || deliveryFallbackSummary(activeDeliveries[0]);
+                                })()}
+                          </span>
+                          <div className="bp-chat-live-actions">
+                            {activeDeliveries[0].adapterId === "orca" && (
+                              <button type="button" className="bp-open-orca-btn" title="Orca에서 이 봇 채팅 열기" onClick={() => void handleOpenDelivery(activeDeliveries[0]!)}>
+                                <ExternalLink aria-hidden="true" />Orca에서 열기
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="bp-chat-sync-btn"
+                              aria-label="전달 상태 새로고침"
+                              title="전달 상태·응답 확인"
+                              disabled={deliveriesLoading}
+                              onClick={() => void fetchDeliveries(undefined, true)}
+                            >
+                              <RefreshCw className={deliveriesLoading ? "bp-spin" : undefined} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="bp-chat-attachments" aria-label="첨부된 설계도 컨텍스트">
+                        <button
+                          type="button"
+                          className="bp-attach-chip bp-attach-chip-main"
+                          data-open={showAttachPreview ? "" : undefined}
+                          title="클릭하여 첨부될 컴파일 설계도 미리 보기"
+                          onClick={() => setShowAttachPreview((v) => !v)}
+                        >
+                          <Paperclip aria-hidden="true" />
+                          <span>{blueprintLabel(active)}</span>
+                          <span className="bp-attach-tok">{compiled.tokens.toLocaleString()} tok</span>
+                        </button>
+                        {compiled.directives.slice(0, 2).map((d, idx) => (
+                          <button
+                            key={`dir-${idx}`}
+                            type="button"
+                            className="bp-attach-chip"
+                            data-kind="directive"
+                            title={d.text}
+                            onClick={() => setShowAttachPreview((v) => !v)}
+                          >
+                            <MessageSquareText aria-hidden="true" />
+                            <span>{d.title}</span>
+                          </button>
+                        ))}
+                        {compiled.manifest.notes.slice(0, 3).map((n) => (
+                          <button
+                            key={`note-${n.id}`}
+                            type="button"
+                            className="bp-attach-chip"
+                            data-kind="note"
+                            title={`${n.title} (${n.id})`}
+                            onClick={() => setShowAttachPreview((v) => !v)}
+                          >
+                            <FileText aria-hidden="true" />
+                            <span>{n.title}</span>
+                          </button>
+                        ))}
+                        {compiled.manifest.sessions.slice(0, 2).map((s) => (
+                          <button
+                            key={`sess-${s.id}`}
+                            type="button"
+                            className="bp-attach-chip"
+                            data-kind="session"
+                            title={s.label}
+                            onClick={() => setShowAttachPreview((v) => !v)}
+                          >
+                            <Terminal aria-hidden="true" />
+                            <span>{s.label}</span>
+                          </button>
+                        ))}
+                        {(() => {
+                          const total = compiled.directives.length + compiled.manifest.notes.length + compiled.manifest.sessions.length;
+                          const shown = Math.min(2, compiled.directives.length) + Math.min(3, compiled.manifest.notes.length) + Math.min(2, compiled.manifest.sessions.length);
+                          return total > shown ? (
+                            <button type="button" className="bp-attach-chip" onClick={() => setShowAttachPreview((v) => !v)}>
+                              +{total - shown}
+                            </button>
+                          ) : null;
+                        })()}
+                        <div className="bp-chat-bot-wrap">
+                          <Bot aria-hidden="true" />
+                          <select
+                            className="bp-chat-bot-select"
+                            aria-label="대화할 대상 봇"
+                            value={selectedBot?.id ?? ""}
+                            onChange={(e) => setSelectedBotId(e.target.value || null)}
+                          >
+                            {!botItems.length && <option value="">봇 없음</option>}
+                            {botItems.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.name} ({BOT_STATUS_LABELS[b.status]})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <form
+                        className="bp-chat-input-row"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!selectedBot || sending) return;
+                          void handleDeliver(chatInput);
+                        }}
+                      >
+                        <textarea
+                          className="bp-chat-textarea"
+                          rows={1}
+                          value={chatInput}
+                          aria-label="봇에게 보낼 메시지"
+                          placeholder={selectedBot ? `${selectedBot.name}에게 메시지 입력… (Enter 전송 · 첨부 설계도 함께 전달)` : "전달할 봇이 없습니다 (상단 봇 목록 확인)"}
+                          maxLength={2000}
+                          disabled={!selectedBot || sending}
+                          onChange={(e) => setChatInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing) return;
+                            if (e.key === "Enter" && !e.shiftKey) {
+                              e.preventDefault();
+                              if (selectedBot && !sending) void handleDeliver(chatInput);
+                            }
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          className="bp-chat-send-btn"
+                          aria-label="설계도와 메시지 전송"
+                          title={selectedBot ? `${selectedBot.name}에게 설계도와 메시지 전송 (Enter)` : "전달할 봇을 선택하세요"}
+                          disabled={!selectedBot || sending}
+                        >
+                          <Send aria-hidden="true" />
+                        </button>
+                      </form>
+                    </section>
                   </section>
                 }
                 side={
@@ -756,7 +967,20 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                     {/* ── 최근 전달 + 간단 회신 ─────────── */}
                     {activeDeliveries.length > 0 && (
                       <section className="bp-insp-sec">
-                        <h4>이 설계도의 전달 기록</h4>
+                        <div className="bp-insp-sec-head">
+                          <h4>이 설계도의 전달 기록</h4>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label="전달 기록 새로고침"
+                            title="봇 진행 상태·응답 확인"
+                            disabled={deliveriesLoading}
+                            onClick={() => void fetchDeliveries(undefined, true)}
+                          >
+                            <RefreshCw className={deliveriesLoading ? "bp-spin" : undefined} aria-hidden="true" />
+                          </Button>
+                        </div>
                         <div className="bp-delivery-list bp-delivery-compact">
                           {activeDeliveries.map((d) => (
                             <article key={d.id} className="bp-delivery-card" data-state={d.state}>
@@ -768,8 +992,15 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                                 <strong>{d.targetName}</strong>
                                 <time className="bp-delivery-time">{timeFmt.format(d.updatedAt)}</time>
                               </div>
-                              {d.summary && <p className="bp-delivery-summary">{d.summary}</p>}
+                              <p className="bp-delivery-summary">{d.summary || deliveryFallbackSummary(d)}</p>
                               {d.error && <p className="bp-delivery-error">{d.error}</p>}
+                              {d.adapterId === "orca" && (
+                                <div className="bp-delivery-actions">
+                                  <button type="button" className="bp-open-orca-btn" onClick={() => void handleOpenDelivery(d)}>
+                                    <ExternalLink aria-hidden="true" />Orca에서 채팅 열기
+                                  </button>
+                                </div>
+                              )}
                               {d.replies.length > 0 && (
                                 <ul className="bp-reply-thread">
                                   {d.replies.map((r, i) => (

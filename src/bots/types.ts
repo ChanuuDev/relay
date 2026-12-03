@@ -34,4 +34,8 @@ export interface BotAdapter {
   discover(): Promise<BotTarget[]>;
   deliver(request: BotDeliveryRequest): Promise<BotDeliveryReceipt>;
   reply?(delivery: BotDelivery, body: string): Promise<BotDeliveryReceipt>;
+  /** 전달 이후 봇의 진행 상태·응답을 조회한다(변화가 없으면 null). */
+  checkDelivery?(delivery: BotDelivery): Promise<BotDeliveryReceipt | null>;
+  /** 봇의 해당 채팅 창/탭을 로컬 앱에서 직접 연다(예: Orca 채팅 탭 포커스). */
+  openChat?(delivery: BotDelivery): Promise<{ ok: boolean; error?: string }>;
 }

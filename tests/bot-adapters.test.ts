@@ -47,16 +47,27 @@ describe("OrcaBotAdapter", () => {
           stderr: "",
         };
       }
+      if (args[0] === "bot" && args[1] === "chats" && args[2] === "open") {
+        return { exitCode: 0, stdout: JSON.stringify({ ok: true, result: { opened: true } }), stderr: "" };
+      }
       if (args[0] === "bot" && args[1] === "chats") {
         const botName = args[args.indexOf("--bot") + 1];
         return {
           exitCode: 0,
           stdout: JSON.stringify({
             ok: true,
-            result: { chats: [{ id: `chat-${botName}`, title: "Home", home: true, closed: false }] },
+            result: {
+              chats: [
+                { id: `chat-${botName}`, title: "Home", home: true, closed: false, lastActivityAt: 1000, lastAsked: null, lastSaid: null },
+                { id: "chat-new-1", title: "설계도 전달", home: false, closed: false, lastActivityAt: Date.now(), lastAsked: "체크리스트 확인", lastSaid: "모든 점검을 완료했습니다." },
+              ],
+            },
           }),
           stderr: "",
         };
+      }
+      if (args[0] === "orchestration" && args[1] === "inbox") {
+        return { exitCode: 0, stdout: JSON.stringify({ ok: true, result: { messages: [] } }), stderr: "" };
       }
       if (args[0] === "orchestration" && args[1] === "send") {
         return {
@@ -98,31 +109,49 @@ describe("OrcaBotAdapter", () => {
       options: { chat: "new", type: "handoff" },
     });
     expect(receipt.state).toBe("sent");
-    expect(receipt.externalRef).toMatchObject({ chatId: "chat-new-1", messageId: "msg-42" });
+    expect(receipt.externalRef).toMatchObject({ chatId: "chat-new-1", messageId: "msg-42", sender: "relay:dlv_100" });
 
-    const sendCall = calls.find((c) => c.args[0] === "orchestration")!;
+    const sendCall = calls.find((c) => c.args[0] === "orchestration" && c.args[1] === "send")!;
+    expect(sendCall.args).toContain("--from");
+    expect(sendCall.args).toContain("relay:dlv_100");
+    expect(sendCall.args).not.toContain("--retry-request");
     expect(sendCall.args).toContain("--body-file");
     expect(sendCall.args).toContain("-");
-    expect(sendCall.args).toContain("--retry-request");
     expect(sendCall.args).toContain("--chat");
     expect(sendCall.args).toContain("new");
     expect(sendCall.stdin).toContain("Relay Blueprint를 참조해 주세요.");
     expect(sendCall.stdin).toContain("우선 검토 부탁드립니다.");
+    // 새 채팅 생성 시 Orca 탭에 바로 열도록 bot chats open을 호출한다.
+    expect(calls.some((c) => c.args[0] === "bot" && c.args[1] === "chats" && c.args[2] === "open" && c.args[3] === "chat-new-1")).toBe(true);
 
     const delivery: BotDelivery = {
       id: "dlv_100", blueprintId: compiled.blueprintId, blueprintTitle: compiled.title, compiledHash: compiled.compiledHash,
       deliveryStyle: "hybrid", adapterId: "orca", targetId: "orca:bot-dev", targetName: "dev-bot", deviceId: "dev_test",
-      subject: "설계도 전달", extraNote: "", options: {}, state: "sent",
+      subject: "설계도 전달", extraNote: "", options: { chat: "new" }, state: "sent",
       externalRef: receipt.externalRef ?? null, summary: receipt.summary ?? null, error: null, replies: [],
       createdAt: 1, updatedAt: 1,
     };
     const replyReceipt = await adapter.reply(delivery, "확인했습니다.");
-    expect(replyReceipt.state).toBe("sent");
+    expect(replyReceipt.state).toBe("working");
     const replyCall = calls.at(-1)!;
     expect(replyCall.args).toContain("reply");
+    expect(replyCall.args).toContain("--from");
+    expect(replyCall.args).toContain("relay:dlv_100");
     expect(replyCall.args).toContain("--id");
     expect(replyCall.args).toContain("msg-42");
     expect(replyCall.stdin).toBe("확인했습니다.");
+
+    // checkDelivery: Orca 채팅의 lastSaid 응답을 감지해 finished 상태와 봇 답장을 기록한다.
+    const checked = await adapter.checkDelivery(delivery);
+    expect(checked).not.toBeNull();
+    expect(checked!.state).toBe("finished");
+    expect(checked!.reply?.from).toBe("bot");
+    expect(checked!.reply?.text).toContain("모든 점검을 완료했습니다.");
+
+    // openChat: --focus로 Orca 채팅 탭을 직접 연다.
+    const opened = await adapter.openChat(delivery);
+    expect(opened.ok).toBe(true);
+    expect(calls.at(-1)!.args).toEqual(["bot", "chats", "open", "chat-new-1", "--bot", "dev-bot", "--focus", "--json"]);
   });
 
   test("allowedBots 필터와 실행 실패 처리", async () => {

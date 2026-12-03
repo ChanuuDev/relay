@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.10.0 (2026-12-03)
+
+- **캔버스 하단 대화형 전달 바** 추가: 설계도의 지시문·메모·작업 세션을 첨부 칩(클릭 시 컴파일 미리 보기)으로 보여 주고, 대화 입력창과 종이비행기 전송 버튼(`Enter`)으로 봇에게 바로 전달
+- **Orca 봇 전달 수정 및 실시간 상태·응답 추적**: 원격 모드에서 이 PC의 Orca 봇으로 전달 시 `전달 대기`에 멈추지 않고 즉시 로컬 Orca로 전달·회신(`--from` 발신자 핸들 지정, 잘못된 `--retry-request` 제거, `acceptRemote` 기본 활성화), 새 채팅 자동 열기 및 `Orca에서 열기` 버튼 추가, `orca orchestration inbox`·`orca bot chats` 기반 실시간 상태·봇 응답 동기화(4초 자동 폴링) 및 유리 위 상태 배지 대비 개선
+
 ## 1.9.1 (2026-12-03)
 
 - 블루프린트 좌측 설계도 목록에서 항목을 더블 클릭해 설계도 이름을 바로 변경(Enter·포커스 이탈 저장, Esc 취소)할 수 있도록 개선

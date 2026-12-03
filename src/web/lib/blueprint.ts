@@ -127,9 +127,10 @@ interface BlueprintState {
   fetchBots: (refresh?: boolean) => Promise<BotListResponse | null>;
   saveBotProfile: (input: BotProfileInput) => Promise<BotProfile>;
   deleteBotProfile: (id: string) => Promise<void>;
-  fetchDeliveries: (blueprintId?: string) => Promise<BotDelivery[]>;
+  fetchDeliveries: (blueprintId?: string, sync?: boolean) => Promise<BotDelivery[]>;
   deliverBlueprint: (bpId: string, req: BotDeliveryInput) => Promise<{ delivery: BotDelivery; compiled: CompiledBlueprint }>;
   replyDelivery: (deliveryId: string, body: string) => Promise<BotDelivery>;
+  openDeliveryChat: (deliveryId: string) => Promise<void>;
 }
 
 type Entry = { value: Blueprint | null; stamp: number };
@@ -641,11 +642,13 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
     else void get().fetchBots(true);
   },
 
-  fetchDeliveries: async (blueprintId) => {
+  fetchDeliveries: async (blueprintId, sync = false) => {
     set({ deliveriesLoading: true });
     try {
-      const qs = blueprintId ? `?blueprintId=${encodeURIComponent(blueprintId)}&limit=40` : "?limit=40";
-      const res = await fetch(`${DELIVERIES_API}${qs}`, { cache: "no-store" });
+      const params = new URLSearchParams({ limit: "40" });
+      if (blueprintId) params.set("blueprintId", blueprintId);
+      if (sync) params.set("sync", "1");
+      const res = await fetch(`${DELIVERIES_API}?${params.toString()}`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json() as { items: BotDelivery[] };
       set({ deliveries: data.items, deliveriesLoading: false });
@@ -682,6 +685,16 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
     const data = await res.json() as { delivery: BotDelivery };
     set((s) => ({ deliveries: s.deliveries.map((d) => (d.id === deliveryId ? data.delivery : d)) }));
     return data.delivery;
+  },
+
+  openDeliveryChat: async (deliveryId) => {
+    const res = await fetch(`${DELIVERIES_API}/${encodeURIComponent(deliveryId)}/open`, {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    if (!res.ok) throw new Error(await apiError(res, "Orca 채팅을 열 수 없습니다."));
   },
 }));
 
