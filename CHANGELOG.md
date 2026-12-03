@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.11.1 (2026-12-03)
+
+- **대화형 전달 바 구조·여백 개편**: 캔버스 하단 대화창을 넉넉한 내부 패딩(`18px 20px 14px`)과 상단 자유 입력 영역 / 하단 좌측 첨부 칩·우측 shadcn 봇 선택 및 전송 버튼 구조로 재구성하고, 진행 상태 캡슐을 카드 아래 중앙으로 분리
+- 수신함 Markdown 뷰어 목록 기호(`ul`/`ol`) 표시 보완
+
 ## 1.11.0 (2026-12-03)
 
 - **Relay 수신함(Inbox) 구축**: 봇·에이전트가 `orca orchestration reply`(`terminal_not_found`) 대신 `relay inbox reply <deliveryId> --stdin|--body|--file` 또는 `POST /api/v1/inbox`로 전체 Markdown 작업 결과를 직접 회신하고, SQLite(v13)·PostgreSQL(`0007_inbox.sql`)에 저장·동기화하도록 구현

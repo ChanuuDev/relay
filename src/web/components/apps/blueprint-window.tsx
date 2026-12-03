@@ -699,6 +699,107 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                         </div>
                       )}
 
+                      <form
+                        className="bp-chat-card"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!selectedBot || sending) return;
+                          void handleDeliver(chatInput);
+                        }}
+                      >
+                        <textarea
+                          className="bp-chat-textarea"
+                          rows={2}
+                          value={chatInput}
+                          aria-label="봇에게 보낼 메시지"
+                          placeholder={selectedBot ? `${selectedBot.name}에게 메시지 입력…` : "전달할 봇이 없습니다 (봇 목록 확인)"}
+                          maxLength={2000}
+                          disabled={!selectedBot || sending}
+                          onChange={(e) => setChatInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing) return;
+                            if (e.key === "Enter" && !e.shiftKey) {
+                              e.preventDefault();
+                              if (selectedBot && !sending) void handleDeliver(chatInput);
+                            }
+                          }}
+                        />
+
+                        <div className="bp-chat-footer">
+                          <div className="bp-chat-attachments" aria-label="첨부된 설계도 컨텍스트">
+                            <button
+                              type="button"
+                              className="bp-attach-chip bp-attach-chip-main"
+                              data-open={showAttachPreview ? "" : undefined}
+                              title="클릭하여 첨부될 컴파일 설계도 미리 보기"
+                              onClick={() => setShowAttachPreview((v) => !v)}
+                            >
+                              <Paperclip aria-hidden="true" />
+                              <span>{blueprintLabel(active)}</span>
+                              <span className="bp-attach-tok">{compiled.tokens.toLocaleString()} tok</span>
+                            </button>
+                            {compiled.directives.slice(0, 1).map((d, idx) => (
+                              <button
+                                key={`dir-${idx}`}
+                                type="button"
+                                className="bp-attach-chip"
+                                data-kind="directive"
+                                title={d.text}
+                                onClick={() => setShowAttachPreview((v) => !v)}
+                              >
+                                <MessageSquareText aria-hidden="true" />
+                                <span>{d.title}</span>
+                              </button>
+                            ))}
+                            {compiled.manifest.notes.slice(0, 1).map((n) => (
+                              <button
+                                key={`note-${n.id}`}
+                                type="button"
+                                className="bp-attach-chip"
+                                data-kind="note"
+                                title={`${n.title} (${n.id})`}
+                                onClick={() => setShowAttachPreview((v) => !v)}
+                              >
+                                <FileText aria-hidden="true" />
+                                <span>{n.title}</span>
+                              </button>
+                            ))}
+                            {(() => {
+                              const total = compiled.directives.length + compiled.manifest.notes.length + compiled.manifest.sessions.length;
+                              const shown = Math.min(1, compiled.directives.length) + Math.min(1, compiled.manifest.notes.length);
+                              return total > shown ? (
+                                <button type="button" className="bp-attach-chip" title="첨부 항목 전체 미리 보기" onClick={() => setShowAttachPreview((v) => !v)}>
+                                  +{total - shown}
+                                </button>
+                              ) : null;
+                            })()}
+                          </div>
+
+                          <div className="bp-chat-controls">
+                            <BpSelect
+                              value={selectedBot?.id ?? ""}
+                              onValueChange={(next) => setSelectedBotId(next || null)}
+                              options={botItems.map((b) => ({ value: b.id, label: b.name }))}
+                              placeholder="봇 없음"
+                              ariaLabel="대화할 대상 봇"
+                              className="bp-chat-bot-trigger"
+                              disabled={!botItems.length}
+                              prefix={<Bot className="bp-chat-bot-icon" aria-hidden="true" />}
+                              side="top"
+                            />
+                            <button
+                              type="submit"
+                              className="bp-chat-send-btn"
+                              aria-label="설계도와 메시지 전송"
+                              title={selectedBot ? `${selectedBot.name}에게 설계도와 메시지 전송 (Enter)` : "전달할 봇을 선택하세요"}
+                              disabled={!selectedBot || sending}
+                            >
+                              <Send aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      </form>
+
                       {activeDeliveries[0] && (() => {
                         const latest = activeDeliveries[0]!;
                         const latestInbox = inbox.find((m) => m.deliveryId === latest.id)
@@ -763,119 +864,6 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                           </div>
                         );
                       })()}
-
-                      <div className="bp-chat-card">
-                        <div className="bp-chat-attachments" aria-label="첨부된 설계도 컨텍스트">
-                          <button
-                            type="button"
-                            className="bp-attach-chip bp-attach-chip-main"
-                            data-open={showAttachPreview ? "" : undefined}
-                            title="클릭하여 첨부될 컴파일 설계도 미리 보기"
-                            onClick={() => setShowAttachPreview((v) => !v)}
-                          >
-                            <Paperclip aria-hidden="true" />
-                            <span>{blueprintLabel(active)}</span>
-                            <span className="bp-attach-tok">{compiled.tokens.toLocaleString()} tok</span>
-                          </button>
-                          {compiled.directives.slice(0, 2).map((d, idx) => (
-                            <button
-                              key={`dir-${idx}`}
-                              type="button"
-                              className="bp-attach-chip"
-                              data-kind="directive"
-                              title={d.text}
-                              onClick={() => setShowAttachPreview((v) => !v)}
-                            >
-                              <MessageSquareText aria-hidden="true" />
-                              <span>{d.title}</span>
-                            </button>
-                          ))}
-                          {compiled.manifest.notes.slice(0, 2).map((n) => (
-                            <button
-                              key={`note-${n.id}`}
-                              type="button"
-                              className="bp-attach-chip"
-                              data-kind="note"
-                              title={`${n.title} (${n.id})`}
-                              onClick={() => setShowAttachPreview((v) => !v)}
-                            >
-                              <FileText aria-hidden="true" />
-                              <span>{n.title}</span>
-                            </button>
-                          ))}
-                          {compiled.manifest.sessions.slice(0, 1).map((s) => (
-                            <button
-                              key={`sess-${s.id}`}
-                              type="button"
-                              className="bp-attach-chip"
-                              data-kind="session"
-                              title={s.label}
-                              onClick={() => setShowAttachPreview((v) => !v)}
-                            >
-                              <Terminal aria-hidden="true" />
-                              <span>{s.label}</span>
-                            </button>
-                          ))}
-                          {(() => {
-                            const total = compiled.directives.length + compiled.manifest.notes.length + compiled.manifest.sessions.length;
-                            const shown = Math.min(2, compiled.directives.length) + Math.min(2, compiled.manifest.notes.length) + Math.min(1, compiled.manifest.sessions.length);
-                            return total > shown ? (
-                              <button type="button" className="bp-attach-chip" onClick={() => setShowAttachPreview((v) => !v)}>
-                                +{total - shown}
-                              </button>
-                            ) : null;
-                          })()}
-                        </div>
-
-                        <form
-                          className="bp-chat-form"
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            if (!selectedBot || sending) return;
-                            void handleDeliver(chatInput);
-                          }}
-                        >
-                          <textarea
-                            className="bp-chat-textarea"
-                            rows={1}
-                            value={chatInput}
-                            aria-label="봇에게 보낼 메시지"
-                            placeholder={selectedBot ? `${selectedBot.name}에게 메시지 입력… (Enter 전송)` : "전달할 봇이 없습니다 (봇 목록 확인)"}
-                            maxLength={2000}
-                            disabled={!selectedBot || sending}
-                            onChange={(e) => setChatInput(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.nativeEvent.isComposing) return;
-                              if (e.key === "Enter" && !e.shiftKey) {
-                                e.preventDefault();
-                                if (selectedBot && !sending) void handleDeliver(chatInput);
-                              }
-                            }}
-                          />
-                          <div className="bp-chat-footer">
-                            <BpSelect
-                              value={selectedBot?.id ?? ""}
-                              onValueChange={(next) => setSelectedBotId(next || null)}
-                              options={botItems.map((b) => ({ value: b.id, label: b.name }))}
-                              placeholder="봇 없음"
-                              ariaLabel="대화할 대상 봇"
-                              className="bp-chat-bot-trigger"
-                              disabled={!botItems.length}
-                              prefix={<Bot className="bp-chat-bot-icon" aria-hidden="true" />}
-                              side="top"
-                            />
-                            <button
-                              type="submit"
-                              className="bp-chat-send-btn"
-                              aria-label="설계도와 메시지 전송"
-                              title={selectedBot ? `${selectedBot.name}에게 설계도와 메시지 전송 (Enter)` : "전달할 봇을 선택하세요"}
-                              disabled={!selectedBot || sending}
-                            >
-                              <Send aria-hidden="true" />
-                            </button>
-                          </div>
-                        </form>
-                      </div>
                     </section>
                   </section>
                 }
