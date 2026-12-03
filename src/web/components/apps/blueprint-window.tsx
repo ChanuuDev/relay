@@ -391,85 +391,83 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
         <WindowTitleBar
           id="blueprint"
           right={
-            <div className="bp-title-tools" role="group" aria-label="블루프린트 도구">
-              <div className="bp-mode-tabs" role="tablist" aria-label="블루프린트 화면 전환">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={view === "canvas"}
-                  className="bp-mode-tab"
-                  data-active={view === "canvas" ? "" : undefined}
-                  onClick={() => setView("canvas")}
-                >
-                  <LayoutGrid aria-hidden="true" />캔버스
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={view === "bots"}
-                  className="bp-mode-tab"
-                  data-active={view === "bots" ? "" : undefined}
-                  onClick={() => { setView("bots"); void fetchBots(); }}
-                >
-                  <Bot aria-hidden="true" />봇 목록
-                  <span className="bp-count-pill" title={`전체 ${botItems.length}개 · 온라인 ${onlineBotsCount}개`}>{botItems.length}</span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={view === "inbox"}
-                  className="bp-mode-tab"
-                  data-active={view === "inbox" ? "" : undefined}
-                  onClick={() => { setView("inbox"); void fetchInbox(); }}
-                >
-                  <Inbox aria-hidden="true" />수신함
-                  {inboxUnread > 0
-                    ? <span className="bp-count-pill bp-count-pill-unread" title={`안 읽은 응답 ${inboxUnread}건`}>{inboxUnread}</span>
-                    : inbox.length > 0 && <span className="bp-count-pill" title={`전체 응답 ${inbox.length}건`}>{inbox.length}</span>}
-                </button>
+            view === "canvas" ? (
+              <div className="bp-title-tools" role="group" aria-label="블루프린트 도구">
+                <Button type="button" variant="ghost" size="xs" onClick={() => createBlueprint()}>
+                  <Plus aria-hidden="true" />새 설계도
+                </Button>
+                <Button type="button" variant="ghost" size="xs" disabled={!active} title="하위 메모와 그룹을 묶을 빈 그룹 추가 (보드 우클릭으로도 가능)" onClick={() => active && addNode(active.id, "group")}>
+                  <FolderTree aria-hidden="true" />그룹 추가
+                </Button>
+                <Button type="button" variant="ghost" size="xs" disabled={!outputNode} title="필수 기준에 연결할 메모·폴더·세션 선택" onClick={() => openOutputPicker("must")}>
+                  <ShieldCheck aria-hidden="true" />필수 기준
+                </Button>
+                <Button type="button" variant="ghost" size="xs" disabled={!outputNode} title="작업 세션에 연결할 세션 선택" onClick={() => openOutputPicker("sessions")}>
+                  <Terminal aria-hidden="true" />작업 세션
+                </Button>
+                <Button type="button" variant="ghost" size="icon-sm" aria-label="자동 정렬" title="자동 정렬"
+                  disabled={!active} onClick={() => active && autoLayout(active.id)}>
+                  <Sparkles aria-hidden="true" />
+                </Button>
+                <Button type="button" variant="ghost" size="icon-sm" aria-label="실행 취소" title="실행 취소 (Ctrl+Z)"
+                  disabled={!canUndo} onClick={() => active && undo(active.id)}>
+                  <Undo2 aria-hidden="true" />
+                </Button>
+                {compiled && (
+                  <button
+                    type="button"
+                    className="bp-token-pill"
+                    data-warn={compiled.warnings.length ? "" : undefined}
+                    title="조립 미리 보기 및 봇 전달 열기"
+                    onClick={() => setInspectorTab("deliver")}
+                  >
+                    <span>약 {compiled.tokens.toLocaleString()} / {compiled.budget.toLocaleString()} tok</span>
+                    {compiled.warnings.length > 0 && (
+                      <span className="bp-token-warn"><AlertTriangle aria-hidden="true" />{compiled.warnings.length}</span>
+                    )}
+                  </button>
+                )}
               </div>
-
-              {view === "canvas" && (
-                <>
-                  <Button type="button" variant="ghost" size="xs" onClick={() => createBlueprint()}>
-                    <Plus aria-hidden="true" />새 설계도
-                  </Button>
-                  <Button type="button" variant="ghost" size="xs" disabled={!active} title="하위 메모와 그룹을 묶을 빈 그룹 추가 (보드 우클릭으로도 가능)" onClick={() => active && addNode(active.id, "group")}>
-                    <FolderTree aria-hidden="true" />그룹 추가
-                  </Button>
-                  <Button type="button" variant="ghost" size="xs" disabled={!outputNode} title="필수 기준에 연결할 메모·폴더·세션 선택" onClick={() => openOutputPicker("must")}>
-                    <ShieldCheck aria-hidden="true" />필수 기준
-                  </Button>
-                  <Button type="button" variant="ghost" size="xs" disabled={!outputNode} title="작업 세션에 연결할 세션 선택" onClick={() => openOutputPicker("sessions")}>
-                    <Terminal aria-hidden="true" />작업 세션
-                  </Button>
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label="자동 정렬" title="자동 정렬"
-                    disabled={!active} onClick={() => active && autoLayout(active.id)}>
-                    <Sparkles aria-hidden="true" />
-                  </Button>
-                  <Button type="button" variant="ghost" size="icon-sm" aria-label="실행 취소" title="실행 취소 (Ctrl+Z)"
-                    disabled={!canUndo} onClick={() => active && undo(active.id)}>
-                    <Undo2 aria-hidden="true" />
-                  </Button>
-                  {compiled && (
-                    <button
-                      type="button"
-                      className="bp-token-pill"
-                      data-warn={compiled.warnings.length ? "" : undefined}
-                      title="조립 미리 보기 및 봇 전달 열기"
-                      onClick={() => setInspectorTab("deliver")}
-                    >
-                      <span>약 {compiled.tokens.toLocaleString()} / {compiled.budget.toLocaleString()} tok</span>
-                      {compiled.warnings.length > 0 && (
-                        <span className="bp-token-warn"><AlertTriangle aria-hidden="true" />{compiled.warnings.length}</span>
-                      )}
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
+            ) : undefined
           }
-        />
+        >
+          <div className="bp-mode-tabs" data-view={view} role="tablist" aria-label="블루프린트 화면 전환">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "canvas"}
+              className="bp-mode-tab"
+              data-active={view === "canvas" ? "" : undefined}
+              onClick={() => setView("canvas")}
+            >
+              <LayoutGrid aria-hidden="true" />캔버스
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "bots"}
+              className="bp-mode-tab"
+              data-active={view === "bots" ? "" : undefined}
+              onClick={() => { setView("bots"); void fetchBots(); }}
+            >
+              <Bot aria-hidden="true" />봇 목록
+              <span className="bp-count-pill" title={`전체 ${botItems.length}개 · 온라인 ${onlineBotsCount}개`}>{botItems.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "inbox"}
+              className="bp-mode-tab"
+              data-active={view === "inbox" ? "" : undefined}
+              onClick={() => { setView("inbox"); void fetchInbox(); }}
+            >
+              <Inbox aria-hidden="true" />수신함
+              {inboxUnread > 0
+                ? <span className="bp-count-pill bp-count-pill-unread" title={`안 읽은 응답 ${inboxUnread}건`}>{inboxUnread}</span>
+                : inbox.length > 0 && <span className="bp-count-pill" title={`전체 응답 ${inbox.length}건`}>{inbox.length}</span>}
+            </button>
+          </div>
+        </WindowTitleBar>
       }
     >
       {view === "bots" ? (
@@ -680,6 +678,72 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                       </div>
                     </aside>
 
+                    {/* ── 캔버스 상단 중앙 봇 진행 상태 캡슐 ── */}
+                    {activeDeliveries[0] && (() => {
+                      const latest = activeDeliveries[0]!;
+                      const latestInbox = inbox.find((m) => m.deliveryId === latest.id)
+                        ?? (active ? inbox.find((m) => m.blueprintId === active.id) : undefined);
+                      const botReply = [...latest.replies].reverse().find((r) => r.from === "bot");
+                      const previewText = latest.error
+                        || (latestInbox ? latestInbox.body.replace(/^#+\s*/gm, "").replace(/\s+/g, " ").trim() : "")
+                        || botReply?.text
+                        || latest.summary
+                        || deliveryFallbackSummary(latest);
+                      return (
+                        <div className="bp-chat-live bp-live-top material-menu" role="status" aria-label="봇 전달 진행 상태" data-state={latest.state}>
+                          <span className="bp-chat-live-dot" data-state={latest.state} aria-hidden="true" />
+                          <span className="bp-chat-live-state" data-state={latest.state}>
+                            {DELIVERY_STATE_LABELS[latest.state]}
+                          </span>
+                          {latestInbox ? (
+                            <button
+                              type="button"
+                              className="bp-chat-live-text bp-chat-live-open"
+                              title="수신함에서 전체 응답 보기"
+                              onClick={() => void openInboxMessage(latestInbox.id)}
+                            >
+                              <strong>{latest.targetName}</strong>
+                              {" · "}
+                              {previewText}
+                            </button>
+                          ) : (
+                            <span className="bp-chat-live-text" title={previewText}>
+                              <strong>{latest.targetName}</strong>
+                              {" · "}
+                              {previewText}
+                            </span>
+                          )}
+                          <div className="bp-chat-live-actions">
+                            {latestInbox && (
+                              <button
+                                type="button"
+                                className="bp-chat-live-link bp-chat-live-inbox"
+                                title="수신함에서 전문 보기"
+                                onClick={() => void openInboxMessage(latestInbox.id)}
+                              >
+                                <Inbox aria-hidden="true" />수신함
+                              </button>
+                            )}
+                            {latest.adapterId === "orca" && (
+                              <button type="button" className="bp-chat-live-link" title="Orca에서 이 봇 채팅 열기" onClick={() => void handleOpenDelivery(latest)}>
+                                <ExternalLink aria-hidden="true" />Orca
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="bp-chat-sync-btn"
+                              aria-label="전달 상태 새로고침"
+                              title="전달 상태·응답 확인"
+                              disabled={deliveriesLoading}
+                              onClick={() => { void fetchDeliveries(undefined, true); void fetchInbox(); }}
+                            >
+                              <RefreshCw className={deliveriesLoading ? "bp-spin" : undefined} aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     {/* ── 캔버스 하단 글래스모피즘 대화형 전달 바 ── */}
                     <section className="bp-chat-dock" aria-label="대화형 설계도 전달">
                       {showAttachPreview && (
@@ -799,71 +863,6 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                           </div>
                         </div>
                       </form>
-
-                      {activeDeliveries[0] && (() => {
-                        const latest = activeDeliveries[0]!;
-                        const latestInbox = inbox.find((m) => m.deliveryId === latest.id)
-                          ?? (active ? inbox.find((m) => m.blueprintId === active.id) : undefined);
-                        const botReply = [...latest.replies].reverse().find((r) => r.from === "bot");
-                        const previewText = latest.error
-                          || (latestInbox ? latestInbox.body.replace(/^#+\s*/gm, "").replace(/\s+/g, " ").trim() : "")
-                          || botReply?.text
-                          || latest.summary
-                          || deliveryFallbackSummary(latest);
-                        return (
-                          <div className="bp-chat-live material-menu" data-state={latest.state}>
-                            <span className="bp-chat-live-dot" data-state={latest.state} aria-hidden="true" />
-                            <span className="bp-chat-live-state" data-state={latest.state}>
-                              {DELIVERY_STATE_LABELS[latest.state]}
-                            </span>
-                            {latestInbox ? (
-                              <button
-                                type="button"
-                                className="bp-chat-live-text bp-chat-live-open"
-                                title="수신함에서 전체 응답 보기"
-                                onClick={() => void openInboxMessage(latestInbox.id)}
-                              >
-                                <strong>{latest.targetName}</strong>
-                                {" · "}
-                                {previewText}
-                              </button>
-                            ) : (
-                              <span className="bp-chat-live-text" title={previewText}>
-                                <strong>{latest.targetName}</strong>
-                                {" · "}
-                                {previewText}
-                              </span>
-                            )}
-                            <div className="bp-chat-live-actions">
-                              {latestInbox && (
-                                <button
-                                  type="button"
-                                  className="bp-chat-live-link bp-chat-live-inbox"
-                                  title="수신함에서 전문 보기"
-                                  onClick={() => void openInboxMessage(latestInbox.id)}
-                                >
-                                  <Inbox aria-hidden="true" />수신함
-                                </button>
-                              )}
-                              {latest.adapterId === "orca" && (
-                                <button type="button" className="bp-chat-live-link" title="Orca에서 이 봇 채팅 열기" onClick={() => void handleOpenDelivery(latest)}>
-                                  <ExternalLink aria-hidden="true" />Orca
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                className="bp-chat-sync-btn"
-                                aria-label="전달 상태 새로고침"
-                                title="전달 상태·응답 확인"
-                                disabled={deliveriesLoading}
-                                onClick={() => { void fetchDeliveries(undefined, true); void fetchInbox(); }}
-                              >
-                                <RefreshCw className={deliveriesLoading ? "bp-spin" : undefined} aria-hidden="true" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })()}
                     </section>
                   </section>
                 }

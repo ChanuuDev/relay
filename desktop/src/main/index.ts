@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, screen, shell, Tray, type WindowOpenHandlerResponse } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray, type WindowOpenHandlerResponse } from "electron";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { ConnectionReport, DesktopConfig, MigrateResult, Mode, RelayConfig, RelayStatus, RemoteConfig } from "../shared/types";
@@ -24,6 +24,8 @@ const popouts = new Map<PopoutApp, BrowserWindow>();
 let wizardWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
+/** Windows 알림 클릭 핸들러가 GC로 조기 해제되지 않도록 닫힐 때까지 보관한다. */
+const activeNotifications = new Set<Notification>();
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
@@ -205,6 +207,25 @@ function registerIpc() {
     if (!target) return;
     if (!appearance || typeof appearance.color !== "string" || !/^#[\da-f]{6}$/i.test(appearance.color) || typeof appearance.dark !== "boolean") return;
     target.setTitleBarOverlay({ color: appearance.color, symbolColor: appearance.dark ? "#f5f5f7" : "#1d1d1f" });
+  });
+  ipcMain.on("desktop:notify", (event, payload: { id?: unknown; title?: unknown; body?: unknown } | null) => {
+    const allowed = [mainWindow, ...popouts.values()].some((window) => window && !window.isDestroyed()
+      && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame);
+    if (!allowed || !Notification.isSupported()) return;
+    if (!payload || typeof payload.title !== "string" || !payload.title.trim()) return;
+    const title = payload.title.trim().slice(0, 160);
+    const body = typeof payload.body === "string" ? payload.body.trim().slice(0, 400) : "";
+    const id = typeof payload.id === "string" ? payload.id.trim().slice(0, 120) : "";
+    const note = new Notification({ title, body, icon: iconPath() });
+    activeNotifications.add(note);
+    note.on("close", () => { activeNotifications.delete(note); });
+    note.on("click", () => {
+      activeNotifications.delete(note);
+      void showMain().then(() => {
+        if (id && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("desktop:open-inbox", id);
+      });
+    });
+    note.show();
   });
   const handle = (channel: string, listener: (...args: any[]) => unknown) => {
     ipcMain.handle(channel, (event, ...args) => {

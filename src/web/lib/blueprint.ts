@@ -30,7 +30,7 @@ const INBOX_API = "/api/v1/inbox";
 const PENDING_KEY = "relay-blueprints-pending-v1";
 const SAVE_DELAY = 350;
 const POLL_MS = 4000;
-const INBOX_POLL_MS = 8000;
+const INBOX_POLL_MS = 5000;
 const MAX_UNDO = 30;
 
 export type BlueprintSync = "saved" | "saving" | "offline" | "rejected";
@@ -97,6 +97,7 @@ interface BlueprintState {
   inboxUnread: number;
   inboxLoading: boolean;
   selectedInboxId: string | null;
+  inboxToasts: InboxMessage[];
   undoStack: Record<string, BlueprintGraph[]>;
 
   selectBlueprint: (id: string | null) => void;
@@ -141,6 +142,7 @@ interface BlueprintState {
   fetchInbox: () => Promise<InboxListResponse | null>;
   selectInboxMessage: (id: string | null) => void;
   openInboxMessage: (id: string) => Promise<void>;
+  dismissInboxToast: (id: string) => void;
   markInboxRead: (target: string[] | "all", read?: boolean) => Promise<void>;
   deleteInboxMessage: (id: string) => Promise<void>;
 }
@@ -155,6 +157,55 @@ let polling = false;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let retryDelay = 3000;
 let botsSeq = 0;
+let inboxSeeded = false;
+const seenInboxIds = new Set<string>();
+let permissionPrompted = false;
+
+function inboxSnippet(body: string, max = 140): string {
+  const flat = body
+    .replace(/^#+\s*/gm, "")
+    .replace(/```[\s\S]*?```/g, "[코드]")
+    .replace(/[`*_~>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+/** 브라우저 실행 환경에서 Windows OS 알림 권한을 사용자 제스처 시점에 요청한다(데스크톱 앱은 네이티브 알림을 쓴다). */
+export function requestOsNotificationPermission() {
+  if (typeof document === "undefined" || document.documentElement.dataset.desktopNotify === "1") return;
+  if (typeof Notification === "undefined" || Notification.permission !== "default" || permissionPrompted) return;
+  permissionPrompted = true;
+  try { void Notification.requestPermission().catch(() => {}); } catch { /* ignore */ }
+}
+
+/** 완료된 수신함 메시지가 새로 도착하면 Electron 데스크톱 또는 브라우저 Web Notification으로 Windows 알림을 띄운다. */
+function dispatchOsNotification(msg: InboxMessage) {
+  if (typeof window === "undefined") return;
+  const sender = msg.senderName || "봇";
+  const subject = msg.subject || msg.blueprintTitle || "작업 완료";
+  const snippet = inboxSnippet(msg.body, 120);
+  const title = `[Relay] ${sender} 작업 완료`;
+  const body = snippet && snippet !== subject ? `${subject} — ${snippet}` : subject;
+
+  // 데스크톱 앱(preload/shell.ts)은 이 이벤트를 가로채 preventDefault() 후 Electron 네이티브 Windows 알림을 띄운다.
+  const ev = new CustomEvent("relay:os-notify", { cancelable: true, detail: { id: msg.id, title, body } });
+  window.dispatchEvent(ev);
+  if (ev.defaultPrevented) return;
+
+  if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+    try {
+      const note = new Notification(title, { body, tag: `relay-inbox-${msg.id}`, icon: "/icons/icon-192.png" });
+      note.onclick = () => {
+        window.focus();
+        useDesktop.getState().open("blueprint");
+        void useBlueprints.getState().openInboxMessage(msg.id);
+        useBlueprints.getState().dismissInboxToast(msg.id);
+        note.close();
+      };
+    } catch { /* ignore */ }
+  }
+}
 
 function readPending() {
   try {
@@ -324,6 +375,7 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
   inboxUnread: 0,
   inboxLoading: false,
   selectedInboxId: null,
+  inboxToasts: [],
   undoStack: {},
 
   selectBlueprint: (id) => set({ selectedId: id, selectedNodeId: null, selectedEdgeId: null }),
@@ -679,6 +731,8 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
   },
 
   deliverBlueprint: async (bpId, req) => {
+    // 봇 전달은 사용자 제스처이므로 브라우저 OS 알림 권한을 함께 요청해 둔다.
+    requestOsNotificationPermission();
     // 서버가 최신 설계도를 컴파일하도록 보류 중인 변경을 먼저 저장한다.
     await flushBlueprints();
     const res = await fetch(`${API}/${encodeURIComponent(bpId)}/deliver`, {
@@ -723,14 +777,32 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
       const res = await fetch(`${INBOX_API}?limit=100`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json() as InboxListResponse;
+      const newlyFinished: InboxMessage[] = [];
+      if (!inboxSeeded) {
+        inboxSeeded = true;
+        for (const item of data.items) {
+          if (item.state === "finished" || item.readAt !== null) seenInboxIds.add(item.id);
+        }
+      } else {
+        for (const item of data.items) {
+          if (item.state !== "finished" || item.readAt !== null) continue;
+          if (seenInboxIds.has(item.id)) continue;
+          seenInboxIds.add(item.id);
+          newlyFinished.push(item);
+        }
+      }
       const curSel = get().selectedInboxId;
       const keep = curSel && data.items.some((m) => m.id === curSel);
-      set({
+      set((s) => ({
         inbox: data.items,
         inboxUnread: data.unreadCount,
         inboxLoading: false,
         selectedInboxId: keep ? curSel : (data.items[0]?.id ?? null),
-      });
+        ...(newlyFinished.length
+          ? { inboxToasts: [...newlyFinished, ...s.inboxToasts.filter((t) => !newlyFinished.some((n) => n.id === t.id))].slice(0, 3) }
+          : {}),
+      }));
+      for (const item of newlyFinished) dispatchOsNotification(item);
       return data;
     } catch {
       set({ inboxLoading: false });
@@ -742,11 +814,17 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
 
   openInboxMessage: async (id) => {
     const item = get().inbox.find((m) => m.id === id);
-    set({ view: "inbox", selectedInboxId: id });
+    set((s) => ({
+      view: "inbox",
+      selectedInboxId: id,
+      inboxToasts: s.inboxToasts.filter((t) => t.id !== id),
+    }));
     if (item && item.readAt === null) {
       await get().markInboxRead([id], true);
     }
   },
+
+  dismissInboxToast: (id) => set((s) => ({ inboxToasts: s.inboxToasts.filter((t) => t.id !== id) })),
 
   markInboxRead: async (target, read = true) => {
     const now = read ? Date.now() : null;
@@ -803,8 +881,19 @@ async function start() {
   if (pending.size) schedule(0);
   void useBlueprints.getState().fetchInbox();
   setInterval(() => void poll(), POLL_MS);
-  setInterval(() => { if (!document.hidden) void useBlueprints.getState().fetchInbox(); }, INBOX_POLL_MS);
+  // 탭이 숨겨져 있을 때는 불필요한 폴링을 멈추되, 진행 중인 봇 전달이 있으면 백그라운드에서도 완료 응답을 확인해 Windows 알림을 띄운다.
+  setInterval(() => {
+    const st = useBlueprints.getState();
+    const awaiting = st.deliveries.some((d) => ["requested", "claimed", "sent", "working", "waiting"].includes(d.state));
+    if (!document.hidden || awaiting) void st.fetchInbox();
+  }, INBOX_POLL_MS);
 }
+window.addEventListener("relay:open-inbox", (event) => {
+  const id = (event as CustomEvent<{ id?: unknown }>).detail?.id;
+  if (typeof id !== "string" || !id) return;
+  useDesktop.getState().open("blueprint");
+  void useBlueprints.getState().openInboxMessage(id);
+});
 function leaveNow() {
   writePending();
   if (!pending.size || useBlueprints.getState().status !== "ready") return;
@@ -815,5 +904,8 @@ function leaveNow() {
   if (text.length < 60_000) void fetch(API, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: text }).catch(() => {});
 }
 window.addEventListener("pagehide", leaveNow);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void flushBlueprints(); else void poll(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") void flushBlueprints();
+  else { void poll(); void useBlueprints.getState().fetchInbox(); }
+});
 void start();

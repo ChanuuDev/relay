@@ -67,9 +67,9 @@ test("배경화면·Dock 아이콘·서체가 실행 파일에서 제공된다",
   await expect.poll(() => active.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await page.getByRole("button", { name: "라이트 모드로 전환" }).click();
   await expect(active).toHaveAttribute("src", "/wallpaper-light.jpg");
-  const widths = await page.locator(".dock-item img").evaluateAll((images) => images.map((image) => (image as HTMLImageElement).naturalWidth));
-  expect(widths).toHaveLength(14);
-  for (const width of widths) expect(width).toBeGreaterThan(0);
+  await expect.poll(() =>
+    page.locator(".dock-item img").evaluateAll((images) => images.length === 14 && images.every((image) => (image as HTMLImageElement).naturalWidth > 0))
+  ).toBe(true);
 });
 
 test("Dock은 포인터 주변 아이콘을 확대하고 원래 크기로 복귀하며 키보드로 앱을 연다", async ({ page }) => {

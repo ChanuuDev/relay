@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Marked } from "marked";
 import {
-  Bot, Check, CheckCheck, Copy, ExternalLink, FilePlus2, Inbox, Mail, MailOpen,
+  Bell, Bot, Check, CheckCheck, CheckCircle2, Copy, ExternalLink, FilePlus2, Inbox, Mail, MailOpen,
   RefreshCw, Search, Send, Trash2, Workflow, X,
 } from "lucide-react";
 import {
@@ -63,6 +63,21 @@ export function BlueprintInboxView({
   const [replyText, setReplyText] = useState("");
   const [replyBusy, setReplyBusy] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [notifPerm, setNotifPerm] = useState<NotificationPermission | "desktop" | "unsupported">(() => {
+    if (typeof document !== "undefined" && document.documentElement.dataset.desktopNotify === "1") return "desktop";
+    if (typeof Notification === "undefined") return "unsupported";
+    return Notification.permission;
+  });
+
+  const handleEnableNotifications = async () => {
+    if (typeof Notification === "undefined") return;
+    try {
+      const next = await Notification.requestPermission();
+      setNotifPerm(next);
+      if (next === "granted") setNotice({ ok: true, text: "Windows 알림을 켰습니다. 봇 작업이 완료되면 바로 알려 드립니다." });
+      else if (next === "denied") setNotice({ ok: false, text: "브라우저 사이트 설정에서 알림을 허용해 주세요." });
+    } catch { /* ignore */ }
+  };
 
   useEffect(() => {
     void fetchInbox();
@@ -169,6 +184,17 @@ export function BlueprintInboxView({
               </button>
             </div>
             <div className="bp-inbox-bar-actions">
+              {notifPerm === "default" && (
+                <button
+                  type="button"
+                  className="bp-inbox-icon-btn"
+                  title="Windows 알림 켜기"
+                  aria-label="Windows 알림 켜기"
+                  onClick={() => void handleEnableNotifications()}
+                >
+                  <Bell aria-hidden="true" />
+                </button>
+              )}
               {inboxUnread > 0 && (
                 <button
                   type="button"
@@ -388,5 +414,61 @@ export function BlueprintInboxView({
         </section>
       }
     />
+  );
+}
+
+/** 완료된 봇 응답(Inbox)이 새로 도착하면 화면 우측 상단에 띄우는 글래스 토스트 스택. 클릭하면 해당 메시지로 바로 이동한다. */
+export function InboxToasts() {
+  const toasts = useBlueprints((s) => s.inboxToasts);
+  const dismiss = useBlueprints((s) => s.dismissInboxToast);
+  const openInboxMessage = useBlueprints((s) => s.openInboxMessage);
+  const openDesktopApp = useDesktop((s) => s.open);
+
+  useEffect(() => {
+    if (!toasts.length) return;
+    const timers = toasts.map((t) => setTimeout(() => dismiss(t.id), 8000));
+    return () => { for (const timer of timers) clearTimeout(timer); };
+  }, [toasts, dismiss]);
+
+  if (!toasts.length) return null;
+  return (
+    <div className="inbox-toast-stack" aria-live="polite" aria-label="봇 완료 알림">
+      {toasts.map((msg) => {
+        const title = msg.subject || msg.blueprintTitle || "봇 작업 완료";
+        const preview = snippetOf(msg.body);
+        return (
+          <div key={msg.id} className="inbox-toast material-toast" role="status">
+            <button
+              type="button"
+              className="inbox-toast-main"
+              onClick={() => {
+                openDesktopApp("blueprint");
+                void openInboxMessage(msg.id);
+              }}
+            >
+              <span className="inbox-toast-icon" aria-hidden="true">
+                <CheckCircle2 />
+              </span>
+              <span className="inbox-toast-body">
+                <span className="inbox-toast-meta">
+                  <strong>{msg.senderName || "봇"}</strong>
+                  <span>· 작업 완료</span>
+                </span>
+                <span className="inbox-toast-title">{title}</span>
+                {preview && <span className="inbox-toast-snippet">{preview}</span>}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="inbox-toast-close"
+              aria-label="알림 닫기"
+              onClick={() => dismiss(msg.id)}
+            >
+              <X aria-hidden="true" />
+            </button>
+          </div>
+        );
+      })}
+    </div>
   );
 }

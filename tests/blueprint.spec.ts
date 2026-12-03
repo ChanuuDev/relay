@@ -149,14 +149,30 @@ test("블루프린트 독립 Dock 앱: 노드 조립 → 봇 목록에서 Webhoo
     const chatPayload = mock.payloads[2] as { message?: string };
     expect(chatPayload.message).toContain("Blueprint ID: release-flow");
     expect(chatPayload.message).toContain("대화창에서 바로 전달합니다.");
-    await expect(chatDock.locator(".bp-chat-live")).toContainText("전달됨");
-    await expect(chatDock.locator(".bp-chat-live")).toContainText("E2E 테스트 봇");
+    const liveBanner = bpWin.locator(".bp-chat-live.bp-live-top");
+    await expect(liveBanner).toContainText("전달됨");
+    await expect(liveBanner).toContainText("E2E 테스트 봇");
+    // 진행 상태 캡슐이 캔버스 상단 가운데에 떠 있는지 확인
+    const livePos = await bpWin.evaluate((el) => {
+      const c = el.querySelector(".bp-center")!.getBoundingClientRect();
+      const l = el.querySelector(".bp-chat-live.bp-live-top")!.getBoundingClientRect();
+      const d = el.querySelector(".bp-chat-dock")!.getBoundingClientRect();
+      return { topOffset: Math.round(l.top - c.top), aboveDock: l.bottom < d.top };
+    });
+    expect(livePos.topOffset).toBeGreaterThanOrEqual(8);
+    expect(livePos.topOffset).toBeLessThanOrEqual(30);
+    expect(livePos.aboveDock).toBe(true);
 
-    // 8. 봇이 Relay Inbox로 Markdown 전문 결과를 회신 → 수신함 탭에서 읽고 메모로 저장·읽음 처리 검증
+    // 8. 봇이 Relay Inbox로 완료 Markdown 전문 결과를 회신 → 토스트 + Windows 알림 이벤트 발생 → 토스트 클릭으로 수신함 전문 열기
     const deliveryId = (chatPayload as { deliveryId?: string }).deliveryId!;
     expect(deliveryId).toBeTruthy();
     expect(chatPayload.message).toContain(`relay inbox reply ${deliveryId}`);
     await page.evaluate(async (dlvId) => {
+      (window as unknown as { __osNotifs?: Array<{ id?: string; title?: string; body?: string }> }).__osNotifs = [];
+      window.addEventListener("relay:os-notify", (e) => {
+        const detail = (e as CustomEvent<{ id?: string; title?: string; body?: string }>).detail;
+        (window as unknown as { __osNotifs: Array<{ id?: string; title?: string; body?: string }> }).__osNotifs.push(detail);
+      });
       await fetch("/api/v1/inbox", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -169,11 +185,27 @@ test("블루프린트 독립 Dock 앱: 노드 조립 → 봇 목록에서 Webhoo
       });
     }, deliveryId);
 
-    // 수신함 탭으로 전환해 봇 응답 Markdown 전문 확인
-    await bpWin.getByRole("tab", { name: /수신함/ }).click();
+    // 상단 상태 새로고침 클릭으로 완료 응답 수신 → 인앱 토스트 + Windows OS 알림 이벤트 동시 검증
+    await liveBanner.getByRole("button", { name: "전달 상태 새로고침" }).click();
+    const inboxToast = page.locator(".inbox-toast").first();
+    await expect(inboxToast).toBeVisible();
+    await expect(inboxToast).toContainText("E2E 테스트 봇");
+    await expect(inboxToast).toContainText("릴리스 점검 완료 보고");
+    const osNotifs = await page.evaluate(() => (window as unknown as { __osNotifs?: Array<{ title?: string; body?: string }> }).__osNotifs ?? []);
+    expect(osNotifs.length).toBeGreaterThanOrEqual(1);
+    expect(osNotifs[0]!.title).toContain("E2E 테스트 봇");
+    expect(osNotifs[0]!.body).toContain("릴리스 점검 완료 보고");
+
+    // 토스트를 클릭하면 수신함 탭으로 바로 이동해 봇 응답 Markdown 전문을 보여 주고, 헤더 뷰 전환 탭이 가운데에 놓인다.
+    await inboxToast.locator(".inbox-toast-main").click();
+    const headerCentered = await bpWin.evaluate((el) => {
+      const bar = el.querySelector(".titlebar")!.getBoundingClientRect();
+      const tabs = el.querySelector(".bp-mode-tabs")!.getBoundingClientRect();
+      return Math.abs((tabs.left + tabs.width / 2) - (bar.left + bar.width / 2));
+    });
+    expect(headerCentered).toBeLessThan(8);
     const inboxList = bpWin.getByRole("listbox", { name: "수신함 메시지 목록" });
     await expect(inboxList).toContainText("릴리스 점검 완료 보고");
-    await inboxList.getByRole("option", { name: /릴리스 점검 완료 보고/ }).click();
     const reader = bpWin.locator(".bp-inbox-reader");
     await expect(reader.locator(".bp-inbox-md h2")).toContainText("릴리스 점검 결과");
     await expect(reader.locator(".bp-inbox-md code").first()).toContainText("마이그레이션 검증");

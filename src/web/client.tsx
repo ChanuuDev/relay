@@ -17,6 +17,7 @@ import { SettingsWindow } from "./components/apps/settings-window";
 import { YouTubeWindow } from "./components/apps/youtube-window";
 import { NotesWindow } from "./components/apps/notes-window";
 import { BlueprintWindow } from "./components/apps/blueprint-window";
+import { InboxToasts } from "./components/apps/blueprint-inbox";
 import { FilesWindow } from "./components/apps/files-window";
 import { ViewerWindow } from "./components/apps/viewer-window";
 import { CalculatorWindow } from "./components/apps/calculator-window";
@@ -140,6 +141,7 @@ function PopoutShell({ app }: { app: PopoutApp }) {
   return <div className="desktop" data-shell="popout">
     <Wallpaper dark={dark} />
     <main id="desktop"><NotesWindow /></main>
+    <InboxToasts />
     {updateReady && <UpdateToast build={health.data?.build} onClose={() => setUpdateReady(false)} />}
   </div>;
 }
@@ -312,6 +314,7 @@ function App() {
       <ActivityWindow />
     </main>
     <Dock />
+    <InboxToasts />
     {updateReady && <UpdateToast build={serverBuild} onClose={() => setUpdateReady(false)} />}
     {toast && <div id="copy-status" className="copy-toast material-toast" role="status" ref={toastRef} data-leaving={toastLeaving ? "" : undefined}><Check />{toast.text}</div>}
     {fallback !== null && <section id="copy-fallback" className="copy-fallback material-menu" aria-labelledby="copy-label" ref={fallbackRef}
