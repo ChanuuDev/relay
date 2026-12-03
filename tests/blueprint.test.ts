@@ -127,6 +127,30 @@ describe("Blueprint 공용 엔진 (@relay/core)", () => {
     expect(full.markdown).toContain("본문 A-2-1의 상세 내용");
   });
 
+  test("빈 컨텍스트 메모(prompt kind: context): 트리에서 [메모]로 구분되고 본문은 '작성한 컨텍스트 메모' 섹션에 실린다", () => {
+    const graph: BlueprintGraph = {
+      version: 1,
+      nodes: [
+        { id: "pGoal", type: "prompt", x: 0, y: 0, data: { kind: "goal", title: "작업 목표", text: "배포 점검을 진행하세요." } },
+        { id: "pCtx", type: "prompt", x: 0, y: 140, data: { kind: "context", title: "임시 운영 메모", text: "야간 배치 종료 후에만 반영" } },
+        { id: "gA", type: "group", x: 320, y: 140, data: { heading: "배포 묶음", priority: "must" } },
+        { id: "out", type: "output", x: 640, y: 80, data: { budgetTokens: 8000, redactSecrets: true, deliveryStyle: "hybrid", contentMode: "tree" } },
+      ],
+      edges: [
+        { id: "e1", source: "pGoal", sourcePort: "out", target: "out", targetPort: "directive", order: 0 },
+        { id: "e2", source: "pCtx", sourcePort: "out", target: "gA", targetPort: "in", order: 0 },
+        { id: "e3", source: "gA", sourcePort: "out", target: "out", targetPort: "must", order: 0 },
+      ],
+    };
+    const compiled = compileBlueprint(sampleBlueprint(graph), { notes: [], sessions: [] });
+    expect(compiled.treeText).toContain(" └ [메모] 임시 운영 메모");
+    expect(compiled.markdown).toContain("## 지시사항");
+    expect(compiled.markdown).toContain("배포 점검을 진행하세요.");
+    expect(compiled.markdown).toContain("## 작성한 컨텍스트 메모");
+    expect(compiled.markdown).toContain("야간 배치 종료 후에만 반영");
+    expect(compiled.directives.some((d) => d.text === "야간 배치 종료 후에만 반영")).toBe(true);
+  });
+
   test("임의 체인(최초 지시문 → 메모 A → 중간 지시문 → 메모 B → 메모 C → 출력)이 본문 포함 모드에서 연결 순서대로 컴파일된다", () => {
     const graph: BlueprintGraph = {
       version: 1,

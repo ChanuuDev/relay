@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEven
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle, ArrowDown, ArrowUp, Bot, Check, CheckCircle2, ChevronRight, ClipboardCopy, Code2, FileText,
-  Folder as FolderIcon, FolderOpen, FolderTree, LayoutGrid, Link2, ListChevronsDownUp, Plus, RefreshCw, Search, Send, Sparkles,
-  Trash2, Undo2, Unlink, X,
+  Folder as FolderIcon, FolderOpen, FolderTree, LayoutGrid, Link2, ListChevronsDownUp, Plus, RefreshCw, Search, Send,
+  ShieldCheck, Sparkles, Terminal, Trash2, Undo2, Unlink, X,
 } from "lucide-react";
 import {
   blueprintCommand, blueprintLabel, blueprintReference, BOT_STATUS_LABELS, canConnect, compileBlueprint,
@@ -25,6 +25,7 @@ import { resource, type BriefSession, type ListData } from "../../lib/queries";
 import { NODE_META, PALETTE_NODES, useBlueprints } from "../../lib/blueprint";
 import { BlueprintCanvas } from "./blueprint-canvas";
 import { BlueprintBotsView } from "./blueprint-bots";
+import { BlueprintPickerDialog, type BlueprintPickerRequest, type BlueprintPickerResult } from "./blueprint-picker";
 
 const timeFmt = new Intl.DateTimeFormat("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -73,6 +74,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
 
   const [memoSearch, setMemoSearch] = useState("");
   const [treeExpanded, setTreeExpanded] = useState<Record<string, true>>({});
+  const [picker, setPicker] = useState<BlueprintPickerRequest | null>(null);
   const [deliveryStyle, setDeliveryStyle] = useState<DeliveryStyle>("hybrid");
   const [orcaChatMode, setOrcaChatMode] = useState<string>("new");
   const [orcaKind, setOrcaKind] = useState<"handoff" | "question">("handoff");
@@ -190,6 +192,40 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
     openApp("notes");
   }
 
+  function openOutputPicker(kind: "must" | "context" | "sessions") {
+    if (!outputNode) return;
+    setPicker({ kind, targetNodeId: outputNode.id, targetPort: kind });
+  }
+
+  function handlePickerConfirm(req: BlueprintPickerRequest, res: BlueprintPickerResult) {
+    if (!active) return;
+    if (req.kind === "assign-session") {
+      if (res.sessions[0]) updateNodeData(active.id, req.sessionNodeId, { sessionId: res.sessions[0] });
+      return;
+    }
+    const attach = req.kind === "group"
+      ? { nodeId: req.targetNodeId }
+      : { nodeId: req.targetNodeId, portId: req.targetPort };
+    for (const noteId of res.notes) {
+      addNode(active.id, "note", { data: { noteId, mode: "ref" }, attachTo: attach, selectNew: false });
+    }
+    for (const folderId of res.folders) {
+      addNode(active.id, "folder", { data: { sourceKind: "folder", target: folderId, recursive: true, sortBy: "tree", maxNotes: 30 }, attachTo: attach, selectNew: false });
+    }
+    for (const sessionId of res.sessions) {
+      addNode(active.id, "session", { data: { sessionId, includeHistory: res.includeHistory, includeChain: res.includeChain }, attachTo: attach, selectNew: false });
+    }
+  }
+
+  function handleCreateBlankContext(req: BlueprintPickerRequest) {
+    setPicker(null);
+    if (!active || req.kind === "assign-session") return;
+    const attach = req.kind === "group"
+      ? { nodeId: req.targetNodeId }
+      : { nodeId: req.targetNodeId, portId: req.targetPort };
+    addNode(active.id, "prompt", { data: { kind: "context", title: "새 컨텍스트", text: "" }, attachTo: attach });
+  }
+
   function startDragPayload(e: DragEvent, payload: unknown) {
     e.dataTransfer.setData("application/x-relay-bp", JSON.stringify(payload));
     e.dataTransfer.effectAllowed = "copy";
@@ -286,8 +322,14 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                   <Button type="button" variant="ghost" size="xs" onClick={() => createBlueprint()}>
                     <Plus aria-hidden="true" />새 설계도
                   </Button>
-                  <Button type="button" variant="ghost" size="xs" disabled={!active} title="하위 메모와 주제를 묶을 새 주제 컨텍스트 박스 추가" onClick={() => active && addNode(active.id, "group")}>
-                    <FolderTree aria-hidden="true" />주제 박스
+                  <Button type="button" variant="ghost" size="xs" disabled={!active} title="하위 메모와 그룹을 묶을 빈 그룹 추가 (보드 우클릭으로도 가능)" onClick={() => active && addNode(active.id, "group")}>
+                    <FolderTree aria-hidden="true" />그룹 추가
+                  </Button>
+                  <Button type="button" variant="ghost" size="xs" disabled={!outputNode} title="필수 기준에 연결할 메모·폴더·세션 선택" onClick={() => openOutputPicker("must")}>
+                    <ShieldCheck aria-hidden="true" />필수 기준
+                  </Button>
+                  <Button type="button" variant="ghost" size="xs" disabled={!outputNode} title="작업 세션에 연결할 세션 선택" onClick={() => openOutputPicker("sessions")}>
+                    <Terminal aria-hidden="true" />작업 세션
                   </Button>
                   <Button type="button" variant="ghost" size="icon-sm" aria-label="자동 정렬" title="자동 정렬"
                     disabled={!active} onClick={() => active && autoLayout(active.id)}>
@@ -313,7 +355,6 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                   )}
                 </>
               )}
-              <span className="bp-sync-dot" data-sync={status === "ready" ? sync : status} title={syncLabel}>{syncLabel}</span>
             </div>
           }
         />
@@ -406,19 +447,8 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                   </section>
 
                   <section className="bp-side-block bp-side-memos">
-                    <div className="bp-side-head">
+                    <div className="bp-side-head bp-side-head-memos">
                       <h3>메모 · 폴더 ({notesList.length})</h3>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label="폴더 모두 접기"
-                        title="폴더 모두 접기"
-                        disabled={!Object.keys(treeExpanded).length || Boolean(memoSearch.trim())}
-                        onClick={collapseAllTree}
-                      >
-                        <ListChevronsDownUp aria-hidden="true" />
-                      </Button>
                     </div>
                     <div className="bp-tree-search">
                       <InputGroup>
@@ -427,7 +457,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                           value={memoSearch}
                           onChange={(e) => setMemoSearch(e.target.value)}
                           onKeyDown={(e) => { if (e.key === "Escape" && memoSearch) { e.stopPropagation(); setMemoSearch(""); } }}
-                          placeholder="메모·폴더 검색 후 끌어 놓기"
+                          placeholder="메모·폴더 검색"
                           aria-label="캔버스에 넣을 메모 검색"
                           autoComplete="off"
                           spellCheck={false}
@@ -441,11 +471,23 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                           </InputGroupAddon>
                         )}
                       </InputGroup>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="notes-side-tool"
+                        aria-label="폴더 모두 접기"
+                        title="폴더 모두 접기"
+                        disabled={!Object.keys(treeExpanded).length || Boolean(memoSearch.trim())}
+                        onClick={collapseAllTree}
+                      >
+                        <ListChevronsDownUp aria-hidden="true" />
+                      </Button>
                     </div>
                     <p className="bp-tree-attach-hint">
                       {selectedAttachName
                         ? <><strong>「{selectedAttachName}」</strong> 하위로 + 추가 · 빈 곳에 끌면 독립 배치</>
-                        : <>빈 곳에 끌면 독립 배치 · 주제 박스 위에 놓으면 하위 연결</>}
+                        : <>우클릭: 빈 그룹·빈 컨텍스트 · 끌어서 그룹에 연결</>}
                     </p>
                     {memoSearch.trim() ? (
                       <BlueprintMemoSearch
@@ -474,6 +516,10 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                   </section>
                 </>
               )}
+              <div className="notes-footer">
+                <span>설계도 {blueprints.length}개 · 메모 {notesList.length}개</span>
+                <span className="notes-sync" data-sync={status === "ready" ? sync : status}>{syncLabel}</span>
+              </div>
             </aside>
           }
           main={
@@ -496,6 +542,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                       sessions={sessionMap}
                       compiled={compiled}
                       onOpenNote={openNoteInNotes}
+                      onOpenPicker={setPicker}
                     />
                   </section>
                 }
@@ -541,6 +588,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                     onRetargetOutput={(nodeId, targetId, targetPort) => retargetNodeOutput(active.id, nodeId, targetId, targetPort)}
                     onSelectNode={(id) => selectNode(id)}
                     onOpenNote={openNoteInNotes}
+                    onOpenPicker={setPicker}
                   />
                 ) : (
                   <div className="bp-deliver-pane">
@@ -767,6 +815,17 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
           }
         />
       )}
+      {active && (
+        <BlueprintPickerDialog
+          request={picker}
+          blueprint={active}
+          items={items}
+          sessions={sessionList}
+          onClose={() => setPicker(null)}
+          onConfirm={handlePickerConfirm}
+          onCreateBlankContext={handleCreateBlankContext}
+        />
+      )}
     </Window>
   );
 }
@@ -840,6 +899,7 @@ function BlueprintMemoTree({
             data-bp-tree-id={item.id}
             data-kind={item.kind}
             aria-label={name}
+            aria-selected={item.id === focusedId}
             aria-level={depth + 1}
             aria-setsize={row.size}
             aria-posinset={row.index + 1}
@@ -869,7 +929,7 @@ function BlueprintMemoTree({
                 ? (open ? <FolderOpen className="tree-icon" aria-hidden="true" /> : <FolderIcon className="tree-icon" aria-hidden="true" />)
                 : <FileText className="tree-icon" aria-hidden="true" />}
               <span className="tree-label" title={name}>{name}</span>
-              {item.kind === "folder" && count > 0 && <span className="bp-tree-count" aria-hidden="true">{count}</span>}
+              {item.kind === "folder" && count > 0 && <span className="tree-count bp-tree-count" aria-hidden="true">{count}</span>}
               <button
                 type="button"
                 className="bp-memo-add"
@@ -956,6 +1016,7 @@ function NodeInspector({
   onRetargetOutput,
   onSelectNode,
   onOpenNote,
+  onOpenPicker,
 }: {
   blueprint: Blueprint;
   node: BlueprintNode | null;
@@ -971,6 +1032,7 @@ function NodeInspector({
   onRetargetOutput: (nodeId: string, targetId: string | null, targetPort?: string) => { ok: boolean; reason?: string };
   onSelectNode: (nodeId: string) => void;
   onOpenNote: (noteId: string) => void;
+  onOpenPicker: (request: BlueprintPickerRequest) => void;
 }) {
   const nodeMap = useMemo(() => new Map(blueprint.graph.nodes.map((n) => [n.id, n])), [blueprint.graph.nodes]);
   const incoming: BlueprintEdge[] = useMemo(() => {
@@ -985,13 +1047,13 @@ function NodeInspector({
   }, [blueprint.graph.edges, node]);
 
   const nodeDisplayLabel = (n: BlueprintNode) => {
-    if (n.type === "group") return `주제 박스: ${n.data.heading.trim() || "새 주제"}`;
+    if (n.type === "group") return `그룹: ${n.data.heading.trim() || "새 그룹"}`;
     if (n.type === "note") return `메모: ${n.data.noteId && items[n.data.noteId] ? labelOf(items[n.data.noteId]!) : "(미선택)"}`;
     if (n.type === "folder") {
       if (n.data.sourceKind === "tag") return `태그: ${n.data.target || "(미지정)"}`;
       return `폴더: ${n.data.target && items[n.data.target] ? labelOf(items[n.data.target]!) : "(미선택)"}`;
     }
-    if (n.type === "prompt") return `지시문: ${n.data.title.trim() || PROMPT_KIND_LABELS[n.data.kind]}`;
+    if (n.type === "prompt") return `${n.data.kind === "context" ? "컨텍스트" : "지시문"}: ${n.data.title.trim() || PROMPT_KIND_LABELS[n.data.kind]}`;
     if (n.type === "output") return "설계도 출력";
     return `${NODE_META[n.type].short} (${n.id.slice(0, 6)})`;
   };
@@ -1169,6 +1231,9 @@ function NodeInspector({
 
           {node.type === "session" && (
             <>
+              <Button type="button" variant="outline" size="xs" onClick={() => onOpenPicker({ kind: "assign-session", sessionNodeId: node.id })}>
+                <Terminal aria-hidden="true" />세션 목록 다이얼로그에서 선택…
+              </Button>
               <label className="bp-field">
                 <span>작업 세션</span>
                 <select className="bp-select" value={node.data.sessionId} onChange={(e) => onUpdateNode(node.id, { sessionId: e.target.value })}>
@@ -1212,6 +1277,14 @@ function NodeInspector({
 
           {node.type === "group" && (
             <>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => onOpenPicker({ kind: "group", targetNodeId: node.id, targetLabel: node.data.heading.trim() || "새 그룹" })}
+              >
+                <Plus aria-hidden="true" />이 그룹에 메모·세션 선택해 넣기…
+              </Button>
               <label className="bp-field">
                 <span>주제 제목</span>
                 <Input value={node.data.heading} onChange={(e) => onUpdateNode(node.id, { heading: e.target.value })} placeholder="예: 결제 시스템 개편" maxLength={160} />
@@ -1299,6 +1372,17 @@ function NodeInspector({
 
           {node.type === "output" && (
             <>
+              <div className="bp-output-pickers">
+                <Button type="button" variant="outline" size="xs" onClick={() => onOpenPicker({ kind: "must", targetNodeId: node.id, targetPort: "must" })}>
+                  <ShieldCheck aria-hidden="true" />필수 기준 선택…
+                </Button>
+                <Button type="button" variant="outline" size="xs" onClick={() => onOpenPicker({ kind: "sessions", targetNodeId: node.id, targetPort: "sessions" })}>
+                  <Terminal aria-hidden="true" />작업 세션 선택…
+                </Button>
+                <Button type="button" variant="outline" size="xs" onClick={() => onOpenPicker({ kind: "context", targetNodeId: node.id, targetPort: "context" })}>
+                  <Plus aria-hidden="true" />참고 컨텍스트 선택…
+                </Button>
+              </div>
               <label className="bp-field">
                 <span>컴파일 방식</span>
                 <select className="bp-select" value={node.data.contentMode ?? "tree"} onChange={(e) => onUpdateNode(node.id, { contentMode: e.target.value as ContentMode })}>

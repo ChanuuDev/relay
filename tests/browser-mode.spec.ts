@@ -75,7 +75,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await new Promise<void>((resolve) => (web ? web.close(() => resolve()) : resolve()));
   if (remote && remote.exitCode === null) { const done = new Promise((resolve) => remote!.once("exit", resolve)); remote.kill("SIGTERM"); remote.stdin?.end(); await done; }
-  if (dir) rmSync(dir, { recursive: true, force: true });
+  if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
 });
 
 async function login(page: Page, token = fixture.token) {

@@ -164,12 +164,10 @@ export async function serveBlueprintLocal(
       if (req.delete !== undefined) {
         const id = blueprintId(req.delete, "delete");
         const deleted = deps.store.deleteProfile(id);
-        deps.registry.invalidate();
-        return { status: 200, body: { schemaVersion: 1, deleted, bots: await deps.registry.list(true) } };
+        return { status: 200, body: { schemaVersion: 1, deleted, bots: await deps.registry.refreshAdapter("webhook") } };
       }
       const profile = deps.store.saveProfile(parseBotProfileInput(req.upsert ?? body));
-      deps.registry.invalidate();
-      return { status: 200, body: { schemaVersion: 1, profile, bots: await deps.registry.list(true) } };
+      return { status: 200, body: { schemaVersion: 1, profile, bots: await deps.registry.refreshAdapter(profile.adapterId) } };
     }
     throw new RelayError("METHOD_NOT_ALLOWED", "GET 조회와 POST 저장만 허용합니다.", 2, 405);
   }

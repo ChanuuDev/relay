@@ -65,12 +65,13 @@ export const BOT_STATUS_LABELS: Record<BotStatus, string> = {
   unknown: "확인 불가",
 };
 
-export const PROMPT_KINDS = ["goal", "rules", "done_criteria", "custom"] as const;
+export const PROMPT_KINDS = ["goal", "rules", "done_criteria", "context", "custom"] as const;
 export type PromptKind = (typeof PROMPT_KINDS)[number];
 export const PROMPT_KIND_LABELS: Record<PromptKind, string> = {
   goal: "목표",
   rules: "규칙 · 제약",
   done_criteria: "완료 조건",
+  context: "컨텍스트 메모",
   custom: "지시문",
 };
 
@@ -276,6 +277,7 @@ export type BlueprintTreeNode = {
   shortId?: string;
   title: string;
   note?: string;
+  promptKind?: PromptKind;
   heading?: string;
   priority?: GroupPriority;
   path?: string;
@@ -891,7 +893,7 @@ export function renderBlueprintTree(nodes: readonly BlueprintTreeNode[]): string
       case "group":
         return `${node.title}${notePart}`;
       case "prompt":
-        return `[지시] ${node.title}${notePart}`;
+        return `${node.promptKind === "context" ? "[메모]" : "[지시]"} ${node.title}${notePart}`;
       case "session":
         return `[세션] ${node.title}${idPart}${notePart}`;
     }
@@ -1597,6 +1599,7 @@ export function compileBlueprint(
         out = [{
           kind: "prompt",
           nodeId: node.id,
+          promptKind: node.data.kind,
           title: pTitle,
           ...(text ? { note: clean(text) } : {}),
           children,
@@ -1855,9 +1858,11 @@ export function compileBlueprint(
   if (redacted) lines.push(`- 비밀번호·토큰처럼 보이는 값 ${redacted}개를 [가림]으로 바꿨다. 원문이 꼭 필요하면 사용자에게 확인한 뒤 \`relay memo --find <ID>\`로 읽는다.`);
 
   if (contentMode === "tree") {
-    if (directives.length) {
+    const instructionPrompts = directives.filter((d) => d.promptKind !== "context");
+    const contextPrompts = directives.filter((d) => d.promptKind === "context");
+    if (instructionPrompts.length) {
       lines.push("", "## 지시사항", "");
-      for (const d of directives) {
+      for (const d of instructionPrompts) {
         lines.push(`### ${d.title}`, "", d.text, "");
       }
       if (lines[lines.length - 1] === "") lines.pop();
@@ -1871,6 +1876,13 @@ export function compileBlueprint(
           lines.push("", `### ${sec.label}`, "", "```text", renderBlueprintTree(sec.nodes), "```");
         }
       }
+    }
+    if (contextPrompts.length) {
+      lines.push("", "## 작성한 컨텍스트 메모", "");
+      for (const d of contextPrompts) {
+        lines.push(`### ${d.title}`, "", d.text, "");
+      }
+      if (lines[lines.length - 1] === "") lines.pop();
     }
     if (dedupedSessions.length) {
       lines.push("", "## 작업 세션 참조", "");

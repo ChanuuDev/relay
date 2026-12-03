@@ -39,7 +39,7 @@ export const NODE_META: Record<BlueprintNodeType, { label: string; short: string
   folder: { label: "폴더 / 태그", short: "폴더·태그", category: "source", color: "#2bb573", hint: "폴더 또는 #태그 하위 메모 트리 참조" },
   session: { label: "작업 세션", short: "세션", category: "source", color: "#5e6ad2", hint: "Agent 작업 세션 요약·이력 참조" },
   prompt: { label: "지시문", short: "지시문", category: "directive", color: "#f59e0b", hint: "목표·제약·완료 조건 지시 블록" },
-  group: { label: "주제 박스", short: "주제 박스", category: "transform", color: "#8b5cf6", hint: "폴더처럼 하위 메모·지시문·하위 주제를 계층으로 묶는 컨텍스트 박스" },
+  group: { label: "그룹 (주제 박스)", short: "그룹", category: "transform", color: "#8b5cf6", hint: "폴더처럼 하위 메모·지시문·하위 그룹을 계층으로 묶는 컨텍스트 그룹" },
   filter: { label: "필터", short: "필터", category: "transform", color: "#06b6d4", hint: "문서 상태·유형·기간으로 걸러내기" },
   graph_expand: { label: "이웃 확장", short: "이웃 확장", category: "transform", color: "#ec4899", hint: "링크·의미 이웃 메모를 자동 확장" },
   query: { label: "동적 검색", short: "검색", category: "source", color: "#14b8a6", hint: "질의어로 관련 메모를 실행 시점에 수집" },
@@ -63,7 +63,7 @@ export function makeNode(type: BlueprintNodeType, x: number, y: number, dataPatc
     case "prompt":
       return { id, type, x, y, data: { kind: "goal", title: "작업 목표", text: "", ...dataPatch } as Extract<BlueprintNode, { type: "prompt" }>["data"] };
     case "group":
-      return { id, type, x, y, data: { heading: "새 주제", priority: "must", description: "", ...dataPatch } as Extract<BlueprintNode, { type: "group" }>["data"] };
+      return { id, type, x, y, data: { heading: "새 그룹", priority: "must", description: "", ...dataPatch } as Extract<BlueprintNode, { type: "group" }>["data"] };
     case "filter":
       return { id, type, x, y, data: { excludeSuperseded: true, ...dataPatch } as Extract<BlueprintNode, { type: "filter" }>["data"] };
     case "graph_expand":
@@ -115,7 +115,7 @@ interface BlueprintState {
   updateNodeData: (bpId: string, nodeId: string, patch: Record<string, unknown>) => void;
   removeNode: (bpId: string, nodeId: string) => void;
   connectEdge: (bpId: string, source: string, sourcePort: string, target: string, targetPort: string) => { ok: boolean; reason?: string };
-  retargetNodeOutput: (bpId: string, nodeId: string, targetId: string | null, targetPort?: string) => { ok: boolean; reason?: string };
+  retargetNodeOutput: (bpId: string, nodeId: string, targetId: string | null, targetPort?: string, options?: { snapBesideTarget?: boolean }) => { ok: boolean; reason?: string };
   removeEdge: (bpId: string, edgeId: string) => void;
   reorderEdge: (bpId: string, edgeId: string, delta: -1 | 1) => void;
   autoLayout: (bpId: string) => void;
@@ -370,7 +370,7 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
     let defaultX = Math.max(40, (output?.x ?? 620) - 420 + (existingCount % 2) * 32);
     let defaultY = 60 + existingCount * 116;
     if (attachTarget && attachPort) {
-      const siblingCount = bp.graph.edges.filter((e) => e.target === attachTarget.id && e.targetPort === attachPort).length;
+      const siblingCount = bp.graph.edges.filter((e) => e.target === attachTarget.id).length;
       defaultX = attachTarget.x - 320;
       defaultY = attachTarget.y + siblingCount * 168;
     }
@@ -483,7 +483,7 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
     return { ok: true };
   },
 
-  retargetNodeOutput: (bpId, nodeId, targetId, targetPort) => {
+  retargetNodeOutput: (bpId, nodeId, targetId, targetPort, options) => {
     const bp = get().blueprints[bpId];
     if (!bp) return { ok: false, reason: "블루프린트를 찾을 수 없습니다." };
     const srcNode = bp.graph.nodes.find((n) => n.id === nodeId);
@@ -498,15 +498,21 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
     const dstNode = bp.graph.nodes.find((n) => n.id === targetId);
     if (!dstNode) return { ok: false, reason: "연결할 상위 노드를 찾을 수 없습니다." };
     const outPort = NODE_PORTS[srcNode.type].outputs[0]?.id ?? "out";
-    const resolvedPort = targetPort ?? (dstNode.type === "output" ? "must" : (NODE_PORTS[dstNode.type].inputs[0]?.id ?? "in"));
+    const resolvedPort = targetPort ?? (dstNode.type === "output"
+      ? (srcNode.type === "prompt" ? (srcNode.data.kind === "context" ? "context" : "directive") : srcNode.type === "session" ? "sessions" : srcNode.type === "group" ? "must" : "context")
+      : (NODE_PORTS[dstNode.type].inputs[0]?.id ?? "in"));
     const withoutOld = bp.graph.edges.filter((e) => e.source !== nodeId);
     const check = canConnect(bp.graph.nodes, withoutOld, nodeId, outPort, targetId, resolvedPort);
     if (!check.ok) return check;
     mutateGraph(bpId, (graph) => {
       const kept = graph.edges.filter((e) => e.source !== nodeId);
       const order = kept.filter((e) => e.target === targetId && e.targetPort === resolvedPort).length;
+      const nextNodes = options?.snapBesideTarget
+        ? graph.nodes.map((n) => (n.id === nodeId ? { ...n, x: Math.round(dstNode.x - 320), y: Math.round(dstNode.y + order * 168) } : n))
+        : graph.nodes;
       return {
         ...graph,
+        nodes: nextNodes,
         edges: [...kept, { id: newId("e"), source: nodeId, sourcePort: outPort, target: targetId, targetPort: resolvedPort, order }],
       };
     });

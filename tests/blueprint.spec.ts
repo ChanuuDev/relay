@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
-import { ready, useRelayServer } from "./web-helpers";
+import { ready, record, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -232,34 +232,48 @@ test("블루프린트: 사이드바 너비 드래그 조절, 폴더 트리 펼�
   await bpWin.getByRole("button", { name: "검색어 지우기" }).click();
   await expect(tree).toBeVisible();
 
-  // 3. 계층형 주제 박스(A → A-1, A-2 → A-2-1) 조립 + 인라인 편집 + 상위 연결 변경 + 트리 ID 출력 검증
+  // 3. 보드 우클릭 '빈 그룹 추가' + 그룹 계층 연결 + 메모 우클릭 '그룹에 넣기' / '블루프린트에서 삭제' 검증
   const promptNode = bpWin.locator('.bp-node[data-node-type="prompt"]').first();
   await promptNode.getByLabel("캔버스 지시 제목").fill("최초 지시문");
   await promptNode.getByLabel("캔버스 지시문").fill("트리의 메모 ID를 따라가며 작업하세요.");
 
-  // 최상위 주제 박스 'A' 생성 후 제목/설명 인라인 입력 + 출력에 연결
-  await bpWin.locator(".bp-title-tools").getByRole("button", { name: "주제 박스" }).click();
+  // 보드 빈 공간을 우클릭 → '빈 그룹 추가'로 최상위 그룹 'A' 생성
+  await bpWin.locator(".bp-stage").click({ button: "right", position: { x: 420, y: 260 } });
+  await page.getByRole("menuitem", { name: "빈 그룹 추가" }).click();
   const boxA = bpWin.locator('.bp-node[data-node-type="group"]').first();
-  await boxA.getByLabel("주제 박스 제목").fill("A");
-  await boxA.getByLabel("주제 박스 설명").fill("핵심 설계 묶음");
-  await bpWin.getByLabel("상위 연결 변경").selectOption({ label: "출력 › 필수 기준" });
+  await expect(boxA).toBeVisible();
+  await boxA.getByLabel("그룹 제목").fill("A");
+  await boxA.getByLabel("그룹 설명").fill("핵심 설계 묶음");
 
-  // 'A'가 선택된 상태에서 'API 스펙'을 + 추가 → A 하위로 자동 연결 (A가 계속 선택 유지됨)
+  // 그룹 'A' 헤더 우클릭 → '출력(필수 기준)에 연결'
+  await boxA.locator(".bp-node-head").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "출력(필수 기준)에 연결" }).click();
+
+  // 그룹 'A'가 선택된 상태에서 'API 스펙'을 + 추가 → A 하위로 자동 연결
   await tree.getByRole("button", { name: "API 스펙 노드로 추가" }).click();
   await expect(boxA).toContainText("하위 1");
 
-  // 하위 주제 박스 'A-2' 생성 후 상위 연결을 '주제 박스: A'로 설정, 그 아래 '배포 규칙' 추가
-  await bpWin.locator(".bp-title-tools").getByRole("button", { name: "주제 박스" }).click();
+  // 그룹 'A' 우클릭 → '이 그룹에 하위 그룹 추가'로 하위 그룹 'A-2' 생성 (자동으로 A에 연결)
+  await boxA.locator(".bp-node-head").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "이 그룹에 하위 그룹 추가" }).click();
   const boxA2 = bpWin.locator('.bp-node[data-node-type="group"]').nth(1);
-  await boxA2.getByLabel("주제 박스 제목").fill("A-2");
-  await bpWin.getByLabel("상위 연결 변경").selectOption({ label: "주제 박스: A" });
+  await boxA2.getByLabel("그룹 제목").fill("A-2");
   await tree.getByRole("button", { name: "배포 규칙 노드로 추가" }).click();
   await expect(boxA).toContainText("하위 2");
   await expect(boxA2).toContainText("하위 1");
 
-  // 메모 노드에 인라인 추가 메모 입력
+  // 독립 메모 1건 추가 → 메모 박스 우클릭 → '블루프린트에서 삭제'로 보드에서만 삭제되고 원본 메모는 유지되는지 확인
+  await bpWin.locator(".bp-stage").click({ position: { x: 20, y: 20 } });
+  await tree.getByRole("button", { name: "API 스펙 노드로 추가" }).click();
   const noteNodes = bpWin.locator('.bp-node[data-node-type="note"]');
+  await expect(noteNodes).toHaveCount(3);
+  await noteNodes.nth(2).locator(".bp-node-head").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "블루프린트에서 삭제" }).click();
   await expect(noteNodes).toHaveCount(2);
+  // 원본 메모는 좌측 Relay 메모 트리에 그대로 남아 있어야 한다.
+  await expect(tree.getByRole("treeitem", { name: "API 스펙" })).toBeVisible();
+
+  // 메모 노드에 인라인 추가 메모 입력
   await noteNodes.nth(0).getByLabel("캔버스 추가 메모").fill("기준 스펙");
 
   // 조립 미리 보기에서 계층형 ID 트리(A / └ API 스펙 (n-spec) — 기준 스펙 / └ A-2 /  └ 배포 규칙 (n-rule)) 확인 (본문 미포함)
@@ -272,5 +286,89 @@ test("블루프린트: 사이드바 너비 드래그 조절, 폴더 트리 펼�
   await expect(preview).toContainText("  └ 배포 규칙 (n-rule)");
   await expect(preview).not.toContainText("응답은 UTF-8 JSON이다");
   await expect(preview).not.toContainText("무중단 롤링 배포 필수");
+  expect(errors).toEqual([]);
+});
+
+test("블루프린트: 필수 기준·작업 세션 선택 다이얼로그, 보드 우클릭 빈 컨텍스트 작성, 글래스모피즘 일관성 검증", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  record("sess-bp-e2e-1", "결제 모듈 리팩터링 세션", "openai", "codex", "결제 승인 API 트랜잭션 정리 완료");
+
+  await ready(page);
+  await page.evaluate(async () => {
+    const now = Date.now();
+    await fetch("/api/v1/notes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        upserts: [
+          { id: "n-must-1", kind: "note", parentId: null, title: "보안 필수 기준", body: "모든 엔드포인트에 인증 필요", position: 0, createdAt: now, updatedAt: now },
+        ],
+        deletes: [],
+      }),
+    });
+  });
+  await page.reload();
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+
+  await page.locator(dock("블루프린트")).click();
+  const bpWin = page.locator(win("blueprint"));
+  await expect(bpWin).toBeVisible();
+  await bpWin.getByRole("button", { name: "새 블루프린트 만들기" }).click();
+
+  // 1. 글래스모피즘 디자인 일관성 검증: 창 바탕은 투명하고 좌·우 사이드바는 material-chrome 블러를 유지한다.
+  const glass = await bpWin.evaluate((el) => {
+    const bodyBg = getComputedStyle(el.querySelector(".bp-window-body")!).backgroundColor;
+    const sideStyle = getComputedStyle(el.querySelector(".bp-sidebar")!);
+    const inspStyle = getComputedStyle(el.querySelector(".bp-inspector")!);
+    return {
+      bodyBg,
+      sideFilter: sideStyle.backdropFilter,
+      sideBg: sideStyle.backgroundColor,
+      inspFilter: inspStyle.backdropFilter,
+      inspBg: inspStyle.backgroundColor,
+    };
+  });
+  expect(glass.bodyBg).toBe("rgba(0, 0, 0, 0)");
+  expect(glass.sideFilter).toContain("blur(");
+  expect(glass.inspFilter).toContain("blur(");
+  expect(glass.sideBg).toMatch(/^rgba\(/);
+  expect(glass.inspBg).toMatch(/^rgba\(/);
+
+  // 2. 출력 카드의 '필수 기준 선택' 버튼으로 다이얼로그 열기 → '보안 필수 기준' 선택해 연결
+  await bpWin.getByRole("button", { name: "필수 기준 선택" }).click();
+  const mustDialog = page.getByRole("dialog");
+  await expect(mustDialog).toBeVisible();
+  await mustDialog.getByRole("option", { name: /보안 필수 기준/ }).click();
+  await mustDialog.getByRole("button", { name: /선택한 1건 추가/ }).click();
+  await expect(mustDialog).toHaveCount(0);
+  await expect(bpWin.locator('.bp-node[data-node-type="note"]', { hasText: "보안 필수 기준" })).toBeVisible();
+
+  // 3. 상단 '작업 세션' 버튼으로 다이얼로그 열기 → 시드한 세션 선택해 연결
+  await bpWin.locator(".bp-title-tools").getByRole("button", { name: "작업 세션", exact: true }).click();
+  const sessDialog = page.getByRole("dialog");
+  await expect(sessDialog).toBeVisible();
+  await sessDialog.getByRole("option", { name: /결제 모듈 리팩터링 세션/ }).click();
+  await sessDialog.getByRole("button", { name: /선택한 1건 추가/ }).click();
+  await expect(sessDialog).toHaveCount(0);
+  await expect(bpWin.locator('.bp-node[data-node-type="session"]', { hasText: "결제 모듈 리팩터링 세션" })).toBeVisible();
+
+  // 4. 캔버스 빈 곳 우클릭 → '빈 컨텍스트 추가' → 인라인 제목·메모 입력 후 출력에 연결
+  await bpWin.locator(".bp-stage").click({ button: "right", position: { x: 420, y: 260 } });
+  await page.getByRole("menuitem", { name: "빈 컨텍스트 추가" }).click();
+  const ctxNode = bpWin.locator('.bp-node[data-prompt-kind="context"]').first();
+  await expect(ctxNode).toBeVisible();
+  await ctxNode.getByLabel("컨텍스트 제목").fill("임시 제약 메모");
+  await ctxNode.getByLabel("컨텍스트 내용").fill("외부 라이브러리 추가 없이 구현할 것");
+  await ctxNode.locator(".bp-node-head").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "출력(참고 컨텍스트)에 연결" }).click();
+
+  // 5. 조립 미리 보기에서 필수 기준 메모·작업 세션·직접 작성한 컨텍스트 메모가 모두 반영됐는지 확인
+  await bpWin.getByRole("tab", { name: "조립 · 봇 전달" }).click();
+  const preview = bpWin.locator(".bp-preview-md");
+  await expect(preview).toContainText("보안 필수 기준 (n-must-1)");
+  await expect(preview).toContainText("결제 모듈 리팩터링 세션");
+  await expect(preview).toContainText("## 작성한 컨텍스트 메모");
+  await expect(preview).toContainText("외부 라이브러리 추가 없이 구현할 것");
   expect(errors).toEqual([]);
 });
