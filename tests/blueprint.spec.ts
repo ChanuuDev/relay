@@ -70,7 +70,7 @@ test("블루프린트 독립 Dock 앱: 노드 조립 → 봇 목록에서 Webhoo
 
     // 좌측 메모 목록에서 메모 '+' 클릭 시 선택된 노드('작업 목표') 하위로 연결되거나, 선택 해제 상태면 강제 연결 없이 독립 배치
     // 먼저 선택 해제 후 추가해 참고 컨텍스트로 강제 연결되지 않음을 확인하고, 주제 박스로 조립해 출력에 연결한다.
-    await bpWin.locator(".bp-stage").click({ position: { x: 20, y: 20 } });
+    await bpWin.locator(".bp-stage").click({ position: { x: 180, y: 20 } });
     await bpWin.getByRole("button", { name: "릴리스 체크리스트 노드로 추가" }).click();
     await expect(bpWin.locator(".bp-node")).toHaveCount(3);
     // 참고 컨텍스트로 자동 연결되지 않으므로 기존 지시문→출력 선 1개만 유지된다.
@@ -263,7 +263,7 @@ test("블루프린트: 사이드바 너비 드래그 조절, 폴더 트리 펼�
   await expect(boxA2).toContainText("하위 1");
 
   // 독립 메모 1건 추가 → 메모 박스 우클릭 → '블루프린트에서 삭제'로 보드에서만 삭제되고 원본 메모는 유지되는지 확인
-  await bpWin.locator(".bp-stage").click({ position: { x: 20, y: 20 } });
+  await bpWin.locator(".bp-stage").click({ position: { x: 180, y: 20 } });
   await tree.getByRole("button", { name: "API 스펙 노드로 추가" }).click();
   const noteNodes = bpWin.locator('.bp-node[data-node-type="note"]');
   await expect(noteNodes).toHaveCount(3);
@@ -316,17 +316,25 @@ test("블루프린트: 필수 기준·작업 세션 선택 다이얼로그, 보�
   await expect(bpWin).toBeVisible();
   await bpWin.getByRole("button", { name: "새 블루프린트 만들기" }).click();
 
-  // 1. 글래스모피즘 디자인 일관성 검증: 창 바탕은 투명하고 좌·우 사이드바는 material-chrome 블러를 유지한다.
+  // 1. 글래스모피즘 디자인 일관성 + 좌측 플로팅 1열 노드 팔레트 배치 + 설계도 더블클릭 이름 변경 검증
   const glass = await bpWin.evaluate((el) => {
     const bodyBg = getComputedStyle(el.querySelector(".bp-window-body")!).backgroundColor;
     const sideStyle = getComputedStyle(el.querySelector(".bp-sidebar")!);
     const inspStyle = getComputedStyle(el.querySelector(".bp-inspector")!);
+    const centerRect = el.querySelector(".bp-center")!.getBoundingClientRect();
+    const palette = el.querySelector(".bp-center > .bp-floating-palette")!;
+    const paletteRect = palette.getBoundingClientRect();
+    const btns = Array.from(palette.querySelectorAll(".bp-palette-btn")).map((b) => b.getBoundingClientRect());
+    const singleColumn = btns.length >= 6 && btns.every((r, idx) => Math.abs(r.left - btns[0]!.left) < 2 && (idx === 0 || r.top > btns[idx - 1]!.top));
     return {
       bodyBg,
       sideFilter: sideStyle.backdropFilter,
       sideBg: sideStyle.backgroundColor,
       inspFilter: inspStyle.backdropFilter,
       inspBg: inspStyle.backgroundColor,
+      inSidebar: Boolean(el.querySelector(".bp-sidebar .bp-palette-btn")),
+      paletteOffsetLeft: Math.round(paletteRect.left - centerRect.left),
+      singleColumn,
     };
   });
   expect(glass.bodyBg).toBe("rgba(0, 0, 0, 0)");
@@ -334,6 +342,28 @@ test("블루프린트: 필수 기준·작업 세션 선택 다이얼로그, 보�
   expect(glass.inspFilter).toContain("blur(");
   expect(glass.sideBg).toMatch(/^rgba\(/);
   expect(glass.inspBg).toMatch(/^rgba\(/);
+  expect(glass.inSidebar).toBe(false);
+  expect(glass.paletteOffsetLeft).toBeGreaterThanOrEqual(8);
+  expect(glass.paletteOffsetLeft).toBeLessThanOrEqual(24);
+  expect(glass.singleColumn).toBe(true);
+
+  // 좌측 위 설계도 목록에서 더블클릭 → 인라인 이름 변경(Enter 저장, Esc 취소)
+  const bpRow = bpWin.getByRole("listbox", { name: "블루프린트 목록" }).getByRole("option").first();
+  await bpRow.dblclick();
+  const renameInput = bpWin.getByLabel("설계도 이름 변경");
+  await expect(renameInput).toBeVisible();
+  await renameInput.fill("취소할 이름");
+  await renameInput.press("Escape");
+  await expect(renameInput).toHaveCount(0);
+  await expect(bpRow).toContainText("새 작업 설계도");
+
+  await bpRow.dblclick();
+  await expect(renameInput).toBeVisible();
+  await renameInput.fill("결제 시스템 설계도");
+  await renameInput.press("Enter");
+  await expect(renameInput).toHaveCount(0);
+  await expect(bpRow).toContainText("결제 시스템 설계도");
+  await expect(bpWin.getByLabel("제목", { exact: true })).toHaveValue("결제 시스템 설계도");
 
   // 2. 출력 카드의 '필수 기준 선택' 버튼으로 다이얼로그 열기 → '보안 필수 기준' 선택해 연결
   await bpWin.getByRole("button", { name: "필수 기준 선택" }).click();

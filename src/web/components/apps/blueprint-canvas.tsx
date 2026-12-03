@@ -155,7 +155,7 @@ export function BlueprintCanvas({
 
   const stageRef = useRef<HTMLDivElement>(null);
   const [pan, setPan] = useState(() => ({
-    x: blueprint.graph.viewport?.x ?? 24,
+    x: blueprint.graph.viewport?.x ?? 36,
     y: blueprint.graph.viewport?.y ?? 24,
     zoom: blueprint.graph.viewport?.zoom ?? 1,
   }));
@@ -337,7 +337,7 @@ export function BlueprintCanvas({
 
   function fitView() {
     const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect || !blueprint.graph.nodes.length) { setPan({ x: 24, y: 24, zoom: 1 }); return; }
+    if (!rect || !blueprint.graph.nodes.length) { setPan({ x: 36, y: 24, zoom: 1 }); return; }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const n of blueprint.graph.nodes) {
       minX = Math.min(minX, n.x);
@@ -345,10 +345,12 @@ export function BlueprintCanvas({
       maxX = Math.max(maxX, n.x + NODE_WIDTH);
       maxY = Math.max(maxY, n.y + 170);
     }
+    const leftDock = 136;
+    const availW = Math.max(240, rect.width - leftDock);
     const bw = Math.max(300, maxX - minX + 80);
     const bh = Math.max(240, maxY - minY + 80);
-    const zoom = Math.max(0.55, Math.min(1.15, Math.min(rect.width / bw, rect.height / bh)));
-    const x = Math.round((rect.width - (maxX - minX) * zoom) / 2 - minX * zoom);
+    const zoom = Math.max(0.55, Math.min(1.15, Math.min(availW / bw, rect.height / bh)));
+    const x = Math.round(leftDock + (availW - (maxX - minX) * zoom) / 2 - minX * zoom);
     const y = Math.round((rect.height - (maxY - minY) * zoom) / 2 - minY * zoom);
     setPan({ x, y, zoom });
     setViewport(blueprint.id, { x, y, zoom: Number(zoom.toFixed(2)) });
@@ -1013,7 +1015,7 @@ export function BlueprintCanvas({
           <Maximize2 aria-hidden="true" />
         </Button>
         <Button type="button" variant="ghost" size="icon-xs" aria-label="위치 초기화" title="위치 초기화"
-          onClick={() => setPan({ x: 24, y: 24, zoom: 1 })}>
+          onClick={() => setPan({ x: 36, y: 24, zoom: 1 })}>
           <Compass aria-hidden="true" />
         </Button>
       </div>

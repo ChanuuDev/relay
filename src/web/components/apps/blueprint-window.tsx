@@ -74,6 +74,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
 
   const [memoSearch, setMemoSearch] = useState("");
   const [treeExpanded, setTreeExpanded] = useState<Record<string, true>>({});
+  const [renamingBpId, setRenamingBpId] = useState<string | null>(null);
   const [picker, setPicker] = useState<BlueprintPickerRequest | null>(null);
   const [deliveryStyle, setDeliveryStyle] = useState<DeliveryStyle>("hybrid");
   const [orcaChatMode, setOrcaChatMode] = useState<string>("new");
@@ -372,7 +373,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
           maxWidth={560}
           minMain={340}
           side={
-            <aside className="bp-sidebar material-chrome" aria-label="설계도 및 노드 팔레트">
+            <aside className="bp-sidebar material-chrome" aria-label="설계도 및 메모 목록">
               <section className="bp-side-block">
                 <div className="bp-side-head">
                   <h3>설계도 ({blueprints.length})</h3>
@@ -383,6 +384,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                 <div className="bp-bp-list" role="listbox" aria-label="블루프린트 목록">
                   {blueprints.map((bp) => {
                     const selected = bp.id === active?.id;
+                    const renaming = renamingBpId === bp.id;
                     return (
                       <div
                         key={bp.id}
@@ -391,20 +393,38 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                         className="bp-bp-row"
                         data-selected={selected ? "" : undefined}
                         onClick={() => selectBlueprint(bp.id)}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          selectBlueprint(bp.id);
+                          setRenamingBpId(bp.id);
+                        }}
                       >
                         <div className="bp-bp-row-main">
-                          <span className="bp-bp-row-title">{blueprintLabel(bp)}</span>
+                          {renaming ? (
+                            <BlueprintRenameField
+                              blueprint={bp}
+                              onCommit={(title) => {
+                                updateBlueprintMeta(bp.id, { title });
+                                setRenamingBpId(null);
+                              }}
+                              onCancel={() => setRenamingBpId(null)}
+                            />
+                          ) : (
+                            <span className="bp-bp-row-title" title="더블 클릭하여 이름 변경">{blueprintLabel(bp)}</span>
+                          )}
                           <span className="bp-bp-row-sub">노드 {bp.graph.nodes.length} · 선 {bp.graph.edges.length}{bp.slug ? ` · ${bp.slug}` : ""}</span>
                         </div>
-                        <button
-                          type="button"
-                          className="bp-row-del"
-                          aria-label={`${blueprintLabel(bp)} 삭제`}
-                          title="설계도 삭제"
-                          onClick={(e) => { e.stopPropagation(); removeBlueprint(bp.id); }}
-                        >
-                          <Trash2 aria-hidden="true" />
-                        </button>
+                        {!renaming && (
+                          <button
+                            type="button"
+                            className="bp-row-del"
+                            aria-label={`${blueprintLabel(bp)} 삭제`}
+                            title="설계도 삭제"
+                            onClick={(e) => { e.stopPropagation(); removeBlueprint(bp.id); }}
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -418,35 +438,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
               </section>
 
               {active && (
-                <>
-                  <section className="bp-side-block">
-                    <div className="bp-side-head">
-                      <h3>노드 추가</h3>
-                      <span className="bp-muted">클릭·드래그</span>
-                    </div>
-                    <div className="bp-palette-grid">
-                      {PALETTE_NODES.map((type) => {
-                        const meta = NODE_META[type];
-                        return (
-                          <button
-                            key={type}
-                            type="button"
-                            className="bp-palette-btn"
-                            style={{ ["--node-accent" as string]: meta.color }}
-                            title={meta.hint}
-                            draggable
-                            onDragStart={(e) => startDragPayload(e, { kind: "node", type })}
-                            onClick={() => addNode(active.id, type, { autoWireToOutput: false })}
-                          >
-                            <span className="bp-palette-dot" />
-                            <span>{meta.short}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
-
-                  <section className="bp-side-block bp-side-memos">
+                <section className="bp-side-block bp-side-memos">
                     <div className="bp-side-head bp-side-head-memos">
                       <h3>메모 · 폴더 ({notesList.length})</h3>
                     </div>
@@ -514,7 +506,6 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                       />
                     )}
                   </section>
-                </>
               )}
               <div className="notes-footer">
                 <span>설계도 {blueprints.length}개 · 메모 {notesList.length}개</span>
@@ -544,6 +535,31 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                       onOpenNote={openNoteInNotes}
                       onOpenPicker={setPicker}
                     />
+                    <aside className="bp-floating-palette material-chrome" aria-label="노드 추가 팔레트">
+                      <div className="bp-floating-palette-head">
+                        <span>노드 추가</span>
+                      </div>
+                      <div className="bp-palette-list">
+                        {PALETTE_NODES.map((type) => {
+                          const meta = NODE_META[type];
+                          return (
+                            <button
+                              key={type}
+                              type="button"
+                              className="bp-palette-btn"
+                              style={{ ["--node-accent" as string]: meta.color }}
+                              title={`${meta.hint} (클릭 또는 드래그)`}
+                              draggable
+                              onDragStart={(e) => startDragPayload(e, { kind: "node", type })}
+                              onClick={() => addNode(active.id, type, { autoWireToOutput: false })}
+                            >
+                              <span className="bp-palette-dot" />
+                              <span>{meta.short}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </aside>
                   </section>
                 }
                 side={
@@ -827,6 +843,48 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
         />
       )}
     </Window>
+  );
+}
+
+/** 좌측 설계도 목록에서 더블 클릭해 설계도 이름을 바로 고치는 인라인 입력(Enter·포커스 이탈 저장, Esc 취소). */
+function BlueprintRenameField({
+  blueprint,
+  onCommit,
+  onCancel,
+}: {
+  blueprint: Blueprint;
+  onCommit: (title: string) => void;
+  onCancel: () => void;
+}) {
+  const done = useRef(false);
+  const finish = (value: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    if (value === null) { onCancel(); return; }
+    const trimmed = value.trim();
+    if (trimmed && trimmed !== blueprint.title) onCommit(trimmed);
+    else onCancel();
+  };
+  return (
+    <input
+      className="tree-rename bp-rename-input"
+      defaultValue={blueprint.title}
+      placeholder={blueprintLabel(blueprint)}
+      aria-label="설계도 이름 변경"
+      maxLength={200}
+      autoFocus
+      spellCheck={false}
+      onFocus={(e) => e.currentTarget.select()}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Enter") { e.preventDefault(); finish(e.currentTarget.value); }
+        else if (e.key === "Escape") { e.preventDefault(); finish(null); }
+      }}
+      onBlur={(e) => finish(e.currentTarget.value)}
+    />
   );
 }
 

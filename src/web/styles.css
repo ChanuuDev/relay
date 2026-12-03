@@ -2891,6 +2891,7 @@ form.files-path { flex: 1; min-width: 0; }
 .window:not([data-focused]) .bp-bp-row[data-selected] { background: var(--selected-inactive); }
 .bp-bp-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .bp-bp-row-title { font-size: var(--fs-12); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-rename-input { width: 100%; height: calc(1em + 7px); margin-right: 0; font-size: var(--fs-12); font-weight: 600; }
 .bp-bp-row-sub { font-size: var(--fs-10); color: var(--glass-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bp-row-del { opacity: 0; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; color: var(--glass-text-muted); }
 .bp-bp-row:hover .bp-row-del, .bp-bp-row[data-selected] .bp-row-del, .bp-row-del:focus-visible { opacity: 1; }
@@ -2899,8 +2900,22 @@ form.files-path { flex: 1; min-width: 0; }
 .bp-side-empty { padding: 8px 4px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: var(--fs-11); color: var(--glass-text-muted); }
 .bp-side-empty p { margin: 0; }
 
-.bp-palette-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
-.bp-palette-btn { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 7px; font-size: var(--fs-11); font-weight: 600; color: var(--foreground); background: var(--glass-control-fill); border: 1px solid var(--glass-control-border); cursor: grab; transition: transform .1s ease, border-color .12s ease, background-color .12s ease; }
+/* 캔버스 안쪽 좌측 플로팅 1열 노드 추가 팔레트 (.material-chrome 유리 카드) */
+.bp-floating-palette {
+  position: absolute; left: 12px; top: 12px; z-index: 6;
+  width: 118px; max-height: calc(100% - 24px);
+  display: flex; flex-direction: column; gap: 6px; padding: 8px;
+  border-radius: 12px; border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-highlight), 0 8px 24px rgba(0, 0, 0, .24);
+  overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(127, 127, 127, .35) transparent;
+}
+.bp-floating-palette-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 3px; font-size: var(--fs-10); font-weight: 700; color: var(--glass-text-muted);
+  letter-spacing: .01em; user-select: none;
+}
+.bp-palette-list { display: flex; flex-direction: column; gap: 4px; }
+.bp-palette-btn { display: flex; align-items: center; gap: 7px; width: 100%; height: 28px; padding: 0 9px; border-radius: 7px; font-size: var(--fs-11); font-weight: 600; color: var(--foreground); background: var(--glass-control-fill); border: 1px solid var(--glass-control-border); white-space: nowrap; cursor: grab; transition: transform .1s ease, border-color .12s ease, background-color .12s ease; }
 .bp-palette-btn:hover { border-color: color-mix(in srgb, var(--node-accent, var(--primary)) 55%, transparent); background: color-mix(in srgb, var(--node-accent, var(--primary)) 16%, var(--glass-control-hover)); }
 .bp-palette-btn:active { cursor: grabbing; transform: scale(.98); }
 .bp-palette-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--node-accent, var(--primary)); flex-shrink: 0; }
