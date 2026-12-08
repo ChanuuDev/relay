@@ -77,12 +77,14 @@ export function ActivityWindow() {
   const detail = counts.get(selected);
   const sessions = day.data?.sessions ?? [];
 
-  return <Window id="activity" bodyClassName="planner-body activity-body" header={
+  return <Window id="activity" bodyClassName="planner-body activity-body material-chrome" header={
     <WindowTitleBar id="activity" right={<div className="cal-tools" role="group" aria-label="기간">
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="이전 1년" title="이전 1년" onClick={() => { setBack(back + 1); setSelected(addDays(end, -364)); }}><ChevronLeft aria-hidden="true" /></Button>
-      <span className="activity-period" aria-live="polite">{periodLabel}</span>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="다음 1년" title="다음 1년" disabled={back === 0}
-        onClick={() => { const next = Math.max(0, back - 1); setBack(next); setSelected(next === 0 ? today : addDays(today, -364 * next)); }}><ChevronRight aria-hidden="true" /></Button>
+      <div className="cal-nav-pill activity-nav-pill">
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="이전 1년" title="이전 1년" onClick={() => { setBack(back + 1); setSelected(addDays(end, -364)); }}><ChevronLeft aria-hidden="true" /></Button>
+        <span className="activity-period" aria-live="polite">{periodLabel}</span>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="다음 1년" title="다음 1년" disabled={back === 0}
+          onClick={() => { const next = Math.max(0, back - 1); setBack(next); setSelected(next === 0 ? today : addDays(today, -364 * next)); }}><ChevronRight aria-hidden="true" /></Button>
+      </div>
     </div>} />}>
     <div className="activity-scroll">
       {activity.isError && <div className="browser-notice" role="alert"><TriangleAlert aria-hidden="true" /><span>잔디를 불러오지 못했습니다. {(activity.error as Error).message}</span></div>}
@@ -128,7 +130,7 @@ export function ActivityWindow() {
         <div className="activity-legend" aria-hidden="true"><span>적음</span>{[0, 1, 2, 3, 4].map((level) => <i key={level} data-level={level} />)}<span>많음</span></div>
       </section>
       <section className="activity-day" aria-label="고른 날 기록">
-        <header><h3>{longDay.format(parseDate(selected))}</h3><span>{detail ? `기록 ${detail.count}회 · 세션 ${detail.sessions}개` : "기록 없음"}</span></header>
+        <header><h3>{longDay.format(parseDate(selected))}</h3><span className="activity-day-badge">{detail ? `기록 ${detail.count}회 · 세션 ${detail.sessions}개` : "기록 없음"}</span></header>
         {sessions.length ? <ul className="activity-sessions">
           {sessions.map((session) => <li key={session.id}>
             <button type="button" className="activity-session" disabled={session.deleted} data-id={session.id}

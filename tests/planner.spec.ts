@@ -311,3 +311,77 @@ test("잔디: 에이전트 기록이 오늘 칸을 칠하고, 칸을 누르면 �
   await expect(page).toHaveURL(/\/sessions\//);
   expect(errors).toEqual([]);
 });
+
+test("일정 관리 4종(Tasks·업무·캘린더·잔디)은 글래스모피즘 블러 재질과 유리 Select 필터를 유지한다", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await ready(page);
+  await page.evaluate(async (origin) => {
+    const now = Date.now();
+    await fetch("/api/v1/tasks", { method: "POST", headers: { "Content-Type": "application/json", Origin: origin },
+      body: JSON.stringify({ upserts: [
+        { id: "glass-1", title: "유리 필터 A", project: "alpha", provider: "anthropic", status: "todo", createdAt: now, updatedAt: now },
+        { id: "glass-2", title: "유리 필터 B", project: "beta", provider: "openai", status: "todo", createdAt: now + 1, updatedAt: now + 1 },
+      ], deletes: [] }) });
+  }, env.url);
+  await page.reload();
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+
+  const stylesOf = (selector: string) => page.locator(selector).first().evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { bg: cs.backgroundColor, blur: cs.backdropFilter };
+  });
+
+  const opaqueBg = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--background").trim());
+  const rgbOf = async (hex: string) => page.evaluate((value) => {
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = value;
+    document.body.appendChild(probe);
+    const out = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return out;
+  }, hex);
+  const expectedOpaque = await rgbOf(opaqueBg);
+
+  // Tasks(세션 창 조합): .planner-body 투명, 좌측 사이드바 유리 blur, 우측 편집기 불투명(--background), shadcn 유리 Select 필터 동작
+  await openApp(page, "Tasks", "tasks");
+  expect((await stylesOf('.window[data-window="tasks"] .planner-body')).bg).toBe("rgba(0, 0, 0, 0)");
+  expect((await stylesOf('.window[data-window="tasks"] .tasks-sidebar')).blur).toContain("blur(");
+  expect((await stylesOf('.window[data-window="tasks"] .tasks-detail')).bg).toBe(expectedOpaque);
+  const tasksWin = win(page, "tasks");
+  await expect(tasksWin.locator(".tasks-row")).toHaveCount(2);
+  await tasksWin.locator('[aria-label="프로젝트"]').click();
+  const selectMenu = page.locator('[data-slot="select-content"]');
+  await expect(selectMenu).toBeVisible();
+  expect((await stylesOf('[data-slot="select-content"]')).blur).toContain("blur(");
+  await selectMenu.getByRole("option", { name: "alpha" }).click();
+  await expect(tasksWin.locator(".tasks-row")).toHaveCount(1);
+  await expect(tasksWin.locator(".tasks-row").first()).toContainText("유리 필터 A");
+  await tasksWin.locator('[aria-label="프로젝트"]').click();
+  await page.locator('[data-slot="select-content"]').getByRole("option", { name: "모든 프로젝트" }).click();
+  await tasksWin.locator('[aria-label="에이전트"]').click();
+  await page.locator('[data-slot="select-content"]').getByRole("option", { name: "Codex" }).click();
+  await expect(tasksWin.locator(".tasks-row")).toHaveCount(1);
+  await expect(tasksWin.locator(".tasks-row").first()).toContainText("유리 필터 B");
+
+  // 업무(칸반, 세션 창 조합): .planner-body 투명, 우측 인벤토리 유리 blur, 좌측 보드 불투명(--background)
+  await openApp(page, "업무", "board");
+  expect((await stylesOf('.window[data-window="board"] .planner-body')).bg).toBe("rgba(0, 0, 0, 0)");
+  expect((await stylesOf('.window[data-window="board"] .board-columns')).bg).toBe(expectedOpaque);
+  expect((await stylesOf('.window[data-window="board"] .board-inventory')).blur).toContain("blur(");
+
+  // 캘린더(세션 창 조합): .planner-body 투명, 우측 고른 날 패널 유리 blur, 좌측 달력 불투명(--background)
+  await openApp(page, "캘린더", "calendar");
+  expect((await stylesOf('.window[data-window="calendar"] .planner-body')).bg).toBe("rgba(0, 0, 0, 0)");
+  expect((await stylesOf('.window[data-window="calendar"] .cal-month')).bg).toBe(expectedOpaque);
+  expect((await stylesOf('.window[data-window="calendar"] .cal-agenda')).blur).toContain("blur(");
+
+  // 잔디(설정 창 조합): 바깥 본문(.material-chrome) 유리 blur + 반투명 틴트, 안쪽 카드(.activity-card) 반투명 82% 바탕
+  await openApp(page, "잔디", "activity");
+  const activityBody = await stylesOf('.window[data-window="activity"] .activity-body');
+  expect(activityBody.blur).toContain("blur(");
+  expect(activityBody.bg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(activityBody.bg).not.toBe(expectedOpaque);
+  expect((await stylesOf('.window[data-window="activity"] .activity-card')).bg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(errors).toEqual([]);
+});

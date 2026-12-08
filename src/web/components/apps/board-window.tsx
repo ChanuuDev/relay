@@ -38,6 +38,7 @@ function Card({ task, dragging, menuOpen, onOpen, onMenu, onKey, onDragStart, on
     onClick={onOpen} onKeyDown={onKey} onDragStart={onDragStart} onDragEnd={onDragEnd}
     onContextMenu={(event) => { event.preventDefault(); onMenu(event.clientX, event.clientY); }}>
     <span className="board-card-title" data-empty={task.title.trim() ? undefined : ""}>{taskLabel(task)}</span>
+    {!inventory && task.memo.trim() && <span className="board-card-memo">{task.memo.trim().split("\n")[0]}</span>}
     {(task.project.trim() || task.notes.length > 0 || task.provider) && <span className="board-card-meta">
       {task.project.trim() && <span className="planner-project">{task.project.trim()}</span>}
       {task.notes.length > 0 && <span className="board-card-flag" title={`첨부 메모 ${task.notes.length}개`}><Paperclip aria-hidden="true" />{task.notes.length}</span>}
@@ -165,16 +166,22 @@ export function BoardWindow({ copy }: { copy: (value: string) => void }) {
     { kind: "item", id: "delete", label: "삭제", danger: true, onSelect: () => usePlanner.getState().removeTask(task.id) },
   ];
   const doneCount = columns[3]!.items.length;
+  const boardTotal = all.filter((task) => task.board).length;
+  const donePct = boardTotal > 0 ? Math.round((doneCount / boardTotal) * 100) : 0;
 
   const card = (task: Task, inventoryCard = false) => <Card key={task.id} task={task} inventory={inventoryCard} dragging={drag === task.id}
     menuOpen={menu?.task.id === task.id && !menuLeaving} onOpen={() => setEditing(task.id)} onMenu={(left, top) => openMenu(task, left, top)}
     onKey={(event) => onCardKey(event, task)} onDragStart={(event) => startDrag(event, task.id)} onDragEnd={endDrag} />;
 
-  return <Window id="board" bodyClassName="planner-body" header={<WindowTitleBar id="board" right={
+  return <Window id="board" bodyClassName="planner-body" header={<WindowTitleBar id="board" right={<>
+    {boardTotal > 0 && <div className="planner-title-summary board-title-summary" aria-hidden="true">
+      <span className="board-progress-track"><span className="board-progress-fill" style={{ width: `${donePct}%` }} /></span>
+      <span>완료 {doneCount}/{boardTotal}</span>
+    </div>}
     <div className="planner-segment planner-pane-toggle" role="tablist" aria-label="보기">
       <button type="button" role="tab" aria-selected={pane === "board"} onClick={() => setPane("board")}>보드</button>
       <button type="button" role="tab" aria-selected={pane === "inventory"} onClick={() => setPane("inventory")}>인벤토리<span className="planner-count">{inventoryTotal}</span></button>
-    </div>} />}>
+    </div></>} />}>
     <PlannerNotice />
     <SplitView name="board" label="인벤토리" position="end" className="board-layout" data-pane={pane} defaultWidth={288} minWidth={220} maxWidth={420} minMain={420} side={
       <aside className="board-inventory material-chrome" aria-label="인벤토리" data-drop={drop?.target === "inventory" ? "" : undefined}
@@ -194,11 +201,11 @@ export function BoardWindow({ copy }: { copy: (value: string) => void }) {
         </div>
         {inventory.length ? <ol className="board-cards board-inventory-cards" aria-label="인벤토리 Task">{inventory.map((task) => card(task, true))}</ol>
           : <div className="planner-empty board-inventory-empty">
-            <Inbox aria-hidden="true" />
+            <span className="planner-empty-icon"><Inbox aria-hidden="true" /></span>
             <strong>{status !== "ready" ? "불러오는 중…" : inventoryTotal ? "찾는 Task가 없습니다" : "인벤토리가 비었습니다"}</strong>
             <span>{status !== "ready" ? "" : inventoryTotal ? "" : drag && tasks[drag]?.board ? "여기에 놓으면 보드에서 내립니다." : "새 Task를 추가하거나 Tasks 앱에서 만드세요."}</span>
           </div>}
-        <div className="notes-footer"><span>보드 {all.filter((task) => task.board).length}개 · 인벤토리 {inventoryTotal}개</span><PlannerSync /></div>
+        <div className="notes-footer"><span>보드 {boardTotal}개 · 인벤토리 {inventoryTotal}개</span><PlannerSync /></div>
       </aside>} main={
       <div className="board-columns" role="group" aria-label="업무 보드">
         {columns.map(({ status: column, items }) => {

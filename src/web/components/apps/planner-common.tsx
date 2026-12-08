@@ -5,12 +5,43 @@ import { Ban, Check, ClipboardCopy, FileText, Fingerprint, KanbanSquare, ListTod
 import { TASK_STATUSES } from "@relay/core";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { useNotes, labelOf as noteLabel, pathOf, type Note } from "../../lib/notes";
 import { agentLabel, noteTitle, openNote, openTask, PROVIDER_ORDER, providerIcon, TASK_AGENTS, TASK_STATUS_LABELS, taskLabel, taskPrompt, usePlanner,
   type Task, type TaskProvider } from "../../lib/planner";
 import { cn } from "../../lib/utils";
+
+const ALL_SELECT = "__all__";
+
+/** 일정 관리 공용 shadcn 유리 드롭다운(.material-menu). 빈 값("")을 안전하게 처리한다. */
+export function PlannerSelect({
+  value,
+  onValueChange,
+  options,
+  allLabel,
+  ariaLabel,
+  className,
+}: {
+  value: string;
+  onValueChange: (next: string) => void;
+  options: Array<{ value: string; label: string }>;
+  allLabel: string;
+  ariaLabel: string;
+  className?: string;
+}) {
+  const controlled = value && options.some((opt) => opt.value === value) ? value : ALL_SELECT;
+  return <Select value={controlled} onValueChange={(next) => onValueChange(next === ALL_SELECT ? "" : next)}>
+    <SelectTrigger size="sm" aria-label={ariaLabel} className={cn("planner-select-trigger", className)}>
+      <SelectValue />
+    </SelectTrigger>
+    <SelectContent position="popper" sideOffset={6} className="planner-select-content">
+      <SelectItem value={ALL_SELECT}>{allLabel}</SelectItem>
+      {options.map((opt) => <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>)}
+    </SelectContent>
+  </Select>;
+}
 
 /** Provider 아이콘. 지정하지 않았으면 빈 원을 그린다. */
 export function ProviderMark({ provider, size = 16 }: { provider: TaskProvider | null; size?: number }) {
@@ -198,8 +229,9 @@ export function TaskForm({ task, copy, onDeleted, autoFocusTitle }: { task: Task
         onClick={() => setStatus(task.id, done ? "todo" : "done")}>{done && <Check aria-hidden="true" />}</button>
       <input ref={titleRef} className="planner-title-input" value={task.title} placeholder="제목 없는 Task" aria-label="Task 제목" maxLength={200}
         onChange={(event) => update(task.id, { title: event.target.value })} />
+      <span className="planner-status-pill" data-status={task.status}><StatusDot status={task.status} />{TASK_STATUS_LABELS[task.status]}</span>
     </div>
-    <dl className="planner-fields">
+    <dl className="planner-fields planner-prop-card">
       <dt>진행 상태</dt>
       <dd><StatusPicker value={task.status} onChange={(status) => setStatus(task.id, status)} /></dd>
       <dt>에이전트</dt>
@@ -210,20 +242,26 @@ export function TaskForm({ task, copy, onDeleted, autoFocusTitle }: { task: Task
         <datalist id={listId}>{projects.map((name) => <option key={name} value={name} />)}</datalist></dd>
       <dt>업무 보드</dt>
       <dd className="planner-board-field">{task.board
-        ? <><span className="planner-board-state"><KanbanSquare aria-hidden="true" />{TASK_STATUS_LABELS[task.status]} 칸에 있음</span>
-          <Button type="button" size="xs" variant="ghost" onClick={() => usePlanner.getState().unboardTask(task.id)}>보드에서 내리기</Button></>
+        ? <><span className="planner-board-state" data-on-board=""><KanbanSquare aria-hidden="true" />{TASK_STATUS_LABELS[task.status]} 칸에 있음</span>
+          <Button type="button" size="xs" variant="outline" onClick={() => usePlanner.getState().unboardTask(task.id)}>보드에서 내리기</Button></>
         : done ? <span className="planner-board-state">완료한 Task는 인벤토리에 보이지 않습니다</span>
           : <><span className="planner-board-state">인벤토리에 있음</span>
             <Button type="button" size="xs" variant="secondary" onClick={() => usePlanner.getState().placeTask(task.id, task.status, null)}>보드에 올리기</Button></>}</dd>
-      <dt><label htmlFor={`memo-${task.id}`}>메모</label></dt>
-      <dd><Textarea id={`memo-${task.id}`} className="planner-memo" value={task.memo} placeholder="할 일의 내용, 완료 조건, 참고 사항" maxLength={20000}
-        onChange={(event) => update(task.id, { memo: event.target.value })} /></dd>
-      <dt>첨부 메모</dt>
-      <dd className="planner-attachments">
-        {task.notes.map((id) => <AttachmentChip key={id} kind="note" id={id} onRemove={() => update(task.id, { notes: task.notes.filter((note) => note !== id) })} />)}
-        <Button type="button" size="xs" variant="ghost" className="planner-attach" onClick={() => setPicking(true)}><Paperclip aria-hidden="true" />메모 첨부</Button>
-      </dd>
     </dl>
+    <div className="planner-section-card">
+      <div className="planner-section-block">
+        <label className="planner-section-label" htmlFor={`memo-${task.id}`}>메모</label>
+        <Textarea id={`memo-${task.id}`} className="planner-memo" value={task.memo} placeholder="할 일의 내용, 완료 조건, 참고 사항" maxLength={20000}
+          onChange={(event) => update(task.id, { memo: event.target.value })} />
+      </div>
+      <div className="planner-section-block planner-section-attach">
+        <span className="planner-section-label">첨부 메모</span>
+        <div className="planner-attachments">
+          {task.notes.map((id) => <AttachmentChip key={id} kind="note" id={id} onRemove={() => update(task.id, { notes: task.notes.filter((note) => note !== id) })} />)}
+          <Button type="button" size="xs" variant="outline" className="planner-attach" onClick={() => setPicking(true)}><Paperclip aria-hidden="true" />메모 첨부</Button>
+        </div>
+      </div>
+    </div>
     <div className="planner-form-foot">
       <span className="planner-form-meta">만든 날 {dateTime.format(task.createdAt)}{task.completedAt ? ` · 완료 ${dateTime.format(task.completedAt)}` : ""}</span>
       <div className="planner-form-actions">
@@ -242,9 +280,10 @@ export function TaskDialog({ id, copy, onClose }: { id: string | null; copy: (va
   const task = usePlanner((state) => (id ? state.tasks[id] : undefined));
   return <Dialog.Root open={Boolean(id && task)} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
-      <div className="confirm-overlay" aria-hidden="true" />
+      <div className="confirm-overlay planner-overlay" aria-hidden="true" />
       <Dialog.Content className="planner-dialog material-menu" aria-describedby={undefined}>
         <div className="planner-dialog-head">
+          {task && <StatusDot status={task.status} />}
           <Dialog.Title className="properties-title">Task</Dialog.Title>
           <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>
         </div>

@@ -4,10 +4,9 @@ import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { SplitView } from "../desktop/split-view";
 import { Button } from "../ui/button";
-import { NativeSelect, NativeSelectOption } from "../ui/native-select";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
 import { agentLabel, PROVIDER_ORDER, TASK_STATUS_LABELS, taskLabel, usePlanner, type Task } from "../../lib/planner";
-import { PlannerNotice, PlannerSync, PlannerUndo, ProviderMark, QuickAdd, StatusDot, TaskForm } from "./planner-common";
+import { PlannerNotice, PlannerSelect, PlannerSync, PlannerUndo, ProviderMark, QuickAdd, StatusDot, TaskForm } from "./planner-common";
 
 type View = "open" | "done" | "all";
 const VIEWS: Array<{ id: View; label: string }> = [{ id: "open", label: "진행 중" }, { id: "done", label: "완료" }, { id: "all", label: "전체" }];
@@ -59,7 +58,20 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
     if (next) { select(next.id); listRef.current?.querySelector<HTMLElement>(`[data-id="${next.id}"]`)?.focus(); }
   }
 
-  return <Window id="tasks" bodyClassName="planner-body" header={<WindowTitleBar id="tasks" />}>
+  const projectOptions = useMemo(() => projects.map((name) => ({ value: name, label: name })), [projects]);
+  const agentOptions = useMemo(
+    () => [...PROVIDER_ORDER.map((provider) => ({ value: provider, label: agentLabel(provider) })), { value: "none", label: "지정 안 함" }],
+    [],
+  );
+
+  return <Window id="tasks" bodyClassName="planner-body" header={<WindowTitleBar id="tasks" right={
+    all.length > 0 ? <div className="planner-title-summary" aria-hidden="true">
+      <span className="planner-summary-dot" data-status="doing" />
+      <span>진행 중 {counts.open}</span>
+      <span className="planner-summary-sep">·</span>
+      <span>완료 {counts.done}</span>
+    </div> : undefined
+  } />}>
     <PlannerNotice />
     <SplitView name="tasks" label="Task 목록" className="tasks-layout" data-pane={pane} defaultWidth={360} minWidth={280} maxWidth={560} minMain={340} side={
       <aside className="tasks-sidebar material-chrome" aria-label="Task 목록">
@@ -76,15 +88,8 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
                 onKeyDown={(event) => { if (event.key === "Escape" && query) { event.stopPropagation(); setQuery(""); } }} />
               {query && <InputGroupAddon align="inline-end"><InputGroupButton size="icon-xs" aria-label="검색어 지우기" onClick={() => setQuery("")}><X aria-hidden="true" /></InputGroupButton></InputGroupAddon>}
             </InputGroup>
-            <NativeSelect size="sm" aria-label="프로젝트" value={project} onChange={(event) => setProject(event.target.value)}>
-              <NativeSelectOption value="">모든 프로젝트</NativeSelectOption>
-              {projects.map((name) => <NativeSelectOption key={name} value={name}>{name}</NativeSelectOption>)}
-            </NativeSelect>
-            <NativeSelect size="sm" aria-label="에이전트" value={agent} onChange={(event) => setAgent(event.target.value)}>
-              <NativeSelectOption value="">모든 에이전트</NativeSelectOption>
-              {PROVIDER_ORDER.map((provider) => <NativeSelectOption key={provider} value={provider}>{agentLabel(provider)}</NativeSelectOption>)}
-              <NativeSelectOption value="none">지정 안 함</NativeSelectOption>
-            </NativeSelect>
+            <PlannerSelect ariaLabel="프로젝트" allLabel="모든 프로젝트" value={project} onValueChange={setProject} options={projectOptions} />
+            <PlannerSelect ariaLabel="에이전트" allLabel="모든 에이전트" value={agent} onValueChange={setAgent} options={agentOptions} />
           </div>
         </div>
         {visible.length ? <ul className="tasks-list" ref={listRef} role="listbox" aria-label="Task">
@@ -106,7 +111,7 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
             {task.provider && <span className="tasks-row-agent" title={agentLabel(task.provider)}><ProviderMark provider={task.provider} size={18} /></span>}
           </li>)}
         </ul> : <div className="planner-empty">
-          <ListTodo aria-hidden="true" />
+          <span className="planner-empty-icon"><ListTodo aria-hidden="true" /></span>
           <strong>{status !== "ready" ? "불러오는 중…" : all.length ? "조건에 맞는 Task가 없습니다" : "Task가 없습니다"}</strong>
           <span>{status !== "ready" ? "" : all.length ? "보기나 필터를 바꿔 보세요." : "위 칸에 할 일을 적고 Enter를 누르세요."}</span>
         </div>}
@@ -117,7 +122,7 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
           <div className="tasks-detail-bar"><Button type="button" variant="ghost" size="xs" className="tasks-back" onClick={() => setPane("list")}><ArrowLeft aria-hidden="true" />목록</Button></div>
           <TaskForm key={current.id} task={current} copy={copy} onDeleted={() => setPane("list")} autoFocusTitle />
         </> : <div className="planner-empty planner-empty-detail">
-          <ListTodo aria-hidden="true" />
+          <span className="planner-empty-icon"><ListTodo aria-hidden="true" /></span>
           <strong>Task를 고르세요</strong>
           <span>왼쪽에서 Task를 고르면 프로젝트·에이전트·메모·첨부 메모를 고칠 수 있습니다.</span>
         </div>}

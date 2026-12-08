@@ -91,7 +91,7 @@ function EventDialog({ draft, onClose }: { draft: Draft | null; onClose: () => v
   const attach = (kind: "note" | "task", id: string) => set({ attachments: value!.attachments.some((item) => item.kind === kind && item.id === id) ? value!.attachments : [...value!.attachments, { kind, id }] });
   return <Dialog.Root open={Boolean(draft)} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
-      <div className="confirm-overlay" aria-hidden="true" />
+      <div className="confirm-overlay planner-overlay" aria-hidden="true" />
       <Dialog.Content className="planner-dialog cal-dialog material-menu" aria-describedby={undefined}
         onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); save(); } }}>
         {value && <form onSubmit={(event) => { event.preventDefault(); save(); }}>
@@ -102,7 +102,7 @@ function EventDialog({ draft, onClose }: { draft: Draft | null; onClose: () => v
           </div>
           <input className="planner-title-input cal-title-input" autoFocus value={value.title} onChange={(event) => set({ title: event.target.value })}
             placeholder="새 일정" aria-label="일정 제목" maxLength={200} />
-          <div className="cal-form">
+          <div className="cal-form planner-prop-card">
             <span className="cal-form-label">종일</span>
             <label className="planner-switch"><input type="checkbox" role="switch" checked={value.allDay} aria-label="종일" onChange={(event) => set({ allDay: event.target.checked })} /><span aria-hidden="true" /></label>
             <label className="cal-form-label" htmlFor="cal-start-date">시작</label>
@@ -127,8 +127,8 @@ function EventDialog({ draft, onClose }: { draft: Draft | null; onClose: () => v
             <div className="planner-attachments">
               {value.attachments.map((item) => <AttachmentChip key={`${item.kind}:${item.id}`} kind={item.kind} id={item.id}
                 onRemove={() => set({ attachments: value.attachments.filter((other) => other !== item) })} />)}
-              <Button type="button" size="xs" variant="ghost" className="planner-attach" onClick={() => setPicking("note")}><FileText aria-hidden="true" />메모 첨부</Button>
-              <Button type="button" size="xs" variant="ghost" className="planner-attach" onClick={() => setPicking("task")}><ListTodo aria-hidden="true" />Task 첨부</Button>
+              <Button type="button" size="xs" variant="outline" className="planner-attach" onClick={() => setPicking("note")}><FileText aria-hidden="true" />메모 첨부</Button>
+              <Button type="button" size="xs" variant="outline" className="planner-attach" onClick={() => setPicking("task")}><ListTodo aria-hidden="true" />Task 첨부</Button>
             </div>
           </div>
           <div className="planner-dialog-foot">
@@ -234,23 +234,30 @@ export function CalendarWindow() {
     <span className="cal-chip-title">{eventLabel(event)}</span>
   </li>;
 
+  const monthEventCount = useMemo(
+    () => new Set(days.filter((day) => day.startsWith(month)).flatMap((day) => (byDay.get(day) ?? []).map((event) => event.id))).size,
+    [days, month, byDay],
+  );
+
   return <Window id="calendar" bodyClassName="planner-body" header={
     <WindowTitleBar id="calendar" right={<div className="cal-tools" role="group" aria-label="달력 이동">
       <div className="planner-segment planner-pane-toggle" role="tablist" aria-label="보기">
         <button type="button" role="tab" aria-selected={pane === "month"} onClick={() => setPane("month")}>달력</button>
         <button type="button" role="tab" aria-selected={pane === "agenda"} onClick={() => setPane("agenda")}>일정</button>
       </div>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="이전 달" title="이전 달" onClick={() => shiftMonth(-1)}><ChevronLeft aria-hidden="true" /></Button>
-      <Button type="button" variant="ghost" size="sm" className="cal-today" onClick={() => go(today, true)}>오늘</Button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="다음 달" title="다음 달" onClick={() => shiftMonth(1)}><ChevronRight aria-hidden="true" /></Button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="새 일정" title="새 일정" onClick={() => setDraft(draftFor(selected, false))}><CalendarPlus aria-hidden="true" /></Button>
+      <div className="cal-nav-pill">
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="이전 달" title="이전 달" onClick={() => shiftMonth(-1)}><ChevronLeft aria-hidden="true" /></Button>
+        <Button type="button" variant="ghost" size="sm" className="cal-today" onClick={() => go(today, true)}>오늘</Button>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="다음 달" title="다음 달" onClick={() => shiftMonth(1)}><ChevronRight aria-hidden="true" /></Button>
+      </div>
+      <Button type="button" variant="outline" size="icon-sm" className="cal-add-btn" aria-label="새 일정" title="새 일정" onClick={() => setDraft(draftFor(selected, false))}><CalendarPlus aria-hidden="true" /></Button>
     </div>} />}>
     <PlannerNotice />
-    <SplitView name="calendar" label="고른 날 일정" position="end" className="cal-layout" data-pane={pane} defaultWidth={280} minWidth={220} maxWidth={420} minMain={420} side={
+    <SplitView name="calendar" label="고른 날 일정" position="end" className="cal-layout" data-pane={pane} defaultWidth={292} minWidth={232} maxWidth={420} minMain={420} side={
       <aside className="cal-agenda material-chrome" aria-label="고른 날 일정">
         <header className="cal-agenda-head">
-          <div><h3>{dayTitle.format(parseDate(selected))}</h3><span>{selected === today ? "오늘" : `${parseDate(selected).getFullYear()}년`}</span></div>
-          <Button type="button" variant="ghost" size="icon-xs" aria-label="이날 새 일정" title="이날 새 일정" onClick={() => setDraft(draftFor(selected, false))}><Plus aria-hidden="true" /></Button>
+          <div><h3>{dayTitle.format(parseDate(selected))}</h3><span className="cal-agenda-badge" data-today={selected === today ? "" : undefined}>{selected === today ? "오늘" : `${parseDate(selected).getFullYear()}년`}</span></div>
+          <Button type="button" variant="outline" size="icon-xs" aria-label="이날 새 일정" title="이날 새 일정" onClick={() => setDraft(draftFor(selected, false))}><Plus aria-hidden="true" /></Button>
         </header>
         {agenda.length || selectedHolidays.length ? <ol className="cal-agenda-list">
           {selectedHolidays.map((item) => <li key={`${item.kind}:${item.name}`} className="cal-agenda-holiday" data-kind={item.kind}
@@ -272,14 +279,17 @@ export function CalendarWindow() {
             </div>}
           </li>)}
         </ol> : <div className="planner-empty">
-          <CalendarDays aria-hidden="true" />
+          <span className="planner-empty-icon"><CalendarDays aria-hidden="true" /></span>
           <strong>일정이 없습니다</strong>
           <span>날짜를 두 번 누르면 종일 일정을, + 단추로 시간 일정을 만듭니다.</span>
         </div>}
-        <div className="notes-footer"><span>{monthTitle.format(parseDate(`${month}-01`))} 일정 {new Set(days.filter((day) => day.startsWith(month)).flatMap((day) => (byDay.get(day) ?? []).map((event) => event.id))).size}개</span><PlannerSync /></div>
+        <div className="notes-footer"><span>{monthTitle.format(parseDate(`${month}-01`))} 일정 {monthEventCount}개</span><PlannerSync /></div>
       </aside>} main={
       <section className="cal-month" aria-label="월 달력">
-        <h2 className="cal-month-title">{monthTitle.format(parseDate(`${month}-01`))}</h2>
+        <div className="cal-month-head">
+          <h2 className="cal-month-title">{monthTitle.format(parseDate(`${month}-01`))}</h2>
+          <span className="cal-month-pill" aria-hidden="true">일정 {monthEventCount}개</span>
+        </div>
         <div className="cal-weekdays" aria-hidden="true">{WEEKDAYS.map((name, index) => <span key={name} data-weekday={index}>{name}</span>)}</div>
         <div className="cal-grid" role="grid" aria-label={`${monthTitle.format(parseDate(`${month}-01`))} 달력`} ref={gridRef} onKeyDown={onGridKey}>
           {Array.from({ length: 6 }, (_, week) => <div key={week} className="cal-week" role="row">

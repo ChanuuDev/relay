@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.11.3 (2026-12-08)
+
+- **일정 관리 4종(Tasks · 업무 칸반 · 캘린더 · 잔디) 글래스모피즘 UI 전면 개편**: `.planner-body` 불투명 배경을 제거해 `Tasks`·`업무`·`캘린더`는 `세션` 창 조합(`.material-chrome` 유리 곁 패널 + 불투명 본문)으로, `잔디`는 `설정` 창 조합(`.material-chrome` 유리 본문 + 82% 그룹 카드)으로 통일
+- `Tasks` 프로젝트·에이전트 필터를 유리 메뉴(`.material-menu`) 기반 shadcn `<Select>`로 교체하고, 상단 진행 요약 캡슐·속성/메모 카드 계층·칸반 메모 미리 보기·캘린더 상단 이동 캡슐·모바일 1+2+2 잔디 통계를 다듬으며 YouTube 창 제목바 유리 블러 복구
+
 ## 1.11.2 (2026-12-03)
 
 - 블루프린트 상단 헤더 뷰 전환 탭(`캔버스` · `봇 목록` · `수신함`)을 헤더 가운데로 배치
