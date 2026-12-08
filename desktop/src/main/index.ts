@@ -24,6 +24,10 @@ const popouts = new Map<PopoutApp, BrowserWindow>();
 let wizardWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
+let startingRelay: Promise<RelayStatus> | null = null;
+let mainLoadFailed = false;
+let recoveringMain: Promise<void> | null = null;
+let exitRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
 /** Windows 알림 클릭 핸들러가 GC로 조기 해제되지 않도록 닫힐 때까지 보관한다. */
 const activeNotifications = new Set<Notification>();
 
@@ -57,15 +61,128 @@ async function boot() {
   }
 }
 
+function clearExitRecovery() {
+  if (!exitRecoveryTimer) return;
+  clearTimeout(exitRecoveryTimer);
+  exitRecoveryTimer = null;
+}
+
+/** 창이 현재 로컬 Relay 주소에 정상적으로 올라가 있는지 본다(빈 창·chrome-error:// 등을 가린다). */
+function isOnRelayUrl(window: BrowserWindow, baseUrl: string): boolean {
+  const current = window.webContents.getURL();
+  return Boolean(current) && (current === baseUrl || current.startsWith(`${baseUrl}/`) || current.startsWith(`${baseUrl}?`));
+}
+
+/** 앱이 띄운 relay.exe가 예기치 않게 종료되면 잠시 뒤(install-cli --reload와 겹치지 않게) 상태를 확인해 꺼져 있으면 자동 복구한다. */
+function scheduleExitRecovery(exited: RelayProcess) {
+  clearExitRecovery();
+  if (quitting || !config.mode || relay !== exited) return;
+  exitRecoveryTimer = setTimeout(() => { void recoverAfterExit(exited); }, 3000);
+}
+
+async function recoverAfterExit(exited: RelayProcess) {
+  exitRecoveryTimer = null;
+  if (quitting || !config.mode || relay !== exited) return;
+  const found = await probe(exited.url);
+  if (found.kind === "relay") {
+    // CLI 설치 스크립트 등이 새 relay.exe로 교체해 띄워 둔 상태다.
+    exited.external = true;
+    log("info", `교체된 로컬 서버를 감지했습니다 (PID ${found.pid})`);
+    broadcast(await currentStatus());
+    if (mainWindow && !mainWindow.isDestroyed() && (mainLoadFailed || !isOnRelayUrl(mainWindow, exited.url))) {
+      await loadMainUrl(mainWindow, false);
+    }
+    return;
+  }
+  if (found.kind !== "none") return;
+  log("warn", "로컬 서버가 종료되어 자동으로 다시 시작합니다.");
+  try {
+    await ensureRelayRunning();
+    if (mainWindow && !mainWindow.isDestroyed() && relay && (mainLoadFailed || !isOnRelayUrl(mainWindow, relay.url))) {
+      await loadMainUrl(mainWindow, false);
+    }
+    if (relay) await reloadFailedPopouts(relay.url);
+  } catch (error) {
+    log("warn", `로컬 서버 자동 복구 실패: ${(error as Error).message}`);
+  }
+}
+
 async function startRelay(): Promise<RelayStatus> {
+  clearExitRecovery();
   const { installedExe } = await import("./relay");
   const exe = installedExe();
   if (!exe) throw new Error("설치된 relay.exe가 없습니다. 앱을 다시 설치하거나 npm run build 뒤 scripts/install-cli.ps1을 실행하세요.");
-  relay = new RelayProcess(exe, dataDirectory(), config.webPort);
-  await relay.start();
+  const next = new RelayProcess(exe, dataDirectory(), config.webPort, () => scheduleExitRecovery(next));
+  relay = next;
+  await next.start();
   const status = await currentStatus();
   broadcast(status);
   return status;
+}
+
+/** 로컬 relay 서버가 실제로 듣고 있는지 확인하고, 꺼져 있으면 다시 띄운다. 동시 호출은 하나로 합친다. */
+async function ensureRelayRunning(): Promise<RelayStatus> {
+  if (startingRelay) return startingRelay;
+  const run = (async () => {
+    if (relay) {
+      const found = await probe(relay.url);
+      if (found.kind === "relay") return currentStatus();
+      log("warn", `로컬 서버(${relay.url}) 응답 없음(${found.kind}) — 다시 시작합니다.`);
+    }
+    return startRelay();
+  })();
+  startingRelay = run;
+  try { return await run; }
+  finally { if (startingRelay === run) startingRelay = null; }
+}
+
+async function loadMainUrl(window: BrowserWindow, allowRecover = true): Promise<void> {
+  if (!relay || window.isDestroyed()) return;
+  const target = `${relay.url}/`;
+  try {
+    await window.loadURL(target);
+    if (!window.isDestroyed() && isOnRelayUrl(window, relay.url)) mainLoadFailed = false;
+  } catch (error) {
+    const code = (error as { code?: string; errno?: number }).code;
+    const errno = (error as { errno?: number }).errno;
+    if (code === "ERR_ABORTED" || errno === -3) return;
+    mainLoadFailed = true;
+    log("warn", `본 화면 로드 실패: ${(error as Error).message}`);
+    if (allowRecover && !window.isDestroyed()) await recoverMainWindow(window);
+  }
+}
+
+/** 본 창 로드 실패 시 로컬 서버를 다시 확인·기동하고 1회 자동 재로드한다. */
+async function recoverMainWindow(window: BrowserWindow): Promise<void> {
+  if (recoveringMain) return recoveringMain;
+  const run = (async () => {
+    try {
+      await ensureRelayRunning();
+      if (!window.isDestroyed() && relay) {
+        await loadMainUrl(window, false);
+        if (!window.isDestroyed() && isOnRelayUrl(window, relay.url)) {
+          mainLoadFailed = false;
+          log("info", "본 화면 자동 복구 완료");
+          return;
+        }
+      }
+    } catch (error) {
+      log("warn", `본 화면 자동 복구 실패: ${(error as Error).message}`);
+      await openWizard();
+      if (wizardWindow && !wizardWindow.isDestroyed()) {
+        void dialog.showMessageBox(wizardWindow, { type: "warning", message: "로컬 서버에 연결하지 못했습니다.", detail: (error as Error).message });
+      }
+    }
+  })();
+  recoveringMain = run;
+  try { return await run; }
+  finally { if (recoveringMain === run) recoveringMain = null; }
+}
+
+async function reloadFailedPopouts(base: string) {
+  await Promise.all([...popouts].map(([popout, child]) => (
+    child.isDestroyed() || isOnRelayUrl(child, base) ? undefined : child.loadURL(popoutUrl(popout, base)).catch(() => {})
+  )));
 }
 
 async function currentStatus(): Promise<RelayStatus> {
@@ -82,24 +199,50 @@ function broadcast(status: RelayStatus) {
 
 async function showMain() {
   if (!config.mode) { await openWizard(); return; }
-  if (!relay) { await startRelay(); }
-  if (mainWindow && !mainWindow.isDestroyed()) { mainWindow.show(); mainWindow.focus(); return; }
-  mainWindow = new BrowserWindow({
+  try {
+    await ensureRelayRunning();
+  } catch (error) {
+    log("warn", `본 화면 열기 전 서버 복구 실패: ${(error as Error).message}`);
+    await openWizard();
+    if (wizardWindow && !wizardWindow.isDestroyed()) {
+      void dialog.showMessageBox(wizardWindow, { type: "warning", message: "로컬 서버를 시작하지 못했습니다.", detail: (error as Error).message });
+    }
+    return;
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    if (relay && (mainLoadFailed || !isOnRelayUrl(mainWindow, relay.url))) await loadMainUrl(mainWindow);
+    return;
+  }
+  mainLoadFailed = false;
+  const window = new BrowserWindow({
     width: 1280, height: 820, minWidth: 760, minHeight: 520, show: false, title: "Relay", icon: iconPath(), backgroundColor: "#111318",
     autoHideMenuBar: true,
     titleBarStyle: "hidden", titleBarOverlay: { color: "#1e1e20", symbolColor: "#f5f5f7", height: 32 },
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: shellPreload() },
   });
-  mainWindow.once("ready-to-show", () => mainWindow?.show());
-  mainWindow.on("close", (event) => {
+  mainWindow = window;
+  window.once("ready-to-show", () => { if (!window.isDestroyed()) window.show(); });
+  window.on("close", (event) => {
     if (quitting || !(config.desktop?.closeToTray ?? true)) return;
     event.preventDefault();
-    mainWindow?.hide();
+    window.hide();
   });
-  mainWindow.on("closed", () => { mainWindow = null; if (!(config.desktop?.closeToTray ?? true)) app.quit(); });
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => openFromMain(url));
-  mainWindow.webContents.on("did-create-window", (child, { url }) => adoptPopout(child, url));
-  await mainWindow.loadURL(`${relay!.url}/`);
+  window.on("closed", () => { if (mainWindow === window) { mainWindow = null; mainLoadFailed = false; } if (!(config.desktop?.closeToTray ?? true)) app.quit(); });
+  window.webContents.setWindowOpenHandler(({ url }) => openFromMain(url));
+  window.webContents.on("did-create-window", (child, { url }) => adoptPopout(child, url));
+  window.webContents.on("did-finish-load", () => {
+    if (relay && !window.isDestroyed() && isOnRelayUrl(window, relay.url)) mainLoadFailed = false;
+  });
+  window.webContents.on("did-fail-load", (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3 || quitting) return;
+    mainLoadFailed = true;
+    log("warn", `본 화면 로드 오류 (${errorCode} ${errorDescription}: ${validatedURL})`);
+    if (!recoveringMain && !window.isDestroyed()) void recoverMainWindow(window);
+  });
+  await loadMainUrl(window);
 }
 
 const shellPreload = () => path.join(__dirname, "..", "preload", "shell.js");
@@ -178,10 +321,20 @@ function refreshTrayMenu() {
 }
 
 async function restartRelay(): Promise<RelayStatus> {
-  if (!relay) return startRelay();
-  await relay.reload();
-  const status = await currentStatus();
-  broadcast(status);
+  clearExitRecovery();
+  let status: RelayStatus;
+  if (!relay) {
+    status = await startRelay();
+  } else {
+    const found = await relay.reload();
+    if (found.kind !== "relay") await startRelay();
+    status = await currentStatus();
+    broadcast(status);
+  }
+  if (mainWindow && !mainWindow.isDestroyed() && (mainLoadFailed || !isOnRelayUrl(mainWindow, status.url))) {
+    await loadMainUrl(mainWindow, false);
+  }
+  await reloadFailedPopouts(status.url);
   return status;
 }
 
@@ -255,6 +408,8 @@ function registerIpc() {
     if ((await probe(`http://127.0.0.1:${port}`)).kind !== "none") throw new Error(`포트 ${port}는 이미 사용 중입니다. 다른 포트를 입력하세요.`);
     const previous = config;
     const wasRunning = (await probe(`http://127.0.0.1:${config.webPort}`)).kind === "relay";
+    clearExitRecovery();
+    relay?.markStopping();
     if (wasRunning && relay) await relay.run(["web", "--close", "--port", String(config.webPort)]);
     relay = null;
     try {
@@ -310,8 +465,9 @@ function registerIpc() {
 }
 
 app.on("window-all-closed", () => { /* 트레이에 남는다 */ });
-app.on("before-quit", () => { quitting = true; });
+app.on("before-quit", () => { quitting = true; clearExitRecovery(); });
 app.on("will-quit", (event) => {
+  clearExitRecovery();
   if (!relay || relay.external || config.desktop?.keepServerRunning) return;
   event.preventDefault();
   relay.stop().finally(() => { relay = null; app.quit(); });

@@ -34,20 +34,30 @@ export function installedExe(): string | null {
  */
 export class RelayProcess {
   private child: ChildProcess | null = null;
+  private intentionalStop = false;
   external = false;
 
-  constructor(public exe: string, public dataDir: string, public port: number) {}
+  constructor(public exe: string, public dataDir: string, public port: number, private onUnexpectedExit?: () => void) {}
 
   get url() { return `http://127.0.0.1:${this.port}`; }
 
+  /** 의도된 종료(포트 변경·앱 종료 등) 전에 호출해 비정상 종료 복구가 겹치지 않게 한다. */
+  markStopping() { this.intentionalStop = true; }
+
   async start(timeoutMs = 15_000): Promise<Probe> {
+    this.intentionalStop = false;
     const before = await probe(this.url);
     if (before.kind === "relay") { this.external = this.child === null; log("info", `relay 서버가 이미 듣고 있습니다 (PID ${before.pid})`); return before; }
     if (before.kind === "foreign") throw new Error(`포트 ${this.port}를 다른 프로그램이 쓰고 있습니다. 설정에서 포트를 바꾸세요.`);
     log("info", `relay 서버 시작: ${this.exe} web --port ${this.port}`);
-    this.child = spawn(this.exe, ["web", "--port", String(this.port), "--data-dir", this.dataDir], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
-    this.child.stderr?.on("data", (chunk: Buffer) => { const text = chunk.toString("utf8").trim(); if (text) log("info", `relay: ${text.split("\n")[0]}`); });
-    this.child.on("exit", (code) => { log("warn", `relay 서버가 끝났습니다 (code ${code})`); this.child = null; });
+    const spawned = spawn(this.exe, ["web", "--port", String(this.port), "--data-dir", this.dataDir], { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+    this.child = spawned;
+    spawned.stderr?.on("data", (chunk: Buffer) => { const text = chunk.toString("utf8").trim(); if (text) log("info", `relay: ${text.split("\n")[0]}`); });
+    spawned.on("exit", (code) => {
+      log("warn", `relay 서버가 끝났습니다 (code ${code})`);
+      if (this.child === spawned) this.child = null;
+      if (!this.intentionalStop) this.onUnexpectedExit?.();
+    });
     this.external = false;
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
@@ -62,6 +72,7 @@ export class RelayProcess {
   /** 현재 설치본으로 같은 포트·저장소에서 다시 띄운다(설정을 바꾼 뒤). */
   async reload(): Promise<Probe> {
     const external = this.external;
+    this.intentionalStop = true;
     log("info", "서버 설정 다시 적용 시작");
     await this.run(["web", "--reload", "--port", String(this.port), "--data-dir", this.dataDir]);
     log("info", "서버 설정 다시 적용 완료");
@@ -71,6 +82,7 @@ export class RelayProcess {
 
   /** 앱이 띄운 서버만 끝낸다. 밖에서 띄운 서버는 두어 다른 창이 쓰게 한다. */
   async stop() {
+    this.intentionalStop = true;
     if (this.external) return;
     try { await this.run(["web", "--close", "--port", String(this.port)], 5000); } catch { this.child?.kill(); }
     this.child = null;

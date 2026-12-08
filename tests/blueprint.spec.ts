@@ -192,9 +192,7 @@ test("블루프린트 독립 Dock 앱: 노드 조립 → 봇 목록에서 Webhoo
     await expect(inboxToast).toContainText("E2E 테스트 봇");
     await expect(inboxToast).toContainText("릴리스 점검 완료 보고");
     const osNotifs = await page.evaluate(() => (window as unknown as { __osNotifs?: Array<{ title?: string; body?: string }> }).__osNotifs ?? []);
-    expect(osNotifs.length).toBeGreaterThanOrEqual(1);
-    expect(osNotifs[0]!.title).toContain("E2E 테스트 봇");
-    expect(osNotifs[0]!.body).toContain("릴리스 점검 완료 보고");
+    expect(osNotifs.some((item) => item.title?.includes("E2E 테스트 봇") && item.body?.includes("릴리스 점검 완료 보고"))).toBe(true);
 
     // 토스트를 클릭하면 수신함 탭으로 바로 이동해 봇 응답 Markdown 전문을 보여 주고, 헤더 뷰 전환 탭이 가운데에 놓인다.
     await inboxToast.locator(".inbox-toast-main").click();

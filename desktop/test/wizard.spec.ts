@@ -351,3 +351,31 @@ test("메모를 별도 앱 창으로 띄우고, 다시 누르면 그 창을 앞�
   await notes.getByRole("button", { name: "새 창으로 열기" }).click();
   expect(new URL((await again).url()).search).toBe("?window=notes");
 });
+
+test("로컬 서버가 외부에서 종료되거나 창이 빈 오류 페이지에 멈춰도 다시 열면 자동으로 서버를 살리고 화면을 복구한다", async () => {
+  const wizard = await app!.firstWindow();
+  await wizard.locator("#card-local").click();
+  await expect(wizard.locator("#done-lead")).toContainText("로컬 서버로 저장했습니다");
+  const { webPort } = JSON.parse(readFileSync(path.join(directory, "config.json"), "utf8"));
+  const closeServer = () => promisify(execFile)(path.join(root, "dist/relay.exe"), ["web", "--close", "--port", String(webPort)], { windowsHide: true, timeout: 10_000 });
+
+  // 1) 본 창을 열기 전에 로컬 서버가 외부에서 종료된 상황: showMain이 서버를 다시 띄우고 정상 화면을 연다.
+  await closeServer();
+  await expect(fetch(`http://127.0.0.1:${webPort}/api/v1/health`)).rejects.toThrow();
+  const opened = app!.waitForEvent("window");
+  await wizard.locator("#open-main").click();
+  const main = await opened;
+  await expect(main).toHaveTitle(/Relay/);
+  await expect(main.locator("#connection-state")).toContainText("연결됨");
+
+  // 2) 본 창이 이미 있지만 빈 페이지(로드 실패 상태)로 트레이에 숨겨지고 서버까지 죽은 상황: 다시 열면 서버와 화면을 함께 복구한다.
+  await main.evaluate(() => { location.href = "about:blank"; });
+  await expect.poll(() => main.url()).toBe("about:blank");
+  await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide());
+  await closeServer();
+  await expect(fetch(`http://127.0.0.1:${webPort}/api/v1/health`)).rejects.toThrow();
+  await app!.evaluate(({ app: electronApp }) => { electronApp.emit("second-instance", {} as Event, [], ""); });
+  await expect.poll(() => main.url(), { timeout: 15_000 }).toContain(`http://127.0.0.1:${webPort}/`);
+  await expect(main).toHaveTitle(/Relay/);
+  await expect(main.locator("#connection-state")).toContainText("연결됨");
+});

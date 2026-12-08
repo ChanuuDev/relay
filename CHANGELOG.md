@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.11.4 (2026-12-08)
+
+- **데스크톱 앱(`@relay/desktop`) 로컬 서버 자동 복구 및 검은 화면 방지**: 본 창을 열거나(`showMain`) 서버를 재시작할 때 로컬 `relay.exe` 생존 여부를 실제 `probe`로 다시 확인해 꺼져 있으면 자동 재기동하고, 이전 연결 실패로 빈 화면·오류 페이지에 머문 창과 별도 창을 자동으로 재로드(`did-fail-load` 1회 자동 복구 및 비정상 종료 3초 지연 자동 복구 포함)
+
 ## 1.11.3 (2026-12-08)
 
 - **일정 관리 4종(Tasks · 업무 칸반 · 캘린더 · 잔디) 글래스모피즘 UI 전면 개편**: `.planner-body` 불투명 배경을 제거해 `Tasks`·`업무`·`캘린더`는 `세션` 창 조합(`.material-chrome` 유리 곁 패널 + 불투명 본문)으로, `잔디`는 `설정` 창 조합(`.material-chrome` 유리 본문 + 82% 그룹 카드)으로 통일
