@@ -1,14 +1,14 @@
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { EditorContent, useEditor } from "@tiptap/react";
 import {
-  AArrowDown, AArrowUp, ChevronLeft, ChevronRight, Copy, FilePen, FileWarning, FolderOpen, Images, LoaderCircle, Maximize, Pencil, RotateCw, Save, SquareArrowOutUpRight, WrapText, X,
-  ZoomIn, ZoomOut,
+  AArrowDown, AArrowUp, ChevronLeft, ChevronRight, Copy, FilePen, FileWarning, FolderOpen, Images, LoaderCircle, Pencil, Save, SquareArrowOutUpRight, WrapText, X,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
+import { ImageView } from "./image-view";
 import { markdownExtensions } from "./markdown";
 import { joinPath } from "./markdown/sanitize";
 import { guardClose, useDesktop } from "../../lib/desktop-store";
@@ -18,9 +18,6 @@ import {
 import { renderCode } from "../../lib/highlight";
 import { guardLeave, useViewer, type ViewerDoc } from "../../lib/viewer";
 
-const ZOOM_MIN = 0.05;
-const ZOOM_MAX = 32;
-const ZOOM_STEP = 1.25;
 /** 서식 보기로 그리는 Markdown 상한. 더 크면 원문으로만 보인다. */
 const RICH_MAX_CHARS = 1_000_000;
 const FONT_STEPS = [11, 12, 13, 14, 16, 18, 20, 24];
@@ -80,7 +77,7 @@ export function ViewerWindow() {
       {!doc
         ? <div className="viewer-empty"><Images aria-hidden="true" /><strong>열린 파일이 없습니다</strong><span>파일 탐색기에서 그림·글·소스 코드 파일을 두 번 누르면 여기에 열립니다.</span></div>
         : doc.kind === "image"
-          ? <ImageView key={doc.path} doc={doc} tools={systemTools} say={say} />
+          ? <ImageFile key={doc.path} doc={doc} tools={systemTools} say={say} />
           : <TextView key={doc.path} doc={doc} tools={systemTools} say={say} />}
     </div>
     {notice && <div className="files-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}><span>{notice.text}</span>
@@ -95,113 +92,12 @@ function Tools({ children }: { children: ReactNode }) {
   return host ? createPortal(children, host) : null;
 }
 
-type ImageState = { fit: boolean; scale: number; turn: number };
-
-function ImageView({ doc, tools, say }: { doc: ViewerDoc; tools: ReactNode; say: (text: string, tone?: "info" | "error") => void }) {
-  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
-  const [broken, setBroken] = useState(false);
-  const [view, setView] = useState<ImageState>({ fit: true, scale: 1, turn: 0 });
-  const [box, setBox] = useState({ w: 0, h: 0 });
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const pending = useRef<{ x: number; y: number; ratio: number; from: number } | null>(null);
-  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
-  useEffect(() => {
-    const element = scrollRef.current;
-    if (!element) return;
-    const observer = new ResizeObserver(([entry]) => setBox({ w: Math.round(entry.contentRect.width), h: Math.round(entry.contentRect.height) }));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  const rotated = view.turn % 2 === 1;
-  const shown = natural ? (rotated ? { w: natural.h, h: natural.w } : natural) : null;
-  // 맞춤 배율: 창에 들어가도록 줄이되, 작은 그림은 키우지 않는다.
-  const fitScale = shown && box.w && box.h ? Math.min(1, (box.w - 32) / shown.w, (box.h - 32) / shown.h) : 1;
-  const scale = view.fit ? fitScale : view.scale;
-  const origin = (content: number, viewport: number) => Math.max(0, (viewport - content) / 2);
-  // 배율을 바꾼 뒤 가리키던 점이 같은 자리에 있도록 스크롤을 맞춘다.
-  useLayoutEffect(() => {
-    const element = scrollRef.current;
-    const change = pending.current;
-    if (!element || !change || !shown) return;
-    pending.current = null;
-    const width = shown.w * scale, height = shown.h * scale;
-    const oldWidth = width / change.ratio, oldHeight = height / change.ratio;
-    const contentX = change.x + element.scrollLeft - origin(oldWidth, box.w);
-    const contentY = change.y + element.scrollTop - origin(oldHeight, box.h);
-    element.scrollLeft = contentX * change.ratio + origin(width, box.w) - change.x;
-    element.scrollTop = contentY * change.ratio + origin(height, box.h) - change.y;
-  }, [scale]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const zoomTo = (next: number, x?: number, y?: number) => {
-    const target = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
-    const element = scrollRef.current;
-    if (element && x !== undefined && y !== undefined) pending.current = { x, y, ratio: target / scale, from: scale };
-    else if (element) pending.current = { x: box.w / 2, y: box.h / 2, ratio: target / scale, from: scale };
-    setView((now) => ({ ...now, fit: false, scale: target }));
-  };
-  const onWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
-    if (!natural) return;
-    event.preventDefault();
-    const rect = event.currentTarget.getBoundingClientRect();
-    const factor = Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : 0.0015));
-    zoomTo(scale * factor, event.clientX - rect.left, event.clientY - rect.top);
-  };
-  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const element = scrollRef.current;
-    if (!element || event.button !== 0) return;
-    drag.current = { x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop };
-    element.setPointerCapture(event.pointerId);
-  };
-  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const element = scrollRef.current;
-    if (!element || !drag.current) return;
-    element.scrollLeft = drag.current.left - (event.clientX - drag.current.x);
-    element.scrollTop = drag.current.top - (event.clientY - drag.current.y);
-  };
-  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    drag.current = null;
-    try { scrollRef.current?.releasePointerCapture(event.pointerId); } catch { /* 이미 풀렸을 수 있다. */ }
-  };
-  function onKey(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    switch (event.key) {
-      case "+": case "=": event.preventDefault(); zoomTo(scale * ZOOM_STEP); return;
-      case "-": event.preventDefault(); zoomTo(scale / ZOOM_STEP); return;
-      case "0": event.preventDefault(); setView((now) => ({ ...now, fit: true })); return;
-      case "1": event.preventDefault(); zoomTo(1); return;
-      case "r": case "R": event.preventDefault(); setView((now) => ({ ...now, turn: (now.turn + (event.shiftKey ? 3 : 1)) % 4 })); return;
-    }
-  }
-  const width = shown ? shown.w * scale : 0, height = shown ? shown.h * scale : 0;
-  const overflow = Boolean(shown) && (width > box.w || height > box.h);
-  return <>
-    <Tools>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="축소" title="축소 (-)" disabled={!natural || scale <= ZOOM_MIN} onClick={() => zoomTo(scale / ZOOM_STEP)}><ZoomOut aria-hidden="true" /></Button>
-      <button type="button" className="viewer-zoom" aria-label="배율. 누르면 창에 맞춤" title="창에 맞춤 (0)" disabled={!natural} onClick={() => setView((now) => ({ ...now, fit: true }))}>{Math.round(scale * 100)}%</button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="확대" title="확대 (+)" disabled={!natural || scale >= ZOOM_MAX} onClick={() => zoomTo(scale * ZOOM_STEP)}><ZoomIn aria-hidden="true" /></Button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="실제 크기" title="실제 크기 (1)" aria-pressed={!view.fit && scale === 1} disabled={!natural} onClick={() => zoomTo(1)}><Maximize aria-hidden="true" /></Button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="오른쪽으로 회전" title="오른쪽으로 회전 (R)" disabled={!natural} onClick={() => setView((now) => ({ ...now, turn: (now.turn + 1) % 4 }))}><RotateCw aria-hidden="true" /></Button>
-      <span className="viewer-tools-gap" aria-hidden="true" />
-      {tools}
-    </Tools>
-    <div ref={scrollRef} className="viewer-canvas" data-drag={overflow ? "" : undefined} onWheel={onWheel} onKeyDown={onKey}
-      onPointerDown={overflow ? onPointerDown : undefined} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-      onDoubleClick={(event) => { if (!natural) return; const rect = event.currentTarget.getBoundingClientRect(); if (view.fit || scale !== 1) zoomTo(1, event.clientX - rect.left, event.clientY - rect.top); else setView((now) => ({ ...now, fit: true })); }}>
-      {broken
-        ? <div className="viewer-empty" role="alert"><FileWarning aria-hidden="true" /><strong>그림을 읽을 수 없습니다</strong><span>파일이 손상됐거나 브라우저가 지원하지 않는 형식입니다.</span>
-          {systemLinked(doc.path) && <Button type="button" size="sm" variant="secondary" onClick={() => void openOnSystem(doc.path, "open").then(() => say("기본 앱으로 엽니다.")).catch(() => say("열지 못했습니다.", "error"))}><SquareArrowOutUpRight aria-hidden="true" />기본 앱으로 열기</Button>}</div>
-        : <div className="viewer-image-box" style={shown ? { width, height } : undefined} data-ready={natural ? "" : undefined}>
-          <img src={contentUrl(doc.path)} alt={doc.name} draggable={false} decoding="async"
-            style={natural ? { width: natural.w * scale, height: natural.h * scale, transform: `translate(-50%, -50%) rotate(${view.turn * 90}deg)` } : undefined}
-            onLoad={(event) => setNatural({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })} onError={() => setBroken(true)} />
-          {!natural && <span className="viewer-loading"><LoaderCircle aria-hidden="true" /></span>}
-        </div>}
-    </div>
-    <footer className="viewer-status" aria-live="polite">
-      <span>{natural ? `${natural.w.toLocaleString("ko-KR")} × ${natural.h.toLocaleString("ko-KR")}` : broken ? "읽을 수 없음" : "불러오는 중…"}{doc.size !== null ? ` · ${formatSize(doc.size)}` : ""}{doc.modified ? ` · ${formatDate(doc.modified)}` : ""}</span>
-      <span className="viewer-status-side" title={doc.path}>{doc.path}</span>
-    </footer>
-  </>;
+/** 디스크의 그림 한 장. 확대·회전은 메모 창과 같이 쓰는 ImageView가 맡고, 여기서는 도구 자리와 파일 정보만 잇는다. */
+function ImageFile({ doc, tools, say }: { doc: ViewerDoc; tools: ReactNode; say: (text: string, tone?: "info" | "error") => void }) {
+  return <ImageView src={contentUrl(doc.path)} name={doc.name} side={doc.path}
+    meta={[doc.size !== null ? formatSize(doc.size) : "", doc.modified ? formatDate(doc.modified) : ""].filter(Boolean).join(" · ")}
+    toolbar={(buttons) => <Tools>{buttons}<span className="viewer-tools-gap" aria-hidden="true" />{tools}</Tools>}
+    broken={systemLinked(doc.path) && <Button type="button" size="sm" variant="secondary" onClick={() => void openOnSystem(doc.path, "open").then(() => say("기본 앱으로 엽니다.")).catch(() => say("열지 못했습니다.", "error"))}><SquareArrowOutUpRight aria-hidden="true" />기본 앱으로 열기</Button>} />;
 }
 
 type TextState = {

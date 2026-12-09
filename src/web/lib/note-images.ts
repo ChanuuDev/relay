@@ -30,7 +30,7 @@ export function imageFilesOf(data: DataTransfer | null, preferText = true): File
 }
 
 /** 서버가 받지 않는 형식은 브라우저가 그릴 수 있으면 PNG로 바꾼다. */
-async function storable(file: Blob): Promise<Blob> {
+export async function storable(file: Blob): Promise<Blob> {
   if (STORED.has(file.type)) return file;
   const url = URL.createObjectURL(file);
   try {
@@ -48,7 +48,7 @@ async function storable(file: Blob): Promise<Blob> {
   finally { URL.revokeObjectURL(url); }
 }
 
-const base64Of = (blob: Blob) => new Promise<string>((resolve, reject) => {
+export const base64Of = (blob: Blob) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ""));
   reader.onerror = () => reject(new Error("그림을 읽지 못했습니다."));

@@ -289,7 +289,8 @@ export function buildGraph(items: Items, options: BuildOptions = {}): NoteGraph 
   }
   for (const folder of folders) { const key = normalize(labelOf(folder)); if (key && !titleIndex.has(key)) titleIndex.set(key, folder.id); }
   for (const note of notes) {
-    for (const name of wikiTargets(note.body)) { const target = titleIndex.get(normalize(name)); if (target) addEdge(note.id, target, "link"); }
+    // 올린 파일의 내용은 Markdown이 아니다. 소스 코드의 [[ ]]를 링크로 읽지 않는다(적어 둔 ID는 그대로 잇는다).
+    if (!note.file) for (const name of wikiTargets(note.body)) { const target = titleIndex.get(normalize(name)); if (target) addEdge(note.id, target, "link"); }
     for (const match of note.body.matchAll(UUID)) { const target = match[0].toLowerCase(); const hit = byId.has(target) ? target : byId.has(match[0]) ? match[0] : null; if (hit) addEdge(note.id, hit, "link"); }
   }
 
@@ -308,7 +309,8 @@ export function buildGraph(items: Items, options: BuildOptions = {}): NoteGraph 
 
   // 태그.
   const tagNotes = new Map<string, { name: string; notes: string[] }>();
-  for (const note of notes) for (const name of tagsOf(note.body)) {
+  // 올린 파일에서는 태그를 읽지 않는다(#include, CSS의 #id·색 값이 태그가 된다).
+  for (const note of notes) for (const name of note.file ? [] : tagsOf(note.body)) {
     const id = tagId(name);
     const entry = tagNotes.get(id);
     if (entry) entry.notes.push(note.id); else tagNotes.set(id, { name, notes: [note.id] });

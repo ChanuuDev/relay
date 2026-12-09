@@ -3,7 +3,7 @@ import {
   type RefObject,
 } from "react";
 import {
-  ChevronLeft, ChevronRight, Copy, Crosshair, Ellipsis, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, ListChevronsDownUp, Search, SquareArrowOutUpRight, SquarePen, Trash, TriangleAlert, Upload,
+  ChevronLeft, ChevronRight, Copy, Crosshair, Ellipsis, FileText, FileUp, Folder as FolderIcon, FolderOpen, FolderPlus, ListChevronsDownUp, Search, SquareArrowOutUpRight, SquarePen, Trash, TriangleAlert, Upload,
   Waypoints, X, Sparkles,
 } from "lucide-react";
 import { Button } from "../ui/button";
@@ -13,6 +13,7 @@ import { WindowTitleBar } from "../desktop/window-title-bar";
 import { AppIcon } from "../desktop/app-icons";
 import { DesktopMenu, type MenuEntry } from "../desktop/menu";
 import { NoteDocument } from "./note-editor";
+import { NoteFileView, fileLabel, isFileNote, noteIcon, type FileNote } from "./note-file-view";
 import { SplitView, saveSize, savedSize } from "../desktop/split-view";
 import {
   childMap, exportNotes, importNotes, isWithin, labelOf, memoReference, noteCounts, pathOf, previewOf, search, targetFolder, useNotes, visibleRows,
@@ -20,7 +21,8 @@ import {
 } from "../../lib/notes";
 import { FALLBACK_TEXT, useNoteSearch } from "../../lib/semantic";
 import { useNoteAlert } from "../../lib/note-images";
-import { NOT_TEXT, isFileDrag, mayHoldText, noteOfText, readTextFiles, textFailure, textFilesOf } from "../../lib/note-files";
+import { blobUrl, isFileDrag, notesOfFiles, textFailure } from "../../lib/note-files";
+import { formatSize } from "../../lib/files";
 import { popoutApp } from "../../lib/popout";
 import { popOut } from "../../lib/popout-open";
 import { reduced } from "../../lib/motion";
@@ -87,6 +89,10 @@ export function NotesWindow() {
   const [menuLeaving, setMenuLeaving] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  // 「파일 올리기」로 고른 파일이 들어갈 폴더. 단추를 누른 순간에 정해 둔다(고르는 사이 선택이 바뀔 수 있다).
+  const uploadRef = useRef<HTMLInputElement>(null);
+  const uploadTo = useRef<string | null>(null);
+  const uploading = useRef(false);
   // 지식 그래프는 내용 자리를 대신한다. 닫을 때는 잠깐 흐려지며 물러나고, 그 뒤 편집기·폴더 보기가 떠오른다(arrive).
   const graphOpen = useNoteGraph((state) => state.open);
   const [graphLeaving, setGraphLeaving] = useState(false);
@@ -211,26 +217,41 @@ export function NotesWindow() {
     if (!now || next[now]?.kind !== "note") setPane("tree");
   }
 
-  /** 트리에 끌어 놓은 글 파일(.txt·.md)을 parentId 폴더의 index 자리부터 파일마다 메모로 만들고, 첫 메모를 연다. */
-  async function addTextFiles(dropped: File[], parentId: string | null, index: number) {
-    const files = textFilesOf(dropped);
-    if (!files.length) { setNotice((current) => (current?.tone === "progress" ? current : { tone: "error", text: NOT_TEXT })); return; }
-    const { texts, failures } = await readTextFiles(files);
-    const created: string[] = [];
-    for (const { file, text } of texts) {
-      // 읽는 사이 폴더가 지워졌으면 최상위 맨 위에 둔다.
-      const parent = parentId !== null && useNotes.getState().items[parentId]?.kind === "folder" ? parentId : null;
-      const id = createNote(parent, noteOfText(file.name, text));
-      place(id, parent, parent === parentId ? index + created.length : created.length);
-      created.push(id);
-    }
-    if (created[0]) { setQuery(""); dismissTrash(); open(created[0]); }
-    const skipped = dropped.length - files.length;
-    const first = created[0] ? useNotes.getState().items[created[0]] : undefined;
-    const next: Notice | null = failures.length ? { tone: "error", text: textFailure(failures) }
-      : created.length ? { tone: "done", text: `${created.length > 1 || !first ? `메모 ${created.length}개를` : `‘${labelOf(first)}’ 메모를`} 만들었습니다${skipped ? ` · txt·md가 아닌 파일 ${skipped}개는 건너뜀` : ""}.` }
-      : null;
-    if (next) setNotice((current) => (current?.tone === "progress" ? current : next));
+  /** 트리에 끌어 놓거나 붙여 넣거나 「파일 올리기」로 고른 파일을 parentId 폴더의 index 자리부터 파일마다 메모로 만들고, 첫 메모를 연다.
+   *  .txt·.md는 Markdown 메모가 되고, 그 밖의 글·소스 코드는 고칠 수 있는 파일 메모, 그림·PDF는 읽기 전용 파일 메모가 된다. 올리는 동안에는 다른 올리기를 받지 않는다. */
+  async function addFiles(dropped: File[], parentId: string | null, index: number) {
+    if (!dropped.length || uploading.current) return;
+    uploading.current = true;
+    dismissTrash();
+    setNotice((current) => (current?.tone === "progress" ? current : { tone: "progress", text: dropped.length > 1 ? `파일 ${dropped.length}개를 올리는 중…` : `‘${dropped[0]!.name}’ 올리는 중…` }));
+    try {
+      const { notes, failures } = await notesOfFiles(dropped);
+      const created: string[] = [];
+      for (const init of notes) {
+        // 읽는 사이 폴더가 지워졌으면 최상위 맨 위에 둔다.
+        const parent = parentId !== null && useNotes.getState().items[parentId]?.kind === "folder" ? parentId : null;
+        const id = createNote(parent, init);
+        place(id, parent, parent === parentId ? index + created.length : created.length);
+        created.push(id);
+      }
+      if (created[0]) { closeGraph(true); setQuery(""); open(created[0]); }
+      // .txt·.md만 넣었으면 「메모를 만들었습니다」, 파일 메모가 섞였으면 「올렸습니다」라고 알린다.
+      const first = created[0] ? useNotes.getState().items[created[0]] : undefined;
+      const plain = notes.every((init) => !init.file);
+      const made = created.length > 1 || !first ? `${plain ? "메모" : "파일"} ${created.length}개를 ${plain ? "만들었습니다" : "올렸습니다"}`
+        : `‘${labelOf(first)}’ ${plain ? "메모를 만들었습니다" : "파일을 올렸습니다"}`;
+      setNotice(failures.length ? { tone: "error", text: `${textFailure(failures)}${created.length ? ` 나머지 ${created.length}개는 넣었습니다.` : ""}` } : created.length ? { tone: "done", text: `${made}.` } : null);
+    } finally { uploading.current = false; }
+  }
+  /** 「파일 올리기」: parentId 폴더(기본은 고른 폴더·고른 메모가 든 폴더)에 올릴 파일을 고르게 한다. */
+  function pickUpload(parentId = targetFolder(items, selected)) {
+    uploadTo.current = parentId;
+    uploadRef.current?.click();
+  }
+  function uploadPicked(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (files.length) void addFiles(files, uploadTo.current, 0);
   }
 
   /** 내보내기·가져오기는 한 번에 하나만 하고, 진행과 결과를 아래 안내로 보인다. 지우기 안내가 떠 있으면 걷는다. */
@@ -312,6 +333,7 @@ export function NotesWindow() {
     if (target.kind === "root") return [
       { kind: "item", id: "note", label: "새 메모", onSelect: keepFocus(() => newNote(null)) },
       { kind: "item", id: "folder", label: "새 폴더", onSelect: keepFocus(() => newFolder(null)) },
+      { kind: "item", id: "upload", label: "파일 올리기…", disabled: status !== "ready", onSelect: () => pickUpload(null) },
       { kind: "separator", id: "sep-collapse" },
       { kind: "item", id: "collapse", label: "모두 접기", disabled: !Object.keys(expanded).length, onSelect: collapseAll },
       { kind: "separator", id: "sep-transfer" },
@@ -355,9 +377,10 @@ export function NotesWindow() {
       ...(item.kind === "folder" ? [
         { kind: "item", id: "note", label: "이 폴더에 새 메모", onSelect: keepFocus(() => newNote(item.id)) },
         { kind: "item", id: "folder", label: "이 폴더에 새 폴더", onSelect: keepFocus(() => newFolder(item.id)) },
+        { kind: "item", id: "upload", label: "이 폴더에 파일 올리기…", disabled: status !== "ready", onSelect: () => pickUpload(item.id) },
         { kind: "separator", id: "sep-new" },
       ] satisfies MenuEntry[] : []),
-      { kind: "item", id: "rename", label: item.kind === "folder" ? "이름 바꾸기" : "제목 바꾸기", onSelect: rename },
+      { kind: "item", id: "rename", label: item.kind === "folder" || isFileNote(item) ? "이름 바꾸기" : "제목 바꾸기", onSelect: rename },
       { kind: "item", id: "move", label: "다른 폴더로 이동…", onSelect: moveTo },
       { kind: "separator", id: "sep-copy" },
       { kind: "item", id: "copy-id", label: item.kind === "folder" ? "폴더 ID 복사" : "메모 ID 복사", onSelect: () => void copyReference(item.id) },
@@ -372,6 +395,8 @@ export function NotesWindow() {
     <WindowTitleBar id="notes" right={<div className="notes-tools" role="group" aria-label="메모 도구">
       <Button type="button" variant="ghost" size="icon-sm" aria-label="새 폴더" title="새 폴더" onClick={() => newFolder()}><FolderPlus aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="새 메모" title="새 메모" onClick={() => newNote()}><SquarePen aria-hidden="true" /></Button>
+      <Button type="button" variant="ghost" size="icon-sm" id="notes-upload" aria-label="파일 올리기" title="파일 올리기: 소스 코드·그림·PDF를 메모로 올립니다" disabled={status !== "ready"}
+        onClick={() => pickUpload()}><FileUp aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="삭제" title="삭제" disabled={!current} onClick={() => removeItem(selected)}><Trash aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" id="notes-graph-toggle" className="notes-graph-toggle" aria-label="그래프 보기" aria-pressed={graphOpen && !graphLeaving}
         title={graphOpen ? "그래프 닫기: 편집기로 돌아갑니다" : "그래프 보기: 메모 사이의 연결을 지식 그래프로 봅니다"} onClick={toggleGraph}><Waypoints aria-hidden="true" /></Button>
@@ -384,6 +409,7 @@ export function NotesWindow() {
       {popoutApp ? null : <Button type="button" variant="ghost" size="icon-sm" id="notes-popout" aria-label="새 창으로 열기" title="새 창으로 열기: 다른 모니터로 옮길 수 있는 별도 창에 메모를 엽니다"
         onClick={() => popOut("notes")}><SquareArrowOutUpRight aria-hidden="true" /></Button>}
       <input ref={fileRef} id="notes-import-file" type="file" accept=".json,application/json" hidden onChange={importFile} />
+      <input ref={uploadRef} id="notes-upload-file" type="file" multiple hidden onChange={uploadPicked} />
     </div>} />}>
     <SplitView name="notes" label="메모 목록" className="notes-layout" data-pane={pane} defaultWidth={256} minWidth={200} maxWidth={480} minMain={320} side={
       <aside className="notes-sidebar material-chrome" aria-label="메모 목록"
@@ -407,11 +433,11 @@ export function NotesWindow() {
           ? <SearchResults items={items} query={query} selected={selected} onOpen={open} />
           : <NotesTree items={items} map={tree.map} counts={tree.notes} expanded={expanded} selected={selected} onOpen={open}
               onMenu={(id, left, top) => openMenu("item", id, left, top)} onDelete={removeItem} onToggle={setExpanded}
-              onFiles={(files, parentId, index) => void addTextFiles(files, parentId, index)} />}
+              onFiles={(files, parentId, index) => void addFiles(files, parentId, index)} />}
         <div className="notes-footer"><span>메모 {counts.notes}개{counts.folders ? ` · 폴더 ${counts.folders}개` : ""}</span><span className="notes-sync" data-sync={status === "ready" ? sync : status}>{status === "loading" ? "불러오는 중…" : status === "error" ? "서버 연결 대기"
           : sync === "saving" ? "저장 중…" : sync === "offline" ? "저장 대기 · 다시 시도 중" : sync === "rejected" ? "저장 실패" : "Relay DB에 저장됨"}</span></div>
       </aside>} main={
-      <section className="notes-content" aria-label={graphOpen ? "메모 그래프" : current?.kind === "note" ? "메모 편집" : "폴더 내용"} data-arrive={arrive ? "" : undefined}>
+      <section className="notes-content" aria-label={graphOpen ? "메모 그래프" : isFileNote(current) ? (current.file.format === "text" ? "파일 편집" : "파일 보기") : current?.kind === "note" ? "메모 편집" : "폴더 내용"} data-arrive={arrive ? "" : undefined}>
         {!graphOpen && tabs.length > 0 && <NoteTabs items={items} tabs={tabs} selected={selected} onOpen={openTab} onClose={closeTab} onMove={moveTab}
           onMenu={(id, left, top) => openMenu("tab", id, left, top)} />}
         {graphOpen
@@ -423,7 +449,7 @@ export function NotesWindow() {
               onCopyId={() => void copyReference(current.id)} onMenu={(left, top) => openMenu("item", current.id, left, top)} />
           : <FolderView folder={current?.kind === "folder" ? current : null} items={items} map={tree.map} counts={tree.notes} onOpen={open} onBack={() => setPane("tree")} onGraph={toGraph}
               onCopyId={(id) => void copyReference(id)} onMenu={(id, left, top) => openMenu("item", id, left, top)}
-              onNewNote={(id) => newNote(id)} onNewFolder={(id) => newFolder(id)} onImport={() => fileRef.current?.click()}
+              onNewNote={(id) => newNote(id)} onNewFolder={(id) => newFolder(id)} onUpload={(id) => pickUpload(id)} onImport={() => fileRef.current?.click()}
               empty={counts.notes + counts.folders === 0} loading={status !== "ready"} />}
         <SyncStatus status={status} sync={sync} />
       </section>} />
@@ -547,8 +573,8 @@ function SyncStatus({ status, sync }: { status: NotesStatus; sync: NotesSync }) 
 type DropAt = { row: string | null; zone: "before" | "after" | "inside"; parentId: string | null; index: number; depth: number };
 
 /** 폴더와 메모의 트리. 끌어서 순서를 바꾸거나 폴더로 옮기고, 화살표·Alt+화살표(순서)·F2·Delete·메뉴 키로 다룬다.
- *  바깥에서 끌어 온 글 파일(.txt·.md)은 같은 자리 표시로 놓을 곳을 보이고, 놓으면 그 자리에 메모로 만든다(onFiles).
- *  탐색기에서 복사한 글 파일을 트리에서 붙여 넣으면 초점 둔 폴더의 맨 위(메모면 그 메모 다음)에 같은 방식으로 만든다. */
+ *  바깥에서 끌어 온 파일(글·소스 코드·그림·PDF)은 같은 자리 표시로 놓을 곳을 보이고, 놓으면 그 자리에 파일마다 메모로 만든다(onFiles).
+ *  탐색기에서 복사한 파일을 트리에서 붙여 넣으면 초점 둔 폴더의 맨 위(메모면 그 메모 다음)에 같은 방식으로 만든다. */
 function NotesTree({ items, map, counts, expanded, selected, onOpen, onMenu, onDelete, onToggle, onFiles }: {
   items: Items; map: Map<string | null, Item[]>; counts: Map<string, number>; expanded: Record<string, true>; selected: string | null;
   onOpen: (id: string) => void; onMenu: (id: string, left: number, top: number) => void; onDelete: (id: string) => void; onToggle: (id: string, open: boolean) => void;
@@ -601,8 +627,8 @@ function NotesTree({ items, map, counts, expanded, selected, onOpen, onMenu, onD
     const files = !dragging && isFileDrag(event.dataTransfer);
     if (!files && (!dragging || !event.dataTransfer.types.includes(DRAG_TYPE))) return;
     event.stopPropagation();
-    // 글 파일이 아닌 것(그림 등)만 끌고 오면 놓을 수 없다고 보인다. 놓기를 막아야 브라우저가 그 파일을 열지 않는다.
-    const at = files && !mayHoldText(event.dataTransfer) ? null : dropAt(event, row, files);
+    // 끄는 동안에는 파일 이름을 볼 수 없으므로 어떤 파일이든 놓을 자리를 보이고, 올릴 수 없는 형식은 놓은 뒤에 알린다.
+    const at = dropAt(event, row, files);
     if (!at) { if (files) event.preventDefault(); setDrop(null); event.dataTransfer.dropEffect = "none"; return; }
     event.preventDefault();
     event.dataTransfer.dropEffect = files ? "copy" : "move";
@@ -711,9 +737,8 @@ function NotesTree({ items, map, counts, expanded, selected, onOpen, onMenu, onD
     onDragOver={(event) => {
       if (!isFileDrag(event.dataTransfer)) return;
       event.preventDefault();
-      const ok = mayHoldText(event.dataTransfer);
-      event.dataTransfer.dropEffect = ok ? "copy" : "none";
-      setDrop((now) => (!ok ? null : now ?? { row: null, zone: "after", parentId: null, index: 0, depth: 0 }));
+      event.dataTransfer.dropEffect = "copy";
+      setDrop((now) => now ?? { row: null, zone: "after", parentId: null, index: 0, depth: 0 });
     }}
     onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDrop(null); }}
     onDrop={(event) => {
@@ -721,7 +746,7 @@ function NotesTree({ items, map, counts, expanded, selected, onOpen, onMenu, onD
       event.preventDefault();
       setDrop(null);
       onFiles(Array.from(event.dataTransfer.files), null, 0);
-    }}>폴더나 메모가 없습니다.<br />위의 단추로 만들거나 txt·md 파일을 끌어다 놓거나 붙여 넣으세요.</div>;
+    }}>폴더나 메모가 없습니다.<br />위의 단추로 만들거나 파일을 끌어다 놓거나 붙여 넣으세요.</div>;
   return <ul ref={treeRef} role="tree" aria-label="메모 폴더" className="notes-tree" onKeyDown={onKeyDown} onPaste={onPaste}
     data-drop-root={drop?.row === null ? "" : undefined}
     onDragOver={(event) => onDragOver(event, null)} onDrop={(event) => onDrop(event, null)}
@@ -729,7 +754,8 @@ function NotesTree({ items, map, counts, expanded, selected, onOpen, onMenu, onD
     {rows.map((row) => {
       const { item, depth, hasChildren } = row;
       const open = item.kind === "folder" && Boolean(expanded[item.id]);
-      return <li key={item.id} id={rowId(item.id)} role="treeitem" className="tree-item" data-id={item.id} data-kind={item.kind} aria-label={labelOf(item)}
+      const Icon = item.kind === "note" ? noteIcon(item) : FileText;
+      return <li key={item.id} id={rowId(item.id)} role="treeitem" className="tree-item" data-id={item.id} data-kind={item.kind} data-format={item.kind === "note" ? item.file?.format : undefined} aria-label={labelOf(item)}
         aria-level={depth + 1} aria-setsize={row.size} aria-posinset={row.index + 1}
         aria-selected={item.id === selected} aria-expanded={item.kind === "folder" && hasChildren ? open : undefined}
         tabIndex={item.id === tabbable ? 0 : -1} draggable={renaming !== item.id}
@@ -755,7 +781,7 @@ function NotesTree({ items, map, counts, expanded, selected, onOpen, onMenu, onD
           <span className="tree-chevron" aria-hidden="true" data-hidden={item.kind === "folder" && hasChildren ? undefined : ""}
             onClick={(event) => { event.stopPropagation(); if (hasChildren) onToggle(item.id, !open); }}><ChevronRight /></span>
           {item.kind === "folder" ? (open ? <FolderOpen className="tree-icon" aria-hidden="true" /> : <FolderIcon className="tree-icon" aria-hidden="true" />)
-            : <FileText className="tree-icon" aria-hidden="true" />}
+            : <Icon className="tree-icon" aria-hidden="true" />}
           {renaming === item.id ? <RenameField item={item} /> : <span className="tree-label">{labelOf(item)}</span>}
           {item.kind === "folder" && renaming !== item.id && <span className="tree-count" aria-hidden="true">{counts.get(item.id) || ""}</span>}
           {renaming !== item.id && <span className="tree-more" aria-hidden="true" title="더 보기"
@@ -778,7 +804,7 @@ function RenameField({ item }: { item: Item }) {
     if (refocus) requestAnimationFrame(() => focusRow(item.id));
   };
   return <input className="tree-rename" defaultValue={initial} placeholder={item.kind === "note" ? labelOf(item) : undefined}
-    aria-label={item.kind === "folder" ? "폴더 이름" : "메모 제목"} maxLength={200} autoFocus spellCheck={false}
+    aria-label={item.kind === "folder" ? "폴더 이름" : item.file ? "파일 이름" : "메모 제목"} maxLength={200} autoFocus spellCheck={false}
     onFocus={(event) => event.currentTarget.select()} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
     onKeyDown={(event) => {
       event.stopPropagation();
@@ -807,7 +833,7 @@ function SearchResults({ items, query, selected, onOpen }: { items: Items; query
           const path = pathOf(items, item.parentId).map((folder) => folder.name).join(" › ");
           return <li key={item.id}>
             <button type="button" className="notes-result" aria-current={item.id === selected || undefined} onClick={() => onOpen(item.id)}>
-              {item.kind === "folder" ? <FolderIcon className="tree-icon" data-kind="folder" aria-hidden="true" /> : <FileText className="tree-icon" aria-hidden="true" />}
+              {item.kind === "folder" ? <FolderIcon className="tree-icon" data-kind="folder" aria-hidden="true" /> : (() => { const Icon = noteIcon(item); return <Icon className="tree-icon" aria-hidden="true" />; })()}
               <span className="notes-result-text"><span className="tree-label">{labelOf(item)}</span><span className="notes-result-path">{path || "최상위"}</span></span>
             </button>
           </li>;
@@ -937,20 +963,41 @@ function NoteEditor({ note, items, onBack, onGraph, onOpen, onCopyId, onMenu }: 
       <time className="note-time" dateTime={new Date(note.updatedAt).toISOString()}>{dateFormat.format(note.updatedAt)}</time>
       <CopyIdButton kind="note" onCopy={onCopyId} />
     </div>
-    <NoteDocument note={note} />
+    {isFileNote(note) ? <NoteFileView note={note} /> : <NoteDocument note={note} />}
   </div>;
 }
 
-function FolderView({ folder, items, map, counts, empty, loading, onOpen, onBack, onGraph, onNewNote, onNewFolder, onImport, onCopyId, onMenu }: {
+/** 폴더 보기의 파일 카드: 위에는 미리 보기(그림은 축소 그림, 글·소스 코드는 앞부분, PDF는 형식 아이콘), 아래에는 이름과 형식·크기를 보인다. */
+function FileCard({ note, onOpen }: { note: FileNote; onOpen: (id: string) => void }) {
+  const Icon = noteIcon(note);
+  const { file } = note;
+  // 코드 모양이 보이도록 앞 몇 줄을 들여쓰기째 그대로 보인다.
+  const preview = file.format === "text" ? note.body.split("\n", 8).map((line) => line.slice(0, 120)).join("\n").trimEnd() : "";
+  return <button type="button" className="note-card" data-kind="file" data-format={file.format} onClick={() => onOpen(note.id)}>
+    <span className="note-card-thumb" aria-hidden="true">
+      {file.format === "image" ? <img src={blobUrl(file)} alt="" loading="lazy" decoding="async" draggable={false} />
+        : preview ? <code>{preview}</code>
+        : <Icon />}
+    </span>
+    <span className="note-card-title">{labelOf(note)}</span>
+    <span className="note-card-meta">
+      <span>{fileLabel(note)}{file.format === "text" ? "" : ` · ${formatSize(file.size)}`}</span>
+      <time dateTime={new Date(note.updatedAt).toISOString()}>{cardDate(note.updatedAt)}</time>
+    </span>
+  </button>;
+}
+
+function FolderView({ folder, items, map, counts, empty, loading, onOpen, onBack, onGraph, onNewNote, onNewFolder, onUpload, onImport, onCopyId, onMenu }: {
   folder: Folder | null; items: Items; map: Map<string | null, Item[]>; counts: Map<string, number>; empty: boolean; loading: boolean; onOpen: (id: string) => void; onBack: () => void;
   onGraph?: () => void;
   onCopyId: (id: string) => void; onMenu: (id: string, left: number, top: number) => void;
-  onNewNote: (parentId: string | null) => void; onNewFolder: (parentId: string | null) => void; onImport: () => void;
+  onNewNote: (parentId: string | null) => void; onNewFolder: (parentId: string | null) => void; onUpload: (parentId: string | null) => void; onImport: () => void;
 }) {
   const id = folder?.id ?? null;
   const children = map.get(id) ?? [];
   const notes = children.filter((item): item is Note => item.kind === "note");
   const folders = children.filter((item): item is Folder => item.kind === "folder");
+  const files = notes.filter(isFileNote).length;
   if (empty && loading) return <div className="notes-empty" role="status"><div className="start-hero"><AppIcon app="notes" size={72} /><h3>메모</h3><p>메모를 불러오는 중…</p></div></div>;
   if (empty) return <div className="notes-empty">
     <div className="start-hero">
@@ -960,6 +1007,7 @@ function FolderView({ folder, items, map, counts, empty, loading, onOpen, onBack
       <div className="notes-empty-actions">
         <Button type="button" size="sm" onClick={() => onNewNote(null)}><SquarePen aria-hidden="true" />새 메모</Button>
         <Button type="button" size="sm" variant="outline" onClick={() => onNewFolder(null)}><FolderPlus aria-hidden="true" />새 폴더</Button>
+        <Button type="button" size="sm" variant="outline" onClick={() => onUpload(null)}><FileUp aria-hidden="true" />파일 올리기</Button>
         <Button type="button" size="sm" variant="outline" onClick={onImport}><Upload aria-hidden="true" />가져오기</Button>
       </div>
     </div>
@@ -974,15 +1022,16 @@ function FolderView({ folder, items, map, counts, empty, loading, onOpen, onBack
       <header className="folder-head">
         <div>
           <h3>{folder ? folder.name : "모든 메모"}</h3>
-          <p>{[folders.length ? `폴더 ${folders.length}개` : "", `메모 ${notes.length}개`].filter(Boolean).join(" · ")}</p>
+          <p>{[folders.length ? `폴더 ${folders.length}개` : "", `메모 ${notes.length - files}개`, files ? `파일 ${files}개` : ""].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="folder-actions">
           <Button type="button" size="xs" variant="outline" onClick={() => onNewFolder(id)}><FolderPlus aria-hidden="true" />새 폴더</Button>
           <Button type="button" size="xs" variant="outline" onClick={() => onNewNote(id)}><SquarePen aria-hidden="true" />새 메모</Button>
+          <Button type="button" size="xs" variant="outline" onClick={() => onUpload(id)}><FileUp aria-hidden="true" />파일 올리기</Button>
         </div>
       </header>
       {children.length === 0
-        ? <p className="folder-empty">이 폴더는 비어 있습니다. 새 메모를 만들거나 왼쪽 목록에서 메모를 끌어다 놓으세요.</p>
+        ? <p className="folder-empty">이 폴더는 비어 있습니다. 새 메모를 만들거나 파일을 올리거나 왼쪽 목록에서 메모를 끌어다 놓으세요.</p>
         : <ul className="folder-grid">
           {folders.map((child) => <li key={child.id}>
             <button type="button" className="note-card" data-kind="folder" onClick={() => onOpen(child.id)}>
@@ -992,11 +1041,12 @@ function FolderView({ folder, items, map, counts, empty, loading, onOpen, onBack
             </button>
           </li>)}
           {notes.map((note) => <li key={note.id}>
-            <button type="button" className="note-card" data-kind="note" onClick={() => onOpen(note.id)}>
-              <span className="note-card-title">{labelOf(note)}</span>
-              <span className="note-card-preview">{previewOf(note) || "추가 텍스트 없음"}</span>
-              <time className="note-card-meta" dateTime={new Date(note.updatedAt).toISOString()}>{cardDate(note.updatedAt)}</time>
-            </button>
+            {isFileNote(note) ? <FileCard note={note} onOpen={onOpen} />
+              : <button type="button" className="note-card" data-kind="note" onClick={() => onOpen(note.id)}>
+                <span className="note-card-title">{labelOf(note)}</span>
+                <span className="note-card-preview">{previewOf(note) || "추가 텍스트 없음"}</span>
+                <time className="note-card-meta" dateTime={new Date(note.updatedAt).toISOString()}>{cardDate(note.updatedAt)}</time>
+              </button>}
           </li>)}
         </ul>}
     </div>

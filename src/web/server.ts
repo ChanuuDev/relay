@@ -6,7 +6,7 @@ import { openDatabase } from "../db/database";
 import { errorBody, RelayError } from "../errors";
 import { SessionRepository } from "../session/session.repository";
 import { SessionService } from "../session/session.service";
-import { exportFileName, MAX_IMAGE_UPLOAD_BYTES, NOTE_IMAGES_PATH, NoteStore, parseBatch, parseExport, parseExportImages, parseImageUpload } from "../notes/notes.store";
+import { exportFileName, MAX_FILE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_BYTES, NOTE_FILES_PATH, NOTE_IMAGES_PATH, NoteStore, noteFileInfo, parseBatch, parseExport, parseExportImages, parseFileUpload, parseImageUpload } from "../notes/notes.store";
 import { createHash } from "node:crypto";
 import { INDEX_API, MAX_INDEX_BODY_BYTES, serveIndex, type SemanticIndex } from "@relay/core";
 import { EmbedderHost, RemoteIndex, loadEmbedding, localIndex, startIndexWorker } from "../notes/embed";
@@ -31,8 +31,8 @@ import { MERMAID_FRAME_PATH } from "./lib/mermaid";
 export const NOTES_PATH = "/api/v1/notes";
 export const NOTES_EXPORT_PATH = "/api/v1/notes/export";
 export const NOTES_IMPORT_PATH = "/api/v1/notes/import";
-/** 메모 그림 한 장. 주소의 id는 내용의 sha256이라 내용이 바뀌지 않으므로 오래 보관해도 된다. */
-export const NOTE_IMAGE = /^\/api\/v1\/notes\/images\/([0-9a-f]{64})$/;
+/** 메모 그림 한 장, 또는 메모에 올린 파일(그림·PDF)의 내용. 주소의 id는 내용의 sha256이라 내용이 바뀌지 않으므로 오래 보관해도 된다. */
+export const NOTE_IMAGE = /^\/api\/v1\/notes\/(?:images|files)\/([0-9a-f]{64})$/;
 export const FILES_PATH = "/api/v1/files";
 export const FILES_OPEN_PATH = "/api/v1/files/open";
 export const FILES_PASTE_PATH = "/api/v1/files/paste";
@@ -59,7 +59,8 @@ export const SESSION_ACTIONS = /^\/api\/v1\/sessions\/([^/]+)\/actions$/;
 
 /** 화면이 쓰는 저장소와 기능. 준 것만 그 경로가 열린다. */
 export interface Features {
-  /** 메모 저장(POST /api/v1/notes)·내보내기·가져오기(POST /api/v1/notes/import)·그림 올리기(POST /api/v1/notes/images)와 보기(GET /api/v1/notes/images/:id) */
+  /** 메모 저장(POST /api/v1/notes)·내보내기·가져오기(POST /api/v1/notes/import)·그림 올리기(POST /api/v1/notes/images)와 보기(GET /api/v1/notes/images/:id),
+   *  메모에 올리는 파일(그림·PDF)의 형식·한도(GET /api/v1/notes/files)·올리기(POST /api/v1/notes/files)·보기(GET /api/v1/notes/files/:id) */
   notes?: NoteStore;
   /** 로컬 디스크를 읽는 GET /api/v1/files*, 탐색기·기본 앱으로 넘기는 POST /api/v1/files/open, 복사·이동 POST /api/v1/files/paste, 휴지통 이동 POST /api/v1/files/delete,
    *  새 폴더 POST /api/v1/files/mkdir, 이름 바꾸기 POST /api/v1/files/rename, 시스템 파일 복사 POST /api/v1/files/clipboard, 뷰어 저장 POST /api/v1/files/save.
@@ -159,7 +160,17 @@ export function handler(service: SessionService, config: Config, { notes, files,
       return Response.json(target.saveImage(Buffer.from(data, "base64")), { headers });
     } catch (error) { return failed(error, "POST"); }
   };
-  /** 그림 보기. 파일 내용처럼 이 화면(같은 출처)에서만 읽고, 문서로 열어도 아무것도 실행하지 않게 격리한다. */
+  /** 메모에 올리는 파일(그림·PDF) 하나를 base64 JSON으로 받는다. 본문 그림과 같은 저장소에 두고, 화면은 돌려받은 id를 메모의 file에 넣는다. */
+  const saveNoteFile = async (request: Request) => {
+    try {
+      checkWrite(request, config.webPort, MAX_FILE_UPLOAD_BYTES);
+      if (new URL(request.url).search) throw new RelayError("INVALID_ARGUMENT", "파일 올리기는 query를 받지 않습니다.");
+      const target = store();
+      const { data } = parseFileUpload(await readBody(request));
+      return Response.json(target.saveFile(Buffer.from(data, "base64")), { headers });
+    } catch (error) { return failed(error, "GET, POST"); }
+  };
+  /** 그림과 올린 파일 보기. 파일 내용처럼 이 화면(같은 출처)에서만 읽고, 문서로 열어도 아무것도 실행하지 않게 격리한다. */
   const readImage = (request: Request, url: URL, id: string) => {
     const site = request.headers.get("sec-fetch-site");
     if (site !== null && site !== "same-origin" && site !== "none") throw new RelayError("FORBIDDEN", "이 화면에서 보낸 요청만 받습니다.", 2, 403);
@@ -168,7 +179,7 @@ export function handler(service: SessionService, config: Config, { notes, files,
     const cache = { ETag: tag, "Cache-Control": "private, max-age=31536000, immutable" };
     if (request.headers.get("if-none-match") === tag) return new Response(null, { status: 304, headers: { ...headers, ...cache } });
     const image = store().image(id);
-    if (!image) throw new RelayError("NOT_FOUND", "그림이 없습니다.", 3, 404);
+    if (!image) throw new RelayError("NOT_FOUND", url.pathname.startsWith(NOTE_FILES_PATH) ? "파일 내용이 없습니다." : "그림이 없습니다.", 3, 404);
     return new Response(image.data as Uint8Array<ArrayBuffer>, { headers: { ...headers, ...cache, "Content-Type": image.type, "Content-Security-Policy": "default-src 'none'; sandbox" } });
   };
   /** 탐색기에서 보기·기본 앱으로 열기. 메모 저장과 같은 쓰기 검사(같은 출처 JSON)를 거친다. */
@@ -279,12 +290,13 @@ export function handler(service: SessionService, config: Config, { notes, files,
       const exportPath = Boolean(notes) && url.pathname === NOTES_EXPORT_PATH;
       const importPath = Boolean(notes) && url.pathname === NOTES_IMPORT_PATH;
       const uploadPath = Boolean(notes) && url.pathname === NOTE_IMAGES_PATH;
+      const noteFilesPath = Boolean(notes) && url.pathname === NOTE_FILES_PATH;
       const image = notes ? NOTE_IMAGE.exec(url.pathname) : null;
       const filesPath = Boolean(files) && (url.pathname === FILES_PATH || url.pathname.startsWith(`${FILES_PATH}/`));
       const actionPath = Boolean(writer) && SESSION_ACTIONS.test(url.pathname);
       const calculatorPath = Boolean(calculator) && url.pathname === CALCULATOR_PATH;
       const plannerPath = Boolean(planner) && PLANNER_PATHS.has(url.pathname);
-      if ((notesPath && notes) || calculatorPath || plannerPath) allow = "GET, POST";
+      if ((notesPath && notes) || noteFilesPath || calculatorPath || plannerPath) allow = "GET, POST";
       if (url.pathname === HOLIDAY_SYNC_PATH) allow = "POST";
       if (importPath || uploadPath || actionPath || (filesPath && FILES_WRITE_PATHS.has(url.pathname))) allow = "POST";
       const player = url.pathname === PLAYER_PATH;
@@ -292,6 +304,10 @@ export function handler(service: SessionService, config: Config, { notes, files,
       if (allow === "POST") throw new RelayError("METHOD_NOT_ALLOWED", `${url.pathname === HOLIDAY_SYNC_PATH ? "공휴일 동기화" : importPath ? "가져오기" : uploadPath ? "그림 올리기" : actionPath ? "세션 정리" : filesPath && url.pathname === FILES_SAVE_PATH ? "저장" : filesPath && url.pathname !== FILES_OPEN_PATH ? "파일 정리" : "열기"}는 POST만 허용합니다.`, 2, 405);
       if (request.method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", allow ? `${calculatorPath ? "계산 이력" : plannerPath ? "일정 관리" : "메모"}는 GET 조회와 POST 저장만 허용합니다.` : "GET 조회만 허용합니다.", 2, 405);
       if (notesPath) return listNotes(request, url);
+      if (noteFilesPath) {
+        if (url.search) throw new RelayError("INVALID_ARGUMENT", "파일 형식 조회는 query를 받지 않습니다.");
+        return Response.json(noteFileInfo(), { headers });
+      }
       if (calculatorPath) {
         if (url.search) throw new RelayError("INVALID_ARGUMENT", "계산 이력은 query를 받지 않습니다.");
         return Response.json(calculator!.list(), { headers });
@@ -352,6 +368,7 @@ export function handler(service: SessionService, config: Config, { notes, files,
       if (notes && pathname === NOTES_PATH) return saveNotes(request);
       if (notes && pathname === NOTES_IMPORT_PATH) return importNotes(request);
       if (notes && pathname === NOTE_IMAGES_PATH) return saveImage(request);
+      if (notes && pathname === NOTE_FILES_PATH) return saveNoteFile(request);
       if (files && pathname === FILES_OPEN_PATH) return openFile(request);
       if (files && FILES_CHANGE_PATHS.has(pathname)) return writeFiles(request, pathname);
       if (files && pathname === FILES_SAVE_PATH) return saveText(request);

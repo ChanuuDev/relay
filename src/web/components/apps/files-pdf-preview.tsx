@@ -6,7 +6,7 @@ type State = { status: "loading" | "ready" | "error"; pages?: number; message?: 
 type PdfModule = typeof import("pdfjs-dist");
 let pdfModule: Promise<PdfModule> | null = null;
 /** pdf.js는 처음 PDF를 고를 때 한 번만 읽는다. 작업 스레드는 서버가 /pdf.worker.mjs로 내준다. */
-function loadPdf(): Promise<PdfModule> {
+export function loadPdf(): Promise<PdfModule> {
   pdfModule ??= import("pdfjs-dist").then((module) => { module.GlobalWorkerOptions.workerSrc = "/pdf.worker.mjs"; return module; });
   return pdfModule;
 }

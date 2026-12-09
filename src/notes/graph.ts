@@ -172,6 +172,8 @@ export class GraphTool {
     if (from.id === to.id) throw new RelayError("INVALID_ARGUMENT", "같은 메모끼리는 이을 수 없습니다.");
     const note = this.source.items.find((item) => item.id === from.id);
     if (note?.kind !== "note") throw new RelayError("NOTE_NOT_FOUND", `메모를 찾을 수 없습니다: ${from.id}`, 3, 404);
+    // 올린 파일의 본문은 파일 내용이라 링크 줄을 덧붙이면 파일이 망가진다.
+    if (note.file) throw new RelayError("INVALID_ARGUMENT", `‘${from.label}’은(는) 올린 파일이라 링크를 적을 수 없습니다. Markdown 메모에서 이 파일로 이으세요.`);
     const body = to.kind === "session" ? appendSessionLink(note.body, this.graph.sessions.get(to.id)!, why) : appendLink(note.body, linkTarget(this.items, to.id), why);
     const changed = body !== note.body;
     const line = changed ? body.replace(/\s+$/, "").split("\n").pop()! : null;

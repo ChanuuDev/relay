@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.12.0 (2026-12-09)
+
+- **메모에 파일 올리기**: 제목 표시줄의 올리기 단추·폴더 메뉴·끌어 놓기·붙여 넣기로 파일을 메모로 올린다. 글·소스 코드(`.js`·`.html`·`.json` 등)는 구문 색·줄 번호가 있는 편집기에서 고치고(자동 저장), 그림(PNG·JPEG·GIF·WebP·AVIF)과 PDF는 읽기 전용으로 확대·축소해 본다(파일당 20MB). 이름 바꾸기·내려받기, 폴더 보기의 파일 카드, 트리의 형식 아이콘 포함
+- 메모 항목에 선택 속성 `file`(`text` 또는 `image`·`pdf` + 내용 해시)을 더하고 `GET·POST /api/v1/notes/files`·`GET /api/v1/notes/files/:id`를 로컬 서버·원격 중계·원격 서버에 추가(로컬 DB v14, 원격 서버 마이그레이션 `0008_note_files`). `relay memo`가 파일 형식과 내용 주소를 보이고 `relay-memo` 스킬에 파일 메모 다루는 법을 더함
+
 ## 1.11.4 (2026-12-08)
 
 - **데스크톱 앱(`@relay/desktop`) 로컬 서버 자동 복구 및 검은 화면 방지**: 본 창을 열거나(`showMain`) 서버를 재시작할 때 로컬 `relay.exe` 생존 여부를 실제 `probe`로 다시 확인해 꺼져 있으면 자동 재기동하고, 이전 연결 실패로 빈 화면·오류 페이지에 머문 창과 별도 창을 자동으로 재로드(`did-fail-load` 1회 자동 복구 및 비정상 종료 3초 지연 자동 복구 포함)

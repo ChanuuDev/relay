@@ -1317,6 +1317,56 @@ canvas.md-stl:active { cursor: grabbing; }
 .note-card-preview { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--fs-12); line-height: var(--lh-20);
   color: var(--muted-foreground); overflow-wrap: anywhere; }
 .note-card-meta { margin-top: auto; padding-top: 4px; font-size: var(--fs-11); color: var(--glass-text-muted); font-variant-numeric: tabular-nums; }
+/* 파일 카드: 위는 미리 보기(그림 축소·코드 앞부분·형식 아이콘), 아래는 이름과 형식. 미리 보기가 카드 모서리까지 차도록 여백은 글 줄에만 둔다. */
+.note-card[data-kind="file"] { padding: 0; gap: 0; overflow: hidden; }
+.note-card-thumb { position: relative; display: grid; place-items: center; width: 100%; height: 78px; flex-shrink: 0; overflow: hidden; border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--foreground) 5%, var(--background)); color: var(--glass-text-muted); }
+.note-card-thumb img { width: 100%; height: 100%; object-fit: cover; user-select: none; }
+.note-card-thumb svg { width: 30px; height: 30px; stroke-width: 1.2px; }
+.note-card[data-format="pdf"] .note-card-thumb { color: var(--note-file-pdf);
+  background: radial-gradient(90% 120% at 50% 0%, color-mix(in srgb, var(--note-file-pdf) 14%, transparent), transparent 70%), color-mix(in srgb, var(--foreground) 5%, var(--background)); }
+.note-card-thumb code { position: absolute; inset: 0; padding: 9px 12px 0; font-family: var(--font-mono); font-size: 9px; line-height: 1.55; letter-spacing: 0; white-space: pre; tab-size: 2;
+  color: var(--muted-foreground); -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
+.note-card[data-kind="file"] .note-card-title { padding: 10px 14px 0; }
+.note-card[data-kind="file"] .note-card-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; width: 100%; padding: 2px 14px 11px; }
+.note-card[data-kind="file"] .note-card-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-card[data-kind="file"] .note-card-meta > time { flex-shrink: 0; }
+
+/* 파일 메모: 이름·형식·도구 한 줄 아래에 내용(코드 편집기·그림·PDF)이 창 끝까지 찬다. */
+.window[data-window="notes"], .window[data-window="blueprint"] { --note-file-pdf: #d83a34; --note-file-image: #7a5af8; --note-file-code: #0a7cff; }
+.dark .window[data-window="notes"], .dark .window[data-window="blueprint"] { --note-file-pdf: #ff6961; --note-file-image: #a78bfa; --note-file-code: #5ac8fa; }
+.tree-item[data-format="pdf"] .tree-icon { color: var(--note-file-pdf); }
+.tree-item[data-format="image"] .tree-icon { color: var(--note-file-image); }
+.tree-item[data-format="text"] .tree-icon { color: var(--note-file-code); }
+.note-file { flex: 1; min-height: 0; display: flex; flex-direction: column; border-top: 1px solid var(--border); }
+.note-file-bar { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px 6px 20px; flex-shrink: 0; border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--muted) 55%, var(--background)); }
+.note-file-icon { width: 18px; height: 18px; flex-shrink: 0; stroke-width: 1.6px; color: var(--note-file-code); }
+.note-file-bar[data-format="pdf"] .note-file-icon { color: var(--note-file-pdf); }
+.note-file-bar[data-format="image"] .note-file-icon { color: var(--note-file-image); }
+.note-file-name { flex: 1; min-width: 80px; height: 28px; padding: 0 8px; margin-left: -8px; border: 1px solid transparent; border-radius: 8px; outline: none; background: transparent; color: var(--foreground);
+  font-size: var(--fs-14); font-weight: 600; letter-spacing: -.01em; text-overflow: ellipsis; transition: background-color .12s ease-out, border-color .12s ease-out; }
+.note-file-name:hover { background: var(--glass-control-fill); }
+.note-file-name:focus { background: var(--background); border-color: color-mix(in srgb, var(--primary) 55%, var(--border)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent); }
+.note-file-kind, .note-file-lock { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px; font-size: var(--fs-11); font-weight: 500; white-space: nowrap;
+  color: var(--muted-foreground); background: var(--glass-control-fill); }
+.note-file-lock svg { width: 10px; height: 10px; }
+.note-file-tools { flex-shrink: 0; margin-left: 4px; }
+.note-file .viewer-status { background: var(--background); }
+/* 코드 편집기: 뷰어 창의 편집 면(.viewer-edit)을 그대로 쓴다. */
+.note-code { background: var(--background); }
+/* PDF: 어두운 무대 위에 쪽을 세로로 잇는다. 쪽 사이 간격(16px)은 note-file-view.tsx의 PDF_GAP과 같아야 한다. */
+.note-pdf { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; outline: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(127, 127, 127, .4) transparent;
+  background: radial-gradient(80% 60% at 50% 40%, color-mix(in srgb, var(--foreground) 4%, transparent), transparent 70%), color-mix(in srgb, var(--muted) 70%, var(--background)); }
+.note-pdf-pages { display: flex; flex-direction: column; align-items: center; gap: 16px; width: max-content; min-width: 100%; padding: 16px; }
+.note-pdf-page { position: relative; flex-shrink: 0; border-radius: 3px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .16), 0 10px 32px rgba(0, 0, 0, .18); overflow: hidden; }
+.note-pdf-canvas { width: 100%; height: 100%; }
+.note-pdf-canvas canvas { display: block; width: 100%; height: 100%; }
+.note-pdf-failed { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; font-size: var(--fs-12); color: #6b6b70; text-align: center; }
+@media (max-width: 640px) {
+  .note-file-bar { padding-left: 14px; gap: 8px; }
+  .note-file-kind { display: none; }
+}
 
 /* 아직 아무것도 없을 때: 아이콘·안내·두 단추 */
 .notes-empty { flex: 1; min-height: 0; overflow-y: auto; display: flex; align-items: center; justify-content: center; padding: 32px 24px;

@@ -233,6 +233,8 @@ export function NotesGraph({ items, selected, leaving, resume, onSelect, onOpen,
   function link(from: string, to: string) {
     const source = items[from], target = graph.byId.get(to);
     if (source?.kind !== "note") { setNotice("링크는 메모 본문에 적습니다. 메모에서 시작하세요."); return; }
+    // 올린 파일의 본문은 파일 내용이라 링크 줄을 덧붙이면 파일이 망가진다.
+    if (source.file) { setNotice("올린 파일에는 링크를 적을 수 없습니다. Markdown 메모에서 이 파일로 이으세요."); return; }
     if (!target || target.kind === "tag" || target.kind === "project" || from === to) { setNotice("메모·폴더·작업 세션으로만 이을 수 있습니다."); return; }
     const session = target.kind === "session" ? graph.sessions.get(to) : undefined;
     const body = session ? appendSessionLink(source.body, session) : appendLink(source.body, linkTarget(items, to));

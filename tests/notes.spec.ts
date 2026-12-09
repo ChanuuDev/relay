@@ -454,19 +454,21 @@ test("메모 창: 트리에 끌어 놓은 txt·md 파일은 그 자리에 메모
   await expect.poll(async () => await stored("할 일")).toMatchObject({ parentId: "f-meet", body: "출시 전 점검\n- 아이콘 확인" });
   await expect.poll(async () => await stored("3분기 회의")).toMatchObject({ parentId: "f-meet", body: "- 안건 **정리**" });
 
-  // 메모 행의 아래쪽 가장자리에 놓으면 그 뒤에 끼운다. BOM 없는 CP949(Windows 메모장) 파일도 읽고, 글 파일이 아닌 것은 건너뛴다.
+  // 메모 행의 아래쪽 가장자리에 놓으면 그 뒤에 끼운다. BOM 없는 CP949(Windows 메모장) 파일도 읽고, 깨진 그림은 까닭을 알리고 나머지만 넣는다.
   await dropFiles(item(page, "장보기"), [
     { name: "메모장.txt", bytes: [0xc7, 0xd1, 0xb1, 0xdb, 0x20, 0xb8, 0xde, 0xb8, 0xf0] },
     { name: "사진.png", bytes: [0x89, 0x50, 0x4e, 0x47], type: "image/png" },
   ], { fx: 0.3, fy: 0.9 });
   await expect.poll(order).toEqual(["1:아이디어", "2:메모 앱 아이콘 아이디어", "1:업무", "2:회의", "3:할 일", "3:3분기 회의", "3:주간 회의", "3:회고", "2:분기 계획", "1:장보기", "1:메모장"]);
-  await expect(notes.locator(".notes-undo")).toContainText("‘메모장’ 메모를 만들었습니다 · txt·md가 아닌 파일 1개는 건너뜀");
+  await expect(notes.locator(".notes-undo")).toContainText("‘사진.png’을(를) 넣지 못했습니다");
+  await expect(notes.locator(".notes-undo")).toContainText("나머지 1개는 넣었습니다.");
   await expect.poll(async () => (await stored("메모장"))?.body).toBe("한글 메모");
-  // 그림만 끌고 오면 놓을 곳을 보이지 않고, 글 파일이 없는 놓기는 안내만 한다.
+  // 어떤 파일을 끌고 와도 놓을 곳을 보이고(끄는 동안에는 내용을 볼 수 없다), 내용이 PDF가 아닌 .pdf는 글로 읽지 않고 안내만 한다.
   await dropFiles(item(page, "업무"), [{ name: "사진.png", bytes: [0x89, 0x50], type: "image/png" }], {}, "over");
-  await expect(item(page, "업무")).not.toHaveAttribute("data-drop", "");
+  await expect(item(page, "업무")).toHaveAttribute("data-drop", "");
   await dropFiles(item(page, "업무"), [{ name: "보고서.pdf", bytes: [0x25, 0x50, 0x44, 0x46], type: "" }]);
-  await expect(notes.locator(".notes-undo")).toContainText("txt·md 파일만 메모로 넣을 수 있습니다.");
+  await expect(notes.locator(".notes-undo")).toContainText("PDF 파일이 아니거나 손상됐습니다.");
+  await expect(item(page, "업무")).not.toHaveAttribute("data-drop", "");
   await expect(notes.getByRole("treeitem")).toHaveCount(11);
 
   // 서식 보기의 본문 칸에 놓으면 파일이 아니라 내용만 놓은 자리에 들어가고, md는 서식으로 보인다.
@@ -518,14 +520,14 @@ test("메모 창: 탐색기에서 복사한 txt·md 파일을 트리에서 붙�
   await expect.poll(async () => await stored("점검")).toMatchObject({ parentId: "f-meet", body: "출시 전 점검\n- 아이콘" });
   await expect.poll(async () => await stored("3분기 회의")).toMatchObject({ parentId: "f-meet", body: "- 안건" });
 
-  // 메모를 누르고 붙여 넣으면 그 메모 바로 다음에 생긴다. 글 파일이 아니면 안내만 한다.
+  // 메모를 누르고 붙여 넣으면 그 메모 바로 다음에 생긴다. 올릴 수 없는 파일은 안내만 한다.
   await item(page, "분기 계획").click();
   await pasteFiles(item(page, "분기 계획"), [{ name: "예산.md", text: "예산 초안" }]);
   await expect.poll(order).toEqual(["1:아이디어", "2:메모 앱 아이콘 아이디어", "1:업무", "2:회의", "3:점검", "3:3분기 회의", "3:주간 회의", "3:회고", "2:분기 계획", "2:예산", "1:장보기"]);
   await expect.poll(async () => await stored("예산")).toMatchObject({ parentId: "f-work", body: "예산 초안" });
   await item(page, "장보기").click();
   await pasteFiles(item(page, "장보기"), [{ name: "사진.png", bytes: [0x89, 0x50], type: "image/png" }]);
-  await expect(notes.locator(".notes-undo")).toContainText("txt·md 파일만 메모로 넣을 수 있습니다.");
+  await expect(notes.locator(".notes-undo")).toContainText("‘사진.png’을(를) 넣지 못했습니다");
   await expect(notes.getByRole("treeitem")).toHaveCount(11);
 
   // 서식 보기의 본문 칸에서 붙여 넣으면 파일이 아니라 내용만 커서 자리에 들어가고, md는 서식으로 보인다.
@@ -546,6 +548,98 @@ test("메모 창: 탐색기에서 복사한 txt·md 파일을 트리에서 붙�
   await expect(source).toHaveValue(/^\*\*장보기 목록\*\*우유, 달걀/);
   await expect.poll(async () => (await stored("장보기"))?.body).toMatch(/^\*\*장보기 목록\*\*우유, 달걀, 커피 원두/);
   await expect(notes.getByRole("treeitem")).toHaveCount(11);
+  expect(errors).toEqual([]);
+});
+
+/** 한 쪽짜리 최소 PDF. xref 오프셋을 계산해 pdf.js가 복구 없이 읽는다. */
+function tinyPdf(pages = 1): Buffer {
+  const kids = Array.from({ length: pages }, (_, index) => `${index + 3} 0 R`).join(" ");
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", `<< /Type /Pages /Kids [${kids}] /Count ${pages} >>`,
+    ...Array.from({ length: pages }, () => "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 120] >>")];
+  let body = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((object, index) => { offsets.push(Buffer.byteLength(body)); body += `${index + 1} 0 obj\n${object}\nendobj\n`; });
+  const xref = Buffer.byteLength(body);
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body, "latin1");
+}
+const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+test("메모 창: 올린 소스 코드는 편집기에서 고치고, 그림과 PDF는 읽기 전용으로 본다", async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+  await seed(page, SAMPLE, { expanded: ["f-work", "f-meet", "f-idea"] });
+  const notes = page.locator(win("notes"));
+  type Stored = { title: string; body: string; parentId: string | null; file?: { format: string; blob?: string; type?: string; size?: number } };
+  const stored = async (title: string) => ((await saved(page)).items as Stored[]).find((entry) => entry.title === title);
+
+  // 폴더를 고르고 「파일 올리기」로 고르면 그 폴더 맨 위에 파일마다 메모가 생기고 첫 파일이 열린다.
+  await item(page, "아이디어").click();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), notes.locator("#notes-upload").click()]);
+  await chooser.setFiles([
+    { name: "app.js", mimeType: "text/javascript", buffer: Buffer.from("// 인사\nconst greet = (name) => `안녕, ${name}`;\n", "utf8") },
+    { name: "점.png", mimeType: "image/png", buffer: PIXEL },
+    { name: "설계.pdf", mimeType: "application/pdf", buffer: tinyPdf(2) },
+  ]);
+  await expect(notes.locator(".notes-undo")).toContainText("파일 3개를 올렸습니다.");
+  await expect(item(page, "app.js")).toHaveAttribute("aria-level", "2");
+  await expect(item(page, "app.js")).toHaveAttribute("data-format", "text");
+  await expect(item(page, "점.png")).toHaveAttribute("data-format", "image");
+  await expect(item(page, "설계.pdf")).toHaveAttribute("data-format", "pdf");
+  await expect.poll(async () => await stored("app.js")).toMatchObject({ parentId: "f-idea", file: { format: "text" } });
+  await expect.poll(async () => await stored("점.png")).toMatchObject({ parentId: "f-idea", body: "", file: { format: "image", type: "image/png", size: PIXEL.length } });
+  await expect.poll(async () => await stored("설계.pdf")).toMatchObject({ parentId: "f-idea", body: "", file: { format: "pdf", type: "application/pdf" } });
+
+  // 소스 코드: 구문 색과 줄 번호가 있는 편집기에서 고치면 저절로 저장된다. 서식 도구(Markdown 편집기)는 없다.
+  const file = notes.locator(".note-file");
+  await expect(notes.getByRole("region", { name: "파일 편집" })).toBeVisible();
+  await expect(file.getByLabel("파일 이름")).toHaveValue("app.js");
+  await expect(file.locator(".note-file-kind")).toHaveText("JavaScript");
+  await expect(file.locator(".note-file-lock")).toHaveCount(0);
+  // 파일 끝의 줄 바꿈까지 그대로 둔다(마지막 빈 줄이 셋째 줄이다).
+  await expect(file.locator(".viewer-code .viewer-line")).toHaveCount(3);
+  await expect(file.locator(".viewer-code .hljs-keyword").first()).toHaveText("const");
+  await expect(notes.locator(".note-prose")).toHaveCount(0);
+  const source = file.locator("textarea#note-body");
+  await source.evaluate((element: HTMLTextAreaElement) => { element.focus(); element.setSelectionRange(element.value.length, element.value.length); });
+  await page.keyboard.type("greet('Relay');");
+  await expect(file.locator(".viewer-code .viewer-line")).toHaveCount(3);
+  await expect.poll(async () => (await stored("app.js"))?.body).toBe("// 인사\nconst greet = (name) => `안녕, ${name}`;\ngreet('Relay');");
+  // 이름을 바꾸면 형식 표시와 트리 이름이 따라 바뀌고, 내려받으면 그 이름과 지금 내용으로 받는다.
+  await file.getByLabel("파일 이름").fill("greet.ts");
+  await expect(file.locator(".note-file-kind")).toHaveText("TypeScript");
+  await expect(item(page, "greet.ts")).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent("download"), file.getByRole("button", { name: "내려받기" }).click()]);
+  expect(download.suggestedFilename()).toBe("greet.ts");
+  expect(readFileSync((await download.path())!, "utf8")).toContain("greet('Relay');");
+
+  // 그림: 읽기 전용 표시와 확대·축소 도구만 있고 입력칸은 이름뿐이다.
+  await item(page, "점.png").click();
+  await expect(notes.getByRole("region", { name: "파일 보기" })).toBeVisible();
+  await expect(file.locator(".note-file-lock")).toHaveText("읽기 전용");
+  await expect(file.locator(".note-file-kind")).toHaveText("PNG 이미지");
+  await expect(file.locator(".viewer-image-box[data-ready] img")).toBeVisible();
+  await expect(file.locator("textarea")).toHaveCount(0);
+  const blob = (await stored("점.png"))!.file!.blob!;
+  expect(await file.locator(".viewer-image-box img").getAttribute("src")).toBe(`/api/v1/notes/files/${blob}`);
+
+  // PDF: 쪽마다 그려 세로로 잇고, 아래에 쪽 수를 보인다.
+  await item(page, "설계.pdf").click();
+  await expect(file.locator(".note-file-lock")).toHaveText("읽기 전용");
+  await expect(file.locator(".note-pdf-page")).toHaveCount(2);
+  await expect(file.locator(".note-pdf-page canvas").first()).toBeVisible();
+  await expect(file.locator(".viewer-status")).toContainText("2쪽");
+
+  // 폴더 보기에는 파일 카드(그림은 축소 그림)가 보이고, 새로 고쳐도 파일 메모로 남는다.
+  await item(page, "아이디어").click();
+  await expect(notes.locator('.note-card[data-kind="file"]')).toHaveCount(3);
+  await expect(notes.locator('.note-card[data-format="image"] .note-card-thumb img')).toBeVisible();
+  await expect(notes.locator(".folder-head p")).toHaveText("메모 1개 · 파일 3개");
+  await page.reload();
+  await expect(page.locator(win("notes"))).toBeVisible();
+  await expect(item(page, "greet.ts")).toHaveAttribute("data-format", "text");
+  await expect(item(page, "점.png")).toHaveAttribute("data-format", "image");
+  await expect(item(page, "설계.pdf")).toHaveAttribute("data-format", "pdf");
   expect(errors).toEqual([]);
 });
 

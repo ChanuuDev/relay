@@ -1,11 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { EXPORT_FORMAT, checkImage, imageIdsIn, mergeDecision, noteImageUrl, type NoteBatch, type NoteExport, type NoteImage, type NoteImageExport,
-  type NoteImageType, type NoteImportResult, type NoteItem } from "@relay/core";
+import { EXPORT_FORMAT, checkImage, checkNoteFile, fileBlobOf, imageIdsIn, mergeDecision, noteFileUrl, noteImageUrl, parseNoteFile, type NoteBatch, type NoteBlob, type NoteBlobType,
+  type NoteExport, type NoteFile, type NoteImage, type NoteImageExport, type NoteImportResult, type NoteItem } from "@relay/core";
 import { storageError } from "../errors";
 
 // 메모 항목의 모양·검사·내보내기 파일 규칙은 원격 서버와 같이 쓰므로 공용 코어에 있다. 여기에는 SQLite 저장소만 남긴다.
-export { EXPORT_FORMAT, IMAGE_ID, MAX_BODY, MAX_IMAGE_UPLOAD_BYTES, MAX_NAME, NOTE_IMAGES_PATH, exportFileName, parseBatch, parseExport, parseExportImages, parseImageUpload,
+export { EXPORT_FORMAT, IMAGE_ID, MAX_BODY, MAX_FILE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_BYTES, MAX_NAME, NOTE_FILES_PATH, NOTE_IMAGES_PATH, exportFileName, noteFileInfo, parseBatch, parseExport,
+  parseExportImages, parseFileUpload, parseImageUpload,
   type NoteBatch, type NoteExport, type NoteItem } from "@relay/core";
 export type ImportResult = NoteImportResult;
 
@@ -13,11 +14,18 @@ export type ImportResult = NoteImportResult;
 export const IMAGE_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-type Row = { id: string; kind: "folder" | "note"; parent_id: string | null; name: string; title: string; body: string; position: number | null; created_at: number; updated_at: number };
+type Row = { id: string; kind: "folder" | "note"; parent_id: string | null; name: string; title: string; body: string; position: number | null; created_at: number; updated_at: number; file: string | null };
+const COLUMNS = "id, kind, parent_id, name, title, body, position, created_at, updated_at, file";
+/** file 열(JSON)을 읽는다. 손으로 고쳐 모양이 틀린 값은 Markdown 메모로 본다. */
+function fileOf(raw: string | null): NoteFile | null {
+  if (!raw) return null;
+  try { return parseNoteFile(JSON.parse(raw), "file"); } catch { return null; }
+}
 
 const toItem = (row: Row): NoteItem => (row.kind === "folder"
   ? { id: row.id, kind: "folder", parentId: row.parent_id, name: row.name, position: row.position, createdAt: row.created_at, updatedAt: row.updated_at }
-  : { id: row.id, kind: "note", parentId: row.parent_id, title: row.title, body: row.body, position: row.position, createdAt: row.created_at, updatedAt: row.updated_at });
+  : { id: row.id, kind: "note", parentId: row.parent_id, title: row.title, body: row.body, position: row.position, createdAt: row.created_at, updatedAt: row.updated_at,
+    ...(fileOf(row.file) ? { file: fileOf(row.file)! } : {}) });
 
 /** 메모 저장소. 묶음마다 revision을 하나 올려, 화면은 그 값만 보고 다시 읽을지 정한다. */
 export class NoteStore {
@@ -33,7 +41,7 @@ export class NoteStore {
       return this.db.transaction(() => ({
         schemaVersion: 1 as const,
         revision: this.revision(),
-        items: (this.db.query("SELECT id, kind, parent_id, name, title, body, position, created_at, updated_at FROM notes ORDER BY created_at, id").all() as Row[]).map(toItem),
+        items: (this.db.query(`SELECT ${COLUMNS} FROM notes ORDER BY created_at, id`).all() as Row[]).map(toItem),
       }))();
     } catch (error) { throw storageError(error); }
   }
@@ -66,13 +74,13 @@ export class NoteStore {
     } catch (error) { throw storageError(error); }
   }
 
-  /** 메모가 가리키는 그림(저장된 것만). */
+  /** 메모가 가리키는 그림과 올린 파일의 내용(저장된 것만). */
   exportImages(items: NoteItem[]): NoteImageExport[] {
-    const ids = new Set(items.flatMap((item) => (item.kind === "note" ? imageIdsIn(item.body) : [])));
+    const ids = new Set(items.flatMap((item) => (item.kind === "note" ? [...imageIdsIn(item.body), ...(fileBlobOf(item) ? [fileBlobOf(item)!] : [])] : [])));
     const find = this.db.query("SELECT id, type, data FROM note_images WHERE id = ?");
     const images: NoteImageExport[] = [];
     for (const id of ids) {
-      const row = find.get(id) as { id: string; type: NoteImageType; data: Uint8Array } | null;
+      const row = find.get(id) as { id: string; type: NoteBlobType; data: Uint8Array } | null;
       if (row) images.push({ id: row.id, type: row.type, data: Buffer.from(row.data).toString("base64") });
     }
     return images;
@@ -88,8 +96,19 @@ export class NoteStore {
     return { schemaVersion: 1, id, type, size: bytes.length, url: noteImageUrl(id) };
   }
 
-  image(id: string): { type: NoteImageType; data: Uint8Array } | null {
-    try { return this.db.query("SELECT type, data FROM note_images WHERE id = ?").get(id) as { type: NoteImageType; data: Uint8Array } | null; }
+  /** 올린 파일(그림·PDF)의 내용을 저장한다. 본문 그림과 같은 저장소를 쓰므로 같은 내용은 한 번만 남는다. */
+  saveFile(bytes: Uint8Array, now = Date.now()): NoteBlob {
+    const type = checkNoteFile(bytes);
+    const id = sha256(bytes);
+    try {
+      this.db.query("INSERT INTO note_images (id, type, size, data, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING").run(id, type, bytes.length, bytes, now);
+    } catch (error) { throw storageError(error); }
+    return { schemaVersion: 1, id, type, size: bytes.length, url: noteFileUrl(id) };
+  }
+
+  /** 그림이나 올린 파일의 내용. */
+  image(id: string): { type: NoteBlobType; data: Uint8Array } | null {
+    try { return this.db.query("SELECT type, data FROM note_images WHERE id = ?").get(id) as { type: NoteBlobType; data: Uint8Array } | null; }
     catch (error) { throw storageError(error); }
   }
 
@@ -99,8 +118,8 @@ export class NoteStore {
     const insert = this.db.query("INSERT INTO note_images (id, type, size, data, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING");
     for (const image of images) {
       const bytes = Buffer.from(image.data, "base64");
-      let type: NoteImageType;
-      try { type = checkImage(bytes); } catch { continue; }
+      let type: NoteBlobType;
+      try { type = checkNoteFile(bytes); } catch { continue; }
       if (sha256(bytes) !== image.id) continue;
       added += insert.run(image.id, type, bytes.length, bytes, now).changes;
     }
@@ -113,6 +132,11 @@ export class NoteStore {
       return this.db.transaction(() => {
         const used = new Set((this.db.query("SELECT body FROM notes WHERE kind = 'note' AND instr(body, '/api/v1/notes/images/') > 0").all() as Array<{ body: string }>)
           .flatMap((row) => imageIdsIn(row.body)));
+        // 파일 메모가 가리키는 내용도 쓰는 것이다.
+        for (const { file } of this.db.query("SELECT file FROM notes WHERE file IS NOT NULL").all() as Array<{ file: string }>) {
+          const kept = fileOf(file);
+          if (kept && kept.format !== "text") used.add(kept.blob);
+        }
         const remove = this.db.query("DELETE FROM note_images WHERE id = ?");
         let removed = 0;
         for (const { id } of this.db.query("SELECT id FROM note_images WHERE created_at < ?").all(now - IMAGE_GRACE_MS) as Array<{ id: string }>) {
@@ -129,7 +153,7 @@ export class NoteStore {
     try {
       return this.db.transaction(() => {
         this.mergeImages(images);
-        const find = this.db.query("SELECT id, kind, parent_id, name, title, body, position, created_at, updated_at FROM notes WHERE id = ?");
+        const find = this.db.query(`SELECT ${COLUMNS} FROM notes WHERE id = ?`);
         const changes: NoteItem[] = [];
         let added = 0, kept = 0;
         for (const item of items) {
@@ -151,13 +175,13 @@ export class NoteStore {
 
   /** 넣거나 고친다. 이미 있는 항목의 만든 시각은 그대로 둔다. */
   private write(items: NoteItem[], revision: number) {
-    const upsert = this.db.query(`INSERT INTO notes (id, kind, parent_id, name, title, body, position, created_at, updated_at, revision)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    const upsert = this.db.query(`INSERT INTO notes (id, kind, parent_id, name, title, body, position, created_at, updated_at, revision, file)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, parent_id = excluded.parent_id, name = excluded.name, title = excluded.title,
-        body = excluded.body, position = excluded.position, updated_at = excluded.updated_at, revision = excluded.revision`);
+        body = excluded.body, position = excluded.position, updated_at = excluded.updated_at, revision = excluded.revision, file = excluded.file`);
     for (const item of items) {
       upsert.run(item.id, item.kind, item.parentId, item.kind === "folder" ? item.name : "", item.kind === "note" ? item.title : "",
-        item.kind === "note" ? item.body : "", item.position, item.createdAt, item.updatedAt, revision);
+        item.kind === "note" ? item.body : "", item.position, item.createdAt, item.updatedAt, revision, item.kind === "note" && item.file ? JSON.stringify(item.file) : null);
     }
   }
 

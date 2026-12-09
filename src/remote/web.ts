@@ -1,7 +1,7 @@
 import type { Config } from "../config";
 import { errorBody, RelayError } from "../errors";
 import { RemoteClient } from "./client";
-import { INDEX_API, MAX_IMAGE_UPLOAD_BYTES, MAX_INDEX_BODY_BYTES, parseSearch, type BotDelivery, type CompiledBlueprint } from "@relay/core";
+import { INDEX_API, MAX_FILE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_BYTES, MAX_INDEX_BODY_BYTES, parseSearch, type BotDelivery, type CompiledBlueprint } from "@relay/core";
 import { BLUEPRINT_API } from "../blueprint/blueprint-api";
 import type { BotRegistry } from "../bots/registry";
 import type { EmbedderHost } from "../notes/embed";
@@ -27,7 +27,8 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
     try {
       checkRequest(request, config.webPort);
       // 그림 올리기(최대 16MB), 파일, 봇 전달/회신은 오래 걸릴 수 있다.
-      const image = url.pathname.startsWith("/api/v1/notes/images");
+      const noteFile = url.pathname.startsWith("/api/v1/notes/files");
+      const image = noteFile || url.pathname.startsWith("/api/v1/notes/images");
       const slowBot = /\/(deliver|reply)$/.test(url.pathname) && BLUEPRINT_API.test(url.pathname);
       const client = new RemoteClient(config, url.pathname.includes("files") || image ? 120_000 : slowBot ? 75_000 : 12_000);
       if (url.pathname === "/api/v1/health" && request.method === "GET") {
@@ -56,14 +57,14 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       const explicitFiles = url.pathname === "/api/v1/remote/files" || url.pathname.startsWith("/api/v1/remote/files/");
       const indexApi = INDEX_API.test(url.pathname);
       const blueprintApi = BLUEPRINT_API.test(url.pathname);
-      const dataApi = indexApi || blueprintApi || /^\/api\/v1\/(sessions(?:\/[^/]+(?:\/(?:updates|children|chain|actions))?)?|notes(?:\/export|\/import|\/images(?:\/[0-9a-f]{64})?)?|calculator\/history|tasks|board|events|holidays(?:\/sync)?|activity(?:\/day)?)$/.test(url.pathname);
+      const dataApi = indexApi || blueprintApi || /^\/api\/v1\/(sessions(?:\/[^/]+(?:\/(?:updates|children|chain|actions))?)?|notes(?:\/export|\/import|\/(?:images|files)(?:\/[0-9a-f]{64})?)?|calculator\/history|tasks|board|events|holidays(?:\/sync)?|activity(?:\/day)?)$/.test(url.pathname);
       if (!["GET", "POST", "PUT"].includes(request.method)) throw new RelayError("METHOD_NOT_ALLOWED", "지원하지 않는 HTTP 메서드입니다.", 2, 405);
       if ((fileApi || explicitFiles || image) && request.method === "GET") {
         const site = request.headers.get("sec-fetch-site");
         if (site !== null && site !== "same-origin" && site !== "none") throw new RelayError("FORBIDDEN", "이 화면에서 보낸 파일 조회만 받습니다.", 2, 403);
       }
       if (request.method === "POST" && (fileApi || explicitFiles || dataApi)) {
-        const limit = /\/(import|save)$/.test(url.pathname) ? MAX_IMPORT_BYTES : image ? MAX_IMAGE_UPLOAD_BYTES : indexApi ? MAX_INDEX_BODY_BYTES : 8 * 1024 * 1024;
+        const limit = /\/(import|save)$/.test(url.pathname) ? MAX_IMPORT_BYTES : noteFile ? MAX_FILE_UPLOAD_BYTES : image ? MAX_IMAGE_UPLOAD_BYTES : indexApi ? MAX_INDEX_BODY_BYTES : 8 * 1024 * 1024;
         checkWrite(request, config.webPort, limit);
         const reader = request.body?.getReader();
         const chunks: Uint8Array[] = []; let total = 0;

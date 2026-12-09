@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { NoteFile } from "@relay/core";
 import { bigint, boolean, check, customType, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 const stamp = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -87,6 +88,8 @@ export const notes = pgTable("notes", {
   updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   revision: integer("revision").notNull(),
   position: doublePrecision("position"),
+  /** 메모에 올린 파일. Markdown 메모는 NULL이고, 글 파일은 내용이 body에, 그림·PDF는 note_images의 blob에 있다. */
+  file: jsonb("file").$type<NoteFile>(),
 }, (t) => [
   index("notes_user_parent_idx").on(t.userId, t.parentId),
   // 색인 표들이 (user_id, id)로 가리킨다(다른 사용자의 메모를 가리키지 못하게).
@@ -95,7 +98,7 @@ export const notes = pgTable("notes", {
   check("notes_parent_check", sql`${t.parentId} IS NULL OR ${t.parentId} <> ${t.id}`),
 ]);
 
-/** 메모에 붙인 그림. id는 내용의 sha256이며, 사용자마다 따로 둔다. 본문은 /api/v1/notes/images/<id>로 가리킨다. */
+/** 메모에 붙인 그림과 메모에 올린 파일(그림·PDF)의 내용. id는 내용의 sha256이며, 사용자마다 따로 둔다. 본문은 /api/v1/notes/images/<id>로, 파일 메모는 file.blob으로 가리킨다. */
 export const noteImages = pgTable("note_images", {
   userId: text("user_id").notNull().references(() => users.id),
   id: text("id").notNull(),

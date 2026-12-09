@@ -167,6 +167,7 @@ Dock에서 메모와 파일 탐색기, 계산기 등을 함께 열어 두고 창
 
 - **서식 / Markdown 전환**: 서식 도구와 Markdown 입력을 함께 지원하며 원문을 직접 고칠 수 있습니다.
 - **그림 넣기**: 화면 캡처나 복사한 그림을 `Ctrl+V`로 바로 붙여 넣거나, 파일을 끌어 놓거나, 서식 도구의 그림 단추로 고릅니다. PNG·JPEG·GIF·WebP·AVIF는 그대로, BMP·SVG는 PNG로 바꿔 장당 10MB까지 Relay DB에 저장하고, 본문에는 `![](/api/v1/notes/images/<id>)` 한 줄만 남습니다. 같은 그림은 한 번만 저장되고, 30일 넘게 어느 메모에도 쓰이지 않은 그림은 서버를 켤 때 정리됩니다. 엑셀·워드처럼 글과 그림을 함께 복사하면 글을 붙입니다.
+- **파일 올리기**: 제목 표시줄의 올리기 단추나 폴더 메뉴의 「파일 올리기」로 고르거나, 탐색기에서 왼쪽 목록에 끌어 놓거나 붙여 넣으면 파일마다 메모가 됩니다. `.txt`·`.md`는 Markdown 메모가 되고, `.js`·`.html`·`.json` 같은 글·소스 코드는 구문 색과 줄 번호가 있는 편집기에서 바로 고치며(자동 저장), 그림(PNG·JPEG·GIF·WebP·AVIF)과 PDF는 읽기 전용으로 확대·축소해 봅니다(파일당 20MB). 어느 파일이든 이름을 바꾸고 원래 이름으로 내려받을 수 있습니다.
 - **Mermaid 다이어그램**: 서식 도구의 다이어그램 단추를 누르거나 ```` ```mermaid ```` 코드 블록을 쓰면 흐름도·시퀀스·간트 등을 그림으로 보여 줍니다. 다이어그램을 누르면 아래에 코드가 열리고 고치는 대로 다시 그리며, `Esc`로 닫습니다. 원문은 코드 블록 그대로라 Markdown 보기·내려받기에서도 같습니다. 다이어그램 도구(약 5MB)는 다이어그램을 처음 그릴 때만 불러옵니다.
 - **GitHub Markdown 양식**: GitHub가 README에서 그리는 양식을 대부분 그대로 그리고 원문 그대로 저장합니다. 서식 도구의 **더 넣기(+)** 로 넣거나 원문을 직접 씁니다. 파일 뷰어의 Markdown 보기도 같은 규칙으로 그리며, 상대 경로 그림은 그 파일 옆에서 읽고 상대 링크는 뷰어로 엽니다.
 
@@ -792,6 +793,7 @@ npm run check
 | `GET /api/v1/notes` · `POST /api/v1/notes` | 메모 트리 조회·변경 묶음 저장(`{ "upserts": [항목], "deletes": [ID] }`). AI 에이전트의 쓰기·고치기도 이 API를 씁니다 |
 | `GET /api/v1/notes/export` · `POST /api/v1/notes/import` | 메모·폴더(쓰는 그림 포함) 내보내기·합치기 |
 | `POST /api/v1/notes/images` · `GET /api/v1/notes/images/:id` | 메모 그림 올리기(`{ "data": base64 }`, 장당 10MB)·보기. `id`는 내용의 sha256 |
+| `GET /api/v1/notes/files` · `POST /api/v1/notes/files` · `GET /api/v1/notes/files/:id` | 파일 메모의 형식·한도 · 그림·PDF 내용 올리기(`{ "data": base64 }`, 파일당 20MB) · 보기. 올린 내용은 메모 항목의 `file.blob`이 가리킵니다 |
 | `POST /api/v1/notes/search[?wait=<밀리초>]` | 메모 검색(`{ query, mode?, filters?: { project?, docType?, docStatus?, folderId?, includeHistory?, sourceRepo? }, limit?, queryVector?, modelKey? }`). 응답의 `searchMode`가 `lexical_fallback`이면 `fallbackReason`에 뜻으로 찾지 못한 까닭, 항목의 `weak`는 관련이 낮을 수 있는 결과, `preferredProjects`는 앞에 둔 프로젝트. `wait`는 이 PC의 서버만 읽습니다(꺼진 임베딩 서버를 그만큼 기다림) |
 | `GET /api/v1/notes/index-status[?noteId=]` · `POST /api/v1/notes/reindex` | 의미 색인 상태(내용이 같으면 304) · 다시 색인(`{ scope: "failed"\|"note"\|"all", noteId? }`) |
 | `POST /api/v1/notes/index-jobs/lease` · `/commit` · `/fail` · `/probe` · `POST /api/v1/notes/index-models/activate` | 색인 워커: 일 받아 가기(임베딩할 글) → 벡터 올리기 / 실패 알리기 / 검색 바닥값 재기(`{ modelKey, vectors, apply?, diagnosed? }`) · 검색에 쓸 모델 바꾸기 |

@@ -17,7 +17,9 @@ import v12Schema from "../src/db/migrations/012_init.sql" with { type: "text" };
 import noteIndexSchema from "../src/db/migrations/011_note_index.sql" with { type: "text" };
 import blueprintsSchema from "../src/db/migrations/012_blueprints.sql" with { type: "text" };
 import inboxSchema from "../src/db/migrations/013_inbox.sql" with { type: "text" };
-import latestSchema from "../src/db/migrations/013_init.sql" with { type: "text" };
+import v13Schema from "../src/db/migrations/013_init.sql" with { type: "text" };
+import noteFilesSchema from "../src/db/migrations/014_note_files.sql" with { type: "text" };
+import latestSchema from "../src/db/migrations/014_init.sql" with { type: "text" };
 import { CalculatorStore } from "../src/calculator/calculator.store";
 import { NoteStore } from "../src/notes/notes.store";
 import { SessionRepository } from "../src/session/session.repository";
@@ -165,7 +167,8 @@ describe("Database record migration", () => {
     // 새로 만드는 저장소의 스키마는 v10 → v11 → v12 → v13 마이그레이션 조각을 순서대로 붙인 것과 같다(두 파일이 어긋나지 않게 한다).
     expect(v11Schema.replaceAll("\r\n", "\n")).toBe(`${v10Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${noteIndexSchema.replaceAll("\r\n", "\n")}`);
     expect(v12Schema.replaceAll("\r\n", "\n")).toBe(`${v11Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${blueprintsSchema.replaceAll("\r\n", "\n")}`);
-    expect(latestSchema.replaceAll("\r\n", "\n")).toBe(`${v12Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${inboxSchema.replaceAll("\r\n", "\n")}`);
+    expect(v13Schema.replaceAll("\r\n", "\n")).toBe(`${v12Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${inboxSchema.replaceAll("\r\n", "\n")}`);
+    expect(latestSchema.replaceAll("\r\n", "\n")).toBe(`${v13Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${noteFilesSchema.replaceAll("\r\n", "\n")}`);
     const db = new Database(path.join(dir, "relay.db"));
     db.exec(v10Schema);
     db.exec("PRAGMA user_version = 10");
@@ -178,7 +181,7 @@ describe("Database record migration", () => {
     const writer = openDatabase(loadConfig(dir));
     try {
       expect(writer.query("PRAGMA user_version").get()).toEqual({ user_version: DB_VERSION });
-      expect(writer.query("SELECT * FROM notes").all()).toEqual(before);
+      expect(writer.query("SELECT * FROM notes").all()).toEqual(before.map((row) => ({ ...(row as object), file: null })));
       expect(schemaOf(writer)).toEqual(schemaOf(fresh));
       expect(writer.query("SELECT key, value FROM note_index_meta ORDER BY key").all()).toEqual([{ key: "docs", value: 0 }, { key: "index", value: 0 }]);
       writer.query("INSERT INTO embedding_models (model_key, name, dimensions, prompt, chunk_version, floor, active, created_at) VALUES ('m', 'm', 4, 'plain', 1, 0, 1, 1)").run();
@@ -234,7 +237,7 @@ describe("Database record migration", () => {
     const writer = openDatabase(loadConfig(dir));
     try {
       expect(writer.query("PRAGMA user_version").get()).toEqual({ user_version: DB_VERSION });
-      expect(writer.query("SELECT * FROM notes").all()).toEqual(before);
+      expect(writer.query("SELECT * FROM notes").all()).toEqual(before.map((row) => ({ ...(row as object), file: null })));
       expect(schemaOf(writer)).toEqual(schemaOf(fresh));
       const notes = new NoteStore(writer);
       const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
@@ -256,7 +259,7 @@ describe("Database record migration", () => {
     const writer = openDatabase(loadConfig(dir));
     try {
       expect(writer.query("PRAGMA user_version").get()).toEqual({ user_version: DB_VERSION });
-      expect(writer.query("SELECT * FROM notes ORDER BY id").all()).toEqual(before.map((row) => ({ ...row, position: null })));
+      expect(writer.query("SELECT * FROM notes ORDER BY id").all()).toEqual(before.map((row) => ({ ...row, position: null, file: null })));
       expect(writer.query("SELECT count(*) AS n FROM calculations").get()).toEqual({ n: 1 });
       const notes = new NoteStore(writer);
       notes.apply({ upserts: [{ id: "n", kind: "note", parentId: "f", title: "메모", body: "본문", position: 0, createdAt: 2, updatedAt: 2 }], deletes: [] });
@@ -279,7 +282,7 @@ describe("Database record migration", () => {
     try {
       expect(writer.query("PRAGMA user_version").get()).toEqual({ user_version: DB_VERSION });
       expect({ sessions: writer.query("SELECT * FROM sessions").all(), notes: writer.query("SELECT * FROM notes").all() })
-        .toEqual({ ...before, notes: before.notes.map((row) => ({ ...(row as object), position: null })) });
+        .toEqual({ ...before, notes: before.notes.map((row) => ({ ...(row as object), position: null, file: null })) });
       const calculator = new CalculatorStore(writer);
       expect(calculator.list()).toEqual({ schemaVersion: 1, items: [] });
       calculator.apply({ action: "add", item: { id: "c1", expression: "1 + 1", result: "2", createdAt: 5 } });

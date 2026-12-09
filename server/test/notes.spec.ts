@@ -121,3 +121,60 @@ describe("원격 메모 그림 API", () => {
     expect((await notes.image(t.userId, used.id))?.type).toBe("image/png");
   });
 });
+
+describe("원격 메모 파일 API", () => {
+  let t: TestApp;
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const PDF = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n", "latin1");
+  const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+  beforeEach(async () => { t = await testApp(); });
+  afterEach(async () => { await t.close(); });
+
+  test("받는 형식과 한도를 알리고, PDF를 내용의 sha256으로 한 번만 저장해 격리 헤더로 돌려준다", async () => {
+    expect((await t.get("/api/v1/notes/files").expect(200)).body).toEqual({ schemaVersion: 1, maxBytes: 20 * 1024 * 1024, maxTextChars: 200_000,
+      types: ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "application/pdf"] });
+    const saved = (await t.post("/api/v1/notes/files", { data: PDF.toString("base64") }).expect(200)).body;
+    expect(saved).toEqual({ schemaVersion: 1, id: sha(PDF), type: "application/pdf", size: PDF.length, url: `/api/v1/notes/files/${sha(PDF)}` });
+    expect((await t.post("/api/v1/notes/files", { data: PDF.toString("base64") }).expect(200)).body).toEqual(saved);
+    const read = await t.get(saved.url).buffer(true).parse((response, done) => {
+      const chunks: Buffer[] = []; response.on("data", (chunk: Buffer) => chunks.push(chunk)); response.on("end", () => done(null, Buffer.concat(chunks)));
+    }).expect(200);
+    expect(read.headers["content-type"]).toContain("application/pdf");
+    expect(read.headers["content-security-policy"]).toBe("default-src 'none'; sandbox");
+    expect((read.body as Buffer).equals(PDF)).toBe(true);
+    await t.get(`/api/v1/notes/files/${"0".repeat(64)}`).expect(404);
+    expect((await t.get("/api/v1/notes/files/abc")).body.error.code).toBe("INVALID_ARGUMENT");
+    expect((await t.post("/api/v1/notes/files", { data: PNG.toString("base64") }).expect(200)).body.type).toBe("image/png");
+    expect((await t.post("/api/v1/notes/files", { data: Buffer.from("console.log(1)").toString("base64") })).body.error.code).toBe("UNSUPPORTED_MEDIA_TYPE");
+    expect((await t.post("/api/v1/notes/images", { data: PDF.toString("base64") })).body.error.code).toBe("UNSUPPORTED_MEDIA_TYPE");
+  });
+
+  test("메모의 file을 저장·목록·내보내기·가져오기에서 지키고, 가리키는 내용은 정리하지 않는다", async () => {
+    const notes = t.app.get(NotesService);
+    const blob = await notes.saveFile(t.userId, PDF, 0);
+    const unused = await notes.saveFile(t.userId, PNG, 0);
+    const pdf = { format: "pdf", blob: blob.id, type: "application/pdf", size: PDF.length };
+    await t.post("/api/v1/notes", { upserts: [
+      { id: "code", kind: "note", parentId: null, title: "app.js", body: "console.log(1);\n", createdAt: 1, updatedAt: 1, file: { format: "text" } },
+      { id: "doc", kind: "note", parentId: null, title: "설계.pdf", body: "", createdAt: 1, updatedAt: 1, file: pdf },
+      { id: "plain", kind: "note", parentId: null, title: "메모", body: "본문", createdAt: 1, updatedAt: 1 },
+    ], deletes: [] }).expect(200);
+    const items = (await t.get("/api/v1/notes").expect(200)).body.items as Array<{ id: string; file?: unknown }>;
+    const by = (id: string) => items.find((item) => item.id === id)!;
+    expect(by("code").file).toEqual({ format: "text" });
+    expect(by("doc").file).toEqual(pdf);
+    expect("file" in by("plain")).toBe(false);
+    expect((await t.post("/api/v1/notes", { upserts: [{ id: "bad", kind: "note", parentId: null, title: "", body: "", file: { format: "zip" } }], deletes: [] })).body.error.code).toBe("INVALID_ARGUMENT");
+    const file = JSON.parse((await t.get("/api/v1/notes/export").expect(200)).text);
+    expect(file.images).toEqual([{ id: blob.id, type: "application/pdf", data: PDF.toString("base64") }]);
+    const other = await testApp();
+    try {
+      expect((await other.post("/api/v1/notes/import", file).expect(200)).body).toMatchObject({ added: 3 });
+      await other.get(blob.url).expect(200);
+      expect((await other.post("/api/v1/notes/import", file).expect(200)).body).toMatchObject({ added: 0, kept: 3 });
+    } finally { await other.close(); }
+    expect(await notes.pruneImages(IMAGE_GRACE_MS + 1)).toBe(1);
+    expect(await notes.image(t.userId, unused.id)).toBeNull();
+    expect((await notes.image(t.userId, blob.id))?.type).toBe("application/pdf");
+  });
+});

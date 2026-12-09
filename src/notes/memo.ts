@@ -1,4 +1,4 @@
-import { labelOf, plainLine, type NoteItem } from "@relay/core";
+import { labelOf, noteFileUrl, plainLine, type NoteFile, type NoteItem } from "@relay/core";
 import { RelayError } from "../errors";
 
 // `relay memo`가 AI 에이전트에게 메모를 보여 주는 방법. 저장소에서 받은 목록 하나로 트리·찾기·검색을 모두 한다.
@@ -7,8 +7,8 @@ import { RelayError } from "../errors";
 type Note = Extract<NoteItem, { kind: "note" }>;
 /** 메모가 놓인 폴더 경로(최상위부터). */
 export type MemoPath = Array<{ id: string; name: string }>;
-/** 목록의 한 줄. 본문은 담지 않는다. notes는 폴더 아래(하위 폴더 포함) 메모 수다. */
-export type MemoRow = { id: string; kind: NoteItem["kind"]; parentId: string | null; label: string; path: MemoPath; depth: number; updatedAt: number; notes?: number };
+/** 목록의 한 줄. 본문은 담지 않는다. notes는 폴더 아래(하위 폴더 포함) 메모 수다. file은 올린 파일 메모의 형식(text·image·pdf)이다. */
+export type MemoRow = { id: string; kind: NoteItem["kind"]; parentId: string | null; label: string; path: MemoPath; depth: number; updatedAt: number; notes?: number; file?: NoteFile["format"] };
 export type MemoList = { schemaVersion: 1; revision: number; api: string; folder: { id: string; name: string; path: MemoPath } | null; notes: number; folders: number; items: MemoRow[] };
 /** 찾은 항목. item은 메모 API와 같은 모양이라 고친 뒤 그대로 upserts에 넣는다. 폴더는 그 아래 항목을 트리 순서로 함께 담는다. */
 export type MemoEntry = { item: NoteItem; path: MemoPath; depth: number };
@@ -107,7 +107,7 @@ export class MemoIndex {
     const rows = this.walk(folder?.id ?? null);
     const items = rows.map(({ item, depth }): MemoRow => ({
       id: item.id, kind: item.kind, parentId: item.parentId, label: labelOf(item), path: this.path(item.parentId), depth, updatedAt: item.updatedAt,
-      ...(item.kind === "folder" ? { notes: this.noteCount(item.id) } : {}),
+      ...(item.kind === "folder" ? { notes: this.noteCount(item.id) } : item.file ? { file: item.file.format } : {}),
     }));
     return {
       schemaVersion: 1, revision: this.revision, api: this.api,
@@ -166,25 +166,32 @@ export const memoTime = (time: number) => {
 };
 const where = (path: MemoPath) => (path.length ? path.map((folder) => folder.name).join(" › ") : "최상위");
 const kindName = (kind: NoteItem["kind"]) => (kind === "folder" ? "폴더" : "메모");
+const FORMAT_NAMES: Record<NoteFile["format"], string> = { text: "글 파일", image: "그림", pdf: "PDF" };
+const sizeText = (bytes: number) => (bytes < 1024 ? `${bytes}B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)}KB` : `${(bytes / 1024 / 1024).toFixed(1)}MB`);
 
 export function listText(list: MemoList): string {
   const scope = list.folder ? `폴더 ‘${list.folder.name}’ (${where([...list.folder.path, { id: list.folder.id, name: list.folder.name }])})` : "Relay 메모";
   const head = `${scope} · 메모 ${list.notes}개${list.folders ? ` · 폴더 ${list.folders}개` : ""}`;
   if (!list.items.length) return `${head}\n${list.folder ? "이 폴더는 비어 있습니다." : "메모가 없습니다."}`;
-  const rows = list.items.map((row) => `${"  ".repeat(row.depth)}- ${row.kind === "folder" ? `[폴더] ${row.label} (메모 ${row.notes ?? 0}개)` : `${row.label} · ${memoTime(row.updatedAt)}`} · ID: ${row.id}`);
+  const rows = list.items.map((row) => `${"  ".repeat(row.depth)}- ${row.kind === "folder" ? `[폴더] ${row.label} (메모 ${row.notes ?? 0}개)` : `${row.file ? `[${FORMAT_NAMES[row.file]}] ` : ""}${row.label} · ${memoTime(row.updatedAt)}`} · ID: ${row.id}`);
   return [head, "", ...rows, "", "메모 읽기: relay memo --find <ID>"].join("\n");
 }
 
-function noteBlock(note: Note, path: MemoPath, level: number): string[] {
+/** 메모 하나. 올린 파일이면 형식을 밝히고, 그림·PDF는 본문 대신 내용을 받을 주소를 적는다(내용은 읽기 전용이다). */
+function noteBlock(note: Note, path: MemoPath, level: number, api: string): string[] {
   const title = labelOf(note);
-  return [`${"#".repeat(level)} ${title}`, "", `- 메모 ID: ${note.id}`, `- 위치: ${where(path)}`, `- 수정: ${memoTime(note.updatedAt)}`, "",
-    note.body.replace(/\s+$/, "") || "(본문 없음)"];
+  const { file } = note;
+  const head = [`${"#".repeat(level)} ${title}`, "", `- 메모 ID: ${note.id}`, `- 위치: ${where(path)}`, `- 수정: ${memoTime(note.updatedAt)}`];
+  if (!file) return [...head, "", note.body.replace(/\s+$/, "") || "(본문 없음)"];
+  if (file.format === "text") return [...head, "- 형식: 글 파일(소스 코드). 본문이 파일 내용 그대로다.", "", note.body.replace(/\s+$/, "") || "(빈 파일)"];
+  return [...head, `- 형식: ${FORMAT_NAMES[file.format]} (${file.type}, ${sizeText(file.size)}) · 읽기 전용`, "",
+    `(본문이 없는 파일입니다. 내용 받기: GET ${api}${noteFileUrl(file.blob)})`];
 }
 
 export function findText(found: MemoFound): string {
   const { item } = found;
   // 제목이 없는 메모는 이름을 본문 첫 줄에서 빌리므로, 제목 줄을 따로 붙이면 같은 줄이 두 번 보인다.
-  if (item.kind === "note") return `${noteBlock(item, found.path, 1).slice(item.title.trim() ? 0 : 2).join("\n")}\n`;
+  if (item.kind === "note") return `${noteBlock(item, found.path, 1, found.api).slice(item.title.trim() ? 0 : 2).join("\n")}\n`;
   const entries = found.items ?? [];
   const notes = entries.filter((entry): entry is MemoEntry & { item: Note } => entry.item.kind === "note");
   const folders = entries.length - notes.length;
@@ -192,7 +199,7 @@ export function findText(found: MemoFound): string {
     `- 담긴 것: 메모 ${notes.length}개${folders ? ` · 하위 폴더 ${folders}개` : ""}`];
   if (!entries.length) return `${[...lines, "", "이 폴더는 비어 있습니다."].join("\n")}\n`;
   lines.push("", "## 목록", "", ...entries.map((entry) => `${"  ".repeat(entry.depth)}- ${entry.item.kind === "folder" ? `[폴더] ${labelOf(entry.item)}` : labelOf(entry.item)} · ID: ${entry.item.id}`));
-  for (const entry of notes) lines.push("", "---", "", ...noteBlock(entry.item, entry.path, 2));
+  for (const entry of notes) lines.push("", "---", "", ...noteBlock(entry.item, entry.path, 2, found.api));
   return `${lines.join("\n")}\n`;
 }
 

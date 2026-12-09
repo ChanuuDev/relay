@@ -474,6 +474,99 @@ describe("Note images API: pictures pasted into notes", () => {
   });
 });
 
+describe("Note files API: source code, pictures and PDFs uploaded as notes", () => {
+  let f: ReturnType<typeof fixture>;
+  let store: NoteStore;
+  let send: (url: string, init?: RequestInit) => Promise<Response>;
+  const origin = "http://127.0.0.1:7474";
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const PDF = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n", "latin1");
+  const sha = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+  const connect = (target: ReturnType<typeof fixture>, notes: NoteStore) => {
+    const handle = handler(target.service, target.config, { notes });
+    return async (url: string, init: RequestInit = {}) => handle(new Request(`http://127.0.0.1:7474${url}`, { ...init, headers: { host: "127.0.0.1:7474", ...init.headers } }));
+  };
+  const write = (url: string, body: unknown, to = send) => to(url, {
+    method: "POST", body: JSON.stringify(body), headers: { origin, "content-type": "application/json", "sec-fetch-site": "same-origin" },
+  });
+  const note = (id: string, extra: Record<string, unknown> = {}) => ({ id, kind: "note", parentId: null, title: id, body: "", position: null, createdAt: 1, updatedAt: 1, ...extra });
+  beforeEach(() => { f = fixture(); store = new NoteStore(f.db); send = connect(f, store); });
+  afterEach(() => f.close());
+
+  test("tells the screen what it takes, stores a PDF once under its sha256 and serves it isolated", async () => {
+    const info = await (await send("/api/v1/notes/files")).json();
+    expect(info).toEqual({ schemaVersion: 1, maxBytes: 20 * 1024 * 1024, maxTextChars: 200_000, types: ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "application/pdf"] });
+    expect((await send("/api/v1/notes/files?x=1")).status).toBe(400);
+    const first = await write("/api/v1/notes/files", { data: PDF.toString("base64") });
+    expect(first.status).toBe(200);
+    const blob = await first.json() as { schemaVersion: number; id: string; type: string; size: number; url: string };
+    expect(blob).toEqual({ schemaVersion: 1, id: sha(PDF), type: "application/pdf", size: PDF.length, url: `/api/v1/notes/files/${sha(PDF)}` });
+    expect(await (await write("/api/v1/notes/files", { data: PDF.toString("base64") })).json()).toEqual(blob);
+    expect(f.db.query("SELECT count(*) AS n FROM note_images").get()).toEqual({ n: 1 });
+    const read = await send(blob.url, { headers: { "sec-fetch-site": "same-origin" } });
+    expect(read.status).toBe(200);
+    expect(read.headers.get("content-type")).toBe("application/pdf");
+    expect(read.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
+    expect(read.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
+    expect(Buffer.from(await read.arrayBuffer()).equals(PDF)).toBe(true);
+    expect((await send(blob.url, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    expect((await send(`/api/v1/notes/files/${"0".repeat(64)}`)).status).toBe(404);
+    // 그림도 받고, 그 밖의 내용(글·실행 파일)은 받지 않는다. 본문 그림 경로는 PDF를 받지 않는다.
+    expect((await (await write("/api/v1/notes/files", { data: PNG.toString("base64") })).json()).type).toBe("image/png");
+    expect((await write("/api/v1/notes/files", { data: Buffer.from("console.log(1)").toString("base64") })).status).toBe(415);
+    expect((await write("/api/v1/notes/files", { data: Buffer.from("MZ\u0090\u0000").toString("base64") })).status).toBe(415);
+    expect((await write("/api/v1/notes/images", { data: PDF.toString("base64") })).status).toBe(415);
+    expect((await write("/api/v1/notes/files", { data: PDF.toString("base64"), name: "a.pdf" })).status).toBe(400);
+    expect((await write("/api/v1/notes/files", { data: "" })).status).toBe(400);
+    const cross = await send("/api/v1/notes/files", { method: "POST", body: JSON.stringify({ data: PDF.toString("base64") }), headers: { origin: "http://evil.example", "content-type": "application/json" } });
+    expect(cross.status).toBe(403);
+  });
+
+  test("keeps the file of a note through save and list, and leaves Markdown notes without one", async () => {
+    const pdf = { format: "pdf", blob: sha(PDF), type: "application/pdf", size: PDF.length };
+    const saved = await write("/api/v1/notes", { upserts: [
+      note("code", { title: "app.js", body: "console.log(1);\n", file: { format: "text", extra: "버림" } }),
+      note("doc", { title: "설계.pdf", file: pdf }), note("plain", { body: "# 메모", file: null }),
+    ], deletes: [] });
+    expect(saved.status).toBe(200);
+    const items = (await (await send("/api/v1/notes")).json()).items as Array<Record<string, unknown>>;
+    const by = (id: string) => items.find((item) => item.id === id)!;
+    expect(by("code").file).toEqual({ format: "text" });
+    expect(by("code").body).toBe("console.log(1);\n");
+    expect(by("doc").file).toEqual(pdf);
+    expect("file" in by("plain")).toBe(false);
+    // file을 빼고 다시 저장하면 Markdown 메모가 된다(받은 항목을 그대로 돌려보내야 남는다).
+    await write("/api/v1/notes", { upserts: [note("code", { title: "app.js", body: "console.log(2);\n" })], deletes: [] });
+    expect("file" in (await (await send("/api/v1/notes")).json()).items.find((item: { id: string }) => item.id === "code")).toBe(false);
+    for (const file of [{ format: "zip" }, { format: "pdf" }, { format: "pdf", blob: "short", type: "application/pdf", size: 1 }, { format: "image", blob: sha(PDF), type: "application/pdf", size: 1 },
+      { format: "pdf", blob: sha(PDF), type: "application/pdf", size: -1 }, "text", []]) {
+      expect((await write("/api/v1/notes", { upserts: [note("bad", { file })], deletes: [] })).status, JSON.stringify(file)).toBe(400);
+    }
+  });
+
+  test("exports and imports the content file notes point at, and prunes it only once no note does", async () => {
+    const blob = store.saveFile(PDF, 0);
+    const unused = store.saveFile(PNG, 0);
+    store.apply({ upserts: [{ id: "doc", kind: "note", parentId: null, title: "설계.pdf", body: "", position: null, createdAt: 1, updatedAt: 1, file: { format: "pdf", blob: blob.id, type: blob.type, size: blob.size } }], deletes: [] });
+    const file = await (await send("/api/v1/notes/export")).json() as { items: unknown[]; images: unknown[] };
+    expect(file.images).toEqual([{ id: blob.id, type: "application/pdf", data: PDF.toString("base64") }]);
+    const other = fixture();
+    try {
+      const to = connect(other, new NoteStore(other.db));
+      expect(await (await write("/api/v1/notes/import", file, to)).json()).toMatchObject({ added: 1, updated: 0, kept: 0 });
+      expect(Buffer.from(await (await to(blob.url)).arrayBuffer()).equals(PDF)).toBe(true);
+      expect((await (await to("/api/v1/notes")).json()).items[0].file.blob).toBe(blob.id);
+      // 같은 파일을 다시 가져오면 그대로 둔다.
+      expect(await (await write("/api/v1/notes/import", file, to)).json()).toMatchObject({ added: 0, updated: 0, kept: 1 });
+    } finally { other.close(); }
+    expect(store.pruneImages(IMAGE_GRACE_MS + 1)).toBe(1);
+    expect(store.image(unused.id)).toBeNull();
+    expect(store.image(blob.id)?.type).toBe("application/pdf");
+    store.apply({ upserts: [], deletes: ["doc"] });
+    expect(store.pruneImages(IMAGE_GRACE_MS + 1)).toBe(1);
+  });
+});
+
 describe("Session actions API: tidying records from the list", () => {
   let f: ReturnType<typeof fixture>;
   let send: (url: string, init?: RequestInit) => Promise<Response>;

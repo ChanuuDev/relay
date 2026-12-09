@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { and, asc, eq, inArray, isNotNull, lt, notInArray, sql } from "drizzle-orm";
-import { EXPORT_FORMAT, checkImage, imageIdsIn, mergeDecision, noteImageUrl, type NoteApplied, type NoteBatch, type NoteExport, type NoteImage, type NoteImageExport,
-  type NoteImageType, type NoteImportResult, type NoteItem, type NoteList } from "@relay/core";
+import { EXPORT_FORMAT, checkImage, checkNoteFile, fileBlobOf, imageIdsIn, mergeDecision, noteFileUrl, noteImageUrl, parseNoteFile, type NoteApplied, type NoteBatch, type NoteBlob,
+  type NoteBlobType, type NoteExport, type NoteFile, type NoteImage, type NoteImageExport, type NoteImportResult, type NoteItem, type NoteList } from "@relay/core";
 import { DB, lockUser, schema, type Db } from "../db/database.js";
 
 const { notes, notesMeta, noteImages } = schema;
@@ -10,10 +10,16 @@ const { notes, notesMeta, noteImages } = schema;
 export const IMAGE_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 type Row = typeof notes.$inferSelect;
+/** file 열을 읽는다. 모양이 틀린 값은 Markdown 메모로 본다. */
+function fileOf(raw: unknown): NoteFile | null {
+  if (!raw) return null;
+  try { return parseNoteFile(raw, "file"); } catch { return null; }
+}
 
 const toItem = (row: Row): NoteItem => (row.kind === "folder"
   ? { id: row.id, kind: "folder", parentId: row.parentId, name: row.name, position: row.position, createdAt: row.createdAt, updatedAt: row.updatedAt }
-  : { id: row.id, kind: "note", parentId: row.parentId, title: row.title, body: row.body, position: row.position, createdAt: row.createdAt, updatedAt: row.updatedAt });
+  : { id: row.id, kind: "note", parentId: row.parentId, title: row.title, body: row.body, position: row.position, createdAt: row.createdAt, updatedAt: row.updatedAt,
+    ...(fileOf(row.file) ? { file: fileOf(row.file)! } : {}) });
 
 /** 사용자별 메모 저장소. 묶음마다 revision을 하나 올려, 화면은 그 값만 보고 다시 읽을지 정한다. */
 @Injectable()
@@ -57,12 +63,12 @@ export class NotesService {
   /** 다른 환경으로 옮길 파일. 메모가 가리키는 그림을 base64로 담는다(그림이 없으면 images 키를 넣지 않는다). */
   async exportAll(userId: string, now = new Date()): Promise<NoteExport> {
     const { items } = await this.list(userId);
-    const ids = [...new Set(items.flatMap((item) => (item.kind === "note" ? imageIdsIn(item.body) : [])))];
+    const ids = [...new Set(items.flatMap((item) => (item.kind === "note" ? [...imageIdsIn(item.body), ...(fileBlobOf(item) ? [fileBlobOf(item)!] : [])] : [])))];
     const images: NoteImageExport[] = [];
     for (let offset = 0; offset < ids.length; offset += 100) {
       const rows = await this.db.select({ id: noteImages.id, type: noteImages.type, data: noteImages.data }).from(noteImages)
         .where(and(eq(noteImages.userId, userId), inArray(noteImages.id, ids.slice(offset, offset + 100))));
-      for (const row of rows) images.push({ id: row.id, type: row.type as NoteImageType, data: Buffer.from(row.data).toString("base64") });
+      for (const row of rows) images.push({ id: row.id, type: row.type as NoteBlobType, data: Buffer.from(row.data).toString("base64") });
     }
     return { format: EXPORT_FORMAT, schemaVersion: 1, exportedAt: now.toISOString(), items, ...(images.length ? { images } : {}) };
   }
@@ -75,10 +81,19 @@ export class NotesService {
     return { schemaVersion: 1, id, type, size: bytes.length, url: noteImageUrl(id) };
   }
 
-  async image(userId: string, id: string): Promise<{ type: NoteImageType; data: Uint8Array } | null> {
+  /** 올린 파일(그림·PDF)의 내용을 저장한다. 본문 그림과 같은 저장소를 쓰므로 같은 내용은 한 번만 남는다. */
+  async saveFile(userId: string, bytes: Uint8Array, now = Date.now()): Promise<NoteBlob> {
+    const type = checkNoteFile(bytes);
+    const id = sha256(bytes);
+    await this.db.insert(noteImages).values({ userId, id, type, size: bytes.length, data: bytes, createdAt: now }).onConflictDoNothing();
+    return { schemaVersion: 1, id, type, size: bytes.length, url: noteFileUrl(id) };
+  }
+
+  /** 그림이나 올린 파일의 내용. */
+  async image(userId: string, id: string): Promise<{ type: NoteBlobType; data: Uint8Array } | null> {
     const [row] = await this.db.select({ type: noteImages.type, data: noteImages.data }).from(noteImages)
       .where(and(eq(noteImages.userId, userId), eq(noteImages.id, id))).limit(1);
-    return row ? { type: row.type as NoteImageType, data: row.data } : null;
+    return row ? { type: row.type as NoteBlobType, data: row.data } : null;
   }
 
   /** 어느 메모도 가리키지 않은 채 IMAGE_GRACE_MS가 지난 그림을 지운다. 지운 수를 돌려준다. */
@@ -89,6 +104,11 @@ export class NotesService {
       const used = new Set((await this.db.select({ body: notes.body }).from(notes)
         .where(and(eq(notes.userId, userId), eq(notes.kind, "note"), sql`strpos(${notes.body}, ${"/api/v1/notes/images/"}) > 0`)))
         .flatMap((row) => imageIdsIn(row.body)));
+      // 파일 메모가 가리키는 내용도 쓰는 것이다.
+      for (const row of await this.db.select({ file: notes.file }).from(notes).where(and(eq(notes.userId, userId), isNotNull(notes.file)))) {
+        const kept = fileOf(row.file);
+        if (kept && kept.format !== "text") used.add(kept.blob);
+      }
       const unused = old.filter((row) => row.userId === userId && !used.has(row.id)).map((row) => row.id);
       for (let offset = 0; offset < unused.length; offset += 100) {
         const deleted = await this.db.delete(noteImages).where(and(eq(noteImages.userId, userId), inArray(noteImages.id, unused.slice(offset, offset + 100))))
@@ -103,8 +123,8 @@ export class NotesService {
   private async mergeImages(userId: string, images: Array<{ id: string; data: string }>, tx: Db, now = Date.now()) {
     for (const image of images) {
       const bytes = Buffer.from(image.data, "base64");
-      let type: NoteImageType;
-      try { type = checkImage(bytes); } catch { continue; }
+      let type: NoteBlobType;
+      try { type = checkNoteFile(bytes); } catch { continue; }
       if (sha256(bytes) !== image.id) continue;
       await tx.insert(noteImages).values({ userId, id: image.id, type, size: bytes.length, data: bytes, createdAt: now }).onConflictDoNothing();
     }
@@ -141,9 +161,9 @@ export class NotesService {
     for (const item of items) {
       const values = { id: item.id, userId, kind: item.kind, parentId: item.parentId, name: item.kind === "folder" ? item.name : "",
         title: item.kind === "note" ? item.title : "", body: item.kind === "note" ? item.body : "", position: item.position,
-        createdAt: item.createdAt, updatedAt: item.updatedAt, revision };
+        createdAt: item.createdAt, updatedAt: item.updatedAt, revision, file: item.kind === "note" ? item.file ?? null : null };
       await tx.insert(notes).values(values).onConflictDoUpdate({ target: notes.id,
-        set: { kind: values.kind, parentId: values.parentId, name: values.name, title: values.title, body: values.body, position: values.position, updatedAt: values.updatedAt, revision },
+        set: { kind: values.kind, parentId: values.parentId, name: values.name, title: values.title, body: values.body, position: values.position, updatedAt: values.updatedAt, revision, file: values.file },
         setWhere: eq(notes.userId, userId) });
     }
   }

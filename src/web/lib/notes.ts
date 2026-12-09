@@ -1,11 +1,16 @@
 import { create } from "zustand";
-import { labelOf as coreLabel, memoReference, plainLine } from "@relay/core";
+import { labelOf as coreLabel, memoReference, parseNoteFile, plainLine, type NoteFile } from "@relay/core";
 
 /** 폴더와 메모는 parentId로 트리를 이룬다. null은 최상위다. 메모 본문(body)은 Markdown 원문이다.
  *  내용은 Relay 저장소(relay.db)에 두고 `/api/v1/notes`로 읽고 쓴다. 이 브라우저에는 펼친 폴더·고른 항목과 아직 보내지 못한 변경만 남는다. */
 /** position은 형제 사이에서 끌어 정한 순서(작을수록 위)다. null이면 순서를 정한 항목 뒤에 예전처럼 폴더 먼저·이름 순으로 놓인다. */
 export type Folder = { id: string; kind: "folder"; parentId: string | null; name: string; position: number | null; createdAt: number };
-export type Note = { id: string; kind: "note"; parentId: string | null; title: string; body: string; position: number | null; createdAt: number; updatedAt: number };
+/** file이 있으면 메모에 올린 파일이다(이름은 title). 글·소스 코드는 내용이 body에 있어 고칠 수 있고, 그림·PDF는 file.blob이 가리키는 내용을 읽기만 한다. */
+export type Note = { id: string; kind: "note"; parentId: string | null; title: string; body: string; position: number | null; createdAt: number; updatedAt: number; file?: NoteFile };
+export type { NoteFile };
+/** 메모의 형식: Markdown 메모, 글 파일, 그림, PDF. */
+export type NoteFormat = "markdown" | NoteFile["format"];
+export const formatOf = (note: Note): NoteFormat => note.file?.format ?? "markdown";
 export type Item = Folder | Note;
 export type Items = Record<string, Item>;
 /** 트리에 실제로 보이는 한 줄. depth는 0부터, index는 형제 사이 순서(0부터), size는 형제 수. */
@@ -29,6 +34,8 @@ export { memoReference, plainLine };
 export const labelOf: (item: Item) => string = coreLabel;
 /** 메모 카드의 미리 보기(서식 기호 없이). 제목을 본문 첫 줄에서 빌렸으면 그 다음 줄부터 보인다. */
 export function previewOf(note: Note) {
+  // 글 파일은 서식 기호를 걷지 않고 앞 몇 줄을 그대로 보인다. 그림·PDF는 글이 없다.
+  if (note.file) return note.file.format === "text" ? note.body.split("\n", 12).map((line) => line.trim()).filter(Boolean).join(" ").slice(0, 160) : "";
   const lines = note.body.split("\n").map(plainLine).filter(Boolean);
   return (note.title.trim() ? lines : lines.slice(1)).join(" ").slice(0, 160);
 }
@@ -39,8 +46,12 @@ export function markdownFile(note: Note) {
   return `${title ? `# ${title}\n\n` : ""}${body}\n`;
 }
 /** 파일 이름으로 쓸 수 없는 글자를 걷어 낸 이름. */
-export const fileNameOf = (note: Note) => `${labelOf(note).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "메모"}.md`;
-export const isEmptyNote = (item: Item | undefined): item is Note => item?.kind === "note" && !item.title.trim() && !item.body.trim();
+export const fileNameOf = (note: Note) => {
+  const name = labelOf(note).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim();
+  // 올린 파일은 제목이 곧 파일 이름(확장자 포함)이다.
+  return note.file ? name.slice(0, 200) || "파일" : `${name.slice(0, 80) || "메모"}.md`;
+};
+export const isEmptyNote = (item: Item | undefined): item is Note => item?.kind === "note" && !item.file && !item.title.trim() && !item.body.trim();
 
 /** 끌어 정한 순서(position)가 있는 항목이 그 순서대로 먼저 오고, 나머지는 폴더 먼저·이름 순(숫자는 크기 순)이다. 이름은 미리 구해 둔 것을 쓴다. */
 function sortItems(list: Item[]) {
@@ -178,7 +189,12 @@ function shape(raw: unknown): Item | null {
   const createdAt = num(value.createdAt, 0);
   const position = typeof value.position === "number" && Number.isFinite(value.position) ? value.position : null;
   if (value.kind === "folder") return { id: value.id, kind: "folder", parentId, name: str(value.name, MAX_TITLE).trim() || "새 폴더", position, createdAt };
-  if (value.kind === "note") return { id: value.id, kind: "note", parentId, title: str(value.title, MAX_TITLE), body: str(value.body, MAX_BODY), position, createdAt, updatedAt: num(value.updatedAt, createdAt) };
+  if (value.kind === "note") {
+    // 모양이 틀린 file은 버리고 Markdown 메모로 본다.
+    let file: NoteFile | null = null;
+    try { file = parseNoteFile(value.file, "file"); } catch { /* 모르는 형식 */ }
+    return { id: value.id, kind: "note", parentId, title: str(value.title, MAX_TITLE), body: str(value.body, MAX_BODY), position, createdAt, updatedAt: num(value.updatedAt, createdAt), ...(file ? { file } : {}) };
+  }
   return null;
 }
 
@@ -255,8 +271,8 @@ interface NotesState extends Saved {
   closeTabs: (ids: string[]) => void;
   /** 탭을 index 자리(자기를 뺀 목록 기준)로 옮긴다. */
   moveTab: (id: string, index: number) => void;
-  /** 새 메모를 parentId 폴더 맨 위에 만든다. init을 주면 그 제목·본문으로 시작한다(끌어 놓은 글 파일). */
-  createNote: (parentId: string | null, init?: { title: string; body: string }) => string;
+  /** 새 메모를 parentId 폴더 맨 위에 만든다. init을 주면 그 제목·본문으로 시작한다(끌어 놓은 글 파일). init.file이 있으면 올린 파일 메모다. */
+  createNote: (parentId: string | null, init?: { title: string; body: string; file?: NoteFile }) => string;
   createFolder: (parentId: string | null) => string;
   startRename: (id: string | null) => void;
   rename: (id: string, name: string) => void;
@@ -338,7 +354,7 @@ export const useNotes = create<NotesState>((set, get) => ({
       const items = leave(state.items, state.selected, id);
       const parent = parentId !== null && items[parentId]?.kind === "folder" ? parentId : null;
       // 새 메모는 그 폴더의 맨 위에 생긴다.
-      const next = { ...items, [id]: { id, kind: "note", parentId: parent, title: init?.title.slice(0, MAX_TITLE) ?? "", body: init?.body.slice(0, MAX_BODY) ?? "", position: topPosition(items, parent), createdAt: now, updatedAt: now } satisfies Note };
+      const next = { ...items, [id]: { id, kind: "note", parentId: parent, title: init?.title.slice(0, MAX_TITLE) ?? "", body: init?.body.slice(0, MAX_BODY) ?? "", position: topPosition(items, parent), createdAt: now, updatedAt: now, ...(init?.file ? { file: init.file } : {}) } satisfies Note };
       return { items: next, selected: id, renaming: null, tabs: withTab(state.tabs, next, id, state.selected), expanded: reveal(next, state.expanded, parent) };
     });
     return id;
@@ -542,7 +558,7 @@ export async function flush() {
 }
 
 const sameItem = (a: Item | undefined, b: Item) => Boolean(a) && a!.kind === b.kind && a!.parentId === b.parentId && a!.position === b.position && a!.createdAt === b.createdAt
-  && (a!.kind === "folder" ? a!.name === (b as Folder).name : a!.title === (b as Note).title && a!.body === (b as Note).body && a!.updatedAt === (b as Note).updatedAt);
+  && (a!.kind === "folder" ? a!.name === (b as Folder).name : a!.title === (b as Note).title && a!.body === (b as Note).body && a!.updatedAt === (b as Note).updatedAt && JSON.stringify((a as Note).file ?? null) === JSON.stringify((b as Note).file ?? null));
 
 /** 서버 목록을 반영한다. 보내지 못한 이 창의 변경(넣기·지우기)은 그대로 두고, 내용이 같은 항목은 이전 객체를 다시 쓴다. */
 function applyRemote(list: unknown[]) {
