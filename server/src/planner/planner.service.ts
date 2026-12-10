@@ -10,8 +10,8 @@ type TaskRow = typeof tasks.$inferSelect;
 type EventRow = typeof calendarEvents.$inferSelect;
 
 const toTask = (row: TaskRow): Task => ({ id: row.id, title: row.title, project: row.project, memo: row.memo, provider: row.provider as Task["provider"],
-  status: row.status as Task["status"], board: row.board, position: row.position, notes: row.notes, createdAt: row.createdAt, updatedAt: row.updatedAt,
-  completedAt: row.completedAt });
+  status: row.status as Task["status"], board: row.board, position: row.position, notes: row.notes, design: row.design, blueprint: row.blueprint, log: row.log,
+  createdAt: row.createdAt, updatedAt: row.updatedAt, completedAt: row.completedAt });
 const toEvent = (row: EventRow): CalendarEvent => ({ id: row.id, title: row.title, allDay: row.allDay, start: row.startAt, end: row.endAt, memo: row.memo,
   color: row.color as CalendarEvent["color"], attachments: row.attachments, createdAt: row.createdAt, updatedAt: row.updatedAt });
 
@@ -109,10 +109,12 @@ export class PlannerService {
   private async writeTasks(userId: string, items: Task[], revision: number, tx: Db) {
     for (const task of items) {
       const values = { userId, id: task.id, title: task.title, project: task.project, memo: task.memo, provider: task.provider, status: task.status, board: task.board,
-        position: task.position, notes: task.notes, createdAt: task.createdAt, updatedAt: task.updatedAt, completedAt: task.completedAt, revision };
+        position: task.position, notes: task.notes, design: task.design, blueprint: task.blueprint, log: task.log,
+        createdAt: task.createdAt, updatedAt: task.updatedAt, completedAt: task.completedAt, revision };
       await tx.insert(tasks).values(values).onConflictDoUpdate({ target: [tasks.userId, tasks.id],
         set: { title: values.title, project: values.project, memo: values.memo, provider: values.provider, status: values.status, board: values.board,
-          position: values.position, notes: values.notes, updatedAt: values.updatedAt, completedAt: values.completedAt, revision } });
+          position: values.position, notes: values.notes, design: values.design, blueprint: values.blueprint, log: values.log,
+          updatedAt: values.updatedAt, completedAt: values.completedAt, revision } });
     }
   }
 }

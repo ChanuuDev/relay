@@ -19,7 +19,9 @@ import blueprintsSchema from "../src/db/migrations/012_blueprints.sql" with { ty
 import inboxSchema from "../src/db/migrations/013_inbox.sql" with { type: "text" };
 import v13Schema from "../src/db/migrations/013_init.sql" with { type: "text" };
 import noteFilesSchema from "../src/db/migrations/014_note_files.sql" with { type: "text" };
-import latestSchema from "../src/db/migrations/014_init.sql" with { type: "text" };
+import v14Schema from "../src/db/migrations/014_init.sql" with { type: "text" };
+import taskPlanSchema from "../src/db/migrations/015_task_plan.sql" with { type: "text" };
+import latestSchema from "../src/db/migrations/015_init.sql" with { type: "text" };
 import { CalculatorStore } from "../src/calculator/calculator.store";
 import { NoteStore } from "../src/notes/notes.store";
 import { SessionRepository } from "../src/session/session.repository";
@@ -168,7 +170,8 @@ describe("Database record migration", () => {
     expect(v11Schema.replaceAll("\r\n", "\n")).toBe(`${v10Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${noteIndexSchema.replaceAll("\r\n", "\n")}`);
     expect(v12Schema.replaceAll("\r\n", "\n")).toBe(`${v11Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${blueprintsSchema.replaceAll("\r\n", "\n")}`);
     expect(v13Schema.replaceAll("\r\n", "\n")).toBe(`${v12Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${inboxSchema.replaceAll("\r\n", "\n")}`);
-    expect(latestSchema.replaceAll("\r\n", "\n")).toBe(`${v13Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${noteFilesSchema.replaceAll("\r\n", "\n")}`);
+    expect(v14Schema.replaceAll("\r\n", "\n")).toBe(`${v13Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${noteFilesSchema.replaceAll("\r\n", "\n")}`);
+    expect(latestSchema.replaceAll("\r\n", "\n")).toBe(`${v14Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${taskPlanSchema.replaceAll("\r\n", "\n")}`);
     const db = new Database(path.join(dir, "relay.db"));
     db.exec(v10Schema);
     db.exec("PRAGMA user_version = 10");
@@ -213,7 +216,7 @@ describe("Database record migration", () => {
     const writer = openDatabase(loadConfig(dir));
     try {
       expect(writer.query("PRAGMA user_version").get()).toEqual({ user_version: DB_VERSION });
-      expect(writer.query("SELECT * FROM tasks").all()).toEqual(before);
+      expect(writer.query("SELECT * FROM tasks").all()).toEqual(before.map(row => ({ ...(row as object), design: null, blueprint: null, log_json: "[]" })));
       expect(schemaOf(writer)).toEqual(schemaOf(fresh));
       writer.query("INSERT INTO tasks (id, title, project, memo, provider, status, board, position, notes_json, created_at, updated_at, completed_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run("t2", "제미나이 작업", "relay", "", "google", "todo", 0, null, "[]", 2, 2, null, 2);

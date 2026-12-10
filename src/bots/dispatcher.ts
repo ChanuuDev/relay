@@ -1,4 +1,4 @@
-import { compileBlueprint, type Blueprint, type BotDelivery, type CompileSources, type NoteItem, type NoteList, type Session } from "@relay/core";
+import { compileBlueprint, deliveryWorkflow, type Blueprint, type BotDelivery, type CompileSources, type NoteItem, type NoteList, type Session } from "@relay/core";
 import type { Config } from "../config";
 import { RemoteClient } from "../remote/client";
 import { RemoteSessions } from "../remote/sessions";
@@ -74,8 +74,10 @@ export function startBotDispatcher(config: Config, registry: BotRegistry) {
             if (!delivery.blueprintId) throw new Error("블루프린트 ID가 없습니다.");
             const bp = await client.json<Blueprint>(`/api/v1/blueprints/${encodeURIComponent(delivery.blueprintId)}`);
             const sources = await loadRemoteSources();
+            const workflow = deliveryWorkflow(delivery.options);
             const compiled = compileBlueprint(bp, sources, {
               ...(delivery.deliveryStyle === "inline" ? { contentMode: "full" as const } : {}),
+              ...(workflow ? { workflow } : {}),
             });
             const receipt = await registry.deliver({
               deliveryId: delivery.id, blueprintId: bp.id, blueprintTitle: delivery.blueprintTitle || bp.title,

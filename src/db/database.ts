@@ -2,13 +2,14 @@ import { Database } from "bun:sqlite";
 import { chmodSync } from "node:fs";
 import { ensureDataDirectory, type Config } from "../config";
 import { RelayError, storageError } from "../errors";
-import schema from "./migrations/014_init.sql" with { type: "text" };
+import schema from "./migrations/015_init.sql" with { type: "text" };
 import noteIndex from "./migrations/011_note_index.sql" with { type: "text" };
 import blueprintsSchema from "./migrations/012_blueprints.sql" with { type: "text" };
 import inboxSchema from "./migrations/013_inbox.sql" with { type: "text" };
 import noteFilesSchema from "./migrations/014_note_files.sql" with { type: "text" };
+import taskPlanSchema from "./migrations/015_task_plan.sql" with { type: "text" };
 
-export const DB_VERSION = 14;
+export const DB_VERSION = 15;
 
 export function checkVersion(db: Database) {
   const v = (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
@@ -245,8 +246,13 @@ function migrateV13(db: Database) {
   db.exec(noteFilesSchema);
 }
 
+// v15 ties a task to its design note and blueprint and keeps what agents did on it. Existing tasks get no design and an empty log.
+function migrateV14(db: Database) {
+  db.exec(taskPlanSchema);
+}
+
 /** steps[n] takes a version n+1 store to version n+2. */
-const steps = [migrateV1, migrateV2, migrateV3, migrateV4, migrateV5, migrateV6, migrateV7, migrateV8, migrateV9, migrateV10, migrateV11, migrateV12, migrateV13];
+const steps = [migrateV1, migrateV2, migrateV3, migrateV4, migrateV5, migrateV6, migrateV7, migrateV8, migrateV9, migrateV10, migrateV11, migrateV12, migrateV13, migrateV14];
 
 function initializeOrMigrate(db: Database) {
   const current = version(db);

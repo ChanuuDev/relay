@@ -49,7 +49,7 @@ export async function serveBlueprintLocal(
   if (pathname === "/api/v1/blueprints/preview") {
     if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new RelayError("INVALID_ARGUMENT", "요청 본문이 객체여야 합니다.");
-    const req = body as { id?: unknown; slug?: unknown; title?: unknown; graph?: unknown; budget?: unknown; raw?: unknown; contentMode?: unknown };
+    const req = body as { id?: unknown; slug?: unknown; title?: unknown; project?: unknown; graph?: unknown; budget?: unknown; raw?: unknown; contentMode?: unknown; workflow?: unknown };
     const graph = parseBlueprintGraph(req.graph, "graph");
     const sources = await deps.loadSources();
     const compiled = compileBlueprint(
@@ -57,6 +57,7 @@ export async function serveBlueprintLocal(
         id: typeof req.id === "string" && req.id ? req.id : "preview",
         slug: typeof req.slug === "string" && req.slug ? req.slug : null,
         title: typeof req.title === "string" ? req.title : "미리보기",
+        ...(typeof req.project === "string" ? { project: req.project } : {}),
         graph,
       },
       sources,
@@ -64,6 +65,7 @@ export async function serveBlueprintLocal(
         ...(typeof req.budget === "number" ? { budget: req.budget } : {}),
         ...(req.raw === true ? { raw: true } : {}),
         ...(req.contentMode === "tree" || req.contentMode === "full" ? { contentMode: req.contentMode } : {}),
+        ...(req.workflow === "plan" || req.workflow === "direct" ? { workflow: req.workflow } : {}),
       },
     );
     return { status: 200, body: compiled };
@@ -83,7 +85,7 @@ export async function serveBlueprintLocal(
     }
     if (sub === "compile") {
       if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
-      const opts = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as { budget?: unknown; raw?: unknown; contentMode?: unknown };
+      const opts = (body && typeof body === "object" && !Array.isArray(body) ? body : {}) as { budget?: unknown; raw?: unknown; contentMode?: unknown; workflow?: unknown };
       const sources = await deps.loadSources();
       return {
         status: 200,
@@ -92,6 +94,7 @@ export async function serveBlueprintLocal(
           ...(typeof opts.budget === "number" ? { budget: opts.budget } : {}),
           ...(opts.raw === true ? { raw: true } : {}),
           ...(opts.contentMode === "tree" || opts.contentMode === "full" ? { contentMode: opts.contentMode } : {}),
+          ...(opts.workflow === "plan" || opts.workflow === "direct" ? { workflow: opts.workflow } : {}),
         }),
       };
     }
@@ -111,10 +114,11 @@ export async function serveBlueprintLocal(
         ...(input.budget !== undefined ? { budget: input.budget } : {}),
         ...(input.raw === true ? { raw: true } : {}),
         ...(deliveryStyle === "inline" ? { contentMode: "full" as const } : {}),
+        ...(input.workflow ? { workflow: input.workflow } : {}),
       });
       const subject = input.subject || blueprintLabel(bp);
       const deliveryId = `dlv_${crypto.randomUUID()}`;
-      const options = { ...(input.target.options ?? {}), ...(input.options ?? {}) };
+      const options = { ...(input.target.options ?? {}), ...(input.options ?? {}), ...(input.workflow ? { workflow: input.workflow } : {}) };
       let delivery = deps.store.createDelivery({
         id: deliveryId,
         blueprintId: bp.id,

@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "radix-ui";
 import { useQuery } from "@tanstack/react-query";
-import { Ban, Check, ClipboardCopy, FileText, Fingerprint, KanbanSquare, ListTodo, Paperclip, Plus, Search, Trash2, TriangleAlert, X } from "lucide-react";
-import { TASK_STATUSES } from "@relay/core";
+import { Ban, Check, ClipboardCopy, DraftingCompass, FileText, Fingerprint, KanbanSquare, ListTodo, Paperclip, Plus, Search, Trash2, TriangleAlert, Workflow, X } from "lucide-react";
+import { blueprintLabel, TASK_STATUSES } from "@relay/core";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { useNotes, labelOf as noteLabel, pathOf, type Note } from "../../lib/notes";
-import { agentLabel, noteTitle, openNote, openTask, PROVIDER_ORDER, providerIcon, TASK_AGENTS, TASK_STATUS_LABELS, taskLabel, taskPrompt, usePlanner,
-  type Task, type TaskProvider } from "../../lib/planner";
+import { agentLabel, bundleKey, bundlesOf, noteTitle, openBoard, openNote, openTask, PROVIDER_ORDER, providerIcon, TASK_AGENTS, TASK_LOG_LABELS, TASK_STATUS_LABELS, taskLabel, taskPrompt, usePlanner,
+  type Bundle, type Task, type TaskProvider } from "../../lib/planner";
+import { useBlueprints } from "../../lib/blueprint";
+import { useDesktop } from "../../lib/desktop-store";
 import { cn } from "../../lib/utils";
 
 const ALL_SELECT = "__all__";
@@ -108,6 +110,33 @@ export function useProjects() {
   }, [tasks, sessions.data]);
 }
 
+export type LabelledBundle = Bundle & { label: string };
+/** 업무 묶음 목록과 이름. 설계 메모 묶음은 메모 제목, 블루프린트 묶음은 설계도 제목으로 부른다. */
+export function useBundles(): LabelledBundle[] {
+  const tasks = usePlanner((state) => state.tasks);
+  const notes = useNotes((state) => state.items);
+  const blueprints = useBlueprints((state) => state.blueprints);
+  return useMemo(() => bundlesOf(Object.values(tasks)).map((bundle) => {
+    if (bundle.kind === "design") {
+      const note = notes[bundle.id];
+      return { ...bundle, label: note?.kind === "note" ? noteLabel(note) : "찾을 수 없는 설계 메모" };
+    }
+    const blueprint = blueprints[bundle.id];
+    return { ...bundle, label: blueprint ? blueprintLabel(blueprint) : "찾을 수 없는 블루프린트" };
+  }), [tasks, notes, blueprints]);
+}
+/** 묶음 고르기 목록의 한 줄: 종류 · 이름 · 완료 수 */
+export const bundleOption = (bundle: LabelledBundle) => ({ value: bundle.key, label: `${bundle.kind === "design" ? "설계" : "블루프린트"} · ${bundle.label} (${bundle.done}/${bundle.total})` });
+
+/** 블루프린트 앱에서 그 설계도를 연다. */
+export function openBlueprint(id: string) {
+  const store = useBlueprints.getState();
+  if (!store.blueprints[id]) return;
+  store.selectBlueprint(id);
+  store.setView("canvas");
+  useDesktop.getState().open("blueprint");
+}
+
 /** 고르기 창의 틀: 제목·검색·목록. 항목을 누르면 고르고, Esc·바깥 클릭은 닫기다. */
 function PickerDialog({ open, title, placeholder, onClose, children, query, setQuery }: {
   open: boolean; title: string; placeholder: string; onClose: () => void; children: ReactNode; query: string; setQuery: (value: string) => void;
@@ -131,7 +160,7 @@ function PickerDialog({ open, title, placeholder, onClose, children, query, setQ
 }
 
 /** Relay 메모 고르기. 이미 첨부한 메모는 체크로 보이고, 누르면 첨부를 더한다. */
-export function NotePicker({ open, attached, onPick, onClose }: { open: boolean; attached: string[]; onPick: (id: string) => void; onClose: () => void }) {
+export function NotePicker({ open, attached, onPick, onClose, title = "메모 첨부" }: { open: boolean; attached: string[]; onPick: (id: string) => void; onClose: () => void; title?: string }) {
   const items = useNotes((state) => state.items);
   const [query, setQuery] = useState("");
   useEffect(() => { if (open) setQuery(""); }, [open]);
@@ -141,7 +170,7 @@ export function NotePicker({ open, attached, onPick, onClose }: { open: boolean;
       .filter((note) => !words.length || words.every((word) => `${noteLabel(note)}\n${note.body}`.toLowerCase().includes(word)))
       .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 200);
   }, [items, query]);
-  return <PickerDialog open={open} title="메모 첨부" placeholder="메모 검색" onClose={onClose} query={query} setQuery={setQuery}>
+  return <PickerDialog open={open} title={title} placeholder="메모 검색" onClose={onClose} query={query} setQuery={setQuery}>
     {notes.length ? notes.map((note) => {
       const picked = attached.includes(note.id);
       const folder = pathOf(items, note.parentId).map((item) => item.name).join(" / ");
@@ -212,13 +241,50 @@ export function ProviderPicker({ value, onChange }: { value: TaskProvider | null
 }
 
 const dateTime = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+const logTime = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+const isProvider = (value: string | null): value is TaskProvider => value !== null && (PROVIDER_ORDER as string[]).includes(value);
+
+/** 블루프린트 하나를 가리키는 칩. 누르면 블루프린트 앱에서 열고, ×로 뺀다. */
+function BlueprintChip({ id, onRemove }: { id: string; onRemove?: () => void }) {
+  const blueprint = useBlueprints((state) => state.blueprints[id]);
+  const label = blueprint ? blueprintLabel(blueprint) : null;
+  return <span className="planner-chip" data-kind="blueprint" data-missing={label === null ? "" : undefined}>
+    <button type="button" className="planner-chip-open" disabled={label === null} title={label === null ? undefined : "블루프린트 앱에서 열기"} onClick={() => openBlueprint(id)}>
+      <Workflow aria-hidden="true" /><span>{label ?? "찾을 수 없는 블루프린트"}</span>
+    </button>
+    {onRemove && <button type="button" className="planner-chip-remove" aria-label={`${label ?? "블루프린트"} 빼기`} onClick={onRemove}><X aria-hidden="true" /></button>}
+  </span>;
+}
+
+/** 작업 기록: 에이전트가 relay task start·note·review·done으로 남긴 줄. 최근 것이 위에 온다. */
+function TaskLogList({ task }: { task: Task }) {
+  if (!task.log.length) return null;
+  return <div className="planner-section-block planner-section-log">
+    <span className="planner-section-label">작업 기록<span className="planner-count">{task.log.length}</span></span>
+    <ol className="planner-log" aria-label="작업 기록">
+      {[...task.log].reverse().map((entry, index) => <li key={`${entry.at}-${index}`} className="planner-log-item" data-kind={entry.kind}>
+        <span className="planner-log-kind">{TASK_LOG_LABELS[entry.kind]}</span>
+        <span className="planner-log-body">
+          {entry.text && <span className="planner-log-text">{entry.text}</span>}
+          <span className="planner-log-meta">
+            {isProvider(entry.provider) && <ProviderMark provider={entry.provider} size={13} />}
+            <time dateTime={new Date(entry.at).toISOString()}>{logTime.format(entry.at)}</time>
+            {entry.sessionId && <span className="planner-log-session" title={`세션 ${entry.sessionId}`}>세션 {entry.sessionId.slice(0, 8)}</span>}
+          </span>
+        </span>
+      </li>)}
+    </ol>
+  </div>;
+}
 
 /** Task 편집기. 고치면 바로 저장 대기열에 들어간다(0.3초 뒤 저장). Tasks 상세와 업무 보드의 편집 창이 같이 쓴다. */
 export function TaskForm({ task, copy, onDeleted, autoFocusTitle }: { task: Task; copy: (value: string) => void; onDeleted?: () => void; autoFocusTitle?: boolean }) {
   const update = usePlanner((state) => state.updateTask);
   const setStatus = usePlanner((state) => state.setTaskStatus);
   const projects = useProjects();
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<"note" | "design" | null>(null);
+  const bundles = useBundles();
+  const designBundle = task.design ? bundles.find((bundle) => bundle.key === bundleKey("design", task.design!)) : undefined;
   const titleRef = useRef<HTMLInputElement>(null);
   useEffect(() => { if (autoFocusTitle && !task.title) titleRef.current?.focus(); }, [task.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const done = task.status === "done";
@@ -247,6 +313,15 @@ export function TaskForm({ task, copy, onDeleted, autoFocusTitle }: { task: Task
         : done ? <span className="planner-board-state">완료한 Task는 인벤토리에 보이지 않습니다</span>
           : <><span className="planner-board-state">인벤토리에 있음</span>
             <Button type="button" size="xs" variant="secondary" onClick={() => usePlanner.getState().placeTask(task.id, task.status, null)}>보드에 올리기</Button></>}</dd>
+      <dt>설계 메모</dt>
+      <dd className="planner-board-field" data-field="design">{task.design
+        ? <><AttachmentChip kind="note" id={task.design} onRemove={() => update(task.id, { design: null })} />
+          {designBundle && <Button type="button" size="xs" variant="ghost" className="planner-bundle-link" title="이 설계에서 쪼갠 Task만 업무 보드에서 보기"
+            onClick={() => openBoard({ bundle: designBundle.key })}><KanbanSquare aria-hidden="true" />묶음 {designBundle.done}/{designBundle.total}</Button>}</>
+        : <><Button type="button" size="xs" variant="outline" className="planner-attach" onClick={() => setPicking("design")}><DraftingCompass aria-hidden="true" />설계 메모 고르기</Button>
+          <span className="planner-board-state">이 Task를 쪼갠 설계</span></>}</dd>
+      {task.blueprint && <><dt>블루프린트</dt>
+        <dd className="planner-board-field" data-field="blueprint"><BlueprintChip id={task.blueprint} onRemove={() => update(task.id, { blueprint: null })} /></dd></>}
     </dl>
     <div className="planner-section-card">
       <div className="planner-section-block">
@@ -258,9 +333,10 @@ export function TaskForm({ task, copy, onDeleted, autoFocusTitle }: { task: Task
         <span className="planner-section-label">첨부 메모</span>
         <div className="planner-attachments">
           {task.notes.map((id) => <AttachmentChip key={id} kind="note" id={id} onRemove={() => update(task.id, { notes: task.notes.filter((note) => note !== id) })} />)}
-          <Button type="button" size="xs" variant="outline" className="planner-attach" onClick={() => setPicking(true)}><Paperclip aria-hidden="true" />메모 첨부</Button>
+          <Button type="button" size="xs" variant="outline" className="planner-attach" onClick={() => setPicking("note")}><Paperclip aria-hidden="true" />메모 첨부</Button>
         </div>
       </div>
+      <TaskLogList task={task} />
     </div>
     <div className="planner-form-foot">
       <span className="planner-form-meta">만든 날 {dateTime.format(task.createdAt)}{task.completedAt ? ` · 완료 ${dateTime.format(task.completedAt)}` : ""}</span>
@@ -270,8 +346,10 @@ export function TaskForm({ task, copy, onDeleted, autoFocusTitle }: { task: Task
         <Button type="button" size="xs" variant="ghost" className="planner-danger" onClick={() => { usePlanner.getState().removeTask(task.id); onDeleted?.(); }}><Trash2 aria-hidden="true" />삭제</Button>
       </div>
     </div>
-    <NotePicker open={picking} attached={task.notes} onClose={() => setPicking(false)}
+    <NotePicker open={picking === "note"} attached={task.notes} onClose={() => setPicking(null)}
       onPick={(id) => { const current = usePlanner.getState().tasks[task.id]; if (current && !current.notes.includes(id)) update(task.id, { notes: [...current.notes, id] }); }} />
+    <NotePicker open={picking === "design"} title="설계 메모 고르기" attached={task.design ? [task.design] : []} onClose={() => setPicking(null)}
+      onPick={(id) => { update(task.id, { design: id }); setPicking(null); }} />
   </div>;
 }
 

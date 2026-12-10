@@ -3,7 +3,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { and, desc, eq, inArray, isNull, like, sql } from "drizzle-orm";
 import {
   blueprintLabel, botDeliveryMessage, compileBlueprint, maskSecretUrl, normalizeDeliveryId, parseBlueprintGraph, RelayError, resolveBlueprint, shortBlueprintRefs,
-  type Blueprint, type BlueprintApplied, type BlueprintBatch, type BlueprintGraph, type BlueprintList,
+  type Blueprint, type BlueprintApplied, type BlueprintBatch, type BlueprintGraph, type BlueprintList, type BlueprintWorkflow,
   type BotAdapterStatus, type BotDelivery, type BotDeliveryInput, type BotDeliveryReply, type BotDeliveryReportInput,
   type BotListResponse, type BotProfile, type BotProfileInput, type BotTarget, type CompileSources, type CompiledBlueprint,
   type DeliveryState, type DeliveryStyle, type InboxListResponse, type InboxMessage, type InboxMessageInput,
@@ -169,7 +169,7 @@ export class BlueprintsService {
     };
   }
 
-  async compile(userId: string, idOrSlug: string, opts: { budget?: number; raw?: boolean; contentMode?: "tree" | "full" } = {}): Promise<CompiledBlueprint> {
+  async compile(userId: string, idOrSlug: string, opts: { budget?: number; raw?: boolean; contentMode?: "tree" | "full"; workflow?: BlueprintWorkflow } = {}): Promise<CompiledBlueprint> {
     const { item, shortId } = await this.get(userId, idOrSlug);
     const sources = await this.loadSources(userId);
     return compileBlueprint(item, sources, {
@@ -177,18 +177,20 @@ export class BlueprintsService {
       ...(opts.budget !== undefined ? { budget: opts.budget } : {}),
       ...(opts.raw ? { raw: true } : {}),
       ...(opts.contentMode ? { contentMode: opts.contentMode } : {}),
+      ...(opts.workflow ? { workflow: opts.workflow } : {}),
     });
   }
 
-  async preview(userId: string, input: { id?: string; slug?: string | null; title?: string; graph: BlueprintGraph; budget?: number; raw?: boolean; contentMode?: "tree" | "full" }): Promise<CompiledBlueprint> {
+  async preview(userId: string, input: { id?: string; slug?: string | null; title?: string; project?: string; graph: BlueprintGraph; budget?: number; raw?: boolean; contentMode?: "tree" | "full"; workflow?: BlueprintWorkflow }): Promise<CompiledBlueprint> {
     const sources = await this.loadSources(userId);
     return compileBlueprint(
-      { id: input.id || "preview", slug: input.slug ?? null, title: input.title || "미리보기", graph: input.graph },
+      { id: input.id || "preview", slug: input.slug ?? null, title: input.title || "미리보기", ...(input.project ? { project: input.project } : {}), graph: input.graph },
       sources,
       {
         ...(input.budget !== undefined ? { budget: input.budget } : {}),
         ...(input.raw ? { raw: true } : {}),
         ...(input.contentMode ? { contentMode: input.contentMode } : {}),
+        ...(input.workflow ? { workflow: input.workflow } : {}),
       },
     );
   }
@@ -318,11 +320,13 @@ export class BlueprintsService {
       ...(input.budget !== undefined ? { budget: input.budget } : {}),
       ...(input.raw ? { raw: true } : {}),
       ...(deliveryStyle === "inline" ? { contentMode: "full" as const } : {}),
+      ...(input.workflow ? { workflow: input.workflow } : {}),
     });
     const subject = input.subject || blueprintLabel(bp);
     const now = Date.now();
     const id = `dlv_${randomUUID()}`;
-    const options = { ...(input.target.options ?? {}), ...(input.options ?? {}) };
+    // 작업 절차 덮어쓰기는 전달 기록에 남겨, 전달을 맡은 기기가 같은 설정으로 다시 컴파일하게 한다.
+    const options = { ...(input.target.options ?? {}), ...(input.options ?? {}), ...(input.workflow ? { workflow: input.workflow } : {}) };
     const deviceId = input.target.deviceId || (input.target.adapterId === "webhook" ? "server" : "local");
 
     await this.db.insert(blueprintDeliveries).values({

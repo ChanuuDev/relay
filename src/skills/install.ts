@@ -12,10 +12,12 @@ import embeddingSource from "../../skills/relay-embedding/SKILL.md" with { type:
 import embeddingOpenai from "../../skills/relay-embedding/agents/openai.yaml" with { type: "text" };
 import blueprintSource from "../../skills/relay-blueprint/SKILL.md" with { type: "text" };
 import blueprintOpenai from "../../skills/relay-blueprint/agents/openai.yaml" with { type: "text" };
+import taskSource from "../../skills/relay-task/SKILL.md" with { type: "text" };
+import taskOpenai from "../../skills/relay-task/agents/openai.yaml" with { type: "text" };
 
 export type SkillHost = "claude" | "grok" | "codex" | "gemini";
-/** 세션 기록(relay-session), 메모 읽기·쓰기(relay-memo), 메모 그래프에서 맥락 고르기(relay-graph), 메모 의미 검색의 색인 만들기(relay-embedding), 노드로 조립한 블루프린트 읽기·전달(relay-blueprint). 모두 같은 규칙으로 설치한다. */
-export const SKILL_NAMES = ["relay-session", "relay-memo", "relay-graph", "relay-embedding", "relay-blueprint"] as const;
+/** 세션 기록(relay-session), 메모 읽기·쓰기(relay-memo), 메모 그래프에서 맥락 고르기(relay-graph), 메모 의미 검색의 색인 만들기(relay-embedding), 노드로 조립한 블루프린트 읽기·전달(relay-blueprint), 설계 메모 → Task → 업무 보드 절차(relay-task). 모두 같은 규칙으로 설치한다. */
+export const SKILL_NAMES = ["relay-session", "relay-memo", "relay-graph", "relay-embedding", "relay-blueprint", "relay-task"] as const;
 export type SkillName = typeof SKILL_NAMES[number];
 export const SKILL_NAME: SkillName = "relay-session";
 
@@ -53,6 +55,8 @@ export const GRAPH_ARGUMENT_HINT = "argument-hint: <query|memo-id>";
 export const EMBEDDING_ARGUMENT_HINT = "argument-hint: [status|cards|run|setup|doctor|eval]";
 /** What a reader passes to relay-blueprint: a blueprint ID or slug, or a subcommand like list/bots/send. */
 export const BLUEPRINT_ARGUMENT_HINT = "argument-hint: <blueprint-id|slug|list|bots|send>";
+/** What a reader passes to relay-task: the Task ID the Tasks app copied, a design memo ID, or nothing to plan the work at hand. */
+export const TASK_ARGUMENT_HINT = "argument-hint: [task-id|design-memo-id|next]";
 
 // The skills ship inside the executable, so an installation never depends on a checkout or on a link to one.
 const SOURCES: Record<SkillName, { skill: string; openai: string; hint: string }> = {
@@ -61,6 +65,7 @@ const SOURCES: Record<SkillName, { skill: string; openai: string; hint: string }
   "relay-graph": { skill: graphSource as unknown as string, openai: graphOpenai as unknown as string, hint: GRAPH_ARGUMENT_HINT },
   "relay-embedding": { skill: embeddingSource as unknown as string, openai: embeddingOpenai as unknown as string, hint: EMBEDDING_ARGUMENT_HINT },
   "relay-blueprint": { skill: blueprintSource as unknown as string, openai: blueprintOpenai as unknown as string, hint: BLUEPRINT_ARGUMENT_HINT },
+  "relay-task": { skill: taskSource as unknown as string, openai: taskOpenai as unknown as string, hint: TASK_ARGUMENT_HINT },
 };
 
 /** Claude Code, Grok and Gemini read argument-hint from the frontmatter; Codex reads agents/openai.yaml instead. */

@@ -1,6 +1,6 @@
 interface:
   display_name: "Relay Blueprint"
-  short_description: "노드로 조립한 Relay 블루프린트 설계도를 컴파일해 읽고 봇 목록 조회·전달"
+  short_description: "노드로 조립한 Relay 블루프린트 설계도를 읽고 만들며 봇 목록 조회·전달"
   default_prompt: "$relay-blueprint로 지정한 Relay 블루프린트 설계도를 읽어 작업 맥락으로 삼아 주세요."
 policy:
   allow_implicit_invocation: true

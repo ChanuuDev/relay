@@ -29,6 +29,14 @@ export const DELIVERY_STYLE_LABELS: Record<DeliveryStyle, string> = {
   inline: "본문 전문 포함",
 };
 
+/** 받은 쪽이 일을 진행하는 절차. plan이면 설계 메모 → Task → 업무 보드 절차 문단을 설계도 끝에 붙인다. */
+export const BLUEPRINT_WORKFLOWS = ["plan", "direct"] as const;
+export type BlueprintWorkflow = (typeof BLUEPRINT_WORKFLOWS)[number];
+export const BLUEPRINT_WORKFLOW_LABELS: Record<BlueprintWorkflow, string> = {
+  plan: "설계 → Task → 업무 보드",
+  direct: "바로 작업",
+};
+
 export const CONTENT_MODES = ["tree", "full"] as const;
 export type ContentMode = (typeof CONTENT_MODES)[number];
 export const CONTENT_MODE_LABELS: Record<ContentMode, string> = {
@@ -191,7 +199,7 @@ export type BlueprintNode =
   | { id: string; type: "filter"; x: number; y: number; data: { docTypes?: DocType[]; docStatuses?: DocStatus[]; excludeSuperseded?: boolean; tags?: string[]; recentDays?: number } }
   | { id: string; type: "graph_expand"; x: number; y: number; data: { query?: string; depth: 1 | 2; budgetTokens: number; semantic: boolean } }
   | { id: string; type: "query"; x: number; y: number; data: { query: string; limit: number; mode: "hybrid" | "keyword" } }
-  | { id: string; type: "output"; x: number; y: number; data: { budgetTokens: number; redactSecrets: boolean; deliveryStyle: DeliveryStyle; contentMode?: ContentMode; defaultTarget?: BotTargetRef } };
+  | { id: string; type: "output"; x: number; y: number; data: { budgetTokens: number; redactSecrets: boolean; deliveryStyle: DeliveryStyle; contentMode?: ContentMode; workflow?: BlueprintWorkflow; defaultTarget?: BotTargetRef } };
 
 export type BlueprintEdge = {
   id: string;
@@ -257,6 +265,8 @@ export type BotDeliveryInput = {
   deliveryStyle?: DeliveryStyle;
   budget?: number;
   raw?: boolean;
+  /** 출력 노드의 작업 절차 설정을 이번 전달에서만 덮어쓴다. */
+  workflow?: BlueprintWorkflow;
   options?: Record<string, unknown>;
 };
 
@@ -352,6 +362,9 @@ export type CompiledBlueprint = {
   slug: string | null;
   title: string;
   contentMode: ContentMode;
+  workflow: BlueprintWorkflow;
+  /** 작업 절차 문단(plan일 때만, 아니면 빈 글). markdown 끝에도 같은 글이 들어 있다. */
+  workflowText: string;
   compiledHash: string;
   tokens: number;
   budget: number;
@@ -475,7 +488,7 @@ export function createDefaultGraph(makeId: () => string = () => `n_${Math.random
       { id: promptId, type: "prompt", x: 80, y: 120, data: { kind: "goal", title: "작업 목표", text: "" } },
       {
         id: outputId, type: "output", x: 520, y: 120,
-        data: { budgetTokens: DEFAULT_BLUEPRINT_BUDGET, redactSecrets: true, deliveryStyle: "hybrid", contentMode: "tree" },
+        data: { budgetTokens: DEFAULT_BLUEPRINT_BUDGET, redactSecrets: true, deliveryStyle: "hybrid", contentMode: "tree", workflow: "plan" },
       },
     ],
     edges: [{ id: makeId(), source: promptId, sourcePort: "out", target: outputId, targetPort: "directive", order: 0 }],
@@ -663,8 +676,10 @@ function parseNode(raw: unknown, field: string): BlueprintNode {
       const redactSecrets = data.redactSecrets !== false;
       const deliveryStyle = oneOf(data.deliveryStyle, DELIVERY_STYLES, `${field}.data.deliveryStyle`, "hybrid");
       const contentMode = oneOf(data.contentMode, CONTENT_MODES, `${field}.data.contentMode`, "tree");
+      // 예전 설계도에는 이 값이 없다. 없으면 바로 작업(절차 문단 없음)이라 컴파일 결과가 그대로다.
+      const workflow = oneOf(data.workflow, BLUEPRINT_WORKFLOWS, `${field}.data.workflow`, "direct");
       const defaultTarget = data.defaultTarget === undefined || data.defaultTarget === null ? undefined : parseTargetRef(data.defaultTarget, `${field}.data.defaultTarget`);
-      return { id, type, x, y, data: { budgetTokens, redactSecrets, deliveryStyle, contentMode, ...(defaultTarget ? { defaultTarget } : {}) } };
+      return { id, type, x, y, data: { budgetTokens, redactSecrets, deliveryStyle, contentMode, ...(workflow === "plan" ? { workflow } : {}), ...(defaultTarget ? { defaultTarget } : {}) } };
     }
   }
 }
@@ -762,6 +777,7 @@ export function parseDeliveryRequest(raw: unknown): BotDeliveryInput {
   const deliveryStyle = obj.deliveryStyle === undefined ? undefined : oneOf(obj.deliveryStyle, DELIVERY_STYLES, "deliveryStyle");
   const budget = obj.budget === undefined ? undefined : Math.max(MIN_BLUEPRINT_BUDGET, Math.min(MAX_BLUEPRINT_BUDGET, Math.floor(asNum(obj.budget, DEFAULT_BLUEPRINT_BUDGET, "budget"))));
   const rawMode = obj.raw === true;
+  const workflow = obj.workflow === undefined || obj.workflow === null ? undefined : oneOf(obj.workflow, BLUEPRINT_WORKFLOWS, "workflow");
   const options = obj.options === undefined || obj.options === null ? undefined : { ...asObj(obj.options, "options") };
   return {
     target,
@@ -770,8 +786,15 @@ export function parseDeliveryRequest(raw: unknown): BotDeliveryInput {
     ...(deliveryStyle ? { deliveryStyle } : {}),
     ...(budget !== undefined ? { budget } : {}),
     ...(rawMode ? { raw: true } : {}),
+    ...(workflow ? { workflow } : {}),
     ...(options ? { options } : {}),
   };
+}
+
+/** 전달 기록의 options에 실어 둔 작업 절차 덮어쓰기 값을 읽는다(다른 기기가 같은 설정으로 다시 컴파일한다). */
+export function deliveryWorkflow(options: Record<string, unknown> | null | undefined): BlueprintWorkflow | undefined {
+  const value = options?.workflow;
+  return value === "plan" || value === "direct" ? value : undefined;
 }
 
 export function parseDeliveryReply(raw: unknown): { body: string } {
@@ -1033,6 +1056,23 @@ export function inboxReturnInstruction(deliveryId: string): string {
   ].join("\n");
 }
 
+/** 받은 에이전트가 설계 메모 → Task → 업무 보드 순서로 일하게 하는 절차 문단. 정본은 relay-task 스킬이다. */
+export function taskWorkflowInstruction(input: { blueprintRef: string; project?: string }): string {
+  const ref = input.blueprintRef;
+  const project = input.project?.trim();
+  const projectOption = project ? ` --project "${project}"` : " --project <프로젝트>";
+  return [
+    "## 작업 절차 (Relay 업무)",
+    "",
+    "이 일은 **설계 메모 → Task → 업무 보드** 순서로 진행한다. 자세한 절차는 `relay-task` 스킬에 있다.",
+    "",
+    `1. 설계 메모를 남긴다: \`relay memo write --path "<프로젝트 폴더>/설계" --title "<제목>" --type design${projectOption} --file <파일>\``,
+    `2. Task로 쪼개 한 번에 등록한다: \`relay task plan <파일>\` — JSON \`{ "design": "<설계 메모 ID>", "blueprint": "${ref}", "tasks": [{ "title": "…", "memo": "내용과 완료 조건" }] }\``,
+    `3. 하나씩 진행한다: \`relay task next --blueprint ${ref}\` → \`relay task start <ID>\` → 작업 → \`relay task done <ID> --result "<결과>"\` (사람의 확인이 필요하면 \`review\`)`,
+    `4. 한 번에 끝나는 작은 일은 설계 메모와 분해를 건너뛰고 \`relay task add "<제목>" --blueprint ${ref} --board\`로 Task 하나만 등록해 진행한다.`,
+  ].join("\n");
+}
+
 /** 봇에 전달할 메시지 본문을 전달 스타일(link / hybrid / inline)에 따라 만든다. */
 export function botDeliveryMessage(
   compiled: CompiledBlueprint,
@@ -1042,6 +1082,8 @@ export function botDeliveryMessage(
 ): string {
   const note = extraNote.trim();
   const returnBlock = options?.deliveryId ? `\n\n${inboxReturnInstruction(options.deliveryId)}` : "";
+  // inline은 markdown에 이미 절차 문단이 들어 있다. link·hybrid는 본문 끝에 따로 붙인다.
+  const workflowBlock = compiled.workflowText ? `\n\n${compiled.workflowText}` : "";
   if (style === "inline") {
     const base = note ? `${compiled.referenceLine}\n\n## 추가 지시\n${note}\n\n---\n\n${compiled.markdown}` : compiled.markdown;
     return `${base.trimEnd()}${returnBlock}`;
@@ -1050,7 +1092,7 @@ export function botDeliveryMessage(
     const lines = [compiled.referenceLine, "", `- 실행 명령: \`${compiled.cliCommand}\``];
     if (note) lines.push("", "## 추가 지시", note);
     lines.push("", `먼저 \`${compiled.cliCommand}\`를 실행해 설계도 구조와 지시사항을 읽은 뒤, 필요한 메모를 \`relay memo --find <ID>\`로 찾아가며 작업을 진행해 주세요.`);
-    return `${lines.join("\n")}${returnBlock}`;
+    return `${lines.join("\n")}${workflowBlock}${returnBlock}`;
   }
   // hybrid(기본): 링크 + 지시사항 + 계층형 ID 트리(본문 전체 대신 구조와 ID 전달)
   const ref = compiled.slug || compiled.shortId;
@@ -1080,7 +1122,7 @@ export function botDeliveryMessage(
     "",
     `위 트리 구조를 먼저 파악한 뒤 필요한 메모는 \`relay memo --find <ID>\`로 직접 찾아 읽으며 작업을 진행해 주세요(최신 설계도 다시 조회: \`relay blueprint ${ref}\`).`,
   );
-  return `${lines.join("\n")}${returnBlock}`;
+  return `${lines.join("\n")}${workflowBlock}${returnBlock}`;
 }
 
 /** 브라우저·Node·Bun 공통 순수 TS SHA-256 (UTF-8 입력 → 64자 소문자 hex). */
@@ -1151,6 +1193,8 @@ export type CompileOptions = {
   shortId?: string;
   now?: number;
   contentMode?: ContentMode;
+  /** 출력 노드의 작업 절차 설정을 덮어쓴다. */
+  workflow?: BlueprintWorkflow;
 };
 
 type NoteEntry = Extract<NoteItem, { kind: "note" }>;
@@ -1242,7 +1286,7 @@ function sortTreeItems(items: NoteItem[]): NoteItem[] {
 }
 
 export function compileBlueprint(
-  blueprint: Pick<Blueprint, "id" | "slug" | "title" | "graph">,
+  blueprint: Pick<Blueprint, "id" | "slug" | "title" | "graph"> & { project?: string },
   sources: CompileSources,
   options: CompileOptions = {},
 ): CompiledBlueprint {
@@ -1254,6 +1298,7 @@ export function compileBlueprint(
   const budget = Math.max(MIN_BLUEPRINT_BUDGET, Math.min(MAX_BLUEPRINT_BUDGET, Math.floor(options.budget ?? outputNode.data.budgetTokens ?? DEFAULT_BLUEPRINT_BUDGET)));
   const hideSecrets = options.raw === true ? false : outputNode.data.redactSecrets !== false;
   const contentMode: ContentMode = options.contentMode ?? outputNode.data.contentMode ?? "tree";
+  const workflow: BlueprintWorkflow = options.workflow ?? outputNode.data.workflow ?? "direct";
   const shortId = options.shortId ?? blueprint.id.slice(0, 8);
   const title = blueprintLabel({ title: blueprint.title, slug: blueprint.slug });
 
@@ -2072,6 +2117,9 @@ export function compileBlueprint(
     for (const w of warnings) lines.push(`- ${w.message}`);
   }
 
+  const workflowText = workflow === "plan" ? taskWorkflowInstruction({ blueprintRef: ref, ...(blueprint.project ? { project: blueprint.project } : {}) }) : "";
+  if (workflowText) lines.push("", workflowText);
+
   lines.push(
     "",
     "## 탐색 방법",
@@ -2093,6 +2141,8 @@ export function compileBlueprint(
     slug: blueprint.slug,
     title,
     contentMode,
+    workflow,
+    workflowText,
     compiledHash,
     tokens,
     budget,

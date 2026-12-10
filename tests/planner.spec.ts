@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { env, ready, record, useRelayServer } from "./web-helpers";
+import { cli, env, grantClipboard, ready, record, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -383,5 +383,92 @@ test("일정 관리 4종(Tasks·업무·캘린더·잔디)은 글래스모피즘
   expect(activityBody.bg).not.toBe("rgba(0, 0, 0, 0)");
   expect(activityBody.bg).not.toBe(expectedOpaque);
   expect((await stylesOf('.window[data-window="activity"] .activity-card')).bg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(errors).toEqual([]);
+});
+
+test("업무 묶음: 에이전트가 CLI로 등록한 설계 묶음이 Tasks·업무 보드·블루프린트에 보이고, 묶음으로 좁혀 본다", async ({ page, context }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await grantClipboard(context);
+  // 에이전트의 절차 그대로: 설계 메모 → Task 묶음 등록 → 시작·기록·완료, 블루프린트에서 나온 Task.
+  const actor = ["--session-id", "session-abcdef12", "--session-provider", "anthropic"];
+  const design = cli(["memo", "write", "--path", "Relay/설계", "--title", "업무 절차 설계", "--type", "design", "--body", "목표와 결정"]).noteId as string;
+  const planFile = path.join(env.dir, "plan.json");
+  writeFileSync(planFile, JSON.stringify({ project: "relay", design, provider: "anthropic",
+    tasks: [{ title: "코어 고치기", memo: "완료 조건: 테스트" }, { title: "CLI 만들기" }, { title: "화면 고치기" }] }), "utf8");
+  const [first, second] = (cli(["task", "plan", planFile]).items as Task[]).map((item) => item.id) as [string, string, string];
+  cli(["task", "start", first, "--note", "코어부터", ...actor]);
+  cli(["task", "note", first, "결정: 필드 셋만", ...actor]);
+  cli(["task", "done", first, "--result", "테스트 통과", ...actor]);
+  cli(["task", "start", second, ...actor]);
+  cli(["task", "add", "묶음 밖의 일", "--project", "ops", "--board"]);
+  const blueprint = cli(["blueprint", "create", "--title", "결제 설계도", "--goal", "결제를 고친다", "--must", design, "--slug", "pay-plan"]).item.id as string;
+  const bpFile = path.join(env.dir, "bp.json");
+  writeFileSync(bpFile, JSON.stringify({ blueprint: "pay-plan", tasks: [{ title: "결제 코어" }] }), "utf8");
+  cli(["task", "plan", bpFile]);
+
+  await ready(page);
+  await openApp(page, "Tasks", "tasks");
+  const tasksWin = win(page, "tasks");
+  // Tasks: 업무 묶음으로 좁히면 그 설계의 Task만 남고, 줄마다 설계 이름이 보인다.
+  await tasksWin.locator('[aria-label="업무 묶음"]').click();
+  await page.locator('[data-slot="select-content"]').getByRole("option", { name: "설계 · 업무 절차 설계 (1/3)" }).click();
+  await expect(tasksWin.locator(".tasks-row")).toHaveCount(2);
+  await tasksWin.getByRole("tab", { name: "전체" }).click();
+  await expect(tasksWin.locator(".tasks-row")).toHaveCount(3);
+  await expect(tasksWin.locator(".tasks-row .planner-bundle-tag").first()).toHaveText("업무 절차 설계");
+  // 편집기: 설계 메모 칩, 작업 기록(최근 것이 위), 지시문은 CLI 명령을 적는다.
+  await tasksWin.locator(`.tasks-row[data-id="${first}"]`).click();
+  const form = tasksWin.locator(".planner-form");
+  await expect(form.locator('[data-field="design"] .planner-chip')).toHaveText("업무 절차 설계");
+  await expect(form.locator(".planner-log-item .planner-log-kind")).toHaveText(["완료", "기록", "시작"]);
+  await expect(form.locator(".planner-log-item").first()).toContainText("테스트 통과");
+  await expect(form.locator(".planner-log-item").first().locator(".planner-log-session")).toHaveText("세션 session-");
+  await form.getByRole("button", { name: "지시문 복사" }).click();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied).toContain(`설계 메모(먼저 읽으세요): 업무 절차 설계 · 메모 ID: ${design}`);
+  expect(copied).toContain(`- 시작: relay task start ${first.slice(0, 8)}`);
+  expect(copied).toContain(`relay task done ${first.slice(0, 8)} --result`);
+  expect(copied).not.toContain("/api/v1/board");
+
+  // 「묶음 1/3」을 누르면 업무 보드가 그 묶음으로 좁혀 열린다. 진행 막대도 그 범위만 센다.
+  await form.locator(".planner-bundle-link").click();
+  const board = win(page, "board");
+  await expect(board).toBeVisible();
+  const column = (label: string) => board.locator(`.board-column[aria-label^="${label} 칸"]`);
+  await expect(board.locator('[aria-label="업무 묶음"]')).toContainText("업무 절차 설계");
+  await expect(board.locator(".board-columns .board-card")).toHaveCount(3);
+  await expect(column("진행 중").locator(".board-card-title")).toHaveText(["CLI 만들기"]);
+  await expect(column("완료").locator(".board-card .board-card-log")).toHaveText("완료테스트 통과");
+  await expect(board.locator(".board-title-summary")).toContainText("완료 1/3");
+  // 좁혀 둔 채 만든 Task는 그 묶음에 들어간다.
+  await board.locator(".board-inventory").getByPlaceholder("새 Task 추가").fill("묶음에 더한 일");
+  await board.locator(".board-inventory").getByPlaceholder("새 Task 추가").press("Enter");
+  await expect.poll(async () => (await tasks(page) as Array<Task & { design: string | null }>).find((item) => item.title === "묶음에 더한 일")?.design).toBe(design);
+  // 제목 줄의 드롭다운으로 범위를 푼다(제목 줄을 끌어 창을 옮기는 동작이 드롭다운을 가로채지 않는다).
+  const box = await board.boundingBox();
+  await board.locator('[aria-label="업무 묶음"]').click();
+  await page.locator('[data-slot="select-content"]').getByRole("option", { name: "모든 업무 묶음" }).click();
+  await expect(board.locator(".board-columns .board-card")).toHaveCount(5);
+  expect(await board.boundingBox()).toEqual(box);
+  await expect(column("할 일").locator(".board-card", { hasText: "화면 고치기" }).locator(".planner-bundle-tag")).toHaveText("업무 절차 설계");
+  await board.locator('[aria-label="프로젝트"]').click();
+  await page.locator('[data-slot="select-content"]').getByRole("option", { name: "ops" }).click();
+  await expect(board.locator(".board-columns .board-card-title")).toHaveText(["묶음 밖의 일"]);
+
+  // 블루프린트: 이 설계도에서 나온 Task의 진행을 보이고, 누르면 업무 보드를 그 설계도로 좁힌다. 출력 노드는 작업 절차를 고른다.
+  await openApp(page, "블루프린트", "blueprint");
+  const bpWin = win(page, "blueprint");
+  await expect(bpWin.locator(".bp-task-pill")).toHaveText("Task 0/1");
+  await bpWin.locator('.bp-node[data-node-type="output"]').click();
+  await expect(bpWin.locator('[aria-label="작업 절차"]')).toContainText("설계 → Task → 업무 보드");
+  await bpWin.locator('[aria-label="작업 절차"]').click();
+  await page.locator('[data-slot="select-content"]').getByRole("option", { name: "바로 작업" }).click();
+  await expect.poll(async () => (await api<{ items: Array<{ id: string; graph: { nodes: Array<{ type: string; data: Record<string, unknown> }> } }> }>(page, "/api/v1/blueprints"))
+    .items.find((item) => item.id === blueprint)?.graph.nodes.find((node) => node.type === "output")?.data.workflow).toBeUndefined();
+  await bpWin.locator(".bp-task-pill").click();
+  await expect(board.locator('[aria-label="업무 묶음"]')).toContainText("결제 설계도");
+  await expect(board.locator('[aria-label="프로젝트"]')).toContainText("모든 프로젝트");
+  await expect(board.locator(".board-columns .board-card-title")).toHaveText(["결제 코어"]);
   expect(errors).toEqual([]);
 });

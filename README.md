@@ -15,7 +15,7 @@ Relay는 **AI Agent 세션, 메모, 파일 탐색기, 뷰어, 계산기 등 업�
 Windows 10/11 x64에서 사용합니다. 설치한 앱을 실행할 때는 Node.js·Bun·관리자 권한이 필요 없습니다.
 
 1. 배포받은 `installer/Relay-Setup-<버전>.exe`를 실행합니다. 기존 앱을 업데이트할 때도 최신 Setup EXE를 실행하세요.
-2. 설치가 끝나면 Relay를 엽니다. 첫 실행에서 CLI·Agent 훅·`relay-session`·`relay-memo`·`relay-graph`·`relay-embedding` 스킬도 함께 구성됩니다.
+2. 설치가 끝나면 Relay를 엽니다. 첫 실행에서 CLI·Agent 훅·`relay-session`·`relay-memo`·`relay-graph`·`relay-embedding`·`relay-blueprint`·`relay-task` 스킬도 함께 구성됩니다.
 3. 아래 안내에 따라 **로컬 서버** 또는 **원격 서버**를 고릅니다.
 
 설치 파일은 [installer 폴더 안내](installer/README.md)를 참고하세요. 소스에서 설치 EXE를 만들려면 [Windows 앱과 원격 서버](#windows-앱과-원격-서버)의 빌드 절차를 따릅니다. CLI만 설치하려면 같은 폴더의 `relay.exe`·`install-cli.ps1`·`install.cmd`를 함께 두고 `install.cmd`를 실행하세요.
@@ -79,8 +79,9 @@ Agent 연동은 설치 뒤 각 도구를 다시 시작해 확인하세요. Codex
 | **세션** | Claude Code·Codex·Grok·Cursor·Antigravity(Gemini)의 작업 기록을 검색하고, 진행 요약·이력·연결 관계를 확인하고 다음 Agent에게 전달합니다. |
 | **사무실** | 세션마다 도트 캐릭터가 아이소메트릭 사무실의 작업 중·막힘·인계 방과 퇴근 로비에 머물며 Agent들의 상태를 보여 주고, 캐릭터를 누르거나 끌어 상태를 바꿉니다. |
 | **메모** | 생각과 할 일을 GitHub Markdown으로 쓰고(표·수식·알림 상자·각주·접기·Mermaid·지도 등), 그림을 붙여 넣으며, 폴더와 하위 폴더로 정리하고, 검색·내보내기·가져오기를 합니다. |
-| **Tasks** | 할 일을 적고 프로젝트·메모·일을 지시할 에이전트(Claude Code·Codex·Grok·Cursor·Antigravity)·첨부 메모를 남기며, 에이전트에게 붙여 넣을 지시문을 복사합니다. |
-| **업무** | Task를 할 일·진행 중·검토·완료 칸반 보드에 놓고 끌어 옮깁니다. 오른쪽 인벤토리의 완료가 아닌 Task를 보드로 끌어 옵니다. |
+| **Tasks** | 할 일을 적고 프로젝트·메모·일을 지시할 에이전트(Claude Code·Codex·Grok·Cursor·Antigravity)·첨부 메모·설계 메모를 남기며, 에이전트에게 붙여 넣을 지시문을 복사합니다. 에이전트가 `relay task`로 등록한 Task와 작업 기록도 여기에 보입니다. |
+| **업무** | Task를 할 일·진행 중·검토·완료 칸반 보드에 놓고 끌어 옮깁니다. 오른쪽 인벤토리의 완료가 아닌 Task를 보드로 끌어 옵니다. 프로젝트나 업무 묶음(설계 메모·블루프린트) 하나로 좁혀 봅니다. |
+| **블루프린트** | 메모·폴더·세션·지시문을 노드로 이어 설계도를 조립하고 봇에 전달합니다. 받은 쪽이 설계 메모 → Task → 업무 보드 순서로 일하게 하고, 그 설계도에서 나온 Task의 진행을 봅니다. |
 | **캘린더** | 월 달력에 종일·시간 일정을 만들고 Relay 메모와 Task를 첨부합니다. 법정 공휴일·대체공휴일·선거일을 함께 보입니다. |
 | **잔디** | 날마다 남긴 세션 기록을 GitHub 잔디처럼 1년 칸으로 보고, 칸을 눌러 그날 기록한 세션을 엽니다. |
 | **파일 탐색기** | PC의 드라이브와 폴더를 둘러보고, 즐겨찾기·검색·미리 보기·복사·이동·삭제·속성 확인을 합니다. |
@@ -110,7 +111,7 @@ npm run build
 .\scripts\install-cli.ps1
 ```
 
-설치 스크립트는 `%USERPROFILE%\.local\bin\relay.exe`를 설치하고 사용자 PATH, `relay://` 링크, Agent 훅과 `relay-session`·`relay-memo`·`relay-graph`·`relay-embedding` 스킬을 구성합니다. 이미 빌드된 실행 파일이 있으면 설치 스크립트만 실행하면 됩니다. 설치 후 일반 실행에는 Node.js·Bun·관리자 권한이 필요 없습니다.
+설치 스크립트는 `%USERPROFILE%\.local\bin\relay.exe`를 설치하고 사용자 PATH, `relay://` 링크, Agent 훅과 `relay-session`·`relay-memo`·`relay-graph`·`relay-embedding`·`relay-blueprint`·`relay-task` 스킬을 구성합니다. 이미 빌드된 실행 파일이 있으면 설치 스크립트만 실행하면 됩니다. 설치 후 일반 실행에는 Node.js·Bun·관리자 권한이 필요 없습니다.
 
 ```powershell
 relay --version
@@ -225,7 +226,7 @@ relay notes import "C:\backup\relay-notes.json"
 
 #### 메모를 AI 맥락으로 쓰기
 
-Agent는 `relay memo`로 메모를 읽고, 사용자가 요청하면 메모 API로 쓰거나 고칩니다. 방법은 [skills/relay-memo](skills/relay-memo/SKILL.md) 스킬에 있고 `relay install-skills`가 함께 설치하므로, 복사한 한 줄을 붙여 넣으면 Agent가 스스로 스킬을 따릅니다.
+Agent는 `relay memo`로 메모를 읽고, 사용자가 요청하면 `relay memo write`(본문 쓰기·바꾸기·덧붙이기)나 메모 API로 쓰거나 고칩니다. 방법은 [skills/relay-memo](skills/relay-memo/SKILL.md) 스킬에 있고 `relay install-skills`가 함께 설치하므로, 복사한 한 줄을 붙여 넣으면 Agent가 스스로 스킬을 따릅니다.
 
 ```powershell
 relay memo --list                      # 폴더 트리와 메모 ID (본문 없음)
@@ -384,8 +385,9 @@ relay memo meta <메모 ID> --type knowledge --project relay
 
 **Tasks**·**업무**·**캘린더**는 같은 Task와 일정을 Relay DB(원격 모드에서는 원격 서버)에 두고 함께 씁니다. 고치면 곧바로 저장되고, 서버에 닿지 못하면 이 브라우저에 남겨 두었다가 연결되면 다시 저장합니다.
 
-- **Tasks**: 위 칸에 적고 Enter로 추가합니다. 오른쪽 편집기에서 진행 상태, 일을 지시할 에이전트, 프로젝트(세션 작업 폴더 이름을 제안), 메모, 첨부 메모를 적습니다. `지시문 복사`는 제목·프로젝트·메모·첨부 메모 ID와 상태를 바꾸는 API를 담은 글을 클립보드에 넣어 에이전트에게 그대로 붙여 넣게 합니다. `진행 중 | 완료 | 전체` 보기와 프로젝트·에이전트 필터, 검색을 씁니다.
-- **업무**: 칸반 보드의 칸은 Task의 진행 상태(할 일·진행 중·검토·완료)입니다. 오른쪽 인벤토리에는 보드에 없고 완료가 아닌 Task가 보이며, 카드를 끌어 원하는 칸과 자리에 놓습니다. 보드 카드를 인벤토리로 끌면 보드에서 내립니다. 키보드로는 `Alt+←/→`로 칸을, `Alt+↑/↓`로 순서를 바꾸고, 카드 메뉴(오른쪽 클릭·`Shift+F10`)에서도 옮깁니다. 칸 머리의 `+`로 그 칸에 바로 만들고, 완료 칸의 `완료 비우기`는 완료 Task를 보드에서 내립니다(Tasks에는 남습니다).
+- **Tasks**: 위 칸에 적고 Enter로 추가합니다. 오른쪽 편집기에서 진행 상태, 일을 지시할 에이전트, 프로젝트(세션 작업 폴더 이름을 제안), 메모, 첨부 메모를 적습니다. `지시문 복사`는 제목·프로젝트·메모·첨부 메모와 설계 메모 ID, 시작·완료를 남기는 `relay task` 명령을 담은 글을 클립보드에 넣어 에이전트에게 그대로 붙여 넣게 합니다. 편집기 아래의 작업 기록에는 에이전트가 남긴 시작·기록·검토·완료가 세션과 함께 보입니다. `진행 중 | 완료 | 전체` 보기와 프로젝트·에이전트·업무 묶음 필터, 검색을 씁니다.
+- **업무**: 칸반 보드의 칸은 Task의 진행 상태(할 일·진행 중·검토·완료)입니다. 오른쪽 인벤토리에는 보드에 없고 완료가 아닌 Task가 보이며, 카드를 끌어 원하는 칸과 자리에 놓습니다. 보드 카드를 인벤토리로 끌면 보드에서 내립니다. 키보드로는 `Alt+←/→`로 칸을, `Alt+↑/↓`로 순서를 바꾸고, 카드 메뉴(오른쪽 클릭·`Shift+F10`)에서도 옮깁니다. 칸 머리의 `+`로 그 칸에 바로 만들고, 완료 칸의 `완료 비우기`는 완료 Task를 보드에서 내립니다(Tasks에는 남습니다). 제목 줄에서 프로젝트나 업무 묶음을 고르면 그 범위의 Task만 보이고, 카드에는 마지막 작업 기록 한 줄이 붙습니다.
+- **에이전트에게 맡기기**: 에이전트는 일을 받으면 설계 메모를 쓰고(`relay memo write --type design`), Task로 쪼개 한 번에 등록한 뒤(`relay task plan`), 하나씩 시작하고 끝냅니다(`relay task next` → `start` → `done --result`). 같은 설계 메모에서 나온 Task가 한 **업무 묶음**이고, Tasks와 업무 보드에서 묶음으로 좁혀 진행(`완료 n/m`)을 봅니다. 절차는 [skills/relay-task](skills/relay-task/SKILL.md) 스킬에 있어, Task ID를 붙여 넣거나 「Task로 쪼개서 진행해 줘」라고 하면 Agent가 스스로 따릅니다. 블루프린트로 봇에 전달할 때는 출력 노드의 「작업 절차」(기본 `설계 → Task → 업무 보드`)가 같은 절차를 전달문에 붙입니다.
 - **캘린더**: 날짜를 두 번 누르면 그날 종일 일정을, 제목줄의 새 일정 단추나 `Enter`로 시간 일정을 만듭니다. 일정에는 색·메모와 함께 Relay 메모와 Task를 첨부하고, 첨부를 누르면 메모 앱이나 Tasks에서 엽니다. 일정 칩을 다른 날로 끌면 길이를 지킨 채 옮겨집니다. 시간 일정의 시각은 시간대 없는 벽시계 시각이라 어느 PC에서 열어도 같은 칸에 보입니다. 대한민국 관공서 공휴일·대체공휴일·선거일·임시공휴일을 날 칸과 고른 날 목록에 빨간 글씨로 보입니다. 공휴일은 한국천문연구원 특일 정보(공공데이터포털 공공 API)를 서버가 **매일 서울 00:00**에 받아 쓰므로, 새로 지정된 임시공휴일도 다음 날 자정이 지나면 보입니다. 아직 받지 못했거나 인증키가 없으면 「관공서의 공휴일에 관한 규정」으로 계산한 공휴일(설·부처님 오신 날·추석은 음력으로 계산, 2026년부터 노동절·제헌절 포함)을 보이며, 고른 날 목록의 휴일 줄에 마우스를 올리면 어느 쪽인지 알 수 있습니다.
 - **잔디**: 에이전트가 남긴 기록(`record`·`update`·`continue`) 한 번이 한 칸의 기록 1회입니다. 훅이 자동으로 남긴 첫 기록은 세지 않습니다. 기록은 따로 남겨 두므로 보관 기간이 지나 세션이 지워져도 잔디는 1년을 유지합니다. Provider로 거를 수 있고, 칸을 누르면 그날 기록한 세션을 세션 창에서 엽니다.
 
@@ -521,7 +523,7 @@ CLI 설치 또는 `relay install-hooks`로 스킬·세션 훅·시작 안내를 
 
 ### 스킬 설치
 
-[skills/relay-session](skills/relay-session/SKILL.md)은 Agent가 Relay를 기록·조회·이어받는 절차를, [skills/relay-memo](skills/relay-memo/SKILL.md)는 메모 앱에서 복사한 ID로 메모를 읽고 메모 API로 쓰는 방법을, [skills/relay-graph](skills/relay-graph/SKILL.md)는 메모 지식 그래프에서 하려는 일에 맞는 맥락을 골라 읽는 방법을, [skills/relay-embedding](skills/relay-embedding/SKILL.md)은 메모의 의미 검색 색인을 만들고 돌보는 방법(의미 카드 쓰기, 임베딩 서버 잇기)을 담은 스킬입니다. `relay install-skills`가 네 스킬을 네 도구의 사용자 스킬 폴더에 실제 사본으로 설치하므로 모든 프로젝트에서 바로 쓸 수 있습니다. `install-cli.ps1`이 설치 끝에 한 번 실행하며, 스킬이 바뀐 뒤에는 직접 실행합니다.
+[skills/relay-session](skills/relay-session/SKILL.md)은 Agent가 Relay를 기록·조회·이어받는 절차를, [skills/relay-memo](skills/relay-memo/SKILL.md)는 메모 앱에서 복사한 ID로 메모를 읽고 `relay memo write`나 메모 API로 쓰는 방법을, [skills/relay-graph](skills/relay-graph/SKILL.md)는 메모 지식 그래프에서 하려는 일에 맞는 맥락을 골라 읽는 방법을, [skills/relay-embedding](skills/relay-embedding/SKILL.md)은 메모의 의미 검색 색인을 만들고 돌보는 방법(의미 카드 쓰기, 임베딩 서버 잇기)을, [skills/relay-blueprint](skills/relay-blueprint/SKILL.md)는 블루프린트 설계도를 읽고 만들고 봇에 전달하는 방법을, [skills/relay-task](skills/relay-task/SKILL.md)는 맡은 일을 설계 메모로 남기고 Task로 쪼개 업무 보드에서 하나씩 진행하는 절차를 담은 스킬입니다. `relay install-skills`가 여섯 스킬을 네 도구의 사용자 스킬 폴더에 실제 사본으로 설치하므로 모든 프로젝트에서 바로 쓸 수 있습니다. `install-cli.ps1`이 설치 끝에 한 번 실행하며, 스킬이 바뀐 뒤에는 직접 실행합니다.
 
 ```powershell
 relay install-skills
@@ -530,10 +532,10 @@ relay install-skills --force
 
 | 도구 | 설치 위치 | 비고 |
 | --- | --- | --- |
-| Claude Code | `~/.claude/skills/relay-session`, `~/.claude/skills/relay-memo`, `~/.claude/skills/relay-graph`, `~/.claude/skills/relay-embedding` | `argument-hint` 포함 |
+| Claude Code | `~/.claude/skills/<스킬>` | `argument-hint` 포함 |
 | Grok | `$GROK_HOME/skills/<스킬>` (기본 `~/.grok/skills/<스킬>`) | `argument-hint` 포함 |
-| Codex | `~/.codex/skills/<스킬>` (`CODEX_HOME`이 설정돼 있으면 그 폴더에도) | `agents/openai.yaml` 포함. `relay-memo`·`relay-graph`·`relay-embedding`은 Codex가 스스로 불러 쓸 수 있음 |
-| Antigravity (Gemini) | `~/.gemini/skills/relay-session`, `~/.gemini/skills/relay-memo`, `~/.gemini/skills/relay-graph`, `~/.gemini/skills/relay-embedding` | `argument-hint` 포함 |
+| Codex | `~/.codex/skills/<스킬>` (`CODEX_HOME`이 설정돼 있으면 그 폴더에도) | `agents/openai.yaml` 포함. `relay-session`을 뺀 다섯 스킬은 Codex가 스스로 불러 쓸 수 있음 |
+| Antigravity (Gemini) | `~/.gemini/skills/<스킬>` | `argument-hint` 포함 |
 | Cursor | 별도 사본 없음 | Cursor가 `~/.claude/skills`와 `~/.codex/skills`를 함께 읽으므로 위 사본을 그대로 씁니다 |
 
 스킬 폴더는 심볼릭 링크나 정션으로 연결하지 않습니다. 링크는 가리키던 폴더가 옮겨지거나 지워지면 끊어지고, 그러면 Agent가 "심볼릭 링크 문제로 스킬을 못 쓴다"고 보고합니다. `install-skills`는 설치 위치에 링크가 있으면 링크 항목만 지우고 실제 사본으로 바꾸며, 링크가 가리키던 폴더는 건드리지 않습니다. 기존 사본의 내용이 다르면 덮어쓰지 않고 `건너뜀`으로 알리므로 확인한 뒤 `--force`로 교체합니다. Claude Code는 `~/.agents/skills`를 읽지 않으므로 그 폴더에 복사하거나 연결하는 방식은 쓰지 않습니다.
@@ -547,7 +549,7 @@ relay install-skills --force
 .\scripts\install-skill.ps1 -Agent gemini -ProjectDirectory "C:\workspace\my-project"
 ```
 
-각각 `.agents/skills/`, `.claude/skills/`, `.grok/skills/`, `.gemini/skills/` 아래 `relay-session`·`relay-memo`·`relay-graph`·`relay-embedding`으로 배치됩니다. 프로젝트 사본은 사용자 스킬보다 우선하므로 스킬을 갱신하면 프로젝트 사본도 다시 설치합니다. 스킬을 인식한 Codex에서는 `$relay-session grok`, Claude Code·Grok·Antigravity에서는 `/relay-session grok`으로 Grok 기록을 조회하고, `$relay-memo <메모 ID>`·`/relay-memo <메모 ID>`로 메모를 읽힐 수 있습니다.
+각각 `.agents/skills/`, `.claude/skills/`, `.grok/skills/`, `.gemini/skills/` 아래 `relay-session`·`relay-memo`·`relay-graph`·`relay-embedding`·`relay-blueprint`·`relay-task`으로 배치됩니다. 프로젝트 사본은 사용자 스킬보다 우선하므로 스킬을 갱신하면 프로젝트 사본도 다시 설치합니다. 스킬을 인식한 Codex에서는 `$relay-session grok`, Claude Code·Grok·Antigravity에서는 `/relay-session grok`으로 Grok 기록을 조회하고, `$relay-memo <메모 ID>`·`/relay-memo <메모 ID>`로 메모를 읽힐 수 있습니다.
 
 ### 프로젝트 지침
 
@@ -635,6 +637,16 @@ Claude Code 설정 예시입니다. Codex와 Grok은 같은 구조에 래퍼 `.c
 | `relay memo --search <찾는 말> [--mode hybrid\|keyword\|semantic\|exact] [--type <유형,…>] [--status <상태,…>] [--project <이름>] [--all] [--history] [--limit <수>]` | 메모 검색. 낱말과 뜻으로 찾아 관련 있는 순서대로 맞은 절과 함께(의미 색인이 없으면 낱말로만). 저장소 안에서는 그 저장소의 프로젝트 문서를 앞에 두고 `--all`이면 전체에서 고르게. `exact`는 띄어 쓴 낱말이 글자 그대로 모두 든 메모·폴더 |
 | `relay memo register <파일> [--type] [--status] [--project] [--title] [--supersedes <ID>] [--folder <ID>] [--note <ID>]` | Git 설계서·결정 기록(Markdown)을 메모로 등록·갱신. 같은 저장소·경로는 같은 메모를 고침 |
 | `relay memo meta [<ID>] [--type] [--status] [--project] [--superseded-by <ID\|none>]` | 메모의 문서 유형·상태·프로젝트·대체 관계 보기·고치기 |
+| `relay memo write [--note <ID>] [--title] [--path <폴더 경로>\|--folder <ID>] (--file\|--stdin\|--body) [--append] [--type] [--status] [--project]` / `relay memo mkdir <폴더 경로>` | 새 메모 쓰기(경로의 없는 폴더는 만듦), 있는 메모의 본문 바꾸기·덧붙이기 / 폴더 만들기 |
+| `relay task list [--status] [--project] [--design <메모 ID>] [--blueprint <ID>] [--provider] [--board\|--inventory] [--all]` / `relay task show <ID>` | Task 목록(기본은 완료가 아닌 것) / Task 하나의 내용·설계 메모·첨부 메모·작업 기록. ID는 앞 6자 이상도 받음 |
+| `relay task add <제목> [--memo\|--memo-file] [--project] [--provider] [--note <메모 ID>]… [--design] [--blueprint] [--board [칸]]` / `relay task update <ID> …` | Task 하나 등록 / 제목·내용·프로젝트·담당·첨부 메모·설계 고치기 |
+| `relay task plan <파일\|-> [--design] [--blueprint] [--project] [--provider] [--no-board]` | 설계 하나에서 쪼갠 Task 여러 개를 한 번에 등록해 「할 일」 칸에 순서대로 놓기. 파일은 JSON `{project, design, provider, blueprint, tasks:[{title, memo, notes, id?}]}` |
+| `relay task next [--design] [--blueprint] [--project] [--provider]` | 다음에 할 Task 하나: 진행 중이 있으면 그것, 없으면 「할 일」 칸 맨 위 |
+| `relay task start <ID> [--note <글>]` / `relay task note <ID> <글>` / `relay task review\|done <ID> [--result <글>]` / `relay task reopen <ID>` / `relay task delete <ID>` | 시작(진행 중으로 옮기고 세션을 기록) / 진행 기록 한 줄 / 검토·완료 칸으로 / 할 일로 되돌리기 / 지우기 |
+| `relay board [--project] [--design] [--blueprint] [--provider]` / `relay board place <ID> [--status <칸>] [--index <N>]` / `relay board remove <ID>` / `relay board clear-done` | 업무 보드의 칸마다 Task와 인벤토리 / 칸·자리에 놓기 / 보드에서 내리기 / 완료 칸 비우기 |
+| `relay blueprint list` / `relay blueprint <ID\|slug> [--full] [--budget <토큰>] [--workflow plan\|direct]` / `relay blueprint inspect <ID>` | 블루프린트 목록 / 설계도를 컴파일해 읽기 / 노드·연결 구조 |
+| `relay blueprint create --title <제목> (--goal <지시>\|--goal-file <파일>) [--must <메모 ID>]… [--context <메모·폴더 ID>]… [--session <ID>]… [--project] [--slug] [--workflow plan\|direct]` | 목표 지시문과 메모·폴더·세션을 이은 설계도 만들기. 작업 절차의 기본은 `plan`(설계 메모 → Task → 업무 보드) |
+| `relay blueprint bots` / `relay blueprint send <ID> --bot <대상> [--style link\|hybrid\|inline] [--workflow plan\|direct] [--note <글>]` | 전달할 수 있는 봇 목록 / 조립한 설계도를 봇에 전달 |
 | `relay embed status [--note <ID>]` | 의미 색인 상태: 준비·대기·실패한 메모 수, 쓰는 모델과 검색 바닥값, 색인 워커, 의미 카드, 너무 길어 뒤가 색인되지 않은 메모 |
 | `relay embed setup --url <주소> --model <이름> --dimensions <수> [--prompt e5\|gemma\|plain] [--style openai\|ollama] [--api-key-env <변수>] [--idle <분>] [--no-auto] [-- <서버를 띄우는 명령>]` / `relay embed doctor` | 임베딩 서버를 잇고 자가 진단을 거쳐 저장(`--remove`로 지움) / 자가 진단과 검색 바닥값 다시 재기 |
 | `relay embed run [--limit <수>] [--note <ID>] [--watch]` / `relay embed reindex --failed\|--note <ID>\|--all` / `relay embed activate <모델 키>` | 대기 중인 메모를 지금 색인 / 다시 색인하게 함 / 검색에 쓸 모델 바꾸기 |
@@ -648,7 +660,7 @@ Claude Code 설정 예시입니다. Codex와 Grok은 같은 구조에 래퍼 `.c
 | `relay notes export <파일>` / `relay notes import <파일>` | 모든 메모·폴더를 JSON 파일로 내보내기, 내보낸 파일을 합치기(없는 항목은 넣고 같은 항목은 더 최근 쪽을 남김, 지우지 않음). 다른 PC·저장소로 메모를 옮길 때 |
 | `relay version` | 실행 파일의 버전·커밋·빌드 시각. `--json`이면 `{ version, revision, builtAt }`(소스 실행은 `null`) |
 | `relay install-hooks [--bin-dir <경로>]` | SessionStart·SessionEnd 훅·시작 안내 등록 및 스킬 설치 |
-| `relay install-skills [--force]` | `relay-session`·`relay-memo`·`relay-graph`·`relay-embedding` 스킬을 네 도구의 사용자 스킬 폴더에 실제 사본으로 설치. 링크는 사본으로 교체 |
+| `relay install-skills [--force]` | `relay-session`·`relay-memo`·`relay-graph`·`relay-embedding`·`relay-blueprint`·`relay-task` 스킬을 네 도구의 사용자 스킬 폴더에 실제 사본으로 설치. 링크는 사본으로 교체 |
 | `relay web [--open] [--port <번호>] [--headless] [--close] [--reload] [--free-port]` | 업무 화면의 로컬 서버 실행, 백그라운드 실행, 종료, 다시 시작, 예약된 포트 풀기 |
 | `relay open-url <relay://web?port=번호>` | 브라우저가 연 `relay://` 링크 처리(설치 스크립트가 Windows에 등록). 그 포트에 백그라운드 서버를 켬 |
 
@@ -752,7 +764,7 @@ relay web --reload
 
 설치 위치는 `-InstallDirectory <절대경로>`, PATH 등록 생략은 `-NoPath`로 지정합니다. `-Force`는 바뀐 스킬 사본도 교체합니다.
 
-제거하려면 서버를 종료하고 설치된 `relay.exe`·`relay-hook-*.cmd`, 각 도구 설정의 Relay 훅, 사용자 스킬 폴더의 `relay-session`·`relay-memo`·`relay-graph`·`relay-embedding`를 삭제합니다. 설치 스크립트가 등록한 사용자 프로토콜 키 `HKCU\Software\Classes\relay`와 사용자 PATH의 설치 경로도 정리합니다. 설치형 앱은 앱 창이나 브라우저의 앱 관리 메뉴에서 제거합니다. 저장 데이터까지 지우려면 별도로 Relay 저장소 폴더와 브라우저 사이트 데이터를 삭제합니다.
+제거하려면 서버를 종료하고 설치된 `relay.exe`·`relay-hook-*.cmd`, 각 도구 설정의 Relay 훅, 사용자 스킬 폴더의 `relay-session`·`relay-memo`·`relay-graph`·`relay-embedding`·`relay-blueprint`·`relay-task`를 삭제합니다. 설치 스크립트가 등록한 사용자 프로토콜 키 `HKCU\Software\Classes\relay`와 사용자 PATH의 설치 경로도 정리합니다. 설치형 앱은 앱 창이나 브라우저의 앱 관리 메뉴에서 제거합니다. 저장 데이터까지 지우려면 별도로 Relay 저장소 폴더와 브라우저 사이트 데이터를 삭제합니다.
 
 ## 문제 해결
 

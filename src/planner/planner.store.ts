@@ -7,17 +7,18 @@ import { storageError } from "../errors";
 export { parseBoardAction, parseEventBatch, parseEventFilter, parseTaskBatch, parseTaskFilter } from "@relay/core";
 
 type TaskRow = { id: string; title: string; project: string; memo: string; provider: Task["provider"]; status: Task["status"]; board: number;
-  position: number | null; notes_json: string; created_at: number; updated_at: number; completed_at: number | null };
+  position: number | null; notes_json: string; design: string | null; blueprint: string | null; log_json: string; created_at: number; updated_at: number; completed_at: number | null };
 type EventRow = { id: string; title: string; all_day: number; start_at: string; end_at: string; memo: string; color: CalendarEvent["color"];
   attachments_json: string; created_at: number; updated_at: number };
 
 const list = <T>(json: string): T[] => { try { const value = JSON.parse(json) as unknown; return Array.isArray(value) ? value as T[] : []; } catch { return []; } };
 const toTask = (row: TaskRow): Task => ({ id: row.id, title: row.title, project: row.project, memo: row.memo, provider: row.provider, status: row.status,
-  board: row.board === 1, position: row.position, notes: list<string>(row.notes_json), createdAt: row.created_at, updatedAt: row.updated_at, completedAt: row.completed_at });
+  board: row.board === 1, position: row.position, notes: list<string>(row.notes_json), design: row.design, blueprint: row.blueprint, log: list<Task["log"][number]>(row.log_json),
+  createdAt: row.created_at, updatedAt: row.updated_at, completedAt: row.completed_at });
 const toEvent = (row: EventRow): CalendarEvent => ({ id: row.id, title: row.title, allDay: row.all_day === 1, start: row.start_at, end: row.end_at, memo: row.memo,
   color: row.color, attachments: list<CalendarEvent["attachments"][number]>(row.attachments_json), createdAt: row.created_at, updatedAt: row.updated_at });
 
-const TASK_COLUMNS = "id, title, project, memo, provider, status, board, position, notes_json, created_at, updated_at, completed_at";
+const TASK_COLUMNS = "id, title, project, memo, provider, status, board, position, notes_json, design, blueprint, log_json, created_at, updated_at, completed_at";
 const EVENT_COLUMNS = "id, title, all_day, start_at, end_at, memo, color, attachments_json, created_at, updated_at";
 
 /** 일정 관리 저장소(Tasks·업무 보드·캘린더). 쓰기 묶음마다 revision을 하나 올려, 화면은 그 값만 보고 다시 읽을지 정한다. */
@@ -99,13 +100,14 @@ export class PlannerStore {
   }
 
   private writeTasks(tasks: Task[], revision: number) {
-    const upsert = this.db.query(`INSERT INTO tasks (${TASK_COLUMNS}, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    const upsert = this.db.query(`INSERT INTO tasks (${TASK_COLUMNS}, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET title = excluded.title, project = excluded.project, memo = excluded.memo, provider = excluded.provider,
         status = excluded.status, board = excluded.board, position = excluded.position, notes_json = excluded.notes_json,
+        design = excluded.design, blueprint = excluded.blueprint, log_json = excluded.log_json,
         updated_at = excluded.updated_at, completed_at = excluded.completed_at, revision = excluded.revision`);
     for (const task of tasks) {
       upsert.run(task.id, task.title, task.project, task.memo, task.provider, task.status, task.board ? 1 : 0, task.position, JSON.stringify(task.notes),
-        task.createdAt, task.updatedAt, task.completedAt, revision);
+        task.design, task.blueprint, JSON.stringify(task.log), task.createdAt, task.updatedAt, task.completedAt, revision);
     }
   }
 }

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { NoteFile } from "@relay/core";
+import type { NoteFile, TaskLog } from "@relay/core";
 import { bigint, boolean, check, customType, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 const stamp = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -252,6 +252,10 @@ export const tasks = pgTable("tasks", {
   board: boolean("board").notNull().default(false),
   position: doublePrecision("position"),
   notes: jsonb("notes").$type<string[]>().notNull().default([]),
+  /** 이 Task를 쪼갠 설계 메모의 ID(같은 값이 한 업무 묶음), 출처 블루프린트의 ID, 에이전트가 남긴 작업 기록 */
+  design: text("design"),
+  blueprint: text("blueprint"),
+  log: jsonb("log").$type<TaskLog[]>().notNull().default([]),
   createdAt: bigint("created_at", { mode: "number" }).notNull(),
   updatedAt: bigint("updated_at", { mode: "number" }).notNull(),
   completedAt: bigint("completed_at", { mode: "number" }),

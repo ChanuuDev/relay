@@ -128,6 +128,56 @@ describe("relay blueprint CLI", () => {
     expect(link.stdout.trim()).toContain("Relay Blueprint를 참조해 주세요. Blueprint ID: auth-guide");
   });
 
+  test("create: 목표·필수 메모·참고 폴더를 이은 설계도를 만들고, 작업 절차 문단을 --workflow로 붙이거나 뺀다", () => {
+    const db = openDatabase(loadConfig(dir));
+    try {
+      new NoteStore(db).apply({ upserts: [
+        { id: "folder_docs", kind: "folder", parentId: null, name: "문서", position: null, createdAt: 1, updatedAt: 2 },
+        { id: "note_in_folder", kind: "note", parentId: "folder_docs", title: "배포 절차", body: "배포는 금요일을 피한다.", position: null, createdAt: 1, updatedAt: 2 },
+      ], deletes: [] });
+    } finally { db.close(); }
+
+    const made = runCli(dir, ["blueprint", "create", "--title", "결제 개편", "--goal", "결제 모듈을 고친다", "--must", "note_api", "--context", "folder_docs",
+      "--project", "shop", "--slug", "pay-plan", "--json"]);
+    expect(made.stderr).toBe("");
+    const json = JSON.parse(made.stdout) as { cliCommand: string; item: { id: string; slug: string; project: string; graph: { nodes: Array<{ id: string; type: string; x: number; data: Record<string, unknown> }>; edges: Array<{ targetPort: string }> } } };
+    expect(json.cliCommand).toBe("relay blueprint pay-plan");
+    expect(json.item).toMatchObject({ slug: "pay-plan", project: "shop" });
+    expect(json.item.graph.nodes.map((node) => node.type)).toEqual(["prompt", "note", "folder", "output"]);
+    expect(json.item.graph.edges.map((edge) => edge.targetPort)).toEqual(["directive", "must", "context"]);
+    const output = json.item.graph.nodes.find((node) => node.type === "output")!;
+    expect(output.data).toMatchObject({ workflow: "plan", contentMode: "tree", deliveryStyle: "hybrid" });
+    // 자동 정렬: 출력 노드가 입력 노드보다 오른쪽에 놓인다.
+    expect(output.x).toBeGreaterThan(json.item.graph.nodes[0]!.x);
+
+    const compiled = runCli(dir, ["blueprint", "pay-plan"]).stdout;
+    expect(compiled).toContain("결제 모듈을 고친다");
+    expect(compiled).toContain("인증 명세");
+    expect(compiled).toContain("배포 절차");
+    expect(compiled).toContain("## 작업 절차 (Relay 업무)");
+    expect(compiled).toContain("relay task next --blueprint pay-plan");
+    expect(runCli(dir, ["blueprint", "pay-plan", "--workflow", "direct"]).stdout).not.toContain("## 작업 절차");
+    // 예전 설계도는 문단이 없고, 이번 한 번만 붙일 수 있다.
+    expect(runCli(dir, ["blueprint", "auth-guide"]).stdout).not.toContain("## 작업 절차");
+    expect(runCli(dir, ["blueprint", "auth-guide", "--workflow", "plan"]).stdout).toContain('"blueprint": "auth-guide"');
+    expect(runCli(dir, ["blueprint", "inspect", "pay-plan"]).stdout).toContain("workflow=plan");
+
+    // 절차 문단이 적어 준 대로 Task를 등록하고 슬러그로 좁혀 다음 일을 찾는다.
+    const planFile = path.join(dir, "plan.json");
+    writeFileSync(planFile, JSON.stringify({ blueprint: "pay-plan", tasks: [{ title: "결제 코어" }, { title: "결제 화면" }] }), "utf8");
+    const planned = JSON.parse(runCli(dir, ["task", "plan", planFile, "--json"]).stdout) as { blueprint: string; items: Array<{ blueprint: string }> };
+    expect(planned.blueprint).toBe(json.item.id);
+    expect(planned.items.map((item) => item.blueprint)).toEqual([json.item.id, json.item.id]);
+    expect((JSON.parse(runCli(dir, ["task", "next", "--blueprint", "pay-plan", "--json"]).stdout) as { item: { title: string } }).item.title).toBe("결제 코어");
+    expect((JSON.parse(runCli(dir, ["task", "list", "--blueprint", "auth-guide", "--json"]).stdout) as { total: number }).total).toBe(0);
+
+    expect(runCli(dir, ["blueprint", "create", "--title", "겹침", "--goal", "x", "--slug", "pay-plan"]).code).toBe(2);
+    expect(runCli(dir, ["blueprint", "create", "--goal", "제목 없음"]).code).toBe(2);
+    expect(runCli(dir, ["blueprint", "create", "--title", "빈 설계도"]).code).toBe(2);
+    expect(runCli(dir, ["blueprint", "create", "--title", "없는 메모", "--must", "no-such-note"]).code).toBe(3);
+    expect(runCli(dir, ["blueprint", "pay-plan", "--workflow", "later"]).code).toBe(2);
+  });
+
   test("bots · send(가짜 Orca CLI) · export/import", () => {
     const { cliPath, logPath } = createFakeOrcaCli(dir);
     const bots = runCli(dir, ["blueprint", "bots", "--json"], { RELAY_ORCA_CLI: cliPath });
@@ -145,6 +195,15 @@ describe("relay blueprint CLI", () => {
     expect(sendCall.stdin).toContain("Blueprint ID: auth-guide");
     expect(sendCall.stdin).toContain("검토 요청");
     expect(sendCall.stdin).toContain(`relay inbox reply ${sendJson.delivery.id}`);
+    expect(sendCall.stdin).not.toContain("## 작업 절차");
+
+    // --workflow plan: 이번 전달에만 절차 문단을 붙이고, 그 설정을 전달 기록에 남긴다.
+    const planned = runCli(dir, ["blueprint", "send", "auth-guide", "--bot", "demo-bot", "--workflow", "plan", "--json"], { RELAY_ORCA_CLI: cliPath });
+    expect(planned.code).toBe(0);
+    expect((JSON.parse(planned.stdout) as { delivery: { options: Record<string, unknown> } }).delivery.options).toMatchObject({ workflow: "plan" });
+    const plannedCall = readFileSync(logPath, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { args: string[]; stdin: string }).filter((c) => c.args[0] === "orchestration").at(-1)!;
+    expect(plannedCall.stdin).toContain("## 작업 절차 (Relay 업무)");
+    expect(plannedCall.stdin).toContain("relay task next --blueprint auth-guide");
 
     // 봇이 relay:<deliveryId>로 relay inbox reply 호출 → 수신함 저장·조회·읽음·삭제 검증
     const inboxReply = runCli(dir, [

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Relay Task"
+  short_description: "일을 설계 메모로 남기고 Task로 쪼개 업무 보드에 올린 뒤 하나씩 시작·기록·완료"
+  default_prompt: "$relay-task로 이 일을 설계 메모와 Task로 등록하고 업무 보드에서 하나씩 진행해 주세요."
+policy:
+  allow_implicit_invocation: true

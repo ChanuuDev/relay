@@ -18,6 +18,8 @@ import { EXPORT_FORMAT, NoteStore, parseExport, parseExportImages, type NoteItem
 import { findText, listText, MemoIndex, searchText } from "./notes/memo";
 import { embedCommands, memoDocCommands, rankedSearch, repoName, searchNotes, semanticLinks, toHits } from "./notes/embed-cli";
 import { blueprintCommands, inboxCommands } from "./blueprint/blueprint-cli";
+import { memoWriteCommands } from "./notes/memo-write";
+import { taskCommands } from "./planner/task-cli";
 import { graphml, GraphTool, linkedText, mapText, mermaid, neighborsText, pathResultText, suggestText, type GraphSource, type SessionScope } from "./notes/graph";
 import { DEFAULT_BUDGET, MAX_BUDGET, MIN_BUDGET } from "./web/lib/graph-context";
 import { parseSearch, type NoteList } from "@relay/core";
@@ -216,7 +218,7 @@ notes.command("import <file>").description("내보낸 JSON 파일의 메모를 �
   });
 
 // AI 에이전트가 메모를 컨텍스트로 읽는다. 쓰기와 고치기는 메모 API(POST /api/v1/notes)로 하며, 방법은 relay-memo 스킬에 있다.
-const memo = program.command("memo").description("AI 에이전트용 메모 읽기: 목록·찾기·검색 (쓰기·고치기는 메모 API, relay-memo 스킬 참고)")
+const memo = program.command("memo").description("AI 에이전트용 메모: 목록·찾기·검색, 쓰기·고치기(write·mkdir) (relay-memo 스킬 참고)")
   .option("--list", "폴더 트리와 메모 ID 목록 (본문 없음)")
   .option("--folder <id>", "--list를 이 폴더 아래로 좁힘")
   .option("--find <id>", "메모 ID로 제목·위치·본문 읽기. 폴더 ID면 그 아래 모든 메모를 함께 보임 (ID 앞 6자 이상도 받음)")
@@ -263,11 +265,15 @@ async function memoIndex(config: ReturnType<typeof loadConfig>): Promise<MemoInd
 }
 
 memoDocCommands(memo, { asciiJson, memoIndex });
+// 에이전트가 메모를 쓰고 고친다(설계 메모 등). 쓰는 법은 relay-memo·relay-task 스킬에 있다.
+memoWriteCommands(memo, { asciiJson, memoIndex });
 // 메모 의미 검색의 색인과 임베딩 서버. 쓰는 법은 relay-embedding 스킬에 있다.
 embedCommands(program, { asciiJson, memoIndex });
 // 노드로 조립한 메모 설계도와 봇 전달. 쓰는 법은 relay-blueprint 스킬에 있다.
-blueprintCommands(program, { asciiJson });
+blueprintCommands(program, { asciiJson, memoIndex });
 inboxCommands(program, { asciiJson });
+// 설계를 Task로 쪼개 등록하고 업무 보드에서 하나씩 진행한다. 쓰는 법은 relay-task 스킬에 있다.
+taskCommands(program, { asciiJson, memoIndex });
 
 // 메모 지식 그래프를 AI 에이전트의 작업 맥락으로 읽는다. 메모 앱의 그래프 보기와 같은 계산을 쓰며, 쓰는 법은 relay-graph 스킬에 있다.
 const graph = program.command("graph").description("AI 에이전트용 메모 지식 그래프: 지도·맥락 묶음·이웃·경로·제안 연결 (relay-graph 스킬 참고)");

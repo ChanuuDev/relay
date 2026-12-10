@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowLeft, Check, KanbanSquare, ListTodo, Paperclip, Search, X } from "lucide-react";
+import { ArrowLeft, Check, DraftingCompass, KanbanSquare, ListTodo, Paperclip, Search, Workflow, X } from "lucide-react";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { SplitView } from "../desktop/split-view";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
-import { agentLabel, PROVIDER_ORDER, TASK_STATUS_LABELS, taskLabel, usePlanner, type Task } from "../../lib/planner";
-import { PlannerNotice, PlannerSelect, PlannerSync, PlannerUndo, ProviderMark, QuickAdd, StatusDot, TaskForm } from "./planner-common";
+import { agentLabel, bundleKey, inBundle, PROVIDER_ORDER, TASK_STATUS_LABELS, taskLabel, usePlanner, type Task } from "../../lib/planner";
+import { bundleOption, PlannerNotice, PlannerSelect, PlannerSync, PlannerUndo, ProviderMark, QuickAdd, StatusDot, TaskForm, useBundles } from "./planner-common";
 
 type View = "open" | "done" | "all";
 const VIEWS: Array<{ id: View; label: string }> = [{ id: "open", label: "진행 중" }, { id: "done", label: "완료" }, { id: "all", label: "전체" }];
@@ -22,6 +22,9 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
   const [query, setQuery] = useState("");
   const [project, setProject] = useState("");
   const [agent, setAgent] = useState("");
+  const [bundle, setBundle] = useState("");
+  const bundles = useBundles();
+  const bundleLabels = useMemo(() => new Map(bundles.map((item) => [item.key, item.label])), [bundles]);
   const [pane, setPane] = useState<"list" | "detail">("list");
   const listRef = useRef<HTMLUListElement>(null);
 
@@ -33,21 +36,25 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
     return all.filter((task) => (view === "all" || (view === "done") === (task.status === "done"))
       && (!project || task.project.trim() === project)
       && (!agent || (agent === "none" ? task.provider === null : task.provider === agent))
+      && inBundle(task, bundle)
       && (!words.length || words.every((word) => `${task.title}\n${task.project}\n${task.memo}`.toLowerCase().includes(word))))
       .sort((a, b) => (view === "done" ? (b.completedAt ?? 0) - (a.completedAt ?? 0) : ORDER[a.status] - ORDER[b.status] || b.createdAt - a.createdAt));
-  }, [all, view, query, project, agent]);
+  }, [all, view, query, project, agent, bundle]);
   const current = selected ? tasks[selected] : undefined;
 
   // 다른 앱이 Task를 고르게 하면(캘린더 첨부 열기 등) 그 Task가 보이도록 보기를 넓히고 편집기를 연다.
   useEffect(() => {
     if (!current) return;
-    if (!visible.some((task) => task.id === current.id)) { setView("all"); setQuery(""); setProject(""); setAgent(""); }
+    if (!visible.some((task) => task.id === current.id)) { setView("all"); setQuery(""); setProject(""); setAgent(""); setBundle(""); }
     setPane("detail");
     requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-id="${current.id}"]`)?.scrollIntoView({ block: "nearest" }));
   }, [selected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function add(title: string) {
-    const id = usePlanner.getState().createTask({ title, project, provider: agent && agent !== "none" ? agent as Task["provider"] : null });
+    // 묶음으로 좁혀 보고 있으면 새 Task도 그 묶음(설계 메모·블루프린트)에 넣는다.
+    const picked = bundles.find((item) => item.key === bundle);
+    const id = usePlanner.getState().createTask({ title, project, provider: agent && agent !== "none" ? agent as Task["provider"] : null,
+      ...(picked ? (picked.kind === "design" ? { design: picked.id } : { blueprint: picked.id }) : {}) });
     if (view === "done") setView("open");
     select(id);
   }
@@ -59,6 +66,7 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
   }
 
   const projectOptions = useMemo(() => projects.map((name) => ({ value: name, label: name })), [projects]);
+  const bundleOptions = useMemo(() => bundles.map(bundleOption), [bundles]);
   const agentOptions = useMemo(
     () => [...PROVIDER_ORDER.map((provider) => ({ value: provider, label: agentLabel(provider) })), { value: "none", label: "지정 안 함" }],
     [],
@@ -90,6 +98,7 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
             </InputGroup>
             <PlannerSelect ariaLabel="프로젝트" allLabel="모든 프로젝트" value={project} onValueChange={setProject} options={projectOptions} />
             <PlannerSelect ariaLabel="에이전트" allLabel="모든 에이전트" value={agent} onValueChange={setAgent} options={agentOptions} />
+            {bundleOptions.length > 0 && <PlannerSelect className="tasks-filter-wide" ariaLabel="업무 묶음" allLabel="모든 업무 묶음" value={bundle} onValueChange={setBundle} options={bundleOptions} />}
           </div>
         </div>
         {visible.length ? <ul className="tasks-list" ref={listRef} role="listbox" aria-label="Task">
@@ -106,6 +115,8 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
                 {task.board && <span className="tasks-row-flag" title="업무 보드에 있음"><KanbanSquare aria-hidden="true" /></span>}
                 {task.project.trim() && <span className="planner-project">{task.project.trim()}</span>}
                 {task.notes.length > 0 && <span className="tasks-row-flag" title={`첨부 메모 ${task.notes.length}개`}><Paperclip aria-hidden="true" />{task.notes.length}</span>}
+                {task.design ? <span className="planner-bundle-tag" title={`설계 메모: ${bundleLabels.get(bundleKey("design", task.design)) ?? ""}`}><DraftingCompass aria-hidden="true" /><span>{bundleLabels.get(bundleKey("design", task.design))}</span></span>
+                  : task.blueprint ? <span className="planner-bundle-tag" title={`블루프린트: ${bundleLabels.get(bundleKey("blueprint", task.blueprint)) ?? ""}`}><Workflow aria-hidden="true" /><span>{bundleLabels.get(bundleKey("blueprint", task.blueprint))}</span></span> : null}
               </span>
             </span>
             {task.provider && <span className="tasks-row-agent" title={agentLabel(task.provider)}><ProviderMark provider={task.provider} size={18} /></span>}

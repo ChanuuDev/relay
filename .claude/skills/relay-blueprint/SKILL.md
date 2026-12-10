@@ -1,7 +1,7 @@
 ---
 argument-hint: <blueprint-id|slug|list|bots|send>
 name: relay-blueprint
-description: Relay 블루프린트(노드로 조립한 메모·폴더·세션·지시문 설계도)를 읽고, 봇 목록을 확인하거나 선택한 봇에 전달합니다. 사용자가 "Relay Blueprint를 참조해 주세요. Blueprint ID: …"를 붙여 넣었거나, 블루프린트 설계도를 읽어 작업하라고 하거나, `relay blueprint`로 목록·조립·봇 전달을 요청할 때 사용합니다.
+description: Relay 블루프린트(노드로 조립한 메모·폴더·세션·지시문 설계도)를 읽고, 만들고, 봇 목록을 확인하거나 선택한 봇에 전달합니다. 사용자가 "Relay Blueprint를 참조해 주세요. Blueprint ID: …"를 붙여 넣었거나, 블루프린트 설계도를 읽어 작업하라고 하거나, `relay blueprint`로 목록·만들기·조립·봇 전달을 요청할 때 사용합니다.
 ---
 
 # Relay blueprint
@@ -32,6 +32,29 @@ relay blueprint <ID>
 - 주변 연관 메모가 필요하면 `relay graph neighbors <메모 ID> --depth 2`로 더 읽는다.
 - 작업이 끝나면 참고한 Blueprint ID와 핵심 메모 ID를 `relay update --summary`에 남긴다(내용 전문은 옮기지 않는다).
 
+## 작업 절차 (Relay 업무)
+
+설계도 끝이나 전달 메시지에 `## 작업 절차 (Relay 업무)` 문단이 있으면, 바로 고치기 시작하지 말고 **설계 메모 → Task → 업무 보드** 순서로 진행한다. 자세한 절차는 relay-task 스킬에 있다.
+
+1. 설계 메모를 남긴다: `relay memo write --path "<프로젝트 폴더>/설계" --title "<제목>" --type design --file <파일>`
+2. Task로 쪼개 등록한다: `relay task plan <파일>` — JSON에 `"design": "<설계 메모 ID>"`와 `"blueprint": "<Blueprint ID>"`를 적는다. 블루프린트 앱이 이 설계도에서 나온 Task의 진행을 보인다.
+3. 하나씩 진행한다: `relay task next --blueprint <ID>` → `relay task start <Task ID>` → 작업 → `relay task done <Task ID> --result "<결과>"`
+4. 모두 끝나면 아래 「결과 회신」대로 수신함에 회신한다.
+
+문단이 없는 설계도는 지시사항대로 바로 작업한다. 문단을 이번만 붙이거나 빼서 읽으려면 `relay blueprint <ID> --workflow plan|direct`를 쓴다.
+
+## 설계도 만들기
+
+다른 에이전트나 봇에 일을 넘길 때, 목표와 읽어야 할 메모를 설계도 하나로 묶는다. 화면의 블루프린트 앱에서 이어서 고칠 수 있다.
+
+```text
+relay blueprint create --title "<제목>" --goal "<작업 목표 지시문>" --must <메모 ID> --context <메모·폴더 ID> --project <프로젝트> --slug <짧은-이름>
+```
+
+- `--goal-file <파일>`로 긴 지시문을 넘긴다(`-`는 표준 입력). `--must`(필수 기준)·`--context`(참고 컨텍스트)·`--session`(작업 세션)은 여러 번 줄 수 있다.
+- 받는 쪽의 작업 절차는 기본이 `plan`(설계 메모 → Task → 업무 보드)이다. 바로 작업하게 하려면 `--workflow direct`를 붙인다.
+- 출력의 ID(슬러그)로 `relay blueprint <ID>`를 불러 조립 결과를 확인한 뒤 `relay blueprint send <ID> --bot <대상>`으로 전달한다.
+
 ## 결과 회신 (Relay 수신함)
 
 블루프린트 전달 메시지에 `relay:<deliveryId>` 발신자나 `## 결과 회신 (Relay Inbox)` 안내가 들어 있으면, `orca orchestration reply` 대신 **Relay 수신함**으로 결과를 직접 보낸다(`relay:...`는 Orca 터미널이 아니므로 `orca orchestration reply`가 `terminal_not_found`로 실패한다).
@@ -56,12 +79,13 @@ relay inbox reply <deliveryId> --file report.md --state finished
 
 | 명령 | 용도 |
 |---|---|
-| `relay blueprint <ID\|slug>` | 설계도를 계층 ID 트리로 컴파일해 출력 (`--full` 본문 포함, `--budget <토큰>`, `--raw`, `--json`) |
+| `relay blueprint <ID\|slug>` | 설계도를 계층 ID 트리로 컴파일해 출력 (`--full` 본문 포함, `--budget <토큰>`, `--raw`, `--workflow plan\|direct`, `--json`) |
+| `relay blueprint create --title <제목> --goal <지시>` | 설계도 만들기 (`--goal-file`, `--must`, `--context`, `--session`, `--project`, `--slug`, `--description`, `--full`, `--workflow plan\|direct`) |
 | `relay blueprint list [--project <이름>]` | 저장된 블루프린트 목록 (ID·슬러그·제목·노드 수·수정 시각) |
 | `relay blueprint inspect <ID\|slug>` | 설계도의 노드·와이어·참조 메모·경고 확인 |
 | `relay blueprint link <ID\|slug>` | 다른 에이전트/채팅에 붙여 넣을 참조 문구 한 줄 출력 |
 | `relay blueprint bots [--adapter <종류>]` | 전달 가능한 봇 목록과 상태 확인 (Orca 봇, Webhook 봇 등) |
-| `relay blueprint send <ID\|slug> --bot <대상>` | 선택한 봇으로 설계도 전달 (`--adapter`, `--chat new\|home\|<id>`, `--type handoff\|question`, `--style link\|hybrid\|inline`, `--note "..."`) |
+| `relay blueprint send <ID\|slug> --bot <대상>` | 선택한 봇으로 설계도 전달 (`--adapter`, `--chat new\|home\|<id>`, `--type handoff\|question`, `--style link\|hybrid\|inline`, `--workflow plan\|direct`, `--note "..."`) |
 | `relay inbox reply <deliveryId>` | 블루프린트 전달에 대한 작업 결과(Markdown 전문)를 Relay 수신함으로 회신 (`--body`, `--file`, `--stdin`, `--state`, `--subject`) |
 | `relay inbox [list] [--unread]` | 수신함에 도착한 봇 응답 목록 조회 (`show <ID>`, `read <ID\|--all>`, `delete <ID>`, `send`) |
 | `relay blueprint export\|import <파일>` | 블루프린트 JSON 내보내기·가져오기 |

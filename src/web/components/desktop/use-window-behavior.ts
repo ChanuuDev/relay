@@ -10,6 +10,8 @@ export const RESIZE_DIRS: ResizeDir[] = ["n", "s", "e", "w", "ne", "nw", "se", "
 
 /** 상단바 안의 조작 요소에서는 드래그를 시작하지 않는다. */
 const INTERACTIVE = "a, button, input, select, textarea, [role=button], [role=tab], [role=menu], summary, [contenteditable]";
+/** 상단바에서 연 드롭다운처럼 포털로 다른 곳에 그려진 자식의 이벤트도 React 트리를 따라 올라온다. 막대 안에서 난 이벤트만 창을 옮긴다. */
+const outside = (event: { currentTarget: HTMLElement; target: EventTarget }) => !event.currentTarget.contains(event.target as Node);
 
 function track(handle: HTMLElement, event: ReactPointerEvent, onMove: (moveEvent: PointerEvent) => void, onEnd?: () => void) {
   handle.setPointerCapture(event.pointerId);
@@ -30,7 +32,7 @@ export function useDragHandle(id: AppId) {
   const onPointerDown = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     const state = useDesktop.getState();
     if (event.button !== 0 || state.mobile || state.windows[id].maximized) return;
-    if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
+    if (outside(event) || (event.target as HTMLElement).closest(INTERACTIVE)) return;
     if (document.querySelector("[role=menu]")) return;
     const handle = event.currentTarget;
     const startX = event.clientX, startY = event.clientY;
@@ -52,7 +54,7 @@ export function useDragHandle(id: AppId) {
 
   const onDoubleClick = useCallback((event: ReactMouseEvent<HTMLElement>) => {
     if (useDesktop.getState().mobile) return;
-    if ((event.target as HTMLElement).closest(INTERACTIVE)) return;
+    if (outside(event) || (event.target as HTMLElement).closest(INTERACTIVE)) return;
     useDesktop.getState().toggleMaximize(id);
   }, [id]);
 

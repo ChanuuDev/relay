@@ -19,12 +19,26 @@ export const TASK_AGENTS: Record<TaskProvider, { agent: string; label: string; c
   google: { agent: "antigravity", label: "Antigravity", company: "Google" },
 };
 
+/** 작업 기록 한 건: 누가(어느 세션이) 언제 시작·기록·검토 요청·완료했는지. 세션은 Relay 세션 기록의 provider와 Provider Session ID다. */
+export const TASK_LOG_KINDS = ["start", "note", "review", "done", "reopen"] as const;
+export type TaskLogKind = (typeof TASK_LOG_KINDS)[number];
+export const TASK_LOG_LABELS: Record<TaskLogKind, string> = { start: "시작", note: "기록", review: "검토 요청", done: "완료", reopen: "다시 엶" };
+export type TaskLog = { at: number; kind: TaskLogKind; text: string; provider: string | null; sessionId: string | null };
+/** 기록을 남기는 쪽. 사람이 화면에서 옮기면 둘 다 null이다. */
+export type TaskActor = { provider: string | null; sessionId: string | null };
+
 /** 할 일 하나. board가 true면 업무 보드의 status 칸에 position 순서로 놓이고, false면(완료가 아니면) 인벤토리에 있다. */
 export type Task = {
   id: string; title: string; project: string; memo: string;
   provider: TaskProvider | null; status: TaskStatus; board: boolean; position: number | null;
   /** 첨부한 Relay 메모 ID */
   notes: string[];
+  /** 이 Task를 쪼갠 설계 메모의 ID. 같은 값을 가진 Task가 한 「업무 묶음」이다. */
+  design: string | null;
+  /** 이 Task가 나온 블루프린트의 ID */
+  blueprint: string | null;
+  /** 작업 기록(오래된 것부터, 최근 MAX_TASK_LOG건) */
+  log: TaskLog[];
   createdAt: number; updatedAt: number;
   /** status가 done이 된 시각. done이 아니면 null이다. */
   completedAt: number | null;
@@ -51,12 +65,17 @@ export type BoardAction =
   | { action: "remove"; id: string }
   | { action: "clear-done" };
 export type BoardApplied = { schemaVersion: 1; revision: number; changed: number };
-export type TaskFilter = { status?: TaskStatus[]; provider?: TaskProvider | "none"; project?: string; board?: boolean };
+export type TaskFilter = { status?: TaskStatus[]; provider?: TaskProvider | "none"; project?: string; board?: boolean; design?: string; blueprint?: string };
 export type EventFilter = { from?: string; to?: string };
 
 export const MAX_PLANNER_TITLE = 200;
 export const MAX_PLANNER_MEMO = 20_000;
 export const MAX_ATTACHMENTS = 50;
+/** Task 하나에 남기는 작업 기록 수. 넘으면 오래된 것부터 버린다. */
+export const MAX_TASK_LOG = 100;
+export const MAX_TASK_LOG_TEXT = 2000;
+/** 한 번에 등록하는 묶음의 Task 수 */
+export const MAX_PLAN_TASKS = 100;
 /** 한 번에 받는 항목 수. 화면은 고친 항목만 모아 보낸다. */
 export const MAX_PLANNER_BATCH = 1000;
 /** 잔디 한 번에 보는 최대 날 수. 화면은 53주(371일)를 본다. */
@@ -131,6 +150,9 @@ export function parseTask(value: unknown, field: string, now: number): Task {
   if (noteIds.length > MAX_ATTACHMENTS) fail(`${field}.notes는 ${MAX_ATTACHMENTS}개까지 첨부합니다.`);
   const status = oneOf(entry.status, TASK_STATUSES, `${field}.status`, "todo");
   if (entry.board !== undefined && typeof entry.board !== "boolean") fail(`${field}.board는 true 또는 false여야 합니다.`);
+  const rawLog = entry.log === undefined || entry.log === null ? [] : entry.log;
+  if (!Array.isArray(rawLog)) fail(`${field}.log는 배열이어야 합니다.`);
+  const log = (rawLog as unknown[]).map((item, index) => parseTaskLog(item, `${field}.log[${index}]`, now)).slice(-MAX_TASK_LOG);
   const updatedAt = time(entry.updatedAt, now);
   return {
     id: plannerId(entry.id, `${field}.id`),
@@ -142,10 +164,28 @@ export function parseTask(value: unknown, field: string, now: number): Task {
     board: entry.board === true,
     position: position(entry.position, `${field}.position`),
     notes: noteIds,
+    design: link(entry.design, `${field}.design`),
+    blueprint: link(entry.blueprint, `${field}.blueprint`),
+    log,
     createdAt: time(entry.createdAt, now),
     updatedAt,
     completedAt: status === "done" ? time(entry.completedAt, updatedAt) : null,
   };
+}
+
+const link = (value: unknown, field: string) => (value === undefined || value === null || value === "" ? null : plannerId(value, field));
+const ACTOR = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+/** 기록에 남길 세션. 모양이 맞지 않으면 버리지 않고 거부한다(세션 ID에는 줄바꿈·제어 문자가 없다). */
+function parseActor(value: Record<string, unknown>, field: string): TaskActor {
+  const provider = value.provider === undefined || value.provider === null || value.provider === "" ? null
+    : typeof value.provider === "string" && ACTOR.test(value.provider) ? value.provider : fail(`${field}.provider가 올바르지 않습니다.`);
+  const sessionId = value.sessionId === undefined || value.sessionId === null || value.sessionId === "" ? null
+    : typeof value.sessionId === "string" && value.sessionId.length <= 200 && !/[\x00-\x1f\x7f]/.test(value.sessionId) ? value.sessionId : fail(`${field}.sessionId가 올바르지 않습니다.`);
+  return { provider, sessionId };
+}
+function parseTaskLog(value: unknown, field: string, now: number): TaskLog {
+  const entry = object(value, field);
+  return { at: time(entry.at, now), kind: oneOf(entry.kind, TASK_LOG_KINDS, `${field}.kind`), text: text(entry.text, MAX_TASK_LOG_TEXT, "기록"), ...parseActor(entry, field) };
 }
 
 /** 화면이나 에이전트가 보낸 Task 저장 묶음. 하나라도 틀리면 아무것도 쓰지 않고 거부한다. */
@@ -162,6 +202,8 @@ export function parseTaskFilter(query: Record<string, string>): TaskFilter {
     else if (key === "provider") filter.provider = value === "none" ? "none" : oneOf(value, TASK_PROVIDERS, "provider");
     else if (key === "project") filter.project = text(value, MAX_PLANNER_TITLE, "project");
     else if (key === "board") filter.board = value === "true" ? true : value === "false" ? false : fail("board는 true 또는 false여야 합니다.");
+    else if (key === "design") filter.design = plannerId(value, "design");
+    else if (key === "blueprint") filter.blueprint = plannerId(value, "blueprint");
     else fail(`허용하지 않는 query key: ${key}`);
   }
   return filter;
@@ -170,7 +212,9 @@ export const filterTasks = (tasks: Task[], filter: TaskFilter) => tasks.filter((
   (!filter.status || filter.status.includes(task.status))
   && (!filter.provider || (filter.provider === "none" ? task.provider === null : task.provider === filter.provider))
   && (filter.project === undefined || task.project === filter.project)
-  && (filter.board === undefined || task.board === filter.board));
+  && (filter.board === undefined || task.board === filter.board)
+  && (filter.design === undefined || task.design === filter.design)
+  && (filter.blueprint === undefined || task.blueprint === filter.blueprint));
 
 // ── 업무 보드 ──────────────────────────────────────────────
 
@@ -247,6 +291,128 @@ export function parseBoardAction(raw: unknown): BoardAction {
     default:
       return fail("action: place | remove | clear-done 중 하나를 입력하세요.");
   }
+}
+
+// ── 작업 절차: 묶음 등록 · 시작 · 기록 · 완료 ───────────────
+// 에이전트는 설계 메모 하나에서 Task를 쪼개 등록하고(planTasks), 하나씩 시작해 끝낸다(stepTask). CLI와 화면이 같은 함수를 쓴다.
+
+const need = (tasks: Task[], id: string) => tasks.find((item) => item.id === id) ?? (() => { throw new RelayError("NOT_FOUND", "Task가 없습니다.", 3, 404); })();
+
+/** ID나 그 앞부분(6자 이상)으로 Task를 찾는다. 없으면 NOT_FOUND, 여럿이면 후보와 함께 거부한다. */
+export function resolveTask(tasks: readonly Task[], raw: string): Task {
+  const wanted = raw.trim();
+  const exact = tasks.find((task) => task.id === wanted);
+  if (exact) return exact;
+  const matches = wanted.length >= 6 ? tasks.filter((task) => task.id.startsWith(wanted)) : [];
+  if (matches.length === 1) return matches[0]!;
+  if (matches.length > 1) throw new RelayError("INVALID_ARGUMENT", `‘${wanted}’로 시작하는 Task가 여럿입니다. 더 긴 ID로 지정하세요.`, 2, 400,
+    { matches: matches.slice(0, 20).map((task) => ({ id: task.id, title: task.title })) });
+  throw new RelayError("NOT_FOUND", `Task를 찾을 수 없습니다: ${wanted}. relay task list로 확인하세요.`, 3, 404);
+}
+
+/** 상태만 바꾼다. 보드에 있으면 그 칸 맨 아래로 옮긴다. 바뀐 Task들을 돌려준다(같은 상태면 빈 배열). */
+export function moveTask(tasks: Task[], id: string, status: TaskStatus, now = Date.now()): Task[] {
+  const task = need(tasks, id);
+  if (task.status === status) return [];
+  if (task.board) return placeOnBoard(tasks, id, status, null, now);
+  return [{ ...task, updatedAt: now, ...withStatus(task, status, now) }];
+}
+
+export type TaskStep = { kind: TaskLogKind; text?: string; actor?: TaskActor };
+const STEP_STATUS: Record<TaskLogKind, TaskStatus | null> = { start: "doing", note: null, review: "review", done: "done", reopen: "todo" };
+
+/** 작업 절차의 한 걸음을 적용하고 기록을 남긴다. 시작은 보드의 진행 중 칸에 올리고, 담당이 비어 있으면 시작한 에이전트를 담당으로 적는다.
+ *  같은 세션이 이미 시작한 Task를 다시 시작하면 아무것도 바꾸지 않는다. 바뀐 Task들을 돌려준다. */
+export function stepTask(tasks: Task[], id: string, step: TaskStep, now = Date.now()): Task[] {
+  const task = need(tasks, id);
+  const actor: TaskActor = { provider: step.actor?.provider ?? null, sessionId: step.actor?.sessionId ?? null };
+  const note = (step.text ?? "").trim().slice(0, MAX_TASK_LOG_TEXT);
+  const target = STEP_STATUS[step.kind];
+  let changed: Task[] = [];
+  if (step.kind === "start") {
+    const last = [...task.log].reverse().find((entry) => entry.kind === "start" || entry.kind === "done" || entry.kind === "review" || entry.kind === "reopen");
+    const same = task.board && task.status === "doing" && last?.kind === "start" && last.sessionId === actor.sessionId && last.provider === actor.provider;
+    if (same && !note) return [];
+    if (!(task.board && task.status === "doing")) changed = placeOnBoard(tasks, id, "doing", null, now);
+  } else if (target) changed = moveTask(tasks, id, target, now);
+  const base = changed.find((item) => item.id === id) ?? task;
+  const provider = step.kind === "start" && base.provider === null && (TASK_PROVIDERS as readonly string[]).includes(actor.provider ?? "") ? actor.provider as TaskProvider : base.provider;
+  const next: Task = { ...base, provider, updatedAt: now, log: [...base.log, { at: now, kind: step.kind, text: note, ...actor }].slice(-MAX_TASK_LOG) };
+  return [...changed.filter((item) => item.id !== id), next];
+}
+
+const oldestFirst = (a: Task, b: Task) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1);
+/** 다음에 할 Task: 진행 중이 있으면 그것(이어서 한다), 없으면 보드 「할 일」 칸 맨 위, 그다음 인벤토리에서 먼저 만든 것. */
+export function nextTask(tasks: Task[], filter: TaskFilter = {}): Task | null {
+  const pool = filterTasks(tasks, filter);
+  const off = (status: TaskStatus) => pool.filter((task) => !task.board && task.status === status).sort(oldestFirst);
+  return columnOf(pool, "doing")[0] ?? off("doing")[0] ?? columnOf(pool, "todo")[0] ?? off("todo")[0] ?? null;
+}
+
+/** 묶음의 진행: 상태마다 몇 개인지 */
+export function taskProgress(tasks: readonly Task[]) {
+  const count = (status: TaskStatus) => tasks.filter((task) => task.status === status).length;
+  return { total: tasks.length, todo: count("todo"), doing: count("doing"), review: count("review"), done: count("done") };
+}
+
+export type TaskPlanItem = { id: string | null; title: string; memo: string | null; notes: string[] | null; provider: TaskProvider | null | undefined; project: string | null };
+/** 설계 하나에서 쪼갠 Task 묶음. 위의 값은 항목이 따로 주지 않았을 때 쓰는 기본값이다. */
+export type TaskPlan = { project: string; design: string | null; blueprint: string | null; provider: TaskProvider | null; board: boolean; tasks: TaskPlanItem[] };
+
+/** `relay task plan`이 받는 파일. tasks는 순서대로 등록하고, 제목 없는 항목은 받지 않는다. */
+export function parseTaskPlan(raw: unknown): TaskPlan {
+  const value = object(raw, "묶음");
+  for (const key of Object.keys(value)) if (!["project", "design", "blueprint", "provider", "board", "tasks"].includes(key)) fail(`허용하지 않는 키: ${key}`);
+  if (!Array.isArray(value.tasks) || !value.tasks.length) fail("tasks는 하나 이상의 Task 배열이어야 합니다.");
+  const list = value.tasks as unknown[];
+  if (list.length > MAX_PLAN_TASKS) fail(`한 번에 ${MAX_PLAN_TASKS}개까지 등록합니다.`);
+  if (value.board !== undefined && typeof value.board !== "boolean") fail("board는 true 또는 false여야 합니다.");
+  const agent = (given: unknown, field: string) => (given === null || given === "" ? null : oneOf(given, TASK_PROVIDERS, field));
+  const seen = new Set<string>();
+  const tasks = list.map((item, index): TaskPlanItem => {
+    const field = `tasks[${index}]`;
+    const entry = object(item, field);
+    for (const key of Object.keys(entry)) if (!["id", "title", "memo", "notes", "provider", "project"].includes(key)) fail(`${field}: 허용하지 않는 키: ${key}`);
+    const title = text(entry.title, MAX_PLANNER_TITLE, "제목").trim();
+    if (!title) fail(`${field}.title이 비어 있습니다.`);
+    const id = entry.id === undefined || entry.id === null ? null : plannerId(entry.id, `${field}.id`);
+    if (id) { if (seen.has(id)) fail(`${field}.id가 겹칩니다: ${id}`); seen.add(id); }
+    if (entry.notes !== undefined && entry.notes !== null && !Array.isArray(entry.notes)) fail(`${field}.notes는 메모 ID 배열이어야 합니다.`);
+    const notes = Array.isArray(entry.notes) ? [...new Set(entry.notes.map((note, at) => plannerId(note, `${field}.notes[${at}]`)))] : null;
+    if (notes && notes.length > MAX_ATTACHMENTS) fail(`${field}.notes는 ${MAX_ATTACHMENTS}개까지 첨부합니다.`);
+    return { id, title, memo: entry.memo === undefined || entry.memo === null ? null : text(entry.memo, MAX_PLANNER_MEMO, "메모"), notes,
+      provider: entry.provider === undefined ? undefined : agent(entry.provider, `${field}.provider`),
+      project: entry.project === undefined || entry.project === null ? null : text(entry.project, MAX_PLANNER_TITLE, "프로젝트") };
+  });
+  return { project: text(value.project, MAX_PLANNER_TITLE, "프로젝트").trim(), design: link(value.design, "design"), blueprint: link(value.blueprint, "blueprint"),
+    provider: value.provider === undefined ? null : agent(value.provider, "provider"), board: value.board !== false, tasks };
+}
+
+export type PlannedTasks = { upserts: Task[]; ids: string[]; created: string[]; updated: string[] };
+/** 묶음을 Task로 만든다. 새 Task는 준 순서대로 만들고(만든 시각이 1ms씩 늦다) board면 「할 일」 칸 아래에 차례로 놓는다.
+ *  id가 이미 있는 Task면 제목·내용·첨부·프로젝트·담당·설계만 고치고 진행 상태·자리·기록은 그대로 둔다. */
+export function planTasks(existing: Task[], plan: TaskPlan, makeId: () => string, now = Date.now()): PlannedTasks {
+  let state = [...existing];
+  const touched = new Map<string, Task>();
+  const ids: string[] = [], created: string[] = [], updated: string[] = [];
+  const put = (task: Task) => { touched.set(task.id, task); state = state.some((item) => item.id === task.id) ? state.map((item) => (item.id === task.id ? task : item)) : [...state, task]; };
+  plan.tasks.forEach((item, index) => {
+    const found = item.id ? state.find((task) => task.id === item.id) : undefined;
+    const shared = { project: (item.project ?? plan.project).trim(), provider: item.provider === undefined ? plan.provider : item.provider, design: plan.design, blueprint: plan.blueprint };
+    if (found) {
+      put({ ...found, title: item.title, memo: item.memo ?? found.memo, notes: item.notes ?? found.notes, project: item.project !== null || plan.project ? shared.project : found.project,
+        provider: item.provider !== undefined || plan.provider ? shared.provider : found.provider, design: plan.design ?? found.design, blueprint: plan.blueprint ?? found.blueprint, updatedAt: now });
+      updated.push(found.id); ids.push(found.id);
+      return;
+    }
+    const at = now + index;
+    const task: Task = { id: item.id ?? makeId(), title: item.title, memo: item.memo ?? "", notes: item.notes ?? [], ...shared, status: "todo", board: false, position: null, log: [],
+      createdAt: at, updatedAt: at, completedAt: null };
+    put(task);
+    if (plan.board) for (const moved of placeOnBoard(state, task.id, "todo", null, at)) put(moved);
+    created.push(task.id); ids.push(task.id);
+  });
+  return { upserts: [...touched.values()], ids, created, updated };
 }
 
 // ── 캘린더 ─────────────────────────────────────────────────

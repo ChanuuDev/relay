@@ -101,7 +101,7 @@ function nodeSubtitle(node: BlueprintNode, items: Items, sessions: Map<string, B
     case "output":
       return {
         title: "설계도 출력",
-        detail: `${node.data.contentMode === "full" ? "트리 + 본문" : "계층 ID 트리"} · 예산 ${node.data.budgetTokens.toLocaleString()} tok`,
+        detail: `${node.data.contentMode === "full" ? "트리 + 본문" : "계층 ID 트리"} · 예산 ${node.data.budgetTokens.toLocaleString()} tok${node.data.workflow === "plan" ? " · Task 절차" : ""}`,
       };
   }
 }

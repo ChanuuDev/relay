@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import path from "node:path";
 import { activityStreaks, bucketActivity, dayKey, fetchHolidayYear, holidayApiRequest, holidaysBetween, holidaysStale, isDate, isDateTime, koreanHolidays, mergedHolidayList,
-  msUntilSeoulMidnight, normalizeApiHolidays, parseActivityQuery, parseEvent, parseHolidayApi, parseHolidayQuery, parseTask, placeOnBoard, removeFromBoard, type Task } from "@relay/core";
+  msUntilSeoulMidnight, normalizeApiHolidays, parseActivityQuery, parseEvent, parseHolidayApi, parseHolidayQuery, parseTask, placeOnBoard, removeFromBoard, filterTasks, MAX_TASK_LOG, moveTask, nextTask, parseTaskFilter, parseTaskPlan, planTasks, resolveTask, stepTask, taskProgress, type Task } from "@relay/core";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { holidayCachePath, readHolidayCache, startHolidaySync, syncLocalHolidays } from "../src/planner/holidays";
 import { handler } from "../src/web/server";
@@ -12,10 +12,102 @@ import { HOOK_SUMMARY } from "../src/session/session.service";
 import { PlannerStore } from "../src/planner/planner.store";
 import { cleanup, fixture, input, temporary } from "./helpers";
 import v8Schema from "../src/db/migrations/008_init.sql" with { type: "text" };
-import latestSchema from "../src/db/migrations/014_init.sql" with { type: "text" };
+import latestSchema from "../src/db/migrations/015_init.sql" with { type: "text" };
 
 const task = (id: string, extra: Partial<Task> = {}): Task => ({ id, title: id, project: "", memo: "", provider: null, status: "todo", board: false, position: null, notes: [],
-  createdAt: 1, updatedAt: 1, completedAt: null, ...extra });
+  design: null, blueprint: null, log: [], createdAt: 1, updatedAt: 1, completedAt: null, ...extra });
+
+describe("작업 절차: 묶음 등록과 한 걸음씩 진행", () => {
+  const actor = { provider: "anthropic", sessionId: "session-1" };
+
+  test("Task: 설계 메모·블루프린트·작업 기록을 받고, 틀린 기록은 거부하며, 기록은 최근 100건만 남긴다", () => {
+    const parsed = parseTask({ id: "a", design: "memo-1", blueprint: "", log: [{ at: 5, kind: "start", text: "시작", provider: "anthropic", sessionId: "s1" }, { kind: "note" }] }, "t", 9);
+    expect(parsed.design).toBe("memo-1");
+    expect(parsed.blueprint).toBeNull();
+    expect(parsed.log).toEqual([{ at: 5, kind: "start", text: "시작", provider: "anthropic", sessionId: "s1" }, { at: 9, kind: "note", text: "", provider: null, sessionId: null }]);
+    expect(() => parseTask({ id: "a", log: [{ kind: "ship" }] }, "t", 1)).toThrow();
+    expect(() => parseTask({ id: "a", log: [{ kind: "note", sessionId: "a\nb" }] }, "t", 1)).toThrow();
+    expect(() => parseTask({ id: "a", design: "bad id" }, "t", 1)).toThrow();
+    expect(parseTask({ id: "a", log: Array.from({ length: MAX_TASK_LOG + 5 }, (_, at) => ({ at, kind: "note", text: String(at) })) }, "t", 1).log[0]!.text).toBe("5");
+    expect(filterTasks([task("a", { design: "d1" }), task("b", { design: "d2", blueprint: "bp" })], parseTaskFilter({ design: "d2", blueprint: "bp" })).map((item) => item.id)).toEqual(["b"]);
+  });
+
+  test("묶음 등록: 준 순서대로 만들어 할 일 칸에 차례로 놓고, 다시 넣으면 내용만 고친다", () => {
+    let next = 0;
+    const plan = parseTaskPlan({ project: "relay", design: "memo-1", provider: "anthropic", tasks: [{ title: " 첫 일 ", memo: "조건" }, { id: "fixed", title: "둘째 일", notes: ["n1", "n1"] }, { title: "셋째 일", provider: null }] });
+    const planned = planTasks([task("old", { board: true, status: "todo", position: 1 })], plan, () => `new-${++next}`, 1000);
+    expect(planned.ids).toEqual(["new-1", "fixed", "new-2"]);
+    expect(planned.created).toEqual(planned.ids);
+    const made = planned.ids.map((id) => planned.upserts.find((item) => item.id === id)!);
+    expect(made.map((item) => [item.title, item.position, item.board, item.status, item.design, item.project, item.provider, item.createdAt]))
+      .toEqual([["첫 일", 2, true, "todo", "memo-1", "relay", "anthropic", 1000], ["둘째 일", 3, true, "todo", "memo-1", "relay", "anthropic", 1001], ["셋째 일", 4, true, "todo", "memo-1", "relay", null, 1002]]);
+    expect(made[1]!.notes).toEqual(["n1"]);
+    // 진행한 뒤 같은 묶음을 다시 넣으면 제목만 바뀌고 상태·자리·기록은 남는다.
+    const moved = stepTask(made, "fixed", { kind: "start", actor }, 2000);
+    const state = made.map((item) => moved.find((changed) => changed.id === item.id) ?? item);
+    const again = planTasks(state, parseTaskPlan({ design: "memo-1", tasks: [{ id: "fixed", title: "둘째 일(고침)" }] }), () => "never", 3000);
+    expect(again.updated).toEqual(["fixed"]);
+    expect(again.upserts).toHaveLength(1);
+    expect(again.upserts[0]).toMatchObject({ title: "둘째 일(고침)", status: "doing", project: "relay", provider: "anthropic", notes: ["n1"], createdAt: 1001 });
+    expect(again.upserts[0]!.log).toHaveLength(1);
+    expect(planTasks([], parseTaskPlan({ board: false, tasks: [{ title: "보드 밖" }] }), () => "x", 1).upserts[0]).toMatchObject({ board: false, position: null });
+    expect(() => parseTaskPlan({ tasks: [] })).toThrow();
+    expect(() => parseTaskPlan({ tasks: [{ title: "  " }] })).toThrow();
+    expect(() => parseTaskPlan({ tasks: [{ id: "a", title: "x" }, { id: "a", title: "y" }] })).toThrow();
+    expect(() => parseTaskPlan({ tasks: [{ title: "x", due: "내일" }] })).toThrow();
+  });
+
+  test("시작은 진행 중 칸에 올리고 세션과 담당을 남기며, 같은 세션이 다시 시작하면 그대로 둔다", () => {
+    const tasks = [task("a"), task("b", { board: true, status: "doing", position: 1 })];
+    const started = stepTask(tasks, "a", { kind: "start", text: " 코어부터 ", actor }, 500);
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({ id: "a", status: "doing", board: true, position: 2, provider: "anthropic", updatedAt: 500 });
+    expect(started[0]!.log).toEqual([{ at: 500, kind: "start", text: "코어부터", provider: "anthropic", sessionId: "session-1" }]);
+    const state = [started[0]!, tasks[1]!];
+    expect(stepTask(state, "a", { kind: "start", actor }, 600)).toEqual([]);
+    expect(stepTask(state, "a", { kind: "start", actor: { provider: "openai", sessionId: "other" } }, 600)[0]!.log).toHaveLength(2);
+    // 담당이 이미 있으면 바꾸지 않고, 모르는 제공자는 담당으로 적지 않는다.
+    expect(stepTask([task("c", { provider: "xai" })], "c", { kind: "start", actor }, 1)[0]!.provider).toBe("xai");
+    expect(stepTask([task("c")], "c", { kind: "start", actor: { provider: "local-llm", sessionId: "s" } }, 1)[0]!.provider).toBeNull();
+    expect(() => stepTask(tasks, "none", { kind: "start" })).toThrow();
+  });
+
+  test("기록·검토 요청·완료·다시 열기는 상태와 완료 시각을 맞추고 기록을 덧붙인다", () => {
+    const doing = stepTask([task("a")], "a", { kind: "start", actor }, 100)[0]!;
+    const noted = stepTask([doing], "a", { kind: "note", text: "결정: 필드 셋", actor }, 200)[0]!;
+    expect(noted).toMatchObject({ status: "doing", updatedAt: 200 });
+    const review = stepTask([noted], "a", { kind: "review", text: "확인 부탁", actor }, 300)[0]!;
+    expect(review).toMatchObject({ status: "review", board: true, completedAt: null });
+    const done = stepTask([review], "a", { kind: "done", text: "테스트 통과", actor }, 400)[0]!;
+    expect(done).toMatchObject({ status: "done", completedAt: 400 });
+    const reopened = stepTask([done], "a", { kind: "reopen" }, 500)[0]!;
+    expect(reopened).toMatchObject({ status: "todo", completedAt: null });
+    expect(reopened.log.map((entry) => entry.kind)).toEqual(["start", "note", "review", "done", "reopen"]);
+    expect(reopened.log[4]).toEqual({ at: 500, kind: "reopen", text: "", provider: null, sessionId: null });
+    // 보드에 없는 Task를 완료하면 보드에 올리지 않는다.
+    expect(stepTask([task("b")], "b", { kind: "done" }, 9)[0]).toMatchObject({ status: "done", board: false, completedAt: 9 });
+    expect(moveTask([task("b")], "b", "todo")).toEqual([]);
+  });
+
+  test("다음 할 일: 진행 중이 먼저, 그다음 할 일 칸 맨 위, 그다음 인벤토리의 먼저 만든 것", () => {
+    const tasks = [task("inv-new", { createdAt: 9 }), task("inv-old", { createdAt: 2 }), task("top", { board: true, position: 1 }), task("second", { board: true, position: 2 }),
+      task("done", { status: "done", board: true, position: 1 })];
+    expect(nextTask(tasks)!.id).toBe("top");
+    expect(nextTask([...tasks, task("working", { board: true, status: "doing", position: 1 })])!.id).toBe("working");
+    expect(nextTask(tasks.filter((item) => !item.board))!.id).toBe("inv-old");
+    expect(nextTask(tasks, { design: "none" })).toBeNull();
+    expect(nextTask([task("x", { design: "d" }), task("y", { board: true, position: 1 })], { design: "d" })!.id).toBe("x");
+    expect(taskProgress([task("a"), task("b", { status: "done" }), task("c", { status: "doing" })])).toEqual({ total: 3, todo: 1, doing: 1, review: 0, done: 1 });
+  });
+
+  test("ID 앞부분으로 Task를 찾고, 여럿이거나 없으면 알린다", () => {
+    const tasks = [task("abcdef-1"), task("abcdef-2"), task("zzzzzz-9")];
+    expect(resolveTask(tasks, "zzzzzz").id).toBe("zzzzzz-9");
+    expect(resolveTask(tasks, "abcdef-1").id).toBe("abcdef-1");
+    expect(() => resolveTask(tasks, "abcdef")).toThrow(/여럿/);
+    expect(() => resolveTask(tasks, "zzz")).toThrow(/찾을 수 없습니다/);
+  });
+});
 
 describe("일정 관리 공용 규칙", () => {
   test("날짜·시각은 달력에 있는 값만 받는다", () => {
@@ -31,7 +123,7 @@ describe("일정 관리 공용 규칙", () => {
   test("Task: 모르는 키는 버리고, 첨부 메모 중복을 없애고, 완료 시각은 상태를 따른다", () => {
     const parsed = parseTask({ id: "a", title: "할 일", status: "done", notes: ["m1", "m1", "m2"], updatedAt: 50, extra: true }, "t", 99);
     expect(parsed).toEqual({ id: "a", title: "할 일", project: "", memo: "", provider: null, status: "done", board: false, position: null, notes: ["m1", "m2"],
-      createdAt: 99, updatedAt: 50, completedAt: 50 });
+      design: null, blueprint: null, log: [], createdAt: 99, updatedAt: 50, completedAt: 50 });
     expect(parseTask({ id: "a", status: "doing", completedAt: 5 }, "t", 1).completedAt).toBeNull();
     expect(parseTask({ id: "a", provider: "google" }, "t", 1).provider).toBe("google");
     expect(() => parseTask({ id: "a", provider: "unknown" }, "t", 1)).toThrow("provider");

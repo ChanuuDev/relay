@@ -2,6 +2,13 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.14.0 (2026-12-10)
+
+- **에이전트의 업무 절차(설계 메모 → Task → 업무 보드)**: `relay task`(`list`·`show`·`add`·`plan`·`update`·`next`·`start`·`note`·`review`·`done`·`reopen`·`delete`)와 `relay board`(`place`·`remove`·`clear-done`), `relay memo write`·`relay memo mkdir`, `relay blueprint create`를 더해 에이전트가 도구만으로 설계를 메모에 남기고 Task로 쪼개 보드에 올린 뒤 하나씩 시작·기록·완료한다. 절차는 새 `relay-task` 스킬과 프로젝트 지침에 담고 `relay install-skills`가 함께 설치한다
+- Task에 설계 메모(`design`, 같은 설계에서 나온 Task의 **업무 묶음** 열쇠)·출처 블루프린트(`blueprint`)·작업 기록(`log`: 시작·기록·검토·완료와 세션)을 더함(로컬 DB v15, 원격 서버 마이그레이션 `0009_task_plan`). Tasks·업무 보드는 업무 묶음과 프로젝트로 좁혀 보고, Task 편집기에 설계 메모·블루프린트·작업 기록을, 보드 카드에 마지막 기록을 보인다
+- 블루프린트 출력 노드에 「작업 절차」(`plan`: 설계 → Task → 업무 보드, `direct`: 바로 작업)를 더해 컴파일 결과와 봇 전달문에 절차 문단을 붙이고(`--workflow`로 이번만 바꿈), 제목 줄에 그 설계도에서 나온 Task의 진행을 보인다. 예전 설계도의 컴파일 결과는 그대로다
+- 창 제목 줄 안의 선택 상자에서 항목을 눌러도 창 끌기로 잡혀 선택되지 않던 문제를 고침
+
 ## 1.13.0 (2026-12-10)
 
 - **세션 요약의 꼴**: 요약을 「한두 문장 → 빈 줄 → `- 항목: 내용` 개조식」으로 쓰도록 `relay-session` 스킬·시작 안내·프로젝트 지침에 형식과 예시를 더하고, 세션 화면과 터미널이 요약을 문단과 목록으로 나눠 보이며 항목 이름을 굵게 세운다. 목록·표의 한 줄에는 문단과 항목을 이어 붙인다. 형식이 생기기 전에 한 줄로 쓴 기록도 `라벨: 내용.` 문장을 찾아 목록으로 나눠 보인다(저장된 글은 그대로)

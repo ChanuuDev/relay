@@ -2,14 +2,14 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEven
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle, ArrowDown, ArrowUp, Bot, Check, CheckCircle2, ChevronRight, ClipboardCopy, Code2, ExternalLink, FileText,
-  Folder as FolderIcon, FolderOpen, FolderTree, Inbox, LayoutGrid, Link2, ListChevronsDownUp, MessageSquareText, Paperclip, Plus,
+  Folder as FolderIcon, FolderOpen, FolderTree, Inbox, KanbanSquare, LayoutGrid, Link2, ListChevronsDownUp, MessageSquareText, Paperclip, Plus,
   RefreshCw, Search, Send, ShieldCheck, Sparkles, Terminal, Trash2, Undo2, Unlink, X,
 } from "lucide-react";
 import {
-  blueprintCommand, blueprintLabel, blueprintReference, BOT_STATUS_LABELS, canConnect, compileBlueprint,
+  blueprintCommand, blueprintLabel, blueprintReference, BLUEPRINT_WORKFLOW_LABELS, BLUEPRINT_WORKFLOWS, BOT_STATUS_LABELS, canConnect, compileBlueprint,
   CONTENT_MODE_LABELS, CONTENT_MODES, DELIVERY_STATE_LABELS, DELIVERY_STYLE_LABELS, DELIVERY_STYLES,
   GROUP_PRIORITIES, GROUP_PRIORITY_LABELS, NODE_PORTS, PROMPT_KIND_LABELS, PROMPT_KINDS, shortBlueprintRefs,
-  type Blueprint, type BlueprintEdge, type BlueprintNode, type BotDelivery, type CompiledBlueprint,
+  type Blueprint, type BlueprintEdge, type BlueprintNode, type BlueprintWorkflow, type BotDelivery, type CompiledBlueprint,
   type ContentMode, type DeliveryStyle, type GroupPriority, type NoteItem, type PromptKind, type Session,
 } from "@relay/core";
 import { Window } from "../desktop/window";
@@ -24,6 +24,7 @@ import { useDesktop } from "../../lib/desktop-store";
 import { childMap, labelOf, noteCounts, pathOf, search as searchNotes, useNotes, visibleRows, type Folder, type Item, type Items, type Note } from "../../lib/notes";
 import { resource, type BriefSession, type ListData } from "../../lib/queries";
 import { NODE_META, PALETTE_NODES, useBlueprints } from "../../lib/blueprint";
+import { bundleKey, openBoard, usePlanner } from "../../lib/planner";
 import { BlueprintCanvas } from "./blueprint-canvas";
 import { BlueprintBotsView } from "./blueprint-bots";
 import { BlueprintInboxView } from "./blueprint-inbox";
@@ -207,6 +208,14 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
       { shortId },
     );
   }, [active, items, sessionList, shortId]);
+
+  // 이 설계도에서 나온 Task(받은 에이전트가 relay task plan --blueprint로 등록한 것)의 진행
+  const plannerTasks = usePlanner((state) => state.tasks);
+  const taskProgress = useMemo(() => {
+    if (!active) return null;
+    const mine = Object.values(plannerTasks).filter((task) => task.blueprint === active.id);
+    return mine.length ? { total: mine.length, done: mine.filter((task) => task.status === "done").length, doing: mine.filter((task) => task.status === "doing").length } : null;
+  }, [plannerTasks, active]);
 
   const selectedNode = useMemo(
     () => active?.graph.nodes.find((n) => n.id === selectedNodeId) ?? null,
@@ -413,6 +422,19 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                   disabled={!canUndo} onClick={() => active && undo(active.id)}>
                   <Undo2 aria-hidden="true" />
                 </Button>
+                {active && taskProgress && (
+                  <button
+                    type="button"
+                    className="bp-token-pill bp-task-pill"
+                    data-done={taskProgress.done === taskProgress.total ? "" : undefined}
+                    title={`이 설계도에서 나온 Task ${taskProgress.total}개 — 업무 보드에서 보기`}
+                    onClick={() => openBoard({ bundle: bundleKey("blueprint", active.id) })}
+                  >
+                    <KanbanSquare aria-hidden="true" />
+                    <span>Task {taskProgress.done}/{taskProgress.total}</span>
+                    {taskProgress.doing > 0 && <span className="bp-task-doing" aria-label={`진행 중 ${taskProgress.doing}개`} />}
+                  </button>
+                )}
                 {compiled && (
                   <button
                     type="button"
@@ -1813,6 +1835,20 @@ function NodeInspector({
                   onValueChange={(v) => onUpdateNode(node.id, { contentMode: v as ContentMode })}
                   options={CONTENT_MODES.map((m) => ({ value: m, label: CONTENT_MODE_LABELS[m] }))}
                 />
+              </div>
+              <div className="bp-field">
+                <span>작업 절차</span>
+                <BpSelect
+                  ariaLabel="작업 절차"
+                  value={node.data.workflow ?? "direct"}
+                  onValueChange={(v) => onUpdateNode(node.id, { workflow: v as BlueprintWorkflow })}
+                  options={BLUEPRINT_WORKFLOWS.map((key) => ({ value: key, label: BLUEPRINT_WORKFLOW_LABELS[key] }))}
+                />
+                <p className="bp-field-note">
+                  {(node.data.workflow ?? "direct") === "plan"
+                    ? "받은 에이전트가 설계 메모를 남기고 Task로 쪼개 업무 보드에 올린 뒤 하나씩 진행하도록 절차 문단을 붙입니다."
+                    : "절차 문단 없이 지시사항과 설계도만 전달합니다."}
+                </p>
               </div>
               <label className="bp-field">
                 <span>토큰 예산 (600~32,000)</span>

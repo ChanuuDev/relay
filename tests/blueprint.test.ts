@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   autoLayoutGraph, blueprintReference, botDeliveryMessage, canConnect, compileBlueprint, createDefaultGraph,
-  maskSecretUrl, parseBlueprint, resolveBlueprint, shortBlueprintRefs,
+  deliveryWorkflow, maskSecretUrl, parseBlueprint, parseDeliveryRequest, resolveBlueprint, shortBlueprintRefs, taskWorkflowInstruction,
   type Blueprint, type BlueprintGraph, type NoteItem,
 } from "@relay/core";
 import { BlueprintStore } from "../src/blueprint/blueprint.store";
@@ -275,6 +275,60 @@ describe("Blueprint 공용 엔진 (@relay/core)", () => {
     expect(shortBlueprintRefs(list.map((b) => b.id)).get("bp_aaa11111")?.length).toBeGreaterThanOrEqual(6);
     expect(blueprintReference(list[0]!, "bp_aaa")).toContain("Blueprint ID: alpha");
     expect(maskSecretUrl("https://hooks.example.com/services/T00/B00/secret?token=abc")).toBe("https://hooks.example.com/services/••••?••••");
+  });
+
+  test("작업 절차: plan이면 설계 메모 → Task → 업무 보드 문단이 컴파일 결과와 전달 메시지에 한 번씩 붙는다", () => {
+    const graph = (workflow?: "plan" | "direct"): BlueprintGraph => ({
+      version: 1,
+      nodes: [
+        { id: "p1", type: "prompt", x: 0, y: 0, data: { kind: "goal", title: "목표", text: "결제 모듈을 고친다" } },
+        { id: "out", type: "output", x: 400, y: 0, data: { budgetTokens: 8000, redactSecrets: true, deliveryStyle: "hybrid", contentMode: "tree", ...(workflow ? { workflow } : {}) } },
+      ],
+      edges: [{ id: "e1", source: "p1", sourcePort: "out", target: "out", targetPort: "directive", order: 0 }],
+    });
+    const heading = "## 작업 절차 (Relay 업무)";
+    const count = (text: string) => text.split(heading).length - 1;
+
+    // 예전 설계도(값 없음)와 direct는 문단이 없고 결과가 서로 같다.
+    const legacy = compileBlueprint(sampleBlueprint(graph()), { notes: [] });
+    const direct = compileBlueprint(sampleBlueprint(graph("direct")), { notes: [] });
+    expect(legacy).toMatchObject({ workflow: "direct", workflowText: "" });
+    expect(legacy.markdown).not.toContain(heading);
+    expect(direct.compiledHash).toBe(legacy.compiledHash);
+
+    const plan = compileBlueprint(sampleBlueprint(graph("plan")), { notes: [] });
+    expect(plan.workflow).toBe("plan");
+    expect(plan.workflowText).toBe(taskWorkflowInstruction({ blueprintRef: "deploy-plan", project: "my-app" }));
+    expect(plan.workflowText).toContain('"blueprint": "deploy-plan"');
+    expect(plan.workflowText).toContain("relay task next --blueprint deploy-plan");
+    expect(plan.workflowText).toContain('--project "my-app"');
+    expect(count(plan.markdown)).toBe(1);
+    expect(plan.markdown.indexOf(heading)).toBeLessThan(plan.markdown.indexOf("## 탐색 방법"));
+    expect(plan.compiledHash).not.toBe(legacy.compiledHash);
+    for (const style of ["link", "hybrid", "inline"] as const) {
+      const message = botDeliveryMessage(plan, style, "추가 지시", { deliveryId: "dlv_1" });
+      expect(count(message)).toBe(1);
+      expect(message.indexOf(heading)).toBeLessThan(message.indexOf("## 결과 회신"));
+      expect(botDeliveryMessage(legacy, style, "", { deliveryId: "dlv_1" })).not.toContain(heading);
+    }
+
+    // 이번 한 번만 덮어쓰기: 컴파일 옵션, 전달 요청, 전달 기록의 options.
+    expect(compileBlueprint(sampleBlueprint(graph("plan")), { notes: [] }, { workflow: "direct" }).markdown).toBe(legacy.markdown);
+    expect(compileBlueprint(sampleBlueprint(graph()), { notes: [] }, { workflow: "plan" }).markdown).toBe(plan.markdown);
+    expect(taskWorkflowInstruction({ blueprintRef: "bp_1" })).toContain("--project <프로젝트>");
+    const target = { adapterId: "orca", targetId: "bot-1" };
+    expect(parseDeliveryRequest({ target, workflow: "plan" }).workflow).toBe("plan");
+    expect(parseDeliveryRequest({ target }).workflow).toBeUndefined();
+    expect(() => parseDeliveryRequest({ target, workflow: "later" })).toThrow();
+    expect([deliveryWorkflow({ workflow: "direct" }), deliveryWorkflow({ workflow: "x" }), deliveryWorkflow(null)]).toEqual(["direct", undefined, undefined]);
+
+    // 저장 형식: plan만 남기고, 새 설계도는 plan으로 시작한다.
+    const output = (bp: Blueprint) => bp.graph.nodes.find((node) => node.type === "output")!.data;
+    expect(output(parseBlueprint(sampleBlueprint(graph("plan"))))).toMatchObject({ workflow: "plan" });
+    expect(output(parseBlueprint(sampleBlueprint(graph("direct"))))).not.toHaveProperty("workflow");
+    expect(output(parseBlueprint(sampleBlueprint(graph())))).not.toHaveProperty("workflow");
+    expect(output(sampleBlueprint(createDefaultGraph()))).toMatchObject({ workflow: "plan" });
+    expect(() => parseBlueprint(sampleBlueprint({ ...graph(), nodes: graph().nodes.map((node) => node.type === "output" ? { ...node, data: { ...node.data, workflow: "later" as never } } : node) }))).toThrow();
   });
 
   test("parseBlueprint: 출력 노드가 정확히 1개가 아니면 거부", () => {

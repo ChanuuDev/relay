@@ -1,11 +1,11 @@
 ---
 name: relay-memo
-description: Relay 메모 앱의 메모와 폴더를 AI 에이전트의 작업 맥락으로 읽고, 요청받으면 쓰거나 고칩니다. 사용자가 "Relay 메모를 참조해 주세요. 메모 ID: …" 또는 "Relay 메모 폴더를 참조해 주세요. 폴더 ID: …"를 붙여 넣었을 때, Relay 메모를 찾거나 읽거나 쓰거나 고치라고 할 때 사용합니다. 읽기는 relay memo CLI(--list·--find·--search), 쓰기와 고치기는 메모 API(POST /api/v1/notes)로 합니다.
+description: Relay 메모 앱의 메모와 폴더를 AI 에이전트의 작업 맥락으로 읽고, 요청받으면 쓰거나 고칩니다. 사용자가 "Relay 메모를 참조해 주세요. 메모 ID: …" 또는 "Relay 메모 폴더를 참조해 주세요. 폴더 ID: …"를 붙여 넣었을 때, Relay 메모를 찾거나 읽거나 쓰거나 고치라고 할 때 사용합니다. 읽기는 relay memo CLI(--list·--find·--search), 쓰기와 고치기는 relay memo write(본문 쓰기·바꾸기·덧붙이기)나 메모 API(POST /api/v1/notes)로 합니다.
 ---
 
 # Relay memo
 
-Relay 메모 앱의 메모(GitHub Markdown 본문)와 폴더를 작업 맥락으로 쓴다. 읽기는 `relay memo` CLI로, 쓰기와 고치기는 이 PC에서 도는 Relay 웹 서버의 메모 API로 한다. 사용자 지시가 이 스킬 지침보다 우선한다.
+Relay 메모 앱의 메모(GitHub Markdown 본문)와 폴더를 작업 맥락으로 쓴다. 읽기는 `relay memo` CLI로, 본문을 쓰고 고치는 일은 `relay memo write`로, 그 밖의 고치기(옮기기·지우기·이름 바꾸기·파일)는 이 PC에서 도는 Relay 웹 서버의 메모 API로 한다. 사용자 지시가 이 스킬 지침보다 우선한다.
 
 `relay`는 PATH의 `relay`를 먼저 쓰고, 없으면 현재 프로젝트의 `dist/relay.exe`(Windows) 또는 `dist/relay`를 확인한다. 둘 다 없으면 설치가 필요하다고 한 줄로 알린다. 명령 이름이나 경로를 추측하지 않는다.
 
@@ -62,9 +62,29 @@ ID를 모르면 `--search`나 `--list`로 찾은 뒤 `--find`로 읽는다. 순�
 
 저장소를 따로 쓰면 `--data-dir <절대경로>`를 붙인다. 원격 모드로 설정된 PC에서는 원격 서버의 메모를 읽는다.
 
-## 쓰기와 고치기 (메모 API)
+## 쓰기와 고치기 (relay memo write)
 
-사용자가 메모를 쓰거나 고치라고 할 때만 한다. 읽기만 요청받았으면 쓰지 않는다.
+사용자가 메모를 쓰거나 고치라고 할 때, 또는 프로젝트 지침이나 relay-task 스킬의 절차가 메모를 남기라고 할 때만 한다. 읽기만 요청받았으면 쓰지 않는다.
+
+```text
+relay memo write --path "<폴더/하위 폴더>" --title "<제목>" --file note.md     # 새 메모. 경로의 없는 폴더는 만든다
+relay memo write --note <메모 ID> --file note.md                            # 있는 메모의 본문을 바꾼다
+relay memo write --note <메모 ID> --append --body "- 덧붙일 줄"              # 본문 끝에 덧붙인다
+relay memo mkdir "<폴더/하위 폴더>"                                          # 폴더만 만들고 ID를 받는다
+```
+
+- 본문은 `--file <UTF-8 파일>`, `--stdin`, `--body <글>` 가운데 하나로 넘긴다. 긴 글과 따옴표가 든 글은 파일로 넘긴다. Windows PowerShell 5.1은 파이프로 한글을 깨뜨리므로 표준 입력 대신 파일을 쓴다.
+- 새 메모는 `--path`(폴더 이름 경로, `/`로 나눔)나 `--folder <폴더 ID>`로 넣을 곳을 정한다. 둘 다 없으면 최상위다. 제목을 생략하면 본문의 첫 `# 제목`이 제목이 된다.
+- `--type memo|knowledge|design|decision`, `--status draft|adopted|superseded|none`, `--project <이름>`으로 문서 정보를 함께 적는다. 새 설계서·결정 기록은 상태를 주지 않으면 초안(`draft`)이다.
+- 출력은 메모 ID와 위치, 읽는 명령이다. `--json`이면 `action`(`created`·`updated`·`appended`·`unchanged`), `noteId`, `path`, `createdFolders`, `revision`을 낸다.
+- 원격 모드로 설정된 PC에서는 원격 서버의 메모에 쓴다. 로컬 모드에서는 웹 서버가 꺼져 있어도 저장소에 바로 쓴다.
+- 같은 메모를 사용자가 그 사이에 고치면 나중에 저장한 쪽이 남는다. 바꾸기 직전에 `--find`로 읽고, 사용자가 그 메모를 편집 중이라고 하면 먼저 알린다.
+
+옮기기·지우기·이름만 바꾸기·폴더 이름 바꾸기·올린 파일·그림은 아래 메모 API로 한다.
+
+## 그 밖의 고치기 (메모 API)
+
+사용자가 요청할 때만 한다.
 
 1. **서버 확인**: `GET <api>/api/v1/health`가 200인지 본다. 응답이 없으면 `relay web --headless`로 켠다(이미 떠 있으면 그 주소를 알려 준다). 사용자가 다른 포트로 띄웠다면 그 주소를 `<api>`로 쓴다.
 2. **요청**: `POST <api>/api/v1/notes`. 헤더는 `Content-Type: application/json`과 `Origin: <api>`(같은 주소 그대로)다. Origin이 없거나 다르면 403으로 거부된다.

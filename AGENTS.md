@@ -28,6 +28,16 @@
 
 이전 세션을 이어받을 때는 `relay-session` 스킬을 사용한다.
 
+## 업무 절차 지침
+
+여러 단계로 나뉘는 일(새 기능, 여러 파일에 걸친 수정, 블루프린트나 Task로 맡은 일)은 **설계 메모 → Task → 업무 보드** 순서로 Relay에 남기며 진행한다. 사람은 메모·Tasks·업무 화면에서 같은 내용을 본다. 한 번에 끝나는 작은 수정은 이 절차를 건너뛴다. `relay task`가 없거나 실패하면 한 줄로 알리고 원래 작업을 계속한다. 자세한 절차는 `relay-task` 스킬에 있다.
+
+- **이어서 하기**: 먼저 `relay task list --project <프로젝트>`로 이미 등록된 일을 본다. 있으면 새로 만들지 않고 그 Task를 이어서 한다.
+- **설계 메모**: 어떻게 할지(목표·범위·결정·Task 분해·검증·위험)를 적어 `relay memo write --path "<프로젝트 폴더>/설계" --title "<제목>" --type design --project <프로젝트> --file <파일>`로 남긴다. 출력의 메모 ID가 이 일의 묶음 열쇠다.
+- **Task 등록**: `relay task plan <파일>`로 한 번에 등록한다. 파일은 JSON `{ "project", "design": "<설계 메모 ID>", "tasks": [{ "title", "memo" }] }`이고, Task마다 완료 조건을 `memo`에 적는다. 업무 보드 「할 일」 칸에 적은 순서대로 놓인다.
+- **진행**: `relay task next --design <설계 메모 ID>` → `relay task start <ID>` → 작업 → `relay task done <ID> --result "<한 일과 확인한 방법>"`. 시작과 완료는 그 자리에서 남기고 몰아서 옮기지 않는다. 확인하지 못했거나 사람의 결정이 필요하면 `relay task review`로 검토 칸에 둔다.
+- **마무리**: 설계가 바뀌면 메모를 먼저 고치고(`relay memo write --note <ID>`), 일이 끝나면 `relay memo meta <ID> --status adopted`로 바꾼다. 세션 요약에는 설계 메모 ID를 적는다.
+
 ## 버전 관리 지침
 
 Relay의 버전은 SemVer(`MAJOR.MINOR.PATCH`)를 따르며, 루트 `package.json`, `@relay/core`, `@relay/server`, `@relay/desktop`, `package-lock.json`을 항상 같은 값으로 유지한다.

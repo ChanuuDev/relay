@@ -1,5 +1,5 @@
-import { Fragment, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { ArrowLeftToLine, Archive, Inbox, Paperclip, Plus, Search, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { ArrowLeftToLine, Archive, DraftingCompass, Inbox, Paperclip, Plus, Search, Workflow, X } from "lucide-react";
 import { columnOf, inventoryOf, TASK_STATUSES } from "@relay/core";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
@@ -7,8 +7,8 @@ import { SplitView } from "../desktop/split-view";
 import { DesktopMenu, type MenuEntry } from "../desktop/menu";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
-import { agentLabel, openTask, TASK_STATUS_LABELS, taskLabel, usePlanner, type Task, type TaskStatus } from "../../lib/planner";
-import { PlannerNotice, PlannerSync, PlannerUndo, ProviderMark, QuickAdd, StatusDot, TaskDialog } from "./planner-common";
+import { agentLabel, bundleKey, inBundle, lastLog, openTask, TASK_LOG_LABELS, TASK_STATUS_LABELS, taskLabel, usePlanner, type Task, type TaskStatus } from "../../lib/planner";
+import { bundleOption, PlannerNotice, PlannerSelect, PlannerSync, PlannerUndo, ProviderMark, QuickAdd, StatusDot, TaskDialog, useBundles } from "./planner-common";
 
 const DRAG_TYPE = "application/x-relay-task";
 type Drop = { target: TaskStatus | "inventory"; index: number };
@@ -25,12 +25,13 @@ function dropIndex(list: HTMLElement, clientY: number, dragging: string | null) 
   return index;
 }
 
-/** 카드 하나: 제목·프로젝트·첨부 수·에이전트 */
-function Card({ task, dragging, menuOpen, onOpen, onMenu, onKey, onDragStart, onDragEnd, inventory }: {
-  task: Task; dragging: boolean; menuOpen: boolean; inventory?: boolean;
+/** 카드 하나: 제목·마지막 작업 기록(없으면 내용 첫 줄)·프로젝트·업무 묶음·첨부 수·에이전트 */
+function Card({ task, dragging, menuOpen, onOpen, onMenu, onKey, onDragStart, onDragEnd, inventory, bundle }: {
+  task: Task; dragging: boolean; menuOpen: boolean; inventory?: boolean; bundle?: { kind: "design" | "blueprint"; label: string };
   onOpen: () => void; onMenu: (left: number, top: number) => void; onKey: (event: KeyboardEvent<HTMLLIElement>) => void;
   onDragStart: (event: DragEvent<HTMLLIElement>) => void; onDragEnd: () => void;
 }) {
+  const log = lastLog(task);
   return <li className="board-card" data-id={task.id} data-status={task.status} draggable tabIndex={0} aria-roledescription="끌 수 있는 카드"
     aria-label={`${taskLabel(task)}${task.provider ? `, ${agentLabel(task.provider)}` : ""}`}
     title={inventory ? "끌어서 보드 칸에 놓기 · Enter로 열기" : "끌어서 옮기기 · Alt+←/→ 칸 이동 · Alt+↑/↓ 순서 · Enter로 열기"}
@@ -38,9 +39,13 @@ function Card({ task, dragging, menuOpen, onOpen, onMenu, onKey, onDragStart, on
     onClick={onOpen} onKeyDown={onKey} onDragStart={onDragStart} onDragEnd={onDragEnd}
     onContextMenu={(event) => { event.preventDefault(); onMenu(event.clientX, event.clientY); }}>
     <span className="board-card-title" data-empty={task.title.trim() ? undefined : ""}>{taskLabel(task)}</span>
-    {!inventory && task.memo.trim() && <span className="board-card-memo">{task.memo.trim().split("\n")[0]}</span>}
-    {(task.project.trim() || task.notes.length > 0 || task.provider) && <span className="board-card-meta">
+    {!inventory && (log?.text
+      ? <span className="board-card-memo board-card-log" data-kind={log.kind} title={`${TASK_LOG_LABELS[log.kind]}: ${log.text}`}><b>{TASK_LOG_LABELS[log.kind]}</b>{log.text.split("\n")[0]}</span>
+      : task.memo.trim() && <span className="board-card-memo">{task.memo.trim().split("\n")[0]}</span>)}
+    {(task.project.trim() || task.notes.length > 0 || task.provider || bundle) && <span className="board-card-meta">
       {task.project.trim() && <span className="planner-project">{task.project.trim()}</span>}
+      {bundle && <span className="planner-bundle-tag" title={`${bundle.kind === "design" ? "설계 메모" : "블루프린트"}: ${bundle.label}`}>
+        {bundle.kind === "design" ? <DraftingCompass aria-hidden="true" /> : <Workflow aria-hidden="true" />}<span>{bundle.label}</span></span>}
       {task.notes.length > 0 && <span className="board-card-flag" title={`첨부 메모 ${task.notes.length}개`}><Paperclip aria-hidden="true" />{task.notes.length}</span>}
       {task.provider && <span className="board-card-agent" title={agentLabel(task.provider)}><ProviderMark provider={task.provider} size={16} /></span>}
     </span>}
@@ -54,8 +59,35 @@ function Card({ task, dragging, menuOpen, onOpen, onMenu, onKey, onDragStart, on
 export function BoardWindow({ copy }: { copy: (value: string) => void }) {
   const tasks = usePlanner((state) => state.tasks);
   const status = usePlanner((state) => state.status);
-  const all = useMemo(() => Object.values(tasks), [tasks]);
+  const scope = usePlanner((state) => state.boardScope);
+  const setScope = usePlanner((state) => state.setBoardScope);
+  const everything = useMemo(() => Object.values(tasks), [tasks]);
+  const bundles = useBundles();
+  const bundleByKey = useMemo(() => new Map(bundles.map((item) => [item.key, item])), [bundles]);
+  const projects = useMemo(() => [...new Set(everything.map((task) => task.project.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko")), [everything]);
+  const projectOptions = useMemo(() => projects.map((name) => ({ value: name, label: name })), [projects]);
+  const bundleOptions = useMemo(() => bundles.map(bundleOption), [bundles]);
+  // 고른 프로젝트·묶음이 사라지면(마지막 Task를 지웠을 때) 범위를 푼다.
+  useEffect(() => {
+    if (status !== "ready") return;
+    if (scope.project && !projects.includes(scope.project)) setScope({ project: "" });
+    if (scope.bundle && !bundleByKey.has(scope.bundle)) setScope({ bundle: "" });
+  }, [status, scope, projects, bundleByKey, setScope]);
+  const scoped = Boolean(scope.project || scope.bundle);
+  /** 보는 범위 안의 Task. 보드·인벤토리·진행 막대가 모두 이 범위만 본다. */
+  const all = useMemo(() => (scoped ? everything.filter((task) => (!scope.project || task.project.trim() === scope.project) && inBundle(task, scope.bundle)) : everything),
+    [everything, scoped, scope]);
   const columns = useMemo(() => TASK_STATUSES.map((column) => ({ status: column, items: columnOf(all, column) })), [all]);
+  /** 범위를 좁혀 둔 채 만든 Task는 그 프로젝트·묶음에 들어간다. */
+  const scopeInit = (): Partial<Task> => {
+    const picked = bundleByKey.get(scope.bundle);
+    return { ...(scope.project ? { project: scope.project } : {}), ...(picked ? (picked.kind === "design" ? { design: picked.id } : { blueprint: picked.id }) : {}) };
+  };
+  const bundleOf = (task: Task) => {
+    const found = task.design ? bundleByKey.get(bundleKey("design", task.design)) : task.blueprint ? bundleByKey.get(bundleKey("blueprint", task.blueprint)) : undefined;
+    // 묶음 하나로 좁혀 보는 동안에는 카드마다 같은 이름을 되풀이하지 않는다.
+    return found && found.key !== scope.bundle ? { kind: found.kind, label: found.label } : undefined;
+  };
   const [query, setQuery] = useState("");
   const inventory = useMemo(() => {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -169,11 +201,15 @@ export function BoardWindow({ copy }: { copy: (value: string) => void }) {
   const boardTotal = all.filter((task) => task.board).length;
   const donePct = boardTotal > 0 ? Math.round((doneCount / boardTotal) * 100) : 0;
 
-  const card = (task: Task, inventoryCard = false) => <Card key={task.id} task={task} inventory={inventoryCard} dragging={drag === task.id}
+  const card = (task: Task, inventoryCard = false) => <Card key={task.id} task={task} inventory={inventoryCard} bundle={bundleOf(task)} dragging={drag === task.id}
     menuOpen={menu?.task.id === task.id && !menuLeaving} onOpen={() => setEditing(task.id)} onMenu={(left, top) => openMenu(task, left, top)}
     onKey={(event) => onCardKey(event, task)} onDragStart={(event) => startDrag(event, task.id)} onDragEnd={endDrag} />;
 
   return <Window id="board" bodyClassName="planner-body" header={<WindowTitleBar id="board" right={<>
+    {(projectOptions.length > 0 || bundleOptions.length > 0) && <div className="board-scope" role="group" aria-label="보는 범위" data-scoped={scoped ? "" : undefined}>
+      {projectOptions.length > 0 && <PlannerSelect ariaLabel="프로젝트" allLabel="모든 프로젝트" value={scope.project} onValueChange={(project) => setScope({ project })} options={projectOptions} />}
+      {bundleOptions.length > 0 && <PlannerSelect ariaLabel="업무 묶음" allLabel="모든 업무 묶음" value={scope.bundle} onValueChange={(bundle) => setScope({ bundle })} options={bundleOptions} />}
+    </div>}
     {boardTotal > 0 && <div className="planner-title-summary board-title-summary" aria-hidden="true">
       <span className="board-progress-track"><span className="board-progress-fill" style={{ width: `${donePct}%` }} /></span>
       <span>완료 {doneCount}/{boardTotal}</span>
@@ -192,7 +228,7 @@ export function BoardWindow({ copy }: { copy: (value: string) => void }) {
           <p>완료가 아닌 Task를 왼쪽 보드 칸으로 끌어 놓으세요.</p>
         </div>
         <div className="board-inventory-tools">
-          <QuickAdd id="board-new" placeholder="새 Task 추가" onAdd={(title) => usePlanner.getState().createTask({ title })} />
+          <QuickAdd id="board-new" placeholder="새 Task 추가" onAdd={(title) => usePlanner.getState().createTask({ title, ...scopeInit() })} />
           <InputGroup className="tasks-search">
             <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
             <InputGroupInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="인벤토리 검색" aria-label="인벤토리 검색" autoComplete="off" spellCheck={false} />
@@ -202,8 +238,8 @@ export function BoardWindow({ copy }: { copy: (value: string) => void }) {
         {inventory.length ? <ol className="board-cards board-inventory-cards" aria-label="인벤토리 Task">{inventory.map((task) => card(task, true))}</ol>
           : <div className="planner-empty board-inventory-empty">
             <span className="planner-empty-icon"><Inbox aria-hidden="true" /></span>
-            <strong>{status !== "ready" ? "불러오는 중…" : inventoryTotal ? "찾는 Task가 없습니다" : "인벤토리가 비었습니다"}</strong>
-            <span>{status !== "ready" ? "" : inventoryTotal ? "" : drag && tasks[drag]?.board ? "여기에 놓으면 보드에서 내립니다." : "새 Task를 추가하거나 Tasks 앱에서 만드세요."}</span>
+            <strong>{status !== "ready" ? "불러오는 중…" : inventoryTotal ? "찾는 Task가 없습니다" : scoped ? "이 범위의 Task는 모두 보드에 있습니다" : "인벤토리가 비었습니다"}</strong>
+            <span>{status !== "ready" ? "" : inventoryTotal ? "" : drag && tasks[drag]?.board ? "여기에 놓으면 보드에서 내립니다." : scoped ? "위 칸에 적으면 이 범위에 새 Task를 더합니다." : "새 Task를 추가하거나 Tasks 앱에서 만드세요."}</span>
           </div>}
         <div className="notes-footer"><span>보드 {boardTotal}개 · 인벤토리 {inventoryTotal}개</span><PlannerSync /></div>
       </aside>} main={
@@ -221,13 +257,13 @@ export function BoardWindow({ copy }: { copy: (value: string) => void }) {
               <span className="planner-count">{items.length}</span>
               <span className="board-column-actions">
                 {column === "done" && doneCount > 0 && <Button type="button" variant="ghost" size="icon-xs" aria-label="완료 비우기" title="완료 비우기 — 보드에서 내리고 Tasks에는 남깁니다"
-                  onClick={() => usePlanner.getState().clearDone()}><Archive aria-hidden="true" /></Button>}
+                  onClick={() => (scoped ? items.forEach((task) => usePlanner.getState().unboardTask(task.id)) : usePlanner.getState().clearDone())}><Archive aria-hidden="true" /></Button>}
                 <Button type="button" variant="ghost" size="icon-xs" aria-label={`${TASK_STATUS_LABELS[column]} 칸에 Task 추가`} title="이 칸에 Task 추가"
                   onClick={() => setAdding(adding === column ? null : column)}><Plus aria-hidden="true" /></Button>
               </span>
             </header>
             {adding === column && <QuickAdd className="board-column-add" placeholder={`${TASK_STATUS_LABELS[column]}에 추가`}
-              onAdd={(title) => usePlanner.getState().createTask({ title, status: column, board: true })} />}
+              onAdd={(title) => usePlanner.getState().createTask({ title, status: column, board: true, ...scopeInit() })} />}
             <ol className="board-cards" aria-label={`${TASK_STATUS_LABELS[column]} Task`}>
               {items.map((task) => {
                 const before = task.id !== drag && slot++ === line;

@@ -2,14 +2,16 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
 import {
-  blueprintLabel, blueprintReference, BOT_STATUS_LABELS, compileBlueprint, DELIVERY_STATE_LABELS, DELIVERY_STYLES,
-  INBOX_STATE_LABELS, INBOX_STATES, normalizeDeliveryId, parseBlueprintExport, parseInboxInput, resolveBlueprint, shortBlueprintRefs,
-  type Blueprint, type BlueprintList, type BotDelivery, type BotListResponse, type BotTarget, type CompileSources,
+  autoLayoutGraph, blueprintLabel, blueprintReference, BLUEPRINT_WORKFLOW_LABELS, BLUEPRINT_WORKFLOWS, BOT_STATUS_LABELS, compileBlueprint,
+  DEFAULT_BLUEPRINT_BUDGET, DELIVERY_STATE_LABELS, DELIVERY_STYLES,
+  INBOX_STATE_LABELS, INBOX_STATES, normalizeDeliveryId, parseBlueprint, parseBlueprintExport, parseInboxInput, resolveBlueprint, shortBlueprintRefs,
+  type Blueprint, type BlueprintEdge, type BlueprintList, type BlueprintNode, type BlueprintWorkflow, type BotDelivery, type BotListResponse, type BotTarget, type CompileSources,
   type DeliveryStyle, type InboxListResponse, type InboxMessage, type InboxState, type NoteItem, type NoteList, type Session,
 } from "@relay/core";
 import { loadConfig } from "../config";
 import { openDatabase } from "../db/database";
 import { invalid, RelayError } from "../errors";
+import type { MemoIndex } from "../notes/memo";
 import { NoteStore } from "../notes/notes.store";
 import { semanticLinks } from "../notes/embed-cli";
 import { RemoteClient } from "../remote/client";
@@ -34,7 +36,7 @@ function makeRegistry(config: ReturnType<typeof loadConfig>, store?: BlueprintSt
   return new BotRegistry(adapters, () => store?.listProfiles() ?? []);
 }
 
-async function loadBlueprints(config: ReturnType<typeof loadConfig>): Promise<{ items: Blueprint[]; revision: number }> {
+export async function loadBlueprints(config: ReturnType<typeof loadConfig>): Promise<{ items: Blueprint[]; revision: number }> {
   if (config.mode === "remote") {
     const res = await new RemoteClient(config).json<BlueprintList>("/api/v1/blueprints");
     return { items: res.items, revision: res.revision };
@@ -99,7 +101,7 @@ function inspectText(bp: Blueprint, shortId: string): string {
       : node.type === "session" ? `sessionId=${node.data.sessionId || "(비어 있음)"}`
       : node.type === "prompt" ? `${node.data.kind} "${node.data.title}" (${node.data.text.length}자)`
       : node.type === "group" ? `"${node.data.heading}" priority=${node.data.priority}`
-      : node.type === "output" ? `budget=${node.data.budgetTokens} style=${node.data.deliveryStyle}`
+      : node.type === "output" ? `budget=${node.data.budgetTokens} style=${node.data.deliveryStyle} workflow=${node.data.workflow ?? "direct"}`
       : JSON.stringify(node.data);
     lines.push(`- [${node.type}] ${node.id} · ${detail}`);
   }
@@ -143,17 +145,27 @@ function findBot(bots: BotTarget[], query: string, adapter?: string): BotTarget 
   throw new RelayError("NOT_FOUND", `봇을 찾을 수 없습니다: ${q}. relay blueprint bots로 확인하세요.`, 3, 404);
 }
 
-export function blueprintCommands(program: Command, deps: { asciiJson: (value: unknown) => string }) {
+const WORKFLOW_HELP = `작업 절차 문단: ${BLUEPRINT_WORKFLOWS.map((key) => `${key}(${BLUEPRINT_WORKFLOW_LABELS[key]})`).join(" | ")} — 출력 노드 설정을 덮어씀`;
+function workflowOf(raw: unknown): BlueprintWorkflow | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "string" || !(BLUEPRINT_WORKFLOWS as readonly string[]).includes(raw)) invalid(`--workflow: ${BLUEPRINT_WORKFLOWS.join(" | ")} 중 하나를 입력하세요.`);
+  return raw as BlueprintWorkflow;
+}
+const collect = (value: string, list: string[]) => [...list, value];
+
+export function blueprintCommands(program: Command, deps: { asciiJson: (value: unknown) => string; memoIndex?: (config: ReturnType<typeof loadConfig>) => Promise<MemoIndex> }) {
   const bp = program.command("blueprint [id]")
-    .description("노드로 조립한 메모 설계도 조회·컴파일·봇 전달 (relay-blueprint 스킬 참고)")
+    .description("노드로 조립한 메모 설계도 조회·만들기·컴파일·봇 전달 (relay-blueprint 스킬 참고)")
     .option("--budget <tokens>", "토큰 한도 어림 (600~32000)")
     .option("--full", "ID 트리 외에 연결된 메모 본문까지 함께 포함")
     .option("--raw", "비밀번호·토큰처럼 보이는 값을 가리지 않음")
-    .action(async (id: string | undefined, o: { budget?: string; full?: boolean; raw?: boolean }, c: Command) => {
+    .option("--workflow <mode>", WORKFLOW_HELP)
+    .action(async (id: string | undefined, o: { budget?: string; full?: boolean; raw?: boolean; workflow?: string }, c: Command) => {
       if (!id) { process.stdout.write(c.helpInformation()); return; }
       const config = loadConfig(c.optsWithGlobals().dataDir);
       const budget = o.budget !== undefined ? Number(o.budget) : undefined;
       if (budget !== undefined && (!Number.isInteger(budget) || budget < 600 || budget > 32000)) invalid("--budget: 600~32000 사이의 정수를 입력하세요.");
+      const workflow = workflowOf(o.workflow);
       const { items } = await loadBlueprints(config);
       const found = resolveBlueprint(items, id);
       const shortId = shortBlueprintRefs(items.map((item) => item.id)).get(found.id) ?? found.id.slice(0, 8);
@@ -163,8 +175,97 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
         ...(budget !== undefined ? { budget } : {}),
         ...(o.full ? { contentMode: "full" as const } : {}),
         ...(o.raw ? { raw: true } : {}),
+        ...(workflow ? { workflow } : {}),
       });
       process.stdout.write(c.optsWithGlobals().json ? `${deps.asciiJson(compiled)}\n` : compiled.markdown);
+    });
+
+  bp.command("create")
+    .description("설계도를 만듦: 목표 지시문과 메모·폴더·세션을 출력 노드에 이어 저장 (화면의 블루프린트 앱에서 이어서 고칠 수 있음)")
+    .option("--title <title>", "설계도 제목")
+    .option("--goal <text>", "작업 목표 지시문")
+    .option("--goal-file <path>", "작업 목표 지시문을 파일에서 읽음 (-는 표준 입력)")
+    .option("--must <id>", "필수 기준으로 이을 메모·폴더 ID (여러 번)", collect, [])
+    .option("--context <id>", "참고 컨텍스트로 이을 메모·폴더 ID (여러 번)", collect, [])
+    .option("--session <id>", "이을 작업 세션 ID (여러 번)", collect, [])
+    .option("--project <name>", "프로젝트")
+    .option("--slug <slug>", "짧은 이름 (영문 소문자·숫자·-·_)")
+    .option("--description <text>", "설명")
+    .option("--full", "전달할 때 메모 본문까지 포함 (기본은 계층 ID 트리)")
+    .action(async (given: Record<string, unknown>, c: Command) => {
+      // 윗 명령(blueprint)의 --workflow·--full·--project 옵션이 같은 이름의 값을 가져가므로 합쳐 읽는다.
+      const o = { ...c.optsWithGlobals(), ...given } as { title?: string; goal?: string; goalFile?: string; must: string[]; context: string[]; session: string[];
+        project?: string; slug?: string; description?: string; full?: boolean; workflow?: string; dataDir?: string; json?: boolean };
+      const title = o.title?.trim();
+      if (!title) invalid("--title: 설계도 제목을 입력하세요.");
+      if (o.goal !== undefined && o.goalFile !== undefined) invalid("--goal과 --goal-file은 함께 쓸 수 없습니다.");
+      let goal = o.goal ?? "";
+      if (o.goalFile !== undefined) {
+        try { goal = readFileSync(o.goalFile === "-" ? 0 : path.resolve(o.goalFile), "utf8").replace(/^\uFEFF/, ""); }
+        catch { throw new RelayError("FILE_NOT_FOUND", `지시문 파일을 읽을 수 없습니다: ${o.goalFile}`, 3, 404); }
+      }
+      goal = goal.replace(/\r\n?/g, "\n").trim();
+      if (!goal && !o.must.length && !o.context.length && !o.session.length) invalid("--goal(또는 --goal-file)이나 --must·--context·--session 가운데 하나는 주세요.");
+      const workflow = workflowOf(o.workflow) ?? "plan";
+      const config = loadConfig(o.dataDir);
+      const { items } = await loadBlueprints(config);
+
+      const makeId = (prefix: string) => `${prefix}_${crypto.randomUUID().slice(0, 12)}`;
+      const outputId = makeId("n");
+      const nodes: BlueprintNode[] = [];
+      const edges: BlueprintEdge[] = [];
+      // 자동 정렬은 같은 열의 노드를 y 순서로 세운다. 만든 순서(목표 → 필수 → 참고 → 세션)가 위에서 아래로 가게 y에 차례를 적어 둔다.
+      const wire = (source: string, targetPort: string) => edges.push({ id: makeId("e"), source, sourcePort: "out", target: outputId, targetPort, order: edges.filter((edge) => edge.targetPort === targetPort).length });
+      if (goal) {
+        const id = makeId("n");
+        nodes.push({ id, type: "prompt", x: 0, y: nodes.length, data: { kind: "goal", title: "작업 목표", text: goal } });
+        wire(id, "directive");
+      }
+      const refs = [...o.must.map((raw) => ["must", raw] as const), ...o.context.map((raw) => ["context", raw] as const)];
+      if (refs.length) {
+        if (!deps.memoIndex) invalid("메모 색인을 열 수 없습니다.");
+        const index = await deps.memoIndex(config);
+        for (const [port, raw] of refs) {
+          const item = index.resolve(raw);
+          const id = makeId("n");
+          nodes.push(item.kind === "folder"
+            ? { id, type: "folder", x: 0, y: nodes.length, data: { sourceKind: "folder", target: item.id, recursive: true, sortBy: "tree", maxNotes: 30 } }
+            : { id, type: "note", x: 0, y: nodes.length, data: { noteId: item.id, mode: "ref" } });
+          wire(id, port);
+        }
+      }
+      for (const raw of o.session) {
+        const id = makeId("n");
+        nodes.push({ id, type: "session", x: 0, y: nodes.length, data: { sessionId: raw.trim() } });
+        wire(id, "sessions");
+      }
+      nodes.push({ id: outputId, type: "output", x: 0, y: 0, data: { budgetTokens: DEFAULT_BLUEPRINT_BUDGET, redactSecrets: true, deliveryStyle: "hybrid", contentMode: o.full ? "full" : "tree", workflow } });
+
+      const now = Date.now();
+      const created = parseBlueprint({
+        id: makeId("bp"), slug: o.slug ?? null, title, description: o.description ?? "", project: o.project ?? "",
+        // 화면에서는 캔버스 왼쪽에 「노드 추가」 팔레트가 떠 있다. 첫 열이 그 밑에 깔리지 않게 보기를 오른쪽으로 민다.
+        graph: autoLayoutGraph({ version: 1, nodes, edges, viewport: { x: 120, y: 24, zoom: 1 } }), createdAt: now, updatedAt: now,
+      }, "blueprint", now);
+      if (created.slug && items.some((item) => item.slug?.toLowerCase() === created.slug)) throw new RelayError("CONFLICT", `이미 사용 중인 블루프린트 슬러그입니다: ${created.slug}`, 2, 409);
+
+      let revision: number;
+      if (config.mode === "remote") {
+        revision = (await new RemoteClient(config).json<{ revision: number }>("/api/v1/blueprints", { upserts: [created], deletes: [] })).revision;
+      } else {
+        const db = openDatabase(config);
+        try { revision = new BlueprintStore(db).apply({ upserts: [created], deletes: [] }).revision; } finally { db.close(); }
+      }
+      const shortId = shortBlueprintRefs([...items.map((item) => item.id), created.id]).get(created.id) ?? created.id.slice(0, 8);
+      const ref = created.slug || shortId;
+      const result = { schemaVersion: 1 as const, revision, shortId, referenceLine: blueprintReference(created, shortId), cliCommand: `relay blueprint ${ref}`, item: created };
+      process.stdout.write(o.json ? `${deps.asciiJson(result)}\n` : [
+        `블루프린트를 만들었습니다: ${blueprintLabel(created)} · ID: ${ref}`,
+        `- 구성: 노드 ${created.graph.nodes.length}개 · 선 ${created.graph.edges.length}개 · 작업 절차: ${BLUEPRINT_WORKFLOW_LABELS[workflow]}`,
+        `- 읽기: relay blueprint ${ref}`,
+        `- 전달: relay blueprint send ${ref} --bot <이름|ID>`,
+        "",
+      ].join("\n"));
     });
 
   bp.command("list")
@@ -235,14 +336,18 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
     .option("--note <text>", "봇에게 덧붙일 추가 지시 한 줄")
     .option("--budget <tokens>", "토큰 한도 어림 (600~32000)")
     .option("--raw", "비밀 가림 해제")
-    .action(async (id: string, o: { bot: string; adapter?: string; chat?: string; type?: string; style?: string; subject?: string; note?: string; budget?: string; raw?: boolean }, c: Command) => {
+    .action(async (id: string, given: { bot: string; adapter?: string; chat?: string; type?: string; style?: string; subject?: string; note?: string; budget?: string; raw?: boolean }, c: Command) => {
+      // 윗 명령(blueprint)의 --budget·--raw·--workflow가 같은 이름의 값을 가져가므로 합쳐 읽는다.
+      const o = { ...c.optsWithGlobals(), ...given } as typeof given & { workflow?: string };
+      const workflow = workflowOf(o.workflow);
       const config = loadConfig(c.optsWithGlobals().dataDir);
       if (o.style && !(DELIVERY_STYLES as readonly string[]).includes(o.style)) invalid(`--style: ${DELIVERY_STYLES.join(" | ")} 중 하나를 입력하세요.`);
       if (o.type && o.type !== "handoff" && o.type !== "question") invalid("--type: handoff | question 중 하나를 입력하세요.");
       const budget = o.budget !== undefined ? Number(o.budget) : undefined;
       if (budget !== undefined && (!Number.isInteger(budget) || budget < 600 || budget > 32000)) invalid("--budget: 600~32000 사이의 정수를 입력하세요.");
 
-      const options: Record<string, unknown> = { ...(o.chat ? { chat: o.chat } : {}), ...(o.type ? { type: o.type } : {}) };
+      // 작업 절차 덮어쓰기는 전달 기록에도 남긴다(다른 기기가 같은 설정으로 다시 컴파일한다).
+      const options: Record<string, unknown> = { ...(o.chat ? { chat: o.chat } : {}), ...(o.type ? { type: o.type } : {}), ...(workflow ? { workflow } : {}) };
 
       if (config.mode === "remote") {
         const client = new RemoteClient(config, 30_000);
@@ -255,6 +360,7 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
           ...(o.style ? { deliveryStyle: o.style as DeliveryStyle } : {}),
           ...(budget !== undefined ? { budget } : {}),
           ...(o.raw ? { raw: true } : {}),
+          ...(workflow ? { workflow } : {}),
           options,
         };
         const res = await client.json<{ delivery: { id: string; state: string; targetName: string; summary: string | null; error: string | null } }>(`/api/v1/blueprints/${encodeURIComponent(id)}/deliver`, payload);
@@ -283,6 +389,7 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
           ...(budget !== undefined ? { budget } : {}),
           ...(o.raw ? { raw: true } : {}),
           ...(style === "inline" ? { contentMode: "full" as const } : {}),
+          ...(workflow ? { workflow } : {}),
         });
         const subject = o.subject || blueprintLabel(found);
         const deliveryId = `dlv_${crypto.randomUUID()}`;
