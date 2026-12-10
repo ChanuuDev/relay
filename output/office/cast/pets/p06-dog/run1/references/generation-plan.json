@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "kind": "sprite-gen-generation-plan",
+  "order": [
+    {
+      "stage": 1,
+      "name": "direction-anchors",
+      "items": [
+        {
+          "state": "down45_idle",
+          "role": "direction-anchor",
+          "direction": "down45",
+          "refs": [
+            "base-source.*",
+            "references/layout-guides/down45/idle.png"
+          ],
+          "note": "base 는 방향 앵커 생성까지만 identity 소스다 — 앵커 수락 후 행 생성에 base 를 재부착하지 않는다"
+        },
+        {
+          "state": "up45_idle",
+          "role": "direction-anchor",
+          "direction": "up45",
+          "refs": [
+            "base-source.*",
+            "references/layout-guides/up45/idle.png"
+          ],
+          "note": "base 는 방향 앵커 생성까지만 identity 소스다 — 앵커 수락 후 행 생성에 base 를 재부착하지 않는다"
+        }
+      ]
+    },
+    {
+      "stage": 2,
+      "name": "action-rows",
+      "items": [
+        {
+          "state": "down45_walk",
+          "role": "action-row",
+          "direction": "down45",
+          "refs": [
+            "references/anchors/down45-anchor-x8.png",
+            "references/layout-guides/down45/walk.png"
+          ],
+          "materialize": "python3 -m sprite_gen.cli anchor --run-dir . --direction down45",
+          "note": "앵커 ref 는 파생 캐시다 — 생성 직전 위 커맨드로 큐레이션 진실에서 다시 굽는다 (`--for-state <state>` 는 붙일 경로를 그대로 출력한다)"
+        },
+        {
+          "state": "up45_walk",
+          "role": "action-row",
+          "direction": "up45",
+          "refs": [
+            "references/anchors/up45-anchor-x8.png",
+            "references/layout-guides/up45/walk.png"
+          ],
+          "materialize": "python3 -m sprite_gen.cli anchor --run-dir . --direction up45",
+          "note": "앵커 ref 는 파생 캐시다 — 생성 직전 위 커맨드로 큐레이션 진실에서 다시 굽는다 (`--for-state <state>` 는 붙일 경로를 그대로 출력한다)"
+        },
+        {
+          "state": "down45_cry",
+          "role": "action-row",
+          "direction": "down45",
+          "refs": [
+            "references/anchors/down45-anchor-x8.png",
+            "references/layout-guides/down45/cry.png"
+          ],
+          "materialize": "python3 -m sprite_gen.cli anchor --run-dir . --direction down45",
+          "note": "앵커 ref 는 파생 캐시다 — 생성 직전 위 커맨드로 큐레이션 진실에서 다시 굽는다 (`--for-state <state>` 는 붙일 경로를 그대로 출력한다)"
+        },
+        {
+          "state": "down45_jump",
+          "role": "action-row",
+          "direction": "down45",
+          "refs": [
+            "references/anchors/down45-anchor-x8.png",
+            "references/layout-guides/down45/jump.png"
+          ],
+          "materialize": "python3 -m sprite_gen.cli anchor --run-dir . --direction down45",
+          "note": "앵커 ref 는 파생 캐시다 — 생성 직전 위 커맨드로 큐레이션 진실에서 다시 굽는다 (`--for-state <state>` 는 붙일 경로를 그대로 출력한다)"
+        },
+        {
+          "state": "down45_sleep",
+          "role": "action-row",
+          "direction": "down45",
+          "refs": [
+            "references/anchors/down45-anchor-x8.png",
+            "references/layout-guides/down45/sleep.png"
+          ],
+          "materialize": "python3 -m sprite_gen.cli anchor --run-dir . --direction down45",
+          "note": "앵커 ref 는 파생 캐시다 — 생성 직전 위 커맨드로 큐레이션 진실에서 다시 굽는다 (`--for-state <state>` 는 붙일 경로를 그대로 출력한다)"
+        },
+        {
+          "state": "down45_interact",
+          "role": "action-row",
+          "direction": "down45",
+          "refs": [
+            "references/anchors/down45-anchor-x8.png",
+            "references/layout-guides/down45/interact.png"
+          ],
+          "materialize": "python3 -m sprite_gen.cli anchor --run-dir . --direction down45",
+          "note": "앵커 ref 는 파생 캐시다 — 생성 직전 위 커맨드로 큐레이션 진실에서 다시 굽는다 (`--for-state <state>` 는 붙일 경로를 그대로 출력한다)"
+        }
+      ]
+    }
+  ],
+  "mirrored_directions": []
+}

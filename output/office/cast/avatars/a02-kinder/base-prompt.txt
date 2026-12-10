@@ -1,0 +1,9 @@
+Draw a NEW character in exactly the same pixel-art style, scale, proportions, outline weight and chunky pixel size as the attached sprite: a chibi little kindergarten child, a bit shorter than an adult with the same big chibi head, full body, standing idle with relaxed arms at the sides.
+
+Outfit: a kindergarten uniform: a loose BRIGHT CYAN smock with a round white collar, DARK NAVY shorts, a small lemon-yellow shoulder bag on a strap across the body, white socks and black shoes.
+Hairstyle: two round BUNS (odango) on top of the head, one on each side, with short straight bangs, all of the hair in the same VIVID PURPLE (pure violet) colour as the attached sprite.
+Light peach skin, two dark dot eyes and a tiny mouth.
+
+Colour keys, keep them exact: vivid purple is used ONLY for the hair; bright cyan ONLY for the parts named bright cyan; dark navy ONLY for the parts named dark navy. No other purple, cyan, teal, blue or navy anywhere.
+
+The whole character fits a true pixel grid of about 20 pixels wide by 32 pixels tall, every art pixel a big clearly visible square block. Clean 1-pixel dark outline, at most 2-3 flat tones per colour, hard square pixel edges, no anti-aliasing, no gradients, no blur. No text, no logo. Scaled up large and centered with empty space around the whole body.

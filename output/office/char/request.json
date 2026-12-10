@@ -1,0 +1,11 @@
+{
+  "states": {
+    "down45_idle": { "frames": 4, "fps": 4, "loop": true, "action": "standing idle in a 45-degree three-quarter-front view facing camera-right, relaxed arms at the sides, subtle breathing: the chest and shoulders rise one pixel and settle, one blink" },
+    "up45_idle": { "frames": 4, "fps": 4, "loop": true, "action": "standing idle in a 45-degree three-quarter-back view facing camera-right and away from the viewer (back of the head and the back of the shirt visible, face hidden), relaxed arms at the sides, subtle breathing: shoulders rise one pixel and settle" },
+    "down45_walk": { "frames": 6, "fps": 10, "loop": true, "action": "walking cycle in a 45-degree three-quarter-front view facing camera-right: legs alternate stride, arms swing opposite to the legs, slight head bob; contact, passing, contact, passing poses evenly spaced" },
+    "up45_walk": { "frames": 6, "fps": 10, "loop": true, "action": "walking cycle in a 45-degree three-quarter-back view facing camera-right and away from the viewer (back of the head visible, face hidden): legs alternate stride, arms swing opposite to the legs, slight head bob" },
+    "up45_sit": { "frames": 4, "fps": 8, "loop": false, "action": "sitting down onto an invisible office chair in a 45-degree three-quarter-back view facing camera-right and away from the viewer: frame 1 standing, frame 2 knees bending and hips lowering, frame 3 almost seated, frame 4 fully seated with thighs horizontal, knees bent 90 degrees, forearms reaching forward as if onto a desk. Do not draw the chair or the desk" },
+    "up45_type": { "frames": 4, "fps": 6, "loop": true, "action": "seated on an invisible office chair in a 45-degree three-quarter-back view facing camera-right and away from the viewer, thighs horizontal, knees bent 90 degrees, both forearms forward typing on an invisible keyboard: hands alternate up and down by one or two pixels, head nods slightly. Do not draw the chair, desk or keyboard" },
+    "up45_seat": { "frames": 4, "fps": 3, "loop": true, "action": "seated on an invisible office chair in a 45-degree three-quarter-back view facing camera-right and away from the viewer, thighs horizontal, knees bent 90 degrees, hands resting on the lap, relaxed, subtle breathing: shoulders rise one pixel and settle. Do not draw the chair or the desk" }
+  }
+}

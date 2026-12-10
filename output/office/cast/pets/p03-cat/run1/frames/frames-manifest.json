@@ -1,0 +1,610 @@
+{
+  "ok": true,
+  "engine": "component-row",
+  "engine_revision": "533069ab753e",
+  "extract_args": {},
+  "run_dir": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\pets\\p03-cat\\run1",
+  "cell": {
+    "shape": "rect",
+    "width": 640,
+    "height": 720,
+    "safe_margin_x": 8,
+    "safe_margin_y": 8
+  },
+  "chroma_key": {
+    "name": "green",
+    "hex": "#00FF00",
+    "rgb": [
+      0,
+      255,
+      0
+    ],
+    "selection": "manual"
+  },
+  "rows": [
+    {
+      "state": "down45_idle",
+      "frames": 4,
+      "method": "components",
+      "files": [
+        "frames/down45/idle/frame-0.png",
+        "frames/down45/idle/frame-1.png",
+        "frames/down45/idle/frame-2.png",
+        "frames/down45/idle/frame-3.png"
+      ],
+      "frame_records": [
+        {
+          "index": 0,
+          "nontransparent_pixels": 149734,
+          "bbox": [
+            102,
+            268,
+            583,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 1,
+          "nontransparent_pixels": 151025,
+          "bbox": [
+            107,
+            255,
+            582,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 2,
+          "nontransparent_pixels": 146919,
+          "bbox": [
+            100,
+            267,
+            581,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 3,
+          "nontransparent_pixels": 146364,
+          "bbox": [
+            101,
+            267,
+            578,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        }
+      ],
+      "ok": true,
+      "engine_revision": "533069ab753e"
+    },
+    {
+      "state": "up45_idle",
+      "frames": 4,
+      "method": "components",
+      "files": [
+        "frames/up45/idle/frame-0.png",
+        "frames/up45/idle/frame-1.png",
+        "frames/up45/idle/frame-2.png",
+        "frames/up45/idle/frame-3.png"
+      ],
+      "frame_records": [
+        {
+          "index": 0,
+          "nontransparent_pixels": 120406,
+          "bbox": [
+            136,
+            293,
+            550,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 1,
+          "nontransparent_pixels": 122700,
+          "bbox": [
+            135,
+            282,
+            549,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 2,
+          "nontransparent_pixels": 120526,
+          "bbox": [
+            135,
+            306,
+            551,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 3,
+          "nontransparent_pixels": 121498,
+          "bbox": [
+            135,
+            294,
+            549,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        }
+      ],
+      "ok": true,
+      "engine_revision": "533069ab753e"
+    },
+    {
+      "state": "down45_walk",
+      "frames": 6,
+      "method": "components",
+      "files": [
+        "frames/down45/walk/frame-0.png",
+        "frames/down45/walk/frame-1.png",
+        "frames/down45/walk/frame-2.png",
+        "frames/down45/walk/frame-3.png",
+        "frames/down45/walk/frame-4.png",
+        "frames/down45/walk/frame-5.png"
+      ],
+      "frame_records": [
+        {
+          "index": 0,
+          "nontransparent_pixels": 71628,
+          "bbox": [
+            183,
+            384,
+            498,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 1,
+          "nontransparent_pixels": 71275,
+          "bbox": [
+            143,
+            384,
+            460,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 2,
+          "nontransparent_pixels": 69633,
+          "bbox": [
+            149,
+            384,
+            465,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 3,
+          "nontransparent_pixels": 70469,
+          "bbox": [
+            180,
+            374,
+            490,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 4,
+          "nontransparent_pixels": 70353,
+          "bbox": [
+            188,
+            378,
+            499,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 5,
+          "nontransparent_pixels": 69332,
+          "bbox": [
+            185,
+            393,
+            500,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        }
+      ],
+      "ok": true,
+      "engine_revision": "533069ab753e"
+    },
+    {
+      "state": "up45_walk",
+      "frames": 6,
+      "method": "components",
+      "files": [
+        "frames/up45/walk/frame-0.png",
+        "frames/up45/walk/frame-1.png",
+        "frames/up45/walk/frame-2.png",
+        "frames/up45/walk/frame-3.png",
+        "frames/up45/walk/frame-4.png",
+        "frames/up45/walk/frame-5.png"
+      ],
+      "frame_records": [
+        {
+          "index": 0,
+          "nontransparent_pixels": 69003,
+          "bbox": [
+            191,
+            393,
+            498,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 1,
+          "nontransparent_pixels": 66981,
+          "bbox": [
+            207,
+            392,
+            515,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 2,
+          "nontransparent_pixels": 65197,
+          "bbox": [
+            187,
+            394,
+            491,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 3,
+          "nontransparent_pixels": 63670,
+          "bbox": [
+            220,
+            391,
+            524,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 4,
+          "nontransparent_pixels": 64849,
+          "bbox": [
+            198,
+            393,
+            502,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 5,
+          "nontransparent_pixels": 67074,
+          "bbox": [
+            195,
+            391,
+            500,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        }
+      ],
+      "ok": true,
+      "engine_revision": "533069ab753e"
+    },
+    {
+      "state": "down45_cry",
+      "frames": 4,
+      "method": "components",
+      "files": [
+        "frames/down45/cry/frame-0.png",
+        "frames/down45/cry/frame-1.png",
+        "frames/down45/cry/frame-2.png",
+        "frames/down45/cry/frame-3.png"
+      ],
+      "frame_records": [
+        {
+          "index": 0,
+          "nontransparent_pixels": 161675,
+          "bbox": [
+            109,
+            255,
+            600,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 1,
+          "nontransparent_pixels": 164347,
+          "bbox": [
+            111,
+            240,
+            600,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 2,
+          "nontransparent_pixels": 161482,
+          "bbox": [
+            82,
+            239,
+            599,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 3,
+          "nontransparent_pixels": 160348,
+          "bbox": [
+            125,
+            253,
+            599,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        }
+      ],
+      "ok": true,
+      "engine_revision": "533069ab753e"
+    },
+    {
+      "state": "down45_jump",
+      "frames": 6,
+      "method": "components",
+      "files": [
+        "frames/down45/jump/frame-0.png",
+        "frames/down45/jump/frame-1.png",
+        "frames/down45/jump/frame-2.png",
+        "frames/down45/jump/frame-3.png",
+        "frames/down45/jump/frame-4.png",
+        "frames/down45/jump/frame-5.png"
+      ],
+      "frame_records": [
+        {
+          "index": 0,
+          "nontransparent_pixels": 63227,
+          "bbox": [
+            185,
+            433,
+            500,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 1,
+          "nontransparent_pixels": 73774,
+          "bbox": [
+            185,
+            385,
+            508,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 2,
+          "nontransparent_pixels": 63588,
+          "bbox": [
+            186,
+            419,
+            494,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 3,
+          "nontransparent_pixels": 67209,
+          "bbox": [
+            171,
+            395,
+            472,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 4,
+          "nontransparent_pixels": 65696,
+          "bbox": [
+            182,
+            421,
+            495,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 5,
+          "nontransparent_pixels": 73526,
+          "bbox": [
+            174,
+            385,
+            490,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        }
+      ],
+      "ok": true,
+      "engine_revision": "533069ab753e"
+    },
+    {
+      "state": "down45_sleep",
+      "frames": 4,
+      "method": "components",
+      "files": [
+        "frames/down45/sleep/frame-0.png",
+        "frames/down45/sleep/frame-1.png",
+        "frames/down45/sleep/frame-2.png",
+        "frames/down45/sleep/frame-3.png"
+      ],
+      "frame_records": [
+        {
+          "index": 0,
+          "nontransparent_pixels": 129687,
+          "bbox": [
+            85,
+            362,
+            564,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 1,
+          "nontransparent_pixels": 133108,
+          "bbox": [
+            92,
+            351,
+            569,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 2,
+          "nontransparent_pixels": 139862,
+          "bbox": [
+            92,
+            339,
+            572,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 3,
+          "nontransparent_pixels": 131157,
+          "bbox": [
+            89,
+            362,
+            565,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        }
+      ],
+      "ok": true,
+      "engine_revision": "533069ab753e"
+    },
+    {
+      "state": "down45_interact",
+      "frames": 4,
+      "method": "components",
+      "files": [
+        "frames/down45/interact/frame-0.png",
+        "frames/down45/interact/frame-1.png",
+        "frames/down45/interact/frame-2.png",
+        "frames/down45/interact/frame-3.png"
+      ],
+      "frame_records": [
+        {
+          "index": 0,
+          "nontransparent_pixels": 171270,
+          "bbox": [
+            104,
+            233,
+            604,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 1,
+          "nontransparent_pixels": 167570,
+          "bbox": [
+            122,
+            231,
+            624,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 2,
+          "nontransparent_pixels": 163416,
+          "bbox": [
+            132,
+            218,
+            632,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 3,
+          "nontransparent_pixels": 170975,
+          "bbox": [
+            115,
+            233,
+            612,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        }
+      ],
+      "ok": true,
+      "engine_revision": "533069ab753e"
+    }
+  ],
+  "errors": [],
+  "warnings": []
+}

@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "kind": "sprite-gen-request",
+  "engine": "component-row",
+  "character": {
+    "id": "p01-rabbit",
+    "description": "small pet rabbit: a fluffy white rabbit with long upright ears with pink insides, a round cotton tail and a small pink nose",
+    "base_image": "base-source.png"
+  },
+  "cell": {
+    "shape": "rect",
+    "width": 640,
+    "height": 720,
+    "safe_margin_x": 8,
+    "safe_margin_y": 8
+  },
+  "chroma_key": {
+    "name": "green",
+    "hex": "#00FF00",
+    "rgb": [
+      0,
+      255,
+      0
+    ],
+    "selection": "manual"
+  },
+  "states": {
+    "down45_idle": {
+      "frames": 4,
+      "fps": 4,
+      "loop": true,
+      "action": "standing idle on all four legs in a 45-degree three-quarter-front view facing camera-right, breathing gently, the tail swaying a little, one blink"
+    },
+    "up45_idle": {
+      "frames": 4,
+      "fps": 4,
+      "loop": true,
+      "action": "standing idle on all four legs in a 45-degree three-quarter-back view facing camera-right and away from the viewer (the back and the tail visible, the face hidden), breathing gently, the tail swaying a little"
+    },
+    "down45_walk": {
+      "frames": 6,
+      "fps": 10,
+      "loop": true,
+      "action": "moving in a 45-degree three-quarter-front view facing camera-right: hopping forward: both hind legs push off together, the body stretches in the air, the front paws land first, the hind legs follow, ears bounce. A seamless loop with evenly spaced poses"
+    },
+    "up45_walk": {
+      "frames": 6,
+      "fps": 10,
+      "loop": true,
+      "action": "moving in a 45-degree three-quarter-back view facing camera-right and away from the viewer (the back and the tail visible, the face hidden): hopping forward: both hind legs push off together, the body stretches in the air, the front paws land first, the hind legs follow, ears bounce. A seamless loop with evenly spaced poses"
+    },
+    "down45_cry": {
+      "frames": 4,
+      "fps": 6,
+      "loop": true,
+      "action": "calling out in a 45-degree three-quarter-front view facing camera-right: nose twitching and ears flicking, mouth opening in a small squeak, one front paw thumping"
+    },
+    "down45_jump": {
+      "frames": 6,
+      "fps": 10,
+      "loop": true,
+      "action": "a happy hop straight up in place in a 45-degree three-quarter-front view facing camera-right: frame 1 crouching low, frame 2 springing up with the legs extended, frame 3 legs tucked in the air at the top, frame 4 stretching the legs down to land, frame 5 landing squashed, frame 6 settling back to standing"
+    },
+    "down45_sleep": {
+      "frames": 4,
+      "fps": 2,
+      "loop": true,
+      "action": "asleep on the floor in a 45-degree three-quarter-front view facing camera-right: loaf position: lying down with paws tucked under the body and ears folded flat along the back, eyes closed; a slow breathing loop where the body rises and falls by one pixel"
+    },
+    "down45_interact": {
+      "frames": 4,
+      "fps": 6,
+      "loop": true,
+      "action": "greeting a person in a 45-degree three-quarter-front view facing camera-right: sitting up on its hind legs looking up and to the right at a person with a happy face, front paws raised, nose twitching, ears perked. Do not draw the person"
+    }
+  },
+  "style": "chunky 16-bit pixel art, clean 1px dark outline, flat 2-3 tone shading",
+  "directions": {
+    "set": [
+      "down45",
+      "up45"
+    ],
+    "mirror": {},
+    "anchor_suffix": "idle"
+  },
+  "body_plan": [
+    {
+      "plan": "quadruped",
+      "figure": ""
+    }
+  ],
+  "layout": "taxonomy/v1",
+  "fit": {
+    "pixel_unfake": false,
+    "resample": "kcentroid",
+    "align_x": "foot-centroid",
+    "align_y": "bottom"
+  },
+  "chroma": {
+    "mode": "rgb",
+    "unmix_reach": 4,
+    "spill_max_fraction": 0.005
+  }
+}

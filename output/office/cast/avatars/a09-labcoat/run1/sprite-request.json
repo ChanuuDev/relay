@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "kind": "sprite-gen-request",
+  "engine": "component-row",
+  "character": {
+    "id": "a09-labcoat",
+    "description": "chibi young man researcher with shoulder-length LONG hair loosely tied at the nape of the neck in vivid purple, wearing a long white lab coat worn open over a BRIGHT CYAN shirt, DARK NAVY trousers, black shoes, small round black glasses",
+    "base_image": "base-source.png"
+  },
+  "cell": {
+    "shape": "rect",
+    "width": 640,
+    "height": 720,
+    "safe_margin_x": 8,
+    "safe_margin_y": 8
+  },
+  "chroma_key": {
+    "name": "green",
+    "hex": "#00FF00",
+    "rgb": [
+      0,
+      255,
+      0
+    ],
+    "selection": "manual"
+  },
+  "states": {
+    "down45_idle": {
+      "frames": 4,
+      "fps": 4,
+      "loop": true,
+      "action": "standing idle in a 45-degree three-quarter-front view facing camera-right, relaxed arms at the sides, subtle breathing: the chest and shoulders rise one pixel and settle, one blink"
+    },
+    "up45_idle": {
+      "frames": 4,
+      "fps": 4,
+      "loop": true,
+      "action": "standing idle in a 45-degree three-quarter-back view facing camera-right and away from the viewer (back of the head and the back of the outfit visible, face hidden), relaxed arms at the sides, subtle breathing: shoulders rise one pixel and settle"
+    },
+    "down45_walk": {
+      "frames": 6,
+      "fps": 10,
+      "loop": true,
+      "action": "walking cycle in a 45-degree three-quarter-front view facing camera-right: legs alternate stride, arms swing opposite to the legs, slight head bob, hair swings a little; contact, passing, contact, passing poses evenly spaced"
+    },
+    "up45_walk": {
+      "frames": 6,
+      "fps": 10,
+      "loop": true,
+      "action": "walking cycle in a 45-degree three-quarter-back view facing camera-right and away from the viewer (back of the head visible, face hidden): legs alternate stride, arms swing opposite to the legs, slight head bob, hair swings a little"
+    },
+    "up45_sit": {
+      "frames": 4,
+      "fps": 8,
+      "loop": false,
+      "action": "sitting down onto an invisible office chair in a 45-degree three-quarter-back view facing camera-right and away from the viewer: frame 1 standing, frame 2 knees bending and hips lowering, frame 3 almost seated, frame 4 fully seated with thighs horizontal, knees bent 90 degrees, forearms reaching forward as if onto a desk. Do not draw the chair or the desk"
+    },
+    "up45_type": {
+      "frames": 4,
+      "fps": 6,
+      "loop": true,
+      "action": "seated on an invisible office chair in a 45-degree three-quarter-back view facing camera-right and away from the viewer, thighs horizontal, knees bent 90 degrees, both forearms forward typing on an invisible keyboard: hands alternate up and down by one or two pixels, head nods slightly. Do not draw the chair, desk or keyboard"
+    },
+    "up45_seat": {
+      "frames": 4,
+      "fps": 3,
+      "loop": true,
+      "action": "seated on an invisible office chair in a 45-degree three-quarter-back view facing camera-right and away from the viewer, thighs horizontal, knees bent 90 degrees, hands resting on the lap, relaxed, subtle breathing: shoulders rise one pixel and settle. Do not draw the chair or the desk"
+    },
+    "down45_grab": {
+      "frames": 6,
+      "fps": 10,
+      "loop": true,
+      "action": "lifted off the ground and dangling in mid-air, held up by the back of the collar as if pinched by an invisible giant hand from above (do not draw the hand): the collar is pulled up behind the neck, shoulders hunched up to the ears, both legs kicking and both arms flailing in a panicked comic struggle, feet well off the ground, 45-degree three-quarter-front view facing camera-right. Each frame a different flail pose so the loop reads as wriggling"
+    },
+    "down45_lounge": {
+      "frames": 4,
+      "fps": 3,
+      "loop": true,
+      "action": "sitting relaxed on an invisible low sofa seat (do not draw any furniture): a seated pose seen in 45-degree three-quarter-front view facing camera-right, bottom resting at knee height, thighs pointing forward toward the camera, knees bent, lower legs hanging straight down so both shoes rest flat on the ground, both hands resting on the knees, back upright and slightly leaning back, calm content face. The four frames are a slow idle loop: tiny breathing rise and fall of the shoulders, and one frame with the eyes closed for a blink"
+    }
+  },
+  "style": "chunky 16-bit pixel art, clean 1px dark outline, flat 2-3 tone shading",
+  "directions": {
+    "set": [
+      "down45",
+      "up45"
+    ],
+    "mirror": {},
+    "anchor_suffix": "idle"
+  },
+  "layout": "taxonomy/v1",
+  "fit": {
+    "pixel_unfake": false,
+    "resample": "kcentroid",
+    "align_x": "foot-centroid",
+    "align_y": "bottom"
+  },
+  "chroma": {
+    "mode": "rgb",
+    "unmix_reach": 4,
+    "spill_max_fraction": 0.005
+  }
+}

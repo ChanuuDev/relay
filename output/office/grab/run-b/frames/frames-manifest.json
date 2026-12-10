@@ -1,0 +1,117 @@
+{
+  "ok": true,
+  "engine": "component-row",
+  "engine_revision": "533069ab753e",
+  "extract_args": {},
+  "run_dir": "C:\\workspace\\agent-session-chain\\output\\office\\grab\\run-b",
+  "cell": {
+    "shape": "rect",
+    "width": 640,
+    "height": 720,
+    "safe_margin_x": 8,
+    "safe_margin_y": 8
+  },
+  "chroma_key": {
+    "name": "green",
+    "hex": "#00FF00",
+    "rgb": [
+      0,
+      255,
+      0
+    ],
+    "selection": "manual"
+  },
+  "rows": [
+    {
+      "state": "grab",
+      "frames": 6,
+      "method": "components",
+      "files": [
+        "frames/grab/frame-0.png",
+        "frames/grab/frame-1.png",
+        "frames/grab/frame-2.png",
+        "frames/grab/frame-3.png",
+        "frames/grab/frame-4.png",
+        "frames/grab/frame-5.png"
+      ],
+      "frame_records": [
+        {
+          "index": 0,
+          "nontransparent_pixels": 88295,
+          "bbox": [
+            110,
+            239,
+            445,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 1,
+          "nontransparent_pixels": 93872,
+          "bbox": [
+            144,
+            233,
+            471,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 2,
+          "nontransparent_pixels": 95077,
+          "bbox": [
+            141,
+            226,
+            486,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 3,
+          "nontransparent_pixels": 91620,
+          "bbox": [
+            135,
+            239,
+            435,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 4,
+          "nontransparent_pixels": 95745,
+          "bbox": [
+            145,
+            226,
+            506,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 5,
+          "nontransparent_pixels": 94494,
+          "bbox": [
+            157,
+            233,
+            489,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        }
+      ],
+      "ok": true,
+      "engine_revision": "533069ab753e"
+    }
+  ],
+  "errors": [],
+  "warnings": []
+}

@@ -1,0 +1,5 @@
+Draw a NEW character in exactly the same pixel-art style, scale, proportions, outline weight and chunky pixel size as the attached sprite: a chibi office worker, full body, standing idle with relaxed arms at the sides.
+
+Different hairstyle: a rounded shoulder-length BOB haircut with straight bangs across the forehead and the sides covering the ears, in the same VIVID PURPLE (pure violet) hair colour. Same flat key colours for everything else: light peach skin, two dark dot eyes and a tiny mouth, plain BRIGHT CYAN short-sleeve shirt, DARK NAVY trousers, dark charcoal shoes.
+
+The whole character fits a true pixel grid of about 20 pixels wide by 32 pixels tall, every art pixel a big clearly visible square block. Clean 1-pixel dark outline, at most 2-3 flat tones per colour, hard square pixel edges, no anti-aliasing, no gradients, no blur. No accessories, no badge, no logo, no bag, no glasses, no hat. Scaled up large and centered with empty space around the whole body.

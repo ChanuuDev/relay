@@ -1,0 +1,91 @@
+{
+  "ok": true,
+  "engine": "component-row",
+  "engine_revision": "533069ab753e",
+  "extract_args": {},
+  "run_dir": "C:\\workspace\\agent-session-chain\\output\\office\\lounge\\run-a",
+  "cell": {
+    "shape": "rect",
+    "width": 640,
+    "height": 720,
+    "safe_margin_x": 8,
+    "safe_margin_y": 8
+  },
+  "chroma_key": {
+    "name": "green",
+    "hex": "#00FF00",
+    "rgb": [
+      0,
+      255,
+      0
+    ],
+    "selection": "manual"
+  },
+  "rows": [
+    {
+      "state": "lounge",
+      "frames": 4,
+      "method": "components",
+      "files": [
+        "frames/lounge/frame-0.png",
+        "frames/lounge/frame-1.png",
+        "frames/lounge/frame-2.png",
+        "frames/lounge/frame-3.png"
+      ],
+      "frame_records": [
+        {
+          "index": 0,
+          "nontransparent_pixels": 160807,
+          "bbox": [
+            54,
+            41,
+            460,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 1,
+          "nontransparent_pixels": 160637,
+          "bbox": [
+            55,
+            37,
+            461,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 2,
+          "nontransparent_pixels": 161995,
+          "bbox": [
+            56,
+            44,
+            460,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        },
+        {
+          "index": 3,
+          "nontransparent_pixels": 159880,
+          "bbox": [
+            53,
+            43,
+            460,
+            712
+          ],
+          "edge_pixels": 0,
+          "chroma_adjacent_pixels": 0
+        }
+      ],
+      "ok": true,
+      "engine_revision": "533069ab753e"
+    }
+  ],
+  "errors": [],
+  "warnings": []
+}

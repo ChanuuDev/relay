@@ -1,0 +1,685 @@
+{
+  "ok": true,
+  "engine": "component-row",
+  "curation_applied": false,
+  "frame_variant": "pixel",
+  "errors": [],
+  "atlas": "sprite-sheet-alpha.png",
+  "manifest": "manifest.json",
+  "cell": {
+    "shape": "rect",
+    "width": 640,
+    "height": 720,
+    "safe_margin_x": 8,
+    "safe_margin_y": 8
+  },
+  "states": [
+    "down45_idle",
+    "up45_idle",
+    "down45_walk",
+    "up45_walk",
+    "up45_sit",
+    "up45_type",
+    "up45_seat",
+    "down45_grab",
+    "down45_lounge"
+  ],
+  "cells": [
+    {
+      "state": "down45_idle",
+      "frame": 0,
+      "nontransparent_pixels": 126158,
+      "x": 0,
+      "y": 0,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_idle",
+      "frame": 1,
+      "nontransparent_pixels": 125888,
+      "x": 640,
+      "y": 0,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_idle",
+      "frame": 2,
+      "nontransparent_pixels": 125932,
+      "x": 1280,
+      "y": 0,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_idle",
+      "frame": 3,
+      "nontransparent_pixels": 125720,
+      "x": 1920,
+      "y": 0,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_idle",
+      "frame": 0,
+      "nontransparent_pixels": 130700,
+      "x": 0,
+      "y": 720,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_idle",
+      "frame": 1,
+      "nontransparent_pixels": 129528,
+      "x": 640,
+      "y": 720,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_idle",
+      "frame": 2,
+      "nontransparent_pixels": 131234,
+      "x": 1280,
+      "y": 720,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_idle",
+      "frame": 3,
+      "nontransparent_pixels": 131257,
+      "x": 1920,
+      "y": 720,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_walk",
+      "frame": 0,
+      "nontransparent_pixels": 109996,
+      "x": 0,
+      "y": 1440,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_walk",
+      "frame": 1,
+      "nontransparent_pixels": 100250,
+      "x": 640,
+      "y": 1440,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_walk",
+      "frame": 2,
+      "nontransparent_pixels": 106914,
+      "x": 1280,
+      "y": 1440,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_walk",
+      "frame": 3,
+      "nontransparent_pixels": 100451,
+      "x": 1920,
+      "y": 1440,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_walk",
+      "frame": 4,
+      "nontransparent_pixels": 104844,
+      "x": 2560,
+      "y": 1440,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_walk",
+      "frame": 5,
+      "nontransparent_pixels": 98887,
+      "x": 3200,
+      "y": 1440,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_walk",
+      "frame": 0,
+      "nontransparent_pixels": 101762,
+      "x": 0,
+      "y": 2160,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_walk",
+      "frame": 1,
+      "nontransparent_pixels": 101171,
+      "x": 640,
+      "y": 2160,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_walk",
+      "frame": 2,
+      "nontransparent_pixels": 100134,
+      "x": 1280,
+      "y": 2160,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_walk",
+      "frame": 3,
+      "nontransparent_pixels": 97037,
+      "x": 1920,
+      "y": 2160,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_walk",
+      "frame": 4,
+      "nontransparent_pixels": 99407,
+      "x": 2560,
+      "y": 2160,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_walk",
+      "frame": 5,
+      "nontransparent_pixels": 99956,
+      "x": 3200,
+      "y": 2160,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_sit",
+      "frame": 0,
+      "nontransparent_pixels": 150669,
+      "x": 0,
+      "y": 2880,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_sit",
+      "frame": 1,
+      "nontransparent_pixels": 141721,
+      "x": 640,
+      "y": 2880,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_sit",
+      "frame": 2,
+      "nontransparent_pixels": 138791,
+      "x": 1280,
+      "y": 2880,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_sit",
+      "frame": 3,
+      "nontransparent_pixels": 135949,
+      "x": 1920,
+      "y": 2880,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_type",
+      "frame": 0,
+      "nontransparent_pixels": 153847,
+      "x": 0,
+      "y": 3600,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_type",
+      "frame": 1,
+      "nontransparent_pixels": 153659,
+      "x": 640,
+      "y": 3600,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_type",
+      "frame": 2,
+      "nontransparent_pixels": 152557,
+      "x": 1280,
+      "y": 3600,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_type",
+      "frame": 3,
+      "nontransparent_pixels": 154280,
+      "x": 1920,
+      "y": 3600,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_seat",
+      "frame": 0,
+      "nontransparent_pixels": 136089,
+      "x": 0,
+      "y": 4320,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_seat",
+      "frame": 1,
+      "nontransparent_pixels": 138150,
+      "x": 640,
+      "y": 4320,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_seat",
+      "frame": 2,
+      "nontransparent_pixels": 136719,
+      "x": 1280,
+      "y": 4320,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "up45_seat",
+      "frame": 3,
+      "nontransparent_pixels": 135937,
+      "x": 1920,
+      "y": 4320,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_grab",
+      "frame": 0,
+      "nontransparent_pixels": 100585,
+      "x": 0,
+      "y": 5040,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_grab",
+      "frame": 1,
+      "nontransparent_pixels": 97618,
+      "x": 640,
+      "y": 5040,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_grab",
+      "frame": 2,
+      "nontransparent_pixels": 102453,
+      "x": 1280,
+      "y": 5040,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_grab",
+      "frame": 3,
+      "nontransparent_pixels": 93170,
+      "x": 1920,
+      "y": 5040,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_grab",
+      "frame": 4,
+      "nontransparent_pixels": 101964,
+      "x": 2560,
+      "y": 5040,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_grab",
+      "frame": 5,
+      "nontransparent_pixels": 92164,
+      "x": 3200,
+      "y": 5040,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_lounge",
+      "frame": 0,
+      "nontransparent_pixels": 158836,
+      "x": 0,
+      "y": 5760,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_lounge",
+      "frame": 1,
+      "nontransparent_pixels": 160998,
+      "x": 640,
+      "y": 5760,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_lounge",
+      "frame": 2,
+      "nontransparent_pixels": 160852,
+      "x": 1280,
+      "y": 5760,
+      "w": 640,
+      "h": 720
+    },
+    {
+      "state": "down45_lounge",
+      "frame": 3,
+      "nontransparent_pixels": 158518,
+      "x": 1920,
+      "y": 5760,
+      "w": 640,
+      "h": 720
+    }
+  ],
+  "frame_layout": {
+    "sheetWidth": 3840,
+    "sheetHeight": 6480,
+    "cellWidth": 640,
+    "cellHeight": 720,
+    "rows": {
+      "down45_idle": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 640,
+          "y": 0,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1280,
+          "y": 0,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1920,
+          "y": 0,
+          "w": 640,
+          "h": 720
+        }
+      ],
+      "up45_idle": [
+        {
+          "x": 0,
+          "y": 720,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 640,
+          "y": 720,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1280,
+          "y": 720,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1920,
+          "y": 720,
+          "w": 640,
+          "h": 720
+        }
+      ],
+      "down45_walk": [
+        {
+          "x": 0,
+          "y": 1440,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 640,
+          "y": 1440,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1280,
+          "y": 1440,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1920,
+          "y": 1440,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 2560,
+          "y": 1440,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 3200,
+          "y": 1440,
+          "w": 640,
+          "h": 720
+        }
+      ],
+      "up45_walk": [
+        {
+          "x": 0,
+          "y": 2160,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 640,
+          "y": 2160,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1280,
+          "y": 2160,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1920,
+          "y": 2160,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 2560,
+          "y": 2160,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 3200,
+          "y": 2160,
+          "w": 640,
+          "h": 720
+        }
+      ],
+      "up45_sit": [
+        {
+          "x": 0,
+          "y": 2880,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 640,
+          "y": 2880,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1280,
+          "y": 2880,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1920,
+          "y": 2880,
+          "w": 640,
+          "h": 720
+        }
+      ],
+      "up45_type": [
+        {
+          "x": 0,
+          "y": 3600,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 640,
+          "y": 3600,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1280,
+          "y": 3600,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1920,
+          "y": 3600,
+          "w": 640,
+          "h": 720
+        }
+      ],
+      "up45_seat": [
+        {
+          "x": 0,
+          "y": 4320,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 640,
+          "y": 4320,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1280,
+          "y": 4320,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1920,
+          "y": 4320,
+          "w": 640,
+          "h": 720
+        }
+      ],
+      "down45_grab": [
+        {
+          "x": 0,
+          "y": 5040,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 640,
+          "y": 5040,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1280,
+          "y": 5040,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1920,
+          "y": 5040,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 2560,
+          "y": 5040,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 3200,
+          "y": 5040,
+          "w": 640,
+          "h": 720
+        }
+      ],
+      "down45_lounge": [
+        {
+          "x": 0,
+          "y": 5760,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 640,
+          "y": 5760,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1280,
+          "y": 5760,
+          "w": 640,
+          "h": 720
+        },
+        {
+          "x": 1920,
+          "y": 5760,
+          "w": 640,
+          "h": 720
+        }
+      ]
+    }
+  }
+}

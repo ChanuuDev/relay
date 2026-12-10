@@ -1,0 +1,39 @@
+{
+  "kind": "sprite-gen-image-report",
+  "provider": "codex",
+  "prompt": "Pixel-art chibi office worker character sprite for a cozy isometric night-office management game, full body, standing idle, relaxed arms at the sides.\n\nProportions: cute chibi, big round head about 40 percent of the total height, small body, about 2.5 heads tall, like a 16-bit isometric office sim.\n\nDesign (these flat colors are recolor keys, keep them pure and distinct): short fluffy VIVID PURPLE hair (pure violet), light peach skin, two simple dark dot eyes and a tiny mouth, a plain BRIGHT CYAN short-sleeve office shirt, DARK NAVY trousers, dark charcoal shoes. No accessories, no badge, no logo, no lanyard, no bag, no glasses, no hat.\n\nStyle: clean 1-pixel dark outline, flat 2-3 tone cel shading per color, hard square pixel edges, no anti-aliasing, no gradients, no blur. Drawn on a true pixel grid of about 32 pixels wide by 48 pixels tall, scaled up large and centered with empty space around the whole body.\n\nSeen from a three-quarter front angle: the whole body turned about 45 degrees to the right, halfway between facing the viewer and facing right, not a front view with only the head turned: the chest and hips turn as far as the head, so the middle of the chest and of the waist sits about three quarters of the way across the body toward its right edge, the shoulder and the side of the chest on the left of the picture, nearer the viewer, are seen broad, the shoulder and arm on the right of the picture are partly hidden behind the body and the chest looks narrower than from the front, and the legs stand at the same angle, the far foot on the right of the picture set a little higher and partly behind the near leg, both toes pointing toward the lower right, the face looking the same way as the chest, even when a reference picture shows the character from another angle.",
+  "out": "C:\\workspace\\agent-session-chain\\output\\office\\char\\base-v1.png",
+  "raw": "C:\\workspace\\agent-session-chain\\output\\office\\char\\base-v1.png.raw.png",
+  "raw_bytes": 1169307,
+  "elapsed_seconds": 88.453,
+  "model": null,
+  "session_id": "01a19a8a-23d4-7051-8b43-40d99f691d25",
+  "refs": [],
+  "transparent": true,
+  "alpha": {
+    "strategy": "native",
+    "strategy_source": "provider-default",
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\char\\base-v1.png",
+    "mode": "RGBA",
+    "method": "native",
+    "size": "1024x1536",
+    "alpha_zero_pct": 63.41,
+    "partial_alpha_pct": 36.59,
+    "opaque_pct": 0.0,
+    "cleaned_transparent_rgb_pixels": 812691,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "chroma": null,
+  "extra": {
+    "auth_source": "codex-login",
+    "inline_results": 1,
+    "rollout_cleaned": true,
+    "transparent_background_reported": true,
+    "view": {
+      "direction": "front_diagonal",
+      "facing": "right",
+      "handed": []
+    }
+  },
+  "provider_resolved_from": "explicit"
+}

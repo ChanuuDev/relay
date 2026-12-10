@@ -1,0 +1,86 @@
+{
+  "kind": "sprite-gen-gen-set-report",
+  "run_dir": "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1",
+  "states": [
+    "down45_walk",
+    "up45_walk",
+    "up45_sit",
+    "up45_type",
+    "up45_seat"
+  ],
+  "ok": 5,
+  "failed": [],
+  "not_started": [],
+  "items": [
+    {
+      "state": "down45_walk",
+      "out": "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\raw\\down45\\walk.png",
+      "report": "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\reports\\gen-set\\down45_walk.json",
+      "refs": [
+        "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\references\\anchors\\down45-anchor-x8.png",
+        "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\references\\layout-guides\\down45\\walk.png"
+      ],
+      "provider": "codex",
+      "provider_resolved_from": "explicit",
+      "auth_source": "codex-login",
+      "elapsed_seconds": 97.9,
+      "ok": true
+    },
+    {
+      "state": "up45_walk",
+      "out": "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\raw\\up45\\walk.png",
+      "report": "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\reports\\gen-set\\up45_walk.json",
+      "refs": [
+        "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\references\\anchors\\up45-anchor-x8.png",
+        "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\references\\layout-guides\\up45\\walk.png"
+      ],
+      "provider": "codex",
+      "provider_resolved_from": "explicit",
+      "auth_source": "codex-login",
+      "elapsed_seconds": 95.1,
+      "ok": true
+    },
+    {
+      "state": "up45_sit",
+      "out": "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\raw\\up45\\sit.png",
+      "report": "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\reports\\gen-set\\up45_sit.json",
+      "refs": [
+        "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\references\\anchors\\up45-anchor-x8.png",
+        "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\references\\layout-guides\\up45\\sit.png"
+      ],
+      "provider": "codex",
+      "provider_resolved_from": "explicit",
+      "auth_source": "codex-login",
+      "elapsed_seconds": 105.5,
+      "ok": true
+    },
+    {
+      "state": "up45_type",
+      "out": "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\raw\\up45\\type.png",
+      "report": "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\reports\\gen-set\\up45_type.json",
+      "refs": [
+        "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\references\\anchors\\up45-anchor-x8.png",
+        "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\references\\layout-guides\\up45\\type.png"
+      ],
+      "provider": "codex",
+      "provider_resolved_from": "explicit",
+      "auth_source": "codex-login",
+      "elapsed_seconds": 89.7,
+      "ok": true
+    },
+    {
+      "state": "up45_seat",
+      "out": "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\raw\\up45\\seat.png",
+      "report": "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\reports\\gen-set\\up45_seat.json",
+      "refs": [
+        "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\references\\anchors\\up45-anchor-x8.png",
+        "C:\\workspace\\agent-session-chain\\output\\office\\char2\\run1\\references\\layout-guides\\up45\\seat.png"
+      ],
+      "provider": "codex",
+      "provider_resolved_from": "explicit",
+      "auth_source": "codex-login",
+      "elapsed_seconds": 102.6,
+      "ok": true
+    }
+  ]
+}

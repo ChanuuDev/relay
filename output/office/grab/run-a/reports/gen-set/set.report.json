@@ -1,0 +1,26 @@
+{
+  "kind": "sprite-gen-gen-set-report",
+  "run_dir": "C:\\workspace\\agent-session-chain\\output\\office\\grab\\run-a",
+  "states": [
+    "grab"
+  ],
+  "ok": 1,
+  "failed": [],
+  "not_started": [],
+  "items": [
+    {
+      "state": "grab",
+      "out": "C:\\workspace\\agent-session-chain\\output\\office\\grab\\run-a\\raw\\grab.png",
+      "report": "C:\\workspace\\agent-session-chain\\output\\office\\grab\\run-a\\reports\\gen-set\\grab.json",
+      "refs": [
+        "C:\\workspace\\agent-session-chain\\output\\office\\grab\\run-a\\base-source.png",
+        "C:\\workspace\\agent-session-chain\\output\\office\\grab\\run-a\\references\\layout-guides\\grab.png"
+      ],
+      "provider": "codex",
+      "provider_resolved_from": "explicit",
+      "auth_source": "codex-login",
+      "elapsed_seconds": 101.4,
+      "ok": true
+    }
+  ]
+}

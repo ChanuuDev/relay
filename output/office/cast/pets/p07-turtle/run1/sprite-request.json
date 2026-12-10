@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "kind": "sprite-gen-request",
+  "engine": "component-row",
+  "character": {
+    "id": "p07-turtle",
+    "description": "small pet tortoise: a small tortoise with a domed olive-green shell with a darker hexagon pattern, a yellow-green head and short stubby yellow-green legs",
+    "base_image": "base-source.png"
+  },
+  "cell": {
+    "shape": "rect",
+    "width": 640,
+    "height": 720,
+    "safe_margin_x": 8,
+    "safe_margin_y": 8
+  },
+  "chroma_key": {
+    "name": "green",
+    "hex": "#00FF00",
+    "rgb": [
+      0,
+      255,
+      0
+    ],
+    "selection": "manual"
+  },
+  "states": {
+    "down45_idle": {
+      "frames": 4,
+      "fps": 4,
+      "loop": true,
+      "action": "standing idle on all four legs in a 45-degree three-quarter-front view facing camera-right, breathing gently, the tail swaying a little, one blink"
+    },
+    "up45_idle": {
+      "frames": 4,
+      "fps": 4,
+      "loop": true,
+      "action": "standing idle on all four legs in a 45-degree three-quarter-back view facing camera-right and away from the viewer (the back and the tail visible, the face hidden), breathing gently, the tail swaying a little"
+    },
+    "down45_walk": {
+      "frames": 6,
+      "fps": 10,
+      "loop": true,
+      "action": "moving in a 45-degree three-quarter-front view facing camera-right: slow crawl: the stubby legs step one at a time, the head stretched forward, the shell rocking slightly. A seamless loop with evenly spaced poses"
+    },
+    "up45_walk": {
+      "frames": 6,
+      "fps": 10,
+      "loop": true,
+      "action": "moving in a 45-degree three-quarter-back view facing camera-right and away from the viewer (the back and the tail visible, the face hidden): slow crawl: the stubby legs step one at a time, the head stretched forward, the shell rocking slightly. A seamless loop with evenly spaced poses"
+    },
+    "down45_cry": {
+      "frames": 4,
+      "fps": 6,
+      "loop": true,
+      "action": "calling out in a 45-degree three-quarter-front view facing camera-right: the neck stretching up out of the shell, mouth opening in a big slow yawn, then closing"
+    },
+    "down45_jump": {
+      "frames": 6,
+      "fps": 10,
+      "loop": true,
+      "action": "a happy hop straight up in place in a 45-degree three-quarter-front view facing camera-right: frame 1 crouching low, frame 2 springing up with the legs extended, frame 3 legs tucked in the air at the top, frame 4 stretching the legs down to land, frame 5 landing squashed, frame 6 settling back to standing"
+    },
+    "down45_sleep": {
+      "frames": 4,
+      "fps": 2,
+      "loop": true,
+      "action": "asleep on the floor in a 45-degree three-quarter-front view facing camera-right: the head and legs pulled into the shell, only the shell visible resting on the floor, perfectly still except a tiny breathing rise; a slow breathing loop where the body rises and falls by one pixel"
+    },
+    "down45_interact": {
+      "frames": 4,
+      "fps": 6,
+      "loop": true,
+      "action": "greeting a person in a 45-degree three-quarter-front view facing camera-right: the neck stretched up high and the head tilted toward a person on the right, a slow happy blink, one front foot lifted. Do not draw the person"
+    }
+  },
+  "style": "chunky 16-bit pixel art, clean 1px dark outline, flat 2-3 tone shading",
+  "directions": {
+    "set": [
+      "down45",
+      "up45"
+    ],
+    "mirror": {},
+    "anchor_suffix": "idle"
+  },
+  "body_plan": [
+    {
+      "plan": "quadruped",
+      "figure": ""
+    }
+  ],
+  "layout": "taxonomy/v1",
+  "fit": {
+    "pixel_unfake": false,
+    "resample": "kcentroid",
+    "align_x": "foot-centroid",
+    "align_y": "bottom"
+  },
+  "chroma": {
+    "mode": "rgb",
+    "unmix_reach": 4,
+    "spill_max_fraction": 0.005
+  }
+}

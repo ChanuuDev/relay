@@ -1,0 +1,84 @@
+{
+  "kind": "sprite-gen-image-report",
+  "provider": "codex",
+  "prompt": "Draw a small pet panda in exactly the same pixel-art style, outline weight and chunky pixel size as the attached sprite. The attached person is only a style and pixel-size reference: do not draw the person.\n\nThe pet: a chubby baby giant panda: a white body, black round ears, black eye patches, black legs and a black band over the shoulders. Standing calmly on all four legs, cute and friendly, two dark dot eyes.\n\nThe whole animal fits a true pixel grid of about 20 pixels wide by 18 pixels tall, every art pixel a big clearly visible square block of the same size as in the attached sprite. Clean 1-pixel dark outline, at most 2-3 flat tones per colour, hard square pixel edges, no anti-aliasing, no gradients, no blur. No text, no logo. Scaled up large and centered with empty space around the whole body.\n\nSeen from a three-quarter front angle: the whole body and head turned about 45 degrees to the right, halfway between facing the viewer and facing right, the face looking the same way as the body and the front of the body pointing toward the lower right, standing on all four legs, not rearing onto its hind legs.\n\nThe subject must be facing right (toward the right edge of the image), regardless of the reference image's orientation. Preserve the subject's design.\n\nThe entire background is one perfectly flat, uniform pure green chroma-key fill (#00FF00) with no gradient, no texture, no shadow and no ground line.",
+  "out": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\pets\\p05-panda\\base-v1.png",
+  "raw": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\pets\\p05-panda\\base-v1.png.raw.png",
+  "raw_bytes": 1225074,
+  "elapsed_seconds": 79.843,
+  "model": null,
+  "session_id": "01a1a010-aa2d-7473-9013-c081f328197b",
+  "refs": [
+    "C:\\workspace\\agent-session-chain\\output\\office\\char\\base-v3.png"
+  ],
+  "transparent": true,
+  "alpha": {
+    "strategy": "chroma",
+    "strategy_source": "refs-attached",
+    "key_background": {
+      "injected": true,
+      "key": "green"
+    },
+    "raw_alpha": {
+      "mode": "RGB",
+      "has_alpha_band": false,
+      "verdict": "no-alpha",
+      "alpha_zero_pct": 0.0,
+      "border_alpha_zero_pct": 0.0
+    },
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\pets\\p05-panda\\base-v1.png",
+    "mode": "RGBA",
+    "method": "ycbcr",
+    "size": "1322x1190",
+    "key": "green",
+    "keyed_pixels": 1028934,
+    "fringe_pixels": 0,
+    "cleaned_transparent_rgb_pixels": 3145,
+    "alpha_zero_pct": 65.4,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "chroma": {
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\pets\\p05-panda\\base-v1.png",
+    "mode": "RGBA",
+    "method": "ycbcr",
+    "size": "1322x1190",
+    "key": "green",
+    "keyed_pixels": 1028934,
+    "fringe_pixels": 0,
+    "cleaned_transparent_rgb_pixels": 3145,
+    "alpha_zero_pct": 65.4,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "extra": {
+    "auth_source": "codex-login",
+    "inline_results": 1,
+    "rollout_cleaned": true,
+    "transparent_background_reported": false,
+    "facing": {
+      "transport": "codex-exec",
+      "auth_source": "codex-login",
+      "direction": "right",
+      "confidence": 0.98,
+      "confidence_source": "model-self-report",
+      "model": null,
+      "requested": "right",
+      "fix": "none",
+      "action": "none",
+      "final_direction": "right",
+      "final_direction_source": "observation",
+      "reason": "already-matched"
+    },
+    "view": {
+      "direction": "front_diagonal",
+      "facing": "right",
+      "handed": [],
+      "body_plan": [
+        {
+          "plan": "quadruped",
+          "figure": ""
+        }
+      ]
+    }
+  },
+  "provider_resolved_from": "explicit"
+}

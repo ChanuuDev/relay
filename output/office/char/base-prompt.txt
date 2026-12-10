@@ -1,0 +1,7 @@
+Pixel-art chibi office worker character sprite for a cozy isometric night-office management game, full body, standing idle, relaxed arms at the sides.
+
+Proportions: cute chibi, big round head about 40 percent of the total height, small body, about 2.5 heads tall, like a 16-bit isometric office sim.
+
+Design (these flat colors are recolor keys, keep them pure and distinct): short fluffy VIVID PURPLE hair (pure violet), light peach skin, two simple dark dot eyes and a tiny mouth, a plain BRIGHT CYAN short-sleeve office shirt, DARK NAVY trousers, dark charcoal shoes. No accessories, no badge, no logo, no lanyard, no bag, no glasses, no hat.
+
+Style: clean 1-pixel dark outline, flat 2-3 tone cel shading per color, hard square pixel edges, no anti-aliasing, no gradients, no blur. Drawn on a true pixel grid of about 32 pixels wide by 48 pixels tall, scaled up large and centered with empty space around the whole body.

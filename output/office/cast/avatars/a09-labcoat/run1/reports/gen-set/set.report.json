@@ -1,0 +1,116 @@
+{
+  "kind": "sprite-gen-gen-set-report",
+  "run_dir": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1",
+  "states": [
+    "down45_walk",
+    "up45_walk",
+    "up45_sit",
+    "up45_type",
+    "up45_seat",
+    "down45_grab",
+    "down45_lounge"
+  ],
+  "ok": 7,
+  "failed": [],
+  "not_started": [],
+  "items": [
+    {
+      "state": "down45_walk",
+      "out": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\raw\\down45\\walk.png",
+      "report": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\reports\\gen-set\\down45_walk.json",
+      "refs": [
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\anchors\\down45-anchor-x8.png",
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\layout-guides\\down45\\walk.png"
+      ],
+      "provider": "codex",
+      "provider_resolved_from": "explicit",
+      "auth_source": "codex-login",
+      "elapsed_seconds": 85.7,
+      "ok": true
+    },
+    {
+      "state": "up45_walk",
+      "out": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\raw\\up45\\walk.png",
+      "report": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\reports\\gen-set\\up45_walk.json",
+      "refs": [
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\anchors\\up45-anchor-x8.png",
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\layout-guides\\up45\\walk.png"
+      ],
+      "provider": "codex",
+      "provider_resolved_from": "explicit",
+      "auth_source": "codex-login",
+      "elapsed_seconds": 99.3,
+      "ok": true
+    },
+    {
+      "state": "up45_sit",
+      "out": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\raw\\up45\\sit.png",
+      "report": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\reports\\gen-set\\up45_sit.json",
+      "refs": [
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\anchors\\up45-anchor-x8.png",
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\layout-guides\\up45\\sit.png"
+      ],
+      "provider": "codex",
+      "provider_resolved_from": "explicit",
+      "auth_source": "codex-login",
+      "elapsed_seconds": 86.2,
+      "ok": true
+    },
+    {
+      "state": "up45_type",
+      "out": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\raw\\up45\\type.png",
+      "report": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\reports\\gen-set\\up45_type.json",
+      "refs": [
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\anchors\\up45-anchor-x8.png",
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\layout-guides\\up45\\type.png"
+      ],
+      "provider": "codex",
+      "provider_resolved_from": "explicit",
+      "auth_source": "codex-login",
+      "elapsed_seconds": 87.4,
+      "ok": true
+    },
+    {
+      "state": "up45_seat",
+      "out": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\raw\\up45\\seat.png",
+      "report": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\reports\\gen-set\\up45_seat.json",
+      "refs": [
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\anchors\\up45-anchor-x8.png",
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\layout-guides\\up45\\seat.png"
+      ],
+      "provider": "codex",
+      "provider_resolved_from": "explicit",
+      "auth_source": "codex-login",
+      "elapsed_seconds": 67.3,
+      "ok": true
+    },
+    {
+      "state": "down45_grab",
+      "out": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\raw\\down45\\grab.png",
+      "report": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\reports\\gen-set\\down45_grab.json",
+      "refs": [
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\anchors\\down45-anchor-x8.png",
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\layout-guides\\down45\\grab.png"
+      ],
+      "provider": "codex",
+      "provider_resolved_from": "explicit",
+      "auth_source": "codex-login",
+      "elapsed_seconds": 79.3,
+      "ok": true
+    },
+    {
+      "state": "down45_lounge",
+      "out": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\raw\\down45\\lounge.png",
+      "report": "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\reports\\gen-set\\down45_lounge.json",
+      "refs": [
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\anchors\\down45-anchor-x8.png",
+        "C:\\workspace\\agent-session-chain\\output\\office\\cast\\avatars\\a09-labcoat\\run1\\references\\layout-guides\\down45\\lounge.png"
+      ],
+      "provider": "codex",
+      "provider_resolved_from": "explicit",
+      "auth_source": "codex-login",
+      "elapsed_seconds": 87.5,
+      "ok": true
+    }
+  ]
+}
