@@ -44,26 +44,35 @@ async function findBundle(tools: Tools, config: Config, o: Options, all: Task[],
 }
 const START_HINT = "relay loop start --design-file <설계.md> --plan <plan.json>";
 /** 끝나지 않은 Task가 있는 설계 묶음들: 묶음을 정하지 않고 불렀을 때 고를 수 있게 보인다. */
-async function openBundles(tools: Tools, config: Config, all: Task[]) {
+async function openBundles(tools: Tools, config: Config, all: Task[], actor?: TaskActor) {
   const ids = [...new Set(all.filter((task) => task.design && task.status !== "done").map((task) => task.design!))];
   const titles = await noteTitles(tools, config, ids);
-  const items = ids.map((id) => ({ design: id, title: titles.get(id) ?? "메모", progress: loopState(all.filter((task) => task.design === id)).progress }));
-  return { items, lines: items.map((item) => `- ${item.title} · 완료 ${item.progress.done}/${item.progress.total} · relay loop next --design ${item.design.slice(0, 8)}`) };
+  // 누가 하던 묶음인지 함께 보인다: 그 줄의 명령을 그대로 부르면 남이 하던 일을 이어받게 되기 때문이다.
+  const items = ids.map((id) => {
+    const bundle = all.filter((task) => task.design === id);
+    const state = loopState(bundle);
+    const starter = state.current ? startedBy(state.current) : null;
+    return { design: id, title: titles.get(id) ?? "메모", progress: state.progress, owner: starter ? { provider: starter.provider ?? null, sessionId: starter.sessionId ?? null } : null };
+  });
+  const who = (owner: (typeof items)[number]["owner"]) => (!owner ? "" : actor?.sessionId && owner.sessionId === actor.sessionId ? " · 이 세션이 진행 중" : ` · 진행 중인 세션: ${owner.provider ?? "세션"} ${owner.sessionId?.slice(0, 8) ?? ""}`.trimEnd());
+  return { items, lines: items.map((item) => `- ${item.title} · 완료 ${item.progress.done}/${item.progress.total}${who(item.owner)} · relay loop next --design ${item.design.slice(0, 8)}`) };
 }
 async function bundleOf(tools: Tools, config: Config, o: Options, all: Task[], actor: TaskActor): Promise<Bundle> {
   const found = await findBundle(tools, config, o, all, actor);
   if (found) return found;
-  const open = await openBundles(tools, config, all);
+  const open = await openBundles(tools, config, all, actor);
   return invalid(["어느 묶음인지 알 수 없습니다. --design <설계 메모 ID>나 --blueprint <ID>를 붙이세요.",
     ...(open.lines.length ? ["끝나지 않은 묶음:", ...open.lines] : [`끝나지 않은 묶음이 없습니다. 새로 시작하려면 ${START_HINT}`])].join("\n"));
 }
 
 const lastResult = (task: Task) => [...task.log].reverse().find((entry) => (entry.kind === "done" || entry.kind === "review") && entry.text)?.text.replace(/\s*\n\s*/g, " ") ?? "";
 const BRIEF = 80;
-/** 결과 글의 첫 문장. 길면 자르고, 뒤에 글이 더 있으면 …로 알린다(방금 쓴 글을 다시 길게 늘어놓아 다음 명령이 밀리지 않게 한다). */
+/** 결과 글의 첫 문장. 길면 낱말 사이에서 자르고, 뒤에 글이 더 있으면 …로 알린다(방금 쓴 글을 다시 길게 늘어놓아 다음 명령이 밀리지 않게 한다). */
 function brief(text: string): string {
   const first = text.split(/(?<=[.!?])\s+/)[0] ?? "";
-  const cut = first.length > BRIEF ? `${first.slice(0, BRIEF - 1).trimEnd()}…` : first;
+  const head = first.slice(0, BRIEF - 1);
+  const space = head.lastIndexOf(" ");
+  const cut = first.length > BRIEF ? `${(space > BRIEF / 2 ? head.slice(0, space) : head).trimEnd()}…` : first;
   return cut.length < text.length && !cut.endsWith("…") ? `${cut} …` : cut;
 }
 /** 블루프린트 묶음이 끝났을 때 회신할 전달. 봇이 처음 받은 메시지로 거슬러 올라가 ID를 찾지 않게 한다.
@@ -171,9 +180,9 @@ export function loopCommands(program: Command, tools: Tools) {
     const bundle = await findBundle(tools, config, o, all, actor);
     if (bundle) return report(c, tools, config, bundle, all, actor, { full: o.full === true });
     // 묶음을 정하지 않았고 이 세션이 하던 일도 없다: 이어 갈 수 있는 묶음과 새로 시작하는 법을 보인다.
-    const open = await openBundles(tools, config, all);
+    const open = await openBundles(tools, config, all, actor);
     print(c, tools, { schemaVersion: 1, stage: null, bundles: open.items, command: START_HINT }, ["Relay loop · 이 세션이 진행 중인 묶음이 없습니다.",
-      ...(open.lines.length ? ["", "끝나지 않은 묶음(이어서 하려면 그 줄의 명령):", ...open.lines] : []),
+      ...(open.lines.length ? ["", "끝나지 않은 묶음(이어서 하려면 그 줄의 명령. 다른 세션이 진행 중인 묶음은 이어받으라는 요청이 있을 때만 잇습니다):", ...open.lines] : []),
       "", "새 일은 설계를 Markdown 파일로, Task 분해를 JSON 파일로 쓴 뒤 한 번에 등록합니다.",
       "plan.json: { \"project\": \"<프로젝트>\", \"tasks\": [{ \"title\": \"<끝났을 때의 결과>\", \"memo\": \"<내용과 완료 조건>\" }] }", "", `다음: ${START_HINT}`].join("\n"));
   }

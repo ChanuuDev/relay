@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.16.1 (2026-12-10)
+
+- `relay loop`(묶음을 정하지 않고 부를 때)가 끝나지 않은 묶음마다 누가 진행 중인지 보여, 다른 세션이 하던 묶음을 모르고 이어받지 않게 한다
+- 검토·완료 목록의 결과 한 줄을 글자 수가 아니라 낱말 사이에서 자르고, 블루프린트 절차 문단이 plan 파일에는 `tasks`만 적으면 된다고 밝힌다. relay-blueprint 스킬에 Orca 회신 명령이 `terminal_not_found`로 실패한다는 확인 결과를 적었다
+
 ## 1.16.0 (2026-12-10)
 
 - **`relay loop`를 따라가는 봇이 헷갈리던 곳을 정리**: 스킬·`AGENTS.md`·블루프린트 문단·출력이 `relay loop next --design <ID> …` 한 꼴만 적는다. 출력은 블루프린트를 `슬러그 (ID)`로, 끝난 묶음의 설계 메모를 `설계 <ID> (채택)`으로 보이고, 검토·완료 목록은 결과의 첫 문장만 낸다(전문은 `--full`, `--json`의 `results`)

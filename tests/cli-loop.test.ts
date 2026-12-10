@@ -74,6 +74,9 @@ describe("relay loop", () => {
 
     // 다른 세션은 남이 시작한 Task를 끝내지 못한다(--take로 이어받을 때만).
     const ref = ["--design", started.design!.slice(0, 8)];
+    // 묶음을 정하지 않고 부른 다른 세션에게는 누가 진행 중인 묶음인지 함께 보인다.
+    expect(run(dir, ["loop"], OTHER).stdout).toContain(`- 결제 재시도 설계 · 완료 0/3 · 진행 중인 세션: anthropic session- · relay loop next --design ${started.design!.slice(0, 8)}`);
+    expect(json<{ bundles: Array<{ owner: { provider: string; sessionId: string } }> }>(dir, ["loop"], OTHER).bundles[0]!.owner).toEqual({ provider: "anthropic", sessionId: "session-me" });
     expect(json(dir, ["loop", ...ref], OTHER)).toMatchObject({ foreign: true });
     const refused = run(dir, ["loop", "next", ...ref, "--result", "남의 일", "--json"], OTHER);
     expect(refused.code).toBe(2);
@@ -86,7 +89,8 @@ describe("relay loop", () => {
     expect(json<{ item: Task }>(dir, ["task", "show", started.current!.id]).item.log.at(-1)).toMatchObject({ kind: "done", text: "큐 구현, 테스트 통과", sessionId: "session-me" });
 
     // 사람의 확인이 필요하면 검토 칸으로. 남은 것이 검토뿐이면 채택하지 않고 기다린다.
-    const third = json(dir, ["loop", "next", "--review", "--result", "화면 확인 부탁"], ME);
+    const wordy = "README의 재시도 절과 CHANGELOG에 세 번까지 다시 시도한다는 설명을 더했고 문서 사이트의 링크 검사 스크립트를 처음부터 끝까지 돌려 깨진 링크가 없음을 확인했다";
+    const third = json(dir, ["loop", "next", "--review", "--result", wordy], ME);
     expect(third).toMatchObject({ progress: { done: 1, review: 1, doing: 1 } });
     expect(third.current!.title).toBe("문서 고치기");
     const long = "문서 고침. README의 재시도 절과 CHANGELOG에 세 번까지 다시 시도한다는 설명을 더했고 링크 검사가 통과했다.";
@@ -99,7 +103,7 @@ describe("relay loop", () => {
     const finished = json(dir, ["loop", "next", ...ref], ME);
     expect(finished).toMatchObject({ stage: "done", adopted: true, designStatus: "adopted", command: null, progress: { total: 3, done: 3 } });
     // JSON은 결과 전문을 끝난 순서대로 싣는다(검토 칸에 있던 Task는 사람이 옮긴 때가 끝난 때다).
-    expect(finished.results!.map((item) => item.result)).toEqual(["큐 구현, 테스트 통과", long, "화면 확인 부탁"]);
+    expect(finished.results!.map((item) => item.result)).toEqual(["큐 구현, 테스트 통과", long, wordy]);
     expect(json<{ meta: { docStatus: string } }>(dir, ["memo", "meta", started.design!]).meta.docStatus).toBe("adopted");
     expect(run(dir, ["memo", "--find", started.design!]).stdout).toContain("- 문서: 설계서 · 채택 · 프로젝트 shop\n");
     const text = run(dir, ["loop", ...ref], ME).stdout;
@@ -110,6 +114,8 @@ describe("relay loop", () => {
     expect(text.split("\n")[0]).toBe(`Relay loop · 완료 · 완료 3/3 · 설계 ${started.design!.slice(0, 8)} (채택)`);
     expect(text).toContain("- 문서 고치기 — 문서 고침. …\n");
     expect(text).not.toContain("링크 검사가 통과했다");
+    // 첫 문장이 길면 낱말 사이에서 자른다.
+    expect(text).toContain("- 화면에 상태 보이기 — README의 재시도 절과 CHANGELOG에 세 번까지 다시 시도한다는 설명을 더했고 문서 사이트의 링크 검사 스크립트를 처음부터 끝까지…\n");
     expect(text).toContain(`(결과는 첫 문장만 보였습니다. 전문: relay loop --design ${started.design!.slice(0, 8)} --full)`);
     const full = run(dir, ["loop", ...ref, "--full"], ME).stdout;
     expect(full).toContain(`- 문서 고치기 — ${long}`);

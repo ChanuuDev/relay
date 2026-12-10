@@ -1067,7 +1067,7 @@ export function taskWorkflowInstruction(input: { blueprintRef: string; project?:
     "",
     "이 일은 **설계 메모 → Task → 업무 보드** 순서로, `relay loop` 하나로 끝까지 진행한다. 자세한 절차는 `relay-task` 스킬에 있다.",
     "",
-    `1. 어떻게 할지 설계를 Markdown 파일로, Task 분해를 JSON 파일로 쓴다: \`{ "tasks": [{ "title": "…", "memo": "내용과 완료 조건" }] }\``,
+    `1. 어떻게 할지 설계를 Markdown 파일로, Task 분해를 JSON 파일로 쓴다: \`{ "tasks": [{ "title": "…", "memo": "내용과 완료 조건" }] }\` (블루프린트와 프로젝트는 아래 명령의 옵션으로 주므로 파일에는 \`tasks\`만 적으면 된다)`,
     `2. 한 번에 등록하고 시작한다: \`relay loop start --blueprint ${ref}${projectOption} --design-file <설계.md> --plan <plan.json>\` — 설계 메모를 남기고, Task를 업무 보드에 순서대로 올리고, 첫 Task를 시작해 보인다.`,
     `3. Task 하나를 끝낼 때마다 출력의 마지막 줄대로 \`relay loop next --design <설계 메모 ID> --result "<한 일과 확인한 방법>"\`을 부른다(사람의 확인이 필요하면 \`--review\`). 다음 Task가 시작되어 나온다. 「모든 Task 완료」가 나올 때까지 되풀이한다.`,
     `4. 한 번에 끝나는 작은 일은 설계와 분해를 건너뛰고 \`relay task add "<제목>" --blueprint ${ref} --board\`로 Task 하나만 등록해 진행한다. \`relay loop\`가 없는 옛 판이면 \`relay memo write\` · \`relay task plan\` · \`relay task start|done\`으로 같은 일을 한다.`,

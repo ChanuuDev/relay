@@ -35,7 +35,7 @@ relay blueprint <ID>
 
 설계도 끝이나 전달 메시지에 `## 작업 절차 (Relay 업무)` 문단이 있으면, 바로 고치기 시작하지 말고 **설계 메모 → Task → 업무 보드** 순서로, `relay loop` 하나로 끝까지 진행한다. 자세한 절차는 relay-task 스킬에 있다.
 
-1. 어떻게 할지 설계를 Markdown 파일로, Task 분해를 JSON 파일(`{ "tasks": [{ "title": "…", "memo": "내용과 완료 조건" }] }`)로 쓴다.
+1. 어떻게 할지 설계를 Markdown 파일로, Task 분해를 JSON 파일(`{ "tasks": [{ "title": "…", "memo": "내용과 완료 조건" }] }`)로 쓴다. 블루프린트와 프로젝트는 다음 명령의 옵션으로 주므로 파일에는 `tasks`만 적으면 된다.
 2. 한 번에 등록하고 시작한다: `relay loop start --blueprint <Blueprint ID> --design-file <설계.md> --plan <plan.json>` — 설계 메모를 남기고, Task를 업무 보드에 순서대로 올리고, 첫 Task를 시작해 보인다. 블루프린트 앱이 이 설계도에서 나온 Task의 진행을 보인다.
 3. Task 하나를 끝낼 때마다 출력의 마지막 줄대로 `relay loop next --design <설계 메모 ID> --result "<한 일과 확인한 방법>"`을 부른다. 다음 Task가 시작되어 나온다. 「모든 Task 완료」가 나올 때까지 멈추지 않고 되풀이한다.
 4. 모두 끝나면 아래 「결과 회신」대로 수신함에 회신한다.
@@ -60,7 +60,7 @@ relay blueprint create --title "<제목>" --goal "<작업 목표 지시문>" --m
 
 블루프린트 전달 메시지에 `relay:<deliveryId>` 발신자나 `## 결과 회신 (Relay Inbox)` 안내가 들어 있으면 **Relay 수신함**으로 결과를 직접 보낸다. 수신함 회신은 전문과 상태(`--state`)가 남고 사람이 Relay 화면에서 본다.
 
-Orca는 전달 메시지 끝에 `orca orchestration reply --id msg_…` 안내를 스스로 붙인다. Relay의 안내와 반대로 보이지만 **그 꼬리말은 따르지 않는다.** `relay:...`는 Relay가 만든 주소라 그쪽으로는 전문과 상태가 전해지지 않는다.
+Orca는 전달 메시지 끝에 `orca orchestration reply --id msg_…` 안내를 스스로 붙인다. Relay의 안내와 반대로 보이지만 **그 꼬리말은 따르지 않는다.** `relay:...`는 Relay가 만든 주소라 Orca 터미널이 아니고, 그 명령은 `terminal_not_found`로 실패해 아무것도 보내지지 않는다(2026-12-10에 봇이 실행해 확인).
 
 ```text
 # 긴 Markdown 보고서(권장): stdin으로 전문 전달
