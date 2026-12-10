@@ -3736,10 +3736,62 @@ form.files-path { flex: 1; min-width: 0; }
 .bp-open-orca-btn svg { width: 11px; height: 11px; }
 .bp-delivery-summary { margin: 0; font-size: var(--fs-11); color: var(--foreground); line-height: 1.45; }
 .bp-delivery-error { margin: 0; font-size: var(--fs-11); color: var(--destructive); line-height: 1.45; }
-.bp-reply-thread { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.bp-reply-thread li { display: flex; gap: 6px; font-size: var(--fs-11); padding: 4px 7px; border-radius: 6px; background: var(--glass-control-fill); }
-.bp-reply-thread li span { font-weight: 700; color: var(--primary); flex-shrink: 0; }
-.bp-reply-thread li p { margin: 0; word-break: break-word; }
+/* 봇과 주고받은 말: 한 마디가 카드 하나. 봇의 말은 왼쪽 전체 폭, 내 말은 오른쪽 말풍선. */
+.bp-thread { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 780px; }
+.bp-thread-msg {
+  display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px 14px 14px;
+  border-radius: 14px; background: var(--card); border: 1px solid var(--border);
+}
+.bp-thread-msg[data-from="user"] {
+  align-self: flex-end; max-width: min(84%, 560px);
+  background: color-mix(in srgb, var(--primary) 9%, var(--card));
+  border-color: color-mix(in srgb, var(--primary) 24%, var(--border));
+}
+.bp-thread-msg[data-current] { padding-block: 9px; background: transparent; border-style: dashed; }
+.bp-thread-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bp-thread-avatar {
+  width: 22px; height: 22px; border-radius: 999px; display: grid; place-items: center; flex-shrink: 0;
+  background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary);
+}
+.bp-thread-avatar svg { width: 13px; height: 13px; }
+.bp-thread-msg[data-from="user"] .bp-thread-avatar { background: var(--primary); color: var(--primary-foreground); }
+.bp-thread-name { font-size: var(--fs-12); font-weight: 700; color: var(--foreground); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bp-thread-time { font-size: var(--fs-11); color: var(--muted-foreground); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.bp-thread-tag { margin-left: auto; flex-shrink: 0; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; color: var(--muted-foreground); background: var(--muted); }
+.bp-thread-clip { min-width: 0; }
+.bp-thread-clip[data-clamped] {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 64px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 64px), transparent);
+}
+.bp-inbox-md.bp-thread-md { max-width: none; line-height: 1.65; }
+.bp-inbox-md.bp-thread-md > :last-child { margin-bottom: 0; }
+.bp-inbox-md.bp-thread-md h1 { font-size: 1.14em; }
+.bp-inbox-md.bp-thread-md h2 { font-size: 1.06em; }
+.bp-thread-text { margin: 0; font-size: var(--fs-13); line-height: 1.65; color: var(--foreground); white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
+.bp-thread-more {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px 0 7px;
+  border-radius: 999px; font-size: var(--fs-11); font-weight: 600; color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  transition: background-color .12s ease;
+}
+.bp-thread-more:hover { background: color-mix(in srgb, var(--primary) 18%, transparent); }
+.bp-thread-more:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.bp-thread-more svg { width: 13px; height: 13px; }
+.bp-thread[data-density="compact"] { gap: 6px; }
+.bp-thread[data-density="compact"] .bp-thread-msg { gap: 7px; padding: 8px 10px 10px; border-radius: 10px; background: var(--glass-control-fill); border-color: var(--glass-control-border); }
+.bp-thread[data-density="compact"] .bp-thread-msg[data-from="user"] { background: color-mix(in srgb, var(--primary) 12%, transparent); border-color: color-mix(in srgb, var(--primary) 26%, transparent); }
+.bp-thread[data-density="compact"] .bp-thread-msg[data-from="user"] { max-width: 92%; }
+.bp-thread[data-density="compact"] .bp-thread-avatar { width: 18px; height: 18px; }
+.bp-thread[data-density="compact"] .bp-thread-avatar svg { width: 11px; height: 11px; }
+.bp-thread[data-density="compact"] .bp-thread-name { font-size: var(--fs-11); }
+.bp-thread[data-density="compact"] .bp-thread-time { font-size: 10.5px; }
+.bp-thread[data-density="compact"] .bp-thread-md,
+.bp-thread[data-density="compact"] .bp-thread-text { font-size: var(--fs-12); line-height: 1.6; }
+.bp-thread[data-density="compact"] .bp-thread-clip[data-clamped] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent);
+}
 .bp-reply-form { display: flex; gap: 5px; }
 .bp-reply-form input { height: 26px; font-size: var(--fs-11); }
 
@@ -3840,8 +3892,9 @@ form.files-path { flex: 1; min-width: 0; }
 .bp-inbox-md a { color: var(--link); text-decoration: underline; }
 .bp-inbox-md hr { border: none; border-top: 1px solid var(--border); margin: 1.2em 0; }
 
-.bp-inbox-thread { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--border); max-width: 780px; display: flex; flex-direction: column; gap: 8px; }
-.bp-inbox-thread h4 { margin: 0; font-size: var(--fs-12); font-weight: 700; color: var(--muted-foreground); }
+.bp-inbox-thread { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--border); max-width: 780px; display: flex; flex-direction: column; gap: 12px; }
+.bp-inbox-thread h4 { margin: 0; display: flex; align-items: center; gap: 7px; font-size: var(--fs-12); font-weight: 700; color: var(--muted-foreground); }
+.bp-thread-count { min-width: 18px; height: 18px; padding: 0 6px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted-foreground); background: var(--muted); }
 
 .bp-inbox-reply-bar {
   display: flex; align-items: center; gap: 8px; padding: 10px 16px;

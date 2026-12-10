@@ -118,7 +118,7 @@ test("블루프린트 독립 Dock 앱: 노드 조립 → 봇 목록에서 Webhoo
     const replyInput = bpWin.locator(".bp-reply-form input").first();
     await replyInput.fill("감사합니다, 진행해 주세요.");
     await bpWin.locator(".bp-reply-form button[type='submit']").first().click();
-    await expect(bpWin.locator(".bp-reply-thread")).toContainText("감사합니다, 진행해 주세요.");
+    await expect(bpWin.locator(".bp-thread-msg[data-from='user']").first()).toContainText("감사합니다, 진행해 주세요.");
     expect(mock.payloads).toHaveLength(2);
 
     // 7. 캔버스 하단 글래스모피즘 대화형 전달 바: 보이는 네이티브 select 없이 shadcn Select 유리 드롭다운 + 첨부 칩 미리 보기 + 종이비행기 전송
@@ -207,6 +207,61 @@ test("블루프린트 독립 Dock 앱: 노드 조립 → 봇 목록에서 Webhoo
     const reader = bpWin.locator(".bp-inbox-reader");
     await expect(reader.locator(".bp-inbox-md h2")).toContainText("릴리스 점검 결과");
     await expect(reader.locator(".bp-inbox-md code").first()).toContainText("마이그레이션 검증");
+
+    // 9. 주고받은 대화: 한 마디가 카드 하나이고, 지금 읽는 보고서는 되풀이하지 않고 「위에 표시된 메시지」로만 남긴다.
+    const thread = reader.locator(".bp-inbox-thread");
+    await expect(thread.locator(".bp-thread-msg")).toHaveCount(2);
+    await expect(thread.locator(".bp-thread-msg").first()).toContainText("설계도를 잘 받았습니다.");
+    const currentCard = thread.locator(".bp-thread-msg[data-current]");
+    await expect(currentCard).toHaveCount(1);
+    await expect(currentCard).toContainText("위에 표시된 메시지");
+    await expect(currentCard.locator(".bp-thread-md")).toHaveCount(0);
+
+    // 긴 후속 보고는 Markdown으로 그리되 접어 두고, 「전체 보기」로 펼친다.
+    await page.evaluate(async (dlvId) => {
+      const steps = Array.from({ length: 24 }, (_, i) => `${i + 1}. 롤백 ${i + 1}단계를 확인한다`).join("\n");
+      await fetch("/api/v1/inbox", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          deliveryId: `relay:${dlvId}`,
+          state: "finished",
+          subject: "롤백 절차 보고",
+          body: `## 롤백 절차\n\n${steps}\n\n마지막으로 \`헬스체크\`를 다시 본다.`,
+        }),
+      });
+    }, deliveryId);
+    await bpWin.getByRole("button", { name: "수신함 새로 고침" }).click();
+    await bpWin.getByRole("option", { name: /릴리스 점검 완료 보고/ }).click();
+    await expect(thread.locator(".bp-thread-msg")).toHaveCount(3);
+    const longCard = thread.locator(".bp-thread-msg", { hasText: "롤백 절차" });
+    await expect(longCard.locator(".bp-thread-md h2")).toContainText("롤백 절차");
+    await expect(longCard.locator(".bp-thread-md ol li")).toHaveCount(24);
+    const more = longCard.getByRole("button", { name: "전체 보기" });
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    const clippedHeight = await longCard.locator(".bp-thread-clip").evaluate((el) => el.getBoundingClientRect().height);
+    expect(clippedHeight).toBeLessThan(260);
+    await more.click();
+    await expect(longCard.getByRole("button", { name: "접기" })).toHaveAttribute("aria-expanded", "true");
+    const openHeight = await longCard.locator(".bp-thread-clip").evaluate((el) => el.getBoundingClientRect().height);
+    expect(openHeight).toBeGreaterThan(clippedHeight + 200);
+
+    // 내가 보낸 후속 회신은 오른쪽 말풍선으로 붙는다.
+    await bpWin.getByLabel("봇에게 후속 회신 입력").fill("롤백은 3단계까지만 진행해 주세요.");
+    await bpWin.getByRole("button", { name: "후속 회신 전송" }).click();
+    const mine = thread.locator(".bp-thread-msg[data-from='user']");
+    await expect(mine).toHaveCount(1);
+    await expect(mine).toContainText("롤백은 3단계까지만 진행해 주세요.");
+    await expect(mine.locator(".bp-thread-name")).toHaveText("나");
+    const sides = await thread.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const bot = el.querySelector(".bp-thread-msg[data-from='bot']")!.getBoundingClientRect();
+      const me = el.querySelector(".bp-thread-msg[data-from='user']")!.getBoundingClientRect();
+      return { botLeft: Math.round(bot.left - box.left), meRight: Math.round(box.right - me.right), meLeft: Math.round(me.left - box.left) };
+    });
+    expect(sides.botLeft).toBe(0);
+    expect(sides.meRight).toBe(0);
+    expect(sides.meLeft).toBeGreaterThan(40);
 
     expect(errors).toEqual([]);
   } finally {

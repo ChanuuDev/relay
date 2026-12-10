@@ -28,6 +28,7 @@ import { bundleKey, openBoard, usePlanner } from "../../lib/planner";
 import { BlueprintCanvas } from "./blueprint-canvas";
 import { BlueprintBotsView } from "./blueprint-bots";
 import { BlueprintInboxView } from "./blueprint-inbox";
+import { ReplyThread } from "./blueprint-thread";
 import { BlueprintPickerDialog, type BlueprintPickerRequest, type BlueprintPickerResult } from "./blueprint-picker";
 
 const NONE_SELECT = "__none__";
@@ -1126,14 +1127,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                                 </div>
                               )}
                               {d.replies.length > 0 && (
-                                <ul className="bp-reply-thread">
-                                  {d.replies.map((r, i) => (
-                                    <li key={i} data-from={r.from}>
-                                      <span>{r.from === "user" ? "나" : d.targetName}</span>
-                                      <p>{r.text}</p>
-                                    </li>
-                                  ))}
-                                </ul>
+                                <ReplyThread replies={d.replies} botName={d.targetName} density="compact" />
                               )}
                               {(d.state === "sent" || d.state === "working" || d.state === "waiting" || d.state === "finished") && (
                                 <form className="bp-reply-form" onSubmit={(e) => { e.preventDefault(); void handleReply(d); }}>

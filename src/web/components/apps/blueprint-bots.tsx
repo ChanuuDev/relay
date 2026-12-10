@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { useBlueprints } from "../../lib/blueprint";
+import { ReplyThread } from "./blueprint-thread";
 import { BpSelect } from "./blueprint-window";
 
 const CAP_LABELS: Record<string, string> = {
@@ -389,14 +390,7 @@ export function BlueprintBotsView() {
                   </div>
                 )}
                 {d.replies.length > 0 && (
-                  <ul className="bp-reply-thread">
-                    {d.replies.map((r, i) => (
-                      <li key={i} data-from={r.from}>
-                        <span>{r.from === "user" ? "나" : d.targetName}</span>
-                        <p>{r.text}</p>
-                      </li>
-                    ))}
-                  </ul>
+                  <ReplyThread replies={d.replies} botName={d.targetName} density="compact" />
                 )}
                 {(d.state === "sent" || d.state === "working" || d.state === "waiting" || d.state === "finished") && (
                   <form className="bp-reply-form" onSubmit={(e) => { e.preventDefault(); void sendReply(d); }}>

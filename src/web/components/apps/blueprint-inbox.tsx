@@ -1,5 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Marked } from "marked";
+import { useEffect, useMemo, useState } from "react";
 import {
   Bell, Bot, Check, CheckCheck, CheckCircle2, Copy, ExternalLink, FilePlus2, Inbox, Mail, MailOpen,
   RefreshCw, Search, Send, Trash2, Workflow, X,
@@ -10,11 +9,10 @@ import {
 import { useDesktop } from "../../lib/desktop-store";
 import { useNotes } from "../../lib/notes";
 import { SplitView } from "../desktop/split-view";
-import { renderSafeHtml } from "./markdown/sanitize";
+import { MarkdownBody, ReplyThread } from "./blueprint-thread";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 
-const mdParser = new Marked({ gfm: true, breaks: true });
 const timeFmt = new Intl.DateTimeFormat("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
 
 function snippetOf(body: string): string {
@@ -24,17 +22,6 @@ function snippetOf(body: string): string {
     .replace(/[`*_~>]/g, "")
     .replace(/\s+/g, " ")
     .trim();
-}
-
-function InboxMarkdown({ body }: { body: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const html = mdParser.parse(body, { async: false }) as string;
-    el.replaceChildren(renderSafeHtml(html, {}, document.documentElement.classList.contains("dark")));
-  }, [body]);
-  return <div ref={ref} className="bp-inbox-md" />;
 }
 
 /** 봇·에이전트가 `relay inbox reply` 또는 봇 어댑터를 통해 돌려보낸 작업 결과를 읽고 회신하는 수신함 화면. */
@@ -146,6 +133,13 @@ export function BlueprintInboxView({
       setNotice({ ok: false, text: error instanceof Error ? error.message : "Orca 채팅을 열 수 없습니다." });
     }
   };
+
+  // 지금 읽는 메시지 말고도 주고받은 말이 있을 때만 대화를 보여 준다.
+  const threadReplies = useMemo(() => {
+    if (!linkedDelivery || !selected) return [];
+    const shown = selected.body.trim();
+    return linkedDelivery.replies.some((r) => r.from === "user" || r.text.trim() !== shown) ? linkedDelivery.replies : [];
+  }, [linkedDelivery, selected]);
 
   const isTruncatedSnippet = Boolean(selected?.meta && (selected.meta as { truncatedSnippet?: unknown }).truncatedSnippet === true);
 
@@ -365,19 +359,12 @@ export function BlueprintInboxView({
               )}
 
               <div className="bp-inbox-body-scroll">
-                <InboxMarkdown body={selected.body} />
+                <MarkdownBody body={selected.body} />
 
-                {linkedDelivery && linkedDelivery.replies.length > 1 && (
-                  <section className="bp-inbox-thread">
-                    <h4>주고받은 대화 ({linkedDelivery.replies.length})</h4>
-                    <ul className="bp-reply-thread">
-                      {linkedDelivery.replies.map((r, i) => (
-                        <li key={i}>
-                          <span>{r.from === "user" ? "나" : linkedDelivery.targetName}</span>
-                          <p>{r.text}</p>
-                        </li>
-                      ))}
-                    </ul>
+                {linkedDelivery && threadReplies.length > 0 && (
+                  <section className="bp-inbox-thread" aria-label="주고받은 대화">
+                    <h4>주고받은 대화<span className="bp-thread-count">{threadReplies.length}</span></h4>
+                    <ReplyThread replies={threadReplies} botName={linkedDelivery.targetName} currentText={selected.body} />
                   </section>
                 )}
               </div>
