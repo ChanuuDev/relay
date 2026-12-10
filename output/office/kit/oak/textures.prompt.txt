@@ -1,0 +1,8 @@
+SIX separate square seamless tileable surface textures for a game, each one a perfectly flat top-down orthographic swatch filling its own square, arranged in a 3 columns x 2 rows grid separated by thin pure black gutters. Every swatch is evenly lit with no vignette, no perspective, no objects, no shadows, no text, and its pattern must tile seamlessly when repeated. Colours must match the warm sunset penthouse office of the reference image.
+
+1. Polished light warm-grey concrete floor with subtle terrazzo specks and soft sunset reflections, no tiles.
+2. Deep teal low-pile office carpet with a very fine woven texture.
+3. Rust terracotta low-pile carpet with a very fine woven texture.
+4. Deep plum-magenta low-pile carpet with a very fine woven texture.
+5. Olive green low-pile carpet with a very fine woven texture.
+6. Dark charcoal grey painted wall surface with a faint subtle texture.

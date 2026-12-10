@@ -1,0 +1,11 @@
+A sprite sheet of FOUR separate office chairs for an isometric (quarter-view) office building game, arranged in a clean 2x2 grid with very generous empty space around each chair so nothing touches. Match the art style, colours and lighting of the reference image exactly: a cosy NIGHT-TIME office in detailed pixel-art style, deep navy and slate tones, warm walnut wood, glowing blue monitor screens, warm amber lamp light, crisp pixel edges.
+
+Strict 2:1 isometric (dimetric) projection for every object: floor edges run at about 26.6 degrees, one horizontal axis goes from upper-left to lower-right and the other from upper-right to lower-left. Camera looks down from the lower side. No ground plane, no floor tiles, no cast shadows on the ground, no people, no text, no letters, no labels.
+
+Chairs, in reading order (top-left, top-right, bottom-left, bottom-right):
+1. A dark navy ergonomic office desk chair on a five-star base with casters, seen from BEHIND: the backrest is nearest to the viewer at the lower-left and the seat faces away toward the upper-right.
+2. The same office desk chair seen from behind but facing toward the upper-left (mirror view).
+3. A walnut wood meeting chair with a dark navy fabric seat, four legs, seen from behind: backrest nearest the viewer at the lower-left, seat facing toward the upper-right.
+4. The same walnut meeting chair seen from the front, its seat facing toward the lower-right and its backrest at the upper-left.
+
+Background: perfectly flat solid magenta (#FF00FF) everywhere outside the objects.

@@ -1,0 +1,96 @@
+{
+ "seats": [
+  {
+   "id": "l-1",
+   "chair": [
+    750,
+    880
+   ],
+   "approach": "l-s",
+   "stand": {
+    "view": "back"
+   }
+  },
+  {
+   "id": "l-2",
+   "chair": [
+    822,
+    872
+   ],
+   "approach": "l-s",
+   "stand": {
+    "view": "back",
+    "flip": true
+   }
+  },
+  {
+   "id": "l-3",
+   "chair": [
+    884,
+    842
+   ],
+   "approach": "l-e2",
+   "stand": {
+    "view": "front"
+   }
+  },
+  {
+   "id": "l-4",
+   "chair": [
+    930,
+    872
+   ],
+   "approach": "l-x1",
+   "stand": {
+    "view": "front",
+    "flip": true
+   }
+  },
+  {
+   "id": "l-5",
+   "chair": [
+    860,
+    902
+   ],
+   "approach": "l-s",
+   "stand": {
+    "view": "front"
+   }
+  },
+  {
+   "id": "l-6",
+   "chair": [
+    1048,
+    872
+   ],
+   "approach": "l-x1",
+   "stand": {
+    "view": "front",
+    "flip": true
+   }
+  },
+  {
+   "id": "l-7",
+   "chair": [
+    642,
+    886
+   ],
+   "approach": "l-w",
+   "stand": {
+    "view": "front"
+   }
+  },
+  {
+   "id": "l-8",
+   "chair": [
+    772,
+    726
+   ],
+   "approach": "d-in",
+   "stand": {
+    "view": "front"
+   }
+  }
+ ],
+ "door": "d-door"
+}

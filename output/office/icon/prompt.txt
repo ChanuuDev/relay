@@ -1,0 +1,5 @@
+A macOS Big Sur style app icon, square 1024x1024, for an app called "Office" that shows AI agents working in a tiny isometric office.
+
+The icon is a rounded squircle tile with a deep indigo-to-navy vertical gradient, a soft inner top highlight and a subtle bottom shade, filling the canvas except transparent rounded corners (keep about 2 percent margin). On the tile sits a glossy isometric miniature office diorama: one floor tile with a small wooden desk, a glowing cyan computer monitor, a navy office chair, a tiny potted green plant, and a little cute chibi worker with brown hair sitting at the desk seen from behind. Warm desk lamp glow and a cyan screen glow, smooth clean 3D illustration style matching modern macOS icons, crisp edges, not pixel art.
+
+No text, no letters, no logo. TRANSPARENT background outside the squircle (real alpha channel).

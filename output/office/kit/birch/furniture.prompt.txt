@@ -1,0 +1,16 @@
+A sprite sheet of NINE separate office furniture objects for an isometric (quarter-view) office building game, arranged in a clean 3x3 grid with very generous empty space around every object so no two objects touch. Match the art style, colours and materials of the reference image exactly: bright daylight Scandinavian office, white surfaces, pale birch wood, soft clean shading, crisp painted pixel-art-like edges.
+
+Strict 2:1 isometric (dimetric) projection for every object: floor edges run at about 26.6 degrees, one horizontal axis goes from upper-left to lower-right and the other from upper-right to lower-left. Camera looks down from the lower side. No ground plane, no floor tiles, no cast shadows on the ground, no people, no text, no labels.
+
+Objects, in reading order (left to right, top to bottom):
+1. A long white bench desk with birch legs for two workers, its long side running from upper-left to lower-right, two black monitors with keyboards standing along its far (upper-right) edge, the monitor screens facing toward the lower-left, small white drawer pedestal under it.
+2. A low birch bookshelf (waist height), long side running from upper-left to lower-right, shelves open toward the lower-left, filled with books, binders and a small plant.
+3. A small white two-drawer filing cabinet with birch top, cube-shaped.
+4. A light grey fabric two-seat sofa with birch wooden legs, its long side running from upper-right to lower-left, the seat facing toward the lower-right.
+5. A matching light grey fabric armchair with birch wooden frame, facing toward the lower-right.
+6. A small round birch coffee table with a little potted plant and a magazine on top.
+7. A rectangular birch meeting table for six people, long side running from upper-left to lower-right, a laptop and notebook on top, no chairs.
+8. A reception counter: a curved birch information desk with a white top and a monitor on it, long side running from upper-right to lower-left, front panel facing toward the lower-right.
+9. A long birch wooden bench without backrest, long side running from upper-left to lower-right.
+
+Background: perfectly flat solid magenta (#FF00FF) everywhere outside the objects.

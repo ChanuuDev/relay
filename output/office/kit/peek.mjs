@@ -1,0 +1,11 @@
+import { chromium } from "@playwright/test";
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+const errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+await page.goto(process.argv[2]);
+await page.waitForTimeout(4000);
+await page.screenshot({ path: "output/office/kit/shots/peek.png" });
+console.log(await page.locator("#connection-state").textContent().catch(() => "none"), errors.slice(0, 5));
+await browser.close();

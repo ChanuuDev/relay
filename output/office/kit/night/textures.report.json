@@ -1,0 +1,24 @@
+{
+  "kind": "sprite-gen-image-report",
+  "provider": "codex",
+  "prompt": "SIX separate square seamless tileable surface textures for a game, each one a perfectly flat top-down orthographic swatch filling its own square, arranged in a 3 columns x 2 rows grid separated by thin pure black gutters. Every swatch is evenly lit with no vignette, no perspective, no objects, no shadows, no text, and its pattern must tile seamlessly when repeated. Colours must match the night-time office of the reference image (dim, cool, moody).\n\n1. Dark slate-blue stone floor tiles, large square tiles with thin darker grout lines, subtle sheen.\n2. Dark blue-grey low-pile office carpet with a very fine woven texture.\n3. Burnt orange low-pile carpet with a very fine woven texture, slightly dim night lighting.\n4. Deep violet-purple low-pile carpet with a very fine woven texture, slightly dim night lighting.\n5. Deep forest-green low-pile carpet with a very fine woven texture, slightly dim night lighting.\n6. Deep navy-blue painted wall surface with a faint subtle texture.",
+  "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\night\\textures.png",
+  "raw": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\night\\textures.png.raw.png",
+  "raw_bytes": 3160014,
+  "elapsed_seconds": 81.844,
+  "model": null,
+  "session_id": "01a19f39-9b45-7b81-8c1d-c048ba828232",
+  "refs": [
+    "C:\\workspace\\agent-session-chain\\src\\web\\public\\office\\background.webp"
+  ],
+  "transparent": false,
+  "alpha": null,
+  "chroma": null,
+  "extra": {
+    "auth_source": "codex-login",
+    "inline_results": 1,
+    "rollout_cleaned": true,
+    "transparent_background_reported": false
+  },
+  "provider_resolved_from": "explicit"
+}

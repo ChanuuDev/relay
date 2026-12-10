@@ -1,0 +1,59 @@
+{
+  "kind": "sprite-gen-image-report",
+  "provider": "codex",
+  "prompt": "A sprite sheet of NINE separate interior props for an isometric (quarter-view) office building game, arranged in a clean 3x3 grid with very generous empty space around every object so no two objects touch. Match the art style, colours and lighting of the reference image exactly: an upscale penthouse office at SUNSET, warm golden light, rich oak wood, matte black steel, dark leather, detailed painted pixel-art-like rendering.\n\nStrict 2:1 isometric (dimetric) projection for every object: floor edges run at about 26.6 degrees, one horizontal axis goes from upper-left to lower-right and the other from upper-right to lower-left. Camera looks down from the lower side. No ground plane, no floor tiles, no cast shadows on the ground, no people, no text, no letters, no labels.\n\nObjects, in reading order (left to right, top to bottom):\n1. A small leafy green plant in a round matte black pot (knee height).\n2. A tall olive tree in a large concrete-grey cylindrical pot (as tall as a person).\n3. A long rectangular matte black steel planter box filled with low green shrubs, long side running from upper-left to lower-right.\n4. A matte black steel coat rack (person height) with a camel coat and a dark jacket hanging on it.\n5. An office water cooler with a water bottle on top, black body.\n6. A black office printer / copier machine, cube-like.\n7. A tall black arc floor lamp with a warm glowing brass dome shade.\n8. A large round planter of dark concrete, about three times wider than the bench, with a sculptural olive tree growing from it and small plants around the trunk (the hall centrepiece).\n9. A low oak sideboard cabinet with black steel legs, long side running from upper-left to lower-right, a vase and books on top.\n\nBackground: perfectly flat solid magenta (#FF00FF) everywhere outside the objects.",
+  "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\oak\\props.png",
+  "raw": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\oak\\props.png.raw.png",
+  "raw_bytes": 1585870,
+  "elapsed_seconds": 88.844,
+  "model": null,
+  "session_id": "01a19f3b-4fb9-76f0-bc0d-0b01568452c7",
+  "refs": [
+    "C:\\workspace\\agent-session-chain\\src\\web\\public\\office\\hq-oak.webp"
+  ],
+  "transparent": true,
+  "alpha": {
+    "strategy": "chroma",
+    "strategy_source": "refs-attached",
+    "key_background": {
+      "injected": false,
+      "key": "magenta"
+    },
+    "raw_alpha": {
+      "mode": "RGB",
+      "has_alpha_band": false,
+      "verdict": "no-alpha",
+      "alpha_zero_pct": 0.0,
+      "border_alpha_zero_pct": 0.0
+    },
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\oak\\props.png",
+    "mode": "RGBA",
+    "method": "ycbcr",
+    "size": "1774x887",
+    "key": "magenta",
+    "keyed_pixels": 1335677,
+    "fringe_pixels": 1770,
+    "cleaned_transparent_rgb_pixels": 14819,
+    "alpha_zero_pct": 84.88,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "chroma": {
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\oak\\props.png",
+    "mode": "RGBA",
+    "method": "ycbcr",
+    "size": "1774x887",
+    "key": "magenta",
+    "keyed_pixels": 1335677,
+    "fringe_pixels": 1770,
+    "cleaned_transparent_rgb_pixels": 14819,
+    "alpha_zero_pct": 84.88,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "extra": {
+    "auth_source": "codex-login",
+    "inline_results": 1,
+    "rollout_cleaned": true,
+    "transparent_background_reported": false
+  },
+  "provider_resolved_from": "explicit"
+}

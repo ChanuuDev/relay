@@ -1,0 +1,9 @@
+Edit the attached reference image into an EMPTY version of the same scene, for use as a game background behind animated sprites.
+
+Keep exactly: the isometric quarter-view pixel-art night office, the same camera angle, framing, room layout, walls, floors, colors, warm wall lamps, plants, bookshelves, whiteboards and the neon zone signs (WORKING 작업중 room at the top, BLOCKED 입력 대기 room at the left with orange floor, HANDOFF 인계 중 room at the right with purple floor, DONE 완료 room at the bottom with green floor, the blue RELAY door at the bottom right, the RELAY SESSION FLOW emblem on the central hall floor, and the four doorways with arrow signs leading from the central hall into each room).
+
+Remove completely: every person and character, every speech bubble and every floating text label above the scene, the exclamation and checkmark badges, the small session id tags under people, the dotted cyan path arrow on the hall floor, the cyan selection ring, the folders people carry, and the title "RELAY | CONCEPT" at the top left plus the colored status legend at the top right. Fill those areas with matching floor, wall and furniture so nothing looks erased.
+
+Every desk keeps its computer monitor and an EMPTY office chair pulled up to it, with clear walkable floor aisles between the desk rows. The central hall floor stays open and empty.
+
+Same wide landscape framing as the reference, crisp clean pixel art with hard pixel edges, no blur, no text other than the existing room signs.

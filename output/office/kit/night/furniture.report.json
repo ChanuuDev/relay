@@ -1,0 +1,59 @@
+{
+  "kind": "sprite-gen-image-report",
+  "provider": "codex",
+  "prompt": "A sprite sheet of NINE separate office furniture objects for an isometric (quarter-view) office building game, arranged in a clean 3x3 grid with very generous empty space around every object so no two objects touch. Match the art style, colours and lighting of the reference image exactly: a cosy NIGHT-TIME office in detailed pixel-art style, deep navy and slate tones, warm walnut wood, glowing blue monitor screens, warm amber lamp light, crisp pixel edges.\n\nStrict 2:1 isometric (dimetric) projection for every object: floor edges run at about 26.6 degrees, one horizontal axis goes from upper-left to lower-right and the other from upper-right to lower-left. Camera looks down from the lower side. No ground plane, no floor tiles, no cast shadows on the ground, no people, no text, no letters, no labels.\n\nObjects, in reading order (left to right, top to bottom):\n1. A long walnut-wood bench desk with dark metal legs for two workers, its long side running from upper-left to lower-right, two monitors with softly glowing blue screens and keyboards along its far (upper-right) edge, the screens facing toward the lower-left, a small dark drawer pedestal under it.\n2. A low walnut bookshelf (waist height), long side running from upper-left to lower-right, shelves open toward the lower-left, filled with colourful books, binders and a small plant.\n3. A small dark slate-grey two-drawer filing cabinet with walnut top, cube-shaped.\n4. A dark green velvet two-seat sofa with walnut legs, its long side running from upper-left to lower-right, the seat facing toward the lower-left, one cream cushion.\n5. A matching dark green velvet armchair with walnut legs, facing toward the lower-left.\n6. A small round walnut coffee table with a little potted plant and a book on top.\n7. A rectangular walnut meeting table for six people, long side running from upper-left to lower-right, a laptop with glowing screen and papers on top, no chairs.\n8. A curved walnut reception counter with a warm glowing front panel and a monitor on top, long side running from upper-right to lower-left, front facing toward the lower-right.\n9. A long walnut wooden bench without backrest, long side running from upper-left to lower-right.\n\nBackground: perfectly flat solid magenta (#FF00FF) everywhere outside the objects.",
+  "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\night\\furniture.png",
+  "raw": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\night\\furniture.png.raw.png",
+  "raw_bytes": 1654021,
+  "elapsed_seconds": 60.0,
+  "model": null,
+  "session_id": "01a19f39-9b35-71f3-9e36-084b92da02e6",
+  "refs": [
+    "C:\\workspace\\agent-session-chain\\src\\web\\public\\office\\background.webp"
+  ],
+  "transparent": true,
+  "alpha": {
+    "strategy": "chroma",
+    "strategy_source": "refs-attached",
+    "key_background": {
+      "injected": false,
+      "key": "magenta"
+    },
+    "raw_alpha": {
+      "mode": "RGB",
+      "has_alpha_band": false,
+      "verdict": "no-alpha",
+      "alpha_zero_pct": 0.0,
+      "border_alpha_zero_pct": 0.0
+    },
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\night\\furniture.png",
+    "mode": "RGBA",
+    "method": "ycbcr",
+    "size": "1774x887",
+    "key": "magenta",
+    "keyed_pixels": 1258951,
+    "fringe_pixels": 1,
+    "cleaned_transparent_rgb_pixels": 5740,
+    "alpha_zero_pct": 80.01,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "chroma": {
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\night\\furniture.png",
+    "mode": "RGBA",
+    "method": "ycbcr",
+    "size": "1774x887",
+    "key": "magenta",
+    "keyed_pixels": 1258951,
+    "fringe_pixels": 1,
+    "cleaned_transparent_rgb_pixels": 5740,
+    "alpha_zero_pct": 80.01,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "extra": {
+    "auth_source": "codex-login",
+    "inline_results": 1,
+    "rollout_cleaned": true,
+    "transparent_background_reported": false
+  },
+  "provider_resolved_from": "explicit"
+}

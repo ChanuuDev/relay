@@ -1,0 +1,3 @@
+Edit the attached isometric pixel-art office image. Remove ONLY the chairs: every office swivel chair at the desks, every chair around the meeting tables, and the lounge armchairs in the lobby. Where each chair stood, show the floor or rug that was underneath it, continuing its pattern and lighting naturally, so the desks and tables simply stand without chairs.
+
+Keep EVERYTHING else exactly the same, pixel for pixel as far as possible: the canvas size, camera, every wall, desk, monitor, lamp, plant, shelf, sofa, reception counter, door, sign, the floor and rug colors, the lighting and the crisp pixel-art style. Do not move, redraw or restyle anything that is not a chair. No people, no new objects, no text changes.

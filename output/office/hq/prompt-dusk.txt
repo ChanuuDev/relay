@@ -1,0 +1,13 @@
+Restyle the attached isometric pixel-art office into a different headquarters building of a sleek, modern IT company, furnished with simple Scandinavian flat-pack furniture in the IKEA style. This is a RE-SKIN for a game background behind animated sprites: characters will be placed at the exact pixel positions of the existing chairs, doorways and aisles, so the geometry must not move.
+
+Keep exactly the same: canvas size and wide landscape framing, isometric camera angle and scale, every wall outline and room shape, the four open doorway passages from the central hall, the central hall floor area, and the position, size and facing of EVERY desk, monitor, office chair, shelf, sofa, the reception counter in the bottom room and the EXIT glass double door at the bottom right of the bottom room. Same number of desks in the same places. Floors stay empty and walkable between desk rows. No people.
+
+Change only materials, colors, lighting and furniture style:
+- Golden-hour SUNSET. Tall glass curtain-wall windows in the outer walls with an orange-pink sky and a distant city skyline, long warm sunbeams across the floor, desk lamps just switched on.
+- Interior: warm oak veneer desks on black steel trestle legs, black mesh task chairs, dual slim monitors, black metal and oak shelving, charcoal felt acoustic wall panels, thin black-framed glass partitions, polished light-grey concrete floors with warm reflections.
+- Plants in matte black and concrete pots, black dome pendant lamps, a few framed minimalist posters.
+- Each room keeps its own accent color as a large wool rug and as its wall sign: top WORKING room deep teal, left BLOCKED room burnt orange, right HANDOFF room plum violet, bottom DONE lobby olive green. The signs become sleek modern backlit wall signs with the same words (WORKING 작업중, BLOCKED 입력 대기, HANDOFF 인계 중, DONE 완료, EXIT, INFO), and the RELAY SESSION FLOW emblem stays on the central hall floor as a brass inlaid logo.
+- The bottom DONE lobby: oak reception counter, leather and oak lounge armchairs, a dark-green sofa, a round oak coffee table, coat rack, plants.
+- Outside the building: rooftop deck with wooden planters catching the sunset light instead of a dark night.
+
+Crisp clean pixel art with hard pixel edges, same detail level as the reference, rich warm palette, no blur, no extra text.

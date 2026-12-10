@@ -1,0 +1,9 @@
+A single horizontal row of exactly 5 small pixel-art status badge icons for a cozy isometric office game UI, evenly spaced with wide empty gaps between them, each icon the same size and drawn on a true pixel grid of about 14x14 pixels, scaled up large, chunky 16-bit style, hard square pixel edges, clean 1-pixel dark navy outline, flat 2-tone shading, no anti-aliasing:
+
+1. a white rounded speech bubble with a small tail at the bottom-left and three cyan dots inside (typing)
+2. an amber-yellow round badge with a bold white exclamation mark (waiting for input)
+3. a violet-purple round badge with two white circular swap arrows (handoff)
+4. a bright green round badge with a bold white check mark (done)
+5. a small pale-blue rounded speech bubble with a tiny white "z" letter inside (asleep)
+
+No other text, no shadows, no glow, no background scenery. TRANSPARENT background (real alpha channel).

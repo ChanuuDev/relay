@@ -1,0 +1,34 @@
+{
+  "kind": "sprite-gen-image-report",
+  "provider": "codex",
+  "prompt": "A single horizontal row of exactly 5 small pixel-art status badge icons for a cozy isometric office game UI, evenly spaced with wide empty gaps between them, each icon the same size and drawn on a true pixel grid of about 14x14 pixels, scaled up large, chunky 16-bit style, hard square pixel edges, clean 1-pixel dark navy outline, flat 2-tone shading, no anti-aliasing:\n\n1. a white rounded speech bubble with a small tail at the bottom-left and three cyan dots inside (typing)\n2. an amber-yellow round badge with a bold white exclamation mark (waiting for input)\n3. a violet-purple round badge with two white circular swap arrows (handoff)\n4. a bright green round badge with a bold white check mark (done)\n5. a small pale-blue rounded speech bubble with a tiny white \"z\" letter inside (asleep)\n\nNo other text, no shadows, no glow, no background scenery. TRANSPARENT background (real alpha channel).",
+  "out": "C:\\workspace\\agent-session-chain\\output\\office\\badges\\badges-v1.png",
+  "raw": "C:\\workspace\\agent-session-chain\\output\\office\\badges\\badges-v1.png.raw.png",
+  "raw_bytes": 491281,
+  "elapsed_seconds": 67.781,
+  "model": null,
+  "session_id": "01a19a92-43b9-7663-b378-5561be5b1871",
+  "refs": [],
+  "transparent": true,
+  "alpha": {
+    "strategy": "native",
+    "strategy_source": "provider-default",
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\badges\\badges-v1.png",
+    "mode": "RGBA",
+    "method": "native",
+    "size": "2172x724",
+    "alpha_zero_pct": 71.64,
+    "partial_alpha_pct": 28.2,
+    "opaque_pct": 0.16,
+    "cleaned_transparent_rgb_pixels": 565,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "chroma": null,
+  "extra": {
+    "auth_source": "codex-login",
+    "inline_results": 1,
+    "rollout_cleaned": true,
+    "transparent_background_reported": true
+  },
+  "provider_resolved_from": "explicit"
+}

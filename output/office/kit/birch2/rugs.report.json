@@ -1,0 +1,59 @@
+{
+  "kind": "sprite-gen-image-report",
+  "provider": "codex",
+  "prompt": "SIX separate items for a game, each drawn perfectly TOP-DOWN (orthographic, looking straight down, no perspective, no shadows), arranged in a 3 columns x 2 rows grid with generous space between them. Bright, warm Scandinavian forest-office style: pale birch wood, cream linen, sage and moss green, honey oak, soft daylight, soft clean shading, crisp painted pixel-art-like edges. Match the materials and rendering of the reference sprite atlas. No text.\n\n1. A large ROUND braided jute rug, natural beige with cream rings.\n2. A rectangular Scandinavian wool rug, cream with a soft sage-green leaf pattern and a thin border (landscape 3:2).\n3. A rectangular flat-woven kilim rug with terracotta, mustard and cream stripes and short fringes on the two short ends (landscape 3:2).\n4. A ROUND moss-green tufted wool rug with a subtle concentric texture.\n5. A square seamless tileable texture of light oak herringbone parquet that fills its whole square edge to edge.\n6. A square seamless tileable texture of vertical pale birch wood wall paneling boards that fills its whole square edge to edge.\n\nBackground: perfectly flat solid magenta (#FF00FF) everywhere outside the items (the two textures fill their squares completely).",
+  "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch2\\rugs.png",
+  "raw": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch2\\rugs.png.raw.png",
+  "raw_bytes": 2377605,
+  "elapsed_seconds": 102.593,
+  "model": null,
+  "session_id": "01a19f91-9535-70d0-a8fb-d5c57255910c",
+  "refs": [
+    "C:\\workspace\\agent-session-chain\\src\\web\\public\\office\\kit-birch.png"
+  ],
+  "transparent": true,
+  "alpha": {
+    "strategy": "chroma",
+    "strategy_source": "refs-attached",
+    "key_background": {
+      "injected": false,
+      "key": "magenta"
+    },
+    "raw_alpha": {
+      "mode": "RGB",
+      "has_alpha_band": false,
+      "verdict": "no-alpha",
+      "alpha_zero_pct": 0.0,
+      "border_alpha_zero_pct": 0.0
+    },
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch2\\rugs.png",
+    "mode": "RGBA",
+    "method": "ycbcr",
+    "size": "1536x1024",
+    "key": "magenta",
+    "keyed_pixels": 658302,
+    "fringe_pixels": 245,
+    "cleaned_transparent_rgb_pixels": 7914,
+    "alpha_zero_pct": 41.85,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "chroma": {
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch2\\rugs.png",
+    "mode": "RGBA",
+    "method": "ycbcr",
+    "size": "1536x1024",
+    "key": "magenta",
+    "keyed_pixels": 658302,
+    "fringe_pixels": 245,
+    "cleaned_transparent_rgb_pixels": 7914,
+    "alpha_zero_pct": 41.85,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "extra": {
+    "auth_source": "codex-login",
+    "inline_results": 1,
+    "rollout_cleaned": true,
+    "transparent_background_reported": false
+  },
+  "provider_resolved_from": "explicit"
+}

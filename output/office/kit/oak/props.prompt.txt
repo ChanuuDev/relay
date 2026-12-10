@@ -1,0 +1,16 @@
+A sprite sheet of NINE separate interior props for an isometric (quarter-view) office building game, arranged in a clean 3x3 grid with very generous empty space around every object so no two objects touch. Match the art style, colours and lighting of the reference image exactly: an upscale penthouse office at SUNSET, warm golden light, rich oak wood, matte black steel, dark leather, detailed painted pixel-art-like rendering.
+
+Strict 2:1 isometric (dimetric) projection for every object: floor edges run at about 26.6 degrees, one horizontal axis goes from upper-left to lower-right and the other from upper-right to lower-left. Camera looks down from the lower side. No ground plane, no floor tiles, no cast shadows on the ground, no people, no text, no letters, no labels.
+
+Objects, in reading order (left to right, top to bottom):
+1. A small leafy green plant in a round matte black pot (knee height).
+2. A tall olive tree in a large concrete-grey cylindrical pot (as tall as a person).
+3. A long rectangular matte black steel planter box filled with low green shrubs, long side running from upper-left to lower-right.
+4. A matte black steel coat rack (person height) with a camel coat and a dark jacket hanging on it.
+5. An office water cooler with a water bottle on top, black body.
+6. A black office printer / copier machine, cube-like.
+7. A tall black arc floor lamp with a warm glowing brass dome shade.
+8. A large round planter of dark concrete, about three times wider than the bench, with a sculptural olive tree growing from it and small plants around the trunk (the hall centrepiece).
+9. A low oak sideboard cabinet with black steel legs, long side running from upper-left to lower-right, a vase and books on top.
+
+Background: perfectly flat solid magenta (#FF00FF) everywhere outside the objects.

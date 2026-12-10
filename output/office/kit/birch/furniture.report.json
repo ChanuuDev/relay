@@ -1,0 +1,59 @@
+{
+  "kind": "sprite-gen-image-report",
+  "provider": "codex",
+  "prompt": "A sprite sheet of NINE separate office furniture objects for an isometric (quarter-view) office building game, arranged in a clean 3x3 grid with very generous empty space around every object so no two objects touch. Match the art style, colours and materials of the reference image exactly: bright daylight Scandinavian office, white surfaces, pale birch wood, soft clean shading, crisp painted pixel-art-like edges.\n\nStrict 2:1 isometric (dimetric) projection for every object: floor edges run at about 26.6 degrees, one horizontal axis goes from upper-left to lower-right and the other from upper-right to lower-left. Camera looks down from the lower side. No ground plane, no floor tiles, no cast shadows on the ground, no people, no text, no labels.\n\nObjects, in reading order (left to right, top to bottom):\n1. A long white bench desk with birch legs for two workers, its long side running from upper-left to lower-right, two black monitors with keyboards standing along its far (upper-right) edge, the monitor screens facing toward the lower-left, small white drawer pedestal under it.\n2. A low birch bookshelf (waist height), long side running from upper-left to lower-right, shelves open toward the lower-left, filled with books, binders and a small plant.\n3. A small white two-drawer filing cabinet with birch top, cube-shaped.\n4. A light grey fabric two-seat sofa with birch wooden legs, its long side running from upper-right to lower-left, the seat facing toward the lower-right.\n5. A matching light grey fabric armchair with birch wooden frame, facing toward the lower-right.\n6. A small round birch coffee table with a little potted plant and a magazine on top.\n7. A rectangular birch meeting table for six people, long side running from upper-left to lower-right, a laptop and notebook on top, no chairs.\n8. A reception counter: a curved birch information desk with a white top and a monitor on it, long side running from upper-right to lower-left, front panel facing toward the lower-right.\n9. A long birch wooden bench without backrest, long side running from upper-left to lower-right.\n\nBackground: perfectly flat solid magenta (#FF00FF) everywhere outside the objects.",
+  "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch\\furniture.png",
+  "raw": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch\\furniture.png.raw.png",
+  "raw_bytes": 1531729,
+  "elapsed_seconds": 122.922,
+  "model": null,
+  "session_id": "01a19f1e-7228-74f0-b441-877da2e51b4f",
+  "refs": [
+    "C:\\workspace\\agent-session-chain\\src\\web\\public\\office\\hq-birch.webp"
+  ],
+  "transparent": true,
+  "alpha": {
+    "strategy": "chroma",
+    "strategy_source": "refs-attached",
+    "key_background": {
+      "injected": false,
+      "key": "magenta"
+    },
+    "raw_alpha": {
+      "mode": "RGB",
+      "has_alpha_band": false,
+      "verdict": "no-alpha",
+      "alpha_zero_pct": 0.0,
+      "border_alpha_zero_pct": 0.0
+    },
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch\\furniture.png",
+    "mode": "RGBA",
+    "method": "ycbcr",
+    "size": "1774x887",
+    "key": "magenta",
+    "keyed_pixels": 1285328,
+    "fringe_pixels": 207,
+    "cleaned_transparent_rgb_pixels": 9082,
+    "alpha_zero_pct": 81.68,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "chroma": {
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch\\furniture.png",
+    "mode": "RGBA",
+    "method": "ycbcr",
+    "size": "1774x887",
+    "key": "magenta",
+    "keyed_pixels": 1285328,
+    "fringe_pixels": 207,
+    "cleaned_transparent_rgb_pixels": 9082,
+    "alpha_zero_pct": 81.68,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "extra": {
+    "auth_source": "codex-login",
+    "inline_results": 1,
+    "rollout_cleaned": true,
+    "transparent_background_reported": false
+  },
+  "provider_resolved_from": "explicit"
+}

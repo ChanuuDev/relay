@@ -1,0 +1,17 @@
+A sprite sheet of TWELVE separate flat wall elements for an office building game, drawn perfectly FRONT-ON (orthographic, viewed straight from the front, no perspective, no isometric angle, rectangular), arranged in a clean 4 columns x 3 rows grid with generous empty space around each element so nothing touches. Match the colours and the pixel-art style of the reference image: night-time office, deep navy walls, walnut wood, dark metal frames, warm amber and cool blue glows.
+
+Elements, in reading order (left to right, top to bottom):
+1. A tall office window with a dark metal frame and one vertical mullion, through the glass a deep blue night sky with stars and distant city towers with lit windows (portrait, about 1:1.3).
+2. A pair of closed glass double doors with dark metal frames and vertical bar handles, soft blue reflections, portrait about 1:1.3.
+3. The same glass double doors slid fully OPEN (both glass panels pushed to the sides), showing an empty opening between them.
+4. An empty open doorway frame: just a slim dark metal door frame (two jambs and a header) with nothing inside it, portrait.
+5. A wide whiteboard with a dark frame, colourful sticky notes and simple marker diagrams, landscape about 2:1.
+6. A wall-mounted flat black TV screen showing a glowing cyan and purple dashboard, landscape 16:9.
+7. A cork board with pinned paper notes and photos, dark wood frame, landscape about 3:2.
+8. A framed abstract art print with glowing teal and navy shapes, dark frame, portrait.
+9. A framed abstract art print with warm amber and purple shapes, dark frame, landscape.
+10. A small round wall clock with white face and dark rim.
+11. A small modern wall lamp (sconce) with a warm glowing amber light.
+12. A square dark navy acoustic felt wall panel with subtle texture.
+
+No text, no letters, no logos anywhere. Background: perfectly flat solid green (#00FF00) everywhere outside the elements.

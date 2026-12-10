@@ -1,0 +1,24 @@
+{
+  "kind": "sprite-gen-image-report",
+  "provider": "codex",
+  "prompt": "SIX separate square seamless tileable surface textures for a game, each one a perfectly flat top-down orthographic swatch filling its own square, arranged in a 3 columns x 2 rows grid separated by thin pure black gutters. Every swatch is evenly lit with no vignette, no perspective, no objects, no shadows, no text, and its pattern must tile seamlessly when repeated. Colours must match the bright daylight Scandinavian office of the reference image.\n\n1. Pale birch wood floor planks running vertically, warm honey-beige, subtle grain, thin plank joints.\n2. Light warm grey low-pile office carpet with a very fine woven texture.\n3. Soft mustard-yellow low-pile carpet with a very fine woven texture.\n4. Soft lavender-purple low-pile carpet with a very fine woven texture.\n5. Soft sage-green low-pile carpet with a very fine woven texture.\n6. Smooth warm white painted plaster wall surface with a faint subtle texture.",
+  "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch\\textures.png",
+  "raw": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch\\textures.png.raw.png",
+  "raw_bytes": 3156606,
+  "elapsed_seconds": 117.016,
+  "model": null,
+  "session_id": "01a19f1e-e70e-7c52-a718-f3c9bdf718ce",
+  "refs": [
+    "C:\\workspace\\agent-session-chain\\src\\web\\public\\office\\hq-birch.webp"
+  ],
+  "transparent": false,
+  "alpha": null,
+  "chroma": null,
+  "extra": {
+    "auth_source": "codex-login",
+    "inline_results": 1,
+    "rollout_cleaned": true,
+    "transparent_background_reported": false
+  },
+  "provider_resolved_from": "explicit"
+}

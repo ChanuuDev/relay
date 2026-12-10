@@ -1,0 +1,59 @@
+{
+  "kind": "sprite-gen-image-report",
+  "provider": "codex",
+  "prompt": "A long horizontal game texture strip (wide landscape, about 4:1) showing the SIDE of a small floating island, drawn perfectly front-on with no perspective, tileable seamlessly from left to right. From top to bottom: a thin top band of lush bright green grass and soft moss with tiny white wildflowers hanging slightly over the edge; below it a band of rich warm brown earth with small stones and pebbles; and from the bottom of the earth, hanging roots and trailing green vines dangling down unevenly and tapering off. Soft painted storybook style, bright daylight. Background: perfectly flat solid magenta (#FF00FF) everywhere outside the island side and the dangling roots. No text.",
+  "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch2\\edge.png",
+  "raw": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch2\\edge.png.raw.png",
+  "raw_bytes": 1932669,
+  "elapsed_seconds": 79.937,
+  "model": null,
+  "session_id": "01a19f91-950e-7022-963f-a2bfc9394a69",
+  "refs": [
+    "C:\\workspace\\agent-session-chain\\src\\web\\public\\office\\kit-birch.png"
+  ],
+  "transparent": true,
+  "alpha": {
+    "strategy": "chroma",
+    "strategy_source": "refs-attached",
+    "key_background": {
+      "injected": false,
+      "key": "magenta"
+    },
+    "raw_alpha": {
+      "mode": "RGB",
+      "has_alpha_band": false,
+      "verdict": "no-alpha",
+      "alpha_zero_pct": 0.0,
+      "border_alpha_zero_pct": 0.0
+    },
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch2\\edge.png",
+    "mode": "RGBA",
+    "method": "ycbcr",
+    "size": "2172x724",
+    "key": "magenta",
+    "keyed_pixels": 893579,
+    "fringe_pixels": 1093,
+    "cleaned_transparent_rgb_pixels": 22732,
+    "alpha_zero_pct": 56.82,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "chroma": {
+    "out": "C:\\workspace\\agent-session-chain\\output\\office\\kit\\birch2\\edge.png",
+    "mode": "RGBA",
+    "method": "ycbcr",
+    "size": "2172x724",
+    "key": "magenta",
+    "keyed_pixels": 893579,
+    "fringe_pixels": 1093,
+    "cleaned_transparent_rgb_pixels": 22732,
+    "alpha_zero_pct": 56.82,
+    "stale_transparent_rgb_pixels": 0
+  },
+  "extra": {
+    "auth_source": "codex-login",
+    "inline_results": 1,
+    "rollout_cleaned": true,
+    "transparent_background_reported": false
+  },
+  "provider_resolved_from": "explicit"
+}

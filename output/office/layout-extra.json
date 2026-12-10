@@ -1,0 +1,41 @@
+{
+  "zones": {
+    "handoff": {
+      "seats": [
+        { "id": "o-S1", "chair": [1262, 541], "approach": "o-2", "stand": { "view": "front" } },
+        { "id": "o-S2", "chair": [1297, 536], "approach": "o-3", "stand": { "view": "front", "flip": true } }
+      ]
+    }
+  },
+  "replace": {
+    "done": {
+      "seats": [
+        { "id": "l-1", "chair": [750, 880], "approach": "l-s", "stand": { "view": "back" } },
+        { "id": "l-2", "chair": [822, 872], "approach": "l-s", "stand": { "view": "back", "flip": true } },
+        { "id": "l-3", "chair": [884, 842], "approach": "l-e2", "stand": { "view": "front" } },
+        { "id": "l-4", "chair": [930, 872], "approach": "l-x1", "stand": { "view": "front", "flip": true } },
+        { "id": "l-5", "chair": [860, 902], "approach": "l-s", "stand": { "view": "front" } },
+        { "id": "l-6", "chair": [1048, 872], "approach": "l-x1", "stand": { "view": "front", "flip": true } },
+        { "id": "l-7", "chair": [642, 886], "approach": "l-w", "stand": { "view": "front" } },
+        { "id": "l-8", "chair": [772, 726], "approach": "d-in", "stand": { "view": "front" } }
+      ]
+    }
+  },
+  "keepNodes": ["d-door", "d-in"],
+  "dropPrefix": "d-",
+  "nodes": {
+    "l-e1": [860, 760], "l-e2": [850, 830], "l-s": [840, 880], "l-w": [720, 900],
+    "l-x1": [1000, 880], "l-x2": [1110, 845], "l-exit": [1140, 816]
+  },
+  "edges": [
+    ["d-in", "l-e1"], ["l-e1", "l-e2"], ["l-e2", "l-s"], ["l-s", "l-w"], ["l-s", "l-x1"], ["l-x1", "l-x2"], ["l-x2", "l-exit"]
+  ],
+  "exit": "l-exit",
+  "areas": {
+    "working": [[305, 250], [600, 70], [1000, 40], [1420, 250], [1110, 420], [900, 340], [818, 400], [560, 340]],
+    "blocked": [[0, 430], [230, 290], [560, 450], [560, 520], [290, 660], [0, 560]],
+    "handoff": [[1090, 520], [1330, 410], [1676, 520], [1676, 650], [1430, 720], [1100, 590]],
+    "done": [[390, 800], [600, 650], [1040, 650], [1290, 790], [1290, 938], [390, 938]],
+    "hall": [[560, 470], [818, 405], [1080, 500], [1060, 600], [818, 660], [580, 600]]
+  }
+}
