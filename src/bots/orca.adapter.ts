@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { botDeliveryMessage, isChatNoReply, type BotChat, type BotDelivery, type BotTarget, type ChatActivity } from "@relay/core";
+import { botDeliveryMessage, isChatNoReply, type BotChat, type BotDelivery, type BotTarget, type ChatActivity, type ChatStep, type ChatStepState } from "@relay/core";
 import type { OrcaBotConfig } from "../config";
 import type { BotAdapter, BotAdapterHealth, BotChatReceipt, BotChatSendRequest, BotChatSyncRequest, BotChatUpdate, BotDeliveryReceipt, BotDeliveryRequest } from "./types";
 
@@ -142,6 +142,9 @@ const CHAT_READ_MAX = 100;
 /** 상태를 알 수 없는 채팅은 이만큼 조용하면 답이 끝난 것으로 본다. */
 const CHAT_QUIET_MS = 15_000;
 const CHAT_NOTES_KEPT = 12;
+/** 진행 과정으로 남기는 걸음 수와 중간 글 하나의 길이. 화면이 답을 기다리며 1초마다 다시 받는 값이라 크게 두지 않는다. */
+const CHAT_STEPS_KEPT = 80;
+const CHAT_STEP_TEXT = 2_000;
 
 type OrcaEntry = { kind?: string; role?: string; text?: string; name?: string; state?: string };
 type OrcaRead = { state?: string; entries?: OrcaEntry[]; limited?: boolean };
@@ -170,6 +173,37 @@ function chatTurn(entries: OrcaEntry[], head: string, lenient: boolean): { found
   return { found: true, closed: next !== undefined, items: entries.slice(mine + 1, next) };
 }
 
+/** Orca가 알려 주는 도구 상태를 걸음의 상태로 옮긴다. 모르는 값은 비워 둔다. */
+function stepState(value: string | undefined): ChatStepState | undefined {
+  const state = (value ?? "").toLowerCase();
+  if (/^(completed?|done|success|succeeded|finished)$/.test(state)) return "done";
+  if (/^(running|pending|in_progress|started|working)$/.test(state)) return "running";
+  if (/^(failed|error|errored|cancell?ed|denied|rejected|interrupted)$/.test(state)) return "failed";
+  return undefined;
+}
+
+/** 차례의 항목을 일어난 순서대로 걸음으로 옮긴다. final이면 마지막 글은 답이므로 뺀다. Orca는 도구의 이름과 상태만 알려 준다. */
+function chatSteps(items: OrcaEntry[], final: boolean): ChatStep[] {
+  let answer = -1;
+  if (final) items.forEach((entry, index) => { if (entry.kind === "message" && entry.role === "assistant" && (entry.text ?? "").trim()) answer = index; });
+  const steps: ChatStep[] = [];
+  items.forEach((entry, index) => {
+    if (entry.kind === "tool") {
+      const state = stepState(entry.state);
+      steps.push({ kind: "tool", name: clipText(asText(entry.name) ?? "도구", 80), ...(state ? { state } : {}) });
+    } else if (entry.kind === "error") {
+      const text = (entry.text ?? "").trim();
+      if (text) steps.push({ kind: "error", text: clipText(text, 1_000) });
+    } else if (entry.kind === "message" && entry.role === "assistant" && index !== answer) {
+      const text = (entry.text ?? "").trim();
+      if (text && !isChatNoReply(text)) steps.push({ kind: "note", text: clipText(text, CHAT_STEP_TEXT) });
+    }
+  });
+  // 차례가 끝났는데 실행 중으로 남은 도구는 끝난 것이다(Orca가 마지막 상태를 늦게 적는 때가 있다).
+  if (final) for (const step of steps) if (step.kind === "tool" && step.state === "running") step.state = "done";
+  return steps.slice(-CHAT_STEPS_KEPT);
+}
+
 /** 차례의 항목을 답과 진행 과정으로 나눈다. final이면 마지막 글이 답이고 앞의 글은 진행 과정이다. */
 function chatReply(items: OrcaEntry[], final: boolean): { text: string; activity: ChatActivity; said: number } {
   const said = items.filter((entry) => entry.kind === "message" && entry.role === "assistant").map((entry) => (entry.text ?? "").trim()).filter(Boolean);
@@ -186,6 +220,7 @@ function chatReply(items: OrcaEntry[], final: boolean): { text: string; activity
       ...(lastTool ? { lastTool } : {}),
       notes: notes.slice(-CHAT_NOTES_KEPT).map((note) => clipText(note, 4_000)),
       errors: errors.slice(-5),
+      steps: chatSteps(items, final),
     },
   };
 }

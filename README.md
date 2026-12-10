@@ -397,8 +397,8 @@ relay memo meta <메모 ID> --type knowledge --project relay
 **채팅**은 블루프린트처럼 설계도를 넘겨 끝까지 맡기는 대신, 봇과 말을 주고받으며 일하는 창입니다. 왼쪽에 봇 목록이 있고, 봇 이름을 누르면 그 봇과 나눈 지난 채팅이 아래로 펼쳐집니다.
 
 - **새 채팅**: 봇 줄 오른쪽의 `새 채팅`을 누르고 아래 입력창에 할 말을 적어 보냅니다(`Enter` 보내기, `Shift+Enter` 줄 바꿈). 첫 말이 채팅 제목이 되고, 제목 옆 연필 단추로 바꿉니다.
-- **붙이기**: 입력창 왼쪽 `+`를 누르면 위로 팝오버가 뜹니다. **Relay 메모**는 메모나 폴더를 골라 본문 대신 ID와 읽는 방법(`relay memo --find <ID>`, `/relay-memo` 스킬)을 전하고, **파일 탐색기**는 이 PC의 파일·폴더를 골라 경로를 전합니다(찾는 칸에 경로를 붙여 넣고 `Enter`를 누르면 그 폴더로 갑니다). 클립보드의 그림·파일은 입력창에 붙여 넣거나(`Ctrl+V`) 대화 자리에 끌어 놓으면 이 PC의 Relay 저장소(`chat-uploads`)에 저장되고 그 경로가 전해집니다. 한 번에 20개, 파일당 20MB까지입니다.
-- **답 보기**: 봇의 답은 메모와 같은 서식으로 그립니다(표·코드 강조·Mermaid·수식·알림 상자·그림). 봇이 `![설명](이 PC의 절대 경로)`로 알려 준 그림은 그대로 보이고, 파일 링크는 뷰어 창으로 엽니다. 답 머리의 복사 단추는 Markdown 원문을 복사합니다. 답을 기다리는 동안에는 봇이 쓴 도구 수와 중간 글이 보이며, 네모 단추로 기다리기를 그만둘 수 있습니다(봇의 작업은 멈추지 않습니다). 실패한 답은 `다시 보내기`로 다시 보냅니다.
+- **붙이기**: 입력창 왼쪽 `+`를 누르면 위로 팝오버가 뜹니다. **Relay 메모**는 메모나 폴더를 골라 본문 대신 ID와 읽는 방법(`relay memo --find <ID>`, `/relay-memo` 스킬)을 전하고, **블루프린트**는 설계도를 골라 ID와 `relay blueprint <ID>`를, **Relay 세션**은 기록된 세션을 이름·요약·경로로 찾아 세션 ID와 `relay show <ID> --provider <회사> --history`를 전합니다. **다른 채팅**은 지난 채팅을 골라, 보내는 때의 대화를 Markdown 기록 파일로 내보내고 그 경로를 전합니다(봇이 달라도 앞선 대화를 이어 줄 수 있습니다). **파일 탐색기**는 이 PC의 파일·폴더를 골라 경로를 전합니다(찾는 칸에 경로를 붙여 넣고 `Enter`를 누르면 그 폴더로 갑니다). 보낸 말의 칩을 누르면 그 메모·설계도·세션·채팅·파일이 열립니다. 클립보드의 그림·파일은 입력창에 붙여 넣거나(`Ctrl+V`) 대화 자리에 끌어 놓으면 이 PC의 Relay 저장소(`chat-uploads`)에 저장되고 그 경로가 전해집니다. 한 번에 20개, 파일당 20MB까지입니다.
+- **답 보기**: 봇의 답은 메모와 같은 서식으로 그립니다(표·코드 강조·Mermaid·수식·알림 상자·그림). 봇이 `![설명](이 PC의 절대 경로)`로 알려 준 그림은 그대로 보이고, 파일 링크는 뷰어 창으로 엽니다. 답 머리의 복사 단추는 Markdown 원문을 복사합니다. 답을 기다리는 동안에는 봇이 쓴 도구 수와 마지막 중간 글이 한 줄로 보이고, 그 줄을 누르면 **진행 과정**이 펼쳐져 도구 호출(이름과 실행 중·끝남·실패)과 중간 글을 일어난 순서대로 봅니다. 한 번 펼치면 다음 답을 기다릴 때도 펼쳐 두고, 답이 오면 접히며 답 위의 `진행 과정`으로 다시 펼칩니다(Orca 봇만 진행 과정을 알려 주며, 도구에 넘긴 내용은 Orca에서 봅니다). 네모 단추로 기다리기를 그만둘 수 있습니다(봇의 작업은 멈추지 않습니다). 실패한 답은 `다시 보내기`로 다시 보냅니다.
 - **봇 종류**: Orca 봇은 봇의 실제 채팅으로 이어지므로 앞선 대화를 기억하고, 채팅 머리의 `Orca에서 열기`로 그 채팅을 Orca에서 엽니다. Webhook 봇은 말할 때마다 `relay.chat.message` 요청(`{ chatId, messageId, title, text, history }`)을 받고, 응답 JSON의 `reply`(또는 글 본문)가 답이 됩니다.
 - **별도 창**: 상단바의 `새 창으로 열기`나 Dock 아이콘의 오른쪽 메뉴로 채팅만 담은 창을 띄워 다른 모니터에 둡니다. Windows 앱에서는 작업 표시줄에 「채팅」으로 따로 보입니다.
 
@@ -844,7 +844,7 @@ npm run check
 | `GET /api/v1/activity[?from=&to=&tz=&provider=]` · `GET /api/v1/activity/day?date=` | 잔디: 날마다 기록 수(기본 오늘까지 365일, 최대 400일)·그날 기록한 세션 |
 | `GET /api/v1/chats/bots[?refresh=1]` · `GET /api/v1/chats[?sync=1]` · `POST /api/v1/chats` | 채팅할 수 있는 봇 · 채팅 목록(`sync=1`이면 기다리는 답을 봇에게 확인) · 새 채팅(`{ adapterId, targetId, text, attachments? }`) |
 | `GET /api/v1/chats/:id[?sync=1]` · `POST /api/v1/chats/:id/messages` · `/retry` · `/stop` · `/rename` · `/delete` · `/open` | 채팅 하나와 주고받은 말 · 이어 말하기(`{ text, attachments? }`, 답을 기다리는 중이면 409) · 실패한 답 다시 보내기 · 기다리기 그만두기 · 이름 바꾸기 · 지우기 · 봇 앱에서 열기 |
-| `POST /api/v1/chats/uploads` · `GET /api/v1/chats/uploads/:id` | 채팅에 붙일 그림·파일 올리기(`{ name, type, data: base64 }`, 파일당 20MB) · 보기. 첨부는 `{ kind: "note"\|"folder", id, name }`(메모 ID) 또는 `{ kind: "file"\|"directory"\|"image"\|"upload", path, name }`(이 PC 절대 경로) |
+| `POST /api/v1/chats/uploads` · `GET /api/v1/chats/uploads/:id` | 채팅에 붙일 그림·파일 올리기(`{ name, type, data: base64 }`, 파일당 20MB) · 보기. 첨부는 `{ kind: "note"\|"folder"\|"blueprint"\|"chat", id, name }`(메모·설계도·채팅 ID. `chat`은 서버가 대화 기록 파일을 내보내 `path`를 채운다), `{ kind: "session", id, provider, name }`(세션 ID와 회사 식별자) 또는 `{ kind: "file"\|"directory"\|"image"\|"upload", path, name }`(이 PC 절대 경로). 답의 `activity.steps`는 진행 과정의 걸음(`tool`·`note`·`error`)이다 |
 | `GET /api/v1/files/places` · `GET /api/v1/files?path=` | 사용자 폴더·드라이브·폴더 내용 |
 | `GET /api/v1/files/stat?path=` | 파일·폴더 속성 |
 | `GET /api/v1/files/content?path=[&download=1]` | 파일 내용·내려받기. 단일 `Range` 요청 지원 |

@@ -319,10 +319,14 @@ describe("OrcaBotAdapter 채팅", () => {
   });
 
   test("답을 쓰는 동안에는 진행 과정(도구·중간 글)만 돌려준다", async () => {
-    const orca = fakeChatOrca({ reads: [{ state: "working", entries: [user(envelope("배포 절차를 표로 정리해 주세요")), tool("Skill"), bot("파일을 살펴보겠습니다."), tool("Bash")] }] });
+    const orca = fakeChatOrca({ reads: [{ state: "working", entries: [user(envelope("배포 절차를 표로 정리해 주세요")), tool("Skill"), bot("파일을 살펴보겠습니다."), { kind: "tool", name: "Bash", state: "running" }] }] });
     const adapter = new OrcaBotAdapter({ config: { cli: "mock-orca" }, runner: orca.runner });
     const update = await adapter.chatSync({ threadId: "cht_1", targetName: "Relay 봇", externalRef: { chatId: "chat-1", head: "배포 절차를 표로 정리해 주세요" } });
-    expect(update).toEqual({ state: "working", text: "", activity: { tools: 2, lastTool: "Bash", notes: ["파일을 살펴보겠습니다."], errors: [] } });
+    expect(update).toEqual({ state: "working", text: "", activity: {
+      tools: 2, lastTool: "Bash", notes: ["파일을 살펴보겠습니다."], errors: [],
+      // 도구와 중간 글은 일어난 순서대로 걸음에 남는다. 화면이 이것을 펼쳐 보인다.
+      steps: [{ kind: "tool", name: "Skill", state: "done" }, { kind: "note", text: "파일을 살펴보겠습니다." }, { kind: "tool", name: "Bash", state: "running" }],
+    } });
     expect(orca.calls[0]!.args).toEqual(["agent", "read", "orca_session_id:chat-1", "--limit", "60", "--json"]);
     expect(orca.of("agent wait")).toHaveLength(0);
   });
@@ -331,14 +335,14 @@ describe("OrcaBotAdapter 채팅", () => {
     const orca = fakeChatOrca({ reads: [{ state: "done", entries: [user("앞선 다른 말"), bot("앞선 답")] }] });
     const adapter = new OrcaBotAdapter({ config: { cli: "mock-orca" }, runner: orca.runner });
     const update = await adapter.chatSync({ threadId: "cht_1", targetName: "Relay 봇", externalRef: { chatId: "chat-1", head: "배포 절차를 표로 정리해 주세요" } });
-    expect(update).toEqual({ state: "working", text: "", activity: { tools: 0, notes: [], errors: [] } });
+    expect(update).toEqual({ state: "working", text: "", activity: { tools: 0, notes: [], errors: [], steps: [] } });
   });
 
   test("첫 말은 내 말이 마지막 사용자 말이고 상태가 done이면 끝난다: 마지막 글이 답, 앞의 글은 진행 과정", async () => {
     const orca = fakeChatOrca({ reads: [{ state: "done", entries: [user(envelope("배포 절차를 표로 정리해 주세요")), bot("확인해 보겠습니다."), tool("Read"), bot("| 단계 | 명령 |\n|---|---|\n| 1 | build |")] }] });
     const adapter = new OrcaBotAdapter({ config: { cli: "mock-orca" }, runner: orca.runner });
     const update = await adapter.chatSync({ threadId: "cht_1", targetName: "Relay 봇", externalRef: { chatId: "chat-1", head: "배포 절차를 표로 정리해 주세요" } });
-    expect(update).toEqual({ state: "done", text: "| 단계 | 명령 |\n|---|---|\n| 1 | build |", activity: { tools: 1, lastTool: "Read", notes: ["확인해 보겠습니다."], errors: [] } });
+    expect(update).toEqual({ state: "done", text: "| 단계 | 명령 |\n|---|---|\n| 1 | build |", activity: { tools: 1, lastTool: "Read", notes: ["확인해 보겠습니다."], errors: [], steps: [{ kind: "note", text: "확인해 보겠습니다." }, { kind: "tool", name: "Read", state: "done" }] } });
   });
 
   test("이어 말하기는 agent send로 보내고 요청 ID를 남긴다. 줄표로 시작하는 글도 --text 값으로 간다", async () => {
@@ -364,7 +368,7 @@ describe("OrcaBotAdapter 채팅", () => {
 
     const ended = fakeChatOrca({ reads: [stale, fresh], waits: [{ status: "done", outcome: "success" }] });
     const second = await new OrcaBotAdapter({ config: { cli: "mock-orca" }, runner: ended.runner }).chatSync({ threadId: "cht_1", targetName: "Relay 봇", externalRef: ref });
-    expect(second).toEqual({ state: "done", text: "두 번째 답", activity: { tools: 1, lastTool: "Bash", notes: [], errors: [] } });
+    expect(second).toEqual({ state: "done", text: "두 번째 답", activity: { tools: 1, lastTool: "Bash", notes: [], errors: [], steps: [{ kind: "tool", name: "Bash", state: "done" }] } });
     expect(ended.of("agent read")).toHaveLength(2);
   });
 
@@ -375,6 +379,7 @@ describe("OrcaBotAdapter 채팅", () => {
     const update = await new OrcaBotAdapter({ config: { cli: "mock-orca" }, runner: broken.runner }).chatSync({ threadId: "cht_1", targetName: "Relay 봇", externalRef: ref });
     expect(update?.state).toBe("failed");
     expect(update?.error).toBe("봇이 답을 끝내지 못했습니다 (error). Permission to use Bash has been denied.");
+    expect(update?.activity.steps).toEqual([{ kind: "error", text: "Permission to use Bash has been denied." }]);
 
     const refused = fakeChatOrca({ reads: [turn], waits: [{ status: "refused" }] });
     expect((await new OrcaBotAdapter({ config: { cli: "mock-orca" }, runner: refused.runner }).chatSync({ threadId: "cht_1", targetName: "Relay 봇", externalRef: ref }))?.error).toBe("봇이 이 말을 받지 않았습니다.");
@@ -385,20 +390,20 @@ describe("OrcaBotAdapter 채팅", () => {
     // 요청을 확인할 수 없으면(unproven) 읽은 상태로 판단한다.
     const unproven = fakeChatOrca({ reads: [{ state: "done", entries: [user("테스트 돌려 줘"), bot("통과했습니다.")] }], waits: [{ status: "unproven" }] });
     expect(await new OrcaBotAdapter({ config: { cli: "mock-orca" }, runner: unproven.runner }).chatSync({ threadId: "cht_1", targetName: "Relay 봇", externalRef: ref }))
-      .toEqual({ state: "done", text: "통과했습니다.", activity: { tools: 0, notes: [], errors: [] } });
+      .toEqual({ state: "done", text: "통과했습니다.", activity: { tools: 0, notes: [], errors: [], steps: [] } });
   });
 
   test("봇이 NO_REPLY로 끝내면 답 없이 끝난 것으로 남긴다", async () => {
     const orca = fakeChatOrca({ reads: [{ state: "done", entries: [user("고마워요"), bot("NO_REPLY")] }] });
     const update = await new OrcaBotAdapter({ config: { cli: "mock-orca" }, runner: orca.runner }).chatSync({ threadId: "cht_1", targetName: "Relay 봇", externalRef: { chatId: "chat-1", head: "고마워요" } });
-    expect(update).toEqual({ state: "done", text: "", activity: { tools: 0, notes: [], errors: [] } });
+    expect(update).toEqual({ state: "done", text: "", activity: { tools: 0, notes: [], errors: [], steps: [] } });
   });
 
   test("내 말이 읽은 창 밖으로 밀려난 긴 차례는 창 전체를 같은 차례로 본다", async () => {
     const window = { state: "done", limited: true, entries: [tool("Bash"), bot("중간 보고"), tool("Edit"), bot("모두 끝냈습니다.")] };
     const orca = fakeChatOrca({ reads: [window] });
     const update = await new OrcaBotAdapter({ config: { cli: "mock-orca" }, runner: orca.runner }).chatSync({ threadId: "cht_1", targetName: "Relay 봇", externalRef: { chatId: "chat-1", head: "큰 작업을 해 주세요" } });
-    expect(update).toEqual({ state: "done", text: "모두 끝냈습니다.", activity: { tools: 2, lastTool: "Edit", notes: ["중간 보고"], errors: [] } });
+    expect(update).toEqual({ state: "done", text: "모두 끝냈습니다.", activity: { tools: 2, lastTool: "Edit", notes: ["중간 보고"], errors: [], steps: [{ kind: "tool", name: "Bash", state: "done" }, { kind: "note", text: "중간 보고" }, { kind: "tool", name: "Edit", state: "done" }] } });
     expect(orca.of("agent read")).toHaveLength(1);
   });
 
@@ -407,7 +412,7 @@ describe("OrcaBotAdapter 채팅", () => {
     const wide = { state: "working", limited: false, entries: [user("큰 작업을 해 주세요"), tool("Read"), bot("내 말의 답"), user("Orca에서 직접 친 말"), tool("Bash")] };
     const orca = fakeChatOrca({ reads: [narrow, wide] });
     const update = await new OrcaBotAdapter({ config: { cli: "mock-orca" }, runner: orca.runner }).chatSync({ threadId: "cht_1", targetName: "Relay 봇", externalRef: { chatId: "chat-1", head: "큰 작업을 해 주세요" } });
-    expect(update).toEqual({ state: "done", text: "내 말의 답", activity: { tools: 1, lastTool: "Read", notes: [], errors: [] } });
+    expect(update).toEqual({ state: "done", text: "내 말의 답", activity: { tools: 1, lastTool: "Read", notes: [], errors: [], steps: [{ kind: "tool", name: "Read", state: "done" }] } });
     expect(orca.of("agent read").map((call) => call.args[4])).toEqual(["60", "100"]);
   });
 
@@ -422,7 +427,7 @@ describe("OrcaBotAdapter 채팅", () => {
     expect((await adapter.chatSync({ threadId: "cht_1", targetName: "Relay 봇", externalRef: first!.externalRef! }))?.state).toBe("working");
     now += 10_000;
     expect(await adapter.chatSync({ threadId: "cht_1", targetName: "Relay 봇", externalRef: first!.externalRef! }))
-      .toEqual({ state: "done", text: "정상입니다.", activity: { tools: 0, notes: [], errors: [] } });
+      .toEqual({ state: "done", text: "정상입니다.", activity: { tools: 0, notes: [], errors: [], steps: [] } });
   });
 
   test("읽지 못하면 판단을 미루고, 채팅이 사라졌으면 실패로 남긴다", async () => {

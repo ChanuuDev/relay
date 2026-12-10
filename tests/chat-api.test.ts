@@ -309,6 +309,51 @@ describe("채팅 API", () => {
     expect(existsSync(text.path)).toBe(true);
   });
 
+  test("다른 채팅을 붙이면 그때의 대화를 기록 파일로 내보내 경로를 봇에게 전하고, 채팅을 지우면 그 파일도 치운다", async () => {
+    const source = await start("배포 절차를 정리해 주세요");
+    bot.updates.push({ state: "done", text: "1. build\n2. push", activity: quiet });
+    await sync(source.thread.id);
+
+    const created = await start("앞선 대화를 이어서 롤백 절차도 정리해 주세요", [
+      { kind: "chat", name: "배포 절차를 정리해 주세요", id: source.thread.id, path: "C:\\somewhere\\else.md" },
+      { kind: "blueprint", name: "배포 설계도", id: "bp_3f9a1c" },
+      { kind: "session", name: "배포 세션", id: "ses-77", provider: "anthropic" },
+    ]);
+    const attached = created.messages[0]!.attachments;
+    expect(attached.map((item) => item.kind)).toEqual(["chat", "blueprint", "session"]);
+    const record = attached[0]!;
+    // 화면이 보낸 경로는 쓰지 않고, 보내는 채팅의 폴더에 새로 내보낸 파일을 가리킨다.
+    expect(record.path!.startsWith(path.join(uploads(), "messages", created.thread.id))).toBe(true);
+    expect(record.type).toBe("text/markdown");
+    const text = readFileSync(record.path!, "utf8");
+    expect(record.size).toBe(Buffer.byteLength(text, "utf8"));
+    expect(text).toContain("# 채팅 기록: 배포 절차를 정리해 주세요");
+    expect(text).toContain(`- 채팅 ID: ${source.thread.id}`);
+    expect(text).toMatch(/## 사용자 · [\d-]+ [\d:]+\n\n배포 절차를 정리해 주세요\n\n## 도우미 · [\d-]+ [\d:]+\n\n1\. build\n2\. push\n$/);
+
+    const request = bot.sent[1]!;
+    expect(request.text).toContain(`- 다른 채팅 「배포 절차를 정리해 주세요」의 대화 기록: ${record.path} (Relay Chat에서 나눈 다른 대화입니다. 파일을 직접 열어 봅니다)`);
+    expect(request.text).toContain("- Relay 블루프린트 「배포 설계도」 · Blueprint ID: bp_3f9a1c (`relay blueprint bp_3f9a1c`로 설계도를 읽습니다. /relay-blueprint 스킬)");
+    expect(request.text).toContain("- Relay 세션 「배포 세션」 · Session ID: ses-77 (`relay show ses-77 --provider anthropic --history`로 요약과 이력을 읽습니다. /relay-session 스킬)");
+
+    // 자기 자신과 없는 채팅은 붙일 수 없다. 거절한 말은 저장하지 않는다.
+    bot.updates.push({ state: "done", text: "정리했습니다.", activity: quiet });
+    await sync(created.thread.id);
+    const self = await call("POST", `/api/v1/chats/${created.thread.id}/messages`, { text: "이것도", attachments: [{ kind: "chat", name: "나", id: created.thread.id }] });
+    expect(self.status).toBe(400);
+    const gone = await call("POST", `/api/v1/chats/${created.thread.id}/messages`, { text: "이것도", attachments: [{ kind: "chat", name: "없는 채팅", id: "cht_missing" }] });
+    expect(gone.status).toBe(404);
+    expect((await call("POST", "/api/v1/chats", { target: { adapterId: "fake", targetId: "fake:1" }, text: "새로", attachments: [{ kind: "chat", name: "없는 채팅", id: "cht_missing" }] })).status).toBe(404);
+    expect((await (await call("GET", "/api/v1/chats")).json() as ChatListResponse).items).toHaveLength(2);
+    expect((await (await call("GET", `/api/v1/chats/${created.thread.id}`)).json() as ChatDetailResponse).messages).toHaveLength(2);
+
+    // 붙인 원본 채팅을 지워도 내보낸 기록은 남고, 보낸 채팅을 지우면 함께 사라진다.
+    await call("POST", `/api/v1/chats/${source.thread.id}/delete`, {});
+    expect(existsSync(record.path!)).toBe(true);
+    await call("POST", `/api/v1/chats/${created.thread.id}/delete`, {});
+    expect(existsSync(record.path!)).toBe(false);
+  });
+
   test("같은 출처의 JSON 쓰기만 받고, 없는 채팅·봇·잘못된 입력을 가려낸다", async () => {
     const host = `127.0.0.1:${f.config.webPort}`;
     const handle = handler(f.service, f.config, { chat: service });

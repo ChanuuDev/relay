@@ -1,20 +1,33 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Popover } from "radix-ui";
-import { ArrowLeft, Check, ChevronRight, File as FileIcon, FileText, Folder, FolderOpen, HardDrive, Image as ImageIcon, Paperclip, Plus, Search, Upload, X, type LucideIcon } from "lucide-react";
-import { chatUploadIdOf, MAX_CHAT_ATTACHMENTS, MAX_CHAT_UPLOAD_BYTES } from "@relay/core";
+import { ArrowLeft, Check, ChevronRight, File as FileIcon, FileText, Folder, FolderOpen, HardDrive, History, Image as ImageIcon, MessagesSquare, Paperclip, Plus, Search, Upload, Workflow, X, type LucideIcon } from "lucide-react";
+import { chatUploadIdOf, MAX_CHAT_ATTACHMENTS, MAX_CHAT_UPLOAD_BYTES, relativeTime, STATUS_LABELS, type Session } from "@relay/core";
+import { useBlueprints } from "../../lib/blueprint";
+import type { ListData } from "../../lib/queries";
 import { getJson, listUrl, type FileEntry, type Listing, type Places } from "../../lib/files";
 import { childMap, labelOf, pathOf, search, useNotes, visibleRows, type Item } from "../../lib/notes";
 import { imageFilesOf } from "../../lib/note-images";
-import { openLocalFile, openLocalFolder, openMemo } from "../../lib/chat-open";
-import { popoutApp } from "../../lib/popout";
+import { openBlueprint, openLocalFile, openLocalFolder, openMemo, openSession, opensOnDesktop } from "../../lib/chat-open";
 import { useChat, type ChatAttachment } from "../../lib/chat";
 
-/** 같은 첨부인지 가리는 열쇠(메모는 ID, 파일은 경로). */
-export const attachmentKey = (item: ChatAttachment) => `${item.kind === "note" || item.kind === "folder" ? "memo" : "path"}:${item.id ?? item.path}`;
+/** 같은 첨부인지 가리는 열쇠(메모·블루프린트·세션·채팅은 ID, 파일은 경로). */
+export function attachmentKey(item: ChatAttachment): string {
+  switch (item.kind) {
+    case "note": case "folder": return `memo:${item.id}`;
+    case "blueprint": return `blueprint:${item.id}`;
+    case "session": return `session:${item.provider}:${item.id}`;
+    case "chat": return `chat:${item.id}`;
+    default: return `path:${item.path}`;
+  }
+}
 
 const clip = (value: string, max = 200) => (value.length > max ? `${value.slice(0, max - 1)}…` : value);
-const ICONS: Record<ChatAttachment["kind"], LucideIcon> = { note: FileText, folder: Folder, file: FileIcon, directory: FolderOpen, image: ImageIcon, upload: Paperclip };
-const KIND_LABEL: Record<ChatAttachment["kind"], string> = { note: "Relay 메모", folder: "Relay 메모 폴더", file: "파일", directory: "폴더", image: "그림", upload: "올린 파일" };
+const ICONS: Record<ChatAttachment["kind"], LucideIcon> = {
+  note: FileText, folder: Folder, file: FileIcon, directory: FolderOpen, image: ImageIcon, upload: Paperclip, blueprint: Workflow, session: History, chat: MessagesSquare,
+};
+const KIND_LABEL: Record<ChatAttachment["kind"], string> = {
+  note: "Relay 메모", folder: "Relay 메모 폴더", file: "파일", directory: "폴더", image: "그림", upload: "올린 파일", blueprint: "블루프린트", session: "Relay 세션", chat: "다른 채팅",
+};
 
 /** 붙여 넣거나 끌어 놓은 것 가운데 올릴 파일. 표처럼 글과 함께 온 그림은 글을 붙이도록 건너뛴다. */
 export function uploadFilesOf(data: DataTransfer | null): File[] {
@@ -38,8 +51,23 @@ export async function uploadAttachments(files: File[]): Promise<ChatAttachment[]
   return result;
 }
 
-/** 첨부를 누르면: 메모는 메모 창에서, 파일과 그림은 뷰어 창에서 연다. */
+/** 첨부를 누르면: 메모는 메모 창에서, 파일과 그림은 뷰어 창에서, 블루프린트·세션은 그 창에서, 다른 채팅은 이 창에서 연다. */
 function openAttachment(item: ChatAttachment) {
+  const say = useChat.getState().say;
+  if (item.kind === "blueprint") {
+    if (!item.id || !openBlueprint(item.id)) say("블루프린트를 찾지 못했습니다. 지워졌을 수 있습니다.");
+    return;
+  }
+  if (item.kind === "session") {
+    if (!item.id || !item.provider) return;
+    void openSession(item.provider, item.id).then((opened) => { if (!opened) say("세션 기록을 찾지 못했습니다. 지워졌을 수 있습니다."); });
+    return;
+  }
+  if (item.kind === "chat") {
+    if (item.id && useChat.getState().threads.some((thread) => thread.id === item.id)) void useChat.getState().select(item.id);
+    else say("그 채팅을 찾지 못했습니다. 지워졌을 수 있습니다.");
+    return;
+  }
   if (item.kind === "note" || item.kind === "folder") {
     if (!item.id || !openMemo(item.id)) useChat.getState().say("메모를 찾지 못했습니다. 지워졌을 수 있습니다.");
     return;
@@ -55,13 +83,14 @@ export function AttachmentChips({ items, onRemove, pending = 0 }: { items: ChatA
     {items.map((item) => {
       const Icon = ICONS[item.kind];
       const uploadId = item.kind === "image" && item.path ? chatUploadIdOf(item.path) : null;
-      // 별도 창에는 파일 탐색기가 없어 폴더는 열지 않는다.
-      const opens = item.kind !== "directory" || !popoutApp;
+      // 별도 창에는 파일 탐색기·블루프린트·세션 창이 없어 그것들은 열지 않는다.
+      const opens = opensOnDesktop || !(item.kind === "directory" || item.kind === "blueprint" || item.kind === "session");
+      const detail = item.kind === "session" ? `${item.provider} · ${item.id}` : item.kind === "chat" ? item.name : item.path ?? item.id ?? item.name;
       const body = <>
         {uploadId ? <img className="chat-chip-thumb" src={`/api/v1/chats/uploads/${uploadId}`} alt="" loading="lazy" /> : <Icon aria-hidden="true" />}
         <span className="chat-chip-name">{item.name}</span>
       </>;
-      return <li key={attachmentKey(item)} className="chat-chip" data-kind={item.kind} title={`${KIND_LABEL[item.kind]} · ${item.path ?? item.name}`}>
+      return <li key={attachmentKey(item)} className="chat-chip" data-kind={item.kind} title={`${KIND_LABEL[item.kind]} · ${detail}`}>
         {opens ? <button type="button" className="chat-chip-open" aria-label={`${KIND_LABEL[item.kind]} ${item.name} 열기`} onClick={() => openAttachment(item)}>{body}</button> : <span className="chat-chip-open">{body}</span>}
         {onRemove && <button type="button" className="chat-chip-remove" aria-label={`${item.name} 빼기`} onClick={() => onRemove(item)}><X aria-hidden="true" /></button>}
       </li>;
@@ -236,12 +265,126 @@ function FilePicker({ has, toggle }: PickerProps) {
   </>;
 }
 
-type View = "menu" | "notes" | "files";
-const TITLES: Record<Exclude<View, "menu">, string> = { notes: "Relay 메모", files: "파일 탐색기" };
+const lower = (value: string) => value.toLocaleLowerCase("ko-KR");
+
+/** Relay 블루프린트를 고른다. 설계도의 ID가 봇에게 간다. */
+function BlueprintPicker({ has, toggle }: PickerProps) {
+  const blueprints = useBlueprints((state) => state.blueprints);
+  const status = useBlueprints((state) => state.status);
+  const [query, setQuery] = useState("");
+  const needle = lower(query.trim());
+  const rows = useMemo(() => Object.values(blueprints)
+    .filter((item) => !needle || [item.title, item.project, item.slug ?? "", item.id].some((value) => lower(value).includes(needle)))
+    .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 200), [blueprints, needle]);
+
+  return <>
+    <label className="chat-pick-search"><Search aria-hidden="true" />
+      <input type="search" value={query} placeholder="블루프린트 찾기" aria-label="블루프린트 찾기" autoFocus onChange={(event) => setQuery(event.target.value)} /></label>
+    <div className="chat-pick-list" role="listbox" aria-label="Relay 블루프린트" aria-multiselectable="true">
+      {rows.length === 0 && <p className="chat-pick-empty">{status === "loading" ? "블루프린트를 불러오는 중…" : needle ? "찾는 블루프린트가 없습니다." : "블루프린트가 없습니다."}</p>}
+      {rows.map((item) => {
+        const name = item.title.trim() || "제목 없는 블루프린트";
+        const attachment: ChatAttachment = { kind: "blueprint", name: clip(name), id: item.id };
+        const on = has(attachment);
+        const where = [item.project, item.slug].filter(Boolean).join(" · ");
+        return <div key={item.id} className="chat-pick-row" data-kind="blueprint" data-on={on || undefined}>
+          <button type="button" className="chat-pick-main" role="option" aria-selected={on} onClick={() => toggle(attachment)}>
+            <Workflow aria-hidden="true" /><span className="chat-pick-name">{name}</span>
+            {where && <span className="chat-pick-where">{where}</span>}
+          </button>
+          {on && <Check className="chat-pick-check" aria-hidden="true" />}
+        </div>;
+      })}
+    </div>
+    <p className="chat-pick-foot">블루프린트는 ID로 전합니다. 봇이 <code>relay blueprint</code>로 설계도를 읽습니다.</p>
+  </>;
+}
+
+/** 명령에 그대로 적히는 세션 ID의 꼴. 서버(코어의 parseChatAttachment)와 같다. */
+const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]*$/;
+
+/** Relay에 기록된 세션을 고른다. 회사 식별자와 세션 ID가 봇에게 간다. */
+function SessionPicker({ has, toggle }: PickerProps) {
+  const [query, setQuery] = useState("");
+  const [items, setItems] = useState<Session[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const needle = query.trim();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    // 글자를 칠 때마다 묻지 않도록 잠깐 기다렸다가 찾는다.
+    const timer = window.setTimeout(() => {
+      getJson<ListData>(`/api/v1/sessions?${new URLSearchParams({ limit: "60", ...(needle ? { q: needle } : {}) })}`, controller.signal)
+        .then((data) => { setItems(data.items); setError(null); })
+        .catch((reason) => { if (!controller.signal.aborted) { setItems([]); setError(reason instanceof Error ? reason.message : "세션을 불러오지 못했습니다."); } });
+    }, needle ? 220 : 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [needle]);
+
+  const rows = (items ?? []).filter((session) => SESSION_ID.test(session.providerSessionId));
+  return <>
+    <label className="chat-pick-search"><Search aria-hidden="true" />
+      <input type="search" value={query} placeholder="세션 찾기 · 이름, 요약, 경로" aria-label="세션 찾기" autoFocus onChange={(event) => setQuery(event.target.value)} /></label>
+    <div className="chat-pick-list" role="listbox" aria-label="Relay 세션" aria-multiselectable="true">
+      {error && <p className="chat-pick-empty" role="alert">{error}</p>}
+      {!error && items === null && <p className="chat-pick-empty">세션을 불러오는 중…</p>}
+      {!error && items !== null && rows.length === 0 && <p className="chat-pick-empty">{needle ? "찾는 세션이 없습니다." : "기록된 세션이 없습니다."}</p>}
+      {rows.map((session) => {
+        const name = session.sessionName?.trim() || session.providerSessionId;
+        const attachment: ChatAttachment = { kind: "session", name: clip(name), id: session.providerSessionId, provider: session.provider };
+        const on = has(attachment);
+        const where = [session.agent, session.status ? STATUS_LABELS[session.status] : "", relativeTime(session.updatedAt)].filter(Boolean).join(" · ");
+        return <div key={session.id} className="chat-pick-row" data-kind="session" data-on={on || undefined} title={session.summary.split("\n")[0]}>
+          <button type="button" className="chat-pick-main" role="option" aria-selected={on} onClick={() => toggle(attachment)}>
+            <History aria-hidden="true" /><span className="chat-pick-name">{name}</span>
+            <span className="chat-pick-where">{where}</span>
+          </button>
+          {on && <Check className="chat-pick-check" aria-hidden="true" />}
+        </div>;
+      })}
+    </div>
+    <p className="chat-pick-foot">세션은 ID로 전합니다. 봇이 <code>relay show</code>로 요약과 이력을 읽습니다.</p>
+  </>;
+}
+
+/** Relay Chat의 다른 채팅을 고른다. 보낼 때 그 대화를 기록 파일로 내보내 경로를 전한다. */
+function ChatPicker({ has, toggle, current }: PickerProps & { current?: string }) {
+  const threads = useChat((state) => state.threads);
+  const [query, setQuery] = useState("");
+  const needle = lower(query.trim());
+  const rows = useMemo(() => threads
+    .filter((thread) => thread.id !== current && (!needle || [thread.title, thread.targetName, thread.preview].some((value) => lower(value).includes(needle))))
+    .sort((a, b) => b.lastMessageAt - a.lastMessageAt).slice(0, 200), [threads, current, needle]);
+
+  return <>
+    <label className="chat-pick-search"><Search aria-hidden="true" />
+      <input type="search" value={query} placeholder="채팅 찾기" aria-label="채팅 찾기" autoFocus onChange={(event) => setQuery(event.target.value)} /></label>
+    <div className="chat-pick-list" role="listbox" aria-label="다른 채팅" aria-multiselectable="true">
+      {rows.length === 0 && <p className="chat-pick-empty">{needle ? "찾는 채팅이 없습니다." : "붙일 다른 채팅이 없습니다."}</p>}
+      {rows.map((thread) => {
+        const attachment: ChatAttachment = { kind: "chat", name: clip(thread.title), id: thread.id };
+        const on = has(attachment);
+        return <div key={thread.id} className="chat-pick-row" data-kind="chat" data-on={on || undefined} title={thread.preview}>
+          <button type="button" className="chat-pick-main" role="option" aria-selected={on} onClick={() => toggle(attachment)}>
+            <MessagesSquare aria-hidden="true" /><span className="chat-pick-name">{thread.title}</span>
+            <span className="chat-pick-where">{thread.targetName} · {relativeTime(new Date(thread.lastMessageAt).toISOString())}</span>
+          </button>
+          {on && <Check className="chat-pick-check" aria-hidden="true" />}
+        </div>;
+      })}
+    </div>
+    <p className="chat-pick-foot">보내는 때의 대화를 기록 파일로 내보내 경로로 전합니다. 봇이 직접 열어 봅니다.</p>
+  </>;
+}
+
+type View = "menu" | "notes" | "blueprints" | "sessions" | "chats" | "files";
+const TITLES: Record<Exclude<View, "menu">, string> = { notes: "Relay 메모", blueprints: "블루프린트", sessions: "Relay 세션", chats: "다른 채팅", files: "파일 탐색기" };
 
 /** 입력창의 `+`. 누르면 위로 팝오버가 떠서 Relay 메모나 이 PC의 파일을 골라 붙인다. */
-export function AttachMenu({ attachments, onToggle, onUpload, disabled }: {
+export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId }: {
   attachments: ChatAttachment[]; onToggle: (item: ChatAttachment) => void; onUpload: (files: File[]) => void; disabled?: boolean;
+  /** 지금 채팅. 「다른 채팅」에서 자신은 뺀다. */
+  threadId?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("menu");
@@ -262,7 +405,7 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled }: {
 
   return <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (next) setView("menu"); }}>
     <Popover.Trigger asChild>
-      <button type="button" className="chat-plus" data-open={open || undefined} aria-label="첨부" title="메모·파일 붙이기" disabled={disabled}><Plus aria-hidden="true" /></button>
+      <button type="button" className="chat-plus" data-open={open || undefined} aria-label="첨부" title="메모·블루프린트·세션·채팅·파일 붙이기" disabled={disabled}><Plus aria-hidden="true" /></button>
     </Popover.Trigger>
     <input ref={picker} type="file" multiple hidden tabIndex={-1} aria-hidden="true"
       onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length) onUpload(files); }} />
@@ -272,6 +415,10 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled }: {
         onCloseAutoFocus={(event) => { event.preventDefault(); document.querySelector<HTMLTextAreaElement>(".chat-textarea")?.focus({ preventScroll: true }); }}>
         {view === "menu" ? <div className="chat-attach-menu" role="menu" aria-label="붙일 것 고르기">
           {choice("notes", FileText, "Relay 메모", "메모나 폴더를 ID로 전합니다")}
+          {choice("blueprints", Workflow, "블루프린트", "설계도를 ID로 전합니다")}
+          {choice("sessions", History, "Relay 세션", "기록된 세션의 요약과 이력을 ID로 전합니다")}
+          {choice("chats", MessagesSquare, "다른 채팅", "지난 대화를 기록 파일로 전합니다")}
+          <hr className="chat-attach-rule" />
           {choice("files", FolderOpen, "파일 탐색기", "이 PC의 파일·폴더를 경로로 전합니다")}
           <button type="button" className="chat-attach-choice" role="menuitem" onClick={() => { setOpen(false); picker.current?.click(); }}>
             <span className="chat-attach-icon" data-kind="upload"><Upload aria-hidden="true" /></span>
@@ -284,7 +431,11 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled }: {
             <span className="chat-attach-count">{attachments.length ? `${attachments.length}개 붙임` : ""}</span>
             <button type="button" className="chat-attach-done" onClick={() => setOpen(false)}>완료</button>
           </div>
-          {view === "notes" ? <NotePicker has={has} toggle={toggle} /> : <FilePicker has={has} toggle={toggle} />}
+          {view === "notes" ? <NotePicker has={has} toggle={toggle} />
+            : view === "blueprints" ? <BlueprintPicker has={has} toggle={toggle} />
+            : view === "sessions" ? <SessionPicker has={has} toggle={toggle} />
+            : view === "chats" ? <ChatPicker has={has} toggle={toggle} current={threadId} />
+            : <FilePicker has={has} toggle={toggle} />}
         </div>}
       </Popover.Content>
     </Popover.Portal>

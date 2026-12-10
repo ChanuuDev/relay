@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  CHAT_UPLOAD_ID_LENGTH, MAX_CHAT_UPLOAD_BYTES, chatTitleOf, chatUploadName, composeChatMessage, imageTypeOf,
-  type ChatBotsResponse, type ChatDetailResponse, type ChatListResponse, type ChatMessage, type ChatSendInput, type ChatStartInput,
+  CHAT_UPLOAD_ID_LENGTH, MAX_CHAT_UPLOAD_BYTES, chatTitleOf, chatTranscript, chatUploadName, composeChatMessage, imageTypeOf,
+  type ChatAttachment, type ChatBotsResponse, type ChatDetailResponse, type ChatListResponse, type ChatMessage, type ChatSendInput, type ChatStartInput,
   type ChatUploadInput, type ChatUploadResponse,
 } from "@relay/core";
 import type { BotRegistry } from "../bots/registry";
@@ -66,6 +66,7 @@ export class ChatService {
     const match = (bots: ChatBotsResponse) => bots.items.find((bot) => bot.adapterId === input.target.adapterId && bot.id === input.target.targetId);
     const bot = match(await this.registry.chatBots()) ?? match(await this.registry.chatBots(true));
     if (!bot) throw new RelayError("NOT_FOUND", "채팅할 봇을 찾을 수 없습니다. 봇 목록을 새로 고쳐 주세요.", 3, 404);
+    this.checkChats(input.attachments, null);
     const thread = this.store.createThread({ adapterId: bot.adapterId, targetId: bot.id, targetName: bot.name, agent: bot.agent ?? null, title: chatTitleOf(input) });
     this.post(thread.id, input);
     return this.snapshot(thread.id);
@@ -75,12 +76,44 @@ export class ChatService {
   send(id: string, input: ChatSendInput): ChatDetailResponse {
     const thread = this.store.need(id);
     if (thread.state === "working") throw new RelayError("CONFLICT", "봇이 답하는 중입니다. 답이 끝난 뒤에 보내 주세요.", 2, 409);
+    this.checkChats(input.attachments, id);
     this.post(id, input);
     return this.snapshot(id);
   }
 
+  /** 붙인 다른 채팅이 있는 채팅인지 본다. 보내는 채팅 자신은 붙일 수 없다. */
+  private checkChats(attachments: readonly ChatAttachment[], threadId: string | null) {
+    for (const item of attachments) {
+      if (item.kind !== "chat") continue;
+      if (item.id === threadId) throw new RelayError("INVALID_ARGUMENT", "지금 채팅은 자신에게 붙일 수 없습니다.");
+      if (!item.id || !this.store.thread(item.id)) throw new RelayError("NOT_FOUND", `붙인 채팅 「${item.name}」을 찾을 수 없습니다. 지워졌을 수 있습니다.`, 3, 404);
+    }
+  }
+
+  /**
+   * 붙인 다른 채팅을 지금의 대화 기록 파일로 내보내고 그 경로를 첨부에 적는다. 봇은 그 파일을 읽는다.
+   * 파일은 보내는 채팅의 폴더에 두어, 그 채팅을 지울 때 함께 치운다.
+   */
+  private exportChats(threadId: string, attachments: readonly ChatAttachment[]): ChatAttachment[] {
+    if (!attachments.some((item) => item.kind === "chat")) return [...attachments];
+    const directory = path.join(this.uploadsDirectory, "messages", threadId);
+    return attachments.map((item) => {
+      if (item.kind !== "chat" || !item.id) return item;
+      const { path: _stale, size: _size, type: _type, ...rest } = item;
+      const source = this.store.thread(item.id);
+      if (!source) return rest;
+      try {
+        const text = chatTranscript(source, this.store.messages(source.id));
+        mkdirSync(directory, { recursive: true });
+        const file = path.join(directory, `chat-${source.id.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 16)}-${this.now().toString(36)}.md`);
+        writeFileSync(file, text, "utf8");
+        return { ...rest, path: file, size: Buffer.byteLength(text, "utf8"), type: "text/markdown" };
+      } catch { return rest; }
+    });
+  }
+
   private post(threadId: string, input: ChatSendInput) {
-    const user = this.store.addMessage(threadId, { role: "user", state: "done", text: input.text, attachments: input.attachments });
+    const user = this.store.addMessage(threadId, { role: "user", state: "done", text: input.text, attachments: this.exportChats(threadId, input.attachments) });
     const pending = this.store.addMessage(threadId, { role: "assistant", state: "working", text: "" });
     this.store.updateThread(threadId, { state: "working", error: null });
     this.dispatch(threadId, user, pending.id);

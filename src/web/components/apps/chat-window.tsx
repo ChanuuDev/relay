@@ -1,8 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
 import { create } from "zustand";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Bot, Check, ChevronDown, Copy, ExternalLink, Image as ImageIcon, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Square, SquareArrowOutUpRight, SquarePen, Trash2, Upload } from "lucide-react";
-import { MAX_CHAT_ATTACHMENTS, relativeTime } from "@relay/core";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Bot, Check, ChevronDown, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Sparkles, Square, SquareArrowOutUpRight, SquarePen, SquareTerminal, Trash2, Upload, Wrench, type LucideIcon } from "lucide-react";
+import { chatStepsOf, MAX_CHAT_ATTACHMENTS, relativeTime, type ChatStep, type ChatStepState } from "@relay/core";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { SplitView } from "../desktop/split-view";
@@ -347,6 +347,105 @@ function CopyReply({ text }: { text: string }) {
   </Button>;
 }
 
+/** 도구 이름으로 고르는 작은 그림. 이름은 봇을 돌리는 에이전트마다 다르므로 머리 낱말로 가린다. */
+const TOOL_ICONS: Array<[RegExp, LucideIcon]> = [
+  [/^(bash|shell|terminal|exec|powershell|run|command)/i, SquareTerminal],
+  [/^(write|edit|multiedit|apply|patch|notebook|create|str_replace)/i, Pencil],
+  [/^(read|view|cat|open)/i, FileText],
+  [/^(grep|glob|search|find|ls|list|toolsearch)/i, Search],
+  [/^(web|fetch|browser|http)/i, Globe],
+  [/^(task|agent|skill|workflow)/i, Sparkles],
+];
+const toolIcon = (name: string) => TOOL_ICONS.find(([pattern]) => pattern.test(name))?.[1] ?? Wrench;
+
+type ToolRun = { name: string; count: number; state?: ChatStepState };
+type StepRun = { kind: "tools"; items: ToolRun[] } | { kind: "note"; text: string } | { kind: "error"; text: string };
+
+/** 걸음을 보이는 묶음으로 바꾼다: 잇달아 쓴 도구는 한 줄에 모으고, 같은 도구를 같은 상태로 거듭 쓴 것은 횟수로 줄인다. */
+function runsOf(steps: readonly ChatStep[]): StepRun[] {
+  const runs: StepRun[] = [];
+  for (const step of steps) {
+    if (step.kind !== "tool") { runs.push(step); continue; }
+    let run = runs[runs.length - 1];
+    if (!run || run.kind !== "tools") { run = { kind: "tools", items: [] }; runs.push(run); }
+    const before = run.items[run.items.length - 1];
+    if (before && before.name === step.name && before.state === step.state) before.count += 1;
+    else run.items.push({ name: step.name, count: 1, ...(step.state ? { state: step.state } : {}) });
+  }
+  return runs;
+}
+
+const TOOL_STATE: Record<ChatStepState, string> = { running: "실행 중", done: "끝남", failed: "실패" };
+
+/** 진행 과정의 중간 글. 답과 같은 Markdown으로 그린다. */
+const StepNote = memo(function StepNote({ text }: { text: string }) {
+  return <div className="chat-step-note"><ReplyBody text={text} /></div>;
+});
+
+/** 펼친 진행 과정: 도구 호출과 중간 글을 일어난 순서대로 보인다. */
+function ActivitySteps({ steps }: { steps: readonly ChatStep[] }) {
+  const runs = useMemo(() => runsOf(steps), [steps]);
+  return <ol className="chat-steps" aria-label="진행 과정">
+    {runs.map((run, index) => run.kind === "tools"
+      ? <li key={index} className="chat-step" data-kind="tools">
+        {run.items.map((tool, at) => {
+          const Icon = toolIcon(tool.name);
+          return <span key={at} className="chat-tool" data-state={tool.state} title={tool.state ? `${tool.name} · ${TOOL_STATE[tool.state]}` : tool.name}>
+            <Icon aria-hidden="true" /><span className="chat-tool-name">{tool.name}</span>
+            {tool.count > 1 && <span className="chat-tool-count">×{tool.count}</span>}
+            {tool.state === "running" && <span className="chat-tool-spin" role="img" aria-label="실행 중" />}
+            {tool.state === "failed" && <span className="chat-tool-failed">실패</span>}
+          </span>;
+        })}
+      </li>
+      : run.kind === "note"
+        ? <li key={index} className="chat-step" data-kind="note"><StepNote text={run.text} /></li>
+        : <li key={index} className="chat-step" data-kind="error">{run.text}</li>)}
+  </ol>;
+}
+
+const ACTIVITY_PREF = "relay.chat.activity-open";
+/** 기다리는 동안 진행 과정을 펼쳐 둘지. 한 번 펼치면 다음 답을 기다릴 때도 펼쳐 둔다. */
+function readActivityPref(): boolean {
+  try { return localStorage.getItem(ACTIVITY_PREF) === "1"; } catch { return false; }
+}
+function writeActivityPref(open: boolean) {
+  try { if (open) localStorage.setItem(ACTIVITY_PREF, "1"); else localStorage.removeItem(ACTIVITY_PREF); } catch { /* 기억하지 못해도 화면은 그대로다. */ }
+}
+
+/**
+ * 봇이 답을 만들며 한 일. 기다리는 동안에는 「작업 중 · 도구 N회」 한 줄로, 답이 온 뒤에는 「진행 과정」 한 줄로 보이고,
+ * 누르면 도구 호출과 중간 글이 순서대로 펼쳐진다. 기다리는 동안 펼친 것은 다음에도 펼쳐 두고, 답이 오면 접는다.
+ */
+function Activity({ message, pending }: { message: ChatMessage; pending: boolean }) {
+  const activity = message.activity;
+  const steps = useMemo(() => chatStepsOf(activity), [activity]);
+  const [live, setLive] = useState(readActivityPref);
+  const [after, setAfter] = useState(false);
+  if (!pending && !(activity && (steps.length > 0 || activity.tools > 0))) return null;
+
+  const open = (pending ? live : after) && steps.length > 0;
+  const notes = steps.filter((step) => step.kind === "note");
+  const toggle = () => {
+    if (pending) { setLive(!live); writeActivityPref(!live); } else setAfter(!after);
+  };
+  const label = pending
+    ? `${activity?.tools ? `작업 중 · 도구 ${activity.tools}회${activity.lastTool ? ` (${activity.lastTool})` : ""}` : "답을 쓰는 중"} · ${elapsed(message.createdAt)}`
+    : `진행 과정${activity?.tools ? ` · 도구 ${activity.tools}회` : ""}${notes.length ? ` · 중간 글 ${notes.length}개` : ""}`;
+  const lastNote = pending && !open ? notes[notes.length - 1] : undefined;
+
+  return <div className={pending ? "chat-activity chat-pending" : "chat-activity"} data-open={open || undefined}>
+    <button type="button" className="chat-activity-toggle" aria-expanded={steps.length ? open : undefined} disabled={!steps.length}
+      title={steps.length ? (open ? "진행 과정 접기" : "진행 과정 펼치기") : undefined} onClick={toggle}>
+      {pending && <span className="chat-typing" aria-hidden="true"><i /><i /><i /></span>}
+      <span className="chat-activity-label">{label}</span>
+      {steps.length > 0 && <ChevronDown className="chat-activity-caret" aria-hidden="true" />}
+    </button>
+    {lastNote?.kind === "note" && <p className="chat-pending-note">{lastNote.text}</p>}
+    {open && <ActivitySteps steps={steps} />}
+  </div>;
+}
+
 function MessageView({ message, bot, last, threadId }: { message: ChatMessage; bot: Pick<ChatBot, "name" | "agent">; last: boolean; threadId?: string }) {
   const pending = message.role === "assistant" && message.state === "working";
   useSeconds(pending);
@@ -357,26 +456,12 @@ function MessageView({ message, bot, last, threadId }: { message: ChatMessage; b
     <time className="chat-msg-time" dateTime={new Date(message.createdAt).toISOString()}>{timeOf(message.createdAt)}</time>
   </article>;
 
-  const activity = message.activity;
-  const note = activity?.notes[activity.notes.length - 1];
   return <article className="chat-msg" data-role="assistant" data-state={message.state} aria-label={`${bot.name}의 답`} aria-busy={pending || undefined}>
     <div className="chat-msg-head"><BotMark agent={bot.agent} size={18} /><span className="chat-msg-name">{bot.name}</span>
       {!pending && <time className="chat-msg-time" dateTime={new Date(message.updatedAt).toISOString()}>{timeOf(message.updatedAt)}</time>}
       {!pending && message.text && <CopyReply text={message.text} />}</div>
-    {pending ? <div className="chat-pending">
-      <span className="chat-typing" aria-hidden="true"><i /><i /><i /></span>
-      <span className="chat-pending-text">
-        <span>{activity?.tools ? `작업 중 · 도구 ${activity.tools}회${activity.lastTool ? ` (${activity.lastTool})` : ""}` : "답을 쓰는 중"} · {elapsed(message.createdAt)}</span>
-        {note && <span className="chat-pending-note">{note}</span>}
-      </span>
-    </div> : <>
-      {activity && (activity.notes.length > 0 || activity.tools > 0) && <details className="chat-activity">
-        <summary>진행 과정{activity.tools ? ` · 도구 ${activity.tools}회` : ""}{activity.notes.length ? ` · 중간 글 ${activity.notes.length}개` : ""}</summary>
-        <div className="chat-activity-body">
-          {activity.notes.map((entry, index) => <p key={index}>{entry}</p>)}
-          {activity.errors.map((entry, index) => <p key={`e${index}`} className="chat-activity-error">{entry}</p>)}
-        </div>
-      </details>}
+    <Activity message={message} pending={pending} />
+    {!pending && <>
       {message.text ? <ReplyBody text={message.text} /> : message.state === "done" ? <p className="chat-silent">봇이 답을 남기지 않았습니다.</p> : null}
       {message.state === "failed" && <div className="chat-error" role="alert">
         <AlertTriangle aria-hidden="true" />
@@ -497,7 +582,7 @@ function ChatComposer({ draftKey, botName, working, threadId }: { draftKey: stri
   return <form className="chat-composer" onSubmit={(event) => void submit(event)}>
     <AttachmentChips items={attachments} pending={uploading} onRemove={(item) => useComposer.getState().toggle(draftKey, item)} />
     <div className="chat-input">
-      <AttachMenu attachments={attachments} onToggle={(item) => useComposer.getState().toggle(draftKey, item)} onUpload={(files) => void useComposer.getState().upload(draftKey, files)} />
+      <AttachMenu threadId={threadId} attachments={attachments} onToggle={(item) => useComposer.getState().toggle(draftKey, item)} onUpload={(files) => void useComposer.getState().upload(draftKey, files)} />
       <textarea ref={area} className="chat-textarea" rows={1} value={text} placeholder={working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${botName}에게 보낼 말`}
         aria-label="보낼 말" maxLength={100_000} onChange={(event) => change(event.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
       {working && threadId

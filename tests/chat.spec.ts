@@ -1,9 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
-import { ready, useRelayServer } from "./web-helpers";
+import { cli, ready, record, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -289,7 +289,7 @@ test("채팅: +에서 메모와 파일을 고르고 그림을 붙여 넣거나 �
     const plusBox = (await plus.boundingBox())!;
     const popBox = (await popover.boundingBox())!;
     expect(popBox.y + popBox.height).toBeLessThanOrEqual(plusBox.y);
-    await expect(popover.getByRole("menuitem")).toHaveText([/Relay 메모/, /파일 탐색기/, /그림·파일 올리기/]);
+    await expect(popover.getByRole("menuitem")).toHaveText([/Relay 메모/, /블루프린트/, /Relay 세션/, /다른 채팅/, /파일 탐색기/, /그림·파일 올리기/]);
 
     // 메모: 폴더를 펼쳐 메모를 고르고, 폴더도 통째로 붙인다.
     await popover.getByRole("menuitem", { name: /Relay 메모/ }).click();
@@ -377,6 +377,167 @@ test("채팅: +에서 메모와 파일을 고르고 그림을 붙여 넣거나 �
   }
 });
 
+test("채팅: +에서 블루프린트·Relay 세션·다른 채팅을 골라 붙이면, 봇에게 ID와 대화 기록 파일의 경로가 간다", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const bot = await startBot((_payload, count) => ({ reply: count === 1 ? "1. build\n2. push" : "이어서 정리했습니다." }));
+  try {
+    await ready(page);
+    await registerBot(page, bot.url);
+    record("ses-chat-attach.01", "배포 스크립트 정리", "openai", "codex", "install 스크립트의 잠긴 파일 교체를 고쳤다.");
+    record("ses-other-02", "사무실 스프라이트 검수", "xai", "grok");
+    const blueprint = (cli(["blueprint", "create", "--title", "배포 자동화 설계도", "--goal", "배포 절차를 스크립트 하나로 묶는다", "--project", "relay"]) as { item: { id: string } }).item;
+
+    const chat = await openChat(page);
+    const group = chat.locator(".chat-bot", { hasText: BOT });
+    const input = chat.getByLabel("보낼 말");
+    await group.getByRole("button", { name: /새 채팅/ }).click();
+    await input.fill("배포 절차를 정리해 주세요");
+    await input.press("Enter");
+    await expect(chat.locator('.chat-msg[data-role="assistant"] .chat-prose')).toContainText("build");
+
+    await group.getByRole("button", { name: /새 채팅/ }).click();
+    const plus = chat.getByRole("button", { name: "첨부", exact: true });
+    await plus.click();
+    const popover = page.locator(".chat-attach");
+    const back = popover.getByRole("button", { name: "붙일 것 고르기로 돌아가기" });
+
+    // 블루프린트: 설계도의 ID가 간다.
+    await popover.getByRole("menuitem", { name: /블루프린트/ }).click();
+    await popover.getByLabel("블루프린트 찾기").fill("없는 설계도");
+    await expect(popover.locator(".chat-pick-empty")).toHaveText("찾는 블루프린트가 없습니다.");
+    await popover.getByLabel("블루프린트 찾기").fill("배포");
+    const blueprintRow = popover.getByRole("option", { name: /배포 자동화 설계도/ });
+    await blueprintRow.click();
+    await expect(blueprintRow).toHaveAttribute("aria-selected", "true");
+    await back.click();
+
+    // Relay 세션: 서버에서 찾고, 회사 식별자와 세션 ID가 간다.
+    await popover.getByRole("menuitem", { name: /Relay 세션/ }).click();
+    await expect(popover.getByRole("option")).toHaveCount(2);
+    await popover.getByLabel("세션 찾기").fill("잠긴 파일");
+    await expect(popover.getByRole("option")).toHaveCount(1);
+    await expect(popover.getByRole("option")).toContainText("codex");
+    await popover.getByRole("option", { name: /배포 스크립트 정리/ }).click();
+    await back.click();
+
+    // 다른 채팅: 지금 쓰는 채팅은 목록에 없고, 고른 채팅의 대화가 기록 파일로 간다.
+    await popover.getByRole("menuitem", { name: /다른 채팅/ }).click();
+    await expect(popover.getByRole("option")).toHaveText([/배포 절차를 정리해 주세요/]);
+    await popover.getByRole("option", { name: /배포 절차를 정리해 주세요/ }).click();
+    await expect(popover.locator(".chat-attach-count")).toHaveText("3개 붙임");
+    await popover.getByRole("button", { name: "완료" }).click();
+    await expect(chat.locator(".chat-composer .chat-chip")).toHaveText(["배포 자동화 설계도", "배포 스크립트 정리", "배포 절차를 정리해 주세요"]);
+
+    await input.fill("붙인 자료를 이어서 롤백 절차도 정리해 주세요");
+    await input.press("Enter");
+    await expect.poll(() => bot.payloads.length).toBe(2);
+    const sent = bot.payloads[1]!.text;
+    expect(sent).toContain(`- Relay 블루프린트 「배포 자동화 설계도」 · Blueprint ID: ${blueprint.id} (\`relay blueprint ${blueprint.id}\`로 설계도를 읽습니다. /relay-blueprint 스킬)`);
+    expect(sent).toContain("- Relay 세션 「배포 스크립트 정리」 · Session ID: ses-chat-attach.01 (`relay show ses-chat-attach.01 --provider openai --history`로 요약과 이력을 읽습니다. /relay-session 스킬)");
+    const record_ = /- 다른 채팅 「배포 절차를 정리해 주세요」의 대화 기록: (.+\.md) \(Relay Chat에서 나눈 다른 대화입니다/.exec(sent);
+    expect(record_).not.toBeNull();
+    const file = record_![1]!;
+    expect(existsSync(file)).toBe(true);
+    const transcript = readFileSync(file, "utf8");
+    expect(transcript).toContain("# 채팅 기록: 배포 절차를 정리해 주세요");
+    expect(transcript).toContain("1. build\n2. push");
+
+    // 보낸 말의 칩을 누르면 그 세션·블루프린트·채팅이 열린다. 다른 창이 채팅 창을 가릴 수 있어 칩에 직접 누름을 보낸다.
+    const mine = chat.locator('.chat-msg[data-role="user"]').first();
+    await expect(mine.locator(".chat-chip")).toHaveText(["배포 자동화 설계도", "배포 스크립트 정리", "배포 절차를 정리해 주세요"]);
+    await mine.getByRole("button", { name: "Relay 세션 배포 스크립트 정리 열기" }).dispatchEvent("click");
+    await expect(page).toHaveURL(/\/sessions\/ses_/);
+    await mine.getByRole("button", { name: "블루프린트 배포 자동화 설계도 열기" }).dispatchEvent("click");
+    await expect(page.locator('.window[data-window="blueprint"]')).toBeVisible();
+    await mine.getByRole("button", { name: "다른 채팅 배포 절차를 정리해 주세요 열기" }).dispatchEvent("click");
+    await expect(chat.locator('.chat-msg[data-role="user"] .chat-bubble')).toHaveText(["배포 절차를 정리해 주세요"]);
+    expect(errors).toEqual([]);
+  } finally {
+    bot.server.close();
+  }
+});
+
+test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중간 글을 순서대로 보고, 답이 온 뒤에도 다시 펼쳐 본다", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const bot = await startBot(() => ({ reply: "장표를 만들었습니다.", delay: 3_500 }));
+  // Webhook 봇은 진행 과정을 알려 주지 않으므로, 기다리는 답에 Orca 봇이 알려 주는 것과 같은 걸음을 끼워 넣는다.
+  const steps = [
+    { kind: "tool", name: "Read", state: "done" },
+    { kind: "tool", name: "Bash", state: "done" },
+    { kind: "tool", name: "Bash", state: "done" },
+    { kind: "note", text: "요청서를 읽었습니다. **장표 한 장**으로 옮기겠습니다." },
+    { kind: "tool", name: "Grep", state: "failed" },
+    { kind: "tool", name: "Write", state: "running" },
+  ];
+  await page.route(/\/api\/v1\/chats\/cht_[^/?]+(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const headers = { ...route.request().headers() };
+    delete headers["if-none-match"];
+    const response = await route.fetch({ headers });
+    if (response.status() !== 200) return route.fulfill({ response });
+    const body = await response.json() as { messages: Array<{ role: string; state: string; activity: unknown }> };
+    const last = body.messages[body.messages.length - 1];
+    if (last?.role === "assistant") {
+      const working = last.state === "working";
+      last.activity = { tools: 5, lastTool: "Write", notes: [], errors: [], steps: working ? steps : steps.map((step) => (step.state === "running" ? { ...step, state: "done" } : step)) };
+    }
+    const out = { ...response.headers() };
+    delete out.etag;
+    await route.fulfill({ status: 200, headers: out, body: JSON.stringify(body) });
+  });
+  try {
+    await ready(page);
+    await registerBot(page, bot.url);
+    const chat = await openChat(page);
+    await chat.locator(".chat-bot", { hasText: BOT }).getByRole("button", { name: /새 채팅/ }).click();
+    const input = chat.getByLabel("보낼 말");
+    await input.fill("요청서를 장표 한 장으로 만들어 주세요");
+    await input.press("Enter");
+
+    // 기다리는 동안: 접힌 한 줄에 도구 수와 방금 쓴 도구, 그 아래 마지막 중간 글.
+    const pending = chat.locator(".chat-pending");
+    const live = pending.getByRole("button", { name: /작업 중 · 도구 5회 \(Write\)/ });
+    await expect(live).toHaveAttribute("aria-expanded", "false");
+    await expect(pending.locator(".chat-pending-note")).toContainText("요청서를 읽었습니다.");
+    await expect(chat.locator(".chat-steps")).toHaveCount(0);
+
+    // 펼치면 일어난 순서대로: 잇단 도구는 한 줄에, 같은 도구는 횟수로, 중간 글은 Markdown으로.
+    await live.click();
+    await expect(live).toHaveAttribute("aria-expanded", "true");
+    const list = chat.getByRole("list", { name: "진행 과정" });
+    await expect(list.locator(".chat-step")).toHaveCount(3);
+    await expect(list.locator(".chat-step").nth(0).locator(".chat-tool")).toHaveText(["Read", "Bash×2"]);
+    await expect(list.locator(".chat-step").nth(1).locator("strong")).toHaveText("장표 한 장");
+    await expect(list.locator(".chat-step").nth(2).locator(".chat-tool")).toHaveText(["Grep실패", "Write"]);
+    await expect(list.locator('.chat-tool[data-state="running"]').getByRole("img", { name: "실행 중" })).toBeVisible();
+    await expect(pending.locator(".chat-pending-note")).toHaveCount(0);
+
+    // 답이 오면 접히고, 「진행 과정」을 눌러 다시 펼친다. 실행 중이던 도구는 끝난 것으로 보인다.
+    await expect(chat.locator('.chat-msg[data-role="assistant"] .chat-prose')).toHaveText("장표를 만들었습니다.", { timeout: 15_000 });
+    await expect(pending).toHaveCount(0);
+    await expect(chat.locator(".chat-steps")).toHaveCount(0);
+    const after = chat.getByRole("button", { name: "진행 과정 · 도구 5회 · 중간 글 1개" });
+    await expect(after).toHaveAttribute("aria-expanded", "false");
+    await after.click();
+    await expect(list.locator(".chat-tool")).toHaveText(["Read", "Bash×2", "Grep실패", "Write"]);
+    await expect(list.getByRole("img", { name: "실행 중" })).toHaveCount(0);
+    await after.click();
+    await expect(chat.locator(".chat-steps")).toHaveCount(0);
+
+    // 기다리는 동안 펼쳐 두었으면, 다음 답을 기다릴 때도 펼쳐서 보인다.
+    await input.fill("한 장 더 만들어 주세요");
+    await input.press("Enter");
+    await expect(pending.getByRole("button", { name: /작업 중/ })).toHaveAttribute("aria-expanded", "true");
+    await expect(pending.getByRole("list", { name: "진행 과정" }).locator(".chat-tool")).toHaveCount(4);
+    await expect(chat.locator('.chat-msg[data-role="assistant"] .chat-prose')).toHaveCount(2, { timeout: 15_000 });
+    expect(errors).toEqual([]);
+  } finally {
+    bot.server.close();
+  }
+});
+
 test("채팅: 새 창으로 열면 채팅만 담은 별도 창이 뜨고, 보던 채팅을 이어서 주고받는다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -416,7 +577,7 @@ test("채팅: 새 창으로 열면 채팅만 담은 별도 창이 뜨고, 보던
     await expect(popped.locator('.chat-msg[data-role="assistant"] .chat-prose')).toHaveText(["답 1", "답 2"]);
     expect(bot.payloads[1]!.text).toContain("이어서 보냅니다");
     await popped.getByRole("button", { name: "첨부", exact: true }).click();
-    await expect(popup.locator(".chat-attach").getByRole("menuitem")).toHaveCount(3);
+    await expect(popup.locator(".chat-attach").getByRole("menuitem")).toHaveCount(6);
     await popup.keyboard.press("Escape");
     await expect(popup.locator(".chat-attach")).toHaveCount(0);
 
