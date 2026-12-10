@@ -3,7 +3,7 @@ import { and, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import {
   ALIASES, CHAIN_LIMIT, HOOK_SUMMARY, PROVIDERS, RelayError, WEB_END_REASON, brief, directoryText, flag, gitClue, identifier, invalid,
-  optionalText, pagination, sessionStatus, text, withModels,
+  optionalText, pagination, sessionStatus, summaryText, text, withModels,
   type ChainNode, type Filters, type GitClue, type RecordRequest, type Session, type SessionAction, type SessionChain, type SessionChainById,
   type SessionChanged, type SessionChildren, type SessionDeleted, type SessionDetail, type SessionEnded, type SessionLatest, type SessionList,
   type SessionPacket, type SessionResult, type SessionShown, type SessionStatus, type SessionUpdates,
@@ -69,7 +69,7 @@ export class SessionsService {
     const provider = identifier(input.provider, "provider");
     const agent = identifier(input.agent, "agent");
     const providerSessionId = text(input.sessionId, "session-id", 256);
-    const summary = text(input.summary, "summary", 4000, true);
+    const summary = summaryText(input.summary);
     const model = optionalText(input.model, "model", 200);
     const givenName = optionalText(input.sessionName, "session-name", 200);
     const status = sessionStatus(input.status);
@@ -138,7 +138,7 @@ export class SessionsService {
   }
 
   update(userId: string, target: ByProvider, summaryInput: unknown, change: Change = {}): Promise<SessionChanged> {
-    const summary = text(summaryInput, "summary", 4000, true);
+    const summary = summaryText(summaryInput);
     const sessionName = change.sessionName === undefined ? undefined : text(change.sessionName, "session-name", 200);
     const status = change.status === undefined ? undefined : sessionStatus(change.status);
     const git = gitClue(change.git);

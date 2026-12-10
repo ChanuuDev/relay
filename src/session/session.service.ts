@@ -6,7 +6,7 @@ import { SessionRepository } from "./session.repository";
 import { brief, WEB_END_REASON, type ChainNode,type Filters, type GitClue, type NewSession, type Session, type SessionAction, type SessionStatus } from "./session.types";
 
 // 훅 첫 기록 문구·제공자 별칭·모델 목록 규칙은 원격 서버도 같이 쓰므로 공용 코어에 있다.
-import { ALIASES, CHAIN_LIMIT, HOOK_SUMMARY, PROVIDERS, withModels } from "@relay/core";
+import { ALIASES, CHAIN_LIMIT, HOOK_SUMMARY, PROVIDERS, summaryText, withModels } from "@relay/core";
 export { ALIASES, CHAIN_LIMIT, HOOK_SUMMARY, PROVIDERS, withModels, type ProviderAlias } from "@relay/core";
 
 export type ClueReader = (cwd: string) => GitClue | null;
@@ -67,7 +67,7 @@ export class SessionService {
     const provider = identifier(input.provider, "provider");
     const agent = identifier(input.agent, "agent");
     const providerSessionId = text(input.sessionId, "session-id", 256);
-    const summary = text(input.summary, "summary", 4000, true);
+    const summary = summaryText(input.summary);
     const model = optionalText(input.model, "model", 200);
     const givenName = optionalText(input.sessionName, "session-name", 200);
     const status = sessionStatus(input.status);
@@ -150,7 +150,7 @@ export class SessionService {
 
   /** New context, and with it any new name or state the agent declares. What is not given stays as it was. */
   update(id: string, summaryInput: string, provider?: string, change: Change = {}) {
-    const summary = text(summaryInput, "summary", 4000, true);
+    const summary = summaryText(summaryInput);
     const sessionName = change.sessionName === undefined ? undefined : text(change.sessionName, "session-name", 200);
     const status = change.status === undefined ? undefined : sessionStatus(change.status);
     return this.write(() => {

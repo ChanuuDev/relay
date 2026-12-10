@@ -1,5 +1,5 @@
 import type { ChainNode, Session, SessionUpdate } from "../session/session.types";
-import { compactionLabel, gitLabel, projectName, statusLabel } from "../web/lib/format";
+import { compactionLabel, gitLabel, projectName, statusLabel, summaryLine, summaryLines } from "../web/lib/format";
 import { resumeCommand } from "../web/lib/resume-command";
 import { clip, dim, localTime, pad, paint, shortTime, terminalWidth, width, wrap } from "./terminal";
 
@@ -33,7 +33,7 @@ const COLUMNS: Column[] = [
   { title: "갱신", value: s => shortTime(s.updatedAt), drop: 2, color: () => "90" },
   // No end column: hosts are often closed without a SessionEnd hook, so it would read "in progress"
   // for nearly every row. The detail view still shows the end time when one was recorded.
-  { title: "요약", value: s => s.summary, flex: 20, drop: 1 },
+  { title: "요약", value: s => summaryLine(s.summary), flex: 20, drop: 1 },
 ];
 
 // Measure and clip plain text first; leave padding outside ANSI spans for trimEnd.
@@ -80,6 +80,12 @@ interface Detail {
 }
 
 const title = (s: Brief) => s.sessionName ?? "이름 없는 세션";
+/** A summary in its paragraphs and items; a wrapped item continues under its own text, not under the marker. */
+const summary = (text: string, space: number): string[] => summaryLines(text).flatMap(line => {
+  const lead = " ".repeat(line.indent);
+  const rows = wrap(line.text.slice(line.hang), Math.max(8, space - line.indent - line.hang));
+  return rows.length ? rows.map((row, index) => lead + (index ? " ".repeat(line.hang) : line.text.slice(0, line.hang)) + row) : [""];
+});
 const heading = (text: string, note?: string) => paint(text, "1;36") + (note ? `  ${dim(note)}` : "");
 
 /** Coloured pieces on one line, each cut to what is left of the budget so the line never overflows. */
@@ -100,7 +106,7 @@ function relation(linked: Brief, space: number): string[] {
   if (linked.provider) parts.push([linked.provider, providerColor({ provider: linked.provider })]);
   if (linked.providerSessionId) parts.push([linked.providerSessionId, "94"]);
   if (linked.status) parts.push([statusLabel(linked.status), STATUS_COLORS[linked.status] ?? ""]);
-  return [`    ${inline(parts, space - 4)}`, ...wrap(linked.summary ?? "", space - 6).filter(Boolean).map(text => `      ${text}`)];
+  return [`    ${inline(parts, space - 4)}`, ...summary(linked.summary ?? "", space - 6).map(text => `      ${text}`.trimEnd())];
 }
 
 /** The line of work from its first session to its last, each session under the one it took over from. */
@@ -112,7 +118,7 @@ function chain(items: ChainNode[], space: number, truncated = false): string[] {
     if (node.status) parts.push([statusLabel(node.status), STATUS_COLORS[node.status] ?? ""]);
     if (node.pinned) parts.push(["고정", "35"]);
     return [`${indent}${inline(parts, space - width(indent), " ")}`,
-      ...wrap(node.summary, Math.max(8, space - width(indent) - 4)).slice(0, 2).map(text => `${indent}  ${dim(text)}`)];
+      ...wrap(summaryLine(node.summary), Math.max(8, space - width(indent) - 4)).slice(0, 2).map(text => `${indent}  ${dim(text)}`)];
   });
   return truncated ? [...lines, dim(`  ${CHAIN_NOTE}`)] : lines;
 }
@@ -147,7 +153,7 @@ function detail(data: Detail, space: number): Line[] {
       ...(s.pinned ? [["·", "2"], ["고정", "35"]] as [string, string?][] : [])], space, " "),
     dim("-".repeat(space)),
     heading("최근 작업 요약"),
-    ...wrap(s.summary, space - 2).map(text => `  ${text}`),
+    ...summary(s.summary, space - 2).map(text => `  ${text}`.trimEnd()),
     dim("  작업을 이어가기 전, 실제 프로젝트 파일도 확인하세요."),
     "",
     heading("세션 정보"),
@@ -157,7 +163,7 @@ function detail(data: Detail, space: number): Line[] {
       heading(`기록 이력 (${data.updatesPage?.total ?? data.updates.length}건)`, "최신 기록부터"),
       ...data.updates.flatMap(update => [
         `  ${paint(`#${update.sequence}`, "36")} ${paint(localTime(update.createdAt), "90")}${update.status ? ` ${paint(statusLabel(update.status), STATUS_COLORS[update.status] ?? "")}` : ""}`,
-        ...wrap(update.summary, space - 6).map(text => `      ${text}`),
+        ...summary(update.summary, space - 6).map(text => `      ${text}`.trimEnd()),
       ]),
       ...(data.updates.length ? [] : [dim("  현재 페이지에 이력이 없습니다.")]),
     ] : []),

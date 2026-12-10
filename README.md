@@ -425,8 +425,16 @@ relay show $env:CODEX_THREAD_ID --provider openai --json
 
 ```powershell
 relay record --provider openai --agent codex --session-id $env:CODEX_THREAD_ID --session-name "로그인 수정" --summary "로그인 콜백 확인 중"
-relay update --session-id $env:CODEX_THREAD_ID --session-name "로그인 수정" --status handoff --summary "콜백 수정, 테스트 통과. 모바일 확인 필요"
+relay update --session-id $env:CODEX_THREAD_ID --session-name "로그인 수정" --status handoff --summary @'
+로그인 콜백의 상태 검증을 고쳤고 테스트가 통과했다. 모바일 확인만 남았다.
+
+- 변경: src/auth/callback.ts, tests/auth.test.ts
+- 검증: npm test 통과
+- 남은 일: 모바일 브라우저에서 리디렉션 확인
+'@
 ```
+
+요약은 **한두 문장 뒤 빈 줄, 그 뒤 `- 항목: 내용` 개조식**으로 씁니다. 화면과 터미널은 쓴 줄 그대로 문단과 목록으로 보여 주고, 항목 앞의 이름(`변경`·`검증`·`남은 일`)을 굵게 세웁니다. 목록 화면과 표에는 한 줄로 이어 붙여 보입니다. 여러 줄은 따옴표 안에서 줄을 바꾸거나 `--summary-file <파일>`(`-`는 표준 입력, UTF-8)로 넘깁니다. 한 줄로 길게 쓴 요약은 저장은 되지만 `참고:` 줄(`--json`은 `advice`)로 형식을 알려 주고, 그렇게 써 둔 옛 기록은 `라벨: 내용.` 문장을 찾아 목록으로 나눠 보여 줍니다.
 
 `--status`는 `working`(작업 중)·`blocked`(막힘)·`handoff`(인계 대기)·`done`(완료) 중 마지막 작업 상태입니다. 프로세스 실행 여부와는 별개입니다. **훅 자동 기록만 있고 `update`가 없는 세션은 종료 시 정리되므로**, 남길 작업은 첫 작업 단위가 끝나면 반드시 갱신합니다. `pin`으로 고정하면 종료 정리와 보관 기간 자동 삭제에서 제외됩니다.
 

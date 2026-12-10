@@ -2,7 +2,7 @@
 import { Command, CommanderError } from "commander";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { testRemoteConnection } from "@relay/core";
+import { summaryAdvice, testRemoteConnection } from "@relay/core";
 import { hostname } from "node:os";
 import { loadConfig, remoteUrl } from "./config";
 import { RemoteClient } from "./remote/client";
@@ -62,7 +62,7 @@ program.action((options, command: Command) => {
 const STATUS_HELP = "작업 상태: working | blocked | handoff | done";
 const shell = () => process.platform === "win32" ? "powershell" : "bash";
 
-async function run(command: Command, write: boolean, action: (service: SessionAccess, config: ReturnType<typeof loadConfig>) => unknown) {
+async function run(command: Command, write: boolean, action: (service: SessionAccess, config: ReturnType<typeof loadConfig>) => unknown, notes: string[] = []) {
   const options = command.optsWithGlobals();
   const config = loadConfig(options.dataDir);
   const db = config.mode === "remote" ? null : openDatabase(config, !write);
@@ -82,7 +82,9 @@ async function run(command: Command, write: boolean, action: (service: SessionAc
       }
       throw error;
     }
-    if (options.json) return void process.stdout.write(JSON.stringify(result) + "\n");
+    // Notes on the shape of a summary ride with the result: a field in JSON, a line on stderr otherwise.
+    if (options.json) return void process.stdout.write(JSON.stringify(notes.length ? { ...result as object, advice: notes } : result) + "\n");
+    process.stderr.write(notes.map(note => `참고: ${note}\n`).join(""));
     if ((result as { queued?: boolean }).queued) return void process.stdout.write("원격 전송 대기 중\n");
     const space = terminalWidth();
     const lines = render(result, space);
@@ -103,11 +105,27 @@ function inspect(service: SessionService, session: Session): unknown {
   try { return service.inspect(session.id); } catch { return { session }; }
 }
 
+const SUMMARY_HELP = "한두 문장 뒤 빈 줄, 그 뒤 '- 항목: 내용' 개조식 (1~4000자)";
+const SUMMARY_FILE_HELP = "요약을 UTF-8 파일에서 읽음 (-는 표준 입력). 여러 줄 요약을 셸 인용 없이 넘길 때";
+
+/** The summary a write command was given: the option itself, or a UTF-8 file (`-` reads standard input). */
+function givenSummary(o: { summary?: string; summaryFile?: string }): string {
+  if ((o.summary === undefined) === (o.summaryFile === undefined)) invalid("--summary <text> 와 --summary-file <파일> 중 하나만 지정하세요.");
+  if (o.summary !== undefined) return o.summary;
+  let bytes: Uint8Array;
+  try { bytes = readFileSync(o.summaryFile === "-" ? 0 : o.summaryFile!); }
+  catch { return invalid(`--summary-file: 읽을 수 없습니다: ${o.summaryFile}`); }
+  // A shell that pipes in its own code page would store broken text, so anything but UTF-8 is refused.
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch { return invalid("--summary-file: UTF-8 텍스트가 아닙니다. UTF-8로 저장하거나 --summary 인자로 넘기세요."); }
+}
+
 function creation(command: Command) {
   return command.requiredOption("--provider <provider>", "제공자 회사 식별자: openai/anthropic/xai/cursor/google 등")
     .requiredOption("--agent <agent>", "도구 식별자: codex/claude-code/grok/cursor-agent/antigravity 등")
     .requiredOption("--session-id <id>", "새 세션의 실제 Agent Session ID")
-    .requiredOption("--summary <text>", "첫 기록 요약 (1~4000자)")
+    .option("--summary <text>", `첫 기록 요약. ${SUMMARY_HELP}`)
+    .option("--summary-file <path>", SUMMARY_FILE_HELP)
     .option("--session-name <name>", "세션 이름 (최대 200자)")
     .option("--model <model>", "모델 (미지정 시 null)")
     .option("--status <status>", STATUS_HELP)
@@ -115,17 +133,28 @@ function creation(command: Command) {
 }
 
 creation(program.command("record").description("세션 정보 첫 기록"))
-  .action((options: NewSession, command: Command) => run(command, true, s => s.record(options)));
+  .action((options: NewSession & { summaryFile?: string }, command: Command) => {
+    const summary = givenSummary(options);
+    return run(command, true, s => s.record({ ...options, summary }), summaryAdvice(summary));
+  });
 creation(program.command("continue <session-id>").description("이전 세션 기록에 새 세션 연결"))
   .option("--parent-provider <provider>", "부모 세션의 제공자")
-  .action((id: string, options: NewSession & { parentProvider?: string }, command: Command) => run(command, true, s => s.record(options, id, options.parentProvider)));
+  .action((id: string, options: NewSession & { parentProvider?: string; summaryFile?: string }, command: Command) => {
+    const summary = givenSummary(options);
+    return run(command, true, s => s.record({ ...options, summary }, id, options.parentProvider), summaryAdvice(summary));
+  });
 
 program.command("update").description("진행 요약과 이력 추가. 이름과 작업 상태는 준 것만 바뀐다")
-  .requiredOption("--session-id <id>", "Agent Session ID").requiredOption("--summary <text>", "진행 요약")
+  .requiredOption("--session-id <id>", "Agent Session ID")
+  .option("--summary <text>", `진행 요약. ${SUMMARY_HELP}`)
+  .option("--summary-file <path>", SUMMARY_FILE_HELP)
   .option("--provider <provider>", "제공자 (ID 충돌 시 필수)")
   .option("--session-name <name>", "세션 이름 변경 (최대 200자)")
   .option("--status <status>", STATUS_HELP)
-  .action((o, c: Command) => run(c, true, s => s.update(o.sessionId, o.summary, o.provider, { sessionName: o.sessionName, status: o.status })));
+  .action((o, c: Command) => {
+    const summary = givenSummary(o);
+    return run(c, true, s => s.update(o.sessionId, summary, o.provider, { sessionName: o.sessionName, status: o.status }), summaryAdvice(summary));
+  });
 program.command("show <session-id>").description("Agent Session ID로 세션 상세 조회 (Relay 내부 ID 아님)")
   .option("--provider <provider>", "제공자 (ID 충돌 시 필수)").option("--history", "진행 이력 포함")
   .option("--limit <number>", "이력 페이지 크기 (1~100, 기본 50)").option("--offset <number>", "이력 offset (기본 0)")

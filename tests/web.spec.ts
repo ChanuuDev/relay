@@ -208,6 +208,33 @@ test("partial section failure keeps detail; missing ID and invalid input are not
   await expect(page.getByText("저장된 세션이 없습니다.", { exact: false })).toHaveCount(0);
 });
 
+test("a summary shows its paragraph and labelled items; an old one-line record is split the same way", async ({ page }) => {
+  const shaped = "로그인 콜백의 상태 검증을 고쳤고 테스트가 통과했다.\n\n- 변경: src/auth/callback.ts\n- 검증: npm test 통과\n  - 데스크톱 브라우저 확인\n- 남은 일: 모바일 확인";
+  const oneLine = "완료(1차): 로그인 콜백과 세션 쿠키를 고치고 화면 문구를 다듬었다. 검증: 단위 테스트 12건 통과, 빌드 12.5초. 배포: 스테이징 반영(백업 app.bak-1.tgz). 남은 일: 모바일 확인.";
+  const s = record("shaped", "요약 꼴 검사", "openai", "codex", oneLine);
+  cli(["update", "--session-id", "shaped", "--summary", shaped]);
+  await ready(page);
+  // 목록의 한 줄에는 문단과 항목이 이어 붙는다.
+  await expect(page.locator("#list-content .row-summary").first()).toHaveText("로그인 콜백의 상태 검증을 고쳤고 테스트가 통과했다. · 변경: src/auth/callback.ts · 검증: npm test 통과 · 데스크톱 브라우저 확인 · 남은 일: 모바일 확인");
+  await page.goto(`${env.url}/sessions/${s.session.id}`);
+  const summary = page.locator(".summary");
+  await expect(summary.locator("> p")).toHaveText("로그인 콜백의 상태 검증을 고쳤고 테스트가 통과했다.");
+  await expect(summary.locator("li")).toHaveText(["변경: src/auth/callback.ts", "검증: npm test 통과", "데스크톱 브라우저 확인", "남은 일: 모바일 확인"]);
+  await expect(summary.locator("li > strong")).toHaveText(["변경:", "검증:", "남은 일:"]);
+  await expect(summary.locator("li[data-depth]")).toHaveText("데스크톱 브라우저 확인");
+  // 항목은 문단 아래에 떨어져 놓이고, 안쪽 항목은 들여 쓴다.
+  const top = async (selector: string) => (await summary.locator(selector).first().boundingBox())!;
+  expect((await top("li")).y).toBeGreaterThan((await top("> p")).y + (await top("> p")).height);
+  expect((await top("li[data-depth]")).x).toBeGreaterThan((await top("li")).x);
+  await page.getByRole("tab", { name: /기록 이력/ }).click();
+  const entries = page.locator("#updates-content [data-testid=history-entry]");
+  await expect(entries).toHaveCount(2);
+  await expect(entries.nth(1).locator(".summary-text li > strong")).toHaveText(["완료(1차):", "검증:", "배포:", "남은 일:"]);
+  await expect(entries.nth(1).locator(".summary-text li").nth(1)).toHaveText("검증: 단위 테스트 12건 통과, 빌드 12.5초.");
+  // 이력의 줄 표시는 기록 항목에만 붙고, 요약 속 항목에는 붙지 않는다.
+  expect(await entries.nth(1).locator(".summary-text li").first().evaluate(node => getComputedStyle(node).borderLeftWidth)).toBe("0px");
+});
+
 test("narrow layout keeps full detail readable without page overflow", async ({ page }) => {
   const s = record("mobile", "좁은 화면 확인", "openai", "codex", "긴 한국어 요약 ".repeat(80));
   await page.setViewportSize({ width: 390, height: 844 });

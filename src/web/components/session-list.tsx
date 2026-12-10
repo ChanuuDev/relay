@@ -11,7 +11,7 @@ import { ConnectionError, type ListData, type QueryResult } from "../lib/queries
 import { launchServer } from "../lib/launch";
 import { growAccent, pulse, staggerIn } from "../lib/motion";
 import { navigate, sessionUrl, useUI } from "../lib/store";
-import { endLabel, projectName, relativeTime, timestamp } from "../lib/format";
+import { endLabel, projectName, relativeTime, summaryLine, timestamp } from "../lib/format";
 import { cn } from "../lib/utils";
 import { sessionContext } from "../lib/session-context";
 
@@ -100,7 +100,7 @@ export function SessionList({ list, selectedId, activeFilters, storeDirectory, c
             <ProviderAvatar provider={session.provider} agent={session.agent} />
             <div className="row-main">
               <div className="session-title-line"><SessionLink session={session} /><PinMark pinned={session.pinned} /><StatusBadge status={session.status} /><StaleBadge session={session} />{session.endedAt && <Badge variant="outline" className="ended-badge" title={`세션 종료 ${endLabel(session)}`}>종료</Badge>}</div>
-              <p className="row-summary">{session.summary}</p>
+              <p className="row-summary">{summaryLine(session.summary)}</p>
               <div className="compact-meta"><span>{session.agent}</span><span>·</span><span>{projectName(session.workingDirectory)}</span><span>·</span><span>{relativeTime(session.updatedAt)}</span></div>
             </div>
             <div className="source-column"><strong>{session.agent}</strong><span title={session.model ?? undefined}>{session.model ?? session.provider}</span><span className="project-label" title={session.workingDirectory}><Folder />{projectName(session.workingDirectory)}</span></div>

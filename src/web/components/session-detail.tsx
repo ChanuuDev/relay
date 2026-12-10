@@ -5,7 +5,7 @@ import type { ChainNode, Session } from "../../session/session.types";
 import type { BriefSession, ChainData, DetailData, HistoryData, ListData, QueryResult } from "../lib/queries";
 import { listLocation } from "../lib/store";
 import { useUI, type DetailTab } from "../lib/store";
-import { compactionLabel, endLabel, gitLabel, isStale, projectName, STALE_HOURS, statusLabel, timestamp } from "../lib/format";
+import { compactionLabel, endLabel, gitLabel, isStale, projectName, STALE_HOURS, statusLabel, summaryLine, timestamp } from "../lib/format";
 import { captureMove, enter, playMove, pulse, staggerIn } from "../lib/motion";
 import { handoffMarkdown } from "../lib/handoff";
 import { resumeCommand } from "../lib/resume-command";
@@ -18,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { Separator } from "./ui/separator";
 import { FlipList } from "./transitions";
 import { CopyButton, ErrorNotice, Loading, NavLink, Pager, SessionLink } from "./session-common";
+import { SummaryText } from "./summary-text";
 
 const ACTIVE_TRIGGER = '[data-slot="tabs-trigger"][data-state="active"]';
 const ACTIVE_CONTENT = '[data-slot="tabs-content"][data-state="active"]';
@@ -124,11 +125,11 @@ export function SessionDetail({ detail, updates, children, chain, storeDirectory
         <TabsList className="detail-tabs"><span className="tabs-thumb" aria-hidden="true" />
           <TabsTrigger value="overview">개요</TabsTrigger><TabsTrigger value="history">기록 이력 <span>{updates.data?.page.total ?? "—"}</span></TabsTrigger>
           <TabsTrigger value="connections">세션 연결 <span>{children.data ? children.data.page.total + (detail.data?.parentSession ? 1 : 0) : "—"}</span></TabsTrigger></TabsList>
-        <TabsContent value="overview"><div className="detail-section"><h3>최근 작업 요약</h3><div className="summary" ref={summaryRef}>{s.summary}</div>
+        <TabsContent value="overview"><div className="detail-section"><h3>최근 작업 요약</h3><div className="summary summary-text" ref={summaryRef}><SummaryText text={s.summary} /></div>
           <p className="hint">작업을 이어가기 전, 실제 프로젝트 파일도 확인하세요.</p></div><Separator /><SessionMetadata session={s} copy={copy} resume={resume} /></TabsContent>
         <TabsContent value="history"><div className="detail-section"><div className="section-title"><h3>기록 이력</h3><span className="muted">최신 기록부터</span></div>
           <ErrorNotice id="updates-error" error={updates.error} /><div id="updates-content">{updates.isPending ? <Loading /> : updates.data ? <>
-            <FlipList className="timeline" items={updates.data.items} listKey={String(updates.data.page.offset)}>{updates.data.items.map((update) => <li key={update.id} data-flip-id={update.id} data-testid="history-entry"><span className="timeline-dot" /><div className="timeline-meta"><span>#{update.sequence}</span><StatusBadge status={update.status} /><time title={update.createdAt}>{timestamp(update.createdAt)}</time></div><p>{update.summary}</p></li>)}</FlipList>
+            <FlipList className="timeline" items={updates.data.items} listKey={String(updates.data.page.offset)}>{updates.data.items.map((update) => <li key={update.id} data-flip-id={update.id} data-testid="history-entry"><span className="timeline-dot" /><div className="timeline-meta"><span>#{update.sequence}</span><StatusBadge status={update.status} /><time title={update.createdAt}>{timestamp(update.createdAt)}</time></div><div className="summary-text"><SummaryText text={update.summary} /></div></li>)}</FlipList>
             {!updates.data.items.length && <p className="muted">현재 페이지에 이력이 없습니다.</p>}<Pager page={updates.data.page} queryKey="historyOffset" /></> : null}</div></div></TabsContent>
         <TabsContent value="connections"><div className="detail-section"><h3><GitBranch />작업의 연결</h3><p className="hint">이전 맥락에서 다음 작업까지, 세션의 흐름을 확인하세요.</p>
           <div className="relation-section"><span className="eyebrow">세션 흐름</span><ErrorNotice id="chain-error" error={chain.error} /><div id="chain-content">{chain.isPending ? <Loading /> : chain.data ? <Chain items={chain.data.items} truncated={chain.data.truncated} /> : null}</div></div>
@@ -152,13 +153,13 @@ function Chain({ items, truncated }: { items: ChainNode[]; truncated: boolean })
       <div className="chain-head">{node.current ? <strong>{node.sessionName ?? "이름 없는 세션"}</strong> : <SessionLink session={node} />}
         <span className="muted">{node.agent}</span><PinMark pinned={node.pinned} /><StatusBadge status={node.status} />{node.current && <span className="chain-here">현재</span>}
         <time title={node.updatedAt}>{timestamp(node.updatedAt)}</time></div>
-      <p>{node.summary}</p></li>)}</ol>
+      <p>{summaryLine(node.summary)}</p></li>)}</ol>
     {truncated && <p className="muted">흐름이 길어 일부만 표시합니다.</p>}
   </>;
 }
 
 function Relation({ session }: { session: BriefSession }) {
-  return <div className="relation"><div className="relation-heading"><SessionLink session={session} /><ArrowUpRight /></div><div className="flex items-center gap-2"><span className="muted">{session.provider}{session.agent ? ` / ${session.agent}` : ""}</span><StatusBadge status={session.status ?? null} /></div><p>{session.summary}</p></div>;
+  return <div className="relation"><div className="relation-heading"><SessionLink session={session} /><ArrowUpRight /></div><div className="flex items-center gap-2"><span className="muted">{session.provider}{session.agent ? ` / ${session.agent}` : ""}</span><StatusBadge status={session.status ?? null} /></div><div className="summary-text"><SummaryText text={session.summary} /></div></div>;
 }
 
 function SessionMetadata({ session: s, copy, resume }: { session: Session; copy: (value: string) => void; resume: string | null }) {

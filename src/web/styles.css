@@ -480,7 +480,19 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 .detail-section { padding: 24px; }
 .detail-section h3 { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; font-size: var(--fs-13); font-weight: 600; }
 .detail-section h3 svg { width: 14px; height: 14px; }
-.summary { padding: 16px; background: var(--muted); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-14); line-height: 1.8; text-wrap: pretty; }
+.summary { padding: 16px; background: var(--muted); border-radius: 8px; font-size: var(--fs-14); line-height: 1.8; }
+/* A summary in its paragraphs and lists. Lines an agent broke stay broken; a label that opens an item stands out. */
+.summary-text { overflow-wrap: anywhere; text-wrap: pretty; }
+.summary-text > * + * { margin-top: .7em; }
+.summary-text > p { white-space: pre-line; }
+.summary-text > ul, .summary-text > ol { list-style: none; padding: 0; display: grid; gap: .25em; }
+.summary-text > ol { counter-reset: summary-item; }
+.summary-text li { position: relative; padding-left: 1.15em; }
+.summary-text li[data-depth] { margin-left: 1.15em; }
+.summary-text ul > li::before { content: ""; position: absolute; left: .3em; top: calc(.9em - 2px); width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .4; }
+.summary-text ol > li { padding-left: 1.6em; counter-increment: summary-item; }
+.summary-text ol > li::before { content: counter(summary-item) "."; position: absolute; left: 0; font-variant-numeric: tabular-nums; opacity: .55; }
+.summary-text li > strong { font-weight: 600; color: var(--foreground); }
 .hint { font-size: var(--fs-11); color: var(--muted-foreground); line-height: 1.7; margin-top: 12px; text-wrap: pretty; }
 .muted { font-size: var(--fs-11); color: var(--muted-foreground); }
 .eyebrow { font-size: var(--fs-10); letter-spacing: .06em; color: var(--muted-foreground); }
@@ -505,13 +517,13 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 .technical-details dd { font-size: var(--fs-11); line-height: var(--lh-16); font-family: var(--font-mono); overflow-wrap: anywhere; margin-top: 4px; }
 .section-title { display: flex; align-items: baseline; justify-content: space-between; }
 .timeline { padding-left: 8px; list-style: none; }
-.timeline li { position: relative; padding: 0 0 24px 20px; border-left: 1px solid var(--border); }
-.timeline li:last-child { border-left-color: transparent; padding-bottom: 0; }
+.timeline > li { position: relative; padding: 0 0 24px 20px; border-left: 1px solid var(--border); }
+.timeline > li:last-child { border-left-color: transparent; padding-bottom: 0; }
 .timeline-dot { position: absolute; left: -4px; top: calc(var(--lh-16) / 2 - 3px); width: 7px; height: 7px; border-radius: 50%; background: var(--input); outline: 4px solid var(--background); }
-.timeline li:first-child .timeline-dot { background: var(--primary); }
+.timeline > li:first-child .timeline-dot { background: var(--primary); }
 .timeline-meta { display: flex; align-items: center; gap: 8px; font-size: var(--fs-10); line-height: var(--lh-16); color: var(--muted-foreground); }
 .timeline-meta time { margin-left: auto; }
-.timeline li > p { margin-top: 8px; font-size: var(--fs-12); line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; text-wrap: pretty; }
+.timeline > li > .summary-text { margin-top: 8px; font-size: var(--fs-12); line-height: 1.8; }
 .detail-section .pager { height: auto; padding: 12px 0 0; border-top: 0; }
 .relation-section { margin-top: 24px; }
 .relation-section > .muted { margin-top: 8px; }
@@ -519,7 +531,9 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 .relation { padding: 12px; border: 1px solid var(--border); border-radius: 8px; margin-top: 8px; }
 .relation-heading { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
 .relation-heading svg { width: 12px; height: 12px; color: var(--muted-foreground); }
-.relation p { margin-top: 8px; font-size: var(--fs-11); line-height: 1.7; color: var(--muted-foreground); overflow-wrap: anywhere; white-space: pre-wrap; }
+.relation > .summary-text { margin-top: 8px; font-size: var(--fs-11); line-height: 1.7; color: var(--muted-foreground); }
+.relation > .summary-text li > strong { color: inherit; }
+.relation > .summary-text ul > li::before { top: calc(.85em - 2px); }
 .current-session { display: flex; align-items: center; gap: 12px; padding: 16px; margin-top: 24px; background: var(--muted); border-radius: 8px; }
 .current-session svg { width: 18px; height: 18px; color: var(--primary); }
 .current-session strong { display: block; font-size: var(--fs-12); line-height: var(--lh-16); overflow-wrap: anywhere; }
