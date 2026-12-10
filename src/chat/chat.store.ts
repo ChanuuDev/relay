@@ -1,0 +1,185 @@
+import type { Database } from "bun:sqlite";
+import {
+  chatPreviewOf,
+  type ChatActivity, type ChatAttachment, type ChatMessage, type ChatMessageState, type ChatRole, type ChatThread, type ChatThreadState,
+} from "@relay/core";
+import { RelayError, storageError } from "../errors";
+
+type ThreadRow = {
+  id: string; adapter_id: string; target_id: string; target_name: string; agent: string | null; title: string;
+  state: ChatThreadState; preview: string; external_ref_json: string | null; error: string | null; message_count: number;
+  created_at: number; updated_at: number; last_message_at: number;
+};
+
+type MessageRow = {
+  id: string; thread_id: string; seq: number; role: ChatRole; state: ChatMessageState; text: string;
+  attachments_json: string; activity_json: string | null; error: string | null; created_at: number; updated_at: number;
+};
+
+const safeJson = <T,>(raw: string | null | undefined, fallback: T): T => {
+  if (!raw) return fallback;
+  try { return JSON.parse(raw) as T; } catch { return fallback; }
+};
+
+const toThread = (row: ThreadRow): ChatThread => ({
+  id: row.id, adapterId: row.adapter_id, targetId: row.target_id, targetName: row.target_name, agent: row.agent, title: row.title,
+  state: row.state, preview: row.preview, externalRef: safeJson<Record<string, unknown> | null>(row.external_ref_json, null),
+  error: row.error, messageCount: row.message_count, createdAt: row.created_at, updatedAt: row.updated_at, lastMessageAt: row.last_message_at,
+});
+
+const toMessage = (row: MessageRow): ChatMessage => ({
+  id: row.id, threadId: row.thread_id, seq: row.seq, role: row.role, state: row.state, text: row.text,
+  attachments: safeJson<ChatAttachment[]>(row.attachments_json, []), activity: safeJson<ChatActivity | null>(row.activity_json, null),
+  error: row.error, createdAt: row.created_at, updatedAt: row.updated_at,
+});
+
+export type NewChatThread = { adapterId: string; targetId: string; targetName: string; agent?: string | null; title: string };
+export type NewChatMessage = {
+  role: ChatRole; state: ChatMessageState; text: string;
+  attachments?: ChatAttachment[]; activity?: ChatActivity | null; error?: string | null;
+};
+export type ChatThreadPatch = { title?: string; state?: ChatThreadState; externalRef?: Record<string, unknown> | null; error?: string | null };
+export type ChatMessagePatch = { state?: ChatMessageState; text?: string; activity?: ChatActivity | null; error?: string | null };
+
+/** Relay Chat 저장소. 채팅과 그 안의 말을 이 PC의 SQLite에 둔다. 쓰기마다 저장 번호(revision)를 올려 화면이 바뀐 것만 다시 읽게 한다. */
+export class ChatStore {
+  constructor(private readonly db: Database, private readonly now: () => number = Date.now) {}
+
+  private guard<T>(run: () => T): T {
+    try { return run(); } catch (error) { if (error instanceof RelayError) throw error; throw storageError(error); }
+  }
+
+  private bump() {
+    this.db.query("UPDATE chat_meta SET value = value + 1 WHERE key = 'revision'").run();
+  }
+
+  revision(): number {
+    return this.guard(() => (this.db.query("SELECT value FROM chat_meta WHERE key = 'revision'").get() as { value: number } | null)?.value ?? 0);
+  }
+
+  threads(): ChatThread[] {
+    return this.guard(() => (this.db.query("SELECT * FROM chat_threads ORDER BY last_message_at DESC, id DESC").all() as ThreadRow[]).map(toThread));
+  }
+
+  thread(id: string): ChatThread | null {
+    return this.guard(() => {
+      const row = this.db.query("SELECT * FROM chat_threads WHERE id = ?").get(id) as ThreadRow | null;
+      return row ? toThread(row) : null;
+    });
+  }
+
+  /** 있어야 하는 채팅. 없으면 404다. */
+  need(id: string): ChatThread {
+    const found = this.thread(id);
+    if (!found) throw new RelayError("NOT_FOUND", `채팅을 찾을 수 없습니다: ${id}`, 3, 404);
+    return found;
+  }
+
+  messages(threadId: string): ChatMessage[] {
+    return this.guard(() => (this.db.query("SELECT * FROM chat_messages WHERE thread_id = ? ORDER BY seq").all(threadId) as MessageRow[]).map(toMessage));
+  }
+
+  message(id: string): ChatMessage | null {
+    return this.guard(() => {
+      const row = this.db.query("SELECT * FROM chat_messages WHERE id = ?").get(id) as MessageRow | null;
+      return row ? toMessage(row) : null;
+    });
+  }
+
+  /** 답을 기다리는 중인 봇의 말(채팅마다 많아야 하나). */
+  pending(threadId: string): ChatMessage | null {
+    return this.guard(() => {
+      const row = this.db.query("SELECT * FROM chat_messages WHERE thread_id = ? AND role = 'assistant' AND state = 'working' ORDER BY seq DESC LIMIT 1").get(threadId) as MessageRow | null;
+      return row ? toMessage(row) : null;
+    });
+  }
+
+  createThread(input: NewChatThread): ChatThread {
+    return this.guard(() => this.db.transaction(() => {
+      const at = this.now();
+      const id = `cht_${crypto.randomUUID()}`;
+      this.db.query(`INSERT INTO chat_threads (id, adapter_id, target_id, target_name, agent, title, state, preview, message_count, created_at, updated_at, last_message_at)
+        VALUES (?, ?, ?, ?, ?, ?, 'idle', '', 0, ?, ?, ?)`).run(id, input.adapterId, input.targetId, input.targetName, input.agent ?? null, input.title, at, at, at);
+      this.bump();
+      return this.need(id);
+    }).immediate());
+  }
+
+  /** 말 하나를 차례 끝에 더하고, 채팅의 미리 보기·마지막 시각·말 수를 맞춘다. */
+  addMessage(threadId: string, input: NewChatMessage): ChatMessage {
+    return this.guard(() => this.db.transaction(() => {
+      this.need(threadId);
+      const at = this.now();
+      const id = `msg_${crypto.randomUUID()}`;
+      const seq = ((this.db.query("SELECT max(seq) AS seq FROM chat_messages WHERE thread_id = ?").get(threadId) as { seq: number | null }).seq ?? 0) + 1;
+      const attachments = input.attachments ?? [];
+      this.db.query(`INSERT INTO chat_messages (id, thread_id, seq, role, state, text, attachments_json, activity_json, error, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, threadId, seq, input.role, input.state, input.text, JSON.stringify(attachments),
+        input.activity ? JSON.stringify(input.activity) : null, input.error ?? null, at, at);
+      const preview = chatPreviewOf(input.text, attachments);
+      this.db.query(`UPDATE chat_threads SET message_count = message_count + 1, last_message_at = ?, updated_at = ?,
+        preview = CASE WHEN ? <> '' THEN ? ELSE preview END WHERE id = ?`).run(at, at, preview, preview, threadId);
+      this.bump();
+      return toMessage(this.db.query("SELECT * FROM chat_messages WHERE id = ?").get(id) as MessageRow);
+    }).immediate());
+  }
+
+  updateMessage(id: string, patch: ChatMessagePatch): ChatMessage {
+    return this.guard(() => this.db.transaction(() => {
+      const current = this.db.query("SELECT * FROM chat_messages WHERE id = ?").get(id) as MessageRow | null;
+      if (!current) throw new RelayError("NOT_FOUND", `메시지를 찾을 수 없습니다: ${id}`, 3, 404);
+      const next = {
+        state: patch.state ?? current.state,
+        text: patch.text ?? current.text,
+        activity: patch.activity === undefined ? current.activity_json : patch.activity ? JSON.stringify(patch.activity) : null,
+        error: patch.error === undefined ? current.error : patch.error,
+      };
+      // 바뀐 것이 없으면 저장 번호를 올리지 않는다(기다리는 동안의 확인이 화면을 다시 그리게 하지 않는다).
+      if (next.state === current.state && next.text === current.text && next.activity === current.activity_json && next.error === current.error) return toMessage(current);
+      const at = this.now();
+      this.db.query("UPDATE chat_messages SET state = ?, text = ?, activity_json = ?, error = ?, updated_at = ? WHERE id = ?").run(next.state, next.text, next.activity, next.error, at, id);
+      if (next.text !== current.text && next.text.trim()) {
+        const preview = chatPreviewOf(next.text, safeJson<ChatAttachment[]>(current.attachments_json, []));
+        this.db.query("UPDATE chat_threads SET preview = ?, updated_at = ?, last_message_at = ? WHERE id = ?").run(preview, at, at, current.thread_id);
+      }
+      this.bump();
+      return toMessage(this.db.query("SELECT * FROM chat_messages WHERE id = ?").get(id) as MessageRow);
+    }).immediate());
+  }
+
+  updateThread(id: string, patch: ChatThreadPatch): ChatThread {
+    return this.guard(() => this.db.transaction(() => {
+      const current = this.db.query("SELECT * FROM chat_threads WHERE id = ?").get(id) as ThreadRow | null;
+      if (!current) throw new RelayError("NOT_FOUND", `채팅을 찾을 수 없습니다: ${id}`, 3, 404);
+      const next = {
+        title: patch.title ?? current.title,
+        state: patch.state ?? current.state,
+        ref: patch.externalRef === undefined ? current.external_ref_json : patch.externalRef ? JSON.stringify(patch.externalRef) : null,
+        error: patch.error === undefined ? current.error : patch.error,
+      };
+      if (next.title === current.title && next.state === current.state && next.ref === current.external_ref_json && next.error === current.error) return toThread(current);
+      this.db.query("UPDATE chat_threads SET title = ?, state = ?, external_ref_json = ?, error = ?, updated_at = ? WHERE id = ?").run(next.title, next.state, next.ref, next.error, this.now(), id);
+      this.bump();
+      return this.need(id);
+    }).immediate());
+  }
+
+  /** 채팅과 그 말을 지운다. 그 채팅의 말에 붙어 있던 첨부를 돌려준다(올린 파일을 치우는 데 쓴다). */
+  deleteThread(id: string): { deleted: boolean; attachments: ChatAttachment[] } {
+    return this.guard(() => this.db.transaction(() => {
+      const rows = this.db.query("SELECT attachments_json FROM chat_messages WHERE thread_id = ?").all(id) as Array<{ attachments_json: string }>;
+      const attachments = rows.flatMap((row) => safeJson<ChatAttachment[]>(row.attachments_json, []));
+      const deleted = this.db.query("DELETE FROM chat_threads WHERE id = ?").run(id).changes > 0;
+      if (deleted) this.bump();
+      return { deleted, attachments };
+    }).immediate());
+  }
+
+  /** 다른 채팅의 말이 이 경로의 첨부를 아직 쓰고 있는가. */
+  pathInUse(filePath: string): boolean {
+    return this.guard(() => {
+      const rows = this.db.query("SELECT attachments_json FROM chat_messages WHERE attachments_json LIKE '%\"path\"%'").all() as Array<{ attachments_json: string }>;
+      return rows.some((row) => safeJson<ChatAttachment[]>(row.attachments_json, []).some((item) => item.path === filePath));
+    });
+  }
+}

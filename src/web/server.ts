@@ -8,11 +8,15 @@ import { SessionRepository } from "../session/session.repository";
 import { SessionService } from "../session/session.service";
 import { exportFileName, MAX_FILE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_BYTES, NOTE_FILES_PATH, NOTE_IMAGES_PATH, NoteStore, noteFileInfo, parseBatch, parseExport, parseExportImages, parseFileUpload, parseImageUpload } from "../notes/notes.store";
 import { createHash } from "node:crypto";
-import { INDEX_API, MAX_INDEX_BODY_BYTES, serveIndex, type SemanticIndex } from "@relay/core";
+import path from "node:path";
+import { INDEX_API, MAX_CHAT_UPLOAD_BODY, MAX_INDEX_BODY_BYTES, serveIndex, type SemanticIndex } from "@relay/core";
 import { EmbedderHost, RemoteIndex, loadEmbedding, localIndex, startIndexWorker } from "../notes/embed";
 import { BlueprintStore } from "../blueprint/blueprint.store";
 import { BLUEPRINT_API, serveBlueprintLocal } from "../blueprint/blueprint-api";
 import { BotRegistry } from "../bots/registry";
+import { CHAT_API, CHAT_UPLOADS_PATH, serveChat } from "../chat/chat-api";
+import { ChatService } from "../chat/chat.service";
+import { ChatStore } from "../chat/chat.store";
 import { OrcaBotAdapter } from "../bots/orca.adapter";
 import { WebhookBotAdapter } from "../bots/webhook.adapter";
 import { startBotDispatcher } from "../bots/dispatcher";
@@ -76,10 +80,12 @@ export interface Features {
   index?: { engine: () => SemanticIndex; host?: EmbedderHost };
   /** 블루프린트 설계도 저장소와 다중 봇 레지스트리(/api/v1/blueprints*, /api/v1/bots*, /api/v1/deliveries*). */
   blueprints?: { store: BlueprintStore; registry: BotRegistry };
+  /** Relay Chat: 봇과 주고받는 채팅(/api/v1/chats*). 봇이 있는 이 PC에서 처리하므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
+  chat?: ChatService;
 }
 
 /** 세션 조회는 service(읽기 전용 연결)로 한다. 쓰기는 features에 준 저장소로만 하며 모두 같은 출처 JSON만 받는다. */
-export function handler(service: SessionService, config: Config, { notes, files, writer, calculator, planner, index, blueprints }: Features = {}) {
+export function handler(service: SessionService, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat }: Features = {}) {
   // 보안 헤더에 이 프로세스의 ID를 더한다. `relay web --close`가 이 값으로 종료할 서버를 찾는다.
   const pid = { [PID_HEADER]: String(process.pid) };
   const headers = { ...securityHeaders(config.webPort), ...pid };
@@ -359,10 +365,35 @@ export function handler(service: SessionService, config: Config, { notes, files,
       return Response.json(result.body, { status: result.status, headers: { ...headers, ...(result.etag ? { ETag: result.etag } : {}) } });
     } catch (error) { return failed(error, "GET, POST"); }
   };
+  /** 채팅 API. 쓰기는 메모 저장과 같은 검사(같은 출처 JSON)를 거친다. 올린 파일 보기는 화면이 그림으로 넣어 읽는다. */
+  const serveChats = async (request: Request, url: URL) => {
+    try {
+      if (!chat) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+      if (request.method !== "GET" && request.method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "GET 조회와 POST만 허용합니다.", 2, 405);
+      let body: unknown;
+      if (request.method === "POST") { checkWrite(request, config.webPort, url.pathname === CHAT_UPLOADS_PATH ? MAX_CHAT_UPLOAD_BODY : undefined); body = await readBody(request); }
+      else {
+        checkRequest(request, config.webPort);
+        const site = request.headers.get("sec-fetch-site");
+        if (site !== null && site !== "same-origin" && site !== "none") throw new RelayError("FORBIDDEN", "이 화면에서 보낸 요청만 받습니다.", 2, 403);
+      }
+      const result = await serveChat(chat, request.method, url.pathname, queryOf(url), body, request.headers.get("if-none-match"));
+      if (!result) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+      const tag: Record<string, string> = result.etag ? { ETag: result.etag } : {};
+      if ("file" in result) {
+        // 그림만 화면에 그대로 보이고, 그 밖의 파일은 내려받기로만 준다. 어느 쪽도 문서로 열려 스크립트를 돌리지 못한다.
+        return new Response(Bun.file(result.file.path), { headers: { ...headers, ...tag, "Cache-Control": "private, max-age=31536000, immutable",
+          "Content-Type": result.file.type, "Content-Security-Policy": "default-src 'none'; sandbox", ...(result.file.image ? {} : { "Content-Disposition": "attachment" } as Record<string, string>) } });
+      }
+      if (result.status === 304) return new Response(null, { status: 304, headers: { ...headers, ...tag } });
+      return Response.json(result.body, { status: result.status, headers: { ...headers, ...tag } });
+    } catch (error) { return failed(error, "GET, POST"); }
+  };
   const local = (request: Request): Response | Promise<Response> => {
     const target = new URL(request.url);
     if (INDEX_API.test(target.pathname)) return serveNotesIndex(request, target);
     if (blueprints && BLUEPRINT_API.test(target.pathname)) return serveBlueprints(request, target);
+    if (chat && CHAT_API.test(target.pathname)) return serveChats(request, target);
     if (request.method === "POST") {
       const pathname = target.pathname;
       if (notes && pathname === NOTES_PATH) return saveNotes(request);
@@ -404,10 +435,11 @@ export function startServer(config: Config) {
     ],
     () => blueprintStore.listProfiles(),
   );
+  const chat = new ChatService(new ChatStore(writeDb), botRegistry, path.join(config.dataDirectory, "chat-uploads"));
   let server;
   try {
     server = Bun.serve({ hostname: config.webHost, port: config.webPort,
-      fetch: handler(service, config, { notes, files: { launch: systemLauncher }, writer, calculator: new CalculatorStore(writeDb), planner: new PlannerStore(writeDb), index: { engine: () => engine, host }, blueprints: { store: blueprintStore, registry: botRegistry } }),
+      fetch: handler(service, config, { notes, files: { launch: systemLauncher }, writer, calculator: new CalculatorStore(writeDb), planner: new PlannerStore(writeDb), index: { engine: () => engine, host }, blueprints: { store: blueprintStore, registry: botRegistry }, chat }),
       maxRequestBodySize: config.mode === "remote" ? 256 * 1024 * 1024 : MAX_IMPORT_BYTES, development: false, reusePort: false });
   } catch (error) {
     db.close(); writeDb.close();

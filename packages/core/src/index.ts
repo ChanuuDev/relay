@@ -27,3 +27,4 @@ export * from "./semantic-index.js";
 export * from "./embedding.js";
 export * from "./semantic-api.js";
 export * from "./blueprint.js";
+export * from "./chat.js";

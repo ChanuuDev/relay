@@ -350,6 +350,23 @@ test("메모를 별도 앱 창으로 띄우고, 다시 누르면 그 창을 앞�
   const again = app!.waitForEvent("window");
   await notes.getByRole("button", { name: "새 창으로 열기" }).click();
   expect(new URL((await again).url()).search).toBe("?window=notes");
+
+  // 채팅도 별도 창으로 뜬다: 작업 표시줄에 「채팅」으로 따로 보인다(다른 앱 ID·채팅 아이콘).
+  const chat = main.locator('.window[data-window="chat"]');
+  await main.locator('.dock-item[aria-label="채팅"]').click();
+  await expect(chat).toBeVisible();
+  const chatting = app!.waitForEvent("window");
+  await chat.getByRole("button", { name: "새 창으로 열기" }).click();
+  const chatPopout = await chatting;
+  expect(new URL(chatPopout.url()).search).toBe("?window=chat");
+  await expect(chat).toBeHidden();
+  await expect(chatPopout.locator('.window[data-window="chat"]')).toHaveAttribute("data-popout", "");
+  await expect(chatPopout).toHaveTitle("채팅");
+  await expect(chatPopout.locator("html")).toHaveAttribute("data-titlebar", "overlay");
+  const chatChild = (await windows()).find((window) => window.url.includes("window=chat"))!;
+  expect(chatChild).toBeTruthy();
+  expect(await app!.evaluate((_electron, id) => (globalThis as unknown as { relayAppIds: Record<number, string | undefined> }).relayAppIds[id], chatChild.id)).toBe("dev.relay.desktop.chat");
+  expect(await app!.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id)?.getTitle(), chatChild.id)).toBe("채팅");
 });
 
 test("로컬 서버가 외부에서 종료되거나 창이 빈 오류 페이지에 멈춰도 다시 열면 자동으로 서버를 살리고 화면을 복구한다", async () => {

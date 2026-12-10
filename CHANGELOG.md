@@ -2,6 +2,13 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.17.0 (2026-12-10)
+
+- **채팅** 앱을 더했다. 블루프린트가 설계도를 넘겨 끝까지 맡기는 방식이라면, 채팅은 봇과 말을 주고받으며 일한다. 왼쪽 봇 목록에서 봇 오른쪽의 「새 채팅」으로 시작하고, 봇 이름을 누르면 지난 채팅이 아래로 펼쳐진다. Dock에 아이콘이 생기고, 상단바의 「새 창으로 열기」나 Dock 메뉴로 별도 창(`/?window=chat`, Windows 앱에서는 「채팅」 창)으로 떼어 낸다.
+- 입력창의 `+`를 누르면 위로 팝오버가 떠서 Relay 메모·폴더(본문 대신 ID와 `relay memo --find`·`/relay-memo` 안내를 전한다)와 이 PC의 파일·폴더(경로를 전한다)를 고른다. 클립보드의 그림·파일은 붙여 넣거나 끌어 놓으면 이 PC에 저장하고 그 경로를 전한다.
+- 봇의 답은 메모와 같은 서식으로 그린다: 표·코드 강조·Mermaid 다이어그램·수식·알림 상자·그림. 봇이 이 PC의 절대 경로로 알려 준 그림은 그대로 보이고 파일 링크는 뷰어로 연다. 기다리는 동안 봇이 쓴 도구 수와 중간 글을 보이고, 기다리기를 그만두거나 실패한 답을 다시 보낼 수 있다.
+- Orca 봇은 봇의 실제 채팅(`orca orchestration send --chat new` → `agent send`·`agent wait`·`agent read`)으로 이어지고, Webhook 봇은 `relay.chat.message` 요청의 응답이 답이 된다. 채팅은 이 PC의 Relay DB(스키마 16: `chat_threads`·`chat_messages`)에 남고, `GET`·`POST /api/v1/chats*` API로 다룬다.
+
 ## 1.16.2 (2026-12-10)
 
 - 업무 절차(설계 메모 → Task → 업무 보드, `relay loop`)는 쓰라고 할 때만 쓴다고 relay-task 스킬과 `AGENTS.md`에 밝혔다. 일이 여러 단계라는 이유만으로 에이전트가 스스로 설계 메모와 Task를 만들지 않는다(블루프린트의 작업 절차 기본값은 그대로다)

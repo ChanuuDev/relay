@@ -1,6 +1,6 @@
 import { botDeliveryMessage, type BotDelivery, type BotProfile, type BotTarget } from "@relay/core";
 import type { StoredBotProfileSecret } from "../blueprint/blueprint.store";
-import type { BotAdapter, BotAdapterHealth, BotDeliveryReceipt, BotDeliveryRequest } from "./types";
+import type { BotAdapter, BotAdapterHealth, BotChatReceipt, BotChatSendRequest, BotDeliveryReceipt, BotDeliveryRequest } from "./types";
 
 export interface WebhookProfileProvider {
   listProfiles(): BotProfile[];
@@ -8,6 +8,18 @@ export interface WebhookProfileProvider {
 }
 
 const profileIdOf = (targetId: string) => (targetId.startsWith("webhook:") ? targetId.slice("webhook:".length) : targetId);
+
+/** 채팅의 답은 봇이 글을 다 쓸 때까지 걸리므로 전달보다 오래 기다린다. */
+const CHAT_TIMEOUT_MS = 180_000;
+/** 함께 보내는 앞선 대화의 수. */
+const CHAT_HISTORY_KEPT = 40;
+
+function headersOf(secret: StoredBotProfileSecret): Record<string, string> {
+  const headers: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", ...(secret.extraHeaders ?? {}) };
+  if (secret.authHeader && secret.authToken) headers[secret.authHeader] = secret.authToken;
+  else if (secret.authToken) headers.Authorization = secret.authToken.startsWith("Bearer ") ? secret.authToken : `Bearer ${secret.authToken}`;
+  return headers;
+}
 
 /** 범용 HTTP Webhook 봇 어댑터. Slack/Discord/n8n/Orca webhook.call/사내 봇 등 HTTP POST로 받는 모든 봇을 지원한다. */
 export class WebhookBotAdapter implements BotAdapter {
@@ -47,9 +59,7 @@ export class WebhookBotAdapter implements BotAdapter {
     if (!found.profile.enabled) return { state: "failed", error: "비활성화된 Webhook 봇입니다." };
     if (!found.secret.url) return { state: "failed", error: "Webhook URL이 비어 있습니다." };
 
-    const headers: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", ...(found.secret.extraHeaders ?? {}) };
-    if (found.secret.authHeader && found.secret.authToken) headers[found.secret.authHeader] = found.secret.authToken;
-    else if (found.secret.authToken) headers.Authorization = found.secret.authToken.startsWith("Bearer ") ? found.secret.authToken : `Bearer ${found.secret.authToken}`;
+    const headers = headersOf(found.secret);
 
     const message = botDeliveryMessage(request.compiled, request.deliveryStyle, request.extraNote, { deliveryId: request.deliveryId });
     const payload = {
@@ -104,9 +114,7 @@ export class WebhookBotAdapter implements BotAdapter {
   async reply(delivery: BotDelivery, body: string): Promise<BotDeliveryReceipt> {
     const found = this.store.getProfileSecret(profileIdOf(delivery.targetId));
     if (!found || !found.secret.url) return { state: "failed", error: "Webhook 봇 설정을 찾을 수 없습니다." };
-    const headers: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", ...(found.secret.extraHeaders ?? {}) };
-    if (found.secret.authHeader && found.secret.authToken) headers[found.secret.authHeader] = found.secret.authToken;
-    else if (found.secret.authToken) headers.Authorization = found.secret.authToken.startsWith("Bearer ") ? found.secret.authToken : `Bearer ${found.secret.authToken}`;
+    const headers = headersOf(found.secret);
     try {
       const response = await this.send(found.secret.url, {
         method: "POST", headers,
@@ -117,6 +125,46 @@ export class WebhookBotAdapter implements BotAdapter {
       return { state: "sent", summary: "Webhook 회신을 전달했습니다." };
     } catch (error) {
       return { state: "failed", error: error instanceof Error ? error.message : "Webhook 회신 실패" };
+    }
+  }
+
+  /**
+   * 채팅: 말 한 번을 `relay.chat.message` 이벤트로 POST하고, 응답 JSON의 `reply`(없으면 응답 글)를 곧바로 답으로 삼는다.
+   * Webhook 봇은 대화를 기억하지 못할 수 있으므로 앞선 대화(history)를 함께 보낸다.
+   */
+  async chatSend(request: BotChatSendRequest): Promise<BotChatReceipt> {
+    const found = this.store.getProfileSecret(profileIdOf(request.target.targetId));
+    if (!found) return { state: "failed", error: "등록된 Webhook 봇을 찾을 수 없습니다." };
+    if (!found.profile.enabled) return { state: "failed", error: "비활성화된 Webhook 봇입니다." };
+    if (!found.secret.url) return { state: "failed", error: "Webhook URL이 비어 있습니다." };
+    const payload = {
+      schemaVersion: 1,
+      event: "relay.chat.message",
+      chatId: request.threadId,
+      messageId: request.messageId,
+      title: request.title,
+      text: request.text,
+      history: request.history.slice(-CHAT_HISTORY_KEPT),
+    };
+    try {
+      const response = await this.send(found.secret.url, {
+        method: "POST",
+        headers: headersOf(found.secret),
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(CHAT_TIMEOUT_MS),
+      });
+      const text = await response.text().catch(() => "");
+      if (!response.ok) return { state: "failed", error: `Webhook 응답 HTTP ${response.status}${text ? `: ${text.slice(0, 300)}` : ""}` };
+      let reply = text.trim();
+      try {
+        const parsed = JSON.parse(text) as { reply?: unknown } | null;
+        // JSON으로 답한 봇은 reply만 답이다. reply가 없으면 답을 남기지 않은 것으로 본다.
+        reply = parsed && typeof parsed === "object" && typeof parsed.reply === "string" ? parsed.reply.trim() : "";
+      } catch { /* JSON이 아니면 응답 글 전체가 답이다. */ }
+      return { state: "done", reply, externalRef: { profileId: found.profile.id, status: response.status } };
+    } catch (error) {
+      const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+      return { state: "failed", error: timedOut ? "Webhook 봇이 제때 답하지 않았습니다." : error instanceof Error ? error.message : "Webhook 전송 실패" };
     }
   }
 }

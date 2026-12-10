@@ -2,7 +2,7 @@ import type { AppId } from "./app-config";
 
 /** 바탕화면 밖 별도 창으로 띄울 수 있는 앱. 주소 `/?window=<앱>`으로 열면 그 앱 하나만 창 전체에 그린다.
  *  별도 창은 운영체제 창이라 다른 모니터로 옮길 수 있고, 내용은 같은 Relay 저장소를 읽고 쓴다. */
-export const POPOUT_APPS = ["notes"] as const satisfies readonly AppId[];
+export const POPOUT_APPS = ["notes", "chat"] as const satisfies readonly AppId[];
 export type PopoutApp = (typeof POPOUT_APPS)[number];
 
 const PARAM = "window";

@@ -1,9 +1,9 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { botDeliveryMessage, type BotChat, type BotDelivery, type BotTarget } from "@relay/core";
+import { botDeliveryMessage, isChatNoReply, type BotChat, type BotDelivery, type BotTarget, type ChatActivity } from "@relay/core";
 import type { OrcaBotConfig } from "../config";
-import type { BotAdapter, BotAdapterHealth, BotDeliveryReceipt, BotDeliveryRequest } from "./types";
+import type { BotAdapter, BotAdapterHealth, BotChatReceipt, BotChatSendRequest, BotChatSyncRequest, BotChatUpdate, BotDeliveryReceipt, BotDeliveryRequest } from "./types";
 
 const STRIP_ORCA_ENV = [
   "ORCA_AGENT_SESSION_ID",
@@ -131,18 +131,86 @@ function asTimeMs(value: unknown, fallback = Date.now()): number {
   return fallback;
 }
 
+/** Orca 봇의 채팅은 Orca 세션이다. 채팅 ID 앞에 이 머리를 붙이면 `orca agent send|read`의 대상이 된다. */
+const CHAT_HANDLE = "orca_session_id:";
+/** `orca agent send`는 글을 명령 인자로만 받는다. 이보다 길면 파일로 남기고 경로를 보낸다. */
+const CHAT_ARG_LIMIT = 6_000;
+/** 「이 말이 내가 보낸 말인가」를 가리는 데 쓰는, 보낸 글의 머리 글자 수. */
+const CHAT_HEAD_LENGTH = 80;
+const CHAT_READ_LIMIT = 60;
+const CHAT_READ_MAX = 100;
+/** 상태를 알 수 없는 채팅은 이만큼 조용하면 답이 끝난 것으로 본다. */
+const CHAT_QUIET_MS = 15_000;
+const CHAT_NOTES_KEPT = 12;
+
+type OrcaEntry = { kind?: string; role?: string; text?: string; name?: string; state?: string };
+type OrcaRead = { state?: string; entries?: OrcaEntry[]; limited?: boolean };
+type ChatRead = { ok: true; data: OrcaRead } | { ok: false; gone: boolean; message: string };
+
+const squeeze = (value: string) => value.replace(/\s+/g, " ").trim();
+const clipText = (value: string, max: number) => { const chars = Array.from(value); return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : value; };
+export const orcaChatHead = (text: string) => Array.from(squeeze(text)).slice(0, CHAT_HEAD_LENGTH).join("");
+const isUser = (entry: OrcaEntry) => entry.kind === "message" && entry.role === "user";
+
+/**
+ * 읽어 온 항목에서 내 말에 대한 차례를 떼어 낸다.
+ * 내 말은 머리(head)가 든 마지막 사용자 말이다. 그 뒤에 다른 사용자 말이 있으면 차례는 이미 끝났다(closed).
+ * 사용자 말이 하나도 없는 창은 내 말이 창 밖으로 밀려난 긴 차례로 보고 전부를 같은 차례로 본다.
+ * lenient면 머리가 맞는 말이 없을 때 마지막 사용자 말을 내 말로 본다(끝난 것이 따로 확인된 경우).
+ */
+function chatTurn(entries: OrcaEntry[], head: string, lenient: boolean): { found: boolean; closed: boolean; items: OrcaEntry[] } {
+  const users: number[] = [];
+  entries.forEach((entry, index) => { if (isUser(entry)) users.push(index); });
+  if (!users.length) return { found: entries.length > 0, closed: false, items: entries };
+  let mine = -1;
+  if (head) for (const index of users) if (squeeze(entries[index]!.text ?? "").includes(head)) mine = index;
+  if (mine < 0 && lenient) mine = users[users.length - 1]!;
+  if (mine < 0) return { found: false, closed: false, items: [] };
+  const next = users.find((index) => index > mine);
+  return { found: true, closed: next !== undefined, items: entries.slice(mine + 1, next) };
+}
+
+/** 차례의 항목을 답과 진행 과정으로 나눈다. final이면 마지막 글이 답이고 앞의 글은 진행 과정이다. */
+function chatReply(items: OrcaEntry[], final: boolean): { text: string; activity: ChatActivity; said: number } {
+  const said = items.filter((entry) => entry.kind === "message" && entry.role === "assistant").map((entry) => (entry.text ?? "").trim()).filter(Boolean);
+  const tools = items.filter((entry) => entry.kind === "tool");
+  const errors = items.filter((entry) => entry.kind === "error").map((entry) => clipText((entry.text ?? "").trim(), 1_000)).filter(Boolean);
+  const last = final ? said[said.length - 1] : undefined;
+  const notes = (final ? said.slice(0, -1) : said).filter((note) => !isChatNoReply(note));
+  const lastTool = asText(tools[tools.length - 1]?.name);
+  return {
+    text: last && !isChatNoReply(last) ? last : "",
+    said: said.length,
+    activity: {
+      tools: tools.length,
+      ...(lastTool ? { lastTool } : {}),
+      notes: notes.slice(-CHAT_NOTES_KEPT).map((note) => clipText(note, 4_000)),
+      errors: errors.slice(-5),
+    },
+  };
+}
+
+function spillToTemp(text: string): string {
+  const directory = path.join(tmpdir(), "relay-chat");
+  mkdirSync(directory, { recursive: true });
+  const file = path.join(directory, `message-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.md`);
+  writeFileSync(file, text, "utf8");
+  return file;
+}
+
 /** Orca 봇 어댑터. `orca bot list`·`orca bot chats`·`orca orchestration send`를 인자 배열로 안전하게 호출한다. */
 export class OrcaBotAdapter implements BotAdapter {
   readonly id = "orca";
   readonly label = "Orca 봇";
 
   constructor(
-    private readonly options: { config?: OrcaBotConfig; deviceId?: string; deviceName?: string; runner?: CommandRunner } = {},
+    private readonly options: { config?: OrcaBotConfig; deviceId?: string; deviceName?: string; runner?: CommandRunner; now?: () => number } = {},
   ) {}
 
   private get enabled() { return this.options.config?.enabled !== false; }
   private get deviceId() { return this.options.deviceId || "local"; }
   private get run() { return this.options.runner ?? defaultRunner; }
+  private now() { return (this.options.now ?? Date.now)(); }
 
   private executable(): string | null {
     if (!this.enabled) return null;
@@ -437,6 +505,186 @@ export class OrcaBotAdapter implements BotAdapter {
       chatId = matched?.id;
     }
     if (!chatId) return { ok: false, error: `${botName}에서 열 수 있는 Orca 채팅을 찾지 못했습니다.` };
+    const res = await this.run(exe, ["bot", "chats", "open", chatId, "--bot", botName, "--focus", "--json"], { timeoutMs: 10_000 });
+    const parsed = parseOrcaJson<Record<string, unknown>>(res.stdout);
+    if (res.exitCode !== 0 || (parsed && parsed.ok === false)) {
+      return { ok: false, error: parsed?.error?.message || res.stderr.trim() || `orca 종료 코드 ${res.exitCode}` };
+    }
+    return { ok: true };
+  }
+
+  /**
+   * 채팅에 말 한 번을 보낸다. 첫 말은 `orchestration send --chat new`로 새 채팅을 만들고,
+   * 그 뒤로는 그 채팅(Orca 세션)에 `agent send`로 이어 말한다. 답은 chatSync가 읽는다.
+   */
+  async chatSend(request: BotChatSendRequest): Promise<BotChatReceipt> {
+    const exe = this.executable();
+    if (!exe) return { state: "failed", error: "Orca CLI를 찾을 수 없습니다." };
+    const ref = request.externalRef ?? {};
+    const botId = asText(ref.botId) ?? providerIdOf(request.target.targetId);
+    const botName = request.target.label.trim() || asText(ref.botName) || botId;
+    const sentAt = this.now();
+    const chatId = asText(ref.chatId);
+
+    if (!chatId) {
+      const subject = clipText(request.title.trim() || "Relay Chat", 180);
+      const sender = `relay:${request.threadId}`;
+      const res = await this.run(exe, [
+        "orchestration", "send",
+        "--from", sender,
+        "--to", `bot:${botId}`,
+        "--type", "handoff",
+        "--subject", subject,
+        "--chat", "new",
+        "--body-file", "-",
+        "--json", "--full",
+      ], { stdin: request.text, timeoutMs: 60_000 });
+      const parsed = parseOrcaJson<Record<string, unknown>>(res.stdout);
+      if (res.exitCode !== 0 || !parsed || parsed.ok === false) {
+        return { state: "failed", error: clipText(parsed?.error?.message || res.stderr.trim() || res.stdout.trim() || `orca 종료 코드 ${res.exitCode}`, 1_000) };
+      }
+      const result = parsed.result ?? {};
+      const message = result.message && typeof result.message === "object" ? result.message as Record<string, unknown> : null;
+      const handle = asText(message?.to_handle) ?? asText(message?.toHandle) ?? asText(result.to_handle);
+      let created = handle?.startsWith(CHAT_HANDLE) ? handle.slice(CHAT_HANDLE.length) : asText(result.chatId) ?? asText(result.sessionId);
+      if (!created) {
+        // 응답에 채팅 ID가 없으면 방금 생긴 채팅을 제목과 시각으로 찾는다.
+        const matched = this.pickMatchingChat(await this.listBotChats(exe, botName), { chatMode: "new", subject, since: sentAt });
+        created = matched?.id;
+      }
+      if (!created) return { state: "failed", error: "새 채팅을 만들었지만 채팅 ID를 받지 못했습니다. Orca에서 채팅을 확인해 주세요." };
+      const messageId = asText(message?.id) ?? asText(result.messageId);
+      return {
+        state: "working",
+        externalRef: { chatId: created, botId, botName, sender, sentAt, head: orcaChatHead(request.text), ...(messageId ? { messageId } : {}) },
+      };
+    }
+
+    let text = request.text;
+    if (Array.from(text).length > CHAT_ARG_LIMIT) {
+      let file: string;
+      try { file = (request.spill ?? spillToTemp)(text); }
+      catch (error) { return { state: "failed", error: `긴 글을 파일로 남기지 못했습니다: ${error instanceof Error ? error.message : String(error)}` }; }
+      text = [
+        "글이 길어 파일로 남겼습니다. 아래 파일을 끝까지 읽고 그 내용에 답해 주세요.",
+        `- 파일: ${file}`,
+        "",
+        "(앞부분)",
+        clipText(text, 600),
+      ].join("\n");
+    }
+    const res = await this.run(exe, ["agent", "send", "--id", `${CHAT_HANDLE}${chatId}`, "--text", text, "--json"], { timeoutMs: 30_000 });
+    const parsed = parseOrcaJson<Record<string, unknown>>(res.stdout);
+    if (res.exitCode !== 0 || !parsed || parsed.ok === false) {
+      return { state: "failed", error: clipText(parsed?.error?.message || res.stderr.trim() || res.stdout.trim() || `orca 종료 코드 ${res.exitCode}`, 1_000) };
+    }
+    const result = parsed.result ?? {};
+    const receipt = result.receipt && typeof result.receipt === "object" ? result.receipt as Record<string, unknown> : null;
+    const requestId = asText(receipt?.requestId) ?? asText(result.requestId);
+    const sender = asText(ref.sender);
+    return {
+      state: "working",
+      externalRef: { chatId, botId, botName, ...(sender ? { sender } : {}), sentAt, head: orcaChatHead(text), ...(requestId ? { requestId } : {}) },
+    };
+  }
+
+  private async readChat(exe: string, chatId: string, limit: number): Promise<ChatRead> {
+    const res = await this.run(exe, ["agent", "read", `${CHAT_HANDLE}${chatId}`, "--limit", String(limit), "--json"], { timeoutMs: 15_000 });
+    const parsed = parseOrcaJson<OrcaRead>(res.stdout);
+    if (parsed?.ok && parsed.result) return { ok: true, data: parsed.result };
+    const message = parsed?.error?.message || res.stderr.trim() || `orca 종료 코드 ${res.exitCode}`;
+    return { ok: false, gone: parsed?.error?.code === "agent_unknown", message: clipText(message, 500) };
+  }
+
+  /** 이어 보낸 말을 맡은 차례가 끝났는지 묻는다. 끝나지 않았으면 1초쯤 기다렸다가 timed_out을 돌려준다. */
+  private async waitTurn(exe: string, requestId: string): Promise<{ status: string; outcome?: string } | null> {
+    try {
+      const res = await this.run(exe, ["agent", "wait", requestId, "--timeout", "1", "--json"], { timeoutMs: 10_000 });
+      const parsed = parseOrcaJson<{ status?: string; outcome?: string }>(res.stdout);
+      const status = asText(parsed?.result?.status);
+      if (!status) return null;
+      const outcome = asText(parsed?.result?.outcome);
+      return { status, ...(outcome ? { outcome } : {}) };
+    } catch { return null; }
+  }
+
+  /**
+   * 기다리는 답을 한 번 확인한다.
+   * 이어 보낸 말은 요청 ID가 있으므로 `agent wait`로 차례가 끝났는지 확정한 뒤 다시 읽는다(같은 글을 두 번 보내도 앞 차례의 답과 헷갈리지 않는다).
+   * 첫 말은 요청 ID가 없어, 내 말이 마지막 사용자 말이고 채팅 상태가 done이면 끝난 것으로 본다.
+   */
+  async chatSync(request: BotChatSyncRequest): Promise<BotChatUpdate | null> {
+    const exe = this.executable();
+    if (!exe) return null;
+    const ref = request.externalRef ?? {};
+    const chatId = asText(ref.chatId);
+    const empty: ChatActivity = { tools: 0, notes: [], errors: [] };
+    if (!chatId) return { state: "failed", text: "", activity: empty, error: "봇 쪽 채팅을 찾을 수 없습니다." };
+    const head = asText(ref.head) ?? "";
+    const requestId = asText(ref.requestId);
+
+    let limit = CHAT_READ_LIMIT;
+    let read = await this.readChat(exe, chatId, limit);
+    if (!read.ok) return read.gone ? { state: "failed", text: "", activity: empty, error: "Orca에서 이 채팅을 찾을 수 없습니다. 채팅이 지워졌을 수 있습니다." } : null;
+    let turn = chatTurn(read.data.entries ?? [], head, false);
+    if (!turn.found && read.data.limited) {
+      // 내 말이 읽은 창에 없으면 한 번 더 넓게 읽는다.
+      limit = CHAT_READ_MAX;
+      const wider = await this.readChat(exe, chatId, limit);
+      if (wider.ok) { read = wider; turn = chatTurn(wider.data.entries ?? [], head, false); }
+    }
+
+    const working = (items: OrcaEntry[], nextRef?: Record<string, unknown>): BotChatUpdate => ({
+      state: "working", text: "", activity: chatReply(items, false).activity, ...(nextRef ? { externalRef: nextRef } : {}),
+    });
+    const finish = (items: OrcaEntry[], failure?: string): BotChatUpdate => {
+      const reply = chatReply(items, true);
+      const lastError = reply.activity.errors[reply.activity.errors.length - 1];
+      if (failure) return { state: "failed", text: reply.text, activity: reply.activity, error: lastError ? `${failure} ${lastError}` : failure };
+      if (!reply.said && lastError) return { state: "failed", text: "", activity: reply.activity, error: lastError };
+      return { state: "done", text: reply.text, activity: reply.activity };
+    };
+
+    // 내 말 뒤에 다른 사용자 말이 왔으면 내 차례는 이미 끝났다.
+    if (turn.closed) return finish(turn.items);
+    const state = asText(read.data.state);
+    if (state === "working") return working(turn.items);
+
+    if (requestId) {
+      const waited = await this.waitTurn(exe, requestId);
+      if (waited?.status === "timed_out") return working(turn.items);
+      if (waited?.status === "refused") return { state: "failed", text: "", activity: empty, error: "봇이 이 말을 받지 않았습니다." };
+      if (waited?.status === "fenced") return { state: "failed", text: "", activity: empty, error: "봇 쪽 대화가 새로 바뀌어 답을 받을 수 없습니다. 새 채팅으로 다시 보내 주세요." };
+      if (waited?.status === "done") {
+        const fresh = await this.readChat(exe, chatId, limit);
+        if (fresh.ok) read = fresh;
+        const settled = chatTurn(read.data.entries ?? [], head, true);
+        const failure = waited.outcome && waited.outcome !== "success" ? `봇이 답을 끝내지 못했습니다 (${waited.outcome}).` : undefined;
+        return finish(settled.items, failure);
+      }
+      // shared·unproven·알 수 없음: 아래의 읽은 상태로 판단한다.
+    }
+
+    if (!turn.found) return working([]);
+    if (state === "done") return finish(turn.items);
+
+    // 상태를 알 수 없는 채팅: 답이 있고 한동안 달라지지 않으면 끝난 것으로 본다.
+    const reply = chatReply(turn.items, false);
+    const mark = `${turn.items.length}:${reply.said}:${reply.activity.tools}`;
+    const now = this.now();
+    if (ref.mark !== mark) return working(turn.items, { ...ref, mark, markAt: now });
+    const markAt = typeof ref.markAt === "number" ? ref.markAt : now;
+    if (reply.said && now - markAt >= CHAT_QUIET_MS) return finish(turn.items);
+    return working(turn.items);
+  }
+
+  async chatOpen(request: BotChatSyncRequest): Promise<{ ok: boolean; error?: string }> {
+    const exe = this.executable();
+    if (!exe) return { ok: false, error: "Orca CLI를 찾을 수 없습니다." };
+    const ref = request.externalRef ?? {};
+    const chatId = asText(ref.chatId);
+    if (!chatId) return { ok: false, error: "아직 봇 쪽에 채팅이 만들어지지 않았습니다." };
+    const botName = asText(ref.botName) ?? request.targetName;
     const res = await this.run(exe, ["bot", "chats", "open", chatId, "--bot", botName, "--focus", "--json"], { timeoutMs: 10_000 });
     const parsed = parseOrcaJson<Record<string, unknown>>(res.stdout);
     if (res.exitCode !== 0 || (parsed && parsed.ok === false)) {

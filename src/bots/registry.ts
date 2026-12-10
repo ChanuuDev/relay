@@ -1,6 +1,6 @@
-import type { BotAdapterStatus, BotDelivery, BotListResponse, BotProfile, BotTarget } from "@relay/core";
+import type { BotAdapterStatus, BotDelivery, BotListResponse, BotProfile, BotTarget, ChatBot, ChatBotsResponse } from "@relay/core";
 import { RelayError } from "../errors";
-import type { BotAdapter, BotDeliveryReceipt, BotDeliveryRequest } from "./types";
+import type { BotAdapter, BotChatReceipt, BotChatSendRequest, BotChatSyncRequest, BotChatUpdate, BotDeliveryReceipt, BotDeliveryRequest } from "./types";
 
 const CACHE_TTL_MS = 10_000;
 
@@ -118,5 +118,41 @@ export class BotRegistry {
     const adapter = this.adapters.get(delivery.adapterId);
     if (!adapter?.openChat) return { ok: false, error: `${delivery.adapterId} 어댑터는 앱에서 바로 열기를 지원하지 않습니다.` };
     return adapter.openChat(delivery);
+  }
+
+  /** 채팅할 수 있는 봇: 말을 주고받는 통로(chatSend)가 있는 어댑터의 봇이다. */
+  async chatBots(force = false): Promise<ChatBotsResponse> {
+    const list = await this.list(force);
+    const capable = (adapterId: string) => Boolean(this.adapters.get(adapterId)?.chatSend);
+    const items = list.items.filter((bot) => capable(bot.adapterId)).map((bot): ChatBot => ({
+      id: bot.id,
+      adapterId: bot.adapterId,
+      name: bot.name,
+      ...(bot.agent ? { agent: bot.agent } : {}),
+      ...(bot.description ? { description: bot.description } : {}),
+      status: bot.status,
+    }));
+    return { schemaVersion: 1, adapters: list.adapters.filter((adapter) => capable(adapter.id)), items, refreshedAt: list.refreshedAt };
+  }
+
+  async chatSend(adapterId: string, request: BotChatSendRequest): Promise<BotChatReceipt> {
+    const adapter = this.adapters.get(adapterId);
+    if (!adapter?.chatSend) return { state: "failed", error: `${adapterId} 어댑터는 채팅을 지원하지 않습니다.` };
+    try { return await adapter.chatSend(request); }
+    catch (error) { return { state: "failed", error: error instanceof Error ? error.message : "봇에게 보내지 못했습니다." }; }
+  }
+
+  /** 기다리는 답을 한 번 확인한다. 확인하지 못했으면 null이다(다음에 다시 묻는다). */
+  async chatSync(adapterId: string, request: BotChatSyncRequest): Promise<BotChatUpdate | null> {
+    const adapter = this.adapters.get(adapterId);
+    if (!adapter?.chatSync) return null;
+    try { return await adapter.chatSync(request); } catch { return null; }
+  }
+
+  async chatOpen(adapterId: string, request: BotChatSyncRequest): Promise<{ ok: boolean; error?: string }> {
+    const adapter = this.adapters.get(adapterId);
+    if (!adapter?.chatOpen) return { ok: false, error: "이 봇은 앱에서 바로 열기를 지원하지 않습니다." };
+    try { return await adapter.chatOpen(request); }
+    catch (error) { return { ok: false, error: error instanceof Error ? error.message : "채팅을 열지 못했습니다." }; }
   }
 }

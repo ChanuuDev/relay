@@ -17,6 +17,7 @@ import { SettingsWindow } from "./components/apps/settings-window";
 import { YouTubeWindow } from "./components/apps/youtube-window";
 import { NotesWindow } from "./components/apps/notes-window";
 import { BlueprintWindow } from "./components/apps/blueprint-window";
+import { ChatWindow } from "./components/apps/chat-window";
 import { InboxToasts } from "./components/apps/blueprint-inbox";
 import { FilesWindow } from "./components/apps/files-window";
 import { ViewerWindow } from "./components/apps/viewer-window";
@@ -140,7 +141,7 @@ function PopoutShell({ app }: { app: PopoutApp }) {
   }, [app]);
   return <div className="desktop" data-shell="popout">
     <Wallpaper dark={dark} />
-    <main id="desktop"><NotesWindow /></main>
+    <main id="desktop">{app === "chat" ? <ChatWindow /> : <NotesWindow />}</main>
     <InboxToasts />
     {updateReady && <UpdateToast build={health.data?.build} onClose={() => setUpdateReady(false)} />}
   </div>;
@@ -305,6 +306,7 @@ function App() {
       <YouTubeWindow />
       <NotesWindow />
       <BlueprintWindow copy={copy} />
+      <ChatWindow />
       <FilesWindow />
       <ViewerWindow />
       <CalculatorWindow copy={copy} />

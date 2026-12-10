@@ -2,14 +2,15 @@ import { Database } from "bun:sqlite";
 import { chmodSync } from "node:fs";
 import { ensureDataDirectory, type Config } from "../config";
 import { RelayError, storageError } from "../errors";
-import schema from "./migrations/015_init.sql" with { type: "text" };
+import schema from "./migrations/016_init.sql" with { type: "text" };
 import noteIndex from "./migrations/011_note_index.sql" with { type: "text" };
 import blueprintsSchema from "./migrations/012_blueprints.sql" with { type: "text" };
 import inboxSchema from "./migrations/013_inbox.sql" with { type: "text" };
 import noteFilesSchema from "./migrations/014_note_files.sql" with { type: "text" };
 import taskPlanSchema from "./migrations/015_task_plan.sql" with { type: "text" };
+import chatsSchema from "./migrations/016_chats.sql" with { type: "text" };
 
-export const DB_VERSION = 15;
+export const DB_VERSION = 16;
 
 export function checkVersion(db: Database) {
   const v = (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
@@ -251,8 +252,13 @@ function migrateV14(db: Database) {
   db.exec(taskPlanSchema);
 }
 
+// v16 adds Relay Chat: threads with a bot on this computer and the messages in them. Nothing else changes.
+function migrateV15(db: Database) {
+  db.exec(chatsSchema);
+}
+
 /** steps[n] takes a version n+1 store to version n+2. */
-const steps = [migrateV1, migrateV2, migrateV3, migrateV4, migrateV5, migrateV6, migrateV7, migrateV8, migrateV9, migrateV10, migrateV11, migrateV12, migrateV13, migrateV14];
+const steps = [migrateV1, migrateV2, migrateV3, migrateV4, migrateV5, migrateV6, migrateV7, migrateV8, migrateV9, migrateV10, migrateV11, migrateV12, migrateV13, migrateV14, migrateV15];
 
 function initializeOrMigrate(db: Database) {
   const current = version(db);

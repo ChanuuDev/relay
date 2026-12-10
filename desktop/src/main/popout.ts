@@ -1,9 +1,9 @@
 import type { BrowserWindowConstructorOptions, Rectangle } from "electron";
 
 /** 화면이 바탕화면 밖 별도 창으로 여는 앱(src/web/lib/popout.ts와 같다). 주소는 같은 서버의 `/?window=<앱>`이다. */
-export const POPOUT_APPS = ["notes"] as const;
+export const POPOUT_APPS = ["notes", "chat"] as const;
 export type PopoutApp = (typeof POPOUT_APPS)[number];
-const TITLES: Record<PopoutApp, string> = { notes: "메모" };
+const TITLES: Record<PopoutApp, string> = { notes: "메모", chat: "채팅" };
 /** 별도 창의 창 조작 버튼 높이. 화면의 창 상단바(52px, 맨 아래 1px은 경계선)에서 경계선만 빼 버튼이 막대 오른쪽 끝에 들어가고 선은 끝까지 이어진다. */
 export const POPOUT_TITLEBAR_HEIGHT = 51;
 const MIN_SIZE = { width: 420, height: 320 };
