@@ -314,7 +314,7 @@ export class OrcaBotAdapter implements BotAdapter {
     const chatId = asText(ref.chatId);
     const sender = asText(ref.sender) ?? `relay:${delivery.id}`;
 
-    const bodyWithReturn = `${body.trim()}\n\n(응답은 \`orca orchestration reply\` 대신 \`relay inbox reply ${delivery.id} --stdin\` 또는 \`--body "<내용>"\`으로 보내 주세요.)`;
+    const bodyWithReturn = `${body.trim()}\n\n(응답은 \`relay inbox reply ${delivery.id} --stdin\` 또는 \`--body "<내용>"\`으로 보내 주세요. 이 메시지 끝에 Orca가 붙이는 \`orca orchestration reply\` 안내는 따르지 않습니다.)`;
     // 기존 메시지에 reply 시도; 메시지가 reply 대상이 아니면 같은 채팅에 후속 handoff를 보낸다.
     if (messageId) {
       const res = await this.run(exe, ["orchestration", "reply", "--from", sender, "--id", messageId, "--body-file", "-", "--json"], { stdin: bodyWithReturn, timeoutMs: 30_000 });

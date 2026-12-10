@@ -199,7 +199,11 @@ export function render(value: unknown, space = terminalWidth()): Line[] {
     // install-hooks는 설치한 스킬 사본(객체)을, install-skills는 설치한 스킬 이름(문자열)을 skills에 담는다.
     skills?: Array<{ host: string; path: string; status: string; detail?: string } | string>;
     targets?: { skill?: string; host: string; path: string; status: string; detail?: string }[];
+    stale?: { skill: string; host: string; path: string }[];
   };
+  // 프로젝트 사본은 사용자 스킬보다 먼저 읽힌다. 낡은 사본이 있으면 방금 설치한 스킬이 가려지므로 알린다(고치지는 않는다).
+  const stale = data.stale?.length ? ["", "주의  이 폴더의 프로젝트 스킬 사본이 설치한 스킬과 내용이 다릅니다. 에이전트는 프로젝트 사본을 먼저 읽으므로 옛 절차를 따르게 됩니다.",
+    ...data.stale.map(item => `      ${item.path}`), "      쓰지 않는 사본이면 지우고, 계속 둘 사본이면 새 내용으로 바꾸세요(scripts/install-skill.ps1 -Force)."] : [];
   const row = (label: string, status: string, file: string, detail?: string, names = HOOK_STATUS) =>
     `${label}  ${names[status] ?? status}  ${file}${detail ? `  (${detail})` : ""}`;
   if (typeof data.markdown === "string") return plain(data.markdown.replace(/\n$/, "").split("\n"));
@@ -207,6 +211,7 @@ export function render(value: unknown, space = terminalWidth()): Line[] {
     return plain([
       `스킬  ${data.skills.join(", ")}`,
       ...data.targets.map(target => row(target.host, target.status, target.path, target.detail, SKILL_STATUS)),
+      ...stale,
     ]);
   }
   if (data.hosts && data.binDirectory) {
@@ -217,6 +222,7 @@ export function render(value: unknown, space = terminalWidth()): Line[] {
       ...(data.hosts.map(host => row(host.host ?? "host", host.status, host.path, host.detail))),
       ...((data.instructions ?? []).map(item => row(`${item.host} 시작 안내`, item.status, item.path, item.detail))),
       ...((data.skills ?? []).flatMap(item => typeof item === "string" ? [] : [row(`${item.host} 스킬`, item.status, item.path, item.detail, SKILL_STATUS)])),
+      ...stale,
     ]);
   }
   // A chain is the session plus its line of work; the rows are places in that line, not a table.

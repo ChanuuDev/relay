@@ -16,9 +16,9 @@ description: 맡은 일을 Relay에 설계 메모로 남기고, Task로 쪼개 �
 1. **읽는다**: 받은 블루프린트(`relay blueprint <ID>`)·Task(`relay task show <ID>`)·메모(`relay memo --find <ID>`)를 읽고, `relay loop`로 이어 갈 묶음이 있는지 본다(이 세션이 하던 일이나 끝나지 않은 묶음을 보인다). 있으면 새로 만들지 않고 `relay loop next --design <설계 메모 ID>`로 이어서 한다.
 2. **파일 둘을 쓴다**: 어떻게 할지 적은 설계 글 `design.md`(아래 「설계 메모 남기기」의 항목)와 Task 분해 `plan.json`(아래 「Task로 쪼개 등록하기」의 모양).
 3. **한 번에 등록하고 시작한다**: `relay loop start --design-file design.md --plan plan.json`. 설계 메모를 남기고, Task를 업무 보드 「할 일」 칸에 순서대로 올리고, 첫 Task를 시작해 내용을 보인다. 블루프린트로 받은 일이면 `--blueprint <ID>`를 붙인다.
-4. **끝낼 때마다 `next`**: Task 하나를 끝내고 확인했으면 `relay loop next --result "<한 일과 확인한 방법>"`. 그 Task가 완료 칸으로 가고 다음 Task가 시작되어 나온다. 「모든 Task 완료」가 나올 때까지 되풀이한다.
+4. **끝낼 때마다 `next`**: Task 하나를 끝내고 확인했으면 `relay loop next --design <설계 메모 ID> --result "<한 일과 확인한 방법>"`(출력의 `다음:` 줄에 ID가 채워져 나온다). 그 Task가 완료 칸으로 가고 다음 Task가 시작되어 나온다. 「모든 Task 완료」가 나올 때까지 되풀이한다.
 5. **설계가 바뀌면** 메모를 먼저 고치고(`relay memo write --note <ID>`) Task를 맞춘다(`relay task add … --design <ID> --board`, `relay task update`).
-6. **마무리한다**: 마지막 `next`가 설계 메모를 채택(`adopted`)으로 바꾼다. 세션 요약에 설계 메모 ID를 적고, 블루프린트 전달로 받은 일이면 `relay inbox reply`로 회신한다.
+6. **마무리한다**: 마지막 `next`가 설계 메모를 채택(`adopted`)으로 바꾸고 머리말에 `설계 <ID> (채택)`을 보인다. 세션 요약에 설계 메모 ID를 적는다. 블루프린트 전달로 받은 일이면 마지막 `다음:` 줄에 전달 ID가 채워진 `relay inbox reply dlv_… --stdin`이 나오므로 그 명령으로 회신한다.
 
 한 번에 끝나는 작은 일은 설계 메모와 분해를 건너뛴다. `relay task add "<제목>" --board`로 Task 하나만 등록해 `relay task start` → `done`으로 한다. Task ID를 받아 시작한 일은 그 Task로 「받은 Task ID로 일하기」부터 한다.
 
@@ -26,19 +26,24 @@ description: 맡은 일을 Relay에 설계 메모로 남기고, Task로 쪼개 �
 
 ```text
 relay loop start --design-file design.md --plan plan.json [--blueprint <ID>]   # 설계 메모 저장 + Task 등록 + 첫 Task 시작
-relay loop next --result "<한 일과 확인한 방법>"                                # 지금 Task 완료 + 다음 Task 시작
-relay loop next --review --result "<확인이 필요한 것>"                          # 완료 대신 검토 칸으로 + 다음 Task 시작
-relay loop                                                                     # 지금 단계와 다음에 부를 명령 (아무것도 바꾸지 않음)
+relay loop next --design <ID> --result "<한 일과 확인한 방법>"                  # 지금 Task 완료 + 다음 Task 시작
+relay loop next --design <ID> --review --result "<확인이 필요한 것>"            # 완료 대신 검토 칸으로 + 다음 Task 시작
+relay loop --design <ID>                                                       # 지금 단계와 다음에 부를 명령 (아무것도 바꾸지 않음)
+relay loop --design <ID> --full                                                # 검토·완료 목록에 Task마다의 결과 전문
+relay loop                                                                     # 묶음을 모를 때: 끝나지 않은 묶음과 그 명령
 ```
 
-- **출력의 마지막 줄(`다음: …`)이 다음에 부를 명령이다.** 그대로 따른다. 설계 메모 ID가 든 `--design <ID>`가 적혀 나오므로, 압축 뒤나 다음 세션에서도 그 명령으로 이어 간다.
+- **출력의 마지막 줄(`다음: …`)이 다음에 부를 명령이다.** 그대로 따른다. 설계 메모 ID가 든 `--design <ID>`가 적혀 나오므로, 압축 뒤나 다음 세션에서도 그 명령으로 이어 간다. 이 스킬·블루프린트 문단·출력이 적는 `next`는 모두 이 꼴 하나다.
 - **멈추지 않는다.** Task 하나가 끝났다고 사용자에게 돌아가 묻지 않고, `next`가 내준 다음 Task를 바로 한다. 멈추는 때는 사용자의 결정이 필요할 때, 검증이 실패해 고치지 못할 때, 「검토 대기」나 「모든 Task 완료」가 나왔을 때뿐이다.
 - `start`는 설계 메모를 `<프로젝트>/설계` 폴더에 유형 `design` · 초안으로 저장한다(`--path`로 폴더를, `--title`로 제목을 바꾼다. 제목을 생략하면 글의 첫 `# 제목`). 이미 쓴 설계 메모가 있으면 `--design-file` 대신 `--design <메모 ID>`를 준다.
 - `start`를 다시 불러도 겹쳐 등록되지 않는다. 같은 폴더에 같은 제목의 설계 메모가 있으면 그 메모를 고치고, 그 묶음에 Task가 이미 있으면 등록하지 않고 이어서 한다.
 - `next`를 `--result` 없이 부르면 아무것도 끝내지 않는다. 진행 중인 Task가 있으면 그 내용을 다시 보이고, 없으면 다음 할 일을 시작한다. 완료는 `--result`가 있어야 한다. 확인하지 못한 일을 끝냈다고 적지 않는다.
-- `--design`·`--blueprint`를 붙이지 않으면 지금 세션이 시작한 진행 중 Task의 묶음을 쓴다. 세션 환경 변수가 없는 호스트(Cursor 등)는 `--design <ID>`를 늘 붙이고 `--session-id <ID> --session-provider <회사 식별자>`를 준다.
+- `--design <ID>`는 늘 붙인다. 빼도 지금 세션이 시작한 진행 중 Task에서 묶음을 찾아 주지만, 세션이 바뀌면(이어받기, 새 채팅, 다른 세션이 시작한 Task) 찾지 못한다. 세션 환경 변수가 없는 호스트(Cursor 등)는 `--session-id <ID> --session-provider <회사 식별자>`도 준다.
 - 진행 중인 Task를 다른 세션이 시작했으면 `next --result`가 `CONFLICT`(종료 코드 2)로 거절한다. 그 세션이 일하는 중이면 건드리지 않고, 사용자가 이어받으라고 했을 때만 `--take`를 붙인다.
 - 남은 것이 검토 칸뿐이면 「검토 대기」가 나온다. 사용자에게 검토를 요청하고 멈춘다. 사람이 완료 칸으로 옮긴 뒤 `relay loop next --design <ID>`를 부르면 마무리된다.
+- 「모든 Task 완료」와 「검토 대기」의 목록은 Task마다 결과의 첫 문장만 보인다. 회신이나 보고에 쓸 전문은 `--full`을 붙여 본다(`--json`의 `results`는 늘 전문이다).
+- 블루프린트는 `슬러그 (ID)`로 함께 보인다. 받은 문단이 적은 슬러그와 출력의 `bp_…`는 같은 설계도다.
+- 묶음이 끝났을 때 회신할 전달은 loop가 찾아 채운다: 그 블루프린트의 전달 가운데 이 묶음을 등록하기 전에 온 가장 최근 것이다(수신함 회신을 이미 보냈으면 그렇게 알린다). 진행 중인 전달이 더 있으면 그렇게 골랐다고 알려 주므로 받은 메시지의 `relay:<ID>`와 같은지 본다. 전달 기록이 없으면(사람이 직접 시킨 일) 회신 안내가 나오지 않는다.
 - 사람이 화면에서 카드를 옮기거나 `relay task`로 따로 고쳐도 loop는 묶음의 지금 상태를 그대로 읽는다. 중간 기록은 `relay task note <Task ID> "<결정·막힌 점>"`으로 남긴다.
 
 ## 받은 Task ID로 일하기
@@ -145,8 +150,8 @@ relay task list --design <설계 메모 ID> --all
 | 명령 | 용도 |
 |---|---|
 | `relay loop start --design-file <설계.md> --plan <plan.json>` | 설계 메모 저장 + Task 등록 + 첫 Task 시작. `--design <있는 메모 ID>`, `--blueprint <ID>`, `--project`, `--provider`, `--title`, `--path`. 이미 등록된 묶음이면 이어서 함 |
-| `relay loop next [--result <글>] [--review] [--take]` | 지금 Task를 끝내고 다음 Task를 시작. 남은 일이 없으면 설계 메모를 채택으로 바꾸고 마무리 |
-| `relay loop [--design <ID>\|--blueprint <ID>]` | 지금 단계(설계·등록 / 진행 / 검토 대기 / 완료)와 다음에 부를 명령 |
+| `relay loop next --design <ID> [--result <글>] [--review] [--take]` | 지금 Task를 끝내고 다음 Task를 시작. 남은 일이 없으면 설계 메모를 채택으로 바꾸고 마무리 |
+| `relay loop [--design <ID>\|--blueprint <ID>] [--full]` | 지금 단계(설계·등록 / 진행 / 검토 대기 / 완료)와 다음에 부를 명령. `--full`은 Task마다의 결과 전문 |
 | `relay memo write --path "<폴더/하위>" --title <제목> --file <파일>` | 새 메모(없는 폴더는 만듦). `--folder <ID>`, `--stdin`, `--body`, `--type design\|decision\|knowledge\|memo`, `--status`, `--project` |
 | `relay memo write --note <ID> --file <파일> [--append]` | 있는 메모의 본문 바꾸기 · 덧붙이기 |
 | `relay memo mkdir "<폴더/하위>"` | 폴더 경로를 없으면 만들고 ID를 보임 |

@@ -128,7 +128,8 @@ test("relay memo는 원격 모드에서 원격 서버의 메모를 읽는다", a
   const found = await cliAsync(f.dir, ["memo", "--find", "remote-note"]);
   expect(found.code).toBe(0);
   expect(found.data).toMatchObject({ revision: 7, item: { id: "remote-note", body: "서버에 있는 본문" }, path: [{ id: "remote-folder", name: "원격 폴더" }] });
-  expect(received.at(-1)).toMatchObject({ route: "/api/v1/notes" });
+  // 메모와 함께 문서 정보(유형·상태)도 원격 서버에서 읽는다. 문서 정보를 모르는 서버여도 메모는 보인다.
+  expect(received.slice(-2).map((item) => item.route)).toEqual(["/api/v1/notes", "/api/v1/notes/meta"]);
   // 검색은 원격 서버의 검색 API에 맡긴다. 읽기 요청이라 멱등 키를 붙이지 않는다.
   searchApi = true;
   const ranked = await cliAsync(f.dir, ["memo", "--search", "본문"]);

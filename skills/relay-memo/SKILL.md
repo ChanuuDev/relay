@@ -46,6 +46,7 @@ ID를 모르면 `--search`나 `--list`로 찾은 뒤 `--find`로 읽는다. 순�
 모든 명령에 `--json`을 붙이면 JSON(`schemaVersion: 1`)을 낸다. 한글은 `\uXXXX`로 적혀 있어 Windows PowerShell 5.1에서 `ConvertFrom-Json`으로 읽어도 깨지지 않는다.
 
 - `--find --json`: `item`(메모 API와 같은 모양), `path`(최상위부터 `{ id, name }`), 폴더면 `items`(`{ item, path, depth }`를 트리 순서로).
+- 설계서·결정 기록처럼 문서 정보가 붙은 메모는 머리말에 `- 문서: 설계서 · 채택 · 프로젝트 <이름>` 줄이 나온다(초안인지 채택됐는지를 여기서 본다. `--json`은 `meta`). 일반 메모에는 이 줄이 없다.
 - `--list --json`: `items`(`{ id, kind, parentId, label, path, depth, updatedAt, notes?, file? }`, 본문 없음. `file`은 올린 파일의 형식 `text`·`image`·`pdf`), `notes`·`folders` 개수.
 - `--search --json`: `query`, `searchMode`(`hybrid`·`keyword`·`semantic`·`lexical_fallback`), `fallbackReason`(뜻으로 찾지 못한 까닭), `total`, `items`(`{ id, label, path, score, docType, docStatus, supersededBy?, weak?, staleIndex, matches: [{ headingPath, lineStart, lineEnd, snippet }] }`), `preferredProjects?`(앞에 둔 프로젝트).
 - `--search --mode exact --json`: `query`, `total`, `items`(`{ id, kind, label, path, updatedAt, lines }`).

@@ -166,15 +166,30 @@ test("install-skills keeps an edited copy unless --force is given", () => {
   expect(readFileSync(file, "utf8")).toBe(skillFiles("claude")["SKILL.md"]);
 });
 
-test("this repository's own project copies match the skills the executable installs", () => {
-  // Project copies win over the user's, so an agent working here would read a stale skill if these fell behind.
-  const read = (file: string) => readFileSync(path.join(root, file), "utf8").replace(/\r\n/g, "\n");
-  const lf = (text: string) => text.replace(/\r\n/g, "\n");
-  for (const skill of SKILL_NAMES) {
-    expect(read(`.agents/skills/${skill}/SKILL.md`)).toBe(lf(skillFiles("codex", skill)["SKILL.md"]!));
-    expect(read(`.agents/skills/${skill}/agents/openai.yaml`)).toBe(lf(skillFiles("codex", skill)["agents/openai.yaml"]!));
-    expect(read(`.claude/skills/${skill}/SKILL.md`)).toBe(lf(skillFiles("claude", skill)["SKILL.md"]!));
-  }
+test("this repository keeps no project copies of its own skills", () => {
+  // The skills live in skills/ and reach an agent through the user-level install. A second copy here showed up to agents
+  // as a second skill of the same name, and they could not tell which one was current.
+  for (const skill of SKILL_NAMES) for (const folder of [".agents", ".claude", ".grok", ".gemini"]) expect(existsSync(path.join(root, folder, "skills", skill))).toBe(false);
+  expect(installSkills({ homeDirectory: home(), codexHomes: [codexHome()], projectDirectory: root }).stale).toEqual([]);
+});
+
+test("install-skills reports a project copy that fell behind, without touching it", () => {
+  const project = path.join(dir, "project");
+  const write = (file: string, text: string) => { mkdirSync(path.dirname(path.join(project, file)), { recursive: true }); writeFileSync(path.join(project, file), text, "utf8"); };
+  // An old copy for Claude, and an up-to-date one for Codex whose line endings Git rewrote.
+  write(".claude/skills/relay-task/SKILL.md", "---\nname: relay-task\n---\n옛 절차\n");
+  write(".agents/skills/relay-memo/SKILL.md", skillFiles("codex", "relay-memo")["SKILL.md"]!.replace(/\r?\n/g, "\r\n"));
+  write(".agents/skills/relay-memo/agents/openai.yaml", skillFiles("codex", "relay-memo")["agents/openai.yaml"]!);
+  const result = installSkills({ homeDirectory: home(), codexHomes: [codexHome()], projectDirectory: project });
+  expect(result.stale).toEqual([{ skill: "relay-task", host: "claude", path: path.join(project, ".claude", "skills", "relay-task") }]);
+  expect(readFileSync(path.join(project, ".claude/skills/relay-task/SKILL.md"), "utf8")).toContain("옛 절차");
+  // Run from the home folder, ~/.claude/skills is the user copy that was just installed, not a project copy.
+  expect(installSkills({ homeDirectory: home(), codexHomes: [codexHome()], projectDirectory: home() }).stale).toEqual([]);
+  const shown = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), "install-skills"],
+    { cwd: project, env: { ...process.env, RELAY_USER_HOME: home(), CODEX_HOME: undefined }, stdout: "pipe", stderr: "pipe" });
+  expect(shown.exitCode).toBe(0);
+  expect(shown.stdout.toString()).toContain("주의  이 폴더의 프로젝트 스킬 사본이 설치한 스킬과 내용이 다릅니다.");
+  expect(shown.stdout.toString()).toContain(path.join(project, ".claude", "skills", "relay-task"));
 });
 
 test("install-skills also installs relay-embedding, which tells an agent how to build the semantic index of the notes", () => {

@@ -58,7 +58,9 @@ relay blueprint create --title "<제목>" --goal "<작업 목표 지시문>" --m
 
 ## 결과 회신 (Relay 수신함)
 
-블루프린트 전달 메시지에 `relay:<deliveryId>` 발신자나 `## 결과 회신 (Relay Inbox)` 안내가 들어 있으면, `orca orchestration reply` 대신 **Relay 수신함**으로 결과를 직접 보낸다(`relay:...`는 Orca 터미널이 아니므로 `orca orchestration reply`가 `terminal_not_found`로 실패한다).
+블루프린트 전달 메시지에 `relay:<deliveryId>` 발신자나 `## 결과 회신 (Relay Inbox)` 안내가 들어 있으면 **Relay 수신함**으로 결과를 직접 보낸다. 수신함 회신은 전문과 상태(`--state`)가 남고 사람이 Relay 화면에서 본다.
+
+Orca는 전달 메시지 끝에 `orca orchestration reply --id msg_…` 안내를 스스로 붙인다. Relay의 안내와 반대로 보이지만 **그 꼬리말은 따르지 않는다.** `relay:...`는 Relay가 만든 주소라 그쪽으로는 전문과 상태가 전해지지 않는다.
 
 ```text
 # 긴 Markdown 보고서(권장): stdin으로 전문 전달
@@ -74,6 +76,7 @@ relay inbox reply <deliveryId> --file report.md --state finished
 
 - `--state`: `finished`(작업 완료, 기본) · `waiting`(사용자 확인/질문 필요) · `working`(중간 보고) · `failed`(실패)
 - `relay:dlv_...` 형태를 그대로 넘겨도 자동으로 `dlv_...`로 정규화된다.
+- 전달 ID는 받은 메시지의 `relay:<deliveryId>`다. `relay loop`로 일했으면 마지막 출력의 `다음:` 줄에 ID가 채워져 나오고, 잃었으면 `relay blueprint deliveries <Blueprint ID>`로 다시 찾는다.
 - 전달 ID가 없는 독립 보고는 `relay inbox send --from "<봇 이름>" --subject "<제목>" --stdin`을 쓴다.
 
 ## 명령 목록
@@ -86,6 +89,7 @@ relay inbox reply <deliveryId> --file report.md --state finished
 | `relay blueprint inspect <ID\|slug>` | 설계도의 노드·와이어·참조 메모·경고 확인 |
 | `relay blueprint link <ID\|slug>` | 다른 에이전트/채팅에 붙여 넣을 참조 문구 한 줄 출력 |
 | `relay blueprint bots [--adapter <종류>]` | 전달 가능한 봇 목록과 상태 확인 (Orca 봇, Webhook 봇 등) |
+| `relay blueprint deliveries [ID\|slug]` | 봇 전달 기록: 전달 ID·상태·대상 봇·회신 수 (`--state sent,working,waiting`, `--limit`). 진행 중 전달에는 회신 명령을 함께 보임 |
 | `relay blueprint send <ID\|slug> --bot <대상>` | 선택한 봇으로 설계도 전달 (`--adapter`, `--chat new\|home\|<id>`, `--type handoff\|question`, `--style link\|hybrid\|inline`, `--workflow plan\|direct`, `--note "..."`) |
 | `relay inbox reply <deliveryId>` | 블루프린트 전달에 대한 작업 결과(Markdown 전문)를 Relay 수신함으로 회신 (`--body`, `--file`, `--stdin`, `--state`, `--subject`) |
 | `relay inbox [list] [--unread]` | 수신함에 도착한 봇 응답 목록 조회 (`show <ID>`, `read <ID\|--all>`, `delete <ID>`, `send`) |

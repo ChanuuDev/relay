@@ -2,6 +2,14 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.16.0 (2026-12-10)
+
+- **`relay loop`를 따라가는 봇이 헷갈리던 곳을 정리**: 스킬·`AGENTS.md`·블루프린트 문단·출력이 `relay loop next --design <ID> …` 한 꼴만 적는다. 출력은 블루프린트를 `슬러그 (ID)`로, 끝난 묶음의 설계 메모를 `설계 <ID> (채택)`으로 보이고, 검토·완료 목록은 결과의 첫 문장만 낸다(전문은 `--full`, `--json`의 `results`)
+- 블루프린트 전달로 받은 묶음이 끝나면 회신할 전달을 찾아 `relay inbox reply dlv_… --stdin`으로 채워 준다. 전달 기록을 보는 `relay blueprint deliveries [ID]`를 더했다
+- `relay memo --find` 머리말에 문서 유형·상태·프로젝트 줄(`- 문서: 설계서 · 채택 · …`)을 내고 `--json`에 `meta`를 싣는다
+- 전달 메시지의 회신 문단이 Orca가 끝에 붙이는 `orca orchestration reply` 안내를 짚어 따르지 않게 한다
+- 저장소의 프로젝트 스킬 사본(`.agents/skills`·`.claude/skills`)을 없애 에이전트에게 스킬이 두 벌로 보이지 않게 하고, `relay install-skills`가 작업 폴더의 낡은 프로젝트 사본을 알린다
+
 ## 1.15.1 (2026-12-10)
 
 - **원격 모드에서 CLI로 보낸 블루프린트가 봇에 전해지지 않던 문제 수정**: 로컬 서버의 봇 디스패처가 원격 연결 하나를 계속 써서, 서버를 띄우고 15초가 지나면 봇 보고와 전달 선점이 조용히 멈췄다(봇이 3분 뒤 「오프라인」으로 보이고 `relay blueprint send`가 「요청됨」에 머묾). 요청마다 새로 연결한다

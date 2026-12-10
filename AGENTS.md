@@ -35,7 +35,7 @@
 - **이어서 하기**: 먼저 `relay loop`로 이어 갈 묶음(이 세션이 하던 일, 끝나지 않은 묶음)을 본다. 있으면 새로 만들지 않고 `relay loop next --design <설계 메모 ID>`로 이어서 한다.
 - **설계와 분해**: 어떻게 할지(목표·범위·결정·Task 분해·검증·위험)를 Markdown 파일로, Task 분해를 JSON 파일 `{ "project", "tasks": [{ "title", "memo" }] }`로 쓴다. Task마다 완료 조건을 `memo`에 적는다.
 - **한 번에 등록하고 시작**: `relay loop start --design-file <설계.md> --plan <plan.json>`. 설계 메모를 `<프로젝트>/설계`에 남기고, Task를 업무 보드 「할 일」 칸에 순서대로 올리고, 첫 Task를 시작해 보인다. 출력의 설계 메모 ID가 이 일의 묶음 열쇠다. 블루프린트로 받은 일이면 `--blueprint <ID>`를 붙인다.
-- **진행**: Task 하나를 끝내고 확인할 때마다 `relay loop next --result "<한 일과 확인한 방법>"`. 그 Task가 완료 칸으로 가고 다음 Task가 시작되어 나온다. 「모든 Task 완료」가 나올 때까지 되풀이하며, 몰아서 옮기지 않는다. 확인하지 못했거나 사람의 결정이 필요하면 `--review`를 붙여 검토 칸에 둔다.
+- **진행**: Task 하나를 끝내고 확인할 때마다 `relay loop next --design <설계 메모 ID> --result "<한 일과 확인한 방법>"`(출력의 `다음:` 줄 그대로). 그 Task가 완료 칸으로 가고 다음 Task가 시작되어 나온다. 「모든 Task 완료」가 나올 때까지 되풀이하며, 몰아서 옮기지 않는다. 확인하지 못했거나 사람의 결정이 필요하면 `--review`를 붙여 검토 칸에 둔다.
 - **마무리**: 설계가 바뀌면 메모를 먼저 고친다(`relay memo write --note <ID>`). 마지막 `next`가 설계 메모를 채택으로 바꾼다. 세션 요약에는 설계 메모 ID를 적는다.
 - **따로 쓰기**: Task 하나만 다루거나 순서를 바꿀 때는 `relay task`(`plan`·`start`·`note`·`done`·`reopen`)와 `relay board`를 쓴다.
 

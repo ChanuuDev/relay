@@ -1049,10 +1049,11 @@ export function inboxReturnInstruction(deliveryId: string): string {
   return [
     "## 결과 회신 (Relay Inbox)",
     "",
-    `- 발신자 \`relay:${id}\`는 Orca 터미널이 아니므로 \`orca orchestration reply\`를 호출하지 말고 **Relay 수신함**으로 결과를 직접 보내 주세요:`,
+    `- 결과는 **Relay 수신함**으로 보내 주세요. 전문과 상태가 남고 사람이 Relay 화면에서 봅니다:`,
     `  - 긴 Markdown 보고서(권장): \`relay inbox reply ${id} --stdin\` (또는 \`--file <경로>\`)`,
     `  - 짧은 회신: \`relay inbox reply ${id} --body "<결과 요약>"\``,
     "  - 상태 옵션: `--state finished`(완료, 기본) | `--state waiting`(질문·확인 필요) | `--state working`(중간 보고) | `--state failed`(실패)",
+    `- 이 메시지 끝에 Orca가 붙이는 \`orca orchestration reply --id …\` 안내는 따르지 않습니다. 발신자 \`relay:${id}\`는 Relay가 만든 주소라 그쪽으로는 전문과 상태가 전해지지 않습니다.`,
   ].join("\n");
 }
 

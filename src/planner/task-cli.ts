@@ -139,7 +139,7 @@ export function logLine(entry: Task["log"][number]): string {
   const who = entry.sessionId ? ` · ${entry.provider ?? "세션"} ${entry.sessionId.slice(0, 8)}` : entry.provider ? ` · ${entry.provider}` : "";
   return `- ${stamp(entry.at)} ${TASK_LOG_LABELS[entry.kind]}${who}${entry.text ? ` — ${entry.text.replace(/\s*\n\s*/g, " ")}` : ""}`;
 }
-/** Task 하나를 읽기 좋게 쓴다. hint를 주면 맨 아래의 다음 명령 안내를 그 글로 바꾼다(빈 글이면 뺀다). */
+/** Task 하나를 읽기 좋게 쓴다. titles는 메모 ID → 제목, 블루프린트 ID → 슬러그다. hint를 주면 맨 아래의 다음 명령 안내를 그 글로 바꾼다(빈 글이면 뺀다). */
 export function showText(task: Task, titles: Map<string, string>, hint?: string): string {
   const note = (id: string) => `${titles.get(id) ?? "메모"} · 메모 ID: ${id}`;
   const lines = [`# ${label(task)}`, "", `- ID: ${task.id}`,
@@ -147,7 +147,9 @@ export function showText(task: Task, titles: Map<string, string>, hint?: string)
     ...(task.project.trim() ? [`- 프로젝트: ${task.project.trim()}`] : []),
     ...(task.provider ? [`- 담당: ${TASK_AGENTS[task.provider].label} (${task.provider})`] : []),
     ...(task.design ? [`- 설계 메모: ${note(task.design)} (relay memo --find ${task.design.slice(0, 8)})`] : []),
-    ...(task.blueprint ? [`- 블루프린트: ${task.blueprint} (relay blueprint ${task.blueprint.slice(0, 8)})`] : []),
+    ...(task.blueprint ? [titles.get(task.blueprint)
+      ? `- 블루프린트: ${titles.get(task.blueprint)} · ID: ${task.blueprint} (relay blueprint ${titles.get(task.blueprint)})`
+      : `- 블루프린트: ${task.blueprint} (relay blueprint ${task.blueprint.slice(0, 8)})`] : []),
     `- 만든 날: ${stamp(task.createdAt)}${task.completedAt ? ` · 완료: ${stamp(task.completedAt)}` : ""}`];
   if (task.memo.trim()) lines.push("", "## 내용", "", task.memo.trim());
   if (task.notes.length) lines.push("", "## 첨부 메모 (relay memo --find <ID>로 읽습니다)", "", ...task.notes.map((id) => `- ${note(id)}`));
@@ -166,6 +168,17 @@ export async function noteTitles(tools: Tools, config: Config, ids: string[]): P
     for (const id of ids) { try { const item = index.find(id).item; if (item.kind === "note") titles.set(id, item.title.trim() || item.body.split("\n").find((line) => line.trim())?.trim().slice(0, 80) || "제목 없는 메모"); } catch { /* 지워진 메모 */ } }
   } catch { /* 메모를 읽지 못하면 ID만 보인다. */ }
   return titles;
+}
+
+/** 블루프린트의 슬러그. 전달받은 절차 문단은 슬러그를 적으므로 ID와 함께 보인다. 읽지 못하면 ID만 보인다. */
+export async function blueprintSlug(config: Config, id: string): Promise<string | null> {
+  try { return (await loadBlueprints(config)).items.find((item) => item.id === id)?.slug?.trim() || null; } catch { return null; }
+}
+/** Task 하나를 보일 때의 이름표: 설계·첨부 메모의 제목과 블루프린트의 슬러그. */
+export async function namesFor(tools: Tools, config: Config, task: Task): Promise<Map<string, string>> {
+  const [names, slug] = await Promise.all([noteTitles(tools, config, [...new Set([...task.notes, ...(task.design ? [task.design] : [])])]), task.blueprint ? blueprintSlug(config, task.blueprint) : null]);
+  if (task.blueprint && slug) names.set(task.blueprint, slug);
+  return names;
 }
 
 function boardText(view: BoardView, all: Task[], scope: string): string {
@@ -202,7 +215,7 @@ export function taskCommands(program: Command, tools: Tools) {
     .action(async (id: string, _o: unknown, c: Command) => {
       const config = loadConfig(c.optsWithGlobals().dataDir);
       const item = resolveTask((await withTasks(config, false, (access) => access.tasks())).items, id);
-      print(c, tools, { schemaVersion: 1, item }, showText(item, await noteTitles(tools, config, [...item.notes, ...(item.design ? [item.design] : [])])));
+      print(c, tools, { schemaVersion: 1, item }, showText(item, await namesFor(tools, config, item)));
     });
 
   const collect = (value: string, list: string[]) => [...list, value];
@@ -307,7 +320,7 @@ export function taskCommands(program: Command, tools: Tools) {
       const config = loadConfig(c.optsWithGlobals().dataDir);
       const all = (await withTasks(config, false, (access) => access.tasks())).items;
       const item = nextTask(all, await filterOf(config, o, all));
-      print(c, tools, { schemaVersion: 1, item }, item ? showText(item, await noteTitles(tools, config, [...item.notes, ...(item.design ? [item.design] : [])]))
+      print(c, tools, { schemaVersion: 1, item }, item ? showText(item, await namesFor(tools, config, item))
         : "할 Task가 없습니다. 조건에 맞는 할 일·진행 중 Task가 모두 끝났습니다.");
     });
 

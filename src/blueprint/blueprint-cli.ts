@@ -3,9 +3,9 @@ import path from "node:path";
 import type { Command } from "commander";
 import {
   autoLayoutGraph, blueprintLabel, blueprintReference, BLUEPRINT_WORKFLOW_LABELS, BLUEPRINT_WORKFLOWS, BOT_STATUS_LABELS, compileBlueprint,
-  DEFAULT_BLUEPRINT_BUDGET, DELIVERY_STATE_LABELS, DELIVERY_STYLES,
+  DEFAULT_BLUEPRINT_BUDGET, DELIVERY_STATE_LABELS, DELIVERY_STATES, DELIVERY_STYLES,
   INBOX_STATE_LABELS, INBOX_STATES, normalizeDeliveryId, parseBlueprint, parseBlueprintExport, parseInboxInput, resolveBlueprint, shortBlueprintRefs,
-  type Blueprint, type BlueprintEdge, type BlueprintList, type BlueprintNode, type BlueprintWorkflow, type BotDelivery, type BotListResponse, type BotTarget, type CompileSources,
+  type Blueprint, type BlueprintEdge, type BlueprintList, type BlueprintNode, type BlueprintWorkflow, type BotDelivery, type DeliveryState, type BotListResponse, type BotTarget, type CompileSources,
   type DeliveryStyle, type InboxListResponse, type InboxMessage, type InboxState, type NoteItem, type NoteList, type Session,
 } from "@relay/core";
 import { loadConfig } from "../config";
@@ -46,6 +46,33 @@ export async function loadBlueprints(config: ReturnType<typeof loadConfig>): Pro
     const res = new BlueprintStore(db).list();
     return { items: res.items, revision: res.revision };
   } finally { db.close(); }
+}
+
+/** 전달 기록. 블루프린트·상태로 좁힌다(최근 것이 먼저). */
+export async function loadDeliveries(config: ReturnType<typeof loadConfig>, filter: { blueprintId?: string; states?: DeliveryState[]; limit?: number } = {}): Promise<BotDelivery[]> {
+  if (config.mode === "remote") {
+    const qs = new URLSearchParams();
+    if (filter.blueprintId) qs.set("blueprintId", filter.blueprintId);
+    if (filter.states?.length) qs.set("state", filter.states.join(","));
+    qs.set("limit", String(filter.limit ?? 50));
+    return (await new RemoteClient(config).json<{ items: BotDelivery[] }>(`/api/v1/deliveries?${qs.toString()}`)).items;
+  }
+  const db = openDatabase(config, true);
+  try { return new BlueprintStore(db).listDeliveries({ ...filter, limit: filter.limit ?? 50 }); } finally { db.close(); }
+}
+
+/** 수신함 메시지. 블루프린트·전달로 좁힌다. */
+export async function loadInbox(config: ReturnType<typeof loadConfig>, filter: { blueprintId?: string; deliveryId?: string; unreadOnly?: boolean; limit?: number } = {}): Promise<InboxListResponse> {
+  if (config.mode === "remote") {
+    const qs = new URLSearchParams();
+    if (filter.unreadOnly) qs.set("unread", "1");
+    if (filter.deliveryId) qs.set("deliveryId", normalizeDeliveryId(filter.deliveryId));
+    if (filter.blueprintId) qs.set("blueprintId", filter.blueprintId.trim());
+    qs.set("limit", String(filter.limit ?? 50));
+    return new RemoteClient(config).json<InboxListResponse>(`/api/v1/inbox?${qs.toString()}`);
+  }
+  const db = openDatabase(config, true);
+  try { return new BlueprintStore(db).listInbox({ ...filter, limit: filter.limit ?? 50 }); } finally { db.close(); }
 }
 
 async function loadCompileSources(config: ReturnType<typeof loadConfig>): Promise<CompileSources> {
@@ -325,6 +352,28 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
       process.stdout.write(c.optsWithGlobals().json ? `${deps.asciiJson(data)}\n` : `${botsText(data)}\n`);
     });
 
+  bp.command("deliveries [id]")
+    .description("봇 전달 기록: 전달 ID·상태·대상 봇 (ID·슬러그를 주면 그 블루프린트의 전달만). 받은 일의 회신할 전달 ID를 다시 찾을 때 씀")
+    .option("--state <states>", `상태로 좁힘, 쉼표로 여럿: ${DELIVERY_STATES.join(" | ")}`)
+    .option("--limit <n>", "표시 건수 (1~200, 기본 20)")
+    .action(async (id: string | undefined, o: { state?: string; limit?: string }, c: Command) => {
+      const config = loadConfig(c.optsWithGlobals().dataDir);
+      const limit = o.limit !== undefined ? Number(o.limit) : 20;
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) invalid("--limit: 1~200 사이의 정수를 입력하세요.");
+      const states = o.state?.split(",").map((value) => value.trim()).filter(Boolean) as DeliveryState[] | undefined;
+      if (states?.some((value) => !(DELIVERY_STATES as readonly string[]).includes(value))) invalid(`--state: ${DELIVERY_STATES.join(" | ")} 중에서 쉼표로 적으세요.`);
+      const blueprint = id !== undefined ? resolveBlueprint((await loadBlueprints(config)).items, id) : null;
+      const items = await loadDeliveries(config, { ...(blueprint ? { blueprintId: blueprint.id } : {}), ...(states?.length ? { states } : {}), limit });
+      if (c.optsWithGlobals().json) return void process.stdout.write(`${deps.asciiJson({ schemaVersion: 1, blueprint: blueprint ? { id: blueprint.id, slug: blueprint.slug } : null, items })}\n`);
+      const scope = blueprint ? ` · 블루프린트 ${blueprint.slug || blueprint.id}` : "";
+      if (!items.length) return void process.stdout.write(`전달 기록이 없습니다${scope}.\n`);
+      const open = (state: DeliveryState) => state === "sent" || state === "working" || state === "waiting";
+      process.stdout.write(`${[`전달 기록 ${items.length}건${scope}`, "", ...items.map((item) => {
+        const replies = item.replies.filter((reply) => reply.from === "bot").length;
+        return `- ${item.id} · ${DELIVERY_STATE_LABELS[item.state]} · ${item.targetName} · ${formatTime(item.createdAt)}${blueprint ? "" : ` · ${item.blueprintTitle}`}${replies ? ` · 회신 ${replies}건` : ""}${open(item.state) ? `\n  회신: relay inbox reply ${item.id} --stdin` : ""}`;
+      })].join("\n")}\n`);
+    });
+
   bp.command("send <id>")
     .description("조립된 블루프린트를 선택한 봇에 전달")
     .requiredOption("--bot <target>", "대상 봇 이름 또는 ID (relay blueprint bots 참고)")
@@ -494,25 +543,7 @@ export function inboxCommands(program: Command, deps: { asciiJson: (value: unkno
     const config = loadConfig(c.optsWithGlobals().dataDir);
     const limit = o.limit !== undefined ? Number(o.limit) : 50;
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) invalid("--limit: 1~200 사이의 정수를 입력하세요.");
-    let data: InboxListResponse;
-    if (config.mode === "remote") {
-      const qs = new URLSearchParams();
-      if (o.unread) qs.set("unread", "1");
-      if (o.delivery) qs.set("deliveryId", normalizeDeliveryId(o.delivery));
-      if (o.blueprint) qs.set("blueprintId", o.blueprint.trim());
-      qs.set("limit", String(limit));
-      data = await new RemoteClient(config).json<InboxListResponse>(`/api/v1/inbox?${qs.toString()}`);
-    } else {
-      const db = openDatabase(config, true);
-      try {
-        data = new BlueprintStore(db).listInbox({
-          ...(o.unread ? { unreadOnly: true } : {}),
-          ...(o.delivery ? { deliveryId: o.delivery } : {}),
-          ...(o.blueprint ? { blueprintId: o.blueprint } : {}),
-          limit,
-        });
-      } finally { db.close(); }
-    }
+    const data = await loadInbox(config, { ...(o.unread ? { unreadOnly: true } : {}), ...(o.delivery ? { deliveryId: o.delivery } : {}), ...(o.blueprint ? { blueprintId: o.blueprint } : {}), limit });
     process.stdout.write(c.optsWithGlobals().json ? `${deps.asciiJson(data)}\n` : `${inboxListText(data)}\n`);
   }
 

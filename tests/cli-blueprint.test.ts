@@ -234,6 +234,41 @@ describe("relay blueprint CLI", () => {
     const delOut = JSON.parse(runCli(dir, ["inbox", "delete", replyJson.item.id, "--json"]).stdout) as { deleted: boolean };
     expect(delOut.deleted).toBe(true);
 
+    // relay loop는 묶음이 끝나면 회신할 전달 ID를 채워 준다(봇이 처음 받은 메시지를 다시 찾지 않게).
+    const env = { RELAY_ORCA_CLI: cliPath, CLAUDE_CODE_SESSION_ID: "session-bot" };
+    const first = (JSON.parse(runCli(dir, ["blueprint", "send", "auth-guide", "--bot", "demo-bot", "--json"], env).stdout) as { delivery: { id: string } }).delivery.id;
+    const loopPlan = path.join(dir, "loop-plan.json");
+    writeFileSync(loopPlan, JSON.stringify({ tasks: [{ title: "만료 정책 점검" }] }), "utf8");
+    expect(runCli(dir, ["loop", "start", "--blueprint", "auth-guide", "--plan", loopPlan, "--json"], env).code).toBe(0);
+    // 등록한 뒤에 온 전달이 있어도, 이 묶음을 등록하기 전에 온 가장 최근 전달을 고르고 그 까닭을 밝힌다.
+    const later = (JSON.parse(runCli(dir, ["blueprint", "send", "auth-guide", "--bot", "demo-bot", "--json"], env).stdout) as { delivery: { id: string } }).delivery.id;
+    const listed = JSON.parse(runCli(dir, ["blueprint", "deliveries", "auth-guide", "--state", "sent,working,waiting", "--json"]).stdout) as { blueprint: { slug: string }; items: Array<{ id: string; state: string }> };
+    expect(listed.blueprint.slug).toBe("auth-guide");
+    expect(listed.items.map((item) => item.id)).toContain(first);
+    expect(listed.items.map((item) => item.id)).toContain(later);
+    expect(listed.items.every((item) => item.state === "sent")).toBe(true);
+    const deliveriesText = runCli(dir, ["blueprint", "deliveries", "auth-guide"]).stdout;
+    expect(deliveriesText).toContain(`- ${first} · 전달됨 · demo-bot · `);
+    expect(deliveriesText).toContain(`  회신: relay inbox reply ${first} --stdin`);
+    expect(deliveriesText).toContain(`- ${sendJson.delivery.id} · 완료 · demo-bot · `);
+    expect(runCli(dir, ["blueprint", "deliveries", "--state", "nope"]).code).toBe(2);
+    // 어댑터는 봇이 채팅에서 한마디만 해도 전달을 완료로 바꾼다. 그것은 봇이 보낸 결과가 아니므로 여전히 회신할 전달이다.
+    const store = openDatabase(loadConfig(dir));
+    try { new BlueprintStore(store).updateDelivery(first, { state: "finished", reply: { at: Date.now(), from: "bot", text: "자료부터 받겠습니다.", messageId: "chat:chat-9:1" } }); } finally { store.close(); }
+    const loopDone = runCli(dir, ["loop", "next", "--blueprint", "auth-guide", "--result", "만료 정책을 점검했다"], env);
+    expect(loopDone.code).toBe(0);
+    const lastLine = loopDone.stdout.trimEnd().split("\n").at(-1)!;
+    expect(lastLine).toContain(`결과를 회신합니다: relay inbox reply ${first} --stdin`);
+    expect(lastLine).toContain("진행 중인 전달이 2건 더 있습니다");
+    expect(loopDone.stdout).not.toContain("<deliveryId>");
+    const loopJson = JSON.parse(runCli(dir, ["loop", "--blueprint", "auth-guide", "--json"], env).stdout) as { stage: string; command: string; delivery: { id: string; state: string; replied: boolean } };
+    expect(loopJson).toMatchObject({ stage: "done", command: `relay inbox reply ${first} --stdin`, delivery: { id: first, state: "finished", replied: false } });
+    // 수신함으로 회신하고 나면 이미 보냈다고 알린다.
+    for (const item of listed.items) expect(runCli(dir, ["inbox", "reply", item.id, "--body", "끝", "--json"]).code).toBe(0);
+    const replied = runCli(dir, ["loop", "--blueprint", "auth-guide"], env).stdout;
+    expect(replied).toContain(`전달 ${first}에는 수신함 회신을 이미 보냈습니다`);
+    expect(JSON.parse(runCli(dir, ["loop", "--blueprint", "auth-guide", "--json"], env).stdout)).toMatchObject({ command: null, delivery: { id: first, replied: true } });
+
     const outFile = path.join(dir, "bp-export.json");
     expect(runCli(dir, ["blueprint", "export", outFile]).code).toBe(0);
     const dir2 = temporary();

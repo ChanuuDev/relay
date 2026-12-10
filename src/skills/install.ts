@@ -29,10 +29,15 @@ export interface SkillInstallEntry {
   detail?: string;
 }
 
+/** A project copy of a skill (`<project>/.claude/skills/<skill>` and the like) whose content is not what this executable installs. */
+export interface StaleProjectCopy { skill: SkillName; host: SkillHost; path: string }
+
 export interface SkillInstallResult {
   schemaVersion: 1;
   skills: SkillName[];
   targets: SkillInstallEntry[];
+  /** Project copies under the working directory that fell behind. A host reads the project copy before the user's, so these hide what was just installed. */
+  stale: StaleProjectCopy[];
 }
 
 export interface SkillInstallOptions {
@@ -43,6 +48,8 @@ export interface SkillInstallOptions {
   geminiHome?: string;
   /** Replace an existing copy whose content differs; without it the host is reported as skipped. */
   force?: boolean;
+  /** Where to look for project copies that fell behind; by default the working directory. */
+  projectDirectory?: string;
 }
 
 /** The aliases a reader may pass to relay-session. Cursor reads the Claude and Codex copies, so it gets no copy of its own. */
@@ -151,13 +158,40 @@ function installTarget(skill: SkillName, host: SkillHost, root: string, force: b
   }
 }
 
+/** Where each host reads a project's own skills from, relative to the project folder. */
+const PROJECT_FOLDERS: { host: SkillHost; folder: string }[] = [
+  { host: "claude", folder: ".claude" }, { host: "codex", folder: ".agents" }, { host: "grok", folder: ".grok" }, { host: "gemini", folder: ".gemini" }];
+
+/** Project copies whose content differs from what this executable installs. They are only reported: the project owns those files,
+ *  and an agent that sees the skill twice cannot tell which one is current. Line endings are ignored, since Git may have rewritten them. */
+export function staleProjectCopies(directory: string, userRoots: string[]): StaleProjectCopy[] {
+  const key = (file: string) => (process.platform === "win32" ? path.resolve(file).toLowerCase() : path.resolve(file));
+  const lf = (text: string) => text.replace(/\r\n/g, "\n");
+  return PROJECT_FOLDERS.flatMap(({ host, folder }) => {
+    const root = path.join(directory, folder);
+    // Run from the home folder, these are the user copies that were just installed.
+    if (userRoots.some(user => key(user) === key(root))) return [];
+    return SKILL_NAMES.flatMap((skill): StaleProjectCopy[] => {
+      const dir = path.join(root, "skills", skill);
+      try {
+        const differs = Object.entries(skillFiles(host, skill)).some(([relative, content]) => {
+          const file = path.join(dir, relative);
+          return inspect(file).kind === "file" && lf(readFileSync(file, "utf8")) !== lf(content);
+        });
+        return differs ? [{ skill, host, path: dir }] : [];
+      } catch { return []; }
+    });
+  });
+}
+
 /** Every skill on every host, skill by skill, so the relay-session rows come first as they always have. */
 export function installSkills(options: SkillInstallOptions = {}): SkillInstallResult {
   try {
     const force = options.force === true;
     const roots = skillRoots(options);
     return { schemaVersion: 1, skills: [...SKILL_NAMES],
-      targets: SKILL_NAMES.flatMap(skill => roots.map(({ host, root }) => installTarget(skill, host, root, force))) };
+      targets: SKILL_NAMES.flatMap(skill => roots.map(({ host, root }) => installTarget(skill, host, root, force))),
+      stale: staleProjectCopies(options.projectDirectory ?? process.cwd(), roots.map(({ root }) => root)) };
   } catch (error) {
     throw storageError(error);
   }

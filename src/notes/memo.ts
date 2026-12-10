@@ -1,4 +1,4 @@
-import { labelOf, noteFileUrl, plainLine, type NoteFile, type NoteItem } from "@relay/core";
+import { DOC_STATUS_NAME, DOC_TYPE_NAME, labelOf, noteFileUrl, plainLine, type NoteFile, type NoteItem, type NoteMeta } from "@relay/core";
 import { RelayError } from "../errors";
 
 // `relay memo`가 AI 에이전트에게 메모를 보여 주는 방법. 저장소에서 받은 목록 하나로 트리·찾기·검색을 모두 한다.
@@ -12,7 +12,8 @@ export type MemoRow = { id: string; kind: NoteItem["kind"]; parentId: string | n
 export type MemoList = { schemaVersion: 1; revision: number; api: string; folder: { id: string; name: string; path: MemoPath } | null; notes: number; folders: number; items: MemoRow[] };
 /** 찾은 항목. item은 메모 API와 같은 모양이라 고친 뒤 그대로 upserts에 넣는다. 폴더는 그 아래 항목을 트리 순서로 함께 담는다. */
 export type MemoEntry = { item: NoteItem; path: MemoPath; depth: number };
-export type MemoFound = { schemaVersion: 1; revision: number; api: string; item: NoteItem; path: MemoPath; items?: MemoEntry[] };
+export type MemoFound = { schemaVersion: 1; revision: number; api: string; item: NoteItem; path: MemoPath; items?: MemoEntry[];
+  /** 메모 하나를 읽을 때의 문서 정보(유형·상태·프로젝트). 일반 메모면 null이고, 읽지 못했으면 없다. */ meta?: NoteMeta | null };
 export type MemoHit = { id: string; kind: NoteItem["kind"]; label: string; path: MemoPath; updatedAt: number; lines: string[] };
 export type MemoSearch = { schemaVersion: 1; revision: number; api: string; query: string; total: number; items: MemoHit[] };
 
@@ -178,20 +179,27 @@ export function listText(list: MemoList): string {
 }
 
 /** 메모 하나. 올린 파일이면 형식을 밝히고, 그림·PDF는 본문 대신 내용을 받을 주소를 적는다(내용은 읽기 전용이다). */
-function noteBlock(note: Note, path: MemoPath, level: number, api: string): string[] {
+function noteBlock(note: Note, path: MemoPath, level: number, api: string, meta?: NoteMeta | null): string[] {
   const title = labelOf(note);
   const { file } = note;
-  const head = [`${"#".repeat(level)} ${title}`, "", `- 메모 ID: ${note.id}`, `- 위치: ${where(path)}`, `- 수정: ${memoTime(note.updatedAt)}`];
+  const head = [`${"#".repeat(level)} ${title}`, "", `- 메모 ID: ${note.id}`, `- 위치: ${where(path)}`, `- 수정: ${memoTime(note.updatedAt)}`, ...docLine(meta)];
   if (!file) return [...head, "", note.body.replace(/\s+$/, "") || "(본문 없음)"];
   if (file.format === "text") return [...head, "- 형식: 글 파일(소스 코드). 본문이 파일 내용 그대로다.", "", note.body.replace(/\s+$/, "") || "(빈 파일)"];
   return [...head, `- 형식: ${FORMAT_NAMES[file.format]} (${file.type}, ${sizeText(file.size)}) · 읽기 전용`, "",
     `(본문이 없는 파일입니다. 내용 받기: GET ${api}${noteFileUrl(file.blob)})`];
 }
 
-export function findText(found: MemoFound): string {
+/** 문서 정보 한 줄: 설계서·결정 기록인지, 초안인지 채택됐는지. 정보가 없는 일반 메모에는 줄을 내지 않는다. */
+function docLine(meta: NoteMeta | null | undefined): string[] {
+  if (!meta || (meta.docType === "memo" && !meta.docStatus && !meta.project.trim())) return [];
+  return [`- 문서: ${[DOC_TYPE_NAME[meta.docType], meta.docStatus ? DOC_STATUS_NAME[meta.docStatus] : "", meta.project.trim() ? `프로젝트 ${meta.project.trim()}` : ""].filter(Boolean).join(" · ")}`];
+}
+
+/** metas를 주면 메모마다 문서 정보 줄을 붙인다(폴더를 읽을 때는 담긴 메모마다). */
+export function findText(found: MemoFound, metas?: ReadonlyMap<string, NoteMeta>): string {
   const { item } = found;
   // 제목이 없는 메모는 이름을 본문 첫 줄에서 빌리므로, 제목 줄을 따로 붙이면 같은 줄이 두 번 보인다.
-  if (item.kind === "note") return `${noteBlock(item, found.path, 1, found.api).slice(item.title.trim() ? 0 : 2).join("\n")}\n`;
+  if (item.kind === "note") return `${noteBlock(item, found.path, 1, found.api, found.meta ?? metas?.get(item.id)).slice(item.title.trim() ? 0 : 2).join("\n")}\n`;
   const entries = found.items ?? [];
   const notes = entries.filter((entry): entry is MemoEntry & { item: Note } => entry.item.kind === "note");
   const folders = entries.length - notes.length;
@@ -199,7 +207,7 @@ export function findText(found: MemoFound): string {
     `- 담긴 것: 메모 ${notes.length}개${folders ? ` · 하위 폴더 ${folders}개` : ""}`];
   if (!entries.length) return `${[...lines, "", "이 폴더는 비어 있습니다."].join("\n")}\n`;
   lines.push("", "## 목록", "", ...entries.map((entry) => `${"  ".repeat(entry.depth)}- ${entry.item.kind === "folder" ? `[폴더] ${labelOf(entry.item)}` : labelOf(entry.item)} · ID: ${entry.item.id}`));
-  for (const entry of notes) lines.push("", "---", "", ...noteBlock(entry.item, entry.path, 2, found.api));
+  for (const entry of notes) lines.push("", "---", "", ...noteBlock(entry.item, entry.path, 2, found.api, metas?.get(entry.item.id)));
   return `${lines.join("\n")}\n`;
 }
 

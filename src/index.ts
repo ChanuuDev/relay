@@ -16,14 +16,14 @@ import { autoInstallHostHooks, installHostHooks } from "./hooks/install";
 import { transcriptModels } from "./hooks/transcript";
 import { EXPORT_FORMAT, NoteStore, parseExport, parseExportImages, type NoteItem } from "./notes/notes.store";
 import { findText, listText, MemoIndex, searchText } from "./notes/memo";
-import { embedCommands, memoDocCommands, rankedSearch, repoName, searchNotes, semanticLinks, toHits } from "./notes/embed-cli";
+import { embedCommands, memoDocCommands, rankedSearch, repoName, searchNotes, semanticLinks, toHits, withIndex } from "./notes/embed-cli";
 import { blueprintCommands, inboxCommands } from "./blueprint/blueprint-cli";
 import { memoWriteCommands } from "./notes/memo-write";
 import { taskCommands } from "./planner/task-cli";
 import { loopCommands } from "./planner/loop-cli";
 import { graphml, GraphTool, linkedText, mapText, mermaid, neighborsText, pathResultText, suggestText, type GraphSource, type SessionScope } from "./notes/graph";
 import { DEFAULT_BUDGET, MAX_BUDGET, MIN_BUDGET } from "./web/lib/graph-context";
-import { parseSearch, type NoteList } from "@relay/core";
+import { parseSearch, type NoteList, type NoteMeta } from "@relay/core";
 import { copyToClipboard } from "./output/clipboard";
 import { render } from "./output/human";
 import { browse, copyNotice, interactiveTerminal, terminalContext } from "./output/interactive";
@@ -245,8 +245,15 @@ const memo = program.command("memo").description("AI 에이전트용 메모: 목
       if (ranked) return void process.stdout.write(c.optsWithGlobals().json ? `${asciiJson(ranked.data)}\n` : ranked.text.replace(/\n*$/, "\n"));
     }
     const index = await memoIndex(config);
-    const [data, text] = o.list ? withText(index.list(o.folder), listText)
-      : o.find !== undefined ? withText(index.find(o.find), findText) : withText(index.search(o.search!), searchText);
+    if (o.find !== undefined) {
+      // 읽는 자리에서 문서 정보(설계서·채택 등)를 함께 보인다. 문서 정보를 읽지 못해도(옛 서버) 메모는 보인다.
+      const found = index.find(o.find);
+      let metas: Map<string, NoteMeta> | null = null;
+      try { metas = new Map((await withIndex(config, (api) => api.metaList())).items.map((meta) => [meta.noteId, meta])); } catch { /* 옛 서버는 문서 정보 API가 없거나 다른 모양으로 답한다. */ }
+      const data = found.item.kind === "note" && metas ? { ...found, meta: metas.get(found.item.id) ?? null } : found;
+      return void process.stdout.write(c.optsWithGlobals().json ? `${asciiJson(data)}\n` : findText(data, metas ?? undefined).replace(/\n*$/, "\n"));
+    }
+    const [data, text] = o.list ? withText(index.list(o.folder), listText) : withText(index.search(o.search!), searchText);
     process.stdout.write(c.optsWithGlobals().json ? `${asciiJson(data)}\n` : text.replace(/\n*$/, "\n"));
   });
 const withText = <T,>(data: T, text: (value: T) => string): [T, string] => [data, text(data)];
@@ -512,7 +519,8 @@ program.command("install-hooks").description("Claude/Grok/Codex 세션 훅·시�
   .option("--bin-dir <path>", "relay.exe와 훅 래퍼를 둘 절대경로")
   .action((o, c: Command) => {
     const hooks = installHostHooks({ binDirectory: o.binDir === undefined ? undefined : directory(o.binDir, false) });
-    const result = { ...hooks, skills: installSkills().targets };
+    const skills = installSkills();
+    const result = { ...hooks, skills: skills.targets, stale: skills.stale };
     if (c.optsWithGlobals().json) return void process.stdout.write(JSON.stringify(result) + "\n");
     process.stdout.write(render(result).map(line => line.text).join("\n") + "\n");
   });

@@ -308,6 +308,9 @@ describe("Blueprint 공용 엔진 (@relay/core)", () => {
       const message = botDeliveryMessage(plan, style, "추가 지시", { deliveryId: "dlv_1" });
       expect(count(message)).toBe(1);
       expect(message.indexOf(heading)).toBeLessThan(message.indexOf("## 결과 회신"));
+      // 회신 문단은 본문의 맨 끝이고, Orca가 뒤에 붙이는 회신 안내를 짚어 따르지 않게 한다.
+      expect(message).toContain("relay inbox reply dlv_1 --stdin");
+      expect(message.trimEnd().split("\n").at(-1)).toContain("`orca orchestration reply --id …` 안내는 따르지 않습니다");
       expect(botDeliveryMessage(legacy, style, "", { deliveryId: "dlv_1" })).not.toContain(heading);
     }
 
