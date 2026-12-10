@@ -15,11 +15,11 @@ import { PlannerStore } from "./planner.store";
 // `relay task`·`relay board`: 에이전트가 설계 하나를 Task로 쪼개 등록하고, 업무 보드에서 하나씩 시작해 끝낸다.
 // 저장은 이미 있는 Tasks·보드 저장 경로만 쓰고, 상태 전이는 공용 코어의 함수가 계산한다(화면과 같은 규칙). 쓰는 법은 relay-task 스킬에 있다.
 
-type Tools = { asciiJson: (value: unknown) => string; memoIndex: (config: Config) => Promise<MemoIndex> };
-type Access = { tasks: () => Promise<TaskList>; apply: (batch: TaskBatch) => Promise<PlannerApplied>; board: (action: BoardAction) => Promise<BoardApplied> };
+export type Tools = { asciiJson: (value: unknown) => string; memoIndex: (config: Config) => Promise<MemoIndex> };
+export type Access = { tasks: () => Promise<TaskList>; apply: (batch: TaskBatch) => Promise<PlannerApplied>; board: (action: BoardAction) => Promise<BoardApplied> };
 
 /** 로컬 저장소나 원격 서버의 Tasks를 열어 한 가지 일을 한다. */
-async function withTasks<T>(config: Config, write: boolean, action: (access: Access) => Promise<T>): Promise<T> {
+export async function withTasks<T>(config: Config, write: boolean, action: (access: Access) => Promise<T>): Promise<T> {
   if (config.mode === "remote") {
     const client = new RemoteClient(config, 30_000);
     // 옛 원격 서버는 설계·블루프린트·작업 기록을 모른다. 빠진 필드를 빈 값으로 채워 같은 모양으로 읽는다.
@@ -36,9 +36,9 @@ async function withTasks<T>(config: Config, write: boolean, action: (access: Acc
 
 const pad = (value: number) => String(value).padStart(2, "0");
 const stamp = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const label = (task: Pick<Task, "title">) => task.title.trim() || "제목 없는 Task";
+export const label = (task: Pick<Task, "title">) => task.title.trim() || "제목 없는 Task";
 const agentName = (provider: TaskProvider | null) => (provider ? TASK_AGENTS[provider].label : "");
-const print = (command: Command, tools: Tools, data: unknown, text: string): void =>
+export const print = (command: Command, tools: Tools, data: unknown, text: string): void =>
   void process.stdout.write(command.optsWithGlobals().json ? `${tools.asciiJson(data)}\n` : text.replace(/\n*$/, "\n"));
 
 function statusOf(value: string | undefined, name: string, fallback: TaskStatus): TaskStatus {
@@ -47,7 +47,7 @@ function statusOf(value: string | undefined, name: string, fallback: TaskStatus)
   return value as TaskStatus;
 }
 /** 담당 에이전트. none은 비운다. */
-function providerOf(value: string | undefined, name = "--provider"): TaskProvider | null | undefined {
+export function providerOf(value: string | undefined, name = "--provider"): TaskProvider | null | undefined {
   if (value === undefined) return undefined;
   if (value === "none" || value === "") return null;
   if (!(TASK_PROVIDERS as readonly string[]).includes(value)) invalid(`${name}: ${TASK_PROVIDERS.join(" | ")} | none 중 하나를 입력하세요.`);
@@ -55,19 +55,19 @@ function providerOf(value: string | undefined, name = "--provider"): TaskProvide
 }
 
 /** 기록에 남길 세션. 준 값이 없으면 지금 호스트의 세션 환경 변수에서 읽는다(임의로 만들지 않는다). */
-function actorOf(o: { sessionId?: string; sessionProvider?: string }): TaskActor {
+export function actorOf(o: { sessionId?: string; sessionProvider?: string }): TaskActor {
   if (o.sessionId?.trim()) return { provider: o.sessionProvider?.trim() || null, sessionId: o.sessionId.trim() };
   const hosts: Array<[string, string | undefined]> = [["anthropic", process.env.CLAUDE_CODE_SESSION_ID], ["openai", process.env.CODEX_THREAD_ID],
     ["xai", process.env.GROK_SESSION_ID], ["google", process.env.ANTIGRAVITY_CONVERSATION_ID]];
   const found = hosts.find(([, id]) => id?.trim());
   return found ? { provider: o.sessionProvider?.trim() || found[0], sessionId: found[1]!.trim() } : { provider: o.sessionProvider?.trim() || null, sessionId: null };
 }
-const withActor = (command: Command) => command
+export const withActor = (command: Command) => command
   .option("--session-id <id>", "기록에 남길 Agent Session ID (없으면 호스트의 세션 환경 변수)")
   .option("--session-provider <provider>", "그 세션의 제공자: anthropic | openai | xai | cursor | google");
 
 /** 글 파일이나 표준 입력(-)을 UTF-8로 읽는다. BOM과 Windows PowerShell의 UTF-16도 받는다. */
-function readText(file: string, what: string): string {
+export function readText(file: string, what: string): string {
   let bytes: Uint8Array;
   try { bytes = readFileSync(file === "-" ? 0 : path.resolve(file)); } catch { throw new RelayError("FILE_NOT_FOUND", `${what}을(를) 읽을 수 없습니다: ${file}`, 3, 404); }
   const text = bytes[0] === 0xff && bytes[1] === 0xfe ? new TextDecoder("utf-16le").decode(bytes) : new TextDecoder("utf-8").decode(bytes);
@@ -75,7 +75,7 @@ function readText(file: string, what: string): string {
 }
 
 /** 이미 Task에 적힌 값(설계 메모·블루프린트 ID) 가운데서 앞부분으로 고른다. 하나로 정해지지 않으면 준 값을 그대로 쓴다. */
-function known(values: Array<string | null>, raw: string): string {
+export function known(values: Array<string | null>, raw: string): string {
   const wanted = raw.trim();
   const set = [...new Set(values.filter((value): value is string => Boolean(value)))];
   if (set.includes(wanted)) return wanted;
@@ -105,7 +105,7 @@ const withFilter = (command: Command) => command
   .option("--provider <provider>", `담당 에이전트로 좁힘: ${TASK_PROVIDERS.join(" | ")} | none`);
 
 /** 메모 ID(앞부분도 받음)를 실제 메모로 확인한다. 폴더는 받지 않는다. */
-function noteId(index: MemoIndex, raw: string, name: string): string {
+export function noteId(index: MemoIndex, raw: string, name: string): string {
   const item = index.resolve(raw);
   if (item.kind !== "note") invalid(`${name}: 폴더가 아니라 메모 ID를 주세요.`);
   return item.id;
@@ -135,11 +135,12 @@ function listText(items: Task[], all: Task[], hiddenDone: number): string {
   return lines.join("\n");
 }
 
-function logLine(entry: Task["log"][number]): string {
+export function logLine(entry: Task["log"][number]): string {
   const who = entry.sessionId ? ` · ${entry.provider ?? "세션"} ${entry.sessionId.slice(0, 8)}` : entry.provider ? ` · ${entry.provider}` : "";
   return `- ${stamp(entry.at)} ${TASK_LOG_LABELS[entry.kind]}${who}${entry.text ? ` — ${entry.text.replace(/\s*\n\s*/g, " ")}` : ""}`;
 }
-function showText(task: Task, titles: Map<string, string>): string {
+/** Task 하나를 읽기 좋게 쓴다. hint를 주면 맨 아래의 다음 명령 안내를 그 글로 바꾼다(빈 글이면 뺀다). */
+export function showText(task: Task, titles: Map<string, string>, hint?: string): string {
   const note = (id: string) => `${titles.get(id) ?? "메모"} · 메모 ID: ${id}`;
   const lines = [`# ${label(task)}`, "", `- ID: ${task.id}`,
     `- 상태: ${TASK_STATUS_LABELS[task.status]} · ${task.board ? `업무 보드 ${TASK_STATUS_LABELS[task.status]} 칸` : task.status === "done" ? "보드에 없음" : "인벤토리"}`,
@@ -151,13 +152,13 @@ function showText(task: Task, titles: Map<string, string>): string {
   if (task.memo.trim()) lines.push("", "## 내용", "", task.memo.trim());
   if (task.notes.length) lines.push("", "## 첨부 메모 (relay memo --find <ID>로 읽습니다)", "", ...task.notes.map((id) => `- ${note(id)}`));
   if (task.log.length) lines.push("", "## 작업 기록", "", ...task.log.map(logLine));
-  const hint = task.status === "todo" ? `시작: relay task start ${task.id.slice(0, 8)}`
+  const own = task.status === "todo" ? `시작: relay task start ${task.id.slice(0, 8)}`
     : task.status === "doing" ? `기록: relay task note ${task.id.slice(0, 8)} "<글>" · 끝: relay task done ${task.id.slice(0, 8)} --result "<결과>" (검토가 필요하면 review)` : "";
-  if (hint) lines.push("", hint);
+  if (hint ?? own) lines.push("", hint ?? own);
   return lines.join("\n");
 }
 /** 메모 제목. 메모를 읽지 못해도 Task는 보인다. */
-async function noteTitles(tools: Tools, config: Config, ids: string[]): Promise<Map<string, string>> {
+export async function noteTitles(tools: Tools, config: Config, ids: string[]): Promise<Map<string, string>> {
   const titles = new Map<string, string>();
   if (!ids.length) return titles;
   try {

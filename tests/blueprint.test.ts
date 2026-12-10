@@ -299,8 +299,7 @@ describe("Blueprint 공용 엔진 (@relay/core)", () => {
     const plan = compileBlueprint(sampleBlueprint(graph("plan")), { notes: [] });
     expect(plan.workflow).toBe("plan");
     expect(plan.workflowText).toBe(taskWorkflowInstruction({ blueprintRef: "deploy-plan", project: "my-app" }));
-    expect(plan.workflowText).toContain('"blueprint": "deploy-plan"');
-    expect(plan.workflowText).toContain("relay task next --blueprint deploy-plan");
+    expect(plan.workflowText).toContain("relay loop start --blueprint deploy-plan --project \"my-app\" --design-file");
     expect(plan.workflowText).toContain('--project "my-app"');
     expect(count(plan.markdown)).toBe(1);
     expect(plan.markdown.indexOf(heading)).toBeLessThan(plan.markdown.indexOf("## 탐색 방법"));

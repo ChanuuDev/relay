@@ -33,12 +33,14 @@ relay blueprint <ID>
 
 ## 작업 절차 (Relay 업무)
 
-설계도 끝이나 전달 메시지에 `## 작업 절차 (Relay 업무)` 문단이 있으면, 바로 고치기 시작하지 말고 **설계 메모 → Task → 업무 보드** 순서로 진행한다. 자세한 절차는 relay-task 스킬에 있다.
+설계도 끝이나 전달 메시지에 `## 작업 절차 (Relay 업무)` 문단이 있으면, 바로 고치기 시작하지 말고 **설계 메모 → Task → 업무 보드** 순서로, `relay loop` 하나로 끝까지 진행한다. 자세한 절차는 relay-task 스킬에 있다.
 
-1. 설계 메모를 남긴다: `relay memo write --path "<프로젝트 폴더>/설계" --title "<제목>" --type design --file <파일>`
-2. Task로 쪼개 등록한다: `relay task plan <파일>` — JSON에 `"design": "<설계 메모 ID>"`와 `"blueprint": "<Blueprint ID>"`를 적는다. 블루프린트 앱이 이 설계도에서 나온 Task의 진행을 보인다.
-3. 하나씩 진행한다: `relay task next --blueprint <ID>` → `relay task start <Task ID>` → 작업 → `relay task done <Task ID> --result "<결과>"`
+1. 어떻게 할지 설계를 Markdown 파일로, Task 분해를 JSON 파일(`{ "tasks": [{ "title": "…", "memo": "내용과 완료 조건" }] }`)로 쓴다.
+2. 한 번에 등록하고 시작한다: `relay loop start --blueprint <Blueprint ID> --design-file <설계.md> --plan <plan.json>` — 설계 메모를 남기고, Task를 업무 보드에 순서대로 올리고, 첫 Task를 시작해 보인다. 블루프린트 앱이 이 설계도에서 나온 Task의 진행을 보인다.
+3. Task 하나를 끝낼 때마다 출력의 마지막 줄대로 `relay loop next --design <설계 메모 ID> --result "<한 일과 확인한 방법>"`을 부른다. 다음 Task가 시작되어 나온다. 「모든 Task 완료」가 나올 때까지 멈추지 않고 되풀이한다.
 4. 모두 끝나면 아래 「결과 회신」대로 수신함에 회신한다.
+
+`relay loop`가 없는 옛 판이면 `relay memo write` → `relay task plan` → `relay task start|done`으로 같은 일을 한다.
 
 문단이 없는 설계도는 지시사항대로 바로 작업한다. 문단을 이번만 붙이거나 빼서 읽으려면 `relay blueprint <ID> --workflow plan|direct`를 쓴다.
 

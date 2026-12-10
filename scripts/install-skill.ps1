@@ -21,7 +21,7 @@ $skills = [ordered]@{
     'relay-graph' = 'argument-hint: <query|memo-id>'
     'relay-embedding' = 'argument-hint: [status|cards|run|setup|doctor|eval]'
     'relay-blueprint' = 'argument-hint: <blueprint-id|slug|list|bots|send>'
-    'relay-task' = 'argument-hint: [task-id|design-memo-id|next]'
+    'relay-task' = 'argument-hint: [blueprint-id|design-memo-id|task-id]'
 }
 function Test-Link([string]$ItemPath) {
     # Test-Path follows a link, so a dangling junction is recognised through its own attributes instead.

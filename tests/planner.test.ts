@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import path from "node:path";
 import { activityStreaks, bucketActivity, dayKey, fetchHolidayYear, holidayApiRequest, holidaysBetween, holidaysStale, isDate, isDateTime, koreanHolidays, mergedHolidayList,
-  msUntilSeoulMidnight, normalizeApiHolidays, parseActivityQuery, parseEvent, parseHolidayApi, parseHolidayQuery, parseTask, placeOnBoard, removeFromBoard, filterTasks, MAX_TASK_LOG, moveTask, nextTask, parseTaskFilter, parseTaskPlan, planTasks, resolveTask, stepTask, taskProgress, type Task } from "@relay/core";
+  msUntilSeoulMidnight, normalizeApiHolidays, parseActivityQuery, parseEvent, parseHolidayApi, parseHolidayQuery, parseTask, placeOnBoard, removeFromBoard, filterTasks, MAX_TASK_LOG, moveTask, nextTask, loopState, startedBy, parseTaskFilter, parseTaskPlan, planTasks, resolveTask, stepTask, taskProgress, type Task } from "@relay/core";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { holidayCachePath, readHolidayCache, startHolidaySync, syncLocalHolidays } from "../src/planner/holidays";
 import { handler } from "../src/web/server";
@@ -98,6 +98,28 @@ describe("작업 절차: 묶음 등록과 한 걸음씩 진행", () => {
     expect(nextTask(tasks, { design: "none" })).toBeNull();
     expect(nextTask([task("x", { design: "d" }), task("y", { board: true, position: 1 })], { design: "d" })!.id).toBe("x");
     expect(taskProgress([task("a"), task("b", { status: "done" }), task("c", { status: "doing" })])).toEqual({ total: 3, todo: 1, doing: 1, review: 0, done: 1 });
+  });
+
+  test("loop 단계: 빈 묶음은 plan, 할 일·진행 중이 있으면 work, 검토만 남으면 review, 모두 끝나면 done", () => {
+    expect(loopState([])).toMatchObject({ stage: "plan", current: null, upcoming: null, foreign: false });
+    const todo = [task("second", { board: true, position: 2 }), task("first", { board: true, position: 1 })];
+    expect(loopState(todo)).toMatchObject({ stage: "work", current: null, upcoming: { id: "first" } });
+    // 진행 중이 여럿이면 지금 세션이 시작한 Task를 고른다. 남의 세션이 시작한 것만 있으면 foreign이다.
+    const other = stepTask(todo, "first", { kind: "start", actor: { provider: "openai", sessionId: "other" } }, 100);
+    const afterOther = todo.map((item) => other.find((changed) => changed.id === item.id) ?? item);
+    expect(loopState(afterOther, actor)).toMatchObject({ stage: "work", current: { id: "first" }, upcoming: { id: "second" }, foreign: true });
+    expect(loopState(afterOther)).toMatchObject({ current: { id: "first" }, foreign: false });
+    const mine = stepTask(afterOther, "second", { kind: "start", actor }, 200);
+    const both = afterOther.map((item) => mine.find((changed) => changed.id === item.id) ?? item);
+    expect(loopState(both, actor)).toMatchObject({ current: { id: "second" }, upcoming: null, foreign: false });
+    expect(startedBy(both.find((item) => item.id === "second")!)).toEqual(actor);
+    // 기록 한 줄은 시작한 세션을 바꾸지 않고, 사람이 화면에서 옮긴 Task(기록 없음)는 누구의 것도 아니다.
+    const noted = stepTask(both, "second", { kind: "note", text: "메모", actor: { provider: null, sessionId: null } }, 300)[0]!;
+    expect(startedBy(noted)).toEqual(actor);
+    expect(startedBy(task("dragged", { status: "doing", board: true, position: 1 }))).toBeNull();
+    expect(loopState([task("dragged", { status: "doing", board: true, position: 1 })], actor)).toMatchObject({ current: { id: "dragged" }, foreign: false });
+    expect(loopState([task("a", { status: "done" }), task("b", { status: "review" })])).toMatchObject({ stage: "review", current: null, upcoming: null, progress: { total: 2, review: 1, done: 1 } });
+    expect(loopState([task("a", { status: "done" })]).stage).toBe("done");
   });
 
   test("ID 앞부분으로 Task를 찾고, 여럿이거나 없으면 알린다", () => {

@@ -55,8 +55,8 @@ export const GRAPH_ARGUMENT_HINT = "argument-hint: <query|memo-id>";
 export const EMBEDDING_ARGUMENT_HINT = "argument-hint: [status|cards|run|setup|doctor|eval]";
 /** What a reader passes to relay-blueprint: a blueprint ID or slug, or a subcommand like list/bots/send. */
 export const BLUEPRINT_ARGUMENT_HINT = "argument-hint: <blueprint-id|slug|list|bots|send>";
-/** What a reader passes to relay-task: the Task ID the Tasks app copied, a design memo ID, or nothing to plan the work at hand. */
-export const TASK_ARGUMENT_HINT = "argument-hint: [task-id|design-memo-id|next]";
+/** What a reader passes to relay-task: a blueprint to run end to end with relay loop, a design memo ID to resume, the Task ID the Tasks app copied, or nothing to plan the work at hand. */
+export const TASK_ARGUMENT_HINT = "argument-hint: [blueprint-id|design-memo-id|task-id]";
 
 // The skills ship inside the executable, so an installation never depends on a checkout or on a link to one.
 const SOURCES: Record<SkillName, { skill: string; openai: string; hint: string }> = {

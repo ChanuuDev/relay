@@ -155,11 +155,11 @@ describe("relay blueprint CLI", () => {
     expect(compiled).toContain("인증 명세");
     expect(compiled).toContain("배포 절차");
     expect(compiled).toContain("## 작업 절차 (Relay 업무)");
-    expect(compiled).toContain("relay task next --blueprint pay-plan");
+    expect(compiled).toContain("relay loop start --blueprint pay-plan");
     expect(runCli(dir, ["blueprint", "pay-plan", "--workflow", "direct"]).stdout).not.toContain("## 작업 절차");
     // 예전 설계도는 문단이 없고, 이번 한 번만 붙일 수 있다.
     expect(runCli(dir, ["blueprint", "auth-guide"]).stdout).not.toContain("## 작업 절차");
-    expect(runCli(dir, ["blueprint", "auth-guide", "--workflow", "plan"]).stdout).toContain('"blueprint": "auth-guide"');
+    expect(runCli(dir, ["blueprint", "auth-guide", "--workflow", "plan"]).stdout).toContain("relay loop start --blueprint auth-guide");
     expect(runCli(dir, ["blueprint", "inspect", "pay-plan"]).stdout).toContain("workflow=plan");
 
     // 절차 문단이 적어 준 대로 Task를 등록하고 슬러그로 좁혀 다음 일을 찾는다.
@@ -203,7 +203,7 @@ describe("relay blueprint CLI", () => {
     expect((JSON.parse(planned.stdout) as { delivery: { options: Record<string, unknown> } }).delivery.options).toMatchObject({ workflow: "plan" });
     const plannedCall = readFileSync(logPath, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { args: string[]; stdin: string }).filter((c) => c.args[0] === "orchestration").at(-1)!;
     expect(plannedCall.stdin).toContain("## 작업 절차 (Relay 업무)");
-    expect(plannedCall.stdin).toContain("relay task next --blueprint auth-guide");
+    expect(plannedCall.stdin).toContain("relay loop start --blueprint auth-guide");
 
     // 봇이 relay:<deliveryId>로 relay inbox reply 호출 → 수신함 저장·조회·읽음·삭제 검증
     const inboxReply = runCli(dir, [

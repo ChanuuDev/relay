@@ -51,6 +51,31 @@ export function ensureFolders(items: readonly NoteItem[], raw: string, makeId: (
   return { folderId: parent, path: trail, created };
 }
 
+/** 폴더 경로에 메모를 쓴다. 그 폴더에 같은 제목의 글 메모가 있으면 새로 만들지 않고 본문을 고친다(같은 명령을 다시 불러도 겹쳐 생기지 않는다).
+ *  제목을 주지 않으면 본문의 첫 `# 제목`을 쓴다. */
+export async function putNote(config: Config, input: { path: string; title?: string; body: string }): Promise<{ action: "created" | "updated" | "unchanged"; item: Note; path: Array<{ id: string; name: string }>; created: Folder[] }> {
+  const body = input.body.replace(/\r\n?/g, "\n");
+  if (body.length > MAX_BODY) invalid(`본문이 너무 깁니다(최대 ${MAX_BODY.toLocaleString("en-US")}자).`);
+  const now = Date.now();
+  return withNotes(config, async (access) => {
+    const items = (await access.list()).items;
+    const ensured = ensureFolders(items, input.path, () => crypto.randomUUID(), now);
+    const heading = body.split("\n").map((line) => headingOf(line)).find((head) => head?.[0] === 1)?.[1]?.trim();
+    const title = (input.title?.trim() || heading || "").slice(0, MAX_NAME);
+    const found = title ? items.filter((item): item is Note => item.kind === "note" && item.parentId === ensured.folderId && !item.file && same(item.title, title))
+      .sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))[0] : undefined;
+    if (found) {
+      if (found.body === body) return { action: "unchanged" as const, item: found, path: ensured.path, created: [] };
+      const item: Note = { ...found, body, updatedAt: now };
+      await access.apply({ upserts: [item], deletes: [] });
+      return { action: "updated" as const, item, path: ensured.path, created: [] };
+    }
+    const item: Note = { id: crypto.randomUUID(), kind: "note", parentId: ensured.folderId, title, body, position: null, createdAt: now, updatedAt: now };
+    await access.apply({ upserts: [...ensured.created, item], deletes: [] });
+    return { action: "created" as const, item, path: ensured.path, created: ensured.created };
+  });
+}
+
 function readBody(o: { file?: string; stdin?: boolean; body?: string }): string {
   if ([o.file !== undefined, o.stdin === true, o.body !== undefined].filter(Boolean).length !== 1) invalid("본문은 --file <파일>, --stdin, --body <글> 중 하나로 주세요.");
   if (o.body !== undefined) return o.body;

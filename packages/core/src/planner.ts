@@ -355,6 +355,32 @@ export function taskProgress(tasks: readonly Task[]) {
   return { total: tasks.length, todo: count("todo"), doing: count("doing"), review: count("review"), done: count("done") };
 }
 
+export const LOOP_STAGES = ["plan", "work", "review", "done"] as const;
+export type LoopStage = (typeof LOOP_STAGES)[number];
+export const LOOP_STAGE_LABELS: Record<LoopStage, string> = { plan: "설계·등록", work: "진행", review: "검토 대기", done: "완료" };
+/** 한 묶음(같은 설계 메모나 블루프린트에서 나온 Task)이 지금 어디에 있는지. foreign은 지금 Task를 다른 세션이 시작했다는 뜻이다. */
+export type LoopState = { stage: LoopStage; progress: ReturnType<typeof taskProgress>; current: Task | null; upcoming: Task | null; foreign: boolean };
+
+/** Task를 마지막으로 시작한 세션. 시작 뒤에 끝났거나 되돌려졌으면, 또는 화면에서 사람이 옮겼으면 null이다. */
+export function startedBy(task: Task): TaskActor | null {
+  const last = [...task.log].reverse().find((entry) => entry.kind !== "note");
+  return task.status === "doing" && last?.kind === "start" ? { provider: last.provider, sessionId: last.sessionId } : null;
+}
+
+/** `relay loop`의 단계. 따로 저장하지 않고 묶음의 Task 상태에서 계산하므로, 화면에서 사람이 카드를 옮겨도 그대로 따라간다.
+ *  Task가 없으면 설계·등록할 차례(plan), 진행 중이나 할 일이 있으면 work, 남은 것이 검토 칸뿐이면 review, 모두 끝났으면 done.
+ *  진행 중이 여럿이면 준 세션이 시작한 Task를 먼저 고른다. */
+export function loopState(bundle: Task[], actor?: TaskActor): LoopState {
+  const progress = taskProgress(bundle);
+  const doing = [...columnOf(bundle, "doing"), ...bundle.filter((task) => !task.board && task.status === "doing").sort(oldestFirst)];
+  const session = actor?.sessionId ?? null;
+  const current = (session ? doing.find((task) => startedBy(task)?.sessionId === session) : undefined) ?? doing[0] ?? null;
+  const upcoming = nextTask(bundle.filter((task) => task.status === "todo"));
+  const owner = current ? startedBy(current)?.sessionId ?? null : null;
+  return { stage: !bundle.length ? "plan" : current || upcoming ? "work" : progress.review ? "review" : "done", progress, current, upcoming,
+    foreign: Boolean(session && owner && owner !== session) };
+}
+
 export type TaskPlanItem = { id: string | null; title: string; memo: string | null; notes: string[] | null; provider: TaskProvider | null | undefined; project: string | null };
 /** 설계 하나에서 쪼갠 Task 묶음. 위의 값은 항목이 따로 주지 않았을 때 쓰는 기본값이다. */
 export type TaskPlan = { project: string; design: string | null; blueprint: string | null; provider: TaskProvider | null; board: boolean; tasks: TaskPlanItem[] };

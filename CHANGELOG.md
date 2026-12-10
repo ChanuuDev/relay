@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.15.0 (2026-12-10)
+
+- **`relay loop`: 등록부터 완료까지 한 흐름으로**: `relay loop start --design-file <설계.md> --plan <plan.json> [--blueprint <ID>]` 한 번으로 설계 메모를 남기고 Task를 업무 보드에 올려 첫 Task를 시작하고, 그 뒤 `relay loop next --result "<결과>"`를 부를 때마다 지금 Task를 완료(`--review`면 검토)로 옮기고 다음 Task를 시작한다. 남은 일이 없으면 설계 메모를 채택으로 바꾸고 결과를 모아 보인다. 단계는 저장하지 않고 묶음의 Task 상태에서 계산하며, 출력의 마지막 줄이 다음에 부를 명령이다
+- 같은 `start`를 다시 불러도 메모·Task가 겹쳐 생기지 않고, 다른 세션이 시작한 Task는 `--take` 없이 끝내지 않는다. 블루프린트의 「작업 절차 (Relay 업무)」 문단과 `relay-task`·`relay-blueprint` 스킬, 프로젝트 지침을 `relay loop` 기준으로 고침
+
 ## 1.14.0 (2026-12-10)
 
 - **에이전트의 업무 절차(설계 메모 → Task → 업무 보드)**: `relay task`(`list`·`show`·`add`·`plan`·`update`·`next`·`start`·`note`·`review`·`done`·`reopen`·`delete`)와 `relay board`(`place`·`remove`·`clear-done`), `relay memo write`·`relay memo mkdir`, `relay blueprint create`를 더해 에이전트가 도구만으로 설계를 메모에 남기고 Task로 쪼개 보드에 올린 뒤 하나씩 시작·기록·완료한다. 절차는 새 `relay-task` 스킬과 프로젝트 지침에 담고 `relay install-skills`가 함께 설치한다
