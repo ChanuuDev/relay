@@ -13,14 +13,16 @@ const ACTIVE_SYNC_WINDOW_MS = 24 * 60 * 60_000;
  * `bots.orca.acceptRemote`가 명시적으로 꺼져 있지 않으면(`!== false`) 다른 기기가 요청한 전달 건을 선점(claim)해 로컬 봇으로 전달하며,
  * 진행 중인 전달 건의 봇 응답·상태를 Orca에서 주기적으로 동기화해 서버에 보고한다.
  */
-export function startBotDispatcher(config: Config, registry: BotRegistry) {
+export function startBotDispatcher(config: Config, registry: Pick<BotRegistry, "list" | "deliver" | "checkDelivery">, timing: { requestMs?: number; pollMs?: number } = {}) {
   const remote = config.remote;
   if (config.mode !== "remote" || !remote?.deviceId) return { stop() {} };
   const deviceId = remote.deviceId;
   const deviceName = remote.deviceName;
-  const client = new RemoteClient(config, 15_000);
+  // RemoteClient의 시간 제한은 만든 때부터 잰다. 서버가 떠 있는 내내 도는 디스패처가 하나를 계속 쓰면 그 시간이 지난 뒤의 요청이 모두 끊기므로,
+  // 요청마다 새로 만든다(하나를 오래 쓰던 때에는 서버를 띄우고 15초 뒤부터 봇 보고와 전달 선점이 조용히 멈췄다).
+  const client = { json: <T = unknown>(route: string, body?: unknown) => new RemoteClient(config, timing.requestMs ?? 15_000).json<T>(route, body) };
   const acceptRemote = config.bots?.orca?.acceptRemote !== false;
-  const pollMs = Math.max(2000, (config.bots?.orca?.pollSeconds ?? 5) * 1000);
+  const pollMs = timing.pollMs ?? Math.max(2000, (config.bots?.orca?.pollSeconds ?? 5) * 1000);
   let stopped = false;
   let polling = false;
   let reporting = false;
@@ -50,7 +52,7 @@ export function startBotDispatcher(config: Config, registry: BotRegistry) {
     const notes = await client.json<NoteList>("/api/v1/notes");
     const sessions: Session[] = [];
     try {
-      const page = await new RemoteSessions(client).list({ limit: 100, offset: 0 });
+      const page = await new RemoteSessions(new RemoteClient(config, timing.requestMs ?? 15_000)).list({ limit: 100, offset: 0 });
       sessions.push(...page.items);
     } catch { /* 세션 없이도 메모 컴파일은 진행한다. */ }
     return { notes: notes.items as NoteItem[], sessions };
@@ -72,10 +74,14 @@ export function startBotDispatcher(config: Config, registry: BotRegistry) {
           } catch { continue; /* 이미 다른 워커가 선점 */ }
           try {
             if (!delivery.blueprintId) throw new Error("블루프린트 ID가 없습니다.");
-            const bp = await client.json<Blueprint>(`/api/v1/blueprints/${encodeURIComponent(delivery.blueprintId)}`);
+            // 서버는 설계도를 { item, shortId }에 담아 준다.
+            const fetched = await client.json<{ item: Blueprint; shortId?: string }>(`/api/v1/blueprints/${encodeURIComponent(delivery.blueprintId)}`);
+            const bp = fetched.item;
+            if (!bp?.graph) throw new Error("블루프린트를 읽지 못했습니다.");
             const sources = await loadRemoteSources();
             const workflow = deliveryWorkflow(delivery.options);
             const compiled = compileBlueprint(bp, sources, {
+              ...(fetched.shortId ? { shortId: fetched.shortId } : {}),
               ...(delivery.deliveryStyle === "inline" ? { contentMode: "full" as const } : {}),
               ...(workflow ? { workflow } : {}),
             });

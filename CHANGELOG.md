@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.15.1 (2026-12-10)
+
+- **원격 모드에서 CLI로 보낸 블루프린트가 봇에 전해지지 않던 문제 수정**: 로컬 서버의 봇 디스패처가 원격 연결 하나를 계속 써서, 서버를 띄우고 15초가 지나면 봇 보고와 전달 선점이 조용히 멈췄다(봇이 3분 뒤 「오프라인」으로 보이고 `relay blueprint send`가 「요청됨」에 머묾). 요청마다 새로 연결한다
+- 디스패처가 원격 서버의 설계도 응답(`{ item, shortId }`)을 설계도 자체로 읽어 선점한 전달이 조립 단계에서 실패하던 문제를 고치고, 두 경우를 `tests/bot-dispatcher.test.ts`로 지킨다
+
 ## 1.15.0 (2026-12-10)
 
 - **`relay loop`: 등록부터 완료까지 한 흐름으로**: `relay loop start --design-file <설계.md> --plan <plan.json> [--blueprint <ID>]` 한 번으로 설계 메모를 남기고 Task를 업무 보드에 올려 첫 Task를 시작하고, 그 뒤 `relay loop next --result "<결과>"`를 부를 때마다 지금 Task를 완료(`--review`면 검토)로 옮기고 다음 Task를 시작한다. 남은 일이 없으면 설계 메모를 채택으로 바꾸고 결과를 모아 보인다. 단계는 저장하지 않고 묶음의 Task 상태에서 계산하며, 출력의 마지막 줄이 다음에 부를 명령이다
