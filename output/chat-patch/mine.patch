@@ -1,0 +1,1067 @@
+diff --git a/README.md b/README.md
+index e4950ad..1c0589b 100644
+--- a/README.md
++++ b/README.md
+@@ -112,13 +112,14 @@ relay notes import "C:\backup\relay-notes.json"
+ 
+ 사무실 창은 최근 세션을 도트 캐릭터로 보여 줍니다. 캐릭터의 머리·옷 색과 머리 모양은 세션마다 정해져 언제 열어도 같습니다.
+ 
+-- **구역**: 마지막으로 남긴 작업 상태에 따라 위쪽 `WORKING`(작업 중), 왼쪽 `BLOCKED`(막힘), 오른쪽 `HANDOFF`(인계 대기) 방의 책상에 앉고, 아래쪽 `DONE`(완료)은 INFO 데스크와 EXIT 문이 있는 퇴근 로비입니다. 상태를 아직 남기지 않은 세션은 가운데 홀에 서 있습니다.
+-- **퇴근**: 완료하고 세션까지 끝난 캐릭터는 로비에서 10분 머문 뒤 스스로 EXIT 문으로 나가 사라집니다. 그보다 오래전에 퇴근한 세션은 제목줄 `퇴근` 수에만 셉니다.
+-- **홀과 로비**: 대기 중(홀)과 완료(로비) 캐릭터는 가만히 서 있지 않고 가끔 다른 자리로 옮겨 다니며, 때때로 가까운 동료에게 다가가 마주 보고 말풍선으로 짧은 대화를 주고받습니다.
++- **구역**: 마지막으로 남긴 작업 상태에 따라 `WORKING`(작업 중), `BLOCKED`(막힘), `HANDOFF`(인계 대기) 방의 책상에 앉고, `DONE`(완료)은 INFO 데스크와 EXIT 문이 있는 퇴근 로비입니다. 상태를 아직 남기지 않은 세션은 홀에 서 있습니다. 야간 본사에서는 위·왼쪽·오른쪽·아래의 네 방이 가운데 홀을 둘러쌉니다.
++- **퇴근**: 완료하고 세션까지 끝난 캐릭터는 로비에서 1분 머문 뒤 스스로 EXIT 문으로 나가 사라집니다. 그보다 오래전에 퇴근한 세션은 제목줄 `퇴근` 수에만 셉니다.
++- **홀과 로비**: 대기 중(홀)과 완료(로비) 캐릭터는 가만히 서 있지 않고 가끔 다른 자리로 옮겨 다니며, 때때로 가까운 동료에게 다가가 마주 보고 말풍선으로 대화를 주고받습니다. 둘이 묻고 답하거나, 곁의 동료까지 불러 셋이 수다를 떨거나, 걷다가 지나가며 인사를 건네고, 로비에서 퇴근하는 동료는 남은 동료가 배웅합니다. 대사는 시간대·요일·처음 만난 사이인지·같은 에이전트인지에 따라 달라지고, 신난 한마디에는 제자리에서 콩콩 뜁니다.
+ - **움직임**: 새 세션은 홀에서 빛과 함께 나타나 자기 구역으로 걸어갑니다. 상태가 바뀌면 자리에서 일어나 새 구역까지 빠른 걸음으로 옮겨 갑니다. 작업 중인 캐릭터는 타이핑하며 머리 위 말풍선으로 지금 하는 일(최근 요약 첫 마디)을 말하고, 그 밖의 상태는 머리 위 배지(느낌표·화살표·체크, 끝난 세션은 잠)로 알립니다. 말풍선은 숨쉬듯 위아래로 흔들립니다.
+ - **누르기**: 캐릭터를 누르면 메뉴가 열려 작업 상태를 바꾸거나, `퇴근 (작업 종료)`로 완료 표시와 세션 종료를 한 번에 하거나, 세션 상세를 엽니다. 마우스를 올리면 세션 이름과 최근 기록 이력 세 줄이 뜹니다.
+ - **끌어 놓기**: 캐릭터를 끌면 등을 잡혀 들린 채 버둥거립니다. 다른 방에 놓으면 그 방의 작업 상태로 바뀌고, 같은 방·홀·벽에 놓으면 제자리로 돌아갑니다.
+ - **보기**: 휠이나 오른쪽 아래 단추로 확대하고, 확대한 뒤에는 빈 곳을 끌어 둘러봅니다. 구역마다 자리 수만큼 최근 세션이 머물고, 제목줄 범례에 구역별 전체 수가 보입니다.
++- **사옥**: 왼쪽 아래 단추로 사무실 건물을 고릅니다. 불 켜진 밤의 `야간 본사`, 햇살 드는 아트리움에 화이트·자작나무 가구를 둔 `자작나무 사옥`, 노을 지는 도시 전망 펜트하우스에 오크·블랙 스틸 가구를 둔 `오크 사옥`은 방 배치와 좌석 배치가 모두 다르고, 바꾸면 캐릭터가 새 사옥의 자기 구역 자리에 바로 앉습니다. 고른 사옥은 이 브라우저에 남습니다.
+ 
+ ### 계산하고 결과 다시 쓰기
+ 
+diff --git a/src/web/DESIGN.md b/src/web/DESIGN.md
+index 1056d7b..3581409 100644
+--- a/src/web/DESIGN.md
++++ b/src/web/DESIGN.md
+@@ -216,10 +216,11 @@ macOS 계산기처럼 왼쪽 기록 패널과 오른쪽 표시창·키패드로
+ Agent 세션을 아이소메트릭 도트 사무실로 보여 주는 모니터링 창입니다(`components/apps/office-window.tsx`, `lib/office/`).
+ 
+ - **그림**: 배경(`public/office/background.webp`, 1676×938)은 사용자 컨셉을 바탕으로 사람을 지운 빈 사무실이고, 아래 완료 방은 INFO 데스크·소파·EXIT 문이 있는 퇴근 로비로, 홀의 네 출입구는 문짝 없이 열린 통로(문틀 위 작은 화살표)로 바꿔 합성했습니다. 캐릭터 아틀라스(`worker.png`)는 두 몸체(뻗친 머리·단발) × 8동작(앞·뒤 대기, 앞·뒤 걷기, 앉기, 타이핑, 앉아 쉬기, 등 잡혀 버둥거리기)입니다. 왼쪽을 볼 때는 좌우를 뒤집어 그립니다. 출처와 만든 방법은 `public/office/README.md`에 있습니다.
++- **사옥**(`lib/office/buildings.ts`): `야간 본사`(`background.webp`), `자작나무 사옥`(`hq-birch.webp`, 1672×941, 낮 아트리움), `오크 사옥`(`hq-oak.webp`, 노을 펜트하우스) 세 건물은 방 배치·좌석 배치가 모두 달라 그림마다 좌석·길·구역 좌표(`OfficeLayout`)를 따로 둡니다(`office-data.ts`의 `LAYOUT`, `hq-birch.ts`, `hq-oak.ts`). 창 왼쪽 아래 `.office-buildings`(확대 단추와 같은 어두운 유리 알약, 밤·낮·노을 아이콘 라디오 그룹, 620px 이하에서는 아이콘만)로 고르며 `localStorage["relay-office-building"]`에 남깁니다. 바꾸면 새 그림을 다 받을 때까지 지금 사옥을 그리다가 그 사옥 좌표로 시뮬레이션·그리기를 새로 만들어 모두를 제자리에 바로 앉히고, 캔버스가 0.42초 동안 살짝 밝게 떠오릅니다(움직임 줄이기에서는 없음). 앉은 캐릭터는 등을 보이고 오른쪽 위 책상을 보며, 모니터가 왼쪽 위에 있는 좌석은 `flip`으로 좌우를 뒤집어 왼쪽 위를 봅니다.
+ - **재색칠**: 베이스는 보라 머리·하늘 셔츠·남색 바지·살구 피부로 그려 두고, 세션 ID 해시로 고른 색으로 브라우저에서 팔레트 색만 옮깁니다(`lib/office/look.ts`). 같은 색 조합은 한 번 칠한 그림을 함께 씁니다.
+ - **좌석과 길**: 좌석(의자 아래 바닥)·서 있는 자리(인계 방·로비)·문·통로 노드·간선, 로비 출구, 구역 바닥 다각형이 `lib/office/office-data.ts`에 있습니다(배경 픽셀 좌표). 캐릭터는 그래프 최단 경로로 문을 지나 걷고, 좌석 노드는 끝점일 때만 지납니다.
+-- **시뮬레이션**(`lib/office/sim.ts`): 목록(최근 갱신 100개)을 받을 때마다 구역별로 자리 수만큼 최근 세션을 고릅니다. 처음 받은 목록은 제자리에 바로 앉히고, 그 뒤 새로 들어온 세션은 홀에 나타나(빛기둥) 걸어갑니다. 상태가 바뀌면 일어서기 → 빠른 걸음(2.2배) → 앉기, 목록에서 빠지면 홀로 걸어 나가 사라집니다. 완료+종료 세션은 `endedAt`부터 10분 동안 로비에 머물다 EXIT 문으로 나가며, 그보다 오래된 세션은 들어오지 않습니다. 끌기 중(`held`)·내려놓기(`land`)에는 상태가 바뀌어도 내려놓을 때까지 기다리고, 내려놓은 자리에서 가장 가까운 노드부터 걷습니다. 홀(배회 지점)과 로비(서 있는 자리)의 세션은 4–12초 쉬다가 45% 확률로 가까운 동료 옆(24px)으로 걸어가 마주 보고 질문·대답 한 쌍을 2.2초씩 번갈아 말하고, 아니면 같은 구역의 빈자리로 옮깁니다. 구역이 바뀌거나 잡혀 들리면 대화는 양쪽 다 끝납니다. 움직임 줄이기에서는 걷지 않고 바로 자리로 옮기며 돌아다니지 않습니다.
++- **시뮬레이션**(`lib/office/sim.ts`): 목록(최근 갱신 100개)을 받을 때마다 구역별로 자리 수만큼 최근 세션을 고릅니다. 처음 받은 목록은 제자리에 바로 앉히고, 그 뒤 새로 들어온 세션은 홀에 나타나(빛기둥) 걸어갑니다. 상태가 바뀌면 일어서기 → 빠른 걸음(2.2배) → 앉기, 목록에서 빠지면 홀로 걸어 나가 사라집니다. 완료+종료 세션은 `endedAt`부터 1분 동안 로비에 머물다 EXIT 문으로 나가며, 그보다 오래된 세션은 들어오지 않습니다. 끌기 중(`held`)·내려놓기(`land`)에는 상태가 바뀌어도 내려놓을 때까지 기다리고, 내려놓은 자리에서 가장 가까운 노드부터 걷습니다. 홀(배회 지점)과 로비(서 있는 자리)의 세션은 4–12초 쉬다가 45% 확률로 가까운 동료 옆(24px)으로 걸어가 마주 보고 이야기하고, 아니면 같은 구역의 빈자리로 옮깁니다. 이야기하러 갈 때 상대 곁(260px)에 쉬는 동료가 하나 더 있으면 35% 확률로 그도 불러 셋이 상대의 양옆에 섭니다. 걷다가 쉬는 동료 곁(60px)을 지나면 50% 확률로 걸음을 멈추지 않고 인사를 주고받고, 로비에서 퇴근하는 세션은 75% 확률로 남은 동료가 배웅합니다(대화를 마치거나 인사를 정한 뒤 8초는 다시 인사하지 않음). 대본(`lib/office/chat.ts`)은 장소(홀·로비) × 종류(둘·셋·지나가며·배웅)마다 따로 있고, 한 편은 `a|b|c|all: 대사` 줄들이라 말하는 순서·횟수·다 함께 말하기가 대본마다 다릅니다. `@morning`·`@friday`·`@first`(처음 만난 사이)·`@same`(같은 에이전트)·`@bLeaving`(곧 퇴근)처럼 형편을 타는 대본은 그 형편일 때만, 두 배 자주 나오고, 최근 12편은 다시 고르지 않습니다. {a}·{b}는 에이전트 이름(조사를 붙이지 않음), {bTask}는 세션 이름 10자입니다. 한 줄은 글자 수에 따라 1.2–3.2초, 줄 사이 0.25초 쉬며, 듣는 사람은 지금 말하는 사람을 돌아봅니다. `!`가 붙은 줄은 말을 시작하며 0.5초 동안 4px씩 두 번 콩콩 뜁니다. 구역이 바뀌거나 누구 하나라도 잡혀 들리면 대화는 모두 끝나고, 다가가던 사람은 빈자리로 갑니다. 움직임 줄이기에서는 걷지 않고 바로 자리로 옮기며 돌아다니지 않습니다.
+ - **그리기**(`lib/office/render.ts`): 배경 크기의 장면 캔버스에 발 위치(y) 순으로 캐릭터를 그리고(들린 캐릭터는 맨 위, 바닥 그림자는 높이만큼 작게), 화면에 한 번에 옮깁니다. 줄일 때는 부드럽게, 1.75배 넘게 키우면 도트를 그대로 키웁니다. 비율이 남는 가장자리는 배경을 흐리게 늘려 채웁니다. 창이 보이는 동안만 프레임을 돌립니다.
+-- **말풍선**: 컨셉처럼 흰 종이·굵은 남색 테두리. 작업 중 세션은 `시:분 + 요약 첫 마디`를 머리 위에 늘 띄우고, 서로·기록 말풍선과 겹치면 한 칸 위로, 그래도 겹치면 숨깁니다(그동안만 작업 배지를 다시 그림). 퇴근하는 세션은 노란 종이에 인사를, 홀·로비에서 대화하는 세션은 자기 차례의 한마디를 조금 작은 둥근 말풍선으로 띄웁니다. 마우스를 올리거나 초점을 두면 세션 이름, `에이전트 · 세션 앞 4자리 · 상태`, 최근 기록 3줄의 기록 말풍선이 뜹니다. 모든 말풍선은 `translate` 애니메이션으로 2.8초마다 3px 숨쉬듯 흔들리며, 위치는 매 프레임 `transform`으로 따로 잡습니다.
++- **말풍선**: 컨셉처럼 흰 종이·굵은 남색 테두리. 작업 중 세션은 `시:분 + 요약 첫 마디`를 머리 위에 늘 띄우고, 서로·기록 말풍선과 겹치면 한 칸 위로, 그래도 겹치면 숨깁니다(그동안만 작업 배지를 다시 그림). 퇴근하는 세션은 노란 종이에 인사를, 홀·로비에서 대화하는 세션은 자기 차례(또는 다 함께 말하는 줄)의 한마디를 조금 작은 둥근 말풍선으로 띄웁니다. 마우스를 올리거나 초점을 두면 세션 이름, `에이전트 · 세션 앞 4자리 · 상태`, 최근 기록 3줄의 기록 말풍선이 뜹니다. 모든 말풍선은 `translate` 애니메이션으로 2.8초마다 3px 숨쉬듯 흔들리며, 위치는 매 프레임 `transform`으로 따로 잡습니다.
+ - **조작**: 누르면 데스크톱 메뉴(`DesktopMenu`)로 작업 상태·`퇴근 (작업 종료)`(완료 표시 뒤 종료)·세션 상세 열기를 고르고, 결과는 창 아래 유리 안내로 알립니다. 4px 넘게 끌면 등을 잡아 들어 올리고, 놓은 자리의 구역 다각형이 다른 방이면 그 상태로 바꿉니다. 안내는 포인터를 통과시켜 캐릭터 조작을 막지 않습니다.
+ - **접근성**: 캔버스는 구역별 인원을 읽어 주는 `role="img"`이고, 화면에 보이지 않는 단추 목록이 캐릭터마다 있어 키보드 초점으로 기록 말풍선을 띄우고 Enter로 같은 메뉴를 엽니다.
+diff --git a/src/web/lib/office/render.ts b/src/web/lib/office/render.ts
+index 8cc2b11..b0e4e9d 100644
+--- a/src/web/lib/office/render.ts
++++ b/src/web/lib/office/render.ts
+@@ -145,8 +145,10 @@ export class OfficeRenderer {
+       const w = sw * scale, h = sh * scale;
+       const left = agent.flip ? agent.x - (sw - ax) * scale : agent.x - ax * scale;
+       const lifted = Math.round(liftCurve(agent.lift) * LIFT_PX);
+-      const top = agent.y - ay * scale - lifted;
+-      const head = agent.y - (ay - meta.top) * scale - lifted;
++      // 신나서 말할 때는 제자리에서 콩콩 뛴다. 그림자는 바닥에 남는다.
++      const raise = lifted + Math.round(sim.chatHop(agent.id));
++      const top = agent.y - ay * scale - raise;
++      const head = agent.y - (ay - meta.top) * scale - raise;
+       context.globalAlpha = agent.alpha;
+       const seated = agent.mode === "seated" || agent.mode === "sitdown" || agent.mode === "standup";
+       if (lifted > 0) this.shadow(agent, 1 - agent.lift * 0.45);
+diff --git a/src/web/lib/office/sim.ts b/src/web/lib/office/sim.ts
+index 8f6d0f1..b701683 100644
+--- a/src/web/lib/office/sim.ts
++++ b/src/web/lib/office/sim.ts
+@@ -1,5 +1,6 @@
+ import type { SessionStatus } from "../../../session/session.types";
+-import { HALL_CENTER, seatNode, spawnNode, WalkGraph, wanderNode, WORK_ZONES, type OfficeLayout, type Seat, type Zone } from "./layout";
++import { agentName, pickScript, resolveLines, ROLES, SCRIPTS, speaks, taskName, timeline, type ChatContext, type ChatKind, type Line } from "./chat";
++import { HALL_CENTER, seatNode, spawnNode, WalkGraph, wanderNode, WORK_ZONES, type OfficeLayout, type Point, type Seat, type Zone } from "./layout";
+ import { lookFor, type Look } from "./look";
+ 
+ /** 사무실이 쓰는 세션 정보. 목록 API의 세션에서 이것만 읽는다. */
+@@ -32,8 +33,10 @@ export interface Agent {
+   lift: number;
+   /** 길 노드가 아닌 목적지(대화하러 상대 옆으로 갈 때). 경로의 GOAL 자리에 쓴다. */
+   goal: readonly [number, number] | null;
+-  /** 홀·로비에서 마주 보고 나누는 대화. pending이면 상대에게 다가가는 중이다. */
+-  chat: Chat | null;
++  /** 홀·로비에서 나누는 대화. 참여한 세션들이 같은 대화를 나눠 가진다. pending이면 상대에게 다가가는 중이다. */
++  chat: Talk | null;
++  /** 이 시각(시뮬레이션 초)까지는 지나가며 인사하지 않는다. 막 이야기를 마쳤거나 방금 인사를 건넸다. */
++  hush: number;
+   /** 마지막으로 닿은 노드 */
+   node: string;
+   x: number;
+@@ -51,7 +54,23 @@ export interface Agent {
+   rest: number;
+ }
+ 
+-export interface Chat { partner: string; lead: boolean; pending: boolean; start: number; until: number; lines: readonly string[] }
++/** 홀·로비에서 나누는 대화 하나 */
++export interface Talk {
++  kind: ChatKind;
++  /** 들어온 순서가 곧 역할: 0 먼저 다가간(지나가는) 쪽 a, 1 상대 b, 2 셋째 c */
++  members: string[];
++  lines: readonly Line[];
++  /** 줄마다 시작 시각(대화 시작부터 초)과 띄우는 초 */
++  at: readonly number[];
++  seconds: readonly number[];
++  /** 대화 전체 길이(초) */
++  length: number;
++  /** 걸어오는 사람이 모두 닿기를 기다리는 중 */
++  pending: boolean;
++  waiting: Set<string>;
++  start: number;
++  until: number;
++}
+ 
+ export const zoneOf = (status: SessionStatus | null): Zone => status ?? "hall";
+ /** 가만히 있지 않고 가끔 돌아다니며 서로 대화하는 구역: 홀(대기)과 완료 로비 */
+@@ -59,17 +78,25 @@ export const ROAMING: readonly Zone[] = ["hall", "done"];
+ const roams = (zone: Zone) => ROAMING.includes(zone);
+ /** 경로 끝의 임시 목적지 표시 */
+ const GOAL = "@goal";
+-/** 대화 한 줄을 띄우는 초 */
+-export const CHAT_LINE_SECONDS = 2.2;
+-/** 대화 한 번에 주고받는 말(질문·대답 짝). 홀은 대기 중 잡담, 로비는 퇴근 인사. */
+-export const CHAT_LINES: Record<"hall" | "done", readonly (readonly [string, string])[]> = {
+-  hall: [["어떤 작업 맡으셨어요?", "아직 배정 전이에요"], ["커피 한잔 할래요?", "좋아요, 가요!"], ["어제 그 버그 봤어요?", "봤어요, 고쳤대요"],
+-    ["오늘 리뷰 많네요", "같이 힘내요!"], ["로그 확인해 봤어요?", "지금 보는 중이에요"], ["다음 작업 뭐예요?", "곧 알려 준대요"]],
+-  done: [["오늘 고생 많았어요", "수고하셨어요!"], ["그 작업 끝났어요?", "방금 끝냈어요"], ["퇴근하세요?", "네, 먼저 갈게요"],
+-    ["내일 봐요!", "들어가세요~"], ["테스트 다 통과했죠?", "네, 깔끔해요"], ["저녁 뭐 먹어요?", "치킨이요!"]],
+-};
++/** 쉬던 세션이 동료에게 다가가 이야기할 확률(아니면 빈자리로 옮긴다) */
++export const CHAT_CHANCE = 0.45;
++/** 다가가 이야기할 때 근처에 쉬는 동료가 하나 더 있으면 셋이 모일 확률 */
++export const GROUP_CHANCE = 0.35;
++/** 걷다가 쉬는 동료 곁(이 거리 안)을 지나면 인사를 건넬 확률. 퇴근하는 세션은 로비의 동료가 더 자주 배웅한다. */
++export const PASS_RADIUS = 60;
++export const PASS_CHANCE = 0.5;
++export const SENDOFF_CHANCE = 0.75;
++/** 대화하는 사람 사이 거리(배경 픽셀) */
++export const CHAT_GAP = 24;
++/** 이야기를 마친 뒤 또는 인사를 건넬지 정한 뒤 다시 지나가며 인사하기까지 쉬는 초 */
++const HUSH_SECONDS = 8;
++/** 최근에 나온 대본은 이만큼 다시 고르지 않는다. */
++const RECENT_SCRIPTS = 12;
++/** 신나서 말할 때 콩콩 뛰는 시간과 높이 */
++const HOP_SECONDS = 0.5;
++const HOP_PX = 4;
+ /** 완료하고 세션도 끝난 뒤 로비에 머무는 시간. 그 뒤에는 스스로 퇴근해 보이지 않는다. */
+-export const LINGER_MS = 10 * 60 * 1000;
++export const LINGER_MS = 60 * 1000;
+ /** 완료+종료 후 머무는 시간이 지났으면 퇴근한 것이다. 사무실에 남지 않는다. */
+ export const wentHome = (session: Pick<OfficeSession, "status" | "endedAt">, now: number) =>
+   session.status === "done" && Boolean(session.endedAt) && now - Date.parse(session.endedAt!) >= LINGER_MS;
+@@ -107,6 +134,7 @@ export interface SimOptions {
+ }
+ 
+ const distance = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);
++const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+ 
+ export class OfficeSim {
+   readonly graph: WalkGraph;
+@@ -120,6 +148,12 @@ export class OfficeSim {
+   private synced = false;
+   /** 시뮬레이션이 흐른 초. 대화 차례를 잰다. */
+   private time = 0;
++  /** 지금 오가는 대화들 */
++  private readonly talks = new Set<Talk>();
++  /** 두 세션이 이야기한 횟수(“또 만났네요”) */
++  private readonly met = new Map<string, number>();
++  /** 최근에 나온 대본 ID(새것부터) */
++  private recent: string[] = [];
+   private totals: Record<Tally, number> = { hall: 0, working: 0, blocked: 0, handoff: 0, done: 0, home: 0 };
+ 
+   constructor(readonly layout: OfficeLayout, private readonly options: SimOptions) {
+@@ -191,7 +225,7 @@ export class OfficeSim {
+     const spot = this.claim(zone, session.id);
+     const agent: Agent = {
+       id: session.id, session, look: lookFor(session.id, this.options.bodies), zone, spot, leaving: false, hurry: false,
+-      homeAt: homeTime(session), loose: false, lift: 0, goal: null, chat: null,
++      homeAt: homeTime(session), loose: false, lift: 0, goal: null, chat: null, hush: 0,
+       node: spot, x: 0, y: 0, path: [], mode: "appear", t: 0, view: "front", flip: false, alpha: 0,
+       phase: this.random() * 4, rest: 2 + this.random() * 6,
+     };
+@@ -357,6 +391,7 @@ export class OfficeSim {
+     const dt = Math.min(Math.max(seconds, 0), 0.1);
+     const now = this.clock();
+     this.time += dt;
++    for (const talk of [...this.talks]) if (!talk.pending && this.time >= talk.until) this.finish(talk);
+     for (const agent of [...this.byId.values()]) {
+       agent.t += dt;
+       // 로비에서 머무는 시간이 다 되면 스스로 출구로 나간다.
+@@ -381,16 +416,13 @@ export class OfficeSim {
+           if (agent.t >= this.options.sitSeconds) { agent.view = "front"; this.go(agent); }
+           break;
+         case "stand":
+-          if (agent.chat && !agent.chat.pending) {
+-            if (this.time >= agent.chat.until && agent.chat.lead) this.endChat(agent);
+-            break;
+-          }
+-          if (agent.chat) break;
++          if (agent.chat) { if (!agent.chat.pending) this.face(agent, agent.chat); break; }
+           agent.rest -= dt;
+           if (agent.rest <= 0 && roams(agent.zone) && !agent.leaving && !this.options.reduced) this.idle(agent);
+           break;
+         case "walk":
+           this.walk(agent, dt);
++          if (agent.mode === "walk") this.passBy(agent);
+           break;
+         case "held":
+           agent.lift = Math.min(1, agent.lift + dt / LIFT_SECONDS);
+@@ -411,7 +443,7 @@ export class OfficeSim {
+ 
+   /** 홀·로비에서 쉬던 세션이 할 일을 고른다: 가끔 가까운 동료에게 가서 이야기하고, 아니면 다른 빈자리로 옮긴다. */
+   private idle(agent: Agent) {
+-    if (this.random() < 0.45 && this.startChat(agent)) return;
++    if (this.random() < CHAT_CHANCE && this.startChat(agent)) return;
+     this.wander(agent);
+   }
+ 
+@@ -428,82 +460,199 @@ export class OfficeSim {
+     this.go(agent);
+   }
+ 
+-  /** 쉬고 있는 동료 하나를 골라 그 옆으로 걸어간다. 도착하면 마주 보고 대화한다. */
++  /**
++   * 쉬고 있는 동료 하나를 골라 그 옆으로 걸어간다. 그 곁에 쉬는 동료가 하나 더 있으면 가끔 그도 불러 셋이 나란히 선다.
++   * 다가간 쪽과 셋째는 상대의 양옆에 서고, 모두 닿으면 대화를 시작한다.
++   */
+   private startChat(agent: Agent) {
+-    const partners = [...this.byId.values()].filter((other) => other !== agent && other.zone === agent.zone && other.mode === "stand"
+-      && !other.chat && !other.leaving && Math.hypot(other.x - agent.x, other.y - agent.y) < 320);
++    const partners = this.agents().filter((other) => other !== agent && other.zone === agent.zone && other.mode === "stand"
++      && !other.chat && !other.leaving && distance(other.x, other.y, agent.x, agent.y) < 320);
+     if (!partners.length) return false;
+     const partner = partners[Math.floor(this.random() * partners.length)]!;
++    const thirds = partners.filter((other) => other !== partner && distance(other.x, other.y, partner.x, partner.y) < 260);
++    const third = thirds.length && this.random() < GROUP_CHANCE ? thirds[Math.floor(this.random() * thirds.length)]! : null;
++    if (!this.begin(third ? [agent, partner, third] : [agent, partner], third ? "group" : "pair")) return false;
+     const side = agent.x < partner.x ? -1 : 1;
+-    agent.goal = [partner.x + side * 24, partner.y + 2];
+-    const lines = CHAT_LINES[agent.zone === "done" ? "done" : "hall"];
+-    const pair = lines[Math.floor(this.random() * lines.length)]!;
+-    agent.chat = { partner: partner.id, lead: true, pending: true, start: 0, until: 0, lines: pair };
+-    partner.chat = { partner: agent.id, lead: false, pending: true, start: 0, until: 0, lines: pair };
+-    partner.rest = Infinity;
++    this.approach(agent, [partner.x + side * CHAT_GAP, partner.y + 2]);
++    if (third) this.approach(third, [partner.x - side * CHAT_GAP, partner.y - 2]);
++    return true;
++  }
++
++  /** 대화할 자리(길 노드가 아닌 곳)로 걸어간다. 자리는 비워 두고, 대화가 끝나면 빈자리를 다시 찾는다. */
++  private approach(agent: Agent, goal: Point) {
++    agent.goal = goal;
+     this.release(agent);
+     const from = agent.loose ? this.nearestNode(agent.x, agent.y) : agent.node;
+-    const near = this.nearestNode(agent.goal[0], agent.goal[1]);
++    const near = this.nearestNode(goal[0], goal[1]);
+     const route = this.graph.route(from, near) ?? [];
+     agent.path = [...(agent.loose && from !== near ? [from] : []), ...route, GOAL];
+     agent.loose = false;
+     this.setMode(agent, "walk");
+-    return true;
+   }
+ 
+-  /** 대화하러 간 자리에 닿았다. 상대가 그대로 있으면 마주 보고 이야기를 시작하고, 아니면 빈자리를 찾아간다. */
++  /** 대본을 골라 대화를 연다. 다가가는 대화(pair·group)는 걸어오는 사람이 모두 닿을 때까지 기다린다. */
++  private begin(members: Agent[], kind: ChatKind): Talk | null {
++    const context = this.context(members);
++    const script = pickScript(SCRIPTS[members[0]!.zone === "done" ? "done" : "hall"][kind], context, this.random, this.recent);
++    if (!script) return null;
++    this.recent = [script.id, ...this.recent.filter((id) => id !== script.id)].slice(0, RECENT_SCRIPTS);
++    const lines = resolveLines(script, context);
++    const walkers = kind === "pair" || kind === "group" ? members.filter((_, index) => index !== ROLES.b) : [];
++    const talk: Talk = {
++      kind, members: members.map((member) => member.id), lines, ...timeline(lines),
++      pending: walkers.length > 0, waiting: new Set(walkers.map((member) => member.id)), start: 0, until: 0,
++    };
++    this.talks.add(talk);
++    for (const member of members) member.chat = talk;
++    if (!talk.pending) this.open(talk);
++    return talk;
++  }
++
++  private context(members: readonly Agent[]): ChatContext {
++    const date = new Date(this.clock());
++    const [a, b] = members as [Agent, Agent];
++    const ending = (agent: Agent) => agent.homeAt !== null || agent.leaving === "home";
++    return {
++      hour: date.getHours(), day: date.getDay(),
++      met: (this.met.get(pairKey(a.id, b.id)) ?? 0) > 0,
++      same: a.session.agent === b.session.agent,
++      leaving: [ending(a), ending(b)],
++      people: members.map((member) => ({ name: agentName(member.session.agent), task: taskName(member.session.sessionName) })),
++    };
++  }
++
++  /** 모두 모였다. 시계를 맞추고 서로를 본다. */
++  private open(talk: Talk) {
++    talk.pending = false;
++    talk.start = this.time;
++    talk.until = this.time + talk.length;
++    if (talk.kind === "pair" || talk.kind === "group") {
++      for (const [index, one] of talk.members.entries()) {
++        for (const other of talk.members.slice(index + 1)) this.met.set(pairKey(one, other), (this.met.get(pairKey(one, other)) ?? 0) + 1);
++      }
++    }
++    for (const id of talk.members) {
++      const member = this.byId.get(id);
++      if (member?.mode === "stand") this.face(member, talk);
++    }
++  }
++
++  /** 대화하러 간 자리에 닿았다. 상대가 기다리고 있으면 그쪽을 보고 서고, 모두 닿으면 이야기를 시작한다. 대화가 사라졌으면 빈자리를 찾아간다. */
+   private meet(agent: Agent) {
+     agent.goal = null;
+     agent.loose = true;
+-    const partner = agent.chat ? this.byId.get(agent.chat.partner) : undefined;
+-    if (!agent.chat || !partner || partner.chat?.partner !== agent.id) {
++    const talk = agent.chat;
++    if (!talk?.pending || !talk.waiting.has(agent.id)) {
+       agent.chat = null;
+       agent.spot = this.claim(agent.zone, agent.id);
+       this.go(agent);
+       return;
+     }
+-    const until = this.time + agent.chat.lines.length * CHAT_LINE_SECONDS + 0.8;
+-    for (const [one, other] of [[agent, partner], [partner, agent]] as const) {
+-      one.view = "front";
+-      one.flip = one.x > other.x;
+-      one.chat = { ...one.chat!, pending: false, start: this.time, until };
+-    }
++    talk.waiting.delete(agent.id);
+     this.setMode(agent, "stand");
++    const host = this.byId.get(talk.members[ROLES.b]!);
++    if (host) {
++      agent.view = "front"; agent.flip = host.x < agent.x;
++      if (host.mode === "stand") { host.view = "front"; host.flip = agent.x < host.x; }
++    }
++    if (!talk.waiting.size) this.open(talk);
++  }
++
++  /** 대화 중에는 지금 말하는 사람을 본다. 자기 차례거나 다 함께 말할 때는 나머지 사람들 쪽을 본다. */
++  private face(agent: Agent, talk: Talk) {
++    const line = talk.lines[this.lineIndex(talk)];
++    const speaker = line && line.by !== "all" ? this.byId.get(talk.members[ROLES[line.by]]!) : undefined;
++    let x: number;
++    if (speaker && speaker !== agent) x = speaker.x;
++    else {
++      const others = talk.members.filter((id) => id !== agent.id).map((id) => this.byId.get(id)).filter((other) => other !== undefined);
++      if (!others.length) return;
++      x = others.reduce((sum, other) => sum + other.x, 0) / others.length;
++    }
++    agent.view = "front";
++    if (Math.abs(x - agent.x) > 3) agent.flip = x < agent.x;
+   }
+ 
+-  /** 대화를 마치면 각자 잠시 쉬고, 자리 없이 다가갔던 쪽은 빈자리로 돌아간다. */
+-  private endChat(agent: Agent) {
+-    const partner = agent.chat ? this.byId.get(agent.chat.partner) : undefined;
+-    for (const one of [agent, partner]) {
+-      if (!one) continue;
+-      one.chat = null;
+-      one.rest = 3 + this.random() * 6;
+-      if (!one.spot && !one.leaving) { one.spot = this.claim(one.zone, one.id); this.go(one); }
++  /** 지금 띄울 줄. 말 사이 쉬는 틈이거나 대화 밖이면 -1. */
++  private lineIndex(talk: Talk) {
++    if (talk.pending) return -1;
++    const elapsed = this.time - talk.start;
++    for (let index = 0; index < talk.lines.length; index++) {
++      if (elapsed >= talk.at[index]! && elapsed < talk.at[index]! + talk.seconds[index]!) return index;
+     }
++    return -1;
+   }
+ 
+-  /** 대화를 끊는다(구역이 바뀌거나 잡혀 들리거나 떠날 때). 상대도 풀어 준다. */
++  /** 대화를 마쳤다. 모두 잠시 쉬고, 자리 없이 다가갔던 쪽은 빈자리로 돌아간다. */
++  private finish(talk: Talk) {
++    this.talks.delete(talk);
++    for (const id of talk.members) {
++      const member = this.byId.get(id);
++      if (member?.chat === talk) this.free(member, 3 + this.random() * 6);
++    }
++  }
++
++  /** 대화를 끊는다(구역이 바뀌거나 잡혀 들리거나 떠날 때). 나머지 사람도 모두 풀어 준다. 끊은 쪽의 길은 부른 쪽이 다시 잡는다. */
+   private dropChat(agent: Agent) {
+-    if (!agent.chat) return;
+-    const partner = this.byId.get(agent.chat.partner);
++    const talk = agent.chat;
++    if (!talk) return;
+     agent.chat = null;
+     agent.goal = null;
+-    if (partner?.chat?.partner === agent.id) {
+-      partner.chat = null;
+-      partner.rest = 2 + this.random() * 3;
+-      if (!partner.spot && !partner.leaving && partner.mode === "stand") { partner.spot = this.claim(partner.zone, partner.id); this.go(partner); }
++    this.talks.delete(talk);
++    for (const id of talk.members) {
++      const member = this.byId.get(id);
++      if (member && member !== agent && member.chat === talk) this.free(member, 2 + this.random() * 3);
+     }
+   }
+ 
+-  /** 지금 이 세션이 말하는 한마디. 대화 중 자기 차례일 때만 준다(먼저 다가간 쪽이 묻고 상대가 답한다). */
++  /** 대화에서 풀려났다. 자리 없이 다가가던(다가갔던) 쪽은 빈자리를 얻어 그리로 간다. 들려 있으면 내려놓은 뒤 간다. */
++  private free(agent: Agent, rest: number) {
++    agent.chat = null;
++    agent.rest = rest;
++    agent.hush = this.time + HUSH_SECONDS;
++    if (agent.spot || agent.leaving) return;
++    agent.spot = this.claim(agent.zone, agent.id);
++    if (agent.mode === "stand") this.go(agent);
++    else if (agent.mode === "walk") {
++      this.retarget(agent);
++      if (!agent.path.includes(GOAL)) agent.goal = null;
++    }
++  }
++
++  /** 걷다가 쉬는 동료 곁을 지나면 가끔 걸음을 멈추지 않고 인사를 주고받는다. 로비에서 퇴근하는 세션은 남은 동료가 배웅한다. */
++  private passBy(agent: Agent) {
++    if (agent.chat || agent.hurry || this.time < agent.hush || this.options.reduced || !roams(agent.zone) || agent.path.includes(GOAL)) return;
++    const sendoff = agent.leaving === "home";
++    if (agent.leaving && !sendoff) return;
++    const near = this.agents().find((other) => other !== agent && other.zone === agent.zone && other.mode === "stand" && !other.chat
++      && !other.leaving && this.time >= other.hush && distance(other.x, other.y, agent.x, agent.y) < PASS_RADIUS);
++    if (!near) return;
++    agent.hush = this.time + HUSH_SECONDS;
++    if (this.random() < (sendoff ? SENDOFF_CHANCE : PASS_CHANCE)) this.begin([agent, near], sendoff ? "sendoff" : "pass");
++  }
++
++  /** 지금 이 세션이 말하는 한마디. 대화 중 자기 차례(또는 다 함께 말하는 줄)일 때만 준다. */
+   chatLine(id: string) {
+-    const chat = this.byId.get(id)?.chat;
+-    if (!chat || chat.pending || this.time >= chat.until) return null;
+-    const turn = Math.floor((this.time - chat.start) / CHAT_LINE_SECONDS);
+-    if (turn >= chat.lines.length) return null;
+-    return (turn % 2 === 0) === chat.lead ? chat.lines[turn]! : null;
++    const talk = this.byId.get(id)?.chat;
++    if (!talk || talk.pending || this.time >= talk.until) return null;
++    const line = talk.lines[this.lineIndex(talk)];
++    return line && speaks(line, talk.members.indexOf(id)) ? line.text : null;
++  }
++
++  /** 신나서 말하는 줄의 처음에 제자리에서 두 번 콩콩 뛰는 높이(배경 픽셀). */
++  chatHop(id: string) {
++    const talk = this.byId.get(id)?.chat;
++    if (!talk || talk.pending) return 0;
++    const index = this.lineIndex(talk);
++    const line = talk.lines[index];
++    if (!line?.hop || !speaks(line, talk.members.indexOf(id))) return 0;
++    const progress = (this.time - talk.start - talk.at[index]!) / HOP_SECONDS;
++    return progress < 1 ? Math.abs(Math.sin(progress * Math.PI * 2)) * HOP_PX : 0;
+   }
+ 
++  /** 지금 오가는 대화(시험·점검용) */
++  conversations(): readonly Talk[] { return [...this.talks]; }
++
+   private walk(agent: Agent, dt: number) {
+     let budget = WALK_SPEED * (agent.hurry ? HURRY : 1) * dt;
+     while (budget > 0) {
+diff --git a/tests/office.spec.ts b/tests/office.spec.ts
+index 4ce821c..e18d0d1 100644
+--- a/tests/office.spec.ts
++++ b/tests/office.spec.ts
+@@ -87,7 +87,7 @@ test("사무실: 상태 구역 책상에 앉고, 작업 중이면 말풍선으
+   await expect(agent(page, "막 시작한 세션")).toContainText("인계 대기");
+   await expect(legend).toContainText("홀0");
+ 
+-  // 퇴근(작업 종료)은 완료로 표시하고 세션을 끝낸다. 캐릭터는 로비로 가서 10분 머문다.
++  // 퇴근(작업 종료)은 완료로 표시하고 세션을 끝낸다. 캐릭터는 로비로 가서 1분 머문다.
+   await agent(page, "API 응답 검증").focus();
+   await page.keyboard.press("Enter");
+   await menu.getByRole("menuitem", { name: "퇴근 (작업 종료)" }).click();
+diff --git a/tests/office.test.ts b/tests/office.test.ts
+index eda4b40..e89b2c7 100644
+--- a/tests/office.test.ts
++++ b/tests/office.test.ts
+@@ -1,7 +1,8 @@
+ import { describe, expect, test } from "bun:test";
+ import { HALL_CENTER, inside, seatNode, WalkGraph, zoneAt, type OfficeLayout } from "../src/web/lib/office/layout";
+ import { hash, hslToRgb, lookFor, lookKey, recolor, rgbToHsl, seeded, shift } from "../src/web/lib/office/look";
+-import { CHAT_LINE_SECONDS, HOME_SECONDS, HURRY, LINGER_MS, OfficeSim, WALK_SPEED, type OfficeSession } from "../src/web/lib/office/sim";
++import { CHAT_GAP, HOME_SECONDS, HURRY, LINGER_MS, OfficeSim, WALK_SPEED, type Agent, type OfficeSession, type Talk } from "../src/web/lib/office/sim";
++import { agentName, CHAT_TAIL, fits, LINE_GAP, lineSeconds, pickScript, resolveLines, SCRIPTS, speaks, taskName, timeline, type ChatContext, type Cond } from "../src/web/lib/office/chat";
+ import { bubbleLines, clip, shortId, stamp, talkLine } from "../src/web/lib/office/bubble";
+ import { badgeFor } from "../src/web/lib/office/render";
+ import { LAYOUT } from "../src/web/lib/office/office-data";
+@@ -31,6 +32,42 @@ const session = (id: string, status: OfficeSession["status"], extra: Partial<Off
+   createdAt: new Date(2026, 10, 2, 9, clock).toISOString(), updatedAt: new Date(2026, 10, 2, 9, clock++).toISOString(), endedAt: null, ...extra,
+ });
+ const run = (sim: OfficeSim, seconds: number) => { for (let t = 0; t < seconds; t += 0.05) sim.step(0.05); };
++/** 대화 대본이 형편(시각)에 따라 달라지지 않게 고정한 평일 오후 */
++const AFTERNOON = new Date(2026, 10, 4, 15, 0).getTime();
++/** 서서 머무는 자리가 셋인 로비 */
++const lobby3: OfficeLayout = { ...layout, zones: { ...layout.zones, done: { door: "d-door", seats: [
++  { id: "l1", chair: [190, 250], approach: "d-a", stand: { view: "front" } }, { id: "l2", chair: [215, 250], approach: "d-a", stand: { view: "back" } },
++  { id: "l3", chair: [240, 255], approach: "d-a", stand: { view: "front" } }] } } };
++/**
++ * 대화가 끝날 때까지 돌리며 들린 말을 차례대로 적는다(역할:대사, 함께 말하면 쉼표로 잇는다).
++ * 말하는 사람이 하나면 서 있는 나머지는 모두 그쪽을 보고, 콩콩 뛰는 것은 신나서 말하는 사람뿐이다.
++ */
++function listen(sim: OfficeSim, talk: Talk) {
++  const heard: string[] = [];
++  let last = "", hopped = false;
++  for (let t = 0; t < talk.length + 0.5 && sim.conversations().includes(talk); t += 0.05) {
++    sim.step(0.05);
++    const said = talk.members.map((id, role) => ({ role, agent: sim.agent(id), text: sim.chatLine(id) })).filter((one) => one.text);
++    const key = said.map(({ role, text }) => `${role}:${text}`).join(",");
++    if (key && key !== last) heard.push(key);
++    last = key;
++    for (const id of talk.members) {
++      if (sim.chatHop(id) <= 0) continue;
++      hopped = true;
++      expect(said.some(({ agent }) => agent?.id === id)).toBe(true);
++    }
++    if (said.length !== 1 || !sim.conversations().includes(talk)) continue;
++    const speaker = said[0]!.agent!;
++    for (const id of talk.members) {
++      const one = sim.agent(id);
++      if (one && one !== speaker && one.mode === "stand" && Math.abs(speaker.x - one.x) > 3) expect(one.flip).toBe(speaker.x < one.x);
++    }
++  }
++  expect(hopped).toBe(talk.lines.some((line) => line.hop));
++  return heard;
++}
++/** 대본대로라면 들려야 할 말 */
++const expected = (talk: Talk) => talk.lines.map((line) => talk.members.map((_, role) => role).filter((role) => speaks(line, role)).map((role) => `${role}:${line.text}`).join(","));
+ 
+ describe("office walk graph", () => {
+   test("routes from the hall through a door to a seat and never through another seat", () => {
+@@ -120,7 +157,7 @@ describe("office simulation", () => {
+     expect(sim.agent("a")).toBeUndefined();
+   });
+ 
+-  test("a finished session that ended waits in the lobby for ten minutes, then walks out; ones gone longer never come in", () => {
++  test("a finished session that ended waits in the lobby for a minute, then walks out; ones gone longer never come in", () => {
+     let now = Date.parse("2026-11-02T12:00:00.000Z");
+     const sim = new OfficeSim(layout, { sitSeconds: 0.5, random: seeded(8), clock: () => now });
+     const a = session("a", "working");
+@@ -136,7 +173,7 @@ describe("office simulation", () => {
+     expect(["sitdown", "seated"]).toContain(agent.mode);
+     run(sim, 1);
+     expect(agent.leaving).toBe(false);
+-    // 10분이 지나면 스스로 일어나 나가서 사라진다(출구가 없는 배치는 홀 가운데로).
++    // 1분이 지나면 스스로 일어나 나가서 사라진다(출구가 없는 배치는 홀 가운데로).
+     now += LINGER_MS;
+     run(sim, 0.05);
+     expect(agent).toMatchObject({ leaving: "home", spot: null });
+@@ -184,46 +221,120 @@ describe("office simulation", () => {
+     expect(sim.grab("missing")).toBe(false);
+   });
+ 
+-  test("idle agents in the hall now and then walk up to a colleague, face each other and talk in turns", () => {
+-    const sim = new OfficeSim(layout, { sitSeconds: 0.5, random: () => 0.1 });
++  test("idle agents in the hall now and then walk up to a colleague, face each other and talk through a script in turns", () => {
++    const sim = new OfficeSim(layout, { sitSeconds: 0.5, random: () => 0.1, clock: () => AFTERNOON });
+     sim.sync([session("a", null), session("b", null)]);
+     const [a, b] = [sim.agent("a")!, sim.agent("b")!];
+     run(sim, 3.8);
+-    const lead = a.chat?.lead ? a : b, other = lead === a ? b : a;
+-    expect(lead.chat).toMatchObject({ partner: other.id, lead: true });
+-    expect(other.chat).toMatchObject({ partner: lead.id, lead: false });
+-    run(sim, 2);
+-    expect(lead.chat!.pending).toBe(false);
+-    expect(lead.mode).toBe("stand");
+-    expect(Math.abs(lead.x - other.x)).toBeCloseTo(24, 0);
++    const talk = a.chat!;
++    expect(talk).toBe(b.chat!);
++    expect(talk.kind).toBe("pair");
++    const [lead, other] = talk.members.map((id) => sim.agent(id)!) as [Agent, Agent];
++    expect(talk.waiting.has(lead.id)).toBe(talk.pending);
++    for (let t = 0; talk.pending && t < 5; t += 0.05) sim.step(0.05);
++    expect(talk.pending).toBe(false);
++    expect([lead.mode, other.mode]).toEqual(["stand", "stand"]);
++    expect(Math.abs(lead.x - other.x)).toBeCloseTo(CHAT_GAP, 0);
+     // 마주 본다: 왼쪽에 선 쪽은 오른쪽을, 오른쪽에 선 쪽은 왼쪽을 본다.
+     const [left, right] = lead.x < other.x ? [lead, other] : [other, lead];
+     expect([left.flip, right.flip]).toEqual([false, true]);
+-    const pair = lead.chat!.lines;
+-    const spoken = new Set<string>();
+-    for (let t = 0; t < pair.length * CHAT_LINE_SECONDS + 0.5; t += 0.1) {
+-      sim.step(0.1);
+-      const first = sim.chatLine(lead.id), second = sim.chatLine(other.id);
+-      expect(first !== null && second !== null).toBe(false);
+-      if (first) spoken.add(`lead:${first}`);
+-      if (second) spoken.add(`other:${second}`);
+-    }
+-    expect(spoken).toEqual(new Set([`lead:${pair[0]}`, `other:${pair[1]}`]));
++    expect(listen(sim, talk)).toEqual(expected(talk));
+     run(sim, 1);
+     expect(lead.chat).toBeNull();
+     expect(other.chat).toBeNull();
+     expect(lead.spot).not.toBeNull();
++    expect(sim.conversations()).toEqual([]);
++  });
++
++  test("sometimes a third colleague is called over: the two stand on either side of the host, who turns to whoever speaks", () => {
++    const sim = new OfficeSim(layout, { sitSeconds: 0.5, random: () => 0.1, clock: () => AFTERNOON });
++    sim.sync([session("a", null), session("b", null), session("c", null)]);
++    run(sim, 3.8);
++    const talk = sim.agent("a")!.chat!;
++    expect(talk.kind).toBe("group");
++    expect(talk.members).toHaveLength(3);
++    for (const id of talk.members) expect(sim.agent(id)!.chat).toBe(talk);
++    for (let t = 0; talk.pending && t < 8; t += 0.05) sim.step(0.05);
++    expect(talk.pending).toBe(false);
++    const [a, host, c] = talk.members.map((id) => sim.agent(id)!) as [Agent, Agent, Agent];
++    // 다가간 둘은 상대의 양옆에 선다.
++    expect(Math.abs(a.x - host.x)).toBeCloseTo(CHAT_GAP, 0);
++    expect(Math.abs(c.x - host.x)).toBeCloseTo(CHAT_GAP, 0);
++    expect(Math.sign(a.x - host.x)).toBe(-Math.sign(c.x - host.x));
++    expect(talk.lines.some((line) => line.by === "c" || line.by === "all")).toBe(true);
++    expect(listen(sim, talk)).toEqual(expected(talk));
++    run(sim, 1);
++    expect([a.chat, host.chat, c.chat]).toEqual([null, null, null]);
++    expect([a.spot, c.spot].every(Boolean)).toBe(true);
++  });
++
++  test("a group ends for everyone when one of them is picked up, and the ones still walking over find a free spot instead", () => {
++    const sim = new OfficeSim(layout, { sitSeconds: 0.5, random: () => 0.1, clock: () => AFTERNOON });
++    sim.sync([session("a", null), session("b", null), session("c", null)]);
++    run(sim, 3.75);
++    const talk = sim.agent("a")!.chat!;
++    expect(talk.pending).toBe(true);
++    const [walker, host, third] = talk.members.map((id) => sim.agent(id)!) as [Agent, Agent, Agent];
++    expect(sim.grab(host.id)).toBe(true);
++    expect([walker.chat, host.chat, third.chat]).toEqual([null, null, null]);
++    expect(sim.conversations()).not.toContain(talk);
++    for (const one of [walker, third]) {
++      expect(one.spot).not.toBeNull();
++      expect(one.path).not.toContain("@goal");
++    }
++    sim.drop(host.id);
++    run(sim, 3);
++    // 내려놓은 뒤에는 모두 제 갈 길을 간다. 자리를 얻고 서 있으면 그 자리 위에 있다.
++    for (const one of [walker, host, third]) if (one.mode === "stand" && one.spot) expect([one.x, one.y]).toEqual([...sim.graph.point(one.spot)]);
++  });
++
++  test("a walker passing close by a resting colleague trades a quick greeting without stopping", () => {
++    const sim = new OfficeSim(lobby3, { sitSeconds: 0.5, random: () => 0.45, clock: () => AFTERNOON });
++    sim.sync([session("a", "done"), session("b", "done")]);
++    const [a, b] = [sim.agent("a")!, sim.agent("b")!];
++    expect([a.spot, b.spot]).toEqual([seatNode("l1"), seatNode("l2")]);
++    b.rest = 100;
++    // 쉬다가(6.5초) 빈자리로 옮기며 바로 옆 동료 곁을 지난다.
++    run(sim, 6.6);
++    const talk = a.chat!;
++    expect(talk).toMatchObject({ kind: "pass", pending: false, members: ["a", "b"] });
++    expect(b.chat).toBe(talk);
++    expect(a.mode).toBe("walk");
++    expect(listen(sim, talk)).toEqual(expected(talk));
++    expect(a.chat).toBeNull();
++    expect(b.chat).toBeNull();
++    run(sim, 3);
++    expect(a).toMatchObject({ spot: seatNode("l3"), mode: "stand" });
++  });
++
++  test("a colleague in the lobby sends off a session that is leaving for home", () => {
++    let now = Date.parse("2026-11-02T06:00:00.000Z");
++    const sim = new OfficeSim(lobby3, { sitSeconds: 0.5, random: () => 0.1, clock: () => now });
++    sim.sync([session("a", "done", { endedAt: new Date(now).toISOString() }), session("b", "done")]);
++    const [a, b] = [sim.agent("a")!, sim.agent("b")!];
++    b.rest = 100;
++    a.rest = 100;
++    now += LINGER_MS;
++    run(sim, 0.2);
++    expect(a.leaving).toBe("home");
++    const talk = b.chat!;
++    expect(talk).toMatchObject({ kind: "sendoff", members: ["a", "b"] });
++    const heard = listen(sim, talk);
++    expect(heard).toEqual(expected(talk));
++    expect(heard.every((line) => line.startsWith("1:"))).toBe(true);
++    expect(b.chat).toBeNull();
+   });
+ 
+   test("grabbing one side of a conversation ends it for both", () => {
+-    const sim = new OfficeSim(layout, { sitSeconds: 0.5, random: () => 0.1 });
++    const sim = new OfficeSim(layout, { sitSeconds: 0.5, random: () => 0.1, clock: () => AFTERNOON });
+     sim.sync([session("a", null), session("b", null)]);
+     run(sim, 3.8);
+-    const lead = [sim.agent("a")!, sim.agent("b")!].find((agent) => agent.chat?.lead)!;
+-    const other = sim.agent(lead.chat!.partner)!;
++    const talk = sim.agent("a")!.chat!;
++    const [lead, other] = talk.members.map((id) => sim.agent(id)!) as [Agent, Agent];
+     expect(sim.grab(other.id)).toBe(true);
+     expect(other.chat).toBeNull();
+     expect(lead.chat).toBeNull();
++    expect(sim.conversations()).toEqual([]);
+   });
+ 
+   test("lobby agents do not stand still: after a rest they move to another free spot", () => {
+@@ -327,3 +438,76 @@ describe("office bubble", () => {
+     expect(talkLine(["테스트 통과", "둘째 줄"].join("\n"))).toBe("테스트 통과");
+   });
+ });
++
++describe("office chat scripts", () => {
++  const context = (extra: Partial<ChatContext> = {}): ChatContext => ({
++    hour: 15, day: 3, met: false, same: false, leaving: [false, false],
++    people: [{ name: "Cursor", task: "가나다라마바사아자…" }, { name: "Claude", task: "agent-ses…" }, { name: "Codex", task: "" }], ...extra,
++  });
++  const all = Object.entries(SCRIPTS).flatMap(([place, kinds]) => Object.entries(kinds).map(([kind, scripts]) => ({ place, kind, scripts })));
++
++  test("every script is well formed for its kind and short enough for a bubble", () => {
++    for (const { kind, scripts } of all) {
++      for (const script of scripts) {
++        expect(script.lines.length).toBeGreaterThan(0);
++        const speakers = new Set(script.lines.map((line) => line.by));
++        const text = script.lines.map((line) => line.text).join(" ");
++        if (kind === "group") expect(speakers.has("c") || speakers.has("all")).toBe(true);
++        else { expect(speakers.has("c")).toBe(false); expect(text).not.toContain("{c"); }
++        if (kind === "pair" || kind === "group") expect(script.lines.length).toBeGreaterThan(1);
++        if (kind === "sendoff") expect([...speakers]).toEqual(["b"]);
++        for (const line of resolveLines(script, context())) {
++          expect(line.text).not.toMatch(/[{}]/);
++          expect(Array.from(line.text).length).toBeLessThanOrEqual(20);
++        }
++      }
++    }
++    expect(SCRIPTS.hall.pair.length).toBeGreaterThanOrEqual(40);
++    expect(SCRIPTS.done.pair.length).toBeGreaterThanOrEqual(30);
++    expect(new Set(all.flatMap(({ scripts }) => scripts.map((script) => script.id))).size).toBe(all.reduce((sum, { scripts }) => sum + scripts.length, 0));
++  });
++
++  test("situational scripts only come up when the time, day or relationship fits", () => {
++    const morning = context({ hour: 8 }), night = context({ hour: 23, day: 5, met: true, same: true });
++    const has = (ctx: ChatContext, cond: Cond) => SCRIPTS.hall.pair.some((script) => script.when.includes(cond) && fits(script, ctx));
++    expect(has(morning, "morning")).toBe(true);
++    expect(has(morning, "night")).toBe(false);
++    expect(has(morning, "first")).toBe(true);
++    expect(has(night, "night") && has(night, "friday") && has(night, "again") && has(night, "same")).toBe(true);
++    expect(has(night, "first") || has(night, "other") || has(night, "morning")).toBe(false);
++    // 세션 이름이 없으면 이름을 부르는 대본은 고르지 않는다.
++    const named = SCRIPTS.done.pair.find((script) => script.when.includes("named"))!;
++    expect(fits(named, context())).toBe(true);
++    expect(fits(named, context({ people: [{ name: "Claude", task: "" }, { name: "Codex", task: "" }] }))).toBe(false);
++    expect(resolveLines(named, context())[0]!.text).toBe("‘agent-ses…’ 끝났어요?");
++    expect(agentName("claude-code")).toBe("Claude");
++    expect(agentName("cursor-agent")).toBe("Cursor");
++    expect(taskName(null)).toBe("");
++    expect(taskName("사무실 대기·완료 캐릭터 대화 패턴")).toBe("사무실 대기·완료…");
++  });
++
++  test("picking skips recently used scripts while others remain, and fills in names", () => {
++    const scripts = SCRIPTS.hall.pass;
++    const ctx = context();
++    const usable = scripts.filter((script) => fits(script, ctx));
++    const last = usable.at(-1)!;
++    const recent = usable.slice(0, -1).map((script) => script.id);
++    for (const roll of [0, 0.3, 0.99]) expect(pickScript(scripts, ctx, () => roll, recent)).toBe(last);
++    // 다 최근에 나왔으면 그중에서 다시 고른다.
++    expect(usable).toContain(pickScript(scripts, ctx, () => 0.5, usable.map((script) => script.id))!);
++    expect(pickScript([], ctx, () => 0.5)).toBeNull();
++    const greet = scripts.find((script) => script.lines[0]!.text.includes("{b}"))!;
++    expect(resolveLines(greet, ctx)[0]!.text).toBe("오, Claude 님!");
++  });
++
++  test("lines last longer the more there is to read, with a short breath between them", () => {
++    expect(lineSeconds("♪")).toBeCloseTo(1.2);
++    expect(lineSeconds("어떤 작업 맡으셨어요?")).toBeGreaterThan(lineSeconds("네~"));
++    expect(lineSeconds("가".repeat(60))).toBe(3.2);
++    const lines = SCRIPTS.hall.pair[0]!.lines;
++    const { at, seconds, length } = timeline(lines);
++    expect(at[0]).toBe(0);
++    for (let index = 1; index < at.length; index++) expect(at[index]!).toBeCloseTo(at[index - 1]! + seconds[index - 1]! + LINE_GAP);
++    expect(length).toBeCloseTo(at.at(-1)! + seconds.at(-1)! + CHAT_TAIL);
++  });
++});
+diff --git a/src/web/lib/office/chat.ts b/src/web/lib/office/chat.ts
+new file mode 100644
+index 0000000..411087c
+--- /dev/null
++++ b/src/web/lib/office/chat.ts
+@@ -0,0 +1,290 @@
++import { clip } from "./bubble";
++
++/** 홀(대기)·로비(완료)에서 동료끼리 나누는 대화 대본과 고르는 규칙. 시뮬레이션은 여기서 고른 대본을 차례대로 말풍선에 띄운다. */
++
++/** 말하는 사람: a 먼저 다가간(지나가는) 쪽, b 상대, c 셋째, all 다 함께 */
++export type Speaker = "a" | "b" | "c" | "all";
++/** 대화에 들어온 순서가 곧 역할이다. */
++export const ROLES = { a: 0, b: 1, c: 2 } as const;
++/** hop: 신나서 말하며 제자리에서 콩콩 뛴다. */
++export interface Line { by: Speaker; text: string; hop: boolean }
++/** pair: 다가가 둘이, group: 셋이 모여, pass: 걷다가 지나가며 인사, sendoff: 퇴근하는 동료를 로비에서 배웅 */
++export type ChatKind = "pair" | "group" | "pass" | "sendoff";
++export type ChatPlace = "hall" | "done";
++
++/** 대본을 고를 때 보는 형편 */
++export interface ChatContext {
++  hour: number;
++  /** 0 일요일 … 6 토요일 */
++  day: number;
++  /** a와 b가 전에 이야기해 본 사이 */
++  met: boolean;
++  /** a와 b가 같은 종류의 에이전트 */
++  same: boolean;
++  /** a, b가 세션을 끝내 곧 퇴근하는지 */
++  leaving: readonly [boolean, boolean];
++  /** 역할 순서대로 에이전트 이름과 세션 이름(없으면 빈 글자) */
++  people: readonly { name: string; task: string }[];
++}
++
++export type Cond = "morning" | "lunch" | "afternoon" | "evening" | "night" | "monday" | "friday"
++  | "first" | "again" | "same" | "other" | "aLeaving" | "bLeaving" | "named";
++
++const CONDS: Record<Cond, (context: ChatContext) => boolean> = {
++  morning: ({ hour }) => hour >= 6 && hour < 11,
++  lunch: ({ hour }) => hour >= 11 && hour < 14,
++  afternoon: ({ hour }) => hour >= 14 && hour < 18,
++  evening: ({ hour }) => hour >= 18 && hour < 22,
++  night: ({ hour }) => hour >= 22 || hour < 6,
++  monday: ({ day }) => day === 1,
++  friday: ({ day }) => day === 5,
++  first: ({ met }) => !met,
++  again: ({ met }) => met,
++  same: ({ same }) => same,
++  other: ({ same }) => !same,
++  aLeaving: ({ leaving }) => leaving[0],
++  bLeaving: ({ leaving }) => leaving[1],
++  named: ({ people }) => Boolean(people[1]?.task),
++};
++
++export interface Script { id: string; when: readonly Cond[]; lines: readonly Line[] }
++
++/**
++ * 대본 한 편은 문자열 배열이다. `@조건`은 그 형편일 때만 고르고, 나머지는 `말하는 사람: 대사`이다.
++ * 말하는 사람 뒤에 `!`를 붙이면 신나서 콩콩 뛴다. 대사의 {a} {b} {c}는 에이전트 이름, {bTask}는 세션 이름이다.
++ * 이름 뒤에는 받침에 따라 바뀌는 조사를 붙이지 않는다(‘님’, ‘끼리’처럼 늘 같은 말만 쓴다).
++ */
++type Source = readonly string[];
++
++const HALL_PAIR: Source[] = [
++  ["a: 어떤 작업 맡으셨어요?", "b: 아직 배정 전이에요", "a: 저도요, 같이 기다려요"],
++  ["a: 커피 한잔 할래요?", "b!: 좋아요, 가요!"],
++  ["a: 어제 그 버그 봤어요?", "b: 봤어요, 고쳤대요", "a!: 다행이다!"],
++  ["a: 오늘 리뷰 많네요", "b: 같이 힘내요!"],
++  ["a: 로그 확인해 봤어요?", "b: 지금 보는 중이에요"],
++  ["a: 다음 작업 뭐예요?", "b: 곧 알려 준대요", "a: 두근두근하네요"],
++  ["b: 어, 무슨 일 있어요?", "a: 그냥 심심해서요", "b: ㅎㅎ 저도요"],
++  ["a: 그 PR 보셨어요?", "b: 어떤 거요?", "a: 테스트 고친 거요", "b: 아, 깔끔하던데요"],
++  ["a: 컨텍스트 넉넉해요?", "b: 아직 많이 남았어요", "a: 부럽다…"],
++  ["a: 요즘 뭐로 짜요?", "b: TypeScript요", "a!: 오, 저도요!"],
++  ["a: 저기요…", "b: 네?", "a: 아, 아니에요", "b: ?"],
++  ["a: 탭이에요, 스페이스예요?", "b: 스페이스 두 칸요", "a: …우린 안 맞네요"],
++  ["a: 빌드 얼마나 걸려요?", "b: 한 2분요?", "a: 그 정도면 양호하죠"],
++  ["a: 그 버그 재현돼요?", "b: 제 쪽에선 잘 되는데요", "a: …다들 그러더라고요"],
++  ["a: 머지 충돌 났어요", "b: 아이고…", "a: 금방 풀 거예요"],
++  ["a: 함수 이름 정했어요?", "b: 아직 고민 중이에요", "a: 이름 짓기가 제일 어렵죠"],
++  ["a: 문서는 누가 써요?", "b: …다음 세션이요?", "a!: ㅋㅋㅋ"],
++  ["a: 테스트 몇 개예요?", "b: 300개 넘어요", "a: 든든하네요"],
++  ["a: rebase 해 봤어요?", "b: 무서워서 못 했어요"],
++  ["a: 오늘도 화이팅!", "b!: 화이팅!"],
++  ["a: 배고프지 않아요?", "b: 토큰이 고파요"],
++  ["b: 혹시 저 부르셨어요?", "a: 아뇨, 지나가다가요", "b: 아하"],
++  ["a: 주석 다는 편이에요?", "b: 꼭 필요할 때만요", "a: 저도요"],
++  ["a: 그 얘기 들었어요?", "b: 뭐요?", "a: 새 모델 나온대요", "b!: 진짜요?"],
++  ["a: 오늘 할 일 많아요?", "b: 적당해요", "a: 적당한 게 최고죠"],
++  ["a: …", "b: …", "a: 조용하네요", "b: 그러게요"],
++  ["a: 키보드 소리 좋네요", "b: 기계식이에요", "a: 역시 손맛이죠"],
++  ["a: 린트 경고 몇 개예요?", "b: 비밀이에요", "a: ㅋㅋ 많구나"],
++  ["@morning", "a: 좋은 아침이에요!", "b: 커피부터 마실래요"],
++  ["@morning", "a: 일찍 오셨네요", "b: 아침형이라서요", "a: 부지런하시다"],
++  ["@lunch", "a: 점심 뭐 먹어요?", "b: 국밥 어때요?", "a!: 좋아요!"],
++  ["@lunch", "a: 밥은 먹었어요?", "b: 아직요, 같이 가요"],
++  ["@afternoon", "a: 졸리지 않아요?", "b: 커피 한 잔 더요…"],
++  ["@afternoon", "a: 간식 먹을래요?", "b!: 오, 뭐 있어요?", "a: 초코파이요"],
++  ["@evening", "a: 아직 안 가요?", "b: 이것만 하고요"],
++  ["@evening", "a: 저녁 먹고 해요", "b: 좋아요, 배고파요"],
++  ["@night", "a: 이 시간까지요?", "b: 야근이에요…", "a: 힘내요"],
++  ["@night", "a: 졸려요…", "b: 저도요…", "a: 조금만 버텨요"],
++  ["@monday", "a: 월요일이네요…", "b: 벌써요?"],
++  ["@friday", "a!: 불금이에요!", "b: 배포만 없으면요", "a: …오늘 배포래요"],
++  ["@first", "a: 처음 뵙겠습니다", "b: 반가워요, 잘 부탁해요", "a: 저도요!"],
++  ["@first", "a: 새로 오셨어요?", "b: 네, 방금 왔어요", "a!: 환영해요!"],
++  ["@again", "a: 또 만났네요", "b: 그러게요 ㅎㅎ"],
++  ["@again", "a: 아까 그 얘기요", "b: 아, 어떻게 됐어요?", "a: 잘 풀렸어요"],
++  ["@same", "a: 어, 같은 {a} 님이네요", "b!: 반가워요, 동료님!"],
++  ["@same", "a: {a}끼리 모였네요", "b: 팀 회의라도 할까요?"],
++  ["@other", "a: {b} 님은 일 어때요?", "b: 할 만해요", "a: 다음엔 같이 해요"],
++  ["@other", "a: {b} 님 소문 들었어요", "b: 좋은 소문이죠?", "a: …아마도요"],
++];
++
++const HALL_GROUP: Source[] = [
++  ["a: 다들 뭐 해요?", "b: 기다리는 중이에요", "c: 저도요", "a: 그럼 같이 기다려요"],
++  ["a: 커피 마실 사람?", "b!: 저요!", "c!: 저도요!"],
++  ["a: 이번 스프린트 어때요?", "b: 빡빡해요", "c: 그래도 할 만해요"],
++  ["b: 어, 다 모였네요", "a: 회의할까요?", "c: 회의는 싫어요…", "all: ㅋㅋㅋ"],
++  ["a: 점심 메뉴 정해요", "b: 짜장면", "c: 짬뽕", "a: …각자 먹어요"],
++  ["a: 탭? 스페이스?", "b: 스페이스", "c: 탭", "a: 싸우지 마세요"],
++  ["c: 무슨 얘기 해요?", "a: 버그 얘기요", "c: 그 버그요?", "b: 네, 그 버그요"],
++  ["a: 누가 제일 빨라요?", "b: {c} 님이요", "c: 에이, 아니에요"],
++  ["a: 다들 화이팅해요!", "all!: 화이팅!"],
++  ["@lunch", "a: 밥 먹으러 가요", "b!: 좋아요!", "c: 저도 낄게요"],
++  ["@friday", "a: 불금인데 뭐 해요?", "b: 쉬어요", "c: 저도 쉬어요", "a: 다들 쉬는구나"],
++];
++
++const HALL_PASS: Source[] = [
++  ["a: 안녕하세요~", "b: 안녕하세요!"],
++  ["a: 수고 많으세요", "b: 네~"],
++  ["a: 커피 사 올게요", "b!: 제 것도요!"],
++  ["a: 잠깐 지나갈게요", "b: 네, 가세요"],
++  ["b: 어디 가요?", "a: 저쪽이요"],
++  ["a: 오, {b} 님!", "b: 안녕하세요"],
++  ["a: ♪", "b: 기분 좋아 보여요"],
++  ["b: 바빠 보여요", "a: 조금요!"],
++  ["@morning", "a: 굿모닝!", "b: 굿모닝~"],
++  ["@again", "a: 또 봬요~", "b: ㅎㅎ 네"],
++];
++
++const DONE_PAIR: Source[] = [
++  ["a: 오늘 고생 많았어요", "b: 수고하셨어요!"],
++  ["a: 그 작업 끝났어요?", "b: 방금 끝냈어요", "a!: 축하해요!"],
++  ["a: 퇴근하세요?", "b: 네, 곧 갈게요"],
++  ["a: 내일 봐요!", "b: 들어가세요~"],
++  ["a: 테스트 다 통과했죠?", "b: 네, 깔끔해요"],
++  ["a: 저녁 뭐 먹어요?", "b!: 치킨이요!"],
++  ["a: 커밋 메시지 잘 썼어요?", "b: 한 줄로 딱요"],
++  ["a: 푸시까지 했어요?", "b!: 앗!", "a: ㅋㅋ 얼른 해요"],
++  ["a: 오늘 몇 개 고쳤어요?", "b: 세 개요", "a: 저는 다섯 개요", "b: …자랑이죠?"],
++  ["a: 리뷰 통과했어요?", "b!: 한 번에요!", "a: 대단해요"],
++  ["a: 인계 노트 남겼어요?", "b: 꼼꼼하게요", "a: 역시"],
++  ["a: 주말에 뭐 해요?", "b: 푹 쉬려고요"],
++  ["a: 끝나니까 개운하네요", "b: 날아갈 것 같아요"],
++  ["b: 먼저 가시는 거예요?", "a: 조금만 더 있다가요"],
++  ["a: 버그 하나도 없죠?", "b: …아마도요", "a: 불안한데요"],
++  ["a: 오늘 뭐 배웠어요?", "b: 정규식이요", "a: 고생했겠네요"],
++  ["a: 빌드 초록불이죠?", "b!: 전부 초록이요!"],
++  ["a: 다 끝났다!", "all!: 만세!"],
++  ["a: 수고하셨습니다", "b: 수고하셨습니다", "all: ㅎㅎ"],
++  ["a: 오늘 커밋 몇 개예요?", "b: 열 개 넘어요", "a: 와, 부지런하다"],
++  ["a: 회고는 쓰셨어요?", "b: 내일 쓰려고요"],
++  ["a: 집에 가서 뭐 해요?", "b: 아무것도 안 해요", "a: 그게 최고죠"],
++  ["a: 오늘 제일 힘든 거요?", "b: 타입 에러요", "a: 아, 공감해요"],
++  ["@named", "a: ‘{bTask}’ 끝났어요?", "b!: 네, 끝냈어요!"],
++  ["@morning", "a: 아침부터 끝냈어요?", "b: 일찍 시작했거든요"],
++  ["@lunch", "a: 점심 먹고 가요", "b: 좋아요, 제가 살게요"],
++  ["@evening", "a: 늦게까지 고생했어요", "b: 덕분에 끝냈어요"],
++  ["@night", "a: 막차 끊기겠어요", "b!: 얼른 가요!"],
++  ["@monday", "a: 월요일부터 끝냈네요", "b: 한 주가 가볍겠어요"],
++  ["@friday", "a!: 주말이다!", "b!: 푹 쉬어요!"],
++  ["@bLeaving", "a: 곧 가시죠?", "b: 네, 짐 챙겨요", "a: 조심히 가요"],
++  ["@bLeaving", "a: 벌써 퇴근이에요?", "b: 할 일 다 했거든요", "a!: 부럽다!"],
++  ["@aLeaving", "a: 저 먼저 들어갈게요", "b: 조심히 가세요!"],
++  ["@again", "a: 또 뵙네요", "b: 오늘 자주 마주치네요"],
++  ["@same", "a: {a}끼리 수고했어요", "b: 우리 잘했죠?"],
++  ["@other", "a: {b} 님 덕분이에요", "b: 에이, 같이 했죠"],
++];
++
++const DONE_GROUP: Source[] = [
++  ["a: 다들 고생했어요!", "b: 수고했어요", "c: 수고하셨어요!"],
++  ["a: 회식 갈 사람?", "b!: 저요!", "c: 저는 집에…", "a: 다음엔 꼭 와요"],
++  ["a: 오늘 배포 성공!", "all!: 만세!"],
++  ["b: 다 끝났어요?", "a: 네, 저는요", "c: 저도 방금요", "b!: 완벽해요"],
++  ["a: 내일 뭐 해요?", "b: 리팩터링이요", "c: 저는 문서요", "a: 저는 쉬어요 ㅎㅎ"],
++  ["a: 퇴근 인사 해요", "all: 수고하셨습니다!"],
++  ["c: 다들 먼저 가요", "a: 같이 가요", "b: 기다릴게요"],
++  ["a: 오늘 MVP는?", "b: {c} 님이요", "c!: 감사합니다!"],
++  ["@night", "a: 다들 야근했네요", "b: 그래도 끝났잖아요", "c!: 집에 가요!"],
++  ["@friday", "a!: 불금이다!", "b: 뭐 해요?", "c: 일단 자요", "all: ㅋㅋㅋ"],
++];
++
++const DONE_PASS: Source[] = [
++  ["a: 수고했어요~", "b: 수고하셨어요!"],
++  ["b: 내일 봐요!", "a: 네, 내일요!"],
++  ["a: 오늘 잘했어요", "b!: 고마워요!"],
++  ["a: 고생하셨어요", "b: 고생하셨어요~"],
++  ["a: ♪♪", "b: 신나 보여요 ㅎㅎ"],
++  ["b: 어디 가요?", "a: 바람 쐬러요"],
++];
++
++/** 퇴근하는 쪽(a)은 이미 ‘퇴근합니다!’ 인사를 띄우고 있으므로 배웅은 남는 쪽(b)만 말한다. */
++const DONE_SENDOFF: Source[] = [
++  ["b: 잘 가요~"], ["b: 수고했어요!"], ["b: 내일 봐요!"], ["b!: 조심히 들어가요!"], ["b: 부럽다…"],
++  ["@night", "b: 푹 자요!"], ["@friday", "b!: 주말 잘 보내요!"],
++];
++
++const LINE = /^(a|b|c|all)(!?):\s*(.+)$/;
++
++function parse(place: ChatPlace, kind: ChatKind, sources: readonly Source[]): Script[] {
++  return sources.map((source, index) => {
++    const when: Cond[] = [];
++    const lines: Line[] = [];
++    for (const item of source) {
++      if (item.startsWith("@")) {
++        const cond = item.slice(1) as Cond;
++        if (!(cond in CONDS)) throw new Error(`알 수 없는 대화 조건: ${item}`);
++        when.push(cond);
++        continue;
++      }
++      const match = LINE.exec(item);
++      if (!match) throw new Error(`대사 형식이 틀렸습니다: ${item}`);
++      lines.push({ by: match[1] as Speaker, hop: match[2] === "!", text: match[3]! });
++    }
++    return { id: `${place}:${kind}:${index}`, when, lines };
++  });
++}
++
++export const SCRIPTS: Record<ChatPlace, Record<ChatKind, readonly Script[]>> = {
++  hall: { pair: parse("hall", "pair", HALL_PAIR), group: parse("hall", "group", HALL_GROUP), pass: parse("hall", "pass", HALL_PASS), sendoff: [] },
++  done: {
++    pair: parse("done", "pair", DONE_PAIR), group: parse("done", "group", DONE_GROUP),
++    pass: parse("done", "pass", DONE_PASS), sendoff: parse("done", "sendoff", DONE_SENDOFF),
++  },
++};
++
++/** 화면에 띄우는 에이전트 이름 */
++const NAMES: Record<string, string> = { "claude-code": "Claude", codex: "Codex", grok: "Grok", "cursor-agent": "Cursor" };
++export const agentName = (agent: string) => NAMES[agent] ?? agent;
++/** 대사에 넣는 세션 이름. 이름이 없으면 빈 글자라 @named 대본을 고르지 않는다. */
++export const taskName = (sessionName: string | null) => (sessionName ? clip(sessionName, 10) : "");
++
++export const fits = (script: Script, context: ChatContext) => script.when.every((cond) => CONDS[cond](context));
++
++/**
++ * 형편에 맞는 대본 하나를 고른다. 형편을 타는 대본(시간·요일·사이)은 두 배로 자주 나오고,
++ * 최근에 나온 대본은 다른 것이 남아 있는 한 다시 고르지 않는다.
++ */
++export function pickScript(scripts: readonly Script[], context: ChatContext, random: () => number, recent: readonly string[] = []) {
++  const fitting = scripts.filter((script) => fits(script, context));
++  const fresh = fitting.filter((script) => !recent.includes(script.id));
++  const pool = fresh.length ? fresh : fitting;
++  if (!pool.length) return null;
++  const weight = (script: Script) => (script.when.length ? 2 : 1);
++  let roll = random() * pool.reduce((sum, script) => sum + weight(script), 0);
++  for (const script of pool) {
++    roll -= weight(script);
++    if (roll < 0) return script;
++  }
++  return pool.at(-1)!;
++}
++
++/** 대사의 이름 자리를 채운다. */
++export function resolveLines(script: Script, context: ChatContext): Line[] {
++  return script.lines.map((line) => ({
++    ...line,
++    text: line.text.replace(/\{(a|b|c)(Task)?\}/g, (_, role: "a" | "b" | "c", task?: string) => {
++      const person = context.people[ROLES[role]];
++      return (task ? person?.task : person?.name) ?? "";
++    }),
++  }));
++}
++
++/** 이 역할이 이 줄을 말하는가 */
++export const speaks = (line: Line, role: number) => line.by === "all" || ROLES[line.by] === role;
++
++/** 한 줄을 띄우는 초: 짧은 맞장구는 짧게, 긴 말은 읽을 만큼 길게 */
++export const lineSeconds = (text: string) => Math.min(3.2, Math.max(1.2, 0.8 + Array.from(text).length * 0.12));
++/** 말과 말 사이 숨 고르는 초 */
++export const LINE_GAP = 0.25;
++/** 마지막 말 뒤 마주 본 채 머무는 초 */
++export const CHAT_TAIL = 0.6;
++
++/** 줄마다 시작 시각(대화 시작부터 초)과 길이, 대화 전체 길이 */
++export function timeline(lines: readonly Line[]) {
++  const at: number[] = [], seconds: number[] = [];
++  let time = 0;
++  for (const line of lines) {
++    at.push(time);
++    seconds.push(lineSeconds(line.text));
++    time += seconds.at(-1)! + LINE_GAP;
++  }
++  return { at, seconds, length: Math.max(0, time - LINE_GAP) + CHAT_TAIL };
++}
+diff --git a/src/web/components/apps/office-window.tsx b/src/web/components/apps/office-window.tsx
+index ea52b69..60d5dff 100644
+--- a/src/web/components/apps/office-window.tsx
++++ b/src/web/components/apps/office-window.tsx
+@@ -324,7 +324,7 @@ export function OfficeWindow() {
+         onSelect: () => { if (session.status !== status) void run(session, [{ action: "status", status }], `‘${clip(name, 20)}’ 세션을 ${STATUS_TO[status]} 옮깁니다.`); },
+       })),
+       { kind: "separator", id: "sep-home" },
+-      { kind: "item", id: "home", label: "퇴근 (작업 종료)", onSelect: () => void run(session, home, `‘${clip(name, 20)}’ 세션이 작업을 마치고 로비로 갑니다. 10분 뒤 퇴근합니다.`) },
++      { kind: "item", id: "home", label: "퇴근 (작업 종료)", onSelect: () => void run(session, home, `‘${clip(name, 20)}’ 세션이 작업을 마치고 로비로 갑니다. 1분 뒤 퇴근합니다.`) },
+       { kind: "item", id: "detail", label: "세션 상세 열기", onSelect: () => openSession(session.id) },
+     ];
+   }

@@ -1,0 +1,48 @@
+// 수동 확인용: 올리는 동안의 자리표시와 실패 안내를 찍는다(커밋하지 않음).
+import { chromium } from "@playwright/test";
+const url = "http://127.0.0.1:7791";
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: url });
+const page = await context.newPage();
+page.on("pageerror", (e) => console.log(`[pageerror] ${e.message}`));
+let fail = false;
+await page.route("**/api/v1/notes/images", async (route) => {
+  await new Promise((r) => setTimeout(r, 2500));
+  if (fail) await route.fulfill({ status: 413, contentType: "application/json", body: JSON.stringify({ schemaVersion: 1, error: { code: "PAYLOAD_TOO_LARGE", message: "그림은 10MB까지 넣을 수 있습니다." } }) });
+  else await route.continue();
+});
+await page.goto(url);
+await page.evaluate(() => localStorage.setItem("relay-theme", "light"));
+await page.reload();
+await page.locator("#connection-state").filter({ hasText: "연결됨" }).waitFor();
+await page.locator('.dock-item[aria-label="메모"]').click();
+const notes = page.locator('.window[data-window="notes"]');
+await notes.getByRole("button", { name: "새 메모" }).first().click();
+await page.locator("#note-title").fill(`올리기 ${Date.now().toString(36)}`);
+await page.locator("#note-title").press("Enter");
+await page.waitForTimeout(300);
+await page.keyboard.type("스크린샷:");
+await page.keyboard.press("Enter");
+const putImage = () => page.evaluate(async () => {
+  const canvas = document.createElement("canvas"); canvas.width = 720; canvas.height = 400;
+  const g = canvas.getContext("2d"); const grad = g.createLinearGradient(0, 0, 720, 400);
+  grad.addColorStop(0, "#ff9f0a"); grad.addColorStop(1, "#bf5af2"); g.fillStyle = grad; g.fillRect(0, 0, 720, 400);
+  g.fillStyle = "#fff"; g.font = "600 40px 'Segoe UI', 'Malgun Gothic'"; g.fillText("올리는 중 미리 보기", 60, 210);
+  const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
+  await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+});
+await putImage();
+await page.keyboard.press("Control+V");
+await page.locator(".note-image-uploading").waitFor();
+await page.waitForTimeout(400);
+await page.locator(".note-image-uploading").screenshot({ path: "output/shots/upload-progress-light.png" });
+await page.locator(".note-prose img.note-image").waitFor({ timeout: 10000 });
+console.log("caret after upload in:", await page.evaluate(() => getSelection()?.anchorNode?.nodeName));
+fail = true;
+await putImage();
+await page.keyboard.press("Control+V");
+await page.locator(".notes-undo[role=alert]").waitFor({ timeout: 10000 });
+await notes.screenshot({ path: "output/shots/upload-error-light.png" });
+console.log("placeholders left:", await page.locator(".note-image-uploading").count(), "images:", await page.locator(".note-prose img.note-image").count());
+await browser.close();

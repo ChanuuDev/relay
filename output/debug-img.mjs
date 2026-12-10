@@ -1,0 +1,21 @@
+import { chromium } from "@playwright/test";
+import path from "node:path";
+const browser = await chromium.launch();
+const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+await context.addInitScript(() => {
+  const desc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
+  Object.defineProperty(HTMLImageElement.prototype, "src", { ...desc, set(value) { if (String(value).includes("img/screen")) console.log("SRC SET", value, new Error().stack.split("\n").slice(1, 6).join(" | ")); return desc.set.call(this, value); } });
+  const setAttribute = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function (name, value) { if (name === "src" && String(value).includes("img/screen")) console.log("ATTR SET", value, new Error().stack.split("\n").slice(1, 8).join(" | ")); return setAttribute.call(this, name, value); };
+});
+const page = await context.newPage();
+page.on("console", (m) => { if (m.text().includes("SET")) console.log(m.text().slice(0, 900)); });
+await page.goto("http://127.0.0.1:7791");
+await page.locator("#connection-state").filter({ hasText: "연결됨" }).waitFor();
+await page.locator('.dock-item[aria-label="파일 탐색기"]').click();
+await page.getByRole("button", { name: "경로 직접 입력 (Ctrl+L)" }).click();
+await page.getByRole("textbox", { name: "경로" }).fill(path.resolve("output/viewer-test"));
+await page.keyboard.press("Enter");
+await page.locator('.window[data-window="files"] [role=option]', { hasText: "README.md" }).dblclick();
+await page.waitForTimeout(1500);
+await browser.close();

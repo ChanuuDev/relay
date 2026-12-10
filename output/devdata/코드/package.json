@@ -1,0 +1,7 @@
+{
+  "name": "relay",
+  "version": "1.4.2",
+  "private": true,
+  "scripts": { "build": "bun run scripts/build.ts" },
+  "tags": ["desktop", "bun", null, 3.14, false]
+}
