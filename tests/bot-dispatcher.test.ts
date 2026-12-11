@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createDefaultGraph, type Blueprint, type BotDelivery, type BotListResponse } from "@relay/core";
 import type { BotDeliveryReceipt, BotDeliveryRequest } from "../src/bots/types";
 import type { Config } from "../src/config";
-import { startBotDispatcher } from "../src/bots/dispatcher";
+import { REMOTE_REFUSED, startBotDispatcher } from "../src/bots/dispatcher";
 import { cleanup, temporary } from "./helpers";
 
 // 원격 모드의 로컬 서버는 떠 있는 내내 이 PC의 봇을 보고하고, CLI(relay blueprint send)가 원격 서버에 남긴 전달 요청을 가져가 봇에 전한다.
@@ -65,4 +65,50 @@ test("디스패처는 요청 시간 제한이 지난 뒤에도 봇을 보고하�
   // 새 설계도의 기본 작업 절차(plan)가 전달문에 실린다.
   expect(delivered[0]!.compiled.workflowText).toContain("relay loop start --blueprint weather-plan");
   expect(reported).toEqual([{ id: "dlv_after-deadline", body: { deviceId: "dev-test", state: "sent", externalRef: { chatId: "chat-1" }, summary: "전달함" } }]);
+});
+
+const remoteConfig = (bots?: Config["bots"]) => ({ dataDirectory: dir, databasePath: "", webHost: "127.0.0.1", webPort: 0, retentionDays: 30, mode: "remote",
+  remote: { url: `http://127.0.0.1:${server.port}`, token: "test-token", deviceId: "dev-test", deviceName: "시험 PC" }, ...(bots ? { bots } : {}) }) as Config;
+const quietRegistry = (delivered: BotDeliveryRequest[]) => ({
+  list: async (): Promise<BotListResponse> => ({ schemaVersion: 1, adapters: [], items: [], profiles: [], refreshedAt: 0 }),
+  deliver: async (request: BotDeliveryRequest): Promise<BotDeliveryReceipt> => { delivered.push(request); return { state: "sent", externalRef: {} }; },
+  checkDelivery: async () => null,
+});
+const native = (id: string): BotDelivery => ({ ...delivery(id), adapterId: "native", targetId: "native:bot_1" });
+async function until(done: () => boolean) { for (let waited = 0; waited < 3000 && !done(); waited += 25) await Bun.sleep(25); }
+
+test("기본 설정에서 Relay 봇은 다른 기기의 전달을 받지 않고, 잠시 뒤 까닭을 적어 거절한다. Orca 봇은 그대로 받는다", async () => {
+  const delivered: BotDeliveryRequest[] = [];
+  const dispatcher = startBotDispatcher(remoteConfig(), quietRegistry(delivered), { pollMs: 50, refuseMs: 400 });
+  stop = () => dispatcher.stop();
+  pending.push(native("dlv_native"), delivery("dlv_orca"));
+  await until(() => reported.length >= 1);
+  // Orca 봇의 전달은 바로 나가고, Relay 봇의 요청은 이 PC의 화면이 가져갈 틈을 두고 기다린다.
+  expect(claimed).toEqual(["dlv_orca"]);
+  expect(delivered.map((item) => item.target.adapterId)).toEqual(["orca"]);
+  await until(() => reported.length >= 2);
+  expect(delivered).toHaveLength(1);
+  expect(reported[1]).toEqual({ id: "dlv_native", body: { deviceId: "dev-test", state: "failed", error: REMOTE_REFUSED } });
+});
+
+test("bots.native.acceptRemote를 켜면 Relay 봇도 받고, bots.orca.acceptRemote를 끄면 Orca 봇만 받지 않는다", async () => {
+  const delivered: BotDeliveryRequest[] = [];
+  const dispatcher = startBotDispatcher(remoteConfig({ native: { acceptRemote: true }, orca: { acceptRemote: false } }), quietRegistry(delivered), { pollMs: 50, refuseMs: 50 });
+  stop = () => dispatcher.stop();
+  pending.push(delivery("dlv_orca"), native("dlv_native"));
+  await until(() => reported.length >= 1);
+  await Bun.sleep(250);
+  expect(claimed).toEqual(["dlv_native"]);
+  expect(delivered.map((item) => item.deliveryId)).toEqual(["dlv_native"]);
+  expect(reported.map((item) => item.body.state)).toEqual(["sent"]);
+});
+
+test("봇이 바뀌었다고 알리면 다음 주기를 기다리지 않고 봇 목록을 보고한다", async () => {
+  const registry = { ...quietRegistry([]), list: async (): Promise<BotListResponse> => ({ schemaVersion: 1, adapters: [{ id: "native", label: "Relay 봇", ok: true, count: 0 }], items: [], profiles: [], refreshedAt: 0 }) };
+  const dispatcher = startBotDispatcher(remoteConfig(), registry, { pollMs: 60_000 });
+  stop = () => dispatcher.stop();
+  await until(() => reports === 1);
+  dispatcher.report();
+  await until(() => reports === 2);
+  expect(reports).toBe(2);
 });

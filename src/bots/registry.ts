@@ -1,6 +1,6 @@
 import type { BotAdapterStatus, BotDelivery, BotListResponse, BotProfile, BotTarget, ChatBot, ChatBotsResponse } from "@relay/core";
 import { RelayError } from "../errors";
-import type { BotAdapter, BotChatReceipt, BotChatSendRequest, BotChatSyncRequest, BotChatUpdate, BotDeliveryReceipt, BotDeliveryRequest } from "./types";
+import type { BotAdapter, BotChatReceipt, BotChatSendRequest, BotChatSyncRequest, BotChatUpdate, BotDeliveryReceipt, BotDeliveryRequest, BotOpenChat } from "./types";
 
 const CACHE_TTL_MS = 10_000;
 
@@ -132,7 +132,7 @@ export class BotRegistry {
     try { return await adapter.checkDelivery(delivery); } catch { return null; }
   }
 
-  async openChat(delivery: BotDelivery): Promise<{ ok: boolean; error?: string }> {
+  async openChat(delivery: BotDelivery): Promise<BotOpenChat> {
     const adapter = this.adapters.get(delivery.adapterId);
     if (!adapter?.openChat) return { ok: false, error: `${delivery.adapterId} 어댑터는 앱에서 바로 열기를 지원하지 않습니다.` };
     return adapter.openChat(delivery);

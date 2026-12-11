@@ -3,7 +3,7 @@ import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, rea
 import path from "node:path";
 import type { NativeBot } from "@relay/core";
 import { selfCommand } from "../../web/control";
-import { activityOf, botEnvironment, createEngineState, isRateLimited, reduceLine, type EngineState } from "./claude.engine";
+import { activityOf, botEnvironment, createEngineState, isRateLimited, reduceLine, saysRateLimited, type EngineState } from "./claude.engine";
 import { beatAge, ERR_FILE, EXIT_FILE, killTree, OUT_FILE, readExit, readPids, RUN_FILE, tailText, type RunAttempt, type RunExit, type RunSpec } from "./shim";
 import { BOT_RUN_ID, NATIVE_BOT_ID, type BotRun, type BotRunKind, type BotRunPatch, type NativeBotStore } from "./store";
 
@@ -45,6 +45,11 @@ export type BotRunnerOptions = {
   maxRuns?: number;
   turnMs?: number;
   journalDays?: number;
+  /**
+   * false면 차례를 줄에 넣기만 하고 띄우지 않는다(CLI). 띄우는 것은 서버가 한다: 터미널에서 띄운 프로세스는
+   * 그 터미널(특히 Orca)이 닫힐 때 함께 끝날 수 있다.
+   */
+  launch?: boolean;
   /** 지킴이를 부르는 명령(뒤에 실행 폴더가 붙는다). 기본은 이 프로그램의 `bot-run`이다. */
   shimCommand?: string[];
   env?: Record<string, string | undefined>;
@@ -72,6 +77,18 @@ type Live = {
   staleSince: number | null;
   finishedSince: number | null;
 };
+
+/** 그 봇이 고칠 수 있는 프로젝트 폴더. 읽기 수준의 봇은 아무것도 고치지 않는다. */
+function writableFolders(bot: NativeBot | null): string[] {
+  if (!bot || bot.level === "read") return [];
+  return bot.projectPaths.map((folder) => { const full = path.resolve(folder); return process.platform === "win32" ? full.toLowerCase() : full; });
+}
+
+/** 두 폴더가 같거나 하나가 다른 하나 안에 있다. */
+function overlaps(a: string, b: string): boolean {
+  const inside = (parent: string, child: string) => child === parent || child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
+  return inside(a, b) || inside(b, a);
+}
 
 const DEFAULT_TURN_MS = 30 * 60_000;
 const READ_CHUNK = 256 * 1024;
@@ -190,7 +207,7 @@ export class BotRunner {
 
   /** 지금 바로 한 번 읽고 줄을 민다(화면이 물을 때 최신 값을 주려고). */
   poke(): void {
-    this.tick(false);
+    if (!this.closed) this.tick(false);
   }
 
   private notify(run: BotRun) {
@@ -240,18 +257,34 @@ export class BotRunner {
     return createEngineState({ suggestRules: bot?.level === "work" });
   }
 
+  /**
+   * 이 차례를 지금 띄우지 못하게 막는 것. 없으면 null이다.
+   * - 한 봇은 한 번에 하나만 돈다. 두 채팅이 같은 기억 폴더를 동시에 고치지 않는다.
+   * - 다른 봇이 고치고 있는 프로젝트 폴더를 고칠 봇은 그 일이 끝난 뒤에 돈다. 서로의 파일을 덮어쓰지 않게 한다.
+   */
+  private blocker(run: BotRun, running: readonly BotRun[]): string | null {
+    if (running.some((item) => item.botId === run.botId)) return "이 봇이 앞의 일을 끝내면 시작합니다.";
+    const folders = writableFolders(this.store.bot(run.botId));
+    const rival = folders.length ? running.map((item) => this.store.bot(item.botId)).find((bot) => writableFolders(bot).some((theirs) => folders.some((mine) => overlaps(mine, theirs)))) : undefined;
+    if (rival) return `같은 폴더를 고치는 「${rival.name}」의 일이 끝나기를 기다립니다.`;
+    if (running.length >= this.maxRuns) return `한 번에 도는 봇 수(${this.maxRuns})가 차서 기다립니다.`;
+    return null;
+  }
+
+  /** 줄 서 있는 까닭 한 줄. 줄 서 있지 않거나 곧 시작할 차례면 null이다. */
+  waitingFor(run: BotRun): string | null {
+    if (run.state !== "queued") return null;
+    return this.blocker(run, this.store.liveRuns().filter((item) => item.state === "running"));
+  }
+
   private launchQueued() {
+    if (this.options.launch === false) return;
     const live = this.store.liveRuns();
-    let running = live.filter((run) => run.state === "running").length;
-    const busy = new Set(live.filter((run) => run.state === "running").map((run) => run.botId));
+    const running = live.filter((run) => run.state === "running");
     for (const run of live) {
-      if (run.state !== "queued") continue;
-      if (running >= this.maxRuns) break;
-      // 한 봇은 한 번에 하나만 돈다. 두 채팅이 같은 기억 폴더를 동시에 고치지 않는다.
-      if (busy.has(run.botId)) continue;
-      if (!this.launch(run)) continue;
-      running += 1;
-      busy.add(run.botId);
+      if (running.length >= this.maxRuns) break;
+      if (run.state !== "queued" || this.blocker(run, running)) continue;
+      if (this.launch(run)) running.push(run);
     }
   }
 
@@ -392,9 +425,9 @@ export class BotRunner {
     const progress = entry.engine.progress;
     if (progress.finished && !progress.failed) return { state: "done", error: null };
     if (progress.finished) {
-      const limited = isRateLimited(progress.rate);
-      const reset = resetText(progress.rate?.resetsAt);
       const base = progress.error ?? "에이전트가 답을 끝내지 못했습니다.";
+      const limited = isRateLimited(progress.rate) || saysRateLimited(base);
+      const reset = limited ? resetText(progress.rate?.resetsAt) : "";
       return { state: "failed", error: limited ? `Claude 사용 한도에 걸렸습니다.${reset ? ` ${reset}에 풀립니다.` : ""}\n${base}` : base };
     }
     if (exit?.reason === "timeout") return { state: "failed", error: this.timeoutText(entry.run) };

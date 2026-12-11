@@ -3,6 +3,7 @@ import { errorBody, RelayError } from "../errors";
 import { RemoteClient } from "./client";
 import { INDEX_API, MAX_FILE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_BYTES, MAX_INDEX_BODY_BYTES, parseSearch, type BotDelivery, type CompiledBlueprint } from "@relay/core";
 import { BLUEPRINT_API } from "../blueprint/blueprint-api";
+import { deliverHere } from "../bots/deliver-here";
 import type { BotRegistry } from "../bots/registry";
 import type { EmbedderHost } from "../notes/embed";
 import { checkRequest, checkWrite, MAX_IMPORT_BYTES, securityHeaders } from "../web/security";
@@ -112,7 +113,7 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
         if (!isLocalBotDevice(target.deviceId)) throw new RelayError("FORBIDDEN", "다른 PC의 봇 채팅은 이 PC에서 직접 열 수 없습니다.", 2, 403);
         const opened = await bots.openChat(target);
         if (!opened.ok) throw new RelayError("INTERNAL_ERROR", opened.error || "봇 채팅을 열 수 없습니다.", 5, 502);
-        return Response.json({ schemaVersion: 1, ok: true }, { headers: localHeaders });
+        return Response.json({ schemaVersion: 1, ok: true, ...(opened.threadId ? { threadId: opened.threadId } : {}) }, { headers: localHeaders });
       }
       const headers = new Headers();
       for (const name of ["content-type", "range", "if-none-match"]) { const value = request.headers.get(name); if (value) headers.set(name, value); }
@@ -129,28 +130,7 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
         const data = await response.json() as { schemaVersion: 1; delivery: BotDelivery; compiled: CompiledBlueprint };
         let delivery = data.delivery;
         if (delivery.state === "requested" && delivery.adapterId !== "webhook" && isLocalBotDevice(delivery.deviceId)) {
-          try {
-            await client.json(`/api/v1/deliveries/${encodeURIComponent(delivery.id)}/claim`, { deviceId: delivery.deviceId });
-            const receipt = await bots.deliver({
-              deliveryId: delivery.id,
-              blueprintId: delivery.blueprintId ?? data.compiled.blueprintId,
-              blueprintTitle: delivery.blueprintTitle,
-              target: { adapterId: delivery.adapterId, targetId: delivery.targetId, deviceId: delivery.deviceId, label: delivery.targetName, options: delivery.options },
-              subject: delivery.subject,
-              extraNote: delivery.extraNote,
-              deliveryStyle: delivery.deliveryStyle,
-              compiled: data.compiled,
-              options: delivery.options,
-            });
-            const reported = await client.json<{ delivery: BotDelivery }>(`/api/v1/deliveries/${encodeURIComponent(delivery.id)}/report`, { deviceId: delivery.deviceId, ...receipt });
-            delivery = reported.delivery;
-          } catch (error) {
-            const msg = error instanceof Error ? error.message : "로컬 봇 전달에 실패했습니다.";
-            const reported = await client.json<{ delivery: BotDelivery }>(`/api/v1/deliveries/${encodeURIComponent(delivery.id)}/report`, {
-              deviceId: delivery.deviceId, state: "failed", error: msg,
-            }).catch(() => null);
-            delivery = reported?.delivery ?? { ...delivery, state: "failed", error: msg };
-          }
+          delivery = await deliverHere(client, bots, delivery, data.compiled);
         }
         outgoing.delete("content-length");
         return Response.json({ ...data, delivery }, { status: response.status, headers: outgoing });

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEven
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle, ArrowDown, ArrowUp, Bot, Check, CheckCircle2, ChevronRight, ClipboardCopy, Code2, ExternalLink, FileText,
-  Folder as FolderIcon, FolderOpen, FolderTree, Inbox, KanbanSquare, LayoutGrid, Link2, ListChevronsDownUp, MessageSquareText, Paperclip, Plus,
+  Folder as FolderIcon, FolderOpen, FolderTree, Inbox, KanbanSquare, LayoutGrid, Link2, ListChevronsDownUp, MessageSquareText, MessagesSquare, Paperclip, Plus,
   RefreshCw, Search, Send, ShieldCheck, Sparkles, Terminal, Trash2, Undo2, Unlink, X,
 } from "lucide-react";
 import {
@@ -23,7 +23,7 @@ import { Textarea } from "../ui/textarea";
 import { useDesktop } from "../../lib/desktop-store";
 import { childMap, labelOf, noteCounts, pathOf, search as searchNotes, useNotes, visibleRows, type Folder, type Item, type Items, type Note } from "../../lib/notes";
 import { resource, type BriefSession, type ListData } from "../../lib/queries";
-import { NODE_META, PALETTE_NODES, useBlueprints } from "../../lib/blueprint";
+import { deliveryChatLabel, NODE_META, PALETTE_NODES, useBlueprints } from "../../lib/blueprint";
 import { bundleKey, openBoard, usePlanner } from "../../lib/planner";
 import { BlueprintCanvas } from "./blueprint-canvas";
 import { BlueprintBotsView } from "./blueprint-bots";
@@ -372,7 +372,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
     try {
       await openDeliveryChat(delivery.id);
     } catch (err) {
-      setSendFeedback({ ok: false, text: err instanceof Error ? err.message : "Orca 채팅을 열 수 없습니다." });
+      setSendFeedback({ ok: false, text: err instanceof Error ? err.message : "봇 채팅을 열 수 없습니다." });
     }
   }
 
@@ -747,9 +747,9 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                                 <Inbox aria-hidden="true" />수신함
                               </button>
                             )}
-                            {latest.adapterId === "orca" && (
-                              <button type="button" className="bp-chat-live-link" title="Orca에서 이 봇 채팅 열기" onClick={() => void handleOpenDelivery(latest)}>
-                                <ExternalLink aria-hidden="true" />Orca
+                            {deliveryChatLabel(latest) && (
+                              <button type="button" className="bp-chat-live-link" title={latest.adapterId === "native" ? "이 전달의 채팅 열기" : "Orca에서 이 봇 채팅 열기"} onClick={() => void handleOpenDelivery(latest)}>
+                                {latest.adapterId === "native" ? <MessagesSquare aria-hidden="true" /> : <ExternalLink aria-hidden="true" />}{latest.adapterId === "native" ? "채팅" : "Orca"}
                               </button>
                             )}
                             <button
@@ -1119,10 +1119,10 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                               </div>
                               <p className="bp-delivery-summary">{d.summary || deliveryFallbackSummary(d)}</p>
                               {d.error && <p className="bp-delivery-error">{d.error}</p>}
-                              {d.adapterId === "orca" && (
+                              {deliveryChatLabel(d) && (
                                 <div className="bp-delivery-actions">
                                   <button type="button" className="bp-open-orca-btn" onClick={() => void handleOpenDelivery(d)}>
-                                    <ExternalLink aria-hidden="true" />Orca에서 채팅 열기
+                                    {d.adapterId === "native" ? <MessagesSquare aria-hidden="true" /> : <ExternalLink aria-hidden="true" />}{deliveryChatLabel(d)}
                                   </button>
                                 </div>
                               )}

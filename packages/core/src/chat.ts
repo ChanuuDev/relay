@@ -63,6 +63,8 @@ export type ChatActivity = {
   steps?: ChatStep[];
   /** 다른 실행이 끝나기를 기다리며 줄 서 있다(아직 봇이 시작하지 않았다). */
   queued?: boolean;
+  /** 줄 서 있는 까닭 한 줄(앞의 일, 같은 폴더를 고치는 다른 봇, 찬 자리). */
+  waiting?: string;
   /** 권한이 없어 거부된 도구 호출. rule은 봇 설정에 더하면 다음부터 허락되는 규칙이다(만들 수 있을 때만). */
   denials?: ChatDenial[];
   /** 끝난 차례의 수치. costUsd는 CLI가 어림한 값이다. */

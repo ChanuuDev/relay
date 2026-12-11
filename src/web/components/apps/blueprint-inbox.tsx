@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Bell, Bot, Check, CheckCheck, CheckCircle2, Copy, ExternalLink, FilePlus2, Inbox, Mail, MailOpen,
+  Bell, Bot, Check, CheckCheck, CheckCircle2, Copy, ExternalLink, FilePlus2, Inbox, Mail, MailOpen, MessagesSquare,
   RefreshCw, Search, Send, Trash2, Workflow, X,
 } from "lucide-react";
 import {
-  INBOX_STATE_LABELS, useBlueprints, type BotDelivery, type InboxMessage,
+  deliveryChatLabel, INBOX_STATE_LABELS, useBlueprints, type BotDelivery, type InboxMessage,
 } from "../../lib/blueprint";
 import { useDesktop } from "../../lib/desktop-store";
 import { useNotes } from "../../lib/notes";
@@ -124,13 +124,13 @@ export function BlueprintInboxView({
     }
   };
 
-  const handleOpenOrca = async () => {
+  const handleOpenChat = async () => {
     if (!linkedDelivery) return;
     setNotice(null);
     try {
       await openDeliveryChat(linkedDelivery.id);
     } catch (error) {
-      setNotice({ ok: false, text: error instanceof Error ? error.message : "Orca 채팅을 열 수 없습니다." });
+      setNotice({ ok: false, text: error instanceof Error ? error.message : "봇 채팅을 열 수 없습니다." });
     }
   };
 
@@ -307,9 +307,9 @@ export function BlueprintInboxView({
                       <Workflow aria-hidden="true" />설계도 보기
                     </Button>
                   )}
-                  {linkedDelivery?.adapterId === "orca" && (
-                    <Button type="button" variant="outline" size="xs" onClick={() => void handleOpenOrca()}>
-                      <ExternalLink aria-hidden="true" />Orca에서 열기
+                  {linkedDelivery && deliveryChatLabel(linkedDelivery) && (
+                    <Button type="button" variant="outline" size="xs" onClick={() => void handleOpenChat()}>
+                      {linkedDelivery.adapterId === "native" ? <MessagesSquare aria-hidden="true" /> : <ExternalLink aria-hidden="true" />}{linkedDelivery.adapterId === "native" ? "채팅에서 보기" : "Orca에서 열기"}
                     </Button>
                   )}
                   <Button type="button" variant="outline" size="xs" onClick={handleSaveAsNote}>
@@ -351,7 +351,7 @@ export function BlueprintInboxView({
                 <div className="bp-inbox-snippet-banner">
                   <span>Orca 채팅 목록에서 가져온 요약본입니다. 봇이 <code>relay inbox reply</code>로 회신하면 전체 Markdown 보고서가 이 자리에 표시됩니다.</span>
                   {linkedDelivery?.adapterId === "orca" && (
-                    <button type="button" className="bp-link-btn" onClick={() => void handleOpenOrca()}>
+                    <button type="button" className="bp-link-btn" onClick={() => void handleOpenChat()}>
                       Orca에서 전문 보기
                     </button>
                   )}

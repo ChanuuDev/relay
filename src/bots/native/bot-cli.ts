@@ -27,7 +27,7 @@ async function withBots<T>(command: Command, write: boolean, action: (bots: Nati
   const config = loadConfig(command.optsWithGlobals().dataDir);
   const db = openDatabase(config, !write);
   // 실행기는 start()하지 않는다. 줄을 돌리는 것은 서버이고, 여기서는 멈출 때만 쓴다.
-  try { return await action(createNativeBots(config, db)); } finally { db.close(); }
+  try { return await action(createNativeBots(config, db, { launch: false })); } finally { db.close(); }
 }
 
 function resolveBot(bots: NativeBots, query: string): NativeBot {

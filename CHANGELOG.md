@@ -2,6 +2,13 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.20.0 (2026-12-11)
+
+- **Relay 봇에게 블루프린트를 전달**한다. 블루프린트 앱이나 `relay blueprint send`로 보내면 채팅 「전달: 제목」이 생기고, 봇이 Orca 없이 `relay loop`로 끝까지 진행해 수신함으로 회신한다. 전달 기록과 수신함의 「채팅에서 보기」로 그 채팅을 연다. 다른 기기가 보낸 전달은 `bots.native.acceptRemote`를 켜야 받는다.
+- 봇 설정에 구독 한도(5시간·7일) 사용량과 로그인 종류, 「PC를 켤 때 Relay 켜기」(Windows 앱)를 더했다. 한도에 걸리면 언제 풀리는지 알린다.
+- 같은 프로젝트 폴더를 고치는 봇은 차례로 돌고, 기다리는 까닭이 채팅에 보인다. 긴 말은 접어 두고 「모두 보기」로 펼친다.
+- `relay loop start --project`에 폴더 경로를 주면 폴더 이름을 프로젝트로 쓴다(설계 메모가 `C:`부터 이어지는 폴더에 들어가던 것을 고쳤다).
+
 ## 1.19.0 (2026-12-11)
 
 - **Relay 봇**을 더했다. Relay 서버가 이 PC의 Claude Code를 직접 띄우므로 Orca를 켜 두지 않아도 봇과 채팅한다. 채팅 왼쪽 위 `+`나 `relay bot add <이름>`으로 만들고, 권한 수준(읽기·작업·전부), 프로젝트 폴더, 허락한 명령, 모델, 비용 한도를 정한다. 봇마다 집 폴더가 있어 성격(`SOUL.md`)과 기억이 채팅을 넘어 이어진다.

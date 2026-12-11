@@ -7,6 +7,7 @@ import {
   type BotProfile, type BotProfileInput, type CompiledBlueprint, type DeliveryStyle,
   type InboxListResponse, type InboxMessage, type InboxState,
 } from "@relay/core";
+import { useChat } from "./chat";
 import { useDesktop } from "./desktop-store";
 
 /* Relay Blueprint 화면 상태. 설계도는 `/api/v1/blueprints`로 동기화하고,
@@ -354,6 +355,12 @@ async function apiError(res: Response, fallback: string): Promise<string> {
   } catch {
     return `${fallback} (${res.status})`;
   }
+}
+
+/** 전달이 이어지는 채팅을 여는 단추의 글. 채팅이 없는 전달(웹훅 등)이면 null이다. */
+export function deliveryChatLabel(delivery: Pick<BotDelivery, "adapterId" | "externalRef">): string | null {
+  if (delivery.adapterId === "orca") return "Orca에서 채팅 열기";
+  return delivery.adapterId === "native" && delivery.externalRef?.threadId ? "채팅에서 보기" : null;
 }
 
 export const useBlueprints = create<BlueprintState>((set, get) => ({
@@ -768,7 +775,13 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
       headers: { "Content-Type": "application/json" },
       body: "{}",
     });
-    if (!res.ok) throw new Error(await apiError(res, "Orca 채팅을 열 수 없습니다."));
+    if (!res.ok) throw new Error(await apiError(res, "봇 채팅을 열 수 없습니다."));
+    const { threadId } = await res.json() as { threadId?: string };
+    // Relay 봇의 전달은 Relay Chat의 채팅 하나다. 다른 앱의 봇은 그 앱이 스스로 채팅을 연다.
+    if (!threadId) return;
+    await useChat.getState().refresh();
+    useChat.getState().select(threadId);
+    useDesktop.getState().open("chat");
   },
 
   fetchInbox: async () => {

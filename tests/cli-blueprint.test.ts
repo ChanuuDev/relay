@@ -279,4 +279,35 @@ describe("relay blueprint CLI", () => {
       expect(runCli(dir2, ["blueprint", "auth-guide"]).stdout).toContain("토큰 갱신 로직 점검");
     } finally { cleanup(dir2); }
   });
+
+  test("Relay 봇에게 보내면 채팅을 만들어 줄에 넣고 서버가 띄우기를 기다리며, 봇은 다른 봇에게 넘기지 못한다", () => {
+    const dir = temporary();
+    try {
+      // Claude Code 대신 `--version`에 버전을 답하는 실행 파일을 둔다. 여기서는 띄우지 않고 줄에만 넣는다.
+      const env = { RELAY_CLAUDE_CLI: process.execPath, RELAY_ORCA_CLI: path.join(dir, "no-orca.exe") };
+      writeFileSync(path.join(dir, "config.json"), JSON.stringify({ schemaVersion: 1, webPort: 1 }), "utf8");
+      expect(runCli(dir, ["blueprint", "create", "--title", "배포 정리", "--slug", "deploy-plan", "--goal", "배포 절차를 정리한다"], env).code).toBe(0);
+      expect(runCli(dir, ["bot", "add", "조수"], env).code).toBe(0);
+      const bots = JSON.parse(runCli(dir, ["blueprint", "bots", "--adapter", "native", "--json"], env).stdout) as { items: Array<{ id: string; name: string; status: string; capabilities: string[] }> };
+      expect(bots.items).toHaveLength(1);
+      expect(bots.items[0]).toMatchObject({ name: "조수", status: "online" });
+      expect(bots.items[0]!.capabilities).toContain("link_delivery");
+
+      const refused = runCli(dir, ["blueprint", "send", "deploy-plan", "--bot", "조수", "--json"], { ...env, RELAY_BOT_ID: "bot_000000000000" });
+      expect(refused.code).toBe(2);
+      expect(refused.stderr).toContain("FORBIDDEN");
+      expect(JSON.parse(runCli(dir, ["blueprint", "deliveries", "--json"], env).stdout).items).toEqual([]);
+
+      const sent = runCli(dir, ["blueprint", "send", "deploy-plan", "--bot", "조수"], env);
+      expect(sent.code).toBe(0);
+      expect(sent.stdout).toContain("[전달됨] 조수 · 전달 ID: dlv_");
+      expect(sent.stdout).toContain("채팅 「전달: 배포 정리」에서 진행을 볼 수 있습니다");
+      expect(sent.stdout).toContain("Relay 서버가 꺼져 있어 봇이 아직 시작하지 않았습니다");
+      const db = openDatabase(loadConfig(dir));
+      try {
+        expect(db.query("SELECT kind, state FROM bot_runs").all()).toEqual([{ kind: "delivery", state: "queued" }]);
+        expect(db.query("SELECT title, state FROM chat_threads").all()).toEqual([{ title: "전달: 배포 정리", state: "working" }]);
+      } finally { db.close(); }
+    } finally { cleanup(dir); }
+  }, 30_000);
 });

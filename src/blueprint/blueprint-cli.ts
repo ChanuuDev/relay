@@ -1,11 +1,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import type { Database } from "bun:sqlite";
 import path from "node:path";
 import type { Command } from "commander";
 import {
   autoLayoutGraph, blueprintLabel, blueprintReference, BLUEPRINT_WORKFLOW_LABELS, BLUEPRINT_WORKFLOWS, BOT_STATUS_LABELS, compileBlueprint,
   DEFAULT_BLUEPRINT_BUDGET, DELIVERY_STATE_LABELS, DELIVERY_STATES, DELIVERY_STYLES,
   INBOX_STATE_LABELS, INBOX_STATES, normalizeDeliveryId, parseBlueprint, parseBlueprintExport, parseInboxInput, resolveBlueprint, shortBlueprintRefs,
-  type Blueprint, type BlueprintEdge, type BlueprintList, type BlueprintNode, type BlueprintWorkflow, type BotDelivery, type DeliveryState, type BotListResponse, type BotTarget, type CompileSources,
+  type Blueprint, type BlueprintEdge, type BlueprintList, type BlueprintNode, type BlueprintWorkflow, type BotDelivery, type DeliveryState, type BotListResponse, type BotTarget, type CompileSources, type CompiledBlueprint,
   type DeliveryStyle, type InboxListResponse, type InboxMessage, type InboxState, type NoteItem, type NoteList, type Session,
 } from "@relay/core";
 import { loadConfig } from "../config";
@@ -21,6 +22,10 @@ import { BlueprintStore } from "./blueprint.store";
 import { BotRegistry } from "../bots/registry";
 import { OrcaBotAdapter } from "../bots/orca.adapter";
 import { WebhookBotAdapter } from "../bots/webhook.adapter";
+import { deliverHere } from "../bots/deliver-here";
+import { NATIVE_ADAPTER_ID } from "../bots/native.adapter";
+import { createNativeBots } from "../bots/native/index";
+import { runningDataDirectory } from "../web/control";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const formatTime = (ms: number) => {
@@ -28,8 +33,10 @@ const formatTime = (ms: number) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-function makeRegistry(config: ReturnType<typeof loadConfig>, store?: BlueprintStore) {
+/** db를 주면 Relay 봇도 넣는다. 여기서는 차례를 줄에 넣기만 하고, 봇을 띄우는 것은 Relay 서버가 한다. */
+function makeRegistry(config: ReturnType<typeof loadConfig>, store?: BlueprintStore, db?: Database) {
   const adapters = [
+    ...(db ? [createNativeBots(config, db, { launch: false }).adapter] : []),
     new OrcaBotAdapter({ config: config.bots?.orca, deviceId: config.remote?.deviceId ?? "local", deviceName: config.remote?.deviceName }),
     ...(store ? [new WebhookBotAdapter(store)] : []),
   ];
@@ -170,6 +177,17 @@ function findBot(bots: BotTarget[], query: string, adapter?: string): BotTarget 
     });
   }
   throw new RelayError("NOT_FOUND", `봇을 찾을 수 없습니다: ${q}. relay blueprint bots로 확인하세요.`, 3, 404);
+}
+
+/** 봇이 다른 Relay 봇에게 일을 넘기면 자기보다 권한이 높은 봇을 부리거나 서로 끝없이 부를 수 있다. 사람만 넘긴다. */
+function refuseFromBot(target: BotTarget) {
+  if (process.env.RELAY_BOT_ID && target.adapterId === NATIVE_ADAPTER_ID) throw new RelayError("FORBIDDEN", "봇은 다른 Relay 봇에게 일을 넘길 수 없습니다. 사용자가 직접 전달해야 합니다.", 2, 403);
+}
+
+/** Relay 봇은 Relay 서버가 띄운다. 서버가 꺼져 있으면 줄에 서서 기다린다고 알린다. */
+async function serverNote(config: ReturnType<typeof loadConfig>, target: BotTarget): Promise<string> {
+  if (target.adapterId !== NATIVE_ADAPTER_ID) return "";
+  return await runningDataDirectory(`http://127.0.0.1:${config.webPort}`) ? "" : "\nRelay 서버가 꺼져 있어 봇이 아직 시작하지 않았습니다. `relay web`을 켜면 이어서 시작합니다.";
 }
 
 const WORKFLOW_HELP = `작업 절차 문단: ${BLUEPRINT_WORKFLOWS.map((key) => `${key}(${BLUEPRINT_WORKFLOW_LABELS[key]})`).join(" | ")} — 출력 노드 설정을 덮어씀`;
@@ -340,7 +358,7 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
         data = await new RemoteClient(config).json<BotListResponse>("/api/v1/bots");
       } else {
         const db = openDatabase(config, true);
-        try { data = await makeRegistry(config, new BlueprintStore(db)).list(true); } finally { db.close(); }
+        try { data = await makeRegistry(config, new BlueprintStore(db), db).list(true); } finally { db.close(); }
       }
       if (o.adapter) {
         data = {
@@ -412,20 +430,29 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
           ...(workflow ? { workflow } : {}),
           options,
         };
-        const res = await client.json<{ delivery: { id: string; state: string; targetName: string; summary: string | null; error: string | null } }>(`/api/v1/blueprints/${encodeURIComponent(id)}/deliver`, payload);
+        refuseFromBot(target);
+        const sent = await client.json<{ delivery: BotDelivery; compiled: CompiledBlueprint }>(`/api/v1/blueprints/${encodeURIComponent(id)}/deliver`, payload);
+        const res = { ...sent };
+        // 이 PC의 Relay 봇이면 다른 기기의 요청이 아니므로 여기서 바로 넘긴다.
+        if (target.adapterId === NATIVE_ADAPTER_ID && target.deviceId === config.remote?.deviceId && res.delivery.state === "requested") {
+          const db = openDatabase(config);
+          try { res.delivery = await deliverHere(client, makeRegistry(config, undefined, db), res.delivery, res.compiled); } finally { db.close(); }
+        }
         const d = res.delivery;
+        const note = await serverNote(config, target);
         process.stdout.write(c.optsWithGlobals().json
           ? `${deps.asciiJson(res)}\n`
-          : `[${DELIVERY_STATE_LABELS[d.state as keyof typeof DELIVERY_STATE_LABELS] ?? d.state}] ${d.targetName} · 전달 ID: ${d.id}${d.summary ? `\n${d.summary}` : ""}${d.error ? `\n오류: ${d.error}` : ""}\n`);
+          : `[${DELIVERY_STATE_LABELS[d.state as keyof typeof DELIVERY_STATE_LABELS] ?? d.state}] ${d.targetName} · 전달 ID: ${d.id}${d.summary ? `\n${d.summary}` : ""}${d.error ? `\n오류: ${d.error}` : note}\n`);
         return;
       }
 
       const db = openDatabase(config);
       try {
         const store = new BlueprintStore(db);
-        const registry = makeRegistry(config, store);
+        const registry = makeRegistry(config, store, db);
         const bots = await registry.list(true);
         const target = findBot(bots.items, o.bot, o.adapter);
+        refuseFromBot(target);
         const list = store.list().items;
         const found = resolveBlueprint(list, id);
         const shortId = shortBlueprintRefs(list.map((item) => item.id)).get(found.id) ?? found.id.slice(0, 8);
@@ -456,7 +483,7 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
         const out = { schemaVersion: 1 as const, delivery: updated, compiled };
         process.stdout.write(c.optsWithGlobals().json
           ? `${deps.asciiJson(out)}\n`
-          : `[${DELIVERY_STATE_LABELS[updated.state]}] ${updated.targetName} · 전달 ID: ${updated.id}${updated.summary ? `\n${updated.summary}` : ""}${updated.error ? `\n오류: ${updated.error}` : ""}\n`);
+          : `[${DELIVERY_STATE_LABELS[updated.state]}] ${updated.targetName} · 전달 ID: ${updated.id}${updated.summary ? `\n${updated.summary}` : ""}${updated.error ? `\n오류: ${updated.error}` : await serverNote(config, target)}\n`);
         if (updated.state === "failed") process.exitCode = 1;
       } finally { db.close(); }
     });

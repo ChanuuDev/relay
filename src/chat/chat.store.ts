@@ -124,6 +124,19 @@ export class ChatStore {
     }).immediate());
   }
 
+  /**
+   * 봇이 이미 일을 시작한 차례를 한 번에 적는다: 사용자 말, 기다리는 답, 「답하는 중」과 봇 쪽 값.
+   * 하나씩 적으면 그 사이에 다른 프로세스(웹 서버)가 봇 쪽 값이 없는 「답하는 중」을 보고 끊긴 채팅으로 여길 수 있다.
+   */
+  beginTurn(threadId: string, text: string, externalRef: Record<string, unknown>): { user: ChatMessage; pending: ChatMessage } {
+    return this.guard(() => this.db.transaction(() => {
+      const user = this.addMessage(threadId, { role: "user", state: "done", text });
+      const pending = this.addMessage(threadId, { role: "assistant", state: "working", text: "" });
+      this.updateThread(threadId, { state: "working", error: null, externalRef });
+      return { user, pending };
+    }).immediate());
+  }
+
   updateMessage(id: string, patch: ChatMessagePatch): ChatMessage {
     return this.guard(() => this.db.transaction(() => {
       const current = this.db.query("SELECT * FROM chat_messages WHERE id = ?").get(id) as MessageRow | null;

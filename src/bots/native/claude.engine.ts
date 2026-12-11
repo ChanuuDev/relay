@@ -317,6 +317,9 @@ function failureLabel(event: Record<string, unknown>): string {
 /** 한도에 걸린 상태인지. `allowed`가 아닌 값은 모두 한도 경고로 본다. */
 export const isRateLimited = (rate: NativeBotRate | null | undefined): boolean => Boolean(rate?.status && rate.status !== "allowed" && rate.status !== "allowed_warning");
 
+/** 실패한 까닭의 글이 구독 한도를 말하는지(`rate_limit_event` 없이 글로만 알려 줄 때). */
+export const saysRateLimited = (error: string): boolean => /usage limit reached|hit your (?:\w+ )?limit|(?:5-hour|weekly|session) limit reached|rate_limit_error/i.test(error);
+
 /**
  * 화면에 보일 진행 과정. final이면 차례가 끝난 것이다:
  * 마지막 글은 답이므로 걸음에서 빼고, 실행 중으로 남은 도구는 끝난 것으로(실패한 차례면 실패로) 적는다.

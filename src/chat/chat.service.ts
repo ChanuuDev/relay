@@ -263,7 +263,8 @@ export class ChatService {
         const thread = this.store.need(threadId);
         ref = withoutDispatch(thread.externalRef);
         const before = this.store.messages(threadId).filter((message) => message.seq < user.seq);
-        const first = !before.some((message) => message.role === "user");
+        // 전달(블루프린트)로 시작한 채팅의 첫 말에는 회신하는 길이 이미 적혀 있다. 채팅의 첫 안내를 덧붙이지 않는다.
+        const first = !before.some((message) => message.role === "user") && !ref?.deliveryId;
         const text = composeChatMessage({ text: user.text, attachments: user.attachments }, { first });
         const history = before
           .filter((message) => message.state === "done" && (message.text.trim() || message.attachments.length))

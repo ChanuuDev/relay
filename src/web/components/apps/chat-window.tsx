@@ -493,12 +493,12 @@ function Activity({ message, pending }: { message: ChatMessage; pending: boolean
 
   return <div className={pending ? "chat-activity chat-pending" : "chat-activity"} data-open={open || undefined} data-queued={queued || undefined}>
     <button type="button" className="chat-activity-toggle" aria-expanded={steps.length ? open : undefined} disabled={!steps.length}
-      title={steps.length ? (open ? "진행 과정 접기" : "진행 과정 펼치기") : queued ? "이 봇이 다른 답을 쓰고 있거나, 한 번에 도는 봇 수가 찼습니다. 앞의 답이 끝나면 시작합니다." : undefined} onClick={toggle}>
+      title={steps.length ? (open ? "진행 과정 접기" : "진행 과정 펼치기") : undefined} onClick={toggle}>
       {pending && <span className="chat-typing" aria-hidden="true"><i /><i /><i /></span>}
       <span className="chat-activity-label">{label}</span>
       {steps.length > 0 && <ChevronDown className="chat-activity-caret" aria-hidden="true" />}
     </button>
-    {doing ? <p className="chat-pending-note chat-pending-doing"><b>{doing.name}</b><code>{doing.detail}</code></p>
+    {queued && activity?.waiting ? <p className="chat-pending-note">{activity.waiting}</p> : doing ? <p className="chat-pending-note chat-pending-doing"><b>{doing.name}</b><code>{doing.detail}</code></p>
       : lastNote?.kind === "note" && <p className="chat-pending-note">{lastNote.text}</p>}
     {open && <ActivitySteps steps={steps} />}
   </div>;
@@ -541,6 +541,20 @@ function RunFooter({ message, relayBotId }: { message: ChatMessage; relayBotId: 
   </>;
 }
 
+/** 이만큼을 넘는 말(블루프린트 전달 지시문 등)은 접어 두고 누르면 펼친다. */
+const LONG_TEXT = 900;
+const LONG_LINES = 16;
+
+function UserBubble({ text }: { text: string }) {
+  const long = text.length > LONG_TEXT || text.split("\n").length > LONG_LINES;
+  const [open, setOpen] = useState(false);
+  if (!long) return <div className="chat-bubble">{text}</div>;
+  return <div className="chat-bubble chat-bubble-long" data-open={open || undefined}>
+    <div className="chat-bubble-text">{text}</div>
+    <button type="button" className="chat-bubble-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "접기" : "모두 보기"}<ChevronDown aria-hidden="true" /></button>
+  </div>;
+}
+
 function MessageView({ message, bot, last, threadId, relayBotId }: { message: ChatMessage; bot: Pick<ChatBot, "name" | "agent">; last: boolean; threadId?: string; relayBotId: string | null }) {
   const pending = message.role === "assistant" && message.state === "working";
   // 사람이 멈춘 답은 오류가 아니다. 붉은 경고 대신 차분한 줄로 보인다.
@@ -549,7 +563,7 @@ function MessageView({ message, bot, last, threadId, relayBotId }: { message: Ch
 
   if (message.role === "user") return <article className="chat-msg" data-role="user" aria-label="내가 보낸 말">
     <AttachmentChips items={message.attachments} />
-    {message.text && <div className="chat-bubble">{message.text}</div>}
+    {message.text && <UserBubble text={message.text} />}
     <time className="chat-msg-time" dateTime={new Date(message.createdAt).toISOString()}>{timeOf(message.createdAt)}</time>
   </article>;
 

@@ -462,17 +462,28 @@ export function startServer(config: Config) {
   );
   const chat = new ChatService(new ChatStore(writeDb), botRegistry, path.join(config.dataDirectory, "chat-uploads"));
   let server;
+  let botDispatcher: ReturnType<typeof startBotDispatcher> | undefined;
   try {
     server = Bun.serve({ hostname: config.webHost, port: config.webPort,
       fetch: handler(service, config, { notes, files: { launch: systemLauncher }, writer, calculator: new CalculatorStore(writeDb), planner: new PlannerStore(writeDb), index: { engine: () => engine, host }, blueprints: { store: blueprintStore, registry: botRegistry }, chat,
-        // 봇을 만들거나 고치면 채팅의 봇 목록이 곧바로 따라오게 한다.
-        nativeBots: { ...nativeBots, changed: () => botRegistry.refreshAdapter(nativeBots.adapter.id) } }),
+        // 봇을 만들거나 고치면 채팅의 봇 목록이 곧바로 따라오게 하고, 원격 모드면 서버의 봇 목록(블루프린트 전달 대상)에도 바로 알린다.
+        nativeBots: { ...nativeBots, changed: async () => { await botRegistry.refreshAdapter(nativeBots.adapter.id); botDispatcher?.report(); } } }),
       maxRequestBodySize: config.mode === "remote" ? 256 * 1024 * 1024 : MAX_IMPORT_BYTES, development: false, reusePort: false });
   } catch (error) {
     db.close(); writeDb.close();
     if ((error as { code?: string }).code === "EADDRINUSE") throw portFailure(config.webPort, "PORT_IN_USE", "포트가 사용 중입니다. 기존 서버를 확인하거나 --port를 지정하세요.");
     throw new RelayError("SERVER_START_FAILED", "로컬 서버를 시작할 수 없습니다. 포트와 권한을 확인하세요.", 6, 500);
   }
+  // 전달로 받은 일이 끝나면 화면이 묻지 않아도 전달 기록과 수신함에 적는다(원격 모드에서는 디스패처가 서버에 보고한다).
+  if (config.mode !== "remote") nativeBots.runner.onSettled((run) => {
+    if (!run.deliveryId) return;
+    const id = run.deliveryId;
+    void (async () => {
+      const delivery = blueprintStore.getDelivery(id);
+      const receipt = delivery && await botRegistry.checkDelivery(delivery);
+      if (receipt) blueprintStore.updateDelivery(id, receipt);
+    })().catch(() => { /* 화면이 다시 물을 때 적는다. */ });
+  });
   // 서버가 꺼진 사이에 끝났거나 아직 도는 봇의 차례에 다시 붙고, 줄 서 있던 차례를 잇는다.
   try { nativeBots.runner.start(); } catch { /* 봇 실행기가 서지 못해도 화면은 연다. */ }
   const flush = () => { if (config.mode === "remote") void new RemoteClient(config).flush().catch(() => {}); };
@@ -481,11 +492,11 @@ export function startServer(config: Config) {
   timer.unref();
   // 원격 모드면 브라우저 모드 화면이 이 PC의 파일을 볼 수 있게 서버에 연결해 둔다(remote.shareFiles: false면 켜지 않는다).
   const agent = startAgent(config);
-  // 원격 모드면 이 PC의 봇(Orca 등)을 서버에 보고하고, acceptRemote 설정 시 전달 요청을 가져가 실행한다.
-  const botDispatcher = startBotDispatcher(config, botRegistry);
+  // 원격 모드면 이 PC의 봇을 서버에 보고하고, 받기로 한 봇(acceptRemote)이면 전달 요청을 가져가 실행한다.
+  botDispatcher = startBotDispatcher(config, botRegistry);
   // 로컬 모드이고 공휴일 인증키가 있으면 매일 서울 00:00에 공휴일을 받는다.
   const holidays = startHolidaySync(config);
   const indexer = host && host.config.auto !== false ? startIndexWorker(() => (config.mode === "remote" ? new RemoteIndex(config) : engine), host) : null;
   let stopped = false;
-  return { server, async stop() { if (!stopped) { stopped = true; clearInterval(timer); chat.close(); nativeBots.runner.close(); agent.stop(); botDispatcher.stop(); holidays.stop(); indexer?.stop(); host?.stop(); await server.stop(false); db.close(); writeDb.close(); } } };
+  return { server, async stop() { if (!stopped) { stopped = true; clearInterval(timer); chat.close(); nativeBots.runner.close(); agent.stop(); botDispatcher?.stop(); holidays.stop(); indexer?.stop(); host?.stop(); await server.stop(false); db.close(); writeDb.close(); } } };
 }

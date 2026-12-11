@@ -338,6 +338,17 @@ async function restartRelay(): Promise<RelayStatus> {
   return status;
 }
 
+const startsWithPc = () => config.desktop?.autoLaunch ?? true;
+
+/** 앱 설정을 저장하고, 열려 있는 화면들의 「PC를 켤 때 Relay 켜기」를 맞춘다. */
+function saveDesktop(input: Partial<DesktopConfig>) {
+  const desktop = { ...(config.desktop ?? { autoLaunch: true, closeToTray: true }), ...input };
+  config = writeConfig({ ...config, desktop });
+  applyAutoLaunch(desktop);
+  for (const window of [mainWindow, ...popouts.values()]) if (window && !window.isDestroyed()) window.webContents.send("desktop:startup", startsWithPc());
+  return config;
+}
+
 function applyAutoLaunch(desktop: DesktopConfig) {
   if (!app.isPackaged || process.env.RELAY_DESKTOP_NO_INSTALL) return;
   app.setLoginItemSettings({ openAtLogin: desktop.autoLaunch, openAsHidden: true, args: ["--hidden"] });
@@ -360,6 +371,14 @@ function registerIpc() {
     if (!target) return;
     if (!appearance || typeof appearance.color !== "string" || !/^#[\da-f]{6}$/i.test(appearance.color) || typeof appearance.dark !== "boolean") return;
     target.setTitleBarOverlay({ color: appearance.color, symbolColor: appearance.dark ? "#f5f5f7" : "#1d1d1f" });
+  });
+  // 화면의 봇 설정이 「PC를 켤 때 Relay 켜기」를 읽고(값 없음) 바꾼다(참·거짓). 그 밖의 앱 설정은 본 화면에 열지 않는다.
+  ipcMain.on("desktop:startup", (event, on?: unknown) => {
+    const allowed = [mainWindow, ...popouts.values()].some((window) => window && !window.isDestroyed()
+      && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame);
+    if (!allowed) return;
+    if (typeof on === "boolean") saveDesktop({ autoLaunch: on });
+    else event.sender.send("desktop:startup", startsWithPc());
   });
   ipcMain.on("desktop:notify", (event, payload: { id?: unknown; title?: unknown; body?: unknown } | null) => {
     const allowed = [mainWindow, ...popouts.values()].some((window) => window && !window.isDestroyed()
@@ -444,10 +463,7 @@ function registerIpc() {
     return config;
   });
   handle("config:set-desktop", (_event, input: Partial<DesktopConfig>) => {
-    const desktop = { ...(config.desktop ?? { autoLaunch: true, closeToTray: true }), ...input };
-    config = writeConfig({ ...config, desktop });
-    applyAutoLaunch(desktop);
-    return config;
+    return saveDesktop(input);
   });
   handle("relay:status", () => currentStatus());
   handle("relay:restart", () => restartRelay());

@@ -67,6 +67,9 @@ export interface BotChatUpdate {
   error?: string;
 }
 
+/** 전달이 이어지는 채팅을 연 결과. threadId가 있으면 화면이 Relay Chat에서 그 채팅을 연다. */
+export interface BotOpenChat { ok: boolean; error?: string; threadId?: string }
+
 /** 모든 봇 공급자가 구현하는 공통 계약. UI·저장소·CLI는 이 인터페이스만 본다. */
 export interface BotAdapter {
   readonly id: string;
@@ -77,8 +80,8 @@ export interface BotAdapter {
   reply?(delivery: BotDelivery, body: string): Promise<BotDeliveryReceipt>;
   /** 전달 이후 봇의 진행 상태·응답을 조회한다(변화가 없으면 null). */
   checkDelivery?(delivery: BotDelivery): Promise<BotDeliveryReceipt | null>;
-  /** 봇의 해당 채팅 창/탭을 로컬 앱에서 직접 연다(예: Orca 채팅 탭 포커스). */
-  openChat?(delivery: BotDelivery): Promise<{ ok: boolean; error?: string }>;
+  /** 전달이 이어지는 채팅을 연다. 다른 앱의 채팅이면 그 앱에서 바로 열고(예: Orca 채팅 탭 포커스), Relay Chat이면 그 채팅의 ID를 돌려준다. */
+  openChat?(delivery: BotDelivery): Promise<BotOpenChat>;
   /** 채팅: 말 한 번을 보낸다. 이 메서드가 있는 어댑터의 봇만 Relay Chat 목록에 나온다. */
   chatSend?(request: BotChatSendRequest): Promise<BotChatReceipt>;
   /** 채팅: 기다리는 답을 한 번 확인한다. 알 수 없으면(연결 실패 등) null이다. */

@@ -122,3 +122,20 @@ export function durationText(ms: number | undefined): string | null {
   const seconds = Math.max(1, Math.round(ms / 1000));
   return seconds < 60 ? `${seconds}초` : `${Math.floor(seconds / 60)}분${seconds % 60 ? ` ${seconds % 60}초` : ""}`;
 }
+
+export type RateUsage = { windows: Array<{ label: string; ratio: number; resetsAt: string | null }>; limited: boolean; resetsAt: string | null };
+
+const clock = (seconds: number, now: number): string => {
+  const at = new Date(seconds * 1_000);
+  const time = new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit" }).format(at);
+  return new Date(now).toDateString() === at.toDateString() ? time : `${at.getMonth() + 1}월 ${at.getDate()}일 ${time}`;
+};
+
+/** 마지막 실행이 알려 준 한도를 지금 보일 모양으로 옮긴다. 그 사이에 다시 시작한 구간과 풀린 한도는 뺀다. */
+export function rateUsage(rate: NativeBotRate | null, now = Date.now()): RateUsage {
+  const open = (seconds?: number) => seconds === undefined || seconds * 1_000 > now;
+  const windows = ([["5시간", rate?.fiveHour], ["7일", rate?.sevenDay]] as const).flatMap(([label, window]) =>
+    (window?.utilization === undefined || !open(window.resetsAt) ? [] : [{ label, ratio: window.utilization, resetsAt: window.resetsAt === undefined ? null : clock(window.resetsAt, now) }]));
+  const limited = Boolean(rate?.status && !["allowed", "allowed_warning"].includes(rate.status) && open(rate.resetsAt));
+  return { windows, limited, resetsAt: limited && rate?.resetsAt !== undefined ? clock(rate.resetsAt, now) : null };
+}

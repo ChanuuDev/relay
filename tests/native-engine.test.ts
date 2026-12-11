@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { NativeBot } from "@relay/core";
-import { activityOf, botEnvironment, claudeCommand, createEngineState, isRateLimited, reduceLine, sessionName, toolDetail } from "../src/bots/native/claude.engine";
+import { activityOf, botEnvironment, claudeCommand, createEngineState, isRateLimited, reduceLine, saysRateLimited, sessionName, toolDetail } from "../src/bots/native/claude.engine";
 import { attachmentRules, botPermissions, rulePath, suggestRule } from "../src/bots/native/permissions";
+import { rateUsage } from "../src/web/lib/native-bots";
 
 // Claude Code 2.1.341이 실제로 낸 줄 묶음이다. 경로와 ID는 중립 값으로 바꾸고, 쓰지 않는 큰 칸(도구 목록·서명 등)은 뺐다.
 const fixture = (name: string) => readFileSync(path.join(import.meta.dir, "fixtures/native-bot/claude-2.1.341", `${name}.jsonl`), "utf8").split("\n");
@@ -215,5 +216,25 @@ describe("Claude 엔진: 줄 읽기", () => {
     expect(activity.tools).toBe(200);
     expect(activity.steps!.at(-1)).toEqual({ kind: "tool", name: "Read", state: "running", detail: "C:/a/199.txt" });
     expect(activity.steps![0]).toEqual({ kind: "tool", name: "Read", state: "done", detail: "C:/a/120.txt" });
+  });
+});
+
+describe("한도", () => {
+  test("풀린 한도와 다시 시작한 구간은 보이지 않고, 걸린 한도는 풀리는 때를 알린다", () => {
+    const now = new Date(2026, 11, 11, 12, 0).getTime();
+    const at = (hours: number) => Math.round((now + hours * 3_600_000) / 1_000);
+    const rate = { status: "rejected", resetsAt: at(2), fiveHour: { utilization: 1, resetsAt: at(2) }, sevenDay: { utilization: 0.42, resetsAt: at(50) }, at: now };
+    expect(rateUsage(rate, now)).toEqual({ limited: true, resetsAt: "오후 2:00", windows: [{ label: "5시간", ratio: 1, resetsAt: "오후 2:00" }, { label: "7일", ratio: 0.42, resetsAt: "12월 13일 오후 2:00" }] });
+    expect(rateUsage(rate, now + 3 * 3_600_000)).toMatchObject({ limited: false, resetsAt: null, windows: [{ label: "7일" }] });
+    expect(rateUsage({ status: "allowed", at: now }, now)).toEqual({ limited: false, resetsAt: null, windows: [] });
+    expect(rateUsage(null, now).windows).toEqual([]);
+  });
+
+  test("한도를 말하는 실패 글을 알아본다", () => {
+    expect(saysRateLimited("You've hit your limit · resets 3pm")).toBe(true);
+    expect(saysRateLimited("You've hit your weekly limit · resets Dec 13")).toBe(true);
+    expect(saysRateLimited("Claude AI usage limit reached|1796964600")).toBe(true);
+    expect(saysRateLimited("차례 수 한도에 닿아 멈췄습니다.")).toBe(false);
+    expect(saysRateLimited("the file size limit reached 10MB")).toBe(false);
   });
 });

@@ -237,7 +237,9 @@ export class BlueprintStore {
       return this.db.transaction(() => {
         const current = this.getDelivery(id);
         if (!current) throw new RelayError("NOT_FOUND", `전달 기록을 찾을 수 없습니다: ${id}`, 3, 404);
-        const replies = patch.reply ? [...current.replies, patch.reply].slice(-50) : current.replies;
+        // 같은 회신을 두 곳(화면의 확인과 봇의 알림)에서 거의 함께 가져오면 한 번만 적는다.
+        const known = Boolean(patch.reply?.messageId && current.replies.some((reply) => reply.messageId === patch.reply!.messageId));
+        const replies = patch.reply && !known ? [...current.replies, patch.reply].slice(-50) : current.replies;
         const nextState = patch.state ?? current.state;
         const extRef = patch.externalRef !== undefined ? patch.externalRef : current.externalRef;
         const summary = patch.summary !== undefined ? patch.summary : current.summary;
@@ -249,7 +251,8 @@ export class BlueprintStore {
         // 이미 봇이 relay inbox reply로 전문을 직접 보냈다면 잘린 Orca 스니펫으로 중복 생성하지 않는다.
         if (!patch.skipInboxSync && patch.reply?.from === "bot" && patch.reply.text.trim()) {
           const isSnippet = Boolean(patch.reply.messageId?.startsWith("chat:"));
-          const hasExplicit = isSnippet && Boolean(
+          // Relay 봇이 답으로 남긴 글(run:)도 봇이 직접 보낸 회신이 있으면 더 만들지 않는다.
+          const hasExplicit = (isSnippet || Boolean(patch.reply.messageId?.startsWith("run:"))) && Boolean(
             this.db.query("SELECT id FROM inbox_messages WHERE delivery_id = ? AND source_key IS NULL LIMIT 1").get(current.id),
           );
           if (!hasExplicit) {

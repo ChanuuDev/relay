@@ -111,6 +111,28 @@ describe("실행기", () => {
     expect(results[1]!.startedAt!).toBeGreaterThanOrEqual(results[0]!.endedAt!);
   }, 40_000);
 
+  test("같은 프로젝트 폴더를 고치는 봇은 줄을 서고, 읽기만 하는 봇과 다른 폴더의 봇은 함께 돈다", async () => {
+    const runner = makeRunner({ maxRuns: 4 });
+    const make = (name: string, level: NativeBot["level"], folder: string) => store.create({ name, description: "", model: null, effort: null, level, projectPaths: [path.join(f.dir, folder)], allowedTools: [], budgetUsd: null, enabled: true });
+    const writer = make("고치는 봇", "work", "repo");
+    const inside = make("안쪽 봇", "full", "repo/packages/core");
+    const reader = make("읽는 봇", "read", "repo");
+    const sibling = make("옆 봇", "work", "repo-2");
+    const run = (target: NativeBot, thread: string) => runner.enqueue({ bot: target, threadId: thread, sessionId: SESSION, resume: false, plan: plan("ok", target.name, ["--delay", "600"]) });
+    const [a, b, c, d] = [run(writer, "cht_1"), run(inside, "cht_2"), run(reader, "cht_3"), run(sibling, "cht_4")];
+    expect([a, b, c, d].map((item) => item!.state)).toEqual(["running", "queued", "running", "running"]);
+    expect(runner.waitingFor(store.run(b!.id)!)).toBe("같은 폴더를 고치는 「고치는 봇」의 일이 끝나기를 기다립니다.");
+    expect(runner.waitingFor(store.run(a!.id)!)).toBeNull();
+    const again = run(writer, "cht_5");
+    expect(runner.waitingFor(store.run(again.id)!)).toBe("이 봇이 앞의 일을 끝내면 시작합니다.");
+    const results = await Promise.all([a, b].map((item) => settledRun(item!.id)));
+    expect(results.map((item) => item.state)).toEqual(["done", "done"]);
+    expect(results[1]!.startedAt!).toBeGreaterThanOrEqual(results[0]!.endedAt!);
+    // 안쪽 봇이 도는 동안에는 바깥 폴더를 고치는 봇이 기다렸다.
+    const last = await settledRun(again.id);
+    expect(last.startedAt!).toBeGreaterThanOrEqual(results[1]!.endedAt!);
+  }, 40_000);
+
   test("멈추면 지킴이와 에이전트가 함께 끝나고, 그때까지의 걸음이 남는다. 줄 선 차례는 띄우지 않고 지운다", async () => {
     const runner = makeRunner({ maxRuns: 1 });
     const running = runner.enqueue({ bot, threadId: "cht_1", sessionId: SESSION, resume: false, plan: plan("slow") });

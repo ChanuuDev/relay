@@ -260,7 +260,10 @@ export function loopCommands(program: Command, tools: Tools) {
       try { raw = JSON.parse(readText(o.plan, "Task 분해 파일")); } catch (error) { if (error instanceof RelayError) throw error; invalid(`JSON 파일이 아닙니다: ${o.plan}`); }
       const given = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : invalid("Task 분해 파일은 {\"tasks\": [...]} 모양의 객체여야 합니다.");
       const provider = providerOf(o.provider);
-      const plan = parseTaskPlan({ ...given, ...(o.project !== undefined ? { project: o.project } : {}), ...(provider !== undefined ? { provider } : {}) });
+      // 폴더 경로를 프로젝트 이름으로 준 것은 폴더 이름으로 읽는다. 그대로 두면 설계 메모가 드라이브부터 이어지는 폴더에 들어간다.
+      const named = o.project ?? (given as { project?: unknown }).project;
+      const projectName = typeof named === "string" && /^(?:[A-Za-z]:[\\/]|[\\/])/.test(named.trim()) ? named.trim().split(/[\\/]/).filter(Boolean).pop()! : named;
+      const plan = parseTaskPlan({ ...given, ...(projectName !== undefined ? { project: projectName } : {}), ...(provider !== undefined ? { provider } : {}) });
       const body = o.designFile !== undefined ? readText(o.designFile, "설계 파일") : null;
       if (body !== null && !body.trim()) invalid("설계 파일이 비어 있습니다.");
 

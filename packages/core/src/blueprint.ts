@@ -1044,7 +1044,7 @@ export function renderBlueprintTree(nodes: readonly BlueprintTreeNode[]): string
 }
 
 /** 봇이 작업 결과를 Relay 수신함으로 돌려보낼 때 쓸 안내 문단. */
-export function inboxReturnInstruction(deliveryId: string): string {
+export function inboxReturnInstruction(deliveryId: string, options: { orca?: boolean } = {}): string {
   const id = normalizeDeliveryId(deliveryId);
   return [
     "## 결과 회신 (Relay Inbox)",
@@ -1053,7 +1053,7 @@ export function inboxReturnInstruction(deliveryId: string): string {
     `  - 긴 Markdown 보고서(권장): \`relay inbox reply ${id} --stdin\` (또는 \`--file <경로>\`)`,
     `  - 짧은 회신: \`relay inbox reply ${id} --body "<결과 요약>"\``,
     "  - 상태 옵션: `--state finished`(완료, 기본) | `--state waiting`(질문·확인 필요) | `--state working`(중간 보고) | `--state failed`(실패)",
-    `- 이 메시지 끝에 Orca가 붙이는 \`orca orchestration reply --id …\` 안내는 따르지 않습니다. 발신자 \`relay:${id}\`는 Relay가 만든 주소라 그쪽으로는 전문과 상태가 전해지지 않습니다.`,
+    ...(options.orca === false ? [] : [`- 이 메시지 끝에 Orca가 붙이는 \`orca orchestration reply --id …\` 안내는 따르지 않습니다. 발신자 \`relay:${id}\`는 Relay가 만든 주소라 그쪽으로는 전문과 상태가 전해지지 않습니다.`]),
   ].join("\n");
 }
 
@@ -1079,10 +1079,11 @@ export function botDeliveryMessage(
   compiled: CompiledBlueprint,
   style: DeliveryStyle,
   extraNote = "",
-  options?: { deliveryId?: string },
+  /** orca가 false면 Orca가 메시지 끝에 붙이는 안내를 다루는 줄을 뺀다(Orca를 거치지 않는 봇). */
+  options?: { deliveryId?: string; orca?: boolean },
 ): string {
   const note = extraNote.trim();
-  const returnBlock = options?.deliveryId ? `\n\n${inboxReturnInstruction(options.deliveryId)}` : "";
+  const returnBlock = options?.deliveryId ? `\n\n${inboxReturnInstruction(options.deliveryId, options)}` : "";
   // inline은 markdown에 이미 절차 문단이 들어 있다. link·hybrid는 본문 끝에 따로 붙인다.
   const workflowBlock = compiled.workflowText ? `\n\n${compiled.workflowText}` : "";
   if (style === "inline") {

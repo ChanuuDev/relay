@@ -125,6 +125,14 @@ describe("relay loop", () => {
     expect(run(dir, ["loop", "next", ...ref], ME).stdout).toContain("설계 메모는 이미 채택 상태입니다");
   });
 
+  test("프로젝트 자리에 폴더 경로를 주면 폴더 이름을 프로젝트로 쓴다", () => {
+    const design = file("design.md", "# 경로 설계\n");
+    const started = json(dir, ["loop", "start", "--design-file", design, "--plan", plan([{ title: "하나" }]), "--project", "C:\\Users\\someone\\work\\shop-api\\"], ME);
+    expect(started.current!.project).toBe("shop-api");
+    const memo = json<{ path: Array<{ name: string }> }>(dir, ["memo", "--find", started.design!]);
+    expect(memo.path.map((part) => part.name)).toEqual(["shop-api", "설계"]);
+  });
+
   test("블루프린트에서 나온 묶음: 프로젝트를 설계도에서 받고, 있는 설계 메모로도 시작하며, 화면에서 옮긴 Task를 따라간다", () => {
     const created = json<{ item: { id: string; slug: string } }>(dir, ["blueprint", "create", "--title", "검색 개선", "--goal", "검색을 빠르게 한다", "--project", "relay", "--slug", "search-plan"]);
     const tasks = file("plan.json", JSON.stringify({ tasks: [{ title: "색인 고치기" }, { title: "측정하기" }] }));

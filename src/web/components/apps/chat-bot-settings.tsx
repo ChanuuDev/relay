@@ -10,7 +10,8 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { providerIcon } from "../../lib/planner";
-import { errorText, percent, useNativeBots, type NativeBotInput, type NativeBotMemoryFile, type NativeBotView } from "../../lib/native-bots";
+import { errorText, percent, rateUsage, useNativeBots, type NativeBotInput, type NativeBotMemoryFile, type NativeBotView } from "../../lib/native-bots";
+import { setStartup, useStartup } from "../../lib/startup";
 
 /** 무엇을 여는지: 새 봇을 만들거나, 있는 봇을 고친다(tab은 처음 보일 탭). */
 export type BotSettingsTarget = { mode: "create" } | { mode: "edit"; id: string; tab?: BotTab };
@@ -89,20 +90,26 @@ function EngineNotice() {
   if (!cli.ok) return <div className="botset-notice" data-tone="warn" role="status"><AlertTriangle aria-hidden="true" />
     <span><b>Claude Code를 쓸 수 없습니다.</b> {cli.reason ?? "터미널에서 claude --version을 확인해 주세요."}</span></div>;
   const paid = Boolean(apiKeySource && apiKeySource !== "none");
-  const five = percent(rate?.fiveHour?.utilization);
-  const seven = percent(rate?.sevenDay?.utilization);
+  const usage = rateUsage(rate);
   // Claude Code는 자주 올라오므로 끝자리만 다른 판은 알리지 않는다. 앞 두 자리가 다르면 줄 모양이 달라졌을 수 있다.
   const series = (version?: string | null) => version?.split(".").slice(0, 2).join(".");
   const drift = cli.version && cli.testedVersion && series(cli.version) !== series(cli.testedVersion);
-  if (!paid && !five && !seven && !drift) return null;
-  return <div className="botset-notice" data-tone={paid ? "warn" : undefined} role="status">
-    {paid ? <AlertTriangle aria-hidden="true" /> : <SquareTerminal aria-hidden="true" />}
-    <span>
-      {paid && <><b>API 키로 로그인되어 있습니다.</b> 봇이 쓰는 만큼 API 요금으로 나갑니다. </>}
-      {(five || seven) && <>구독 한도 {[five && `5시간 ${five}`, seven && `7일 ${seven}`].filter(Boolean).join(" · ")} 사용. </>}
-      {drift && <>Claude Code {cli.version} (Relay가 확인한 판은 {cli.testedVersion})</>}
-    </span>
-  </div>;
+  if (!paid && !usage.limited && !usage.windows.length && !drift) return null;
+  return <>
+    {(paid || usage.limited) && <div className="botset-notice" data-tone="warn" role="status"><AlertTriangle aria-hidden="true" />
+      <span>{usage.limited ? <><b>Claude 사용 한도에 걸렸습니다.</b> {usage.resetsAt ? `${usage.resetsAt}에 풀립니다.` : "풀릴 때까지 봇이 답하지 못합니다."}</>
+        : <><b>API 키로 로그인되어 있습니다.</b> 봇이 쓰는 만큼 API 요금으로 나갑니다.</>}</span></div>}
+    {(usage.windows.length > 0 || drift) && <div className="botset-usage" role="group" aria-label="Claude 사용량">
+      <div className="botset-usage-head"><SquareTerminal aria-hidden="true" /><strong>Claude Code{cli.version ? ` ${cli.version}` : ""}</strong>
+        <span>{drift ? `Relay가 확인한 판은 ${cli.testedVersion}` : paid ? "API 키" : apiKeySource ? "구독으로 로그인" : ""}</span></div>
+      {usage.windows.map((item) => <div key={item.label} className="botset-usage-row" data-tone={item.ratio >= 0.9 ? "high" : item.ratio >= 0.7 ? "warm" : undefined}>
+        <span className="botset-usage-label">{item.label}</span>
+        <span className="botset-usage-bar" role="meter" aria-label={`${item.label} 한도`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(item.ratio * 100)}><i style={{ width: `${Math.max(2, Math.min(100, item.ratio * 100))}%` }} /></span>
+        <b>{percent(item.ratio)}</b>
+        <small>{item.resetsAt ? `${item.resetsAt}에 다시 시작` : ""}</small>
+      </div>)}
+    </div>}
+  </>;
 }
 
 function Row({ label, hint, htmlFor, children }: { label: string; hint?: ReactNode; htmlFor?: string; children: ReactNode }) {
@@ -110,6 +117,17 @@ function Row({ label, hint, htmlFor, children }: { label: string; hint?: ReactNo
     <div className="botset-row-label">{htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}{hint && <small>{hint}</small>}</div>
     <div className="botset-row-field">{children}</div>
   </div>;
+}
+
+/** 봇은 Relay가 켜져 있어야 일한다. 앱에서 열었으면 PC를 켤 때 함께 켜지게 할 수 있다(모든 봇에 같이 적용되고 저장을 누르지 않아도 된다). */
+function StartupCard() {
+  const on = useStartup();
+  return <section className="botset-card">
+    <Row label="PC를 켤 때 Relay 켜기" hint="봇은 Relay가 켜져 있을 때만 일합니다. 모든 봇에 함께 적용됩니다">
+      {on === null ? <p className="botset-startup-note">Relay Windows 앱에서 이 화면을 열면 켜고 끌 수 있습니다.</p>
+        : <label className="planner-switch"><input type="checkbox" role="switch" checked={on} aria-label="PC를 켤 때 Relay 켜기" onChange={(event) => setStartup(event.target.checked)} /><span aria-hidden="true" /></label>}
+    </Row>
+  </section>;
 }
 
 /** 줄을 더하고 빼는 목록(프로젝트 폴더, 허락한 명령). */
@@ -228,6 +246,7 @@ function SettingsPanel({ bot, onClose, onChanged }: { bot?: NativeBotView; onClo
       </div>
     </section>
 
+    <StartupCard />
     {bot && <p className="botset-home" title={bot.home}><FolderOpen aria-hidden="true" /><span>집 폴더</span><code>{bot.home}</code></p>}
     {problem && <p className="botset-problem" role="alert"><AlertTriangle aria-hidden="true" />{problem}</p>}
     </div>

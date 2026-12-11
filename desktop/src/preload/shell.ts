@@ -1,9 +1,10 @@
 /// <reference lib="dom" />
 import { ipcRenderer } from "electron";
 
-// 본 화면에는 API를 노출하지 않고, 메뉴바 색 반영과 안전한 OS 알림 중계만 수행한다.
+// 본 화면에는 API를 노출하지 않고, 메뉴바 색 반영, 안전한 OS 알림 중계, 「PC를 켤 때 Relay 켜기」 한 가지 설정만 잇는다.
 window.addEventListener("DOMContentLoaded", () => {
   document.documentElement.dataset.desktopNotify = "1";
+  ipcRenderer.send("desktop:startup");
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   const sync = () => {
     const value = meta?.content ?? "#1e1e20";
@@ -25,6 +26,15 @@ window.addEventListener("relay:os-notify", (event) => {
     title: detail.title.trim().slice(0, 160),
     body: typeof detail.body === "string" ? detail.body.trim().slice(0, 400) : "",
   });
+});
+
+// 지금 값은 <html data-desktop-startup>에 적고, 화면이 바꿔 달라고 하면 앱에 넘긴다(src/web/lib/startup.ts).
+ipcRenderer.on("desktop:startup", (_event, on: unknown) => {
+  if (typeof on === "boolean") document.documentElement.dataset.desktopStartup = on ? "1" : "0";
+});
+window.addEventListener("relay:set-startup", (event) => {
+  const on = (event as CustomEvent<{ on?: unknown }>).detail?.on;
+  if (typeof on === "boolean") ipcRenderer.send("desktop:startup", on);
 });
 
 ipcRenderer.on("desktop:open-inbox", (_event, id: unknown) => {

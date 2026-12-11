@@ -210,7 +210,7 @@ export class BlueprintsService {
     for (const row of reported) {
       const stale = now - row.reportedAt > DEVICE_ONLINE_MS;
       const list = (row.targetsJson ?? []) as BotTarget[];
-      const entry = byAdapter.get(row.adapterId) ?? { label: row.adapterId === "orca" ? "Orca 봇" : row.adapterId, ok: false, count: 0 };
+      const entry = byAdapter.get(row.adapterId) ?? { label: row.adapterId === "orca" ? "Orca 봇" : row.adapterId === "native" ? "Relay 봇" : row.adapterId, ok: false, count: 0 };
       if (!stale) entry.ok = true;
       for (const target of list) {
         items.push({
@@ -417,8 +417,9 @@ export class BlueprintsService {
 
     if (!patch.skipInboxSync && patch.reply?.from === "bot" && patch.reply.text.trim()) {
       const isSnippet = Boolean(patch.reply.messageId?.startsWith("chat:"));
+      // Relay 봇이 답으로 남긴 글(run:)도 봇이 직접 보낸 회신이 있으면 더 만들지 않는다.
       let skipSnippet = false;
-      if (isSnippet) {
+      if (isSnippet || patch.reply.messageId?.startsWith("run:")) {
         const [explicit] = await this.db.select({ id: inboxMessages.id }).from(inboxMessages)
           .where(and(eq(inboxMessages.userId, userId), eq(inboxMessages.deliveryId, cur.id), isNull(inboxMessages.sourceKey)))
           .limit(1);

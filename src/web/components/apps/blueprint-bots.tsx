@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  Bot, CheckCircle2, ExternalLink, Globe, MessageSquare, Pencil, Plus, RefreshCw, Search, Send, Trash2, Webhook, X,
+  Bot, CheckCircle2, ExternalLink, Globe, MessageSquare, MessagesSquare, Pencil, Plus, RefreshCw, Search, Send, Trash2, Webhook, X,
 } from "lucide-react";
 import {
   BOT_STATUS_LABELS, DELIVERY_STATE_LABELS, DELIVERY_STYLE_LABELS, DELIVERY_STYLES,
@@ -9,7 +9,7 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
-import { useBlueprints } from "../../lib/blueprint";
+import { deliveryChatLabel, useBlueprints } from "../../lib/blueprint";
 import { ReplyThread } from "./blueprint-thread";
 import { BpSelect } from "./blueprint-window";
 
@@ -20,6 +20,7 @@ const CAP_LABELS: Record<string, string> = {
   inline_delivery: "전문 전달",
   reply: "간단 회신",
   status: "상태 확인",
+  cancel: "멈추기",
 };
 
 const timeFmt = new Intl.DateTimeFormat("ko-KR", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -156,7 +157,7 @@ export function BlueprintBotsView() {
         <div className="bp-bots-head">
           <div>
             <h2>연결된 봇 어댑터</h2>
-            <p className="bp-muted">Orca 봇과 Webhook 봇을 한눈에 확인하고, 블루프린트 설계도를 바로 전달할 수 있습니다.</p>
+            <p className="bp-muted">Relay·Orca·Webhook 봇을 한눈에 확인하고, 블루프린트 설계도를 바로 전달할 수 있습니다.</p>
           </div>
           <div className="bp-bots-head-actions">
             <Button type="button" variant="outline" size="xs" disabled={botsLoading} onClick={() => void fetchBots(true)}>
@@ -382,10 +383,10 @@ export function BlueprintBotsView() {
                 </div>
                 {d.summary && <p className="bp-delivery-summary">{d.summary}</p>}
                 {d.error && <p className="bp-delivery-error">{d.error}</p>}
-                {d.adapterId === "orca" && (
+                {deliveryChatLabel(d) && (
                   <div className="bp-delivery-actions">
-                    <button type="button" className="bp-open-orca-btn" onClick={() => void openDeliveryChat(d.id).catch((e) => setReplyError(e instanceof Error ? e.message : "Orca 채팅을 열 수 없습니다."))}>
-                      <ExternalLink aria-hidden="true" />Orca에서 채팅 열기
+                    <button type="button" className="bp-open-orca-btn" onClick={() => void openDeliveryChat(d.id).catch((e) => setReplyError(e instanceof Error ? e.message : "봇 채팅을 열 수 없습니다."))}>
+                      {d.adapterId === "native" ? <MessagesSquare aria-hidden="true" /> : <ExternalLink aria-hidden="true" />}{deliveryChatLabel(d)}
                     </button>
                   </div>
                 )}

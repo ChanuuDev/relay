@@ -221,7 +221,7 @@ export async function serveBlueprintLocal(
       if (!current) throw new RelayError("NOT_FOUND", `전달 기록을 찾을 수 없습니다: ${id}`, 3, 404);
       const res = await deps.registry.openChat(current);
       if (!res.ok) throw new RelayError("INTERNAL_ERROR", res.error || "봇 채팅을 열 수 없습니다.", 5, 502);
-      return { status: 200, body: { schemaVersion: 1, ok: true } };
+      return { status: 200, body: { schemaVersion: 1, ok: true, ...(res.threadId ? { threadId: res.threadId } : {}) } };
     }
     if (action === "reply") {
       const current = deps.store.getDelivery(id);

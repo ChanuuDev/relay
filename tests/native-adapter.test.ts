@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CHAT_FIRST_NOTE, type ChatDetailResponse, type NativeBot } from "@relay/core";
+import { CHAT_FIRST_NOTE, compileBlueprint, createDefaultGraph, type Blueprint, type BotDelivery, type ChatDetailResponse, type NativeBot } from "@relay/core";
+import { BlueprintStore } from "../src/blueprint/blueprint.store";
 import { loadConfig } from "../src/config";
 import { NativeBotAdapter, nativeTargetId, type NativeBotAdapterOptions } from "../src/bots/native.adapter";
 import { botInstructions } from "../src/bots/native/home";
@@ -30,13 +31,13 @@ let bot: NativeBot;
 
 function build(runnerOptions: Partial<BotRunnerOptions> = {}, adapterOptions: Partial<NativeBotAdapterOptions> = {}) {
   runner = new BotRunner({ store, botsDirectory, dataDirectory: f.dir, shimCommand: SHIM, tickMs: 40, idleMs: 100, saveMs: 0, staleMs: 1_500, graceMs: 300, beatMs: 150, env, ...runnerOptions });
+  chats = new ChatStore(f.db);
   adapter = new NativeBotAdapter({
-    store, runner, botsDirectory,
+    store, runner, botsDirectory, chats,
     resolveCli: () => ({ path: "claude-for-test" }), readVersion: async () => "2.1.341",
     launcher: (_executable, args) => ({ command: process.execPath, args: [AGENT, ...args] }),
     ...adapterOptions,
   });
-  chats = new ChatStore(f.db);
   chat = new ChatService(chats, new BotRegistry([adapter]), path.join(f.dir, "chat-uploads"));
 }
 
@@ -262,6 +263,166 @@ describe("Relay 봇 어댑터", () => {
   });
 });
 
+describe("블루프린트 전달", () => {
+  let deliveries: BlueprintStore;
+  let registry: BotRegistry;
+  const blueprint: Blueprint = (() => {
+    const graph = createDefaultGraph();
+    for (const node of graph.nodes) if (node.type === "prompt") node.data = { ...node.data, text: "배포 절차를 정리한다" };
+    return { id: "bp_deploy-1", slug: "deploy-plan", title: "배포 정리", description: "", project: "demo", graph, schemaVersion: 1, createdAt: 1, updatedAt: 2 } as Blueprint;
+  })();
+  const compiled = compileBlueprint(blueprint, { notes: [], sessions: [] }, { shortId: "bp_deploy" });
+
+  beforeEach(() => {
+    deliveries = new BlueprintStore(f.db);
+    deliveries.apply({ upserts: [blueprint], deletes: [] });
+    registry = new BotRegistry([adapter]);
+  });
+
+  /** 화면과 CLI가 하듯 전달 기록을 만들고 봇에게 넘긴다. */
+  async function send(id = `dlv_${crypto.randomUUID()}`): Promise<BotDelivery> {
+    const target = { adapterId: "native", targetId: nativeTargetId(bot.id), deviceId: "local", label: bot.name };
+    deliveries.createDelivery({
+      id, blueprintId: blueprint.id, blueprintTitle: blueprint.title, compiledHash: compiled.compiledHash, deliveryStyle: "hybrid", adapterId: "native",
+      targetId: target.targetId, targetName: bot.name, deviceId: "local", subject: "배포 정리", extraNote: "짧게", options: {}, state: "requested",
+      externalRef: null, summary: null, error: null, replies: [],
+    });
+    const receipt = await registry.deliver({
+      deliveryId: id, blueprintId: blueprint.id, blueprintTitle: blueprint.title, target, subject: "배포 정리", extraNote: "짧게", deliveryStyle: "hybrid", compiled, options: {},
+    });
+    return deliveries.updateDelivery(id, receipt);
+  }
+  const check = async (id: string) => {
+    const receipt = await registry.checkDelivery(deliveries.getDelivery(id)!);
+    return receipt ? deliveries.updateDelivery(id, receipt) : null;
+  };
+  const threadOf = (delivery: BotDelivery) => delivery.externalRef!.threadId as string;
+
+  test("전달마다 채팅을 하나 만들어 일하고, 회신 없이 끝나면 마지막 답이 회신으로 수신함에 온다", async () => {
+    const sent = await send();
+    expect(sent).toMatchObject({ state: "working", error: null });
+    expect(sent.summary).toContain("채팅 「전달: 배포 정리」에서 진행을 볼 수 있습니다");
+    const id = threadOf(sent);
+    const thread = chats.thread(id)!;
+    expect(thread).toMatchObject({ title: "전달: 배포 정리", targetName: "조수", agent: "Claude Code", state: "working" });
+    const run = runOf(id);
+    expect(run).toMatchObject({ kind: "delivery", deliveryId: sent.id, resume: false, limitMs: 120 * 60_000 });
+    expect(thread.externalRef).toEqual({ engine: "claude", sessionId: run.sessionId, runId: run.id, deliveryId: sent.id });
+    expect(await registry.openChat(sent)).toEqual({ ok: true, threadId: id });
+
+    // 봇이 받은 글: 지시문과 추가 지시, Relay로 회신하는 길. Orca 이야기는 나오지 않는다.
+    const said = readFileSync(path.join(runner.dir(run), "in.txt"), "utf8");
+    expect(said.startsWith("(Relay 블루프린트 전달입니다.")).toBe(true);
+    expect(said).toContain("배포 절차를 정리한다");
+    expect(said).toContain("## 추가 지시\n짧게");
+    expect(said).toContain(`relay inbox reply ${sent.id} --stdin`);
+    expect(said).not.toContain("orca");
+    expect(said).not.toContain(CHAT_FIRST_NOTE);
+
+    // 화면이 묻지 않아도 채팅에 답이 적힌다.
+    expect((await rested(id)).state).toBe("idle");
+    expect(chats.messages(id).map((message) => [message.role, message.state])).toEqual([["user", "done"], ["assistant", "done"]]);
+    const finished = (await check(sent.id))!;
+    expect(finished).toMatchObject({ state: "finished", error: null });
+    expect(finished.replies).toHaveLength(1);
+    expect(finished.replies[0]).toMatchObject({ from: "bot", messageId: `run:${run.id}` });
+    expect(deliveries.listInbox({ deliveryId: sent.id }).items).toHaveLength(1);
+    // 두 곳에서 거의 함께 물어도 같은 회신을 두 번 적지 않고, 끝난 뒤에는 더 바꾸지 않는다.
+    deliveries.updateDelivery(sent.id, { state: "finished", reply: finished.replies[0]! });
+    expect(deliveries.getDelivery(sent.id)!.replies).toHaveLength(1);
+    expect(deliveries.listInbox({ deliveryId: sent.id }).items).toHaveLength(1);
+    expect(await check(sent.id)).toBeNull();
+  }, 30_000);
+
+  test("봇이 물어보고 마치면 기다리고, 회신하면 같은 세션에서 이어진다", async () => {
+    const sent = await send();
+    const id = threadOf(sent);
+    // 봇이 일하는 중에 사용자가 회신하면 받지 않고, 전달의 상태도 그대로다.
+    await expect(registry.reply(sent, "끼어들기")).rejects.toThrow("봇이 아직 일하는 중입니다");
+    deliveries.createInboxMessage({ deliveryId: sent.id, body: "어느 서버에 올릴까요?", state: "waiting" });
+    expect(deliveries.getDelivery(sent.id)!.state).toBe("waiting");
+    await rested(id);
+    expect(await check(sent.id)).toBeNull();
+    expect(deliveries.getDelivery(sent.id)!.state).toBe("waiting");
+
+    const first = runOf(id);
+    const replied = deliveries.updateDelivery(sent.id, { ...(await registry.reply(deliveries.getDelivery(sent.id)!, "시험 서버에")), reply: { at: 1, from: "user", text: "시험 서버에" } });
+    expect(replied.state).toBe("working");
+    expect(threadOf(replied)).toBe(id);
+    const second = runOf(id);
+    expect(second).toMatchObject({ kind: "delivery", deliveryId: sent.id, sessionId: first.sessionId, resume: true });
+    expect(readFileSync(path.join(runner.dir(second), "in.txt"), "utf8")).toContain("시험 서버에\n\n(결과는 `relay inbox reply");
+    expect(chats.messages(id).at(-2)).toMatchObject({ role: "user", text: "시험 서버에" });
+    // 봇이 직접 회신했으면 마지막 답을 또 적지 않는다.
+    deliveries.createInboxMessage({ deliveryId: sent.id, body: "# 다 했습니다", state: "finished" });
+    await rested(id);
+    expect(await check(sent.id)).toBeNull();
+    expect(deliveries.listInbox({ deliveryId: sent.id }).items.map((item) => item.body)).toEqual(["# 다 했습니다", "어느 서버에 올릴까요?"]);
+  }, 40_000);
+
+  test("채팅에서 멈추면 취소, 봇이 죽으면 실패로 적고, 채팅에서 다시 보내 끝내면 완료가 된다", async () => {
+    env.FAKE_AGENT_SCENARIO = "slow";
+    const stopped = await send();
+    await until(() => runOf(threadOf(stopped)).activity?.tools === 1);
+    await chat.stop(threadOf(stopped));
+    expect(await check(stopped.id)).toMatchObject({ state: "cancelled", summary: "채팅에서 멈췄습니다." });
+
+    env.FAKE_AGENT_SCENARIO = "crash";
+    const crashed = await send();
+    const id = threadOf(crashed);
+    await rested(id);
+    const failed = (await check(crashed.id))!;
+    expect(failed.state).toBe("failed");
+    expect(failed.error).toContain("boom: agent crashed");
+    // 같은 실행을 다시 물어도 그대로다.
+    expect(await check(crashed.id)).toBeNull();
+
+    env.FAKE_AGENT_SCENARIO = "ok";
+    chat.retry(id);
+    await chat.settled();
+    const again = runOf(id);
+    expect(again).toMatchObject({ kind: "chat", deliveryId: crashed.id, limitMs: 120 * 60_000 });
+    // 전달로 시작한 채팅에는 「relay inbox reply로 회신하지 않습니다」는 채팅의 첫 안내를 붙이지 않는다.
+    expect(readFileSync(path.join(runner.dir(again), "in.txt"), "utf8")).not.toContain(CHAT_FIRST_NOTE);
+    await rested(id);
+    const done = (await check(crashed.id))!;
+    expect(done).toMatchObject({ state: "finished", error: null });
+    expect(done.externalRef).toMatchObject({ runId: again.id, threadId: id });
+  }, 40_000);
+
+  test("꺼 둔 봇·없는 봇에게는 채팅을 만들지 않고 실패로 적으며, 봇이 지워지면 하던 전달도 실패다", async () => {
+    store.update(bot.id, { enabled: false });
+    expect(await send()).toMatchObject({ state: "failed", error: "꺼 둔 봇입니다. 봇 설정에서 켠 뒤 다시 보내 주세요." });
+    expect(chats.threads()).toEqual([]);
+    store.update(bot.id, { enabled: true });
+    const sent = await send();
+    runner.stopBot(bot.id);
+    store.remove(bot.id);
+    expect(await check(sent.id)).toMatchObject({ state: "failed", error: "이 전달의 실행 기록을 찾을 수 없습니다. 봇이 지워졌을 수 있습니다." });
+    await expect(registry.reply(deliveries.getDelivery(sent.id)!, "계속")).rejects.toThrow("이 봇을 찾을 수 없습니다");
+    chats.deleteThread(threadOf(sent));
+    expect((await registry.openChat(sent)).ok).toBe(false);
+  }, 30_000);
+
+  test("CLI처럼 띄우지 않는 실행기는 줄에만 넣고, 서버의 실행기가 이어서 띄운다", async () => {
+    const queueing = new BotRunner({ store, botsDirectory, launch: false, env });
+    const cli = new NativeBotAdapter({ store, runner: queueing, botsDirectory, chats, resolveCli: () => ({ path: "claude-for-test" }), readVersion: async () => "2.1.341",
+      launcher: (_executable, args) => ({ command: process.execPath, args: [AGENT, ...args] }) });
+    runner.close();
+    const own = registry;
+    registry = new BotRegistry([cli]);
+    const sent = await send();
+    queueing.close();
+    registry = own;
+    expect(sent.state).toBe("sent");
+    expect(runOf(threadOf(sent)).state).toBe("queued");
+    expect(await check(sent.id)).toBeNull();
+    runner.start();
+    await rested(threadOf(sent));
+    expect(await check(sent.id)).toMatchObject({ state: "finished" });
+  }, 30_000);
+});
+
 describe("bots.native 설정", () => {
   test("데스크톱 앱이 설정을 다시 써도 봇 설정과 공휴일 인증키는 남는다", () => {
     const dir = temporary();
@@ -285,8 +446,8 @@ describe("bots.native 설정", () => {
     const dir = temporary();
     try {
       const write = (bots: unknown) => writeFileSync(path.join(dir, "config.json"), JSON.stringify({ bots }));
-      write({ native: { enabled: true, claudeCli: " C:/tools/claude.exe ", maxRuns: 3, turnMinutes: 45, journalDays: 0, acceptRemote: false }, orca: { enabled: false } });
-      expect(loadConfig(dir).bots).toEqual({ orca: { enabled: false }, native: { enabled: true, acceptRemote: false, claudeCli: "C:/tools/claude.exe", maxRuns: 3, turnMinutes: 45, journalDays: 0 } });
+      write({ native: { enabled: true, claudeCli: " C:/tools/claude.exe ", maxRuns: 3, turnMinutes: 45, deliveryMinutes: 240, journalDays: 0, acceptRemote: false }, orca: { enabled: false } });
+      expect(loadConfig(dir).bots).toEqual({ orca: { enabled: false }, native: { enabled: true, acceptRemote: false, claudeCli: "C:/tools/claude.exe", maxRuns: 3, turnMinutes: 45, deliveryMinutes: 240, journalDays: 0 } });
       write({ native: { model: "x" } });
       expect(() => loadConfig(dir)).toThrow("bots.native에 허용하지 않는 키");
       write({ native: { maxRuns: 0 } });
