@@ -29,3 +29,4 @@ export * from "./semantic-api.js";
 export * from "./blueprint.js";
 export * from "./chat.js";
 export * from "./native-bot.js";
+export * from "./bot-schedule.js";

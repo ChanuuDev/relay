@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import path from "node:path";
-import { nativeBotMemoryName, parseNativeBotInput, parseNativeBotText, type NativeBotInput } from "@relay/core";
+import { nativeBotEngineNote, nativeBotMcpServers, nativeBotMemoryName, parseNativeBotInput, parseNativeBotText, NATIVE_BOT_ENGINES, type NativeBotInput } from "@relay/core";
 import { loadConfig } from "../src/config";
 import { DB_VERSION, openDatabase } from "../src/db/database";
 import v16Schema from "../src/db/migrations/016_init.sql" with { type: "text" };
@@ -9,7 +9,7 @@ import { NATIVE_BOT_ID, NativeBotStore } from "../src/bots/native/store";
 import { cleanup, fixture, temporary } from "./helpers";
 
 const input = (extra: Partial<NativeBotInput> = {}): NativeBotInput => ({
-  name: "조수", description: "", model: null, effort: null, level: "work", projectPaths: [], allowedTools: [], budgetUsd: null, enabled: true, ...extra,
+  name: "조수", description: "", engine: "claude", model: null, effort: null, level: "work", projectPaths: [], allowedTools: [], mcp: "", ask: false, enabled: true, ...extra,
 });
 
 describe("내장 봇 입력 검사", () => {
@@ -18,17 +18,19 @@ describe("내장 봇 입력 검사", () => {
     const parsed = parseNativeBotInput({
       name: "조수", description: "코드를 읽는다", model: "claude-sonnet-5-5", effort: "high", level: "read",
       projectPaths: ["C:\\work\\relay\\", "C:\\work\\relay", "/home/me/work/"], allowedTools: ["Bash(git status *)", "WebFetch", "Bash(git status *)"],
-      budgetUsd: 2.5, enabled: false,
+      enabled: false,
     });
     expect(parsed).toEqual({
-      name: "조수", description: "코드를 읽는다", model: "claude-sonnet-5-5", effort: "high", level: "read",
-      projectPaths: ["C:\\work\\relay", "/home/me/work"], allowedTools: ["Bash(git status *)", "WebFetch"], budgetUsd: 2.5, enabled: false,
+      name: "조수", description: "코드를 읽는다", engine: "claude", model: "claude-sonnet-5-5", effort: "high", level: "read",
+      projectPaths: ["C:\\work\\relay", "/home/me/work"], allowedTools: ["Bash(git status *)", "WebFetch"], mcp: "", ask: false, enabled: false,
     });
+    expect(parseNativeBotInput({ name: "조수", ask: true }).ask).toBe(true);
+    expect(() => parseNativeBotInput({ name: "조수", ask: "yes" })).toThrow();
   });
 
   test("고치기는 준 항목만 돌려준다", () => {
     expect(parseNativeBotInput({ level: "full" }, true)).toEqual({ level: "full" });
-    expect(parseNativeBotInput({ model: "", budgetUsd: null }, true)).toEqual({ model: null, budgetUsd: null });
+    expect(parseNativeBotInput({ model: "" }, true)).toEqual({ model: null });
   });
 
   test("명령 인자를 깨뜨릴 수 있는 값과 모르는 항목을 거절한다", () => {
@@ -37,12 +39,41 @@ describe("내장 봇 입력 검사", () => {
     expect(() => parseNativeBotInput({ name: "a\nb" })).toThrow("한 줄");
     expect(() => parseNativeBotInput({ name: "a", level: "admin" })).toThrow("level");
     expect(() => parseNativeBotInput({ name: "a", model: "sonnet --dangerously-skip-permissions" })).toThrow("모델 이름");
-    expect(() => parseNativeBotInput({ name: "a", effort: "ultra" })).toThrow("effort");
+    expect(() => parseNativeBotInput({ name: "a", effort: "extreme" })).toThrow("effort");
     expect(() => parseNativeBotInput({ name: "a", projectPaths: ["relative/path"] })).toThrow("절대 경로");
     expect(() => parseNativeBotInput({ name: "a", allowedTools: ["Bash(echo \"x\")"] })).toThrow("도구 규칙");
     expect(() => parseNativeBotInput({ name: "a", allowedTools: ["Bash(a) --permission-mode bypassPermissions"] })).toThrow("도구 규칙");
-    expect(() => parseNativeBotInput({ name: "a", budgetUsd: 0 })).toThrow("budgetUsd");
+    expect(() => parseNativeBotInput({ name: "a", budgetUsd: 1 })).toThrow("허용하지 않는 항목");
     expect(() => parseNativeBotInput({ name: "a", enabled: "yes" })).toThrow("enabled");
+  });
+
+  test("에이전트는 넷 가운데 하나이고, 만들 때만 고른다", () => {
+    for (const engine of NATIVE_BOT_ENGINES) expect(parseNativeBotInput({ name: "a", engine, effort: "ultra" })).toMatchObject({ engine, effort: "ultra" });
+    expect(() => parseNativeBotInput({ name: "a", engine: "cursor" })).toThrow("claude·codex·antigravity·grok");
+    expect(() => parseNativeBotInput({ engine: "codex" }, true)).toThrow("만들 때만");
+    expect(nativeBotEngineNote("claude", "work")).toBeNull();
+    expect(nativeBotEngineNote("codex", "work")).toContain("샌드박스");
+    expect(nativeBotEngineNote("grok", "full")).toBeNull();
+  });
+
+  test("MCP 설정은 가지런히 하고, 깨진 글과 서버가 아닌 것을 거절한다", () => {
+    const mcp = (value: unknown) => parseNativeBotInput({ mcp: typeof value === "string" ? value : JSON.stringify(value) }, true).mcp!;
+    const text = mcp({ mcpServers: { docs: { command: "npx", args: ["-y", "docs-mcp"], env: { MODE: "read" } }, "my-api": { type: "http", url: "https://example.com/mcp" } } });
+    expect(JSON.parse(text)).toEqual({ mcpServers: { docs: { command: "npx", args: ["-y", "docs-mcp"], env: { MODE: "read" } }, "my-api": { type: "http", url: "https://example.com/mcp" } } });
+    expect(nativeBotMcpServers(text)).toEqual(["docs", "my-api"]);
+    for (const empty of ["", "  ", "{}", '{"mcpServers":{}}']) expect(mcp(empty)).toBe("");
+    expect(nativeBotMcpServers("")).toEqual([]);
+    expect(() => mcp("{ mcpServers: ")).toThrow("JSON");
+    expect(() => mcp([])).toThrow("mcpServers");
+    expect(() => mcp({ docs: { command: "npx" } })).toThrow("mcpServers 안에");
+    expect(() => mcp({ mcpServers: { "a__b": { command: "x" } } })).toThrow("서버 이름");
+    expect(() => mcp({ mcpServers: { "a b": { command: "x" } } })).toThrow("서버 이름");
+    expect(() => mcp({ mcpServers: { a: {} } })).toThrow("command나");
+    expect(() => mcp({ mcpServers: { a: { command: "x", url: "https://example.com" } } })).toThrow("command나");
+    expect(() => mcp({ mcpServers: { a: { url: "https://example.com" } } })).toThrow("type");
+    expect(() => mcp({ mcpServers: { a: { command: "x", args: "y" } } })).toThrow("args");
+    expect(() => mcp({ mcpServers: { a: { command: "x", env: { A: 1 } } } })).toThrow("env");
+    expect(() => mcp("x".repeat(20_001))).toThrow("20,000");
   });
 
   test("지침 글은 줄바꿈을 맞추고 한도를 지키며, 기억 파일 이름은 폴더를 벗어나지 못한다", () => {
@@ -63,13 +94,15 @@ describe("내장 봇 저장소", () => {
   afterEach(() => f.close());
 
   test("봇을 만들고 고치고 이름으로 찾는다", () => {
-    const bot = store.create(input({ name: "조수", projectPaths: ["C:/work/relay"], allowedTools: ["Bash(git status *)"], budgetUsd: 1 }));
+    const bot = store.create(input({ name: "조수", projectPaths: ["C:/work/relay"], allowedTools: ["Bash(git status *)"], mcp: '{"mcpServers":{"a":{"command":"x"}}}' }));
     expect(bot.id).toMatch(NATIVE_BOT_ID);
-    expect(bot).toMatchObject({ name: "조수", engine: "claude", model: null, effort: null, level: "work", projectPaths: ["C:/work/relay"], allowedTools: ["Bash(git status *)"], budgetUsd: 1, enabled: true });
+    expect(bot).toMatchObject({ name: "조수", engine: "claude", model: null, effort: null, level: "work", projectPaths: ["C:/work/relay"], allowedTools: ["Bash(git status *)"], mcp: '{"mcpServers":{"a":{"command":"x"}}}', enabled: true });
     expect(store.find("조수")?.id).toBe(bot.id);
     expect(store.find(bot.id)?.id).toBe(bot.id);
-    const changed = store.update(bot.id, { level: "read", model: "haiku", enabled: false })!;
-    expect(changed).toMatchObject({ name: "조수", level: "read", model: "haiku", enabled: false, projectPaths: ["C:/work/relay"] });
+    const changed = store.update(bot.id, { level: "read", model: "haiku", enabled: false, mcp: "" })!;
+    expect(store.create(input({ name: "코덱스", engine: "codex", effort: "ultra" }))).toMatchObject({ engine: "codex", effort: "ultra", mcp: "" });
+    expect(store.remove(store.find("코덱스")!.id)).toBe(true);
+    expect(changed).toMatchObject({ mcp: "", engine: "claude", name: "조수", level: "read", model: "haiku", enabled: false, projectPaths: ["C:/work/relay"] });
     expect(changed.updatedAt).toBeGreaterThan(bot.updatedAt);
     expect(store.update("bot_000000000000", { level: "full" })).toBeNull();
     store.create(input({ name: "조수" }));

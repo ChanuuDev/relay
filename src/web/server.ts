@@ -486,6 +486,8 @@ export function startServer(config: Config) {
   });
   // 서버가 꺼진 사이에 끝났거나 아직 도는 봇의 차례에 다시 붙고, 줄 서 있던 차례를 잇는다.
   try { nativeBots.runner.start(); } catch { /* 봇 실행기가 서지 못해도 화면은 연다. */ }
+  // 예약한 시각에 봇에게 말을 보낸다. 꺼져 있던 동안 지난 예약은 지금 한 번 돈다.
+  nativeBots.scheduler.start();
   const flush = () => { if (config.mode === "remote") void new RemoteClient(config).flush().catch(() => {}); };
   flush();
   const timer = setInterval(flush, 5 * 60_000);
@@ -498,5 +500,5 @@ export function startServer(config: Config) {
   const holidays = startHolidaySync(config);
   const indexer = host && host.config.auto !== false ? startIndexWorker(() => (config.mode === "remote" ? new RemoteIndex(config) : engine), host) : null;
   let stopped = false;
-  return { server, async stop() { if (!stopped) { stopped = true; clearInterval(timer); chat.close(); nativeBots.runner.close(); agent.stop(); botDispatcher?.stop(); holidays.stop(); indexer?.stop(); host?.stop(); await server.stop(false); db.close(); writeDb.close(); } } };
+  return { server, async stop() { if (!stopped) { stopped = true; clearInterval(timer); chat.close(); nativeBots.scheduler.stop(); nativeBots.runner.close(); agent.stop(); botDispatcher?.stop(); holidays.stop(); indexer?.stop(); host?.stop(); await server.stop(false); db.close(); writeDb.close(); } } };
 }

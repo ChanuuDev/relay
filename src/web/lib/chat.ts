@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type {
-  BotAdapterStatus, ChatAttachment, ChatBot, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatMessage, ChatThread, ChatUploadResponse,
+  BotAdapterStatus, ChatAnswer, ChatAttachment, ChatBot, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatMessage, ChatThread, ChatUploadResponse,
 } from "@relay/core";
 
 /* Relay Chat 화면 상태. 채팅은 봇이 있는 이 PC의 Relay가 맡는다(`/api/v1/chats*`).
@@ -77,6 +77,8 @@ interface ChatState {
   send(text: string, attachments: ChatAttachment[]): Promise<boolean>;
   retry(id: string): Promise<void>;
   stop(id: string): Promise<void>;
+  /** 봇이 허락을 묻는 도구 호출에 답한다. */
+  answer(id: string, ask: string, answer: ChatAnswer): Promise<boolean>;
   rename(id: string, title: string): Promise<boolean>;
   remove(id: string): Promise<void>;
   openInBot(id: string): Promise<void>;
@@ -209,6 +211,7 @@ export const useChat = create<ChatState>((set, get) => {
 
     async retry(id) { await act(id, "retry"); },
     async stop(id) { await act(id, "stop"); },
+    async answer(id, ask, answer) { return Boolean(await act(id, "answer", { ask, answer })); },
     async rename(id, title) { return Boolean(await act(id, "rename", { title })); },
 
     async remove(id) {

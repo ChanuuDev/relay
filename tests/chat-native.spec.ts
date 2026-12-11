@@ -4,10 +4,15 @@ import { expect, test, type Page } from "@playwright/test";
 import { env, launch, ready, root, spawnEnv, stop, useRelayServer } from "./web-helpers";
 
 // Relay 내장 봇의 화면. 진짜 Claude Code 대신 가짜 에이전트(tests/fixtures/native-bot/fake-agent.ts)를 돌린다.
-// 보낸 말에 #slow·#denied·#crash가 있으면 그 장면을 흉내 낸다.
+// 보낸 말에 #slow·#denied·#crash·#ask·#more가 있으면 그 장면을 흉내 낸다.
+// 다른 에이전트(Codex·Antigravity·Grok)는 fake-engines.ts가 흉내 낸다.
+const BUN = path.join(root, "node_modules", "bun", "bin", "bun.exe");
+const fake = (file: string) => JSON.stringify([path.join(root, "tests", "fixtures", "native-bot", file)]);
 const FAKE: Record<string, string> = {
-  RELAY_CLAUDE_CLI: path.join(root, "node_modules", "bun", "bin", "bun.exe"),
-  RELAY_CLAUDE_CLI_ARGS: JSON.stringify([path.join(root, "tests", "fixtures", "native-bot", "fake-agent.ts")]),
+  RELAY_CLAUDE_CLI: BUN, RELAY_CLAUDE_CLI_ARGS: fake("fake-agent.ts"),
+  RELAY_CODEX_CLI: BUN, RELAY_CODEX_CLI_ARGS: fake("fake-engines.ts"),
+  RELAY_ANTIGRAVITY_CLI: BUN, RELAY_ANTIGRAVITY_CLI_ARGS: fake("fake-engines.ts"),
+  RELAY_GROK_CLI: BUN, RELAY_GROK_CLI_ARGS: fake("fake-engines.ts"),
   FAKE_AGENT_DELAY: "250",
 };
 const shared = spawnEnv as Record<string, string | undefined>;
@@ -125,20 +130,102 @@ test("Relay 봇: 거부된 명령을 답 아래에서 허락하고, 도는 답�
   expect(errors).toEqual([]);
 });
 
+test("Relay 봇: 화면에서 허락·거절한 대로 돌고, 늘 허락한 명령은 설정에 남으며, 답하는 중에 말을 더한다", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await ready(page);
+  const { chat, group, input } = await makeBot(page, async (dialog) => {
+    const ask = dialog.getByRole("switch", { name: "화면에서 허락받기" });
+    await expect(ask).not.toBeChecked();
+    await dialog.locator(".planner-switch", { has: page.getByLabel("화면에서 허락받기") }).click();
+    await expect(ask).toBeChecked();
+    // 전부 수준은 묻지 않으므로 고를 것이 없다.
+    await dialog.getByRole("radio", { name: /전부/ }).click();
+    await expect(ask).toHaveCount(0);
+    await dialog.getByRole("radio", { name: /작업/ }).click();
+    await expect(ask).toBeChecked();
+  });
+  const card = chat.locator(".chat-ask");
+  const answer = chat.locator('.chat-msg[data-role="assistant"]').last();
+
+  // 거절: 무엇을 하려는지 보이고, 거절하면 봇이 하지 않는다.
+  await input.fill("원격에 올려 주세요 #ask");
+  await input.press("Enter");
+  await expect(card).toContainText("허락이 필요합니다", { timeout: 20_000 });
+  await expect(card.locator(".chat-ask-detail")).toHaveText("git push origin main");
+  await expect(chat.locator(".chat-pending")).toContainText("허락을 기다리는 중");
+  await expect(group.locator(".chat-thread .chat-asking")).toBeVisible({ timeout: 10_000 });
+  await card.getByRole("button", { name: "거절", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await expect(chat.locator(".chat-denials")).toContainText("git push origin main", { timeout: 20_000 });
+
+  // 늘 허락: 봇이 이어서 하고, 규칙이 봇 설정에 남는다.
+  await input.fill("다시 올려 주세요 #ask");
+  await input.press("Enter");
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  await card.getByRole("button", { name: /늘 허락/ }).click();
+  await expect(answer.locator(".chat-prose")).toContainText("다시 올려 주세요", { timeout: 20_000 });
+  await expect(answer.locator(".chat-denials")).toHaveCount(0);
+  await group.locator(".chat-bot-row").hover();
+  await group.getByRole("button", { name: `${BOT} 설정` }).click();
+  await expect(settings(page).getByRole("list", { name: "허락한 명령" })).toContainText("Bash(git push *)");
+  await page.keyboard.press("Escape");
+  await expect(settings(page)).toHaveCount(0);
+
+  // 답하는 중에 말을 더한다. 더한 말은 기다리는 답 위에 놓이고, 답이 그 말까지 다룬다.
+  await input.fill("천천히 해 주세요 #more");
+  await input.press("Enter");
+  await expect(input).toHaveAttribute("placeholder", "하는 일에 말을 더할 수 있습니다", { timeout: 20_000 });
+  await expect(chat.getByRole("button", { name: "답 멈추기" })).toBeVisible();
+  await input.fill("표로 정리해 주세요");
+  await expect(chat.getByRole("button", { name: "말 더하기" })).toBeVisible();
+  await input.press("Enter");
+  await expect(chat.locator(".chat-msg").nth(-2)).toContainText("표로 정리해 주세요");
+  await expect(answer.locator(".chat-prose")).toContainText("천천히 해 주세요 #more + 표로 정리해 주세요", { timeout: 20_000 });
+  await expect(chat.locator(".chat-msg")).toHaveCount(7);
+  expect(errors).toEqual([]);
+});
+
 test("Relay 봇: 설정 창에서 폴더·성격·기억을 고치고, 끄고, 지운다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const folder = path.join(realpathSync(env.dir), "프로젝트");
-  mkdirSync(folder);
+  mkdirSync(path.join(folder, "안쪽"), { recursive: true });
   await ready(page);
   const { chat, group } = await makeBot(page, async (dialog) => {
-    const folders = dialog.locator("#botset-folders");
-    await folders.fill("상대/경로");
-    await folders.press("Enter");
-    await expect(dialog.getByRole("alert")).toContainText("절대 경로");
-    await folders.fill(folder);
-    await folders.press("Enter");
-    await expect(dialog.getByRole("list", { name: "프로젝트 폴더" })).toContainText("프로젝트");
+    // 프로젝트 폴더는 적지 않고 파일 탐색기에서 고른다.
+    const choose = dialog.getByRole("button", { name: "폴더 고르기" });
+    await choose.click();
+    const picker = page.getByRole("dialog", { name: "프로젝트 폴더 고르기" });
+    const list = picker.getByRole("listbox", { name: "폴더" });
+    await expect(list).toBeFocused();
+    await expect(picker.getByRole("group", { name: "즐겨찾기" }).getByRole("button").first()).toBeVisible();
+    await picker.getByRole("searchbox", { name: "폴더 찾기" }).fill(path.dirname(folder));
+    await picker.getByRole("searchbox", { name: "폴더 찾기" }).press("Enter");
+    const row = list.getByRole("option", { name: /^프로젝트/ });
+    await row.click();
+    await expect(row).toHaveAttribute("aria-selected", "true");
+    await expect(picker.locator(".folder-picker-target")).toContainText(folder);
+    // 두 번 누르면 안으로 들어가고, 위 폴더로 나온다.
+    await row.dblclick();
+    await expect(picker.locator(".folder-picker-crumbs [aria-current]")).toHaveText("프로젝트");
+    await expect(list).toContainText("안쪽");
+    await picker.getByRole("button", { name: "위 폴더로" }).click();
+    // Esc는 고르기 창만 닫고, 초점은 단추로 돌아온다.
+    await page.keyboard.press("Escape");
+    await expect(picker).toHaveCount(0);
+    await expect(choose).toBeFocused();
+    // 다시 열면 보던 폴더에서 시작한다.
+    await choose.click();
+    await row.click();
+    await picker.getByRole("button", { name: "이 폴더 고르기" }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(dialog.getByRole("list", { name: "프로젝트 폴더" })).toContainText(folder);
+    // 이미 고른 폴더는 다시 고를 수 없다.
+    await dialog.getByRole("button", { name: "폴더 더 고르기" }).click();
+    await row.click();
+    await expect(picker.getByRole("button", { name: "이미 고른 폴더" })).toBeDisabled();
+    await picker.getByRole("button", { name: "취소" }).click();
   });
   await group.locator(".chat-bot-row").hover();
   await group.getByRole("button", { name: `${BOT} 설정` }).click();
@@ -175,7 +262,7 @@ test("Relay 봇: 설정 창에서 폴더·성격·기억을 고치고, 끄고, �
 
   // 끄면 봇 목록에 「꺼짐」으로 보인다.
   await dialog.getByRole("tab", { name: "설정" }).click();
-  await dialog.locator(".planner-switch").click();
+  await dialog.locator(".planner-switch", { has: page.getByLabel("봇 켜기") }).click();
   await dialog.getByRole("button", { name: "저장" }).click();
   await expect(dialog.locator(".botset-saved")).toContainText("저장했습니다");
   await dialog.getByRole("button", { name: "닫기" }).first().click();
@@ -193,15 +280,122 @@ test("Relay 봇: 설정 창에서 폴더·성격·기억을 고치고, 끄고, �
   expect(errors).toEqual([]);
 });
 
-test("Relay 봇: Claude Code가 없으면 설정 창이 까닭을 알린다", async ({ page }) => {
+test("Relay 봇: 예약을 만들어 지금 돌리면 답이 예약의 채팅에 남고, 고치고 끄고 지운다", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await ready(page);
+  const { chat, group } = await makeBot(page);
+  const open = async () => {
+    await group.locator(".chat-bot-row").hover();
+    await group.getByRole("button", { name: `${BOT} 설정` }).click();
+    await settings(page).getByRole("tab", { name: "예약" }).click();
+  };
+  await open();
+  const dialog = settings(page);
+  await expect(dialog).toContainText("아직 예약이 없습니다");
+  await expect(dialog).toContainText("Relay가 켜져 있을 때 돕니다");
+  await dialog.getByRole("button", { name: "새 예약" }).click();
+  const make = dialog.getByRole("button", { name: "예약 만들기" });
+  await expect(make).toBeDisabled();
+  await dialog.getByLabel("시킬 말").fill("밤새 온 것을 정리해 줘\n- 메모\n- 수신함");
+  await dialog.getByRole("button", { name: "월요일" }).click();
+  await dialog.getByRole("button", { name: "수요일" }).click();
+  await expect(dialog.locator(".botset-when-next")).toContainText("매주 월·수 오전 9:00");
+  await dialog.getByRole("radio", { name: "주기" }).click();
+  await dialog.getByLabel("간격", { exact: true }).fill("2");
+  await dialog.getByLabel("간격의 단위").selectOption("1");
+  // 너무 잦은 예약은 만들지 못한다.
+  await expect(dialog.locator(".botset-when-next")).toContainText("5분부터");
+  await expect(make).toBeDisabled();
+  await dialog.getByLabel("간격의 단위").selectOption("60");
+  await expect(dialog.locator(".botset-when-next")).toContainText("2시간마다");
+  await make.click();
+
+  const item = dialog.getByRole("article", { name: "밤새 온 것을 정리해 줘" });
+  await expect(item).toContainText("2시간마다");
+  await expect(item).toContainText("다음 ");
+  await item.getByRole("button", { name: "지금 실행" }).click();
+  await item.getByRole("button", { name: "채팅 보기" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(chat.locator('.chat-msg[data-role="user"]')).toContainText("밤새 온 것을 정리해 줘");
+  await expect(chat.locator('.chat-msg[data-role="assistant"] .chat-prose').last()).toContainText("받은 말: (Relay 예약 실행입니다.", { timeout: 20_000 });
+  await expect(group.locator(".chat-thread", { hasText: "예약: 밤새 온 것을 정리해 줘" })).toHaveCount(1);
+
+  await open();
+  await item.getByRole("button", { name: "고치기" }).click();
+  await dialog.getByLabel("이름").fill("아침 정리");
+  await dialog.getByRole("radio", { name: "정한 시각" }).click();
+  await dialog.getByRole("button", { name: "저장" }).click();
+  const renamed = dialog.getByRole("article", { name: "아침 정리" });
+  await expect(renamed).toContainText("매일 오전 9:00");
+  await renamed.locator(".planner-switch").click();
+  await expect(renamed).toContainText("꺼짐");
+  await renamed.getByRole("button", { name: "지우기" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "지우기" }).click();
+  await expect(dialog).toContainText("아직 예약이 없습니다");
+  expect(errors).toEqual([]);
+});
+
+test("Relay 봇: 에이전트와 그 에이전트의 모델·추론 강도를 골라 봇을 만든다", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await ready(page);
+  const { chat, input } = await makeBot(page, async (dialog) => {
+    const agents = dialog.getByRole("radiogroup", { name: "에이전트" });
+    await expect(agents.getByRole("radio")).toHaveCount(4);
+    await expect(agents.getByRole("radio", { name: /Claude Code/ })).toHaveAttribute("aria-checked", "true");
+    // 추론 강도는 고른 모델이 받는 것만 보인다.
+    const model = dialog.getByLabel("모델", { exact: true });
+    const effort = dialog.getByLabel("추론 강도");
+    const options = () => effort.locator("option").allTextContents();
+    await expect(model.locator("option", { hasText: "Opus Fake" })).toHaveCount(1, { timeout: 20_000 });
+    expect(await options()).toEqual(["기본", "낮음 (low)", "보통 (medium)", "높음 (high)"]);
+    await model.selectOption("opus");
+    expect(await options()).toContain("최대 (max)");
+    await effort.selectOption("max");
+    await model.selectOption("haiku");
+    await expect(effort).toBeDisabled();
+    await expect(effort).toHaveValue("");
+    // 비용 한도는 없다.
+    await expect(dialog).not.toContainText("비용 한도");
+
+    // 다른 에이전트를 고르면 그 에이전트의 모델로 바뀌고, 할 수 없는 설정은 사라진다.
+    await expect(dialog.getByRole("switch", { name: "화면에서 허락받기" })).toHaveCount(1);
+    await agents.getByRole("radio", { name: /Grok/ }).click();
+    await expect(model.locator("option").first()).toHaveText("기본 (Grok Fake)");
+    expect(await options()).toEqual(["기본", "낮음 (low)", "높음 (high)"]);
+    await expect(dialog.getByRole("switch", { name: "화면에서 허락받기" })).toHaveCount(0);
+    await agents.getByRole("radio", { name: /Antigravity/ }).click();
+    await model.selectOption("gemini-fake");
+    expect(await options()).toEqual(["기본", "낮음 (low)", "높음 (high)"]);
+    await effort.selectOption("high");
+  });
+  await input.fill("안녕하세요");
+  await input.press("Enter");
+  const answer = chat.locator('.chat-msg[data-role="assistant"]').first();
+  await expect(answer.locator(".chat-prose")).toContainText("안티그래비티가 받은 말:", { timeout: 20_000 });
+  await expect(chat.locator(".chat-bot", { hasText: BOT })).toContainText(BOT);
+
+  // 만든 뒤에는 에이전트를 바꿀 수 없고, 모델과 추론 강도는 바꿀 수 있다.
+  await chat.locator(".chat-bot", { hasText: BOT }).hover();
+  await chat.locator('button[aria-label*="설정"]').first().click();
+  await expect(settings(page).locator(".botset-subtitle")).toHaveText("Relay 봇 · Antigravity");
+  await expect(settings(page).getByRole("radiogroup", { name: "에이전트" })).toHaveCount(0);
+  await expect(settings(page).getByLabel("모델", { exact: true })).toHaveValue("gemini-fake", { timeout: 20_000 });
+  await expect(settings(page).getByLabel("추론 강도")).toHaveValue("high");
+  expect(errors).toEqual([]);
+});
+
+test("Relay 봇: 에이전트가 없으면 설정 창이 까닭을 알린다", async ({ page }) => {
   await stop();
-  const good = shared.RELAY_CLAUDE_CLI;
-  shared.RELAY_CLAUDE_CLI = path.join(env.dir, "없는-claude.exe");
+  const names = ["RELAY_CLAUDE_CLI", "RELAY_CODEX_CLI", "RELAY_ANTIGRAVITY_CLI", "RELAY_GROK_CLI"];
+  for (const name of names) shared[name] = path.join(env.dir, "없는-에이전트.exe");
   try {
     await launch();
     await ready(page);
     const chat = await openChat(page);
     await chat.locator('.chat-sidebar-tools button[aria-label="봇 만들기"]').click({ timeout: 20_000 });
     await expect(settings(page).locator('.botset-notice[data-tone="warn"]')).toContainText("Claude Code를 쓸 수 없습니다", { timeout: 20_000 });
-  } finally { shared.RELAY_CLAUDE_CLI = good; }
+    for (const agent of await settings(page).getByRole("radiogroup", { name: "에이전트" }).getByRole("radio").all()) await expect(agent).toContainText("쓸 수 없음");
+  } finally { for (const name of names) shared[name] = BUN; }
 });

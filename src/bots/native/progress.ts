@@ -1,0 +1,235 @@
+import type { ChatActivity, ChatAsk, ChatDenial, ChatStep, NativeBotRate } from "@relay/core";
+import { denialOf } from "./permissions";
+
+/**
+ * 봇의 한 차례가 어디까지 왔는지: 걸음·글·거부·허락 물음·답. 엔진(에이전트 CLI)마다 줄 모양이 달라도 여기에 쌓이는 것은 같다.
+ * 엔진은 줄 하나를 읽어 이 상태를 고치고(`reduce`), 실행기는 이 상태로 화면에 보일 진행과 결과를 만든다.
+ */
+
+/** 진행 과정으로 남기는 걸음 수와 글 길이. 화면이 답을 기다리며 1초마다 다시 받는 값이라 크게 두지 않는다. */
+export const STEPS_KEPT = 80;
+export const NOTES_KEPT = 12;
+export const ERRORS_KEPT = 5;
+export const DENIALS_KEPT = 20;
+export const STEP_TEXT = 2_000;
+export const DETAIL_TEXT = 160;
+
+export const clip = (value: string, max: number) => { const chars = Array.from(value); return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : value; };
+export const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
+
+/** 줄을 읽어 쌓는 진행 상태. */
+export type EngineProgress = {
+  steps: ChatStep[];
+  tools: number;
+  lastTool: string | null;
+  notes: string[];
+  errors: string[];
+  denials: ChatDenial[];
+  /** 화면의 허락을 기다리는 호출. */
+  asks: EngineAsk[];
+  /** 도는 중에 더한 말 때문에 앞서 끝난 답들. 마지막 답 앞에 잇는다. */
+  answers: string[];
+  /** `result` 줄을 받았다(차례가 끝났다). */
+  finished: boolean;
+  /** 끝났고 실패했다. */
+  failed: boolean;
+  reply: string;
+  error: string | null;
+  /** 이어 가려던 세션이 없다. 새 세션으로 다시 보내면 된다. */
+  sessionMissing: boolean;
+  sessionId: string | null;
+  model: string | null;
+  cliVersion: string | null;
+  apiKeySource: string | null;
+  rate: NativeBotRate | null;
+  turns: number | null;
+  costUsd: number | null;
+  durationMs: number | null;
+  usage: Record<string, unknown> | null;
+  /** 읽은 줄 수(진행이 있었는지 가리는 데 쓴다). */
+  lines: number;
+  /** 세션이 없어 새 세션으로 다시 돌았다. sessionId는 새 세션의 것이다. */
+  restarted: boolean;
+};
+
+/** 허락을 기다리는 호출과, 답할 때 돌려줄 값. */
+export type EngineAsk = ChatAsk & { toolUseId: string | null; input: unknown };
+
+type ToolStep = Extract<ChatStep, { kind: "tool" }>;
+
+/** 진행 상태와, 도구 호출 ID로 그 걸음을 찾는 표. */
+export type EngineState = { progress: EngineProgress; byTool: Map<string, { step: ToolStep; input: unknown }>; denied: Set<string>; answered: Set<string>; suggestRules: boolean; /** 조각으로 오는 글을 모으는 자리(Antigravity). */ drafts: Map<string, string> };
+
+/** suggestRules: 거부된 호출에 「이 명령 허락」 규칙을 붙일지. 더 허락한 규칙을 쓰는 수준(작업)에서만 켠다. */
+export function createEngineState(options: { suggestRules?: boolean } = {}): EngineState {
+  return {
+    suggestRules: options.suggestRules !== false,
+    progress: {
+      steps: [], tools: 0, lastTool: null, notes: [], errors: [], denials: [], asks: [], answers: [], finished: false, failed: false, reply: "", error: null,
+      sessionMissing: false, sessionId: null, model: null, cliVersion: null, apiKeySource: null, rate: null, turns: null, costUsd: null,
+      durationMs: null, usage: null, lines: 0, restarted: false,
+    },
+    byTool: new Map(),
+    denied: new Set(),
+    answered: new Set(),
+    drafts: new Map(),
+  };
+}
+
+export const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+export const textOf = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value : null);
+export const numberOf = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
+
+/** 긴 경로는 뒤쪽(파일 이름 쪽)을 남긴다. */
+function tailClip(value: string, max: number): string {
+  const chars = Array.from(value);
+  return chars.length > max ? `…${chars.slice(chars.length - max + 1).join("")}` : value;
+}
+
+/** 도구가 한 일의 한 줄: 실행한 명령, 읽은 파일, 찾은 말. */
+export function toolDetail(name: string, input: unknown): string | undefined {
+  if (!isRecord(input)) return undefined;
+  const pick = (key: string) => textOf(input[key]);
+  switch (name) {
+    case "Bash": case "PowerShell": { const command = pick("command"); return command ? clip(oneLine(command), DETAIL_TEXT) : undefined; }
+    case "Read": case "Write": case "Edit": case "MultiEdit": case "NotebookEdit": {
+      const file = pick("file_path") ?? pick("notebook_path");
+      return file ? tailClip(file.replaceAll("\\", "/"), DETAIL_TEXT) : undefined;
+    }
+    case "Glob": case "Grep": {
+      const pattern = pick("pattern"); const where = pick("path");
+      if (!pattern) return undefined;
+      return clip(where ? `${pattern} · ${tailClip(where.replaceAll("\\", "/"), 60)}` : pattern, DETAIL_TEXT);
+    }
+    case "LS": { const where = pick("path"); return where ? tailClip(where.replaceAll("\\", "/"), DETAIL_TEXT) : undefined; }
+    case "Skill": return pick("skill") ?? undefined;
+    case "Task": case "Agent": { const what = pick("description") ?? pick("prompt"); return what ? clip(oneLine(what), DETAIL_TEXT) : undefined; }
+    case "WebFetch": return pick("url") ? clip(pick("url")!, DETAIL_TEXT) : undefined;
+    case "WebSearch": return pick("query") ? clip(pick("query")!, DETAIL_TEXT) : undefined;
+    default: return undefined;
+  }
+}
+
+export function pushStep(state: EngineState, step: ChatStep) {
+  state.progress.steps.push(step);
+  // 표에 든 걸음은 객체로 이어져 있어, 앞을 잘라 내도 뒤에 오는 결과가 제 걸음을 찾는다.
+  if (state.progress.steps.length > STEPS_KEPT * 2) state.progress.steps.splice(0, state.progress.steps.length - STEPS_KEPT);
+}
+
+/** 중간에 한 말 하나. */
+export function pushNote(state: EngineState, said: string) {
+  pushStep(state, { kind: "note", text: clip(said, STEP_TEXT) });
+  state.progress.notes.push(clip(said, 4_000));
+}
+
+/** 도구 호출 하나. id를 주면 뒤에 오는 결과(`byTool`)가 이 걸음을 찾는다. */
+export function pushTool(state: EngineState, id: string | null, tool: string, input: unknown) {
+  const name = clip(tool, 80);
+  const detail = toolDetail(name, input);
+  const step: ToolStep = { kind: "tool", name, state: "running", ...(detail ? { detail } : {}) };
+  pushStep(state, step);
+  state.progress.tools += 1;
+  state.progress.lastTool = name;
+  if (id) state.byTool.set(id, { step, input });
+}
+
+/** 도구 호출의 결과. */
+export function endTool(state: EngineState, id: string | null, failed: boolean) {
+  const known = id ? state.byTool.get(id) : undefined;
+  if (known && known.step.state === "running") known.step.state = failed ? "failed" : "done";
+}
+
+/** 지킴이가 새 세션으로 다시 돌린다는 줄(`relay_retry`)이면 앞의 시도에서 읽은 것을 버리고 true를 돌려준다. */
+export function restart(state: EngineState, event: Record<string, unknown>): boolean {
+  if (event.type !== "relay_retry") return false;
+  const fresh = createEngineState().progress;
+  fresh.restarted = true;
+  fresh.sessionId = textOf(event.session_id);
+  fresh.lines = state.progress.lines;
+  state.progress = fresh;
+  state.byTool.clear();
+  state.denied.clear();
+  state.drafts.clear();
+  return true;
+}
+
+export function deny(state: EngineState, id: string | null, tool: string, input: unknown) {
+  if (id) { if (state.denied.has(id)) return; state.denied.add(id); }
+  const known = id ? state.byTool.get(id) : undefined;
+  if (known) known.step.state = "failed";
+  const denial = denialOf(tool, input ?? known?.input, toolDetail(tool, input ?? known?.input));
+  if (!state.suggestRules) delete denial.rule;
+  state.progress.denials.push(denial);
+  if (state.progress.denials.length > DENIALS_KEPT) state.progress.denials.splice(0, state.progress.denials.length - DENIALS_KEPT);
+}
+
+/** 허락하지 않은 일을 하려다 멈춘 차례의 까닭 한 줄. 거부된 것이 없으면 null이다. */
+export function blockedText(state: EngineState): string | null {
+  const last = state.progress.denials.at(-1);
+  return last ? `허락하지 않은 일을 하려다 멈췄습니다: ${clip(last.detail ? `${last.tool} — ${last.detail}` : last.tool, 300)}` : null;
+}
+
+/** 끝난 차례의 답. 도는 중에 말을 더해 답이 나뉘었으면 차례로 잇는다. */
+export const replyOf = (progress: EngineProgress): string => [...progress.answers, progress.reply].filter((item) => item.trim()).join("\n\n");
+
+/** 한도에 걸린 상태인지. `allowed`가 아닌 값은 모두 한도 경고로 본다. */
+export const isRateLimited = (rate: NativeBotRate | null | undefined): boolean => Boolean(rate?.status && rate.status !== "allowed" && rate.status !== "allowed_warning");
+
+/** 실패한 까닭의 글이 구독 한도를 말하는지(`rate_limit_event` 없이 글로만 알려 줄 때). */
+export const saysRateLimited = (error: string): boolean => /usage limit|hit your (?:\w+ )?limit|resource has been exhausted|RESOURCE_EXHAUSTED|requests too quickly|(?:5-hour|weekly|session) limit reached|rate_limit_error/i.test(error);
+
+/**
+ * 화면에 보일 진행 과정. final이면 차례가 끝난 것이다:
+ * 마지막 글은 답이므로 걸음에서 빼고, 실행 중으로 남은 도구는 끝난 것으로(실패한 차례면 실패로) 적는다.
+ */
+export function activityOf(progress: EngineProgress, options: { final?: boolean; queued?: boolean; failed?: boolean } = {}): ChatActivity {
+  let steps = progress.steps.map((step) => ({ ...step }));
+  let notes = progress.notes;
+  // `result` 줄 없이 끝난 차례(끊김·멈춤·시간 초과)는 실패로 본다.
+  const failed = options.failed ?? (progress.failed || !progress.finished);
+  if (options.final) {
+    if (!failed && progress.reply) {
+      const last = steps.map((step, index) => ({ step, index })).filter(({ step }) => step.kind === "note").pop();
+      if (last && last.step.kind === "note" && (last.step.text === clip(progress.reply, STEP_TEXT) || progress.reply.startsWith(last.step.text.replace(/…$/, "")))) {
+        steps.splice(last.index, 1);
+        notes = notes.slice(0, -1);
+      }
+    }
+    for (const step of steps) if (step.kind === "tool" && step.state === "running") step.state = failed ? "failed" : "done";
+  }
+  steps = steps.slice(-STEPS_KEPT);
+  const stats = {
+    ...(progress.turns !== null ? { turns: progress.turns } : {}), ...(progress.costUsd !== null ? { costUsd: progress.costUsd } : {}),
+    ...(progress.durationMs !== null ? { durationMs: progress.durationMs } : {}), ...(progress.model ? { model: progress.model } : {}),
+  };
+  return {
+    tools: progress.tools,
+    ...(progress.lastTool ? { lastTool: progress.lastTool } : {}),
+    notes: notes.slice(-NOTES_KEPT),
+    errors: progress.errors.slice(-ERRORS_KEPT),
+    steps,
+    ...(options.queued ? { queued: true } : {}),
+    ...(!options.final && progress.asks.length ? { asks: progress.asks.map(({ toolUseId: _toolUseId, input: _input, ...ask }) => ask) } : {}),
+    ...(progress.denials.length ? { denials: progress.denials.slice(-DENIALS_KEPT) } : {}),
+    ...(options.final && progress.finished && Object.keys(stats).length ? { stats } : {}),
+  };
+}
+
+/** 다른 에이전트 세션이 남긴 환경 변수. 봇이 남의 세션 ID로 Relay 기록을 고치지 않게 지운다. */
+const SESSION_VARIABLES = ["CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "GROK_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"];
+
+/**
+ * 봇 프로세스의 환경. `CLAUDE*`(로그인 자리를 가리키는 `CLAUDE_CONFIG_DIR`은 남긴다)와 `ORCA_*`,
+ * 다른 에이전트의 세션 ID를 지우고 Relay가 주는 값을 더한다.
+ */
+export function botEnvironment(base: Record<string, string | undefined>, extra: Record<string, string>): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(base)) {
+    if (value === undefined) continue;
+    const upper = key.toUpperCase();
+    if (upper.startsWith("CLAUDE") && upper !== "CLAUDE_CONFIG_DIR") continue;
+    if (upper.startsWith("ORCA_") || upper.startsWith("RELAY_BOT_") || upper === "RELAY_CHAT_ID" || upper === "RELAY_RUN_ID" || SESSION_VARIABLES.includes(upper)) continue;
+    env[key] = value;
+  }
+  return { ...env, ...extra };
+}

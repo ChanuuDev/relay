@@ -2,6 +2,13 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.21.0 (2026-12-11)
+
+- **Relay 봇을 돌릴 에이전트를 고른다.** Claude Code·Codex·Antigravity·Grok 가운데 이 PC에 로그인해 둔 것을 쓰고, 그 에이전트가 쓸 수 있는 모델과 모델마다 받는 추론 강도를 고른다(`relay bot add --engine`, `relay bot models`). 구독 사용량에서 나가므로 비용 한도는 없앴다.
+- **예약**: 봇 설정의 「예약」 탭이나 `relay bot schedule`로 정한 시각·주기·한 번의 예약을 둔다. 답은 그 예약의 채팅에 남는다.
+- Claude Code 봇은 **화면에서 허락받기**를 켜면 허락하지 않은 일을 채팅에서 물어보고, 답하는 중에도 말을 더할 수 있으며, 봇마다 MCP 서버를 붙인다. 서버를 다시 띄워도 답과 물음이 끊기지 않는다.
+- 봇의 프로젝트 폴더는 경로를 적지 않고 파일 탐색기 창에서 고른다. DB 스키마 18(`bot_schedules`).
+
 ## 1.20.0 (2026-12-11)
 
 - **Relay 봇에게 블루프린트를 전달**한다. 블루프린트 앱이나 `relay blueprint send`로 보내면 채팅 「전달: 제목」이 생기고, 봇이 Orca 없이 `relay loop`로 끝까지 진행해 수신함으로 회신한다. 전달 기록과 수신함의 「채팅에서 보기」로 그 채팅을 연다. 다른 기기가 보낸 전달은 `bots.native.acceptRemote`를 켜야 받는다.

@@ -1,4 +1,4 @@
-import type { BotDelivery, BotDeliveryReply, BotTarget, BotTargetRef, ChatActivity, ChatAttachment, ChatRole, CompiledBlueprint, DeliveryState, DeliveryStyle } from "@relay/core";
+import type { BotDelivery, BotDeliveryReply, BotTarget, BotTargetRef, ChatActivity, ChatAnswer, ChatAttachment, ChatRole, CompiledBlueprint, DeliveryState, DeliveryStyle } from "@relay/core";
 
 export interface BotAdapterHealth {
   ok: boolean;
@@ -58,6 +58,12 @@ export interface BotChatSyncRequest {
   externalRef: Record<string, unknown> | null;
 }
 
+/** 봇이 답하는 중에 더한 말. text는 첨부 목록까지 붙인, 봇이 그대로 읽을 글이다. */
+export interface BotChatSayRequest extends BotChatSyncRequest {
+  text: string;
+  attachments: ChatAttachment[];
+}
+
 /** 기다리는 답의 지금 모습. working이면 text는 비어 있고 activity에 진행 과정이 담긴다. */
 export interface BotChatUpdate {
   state: "working" | "done" | "failed";
@@ -90,6 +96,10 @@ export interface BotAdapter {
   chatOpen?(request: BotChatSyncRequest): Promise<{ ok: boolean; error?: string }>;
   /** 채팅: 쓰고 있는 답을 멈춘다. 이 메서드가 없는 어댑터의 봇은 멈출 수 없고, Relay는 기다리기만 그만둔다. */
   chatStop?(request: BotChatSyncRequest): Promise<{ stopped: boolean }>;
+  /** 채팅: 봇이 답하는 중에 말을 더한다. 받지 못하면 까닭(error)을 돌려준다. 이 메서드가 없는 봇은 답이 끝난 뒤에만 말을 받는다. */
+  chatSay?(request: BotChatSayRequest): Promise<{ ok: boolean; error?: string }>;
+  /** 채팅: 허락을 묻는 호출(`activity.asks`)에 답한다. 그런 물음이 없거나 이미 끝났으면 ok가 false다. */
+  chatAnswer?(request: BotChatSyncRequest, ask: string, answer: ChatAnswer): Promise<{ ok: boolean; error?: string }>;
   /**
    * 채팅: 답이 끝나면(성공·실패·멈춤) 그 채팅의 ID로 알린다. 화면이 묻지 않아도 Relay가 답을 받아 적게 한다.
    * 돌려주는 함수는 듣기를 그만둔다.

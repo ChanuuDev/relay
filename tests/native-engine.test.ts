@@ -2,15 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { NativeBot } from "@relay/core";
-import { activityOf, botEnvironment, claudeCommand, createEngineState, isRateLimited, reduceLine, saysRateLimited, sessionName, toolDetail } from "../src/bots/native/claude.engine";
+import { claudeCommand, permissionLine, reduceLine, sessionName } from "../src/bots/native/claude.engine";
 import { attachmentRules, botPermissions, rulePath, suggestRule } from "../src/bots/native/permissions";
+import { activityOf, botEnvironment, createEngineState, isRateLimited, replyOf, saysRateLimited, toolDetail } from "../src/bots/native/progress";
 import { rateUsage } from "../src/web/lib/native-bots";
 
 // Claude Code 2.1.341이 실제로 낸 줄 묶음이다. 경로와 ID는 중립 값으로 바꾸고, 쓰지 않는 큰 칸(도구 목록·서명 등)은 뺐다.
 const fixture = (name: string) => readFileSync(path.join(import.meta.dir, "fixtures/native-bot/claude-2.1.341", `${name}.jsonl`), "utf8").split("\n");
 
-const bot = (extra: Partial<NativeBot> = {}): Pick<NativeBot, "name" | "level" | "projectPaths" | "allowedTools" | "model" | "effort" | "budgetUsd"> => ({
-  name: "조수", level: "work", projectPaths: [], allowedTools: [], model: null, effort: null, budgetUsd: null, ...extra,
+const bot = (extra: Partial<NativeBot> = {}): Pick<NativeBot, "name" | "level" | "projectPaths" | "allowedTools" | "model" | "effort" | "mcp"> => ({
+  name: "조수", level: "work", projectPaths: [], allowedTools: [], model: null, effort: null, mcp: "", ...extra,
 });
 
 const command = (extra: Partial<NativeBot> = {}, more: Partial<Parameters<typeof claudeCommand>[0]> = {}) => claudeCommand({
@@ -20,11 +21,11 @@ const command = (extra: Partial<NativeBot> = {}, more: Partial<Parameters<typeof
 
 describe("Claude 엔진: 인자와 권한", () => {
   test("작업 수준은 acceptEdits로 돌고, 권한을 묻지 않으며, 규칙은 설정 파일에 적는다", () => {
-    const { args, settings } = command({ projectPaths: ["C:/work/relay"], allowedTools: ["Bash(git status *)"], model: "claude-sonnet-5-5", effort: "high", budgetUsd: 2 });
+    const { args, settings } = command({ projectPaths: ["C:/work/relay"], allowedTools: ["Bash(git status *)"], model: "claude-sonnet-5-5", effort: "high" });
     expect(args).toEqual([
-      "-p", "--output-format", "stream-json", "--verbose", "--session-id", "11111111-1111-4111-8111-111111111111", "--name", "조수 · 첫 채팅",
+      "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--session-id", "11111111-1111-4111-8111-111111111111", "--name", "조수 · 첫 채팅",
       "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--add-dir", "C:/work/relay",
-      "--strict-mcp-config", "--settings", "C:/relay/bots/bot_1/runs/run_1/settings.json", "--model", "claude-sonnet-5-5", "--effort", "high", "--max-budget-usd", "2",
+      "--strict-mcp-config", "--settings", "C:/relay/bots/bot_1/runs/run_1/settings.json", "--model", "claude-sonnet-5-5", "--effort", "high",
     ]);
     const permissions = (settings.permissions as { allow: string[]; deny: string[] });
     expect(settings.autoMemoryDirectory).toBe(path.join("C:/relay/bots/bot_1", "memory"));
@@ -58,9 +59,39 @@ describe("Claude 엔진: 인자와 권한", () => {
     expect((settings.permissions as { deny: string[] }).deny).toContain("Bash(relay bot *)");
   });
 
+  test("화면에서 허락받기: 작업 수준은 그대로, 읽기 수준은 기본 방식으로 돌며 표준 입력으로 묻는다. 전부 수준은 물을 것이 없다", () => {
+    const work = command({}, { ask: true }).args;
+    expect(work).toEqual(expect.arrayContaining(["acceptEdits", "--permission-prompt-tool", "stdio"]));
+    expect(work).not.toContain("--permission-prompts");
+    const read = command({ level: "read" }, { ask: true }).args;
+    expect(read).toEqual(expect.arrayContaining(["default", "--permission-prompt-tool"]));
+    expect(read).not.toContain("dontAsk");
+    expect(command({ level: "full" }, { ask: true }).args).not.toContain("--permission-prompt-tool");
+    // 제 차례의 설정을 고치거나, 창이 있어야 하는 도구를 쓰지 못한다.
+    const deny = (command().settings.permissions as { deny: string[] }).deny;
+    expect(deny).toEqual(expect.arrayContaining(["Edit(//c/relay/bots/bot_1/runs/**)", "Edit(//c/relay/bots/bot_1/.claude/**)", "Edit(//c/relay/bots/bot_1/.mcp.json)", "AskUserQuestion"]));
+  });
+
+  test("MCP 서버는 봇의 설정대로만 붙고, 작업 수준이면 그 도구를 허락한다. 읽기 수준에는 붙이지 않는다", () => {
+    const mcp = JSON.stringify({ mcpServers: { docs: { command: "npx" }, "my-api": { type: "http", url: "https://example.com/mcp" } } });
+    const mcpPath = "C:/relay/bots/.live/run_1.mcp.json";
+    const work = command({ mcp }, { mcpPath });
+    expect(work.mcp).toBe(mcp);
+    expect(work.args.slice(work.args.indexOf("--mcp-config"))).toEqual(["--mcp-config", mcpPath, "--strict-mcp-config", "--settings", "C:/relay/bots/bot_1/runs/run_1/settings.json"]);
+    expect((work.settings.permissions as { allow: string[] }).allow).toEqual(expect.arrayContaining(["mcp__docs", "mcp__my-api"]));
+    const full = command({ mcp, level: "full" }, { mcpPath });
+    expect(full.args).toContain("--mcp-config");
+    expect((full.settings.permissions as { allow: string[] }).allow).toEqual([]);
+    for (const none of [command({ mcp, level: "read" }, { mcpPath }), command({}, { mcpPath })]) {
+      expect(none.args).not.toContain("--mcp-config");
+      expect(none.args).toContain("--strict-mcp-config");
+      expect(none.mcp).toBeUndefined();
+    }
+  });
+
   test("이어 가는 차례는 --resume으로 같은 세션을 잇고, 세션 이름은 옵션으로 읽히지 않는다", () => {
     const { args } = command({}, { resume: true });
-    expect(args.slice(4, 7)).toEqual(["--resume", "11111111-1111-4111-8111-111111111111", "--allow-account-switch"]);
+    expect(args.slice(6, 9)).toEqual(["--resume", "11111111-1111-4111-8111-111111111111", "--allow-account-switch"]);
     expect(args).not.toContain("--session-id");
     expect(sessionName("--model", "x\ny")).toBe("model · x y");
     expect(Array.from(sessionName("봇", "가".repeat(200))).length).toBe(80);
@@ -167,6 +198,47 @@ describe("Claude 엔진: 줄 읽기", () => {
     expect(closed.steps!.at(-1)).toMatchObject({ state: "failed" });
     expect(closed.steps![0]).toEqual({ kind: "note", text: "시작합니다" });
     expect(closed.stats).toBeUndefined();
+  });
+
+  test("허락을 묻는 줄은 물음이 되고, 답하거나 거둬지거나 결과가 오면 사라진다. 이미 답한 물음은 다시 묻지 않는다", () => {
+    const state = createEngineState({ suggestRules: true });
+    const line = (value: unknown) => reduceLine(state, JSON.stringify(value));
+    const ask = (id: string, tool: string, input: unknown) => line({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name: tool, input, tool_use_id: `t_${id}`, description: "설명\n둘째 줄" } });
+    state.answered.add("r0");
+    ask("r0", "Bash", { command: "git push" });
+    ask("r1", "Bash", { command: "git push origin main" });
+    ask("r1", "Bash", { command: "git push origin main" });
+    ask("r2", "Write", { file_path: "C:/a.txt", content: "본문" });
+    ask("r3", "mcp__x", { a: 1 });
+    line({ type: "control_request", request_id: "r9", request: { subtype: "hook_callback" } });
+    const { asks } = activityOf(state.progress);
+    expect(asks).toEqual([
+      { id: "r1", tool: "Bash", detail: "git push origin main", reason: "설명 둘째 줄", rule: "Bash(git push *)", at: expect.any(Number) },
+      { id: "r2", tool: "Write", detail: "C:/a.txt\n\n본문", reason: "설명 둘째 줄", at: expect.any(Number) },
+      { id: "r3", tool: "mcp__x", detail: "{\"a\":1}", reason: "설명 둘째 줄", rule: "mcp__x", at: expect.any(Number) },
+    ]);
+    const always = JSON.parse(permissionLine(state.progress.asks[0]!, "always"));
+    expect(always.response).toEqual({ subtype: "success", request_id: "r1", response: { behavior: "allow", updatedInput: { command: "git push origin main" },
+      updatedPermissions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "git push *" }], behavior: "allow", destination: "session" }] } });
+    expect(JSON.parse(permissionLine(state.progress.asks[1]!, "allow")).response.response).toEqual({ behavior: "allow", updatedInput: { file_path: "C:/a.txt", content: "본문" } });
+    expect(JSON.parse(permissionLine(state.progress.asks[1]!, "deny")).response.response).toMatchObject({ behavior: "deny" });
+    line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t_r1", content: "ok" }] } });
+    line({ type: "control_cancel_request", request_id: "r2" });
+    expect(state.progress.asks.map((item) => item.id)).toEqual(["r3"]);
+    line({ type: "result", subtype: "success", result: "끝" });
+    expect(activityOf(state.progress).asks).toBeUndefined();
+  });
+
+  test("도는 중에 더한 말로 답이 둘로 나뉘면 이어 붙이고, 차례 수를 더한다", () => {
+    const state = createEngineState();
+    const line = (value: unknown) => reduceLine(state, JSON.stringify(value));
+    line({ type: "system", subtype: "init", session_id: "s" });
+    line({ type: "result", subtype: "success", result: "첫 답", num_turns: 2, total_cost_usd: 0.1 });
+    line({ type: "system", subtype: "init", session_id: "s" });
+    expect(state.progress.finished).toBe(false);
+    line({ type: "result", subtype: "success", result: "둘째 답", num_turns: 1, total_cost_usd: 0.15 });
+    expect(replyOf(state.progress)).toBe("첫 답\n\n둘째 답");
+    expect(state.progress).toMatchObject({ finished: true, turns: 3, costUsd: 0.15 });
   });
 
   test("이어 가려던 세션이 없으면 실패와 함께 세션 없음을 알린다", () => {

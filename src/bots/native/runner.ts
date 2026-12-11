@@ -1,10 +1,13 @@
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
-import type { NativeBot } from "@relay/core";
+import { NATIVE_BOT_ENGINE_LABELS, type ChatAnswer, type NativeBot } from "@relay/core";
 import { selfCommand } from "../../web/control";
-import { activityOf, botEnvironment, createEngineState, isRateLimited, reduceLine, saysRateLimited, type EngineState } from "./claude.engine";
-import { beatAge, ERR_FILE, EXIT_FILE, killTree, OUT_FILE, readExit, readPids, RUN_FILE, tailText, type RunAttempt, type RunExit, type RunSpec } from "./shim";
+import { permissionLine, userLine } from "./claude.engine";
+import { BOT_ENGINES, type BotEngine } from "./engines";
+import { activityOf, botEnvironment, createEngineState, isRateLimited, replyOf, saysRateLimited, type EngineAsk, type EngineState } from "./progress";
+import { beatAge, closedControl, ERR_FILE, EXIT_FILE, killTree, OUT_FILE, readExit, readPids, RUN_FILE, tailText, type RunAttempt, type RunExit, type RunSpec } from "./shim";
 import { BOT_RUN_ID, NATIVE_BOT_ID, type BotRun, type BotRunKind, type BotRunPatch, type NativeBotStore } from "./store";
 
 /**
@@ -15,14 +18,21 @@ import { BOT_RUN_ID, NATIVE_BOT_ID, type BotRun, type BotRunKind, type BotRunPat
  */
 
 /** 한 번의 시도에 필요한 것. 실행기가 실행 폴더에 글과 설정을 적고 인자를 `run.json`에 담는다. */
-export type RunAttemptPlan = { args: string[]; settings: Record<string, unknown>; text: string; sessionId: string };
+export type RunAttemptPlan = { args: string[]; settings?: Record<string, unknown>; text: string; sessionId: string };
 
 export type RunPlan = {
   command: string;
   cwd: string;
   /** 첫째가 본래 시도. 둘째를 주면 이어 가려던 세션이 없을 때 새 세션으로 한 번 더 돈다. */
   attempts: RunAttemptPlan[];
+  /** 도는 중에 말을 더하고 권한을 물을 수 있게 표준 입력을 열어 둔다. */
+  live?: boolean;
+  /** 이 차례에 붙일 MCP 서버 설정. `mcpPath`에 적고 차례가 끝나면 지운다. */
+  mcp?: string;
 };
+
+/** 실행 폴더가 정해진 뒤의 파일 자리. n번째 시도의 글과 설정, MCP 설정(봇의 집 폴더 밖이다). */
+export type RunFiles = { dir: string; textPath: (attempt: number) => string; settingsPath: (attempt: number) => string; mcpPath: string };
 
 export type EnqueueInput = {
   bot: NativeBot;
@@ -32,8 +42,8 @@ export type EnqueueInput = {
   sessionId: string;
   resume: boolean;
   limitMs?: number;
-  /** 실행 폴더가 정해진 뒤 불린다. settingsPath(n)는 n번째 시도의 설정 파일 경로다. */
-  plan: (context: { dir: string; settingsPath: (attempt: number) => string }) => RunPlan;
+  /** 실행 폴더가 정해진 뒤 불린다. */
+  plan: (files: RunFiles) => RunPlan;
 };
 
 export type BotRunnerOptions = {
@@ -61,11 +71,15 @@ export type BotRunnerOptions = {
   staleMs?: number;
   graceMs?: number;
   beatMs?: number;
+  /** 허락을 물은 뒤 이만큼 답이 없으면 거절한다. */
+  askMs?: number;
 };
 
 type Live = {
   run: BotRun;
   dir: string;
+  /** 이 봇을 돌리는 에이전트. 줄을 읽는 법이 다르다. */
+  bot: BotEngine;
   engine: EngineState;
   offset: number;
   /** 줄바꿈으로 끝나지 않은 마지막 조각(바이트). */
@@ -91,9 +105,18 @@ function overlaps(a: string, b: string): boolean {
 }
 
 const DEFAULT_TURN_MS = 30 * 60_000;
+const ASK_MS = 5 * 60_000;
+const UNANSWERED = "주인이 5분 안에 답하지 않아 거절했습니다. 다른 길로 돌아가지 말고, 무엇을 왜 하려 했는지 답에 적으세요.";
 const READ_CHUNK = 256 * 1024;
 
 export const runDirectory = (botsDirectory: string, botId: string, runId: string) => path.join(botsDirectory, botId, "runs", runId);
+
+/** 도는 중에 CLI에 넘길 줄이 쌓이는 파일. 봇의 집 폴더 밖이라, 봇이 제 물음에 스스로 답하지 못한다. */
+export const controlFile = (botsDirectory: string, runId: string) => path.join(botsDirectory, ".live", `${runId}.jsonl`);
+
+/** 봇의 집 폴더 밖에 두는 나머지: MCP 설정(비밀이 들 수 있다)과, 줄 선 차례의 실행 파일이 바뀌지 않았는지 보는 지문. */
+export const mcpFile = (botsDirectory: string, runId: string) => path.join(botsDirectory, ".live", `${runId}.mcp.json`);
+const sealFile = (botsDirectory: string, runId: string) => path.join(botsDirectory, ".live", `${runId}.seal`);
 
 const clip = (value: string, max: number) => { const chars = Array.from(value); return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : value; };
 
@@ -156,15 +179,23 @@ export class BotRunner {
     const dir = this.dir(created);
     try {
       mkdirSync(dir, { recursive: true });
-      const plan = input.plan({ dir, settingsPath: (attempt) => path.join(dir, attempt === 0 ? "settings.json" : `settings-${attempt + 1}.json`) });
+      mkdirSync(path.join(this.options.botsDirectory, ".live"), { recursive: true });
+      const named = (name: string, extension: string) => (attempt: number) => path.join(dir, `${name}${attempt === 0 ? "" : `-${attempt + 1}`}.${extension}`);
+      const files: RunFiles = { dir, textPath: named("in", "txt"), settingsPath: named("settings", "json"), mcpPath: mcpFile(this.options.botsDirectory, created.id) };
+      const plan = input.plan(files);
       const attempts: RunAttempt[] = plan.attempts.slice(0, 2).map((attempt, index) => {
-        const stdin = index === 0 ? "in.txt" : `in-${index + 1}.txt`;
-        writeFileSync(path.join(dir, stdin), attempt.text, "utf8");
-        writeFileSync(path.join(dir, index === 0 ? "settings.json" : `settings-${index + 1}.json`), JSON.stringify(attempt.settings, null, 2), "utf8");
-        return { args: attempt.args, stdin, sessionId: attempt.sessionId };
+        writeFileSync(files.textPath(index), attempt.text, "utf8");
+        if (attempt.settings) writeFileSync(files.settingsPath(index), JSON.stringify(attempt.settings, null, 2), "utf8");
+        return { args: attempt.args, stdin: path.basename(files.textPath(index)), sessionId: attempt.sessionId };
       });
+      if (plan.mcp) writeFileSync(files.mcpPath, plan.mcp, { encoding: "utf8", mode: 0o600 });
       const spec: RunSpec = { command: plan.command, cwd: plan.cwd, limitMs, attempts, ...(this.options.beatMs ? { beatMs: this.options.beatMs } : {}) };
+      if (plan.live) {
+        spec.control = controlFile(this.options.botsDirectory, created.id);
+        writeFileSync(spec.control, "", "utf8");
+      }
       writeFileSync(path.join(dir, RUN_FILE), JSON.stringify(spec, null, 2), "utf8");
+      writeFileSync(sealFile(this.options.botsDirectory, created.id), this.sealOf(dir), "utf8");
     } catch (error) {
       const failed = this.store.updateRun(created.id, { state: "failed", endedAt: this.now(), error: `실행을 준비하지 못했습니다: ${(error as Error).message}` })!;
       return failed;
@@ -180,6 +211,7 @@ export class BotRunner {
     const entry = this.live.get(runId) ?? (run.state === "running" ? this.attach(run) : null);
     if (run.state === "queued") {
       const stopped = this.store.updateRun(runId, { state: "stopped", endedAt: this.now(), error: null });
+      this.dropControl(runId);
       if (stopped) this.notify(stopped);
       return true;
     }
@@ -190,6 +222,73 @@ export class BotRunner {
     }
     this.pump();
     return true;
+  }
+
+  /** 줄 파일에 한 줄을 붙인다. 차례가 이미 닫혔으면(파일이 없으면) false다. */
+  private tell(runId: string, line: string): boolean {
+    let fd: number | undefined;
+    try {
+      // 없으면 만들지 않는다. 지킴이가 이름을 바꿔 닫은 뒤에 새 파일이 생기면 아무도 읽지 않는다.
+      fd = openSync(controlFile(this.options.botsDirectory, runId), constants.O_WRONLY | constants.O_APPEND);
+      writeSync(fd, line);
+      return true;
+    } catch { return false; } finally { if (fd !== undefined) closeSync(fd); }
+  }
+
+  /** 도는 중에 말을 더할 수 있는 차례인지. */
+  canSay(run: BotRun): boolean {
+    return this.store.isLive(run) && existsSync(controlFile(this.options.botsDirectory, run.id));
+  }
+
+  /** 도는 차례에 말을 더한다. 봇은 지금 하는 걸음이 끝나면 읽는다. 이미 끝났으면 false다. */
+  say(runId: string, text: string): boolean {
+    const run = this.store.run(runId);
+    return Boolean(run && this.store.isLive(run)) && this.tell(runId, userLine(text));
+  }
+
+  /** 허락을 묻는 호출에 답한다. 그런 물음이 없거나 이미 끝났으면 null이다. */
+  answer(runId: string, askId: string, answer: ChatAnswer): EngineAsk | null {
+    const run = this.store.run(runId);
+    if (!run || run.state !== "running") return null;
+    const entry = this.live.get(runId) ?? this.attach(run);
+    this.read(entry);
+    return this.reply(entry, askId, answer);
+  }
+
+  private reply(entry: Live, askId: string, answer: ChatAnswer, message?: string): EngineAsk | null {
+    const { progress } = entry.engine;
+    const ask = progress.asks.find((item) => item.id === askId);
+    if (!ask || !this.tell(entry.run.id, permissionLine(ask, answer, message))) return null;
+    entry.engine.answered.add(askId);
+    progress.asks = progress.asks.filter((item) => item.id !== askId);
+    entry.dirty = true;
+    this.save(entry, true);
+    return ask;
+  }
+
+  /** 실행 폴더에 적은 것의 지문. */
+  private sealOf(dir: string): string {
+    const hash = createHash("sha256");
+    for (const name of [RUN_FILE, "in.txt", "in-2.txt", "settings.json", "settings-2.json"]) {
+      hash.update(`\n${name}\n`);
+      try { hash.update(readFileSync(path.join(dir, name))); } catch { /* 없는 파일도 지문의 일부다 */ }
+    }
+    return hash.digest("hex");
+  }
+
+  /**
+   * 줄 서 있던 차례의 실행 폴더가 넣은 그대로인지. 실행 폴더는 봇의 집 폴더 안에 있어, 앞 차례의 봇이 다음 차례의
+   * 명령을 바꿔 제 권한을 넓힐 수 있다. 집 폴더 밖에 둔 지문과 맞을 때만 띄운다.
+   */
+  private sealed(run: BotRun): boolean {
+    let seal: string;
+    try { seal = readFileSync(sealFile(this.options.botsDirectory, run.id), "utf8"); } catch { return true; }
+    return seal === this.sealOf(this.dir(run));
+  }
+
+  private dropControl(runId: string) {
+    const file = controlFile(this.options.botsDirectory, runId);
+    for (const target of [file, closedControl(file), mcpFile(this.options.botsDirectory, runId), sealFile(this.options.botsDirectory, runId)]) { try { rmSync(target, { force: true }); } catch { /* 다음에 지운다 */ } }
   }
 
   /** 그 채팅의 일지 폴더를 지운다(채팅을 지울 때). 도는 차례는 먼저 멈춘다. */
@@ -245,11 +344,22 @@ export class BotRunner {
 
   private attach(run: BotRun, spawnedAt: number | null = null): Live {
     const entry: Live = {
-      run, dir: this.dir(run), engine: this.engineFor(run), offset: 0, carry: Buffer.alloc(0), dirty: false, savedAt: 0,
+      run, dir: this.dir(run), bot: this.botEngine(run), engine: this.engineFor(run), offset: 0, carry: Buffer.alloc(0), dirty: false, savedAt: 0,
       spawnedAt, staleSince: null, finishedSince: null,
     };
+    // 서버가 다시 떠서 일지를 처음부터 읽을 때, 이미 답한 물음을 다시 묻지 않는다.
+    try {
+      for (const line of readFileSync(controlFile(this.options.botsDirectory, run.id), "utf8").split("\n")) {
+        const id = /"type":"control_response".*"request_id":"([^"]+)"/.exec(line)?.[1];
+        if (id) entry.engine.answered.add(id);
+      }
+    } catch { /* 물음이 없는 차례다 */ }
     this.live.set(run.id, entry);
     return entry;
+  }
+
+  private botEngine(run: BotRun): BotEngine {
+    return BOT_ENGINES[this.store.bot(run.botId)?.engine ?? "claude"];
   }
 
   private engineFor(run: BotRun): EngineState {
@@ -292,13 +402,12 @@ export class BotRunner {
     const dir = this.dir(run);
     const at = this.now();
     if (!existsSync(path.join(dir, RUN_FILE))) {
-      const failed = this.store.updateRun(run.id, { state: "failed", endedAt: at, error: "실행 폴더가 없어 시작하지 못했습니다." });
-      if (failed) this.notify(failed);
-      return false;
+      return this.refuse(run, "실행 폴더가 없어 시작하지 못했습니다.");
     }
+    if (!this.sealed(run)) return this.refuse(run, "줄 서 있는 동안 실행 폴더의 내용이 바뀌어 시작하지 않았습니다. 다시 보내 주세요.");
     if (!this.store.claimRun(run.id, at)) return false;
     const env = botEnvironment(this.options.env ?? process.env, {
-      RELAY_BOT_ID: run.botId, RELAY_RUN_ID: run.id, RELAY_SKIP_HOOK_INSTALL: "1",
+      ...this.botEngine(run).env, RELAY_BOT_ID: run.botId, RELAY_RUN_ID: run.id, RELAY_SKIP_HOOK_INSTALL: "1",
       ...(run.threadId ? { RELAY_CHAT_ID: run.threadId } : {}),
       ...(this.options.dataDirectory ? { RELAY_DATA_DIR: this.options.dataDirectory } : {}),
     });
@@ -312,13 +421,19 @@ export class BotRunner {
       pid = child.pid;
     } catch { pid = undefined; }
     if (!pid) {
-      const failed = this.store.updateRun(run.id, { state: "failed", endedAt: this.now(), error: "봇 프로세스를 띄우지 못했습니다." });
-      if (failed) this.notify(failed);
-      return false;
+      return this.refuse(run, "봇 프로세스를 띄우지 못했습니다.");
     }
     const started = this.store.updateRun(run.id, { pid }) ?? { ...run, state: "running" as const, pid, startedAt: at };
     this.attach(started, at);
     return true;
+  }
+
+  /** 띄우지 못한 차례를 실패로 마친다. */
+  private refuse(run: BotRun, error: string): false {
+    const failed = this.store.updateRun(run.id, { state: "failed", endedAt: this.now(), error });
+    this.dropControl(run.id);
+    if (failed) this.notify(failed);
+    return false;
   }
 
   /** 일지에 새로 붙은 줄을 읽는다. 줄바꿈으로 끝나지 않은 조각은 다음에 이어 읽는다. */
@@ -336,7 +451,7 @@ export class BotRunner {
         let data = entry.carry.length ? Buffer.concat([entry.carry, buffer.subarray(0, got)]) : buffer.subarray(0, got);
         let newline: number;
         while ((newline = data.indexOf(0x0a)) >= 0) {
-          reduceLine(entry.engine, data.subarray(0, newline).toString("utf8"));
+          entry.bot.reduce(entry.engine, data.subarray(0, newline).toString("utf8"));
           entry.dirty = true;
           data = data.subarray(newline + 1);
         }
@@ -350,8 +465,9 @@ export class BotRunner {
     return {
       model: progress.model ?? entry.run.model, cliVersion: progress.cliVersion ?? entry.run.cliVersion,
       apiKeySource: progress.apiKeySource ?? entry.run.apiKeySource, rate: progress.rate ?? entry.run.rate,
-      // 새 세션으로 다시 돌았으면 이 채팅이 이어 갈 세션이 바뀐다.
-      ...(progress.restarted && progress.sessionId ? { sessionId: progress.sessionId, resume: false } : {}),
+      // 세션 ID를 CLI가 정했거나 새 세션으로 다시 돌았으면 이 채팅이 이어 갈 세션이 바뀐다.
+      ...(progress.sessionId && (progress.restarted || entry.bot.ownsSession) ? { sessionId: progress.sessionId } : {}),
+      ...(progress.restarted ? { resume: false } : {}),
     };
   }
 
@@ -393,7 +509,8 @@ export class BotRunner {
       // 답은 왔는데 지킴이가 아직 정리 중이다. 잠깐 기다렸다가 답으로 마무리한다.
       entry.finishedSince ??= at;
       if (at - entry.finishedSince > 5_000) { this.settle(entry, this.outcome(entry, null)); return; }
-    }
+    } else entry.finishedSince = null;
+    for (const ask of progress.asks) if (at - ask.at > (this.options.askMs ?? ASK_MS)) this.reply(entry, ask.id, "deny", UNANSWERED);
     const age = beatAge(entry.dir, at);
     const starting = age === null && at - (entry.run.startedAt ?? at) < this.staleMs;
     if ((age === null && !starting) || (age !== null && age > this.staleMs)) {
@@ -428,10 +545,13 @@ export class BotRunner {
       const base = progress.error ?? "에이전트가 답을 끝내지 못했습니다.";
       const limited = isRateLimited(progress.rate) || saysRateLimited(base);
       const reset = limited ? resetText(progress.rate?.resetsAt) : "";
-      return { state: "failed", error: limited ? `Claude 사용 한도에 걸렸습니다.${reset ? ` ${reset}에 풀립니다.` : ""}\n${base}` : base };
+      return { state: "failed", error: limited ? `${NATIVE_BOT_ENGINE_LABELS[entry.bot.id]} 사용 한도에 걸렸습니다.${reset ? ` ${reset}에 풀립니다.` : ""}\n${base}` : base };
     }
     if (exit?.reason === "timeout") return { state: "failed", error: this.timeoutText(entry.run) };
     if (exit?.reason === "spawn_failed") return { state: "failed", error: `에이전트 CLI를 실행하지 못했습니다: ${exit.error ?? "알 수 없는 오류"}` };
+    // 끝났다는 줄 없이 오류만 남기고 끝나는 CLI도 있다.
+    const said = progress.errors.at(-1);
+    if (said) return { state: "failed", error: said };
     const tail = tailText(path.join(entry.dir, ERR_FILE), 2_000).split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(-5).join("\n");
     return { state: "failed", error: clip(tail || `에이전트가 답 없이 끝났습니다${exit?.code !== null && exit?.code !== undefined ? ` (종료 코드 ${exit.code})` : ""}.`, 1_000) };
   }
@@ -442,11 +562,12 @@ export class BotRunner {
     const patch: BotRunPatch = {
       ...this.patchOf(entry),
       state: outcome.state, endedAt: this.now(), error: outcome.error,
-      reply: ok ? progress.reply : null,
+      reply: ok ? replyOf(progress) : null,
       activity: activityOf(progress, { final: true, failed: !ok }),
       turns: progress.turns, costUsd: progress.costUsd, usage: progress.usage,
     };
     this.live.delete(entry.run.id);
+    this.dropControl(entry.run.id);
     let settled: BotRun | null = null;
     try { settled = this.store.updateRun(entry.run.id, patch); } catch { /* 저장소가 닫혔다 */ }
     if (settled) this.notify(settled);
@@ -467,6 +588,9 @@ export class BotRunner {
     let bots: string[] = [];
     try { bots = readdirSync(this.options.botsDirectory); } catch { return 0; }
     const live = new Set(this.store.liveRuns().map((run) => run.id));
+    try {
+      for (const name of readdirSync(path.join(this.options.botsDirectory, ".live"))) if (!live.has(name.split(".")[0]!)) rmSync(path.join(this.options.botsDirectory, ".live", name), { force: true });
+    } catch { /* 줄 파일이 없다 */ }
     for (const botId of bots) {
       if (!NATIVE_BOT_ID.test(botId)) continue;
       let runs: string[] = [];

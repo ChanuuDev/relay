@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync, appendFileSync, fstatSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync, appendFileSync, fstatSync, renameSync } from "node:fs";
+import type { Writable } from "node:stream";
 import path from "node:path";
 
 /**
@@ -34,7 +35,19 @@ export type RunSpec = {
   /** 첫째가 본래 시도, 둘째는 세션이 없을 때의 새 세션 시도다. */
   attempts: RunAttempt[];
   beatMs?: number;
+  /**
+   * 도는 중에 CLI에 넘길 줄이 쌓이는 파일(절대 경로). 있으면 지킴이가 CLI의 표준 입력을 열어 둔 채 이 파일을 이어 읽어 넘긴다:
+   * 도는 중에 더한 말과, 권한을 묻는 줄에 대한 답이다. 답(`result`)이 나오면 이 파일의 이름을 바꿔 닫고 표준 입력을 끝낸다.
+   * 봇이 제 물음에 스스로 답하지 못하게 봇의 작업 폴더 밖에 둔다.
+   */
+  control?: string;
 };
+
+/** 닫힌 줄 파일의 이름. */
+export const closedControl = (control: string) => `${control}.done`;
+/** 답이 나온 뒤, 더한 말로 새 차례가 이어지는지 지켜보는 시간. */
+const LINGER_MS = 700;
+const FEED_MS = 120;
 
 export type RunExit = {
   /** exit: CLI가 스스로 끝남 · timeout: 시간 제한으로 끝냄 · spawn_failed: 띄우지 못함 */
@@ -77,6 +90,75 @@ export function tailText(file: string, bytes = 4_096): string {
   } catch { return ""; } finally { if (fd !== undefined) closeSync(fd); }
 }
 
+/** 파일에 새로 붙은 완전한 줄을 돌려준다. 파일이 없으면 빈 목록이다. */
+class LineTail {
+  private carry: Buffer = Buffer.alloc(0);
+  constructor(private offset = 0) {}
+  read(file: string): string[] {
+    let fd: number | undefined;
+    const lines: string[] = [];
+    try {
+      fd = openSync(file, "r");
+      const size = fstatSync(fd).size;
+      while (this.offset < size) {
+        const chunk = Buffer.alloc(Math.min(256 * 1024, size - this.offset));
+        const got = readSync(fd, chunk, 0, chunk.length, this.offset);
+        if (got <= 0) break;
+        this.offset += got;
+        let data = this.carry.length ? Buffer.concat([this.carry, chunk.subarray(0, got)]) : chunk.subarray(0, got);
+        let newline: number;
+        while ((newline = data.indexOf(0x0a)) >= 0) { lines.push(data.subarray(0, newline).toString("utf8")); data = data.subarray(newline + 1); }
+        this.carry = Buffer.from(data);
+      }
+    } catch { /* 아직 파일이 없다 */ } finally { if (fd !== undefined) closeSync(fd); }
+    return lines;
+  }
+}
+
+/**
+ * CLI의 표준 입력을 맡는다: 첫 말을 넣고, 줄 파일에 붙는 줄을 넘기고, 답이 나오면 닫는다.
+ * 돌려주는 함수는 지켜보기를 그만둔다.
+ */
+function feedInput(stdin: Writable, first: string, control: string, outFile: string, outFrom: number): () => void {
+  const said = new LineTail();
+  const out = new LineTail(outFrom);
+  let talked = false;
+  let closeAt: number | null = null;
+  let closed = false;
+  stdin.on("error", () => { /* CLI가 먼저 끝났다 */ });
+  stdin.write(first);
+  const forward = (file: string) => {
+    for (const line of said.read(file)) {
+      if (!line.trim()) continue;
+      if (line.includes('"type":"user"')) talked = true;
+      stdin.write(`${line}\n`);
+    }
+  };
+  const close = () => {
+    closed = true;
+    clearInterval(timer);
+    // 이름을 바꾸면 그 뒤로는 아무도 줄을 붙이지 못한다. 바꾸는 순간에 붙던 줄까지 넘긴 뒤 닫는다.
+    try { renameSync(control, closedControl(control)); } catch { /* 줄 파일이 없다 */ }
+    setTimeout(() => { forward(closedControl(control)); stdin.end(); }, FEED_MS);
+  };
+  const timer = setInterval(() => {
+    forward(control);
+    for (const line of out.read(outFile)) {
+      if (!line.includes('"type":"')) continue;
+      let type: unknown; let subtype: unknown;
+      try { ({ type, subtype } = JSON.parse(line) as { type?: unknown; subtype?: unknown }); } catch { continue; }
+      // 더한 말이 답이 나온 뒤에 닿았으면 새 차례가 이어진다. 그 답까지 기다린다.
+      if (type === "result") closeAt = Date.now() + (talked ? LINGER_MS : 0);
+      else if (type === "assistant" || (type === "system" && subtype === "init")) closeAt = null;
+    }
+    if (!closed && closeAt !== null && Date.now() >= closeAt) close();
+  }, FEED_MS);
+  return () => { clearInterval(timer); };
+}
+
+/** 이어 가려던 세션이 없다는 말(차례로 Claude Code · Codex · Grok · Antigravity). 출력에 적는 CLI도, 오류 출력에 적는 CLI도 있다. */
+const SESSION_MISSING = /resume_target_not_found|No conversation found with session ID|no rollout found for thread id|Failed to restore session|conversation \\*"[^"\\]*\\*" not found/;
+
 type Ended = { code: number | null; timedOut: boolean; error?: string };
 
 function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: number, onChild: (pid: number) => void): Promise<Ended> {
@@ -90,14 +172,17 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
       errors = openSync(path.join(dir, ERR_FILE), "a");
     } catch (error) { closeAll(); resolve({ code: null, timedOut: false, error: (error as Error).message }); return; }
     let done = false;
-    const finish = (ended: Ended) => { if (done) return; done = true; clearTimeout(timer); closeAll(); resolve(ended); };
+    let unfeed = () => {};
+    const finish = (ended: Ended) => { if (done) return; done = true; clearTimeout(timer); unfeed(); closeAll(); resolve(ended); };
+    const outFrom = fstatSync(output).size;
     // Windows 밖에서는 자식을 제 프로세스 묶음의 머리로 띄워, 시간 제한 때 그 묶음만 끝낼 수 있게 한다.
-    const child = spawn(spec.command, attempt.args, { cwd: spec.cwd, stdio: [input, output, errors], windowsHide: true, detached: process.platform !== "win32" });
+    const child = spawn(spec.command, attempt.args, { cwd: spec.cwd, stdio: [spec.control ? "pipe" : input, output, errors], windowsHide: true, detached: process.platform !== "win32" });
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; if (child.pid) killTree(child.pid); }, Math.max(0, deadline - Date.now()));
     child.once("error", (error) => finish({ code: null, timedOut, error: error.message }));
     child.once("exit", (code) => finish({ code, timedOut }));
     if (child.pid) onChild(child.pid);
+    if (spec.control && child.stdin) unfeed = feedInput(child.stdin, readFileSync(path.join(dir, attempt.stdin), "utf8"), spec.control, path.join(dir, OUT_FILE), outFrom);
   });
 }
 
@@ -116,14 +201,18 @@ export async function runShim(dir: string): Promise<number> {
   let ended: Ended = { code: null, timedOut: false };
   try {
     for (const [index, attempt] of spec.attempts.slice(0, 2).entries()) {
+      // 첫 시도가 닫아 둔 줄 파일을 다시 연다.
+      if (index > 0 && spec.control && existsSync(closedControl(spec.control))) { try { renameSync(closedControl(spec.control), spec.control); } catch { /* 줄을 더 받지 못할 뿐이다 */ } }
       if (index > 0) appendFileSync(path.join(dir, OUT_FILE), `${retryMarker(attempt.sessionId)}\n`);
       ended = await runAttempt(dir, spec, attempt, deadline, (pid) => {
         try { writeFileSync(path.join(dir, PIDS_FILE), JSON.stringify({ shim: process.pid, child: pid })); } catch { /* 알려 주지 못해도 돈다 */ }
       });
-      const missing = !ended.timedOut && !ended.error && ended.code !== 0 && /resume_target_not_found|No conversation found with session ID/.test(tailText(path.join(dir, OUT_FILE)));
+      const missing = !ended.timedOut && !ended.error && ended.code !== 0 && SESSION_MISSING.test(`${tailText(path.join(dir, OUT_FILE))}\n${tailText(path.join(dir, ERR_FILE))}`);
       if (!(index === 0 && missing && spec.attempts.length > 1)) break;
     }
   } finally { clearInterval(timer); }
+  // 답 없이 끝난 차례도 줄 파일을 닫는다. 그 뒤에 더한 말이 사라지지 않고 「이미 끝났다」로 돌아가게 한다.
+  if (spec.control) { try { renameSync(spec.control, closedControl(spec.control)); } catch { /* 이미 닫혔다 */ } }
   leave(ended.error
     ? { reason: "spawn_failed", code: null, error: ended.error, endedAt: Date.now() }
     : { reason: ended.timedOut ? "timeout" : "exit", code: ended.code, endedAt: Date.now() });

@@ -1,6 +1,6 @@
-import type { BotAdapterStatus, BotDelivery, BotListResponse, BotProfile, BotTarget, ChatBot, ChatBotsResponse } from "@relay/core";
+import type { BotAdapterStatus, BotDelivery, BotListResponse, BotProfile, BotTarget, ChatAnswer, ChatBot, ChatBotsResponse } from "@relay/core";
 import { RelayError } from "../errors";
-import type { BotAdapter, BotChatReceipt, BotChatSendRequest, BotChatSyncRequest, BotChatUpdate, BotDeliveryReceipt, BotDeliveryRequest, BotOpenChat } from "./types";
+import type { BotAdapter, BotChatReceipt, BotChatSayRequest, BotChatSendRequest, BotChatSyncRequest, BotChatUpdate, BotDeliveryReceipt, BotDeliveryRequest, BotOpenChat } from "./types";
 
 const CACHE_TTL_MS = 10_000;
 
@@ -183,6 +183,19 @@ export class BotRegistry {
     const adapter = this.adapters.get(adapterId);
     if (!adapter?.chatStop) return { supported: false, stopped: false };
     try { return { supported: true, ...(await adapter.chatStop(request)) }; } catch { return { supported: true, stopped: false }; }
+  }
+
+  /** 답하는 중인 봇에게 말을 더한다. */
+  async chatSay(adapterId: string, request: BotChatSayRequest): Promise<{ ok: boolean; error?: string }> {
+    const adapter = this.adapters.get(adapterId);
+    if (!adapter?.chatSay) return { ok: false, error: "봇이 답하는 중입니다. 답이 끝난 뒤에 보내 주세요." };
+    try { return await adapter.chatSay(request); } catch { return { ok: false, error: "봇에게 말을 더하지 못했습니다. 답이 끝난 뒤에 보내 주세요." }; }
+  }
+
+  async chatAnswer(adapterId: string, request: BotChatSyncRequest, ask: string, answer: ChatAnswer): Promise<{ ok: boolean; error?: string }> {
+    const adapter = this.adapters.get(adapterId);
+    if (!adapter?.chatAnswer) return { ok: false, error: "이 봇은 화면에서 허락받지 않습니다." };
+    try { return await adapter.chatAnswer(request, ask, answer); } catch { return { ok: false, error: "봇에게 답을 전하지 못했습니다." }; }
   }
 
   chatRemoved(adapterId: string, request: BotChatSyncRequest): void {

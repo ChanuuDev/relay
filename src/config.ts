@@ -10,7 +10,9 @@ export interface OrcaBotConfig { enabled?: boolean; acceptRemote?: boolean; cli?
  * maxRuns: 한 번에 도는 차례 수, turnMinutes: 한 차례의 시간 제한, journalDays: 끝난 차례의 일지를 두는 날 수,
  * acceptRemote: 다른 기기에서 온 전달을 받을지(기본 받지 않는다).
  */
-export interface NativeBotConfig { enabled?: boolean; acceptRemote?: boolean; claudeCli?: string | null; maxRuns?: number; turnMinutes?: number; deliveryMinutes?: number; journalDays?: number }
+export interface NativeBotConfig { enabled?: boolean; acceptRemote?: boolean; claudeCli?: string | null; codexCli?: string | null; antigravityCli?: string | null; grokCli?: string | null; maxRuns?: number; turnMinutes?: number; deliveryMinutes?: number; journalDays?: number }
+/** 에이전트 CLI마다 실행 파일의 경로를 적는 자리. 비우면 PATH와 기본 설치 자리에서 찾는다. */
+const NATIVE_CLI_KEYS = ["claudeCli", "codexCli", "antigravityCli", "grokCli"] as const;
 export interface BotsConfig { orca?: OrcaBotConfig; native?: NativeBotConfig }
 /** shareFiles: 브라우저 모드 화면에서 이 PC의 파일을 보게 할지(기본 켜짐, false면 끔). src/remote/agent.ts */
 export interface RemoteConfig { url: string; token: string; deviceId?: string | null; deviceName?: string; shareFiles?: boolean }
@@ -101,12 +103,18 @@ export function loadConfig(dataDir?: string, port?: string): Config {
     if (rawBots.native !== undefined) {
       if (!rawBots.native || Array.isArray(rawBots.native) || typeof rawBots.native !== "object") throw new RelayError("INVALID_CONFIG", "bots.native는 객체여야 합니다.");
       const n = rawBots.native as Record<string, unknown>;
-      if (Object.keys(n).some(k => !["enabled", "acceptRemote", "claudeCli", "maxRuns", "turnMinutes", "deliveryMinutes", "journalDays"].includes(k))) {
+      if (Object.keys(n).some(k => !["enabled", "acceptRemote", ...NATIVE_CLI_KEYS, "maxRuns", "turnMinutes", "deliveryMinutes", "journalDays"].includes(k))) {
         throw new RelayError("INVALID_CONFIG", "bots.native에 허용하지 않는 키가 있습니다.");
       }
       if (n.enabled !== undefined && typeof n.enabled !== "boolean") throw new RelayError("INVALID_CONFIG", "bots.native.enabled는 boolean이어야 합니다.");
       if (n.acceptRemote !== undefined && typeof n.acceptRemote !== "boolean") throw new RelayError("INVALID_CONFIG", "bots.native.acceptRemote는 boolean이어야 합니다.");
-      if (n.claudeCli !== undefined && n.claudeCli !== null && (typeof n.claudeCli !== "string" || !n.claudeCli.trim())) throw new RelayError("INVALID_CONFIG", "bots.native.claudeCli는 문자열 또는 null이어야 합니다.");
+      const clis: Pick<NativeBotConfig, (typeof NATIVE_CLI_KEYS)[number]> = {};
+      for (const key of NATIVE_CLI_KEYS) {
+        const value = n[key];
+        if (value === undefined) continue;
+        if (value !== null && (typeof value !== "string" || !value.trim())) throw new RelayError("INVALID_CONFIG", `bots.native.${key}는 문자열 또는 null이어야 합니다.`);
+        clis[key] = value === null ? null : (value as string).trim();
+      }
       const maxRuns = n.maxRuns === undefined ? undefined : integer(n.maxRuns, "bots.native.maxRuns", 2, 1, 8);
       const turnMinutes = n.turnMinutes === undefined ? undefined : integer(n.turnMinutes, "bots.native.turnMinutes", 30, 1, 720);
       const deliveryMinutes = n.deliveryMinutes === undefined ? undefined : integer(n.deliveryMinutes, "bots.native.deliveryMinutes", 120, 1, 1440);
@@ -114,7 +122,7 @@ export function loadConfig(dataDir?: string, port?: string): Config {
       native = {
         ...(n.enabled !== undefined ? { enabled: n.enabled } : {}),
         ...(n.acceptRemote !== undefined ? { acceptRemote: n.acceptRemote } : {}),
-        ...(n.claudeCli !== undefined ? { claudeCli: n.claudeCli === null ? null : (n.claudeCli as string).trim() } : {}),
+        ...clis,
         ...(maxRuns !== undefined ? { maxRuns } : {}),
         ...(turnMinutes !== undefined ? { turnMinutes } : {}),
         ...(deliveryMinutes !== undefined ? { deliveryMinutes } : {}),

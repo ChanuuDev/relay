@@ -1,0 +1,44 @@
+import type { ChatAttachment, NativeBot, NativeBotEngine } from "@relay/core";
+import { antigravityEngine } from "./antigravity.engine";
+import { claudeEngine } from "./claude.engine";
+import { codexEngine } from "./codex.engine";
+import { grokEngine } from "./grok.engine";
+import type { EngineState } from "./progress";
+
+/** 봇에게 시킬 차례 하나. 엔진은 이것으로 CLI에 넘길 인자와 글을 만든다. */
+export type EngineTurn = {
+  bot: NativeBot;
+  /** 봇의 집 폴더(작업 폴더). */
+  home: string;
+  /** 채팅 제목. */
+  title: string;
+  text: string;
+  sessionId: string;
+  resume: boolean;
+  attachments: readonly ChatAttachment[];
+  /** 허락하지 않은 일을 하려 할 때 화면에 물어본다. 물을 수 있는 엔진(live)에서만 뜻이 있다. */
+  ask: boolean;
+  /** 실행기가 이 차례의 글과 설정을 적을 자리. */
+  files: { text: string; settings: string; mcp: string };
+};
+
+/** 실행기가 할 일: args로 띄우고, stdin을 표준 입력에 주고, settings·mcp를 파일로 적는다. */
+export type EngineCommand = { args: string[]; stdin: string; settings?: Record<string, unknown>; mcp?: string };
+
+/** 에이전트 CLI 하나를 봇으로 돌리는 법. */
+export type BotEngine = {
+  id: NativeBotEngine;
+  /** 줄 모양과 권한을 확인한 CLI 버전. */
+  testedVersion: string;
+  /** 도는 중에 말을 더하고 화면에서 허락받을 수 있다(표준 입력을 열어 둔다). */
+  live: boolean;
+  /** 세션 ID를 CLI가 정한다. 아니면 Relay가 정해 넘긴다. */
+  ownsSession: boolean;
+  /** CLI에 더 줄 환경 변수. */
+  env?: Record<string, string>;
+  command(turn: EngineTurn): EngineCommand;
+  /** 받은 줄 하나를 진행 상태에 반영한다. */
+  reduce(state: EngineState, line: string): void;
+};
+
+export const BOT_ENGINES: Record<NativeBotEngine, BotEngine> = { claude: claudeEngine, codex: codexEngine, antigravity: antigravityEngine, grok: grokEngine };

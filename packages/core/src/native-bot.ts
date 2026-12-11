@@ -15,10 +15,43 @@ export const NATIVE_BOT_LEVEL_HINTS: Record<NativeBotLevel, string> = {
   full: "묻지 않고 모든 도구를 씁니다. 이 PC에서 내가 할 수 있는 일을 모두 할 수 있습니다.",
 };
 
-export const NATIVE_BOT_ENGINES = ["claude"] as const;
+/** 봇을 돌리는 에이전트. 봇을 만들 때 고르고, 만든 뒤에는 바꾸지 않는다(채팅이 잇는 세션이 그 에이전트의 것이다). */
+export const NATIVE_BOT_ENGINES = ["claude", "codex", "antigravity", "grok"] as const;
 export type NativeBotEngine = (typeof NATIVE_BOT_ENGINES)[number];
-export const NATIVE_BOT_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export const NATIVE_BOT_ENGINE_LABELS: Record<NativeBotEngine, string> = { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity", grok: "Grok" };
+/** 조사를 붙인 이름(「…를 쓸 수 없습니다」). */
+export const NATIVE_BOT_ENGINE_OBJECTS: Record<NativeBotEngine, string> = { claude: "Claude Code를", codex: "Codex를", antigravity: "Antigravity를", grok: "Grok을" };
+/** 회사 식별자(아이콘과 세션 기록에 쓰는 것과 같다). */
+export const NATIVE_BOT_ENGINE_PROVIDERS = { claude: "anthropic", codex: "openai", antigravity: "google", grok: "xai" } as const satisfies Record<NativeBotEngine, string>;
+/** 그 에이전트가 할 수 있는 것. ask: 화면에서 허락받기 · rules: 허락한 명령 목록 · mcp: 봇마다 붙이는 MCP 서버. */
+export const NATIVE_BOT_ENGINE_FEATURES: Record<NativeBotEngine, { ask: boolean; rules: boolean; mcp: boolean }> = {
+  claude: { ask: true, rules: true, mcp: true },
+  codex: { ask: false, rules: false, mcp: false },
+  antigravity: { ask: false, rules: true, mcp: false },
+  grok: { ask: false, rules: true, mcp: false },
+};
+/** 그 에이전트를 그 수준으로 쓸 때 알아 둘 것. 없으면 덧붙일 말이 없다. */
+export function nativeBotEngineNote(engine: NativeBotEngine, level: NativeBotLevel): string | null {
+  if (level === "full") return null;
+  if (engine === "codex") return level === "read"
+    ? "Codex는 샌드박스 안에서 돕니다. 이 PC의 파일을 모두 읽을 수 있습니다. 인터넷이 막혀 있어, 원격 서버에 둔 Relay 메모·Task도 다루지 못합니다."
+    : "Codex는 샌드박스 안에서 돕니다. 허락한 폴더만 고치고 명령은 자유롭게 실행합니다. 인터넷이 막혀 있어, 원격 서버에 둔 Relay 메모·Task는 다루지 못합니다.";
+  if (engine === "grok") return "Grok은 이 PC의 파일을 모두 읽을 수 있습니다. 허락하지 않은 일을 하려 하면 답이 거기서 멈추고, 무엇이 막혔는지 알려 줍니다.";
+  if (engine === "antigravity") return "Antigravity는 허락하지 않은 일을 하려 하면 답이 거기서 멈추고, 무엇이 막혔는지 알려 줍니다.";
+  return null;
+}
+
+/** 추론 강도. 모델마다 받는 값이 달라, 화면은 그 모델이 받는 것만 보인다. */
+export const NATIVE_BOT_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
 export type NativeBotEffort = (typeof NATIVE_BOT_EFFORTS)[number];
+
+/** 에이전트가 쓸 수 있는 모델 하나. efforts가 비면 추론 강도를 고를 수 없다. */
+export type NativeBotModel = { id: string; label: string; efforts: NativeBotEffort[] };
+/** 에이전트 하나의 모델. base는 모델을 고르지 않았을 때(에이전트의 기본값)의 이름과 추론 강도다. */
+export type NativeBotModels = { engine: NativeBotEngine; models: NativeBotModel[]; base: { label?: string; efforts: NativeBotEffort[] }; error?: string };
+export type NativeBotModelsResponse = { schemaVersion: 1; engines: NativeBotModels[] };
+/** 에이전트 CLI 하나의 상태. ok가 아니면 reason에 까닭이 있다. */
+export type NativeBotEngineStatus = { engine: NativeBotEngine; ok: boolean; version?: string; reason?: string; testedVersion?: string };
 
 export const MAX_NATIVE_BOT_NAME = 60;
 export const MAX_NATIVE_BOT_DESCRIPTION = 300;
@@ -28,7 +61,7 @@ export const MAX_NATIVE_BOT_TOOLS = 40;
 export const MAX_NATIVE_BOT_TOOL = 200;
 export const MAX_NATIVE_BOT_SOUL = 50_000;
 export const MAX_NATIVE_BOT_MEMORY = 200_000;
-export const MAX_NATIVE_BOT_BUDGET = 1_000;
+export const MAX_NATIVE_BOT_MCP = 20_000;
 
 export type NativeBot = {
   id: string;
@@ -43,8 +76,10 @@ export type NativeBot = {
   projectPaths: string[];
   /** 더 허락한 도구 규칙(`Bash(git status *)` 꼴). 작업 수준에서만 쓴다. */
   allowedTools: string[];
-  /** 한 차례에 쓸 수 있는 추정 비용(USD). 비면 묶지 않는다. */
-  budgetUsd: number | null;
+  /** 봇이 쓸 MCP 서버(`{"mcpServers": {…}}` JSON). 비면 없다. Claude Code 봇만 쓴다. */
+  mcp: string;
+  /** 허락하지 않은 일을 하려 할 때 채팅 화면에서 물어본다. 꺼져 있으면 묻지 않고 거부한다. */
+  ask: boolean;
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
@@ -60,9 +95,9 @@ export type NativeBotRate = { status?: string; resetsAt?: number; fiveHour?: Nat
 export type NativeBotListResponse = {
   schemaVersion: 1;
   items: NativeBotView[];
-  /** 에이전트 CLI의 상태. ok가 아니면 reason에 까닭이 있다. */
-  cli: { ok: boolean; version?: string; reason?: string; testedVersion?: string };
-  /** 마지막 실행이 알려 준 구독 한도와 로그인 종류(apiKeySource가 none이 아니면 API 요금으로 나간다). */
+  /** 에이전트 CLI들의 상태. */
+  engines: NativeBotEngineStatus[];
+  /** Claude Code의 마지막 실행이 알려 준 구독 한도와 로그인 종류(apiKeySource가 none이 아니면 API 요금으로 나간다). */
   rate: NativeBotRate | null;
   apiKeySource: string | null;
 };
@@ -72,13 +107,13 @@ export type NativeBotMemoryFile = { name: string; size: number; updatedAt: numbe
 export type NativeBotMemoryResponse = { schemaVersion: 1; files: NativeBotMemoryFile[] };
 
 export type NativeBotInput = {
-  name: string; description: string; model: string | null; effort: NativeBotEffort | null; level: NativeBotLevel;
-  projectPaths: string[]; allowedTools: string[]; budgetUsd: number | null; enabled: boolean;
+  name: string; description: string; engine: NativeBotEngine; model: string | null; effort: NativeBotEffort | null; level: NativeBotLevel;
+  projectPaths: string[]; allowedTools: string[]; mcp: string; ask: boolean; enabled: boolean;
 };
 
 const CONTROL = /[\x00-\x1f\x7f]/;
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-const KEYS = ["name", "description", "model", "effort", "level", "projectPaths", "allowedTools", "budgetUsd", "enabled"] as const;
+const KEYS = ["name", "description", "engine", "model", "effort", "level", "projectPaths", "allowedTools", "mcp", "ask", "enabled"] as const;
 
 function text(value: unknown, field: string, max: number, required: boolean): string {
   if (value === undefined || value === null) { if (required) invalid(`${field}: 필요한 값입니다.`); return ""; }
@@ -110,6 +145,44 @@ function projectPath(value: unknown, field: string): string {
   return folder.replace(/[\\/]+$/, "") || folder;
 }
 
+/** MCP 서버 이름은 도구 이름(`mcp__<서버>__<도구>`)에 들어간다. */
+const MCP_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]|_(?!_)){0,39}$/;
+
+/** 봇이 쓸 MCP 설정 글을 검사하고 가지런히 한다. 서버가 없으면 빈 글이다. */
+function mcpText(value: unknown): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string" || value.length > MAX_NATIVE_BOT_MCP) invalid(`mcp: ${MAX_NATIVE_BOT_MCP.toLocaleString("en-US")}자 이내의 JSON이어야 합니다.`);
+  if (!(value as string).trim()) return "";
+  let parsed: unknown;
+  try { parsed = JSON.parse(value as string); } catch { invalid("mcp: JSON을 읽을 수 없습니다. 쉼표와 따옴표를 확인해 주세요."); }
+  if (!isRecord(parsed)) invalid("mcp: { \"mcpServers\": { … } } 꼴이어야 합니다.");
+  for (const key of Object.keys(parsed)) if (key !== "mcpServers") invalid(`mcp: 모르는 항목입니다: ${clipKey(key)}. 서버는 mcpServers 안에 적습니다.`);
+  const servers = parsed.mcpServers ?? {};
+  if (!isRecord(servers)) invalid("mcp: mcpServers는 이름과 설정의 묶음이어야 합니다.");
+  for (const [name, server] of Object.entries(servers)) {
+    if (!MCP_NAME.test(name)) invalid(`mcp: 서버 이름은 영문·숫자·-·_로 40자까지 적습니다(__는 쓸 수 없습니다): ${clipKey(name)}`);
+    if (!isRecord(server)) invalid(`mcp.${name}: 설정은 객체여야 합니다.`);
+    const local = typeof server.command === "string" && server.command.trim() !== "";
+    const remote = typeof server.url === "string" && /^https?:\/\//.test(server.url);
+    if (local === remote) invalid(`mcp.${name}: 실행할 command나 http로 시작하는 url 가운데 하나를 적습니다.`);
+    if (remote && server.type !== "http" && server.type !== "sse") invalid(`mcp.${name}: url을 쓰는 서버는 type에 http나 sse를 적습니다.`);
+    if (server.args !== undefined && (!Array.isArray(server.args) || server.args.some((item) => typeof item !== "string"))) invalid(`mcp.${name}.args: 글의 목록이어야 합니다.`);
+    for (const field of ["env", "headers"] as const) {
+      const entries = server[field];
+      if (entries !== undefined && (!isRecord(entries) || Object.values(entries).some((item) => typeof item !== "string"))) invalid(`mcp.${name}.${field}: 이름과 글의 묶음이어야 합니다.`);
+    }
+  }
+  return Object.keys(servers).length ? JSON.stringify({ mcpServers: servers }, null, 2) : "";
+}
+
+const clipKey = (key: string) => (key.length > 40 ? `${key.slice(0, 40)}…` : key);
+
+/** MCP 설정에 든 서버 이름. */
+export function nativeBotMcpServers(mcp: string): string[] {
+  if (!mcp) return [];
+  try { return Object.keys((JSON.parse(mcp) as { mcpServers?: Record<string, unknown> }).mcpServers ?? {}); } catch { return []; }
+}
+
 /**
  * 봇 만들기·고치기의 본문. partial이면 준 항목만 돌려준다(고치기).
  * 모델 이름은 명령 인자로 가므로 글자·숫자·`.`·`-`·`_`·`:`·`[`·`]`만 받는다.
@@ -121,6 +194,12 @@ export function parseNativeBotInput(value: unknown, partial = false): Partial<Na
   const result: Partial<NativeBotInput> = {};
   if (!partial || has("name")) result.name = text(value.name, "name", MAX_NATIVE_BOT_NAME, true);
   if (!partial || has("description")) result.description = text(value.description, "description", MAX_NATIVE_BOT_DESCRIPTION, false);
+  if (has("engine") && partial) invalid("engine: 에이전트는 봇을 만들 때만 고릅니다.");
+  if (!partial) {
+    const engine = value.engine ?? "claude";
+    if (!(NATIVE_BOT_ENGINES as readonly unknown[]).includes(engine)) invalid(`engine: ${NATIVE_BOT_ENGINES.join("·")} 가운데 하나여야 합니다.`);
+    result.engine = engine as NativeBotEngine;
+  }
   if (!partial || has("model")) {
     const model = text(value.model, "model", MAX_NATIVE_BOT_MODEL, false);
     if (model && !/^[A-Za-z0-9][A-Za-z0-9._:\[\]-]*$/.test(model)) invalid("model: 모델 이름 형식이 아닙니다.");
@@ -138,10 +217,10 @@ export function parseNativeBotInput(value: unknown, partial = false): Partial<Na
   }
   if (!partial || has("projectPaths")) result.projectPaths = list(value.projectPaths, "projectPaths", MAX_NATIVE_BOT_PATHS, projectPath);
   if (!partial || has("allowedTools")) result.allowedTools = list(value.allowedTools, "allowedTools", MAX_NATIVE_BOT_TOOLS, toolRule);
-  if (!partial || has("budgetUsd")) {
-    const budget = value.budgetUsd === undefined || value.budgetUsd === null || value.budgetUsd === "" ? null : value.budgetUsd;
-    if (budget !== null && (typeof budget !== "number" || !Number.isFinite(budget) || budget <= 0 || budget > MAX_NATIVE_BOT_BUDGET)) invalid(`budgetUsd: 0보다 크고 ${MAX_NATIVE_BOT_BUDGET} 이하인 수여야 합니다.`);
-    result.budgetUsd = budget as number | null;
+  if (!partial || has("mcp")) result.mcp = mcpText(value.mcp);
+  if (!partial || has("ask")) {
+    if (value.ask !== undefined && typeof value.ask !== "boolean") invalid("ask: boolean이어야 합니다.");
+    result.ask = value.ask === true;
   }
   if (!partial || has("enabled")) {
     if (value.enabled !== undefined && typeof value.enabled !== "boolean") invalid("enabled: boolean이어야 합니다.");

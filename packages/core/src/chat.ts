@@ -65,11 +65,21 @@ export type ChatActivity = {
   queued?: boolean;
   /** 줄 서 있는 까닭 한 줄(앞의 일, 같은 폴더를 고치는 다른 봇, 찬 자리). */
   waiting?: string;
+  /** 도는 중에 말을 더할 수 있다(Relay 봇). */
+  open?: boolean;
+  /** 화면에서 허락을 기다리는 도구 호출(「화면에서 허락받기」를 켠 봇). */
+  asks?: ChatAsk[];
   /** 권한이 없어 거부된 도구 호출. rule은 봇 설정에 더하면 다음부터 허락되는 규칙이다(만들 수 있을 때만). */
   denials?: ChatDenial[];
   /** 끝난 차례의 수치. costUsd는 CLI가 어림한 값이다. */
   stats?: ChatRunStats;
 };
+
+/** 허락을 기다리는 도구 호출 하나. detail은 실행하려는 명령이나 고치려는 파일이고, rule은 「늘 허락」할 때 봇 설정에 더할 규칙이다. */
+export type ChatAsk = { id: string; tool: string; detail?: string; reason?: string; rule?: string; at: number };
+export const CHAT_ANSWERS = ["allow", "always", "deny"] as const;
+export type ChatAnswer = (typeof CHAT_ANSWERS)[number];
+export type ChatAnswerInput = { ask: string; answer: ChatAnswer };
 
 export type ChatDenial = { tool: string; detail?: string; rule?: string };
 export type ChatRunStats = { turns?: number; costUsd?: number; durationMs?: number; model?: string };
@@ -99,6 +109,8 @@ export type ChatThread = {
   createdAt: number;
   updatedAt: number;
   lastMessageAt: number;
+  /** 봇이 화면에서 허락받기를 기다리고 있다. */
+  asking?: boolean;
 };
 
 export type ChatMessage = {
@@ -247,6 +259,14 @@ export function parseChatRename(value: unknown): { title: string } {
   if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
   only(value, ["title"], "요청");
   return { title: line(value.title, "title", MAX_CHAT_TITLE) };
+}
+
+export function parseChatAnswer(value: unknown): ChatAnswerInput {
+  if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
+  only(value, ["ask", "answer"], "요청");
+  const ask = line(value.ask, "ask", 200);
+  if (!(CHAT_ANSWERS as readonly unknown[]).includes(value.answer)) invalid(`answer: ${CHAT_ANSWERS.join("·")} 가운데 하나여야 합니다.`);
+  return { ask, answer: value.answer as ChatAnswer };
 }
 
 export type ChatUploadInput = { name: string; type: string; data: string };

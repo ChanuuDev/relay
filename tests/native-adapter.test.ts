@@ -5,10 +5,10 @@ import { CHAT_FIRST_NOTE, compileBlueprint, createDefaultGraph, type Blueprint, 
 import { BlueprintStore } from "../src/blueprint/blueprint.store";
 import { loadConfig } from "../src/config";
 import { NativeBotAdapter, nativeTargetId, type NativeBotAdapterOptions } from "../src/bots/native.adapter";
-import { botInstructions } from "../src/bots/native/home";
-import { BotRunner, type BotRunnerOptions } from "../src/bots/native/runner";
+import { botInstructions, isBotHome } from "../src/bots/native/home";
+import { BotRunner, controlFile, type BotRunnerOptions } from "../src/bots/native/runner";
 import { killTree, readPids, type RunSpec } from "../src/bots/native/shim";
-import { NativeBotStore } from "../src/bots/native/store";
+import { NativeBotStore, type BotRun } from "../src/bots/native/store";
 import { BotRegistry } from "../src/bots/registry";
 import { ChatService } from "../src/chat/chat.service";
 import { ChatStore } from "../src/chat/chat.store";
@@ -18,6 +18,8 @@ import { cleanup, fixture, root, temporary } from "./helpers";
 // 진짜 실행기·지킴이·어댑터·채팅 서비스를 잇고, 에이전트 CLI만 가짜(줄을 천천히 쓰는 스크립트)로 바꾼다.
 const SHIM = [process.execPath, path.join(root, "src/index.ts"), "bot-run"];
 const AGENT = path.join(root, "tests/fixtures/native-bot/fake-agent.ts");
+/** Codex·Grok·Antigravity의 줄 모양을 흉내 낸다. */
+const ENGINES = path.join(root, "tests/fixtures/native-bot/fake-engines.ts");
 
 let f: ReturnType<typeof fixture>;
 let store: NativeBotStore;
@@ -34,15 +36,14 @@ function build(runnerOptions: Partial<BotRunnerOptions> = {}, adapterOptions: Pa
   chats = new ChatStore(f.db);
   adapter = new NativeBotAdapter({
     store, runner, botsDirectory, chats,
-    resolveCli: () => ({ path: "claude-for-test" }), readVersion: async () => "2.1.341",
-    launcher: (_executable, args) => ({ command: process.execPath, args: [AGENT, ...args] }),
+    resolveCli: () => ({ path: process.execPath, prefix: [AGENT] }), readVersion: async () => "2.1.341",
     ...adapterOptions,
   });
   chat = new ChatService(chats, new BotRegistry([adapter]), path.join(f.dir, "chat-uploads"));
 }
 
 const newBot = (extra: Partial<NativeBot> = {}) => store.create({
-  name: "조수", description: "코드를 읽는다", model: null, effort: null, level: "work", projectPaths: [], allowedTools: [], budgetUsd: null, enabled: true, ...extra,
+  name: "조수", description: "코드를 읽는다", engine: "claude", model: null, effort: null, level: "work", projectPaths: [], allowedTools: [], mcp: "", ask: false, enabled: true, ...extra,
 });
 
 async function until<T>(read: () => T | null | undefined | false, timeoutMs = 15_000): Promise<T> {
@@ -63,6 +64,8 @@ const start = async (text: string, attachments: ChatDetailResponse["messages"][n
   return detail;
 };
 const runOf = (threadId: string) => store.latestForThread(threadId)!;
+/** 봇에게 보낸 글: 표준 입력으로 준 사용자 말 한 줄(JSON)의 글. */
+const saidIn = (run: BotRun, file = "in.txt") => (JSON.parse(readFileSync(path.join(runner.dir(run), file), "utf8")) as { message: { content: Array<{ text: string }> } }).message.content[0]!.text;
 const specOf = (threadId: string) => JSON.parse(readFileSync(path.join(runner.dir(runOf(threadId)), "run.json"), "utf8")) as RunSpec;
 
 beforeEach(() => {
@@ -140,7 +143,7 @@ describe("Relay 봇 어댑터", () => {
     expect(spec.cwd).toBe(home);
     expect(spec.attempts).toHaveLength(1);
     const args = spec.attempts[0]!.args;
-    expect(args.slice(0, 7)).toEqual([AGENT, "-p", "--output-format", "stream-json", "--verbose", "--session-id", run.sessionId]);
+    expect(args.slice(0, 9)).toEqual([AGENT, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--session-id", run.sessionId]);
     expect(args[args.indexOf("--name") + 1]).toBe("조수 · 배포 절차를 정리해 줘");
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
     const settingsFile = args[args.indexOf("--settings") + 1]!;
@@ -155,7 +158,7 @@ describe("Relay 봇 어댑터", () => {
     const id = (await start("첫 말")).thread.id;
     await rested(id);
     const first = runOf(id);
-    chat.send(id, { text: "둘째 말", attachments: [] });
+    await chat.send(id, { text: "둘째 말", attachments: [] });
     await chat.settled();
     await rested(id);
     const second = runOf(id);
@@ -163,11 +166,11 @@ describe("Relay 봇 어댑터", () => {
     expect(second).toMatchObject({ sessionId: first.sessionId, resume: true, state: "done" });
     const spec = specOf(id);
     expect(spec.attempts).toHaveLength(2);
-    expect(spec.attempts[0]!.args.slice(5, 8)).toEqual(["--resume", first.sessionId, "--allow-account-switch"]);
-    expect(spec.attempts[1]!.args.slice(5, 7)).toEqual(["--session-id", spec.attempts[1]!.sessionId]);
+    expect(spec.attempts[0]!.args.slice(7, 10)).toEqual(["--resume", first.sessionId, "--allow-account-switch"]);
+    expect(spec.attempts[1]!.args.slice(7, 9)).toEqual(["--session-id", spec.attempts[1]!.sessionId]);
     expect(spec.attempts[1]!.sessionId).not.toBe(first.sessionId);
-    expect(readFileSync(path.join(runner.dir(second), "in.txt"), "utf8")).toBe("둘째 말");
-    const fresh = readFileSync(path.join(runner.dir(second), "in-2.txt"), "utf8");
+    expect(saidIn(second)).toBe("둘째 말");
+    const fresh = saidIn(second, "in-2.txt");
     expect(fresh).toContain("이 채팅을 이어 갈 세션을 찾지 못해 새로 시작합니다");
     expect(fresh).toContain("[사용자]");
     expect(fresh).toContain("[조수]\n받은 말:");
@@ -180,7 +183,7 @@ describe("Relay 봇 어댑터", () => {
     await rested(id);
     const first = runOf(id);
     env.FAKE_AGENT_SCENARIO = "missing";
-    chat.send(id, { text: "이어서", attachments: [] });
+    await chat.send(id, { text: "이어서", attachments: [] });
     await chat.settled();
     const thread = await rested(id);
     const second = runOf(id);
@@ -195,13 +198,15 @@ describe("Relay 봇 어댑터", () => {
     const id = (await start("오래 걸리는 일")).thread.id;
     await until(() => runOf(id).activity?.tools === 1);
     const pids = await until(() => { const found = readPids(runner.dir(runOf(id))); return found.child ? found : null; });
-    // 답하는 중에는 이어 말할 수 없다.
-    expect(() => chat.send(id, { text: "끼어들기", attachments: [] })).toThrow("봇이 답하는 중입니다");
+    // 답하는 중에는 말을 더할 수 있다. 기다리는 답은 늘 맨 끝이다. 새로 읽기를 허락해야 하는 첨부는 붙일 수 없다.
+    const added = await chat.send(id, { text: "끼어들기", attachments: [] });
+    expect(added.messages.map((message) => [message.role, message.state])).toEqual([["user", "done"], ["user", "done"], ["assistant", "working"]]);
+    await expect(chat.send(id, { text: "", attachments: [{ kind: "file", name: "a", path: "C:/a.txt" }] })).rejects.toThrow("답이 끝난 뒤에");
 
     const stopped = await chat.stop(id);
     expect(stopped.thread.state).toBe("idle");
-    expect(stopped.messages[1]).toMatchObject({ state: "failed", error: "답을 멈췄습니다. 다시 보내면 같은 대화에서 이어집니다." });
-    expect(stopped.messages[1]!.activity!.steps!.at(-1)).toMatchObject({ kind: "tool", name: "Read", state: "failed" });
+    expect(stopped.messages[2]).toMatchObject({ state: "failed", error: "답을 멈췄습니다. 다시 보내면 같은 대화에서 이어집니다." });
+    expect(stopped.messages[2]!.activity!.steps!.at(-1)).toMatchObject({ kind: "tool", name: "Read", state: "failed" });
     expect(runOf(id).state).toBe("stopped");
     await until(() => { try { process.kill(pids.child!, 0); return false; } catch { return true; } });
 
@@ -210,7 +215,130 @@ describe("Relay 봇 어댑터", () => {
     await chat.settled();
     await rested(id);
     expect(runOf(id)).toMatchObject({ resume: true, sessionId: stopped.thread.externalRef!.sessionId as string, state: "done" });
-    expect(chats.messages(id)[1]).toMatchObject({ state: "done", error: null });
+    // 다시 보낼 때는 처음 말과 더한 말을 함께 보낸다.
+    expect(saidIn(runOf(id))).toContain("오래 걸리는 일\n\n끼어들기");
+    expect(chats.messages(id)[2]).toMatchObject({ state: "done", error: null });
+  }, 40_000);
+
+  test("답하는 중에 더한 말을 봇이 받아 답에 반영하고, 답이 끝난 뒤에 보낸 말은 다음 차례가 된다", async () => {
+    env.FAKE_AGENT_SCENARIO = "more";
+    const id = (await start("첫 말")).thread.id;
+    await until(() => runOf(id).activity?.tools === 1);
+    expect((await chat.detail(id, true)).messages.at(-1)!.activity).toMatchObject({ open: true });
+    await chat.send(id, { text: "둘째 말", attachments: [] });
+    await rested(id);
+    const messages = chats.messages(id);
+    expect(messages.map((message) => message.text)).toEqual(["첫 말", "둘째 말", expect.stringMatching(/^받은 말: [\s\S]*첫 말 \+ 둘째 말$/)]);
+    expect(existsSync(controlFile(botsDirectory, runOf(id).id))).toBe(false);
+    expect(await adapter.chatSay({ threadId: id, targetName: "조수", externalRef: chats.thread(id)!.externalRef, text: "늦은 말", attachments: [] })).toMatchObject({ ok: false });
+  }, 40_000);
+
+  test("화면에서 허락받기: 물으면 채팅에 보이고, 허락한 대로·거절한 대로 돌며, 늘 허락하면 봇 설정에 들어간다", async () => {
+    store.update(bot.id, { ask: true });
+    env.FAKE_AGENT_SCENARIO = "ask";
+    const asked = async (text: string) => {
+      const id = (await start(text)).thread.id;
+      await until(() => runOf(id).activity?.asks?.length);
+      const detail = await chat.detail(id, true);
+      return { id, ask: detail.messages.at(-1)!.activity!.asks![0]! };
+    };
+    const first = await asked("올려 줘");
+    expect(first.ask).toMatchObject({ id: "req_1", tool: "Bash", detail: "git push origin main", reason: "원격에 올리기", rule: "Bash(git push *)" });
+    expect((await chat.list()).items.find((item) => item.id === first.id)!.asking).toBe(true);
+    await expect(chat.answer(first.id, { ask: "없는 물음", answer: "allow" })).rejects.toThrow("이미 끝났거나");
+    const after = await chat.answer(first.id, { ask: "req_1", answer: "always" });
+    expect(after.messages.at(-1)!.activity?.asks).toBeUndefined();
+    await expect(chat.answer(first.id, { ask: "req_1", answer: "deny" })).rejects.toThrow("이미 끝났거나");
+    await rested(first.id);
+    expect(chats.messages(first.id).at(-1)!.activity).toMatchObject({ tools: 2 });
+    expect(chats.messages(first.id).at(-1)!.activity!.steps!.at(-1)).toMatchObject({ name: "Bash", state: "done" });
+    expect(store.bot(bot.id)!.allowedTools).toEqual(["Bash(git push *)"]);
+    expect(specOf(first.id).attempts[0]!.args).toEqual(expect.arrayContaining(["--permission-prompt-tool", "stdio"]));
+
+    const second = await asked("또 올려 줘");
+    await chat.answer(second.id, { ask: "req_1", answer: "deny" });
+    await rested(second.id);
+    expect(chats.messages(second.id).at(-1)!.activity!.denials).toEqual([{ tool: "Bash", detail: "git push origin main", rule: "Bash(git push *)" }]);
+  }, 60_000);
+
+  test("답이 없으면 거절하고, 서버가 다시 떠도 물음은 남고 답한 물음은 다시 묻지 않는다", async () => {
+    store.update(bot.id, { ask: true });
+    env.FAKE_AGENT_SCENARIO = "ask";
+    const id = (await start("올려 줘")).thread.id;
+    await until(() => runOf(id).activity?.asks?.length);
+    chat.close(); runner.close();
+    build({ askMs: 400 });
+    runner.start();
+    await until(() => store.run(runOf(id).id)!.state === "done");
+    expect(runOf(id).activity!.denials).toHaveLength(1);
+  }, 40_000);
+
+  test("Codex·Grok·Antigravity 봇도 답하고 같은 세션을 잇는다. 세션이 없으면 새 세션으로 답한다", async () => {
+    await chat.settled(); chat.close(); runner.close();
+    build({}, { resolveCli: () => ({ path: process.execPath, prefix: [ENGINES] }), readVersion: async () => "9.8.7" });
+    for (const [engine, said, mark] of [["codex", "코덱스가 받은 말:", "resume"], ["grok", "그록이 받은 말:", "-r"], ["antigravity", "안티그래비티가 받은 말:", "--conversation"]] as const) {
+      env.FAKE_AGENT_SCENARIO = "ok";
+      const owned = newBot({ name: engine, engine, ask: true });
+      const talk = { target: { adapterId: "native", targetId: nativeTargetId(owned.id) }, text: "첫 말", attachments: [] };
+      const id = (await chat.start(talk)).thread.id;
+      await chat.settled();
+      expect((await rested(id)).state).toBe("idle");
+      const first = runOf(id);
+      const home = path.join(botsDirectory, owned.id);
+      expect(chats.messages(id)[1]!.text).toStartWith(said);
+      expect(chats.messages(id)[1]!.text).toEndWith("첫 말");
+      // 세션 ID를 CLI가 정하는 봇은 그 값을 적어 두었다가 잇는다.
+      if (engine !== "grok") expect(first.sessionId).toMatch(/-4000-8000-000000000001$/);
+      expect(chats.thread(id)!.externalRef).toEqual({ engine, sessionId: first.sessionId, runId: first.id });
+      expect(readFileSync(path.join(home, "AGENTS.md"), "utf8")).toContain("성격과 규칙 (SOUL.md)");
+      expect(isBotHome(home)).toBe(true);
+      // 도는 중에 말을 더할 수 없는 봇이라 표준 입력을 열어 두지 않는다.
+      expect(specOf(id).control).toBeUndefined();
+
+      await chat.send(id, { text: "둘째 말", attachments: [] });
+      await chat.settled();
+      expect((await rested(id)).state).toBe("idle");
+      expect(runOf(id)).toMatchObject({ sessionId: first.sessionId, resume: true, state: "done" });
+      expect(specOf(id).attempts[0]!.args).toEqual(expect.arrayContaining([mark, first.sessionId]));
+
+      env.FAKE_AGENT_SCENARIO = "missing";
+      env.FAKE_AGENT_SESSION = "0c0de000-0000-4000-8000-000000000002";
+      await chat.send(id, { text: "셋째 말", attachments: [] });
+      await chat.settled();
+      expect((await rested(id)).state).toBe("idle");
+      const answer = chats.messages(id).at(-1)!;
+      expect(answer).toMatchObject({ state: "done" });
+      expect(answer.text).toContain("이 채팅을 이어 갈 세션을 찾지 못해 새로 시작합니다");
+      expect(answer.text).toEndWith("셋째 말");
+      expect(chats.thread(id)!.externalRef!.sessionId).toBe(runOf(id).sessionId);
+      if (engine === "codex") expect(runOf(id).sessionId).toBe("0c0de000-0000-4000-8000-000000000002");
+      expect(await adapter.chatSay({ threadId: id, targetName: engine, externalRef: chats.thread(id)!.externalRef, text: "더", attachments: [] })).toMatchObject({ ok: false });
+    }
+    const listed = await new BotRegistry([adapter]).chatBots();
+    expect(listed.items.map((item) => item.agent).sort()).toEqual(["Antigravity", "Claude Code", "Codex", "Grok"]);
+  }, 120_000);
+
+  test("허락하지 않은 일로 답이 멈추면 무엇이 막혔는지 채팅에 남고, 허락할 규칙을 권한다", async () => {
+    await chat.settled(); chat.close(); runner.close();
+    build({}, { resolveCli: () => ({ path: process.execPath, prefix: [ENGINES] }) });
+    env.FAKE_AGENT_SCENARIO = "denied";
+    for (const engine of ["grok", "antigravity"] as const) {
+      const owned = newBot({ name: engine, engine });
+      const id = (await chat.start({ target: { adapterId: "native", targetId: nativeTargetId(owned.id) }, text: "상태 봐 줘", attachments: [] })).thread.id;
+      await chat.settled();
+      const thread = await rested(id);
+      expect(thread.state).toBe("failed");
+      expect(thread.error).toContain("git status");
+      expect(chats.messages(id).at(-1)!.activity!.denials).toEqual([{ tool: "Bash", detail: "git status", rule: expect.stringContaining("git status") }]);
+    }
+  }, 60_000);
+
+  test("예약과 「허락받기」를 끈 봇은 묻지 않고 거부한다", async () => {
+    env.FAKE_AGENT_SCENARIO = "ask";
+    const id = (await start("올려 줘")).thread.id;
+    await rested(id);
+    expect(specOf(id).attempts[0]!.args).not.toContain("--permission-prompt-tool");
+    expect(chats.messages(id).at(-1)!.activity!.denials).toHaveLength(1);
   }, 40_000);
 
   test("자리가 없으면 차례를 기다린다고 알리고, 앞의 차례가 끝나면 이어서 답한다", async () => {
@@ -247,7 +375,7 @@ describe("Relay 봇 어댑터", () => {
     const id = (await start("첫 말")).thread.id;
     await rested(id);
     store.update(bot.id, { enabled: false });
-    chat.send(id, { text: "꺼진 뒤", attachments: [] });
+    await chat.send(id, { text: "꺼진 뒤", attachments: [] });
     await chat.settled();
     expect(chats.thread(id)).toMatchObject({ state: "failed", error: "꺼 둔 봇입니다. 봇 설정에서 켠 뒤 다시 보내 주세요." });
     store.remove(bot.id);
@@ -311,7 +439,7 @@ describe("블루프린트 전달", () => {
     expect(await registry.openChat(sent)).toEqual({ ok: true, threadId: id });
 
     // 봇이 받은 글: 지시문과 추가 지시, Relay로 회신하는 길. Orca 이야기는 나오지 않는다.
-    const said = readFileSync(path.join(runner.dir(run), "in.txt"), "utf8");
+    const said = saidIn(run);
     expect(said.startsWith("(Relay 블루프린트 전달입니다.")).toBe(true);
     expect(said).toContain("배포 절차를 정리한다");
     expect(said).toContain("## 추가 지시\n짧게");
@@ -351,7 +479,7 @@ describe("블루프린트 전달", () => {
     expect(threadOf(replied)).toBe(id);
     const second = runOf(id);
     expect(second).toMatchObject({ kind: "delivery", deliveryId: sent.id, sessionId: first.sessionId, resume: true });
-    expect(readFileSync(path.join(runner.dir(second), "in.txt"), "utf8")).toContain("시험 서버에\n\n(결과는 `relay inbox reply");
+    expect(saidIn(second)).toContain("시험 서버에\n\n(결과는 `relay inbox reply");
     expect(chats.messages(id).at(-2)).toMatchObject({ role: "user", text: "시험 서버에" });
     // 봇이 직접 회신했으면 마지막 답을 또 적지 않는다.
     deliveries.createInboxMessage({ deliveryId: sent.id, body: "# 다 했습니다", state: "finished" });
@@ -383,7 +511,7 @@ describe("블루프린트 전달", () => {
     const again = runOf(id);
     expect(again).toMatchObject({ kind: "chat", deliveryId: crashed.id, limitMs: 120 * 60_000 });
     // 전달로 시작한 채팅에는 「relay inbox reply로 회신하지 않습니다」는 채팅의 첫 안내를 붙이지 않는다.
-    expect(readFileSync(path.join(runner.dir(again), "in.txt"), "utf8")).not.toContain(CHAT_FIRST_NOTE);
+    expect(saidIn(again)).not.toContain(CHAT_FIRST_NOTE);
     await rested(id);
     const done = (await check(crashed.id))!;
     expect(done).toMatchObject({ state: "finished", error: null });
@@ -406,8 +534,8 @@ describe("블루프린트 전달", () => {
 
   test("CLI처럼 띄우지 않는 실행기는 줄에만 넣고, 서버의 실행기가 이어서 띄운다", async () => {
     const queueing = new BotRunner({ store, botsDirectory, launch: false, env });
-    const cli = new NativeBotAdapter({ store, runner: queueing, botsDirectory, chats, resolveCli: () => ({ path: "claude-for-test" }), readVersion: async () => "2.1.341",
-      launcher: (_executable, args) => ({ command: process.execPath, args: [AGENT, ...args] }) });
+    const cli = new NativeBotAdapter({ store, runner: queueing, botsDirectory, chats, resolveCli: () => ({ path: process.execPath, prefix: [AGENT] }), readVersion: async () => "2.1.341",
+    });
     runner.close();
     const own = registry;
     registry = new BotRegistry([cli]);

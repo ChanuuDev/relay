@@ -399,34 +399,49 @@ relay memo meta <메모 ID> --type knowledge --project relay
 - **새 채팅**: 봇 줄 오른쪽의 `새 채팅`을 누르고 아래 입력창에 할 말을 적어 보냅니다(`Enter` 보내기, `Shift+Enter` 줄 바꿈). 첫 말이 채팅 제목이 되고, 제목 옆 연필 단추로 바꿉니다.
 - **붙이기**: 입력창 왼쪽 `+`를 누르면 위로 팝오버가 뜹니다. **Relay 메모**는 메모나 폴더를 골라 본문 대신 ID와 읽는 방법(`relay memo --find <ID>`, `/relay-memo` 스킬)을 전하고, **블루프린트**는 설계도를 골라 ID와 `relay blueprint <ID>`를, **Relay 세션**은 기록된 세션을 이름·요약·경로로 찾아 세션 ID와 `relay show <ID> --provider <회사> --history`를 전합니다. **다른 채팅**은 지난 채팅을 골라, 보내는 때의 대화를 Markdown 기록 파일로 내보내고 그 경로를 전합니다(봇이 달라도 앞선 대화를 이어 줄 수 있습니다). **파일 탐색기**는 이 PC의 파일·폴더를 골라 경로를 전합니다(찾는 칸에 경로를 붙여 넣고 `Enter`를 누르면 그 폴더로 갑니다). 보낸 말의 칩을 누르면 그 메모·설계도·세션·채팅·파일이 열립니다. 클립보드의 그림·파일은 입력창에 붙여 넣거나(`Ctrl+V`) 대화 자리에 끌어 놓으면 이 PC의 Relay 저장소(`chat-uploads`)에 저장되고 그 경로가 전해집니다. 한 번에 20개, 파일당 20MB까지입니다.
 - **답 보기**: 봇의 답은 메모와 같은 서식으로 그립니다(표·코드 강조·Mermaid·수식·알림 상자·그림). 봇이 `![설명](이 PC의 절대 경로)`로 알려 준 그림은 그대로 보이고, 파일 링크는 뷰어 창으로 엽니다. 답 머리의 복사 단추는 Markdown 원문을 복사합니다. 답을 기다리는 동안에는 봇이 쓴 도구 수와 마지막 중간 글이 한 줄로 보이고, 그 줄을 누르면 **진행 과정**이 펼쳐져 도구 호출(이름과 실행 중·끝남·실패)과 중간 글을 일어난 순서대로 봅니다. 한 번 펼치면 다음 답을 기다릴 때도 펼쳐 두고, 답이 오면 접히며 답 위의 `진행 과정`으로 다시 펼칩니다(Relay 봇은 실행한 명령과 읽은 파일까지 한 줄로 보이고, Orca 봇은 도구 이름만 알려 줍니다. Webhook 봇은 진행 과정이 없습니다). 네모 단추를 누르면 Relay 봇은 답을 실제로 멈추고, 다른 봇은 기다리기만 그만둡니다(봇의 작업은 멈추지 않습니다). 실패한 답은 `다시 보내기`로 다시 보냅니다.
-- **봇 종류**: **Relay 봇**은 Relay가 Claude Code를 직접 띄우는 봇이라 다른 앱을 켜 둘 필요가 없습니다(아래 「Relay 봇」). Orca 봇은 봇의 실제 채팅으로 이어지므로 앞선 대화를 기억하고, 채팅 머리의 `Orca에서 열기`로 그 채팅을 Orca에서 엽니다. Webhook 봇은 말할 때마다 `relay.chat.message` 요청(`{ chatId, messageId, title, text, history }`)을 받고, 응답 JSON의 `reply`(또는 글 본문)가 답이 됩니다.
+- **봇 종류**: **Relay 봇**은 Relay가 Claude Code·Codex·Antigravity·Grok을 직접 띄우는 봇이라 다른 앱을 켜 둘 필요가 없습니다(아래 「Relay 봇」). Orca 봇은 봇의 실제 채팅으로 이어지므로 앞선 대화를 기억하고, 채팅 머리의 `Orca에서 열기`로 그 채팅을 Orca에서 엽니다. Webhook 봇은 말할 때마다 `relay.chat.message` 요청(`{ chatId, messageId, title, text, history }`)을 받고, 응답 JSON의 `reply`(또는 글 본문)가 답이 됩니다.
 - **별도 창**: 상단바의 `새 창으로 열기`나 Dock 아이콘의 오른쪽 메뉴로 채팅만 담은 창을 띄워 다른 모니터에 둡니다. Windows 앱에서는 작업 표시줄에 「채팅」으로 따로 보입니다.
 
 채팅 기록은 이 PC의 Relay DB에 남습니다(원격 모드에서도 이 PC에 둡니다. 봇이 이 PC에서 돌기 때문입니다).
 
 ### Relay 봇
 
-Relay 봇은 Relay 서버가 이 PC의 **Claude Code**(`claude`)를 직접 띄워 쓰는 봇입니다. Claude Code에 로그인돼 있으면 되고, 봇의 사용량은 그 계정의 한도(구독)나 API 요금에서 나갑니다.
+Relay 봇은 Relay 서버가 이 PC의 에이전트 CLI를 직접 띄워 쓰는 봇입니다. **Claude Code**(`claude`)·**Codex**(`codex`)·**Antigravity**(`agy`)·**Grok**(`grok`) 가운데 로그인해 둔 것을 고르고, 봇의 사용량은 그 구독에서 나갑니다.
 
-- **만들기**: 채팅 왼쪽 위의 `+`(봇 만들기)를 누르고 이름과 권한을 정합니다. 터미널에서는 `relay bot add <이름>`입니다.
-- **권한**: 화면에는 권한을 묻는 창이 없으므로 미리 정합니다. **읽기**는 읽고 찾기만, **작업**(기본)은 집 폴더와 허락한 프로젝트 폴더 안에서 고치고 허락한 명령을 실행하고, **전부**는 묻지 않고 모든 도구를 씁니다. 거부된 명령은 답 아래 「이번에 거부된 것」에 보이고, `이 명령 허락`을 누르면 다음 말부터 됩니다.
+- **만들기**: 채팅 왼쪽 위의 `+`(봇 만들기)를 누르고 에이전트와 모델·추론 강도, 이름, 권한을 정합니다. 모델 목록은 그 에이전트가 지금 쓸 수 있는 것이고, 추론 강도는 고른 모델이 받는 것만 나옵니다. 에이전트는 만든 뒤에 바꿀 수 없습니다. 프로젝트 폴더는 `폴더 고르기`를 눌러 파일 탐색기에서 고릅니다(한 번 누르면 고르고 두 번 누르면 들어갑니다). 터미널에서는 `relay bot add <이름>`입니다.
+- **권한**: 봇이 할 수 있는 일을 미리 정합니다. **읽기**는 읽고 찾기만, **작업**(기본)은 집 폴더와 허락한 프로젝트 폴더 안에서 고치고 허락한 명령을 실행하고, **전부**는 묻지 않고 모든 도구를 씁니다. 거부된 명령은 답 아래 「이번에 거부된 것」에 보이고, `이 명령 허락`을 누르면 다음 말부터 됩니다. Claude Code 봇은 `화면에서 허락받기`를 켜면 허락하지 않은 일을 채팅에서 물어봅니다(5분 동안 답이 없으면 거절합니다).
 - **성격과 기억**: 봇마다 집 폴더(`<저장소>/bots/<봇 ID>`)가 있습니다. `SOUL.md`에 성격·말투·규칙을 적고, 봇은 다음 대화에서도 알아야 할 것을 `memory/`에 스스로 적습니다. 채팅이 달라도 같은 기억을 봅니다. 봇 설정 창의 `성격`·`기억` 탭에서 보고 고칩니다.
 - **끊기지 않음**: 답을 쓰는 프로세스는 서버와 따로 돌아서, 화면을 닫거나 `relay web --reload`로 서버를 다시 띄워도 답이 끝까지 옵니다.
+- **말 더하기**: Claude Code 봇은 답하는 중에도 말을 더 보낼 수 있습니다. 도는 일을 멈추지 않고 이어서 반영합니다.
+- **예약**: 봇 설정의 `예약` 탭이나 `relay bot schedule`로 정한 시각(요일 고르기)·주기·한 번의 예약을 둡니다. 때가 되면 봇에게 말을 보내고 답은 그 예약의 채팅에 남습니다. 때마다 새로 시작하며 `이어 가기`를 켜면 앞선 대화를 잇습니다. Relay가 꺼져 있던 동안 지난 예약은 켜질 때 한 번 돕니다.
+- **MCP 서버**: Claude Code 봇에는 봇 설정의 `MCP 서버`에 설정 JSON(`{ "mcpServers": {…} }`)을 붙입니다. 비밀값은 `${이름}`으로 적으면 Relay를 띄운 환경 변수에서 채웁니다. 사용자의 다른 MCP 서버는 봇에 실리지 않습니다.
 - **블루프린트 전달**: 블루프린트 앱의 전달 대상과 `relay blueprint send <ID> --bot <봇>`에서 Relay 봇을 고를 수 있습니다. 전달하면 채팅 「전달: 제목」이 생기고 봇이 그 안에서 `relay loop`로 끝까지 진행해 수신함으로 회신합니다. 전달 기록과 수신함의 `채팅에서 보기`로 그 채팅을 엽니다. 한 번의 전달은 120분까지 돌고(`bots.native.deliveryMinutes`), 봇이 다른 Relay 봇에게 전달하지는 못합니다.
 - **줄 서기**: 한 봇은 한 번에 하나씩, 모두 합쳐 둘까지(`bots.native.maxRuns`) 일합니다. 같은 프로젝트 폴더를 고칠 수 있는 봇끼리는 서로 덮어쓰지 않게 차례로 돌고, 기다리는 까닭이 채팅에 보입니다.
 - **다른 기기의 전달**: 원격 모드에서 다른 기기가 보낸 전달은 받지 않습니다. 받으려면 이 PC의 `config.json`에서 `bots.native.acceptRemote`를 `true`로 합니다(그 기기가 이 PC에서 봇을 돌릴 수 있게 됩니다).
 - **PC를 켤 때**: 봇은 Relay가 켜져 있을 때만 일합니다. Windows 앱에서는 봇 설정의 `PC를 켤 때 Relay 켜기`로 함께 켜지게 합니다.
-- **비용**: 답 아래에 차례 수·추정 비용·걸린 시간·모델이 보입니다. 봇 설정에서 한 번에 쓸 비용 한도와 모델·추론 강도를 정합니다. 설정 위쪽에는 구독 한도(5시간·7일)를 얼마나 썼는지와 로그인 종류가 보이고, API 키로 로그인돼 있으면 요금이 나간다고 알립니다.
+- **사용량**: 답 아래에 차례 수·추정 비용·걸린 시간·모델이 보입니다(에이전트가 알려 주는 것만). Claude Code 봇의 설정 위쪽에는 구독 한도(5시간·7일)를 얼마나 썼는지와 로그인 종류가 보이고, API 키로 로그인돼 있으면 요금이 나간다고 알립니다.
 - **기록**: 봇의 대화는 채팅에 남으므로 Relay 세션 기록에는 올라가지 않습니다.
+
+에이전트마다 되는 것이 조금 다릅니다.
+
+| | Claude Code | Codex | Antigravity | Grok |
+|---|---|---|---|---|
+| 허락하지 않은 일을 하려 하면 | 거부되고 답은 이어짐 | 실패하고 답은 이어짐 | 답이 거기서 멈춤 | 답이 거기서 멈춤 |
+| 허락한 폴더 밖의 파일 읽기 | 막음 | 막지 못함 | 막음 | 막지 못함 |
+| 화면에서 허락받기 · 말 더하기 · MCP 서버 | 됨 | — | — | — |
+| `허락한 명령` | 됨 | —(샌드박스가 정함) | 됨 | 됨 |
+
+Codex 봇은 샌드박스 안에서 돌아 `전부`가 아니면 인터넷을 쓰지 못합니다. 원격 모드에서는 Relay 메모·Task도 다루지 못하므로, 그런 일은 다른 에이전트의 봇에 맡깁니다.
 
 | 명령 | 용도 |
 |---|---|
-| `relay bot list` · `relay bot show <봇>` | 봇 목록 · 설정 보기 |
-| `relay bot add <이름>` | 만들기. `--description`, `--level read\|work\|full`, `--model`, `--effort`, `--project <폴더>`(여러 번), `--allow "Bash(git status *)"`(여러 번), `--budget <달러>`, `--disabled` |
-| `relay bot edit <봇>` | 고치기. 위의 값과 `--add-project`·`--remove-project`·`--no-projects`, `--add-allow`·`--remove-allow`·`--no-allows`, `--enable`·`--disable` |
+| `relay bot list` · `relay bot show <봇>` · `relay bot models [에이전트]` | 봇 목록 · 설정 보기 · 쓸 수 있는 모델과 추론 강도 |
+| `relay bot add <이름>` | 만들기. `--engine claude\|codex\|antigravity\|grok`, `--description`, `--level read\|work\|full`, `--model`, `--effort`, `--project <폴더>`(여러 번), `--allow "Bash(git status *)"`(여러 번), `--mcp-file <JSON>`, `--ask`, `--disabled` |
+| `relay bot edit <봇>` | 고치기. 위의 값(`--engine` 빼고)과 `--name`, `--add-project`·`--remove-project`·`--no-projects`, `--add-allow`·`--remove-allow`·`--no-allows`, `--no-ask`, `--enable`·`--disable` |
+| `relay bot schedule list\|add\|edit\|run\|rm` | 예약. 만들 때 `--daily 09:00 --days 평일`·`--every 2h`·`--at "2026-12-24 09:00"` 가운데 하나와 `--text <시킬 말>`, `--keep`(이어 가기) |
 | `relay bot rm <봇> [--purge]` | 지우기. 성격과 기억은 남기며, `--purge`면 집 폴더까지 지웁니다 |
 
-`<봇>`은 이름이나 ID 앞 6자 이상입니다. `claude`를 찾지 못하면 `config.json`의 `bots.native.claudeCli`에 실행 파일 경로를 적습니다(npm의 `.cmd` 묶음은 쓸 수 없고 `claude.exe`여야 합니다). `bots.native.enabled`를 `false`로 하면 Relay 봇을 쓰지 않습니다.
+`<봇>`은 이름이나 ID 앞 6자 이상입니다. 에이전트의 실행 파일을 찾지 못하면 `config.json`의 `bots.native.claudeCli`·`codexCli`·`antigravityCli`·`grokCli`에 경로를 적습니다(npm의 `.cmd` 묶음은 쓸 수 없고 실행 파일이어야 합니다. npm으로 설치한 Codex는 속의 실행 파일을 찾아 씁니다). `bots.native.enabled`를 `false`로 하면 Relay 봇을 쓰지 않습니다.
 
 ### 계산하고 결과 다시 쓰기
 
@@ -867,8 +882,10 @@ npm run check
 | `POST /api/v1/holidays/sync` | 공휴일 공공 API를 지금 받아 옵니다(평소에는 매일 서울 00:00). 인증키가 없으면 409 `HOLIDAY_API_KEY_MISSING` |
 | `GET /api/v1/activity[?from=&to=&tz=&provider=]` · `GET /api/v1/activity/day?date=` | 잔디: 날마다 기록 수(기본 오늘까지 365일, 최대 400일)·그날 기록한 세션 |
 | `GET /api/v1/chats/bots[?refresh=1]` · `GET /api/v1/chats[?sync=1]` · `POST /api/v1/chats` | 채팅할 수 있는 봇 · 채팅 목록(`sync=1`이면 기다리는 답을 봇에게 확인) · 새 채팅(`{ adapterId, targetId, text, attachments? }`) |
-| `GET /api/v1/chats/:id[?sync=1]` · `POST /api/v1/chats/:id/messages` · `/retry` · `/stop` · `/rename` · `/delete` · `/open` | 채팅 하나와 주고받은 말 · 이어 말하기(`{ text, attachments? }`, 답을 기다리는 중이면 409) · 실패한 답 다시 보내기 · 멈추기(Relay 봇은 실제로 멈추고, 다른 봇은 기다리기만 그만둔다) · 이름 바꾸기 · 지우기 · 봇 앱에서 열기 |
-| `GET /api/v1/bots/native` · `POST /api/v1/bots/native` · `GET·POST /api/v1/bots/native/:id` · `POST …/:id/delete` | Relay 봇 목록(CLI 상태·구독 한도 포함)·만들기(`{ name, description?, level?, model?, effort?, projectPaths?, allowedTools?, budgetUsd?, enabled? }`) · 보기·고치기 · 지우기(`{ "purge": true }`면 집 폴더까지) |
+| `GET /api/v1/chats/:id[?sync=1]` · `POST /api/v1/chats/:id/messages` · `/answer` · `/retry` · `/stop` · `/rename` · `/delete` · `/open` | 채팅 하나와 주고받은 말 · 이어 말하기(`{ text, attachments? }`, 답을 기다리는 중이면 409. Claude Code로 도는 Relay 봇에게는 말을 더한다) · 봇이 물어 온 허락에 답하기 · 실패한 답 다시 보내기 · 멈추기(Relay 봇은 실제로 멈추고, 다른 봇은 기다리기만 그만둔다) · 이름 바꾸기 · 지우기 · 봇 앱에서 열기 |
+| `GET /api/v1/bots/native` · `POST /api/v1/bots/native` · `GET·POST /api/v1/bots/native/:id` · `POST …/:id/delete` | Relay 봇 목록(CLI 상태·구독 한도 포함)·만들기(`{ name, engine?, description?, level?, model?, effort?, projectPaths?, allowedTools?, mcp?, ask?, enabled? }`) · 보기·고치기 · 지우기(`{ "purge": true }`면 집 폴더까지) |
+| `GET /api/v1/bots/native/engines[?engine=]` | 에이전트마다 쓸 수 있는 모델과 추론 강도 |
+| `GET·POST /api/v1/bots/native/:id/schedules` · `GET·POST …/schedules/:예약` · `POST …/schedules/:예약/run` · `/delete` | 봇의 예약 목록·만들기 · 보기·고치기 · 지금 실행 · 지우기 |
 | `GET·POST /api/v1/bots/native/:id/soul` · `GET·POST …/:id/memory[?name=]` · `POST …/:id/memory/delete` | 봇의 성격(`{ text }`) · 기억 목록·파일 읽기·쓰기(`{ name, text }`) · 기억 파일 지우기(`{ name }`) |
 | `POST /api/v1/chats/uploads` · `GET /api/v1/chats/uploads/:id` | 채팅에 붙일 그림·파일 올리기(`{ name, type, data: base64 }`, 파일당 20MB) · 보기. 첨부는 `{ kind: "note"\|"folder"\|"blueprint"\|"chat", id, name }`(메모·설계도·채팅 ID. `chat`은 서버가 대화 기록 파일을 내보내 `path`를 채운다), `{ kind: "session", id, provider, name }`(세션 ID와 회사 식별자) 또는 `{ kind: "file"\|"directory"\|"image"\|"upload", path, name }`(이 PC 절대 경로). 답의 `activity.steps`는 진행 과정의 걸음(`tool`·`note`·`error`)이다 |
 | `GET /api/v1/files/places` · `GET /api/v1/files?path=` | 사용자 폴더·드라이브·폴더 내용 |

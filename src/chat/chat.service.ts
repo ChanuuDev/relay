@@ -3,7 +3,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, rmSy
 import path from "node:path";
 import {
   CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, CHAT_UPLOAD_ID_LENGTH, MAX_CHAT_UPLOAD_BYTES, chatTitleOf, chatTranscript, chatUploadName, composeChatMessage, imageTypeOf,
-  type ChatAttachment, type ChatBotsResponse, type ChatDetailResponse, type ChatListResponse, type ChatMessage, type ChatSendInput, type ChatStartInput,
+  type ChatAnswerInput, type ChatAttachment, type ChatBotsResponse, type ChatDetailResponse, type ChatListResponse, type ChatMessage, type ChatSendInput, type ChatStartInput, type ChatThread,
   type ChatUploadInput, type ChatUploadResponse,
 } from "@relay/core";
 import type { BotRegistry } from "../bots/registry";
@@ -86,12 +86,38 @@ export class ChatService {
     return this.snapshot(thread.id);
   }
 
-  /** 있는 채팅에 이어 말한다. 봇이 답하는 중이면 받지 않는다. */
-  send(id: string, input: ChatSendInput): ChatDetailResponse {
+  /** 있는 채팅에 이어 말한다. 봇이 답하는 중이면 그 차례에 말을 더한다(말을 더할 수 없는 봇이면 받지 않는다). */
+  async send(id: string, input: ChatSendInput): Promise<ChatDetailResponse> {
     const thread = this.store.need(id);
-    if (thread.state === "working") throw new RelayError("CONFLICT", "봇이 답하는 중입니다. 답이 끝난 뒤에 보내 주세요.", 2, 409);
     this.checkChats(input.attachments, id);
+    if (thread.state === "working") return this.say(thread, input);
     this.post(id, input);
+    return this.snapshot(id);
+  }
+
+  /** 답하는 중인 봇에게 말을 더한다. 더한 말은 기다리는 답 앞에 놓인다. */
+  private async say(thread: ChatThread, input: ChatSendInput): Promise<ChatDetailResponse> {
+    const busy = () => new RelayError("CONFLICT", "봇이 답하는 중입니다. 답이 끝난 뒤에 보내 주세요.", 2, 409);
+    if (!this.store.pending(thread.id) || this.sending.has(thread.id) || this.stopping.has(thread.id)) throw busy();
+    const result = await this.registry.chatSay(thread.adapterId, {
+      threadId: thread.id, targetName: thread.targetName, externalRef: withoutDispatch(thread.externalRef),
+      text: composeChatMessage({ text: input.text, attachments: input.attachments }), attachments: input.attachments,
+    });
+    if (!result.ok) throw new RelayError("CONFLICT", result.error ?? busy().message, 2, 409);
+    const message = { role: "user" as const, state: "done" as const, text: input.text, attachments: input.attachments };
+    const pending = this.store.pending(thread.id);
+    if (pending) this.store.addMessageBefore(pending.id, message);
+    else this.store.addMessage(thread.id, message);
+    return this.snapshot(thread.id);
+  }
+
+  /** 봇이 허락을 묻는 도구 호출에 답한다. */
+  async answer(id: string, input: ChatAnswerInput): Promise<ChatDetailResponse> {
+    const thread = this.store.need(id);
+    const result = await this.registry.chatAnswer(thread.adapterId, { threadId: id, targetName: thread.targetName, externalRef: withoutDispatch(thread.externalRef) }, input.ask, input.answer);
+    this.syncedAt.delete(id);
+    await this.sync(id);
+    if (!result.ok) throw new RelayError("CONFLICT", result.error ?? "이미 끝났거나 답한 물음입니다.", 2, 409);
     return this.snapshot(id);
   }
 
@@ -130,7 +156,7 @@ export class ChatService {
     const user = this.store.addMessage(threadId, { role: "user", state: "done", text: input.text, attachments: this.exportChats(threadId, input.attachments) });
     const pending = this.store.addMessage(threadId, { role: "assistant", state: "working", text: "" });
     this.store.updateThread(threadId, { state: "working", error: null });
-    this.dispatch(threadId, user, pending.id);
+    this.dispatch(threadId, [user], pending.id);
   }
 
   /** 실패한 마지막 답을 다시 받는다: 그 앞의 내 말을 봇에게 다시 보낸다. */
@@ -139,13 +165,16 @@ export class ChatService {
     if (thread.state === "working") throw new RelayError("CONFLICT", "봇이 답하는 중입니다.", 2, 409);
     const messages = this.store.messages(id);
     const last = messages[messages.length - 1];
-    const user = messages[messages.length - 2];
-    if (!last || last.role !== "assistant" || last.state !== "failed" || !user || user.role !== "user") {
+    // 답하는 중에 말을 더했으면 그 말들까지 모두 다시 보낸다.
+    let from = messages.length - 1;
+    while (from > 0 && messages[from - 1]!.role === "user") from -= 1;
+    const said = messages.slice(from, -1);
+    if (!last || last.role !== "assistant" || last.state !== "failed" || !said.length) {
       throw new RelayError("INVALID_ARGUMENT", "다시 보낼 실패한 말이 없습니다.");
     }
     this.store.updateMessage(last.id, { state: "working", text: "", activity: null, error: null });
     this.store.updateThread(id, { state: "working", error: null });
-    this.dispatch(id, user, last.id);
+    this.dispatch(id, said, last.id);
     return this.snapshot(id);
   }
 
@@ -254,8 +283,10 @@ export class ChatService {
     this.store.updateThread(threadId, { state: "failed", error, ...(externalRef !== undefined ? { externalRef } : {}) });
   }
 
-  /** 내 말 하나를 봇에게 보낸다. 응답을 기다리게 하지 않고 뒤에서 하며, 결과는 기다리는 답(pending)에 적는다. */
-  private dispatch(threadId: string, user: ChatMessage, pendingId: string) {
+  /** 내 말을 봇에게 보낸다(답하는 중에 더한 말이 있으면 함께). 응답을 기다리게 하지 않고 뒤에서 하며, 결과는 기다리는 답(pending)에 적는다. */
+  private dispatch(threadId: string, said: readonly ChatMessage[], pendingId: string) {
+    const user = said[0]!;
+    const attachments = said.flatMap((message) => message.attachments);
     this.sending.add(threadId);
     const job = (async () => {
       let ref: Record<string, unknown> | null = null;
@@ -265,7 +296,7 @@ export class ChatService {
         const before = this.store.messages(threadId).filter((message) => message.seq < user.seq);
         // 전달(블루프린트)로 시작한 채팅의 첫 말에는 회신하는 길이 이미 적혀 있다. 채팅의 첫 안내를 덧붙이지 않는다.
         const first = !before.some((message) => message.role === "user") && !ref?.deliveryId;
-        const text = composeChatMessage({ text: user.text, attachments: user.attachments }, { first });
+        const text = composeChatMessage({ text: said.map((message) => message.text).filter((item) => item.trim()).join("\n\n"), attachments }, { first });
         const history = before
           .filter((message) => message.state === "done" && (message.text.trim() || message.attachments.length))
           .map((message) => ({ role: message.role, text: message.role === "user" ? composeChatMessage({ text: message.text, attachments: message.attachments }) : message.text }));
@@ -273,7 +304,7 @@ export class ChatService {
         this.store.updateThread(threadId, { externalRef: { ...(ref ?? {}), dispatching: user.id } });
         const receipt = await this.registry.chatSend(thread.adapterId, {
           threadId, messageId: user.id, target: { targetId: thread.targetId, label: thread.targetName }, title: thread.title, text, externalRef: ref, history,
-          spill: (long) => this.spill(threadId, user.id, long), attachments: user.attachments,
+          spill: (long) => this.spill(threadId, user.id, long), attachments,
         });
         const nextRef = receipt.externalRef === undefined ? ref : receipt.externalRef;
         if (!this.store.thread(threadId)) {

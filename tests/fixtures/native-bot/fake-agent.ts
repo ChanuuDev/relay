@@ -3,15 +3,57 @@
 export {};
 
 const args = process.argv.slice(2);
+if (args[0] === "--version") { process.stdout.write("2.1.341 (Fake Code)\n"); process.exit(0); }
 const value = (flag: string) => { const at = args.indexOf(flag); return at >= 0 ? args[at + 1] : undefined; };
 // 어댑터 시험에서는 진짜 Claude Code 인자가 그대로 온다. 그때는 환경 변수로 장면을 고른다.
 let scenario = value("--scenario") ?? process.env.FAKE_AGENT_SCENARIO ?? "ok";
 const delay = Number(value("--delay") ?? process.env.FAKE_AGENT_DELAY ?? 60);
 const resume = value("--resume");
 const session = resume ?? value("--session-id") ?? "00000000-0000-4000-8000-000000000000";
-const said = (await Bun.stdin.text()).trim();
-// 화면 테스트에서는 보낸 말로 장면을 고른다: 말에 `#slow`·`#denied`·`#crash`가 들어 있으면 그 장면이다.
-scenario = /#(slow|denied|crash|silent)\b/.exec(said)?.[1] ?? scenario;
+// 진짜 인자(`--input-format stream-json`)로 오면 표준 입력은 줄마다 JSON이다: 첫 말, 도는 중에 더한 말, 권한을 묻는 줄의 답.
+const live = value("--input-format") === "stream-json";
+const asks = value("--permission-prompt-tool") === "stdio";
+/** 모델 목록을 묻는 줄(`initialize`)의 답. */
+const models = [
+  { value: "default", displayName: "Default", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high"] },
+  { value: "opus", displayName: "Opus Fake", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] },
+  { value: "haiku", displayName: "Haiku Fake", supportsEffort: false },
+];
+type Line = { type?: string; request_id?: string; request?: { subtype?: string }; message?: { content?: Array<{ text?: string }> }; response?: { request_id?: string; response?: { behavior?: string } } };
+const words: string[] = [];
+const answers = new Map<string, string>();
+let ended = false;
+let wake = () => {};
+const arrived = () => new Promise<void>((resolve) => { wake = resolve; });
+/** 조건이 맞을 때까지 새 줄을 기다린다. 표준 입력이 닫혔거나 시간이 다하면 그만둔다. */
+const waitFor = async (done: () => boolean, limit = 60_000) => {
+  const deadline = Date.now() + limit;
+  while (!done() && !ended && Date.now() < deadline) await Promise.race([arrived(), new Promise((resolve) => setTimeout(resolve, 50))]);
+};
+if (live) {
+  void (async () => {
+    let buffer = "";
+    const decoder = new TextDecoder();
+    for await (const chunk of Bun.stdin.stream() as unknown as AsyncIterable<Uint8Array>) {
+      buffer += decoder.decode(chunk, { stream: true });
+      let newline: number;
+      while ((newline = buffer.indexOf("\n")) >= 0) {
+        const line = JSON.parse(buffer.slice(0, newline)) as Line;
+        buffer = buffer.slice(newline + 1);
+        if (line.type === "user") words.push(line.message?.content?.[0]?.text ?? "");
+        else if (line.type === "control_request" && line.request?.subtype === "initialize") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: { models } } })}\n`);
+        else if (line.type === "control_response") answers.set(line.response?.request_id ?? "", line.response?.response?.behavior ?? "");
+        wake();
+      }
+    }
+    ended = true;
+    wake();
+  })();
+  await waitFor(() => words.length > 0);
+} else words.push((await Bun.stdin.text()).trim());
+const said = words[0] ?? "";
+// 화면 테스트에서는 보낸 말로 장면을 고른다: 말에 `#slow`·`#denied`·`#crash`·`#ask`·`#more`가 들어 있으면 그 장면이다.
+scenario = /#(slow|denied|crash|silent|ask|more)\b/.exec(said)?.[1] ?? scenario;
 const emit = (event: unknown) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -38,11 +80,35 @@ if (scenario === "denied") {
   emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t2", is_error: true, content: "Permission to use Bash has been denied." }] }, parent_tool_use_id: null });
   denials.push({ tool_name: "Bash", tool_use_id: "t2", tool_input: input });
 }
+if (scenario === "ask") {
+  // 허락 목록에 없는 명령. 화면에서 허락받는 차례면 묻고 기다리고, 아니면 거부된다.
+  const input = { command: "git push origin main", description: "원격에 올리기" };
+  emit({ type: "assistant", message: { model: "fake-model", content: [{ type: "tool_use", id: "t3", name: "Bash", input }] }, parent_tool_use_id: null });
+  if (asks) emit({ type: "control_request", request_id: "req_1", request: { subtype: "can_use_tool", tool_name: "Bash", input, tool_use_id: "t3", description: "원격에 올리기" } });
+  if (asks) await waitFor(() => answers.has("req_1"));
+  const allowed = answers.get("req_1") === "allow";
+  emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t3", ...(allowed ? {} : { is_error: true }), content: allowed ? "올렸습니다" : "거절되었습니다" }] }, parent_tool_use_id: null });
+  if (!allowed) denials.push({ tool_name: "Bash", tool_use_id: "t3", tool_input: input });
+}
+// 말을 더 받을 때까지 기다린다.
+if (scenario === "more") await waitFor(() => words.length > 1);
+const heard = words.join(" + ");
 // 여러 바이트 글자가 조각으로 나뉘어 와도 깨지지 않는지 보려고 한 줄을 둘로 나눠 쓴다.
-const line = `${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: `받은 말: ${said}` }] }, parent_tool_use_id: null })}\n`;
+const line = `${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: `받은 말: ${heard}` }] }, parent_tool_use_id: null })}\n`;
 const bytes = Buffer.from(line, "utf8");
 const cut = bytes.indexOf(Buffer.from("받", "utf8")) + 1;
 process.stdout.write(bytes.subarray(0, cut));
 await sleep(delay);
 process.stdout.write(bytes.subarray(cut));
-emit({ type: "result", subtype: "success", is_error: false, result: `받은 말: ${said}`, num_turns: 2, total_cost_usd: 0.0012, duration_ms: 321, session_id: session, permission_denials: denials, usage: { input_tokens: 3, output_tokens: 5 } });
+emit({ type: "result", subtype: "success", is_error: false, result: `받은 말: ${heard}`, num_turns: 2, total_cost_usd: 0.0012, duration_ms: 321, session_id: session, permission_denials: denials, usage: { input_tokens: 3, output_tokens: 5 } });
+// 답이 나온 뒤에 온 말은 새 차례로 이어진다. 표준 입력이 닫히면 끝난다.
+let spoken = words.length;
+while (live && (!ended || words.length > spoken)) {
+  await waitFor(() => words.length > spoken);
+  if (words.length <= spoken) continue;
+  const more = words.slice(spoken).join(" + ");
+  spoken = words.length;
+  emit({ type: "system", subtype: "init", session_id: session, model: "fake-model", apiKeySource: "none", claude_code_version: "0.0.0-fake" });
+  emit({ type: "assistant", message: { content: [{ type: "text", text: `더한 말: ${more}` }] }, parent_tool_use_id: null });
+  emit({ type: "result", subtype: "success", is_error: false, result: `더한 말: ${more}`, num_turns: 1, total_cost_usd: 0.0024, duration_ms: 100, session_id: session });
+}

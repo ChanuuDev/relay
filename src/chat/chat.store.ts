@@ -58,13 +58,19 @@ export class ChatStore {
   }
 
   threads(): ChatThread[] {
-    return this.guard(() => (this.db.query("SELECT * FROM chat_threads ORDER BY last_message_at DESC, id DESC").all() as ThreadRow[]).map(toThread));
+    return this.guard(() => {
+      const asking = this.asking();
+      return (this.db.query("SELECT * FROM chat_threads ORDER BY last_message_at DESC, id DESC").all() as ThreadRow[]).map(toThread)
+        .map((thread) => (thread.state === "working" && asking.has(thread.id) ? { ...thread, asking: true } : thread));
+    });
   }
 
   thread(id: string): ChatThread | null {
     return this.guard(() => {
       const row = this.db.query("SELECT * FROM chat_threads WHERE id = ?").get(id) as ThreadRow | null;
-      return row ? toThread(row) : null;
+      if (!row) return null;
+      const thread = toThread(row);
+      return thread.state === "working" && this.pending(id)?.activity?.asks?.length ? { ...thread, asking: true } : thread;
     });
   }
 
@@ -122,6 +128,27 @@ export class ChatStore {
       this.bump();
       return toMessage(this.db.query("SELECT * FROM chat_messages WHERE id = ?").get(id) as MessageRow);
     }).immediate());
+  }
+
+  /** 봇이 답하는 중에 더한 말을, 기다리는 답 바로 앞에 끼워 넣는다. */
+  addMessageBefore(pendingId: string, input: NewChatMessage): ChatMessage {
+    return this.guard(() => this.db.transaction(() => {
+      const pending = this.message(pendingId);
+      if (!pending) throw new RelayError("NOT_FOUND", `메시지를 찾을 수 없습니다: ${pendingId}`, 3, 404);
+      const added = this.addMessage(pending.threadId, input);
+      // 더한 말은 맨 끝에 붙었다. 빈 자리(끝 + 1)를 거쳐 둘의 차례를 바꾼다.
+      const move = (id: string, seq: number) => this.db.query("UPDATE chat_messages SET seq = ? WHERE id = ?").run(seq, id);
+      move(added.id, added.seq + 1);
+      move(pending.id, added.seq);
+      move(added.id, pending.seq);
+      return { ...added, seq: pending.seq };
+    }).immediate());
+  }
+
+  /** 화면의 허락을 기다리는 채팅. */
+  private asking(): Set<string> {
+    const rows = this.db.query("SELECT thread_id, activity_json FROM chat_messages WHERE role = 'assistant' AND state = 'working' AND activity_json LIKE '%\"asks\"%'").all() as Array<{ thread_id: string; activity_json: string }>;
+    return new Set(rows.filter((row) => safeJson<ChatActivity | null>(row.activity_json, null)?.asks?.length).map((row) => row.thread_id));
   }
 
   /**

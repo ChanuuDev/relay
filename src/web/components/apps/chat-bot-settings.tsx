@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "radix-ui";
-import { AlertTriangle, Brain, Check, ChevronDown, Eye, FileText, FolderOpen, Hammer, Plus, Save, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, X, Zap, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Brain, CalendarClock, Check, ChevronDown, ChevronRight, Eye, FileText, Folder, FolderOpen, Hammer, Info, Plus, Save, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, X, Zap, type LucideIcon } from "lucide-react";
 import {
-  MAX_NATIVE_BOT_DESCRIPTION, MAX_NATIVE_BOT_NAME, MAX_NATIVE_BOT_PATHS, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_EFFORTS, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS,
-  relativeTime, type NativeBotEffort, type NativeBotLevel,
+  MAX_NATIVE_BOT_DESCRIPTION, MAX_NATIVE_BOT_NAME, MAX_NATIVE_BOT_PATHS, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_EFFORTS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES,
+  NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS,
+  nativeBotEngineNote, nativeBotMcpServers, relativeTime, type NativeBotEffort, type NativeBotEngine, type NativeBotLevel,
 } from "@relay/core";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
@@ -12,20 +13,22 @@ import { Textarea } from "../ui/textarea";
 import { providerIcon } from "../../lib/planner";
 import { errorText, percent, rateUsage, useNativeBots, type NativeBotInput, type NativeBotMemoryFile, type NativeBotView } from "../../lib/native-bots";
 import { setStartup, useStartup } from "../../lib/startup";
+import { SchedulePanel } from "./chat-bot-schedules";
+import { FolderPickerDialog } from "./folder-picker";
 
 /** 무엇을 여는지: 새 봇을 만들거나, 있는 봇을 고친다(tab은 처음 보일 탭). */
 export type BotSettingsTarget = { mode: "create" } | { mode: "edit"; id: string; tab?: BotTab };
-type BotTab = "settings" | "soul" | "memory";
+type BotTab = "settings" | "soul" | "memory" | "schedules";
 
-type Draft = { name: string; description: string; level: NativeBotLevel; model: string; effort: NativeBotEffort | ""; projectPaths: string[]; allowedTools: string[]; budget: string; enabled: boolean };
-const EMPTY: Draft = { name: "", description: "", level: "work", model: "", effort: "", projectPaths: [], allowedTools: [], budget: "", enabled: true };
+type Draft = { engine: NativeBotEngine; name: string; description: string; level: NativeBotLevel; model: string; effort: NativeBotEffort | ""; projectPaths: string[]; allowedTools: string[]; mcp: string; ask: boolean; enabled: boolean };
+const EMPTY: Draft = { engine: "claude", name: "", description: "", level: "work", model: "", effort: "", projectPaths: [], allowedTools: [], mcp: "", ask: false, enabled: true };
 const draftOf = (bot: NativeBotView): Draft => ({
-  name: bot.name, description: bot.description, level: bot.level, model: bot.model ?? "", effort: bot.effort ?? "", projectPaths: bot.projectPaths, allowedTools: bot.allowedTools,
-  budget: bot.budgetUsd === null ? "" : String(bot.budgetUsd), enabled: bot.enabled,
+  engine: bot.engine, name: bot.name, description: bot.description, level: bot.level, model: bot.model ?? "", effort: bot.effort ?? "", projectPaths: bot.projectPaths, allowedTools: bot.allowedTools,
+  mcp: bot.mcp, ask: bot.ask, enabled: bot.enabled,
 });
-const inputOf = (draft: Draft): NativeBotInput => ({
+const inputOf = (draft: Draft): Omit<NativeBotInput, "engine"> => ({
   name: draft.name.trim(), description: draft.description.trim(), level: draft.level, model: draft.model.trim() || null, effort: draft.effort || null,
-  projectPaths: draft.projectPaths, allowedTools: draft.allowedTools, budgetUsd: draft.budget.trim() ? Number(draft.budget) : null, enabled: draft.enabled,
+  projectPaths: draft.projectPaths, allowedTools: draft.allowedTools, mcp: draft.mcp.trim(), ask: draft.ask, enabled: draft.enabled,
 });
 const same = (a: Draft, b: Draft) => JSON.stringify(inputOf(a)) === JSON.stringify(inputOf(b));
 
@@ -36,59 +39,66 @@ const LEVEL_SHORT: Record<NativeBotLevel, string> = {
   full: "묻지 않고 모든 도구를 씁니다",
 };
 
-const ABSOLUTE = /^(\/|[A-Za-z]:[\\/])/;
 const TOOL_RULE = /^[A-Za-z][A-Za-z0-9_]*(\([^()"'`]+\))?$/;
 
 /** Relay 봇 만들기·설정 창. 설정(이름·권한·폴더·명령), 성격(SOUL.md), 기억을 한 창에서 다룬다. */
-export function BotSettingsDialog({ target, onClose, onChanged }: { target: BotSettingsTarget | null; onClose: () => void; onChanged?: (bot: NativeBotView, what: "created" | "removed") => void }) {
+export function BotSettingsDialog({ target, onClose, onChanged, onOpenChat }: { target: BotSettingsTarget | null; onClose: () => void; onChanged?: (bot: NativeBotView, what: "created" | "removed") => void; onOpenChat?: (threadId: string) => void }) {
   return <Dialog.Root open={Boolean(target)} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
       <div className="confirm-overlay planner-overlay" aria-hidden="true" />
       <Dialog.Content className="planner-dialog botset material-menu" aria-describedby={undefined} onOpenAutoFocus={(event) => { if (target?.mode === "edit") event.preventDefault(); }}>
-        {target && <BotSettings key={target.mode === "edit" ? target.id : "create"} target={target} onClose={onClose} onChanged={onChanged} />}
+        {target && <BotSettings key={target.mode === "edit" ? target.id : "create"} target={target} onClose={onClose} onChanged={onChanged} onOpenChat={onOpenChat} />}
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
 }
 
-function BotSettings({ target, onClose, onChanged }: { target: BotSettingsTarget; onClose: () => void; onChanged?: (bot: NativeBotView, what: "created" | "removed") => void }) {
+function BotSettings({ target, onClose, onChanged, onOpenChat }: { target: BotSettingsTarget; onClose: () => void; onChanged?: (bot: NativeBotView, what: "created" | "removed") => void; onOpenChat?: (threadId: string) => void }) {
   const editing = target.mode === "edit";
   const bot = useNativeBots((state) => (target.mode === "edit" ? state.items.find((item) => item.id === target.id) : undefined));
-  const cli = useNativeBots((state) => state.cli);
+  const loaded = useNativeBots((state) => state.engines !== null);
+  const [picked, setPicked] = useState<NativeBotEngine>(EMPTY.engine);
+  const engine = bot?.engine ?? picked;
   const [tab, setTab] = useState<BotTab>(target.mode === "edit" ? target.tab ?? "settings" : "settings");
   useEffect(() => { void useNativeBots.getState().refresh(); }, []);
+  // 새 봇을 만들 때는 에이전트를 바꿔 볼 수 있으니 모두 읽어 둔다.
+  const known = bot?.engine;
+  useEffect(() => { for (const item of editing ? (known ? [known] : []) : NATIVE_BOT_ENGINES) void useNativeBots.getState().loadModels(item); }, [editing, known]);
 
   const title = editing ? bot?.name ?? "봇 설정" : "새 Relay 봇";
   return <>
     <div className="planner-dialog-head botset-head">
-      <img className="chat-mark" src={providerIcon("anthropic")} alt="" width={22} height={22} draggable={false} />
+      <img className="chat-mark" src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt="" width={22} height={22} draggable={false} />
       <div className="botset-heading">
         <Dialog.Title className="botset-title">{title}</Dialog.Title>
-        <p className="botset-subtitle">{editing ? "Relay 봇 · Claude Code" : "Relay가 Claude Code를 직접 띄우는 봇입니다. 다른 앱을 켜 둘 필요가 없습니다."}</p>
+        <p className="botset-subtitle">{editing ? `Relay 봇 · ${NATIVE_BOT_ENGINE_LABELS[engine]}` : "Relay가 에이전트를 직접 띄우는 봇입니다. 다른 앱을 켜 둘 필요가 없습니다."}</p>
       </div>
       {bot && bot.running > 0 && <span className="botset-running"><i aria-hidden="true" />답하는 중</span>}
       <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>
     </div>
     {editing && <div className="botset-tabs" role="tablist" aria-label="봇 설정">
-      {([["settings", "설정", SlidersHorizontal], ["soul", "성격", Sparkles], ["memory", "기억", Brain]] as const).map(([id, label, Icon]) =>
+      {([["settings", "설정", SlidersHorizontal], ["soul", "성격", Sparkles], ["memory", "기억", Brain], ["schedules", "예약", CalendarClock]] as const).map(([id, label, Icon]) =>
         <button key={id} type="button" role="tab" id={`botset-tab-${id}`} aria-selected={tab === id} aria-controls={`botset-panel-${id}`} tabIndex={tab === id ? 0 : -1}
           onClick={() => setTab(id)}><Icon aria-hidden="true" />{label}</button>)}
     </div>}
-    <EngineNotice />
-    {editing && !bot ? <div className="botset-body"><p className="botset-empty">{cli === null ? "불러오는 중…" : "이 봇을 찾을 수 없습니다. 지워졌을 수 있습니다."}</p></div>
-      : tab === "settings" ? <SettingsPanel bot={bot} onClose={onClose} onChanged={onChanged} />
-      : tab === "soul" ? <SoulPanel bot={bot!} /> : <MemoryPanel bot={bot!} />}
+    <EngineNotice engine={engine} />
+    {editing && !bot ? <div className="botset-body"><p className="botset-empty">{!loaded ? "불러오는 중…" : "이 봇을 찾을 수 없습니다. 지워졌을 수 있습니다."}</p></div>
+      : tab === "settings" ? <SettingsPanel bot={bot} engine={engine} onEngine={setPicked} onClose={onClose} onChanged={onChanged} />
+      : tab === "soul" ? <SoulPanel bot={bot!} /> : tab === "memory" ? <MemoryPanel bot={bot!} />
+      : <SchedulePanel bot={bot!} onOpenChat={onOpenChat} />}
   </>;
 }
 
 /** 에이전트 CLI의 상태와 한도. 쓸 수 없거나 API 요금으로 나가면 먼저 알린다. */
-function EngineNotice() {
-  const cli = useNativeBots((state) => state.cli);
+function EngineNotice({ engine }: { engine: NativeBotEngine }) {
+  const cli = useNativeBots((state) => state.engines?.find((item) => item.engine === engine));
   const rate = useNativeBots((state) => state.rate);
   const apiKeySource = useNativeBots((state) => state.apiKeySource);
   if (!cli) return null;
   if (!cli.ok) return <div className="botset-notice" data-tone="warn" role="status"><AlertTriangle aria-hidden="true" />
-    <span><b>Claude Code를 쓸 수 없습니다.</b> {cli.reason ?? "터미널에서 claude --version을 확인해 주세요."}</span></div>;
+    <span><b>{NATIVE_BOT_ENGINE_OBJECTS[engine]} 쓸 수 없습니다.</b> {cli.reason ?? "설치했는지 확인해 주세요."}</span></div>;
+  // 한도와 로그인 종류는 Claude Code만 알려 준다.
+  if (engine !== "claude") return null;
   const paid = Boolean(apiKeySource && apiKeySource !== "none");
   const usage = rateUsage(rate);
   // Claude Code는 자주 올라오므로 끝자리만 다른 판은 알리지 않는다. 앞 두 자리가 다르면 줄 모양이 달라졌을 수 있다.
@@ -112,7 +122,7 @@ function EngineNotice() {
   </>;
 }
 
-function Row({ label, hint, htmlFor, children }: { label: string; hint?: ReactNode; htmlFor?: string; children: ReactNode }) {
+export function Row({ label, hint, htmlFor, children }: { label: string; hint?: ReactNode; htmlFor?: string; children: ReactNode }) {
   return <div className="botset-row">
     <div className="botset-row-label">{htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}{hint && <small>{hint}</small>}</div>
     <div className="botset-row-field">{children}</div>
@@ -137,7 +147,7 @@ function LineList({ id, items, onChange, placeholder, addLabel, max, check, icon
   const [value, setValue] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   function add() {
-    const next = value.trim().replace(/[\\/]+$/, (tail) => (id === "botset-folders" ? "" : tail));
+    const next = value.trim();
     if (!next) return;
     const reason = check(next);
     if (reason) { setProblem(reason); return; }
@@ -160,7 +170,112 @@ function LineList({ id, items, onChange, placeholder, addLabel, max, check, icon
   </div>;
 }
 
-function SettingsPanel({ bot, onClose, onChanged }: { bot?: NativeBotView; onClose: () => void; onChanged?: (bot: NativeBotView, what: "created" | "removed") => void }) {
+/** 봇에게 열어 줄 프로젝트 폴더. 경로를 적지 않고 파일 탐색기에서 고른다. */
+function FolderList({ id, items, onChange }: { id: string; items: string[]; onChange: (items: string[]) => void }) {
+  const [picking, setPicking] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const full = items.length >= MAX_NATIVE_BOT_PATHS;
+  return <div className="botset-lines">
+    {items.length ? <ul className="botset-line-list" aria-label="프로젝트 폴더">
+      {items.map((item) => <li key={item} className="botset-folder" title={item}><Folder aria-hidden="true" /><span><strong>{item.split(/[\\/]/).filter(Boolean).at(-1) ?? item}</strong><small>{item}</small></span>
+        <button type="button" className="chat-icon-button" aria-label={`${item} 빼기`} title="빼기" onClick={() => onChange(items.filter((entry) => entry !== item))}><X aria-hidden="true" /></button></li>)}
+    </ul> : <p className="botset-line-empty">없음 — 봇은 자기 집 폴더만 씁니다</p>}
+    <div className="botset-line-add">
+      <Button ref={buttonRef} id={id} type="button" variant="outline" size="sm" disabled={full} onClick={() => setPicking(true)}><FolderOpen aria-hidden="true" />{items.length ? "폴더 더 고르기" : "폴더 고르기"}</Button>
+      {full && <span className="botset-line-empty">{MAX_NATIVE_BOT_PATHS}개까지 고를 수 있습니다.</span>}
+    </div>
+    <FolderPickerDialog open={picking} title="프로젝트 폴더 고르기" taken={items} onPick={(path) => onChange([...items, path])} onClose={() => setPicking(false)} onCloseFocus={() => buttonRef.current?.focus()} />
+  </div>;
+}
+
+const EFFORT_LABELS: Record<NativeBotEffort, string> = { none: "없음", minimal: "최소", low: "낮음", medium: "보통", high: "높음", xhigh: "매우 높음", max: "최대", ultra: "울트라" };
+
+/** 봇을 돌릴 에이전트. 만들 때만 고른다. 고른 에이전트의 모델과 추론 강도를 그 아래에 이어 고른다(children). */
+function EngineCards({ value, onChange, children }: { value: NativeBotEngine; onChange: (engine: NativeBotEngine) => void; children: ReactNode }) {
+  const engines = useNativeBots((state) => state.engines);
+  return <section className="botset-card" aria-labelledby="botset-engine-label">
+    <div className="botset-section-head"><h3 id="botset-engine-label">에이전트</h3><span>이 PC에 로그인해 둔 구독을 그대로 씁니다. 에이전트는 만든 뒤에 바꿀 수 없습니다.</span></div>
+    <div className="botset-engines" role="radiogroup" aria-labelledby="botset-engine-label">
+      {NATIVE_BOT_ENGINES.map((engine) => {
+        const status = engines?.find((item) => item.engine === engine);
+        const missing = status?.ok === false;
+        return <button key={engine} type="button" role="radio" aria-checked={value === engine} disabled={missing} title={missing ? status.reason : NATIVE_BOT_ENGINE_LABELS[engine]} onClick={() => onChange(engine)}>
+          <img src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt="" width={30} height={30} draggable={false} />
+          <strong>{NATIVE_BOT_ENGINE_LABELS[engine]}</strong>
+          <span>{missing ? "쓸 수 없음" : status?.version ?? "확인하는 중…"}</span>
+          <i aria-hidden="true"><Check /></i>
+        </button>;
+      })}
+    </div>
+    {children}
+  </section>;
+}
+
+const CUSTOM = "\u0000custom";
+
+/** 모델과 추론 강도. 고를 수 있는 것은 에이전트가 알려 준 목록이고, 추론 강도는 고른 모델이 받는 것만 보인다. */
+function ModelFields({ engine, model, effort, onChange }: { engine: NativeBotEngine; model: string; effort: NativeBotEffort | ""; onChange: (patch: { model?: string; effort?: NativeBotEffort | "" }) => void }) {
+  const listed = useNativeBots((state) => state.models[engine]);
+  const loading = !listed;
+  const [typing, setTyping] = useState(false);
+  useEffect(() => setTyping(false), [engine]);
+  const models = listed?.models ?? [];
+  const known = models.find((item) => item.id === model);
+  // 목록에 없는 모델(직접 적은 것)은 어떤 강도를 받는지 모른다. 이 에이전트의 모델들이 받는 것을 모두 보인다.
+  const effortsFor = (id: string): readonly NativeBotEffort[] => {
+    if (!listed || (!models.length && !listed.base.efforts.length)) return NATIVE_BOT_EFFORTS.filter((item) => item !== "none" && item !== "minimal" && item !== "ultra");
+    if (!id) return listed.base.efforts;
+    return models.find((item) => item.id === id)?.efforts ?? NATIVE_BOT_EFFORTS.filter((item) => models.some((entry) => entry.efforts.includes(item)));
+  };
+  const efforts = effortsFor(model);
+  const pick = (id: string) => onChange({ model: id, ...(effort && !effortsFor(id).includes(effort) ? { effort: "" as const } : {}) });
+  const free = typing || (!loading && !models.length);
+  const none = !loading && !efforts.length;
+  return <>
+    <div className="botset-grid">
+      <div className="botset-field"><label htmlFor="botset-model">모델</label>
+        {free ? <span className="botset-typed"><Input id="botset-model" value={model} placeholder="기본" maxLength={80} spellCheck={false} autoComplete="off" autoFocus={typing} onChange={(event) => pick(event.target.value)} />
+            {models.length > 0 && <button type="button" className="chat-icon-button" aria-label="목록에서 고르기" title="목록에서 고르기" onClick={() => { setTyping(false); if (model && !known) pick(""); }}><X aria-hidden="true" /></button>}</span>
+          : <span className="botset-selectbox"><select id="botset-model" className="botset-select" value={model} disabled={loading && !model} onChange={(event) => { if (event.target.value === CUSTOM) setTyping(true); else pick(event.target.value); }}>
+              <option value="">{loading ? "불러오는 중…" : listed?.base.label ? `기본 (${listed.base.label})` : "기본"}</option>
+              {models.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+              {model && !known && <option value={model}>{model}</option>}
+              {!loading && <option value={CUSTOM}>직접 입력…</option>}
+            </select><ChevronDown aria-hidden="true" /></span>}
+      </div>
+      <div className="botset-field"><label htmlFor="botset-effort">추론 강도</label>
+        <span className="botset-selectbox"><select id="botset-effort" className="botset-select" value={effort} disabled={none && !effort} onChange={(event) => onChange({ effort: event.target.value as NativeBotEffort | "" })}>
+          <option value="">{none ? (model ? "이 모델은 정할 수 없음" : "모델을 먼저 고르세요") : "기본"}</option>
+          {efforts.map((item) => <option key={item} value={item}>{EFFORT_LABELS[item]} ({item})</option>)}
+          {effort && !efforts.includes(effort) && <option value={effort}>{EFFORT_LABELS[effort]} ({effort})</option>}
+        </select><ChevronDown aria-hidden="true" /></span>
+      </div>
+    </div>
+    {!loading && listed?.error && <p className="botset-model-note"><Info aria-hidden="true" />{listed.error} 모델 이름을 직접 적을 수 있습니다.</p>}
+  </>;
+}
+
+const MCP_EXAMPLE = `{
+  "mcpServers": {
+    "docs": {
+      "command": "npx",
+      "args": ["-y", "@example/docs-mcp"],
+      "env": { "DOCS_TOKEN": "\${DOCS_TOKEN}" }
+    }
+  }
+}`;
+
+/** 봇이 쓸 MCP 서버. 접어 두고, 적은 것이 있으면 이름을 보인다. */
+function McpCard({ value, level, onChange }: { value: string; level: NativeBotLevel; onChange: (value: string) => void }) {
+  const servers = nativeBotMcpServers(value);
+  return <details className="botset-card botset-mcp">
+    <summary><ChevronRight aria-hidden="true" /><strong>MCP 서버</strong><span>{servers.length ? servers.join(", ") : value.trim() ? "형식을 확인해 주세요" : "없음"}</span></summary>
+    <p>이 봇만 쓰는 도구 서버를 JSON으로 적습니다. 토큰 같은 비밀값은 그대로 적지 말고 환경 변수로 두어 <code>{"${DOCS_TOKEN}"}</code>처럼 가리키세요.{level === "read" && " 읽기 권한에서는 붙이지 않습니다."}</p>
+    <Textarea className="botset-text" value={value} spellCheck={false} aria-label="MCP 서버 설정(JSON)" placeholder={MCP_EXAMPLE} onChange={(event) => onChange(event.target.value)} />
+  </details>;
+}
+
+function SettingsPanel({ bot, engine, onEngine, onClose, onChanged }: { bot?: NativeBotView; engine: NativeBotEngine; onEngine: (engine: NativeBotEngine) => void; onClose: () => void; onChanged?: (bot: NativeBotView, what: "created" | "removed") => void }) {
   const initial = useMemo(() => (bot ? draftOf(bot) : EMPTY), [bot]);
   const [draft, setDraft] = useState<Draft>(initial);
   const [saving, setSaving] = useState(false);
@@ -178,8 +293,19 @@ function SettingsPanel({ bot, onClose, onChanged }: { bot?: NativeBotView; onClo
 
   const set = (patch: Partial<Draft>) => { setDraft((current) => ({ ...current, ...patch })); setProblem(null); };
   const dirty = !same(draft, initial);
-  const budgetBad = Boolean(draft.budget.trim()) && !(Number(draft.budget) > 0);
-  const ready = draft.name.trim().length > 0 && !budgetBad && !saving && (bot ? dirty : true);
+  const status = useNativeBots((state) => state.engines?.find((item) => item.engine === engine));
+  const firstUsable = useNativeBots((state) => state.engines?.find((item) => item.ok)?.engine);
+  const ready = draft.name.trim().length > 0 && !saving && (bot ? dirty : status?.ok !== false);
+  const features = NATIVE_BOT_ENGINE_FEATURES[engine];
+  const note = nativeBotEngineNote(engine, draft.level);
+  // 모델과 추론 강도는 에이전트마다 다르다. 에이전트를 바꾸면 기본값으로 돌린다.
+  const pickEngine = (next: NativeBotEngine) => {
+    if (next === engine) return;
+    onEngine(next);
+    set({ engine: next, model: "", effort: "", ...(NATIVE_BOT_ENGINE_FEATURES[next].ask ? {} : { ask: false }), ...(NATIVE_BOT_ENGINE_FEATURES[next].mcp ? {} : { mcp: "" }) });
+  };
+  // 처음 고른 에이전트를 이 PC에서 쓸 수 없으면 쓸 수 있는 것으로 시작한다.
+  useEffect(() => { if (!bot && status?.ok === false && firstUsable) pickEngine(firstUsable); });
 
   async function submit(event: { preventDefault(): void }) {
     event.preventDefault();
@@ -187,7 +313,7 @@ function SettingsPanel({ bot, onClose, onChanged }: { bot?: NativeBotView; onClo
     setSaving(true); setProblem(null);
     try {
       if (bot) { await useNativeBots.getState().update(bot.id, inputOf(draft)); setSaved(true); }
-      else { const created = await useNativeBots.getState().create(inputOf(draft)); onChanged?.(created, "created"); onClose(); }
+      else { const created = await useNativeBots.getState().create({ ...inputOf(draft), engine }); onChanged?.(created, "created"); onClose(); }
     } catch (error) { setProblem(errorText(error)); } finally { setSaving(false); }
   }
   async function remove() {
@@ -195,8 +321,11 @@ function SettingsPanel({ bot, onClose, onChanged }: { bot?: NativeBotView; onClo
     try { await useNativeBots.getState().remove(bot.id, purge); onChanged?.(bot, "removed"); onClose(); } catch (error) { setProblem(errorText(error)); }
   }
 
+  const models = <ModelFields engine={engine} model={draft.model} effort={draft.effort} onChange={set} />;
+
   return <form className="botset-body" id="botset-panel-settings" role={bot ? "tabpanel" : undefined} aria-labelledby={bot ? "botset-tab-settings" : undefined} onSubmit={(event) => void submit(event)}>
     <div className="botset-scroll">
+    {!bot && <EngineCards value={engine} onChange={pickEngine}>{models}</EngineCards>}
     <section className="botset-card">
       <Row label="이름" htmlFor="botset-name">
         <Input id="botset-name" value={draft.name} maxLength={MAX_NATIVE_BOT_NAME} placeholder="예: 코드 조수" autoFocus={!bot} autoComplete="off" required onChange={(event) => set({ name: event.target.value })} />
@@ -209,8 +338,13 @@ function SettingsPanel({ bot, onClose, onChanged }: { bot?: NativeBotView; onClo
       </Row>}
     </section>
 
+    {bot && <section className="botset-card">
+      <div className="botset-section-head"><h3>모델</h3><span>고르지 않으면 {NATIVE_BOT_ENGINE_LABELS[engine]}의 기본값을 씁니다. 다음 말부터 바뀝니다.</span></div>
+      {models}
+    </section>}
+
     <section className="botset-card" aria-labelledby="botset-level-label">
-      <div className="botset-section-head"><h3 id="botset-level-label">권한</h3><span>화면에는 권한을 묻는 창이 없습니다. 봇은 여기서 허락한 만큼만 합니다.</span></div>
+      <div className="botset-section-head"><h3 id="botset-level-label">권한</h3><span>봇은 여기서 허락한 만큼만 합니다.</span></div>
       <div className="botset-levels" role="radiogroup" aria-labelledby="botset-level-label">
         {NATIVE_BOT_LEVELS.map((level) => {
           const Icon = LEVEL_ICONS[level];
@@ -221,30 +355,20 @@ function SettingsPanel({ bot, onClose, onChanged }: { bot?: NativeBotView; onClo
       </div>
       <p className="botset-level-hint" data-level={draft.level}>{draft.level === "full" && <AlertTriangle aria-hidden="true" />}{NATIVE_BOT_LEVEL_HINTS[draft.level]}
         {draft.level === "full" && " 믿고 맡길 일에만 쓰세요."}</p>
-      <Row label="프로젝트 폴더" hint={draft.level === "read" ? "봇이 읽을 수 있는 폴더" : "봇이 읽고 고칠 수 있는 폴더"} htmlFor="botset-folders">
-        <LineList id="botset-folders" items={draft.projectPaths} onChange={(projectPaths) => set({ projectPaths })} placeholder="C:\work\my-project" addLabel="프로젝트 폴더" max={MAX_NATIVE_BOT_PATHS} icon={FolderOpen}
-          empty="없음 — 봇은 자기 집 폴더만 씁니다" check={(value) => (ABSOLUTE.test(value) ? null : "절대 경로를 적어 주세요. 예: C:\\work\\my-project")} />
+      {note && <p className="botset-engine-note"><Info aria-hidden="true" />{note}</p>}
+      {draft.level !== "full" && features.ask && <Row label="화면에서 허락받기" hint="허락하지 않은 일은 채팅에서 물어봅니다. 예약은 묻지 않고 거부합니다">
+        <label className="planner-switch"><input type="checkbox" role="switch" checked={draft.ask} aria-label="화면에서 허락받기" onChange={(event) => set({ ask: event.target.checked })} /><span aria-hidden="true" /></label>
+      </Row>}
+      <Row label="프로젝트 폴더" hint={draft.level === "read" ? "봇이 읽을 수 있는 폴더" : "봇이 읽고 고칠 수 있는 폴더"}>
+        <FolderList id="botset-folders" items={draft.projectPaths} onChange={(projectPaths) => set({ projectPaths })} />
       </Row>
-      {draft.level === "work" && <Row label="허락한 명령" hint="Relay 명령은 이미 허락돼 있습니다. curl·powershell처럼 무엇이든 하는 명령을 허락하면 「전부」와 같습니다" htmlFor="botset-tools">
+      {draft.level === "work" && features.rules && <Row label="허락한 명령" hint="Relay 명령은 이미 허락돼 있습니다. curl·powershell처럼 무엇이든 하는 명령을 허락하면 「전부」와 같습니다" htmlFor="botset-tools">
         <LineList id="botset-tools" items={draft.allowedTools} onChange={(allowedTools) => set({ allowedTools })} placeholder="Bash(git status *)" addLabel="허락한 명령" max={MAX_NATIVE_BOT_TOOLS} icon={SquareTerminal}
           empty="없음 — 거부된 명령은 답 아래에서 바로 허락할 수 있습니다" check={(value) => (TOOL_RULE.test(value) ? null : "Bash(git status *) 꼴로 적어 주세요.")} />
       </Row>}
     </section>
 
-    <section className="botset-card">
-      <div className="botset-section-head"><h3>모델</h3><span>비워 두면 Claude Code의 기본값을 씁니다.</span></div>
-      <div className="botset-grid">
-        <label className="botset-field"><span>모델</span>
-          <Input value={draft.model} placeholder="기본" maxLength={80} spellCheck={false} autoComplete="off" onChange={(event) => set({ model: event.target.value })} /></label>
-        <label className="botset-field"><span>추론 강도</span>
-          <span className="botset-selectbox"><select className="botset-select" value={draft.effort} onChange={(event) => set({ effort: event.target.value as Draft["effort"] })}>
-            <option value="">기본</option>{NATIVE_BOT_EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
-          </select><ChevronDown aria-hidden="true" /></span></label>
-        <label className="botset-field"><span>한 번에 쓸 비용 한도</span>
-          <span className="botset-money"><i aria-hidden="true">$</i>
-            <Input value={draft.budget} placeholder="없음" inputMode="decimal" aria-invalid={budgetBad || undefined} onChange={(event) => set({ budget: event.target.value.replace(/[^0-9.]/g, "") })} /></span></label>
-      </div>
-    </section>
+    {features.mcp && <McpCard value={draft.mcp} level={draft.level} onChange={(mcp) => set({ mcp })} />}
 
     <StartupCard />
     {bot && <p className="botset-home" title={bot.home}><FolderOpen aria-hidden="true" /><span>집 폴더</span><code>{bot.home}</code></p>}

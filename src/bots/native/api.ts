@@ -1,16 +1,15 @@
 import {
-  MAX_NATIVE_BOT_MEMORY, nativeBotMemoryName, parseNativeBotInput, parseNativeBotText,
-  type NativeBot, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotResponse, type NativeBotTextResponse, type NativeBotView,
+  MAX_BOT_SCHEDULES, MAX_NATIVE_BOT_MEMORY, NATIVE_BOT_ENGINES, nativeBotMemoryName, parseBotScheduleInput, parseNativeBotInput, parseNativeBotText,
+  type BotSchedule, type BotScheduleInput, type BotScheduleListResponse, type BotScheduleResponse, type NativeBot, type NativeBotEngine, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse, type NativeBotResponse, type NativeBotTextResponse, type NativeBotView,
 } from "@relay/core";
 import { RelayError } from "../../errors";
-import { CLAUDE_TESTED_VERSION } from "./claude.engine";
 import { botHome, ensureHome, listMemory, readMemory, readSoul, removeHome, removeMemory, removeRuns, writeMemory, writeSoul } from "./home";
 import type { NativeBots } from "./index";
 
 export const NATIVE_BOTS_PATH = "/api/v1/bots/native";
 
 /** 내장 봇 API의 경로. 봇은 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/(bot_[a-f0-9]{12})(?:\/(delete|soul|memory|memory\/delete))?)?$/;
+export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|memory|memory\/delete|schedules)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
 
 export type NativeBotApiResult = { status: number; body: unknown };
 
@@ -33,12 +32,12 @@ export function nativeBotView(context: Pick<NativeBots, "botsDirectory">, bot: N
 
 export async function nativeBotList(context: NativeBots): Promise<NativeBotListResponse> {
   const counts = context.store.liveCounts();
-  const health = await context.adapter.health();
+  const engines = await context.adapter.catalog.statuses();
   const latest = context.store.latestWithRate();
   return {
     schemaVersion: 1,
     items: context.store.bots().map((bot) => nativeBotView(context, bot, counts.get(bot.id) ?? 0)),
-    cli: { ok: health.ok, ...(health.version ? { version: health.version } : {}), ...(health.reason ? { reason: health.reason } : {}), testedVersion: CLAUDE_TESTED_VERSION },
+    engines,
     rate: latest?.rate ?? null,
     apiKeySource: latest?.apiKeySource ?? null,
   };
@@ -73,13 +72,51 @@ export function removeNativeBot(context: NativeBots, id: string, purge: boolean)
   return { removed, home: botHome(context.botsDirectory, bot.id), purged: purge };
 }
 
+export function createSchedule(context: Pick<NativeBots, "store">, bot: NativeBot, input: BotScheduleInput): BotSchedule {
+  if (context.store.schedules(bot.id).length >= MAX_BOT_SCHEDULES) throw new RelayError("INVALID_ARGUMENT", `예약은 봇마다 ${MAX_BOT_SCHEDULES}개까지 둘 수 있습니다.`);
+  return context.store.createSchedule(bot.id, input);
+}
+
+/** 예약을 지금 한 번 돌린다(다음 시각은 그대로 둔다). */
+export function runScheduleNow(context: Pick<NativeBots, "store" | "scheduler">, schedule: BotSchedule): BotSchedule {
+  const result = context.scheduler.run(schedule);
+  if ("error" in result) throw new RelayError("CONFLICT", result.error, 2, 409);
+  return context.store.schedule(schedule.id)!;
+}
+
+/** 봇의 예약: 목록·만들기·고치기·지우기·지금 실행. */
+function serveSchedules(context: NativeBotApiContext, method: string, bot: NativeBot, id: string | undefined, action: string | undefined, query: Record<string, string>, body: unknown): NativeBotApiResult {
+  none(query, "예약");
+  const all = (): NativeBotApiResult => ({ status: 200, body: { schemaVersion: 1, items: context.store.schedules(bot.id).map((item) => context.adapter.scheduleView(item)) } satisfies BotScheduleListResponse });
+  const one = (schedule: BotSchedule, status = 200): NativeBotApiResult => ({ status, body: { schemaVersion: 1, schedule: context.adapter.scheduleView(schedule) } satisfies BotScheduleResponse });
+  if (!id) return method === "GET" ? all() : one(createSchedule(context, bot, parseBotScheduleInput(body) as BotScheduleInput), 201);
+
+  const schedule = context.store.schedule(id);
+  if (!schedule || schedule.botId !== bot.id) throw new RelayError("NOT_FOUND", "예약을 찾을 수 없습니다.", 3, 404);
+  if (!action) return method === "GET" ? one(schedule) : one(context.store.updateSchedule(id, parseBotScheduleInput(body, true))!);
+  if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
+  if (action === "run") return one(runScheduleNow(context, schedule));
+  context.store.removeSchedule(id);
+  return all();
+}
+
 /** 로컬 Relay 웹 서버의 내장 봇 API 처리기. 요청 검사(출처·본문 크기)는 부르는 쪽이 한다. */
 export async function serveNativeBots(
   context: NativeBotApiContext, method: string, pathname: string, query: Record<string, string>, body: unknown,
 ): Promise<NativeBotApiResult | undefined> {
   const match = NATIVE_BOT_API.exec(pathname);
   if (!match) return undefined;
-  const [, id, action] = match;
+  if (pathname === `${NATIVE_BOTS_PATH}/engines`) {
+    if (method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", "GET만 허용합니다.", 2, 405);
+    // 목록을 읽는 데 걸리는 시간이 에이전트마다 달라, 화면은 하나씩(`?engine=grok`) 따로 묻는다.
+    const { engine, ...rest } = query;
+    none(rest, "에이전트 목록");
+    if (engine !== undefined && !(NATIVE_BOT_ENGINES as readonly string[]).includes(engine)) throw new RelayError("INVALID_ARGUMENT", `engine: ${NATIVE_BOT_ENGINES.join("·")} 가운데 하나여야 합니다.`);
+    const { catalog } = context.adapter;
+    return { status: 200, body: { schemaVersion: 1, engines: engine ? [await catalog.models(engine as NativeBotEngine)] : await catalog.allModels() } satisfies NativeBotModelsResponse };
+  }
+  const [, id, action, scheduleId, scheduleAction] = match;
+  if (scheduleId && action !== "schedules") return undefined;
   const one = (bot: NativeBot): NativeBotResponse => ({ schemaVersion: 1, bot: nativeBotView(context, bot, context.store.liveCounts().get(bot.id) ?? 0) });
 
   if (!id) {
@@ -112,6 +149,7 @@ export async function serveNativeBots(
     return { status: 200, body: { schemaVersion: 1, ...result } };
   }
 
+  if (action === "schedules") return serveSchedules(context, method, found, scheduleId, scheduleAction, query, body);
   if (action === "soul") {
     none(query, "SOUL.md");
     if (method === "POST") writeSoul(context.botsDirectory, found, parseNativeBotText(body));

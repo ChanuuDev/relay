@@ -27,7 +27,7 @@ const makeRunner = (options: Partial<BotRunnerOptions> = {}) => {
   return runner;
 };
 
-const newBot = (name = "조수") => store.create({ name, description: "", model: null, effort: null, level: "work", projectPaths: [], allowedTools: [], budgetUsd: null, enabled: true });
+const newBot = (name = "조수") => store.create({ name, description: "", engine: "claude", model: null, effort: null, level: "work", projectPaths: [], allowedTools: [], mcp: "", ask: false, enabled: true });
 
 const plan = (scenario: string, text = "안녕하세요", extra: string[] = []) => (): RunPlan => ({
   command: process.execPath, cwd: f.dir,
@@ -113,7 +113,7 @@ describe("실행기", () => {
 
   test("같은 프로젝트 폴더를 고치는 봇은 줄을 서고, 읽기만 하는 봇과 다른 폴더의 봇은 함께 돈다", async () => {
     const runner = makeRunner({ maxRuns: 4 });
-    const make = (name: string, level: NativeBot["level"], folder: string) => store.create({ name, description: "", model: null, effort: null, level, projectPaths: [path.join(f.dir, folder)], allowedTools: [], budgetUsd: null, enabled: true });
+    const make = (name: string, level: NativeBot["level"], folder: string) => store.create({ name, description: "", engine: "claude", model: null, effort: null, level, projectPaths: [path.join(f.dir, folder)], allowedTools: [], mcp: "", ask: false, enabled: true });
     const writer = make("고치는 봇", "work", "repo");
     const inside = make("안쪽 봇", "full", "repo/packages/core");
     const reader = make("읽는 봇", "read", "repo");

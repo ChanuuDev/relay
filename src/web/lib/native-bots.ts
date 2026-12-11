@@ -1,12 +1,12 @@
 import { create } from "zustand";
 import type {
-  NativeBotInput, NativeBotListResponse, NativeBotMemoryFile, NativeBotMemoryResponse, NativeBotRate, NativeBotResponse, NativeBotTextResponse, NativeBotView,
+  BotScheduleInput, BotScheduleListResponse, BotScheduleResponse, BotScheduleView, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotListResponse, NativeBotMemoryFile, NativeBotMemoryResponse, NativeBotModels, NativeBotModelsResponse, NativeBotRate, NativeBotResponse, NativeBotTextResponse, NativeBotView,
 } from "@relay/core";
 
 /* Relay 내장 봇(Relay가 에이전트 CLI를 직접 띄우는 봇)의 설정 화면 상태. `/api/v1/bots/native*`를 읽고 쓴다.
    봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 Relay가 답한다. 이 경로가 없는 서버(브라우저 모드, 옛 서버)에서는 available이 false다. */
 
-export type { NativeBotInput, NativeBotMemoryFile, NativeBotView };
+export type { BotScheduleInput, BotScheduleView, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotView };
 
 const API = "/api/v1/bots/native";
 export const NATIVE_ADAPTER = "native";
@@ -21,7 +21,7 @@ async function request<T>(url: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
     response = await fetch(url, {
-      method: body === undefined ? "GET" : "POST", cache: "no-store", signal: AbortSignal.timeout(20_000),
+      method: body === undefined ? "GET" : "POST", cache: "no-store", signal: AbortSignal.timeout(30_000),
       headers: body === undefined ? {} : { "Content-Type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -38,11 +38,15 @@ interface NativeBotsState {
   /** null: 아직 모름 · true: 이 서버에서 봇을 만들 수 있음 · false: 이 서버에는 내장 봇이 없음 */
   available: boolean | null;
   items: NativeBotView[];
-  cli: NativeBotListResponse["cli"] | null;
+  /** 에이전트 CLI들의 상태. 아직 모르면 null이다. */
+  engines: NativeBotEngineStatus[] | null;
+  /** 에이전트마다 쓸 수 있는 모델과 추론 강도. 아직 모르는 에이전트는 들어 있지 않다(설정 창을 열 때 읽는다). */
+  models: Partial<Record<NativeBotEngine, NativeBotModels>>;
   rate: NativeBotRate | null;
   apiKeySource: string | null;
 
   refresh(): Promise<void>;
+  loadModels(engine: NativeBotEngine): Promise<void>;
   create(input: Partial<NativeBotInput> & { name: string }): Promise<NativeBotView>;
   update(id: string, patch: Partial<NativeBotInput>): Promise<NativeBotView>;
   remove(id: string, purge: boolean): Promise<void>;
@@ -54,6 +58,11 @@ interface NativeBotsState {
   readMemory(id: string, name: string): Promise<string>;
   writeMemory(id: string, name: string, text: string): Promise<NativeBotMemoryFile[]>;
   removeMemory(id: string, name: string): Promise<NativeBotMemoryFile[]>;
+  schedules(id: string): Promise<BotScheduleView[]>;
+  createSchedule(id: string, input: BotScheduleInput): Promise<BotScheduleView>;
+  updateSchedule(id: string, scheduleId: string, patch: Partial<BotScheduleInput>): Promise<BotScheduleView>;
+  runSchedule(id: string, scheduleId: string): Promise<BotScheduleView>;
+  removeSchedule(id: string, scheduleId: string): Promise<BotScheduleView[]>;
 }
 
 export const useNativeBots = create<NativeBotsState>((set, get) => {
@@ -63,15 +72,24 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
   const one = (id: string) => `${API}/${encodeURIComponent(id)}`;
 
   return {
-    available: null, items: [], cli: null, rate: null, apiKeySource: null,
+    available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null,
 
     async refresh() {
       try {
         const data = await request<NativeBotListResponse>(API);
-        set({ available: true, items: data.items, cli: data.cli, rate: data.rate, apiKeySource: data.apiKeySource });
+        set({ available: true, items: data.items, engines: data.engines, rate: data.rate, apiKeySource: data.apiKeySource });
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) set({ available: false, items: [] });
       }
+    },
+
+    async loadModels(engine) {
+      let listed: NativeBotModels | undefined;
+      try { listed = (await request<NativeBotModelsResponse>(`${API}/engines?engine=${engine}`)).engines[0]; } catch (error) {
+        // 앞서 읽은 목록이 있으면 그대로 둔다.
+        listed = get().models[engine] ?? { engine, models: [], base: { efforts: [] }, error: errorText(error) };
+      }
+      if (listed) set((state) => ({ models: { ...state.models, [engine]: listed } }));
     },
 
     async create(input) {
@@ -104,6 +122,11 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
     async readMemory(id, name) { return (await request<NativeBotTextResponse>(`${one(id)}/memory?name=${encodeURIComponent(name)}`)).text; },
     async writeMemory(id, name, text) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory`, { name, text })).files; },
     async removeMemory(id, name) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory/delete`, { name })).files; },
+    async schedules(id) { return (await request<BotScheduleListResponse>(`${one(id)}/schedules`)).items; },
+    async createSchedule(id, input) { return (await request<BotScheduleResponse>(`${one(id)}/schedules`, input)).schedule; },
+    async updateSchedule(id, scheduleId, patch) { return (await request<BotScheduleResponse>(`${one(id)}/schedules/${scheduleId}`, patch)).schedule; },
+    async runSchedule(id, scheduleId) { return (await request<BotScheduleResponse>(`${one(id)}/schedules/${scheduleId}/run`, {})).schedule; },
+    async removeSchedule(id, scheduleId) { return (await request<BotScheduleListResponse>(`${one(id)}/schedules/${scheduleId}/delete`, {})).items; },
   };
 });
 

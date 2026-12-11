@@ -14,7 +14,7 @@ import type { ChatAttachment, ChatDenial, NativeBot } from "@relay/core";
 
 /** 규칙 두 꼴: 인자 없이 부르는 것과 인자를 붙여 부르는 것. */
 const bash = (command: string) => [`Bash(${command})`, `Bash(${command} *)`];
-const bashAll = (commands: string[]) => commands.flatMap(bash);
+export const bashAll = (commands: string[]) => commands.flatMap(bash);
 
 /** 읽기만 하는 relay 명령. 뒤에 인자를 붙여도 읽기다. */
 export const RELAY_READ_COMMANDS = [
@@ -47,6 +47,9 @@ export const RELAY_DENIED_COMMANDS = [
   "relay migrate", "relay remote", "relay outbox", "relay notes", "relay open-url",
   "relay task delete", "relay inbox delete", "relay blueprint export", "relay blueprint import",
 ];
+
+/** 세션 기록을 남기는 relay 명령. 사용자의 전역 지침이 시켜도 봇은 하지 않는다(대화는 Relay Chat이 남긴다). */
+export const RELAY_SESSION_COMMANDS = ["relay record", "relay update", "relay continue"];
 
 /** 읽기 수준의 기본 도구. Write·Edit는 기억 폴더에 적을 때만 받아들여지고 그 밖에서는 거부된다. */
 export const READ_LEVEL_TOOLS = ["Read", "Glob", "Grep", "Bash", "Skill", "Write", "Edit"];
