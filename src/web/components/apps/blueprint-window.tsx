@@ -24,7 +24,7 @@ import { useDesktop } from "../../lib/desktop-store";
 import { childMap, labelOf, noteCounts, pathOf, search as searchNotes, useNotes, visibleRows, type Folder, type Item, type Items, type Note } from "../../lib/notes";
 import { resource, type BriefSession, type ListData } from "../../lib/queries";
 import { deliveryChatLabel, NODE_META, PALETTE_NODES, useBlueprints } from "../../lib/blueprint";
-import { bundleKey, openBoard, usePlanner } from "../../lib/planner";
+import { bundleKey, openBoard, openNote, usePlanner } from "../../lib/planner";
 import { BlueprintCanvas } from "./blueprint-canvas";
 import { BlueprintBotsView } from "./blueprint-bots";
 import { BlueprintInboxView } from "./blueprint-inbox";
@@ -98,7 +98,6 @@ function deliveryFallbackSummary(d: BotDelivery): string {
 
 export function BlueprintWindow({ copy }: { copy: (value: string) => void | Promise<void> }) {
   const isOpen = useDesktop((s) => s.windows.blueprint.open);
-  const openApp = useDesktop((s) => s.open);
 
   const blueprintsMap = useBlueprints((s) => s.blueprints);
   const status = useBlueprints((s) => s.status);
@@ -286,11 +285,6 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
   const canUndo = Boolean(active && (undoStack[active.id]?.length ?? 0) > 0);
   const onlineBotsCount = botItems.filter((b) => b.status === "online").length;
 
-  function openNoteInNotes(noteId: string) {
-    useNotes.getState().select(noteId);
-    openApp("notes");
-  }
-
   function openOutputPicker(kind: "must" | "context" | "sessions") {
     if (!outputNode) return;
     setPicker({ kind, targetNodeId: outputNode.id, targetPort: kind });
@@ -403,17 +397,17 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
           right={
             view === "canvas" ? (
               <div className="bp-title-tools" role="group" aria-label="블루프린트 도구">
-                <Button type="button" variant="ghost" size="xs" onClick={() => createBlueprint()}>
-                  <Plus aria-hidden="true" />새 설계도
+                <Button type="button" variant="ghost" size="xs" aria-label="새 설계도" title="새 설계도" onClick={() => createBlueprint()}>
+                  <Plus aria-hidden="true" /><span className="bp-tool-label">새 설계도</span>
                 </Button>
-                <Button type="button" variant="ghost" size="xs" disabled={!active} title="하위 메모와 그룹을 묶을 빈 그룹 추가 (보드 우클릭으로도 가능)" onClick={() => active && addNode(active.id, "group")}>
-                  <FolderTree aria-hidden="true" />그룹 추가
+                <Button type="button" variant="ghost" size="xs" disabled={!active} aria-label="그룹 추가" title="그룹 추가: 하위 메모와 그룹을 묶을 빈 그룹 (보드 우클릭으로도 가능)" onClick={() => active && addNode(active.id, "group")}>
+                  <FolderTree aria-hidden="true" /><span className="bp-tool-label">그룹 추가</span>
                 </Button>
-                <Button type="button" variant="ghost" size="xs" disabled={!outputNode} title="필수 기준에 연결할 메모·폴더·세션 선택" onClick={() => openOutputPicker("must")}>
-                  <ShieldCheck aria-hidden="true" />필수 기준
+                <Button type="button" variant="ghost" size="xs" disabled={!outputNode} aria-label="필수 기준" title="필수 기준에 연결할 메모·폴더·세션 선택" onClick={() => openOutputPicker("must")}>
+                  <ShieldCheck aria-hidden="true" /><span className="bp-tool-label">필수 기준</span>
                 </Button>
-                <Button type="button" variant="ghost" size="xs" disabled={!outputNode} title="작업 세션에 연결할 세션 선택" onClick={() => openOutputPicker("sessions")}>
-                  <Terminal aria-hidden="true" />작업 세션
+                <Button type="button" variant="ghost" size="xs" disabled={!outputNode} aria-label="작업 세션" title="작업 세션에 연결할 세션 선택" onClick={() => openOutputPicker("sessions")}>
+                  <Terminal aria-hidden="true" /><span className="bp-tool-label">작업 세션</span>
                 </Button>
                 <Button type="button" variant="ghost" size="icon-sm" aria-label="자동 정렬" title="자동 정렬"
                   disabled={!active} onClick={() => active && autoLayout(active.id)}>
@@ -672,7 +666,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                       items={items}
                       sessions={sessionMap}
                       compiled={compiled}
-                      onOpenNote={openNoteInNotes}
+                      onOpenNote={openNote}
                       onOpenPicker={setPicker}
                     />
                     <aside className="bp-floating-palette material-chrome" aria-label="노드 추가 팔레트">
@@ -930,7 +924,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                     onRemoveEdge={(edgeId) => removeEdge(active.id, edgeId)}
                     onRetargetOutput={(nodeId, targetId, targetPort) => retargetNodeOutput(active.id, nodeId, targetId, targetPort)}
                     onSelectNode={(id) => selectNode(id)}
-                    onOpenNote={openNoteInNotes}
+                    onOpenNote={openNote}
                     onOpenPicker={setPicker}
                   />
                 ) : (

@@ -1,0 +1,75 @@
+import { useEffect, useRef, useState } from "react";
+import { useGSAP } from "@gsap/react";
+import { Check, Info, X } from "lucide-react";
+import { Button } from "./ui/button";
+import { Textarea } from "./ui/textarea";
+import { useFeedback } from "../lib/feedback";
+import { enter, enterToast, exit, exitToast } from "../lib/motion";
+
+const SHOWN_MS = { done: 3000, note: 8000 };
+
+/** 복사했다는 알림과 복사하지 못했을 때의 원문 상자. 바탕화면과 앱 창이 하나씩 둔다. */
+export function Feedback() {
+  return <><ToastLine /><CopyFallbackBox /></>;
+}
+
+/** D3 토스트: 등장은 back.out으로 튀어오르고, 잠시 뒤 종료 트윈이 끝나면 언마운트한다. */
+function ToastLine() {
+  const toast = useFeedback((state) => state.toast);
+  const [leaving, setLeaving] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!toast) return;
+    setLeaving(false);
+    const timer = setTimeout(() => setLeaving(true), SHOWN_MS[toast.tone]);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  useGSAP(() => {
+    const element = ref.current;
+    if (!toast || !element) return;
+    if (!leaving) { enterToast(element); return; }
+    void exitToast(element).then(() => {
+      if (useFeedback.getState().toast?.id === toast.id) useFeedback.setState({ toast: null });
+      setLeaving(false);
+    });
+  }, { dependencies: [toast?.id, leaving] });
+  if (!toast) return null;
+  return <div id="copy-status" className="copy-toast material-toast" role="status" ref={ref} data-tone={toast.tone} data-leaving={leaving ? "" : undefined}>
+    {toast.tone === "done" ? <Check aria-hidden="true" /> : <Info aria-hidden="true" />}<span>{toast.text}</span>
+  </div>;
+}
+
+/** D4 복사 폴백: 오른쪽에서 들어오고, Esc 종료 트윈 뒤 언마운트한다. */
+function CopyFallbackBox() {
+  const fallback = useFeedback((state) => state.fallback);
+  const [leaving, setLeaving] = useState(false);
+  const boxRef = useRef<HTMLElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!fallback) return;
+    setLeaving(false);
+    textRef.current?.focus();
+    textRef.current?.select();
+  }, [fallback]);
+  useGSAP(() => {
+    const element = boxRef.current;
+    if (!fallback || !element) return;
+    if (!leaving) { enter(element, { x: 16, y: 0 }); return; }
+    void exit(element).then(() => {
+      if (useFeedback.getState().fallback === fallback) useFeedback.setState({ fallback: null });
+      setLeaving(false);
+    });
+  }, { dependencies: [fallback, leaving] });
+  if (!fallback) return null;
+  const close = () => {
+    if (leaving) return;
+    setLeaving(true);
+    // 초점은 애니메이션과 무관하게 즉시 돌려준다(§4-1).
+    fallback.trigger?.focus({ preventScroll: true });
+  };
+  return <section id="copy-fallback" className="copy-fallback material-menu" aria-labelledby="copy-label" ref={boxRef} data-leaving={leaving ? "" : undefined}
+    onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
+    <div><label id="copy-label" htmlFor="copy-text">자동 복사 실패 — 아래 원문을 선택하여 복사하세요.</label><Button variant="ghost" size="icon-sm" aria-label="복사 원문 닫기" onClick={close}><X /></Button></div>
+    <Textarea id="copy-text" ref={textRef} value={fallback.text} readOnly />
+  </section>;
+}

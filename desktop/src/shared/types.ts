@@ -10,11 +10,25 @@ export interface RemoteConfig {
   deviceName: string;
 }
 
+/** 화면 모드. desktop은 본 창 하나에 바탕화면을 그리고, dock은 본 창 없이 독바만 띄운다. */
+export type ShellKind = "desktop" | "dock";
+export interface DockSettings {
+  /** 늘 다른 창 위에 둔다. 없으면 켠 것이다. */
+  alwaysOnTop?: boolean;
+  /** 쓰지 않을 때 화면 아래로 숨긴다. 없으면 끈 것이다. */
+  autoHide?: boolean;
+  /** 독바를 둘 모니터. 없으면 주 모니터다. */
+  displayId?: number | null;
+}
+
 export interface DesktopConfig {
   /** 로그인 때 트레이로 조용히 시작 */
   autoLaunch: boolean;
   /** 창을 닫으면 종료하지 않고 트레이로 */
   keepServerRunning?: boolean; closeToTray: boolean;
+  /** 없으면 desktop */
+  shell?: ShellKind;
+  dock?: DockSettings;
 }
 
 export interface RelayConfig {

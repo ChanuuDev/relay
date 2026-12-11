@@ -7,7 +7,7 @@ import type { ListData } from "../../lib/queries";
 import { getJson, listUrl, type FileEntry, type Listing, type Places } from "../../lib/files";
 import { childMap, labelOf, pathOf, search, useNotes, visibleRows, type Item } from "../../lib/notes";
 import { imageFilesOf } from "../../lib/note-images";
-import { openBlueprint, openLocalFile, openLocalFolder, openMemo, openSession, opensOnDesktop } from "../../lib/chat-open";
+import { openBlueprint, openLocalFile, openLocalFolder, openMemo, openSession } from "../../lib/chat-open";
 import { useChat, type ChatAttachment } from "../../lib/chat";
 import { useLightbox } from "../../lib/chat-lightbox";
 import { touchScreen } from "../../lib/touch";
@@ -93,15 +93,13 @@ export function AttachmentChips({ items, onRemove, pending = 0 }: { items: ChatA
     {items.map((item) => {
       const Icon = ICONS[item.kind];
       const picture = uploadUrl(item);
-      // 별도 창에는 파일 탐색기·블루프린트·세션 창이 없어 그것들은 열지 않는다.
-      const opens = opensOnDesktop || !(item.kind === "directory" || item.kind === "blueprint" || item.kind === "session");
       const detail = item.kind === "session" ? `${item.provider} · ${item.id}` : item.kind === "chat" ? item.name : item.path ?? item.id ?? item.name;
       const body = <>
         {picture ? <img className="chat-chip-thumb" src={picture} alt="" loading="lazy" /> : <Icon aria-hidden="true" />}
         <span className="chat-chip-name">{item.name}</span>
       </>;
       return <li key={attachmentKey(item)} className="chat-chip" data-kind={item.kind} title={`${KIND_LABEL[item.kind]} · ${detail}`}>
-        {opens ? <button type="button" className="chat-chip-open" aria-label={`${KIND_LABEL[item.kind]} ${item.name} ${picture ? "크게 보기" : "열기"}`} onClick={() => openAttachment(item)}>{body}</button> : <span className="chat-chip-open">{body}</span>}
+        <button type="button" className="chat-chip-open" aria-label={`${KIND_LABEL[item.kind]} ${item.name} ${picture ? "크게 보기" : "열기"}`} onClick={() => openAttachment(item)}>{body}</button>
         {onRemove && <button type="button" className="chat-chip-remove" aria-label={`${item.name} 빼기`} onClick={() => onRemove(item)}><X aria-hidden="true" /></button>}
       </li>;
     })}

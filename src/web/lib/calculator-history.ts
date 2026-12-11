@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { Calculation, HistoryAction } from "../../calculator/calculator.store";
+import { pendingBox } from "./pending-box";
 
 export type { Calculation };
 export const HISTORY_PATH = "/api/v1/calculator/history";
@@ -22,16 +23,16 @@ type State = {
   clear: () => void;
 };
 
-function readPending(): HistoryAction[] {
-  try {
-    const value = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "[]") as unknown;
-    return Array.isArray(value) ? value.filter((entry): entry is HistoryAction => Boolean(entry) && typeof entry === "object" && "action" in entry) : [];
-  } catch { return []; }
+/** 차례가 있는 변경을 상자에 넣는 꼴. 열쇠는 변경의 JSON이고, 같은 변경(전체 삭제)이 거듭되면 마지막 자리만 남긴다. */
+function inOrder(list: HistoryAction[]) {
+  const entries = new Map<string, HistoryAction>();
+  for (const change of list) { const key = JSON.stringify(change); entries.delete(key); entries.set(key, change); }
+  return entries;
 }
-function writePending(pending: HistoryAction[]) {
-  try { if (pending.length) localStorage.setItem(PENDING_KEY, JSON.stringify(pending)); else localStorage.removeItem(PENDING_KEY); }
-  catch { /* 저장 공간이 없어도 이 창에서는 이력이 보인다. */ }
-}
+const box = pendingBox<HistoryAction>(PENDING_KEY, {
+  parse: (value) => inOrder(Array.isArray(value) ? value.filter((entry): entry is HistoryAction => Boolean(entry) && typeof entry === "object" && "action" in entry) : []),
+  format: (entries) => [...entries.values()],
+});
 function merge(server: Calculation[], pending: HistoryAction[]) {
   let items = server;
   for (const change of pending) {
@@ -58,7 +59,7 @@ export const useCalculatorHistory = create<State>((set, get) => {
   const update = (patch: Partial<Pick<State, "server" | "pending">>) => {
     const server = patch.server ?? get().server;
     const pending = patch.pending ?? get().pending;
-    if (patch.pending) writePending(pending);
+    if (patch.pending) box.write(inOrder(pending));
     set({ server, pending, items: merge(server, pending) });
   };
   /** 쌓인 변경을 순서대로 보낸다. 다 보내면 서버 목록을 다시 받는다. */
@@ -87,13 +88,21 @@ export const useCalculatorHistory = create<State>((set, get) => {
     if (!get().pending.length) void get().load();
   }
   const queue = (change: HistoryAction) => { update({ pending: [...get().pending, change] }); void flush(); };
+  // 변경을 다 보내지 못하고 닫힌 창이 있으면 이 창이 이어받아 보낸다.
+  window.addEventListener("pagehide", () => { if (get().pending.length) box.leave(); });
+  box.onLeft((left) => {
+    if (get().status === "idle") return;
+    const known = inOrder(get().pending);
+    update({ pending: [...get().pending, ...[...left].filter(([key]) => !known.has(key)).map(([, change]) => change)] });
+    void flush();
+  });
 
   return {
     server: [], pending: [], items: [], status: "idle", sync: "saved",
     async load() {
       if (get().status === "idle") {
         // 지난번에 보내지 못한 변경부터 되살린다.
-        const pending = readPending();
+        const pending = [...box.take().values()];
         set({ status: "loading", pending, items: merge([], pending) });
         if (pending.length) void flush();
       }

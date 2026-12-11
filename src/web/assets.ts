@@ -2,7 +2,9 @@ import html from "./public/index.html" with { type: "text" };
 import themeScript from "./public/theme.js" with { type: "text" };
 import manifest from "./public/manifest.webmanifest" with { type: "text" };
 import serviceWorker from "./public/sw.js" with { type: "text" };
+import dockHtml from "./public/dock.html" with { type: "text" };
 import js from "./generated/app.js" with { type: "text" };
+import dockJs from "./generated/dock.js" with { type: "text" };
 import mermaidFrameJs from "./generated/mermaid-frame.js" with { type: "text" };
 import katexJs from "./generated/katex.js" with { type: "text" };
 import mermaidFrame from "./public/mermaid-frame.html" with { type: "text" };
@@ -60,7 +62,7 @@ export type Asset = { body: string; type: string } | { file: string; type: strin
 const image = (file: string, type: string): Asset => ({ file, type, cache: "public, max-age=86400" });
 
 /** 화면 자산과 실행 파일의 커밋 식별자. HTML과 health가 같은 값을 써 재설치 뒤 열린 화면을 새로 고친다. */
-export const buildId = Bun.hash(`${html as unknown as string}\0${js}\0${css}\0${serviceWorker}\0${mermaidFrameJs}\0${katexJs}\0${process.env.RELAY_BUILD_REVISION ?? ""}`).toString(36);
+export const buildId = Bun.hash(`${html as unknown as string}\0${dockHtml as unknown as string}\0${js}\0${dockJs}\0${css}\0${serviceWorker}\0${mermaidFrameJs}\0${katexJs}\0${process.env.RELAY_BUILD_REVISION ?? ""}`).toString(36);
 
 /** 메모의 Mermaid 다이어그램을 그리는 숨은 틀. 서버가 이 틀에만 맞는 보안 헤더를 붙여 보낸다(security.ts의 diagramHeaders). */
 export const mermaidFrameHtml = mermaidFrame as unknown as string;
@@ -73,6 +75,9 @@ export const assets = new Map<string, Asset>([
   // 설치형 앱(PWA): 매니페스트와 서버가 꺼져 있을 때 화면을 여는 서비스 워커.
   ["/manifest.webmanifest", { body: manifest, type: "application/manifest+json; charset=utf-8" }],
   ["/sw.js", { body: serviceWorker, type: "text/javascript; charset=utf-8" }],
+  // 독바 창(Windows 앱의 독바 분리 모드).
+  ["/dock", { body: (dockHtml as unknown as string).replace("%RELAY_BUILD%", buildId), type: "text/html; charset=utf-8" }],
+  ["/dock.js", { body: dockJs, type: "text/javascript; charset=utf-8" }],
   ["/app.js", { body: js, type: "text/javascript; charset=utf-8" }],
   ["/mermaid-frame.js", { body: mermaidFrameJs, type: "text/javascript; charset=utf-8" }],
   ["/katex.js", { body: katexJs, type: "text/javascript; charset=utf-8" }],

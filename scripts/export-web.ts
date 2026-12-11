@@ -20,6 +20,8 @@ const write = (route: string, data: string | Buffer) => {
   writeFileSync(target, data);
 };
 for (const [route, asset] of assets) {
+  // 독바 창은 Windows 앱만 띄운다.
+  if (route === "/dock" || route === "/dock.js") continue;
   if ("file" in asset) {
     const target = path.join(output, route.replace(/^\//, ""));
     mkdirSync(path.dirname(target), { recursive: true });

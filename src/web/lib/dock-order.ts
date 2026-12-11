@@ -27,6 +27,12 @@ export function writeDockOrder(order: readonly AppId[]) {
   try { localStorage.setItem(DOCK_ORDER_KEY, JSON.stringify(order)); } catch { /* 저장 실패는 화면 동작에 영향이 없다. */ }
 }
 
+/** full 가운데 일부(shown)만 보이는 자리에서 바꾼 순서를 full에 되적는다. 보이지 않는 앱은 있던 자리를 지킨다. */
+export function writeShown(full: readonly AppId[], shown: readonly AppId[]): AppId[] {
+  const visible = new Set(shown), queue = [...shown];
+  return full.map((id) => (visible.has(id) ? queue.shift()! : id));
+}
+
 /** id를 to 자리로 옮긴 새 배열. 범위를 넘으면 끝에 붙인다. */
 export function moveDockItem(order: readonly AppId[], id: AppId, to: number): AppId[] {
   const next = order.filter((item) => item !== id);

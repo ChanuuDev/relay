@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useGSAP } from "@gsap/react";
 import { Moon, Sun } from "lucide-react";
 import { APPS, APP_IDS, type AppId } from "../../lib/app-config";
+import { setDesktopShell, useDesktopShell } from "../../lib/desktop-shell";
 import { useDesktop } from "../../lib/desktop-store";
 import { popScale, spinIn } from "../../lib/motion";
 import { useInstall } from "../../lib/pwa";
@@ -38,6 +39,7 @@ export function MenuBar({ connection, dark, mode }: { connection: Connection; da
   const windows = useDesktop((state) => state.windows);
   const theme = useUI((state) => state.theme);
   const setTheme = useUI((state) => state.setTheme);
+  const desktopShell = useDesktopShell();
   const canInstall = useInstall((state) => Boolean(state.prompt) && !state.standalone);
   const [menu, setMenu] = useState<{ kind: MenuKind; left: number; top: number } | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -99,6 +101,8 @@ export function MenuBar({ connection, dark, mode }: { connection: Connection; da
     themeItem("dark", "다크"), themeItem("light", "라이트"), themeItem("system", "시스템"),
     { kind: "separator", id: "sep-2" },
     { kind: "item", id: "reset", label: "창 배치 초기화", onSelect: () => useDesktop.getState().resetLayout() },
+    // Windows 앱에서만 보인다. 누르면 이 화면이 닫히고 독바만 바탕화면에 남는다.
+    ...(desktopShell ? [{ kind: "item", id: "dock-mode", label: "독바 분리 모드로 바꾸기", onSelect: () => setDesktopShell({ mode: "dock" }) } satisfies MenuEntry] : []),
   ];
   const target = focused as AppId | null;
   const windowItems: MenuEntry[] = [

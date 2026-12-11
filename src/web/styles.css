@@ -332,9 +332,10 @@ body[data-window-dragging] .window-frame { transition: none; }
 /* 제목 표시줄을 숨긴 창(Windows 앱·설치한 앱)에서는 상단바가 제목 표시줄이다. 창 조작 버튼 자리를 비우고, 빈 곳을 잡아 창을 옮긴다. */
 html[data-titlebar] .titlebar[data-popout-titlebar] { min-height: max(52px, var(--menubar-height)); padding-left: calc(var(--titlebar-left) + 16px); padding-right: calc(var(--titlebar-right) + 10px);
   -webkit-app-region: drag; app-region: drag; }
-html[data-titlebar] .titlebar[data-popout-titlebar] :is(button, input, a, [role="button"], [role="group"]),
+html[data-titlebar] .titlebar[data-popout-titlebar] :is(button, input, select, textarea, label, a, [role="button"], [role="group"], [role="radiogroup"], [role="tablist"], [role="combobox"]),
 html[data-titlebar] [data-shell="popout"] :is(.desktop-menu, .material-menu, [role="menu"], [role="dialog"]) { -webkit-app-region: no-drag; app-region: no-drag; }
 .desktop[data-shell="popout"] .update-toast { top: calc(max(52px, var(--menubar-height)) + 10px); }
+.desktop[data-shell="popout"] :is(.copy-toast, .copy-fallback) { bottom: 44px; }
 /* Windows 11의 앱 창(data-native-glass, desktop/src/preload/shell.ts): 바탕화면 그림 대신 운영체제가 흐려 주는 실제 뒤 배경이 유리 너머로 비친다.
    흐림과 물들임은 운영체제 창이 맡으므로 화면의 유리는 옅게 덮기만 한다. 그림 요소는 제목 표시줄 색을 재는 데 쓰여(lib/pwa.ts) 숨기기만 한다. */
 :root { --native-glass-fill: rgba(255, 255, 255, .34); --native-glass-dim: rgba(255, 255, 255, .5); }
@@ -359,6 +360,9 @@ html[data-titlebar] [data-shell="popout"] :is(.desktop-menu, .material-menu, [ro
 .titlebar-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
 .titlebar-right { display: flex; align-items: center; gap: 8px; }
 .window-controls { display: flex; align-items: center; gap: 2px; padding-left: 12px; border-left: 1px solid var(--glass-control-border); }
+.window-popout[data-slot="button"] { width: 28px; height: 28px; margin-right: -6px; border-radius: var(--radius-control); color: inherit; }
+.window-popout[data-slot="button"] svg { width: 15px; height: 15px; }
+.window:not([data-focused]) .window-popout[data-slot="button"] { color: var(--glass-text-muted); }
 .window-control { display: grid; place-items: center; width: 30px; height: 28px; border: 1px solid transparent; border-radius: var(--radius-control); color: inherit; cursor: pointer; transition: background-color .12s ease-out, color .12s ease-out; }
 .window-control svg { width: 14px; height: 14px; }
 .window-control:hover:not(:disabled) { background: var(--glass-control-hover); }
@@ -390,6 +394,21 @@ body[data-dock-dragging], body[data-dock-dragging] * { cursor: grabbing !importa
   white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--foreground); background: var(--dock-tip-fill);
   border: 1px solid var(--dock-tip-border); box-shadow: var(--glass-highlight), 0 6px 18px rgba(0, 0, 0, .28); }
 .dock-tip::after { content: ""; position: absolute; top: 100%; left: 50%; width: 10px; height: 6px; transform: translateX(-50%); background: var(--dock-tip-fill); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+
+/* 독바 창(/dock): Windows 앱이 바탕화면에 띄우는 독바. 창 밖을 흐리게 비출 수 없으므로 거의 불투명하게 채운다.
+   그림자는 창이 포인터를 받는 자리(막대 둘레 12px) 안에서 끝나야 잘려 보이지 않는다(src/web/dock.tsx의 SHADOW). */
+html[data-dock-window], html[data-dock-window] body { background: transparent; }
+html[data-dock-window] .material-dock { backdrop-filter: none; border-color: rgba(0, 0, 0, .12);
+  background: linear-gradient(to bottom, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0) 60%), rgba(246, 246, 248, .86);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 2px 8px rgba(0, 0, 0, .26); }
+html.dark[data-dock-window] .material-dock { border-color: rgba(255, 255, 255, .16);
+  background: linear-gradient(to bottom, rgba(255, 255, 255, .1), rgba(255, 255, 255, .02) 60%), rgba(30, 30, 34, .82);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 2px 9px rgba(0, 0, 0, .5); }
+html[data-dock-window] .dock { transition: transform .24s cubic-bezier(.3, .7, .2, 1); }
+html[data-dock-window] .dock[data-tucked] { transform: translate(-50%, calc(100% + 24px)); }
+html[data-dock-window] .dock-item[data-active] .dock-dot { width: 14px; border-radius: 2px; background: var(--primary); opacity: 1; }
+.dock-separator { align-self: stretch; flex: none; width: 1px; margin-block: 5px; border-radius: 1px; background: color-mix(in srgb, var(--foreground) 22%, transparent); }
+.dock-offline { position: absolute; top: -2px; right: -2px; width: 12px; height: 12px; border-radius: 50%; background: var(--system-red); box-shadow: 0 0 0 2px var(--background); pointer-events: none; }
 
 /* ── 세션 창 ─────────────────────────────────────────────── */
 .sessions-header { display: flex; flex-direction: column; flex-shrink: 0; }
@@ -622,6 +641,8 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 .settings-row > :not(:first-child) { flex: 1; min-width: 0; }
 .settings-row code { font-size: var(--fs-11); line-height: 1.6; overflow-wrap: anywhere; color: var(--muted-foreground); }
 .settings-row [data-slot="badge"], .settings-row [data-slot="button"], .settings-row [data-slot="native-select-wrapper"], .settings-row [data-slot="select-trigger"] { flex: 0 0 auto; }
+.settings-toggle > :first-child { width: auto; flex: 1; }
+.settings-toggle > .planner-switch { flex: none; }
 /* 고른 값에 따라 버튼 너비가 바뀌지 않도록 가장 긴 '13px (기본)'에 맞춘다. */
 #settings-font-size { min-width: 9.5em; }
 .settings-note { padding: 4px 16px 8px; font-size: var(--fs-11); line-height: 1.6; color: var(--muted-foreground); text-wrap: pretty; }
@@ -662,7 +683,10 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 
 /* 토스트와 복사 폴백 */
 .copy-toast { z-index: 100; position: fixed; bottom: 104px; left: 50%; translate: -50%; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 20px; border-radius: 999px; color: var(--foreground); font-size: 13px; }
-.copy-toast svg { width: 16px; height: 16px; color: var(--system-green); }
+.copy-toast svg { flex-shrink: 0; width: 16px; height: 16px; color: var(--system-green); }
+/* 알아 두어야 하는 말은 길어서 여러 줄로 보인다. */
+.copy-toast[data-tone="note"] { height: auto; min-height: 40px; width: max-content; max-width: min(520px, calc(100vw - 40px)); padding: 11px 18px 11px 16px; border-radius: 14px; line-height: 1.5; word-break: keep-all; }
+.copy-toast[data-tone="note"] svg { color: var(--primary); }
 /* 서버가 새 빌드로 다시 떴는데 입력 중이라 바로 새로 고치지 않을 때: 메뉴바 아래 가운데 */
 .update-toast { z-index: 100; position: fixed; top: calc(var(--menubar-height) + 10px); left: 50%; translate: -50%; display: flex; align-items: center; gap: 10px;
   height: 40px; padding: 0 6px 0 16px; border-radius: 999px; color: var(--foreground); font-size: 13px; white-space: nowrap; animation: update-drop .22s cubic-bezier(.2, .8, .2, 1); }
@@ -756,7 +780,7 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 .desktop[data-mobile] .window-control:not([data-window-action="close"]) { display: none; }
 .desktop[data-mobile] #connection-state .connection-text { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .desktop[data-mobile] .local-label { display: none; }
-.desktop[data-mobile] :is(#chat-popout, #notes-popout) { display: none; }
+.desktop[data-mobile] .window-popout { display: none; }
 .desktop[data-mobile] .menubar-clock { padding-inline: 4px; }
 .desktop[data-mobile] .dock { bottom: 0; left: 0; right: 0; max-width: none; transform: none; }
 .desktop[data-mobile] .dock-row { width: 100%; }
@@ -810,6 +834,7 @@ html[data-keyboard] .window[data-popout] { top: var(--keyboard-top, 0px); bottom
   .cal-agenda-item, .cal-agenda-holiday, .planner-dialog .planner-prop-card, .planner-dialog .planner-section-card {
     background: var(--card); }
   .window-frame { background: var(--background); }
+  html[data-dock-window] .material-dock { background: var(--background); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -891,9 +916,9 @@ body[data-window-dragging] .browser-frame { pointer-events: none; }
 .dark .window[data-window="notes"] { --notes-accent: #3dd0aa; }
 /* 창 바탕은 비워 두어 사이드바·상단바 유리 너머로 바탕화면이 비친다. 내용 쪽만 불투명하다. */
 .window[data-window="notes"] .window-frame { container: notes / inline-size; }
-.notes-tools, .chat-tools { display: flex; align-items: center; gap: 2px; }
-:is(.notes-tools, .chat-tools) [data-slot="button"] { width: 28px; height: 28px; border-radius: var(--radius-control); color: inherit; }
-:is(.notes-tools, .chat-tools) [data-slot="button"] svg { width: 15px; height: 15px; }
+.notes-tools { display: flex; align-items: center; gap: 2px; }
+.notes-tools [data-slot="button"] { width: 28px; height: 28px; border-radius: var(--radius-control); color: inherit; }
+.notes-tools [data-slot="button"] svg { width: 15px; height: 15px; }
 .notes-tools [data-slot="button"]:disabled { opacity: .3; }
 .window:not([data-focused]) .notes-tools [data-slot="button"] { color: var(--glass-text-muted); }
 .notes-body { position: relative; }
@@ -3164,14 +3189,28 @@ form.files-path { flex: 1; min-width: 0; }
 .window[data-window="blueprint"] { --notes-accent: #0f9478; }
 .dark .window[data-window="blueprint"] { --notes-accent: #3dd0aa; }
 .window[data-window="blueprint"] .window-frame { container: blueprint / inline-size; }
-.window[data-window="blueprint"] .titlebar { position: relative; }
+.window[data-window="blueprint"] .titlebar { position: relative; container: bp-titlebar / inline-size; }
 .window[data-window="blueprint"] .window-toolbar { justify-content: center; }
 .bp-window-body { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .bp-title-tools { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
 .bp-mode-tabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--radius-control); background: var(--glass-control-fill); box-shadow: inset 0 0 0 1px var(--glass-control-border); flex-shrink: 0; }
 .window[data-window="blueprint"] .bp-mode-tabs:not([data-view="canvas"]) { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-@container blueprint (min-width: 1420px) {
+@container bp-titlebar (min-width: 1620px) {
   .window[data-window="blueprint"] .bp-mode-tabs { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+}
+/* 상단바에서 창 조작 버튼 자리를 뺀 폭이 좁아지면 덜 중요한 것부터 접는다: 단추 글자 → 분량(오른쪽 패널에도 있다) → 탭 그림과 Task 글자. */
+@container bp-titlebar (max-width: 1130px) {
+  .bp-tool-label { display: none; }
+}
+@container bp-titlebar (max-width: 900px) {
+  .bp-title-tools .bp-token-pill:not(.bp-task-pill) { display: none; }
+}
+@container bp-titlebar (max-width: 680px) {
+  .bp-mode-tab > svg { display: none; }
+  .bp-title-tools { gap: 0; }
+}
+@container bp-titlebar (max-width: 600px) {
+  .bp-title-tools .bp-task-pill { display: none; }
 }
 @container blueprint (max-width: 560px) {
   .window[data-window="blueprint"] .bp-mode-tabs:not([data-view="canvas"]) { position: static; transform: none; }

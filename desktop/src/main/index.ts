@@ -1,30 +1,32 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray, type WindowOpenHandlerResponse } from "electron";
-import { existsSync } from "node:fs";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray, type IpcMainEvent, type MenuItemConstructorOptions, type WindowOpenHandlerResponse } from "electron";
 import os from "node:os";
 import path from "node:path";
-import type { ConnectionReport, DesktopConfig, MigrateResult, Mode, RelayConfig, RelayStatus, RemoteConfig } from "../shared/types";
+import type { ConnectionReport, DesktopConfig, DockSettings, MigrateResult, Mode, RelayConfig, RelayStatus, RemoteConfig } from "../shared/types";
 import { dataDirectory, defaultDeviceName, normalizeUrl, readConfig, writeConfig } from "./config";
+import { DockWindow } from "./dock";
+import { dockApps } from "./dock-layout";
 import { log, logFile } from "./log";
 import { probe, RelayProcess } from "./relay";
 import { testConnection } from "./remote";
 import { ensureInstalled } from "./setup";
-import { CLEAR, popoutAppId, popoutAppOf, popoutOptions, popoutUrl, supportsGlass, visibleBounds, type PopoutApp } from "./popout";
+import { ShellMode } from "./shell";
+import { CLEAR, supportsGlass, type PopoutApp } from "./popout";
+import { bringToFront, PopoutWindows } from "./windows";
 
 /**
  * Relay Windows 앱.
  *  - 처음 실행(설정에 mode 없음): 마법사 창에서 로컬/원격을 고르고 연결을 확인한 뒤 저장한다.
  *  - 그 뒤: relay.exe 웹 서버를 켜고 http://127.0.0.1:<포트> 화면을 창에 띄운다. 창을 닫으면 트레이로 내려간다.
- *  - 로그인 때 `--hidden`으로 조용히 시작해 트레이만 둔다(설정에서 끌 수 있음).
+ *  - 독바 분리 모드면 본 창 대신 독바만 바탕화면에 띄우고 앱을 저마다의 창으로 연다(shell.ts·dock.ts).
+ *  - 로그인 때 `--hidden`으로 조용히 시작해 트레이만 둔다(설정에서 끌 수 있음). 독바 분리 모드면 독바를 띄운다.
  */
 const hiddenStart = process.argv.includes("--hidden");
 let config: RelayConfig = readConfig();
 let relay: RelayProcess | null = null;
 let mainWindow: BrowserWindow | null = null;
-/** 화면이 바탕화면 밖으로 띄운 앱 창(메모 등). 앱마다 하나만 두고, 다시 열면 그 창을 앞으로 가져온다. */
-const popouts = new Map<PopoutApp, BrowserWindow>();
 /** 별도 창의 유리 너머로 창 뒤의 실제 배경이 비치는지(Windows 11). 아니면 화면이 Relay 배경화면을 깐다. */
 const glass = supportsGlass(process.platform, os.release());
-const isGlass = (window: BrowserWindow) => glass && [...popouts.values()].includes(window);
+const isGlass = (window: BrowserWindow) => glass && popouts.all().includes(window);
 let wizardWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
@@ -37,14 +39,93 @@ const activeNotifications = new Set<Notification>();
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
-  app.on("second-instance", () => { void showMain(); });
+  app.on("second-instance", () => { void showShell(); });
   app.whenReady().then(boot).catch((error) => { log("error", `시작 실패: ${(error as Error).stack ?? error}`); dialog.showErrorBox("Relay", (error as Error).message); app.quit(); });
 }
 
 const resourcePath = (name: string) => (app.isPackaged ? path.join(process.resourcesPath, name) : path.resolve(app.getAppPath(), "resources", name));
 const iconPath = () => resourcePath("icon.png");
-/** 별도 창 앱의 아이콘(예: 메모). 동봉하지 못했으면 Relay 아이콘을 쓴다. */
-const popoutIconPath = (popout: PopoutApp) => { const file = resourcePath(`${popout}.png`); return existsSync(file) ? file : iconPath(); };
+
+/** 화면이 바탕화면 밖으로 띄운 앱 창(메모 등). */
+const popouts = new PopoutWindows({
+  base: () => relay?.url ?? null, preload: path.join(__dirname, "..", "preload", "shell.js"), icon: iconPath(), glass,
+  placesFile: path.join(app.getPath("userData"), "windows.json"), quitting: () => quitting, openExternal, changed: () => dock.changed(),
+  answered: (window, leave) => {
+    shellMode.answered(window, leave);
+    if (leave) return;
+    // 앱을 끝내려다 만 것이면, 그사이 먼저 닫힌 독바를 다시 띄운다.
+    if (quitting && shellMode.current === "dock") setImmediate(() => void shellMode.show());
+    quitting = false;
+  },
+});
+/** 독바 분리 모드의 독바. */
+const dock: DockWindow = new DockWindow({
+  base: () => relay?.url ?? null, preload: path.join(__dirname, "..", "preload", "dock.js"), windows: popouts, settings: dockSettings, quitting: () => quitting,
+  ready: refreshTrayMenu, failed: () => void shellMode.giveUp(),
+  openMenu: (name, window, closed) => {
+    const menu = Menu.buildFromTemplate(name ? dockAppMenu(name) : dockMenu());
+    menu.once("menu-will-close", closed);
+    // 독바는 초점을 받지 않아, 제 창에 메뉴를 띄우면 바깥을 눌러도 닫히지 않는다. 트레이의 메뉴로 띄우면 닫힌다.
+    if (tray) tray.popUpContextMenu(menu); else menu.popup({ window });
+  },
+});
+const shellMode: ShellMode = new ShellMode({
+  dock, mainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null), showMain, serverReady,
+  save: (kind) => { saveDesktop({ shell: kind }); },
+  changed: () => { refreshTrayMenu(); tellShell(); },
+  say: (text) => { log("warn", text); tray?.displayBalloon({ title: "Relay", content: text }); },
+}, config.desktop?.shell ?? "desktop");
+/** 지금 모드의 화면(본 창 또는 독바)을 보인다. */
+const showShell = () => (config.mode ? shellMode.show() : openWizard());
+
+function dockSettings(): Required<DockSettings> { return { alwaysOnTop: true, autoHide: false, displayId: null, ...config.desktop?.dock }; }
+function setDock(change: DockSettings) {
+  saveDesktop({ dock: { ...config.desktop?.dock, ...change } });
+  dock.place();
+  dock.changed();
+  tellShell();
+}
+const shellState = () => ({ mode: shellMode.current, alwaysOnTop: dockSettings().alwaysOnTop, autoHide: dockSettings().autoHide });
+/** 열려 있는 화면에 모드와 독바 설정을 알린다. */
+function tellShell() { for (const window of relayWindows()) window.webContents.send("desktop:shell", shellState()); }
+
+/** 독바 아이콘의 오른쪽 메뉴. */
+function dockAppMenu(name: PopoutApp): MenuItemConstructorOptions[] {
+  const window = popouts.get(name);
+  return [
+    { label: window ? "앞으로 가져오기" : "열기", enabled: !window || window.isMinimized() || !window.isFocused(), click: () => { popouts.open(name); } },
+    { label: "최소화", enabled: Boolean(window && !window.isMinimized()), click: () => popouts.get(name)?.minimize() },
+    { label: "닫기", enabled: Boolean(window), click: () => popouts.get(name)?.close() },
+    { type: "separator" },
+    { label: "창 자리 되돌리기", click: () => popouts.reset(name) },
+  ];
+}
+/** 독바의 Relay 단추와 빈 곳의 메뉴. */
+function dockMenu(): MenuItemConstructorOptions[] {
+  const { alwaysOnTop, autoHide, displayId } = dockSettings();
+  const displays = screen.getAllDisplays();
+  const chosen = displays.find((display) => display.id === displayId)?.id ?? null;
+  return [
+    { label: "통합 화면으로 바꾸기", click: () => void shellMode.switchTo("desktop") },
+    { type: "separator" },
+    { label: "항상 위", type: "checkbox", checked: alwaysOnTop, click: () => setDock({ alwaysOnTop: !alwaysOnTop }) },
+    { label: "자동 숨김", type: "checkbox", checked: autoHide, click: () => setDock({ autoHide: !autoHide }) },
+    ...(displays.length > 1 ? [{ label: "모니터", submenu: [
+      { label: "주 모니터", type: "radio", checked: chosen === null, click: () => setDock({ displayId: null }) },
+      ...displays.map((display, index): MenuItemConstructorOptions => ({ label: `${index + 1}. ${display.label || "모니터"} (${display.size.width}×${display.size.height})`,
+        type: "radio", checked: chosen === display.id, click: () => setDock({ displayId: display.id }) })),
+    ] } satisfies MenuItemConstructorOptions] : []),
+    { type: "separator" },
+    { label: "앱 창 모두 닫기", enabled: popouts.all().length > 0, click: () => { for (const window of popouts.all()) window.close(); } },
+    { label: "설정…", click: () => { popouts.open("settings"); } },
+    { label: "Relay 종료", click: quit },
+  ];
+}
+function quit() { quitting = true; app.quit(); }
+/** Relay 화면을 띄운 창: 본 창과 앱 창. */
+const relayWindows = () => [mainWindow, ...popouts.all()].filter((window): window is BrowserWindow => Boolean(window && !window.isDestroyed()));
+/** 이 요청을 보낸 Relay 창. 다른 창이나 창 안의 iframe이 보냈으면 없다. */
+const senderWindow = (event: IpcMainEvent) => relayWindows().find((window) => event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame);
 
 async function boot() {
   app.setAppUserModelId("dev.relay.desktop");
@@ -57,7 +138,8 @@ async function boot() {
   if (!config.mode) { await openWizard(); return; }
   try {
     await startRelay();
-    if (!hiddenStart) await showMain();
+    // 컴퓨터를 막 켰을 때는 화면이 늦게 뜬다.
+    if (!hiddenStart || shellMode.current === "dock") await shellMode.show(30_000);
   } catch (error) {
     log("warn", "서버 시작 실패: 설정 창에서 포트를 확인하세요.");
     await openWizard();
@@ -93,19 +175,14 @@ async function recoverAfterExit(exited: RelayProcess) {
     exited.external = true;
     log("info", `교체된 로컬 서버를 감지했습니다 (PID ${found.pid})`);
     broadcast(await currentStatus());
-    if (mainWindow && !mainWindow.isDestroyed() && (mainLoadFailed || !isOnRelayUrl(mainWindow, exited.url))) {
-      await loadMainUrl(mainWindow, false);
-    }
+    await reconnectWindows(exited.url);
     return;
   }
   if (found.kind !== "none") return;
   log("warn", "로컬 서버가 종료되어 자동으로 다시 시작합니다.");
   try {
     await ensureRelayRunning();
-    if (mainWindow && !mainWindow.isDestroyed() && relay && (mainLoadFailed || !isOnRelayUrl(mainWindow, relay.url))) {
-      await loadMainUrl(mainWindow, false);
-    }
-    if (relay) await reloadFailedPopouts(relay.url);
+    if (relay) await reconnectWindows(relay.url);
   } catch (error) {
     log("warn", `로컬 서버 자동 복구 실패: ${(error as Error).message}`);
   }
@@ -183,10 +260,10 @@ async function recoverMainWindow(window: BrowserWindow): Promise<void> {
   finally { if (recoveringMain === run) recoveringMain = null; }
 }
 
-async function reloadFailedPopouts(base: string) {
-  await Promise.all([...popouts].map(([popout, child]) => (
-    child.isDestroyed() || isOnRelayUrl(child, base) ? undefined : child.loadURL(popoutUrl(popout, base)).catch(() => {})
-  )));
+/** 서버가 꺼진 사이 화면을 잃은 Relay 창(본 창·앱 창·독바)을 다시 잇는다. */
+async function reconnectWindows(base: string) {
+  const main = mainWindow && !mainWindow.isDestroyed() && (mainLoadFailed || !isOnRelayUrl(mainWindow, base)) ? loadMainUrl(mainWindow, false) : undefined;
+  await Promise.all([main, popouts.reconnect(base, (window) => isOnRelayUrl(window, base)), dock.reconnect(base)]);
 }
 
 async function currentStatus(): Promise<RelayStatus> {
@@ -201,22 +278,26 @@ function broadcast(status: RelayStatus) {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send("relay:status", status);
 }
 
-async function showMain() {
-  if (!config.mode) { await openWizard(); return; }
+/** 서버가 듣고 있게 한다. 아직 설정하지 않았거나 켜지 못하면 설정 창을 띄우고 거짓을 돌려준다. */
+async function serverReady(): Promise<boolean> {
+  if (!config.mode) { await openWizard(); return false; }
   try {
     await ensureRelayRunning();
+    return true;
   } catch (error) {
-    log("warn", `본 화면 열기 전 서버 복구 실패: ${(error as Error).message}`);
+    log("warn", `화면 열기 전 서버 복구 실패: ${(error as Error).message}`);
     await openWizard();
     if (wizardWindow && !wizardWindow.isDestroyed()) {
       void dialog.showMessageBox(wizardWindow, { type: "warning", message: "로컬 서버를 시작하지 못했습니다.", detail: (error as Error).message });
     }
-    return;
+    return false;
   }
+}
+
+async function showMain() {
+  if (!await serverReady()) return;
   if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
+    bringToFront(mainWindow);
     if (relay && (mainLoadFailed || !isOnRelayUrl(mainWindow, relay.url))) await loadMainUrl(mainWindow);
     return;
   }
@@ -230,12 +311,13 @@ async function showMain() {
   mainWindow = window;
   window.once("ready-to-show", () => { if (!window.isDestroyed()) window.show(); });
   window.on("close", (event) => {
-    if (quitting || !(config.desktop?.closeToTray ?? true)) return;
+    if (quitting || shellMode.switching || !(config.desktop?.closeToTray ?? true)) return;
     event.preventDefault();
     window.hide();
   });
-  window.on("closed", () => { if (mainWindow === window) { mainWindow = null; mainLoadFailed = false; } if (!(config.desktop?.closeToTray ?? true)) app.quit(); });
-  handleNewWindows(window);
+  window.on("closed", () => { if (mainWindow === window) { mainWindow = null; mainLoadFailed = false; } if (!shellMode.switching && !(config.desktop?.closeToTray ?? true)) app.quit(); });
+  popouts.handleNewWindows(window);
+  popouts.askBeforeLeaving(window);
   window.webContents.on("did-finish-load", () => {
     if (relay && !window.isDestroyed() && isOnRelayUrl(window, relay.url)) mainLoadFailed = false;
   });
@@ -253,47 +335,6 @@ const shellPreload = () => path.join(__dirname, "..", "preload", "shell.js");
 function openExternal(url: string): WindowOpenHandlerResponse {
   if (/^https?:/.test(url)) void shell.openExternal(url);
   return { action: "deny" };
-}
-/** 본 창과 별도 창이 새 창을 여는 방식. 별도 창에서도 다른 앱을 별도 창으로 띄운다(채팅 창에서 메모 열기). */
-function handleNewWindows(window: BrowserWindow) {
-  window.webContents.setWindowOpenHandler(({ url }) => openFromPage(url));
-  window.webContents.on("did-create-window", (child, { url }) => adoptPopout(child, url));
-}
-/** 화면이 연 창: 같은 서버의 별도 창 주소면 앱 창으로 만들고(이미 있으면 앞으로 가져온다), 나머지는 바깥 링크로 연다.
- *  연 창을 닫아도 남는다(채팅 창에서 연 메모가 채팅 창과 함께 닫히지 않는다). */
-function openFromPage(url: string): WindowOpenHandlerResponse {
-  const popout = relay ? popoutAppOf(url, relay.url) : null;
-  if (!popout) return openExternal(url);
-  const existing = popouts.get(popout);
-  if (existing && !existing.isDestroyed()) {
-    if (existing.isMinimized()) existing.restore();
-    existing.show(); existing.focus();
-    return { action: "deny" };
-  }
-  return { action: "allow", outlivesOpener: true, overrideBrowserWindowOptions: popoutOptions(popout, popoutIconPath(popout), shellPreload(), glass) };
-}
-/** 새로 만든 별도 창을 맡는다. 마지막에 둔 모니터가 빠졌으면 본 창이 있는 모니터 가운데로 옮긴다. */
-function adoptPopout(child: BrowserWindow, url: string) {
-  const popout = relay ? popoutAppOf(url, relay.url) : null;
-  if (!popout) { child.destroy(); return; }
-  popouts.set(popout, child);
-  // 화면이 연 창은 웹 화면이 먼저 만들어져 창의 바탕 설정이 닿지 않을 수 있다. 다시 정한다.
-  if (glass) { child.setBackgroundColor(CLEAR); child.setBackgroundMaterial("acrylic"); }
-  // 작업 표시줄에서 Relay 본 창 묶음과 떨어져 그 앱(메모) 아이콘·이름으로 따로 보인다.
-  if (process.platform === "win32") child.setAppDetails({ appId: popoutAppId(popout) });
-  const fallback = screen.getDisplayMatching(mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : child.getBounds()).workArea;
-  const moved = visibleBounds(child.getBounds(), screen.getAllDisplays().map((display) => display.workArea), fallback);
-  if (moved) child.setBounds(moved);
-  handleNewWindows(child);
-  child.on("closed", () => {
-    if (popouts.get(popout) === child) popouts.delete(popout);
-    // 창이 사라지는 도중에 테마를 바꾸면 Electron이 없어진 창의 제목 표시줄까지 다시 칠하려다 앱이 죽는다. 다 사라진 뒤에 되돌린다.
-    if (glass) setImmediate(() => { if (!popouts.size && !quitting) nativeTheme.themeSource = "system"; });
-  });
-}
-/** 서버 포트가 바뀌면 떠 있는 별도 창도 새 주소로 다시 연다. */
-async function reloadPopouts(base: string) {
-  await Promise.all([...popouts].map(([popout, child]) => (child.isDestroyed() ? undefined : child.loadURL(popoutUrl(popout, base)).catch(() => {}))));
 }
 
 async function openWizard() {
@@ -313,15 +354,19 @@ function createTray() {
     tray = new Tray(image);
     tray.setToolTip("Relay");
     refreshTrayMenu();
-    tray.on("double-click", () => void showMain());
+    tray.on("double-click", () => void showShell());
   } catch (error) { log("warn", `트레이를 만들 수 없습니다: ${(error as Error).message}`); }
 }
 
 function refreshTrayMenu() {
   if (!tray) return;
   const modeLabel = config.mode === "remote" ? `원격 · ${config.remote?.url.replace(/^https?:\/\//, "") ?? ""}` : config.mode === "local" ? "로컬 (이 PC)" : "설정 전";
+  const docked = shellMode.current === "dock";
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: "Relay 열기", click: () => void showMain() },
+    { label: "Relay 열기", click: () => void showShell() },
+    // 독바에는 키보드로 초점을 둘 수 없으므로 여기서도 앱을 연다.
+    ...(docked && dock.apps.length ? [{ label: "앱 열기", submenu: dock.apps.map(({ id, title }) => ({ label: title, click: () => { popouts.open(id); } })) }] : []),
+    { label: docked ? "통합 화면으로 바꾸기" : "독바 분리 모드로 바꾸기", enabled: Boolean(config.mode), click: () => void shellMode.switchTo(docked ? "desktop" : "dock") },
     { label: `모드: ${modeLabel}`, enabled: false },
     { type: "separator" },
     { label: "설정…", click: () => void openWizard() },
@@ -331,7 +376,7 @@ function refreshTrayMenu() {
     }); } },
     { label: "로그 폴더 열기", click: () => void shell.showItemInFolder(logFile()) },
     { type: "separator" },
-    { label: "종료", click: () => { quitting = true; app.quit(); } },
+    { label: "종료", click: quit },
   ]));
 }
 
@@ -346,10 +391,7 @@ async function restartRelay(): Promise<RelayStatus> {
     status = await currentStatus();
     broadcast(status);
   }
-  if (mainWindow && !mainWindow.isDestroyed() && (mainLoadFailed || !isOnRelayUrl(mainWindow, status.url))) {
-    await loadMainUrl(mainWindow, false);
-  }
-  await reloadFailedPopouts(status.url);
+  await reconnectWindows(status.url);
   return status;
 }
 
@@ -360,7 +402,7 @@ function saveDesktop(input: Partial<DesktopConfig>) {
   const desktop = { ...(config.desktop ?? { autoLaunch: true, closeToTray: true }), ...input };
   config = writeConfig({ ...config, desktop });
   applyAutoLaunch(desktop);
-  for (const window of [mainWindow, ...popouts.values()]) if (window && !window.isDestroyed()) window.webContents.send("desktop:startup", startsWithPc());
+  for (const window of relayWindows()) window.webContents.send("desktop:startup", startsWithPc());
   return config;
 }
 
@@ -378,16 +420,27 @@ async function runMaintenance(args: string[]): Promise<MigrateResult> {
   catch (error) { return { ok: false, output: (error as Error).message }; }
 }
 
+/** 알림을 눌렀다. 통합 화면이면 본 창에서, 독바 분리 모드면 블루프린트 창에서 그 답을 연다. */
+async function openInbox(id: string) {
+  let target: BrowserWindow | null;
+  if (shellMode.current === "dock") {
+    target = await serverReady() ? popouts.open("blueprint") : null;
+    if (target) await popouts.loaded(target);
+  } else {
+    await showMain();
+    target = mainWindow;
+  }
+  if (id && target && !target.isDestroyed()) target.webContents.send("desktop:open-inbox", id);
+}
+
 function registerIpc() {
   // 화면이 제 창의 바탕을 비울지 묻는다.
   ipcMain.on("window:glass", (event) => {
-    const asking = [...popouts.values()].find((window) => !window.isDestroyed() && event.sender === window.webContents);
-    if (asking && isGlass(asking)) event.sender.send("window:glass");
+    if (glass && popouts.all().some((window) => event.sender === window.webContents)) event.sender.send("window:glass");
   });
   ipcMain.on("window:appearance", (event, appearance: { color?: unknown; dark?: unknown; theme?: unknown } | null) => {
     // 본 창과 별도 창만 제 창 조작 버튼 색을 바꾼다.
-    const target = [mainWindow, ...popouts.values()].find((window) => window && !window.isDestroyed()
-      && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame);
+    const target = senderWindow(event);
     if (!target) return;
     if (!appearance || typeof appearance.color !== "string" || !/^#[\da-f]{6}$/i.test(appearance.color) || typeof appearance.dark !== "boolean") return;
     target.setTitleBarOverlay({ color: isGlass(target) ? CLEAR : appearance.color, symbolColor: appearance.dark ? "#f5f5f7" : "#1d1d1f" });
@@ -397,16 +450,28 @@ function registerIpc() {
   });
   // 화면의 봇 설정이 「PC를 켤 때 Relay 켜기」를 읽고(값 없음) 바꾼다(참·거짓). 그 밖의 앱 설정은 본 화면에 열지 않는다.
   ipcMain.on("desktop:startup", (event, on?: unknown) => {
-    const allowed = [mainWindow, ...popouts.values()].some((window) => window && !window.isDestroyed()
-      && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame);
-    if (!allowed) return;
+    if (!senderWindow(event)) return;
     if (typeof on === "boolean") saveDesktop({ autoLaunch: on });
     else event.sender.send("desktop:startup", startsWithPc());
   });
+  // 화면의 설정이 화면 모드와 독바 설정을 읽고(값 없음) 바꾼다.
+  ipcMain.on("desktop:shell", (event, change?: { mode?: unknown; alwaysOnTop?: unknown; autoHide?: unknown } | null) => {
+    if (!senderWindow(event)) return;
+    if (!change || typeof change !== "object") { event.sender.send("desktop:shell", shellState()); return; }
+    const { mode, alwaysOnTop, autoHide } = change;
+    if (typeof alwaysOnTop === "boolean" || typeof autoHide === "boolean") {
+      setDock({ ...(typeof alwaysOnTop === "boolean" ? { alwaysOnTop } : {}), ...(typeof autoHide === "boolean" ? { autoHide } : {}) });
+    }
+    if (mode === "desktop" || mode === "dock") void shellMode.switchTo(mode);
+  });
+  // 화면의 「창 배치 초기화」. 함께 온 앱 목록의 크기로 되돌린다.
+  ipcMain.on("desktop:reset-windows", (event, apps: unknown) => {
+    if (!senderWindow(event)) return;
+    popouts.learn(dockApps(apps));
+    popouts.reset();
+  });
   ipcMain.on("desktop:notify", (event, payload: { id?: unknown; title?: unknown; body?: unknown } | null) => {
-    const allowed = [mainWindow, ...popouts.values()].some((window) => window && !window.isDestroyed()
-      && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame);
-    if (!allowed || !Notification.isSupported()) return;
+    if ((!senderWindow(event) && !dock.sent(event)) || !Notification.isSupported()) return;
     if (!payload || typeof payload.title !== "string" || !payload.title.trim()) return;
     const title = payload.title.trim().slice(0, 160);
     const body = typeof payload.body === "string" ? payload.body.trim().slice(0, 400) : "";
@@ -416,9 +481,7 @@ function registerIpc() {
     note.on("close", () => { activeNotifications.delete(note); });
     note.on("click", () => {
       activeNotifications.delete(note);
-      void showMain().then(() => {
-        if (id && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("desktop:open-inbox", id);
-      });
+      void openInbox(id);
     });
     note.show();
   });
@@ -458,7 +521,7 @@ function registerIpc() {
       config = writeConfig({ ...config, webPort: port });
       if (config.mode) await startRelay();
       if (mainWindow) await mainWindow.loadURL(`http://127.0.0.1:${port}/`);
-      await reloadPopouts(`http://127.0.0.1:${port}`);
+      await Promise.all([popouts.reconnect(`http://127.0.0.1:${port}`), dock.reconnect(`http://127.0.0.1:${port}`, true)]);
       return config;
     } catch (error) {
       await (relay as RelayProcess | null)?.stop().catch(() => {});
@@ -466,7 +529,7 @@ function registerIpc() {
       relay = null;
       if (wasRunning) await startRelay().catch(() => {});
       if (mainWindow) await mainWindow.loadURL(`http://127.0.0.1:${previous.webPort}/`).catch(() => {});
-      await reloadPopouts(`http://127.0.0.1:${previous.webPort}`);
+      await Promise.all([popouts.reconnect(`http://127.0.0.1:${previous.webPort}`), dock.reconnect(`http://127.0.0.1:${previous.webPort}`, true)]);
       throw error;
     }
   });
@@ -500,7 +563,7 @@ function registerIpc() {
       return { ok: true, output: output.trim() };
     } catch (error) { return { ok: false, output: (error as Error).message }; }
   });
-  handle("window:open-main", async () => { await showMain(); wizardWindow?.close(); });
+  handle("window:open-main", async () => { await showShell(); wizardWindow?.close(); });
 }
 
 app.on("window-all-closed", () => { /* 트레이에 남는다 */ });

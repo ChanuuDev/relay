@@ -4,10 +4,11 @@ import {
   RefreshCw, Search, Send, Trash2, Workflow, X,
 } from "lucide-react";
 import {
-  deliveryChatLabel, INBOX_STATE_LABELS, useBlueprints, type BotDelivery, type InboxMessage,
+  deliveryChatLabel, INBOX_STATE_LABELS, openInbox, useBlueprints, type BotDelivery, type InboxMessage,
 } from "../../lib/blueprint";
 import { useDesktop } from "../../lib/desktop-store";
-import { useNotes } from "../../lib/notes";
+import { openNote, useNotes } from "../../lib/notes";
+import { popoutApp } from "../../lib/popout";
 import { SplitView } from "../desktop/split-view";
 import { MarkdownBody, ReplyThread } from "./blueprint-thread";
 import { Button } from "../ui/button";
@@ -104,8 +105,7 @@ export function BlueprintInboxView({
       title,
       body: `${metaLine}\n\n${selected.body}`,
     });
-    useNotes.getState().select(noteId);
-    useDesktop.getState().open("notes");
+    openNote(noteId);
     setNotice({ ok: true, text: `「${title}」 메모로 저장했습니다.` });
   };
 
@@ -408,8 +408,8 @@ export function BlueprintInboxView({
 export function InboxToasts() {
   const toasts = useBlueprints((s) => s.inboxToasts);
   const dismiss = useBlueprints((s) => s.dismissInboxToast);
-  const openInboxMessage = useBlueprints((s) => s.openInboxMessage);
-  const openDesktopApp = useDesktop((s) => s.open);
+  // 별도 창은 보고 있는 동안에만 알린다(창이 여럿이면 같은 알림이 모든 창에 뜬다).
+  const away = useDesktop((s) => popoutApp !== null && s.focused === null);
 
   useEffect(() => {
     if (!toasts.length) return;
@@ -417,7 +417,7 @@ export function InboxToasts() {
     return () => { for (const timer of timers) clearTimeout(timer); };
   }, [toasts, dismiss]);
 
-  if (!toasts.length) return null;
+  if (!toasts.length || away) return null;
   return (
     <div className="inbox-toast-stack" aria-live="polite" aria-label="봇 완료 알림">
       {toasts.map((msg) => {
@@ -428,10 +428,7 @@ export function InboxToasts() {
             <button
               type="button"
               className="inbox-toast-main"
-              onClick={() => {
-                openDesktopApp("blueprint");
-                void openInboxMessage(msg.id);
-              }}
+              onClick={() => openInbox(msg.id)}
             >
               <span className="inbox-toast-icon" aria-hidden="true">
                 <CheckCircle2 />

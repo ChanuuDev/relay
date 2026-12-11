@@ -3,7 +3,7 @@ import {
   type RefObject,
 } from "react";
 import {
-  ChevronLeft, ChevronRight, Copy, Crosshair, Ellipsis, FileText, FileUp, Folder as FolderIcon, FolderOpen, FolderPlus, ListChevronsDownUp, Search, SquareArrowOutUpRight, SquarePen, Trash, TriangleAlert, Upload,
+  ChevronLeft, ChevronRight, Copy, Crosshair, Ellipsis, FileText, FileUp, Folder as FolderIcon, FolderOpen, FolderPlus, ListChevronsDownUp, Search, SquarePen, Trash, TriangleAlert, Upload,
   Waypoints, X, Sparkles,
 } from "lucide-react";
 import { Button } from "../ui/button";
@@ -23,14 +23,11 @@ import { FALLBACK_TEXT, useNoteSearch } from "../../lib/semantic";
 import { useNoteAlert } from "../../lib/note-images";
 import { blobUrl, isFileDrag, notesOfFiles, textFailure } from "../../lib/note-files";
 import { formatSize } from "../../lib/files";
-import { popoutApp } from "../../lib/popout";
-import { popOut } from "../../lib/popout-open";
+import { openSession } from "../../lib/planner";
 import { reduced } from "../../lib/motion";
 import { useNoteGraph } from "../../lib/note-graph-prefs";
 import { NotesGraph, type GraphReturn } from "./notes-graph";
-import { useDesktop } from "../../lib/desktop-store";
-import { useBlueprints } from "../../lib/blueprint";
-import { navigate, sessionUrl } from "../../lib/store";
+import { addToBlueprint } from "../../lib/blueprint";
 
 const DRAG_TYPE = "application/x-relay-note";
 const UNDO_MS = 8000;
@@ -350,7 +347,7 @@ export function NotesWindow() {
         { kind: "separator", id: "sep-locate" },
         { kind: "item", id: "locate", label: "목록에서 위치 보기", onSelect: keepFocus(() => { select(id, false); locate(id); }) },
         { kind: "item", id: "copy-id", label: "메모 ID 복사", onSelect: () => void copyReference(id) },
-        ...(popoutApp ? [] : [{ kind: "item", id: "add-bp", label: "블루프린트에 노드 추가", onSelect: () => { const it = items[id]; if (it?.kind === "note") useBlueprints.getState().addItemToBlueprint({ kind: "note", id: it.id, label: labelOf(it) }); } } satisfies MenuEntry]),
+        { kind: "item", id: "add-bp", label: "블루프린트에 노드 추가", onSelect: () => { const it = items[id]; if (it?.kind === "note") addToBlueprint({ kind: "note", id: it.id, label: labelOf(it) }); } },
       ];
     }
     const item = target.id ? items[target.id] : undefined;
@@ -384,7 +381,7 @@ export function NotesWindow() {
       { kind: "item", id: "move", label: "다른 폴더로 이동…", onSelect: moveTo },
       { kind: "separator", id: "sep-copy" },
       { kind: "item", id: "copy-id", label: item.kind === "folder" ? "폴더 ID 복사" : "메모 ID 복사", onSelect: () => void copyReference(item.id) },
-      ...(popoutApp ? [] : [{ kind: "item", id: "add-bp", label: "블루프린트에 노드 추가", onSelect: () => useBlueprints.getState().addItemToBlueprint({ kind: item.kind, id: item.id, label: labelOf(item) }) } satisfies MenuEntry]),
+      { kind: "item", id: "add-bp", label: "블루프린트에 노드 추가", onSelect: () => addToBlueprint({ kind: item.kind, id: item.id, label: labelOf(item) }) },
       { kind: "separator", id: "sep-del" },
       { kind: "item", id: "delete", label: "삭제", onSelect: () => { menuNext.current.focus = item.parentId ?? null; removeItem(item.id); } },
     ];
@@ -406,8 +403,6 @@ export function NotesWindow() {
           const rect = event.currentTarget.getBoundingClientRect();
           openMenu("tools", null, rect.right - 200, rect.bottom + 4);
         }}><Ellipsis aria-hidden="true" /></Button>
-      {popoutApp ? null : <Button type="button" variant="ghost" size="icon-sm" id="notes-popout" aria-label="새 창으로 열기" title="새 창으로 열기: 다른 모니터로 옮길 수 있는 별도 창에 메모를 엽니다"
-        onClick={() => popOut("notes")}><SquareArrowOutUpRight aria-hidden="true" /></Button>}
       <input ref={fileRef} id="notes-import-file" type="file" accept=".json,application/json" hidden onChange={importFile} />
       <input ref={uploadRef} id="notes-upload-file" type="file" multiple hidden onChange={uploadPicked} />
     </div>} />}>
@@ -443,7 +438,7 @@ export function NotesWindow() {
         {graphOpen
           ? <NotesGraph items={items} selected={selected} leaving={graphLeaving} resume={graphReturn} onSelect={select} onBack={() => setPane("tree")}
               onOpen={(id, back) => { closeGraph(true); open(id); setGraphReturn(back ?? null); setArrive(true); }}
-              onOpenSession={popoutApp ? undefined : (id) => { navigate(sessionUrl(id)); useDesktop.getState().open("sessions"); }} />
+              onOpenSession={openSession} />
           : current?.kind === "note"
           ? <NoteEditor key={current.id} note={current} items={items} onBack={() => setPane("tree")} onGraph={toGraph} onOpen={open}
               onCopyId={() => void copyReference(current.id)} onMenu={(left, top) => openMenu("item", current.id, left, top)} />

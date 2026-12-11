@@ -1,6 +1,8 @@
 import { create } from "zustand";
+import { onIntent, onShout, openApp, shout } from "./app-intent";
 import { useDesktop } from "./desktop-store";
 import { viewerKind, type FileEntry, type ViewerKind } from "./files";
+import { popoutApp } from "./popout";
 
 /** 뷰어 창에 열린 문서. folder의 같은 종류 항목(siblings)으로 이전·다음을 오간다. */
 export type ViewerDoc = { path: string; name: string; kind: ViewerKind; size: number | null; modified: string | null };
@@ -24,6 +26,9 @@ export function guardLeave(guard: (proceed: () => void) => boolean) {
 }
 const leave = (go: () => void) => { if (!leaveGuard?.(go)) go(); };
 
+/** 뷰어가 따로 떠 있는 창이면 앞뒤로 이만큼만 함께 건넨다(모두 200개 안쪽). */
+const NEAR = 100;
+
 const docOf = (entry: FileEntry, kind: ViewerKind): ViewerDoc => ({ path: entry.path, name: entry.name, kind, size: entry.size, modified: entry.modified });
 
 export const useViewer = create<State>((set, get) => ({
@@ -32,6 +37,12 @@ export const useViewer = create<State>((set, get) => ({
   open: (entry, around = []) => {
     const kind = viewerKind(entry);
     if (!kind) return;
+    if (popoutApp && popoutApp !== "viewer") {
+      const same = around.filter((item) => viewerKind(item) === kind);
+      const at = Math.max(0, same.findIndex((item) => item.path === entry.path));
+      openApp("viewer", { entry, around: same.slice(Math.max(0, at - NEAR), at + NEAR) });
+      return;
+    }
     const siblings = around.filter((item) => viewerKind(item) === kind).map((item) => docOf(item, kind));
     const doc = siblings.find((item) => item.path === entry.path) ?? docOf(entry, kind);
     const current = get().doc;
@@ -54,3 +65,11 @@ export const useViewer = create<State>((set, get) => ({
     set({ siblings: kept, doc: doc && gone.has(doc.path.toLowerCase()) ? null : doc });
   },
 }));
+
+onIntent("viewer", ({ entry, around }) => useViewer.getState().open(entry, around));
+/** 지웠거나 옮긴 파일을 모든 창의 뷰어에서 뺀다. */
+export function forgetFiles(paths: string[]) {
+  useViewer.getState().forget(paths);
+  shout("forget", { paths });
+}
+onShout("forget", ({ paths }) => useViewer.getState().forget(paths));

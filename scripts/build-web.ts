@@ -7,6 +7,12 @@ export async function buildWeb() {
     target: "browser", minify: true, define: { "process.env.NODE_ENV": '"production"' },
   });
   if (!result.success) throw new AggregateError(result.logs, "WEB JavaScript build failed");
+  // 독바 창(/dock)은 앱 화면 전체를 받지 않게 따로 묶는다.
+  const dock = await Bun.build({
+    entrypoints: ["src/web/dock.tsx"], outdir: "src/web/generated", naming: "dock.js",
+    target: "browser", minify: true, define: { "process.env.NODE_ENV": '"production"' },
+  });
+  if (!dock.success) throw new AggregateError(dock.logs, "WEB dock build failed");
   // Mermaid(약 5MB)는 메모에 다이어그램이 있을 때만 숨은 틀이 받도록 따로 묶는다.
   const diagram = await Bun.build({
     entrypoints: ["src/web/mermaid-frame.ts"], outdir: "src/web/generated", naming: "mermaid-frame.js",

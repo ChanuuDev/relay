@@ -10,7 +10,7 @@ import {
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { PdfPreview } from "./files-pdf-preview";
 import { PropertiesDialog } from "./files-properties";
-import { useViewer } from "../../lib/viewer";
+import { forgetFiles, useViewer } from "../../lib/viewer";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
 import { Window } from "../desktop/window";
@@ -172,7 +172,7 @@ export function FilesWindow() {
       const result = await pasteItems(clipboard.paths, destination, clipboard.mode);
       const sources = new Set(clipboard.paths.map((path) => parentOf(path)));
       invalidate(destination, ...sources);
-      if (clipboard.mode === "cut") { setClipboard(null); if (result.done.length) useViewer.getState().forget(result.done.map((item) => item.from)); }
+      if (clipboard.mode === "cut") { setClipboard(null); if (result.done.length) forgetFiles(result.done.map((item) => item.from)); }
       if (result.done.length && destination.toLowerCase() === (location ?? "").toLowerCase()) selectMany(result.done.map((item) => item.to));
       if (result.failed.length) say(result.done.length ? `${result.done.length}개를 붙여 넣고 ${result.failed.length}개는 건너뛰었습니다: ${result.failed[0].message}` : result.failed[0].message, "error");
       else say(clipboard.mode === "cut" ? `${result.done.length}개를 옮겼습니다.` : `${result.done.length}개를 붙여 넣었습니다.`);
@@ -189,7 +189,7 @@ export function FilesWindow() {
       invalidate(...new Set(items.map((item) => parentOf(item.path))));
       if (result.done.length) {
         const done = new Set(result.done);
-        useViewer.getState().forget(result.done);
+        forgetFiles(result.done);
         if (clipboard?.paths.some((path) => done.has(path))) setClipboard(null);
         if (useFiles.getState().picked.some((path) => done.has(path))) select(null);
         const what = items.length === 1 ? nameOf(items) : `항목 ${result.done.length.toLocaleString("ko-KR")}개를`;

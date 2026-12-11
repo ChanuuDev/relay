@@ -166,6 +166,16 @@ test("블루프린트 독립 Dock 앱: 노드 조립 → 봇 목록에서 Webhoo
     // 8. 봇이 Relay Inbox로 완료 Markdown 전문 결과를 회신 → 토스트 + Windows 알림 이벤트 발생 → 토스트 클릭으로 수신함 전문 열기
     const deliveryId = (chatPayload as { deliveryId?: string }).deliveryId!;
     expect(deliveryId).toBeTruthy();
+    // 별도 창도 하나 띄워 둔다. 창마다 수신함을 확인하지만 Windows 알림은 바탕화면만 띄운다.
+    const side = await page.context().newPage();
+    const seeded = side.waitForResponse((response) => response.url().includes("/api/v1/inbox?"));
+    await side.goto(new URL("/?window=chat", page.url()).href);
+    await seeded;
+    await side.evaluate(() => {
+      const scope = window as unknown as { __osNotifs: number };
+      scope.__osNotifs = 0;
+      window.addEventListener("relay:os-notify", () => { scope.__osNotifs++; });
+    });
     expect(chatPayload.message).toContain(`relay inbox reply ${deliveryId}`);
     await page.evaluate(async (dlvId) => {
       (window as unknown as { __osNotifs?: Array<{ id?: string; title?: string; body?: string }> }).__osNotifs = [];
@@ -193,6 +203,11 @@ test("블루프린트 독립 Dock 앱: 노드 조립 → 봇 목록에서 Webhoo
     await expect(inboxToast).toContainText("릴리스 점검 완료 보고");
     const osNotifs = await page.evaluate(() => (window as unknown as { __osNotifs?: Array<{ title?: string; body?: string }> }).__osNotifs ?? []);
     expect(osNotifs.some((item) => item.title?.includes("E2E 테스트 봇") && item.body?.includes("릴리스 점검 완료 보고"))).toBe(true);
+
+    // 별도 창은 토스트만 띄우고 OS 알림은 보내지 않는다. 어느 창에서든 읽고 나면 새로 알리지 않으므로 누르기 전에 본다.
+    await expect(side.locator(".inbox-toast").first()).toContainText("릴리스 점검 완료 보고", { timeout: 15_000 });
+    expect(await side.evaluate(() => (window as unknown as { __osNotifs: number }).__osNotifs)).toBe(0);
+    await side.close();
 
     // 토스트를 클릭하면 수신함 탭으로 바로 이동해 봇 응답 Markdown 전문을 보여 주고, 헤더 뷰 전환 탭이 가운데에 놓인다.
     await inboxToast.locator(".inbox-toast-main").click();

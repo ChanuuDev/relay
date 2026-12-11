@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type {
   BotAdapterStatus, ChatAnswer, ChatAttachment, ChatBot, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatMessage, ChatThread, ChatUploadResponse, NativeBotEffort,
 } from "@relay/core";
+import { onIntent } from "./app-intent";
 import { browserMode } from "./browser-mode";
 
 /* Relay Chat 화면 상태. 채팅은 봇이 있는 PC의 Relay가 맡는다(`/api/v1/chats*`). 브라우저 모드(휴대폰·다른 PC)에서는 원격 서버가 그 PC로 이어 준다.
@@ -298,6 +299,12 @@ export const useChat = create<ChatState>((set, get) => {
       await get().refresh();
     },
   };
+});
+
+// 다른 앱이 막 시작한 채팅이면 목록에 아직 없다. 목록을 받고 고른다.
+onIntent("chat", async ({ thread }) => {
+  await useChat.getState().refresh();
+  useChat.getState().select(thread);
 });
 
 /** 봇을 돌리는 에이전트 이름을 회사 식별자로 바꾼다(아이콘을 고르는 데 쓴다). 모르면 null. */

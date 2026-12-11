@@ -941,8 +941,8 @@ test("Dock: 메모 아이콘을 우클릭하면 Relay 안에서 열기·새 창�
   expect(context.pages()).toHaveLength(2);
 
   // 별도 창으로 띄울 수 없는 앱은 Dock 메뉴가 없다.
-  await expect(page.locator(dock("계산기"))).not.toHaveAttribute("aria-haspopup", "menu");
-  await page.locator(dock("계산기")).click({ button: "right" });
+  await expect(page.locator(dock("명령"))).not.toHaveAttribute("aria-haspopup", "menu");
+  await page.locator(dock("명령")).click({ button: "right" });
   await expect(menu).toHaveCount(0);
 
   // 키보드: 메뉴 키로 열면 첫 항목에 초점이 가고, Esc로 닫으면 아이콘으로 돌아온다.
@@ -978,6 +978,30 @@ test("메모 창: 서버에 저장하지 못하면 내용 아래쪽 띠로 알�
   await expect(status).toHaveCount(0, { timeout: 15000 });
   await expect(notes.locator(".notes-sync")).toHaveText("Relay DB에 저장됨");
   expect((await saved(page)).items.find((entry: { id: string }) => entry.id === "n-plan")?.body).toContain("끊긴 동안 씀");
+});
+
+test("메모 창: 서버가 끊긴 동안 고친 창을 차례로 닫아도, 고친 내용이 남아 있다가 저장된다", async ({ page, context }) => {
+  await seed(page, SAMPLE, { expanded: ["f-work"], selected: "n-plan" });
+  const body = async () => (await saved(page)).items.find((entry: { id: string }) => entry.id === "n-plan")?.body as string | undefined;
+  await expect.poll(body).toContain("훅 안정화");
+  const popup = await context.newPage();
+  await popup.goto(new URL("/?window=notes", page.url()).href);
+  const popped = popup.locator(win("notes"));
+  await expect(popped.locator("#note-title")).toHaveValue("분기 계획");
+  await context.route("**/api/v1/notes", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  await popped.locator("#note-body").click();
+  await popup.keyboard.press("Control+End");
+  await popup.keyboard.type(" 별도 창에서 씀");
+  await expect(popped.locator(".notes-sync")).toHaveText("저장 대기 · 다시 시도 중");
+
+  // 고친 창을 닫으면 떠 있던 창이 이어받아 보인다. 그 창은 보낼 것이 없었지만 남은 변경을 지우지 않는다.
+  await popup.close({ runBeforeUnload: true });
+  await expect(page.locator(win("notes")).locator("#note-body")).toContainText("별도 창에서 씀");
+  await page.goto("about:blank");
+  await context.unroute("**/api/v1/notes");
+  await ready(page);
+  await expect.poll(body).toContain("별도 창에서 씀");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("relay-notes-pending-v1"))).toBeNull();
 });
 
 test("감사용 스크린샷: 별도 메모 창 다크·라이트", async ({ page }) => {

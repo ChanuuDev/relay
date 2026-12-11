@@ -1,5 +1,9 @@
 import { create } from "zustand";
 import { labelOf as coreLabel, memoReference, parseNoteFile, plainLine, type NoteFile } from "@relay/core";
+import { onIntent, openApp, whenReady } from "./app-intent";
+import { say } from "./feedback";
+import { pendingBox } from "./pending-box";
+import { popoutApp } from "./popout";
 
 /** 폴더와 메모는 parentId로 트리를 이룬다. null은 최상위다. 메모 본문(body)은 Markdown 원문이다.
  *  내용은 Relay 저장소(relay.db)에 두고 `/api/v1/notes`로 읽고 쓴다. 이 브라우저에는 펼친 폴더·고른 항목과 아직 보내지 못한 변경만 남는다. */
@@ -474,6 +478,18 @@ export const useNoteLeading = create<{ leading: number; setLeading: (leading: nu
 // 같은 브라우저의 다른 창(별도 메모 창 등)에는 저장하자마자 알려, 그 창이 폴링을 기다리지 않고 바로 다시 받게 한다.
 
 type Pending = { upserts: Map<string, Item>; deletes: Map<string, number> };
+/** 보내지 못한 변경을 남기는 자리. 값은 메모(브라우저에서 읽은 것이라 shape로 살핀다)이고, 지운 메모는 null이다. */
+const box = pendingBox<unknown>(PENDING_KEY, {
+  parse: (value) => {
+    const raw = value as { upserts?: unknown; deletes?: unknown } | null;
+    const idOf = (item: unknown) => (item as { id?: unknown } | null)?.id;
+    return [
+      ...(Array.isArray(raw?.deletes) ? raw.deletes : []).filter((id): id is string => typeof id === "string").map((id) => [id, null] as const),
+      ...(Array.isArray(raw?.upserts) ? raw.upserts : []).filter((item) => typeof idOf(item) === "string").map((item) => [idOf(item) as string, item as unknown] as const),
+    ];
+  },
+  format: (entries) => ({ upserts: [...entries.values()].filter((value) => value !== null), deletes: [...entries].filter(([, value]) => value === null).map(([id]) => id) }),
+});
 let stamp = 0;
 const pending: Pending = readPending();
 /** 마지막으로 반영한 서버 저장 번호. */
@@ -494,20 +510,14 @@ const announce = (saved: number) => { try { channel?.postMessage({ revision: sav
 
 function readPending(): Pending {
   const result: Pending = { upserts: new Map(), deletes: new Map() };
-  try {
-    const raw = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "null") as { upserts?: unknown; deletes?: unknown } | null;
-    if (Array.isArray(raw?.upserts)) for (const value of raw.upserts) { const item = shape(value); if (item) result.upserts.set(item.id, item); }
-    if (Array.isArray(raw?.deletes)) for (const id of raw.deletes) if (typeof id === "string" && !result.upserts.has(id)) result.deletes.set(id, ++stamp);
-  } catch { /* 읽지 못하면 보낼 것이 없다. */ }
+  for (const [id, value] of box.take()) {
+    const item = value === null ? null : shape(value);
+    if (item) result.upserts.set(id, item); else if (value === null) result.deletes.set(id, ++stamp);
+  }
   return result;
 }
 const hasPending = () => pending.upserts.size > 0 || pending.deletes.size > 0;
-function writePending() {
-  try {
-    if (!hasPending()) localStorage.removeItem(PENDING_KEY);
-    else localStorage.setItem(PENDING_KEY, JSON.stringify({ upserts: [...pending.upserts.values()], deletes: [...pending.deletes.keys()] }));
-  } catch { /* 브라우저에 남기지 못해도 서버로는 보낸다. */ }
-}
+const writePending = () => box.write(new Map<string, unknown>([...pending.upserts, ...[...pending.deletes.keys()].map((id) => [id, null] as const)]));
 const setSync = (sync: NotesSync) => { if (useNotes.getState().sync !== sync) useNotes.setState({ sync }); };
 const batchOf = () => ({ upserts: [...pending.upserts.values()], deletes: [...pending.deletes.entries()] });
 
@@ -682,7 +692,9 @@ async function start() {
   }
 }
 
+/** 보기 상태는 메모를 보이는 창만 남긴다. 다른 앱 창은 메모를 읽기만 하므로, 남기면 메모 창에서 열어 둔 탭을 옛것으로 되돌린다. */
 function writeView() {
+  if (popoutApp && popoutApp !== "notes") return;
   const { selected, expanded, tabs } = useNotes.getState();
   try { localStorage.setItem(VIEW_KEY, JSON.stringify({ selected, expanded: Object.keys(expanded), tabs })); } catch { /* 보기 상태는 잃어도 된다. */ }
 }
@@ -704,15 +716,42 @@ export function handOff() {
   writeView();
   return flush();
 }
+/** 메모 앱에서 그 메모나 폴더를 연다. 메모 창이 따로 떠 있으면 이 창에서 고친 것을 먼저 보낸다. */
+export function openNote(id: string) {
+  if (popoutApp && popoutApp !== "notes") void handOff();
+  openApp("notes", { id });
+}
+onIntent("notes", ({ id }) => {
+  const here = (state: NotesState) => Boolean(state.items[id]);
+  // 다른 창에서 막 만든 메모면 목록에 아직 없다.
+  if (!here(useNotes.getState()) && useNotes.getState().status === "ready") void poll(true);
+  whenReady(useNotes, here, () => useNotes.getState().select(id), () => say("메모를 찾지 못했습니다. 지워졌을 수 있습니다."));
+});
 // 창을 닫거나 가릴 때: 보내지 못한 변경을 브라우저에 남기고, 작으면 바로 보낸다(keepalive는 64KB까지).
 function leaveNow() {
   writePending();
+  // 서버가 받지 않은 변경은 넘기지 않는다. 이어받은 창까지 저장하지 못하게 된다.
+  if (hasPending() && useNotes.getState().sync !== "rejected") box.leave();
   if (!hasPending() || useNotes.getState().status !== "ready") return;
   const body = JSON.stringify({ upserts: [...pending.upserts.values()], deletes: [...pending.deletes.keys()] });
   if (body.length < 60_000) void fetch(API, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body }).catch(() => {});
 }
 window.addEventListener("pagehide", leaveNow);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void flush(); else void poll(); });
+// 변경을 다 보내지 못하고 닫힌 창이 있으면 이 창이 이어받아 보낸다. 이 창에서 고친 항목은 이 창의 것이 이긴다.
+box.onLeft((left) => {
+  const { upserts, deletes } = pending;
+  let found = false;
+  for (const [id, value] of left) {
+    if (upserts.has(id) || deletes.has(id)) continue;
+    const item = value === null ? null : shape(value);
+    if (item) upserts.set(id, item); else if (value === null) deletes.set(id, ++stamp); else continue;
+    found = true;
+  }
+  if (!found || useNotes.getState().status !== "ready") return;
+  applyRemote(Object.values(useNotes.getState().items));
+  schedule(0);
+});
 // 다른 창이 더 새 저장 번호를 알리면 가려져 있어도 바로 다시 받는다(다른 모니터에 띄운 창은 늘 보이므로 포커스와 무관하다).
 channel?.addEventListener("message", (event: MessageEvent<{ revision?: unknown }>) => {
   const saved = event.data?.revision;

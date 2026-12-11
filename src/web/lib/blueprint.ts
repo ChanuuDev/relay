@@ -7,8 +7,10 @@ import {
   type BotProfile, type BotProfileInput, type CompiledBlueprint, type DeliveryStyle,
   type InboxListResponse, type InboxMessage, type InboxState,
 } from "@relay/core";
-import { useChat } from "./chat";
-import { useDesktop } from "./desktop-store";
+import { onIntent, openApp, whenReady } from "./app-intent";
+import { finishedWatcher, notifyFinished, requestOsNotificationPermission } from "./inbox-notify";
+import { pendingBox } from "./pending-box";
+import { popoutApp } from "./popout";
 
 /* Relay Blueprint 화면 상태. 설계도는 `/api/v1/blueprints`로 동기화하고,
    봇 목록·전달 기록·수신함은 `/api/v1/bots`, `/api/v1/deliveries`, `/api/v1/inbox`로 읽고 쓴다. */
@@ -158,69 +160,20 @@ let polling = false;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let retryDelay = 3000;
 let botsSeq = 0;
-let inboxSeeded = false;
-const seenInboxIds = new Set<string>();
-let permissionPrompted = false;
+const newlyDone = finishedWatcher();
 
-function inboxSnippet(body: string, max = 140): string {
-  const flat = body
-    .replace(/^#+\s*/gm, "")
-    .replace(/```[\s\S]*?```/g, "[코드]")
-    .replace(/[`*_~>]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+/** 보내지 못한 변경을 남기는 자리. 지운 설계도의 값은 null이다. */
+const box = pendingBox<Blueprint | null>(PENDING_KEY, {
+  parse: (value) => Object.entries((value ?? {}) as Record<string, Blueprint | null>),
+  format: (entries) => Object.fromEntries(entries),
+});
+/** 남아 있던 변경을 이 창의 것으로 받는다. 이 창에서 고친 설계도는 이 창의 것이 이긴다. */
+function adopt(entries: Map<string, Blueprint | null>) {
+  const fresh = [...entries].filter(([id]) => !pending.has(id));
+  for (const [id, value] of fresh) pending.set(id, { value, stamp: ++stamp });
+  return fresh.length > 0;
 }
-
-/** 브라우저 실행 환경에서 Windows OS 알림 권한을 사용자 제스처 시점에 요청한다(데스크톱 앱은 네이티브 알림을 쓴다). */
-export function requestOsNotificationPermission() {
-  if (typeof document === "undefined" || document.documentElement.dataset.desktopNotify === "1") return;
-  if (typeof Notification === "undefined" || Notification.permission !== "default" || permissionPrompted) return;
-  permissionPrompted = true;
-  try { void Notification.requestPermission().catch(() => {}); } catch { /* ignore */ }
-}
-
-/** 완료된 수신함 메시지가 새로 도착하면 Electron 데스크톱 또는 브라우저 Web Notification으로 Windows 알림을 띄운다. */
-function dispatchOsNotification(msg: InboxMessage) {
-  if (typeof window === "undefined") return;
-  const sender = msg.senderName || "봇";
-  const subject = msg.subject || msg.blueprintTitle || "작업 완료";
-  const snippet = inboxSnippet(msg.body, 120);
-  const title = `[Relay] ${sender} 작업 완료`;
-  const body = snippet && snippet !== subject ? `${subject} — ${snippet}` : subject;
-
-  // 데스크톱 앱(preload/shell.ts)은 이 이벤트를 가로채 preventDefault() 후 Electron 네이티브 Windows 알림을 띄운다.
-  const ev = new CustomEvent("relay:os-notify", { cancelable: true, detail: { id: msg.id, title, body } });
-  window.dispatchEvent(ev);
-  if (ev.defaultPrevented) return;
-
-  if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-    try {
-      const note = new Notification(title, { body, tag: `relay-inbox-${msg.id}`, icon: "/icons/icon-192.png" });
-      note.onclick = () => {
-        window.focus();
-        useDesktop.getState().open("blueprint");
-        void useBlueprints.getState().openInboxMessage(msg.id);
-        useBlueprints.getState().dismissInboxToast(msg.id);
-        note.close();
-      };
-    } catch { /* ignore */ }
-  }
-}
-
-function readPending() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "null") as Record<string, Blueprint | null> | null;
-    for (const [id, value] of Object.entries(raw ?? {})) pending.set(id, { value, stamp: ++stamp });
-  } catch { /* ignore */ }
-}
-
-function writePending() {
-  try {
-    if (!pending.size) { localStorage.removeItem(PENDING_KEY); return; }
-    localStorage.setItem(PENDING_KEY, JSON.stringify(Object.fromEntries([...pending].map(([id, e]) => [id, e.value]))));
-  } catch { /* ignore */ }
-}
+const writePending = () => box.write(new Map([...pending].map(([id, entry]) => [id, entry.value])));
 
 function overlay(base: Record<string, Blueprint>): Record<string, Blueprint> {
   const result = { ...base };
@@ -645,7 +598,6 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
   },
 
   addItemToBlueprint: (item) => {
-    useDesktop.getState().open("blueprint");
     let bpId = get().selectedId;
     if (!bpId || !get().blueprints[bpId]) {
       const existing = Object.values(get().blueprints).sort((a, b) => b.updatedAt - a.updatedAt)[0];
@@ -779,9 +731,7 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
     const { threadId } = await res.json() as { threadId?: string };
     // Relay 봇의 전달은 Relay Chat의 채팅 하나다. 다른 앱의 봇은 그 앱이 스스로 채팅을 연다.
     if (!threadId) return;
-    await useChat.getState().refresh();
-    useChat.getState().select(threadId);
-    useDesktop.getState().open("chat");
+    openApp("chat", { thread: threadId });
   },
 
   fetchInbox: async () => {
@@ -790,20 +740,7 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
       const res = await fetch(`${INBOX_API}?limit=100`, { cache: "no-store" });
       if (!res.ok) throw new Error(String(res.status));
       const data = await res.json() as InboxListResponse;
-      const newlyFinished: InboxMessage[] = [];
-      if (!inboxSeeded) {
-        inboxSeeded = true;
-        for (const item of data.items) {
-          if (item.state === "finished" || item.readAt !== null) seenInboxIds.add(item.id);
-        }
-      } else {
-        for (const item of data.items) {
-          if (item.state !== "finished" || item.readAt !== null) continue;
-          if (seenInboxIds.has(item.id)) continue;
-          seenInboxIds.add(item.id);
-          newlyFinished.push(item);
-        }
-      }
+      const newlyFinished = newlyDone(data.items);
       const curSel = get().selectedInboxId;
       const keep = curSel && data.items.some((m) => m.id === curSel);
       set((s) => ({
@@ -815,7 +752,8 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
           ? { inboxToasts: [...newlyFinished, ...s.inboxToasts.filter((t) => !newlyFinished.some((n) => n.id === t.id))].slice(0, 3) }
           : {}),
       }));
-      for (const item of newlyFinished) dispatchOsNotification(item);
+      // 앱 창은 알리지 않는다. 창마다 수신함을 확인하므로 창 수만큼 같은 알림이 뜬다.
+      if (!popoutApp) for (const item of newlyFinished) notifyFinished(item, () => openInbox(item.id));
       return data;
     } catch {
       set({ inboxLoading: false });
@@ -886,7 +824,7 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
 
 // ── 시작 & 생명주기 ────────────────────────────────────────
 
-readPending();
+adopt(box.take());
 refresh();
 async function start() {
   await poll(true);
@@ -904,11 +842,42 @@ async function start() {
 window.addEventListener("relay:open-inbox", (event) => {
   const id = (event as CustomEvent<{ id?: unknown }>).detail?.id;
   if (typeof id !== "string" || !id) return;
-  useDesktop.getState().open("blueprint");
-  void useBlueprints.getState().openInboxMessage(id);
+  openInbox(id);
+});
+
+/** 블루프린트 앱에서 그 설계도를 연다. 없는 설계도면 false. */
+export function openBlueprint(id: string): boolean {
+  if (!useBlueprints.getState().blueprints[id]) return false;
+  openApp("blueprint", { act: "select", id });
+  return true;
+}
+/** 블루프린트 앱의 수신함에서 그 메시지를 연다. */
+export function openInbox(id: string) {
+  useBlueprints.getState().dismissInboxToast(id);
+  openApp("blueprint", { act: "inbox", id });
+}
+/** 메모나 폴더를 블루프린트 앱의 설계도에 노드로 더한다. */
+export const addToBlueprint = (item: { kind: "note" | "folder"; id: string; label?: string }) => openApp("blueprint", { act: "add", item });
+
+onIntent("blueprint", (intent) => {
+  const store = useBlueprints.getState();
+  switch (intent.act) {
+    case "select":
+      whenReady(useBlueprints, (state) => Boolean(state.blueprints[intent.id]), () => { store.selectBlueprint(intent.id); store.setView("canvas"); });
+      break;
+    case "inbox":
+      void store.openInboxMessage(intent.id);
+      // 막 열린 창은 수신함을 아직 받지 못했다. 받으면 읽음으로 바꾼다.
+      whenReady(useBlueprints, (state) => state.inbox.some((item) => item.id === intent.id), () => void store.markInboxRead([intent.id], true));
+      break;
+    case "add":
+      whenReady(useBlueprints, (state) => state.status === "ready", () => store.addItemToBlueprint(intent.item));
+      break;
+  }
 });
 function leaveNow() {
   writePending();
+  if (pending.size) box.leave();
   if (!pending.size || useBlueprints.getState().status !== "ready") return;
   const text = JSON.stringify({
     upserts: [...pending.values()].filter((e) => e.value !== null).map((e) => e.value),
@@ -917,6 +886,8 @@ function leaveNow() {
   if (text.length < 60_000) void fetch(API, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: text }).catch(() => {});
 }
 window.addEventListener("pagehide", leaveNow);
+// 변경을 다 보내지 못하고 닫힌 창이 있으면 이 창이 이어받아 보낸다.
+box.onLeft((left) => { if (adopt(left)) { refresh(); schedule(0); } });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") void flushBlueprints();
   else { void poll(); void useBlueprints.getState().fetchInbox(); }

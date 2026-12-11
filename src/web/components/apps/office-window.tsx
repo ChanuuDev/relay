@@ -7,7 +7,7 @@ import { DesktopMenu, type MenuEntry } from "../desktop/menu";
 import { Button } from "../ui/button";
 import { useDesktop } from "../../lib/desktop-store";
 import { resource, type HistoryData, type ListData } from "../../lib/queries";
-import { navigate, sessionUrl } from "../../lib/store";
+import { openSession } from "../../lib/planner";
 import { reduced } from "../../lib/motion";
 import { sendAction, STATUS_TO } from "../../lib/session-actions";
 import { SESSION_STATUSES, STATUS_LABELS, type Session, type SessionAction } from "../../../session/session.types";
@@ -50,11 +50,6 @@ const toOffice = (session: Session): OfficeSession => ({
   sessionName: session.sessionName, summary: session.summary, status: session.status,
   createdAt: session.createdAt, updatedAt: session.updatedAt, endedAt: session.endedAt, endReason: session.endReason,
 });
-
-function openSession(id: string) {
-  navigate(sessionUrl(id));
-  useDesktop.getState().open("sessions");
-}
 
 /** 메뉴가 화면 아래로 넘치지 않게 올린다(항목 26px, 머리 24px, 구분선 9px). */
 const menuTop = (top: number, entries: MenuEntry[]) => {

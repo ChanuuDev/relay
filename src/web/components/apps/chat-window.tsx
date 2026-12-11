@@ -1,17 +1,14 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { create } from "zustand";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Bot, Check, ChevronDown, CircleStop, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, MonitorOff, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Sparkles, Square, SquareArrowOutUpRight, SquarePen, SquareTerminal, Trash2, Upload, Wrench, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Bot, Check, ChevronDown, CircleStop, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, MonitorOff, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Sparkles, Square, SquarePen, SquareTerminal, Trash2, Upload, Wrench, type LucideIcon } from "lucide-react";
 import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, relativeTime, type ChatAnswer, type ChatAsk, type ChatContext, type ChatStep, type ChatStepState } from "@relay/core";
 import { Window } from "../desktop/window";
-import { WindowTitleBar } from "../desktop/window-title-bar";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
-import { useDesktop } from "../../lib/desktop-store";
 import { providerIcon } from "../../lib/planner";
-import { popoutApp } from "../../lib/popout";
-import { popOut } from "../../lib/popout-open";
+import { openApp } from "../../lib/app-intent";
 import { browserMode } from "../../lib/browser-mode";
 import { touchScreen } from "../../lib/touch";
 import { openLocalFile } from "../../lib/chat-open";
@@ -123,12 +120,7 @@ export function BotMark({ agent, size = 20 }: { agent?: string | null; size?: nu
 
 /** Relay Chat: 봇과 채팅하듯 말을 주고받는다. 왼쪽에 봇과 지난 채팅, 오른쪽에 대화와 입력창. */
 export function ChatWindow() {
-  // 별도 창에서는 이 단추가 없다(이미 운영체제 창이다).
-  const tools = popoutApp ? undefined : <div className="chat-tools" role="group" aria-label="채팅 도구">
-    <Button type="button" variant="ghost" size="icon-sm" id="chat-popout" aria-label="새 창으로 열기" title="새 창으로 열기: 다른 모니터로 옮길 수 있는 별도 창에 채팅을 엽니다"
-      onClick={() => popOut("chat")}><SquareArrowOutUpRight aria-hidden="true" /></Button>
-  </div>;
-  return <Window id="chat" bodyClassName="chat-body" header={<WindowTitleBar id="chat" right={tools} />}>
+  return <Window id="chat" bodyClassName="chat-body">
     <ChatApp />
   </Window>;
 }
@@ -169,7 +161,7 @@ function ChatAway() {
     <strong>봇이 있는 PC를 기다리고 있습니다</strong>
     <span>{reason}</span>
     <span>PC의 Relay와 이어지면 이 화면이 저절로 바뀝니다.</span>
-    {!popoutApp && <Button type="button" variant="outline" size="sm" onClick={() => useDesktop.getState().open("settings")}>PC 고르기</Button>}
+    <Button type="button" variant="outline" size="sm" onClick={() => openApp("settings", { anchor: "settings-pc" })}>PC 고르기</Button>
   </div>;
 }
 
@@ -236,7 +228,7 @@ function ChatSidebar() {
         <Button type="button" size="xs" onClick={make}><Plus aria-hidden="true" />봇 만들기</Button>
       </> : browserMode ? <span>{pc ? `「${pc.name}」의` : "PC의"} Relay에서 봇을 만들면 여기에 나옵니다.</span> : <>
         <span>Orca에서 봇을 만들거나, 블루프린트의 봇 목록에서 Webhook 봇을 등록하면 여기에 나옵니다.</span>
-        <Button type="button" variant="outline" size="xs" onClick={() => useDesktop.getState().open("blueprint")}>블루프린트 열기</Button>
+        <Button type="button" variant="outline" size="xs" onClick={() => openApp("blueprint")}>블루프린트 열기</Button>
       </>)}
     </div>}
     <div className="notes-footer chat-footer">

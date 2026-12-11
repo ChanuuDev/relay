@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { ipcRenderer } from "electron";
 
-// 본 화면에는 API를 노출하지 않고, 메뉴바 색 반영, 안전한 OS 알림 중계, 「PC를 켤 때 Relay 켜기」 한 가지 설정만 잇는다.
+// 본 화면에는 API를 노출하지 않고, 메뉴바 색 반영, 안전한 OS 알림 중계, 「PC를 켤 때 Relay 켜기」와 화면 모드(독바 분리) 설정만 잇는다.
 // 별도 창의 유리 너머로 실제 뒤 배경이 비치는 창이면 <html data-native-glass>를 적는다(src/web/styles.css). 배경화면이 먼저 보이지 않게 문서를 읽기 전에 묻는다.
 ipcRenderer.on("window:glass", () => {
   const mark = () => { document.documentElement.dataset.nativeGlass = "1"; };
@@ -19,6 +19,7 @@ window.addEventListener("DOMContentLoaded", () => {
   // 화면이 정한 앱이면 무엇이든 앱 창으로 띄운다(src/web/lib/popout.ts).
   document.documentElement.dataset.desktopPopout = "1";
   ipcRenderer.send("desktop:startup");
+  ipcRenderer.send("desktop:shell");
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   const sync = () => {
     const value = meta?.content ?? "#1e1e20";
@@ -50,6 +51,16 @@ window.addEventListener("relay:set-startup", (event) => {
   const on = (event as CustomEvent<{ on?: unknown }>).detail?.on;
   if (typeof on === "boolean") ipcRenderer.send("desktop:startup", on);
 });
+
+// 화면 모드와 독바 설정. 지금 값은 <html data-desktop-shell data-desktop-dock>에 적는다(src/web/lib/desktop-shell.ts).
+ipcRenderer.on("desktop:shell", (_event, state: { mode?: unknown; alwaysOnTop?: unknown; autoHide?: unknown } | null) => {
+  if (state?.mode !== "desktop" && state?.mode !== "dock") return;
+  const { dataset } = document.documentElement;
+  dataset.desktopDock = [state.alwaysOnTop === true ? "top" : "", state.autoHide === true ? "hide" : ""].filter(Boolean).join(" ");
+  dataset.desktopShell = state.mode;
+});
+window.addEventListener("relay:set-shell", (event) => { ipcRenderer.send("desktop:shell", (event as CustomEvent<unknown>).detail); });
+window.addEventListener("relay:reset-windows", (event) => { ipcRenderer.send("desktop:reset-windows", (event as CustomEvent<unknown>).detail); });
 
 ipcRenderer.on("desktop:open-inbox", (_event, id: unknown) => {
   if (typeof id !== "string" || !id.trim()) return;

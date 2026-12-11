@@ -215,7 +215,7 @@ function TextView({ doc, tools, say }: { doc: ViewerDoc; tools: ReactNode; say: 
       title={ask?.kind === "conflict" ? "다른 곳에서 파일이 바뀌었습니다" : "저장하지 않은 변경 사항이 있습니다"}
       description={ask?.kind === "conflict" ? `‘${doc.name}’을(를) 연 뒤에 다른 프로그램이 고쳤습니다. 덮어쓰면 그 변경은 사라집니다.` : `‘${doc.name}’에서 고친 내용을 버리면 되돌릴 수 없습니다.`}
       confirmLabel={ask?.kind === "conflict" ? "덮어쓰기" : "버리기"}
-      onConfirm={() => { if (ask?.kind === "conflict") void save(true); else if (ask) { setEditing(false); ask.proceed(); } }}
+      onConfirm={() => { if (ask?.kind === "conflict") void save(true); else if (ask) { dirtyRef.current = false; setEditing(false); ask.proceed(); } }}
       onClose={() => setAsk(null)}
       onCloseFocus={() => (document.querySelector<HTMLElement>(".window[data-window=viewer] .viewer-input") ?? document.querySelector<HTMLElement>(".window[data-window=viewer] .viewer-stage"))?.focus({ preventScroll: true })} />
   </>;

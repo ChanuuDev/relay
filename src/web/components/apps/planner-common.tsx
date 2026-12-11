@@ -11,8 +11,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group"
 import { useNotes, labelOf as noteLabel, pathOf, type Note } from "../../lib/notes";
 import { agentLabel, bundleKey, bundlesOf, noteTitle, openBoard, openNote, openTask, PROVIDER_ORDER, providerIcon, TASK_AGENTS, TASK_LOG_LABELS, TASK_STATUS_LABELS, taskLabel, taskPrompt, usePlanner,
   type Bundle, type Task, type TaskProvider } from "../../lib/planner";
-import { useBlueprints } from "../../lib/blueprint";
-import { useDesktop } from "../../lib/desktop-store";
+import { openBlueprint, useBlueprints } from "../../lib/blueprint";
 import { cn } from "../../lib/utils";
 
 const ALL_SELECT = "__all__";
@@ -127,15 +126,6 @@ export function useBundles(): LabelledBundle[] {
 }
 /** 묶음 고르기 목록의 한 줄: 종류 · 이름 · 완료 수 */
 export const bundleOption = (bundle: LabelledBundle) => ({ value: bundle.key, label: `${bundle.kind === "design" ? "설계" : "블루프린트"} · ${bundle.label} (${bundle.done}/${bundle.total})` });
-
-/** 블루프린트 앱에서 그 설계도를 연다. */
-export function openBlueprint(id: string) {
-  const store = useBlueprints.getState();
-  if (!store.blueprints[id]) return;
-  store.selectBlueprint(id);
-  store.setView("canvas");
-  useDesktop.getState().open("blueprint");
-}
 
 /** 고르기 창의 틀: 제목·검색·목록. 항목을 누르면 고르고, Esc·바깥 클릭은 닫기다. */
 function PickerDialog({ open, title, placeholder, onClose, children, query, setQuery }: {

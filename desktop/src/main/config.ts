@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { DesktopConfig, Mode, RelayConfig, RemoteConfig } from "../shared/types";
+import type { DesktopConfig, DockSettings, Mode, RelayConfig, RemoteConfig } from "../shared/types";
 
 /** relay.exe와 같은 규칙: RELAY_DATA_DIR → ~/.relay. 그 안의 config.json을 둘이 함께 읽는다. */
 export function dataDirectory(): string {
@@ -37,7 +37,13 @@ function readDesktop(value: unknown): DesktopConfig {
   if (!value || typeof value !== "object") return { ...DEFAULT_DESKTOP };
   const d = value as Record<string, unknown>;
   return { keepServerRunning: d.keepServerRunning === true, autoLaunch: typeof d.autoLaunch === "boolean" ? d.autoLaunch : DEFAULT_DESKTOP.autoLaunch,
-    closeToTray: typeof d.closeToTray === "boolean" ? d.closeToTray : DEFAULT_DESKTOP.closeToTray };
+    closeToTray: typeof d.closeToTray === "boolean" ? d.closeToTray : DEFAULT_DESKTOP.closeToTray,
+    ...(d.shell === "dock" ? { shell: d.shell } : {}), ...(d.dock && typeof d.dock === "object" ? { dock: readDock(d.dock as Record<string, unknown>) } : {}) };
+}
+
+function readDock(value: Record<string, unknown>): DockSettings {
+  return { ...(typeof value.alwaysOnTop === "boolean" ? { alwaysOnTop: value.alwaysOnTop } : {}), ...(typeof value.autoHide === "boolean" ? { autoHide: value.autoHide } : {}),
+    ...(typeof value.displayId === "number" && Number.isFinite(value.displayId) ? { displayId: value.displayId } : {}) };
 }
 
 /** 앱이 다루지 않지만 relay.exe가 아는 키. 앱이 설정을 다시 쓸 때 그대로 남긴다(봇 설정, 공휴일 인증키, 파일·채팅을 나눌지). */
@@ -67,8 +73,19 @@ export function writeConfig(config: RelayConfig): RelayConfig {
   body.desktop = config.desktop ?? { ...DEFAULT_DESKTOP };
   const temp = `${file}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
-  renameSync(temp, file);
+  replaceFile(temp, file);
   return readConfig();
+}
+
+/** Windows는 다른 프로세스(relay.exe 등)가 읽고 있는 파일을 바꿔 넣지 못하게 막는다. 읽는 것은 금방 끝나므로 잠깐씩 기다렸다 다시 한다. */
+function replaceFile(from: string, to: string) {
+  for (let turn = 0; ; turn++) {
+    try { renameSync(from, to); return; }
+    catch (error) {
+      if (turn >= 20 || !["EPERM", "EACCES", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
+    }
+  }
 }
 
 /** 화면이 입력한 주소를 저장 모양으로: 스킴이 없으면 https, 끝 / 제거, http는 루프백에만 허용. */

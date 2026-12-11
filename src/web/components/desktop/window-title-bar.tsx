@@ -1,9 +1,12 @@
 import type { ReactNode } from "react";
+import { SquareArrowOutUpRight } from "lucide-react";
 import { APPS, type AppId } from "../../lib/app-config";
+import { Button } from "../ui/button";
 import { AppIcon } from "./app-icons";
 import { WindowControls } from "./window-controls";
 import { useDragHandle } from "./use-window-behavior";
-import { popoutApp } from "../../lib/popout";
+import { canPopOut, popoutApp } from "../../lib/popout";
+import { popOut } from "../../lib/popout-open";
 
 export function WindowTitleBar({ id, title, children, right }: {
   id: AppId; title?: ReactNode; children?: ReactNode; right?: ReactNode;
@@ -16,6 +19,8 @@ export function WindowTitleBar({ id, title, children, right }: {
     {children ? <div className="window-toolbar">{children}</div> : null}
     <div className="titlebar-actions">
       {right ? <div className="titlebar-right">{right}</div> : null}
+      {popout || !canPopOut(id) ? null : <Button type="button" variant="ghost" size="icon-sm" id={`${id}-popout`} className="window-popout" aria-label="새 창으로 열기"
+        title="새 창으로 열기: 다른 모니터로 옮길 수 있는 별도 창으로 엽니다" onClick={() => popOut(id)}><SquareArrowOutUpRight aria-hidden="true" /></Button>}
       {popout ? null : <WindowControls id={id} />}
     </div>
   </div>;

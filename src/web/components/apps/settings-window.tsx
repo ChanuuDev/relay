@@ -7,6 +7,8 @@ import { NativeSelect, NativeSelectOption } from "../ui/native-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Window } from "../desktop/window";
 import { ErrorNotice } from "../session-common";
+import { onIntent } from "../../lib/app-intent";
+import { setDesktopShell, useDesktopShell } from "../../lib/desktop-shell";
 import { useDesktop } from "../../lib/desktop-store";
 import { DEFAULT_FONT_SIZE, FONT_SIZES, type FontSize } from "../../lib/font-size";
 import { useInstall } from "../../lib/pwa";
@@ -19,6 +21,17 @@ import type { Theme } from "../../lib/theme";
 import { COLORS, DEFAULT_WALLPAPER, MAX_CUSTOM_IMAGES, PRESETS, deleteCustomImage, imageLabel, prepareImage, presetUrl, sameChoice, storeCustomImage, type WallpaperChoice } from "../../lib/wallpaper";
 import type { Connection } from "../desktop/menu-bar";
 import type { HealthData } from "../../lib/queries";
+
+/** 다른 앱이 설정의 어느 자리를 보라고 하면 그 자리로 간다. 막 열린 창이면 그려질 때까지 잠깐 기다린다. */
+onIntent("settings", ({ anchor }) => {
+  let tries = 0;
+  const show = () => {
+    const target = document.getElementById(anchor);
+    if (target?.getClientRects().length) { target.scrollIntoView({ block: "center" }); target.focus({ preventScroll: true }); }
+    else if (++tries < 20) setTimeout(show, 100);
+  };
+  setTimeout(show, 0);
+});
 
 const THEMES: { value: Theme; label: string }[] = [{ value: "dark", label: "다크" }, { value: "light", label: "라이트" }, { value: "system", label: "시스템" }];
 const CONNECTION_LABEL: Record<Connection, string> = { online: "연결됨", pending: "확인 중…", offline: "연결 끊김" };
@@ -65,8 +78,9 @@ export function SettingsWindow({ health, healthError, connection }: {
         </NativeSelect>
       </div>
     </section>
-    <section className="settings-group">
+    <section className="settings-group" id="window-settings">
       <h3>창</h3>
+      <DockSettings />
       <div className="settings-row"><span>창 배치</span><Button size="sm" variant="outline" onClick={resetLayout}>창 배치 초기화</Button></div>
       <p className="settings-note">저장된 창 위치와 크기를 지우고 기본 배치로 되돌립니다.</p>
     </section>
@@ -82,6 +96,23 @@ export function SettingsWindow({ health, healthError, connection }: {
       <p className="settings-note">모드 전환은 Electron 앱의 트레이 메뉴 ‘설정’에서 합니다. 화면은 127.0.0.1에서만 열리는 로컬 서버입니다. 세션 기록은 Agent가 CLI로 남기고, 이 화면은 목록 정리(작업 상태·고정·종료·삭제)와 메모 저장·가져오기만 합니다. 쓰기는 같은 화면에서 보낸 JSON만 받습니다.</p>
     </section>}
   </Window>;
+}
+
+/** Windows 앱의 독바 분리 모드. 앱 밖에서는 보이지 않는다. */
+function DockSettings() {
+  const shell = useDesktopShell();
+  if (!shell) return null;
+  const toggle = (id: string, label: string, on: boolean, change: (on: boolean) => void) => <div className="settings-row settings-toggle">
+    <label htmlFor={id}>{label}</label>
+    <label className="planner-switch"><input type="checkbox" role="switch" id={id} checked={on} onChange={(event) => change(event.target.checked)} /><span aria-hidden="true" /></label>
+  </div>;
+  const dock = shell.mode === "dock";
+  return <>
+    {toggle("settings-dock-mode", "독바 분리 모드", dock, (on) => setDesktopShell({ mode: on ? "dock" : "desktop" }))}
+    {dock && toggle("settings-dock-top", "독바를 항상 위에", shell.alwaysOnTop, (alwaysOnTop) => setDesktopShell({ alwaysOnTop }))}
+    {dock && toggle("settings-dock-hide", "독바 자동 숨김", shell.autoHide, (autoHide) => setDesktopShell({ autoHide }))}
+    <p className="settings-note">Relay 화면 없이 독바만 바탕화면에 띄우고, 앱을 저마다의 창으로 엽니다. 독바 끝의 Relay 단추에서 되돌립니다.</p>
+  </>;
 }
 
 /** 브라우저 모드의 연결 정보와 로그아웃. 로그인 정보는 이 브라우저에 암호화해 두었다(lib/credentials.ts). */

@@ -28,6 +28,7 @@ import { startHolidaySync, syncLocalHolidays } from "../planner/holidays";
 import { copyToClipboard, deleteItems, fileResponse, listDirectory, makeFolder, openPath, pasteItems, places, renameItem, saveFile, statPath, systemLauncher, systemRemover, type FileClipboardWriter, type Launcher, type Remover } from "../files/files.service";
 import { api, parseAction } from "./api";
 import { assets, mermaidFrameHtml } from "./assets";
+import { FULL_SCREEN_PATH, isFullScreen } from "./full-screen";
 import { PID_HEADER, portFailure } from "./control";
 import { checkRequest, checkWrite, diagramHeaders, MAX_IMPORT_BYTES, playerHeaders, securityHeaders } from "./security";
 import { playerHtml, playerTarget } from "./youtube-player";
@@ -328,6 +329,7 @@ export function handler(service: SessionService, config: Config, { notes, files,
       if (filesPath) return readFiles(request, url);
       if (player) return new Response(playerHtml(playerTarget(url)), { headers: { ...playerHeaders(config.webPort), ...pid, "Content-Type": "text/html; charset=utf-8" } });
       if (url.pathname === MERMAID_FRAME_PATH) return new Response(mermaidFrameHtml, { headers: { ...diagramHeaders(), ...pid, "Content-Type": "text/html; charset=utf-8" } });
+      if (url.pathname === FULL_SCREEN_PATH) return Response.json({ schemaVersion: 1, fullScreen: isFullScreen() }, { headers });
       if (url.pathname.startsWith("/api/")) return Response.json(api(url, service, config), { headers });
       const asset = assets.get(/^\/sessions\/[^/]+$/.test(url.pathname) ? "/" : url.pathname);
       if (!asset) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);

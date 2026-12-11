@@ -1,8 +1,9 @@
 import { create } from "zustand";
 import { placeOnBoard, removeFromBoard, TASK_AGENTS, TASK_LOG_LABELS, TASK_STATUS_LABELS, type CalendarEvent, type Task, type TaskLog, type TaskProvider, type TaskStatus } from "@relay/core";
-import { useDesktop } from "./desktop-store";
-import { useNotes, labelOf as noteLabel } from "./notes";
-import { navigate } from "./store";
+import { onIntent, openApp, whenReady } from "./app-intent";
+import { openNote, useNotes, labelOf as noteLabel } from "./notes";
+import { pendingBox } from "./pending-box";
+import { navigate, sessionUrl } from "./store";
 
 /* 일정 관리(Tasks · 업무 보드 · 캘린더)의 화면 상태. 내용은 Relay 저장소에 두고 `/api/v1/tasks`·`/api/v1/events`로 읽고 쓴다.
    고치면 화면에 바로 보이고 0.3초 모아 보낸다. 보내지 못한 변경은 이 브라우저에 남겨 두었다가 연결되면 다시 보낸다(메모 앱과 같은 규칙). */
@@ -61,20 +62,34 @@ let retryDelay = 3000;
 
 const newId = () => (typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
 
-function readPending() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(PENDING_KEY) ?? "null") as { tasks?: Record<string, Task | null>; events?: Record<string, CalendarEvent | null> } | null;
-    for (const [id, value] of Object.entries(raw?.tasks ?? {})) pending.tasks.set(id, { value, stamp: ++stamp });
-    for (const [id, value] of Object.entries(raw?.events ?? {})) pending.events.set(id, { value, stamp: ++stamp });
-  } catch { /* 저장된 변경이 없거나 깨졌으면 비운 채 시작한다. */ }
+type Saved = Record<string, unknown>;
+/** 보내지 못한 변경을 남기는 자리. 열쇠는 `tasks:<id>`·`events:<id>`이고, 지운 항목의 값은 null이다. */
+const box = pendingBox<unknown>(PENDING_KEY, {
+  parse: (value) => {
+    const raw = value as { tasks?: Saved; events?: Saved } | null;
+    return (["tasks", "events"] as const).flatMap((kind) => Object.entries(raw?.[kind] ?? {}).map(([id, item]) => [`${kind}:${id}`, item] as const));
+  },
+  format: (entries) => {
+    const result: { tasks: Saved; events: Saved } = { tasks: {}, events: {} };
+    for (const [key, value] of entries) { const at = key.indexOf(":"); result[key.slice(0, at) as "tasks" | "events"][key.slice(at + 1)] = value; }
+    return result;
+  },
+});
+/** 남아 있던 변경을 이 창의 것으로 받는다. 이 창에서 고친 항목은 이 창의 것이 이긴다. */
+function adopt(entries: Iterable<readonly [string, unknown]>) {
+  let found = false;
+  for (const [key, value] of entries) {
+    const at = key.indexOf(":");
+    const map = pending[key.slice(0, at) as "tasks" | "events"] as Map<string, Entry<unknown>>;
+    const id = key.slice(at + 1);
+    if (map.has(id)) continue;
+    map.set(id, { value, stamp: ++stamp });
+    found = true;
+  }
+  return found;
 }
-function writePending() {
-  try {
-    if (!hasPending()) { localStorage.removeItem(PENDING_KEY); return; }
-    const pick = <T,>(map: Map<string, Entry<T>>) => Object.fromEntries([...map].map(([id, entry]) => [id, entry.value]));
-    localStorage.setItem(PENDING_KEY, JSON.stringify({ tasks: pick(pending.tasks), events: pick(pending.events) }));
-  } catch { /* 저장 공간이 없어도 이 창에서는 보인다. */ }
-}
+const writePending = () => box.write(new Map<string, unknown>([
+  ...[...pending.tasks].map(([id, entry]) => [`tasks:${id}`, entry.value] as const), ...[...pending.events].map(([id, entry]) => [`events:${id}`, entry.value] as const)]));
 const hasPending = () => pending.tasks.size > 0 || pending.events.size > 0;
 const overlay = <T,>(base: Record<string, T>, changes: Map<string, Entry<T>>) => {
   const result = { ...base };
@@ -160,10 +175,10 @@ function applyRemote(tasks: Task[], events: CalendarEvent[]) {
   // 옛 서버는 설계·블루프린트·작업 기록을 모른다. 빠진 필드를 빈 값으로 채워 화면이 같은 모양으로 읽게 한다.
   server.tasks = keep(tasks.map((task) => ({ ...task, design: task.design ?? null, blueprint: task.blueprint ?? null, log: task.log ?? [] })), server.tasks);
   server.events = keep(events, server.events);
-  const state = usePlanner.getState();
   refresh();
-  const next = usePlanner.getState();
-  usePlanner.setState({ status: "ready", selectedTask: state.selectedTask && next.tasks[state.selectedTask] ? state.selectedTask : null });
+  // 목록을 기다리던 쪽이 방금 고른 Task(whenReady)를 잃지 않게, 목록을 바꾼 뒤의 것을 본다.
+  const { tasks: now, selectedTask } = usePlanner.getState();
+  usePlanner.setState({ status: "ready", selectedTask: selectedTask && now[selectedTask] ? selectedTask : null });
 }
 
 /** 저장 번호가 바뀌었을 때만 목록을 다시 받는다. Task와 일정은 같은 번호를 쓴다. */
@@ -272,21 +287,13 @@ export function noteTitle(id: string) {
   return item?.kind === "note" ? noteLabel(item) : null;
 }
 
-/** 메모 앱에서 그 메모를 연다. */
-export function openNote(id: string) {
-  useNotes.getState().select(id);
-  useDesktop.getState().open("notes");
-}
+export { openNote };
 /** Tasks 앱에서 그 Task를 고른다. */
-export function openTask(id: string) {
-  usePlanner.getState().selectTask(id);
-  useDesktop.getState().open("tasks");
-}
+export const openTask = (id: string) => openApp("tasks", { id });
+onIntent("tasks", ({ id }) => whenReady(usePlanner, (state) => Boolean(state.tasks[id]), () => usePlanner.getState().selectTask(id)));
 /** 업무 보드를 그 범위(프로젝트·업무 묶음)로 좁혀 연다. */
-export function openBoard(scope: Partial<BoardScope> = {}) {
-  usePlanner.getState().setBoardScope({ project: "", bundle: "", ...scope });
-  useDesktop.getState().open("board");
-}
+export const openBoard = (scope: Partial<BoardScope> = {}) => openApp("board", { project: "", bundle: "", ...scope });
+onIntent("board", (scope) => usePlanner.getState().setBoardScope(scope));
 
 // ── 업무 묶음: 설계 메모 하나에서 쪼갠 Task들, 블루프린트 하나에서 나온 Task들 ──
 
@@ -314,10 +321,8 @@ export function bundlesOf(tasks: readonly Task[]): Bundle[] {
 export const lastLog = (task: Pick<Task, "log">): TaskLog | null => task.log.at(-1) ?? null;
 
 /** 세션 창에서 그 세션 상세를 연다. */
-export function openSession(id: string) {
-  navigate(`/sessions/${encodeURIComponent(id)}`);
-  useDesktop.getState().open("sessions");
-}
+export const openSession = (id: string) => openApp("sessions", { id });
+onIntent("sessions", ({ id }) => navigate(sessionUrl(id)));
 
 /** 에이전트에게 붙여 넣을 지시문. 에이전트는 설계·첨부 메모를 `relay memo --find`로 읽고, `relay task` 명령으로 시작과 완료를 남긴다(relay-task 스킬). */
 export function taskPrompt(task: Task) {
@@ -352,7 +357,7 @@ export const parseDate = (key: string) => new Date(Number(key.slice(0, 4)), Numb
 
 // ── 시작 ───────────────────────────────────────────────────
 
-readPending();
+adopt(box.take());
 refresh();
 async function start() {
   await poll(true);
@@ -362,6 +367,7 @@ async function start() {
 }
 function leaveNow() {
   writePending();
+  if (hasPending()) box.leave();
   if (!hasPending() || usePlanner.getState().status !== "ready") return;
   const body = (map: Map<string, Entry<unknown>>) => JSON.stringify({ upserts: [...map.values()].filter((entry) => entry.value !== null).map((entry) => entry.value),
     deletes: [...map].filter(([, entry]) => entry.value === null).map(([id]) => id) });
@@ -373,4 +379,6 @@ function leaveNow() {
 }
 window.addEventListener("pagehide", leaveNow);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void flush(); else void poll(); });
+// 변경을 다 보내지 못하고 닫힌 창이 있으면 이 창이 이어받아 보낸다.
+box.onLeft((left) => { if (adopt(left)) { refresh(); schedule(0); } });
 void start();

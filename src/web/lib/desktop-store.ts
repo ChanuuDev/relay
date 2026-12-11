@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import { APPS, APP_IDS, DOCK_RESERVED, MAX_Z, MOBILE_DOCK_HEIGHT, MOBILE_MAX_WIDTH, type AppId, type Box } from "./app-config";
-import { readDockOrder, sameOrder, writeDockOrder } from "./dock-order";
+import { resetDesktopWindows } from "./desktop-shell";
+import { DOCK_ORDER_KEY, readDockOrder, sameOrder, writeDockOrder } from "./dock-order";
 import { captureFrame } from "./motion";
 import { menuBarHeight } from "./pwa";
-import { popoutApp } from "./popout";
+import { forgetBounds, popoutApp } from "./popout";
 
 export type Win = { open: boolean; minimized: boolean; maximized: boolean; x: number; y: number; w: number; h: number; z: number };
 export type Windows = Record<AppId, Win>;
@@ -160,10 +161,14 @@ export const useDesktop = create<DesktopState>((set, get) => ({
   focus: (id) => set((state) => (state.focused === id && state.windows[id].open && !state.windows[id].minimized ? state : raise(state, id))),
   // 닫기·최소화는 과도 상태만 켜고, 종료 트윈이 끝나면 컴포넌트가 finalize*를 부른다(§3-A2·A3).
   close: (id) => {
-    const closeNow = () => set((state) => (state.closing[id] || !state.windows[id].open ? state : {
-      closing: { ...state.closing, [id]: true },
-      focused: topmost(state.windows, { closing: state.closing, minimizing: state.minimizing }, id),
-    }));
+    const closeNow = () => {
+      // 앱 창은 운영체제 창이다. 안의 것만 닫으면 빈 창이 남는다.
+      if (popoutApp === id) { window.close(); return; }
+      set((state) => (state.closing[id] || !state.windows[id].open ? state : {
+        closing: { ...state.closing, [id]: true },
+        focused: topmost(state.windows, { closing: state.closing, minimizing: state.minimizing }, id),
+      }));
+    };
     if (!closeGuards.get(id)?.(closeNow)) closeNow();
   },
   finalizeClose: (id) => set((state) => {
@@ -191,12 +196,14 @@ export const useDesktop = create<DesktopState>((set, get) => ({
   resize: (id, w, h, x, y) => set((state) => ({ windows: { ...state.windows, [id]: {
     ...state.windows[id], w: Math.round(w), h: Math.round(h),
     ...(x === undefined ? {} : { x: Math.round(x) }), ...(y === undefined ? {} : { y: Math.round(y) }) } } })),
-  resetLayout: () => set(() => {
+  resetLayout: () => {
+    forgetBounds();
+    resetDesktopWindows();
     try { localStorage.removeItem(STORE_KEY); } catch { /* 저장소가 없어도 기본 배치는 적용된다. */ }
-    const mobile = get().mobile;
-    const windows = defaults(window.innerWidth, window.innerHeight);
-    return { windows, focused: "sessions", nextZ: 3, mobile, closing: {}, minimizing: {} };
-  }),
+    // 앱 창에는 되돌릴 배치가 없다. 바탕화면 창이 위에서 지운 것을 알아채 스스로 되돌린다(아래 storage).
+    if (popoutApp) return;
+    set({ windows: defaults(window.innerWidth, window.innerHeight), focused: "sessions", nextZ: 3, mobile: get().mobile, closing: {}, minimizing: {} });
+  },
   setMobile: (mobile) => set((state) => (state.mobile === mobile ? state : { mobile })),
   clampAll: (W, H) => set((state) => {
     if (state.mobile) return state;
@@ -233,6 +240,11 @@ useDesktop.subscribe((state, previous) => {
   }
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveLayout, 200);
+});
+// 앱 창(설정)에서 창 배치를 초기화하면 바탕화면도 기본 배치로 돌아간다.
+window.addEventListener("storage", (event) => {
+  if (!popoutApp && event.key === STORE_KEY && event.newValue === null) useDesktop.getState().resetLayout();
+  if (event.key === DOCK_ORDER_KEY) useDesktop.getState().setDockOrder(readDockOrder());
 });
 // 창을 닫자마자 새로고침해도 닫은 채로 남는다.
 window.addEventListener("pagehide", () => { if (saveTimer !== undefined) saveLayout(); });

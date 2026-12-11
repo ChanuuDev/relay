@@ -2,13 +2,12 @@
 import { activateCredentials, browserMode, signOut, takeNotice, UNAUTHORIZED_EVENT } from "./lib/browser-mode";
 import { StrictMode, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { useGSAP } from "@gsap/react";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { Check, RotateCw, X } from "lucide-react";
+import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { RotateCw, X } from "lucide-react";
 import { Button } from "./components/ui/button";
-import { Textarea } from "./components/ui/textarea";
 import { TooltipProvider } from "./components/ui/tooltip";
-import { MenuBar } from "./components/desktop/menu-bar";
+import { Feedback } from "./components/feedback";
+import { MenuBar, type Connection } from "./components/desktop/menu-bar";
 import { Dock } from "./components/desktop/dock";
 import { Wallpaper } from "./components/desktop/wallpaper";
 import { SessionsWindow } from "./components/apps/sessions-window";
@@ -28,10 +27,12 @@ import { BoardWindow } from "./components/apps/board-window";
 import { CalendarWindow } from "./components/apps/calendar-window";
 import { ActivityWindow } from "./components/apps/activity-window";
 import { ConnectionError, resource, type BriefSession, type ChainData, type DetailData, type HealthData, type HistoryData, type ListData } from "./lib/queries";
+import { isOutdated, reloadFor } from "./lib/build";
 import { AUTO_LAUNCH_INTERVAL, autoLaunchServer } from "./lib/launch";
 import { listLocation, navigate, useUI } from "./lib/store";
 import { isMobileWidth, useDesktop } from "./lib/desktop-store";
-import { enter, enterToast, exit, exitToast } from "./lib/motion";
+import { listenIntents } from "./lib/app-intent";
+import { copyText } from "./lib/feedback";
 import { applyTheme, isDark, readTheme, THEME_KEY, watchSystemTheme } from "./lib/theme";
 import { applyFontSize, FONT_SIZE_KEY, readFontSize } from "./lib/font-size";
 import { listCustomImages, readWallpaper, WALLPAPER_KEY } from "./lib/wallpaper";
@@ -43,19 +44,10 @@ import { watchKeyboard } from "./lib/touch";
 import { BrowserLogin } from "./components/browser-login";
 
 const queryClient = new QueryClient();
-/** 이 화면이 받은 빌드. 서버가 HTML에 심는다(자리표시자 그대로면 비교하지 않는다). */
-const pageBuild = document.querySelector<HTMLMetaElement>('meta[name="relay-build"]')?.content ?? "";
-const RELOADED_KEY = "relay-reloaded-build";
 const editing = () => {
   const element = document.activeElement as HTMLElement | null;
   return Boolean(element && (element.isContentEditable || element.matches("input, textarea, select")));
 };
-/** 같은 빌드로는 한 번만 새로 고친다(보관본과 서버가 엇갈려도 새로 고침이 되풀이되지 않게). */
-function reloadFor(build: string, force = false) {
-  try { if (!force && sessionStorage.getItem(RELOADED_KEY) === build) return false; sessionStorage.setItem(RELOADED_KEY, build); } catch { /* 저장소가 없어도 한 번은 새로 고친다. */ }
-  location.reload();
-  return true;
-}
 // 제목 표시줄 영역이 바뀌면(설치한 앱에서 제목 표시줄을 숨기거나 보일 때) 창을 메뉴바 아래로 다시 맞춘다.
 setupPwa(() => useDesktop.getState().clampAll(window.innerWidth, window.innerHeight));
 // 저장한 글자 크기는 첫 렌더 전에 적용한다. 그 전에는 빈 바탕만 보이므로 테마처럼 선적용 스크립트가 필요 없다.
@@ -64,13 +56,15 @@ applyFontSize(useUI.getState().fontSize, false);
 watchKeyboard();
 // 별도 창은 닫거나 옮긴 자리를 기억해 다음에 같은 자리(다른 모니터 포함)에 열린다.
 if (popoutApp) rememberBounds(popoutApp);
+// 다른 창에서 이 앱에 시킨 일(이 메모를 열기, 이 파일을 보기 등)을 받는다.
+listenIntents();
 
 /** 서버가 다른 화면 빌드로 다시 떴으면(relay web --reload, 재설치) 새 화면으로 바꾼다.
  *  입력 중이면 끊지 않고 알리며(true), 탭이 가려지면 그때 새로 고친다. 메모는 pagehide에서 저장된다. */
 function useBuildReload(serverBuild: string | undefined) {
   const [updateReady, setUpdateReady] = useState(false);
   useEffect(() => {
-    if (!serverBuild || !pageBuild || pageBuild.startsWith("%") || serverBuild === pageBuild) return;
+    if (!serverBuild || !isOutdated(serverBuild)) return;
     if (!editing()) { reloadFor(serverBuild); return; }
     setUpdateReady(true);
     const hidden = () => { if (document.hidden) reloadFor(serverBuild); };
@@ -107,14 +101,8 @@ function loadCustomImages(isCancelled = () => false) {
   });
 }
 
-/** 바탕화면 밖 별도 창. 앱 하나가 운영체제 창 전체를 채우고, 바탕화면 창에서 바꾼 테마·글자 크기·바탕화면을 바로 따라간다.
- *  창이 운영체제 초점을 잃으면 상단바를 흐리게 보인다(다른 모니터의 어느 창이 입력을 받는지 알 수 있게). */
-function PopoutShell({ app }: { app: PopoutApp }) {
-  const dark = useDark();
-  const health = useQuery(resource<HealthData>("/api/v1/health"));
-  const [updateReady, setUpdateReady] = useBuildReload(health.data?.build);
-  // 창 제목(작업 표시줄 이름)은 앱 이름이다. 고른 메모 제목을 붙이면 작업 표시줄에서 무슨 창인지 알아보기 어렵다.
-  useEffect(() => { document.title = APPS[app].title; }, [app]);
+/** 테마·글자 크기·바탕화면은 창끼리 같다. 다른 창(설정 앱 창, 다른 탭)에서 바꾸면 이 창도 바로 따라간다. */
+function useSharedAppearance() {
   useEffect(() => {
     let cancelled = false;
     loadCustomImages(() => cancelled);
@@ -127,6 +115,17 @@ function PopoutShell({ app }: { app: PopoutApp }) {
     window.addEventListener("storage", follow);
     return () => { cancelled = true; window.removeEventListener("storage", follow); };
   }, []);
+}
+
+/** 바탕화면 밖 별도 창. 앱 하나가 운영체제 창 전체를 채우고, 바탕화면 창에서 바꾼 테마·글자 크기·바탕화면을 바로 따라간다.
+ *  창이 운영체제 초점을 잃으면 상단바를 흐리게 보인다(다른 모니터의 어느 창이 입력을 받는지 알 수 있게). */
+function PopoutShell({ app }: { app: PopoutApp }) {
+  const dark = useDark();
+  const health = useQuery(resource<HealthData>("/api/v1/health"));
+  const [updateReady, setUpdateReady] = useBuildReload(health.data?.build);
+  useSharedAppearance();
+  // 창 제목(작업 표시줄 이름)은 앱 이름이다. 고른 메모 제목을 붙이면 작업 표시줄에서 무슨 창인지 알아보기 어렵다.
+  useEffect(() => { document.title = APPS[app].title; }, [app]);
   useEffect(() => {
     let settle: ReturnType<typeof setTimeout> | undefined;
     // 초점이 창 안 iframe(다이어그램 등)으로 옮겨 가도 blur가 오므로, 한 박자 뒤 문서 전체의 초점으로 판단한다.
@@ -144,60 +143,27 @@ function PopoutShell({ app }: { app: PopoutApp }) {
   }, [app]);
   return <div className="desktop" data-shell="popout">
     <Wallpaper dark={dark} />
-    <main id="desktop">{app === "chat" ? <ChatWindow /> : <NotesWindow />}</main>
+    <main id="desktop"><AppView app={app} health={health} /></main>
     <InboxToasts />
+    <Feedback />
     {updateReady && <UpdateToast build={health.data?.build} onClose={() => setUpdateReady(false)} />}
   </div>;
 }
 
-function App() {
-  const currentLocation = useUI((state) => state.location);
-  const listUrl = new URL(listLocation(), location.origin);
-  const params = listUrl.searchParams;
-  const match = /^\/sessions\/([^/]+)$/.exec(location.pathname);
-  const id = match?.[1];
+/** 세션 창이 쓰는 조회·주소·단축키. 바탕화면과 세션 앱 창이 함께 쓴다(같은 조회는 React Query가 나눠 쓴다). */
+function useSessions(health: UseQueryResult<HealthData>) {
+  useUI((state) => state.location);
+  const params = new URL(listLocation(), location.origin).searchParams;
+  const id = /^\/sessions\/([^/]+)$/.exec(location.pathname)?.[1];
   const detailParams = new URLSearchParams(location.search);
-  const health = useQuery(resource<HealthData>("/api/v1/health"));
   const list = useQuery(resource<ListData>(`/api/v1/sessions?${params}`));
   const detail = useQuery(resource<DetailData>(`/api/v1/sessions/${id}`, Boolean(id)));
   const updates = useQuery(resource<HistoryData>(`/api/v1/sessions/${id}/updates?limit=50&offset=${encodeURIComponent(detailParams.get("historyOffset") ?? "0")}`, Boolean(id)));
-  const children = useQuery(resource<ListData<BriefSession>>(`/api/v1/sessions/${id}/children?limit=50&offset=${encodeURIComponent(detailParams.get("childrenOffset") ?? "0")}`, Boolean(id)));
+  const relations = useQuery(resource<ListData<BriefSession>>(`/api/v1/sessions/${id}/children?limit=50&offset=${encodeURIComponent(detailParams.get("childrenOffset") ?? "0")}`, Boolean(id)));
   const chain = useQuery(resource<ChainData>(`/api/v1/sessions/${id}/chain`, Boolean(id)));
-  const watched = [health, list, ...(id ? [detail, updates, children, chain] : [])];
-  const failed = watched.some((query) => query.isError);
-  const pending = watched.some((query) => query.isPending);
-  const successAt = Math.min(...watched.map((query) => query.dataUpdatedAt));
-  const connection = failed || health.data?.remote?.reachable === false ? "offline" : pending ? "pending" : "online";
-  const mobile = useDesktop((state) => state.mobile);
-  const standalone = useInstall((state) => state.standalone);
-  const dark = useDark();
-  const [toast, setToast] = useState<{ text: string; id: number } | null>(null);
-  const [toastLeaving, setToastLeaving] = useState(false);
-  const [fallback, setFallback] = useState<{ value: string } | null>(null);
-  const [fallbackLeaving, setFallbackLeaving] = useState(false);
-  const serverBuild = health.data?.build;
-  const [updateReady, setUpdateReady] = useBuildReload(serverBuild);
-  const copyRef = useRef<HTMLTextAreaElement>(null);
-  const toastRef = useRef<HTMLDivElement>(null);
-  const fallbackRef = useRef<HTMLElement>(null);
-  const copyTriggerRef = useRef<HTMLElement | null>(null);
+  const watched = [health, list, ...(id ? [detail, updates, relations, chain] : [])];
   const selectedRef = useRef<string | undefined>(undefined);
 
-  // 내 사진 목록은 브라우저 저장소에서 한 번 읽어 둔다.
-  useEffect(() => {
-    let cancelled = false;
-    loadCustomImages(() => cancelled);
-    return () => { cancelled = true; };
-  }, []);
-  useEffect(() => {
-    const resize = () => {
-      const desktop = useDesktop.getState();
-      desktop.setMobile(isMobileWidth(window.innerWidth));
-      desktop.clampAll(window.innerWidth, window.innerHeight);
-    };
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
-  }, []);
   useEffect(() => {
     const pop = () => {
       useUI.getState().syncLocation();
@@ -223,22 +189,91 @@ function App() {
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
+  // 세션을 고르면 상세로, 목록으로 돌아오면 보던 세션의 이름으로 초점을 옮긴다.
+  useEffect(() => {
+    if (id === selectedRef.current) return;
+    const previous = selectedRef.current;
+    selectedRef.current = id;
+    if (id) document.querySelector<HTMLElement>(".detail-panel")?.focus({ preventScroll: true });
+    else if (previous) {
+      const link = Array.from(document.querySelectorAll<HTMLAnchorElement>(".session-name"))
+        .find((element) => new URL(element.href).pathname === `/sessions/${previous}`);
+      (link ?? document.getElementById("workspace"))?.focus({ preventScroll: true });
+    }
+  }, [id]);
+
+  function onPage(offset: number) {
+    const next = new URLSearchParams(params); next.set("offset", String(offset));
+    if (id) {
+      const detailQuery = new URLSearchParams(location.search); detailQuery.set("back", `/?${next}`);
+      navigate(`${location.pathname}?${detailQuery}`);
+    } else navigate(`/?${next}`);
+  }
+  return {
+    id, detail, connection: connectionOf(watched, health),
+    view: {
+      list, detail, updates, relations, chain, health: health.data, params, selectedId: id, onPage, copy: copyText,
+      activeFilters: ["q", "provider", "agent", "cwd", "status", "pinned"].filter((key) => params.has(key)),
+      successAt: Math.min(...watched.map((query) => query.dataUpdatedAt)),
+    },
+  };
+}
+
+/** 서버(원격 모드면 원격 서버까지)와 이어졌는지. */
+function connectionOf(watched: Array<{ isError: boolean; isPending: boolean }>, health: UseQueryResult<HealthData>): Connection {
+  if (health.data?.remote?.reachable === false || watched.some((query) => query.isError)) return "offline";
+  return watched.some((query) => query.isPending) ? "pending" : "online";
+}
+
+/** 세션 앱 창. */
+function SessionsHost({ health }: { health: UseQueryResult<HealthData> }) {
+  return <SessionsWindow {...useSessions(health).view} />;
+}
+
+/** 앱 창 하나에 그릴 앱. */
+function AppView({ app, health }: { app: PopoutApp; health: UseQueryResult<HealthData> }) {
+  switch (app) {
+    case "sessions": return <SessionsHost health={health} />;
+    case "activity": return <ActivityWindow />;
+    case "office": return <OfficeWindow />;
+    case "notes": return <NotesWindow />;
+    case "blueprint": return <BlueprintWindow copy={copyText} />;
+    case "chat": return <ChatWindow />;
+    case "tasks": return <TasksWindow copy={copyText} />;
+    case "board": return <BoardWindow copy={copyText} />;
+    case "calendar": return <CalendarWindow />;
+    case "files": return <FilesWindow />;
+    case "viewer": return <ViewerWindow />;
+    case "calculator": return <CalculatorWindow copy={copyText} />;
+    case "settings": return <SettingsWindow health={health.data} healthError={health.error} connection={connectionOf([health], health)} />;
+  }
+}
+
+function App() {
+  const health = useQuery(resource<HealthData>("/api/v1/health"));
+  const sessions = useSessions(health);
+  const { id, detail, connection } = sessions;
+  const mobile = useDesktop((state) => state.mobile);
+  const standalone = useInstall((state) => state.standalone);
+  const dark = useDark();
+  const serverBuild = health.data?.build;
+  const [updateReady, setUpdateReady] = useBuildReload(serverBuild);
+  useSharedAppearance();
+
+  useEffect(() => {
+    const resize = () => {
+      const desktop = useDesktop.getState();
+      desktop.setMobile(isMobileWidth(window.innerWidth));
+      desktop.clampAll(window.innerWidth, window.innerHeight);
+    };
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
   useEffect(() => {
     // 설치한 앱 창은 운영체제 제목에 앱 이름을 앞에 붙이므로 세션 이름만 둔다.
     const name = detail.data?.session.sessionName ?? "세션 상세";
     document.title = detail.data?.session && id ? (standalone ? name : `${name} · Relay`) : "Relay";
-    if (id !== selectedRef.current) {
-      const previous = selectedRef.current;
-      selectedRef.current = id;
-      if (id) document.querySelector<HTMLElement>(".detail-panel")?.focus({ preventScroll: true });
-      else if (previous) {
-        const link = Array.from(document.querySelectorAll<HTMLAnchorElement>(".session-name"))
-          .find((element) => new URL(element.href).pathname === `/sessions/${previous}`);
-        (link ?? document.getElementById("workspace"))?.focus({ preventScroll: true });
-      }
-    }
-  }, [id, detail.data?.session.sessionName, currentLocation, standalone]);
-  useEffect(() => { if (fallback !== null && !fallbackLeaving) { copyRef.current?.focus(); copyRef.current?.select(); } }, [fallback, fallbackLeaving]);
+  }, [id, detail.data?.session.sessionName, standalone]);
   // 설치한 앱을 서버 없이 열었으면(보관본 화면) Windows에 등록한 relay:// 링크로 백그라운드 서버를 켠다. 서버가 뜨면 3초 폴링이 스스로 다시 잇는다.
   // 브라우저는 처음엔 사용자 조작 없이 외부 링크를 열지 않으므로, 그때는 `서버 켜기`를 눌러 `항상 허용`을 고른 뒤부터 자동으로 켜진다. 끊긴 동안은 1분마다 다시 시도한다.
   // 브라우저 모드는 이 PC의 서버가 아니라 원격 Relay에 붙으므로 켜지 않는다.
@@ -249,82 +284,32 @@ function App() {
     const timer = setInterval(autoLaunchServer, AUTO_LAUNCH_INTERVAL);
     return () => clearInterval(timer);
   }, [unreachable]);
-  useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToastLeaving(true), 3000);
-    return () => clearTimeout(timer);
-  }, [toast]);
-  // D3 토스트: 등장은 back.out으로 튀어오르고, 3초 뒤 종료 트윈이 끝나면 언마운트한다.
-  useGSAP(() => {
-    const element = toastRef.current;
-    if (!toast || !element) return;
-    if (!toastLeaving) { enterToast(element); return; }
-    const { id } = toast;
-    void exitToast(element).then(() => {
-      setToast((current) => (current && current.id === id ? null : current));
-      setToastLeaving(false);
-    });
-  }, { dependencies: [toast?.id, toastLeaving] });
-  // D4 복사 폴백: 오른쪽에서 들어오고, Esc 종료 트윈 뒤 언마운트한다.
-  useGSAP(() => {
-    const element = fallbackRef.current;
-    if (!fallback || !element) return;
-    if (!fallbackLeaving) { enter(element, { x: 16, y: 0 }); return; }
-    void exit(element).then(() => { setFallback(null); setFallbackLeaving(false); });
-  }, { dependencies: [fallback, fallbackLeaving] });
-
-  async function copy(value: string) {
-    copyTriggerRef.current = document.activeElement as HTMLElement | null;
-    try {
-      await navigator.clipboard.writeText(value);
-      setFallback(null); setFallbackLeaving(false);
-      setToastLeaving(false); setToast({ text: "복사했습니다.", id: Date.now() });
-    } catch { setFallbackLeaving(false); setFallback({ value }); }
-  }
-  function closeFallback() {
-    if (fallbackLeaving) return;
-    setFallbackLeaving(true);
-    // 초점은 애니메이션과 무관하게 즉시 돌려준다(§4-1).
-    copyTriggerRef.current?.focus({ preventScroll: true });
-  }
-  function listPage(offset: number) {
-    const next = new URLSearchParams(params); next.set("offset", String(offset));
-    if (id) {
-      const detailQuery = new URLSearchParams(location.search); detailQuery.set("back", `/?${next}`);
-      navigate(`${location.pathname}?${detailQuery}`);
-    } else navigate(`/?${next}`);
-  }
-  const activeFilters = ["q", "provider", "agent", "cwd", "status", "pinned"].filter((key) => params.has(key));
 
   return <div className="desktop" data-shell="desktop" data-mobile={mobile ? "" : undefined}>
     <a className="skip-link" href="#workspace">본문으로 건너뛰기</a>
     <Wallpaper dark={dark} />
     <MenuBar connection={connection} dark={dark} mode={health.data?.mode} />
     <main id="desktop">
-      <SessionsWindow list={list} detail={detail} updates={updates} relations={children} chain={chain} health={health.data} params={params}
-        selectedId={id} activeFilters={activeFilters} copy={copy} onPage={listPage} successAt={successAt} />
+      <SessionsWindow {...sessions.view} />
       <OfficeWindow />
-      <CommandWindow detail={detail} health={health.data} copy={copy} />
+      <CommandWindow detail={detail} health={health.data} copy={copyText} />
       <SettingsWindow health={health.data} healthError={health.error} connection={connection} />
       <YouTubeWindow />
       <NotesWindow />
-      <BlueprintWindow copy={copy} />
+      <BlueprintWindow copy={copyText} />
       <ChatWindow />
       <FilesWindow />
       <ViewerWindow />
-      <CalculatorWindow copy={copy} />
-      <TasksWindow copy={copy} />
-      <BoardWindow copy={copy} />
+      <CalculatorWindow copy={copyText} />
+      <TasksWindow copy={copyText} />
+      <BoardWindow copy={copyText} />
       <CalendarWindow />
       <ActivityWindow />
     </main>
     <Dock />
     <InboxToasts />
     {updateReady && <UpdateToast build={serverBuild} onClose={() => setUpdateReady(false)} />}
-    {toast && <div id="copy-status" className="copy-toast material-toast" role="status" ref={toastRef} data-leaving={toastLeaving ? "" : undefined}><Check />{toast.text}</div>}
-    {fallback !== null && <section id="copy-fallback" className="copy-fallback material-menu" aria-labelledby="copy-label" ref={fallbackRef}
-      data-leaving={fallbackLeaving ? "" : undefined}
-      onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); closeFallback(); } }}><div><label id="copy-label" htmlFor="copy-text">자동 복사 실패 — 아래 원문을 선택하여 복사하세요.</label><Button variant="ghost" size="icon-sm" aria-label="복사 원문 닫기" onClick={closeFallback}><X /></Button></div><Textarea id="copy-text" ref={copyRef} value={fallback.value} readOnly /></section>}
+    <Feedback />
   </div>;
 }
 
