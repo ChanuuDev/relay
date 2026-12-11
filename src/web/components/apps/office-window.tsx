@@ -222,7 +222,8 @@ export function OfficeWindow() {
     let frame = 0, last = performance.now(), time = 0;
     const tick = (now: number) => {
       const current = engine.current!;
-      const dt = (now - last) / 1000;
+      // 첫 프레임의 시각은 프레임이 시작된 때라 방금 잰 last보다 앞설 수 있다. 시간이 거꾸로 가면 없는 그림 칸을 찾게 된다.
+      const dt = Math.max(0, (now - last) / 1000);
       last = now;
       time += Math.min(dt, 0.1);
       current.sim.step(dt);

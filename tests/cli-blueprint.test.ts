@@ -7,10 +7,13 @@ import { loadConfig } from "../src/config";
 import { openDatabase } from "../src/db/database";
 import { cleanup, root, temporary } from "./helpers";
 
+/** 이 PC의 진짜 에이전트를 찾거나 띄우지 않게 한다(찾는 데만 명령마다 2초 넘게 걸린다). */
+const NO_AGENTS = Object.fromEntries(["CLAUDE", "CODEX", "ANTIGRAVITY", "GROK"].map((name) => [`RELAY_${name}_CLI`, path.join(root, "없는-에이전트.exe")]));
+
 function runCli(dir: string, args: string[], extraEnv: Record<string, string> = {}) {
   const res = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), ...args, "--data-dir", dir], {
     cwd: root,
-    env: { ...process.env, RELAY_DATA_DIR: dir, ...extraEnv },
+    env: { ...process.env, ...NO_AGENTS, RELAY_DATA_DIR: dir, ...extraEnv },
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -278,7 +281,8 @@ describe("relay blueprint CLI", () => {
       expect(JSON.parse(imp.stdout).added).toBe(1);
       expect(runCli(dir2, ["blueprint", "auth-guide"]).stdout).toContain("토큰 갱신 로직 점검");
     } finally { cleanup(dir2); }
-  });
+    // 명령을 스무 번 넘게 이어 부르므로, 다른 시험과 함께 돌면 15초로 모자랄 수 있다.
+  }, 45_000);
 
   test("Relay 봇에게 보내면 채팅을 만들어 줄에 넣고 서버가 띄우기를 기다리며, 봇은 다른 봇에게 넘기지 못한다", () => {
     const dir = temporary();

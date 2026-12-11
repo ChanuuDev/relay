@@ -240,12 +240,19 @@ function BotGroup({ group, open, activeThread, drafting }: { group: ChatGroup; o
   </li>;
 }
 
+/** 하려던 일이 되지 않은 까닭. 채팅을 고르지 않았을 때도 보인다. */
+function ChatNotice() {
+  const notice = useChat((state) => state.notice);
+  if (!notice) return null;
+  return <div className="chat-notice" role="alert"><AlertTriangle aria-hidden="true" /><span>{notice}</span>
+    <button type="button" className="chat-icon-button" aria-label="알림 닫기" onClick={() => useChat.getState().say(null)}>×</button></div>;
+}
+
 function ChatMain({ onBack }: { onBack: () => void }) {
   const view = useChat((state) => state.view);
   const detail = useChat((state) => (state.view.kind === "thread" ? state.details[state.view.id] : undefined));
   const listed = useChat((state) => (state.view.kind === "thread" ? state.threads.find((thread) => thread.id === (state.view as { id: string }).id) : undefined));
   const bots = useChat((state) => state.bots);
-  const notice = useChat((state) => state.notice);
   const dropKey = view.kind === "thread" ? view.id : view.kind === "draft" ? `draft:${view.bot.id}` : null;
   const [dropping, dropHandlers] = useFileDrop((files) => { if (dropKey) void useComposer.getState().upload(dropKey, files); });
 
@@ -256,6 +263,7 @@ function ChatMain({ onBack }: { onBack: () => void }) {
       <span>왼쪽에서 봇의 <b>새 채팅</b>을 누르면 대화가 시작됩니다. 봇 이름을 누르면 지난 채팅이 펼쳐집니다.</span>
       <Button type="button" variant="ghost" size="xs" className="chat-back" onClick={onBack}><ArrowLeft aria-hidden="true" />봇 목록</Button>
     </div>
+    <ChatNotice />
   </section>;
 
   const thread: ChatThread | undefined = view.kind === "thread" ? detail?.thread ?? listed : undefined;
@@ -270,8 +278,7 @@ function ChatMain({ onBack }: { onBack: () => void }) {
   return <section className="chat-main" aria-label="대화" data-dropping={dropping || undefined} {...dropHandlers}>
     <ChatHead key={`head:${key}`} thread={thread} bot={bot} draft={view.kind === "draft"} onBack={onBack} />
     <ChatScroll key={`scroll:${key}`} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={view.kind === "draft"} threadId={thread?.id} relayBotId={relayBotId} />
-    {notice && <div className="chat-notice" role="alert"><AlertTriangle aria-hidden="true" /><span>{notice}</span>
-      <button type="button" className="chat-icon-button" aria-label="알림 닫기" onClick={() => useChat.getState().say(null)}>×</button></div>}
+    <ChatNotice />
     <ChatComposer key={`composer:${key}`} draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages[messages.length - 1]?.activity?.open)} threadId={thread?.id} stoppable={Boolean(relayBotId)} />
     {dropping && <div className="chat-drop" aria-hidden="true"><span><Upload />놓으면 이 말에 붙입니다</span></div>}
   </section>;
@@ -319,6 +326,7 @@ function ChatHead({ thread, bot, draft, onBack }: { thread?: ChatThread; bot: Pi
 function ChatScroll({ messages, bot, loading, draft, threadId, relayBotId }: { messages: ChatMessage[]; bot: Pick<ChatBot, "name" | "agent">; loading: boolean; draft: boolean; threadId?: string; relayBotId: string | null }) {
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const lastTop = useRef(0);
   const [away, setAway] = useState(false);
   const last = messages[messages.length - 1];
   // 바뀐 것을 한 값으로: 말 수, 마지막 말의 상태·길이·진행 과정.
@@ -343,7 +351,10 @@ function ChatScroll({ messages, bot, loading, draft, threadId, relayBotId }: { m
     const element = scroller.current;
     if (!element) return;
     const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
-    pinned.current = distance < 80;
+    // 다이어그램이 그려져 답이 길어진 것은 위로 올린 것이 아니다. 실제로 위로 올렸을 때만 따라가기를 멈춘다.
+    if (distance < 80) pinned.current = true;
+    else if (element.scrollTop < lastTop.current - 1) pinned.current = false;
+    lastTop.current = element.scrollTop;
     setAway(distance > 240);
   }
 

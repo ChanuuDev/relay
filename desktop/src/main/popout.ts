@@ -1,9 +1,12 @@
 import type { BrowserWindowConstructorOptions, Rectangle } from "electron";
 
-/** 화면이 바탕화면 밖 별도 창으로 여는 앱(src/web/lib/popout.ts와 같다). 주소는 같은 서버의 `/?window=<앱>`이다. */
-export const POPOUT_APPS = ["notes", "chat"] as const;
-export type PopoutApp = (typeof POPOUT_APPS)[number];
-const TITLES: Record<PopoutApp, string> = { notes: "메모", chat: "채팅" };
+/** 화면이 바탕화면 밖 별도 창으로 여는 앱. 주소는 같은 서버의 `/?window=<앱>`이다.
+ *  어떤 앱을 별도 창으로 띄울지는 화면(src/web/lib/popout.ts)이 정한다. 화면은 서버와 함께 새로워지지만 이 앱은 다시 설치해야 새로워지므로,
+ *  여기에 앱 목록을 두면 나중에 생긴 앱이 옛 앱에서 브라우저로 열린다. */
+export type PopoutApp = string;
+const POPOUT_APP = /^[a-z][a-z0-9-]{0,31}$/;
+/** 창을 막 만들어 화면이 제목을 알려 주기 전까지 쓰는 이름. */
+const TITLES: Record<PopoutApp, string | undefined> = { notes: "메모", chat: "채팅" };
 /** 별도 창의 창 조작 버튼 높이. 화면의 창 상단바(52px, 맨 아래 1px은 경계선)에서 경계선만 빼 버튼이 막대 오른쪽 끝에 들어가고 선은 끝까지 이어진다. */
 export const POPOUT_TITLEBAR_HEIGHT = 51;
 const MIN_SIZE = { width: 420, height: 320 };
@@ -14,7 +17,7 @@ export function popoutAppOf(url: string, base: string): PopoutApp | null {
     const target = new URL(url);
     if (target.origin !== new URL(base).origin || target.pathname !== "/") return null;
     const values = target.searchParams.getAll("window");
-    return values.length === 1 ? POPOUT_APPS.find((app) => app === values[0]) ?? null : null;
+    return values.length === 1 && POPOUT_APP.test(values[0]!) ? values[0]! : null;
   } catch { return null; }
 }
 
@@ -27,7 +30,7 @@ export const popoutAppId = (app: PopoutApp) => `dev.relay.desktop.${app}`;
  *  icon은 그 앱의 아이콘(작업 표시줄·Alt+Tab에 보인다)이다. */
 export function popoutOptions(app: PopoutApp, icon: string, preload: string): BrowserWindowConstructorOptions {
   return {
-    title: TITLES[app], icon, minWidth: MIN_SIZE.width, minHeight: MIN_SIZE.height, backgroundColor: "#111318", autoHideMenuBar: true, show: true,
+    title: TITLES[app] ?? "Relay", icon, minWidth: MIN_SIZE.width, minHeight: MIN_SIZE.height, backgroundColor: "#111318", autoHideMenuBar: true, show: true,
     titleBarStyle: "hidden", titleBarOverlay: { color: "#1e1e20", symbolColor: "#f5f5f7", height: POPOUT_TITLEBAR_HEIGHT },
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload },
   };

@@ -231,8 +231,7 @@ async function showMain() {
     window.hide();
   });
   window.on("closed", () => { if (mainWindow === window) { mainWindow = null; mainLoadFailed = false; } if (!(config.desktop?.closeToTray ?? true)) app.quit(); });
-  window.webContents.setWindowOpenHandler(({ url }) => openFromMain(url));
-  window.webContents.on("did-create-window", (child, { url }) => adoptPopout(child, url));
+  handleNewWindows(window);
   window.webContents.on("did-finish-load", () => {
     if (relay && !window.isDestroyed() && isOnRelayUrl(window, relay.url)) mainLoadFailed = false;
   });
@@ -251,8 +250,14 @@ function openExternal(url: string): WindowOpenHandlerResponse {
   if (/^https?:/.test(url)) void shell.openExternal(url);
   return { action: "deny" };
 }
-/** 본 화면이 연 창: 같은 서버의 별도 창 주소면 앱 창으로 만들고(이미 있으면 앞으로 가져온다), 나머지는 바깥 링크로 연다. */
-function openFromMain(url: string): WindowOpenHandlerResponse {
+/** 본 창과 별도 창이 새 창을 여는 방식. 별도 창에서도 다른 앱을 별도 창으로 띄운다(채팅 창에서 메모 열기). */
+function handleNewWindows(window: BrowserWindow) {
+  window.webContents.setWindowOpenHandler(({ url }) => openFromPage(url));
+  window.webContents.on("did-create-window", (child, { url }) => adoptPopout(child, url));
+}
+/** 화면이 연 창: 같은 서버의 별도 창 주소면 앱 창으로 만들고(이미 있으면 앞으로 가져온다), 나머지는 바깥 링크로 연다.
+ *  연 창을 닫아도 남는다(채팅 창에서 연 메모가 채팅 창과 함께 닫히지 않는다). */
+function openFromPage(url: string): WindowOpenHandlerResponse {
   const popout = relay ? popoutAppOf(url, relay.url) : null;
   if (!popout) return openExternal(url);
   const existing = popouts.get(popout);
@@ -261,9 +266,9 @@ function openFromMain(url: string): WindowOpenHandlerResponse {
     existing.show(); existing.focus();
     return { action: "deny" };
   }
-  return { action: "allow", overrideBrowserWindowOptions: popoutOptions(popout, popoutIconPath(popout), shellPreload()) };
+  return { action: "allow", outlivesOpener: true, overrideBrowserWindowOptions: popoutOptions(popout, popoutIconPath(popout), shellPreload()) };
 }
-/** 새로 만든 별도 창을 맡는다. 마지막에 둔 모니터가 빠졌으면 본 창이 있는 모니터 가운데로 옮기고, 그 창의 바깥 링크도 기본 브라우저로 연다. */
+/** 새로 만든 별도 창을 맡는다. 마지막에 둔 모니터가 빠졌으면 본 창이 있는 모니터 가운데로 옮긴다. */
 function adoptPopout(child: BrowserWindow, url: string) {
   const popout = relay ? popoutAppOf(url, relay.url) : null;
   if (!popout) { child.destroy(); return; }
@@ -273,7 +278,7 @@ function adoptPopout(child: BrowserWindow, url: string) {
   const fallback = screen.getDisplayMatching(mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : child.getBounds()).workArea;
   const moved = visibleBounds(child.getBounds(), screen.getAllDisplays().map((display) => display.workArea), fallback);
   if (moved) child.setBounds(moved);
-  child.webContents.setWindowOpenHandler(({ url: next }) => openExternal(next));
+  handleNewWindows(child);
   child.on("closed", () => { if (popouts.get(popout) === child) popouts.delete(popout); });
 }
 /** 서버 포트가 바뀌면 떠 있는 별도 창도 새 주소로 다시 연다. */

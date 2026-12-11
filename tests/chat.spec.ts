@@ -591,3 +591,62 @@ test("채팅: 새 창으로 열면 채팅만 담은 별도 창이 뜨고, 보던
     bot.server.close();
   }
 });
+
+test("채팅: 줄바꿈이 든 이름표와 따옴표를 빠뜨린 이름표의 다이어그램도 그리고, 그릴 수 없으면 몇 번째 줄인지 알린다", async ({ page }, testInfo) => {
+  const reply = [
+    "```mermaid", "flowchart LR", '  B["화면<br/>브라우저 STT"] <-->|"REST + WebSocket"| M["미들웨어 (트레이 상주)"]', '  M --> D["카드·얼굴·프린터<br/>TTS·음량·LED"]', "```", "",
+    "```mermaid", "stateDiagram-v2", "  [*] --> 대기", "  note right of 대기", "    첫 줄<br>둘째 줄", "  end note", "```", "",
+    "```mermaid", "flowchart LR", "  A[서버 (원격)<br/>8194] -->|조회 (GET)| B[/api/v1/health]", "```", "",
+    "```mermaid", "flowchart LR", "  A --> B", "  B ==> ==> C", "```",
+  ].join("\n");
+  const bot = await startBot(() => ({ reply }));
+  try {
+    await ready(page);
+    await registerBot(page, bot.url);
+    const chat = await openChat(page);
+    await chat.locator(".chat-bot", { hasText: BOT }).getByRole("button", { name: /새 채팅/ }).click();
+    await chat.getByLabel("보낼 말").fill("구조를 그려 주세요");
+    await chat.getByLabel("보낼 말").press("Enter");
+    const diagrams = chat.locator('.chat-msg[data-role="assistant"] .note-diagram');
+    await expect(diagrams).toHaveCount(4);
+    for (const index of [0, 1, 2]) {
+      await expect(diagrams.nth(index)).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
+      // 그림이 실제로 그려진다(바르지 않은 SVG면 크기가 0이다).
+      await expect.poll(() => diagrams.nth(index).locator("img").evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(100);
+    }
+    await expect(diagrams.nth(3)).toHaveAttribute("data-state", "error");
+    await expect(diagrams.nth(3).locator(".note-diagram-message")).toContainText("3번째 줄의 문법이 맞지 않아 그리지 못했습니다.");
+    // 그림이 차례로 그려져 답이 길어져도 맨 아래를 계속 보인다. 위로 올리면 따라가지 않는다.
+    const scroller = chat.locator(".chat-scroll");
+    const below = () => scroller.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
+    await expect.poll(below).toBeLessThan(2);
+    await chat.screenshot({ path: testInfo.outputPath("chat-diagrams.png") });
+    await scroller.evaluate((element) => { element.scrollTop -= 300; });
+    await expect(chat.locator(".chat-jump")).toBeVisible();
+    expect(await below()).toBeGreaterThan(200);
+  } finally {
+    bot.server.close();
+  }
+});
+
+test.describe("옛 Windows 앱에서", () => {
+  // 1.17.0 전의 앱: 채팅의 별도 창을 모르고 그 주소를 기본 브라우저로 넘긴다.
+  test.use({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Relay/1.11.4 Electron/38.8.6 Safari/537.36" });
+
+  test("채팅을 별도 창으로 띄울 수 없으면 브라우저로 넘기지 않고 새 버전을 설치하라고 알린다", async ({ page, context }) => {
+    await ready(page);
+    await page.locator(dock("채팅")).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "새 창으로 열기" }).click();
+    const chat = page.locator('.window[data-window="chat"]');
+    await expect(chat).toBeVisible();
+    await expect(chat.locator(".chat-notice")).toContainText("설치한 Relay 앱이 옛 버전이라");
+    expect(context.pages()).toHaveLength(1);
+
+    // 새 앱은 앱 창으로 띄운다고 적어 두므로 그대로 연다.
+    await page.evaluate(() => { document.documentElement.dataset.desktopPopout = "1"; });
+    const opening = page.waitForEvent("popup");
+    await chat.getByRole("button", { name: "새 창으로 열기" }).click();
+    expect(new URL((await opening).url()).search).toBe("?window=chat");
+    await expect(chat).toBeHidden();
+  });
+});

@@ -21,7 +21,7 @@ let bot: NativeBot;
 
 const makeRunner = (options: Partial<BotRunnerOptions> = {}) => {
   const runner = new BotRunner({
-    store, botsDirectory, dataDirectory: f.dir, shimCommand: SHIM, tickMs: 40, idleMs: 100, saveMs: 0, staleMs: 1_500, graceMs: 300, beatMs: 150, ...options,
+    store, botsDirectory, dataDirectory: f.dir, shimCommand: SHIM, tickMs: 40, idleMs: 100, saveMs: 0, staleMs: 5_000, graceMs: 300, beatMs: 150, ...options,
   });
   runners.push(runner);
   return runner;

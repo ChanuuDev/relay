@@ -51,8 +51,8 @@ export function rememberBounds(app: PopoutApp) {
 /** 이 화면에서 연 별도 창. 다시 누르면 새로 열지 않고 앞으로 가져온다. */
 const opened = new Map<PopoutApp, Window>();
 
-/** 열기 결과. blocked는 브라우저가 팝업을 막은 경우다. */
-export type PopoutResult = "opened" | "focused" | "blocked";
+/** 열기 결과. blocked는 브라우저가 팝업을 막은 경우, outdated는 설치한 Windows 앱이 옛 버전이라 그 앱의 별도 창을 모르는 경우다. */
+export type PopoutResult = "opened" | "focused" | "blocked" | "outdated";
 
 /** app을 별도 창으로 연다. 처음에는 바탕화면 창 가까이, 그 뒤로는 마지막에 둔 자리(다른 모니터 포함)에 연다.
  *  Windows 앱에서는 앱이 창을 맡는다. 이미 떠 있으면 앱이 최소화를 풀고 앞으로 가져온 뒤 null을 돌려주므로 막힘으로 보지 않는다.
@@ -61,6 +61,7 @@ export function openPopout(app: PopoutApp): PopoutResult {
   const desktop = desktopApp();
   const current = opened.get(app);
   if (!desktop && current && !current.closed) { current.focus(); return "focused"; }
+  if (desktop && !desktopOpens(app)) return "outdated";
   const saved = readBounds(app);
   const width = saved?.width ?? Math.min(DEFAULT_SIZE.width, Math.max(MIN_SIZE.width, screen.availWidth - 80));
   const height = saved?.height ?? Math.min(DEFAULT_SIZE.height, Math.max(MIN_SIZE.height, screen.availHeight - 80));
@@ -75,3 +76,9 @@ export function openPopout(app: PopoutApp): PopoutResult {
 
 /** Relay Windows 앱(Electron) 안에서 열린 화면인가. 앱은 별도 창을 직접 만들고 다시 쓴다. */
 const desktopApp = () => /\bElectron\//.test(navigator.userAgent);
+/** 이 Windows 앱이 app을 앱 창으로 띄우는가. 옛 앱은 모르는 앱의 별도 창 주소를 기본 브라우저로 넘기므로, 그런 앱에는 열어 달라고 하지 않는다.
+ *  메모는 처음부터, 채팅은 1.17.0부터 알고(data-desktop-startup은 1.20.0부터 적는다), 1.21.2부터는 무엇이든 띄운다. */
+const desktopOpens = (app: PopoutApp) => {
+  const { desktopPopout, desktopStartup } = document.documentElement.dataset;
+  return app === "notes" || desktopPopout === "1" || desktopStartup !== undefined;
+};

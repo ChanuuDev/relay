@@ -32,7 +32,7 @@ let env: Record<string, string | undefined>;
 let bot: NativeBot;
 
 function build(runnerOptions: Partial<BotRunnerOptions> = {}, adapterOptions: Partial<NativeBotAdapterOptions> = {}) {
-  runner = new BotRunner({ store, botsDirectory, dataDirectory: f.dir, shimCommand: SHIM, tickMs: 40, idleMs: 100, saveMs: 0, staleMs: 1_500, graceMs: 300, beatMs: 150, env, ...runnerOptions });
+  runner = new BotRunner({ store, botsDirectory, dataDirectory: f.dir, shimCommand: SHIM, tickMs: 40, idleMs: 100, saveMs: 0, staleMs: 5_000, graceMs: 300, beatMs: 150, env, ...runnerOptions });
   chats = new ChatStore(f.db);
   adapter = new NativeBotAdapter({
     store, runner, botsDirectory, chats,

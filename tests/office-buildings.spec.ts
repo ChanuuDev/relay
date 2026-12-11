@@ -60,3 +60,19 @@ test("사무실: 왼쪽 아래 단추로 사옥을 바꾸면 그 사옥의 자�
   await expect(choice(page, "오크 사옥")).toHaveAttribute("aria-checked", "true");
   expect(errors).toEqual([]);
 });
+
+test("사무실: 첫 프레임의 시각이 방금 잰 시각보다 앞서도 반려동물을 그리다 멈추지 않는다", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  // 브라우저가 프레임에 넘기는 시각은 프레임이 시작된 때라 performance.now()보다 이르다. 그 차이를 크게 벌린다.
+  await page.addInitScript(() => {
+    const now = performance.now.bind(performance);
+    performance.now = () => now() + 5000;
+  });
+  await ready(page);
+  await page.locator('.dock-item[aria-label="사무실"]').click();
+  await expect(win(page).locator(".office-stage[data-ready]")).toBeVisible();
+  await expect.poll(() => brightness(page)).toBeGreaterThan(5);
+  await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
+});

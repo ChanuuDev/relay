@@ -143,7 +143,8 @@
   --color-ring: var(--ring); --color-link: var(--link);
   --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-xl: 12px;
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, "SF Pro Text", "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "SF Mono", "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
+  /* 고정폭 글꼴에는 한글이 없다. 그대로 두면 한글만 도트 글꼴로 보이므로 Pretendard로 받는다. */
+  --font-mono: "JetBrains Mono", "SF Mono", "Cascadia Code", "Cascadia Mono", Consolas, "Pretendard Variable", Pretendard, ui-monospace, monospace;
   /* shadcn 프리미티브의 text-* 유틸리티도 글자 크기 설정을 따른다. 13px에서는 Tailwind 기본값과 같다. */
   --text-xs: calc(12px * var(--font-scale)); --text-sm: calc(14px * var(--font-scale)); --text-base: calc(16px * var(--font-scale)); --text-lg: calc(18px * var(--font-scale));
 }
@@ -1183,6 +1184,8 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .note-diagram[data-state="error"] .note-diagram-preview img { opacity: .3; }
 .note-diagram[data-state="error"] .note-diagram-message { align-self: stretch; padding: 9px 12px; border-radius: 8px; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere;
   font-family: var(--font-mono); font-size: var(--fs-11); color: var(--destructive); background: color-mix(in srgb, var(--destructive) 8%, transparent); }
+/* 까닭을 알리는 첫 줄은 본문 글꼴로, 틀린 자리를 보이는 다음 줄은 칸이 맞아야 하므로 고정폭으로 */
+.note-diagram[data-state="error"] .note-diagram-message::first-line { font-family: var(--font-sans); font-size: var(--fs-12); }
 .note-prose .note-diagram-source { display: none; margin: 0; border-radius: 0; box-shadow: none; }
 .note-diagram.is-editing .note-diagram-source, .note-diagram[data-state="empty"] .note-diagram-source, .note-diagram[data-state="error"] .note-diagram-source { display: block; }
 .note-diagram-source::before { content: attr(data-label); float: right; margin-left: 12px; font-family: var(--font-sans); font-size: 10px; font-weight: 600; letter-spacing: .07em;

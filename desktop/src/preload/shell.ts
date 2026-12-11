@@ -4,6 +4,8 @@ import { ipcRenderer } from "electron";
 // 본 화면에는 API를 노출하지 않고, 메뉴바 색 반영, 안전한 OS 알림 중계, 「PC를 켤 때 Relay 켜기」 한 가지 설정만 잇는다.
 window.addEventListener("DOMContentLoaded", () => {
   document.documentElement.dataset.desktopNotify = "1";
+  // 화면이 정한 앱이면 무엇이든 앱 창으로 띄운다(src/web/lib/popout.ts).
+  document.documentElement.dataset.desktopPopout = "1";
   ipcRenderer.send("desktop:startup");
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   const sync = () => {

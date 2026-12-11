@@ -1099,7 +1099,7 @@ test("메모 창: 붙여 넣은 그림은 서버에 올려 본문에 넣고, Mer
   await expect(diagram).toHaveClass(/is-editing/);
   await page.keyboard.type(" -->");
   await expect(diagram).toHaveAttribute("data-state", "error", { timeout: 15000 });
-  await expect(diagram.getByRole("alert")).toContainText(/Parse error|error/i);
+  await expect(diagram.getByRole("alert")).toContainText("6번째 줄의 문법이 맞지 않아");
   for (let i = 0; i < 4; i++) await page.keyboard.press("Backspace");
   await expect(diagram).toHaveAttribute("data-state", "ready", { timeout: 15000 });
 
