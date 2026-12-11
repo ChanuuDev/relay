@@ -1,13 +1,13 @@
 import { Controller, Get, Param, Post, Query, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
-import { RelayError } from "@relay/core";
+import { parsePcFeatures, PC_FEATURES_HEADER, RelayError } from "@relay/core";
 import { Auth, type AuthContext } from "../common/decorators.js";
 import { PcBroker } from "./pc-broker.service.js";
 import { REPLY_HEADERS } from "./pcs.controller.js";
 
 const JOB_ID = /^[0-9a-f-]{36}$/;
 const deviceOf = (auth: AuthContext) => {
-  if (!auth.deviceId) throw new RelayError("INVALID_ARGUMENT", "PC 파일 중계는 등록한 기기만 씁니다(X-Relay-Device).", 2, 400);
+  if (!auth.deviceId) throw new RelayError("INVALID_ARGUMENT", "PC 중계는 등록한 기기만 씁니다(X-Relay-Device).", 2, 400);
   return auth.deviceId;
 };
 
@@ -20,14 +20,14 @@ export class AgentController {
   constructor(private readonly broker: PcBroker) {}
 
   @Get("next")
-  async next(@Auth() auth: AuthContext, @Query() query: Record<string, unknown>, @Res() response: Response) {
+  async next(@Auth() auth: AuthContext, @Query() query: Record<string, unknown>, @Req() request: Request, @Res() response: Response) {
     const deviceId = deviceOf(auth);
     for (const key of Object.keys(query)) if (key !== "wait") throw new RelayError("INVALID_ARGUMENT", `허용하지 않는 query key: ${key}`);
     const seconds = query.wait === undefined ? 25 : Number(query.wait);
     if (!Number.isInteger(seconds) || seconds < 0 || seconds > 30) throw new RelayError("INVALID_ARGUMENT", "wait는 0~30초 정수입니다.");
     const abort = new AbortController();
     response.on("close", () => abort.abort());
-    const job = await this.broker.next(auth.userId, deviceId, seconds * 1000, abort.signal);
+    const job = await this.broker.next(auth.userId, deviceId, seconds * 1000, abort.signal, parsePcFeatures(request.get(PC_FEATURES_HEADER)));
     if (abort.signal.aborted || response.destroyed) { if (job) this.broker.abandon(job.id); return; }
     if (!job) { response.status(204).end(); return; }
     response.json({ schemaVersion: 1, job });

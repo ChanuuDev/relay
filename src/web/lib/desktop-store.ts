@@ -9,6 +9,8 @@ export type Win = { open: boolean; minimized: boolean; maximized: boolean; x: nu
 export type Windows = Record<AppId, Win>;
 
 const STORE_KEY = "relay-desktop-v1";
+/** 휴대폰에서 마지막에 보던 앱. 휴대폰 브라우저는 다른 앱을 쓰다 돌아오면 화면을 처음부터 다시 여는 일이 잦다. */
+const MOBILE_APP_KEY = "relay-mobile-app";
 
 export const isMobileWidth = (width: number) => width <= MOBILE_MAX_WIDTH;
 export const reservedBottom = (mobile: boolean) => (mobile ? MOBILE_DOCK_HEIGHT : DOCK_RESERVED);
@@ -42,6 +44,10 @@ function loadSaved(): Saved | null {
 const num = (value: unknown, fallback: number) => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
 const bool = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
 
+function readMobileApp(): AppId | null {
+  try { return APP_IDS.find((id) => id === localStorage.getItem(MOBILE_APP_KEY)) ?? null; } catch { return null; }
+}
+
 /** 세션 주소(`/sessions/…`)를 열어 들어왔는지. 새로고침이면 주소는 보던 자리로 남아 있을 뿐이므로 아니다. */
 function enteredSession(): boolean {
   if (!/^\/sessions\/[^/]+$/.test(location.pathname)) return false;
@@ -52,8 +58,12 @@ function enteredSession(): boolean {
 /** 마지막에 보던 배치. 닫거나 최소화해 둔 창은 그대로 둔다. */
 function restore(W: number, H: number, mobile: boolean): Windows {
   const base = defaults(W, H);
-  // 모바일은 저장 배치를 무시하고 세션 창 하나로 시작한다. 처음 여는 화면도 세션 창이 열려 있다(defaults).
-  const saved = mobile ? null : loadSaved();
+  // 모바일은 창 배치가 없다. 세션 창 위에 마지막에 보던 앱을 연다. 처음 여는 화면도 세션 창이 열려 있다(defaults).
+  if (mobile) {
+    const last = enteredSession() ? null : readMobileApp();
+    return last ? { ...base, [last]: { ...base[last], open: true, z: 2 } } : base;
+  }
+  const saved = loadSaved();
   if (!saved) return base;
   const windows = { ...base };
   for (const id of APP_IDS) {
@@ -214,8 +224,13 @@ function saveLayout() {
   }
   try { localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, windows })); } catch { /* 저장 실패는 화면 동작에 영향이 없다. */ }
 }
-useDesktop.subscribe((state) => {
-  if (state.mobile || popoutApp) return;
+useDesktop.subscribe((state, previous) => {
+  if (popoutApp) return;
+  if (state.mobile) {
+    if (state.focused === previous.focused) return;
+    try { if (state.focused) localStorage.setItem(MOBILE_APP_KEY, state.focused); } catch { /* 기억하지 못하면 세션 창으로 시작한다. */ }
+    return;
+  }
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveLayout, 200);
 });

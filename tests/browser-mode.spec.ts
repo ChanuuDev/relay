@@ -212,3 +212,154 @@ test("원격 모드로 켜 둔 PC의 파일을 브라우저에서 보고, 그림
     await done;
   }
 });
+
+/** 진짜 에이전트 대신 도는 가짜(tests/fixtures/native-bot). 보낸 말에 #ask가 있으면 허락을 묻는다. */
+const fake = (file: string) => JSON.stringify([path.join(root, "tests", "fixtures", "native-bot", file)]);
+const BUN = path.join(root, "node_modules", "bun", "bin", "bun.exe");
+const FAKE_AGENTS: Record<string, string> = {
+  RELAY_CLAUDE_CLI: BUN, RELAY_CLAUDE_CLI_ARGS: fake("fake-agent.ts"),
+  RELAY_CODEX_CLI: BUN, RELAY_CODEX_CLI_ARGS: fake("fake-engines.ts"),
+  RELAY_ANTIGRAVITY_CLI: BUN, RELAY_ANTIGRAVITY_CLI_ARGS: fake("fake-engines.ts"),
+  RELAY_GROK_CLI: BUN, RELAY_GROK_CLI_ARGS: fake("fake-engines.ts"),
+  FAKE_AGENT_DELAY: "250", RELAY_NO_AGENT_USAGE: "0",
+};
+
+test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의 봇과 채팅하고, PC가 꺼졌다 켜지면 저절로 이어진다", async ({ browser, page }, testInfo) => {
+  test.setTimeout(300_000);
+  const BOT = "집 PC 조수";
+  const pcDir = path.join(dir, "chat-pc");
+  mkdirSync(pcDir, { recursive: true });
+  const { device } = await (await fetch(`${fixture.url}/api/v1/devices/register`, { method: "POST",
+    headers: { Authorization: `Bearer ${fixture.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ name: "chat-pc", platform: process.platform }) })).json() as { device: { id: string } };
+  writeFileSync(path.join(pcDir, "config.json"), JSON.stringify({ schemaVersion: 1, mode: "remote",
+    remote: { url: fixture.url, token: fixture.token, deviceId: device.id, deviceName: "chat-pc" } }));
+  const port = await freePort();
+  const local = `http://127.0.0.1:${port}`;
+  const startPc = async () => {
+    const child = spawn(binary, ["web", "--data-dir", pcDir, "--port", String(port)], { cwd: pcDir, windowsHide: true, stdio: "pipe", env: { ...spawnEnv, RELAY_ALLOW_HTTP: "1", ...FAKE_AGENTS } });
+    await expect.poll(() => fetch(`${local}/api/v1/health`, { signal: AbortSignal.timeout(2000) }).then((response) => response.status, () => 0), { timeout: 30_000 }).toBe(200);
+    return child;
+  };
+  const stopPc = async (child: ChildProcess) => { const done = new Promise((resolve) => child.once("exit", resolve)); child.kill("SIGTERM"); await done; };
+  const errors: string[] = [];
+
+  // 휴대폰: 손가락으로 쓰는 좁은 화면. PC가 꺼져 있으면 기다리고 있다고 알린다.
+  const context = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const phone = await context.newPage();
+  for (const target of [phone, page]) target.on("pageerror", (error) => errors.push(error.message));
+  await login(phone);
+  await expect(phone.locator("#connection-state")).toContainText("연결됨");
+  await phone.locator('.dock-item[aria-label="설정"]').tap();
+  await phone.locator("#settings-pc").selectOption(device.id);
+  await phone.locator('.dock-item[aria-label="채팅"]').tap();
+  const chat = phone.locator('.window[data-window="chat"]');
+  await expect(chat.getByText("봇이 있는 PC를 기다리고 있습니다")).toBeVisible();
+  await expect(chat.getByText("PC가 연결돼 있지 않습니다")).toBeVisible();
+  await phone.screenshot({ path: testInfo.outputPath("phone-away.png") });
+
+  let pc = await startPc();
+  try {
+    // 봇은 PC에서 만든다. 만들면 몇 초 안에 휴대폰에도 보인다.
+    const made = await fetch(`${local}/api/v1/bots/native`, { method: "POST", headers: { Origin: local, "Content-Type": "application/json" }, body: JSON.stringify({ name: BOT, ask: true }) });
+    expect(made.status).toBeLessThan(300);
+    const group = chat.locator(".chat-bot", { hasText: BOT });
+    await expect(group).toBeVisible({ timeout: 45_000 });
+    await expect(chat.locator(".chat-footer")).toContainText("chat-pc");
+    // 봇을 만들고 설정하는 일은 그 PC에서만 한다.
+    await expect(chat.locator('.chat-bot-gear, button[aria-label="봇 만들기"]')).toHaveCount(0);
+    await phone.screenshot({ path: testInfo.outputPath("phone-list.png") });
+
+    await group.getByRole("button", { name: `${BOT}와 새 채팅` }).tap();
+    const input = chat.getByLabel("보낼 말");
+    const send = chat.getByRole("button", { name: "보내기" });
+    const replies = chat.locator('.chat-msg[data-role="assistant"]');
+    await expect(chat.locator(".chat-welcome")).toBeVisible();
+    // 화면 키보드가 저절로 뜨지 않고, 글자가 작아 iOS가 화면을 확대하지 않는다.
+    await expect(input).not.toBeFocused();
+    expect(await input.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(16);
+    expect(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    // 모델을 고르고, Enter로 줄을 바꾸고, 단추로 보낸다.
+    const model = chat.getByRole("combobox", { name: /^모델/ });
+    await expect(model).toBeVisible({ timeout: 20_000 });
+    await model.tap();
+    await phone.getByRole("option", { name: "Opus Fake" }).tap();
+    await expect(model).toHaveText("Opus Fake");
+    await input.tap();
+    await input.fill("밖에서 보내는 말");
+    await input.press("End");
+    await input.press("Enter");
+    await input.pressSequentially("두 번째 줄");
+    await expect(input).toHaveValue("밖에서 보내는 말\n두 번째 줄");
+
+    // 휴대폰 키보드가 뜨면(보이는 높이가 줄면) 탭바가 물러나고 입력창이 그 위에 붙는다.
+    await phone.setViewportSize({ width: 390, height: 440 });
+    await expect(phone.locator("html")).toHaveAttribute("data-keyboard", "");
+    await expect(phone.locator(".dock")).toBeHidden();
+    await expect.poll(async () => { const box = await send.boundingBox(); return box ? Math.round(440 - box.y - box.height) : -1; }).toBeLessThan(30);
+    await phone.screenshot({ path: testInfo.outputPath("phone-keyboard.png") });
+    await phone.setViewportSize({ width: 390, height: 780 });
+    await expect(phone.locator("html")).not.toHaveAttribute("data-keyboard", "");
+    await expect(phone.locator(".dock")).toBeVisible();
+
+    await send.tap();
+    await expect(replies.first().locator(".chat-prose")).toContainText("밖에서 보내는 말", { timeout: 30_000 });
+    await expect(replies.first().locator(".chat-stats")).toContainText("opus");
+    await phone.screenshot({ path: testInfo.outputPath("phone-chat.png") });
+
+    // 그림을 붙이고, 봇이 묻는 일을 허락한다.
+    await phone.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    await chat.locator('.chat-composer input[type="file"]').setInputFiles({ name: "사진.png", mimeType: "image/png", buffer: PIXEL });
+    const thumb = chat.locator(".chat-composer .chat-chip-thumb");
+    await expect.poll(() => thumb.evaluate((image: HTMLImageElement) => image.naturalWidth), { timeout: 15_000 }).toBe(1);
+    await input.fill("#ask 올려 주세요");
+    await send.tap();
+    const ask = chat.locator(".chat-ask");
+    await expect(ask).toContainText("git push origin main", { timeout: 30_000 });
+    await phone.screenshot({ path: testInfo.outputPath("phone-ask.png") });
+    await ask.getByRole("button", { name: "허락", exact: true }).tap();
+    await expect(replies.nth(1).locator(".chat-prose")).toContainText("#ask 올려 주세요", { timeout: 30_000 });
+
+    // 화면을 새로 열어도 보던 채팅이 바로 뜬다(휴대폰 브라우저는 다른 앱에 다녀오면 화면을 처음부터 연다).
+    await phone.reload();
+    await expect(chat.locator(".chat-msg")).toHaveCount(4, { timeout: 30_000 });
+
+    // 다른 PC의 브라우저에서 같은 채팅을 본다.
+    await login(page);
+    await expect(page.locator("#connection-state")).toContainText("연결됨");
+    await page.locator('.dock-item[aria-label="설정"]').click();
+    await page.locator("#settings-pc").selectOption(device.id);
+    await page.locator('.dock-item[aria-label="채팅"]').click();
+    const wide = page.locator('.window[data-window="chat"]');
+    await wide.locator(".chat-bot-toggle", { hasText: BOT }).click({ timeout: 45_000 });
+    await wide.locator(".chat-thread").first().click();
+    await expect(wide.locator(".chat-msg")).toHaveCount(4, { timeout: 30_000 });
+    await wide.getByLabel("보낼 말").fill("웹에서 이어서");
+    await wide.getByLabel("보낼 말").press("Enter");
+    await expect(wide.locator('.chat-msg[data-role="assistant"]').nth(2).locator(".chat-prose")).toContainText("웹에서 이어서", { timeout: 30_000 });
+    await page.screenshot({ path: testInfo.outputPath("web-chat.png") });
+    // 봇 설정을 바꾸는 요청과 PC 화면을 여는 요청은 브라우저에서 보내지 않는다.
+    const refused = await page.evaluate(async () => {
+      const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((response) => response.status);
+      const { items } = await (await fetch("/api/v1/chats")).json() as { items: Array<{ id: string }> };
+      return [await post("/api/v1/bots/native", { name: "몰래" }), await post(`/api/v1/chats/${items[0]!.id}/open`, {})];
+    });
+    expect(refused).toEqual([403, 403]);
+
+    // 휴대폰에도 이어 온 말이 보인다. PC가 꺼지면 기다리고, 다시 켜지면 저절로 이어진다.
+    await expect(chat.locator(".chat-msg")).toHaveCount(6, { timeout: 30_000 });
+    await stopPc(pc);
+    await expect(chat.locator(".chat-away")).toBeVisible({ timeout: 60_000 });
+    await expect(chat.locator(".chat-msg")).toHaveCount(6);
+    await phone.screenshot({ path: testInfo.outputPath("phone-lost.png") });
+    pc = await startPc();
+    await expect(chat.locator(".chat-away")).toHaveCount(0, { timeout: 60_000 });
+    await input.fill("다시 왔어요");
+    await send.tap();
+    await expect(replies.nth(3).locator(".chat-prose")).toContainText("다시 왔어요", { timeout: 30_000 });
+    expect(errors).toEqual([]);
+  } finally {
+    await stopPc(pc);
+    await context.close();
+  }
+});

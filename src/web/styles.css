@@ -756,6 +756,7 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 .desktop[data-mobile] .window-control:not([data-window-action="close"]) { display: none; }
 .desktop[data-mobile] #connection-state .connection-text { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 .desktop[data-mobile] .local-label { display: none; }
+.desktop[data-mobile] :is(#chat-popout, #notes-popout) { display: none; }
 .desktop[data-mobile] .menubar-clock { padding-inline: 4px; }
 .desktop[data-mobile] .dock { bottom: 0; left: 0; right: 0; max-width: none; transform: none; }
 .desktop[data-mobile] .dock-row { width: 100%; }
@@ -770,6 +771,10 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 .desktop[data-mobile] .dock-item[data-active] .dock-label { color: var(--primary); }
 .desktop[data-mobile] .dock-item .dock-dot { display: none; }
 .desktop[data-mobile] .copy-toast, .desktop[data-mobile] .copy-fallback { bottom: 76px; }
+/* 휴대폰 키보드가 떠 있는 동안(lib/touch.ts): 탭바를 치우고 창을 키보드 위까지만 채운다. 입력 칸이 키보드 바로 위에 붙는다. */
+html[data-keyboard] .desktop[data-mobile] .dock { display: none; }
+html[data-keyboard] .desktop[data-mobile] .window[data-maximized] { top: max(var(--menubar-height), var(--keyboard-top, 0px)) !important; bottom: var(--keyboard-bottom, 0px) !important; }
+html[data-keyboard] .window[data-popout] { top: var(--keyboard-top, 0px); bottom: var(--keyboard-bottom, 0px); }
 
 /* 브라우저 모드 로그인: 바탕화면 위에 유리 카드 하나. macOS 잠금 화면처럼 앱 아이콘·이름·입력 두 칸만 둔다. */
 .login-screen { display: grid; place-items: center; padding: 24px 16px; overflow-y: auto; }
@@ -4116,6 +4121,8 @@ form.files-path { flex: 1; min-width: 0; }
   font-size: var(--fs-12); background: color-mix(in srgb, var(--stale) 14%, transparent); animation: chat-rise .2s ease-out; }
 .chat-notice > svg { width: 14px; height: 14px; color: var(--stale); }
 .chat-notice > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.chat-away { padding-block: 9px; }
+.chat-away > svg { animation: chat-spin 1.6s linear infinite; }
 
 /* 첨부 칩(보낸 말 위, 입력창 위). 누르면 메모 창이나 뷰어 창으로 연다. */
 .chat-chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; max-width: 100%; }
@@ -4247,12 +4254,14 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .chat-send[data-kind="stop"] svg { width: 12px; height: 12px; fill: currentColor; }
 .chat-hint { margin: 0; text-align: center; font-size: var(--fs-10); color: var(--muted-foreground); }
 
-/* 입력창의 계기: 오른쪽에 추론 강도와 컨텍스트 링, 위쪽 오른쪽에 구독 사용량. 누르면 위로 유리 카드가 뜬다. */
+/* 입력창의 계기: 오른쪽에 모델과 추론 강도와 컨텍스트 링, 위쪽 오른쪽에 구독 사용량. 누르면 위로 유리 카드가 뜬다. */
 .chat-input-tools { display: flex; align-items: center; gap: 2px; height: 36px; flex-shrink: 0; }
-.chat-effort[data-slot="select-trigger"] { height: 28px; gap: 3px; padding: 0 6px 0 10px; border: none; background: transparent; color: var(--muted-foreground); font-size: var(--fs-12); font-weight: 500; }
-.chat-effort[data-slot="select-trigger"]:is(:hover, [data-state="open"]) { background: var(--accent); color: var(--foreground); }
-.chat-effort[data-slot="select-trigger"] > svg { width: 13px; height: 13px; opacity: .75; transition: transform .18s ease-out; }
-.chat-effort[data-slot="select-trigger"][data-state="open"] > svg { transform: rotate(180deg); }
+:is(.chat-model, .chat-effort)[data-slot="select-trigger"] { height: 28px; gap: 3px; padding: 0 6px 0 10px; border: none; background: transparent; color: var(--muted-foreground); font-size: var(--fs-12); font-weight: 500; }
+:is(.chat-model, .chat-effort)[data-slot="select-trigger"]:is(:hover, [data-state="open"]) { background: var(--accent); color: var(--foreground); }
+:is(.chat-model, .chat-effort)[data-slot="select-trigger"] > svg { width: 13px; height: 13px; opacity: .75; transition: transform .18s ease-out; }
+:is(.chat-model, .chat-effort)[data-slot="select-trigger"][data-state="open"] > svg { transform: rotate(180deg); }
+.chat-model[data-slot="select-trigger"] { min-width: 0; max-width: 190px; }
+.chat-model > [data-slot="select-value"] { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-effort-list[data-slot="select-content"] { max-height: 340px; min-width: 148px; }
 .chat-ring { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--primary); transition: background-color .12s ease-out; }
 .chat-ring:is(:hover, [data-state="open"]) { background: var(--accent); }
@@ -4326,9 +4335,42 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
   .chat-bubble { max-width: 92%; }
   .chat-hint, .chat-usage-bar { display: none; }
   .chat-usage { gap: 10px; padding: 0 6px; }
+  /* 좁으면 글 쓰는 자리를 한 줄로 넓게 두고, 붙이기·계기·보내기를 그 아래에 놓는다. */
+  .chat-input:has(> .chat-input-tools) { flex-wrap: wrap; row-gap: 2px; border-radius: 24px; }
+  .chat-input:has(> .chat-input-tools) > .chat-textarea { order: -1; flex: 1 0 100%; padding: 8px 10px 4px; }
+  .chat-input > .chat-input-tools { flex: 1; min-width: 0; justify-content: flex-end; }
+}
+/* 손가락으로 누르는 화면: 누르는 자리를 키우고, 글 쓰는 칸은 16px 이상으로 둔다(작으면 iOS가 화면을 확대한다). */
+@media (pointer: coarse) {
+  .chat-sidebar-head { padding-top: 10px; font-size: var(--fs-12); }
+  .chat-icon-button { width: 36px; height: 36px; border-radius: 10px; }
+  .chat-icon-button svg { width: 17px; height: 17px; }
+  .chat-bot + .chat-bot { margin-top: 4px; }
+  .chat-bot-toggle { height: 48px; font-size: var(--fs-14); }
+  .chat-new { height: 34px; padding: 0 12px 0 10px; font-size: var(--fs-12); background: var(--glass-control-fill); color: var(--foreground); }
+  .chat-new svg { width: 15px; height: 15px; }
+  .chat-thread { height: 42px; font-size: var(--fs-13); }
+  .chat-thread-time { font-size: var(--fs-11); }
+  .chat-head { height: 56px; }
+  .chat-back[data-slot="button"] { width: 36px; height: 36px; }
+  .chat-back[data-slot="button"] svg { width: 18px; height: 18px; }
+  .chat-plus, .chat-send { width: 40px; height: 40px; }
+  .chat-input-tools { height: 40px; }
+  :is(.chat-model, .chat-effort)[data-slot="select-trigger"], .chat-ring { height: 36px; }
+  .chat-ring { width: 36px; }
+  .chat-usage { height: 32px; }
+  .chat-textarea { min-height: 40px; line-height: 22px; }
+  .chat-textarea, .chat-title-input, .chat-pick-search input { font-size: max(16px, var(--fs-14)); }
+  .chat-pick-search { height: 40px; }
+  .chat-pick-row, .chat-pick-main { min-height: 42px; }
+  .chat-pick-mark { width: 30px; height: 30px; }
+  .chat-pick-up { width: 34px; height: 34px; }
+  .chat-attach-done { padding: 7px 14px; }
+  .chat-ask-actions [data-slot="button"] { height: 38px; padding-inline: 16px; }
+  .chat-hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chat-msg, .chat-threads, .chat-jump, .chat-notice { animation: none; }
+  .chat-msg, .chat-threads, .chat-jump, .chat-notice, .chat-away > svg { animation: none; }
   .chat-typing i, .chat-dot[data-state="working"] { animation-duration: 2.4s; }
 }
 

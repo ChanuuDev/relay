@@ -498,6 +498,61 @@ test("Relay 봇: 입력창에서 추론 강도를 바꾸고, 컨텍스트와 구
   expect(errors).toEqual([]);
 });
 
+test("Relay 봇: 입력창에서 모델을 고르면 그 모델로 답하고, 그 모델이 받는 추론 강도만 고른다", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const tuneOf = () => page.evaluate(async () => {
+    const { items } = await (await fetch("/api/v1/chats")).json() as { items: Array<{ model?: string; effort?: string }> };
+    return [items[0]?.model ?? null, items[0]?.effort ?? null];
+  });
+  await ready(page);
+  const { chat, input } = await makeBot(page);
+  const model = chat.getByRole("combobox", { name: /^모델/ });
+  const effort = chat.getByRole("combobox", { name: /추론 강도/ });
+  const replies = chat.locator('.chat-msg[data-role="assistant"]');
+
+  // 새 채팅에서 고른 모델은 첫 말에 실려 그 채팅에 남는다.
+  await expect(model).toHaveText("기본 모델", { timeout: 20_000 });
+  expect(await choices(model)).toEqual(["기본 모델", "Opus Fake", "Haiku Fake"]);
+  await choose(model, "Opus Fake");
+  await expect(model).toHaveText("Opus Fake");
+  await expect(input).toBeFocused();
+  expect(await choices(effort)).toContain("최대");
+  await choose(effort, "최대");
+  await input.fill("저장소를 살펴봐 주세요");
+  await input.press("Enter");
+  await expect(replies.first().locator(".chat-stats")).toContainText("opus", { timeout: 20_000 });
+  expect(await tuneOf()).toEqual(["opus", "max"]);
+
+  // 추론 강도를 받지 않는 모델로 바꾸면 고른 강도가 풀리고 고르는 칸이 사라진다.
+  await model.click();
+  await settled(page.getByRole("listbox"));
+  await page.screenshot({ path: testInfo.outputPath("model.png") });
+  await page.getByRole("option", { name: "Haiku Fake" }).click();
+  await expect.poll(tuneOf).toEqual(["haiku", null]);
+  await expect(effort).toHaveCount(0);
+  await input.fill("이어서 해 주세요");
+  await input.press("Enter");
+  await expect(replies.nth(1).locator(".chat-stats")).toContainText("haiku", { timeout: 20_000 });
+
+  // 새로 고쳐도 남고, 봇 설정으로 되돌릴 수 있다.
+  await page.reload();
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+  await expect(model).toHaveText("Haiku Fake", { timeout: 20_000 });
+  await choose(model, "기본 모델");
+  await expect.poll(tuneOf).toEqual([null, null]);
+  await expect(effort).toHaveText("기본");
+
+  // 휴대폰만 한 창에서는 글 쓰는 자리가 한 줄을 다 쓰고, 모델과 보내기는 그 아래에 놓인다.
+  await page.setViewportSize({ width: 390, height: 780 });
+  const field = chat.locator(".chat-input");
+  await expect.poll(async () => (await input.boundingBox())!.width).toBeGreaterThan(280);
+  expect((await model.boundingBox())!.y).toBeGreaterThanOrEqual((await input.boundingBox())!.y + (await input.boundingBox())!.height - 1);
+  expect(await field.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: testInfo.outputPath("phone.png") });
+  expect(errors).toEqual([]);
+});
+
 test("Relay 봇: 구독 사용량을 알 수 없는 에이전트에서는 사용량을 보이지 않는다", async ({ page }) => {
   await ready(page);
   const { chat } = await makeBot(page, (dialog) => dialog.getByRole("radio", { name: /Grok/ }).click());

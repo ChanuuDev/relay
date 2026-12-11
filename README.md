@@ -82,7 +82,7 @@ Agent 연동은 설치 뒤 각 도구를 다시 시작해 확인하세요. Codex
 | **Tasks** | 할 일을 적고 프로젝트·메모·일을 지시할 에이전트(Claude Code·Codex·Grok·Cursor·Antigravity)·첨부 메모·설계 메모를 남기며, 에이전트에게 붙여 넣을 지시문을 복사합니다. 에이전트가 `relay task`로 등록한 Task와 작업 기록도 여기에 보입니다. |
 | **업무** | Task를 할 일·진행 중·검토·완료 칸반 보드에 놓고 끌어 옮깁니다. 오른쪽 인벤토리의 완료가 아닌 Task를 보드로 끌어 옵니다. 프로젝트나 업무 묶음(설계 메모·블루프린트) 하나로 좁혀 봅니다. |
 | **블루프린트** | 메모·폴더·세션·지시문을 노드로 이어 설계도를 조립하고 봇에 전달합니다. 받은 쪽이 설계 메모 → Task → 업무 보드 순서로 일하게 하고, 그 설계도에서 나온 Task의 진행을 봅니다. |
-| **채팅** | 봇마다 채팅을 열어 말을 주고받으며 일을 맡깁니다. 입력창의 `+`로 Relay 메모(ID로 전달)와 이 PC의 파일·폴더를 붙이고, 그림과 파일을 붙여 넣거나 끌어 놓습니다. 답은 Markdown 표·코드·Mermaid 다이어그램·수식·그림으로 그려 보이고, 창을 별도 창으로 떼어 낼 수 있습니다. |
+| **채팅** | 봇마다 채팅을 열어 말을 주고받으며 일을 맡깁니다. 입력창의 `+`로 Relay 메모(ID로 전달)와 이 PC의 파일·폴더를 붙이고, 그림과 파일을 붙여 넣거나 끌어 놓습니다. 답은 Markdown 표·코드·Mermaid 다이어그램·수식·그림으로 그려 보이고, 창을 별도 창으로 떼어 낼 수 있습니다. 원격 모드에서는 휴대폰이나 다른 PC의 브라우저에서도 이 PC의 봇과 이어서 말합니다. |
 | **캘린더** | 월 달력에 종일·시간 일정을 만들고 Relay 메모와 Task를 첨부합니다. 법정 공휴일·대체공휴일·선거일을 함께 보입니다. |
 | **잔디** | 날마다 남긴 세션 기록을 GitHub 잔디처럼 1년 칸으로 보고, 칸을 눌러 그날 기록한 세션을 엽니다. |
 | **파일 탐색기** | PC의 드라이브와 폴더를 둘러보고, 즐겨찾기·검색·미리 보기·복사·이동·삭제·속성 확인을 합니다. |
@@ -400,10 +400,21 @@ relay memo meta <메모 ID> --type knowledge --project relay
 - **붙이기**: 입력창 왼쪽 `+`를 누르면 위로 팝오버가 뜹니다. **Relay 메모**는 메모나 폴더를 골라 본문 대신 ID와 읽는 방법(`relay memo --find <ID>`, `/relay-memo` 스킬)을 전하고, **블루프린트**는 설계도를 골라 ID와 `relay blueprint <ID>`를, **Relay 세션**은 기록된 세션을 이름·요약·경로로 찾아 세션 ID와 `relay show <ID> --provider <회사> --history`를 전합니다. **다른 채팅**은 지난 채팅을 골라, 보내는 때의 대화를 Markdown 기록 파일로 내보내고 그 경로를 전합니다(봇이 달라도 앞선 대화를 이어 줄 수 있습니다). **파일 탐색기**는 이 PC의 파일·폴더를 골라 경로를 전합니다(찾는 칸에 경로를 붙여 넣고 `Enter`를 누르면 그 폴더로 갑니다). 보낸 말의 칩을 누르면 그 메모·설계도·세션·채팅·파일이 열립니다. 클립보드의 그림·파일은 입력창에 붙여 넣거나(`Ctrl+V`) 대화 자리에 끌어 놓으면 이 PC의 Relay 저장소(`chat-uploads`)에 저장되고 그 경로가 전해집니다. 한 번에 20개, 파일당 20MB까지입니다.
 - **답 보기**: 봇의 답은 메모와 같은 서식으로 그립니다(표·코드 강조·Mermaid·수식·알림 상자·그림). 봇이 `![설명](이 PC의 절대 경로)`로 알려 준 그림은 그대로 보이고, 파일 링크는 뷰어 창으로 엽니다. 답 속의 그림과 올린 그림은 누르면 크게 보이고, `Ctrl`+휠이나 오른쪽 아래 `− 100% +`로 확대하고 끌어 옮깁니다(`Esc`나 바깥을 누르면 닫힙니다). 답 머리의 복사 단추는 Markdown 원문을 복사합니다. 답을 기다리는 동안에는 봇이 쓴 도구 수와 마지막 중간 글이 한 줄로 보이고, 그 줄을 누르면 **진행 과정**이 펼쳐져 도구 호출(이름과 실행 중·끝남·실패)과 중간 글을 일어난 순서대로 봅니다. 한 번 펼치면 다음 답을 기다릴 때도 펼쳐 두고, 답이 오면 접히며 답 위의 `진행 과정`으로 다시 펼칩니다(Relay 봇은 실행한 명령과 읽은 파일까지 한 줄로 보이고, Orca 봇은 도구 이름만 알려 줍니다. Webhook 봇은 진행 과정이 없습니다). 네모 단추를 누르면 Relay 봇은 답을 실제로 멈추고, 다른 봇은 기다리기만 그만둡니다(봇의 작업은 멈추지 않습니다). 실패한 답은 `다시 보내기`로 다시 보냅니다.
 - **봇 종류**: **Relay 봇**은 Relay가 Claude Code·Codex·Antigravity·Grok을 직접 띄우는 봇이라 다른 앱을 켜 둘 필요가 없습니다(아래 「Relay 봇」). Orca 봇은 봇의 실제 채팅으로 이어지므로 앞선 대화를 기억하고, 채팅 머리의 `Orca에서 열기`로 그 채팅을 Orca에서 엽니다. Webhook 봇은 말할 때마다 `relay.chat.message` 요청(`{ chatId, messageId, title, text, history }`)을 받고, 응답 JSON의 `reply`(또는 글 본문)가 답이 됩니다.
-- **추론 강도·컨텍스트·사용량**: 입력창 오른쪽에서 이 채팅의 추론 강도를 바꾸고(다음 말부터, 봇 설정은 그대로), 링으로 컨텍스트 윈도우가 얼마나 찼는지 봅니다(Claude Code·Codex·Grok). 입력창 오른쪽 위에는 그 에이전트의 구독 한도를 얼마나 썼는지 보이고(Claude Code·Codex·Antigravity), 누르면 다시 시작하는 시각까지 나옵니다. 추론 강도와 링은 Relay 봇의 채팅에만 있습니다.
+- **모델·추론 강도·컨텍스트·사용량**: 입력창 오른쪽에서 이 채팅의 모델과 추론 강도를 바꾸고(다음 말부터, 봇 설정은 그대로), 링으로 컨텍스트 윈도우가 얼마나 찼는지 봅니다(Claude Code·Codex·Grok). 입력창 오른쪽 위에는 그 에이전트의 구독 한도를 얼마나 썼는지 보이고(Claude Code·Codex·Antigravity), 누르면 다시 시작하는 시각까지 나옵니다. 모델·추론 강도와 링은 Relay 봇의 채팅에만 있습니다.
 - **별도 창**: 상단바의 `새 창으로 열기`나 Dock 아이콘의 오른쪽 메뉴로 채팅만 담은 창을 띄워 다른 모니터에 둡니다. Windows 앱에서는 메모처럼 앱 창으로 뜨고 작업 표시줄에 「채팅」으로 따로 보이며, 그 창에서 연 메모도 앱 창으로 뜹니다. Windows 11(22H2부터)에서는 앱 창의 유리 너머로 창 뒤의 실제 화면이 흐리게 비칩니다.
 
 채팅 기록은 이 PC의 Relay DB에 남습니다(원격 모드에서도 이 PC에 둡니다. 봇이 이 PC에서 돌기 때문입니다).
+
+#### 휴대폰과 다른 PC에서 채팅하기
+
+원격 모드로 켜 둔 PC의 봇과는 휴대폰이나 다른 PC의 웹 브라우저에서도 채팅합니다. 브라우저로 원격 Relay 화면을 열어 로그인하면, 원격 서버가 다리가 되어 말과 답을 그 PC와 주고받습니다. PC가 먼저 서버에 연결해 기다리므로 공유기나 방화벽에 포트를 열 필요가 없고, 같은 채팅을 PC에서 이어서 해도 됩니다. 서버는 채팅을 저장하지 않습니다.
+
+- **되는 일**: 새 채팅과 이어 말하기, 그림·파일 붙이기, 모델과 추론 강도 바꾸기, 허락 물음에 답하기, 답 멈추기, 이름 바꾸기와 지우기.
+- **PC에서만 되는 일**: 봇 만들기와 설정, `Orca에서 열기`.
+- **휴대폰**: 자판이 올라오면 입력창이 바로 위로 따라옵니다. `Enter`는 줄을 바꾸고, 보내기 단추로 보냅니다.
+- **PC가 꺼져 있을 때**: 연결을 기다린다고 알리고, PC가 켜지면 저절로 이어집니다.
+- **PC가 여럿일 때**: 가장 최근에 연결된 PC의 봇이 보입니다. 다른 PC를 쓰려면 화면의 **설정 → 파일과 채팅을 쓸 PC**에서 고릅니다.
+- **끄기**: 원격 서버의 토큰을 가진 사람은 이 PC의 봇에게 일을 시킬 수 있습니다. 채팅만 끄려면 이 PC의 `config.json`에서 `remote.shareChat`을, 파일까지 함께 끄려면 `remote.shareFiles`를 `false`로 하고 Relay를 다시 켭니다.
 
 ### Relay 봇
 
@@ -883,7 +894,7 @@ npm run check
 | `POST /api/v1/holidays/sync` | 공휴일 공공 API를 지금 받아 옵니다(평소에는 매일 서울 00:00). 인증키가 없으면 409 `HOLIDAY_API_KEY_MISSING` |
 | `GET /api/v1/activity[?from=&to=&tz=&provider=]` · `GET /api/v1/activity/day?date=` | 잔디: 날마다 기록 수(기본 오늘까지 365일, 최대 400일)·그날 기록한 세션 |
 | `GET /api/v1/chats/bots[?refresh=1]` · `GET /api/v1/chats[?sync=1]` · `POST /api/v1/chats` | 채팅할 수 있는 봇 · 채팅 목록(`sync=1`이면 기다리는 답을 봇에게 확인) · 새 채팅(`{ adapterId, targetId, text, attachments? }`) |
-| `GET /api/v1/chats/:id[?sync=1]` · `POST /api/v1/chats/:id/messages` · `/answer` · `/retry` · `/stop` · `/rename` · `/effort` · `/delete` · `/open` | 채팅 하나와 주고받은 말 · 이어 말하기(`{ text, attachments? }`, 답을 기다리는 중이면 409. Claude Code로 도는 Relay 봇에게는 말을 더한다) · 봇이 물어 온 허락에 답하기 · 실패한 답 다시 보내기 · 멈추기(Relay 봇은 실제로 멈추고, 다른 봇은 기다리기만 그만둔다) · 이름 바꾸기 · 추론 강도(`{ effort }`, `null`이면 봇 설정을 따름) · 지우기 · 봇 앱에서 열기 |
+| `GET /api/v1/chats/:id[?sync=1]` · `POST /api/v1/chats/:id/messages` · `/answer` · `/retry` · `/stop` · `/rename` · `/model` · `/effort` · `/delete` · `/open` | 채팅 하나와 주고받은 말 · 이어 말하기(`{ text, attachments? }`, 답을 기다리는 중이면 409. Claude Code로 도는 Relay 봇에게는 말을 더한다) · 봇이 물어 온 허락에 답하기 · 실패한 답 다시 보내기 · 멈추기(Relay 봇은 실제로 멈추고, 다른 봇은 기다리기만 그만둔다) · 이름 바꾸기 · 모델(`{ model }`)·추론 강도(`{ effort }`), `null`이면 봇 설정을 따름 · 지우기 · 봇 앱에서 열기 |
 | `GET /api/v1/bots/native` · `POST /api/v1/bots/native` · `GET·POST /api/v1/bots/native/:id` · `POST …/:id/delete` | Relay 봇 목록(CLI 상태·구독 한도 포함)·만들기(`{ name, engine?, description?, level?, model?, effort?, projectPaths?, allowedTools?, mcp?, ask?, enabled? }`) · 보기·고치기 · 지우기(`{ "purge": true }`면 집 폴더까지) |
 | `GET /api/v1/bots/native/engines[?engine=]` · `GET /api/v1/bots/native/usage?engine=` | 에이전트마다 쓸 수 있는 모델과 추론 강도 · 이 PC에 로그인한 구독의 사용량 |
 | `GET·POST /api/v1/bots/native/:id/schedules` · `GET·POST …/schedules/:예약` · `POST …/schedules/:예약/run` · `/delete` | 봇의 예약 목록·만들기 · 보기·고치기 · 지금 실행 · 지우기 |
@@ -895,7 +906,7 @@ npm run check
 | `POST /api/v1/files/open` | 기본 앱으로 열기·탐색기에서 보기 |
 | `POST /api/v1/files/paste` · `POST /api/v1/files/delete` | 파일·폴더 복사·이동·삭제 |
 
-Task·보드·일정 목록은 저장 번호를 `ETag`로 주므로 `If-None-Match`가 같으면 304로 답합니다. 같은 API를 원격 서버도 Bearer 토큰으로 제공하며, 원격 모드의 로컬 서버와 브라우저 모드 화면은 원격 서버로 중계합니다.
+Task·보드·일정 목록은 저장 번호를 `ETag`로 주므로 `If-None-Match`가 같으면 304로 답합니다. 같은 API를 원격 서버도 Bearer 토큰으로 제공하며, 원격 모드의 로컬 서버와 브라우저 모드 화면은 원격 서버로 중계합니다. 파일과 채팅은 원격 서버가 `/api/v1/pcs/:기기/files…`·`/api/v1/pcs/:기기/chats…`로 받아 그 PC에 건넵니다.
 
 세션 경로의 `:id`는 `ses_`로 시작하는 Relay 내부 ID입니다. CLI 조회에는 원본 도구가 발급한 Agent Session ID를 씁니다. JSON 응답은 `schemaVersion: 1`과 camelCase 필드를 사용합니다.
 

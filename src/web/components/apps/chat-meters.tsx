@@ -6,27 +6,53 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { agentProvider } from "../../lib/chat";
 import { EFFORT_LABELS, effortsOf, mainRows, percent, usageRows, useNativeBots, type NativeBotEffort, type NativeBotEngine, type NativeBotView } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
+import { browserMode } from "../../lib/browser-mode";
 
-/* 채팅 입력창의 작은 계기들: 추론 강도, 컨텍스트 윈도우를 얼마나 썼는지, 구독 한도를 얼마나 썼는지. */
+/* 채팅 입력창의 작은 계기들: 모델, 추론 강도, 컨텍스트 윈도우를 얼마나 썼는지, 구독 한도를 얼마나 썼는지. */
 
 /** 얼마나 찼는지에 따른 색. 70%부터 주황, 90%부터 빨강이다. */
 const toneOf = (ratio: number) => (ratio >= 0.9 ? "high" : ratio >= 0.7 ? "warm" : undefined);
 
-/** 공통 Select는 빈 값을 받지 않는다. 「봇 설정을 따름」을 이 값으로 바꿔 넘긴다. */
-const BASE = "base";
+/** 공통 Select는 빈 값을 받지 않는다. 「봇 설정을 따름」을 이 값으로 바꿔 넘긴다(모델 이름이 될 수 없는 글자다). */
+const BASE = "*";
 
-/** 이 채팅의 추론 강도. 봇의 모델이 받는 것만 고를 수 있고, 받는 것이 없으면 보이지 않는다. null은 봇 설정을 따른다. */
-export function EffortSelect({ bot, value, onChange, onClose }: { bot: NativeBotView; value: NativeBotEffort | null; onChange: (value: NativeBotEffort | null) => void; onClose: () => void }) {
-  const listed = useNativeBots((state) => state.models[bot.engine]);
-  useEffect(() => { if (!useNativeBots.getState().models[bot.engine]) void useNativeBots.getState().loadModels(bot.engine); }, [bot.engine]);
-  const efforts = listed ? effortsOf(listed, bot.model) : [];
+/** 그 에이전트가 쓸 수 있는 모델. 아직 모르면 읽어 온다. */
+function useModels(engine: NativeBotEngine) {
+  const listed = useNativeBots((state) => state.models[engine]);
+  useEffect(() => { if (!useNativeBots.getState().models[engine]) void useNativeBots.getState().loadModels(engine); }, [engine]);
+  return listed;
+}
+
+/** 이 채팅의 모델. 그 에이전트가 쓸 수 있는 것만 고를 수 있고, 목록을 모르면 보이지 않는다. null은 봇 설정을 따른다. */
+export function ModelSelect({ bot, value, onChange, onClose }: { bot: NativeBotView; value: string | null; onChange: (value: string | null) => void; onClose: () => void }) {
+  const listed = useModels(bot.engine);
+  const models = listed?.models ?? [];
+  if (!models.length && !value) return null;
+  const nameOf = (id: string) => models.find((item) => item.id === id)?.label ?? id;
+  const base = bot.model ? nameOf(bot.model) : listed?.base.label ?? null;
+  const label = value ? nameOf(value) : base ?? "기본 모델";
+  return <Select value={value ?? BASE} onValueChange={(next) => { if (next) onChange(next === BASE ? null : next); }}>
+    <SelectTrigger className="chat-model" aria-label={`모델: ${label}`} title="모델: 이 채팅에서 다음 말부터 적용됩니다"><SelectValue>{label}</SelectValue></SelectTrigger>
+    <SelectContent position="popper" side="top" align="end" sideOffset={8} className="planner-select-content chat-effort-list" onCloseAutoFocus={(event) => { event.preventDefault(); onClose(); }}>
+      <SelectItem value={BASE}>{!base ? "기본 모델" : `${bot.model ? "봇 설정" : "기본"} (${base})`}</SelectItem>
+      {[...models.map((item) => item.id), ...(value && !models.some((item) => item.id === value) ? [value] : [])].map((id) => <SelectItem key={id} value={id}>{nameOf(id)}</SelectItem>)}
+    </SelectContent>
+  </Select>;
+}
+
+/** 이 채팅의 추론 강도. 이 채팅의 모델이 받는 것만 고를 수 있고, 받는 것이 없으면 보이지 않는다. null은 봇 설정(봇과 다른 모델이면 그 모델의 기본값)을 따른다. */
+export function EffortSelect({ bot, model, value, onChange, onClose }: { bot: NativeBotView; model: string | null; value: NativeBotEffort | null; onChange: (value: NativeBotEffort | null) => void; onClose: () => void }) {
+  const listed = useModels(bot.engine);
+  const own = model ?? bot.model;
+  const efforts = listed ? effortsOf(listed, own) : [];
   if (!efforts.length && !value) return null;
-  const shown = value ?? bot.effort;
+  const base = own === bot.model ? bot.effort : null;
+  const shown = value ?? base;
   const label = shown ? EFFORT_LABELS[shown] : "기본";
   return <Select value={value ?? BASE} onValueChange={(next) => { if (next) onChange(next === BASE ? null : next as NativeBotEffort); }}>
     <SelectTrigger className="chat-effort" aria-label={`추론 강도: ${label}`} title="추론 강도: 이 채팅에서 다음 말부터 적용됩니다"><SelectValue>{label}</SelectValue></SelectTrigger>
     <SelectContent position="popper" side="top" align="end" sideOffset={8} className="planner-select-content chat-effort-list" onCloseAutoFocus={(event) => { event.preventDefault(); onClose(); }}>
-      <SelectItem value={BASE}>{bot.effort ? `봇 설정 (${EFFORT_LABELS[bot.effort]})` : "기본"}</SelectItem>
+      <SelectItem value={BASE}>{base ? `봇 설정 (${EFFORT_LABELS[base]})` : "기본"}</SelectItem>
       {[...efforts, ...(value && !efforts.includes(value) ? [value] : [])].map((item) => <SelectItem key={item} value={item}>{EFFORT_LABELS[item]}</SelectItem>)}
     </SelectContent>
   </Select>;
@@ -121,7 +147,7 @@ export function UsageMeter({ agent, model, working }: { agent?: string; model: s
           {row.resetsAt && <small>{row.resetsAt}에 다시 시작</small>}
         </div>)}
       </div>)}
-      <p className="chat-meter-foot"><Gauge aria-hidden="true" />{usage?.reason ? "지금은 읽지 못해 앞서 읽은 값입니다." : `이 PC에 로그인한 ${name} 계정 기준입니다.`}</p>
+      <p className="chat-meter-foot"><Gauge aria-hidden="true" />{usage?.reason ? "지금은 읽지 못해 앞서 읽은 값입니다." : `${browserMode ? "봇이 있는" : "이"} PC에 로그인한 ${name} 계정 기준입니다.`}</p>
     </MeterCard>
   </Popover.Root>;
 }

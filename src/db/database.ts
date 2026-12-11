@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync } from "node:fs";
 import { ensureDataDirectory, type Config } from "../config";
 import { RelayError, storageError } from "../errors";
-import schema from "./migrations/019_init.sql" with { type: "text" };
+import schema from "./migrations/020_init.sql" with { type: "text" };
 import noteIndex from "./migrations/011_note_index.sql" with { type: "text" };
 import blueprintsSchema from "./migrations/012_blueprints.sql" with { type: "text" };
 import inboxSchema from "./migrations/013_inbox.sql" with { type: "text" };
@@ -12,8 +12,9 @@ import chatsSchema from "./migrations/016_chats.sql" with { type: "text" };
 import botsSchema from "./migrations/017_bots.sql" with { type: "text" };
 import botSchedulesSchema from "./migrations/018_bot_schedules.sql" with { type: "text" };
 import chatEffortSchema from "./migrations/019_chat_effort.sql" with { type: "text" };
+import chatModelSchema from "./migrations/020_chat_model.sql" with { type: "text" };
 
-export const DB_VERSION = 19;
+export const DB_VERSION = 20;
 
 export function checkVersion(db: Database) {
   const v = (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
@@ -275,8 +276,13 @@ function migrateV18(db: Database) {
   db.exec(chatEffortSchema);
 }
 
+// v20 lets one chat use another model than its bot is set to. Nothing else changes.
+function migrateV19(db: Database) {
+  db.exec(chatModelSchema);
+}
+
 /** steps[n] takes a version n+1 store to version n+2. */
-const steps = [migrateV1, migrateV2, migrateV3, migrateV4, migrateV5, migrateV6, migrateV7, migrateV8, migrateV9, migrateV10, migrateV11, migrateV12, migrateV13, migrateV14, migrateV15, migrateV16, migrateV17, migrateV18];
+const steps = [migrateV1, migrateV2, migrateV3, migrateV4, migrateV5, migrateV6, migrateV7, migrateV8, migrateV9, migrateV10, migrateV11, migrateV12, migrateV13, migrateV14, migrateV15, migrateV16, migrateV17, migrateV18, migrateV19];
 
 /**
  * Several processes may open a new store at the same moment. The switch to WAL needs the file to itself, and SQLite answers

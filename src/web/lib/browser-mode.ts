@@ -13,6 +13,8 @@ export const BROWSER_SW = "/sw-web.js";
 
 const pageBuild = () => (typeof document === "undefined" ? "" : document.querySelector<HTMLMetaElement>('meta[name="relay-build"]')?.content ?? "");
 let current: Credentials | null = null;
+/** 이 화면이 채팅하고 있는 PC. 저장하지 않으므로 화면을 새로 열면 다시 고른다. */
+let chatPc: string | undefined;
 const original: typeof fetch = typeof window === "undefined" ? fetch : window.fetch.bind(window);
 let installed = false;
 
@@ -20,13 +22,19 @@ export const currentCredentials = () => current;
 const unauthorized = () => window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
 
 /** 서비스 워커가 쓰는 만큼만: 주소·토큰·고른 PC */
-const forWorker = (credentials: Credentials) => ({ url: credentials.url, token: credentials.token, ...(credentials.pc ? { pc: credentials.pc } : {}) });
+const forWorker = (credentials: Credentials) => ({ url: credentials.url, token: credentials.token, ...(credentials.pc ? { pc: credentials.pc } : {}), ...(chatPc ? { chatPc } : {}) });
 
 /** 서비스 워커에 지금 로그인 정보를 알린다(로그아웃이면 지운다). 워커는 정보를 기억에만 둔다. */
 function tellWorker() {
   const worker = navigator.serviceWorker?.controller;
   if (!worker) return;
   worker.postMessage(current ? { type: "relay-web-credentials", credentials: forWorker(current), build: pageBuild() } : { type: "relay-web-logout" });
+}
+
+function keepChatPc(id: string) {
+  if (chatPc === id) return;
+  chatPc = id;
+  tellWorker();
 }
 
 /** 감싼 fetch. 같은 출처 `/api/`만 원격으로 보내고 나머지는 그대로 둔다. */
@@ -39,9 +47,9 @@ function remoteFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   // 로그인 전에는 서버에 묻지 않고 바로 답한다. 화면 모듈(메모·계산기)은 불러올 때 첫 목록을 요청하고 실패하면 몇 초 뒤 다시 시도한다.
   if (!current) return Promise.resolve(errorResponse(401, "UNAUTHORIZED", "로그인이 필요합니다."));
   const method = init?.method ?? request?.method ?? "GET";
-  const options = { send: original, build: pageBuild(), onUnauthorized: unauthorized, signal: init?.signal ?? request?.signal ?? null,
+  const options = { send: original, build: pageBuild(), onUnauthorized: unauthorized, onChatPc: keepChatPc, signal: init?.signal ?? request?.signal ?? null,
     keepalive: init?.keepalive ?? false, ...(init?.cache ? { cache: init.cache } : {}) };
-  const credentials = current;
+  const credentials: Credentials = chatPc ? { ...current, chatPc } : current;
   if (request && init?.body === undefined && !["GET", "HEAD"].includes(method.toUpperCase())) {
     return request.clone().blob().then(async (blob) => forward(credentials, target, method, headers, headers.get("content-type")?.includes("json") ? await blob.text() : blob, options));
   }
@@ -69,6 +77,7 @@ if (browserMode) install();
 /** 로그인 정보를 쓰기 시작한다(null이면 그만 쓴다). 서비스 워커에도 알린다. */
 export function activateCredentials(credentials: Credentials | null) {
   current = credentials;
+  chatPc = undefined;
   install();
   tellWorker();
 }

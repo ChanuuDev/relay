@@ -39,6 +39,7 @@ import { setupPwa, syncTitlebarColor, useInstall } from "./lib/pwa";
 import { popoutApp, rememberBounds, type PopoutApp } from "./lib/popout";
 import { APPS } from "./lib/app-config";
 import { loadCredentials, saveCredentials } from "./lib/credentials";
+import { watchKeyboard } from "./lib/touch";
 import { BrowserLogin } from "./components/browser-login";
 
 const queryClient = new QueryClient();
@@ -59,6 +60,8 @@ function reloadFor(build: string, force = false) {
 setupPwa(() => useDesktop.getState().clampAll(window.innerWidth, window.innerHeight));
 // 저장한 글자 크기는 첫 렌더 전에 적용한다. 그 전에는 빈 바탕만 보이므로 테마처럼 선적용 스크립트가 필요 없다.
 applyFontSize(useUI.getState().fontSize, false);
+// 휴대폰 키보드가 뜨면 창을 그 위까지만 채운다.
+watchKeyboard();
 // 별도 창은 닫거나 옮긴 자리를 기억해 다음에 같은 자리(다른 모니터 포함)에 열린다.
 if (popoutApp) rememberBounds(popoutApp);
 

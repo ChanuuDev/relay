@@ -8,7 +8,7 @@ import { RelayError, storageError } from "../errors";
 type ThreadRow = {
   id: string; adapter_id: string; target_id: string; target_name: string; agent: string | null; title: string;
   state: ChatThreadState; preview: string; external_ref_json: string | null; error: string | null; message_count: number;
-  created_at: number; updated_at: number; last_message_at: number; effort: string | null;
+  created_at: number; updated_at: number; last_message_at: number; effort: string | null; model: string | null;
 };
 
 type MessageRow = {
@@ -25,6 +25,7 @@ const toThread = (row: ThreadRow): ChatThread => ({
   id: row.id, adapterId: row.adapter_id, targetId: row.target_id, targetName: row.target_name, agent: row.agent, title: row.title,
   state: row.state, preview: row.preview, externalRef: safeJson<Record<string, unknown> | null>(row.external_ref_json, null),
   error: row.error, messageCount: row.message_count, createdAt: row.created_at, updatedAt: row.updated_at, lastMessageAt: row.last_message_at,
+  ...(row.model ? { model: row.model } : {}),
   ...(row.effort ? { effort: row.effort as NativeBotEffort } : {}),
 });
 
@@ -34,12 +35,12 @@ const toMessage = (row: MessageRow): ChatMessage => ({
   error: row.error, createdAt: row.created_at, updatedAt: row.updated_at,
 });
 
-export type NewChatThread = { adapterId: string; targetId: string; targetName: string; agent?: string | null; title: string; effort?: NativeBotEffort | null };
+export type NewChatThread = { adapterId: string; targetId: string; targetName: string; agent?: string | null; title: string; model?: string | null; effort?: NativeBotEffort | null };
 export type NewChatMessage = {
   role: ChatRole; state: ChatMessageState; text: string;
   attachments?: ChatAttachment[]; activity?: ChatActivity | null; error?: string | null;
 };
-export type ChatThreadPatch = { title?: string; state?: ChatThreadState; externalRef?: Record<string, unknown> | null; error?: string | null; effort?: NativeBotEffort | null };
+export type ChatThreadPatch = { title?: string; state?: ChatThreadState; externalRef?: Record<string, unknown> | null; error?: string | null; model?: string | null; effort?: NativeBotEffort | null };
 export type ChatMessagePatch = { state?: ChatMessageState; text?: string; activity?: ChatActivity | null; error?: string | null };
 
 /** Relay Chat 저장소. 채팅과 그 안의 말을 이 PC의 SQLite에 둔다. 쓰기마다 저장 번호(revision)를 올려 화면이 바뀐 것만 다시 읽게 한다. */
@@ -105,8 +106,8 @@ export class ChatStore {
     return this.guard(() => this.db.transaction(() => {
       const at = this.now();
       const id = `cht_${crypto.randomUUID()}`;
-      this.db.query(`INSERT INTO chat_threads (id, adapter_id, target_id, target_name, agent, title, state, preview, message_count, created_at, updated_at, last_message_at, effort)
-        VALUES (?, ?, ?, ?, ?, ?, 'idle', '', 0, ?, ?, ?, ?)`).run(id, input.adapterId, input.targetId, input.targetName, input.agent ?? null, input.title, at, at, at, input.effort ?? null);
+      this.db.query(`INSERT INTO chat_threads (id, adapter_id, target_id, target_name, agent, title, state, preview, message_count, created_at, updated_at, last_message_at, model, effort)
+        VALUES (?, ?, ?, ?, ?, ?, 'idle', '', 0, ?, ?, ?, ?, ?)`).run(id, input.adapterId, input.targetId, input.targetName, input.agent ?? null, input.title, at, at, at, input.model ?? null, input.effort ?? null);
       this.bump();
       return this.need(id);
     }).immediate());
@@ -197,10 +198,11 @@ export class ChatStore {
         state: patch.state ?? current.state,
         ref: patch.externalRef === undefined ? current.external_ref_json : patch.externalRef ? JSON.stringify(patch.externalRef) : null,
         error: patch.error === undefined ? current.error : patch.error,
+        model: patch.model === undefined ? current.model : patch.model,
         effort: patch.effort === undefined ? current.effort : patch.effort,
       };
-      if (next.title === current.title && next.state === current.state && next.ref === current.external_ref_json && next.error === current.error && next.effort === current.effort) return toThread(current);
-      this.db.query("UPDATE chat_threads SET title = ?, state = ?, external_ref_json = ?, error = ?, effort = ?, updated_at = ? WHERE id = ?").run(next.title, next.state, next.ref, next.error, next.effort, this.now(), id);
+      if (next.title === current.title && next.state === current.state && next.ref === current.external_ref_json && next.error === current.error && next.model === current.model && next.effort === current.effort) return toThread(current);
+      this.db.query("UPDATE chat_threads SET title = ?, state = ?, external_ref_json = ?, error = ?, model = ?, effort = ?, updated_at = ? WHERE id = ?").run(next.title, next.state, next.ref, next.error, next.model, next.effort, this.now(), id);
       this.bump();
       return this.need(id);
     }).immediate());

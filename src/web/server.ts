@@ -463,11 +463,11 @@ export function startServer(config: Config) {
   const chat = new ChatService(new ChatStore(writeDb), botRegistry, path.join(config.dataDirectory, "chat-uploads"));
   let server;
   let botDispatcher: ReturnType<typeof startBotDispatcher> | undefined;
+  // 봇을 만들거나 고치면 채팅의 봇 목록이 곧바로 따라오게 하고, 원격 모드면 서버의 봇 목록(블루프린트 전달 대상)에도 바로 알린다.
+  const nativeBotApi: NativeBotApiContext = { ...nativeBots, changed: async () => { await botRegistry.refreshAdapter(nativeBots.adapter.id); botDispatcher?.report(); } };
   try {
     server = Bun.serve({ hostname: config.webHost, port: config.webPort,
-      fetch: handler(service, config, { notes, files: { launch: systemLauncher }, writer, calculator: new CalculatorStore(writeDb), planner: new PlannerStore(writeDb), index: { engine: () => engine, host }, blueprints: { store: blueprintStore, registry: botRegistry }, chat,
-        // 봇을 만들거나 고치면 채팅의 봇 목록이 곧바로 따라오게 하고, 원격 모드면 서버의 봇 목록(블루프린트 전달 대상)에도 바로 알린다.
-        nativeBots: { ...nativeBots, changed: async () => { await botRegistry.refreshAdapter(nativeBots.adapter.id); botDispatcher?.report(); } } }),
+      fetch: handler(service, config, { notes, files: { launch: systemLauncher }, writer, calculator: new CalculatorStore(writeDb), planner: new PlannerStore(writeDb), index: { engine: () => engine, host }, blueprints: { store: blueprintStore, registry: botRegistry }, chat, nativeBots: nativeBotApi }),
       maxRequestBodySize: config.mode === "remote" ? 256 * 1024 * 1024 : MAX_IMPORT_BYTES, development: false, reusePort: false });
   } catch (error) {
     db.close(); writeDb.close();
@@ -492,8 +492,8 @@ export function startServer(config: Config) {
   flush();
   const timer = setInterval(flush, 5 * 60_000);
   timer.unref();
-  // 원격 모드면 브라우저 모드 화면이 이 PC의 파일을 볼 수 있게 서버에 연결해 둔다(remote.shareFiles: false면 켜지 않는다).
-  const agent = startAgent(config);
+  // 원격 모드면 휴대폰이나 다른 PC의 브라우저 화면에서 이 PC의 파일과 채팅을 쓸 수 있게 서버에 연결해 둔다(remote.shareFiles·shareChat으로 끈다).
+  const agent = startAgent(config, { chat, nativeBots: nativeBotApi });
   // 원격 모드면 이 PC의 봇을 서버에 보고하고, 받기로 한 봇(acceptRemote)이면 전달 요청을 가져가 실행한다.
   botDispatcher = startBotDispatcher(config, botRegistry);
   // 로컬 모드이고 공휴일 인증키가 있으면 매일 서울 00:00에 공휴일을 받는다.

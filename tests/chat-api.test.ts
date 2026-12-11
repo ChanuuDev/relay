@@ -295,6 +295,34 @@ describe("채팅 API", () => {
     expect((await call("GET", `/api/v1/chats/${id}/effort`)).status).toBe(405);
   });
 
+  test("모델: 새 채팅에 정해 보내고, 바꾸면 다음 말부터 쓰며, 추론 강도와 따로 남는다", async () => {
+    const target = { adapterId: "fake", targetId: "fake:1" };
+    const created = await (await call("POST", "/api/v1/chats", { target, text: "안녕", model: "opus", effort: "high" })).json() as ChatDetailResponse;
+    const id = created.thread.id;
+    await service.settled();
+    expect(created.thread).toMatchObject({ model: "opus", effort: "high" });
+    expect(bot.sent[0]).toMatchObject({ model: "opus", effort: "high" });
+
+    const changed = await (await call("POST", `/api/v1/chats/${id}/model`, { model: "claude-sonnet-5-5[1m]" })).json() as ChatDetailResponse;
+    expect(changed.thread).toMatchObject({ model: "claude-sonnet-5-5[1m]", effort: "high" });
+    bot.updates.push({ state: "done", text: "네.", activity: quiet });
+    await sync(id);
+    await call("POST", `/api/v1/chats/${id}/messages`, { text: "이어서" });
+    await service.settled();
+    expect(bot.sent[1]).toMatchObject({ model: "claude-sonnet-5-5[1m]", effort: "high" });
+
+    const cleared = await (await call("POST", `/api/v1/chats/${id}/model`, { model: null })).json() as ChatDetailResponse;
+    expect(cleared.thread).not.toHaveProperty("model");
+    expect(cleared.thread.effort).toBe("high");
+    expect((await (await call("GET", "/api/v1/chats")).json() as ChatListResponse).items[0]).not.toHaveProperty("model");
+
+    // 모델 이름은 명령 인자로 가므로 정한 글자만 받는다.
+    for (const body of [{ model: "--dangerous" }, { model: "a b" }, { model: "x\"y" }, { model: 3 }, { model: "opus", effort: "low" }]) expect((await call("POST", `/api/v1/chats/${id}/model`, body)).status).toBe(400);
+    expect((await call("POST", "/api/v1/chats", { target, text: "안녕", model: "$(x)" })).status).toBe(400);
+    expect((await call("POST", "/api/v1/chats/cht_없음/model", { model: "opus" })).status).toBe(404);
+    expect((await call("GET", `/api/v1/chats/${id}/model`)).status).toBe(405);
+  });
+
   test("이름 바꾸기 · 봇 앱에서 열기 · 지우기", async () => {
     const created = await start();
     const id = created.thread.id;

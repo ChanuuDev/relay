@@ -2,8 +2,9 @@ import { create } from "zustand";
 import type {
   BotAdapterStatus, ChatAnswer, ChatAttachment, ChatBot, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatMessage, ChatThread, ChatUploadResponse, NativeBotEffort,
 } from "@relay/core";
+import { browserMode } from "./browser-mode";
 
-/* Relay Chat 화면 상태. 채팅은 봇이 있는 이 PC의 Relay가 맡는다(`/api/v1/chats*`).
+/* Relay Chat 화면 상태. 채팅은 봇이 있는 PC의 Relay가 맡는다(`/api/v1/chats*`). 브라우저 모드(휴대폰·다른 PC)에서는 원격 서버가 그 PC로 이어 준다.
    말을 보내면 서버가 곧바로 답하고 봇에게는 뒤에서 보내므로, 화면은 조회(sync=1)로 진행과 답을 본다. */
 
 export type { ChatAttachment, ChatBot, ChatMessage, ChatThread };
@@ -11,8 +12,10 @@ export type { ChatAttachment, ChatBot, ChatMessage, ChatThread };
 const API = "/api/v1/chats";
 const PREFS_KEY = "relay-chat-v1";
 
-/** ready: 쓸 수 있음 · loading: 처음 불러오는 중 · offline: 서버에 닿지 못함 · unavailable: 이 서버에는 채팅이 없음(브라우저 모드, 옛 서버) */
-export type ChatStatus = "loading" | "ready" | "offline" | "unavailable";
+/** ready: 쓸 수 있음 · loading: 처음 불러오는 중 · offline: 서버에 닿지 못함 · away: 봇이 있는 PC에 닿지 못함(브라우저 모드) · unavailable: 이 서버에는 채팅이 없음(옛 서버) */
+export type ChatStatus = "loading" | "ready" | "offline" | "away" | "unavailable";
+/** 채팅하고 있는 PC(브라우저 모드). */
+export type ChatPc = { id: string; name: string };
 /** 보고 있는 것. draft는 봇만 정하고 아직 만들지 않은 새 채팅이다. */
 export type ChatView = { kind: "none" } | { kind: "thread"; id: string } | { kind: "draft"; bot: ChatBot };
 
@@ -32,29 +35,54 @@ function writePrefs(state: Pick<ChatState, "expanded" | "view">) {
 }
 
 class ApiError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  constructor(message: string, readonly status: number, readonly code?: string) { super(message); }
 }
 
-async function request<T>(url: string, init: { body?: unknown; etag?: string | null; timeoutMs?: number } = {}): Promise<{ data: T | null; status: number }> {
+/** PC에 닿지 못했다는 답. 채팅이 없어진 것이 아니라 그 PC가 꺼졌거나 잠깐 답하지 못하는 것이다. */
+const AWAY = new Set(["PC_OFFLINE", "PC_TIMEOUT", "PC_BUSY", "PC_NO_CHAT"]);
+/** 다른 PC를 거치면 서버가 「PC가 답하지 않는다」고 알려 줄 때까지 더 기다린다. */
+const PATIENCE_MS = browserMode ? 25_000 : 15_000;
+
+/** 어느 PC가 답했는지(remote-api.ts가 붙인다). 이 PC의 Relay가 바로 답했으면 null. */
+function pcOf(response: Response): ChatPc | null {
+  const [id, name] = (response.headers.get("X-Relay-Pc") ?? "").split(" ");
+  try { return id ? { id: decodeURIComponent(id), name: decodeURIComponent(name ?? "") } : null; } catch { return null; }
+}
+
+async function request<T>(url: string, init: { body?: unknown; etag?: string | null; timeoutMs?: number } = {}): Promise<{ data: T | null; status: number; pc: ChatPc | null }> {
   let response: Response;
   try {
     response = await fetch(url, {
-      method: init.body === undefined ? "GET" : "POST", cache: "no-store", signal: AbortSignal.timeout(init.timeoutMs ?? 15_000),
+      method: init.body === undefined ? "GET" : "POST", cache: "no-store", signal: AbortSignal.timeout(Math.max(init.timeoutMs ?? 0, PATIENCE_MS)),
       headers: { ...(init.body === undefined ? {} : { "Content-Type": "application/json" }), ...(init.etag ? { "If-None-Match": init.etag } : {}) },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
     });
-  } catch { throw new ApiError("Relay 서버에 연결할 수 없습니다.", 0); }
-  if (response.status === 304) return { data: null, status: 304 };
+  } catch (error) {
+    if (browserMode && (error as Error | null)?.name === "TimeoutError") throw new ApiError("PC가 답하지 않습니다. PC가 잠들었거나 연결이 끊겼는지 확인하세요.", 504, "PC_TIMEOUT");
+    throw new ApiError("Relay 서버에 연결할 수 없습니다.", 0);
+  }
+  const pc = pcOf(response);
+  if (response.status === 304) return { data: null, status: 304, pc };
   let data: unknown = null;
   try { data = await response.json(); } catch { /* 본문 없는 오류 */ }
-  if (!response.ok) throw new ApiError((data as { error?: { message?: string } } | null)?.error?.message ?? `요청을 처리하지 못했습니다 (HTTP ${response.status}).`, response.status);
-  return { data: data as T, status: response.status };
+  if (!response.ok) {
+    const error = (data as { error?: { code?: string; message?: string } } | null)?.error;
+    throw new ApiError(error?.message ?? `요청을 처리하지 못했습니다 (HTTP ${response.status}).`, response.status, error?.code);
+  }
+  return { data: data as T, status: response.status, pc };
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "요청을 처리하지 못했습니다.");
 
+/** 이 채팅에서만 쓰는 모델과 추론 강도. null이면 봇 설정을 따른다. */
+export type ChatTune = { model: string | null; effort: NativeBotEffort | null };
+
 interface ChatState {
   status: ChatStatus;
+  /** 봇이 있는 PC에 닿지 못하는 까닭(away). */
+  away: string | null;
+  /** 채팅하고 있는 PC. 이 PC의 Relay를 바로 쓰고 있으면 null이다. */
+  pc: ChatPc | null;
   bots: ChatBot[];
   adapters: BotAdapterStatus[];
   botsLoaded: boolean;
@@ -74,8 +102,10 @@ interface ChatState {
   select(id: string): void;
   draft(bot: ChatBot): void;
   toggle(botId: string): void;
-  /** effort는 새 채팅을 시작할 때만 쓴다(이미 있는 채팅은 setEffort로 바꿔 둔다). */
-  send(text: string, attachments: ChatAttachment[], effort?: NativeBotEffort | null): Promise<boolean>;
+  /** tune(모델·추론 강도)은 새 채팅을 시작할 때만 쓴다(이미 있는 채팅은 setModel·setEffort로 바꿔 둔다). */
+  send(text: string, attachments: ChatAttachment[], tune?: ChatTune): Promise<boolean>;
+  /** 이 채팅의 모델. null이면 봇 설정을 따른다. 다음 말부터 적용된다. */
+  setModel(id: string, model: string | null): Promise<boolean>;
   /** 이 채팅의 추론 강도. null이면 봇 설정을 따른다. 다음 말부터 적용된다. */
   setEffort(id: string, effort: NativeBotEffort | null): Promise<boolean>;
   retry(id: string): Promise<void>;
@@ -87,7 +117,12 @@ interface ChatState {
   openInBot(id: string): Promise<void>;
   upload(file: File): Promise<ChatUploadResponse>;
   say(notice: string | null): void;
+  /** 다른 PC의 채팅을 처음부터 다시 읽는다. */
+  reset(): Promise<void>;
 }
+
+/** PC가 바뀌면 걷어 내는 것. 저장 번호가 우연히 같아도 앞 PC의 채팅과 섞이지 않는다. */
+const BLANK = { bots: [], adapters: [], botsLoaded: false, threads: [], listRevision: null, details: {} };
 
 const initial = readPrefs();
 
@@ -99,10 +134,13 @@ export const useChat = create<ChatState>((set, get) => {
       .sort((a, b) => b.lastMessageAt - a.lastMessageAt || (a.id < b.id ? 1 : -1));
     return { details: { ...state.details, [detail.thread.id]: detail }, threads };
   });
-  const fail = (error: unknown) => {
-    if (error instanceof ApiError && error.status === 0) set({ status: get().status === "unavailable" ? "unavailable" : "offline" });
-    set({ notice: messageOf(error) });
+  /** 닿지 못한 오류면 그 상태로 바꾼다. */
+  const lost = (error: unknown) => {
+    if (!(error instanceof ApiError)) return;
+    if (error.code && AWAY.has(error.code)) set({ status: "away", away: error.message });
+    else if (error.status === 0 || (!error.code && error.status >= 502)) set({ status: get().status === "unavailable" ? "unavailable" : "offline" });
   };
+  const fail = (error: unknown) => { lost(error); set({ notice: messageOf(error) }); };
   const act = async (id: string, action: string, body: unknown = {}): Promise<ChatDetailResponse | null> => {
     try {
       const { data } = await request<ChatDetailResponse>(`${API}/${encodeURIComponent(id)}/${action}`, { body });
@@ -112,7 +150,7 @@ export const useChat = create<ChatState>((set, get) => {
   };
 
   return {
-    status: "loading", bots: [], adapters: [], botsLoaded: false, threads: [], listRevision: null, details: {},
+    status: "loading", away: null, pc: null, ...BLANK,
     view: initial.thread ? { kind: "thread", id: initial.thread } : { kind: "none" },
     expanded: Object.fromEntries(initial.expanded.map((id) => [id, true])),
     posting: false, notice: null,
@@ -121,7 +159,12 @@ export const useChat = create<ChatState>((set, get) => {
       const state = get();
       const working = state.threads.some((thread) => thread.state === "working");
       try {
-        const { data } = await request<ChatListResponse>(`${API}${working ? "?sync=1" : ""}`, { etag: state.listRevision === null ? null : `"${state.listRevision}"` });
+        const { data, pc } = await request<ChatListResponse>(`${API}${working ? "?sync=1" : ""}`, { etag: state.listRevision === null ? null : `"${state.listRevision}"` });
+        if (pc && pc.id !== state.pc?.id) {
+          const moved = state.pc !== null;
+          set({ pc, ...(moved ? BLANK : {}) });
+          if (moved && !data) return await get().refresh();
+        }
         if (data) {
           set((current) => {
             // 고른 채팅이 사라졌으면(다른 창에서 지움) 빈 화면으로 돌아간다.
@@ -133,7 +176,7 @@ export const useChat = create<ChatState>((set, get) => {
         } else if (state.status !== "ready") set({ status: "ready" });
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) set({ status: "unavailable" });
-        else if (error instanceof ApiError && error.status === 0) set({ status: get().status === "unavailable" ? "unavailable" : "offline" });
+        else lost(error);
       }
     },
 
@@ -160,6 +203,7 @@ export const useChat = create<ChatState>((set, get) => {
           writePrefs({ expanded: state.expanded, view });
           return { details, view, threads: state.threads.filter((thread) => thread.id !== id) };
         });
+        else lost(error);
       }
     },
 
@@ -191,13 +235,13 @@ export const useChat = create<ChatState>((set, get) => {
       });
     },
 
-    async send(text, attachments, effort = null) {
+    async send(text, attachments, tune) {
       const { view, posting } = get();
       if (posting || view.kind === "none") return false;
       set({ posting: true, notice: null });
       try {
         const { data } = view.kind === "draft"
-          ? await request<ChatDetailResponse>(API, { body: { target: { adapterId: view.bot.adapterId, targetId: view.bot.id }, text, attachments, ...(effort ? { effort } : {}) } })
+          ? await request<ChatDetailResponse>(API, { body: { target: { adapterId: view.bot.adapterId, targetId: view.bot.id }, text, attachments, ...(tune?.model ? { model: tune.model } : {}), ...(tune?.effort ? { effort: tune.effort } : {}) } })
           : await request<ChatDetailResponse>(`${API}/${encodeURIComponent(view.id)}/messages`, { body: { text, attachments } });
         if (!data) return false;
         accept(data);
@@ -215,6 +259,7 @@ export const useChat = create<ChatState>((set, get) => {
     async retry(id) { await act(id, "retry"); },
     async stop(id) { await act(id, "stop"); },
     async answer(id, ask, answer) { return Boolean(await act(id, "answer", { ask, answer })); },
+    async setModel(id, model) { return Boolean(await act(id, "model", { model })); },
     async setEffort(id, effort) { return Boolean(await act(id, "effort", { effort })); },
     async rename(id, title) { return Boolean(await act(id, "rename", { title })); },
 
@@ -247,6 +292,11 @@ export const useChat = create<ChatState>((set, get) => {
     },
 
     say(notice) { set({ notice }); },
+
+    async reset() {
+      set({ ...BLANK, status: "loading", away: null, pc: null, notice: null });
+      await get().refresh();
+    },
   };
 });
 

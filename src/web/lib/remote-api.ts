@@ -1,11 +1,13 @@
+import { pcChatRequest } from "@relay/core";
 import { paths, REMOTE_PREFIX, remotePath } from "../../remote/paths";
 
 /* 브라우저 모드(원격 Relay를 브라우저로 직접 여는 화면)의 API 변환. 화면은 로컬 relay.exe가 내려줄 때와 같은 같은 출처 `/api/v1/*`를 부르고,
    이 모듈이 그 요청을 로그인한 원격 서버로 보낸다. relay.exe 원격 모드의 중계(src/remote/web.ts)와 같은 규칙을 따른다:
    파일 경로는 화면에서 `remote:/…`로 보이고 서버에는 `/…`로 가며, Windows 연동은 막는다. 페이지와 서비스 워커가 함께 쓰므로 DOM에 기대지 않는다. */
 
-/** 로그인한 원격 Relay. url은 출처(`https://host`)만 담는다. pc는 파일을 볼 PC(기기 id)로, 없으면 지금 연결된 PC 중 가장 최근 것을 쓴다. */
-export interface Credentials { url: string; token: string; user?: string; tokenName?: string; pc?: string }
+/** 로그인한 원격 Relay. url은 출처(`https://host`)만 담는다. pc는 파일과 채팅을 쓸 PC(기기 id)로, 없으면 지금 연결된 PC 가운데 고른다.
+ *  chatPc는 이 화면이 지금 채팅하고 있는 PC다(저장하지 않는다). PC가 여럿 켜져 있어도 도중에 다른 PC로 넘어가지 않게 한다. */
+export interface Credentials { url: string; token: string; user?: string; tokenName?: string; pc?: string; chatPc?: string }
 
 export interface ForwardOptions {
   /** 실제로 보내는 fetch. 페이지는 감싸기 전 원래 fetch, 서비스 워커는 자기 fetch를 준다. */
@@ -14,6 +16,8 @@ export interface ForwardOptions {
   build: string;
   /** 토큰이 거절됐을 때(401). 화면은 로그인으로 돌아간다. */
   onUnauthorized?: () => void;
+  /** 채팅할 PC를 정했을 때. 화면은 다음 요청도(서비스 워커의 그림 요청까지) 같은 PC로 보낸다. */
+  onChatPc?: (id: string) => void;
   signal?: AbortSignal | null;
   keepalive?: boolean;
   cache?: RequestCache;
@@ -51,9 +55,9 @@ async function health(credentials: Credentials, options: ForwardOptions): Promis
 }
 
 /** 연결된 PC. 원격 서버의 `/api/v1/pcs`가 그 사용자의 기기와 지금 연결돼 있는지 알려 준다(server/src/pcs). */
-export interface PcInfo { id: string; name: string; platform: string | null; lastSeenAt: string | null; online: boolean }
-/** 파일을 볼 PC를 잠깐 기억한다. 페이지와 서비스 워커가 각자 기억한다. 못 찾았을 때는 PC가 곧 붙을 수 있으므로 짧게만 기억한다. */
-const pcCache = new Map<string, { at: number; pc: PcInfo | null }>();
+export interface PcInfo { id: string; name: string; platform: string | null; lastSeenAt: string | null; online: boolean; /** 채팅을 나누는 PC인지 */ chat?: boolean }
+/** 고른 PC를 잠깐 기억한다. 페이지와 서비스 워커가 각자 기억한다. 못 찾았거나 꺼져 있으면 PC가 곧 붙을 수 있으므로 짧게만 기억한다. */
+const pcCache = new Map<string, { until: number; pc: PcInfo | null }>();
 const PC_CACHE_MS = 15_000;
 const PC_MISS_MS = 2_000;
 
@@ -72,15 +76,20 @@ export async function listPcs(credentials: Credentials, send: ForwardOptions["se
   return (data.items ?? []).slice().sort((a, b) => Number(b.online) - Number(a.online) || (b.lastSeenAt ?? "").localeCompare(a.lastSeenAt ?? ""));
 }
 
-/** 파일을 볼 PC: 로그인 정보에 고른 PC가 있으면 그것, 없으면 지금 연결된 PC 중 가장 최근 것. */
-async function choosePc(credentials: Credentials, options: ForwardOptions): Promise<PcInfo | null> {
-  const key = `${credentials.url}\n${credentials.token}\n${credentials.pc ?? ""}`;
+/** 파일이나 채팅을 쓸 PC: 로그인 정보에 고른 PC가 있으면 그것, 없으면 채팅하던 PC, 그것도 없으면 지금 연결된 PC 중 가장 최근 것.
+ *  고른 PC가 꺼져 있어도 그 PC로 보내 서버가 꺼져 있다고 알리게 한다. */
+async function choosePc(credentials: Credentials, options: ForwardOptions, need: "files" | "chat"): Promise<PcInfo | null> {
+  const key = [credentials.url, credentials.token, credentials.pc ?? "", credentials.chatPc ?? "", need].join("\n");
   const cached = pcCache.get(key);
-  if (cached && Date.now() - cached.at < (cached.pc ? PC_CACHE_MS : PC_MISS_MS)) return cached.pc;
+  if (cached && Date.now() < cached.until) return cached.pc;
   const items = await listPcs(credentials, options.send, options.signal);
-  const found = (credentials.pc ? items.find((item) => item.id === credentials.pc) : items.find((item) => item.online)) ?? null;
-  // 꺼진 PC는 짧게만 기억해, 켜지면 곧 보이게 한다. 고른 PC가 꺼져 있으면 그 PC로 보내 서버가 꺼져 있다고 알리게 한다.
-  pcCache.set(key, { at: Date.now(), pc: found?.online ? found : null });
+  const usable = (item: PcInfo) => item.online && (need === "files" || item.chat !== false);
+  const mine = items.find((item) => item.id === credentials.chatPc);
+  const found = (credentials.pc ? items.find((item) => item.id === credentials.pc)
+    : mine && usable(mine) ? mine : items.find(usable) ?? (need === "chat" ? mine : undefined) ?? items.find((item) => item.online)) ?? null;
+  const good = found !== null && usable(found);
+  pcCache.set(key, { until: Date.now() + (good ? PC_CACHE_MS : PC_MISS_MS), pc: found });
+  if (good && need === "chat") options.onChatPc?.(found.id);
   return found;
 }
 
@@ -128,7 +137,7 @@ async function places(credentials: Credentials, options: ForwardOptions): Promis
       return response.ok ? await response.json() as Record<string, unknown> & { drives?: Record<string, unknown>[] } : null;
     } catch { return null; }
   };
-  const pc = await choosePc(credentials, options).catch(() => null);
+  const pc = await choosePc(credentials, options, "files").catch(() => null);
   const [server, local] = await Promise.all([read(`${credentials.url}/api/v1/files/places`), pc?.online ? read(`${credentials.url}/api/v1/pcs/${encodeURIComponent(pc.id)}/files/places`) : null]);
   const headers = { "Cache-Control": "no-store" };
   const remoteDrive = server ? { path: `${REMOTE_PREFIX}/`, label: "원격 서버", type: "network", total: server.drives?.[0]?.total ?? null, free: server.drives?.[0]?.free ?? null } : null;
@@ -153,14 +162,29 @@ async function files(credentials: Credentials, target: URL, verb: string, header
     const payload = parsed === null ? body : JSON.stringify(paths(parsed, false));
     return relay(credentials, pathname, search, verb, headers, payload, options, { encode: true, ...(csp ? { csp } : {}) });
   }
-  const pc = await choosePc(credentials, options);
+  const pc = await choosePc(credentials, options, "files");
   if (!pc) return errorResponse(503, "PC_OFFLINE", "연결된 PC가 없습니다. 파일을 볼 PC에서 Relay를 원격 모드로 켜 두세요.");
   return relay(credentials, `/api/v1/pcs/${encodeURIComponent(pc.id)}${pathname.slice("/api/v1".length)}`, search, verb, headers, body, options, { encode: false, ...(csp ? { csp } : {}) });
 }
 
+const within = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
+
+/** 채팅과 Relay 봇: 봇이 있는 PC로 중계한다(파일과 같은 길). 넘기는 경로는 서버·PC와 같은 규칙(코어의 pcChatRequest)으로 먼저 거른다.
+ *  응답에 어느 PC가 답했는지 붙여, 화면이 PC 이름을 보이고 다른 PC로 바뀐 것을 알아채게 한다. */
+async function chats(credentials: Credentials, target: URL, verb: string, headers: Headers, body: BodyInit | null | undefined, options: ForwardOptions): Promise<Response> {
+  const { pathname } = target;
+  if (!pcChatRequest(verb, pathname)) return errorResponse(403, "FORBIDDEN", "봇을 만들고 설정하는 일과 봇 앱을 여는 일은 봇이 있는 PC의 Relay에서만 됩니다.");
+  const pc = await choosePc(credentials, options, "chat");
+  if (!pc) return errorResponse(503, "PC_OFFLINE", credentials.pc ? "고른 PC를 찾을 수 없습니다. 설정에서 다른 PC를 골라 주세요." : "연결된 PC가 없습니다. 봇이 있는 PC에서 Relay를 원격 모드로 켜 두세요.");
+  const response = await relay(credentials, `/api/v1/pcs/${encodeURIComponent(pc.id)}${pathname.slice("/api/v1".length)}`, new URLSearchParams(target.search), verb, headers, body, options,
+    { encode: false, ...(pathname.startsWith("/api/v1/chats/uploads/") ? { csp: IMAGE_CSP } : {}) });
+  response.headers.set("X-Relay-Pc", `${encodeURIComponent(pc.id)} ${encodeURIComponent(pc.name)}`);
+  return response;
+}
+
 /**
  * 화면의 API 요청 하나를 원격 서버로 보낸다. `body`는 POST면 JSON 문자열, PUT(파일 올리기)이면 Blob 같은 바이트다.
- * 파일 API가 아니면 첫 await 전에 보내므로, 페이지를 닫을 때 keepalive로 보내는 메모 저장도 끊기지 않는다.
+ * 파일·채팅 API가 아니면 첫 await 전에 보내므로, 페이지를 닫을 때 keepalive로 보내는 메모 저장도 끊기지 않는다.
  */
 export function forward(credentials: Credentials, target: URL, method: string, headers: Headers, body: BodyInit | null | undefined, options: ForwardOptions): Promise<Response> {
   const verb = method.toUpperCase();
@@ -170,6 +194,7 @@ export function forward(credentials: Credentials, target: URL, method: string, h
     return Promise.resolve(errorResponse(403, "FORBIDDEN", "브라우저에서는 기본 앱으로 열기·시스템 클립보드·PC와 서버 사이 옮기기를 쓸 수 없습니다."));
   }
   if (pathname === "/api/v1/files" || pathname.startsWith("/api/v1/files/")) return files(credentials, target, verb, headers, body, options);
+  if (within(pathname, "/api/v1/chats") || within(pathname, "/api/v1/bots/native")) return chats(credentials, target, verb, headers, body, options);
   // 원격 서버에 파일 올리기: 화면이 `remote:`를 뗀 경로로 이 주소를 부른다.
   const explicit = pathname === "/api/v1/remote/files" || pathname.startsWith("/api/v1/remote/files/");
   const route = explicit ? pathname.replace("/api/v1/remote/files", "/api/v1/files") : pathname;

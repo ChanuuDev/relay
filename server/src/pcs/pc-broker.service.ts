@@ -1,10 +1,10 @@
 import { Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import type { Readable } from "node:stream";
-import { RelayError } from "@relay/core";
+import { RelayError, type PcFeature } from "@relay/core";
 
 /*
- * PC 파일 중계. 브라우저는 집·회사 PC에 직접 닿을 수 없으므로, PC에서 도는 relay.exe(원격 모드의 `relay web`)가
+ * PC 중계(파일·채팅). 브라우저는 집·회사 PC에 직접 닿을 수 없으므로, PC에서 도는 relay.exe(원격 모드의 `relay web`)가
  * `GET /api/v1/agent/next`로 먼저 기다리고 있다가 서버가 건네는 요청을 받아 처리하고, 응답 바이트를 `POST /api/v1/agent/reply/:id`로 흘려보낸다.
  * 서버는 그 흐름을 기다리던 브라우저 응답에 그대로 잇는다(버퍼에 담지 않는다). 서버 한 대라 기억 속 대기열이면 된다.
  */
@@ -37,10 +37,17 @@ export class PcBroker {
   private readonly waiters = new Map<string, Set<Waiter>>();
   private readonly picked = new Map<string, Pending>();
   private readonly seen = new Map<string, number>();
+  /** PC가 기다리면서 나눈다고 알린 것. */
+  private readonly features = new Map<string, readonly PcFeature[]>();
 
   /** 그 사용자의 PC가 지금 기다리고 있거나 방금까지 기다렸다. */
   online(deviceId: string, now = Date.now()) {
     return (this.waiters.get(deviceId)?.size ?? 0) > 0 || now - (this.seen.get(deviceId) ?? 0) < ONLINE_MS;
+  }
+
+  /** 그 PC가 지금 채팅을 나누고 있다. 옛 Relay나 나누기를 끈 PC는 아니다. */
+  sharesChat(deviceId: string, now = Date.now()) {
+    return this.online(deviceId, now) && (this.features.get(deviceId)?.includes("chat") ?? false);
   }
 
   /** 브라우저 쪽: 요청을 PC에 맡기고, PC가 응답을 보내기 시작하면 deliver가 불린다. 돌려준 약속은 다 이은 뒤 끝난다. */
@@ -69,8 +76,9 @@ export class PcBroker {
   }
 
   /** PC 쪽: 맡길 요청을 기다린다. waitMs 안에 없으면 null. signal이 끊기면(PC가 연결을 닫음) 그만 기다린다. */
-  next(userId: string, deviceId: string, waitMs: number, signal: AbortSignal): Promise<PcJob | null> {
+  next(userId: string, deviceId: string, waitMs: number, signal: AbortSignal, features: readonly PcFeature[] = ["files"]): Promise<PcJob | null> {
     this.seen.set(deviceId, Date.now());
+    this.features.set(deviceId, features);
     const queue = this.queues.get(deviceId);
     const index = queue?.findIndex((item) => item.userId === userId) ?? -1;
     if (queue && index >= 0) {

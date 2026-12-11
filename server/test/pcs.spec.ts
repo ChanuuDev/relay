@@ -15,7 +15,10 @@ describe("PC 파일 중계", () => {
   });
   afterEach(async () => { await t.close(); });
 
-  const poll = (wait = 5) => start(t.get(`/api/v1/agent/next?wait=${wait}`).set("X-Relay-Device", device));
+  const poll = (wait = 5, features?: string) => {
+    const request = t.get(`/api/v1/agent/next?wait=${wait}`).set("X-Relay-Device", device);
+    return start(features === undefined ? request : request.set("X-Relay-Features", features));
+  };
   const online = async () => {
     for (let index = 0; index < 50; index += 1) {
       const items = (await t.get("/api/v1/pcs").expect(200)).body.items as { id: string; online: boolean }[];
@@ -56,6 +59,55 @@ describe("PC 파일 중계", () => {
     const response = await saving;
     expect(response.status).toBe(409);
     expect(response.body.error.code).toBe("CONFLICT");
+  });
+
+  test("채팅을 나누는 PC에는 채팅 요청을 건네고, 바뀌지 않았다는 답(304)도 그대로 돌려준다", async () => {
+    const reading = poll(5, "files, chat");
+    await online();
+    expect((await t.get("/api/v1/pcs").expect(200)).body.items[0]).toMatchObject({ id: device, online: true, chat: true });
+    const list = start(t.get(`/api/v1/pcs/${device}/chats?sync=1`).set("If-None-Match", '"12"'));
+    const job = (await reading).body.job as { id: string };
+    expect(job).toMatchObject({ method: "GET", path: "/api/v1/chats", query: "sync=1", headers: { "if-none-match": '"12"' }, body: null });
+    await reply(job.id, 304, { etag: '"12"' }, "").expect(204);
+    const unchanged = await list;
+    expect(unchanged.status).toBe(304);
+    expect(unchanged.headers.etag).toBe('"12"');
+
+    const waiting = poll(5, "files,chat");
+    const sending = start(t.post(`/api/v1/pcs/${device}/chats/cht_1-a/messages`, { text: "안녕", attachments: [] }));
+    const said = (await waiting).body.job as { id: string; body: string };
+    expect(said).toMatchObject({ method: "POST", path: "/api/v1/chats/cht_1-a/messages", query: "" });
+    expect(JSON.parse(said.body)).toEqual({ text: "안녕", attachments: [] });
+    await reply(said.id, 201, { "content-type": "application/json" }, JSON.stringify({ schemaVersion: 1, revision: 13 })).expect(204);
+    expect(await sending).toMatchObject({ status: 201, body: { revision: 13 } });
+
+    const usage = poll(5, "files,chat");
+    const asking = start(t.get(`/api/v1/pcs/${device}/bots/native/usage?engine=claude`));
+    const asked = (await usage).body.job as { id: string };
+    expect(asked).toMatchObject({ method: "GET", path: "/api/v1/bots/native/usage", query: "engine=claude" });
+    await reply(asked.id, 200, { "content-type": "application/json" }, "{}").expect(204);
+    expect((await asking).status).toBe(200);
+  });
+
+  test("봇 설정을 바꾸거나 PC 화면을 여는 요청은 건네지 않고, 채팅을 나누지 않는 PC는 바로 알린다", async () => {
+    const waiting = poll(2, "files,chat");
+    await online();
+    for (const [method, path] of [["post", "bots/native"], ["post", "bots/native/bot_0123456789ab"], ["get", "bots/native/bot_0123456789ab"], ["post", "bots/native/usage"], ["post", "chats/cht_1/open"],
+      ["get", "chats/cht_1/..%2f..%2fnotes"], ["get", "chats/a/b/c"], ["get", "notes"], ["get", "chats/uploads/short!"]] as const) {
+      const response = await (method === "get" ? t.get(`/api/v1/pcs/${device}/${path}`) : t.post(`/api/v1/pcs/${device}/${path}`, {}));
+      expect([path, response.status]).toEqual([path, 404]);
+    }
+    expect((await t.get("/api/v1/pcs/dev_unknown/chats")).status).toBe(404);
+    expect((await t.raw.get(`/api/v1/pcs/${device}/chats`)).status).toBe(401);
+    expect((await waiting).status).toBe(204);
+
+    // 옛 Relay는 무엇을 나누는지 알리지 않는다. 파일은 되고 채팅은 바로 거절한다.
+    const old = poll(2);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect((await t.get("/api/v1/pcs").expect(200)).body.items[0]).toMatchObject({ online: true, chat: false });
+    const refused = await t.get(`/api/v1/pcs/${device}/chats`);
+    expect([refused.status, refused.body.error.code]).toEqual([503, "PC_NO_CHAT"]);
+    expect((await old).status).toBe(204);
   });
 
   test("기다리는 PC가 없으면 바로 알리고, 모르는 기기·기기 없는 대기·밖의 경로는 막는다", async () => {

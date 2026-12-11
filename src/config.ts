@@ -14,8 +14,8 @@ export interface NativeBotConfig { enabled?: boolean; acceptRemote?: boolean; cl
 /** 에이전트 CLI마다 실행 파일의 경로를 적는 자리. 비우면 PATH와 기본 설치 자리에서 찾는다. */
 const NATIVE_CLI_KEYS = ["claudeCli", "codexCli", "antigravityCli", "grokCli"] as const;
 export interface BotsConfig { orca?: OrcaBotConfig; native?: NativeBotConfig }
-/** shareFiles: 브라우저 모드 화면에서 이 PC의 파일을 보게 할지(기본 켜짐, false면 끔). src/remote/agent.ts */
-export interface RemoteConfig { url: string; token: string; deviceId?: string | null; deviceName?: string; shareFiles?: boolean }
+/** shareFiles: 브라우저 모드 화면에서 이 PC의 파일을 보게 할지(기본 켜짐, false면 끔). shareChat: 이 PC의 봇과 채팅하게 할지(기본은 shareFiles와 같음). src/remote/agent.ts */
+export interface RemoteConfig { url: string; token: string; deviceId?: string | null; deviceName?: string; shareFiles?: boolean; shareChat?: boolean }
 /** holidayApiKey: 공휴일 공공 API(한국천문연구원 특일 정보) 인증키. 로컬 모드에서 매일 00시에 공휴일을 받는다(src/planner/holidays.ts).
  *  holidayApiUrl은 시험용으로 RELAY_HOLIDAY_API_URL에서만 읽는다. */
 export interface Config { dataDirectory: string; databasePath: string; webHost: "127.0.0.1"; webPort: number; retentionDays: number; mode?: "local" | "remote"; remote?: RemoteConfig;
@@ -64,8 +64,8 @@ export function loadConfig(dataDir?: string, port?: string): Config {
   if (raw.mode === "remote") {
     const value = raw.remote as Partial<RemoteConfig> | undefined;
     if (!value || typeof value.token !== "string" || !value.token.trim() || /[\r\n]/.test(value.token) ||
-      (value.deviceId != null && typeof value.deviceId !== "string") || (value.shareFiles !== undefined && typeof value.shareFiles !== "boolean")) throw new RelayError("INVALID_CONFIG", "원격 서버 토큰·기기 설정을 확인하세요.");
-    remote = { url: remoteUrl(value.url), token: value.token.trim(), deviceId: value.deviceId, deviceName: value.deviceName, ...(value.shareFiles === false ? { shareFiles: false } : {}) };
+      (value.deviceId != null && typeof value.deviceId !== "string") || (value.shareFiles !== undefined && typeof value.shareFiles !== "boolean") || (value.shareChat !== undefined && typeof value.shareChat !== "boolean")) throw new RelayError("INVALID_CONFIG", "원격 서버 토큰·기기 설정을 확인하세요.");
+    remote = { url: remoteUrl(value.url), token: value.token.trim(), deviceId: value.deviceId, deviceName: value.deviceName, ...(value.shareFiles === false ? { shareFiles: false } : {}), ...(value.shareChat !== undefined ? { shareChat: value.shareChat } : {}) };
   }
   const holidayKey = raw.holidayApiKey ?? process.env.RELAY_HOLIDAY_API_KEY;
   if (holidayKey !== undefined && (typeof holidayKey !== "string" || /\s/.test(holidayKey.trim()) || holidayKey.length > 500)) {

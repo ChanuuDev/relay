@@ -1,6 +1,6 @@
 import { invalid } from "./errors.js";
 import type { BotAdapterStatus, BotStatus } from "./blueprint.js";
-import { parseNativeBotEffort, type NativeBotEffort } from "./native-bot.js";
+import { parseNativeBotEffort, parseNativeBotModel, type NativeBotEffort } from "./native-bot.js";
 
 /** Relay Chat: 봇 하나와 채팅하듯 말을 주고받는다. 기록은 봇이 있는 PC의 Relay 저장소에 둔다. */
 
@@ -115,6 +115,8 @@ export type ChatThread = {
   createdAt: number;
   updatedAt: number;
   lastMessageAt: number;
+  /** 이 채팅에서만 쓰는 모델. 없으면 봇 설정을 따른다(Relay 봇만 쓴다). */
+  model?: string;
   /** 이 채팅에서만 쓰는 추론 강도. 없으면 봇 설정을 따른다(Relay 봇만 쓴다). */
   effort?: NativeBotEffort;
   /** 봇이 화면에서 허락받기를 기다리고 있다. */
@@ -250,19 +252,28 @@ export function parseChatSend(value: unknown): ChatSendInput {
   return parseBody(value);
 }
 
-export type ChatStartInput = ChatSendInput & { target: { adapterId: string; targetId: string }; effort?: NativeBotEffort };
+export type ChatStartInput = ChatSendInput & { target: { adapterId: string; targetId: string }; model?: string; effort?: NativeBotEffort };
 
 export function parseChatStart(value: unknown): ChatStartInput {
   if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
-  only(value, ["target", "text", "attachments", "effort"], "요청");
+  only(value, ["target", "text", "attachments", "model", "effort"], "요청");
   if (!isRecord(value.target)) invalid("target: 채팅할 봇을 정해야 합니다.");
   only(value.target, ["adapterId", "targetId"], "target");
+  const model = parseNativeBotModel(value.model);
   const effort = parseNativeBotEffort(value.effort);
   return {
     target: { adapterId: line(value.target.adapterId, "target.adapterId", 64), targetId: line(value.target.targetId, "target.targetId", 200) },
     ...parseBody(value),
+    ...(model ? { model } : {}),
     ...(effort ? { effort } : {}),
   };
+}
+
+/** 채팅의 모델 바꾸기. null이면 다시 봇 설정을 따른다. */
+export function parseChatModel(value: unknown): { model: string | null } {
+  if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
+  only(value, ["model"], "요청");
+  return { model: parseNativeBotModel(value.model) };
 }
 
 /** 채팅의 추론 강도 바꾸기. null이면 다시 봇 설정을 따른다. */

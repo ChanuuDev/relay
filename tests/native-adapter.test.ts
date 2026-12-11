@@ -196,6 +196,34 @@ describe("Relay 봇 어댑터", () => {
     expect(store.bot(bot.id)!.effort).toBe("medium");
   }, 40_000);
 
+  test("채팅에서 고른 모델로 답하고, 봇에 정해 둔 추론 강도는 그 모델에 쓰지 않는다", async () => {
+    bot = store.update(bot.id, { model: "opus", effort: "max" })!;
+    const argsOf = (id: string) => specOf(id).attempts[0]!.args;
+    const after = (args: readonly string[], flag: string) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
+    const id = (await start("첫 말")).thread.id;
+    await rested(id);
+    expect([after(argsOf(id), "--model"), after(argsOf(id), "--effort")]).toEqual(["opus", "max"]);
+
+    const say = async (text: string) => { await chat.send(id, { text, attachments: [] }); await chat.settled(); await rested(id); };
+    const session = runOf(id).sessionId;
+    chat.model(id, "haiku");
+    await say("둘째 말");
+    expect([after(argsOf(id), "--model"), after(argsOf(id), "--effort")]).toEqual(["haiku", undefined]);
+    expect(chats.messages(id).at(-1)!.activity!.stats!.model).toBe("haiku");
+    // 모델을 바꿔도 같은 대화를 잇는다.
+    expect(runOf(id).sessionId).toBe(session);
+
+    // 봇과 같은 모델을 고르면 봇의 추론 강도를 그대로 쓰고, 채팅에서 고른 강도는 어느 모델에서나 앞선다.
+    chat.model(id, "opus");
+    await say("셋째 말");
+    expect([after(argsOf(id), "--model"), after(argsOf(id), "--effort")]).toEqual(["opus", "max"]);
+    chat.model(id, "sonnet");
+    chat.effort(id, "low");
+    await say("넷째 말");
+    expect([after(argsOf(id), "--model"), after(argsOf(id), "--effort")]).toEqual(["sonnet", "low"]);
+    expect(store.bot(bot.id)).toMatchObject({ model: "opus", effort: "max" });
+  }, 60_000);
+
   test("세션을 찾지 못하면 새 세션으로 답하고, 채팅은 그 뒤로 새 세션을 잇는다", async () => {
     const id = (await start("첫 말")).thread.id;
     await rested(id);

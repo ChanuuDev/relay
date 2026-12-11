@@ -12,7 +12,7 @@ import { HOOK_SUMMARY } from "../src/session/session.service";
 import { PlannerStore } from "../src/planner/planner.store";
 import { cleanup, fixture, input, temporary } from "./helpers";
 import v8Schema from "../src/db/migrations/008_init.sql" with { type: "text" };
-import latestSchema from "../src/db/migrations/019_init.sql" with { type: "text" };
+import latestSchema from "../src/db/migrations/020_init.sql" with { type: "text" };
 
 const task = (id: string, extra: Partial<Task> = {}): Task => ({ id, title: id, project: "", memo: "", provider: null, status: "todo", board: false, position: null, notes: [],
   design: null, blueprint: null, log: [], createdAt: 1, updatedAt: 1, completedAt: null, ...extra });

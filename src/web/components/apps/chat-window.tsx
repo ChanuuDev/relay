@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { create } from "zustand";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Bot, Check, ChevronDown, CircleStop, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Sparkles, Square, SquareArrowOutUpRight, SquarePen, SquareTerminal, Trash2, Upload, Wrench, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Bot, Check, ChevronDown, CircleStop, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, MonitorOff, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Sparkles, Square, SquareArrowOutUpRight, SquarePen, SquareTerminal, Trash2, Upload, Wrench, type LucideIcon } from "lucide-react";
 import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, relativeTime, type ChatAnswer, type ChatAsk, type ChatContext, type ChatStep, type ChatStepState } from "@relay/core";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
@@ -12,19 +12,22 @@ import { useDesktop } from "../../lib/desktop-store";
 import { providerIcon } from "../../lib/planner";
 import { popoutApp } from "../../lib/popout";
 import { popOut } from "../../lib/popout-open";
+import { browserMode } from "../../lib/browser-mode";
+import { touchScreen } from "../../lib/touch";
 import { openLocalFile } from "../../lib/chat-open";
 import { localPathOfUrl, resolveLocalPaths } from "../../lib/chat-markdown";
 import { pictureName, useLightbox } from "../../lib/chat-lightbox";
 import { markdownExtensions } from "./markdown";
 import { AttachMenu, AttachmentChips, attachmentKey, uploadAttachments, uploadFilesOf } from "./chat-attach";
-import { agentProvider, groupThreads, useChat, type ChatAttachment, type ChatBot, type ChatGroup, type ChatMessage, type ChatThread } from "../../lib/chat";
-import { costText, durationText, errorText, NATIVE_ADAPTER, nativeBotId, useNativeBots, type NativeBotEffort, type NativeBotView } from "../../lib/native-bots";
+import { agentProvider, groupThreads, useChat, type ChatAttachment, type ChatBot, type ChatGroup, type ChatMessage, type ChatThread, type ChatTune } from "../../lib/chat";
+import { canConfigureBots, costText, durationText, effortsOf, errorText, NATIVE_ADAPTER, nativeBotId, useNativeBots, type NativeBotView } from "../../lib/native-bots";
 import { BotSettingsDialog, type BotSettingsTarget } from "./chat-bot-settings";
 import { ChatLightbox } from "./chat-lightbox";
-import { ContextRing, EffortSelect, UsageMeter } from "./chat-meters";
+import { ContextRing, EffortSelect, ModelSelect, UsageMeter } from "./chat-meters";
 
-const LIST_POLL_MS = 3_000;
-const WORKING_POLL_MS = 1_200;
+// 원격 서버와 PC를 거치는 화면(브라우저 모드)은 조금 천천히 묻는다.
+const LIST_POLL_MS = browserMode ? 4_000 : 3_000;
+const WORKING_POLL_MS = browserMode ? 1_800 : 1_200;
 const BOTS_POLL_MS = 20_000;
 
 /** 창이 열려 있는 동안 목록·봇·보고 있는 채팅을 주기적으로 맞춘다. 답을 기다리는 채팅이 있으면 더 자주 묻는다. */
@@ -36,6 +39,8 @@ function useChatPolling() {
     let listAt = 0;
     let botsAt = 0;
     let detailAt = 0;
+    let lost = false;
+    let pc: string | undefined;
     const tick = async () => {
       if (stopped || busy || document.hidden) return;
       busy = true;
@@ -44,13 +49,18 @@ function useChatPolling() {
         const state = useChat.getState();
         const jobs: Array<Promise<void>> = [];
         const waiting = state.threads.some((thread) => thread.state === "working");
-        if (now - listAt >= (state.status === "unavailable" ? 15_000 : waiting ? WORKING_POLL_MS : LIST_POLL_MS)) { listAt = now; jobs.push(state.refresh()); }
-        if (state.status !== "unavailable" && !askingBots && now - botsAt >= BOTS_POLL_MS) {
+        const apart = state.status === "unavailable" || state.status === "away";
+        // 다시 이어졌거나 다른 PC로 바뀌었으면 봇 목록을 기다리지 않고 바로 새로 읽는다.
+        if (state.status === "ready" && (lost || (pc !== undefined && state.pc?.id !== pc))) botsAt = 0;
+        lost = state.status !== "ready" && state.status !== "loading";
+        pc = state.pc?.id ?? pc;
+        if (now - listAt >= (state.status === "unavailable" ? 15_000 : waiting && !apart ? WORKING_POLL_MS : LIST_POLL_MS)) { listAt = now; jobs.push(state.refresh()); }
+        if (!apart && !askingBots && now - botsAt >= BOTS_POLL_MS) {
           // 봇 목록은 다른 앱(Orca)까지 물어보느라 수십 초 걸리기도 한다. 그동안에도 답과 허락 물음은 제때 보이게 기다리지 않는다.
           botsAt = now; askingBots = true;
           void Promise.all([state.refreshBots(), useNativeBots.getState().refresh()]).finally(() => { askingBots = false; });
         }
-        if (state.view.kind === "thread" && state.status !== "unavailable") {
+        if (state.view.kind === "thread" && !apart) {
           const id = state.view.id;
           const detail = state.details[id];
           const listed = state.threads.find((thread) => thread.id === id);
@@ -126,6 +136,7 @@ export function ChatWindow() {
 function ChatApp() {
   useChatPolling();
   const status = useChat((state) => state.status);
+  const loaded = useChat((state) => state.listRevision !== null || state.threads.length > 0);
   const view = useChat((state) => state.view);
   const settings = useBotDialog((state) => state.target);
   // 좁은 창에서는 목록과 대화 가운데 하나만 보인다.
@@ -135,8 +146,10 @@ function ChatApp() {
   if (status === "unavailable") return <div className="chat-empty chat-unavailable">
     <span className="chat-empty-icon"><MessagesSquare aria-hidden="true" /></span>
     <strong>이 화면에서는 채팅을 쓸 수 없습니다</strong>
-    <span>채팅은 봇이 있는 PC의 Relay가 맡습니다. 그 PC에서 Relay 앱이나 <code>relay web</code>으로 연 화면에서 써 주세요.</span>
+    <span>{browserMode ? "원격 Relay 서버가 채팅을 이어 주지 못하는 옛 버전입니다. 서버를 새 버전으로 올려 주세요."
+      : <>채팅은 봇이 있는 PC의 Relay가 맡습니다. 그 PC에서 Relay 앱이나 <code>relay web</code>으로 연 화면에서 써 주세요.</>}</span>
   </div>;
+  if (status === "away" && !loaded) return <ChatAway />;
 
   return <>
     <SplitView name="chat" label="봇 목록" className="chat-layout" data-pane={pane} defaultWidth={272} minWidth={220} maxWidth={420} minMain={360}
@@ -148,6 +161,27 @@ function ChatApp() {
   </>;
 }
 
+/** 봇이 있는 PC에 닿지 않는다(브라우저 모드). 몇 초마다 다시 물어, PC가 켜지면 저절로 이어진다. */
+function ChatAway() {
+  const reason = useChat((state) => state.away);
+  return <div className="chat-empty chat-unavailable" role="status">
+    <span className="chat-empty-icon"><MonitorOff aria-hidden="true" /></span>
+    <strong>봇이 있는 PC를 기다리고 있습니다</strong>
+    <span>{reason}</span>
+    <span>PC의 Relay와 이어지면 이 화면이 저절로 바뀝니다.</span>
+    {!popoutApp && <Button type="button" variant="outline" size="sm" onClick={() => useDesktop.getState().open("settings")}>PC 고르기</Button>}
+  </div>;
+}
+
+/** 대화하던 PC와 끊겼다는 띠. 글은 그대로 쓸 수 있고, 다시 이어지면 사라진다. */
+function ChatAwayBar() {
+  const status = useChat((state) => state.status);
+  const name = useChat((state) => state.pc?.name);
+  const notice = useChat((state) => state.notice);
+  if (status !== "away" || notice) return null;
+  return <div className="chat-notice chat-away" role="status"><RefreshCw aria-hidden="true" /><span>{name ? `「${name}」` : "PC"}와 다시 연결하는 중입니다. 이어지면 보낼 수 있습니다.</span></div>;
+}
+
 function ChatSidebar() {
   const bots = useChat((state) => state.bots);
   const adapters = useChat((state) => state.adapters);
@@ -156,8 +190,9 @@ function ChatSidebar() {
   const expanded = useChat((state) => state.expanded);
   const view = useChat((state) => state.view);
   const status = useChat((state) => state.status);
+  const pc = useChat((state) => state.pc);
   const [refreshing, setRefreshing] = useState(false);
-  const canMake = useNativeBots((state) => state.available === true);
+  const canMake = useNativeBots((state) => canConfigureBots && state.available === true);
   const owned = useNativeBots((state) => state.items);
   const engines = useNativeBots((state) => state.engines);
   // 에이전트 CLI를 쓸 수 없으면 서버가 Relay 봇을 채팅 목록에서 빼고, 다른 앱의 봇을 찾는 동안에는 목록이 늦게 온다.
@@ -175,6 +210,7 @@ function ChatSidebar() {
   const idle = (engines ?? []).find((item) => !item.ok && owned.some((bot) => bot.engine === item.engine && bot.enabled));
   if (idle) broken.unshift(idle.reason ?? `${NATIVE_BOT_ENGINE_OBJECTS[idle.engine]} 쓸 수 없습니다.`);
   const make = () => useBotDialog.getState().open({ mode: "create" });
+  const troubled = status === "offline" || status === "away" || broken.length > 0;
 
   async function refresh() {
     setRefreshing(true);
@@ -198,14 +234,14 @@ function ChatSidebar() {
       {botsLoaded && status !== "loading" && (canMake ? <>
         <span>Relay 봇을 만들면 다른 앱 없이 바로 채팅할 수 있습니다. Orca의 봇과 Webhook 봇도 여기에 나옵니다.</span>
         <Button type="button" size="xs" onClick={make}><Plus aria-hidden="true" />봇 만들기</Button>
-      </> : <>
+      </> : browserMode ? <span>{pc ? `「${pc.name}」의` : "PC의"} Relay에서 봇을 만들면 여기에 나옵니다.</span> : <>
         <span>Orca에서 봇을 만들거나, 블루프린트의 봇 목록에서 Webhook 봇을 등록하면 여기에 나옵니다.</span>
         <Button type="button" variant="outline" size="xs" onClick={() => useDesktop.getState().open("blueprint")}>블루프린트 열기</Button>
       </>)}
     </div>}
     <div className="notes-footer chat-footer">
-      <span title={broken[0]}>{status === "offline" ? "서버 연결 대기" : broken.length ? broken[0] : `봇 ${listed.length}개 · 채팅 ${threads.length}개`}</span>
-      <span className="chat-footer-dot" data-state={status === "offline" || broken.length ? "warn" : "ok"} aria-hidden="true" />
+      <span title={broken[0]}>{status === "offline" ? "서버 연결 대기" : status === "away" ? "PC 연결 대기" : broken.length ? broken[0] : `${pc ? `${pc.name} · ` : ""}봇 ${listed.length}개 · 채팅 ${threads.length}개`}</span>
+      <span className="chat-footer-dot" data-state={troubled ? "warn" : "ok"} aria-hidden="true" />
     </div>
   </aside>;
 }
@@ -230,7 +266,7 @@ function BotGroup({ group, open, activeThread, drafting }: { group: ChatGroup; o
         {relayBot && bot.status === "offline" && <span className="chat-bot-tag" data-tone="warn">쓸 수 없음</span>}
         <ChevronDown className="chat-bot-chevron" aria-hidden="true" />
       </button>
-      {relayBot && <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${bot.name} 설정`} title="봇 설정: 권한·폴더·성격·기억·예약" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
+      {relayBot && canConfigureBots && <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${bot.name} 설정`} title="봇 설정: 권한·폴더·성격·기억·예약" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
       {!missing && <button type="button" className="chat-new" aria-label={`${bot.name}와 새 채팅`} title="새 채팅" onClick={() => useChat.getState().draft(bot)}>
         <SquarePen aria-hidden="true" /><span>새 채팅</span>
       </button>}
@@ -286,16 +322,17 @@ function ChatMain({ onBack }: { onBack: () => void }) {
 
   return <section className="chat-main" aria-label="대화" data-dropping={dropping || undefined} {...dropHandlers}>
     <ChatHead key={`head:${key}`} thread={thread} bot={bot} draft={view.kind === "draft"} onBack={onBack} />
-    <ChatScroll key={`scroll:${key}`} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={view.kind === "draft"} threadId={thread?.id} relayBotId={relayBotId} />
+    <ChatScroll key={`scroll:${key}`} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={view.kind === "draft"} threadId={thread?.id} relayBotId={canConfigureBots ? relayBotId : null} />
     <ChatNotice />
+    <ChatAwayBar />
     <ChatComposer key={`composer:${key}`} draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages[messages.length - 1]?.activity?.open)} threadId={thread?.id} relayBotId={relayBotId}
-      agent={bot.agent} effort={thread?.effort ?? null} context={messages.findLast((message) => message.activity?.context)?.activity?.context} />
+      agent={bot.agent} model={thread?.model ?? null} effort={thread?.effort ?? null} context={messages.findLast((message) => message.activity?.context)?.activity?.context} />
     {dropping && <div className="chat-drop" aria-hidden="true"><span><Upload />놓으면 이 말에 붙입니다</span></div>}
   </section>;
 }
 
 function ChatHead({ thread, bot, draft, onBack }: { thread?: ChatThread; bot: Pick<ChatBot, "name" | "agent" | "adapterId" | "id">; draft: boolean; onBack: () => void }) {
-  const known = useNativeBots((state) => (bot.adapterId === NATIVE_ADAPTER ? state.items.some((item) => item.id === nativeBotId(bot.id)) : false));
+  const known = useNativeBots((state) => (canConfigureBots && bot.adapterId === NATIVE_ADAPTER ? state.items.some((item) => item.id === nativeBotId(bot.id)) : false));
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(thread?.title ?? "");
   const [confirming, setConfirming] = useState(false);
@@ -321,7 +358,7 @@ function ChatHead({ thread, bot, draft, onBack }: { thread?: ChatThread; bot: Pi
     {(thread || known) && <div className="chat-head-actions">
       {known && <button type="button" className="chat-icon-button" aria-label="봇 설정" title="봇 설정: 권한·폴더·성격·기억·예약" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
       {thread && <>
-      {thread.adapterId === "orca" && Boolean(thread.externalRef?.chatId) && <button type="button" className="chat-icon-button" aria-label="Orca에서 열기" title="Orca에서 이 채팅 열기"
+      {!browserMode && thread.adapterId === "orca" && Boolean(thread.externalRef?.chatId) && <button type="button" className="chat-icon-button" aria-label="Orca에서 열기" title="Orca에서 이 채팅 열기"
         onClick={() => void useChat.getState().openInBot(thread.id)}><ExternalLink aria-hidden="true" /></button>}
       <button type="button" ref={renameRef} className="chat-icon-button" aria-label="이름 바꾸기" title="이름 바꾸기" onClick={() => setEditing(true)}><Pencil aria-hidden="true" /></button>
       <button type="button" className="chat-icon-button" aria-label="채팅 지우기" title="채팅 지우기" onClick={() => setConfirming(true)}><Trash2 aria-hidden="true" /></button>
@@ -709,16 +746,21 @@ function useFileDrop(onFiles: (files: File[]) => void) {
   return [dropping, handlers] as const;
 }
 
-/** 새 채팅에서 고른 추론 강도. 첫 말에 실어 보내고 잊는다. */
-const draftEfforts = new Map<string, NativeBotEffort>();
+/** 새 채팅에서 고른 모델과 추론 강도. 첫 말에 실어 보내고 잊는다. */
+const draftTunes = new Map<string, ChatTune>();
+const PLAIN: ChatTune = { model: null, effort: null };
+
+/** 보내기를 눌러도 초점을 입력 칸에 두어, 이어 말할 때 휴대폰 키보드가 내려갔다 올라오지 않게 한다. */
+const keepKeyboard = (event: MouseEvent) => event.preventDefault();
 
 /** open은 봇이 답하는 중에도 말을 더할 수 있는 채팅이다(Relay 봇). relayBotId는 Relay 봇의 ID, agent는 봇을 돌리는 에이전트의 이름이다. */
-function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, agent, effort, context }: {
-  draftKey: string; botName: string; working: boolean; open: boolean; threadId?: string; relayBotId: string | null; agent?: string; effort: NativeBotEffort | null; context?: ChatContext;
-}) {
+function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, agent, model, effort, context }: {
+  draftKey: string; botName: string; working: boolean; open: boolean; threadId?: string; relayBotId: string | null; agent?: string; context?: ChatContext;
+} & ChatTune) {
   const [text, setText] = useState(() => drafts.get(draftKey) ?? "");
   const relayBot = useNativeBots((state) => (relayBotId ? state.items.find((item) => item.id === relayBotId) : undefined));
-  const [draftEffort, setDraftEffort] = useState(() => draftEfforts.get(draftKey) ?? null);
+  const [draftTune, setDraftTune] = useState(() => draftTunes.get(draftKey) ?? PLAIN);
+  const tune: ChatTune = threadId ? { model, effort } : draftTune;
   const stoppable = Boolean(relayBotId);
   const posting = useChat((state) => state.posting);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -733,7 +775,8 @@ function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, 
     element.style.height = "auto";
     element.style.height = `${Math.min(element.scrollHeight, 200)}px`;
   }, [text]);
-  useEffect(() => { area.current?.focus({ preventScroll: true }); }, []);
+  const focusArea = () => { if (!touchScreen) area.current?.focus({ preventScroll: true }); };
+  useEffect(focusArea, []);
 
   function change(value: string) {
     setText(value);
@@ -743,17 +786,17 @@ function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, 
     event?.preventDefault();
     if (!ready) return;
     const sent = text;
-    if (await useChat.getState().send(sent.trim(), attachments, draftEffort)) {
+    if (await useChat.getState().send(sent.trim(), attachments, draftTune)) {
       drafts.delete(draftKey);
-      draftEfforts.delete(draftKey);
+      draftTunes.delete(draftKey);
       useComposer.getState().clear(draftKey);
       setText("");
     }
-    area.current?.focus({ preventScroll: true });
+    focusArea();
   }
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    // 한글 조합 중의 Enter는 글자를 확정하는 것이므로 보내지 않는다.
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
+    // 한글 조합 중의 Enter는 글자를 확정하는 것이므로 보내지 않는다. 화면 키보드에는 Shift+Enter가 없으므로 Enter로 줄을 바꾸고 단추로 보낸다.
+    if (event.key === "Enter" && !touchScreen && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
   }
 
   /** 클립보드의 그림과 파일은 올려서 붙인다. 글은 평소처럼 입력 칸에 들어간다. */
@@ -764,30 +807,38 @@ function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, 
     void useComposer.getState().upload(draftKey, files);
   }
 
-  function pickEffort(next: NativeBotEffort | null) {
-    if (threadId) { void useChat.getState().setEffort(threadId, next); return; }
-    setDraftEffort(next);
-    if (next) draftEfforts.set(draftKey, next); else draftEfforts.delete(draftKey);
+  async function pickTune(next: ChatTune) {
+    if (!threadId) { draftTunes.set(draftKey, next); setDraftTune(next); return; }
+    const chat = useChat.getState();
+    if (next.model !== tune.model && !await chat.setModel(threadId, next.model)) return;
+    if (next.effort !== tune.effort) await chat.setEffort(threadId, next.effort);
+  }
+  /** 모델을 바꾸면, 그 모델이 받지 않는 추론 강도는 풀어 둔다. */
+  function pickModel(next: string | null) {
+    const listed = relayBot && useNativeBots.getState().models[relayBot.engine];
+    const kept = Boolean(tune.effort && listed && effortsOf(listed, next ?? relayBot.model).includes(tune.effort));
+    void pickTune({ model: next, effort: kept ? tune.effort : null });
   }
 
   return <form className="chat-composer" onSubmit={(event) => void submit(event)}>
     <div className="chat-composer-top">
       <AttachmentChips items={attachments} pending={uploading} onRemove={(item) => useComposer.getState().toggle(draftKey, item)} />
-      <UsageMeter agent={agent} model={relayBot?.model ?? null} working={working} />
+      <UsageMeter agent={agent} model={tune.model ?? relayBot?.model ?? null} working={working} />
     </div>
     <div className="chat-input">
       <AttachMenu threadId={threadId} attachments={attachments} onToggle={(item) => useComposer.getState().toggle(draftKey, item)} onUpload={(files) => void useComposer.getState().upload(draftKey, files)} />
       <textarea ref={area} className="chat-textarea" rows={1} value={text} placeholder={open ? "하는 일에 말을 더할 수 있습니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${botName}에게 보낼 말`}
         aria-label="보낼 말" maxLength={100_000} onChange={(event) => change(event.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
       {relayBot && <div className="chat-input-tools">
-        <EffortSelect bot={relayBot} value={threadId ? effort : draftEffort} onChange={pickEffort} onClose={() => area.current?.focus({ preventScroll: true })} />
+        <ModelSelect bot={relayBot} value={tune.model} onChange={pickModel} onClose={focusArea} />
+        <EffortSelect bot={relayBot} model={tune.model} value={tune.effort} onChange={(next) => void pickTune({ ...tune, effort: next })} onClose={focusArea} />
         {relayBot.engine !== "antigravity" && <ContextRing context={context} />}
       </div>}
-      {open && ready && <button type="submit" className="chat-send" aria-label="말 더하기" title="하고 있는 일에 말을 더합니다 (Enter)"><ArrowUp aria-hidden="true" /></button>}
+      {open && ready && <button type="submit" className="chat-send" aria-label="말 더하기" title="하고 있는 일에 말을 더합니다 (Enter)" onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
       {working && threadId
         ? <button type="button" className="chat-send" data-kind="stop" aria-label={stoppable ? "답 멈추기" : "기다리기 그만두기"}
           title={stoppable ? "답 멈추기 (지금까지 한 일은 남고, 다시 보내면 같은 대화에서 이어집니다)" : "기다리기 그만두기 (봇은 멈추지 않습니다)"} onClick={() => void useChat.getState().stop(threadId)}><Square aria-hidden="true" /></button>
-        : <button type="submit" className="chat-send" aria-label="보내기" title="보내기 (Enter)" disabled={!ready}><ArrowUp aria-hidden="true" /></button>}
+        : <button type="submit" className="chat-send" aria-label="보내기" title="보내기 (Enter)" disabled={!ready} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
     </div>
     <p className="chat-hint">Enter로 보내고 Shift+Enter로 줄을 바꿉니다 · 그림과 파일은 붙여 넣거나 끌어 놓습니다</p>
   </form>;

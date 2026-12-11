@@ -10,6 +10,7 @@ import { imageFilesOf } from "../../lib/note-images";
 import { openBlueprint, openLocalFile, openLocalFolder, openMemo, openSession, opensOnDesktop } from "../../lib/chat-open";
 import { useChat, type ChatAttachment } from "../../lib/chat";
 import { useLightbox } from "../../lib/chat-lightbox";
+import { touchScreen } from "../../lib/touch";
 
 /** 같은 첨부인지 가리는 열쇠(메모·블루프린트·세션·채팅은 ID, 파일은 경로). */
 export function attachmentKey(item: ChatAttachment): string {
@@ -136,7 +137,7 @@ function NotePicker({ has, toggle }: PickerProps) {
 
   return <>
     <label className="chat-pick-search"><Search aria-hidden="true" />
-      <input type="search" value={query} placeholder="메모 찾기" aria-label="메모 찾기" autoFocus onChange={(event) => setQuery(event.target.value)} /></label>
+      <input type="search" value={query} placeholder="메모 찾기" aria-label="메모 찾기" autoFocus={!touchScreen} onChange={(event) => setQuery(event.target.value)} /></label>
     <div className="chat-pick-list" role="listbox" aria-label="Relay 메모" aria-multiselectable="true">
       {rows.length === 0 && <p className="chat-pick-empty">{status === "loading" ? "메모를 불러오는 중…" : needle ? "찾는 메모가 없습니다." : "메모가 없습니다."}</p>}
       {rows.map(({ item, depth, hasChildren }) => {
@@ -208,7 +209,7 @@ function FilePicker({ has, toggle }: PickerProps) {
     if (target === location) setFilter(""); else setLocation(target);
   };
   const finder = (placeholder: string) => <label className="chat-pick-search"><Search aria-hidden="true" />
-    <input type="search" value={filter} placeholder={placeholder} aria-label={placeholder} autoFocus onChange={(event) => setFilter(event.target.value)} onKeyDown={jump} /></label>;
+    <input type="search" value={filter} placeholder={placeholder} aria-label={placeholder} autoFocus={!touchScreen} onChange={(event) => setFilter(event.target.value)} onKeyDown={jump} /></label>;
   const attachmentOf = (entry: Pick<FileEntry, "name" | "path" | "kind" | "size">): ChatAttachment => ({
     kind: entry.kind === "directory" ? "directory" : "file", name: clip(entry.name || entry.path), path: entry.path, ...(entry.size !== null && entry.kind === "file" ? { size: entry.size } : {}),
   });
@@ -288,7 +289,7 @@ function BlueprintPicker({ has, toggle }: PickerProps) {
 
   return <>
     <label className="chat-pick-search"><Search aria-hidden="true" />
-      <input type="search" value={query} placeholder="블루프린트 찾기" aria-label="블루프린트 찾기" autoFocus onChange={(event) => setQuery(event.target.value)} /></label>
+      <input type="search" value={query} placeholder="블루프린트 찾기" aria-label="블루프린트 찾기" autoFocus={!touchScreen} onChange={(event) => setQuery(event.target.value)} /></label>
     <div className="chat-pick-list" role="listbox" aria-label="Relay 블루프린트" aria-multiselectable="true">
       {rows.length === 0 && <p className="chat-pick-empty">{status === "loading" ? "블루프린트를 불러오는 중…" : needle ? "찾는 블루프린트가 없습니다." : "블루프린트가 없습니다."}</p>}
       {rows.map((item) => {
@@ -333,7 +334,7 @@ function SessionPicker({ has, toggle }: PickerProps) {
   const rows = (items ?? []).filter((session) => SESSION_ID.test(session.providerSessionId));
   return <>
     <label className="chat-pick-search"><Search aria-hidden="true" />
-      <input type="search" value={query} placeholder="세션 찾기 · 이름, 요약, 경로" aria-label="세션 찾기" autoFocus onChange={(event) => setQuery(event.target.value)} /></label>
+      <input type="search" value={query} placeholder="세션 찾기 · 이름, 요약, 경로" aria-label="세션 찾기" autoFocus={!touchScreen} onChange={(event) => setQuery(event.target.value)} /></label>
     <div className="chat-pick-list" role="listbox" aria-label="Relay 세션" aria-multiselectable="true">
       {error && <p className="chat-pick-empty" role="alert">{error}</p>}
       {!error && items === null && <p className="chat-pick-empty">세션을 불러오는 중…</p>}
@@ -367,7 +368,7 @@ function ChatPicker({ has, toggle, current }: PickerProps & { current?: string }
 
   return <>
     <label className="chat-pick-search"><Search aria-hidden="true" />
-      <input type="search" value={query} placeholder="채팅 찾기" aria-label="채팅 찾기" autoFocus onChange={(event) => setQuery(event.target.value)} /></label>
+      <input type="search" value={query} placeholder="채팅 찾기" aria-label="채팅 찾기" autoFocus={!touchScreen} onChange={(event) => setQuery(event.target.value)} /></label>
     <div className="chat-pick-list" role="listbox" aria-label="다른 채팅" aria-multiselectable="true">
       {rows.length === 0 && <p className="chat-pick-empty">{needle ? "찾는 채팅이 없습니다." : "붙일 다른 채팅이 없습니다."}</p>}
       {rows.map((thread) => {
@@ -421,7 +422,7 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId
     <Popover.Portal>
       <Popover.Content className="chat-attach material-menu" data-view={view} side="top" align="start" sideOffset={10} alignOffset={-6} collisionPadding={12}
         aria-label={view === "menu" ? "붙일 것 고르기" : TITLES[view]}
-        onCloseAutoFocus={(event) => { event.preventDefault(); document.querySelector<HTMLTextAreaElement>(".chat-textarea")?.focus({ preventScroll: true }); }}>
+        onCloseAutoFocus={(event) => { event.preventDefault(); if (!touchScreen) document.querySelector<HTMLTextAreaElement>(".chat-textarea")?.focus({ preventScroll: true }); }}>
         {view === "menu" ? <div className="chat-attach-menu" role="menu" aria-label="붙일 것 고르기">
           {choice("notes", FileText, "Relay 메모", "메모나 폴더를 ID로 전합니다")}
           {choice("blueprints", Workflow, "블루프린트", "설계도를 ID로 전합니다")}

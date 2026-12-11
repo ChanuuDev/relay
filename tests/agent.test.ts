@@ -2,7 +2,10 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { executeJob, startAgent, type AgentJob } from "../src/remote/agent";
+import { executeJob, sharedFeatures, startAgent, type AgentJob } from "../src/remote/agent";
+import { NATIVE_BOTS_PATH } from "../src/bots/native/api";
+import type { ChatService } from "../src/chat/chat.service";
+import type { NativeBotApiContext } from "../src/bots/native/api";
 import type { Config } from "../src/config";
 
 let dir = "";
@@ -12,31 +15,83 @@ const job = (method: AgentJob["method"], route: string, query: Record<string, st
   ({ id: crypto.randomUUID(), method, path: route, query: new URLSearchParams(query).toString(), headers: {}, body: null, ...extra });
 
 test("PC 중계 요청을 로컬 파일 API와 같은 함수로 처리한다: 목록·정보·범위 읽기·새 폴더", async () => {
-  const listing = await executeJob(job("GET", "/api/v1/files", { path: dir })).json() as { path: string; entries: { name: string }[] };
+  const listing = await (await executeJob(job("GET", "/api/v1/files", { path: dir }))).json() as { path: string; entries: { name: string }[] };
   expect(listing.path).toBe(dir);
   expect(listing.entries.map((entry) => entry.name)).toContain("a.txt");
-  expect((await executeJob(job("GET", "/api/v1/files/stat", { path: path.join(dir, "a.txt") })).json() as { size: number }).size).toBe(10);
-  const part = executeJob(job("GET", "/api/v1/files/content", { path: path.join(dir, "a.txt") }, { headers: { range: "bytes=2-4" } }));
+  expect((await (await executeJob(job("GET", "/api/v1/files/stat", { path: path.join(dir, "a.txt") }))).json() as { size: number }).size).toBe(10);
+  const part = await executeJob(job("GET", "/api/v1/files/content", { path: path.join(dir, "a.txt") }, { headers: { range: "bytes=2-4" } }));
   expect(part.status).toBe(206);
   expect(await part.text()).toBe("234");
   expect(part.headers.get("content-security-policy")).toContain("sandbox");
-  const made = executeJob(job("POST", "/api/v1/files/mkdir", {}, { body: JSON.stringify({ parent: dir }) }));
+  const made = await executeJob(job("POST", "/api/v1/files/mkdir", {}, { body: JSON.stringify({ parent: dir }) }));
   expect(made.status).toBe(200);
-  expect((await executeJob(job("GET", "/api/v1/files/places")).json() as { drives: unknown[] }).drives.length).toBeGreaterThan(0);
+  expect((await (await executeJob(job("GET", "/api/v1/files/places"))).json() as { drives: unknown[] }).drives.length).toBeGreaterThan(0);
 });
 
 test("열기·클립보드처럼 PC 앞에서만 뜻 있는 요청과 잘못된 입력은 오류 JSON으로 답한다", async () => {
   for (const route of ["/api/v1/files/open", "/api/v1/files/clipboard", "/api/v1/notes"]) {
-    const response = executeJob(job("POST", route, {}, { body: JSON.stringify({ path: dir, action: "open" }) }));
+    const response = await executeJob(job("POST", route, {}, { body: JSON.stringify({ path: dir, action: "open" }) }));
     expect(response.status).toBe(404);
   }
-  expect(executeJob(job("GET", "/api/v1/files", { path: dir, extra: "1" })).status).toBe(400);
-  expect(executeJob(job("POST", "/api/v1/files/rename", {}, { body: "{" })).status).toBe(400);
+  expect((await executeJob(job("GET", "/api/v1/files", { path: dir, extra: "1" }))).status).toBe(400);
+  expect((await executeJob(job("POST", "/api/v1/files/rename", {}, { body: "{" }))).status).toBe(400);
   const deleted: string[][] = [];
-  const removed = executeJob(job("POST", "/api/v1/files/delete", {}, { body: JSON.stringify({ paths: [path.join(dir, "a.txt")] }) }), (targets) => { deleted.push(targets); return { recycled: true, failed: [] }; });
+  const removed = await executeJob(job("POST", "/api/v1/files/delete", {}, { body: JSON.stringify({ paths: [path.join(dir, "a.txt")] }) }), { remove: (targets) => { deleted.push(targets); return { recycled: true, failed: [] }; } });
   expect(removed.status).toBe(200);
   expect(deleted).toEqual([[path.join(dir, "a.txt")]]);
   expect(readFileSync(path.join(dir, "a.txt"), "utf8")).toBe("0123456789");
+});
+
+/** 채팅 API가 부르는 만큼만 흉내 낸 채팅 서비스. */
+const fakeChat = (calls: unknown[]) => ({
+  list: async (sync: boolean) => { calls.push(["list", sync]); return { schemaVersion: 1, revision: 7, items: [] }; },
+  send: async (id: string, input: unknown) => { calls.push(["send", id, input]); return { schemaVersion: 1, revision: 8 }; },
+  model: (id: string, model: string | null) => { calls.push(["model", id, model]); return { schemaVersion: 1, revision: 9 }; },
+  uploaded: (id: string) => ({ path: path.join(dir, "a.txt"), type: id.startsWith("a") ? "image/png" : "application/octet-stream", image: id.startsWith("a"), size: 10 }),
+}) as unknown as ChatService;
+
+test("채팅 요청을 이 PC의 채팅 API로 처리한다: 목록(304)·보내기·모델·올린 파일", async () => {
+  const calls: unknown[] = [];
+  const services = { chat: fakeChat(calls) };
+  const list = await executeJob(job("GET", "/api/v1/chats", { sync: "1" }), services);
+  expect([list.status, list.headers.get("etag")]).toEqual([200, '"7"']);
+  const same = await executeJob(job("GET", "/api/v1/chats", {}, { headers: { "if-none-match": '"7"' } }), services);
+  expect([same.status, await same.text()]).toEqual([304, ""]);
+  const sent = await executeJob(job("POST", "/api/v1/chats/cht_1/messages", {}, { body: JSON.stringify({ text: "안녕" }) }), services);
+  expect([sent.status, await sent.json()]).toEqual([201, { schemaVersion: 1, revision: 8 }]);
+  expect((await executeJob(job("POST", "/api/v1/chats/cht_1/model", {}, { body: JSON.stringify({ model: "opus" }) }), services)).status).toBe(200);
+  expect(calls).toEqual([["list", true], ["list", false], ["send", "cht_1", { text: "안녕", attachments: [] }], ["model", "cht_1", "opus"]]);
+
+  const picture = await executeJob(job("GET", `/api/v1/chats/uploads/${"a".repeat(32)}`), services);
+  expect([picture.headers.get("content-type"), picture.headers.get("content-length"), picture.headers.get("content-disposition"), await picture.text()]).toEqual(["image/png", "10", null, "0123456789"]);
+  expect(picture.headers.get("content-security-policy")).toContain("sandbox");
+  expect((await executeJob(job("GET", `/api/v1/chats/uploads/${"b".repeat(32)}`), services)).headers.get("content-disposition")).toBe("attachment");
+  expect((await executeJob(job("GET", "/api/v1/chats", { sync: "2" }), services)).status).toBe(400);
+  expect((await executeJob(job("POST", "/api/v1/chats/cht_1/messages", {}, { body: "{" }), services)).status).toBe(400);
+});
+
+test("봇 설정을 바꾸는 요청은 받지 않고, 나누지 않는 것은 거절한다", async () => {
+  const calls: unknown[] = [];
+  const services = { chat: fakeChat(calls), nativeBots: { store: {}, adapter: { catalog: { usage: async (engine: string) => ({ engine, windows: [] }) } } } as unknown as NativeBotApiContext };
+  const usage = await executeJob(job("GET", `${NATIVE_BOTS_PATH}/usage`, { engine: "claude" }), services);
+  expect([usage.status, await usage.json()]).toEqual([200, { schemaVersion: 1, usage: { engine: "claude", windows: [] } }]);
+  for (const [method, route] of [["POST", NATIVE_BOTS_PATH], ["POST", `${NATIVE_BOTS_PATH}/bot_0123456789ab`], ["GET", `${NATIVE_BOTS_PATH}/bot_0123456789ab`], ["POST", `${NATIVE_BOTS_PATH}/bot_0123456789ab/delete`],
+    ["GET", `${NATIVE_BOTS_PATH}/bot_0123456789ab/soul`], ["POST", "/api/v1/chats/cht_1/open"], ["GET", "/api/v1/notes"]] as const) {
+    expect([route, (await executeJob(job(method, route, {}, { body: "{}" }), services)).status]).toEqual([route, 404]);
+  }
+  expect(calls).toEqual([]);
+  expect((await executeJob(job("GET", "/api/v1/chats"))).status).toBe(503);
+  expect((await executeJob(job("GET", "/api/v1/files", { path: dir }), { ...services, files: false })).status).toBe(403);
+});
+
+test("무엇을 나눌지: 채팅은 따로 정하지 않으면 파일과 같다", () => {
+  const of = (remote: Record<string, unknown>, mode = "remote") => sharedFeatures({ mode, remote: { url: "https://relay.example.com", token: "t", deviceId: "dev_1", ...remote } } as unknown as Config);
+  expect(of({})).toEqual(["files", "chat"]);
+  expect(of({ shareChat: false })).toEqual(["files"]);
+  expect(of({ shareFiles: false })).toEqual([]);
+  expect(of({ shareFiles: false, shareChat: true })).toEqual(["chat"]);
+  expect(of({ deviceId: null })).toEqual([]);
+  expect(of({}, "local")).toEqual([]);
 });
 
 test("일꾼은 원격 모드·등록 기기·공유 켜짐일 때만 서버에 붙고, 받은 요청의 응답을 상태·헤더와 함께 흘려보낸다", async () => {
@@ -49,10 +104,12 @@ test("일꾼은 원격 모드·등록 기기·공유 켜짐일 때만 서버에 
   expect(calls).toEqual([]);
 
   const replies: { url: string; status: string | null; headers: Record<string, string>; body: string; device: string | null }[] = [];
+  const features: Array<string | null> = [];
   let handed = false;
   const send: typeof fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url.includes("/api/v1/agent/next")) {
+      features.push(new Headers(init?.headers).get("x-relay-features"));
       if (handed) { await new Promise((resolve) => setTimeout(resolve, 20)); return new Response(null, { status: 204 }); }
       handed = true;
       return Response.json({ schemaVersion: 1, job: job("GET", "/api/v1/files/content", { path: path.join(dir, "a.txt") }, { headers: { range: "bytes=0-3" } }) });
@@ -62,7 +119,7 @@ test("일꾼은 원격 모드·등록 기기·공유 켜짐일 때만 서버에 
       headers: JSON.parse(Buffer.from(headers.get("x-relay-headers") ?? "", "base64url").toString("utf8")), body: await new Response(init?.body).text() });
     return new Response(null, { status: 204 });
   }) as typeof fetch;
-  const agent = startAgent({ ...base, mode: "remote", remote: { url: "https://relay.example.com", token: "t".repeat(32), deviceId: "dev_1" } } as Config, { send, workers: 1 });
+  const agent = startAgent({ ...base, mode: "remote", remote: { url: "https://relay.example.com", token: "t".repeat(32), deviceId: "dev_1" } } as Config, { send, workers: 1, chat: fakeChat([]) });
   try {
     for (let index = 0; index < 100 && !replies.length; index += 1) await new Promise((resolve) => setTimeout(resolve, 10));
   } finally { agent.stop(); }
@@ -72,4 +129,6 @@ test("일꾼은 원격 모드·등록 기기·공유 켜짐일 때만 서버에 
   expect(replies[0]!.device).toBe("dev_1");
   expect(replies[0]!.headers["content-range"]).toBe("bytes 0-3/10");
   expect(replies[0]!.body).toBe("0123");
+  // 무엇을 나누는지 서버에 알린다.
+  expect(features[0]).toBe("files,chat");
 });

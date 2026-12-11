@@ -27,7 +27,8 @@ import v16Schema from "../src/db/migrations/016_init.sql" with { type: "text" };
 import botsSchema from "../src/db/migrations/017_bots.sql" with { type: "text" };
 import botSchedulesSchema from "../src/db/migrations/018_bot_schedules.sql" with { type: "text" };
 import chatEffortSchema from "../src/db/migrations/019_chat_effort.sql" with { type: "text" };
-import latestSchema from "../src/db/migrations/019_init.sql" with { type: "text" };
+import chatModelSchema from "../src/db/migrations/020_chat_model.sql" with { type: "text" };
+import latestSchema from "../src/db/migrations/020_init.sql" with { type: "text" };
 import { CalculatorStore } from "../src/calculator/calculator.store";
 import { NoteStore } from "../src/notes/notes.store";
 import { SessionRepository } from "../src/session/session.repository";
@@ -179,7 +180,7 @@ describe("Database record migration", () => {
     expect(v14Schema.replaceAll("\r\n", "\n")).toBe(`${v13Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${noteFilesSchema.replaceAll("\r\n", "\n")}`);
     expect(v15Schema.replaceAll("\r\n", "\n")).toBe(`${v14Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${taskPlanSchema.replaceAll("\r\n", "\n")}`);
     expect(v16Schema.replaceAll("\r\n", "\n")).toBe(`${v15Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${chatsSchema.replaceAll("\r\n", "\n")}`);
-    expect(latestSchema.replaceAll("\r\n", "\n")).toBe(`${v16Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${botsSchema.replaceAll("\r\n", "\n")}${botSchedulesSchema.replaceAll("\r\n", "\n")}${chatEffortSchema.replaceAll("\r\n", "\n")}`);
+    expect(latestSchema.replaceAll("\r\n", "\n")).toBe(`${v16Schema.replaceAll("\r\n", "\n").replace(/\n*$/, "\n")}${botsSchema.replaceAll("\r\n", "\n")}${botSchedulesSchema.replaceAll("\r\n", "\n")}${chatEffortSchema.replaceAll("\r\n", "\n")}${chatModelSchema.replaceAll("\r\n", "\n")}`);
     const db = new Database(path.join(dir, "relay.db"));
     db.exec(v10Schema);
     db.exec("PRAGMA user_version = 10");

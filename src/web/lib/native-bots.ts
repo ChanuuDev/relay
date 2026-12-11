@@ -3,9 +3,14 @@ import { NATIVE_BOT_EFFORTS } from "@relay/core";
 import type {
   AgentUsage, AgentUsageResponse, BotScheduleInput, BotScheduleListResponse, BotScheduleResponse, BotScheduleView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotListResponse, NativeBotMemoryFile, NativeBotMemoryResponse, NativeBotModels, NativeBotModelsResponse, NativeBotRate, NativeBotResponse, NativeBotTextResponse, NativeBotView,
 } from "@relay/core";
+import { browserMode } from "./browser-mode";
 
 /* Relay 내장 봇(Relay가 에이전트 CLI를 직접 띄우는 봇)의 설정 화면 상태. `/api/v1/bots/native*`를 읽고 쓴다.
-   봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 Relay가 답한다. 이 경로가 없는 서버(브라우저 모드, 옛 서버)에서는 available이 false다. */
+   봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 Relay가 답한다. 브라우저 모드에서는 봇이 있는 PC가 원격 서버를 거쳐 답하며, 읽기만 된다.
+   이 경로가 없는 서버(옛 서버)에서는 available이 false다. */
+
+/** 봇을 만들고 설정할 수 있는 화면인지. 권한·폴더·MCP는 봇이 있는 PC 앞에서만 바꾼다. */
+export const canConfigureBots = !browserMode;
 
 export type { AgentUsage, BotScheduleInput, BotScheduleView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotView };
 

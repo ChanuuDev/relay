@@ -1,7 +1,7 @@
 import { Controller, Get, Param, Post, Query, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { pipeline } from "node:stream/promises";
-import { RelayError } from "@relay/core";
+import { pcChatRequest, RelayError } from "@relay/core";
 import { AuthService } from "../auth/auth.service.js";
 import { Auth, type AuthContext } from "../common/decorators.js";
 import { DevicesService } from "../devices/devices.service.js";
@@ -15,17 +15,18 @@ const DEVICE_ID = /^[A-Za-z0-9_-]{1,100}$/;
 /**
  * 브라우저 모드가 부르는 PC 파일. `/api/v1/pcs/:기기/files…`는 그 PC의 로컬 파일 API(`/api/v1/files…`)와 같은 경로·모양이고,
  * 요청은 PcBroker를 거쳐 PC의 relay.exe가 처리한다. 기본 앱으로 열기·시스템 클립보드는 그 PC 화면에서만 뜻이 있으므로 없다.
+ * `/api/v1/pcs/:기기/chats…`와 `/bots/native…`는 같은 길로 그 PC의 채팅을 쓴다(넘기는 경로는 코어의 pcChatRequest).
  */
 @Controller("api/v1/pcs")
 export class PcsController {
   constructor(private readonly broker: PcBroker, private readonly devices: DevicesService, private readonly auth: AuthService) {}
 
-  /** 이 사용자의 기기와, 지금 파일을 볼 수 있는지(PC의 Relay가 연결돼 있는지). */
+  /** 이 사용자의 기기와, 지금 연결돼 있는지(online)·채팅을 나누는지(chat). */
   @Get()
   async list(@Auth() auth: AuthContext, @Query() query: Record<string, unknown>) {
     if (Object.keys(query).length) throw new RelayError("INVALID_ARGUMENT", "PC 목록은 query를 받지 않습니다.");
     const { items } = await this.devices.list(auth.userId);
-    return { schemaVersion: 1, items: items.map((device) => ({ ...device, online: this.broker.online(device.id) })) };
+    return { schemaVersion: 1, items: items.map((device) => ({ ...device, online: this.broker.online(device.id), chat: this.broker.sharesChat(device.id) })) };
   }
 
   @Get(":deviceId/files") listing(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.relay(auth, id, "GET", "/api/v1/files", request, response); }
@@ -38,8 +39,28 @@ export class PcsController {
   @Post(":deviceId/files/paste") paste(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.relay(auth, id, "POST", "/api/v1/files/paste", request, response); }
   @Post(":deviceId/files/delete") remove(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.relay(auth, id, "POST", "/api/v1/files/delete", request, response); }
 
-  private async relay(auth: AuthContext, deviceId: string, method: PcJob["method"], path: string, request: Request, response: Response) {
+  @Get([":deviceId/chats", ":deviceId/chats/:a", ":deviceId/chats/:a/:b", ":deviceId/bots/native", ":deviceId/bots/native/:a"])
+  readChat(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.chat(auth, id, "GET", request, response); }
+  @Post([":deviceId/chats", ":deviceId/chats/:a", ":deviceId/chats/:a/:b"])
+  writeChat(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.chat(auth, id, "POST", request, response); }
+
+  /** 채팅 요청을 그 PC에 건넨다. 정한 경로만 넘기고, 채팅을 나누지 않는 PC(옛 Relay)면 기다리지 않고 바로 알린다. */
+  private async chat(auth: AuthContext, deviceId: string, method: PcJob["method"], request: Request, response: Response) {
+    const path = request.path.replace(/^\/api\/v1\/pcs\/[^/]+/, "/api/v1");
+    if (!pcChatRequest(method, path)) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+    await this.own(auth, deviceId);
+    if (this.broker.online(deviceId) && !this.broker.sharesChat(deviceId)) {
+      throw new RelayError("PC_NO_CHAT", "그 PC의 Relay가 채팅을 나누지 않습니다. Relay를 새 버전으로 설치했는지, 채팅 나누기를 끄지 않았는지 확인하세요.", 7, 503);
+    }
+    return this.relay(auth, deviceId, method, path, request, response);
+  }
+
+  private async own(auth: AuthContext, deviceId: string) {
     if (!DEVICE_ID.test(deviceId) || !(await this.auth.deviceBelongs(auth.userId, deviceId))) throw new RelayError("NOT_FOUND", "그 PC를 찾을 수 없습니다.", 3, 404);
+  }
+
+  private async relay(auth: AuthContext, deviceId: string, method: PcJob["method"], path: string, request: Request, response: Response) {
+    await this.own(auth, deviceId);
     const at = request.originalUrl.indexOf("?");
     const headers: Record<string, string> = {};
     for (const name of REQUEST_HEADERS) { const value = request.headers[name]; if (typeof value === "string" && value) headers[name] = value; }

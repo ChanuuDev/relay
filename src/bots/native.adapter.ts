@@ -42,9 +42,16 @@ type Turn = {
   attachments: readonly ChatAttachment[];
   history: ReadonlyArray<{ role: ChatRole; text: string }>;
   limitMs?: number;
-  /** 이 채팅에서만 쓰는 추론 강도. 없으면 봇 설정을 따른다. */
+  /** 이 채팅에서만 쓰는 모델과 추론 강도. 없으면 봇 설정을 따른다. */
+  model?: string;
   effort?: NativeBotEffort;
 };
+
+/** 이 채팅에서 쓸 봇 설정. 봇과 다른 모델을 골랐으면 봇에 정해 둔 추론 강도는 쓰지 않는다(그 모델이 받지 않을 수 있다). */
+function tuned({ bot, model, effort }: Pick<Turn, "bot" | "model" | "effort">): NativeBot {
+  const other = model !== undefined && model !== bot.model;
+  return { ...bot, ...(other ? { model, effort: null } : {}), ...(effort ? { effort } : {}) };
+}
 
 const EMPTY: ChatActivity = { tools: 0, notes: [], errors: [], steps: [] };
 
@@ -168,7 +175,7 @@ export class NativeBotAdapter implements BotAdapter {
     const run = this.launch({
       bot, cli, kind: "delivery", threadId: thread.id, deliveryId: delivery.id, sessionId: sessionId && UUID.test(sessionId) ? sessionId : null, title,
       text: `${said}\n\n(결과는 \`relay inbox reply ${delivery.id} --stdin\` 또는 \`--body "<내용>"\`으로 보내 주세요.)`,
-      attachments: [], history, limitMs: this.deliveryLimitMs, effort: thread.effort,
+      attachments: [], history, limitMs: this.deliveryLimitMs, model: thread.model, effort: thread.effort,
     });
     if (run.id === undefined || run.state === "failed") throw new RelayError("INTERNAL_ERROR", run.error ?? "봇을 시작하지 못했습니다.", 5, 502);
     chats.beginTurn(thread.id, said, this.ref(run));
@@ -253,7 +260,7 @@ export class NativeBotAdapter implements BotAdapter {
       : [];
     const run = this.launch({
       bot, cli, kind: "schedule", threadId: thread.id, sessionId: before && UUID.test(before) ? before : null, title,
-      text: `${SCHEDULE_NOTE}\n\n${schedule.text}`, attachments: [], history, effort: thread.effort,
+      text: `${SCHEDULE_NOTE}\n\n${schedule.text}`, attachments: [], history, model: thread.model, effort: thread.effort,
       ...(this.options.config?.turnMinutes ? { limitMs: this.options.config.turnMinutes * 60_000 } : {}),
     });
     if (run.id === undefined || run.state === "failed") {
@@ -290,7 +297,7 @@ export class NativeBotAdapter implements BotAdapter {
   /** 차례 하나를 줄에 넣는다. 준비하지 못했으면 상태가 failed인 실행을 돌려준다. */
   private launch(turn: Turn): BotRun | { id?: undefined; state: "failed"; error: string } {
     const { cli } = turn;
-    const bot = turn.effort ? { ...turn.bot, effort: turn.effort } : turn.bot;
+    const bot = tuned(turn);
     const engine = BOT_ENGINES[bot.engine];
     const resume = Boolean(turn.sessionId);
     const sessionId = turn.sessionId ?? randomUUID();
@@ -329,7 +336,7 @@ export class NativeBotAdapter implements BotAdapter {
     const limitMs = deliveryId ? this.deliveryLimitMs : this.options.config?.turnMinutes ? this.options.config.turnMinutes * 60_000 : undefined;
     const run = this.launch({
       ...ready, kind: "chat", threadId: request.threadId, deliveryId, sessionId: known && UUID.test(known) ? known : null, title: request.title,
-      text: request.text, attachments: request.attachments ?? [], history: request.history, effort: request.effort, ...(limitMs ? { limitMs } : {}),
+      text: request.text, attachments: request.attachments ?? [], history: request.history, model: request.model, effort: request.effort, ...(limitMs ? { limitMs } : {}),
     });
     if (run.id === undefined || run.state === "failed") return { state: "failed", error: run.error ?? "봇을 시작하지 못했습니다." };
     return { state: "working", externalRef: this.ref(run) };

@@ -2,6 +2,12 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.23.0 (2026-12-11)
+
+- **휴대폰과 다른 PC의 웹 브라우저에서도 채팅한다.** 원격 서버가 다리가 되어, 원격 모드로 켜 둔 PC의 봇과 말을 주고받는다(그림 붙이기·허락·멈추기까지). 채팅 기록은 PC에 있고 서버에는 남지 않는다. PC가 꺼져 있으면 기다렸다가 저절로 이어진다. 끄려면 그 PC의 `config.json`에서 `remote.shareChat`을 `false`로 둔다.
+- 채팅 입력창에서 **모델을 고른다**(이 채팅에만, 다음 말부터). DB 스키마 20(`chat_threads.model`).
+- 휴대폰에서 채팅을 쓰기 좋게 다듬었다. 자판이 올라오면 입력창이 바로 위로 따라오고, 누르는 것이 커지고, 다시 열면 마지막에 보던 앱이 뜬다.
+
 ## 1.22.0 (2026-12-11)
 
 - 채팅 입력창에서 **추론 강도를 바로 바꾸고**(이 채팅에만, 다음 말부터), **컨텍스트 윈도우**를 얼마나 썼는지 링으로 보며, 입력창 위에서 **구독 사용량**(Claude Code·Codex·Antigravity)을 본다. DB 스키마 19(`chat_threads.effort`).

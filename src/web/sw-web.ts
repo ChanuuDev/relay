@@ -35,6 +35,9 @@ const validCredentials = (value: unknown): value is Credentials => {
   return Boolean(item && typeof item.url === "string" && typeof item.token === "string" && item.url && item.token);
 };
 
+/** 받은 로그인 정보에서 쓰는 것만 담는다. */
+const keep = ({ url, token, pc, chatPc }: Credentials): Credentials => (credentials = { url, token, ...(pc ? { pc } : {}), ...(chatPc ? { chatPc } : {}) });
+
 /** 워커가 잊은 로그인 정보를 요청한 화면(없으면 열린 화면 아무 곳)에 묻는다. */
 async function askClients(clientId: string): Promise<Credentials | null> {
   const asked = clientId ? await scope.clients.get(clientId) : undefined;
@@ -46,7 +49,7 @@ async function askClients(clientId: string): Promise<Credentials | null> {
       channel.port1.onmessage = (event) => { clearTimeout(timer); resolve(event.data); };
       client.postMessage({ type: "relay-web-credentials-request" }, [channel.port2]);
     });
-    if (validCredentials(answer)) return (credentials = { url: answer.url, token: answer.token, ...(answer.pc ? { pc: answer.pc } : {}) });
+    if (validCredentials(answer)) return keep(answer);
   }
   return null;
 }
@@ -87,7 +90,7 @@ scope.addEventListener("activate", (event) => {
 scope.addEventListener("message", (event) => {
   const data = event.data as { type?: string; credentials?: unknown; build?: unknown } | null;
   if (data?.type === "relay-web-credentials" && validCredentials(data.credentials)) {
-    credentials = { url: data.credentials.url, token: data.credentials.token, ...(data.credentials.pc ? { pc: data.credentials.pc } : {}) };
+    keep(data.credentials);
     if (typeof data.build === "string") build = data.build;
   }
   if (data?.type === "relay-web-logout") credentials = null;

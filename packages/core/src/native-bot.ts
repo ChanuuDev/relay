@@ -52,6 +52,13 @@ export function parseNativeBotEffort(value: unknown): NativeBotEffort | null {
   return value as NativeBotEffort;
 }
 
+/** 모델 이름 하나. 비어 있으면 null(정하지 않음)이다. 명령 인자로 가므로 글자·숫자·`.`·`-`·`_`·`:`·`[`·`]`만 받는다. */
+export function parseNativeBotModel(value: unknown): string | null {
+  const model = text(value, "model", MAX_NATIVE_BOT_MODEL, false);
+  if (model && !/^[A-Za-z0-9][A-Za-z0-9._:\[\]-]*$/.test(model)) invalid("model: 모델 이름 형식이 아닙니다.");
+  return model || null;
+}
+
 /** 에이전트가 쓸 수 있는 모델 하나. efforts가 비면 추론 강도를 고를 수 없다. */
 export type NativeBotModel = { id: string; label: string; efforts: NativeBotEffort[] };
 /** 에이전트 하나의 모델. base는 모델을 고르지 않았을 때(에이전트의 기본값)의 이름과 추론 강도다. */
@@ -201,7 +208,6 @@ export function nativeBotMcpServers(mcp: string): string[] {
 
 /**
  * 봇 만들기·고치기의 본문. partial이면 준 항목만 돌려준다(고치기).
- * 모델 이름은 명령 인자로 가므로 글자·숫자·`.`·`-`·`_`·`:`·`[`·`]`만 받는다.
  */
 export function parseNativeBotInput(value: unknown, partial = false): Partial<NativeBotInput> {
   if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
@@ -216,11 +222,7 @@ export function parseNativeBotInput(value: unknown, partial = false): Partial<Na
     if (!(NATIVE_BOT_ENGINES as readonly unknown[]).includes(engine)) invalid(`engine: ${NATIVE_BOT_ENGINES.join("·")} 가운데 하나여야 합니다.`);
     result.engine = engine as NativeBotEngine;
   }
-  if (!partial || has("model")) {
-    const model = text(value.model, "model", MAX_NATIVE_BOT_MODEL, false);
-    if (model && !/^[A-Za-z0-9][A-Za-z0-9._:\[\]-]*$/.test(model)) invalid("model: 모델 이름 형식이 아닙니다.");
-    result.model = model || null;
-  }
+  if (!partial || has("model")) result.model = parseNativeBotModel(value.model);
   if (!partial || has("effort")) {
     result.effort = parseNativeBotEffort(value.effort);
   }
