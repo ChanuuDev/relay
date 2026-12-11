@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { dlopen, FFIType, ptr } from "bun:ffi";
+import { runHidden } from "./hidden-desktop";
 
 // 검증 명령을 제 속도로 돌린다: bun scripts/full-speed.ts <명령> [인자…]
 //
@@ -69,6 +70,9 @@ if (!command) {
   console.error("usage: bun scripts/full-speed.ts <command> [args...]");
   process.exit(2);
 }
+// 시험이 띄우는 창이 사용자 화면에 뜨지 않게, 이 스크립트를 보이지 않는 데스크톱에서 다시 띄워 거기서 돌린다.
+const hidden = await runHidden([process.execPath, import.meta.path, command, ...args]);
+if (hidden !== null) process.exit(hidden);
 const stop = release();
 const env = { ...process.env, [NESTED]: "1" };
 // Windows의 npm·playwright는 .cmd라 셸을 거쳐야 한다. 빈칸이나 한글이 든 인자(-g "메모 그래프")는 따옴표로 묶어 넘긴다.

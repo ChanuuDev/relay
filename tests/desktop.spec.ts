@@ -491,6 +491,49 @@ test("상세 패널이 있어도 우측 테두리 안팎에서 창 너비를 조
   expect(Math.round((await box(page, win("sessions"))).width)).toBe(Math.round(resized.width));
 });
 
+test("닫거나 최소화한 세션 창은 새로고침해도 다시 뜨지 않고, 앞에 두었던 창이 앞에 남는다", async ({ page }) => {
+  const { session } = record("stay-closed", "닫아 둔 창 확인");
+  await ready(page);
+  // 저장된 배치가 없는 첫 화면에는 세션 창이 열려 있다.
+  await expect(page.locator(win("sessions"))).toBeVisible();
+  await page.locator(dock("계산기")).click();
+  await expect(page.locator(win("calculator"))).toBeVisible();
+  await page.locator(dock("세션")).click();
+  // 세션을 보다가 닫고 곧바로 새로고침한다. 주소에는 보던 세션이 남아 있다.
+  await page.locator(".session-name", { hasText: "닫아 둔 창 확인" }).click();
+  await expect(page).toHaveURL(new RegExp(`/sessions/${session.id}`));
+  await page.getByRole("button", { name: "세션 창 닫기" }).click();
+  await page.reload();
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+  await expect(page.locator(win("calculator"))).toBeVisible();
+  await expect(page.locator(win("sessions"))).toBeHidden();
+  await expect(page.locator(dock("계산기"))).toHaveAttribute("data-active", "");
+
+  // 최소화한 것도 그대로다. 앞에 두었던 창이 앞에 있다.
+  await page.locator(dock("세션")).click();
+  await expect(page.locator(win("sessions"))).toBeVisible();
+  await page.getByRole("button", { name: "세션 창 최소화" }).click();
+  await expect(page.locator(win("sessions"))).toBeHidden();
+  await page.reload();
+  await expect(page.locator(win("calculator"))).toBeVisible();
+  await expect(page.locator(win("sessions"))).toBeHidden();
+  await page.locator(dock("세션")).click();
+  await page.locator(dock("계산기")).click();
+  await page.waitForTimeout(400); // 배치 저장 디바운스
+  await page.reload();
+  await expect(page.locator(win("sessions"))).toBeVisible();
+  await expect(page.locator(dock("계산기"))).toHaveAttribute("data-active", "");
+
+  // 모두 닫으면 빈 바탕화면으로 시작하고, 세션 주소로 들어오면 그 세션이 보인다.
+  await page.getByRole("button", { name: "계산기 창 닫기" }).click();
+  await page.getByRole("button", { name: "세션 창 닫기" }).click();
+  await page.reload();
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+  await expect(page.locator(".window:visible")).toHaveCount(0);
+  await page.goto(`${env.url}/sessions/${session.id}`);
+  await expect(page.locator(win("sessions"))).toBeVisible();
+});
+
 test("/ 단축키가 최소화한 세션 창을 앞으로 가져와 검색 칸에 초점을 둔다", async ({ page }) => {
   record("slash", "단축키 확인");
   await ready(page);

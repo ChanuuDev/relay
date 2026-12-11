@@ -1,6 +1,6 @@
 {
   "name": "@relay/desktop",
-  "version": "1.21.0",
+  "version": "1.21.1",
   "private": true,
   "description": "Relay Windows 앱: relay.exe를 켜고, 처음 실행 때 로컬/원격을 고르고, 트레이·자동 실행 같은 Windows 연동을 맡는다",
   "main": "dist/main/index.js",
@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json && node scripts/copy-static.cjs",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "start": "npm run build && electron .",
-    "test": "npm run build && playwright test -c playwright.config.ts",
+    "test": "npm run build && bun ../scripts/full-speed.ts playwright test -c playwright.config.ts",
     "dist": "npm run build && node scripts/package.cjs",
     "check": "npm run typecheck && npm run test"
   },
@@ -20,6 +20,6 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "@relay/core": "1.21.0"
+    "@relay/core": "1.21.1"
   }
 }

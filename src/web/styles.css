@@ -212,7 +212,8 @@
 [data-slot="input-group-addon"]:first-child { padding-left: 11px; }
 /* Select 목록: 드롭다운 메뉴와 같은 유리 재질·항목 치수·시스템 블루 강조. 체크는 macOS 팝업 버튼처럼 왼쪽 열에 두고,
    열면 고른 항목이 버튼 글자 위에 겹친다(item-aligned). 목록 글자는 버튼과 같이 글자 크기 설정을 따른다. */
-[data-slot="select-content"] { z-index: 90; border-radius: 10px; color: var(--foreground); }
+/* 모달(96~98) 안에서 열어도 그 위에 보인다. */
+[data-slot="select-content"] { z-index: 99; border-radius: 10px; color: var(--foreground); }
 [data-slot="select-item"] { height: calc(1em + 13px); padding: 0 10px 0 30px; border-radius: 6px; font-size: var(--fs-13); }
 [data-slot="select-item"][data-highlighted] { background: var(--primary); color: #fff; }
 [data-slot="select-item-indicator"] { left: 10px; right: auto; width: 12px; height: 12px; }
@@ -4308,9 +4309,7 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 
 .planner-dialog.botset { width: min(680px, calc(100vw - 32px)); height: min(760px, calc(100vh - 48px)); overflow: hidden; }
 .botset-head { gap: 11px; padding: 16px 14px 12px 20px; }
-.botset-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.botset-title { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(15px * var(--font-scale)); font-weight: 650; letter-spacing: -.01em; }
-.botset-subtitle { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); color: var(--glass-text-muted); }
+.botset-title { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(15px * var(--font-scale)); font-weight: 650; letter-spacing: -.01em; }
 .botset-running { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; height: 22px; padding: 0 9px; border-radius: 999px;
   background: color-mix(in srgb, var(--status-working) 13%, transparent); color: var(--status-working); font-size: var(--fs-11); font-weight: 600; }
 .botset-running > i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: botset-pulse 1.4s ease-in-out infinite; }
@@ -4369,6 +4368,7 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .botset-schedule-tools > button svg { width: 12px; height: 12px; }
 .botset-schedule-tools > button[data-danger]:hover { color: var(--destructive); }
 .botset-spin { animation: note-spin .9s linear infinite; }
+.botset-card:has(> .botset-schedule-empty) { flex: 1; display: flex; }
 .botset-schedule-empty { display: flex; flex-direction: column; align-items: center; gap: 5px; margin: auto; padding: 34px 20px; text-align: center; font-size: var(--fs-12); line-height: 1.6; color: var(--muted-foreground); }
 .botset-schedule-empty > span { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 6px; border-radius: 14px; background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
 .botset-schedule-empty > span svg { width: 22px; height: 22px; }
@@ -4382,7 +4382,7 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .botset-when-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .botset-when-row [data-slot="input"] { width: auto; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
 .botset-when-row [data-slot="input"][type="number"] { width: 76px; }
-.botset-when-row .botset-selectbox { width: 92px; }
+.botset .botset-when-row [data-slot="select-trigger"] { width: 128px; }
 .botset-days { display: flex; gap: 4px; }
 .botset-days > button { width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 50%; background: var(--background); color: var(--muted-foreground); font: inherit; font-size: var(--fs-12); font-weight: 500; cursor: pointer;
   transition: background-color .15s ease-out, border-color .15s ease-out, color .15s ease-out; }
@@ -4392,16 +4392,15 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .botset-when-next { margin: 0; font-size: var(--fs-12); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .botset-when-next[data-tone="warn"] { color: color-mix(in srgb, var(--stale) 82%, var(--foreground)); }
 
-.botset-startup-note { margin: 0; font-size: var(--fs-12); line-height: 1.5; color: var(--muted-foreground); }
 .botset-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .botset-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 0 18px 14px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .botset-empty { margin: auto; padding: 24px; text-align: center; font-size: var(--fs-12); color: var(--muted-foreground); }
 .botset-card { flex-shrink: 0; padding: 2px 16px; border-radius: 12px; background: var(--planner-glass-card); border: 1px solid var(--border); }
-.botset-section-head { display: flex; flex-direction: column; gap: 2px; padding: 13px 0 11px; }
+.botset-section-head { padding: 13px 0 10px; }
 .botset-section-head > h3 { margin: 0; font-size: var(--fs-13); font-weight: 600; }
-.botset-section-head > span { font-size: var(--fs-11); line-height: 1.45; color: var(--muted-foreground); }
 .botset-row { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); align-items: start; gap: 6px 16px; padding: 11px 0; }
-.botset-row + .botset-row, .botset-level-hint + .botset-row { border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+.botset-levels + .botset-row { margin-top: 12px; }
+.botset-row + .botset-row, .botset-levels + .botset-row, .botset-level-hint + .botset-row { border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
 .botset-row-label { display: flex; flex-direction: column; gap: 2px; padding-top: 7px; font-size: var(--fs-12); font-weight: 500; }
 .botset-row-label > small { font-size: var(--fs-11); font-weight: 400; line-height: 1.4; color: var(--muted-foreground); }
 .botset-row-field { min-width: 0; display: flex; align-items: center; min-height: 32px; }
@@ -4419,9 +4418,8 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .botset-levels > button[aria-checked="true"][data-level="full"] { --level: var(--stale); }
 .botset-levels > button[aria-checked="true"] > svg { color: var(--level); }
 .botset-levels > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.botset-level-hint { display: flex; align-items: flex-start; gap: 6px; margin: 10px 0 12px; font-size: var(--fs-12); line-height: 1.5; color: var(--muted-foreground); }
+.botset-level-hint { display: flex; align-items: flex-start; gap: 6px; margin: 10px 0 12px; font-size: var(--fs-12); line-height: 1.5; color: color-mix(in srgb, var(--stale) 82%, var(--foreground)); }
 .botset-level-hint > svg { width: 13px; height: 13px; flex-shrink: 0; margin-top: 3px; }
-.botset-level-hint[data-level="full"] { color: color-mix(in srgb, var(--stale) 82%, var(--foreground)); }
 
 .botset-lines { display: flex; flex-direction: column; gap: 6px; }
 .botset-line-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -4457,7 +4455,7 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .botset-engines > button:disabled { background: transparent; cursor: not-allowed; }
 .botset-engines > button:disabled > :is(img, strong) { opacity: .42; filter: grayscale(1); }
 .botset-engines > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.botset-engine-note { display: flex; align-items: flex-start; gap: 7px; margin: 0 0 12px; padding: 9px 11px; border-radius: 9px; background: var(--glass-control-fill); font-size: var(--fs-12); line-height: 1.5; color: var(--muted-foreground); word-break: keep-all; }
+.botset-engine-note { display: flex; align-items: flex-start; gap: 7px; margin: 12px 0; padding: 9px 11px; border-radius: 9px; background: var(--glass-control-fill); font-size: var(--fs-12); line-height: 1.5; color: var(--muted-foreground); word-break: keep-all; }
 .botset-engine-note > svg, .botset-model-note > svg { width: 13px; height: 13px; flex-shrink: 0; margin-top: 3px; }
 .botset-engine-note + .botset-row { border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
 .botset-model-note { display: flex; align-items: flex-start; gap: 6px; margin: -2px 0 13px; font-size: var(--fs-11); line-height: 1.5; color: var(--muted-foreground); }
@@ -4531,13 +4529,13 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .folder-picker-target > svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--muted-foreground); }
 .folder-picker-target > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-12); color: var(--muted-foreground); }
 
+.botset-card > .botset-grid:first-child { padding-top: 13px; }
 .botset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding-bottom: 14px; }
 .botset-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: var(--fs-11); font-weight: 500; color: var(--muted-foreground); }
-.botset-selectbox { position: relative; display: block; }
-.botset-selectbox > svg { position: absolute; right: 9px; top: 50%; translate: 0 -50%; width: 14px; height: 14px; color: var(--muted-foreground); pointer-events: none; }
-.botset-select { appearance: none; width: 100%; height: 32px; min-width: 0; padding: 0 28px 0 11px; border: 1px solid var(--input); border-radius: 8px; background: var(--background); color: var(--foreground); font: inherit; font-size: var(--fs-13); font-weight: 400; outline: none; }
-.botset-select:focus-visible { border-color: var(--ring); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 45%, transparent); }
-.botset-select:disabled { opacity: .6; cursor: not-allowed; }
+/* 공통 Select를 옆의 입력칸과 같은 높이·모서리로 */
+.botset [data-slot="select-trigger"] { width: 100%; min-width: 0; height: 32px; padding-inline: 12px 10px; border-color: var(--input); border-radius: 8px; background: var(--background); color: var(--foreground); font-weight: 400; }
+.botset [data-slot="select-trigger"]:is(:hover, [data-state="open"]) { background: color-mix(in srgb, var(--foreground) 4%, var(--background)); }
+.botset [data-slot="select-trigger"] > [data-slot="select-value"] { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .botset-typed { display: flex; align-items: center; gap: 4px; }
 .botset-typed [data-slot="input"] { flex: 1; min-width: 0; }
 .botset-home { display: flex; align-items: center; gap: 7px; flex-shrink: 0; margin: 0; padding: 0 4px; font-size: var(--fs-11); color: var(--muted-foreground); }
@@ -4556,8 +4554,9 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .botset-editor, .botset-memory { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 14px; }
 .botset [data-slot="textarea"].botset-text { flex: 1; min-height: 220px; padding: 12px 14px; border-radius: 9px; background: var(--background); box-shadow: none; resize: none;
   font-family: inherit; font-size: var(--fs-12); line-height: 1.7; letter-spacing: 0; field-sizing: fixed; }
+.botset-memory { padding-top: 14px; }
 .botset-memory-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 13.5em) minmax(0, 1fr); gap: 12px; }
-.botset-memory-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.botset-memory-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding-right: 12px; border-right: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
 .botset-memory-list { flex: 1; min-height: 0; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; scrollbar-width: thin; }
 .botset-memory-list button { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 1px 7px; width: 100%; padding: 7px 9px; border: none; border-radius: 8px; background: transparent;
   color: var(--foreground); text-align: left; transition: background-color .15s ease-out; }
@@ -4578,6 +4577,7 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
   .botset-levels, .botset-grid { grid-template-columns: minmax(0, 1fr); }
   .botset-engines { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .botset-memory-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .botset-memory-side { padding-right: 0; border-right: none; }
   .botset-memory-list { max-height: 120px; }
   .folder-picker { height: min(600px, calc(100vh - 32px)); }
   .folder-picker-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }

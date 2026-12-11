@@ -2,6 +2,12 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.21.1 (2026-12-11)
+
+- Relay 봇 설정 창의 드롭다운(모델·추론 강도·예약 간격)을 공통 드롭다운으로 바꾸고, 안내 문구와 부제를 걷어냈다.
+- 닫거나 최소화한 세션 창이 새로고침하면 다시 뜨던 것을 고쳤다. 창이 겹친 순서도 보던 대로 남는다.
+- 검증이 여는 창이 쓰던 화면에 뜨지 않게, 테스트를 보이지 않는 Windows 데스크톱에서 돌린다.
+
 ## 1.21.0 (2026-12-11)
 
 - **Relay 봇을 돌릴 에이전트를 고른다.** Claude Code·Codex·Antigravity·Grok 가운데 이 PC에 로그인해 둔 것을 쓰고, 그 에이전트가 쓸 수 있는 모델과 모델마다 받는 추론 강도를 고른다(`relay bot add --engine`, `relay bot models`). 구독 사용량에서 나가므로 비용 한도는 없앴다.

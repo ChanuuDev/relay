@@ -42,24 +42,33 @@ function loadSaved(): Saved | null {
 const num = (value: unknown, fallback: number) => (typeof value === "number" && Number.isFinite(value) ? value : fallback);
 const bool = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
 
+/** 세션 주소(`/sessions/…`)를 열어 들어왔는지. 새로고침이면 주소는 보던 자리로 남아 있을 뿐이므로 아니다. */
+function enteredSession(): boolean {
+  if (!/^\/sessions\/[^/]+$/.test(location.pathname)) return false;
+  const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  return entry?.type !== "reload";
+}
+
+/** 마지막에 보던 배치. 닫거나 최소화해 둔 창은 그대로 둔다. */
 function restore(W: number, H: number, mobile: boolean): Windows {
   const base = defaults(W, H);
-  // 모바일은 저장 배치를 무시하고 세션 창 하나로 시작한다.
+  // 모바일은 저장 배치를 무시하고 세션 창 하나로 시작한다. 처음 여는 화면도 세션 창이 열려 있다(defaults).
   const saved = mobile ? null : loadSaved();
   if (!saved) return base;
-  let z = 0;
   const windows = { ...base };
   for (const id of APP_IDS) {
     const entry = saved[id];
     const fallback = base[id];
-    if (!entry || typeof entry !== "object") { windows[id] = { ...fallback, open: id === "sessions" ? fallback.open : false }; continue; }
+    if (!entry || typeof entry !== "object") continue;
     const box = clampBox({ x: num(entry.x, fallback.x), y: num(entry.y, fallback.y), w: num(entry.w, fallback.w), h: num(entry.h, fallback.h) }, W, H, APPS[id].min);
-    const open = id === "sessions" ? true : bool(entry.open, false);
+    const open = bool(entry.open, false);
     // 최대화는 사용자가 직접 켠 상태일 때만 복원한다(닫힌 창은 항상 보통 크기로 돌아온다).
-    windows[id] = { ...box, open, minimized: open && bool(entry.minimized, false), maximized: open && bool(entry.maximized, false), z: open ? ++z : 0 };
+    windows[id] = { ...box, open, minimized: open && bool(entry.minimized, false), maximized: open && bool(entry.maximized, false), z: open ? num(entry.z, 0) : 0 };
   }
-  // 시작 시 세션 창은 항상 열려 있고 맨 앞에 있다.
-  windows.sessions = { ...windows.sessions, open: true, minimized: false, z: ++z };
+  // 세션 주소로 들어왔으면 그 세션이 보이게 세션 창을 맨 앞에 연다.
+  if (enteredSession()) windows.sessions = { ...windows.sessions, open: true, minimized: false, z: Infinity };
+  // 겹친 순서는 마지막에 보던 대로 두고 1부터 다시 매긴다.
+  APP_IDS.filter((id) => windows[id].open).sort((a, b) => windows[a].z - windows[b].z).forEach((id, index) => { windows[id] = { ...windows[id], z: index + 1 }; });
   return windows;
 }
 
@@ -125,7 +134,7 @@ function initialState() {
   const mobile = isMobileWidth(W);
   const windows = restore(W, H, mobile);
   const nextZ = Math.max(0, ...APP_IDS.map((id) => windows[id].z)) + 1;
-  return { windows, focused: "sessions" as AppId | null, nextZ, mobile, closing: {} as Transient, minimizing: {} as Transient, dockOrder: readDockOrder() };
+  return { windows, focused: topmost(windows, { closing: {}, minimizing: {} }), nextZ, mobile, closing: {} as Transient, minimizing: {} as Transient, dockOrder: readDockOrder() };
 }
 
 /** 닫기 전에 물어볼 창. guard가 true를 돌려주면 지금은 닫지 않고, 사용자가 동의하면 guard가 proceed를 불러 닫는다. */
@@ -193,16 +202,22 @@ export const useDesktop = create<DesktopState>((set, get) => ({
 }));
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
+function saveLayout() {
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  const state = useDesktop.getState();
+  const windows: Saved = {};
+  for (const id of APP_IDS) {
+    const { open, minimized, maximized, x, y, w, h, z } = state.windows[id];
+    // 종료·최소화 트윈 중인 창은 최종 상태로 저장한다.
+    windows[id] = { open: open && !state.closing[id], minimized: minimized || Boolean(state.minimizing[id]), maximized, x, y, w, h, z };
+  }
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, windows })); } catch { /* 저장 실패는 화면 동작에 영향이 없다. */ }
+}
 useDesktop.subscribe((state) => {
   if (state.mobile || popoutApp) return;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    const windows: Saved = {};
-    for (const id of APP_IDS) {
-      const { open, minimized, maximized, x, y, w, h } = state.windows[id];
-      // 종료·최소화 트윈 중인 창은 최종 상태로 저장한다.
-      windows[id] = { open: open && !state.closing[id], minimized: minimized || Boolean(state.minimizing[id]), maximized, x, y, w, h };
-    }
-    try { localStorage.setItem(STORE_KEY, JSON.stringify({ version: 1, windows })); } catch { /* 저장 실패는 화면 동작에 영향이 없다. */ }
-  }, 200);
+  saveTimer = setTimeout(saveLayout, 200);
 });
+// 창을 닫자마자 새로고침해도 닫은 채로 남는다.
+window.addEventListener("pagehide", () => { if (saveTimer !== undefined) saveLayout(); });

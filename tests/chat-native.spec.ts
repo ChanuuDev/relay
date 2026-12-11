@@ -1,6 +1,6 @@
 import { mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { env, launch, ready, root, spawnEnv, stop, useRelayServer } from "./web-helpers";
 
 // Relay 내장 봇의 화면. 진짜 Claude Code 대신 가짜 에이전트(tests/fixtures/native-bot/fake-agent.ts)를 돌린다.
@@ -31,6 +31,21 @@ async function openChat(page: Page) {
 }
 
 const settings = (page: Page) => page.locator(".planner-dialog.botset");
+
+/** 공통 드롭다운(shadcn Select)을 펼쳐 고른다. */
+async function choose(select: Locator, option: string | RegExp) {
+  await select.click();
+  await select.page().getByRole("option", { name: option, exact: typeof option === "string" }).click();
+  await expect(select.page().getByRole("listbox")).toHaveCount(0);
+}
+/** 드롭다운을 펼쳐 선택지를 읽고 닫는다. */
+async function choices(select: Locator) {
+  await select.click();
+  const texts = await select.page().getByRole("option").allTextContents();
+  await select.page().keyboard.press("Escape");
+  await expect(select.page().getByRole("listbox")).toHaveCount(0);
+  return texts;
+}
 
 /** 화면으로 봇을 만든다. 만들면 그 봇의 새 채팅이 열린다. */
 async function makeBot(page: Page, fill?: (dialog: ReturnType<typeof settings>) => Promise<void>) {
@@ -293,7 +308,6 @@ test("Relay 봇: 예약을 만들어 지금 돌리면 답이 예약의 채팅에
   await open();
   const dialog = settings(page);
   await expect(dialog).toContainText("아직 예약이 없습니다");
-  await expect(dialog).toContainText("Relay가 켜져 있을 때 돕니다");
   await dialog.getByRole("button", { name: "새 예약" }).click();
   const make = dialog.getByRole("button", { name: "예약 만들기" });
   await expect(make).toBeDisabled();
@@ -303,11 +317,11 @@ test("Relay 봇: 예약을 만들어 지금 돌리면 답이 예약의 채팅에
   await expect(dialog.locator(".botset-when-next")).toContainText("매주 월·수 오전 9:00");
   await dialog.getByRole("radio", { name: "주기" }).click();
   await dialog.getByLabel("간격", { exact: true }).fill("2");
-  await dialog.getByLabel("간격의 단위").selectOption("1");
+  await choose(dialog.getByLabel("간격의 단위"), "분마다");
   // 너무 잦은 예약은 만들지 못한다.
   await expect(dialog.locator(".botset-when-next")).toContainText("5분부터");
   await expect(make).toBeDisabled();
-  await dialog.getByLabel("간격의 단위").selectOption("60");
+  await choose(dialog.getByLabel("간격의 단위"), "시간마다");
   await expect(dialog.locator(".botset-when-next")).toContainText("2시간마다");
   await make.click();
 
@@ -347,28 +361,32 @@ test("Relay 봇: 에이전트와 그 에이전트의 모델·추론 강도를 �
     // 추론 강도는 고른 모델이 받는 것만 보인다.
     const model = dialog.getByLabel("모델", { exact: true });
     const effort = dialog.getByLabel("추론 강도");
-    const options = () => effort.locator("option").allTextContents();
-    await expect(model.locator("option", { hasText: "Opus Fake" })).toHaveCount(1, { timeout: 20_000 });
-    expect(await options()).toEqual(["기본", "낮음 (low)", "보통 (medium)", "높음 (high)"]);
-    await model.selectOption("opus");
-    expect(await options()).toContain("최대 (max)");
-    await effort.selectOption("max");
-    await model.selectOption("haiku");
+    await expect(model).toContainText("기본", { timeout: 20_000 });
+    await expect.poll(() => choices(effort)).toEqual(["기본", "낮음 (low)", "보통 (medium)", "높음 (high)"]);
+    await choose(model, /Opus Fake/);
+    expect(await choices(effort)).toContain("최대 (max)");
+    await choose(effort, "최대 (max)");
+    await expect(effort).toHaveText("최대 (max)");
+    await choose(model, /Haiku Fake/);
     await expect(effort).toBeDisabled();
-    await expect(effort).toHaveValue("");
+    await expect(effort).toHaveText("이 모델은 정할 수 없음");
+    // 목록에 없는 모델은 직접 적는다. 고르면 바로 적을 수 있다.
+    await choose(model, "직접 입력…");
+    await expect(model).toBeFocused();
+    await dialog.getByRole("button", { name: "목록에서 고르기" }).click();
     // 비용 한도는 없다.
     await expect(dialog).not.toContainText("비용 한도");
 
     // 다른 에이전트를 고르면 그 에이전트의 모델로 바뀌고, 할 수 없는 설정은 사라진다.
     await expect(dialog.getByRole("switch", { name: "화면에서 허락받기" })).toHaveCount(1);
     await agents.getByRole("radio", { name: /Grok/ }).click();
-    await expect(model.locator("option").first()).toHaveText("기본 (Grok Fake)");
-    expect(await options()).toEqual(["기본", "낮음 (low)", "높음 (high)"]);
+    await expect(model).toHaveText("기본 (Grok Fake)");
+    expect(await choices(effort)).toEqual(["기본", "낮음 (low)", "높음 (high)"]);
     await expect(dialog.getByRole("switch", { name: "화면에서 허락받기" })).toHaveCount(0);
     await agents.getByRole("radio", { name: /Antigravity/ }).click();
-    await model.selectOption("gemini-fake");
-    expect(await options()).toEqual(["기본", "낮음 (low)", "높음 (high)"]);
-    await effort.selectOption("high");
+    await choose(model, /Gemini Fake/);
+    expect(await choices(effort)).toEqual(["기본", "낮음 (low)", "높음 (high)"]);
+    await choose(effort, "높음 (high)");
   });
   await input.fill("안녕하세요");
   await input.press("Enter");
@@ -379,10 +397,10 @@ test("Relay 봇: 에이전트와 그 에이전트의 모델·추론 강도를 �
   // 만든 뒤에는 에이전트를 바꿀 수 없고, 모델과 추론 강도는 바꿀 수 있다.
   await chat.locator(".chat-bot", { hasText: BOT }).hover();
   await chat.locator('button[aria-label*="설정"]').first().click();
-  await expect(settings(page).locator(".botset-subtitle")).toHaveText("Relay 봇 · Antigravity");
+  await expect(settings(page).locator(".botset-head").getByRole("img", { name: "Antigravity" })).toBeVisible();
   await expect(settings(page).getByRole("radiogroup", { name: "에이전트" })).toHaveCount(0);
-  await expect(settings(page).getByLabel("모델", { exact: true })).toHaveValue("gemini-fake", { timeout: 20_000 });
-  await expect(settings(page).getByLabel("추론 강도")).toHaveValue("high");
+  await expect(settings(page).getByLabel("모델", { exact: true })).toHaveText(/Gemini Fake/, { timeout: 20_000 });
+  await expect(settings(page).getByLabel("추론 강도")).toHaveText("높음 (high)");
   expect(errors).toEqual([]);
 });
 

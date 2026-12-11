@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "radix-ui";
-import { AlertTriangle, Brain, CalendarClock, Check, ChevronDown, ChevronRight, Eye, FileText, Folder, FolderOpen, Hammer, Info, Plus, Save, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, X, Zap, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Brain, CalendarClock, Check, ChevronRight, Eye, FileText, Folder, FolderOpen, Hammer, Info, Plus, Save, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, X, Zap, type LucideIcon } from "lucide-react";
 import {
   MAX_NATIVE_BOT_DESCRIPTION, MAX_NATIVE_BOT_NAME, MAX_NATIVE_BOT_PATHS, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_EFFORTS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES,
   NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS,
@@ -9,6 +9,7 @@ import {
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { providerIcon } from "../../lib/planner";
 import { errorText, percent, rateUsage, useNativeBots, type NativeBotInput, type NativeBotMemoryFile, type NativeBotView } from "../../lib/native-bots";
@@ -68,11 +69,8 @@ function BotSettings({ target, onClose, onChanged, onOpenChat }: { target: BotSe
   const title = editing ? bot?.name ?? "봇 설정" : "새 Relay 봇";
   return <>
     <div className="planner-dialog-head botset-head">
-      <img className="chat-mark" src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt="" width={22} height={22} draggable={false} />
-      <div className="botset-heading">
-        <Dialog.Title className="botset-title">{title}</Dialog.Title>
-        <p className="botset-subtitle">{editing ? `Relay 봇 · ${NATIVE_BOT_ENGINE_LABELS[engine]}` : "Relay가 에이전트를 직접 띄우는 봇입니다. 다른 앱을 켜 둘 필요가 없습니다."}</p>
-      </div>
+      <img className="chat-mark" src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt={NATIVE_BOT_ENGINE_LABELS[engine]} title={NATIVE_BOT_ENGINE_LABELS[engine]} width={22} height={22} draggable={false} />
+      <Dialog.Title className="botset-title">{title}</Dialog.Title>
       {bot && bot.running > 0 && <span className="botset-running"><i aria-hidden="true" />답하는 중</span>}
       <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>
     </div>
@@ -129,20 +127,36 @@ export function Row({ label, hint, htmlFor, children }: { label: string; hint?: 
   </div>;
 }
 
-/** 봇은 Relay가 켜져 있어야 일한다. 앱에서 열었으면 PC를 켤 때 함께 켜지게 할 수 있다(모든 봇에 같이 적용되고 저장을 누르지 않아도 된다). */
+/** 공통 Select는 빈 값을 받지 않는다. 「기본」처럼 빈 값인 선택지는 이 값으로 바꿔 넘긴다. */
+const BLANK = "\u0000blank";
+
+/** 창 안의 선택 칸. 프로젝트의 공통 드롭다운(shadcn Select)을 쓴다. */
+export function BotSelect({ id, label, value, options, disabled, className, onChange }: {
+  id?: string; label?: string; value: string; options: ReadonlyArray<{ value: string; label: string }>; disabled?: boolean; className?: string; onChange: (value: string) => void;
+}) {
+  // 목록이 바뀌는 사이에 Radix가 빈 값을 알려 올 때가 있다. 사람이 고른 것이 아니므로 버린다.
+  return <Select value={value || BLANK} disabled={disabled} onValueChange={(next) => { if (next) onChange(next === BLANK ? "" : next); }}>
+    <SelectTrigger id={id} aria-label={label} className={className}><SelectValue /></SelectTrigger>
+    <SelectContent position="popper" sideOffset={6} className="planner-select-content">
+      {options.map((option) => <SelectItem key={option.value || BLANK} value={option.value || BLANK}>{option.label}</SelectItem>)}
+    </SelectContent>
+  </Select>;
+}
+
+/** 봇은 Relay가 켜져 있어야 일한다. 앱에서 열었으면 PC를 켤 때 함께 켜지게 할 수 있다(모든 봇에 같이 적용되고 저장을 누르지 않아도 된다). 브라우저에서는 켜고 끌 수 없으므로 보이지 않는다. */
 function StartupCard() {
   const on = useStartup();
+  if (on === null) return null;
   return <section className="botset-card">
-    <Row label="PC를 켤 때 Relay 켜기" hint="봇은 Relay가 켜져 있을 때만 일합니다. 모든 봇에 함께 적용됩니다">
-      {on === null ? <p className="botset-startup-note">Relay Windows 앱에서 이 화면을 열면 켜고 끌 수 있습니다.</p>
-        : <label className="planner-switch"><input type="checkbox" role="switch" checked={on} aria-label="PC를 켤 때 Relay 켜기" onChange={(event) => setStartup(event.target.checked)} /><span aria-hidden="true" /></label>}
+    <Row label="PC를 켤 때 Relay 켜기">
+      <label className="planner-switch"><input type="checkbox" role="switch" checked={on} aria-label="PC를 켤 때 Relay 켜기" onChange={(event) => setStartup(event.target.checked)} /><span aria-hidden="true" /></label>
     </Row>
   </section>;
 }
 
 /** 줄을 더하고 빼는 목록(프로젝트 폴더, 허락한 명령). */
-function LineList({ id, items, onChange, placeholder, addLabel, max, check, icon: Icon, empty }: {
-  id: string; items: string[]; onChange: (items: string[]) => void; placeholder: string; addLabel: string; max: number; check: (value: string) => string | null; icon: LucideIcon; empty: string;
+function LineList({ id, items, onChange, placeholder, addLabel, max, check, icon: Icon }: {
+  id: string; items: string[]; onChange: (items: string[]) => void; placeholder: string; addLabel: string; max: number; check: (value: string) => string | null; icon: LucideIcon;
 }) {
   const [value, setValue] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -156,10 +170,10 @@ function LineList({ id, items, onChange, placeholder, addLabel, max, check, icon
     setValue(""); setProblem(null);
   }
   return <div className="botset-lines">
-    {items.length ? <ul className="botset-line-list" aria-label={addLabel}>
+    {items.length > 0 && <ul className="botset-line-list" aria-label={addLabel}>
       {items.map((item) => <li key={item}><Icon aria-hidden="true" /><code title={item}>{item}</code>
         <button type="button" className="chat-icon-button" aria-label={`${item} 빼기`} title="빼기" onClick={() => onChange(items.filter((entry) => entry !== item))}><X aria-hidden="true" /></button></li>)}
-    </ul> : <p className="botset-line-empty">{empty}</p>}
+    </ul>}
     <div className="botset-line-add">
       <Input id={id} value={value} placeholder={placeholder} spellCheck={false} autoComplete="off" aria-invalid={problem ? true : undefined}
         onChange={(event) => { setValue(event.target.value); setProblem(null); }}
@@ -176,10 +190,10 @@ function FolderList({ id, items, onChange }: { id: string; items: string[]; onCh
   const buttonRef = useRef<HTMLButtonElement>(null);
   const full = items.length >= MAX_NATIVE_BOT_PATHS;
   return <div className="botset-lines">
-    {items.length ? <ul className="botset-line-list" aria-label="프로젝트 폴더">
+    {items.length > 0 && <ul className="botset-line-list" aria-label="프로젝트 폴더">
       {items.map((item) => <li key={item} className="botset-folder" title={item}><Folder aria-hidden="true" /><span><strong>{item.split(/[\\/]/).filter(Boolean).at(-1) ?? item}</strong><small>{item}</small></span>
         <button type="button" className="chat-icon-button" aria-label={`${item} 빼기`} title="빼기" onClick={() => onChange(items.filter((entry) => entry !== item))}><X aria-hidden="true" /></button></li>)}
-    </ul> : <p className="botset-line-empty">없음 — 봇은 자기 집 폴더만 씁니다</p>}
+    </ul>}
     <div className="botset-line-add">
       <Button ref={buttonRef} id={id} type="button" variant="outline" size="sm" disabled={full} onClick={() => setPicking(true)}><FolderOpen aria-hidden="true" />{items.length ? "폴더 더 고르기" : "폴더 고르기"}</Button>
       {full && <span className="botset-line-empty">{MAX_NATIVE_BOT_PATHS}개까지 고를 수 있습니다.</span>}
@@ -194,7 +208,7 @@ const EFFORT_LABELS: Record<NativeBotEffort, string> = { none: "없음", minimal
 function EngineCards({ value, onChange, children }: { value: NativeBotEngine; onChange: (engine: NativeBotEngine) => void; children: ReactNode }) {
   const engines = useNativeBots((state) => state.engines);
   return <section className="botset-card" aria-labelledby="botset-engine-label">
-    <div className="botset-section-head"><h3 id="botset-engine-label">에이전트</h3><span>이 PC에 로그인해 둔 구독을 그대로 씁니다. 에이전트는 만든 뒤에 바꿀 수 없습니다.</span></div>
+    <div className="botset-section-head"><h3 id="botset-engine-label">에이전트</h3></div>
     <div className="botset-engines" role="radiogroup" aria-labelledby="botset-engine-label">
       {NATIVE_BOT_ENGINES.map((engine) => {
         const status = engines?.find((item) => item.engine === engine);
@@ -236,19 +250,18 @@ function ModelFields({ engine, model, effort, onChange }: { engine: NativeBotEng
       <div className="botset-field"><label htmlFor="botset-model">모델</label>
         {free ? <span className="botset-typed"><Input id="botset-model" value={model} placeholder="기본" maxLength={80} spellCheck={false} autoComplete="off" autoFocus={typing} onChange={(event) => pick(event.target.value)} />
             {models.length > 0 && <button type="button" className="chat-icon-button" aria-label="목록에서 고르기" title="목록에서 고르기" onClick={() => { setTyping(false); if (model && !known) pick(""); }}><X aria-hidden="true" /></button>}</span>
-          : <span className="botset-selectbox"><select id="botset-model" className="botset-select" value={model} disabled={loading && !model} onChange={(event) => { if (event.target.value === CUSTOM) setTyping(true); else pick(event.target.value); }}>
-              <option value="">{loading ? "불러오는 중…" : listed?.base.label ? `기본 (${listed.base.label})` : "기본"}</option>
-              {models.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-              {model && !known && <option value={model}>{model}</option>}
-              {!loading && <option value={CUSTOM}>직접 입력…</option>}
-            </select><ChevronDown aria-hidden="true" /></span>}
+          : <BotSelect id="botset-model" value={model} disabled={loading && !model} onChange={(value) => { if (value === CUSTOM) setTyping(true); else pick(value); }} options={[
+              { value: "", label: loading ? "불러오는 중…" : listed?.base.label ? `기본 (${listed.base.label})` : "기본" },
+              ...models.map((item) => ({ value: item.id, label: item.label })),
+              ...(model && !known ? [{ value: model, label: model }] : []),
+              ...(loading ? [] : [{ value: CUSTOM, label: "직접 입력…" }]),
+            ]} />}
       </div>
       <div className="botset-field"><label htmlFor="botset-effort">추론 강도</label>
-        <span className="botset-selectbox"><select id="botset-effort" className="botset-select" value={effort} disabled={none && !effort} onChange={(event) => onChange({ effort: event.target.value as NativeBotEffort | "" })}>
-          <option value="">{none ? (model ? "이 모델은 정할 수 없음" : "모델을 먼저 고르세요") : "기본"}</option>
-          {efforts.map((item) => <option key={item} value={item}>{EFFORT_LABELS[item]} ({item})</option>)}
-          {effort && !efforts.includes(effort) && <option value={effort}>{EFFORT_LABELS[effort]} ({effort})</option>}
-        </select><ChevronDown aria-hidden="true" /></span>
+        <BotSelect id="botset-effort" value={effort} disabled={none && !effort} onChange={(value) => onChange({ effort: value as NativeBotEffort | "" })} options={[
+          { value: "", label: none ? (model ? "이 모델은 정할 수 없음" : "모델을 먼저 고르세요") : "기본" },
+          ...[...efforts, ...(effort && !efforts.includes(effort) ? [effort] : [])].map((item) => ({ value: item, label: `${EFFORT_LABELS[item]} (${item})` })),
+        ]} />
       </div>
     </div>
     {!loading && listed?.error && <p className="botset-model-note"><Info aria-hidden="true" />{listed.error} 모델 이름을 직접 적을 수 있습니다.</p>}
@@ -270,7 +283,7 @@ function McpCard({ value, level, onChange }: { value: string; level: NativeBotLe
   const servers = nativeBotMcpServers(value);
   return <details className="botset-card botset-mcp">
     <summary><ChevronRight aria-hidden="true" /><strong>MCP 서버</strong><span>{servers.length ? servers.join(", ") : value.trim() ? "형식을 확인해 주세요" : "없음"}</span></summary>
-    <p>이 봇만 쓰는 도구 서버를 JSON으로 적습니다. 토큰 같은 비밀값은 그대로 적지 말고 환경 변수로 두어 <code>{"${DOCS_TOKEN}"}</code>처럼 가리키세요.{level === "read" && " 읽기 권한에서는 붙이지 않습니다."}</p>
+    <p>토큰 같은 비밀값은 환경 변수로 두고 <code>{"${DOCS_TOKEN}"}</code>처럼 적으세요.{level === "read" && " 읽기 권한에서는 붙이지 않습니다."}</p>
     <Textarea className="botset-text" value={value} spellCheck={false} aria-label="MCP 서버 설정(JSON)" placeholder={MCP_EXAMPLE} onChange={(event) => onChange(event.target.value)} />
   </details>;
 }
@@ -330,21 +343,18 @@ function SettingsPanel({ bot, engine, onEngine, onClose, onChanged }: { bot?: Na
       <Row label="이름" htmlFor="botset-name">
         <Input id="botset-name" value={draft.name} maxLength={MAX_NATIVE_BOT_NAME} placeholder="예: 코드 조수" autoFocus={!bot} autoComplete="off" required onChange={(event) => set({ name: event.target.value })} />
       </Row>
-      <Row label="맡은 일" hint="봇 목록과 봇의 지침에 보입니다" htmlFor="botset-description">
+      <Row label="맡은 일" htmlFor="botset-description">
         <Input id="botset-description" value={draft.description} maxLength={MAX_NATIVE_BOT_DESCRIPTION} placeholder="예: Relay 저장소의 코드를 읽고 고친다" autoComplete="off" onChange={(event) => set({ description: event.target.value })} />
       </Row>
-      {bot && <Row label="켜기" hint="끄면 새 말을 받지 않고, 답하던 것은 멈춥니다">
+      {bot && <Row label="켜기">
         <label className="planner-switch"><input type="checkbox" role="switch" checked={draft.enabled} aria-label="봇 켜기" onChange={(event) => set({ enabled: event.target.checked })} /><span aria-hidden="true" /></label>
       </Row>}
     </section>
 
-    {bot && <section className="botset-card">
-      <div className="botset-section-head"><h3>모델</h3><span>고르지 않으면 {NATIVE_BOT_ENGINE_LABELS[engine]}의 기본값을 씁니다. 다음 말부터 바뀝니다.</span></div>
-      {models}
-    </section>}
+    {bot && <section className="botset-card">{models}</section>}
 
     <section className="botset-card" aria-labelledby="botset-level-label">
-      <div className="botset-section-head"><h3 id="botset-level-label">권한</h3><span>봇은 여기서 허락한 만큼만 합니다.</span></div>
+      <div className="botset-section-head"><h3 id="botset-level-label">권한</h3></div>
       <div className="botset-levels" role="radiogroup" aria-labelledby="botset-level-label">
         {NATIVE_BOT_LEVELS.map((level) => {
           const Icon = LEVEL_ICONS[level];
@@ -353,18 +363,17 @@ function SettingsPanel({ bot, engine, onEngine, onClose, onChanged }: { bot?: Na
           </button>;
         })}
       </div>
-      <p className="botset-level-hint" data-level={draft.level}>{draft.level === "full" && <AlertTriangle aria-hidden="true" />}{NATIVE_BOT_LEVEL_HINTS[draft.level]}
-        {draft.level === "full" && " 믿고 맡길 일에만 쓰세요."}</p>
+      {draft.level === "full" && <p className="botset-level-hint"><AlertTriangle aria-hidden="true" />이 PC에서 내가 할 수 있는 일을 모두 할 수 있습니다. 믿고 맡길 일에만 쓰세요.</p>}
       {note && <p className="botset-engine-note"><Info aria-hidden="true" />{note}</p>}
-      {draft.level !== "full" && features.ask && <Row label="화면에서 허락받기" hint="허락하지 않은 일은 채팅에서 물어봅니다. 예약은 묻지 않고 거부합니다">
+      {draft.level !== "full" && features.ask && <Row label="화면에서 허락받기">
         <label className="planner-switch"><input type="checkbox" role="switch" checked={draft.ask} aria-label="화면에서 허락받기" onChange={(event) => set({ ask: event.target.checked })} /><span aria-hidden="true" /></label>
       </Row>}
-      <Row label="프로젝트 폴더" hint={draft.level === "read" ? "봇이 읽을 수 있는 폴더" : "봇이 읽고 고칠 수 있는 폴더"}>
+      <Row label="프로젝트 폴더">
         <FolderList id="botset-folders" items={draft.projectPaths} onChange={(projectPaths) => set({ projectPaths })} />
       </Row>
-      {draft.level === "work" && features.rules && <Row label="허락한 명령" hint="Relay 명령은 이미 허락돼 있습니다. curl·powershell처럼 무엇이든 하는 명령을 허락하면 「전부」와 같습니다" htmlFor="botset-tools">
+      {draft.level === "work" && features.rules && <Row label="허락한 명령" hint="curl·powershell을 허락하면 「전부」와 같습니다" htmlFor="botset-tools">
         <LineList id="botset-tools" items={draft.allowedTools} onChange={(allowedTools) => set({ allowedTools })} placeholder="Bash(git status *)" addLabel="허락한 명령" max={MAX_NATIVE_BOT_TOOLS} icon={SquareTerminal}
-          empty="없음 — 거부된 명령은 답 아래에서 바로 허락할 수 있습니다" check={(value) => (TOOL_RULE.test(value) ? null : "Bash(git status *) 꼴로 적어 주세요.")} />
+          check={(value) => (TOOL_RULE.test(value) ? null : "Bash(git status *) 꼴로 적어 주세요.")} />
       </Row>}
     </section>
 
@@ -378,7 +387,7 @@ function SettingsPanel({ bot, engine, onEngine, onClose, onChanged }: { bot?: Na
     <div className="botset-foot">
       {bot && <Button type="button" ref={deleteRef} variant="ghost" size="sm" className="planner-danger" onClick={() => { setPurge(false); setRemoving(true); }}><Trash2 aria-hidden="true" />봇 지우기</Button>}
       <span className="planner-dialog-spacer" />
-      {saved && <span className="botset-saved" role="status"><Check aria-hidden="true" />저장했습니다. 다음 말부터 적용됩니다.</span>}
+      {saved && <span className="botset-saved" role="status"><Check aria-hidden="true" />저장했습니다</span>}
       <Button type="button" variant="outline" size="sm" onClick={onClose}>{bot ? "닫기" : "취소"}</Button>
       <Button type="submit" size="sm" disabled={!ready}>{bot ? "저장" : "봇 만들기"}</Button>
     </div>
@@ -413,7 +422,7 @@ function SoulPanel({ bot }: { bot: NativeBotView }) {
   return <div className="botset-body" id="botset-panel-soul" role="tabpanel" aria-labelledby="botset-tab-soul">
     <div className="botset-scroll">
     <section className="botset-card botset-editor">
-      <div className="botset-section-head"><h3>SOUL.md</h3><span>이 봇의 성격·말투·맡은 일·지킬 규칙을 적습니다. 다음 말부터 봇이 지침으로 읽습니다.</span></div>
+      <div className="botset-section-head"><h3>SOUL.md</h3></div>
       <Textarea className="botset-text" value={text ?? ""} disabled={text === null} spellCheck={false} aria-label="SOUL.md" placeholder={text === null ? "불러오는 중…" : "- 한국어로 답합니다.\n- 코드를 고치기 전에 계획을 먼저 말합니다."}
         onChange={(event) => { setText(event.target.value); setProblem(null); }} />
     </section>
@@ -483,16 +492,15 @@ function MemoryPanel({ bot }: { bot: NativeBotView }) {
 
   return <div className="botset-body" id="botset-panel-memory" role="tabpanel" aria-labelledby="botset-tab-memory">
     <div className="botset-scroll">
-    <section className="botset-card botset-memory">
-      <div className="botset-section-head"><h3>기억</h3><span>봇이 다음 대화에서도 알아야 할 것을 스스로 적어 두는 곳입니다. 채팅이 달라도 같은 기억을 봅니다.</span></div>
+    <section className="botset-card botset-memory" aria-label="기억">
       <div className="botset-memory-split">
         <div className="botset-memory-side">
-          {files === null ? <p className="botset-line-empty">불러오는 중…</p> : files.length ? <ul className="botset-memory-list" aria-label="기억 파일">
+          {files === null ? <p className="botset-line-empty">불러오는 중…</p> : files.length > 0 && <ul className="botset-memory-list" aria-label="기억 파일">
             {files.map((file) => <li key={file.name}><button type="button" aria-current={file.name === name ? "true" : undefined} onClick={() => void open(file.name)}>
               <FileText aria-hidden="true" /><span className="botset-memory-name">{file.name}</span>
               <span className="botset-memory-meta">{sizeText(file.size)} · {relativeTime(new Date(file.updatedAt).toISOString())}</span>
             </button></li>)}
-          </ul> : <p className="botset-line-empty">아직 기억이 없습니다. 봇에게 「기억해 둬」라고 말하면 여기에 적습니다.</p>}
+          </ul>}
           <form className="botset-line-add" data-plain="" onSubmit={(event) => void create(event)}>
             <Input value={fresh} placeholder="새 기억 이름" aria-label="새 기억 파일 이름" maxLength={110} autoComplete="off" spellCheck={false} onChange={(event) => setFresh(event.target.value)} />
             <Button type="submit" variant="outline" size="sm" disabled={!fresh.trim() || busy} aria-label="기억 파일 만들기"><Plus aria-hidden="true" /></Button>
@@ -503,7 +511,7 @@ function MemoryPanel({ bot }: { bot: NativeBotView }) {
             <div className="botset-memory-head"><strong>{name}</strong>
               <button type="button" ref={removeRef} className="chat-icon-button" aria-label={`${name} 지우기`} title="이 기억 지우기" onClick={() => setRemoving(true)}><Trash2 aria-hidden="true" /></button></div>
             <Textarea className="botset-text" value={text} spellCheck={false} aria-label={`${name} 내용`} onChange={(event) => { setText(event.target.value); setProblem(null); }} />
-          </> : <p className="botset-empty">{files?.length ? "왼쪽에서 기억을 고르세요." : "기억 파일을 만들거나 봇이 적기를 기다립니다."}</p>}
+          </> : files && <p className="botset-empty">{files.length ? "왼쪽에서 기억을 고르세요" : "아직 기억이 없습니다"}</p>}
         </div>
       </div>
     </section>

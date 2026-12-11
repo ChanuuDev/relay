@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CalendarClock, ChevronDown, LoaderCircle, MessageSquare, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, CalendarClock, LoaderCircle, MessageSquare, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import {
   botScheduleRuleLabel, botScheduleTimeLabel, MAX_BOT_SCHEDULE_MINUTES, MAX_BOT_SCHEDULE_TEXT, MAX_BOT_SCHEDULE_TITLE, MAX_BOT_SCHEDULES, MIN_BOT_SCHEDULE_MINUTES, nextBotScheduleTime,
   relativeTime, WEEKDAY_LABELS, type BotScheduleRule,
@@ -9,12 +9,13 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { errorText, useNativeBots, type BotScheduleView, type NativeBotView } from "../../lib/native-bots";
-import { Row } from "./chat-bot-settings";
+import { BotSelect, Row } from "./chat-bot-settings";
 
 type Kind = BotScheduleRule["kind"];
 type Draft = { title: string; text: string; kind: Kind; time: string; days: number[]; amount: string; unit: 1 | 60 | 1440; at: string; keep: boolean };
 
 const KINDS: ReadonlyArray<readonly [Kind, string]> = [["daily", "정한 시각"], ["every", "주기"], ["once", "한 번"]];
+const UNITS = [{ value: "1", label: "분마다" }, { value: "60", label: "시간마다" }, { value: "1440", label: "일마다" }];
 /** 월요일부터 보인다. */
 const DAYS = [1, 2, 3, 4, 5, 6, 0];
 const two = (value: number) => String(value).padStart(2, "0");
@@ -78,10 +79,8 @@ export function SchedulePanel({ bot, onOpenChat }: { bot: NativeBotView; onOpenC
   return <div className="botset-body" id="botset-panel-schedules" role="tabpanel" aria-labelledby="botset-tab-schedules">
     <div className="botset-scroll">
       <section className="botset-card" aria-label="예약 목록">
-        <div className="botset-section-head"><h3>예약</h3><span>정한 때에 봇에게 말을 보냅니다. 답은 예약마다 하나인 채팅에 쌓입니다.</span></div>
         {items === null ? <p className="botset-empty">불러오는 중…</p>
-          : items.length === 0 ? <div className="botset-schedule-empty"><span><CalendarClock aria-hidden="true" /></span><strong>아직 예약이 없습니다</strong>
-            아침마다 밤새 온 것을 정리하게 하거나, 두 시간마다 무언가를 살펴보게 할 수 있습니다.</div>
+          : items.length === 0 ? <div className="botset-schedule-empty"><span><CalendarClock aria-hidden="true" /></span><strong>아직 예약이 없습니다</strong></div>
           : items.map((item) => <article key={item.id} className="botset-schedule" data-off={item.enabled ? undefined : ""} aria-label={item.title}>
             <span className="botset-schedule-icon" aria-hidden="true"><CalendarClock /></span>
             <div className="botset-schedule-main">
@@ -106,7 +105,6 @@ export function SchedulePanel({ bot, onOpenChat }: { bot: NativeBotView; onOpenC
             </div>
           </article>)}
       </section>
-      <p className="botset-startup-note">Relay가 켜져 있을 때 돕니다. 꺼져 있거나 PC가 잠든 동안 지난 예약은 다시 켜질 때 한 번 돕니다.</p>
       {problem && <p className="botset-problem" role="alert"><AlertTriangle aria-hidden="true" />{problem}</p>}
     </div>
     <div className="botset-foot">
@@ -142,11 +140,11 @@ function ScheduleForm({ bot, schedule, onCancel, onSaved }: { bot: NativeBotView
   return <form className="botset-body" id="botset-panel-schedules" role="tabpanel" aria-labelledby="botset-tab-schedules" onSubmit={(event) => void submit(event)}>
     <div className="botset-scroll">
       <section className="botset-card" aria-label={schedule ? "예약 고치기" : "새 예약"}>
-        <Row label="시킬 말" hint="정한 때에 이 말을 봇에게 보냅니다" htmlFor="botset-schedule-text">
+        <Row label="시킬 말" htmlFor="botset-schedule-text">
           <Textarea id="botset-schedule-text" className="botset-said" value={draft.text} maxLength={MAX_BOT_SCHEDULE_TEXT} autoFocus required placeholder="예: 업무 보드를 보고 오늘 할 일 세 가지를 골라 까닭과 함께 알려 줘"
             onChange={(event) => set({ text: event.target.value })} />
         </Row>
-        <Row label="이름" hint="비우면 시킬 말의 첫 줄입니다" htmlFor="botset-schedule-title">
+        <Row label="이름" htmlFor="botset-schedule-title">
           <Input id="botset-schedule-title" value={draft.title} maxLength={MAX_BOT_SCHEDULE_TITLE} placeholder="예: 아침 정리" autoComplete="off" onChange={(event) => set({ title: event.target.value })} />
         </Row>
         <Row label="언제">
@@ -163,8 +161,7 @@ function ScheduleForm({ bot, schedule, onCancel, onSaved }: { bot: NativeBotView
                 </div>
               </> : draft.kind === "every" ? <>
                 <Input type="number" aria-label="간격" min={1} value={draft.amount} required onChange={(event) => set({ amount: event.target.value })} />
-                <span className="botset-selectbox"><select className="botset-select" aria-label="간격의 단위" value={draft.unit} onChange={(event) => set({ unit: Number(event.target.value) as Draft["unit"] })}>
-                  <option value={1}>분마다</option><option value={60}>시간마다</option><option value={1440}>일마다</option></select><ChevronDown aria-hidden="true" /></span>
+                <BotSelect label="간격의 단위" value={String(draft.unit)} options={UNITS} onChange={(value) => set({ unit: Number(value) as Draft["unit"] })} />
               </> : <Input type="datetime-local" aria-label="날짜와 시각" value={draft.at} required onChange={(event) => set({ at: event.target.value })} />}
             </div>
             <p className="botset-when-next" data-tone={rule && next !== null ? undefined : "warn"} role="status">
@@ -172,7 +169,7 @@ function ScheduleForm({ bot, schedule, onCancel, onSaved }: { bot: NativeBotView
                 : `${rule.kind === "once" ? "" : `${botScheduleRuleLabel(rule)} · `}${rule.kind === "once" ? "" : "첫 실행 "}${botScheduleTimeLabel(next)}${rule.kind === "once" ? "에 한 번 실행" : ""}`}</p>
           </div>
         </Row>
-        <Row label="이어 가기" hint="켜면 앞선 답을 기억한 채 이어서 합니다. 끄면 매번 새로 시작합니다">
+        <Row label="이어 가기">
           <label className="planner-switch"><input type="checkbox" role="switch" checked={draft.keep} aria-label="이어 가기" onChange={(event) => set({ keep: event.target.checked })} /><span aria-hidden="true" /></label>
         </Row>
       </section>

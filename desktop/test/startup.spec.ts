@@ -22,7 +22,9 @@ test.beforeEach(async () => {
   writeFileSync(path.join(directory, "config.json"), JSON.stringify({ schemaVersion: 2, webPort: port, mode: "local", desktop: { autoLaunch: false, closeToTray: true } }));
   app = await electron.launch({ args: [path.join(root, "desktop"), `--user-data-dir=${path.join(directory, "electron")}`], env: { ...process.env,
     RELAY_USER_HOME: path.join(directory, "home"), CODEX_HOME: path.join(directory, "home/.codex"), GROK_HOME: path.join(directory, "home/.grok"),
-    RELAY_DATA_DIR: directory, RELAY_DESKTOP_NO_INSTALL: "1", RELAY_DESKTOP_RELAY_EXE: path.join(root, "dist", "relay.exe") } });
+    RELAY_DATA_DIR: directory, RELAY_DESKTOP_NO_INSTALL: "1", RELAY_DESKTOP_RELAY_EXE: path.join(root, "dist", "relay.exe"),
+    // 봇 설정 창이 이 PC의 진짜 에이전트를 띄우지 않게 한다.
+    ...Object.fromEntries(["CLAUDE", "CODEX", "ANTIGRAVITY", "GROK"].map((name) => [`RELAY_${name}_CLI`, path.join(directory, "없는-에이전트.exe")])) } });
 });
 
 test.afterEach(async () => {
