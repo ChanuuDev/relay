@@ -6,7 +6,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { Marked, type marked } from "marked";
 import {
   Alert, Emoji, FootnoteDefinition, FootnoteReference, Highlight, HtmlContainer, HtmlInline, Ins, Kbd, MathBlockSyntax, MathInline, NoteBlockquote, NoteDetails,
-  NoteDetailsContent, NoteDetailsSummary, NoteImage, NoteLink, NoteTableCell, NoteTableHeader, Subscript, Superscript,
+  NoteDetailsContent, NoteDetailsSummary, NoteImage, NoteLink, NoteParagraph, NoteTableCell, NoteTableHeader, Subscript, Superscript,
 } from "./nodes";
 import { HtmlBlock, NoteCodeBlock, noteContext } from "./preview";
 import { MarkdownDecorations } from "./plugins";
@@ -29,13 +29,15 @@ export function markdownExtensions(context: MarkdownContext = noteContext, place
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3, 4, 5, 6] },
-      // 밑줄은 Markdown 문법이 없어 <ins>·<u>로 쓰는 Ins로 대신한다. 코드 블록·인용은 아래에서 바꾼 것을 쓴다.
+      // 밑줄은 Markdown 문법이 없어 <ins>·<u>로 쓰는 Ins로 대신한다. 문단·코드 블록·인용은 아래에서 바꾼 것을 쓴다.
       underline: false,
+      paragraph: false,
       codeBlock: false,
       blockquote: false,
       link: false,
     }),
     NoteLink.configure({ openOnClick: false, autolink: true, linkOnPaste: true, defaultProtocol: "https", HTMLAttributes: { rel: "noopener noreferrer nofollow", target: "_blank" } }),
+    NoteParagraph,
     NoteBlockquote,
     Alert,
     TaskList,

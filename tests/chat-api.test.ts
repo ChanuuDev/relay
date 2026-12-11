@@ -265,6 +265,36 @@ describe("채팅 API", () => {
     expect(unreachable.messages[1]!.error).toContain("답을 받아 올 수 없습니다");
   });
 
+  test("추론 강도: 새 채팅에 정해 보내고, 바꾸면 다음 말부터 쓰며, 비우면 다시 봇 설정을 따른다", async () => {
+    const response = await call("POST", "/api/v1/chats", { target: { adapterId: "fake", targetId: "fake:1" }, text: "안녕", effort: "high" });
+    expect(response.status).toBe(201);
+    const created = await response.json() as ChatDetailResponse;
+    const id = created.thread.id;
+    await service.settled();
+    expect(created.thread.effort).toBe("high");
+    expect(bot.sent[0]!.effort).toBe("high");
+
+    const say = async (text: string) => {
+      bot.updates.push({ state: "done", text: "네.", activity: quiet });
+      await sync(id);
+      await call("POST", `/api/v1/chats/${id}/messages`, { text });
+      await service.settled();
+      return bot.sent.at(-1)!;
+    };
+    const changed = await call("POST", `/api/v1/chats/${id}/effort`, { effort: "low" });
+    expect((await changed.json() as ChatDetailResponse).thread.effort).toBe("low");
+    expect((await say("이어서")).effort).toBe("low");
+    expect((await (await call("GET", "/api/v1/chats")).json() as ChatListResponse).items[0]!.effort).toBe("low");
+    const cleared = await (await call("POST", `/api/v1/chats/${id}/effort`, { effort: null })).json() as ChatDetailResponse;
+    expect(cleared.thread).not.toHaveProperty("effort");
+    expect(await say("또")).not.toHaveProperty("effort");
+
+    for (const body of [{ effort: "extreme" }, { effort: "low", model: "x" }, []]) expect((await call("POST", `/api/v1/chats/${id}/effort`, body)).status).toBe(400);
+    expect((await call("POST", "/api/v1/chats", { target: { adapterId: "fake", targetId: "fake:1" }, text: "안녕", effort: "extreme" })).status).toBe(400);
+    expect((await call("POST", "/api/v1/chats/cht_없음/effort", { effort: "low" })).status).toBe(404);
+    expect((await call("GET", `/api/v1/chats/${id}/effort`)).status).toBe(405);
+  });
+
   test("이름 바꾸기 · 봇 앱에서 열기 · 지우기", async () => {
     const created = await start();
     const id = created.thread.id;

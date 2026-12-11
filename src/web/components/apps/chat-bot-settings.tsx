@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "radix-ui";
 import { AlertTriangle, Brain, CalendarClock, Check, ChevronRight, Eye, FileText, Folder, FolderOpen, Hammer, Info, Plus, Save, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, X, Zap, type LucideIcon } from "lucide-react";
 import {
-  MAX_NATIVE_BOT_DESCRIPTION, MAX_NATIVE_BOT_NAME, MAX_NATIVE_BOT_PATHS, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_EFFORTS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES,
+  MAX_NATIVE_BOT_DESCRIPTION, MAX_NATIVE_BOT_NAME, MAX_NATIVE_BOT_PATHS, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES,
   NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS,
   nativeBotEngineNote, nativeBotMcpServers, relativeTime, type NativeBotEffort, type NativeBotEngine, type NativeBotLevel,
 } from "@relay/core";
@@ -12,7 +12,7 @@ import { Input } from "../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { providerIcon } from "../../lib/planner";
-import { errorText, percent, rateUsage, useNativeBots, type NativeBotInput, type NativeBotMemoryFile, type NativeBotView } from "../../lib/native-bots";
+import { EFFORT_LABELS, effortsOf, errorText, percent, rateUsage, useNativeBots, type NativeBotInput, type NativeBotMemoryFile, type NativeBotView } from "../../lib/native-bots";
 import { setStartup, useStartup } from "../../lib/startup";
 import { SchedulePanel } from "./chat-bot-schedules";
 import { FolderPickerDialog } from "./folder-picker";
@@ -202,8 +202,6 @@ function FolderList({ id, items, onChange }: { id: string; items: string[]; onCh
   </div>;
 }
 
-const EFFORT_LABELS: Record<NativeBotEffort, string> = { none: "없음", minimal: "최소", low: "낮음", medium: "보통", high: "높음", xhigh: "매우 높음", max: "최대", ultra: "울트라" };
-
 /** 봇을 돌릴 에이전트. 만들 때만 고른다. 고른 에이전트의 모델과 추론 강도를 그 아래에 이어 고른다(children). */
 function EngineCards({ value, onChange, children }: { value: NativeBotEngine; onChange: (engine: NativeBotEngine) => void; children: ReactNode }) {
   const engines = useNativeBots((state) => state.engines);
@@ -235,12 +233,7 @@ function ModelFields({ engine, model, effort, onChange }: { engine: NativeBotEng
   useEffect(() => setTyping(false), [engine]);
   const models = listed?.models ?? [];
   const known = models.find((item) => item.id === model);
-  // 목록에 없는 모델(직접 적은 것)은 어떤 강도를 받는지 모른다. 이 에이전트의 모델들이 받는 것을 모두 보인다.
-  const effortsFor = (id: string): readonly NativeBotEffort[] => {
-    if (!listed || (!models.length && !listed.base.efforts.length)) return NATIVE_BOT_EFFORTS.filter((item) => item !== "none" && item !== "minimal" && item !== "ultra");
-    if (!id) return listed.base.efforts;
-    return models.find((item) => item.id === id)?.efforts ?? NATIVE_BOT_EFFORTS.filter((item) => models.some((entry) => entry.efforts.includes(item)));
-  };
+  const effortsFor = (id: string) => effortsOf(listed, id);
   const efforts = effortsFor(model);
   const pick = (id: string) => onChange({ model: id, ...(effort && !effortsFor(id).includes(effort) ? { effort: "" as const } : {}) });
   const free = typing || (!loading && !models.length);

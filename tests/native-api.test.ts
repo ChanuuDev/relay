@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { NativeBotListResponse, NativeBotMemoryResponse, NativeBotModelsResponse, NativeBotResponse, NativeBotTextResponse } from "@relay/core";
+import type { AgentUsageResponse, NativeBotListResponse, NativeBotMemoryResponse, NativeBotModelsResponse, NativeBotResponse, NativeBotTextResponse } from "@relay/core";
 import { NativeBotAdapter } from "../src/bots/native.adapter";
 import { ensureHome, isBotHome } from "../src/bots/native/home";
 import type { NativeBots } from "../src/bots/native/index";
@@ -18,6 +18,7 @@ function bots(f: ReturnType<typeof fixture>, cli: { path: string | null; reason?
   const store = new NativeBotStore(f.db);
   const runner = new BotRunner({ store, botsDirectory, dataDirectory: f.dir });
   const adapter = new NativeBotAdapter({ store, runner, botsDirectory, resolveCli: () => cli, readVersion: async () => "2.1.341",
+    readUsage: async (engine) => (engine === "claude" ? { plan: "max", windows: [{ label: "5시간", ratio: 0.41 }] } : null),
     readModels: async (engine) => ({ models: [{ id: `${engine}-model`, label: engine, efforts: ["low", "high"] }], base: { efforts: ["low"] } }) });
   return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter }), botsDirectory };
 }
@@ -85,6 +86,16 @@ describe("내장 봇 API", () => {
     expect((await call("GET", "/api/v1/bots/native/engines?engine=cursor")).status).toBe(400);
     expect((await call("GET", "/api/v1/bots/native/engines?q=1")).status).toBe(400);
     expect((await call("POST", "/api/v1/bots/native/engines", {})).status).toBe(405);
+  });
+
+  test("에이전트 하나의 구독 사용량을 알려 주고, 알 수 없으면 까닭을 싣는다", async () => {
+    const ask = async (query: string) => (await (await call("GET", `/api/v1/bots/native/usage${query}`)).json() as AgentUsageResponse).usage;
+    expect(await ask("?engine=claude")).toMatchObject({ engine: "claude", plan: "max", windows: [{ label: "5시간", ratio: 0.41 }] });
+    expect(await ask("?engine=codex")).toMatchObject({ engine: "codex", windows: [], reason: expect.any(String) });
+    expect(await ask("?engine=grok")).toMatchObject({ engine: "grok", windows: [], reason: expect.any(String) });
+    for (const query of ["", "?engine=cursor", "?engine=claude&x=1"]) expect((await call("GET", `/api/v1/bots/native/usage${query}`)).status).toBe(400);
+    expect((await call("POST", "/api/v1/bots/native/usage", {})).status).toBe(405);
+    expect((await call("GET", "/api/v1/bots/native/usage?engine=claude", undefined, { "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
   });
 
   test("에이전트를 골라 봇을 만들고, 만든 뒤에는 바꾸지 못한다", async () => {

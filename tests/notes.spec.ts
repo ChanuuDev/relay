@@ -1126,6 +1126,26 @@ test("메모 창: 붙여 넣은 그림은 서버에 올려 본문에 넣고, Mer
   expect(errors).toEqual([]);
 });
 
+test("메모 창: 그림 한 장만 있는 줄이 든 메모도 다시 열어 이어 쓴다", async ({ page }) => {
+  const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
+  const picture = `![그림](/api/v1/notes/images/${"0".repeat(64)})`;
+  await seed(page, [{ id: "n", kind: "note", parentId: null, title: "그림 메모", body: `첫 줄\n\n${picture}` }], { selected: "n" });
+  await expect(page.locator(".note-prose img.note-image")).toHaveCount(1);
+  // 편집기는 커서 이동을 selectionchange로 늦게 받으므로 커서를 편집기에 바로 놓는다.
+  const caret = async (at: number | "end") => {
+    await page.evaluate((position) => (document.querySelector("#note-body") as HTMLElement & { editor: { commands: { focus: (at: number | "end") => void } } }).editor.commands.focus(position), at);
+    await expect(page.getByLabel("본문", { exact: true })).toBeFocused();
+  };
+  await caret(1 + "첫 줄".length);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("둘째 줄");
+  await caret("end");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("이어 쓴 줄");
+  await expect.poll(async () => ((await saved(page)).items as Array<{ id: string; body: string }>).find((entry) => entry.id === "n")?.body).toBe(`첫 줄\n\n둘째 줄\n\n${picture}\n\n이어 쓴 줄`);
+  expect(errors).toEqual([]);
+});
+
 test("메모 창: 글과 그림이 함께 든 클립보드는 글을 붙이고, 그림 단추로 고른 파일은 커서 자리에 넣는다", async ({ page, context }) => {
   await realClipboard(context);
   await seed(page, [{ id: "n", kind: "note", parentId: null, title: "표", body: "첫 줄" }], { selected: "n" });

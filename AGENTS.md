@@ -59,12 +59,18 @@ Relay의 버전은 SemVer(`MAJOR.MINOR.PATCH`)를 따르며, 루트 `package.jso
 
 ## 작업 마무리 지침
 
-이 저장소에서 작업 단위를 끝내면 사용자에게 따로 묻지 않고 **버전 올리기(코드 변경 시) → 검증 → 커밋 → 다시 설치 → 설치 파일 갱신 → 푸시**까지 무조건 수행한다. 문서만 바꾼 작업도 버전 올리기만 생략하고 나머지 단계는 모두 수행한다. 재설치·설치 파일 갱신·푸시를 건너뛴 채 작업을 끝냈다고 보고하지 않는다.
+이 저장소에서 작업 단위를 끝내면 사용자에게 따로 묻지 않고 **버전 올리기(코드 변경 시) → 검증 → 커밋 → 다시 설치 → 설치 파일 갱신 → 푸시 → Windows 앱 갱신(앱 코드 변경 시)**까지 무조건 수행한다. 문서만 바꾼 작업도 버전 올리기와 Windows 앱 갱신만 생략하고 나머지 단계는 모두 수행한다. 재설치·설치 파일 갱신·푸시와 필요한 Windows 앱 갱신을 건너뛴 채 작업을 끝냈다고 보고하지 않는다.
 
 1. **버전 올리기**: 앱·CLI·웹 화면·서버·데스크톱·스킬·공용 코어에 변화가 있으면 위 기준에 따라 `npm run version:bump -- <patch|minor>`로 버전을 올리고 `CHANGELOG.md`를 갱신한다. 문서·테스트·CI만 바꾼 경우 생략한다.
 2. **검증**: `npm run check`(secret scan → version check → typecheck → test → build → test:web → server → desktop)가 통과해야 한다. 실패하면 고친 뒤 다시 돌린다. 끝내 고치지 못하면 커밋·설치·푸시하지 않고 실패 내용을 그대로 알린다.
 3. **커밋**: `main`에 바로 커밋한다. 브랜치나 PR은 사용자가 요청할 때만 만든다.
 4. **다시 설치**: 현재 커밋으로 `npm run build`를 다시 돌린 뒤 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-cli.ps1 -Force`로 `~/.local/bin/relay.exe`와 훅·스킬을 바꾼다. 서버를 미리 닫지 않는다. 스크립트가 실행 중이라 잠긴 옛 파일을 옆으로 옮겨 교체하고, 옛 파일로 떠 있던 `relay web`을 같은 포트·저장소로 `relay web --reload` 해 출력에 `Web server restarted`를 남긴다. 그 줄이 없거나 `restart failed`면 `relay web --reload [--port <포트>]`를 직접 실행한다. 끝나면 `/api/v1/health`가 200이고 `appVersion`·`build`가 새 값인지 확인한다(열린 화면은 그 값을 보고 스스로 새로 고친다).
-5. **설치 파일 갱신**: 4단계와 같은 빌드로 `npm run dist -w @relay/desktop`을 실행해 `installer/`의 `Relay-Setup-<버전>.exe`·`relay.exe`·`install-cli.ps1`·`install.cmd`를 새로 만든다(이전 버전 `Relay-Setup-*.exe`는 스크립트가 자동 정리한다). 이 명령은 `relay.exe`를 다시 빌드하지 않고 `dist/relay.exe`를 담으므로, 끝나면 `installer/relay.exe`가 설치한 `~/.local/bin/relay.exe`와 같은 내용(해시)인지 확인한다. 설치된 Windows 앱은 다시 설치하지 않는다. 앱은 동봉한 `relay.exe`가 더 나중에 빌드됐을 때만 CLI를 바꾸므로 새 CLI를 되돌리지 않는다. `installer/`는 Git에서 제외한 배포물이라 커밋하지 않는다.
+5. **설치 파일 갱신**: 4단계와 같은 빌드로 `npm run dist -w @relay/desktop`을 실행해 `installer/`의 `Relay-Setup-<버전>.exe`·`relay.exe`·`install-cli.ps1`·`install.cmd`를 새로 만든다(이전 버전 `Relay-Setup-*.exe`는 스크립트가 자동 정리한다). 이 명령은 `relay.exe`를 다시 빌드하지 않고 `dist/relay.exe`를 담으므로, 끝나면 `installer/relay.exe`가 설치한 `~/.local/bin/relay.exe`와 같은 내용(해시)인지 확인한다. `installer/`는 Git에서 제외한 배포물이라 커밋하지 않는다.
 6. **푸시**: `git push origin main`. 원격이 앞서 있으면 `git pull --rebase` 뒤 다시 검증하고 푸시한다. 강제 푸시는 하지 않는다.
-7. **보고**: 버전(`이전 → 이후` 또는 동결), 커밋 해시, 설치와 서버 재시작 결과, 설치 파일 갱신 결과, 푸시 범위(`이전..이후`)를 짧게 알린다.
+7. **Windows 앱 갱신**: 이 PC에 설치된 앱(`%LOCALAPPDATA%\Programs\@relaydesktop\Relay.exe`)의 버전 이후로 앱 코드(`desktop/src`·`desktop/resources`·`desktop/electron-builder.yml`·Electron 버전)가 바뀌었으면, 5단계의 설치 파일로 앱도 갱신한다. 그렇지 않거나 앱이 설치돼 있지 않으면 건너뛴다(화면과 서버는 4단계의 CLI가 맡고, 옛 앱이 새 CLI를 되돌리지도 않는다). 앱 창이 닫혔다 다시 열리고 서버도 잠깐 내려가므로 아래 순서를 지킨다.
+   - **답변 확인**: 채팅에서 봇이 답하는 중이면 끝난 뒤에 한다. 설치하면 답변이 끊긴다.
+   - **앱 멈추기**: 위 경로에서 실행 중인 프로세스만 멈춘다. CLI 서버 `relay.exe`와 대소문자만 다르므로 이름으로 멈추지 않는다.
+   - **설치**: `installer/Relay-Setup-<버전>.exe /S`를 실행하고 끝날 때까지 기다린다.
+   - **다시 켜기**: 설치기가 CLI 서버까지 내리므로 PowerShell `Start-Process 'relay://web?port=<포트>'`로 다시 켠다. 앱은 켜져 있었을 때만 다시 켜고, 창 없이 트레이에만 있었으면 `--hidden`을 붙인다.
+   - **확인**: 앱의 버전이 새 값이고 `/api/v1/health`가 200인지 본다.
+8. **보고**: 버전(`이전 → 이후` 또는 동결), 커밋 해시, 설치와 서버 재시작 결과, 설치 파일 갱신 결과, 푸시 범위(`이전..이후`), Windows 앱 갱신 결과(건너뛰었으면 그 까닭)를 짧게 알린다.

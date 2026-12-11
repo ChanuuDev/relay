@@ -1,8 +1,8 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { create } from "zustand";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Bot, Check, ChevronDown, CircleStop, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Sparkles, Square, SquareArrowOutUpRight, SquarePen, SquareTerminal, Trash2, Upload, Wrench, type LucideIcon } from "lucide-react";
-import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, relativeTime, type ChatAnswer, type ChatAsk, type ChatStep, type ChatStepState } from "@relay/core";
+import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, relativeTime, type ChatAnswer, type ChatAsk, type ChatContext, type ChatStep, type ChatStepState } from "@relay/core";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { SplitView } from "../desktop/split-view";
@@ -14,11 +14,14 @@ import { popoutApp } from "../../lib/popout";
 import { popOut } from "../../lib/popout-open";
 import { openLocalFile } from "../../lib/chat-open";
 import { localPathOfUrl, resolveLocalPaths } from "../../lib/chat-markdown";
+import { pictureName, useLightbox } from "../../lib/chat-lightbox";
 import { markdownExtensions } from "./markdown";
 import { AttachMenu, AttachmentChips, attachmentKey, uploadAttachments, uploadFilesOf } from "./chat-attach";
 import { agentProvider, groupThreads, useChat, type ChatAttachment, type ChatBot, type ChatGroup, type ChatMessage, type ChatThread } from "../../lib/chat";
-import { costText, durationText, errorText, NATIVE_ADAPTER, nativeBotId, useNativeBots, type NativeBotView } from "../../lib/native-bots";
+import { costText, durationText, errorText, NATIVE_ADAPTER, nativeBotId, useNativeBots, type NativeBotEffort, type NativeBotView } from "../../lib/native-bots";
 import { BotSettingsDialog, type BotSettingsTarget } from "./chat-bot-settings";
+import { ChatLightbox } from "./chat-lightbox";
+import { ContextRing, EffortSelect, UsageMeter } from "./chat-meters";
 
 const LIST_POLL_MS = 3_000;
 const WORKING_POLL_MS = 1_200;
@@ -29,6 +32,7 @@ function useChatPolling() {
   useEffect(() => {
     let stopped = false;
     let busy = false;
+    let askingBots = false;
     let listAt = 0;
     let botsAt = 0;
     let detailAt = 0;
@@ -41,7 +45,11 @@ function useChatPolling() {
         const jobs: Array<Promise<void>> = [];
         const waiting = state.threads.some((thread) => thread.state === "working");
         if (now - listAt >= (state.status === "unavailable" ? 15_000 : waiting ? WORKING_POLL_MS : LIST_POLL_MS)) { listAt = now; jobs.push(state.refresh()); }
-        if (state.status !== "unavailable" && now - botsAt >= BOTS_POLL_MS) { botsAt = now; jobs.push(state.refreshBots(), useNativeBots.getState().refresh()); }
+        if (state.status !== "unavailable" && !askingBots && now - botsAt >= BOTS_POLL_MS) {
+          // 봇 목록은 다른 앱(Orca)까지 물어보느라 수십 초 걸리기도 한다. 그동안에도 답과 허락 물음은 제때 보이게 기다리지 않는다.
+          botsAt = now; askingBots = true;
+          void Promise.all([state.refreshBots(), useNativeBots.getState().refresh()]).finally(() => { askingBots = false; });
+        }
         if (state.view.kind === "thread" && state.status !== "unavailable") {
           const id = state.view.id;
           const detail = state.details[id];
@@ -136,6 +144,7 @@ function ChatApp() {
     <BotSettingsDialog target={settings} onChanged={(bot, what) => void botChanged(bot, what)}
       onOpenChat={(id) => { useBotDialog.getState().close(); useChat.getState().select(id); }}
       onClose={() => { useBotDialog.getState().close(); void useChat.getState().refreshBots(); }} />
+    <ChatLightbox />
   </>;
 }
 
@@ -279,7 +288,8 @@ function ChatMain({ onBack }: { onBack: () => void }) {
     <ChatHead key={`head:${key}`} thread={thread} bot={bot} draft={view.kind === "draft"} onBack={onBack} />
     <ChatScroll key={`scroll:${key}`} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={view.kind === "draft"} threadId={thread?.id} relayBotId={relayBotId} />
     <ChatNotice />
-    <ChatComposer key={`composer:${key}`} draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages[messages.length - 1]?.activity?.open)} threadId={thread?.id} stoppable={Boolean(relayBotId)} />
+    <ChatComposer key={`composer:${key}`} draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages[messages.length - 1]?.activity?.open)} threadId={thread?.id} relayBotId={relayBotId}
+      agent={bot.agent} effort={thread?.effort ?? null} context={messages.findLast((message) => message.activity?.context)?.activity?.context} />
     {dropping && <div className="chat-drop" aria-hidden="true"><span><Upload />놓으면 이 말에 붙입니다</span></div>}
   </section>;
 }
@@ -397,8 +407,15 @@ const ReplyBody = memo(function ReplyBody({ text }: { text: string }) {
     extensions: replyExtensions, content, contentType: "markdown", editable: false, injectCSS: false, immediatelyRender: true, shouldRerenderOnTransaction: false,
     editorProps: { attributes: { class: "note-prose chat-prose" } },
   }, [content]);
-  return <EditorContent editor={editor} className="chat-reply" />;
+  return <EditorContent editor={editor} className="chat-reply" onClick={enlarge} />;
 });
+
+/** 답 속의 그림을 누르면 크게 본다. 링크를 건 그림은 링크를 따라가고, 읽지 못한 그림은 그대로 둔다. */
+function enlarge(event: MouseEvent<HTMLElement>) {
+  const image = event.target as HTMLElement;
+  if (!(image instanceof HTMLImageElement) || !image.naturalWidth || image.closest("a")) return;
+  useLightbox.getState().show({ src: image.currentSrc || image.src, name: image.alt.trim() || pictureName(image.src) });
+}
 
 /** 답의 Markdown 원문을 복사한다. */
 function CopyReply({ text }: { text: string }) {
@@ -692,9 +709,17 @@ function useFileDrop(onFiles: (files: File[]) => void) {
   return [dropping, handlers] as const;
 }
 
-/** open은 봇이 답하는 중에도 말을 더할 수 있는 채팅이다(Relay 봇). */
-function ChatComposer({ draftKey, botName, working, open, threadId, stoppable }: { draftKey: string; botName: string; working: boolean; open: boolean; threadId?: string; stoppable: boolean }) {
+/** 새 채팅에서 고른 추론 강도. 첫 말에 실어 보내고 잊는다. */
+const draftEfforts = new Map<string, NativeBotEffort>();
+
+/** open은 봇이 답하는 중에도 말을 더할 수 있는 채팅이다(Relay 봇). relayBotId는 Relay 봇의 ID, agent는 봇을 돌리는 에이전트의 이름이다. */
+function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, agent, effort, context }: {
+  draftKey: string; botName: string; working: boolean; open: boolean; threadId?: string; relayBotId: string | null; agent?: string; effort: NativeBotEffort | null; context?: ChatContext;
+}) {
   const [text, setText] = useState(() => drafts.get(draftKey) ?? "");
+  const relayBot = useNativeBots((state) => (relayBotId ? state.items.find((item) => item.id === relayBotId) : undefined));
+  const [draftEffort, setDraftEffort] = useState(() => draftEfforts.get(draftKey) ?? null);
+  const stoppable = Boolean(relayBotId);
   const posting = useChat((state) => state.posting);
   const area = useRef<HTMLTextAreaElement>(null);
   const attachments = useComposer((state) => state.attached[draftKey] ?? NONE);
@@ -718,8 +743,9 @@ function ChatComposer({ draftKey, botName, working, open, threadId, stoppable }:
     event?.preventDefault();
     if (!ready) return;
     const sent = text;
-    if (await useChat.getState().send(sent.trim(), attachments)) {
+    if (await useChat.getState().send(sent.trim(), attachments, draftEffort)) {
       drafts.delete(draftKey);
+      draftEfforts.delete(draftKey);
       useComposer.getState().clear(draftKey);
       setText("");
     }
@@ -738,12 +764,25 @@ function ChatComposer({ draftKey, botName, working, open, threadId, stoppable }:
     void useComposer.getState().upload(draftKey, files);
   }
 
+  function pickEffort(next: NativeBotEffort | null) {
+    if (threadId) { void useChat.getState().setEffort(threadId, next); return; }
+    setDraftEffort(next);
+    if (next) draftEfforts.set(draftKey, next); else draftEfforts.delete(draftKey);
+  }
+
   return <form className="chat-composer" onSubmit={(event) => void submit(event)}>
-    <AttachmentChips items={attachments} pending={uploading} onRemove={(item) => useComposer.getState().toggle(draftKey, item)} />
+    <div className="chat-composer-top">
+      <AttachmentChips items={attachments} pending={uploading} onRemove={(item) => useComposer.getState().toggle(draftKey, item)} />
+      <UsageMeter agent={agent} model={relayBot?.model ?? null} working={working} />
+    </div>
     <div className="chat-input">
       <AttachMenu threadId={threadId} attachments={attachments} onToggle={(item) => useComposer.getState().toggle(draftKey, item)} onUpload={(files) => void useComposer.getState().upload(draftKey, files)} />
       <textarea ref={area} className="chat-textarea" rows={1} value={text} placeholder={open ? "하는 일에 말을 더할 수 있습니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${botName}에게 보낼 말`}
         aria-label="보낼 말" maxLength={100_000} onChange={(event) => change(event.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
+      {relayBot && <div className="chat-input-tools">
+        <EffortSelect bot={relayBot} value={threadId ? effort : draftEffort} onChange={pickEffort} onClose={() => area.current?.focus({ preventScroll: true })} />
+        {relayBot.engine !== "antigravity" && <ContextRing context={context} />}
+      </div>}
       {open && ready && <button type="submit" className="chat-send" aria-label="말 더하기" title="하고 있는 일에 말을 더합니다 (Enter)"><ArrowUp aria-hidden="true" /></button>}
       {working && threadId
         ? <button type="button" className="chat-send" data-kind="stop" aria-label={stoppable ? "답 멈추기" : "기다리기 그만두기"}

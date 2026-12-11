@@ -101,6 +101,24 @@ function rateWindow(value: unknown): NativeBotRateWindow | undefined {
   return { ...(utilization !== null ? { utilization } : {}), ...(resetsAt !== null ? { resetsAt } : {}), ...(status ? { status } : {}) };
 }
 
+/** 지금 기억하는 대화의 크기: 마지막 호출에 보낸 토큰(캐시에서 읽고 새로 적은 것까지). */
+function noteContext(state: EngineState, usage: unknown) {
+  if (!isRecord(usage)) return;
+  const used = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].reduce((sum, key) => sum + (numberOf(usage[key]) ?? 0), 0);
+  if (used > 0) state.progress.context = { ...state.progress.context, used };
+}
+
+/** 차례가 끝나며 알려 주는 모델마다의 컨텍스트 한도에서, 이 봇이 쓰는 모델의 것을 고른다. 서브에이전트가 쓴 모델도 함께 들어 있다. */
+function noteWindow(state: EngineState, usage: unknown) {
+  const { progress } = state;
+  if (!progress.context || !isRecord(usage)) return;
+  const entries = Object.entries(usage).filter((entry): entry is [string, Record<string, unknown>] => isRecord(entry[1]));
+  const model = progress.model;
+  const own = entries.find(([name]) => name === model) ?? entries.find(([name]) => model !== null && name.replace(/\[.*$/, "") === model.replace(/\[.*$/, "")) ?? (entries.length === 1 ? entries[0] : undefined);
+  const window = own ? numberOf(own[1].contextWindow) : null;
+  if (window) progress.context = { ...progress.context, window };
+}
+
 /** 허락할지 정할 때 볼 글: 실행하려는 명령 전부, 고치려는 파일과 바꿀 글, 그 밖에는 넘긴 값. */
 function askDetail(input: unknown): string | undefined {
   if (!isRecord(input)) return undefined;
@@ -189,6 +207,7 @@ export function reduceLine(state: EngineState, line: string): void {
     const content = Array.isArray(message.content) ? message.content : [];
     if (type === "assistant") {
       progress.model = textOf(message.model) ?? progress.model;
+      noteContext(state, message.usage);
       for (const block of content) {
         if (!isRecord(block)) continue;
         if (block.type === "text") {
@@ -220,6 +239,7 @@ export function reduceLine(state: EngineState, line: string): void {
     progress.costUsd = numberOf(event.total_cost_usd);
     progress.durationMs = numberOf(event.duration_ms);
     progress.usage = isRecord(event.usage) ? event.usage : null;
+    noteWindow(state, event.modelUsage);
     const errors = Array.isArray(event.errors) ? event.errors.filter((item): item is string => typeof item === "string" && item.trim().length > 0) : [];
     const result = textOf(event.result)?.trim() ?? "";
     if (result) progress.reply = result;

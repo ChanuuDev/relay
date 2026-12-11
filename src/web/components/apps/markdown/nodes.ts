@@ -3,6 +3,7 @@ import Blockquote from "@tiptap/extension-blockquote";
 import { Details, DetailsContent, DetailsSummary } from "@tiptap/extension-details";
 import { Image } from "@tiptap/extension-image";
 import { Link } from "@tiptap/extension-link";
+import { Paragraph } from "@tiptap/extension-paragraph";
 import { TableCell, TableHeader } from "@tiptap/extension-table";
 import type { Node as ProseNode } from "@tiptap/pm/model";
 import type { NodeView } from "@tiptap/pm/view";
@@ -636,6 +637,15 @@ export const NoteImage = Image.extend<{ context: MarkdownContext } & Record<stri
   addNodeView() {
     const options = this.options as { context?: MarkdownContext; HTMLAttributes?: { class?: string } };
     return ({ node }) => new ImageView(node, options.context ?? {}, options.HTMLAttributes?.class ?? "");
+  },
+});
+
+/** 그림 한 장뿐인 문단. 공식 확장은 이런 그림을 문단 밖으로 꺼내 블록으로 두는데, 여기서 그림은 글줄 안의 노드라 문서가 틀어지고
+ *  그 뒤로는 줄을 나누거나 덧붙이는 일이 모두 오류로 막힌다. 문단 안에 그대로 둔다. */
+export const NoteParagraph = Paragraph.extend({
+  parseMarkdown(token, helpers) {
+    const tokens = token.tokens ?? [];
+    return tokens.length === 1 && tokens[0]!.type === "image" ? helpers.createNode("paragraph", undefined, helpers.parseInline(tokens)) : this.parent!(token, helpers);
   },
 });
 

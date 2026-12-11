@@ -1,12 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import path from "node:path";
 import {
   NATIVE_BOT_EFFORTS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES,
-  type NativeBotEffort, type NativeBotEngine, type NativeBotEngineStatus, type NativeBotModel, type NativeBotModels,
+  type AgentUsage, type NativeBotEffort, type NativeBotEngine, type NativeBotEngineStatus, type NativeBotModel, type NativeBotModels,
 } from "@relay/core";
 import type { NativeBotConfig } from "../../config";
+import { ask, CLAUDE_ASK, isRecord, jsonLine, type EngineCli } from "./ask";
 import { BOT_ENGINES } from "./engines";
+import { readUsage, type UsageRead } from "./usage";
+
+export type { EngineCli } from "./ask";
 
 /**
  * 이 PC의 에이전트 CLI 목록: 실행 파일이 어디 있는지, 쓸 수 있는지(버전), 어떤 모델과 추론 강도를 받는지.
@@ -14,12 +18,12 @@ import { BOT_ENGINES } from "./engines";
  * 묻는 일은 토큰을 쓰지 않는다.
  */
 
-/** 실행 파일과, 그 앞에 끼울 인자(스크립트 실행기로 돌릴 때의 스크립트 경로). */
-export type EngineCli = { path: string | null; prefix?: string[]; reason?: string };
-
 const VERSION_TTL_MS = 5 * 60_000;
 const MODELS_TTL_MS = 30 * 60_000;
 const FAILED_TTL_MS = 60_000;
+const USAGE_TTL_MS = 60_000;
+/** 사용량을 읽지 못하는 동안 앞서 읽은 값을 보이는 시간. */
+const USAGE_KEEP_MS = 30 * 60_000;
 const VERSION_WAIT_MS = 10_000;
 const MODELS_WAIT_MS = 20_000;
 const windows = process.platform === "win32";
@@ -79,44 +83,11 @@ function prefixArguments(variable: string): string[] {
   } catch { return []; }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const effortsOf = (values: unknown): NativeBotEffort[] => {
   const names = Array.isArray(values) ? values.map((value) => (isRecord(value) ? value.effort ?? value.value : value)) : [];
   return NATIVE_BOT_EFFORTS.filter((effort) => names.includes(effort));
 };
 const textOf = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
-
-/** CLI를 잠깐 띄워 출력을 읽는다. until이 값을 돌려주면 거기서 멈춘다. */
-async function ask<T>(cli: EngineCli, args: string[], options: { input?: string; waitMs: number; until: (line: string) => T | null }): Promise<T | null> {
-  const child = Bun.spawn([cli.path!, ...(cli.prefix ?? []), ...args], {
-    stdin: options.input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "ignore", windowsHide: true, cwd: tmpdir(),
-    // 봇이 아니라 목록을 묻는 실행이다. 훅이 세션으로 기록하지 않게 한다.
-    env: { ...process.env, RELAY_BOT_ID: "catalog", RELAY_SKIP_HOOK_INSTALL: "1" },
-  });
-  const timer = setTimeout(() => { try { child.kill(); } catch { /* 이미 끝났다 */ } }, options.waitMs);
-  try {
-    if (options.input !== undefined) { const stdin = child.stdin as unknown as { write: (text: string) => void; flush: () => void }; stdin.write(options.input); stdin.flush(); }
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for await (const chunk of child.stdout as unknown as AsyncIterable<Uint8Array>) {
-      buffer += decoder.decode(chunk, { stream: true });
-      let newline: number;
-      while ((newline = buffer.indexOf("\n")) >= 0) {
-        const value = options.until(buffer.slice(0, newline));
-        buffer = buffer.slice(newline + 1);
-        if (value !== null) return value;
-      }
-    }
-    return buffer ? options.until(buffer) : null;
-  } catch { return null; } finally {
-    clearTimeout(timer);
-    try { child.kill(); } catch { /* 이미 끝났다 */ }
-  }
-}
-
-const jsonLine = (line: string): Record<string, unknown> | null => {
-  try { const parsed: unknown = JSON.parse(line); return isRecord(parsed) ? parsed : null; } catch { return null; }
-};
 
 async function readVersion(cli: EngineCli): Promise<string | null> {
   return ask(cli, ["--version"], { waitMs: VERSION_WAIT_MS, until: (line) => /\d+\.\d+\.\d+[^\s)]*/.exec(line)?.[0] ?? null });
@@ -184,7 +155,7 @@ export function antigravityModels(output: string): Listed | null {
 
 async function readModels(engine: NativeBotEngine, cli: EngineCli): Promise<Listed | null> {
   switch (engine) {
-    case "claude": return ask(cli, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--settings", '{"disableAllHooks":true}'], {
+    case "claude": return ask(cli, CLAUDE_ASK, {
       input: `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`, waitMs: MODELS_WAIT_MS,
       until: (line) => { const event = jsonLine(line); return event ? claudeModels(event) : null; },
     });
@@ -207,10 +178,11 @@ async function readModels(engine: NativeBotEngine, cli: EngineCli): Promise<List
 export type EngineCatalogOptions = {
   config?: NativeBotConfig;
   now?: () => number;
-  /** 시험용: 실행 파일 찾기, 버전과 모델 읽기를 바꾼다. */
+  /** 시험용: 실행 파일 찾기, 버전·모델·사용량 읽기를 바꾼다. */
   resolveCli?: (engine: NativeBotEngine) => EngineCli;
   readVersion?: (cli: EngineCli, engine: NativeBotEngine) => Promise<string | null>;
   readModels?: (engine: NativeBotEngine, cli: EngineCli) => Promise<Listed | null>;
+  readUsage?: (engine: NativeBotEngine, cli: EngineCli) => Promise<UsageRead | null>;
 };
 
 type Cached<T> = { key: string; at: number; ttl: number; value: Promise<T> };
@@ -218,6 +190,8 @@ type Cached<T> = { key: string; at: number; ttl: number; value: Promise<T> };
 export class EngineCatalog {
   private readonly versions = new Map<NativeBotEngine, Cached<string | null>>();
   private readonly lists = new Map<NativeBotEngine, Cached<Listed | null>>();
+  private readonly usages = new Map<NativeBotEngine, Cached<UsageRead | null>>();
+  private readonly lastUsage = new Map<NativeBotEngine, AgentUsage>();
 
   constructor(private readonly options: EngineCatalogOptions = {}) {}
 
@@ -260,6 +234,24 @@ export class EngineCatalog {
     const cli = this.cli(engine);
     const listed = await this.cached(this.lists, engine, cli, MODELS_TTL_MS, () => (this.options.readModels ?? readModels)(engine, cli));
     return listed ? { engine, ...listed } : { engine, models: [], base: { efforts: [] }, error: `${NATIVE_BOT_ENGINE_LABELS[engine]} 모델 목록을 읽지 못했습니다.` };
+  }
+
+  /** 그 에이전트에 로그인한 구독의 사용량. 잠깐 읽지 못하면 앞서 읽은 값을 돌려주고, 알 수 없으면 reason에 까닭을 적는다. */
+  async usage(engine: NativeBotEngine): Promise<AgentUsage> {
+    const label = NATIVE_BOT_ENGINE_LABELS[engine];
+    const none = (reason: string): AgentUsage => ({ engine, windows: [], at: this.now(), reason });
+    if (engine === "grok") return none(`${label}은 구독 사용량을 알려 주지 않습니다.`);
+    // 시험에서는 이 PC에 로그인한 계정을 건드리지 않는다.
+    if (process.env.RELAY_NO_AGENT_USAGE === "1" && !this.options.readUsage) return none("구독 사용량 읽기가 꺼져 있습니다.");
+    const status = await this.status(engine);
+    if (!status.ok) return none(status.reason ?? `${label} CLI를 찾지 못했습니다.`);
+    const cli = this.cli(engine);
+    const read = await this.cached(this.usages, engine, cli, USAGE_TTL_MS, () => (this.options.readUsage ?? readUsage)(engine, cli));
+    const last = this.lastUsage.get(engine);
+    if (!read) return last && this.now() - last.at < USAGE_KEEP_MS ? last : none(`${label} 구독 사용량을 읽지 못했습니다.`);
+    const usage: AgentUsage = { engine, ...read, at: this.usages.get(engine)!.at, ...(read.windows.length ? {} : { reason: `${label}에 로그인한 계정은 구독 한도를 알려 주지 않습니다.` }) };
+    this.lastUsage.set(engine, usage);
+    return usage;
   }
 
   allModels(): Promise<NativeBotModels[]> {

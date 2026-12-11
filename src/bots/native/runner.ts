@@ -90,6 +90,8 @@ type Live = {
   spawnedAt: number | null;
   staleSince: number | null;
   finishedSince: number | null;
+  /** 세션 기록에서 컨텍스트 사용량을 마지막으로 읽은 때. */
+  contextAt: number;
 };
 
 /** 그 봇이 고칠 수 있는 프로젝트 폴더. 읽기 수준의 봇은 아무것도 고치지 않는다. */
@@ -108,6 +110,7 @@ const DEFAULT_TURN_MS = 30 * 60_000;
 const ASK_MS = 5 * 60_000;
 const UNANSWERED = "주인이 5분 안에 답하지 않아 거절했습니다. 다른 길로 돌아가지 말고, 무엇을 왜 하려 했는지 답에 적으세요.";
 const READ_CHUNK = 256 * 1024;
+const CONTEXT_MS = 3_000;
 
 export const runDirectory = (botsDirectory: string, botId: string, runId: string) => path.join(botsDirectory, botId, "runs", runId);
 
@@ -345,7 +348,7 @@ export class BotRunner {
   private attach(run: BotRun, spawnedAt: number | null = null): Live {
     const entry: Live = {
       run, dir: this.dir(run), bot: this.botEngine(run), engine: this.engineFor(run), offset: 0, carry: Buffer.alloc(0), dirty: false, savedAt: 0,
-      spawnedAt, staleSince: null, finishedSince: null,
+      spawnedAt, staleSince: null, finishedSince: null, contextAt: 0,
     };
     // 서버가 다시 떠서 일지를 처음부터 읽을 때, 이미 답한 물음을 다시 묻지 않는다.
     try {
@@ -471,13 +474,29 @@ export class BotRunner {
     };
   }
 
+  /**
+   * 컨텍스트 사용량을 채운다. 줄에 적지 않는 에이전트(Codex)는 세션 기록에서 읽고, 한도를 차례가 끝날 때만 알려 주는
+   * 에이전트(Claude Code·Grok)는 같은 모델이 앞서 알려 준 한도를 쓴다.
+   */
+  private noteContext(entry: Live, final = false) {
+    const { progress } = entry.engine;
+    const at = this.now();
+    if (entry.bot.readContext && progress.sessionId && (final || at - entry.contextAt >= CONTEXT_MS)) {
+      entry.contextAt = at;
+      try { progress.context = entry.bot.readContext(progress.sessionId) ?? progress.context; } catch { /* 기록을 읽지 못하면 보이지 않을 뿐이다 */ }
+    }
+    if (!progress.context || progress.context.window || !progress.model) return;
+    const window = this.store.contextWindow(progress.model);
+    if (window) progress.context = { ...progress.context, window };
+  }
+
   private save(entry: Live, force = false) {
     if (!entry.dirty) return;
     const at = this.now();
     if (!force && at - entry.savedAt < this.saveMs) return;
     entry.dirty = false;
     entry.savedAt = at;
-    try { this.store.updateRun(entry.run.id, { ...this.patchOf(entry), activity: activityOf(entry.engine.progress) }); } catch { /* 다음에 다시 적는다 */ }
+    try { this.noteContext(entry); this.store.updateRun(entry.run.id, { ...this.patchOf(entry), activity: activityOf(entry.engine.progress) }); } catch { entry.dirty = true; /* 다음에 다시 적는다 */ }
   }
 
   private kill(entry: Live) {
@@ -559,6 +578,7 @@ export class BotRunner {
   private settle(entry: Live, outcome: { state: BotRun["state"]; error: string | null }) {
     const progress = entry.engine.progress;
     const ok = outcome.state === "done";
+    try { this.noteContext(entry, true); } catch { /* 저장소가 닫혔다 */ }
     const patch: BotRunPatch = {
       ...this.patchOf(entry),
       state: outcome.state, endedAt: this.now(), error: outcome.error,

@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
 import { createServer } from "node:net";
+import { supportsGlass } from "../src/main/popout";
 
 // 「새 창으로 열기」가 브라우저가 아니라 앱 창으로 뜨는지 본다(메모 창의 자세한 동작은 wizard.spec.ts가 본다).
 const root = path.resolve(__dirname, "../..");
@@ -67,6 +68,15 @@ test("채팅은 앱 창으로 뜨고, 그 창에서 연 메모도 앱 창으로 
   await expect(chat.locator("html")).toHaveAttribute("data-titlebar", "overlay");
   expect(await chat.evaluate(() => window.outerHeight - window.innerHeight)).toBeLessThan(24);
   expect(await openWindows()).toEqual(["", "chat"]);
+  // Windows 11이면 Relay 배경화면 대신 창 뒤의 실제 배경이 비치도록 화면 바탕을 비운다(투명 효과를 꺼 둔 PC는 빼고). 본 창은 그대로다.
+  if (supportsGlass(process.platform, os.release())) {
+    await expect(chat.locator("html")).toHaveAttribute("data-native-glass", "1");
+    if (!await chat.evaluate(() => matchMedia("(prefers-reduced-transparency: reduce)").matches)) {
+      expect(await chat.evaluate(() => [document.documentElement, document.body].map((element) => getComputedStyle(element).backgroundColor))).toEqual(["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"]);
+      await expect(chat.locator(".desktop > .wallpaper")).toBeHidden();
+    }
+    await expect(main.locator("html")).not.toHaveAttribute("data-native-glass", "1");
+  }
   const native = await app!.evaluate(async ({ BrowserWindow, desktopCapturer }) => {
     const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().includes("window=chat"))!;
     const sources = await desktopCapturer.getSources({ types: ["window"], thumbnailSize: window.getBounds() });

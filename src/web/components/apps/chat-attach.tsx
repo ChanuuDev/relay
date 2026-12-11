@@ -9,6 +9,7 @@ import { childMap, labelOf, pathOf, search, useNotes, visibleRows, type Item } f
 import { imageFilesOf } from "../../lib/note-images";
 import { openBlueprint, openLocalFile, openLocalFolder, openMemo, openSession, opensOnDesktop } from "../../lib/chat-open";
 import { useChat, type ChatAttachment } from "../../lib/chat";
+import { useLightbox } from "../../lib/chat-lightbox";
 
 /** 같은 첨부인지 가리는 열쇠(메모·블루프린트·세션·채팅은 ID, 파일은 경로). */
 export function attachmentKey(item: ChatAttachment): string {
@@ -51,9 +52,17 @@ export async function uploadAttachments(files: File[]): Promise<ChatAttachment[]
   return result;
 }
 
-/** 첨부를 누르면: 메모는 메모 창에서, 파일과 그림은 뷰어 창에서, 블루프린트·세션은 그 창에서, 다른 채팅은 이 창에서 연다. */
+/** 채팅에 올린 그림의 주소. 다른 곳의 그림이면 null이다. */
+function uploadUrl(item: ChatAttachment): string | null {
+  const id = item.kind === "image" && item.path ? chatUploadIdOf(item.path) : null;
+  return id ? `/api/v1/chats/uploads/${id}` : null;
+}
+
+/** 첨부를 누르면: 올린 그림은 그 자리에서 크게, 메모는 메모 창에서, 파일은 뷰어 창에서, 블루프린트·세션은 그 창에서, 다른 채팅은 이 창에서 연다. */
 function openAttachment(item: ChatAttachment) {
   const say = useChat.getState().say;
+  const picture = uploadUrl(item);
+  if (picture) { useLightbox.getState().show({ src: picture, name: item.name }); return; }
   if (item.kind === "blueprint") {
     if (!item.id || !openBlueprint(item.id)) say("블루프린트를 찾지 못했습니다. 지워졌을 수 있습니다.");
     return;
@@ -82,16 +91,16 @@ export function AttachmentChips({ items, onRemove, pending = 0 }: { items: ChatA
   return <ul className="chat-chips" aria-label="첨부">
     {items.map((item) => {
       const Icon = ICONS[item.kind];
-      const uploadId = item.kind === "image" && item.path ? chatUploadIdOf(item.path) : null;
+      const picture = uploadUrl(item);
       // 별도 창에는 파일 탐색기·블루프린트·세션 창이 없어 그것들은 열지 않는다.
       const opens = opensOnDesktop || !(item.kind === "directory" || item.kind === "blueprint" || item.kind === "session");
       const detail = item.kind === "session" ? `${item.provider} · ${item.id}` : item.kind === "chat" ? item.name : item.path ?? item.id ?? item.name;
       const body = <>
-        {uploadId ? <img className="chat-chip-thumb" src={`/api/v1/chats/uploads/${uploadId}`} alt="" loading="lazy" /> : <Icon aria-hidden="true" />}
+        {picture ? <img className="chat-chip-thumb" src={picture} alt="" loading="lazy" /> : <Icon aria-hidden="true" />}
         <span className="chat-chip-name">{item.name}</span>
       </>;
       return <li key={attachmentKey(item)} className="chat-chip" data-kind={item.kind} title={`${KIND_LABEL[item.kind]} · ${detail}`}>
-        {opens ? <button type="button" className="chat-chip-open" aria-label={`${KIND_LABEL[item.kind]} ${item.name} 열기`} onClick={() => openAttachment(item)}>{body}</button> : <span className="chat-chip-open">{body}</span>}
+        {opens ? <button type="button" className="chat-chip-open" aria-label={`${KIND_LABEL[item.kind]} ${item.name} ${picture ? "크게 보기" : "열기"}`} onClick={() => openAttachment(item)}>{body}</button> : <span className="chat-chip-open">{body}</span>}
         {onRemove && <button type="button" className="chat-chip-remove" aria-label={`${item.name} 빼기`} onClick={() => onRemove(item)}><X aria-hidden="true" /></button>}
       </li>;
     })}

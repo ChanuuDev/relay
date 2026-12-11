@@ -1,5 +1,6 @@
 import { invalid } from "./errors.js";
 import type { BotAdapterStatus, BotStatus } from "./blueprint.js";
+import { parseNativeBotEffort, type NativeBotEffort } from "./native-bot.js";
 
 /** Relay Chat: 봇 하나와 채팅하듯 말을 주고받는다. 기록은 봇이 있는 PC의 Relay 저장소에 둔다. */
 
@@ -73,7 +74,12 @@ export type ChatActivity = {
   denials?: ChatDenial[];
   /** 끝난 차례의 수치. costUsd는 CLI가 어림한 값이다. */
   stats?: ChatRunStats;
+  /** 이 차례까지 쓴 컨텍스트 윈도우. 얼마나 썼는지 알려 주는 봇만 싣는다. */
+  context?: ChatContext;
 };
+
+/** 봇이 기억하는 대화의 크기(토큰)와 그 한도. 한도를 아직 모르면 window가 없다. */
+export type ChatContext = { used: number; window?: number };
 
 /** 허락을 기다리는 도구 호출 하나. detail은 실행하려는 명령이나 고치려는 파일이고, rule은 「늘 허락」할 때 봇 설정에 더할 규칙이다. */
 export type ChatAsk = { id: string; tool: string; detail?: string; reason?: string; rule?: string; at: number };
@@ -109,6 +115,8 @@ export type ChatThread = {
   createdAt: number;
   updatedAt: number;
   lastMessageAt: number;
+  /** 이 채팅에서만 쓰는 추론 강도. 없으면 봇 설정을 따른다(Relay 봇만 쓴다). */
+  effort?: NativeBotEffort;
   /** 봇이 화면에서 허락받기를 기다리고 있다. */
   asking?: boolean;
 };
@@ -242,17 +250,26 @@ export function parseChatSend(value: unknown): ChatSendInput {
   return parseBody(value);
 }
 
-export type ChatStartInput = ChatSendInput & { target: { adapterId: string; targetId: string } };
+export type ChatStartInput = ChatSendInput & { target: { adapterId: string; targetId: string }; effort?: NativeBotEffort };
 
 export function parseChatStart(value: unknown): ChatStartInput {
   if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
-  only(value, ["target", "text", "attachments"], "요청");
+  only(value, ["target", "text", "attachments", "effort"], "요청");
   if (!isRecord(value.target)) invalid("target: 채팅할 봇을 정해야 합니다.");
   only(value.target, ["adapterId", "targetId"], "target");
+  const effort = parseNativeBotEffort(value.effort);
   return {
     target: { adapterId: line(value.target.adapterId, "target.adapterId", 64), targetId: line(value.target.targetId, "target.targetId", 200) },
     ...parseBody(value),
+    ...(effort ? { effort } : {}),
   };
+}
+
+/** 채팅의 추론 강도 바꾸기. null이면 다시 봇 설정을 따른다. */
+export function parseChatEffort(value: unknown): { effort: NativeBotEffort | null } {
+  if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
+  only(value, ["effort"], "요청");
+  return { effort: parseNativeBotEffort(value.effort) };
 }
 
 export function parseChatRename(value: unknown): { title: string } {

@@ -335,6 +335,16 @@ html[data-titlebar] .titlebar[data-popout-titlebar] { min-height: max(52px, var(
 html[data-titlebar] .titlebar[data-popout-titlebar] :is(button, input, a, [role="button"], [role="group"]),
 html[data-titlebar] [data-shell="popout"] :is(.desktop-menu, .material-menu, [role="menu"], [role="dialog"]) { -webkit-app-region: no-drag; app-region: no-drag; }
 .desktop[data-shell="popout"] .update-toast { top: calc(max(52px, var(--menubar-height)) + 10px); }
+/* Windows 11의 앱 창(data-native-glass, desktop/src/preload/shell.ts): 바탕화면 그림 대신 운영체제가 흐려 주는 실제 뒤 배경이 유리 너머로 비친다.
+   흐림과 물들임은 운영체제 창이 맡으므로 화면의 유리는 옅게 덮기만 한다. 그림 요소는 제목 표시줄 색을 재는 데 쓰여(lib/pwa.ts) 숨기기만 한다. */
+:root { --native-glass-fill: rgba(255, 255, 255, .34); --native-glass-dim: rgba(255, 255, 255, .5); }
+.dark { --native-glass-fill: rgba(22, 22, 26, .34); --native-glass-dim: rgba(22, 22, 26, .5); }
+@media not (prefers-reduced-transparency: reduce) {
+  html[data-native-glass], html[data-native-glass] body { background: transparent; }
+  html[data-native-glass] .desktop > .wallpaper { visibility: hidden; }
+  html[data-native-glass] .window[data-popout] .material-chrome { background: var(--native-glass-fill); backdrop-filter: none; transition: background-color .2s ease-out; }
+  html[data-native-glass] .window[data-popout]:not([data-focused]) .material-chrome { background: var(--native-glass-dim); }
+}
 
 /* 창 상단바와 조작 버튼 */
 .titlebar { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--border); user-select: none; }
@@ -4110,7 +4120,9 @@ form.files-path { flex: 1; min-width: 0; }
 /* 첨부 칩(보낸 말 위, 입력창 위). 누르면 메모 창이나 뷰어 창으로 연다. */
 .chat-chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; max-width: 100%; }
 .chat-msg[data-role="user"] .chat-chips { justify-content: flex-end; }
-.chat-composer .chat-chips { padding: 0 6px; }
+.chat-composer-top { display: flex; align-items: flex-end; gap: 12px; padding: 0 6px; }
+.chat-composer-top:empty { display: none; }
+.chat-composer-top > .chat-chips { flex: 1; min-width: 0; }
 .chat-chip { display: inline-flex; align-items: center; max-width: 260px; height: 28px; border-radius: 9px; overflow: hidden;
   background: var(--card); border: 1px solid var(--border); font-size: var(--fs-11); font-weight: 500; color: var(--foreground); }
 .dark .chat-chip { background: var(--secondary); }
@@ -4235,6 +4247,75 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .chat-send[data-kind="stop"] svg { width: 12px; height: 12px; fill: currentColor; }
 .chat-hint { margin: 0; text-align: center; font-size: var(--fs-10); color: var(--muted-foreground); }
 
+/* 입력창의 계기: 오른쪽에 추론 강도와 컨텍스트 링, 위쪽 오른쪽에 구독 사용량. 누르면 위로 유리 카드가 뜬다. */
+.chat-input-tools { display: flex; align-items: center; gap: 2px; height: 36px; flex-shrink: 0; }
+.chat-effort[data-slot="select-trigger"] { height: 28px; gap: 3px; padding: 0 6px 0 10px; border: none; background: transparent; color: var(--muted-foreground); font-size: var(--fs-12); font-weight: 500; }
+.chat-effort[data-slot="select-trigger"]:is(:hover, [data-state="open"]) { background: var(--accent); color: var(--foreground); }
+.chat-effort[data-slot="select-trigger"] > svg { width: 13px; height: 13px; opacity: .75; transition: transform .18s ease-out; }
+.chat-effort[data-slot="select-trigger"][data-state="open"] > svg { transform: rotate(180deg); }
+.chat-effort-list[data-slot="select-content"] { max-height: 340px; min-width: 148px; }
+.chat-ring { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--primary); transition: background-color .12s ease-out; }
+.chat-ring:is(:hover, [data-state="open"]) { background: var(--accent); }
+.chat-ring svg { width: 19px; height: 19px; transform: rotate(-90deg); }
+.chat-ring circle { fill: none; stroke: color-mix(in srgb, var(--foreground) 15%, transparent); stroke-width: 2.8; }
+.chat-ring .chat-ring-value { stroke: currentColor; stroke-linecap: round; transition: stroke-dasharray .4s ease-out; }
+.chat-ring[data-tone="warm"] { color: #ff9f0a; }
+.chat-ring[data-tone="high"] { color: var(--destructive); }
+.chat-usage { display: inline-flex; align-items: center; gap: 14px; height: 24px; margin-left: auto; flex-shrink: 0; padding: 0 10px; border: none; border-radius: 999px; background: transparent;
+  color: var(--muted-foreground); font: inherit; font-size: var(--fs-11); line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background-color .12s ease-out; }
+.chat-usage:is(:hover, [data-state="open"]) { background: var(--accent); }
+.chat-usage-item { display: inline-flex; align-items: center; gap: 6px; }
+.chat-usage-item b { min-width: 2.2em; font-weight: 600; color: var(--foreground); text-align: right; }
+.chat-usage-bar { width: 36px; height: 4px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--foreground) 12%, transparent); }
+.chat-usage-bar i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width .4s ease-out; }
+[data-tone="warm"] > .chat-usage-bar i, .chat-meter-row[data-tone="warm"] .chat-meter-bar i { background: #ff9f0a; }
+[data-tone="high"] > .chat-usage-bar i, .chat-meter-row[data-tone="high"] .chat-meter-bar i { background: var(--destructive); }
+.chat-usage-item[data-tone="high"] b, .chat-meter-row[data-tone="high"] b { color: var(--destructive); }
+.chat-meter { z-index: 90; display: flex; flex-direction: column; gap: 14px; width: min(290px, calc(100vw - 24px)); padding: 15px 16px 13px; border-radius: 16px; color: var(--foreground); font-size: var(--fs-12);
+  outline: none; transform-origin: var(--radix-popover-content-transform-origin); animation: chat-attach-in .16s cubic-bezier(.2, .8, .2, 1); }
+.chat-meter-context { width: min(250px, calc(100vw - 24px)); padding-bottom: 15px; }
+.chat-meter-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.chat-meter-head img { border-radius: 28%; }
+.chat-meter-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); font-weight: 600; }
+.chat-meter-head > span { flex-shrink: 0; padding: 2px 8px; border-radius: 999px; background: var(--glass-control-fill); font-size: var(--fs-10); font-weight: 600; color: var(--glass-text-muted); }
+.chat-meter-group { display: flex; flex-direction: column; gap: 13px; }
+.chat-meter-group > h4 { margin: 0 0 -5px; font-size: var(--fs-11); font-weight: 600; color: var(--glass-text-muted); }
+.chat-meter-group + .chat-meter-group { padding-top: 13px; border-top: 1px solid var(--border); }
+.chat-meter-row { display: flex; flex-direction: column; gap: 6px; font-variant-numeric: tabular-nums; }
+.chat-meter-line { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-weight: 500; }
+.chat-meter-line > strong { font-weight: 600; }
+.chat-meter-line > b { font-weight: 650; }
+.chat-meter-bar { display: block; height: 6px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--foreground) 12%, transparent); }
+.chat-meter-bar i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width .4s ease-out; }
+.chat-meter-row > small { font-size: var(--fs-11); line-height: 1.5; color: var(--glass-text-muted); }
+.chat-meter-foot { display: flex; align-items: center; gap: 6px; margin: 0; padding-top: 11px; border-top: 1px solid var(--border); font-size: var(--fs-11); color: var(--glass-text-muted); }
+.chat-meter-foot svg { width: 13px; height: 13px; flex-shrink: 0; }
+@media (prefers-reduced-motion: reduce) { .chat-meter { animation: none; } }
+
+/* 그림 크게 보기: 화면을 어둡게 흐리고 그림을 가운데에 띄운다. 이름은 왼쪽 위, 닫기는 오른쪽 위(창 조작 버튼 옆), 배율은 오른쪽 아래. */
+.chat-reply img { cursor: zoom-in; }
+.chat-reply a img { cursor: pointer; }
+.lightbox-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(10, 10, 12, .64); backdrop-filter: blur(26px) saturate(150%); animation: confirm-fade .18s ease-out; }
+.lightbox-overlay[data-state="closed"], .lightbox[data-state="closed"] { animation: confirm-fade-out .14s ease-in forwards; }
+.lightbox { position: fixed; inset: 0; z-index: 101; display: flex; flex-direction: column; color: var(--foreground); outline: none; -webkit-app-region: no-drag; app-region: no-drag; animation: lightbox-in .24s cubic-bezier(.2, .8, .2, 1); }
+@keyframes lightbox-in { from { opacity: 0; transform: scale(.965); } }
+.lightbox .viewer-canvas { background: transparent; scrollbar-color: rgba(255, 255, 255, .3) transparent; }
+.lightbox .viewer-image-box img { border-radius: 8px; box-shadow: 0 2px 8px rgba(0, 0, 0, .3), 0 30px 80px rgba(0, 0, 0, .45); }
+.lightbox .viewer-status { position: absolute; left: 24px; bottom: 22px; height: 38px; padding: 0; border: 0; color: rgba(255, 255, 255, .58); pointer-events: none; }
+.lightbox-head { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 12px; padding: 14px calc(var(--titlebar-right, 0px) + 16px) 0 24px; pointer-events: none; }
+.lightbox-name { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); font-weight: 600; text-shadow: 0 1px 8px rgba(0, 0, 0, .5); }
+.lightbox-close[data-slot="button"], .lightbox-zoom { background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .18); box-shadow: 0 8px 28px rgba(0, 0, 0, .34); backdrop-filter: blur(22px) saturate(170%); color: #fff; }
+.lightbox-close[data-slot="button"] { width: 34px; height: 34px; pointer-events: auto; }
+.lightbox-close[data-slot="button"] svg { width: 16px; height: 16px; }
+.lightbox-close[data-slot="button"]:hover { background: rgba(255, 255, 255, .24); }
+.lightbox-zoom { position: absolute; right: 20px; bottom: 20px; z-index: 1; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; }
+.lightbox-zoom [data-slot="button"] { width: 32px; height: 32px; color: inherit; }
+.lightbox-zoom [data-slot="button"] svg { width: 15px; height: 15px; stroke-width: 2px; }
+.lightbox-zoom [data-slot="button"]:hover { background: rgba(255, 255, 255, .16); }
+.lightbox-zoom .viewer-zoom { min-width: 56px; height: 32px; font-size: var(--fs-12); font-weight: 600; }
+.lightbox-zoom .viewer-zoom:hover:not(:disabled) { background: rgba(255, 255, 255, .16); }
+@media (prefers-reduced-motion: reduce) { .lightbox, .lightbox-overlay { animation: none; } }
+
 @container chat (max-width: 44em) {
   .chat-layout[data-pane="list"] #chat-main, .chat-layout[data-pane="main"] #chat-side, .chat-layout > .split-handle { display: none !important; }
   .chat-layout #chat-side, .chat-layout #chat-main { flex: 1 1 auto !important; max-width: none !important; }
@@ -4243,7 +4324,8 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
   .chat-column { padding: 18px 12px 22px; gap: 18px; }
   .chat-composer { padding: 0 10px 8px; }
   .chat-bubble { max-width: 92%; }
-  .chat-hint { display: none; }
+  .chat-hint, .chat-usage-bar { display: none; }
+  .chat-usage { gap: 10px; padding: 0 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-msg, .chat-threads, .chat-jump, .chat-notice { animation: none; }

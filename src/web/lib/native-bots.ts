@@ -1,12 +1,13 @@
 import { create } from "zustand";
+import { NATIVE_BOT_EFFORTS } from "@relay/core";
 import type {
-  BotScheduleInput, BotScheduleListResponse, BotScheduleResponse, BotScheduleView, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotListResponse, NativeBotMemoryFile, NativeBotMemoryResponse, NativeBotModels, NativeBotModelsResponse, NativeBotRate, NativeBotResponse, NativeBotTextResponse, NativeBotView,
+  AgentUsage, AgentUsageResponse, BotScheduleInput, BotScheduleListResponse, BotScheduleResponse, BotScheduleView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotListResponse, NativeBotMemoryFile, NativeBotMemoryResponse, NativeBotModels, NativeBotModelsResponse, NativeBotRate, NativeBotResponse, NativeBotTextResponse, NativeBotView,
 } from "@relay/core";
 
 /* Relay 내장 봇(Relay가 에이전트 CLI를 직접 띄우는 봇)의 설정 화면 상태. `/api/v1/bots/native*`를 읽고 쓴다.
    봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 Relay가 답한다. 이 경로가 없는 서버(브라우저 모드, 옛 서버)에서는 available이 false다. */
 
-export type { BotScheduleInput, BotScheduleView, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotView };
+export type { AgentUsage, BotScheduleInput, BotScheduleView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotView };
 
 const API = "/api/v1/bots/native";
 export const NATIVE_ADAPTER = "native";
@@ -44,9 +45,12 @@ interface NativeBotsState {
   models: Partial<Record<NativeBotEngine, NativeBotModels>>;
   rate: NativeBotRate | null;
   apiKeySource: string | null;
+  /** 이 PC에 로그인한 에이전트의 구독 사용량. 아직 모르는 에이전트는 들어 있지 않다. */
+  usage: Partial<Record<NativeBotEngine, AgentUsage>>;
 
   refresh(): Promise<void>;
   loadModels(engine: NativeBotEngine): Promise<void>;
+  loadUsage(engine: NativeBotEngine): Promise<void>;
   create(input: Partial<NativeBotInput> & { name: string }): Promise<NativeBotView>;
   update(id: string, patch: Partial<NativeBotInput>): Promise<NativeBotView>;
   remove(id: string, purge: boolean): Promise<void>;
@@ -72,7 +76,7 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
   const one = (id: string) => `${API}/${encodeURIComponent(id)}`;
 
   return {
-    available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null,
+    available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, usage: {},
 
     async refresh() {
       try {
@@ -90,6 +94,13 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
         listed = get().models[engine] ?? { engine, models: [], base: { efforts: [] }, error: errorText(error) };
       }
       if (listed) set((state) => ({ models: { ...state.models, [engine]: listed } }));
+    },
+
+    async loadUsage(engine) {
+      try {
+        const { usage } = await request<AgentUsageResponse>(`${API}/usage?engine=${engine}`);
+        set((state) => ({ usage: { ...state.usage, [engine]: usage } }));
+      } catch { /* 옛 서버거나 잠깐 닿지 않는다. 앞서 읽은 값을 그대로 보인다. */ }
     },
 
     async create(input) {
@@ -130,6 +141,16 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
   };
 });
 
+export const EFFORT_LABELS: Record<NativeBotEffort, string> = { none: "없음", minimal: "최소", low: "낮음", medium: "보통", high: "높음", xhigh: "매우 높음", max: "최대", ultra: "울트라" };
+
+/** 그 모델이 받는 추론 강도. 목록에 없는 모델(직접 적은 것)은 무엇을 받는지 몰라, 이 에이전트의 모델들이 받는 것을 모두 돌려준다. 모델을 고르지 않았으면 에이전트 기본값의 것이다. */
+export function effortsOf(listed: NativeBotModels | undefined, model: string | null): readonly NativeBotEffort[] {
+  const models = listed?.models ?? [];
+  if (!listed || (!models.length && !listed.base.efforts.length)) return NATIVE_BOT_EFFORTS.filter((item) => item !== "none" && item !== "minimal" && item !== "ultra");
+  if (!model) return listed.base.efforts;
+  return models.find((item) => item.id === model)?.efforts ?? NATIVE_BOT_EFFORTS.filter((item) => models.some((entry) => entry.efforts.includes(item)));
+}
+
 /** 한도 사용률(0–1)을 백분율 글자로. */
 export const percent = (value: number | undefined) => (value === undefined ? null : `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%`);
 
@@ -153,6 +174,23 @@ const clock = (seconds: number, now: number): string => {
   const time = new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit" }).format(at);
   return new Date(now).toDateString() === at.toDateString() ? time : `${at.getMonth() + 1}월 ${at.getDate()}일 ${time}`;
 };
+
+export type UsageRow = { label: string; ratio: number; group: string | null; resetsAt: string | null };
+/** 구독 사용량을 보일 모양으로 옮긴다. 그 사이에 다시 찬 구간은 아직 쓰지 않은 것으로 본다. */
+export function usageRows(usage: AgentUsage | undefined, now = Date.now()): UsageRow[] {
+  return (usage?.windows ?? []).map(({ label, ratio, group, resetsAt }) => {
+    const open = resetsAt !== undefined && resetsAt * 1_000 > now;
+    return { label, ratio: resetsAt !== undefined && !open ? 0 : ratio, group: group ?? null, resetsAt: open ? clock(resetsAt, now) : null };
+  });
+}
+
+/** 그 가운데 입력창 위에 바로 보일 것. 한도가 모델마다 따로뿐이면 지금 모델의 것을(모르면 첫 묶음을), 아니면 모델을 가리지 않는 것을 고른다. */
+export function mainRows(rows: readonly UsageRow[], model: string | null): UsageRow[] {
+  const groups = [...new Set(rows.map((row) => row.group))];
+  const family = /gemini|claude|gpt/i.exec(model ?? "")?.[0].toLowerCase();
+  const group = groups.includes(null) ? null : groups.find((item) => family && item?.toLowerCase().includes(family)) ?? groups[0];
+  return rows.filter((row) => row.group === group);
+}
 
 /** 마지막 실행이 알려 준 한도를 지금 보일 모양으로 옮긴다. 그 사이에 다시 시작한 구간과 풀린 한도는 뺀다. */
 export function rateUsage(rate: NativeBotRate | null, now = Date.now()): RateUsage {

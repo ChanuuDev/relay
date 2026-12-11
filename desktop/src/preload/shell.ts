@@ -2,6 +2,18 @@
 import { ipcRenderer } from "electron";
 
 // 본 화면에는 API를 노출하지 않고, 메뉴바 색 반영, 안전한 OS 알림 중계, 「PC를 켤 때 Relay 켜기」 한 가지 설정만 잇는다.
+// 별도 창의 유리 너머로 실제 뒤 배경이 비치는 창이면 <html data-native-glass>를 적는다(src/web/styles.css). 배경화면이 먼저 보이지 않게 문서를 읽기 전에 묻는다.
+ipcRenderer.on("window:glass", () => {
+  const mark = () => { document.documentElement.dataset.nativeGlass = "1"; };
+  if (document.documentElement) mark(); else window.addEventListener("DOMContentLoaded", mark);
+});
+ipcRenderer.send("window:glass");
+
+/** 화면에서 고른 테마(src/web/lib/theme.ts). 화면처럼 정한 것이 없으면 어둡게다. */
+function pickedTheme() {
+  try { return localStorage.getItem("relay-theme") ?? "dark"; } catch { return "dark"; }
+}
+
 window.addEventListener("DOMContentLoaded", () => {
   document.documentElement.dataset.desktopNotify = "1";
   // 화면이 정한 앱이면 무엇이든 앱 창으로 띄운다(src/web/lib/popout.ts).
@@ -12,7 +24,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const value = meta?.content ?? "#1e1e20";
     const rgb = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(value);
     const color = rgb ? `#${rgb.slice(1).map(part => Math.min(255, Number(part)).toString(16).padStart(2, "0")).join("")}` : value;
-    ipcRenderer.send("window:appearance", { color, dark: document.documentElement.classList.contains("dark") });
+    ipcRenderer.send("window:appearance", { color, dark: document.documentElement.classList.contains("dark"), theme: pickedTheme() });
   };
   if (meta) new MutationObserver(sync).observe(meta, { attributes: true, attributeFilter: ["content"] });
   new MutationObserver(sync).observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });

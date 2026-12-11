@@ -4,7 +4,7 @@ import path from "node:path";
 import {
   CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, CHAT_UPLOAD_ID_LENGTH, MAX_CHAT_UPLOAD_BYTES, chatTitleOf, chatTranscript, chatUploadName, composeChatMessage, imageTypeOf,
   type ChatAnswerInput, type ChatAttachment, type ChatBotsResponse, type ChatDetailResponse, type ChatListResponse, type ChatMessage, type ChatSendInput, type ChatStartInput, type ChatThread,
-  type ChatUploadInput, type ChatUploadResponse,
+  type ChatUploadInput, type ChatUploadResponse, type NativeBotEffort,
 } from "@relay/core";
 import type { BotRegistry } from "../bots/registry";
 import { RelayError } from "../errors";
@@ -81,7 +81,7 @@ export class ChatService {
     const bot = await this.registry.chatBot(input.target.adapterId, input.target.targetId);
     if (!bot) throw new RelayError("NOT_FOUND", "채팅할 봇을 찾을 수 없습니다. 봇 목록을 새로 고쳐 주세요.", 3, 404);
     this.checkChats(input.attachments, null);
-    const thread = this.store.createThread({ adapterId: bot.adapterId, targetId: bot.id, targetName: bot.name, agent: bot.agent ?? null, title: chatTitleOf(input) });
+    const thread = this.store.createThread({ adapterId: bot.adapterId, targetId: bot.id, targetName: bot.name, agent: bot.agent ?? null, title: chatTitleOf(input), effort: input.effort });
     this.post(thread.id, input);
     return this.snapshot(thread.id);
   }
@@ -211,6 +211,12 @@ export class ChatService {
     return this.snapshot(id);
   }
 
+  /** 이 채팅의 추론 강도를 바꾼다. 다음에 보내는 말부터 쓴다. */
+  effort(id: string, effort: NativeBotEffort | null): ChatDetailResponse {
+    this.store.updateThread(id, { effort });
+    return this.snapshot(id);
+  }
+
   remove(id: string): { schemaVersion: 1; revision: number; deleted: boolean } {
     const thread = this.store.need(id);
     // 봇 쪽에 남은 것(돌고 있는 답, 일지)을 먼저 치운다.
@@ -304,7 +310,7 @@ export class ChatService {
         this.store.updateThread(threadId, { externalRef: { ...(ref ?? {}), dispatching: user.id } });
         const receipt = await this.registry.chatSend(thread.adapterId, {
           threadId, messageId: user.id, target: { targetId: thread.targetId, label: thread.targetName }, title: thread.title, text, externalRef: ref, history,
-          spill: (long) => this.spill(threadId, user.id, long), attachments,
+          spill: (long) => this.spill(threadId, user.id, long), attachments, ...(thread.effort ? { effort: thread.effort } : {}),
         });
         const nextRef = receipt.externalRef === undefined ? ref : receipt.externalRef;
         if (!this.store.thread(threadId)) {

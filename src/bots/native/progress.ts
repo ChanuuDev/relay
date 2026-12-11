@@ -1,4 +1,4 @@
-import type { ChatActivity, ChatAsk, ChatDenial, ChatStep, NativeBotRate } from "@relay/core";
+import type { ChatActivity, ChatAsk, ChatContext, ChatDenial, ChatStep, NativeBotRate } from "@relay/core";
 import { denialOf } from "./permissions";
 
 /**
@@ -46,6 +46,8 @@ export type EngineProgress = {
   costUsd: number | null;
   durationMs: number | null;
   usage: Record<string, unknown> | null;
+  /** 지금까지 쓴 컨텍스트 윈도우. */
+  context: ChatContext | null;
   /** 읽은 줄 수(진행이 있었는지 가리는 데 쓴다). */
   lines: number;
   /** 세션이 없어 새 세션으로 다시 돌았다. sessionId는 새 세션의 것이다. */
@@ -67,7 +69,7 @@ export function createEngineState(options: { suggestRules?: boolean } = {}): Eng
     progress: {
       steps: [], tools: 0, lastTool: null, notes: [], errors: [], denials: [], asks: [], answers: [], finished: false, failed: false, reply: "", error: null,
       sessionMissing: false, sessionId: null, model: null, cliVersion: null, apiKeySource: null, rate: null, turns: null, costUsd: null,
-      durationMs: null, usage: null, lines: 0, restarted: false,
+      durationMs: null, usage: null, context: null, lines: 0, restarted: false,
     },
     byTool: new Map(),
     denied: new Set(),
@@ -212,6 +214,7 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
     ...(!options.final && progress.asks.length ? { asks: progress.asks.map(({ toolUseId: _toolUseId, input: _input, ...ask }) => ask) } : {}),
     ...(progress.denials.length ? { denials: progress.denials.slice(-DENIALS_KEPT) } : {}),
     ...(options.final && progress.finished && Object.keys(stats).length ? { stats } : {}),
+    ...(progress.context ? { context: { ...progress.context } } : {}),
   };
 }
 

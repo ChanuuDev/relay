@@ -230,6 +230,15 @@ export class NativeBotStore {
     });
   }
 
+  /** 그 모델이 앞서 알려 준 컨텍스트 윈도우의 크기. 모르면 null이다. */
+  contextWindow(model: string): number | null {
+    return this.guard(() => {
+      const rows = this.db.query(`SELECT activity_json FROM bot_runs WHERE model = ? AND activity_json LIKE '%"window":%' ORDER BY queued_at DESC, rowid DESC LIMIT 5`).all(model) as { activity_json: string }[];
+      for (const row of rows) { const window = safeJson<ChatActivity | null>(row.activity_json, null)?.context?.window; if (window) return window; }
+      return null;
+    });
+  }
+
   // ── 예약 ──
 
   /** 예약 목록을 만든 차례로. 봇을 주면 그 봇의 것만. */

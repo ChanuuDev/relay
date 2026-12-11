@@ -1,6 +1,6 @@
 import {
   MAX_BOT_SCHEDULES, MAX_NATIVE_BOT_MEMORY, NATIVE_BOT_ENGINES, nativeBotMemoryName, parseBotScheduleInput, parseNativeBotInput, parseNativeBotText,
-  type BotSchedule, type BotScheduleInput, type BotScheduleListResponse, type BotScheduleResponse, type NativeBot, type NativeBotEngine, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse, type NativeBotResponse, type NativeBotTextResponse, type NativeBotView,
+  type AgentUsageResponse, type BotSchedule, type BotScheduleInput, type BotScheduleListResponse, type BotScheduleResponse, type NativeBot, type NativeBotEngine, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse, type NativeBotResponse, type NativeBotTextResponse, type NativeBotView,
 } from "@relay/core";
 import { RelayError } from "../../errors";
 import { botHome, ensureHome, listMemory, readMemory, readSoul, removeHome, removeMemory, removeRuns, writeMemory, writeSoul } from "./home";
@@ -9,7 +9,7 @@ import type { NativeBots } from "./index";
 export const NATIVE_BOTS_PATH = "/api/v1/bots/native";
 
 /** 내장 봇 API의 경로. 봇은 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|memory|memory\/delete|schedules)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
+export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|memory|memory\/delete|schedules)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
 
 export type NativeBotApiResult = { status: number; body: unknown };
 
@@ -18,6 +18,11 @@ export type NativeBotApiContext = NativeBots & { changed?: () => void | Promise<
 
 const none = (query: Record<string, string>, where: string) => {
   if (Object.keys(query).length) throw new RelayError("INVALID_ARGUMENT", `${where}는 query를 받지 않습니다.`);
+};
+
+const engineOf = (value: string | undefined): NativeBotEngine => {
+  if (!(NATIVE_BOT_ENGINES as readonly (string | undefined)[]).includes(value)) throw new RelayError("INVALID_ARGUMENT", `engine: ${NATIVE_BOT_ENGINES.join("·")} 가운데 하나여야 합니다.`);
+  return value as NativeBotEngine;
 };
 
 const record = (value: unknown): Record<string, unknown> => {
@@ -111,9 +116,14 @@ export async function serveNativeBots(
     // 목록을 읽는 데 걸리는 시간이 에이전트마다 달라, 화면은 하나씩(`?engine=grok`) 따로 묻는다.
     const { engine, ...rest } = query;
     none(rest, "에이전트 목록");
-    if (engine !== undefined && !(NATIVE_BOT_ENGINES as readonly string[]).includes(engine)) throw new RelayError("INVALID_ARGUMENT", `engine: ${NATIVE_BOT_ENGINES.join("·")} 가운데 하나여야 합니다.`);
     const { catalog } = context.adapter;
-    return { status: 200, body: { schemaVersion: 1, engines: engine ? [await catalog.models(engine as NativeBotEngine)] : await catalog.allModels() } satisfies NativeBotModelsResponse };
+    return { status: 200, body: { schemaVersion: 1, engines: engine !== undefined ? [await catalog.models(engineOf(engine))] : await catalog.allModels() } satisfies NativeBotModelsResponse };
+  }
+  if (pathname === `${NATIVE_BOTS_PATH}/usage`) {
+    if (method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", "GET만 허용합니다.", 2, 405);
+    const { engine, ...rest } = query;
+    none(rest, "구독 사용량");
+    return { status: 200, body: { schemaVersion: 1, usage: await context.adapter.catalog.usage(engineOf(engine)) } satisfies AgentUsageResponse };
   }
   const [, id, action, scheduleId, scheduleAction] = match;
   if (scheduleId && action !== "schedules") return undefined;

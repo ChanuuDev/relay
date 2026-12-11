@@ -42,6 +42,8 @@ if (live) {
         buffer = buffer.slice(newline + 1);
         if (line.type === "user") words.push(line.message?.content?.[0]?.text ?? "");
         else if (line.type === "control_request" && line.request?.subtype === "initialize") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: { models } } })}\n`);
+        else if (line.type === "control_request" && line.request?.subtype === "get_usage") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: {
+          subscription_type: "max", rate_limits: { five_hour: { utilization: 41, resets_at: new Date(Date.now() + 2 * 3_600_000).toISOString() }, seven_day: { utilization: 92, resets_at: new Date(Date.now() + 3 * 86_400_000).toISOString() }, seven_day_opus: null } } } })}\n`);
         else if (line.type === "control_response") answers.set(line.response?.request_id ?? "", line.response?.response?.behavior ?? "");
         wake();
       }
@@ -65,7 +67,7 @@ if (scenario === "silent") { process.stderr.write("fatal: could not start\n"); p
 
 emit({ type: "system", subtype: "init", session_id: session, model: "fake-model", apiKeySource: "none", claude_code_version: "0.0.0-fake" });
 emit({ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt: 1796964600, unifiedWindows: { five_hour: { utilization: 0.1 } } } });
-emit({ type: "assistant", message: { model: "fake-model", content: [{ type: "text", text: "살펴보겠습니다." }] }, parent_tool_use_id: null });
+emit({ type: "assistant", message: { model: "fake-model", usage: { input_tokens: 2, cache_read_input_tokens: 70_000, cache_creation_input_tokens: 4_998 }, content: [{ type: "text", text: "살펴보겠습니다." }] }, parent_tool_use_id: null });
 emit({ type: "assistant", message: { model: "fake-model", content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "C:/relay/demo/SOUL.md" } }] }, parent_tool_use_id: null });
 await sleep(delay);
 if (scenario === "crash") { process.stderr.write("first line\nboom: agent crashed\n"); process.exit(3); }
@@ -100,7 +102,7 @@ const cut = bytes.indexOf(Buffer.from("받", "utf8")) + 1;
 process.stdout.write(bytes.subarray(0, cut));
 await sleep(delay);
 process.stdout.write(bytes.subarray(cut));
-emit({ type: "result", subtype: "success", is_error: false, result: `받은 말: ${heard}`, num_turns: 2, total_cost_usd: 0.0012, duration_ms: 321, session_id: session, permission_denials: denials, usage: { input_tokens: 3, output_tokens: 5 } });
+emit({ type: "result", subtype: "success", is_error: false, result: `받은 말: ${heard}`, num_turns: 2, total_cost_usd: 0.0012, duration_ms: 321, session_id: session, permission_denials: denials, usage: { input_tokens: 3, output_tokens: 5 }, modelUsage: { "fake-model": { contextWindow: 200_000 }, "fake-small": { contextWindow: 100_000 } } });
 // 답이 나온 뒤에 온 말은 새 차례로 이어진다. 표준 입력이 닫히면 끝난다.
 let spoken = words.length;
 while (live && (!ended || words.length > spoken)) {

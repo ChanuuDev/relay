@@ -5,7 +5,7 @@ import type { NativeBot } from "@relay/core";
 import { claudeCommand, permissionLine, reduceLine, sessionName } from "../src/bots/native/claude.engine";
 import { attachmentRules, botPermissions, rulePath, suggestRule } from "../src/bots/native/permissions";
 import { activityOf, botEnvironment, createEngineState, isRateLimited, replyOf, saysRateLimited, toolDetail } from "../src/bots/native/progress";
-import { rateUsage } from "../src/web/lib/native-bots";
+import { effortsOf, mainRows, rateUsage, usageRows } from "../src/web/lib/native-bots";
 
 // Claude Code 2.1.341이 실제로 낸 줄 묶음이다. 경로와 ID는 중립 값으로 바꾸고, 쓰지 않는 큰 칸(도구 목록·서명 등)은 뺐다.
 const fixture = (name: string) => readFileSync(path.join(import.meta.dir, "fixtures/native-bot/claude-2.1.341", `${name}.jsonl`), "utf8").split("\n");
@@ -291,7 +291,48 @@ describe("Claude 엔진: 줄 읽기", () => {
   });
 });
 
+describe("컨텍스트 윈도우", () => {
+  const said = (usage: Record<string, unknown>, extra: Record<string, unknown> = {}) => JSON.stringify({ type: "assistant", message: { model: "claude-opus-5-5", content: [{ type: "text", text: "글" }], usage }, parent_tool_use_id: null, ...extra });
+
+  test("마지막 호출에 보낸 토큰을 세고, 차례가 끝나면 제 모델의 한도를 붙인다. 서브에이전트의 것은 세지 않는다", () => {
+    const state = createEngineState();
+    expect(activityOf(state.progress).context).toBeUndefined();
+    reduceLine(state, said({ input_tokens: 3, cache_read_input_tokens: 40_000, cache_creation_input_tokens: 9_997, output_tokens: 700 }));
+    expect(activityOf(state.progress).context).toEqual({ used: 50_000 });
+    reduceLine(state, said({ input_tokens: 900 }, { parent_tool_use_id: "toolu_1" }));
+    reduceLine(state, said({ input_tokens: 10, cache_read_input_tokens: 59_990 }));
+    reduceLine(state, JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "글", modelUsage: { "claude-haiku-5-5": { contextWindow: 200_000 }, "claude-opus-5-5[1m]": { contextWindow: 1_000_000 } } }));
+    expect(activityOf(state.progress, { final: true }).context).toEqual({ used: 60_000, window: 1_000_000 });
+  });
+});
+
 describe("한도", () => {
+  test("구독 사용량: 다시 찬 구간은 쓰지 않은 것으로 보고, 한도가 모델마다 따로면 지금 모델의 것을 고른다", () => {
+    const now = Date.parse("2026-12-11T12:00:00");
+    const usage = { engine: "claude" as const, at: now, windows: [
+      { label: "5시간", ratio: 0.9, resetsAt: now / 1000 - 60 }, { label: "7일", ratio: 0.42, resetsAt: now / 1000 + 3_600 }, { label: "7일", ratio: 0.1, group: "Opus" },
+    ] };
+    const rows = usageRows(usage, now);
+    expect(rows).toEqual([
+      { label: "5시간", ratio: 0, group: null, resetsAt: null }, { label: "7일", ratio: 0.42, group: null, resetsAt: "오후 1:00" }, { label: "7일", ratio: 0.1, group: "Opus", resetsAt: null },
+    ]);
+    expect(mainRows(rows, "claude-opus-5-5")).toEqual(rows.slice(0, 2));
+    expect(usageRows(undefined)).toEqual([]);
+    const split = [{ label: "5시간", ratio: 0.1, group: "Gemini", resetsAt: null }, { label: "5시간", ratio: 0.2, group: "Claude·GPT", resetsAt: null }];
+    expect(mainRows(split, "claude-fake")).toEqual([split[1]!]);
+    expect(mainRows(split, null)).toEqual([split[0]!]);
+    expect(mainRows([], null)).toEqual([]);
+  });
+
+  test("추론 강도는 그 모델이 받는 것만 고른다", () => {
+    const listed = { engine: "claude" as const, models: [{ id: "opus", label: "Opus", efforts: ["low" as const, "max" as const] }, { id: "haiku", label: "Haiku", efforts: [] }], base: { efforts: ["low" as const, "high" as const] } };
+    expect(effortsOf(listed, null)).toEqual(["low", "high"]);
+    expect(effortsOf(listed, "opus")).toEqual(["low", "max"]);
+    expect(effortsOf(listed, "haiku")).toEqual([]);
+    expect(effortsOf(listed, "직접 적은 모델")).toEqual(["low", "max"]);
+    expect(effortsOf(undefined, null)).toContain("xhigh");
+  });
+
   test("풀린 한도와 다시 시작한 구간은 보이지 않고, 걸린 한도는 풀리는 때를 알린다", () => {
     const now = new Date(2026, 11, 11, 12, 0).getTime();
     const at = (hours: number) => Math.round((now + hours * 3_600_000) / 1_000);

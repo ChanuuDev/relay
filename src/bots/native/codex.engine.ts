@@ -1,4 +1,5 @@
 import type { BotEngine, EngineTurn } from "./engines";
+import { codexContext } from "./codex-session";
 import { clip, deny, endTool, isRecord, oneLine, pushNote, pushTool, restart, textOf, type EngineState } from "./progress";
 
 /**
@@ -127,4 +128,5 @@ export const codexEngine: BotEngine = {
   ownsSession: true,
   command: (turn) => ({ args: codexArguments(turn), stdin: turn.text }),
   reduce: reduceCodex,
+  readContext: codexContext,
 };

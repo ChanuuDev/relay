@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { botDeliveryMessage, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotTarget, type ChatActivity, type ChatAnswer, type ChatAttachment, type ChatRole, type NativeBot } from "@relay/core";
+import { botDeliveryMessage, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotTarget, type ChatActivity, type ChatAnswer, type ChatAttachment, type ChatRole, type NativeBot, type NativeBotEffort } from "@relay/core";
 import type { ChatStore } from "../chat/chat.store";
 import type { NativeBotConfig } from "../config";
 import { RelayError } from "../errors";
@@ -42,6 +42,8 @@ type Turn = {
   attachments: readonly ChatAttachment[];
   history: ReadonlyArray<{ role: ChatRole; text: string }>;
   limitMs?: number;
+  /** 이 채팅에서만 쓰는 추론 강도. 없으면 봇 설정을 따른다. */
+  effort?: NativeBotEffort;
 };
 
 const EMPTY: ChatActivity = { tools: 0, notes: [], errors: [], steps: [] };
@@ -56,7 +58,7 @@ export type NativeBotAdapterOptions = {
   deviceId?: string;
   deviceName?: string;
   now?: () => number;
-} & Pick<EngineCatalogOptions, "resolveCli" | "readVersion" | "readModels">;
+} & Pick<EngineCatalogOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage">;
 
 /**
  * Relay 내장 봇 어댑터. Relay 서버가 에이전트 CLI(Claude Code·Codex·Antigravity·Grok)를 직접 띄워 봇으로 삼는다.
@@ -166,7 +168,7 @@ export class NativeBotAdapter implements BotAdapter {
     const run = this.launch({
       bot, cli, kind: "delivery", threadId: thread.id, deliveryId: delivery.id, sessionId: sessionId && UUID.test(sessionId) ? sessionId : null, title,
       text: `${said}\n\n(결과는 \`relay inbox reply ${delivery.id} --stdin\` 또는 \`--body "<내용>"\`으로 보내 주세요.)`,
-      attachments: [], history, limitMs: this.deliveryLimitMs,
+      attachments: [], history, limitMs: this.deliveryLimitMs, effort: thread.effort,
     });
     if (run.id === undefined || run.state === "failed") throw new RelayError("INTERNAL_ERROR", run.error ?? "봇을 시작하지 못했습니다.", 5, 502);
     chats.beginTurn(thread.id, said, this.ref(run));
@@ -251,7 +253,7 @@ export class NativeBotAdapter implements BotAdapter {
       : [];
     const run = this.launch({
       bot, cli, kind: "schedule", threadId: thread.id, sessionId: before && UUID.test(before) ? before : null, title,
-      text: `${SCHEDULE_NOTE}\n\n${schedule.text}`, attachments: [], history,
+      text: `${SCHEDULE_NOTE}\n\n${schedule.text}`, attachments: [], history, effort: thread.effort,
       ...(this.options.config?.turnMinutes ? { limitMs: this.options.config.turnMinutes * 60_000 } : {}),
     });
     if (run.id === undefined || run.state === "failed") {
@@ -287,7 +289,8 @@ export class NativeBotAdapter implements BotAdapter {
 
   /** 차례 하나를 줄에 넣는다. 준비하지 못했으면 상태가 failed인 실행을 돌려준다. */
   private launch(turn: Turn): BotRun | { id?: undefined; state: "failed"; error: string } {
-    const { bot, cli } = turn;
+    const { cli } = turn;
+    const bot = turn.effort ? { ...turn.bot, effort: turn.effort } : turn.bot;
     const engine = BOT_ENGINES[bot.engine];
     const resume = Boolean(turn.sessionId);
     const sessionId = turn.sessionId ?? randomUUID();
@@ -326,7 +329,7 @@ export class NativeBotAdapter implements BotAdapter {
     const limitMs = deliveryId ? this.deliveryLimitMs : this.options.config?.turnMinutes ? this.options.config.turnMinutes * 60_000 : undefined;
     const run = this.launch({
       ...ready, kind: "chat", threadId: request.threadId, deliveryId, sessionId: known && UUID.test(known) ? known : null, title: request.title,
-      text: request.text, attachments: request.attachments ?? [], history: request.history, ...(limitMs ? { limitMs } : {}),
+      text: request.text, attachments: request.attachments ?? [], history: request.history, effort: request.effort, ...(limitMs ? { limitMs } : {}),
     });
     if (run.id === undefined || run.state === "failed") return { state: "failed", error: run.error ?? "봇을 시작하지 못했습니다." };
     return { state: "working", externalRef: this.ref(run) };

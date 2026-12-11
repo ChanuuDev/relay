@@ -1,4 +1,4 @@
-import type { BotDelivery, BotDeliveryReply, BotTarget, BotTargetRef, ChatActivity, ChatAnswer, ChatAttachment, ChatRole, CompiledBlueprint, DeliveryState, DeliveryStyle } from "@relay/core";
+import type { BotDelivery, BotDeliveryReply, BotTarget, BotTargetRef, ChatActivity, ChatAnswer, ChatAttachment, ChatRole, CompiledBlueprint, DeliveryState, DeliveryStyle, NativeBotEffort } from "@relay/core";
 
 export interface BotAdapterHealth {
   ok: boolean;
@@ -42,6 +42,8 @@ export interface BotChatSendRequest {
   spill?: (text: string) => string;
   /** 이번 말에 붙은 첨부. text에도 줄로 들어 있지만, 읽기 권한을 스스로 여는 봇(Relay 봇)은 이 목록으로 그 경로만 연다. */
   attachments?: ChatAttachment[];
+  /** 이 채팅에서만 쓰는 추론 강도. 없으면 봇 설정을 따른다(Relay 봇만 쓴다). */
+  effort?: NativeBotEffort;
 }
 
 /** 보낸 결과. working이면 chatSync로 답을 기다리고, done이면 reply가 곧 답이다. */

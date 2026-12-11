@@ -1,5 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, screen, shell, Tray, type WindowOpenHandlerResponse } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray, type WindowOpenHandlerResponse } from "electron";
 import { existsSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { ConnectionReport, DesktopConfig, MigrateResult, Mode, RelayConfig, RelayStatus, RemoteConfig } from "../shared/types";
 import { dataDirectory, defaultDeviceName, normalizeUrl, readConfig, writeConfig } from "./config";
@@ -7,7 +8,7 @@ import { log, logFile } from "./log";
 import { probe, RelayProcess } from "./relay";
 import { testConnection } from "./remote";
 import { ensureInstalled } from "./setup";
-import { popoutAppId, popoutAppOf, popoutOptions, popoutUrl, visibleBounds, type PopoutApp } from "./popout";
+import { CLEAR, popoutAppId, popoutAppOf, popoutOptions, popoutUrl, supportsGlass, visibleBounds, type PopoutApp } from "./popout";
 
 /**
  * Relay Windows 앱.
@@ -21,6 +22,9 @@ let relay: RelayProcess | null = null;
 let mainWindow: BrowserWindow | null = null;
 /** 화면이 바탕화면 밖으로 띄운 앱 창(메모 등). 앱마다 하나만 두고, 다시 열면 그 창을 앞으로 가져온다. */
 const popouts = new Map<PopoutApp, BrowserWindow>();
+/** 별도 창의 유리 너머로 창 뒤의 실제 배경이 비치는지(Windows 11). 아니면 화면이 Relay 배경화면을 깐다. */
+const glass = supportsGlass(process.platform, os.release());
+const isGlass = (window: BrowserWindow) => glass && [...popouts.values()].includes(window);
 let wizardWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let quitting = false;
@@ -266,20 +270,26 @@ function openFromPage(url: string): WindowOpenHandlerResponse {
     existing.show(); existing.focus();
     return { action: "deny" };
   }
-  return { action: "allow", outlivesOpener: true, overrideBrowserWindowOptions: popoutOptions(popout, popoutIconPath(popout), shellPreload()) };
+  return { action: "allow", outlivesOpener: true, overrideBrowserWindowOptions: popoutOptions(popout, popoutIconPath(popout), shellPreload(), glass) };
 }
 /** 새로 만든 별도 창을 맡는다. 마지막에 둔 모니터가 빠졌으면 본 창이 있는 모니터 가운데로 옮긴다. */
 function adoptPopout(child: BrowserWindow, url: string) {
   const popout = relay ? popoutAppOf(url, relay.url) : null;
   if (!popout) { child.destroy(); return; }
   popouts.set(popout, child);
+  // 화면이 연 창은 웹 화면이 먼저 만들어져 창의 바탕 설정이 닿지 않을 수 있다. 다시 정한다.
+  if (glass) { child.setBackgroundColor(CLEAR); child.setBackgroundMaterial("acrylic"); }
   // 작업 표시줄에서 Relay 본 창 묶음과 떨어져 그 앱(메모) 아이콘·이름으로 따로 보인다.
   if (process.platform === "win32") child.setAppDetails({ appId: popoutAppId(popout) });
   const fallback = screen.getDisplayMatching(mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : child.getBounds()).workArea;
   const moved = visibleBounds(child.getBounds(), screen.getAllDisplays().map((display) => display.workArea), fallback);
   if (moved) child.setBounds(moved);
   handleNewWindows(child);
-  child.on("closed", () => { if (popouts.get(popout) === child) popouts.delete(popout); });
+  child.on("closed", () => {
+    if (popouts.get(popout) === child) popouts.delete(popout);
+    // 창이 사라지는 도중에 테마를 바꾸면 Electron이 없어진 창의 제목 표시줄까지 다시 칠하려다 앱이 죽는다. 다 사라진 뒤에 되돌린다.
+    if (glass) setImmediate(() => { if (!popouts.size && !quitting) nativeTheme.themeSource = "system"; });
+  });
 }
 /** 서버 포트가 바뀌면 떠 있는 별도 창도 새 주소로 다시 연다. */
 async function reloadPopouts(base: string) {
@@ -369,13 +379,21 @@ async function runMaintenance(args: string[]): Promise<MigrateResult> {
 }
 
 function registerIpc() {
-  ipcMain.on("window:appearance", (event, appearance: { color?: unknown; dark?: unknown } | null) => {
+  // 화면이 제 창의 바탕을 비울지 묻는다.
+  ipcMain.on("window:glass", (event) => {
+    const asking = [...popouts.values()].find((window) => !window.isDestroyed() && event.sender === window.webContents);
+    if (asking && isGlass(asking)) event.sender.send("window:glass");
+  });
+  ipcMain.on("window:appearance", (event, appearance: { color?: unknown; dark?: unknown; theme?: unknown } | null) => {
     // 본 창과 별도 창만 제 창 조작 버튼 색을 바꾼다.
     const target = [mainWindow, ...popouts.values()].find((window) => window && !window.isDestroyed()
       && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame);
     if (!target) return;
     if (!appearance || typeof appearance.color !== "string" || !/^#[\da-f]{6}$/i.test(appearance.color) || typeof appearance.dark !== "boolean") return;
-    target.setTitleBarOverlay({ color: appearance.color, symbolColor: appearance.dark ? "#f5f5f7" : "#1d1d1f" });
+    target.setTitleBarOverlay({ color: isGlass(target) ? CLEAR : appearance.color, symbolColor: appearance.dark ? "#f5f5f7" : "#1d1d1f" });
+    // 유리의 밝기는 Windows가 앱의 테마를 보고 정한다. 화면에서 고른 테마를 따르게 한다.
+    const { theme } = appearance;
+    if (isGlass(target) && (theme === "dark" || theme === "light" || theme === "system") && nativeTheme.themeSource !== theme) nativeTheme.themeSource = theme;
   });
   // 화면의 봇 설정이 「PC를 켤 때 Relay 켜기」를 읽고(값 없음) 바꾼다(참·거짓). 그 밖의 앱 설정은 본 화면에 열지 않는다.
   ipcMain.on("desktop:startup", (event, on?: unknown) => {

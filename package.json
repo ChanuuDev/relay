@@ -1,6 +1,6 @@
 {
   "name": "relay-session-continuity",
-  "version": "1.21.2",
+  "version": "1.22.0",
   "private": true,
   "workspaces": [
     "packages/*",
@@ -41,6 +41,7 @@
     "@tiptap/extension-image": "3.32.0",
     "@tiptap/extension-link": "3.32.0",
     "@tiptap/extension-list": "3.32.0",
+    "@tiptap/extension-paragraph": "3.32.0",
     "@tiptap/extension-table": "3.32.0",
     "@tiptap/extensions": "3.32.0",
     "@tiptap/markdown": "3.32.0",

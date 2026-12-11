@@ -11,6 +11,21 @@ const fail = (text: string): never => { process.stderr.write(`${text}\n`); proce
 
 if (args[0] === "--version") { process.stdout.write("fake-cli 9.8.7 (test)\n"); process.exit(0); }
 if (args[0] === "models") { process.stdout.write("gemini-fake-high\tGemini Fake (High)\ngemini-fake-low\tGemini Fake (Low)\n"); process.exit(0); }
+if (args[0] === "usage") {
+  const bucket = (window: string, left: number) => ({ window, remaining_fraction: left, reset_time: new Date(Date.now() + 3_600_000).toISOString() });
+  emit({ status: "SUCCESS", command: { name: "usage", data: { groups: [{ name: "Gemini Models", buckets: [bucket("weekly", 0.68), bucket("5h", 0.99)] }, { name: "Claude and GPT models", buckets: [bucket("weekly", 1), bucket("5h", 1)] }] } } });
+  process.exit(0);
+}
+if (args[0] === "app-server") {
+  for await (const line of console) {
+    const request = JSON.parse(line) as { id?: string; method?: string };
+    if (request.method === "initialize") emit({ id: request.id, result: {} });
+    if (request.method === "account/rateLimits/read") {
+      emit({ id: request.id, result: { rateLimits: { primary: { usedPercent: 6, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3_600 }, secondary: { usedPercent: 2, windowDurationMins: 10080, resetsAt: Math.floor(Date.now() / 1000) + 400_000 }, planType: "plus" } } });
+      process.exit(0);
+    }
+  }
+}
 if (args[0] === "agent" && args[1] === "stdio") {
   emit({ jsonrpc: "2.0", id: 1, result: { _meta: { modelState: { currentModelId: "grok-fake", availableModels: [{ modelId: "grok-fake", name: "Grok Fake", _meta: { supportsReasoningEffort: true, reasoningEfforts: [{ value: "low" }, { value: "high" }] } }] } } } });
   process.exit(0);

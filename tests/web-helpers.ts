@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const binary = path.join(root, "dist", process.platform === "win32" ? "relay.exe" : "relay");
 export const { version } = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { version: string };
-export const spawnEnv = { ...process.env, RELAY_SKIP_HOOK_INSTALL: "1" };
+// 이 PC에 로그인한 에이전트 계정의 사용량은 읽지 않는다(가짜 에이전트를 쓰는 시험만 켠다).
+export const spawnEnv = { ...process.env, RELAY_SKIP_HOOK_INSTALL: "1", RELAY_NO_AGENT_USAGE: "1" };
 
 /** 테스트마다 새 저장소·포트·서버를 쓴다. 값은 beforeEach에서 채운다. */
 export const env = { dir: "", port: 0, url: "" };

@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
-import { FileWarning, LoaderCircle, Maximize, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { FileWarning, LoaderCircle, Maximize, Minus, Plus, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "../ui/button";
 
 const ZOOM_MIN = 0.05;
@@ -7,11 +7,13 @@ const ZOOM_MAX = 32;
 const ZOOM_STEP = 1.25;
 type ImageState = { fit: boolean; scale: number; turn: number };
 
-/** 그림 한 장을 창에 맞춤·확대·축소·실제 크기·회전으로 본다. 뷰어 창(디스크의 파일)과 메모 창(메모에 올린 그림)이 같이 쓴다.
+/** 그림 한 장을 창에 맞춤·확대·축소·실제 크기·회전으로 본다. 뷰어 창(디스크의 파일)과 메모 창(메모에 올린 그림), 채팅의 크게 보기가 같이 쓴다.
  *  toolbar는 확대·회전 단추를 놓을 자리를 정한다. meta는 아래 줄에서 그림 크기 뒤에 붙는 글(파일 크기·시각), side는 오른쪽 글(경로)이고,
- *  broken은 그림을 읽지 못했을 때 안내 아래에 둘 단추다. focusable이면 그림 자리가 초점을 받아 +·-·0·1·R 키가 먹는다. */
-export function ImageView({ src, name, toolbar, meta, side, broken, focusable }: {
+ *  broken은 그림을 읽지 못했을 때 안내 아래에 둘 단추다. focusable이면 그림 자리가 초점을 받아 +·-·0·1·R 키가 먹는다.
+ *  simple이면 단추를 「− 100% +」만 두고, gap은 맞춤일 때 그림 둘레에 비울 자리(양쪽 합), onBackdrop은 그림 바깥을 눌렀을 때 할 일이다. */
+export function ImageView({ src, name, toolbar, meta, side, broken, focusable, simple, gap = 32, onBackdrop }: {
   src: string; name: string; toolbar: (buttons: ReactNode) => ReactNode; meta?: string; side?: string; broken?: ReactNode; focusable?: boolean;
+  simple?: boolean; gap?: number; onBackdrop?: () => void;
 }) {
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -30,7 +32,7 @@ export function ImageView({ src, name, toolbar, meta, side, broken, focusable }:
   const rotated = view.turn % 2 === 1;
   const shown = natural ? (rotated ? { w: natural.h, h: natural.w } : natural) : null;
   // 맞춤 배율: 창에 들어가도록 줄이되, 작은 그림은 키우지 않는다.
-  const fitScale = shown && box.w && box.h ? Math.min(1, (box.w - 32) / shown.w, (box.h - 32) / shown.h) : 1;
+  const fitScale = shown && box.w && box.h ? Math.min(1, Math.max(ZOOM_MIN, (box.w - gap) / shown.w), Math.max(ZOOM_MIN, (box.h - gap) / shown.h)) : 1;
   const scale = view.fit ? fitScale : view.scale;
   const origin = (content: number, viewport: number) => Math.max(0, (viewport - content) / 2);
   // 배율을 바꾼 뒤 가리키던 점이 같은 자리에 있도록 스크롤을 맞춘다.
@@ -54,16 +56,31 @@ export function ImageView({ src, name, toolbar, meta, side, broken, focusable }:
     else if (element) pending.current = { x: box.w / 2, y: box.h / 2, ratio: target / scale, from: scale };
     setView((now) => ({ ...now, fit: false, scale: target }));
   };
-  const onWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
-    if (!natural) return;
+  // 휠(Ctrl을 누른 것 포함)은 가리킨 곳을 중심으로 확대한다. React가 거는 휠 처리는 기본 동작을 막지 못해 화면 전체가 확대되므로 직접 건다.
+  const wheel = useRef<(event: WheelEvent) => void>(() => {});
+  wheel.current = (event) => {
+    const element = scrollRef.current;
+    if (!natural || !element) return;
     event.preventDefault();
-    const rect = event.currentTarget.getBoundingClientRect();
-    const factor = Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : 0.0015));
+    const rect = element.getBoundingClientRect();
+    // 트랙패드로 벌리고 오므리는 것은 Ctrl을 누른 아주 작은 휠로 온다.
+    const pinch = event.ctrlKey && event.deltaMode === 0 && Math.abs(event.deltaY) < 40;
+    const factor = Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : pinch ? 0.01 : 0.0015));
     zoomTo(scale * factor, event.clientX - rect.left, event.clientY - rect.top);
   };
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return;
+    const onWheel = (event: WheelEvent) => wheel.current(event);
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, []);
+  // 바깥에서 눌러 바깥에서 뗀 것만 바깥을 누른 것이다(그림을 끌다가 바깥에서 놓은 것은 아니다).
+  const pressed = useRef(false);
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const element = scrollRef.current;
-    if (!element || event.button !== 0) return;
+    pressed.current = event.target === element;
+    if (!element || !overflow || event.button !== 0) return;
     drag.current = { x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop };
     element.setPointerCapture(event.pointerId);
   };
@@ -89,16 +106,18 @@ export function ImageView({ src, name, toolbar, meta, side, broken, focusable }:
   }
   const width = shown ? shown.w * scale : 0, height = shown ? shown.h * scale : 0;
   const overflow = Boolean(shown) && (width > box.w || height > box.h);
+  const [Out, In] = simple ? [Minus, Plus] : [ZoomOut, ZoomIn];
   return <>
     {toolbar(<>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="축소" title="축소 (-)" disabled={!natural || scale <= ZOOM_MIN} onClick={() => zoomTo(scale / ZOOM_STEP)}><ZoomOut aria-hidden="true" /></Button>
+      <Button type="button" variant="ghost" size="icon-sm" aria-label="축소" title="축소 (-)" disabled={!natural || scale <= ZOOM_MIN} onClick={() => zoomTo(scale / ZOOM_STEP)}><Out aria-hidden="true" /></Button>
       <button type="button" className="viewer-zoom" aria-label="배율. 누르면 창에 맞춤" title="창에 맞춤 (0)" disabled={!natural} onClick={() => setView((now) => ({ ...now, fit: true }))}>{Math.round(scale * 100)}%</button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="확대" title="확대 (+)" disabled={!natural || scale >= ZOOM_MAX} onClick={() => zoomTo(scale * ZOOM_STEP)}><ZoomIn aria-hidden="true" /></Button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="실제 크기" title="실제 크기 (1)" aria-pressed={!view.fit && scale === 1} disabled={!natural} onClick={() => zoomTo(1)}><Maximize aria-hidden="true" /></Button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="오른쪽으로 회전" title="오른쪽으로 회전 (R)" disabled={!natural} onClick={() => setView((now) => ({ ...now, turn: (now.turn + 1) % 4 }))}><RotateCw aria-hidden="true" /></Button>
+      <Button type="button" variant="ghost" size="icon-sm" aria-label="확대" title="확대 (+)" disabled={!natural || scale >= ZOOM_MAX} onClick={() => zoomTo(scale * ZOOM_STEP)}><In aria-hidden="true" /></Button>
+      {!simple && <><Button type="button" variant="ghost" size="icon-sm" aria-label="실제 크기" title="실제 크기 (1)" aria-pressed={!view.fit && scale === 1} disabled={!natural} onClick={() => zoomTo(1)}><Maximize aria-hidden="true" /></Button>
+      <Button type="button" variant="ghost" size="icon-sm" aria-label="오른쪽으로 회전" title="오른쪽으로 회전 (R)" disabled={!natural} onClick={() => setView((now) => ({ ...now, turn: (now.turn + 1) % 4 }))}><RotateCw aria-hidden="true" /></Button></>}
     </>)}
-    <div ref={scrollRef} className="viewer-canvas" data-drag={overflow ? "" : undefined} onWheel={onWheel} onKeyDown={onKey} tabIndex={focusable ? 0 : undefined} aria-label={focusable ? `${name} 그림` : undefined}
-      onPointerDown={overflow ? onPointerDown : undefined} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+    <div ref={scrollRef} className="viewer-canvas" data-drag={overflow ? "" : undefined} onKeyDown={onKey} tabIndex={focusable ? 0 : undefined} aria-label={focusable ? `${name} 그림` : undefined}
+      onClick={onBackdrop && ((event) => { if (pressed.current && event.target === event.currentTarget) onBackdrop(); })}
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
       onDoubleClick={(event) => { if (!natural) return; const rect = event.currentTarget.getBoundingClientRect(); if (view.fit || scale !== 1) zoomTo(1, event.clientX - rect.left, event.clientY - rect.top); else setView((now) => ({ ...now, fit: true })); }}>
       {failed
         ? <div className="viewer-empty" role="alert"><FileWarning aria-hidden="true" /><strong>그림을 읽을 수 없습니다</strong><span>파일이 손상됐거나 브라우저가 지원하지 않는 형식입니다.</span>{broken}</div>

@@ -13,7 +13,7 @@ const FAKE: Record<string, string> = {
   RELAY_CODEX_CLI: BUN, RELAY_CODEX_CLI_ARGS: fake("fake-engines.ts"),
   RELAY_ANTIGRAVITY_CLI: BUN, RELAY_ANTIGRAVITY_CLI_ARGS: fake("fake-engines.ts"),
   RELAY_GROK_CLI: BUN, RELAY_GROK_CLI_ARGS: fake("fake-engines.ts"),
-  FAKE_AGENT_DELAY: "250",
+  FAKE_AGENT_DELAY: "250", RELAY_NO_AGENT_USAGE: "0",
 };
 const shared = spawnEnv as Record<string, string | undefined>;
 const before: Record<string, string | undefined> = {};
@@ -46,6 +46,9 @@ async function choices(select: Locator) {
   await expect(select.page().getByRole("listbox")).toHaveCount(0);
   return texts;
 }
+
+/** 뜨고 사라지는 움직임이 끝나기를 기다린다. */
+const settled = (target: Locator) => target.evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)).then(() => undefined));
 
 /** 화면으로 봇을 만든다. 만들면 그 봇의 새 채팅이 열린다. */
 async function makeBot(page: Page, fill?: (dialog: ReturnType<typeof settings>) => Promise<void>) {
@@ -199,6 +202,22 @@ test("Relay 봇: 화면에서 허락·거절한 대로 돌고, 늘 허락한 명
   await expect(answer.locator(".chat-prose")).toContainText("천천히 해 주세요 #more + 표로 정리해 주세요", { timeout: 20_000 });
   await expect(chat.locator(".chat-msg")).toHaveCount(7);
   expect(errors).toEqual([]);
+});
+
+test("Relay 봇: 다른 앱의 봇 목록이 늦게 와도 답은 제때 보인다", async ({ page }) => {
+  let asked = 0;
+  await page.route("**/api/v1/chats/bots*", async (route) => {
+    asked += 1;
+    await new Promise((resolve) => setTimeout(resolve, 25_000));
+    await route.abort().catch(() => { /* 시험이 먼저 끝났다 */ });
+  });
+  await ready(page);
+  const { chat, input } = await makeBot(page);
+  await input.fill("기다리지 말아 주세요");
+  await input.press("Enter");
+  await expect(chat.locator('.chat-msg[data-role="assistant"]').first().locator(".chat-prose")).toContainText("기다리지 말아 주세요", { timeout: 10_000 });
+  expect(asked).toBeGreaterThan(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("Relay 봇: 설정 창에서 폴더·성격·기억을 고치고, 끄고, 지운다", async ({ page }) => {
@@ -401,6 +420,168 @@ test("Relay 봇: 에이전트와 그 에이전트의 모델·추론 강도를 �
   await expect(settings(page).getByRole("radiogroup", { name: "에이전트" })).toHaveCount(0);
   await expect(settings(page).getByLabel("모델", { exact: true })).toHaveText(/Gemini Fake/, { timeout: 20_000 });
   await expect(settings(page).getByLabel("추론 강도")).toHaveText("높음 (high)");
+  expect(errors).toEqual([]);
+});
+
+test("Relay 봇: 입력창에서 추론 강도를 바꾸고, 컨텍스트와 구독 사용량을 본다", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const effortOf = () => page.evaluate(async () => {
+    const { items } = await (await fetch("/api/v1/chats")).json() as { items: Array<{ effort?: string | null }> };
+    return items[0]?.effort ?? null;
+  });
+  await ready(page);
+  const { chat, input } = await makeBot(page);
+  const effort = chat.getByRole("combobox", { name: /추론 강도/ });
+  const ring = chat.getByRole("button", { name: /컨텍스트 윈도우/ });
+  const usage = chat.getByRole("button", { name: /구독 사용량/ });
+  const composer = chat.locator(".chat-composer");
+
+  // 구독 사용량은 입력창 위 오른쪽에 있고, 누르면 언제 다시 차는지 보인다.
+  await expect(usage).toHaveAccessibleName("Claude Code 구독 사용량: 5시간 41%, 7일 92%", { timeout: 20_000 });
+  const box = async (target: Locator) => (await target.boundingBox())!;
+  const field = await box(chat.locator(".chat-input"));
+  const meter = await box(usage);
+  expect(meter.y + meter.height).toBeLessThanOrEqual(field.y + 1);
+  expect(meter.x).toBeGreaterThan(field.x + field.width / 2);
+  await usage.click();
+  const card = page.getByRole("dialog", { name: "Claude Code 구독 사용량" });
+  await expect(card).toContainText("Max");
+  await expect(card.getByRole("meter", { name: "7일 한도" })).toHaveAttribute("aria-valuenow", "92");
+  await expect(card).toContainText("에 다시 시작");
+  await settled(card);
+  await page.screenshot({ path: testInfo.outputPath("usage.png") });
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
+
+  // 새 채팅에서 고른 추론 강도는 첫 말에 실려 그 채팅에 남는다.
+  await expect(effort).toHaveText("기본");
+  expect(await choices(effort)).toEqual(["기본", "낮음", "보통", "높음"]);
+  await choose(effort, "높음");
+  await expect(effort).toHaveText("높음");
+  await expect(input).toBeFocused();
+  await expect(ring).toHaveAccessibleName("컨텍스트 윈도우: 첫 답이 오면 보입니다");
+  await input.fill("저장소를 살펴봐 주세요");
+  await input.press("Enter");
+  const answer = chat.locator('.chat-msg[data-role="assistant"]');
+  await expect(answer.first().locator(".chat-prose")).toContainText("저장소를 살펴봐 주세요", { timeout: 20_000 });
+  expect(await effortOf()).toBe("high");
+  await expect(effort).toHaveText("높음");
+
+  // 답이 오면 링이 찬다. 큰 모델의 윈도우(200,000)로 잰다.
+  await expect(ring).toHaveAccessibleName("컨텍스트 윈도우: 38% 사용 (75,000 / 200,000토큰)");
+  await ring.click();
+  const context = page.getByRole("dialog", { name: "컨텍스트 윈도우" });
+  await expect(context).toContainText("200,000토큰 중 75,000토큰");
+  await settled(context);
+  await page.screenshot({ path: testInfo.outputPath("context.png") });
+  await page.keyboard.press("Escape");
+
+  // 이미 있는 채팅에서도 바꾸고, 봇 설정으로 되돌린다. 새로 고쳐도 남는다.
+  await effort.click();
+  await settled(page.getByRole("listbox"));
+  await page.screenshot({ path: testInfo.outputPath("effort.png") });
+  await page.getByRole("option", { name: "낮음" }).click();
+  await expect.poll(effortOf).toBe("low");
+  await page.reload();
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+  await expect(effort).toHaveText("낮음", { timeout: 20_000 });
+  await expect(ring).toHaveAccessibleName(/38% 사용/);
+  await choose(effort, "기본");
+  await expect.poll(effortOf).toBe(null);
+
+  // 좁은 창에서도 한 줄에 들어간다.
+  await page.setViewportSize({ width: 520, height: 800 });
+  await expect(usage).toBeVisible();
+  await expect.poll(() => composer.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: testInfo.outputPath("narrow.png") });
+  expect(errors).toEqual([]);
+});
+
+test("Relay 봇: 구독 사용량을 알 수 없는 에이전트에서는 사용량을 보이지 않는다", async ({ page }) => {
+  await ready(page);
+  const { chat } = await makeBot(page, (dialog) => dialog.getByRole("radio", { name: /Grok/ }).click());
+  await expect(chat.getByRole("combobox", { name: /추론 강도/ })).toBeVisible({ timeout: 20_000 });
+  await expect(chat.getByRole("button", { name: /컨텍스트 윈도우/ })).toBeVisible();
+  await expect(chat.getByRole("button", { name: /구독 사용량/ })).toHaveCount(0);
+});
+
+test("Relay 봇: 대화의 그림을 누르면 크게 보고, Ctrl+휠과 오른쪽 아래 단추로 확대한다", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await ready(page);
+  const { chat, input } = await makeBot(page);
+  await input.evaluate(async (element) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 2400; canvas.height = 1500;
+    const context = canvas.getContext("2d")!;
+    const sky = context.createLinearGradient(0, 0, 0, 1500);
+    for (const [at, color] of [[0, "#1d2b64"], [0.45, "#f8a27c"], [0.62, "#ffd7a1"], [1, "#22365a"]] as const) sky.addColorStop(at, color);
+    context.fillStyle = sky; context.fillRect(0, 0, 2400, 1500);
+    context.fillStyle = "#fff4d6"; context.beginPath(); context.arc(1500, 800, 120, 0, Math.PI * 2); context.fill();
+    context.fillStyle = "#16233f"; context.beginPath(); context.moveTo(0, 1500); context.lineTo(0, 1050); context.lineTo(700, 700); context.lineTo(1300, 1100); context.lineTo(1800, 820); context.lineTo(2400, 1180); context.lineTo(2400, 1500); context.fill();
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((value) => resolve(value!), "image/png"));
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([blob], "노을.png", { type: "image/png" }));
+    element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
+  });
+  const thumb = chat.locator(".chat-composer .chat-chip-thumb");
+  await expect(thumb).toBeVisible();
+  const source = (await thumb.getAttribute("src"))!;
+  await input.fill(`이 그림을 봐 주세요\n\n![노을 그림](${source})`);
+  await input.press("Enter");
+  const image = chat.locator('.chat-msg[data-role="assistant"] .chat-prose img.note-image');
+  await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth), { timeout: 20_000 }).toBe(2400);
+
+  const lightbox = page.getByRole("dialog", { name: "노을 그림" });
+  const zoom = lightbox.getByRole("button", { name: /^배율/ });
+  const scale = async () => Number.parseInt((await zoom.textContent())!, 10);
+  await image.click();
+  await expect(lightbox).toBeVisible();
+  await settled(lightbox);
+  // 처음에는 화면에 맞춘다. 배율 단추는 그림과 겹치지 않고 오른쪽 아래에 있다.
+  const viewport = page.viewportSize()!;
+  await expect(lightbox.locator(".viewer-image-box")).toHaveAttribute("data-ready", "");
+  await expect.poll(async () => (await lightbox.locator("img").boundingBox())!.width).toBeGreaterThan(viewport.width * 0.6);
+  const fit = await scale();
+  expect(fit).toBeLessThan(100);
+  const buttons = (await lightbox.getByRole("group", { name: "배율" }).boundingBox())!;
+  expect(buttons.x + buttons.width).toBeGreaterThan(viewport.width - 40);
+  expect(buttons.y + buttons.height).toBeGreaterThan(viewport.height - 40);
+  await page.screenshot({ path: testInfo.outputPath("lightbox-fit.png") });
+
+  // Ctrl+휠: 그림만 커지고 화면 전체의 배율은 그대로다.
+  await page.mouse.move(viewport.width / 2, viewport.height / 2);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -400);
+  await page.keyboard.up("Control");
+  await expect.poll(scale).toBeGreaterThan(fit);
+  expect(await page.evaluate(() => window.devicePixelRatio)).toBe(1);
+  await page.screenshot({ path: testInfo.outputPath("lightbox-zoomed.png") });
+
+  // 단추: + 로 키우고 − 로 줄이고, 배율을 누르면 다시 맞춘다.
+  const wheeled = await scale();
+  await lightbox.getByRole("button", { name: "확대" }).click();
+  await expect.poll(scale).toBeGreaterThan(wheeled);
+  await lightbox.getByRole("button", { name: "축소" }).click();
+  await expect.poll(scale).toBe(wheeled);
+  await zoom.click();
+  await expect.poll(scale).toBe(fit);
+
+  // Esc로 닫으면 입력창으로 돌아오고, 채팅 창은 그대로다.
+  await page.keyboard.press("Escape");
+  await expect(lightbox).toHaveCount(0);
+  await expect(chat).toBeVisible();
+  await expect(input).toBeFocused();
+
+  // 보낸 말에 붙인 그림도 크게 보고, 그림 바깥을 누르면 닫힌다.
+  await chat.locator('.chat-msg[data-role="user"]').getByRole("button", { name: /노을\.png 크게 보기/ }).click();
+  const attached = page.getByRole("dialog", { name: "노을.png" });
+  await expect(attached.locator(".viewer-image-box")).toHaveAttribute("data-ready", "");
+  await attached.locator("img").click();
+  await expect(attached).toBeVisible();
+  await page.mouse.click(20, viewport.height / 2);
+  await expect(attached).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

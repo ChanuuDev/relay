@@ -1,4 +1,4 @@
-import { CHAT_UPLOAD_ID_LENGTH, parseChatAnswer, parseChatRename, parseChatSend, parseChatStart, parseChatUpload } from "@relay/core";
+import { CHAT_UPLOAD_ID_LENGTH, parseChatAnswer, parseChatEffort, parseChatRename, parseChatSend, parseChatStart, parseChatUpload } from "@relay/core";
 import { RelayError } from "../errors";
 import type { ChatService } from "./chat.service";
 
@@ -7,10 +7,10 @@ export const CHAT_BOTS_PATH = "/api/v1/chats/bots";
 export const CHAT_UPLOADS_PATH = "/api/v1/chats/uploads";
 
 /** Relay Chat API의 경로. 채팅은 봇이 있는 이 PC에서 처리하므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const CHAT_API = new RegExp(`^/api/v1/chats(?:/(?:bots|uploads(?:/[0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})?|[^/]+(?:/(?:messages|answer|retry|stop|rename|delete|open))?))?$`);
+export const CHAT_API = new RegExp(`^/api/v1/chats(?:/(?:bots|uploads(?:/[0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})?|[^/]+(?:/(?:messages|answer|retry|stop|rename|effort|delete|open))?))?$`);
 
 const UPLOAD = new RegExp(`^/api/v1/chats/uploads/([0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})$`);
-const THREAD = /^\/api\/v1\/chats\/([^/]+)(?:\/(messages|answer|retry|stop|rename|delete|open))?$/;
+const THREAD = /^\/api\/v1\/chats\/([^/]+)(?:\/(messages|answer|retry|stop|rename|effort|delete|open))?$/;
 
 export type ChatApiResult =
   | { status: number; body: unknown; etag?: string }
@@ -93,6 +93,7 @@ export async function serveChat(
     case "retry": return { status: 200, body: service.retry(id) };
     case "stop": return { status: 200, body: await service.stop(id) };
     case "rename": return { status: 200, body: service.rename(id, parseChatRename(body).title) };
+    case "effort": return { status: 200, body: service.effort(id, parseChatEffort(body).effort) };
     case "delete": return { status: 200, body: service.remove(id) };
     case "open": return { status: 200, body: await service.open(id) };
   }

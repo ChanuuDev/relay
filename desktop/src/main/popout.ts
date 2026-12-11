@@ -10,6 +10,14 @@ const TITLES: Record<PopoutApp, string | undefined> = { notes: "메모", chat: "
 /** 별도 창의 창 조작 버튼 높이. 화면의 창 상단바(52px, 맨 아래 1px은 경계선)에서 경계선만 빼 버튼이 막대 오른쪽 끝에 들어가고 선은 끝까지 이어진다. */
 export const POPOUT_TITLEBAR_HEIGHT = 51;
 const MIN_SIZE = { width: 420, height: 320 };
+/** 완전히 비치는 색. 유리 창에서는 운영체제가 그리는 뒤 배경이 이 너머로 보인다. */
+export const CLEAR = "#00000000";
+
+/** 창 뒤의 실제 배경을 흐려 비추는 재질(acrylic)을 쓸 수 있는지. Windows 11 22H2(빌드 22621)부터다. */
+export function supportsGlass(platform: string, release: string): boolean {
+  const [major = 0, , build = 0] = release.split(".").map(Number);
+  return platform === "win32" && major >= 10 && build >= 22621;
+}
 
 /** url이 base 서버의 별도 창 주소면 그 앱. 다른 서버·다른 경로·값이 여럿이면 null이다. */
 export function popoutAppOf(url: string, base: string): PopoutApp | null {
@@ -27,11 +35,12 @@ export const popoutUrl = (app: PopoutApp, base: string) => `${base}/?window=${ap
 export const popoutAppId = (app: PopoutApp) => `dev.relay.desktop.${app}`;
 
 /** 별도 창 모양. 본 창처럼 제목 표시줄을 숨기고, 화면의 상단바가 제목 표시줄을 대신한다(색은 화면이 알려 준다). 크기와 자리는 화면이 window.open에 넘긴 값을 쓴다.
- *  icon은 그 앱의 아이콘(작업 표시줄·Alt+Tab에 보인다)이다. */
-export function popoutOptions(app: PopoutApp, icon: string, preload: string): BrowserWindowConstructorOptions {
+ *  icon은 그 앱의 아이콘(작업 표시줄·Alt+Tab에 보인다)이다. glass면 창 바탕과 창 조작 버튼 자리를 비워 뒤 배경이 흐리게 비친다. */
+export function popoutOptions(app: PopoutApp, icon: string, preload: string, glass = false): BrowserWindowConstructorOptions {
   return {
-    title: TITLES[app] ?? "Relay", icon, minWidth: MIN_SIZE.width, minHeight: MIN_SIZE.height, backgroundColor: "#111318", autoHideMenuBar: true, show: true,
-    titleBarStyle: "hidden", titleBarOverlay: { color: "#1e1e20", symbolColor: "#f5f5f7", height: POPOUT_TITLEBAR_HEIGHT },
+    ...(glass ? { backgroundMaterial: "acrylic" as const } : {}),
+    title: TITLES[app] ?? "Relay", icon, minWidth: MIN_SIZE.width, minHeight: MIN_SIZE.height, backgroundColor: glass ? CLEAR : "#111318", autoHideMenuBar: true, show: true,
+    titleBarStyle: "hidden", titleBarOverlay: { color: glass ? CLEAR : "#1e1e20", symbolColor: "#f5f5f7", height: POPOUT_TITLEBAR_HEIGHT },
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload },
   };
 }

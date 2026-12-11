@@ -178,6 +178,24 @@ describe("Relay 봇 어댑터", () => {
     expect(chats.messages(id).map((message) => message.state)).toEqual(["done", "done", "done", "done"]);
   }, 40_000);
 
+  test("채팅에서 고른 추론 강도가 봇 설정보다 앞서고, 답에 컨텍스트 사용량이 남는다", async () => {
+    bot = store.update(bot.id, { effort: "medium" })!;
+    const effortIn = (id: string) => { const { args } = specOf(id).attempts[0]!; return args[args.indexOf("--effort") + 1]; };
+    const id = (await start("첫 말")).thread.id;
+    await rested(id);
+    expect(effortIn(id)).toBe("medium");
+    expect(chats.messages(id).at(-1)!.activity!.context).toEqual({ used: 75_000, window: 200_000 });
+
+    chat.effort(id, "max");
+    await chat.send(id, { text: "둘째 말", attachments: [] });
+    await chat.settled();
+    // 모델의 한도는 차례가 끝나야 오지만, 앞선 차례가 알려 준 것을 도는 동안에도 쓴다.
+    await until(() => runOf(id).activity?.context?.window === 200_000);
+    await rested(id);
+    expect(effortIn(id)).toBe("max");
+    expect(store.bot(bot.id)!.effort).toBe("medium");
+  }, 40_000);
+
   test("세션을 찾지 못하면 새 세션으로 답하고, 채팅은 그 뒤로 새 세션을 잇는다", async () => {
     const id = (await start("첫 말")).thread.id;
     await rested(id);

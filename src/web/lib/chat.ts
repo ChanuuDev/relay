@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type {
-  BotAdapterStatus, ChatAnswer, ChatAttachment, ChatBot, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatMessage, ChatThread, ChatUploadResponse,
+  BotAdapterStatus, ChatAnswer, ChatAttachment, ChatBot, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatMessage, ChatThread, ChatUploadResponse, NativeBotEffort,
 } from "@relay/core";
 
 /* Relay Chat 화면 상태. 채팅은 봇이 있는 이 PC의 Relay가 맡는다(`/api/v1/chats*`).
@@ -74,7 +74,10 @@ interface ChatState {
   select(id: string): void;
   draft(bot: ChatBot): void;
   toggle(botId: string): void;
-  send(text: string, attachments: ChatAttachment[]): Promise<boolean>;
+  /** effort는 새 채팅을 시작할 때만 쓴다(이미 있는 채팅은 setEffort로 바꿔 둔다). */
+  send(text: string, attachments: ChatAttachment[], effort?: NativeBotEffort | null): Promise<boolean>;
+  /** 이 채팅의 추론 강도. null이면 봇 설정을 따른다. 다음 말부터 적용된다. */
+  setEffort(id: string, effort: NativeBotEffort | null): Promise<boolean>;
   retry(id: string): Promise<void>;
   stop(id: string): Promise<void>;
   /** 봇이 허락을 묻는 도구 호출에 답한다. */
@@ -188,13 +191,13 @@ export const useChat = create<ChatState>((set, get) => {
       });
     },
 
-    async send(text, attachments) {
+    async send(text, attachments, effort = null) {
       const { view, posting } = get();
       if (posting || view.kind === "none") return false;
       set({ posting: true, notice: null });
       try {
         const { data } = view.kind === "draft"
-          ? await request<ChatDetailResponse>(API, { body: { target: { adapterId: view.bot.adapterId, targetId: view.bot.id }, text, attachments } })
+          ? await request<ChatDetailResponse>(API, { body: { target: { adapterId: view.bot.adapterId, targetId: view.bot.id }, text, attachments, ...(effort ? { effort } : {}) } })
           : await request<ChatDetailResponse>(`${API}/${encodeURIComponent(view.id)}/messages`, { body: { text, attachments } });
         if (!data) return false;
         accept(data);
@@ -212,6 +215,7 @@ export const useChat = create<ChatState>((set, get) => {
     async retry(id) { await act(id, "retry"); },
     async stop(id) { await act(id, "stop"); },
     async answer(id, ask, answer) { return Boolean(await act(id, "answer", { ask, answer })); },
+    async setEffort(id, effort) { return Boolean(await act(id, "effort", { effort })); },
     async rename(id, title) { return Boolean(await act(id, "rename", { title })); },
 
     async remove(id) {

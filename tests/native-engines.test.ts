@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 import type { NativeBot } from "@relay/core";
 import { antigravityArguments, antigravityRule, antigravitySettings, reduceAntigravity } from "../src/bots/native/antigravity.engine";
 import { antigravityModels, claudeModels, codexModels, EngineCatalog, findCli, grokModels } from "../src/bots/native/catalog";
+import { contextOfRollout } from "../src/bots/native/codex-session";
 import { codexArguments, plainCommand, reduceCodex } from "../src/bots/native/codex.engine";
 import { grokArguments, grokPermissions, reduceGrok } from "../src/bots/native/grok.engine";
 import { botInstructions } from "../src/bots/native/home";
 import { activityOf, createEngineState, type EngineState } from "../src/bots/native/progress";
+import { antigravityUsage, claudeUsage, codexUsage, windowLabel } from "../src/bots/native/usage";
 
 const SESSION = "11111111-1111-4111-8111-111111111111";
 const bot = (extra: Partial<NativeBot> = {}): NativeBot => ({
@@ -73,6 +75,14 @@ describe("Codex 엔진", () => {
       { kind: "tool", name: "Edit", state: "done", detail: "C:/a/b.ts 외 1개" },
       { kind: "tool", name: "WebSearch", state: "done", detail: "relay" },
     ]);
+  });
+
+  test("컨텍스트 사용량은 세션 기록의 마지막 token_count에서 읽는다", () => {
+    const line = (info: unknown) => JSON.stringify({ type: "event_msg", payload: { type: "token_count", info } });
+    const usage = (last: number) => ({ total_token_usage: { input_tokens: 900_000 }, last_token_usage: { input_tokens: last, output_tokens: 10 }, model_context_window: 272_000 });
+    const text = ['{"type":"잘린 줄', line(usage(10_000)), JSON.stringify({ type: "response_item", payload: { text: '"token_count"라는 글' } }), line(usage(61_200)), line(null), ""].join("\n");
+    expect(contextOfRollout(text)).toEqual({ used: 61_200, window: 272_000 });
+    expect(contextOfRollout("")).toBeNull();
   });
 
   test("끝내지 못한 차례는 까닭을 남긴다. 다시 이어 붙이는 알림은 끝난 것으로 치지 않는다", () => {
@@ -258,6 +268,50 @@ describe("에이전트 목록", () => {
     expect(antigravityModels("Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\r\ngemini-4-neon-low\tGemini 4 Neon (Low)\nflash\tFlash\n"))
       .toEqual({ models: [{ id: "gemini-4-neon", label: "Gemini 4 Neon", efforts: ["low", "high"] }, { id: "flash", label: "Flash", efforts: [] }], base: { efforts: [] } });
     expect(antigravityModels("error\n")).toBeNull();
+  });
+
+  test("구독 사용량을 에이전트마다 다른 모양에서 읽는다", () => {
+    const answer = (response: unknown, request_id = "usage") => ({ type: "control_response", response: { subtype: "success", request_id, response } });
+    expect(claudeUsage(answer({ subscription_type: "max", rate_limits: {
+      five_hour: { utilization: 41, resets_at: "2026-12-11T12:00:00Z" }, seven_day: { utilization: 130, resets_at: null }, seven_day_opus: { utilization: 7 }, seven_day_sonnet: null, seven_day_other: { utilization: 9 }, extra_usage: { utilization: 5 },
+    } }))).toEqual({ plan: "max", windows: [{ label: "5시간", ratio: 0.41, resetsAt: Date.parse("2026-12-11T12:00:00Z") / 1000 }, { label: "7일", ratio: 1 }, { label: "7일", ratio: 0.07, group: "Opus" }] });
+    // API 키로 쓰는 계정에는 한도가 없다.
+    expect(claudeUsage(answer({ rate_limits: null }))).toEqual({ windows: [] });
+    expect(claudeUsage(answer({}, "init"))).toBeNull();
+
+    expect(codexUsage({ id: "usage", result: { rateLimits: { planType: "plus", primary: { usedPercent: 6, windowDurationMins: 300, resetsAt: 1_796_964_600 }, secondary: { usedPercent: 2, windowDurationMins: 10_080 } } } }))
+      .toEqual({ plan: "plus", windows: [{ label: "5시간", ratio: 0.06, resetsAt: 1_796_964_600 }, { label: "7일", ratio: 0.02 }] });
+    expect(codexUsage({ id: "init", result: {} })).toBeNull();
+    expect([300, 10_080, 45].map(windowLabel)).toEqual(["5시간", "7일", "45분"]);
+
+    expect(antigravityUsage({ command: { data: { groups: [
+      { name: "Gemini Models", buckets: [{ window: "weekly", remaining_fraction: 0.75 }, { window: "5h", remaining_fraction: 0.5 }, { window: "monthly", remaining_fraction: 0 }] },
+      { name: "Claude and GPT models", buckets: [{ window: "5h", remaining_fraction: 1 }] },
+    ] } } })).toEqual({ windows: [{ label: "5시간", ratio: 0.5, group: "Gemini" }, { label: "7일", ratio: 0.25, group: "Gemini" }, { label: "5시간", ratio: 0, group: "Claude·GPT" }] });
+    expect(antigravityUsage({ status: "ERROR" })).toBeNull();
+  });
+
+  test("구독 사용량은 잠시 붙들어 두고, 읽지 못하면 앞서 읽은 값을 보이다가 까닭을 알린다", async () => {
+    let clock = 0; let reads = 0; let ratio: number | null = 0.5;
+    const catalog = new EngineCatalog({
+      now: () => clock, resolveCli: () => ({ path: "C:/cli.exe" }), readVersion: async () => "1.2.3",
+      readUsage: async () => { reads += 1; return ratio === null ? null : { plan: "pro", windows: ratio ? [{ label: "5시간", ratio }] : [] }; },
+    });
+    const first = { engine: "codex", plan: "pro", windows: [{ label: "5시간", ratio: 0.5 }], at: 0 };
+    expect(await catalog.usage("codex")).toEqual(first as never);
+    expect(await catalog.usage("codex")).toEqual(first as never);
+    expect(reads).toBe(1);
+    ratio = null; clock += 2 * 60_000;
+    expect(await catalog.usage("codex")).toEqual(first as never);
+    clock += 31 * 60_000;
+    expect(await catalog.usage("codex")).toMatchObject({ windows: [], reason: expect.stringContaining("읽지 못했습니다") });
+    // 로그인은 했지만 한도가 없는 계정.
+    ratio = 0; clock += 2 * 60_000;
+    expect(await catalog.usage("codex")).toMatchObject({ windows: [], reason: expect.stringContaining("한도를 알려 주지 않습니다") });
+    // Grok은 묻지 않는다.
+    const before = reads;
+    expect(await catalog.usage("grok")).toMatchObject({ engine: "grok", windows: [], reason: expect.any(String) });
+    expect(reads).toBe(before);
   });
 
   test("상태와 모델은 잠시 붙들어 두고, 실패는 곧 다시 묻는다", async () => {

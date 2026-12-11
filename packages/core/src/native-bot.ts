@@ -45,6 +45,13 @@ export function nativeBotEngineNote(engine: NativeBotEngine, level: NativeBotLev
 export const NATIVE_BOT_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
 export type NativeBotEffort = (typeof NATIVE_BOT_EFFORTS)[number];
 
+/** 추론 강도 하나. 비어 있으면 null(정하지 않음)이다. */
+export function parseNativeBotEffort(value: unknown): NativeBotEffort | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (!(NATIVE_BOT_EFFORTS as readonly unknown[]).includes(value)) invalid(`effort: ${NATIVE_BOT_EFFORTS.join("·")} 가운데 하나여야 합니다.`);
+  return value as NativeBotEffort;
+}
+
 /** 에이전트가 쓸 수 있는 모델 하나. efforts가 비면 추론 강도를 고를 수 없다. */
 export type NativeBotModel = { id: string; label: string; efforts: NativeBotEffort[] };
 /** 에이전트 하나의 모델. base는 모델을 고르지 않았을 때(에이전트의 기본값)의 이름과 추론 강도다. */
@@ -91,6 +98,15 @@ export type NativeBotView = NativeBot & { home: string; running: number };
 /** 한도 정보의 한 구간(5시간·7일). utilization은 0–1, resetsAt은 epoch 초다. */
 export type NativeBotRateWindow = { utilization?: number; resetsAt?: number; status?: string };
 export type NativeBotRate = { status?: string; resetsAt?: number; fiveHour?: NativeBotRateWindow; sevenDay?: NativeBotRateWindow; at: number };
+
+/**
+ * 에이전트에 로그인한 구독의 한도 한 구간. ratio는 쓴 만큼(0–1), resetsAt은 다시 차는 시각(epoch 초)이다.
+ * group은 한도가 모델마다 따로인 에이전트(Antigravity)의 모델 묶음 이름이다.
+ */
+export type AgentUsageWindow = { label: string; ratio: number; resetsAt?: number; group?: string };
+/** 이 PC에 로그인한 에이전트의 구독 사용량. 알 수 없으면 windows가 비고 reason에 까닭이 있다. */
+export type AgentUsage = { engine: NativeBotEngine; plan?: string; windows: AgentUsageWindow[]; at: number; reason?: string };
+export type AgentUsageResponse = { schemaVersion: 1; usage: AgentUsage };
 
 export type NativeBotListResponse = {
   schemaVersion: 1;
@@ -206,9 +222,7 @@ export function parseNativeBotInput(value: unknown, partial = false): Partial<Na
     result.model = model || null;
   }
   if (!partial || has("effort")) {
-    const effort = value.effort === undefined || value.effort === null || value.effort === "" ? null : value.effort;
-    if (effort !== null && !(NATIVE_BOT_EFFORTS as readonly unknown[]).includes(effort)) invalid(`effort: ${NATIVE_BOT_EFFORTS.join("·")} 가운데 하나여야 합니다.`);
-    result.effort = effort as NativeBotEffort | null;
+    result.effort = parseNativeBotEffort(value.effort);
   }
   if (!partial || has("level")) {
     const level = value.level ?? "work";
