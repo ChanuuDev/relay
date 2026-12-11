@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { POPOUT_APPS, popoutInfo } from "./popout";
 
 /* Windows 앱의 화면 모드(통합 화면·독바 분리)와 독바 설정을 잇는 자리(desktop/src/preload/shell.ts).
-   앱은 <html data-desktop-shell="desktop|dock" data-desktop-dock="top hide">로 지금 값을 적고, 화면은 relay:set-shell 이벤트로 바꿔 달라고 한다.
+   앱은 <html data-desktop-shell="desktop|dock" data-desktop-dock="top hide panel">로 지금 값을 적고, 화면은 relay:set-shell 이벤트로 바꿔 달라고 한다.
    브라우저에서 열었거나 이 자리를 모르는 옛 앱이면 값이 없다. */
 
 export interface DesktopShell {
@@ -11,6 +11,8 @@ export interface DesktopShell {
   alwaysOnTop: boolean;
   /** 쓰지 않을 때 독바를 화면 아래로 숨긴다 */
   autoHide: boolean;
+  /** 「독바 설정」 창을 열 수 있는 앱인지(1.25.0부터) */
+  panel: boolean;
 }
 
 const read = () => {
@@ -29,12 +31,15 @@ export function useDesktopShell(): DesktopShell | null {
   const value = useSyncExternalStore(subscribe, read);
   if (!value) return null;
   const [mode, ...flags] = value.split(" ");
-  return { mode: mode as DesktopShell["mode"], alwaysOnTop: flags.includes("top"), autoHide: flags.includes("hide") };
+  return { mode: mode as DesktopShell["mode"], alwaysOnTop: flags.includes("top"), autoHide: flags.includes("hide"), panel: flags.includes("panel") };
 }
 
-export function setDesktopShell(change: Partial<DesktopShell>) {
+export function setDesktopShell(change: Partial<Omit<DesktopShell, "panel">>) {
   window.dispatchEvent(new CustomEvent("relay:set-shell", { detail: change }));
 }
+
+/** 「독바 설정」 창을 연다. */
+export const openDockSettings = () => { window.dispatchEvent(new CustomEvent("relay:set-shell", { detail: { settings: true } })); };
 
 /** 앱이 적어 둔 앱 창 자리를 지운다(창 배치 초기화). 앱 밖에서는 아무 일도 하지 않는다. */
 export function resetDesktopWindows() {

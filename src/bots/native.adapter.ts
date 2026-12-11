@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { botDeliveryMessage, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotTarget, type ChatActivity, type ChatAnswer, type ChatAttachment, type ChatRole, type NativeBot, type NativeBotEffort } from "@relay/core";
+import { botDeliveryMessage, chatCommandTokens, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotTarget, type ChatActivity, type ChatAnswer, type ChatAttachment, type ChatCommandsResponse, type ChatFilesResponse, type ChatRole, type NativeBot, type NativeBotEffort } from "@relay/core";
 import type { ChatStore } from "../chat/chat.store";
 import type { NativeBotConfig } from "../config";
 import { RelayError } from "../errors";
 import { EngineCatalog, type EngineCatalogOptions, type EngineCli } from "./native/catalog";
+import { applyChatCommands, BotCommands, userHome, type BotCommandsOptions, type CommandText } from "./native/commands";
 import { BOT_ENGINES, type EngineCommand } from "./native/engines";
+import { findBotFiles } from "./native/files";
 import { ensureHome } from "./native/home";
 import type { BotRunner, RunFiles } from "./native/runner";
 import type { BotRun, BotRunKind, NativeBotStore } from "./native/store";
@@ -39,6 +41,8 @@ type Turn = {
   sessionId: string | null;
   title: string;
   text: string;
+  /** 앞선 대화를 앞에 붙여 다시 보낼 때의 글(맨 앞의 `/스킬`이 통하지 않는다). 없으면 text다. */
+  again?: string;
   attachments: readonly ChatAttachment[];
   history: ReadonlyArray<{ role: ChatRole; text: string }>;
   limitMs?: number;
@@ -65,7 +69,7 @@ export type NativeBotAdapterOptions = {
   deviceId?: string;
   deviceName?: string;
   now?: () => number;
-} & Pick<EngineCatalogOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage">;
+} & Pick<EngineCatalogOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage"> & Pick<BotCommandsOptions, "readCommands" | "userHome">;
 
 /**
  * Relay 내장 봇 어댑터. Relay 서버가 에이전트 CLI(Claude Code·Codex·Antigravity·Grok)를 직접 띄워 봇으로 삼는다.
@@ -76,10 +80,15 @@ export class NativeBotAdapter implements BotAdapter {
   readonly label = "Relay 봇";
   /** 이 PC의 에이전트 CLI들. */
   readonly catalog: EngineCatalog;
+  private readonly commands: BotCommands;
 
   constructor(private readonly options: NativeBotAdapterOptions) {
     this.catalog = new EngineCatalog(options);
+    this.commands = new BotCommands(options);
   }
+
+  /** 에이전트들의 설정이 있는 사용자 폴더. */
+  get userHome(): string { return this.options.userHome ?? userHome(); }
 
   private get store() { return this.options.store; }
   private get runner() { return this.options.runner; }
@@ -317,7 +326,7 @@ export class NativeBotAdapter implements BotAdapter {
       };
       const attempts = [attempt(0, sessionId, resume, turn.text)];
       // 이어 가려던 세션이 없으면(세션 기록이 지워졌거나 계정이 바뀌었다) 새 세션에 앞선 대화를 실어 한 번 더 보낸다.
-      if (resume) attempts.push(attempt(1, randomUUID(), false, this.withHistory(turn.history, turn.text, bot.name)));
+      if (resume) attempts.push(attempt(1, randomUUID(), false, this.withHistory(turn.history, turn.again ?? turn.text, bot.name)));
       return { command: cli.path, cwd: home, live: engine.live, attempts, ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}) };
     };
     return this.runner.enqueue({
@@ -327,16 +336,34 @@ export class NativeBotAdapter implements BotAdapter {
     });
   }
 
+  /** 이 봇이 채팅에서 `/`로 쓸 수 있는 스킬·명령·MCP 서버. */
+  async botCommands(bot: NativeBot): Promise<ChatCommandsResponse> {
+    return this.commands.view(bot, this.catalog.cli(bot.engine), this.homeOf(bot));
+  }
+
+  /** 이 봇의 작업 폴더에서 `@`로 찾은 파일과 폴더. */
+  async botFiles(bot: NativeBot, query: string): Promise<ChatFilesResponse> {
+    return findBotFiles(bot.projectPaths.length ? bot.projectPaths : [this.homeOf(bot)], query);
+  }
+
+  /** 말에 든 `/스킬`을 그 에이전트가 알아듣는 글로 바꾼다. */
+  private async worded(bot: NativeBot, composed: string, said: string | undefined): Promise<CommandText> {
+    const plain = { text: composed, again: composed };
+    if (!said || !chatCommandTokens(said).length) return plain;
+    try { return applyChatCommands(bot.engine, composed, said, await this.commands.list(bot, this.catalog.cli(bot.engine), this.homeOf(bot))); } catch { return plain; }
+  }
+
   async chatSend(request: BotChatSendRequest): Promise<BotChatReceipt> {
     const ready = this.ready(request.target.targetId);
     if ("error" in ready) return { state: "failed", error: ready.error };
+    const { text, again } = await this.worded(ready.bot, request.text, request.said);
     const known = textOf(request.externalRef?.sessionId);
     // 전달로 시작한 채팅에서 이어 말하면 그 전달의 일이다. 끝나면 전달의 상태도 따라온다.
     const deliveryId = textOf(request.externalRef?.deliveryId);
     const limitMs = deliveryId ? this.deliveryLimitMs : this.options.config?.turnMinutes ? this.options.config.turnMinutes * 60_000 : undefined;
     const run = this.launch({
       ...ready, kind: "chat", threadId: request.threadId, deliveryId, sessionId: known && UUID.test(known) ? known : null, title: request.title,
-      text: request.text, attachments: request.attachments ?? [], history: request.history, model: request.model, effort: request.effort, ...(limitMs ? { limitMs } : {}),
+      text, again, attachments: request.attachments ?? [], history: request.history, model: request.model, effort: request.effort, ...(limitMs ? { limitMs } : {}),
     });
     if (run.id === undefined || run.state === "failed") return { state: "failed", error: run.error ?? "봇을 시작하지 못했습니다." };
     return { state: "working", externalRef: this.ref(run) };
@@ -372,7 +399,8 @@ export class NativeBotAdapter implements BotAdapter {
     if (!BOT_ENGINES[bot.engine].live) return { ok: false, error: "이 봇은 답하는 중에 말을 더할 수 없습니다. 답이 끝난 뒤에 보내 주세요." };
     // 첨부를 읽을 권한은 차례를 시작할 때 정한다. 도는 차례에는 새 경로를 열어 줄 수 없다.
     if (bot.level !== "full" && request.attachments.some((item) => item.path)) return { ok: false, error: "답하는 중에는 파일·그림·폴더·채팅을 붙일 수 없습니다. 답이 끝난 뒤에 보내 주세요." };
-    return this.runner.say(run.id, request.text) ? { ok: true } : { ok: false, error: "답이 방금 끝났습니다. 다시 보내 주세요." };
+    const { again } = await this.worded(bot, request.text, request.said);
+    return this.runner.say(run.id, again) ? { ok: true } : { ok: false, error: "답이 방금 끝났습니다. 다시 보내 주세요." };
   }
 
   async chatAnswer(request: BotChatSyncRequest, askId: string, answer: ChatAnswer): Promise<{ ok: boolean; error?: string }> {

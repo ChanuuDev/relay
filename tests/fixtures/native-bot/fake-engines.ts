@@ -20,6 +20,13 @@ if (args[0] === "app-server") {
   for await (const line of console) {
     const request = JSON.parse(line) as { id?: string; method?: string };
     if (request.method === "initialize") emit({ id: request.id, result: {} });
+    if (request.method === "skills/list") {
+      emit({ id: request.id, result: { data: [{ skills: [
+        { name: "doc", description: "문서를 다룹니다", scope: "user", enabled: true, path: "C:\\skills\\doc\\SKILL.md" },
+        { name: "imagegen", shortDescription: "그림을 그립니다", scope: "system", enabled: true },
+      ] }] } });
+      process.exit(0);
+    }
     if (request.method === "account/rateLimits/read") {
       emit({ id: request.id, result: { rateLimits: { primary: { usedPercent: 6, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3_600 }, secondary: { usedPercent: 2, windowDurationMins: 10080, resetsAt: Math.floor(Date.now() / 1000) + 400_000 }, planType: "plus" } } });
       process.exit(0);
@@ -28,6 +35,11 @@ if (args[0] === "app-server") {
 }
 if (args[0] === "agent" && args[1] === "stdio") {
   emit({ jsonrpc: "2.0", id: 1, result: { _meta: { modelState: { currentModelId: "grok-fake", availableModels: [{ modelId: "grok-fake", name: "Grok Fake", _meta: { supportsReasoningEffort: true, reasoningEfforts: [{ value: "low" }, { value: "high" }] } }] } } } });
+  process.exit(0);
+}
+
+if (args[0] === "inspect") {
+  process.stdout.write(`${JSON.stringify({ skills: [{ name: "check", description: "고친 것을 확인합니다", source: { type: "user", path: "C:\\skills\\check\\SKILL.md" } }], mcpServers: [{ name: "search", source: { type: "configToml" } }] })}\n`);
   process.exit(0);
 }
 

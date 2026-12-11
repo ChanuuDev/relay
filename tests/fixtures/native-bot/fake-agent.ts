@@ -21,6 +21,19 @@ const models = [
   { value: "opus", displayName: "Opus Fake", supportsEffort: true, supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] },
   { value: "haiku", displayName: "Haiku Fake", supportsEffort: false },
 ];
+/** 쓸 수 있는 스킬과 명령(`initialize`의 답에 함께 온다). 화면에 보이지 않아야 할 명령(`clear`)도 섞여 있다. */
+const commands = [
+  { name: "회의록", description: "회의 메모와 녹음을 다시 쓸 수 있는 문서로 정리합니다 (user)", descriptionEnding: "(user)", argumentHint: "[메모 파일]" },
+  { name: "pdf", description: "PDF를 만들고 합치고 나눕니다. 표와 글도 뽑아냅니다 (user)", descriptionEnding: "(user)" },
+  { name: "frontend-design", description: "눈에 띄는 화면을 만듭니다. 흔한 틀에서 벗어난 배치와 글꼴, 색을 고릅니다 (user)", descriptionEnding: "(user)" },
+  { name: "relay-session", description: "Relay에 세션의 맥락을 기록하고 이어받습니다 (user)", descriptionEnding: "(user)" },
+  { name: "배포-점검", description: "배포하기 전에 빠진 것이 없는지 살펴봅니다 (project)", descriptionEnding: "(project)" },
+  { name: "design:taste", description: "화면의 완성도를 높입니다" },
+  { name: "compact", description: "Clear history", builtin: true },
+  { name: "code-review", description: "Review code", builtin: true, aliases: ["review"] },
+  { name: "security-review", description: "Review security", builtin: true },
+  { name: "clear", description: "Start over", builtin: true },
+];
 type Line = { type?: string; request_id?: string; request?: { subtype?: string }; message?: { content?: Array<{ text?: string }> }; response?: { request_id?: string; response?: { behavior?: string } } };
 const words: string[] = [];
 const answers = new Map<string, string>();
@@ -43,7 +56,7 @@ if (live) {
         const line = JSON.parse(buffer.slice(0, newline)) as Line;
         buffer = buffer.slice(newline + 1);
         if (line.type === "user") words.push(line.message?.content?.[0]?.text ?? "");
-        else if (line.type === "control_request" && line.request?.subtype === "initialize") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: { models } } })}\n`);
+        else if (line.type === "control_request" && line.request?.subtype === "initialize") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: { models, commands } } })}\n`);
         else if (line.type === "control_request" && line.request?.subtype === "get_usage") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: {
           subscription_type: "max", rate_limits: { five_hour: { utilization: 41, resets_at: new Date(Date.now() + 2 * 3_600_000).toISOString() }, seven_day: { utilization: 92, resets_at: new Date(Date.now() + 3 * 86_400_000).toISOString() }, seven_day_opus: null } } } })}\n`);
         else if (line.type === "control_response") answers.set(line.response?.request_id ?? "", line.response?.response?.behavior ?? "");

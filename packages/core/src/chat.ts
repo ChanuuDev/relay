@@ -402,12 +402,14 @@ export const CHAT_FIRST_NOTE = [
   "`orca orchestration reply`나 `relay inbox reply`로 따로 회신하지 않습니다.)",
 ].join(" ");
 
-/** 봇에게 가는 글: 사용자의 말 뒤에 첨부 목록을 붙인다. first면 머리말을 앞에 둔다. */
+/** 봇에게 가는 글: 사용자의 말 뒤에 첨부 목록을 붙인다. first면 머리말을 앞에 둔다(`/스킬`로 시작하는 말이면 뒤에 둔다. 에이전트는 글 맨 앞의 것만 알아본다). */
 export function composeChatMessage(input: ChatSendInput, options: { first?: boolean } = {}): string {
   const parts: string[] = [];
-  if (options.first) parts.push(CHAT_FIRST_NOTE);
+  const command = /^\/[^\s/]+(?=\s|$)/.test(input.text);
+  if (options.first && !command) parts.push(CHAT_FIRST_NOTE);
   if (input.text) parts.push(input.text);
   else if (input.attachments.length) parts.push("첨부한 자료를 확인해 주세요.");
+  if (options.first && command) parts.push(CHAT_FIRST_NOTE);
   if (input.attachments.length) parts.push(["[첨부 — Relay Chat]", ...input.attachments.map(chatAttachmentLine)].join("\n"));
   return parts.join("\n\n");
 }

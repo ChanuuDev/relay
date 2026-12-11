@@ -1,4 +1,5 @@
-import { mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { env, launch, ready, root, spawnEnv, stop, useRelayServer } from "./web-helpers";
@@ -17,8 +18,16 @@ const FAKE: Record<string, string> = {
 };
 const shared = spawnEnv as Record<string, string | undefined>;
 const before: Record<string, string | undefined> = {};
-test.beforeAll(() => { for (const [key, value] of Object.entries(FAKE)) { before[key] = shared[key]; shared[key] = value; } });
-test.afterAll(() => { for (const key of Object.keys(FAKE)) { if (before[key] === undefined) delete shared[key]; else shared[key] = before[key]; } });
+test.beforeAll(() => {
+  // 이 PC의 진짜 설정(~/.claude.json 등)을 읽지 않게 시험용 사용자 폴더를 쓴다.
+  FAKE.RELAY_USER_HOME = mkdtempSync(path.join(tmpdir(), "relay-chat-home-"));
+  writeFileSync(path.join(FAKE.RELAY_USER_HOME, ".claude.json"), JSON.stringify({ mcpServers: { docs: { command: "docs-server" } } }));
+  for (const [key, value] of Object.entries(FAKE)) { before[key] = shared[key]; shared[key] = value; }
+});
+test.afterAll(() => {
+  for (const key of Object.keys(FAKE)) { if (before[key] === undefined) delete shared[key]; else shared[key] = before[key]; }
+  rmSync(FAKE.RELAY_USER_HOME!, { recursive: true, force: true });
+});
 useRelayServer();
 
 const BOT = "코드 조수";
@@ -637,6 +646,214 @@ test("Relay 봇: 대화의 그림을 누르면 크게 보고, Ctrl+휠과 오른
   await expect(attached).toBeVisible();
   await page.mouse.click(20, viewport.height / 2);
   await expect(attached).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+/** 작업 폴더가 있는 봇을 만들어 새 채팅을 연다. 폴더는 화면이 아니라 API로 정한다. */
+async function botWithFolder(page: Page) {
+  const folder = path.join(realpathSync(env.dir), "relay-demo");
+  for (const inside of ["src/web/components", "docs", "회의 자료"]) mkdirSync(path.join(folder, inside), { recursive: true });
+  for (const file of ["README.md", "package.json", "src/index.ts", "src/web/chat-window.tsx", "src/web/chat-complete.tsx", "src/web/styles.css", "src/web/components/button.tsx", "docs/설계.md", "docs/표.xlsx", "회의 자료/12월 회의록.docx"]) writeFileSync(path.join(folder, file), "");
+  await ready(page);
+  const made = await makeBot(page);
+  await page.evaluate(async (projectPath) => {
+    const { items } = await (await fetch("/api/v1/bots/native")).json() as { items: Array<{ id: string }> };
+    const saved = await fetch(`/api/v1/bots/native/${items[0]!.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectPaths: [projectPath] }) });
+    if (!saved.ok) throw new Error(await saved.text());
+  }, folder);
+  await page.reload();
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+  await made.group.locator(".chat-bot-row").hover();
+  await made.chat.getByRole("button", { name: `${BOT}와 새 채팅` }).click();
+  await expect(made.input).toBeVisible();
+  return { ...made, folder };
+}
+
+test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 뜨고, 골라 보낸다", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await ready(page);
+  const { chat, input } = await makeBot(page);
+  const popover = chat.locator(".chat-complete");
+  const options = popover.getByRole("option");
+  const active = popover.locator('[aria-selected="true"]');
+  const replies = chat.locator('.chat-msg[data-role="assistant"]');
+
+  // 입력창과 같은 폭으로 그 위에 뜬다.
+  await input.press("/");
+  await expect(popover).toBeVisible();
+  await expect(options.first()).toBeVisible({ timeout: 20_000 });
+  await settled(popover);
+  const box = async (target: Locator) => (await target.boundingBox())!;
+  const field = await box(chat.locator(".chat-input"));
+  const card = await box(popover);
+  expect(Math.abs(card.x - field.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(card.width - field.width)).toBeLessThanOrEqual(2);
+  expect(card.y + card.height).toBeLessThanOrEqual(field.y);
+  expect(card.y).toBeGreaterThanOrEqual((await box(chat)).y);
+  // 프로젝트의 스킬이 앞에 오고, 창을 여는 명령처럼 채팅에서 쓸 수 없는 것은 나오지 않는다.
+  await expect(popover.locator(".chat-complete-section")).toHaveText(["스킬", "MCP 서버", "명령"]);
+  await expect(options.first()).toContainText("/배포-점검");
+  await expect(options.filter({ hasText: "/clear" })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("slash.png") });
+
+  // 종류로 거른다. 초점은 입력 칸에 남는다.
+  await popover.getByRole("button", { name: /^MCP/ }).click();
+  await expect(options).toHaveCount(1);
+  await expect(options.first()).toContainText("켜고 쓰기");
+  await expect(input).toBeFocused();
+  await popover.getByRole("button", { name: /^전체/ }).click();
+
+  // 이어 치면 거르고, Enter로 고르면 이름이 들어간다. 다 고른 이름은 색이 입혀진다.
+  await input.pressSequentially("회의");
+  await expect(options).toHaveCount(1);
+  await expect(active).toContainText("/회의록");
+  await page.screenshot({ path: testInfo.outputPath("slash-filter.png") });
+  await input.press("Enter");
+  await expect(input).toHaveValue("/회의록 ");
+  await expect(popover).toHaveCount(0);
+  await expect(chat.locator(".chat-field-tint .chat-token")).toHaveText("/회의록");
+  await input.pressSequentially("오늘 회의를 정리해 주세요");
+  await input.press("Enter");
+  await expect(chat.locator('.chat-msg[data-role="user"] .chat-token')).toHaveText("/회의록");
+  // 맨 앞의 스킬은 CLI가 스스로 펼치도록 글 맨 앞에 그대로 간다.
+  await expect(replies.first().locator(".chat-prose")).toContainText("받은 말: /회의록 오늘 회의를 정리해 주세요", { timeout: 20_000 });
+  await expect(replies.first().locator(".chat-prose")).not.toContainText("[커맨드");
+
+  // 글 가운데에서도 부른다. 화살표로 고르고, Tab으로도 넣는다. 최근에 쓴 것이 맨 위에 온다.
+  await input.fill("이 내용을 ");
+  await input.press("/");
+  await expect(popover.locator(".chat-complete-section").first()).toHaveText("최근에 쓴 것");
+  await expect(active).toContainText("/회의록");
+  await input.press("ArrowUp");
+  await expect(active).toContainText("/security-review");
+  await input.press("ArrowDown");
+  await expect(active).toContainText("/회의록");
+  await input.pressSequentially("pd");
+  await expect(active).toContainText("/pdf");
+  await input.press("Tab");
+  await expect(input).toHaveValue("이 내용을 /pdf ");
+  await input.pressSequentially("파일로 만들어 주세요");
+  await page.screenshot({ path: testInfo.outputPath("slash-token.png") });
+  await input.press("Enter");
+  await expect(replies.nth(1).locator(".chat-prose")).toContainText("/pdf: Skill 도구로 「pdf」 스킬을 불러", { timeout: 20_000 });
+
+  // MCP 서버를 켜고 쓴다. 봇 설정에 남는다.
+  await input.press("/");
+  await input.pressSequentially("docs");
+  await expect(active).toContainText("켜고 쓰기");
+  await input.press("Enter");
+  await expect(input).toHaveValue("/mcp:docs ");
+  expect(await page.evaluate(async () => {
+    const { items } = await (await fetch("/api/v1/bots/native")).json() as { items: Array<{ mcp: string }> };
+    return Object.keys((JSON.parse(items[0]!.mcp) as { mcpServers: Record<string, unknown> }).mcpServers);
+  })).toEqual(["docs"]);
+  await input.pressSequentially("에서 찾아 주세요");
+  await input.press("Enter");
+  await expect(replies.nth(2).locator(".chat-prose")).toContainText("「docs」 MCP 서버의 도구를 써서 합니다", { timeout: 20_000 });
+
+  // Esc로 닫으면 그 글자에서는 다시 뜨지 않고, 채팅 창은 그대로다. 경로를 치면 뜨지 않는다.
+  await input.press("/");
+  await expect(popover).toBeVisible();
+  await input.press("Escape");
+  await expect(popover).toHaveCount(0);
+  await input.pressSequentially("pdf");
+  await expect(popover).toHaveCount(0);
+  await expect(chat).toBeVisible();
+  await input.fill("");
+  await input.pressSequentially("/usr/bin");
+  await expect(popover).toHaveCount(0);
+  await input.fill("");
+
+  // 없는 이름을 치면 없다고 알리고, Enter는 그대로 보낸다.
+  await input.pressSequentially("/없는것");
+  await expect(popover).toContainText("「없는것」에 맞는 스킬이나 명령이 없습니다.");
+  await input.press("Escape");
+  await input.fill("");
+
+  // 휴대폰만 한 창에서도 화면 안에 들어온다.
+  await page.setViewportSize({ width: 390, height: 780 });
+  await input.press("/");
+  await expect(popover).toBeVisible();
+  await settled(popover);
+  const narrow = await box(popover);
+  expect(narrow.x).toBeGreaterThanOrEqual(0);
+  expect(narrow.x + narrow.width).toBeLessThanOrEqual(390);
+  expect(narrow.y).toBeGreaterThanOrEqual(0);
+  await page.screenshot({ path: testInfo.outputPath("slash-phone.png") });
+  expect(errors).toEqual([]);
+});
+
+test("Relay 봇: `@`를 치면 작업 폴더의 파일과 폴더를 찾아 붙인다", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const { chat, input, folder } = await botWithFolder(page);
+  const popover = chat.locator(".chat-complete");
+  const options = popover.getByRole("option");
+  const active = popover.locator('[aria-selected="true"]');
+  const chips = chat.locator(".chat-composer .chat-chip");
+
+  // 아무것도 치지 않으면 작업 폴더의 첫 층이 보인다(폴더가 먼저).
+  await input.press("@");
+  await expect(options.first()).toBeVisible({ timeout: 20_000 });
+  await expect(popover.locator(".chat-complete-section")).toHaveText(["작업 폴더", "이 PC"]);
+  expect((await options.allTextContents()).slice(0, 5)).toEqual(["회의 자료", "docs", "src", "package.json", "README.md"]);
+  await expect(popover.locator(".chat-complete-where")).toHaveText(folder);
+  await settled(popover);
+  await page.screenshot({ path: testInfo.outputPath("at.png") });
+
+  // 이름으로 찾아 고르면 글에 상대 경로가 들어가고 첨부로도 붙는다.
+  await input.pressSequentially("chatwin");
+  await expect(active).toContainText("chat-window.tsx");
+  await expect(active).toContainText("src/web");
+  await input.press("Enter");
+  await expect(input).toHaveValue("@src/web/chat-window.tsx ");
+  await expect(chips).toHaveCount(1);
+  await expect(chips.first()).toContainText("chat-window.tsx");
+  await expect(chat.locator(".chat-field-tint .chat-token")).toHaveText("@src/web/chat-window.tsx");
+
+  // 폴더는 Tab으로 들어가고, 그 폴더를 통째로 붙일 수도 있다.
+  await input.pressSequentially("와 @src/we");
+  await expect(active).toContainText("web");
+  await input.press("Tab");
+  await expect(input).toHaveValue("@src/web/chat-window.tsx 와 @src/web/");
+  await expect(options.first()).toContainText("이 폴더 붙이기");
+  await expect(options).toHaveText([/이 폴더 붙이기/, /components/, /chat-complete\.tsx/, /chat-window\.tsx/, /styles\.css/]);
+  await settled(popover);
+  await page.screenshot({ path: testInfo.outputPath("at-folder.png") });
+  await input.press("Enter");
+  await expect(input).toHaveValue("@src/web/chat-window.tsx 와 @src/web ");
+  await expect(chips).toHaveCount(2);
+
+  // 첨부를 빼면 글에서도 지우고, 글에서 지우면 첨부도 빠진다.
+  await chips.first().getByRole("button").last().click();
+  await expect(input).toHaveValue("와 @src/web ");
+  await expect(chips).toHaveCount(1);
+  await input.fill("");
+  await expect(chips).toHaveCount(0);
+
+  // 공백이 든 이름은 따옴표로 감싼다.
+  await input.pressSequentially("@12월");
+  await expect(active).toContainText("12월 회의록.docx");
+  await input.press("Enter");
+  await expect(input).toHaveValue('@"회의 자료/12월 회의록.docx" ');
+  await input.pressSequentially("을 요약해 주세요");
+  await page.screenshot({ path: testInfo.outputPath("at-token.png") });
+  await input.press("Enter");
+  const answer = chat.locator('.chat-msg[data-role="assistant"]').first();
+  await expect(answer.locator(".chat-prose")).toContainText(path.join(folder, "회의 자료", "12월 회의록.docx"), { timeout: 20_000 });
+  await expect(chat.locator('.chat-msg[data-role="user"] .chat-token')).toHaveText('@"회의 자료/12월 회의록.docx"');
+  await expect(chips).toHaveCount(0);
+
+  // 작업 폴더 밖도 절대 경로로 찾는다.
+  await input.pressSequentially(`@${folder.replaceAll("\\", "/")}/doc`);
+  await expect(active).toContainText("docs", { timeout: 10_000 });
+  await input.press("Escape");
+  await input.fill("");
+
+  // 전자우편 주소처럼 글자 뒤에 온 `@`에는 뜨지 않는다.
+  await input.pressSequentially("name@example");
+  await expect(popover).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

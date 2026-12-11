@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 export type EngineCli = { path: string | null; prefix?: string[]; reason?: string };
 
 /** CLI를 잠깐 띄워 출력을 읽는다. until이 값을 돌려주면 거기서 멈춘다. */
-export async function ask<T>(cli: EngineCli, args: string[], options: { input?: string; waitMs: number; until: (line: string) => T | null }): Promise<T | null> {
+export async function ask<T>(cli: EngineCli, args: string[], options: { input?: string; waitMs: number; cwd?: string; env?: Record<string, string>; until: (line: string) => T | null }): Promise<T | null> {
   const child = Bun.spawn([cli.path!, ...(cli.prefix ?? []), ...args], {
-    stdin: options.input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "ignore", windowsHide: true, cwd: tmpdir(),
+    stdin: options.input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "ignore", windowsHide: true, cwd: options.cwd ?? tmpdir(),
     // 봇이 아니라 목록을 묻는 실행이다. 훅이 세션으로 기록하지 않게 한다.
-    env: { ...process.env, RELAY_BOT_ID: "catalog", RELAY_SKIP_HOOK_INSTALL: "1" },
+    env: { ...process.env, ...options.env, RELAY_BOT_ID: "catalog", RELAY_SKIP_HOOK_INSTALL: "1" },
   });
   const timer = setTimeout(() => { try { child.kill(); } catch { /* 이미 끝났다 */ } }, options.waitMs);
   try {

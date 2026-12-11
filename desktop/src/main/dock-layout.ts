@@ -1,20 +1,55 @@
-import type { Rectangle, Size } from "electron";
+import type { Point, Rectangle, Size } from "electron";
+import type { DockSettings, DockSide } from "../shared/types";
+import { DOCK_DEFAULTS } from "./dock-look";
 import { isPopoutApp, type PopoutApp, type PopoutHint } from "./popout";
 
-/* 독바 창의 자리와 모양을 셈하는 곳. 화면이 보낸 값은 믿지 않고 여기서 거른다. */
+/* 독바 창과 펼친 폴더의 자리와 모양을 셈하는 곳. 화면이 보낸 값은 믿지 않고 여기서 거른다. */
 
 /** 독바에 놓인 앱 하나. 목록·이름·크기는 화면이 정해 알려 준다(src/web/lib/popout.ts의 popoutInfo). */
 export interface DockApp extends PopoutHint { id: PopoutApp; title: string }
 
-/** 아래 여백 12 + 막대 안쪽 7 + 커진 아이콘 80 + 이름표 34 + 그림자 15 */
-const HEIGHT = 148;
+/** 막대 안쪽 여백, 막대 위의 그림자, 아이콘 위의 이름표(세로 독바에서는 옆으로 뻗는 이름표) */
+const PADDING = 7, SHADOW = 15, LABEL = 34, SIDE_LABEL = 190;
 const MAX_APPS = 32;
 
-/** 앱이 count개인 독바의 자리: 작업 영역 아래 가운데. 아이콘이 커져도 넘치지 않게 막대보다 넉넉히 잡는다.
- *  화면을 확대해 두었으면(zoom) 독바도 그만큼 커진다. */
-export function dockBounds(count: number, area: Rectangle, zoom = 1): Rectangle {
-  const width = Math.min(area.width, Math.round((60 * count + 240) * zoom)), height = Math.min(area.height, Math.round(HEIGHT * zoom));
-  return { x: Math.round(area.x + (area.width - width) / 2), y: area.y + area.height - height, width, height };
+export type DockPlace = Pick<Required<DockSettings>, "side" | "align" | "gap" | "size" | "magnify">;
+export const isUpright = (side: DockSide) => side === "left" || side === "right";
+
+/** 아이콘이 count개(Relay 단추 빼고)인 독바 창의 자리: 작업 영역에서 정한 가장자리에 붙인다. 처음에는 아래 가운데다.
+ *  아이콘이 커져도 넘치지 않게 막대보다 넉넉히 잡고, 화면을 확대해 두었으면(zoom) 그만큼 키운다. */
+export function dockBounds(count: number, area: Rectangle, zoom = 1, place: DockPlace = DOCK_DEFAULTS): Rectangle {
+  const { side, align, gap, size } = place, upright = isUpright(side);
+  const icon = Math.round(size * place.magnify / 100), pitch = size + 12;
+  const long = pitch * (count + 1) + 100 + Math.round((icon - size) * 150 / pitch), thick = gap + PADDING + icon + (upright ? SIDE_LABEL : LABEL) + SHADOW;
+  const width = Math.min(area.width, Math.round((upright ? thick : long) * zoom)), height = Math.min(area.height, Math.round((upright ? long : thick) * zoom));
+  const along = (start: number, room: number, length: number) => (align === "start" ? start : align === "end" ? start + room - length : Math.round(start + (room - length) / 2));
+  return {
+    x: upright ? (side === "left" ? area.x : area.x + area.width - width) : along(area.x, area.width, width),
+    y: upright ? along(area.y, area.height, height) : side === "top" ? area.y : area.y + area.height - height,
+    width, height,
+  };
+}
+
+/** 자동으로 숨은 독바를 부르는 자리에 포인터가 있는지: 독바가 있는 쪽 화면의 맨 끝. 작업 표시줄이 그 끝에 있어도 된다.
+ *  이미 불렀으면(called) 그 끝에서 작업 표시줄을 지나 독바로 올라오는 길에서도 참이다. */
+export function atDockEdge(point: Point, dock: Rectangle, display: Rectangle, side: DockSide, called = false): boolean {
+  const upright = isUpright(side);
+  const along = upright ? point.y >= dock.y && point.y < dock.y + dock.height : point.x >= dock.x && point.x < dock.x + dock.width;
+  const inside = point.x >= display.x && point.x < display.x + display.width && point.y >= display.y && point.y < display.y + display.height;
+  if (!along || !inside) return false;
+  const fromEdge = { bottom: display.y + display.height - 1 - point.y, top: point.y - display.y, left: point.x - display.x, right: display.x + display.width - 1 - point.x }[side];
+  const corridor = { bottom: display.y + display.height - dock.y - dock.height, top: dock.y - display.y, left: dock.x - display.x, right: display.x + display.width - dock.x - dock.width }[side];
+  return fromEdge <= 1 || (called && fromEdge <= corridor + 4);
+}
+
+/** 펼친 폴더를 띄울 자리: 아이콘(anchor) 옆, 독바의 안쪽. 작업 영역을 넘지 않게 한다. */
+export function stackBounds(anchor: Rectangle, size: Size, area: Rectangle, side: DockSide, gap = 8): Rectangle {
+  const width = Math.min(size.width, area.width), height = Math.min(size.height, area.height);
+  const middleX = anchor.x + (anchor.width - width) / 2, middleY = anchor.y + (anchor.height - height) / 2;
+  const x = side === "left" ? anchor.x + anchor.width + gap : side === "right" ? anchor.x - width - gap : middleX;
+  const y = side === "bottom" ? anchor.y - height - gap : side === "top" ? anchor.y + anchor.height + gap : middleY;
+  const within = (value: number, start: number, room: number, length: number) => Math.round(Math.max(start, Math.min(start + room - length, value)));
+  return { x: within(x, area.x, area.width, width), y: within(y, area.y, area.height, height), width, height };
 }
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);

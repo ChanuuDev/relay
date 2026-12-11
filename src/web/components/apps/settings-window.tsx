@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Window } from "../desktop/window";
 import { ErrorNotice } from "../session-common";
 import { onIntent } from "../../lib/app-intent";
-import { setDesktopShell, useDesktopShell } from "../../lib/desktop-shell";
+import { openDockSettings, setDesktopShell, useDesktopShell } from "../../lib/desktop-shell";
 import { useDesktop } from "../../lib/desktop-store";
 import { DEFAULT_FONT_SIZE, FONT_SIZES, type FontSize } from "../../lib/font-size";
 import { useInstall } from "../../lib/pwa";
@@ -111,6 +111,7 @@ function DockSettings() {
     {toggle("settings-dock-mode", "독바 분리 모드", dock, (on) => setDesktopShell({ mode: on ? "dock" : "desktop" }))}
     {dock && toggle("settings-dock-top", "독바를 항상 위에", shell.alwaysOnTop, (alwaysOnTop) => setDesktopShell({ alwaysOnTop }))}
     {dock && toggle("settings-dock-hide", "독바 자동 숨김", shell.autoHide, (autoHide) => setDesktopShell({ autoHide }))}
+    {shell.panel && <div className="settings-row"><span>독바 설정</span><Button size="sm" variant="outline" onClick={openDockSettings}>독바 설정 열기…</Button></div>}
     <p className="settings-note">Relay 화면 없이 독바만 바탕화면에 띄우고, 앱을 저마다의 창으로 엽니다. 독바 끝의 Relay 단추에서 되돌립니다.</p>
   </>;
 }

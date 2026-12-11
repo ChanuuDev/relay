@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { env, ready, useRelayServer } from "./web-helpers";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { env, ready, root, useRelayServer } from "./web-helpers";
 
 // 독바 창의 화면(/dock). 창을 띄우고 앱 창을 다루는 일은 Windows 앱이 하므로 desktop/test/dock.spec.ts가 본다.
 useRelayServer();
@@ -14,7 +16,7 @@ async function openDock(page: Page, size = SIZE) {
   await page.addInitScript(() => {
     const told: { what: string; detail: unknown }[] = [];
     (window as unknown as { told: typeof told }).told = told;
-    for (const what of ["ready", "shape", "activate", "menu"]) window.addEventListener(`relay:dock-${what}`, (event) => told.push({ what, detail: (event as CustomEvent).detail }));
+    for (const what of ["ready", "shape", "activate", "menu", "open", "arrange", "into"]) window.addEventListener(`relay:dock-${what}`, (event) => told.push({ what, detail: (event as CustomEvent).detail }));
     window.addEventListener("relay:os-notify", (event) => { event.preventDefault(); told.push({ what: "notify", detail: (event as CustomEvent).detail }); });
   });
   await page.goto(`${env.url}/dock`);
@@ -194,6 +196,156 @@ test("독바: 자동 숨김을 켜면 떠난 뒤 아래로 숨고, 아래 끝에
   await expect.poll(async () => (await lastShape(page))![0]!.y).toBe(bar.y - 12);
   await page.waitForTimeout(1000);
   await expect(page.locator("nav.dock")).not.toHaveAttribute("data-tucked", "");
+});
+
+const LOOK = { side: "bottom", align: "center", gap: 12, size: 48, magnify: 167, fill: 84, labels: true, dots: true, bounce: true, speed: "normal", stack: "grid", hidden: [] };
+const NONE = { open: [], minimized: [], focused: null, autoHide: false, stack: null };
+const setLook = (page: Page, look: Partial<Record<keyof typeof LOOK, unknown>>, more: object = {}) => announce(page, "windows", { ...NONE, ...more, look: { ...LOOK, ...look } });
+const PICTURE = readFileSync(path.join(root, "src/web/public/icons/app-192.png")).toString("base64");
+const PINS = [
+  { id: "f1", kind: "file", name: "회의록", icon: PICTURE }, { id: "d1", kind: "folder", name: "내 문서" },
+  { id: "g1", kind: "group", name: "자주 쓰는 것", items: [{ id: "a1", kind: "app", app: "youtube" }, { id: "f2", kind: "file", name: "계산기", icon: PICTURE }, { id: "a2", kind: "app", app: "calendar" }] },
+];
+const barOf = async (page: Page) => (await page.locator(".dock-bar").boundingBox())!;
+
+test("독바: 정한 가장자리와 맞춤대로 붙고, 안쪽으로 커지며, 그쪽으로 숨는다", async ({ page }) => {
+  for (const { side, size } of [{ side: "left", size: { width: 304, height: 1020 } }, { side: "right", size: { width: 304, height: 1020 } }, { side: "top", size: SIZE }]) {
+    await openDock(page, size);
+    const upright = side !== "top";
+    await setLook(page, { side }, { open: ["chat", "notes"], focused: "chat" });
+    await expect(page.locator("nav.dock")).toHaveAttribute("data-side", side);
+    await expect.poll(async () => { const bar = await barOf(page); return upright ? bar.height > 700 && bar.width < 80 : bar.width > 700 && bar.height < 80; }).toBe(true);
+    await expect.poll(async () => { const bar = await barOf(page); return side === "left" ? bar.x : side === "right" ? size.width - bar.x - bar.width : bar.y; }).toBe(12);
+    const bar = await barOf(page);
+    const middle = upright ? bar.y + bar.height / 2 - size.height / 2 : bar.x + bar.width / 2 - size.width / 2;
+    expect(Math.abs(middle), side).toBeLessThanOrEqual(1);
+    await expect.poll(async () => { const shape = (await lastShape(page))![0]!; return upright ? shape.width : shape.height; }).toBe((upright ? bar.width : bar.height) + 24);
+
+    await icon(page, "채팅").hover();
+    await expect(page.locator(".dock-tip")).toHaveText("채팅");
+    await page.waitForTimeout(500);
+    // 커진 아이콘은 붙은 쪽에 그대로 닿아 있고, 이름표는 그 안쪽에 뜬다.
+    const grown = (await icon(page, "채팅").boundingBox())!, tip = (await page.locator(".dock-tip").boundingBox())!;
+    expect(grown.width, side).toBeGreaterThan(70);
+    if (side === "left") { expect(grown.x).toBeCloseTo(bar.x + 8, 0); expect(tip.x).toBeGreaterThan(grown.x + grown.width); }
+    if (side === "right") { expect(grown.x + grown.width).toBeCloseTo(bar.x + bar.width - 8, 0); expect(tip.x + tip.width).toBeLessThan(grown.x); }
+    if (side === "top") { expect(grown.y).toBeCloseTo(bar.y + 8, 0); expect(tip.y).toBeGreaterThan(grown.y + grown.height); }
+    for (const box of [grown, tip, await barOf(page)]) {
+      expect(box.x).toBeGreaterThanOrEqual(0); expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(size.width); expect(box.y + box.height).toBeLessThanOrEqual(size.height);
+    }
+    await shot(page, `dock-${side}-hover`);
+    await page.mouse.move(size.width - 4, size.height - 4);
+    await page.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent("pointerleave")));
+    await setLook(page, { side, align: "start" });
+    await expect.poll(async () => { const box = await barOf(page); return Math.round(upright ? box.y : box.x); }).toBe(12);
+    await setLook(page, { side, align: "end", gap: 0 });
+    await expect.poll(async () => { const box = await barOf(page); return Math.round(upright ? size.height - box.y - box.height : size.width - box.x - box.width); }).toBe(8);
+    expect(Math.round(side === "left" ? (await barOf(page)).x : side === "top" ? (await barOf(page)).y : size.width - (await barOf(page)).x - (await barOf(page)).width)).toBe(0);
+
+    await setLook(page, { side }, { autoHide: true });
+    await page.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent("pointerleave")));
+    await expect(page.locator("nav.dock")).toHaveAttribute("data-tucked", "");
+    await expect.poll(async () => { const { x, y, width, height } = (await lastShape(page))![0]!; return side === "left" ? x === 0 && width === 2 : side === "right" ? x === size.width - 2 && width === 2 : y === 0 && height === 2; }).toBe(true);
+    const hidden = await barOf(page);
+    expect(side === "left" ? hidden.x + hidden.width <= 0 : side === "right" ? hidden.x >= size.width : hidden.y + hidden.height <= 0, side).toBe(true);
+    // 작업 표시줄이 그 끝에 있으면 앱이 포인터가 닿았다고 알려 준다.
+    await announce(page, "edge", true);
+    await expect(page.locator("nav.dock")).not.toHaveAttribute("data-tucked", "");
+    await announce(page, "edge", false);
+    await expect(page.locator("nav.dock")).toHaveAttribute("data-tucked", "");
+  }
+});
+
+test("독바: 모양 설정을 따르고 다음에 열 때도 그 모양으로 시작한다", async ({ page }) => {
+  await openDock(page);
+  await setLook(page, { size: 36, magnify: 100, fill: 40, labels: false, dots: false, hidden: ["files"] }, { open: ["chat"] });
+  await expect(page.locator(".dock-item")).toHaveCount(13);
+  await expect(icon(page, "파일 탐색기")).toHaveCount(0);
+  await icon(page, "채팅").hover();
+  await page.waitForTimeout(400);
+  expect((await icon(page, "채팅").boundingBox())!.width).toBe(36);
+  await expect(page.locator(".dock-tip")).toHaveCount(0);
+  await expect(icon(page, "채팅").locator(".dock-dot")).toBeHidden();
+  await shot(page, "dock-small-clear");
+  // 앱 목록은 빼 둔 앱까지 알린다(트레이의 「앱 열기」에서 열 수 있게).
+  expect(((await told(page, "ready")).at(-1) as unknown[]).length).toBe(13);
+  await page.reload();
+  await expect.poll(async () => Math.round((await icon(page, "채팅").boundingBox())!.width)).toBe(36);
+});
+
+test("독바: 올려 둔 바로 가기와 폴더를 열고, 폴더에 담고, 끌어온 것을 놓을 자리를 알린다", async ({ page }) => {
+  await openDock(page, { width: 1260, height: 148 });
+  await announce(page, "items", { pins: PINS });
+  await expect(page.locator(".dock-separator")).toHaveCount(2);
+  // 폴더에 담긴 앱(캘린더)은 줄에서 빠진다.
+  await expect(icon(page, "캘린더")).toHaveCount(0);
+  const all = await labels(page);
+  expect(all.slice(-4)).toEqual(["회의록", "내 문서", "자주 쓰는 것", "Relay 메뉴"]);
+  await expect(icon(page, "자주 쓰는 것").locator(".dock-folder > *")).toHaveCount(3);
+  await page.waitForTimeout(400);
+  await shot(page, "dock-pins");
+
+  await icon(page, "회의록").click();
+  await icon(page, "자주 쓰는 것").click();
+  const opened = await told(page, "open") as { id: string; rect: { x: number; y: number; width: number; height: number } }[];
+  expect(opened.map(({ id }) => id)).toEqual(["f1", "g1"]);
+  expect(opened[1]!.rect.width).toBeGreaterThan(40);
+  await setLook(page, {}, { stack: "g1" });
+  await expect(icon(page, "자주 쓰는 것")).toHaveAttribute("aria-expanded", "true");
+  await setLook(page, {});
+  await icon(page, "내 문서").click({ button: "right" });
+  expect(await told(page, "menu")).toEqual([{ pin: "d1" }]);
+  await announce(page, "menu-closed");
+
+  // 앱 아이콘을 폴더 위에 놓으면 담기고, 바로 가기도 담긴다.
+  const centre = async (name: string) => { const box = (await icon(page, name).boundingBox())!; return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; };
+  const dragTo = async (from: string, to: string, name?: string) => {
+    const start = await centre(from);
+    await page.mouse.move(start.x, start.y);
+    await page.waitForTimeout(300);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 12, start.y, { steps: 3 });
+    for (let turn = 0; turn < 24; turn++) { const target = await centre(to); await page.mouse.move(target.x, target.y, { steps: 2 }); await page.waitForTimeout(20); }
+    if (name) await shot(page, name);
+    await page.mouse.up();
+  };
+  await dragTo("설정", "자주 쓰는 것", "dock-into-folder");
+  await expect.poll(() => told(page, "into")).toEqual([{ app: "settings", group: "g1" }]);
+  await page.mouse.move(4, 4);
+  await page.waitForTimeout(500);
+  await dragTo("내 문서", "자주 쓰는 것");
+  await expect.poll(() => told(page, "into")).toEqual([{ app: "settings", group: "g1" }, { pin: "d1", group: "g1" }]);
+  await page.mouse.move(4, 4);
+  await page.waitForTimeout(500);
+
+  // 탐색기에서 끌어온 파일: 빈자리를 벌려 보이고 놓을 자리를 <html>에 적어 둔다(preload가 읽는다).
+  const drag = (type: string, at: { x: number; y: number }) => page.evaluate(([name, x, y]) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["a"], "a.txt"));
+    const element = document.elementFromPoint(x as number, y as number) ?? document.body;
+    return !element.dispatchEvent(new DragEvent(name as string, { bubbles: true, cancelable: true, clientX: x as number, clientY: y as number, dataTransfer }));
+  }, [type, at.x, at.y] as const);
+  const spot = () => page.evaluate(() => document.documentElement.dataset.dockDrop);
+  const first = await centre("회의록");
+  expect(await drag("dragover", { x: first.x - 10, y: first.y })).toBe(true);
+  await expect(page.locator(".dock-gap")).toBeVisible();
+  expect(await spot()).toBe("|0");
+  await page.waitForTimeout(300);
+  await shot(page, "dock-drop");
+  await drag("dragover", await centre("자주 쓰는 것"));
+  await page.waitForTimeout(300);
+  await drag("dragover", await centre("자주 쓰는 것"));
+  expect(await spot()).toMatch(/^g1\|/);
+  await expect(page.locator(".dock-gap")).toHaveCount(0);
+  await expect(icon(page, "자주 쓰는 것")).toHaveAttribute("data-into", "");
+  await drag("drop", await centre("자주 쓰는 것"));
+  await expect.poll(spot).toBeUndefined();
+
+  // 자판으로 순서를 바꾼다.
+  await icon(page, "회의록").focus();
+  await page.keyboard.press("Alt+ArrowRight");
+  await expect.poll(() => told(page, "arrange")).toEqual([{ ids: ["d1", "f1", "g1"] }]);
 });
 
 test("독바: 좁은 화면에서는 아이콘을 줄여 커져도 창 안에 들어간다", async ({ page }) => {

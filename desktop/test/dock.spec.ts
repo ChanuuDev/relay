@@ -24,7 +24,7 @@ test.afterEach(async () => {
   rmSync(directory, { recursive: true, force: true, maxRetries: 30, retryDelay: 100 });
 });
 
-type Scope = { relayMenu: Electron.Menu | null; relayBalloons: string[]; relayAsked: number; relayAnswer: number; relayFullScreen: boolean; relayNotes: Electron.Notification[] };
+type Scope = { relayMenu: Electron.Menu | null; relayBalloons: string[]; relayAsked: number; relayAnswer: number; relayFullScreen: boolean; relayNotes: Electron.Notification[]; relayTray: Electron.Menu | null };
 async function launch(desktop: Record<string, unknown>) {
   const server = createServer();
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -38,20 +38,22 @@ async function launch(desktop: Record<string, unknown>) {
   // 메뉴와 풍선, 묻는 창은 띄우지 않고 붙잡아 둔다. 전체 화면인지도 이 PC에 묻지 않고 정해 준다.
   await app.evaluate(({ Notification, Tray, dialog, net }) => {
     const scope = globalThis as unknown as Scope;
-    Object.assign(scope, { relayMenu: null, relayBalloons: [], relayAsked: 0, relayAnswer: 1, relayFullScreen: false, relayNotes: [] });
+    Object.assign(scope, { relayMenu: null, relayBalloons: [], relayAsked: 0, relayAnswer: 1, relayFullScreen: false, relayNotes: [], relayTray: null });
     Notification.prototype.show = function () { scope.relayNotes.push(this); };
     const real = net.fetch;
     net.fetch = async (input, init) => (String(input).endsWith("/api/local/full-screen") ? Response.json({ fullScreen: scope.relayFullScreen }) : real.call(net, input, init));
+    const setMenu = Tray.prototype.setContextMenu;
+    Tray.prototype.setContextMenu = function (menu) { scope.relayTray = menu; return setMenu.call(this, menu); };
     Tray.prototype.popUpContextMenu = (menu) => { scope.relayMenu = menu ?? null; };
     Tray.prototype.displayBalloon = ({ content }) => { scope.relayBalloons.push(content); };
     dialog.showMessageBoxSync = (() => { scope.relayAsked++; return scope.relayAnswer; }) as typeof dialog.showMessageBoxSync;
   });
 }
 
-/** 떠 있는 창: 독바는 dock, 본 창은 main, 앱 창은 그 앱. */
+/** 떠 있는 창: 독바는 dock, 독바 설정은 dock-settings, 펼친 폴더는 dock-stack, 본 창은 main, 앱 창은 그 앱. */
 const openWindows = () => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed() && window.webContents && !window.webContents.isDestroyed()).map((window) => {
   const url = new URL(window.webContents.getURL() || "about:blank");
-  return url.pathname === "/dock" ? "dock" : url.searchParams.get("window") ?? (url.pathname === "/" ? "main" : url.href);
+  return /^\/dock(-settings|-stack)?$/.test(url.pathname) ? url.pathname.slice(1) : url.searchParams.get("window") ?? (url.pathname === "/" ? "main" : url.href);
 }).sort());
 const pageOf = async (match: (url: URL) => boolean): Promise<Page> => {
   let found: Page | undefined;
@@ -261,6 +263,174 @@ test("설정에서 독바를 바꾸고 통합 화면으로 되돌린다", async 
   await expect.poll(openWindows, { timeout: 15_000 }).toEqual(["main", "settings"]);
   await expect(mode).not.toBeChecked();
   await expect(top).toHaveCount(0);
+});
+
+const dockBounds = () => app!.evaluate(({ BrowserWindow, screen }) => {
+  const { x, y, width, height } = BrowserWindow.getAllWindows().find((window) => new URL(window.webContents.getURL()).pathname === "/dock")!.getBounds(), area = screen.getPrimaryDisplay().workArea;
+  return { x: x - area.x, y: y - area.y, right: area.x + area.width - x - width, bottom: area.y + area.height - y - height, width, height };
+});
+
+test("트레이의 「독바 설정」에서 자리·보이기·모양을 바꾸면 독바가 바로 따라간다", async () => {
+  await launch({ shell: "dock" });
+  const dock = await dockPage();
+  const item = () => app!.evaluate(() => (globalThis as unknown as Scope).relayTray?.items.find(({ label }) => label === "독바 설정…")?.enabled ?? false);
+  await expect.poll(item).toBe(true);
+  await app!.evaluate(() => { (globalThis as unknown as Scope).relayTray!.items.find(({ label }) => label === "독바 설정…")!.click(); });
+  const settings = await pageOf((url) => url.pathname === "/dock-settings");
+  await expect(settings.getByRole("heading", { name: "위치" })).toBeVisible();
+  // 다시 골라도 창은 하나다.
+  await choose(dock, "Relay 메뉴", "독바 설정…");
+  await expect.poll(openWindows).toEqual(["dock", "dock-settings"]);
+
+  const spot = (name: string) => settings.getByRole("radiogroup", { name: "독바 자리" }).getByRole("radio", { name, exact: true });
+  await expect(spot("아래 가운데")).toBeChecked();
+  await spot("왼쪽 가운데").click();
+  await expect.poll(dockBounds).toMatchObject({ x: 0, width: 304 });
+  await expect(dock.locator("nav.dock")).toHaveAttribute("data-side", "left");
+  expect(saved().dock).toEqual({ side: "left", align: "center" });
+  await spot("위 오른쪽").click();
+  await expect.poll(dockBounds).toMatchObject({ y: 0, right: 0, height: 148 });
+  await expect(dock.locator("nav.dock")).toHaveAttribute("data-align", "end");
+  await settings.getByRole("radiogroup", { name: "가장자리" }).getByRole("radio", { name: "오른쪽" }).click();
+  await expect.poll(dockBounds).toMatchObject({ right: 0, width: 304 });
+  await dock.waitForTimeout(300);
+  await settings.screenshot({ path: test.info().outputPath("dock-settings-place.png") });
+  // 아이콘은 세로로 늘어서서 모두 창 안에 있다.
+  const icons = await dock.locator(".dock-item").evaluateAll((items) => items.map((element) => { const box = element.getBoundingClientRect(); return { top: box.top, bottom: innerHeight - box.bottom, right: innerWidth - box.right }; }));
+  expect(icons).toHaveLength(14);
+  for (const box of icons) { expect(box.top).toBeGreaterThan(0); expect(box.bottom).toBeGreaterThan(0); expect(Math.round(box.right)).toBe(20); }
+
+  const section = (name: string) => settings.getByRole("navigation").getByRole("button", { name, exact: true }).click();
+  await section("앱");
+  await settings.getByRole("switch", { name: "계산기", exact: true }).click();
+  await expect(dock.locator(".dock-item")).toHaveCount(13);
+  await section("모양");
+  await settings.getByLabel("아이콘 크기").fill("64");
+  await expect.poll(async () => Math.round((await icon(dock, "메모").boundingBox())!.width)).toBeGreaterThan(48);
+  await section("보이기");
+  await settings.getByRole("radio", { name: /자동 숨기기/ }).click();
+  await dock.mouse.move(4, 4);
+  await dock.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent("pointerleave")));
+  await expect(dock.locator("nav.dock")).toHaveAttribute("data-tucked", "");
+  // 포인터가 화면 끝에 닿으면 나온다(작업 표시줄이 그 끝에 있어도).
+  await app!.evaluate(({ screen }) => { const { bounds } = screen.getPrimaryDisplay(); screen.getCursorScreenPoint = () => ({ x: bounds.x + bounds.width - 1, y: bounds.y + Math.round(bounds.height / 2) }); });
+  await expect(dock.locator("nav.dock")).not.toHaveAttribute("data-tucked", "");
+  await app!.evaluate(({ screen }) => { const { bounds } = screen.getPrimaryDisplay(); screen.getCursorScreenPoint = () => ({ x: bounds.x + 200, y: bounds.y + 200 }); });
+  await expect(dock.locator("nav.dock")).toHaveAttribute("data-tucked", "");
+  expect(saved().dock).toEqual({ side: "right", align: "end", hidden: ["calculator"], size: 64, autoHide: true });
+
+  await settings.getByRole("button", { name: "기본값으로 되돌리기" }).click();
+  await expect.poll(dockBounds).toMatchObject({ bottom: 0, width: 1020, height: 148 });
+  await expect(dock.locator(".dock-item")).toHaveCount(14);
+  expect(saved().dock).toEqual({});
+  await settings.locator(".dockset-mode .planner-switch").click();
+  await expect.poll(openWindows, { timeout: 15_000 }).toEqual(["dock-settings", "main"]);
+  await expect(settings.getByRole("button", { name: "켜기" })).toBeVisible();
+  // 통합 화면의 설정 앱에서도 연다.
+  await settings.keyboard.press("Escape").catch(() => { /* 누르자마자 창이 닫힌다. */ });
+  const main = await mainPage();
+  await expect.poll(openWindows).toEqual(["main"]);
+  await main.getByRole("button", { name: "설정", exact: true }).first().click();
+  await main.getByRole("button", { name: "독바 설정 열기…" }).click();
+  await expect.poll(openWindows).toEqual(["dock-settings", "main"]);
+});
+
+test("독바에 바로 가기와 폴더를 올리고, 폴더를 펼쳐 보고, 담고, 빼도 다시 켤 때까지 남는다", async () => {
+  test.setTimeout(120_000);
+  const folder = path.join(directory, "자료"), file = path.join(directory, "회의록.txt");
+  mkdirSync(path.join(folder, "안쪽"), { recursive: true });
+  writeFileSync(path.join(folder, "하나.txt"), "1");
+  writeFileSync(path.join(folder, "안쪽", "둘.txt"), "2");
+  writeFileSync(file, "3");
+  await launch({ shell: "dock" });
+  const dock = await dockPage();
+  // 탐색기에서 끌어다 놓는다(파일의 경로까지 진짜로 온다).
+  const drop = async (page: Page, target: string, files: string[]) => {
+    const devtools = await app!.context().newCDPSession(page), box = (await page.locator(target).first().boundingBox())!;
+    for (const type of ["dragEnter", "dragOver", "dragOver", "drop"] as const) {
+      await devtools.send("Input.dispatchDragEvent", { type, x: box.x + box.width / 2, y: box.y + box.height / 2, data: { items: [], files, dragOperationsMask: 19 } });
+      await page.waitForTimeout(80);
+    }
+    await devtools.detach();
+  };
+  const before = await dockBounds();
+  await drop(dock, ".dock-bar", [file, folder]);
+  await expect(dock.locator("[data-dock-pin]")).toHaveCount(2);
+  expect(await dock.evaluate(() => document.documentElement.dataset.dockDrop)).toBeUndefined();
+  await dock.mouse.move(4, 4);
+  await expect(icon(dock, "회의록.txt")).toBeVisible();
+  // 올려 둔 만큼 창이 넓어진다.
+  await expect.poll(async () => (await dockBounds()).width).toBe(before.width + 135);
+  // Windows가 그린 아이콘이 온다.
+  await expect(icon(dock, "회의록.txt").locator("img")).toBeVisible({ timeout: 30_000 });
+  await expect(icon(dock, "자료").locator("img")).toBeVisible({ timeout: 30_000 });
+  expect(await icon(dock, "자료").locator("img").evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThanOrEqual(48);
+
+  // 폴더를 누르면 아이콘 위에 펼쳐진다.
+  const stackWindow = () => app!.evaluate(({ BrowserWindow, screen }) => {
+    const window = BrowserWindow.getAllWindows().find((item) => new URL(item.webContents.getURL() || "about:blank").pathname === "/dock-stack"), area = screen.getPrimaryDisplay().workArea;
+    const bounds = window?.getBounds();
+    return window && bounds ? { visible: window.isVisible(), inside: bounds.y >= area.y && bounds.y + bounds.height <= area.y + area.height } : null;
+  });
+  await icon(dock, "자료").click();
+  const stack = await pageOf((url) => url.pathname === "/dock-stack");
+  await expect(stack.getByRole("dialog", { name: "자료" })).toBeVisible();
+  await expect(stack.locator(".stack-name")).toHaveText(["안쪽", "하나.txt"]);
+  expect(await stackWindow()).toEqual({ visible: true, inside: true });
+  await stack.waitForTimeout(400);
+  await stack.screenshot({ path: test.info().outputPath("dock-stack.png"), omitBackground: true });
+  await stack.locator(".stack-item").first().click();
+  await expect(stack.locator(".stack-name")).toHaveText(["둘.txt"]);
+  await stack.getByRole("button", { name: "뒤로" }).click();
+  await expect(stack.locator(".stack-name")).toHaveText(["안쪽", "하나.txt"]);
+  await stack.keyboard.press("Escape");
+  await expect.poll(async () => (await stackWindow())?.visible).toBe(false);
+
+  // 앱과 바로 가기를 폴더에 담는다.
+  const chooseIn = async (title: string, labels: [string, string]) => {
+    await app!.evaluate(() => { (globalThis as unknown as Scope).relayMenu = null; });
+    await icon(dock, title).click({ button: "right" });
+    await expect.poll(() => app!.evaluate(() => Boolean((globalThis as unknown as Scope).relayMenu))).toBe(true);
+    await app!.evaluate((_electron, [outer, inner]) => {
+      const { relayMenu } = globalThis as unknown as Scope;
+      const found = relayMenu!.items.find(({ label }) => label === outer)!.submenu!.items.find(({ label }) => label === inner)!;
+      relayMenu!.emit("menu-will-close");
+      found.click();
+    }, labels);
+  };
+  await chooseIn("회의록.txt", ["폴더에 넣기", "새 폴더"]);
+  await expect(icon(dock, "새 폴더")).toBeVisible();
+  await chooseIn("메모", ["폴더에 넣기", "새 폴더"]);
+  await expect(icon(dock, "메모")).toHaveCount(0);
+  await expect(icon(dock, "새 폴더").locator(".dock-folder > *")).toHaveCount(2);
+  await dock.mouse.move(4, 4);
+  await dock.waitForTimeout(400);
+  await icon(dock, "새 폴더").click();
+  await expect(stack.locator(".stack-name")).toHaveText(["회의록.txt", "메모"]);
+  await stack.getByLabel("폴더 이름").fill("서류");
+  await stack.keyboard.press("Enter");
+  await expect(icon(dock, "서류")).toBeVisible();
+  // 폴더에 담긴 앱을 누르면 앱 창이 열리고 폴더는 접힌다.
+  await stack.locator(".stack-item", { hasText: "메모" }).click();
+  await expect.poll(() => state("notes")).toBe("보임");
+  await expect.poll(async () => (await stackWindow())?.visible).toBe(false);
+  const stored = () => JSON.parse(readFileSync(path.join(directory, "electron", "dock.json"), "utf8")) as { pins: { kind: string; name: string; items?: { kind: string }[] }[] };
+  expect(stored().pins.map(({ kind, name, items }) => [kind, name, items?.map((leaf) => leaf.kind)])).toEqual([["folder", "자료", undefined], ["group", "서류", ["file", "app"]]]);
+  // 폴더를 풀면 앱은 제자리로 돌아간다.
+  await choose(dock, "서류", "폴더 풀기");
+  await expect(icon(dock, "메모")).toBeVisible();
+  await choose(dock, "자료", "독바에서 빼기");
+  await expect(dock.locator("[data-dock-pin]")).toHaveCount(1);
+  // 독바 설정 창에 놓아도 올라간다.
+  await choose(dock, "Relay 메뉴", "독바 설정…");
+  const settings = await pageOf((url) => url.pathname === "/dock-settings");
+  await settings.getByRole("navigation").getByRole("button", { name: "바로 가기와 폴더" }).click();
+  await drop(settings, ".dockset-drop", [path.join(folder, "하나.txt")]);
+  await expect(icon(dock, "하나.txt")).toBeVisible();
+  await settings.getByRole("button", { name: "하나.txt 빼기" }).click();
+  await expect(dock.locator("[data-dock-pin]")).toHaveCount(1);
+  await dock.reload();
+  await expect(icon(dock, "회의록.txt")).toBeVisible();
 });
 
 test("독바를 모르는 옛 서버면 통합 화면에 남고 까닭을 알린다", async () => {

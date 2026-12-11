@@ -3,13 +3,14 @@ import {
   type AgentUsageResponse, type BotSchedule, type BotScheduleInput, type BotScheduleListResponse, type BotScheduleResponse, type NativeBot, type NativeBotEngine, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse, type NativeBotResponse, type NativeBotTextResponse, type NativeBotView,
 } from "@relay/core";
 import { RelayError } from "../../errors";
+import { enableClaudeMcp } from "./commands";
 import { botHome, ensureHome, listMemory, readMemory, readSoul, removeHome, removeMemory, removeRuns, writeMemory, writeSoul } from "./home";
 import type { NativeBots } from "./index";
 
 export const NATIVE_BOTS_PATH = "/api/v1/bots/native";
 
 /** 내장 봇 API의 경로. 봇은 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|memory|memory\/delete|schedules)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
+export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|memory|memory\/delete|schedules|commands|files|mcp)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
 
 export type NativeBotApiResult = { status: number; body: unknown };
 
@@ -157,6 +158,25 @@ export async function serveNativeBots(
     const result = removeNativeBot(context, id, given.purge === true);
     await context.changed?.();
     return { status: 200, body: { schemaVersion: 1, ...result } };
+  }
+
+  // 채팅 입력창의 `/`와 `@`가 쓰는 목록.
+  if (action === "commands" || action === "files") {
+    if (method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", "GET만 허용합니다.", 2, 405);
+    if (action === "commands") { none(query, "커맨드 목록"); return { status: 200, body: await context.adapter.botCommands(found) }; }
+    const { q = "", ...rest } = query;
+    none(rest, "파일 찾기");
+    return { status: 200, body: await context.adapter.botFiles(found, q) };
+  }
+  if (action === "mcp") {
+    if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
+    none(query, "MCP 서버 켜기");
+    const given = record(body);
+    for (const key of Object.keys(given)) if (key !== "name") throw new RelayError("INVALID_ARGUMENT", `요청: 허용하지 않는 항목입니다: ${key}`);
+    if (typeof given.name !== "string" || !given.name) throw new RelayError("INVALID_ARGUMENT", "name: 켤 MCP 서버의 이름이 필요합니다.");
+    const bot = updateNativeBot(context, id, { mcp: enableClaudeMcp(found, given.name, context.adapter.userHome) });
+    await context.changed?.();
+    return { status: 200, body: one(bot) };
   }
 
   if (action === "schedules") return serveSchedules(context, method, found, scheduleId, scheduleAction, query, body);

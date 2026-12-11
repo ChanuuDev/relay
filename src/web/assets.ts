@@ -67,6 +67,9 @@ export const buildId = Bun.hash(`${html as unknown as string}\0${dockHtml as unk
 /** 메모의 Mermaid 다이어그램을 그리는 숨은 틀. 서버가 이 틀에만 맞는 보안 헤더를 붙여 보낸다(security.ts의 diagramHeaders). */
 export const mermaidFrameHtml = mermaidFrame as unknown as string;
 
+/** 독바 화면 하나. 무슨 창인지는 <html>에 적는다(styles.css의 html[data-dock-…]). */
+const dockPage = (mark: string, title: string): Asset => ({ body: (dockHtml as unknown as string).replace("%RELAY_BUILD%", buildId).replace("data-dock-window", mark).replace("Relay 독바", title), type: "text/html; charset=utf-8" });
+
 // Bun's ambient *.html type describes HTML bundles, but the explicit text loader returns a string.
 export const assets = new Map<string, Asset>([
   ["/icon.svg", { body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#0a5ce0"/><path d="M10 24V8h7a5 5 0 0 1 1 10l5 6h-5l-5-6v6zm3-10h4a1 1 0 0 0 0-2h-4z" fill="#ffffff"/></svg>', type: "image/svg+xml" }],
@@ -75,8 +78,10 @@ export const assets = new Map<string, Asset>([
   // 설치형 앱(PWA): 매니페스트와 서버가 꺼져 있을 때 화면을 여는 서비스 워커.
   ["/manifest.webmanifest", { body: manifest, type: "application/manifest+json; charset=utf-8" }],
   ["/sw.js", { body: serviceWorker, type: "text/javascript; charset=utf-8" }],
-  // 독바 창(Windows 앱의 독바 분리 모드).
-  ["/dock", { body: (dockHtml as unknown as string).replace("%RELAY_BUILD%", buildId), type: "text/html; charset=utf-8" }],
+  // 독바 창(Windows 앱의 독바 분리 모드)과 그에 딸린 「독바 설정」·펼친 폴더 창.
+  ["/dock", dockPage("data-dock-window", "Relay 독바")],
+  ["/dock-settings", dockPage("data-dock-settings", "독바 설정")],
+  ["/dock-stack", dockPage("data-dock-stack", "독바 폴더")],
   ["/dock.js", { body: dockJs, type: "text/javascript; charset=utf-8" }],
   ["/app.js", { body: js, type: "text/javascript; charset=utf-8" }],
   ["/mermaid-frame.js", { body: mermaidFrameJs, type: "text/javascript; charset=utf-8" }],

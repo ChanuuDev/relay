@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { DesktopConfig, DockSettings, Mode, RelayConfig, RemoteConfig } from "../shared/types";
+import type { DesktopConfig, Mode, RelayConfig, RemoteConfig } from "../shared/types";
+import { cleanDock } from "./dock-look";
 
 /** relay.exe와 같은 규칙: RELAY_DATA_DIR → ~/.relay. 그 안의 config.json을 둘이 함께 읽는다. */
 export function dataDirectory(): string {
@@ -38,12 +39,7 @@ function readDesktop(value: unknown): DesktopConfig {
   const d = value as Record<string, unknown>;
   return { keepServerRunning: d.keepServerRunning === true, autoLaunch: typeof d.autoLaunch === "boolean" ? d.autoLaunch : DEFAULT_DESKTOP.autoLaunch,
     closeToTray: typeof d.closeToTray === "boolean" ? d.closeToTray : DEFAULT_DESKTOP.closeToTray,
-    ...(d.shell === "dock" ? { shell: d.shell } : {}), ...(d.dock && typeof d.dock === "object" ? { dock: readDock(d.dock as Record<string, unknown>) } : {}) };
-}
-
-function readDock(value: Record<string, unknown>): DockSettings {
-  return { ...(typeof value.alwaysOnTop === "boolean" ? { alwaysOnTop: value.alwaysOnTop } : {}), ...(typeof value.autoHide === "boolean" ? { autoHide: value.autoHide } : {}),
-    ...(typeof value.displayId === "number" && Number.isFinite(value.displayId) ? { displayId: value.displayId } : {}) };
+    ...(d.shell === "dock" ? { shell: d.shell } : {}), ...(d.dock && typeof d.dock === "object" ? { dock: cleanDock(d.dock) } : {}) };
 }
 
 /** 앱이 다루지 않지만 relay.exe가 아는 키. 앱이 설정을 다시 쓸 때 그대로 남긴다(봇 설정, 공휴일 인증키, 파일·채팅을 나눌지). */

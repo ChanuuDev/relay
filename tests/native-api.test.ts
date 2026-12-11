@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { AgentUsageResponse, NativeBotListResponse, NativeBotMemoryResponse, NativeBotModelsResponse, NativeBotResponse, NativeBotTextResponse } from "@relay/core";
+import type { AgentUsageResponse, ChatCommandsResponse, ChatFilesResponse, NativeBotListResponse, NativeBotMemoryResponse, NativeBotModelsResponse, NativeBotResponse, NativeBotTextResponse } from "@relay/core";
 import { NativeBotAdapter } from "../src/bots/native.adapter";
+import { forgetBotFiles } from "../src/bots/native/files";
 import { ensureHome, isBotHome } from "../src/bots/native/home";
 import type { NativeBots } from "../src/bots/native/index";
 import { BotRunner } from "../src/bots/native/runner";
@@ -17,7 +18,8 @@ function bots(f: ReturnType<typeof fixture>, cli: { path: string | null; reason?
   const botsDirectory = path.join(f.dir, "bots");
   const store = new NativeBotStore(f.db);
   const runner = new BotRunner({ store, botsDirectory, dataDirectory: f.dir });
-  const adapter = new NativeBotAdapter({ store, runner, botsDirectory, resolveCli: () => cli, readVersion: async () => "2.1.341",
+  const adapter = new NativeBotAdapter({ store, runner, botsDirectory, resolveCli: () => cli, readVersion: async () => "2.1.341", userHome: path.join(f.dir, "home"),
+    readCommands: async () => [{ kind: "skill", name: "pdf", description: "PDF를 만듭니다", origin: "내 스킬", file: "C:\\skills\\pdf\\SKILL.md" }, { kind: "command", name: "compact", description: "대화를 줄입니다" }],
     readUsage: async (engine) => (engine === "claude" ? { plan: "max", windows: [{ label: "5시간", ratio: 0.41 }] } : null),
     readModels: async (engine) => ({ models: [{ id: `${engine}-model`, label: engine, efforts: ["low", "high"] }], base: { efforts: ["low"] } }) });
   return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter }), botsDirectory };
@@ -76,6 +78,56 @@ describe("내장 봇 API", () => {
     const listed = await (await call("GET", "/api/v1/bots/native")).json() as NativeBotListResponse;
     expect(listed.items.map((item) => item.id)).toEqual([bot.id]);
     expect(((await (await call("GET", `/api/v1/bots/native/${bot.id}`)).json()) as NativeBotResponse).bot.name).toBe("조수");
+  });
+
+  test("입력창의 `/`: 스킬과 명령, MCP 서버를 알려 주고, 이 PC의 MCP 서버를 봇에 켠다", async () => {
+    mkdirSync(path.join(f.dir, "home"), { recursive: true });
+    const secret = "열쇠-값";
+    writeFileSync(path.join(f.dir, "home", ".claude.json"), JSON.stringify({ mcpServers: { docs: { command: "docs-server", env: { KEY: secret } } } }));
+    const bot = await create();
+    const at = `/api/v1/bots/native/${bot.id}`;
+    const response = await call("GET", `${at}/commands`);
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    const listed = JSON.parse(text) as ChatCommandsResponse;
+    expect(listed.items.map(({ kind, name, off }) => [kind, name, off ?? false])).toEqual([["skill", "pdf", false], ["mcp", "mcp:docs", true], ["command", "compact", false]]);
+    // 지침 파일의 자리나 MCP 서버의 설정은 내보내지 않는다.
+    for (const hidden of ["SKILL.md", secret, "docs-server"]) expect(text).not.toContain(hidden);
+
+    const turned = await call("POST", `${at}/mcp`, { name: "docs" });
+    expect(turned.status).toBe(200);
+    expect(JSON.parse(((await turned.json()) as NativeBotResponse).bot.mcp)).toEqual({ mcpServers: { docs: { command: "docs-server", env: { KEY: secret } } } });
+    const again = await (await call("GET", `${at}/commands`)).json() as ChatCommandsResponse;
+    expect(again.items.find((item) => item.kind === "mcp")).toMatchObject({ name: "mcp:docs", origin: "이 봇" });
+    expect(again.items.find((item) => item.kind === "mcp")!.off).toBeUndefined();
+
+    expect((await call("POST", `${at}/mcp`, { name: "없는-서버" })).status).toBe(404);
+    expect((await call("POST", `${at}/mcp`, { name: "docs", url: "http://x" })).status).toBe(400);
+    expect((await call("POST", `${at}/commands`, {})).status).toBe(405);
+    expect((await call("GET", `${at}/commands?q=1`)).status).toBe(400);
+    // 읽기 수준의 봇은 MCP 서버를 쓰지 않는다.
+    const reader = await create({ name: "읽는 봇", level: "read" });
+    expect((await call("POST", `/api/v1/bots/native/${reader.id}/mcp`, { name: "docs" })).status).toBe(400);
+    expect(((await (await call("GET", `/api/v1/bots/native/${reader.id}/commands`)).json()) as ChatCommandsResponse).items.filter((item) => item.kind === "mcp")).toEqual([]);
+  });
+
+  test("입력창의 `@`: 봇의 작업 폴더에서 파일과 폴더를 찾는다", async () => {
+    forgetBotFiles();
+    const project = path.join(f.dir, "project");
+    mkdirSync(path.join(project, "src", "web"), { recursive: true });
+    mkdirSync(path.join(project, "node_modules", "chat"), { recursive: true });
+    for (const file of ["README.md", "src/index.ts", "src/web/chat-window.tsx", "node_modules/chat/chat-window.tsx"]) writeFileSync(path.join(project, file), "");
+    const bot = await create({ projectPaths: [project] });
+    const find = async (q: string) => await (await call("GET", `/api/v1/bots/native/${bot.id}/files?q=${encodeURIComponent(q)}`)).json() as ChatFilesResponse;
+    expect((await find("")).items.map((item) => [item.kind, item.at])).toEqual([["directory", "src"], ["file", "README.md"]]);
+    expect((await find("chatwin")).items).toEqual([{ kind: "file", name: "chat-window.tsx", path: path.join(project, "src", "web", "chat-window.tsx"), at: "src/web/chat-window.tsx" }]);
+    const inside = await find("src/");
+    expect(inside.inside).toMatchObject({ kind: "directory", at: "src", path: path.join(project, "src") });
+    expect(inside.items.map((item) => item.at)).toEqual(["src/web", "src/index.ts"]);
+    // 작업 폴더 위로는 나가지 못한다.
+    expect((await find("../")).items).toEqual([]);
+    expect((await call("GET", `/api/v1/bots/native/${bot.id}/files?path=C`)).status).toBe(400);
+    expect((await call("POST", `/api/v1/bots/native/${bot.id}/files`, {})).status).toBe(405);
   });
 
   test("에이전트마다 모델과 추론 강도를 알려 준다. 하나만 물을 수도 있다", async () => {

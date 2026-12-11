@@ -1,8 +1,8 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from "react";
 import { create } from "zustand";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Bot, Check, ChevronDown, CircleStop, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, MonitorOff, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Sparkles, Square, SquarePen, SquareTerminal, Trash2, Upload, Wrench, type LucideIcon } from "lucide-react";
-import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, relativeTime, type ChatAnswer, type ChatAsk, type ChatContext, type ChatStep, type ChatStepState } from "@relay/core";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, AtSign, Bot, Check, ChevronDown, CircleStop, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, MonitorOff, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, Square, SquarePen, SquareTerminal, Trash2, Upload, Wrench, type LucideIcon } from "lucide-react";
+import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatCommandName, chatCommandTokens, chatMentionTokens, chatStepsOf, chatTrigger, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, relativeTime, type ChatAnswer, type ChatAsk, type ChatContext, type ChatStep, type ChatStepState } from "@relay/core";
 import { Window } from "../desktop/window";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
@@ -18,6 +18,9 @@ import { markdownExtensions } from "./markdown";
 import { AttachMenu, AttachmentChips, attachmentKey, uploadAttachments, uploadFilesOf } from "./chat-attach";
 import { agentProvider, groupThreads, useChat, type ChatAttachment, type ChatBot, type ChatGroup, type ChatMessage, type ChatThread, type ChatTune } from "../../lib/chat";
 import { canConfigureBots, costText, durationText, effortsOf, errorText, NATIVE_ADAPTER, nativeBotId, useNativeBots, type NativeBotView } from "../../lib/native-bots";
+import { commandToken, fileToken, folderToken, insertToken, rememberCommand, withoutMention } from "../../lib/chat-complete";
+import { useChatCommands } from "../../lib/chat-commands";
+import { ChatComplete, type CompleteHandle, type CompletePick } from "./chat-complete";
 import { BotSettingsDialog, type BotSettingsTarget } from "./chat-bot-settings";
 import { ChatLightbox } from "./chat-lightbox";
 import { ContextRing, EffortSelect, ModelSelect, UsageMeter } from "./chat-meters";
@@ -406,6 +409,8 @@ function ChatScroll({ messages, bot, loading, draft, threadId, relayBotId }: { m
             <strong>{bot.name}에게 무엇을 맡길까요?</strong>
             <span>아래에 할 말을 적어 보내면 새 채팅이 시작됩니다.</span>
             <ul className="chat-tips" aria-label="할 수 있는 일">
+              {relayBotId && <li><Slash aria-hidden="true" />스킬·명령 부르기</li>}
+              <li><AtSign aria-hidden="true" />파일 가리키기</li>
               <li><Plus aria-hidden="true" />메모·파일 붙이기</li>
               <li><ImageIcon aria-hidden="true" />그림 붙여 넣기</li>
               <li><Table2 aria-hidden="true" />표·다이어그램으로 답</li>
@@ -635,12 +640,40 @@ function RunFooter({ message, relayBotId }: { message: ChatMessage; relayBotId: 
 const LONG_TEXT = 900;
 const LONG_LINES = 16;
 
-function UserBubble({ text }: { text: string }) {
+/** 글 가운데 봇이 알아듣는 `/스킬`과 붙인 파일을 가리키는 `@경로`의 자리. */
+function tokensOf(text: string, attachments: readonly ChatAttachment[], known: (name: string) => boolean): Array<{ start: number; end: number; kind: "command" | "file" }> {
+  const commands = chatCommandTokens(text).flatMap(({ start, value }) => {
+    const name = chatCommandName(value, known);
+    return name ? [{ start, end: start + 1 + name.length, kind: "command" as const }] : [];
+  });
+  const names = new Set(attachments.flatMap((item) => (item.kind === "file" || item.kind === "directory" ? [item.name] : [])));
+  const files = chatMentionTokens(text).filter(({ value }) => names.has(value.replace(/\/+$/, "").split("/").pop() ?? "")).map(({ start, end }) => ({ start, end, kind: "file" as const }));
+  return [...commands, ...files].sort((a, b) => a.start - b.start);
+}
+
+/** 글을 토막마다 나눠 그린다. 표시할 것이 없으면 글 그대로다. */
+function TokenText({ text, tokens }: { text: string; tokens: ReturnType<typeof tokensOf> }) {
+  if (!tokens.length) return <>{text}</>;
+  let at = 0;
+  const parts = tokens.flatMap(({ start, end, kind }) => { const before = text.slice(at, start); at = end; return [before, <mark key={start} className="chat-token" data-kind={kind}>{text.slice(start, end)}</mark>]; });
+  return <>{parts}{text.slice(at)}</>;
+}
+
+const NO_COMMANDS: never[] = [];
+/** 그 봇이 아는 스킬·명령의 이름인지. 목록을 아직 읽지 않았으면 모른다고 본다. */
+function useKnown(botId: string | null) {
+  const items = useChatCommands((state) => (botId ? state.lists[botId]?.items : undefined)) ?? NO_COMMANDS;
+  return useMemo(() => { const names = new Set(items.flatMap((item) => (item.off ? [] : [item.name, ...(item.aliases ?? [])]))); return (name: string) => names.has(name); }, [items]);
+}
+
+function UserBubble({ text, attachments, relayBotId }: { text: string; attachments: readonly ChatAttachment[]; relayBotId: string | null }) {
   const long = text.length > LONG_TEXT || text.split("\n").length > LONG_LINES;
   const [open, setOpen] = useState(false);
-  if (!long) return <div className="chat-bubble">{text}</div>;
+  const known = useKnown(relayBotId);
+  const body = useMemo(() => <TokenText text={text} tokens={tokensOf(text, attachments, known)} />, [text, attachments, known]);
+  if (!long) return <div className="chat-bubble">{body}</div>;
   return <div className="chat-bubble chat-bubble-long" data-open={open || undefined}>
-    <div className="chat-bubble-text">{text}</div>
+    <div className="chat-bubble-text">{body}</div>
     <button type="button" className="chat-bubble-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "접기" : "모두 보기"}<ChevronDown aria-hidden="true" /></button>
   </div>;
 }
@@ -653,7 +686,7 @@ function MessageView({ message, bot, last, threadId, relayBotId }: { message: Ch
 
   if (message.role === "user") return <article className="chat-msg" data-role="user" aria-label="내가 보낸 말">
     <AttachmentChips items={message.attachments} />
-    {message.text && <UserBubble text={message.text} />}
+    {message.text && <UserBubble text={message.text} attachments={message.attachments} relayBotId={relayBotId} />}
     <time className="chat-msg-time" dateTime={new Date(message.createdAt).toISOString()}>{timeOf(message.createdAt)}</time>
   </article>;
 
@@ -678,6 +711,8 @@ function MessageView({ message, bot, last, threadId, relayBotId }: { message: Ch
 
 /** 보내지 않은 글은 채팅마다 기억한다(다른 채팅을 보고 와도 남는다). */
 const drafts = new Map<string, string>();
+/** 글에 적은 `@경로`와 그것이 붙인 파일(채팅마다). 글에서 지우면 첨부도 빠지고, 첨부를 빼면 글에서도 지운다. */
+const mentions = new Map<string, Map<string, ChatAttachment>>();
 
 const NONE: ChatAttachment[] = [];
 type ComposerState = {
@@ -760,12 +795,32 @@ function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, 
   const uploading = useComposer((state) => state.uploading[draftKey] ?? 0);
   const ready = !posting && (!working || open) && !uploading && (text.trim().length > 0 || attachments.length > 0);
 
+  // `/`·`@` 팝오버. 캐럿이 그 토막 안에 있는 동안만 뜨고, Esc로 닫으면 그 토막에서는 다시 뜨지 않는다.
+  const [caret, setCaret] = useState<number | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [tall, setTall] = useState(false);
+  const complete = useRef<CompleteHandle>(null);
+  const nextCaret = useRef<number | null>(null);
+  const listId = useId();
+  const typing = useMemo(() => (caret === null ? null : chatTrigger(text, caret)), [text, caret]);
+  const typingKey = typing && `${typing.kind}:${typing.start}`;
+  const trigger = typing && typingKey !== dismissed && (typing.kind === "file" || relayBot) ? typing : null;
+  useEffect(() => { if (dismissed && typingKey !== dismissed) setDismissed(null); }, [typingKey, dismissed]);
+  // 그 봇의 스킬 이름을 미리 읽어 두면 `/`를 치자마자 뜬다.
+  const relayId = relayBot?.id;
+  useEffect(() => { if (relayId) void useChatCommands.getState().load(relayId); }, [relayId]);
+  const known = useKnown(relayBotId);
+  const tokens = useMemo(() => tokensOf(text, attachments, known), [text, attachments, known]);
+
   // 글 높이에 맞춰 입력 칸을 키운다(여덟 줄쯤까지).
   useLayoutEffect(() => {
     const element = area.current;
     if (!element) return;
     element.style.height = "auto";
     element.style.height = `${Math.min(element.scrollHeight, 200)}px`;
+    setTall(element.scrollHeight > 200);
+    if (nextCaret.current !== null) { element.setSelectionRange(nextCaret.current, nextCaret.current); nextCaret.current = null; }
   }, [text]);
   const focusArea = () => { if (!touchScreen) area.current?.focus({ preventScroll: true }); };
   useEffect(focusArea, []);
@@ -773,6 +828,60 @@ function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, 
   function change(value: string) {
     setText(value);
     if (value) drafts.set(draftKey, value); else drafts.delete(draftKey);
+    // 글에서 지운 `@파일`은 첨부에서도 뺀다.
+    const linked = mentions.get(draftKey);
+    if (!linked?.size) return;
+    const kept = new Set(chatMentionTokens(value).map((token) => token.value));
+    for (const [at, item] of linked) {
+      if (kept.has(at)) continue;
+      linked.delete(at);
+      if (useComposer.getState().attached[draftKey]?.some((entry) => attachmentKey(entry) === attachmentKey(item))) useComposer.getState().toggle(draftKey, item);
+    }
+  }
+  /** 글을 바꾸고 캐럿을 그 자리에 둔다. */
+  function rewrite(next: { text: string; caret: number }) {
+    nextCaret.current = next.caret;
+    change(next.text);
+    setCaret(next.caret);
+    area.current?.focus({ preventScroll: true });
+    // 글이 그대로면 다시 그리지 않으므로 여기서 옮긴다.
+    if (next.text === text) { area.current?.setSelectionRange(next.caret, next.caret); nextCaret.current = null; }
+  }
+  function follow(event: SyntheticEvent<HTMLTextAreaElement>) {
+    const { selectionStart, selectionEnd } = event.currentTarget;
+    setCaret(selectionStart === selectionEnd ? selectionStart : null);
+  }
+  /** 첨부를 붙이거나 뺀다. 뺀 것을 글에서 `@`로 가리키고 있으면 그 글도 지운다. */
+  function toggle(item: ChatAttachment) {
+    const key = attachmentKey(item);
+    const removing = attachments.some((entry) => attachmentKey(entry) === key);
+    useComposer.getState().toggle(draftKey, item);
+    if (!removing) return;
+    const linked = mentions.get(draftKey);
+    for (const [at, entry] of linked ?? []) if (attachmentKey(entry) === key) { linked!.delete(at); change(withoutMention(text, at)); }
+  }
+  async function picked(pick: CompletePick) {
+    if (!trigger) return;
+    if (pick.kind === "file") {
+      const { hit } = pick;
+      if (pick.into) { rewrite(insertToken(text, trigger, folderToken(hit), false)); return; }
+      const linked = mentions.get(draftKey) ?? new Map<string, ChatAttachment>();
+      const item: ChatAttachment = { kind: hit.kind, name: hit.name, path: hit.path };
+      rewrite(insertToken(text, trigger, fileToken(hit)));
+      linked.set(hit.at.replaceAll("\"", ""), item);
+      mentions.set(draftKey, linked);
+      useComposer.getState().add(draftKey, [item]);
+      return;
+    }
+    const { item } = pick;
+    if (item.off && relayBot) {
+      try {
+        await useChatCommands.getState().enable(relayBot.id, item.name.replace(/^mcp:/, ""));
+        useChat.getState().say(`「${item.name.replace(/^mcp:/, "")}」 MCP 서버를 이 봇에 켰습니다.`);
+      } catch (error) { useChat.getState().say(errorText(error)); return; }
+    }
+    if (relayBot) rememberCommand(relayBot.engine, item.name);
+    rewrite(insertToken(text, trigger, commandToken(item)));
   }
   async function submit(event?: { preventDefault(): void }) {
     event?.preventDefault();
@@ -782,11 +891,14 @@ function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, 
       drafts.delete(draftKey);
       draftTunes.delete(draftKey);
       useComposer.getState().clear(draftKey);
+      mentions.delete(draftKey);
       setText("");
+      setCaret(null);
     }
     focusArea();
   }
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (trigger && complete.current?.onKey(event)) { event.preventDefault(); event.stopPropagation(); return; }
     // 한글 조합 중의 Enter는 글자를 확정하는 것이므로 보내지 않는다. 화면 키보드에는 Shift+Enter가 없으므로 Enter로 줄을 바꾸고 단추로 보낸다.
     if (event.key === "Enter" && !touchScreen && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
   }
@@ -814,13 +926,19 @@ function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, 
 
   return <form className="chat-composer" onSubmit={(event) => void submit(event)}>
     <div className="chat-composer-top">
-      <AttachmentChips items={attachments} pending={uploading} onRemove={(item) => useComposer.getState().toggle(draftKey, item)} />
+      <AttachmentChips items={attachments} pending={uploading} onRemove={toggle} />
       <UsageMeter agent={agent} model={tune.model ?? relayBot?.model ?? null} working={working} />
     </div>
     <div className="chat-input">
-      <AttachMenu threadId={threadId} attachments={attachments} onToggle={(item) => useComposer.getState().toggle(draftKey, item)} onUpload={(files) => void useComposer.getState().upload(draftKey, files)} />
-      <textarea ref={area} className="chat-textarea" rows={1} value={text} placeholder={open ? "하는 일에 말을 더할 수 있습니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${botName}에게 보낼 말`}
-        aria-label="보낼 말" maxLength={100_000} onChange={(event) => change(event.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
+      {trigger && <ChatComplete ref={complete} key={trigger.kind} trigger={trigger} bot={relayBot} listId={listId} typed={() => trigger.end === text.length} onActive={setActiveId}
+        onPick={(pick) => void picked(pick)} onClose={() => setDismissed(typingKey)} />}
+      <AttachMenu threadId={threadId} attachments={attachments} onToggle={toggle} onUpload={(files) => void useComposer.getState().upload(draftKey, files)} />
+      <div className="chat-field">
+        {tokens.length > 0 && !tall && <div className="chat-field-tint" aria-hidden="true"><TokenText text={text} tokens={tokens} /></div>}
+        <textarea ref={area} className="chat-textarea" rows={1} value={text} placeholder={open ? "하는 일에 말을 더할 수 있습니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${botName}에게 보낼 말`}
+          aria-label="보낼 말" maxLength={100_000} onChange={(event) => { change(event.target.value); follow(event); }} onSelect={follow} onBlur={() => setCaret(null)} onKeyDown={onKeyDown} onPaste={onPaste}
+          {...(trigger ? { "aria-autocomplete": "list" as const, "aria-controls": listId, "aria-expanded": true, ...(activeId ? { "aria-activedescendant": activeId } : {}) } : {})} />
+      </div>
       {relayBot && <div className="chat-input-tools">
         <ModelSelect bot={relayBot} value={tune.model} onChange={pickModel} onClose={focusArea} />
         <EffortSelect bot={relayBot} model={tune.model} value={tune.effort} onChange={(next) => void pickTune({ ...tune, effort: next })} onClose={focusArea} />
@@ -832,6 +950,6 @@ function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, 
           title={stoppable ? "답 멈추기 (지금까지 한 일은 남고, 다시 보내면 같은 대화에서 이어집니다)" : "기다리기 그만두기 (봇은 멈추지 않습니다)"} onClick={() => void useChat.getState().stop(threadId)}><Square aria-hidden="true" /></button>
         : <button type="submit" className="chat-send" aria-label="보내기" title="보내기 (Enter)" disabled={!ready} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
     </div>
-    <p className="chat-hint">Enter로 보내고 Shift+Enter로 줄을 바꿉니다 · 그림과 파일은 붙여 넣거나 끌어 놓습니다</p>
+    <p className="chat-hint">Enter로 보내고 Shift+Enter로 줄을 바꿉니다 · {relayBot && <><kbd>/</kbd>로 스킬과 명령을 부르고 </>}<kbd>@</kbd>로 파일을 가리킵니다</p>
   </form>;
 }

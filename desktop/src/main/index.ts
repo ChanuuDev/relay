@@ -1,10 +1,14 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray, type IpcMainEvent, type MenuItemConstructorOptions, type WindowOpenHandlerResponse } from "electron";
 import os from "node:os";
 import path from "node:path";
-import type { ConnectionReport, DesktopConfig, DockSettings, MigrateResult, Mode, RelayConfig, RelayStatus, RemoteConfig } from "../shared/types";
+import type { ConnectionReport, DesktopConfig, DockPin, DockSettings, MigrateResult, Mode, RelayConfig, RelayStatus, RemoteConfig } from "../shared/types";
 import { dataDirectory, defaultDeviceName, normalizeUrl, readConfig, writeConfig } from "./config";
-import { DockWindow } from "./dock";
+import { DockWindow, type DockTarget } from "./dock";
 import { dockApps } from "./dock-layout";
+import { dockSettingsOf } from "./dock-look";
+import { DockSettingsWindow, DockStack, type PanelHost, type StackTarget } from "./dock-panel";
+import { DockShelf } from "./dock-shelf";
+import { FileIcons } from "./icons";
 import { log, logFile } from "./log";
 import { probe, RelayProcess } from "./relay";
 import { testConnection } from "./remote";
@@ -17,7 +21,7 @@ import { bringToFront, PopoutWindows } from "./windows";
  * Relay Windows 앱.
  *  - 처음 실행(설정에 mode 없음): 마법사 창에서 로컬/원격을 고르고 연결을 확인한 뒤 저장한다.
  *  - 그 뒤: relay.exe 웹 서버를 켜고 http://127.0.0.1:<포트> 화면을 창에 띄운다. 창을 닫으면 트레이로 내려간다.
- *  - 독바 분리 모드면 본 창 대신 독바만 바탕화면에 띄우고 앱을 저마다의 창으로 연다(shell.ts·dock.ts).
+ *  - 독바 분리 모드면 본 창 대신 독바만 바탕화면에 띄우고 앱을 저마다의 창으로 연다(shell.ts·dock.ts). 독바 설정과 펼친 폴더는 dock-panel.ts가 맡는다.
  *  - 로그인 때 `--hidden`으로 조용히 시작해 트레이만 둔다(설정에서 끌 수 있음). 독바 분리 모드면 독바를 띄운다.
  */
 const hiddenStart = process.argv.includes("--hidden");
@@ -58,36 +62,116 @@ const popouts = new PopoutWindows({
     quitting = false;
   },
 });
+/** 사용자에게 한마디 알린다. */
+const say = (text: string) => { log("warn", text); tray?.displayBalloon({ title: "Relay", content: text }); };
+const icons = new FileIcons(path.join(app.getPath("userData"), "dock-icons"));
+/** 독바에 올려 둔 바로 가기와 폴더. */
+const shelf: DockShelf = new DockShelf({
+  file: path.join(app.getPath("userData"), "dock.json"), links: path.join(app.getPath("userData"), "dock-links"), icons, say,
+  changed: () => { dock.arranged(); stack.refresh(); dockSettingsWindow.tell(); },
+});
 /** 독바 분리 모드의 독바. */
 const dock: DockWindow = new DockWindow({
-  base: () => relay?.url ?? null, preload: path.join(__dirname, "..", "preload", "dock.js"), windows: popouts, settings: dockSettings, quitting: () => quitting,
+  base: () => relay?.url ?? null, preload: path.join(__dirname, "..", "preload", "dock.js"), windows: popouts, settings: dockSettings, shelf, quitting: () => quitting,
   ready: refreshTrayMenu, failed: () => void shellMode.giveUp(),
-  openMenu: (name, window, closed) => {
-    const menu = Menu.buildFromTemplate(name ? dockAppMenu(name) : dockMenu());
-    menu.once("menu-will-close", closed);
-    // 독바는 초점을 받지 않아, 제 창에 메뉴를 띄우면 바깥을 눌러도 닫히지 않는다. 트레이의 메뉴로 띄우면 닫힌다.
-    if (tray) tray.popUpContextMenu(menu); else menu.popup({ window });
+  openMenu: (target, window, closed) => popUpMenu(target ? dockItemMenu(target) : dockMenu(), closed, window),
+  openPin: (id, anchor) => {
+    const pin = shelf.find(id);
+    if (pin?.kind === "file") void shelf.open(pin.path, pin.name); else stack.toggle(id, anchor);
   },
+  stack: () => stack.shown,
 });
+/** 독바에 딸린 창: 펼친 폴더와 「독바 설정」. */
+const panelHost: PanelHost = {
+  base: () => relay?.url ?? null, preload: path.join(__dirname, "..", "preload", "panel.js"), icon: iconPath(), glass, shelf, icons, settings: dockSettings, set: setDock,
+  mode: () => shellMode.current, switchTo: (kind) => void shellMode.switchTo(kind), openApp: (name) => { popouts.open(name); },
+  pick: (kind, into, window) => void pickForDock(kind, into, window), openMenu: (target, closed) => popUpMenu(stackMenu(target), closed),
+  stackChanged: () => dock.changed(), alone: () => popouts.all().length === 0, say,
+};
+const stack: DockStack = new DockStack(panelHost);
+const dockSettingsWindow: DockSettingsWindow = new DockSettingsWindow(panelHost);
 const shellMode: ShellMode = new ShellMode({
   dock, mainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null), showMain, serverReady,
   save: (kind) => { saveDesktop({ shell: kind }); },
-  changed: () => { refreshTrayMenu(); tellShell(); },
-  say: (text) => { log("warn", text); tray?.displayBalloon({ title: "Relay", content: text }); },
+  changed: () => { if (shellMode.current === "desktop") stack.close(); refreshTrayMenu(); tellShell(); },
+  say,
 }, config.desktop?.shell ?? "desktop");
 /** 지금 모드의 화면(본 창 또는 독바)을 보인다. */
 const showShell = () => (config.mode ? shellMode.show() : openWizard());
 
-function dockSettings(): Required<DockSettings> { return { alwaysOnTop: true, autoHide: false, displayId: null, ...config.desktop?.dock }; }
-function setDock(change: DockSettings) {
-  saveDesktop({ dock: { ...config.desktop?.dock, ...change } });
+function dockSettings(): Required<DockSettings> { return dockSettingsOf(config.desktop?.dock); }
+/** 독바 설정을 바꾼다. null이면 모니터만 남기고 기본값으로 되돌린다. */
+function setDock(change: DockSettings | null) {
+  const { dock: before, ...desktop } = config.desktop ?? { autoLaunch: true, closeToTray: true };
+  config = writeConfig({ ...config, desktop: { ...desktop, dock: change ? { ...before, ...change } : typeof before?.displayId === "number" ? { displayId: before.displayId } : {} } });
   dock.place();
   dock.changed();
   tellShell();
 }
+async function openDockSettings(focus?: { section: string; id?: string }) { if (await serverReady()) dockSettingsWindow.open(focus); }
+/** 독바에 올릴 파일이나 폴더를 고르게 한다. */
+async function pickForDock(kind: "file" | "folder", into: string | null = null, window?: BrowserWindow) {
+  const options: Electron.OpenDialogOptions = { title: kind === "folder" ? "독바에 올릴 폴더" : "독바에 올릴 앱이나 파일", buttonLabel: "독바에 올리기", defaultPath: app.getPath("desktop"),
+    properties: [kind === "folder" ? "openDirectory" : "openFile", "multiSelections", "dontAddToRecent"] };
+  const { filePaths } = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+  if (filePaths.length) shelf.add({ paths: filePaths, into });
+}
 const shellState = () => ({ mode: shellMode.current, alwaysOnTop: dockSettings().alwaysOnTop, autoHide: dockSettings().autoHide });
 /** 열려 있는 화면에 모드와 독바 설정을 알린다. */
-function tellShell() { for (const window of relayWindows()) window.webContents.send("desktop:shell", shellState()); }
+function tellShell() {
+  for (const window of relayWindows()) window.webContents.send("desktop:shell", shellState());
+  dockSettingsWindow.tell();
+}
+
+/** 독바는 초점을 받지 않아, 제 창에 메뉴를 띄우면 바깥을 눌러도 닫히지 않는다. 트레이의 메뉴로 띄우면 닫힌다. */
+function popUpMenu(items: MenuItemConstructorOptions[], closed: () => void, window?: BrowserWindow) {
+  const menu = Menu.buildFromTemplate(items);
+  menu.once("menu-will-close", closed);
+  if (tray) tray.popUpContextMenu(menu); else menu.popup({ window });
+}
+/** 「폴더에 넣기」: 있는 폴더와 새 폴더 */
+const groupMenu = (put: (group: string) => void, skip?: string): MenuItemConstructorOptions[] => {
+  const groups = shelf.groups().filter(({ id }) => id !== skip);
+  return [...groups.map(({ id, name }): MenuItemConstructorOptions => ({ label: name, click: () => put(id) })), ...(groups.length ? [{ type: "separator" } as const] : []), { label: "새 폴더", click: () => put(shelf.newGroup()) }];
+};
+/** 독바 아이콘의 오른쪽 메뉴. */
+function dockItemMenu(target: DockTarget): MenuItemConstructorOptions[] {
+  if ("app" in target) return dockAppMenu(target.app);
+  const pin = shelf.find(target.pin);
+  return pin ? pinMenu(pin) : dockMenu();
+}
+/** 독바에 올려 둔 것의 메뉴. */
+function pinMenu(pin: DockPin): MenuItemConstructorOptions[] {
+  const rename: MenuItemConstructorOptions = { label: "이름 바꾸기…", click: () => void openDockSettings({ section: "items", id: pin.id }) };
+  const remove: MenuItemConstructorOptions = { label: "독바에서 빼기", click: () => shelf.remove(pin.id) };
+  if (pin.kind === "app") return dockAppMenu(pin.app);
+  if (pin.kind === "group") return [rename, { label: "폴더 풀기", enabled: pin.items.length > 0, click: () => shelf.ungroup(pin.id) }, { type: "separator" }, remove];
+  return [
+    { label: pin.kind === "folder" ? "탐색기에서 열기" : "열기", click: () => void shelf.open(pin.path, pin.name) },
+    { label: "파일 위치 열기", click: () => shell.showItemInFolder(pin.path) },
+    { type: "separator" },
+    { label: "폴더에 넣기", submenu: groupMenu((group) => shelf.put(pin.id, group)) },
+    rename, remove,
+  ];
+}
+/** 펼친 폴더 안의 항목 메뉴. */
+function stackMenu(target: StackTarget): MenuItemConstructorOptions[] {
+  if ("path" in target) return [
+    { label: "열기", click: () => void shelf.open(target.path) },
+    { label: "파일 위치 열기", click: () => shell.showItemInFolder(target.path) },
+    { type: "separator" },
+    { label: "독바에 올리기", click: () => shelf.add({ paths: [target.path] }) },
+  ];
+  const { pin, group } = target;
+  return [
+    ...(pin.kind === "app" ? [{ label: "열기", click: () => { popouts.open(pin.app); } }] : [
+      { label: "열기", click: () => void shelf.open(pin.path, pin.name) }, { label: "파일 위치 열기", click: () => shell.showItemInFolder(pin.path) }]),
+    { type: "separator" },
+    { label: "폴더에서 꺼내기", click: () => shelf.put(pin.id, null) },
+    { label: "다른 폴더로 옮기기", submenu: groupMenu((to) => shelf.put(pin.id, to), group) },
+    ...(pin.kind === "app" ? [] : [{ label: "독바에서 빼기", click: () => shelf.remove(pin.id) }]),
+  ];
+}
 
 /** 독바 아이콘의 오른쪽 메뉴. */
 function dockAppMenu(name: PopoutApp): MenuItemConstructorOptions[] {
@@ -98,23 +182,33 @@ function dockAppMenu(name: PopoutApp): MenuItemConstructorOptions[] {
     { label: "닫기", enabled: Boolean(window), click: () => popouts.get(name)?.close() },
     { type: "separator" },
     { label: "창 자리 되돌리기", click: () => popouts.reset(name) },
+    { type: "separator" },
+    { label: "폴더에 넣기", submenu: groupMenu((group) => shelf.putApp(name, group)) },
+    { label: "독바에서 빼기", click: () => setDock({ hidden: [...new Set([...dockSettings().hidden, name])] }) },
   ];
 }
 /** 독바의 Relay 단추와 빈 곳의 메뉴. */
 function dockMenu(): MenuItemConstructorOptions[] {
-  const { alwaysOnTop, autoHide, displayId } = dockSettings();
+  const { alwaysOnTop, autoHide, displayId, side } = dockSettings();
+  const sides = [["bottom", "아래"], ["top", "위"], ["left", "왼쪽"], ["right", "오른쪽"]] as const;
   const displays = screen.getAllDisplays();
   const chosen = displays.find((display) => display.id === displayId)?.id ?? null;
   return [
     { label: "통합 화면으로 바꾸기", click: () => void shellMode.switchTo("desktop") },
+    { label: "독바 설정…", click: () => void openDockSettings() },
     { type: "separator" },
     { label: "항상 위", type: "checkbox", checked: alwaysOnTop, click: () => setDock({ alwaysOnTop: !alwaysOnTop }) },
     { label: "자동 숨김", type: "checkbox", checked: autoHide, click: () => setDock({ autoHide: !autoHide }) },
+    { label: "위치", submenu: sides.map(([value, label]): MenuItemConstructorOptions => ({ label, type: "radio", checked: side === value, click: () => setDock({ side: value }) })) },
     ...(displays.length > 1 ? [{ label: "모니터", submenu: [
       { label: "주 모니터", type: "radio", checked: chosen === null, click: () => setDock({ displayId: null }) },
       ...displays.map((display, index): MenuItemConstructorOptions => ({ label: `${index + 1}. ${display.label || "모니터"} (${display.size.width}×${display.size.height})`,
         type: "radio", checked: chosen === display.id, click: () => setDock({ displayId: display.id }) })),
     ] } satisfies MenuItemConstructorOptions] : []),
+    { type: "separator" },
+    { label: "바로 가기 추가…", click: () => void pickForDock("file") },
+    { label: "PC 폴더 추가…", click: () => void pickForDock("folder") },
+    { label: "새 폴더", click: () => { shelf.newGroup(); } },
     { type: "separator" },
     { label: "앱 창 모두 닫기", enabled: popouts.all().length > 0, click: () => { for (const window of popouts.all()) window.close(); } },
     { label: "설정…", click: () => { popouts.open("settings"); } },
@@ -263,8 +357,11 @@ async function recoverMainWindow(window: BrowserWindow): Promise<void> {
 /** 서버가 꺼진 사이 화면을 잃은 Relay 창(본 창·앱 창·독바)을 다시 잇는다. */
 async function reconnectWindows(base: string) {
   const main = mainWindow && !mainWindow.isDestroyed() && (mainLoadFailed || !isOnRelayUrl(mainWindow, base)) ? loadMainUrl(mainWindow, false) : undefined;
-  await Promise.all([main, popouts.reconnect(base, (window) => isOnRelayUrl(window, base)), dock.reconnect(base)]);
+  await Promise.all([main, popouts.reconnect(base, (window) => isOnRelayUrl(window, base)), dock.reconnect(base), stack.reconnect(base), dockSettingsWindow.reconnect(base)]);
 }
+
+/** 서버 주소가 바뀌었을 때 본 창 말고 모두 다시 잇는다. */
+const reconnectAll = (base: string) => Promise.all([popouts.reconnect(base), dock.reconnect(base, true), stack.reconnect(base), dockSettingsWindow.reconnect(base)]);
 
 async function currentStatus(): Promise<RelayStatus> {
   const url = `http://127.0.0.1:${config.webPort}`;
@@ -367,6 +464,7 @@ function refreshTrayMenu() {
     // 독바에는 키보드로 초점을 둘 수 없으므로 여기서도 앱을 연다.
     ...(docked && dock.apps.length ? [{ label: "앱 열기", submenu: dock.apps.map(({ id, title }) => ({ label: title, click: () => { popouts.open(id); } })) }] : []),
     { label: docked ? "통합 화면으로 바꾸기" : "독바 분리 모드로 바꾸기", enabled: Boolean(config.mode), click: () => void shellMode.switchTo(docked ? "desktop" : "dock") },
+    { label: "독바 설정…", enabled: Boolean(config.mode), click: () => void openDockSettings() },
     { label: `모드: ${modeLabel}`, enabled: false },
     { type: "separator" },
     { label: "설정…", click: () => void openWizard() },
@@ -455,7 +553,7 @@ function registerIpc() {
     else event.sender.send("desktop:startup", startsWithPc());
   });
   // 화면의 설정이 화면 모드와 독바 설정을 읽고(값 없음) 바꾼다.
-  ipcMain.on("desktop:shell", (event, change?: { mode?: unknown; alwaysOnTop?: unknown; autoHide?: unknown } | null) => {
+  ipcMain.on("desktop:shell", (event, change?: { mode?: unknown; alwaysOnTop?: unknown; autoHide?: unknown; settings?: unknown } | null) => {
     if (!senderWindow(event)) return;
     if (!change || typeof change !== "object") { event.sender.send("desktop:shell", shellState()); return; }
     const { mode, alwaysOnTop, autoHide } = change;
@@ -463,6 +561,7 @@ function registerIpc() {
       setDock({ ...(typeof alwaysOnTop === "boolean" ? { alwaysOnTop } : {}), ...(typeof autoHide === "boolean" ? { autoHide } : {}) });
     }
     if (mode === "desktop" || mode === "dock") void shellMode.switchTo(mode);
+    if (change.settings === true) void openDockSettings();
   });
   // 화면의 「창 배치 초기화」. 함께 온 앱 목록의 크기로 되돌린다.
   ipcMain.on("desktop:reset-windows", (event, apps: unknown) => {
@@ -521,7 +620,7 @@ function registerIpc() {
       config = writeConfig({ ...config, webPort: port });
       if (config.mode) await startRelay();
       if (mainWindow) await mainWindow.loadURL(`http://127.0.0.1:${port}/`);
-      await Promise.all([popouts.reconnect(`http://127.0.0.1:${port}`), dock.reconnect(`http://127.0.0.1:${port}`, true)]);
+      await reconnectAll(`http://127.0.0.1:${port}`);
       return config;
     } catch (error) {
       await (relay as RelayProcess | null)?.stop().catch(() => {});
@@ -529,7 +628,7 @@ function registerIpc() {
       relay = null;
       if (wasRunning) await startRelay().catch(() => {});
       if (mainWindow) await mainWindow.loadURL(`http://127.0.0.1:${previous.webPort}/`).catch(() => {});
-      await Promise.all([popouts.reconnect(`http://127.0.0.1:${previous.webPort}`), dock.reconnect(`http://127.0.0.1:${previous.webPort}`, true)]);
+      await reconnectAll(`http://127.0.0.1:${previous.webPort}`);
       throw error;
     }
   });
@@ -567,7 +666,7 @@ function registerIpc() {
 }
 
 app.on("window-all-closed", () => { /* 트레이에 남는다 */ });
-app.on("before-quit", () => { quitting = true; clearExitRecovery(); });
+app.on("before-quit", () => { quitting = true; clearExitRecovery(); icons.close(); });
 app.on("will-quit", (event) => {
   clearExitRecovery();
   if (!relay || relay.external || config.desktop?.keepServerRunning) return;

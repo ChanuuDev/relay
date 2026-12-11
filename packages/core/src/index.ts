@@ -31,3 +31,4 @@ export * from "./chat.js";
 export * from "./native-bot.js";
 export * from "./bot-schedule.js";
 export * from "./pc-bridge.js";
+export * from "./chat-command.js";

@@ -1,12 +1,13 @@
-import { BrowserWindow, ipcMain, net, powerMonitor, screen, type IpcMainEvent } from "electron";
+import { BrowserWindow, ipcMain, net, powerMonitor, screen, type IpcMainEvent, type Rectangle } from "electron";
 import type { DockSettings } from "../shared/types";
-import { dockApps, dockBounds, dockShape, dockZoom, type DockApp } from "./dock-layout";
+import { atDockEdge, dockApps, dockBounds, dockShape, dockZoom, type DockApp } from "./dock-layout";
+import type { DockShelf } from "./dock-shelf";
 import { log } from "./log";
 import { CLEAR, isPopoutApp, type PopoutApp } from "./popout";
 import { bringToFront, type PopoutWindows } from "./windows";
 
 /**
- * 독바 분리 모드의 독바 창. 바탕화면 아래에 위젯처럼 떠서 앱 창을 열고 줄인다.
+ * 독바 분리 모드의 독바 창. 바탕화면 가장자리에 위젯처럼 떠서 앱 창을 열고 줄이며, 올려 둔 바로 가기와 폴더를 연다.
  * 그림은 화면(/dock, src/web/dock.tsx)이 그리고 여기서는 창과 앱 창을 다룬다. 화면과는 dock:* 로만 주고받는다(preload/dock.ts).
  *  - 초점을 받지 않는다(focusable: false). 눌러도 쓰던 창이 그대로 맨 앞이라, 맨 앞 앱을 다시 누르면 최소화할 수 있다.
  *  - 창은 커진 아이콘과 이름표까지 담을 만큼 크지만, 화면이 알린 자리(막대)만 포인터를 받고 나머지는 뒤 창으로 넘긴다(setShape).
@@ -17,19 +18,29 @@ export interface DockHost {
   preload: string;
   windows: PopoutWindows;
   settings(): Required<DockSettings>;
+  shelf: DockShelf;
   quitting(): boolean;
   /** 앱 목록을 받았을 때 */
   ready(): void;
-  /** 오른쪽 메뉴를 띄운다. app이 없으면 Relay 단추나 빈 곳이다. 메뉴가 닫히면 closed를 부른다. */
-  openMenu(app: PopoutApp | null, window: BrowserWindow, closed: () => void): void;
+  /** 오른쪽 메뉴를 띄운다. target이 null이면 Relay 단추나 빈 곳이다. 메뉴가 닫히면 closed를 부른다. */
+  openMenu(target: DockTarget | null, window: BrowserWindow, closed: () => void): void;
+  /** 독바에 올려 둔 것을 눌렀다. anchor는 아이콘의 화면 자리다. */
+  openPin(id: string, anchor: Rectangle): void;
+  /** 펼쳐 둔 폴더의 id */
+  stack(): string | null;
   /** 떠 있던 독바를 더는 띄울 수 없을 때(화면이 거듭 죽거나 서버가 독바를 모름) */
   failed(): void;
 }
+
+/** 메뉴를 띄울 아이콘: 앱 또는 올려 둔 것 */
+export type DockTarget = { app: PopoutApp } | { pin: string };
 
 /** 화면이 알려 주기 전에 쓰는 앱 수 */
 const USUAL_APPS = 13;
 /** 전체 화면 앱이 떴는지 확인하는 사이 */
 const LOOK_EVERY = 2000;
+/** 자동으로 숨은 독바를 부르러 포인터가 화면 끝에 왔는지 보는 사이 */
+const EDGE_EVERY = 90;
 /** 막 연 앱을 이어서 또 누르면(두 번 누르기) 최소화하지 않는다. */
 const DOUBLE_CLICK = 600;
 
@@ -58,6 +69,9 @@ export class DockWindow {
   /** 전체 화면 앱이 떠 있어 비켜 있는지 */
   private away = false;
   private looking: ReturnType<typeof setInterval> | null = null;
+  /** 포인터가 화면 끝에 있는지 보는 중 */
+  private edging: ReturnType<typeof setInterval> | null = null;
+  private atEdge = false;
 
   constructor(private readonly host: DockHost) {
     const on = (what: string, listener: (value: unknown, zoom: unknown) => void) => ipcMain.on(`dock:${what}`, (event, value, zoom) => { if (this.sent(event)) listener(value, zoom); });
@@ -65,8 +79,29 @@ export class DockWindow {
     on("shape", (value, zoom) => this.shape(value, zoom));
     on("activate", (value) => { const app = (value as { app?: unknown } | null)?.app; if (isPopoutApp(app)) this.activate(app); });
     on("menu", (value) => {
-      const app = (value as { app?: unknown } | null)?.app;
-      if (this.window && (app === null || isPopoutApp(app))) this.host.openMenu(app, this.window, () => this.send("dock:menu-closed"));
+      const { app, pin } = (value ?? {}) as { app?: unknown; pin?: unknown };
+      const target = isPopoutApp(app) ? { app } : typeof pin === "string" ? { pin } : app === null ? null : undefined;
+      if (this.window && target !== undefined) this.host.openMenu(target, this.window, () => this.send("dock:menu-closed"));
+    });
+    const { shelf } = host;
+    on("open", (value, zoom) => {
+      const { id, rect } = (value ?? {}) as { id?: unknown; rect?: unknown };
+      const window = this.live(), bounds = window?.getBounds();
+      const at = bounds && dockShape([rect], bounds, dockZoom(zoom))[0];
+      if (typeof id === "string" && bounds && at) this.host.openPin(id, { x: bounds.x + at.x, y: bounds.y + at.y, width: at.width, height: at.height });
+    });
+    on("arrange", (value) => shelf.order((value as { ids?: unknown } | null)?.ids));
+    // 아이콘을 폴더 위에 놓았다.
+    on("into", (value) => {
+      const { app, pin, group } = (value ?? {}) as { app?: unknown; pin?: unknown; group?: unknown };
+      if (typeof group !== "string") return;
+      if (isPopoutApp(app)) shelf.putApp(app, group); else if (typeof pin === "string") shelf.put(pin, group);
+    });
+    // 탐색기나 브라우저에서 끌어다 놓았다. 화면이 아니라 preload가 보낸다.
+    on("drop", (value) => {
+      const { paths, links, into, index } = (value ?? {}) as { paths?: unknown; links?: unknown; into?: unknown; index?: unknown };
+      const texts = (list: unknown) => (Array.isArray(list) ? list.filter((part): part is string => typeof part === "string" && part.length > 0) : []);
+      shelf.add({ paths: texts(paths), links: texts(links), into: typeof into === "string" ? into : null, index: typeof index === "number" && Number.isInteger(index) ? index : null });
     });
   }
 
@@ -94,6 +129,9 @@ export class DockWindow {
     this.retry = null;
     if (this.looking) clearInterval(this.looking);
     this.looking = null;
+    if (this.edging) clearInterval(this.edging);
+    this.edging = null;
+    this.atEdge = false;
     this.away = false;
     window?.destroy();
   }
@@ -101,17 +139,36 @@ export class DockWindow {
   /** 앱 창이 열리고 닫히고 앞뒤가 바뀌었다고 화면에 알린다. 한꺼번에 여럿 바뀌므로 잠깐 모은다. */
   changed() {
     if (this.telling) return;
-    this.telling = setTimeout(() => { this.telling = null; this.send("dock:windows", { ...this.host.windows.states(), autoHide: this.host.settings().autoHide }); }, 50);
+    this.telling = setTimeout(() => { this.telling = null; this.tell(); }, 50);
+  }
+  /** 지금 상태와 설정을 화면에 보낸다. */
+  private tell() {
+    const { autoHide, displayId: _display, alwaysOnTop: _top, ...look } = this.host.settings();
+    this.send("dock:windows", { ...this.host.windows.states(), autoHide, stack: this.host.stack(), look });
+  }
+  /** 독바에 올려 둔 것이 바뀌었다. */
+  arranged() {
+    this.send("dock:items", { pins: this.host.shelf.shown() });
+    this.place();
   }
 
-  /** 설정(항상 위·자동 숨김·모니터)이나 모니터가 바뀌었을 때 자리와 높이를 다시 정한다. */
+  /** 독바가 있는 모니터. 정해 둔 모니터가 없으면 주 모니터다. */
+  private display() {
+    const { displayId } = this.host.settings();
+    return screen.getAllDisplays().find((item) => item.id === displayId) ?? screen.getPrimaryDisplay();
+  }
+
+  /** 설정이나 모니터, 올려 둔 것이 바뀌었을 때 자리와 크기를 다시 정한다. */
   place() {
     const window = this.live();
     if (!window) return;
-    const { alwaysOnTop, displayId } = this.host.settings();
-    const display = screen.getAllDisplays().find((item) => item.id === displayId) ?? screen.getPrimaryDisplay();
-    const bounds = dockBounds(this.apps.length || USUAL_APPS, display.workArea, this.zoom);
+    const settings = this.host.settings(), { alwaysOnTop } = settings, { shelf } = this.host;
+    // 앱 아이콘과 올려 둔 것. 올려 둔 것이 있으면 구분선이 하나 는다.
+    const away = new Set([...settings.hidden, ...shelf.apps()]);
+    const icons = (this.apps.length ? this.apps.filter(({ id }) => !away.has(id)).length : USUAL_APPS) + shelf.pins.length + (shelf.pins.length ? 0.25 : 0);
+    const bounds = dockBounds(icons, this.display().workArea, this.zoom, settings);
     window.setBounds(bounds);
+    this.watchEdge();
     // 배율이 다른 모니터로 옮기면 옛 배율로 셈한 크기가 들어간다. 옮긴 뒤 한 번 더 맞춘다.
     const now = window.getBounds();
     if (now.width !== bounds.width || now.height !== bounds.height || now.x !== bounds.x || now.y !== bounds.y) window.setBounds(bounds);
@@ -128,11 +185,30 @@ export class DockWindow {
   private send(channel: string, value?: unknown) { this.live()?.webContents.send(channel, value); }
   private reveal(window: BrowserWindow) { this.away = false; window.showInactive(); window.moveTop(); }
 
+  /** 자동 숨김이면 포인터가 화면 끝에 왔는지 본다. 작업 표시줄이 그 끝에 있으면 독바 창은 그 안쪽에 있어 스스로 알 수 없다. */
+  private watchEdge() {
+    if (!this.host.settings().autoHide) {
+      if (this.edging) clearInterval(this.edging);
+      this.edging = null;
+      if (this.atEdge) { this.atEdge = false; this.send("dock:edge", false); }
+      return;
+    }
+    this.edging ??= setInterval(() => {
+      const window = this.live();
+      if (!window) return;
+      const near = window.isVisible() && atDockEdge(screen.getCursorScreenPoint(), window.getBounds(), this.display().bounds, this.host.settings().side, this.atEdge);
+      if (near === this.atEdge) return;
+      this.atEdge = near;
+      this.send("dock:edge", near);
+    }, EDGE_EVERY);
+  }
+
   /** 전체 화면 앱(영상·게임·발표) 위에 뜨지 않게 비킨다. 「항상 위」 창은 전체 화면 위에도 남기 때문이다. 떠 있는지는 서버가 안다(src/web/full-screen.ts). */
   private async stepAside() {
     const window = this.live(), base = this.host.base();
     if (!window || !base || this.lost) return;
-    const away = this.host.settings().alwaysOnTop && await fullScreen(base);
+    const { alwaysOnTop, autoHide } = this.host.settings();
+    const away = (alwaysOnTop || autoHide) && await fullScreen(base);
     if (away === this.away || this.live() !== window) return;
     this.away = away;
     if (away) window.hide(); else window.showInactive();
@@ -221,10 +297,10 @@ export class DockWindow {
     this.zoom = dockZoom(zoom);
     this.lost = false;
     this.host.windows.learn(apps);
-    this.place();
+    this.arranged();
+    this.tell();
     if (!window.isVisible() && !this.away) window.showInactive();
     this.looking ??= setInterval(() => void this.stepAside(), LOOK_EVERY);
-    this.changed();
     this.answer?.(true);
     this.host.ready();
   }

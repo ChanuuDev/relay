@@ -58,6 +58,13 @@ function fileJob(job: AgentJob, url: URL, remove: Remover): Response {
   throw new RelayError("NOT_FOUND", "PC에서 받지 않는 요청입니다.", 3, 404);
 }
 
+/** 봇 설정의 MCP 글에는 열쇠가 들어 있을 수 있다. 이 PC 밖으로 내보내지 않는다(브라우저 화면은 봇 설정을 열지 않는다). */
+function withoutSecrets(body: unknown): unknown {
+  const { items } = (body ?? {}) as { items?: unknown };
+  return Array.isArray(items) && items.some((item) => item && typeof item === "object" && "mcp" in item)
+    ? { ...body as object, items: items.map((item: Record<string, unknown>) => ("mcp" in item ? { ...item, mcp: "" } : item)) } : body;
+}
+
 /** 채팅 요청. 로컬 서버와 같은 채팅 API로 처리한다. 넘겨받는 경로는 서버와 이 PC가 각자 확인한다. */
 async function chatJob(job: AgentJob, url: URL, chat: ChatService, nativeBots?: NativeBotApiContext): Promise<Response> {
   const query: Record<string, string> = {};
@@ -69,7 +76,7 @@ async function chatJob(job: AgentJob, url: URL, chat: ChatService, nativeBots?: 
   if (url.pathname.startsWith(NATIVE_BOTS_PATH)) {
     const result = nativeBots && await serveNativeBots(nativeBots, job.method, url.pathname, query, body);
     if (!result) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
-    return Response.json(result.body, { status: result.status, headers: HEADERS });
+    return Response.json(withoutSecrets(result.body), { status: result.status, headers: HEADERS });
   }
   const result = await serveChat(chat, job.method, url.pathname, query, body, job.headers["if-none-match"] ?? null);
   if (!result) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);

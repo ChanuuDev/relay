@@ -4,8 +4,13 @@ import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import type { InboxMessage } from "@relay/core";
-import { dockApps, dockBounds, dockShape, dockZoom } from "../desktop/src/main/dock-layout";
+import { findPin, groupedApps, orderPins, placeApp, placePin, readPins, renamePin, samePath, ungroup } from "../desktop/src/main/dock-items";
+import { atDockEdge, dockApps, dockBounds, dockShape, dockZoom, stackBounds } from "../desktop/src/main/dock-layout";
+import { cleanDock, DOCK_DEFAULTS, dockSettingsOf } from "../desktop/src/main/dock-look";
+import type { DockPin } from "../desktop/src/shared/types";
 import { readConfig, writeConfig } from "../desktop/src/main/config";
+import { DEFAULT_LOOK, readLook } from "../src/web/lib/dock-look";
+import { readPins as readShownPins } from "../src/web/lib/dock-pins";
 import { writeShown } from "../src/web/lib/dock-order";
 import { finishedWatcher } from "../src/web/lib/inbox-notify";
 
@@ -15,6 +20,97 @@ test("the dock sits at the bottom middle of the work area and never grows past i
   expect(dockBounds(13, { x: -2560, y: 48, width: 2560, height: 1392 })).toEqual({ x: -1790, y: 1292, width: 1020, height: 148 });
   expect(dockBounds(13, { x: 0, y: 0, width: 800, height: 560 })).toEqual({ x: 0, y: 412, width: 800, height: 148 });
   expect(dockBounds(13, { x: 0, y: 0, width: 1920, height: 1032 }, 1.25)).toEqual({ x: 323, y: 847, width: 1275, height: 185 });
+});
+
+test("the dock moves to the chosen edge and end of the screen, and turns upright at the sides", () => {
+  const area = { x: 0, y: 40, width: 1920, height: 1040 };
+  const at = (change: object) => dockBounds(13, area, 1, { ...DOCK_DEFAULTS, ...change });
+  expect(at({ side: "top" })).toEqual({ x: 450, y: 40, width: 1020, height: 148 });
+  expect(at({ side: "left" })).toEqual({ x: 0, y: 50, width: 304, height: 1020 });
+  expect(at({ side: "right", align: "end" })).toEqual({ x: 1616, y: 60, width: 304, height: 1020 });
+  expect(at({ align: "start" })).toEqual({ x: 0, y: 932, width: 1020, height: 148 });
+  expect(at({ side: "top", align: "end" }).x).toBe(900);
+  // 작은 화면의 세로 독바는 작업 영역의 높이를 넘지 않는다.
+  expect(dockBounds(20, { x: 0, y: 0, width: 1280, height: 680 }, 1, { ...DOCK_DEFAULTS, side: "left" })).toEqual({ x: 0, y: 0, width: 304, height: 680 });
+  // 아이콘이 크거나 간격이 넓으면 그만큼 두꺼워진다.
+  expect(at({ size: 64, magnify: 200, gap: 32 }).height).toBeGreaterThan(at({}).height + 50);
+});
+
+test("a hidden dock comes back when the pointer reaches its edge of the screen, even past the taskbar", () => {
+  const display = { x: 0, y: 0, width: 1920, height: 1080 }, dock = { x: 450, y: 892, width: 1020, height: 148 };
+  expect(atDockEdge({ x: 900, y: 1079 }, dock, display, "bottom")).toBe(true);
+  expect(atDockEdge({ x: 900, y: 1060 }, dock, display, "bottom")).toBe(false);
+  expect(atDockEdge({ x: 100, y: 1079 }, dock, display, "bottom")).toBe(false);
+  // 나온 뒤에는 작업 표시줄을 지나 올라오는 동안에도 숨지 않는다.
+  expect(atDockEdge({ x: 900, y: 1045 }, dock, display, "bottom", true)).toBe(true);
+  expect(atDockEdge({ x: 900, y: 900 }, dock, display, "bottom", true)).toBe(false);
+  const left = { x: 0, y: 10, width: 304, height: 1020 };
+  expect(atDockEdge({ x: 0, y: 500 }, left, display, "left")).toBe(true);
+  expect(atDockEdge({ x: 1919, y: 500 }, left, display, "left")).toBe(false);
+  expect(atDockEdge({ x: 1919, y: 500 }, { ...left, x: 1616 }, display, "right")).toBe(true);
+  expect(atDockEdge({ x: 900, y: 0 }, { ...dock, y: 0 }, display, "top")).toBe(true);
+  // 옆 모니터의 끝이 아니다.
+  expect(atDockEdge({ x: 1921, y: 500 }, { ...left, x: 1616 }, display, "right")).toBe(false);
+});
+
+test("an opened folder sits next to its icon, inside the work area", () => {
+  const area = { x: 0, y: 0, width: 1920, height: 1032 }, size = { width: 400, height: 300 };
+  expect(stackBounds({ x: 900, y: 960, width: 48, height: 48 }, size, area, "bottom")).toEqual({ x: 724, y: 652, width: 400, height: 300 });
+  expect(stackBounds({ x: 20, y: 500, width: 48, height: 48 }, size, area, "left")).toEqual({ x: 76, y: 374, width: 400, height: 300 });
+  expect(stackBounds({ x: 1850, y: 10, width: 48, height: 48 }, size, area, "right")).toEqual({ x: 1442, y: 0, width: 400, height: 300 });
+  expect(stackBounds({ x: 10, y: 10, width: 48, height: 48 }, { width: 400, height: 4000 }, area, "top")).toEqual({ x: 0, y: 0, width: 400, height: 1032 });
+});
+
+test("dock settings keep only known keys and sane values", () => {
+  expect(cleanDock({ side: "left", align: "middle", size: 500, magnify: 20, fill: 50.4, gap: NaN, labels: false, dots: "x", hidden: ["notes", "notes", 3, "../x"], displayId: null, evil: 1 }))
+    .toEqual({ side: "left", size: 64, magnify: 100, fill: 50, labels: false, hidden: ["notes"], displayId: null });
+  for (const odd of [null, "x", 3, []]) expect(cleanDock(odd)).toEqual({});
+  expect(dockSettingsOf({ side: "top" })).toEqual({ ...DOCK_DEFAULTS, side: "top" });
+  // 화면의 기본값은 앱의 기본값과 같다.
+  expect(readLook(DOCK_DEFAULTS)).toEqual(DEFAULT_LOOK);
+  const { alwaysOnTop: _top, autoHide: _hide, displayId: _display, ...look } = DOCK_DEFAULTS;
+  expect(DEFAULT_LOOK as unknown).toEqual(look);
+  expect(readLook({ side: "x", size: "big", hidden: 3 })).toEqual(DEFAULT_LOOK);
+});
+
+test("shortcuts and folders on the dock can be placed, put away, renamed and taken apart", () => {
+  const file = (id: string): DockPin => ({ id, kind: "file", name: id, path: `C:/${id}.exe` });
+  const group = (id: string, ...items: string[]): DockPin => ({ id, kind: "group", name: id, items: items.map(file) as never });
+  const ids = (pins: DockPin[]) => pins.map((pin) => (pin.kind === "group" ? `${pin.id}(${pin.items.map(({ id }) => id).join(" ")})` : pin.id)).join(" ");
+  let pins = placePin(placePin([], file("a")), file("b"));
+  pins = placePin(pins, group("g"), { index: 1 });
+  expect(ids(pins)).toBe("a g() b");
+  pins = placePin(pins, file("b"), { into: "g" });
+  expect(ids(pins)).toBe("a g(b)");
+  expect(findPin(pins, "b")?.kind).toBe("file");
+  // 앱은 폴더 안에서만 살고, 폴더를 옮겨 다니며, 꺼내면 사라진다(앱 줄로 돌아간다).
+  pins = placeApp(pins, "notes", "n", "g");
+  pins = placePin(pins, group("h"));
+  pins = placeApp(pins, "notes", "other", "h");
+  expect(ids(pins)).toBe("a g(b) h(n)");
+  expect(groupedApps(pins)).toEqual(["notes"]);
+  expect(ids(placePin(pins, findPin(pins, "n")!))).toBe("a g(b) h()");
+  expect(ids(placeApp(pins, "../x", "x", "g"))).toBe("a g(b) h(n)");
+  // 폴더 안에 폴더는 넣지 않는다.
+  expect(ids(placePin(pins, pins[2]!, { into: "g" }))).toBe("a g(b) h(n)");
+  // 자리를 옮긴다.
+  expect(ids(placePin(pins, pins[0]!, { index: 3 }))).toBe("g(b) h(n) a");
+  expect(ids(orderPins(pins, ["h", 3, "ghost", "a"]))).toBe("h(n) a g(b)");
+  expect(renamePin(pins, "b", "  새   이름 ").flatMap((pin) => (pin.kind === "group" ? pin.items : [])).find(({ id }) => id === "b")).toMatchObject({ name: "새 이름" });
+  expect(renamePin(pins, "a", "   ")[0]).toMatchObject({ name: "a" });
+  expect(ids(ungroup(pins, "g"))).toBe("a b h(n)");
+  expect(ids(ungroup(pins, "h"))).toBe("a g(b)");
+  expect(samePath(pins, "c:/A.EXE")?.id).toBe("a");
+  expect(samePath(pins, "c:/b.exe")).toBeNull();
+  expect(samePath(pins, "c:/b.exe", "g")?.id).toBe("b");
+
+  // 저장해 둔 것을 다시 읽는다. 깨진 것과 겹친 것은 버린다.
+  expect(readPins(JSON.parse(JSON.stringify(pins)))).toEqual(pins);
+  expect(readPins([file("a"), file("a"), { id: "x", kind: "app", app: "notes" }, { id: "y", kind: "file" }, { id: "../z", kind: "group", items: [] }, null, { id: "g", kind: "group", items: [{ id: "q", kind: "group", items: [] }, file("b")] }]) )
+    .toEqual([file("a"), { id: "g", kind: "group", name: "폴더", items: [file("b")] }] as DockPin[]);
+  expect(readPins("아님")).toEqual([]);
+  expect(readShownPins([{ id: "a", kind: "file", name: "가", path: "C:/비밀" }, { id: "g", kind: "group", name: "나", items: [{ id: "n", kind: "app", app: "notes" }, { kind: "file" }] }, 3]))
+    .toEqual([{ id: "a", kind: "file", name: "가" }, { id: "g", kind: "group", name: "나", items: [{ id: "n", kind: "app", app: "notes" }] }]);
 });
 
 test("the dock takes the pointer only inside the boxes its page names, cut to the window", () => {

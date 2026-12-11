@@ -56,7 +56,7 @@ window.addEventListener("relay:set-startup", (event) => {
 ipcRenderer.on("desktop:shell", (_event, state: { mode?: unknown; alwaysOnTop?: unknown; autoHide?: unknown } | null) => {
   if (state?.mode !== "desktop" && state?.mode !== "dock") return;
   const { dataset } = document.documentElement;
-  dataset.desktopDock = [state.alwaysOnTop === true ? "top" : "", state.autoHide === true ? "hide" : ""].filter(Boolean).join(" ");
+  dataset.desktopDock = [state.alwaysOnTop === true ? "top" : "", state.autoHide === true ? "hide" : "", "panel"].filter(Boolean).join(" ");
   dataset.desktopShell = state.mode;
 });
 window.addEventListener("relay:set-shell", (event) => { ipcRenderer.send("desktop:shell", (event as CustomEvent<unknown>).detail); });

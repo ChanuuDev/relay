@@ -34,10 +34,10 @@ export function writeShown(full: readonly AppId[], shown: readonly AppId[]): App
 }
 
 /** id를 to 자리로 옮긴 새 배열. 범위를 넘으면 끝에 붙인다. */
-export function moveDockItem(order: readonly AppId[], id: AppId, to: number): AppId[] {
+export function moveDockItem<T extends string>(order: readonly T[], id: T, to: number): T[] {
   const next = order.filter((item) => item !== id);
   next.splice(Math.max(0, Math.min(to, next.length)), 0, id);
   return next;
 }
 
-export const sameOrder = (a: readonly AppId[], b: readonly AppId[]) => a.length === b.length && a.every((id, index) => id === b[index]);
+export const sameOrder = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, index) => id === b[index]);

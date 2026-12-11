@@ -5,9 +5,9 @@
  */
 
 const CHATS = /^\/api\/v1\/chats(?:\/(?:bots|uploads(?:\/[0-9a-f]{32})?|[A-Za-z0-9_-]{1,120}(?:\/(?:messages|answer|retry|stop|rename|model|effort|delete))?))?$/;
-const BOTS = /^\/api\/v1\/bots\/native(?:\/(?:engines|usage))?$/;
+const BOTS = /^\/api\/v1\/bots\/native(?:\/(?:engines|usage|bot_[a-f0-9]{12}\/(?:commands|files)))?$/;
 
-/** PC에 건네도 되는 채팅 요청인지. 채팅은 읽고 쓰고, 봇은 목록·모델·사용량을 읽기만 한다. */
+/** PC에 건네도 되는 채팅 요청인지. 채팅은 읽고 쓰고, 봇은 목록·모델·사용량과 `/`·`@`에 쓸 스킬·파일 이름을 읽기만 한다. */
 export function pcChatRequest(method: string, pathname: string): boolean {
   if (CHATS.test(pathname)) return method === "GET" || method === "POST";
   return method === "GET" && BOTS.test(pathname);

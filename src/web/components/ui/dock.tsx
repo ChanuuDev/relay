@@ -3,12 +3,15 @@
 import { AnimatePresence, motion, useMotionValue, useSpring, useTransform, type HTMLMotionProps, type MotionValue, type SpringOptions } from "framer-motion";
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { isUpright, type DockSide } from "@/lib/dock-look";
 import { MOTION, reduced } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 const DEFAULT_SPRING = { mass: 0.1, stiffness: 150, damping: 12 };
 /** 라벨 아래쪽 끝과 아이콘 위쪽 끝 사이(라벨 24px + 화살표 6px + 여백 4px). */
 const LABEL_GAP = 34;
+/** 위·왼쪽·오른쪽에 붙은 Dock에서 라벨과 아이콘 사이(화살표 6px + 여백 4px). */
+const LABEL_NEAR = 10;
 
 type DockProps = {
   children: ReactNode;
@@ -19,7 +22,11 @@ type DockProps = {
   baseSize?: number;
   spring?: SpringOptions;
   disabled?: boolean;
-  /** 확대 기준 포인터 x. 바깥에서 넘기면 끄는 동안 바깥이 직접 움직인다. */
+  /** Dock이 붙은 화면 가장자리. 왼쪽·오른쪽이면 아이콘이 위아래로 늘어선다. */
+  side?: DockSide;
+  /** 라벨을 보일지 */
+  labels?: boolean;
+  /** 확대 기준 포인터 x(세로 Dock이면 y). 바깥에서 넘기면 끄는 동안 바깥이 직접 움직인다. */
   mouseX?: MotionValue<number>;
   /** 아이콘을 끄는 중. 라벨을 내리고 포인터 추적(확대·라벨)을 바깥에 맡긴다. */
   dragging?: boolean;
@@ -33,6 +40,7 @@ type DockContextType = {
   distance: number;
   baseSize: number;
   disabled: boolean;
+  upright: boolean;
   register: (key: string, entry: LabelEntry) => () => void;
 };
 type DockItemContextType = {
@@ -62,11 +70,12 @@ function watchReducedMotion(onChange: () => void) {
   return () => media.removeEventListener("change", onChange);
 }
 
-/** 21st.dev Dock: pointer distance drives spring widths; the panel stays anchored at the bottom.
+/** 21st.dev Dock: pointer distance drives spring widths; the panel stays anchored at its screen edge (the bottom unless `side` says otherwise).
  *  The label is one element for the whole dock: it follows the item nearest the pointer (or the focused item)
  *  and only swaps its text, so moving along the dock never fades labels in and out. */
 function Dock({ children, className, spring = DEFAULT_SPRING, magnification = 80, distance = 150,
-  panelHeight = 64, baseSize = 48, disabled = false, mouseX: externalMouseX, dragging = false, ref }: DockProps) {
+  panelHeight = 64, baseSize = 48, disabled = false, side = "bottom", labels: labelled = true, mouseX: externalMouseX, dragging = false, ref }: DockProps) {
+  const upright = isUpright(side);
   const ownMouseX = useMotionValue(Infinity);
   const mouseX = externalMouseX ?? ownMouseX;
   const soft = useSyncExternalStore(watchReducedMotion, reduced, () => false);
@@ -84,22 +93,24 @@ function Dock({ children, className, spring = DEFAULT_SPRING, magnification = 80
     setLabels((count) => count + 1);
     return () => { entries.current.delete(key); setLabels((count) => count + 1); };
   }, []);
-  /** 라벨 자리를 그 항목의 아이콘 위로 맞춘다. 상태 대신 MotionValue라 다시 그리지 않는다. */
+  /** 라벨 자리를 그 항목의 아이콘 안쪽(아래 Dock이면 위)으로 맞춘다. 상태 대신 MotionValue라 다시 그리지 않는다. */
   const place = useCallback((key: string | null) => {
     const rect = key ? entries.current.get(key)?.ref.current?.getBoundingClientRect() : undefined;
-    if (rect) { labelX.set(rect.left + rect.width / 2); labelY.set(rect.top - LABEL_GAP); }
-  }, [labelX, labelY]);
-  const nearest = useCallback((clientX: number) => {
+    if (!rect) return;
+    labelX.set(side === "left" ? rect.right + LABEL_NEAR : side === "right" ? rect.left - LABEL_NEAR : rect.left + rect.width / 2);
+    labelY.set(side === "bottom" ? rect.top - LABEL_GAP : side === "top" ? rect.bottom + LABEL_NEAR : rect.top + rect.height / 2);
+  }, [labelX, labelY, side]);
+  const nearest = useCallback((at: number) => {
     let best: string | null = null;
     let gap = Infinity;
     for (const [key, entry] of entries.current) {
       const rect = entry.ref.current?.getBoundingClientRect();
       if (!rect) continue;
-      const distanceToCenter = Math.abs(clientX - rect.left - rect.width / 2);
+      const distanceToCenter = Math.abs(upright ? at - rect.top - rect.height / 2 : at - rect.left - rect.width / 2);
       if (distanceToCenter < gap) { gap = distanceToCenter; best = key; }
     }
     return best;
-  }, []);
+  }, [upright]);
   const held = useRef(dragging);
   held.current = dragging;
   const show = useCallback((key: string | null) => { if (held.current) return; place(key); setActive(key); }, [place]);
@@ -122,14 +133,18 @@ function Dock({ children, className, spring = DEFAULT_SPRING, magnification = 80
   // 끄는 동안과 놓은 직후에는 라벨을 내려 둔다. 다음 포인터 움직임에 다시 붙는다(놓는 아이콘 위에서 번쩍이지 않게).
   useLayoutEffect(() => { if (dragging) { pointer.current = null; setActive(null); } }, [dragging]);
 
-  const current = active && !dragging ? entries.current.get(active) : undefined;
-  return <motion.div className="dock-row flex max-w-full items-end" data-static={staticSize ? "" : undefined} style={{ height: panelHeight }}>
-    <motion.div ref={ref} className={cn("dock-bar", className)} style={{ height: panelHeight }}
+  const current = active && !dragging && labelled ? entries.current.get(active) : undefined;
+  const thickness = upright ? { width: panelHeight } : { height: panelHeight };
+  // 옆으로 뻗는 라벨은 제자리에서 나타나고, 위아래 라벨은 조금 움직이며 나타난다.
+  const rise = side === "bottom" ? 4 : -4;
+  return <motion.div className={cn("dock-row flex items-end", upright ? "max-h-full" : "max-w-full")} data-static={staticSize ? "" : undefined} style={thickness}>
+    <motion.div ref={ref} className={cn("dock-bar", className)} data-side={side} style={thickness}
       onMouseMove={(event) => {
         if (dragging) return;
-        pointer.current = event.clientX;
-        if (!staticSize) mouseX.set(event.clientX);
-        const key = nearest(event.clientX);
+        const at = upright ? event.clientY : event.clientX;
+        pointer.current = at;
+        if (!staticSize) mouseX.set(at);
+        const key = nearest(at);
         if (key !== active) show(key);
       }}
       onMouseLeave={() => { pointer.current = null; if (!dragging) { mouseX.set(Infinity); show(focused.current); } }}
@@ -144,13 +159,14 @@ function Dock({ children, className, spring = DEFAULT_SPRING, magnification = 80
         show(pointer.current === null ? null : nearest(pointer.current));
       }}
       role="toolbar" aria-label="앱 바로가기">
-      <DockContext.Provider value={{ mouseX, spring, distance, magnification, baseSize, disabled: staticSize, register }}>
+      <DockContext.Provider value={{ mouseX, spring, distance, magnification, baseSize, disabled: staticSize, upright, register }}>
         {children}
       </DockContext.Provider>
     </motion.div>
     {createPortal(<AnimatePresence>
-      {current && <motion.div key="dock-tip" role="tooltip" className="dock-tip"
-        style={{ left: labelX, top: labelY, x: "-50%" }} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }}
+      {current && <motion.div key="dock-tip" role="tooltip" className="dock-tip" data-side={side}
+        style={{ left: labelX, top: labelY, x: side === "left" ? 0 : side === "right" ? "-100%" : "-50%", ...(upright ? { y: "-50%" } : {}) }}
+        initial={upright ? { opacity: 0 } : { opacity: 0, y: rise }} animate={upright ? { opacity: 1 } : { opacity: 1, y: 0 }} exit={upright ? { opacity: 0 } : { opacity: 0, y: rise }}
         transition={{ duration: staticSize ? 0 : MOTION.micro }}>{current.content}</motion.div>}
     </AnimatePresence>, document.body)}
   </motion.div>;
@@ -161,15 +177,15 @@ type DockItemProps = Omit<HTMLMotionProps<"button">, "children"> & { children: R
 function DockItem({ children, className, onFocus, onBlur, ...props }: DockItemProps) {
   const ref = useRef<HTMLButtonElement>(null);
   const key = useId();
-  const { distance, magnification, baseSize, mouseX, spring, disabled } = useDock();
+  const { distance, magnification, baseSize, mouseX, spring, disabled, upright } = useDock();
   const isFocused = useMotionValue(0);
   const mouseDistance = useTransform(mouseX, (value) => {
     const element = ref.current;
     if (!element) return value;
     const rect = element.getBoundingClientRect();
     // 끌기·자리 바꿈이 남긴 이동(인라인 transform)은 빼고 레이아웃 자리로 잰다. 끄는 아이콘의 빈자리도 다른 아이콘처럼 커지고 줄어든다.
-    const shift = element.style.transform ? new DOMMatrixReadOnly(getComputedStyle(element).transform).m41 : 0;
-    return value - (rect.x - shift) - rect.width / 2;
+    const moved = element.style.transform ? new DOMMatrixReadOnly(getComputedStyle(element).transform) : null;
+    return upright ? value - (rect.y - (moved?.m42 ?? 0)) - rect.height / 2 : value - (rect.x - (moved?.m41 ?? 0)) - rect.width / 2;
   });
   const widthTransform = useTransform(mouseDistance, [-distance, 0, distance], [baseSize, magnification, baseSize]);
   const target = useTransform(() => {

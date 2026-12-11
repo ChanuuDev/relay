@@ -34,6 +34,8 @@ export interface BotChatSendRequest {
   target: { targetId: string; label: string };
   title: string;
   text: string;
+  /** text 가운데 사용자가 친 글(머리말과 첨부 줄을 뺀 것). `/스킬`은 여기서만 찾는다. */
+  said?: string;
   /** 이 채팅에 앞서 저장해 둔 봇 쪽 값. 처음 보내는 말이면 null이다. */
   externalRef: Record<string, unknown> | null;
   /** 이 말 앞의 대화(오래된 것부터). 대화를 스스로 기억하지 못하는 봇에게 함께 보낸다. */
@@ -64,6 +66,8 @@ export interface BotChatSyncRequest {
 /** 봇이 답하는 중에 더한 말. text는 첨부 목록까지 붙인, 봇이 그대로 읽을 글이다. */
 export interface BotChatSayRequest extends BotChatSyncRequest {
   text: string;
+  /** text 가운데 사용자가 친 글. */
+  said?: string;
   attachments: ChatAttachment[];
 }
 

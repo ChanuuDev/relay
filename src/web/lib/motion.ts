@@ -283,15 +283,16 @@ export function exitToast(el: Target) { return exit(el, { y: 8 }); }
 export function enterMenu(el: Target) { return enter(el, { y: -6, scale: 0.98, origin: "top left" }); }
 export function exitMenu(el: Target) { return exit(el, { y: -4, duration: "micro" }); }
 
-/** Dock 실행 바운스(2회, 총 520ms). CSS transition과 겹치지 않게 잠시 꺼 둔다. */
-export function bounceIcon(el: HTMLElement | null) {
+/** Dock 실행 바운스(2회, 총 520ms). 붙어 있는 화면 끝(side)에서 안쪽으로 튄다. CSS transition과 겹치지 않게 잠시 꺼 둔다. */
+export function bounceIcon(el: HTMLElement | null, side: "bottom" | "top" | "left" | "right" = "bottom") {
   if (!el || reduced()) return;
+  const axis = side === "bottom" || side === "top" ? "y" : "x", away = side === "bottom" || side === "right" ? -12 : 12;
   gsap.killTweensOf(el);
   gsap.set(el, { transition: "none" });
   const tl = gsap.timeline({ onComplete: () => gsap.set(el, { clearProps: "transform,transition" }) });
   for (let i = 0; i < 2; i++) {
-    tl.to(el, { y: -12, duration: MOTION.bounce, ease: EASE.bounce })
-      .to(el, { y: 0, duration: MOTION.bounce, ease: EASE.bounce });
+    tl.to(el, { [axis]: away, duration: MOTION.bounce, ease: EASE.bounce })
+      .to(el, { [axis]: 0, duration: MOTION.bounce, ease: EASE.bounce });
   }
 }
 
@@ -329,13 +330,13 @@ export function dimDockItem(item: HTMLElement, dim: boolean) {
   if (face) gsap.to(face, { opacity: dim ? 0.6 : 1, duration: dur("micro"), ease: EASE.enter });
 }
 
-/** 자리를 바꾼 이웃을 이전 화면 위치(x)에서 새 자리로 미끄러뜨린다(FLIP). */
-export function slideDockItem(item: HTMLElement, from: number) {
-  gsap.fromTo(item, { x: from }, { x: 0, duration: dur("base"), ease: EASE.enter, clearProps: "transform" });
+/** 자리를 바꾼 이웃을 이전 화면 위치(세로 Dock이면 y)에서 새 자리로 미끄러뜨린다(FLIP). */
+export function slideDockItem(item: HTMLElement, from: number, axis: "x" | "y" = "x") {
+  gsap.fromTo(item, { [axis]: from }, { [axis]: 0, duration: dur("base"), ease: EASE.enter, clearProps: "transform" });
 }
 
-/** 놓은 아이콘을 지금 보이는 자리(x·현재 y)에서 제자리로 내려놓고, 흐림·표시점·쌓임 순서를 되돌린다. */
-export function settleDockItem(item: HTMLElement, from: number) {
+/** 놓은 아이콘을 지금 보이는 자리(늘어선 방향은 from, 다른 방향은 지금 값)에서 제자리로 내려놓고, 흐림·표시점·쌓임 순서를 되돌린다. */
+export function settleDockItem(item: HTMLElement, from: number, axis: "x" | "y" = "x") {
   const face = dockFace(item);
   if (face) gsap.to(face, { opacity: 1, duration: dur("micro"), ease: EASE.enter, clearProps: "opacity" });
   const done = () => {
@@ -344,7 +345,7 @@ export function settleDockItem(item: HTMLElement, from: number) {
     gsap.killTweensOf(dot);
     if (item.hasAttribute("data-open") && !reduced()) fadeDot(dot); else gsap.set(dot, { clearProps: "opacity" });
   };
-  gsap.fromTo(item, { x: from }, { x: 0, y: 0, duration: dur("base"), ease: EASE.enter, clearProps: "transform,zIndex", onComplete: done });
+  gsap.fromTo(item, { [axis]: from }, { x: 0, y: 0, duration: dur("base"), ease: EASE.enter, clearProps: "transform,zIndex", onComplete: done });
 }
 
 /** 선택 행의 좌측 강조선이 위에서 아래로 그려진다(§3-B3). */

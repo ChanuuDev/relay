@@ -394,19 +394,67 @@ body[data-dock-dragging], body[data-dock-dragging] * { cursor: grabbing !importa
   white-space: nowrap; font-size: 12px; font-weight: 500; color: var(--foreground); background: var(--dock-tip-fill);
   border: 1px solid var(--dock-tip-border); box-shadow: var(--glass-highlight), 0 6px 18px rgba(0, 0, 0, .28); }
 .dock-tip::after { content: ""; position: absolute; top: 100%; left: 50%; width: 10px; height: 6px; transform: translateX(-50%); background: var(--dock-tip-fill); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.dock-tip[data-side="top"]::after { top: auto; bottom: 100%; clip-path: polygon(0 100%, 100% 100%, 50% 0); }
+.dock-tip:is([data-side="left"], [data-side="right"])::after { top: 50%; width: 6px; height: 10px; transform: translateY(-50%); }
+.dock-tip[data-side="left"]::after { left: auto; right: 100%; clip-path: polygon(100% 0, 100% 100%, 0 50%); }
+.dock-tip[data-side="right"]::after { left: 100%; clip-path: polygon(0 0, 0 100%, 100% 50%); }
+/* 화면 위·왼쪽·오른쪽에 붙은 Dock: 아이콘은 붙은 쪽에 맞추어 안쪽으로 커진다. */
+.dock-bar[data-side="top"] { align-items: flex-start; }
+.dock-bar:is([data-side="left"], [data-side="right"]) { flex-direction: column; margin: auto 0; padding: 12px 7px; }
+.dock-bar[data-side="left"] { align-items: flex-start; }
+.dock-bar[data-side="top"] .dock-dot { top: auto; bottom: calc(100% + 2px); }
+.dock-bar:is([data-side="left"], [data-side="right"]) .dock-dot { top: 50%; margin-top: -2px; }
+.dock-bar[data-side="left"] .dock-dot { right: calc(100% + 2px); }
+.dock-bar[data-side="right"] .dock-dot { left: calc(100% + 2px); }
+.dock-bar:is([data-side="left"], [data-side="right"]) .dock-separator { width: auto; height: 1px; margin-block: 0; margin-inline: 5px; }
+/* 독바에 올려 둔 바로 가기와 폴더 */
+.dock-folder { display: grid; grid-template-columns: 1fr 1fr; place-items: center; gap: 7%; width: 100%; aspect-ratio: 1; padding: 13%; border-radius: 24%; overflow: hidden;
+  background: linear-gradient(160deg, rgba(255, 255, 255, .62), rgba(255, 255, 255, .3)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .5), inset 0 -6px 12px rgba(0, 0, 0, .05); align-content: start; }
+.dark .dock-folder { background: linear-gradient(160deg, rgba(255, 255, 255, .3), rgba(255, 255, 255, .13)); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2), inset 0 1px 0 rgba(255, 255, 255, .14); }
+.dock-folder > * { width: 100%; aspect-ratio: 1; min-width: 0; }
+.dock-folder img { object-fit: contain; }
+.dock-blank { display: grid; place-items: center; width: 100%; aspect-ratio: 1; border-radius: 22%; color: var(--muted-foreground); background: color-mix(in srgb, var(--foreground) 9%, transparent); }
+.dock-blank svg { width: 52%; height: 52%; }
+.dock-item img.app-icon { aspect-ratio: 1; object-fit: contain; }
+.dock-item .dock-icon { transition: transform .16s cubic-bezier(.3, 1.5, .5, 1); }
+.dock-item[data-into] .dock-icon { transform: scale(1.16); }
+.dock-item[data-into] .dock-folder { box-shadow: inset 0 0 0 2px var(--primary), 0 0 0 3px color-mix(in srgb, var(--primary) 30%, transparent); }
+.dock-item[data-unfolded] .app-icon { filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .35)) brightness(.86); }
+.dock-gap { flex: none; border-radius: 24%; border: 1.5px dashed color-mix(in srgb, var(--primary) 70%, transparent); background: color-mix(in srgb, var(--primary) 16%, transparent); animation: dock-gap .18s cubic-bezier(.3, 1.3, .5, 1); }
+@keyframes dock-gap { from { width: 0; opacity: 0; } }
 
 /* 독바 창(/dock): Windows 앱이 바탕화면에 띄우는 독바. 창 밖을 흐리게 비출 수 없으므로 거의 불투명하게 채운다.
    그림자는 창이 포인터를 받는 자리(막대 둘레 12px) 안에서 끝나야 잘려 보이지 않는다(src/web/dock.tsx의 SHADOW). */
-html[data-dock-window], html[data-dock-window] body { background: transparent; }
-html[data-dock-window] .material-dock { backdrop-filter: none; border-color: rgba(0, 0, 0, .12);
-  background: linear-gradient(to bottom, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0) 60%), rgba(246, 246, 248, .86);
+html:is([data-dock-window], [data-dock-stack]), html:is([data-dock-window], [data-dock-stack]) body { background: transparent; }
+/* 바탕의 진하기는 독바 설정에서 정한다(--dock-fill). */
+html[data-dock-window] .material-dock, .dockset-bar, .dockset-mini > span { backdrop-filter: none; border-color: rgba(0, 0, 0, .12);
+  background: linear-gradient(to bottom, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0) 60%), color-mix(in srgb, rgb(246, 246, 248) var(--dock-fill, 84%), transparent);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 2px 8px rgba(0, 0, 0, .26); }
-html.dark[data-dock-window] .material-dock { border-color: rgba(255, 255, 255, .16);
-  background: linear-gradient(to bottom, rgba(255, 255, 255, .1), rgba(255, 255, 255, .02) 60%), rgba(30, 30, 34, .82);
+html.dark[data-dock-window] .material-dock, .dark .dockset-bar, .dark .dockset-mini > span { border-color: rgba(255, 255, 255, .16);
+  background: linear-gradient(to bottom, rgba(255, 255, 255, .1), rgba(255, 255, 255, .02) 60%), color-mix(in srgb, rgb(30, 30, 34) var(--dock-fill, 84%), transparent);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 2px 9px rgba(0, 0, 0, .5); }
-html[data-dock-window] .dock { transition: transform .24s cubic-bezier(.3, .7, .2, 1); }
-html[data-dock-window] .dock[data-tucked] { transform: translate(-50%, calc(100% + 24px)); }
+/* 자리(data-side·data-align)와 숨는 쪽. 숨은 독바는 살짝 튀어 오르며 나오고, 조용히 가라앉는다. */
+html[data-dock-window] .dock { --gap: var(--dock-gap, 12px); --corner: max(var(--gap), 8px); --x: 0px; --y: 0px; inset: auto; bottom: var(--gap); transform: translate(var(--x), var(--y));
+  transition: transform var(--dock-slide, .34s) cubic-bezier(.2, 1.12, .32, 1), opacity calc(var(--dock-slide, .34s) * .6) ease-out; }
+html[data-dock-window] .dock[data-side="top"] { bottom: auto; top: var(--gap); }
+html[data-dock-window] .dock[data-side="left"] { bottom: auto; left: var(--gap); }
+html[data-dock-window] .dock[data-side="right"] { bottom: auto; right: var(--gap); }
+html[data-dock-window] .dock:is([data-side="left"], [data-side="right"]) { max-width: none; max-height: calc(100% - 16px); }
+html[data-dock-window] .dock:is([data-side="bottom"], [data-side="top"])[data-align="center"] { left: 50%; --x: -50%; }
+html[data-dock-window] .dock:is([data-side="bottom"], [data-side="top"])[data-align="start"] { left: var(--corner); }
+html[data-dock-window] .dock:is([data-side="bottom"], [data-side="top"])[data-align="end"] { right: var(--corner); }
+html[data-dock-window] .dock:is([data-side="left"], [data-side="right"])[data-align="center"] { top: 50%; --y: -50%; }
+html[data-dock-window] .dock:is([data-side="left"], [data-side="right"])[data-align="start"] { top: var(--corner); }
+html[data-dock-window] .dock:is([data-side="left"], [data-side="right"])[data-align="end"] { bottom: var(--corner); }
+html[data-dock-window] .dock[data-tucked] { opacity: .4; transition: transform calc(var(--dock-slide, .34s) * .85) cubic-bezier(.45, 0, .8, .35), opacity calc(var(--dock-slide, .34s) * .85) ease-in; }
+html[data-dock-window] .dock[data-tucked][data-side="bottom"] { transform: translate(var(--x), calc(100% + var(--gap) + 12px)); }
+html[data-dock-window] .dock[data-tucked][data-side="top"] { transform: translate(var(--x), calc(-100% - var(--gap) - 12px)); }
+html[data-dock-window] .dock[data-tucked][data-side="left"] { transform: translate(calc(-100% - var(--gap) - 12px), var(--y)); }
+html[data-dock-window] .dock[data-tucked][data-side="right"] { transform: translate(calc(100% + var(--gap) + 12px), var(--y)); }
 html[data-dock-window] .dock-item[data-active] .dock-dot { width: 14px; border-radius: 2px; background: var(--primary); opacity: 1; }
+html[data-dock-window] .dock:is([data-side="left"], [data-side="right"]) .dock-item[data-active] .dock-dot { width: 4px; height: 14px; margin-top: -7px; }
+html[data-dock-window] .dock[data-nodots] .dock-dot { display: none; }
+html[data-dock-window] .dock[data-dropping] .dock-item:not([data-dock-pin]) { opacity: .55; }
 .dock-separator { align-self: stretch; flex: none; width: 1px; margin-block: 5px; border-radius: 1px; background: color-mix(in srgb, var(--foreground) 22%, transparent); }
 .dock-offline { position: absolute; top: -2px; right: -2px; width: 12px; height: 12px; border-radius: 50%; background: var(--system-red); box-shadow: 0 0 0 2px var(--background); pointer-events: none; }
 
@@ -834,7 +882,7 @@ html[data-keyboard] .window[data-popout] { top: var(--keyboard-top, 0px); bottom
   .cal-agenda-item, .cal-agenda-holiday, .planner-dialog .planner-prop-card, .planner-dialog .planner-section-card {
     background: var(--card); }
   .window-frame { background: var(--background); }
-  html[data-dock-window] .material-dock { background: var(--background); }
+  html[data-dock-window] .material-dock, .dock-stack { background: var(--background); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
@@ -4276,12 +4324,19 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 
 /* 입력창: 가운데 알약. 왼쪽에 첨부(+), 오른쪽에 둥근 보내기 */
 .chat-composer { flex-shrink: 0; width: 100%; max-width: 792px; margin: 0 auto; padding: 0 16px 10px; display: flex; flex-direction: column; gap: 6px; }
-.chat-input { display: flex; align-items: flex-end; gap: 6px; padding: 6px; border-radius: 26px; background: var(--card); border: 1px solid var(--input);
+.chat-input { position: relative; display: flex; align-items: flex-end; gap: 6px; padding: 6px; border-radius: 26px; background: var(--card); border: 1px solid var(--input);
   box-shadow: 0 10px 30px -14px rgba(0, 0, 0, .22), 0 1px 2px rgba(0, 0, 0, .04); transition: border-color .15s ease-out, box-shadow .15s ease-out; }
 .dark .chat-input { background: var(--secondary); box-shadow: 0 12px 32px -14px rgba(0, 0, 0, .6); }
 .chat-input:focus-within { border-color: color-mix(in srgb, var(--ring) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 16%, transparent), 0 10px 30px -14px rgba(0, 0, 0, .22); }
-.chat-textarea { flex: 1; min-width: 0; min-height: 36px; max-height: 200px; padding: 8px 4px 8px 2px; border: none; outline: none; resize: none; background: transparent; color: var(--foreground);
-  font: inherit; font-size: var(--fs-14); line-height: 20px; scrollbar-width: thin; }
+.chat-field { position: relative; display: flex; flex: 1; min-width: 0; }
+.chat-textarea, .chat-field-tint { min-height: 36px; max-height: 200px; padding: 8px 4px 8px 2px; border: none; font: inherit; font-size: var(--fs-14); line-height: 20px; }
+.chat-textarea { position: relative; flex: 1; min-width: 0; outline: none; resize: none; background: transparent; color: var(--foreground); scrollbar-width: thin; }
+/* 글 뒤에 깔리는 같은 글. 봇이 알아듣는 `/스킬`과 `@파일` 자리에만 빛깔이 보인다. */
+.chat-field-tint { position: absolute; inset: 0; overflow: hidden; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; pointer-events: none; user-select: none; }
+.chat-token { color: inherit; border-radius: 6px; }
+.chat-field-tint .chat-token { --tint: color-mix(in srgb, var(--primary) 18%, transparent); color: transparent; background: var(--tint); box-shadow: 0 0 0 2px var(--tint); border-radius: 4px; animation: confirm-fade .16s ease-out; }
+.dark .chat-field-tint .chat-token { --tint: color-mix(in srgb, var(--primary) 42%, transparent); }
+.chat-bubble .chat-token { padding: 1px 6px; margin: 0 -1px; background: rgba(255, 255, 255, .22); font-weight: 600; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .chat-textarea::placeholder { color: var(--muted-foreground); }
 .chat-send { display: grid; place-items: center; width: 36px; height: 36px; flex-shrink: 0; border: none; border-radius: 50%; background: var(--primary); color: var(--primary-foreground);
   transition: transform .15s ease-out, opacity .15s ease-out, background-color .15s ease-out; }
@@ -4292,6 +4347,68 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .chat-send[data-kind="stop"] { background: var(--foreground); color: var(--background); }
 .chat-send[data-kind="stop"] svg { width: 12px; height: 12px; fill: currentColor; }
 .chat-hint { margin: 0; text-align: center; font-size: var(--fs-10); color: var(--muted-foreground); }
+.chat-hint kbd { margin: 0 1px; padding: 0 4px; border-radius: 4px; background: var(--glass-control-fill); font: inherit; font-weight: 600; color: var(--foreground); }
+
+/* `/`·`@` 팝오버: 입력창과 같은 폭의 유리판이 입력창 위에 뜬다. 초점은 입력 칸에 남는다. */
+.chat-complete { position: absolute; left: -1px; right: -1px; bottom: calc(100% + 9px); z-index: 8; display: flex; flex-direction: column; border-radius: 20px; overflow: hidden; color: var(--foreground); font-size: var(--fs-12);
+  transform-origin: 50% 100%; animation: chat-complete-in .2s cubic-bezier(.2, .9, .25, 1); }
+@keyframes chat-complete-in { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+.chat-complete-head { display: flex; align-items: center; gap: 7px; flex-shrink: 0; min-height: 42px; padding: 7px 10px 5px 16px; }
+.chat-complete-head > svg { width: 14px; height: 14px; flex-shrink: 0; stroke-width: 2.4px; color: var(--primary); }
+.chat-complete-head > strong { flex-shrink: 0; font-size: var(--fs-13); font-weight: 650; letter-spacing: -.01em; }
+.chat-complete-where { flex: 1; min-width: 0; padding-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--fs-11); color: var(--glass-text-muted); }
+.chat-complete-tabs { display: flex; gap: 2px; margin-left: auto; min-width: 0; padding: 2px; border-radius: 999px; background: var(--glass-control-fill); }
+.chat-complete-tabs button { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border: none; border-radius: 999px; background: transparent; color: var(--glass-text-muted); font: inherit; font-size: var(--fs-11); font-weight: 550; white-space: nowrap; transition: background-color .14s ease-out, color .14s ease-out; }
+.chat-complete-tabs button:hover { color: var(--foreground); }
+.chat-complete-tabs button[aria-pressed="true"] { background: var(--card); color: var(--foreground); box-shadow: 0 1px 3px rgba(0, 0, 0, .16); }
+.dark .chat-complete-tabs button[aria-pressed="true"] { background: rgba(255, 255, 255, .17); }
+.chat-complete-tabs span { font-size: var(--fs-10); font-weight: 500; opacity: .62; font-variant-numeric: tabular-nums; }
+.chat-complete-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 7px 7px; scroll-padding: 8px 0; scrollbar-width: thin; scrollbar-color: rgba(127, 127, 127, .4) transparent; }
+.chat-complete-section { padding: 9px 10px 5px; font-size: var(--fs-10); font-weight: 650; letter-spacing: .02em; color: var(--glass-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-complete-section:first-child { padding-top: 2px; }
+.chat-complete-row { display: flex; align-items: center; gap: 11px; min-height: 42px; padding: 5px 10px 5px 9px; border-radius: 13px; cursor: default; }
+.chat-complete-row[data-active] { background: color-mix(in srgb, var(--primary) 15%, transparent); }
+.dark .chat-complete-row[data-active] { background: color-mix(in srgb, var(--primary) 30%, transparent); }
+.chat-complete-icon { display: grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: 8px; color: #fff; background: linear-gradient(160deg, #a3a7b3, #767b88); box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .32); }
+.chat-complete-icon svg { width: 15px; height: 15px; stroke-width: 2px; }
+.chat-complete-icon[data-kind="skill"] { background: linear-gradient(160deg, #b78bff, #7a54ee); }
+.chat-complete-icon[data-kind="mcp"] { background: linear-gradient(160deg, #56d6c4, #179e94); }
+.chat-complete-icon[data-kind="command"] { background: linear-gradient(160deg, #7d8798, #4b5464); }
+.chat-complete-icon[data-tone="folder"] { background: linear-gradient(160deg, #5cb2ff, #1b7cf2); }
+.chat-complete-icon[data-tone="code"] { background: linear-gradient(160deg, #8f8cf7, #5e5ce6); }
+.chat-complete-icon[data-tone="image"], .chat-complete-icon[data-tone="video"] { background: linear-gradient(160deg, #ff8fb1, #ee4f86); }
+.chat-complete-icon[data-tone="sheet"] { background: linear-gradient(160deg, #5fdc7f, #28a94b); }
+.chat-complete-icon[data-tone="slide"], .chat-complete-icon[data-tone="archive"] { background: linear-gradient(160deg, #ffbe6b, #f0882e); }
+.chat-complete-icon[data-tone="doc"] { background: linear-gradient(160deg, #6aa9ff, #3f6fe0); }
+.chat-complete-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+.chat-complete-name { flex-shrink: 0; max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); font-weight: 600; letter-spacing: -.005em; }
+.chat-complete-name i { margin-right: 1px; font-style: normal; font-weight: 500; opacity: .5; }
+.chat-complete-name mark { background: transparent; color: var(--primary); }
+.dark .chat-complete-name mark { color: #64b5ff; }
+.chat-complete-name small { margin-left: 7px; font-size: var(--fs-11); font-weight: 450; color: var(--glass-text-muted); }
+.chat-complete-detail { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--glass-text-muted); }
+.chat-complete[data-kind="file"] .chat-complete-detail { font-size: var(--fs-11); }
+.chat-complete-tag { flex-shrink: 0; max-width: 140px; padding: 2px 8px; border-radius: 999px; background: var(--glass-control-fill); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-10); font-weight: 500; color: var(--glass-text-muted); }
+.chat-complete-on { flex-shrink: 0; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--primary) 16%, transparent); font-size: var(--fs-11); font-weight: 600; color: var(--primary); }
+.dark .chat-complete-on { color: #74bcff; }
+.chat-complete-row[data-off] > :is(.chat-complete-icon, .chat-complete-text) { opacity: .6; }
+.chat-complete-into { display: grid; place-items: center; width: 26px; height: 26px; flex-shrink: 0; margin-right: -3px; border: none; border-radius: 8px; background: transparent; color: var(--glass-text-muted); }
+.chat-complete-into:hover { background: var(--glass-control-fill); color: var(--foreground); }
+.chat-complete-into svg, .chat-complete-go { width: 15px; height: 15px; }
+.chat-complete-go { flex-shrink: 0; margin-right: 3px; color: var(--glass-text-muted); }
+.chat-complete-empty { margin: 0; padding: 18px 12px 22px; text-align: center; color: var(--glass-text-muted); }
+.chat-complete-wait { display: flex; flex-direction: column; gap: 2px; }
+.chat-complete-wait > span { display: flex; align-items: center; gap: 11px; height: 42px; padding: 0 9px; }
+.chat-complete-wait i { width: 28px; height: 28px; border-radius: 8px; }
+.chat-complete-wait b { height: 10px; border-radius: 999px; }
+.chat-complete-wait :is(i, b) { background: var(--glass-control-fill); animation: chat-complete-wait 1.3s ease-in-out infinite alternate; }
+@keyframes chat-complete-wait { from { opacity: .55; } to { opacity: 1; } }
+.chat-complete-foot { display: flex; align-items: center; gap: 16px; flex-shrink: 0; height: 34px; padding: 0 16px; border-top: 1px solid color-mix(in srgb, var(--foreground) 9%, transparent); font-size: var(--fs-10); color: var(--glass-text-muted); }
+.chat-complete-foot span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.chat-complete-foot kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px; background: var(--glass-control-fill); font: inherit; font-size: var(--fs-10); font-weight: 600; color: var(--foreground); }
+.chat-complete-foot kbd + kbd { margin-left: -2px; }
+.chat-complete-foot kbd svg { width: 11px; height: 11px; }
+@media (prefers-reduced-motion: reduce) { .chat-complete, .chat-complete-wait :is(i, b), .chat-field-tint .chat-token { animation: none; } }
 
 /* 입력창의 계기: 오른쪽에 모델과 추론 강도와 컨텍스트 링, 위쪽 오른쪽에 구독 사용량. 누르면 위로 유리 카드가 뜬다. */
 .chat-input-tools { display: flex; align-items: center; gap: 2px; height: 36px; flex-shrink: 0; }
@@ -4376,7 +4493,16 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
   .chat-usage { gap: 10px; padding: 0 6px; }
   /* 좁으면 글 쓰는 자리를 한 줄로 넓게 두고, 붙이기·계기·보내기를 그 아래에 놓는다. */
   .chat-input:has(> .chat-input-tools) { flex-wrap: wrap; row-gap: 2px; border-radius: 24px; }
-  .chat-input:has(> .chat-input-tools) > .chat-textarea { order: -1; flex: 1 0 100%; padding: 8px 10px 4px; }
+  .chat-input:has(> .chat-input-tools) > .chat-field { order: -1; flex: 1 0 100%; }
+  .chat-input:has(> .chat-input-tools) :is(.chat-textarea, .chat-field-tint) { padding: 8px 10px 4px; }
+  /* `/`·`@` 팝오버도 좁으면 설명을 이름 아래로 내린다. */
+  .chat-complete-text { flex-direction: column; align-items: stretch; gap: 1px; }
+  .chat-complete-name { max-width: 100%; }
+  .chat-complete-detail { flex: none; font-size: var(--fs-11); }
+  .chat-complete-row { min-height: 48px; }
+  .chat-complete-head { padding-left: 14px; }
+  .chat-complete-tabs button { padding: 0 8px; }
+  .chat-complete-tabs span { display: none; }
   .chat-input > .chat-input-tools { flex: 1; min-width: 0; justify-content: flex-end; }
 }
 /* 손가락으로 누르는 화면: 누르는 자리를 키우고, 글 쓰는 칸은 16px 이상으로 둔다(작으면 iOS가 화면을 확대한다). */
@@ -4398,8 +4524,11 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
   :is(.chat-model, .chat-effort)[data-slot="select-trigger"], .chat-ring { height: 36px; }
   .chat-ring { width: 36px; }
   .chat-usage { height: 32px; }
-  .chat-textarea { min-height: 40px; line-height: 22px; }
-  .chat-textarea, .chat-title-input, .chat-pick-search input { font-size: max(16px, var(--fs-14)); }
+  .chat-textarea, .chat-field-tint { min-height: 40px; line-height: 22px; }
+  .chat-textarea, .chat-field-tint, .chat-title-input, .chat-pick-search input { font-size: max(16px, var(--fs-14)); }
+  .chat-complete-row { min-height: 52px; }
+  .chat-complete-tabs button { height: 32px; }
+  .chat-complete-into { width: 38px; height: 38px; }
   .chat-pick-search { height: 40px; }
   .chat-pick-row, .chat-pick-main { min-height: 42px; }
   .chat-pick-mark { width: 30px; height: 30px; }
@@ -4758,3 +4887,201 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
   .folder-picker-target { flex: 1 0 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .botset-running > i { animation: none; } }
+
+/* ── 독바의 폴더를 펼친 창(/dock-stack) ─────────────────────── */
+/* 창은 투명하고, 그림자가 들어갈 16px를 둘레에 비워 둔다(desktop/src/main/dock-panel.ts의 MARGIN·stackSize와 같은 셈). */
+.dock-stack { position: fixed; inset: 16px; outline: none; display: flex; flex-direction: column; overflow: hidden; border-radius: 18px; border: 1px solid rgba(0, 0, 0, .1); color: var(--foreground);
+  background: linear-gradient(to bottom, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0) 30%), rgba(246, 246, 248, .95); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 4px 14px rgba(0, 0, 0, .26);
+  animation: stack-in .26s cubic-bezier(.2, 1.15, .3, 1); }
+.dark .dock-stack { border-color: rgba(255, 255, 255, .15); background: linear-gradient(to bottom, rgba(255, 255, 255, .07), transparent 30%), rgba(32, 32, 37, .95); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), 0 4px 16px rgba(0, 0, 0, .55); }
+@keyframes stack-in { from { opacity: 0; transform: scale(.72); } }
+.stack-head { display: flex; align-items: center; gap: 4px; flex: none; height: 46px; padding: 4px 8px 0 14px; }
+.stack-head:has(> .stack-tool:first-child) { padding-left: 6px; }
+.stack-head h1 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.stack-title { flex: 1; min-width: 0; height: 28px; margin-left: -8px; padding: 0 8px; border: 0; border-radius: 7px; background: none; font-size: 13px; font-weight: 600; color: inherit; text-overflow: ellipsis; }
+.stack-title:hover { background: var(--glass-control-fill); }
+.stack-title:focus { outline: none; background: var(--background); box-shadow: inset 0 0 0 1.5px var(--primary); }
+.stack-tool { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; color: var(--glass-text-muted); }
+.stack-tool:hover { background: var(--glass-control-hover); color: var(--foreground); }
+.stack-tool svg { width: 16px; height: 16px; }
+.stack-items { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 14px; scrollbar-width: thin; scrollbar-color: rgba(127, 127, 127, .4) transparent; }
+.stack-items[data-layout="grid"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); grid-auto-rows: 100px; align-content: start; }
+.stack-item { display: flex; align-items: center; min-width: 0; border-radius: 11px; transition: background-color .12s ease-out; }
+.stack-item:hover { background: color-mix(in srgb, var(--foreground) 8%, transparent); }
+.stack-item:active { background: color-mix(in srgb, var(--foreground) 14%, transparent); }
+.stack-item:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.stack-icon { display: grid; place-items: center; flex: none; color: var(--primary); }
+.stack-icon img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .24)); }
+.stack-icon svg { width: 72%; height: 72%; stroke-width: 1.25px; }
+.stack-items[data-layout="grid"] .stack-item { flex-direction: column; gap: 5px; padding: 9px 5px 5px; }
+.stack-items[data-layout="grid"] .stack-icon { width: 48px; height: 48px; }
+.stack-items[data-layout="grid"] .stack-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; width: 100%; font-size: 11.5px; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.stack-items[data-layout="list"] { display: flex; flex-direction: column; padding: 0 8px 12px; }
+.stack-items[data-layout="list"] .stack-item { flex: none; gap: 10px; height: 36px; padding: 0 10px; text-align: left; }
+.stack-items[data-layout="list"] .stack-icon { width: 24px; height: 24px; }
+.stack-items[data-layout="list"] .stack-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.stack-more { grid-column: 1 / -1; align-self: center; padding: 8px 12px; border-radius: 8px; font-size: 11.5px; color: var(--link); }
+.stack-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 0 18px 18px; text-align: center; font-size: 12px; line-height: 1.5; color: var(--glass-text-muted); }
+.stack-empty svg { width: 30px; height: 30px; opacity: .7; }
+
+/* ── 「독바 설정」 창(/dock-settings) ───────────────────────── */
+html[data-dock-settings] body { background: linear-gradient(150deg, color-mix(in srgb, var(--wp-sky-1) 40%, var(--sidebar)), var(--sidebar) 60%); }
+.dockset { position: fixed; inset: 0; display: flex; color: var(--foreground); font-size: var(--fs-13); }
+.dockset-drag { position: absolute; inset: 0 0 auto; height: 44px; -webkit-app-region: drag; app-region: drag; }
+.dockset-side { position: relative; flex: none; display: flex; flex-direction: column; gap: 4px; width: 212px; padding: 18px 12px 14px; background: color-mix(in srgb, var(--foreground) 3%, transparent); border-right: 1px solid var(--glass-control-border); }
+.dockset-side h1 { padding: 0 10px 14px; font-size: 15px; font-weight: 700; letter-spacing: -.02em; pointer-events: none; }
+.dockset-side nav { display: flex; flex-direction: column; gap: 2px; }
+.dockset-side nav button { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 9px; border-radius: 9px; text-align: left; transition: background-color .14s ease-out; }
+.dockset-side nav button:hover { background: var(--glass-control-fill); }
+.dockset-side nav button[aria-current] { background: color-mix(in srgb, var(--foreground) 11%, transparent); font-weight: 600; }
+.dockset-side nav span { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; color: #fff; background: linear-gradient(to bottom, color-mix(in srgb, var(--tile) 82%, #fff), var(--tile)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25), 0 1px 2px rgba(0, 0, 0, .24); }
+.dockset-side nav span svg { width: 14px; height: 14px; stroke-width: 2px; }
+.dockset-side [data-section="place"] { --tile: #0a7cff; }
+.dockset-side [data-section="show"] { --tile: #30b15a; }
+.dockset-side [data-section="look"] { --tile: #af52de; }
+.dockset-side [data-section="items"] { --tile: #ff9500; }
+.dockset-side [data-section="apps"] { --tile: #7d7d85; }
+.dockset-mode { display: flex; align-items: center; gap: 10px; margin-top: auto; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--glass-control-border); background: color-mix(in srgb, var(--background) 55%, transparent); }
+.dockset-mode label:first-child { flex: 1; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.dockset-mode small { display: block; margin-top: 1px; font-size: 11px; font-weight: 400; color: var(--glass-text-muted); }
+.dockset-reset { display: flex; align-items: center; justify-content: center; gap: 6px; height: 30px; margin-top: 4px; border-radius: 8px; font-size: 12px; color: var(--glass-text-muted); transition: background-color .14s ease-out, color .14s ease-out; }
+.dockset-reset:hover { background: var(--glass-control-fill); color: var(--foreground); }
+.dockset-reset svg { width: 13px; height: 13px; }
+.dockset-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dockset-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; padding: 4px 26px 26px; scrollbar-width: thin; scrollbar-color: rgba(127, 127, 127, .4) transparent; animation: dockset-in .22s ease-out; }
+@keyframes dockset-in { from { opacity: 0; transform: translateY(5px); } }
+.dockset-scroll > * { flex: none; }
+.dockset-main h2 { flex: none; padding: 14px 26px 10px; font-size: 17px; font-weight: 700; letter-spacing: -.02em; line-height: 26px; pointer-events: none; }
+.dockset-hint { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent); background: color-mix(in srgb, var(--primary) 12%, transparent); font-size: 12.5px; line-height: 1.5; }
+.dockset-hint svg { width: 18px; height: 18px; color: var(--primary); }
+.dockset-hint p { flex: 1; text-wrap: pretty; }
+.dockset-card { border-radius: 12px; border: 1px solid var(--border); background: color-mix(in srgb, var(--background) 76%, transparent); }
+.dockset-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 46px; padding: 8px 14px 8px 16px; }
+.dockset-row + .dockset-row { border-top: 1px solid var(--border); }
+.dockset-row > div:first-child { min-width: 0; }
+.dockset-row small { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.45; color: var(--muted-foreground); text-wrap: pretty; }
+.dockset-row > :not(:first-child) { flex: none; }
+.dockset-row [data-slot="select-trigger"] { max-width: 260px; }
+.dockset-note { padding: 0 4px; font-size: 12px; line-height: 1.55; color: var(--glass-text-muted); text-wrap: pretty; }
+.dockset-slider { display: flex; align-items: center; gap: 12px; width: min(270px, 52%); }
+.dockset-slider output { flex: none; width: 46px; text-align: right; font-size: 12px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.dockset-slider input { flex: 1; min-width: 0; height: 22px; margin: 0; appearance: none; background: none; cursor: pointer; }
+.dockset-slider input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--primary) var(--at), color-mix(in srgb, var(--foreground) 18%, transparent) var(--at)); }
+.dockset-slider input::-webkit-slider-thumb { appearance: none; width: 20px; height: 20px; margin-top: -8px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .16), 0 2px 5px rgba(0, 0, 0, .28); transition: transform .12s ease-out; }
+.dockset-slider input:active::-webkit-slider-thumb { transform: scale(1.1); }
+.dockset-slider input:focus-visible { outline: none; }
+.dockset-slider input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--ring) 40%, transparent), 0 2px 5px rgba(0, 0, 0, .28); }
+/* 작은 모니터 그림 */
+.dockset-stage { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 20px 20px 14px; border-radius: 14px; border: 1px solid var(--border); background: color-mix(in srgb, var(--background) 40%, transparent); }
+.dockset-stage > .dockset-screen { width: min(100%, 440px); }
+.dockset-stage p { font-size: 12px; color: var(--glass-text-muted); }
+.dockset-stage b { font-weight: 600; color: var(--foreground); }
+.dockset-screen { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; box-shadow: 0 0 0 5px #17171a, 0 0 0 6px rgba(255, 255, 255, .13), 0 14px 30px -8px rgba(0, 0, 0, .5); }
+.dockset-screen > img, .dockset-preview > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.dark :is(.dockset-screen, .dockset-preview) > img[data-layer="light"], html:not(.dark) :is(.dockset-screen, .dockset-preview) > img[data-layer="dark"] { display: none; }
+.dockset-taskbar { position: absolute; inset: auto 0 0; height: 5.5%; display: flex; align-items: center; justify-content: center; gap: 3px; background: rgba(240, 240, 245, .74); }
+.dark .dockset-taskbar { background: rgba(20, 22, 30, .78); }
+.dockset-taskbar i { width: 5px; height: 5px; border-radius: 1.5px; background: color-mix(in srgb, var(--foreground) 38%, transparent); }
+/* 작업 표시줄 위의 작업 영역. 독바는 이 안에서 자리를 잡는다. */
+.dockset-mini { --inset: calc(var(--mini-gap) + 3px); position: absolute; inset: 0 0 5.5%; display: flex; padding: var(--inset); align-items: flex-end; justify-content: center; pointer-events: none; overflow: hidden; }
+.dockset-mini[data-align="start"] { justify-content: flex-start; }
+.dockset-mini[data-align="end"] { justify-content: flex-end; }
+.dockset-mini[data-side="top"] { align-items: flex-start; }
+.dockset-mini:is([data-side="left"], [data-side="right"]) { flex-direction: column; align-items: flex-start; }
+.dockset-mini[data-side="right"] { align-items: flex-end; }
+.dockset-mini > span { display: flex; flex-direction: inherit; gap: calc(var(--mini) * .25); padding: calc(var(--mini) * .2) calc(var(--mini) * .3); border-width: 1px; border-style: solid; border-radius: calc(var(--mini) * .42); animation: dockset-mini .28s cubic-bezier(.2, 1.15, .3, 1); }
+.dockset-mini:is([data-side="left"], [data-side="right"]) > span { padding: calc(var(--mini) * .3) calc(var(--mini) * .2); }
+.dockset-mini img { width: var(--mini); height: var(--mini); }
+@keyframes dockset-mini { from { opacity: .3; } }
+.dockset-mini[data-hide] > span { animation: dockset-hide 4.6s cubic-bezier(.3, .8, .3, 1) infinite; }
+.dockset-mini[data-side="bottom"] { --away: 0 180%; } .dockset-mini[data-side="top"] { --away: 0 -180%; } .dockset-mini[data-side="left"] { --away: -180% 0; } .dockset-mini[data-side="right"] { --away: 180% 0; }
+@keyframes dockset-hide { 0%, 24% { translate: var(--away); } 34%, 72% { translate: 0 0; } 84%, 100% { translate: var(--away); } }
+.dockset-pointer { position: absolute; width: 15px; height: 15px; color: #fff; fill: #16161a; stroke-width: 1.6px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5)); left: 52%; top: 44%; animation: dockset-pointer 4.6s cubic-bezier(.45, 0, .3, 1) infinite; }
+.dockset-pointer[data-side="bottom"] { --to: 0 calc(48cqh); } .dockset-pointer[data-side="top"] { --to: 0 calc(-42cqh); } .dockset-pointer[data-side="left"] { --to: -50cqw 0; } .dockset-pointer[data-side="right"] { --to: 43cqw 0; }
+.dockset-screen { container-type: size; }
+@keyframes dockset-pointer { 0%, 6% { translate: 0 0; } 22%, 66% { translate: var(--to); } 84%, 100% { translate: 0 0; } }
+/* 자리를 고르는 열두 칸 */
+.dockset-spots { position: absolute; inset: 0 0 5.5%; }
+.dockset-spots button { position: absolute; border-radius: 7px; transition: background-color .14s ease-out, box-shadow .14s ease-out; }
+.dockset-spots button:hover { background: rgba(255, 255, 255, .22); box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .75); }
+.dockset-spots button:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+.dockset-spots :is([data-side="bottom"], [data-side="top"]) { width: 29%; height: 17%; }
+.dockset-spots [data-side="bottom"] { bottom: 2%; } .dockset-spots [data-side="top"] { top: 2%; }
+.dockset-spots :is([data-side="bottom"], [data-side="top"])[data-align="start"] { left: 5.5%; }
+.dockset-spots :is([data-side="bottom"], [data-side="top"])[data-align="center"] { left: 35.5%; }
+.dockset-spots :is([data-side="bottom"], [data-side="top"])[data-align="end"] { right: 5.5%; }
+.dockset-spots :is([data-side="left"], [data-side="right"]) { width: 10%; height: 19%; }
+.dockset-spots [data-side="left"] { left: 1%; } .dockset-spots [data-side="right"] { right: 1%; }
+.dockset-spots :is([data-side="left"], [data-side="right"])[data-align="start"] { top: 21%; }
+.dockset-spots :is([data-side="left"], [data-side="right"])[data-align="center"] { top: 40.5%; }
+.dockset-spots :is([data-side="left"], [data-side="right"])[data-align="end"] { bottom: 21%; }
+/* 보이기 */
+.dockset-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.dockset-choice { display: flex; flex-direction: column; align-items: flex-start; padding: 18px 18px 15px; border-radius: 14px; border: 1px solid var(--border); background: color-mix(in srgb, var(--background) 60%, transparent); text-align: left; transition: border-color .15s ease-out, background-color .15s ease-out; }
+.dockset-choice:hover { border-color: color-mix(in srgb, var(--foreground) 28%, transparent); }
+.dockset-choice[aria-checked="true"] { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, color-mix(in srgb, var(--background) 60%, transparent)); box-shadow: inset 0 0 0 1px var(--primary); }
+.dockset-choice > .dockset-screen { width: 100%; margin-bottom: 18px; border-radius: 9px; }
+.dockset-choice .dockset-mini { --mini: 11px !important; }
+.dockset-choice strong { font-size: 13.5px; font-weight: 600; }
+.dockset-choice > span { margin-top: 3px; font-size: 12px; line-height: 1.5; color: var(--muted-foreground); text-wrap: pretty; }
+/* 모양: 실제 크기로 미리 보기 */
+.dockset-preview { position: relative; display: flex; align-items: flex-end; justify-content: center; height: 196px; padding-bottom: 20px; overflow: hidden; border-radius: 14px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+.dockset-bar { position: relative; display: flex; align-items: flex-end; gap: 12px; padding: 7px 12px; border-width: 1px; border-style: solid; border-radius: 18px; transition: height .18s ease-out; }
+.dockset-bar > span { position: relative; flex: none; display: block; transition: width .18s ease-out; }
+.dockset-bar img { display: block; width: 100%; aspect-ratio: 1; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .35)); }
+.dockset-bar i { position: absolute; top: calc(100% + 2px); left: 50%; width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .6; transform: translateX(-50%); }
+.dockset-bar i[data-active] { width: 14px; border-radius: 2px; background: var(--primary); opacity: 1; }
+.dockset-bar em { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 8px; font-size: 12px; font-style: normal; font-weight: 500; white-space: nowrap; background: var(--dock-tip-fill); border: 1px solid var(--dock-tip-border); box-shadow: 0 4px 12px rgba(0, 0, 0, .26); }
+/* 바로 가기와 폴더 */
+.dockset-items { display: flex; flex-direction: column; gap: 14px; }
+.dockset-drop { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 22px 18px 18px; border-radius: 14px; border: 1.5px dashed color-mix(in srgb, var(--foreground) 26%, transparent); background: color-mix(in srgb, var(--background) 46%, transparent); text-align: center; transition: border-color .15s ease-out, background-color .15s ease-out; }
+.dockset-drop[data-over] { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 14%, transparent); }
+.dockset-drop > svg { width: 24px; height: 24px; color: var(--primary); }
+.dockset-drop p { font-size: 12px; line-height: 1.55; color: var(--muted-foreground); }
+.dockset-drop strong { display: block; font-size: 13.5px; font-weight: 600; color: var(--foreground); }
+.dockset-drop > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+.dockset-pins { overflow: hidden; }
+.dockset-pins li + li { border-top: 1px solid var(--border); }
+.dockset-pins li[data-over] { background: color-mix(in srgb, var(--primary) 15%, transparent); }
+.dockset-pin { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 7px 10px 7px 14px; }
+.dockset-icon { flex: none; width: 32px; height: 32px; object-fit: contain; }
+.dockset-icon.dock-folder { gap: 2px; padding: 4px; border-radius: 8px; }
+.dockset-pins .dock-folder { background: color-mix(in srgb, var(--foreground) 12%, transparent); box-shadow: none; }
+.dockset-name { flex: 1; min-width: 0; height: 28px; margin-left: -8px; padding: 0 8px; border: 0; border-radius: 7px; background: none; font-size: 13px; font-weight: 500; color: inherit; text-overflow: ellipsis; }
+.dockset-name:hover { background: var(--glass-control-fill); }
+.dockset-name:focus { outline: none; background: var(--background); box-shadow: inset 0 0 0 1.5px var(--primary); }
+.dockset-pin small { flex: none; font-size: 11.5px; color: var(--muted-foreground); }
+.dockset-tool { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 7px; color: var(--muted-foreground); }
+.dockset-tool:hover { background: color-mix(in srgb, var(--destructive) 16%, transparent); color: var(--destructive); }
+.dockset-tool svg { width: 15px; height: 15px; }
+.dockset-inside { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 14px 12px 58px; }
+.dockset-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 0 6px; border-radius: 8px; background: var(--glass-control-fill); font-size: 12px; }
+.dockset-chip .dockset-icon { width: 18px; height: 18px; }
+.dockset-chip button { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; color: var(--muted-foreground); }
+.dockset-chip button:hover { background: var(--glass-control-hover); color: var(--foreground); }
+.dockset-chip button svg { width: 12px; height: 12px; }
+.dockset-put[data-slot="select-trigger"] { height: 28px; padding: 0 8px; border-style: dashed; font-size: 12px; }
+/* 앱 */
+.dockset-apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; }
+.dockset-apps button { position: relative; display: flex; flex-direction: column; align-items: center; padding: 14px 8px 11px; border-radius: 13px; border: 1px solid var(--border); background: color-mix(in srgb, var(--background) 60%, transparent); transition: border-color .15s ease-out, background-color .15s ease-out; }
+.dockset-apps button:hover { border-color: color-mix(in srgb, var(--foreground) 28%, transparent); }
+.dockset-apps img { width: 48px; height: 48px; margin-bottom: 8px; transition: filter .18s ease-out, opacity .18s ease-out; }
+.dockset-apps strong { font-size: 12.5px; font-weight: 600; }
+.dockset-apps small { margin-top: 2px; font-size: 11px; color: var(--muted-foreground); }
+.dockset-check { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: #fff; background: var(--primary); box-shadow: inset 0 0 0 1.5px var(--primary); transition: background-color .15s ease-out, box-shadow .15s ease-out; }
+.dockset-check svg { width: 11px; height: 11px; stroke-width: 3px; }
+.dockset-apps [aria-checked="false"] .dockset-check { background: none; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--foreground) 30%, transparent); }
+.dockset-apps [aria-checked="false"] .dockset-check svg { display: none; }
+.dockset-apps [aria-checked="false"] img { filter: grayscale(1); opacity: .42; }
+.dockset-apps [aria-checked="false"] strong { color: var(--muted-foreground); }
+.dockset-more { display: flex; justify-content: flex-end; }
+/* 창 뒤의 실제 배경이 비치는 창(Windows 11) */
+@media not (prefers-reduced-transparency: reduce) {
+  html[data-dock-settings][data-native-glass] body { background: transparent; }
+  html[data-dock-settings][data-native-glass] .dockset { background: var(--native-glass-fill); }
+  html[data-dock-settings][data-native-glass] .dockset-main { background: color-mix(in srgb, var(--background) 58%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock-stack, .dockset-scroll, .dock-gap, .dockset-mini > span, .dockset-mini[data-hide] > span, .dockset-pointer { animation: none; }
+  html[data-dock-window] .dock, html[data-dock-window] .dock[data-tucked] { transition: none; }
+}

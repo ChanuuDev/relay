@@ -39,7 +39,7 @@ export class PcsController {
   @Post(":deviceId/files/paste") paste(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.relay(auth, id, "POST", "/api/v1/files/paste", request, response); }
   @Post(":deviceId/files/delete") remove(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.relay(auth, id, "POST", "/api/v1/files/delete", request, response); }
 
-  @Get([":deviceId/chats", ":deviceId/chats/:a", ":deviceId/chats/:a/:b", ":deviceId/bots/native", ":deviceId/bots/native/:a"])
+  @Get([":deviceId/chats", ":deviceId/chats/:a", ":deviceId/chats/:a/:b", ":deviceId/bots/native", ":deviceId/bots/native/:a", ":deviceId/bots/native/:a/:b"])
   readChat(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.chat(auth, id, "GET", request, response); }
   @Post([":deviceId/chats", ":deviceId/chats/:a", ":deviceId/chats/:a/:b"])
   writeChat(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.chat(auth, id, "POST", request, response); }

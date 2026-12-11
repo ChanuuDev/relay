@@ -101,7 +101,7 @@ export class ChatService {
     if (!this.store.pending(thread.id) || this.sending.has(thread.id) || this.stopping.has(thread.id)) throw busy();
     const result = await this.registry.chatSay(thread.adapterId, {
       threadId: thread.id, targetName: thread.targetName, externalRef: withoutDispatch(thread.externalRef),
-      text: composeChatMessage({ text: input.text, attachments: input.attachments }), attachments: input.attachments,
+      text: composeChatMessage({ text: input.text, attachments: input.attachments }), said: input.text, attachments: input.attachments,
     });
     if (!result.ok) throw new RelayError("CONFLICT", result.error ?? busy().message, 2, 409);
     const message = { role: "user" as const, state: "done" as const, text: input.text, attachments: input.attachments };
@@ -308,14 +308,15 @@ export class ChatService {
         const before = this.store.messages(threadId).filter((message) => message.seq < user.seq);
         // 전달(블루프린트)로 시작한 채팅의 첫 말에는 회신하는 길이 이미 적혀 있다. 채팅의 첫 안내를 덧붙이지 않는다.
         const first = !before.some((message) => message.role === "user") && !ref?.deliveryId;
-        const text = composeChatMessage({ text: said.map((message) => message.text).filter((item) => item.trim()).join("\n\n"), attachments }, { first });
+        const spoken = said.map((message) => message.text).filter((item) => item.trim()).join("\n\n");
+        const text = composeChatMessage({ text: spoken, attachments }, { first });
         const history = before
           .filter((message) => message.state === "done" && (message.text.trim() || message.attachments.length))
           .map((message) => ({ role: message.role, text: message.role === "user" ? composeChatMessage({ text: message.text, attachments: message.attachments }) : message.text }));
         // 보내는 중임을 저장해 둔다. 이 표시가 남은 채 서버가 꺼졌다면 닿았는지 알 수 없는 말이다.
         this.store.updateThread(threadId, { externalRef: { ...(ref ?? {}), dispatching: user.id } });
         const receipt = await this.registry.chatSend(thread.adapterId, {
-          threadId, messageId: user.id, target: { targetId: thread.targetId, label: thread.targetName }, title: thread.title, text, externalRef: ref, history,
+          threadId, messageId: user.id, target: { targetId: thread.targetId, label: thread.targetName }, title: thread.title, text, said: spoken, externalRef: ref, history,
           spill: (long) => this.spill(threadId, user.id, long), attachments, ...(thread.model ? { model: thread.model } : {}), ...(thread.effort ? { effort: thread.effort } : {}),
         });
         const nextRef = receipt.externalRef === undefined ? ref : receipt.externalRef;
