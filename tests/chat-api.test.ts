@@ -99,6 +99,20 @@ describe("채팅 API", () => {
     expect(sentState.thread.externalRef).toEqual({ chatId: "c1", turn: 1 });
   });
 
+  test("새 채팅은 다른 봇 어댑터가 느려도 기다리지 않는다", async () => {
+    // 다른 앱(Orca)을 찾느라 멈춘 어댑터가 있어도, 고른 봇의 어댑터에만 묻고 시작한다.
+    const stuck: BotAdapter = { id: "stuck", label: "느린 봇", health: () => new Promise(() => {}), discover: async () => [], deliver: async () => ({ state: "sent" }), chatSend: async () => ({ state: "working" }) };
+    const registry = new BotRegistry([stuck, bot.adapter]);
+    void registry.list();
+    const slow = new ChatService(new ChatStore(f.db), registry, uploads(), () => clock);
+    const created = await slow.start({ target: { adapterId: "fake", targetId: "fake:1" }, text: "들리나요", attachments: [] });
+    await slow.settled();
+    expect(created.thread).toMatchObject({ adapterId: "fake", state: "working" });
+    expect(bot.sent).toHaveLength(1);
+    await expect(slow.start({ target: { adapterId: "fake", targetId: "fake:없음" }, text: "들리나요", attachments: [] })).rejects.toThrow("채팅할 봇을 찾을 수 없습니다");
+    await expect(slow.start({ target: { adapterId: "없음", targetId: "fake:1" }, text: "들리나요", attachments: [] })).rejects.toThrow("채팅할 봇을 찾을 수 없습니다");
+  });
+
   test("화면이 물을 때 답을 확인한다: 진행 과정 → 끝난 답, 바뀌지 않았으면 304", async () => {
     const created = await start();
     const id = created.thread.id;

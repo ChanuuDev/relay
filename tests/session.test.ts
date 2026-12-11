@@ -346,6 +346,18 @@ describe("Session Service", () => {
     expect(packet.session.providerSessionId).toBe("mid");
   });
 
+  test("the working tree is read before the writer lock is taken, never under it", () => {
+    const held: boolean[] = [];
+    const service = new SessionService(f.repo, 0, () => { held.push(f.repo.db.inTransaction); return null; });
+    const input = { provider: "openai", agent: "codex", summary: "첫 기록", cwd: root };
+    service.record({ ...input, sessionId: "clue-parent" });
+    service.record({ ...input, sessionId: "clue-hooked" });
+    service.update("clue-hooked", "다음 기록");
+    service.record({ ...input, sessionId: "clue-hooked", summary: "이어받음" }, "clue-parent"); // 있던 기록을 잇는다
+    service.record({ ...input, sessionId: "clue-child" }, "clue-parent");
+    expect(held).toEqual([false, false, false, false, false]);
+  });
+
   test("a record carries the working tree clue the reader gives and keeps the last one when it cannot read", () => {
     let clue: GitClue | null = { branch: "main", commit: "abc1234", dirty: 2, at: "2026-10-16T00:00:00.000Z" };
     const service = new SessionService(f.repo, 0, cwd => { expect(cwd.replaceAll("\\", "/")).toBe(root.replaceAll("\\", "/")); return clue; });

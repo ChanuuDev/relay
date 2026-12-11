@@ -50,6 +50,8 @@ export function useSessionActions({ storeDirectory, copy }: { storeDirectory?: s
   const leavingRef = useRef(false);
   // 메뉴가 닫힐 때 초점을 돌려줄 행. 삭제 확인처럼 다른 곳이 초점을 가져가면 false.
   const focusAfter = useRef<string | false>(false);
+  // 지우는 세션의 자리를 이어받을 이웃 행. 확인 창이 닫히는 것과 행이 사라지는 것 가운데 어느 쪽이 먼저든 초점이 여기로 온다.
+  const heir = useRef<string | null>(null);
   const [confirm, setConfirm] = useState<Session | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -112,7 +114,7 @@ export function useSessionActions({ storeDirectory, copy }: { storeDirectory?: s
       { kind: "separator", id: "sep-copy" },
       { kind: "item", id: "copy", label: "세션 컨텍스트 복사", onSelect: () => copy(sessionContext(session, { shell: useUI.getState().shell, storeDirectory })) },
       { kind: "separator", id: "sep-delete" },
-      { kind: "item", id: "delete", label: "삭제…", danger: true, onSelect: () => { focusAfter.current = false; setConfirm(session); setConfirmOpen(true); } },
+      { kind: "item", id: "delete", label: "삭제…", danger: true, onSelect: () => { focusAfter.current = false; heir.current = null; setConfirm(session); setConfirmOpen(true); } },
     ];
   }
 
@@ -120,10 +122,13 @@ export function useSessionActions({ storeDirectory, copy }: { storeDirectory?: s
     if (!confirm) return;
     const session = confirm;
     const neighbor = neighborOf(session.id);
-    // 지운 행이 사라지며 초점을 잃었을 때만 이웃 행으로 옮긴다(다시 그린 뒤에 본다).
-    void run(session, { action: "delete", force: linked > 0 }, `‘${nameOf(session)}’ 세션 기록을 삭제했습니다.`, () => requestAnimationFrame(() => {
-      if (lost(true)) focusRow(neighbor);
-    }));
+    heir.current = neighbor;
+    // 지운 행이 사라지며 초점을 잃었을 때만 이웃 행으로 옮긴다. 다시 그리는 때가 늦을 수 있어, 행이 사라질 때까지 잠깐 기다려 본다.
+    const settle = (frames: number) => requestAnimationFrame(() => {
+      if (rowOf(session.id) && frames > 0) settle(frames - 1);
+      else if (lost(true)) focusRow(neighbor);
+    });
+    void run(session, { action: "delete", force: linked > 0 }, `‘${nameOf(session)}’ 세션 기록을 삭제했습니다.`, () => { settle(60); });
   }
 
   const items = menu ? entries(menu.session) : [];
@@ -136,7 +141,7 @@ export function useSessionActions({ storeDirectory, copy }: { storeDirectory?: s
         <p>요약과 기록 이력을 지우며 되돌릴 수 없습니다. Agent의 원본 대화는 남습니다.</p>
         {linked > 0 && <p>이어받은 세션 {linked.toLocaleString()}건은 남고 이 세션과의 연결만 끊어집니다.</p>}
       </>}
-      onConfirm={remove} onClose={() => setConfirmOpen(false)} onCloseFocus={() => { if (confirm) focusRow(confirm.id); }} />
+      onConfirm={remove} onClose={() => setConfirmOpen(false)} onCloseFocus={() => { if (confirm) focusRow(rowOf(confirm.id) ? confirm.id : heir.current); }} />
     {notice && <div key={notice.id} id="session-action-status" className="sessions-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}>
       {notice.tone === "error" && <TriangleAlert aria-hidden="true" />}
       <span>{notice.text}</span>

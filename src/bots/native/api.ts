@@ -1,0 +1,149 @@
+import {
+  MAX_NATIVE_BOT_MEMORY, nativeBotMemoryName, parseNativeBotInput, parseNativeBotText,
+  type NativeBot, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotResponse, type NativeBotTextResponse, type NativeBotView,
+} from "@relay/core";
+import { RelayError } from "../../errors";
+import { CLAUDE_TESTED_VERSION } from "./claude.engine";
+import { botHome, ensureHome, listMemory, readMemory, readSoul, removeHome, removeMemory, removeRuns, writeMemory, writeSoul } from "./home";
+import type { NativeBots } from "./index";
+
+export const NATIVE_BOTS_PATH = "/api/v1/bots/native";
+
+/** 내장 봇 API의 경로. 봇은 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
+export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/(bot_[a-f0-9]{12})(?:\/(delete|soul|memory|memory\/delete))?)?$/;
+
+export type NativeBotApiResult = { status: number; body: unknown };
+
+/** 봇이 바뀌면(만들기·고치기·지우기) 불린다. 서버는 이때 채팅의 봇 목록을 새로 읽는다. */
+export type NativeBotApiContext = NativeBots & { changed?: () => void | Promise<unknown> };
+
+const none = (query: Record<string, string>, where: string) => {
+  if (Object.keys(query).length) throw new RelayError("INVALID_ARGUMENT", `${where}는 query를 받지 않습니다.`);
+};
+
+const record = (value: unknown): Record<string, unknown> => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new RelayError("INVALID_ARGUMENT", "요청 본문이 객체여야 합니다.");
+  return value as Record<string, unknown>;
+};
+
+/** 화면과 CLI가 받는 봇 하나: 집 폴더의 자리와 지금 도는 실행 수를 붙인다. */
+export function nativeBotView(context: Pick<NativeBots, "botsDirectory">, bot: NativeBot, running = 0): NativeBotView {
+  return { ...bot, home: botHome(context.botsDirectory, bot.id), running };
+}
+
+export async function nativeBotList(context: NativeBots): Promise<NativeBotListResponse> {
+  const counts = context.store.liveCounts();
+  const health = await context.adapter.health();
+  const latest = context.store.latestWithRate();
+  return {
+    schemaVersion: 1,
+    items: context.store.bots().map((bot) => nativeBotView(context, bot, counts.get(bot.id) ?? 0)),
+    cli: { ok: health.ok, ...(health.version ? { version: health.version } : {}), ...(health.reason ? { reason: health.reason } : {}), testedVersion: CLAUDE_TESTED_VERSION },
+    rate: latest?.rate ?? null,
+    apiKeySource: latest?.apiKeySource ?? null,
+  };
+}
+
+/** 봇을 만들고 집 폴더(지침·SOUL.md·기억 폴더)를 갖춘다. */
+export function createNativeBot(context: NativeBots, input: NativeBotInput): NativeBot {
+  const bot = context.store.create(input);
+  try { ensureHome(context.botsDirectory, bot); } catch { /* 첫 차례 전에 다시 만든다 */ }
+  return bot;
+}
+
+/** 봇을 고친다. 껐으면 도는 차례를 멈춘다. 지침 파일은 다음 차례 전에 새 설정대로 다시 쓰인다. */
+export function updateNativeBot(context: NativeBots, id: string, patch: Partial<NativeBotInput>): NativeBot {
+  const bot = context.store.update(id, patch);
+  if (!bot) throw new RelayError("NOT_FOUND", `봇을 찾을 수 없습니다: ${id}`, 3, 404);
+  if (!bot.enabled) context.runner.stopBot(bot.id);
+  try { ensureHome(context.botsDirectory, bot); } catch { /* 다음 차례 전에 다시 쓴다 */ }
+  return bot;
+}
+
+/**
+ * 봇을 지운다. 도는 차례를 멈추고, 봇과 실행 기록, 일지를 지운다.
+ * 집 폴더의 성격(SOUL.md)과 기억은 purge를 줄 때만 지운다.
+ */
+export function removeNativeBot(context: NativeBots, id: string, purge: boolean): { removed: boolean; home: string; purged: boolean } {
+  const bot = context.store.bot(id);
+  if (!bot) throw new RelayError("NOT_FOUND", `봇을 찾을 수 없습니다: ${id}`, 3, 404);
+  context.runner.stopBot(bot.id);
+  const removed = context.store.remove(bot.id);
+  if (purge) removeHome(context.botsDirectory, bot.id); else removeRuns(context.botsDirectory, bot.id);
+  return { removed, home: botHome(context.botsDirectory, bot.id), purged: purge };
+}
+
+/** 로컬 Relay 웹 서버의 내장 봇 API 처리기. 요청 검사(출처·본문 크기)는 부르는 쪽이 한다. */
+export async function serveNativeBots(
+  context: NativeBotApiContext, method: string, pathname: string, query: Record<string, string>, body: unknown,
+): Promise<NativeBotApiResult | undefined> {
+  const match = NATIVE_BOT_API.exec(pathname);
+  if (!match) return undefined;
+  const [, id, action] = match;
+  const one = (bot: NativeBot): NativeBotResponse => ({ schemaVersion: 1, bot: nativeBotView(context, bot, context.store.liveCounts().get(bot.id) ?? 0) });
+
+  if (!id) {
+    none(query, "봇 목록");
+    if (method === "GET") return { status: 200, body: await nativeBotList(context) };
+    const bot = createNativeBot(context, parseNativeBotInput(body) as NativeBotInput);
+    await context.changed?.();
+    return { status: 201, body: one(bot) };
+  }
+
+  const found = context.store.bot(id);
+  if (!found) throw new RelayError("NOT_FOUND", `봇을 찾을 수 없습니다: ${id}`, 3, 404);
+
+  if (!action) {
+    none(query, "봇");
+    if (method === "GET") return { status: 200, body: one(found) };
+    const bot = updateNativeBot(context, id, parseNativeBotInput(body, true));
+    await context.changed?.();
+    return { status: 200, body: one(bot) };
+  }
+
+  if (action === "delete") {
+    if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "봇 지우기는 POST만 허용합니다.", 2, 405);
+    none(query, "봇 지우기");
+    const given = body === undefined || body === null ? {} : record(body);
+    for (const key of Object.keys(given)) if (key !== "purge") throw new RelayError("INVALID_ARGUMENT", `요청: 허용하지 않는 항목입니다: ${key}`);
+    if (given.purge !== undefined && typeof given.purge !== "boolean") throw new RelayError("INVALID_ARGUMENT", "purge: boolean이어야 합니다.");
+    const result = removeNativeBot(context, id, given.purge === true);
+    await context.changed?.();
+    return { status: 200, body: { schemaVersion: 1, ...result } };
+  }
+
+  if (action === "soul") {
+    none(query, "SOUL.md");
+    if (method === "POST") writeSoul(context.botsDirectory, found, parseNativeBotText(body));
+    const response: NativeBotTextResponse = { schemaVersion: 1, text: readSoul(context.botsDirectory, found) };
+    return { status: 200, body: response };
+  }
+
+  if (action === "memory") {
+    if (method === "GET") {
+      for (const key of Object.keys(query)) if (key !== "name") throw new RelayError("INVALID_ARGUMENT", `기억: 알 수 없는 query입니다: ${key}`);
+      if (query.name === undefined) {
+        const response: NativeBotMemoryResponse = { schemaVersion: 1, files: listMemory(context.botsDirectory, found) };
+        return { status: 200, body: response };
+      }
+      const text = readMemory(context.botsDirectory, found, query.name);
+      if (text === null) throw new RelayError("NOT_FOUND", "기억 파일이 없습니다.", 3, 404);
+      const response: NativeBotTextResponse = { schemaVersion: 1, text };
+      return { status: 200, body: response };
+    }
+    none(query, "기억 쓰기");
+    const name = nativeBotMemoryName(record(body).name);
+    writeMemory(context.botsDirectory, found, name, parseNativeBotText(body, MAX_NATIVE_BOT_MEMORY));
+    const response: NativeBotMemoryResponse = { schemaVersion: 1, files: listMemory(context.botsDirectory, found) };
+    return { status: 200, body: response };
+  }
+
+  // memory/delete
+  if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "기억 지우기는 POST만 허용합니다.", 2, 405);
+  none(query, "기억 지우기");
+  const given = record(body);
+  for (const key of Object.keys(given)) if (key !== "name") throw new RelayError("INVALID_ARGUMENT", `요청: 허용하지 않는 항목입니다: ${key}`);
+  removeMemory(context.botsDirectory, found, nativeBotMemoryName(given.name));
+  const response: NativeBotMemoryResponse = { schemaVersion: 1, files: listMemory(context.botsDirectory, found) };
+  return { status: 200, body: response };
+}

@@ -40,12 +40,22 @@ function readDesktop(value: unknown): DesktopConfig {
     closeToTray: typeof d.closeToTray === "boolean" ? d.closeToTray : DEFAULT_DESKTOP.closeToTray };
 }
 
-/** 아는 키만 쓴다(relay.exe가 모르는 키를 거절하므로). 임시 파일에 쓴 뒤 바꿔 넣어 깨진 파일을 남기지 않는다. */
+/** 앱이 다루지 않지만 relay.exe가 아는 키. 앱이 설정을 다시 쓸 때 그대로 남긴다(봇 설정, 공휴일 인증키). */
+const KEPT_KEYS = ["bots", "holidayApiKey"] as const;
+
+/**
+ * 아는 키만 쓴다(relay.exe가 모르는 키를 거절하므로). 임시 파일에 쓴 뒤 바꿔 넣어 깨진 파일을 남기지 않는다.
+ * 앱이 고치지 않는 키(`bots`·`holidayApiKey`)는 있던 값을 그대로 옮겨 적는다.
+ */
 export function writeConfig(config: RelayConfig): RelayConfig {
   const directory = dataDirectory();
   mkdirSync(directory, { recursive: true });
   const file = path.join(directory, "config.json");
   const body: Record<string, unknown> = { schemaVersion: 2, webHost: "127.0.0.1", webPort: config.webPort, retentionDays: config.retentionDays };
+  try {
+    const existing = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    if (existing && typeof existing === "object" && !Array.isArray(existing)) for (const key of KEPT_KEYS) if (existing[key] !== undefined) body[key] = existing[key];
+  } catch { /* 없거나 깨진 설정에는 옮길 것이 없다. */ }
   if (config.mode) body.mode = config.mode;
   if (config.mode === "remote" && config.remote) body.remote = { url: config.remote.url, token: config.remote.token, deviceId: config.remote.deviceId, deviceName: config.remote.deviceName };
   body.desktop = config.desktop ?? { ...DEFAULT_DESKTOP };

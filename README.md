@@ -398,11 +398,31 @@ relay memo meta <메모 ID> --type knowledge --project relay
 
 - **새 채팅**: 봇 줄 오른쪽의 `새 채팅`을 누르고 아래 입력창에 할 말을 적어 보냅니다(`Enter` 보내기, `Shift+Enter` 줄 바꿈). 첫 말이 채팅 제목이 되고, 제목 옆 연필 단추로 바꿉니다.
 - **붙이기**: 입력창 왼쪽 `+`를 누르면 위로 팝오버가 뜹니다. **Relay 메모**는 메모나 폴더를 골라 본문 대신 ID와 읽는 방법(`relay memo --find <ID>`, `/relay-memo` 스킬)을 전하고, **블루프린트**는 설계도를 골라 ID와 `relay blueprint <ID>`를, **Relay 세션**은 기록된 세션을 이름·요약·경로로 찾아 세션 ID와 `relay show <ID> --provider <회사> --history`를 전합니다. **다른 채팅**은 지난 채팅을 골라, 보내는 때의 대화를 Markdown 기록 파일로 내보내고 그 경로를 전합니다(봇이 달라도 앞선 대화를 이어 줄 수 있습니다). **파일 탐색기**는 이 PC의 파일·폴더를 골라 경로를 전합니다(찾는 칸에 경로를 붙여 넣고 `Enter`를 누르면 그 폴더로 갑니다). 보낸 말의 칩을 누르면 그 메모·설계도·세션·채팅·파일이 열립니다. 클립보드의 그림·파일은 입력창에 붙여 넣거나(`Ctrl+V`) 대화 자리에 끌어 놓으면 이 PC의 Relay 저장소(`chat-uploads`)에 저장되고 그 경로가 전해집니다. 한 번에 20개, 파일당 20MB까지입니다.
-- **답 보기**: 봇의 답은 메모와 같은 서식으로 그립니다(표·코드 강조·Mermaid·수식·알림 상자·그림). 봇이 `![설명](이 PC의 절대 경로)`로 알려 준 그림은 그대로 보이고, 파일 링크는 뷰어 창으로 엽니다. 답 머리의 복사 단추는 Markdown 원문을 복사합니다. 답을 기다리는 동안에는 봇이 쓴 도구 수와 마지막 중간 글이 한 줄로 보이고, 그 줄을 누르면 **진행 과정**이 펼쳐져 도구 호출(이름과 실행 중·끝남·실패)과 중간 글을 일어난 순서대로 봅니다. 한 번 펼치면 다음 답을 기다릴 때도 펼쳐 두고, 답이 오면 접히며 답 위의 `진행 과정`으로 다시 펼칩니다(Orca 봇만 진행 과정을 알려 주며, 도구에 넘긴 내용은 Orca에서 봅니다). 네모 단추로 기다리기를 그만둘 수 있습니다(봇의 작업은 멈추지 않습니다). 실패한 답은 `다시 보내기`로 다시 보냅니다.
-- **봇 종류**: Orca 봇은 봇의 실제 채팅으로 이어지므로 앞선 대화를 기억하고, 채팅 머리의 `Orca에서 열기`로 그 채팅을 Orca에서 엽니다. Webhook 봇은 말할 때마다 `relay.chat.message` 요청(`{ chatId, messageId, title, text, history }`)을 받고, 응답 JSON의 `reply`(또는 글 본문)가 답이 됩니다.
+- **답 보기**: 봇의 답은 메모와 같은 서식으로 그립니다(표·코드 강조·Mermaid·수식·알림 상자·그림). 봇이 `![설명](이 PC의 절대 경로)`로 알려 준 그림은 그대로 보이고, 파일 링크는 뷰어 창으로 엽니다. 답 머리의 복사 단추는 Markdown 원문을 복사합니다. 답을 기다리는 동안에는 봇이 쓴 도구 수와 마지막 중간 글이 한 줄로 보이고, 그 줄을 누르면 **진행 과정**이 펼쳐져 도구 호출(이름과 실행 중·끝남·실패)과 중간 글을 일어난 순서대로 봅니다. 한 번 펼치면 다음 답을 기다릴 때도 펼쳐 두고, 답이 오면 접히며 답 위의 `진행 과정`으로 다시 펼칩니다(Relay 봇은 실행한 명령과 읽은 파일까지 한 줄로 보이고, Orca 봇은 도구 이름만 알려 줍니다. Webhook 봇은 진행 과정이 없습니다). 네모 단추를 누르면 Relay 봇은 답을 실제로 멈추고, 다른 봇은 기다리기만 그만둡니다(봇의 작업은 멈추지 않습니다). 실패한 답은 `다시 보내기`로 다시 보냅니다.
+- **봇 종류**: **Relay 봇**은 Relay가 Claude Code를 직접 띄우는 봇이라 다른 앱을 켜 둘 필요가 없습니다(아래 「Relay 봇」). Orca 봇은 봇의 실제 채팅으로 이어지므로 앞선 대화를 기억하고, 채팅 머리의 `Orca에서 열기`로 그 채팅을 Orca에서 엽니다. Webhook 봇은 말할 때마다 `relay.chat.message` 요청(`{ chatId, messageId, title, text, history }`)을 받고, 응답 JSON의 `reply`(또는 글 본문)가 답이 됩니다.
 - **별도 창**: 상단바의 `새 창으로 열기`나 Dock 아이콘의 오른쪽 메뉴로 채팅만 담은 창을 띄워 다른 모니터에 둡니다. Windows 앱에서는 작업 표시줄에 「채팅」으로 따로 보입니다.
 
 채팅 기록은 이 PC의 Relay DB에 남습니다(원격 모드에서도 이 PC에 둡니다. 봇이 이 PC에서 돌기 때문입니다).
+
+### Relay 봇
+
+Relay 봇은 Relay 서버가 이 PC의 **Claude Code**(`claude`)를 직접 띄워 쓰는 봇입니다. Claude Code에 로그인돼 있으면 되고, 봇의 사용량은 그 계정의 한도(구독)나 API 요금에서 나갑니다.
+
+- **만들기**: 채팅 왼쪽 위의 `+`(봇 만들기)를 누르고 이름과 권한을 정합니다. 터미널에서는 `relay bot add <이름>`입니다.
+- **권한**: 화면에는 권한을 묻는 창이 없으므로 미리 정합니다. **읽기**는 읽고 찾기만, **작업**(기본)은 집 폴더와 허락한 프로젝트 폴더 안에서 고치고 허락한 명령을 실행하고, **전부**는 묻지 않고 모든 도구를 씁니다. 거부된 명령은 답 아래 「이번에 거부된 것」에 보이고, `이 명령 허락`을 누르면 다음 말부터 됩니다.
+- **성격과 기억**: 봇마다 집 폴더(`<저장소>/bots/<봇 ID>`)가 있습니다. `SOUL.md`에 성격·말투·규칙을 적고, 봇은 다음 대화에서도 알아야 할 것을 `memory/`에 스스로 적습니다. 채팅이 달라도 같은 기억을 봅니다. 봇 설정 창의 `성격`·`기억` 탭에서 보고 고칩니다.
+- **끊기지 않음**: 답을 쓰는 프로세스는 서버와 따로 돌아서, 화면을 닫거나 `relay web --reload`로 서버를 다시 띄워도 답이 끝까지 옵니다.
+- **비용**: 답 아래에 차례 수·추정 비용·걸린 시간·모델이 보입니다. 봇 설정에서 한 번에 쓸 비용 한도와 모델·추론 강도를 정합니다.
+- **기록**: 봇의 대화는 채팅에 남으므로 Relay 세션 기록에는 올라가지 않습니다.
+
+| 명령 | 용도 |
+|---|---|
+| `relay bot list` · `relay bot show <봇>` | 봇 목록 · 설정 보기 |
+| `relay bot add <이름>` | 만들기. `--description`, `--level read\|work\|full`, `--model`, `--effort`, `--project <폴더>`(여러 번), `--allow "Bash(git status *)"`(여러 번), `--budget <달러>`, `--disabled` |
+| `relay bot edit <봇>` | 고치기. 위의 값과 `--add-project`·`--remove-project`·`--no-projects`, `--add-allow`·`--remove-allow`·`--no-allows`, `--enable`·`--disable` |
+| `relay bot rm <봇> [--purge]` | 지우기. 성격과 기억은 남기며, `--purge`면 집 폴더까지 지웁니다 |
+
+`<봇>`은 이름이나 ID 앞 6자 이상입니다. `claude`를 찾지 못하면 `config.json`의 `bots.native.claudeCli`에 실행 파일 경로를 적습니다(npm의 `.cmd` 묶음은 쓸 수 없고 `claude.exe`여야 합니다). `bots.native.enabled`를 `false`로 하면 Relay 봇을 쓰지 않습니다.
 
 ### 계산하고 결과 다시 쓰기
 
@@ -843,7 +863,9 @@ npm run check
 | `POST /api/v1/holidays/sync` | 공휴일 공공 API를 지금 받아 옵니다(평소에는 매일 서울 00:00). 인증키가 없으면 409 `HOLIDAY_API_KEY_MISSING` |
 | `GET /api/v1/activity[?from=&to=&tz=&provider=]` · `GET /api/v1/activity/day?date=` | 잔디: 날마다 기록 수(기본 오늘까지 365일, 최대 400일)·그날 기록한 세션 |
 | `GET /api/v1/chats/bots[?refresh=1]` · `GET /api/v1/chats[?sync=1]` · `POST /api/v1/chats` | 채팅할 수 있는 봇 · 채팅 목록(`sync=1`이면 기다리는 답을 봇에게 확인) · 새 채팅(`{ adapterId, targetId, text, attachments? }`) |
-| `GET /api/v1/chats/:id[?sync=1]` · `POST /api/v1/chats/:id/messages` · `/retry` · `/stop` · `/rename` · `/delete` · `/open` | 채팅 하나와 주고받은 말 · 이어 말하기(`{ text, attachments? }`, 답을 기다리는 중이면 409) · 실패한 답 다시 보내기 · 기다리기 그만두기 · 이름 바꾸기 · 지우기 · 봇 앱에서 열기 |
+| `GET /api/v1/chats/:id[?sync=1]` · `POST /api/v1/chats/:id/messages` · `/retry` · `/stop` · `/rename` · `/delete` · `/open` | 채팅 하나와 주고받은 말 · 이어 말하기(`{ text, attachments? }`, 답을 기다리는 중이면 409) · 실패한 답 다시 보내기 · 멈추기(Relay 봇은 실제로 멈추고, 다른 봇은 기다리기만 그만둔다) · 이름 바꾸기 · 지우기 · 봇 앱에서 열기 |
+| `GET /api/v1/bots/native` · `POST /api/v1/bots/native` · `GET·POST /api/v1/bots/native/:id` · `POST …/:id/delete` | Relay 봇 목록(CLI 상태·구독 한도 포함)·만들기(`{ name, description?, level?, model?, effort?, projectPaths?, allowedTools?, budgetUsd?, enabled? }`) · 보기·고치기 · 지우기(`{ "purge": true }`면 집 폴더까지) |
+| `GET·POST /api/v1/bots/native/:id/soul` · `GET·POST …/:id/memory[?name=]` · `POST …/:id/memory/delete` | 봇의 성격(`{ text }`) · 기억 목록·파일 읽기·쓰기(`{ name, text }`) · 기억 파일 지우기(`{ name }`) |
 | `POST /api/v1/chats/uploads` · `GET /api/v1/chats/uploads/:id` | 채팅에 붙일 그림·파일 올리기(`{ name, type, data: base64 }`, 파일당 20MB) · 보기. 첨부는 `{ kind: "note"\|"folder"\|"blueprint"\|"chat", id, name }`(메모·설계도·채팅 ID. `chat`은 서버가 대화 기록 파일을 내보내 `path`를 채운다), `{ kind: "session", id, provider, name }`(세션 ID와 회사 식별자) 또는 `{ kind: "file"\|"directory"\|"image"\|"upload", path, name }`(이 PC 절대 경로). 답의 `activity.steps`는 진행 과정의 걸음(`tool`·`note`·`error`)이다 |
 | `GET /api/v1/files/places` · `GET /api/v1/files?path=` | 사용자 폴더·드라이브·폴더 내용 |
 | `GET /api/v1/files/stat?path=` | 파일·폴더 속성 |

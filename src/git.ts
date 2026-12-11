@@ -16,7 +16,9 @@ function git(cwd: string, args: string[]): string | null {
  */
 export function gitClue(cwd: string, now = () => new Date()): GitClue | null {
   if (process.env.RELAY_NO_GIT === "1") return null;
-  const status = git(cwd, ["status", "--porcelain=v1", "--branch", "--untracked-files=normal"]);
+  // Only the count is kept, so pairing up renames would be time spent for nothing: in a tree with thousands of moved files
+  // it is most of a second. The index is left alone too, so a git command the agent is running never finds it locked.
+  const status = git(cwd, ["--no-optional-locks", "status", "--porcelain=v1", "--branch", "--untracked-files=normal", "--no-renames"]);
   if (status === null) return null;
   const lines = status.split(/\r?\n/).filter(Boolean);
   const header = lines[0]?.startsWith("## ") ? lines.shift()!.slice(3) : "";

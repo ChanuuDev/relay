@@ -63,6 +63,17 @@ export class SessionService {
     try { return this.clue(cwd); } catch { return null; }
   }
 
+  /**
+   * The same clue, read before the writer lock is taken. Git takes a second in a big tree, and under the lock that second
+   * would be everyone's: a few agents recording at once would queue past the busy timeout. What `find` cannot look up is
+   * left to the write that follows, which reports it.
+   */
+  private clueBefore(find: () => string | null): GitClue | null {
+    let cwd: string | null;
+    try { cwd = this.transaction(false, find); } catch { return null; }
+    return cwd === null ? null : this.readClue(cwd);
+  }
+
   record(input: NewSession, parentId?: string, parentProvider?: string) {
     const provider = identifier(input.provider, "provider");
     const agent = identifier(input.agent, "agent");
@@ -72,13 +83,19 @@ export class SessionService {
     const givenName = optionalText(input.sessionName, "session-name", 200);
     const status = sessionStatus(input.status);
     const givenCwd = input.cwd === undefined ? undefined : directory(input.cwd, true);
+    const clue = this.clueBefore(() => {
+      const existing = this.repo.byProviderId(providerSessionId, provider)[0];
+      // A record that stays as it is needs no clue; only one about to be linked to a parent gets a new one.
+      if (existing) return parentId !== undefined && existing.parentSessionId === null ? existing.workingDirectory : null;
+      return givenCwd ?? (parentId === undefined ? process.cwd() : this.resolve(parentId, parentProvider).workingDirectory);
+    });
     return this.write(() => {
       const parent = parentId === undefined ? null : this.resolve(parentId, parentProvider);
       const existing = this.repo.byProviderId(providerSessionId, provider)[0];
       // A session hook may have recorded this session before the agent ran; `continue` links that
       // record instead of failing, so taking work over does not depend on the hook being off.
       if (existing && parent) {
-        if (existing.parentSessionId === null) return this.adopt(existing, parent, { agent, summary, name: givenName, model, status, input });
+        if (existing.parentSessionId === null) return this.adopt(existing, parent, { agent, summary, name: givenName, model, status, clue, input });
         if (existing.parentSessionId !== parent.id) {
           throw new RelayError("PARENT_CONFLICT", "이 세션은 이미 다른 세션에 연결되어 있습니다.", 4, 409, { parentSessionId: existing.parentSessionId });
         }
@@ -104,7 +121,7 @@ export class SessionService {
       const session: Session = { id: `ses_${crypto.randomUUID()}`, provider, agent, providerSessionId,
         sessionName, model, workingDirectory: cwd, summary,
         parentSessionId: parent?.id ?? null, createdAt: now, updatedAt: now, endedAt: null, endReason: null,
-        status, pinned: false, git: this.readClue(cwd), compaction: null };
+        status, pinned: false, git: clue, compaction: null };
       this.repo.insert(session);
       this.repo.append(session);
       return { schemaVersion: 1, session, ...(parent ? { parentSession: brief(parent) } : {}) };
@@ -129,7 +146,7 @@ export class SessionService {
   // parent and the labels an automatic first record could not know are written, and the takeover note
   // lands in the history like any other update.
   private adopt(existing: Session, parent: Session,
-    incoming: { agent: string; summary: string; name: string | null; model: string | null; status: SessionStatus | null; input: NewSession }) {
+    incoming: { agent: string; summary: string; name: string | null; model: string | null; status: SessionStatus | null; clue: GitClue | null; input: NewSession }) {
     if (existing.agent !== incoming.agent) {
       throw new RelayError("SESSION_EXISTS", "같은 제공자·ID가 다른 도구로 저장되어 있습니다.", 4, 409, { agent: existing.agent });
     }
@@ -141,7 +158,7 @@ export class SessionService {
       model: withModels(existing.model, [incoming.model]),
       status: incoming.input.status === undefined ? existing.status : incoming.status,
       summary: incoming.summary, updatedAt: new Date().toISOString(), endedAt: null, endReason: null,
-      git: this.readClue(existing.workingDirectory) ?? existing.git };
+      git: incoming.clue ?? existing.git };
     this.repo.link(session);
     this.repo.change(session);
     this.repo.append(session);
@@ -153,6 +170,7 @@ export class SessionService {
     const summary = summaryText(summaryInput);
     const sessionName = change.sessionName === undefined ? undefined : text(change.sessionName, "session-name", 200);
     const status = change.status === undefined ? undefined : sessionStatus(change.status);
+    const clue = this.clueBefore(() => this.resolve(id, provider).workingDirectory);
     return this.write(() => {
       const session = this.resolve(id, provider);
       session.summary = summary;
@@ -160,7 +178,7 @@ export class SessionService {
       if (status !== undefined) session.status = status;
       session.updatedAt = new Date().toISOString();
       session.endedAt = null; session.endReason = null;
-      session.git = this.readClue(session.workingDirectory) ?? session.git;
+      session.git = clue ?? session.git;
       this.repo.change(session);
       this.repo.append(session);
       return { schemaVersion: 1, session };

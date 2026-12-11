@@ -17,6 +17,8 @@ import { BotRegistry } from "../bots/registry";
 import { CHAT_API, CHAT_UPLOADS_PATH, serveChat } from "../chat/chat-api";
 import { ChatService } from "../chat/chat.service";
 import { ChatStore } from "../chat/chat.store";
+import { createNativeBots } from "../bots/native/index";
+import { NATIVE_BOT_API, serveNativeBots, type NativeBotApiContext } from "../bots/native/api";
 import { OrcaBotAdapter } from "../bots/orca.adapter";
 import { WebhookBotAdapter } from "../bots/webhook.adapter";
 import { startBotDispatcher } from "../bots/dispatcher";
@@ -82,10 +84,12 @@ export interface Features {
   blueprints?: { store: BlueprintStore; registry: BotRegistry };
   /** Relay Chat: 봇과 주고받는 채팅(/api/v1/chats*). 봇이 있는 이 PC에서 처리하므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
   chat?: ChatService;
+  /** Relay 내장 봇의 설정·성격(SOUL.md)·기억(/api/v1/bots/native*). 봇이 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
+  nativeBots?: NativeBotApiContext;
 }
 
 /** 세션 조회는 service(읽기 전용 연결)로 한다. 쓰기는 features에 준 저장소로만 하며 모두 같은 출처 JSON만 받는다. */
-export function handler(service: SessionService, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat }: Features = {}) {
+export function handler(service: SessionService, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots }: Features = {}) {
   // 보안 헤더에 이 프로세스의 ID를 더한다. `relay web --close`가 이 값으로 종료할 서버를 찾는다.
   const pid = { [PID_HEADER]: String(process.pid) };
   const headers = { ...securityHeaders(config.webPort), ...pid };
@@ -389,11 +393,29 @@ export function handler(service: SessionService, config: Config, { notes, files,
       return Response.json(result.body, { status: result.status, headers: { ...headers, ...tag } });
     } catch (error) { return failed(error, "GET, POST"); }
   };
+  /** 내장 봇 API. 쓰기는 메모 저장과 같은 검사(같은 출처 JSON)를 거치고, 읽기도 이 화면에서 보낸 요청만 받는다(설정에 이 PC의 폴더 경로가 들어 있다). */
+  const serveNative = async (request: Request, url: URL) => {
+    try {
+      if (!nativeBots) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+      if (request.method !== "GET" && request.method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "GET 조회와 POST만 허용합니다.", 2, 405);
+      let body: unknown;
+      if (request.method === "POST") { checkWrite(request, config.webPort); body = await readBody(request); }
+      else {
+        checkRequest(request, config.webPort);
+        const site = request.headers.get("sec-fetch-site");
+        if (site !== null && site !== "same-origin" && site !== "none") throw new RelayError("FORBIDDEN", "이 화면에서 보낸 요청만 받습니다.", 2, 403);
+      }
+      const result = await serveNativeBots(nativeBots, request.method, url.pathname, queryOf(url), body);
+      if (!result) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+      return Response.json(result.body, { status: result.status, headers });
+    } catch (error) { return failed(error, "GET, POST"); }
+  };
   const local = (request: Request): Response | Promise<Response> => {
     const target = new URL(request.url);
     if (INDEX_API.test(target.pathname)) return serveNotesIndex(request, target);
     if (blueprints && BLUEPRINT_API.test(target.pathname)) return serveBlueprints(request, target);
     if (chat && CHAT_API.test(target.pathname)) return serveChats(request, target);
+    if (nativeBots && NATIVE_BOT_API.test(target.pathname)) return serveNative(request, target);
     if (request.method === "POST") {
       const pathname = target.pathname;
       if (notes && pathname === NOTES_PATH) return saveNotes(request);
@@ -428,8 +450,11 @@ export function startServer(config: Config) {
   try { const embedding = loadEmbedding(config.dataDirectory); if (embedding) host = new EmbedderHost(embedding); } catch { /* relay embed status가 알린다. */ }
   const engine = localIndex(writeDb, {}, host ? async (query, model) => (model.key === host!.key ? host!.query(query) : { failed: "model_mismatch" }) : undefined);
   const blueprintStore = new BlueprintStore(writeDb);
+  // Relay 내장 봇: Relay가 에이전트 CLI를 직접 띄운다. 다른 앱(Orca)이 꺼져 있어도 채팅이 된다.
+  const nativeBots = createNativeBots(config, writeDb);
   const botRegistry = new BotRegistry(
     [
+      nativeBots.adapter,
       new OrcaBotAdapter({ config: config.bots?.orca, deviceId: config.remote?.deviceId ?? "local", deviceName: config.remote?.deviceName }),
       new WebhookBotAdapter(blueprintStore),
     ],
@@ -439,13 +464,17 @@ export function startServer(config: Config) {
   let server;
   try {
     server = Bun.serve({ hostname: config.webHost, port: config.webPort,
-      fetch: handler(service, config, { notes, files: { launch: systemLauncher }, writer, calculator: new CalculatorStore(writeDb), planner: new PlannerStore(writeDb), index: { engine: () => engine, host }, blueprints: { store: blueprintStore, registry: botRegistry }, chat }),
+      fetch: handler(service, config, { notes, files: { launch: systemLauncher }, writer, calculator: new CalculatorStore(writeDb), planner: new PlannerStore(writeDb), index: { engine: () => engine, host }, blueprints: { store: blueprintStore, registry: botRegistry }, chat,
+        // 봇을 만들거나 고치면 채팅의 봇 목록이 곧바로 따라오게 한다.
+        nativeBots: { ...nativeBots, changed: () => botRegistry.refreshAdapter(nativeBots.adapter.id) } }),
       maxRequestBodySize: config.mode === "remote" ? 256 * 1024 * 1024 : MAX_IMPORT_BYTES, development: false, reusePort: false });
   } catch (error) {
     db.close(); writeDb.close();
     if ((error as { code?: string }).code === "EADDRINUSE") throw portFailure(config.webPort, "PORT_IN_USE", "포트가 사용 중입니다. 기존 서버를 확인하거나 --port를 지정하세요.");
     throw new RelayError("SERVER_START_FAILED", "로컬 서버를 시작할 수 없습니다. 포트와 권한을 확인하세요.", 6, 500);
   }
+  // 서버가 꺼진 사이에 끝났거나 아직 도는 봇의 차례에 다시 붙고, 줄 서 있던 차례를 잇는다.
+  try { nativeBots.runner.start(); } catch { /* 봇 실행기가 서지 못해도 화면은 연다. */ }
   const flush = () => { if (config.mode === "remote") void new RemoteClient(config).flush().catch(() => {}); };
   flush();
   const timer = setInterval(flush, 5 * 60_000);
@@ -458,5 +487,5 @@ export function startServer(config: Config) {
   const holidays = startHolidaySync(config);
   const indexer = host && host.config.auto !== false ? startIndexWorker(() => (config.mode === "remote" ? new RemoteIndex(config) : engine), host) : null;
   let stopped = false;
-  return { server, async stop() { if (!stopped) { stopped = true; clearInterval(timer); agent.stop(); botDispatcher.stop(); holidays.stop(); indexer?.stop(); host?.stop(); await server.stop(false); db.close(); writeDb.close(); } } };
+  return { server, async stop() { if (!stopped) { stopped = true; clearInterval(timer); chat.close(); nativeBots.runner.close(); agent.stop(); botDispatcher.stop(); holidays.stop(); indexer?.stop(); host?.stop(); await server.stop(false); db.close(); writeDb.close(); } } };
 }

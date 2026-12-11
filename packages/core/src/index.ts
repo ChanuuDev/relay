@@ -28,3 +28,4 @@ export * from "./embedding.js";
 export * from "./semantic-api.js";
 export * from "./blueprint.js";
 export * from "./chat.js";
+export * from "./native-bot.js";

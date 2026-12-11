@@ -7,9 +7,11 @@ const CACHE_TTL_MS = 10_000;
 /** 플러그형 봇 어댑터 레지스트리. 새 봇 공급자를 register()로 붙이면 UI·CLI·API가 자동으로 목록과 전달을 지원한다. */
 export class BotRegistry {
   private readonly adapters = new Map<string, BotAdapter>();
-  private readonly adapterCache = new Map<string, { status: BotAdapterStatus; items: BotTarget[] }>();
+  private readonly adapterCache = new Map<string, { status: BotAdapterStatus; items: BotTarget[]; at: number }>();
   private cache: { at: number; data: BotListResponse } | null = null;
   private inFlight: Promise<BotListResponse> | null = null;
+  private readonly settledListeners = new Set<(adapterId: string, threadId: string) => void>();
+  private readonly settledSources = new Map<string, () => void>();
 
   constructor(
     initial: readonly BotAdapter[] = [],
@@ -22,7 +24,20 @@ export class BotRegistry {
     this.adapters.set(adapter.id, adapter);
     this.adapterCache.delete(adapter.id);
     this.cache = null;
+    this.settledSources.get(adapter.id)?.();
+    this.settledSources.delete(adapter.id);
+    if (adapter.onChatSettled) {
+      this.settledSources.set(adapter.id, adapter.onChatSettled((threadId) => {
+        for (const listener of this.settledListeners) { try { listener(adapter.id, threadId); } catch { /* 듣는 쪽의 오류가 봇을 막지 않는다 */ } }
+      }));
+    }
     return this;
+  }
+
+  /** 어느 어댑터든 채팅의 답이 끝났다고 알리면 불린다. 돌려주는 함수는 듣기를 그만둔다. */
+  onChatSettled(listener: (adapterId: string, threadId: string) => void): () => void {
+    this.settledListeners.add(listener);
+    return () => { this.settledListeners.delete(listener); };
   }
 
   get(adapterId: string): BotAdapter | undefined {
@@ -50,7 +65,7 @@ export class BotRegistry {
       ...(health.reason ? { reason: health.reason } : {}),
       count: found.length,
     };
-    const entry = { status, items: found };
+    const entry = { status, items: found, at: Date.now() };
     this.adapterCache.set(adapter.id, entry);
     return entry;
   }
@@ -65,8 +80,11 @@ export class BotRegistry {
         items.push(...cached.items);
       }
     }
-    statuses.sort((a, b) => (a.id === "orca" ? -1 : b.id === "orca" ? 1 : a.id.localeCompare(b.id)));
-    items.sort((a, b) => (a.adapterId !== b.adapterId ? (a.adapterId === "orca" ? -1 : b.adapterId === "orca" ? 1 : a.adapterId.localeCompare(b.adapterId)) : a.name.localeCompare(b.name, "ko")));
+    // Relay가 직접 띄우는 봇을 맨 앞에, 그다음 Orca, 나머지는 이름 순이다.
+    const rank = (id: string) => (id === "native" ? 0 : id === "orca" ? 1 : 2);
+    const byAdapter = (a: string, b: string) => rank(a) - rank(b) || a.localeCompare(b);
+    statuses.sort((a, b) => byAdapter(a.id, b.id));
+    items.sort((a, b) => (a.adapterId !== b.adapterId ? byAdapter(a.adapterId, b.adapterId) : a.name.localeCompare(b.name, "ko")));
     return { schemaVersion: 1, adapters: statuses, items, profiles: this.loadProfiles(), refreshedAt: Date.now() };
   }
 
@@ -120,6 +138,17 @@ export class BotRegistry {
     return adapter.openChat(delivery);
   }
 
+  /**
+   * 채팅할 봇 하나를 찾는다. 그 봇의 어댑터에만 물어, 다른 앱(Orca)을 찾느라 첫 말이 늦어지지 않게 한다.
+   */
+  async chatBot(adapterId: string, targetId: string): Promise<BotTarget | null> {
+    const adapter = this.adapters.get(adapterId);
+    if (!adapter?.chatSend) return null;
+    const cached = this.adapterCache.get(adapterId);
+    const known = cached && Date.now() - cached.at < CACHE_TTL_MS ? cached.items.find((bot) => bot.id === targetId) : undefined;
+    return known ?? (await this.probeAdapter(adapter)).items.find((bot) => bot.id === targetId) ?? null;
+  }
+
   /** 채팅할 수 있는 봇: 말을 주고받는 통로(chatSend)가 있는 어댑터의 봇이다. */
   async chatBots(force = false): Promise<ChatBotsResponse> {
     const list = await this.list(force);
@@ -147,6 +176,17 @@ export class BotRegistry {
     const adapter = this.adapters.get(adapterId);
     if (!adapter?.chatSync) return null;
     try { return await adapter.chatSync(request); } catch { return null; }
+  }
+
+  /** 쓰고 있는 답을 멈춘다. 멈추는 통로가 없는 어댑터면 supported가 false다. */
+  async chatStop(adapterId: string, request: BotChatSyncRequest): Promise<{ supported: boolean; stopped: boolean }> {
+    const adapter = this.adapters.get(adapterId);
+    if (!adapter?.chatStop) return { supported: false, stopped: false };
+    try { return { supported: true, ...(await adapter.chatStop(request)) }; } catch { return { supported: true, stopped: false }; }
+  }
+
+  chatRemoved(adapterId: string, request: BotChatSyncRequest): void {
+    try { this.adapters.get(adapterId)?.chatRemoved?.(request); } catch { /* 치우지 못한 것은 해롭지 않다 */ }
   }
 
   async chatOpen(adapterId: string, request: BotChatSyncRequest): Promise<{ ok: boolean; error?: string }> {

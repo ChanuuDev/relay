@@ -90,7 +90,7 @@ export async function serveChat(
   switch (action) {
     case "messages": return { status: 201, body: service.send(id, parseChatSend(body)) };
     case "retry": return { status: 200, body: service.retry(id) };
-    case "stop": return { status: 200, body: service.stop(id) };
+    case "stop": return { status: 200, body: await service.stop(id) };
     case "rename": return { status: 200, body: service.rename(id, parseChatRename(body).title) };
     case "delete": return { status: 200, body: service.remove(id) };
     case "open": return { status: 200, body: await service.open(id) };

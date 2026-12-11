@@ -42,9 +42,12 @@ export const CHAT_ID_KINDS: readonly ChatAttachmentKind[] = ["note", "folder", "
 export const CHAT_STEP_STATES = ["running", "done", "failed"] as const;
 export type ChatStepState = (typeof CHAT_STEP_STATES)[number];
 
-/** 진행 과정의 한 걸음(일어난 순서). tool은 도구 호출 하나, note는 답 앞의 중간 글, error는 오류 줄이다. */
+/**
+ * 진행 과정의 한 걸음(일어난 순서). tool은 도구 호출 하나, note는 답 앞의 중간 글, error는 오류 줄이다.
+ * detail은 그 도구가 한 일의 한 줄(실행한 명령, 읽은 파일)이며, 도구에 넘긴 값을 아는 봇(Relay 봇)만 싣는다.
+ */
 export type ChatStep =
-  | { kind: "tool"; name: string; state?: ChatStepState }
+  | { kind: "tool"; name: string; state?: ChatStepState; detail?: string }
   | { kind: "note"; text: string }
   | { kind: "error"; text: string };
 
@@ -58,7 +61,16 @@ export type ChatActivity = {
   notes: string[];
   errors: string[];
   steps?: ChatStep[];
+  /** 다른 실행이 끝나기를 기다리며 줄 서 있다(아직 봇이 시작하지 않았다). */
+  queued?: boolean;
+  /** 권한이 없어 거부된 도구 호출. rule은 봇 설정에 더하면 다음부터 허락되는 규칙이다(만들 수 있을 때만). */
+  denials?: ChatDenial[];
+  /** 끝난 차례의 수치. costUsd는 CLI가 어림한 값이다. */
+  stats?: ChatRunStats;
 };
+
+export type ChatDenial = { tool: string; detail?: string; rule?: string };
+export type ChatRunStats = { turns?: number; costUsd?: number; durationMs?: number; model?: string };
 
 /** steps가 없는 옛 기록은 중간 글과 오류 줄로 걸음을 만든다(도구는 횟수만 남아 있어 걸음에 넣지 않는다). */
 export function chatStepsOf(activity: ChatActivity | null | undefined): ChatStep[] {
@@ -126,6 +138,9 @@ export const MAX_CHAT_UPLOAD_BYTES = 20 * 1024 * 1024;
 /** 올리기 요청 본문(base64 JSON)의 크기 한도. base64는 원본의 4/3이다. */
 export const MAX_CHAT_UPLOAD_BODY = Math.ceil(MAX_CHAT_UPLOAD_BYTES / 3) * 4 + 4096;
 export const CHAT_PREVIEW_LENGTH = 140;
+/** 사람이 멈춘 답에 남는 말. 화면은 이 두 말을 오류가 아니라 멈춤으로 그린다. */
+export const CHAT_GAVE_UP_TEXT = "기다리기를 그만두었습니다. 봇은 답을 계속 쓰고 있을 수 있습니다.";
+export const CHAT_HALTED_TEXT = "답을 멈췄습니다. 다시 보내면 같은 대화에서 이어집니다.";
 /** 올린 파일의 ID 길이: 내용 SHA-256의 앞 32자(16진수). 디스크의 파일 이름은 `<ID>-<이름>`이다. */
 export const CHAT_UPLOAD_ID_LENGTH = 32;
 /** 화면에 그림으로 보일 수 있는 올린 파일의 형식. */

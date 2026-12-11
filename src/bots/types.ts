@@ -1,4 +1,4 @@
-import type { BotDelivery, BotDeliveryReply, BotTarget, BotTargetRef, ChatActivity, ChatRole, CompiledBlueprint, DeliveryState, DeliveryStyle } from "@relay/core";
+import type { BotDelivery, BotDeliveryReply, BotTarget, BotTargetRef, ChatActivity, ChatAttachment, ChatRole, CompiledBlueprint, DeliveryState, DeliveryStyle } from "@relay/core";
 
 export interface BotAdapterHealth {
   ok: boolean;
@@ -40,6 +40,8 @@ export interface BotChatSendRequest {
   history: Array<{ role: ChatRole; text: string }>;
   /** 명령 인자로 보내기에 긴 글을 파일로 남기고 그 절대 경로를 돌려준다. */
   spill?: (text: string) => string;
+  /** 이번 말에 붙은 첨부. text에도 줄로 들어 있지만, 읽기 권한을 스스로 여는 봇(Relay 봇)은 이 목록으로 그 경로만 연다. */
+  attachments?: ChatAttachment[];
 }
 
 /** 보낸 결과. working이면 chatSync로 답을 기다리고, done이면 reply가 곧 답이다. */
@@ -83,4 +85,13 @@ export interface BotAdapter {
   chatSync?(request: BotChatSyncRequest): Promise<BotChatUpdate | null>;
   /** 채팅: 봇 쪽 앱에서 그 채팅을 연다. */
   chatOpen?(request: BotChatSyncRequest): Promise<{ ok: boolean; error?: string }>;
+  /** 채팅: 쓰고 있는 답을 멈춘다. 이 메서드가 없는 어댑터의 봇은 멈출 수 없고, Relay는 기다리기만 그만둔다. */
+  chatStop?(request: BotChatSyncRequest): Promise<{ stopped: boolean }>;
+  /**
+   * 채팅: 답이 끝나면(성공·실패·멈춤) 그 채팅의 ID로 알린다. 화면이 묻지 않아도 Relay가 답을 받아 적게 한다.
+   * 돌려주는 함수는 듣기를 그만둔다.
+   */
+  onChatSettled?(listener: (threadId: string) => void): () => void;
+  /** 채팅: 그 채팅이 지워졌다. 봇 쪽에 남긴 것(일지 등)을 치운다. */
+  chatRemoved?(request: BotChatSyncRequest): void;
 }

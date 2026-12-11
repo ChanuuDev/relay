@@ -1,0 +1,303 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type { NativeBotListResponse, NativeBotMemoryResponse, NativeBotResponse, NativeBotTextResponse } from "@relay/core";
+import { NativeBotAdapter } from "../src/bots/native.adapter";
+import { ensureHome, isBotHome } from "../src/bots/native/home";
+import type { NativeBots } from "../src/bots/native/index";
+import { BotRunner } from "../src/bots/native/runner";
+import { NativeBotStore } from "../src/bots/native/store";
+import { BotRegistry } from "../src/bots/registry";
+import { handler } from "../src/web/server";
+import { cleanup, fixture, root, temporary } from "./helpers";
+
+/** 저장소 하나에 내장 봇 한 벌을 세운다. 에이전트 CLI는 「있다」고만 답하는 가짜다. */
+function bots(f: ReturnType<typeof fixture>, cli: { path: string | null; reason?: string } = { path: "claude-for-test" }): NativeBots {
+  const botsDirectory = path.join(f.dir, "bots");
+  const store = new NativeBotStore(f.db);
+  const runner = new BotRunner({ store, botsDirectory, dataDirectory: f.dir });
+  const adapter = new NativeBotAdapter({ store, runner, botsDirectory, resolveCli: () => cli, readVersion: async () => "2.1.341" });
+  return { store, runner, adapter, botsDirectory };
+}
+
+describe("내장 봇 API", () => {
+  let f: ReturnType<typeof fixture>;
+  let native: NativeBots;
+  let registry: BotRegistry;
+  let call: (method: string, pathname: string, body?: unknown, headers?: Record<string, string>) => Promise<Response>;
+
+  beforeEach(() => {
+    f = fixture();
+    native = bots(f);
+    registry = new BotRegistry([native.adapter]);
+    const handle = handler(f.service, f.config, { nativeBots: { ...native, changed: () => registry.refreshAdapter("native") } });
+    const host = `127.0.0.1:${f.config.webPort}`;
+    const origin = `http://${host}`;
+    call = (method, pathname, body, headers = {}) => Promise.resolve(handle(new Request(`${origin}${pathname}`, {
+      method,
+      headers: { Host: host, Origin: origin, ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })));
+  });
+  afterEach(() => { native.runner.close(); f.close(); });
+
+  const create = async (body: Record<string, unknown> = {}) => {
+    const response = await call("POST", "/api/v1/bots/native", { name: "조수", ...body });
+    expect(response.status).toBe(201);
+    return (await response.json() as NativeBotResponse).bot;
+  };
+
+  test("봇을 만들면 집 폴더가 생기고 채팅의 봇 목록에 곧바로 나온다", async () => {
+    const empty = await (await call("GET", "/api/v1/bots/native")).json() as NativeBotListResponse;
+    expect(empty).toMatchObject({ schemaVersion: 1, items: [], cli: { ok: true, version: "2.1.341", testedVersion: "2.1.341" }, rate: null, apiKeySource: null });
+    // 목록을 한 번 읽어 캐시에 담아 둔다. 만든 뒤에도 옛 목록이 나오면 안 된다.
+    expect((await registry.chatBots()).items).toEqual([]);
+
+    const project = path.join(f.dir, "project");
+    const bot = await create({ description: "코드를 읽는다", level: "read", projectPaths: [`${project}${path.sep}`], model: "claude-sonnet-5-5" });
+    expect(bot).toMatchObject({ name: "조수", description: "코드를 읽는다", level: "read", projectPaths: [project], model: "claude-sonnet-5-5", effort: null,
+      allowedTools: [], budgetUsd: null, enabled: true, running: 0, home: path.join(native.botsDirectory, bot.id) });
+    expect(bot.id).toMatch(/^bot_[a-f0-9]{12}$/);
+    const instructions = readFileSync(path.join(bot.home, "CLAUDE.md"), "utf8");
+    expect(instructions).toContain("# 조수 — Relay 봇");
+    expect(instructions).toContain("권한 수준: **읽기**");
+    expect(instructions).toContain(project);
+    expect(readFileSync(path.join(bot.home, "SOUL.md"), "utf8")).toContain("# 조수");
+    expect(existsSync(path.join(bot.home, "memory"))).toBe(true);
+    expect(isBotHome(bot.home)).toBe(true);
+    expect(isBotHome(f.dir)).toBe(false);
+
+    expect((await registry.chatBots()).items).toEqual([{ id: `native:${bot.id}`, adapterId: "native", name: "조수", agent: "Claude Code", description: "코드를 읽는다", status: "online" }]);
+    const listed = await (await call("GET", "/api/v1/bots/native")).json() as NativeBotListResponse;
+    expect(listed.items.map((item) => item.id)).toEqual([bot.id]);
+    expect(((await (await call("GET", `/api/v1/bots/native/${bot.id}`)).json()) as NativeBotResponse).bot.name).toBe("조수");
+  });
+
+  test("고치면 준 항목만 바뀌고 지침 파일이 새 설정대로 다시 쓰이며, 끄면 줄 선 차례가 멈춘다", async () => {
+    const bot = await create({ level: "read" });
+    const edited = await call("POST", `/api/v1/bots/native/${bot.id}`, { level: "work", allowedTools: ["Bash(git status *)", "Bash(git status *)"], budgetUsd: 2.5, effort: "high" });
+    expect(edited.status).toBe(200);
+    expect((await edited.json() as NativeBotResponse).bot).toMatchObject({ name: "조수", level: "work", allowedTools: ["Bash(git status *)"], budgetUsd: 2.5, effort: "high", enabled: true });
+    expect(readFileSync(path.join(bot.home, "CLAUDE.md"), "utf8")).toContain("권한 수준: **작업**");
+
+    const run = native.store.createRun({ botId: bot.id, threadId: "cht_1", sessionId: "11111111-1111-4111-8111-111111111111", resume: false, limitMs: 60_000 });
+    expect(((await (await call("GET", "/api/v1/bots/native")).json()) as NativeBotListResponse).items[0]!.running).toBe(1);
+    const off = await (await call("POST", `/api/v1/bots/native/${bot.id}`, { enabled: false })).json() as NativeBotResponse;
+    expect(off.bot).toMatchObject({ enabled: false, running: 0, level: "work" });
+    expect(native.store.run(run.id)!.state).toBe("stopped");
+    expect((await registry.chatBots()).items[0]!.status).toBe("paused");
+  });
+
+  test("잘못된 입력과 없는 봇은 아무것도 바꾸지 않고 거절한다", async () => {
+    for (const body of [{ name: "" }, { name: "봇", level: "root" }, { name: "봇", projectPaths: ["relative/path"] }, { name: "봇", allowedTools: ["Bash(rm \"x\")"] },
+      { name: "봇", model: "sonnet; rm -rf" }, { name: "봇", budgetUsd: -1 }, { name: "봇", owner: "me" }, { name: "줄\n바꿈" }]) {
+      const response = await call("POST", "/api/v1/bots/native", body);
+      expect(response.status).toBe(400);
+      expect((await response.json() as { error: { code: string } }).error.code).toBe("INVALID_ARGUMENT");
+    }
+    expect(native.store.bots()).toEqual([]);
+    expect(existsSync(native.botsDirectory)).toBe(false);
+    expect((await call("GET", "/api/v1/bots/native/bot_000000000000")).status).toBe(404);
+    expect((await call("POST", "/api/v1/bots/native/bot_000000000000", { name: "새 이름" })).status).toBe(404);
+    expect((await call("POST", "/api/v1/bots/native/bot_000000000000/delete", {})).status).toBe(404);
+    expect((await call("GET", "/api/v1/bots/native/not-a-bot")).status).toBe(404);
+    expect((await call("GET", "/api/v1/bots/native?x=1")).status).toBe(400);
+    expect((await call("GET", "/api/v1/bots/native/bot_000000000000/delete")).status).toBe(404);
+  });
+
+  test("다른 사이트의 요청과 출처 없는 쓰기는 받지 않는다", async () => {
+    const bot = await create();
+    expect((await call("GET", "/api/v1/bots/native", undefined, { "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
+    expect((await call("GET", `/api/v1/bots/native/${bot.id}/soul`, undefined, { "Sec-Fetch-Site": "same-site" })).status).toBe(403);
+    expect((await call("POST", "/api/v1/bots/native", { name: "몰래" }, { Origin: "http://127.0.0.1:9" })).status).toBe(403);
+    expect((await call("POST", `/api/v1/bots/native/${bot.id}/delete`, {}, { Origin: "https://example.com" })).status).toBe(403);
+    expect((await call("PUT", "/api/v1/bots/native", { name: "봇" })).status).toBe(405);
+    expect(native.store.bots().map((item) => item.name)).toEqual(["조수"]);
+  });
+
+  test("성격(SOUL.md)과 기억을 읽고 고친다. 기억 폴더 밖은 건드리지 못한다", async () => {
+    const bot = await create();
+    const soul = await (await call("GET", `/api/v1/bots/native/${bot.id}/soul`)).json() as NativeBotTextResponse;
+    expect(soul.text).toContain("한국어로 답합니다");
+    const written = await (await call("POST", `/api/v1/bots/native/${bot.id}/soul`, { text: "# 조수\r\n\r\n- 반말로 답한다.\r\n" })).json() as NativeBotTextResponse;
+    expect(written.text).toBe("# 조수\n\n- 반말로 답한다.\n");
+    expect(readFileSync(path.join(bot.home, "SOUL.md"), "utf8")).toBe("# 조수\n\n- 반말로 답한다.\n");
+    // 지침은 다음 차례에 다시 쓰여도 성격은 남는다.
+    ensureHome(native.botsDirectory, native.store.bot(bot.id)!);
+    expect(readFileSync(path.join(bot.home, "SOUL.md"), "utf8")).toContain("반말로 답한다");
+
+    expect(((await (await call("GET", `/api/v1/bots/native/${bot.id}/memory`)).json()) as NativeBotMemoryResponse).files).toEqual([]);
+    await call("POST", `/api/v1/bots/native/${bot.id}/memory`, { name: "취향.md", text: "- 표를 좋아한다" });
+    const files = (await (await call("POST", `/api/v1/bots/native/${bot.id}/memory`, { name: "MEMORY.md", text: "- [취향](취향.md)" })).json() as NativeBotMemoryResponse).files;
+    expect(files.map((file) => file.name)).toEqual(["MEMORY.md", "취향.md"]);
+    expect(files[1]!.size).toBe(Buffer.byteLength("- 표를 좋아한다"));
+    const read = await (await call("GET", `/api/v1/bots/native/${bot.id}/memory?name=${encodeURIComponent("취향.md")}`)).json() as NativeBotTextResponse;
+    expect(read.text).toBe("- 표를 좋아한다");
+    expect((await call("GET", `/api/v1/bots/native/${bot.id}/memory?name=none.md`)).status).toBe(404);
+
+    writeFileSync(path.join(bot.home, "secret.md"), "밖의 파일", "utf8");
+    for (const name of ["../secret.md", "..\\secret.md", "sub/a.md", "a.txt", "C:\\a.md", ".md", "a..md"]) {
+      expect((await call("GET", `/api/v1/bots/native/${bot.id}/memory?name=${encodeURIComponent(name)}`)).status).toBe(400);
+      expect((await call("POST", `/api/v1/bots/native/${bot.id}/memory`, { name, text: "x" })).status).toBe(400);
+      expect((await call("POST", `/api/v1/bots/native/${bot.id}/memory/delete`, { name })).status).toBe(400);
+    }
+    expect(readFileSync(path.join(bot.home, "secret.md"), "utf8")).toBe("밖의 파일");
+    expect((await call("POST", `/api/v1/bots/native/${bot.id}/memory`, { name: "a.md", text: "x".repeat(200_001) })).status).toBe(400);
+    expect((await call("POST", `/api/v1/bots/native/${bot.id}/soul`, { text: "x".repeat(50_001) })).status).toBe(400);
+
+    const left = (await (await call("POST", `/api/v1/bots/native/${bot.id}/memory/delete`, { name: "취향.md" })).json() as NativeBotMemoryResponse).files;
+    expect(left.map((file) => file.name)).toEqual(["MEMORY.md"]);
+    expect(existsSync(path.join(bot.home, "memory", "취향.md"))).toBe(false);
+  });
+
+  test("지우면 봇과 실행 기록·일지가 사라지고 성격과 기억은 남는다. purge를 주면 집 폴더까지 지운다", async () => {
+    const bot = await create();
+    const run = native.store.createRun({ botId: bot.id, threadId: "cht_1", sessionId: "11111111-1111-4111-8111-111111111111", resume: false, limitMs: 60_000 });
+    mkdirSync(native.runner.dir(run), { recursive: true });
+    writeFileSync(path.join(native.runner.dir(run), "out.jsonl"), "{}\n", "utf8");
+    await call("POST", `/api/v1/bots/native/${bot.id}/memory`, { name: "MEMORY.md", text: "- 기억" });
+
+    expect((await call("POST", `/api/v1/bots/native/${bot.id}/delete`, { purge: "yes" })).status).toBe(400);
+    const removed = await call("POST", `/api/v1/bots/native/${bot.id}/delete`, {});
+    expect(await removed.json()).toEqual({ schemaVersion: 1, removed: true, home: bot.home, purged: false });
+    expect(native.store.bot(bot.id)).toBeNull();
+    expect(native.store.run(run.id)).toBeNull();
+    expect(existsSync(path.join(bot.home, "runs"))).toBe(false);
+    expect(readFileSync(path.join(bot.home, "memory", "MEMORY.md"), "utf8")).toBe("- 기억");
+    expect(existsSync(path.join(bot.home, "SOUL.md"))).toBe(true);
+    expect((await registry.chatBots()).items).toEqual([]);
+
+    const second = await create({ name: "둘째" });
+    expect(await (await call("POST", `/api/v1/bots/native/${second.id}/delete`, { purge: true })).json()).toMatchObject({ removed: true, purged: true });
+    expect(existsSync(second.home)).toBe(false);
+    expect(existsSync(bot.home)).toBe(true);
+  });
+
+  test("에이전트 CLI가 없으면 목록이 까닭을 알리고, 봇 설정은 그대로 고칠 수 있다", async () => {
+    native.runner.close();
+    native = bots(f, { path: null, reason: "Claude Code CLI(claude)를 찾지 못했습니다." });
+    const handle = handler(f.service, f.config, { nativeBots: native });
+    const origin = `http://127.0.0.1:${f.config.webPort}`;
+    const post = (pathname: string, body: unknown) => Promise.resolve(handle(new Request(`${origin}${pathname}`, {
+      method: "POST", headers: { Host: new URL(origin).host, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(body) })));
+    expect((await post("/api/v1/bots/native", { name: "조수" })).status).toBe(201);
+    const list = await (await Promise.resolve(handle(new Request(`${origin}/api/v1/bots/native`, { headers: { Host: new URL(origin).host } })))).json() as NativeBotListResponse;
+    expect(list.cli).toEqual({ ok: false, reason: "Claude Code CLI(claude)를 찾지 못했습니다.", testedVersion: "2.1.341" });
+    expect(list.items.map((item) => item.name)).toEqual(["조수"]);
+  });
+});
+
+describe("relay bot CLI와 훅", () => {
+  let dir: string;
+  beforeEach(() => { dir = temporary(); });
+  afterEach(() => cleanup(dir));
+
+  /** 이 테스트를 돌리는 호스트의 세션·봇 환경이 새어 들지 않게 한다. */
+  const clean = (extra: Record<string, string | undefined> = {}): Record<string, string | undefined> => ({
+    ...process.env, RELAY_DATA_DIR: dir, RELAY_BOT_ID: undefined, RELAY_RUN_ID: undefined, RELAY_CHAT_ID: undefined,
+    CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined, GROK_SESSION_ID: undefined, RELAY_CLAUDE_CLI: undefined, ...extra,
+  });
+  const relay = (args: string[], env: Record<string, string | undefined> = {}, stdin?: string) => {
+    const result = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), ...args, "--data-dir", dir],
+      { cwd: root, env: clean(env), stdout: "pipe", stderr: "pipe", ...(stdin !== undefined ? { stdin: Buffer.from(stdin) } : {}) });
+    return { code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
+  };
+  const json = (args: string[], env: Record<string, string | undefined> = {}) => {
+    const result = relay([...args, "--json"], env);
+    return { ...result, data: JSON.parse(result.stdout || result.stderr) };
+  };
+
+  test("CLI로 만든 봇은 채팅의 봇 목록에 나오고, 고치고 지울 수 있다", async () => {
+    const project = path.join(dir, "프로젝트 폴더");
+    const added = json(["bot", "add", "조수", "--description", "코드를 읽는다", "--level", "read", "--project", project, "--allow", "Bash(git status *)", "--budget", "1.5"]);
+    expect(added.code).toBe(0);
+    const bot = added.data.bot as NativeBotResponse["bot"];
+    expect(bot).toMatchObject({ name: "조수", description: "코드를 읽는다", level: "read", projectPaths: [project], allowedTools: ["Bash(git status *)"], budgetUsd: 1.5, enabled: true,
+      home: path.join(dir, "bots", bot.id) });
+    expect(readFileSync(path.join(bot.home, "CLAUDE.md"), "utf8")).toContain("권한 수준: **읽기**");
+    // 한글이 든 JSON은 \uXXXX로 적혀 어느 셸에서 읽어도 같은 값이다.
+    expect(added.stdout).not.toMatch(/[가-힣]/);
+
+    // 서버가 여는 것과 같은 저장소에서 채팅의 봇 목록을 읽는다(에이전트 CLI만 가짜다).
+    const { loadConfig } = await import("../src/config");
+    const { openDatabase } = await import("../src/db/database");
+    const db = openDatabase(loadConfig(dir));
+    try {
+      const store = new NativeBotStore(db);
+      const botsDirectory = path.join(dir, "bots");
+      const adapter = new NativeBotAdapter({ store, runner: new BotRunner({ store, botsDirectory }), botsDirectory, resolveCli: () => ({ path: "claude-for-test" }), readVersion: async () => "2.1.341" });
+      expect((await new BotRegistry([adapter]).chatBots()).items).toEqual([{ id: `native:${bot.id}`, adapterId: "native", name: "조수", agent: "Claude Code", description: "코드를 읽는다", status: "online" }]);
+    } finally { db.close(); }
+
+    const listed = json(["bot", "list"]);
+    expect(listed.data.items.map((item: { id: string }) => item.id)).toEqual([bot.id]);
+    expect(relay(["bot", "list"]).stdout).toContain(`조수 · 읽기 · 켜짐 · ID: ${bot.id}`);
+    const shown = relay(["bot", "show", "조수"]);
+    expect(shown.stdout).toContain(project);
+    expect(shown.stdout).toContain("── SOUL.md ──");
+
+    const edited = json(["bot", "edit", bot.id.slice(0, 8), "--level", "work", "--add-allow", "Bash(npm test *)", "--remove-allow", "Bash(git status *)", "--no-projects",
+      "--description", "none", "--budget", "none", "--model", "claude-sonnet-5-5", "--disable"]);
+    expect(edited.code).toBe(0);
+    expect(edited.data.bot).toMatchObject({ level: "work", allowedTools: ["Bash(npm test *)"], projectPaths: [], description: "", budgetUsd: null, model: "claude-sonnet-5-5", enabled: false, name: "조수" });
+    expect(json(["bot", "edit", "조수", "--model", "none", "--enable"]).data.bot).toMatchObject({ model: null, enabled: true, level: "work" });
+
+    expect(json(["bot", "edit", "조수"]).code).toBe(2);
+    expect(json(["bot", "edit", "조수", "--level", "root"]).data.error.code).toBe("INVALID_ARGUMENT");
+    expect(json(["bot", "show", "없는 봇"])).toMatchObject({ code: 3, data: { error: { code: "NOT_FOUND" } } });
+    expect(json(["bot", "add", "둘째", "--project", "relative"]).data.bot.projectPaths).toEqual([path.resolve(root, "relative")]);
+
+    const removed = json(["bot", "rm", "조수"]);
+    expect(removed.data).toMatchObject({ id: bot.id, name: "조수", removed: true, purged: false });
+    expect(existsSync(path.join(bot.home, "SOUL.md"))).toBe(true);
+    expect(json(["bot", "rm", "둘째", "--purge"]).data.purged).toBe(true);
+    expect(json(["bot", "list"]).data.items).toEqual([]);
+  });
+
+  test("봇의 실행 안에서는 relay bot을 쓸 수 없다", () => {
+    const made = json(["bot", "add", "조수"]);
+    expect(made.code).toBe(0);
+    const inside = { RELAY_BOT_ID: made.data.bot.id };
+    for (const args of [["bot", "list"], ["bot", "show", "조수"], ["bot", "add", "몰래"], ["bot", "edit", "조수", "--level", "full"], ["bot", "rm", "조수", "--purge"]]) {
+      const refused = json(args, inside);
+      expect(refused.code).toBe(2);
+      expect(refused.data.error.code).toBe("FORBIDDEN");
+    }
+    const after = json(["bot", "list"]).data.items;
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ name: "조수", level: "work" });
+  });
+
+  test("훅은 봇의 실행을 기록하지 않고 안내도 넣지 않는다", () => {
+    const bot = json(["bot", "add", "조수"]).data.bot as NativeBotResponse["bot"];
+    const hook = (payload: Record<string, unknown>, env: Record<string, string | undefined> = {}, ...flags: string[]) =>
+      relay(["hook", "claude", ...flags], env, JSON.stringify(payload));
+    const recorded = (id: string) => json(["show", id, "--provider", "anthropic"]).code === 0;
+
+    // 봇이 아닌 세션은 그대로 기록되고 안내를 받는다.
+    const normal = hook({ session_id: "normal-session", cwd: root, hook_event_name: "SessionStart" });
+    expect(JSON.parse(normal.stdout).hookSpecificOutput.additionalContext).toContain("relay-session");
+    expect(recorded("normal-session")).toBe(true);
+
+    // 환경 변수로 알아본다.
+    const byEnvironment = hook({ session_id: "bot-env-session", cwd: root, hook_event_name: "SessionStart" }, { RELAY_BOT_ID: bot.id });
+    expect(byEnvironment).toMatchObject({ code: 0, stdout: "{}\n", stderr: "" });
+    expect(recorded("bot-env-session")).toBe(false);
+
+    // 환경 변수가 전해지지 않아도 작업 폴더가 봇의 집 폴더면 알아본다.
+    const byFolder = hook({ session_id: "bot-home-session", cwd: bot.home, hook_event_name: "SessionStart" });
+    expect(byFolder).toMatchObject({ code: 0, stdout: "{}\n", stderr: "" });
+    expect(recorded("bot-home-session")).toBe(false);
+    for (const flag of ["--end", "--compact", "--model-switch"]) {
+      expect(hook({ session_id: "bot-home-session", cwd: bot.home, model: "claude-sonnet-5-5" }, {}, flag)).toMatchObject({ code: 0, stdout: "{}\n" });
+    }
+    expect(recorded("bot-home-session")).toBe(false);
+
+    // 이름만 비슷한 폴더(Relay가 쓴 지침이 없다)는 봇으로 보지 않는다.
+    const lookalike = path.join(dir, "elsewhere", "bots", "bot_0123456789ab");
+    mkdirSync(lookalike, { recursive: true });
+    writeFileSync(path.join(lookalike, "CLAUDE.md"), "# 내 프로젝트\n", "utf8");
+    expect(JSON.parse(hook({ session_id: "lookalike-session", cwd: lookalike, hook_event_name: "SessionStart" }).stdout).hookSpecificOutput).toBeDefined();
+    expect(recorded("lookalike-session")).toBe(true);
+  });
+});

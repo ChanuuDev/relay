@@ -37,6 +37,9 @@ import { handoffMarkdown } from "./web/lib/handoff";
 import { sessionCommand } from "./web/lib/session-context";
 import { freePort, parseLaunchUrl, reservedPortRange, runningDataDirectory, startDetached, stopServer } from "./web/control";
 import { startServer } from "./web/server";
+import { runShim } from "./bots/native/shim";
+import { isBotHome } from "./bots/native/home";
+import { botCommands } from "./bots/native/bot-cli";
 import { version } from "../package.json";
 
 const program = new Command().name("relay").description("로컬 AI Agent 세션 기록과 브라우저 조회")
@@ -283,6 +286,8 @@ inboxCommands(program, { asciiJson });
 // 설계를 Task로 쪼개 등록하고 업무 보드에서 하나씩 진행한다. 쓰는 법은 relay-task 스킬에 있다.
 taskCommands(program, { asciiJson, memoIndex });
 loopCommands(program, { asciiJson, memoIndex });
+// Relay 내장 봇(Relay가 에이전트 CLI를 직접 띄우는 봇)을 만들고 권한을 바꾼다. 봇 자신은 쓸 수 없다.
+botCommands(program, { asciiJson });
 
 // 메모 지식 그래프를 AI 에이전트의 작업 맥락으로 읽는다. 메모 앱의 그래프 보기와 같은 계산을 쓰며, 쓰는 법은 relay-graph 스킬에 있다.
 const graph = program.command("graph").description("AI 에이전트용 메모 지식 그래프: 지도·맥락 묶음·이웃·경로·제안 연결 (relay-graph 스킬 참고)");
@@ -419,6 +424,9 @@ program.command("hook <agent>").description(`Agent 세션 훅의 JSON을 stdin�
       const parsed: unknown = raw.trim() ? JSON.parse(raw) : {};
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
       const payload = parsed as Record<string, unknown>;
+      // Relay 내장 봇의 실행은 기록하지 않는다. 그 대화는 Relay Chat이 남기고, 기록 안내를 봇의 맥락에 넣지 않는다.
+      // 훅 프로세스가 환경 변수를 물려받지 못하는 호스트에 대비해 작업 폴더가 봇의 집 폴더인지도 본다.
+      if (process.env.RELAY_BOT_ID || (typeof payload.cwd === "string" && isBotHome(payload.cwd))) return;
       // A subagent shares the host session; only the session itself is recorded or closed.
       if (payload.agent_id || payload.subagentType || payload.subagent_type || !Object.hasOwn(PROVIDERS, alias)) return;
       const host = alias as ProviderAlias;
@@ -513,6 +521,12 @@ program.command("version").description("실행 파일의 버전·커밋·빌드 
     const info = { schemaVersion: 1, version, revision: process.env.RELAY_BUILD_REVISION || null, builtAt: process.env.RELAY_BUILT_AT || null };
     process.stdout.write(c.optsWithGlobals().json ? `${JSON.stringify(info)}\n`
       : `Relay ${version}${info.revision ? ` · 커밋 ${info.revision.slice(0, 7)}` : ""}${info.builtAt ? ` · 빌드 ${info.builtAt}` : " · 소스 실행"}\n`);
+  });
+
+// 내장 봇의 한 차례를 지키는 프로세스. 서버(BotRunner)가 분리해 띄운다. 사람이 직접 부르는 명령이 아니다.
+program.command("bot-run <dir>", { hidden: true }).description("(내부) 내장 봇의 한 차례를 지키는 프로세스")
+  .action(async (dir: string) => {
+    process.exitCode = await runShim(path.resolve(dir));
   });
 
 program.command("install-hooks").description("Claude/Grok/Codex 세션 훅·시작 안내 등록 및 스킬 설치")

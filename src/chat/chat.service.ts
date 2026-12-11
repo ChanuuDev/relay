@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  CHAT_UPLOAD_ID_LENGTH, MAX_CHAT_UPLOAD_BYTES, chatTitleOf, chatTranscript, chatUploadName, composeChatMessage, imageTypeOf,
+  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, CHAT_UPLOAD_ID_LENGTH, MAX_CHAT_UPLOAD_BYTES, chatTitleOf, chatTranscript, chatUploadName, composeChatMessage, imageTypeOf,
   type ChatAttachment, type ChatBotsResponse, type ChatDetailResponse, type ChatListResponse, type ChatMessage, type ChatSendInput, type ChatStartInput,
   type ChatUploadInput, type ChatUploadResponse,
 } from "@relay/core";
@@ -14,7 +14,6 @@ import type { ChatStore } from "./chat.store";
 const SYNC_INTERVAL_MS = 1_000;
 const INTERRUPTED = "보내는 중에 Relay가 다시 시작되어 봇에게 닿았는지 알 수 없습니다. 다시 보내 주세요.";
 const UNREACHABLE = "이 봇의 답을 받아 올 수 없습니다. 봇 연결을 확인하고 다시 보내 주세요.";
-const STOPPED = "기다리기를 그만두었습니다. 봇은 답을 계속 쓰고 있을 수 있습니다.";
 const EXTENSIONS: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/avif": ".avif" };
 
 const withoutDispatch = (ref: Record<string, unknown> | null): Record<string, unknown> | null => {
@@ -33,6 +32,9 @@ export class ChatService {
   private readonly jobs = new Set<Promise<void>>();
   private readonly syncing = new Map<string, Promise<void>>();
   private readonly syncedAt = new Map<string, number>();
+  /** 지금 멈추는 중인 채팅. 이 동안에는 뒤에서 온 「끝났다」 알림으로 답을 적지 않는다(멈춤이 적는다). */
+  private readonly stopping = new Set<string>();
+  private readonly unsubscribe: () => void;
 
   constructor(
     private readonly store: ChatStore,
@@ -40,7 +42,20 @@ export class ChatService {
     /** 붙여 넣거나 끌어 놓은 그림·파일과, 인자로 보내기에 긴 글을 두는 폴더. */
     private readonly uploadsDirectory: string,
     private readonly now: () => number = Date.now,
-  ) {}
+  ) {
+    // 봇이 답을 끝냈다고 알리면 화면이 묻지 않아도 바로 받아 적는다. 화면을 닫아 둔 채팅이 「답하는 중」으로 남지 않는다.
+    this.unsubscribe = this.registry.onChatSettled((_adapterId, threadId) => {
+      this.syncedAt.delete(threadId);
+      const job = this.sync(threadId);
+      this.jobs.add(job);
+      void job.finally(() => this.jobs.delete(job));
+    });
+  }
+
+  /** 봇의 알림을 그만 듣는다(서버를 닫을 때). */
+  close(): void {
+    this.unsubscribe();
+  }
 
   bots(refresh = false): Promise<ChatBotsResponse> {
     return this.registry.chatBots(refresh);
@@ -63,8 +78,7 @@ export class ChatService {
 
   /** 새 채팅을 만들고 첫 말을 보낸다. */
   async start(input: ChatStartInput): Promise<ChatDetailResponse> {
-    const match = (bots: ChatBotsResponse) => bots.items.find((bot) => bot.adapterId === input.target.adapterId && bot.id === input.target.targetId);
-    const bot = match(await this.registry.chatBots()) ?? match(await this.registry.chatBots(true));
+    const bot = await this.registry.chatBot(input.target.adapterId, input.target.targetId);
     if (!bot) throw new RelayError("NOT_FOUND", "채팅할 봇을 찾을 수 없습니다. 봇 목록을 새로 고쳐 주세요.", 3, 404);
     this.checkChats(input.attachments, null);
     const thread = this.store.createThread({ adapterId: bot.adapterId, targetId: bot.id, targetName: bot.name, agent: bot.agent ?? null, title: chatTitleOf(input) });
@@ -135,14 +149,31 @@ export class ChatService {
     return this.snapshot(id);
   }
 
-  /** 답 기다리기를 그만둔다. 봇을 멈추는 것은 아니다(멈추는 통로가 없다). */
-  stop(id: string): ChatDetailResponse {
+  /**
+   * 답을 멈춘다. 멈추는 통로가 있는 봇(Relay 봇)은 쓰고 있던 답을 실제로 끝내고, 그때까지의 진행 과정을 남긴다.
+   * 통로가 없는 봇은 기다리기만 그만둔다(봇은 답을 계속 쓸 수 있다).
+   */
+  async stop(id: string): Promise<ChatDetailResponse> {
     const thread = this.store.need(id);
-    if (thread.state === "working") {
+    if (thread.state !== "working") return this.snapshot(id);
+    const ref = withoutDispatch(thread.externalRef);
+    const request = { threadId: id, targetName: thread.targetName, externalRef: ref };
+    this.stopping.add(id);
+    try {
+      const result = await this.registry.chatStop(thread.adapterId, request);
+      // 멈춘 뒤의 마지막 모습(그때까지의 걸음)을 한 번 받아 둔다. 멈추기 직전에 답이 끝났으면 그 답을 적는다.
+      const last = result.supported ? await this.registry.chatSync(thread.adapterId, request) : null;
+      const current = this.store.thread(id);
+      if (!current) throw new RelayError("NOT_FOUND", "채팅을 찾을 수 없습니다.", 3, 404);
       const pending = this.store.pending(id);
-      if (pending) this.store.updateMessage(pending.id, { state: "failed", error: STOPPED });
-      this.store.updateThread(id, { state: "idle", error: null, externalRef: withoutDispatch(thread.externalRef) });
-    }
+      if (pending && last?.state === "done") this.store.updateMessage(pending.id, { state: "done", text: last.text, activity: last.activity });
+      else if (pending) {
+        this.store.updateMessage(pending.id, { state: "failed", error: result.stopped ? CHAT_HALTED_TEXT : CHAT_GAVE_UP_TEXT, ...(last ? { activity: last.activity } : {}) });
+      }
+      const nextRef = last?.externalRef === undefined ? withoutDispatch(current.externalRef) : last.externalRef;
+      this.store.updateThread(id, { state: "idle", error: null, externalRef: nextRef });
+      this.syncedAt.delete(id);
+    } finally { this.stopping.delete(id); }
     return this.snapshot(id);
   }
 
@@ -152,7 +183,9 @@ export class ChatService {
   }
 
   remove(id: string): { schemaVersion: 1; revision: number; deleted: boolean } {
-    this.store.need(id);
+    const thread = this.store.need(id);
+    // 봇 쪽에 남은 것(돌고 있는 답, 일지)을 먼저 치운다.
+    this.registry.chatRemoved(thread.adapterId, { threadId: id, targetName: thread.targetName, externalRef: withoutDispatch(thread.externalRef) });
     const { deleted, attachments } = this.store.deleteThread(id);
     this.syncedAt.delete(id);
     // 이 채팅만 쓰던 올린 파일을 치운다. 실패해도 지우기는 끝난 것이다.
@@ -239,13 +272,18 @@ export class ChatService {
         this.store.updateThread(threadId, { externalRef: { ...(ref ?? {}), dispatching: user.id } });
         const receipt = await this.registry.chatSend(thread.adapterId, {
           threadId, messageId: user.id, target: { targetId: thread.targetId, label: thread.targetName }, title: thread.title, text, externalRef: ref, history,
-          spill: (long) => this.spill(threadId, user.id, long),
+          spill: (long) => this.spill(threadId, user.id, long), attachments: user.attachments,
         });
-        if (!this.store.thread(threadId)) return; // 그 사이 채팅을 지웠다.
         const nextRef = receipt.externalRef === undefined ? ref : receipt.externalRef;
+        if (!this.store.thread(threadId)) {
+          // 그 사이 채팅을 지웠다. 방금 시작한 답이 주인 없이 돌지 않게 치운다.
+          if (receipt.state === "working") this.registry.chatRemoved(thread.adapterId, { threadId, targetName: thread.targetName, externalRef: nextRef });
+          return;
+        }
         const pending = this.store.message(pendingId);
         if (!pending || pending.state !== "working") {
-          // 그 사이 기다리기를 그만두었다. 봇 쪽 채팅은 이어 쓸 수 있게 남긴다.
+          // 그 사이 멈췄다. 방금 시작한 답도 멈추고, 봇 쪽 채팅은 이어 쓸 수 있게 남긴다.
+          if (receipt.state === "working") void this.registry.chatStop(thread.adapterId, { threadId, targetName: thread.targetName, externalRef: nextRef });
           this.store.updateThread(threadId, { externalRef: receipt.state === "failed" ? ref : nextRef });
           return;
         }
@@ -281,7 +319,7 @@ export class ChatService {
 
   private async check(threadId: string): Promise<void> {
     const thread = this.store.thread(threadId);
-    if (!thread || thread.state !== "working" || this.sending.has(threadId)) return;
+    if (!thread || thread.state !== "working" || this.sending.has(threadId) || this.stopping.has(threadId)) return;
     const pending = this.store.pending(threadId);
     if (!pending) { this.store.updateThread(threadId, { state: "idle" }); return; }
     const ref = withoutDispatch(thread.externalRef);
@@ -296,7 +334,7 @@ export class ChatService {
     // 묻는 사이 채팅을 지웠거나 기다리기를 그만두었으면 쓰지 않는다.
     const current = this.store.thread(threadId);
     const still = current?.state === "working" ? this.store.pending(threadId) : null;
-    if (!current || !still || still.id !== pending.id || this.sending.has(threadId)) return;
+    if (!current || !still || still.id !== pending.id || this.sending.has(threadId) || this.stopping.has(threadId)) return;
     const nextRef = update.externalRef === undefined ? {} : { externalRef: update.externalRef };
     if (update.state === "working") {
       this.store.updateMessage(pending.id, { activity: update.activity });

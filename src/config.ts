@@ -5,7 +5,13 @@ import { RelayError, storageError } from "./errors";
 import { directory, integer } from "./validation";
 
 export interface OrcaBotConfig { enabled?: boolean; acceptRemote?: boolean; cli?: string | null; allowedBots?: string[]; pollSeconds?: number }
-export interface BotsConfig { orca?: OrcaBotConfig }
+/**
+ * Relay 내장 봇(Relay가 에이전트 CLI를 직접 띄우는 봇). claudeCli: Claude Code 실행 파일 경로(비면 PATH에서 찾는다),
+ * maxRuns: 한 번에 도는 차례 수, turnMinutes: 한 차례의 시간 제한, journalDays: 끝난 차례의 일지를 두는 날 수,
+ * acceptRemote: 다른 기기에서 온 전달을 받을지(기본 받지 않는다).
+ */
+export interface NativeBotConfig { enabled?: boolean; acceptRemote?: boolean; claudeCli?: string | null; maxRuns?: number; turnMinutes?: number; journalDays?: number }
+export interface BotsConfig { orca?: OrcaBotConfig; native?: NativeBotConfig }
 /** shareFiles: 브라우저 모드 화면에서 이 PC의 파일을 보게 할지(기본 켜짐, false면 끔). src/remote/agent.ts */
 export interface RemoteConfig { url: string; token: string; deviceId?: string | null; deviceName?: string; shareFiles?: boolean }
 /** holidayApiKey: 공휴일 공공 API(한국천문연구원 특일 정보) 인증키. 로컬 모드에서 매일 00시에 공휴일을 받는다(src/planner/holidays.ts).
@@ -68,7 +74,7 @@ export function loadConfig(dataDir?: string, port?: string): Config {
   if (raw.bots !== undefined) {
     if (!raw.bots || Array.isArray(raw.bots) || typeof raw.bots !== "object") throw new RelayError("INVALID_CONFIG", "config.json의 bots 설정은 객체여야 합니다.");
     const rawBots = raw.bots as Record<string, unknown>;
-    if (Object.keys(rawBots).some(k => k !== "orca")) throw new RelayError("INVALID_CONFIG", "config.json의 bots에서 알 수 없는 키가 있습니다.");
+    if (Object.keys(rawBots).some(k => k !== "orca" && k !== "native")) throw new RelayError("INVALID_CONFIG", "config.json의 bots에서 알 수 없는 키가 있습니다.");
     let orca: OrcaBotConfig | undefined;
     if (rawBots.orca !== undefined) {
       if (!rawBots.orca || Array.isArray(rawBots.orca) || typeof rawBots.orca !== "object") throw new RelayError("INVALID_CONFIG", "bots.orca는 객체여야 합니다.");
@@ -91,7 +97,29 @@ export function loadConfig(dataDir?: string, port?: string): Config {
         ...(pollSeconds !== undefined ? { pollSeconds } : {}),
       };
     }
-    bots = { ...(orca ? { orca } : {}) };
+    let native: NativeBotConfig | undefined;
+    if (rawBots.native !== undefined) {
+      if (!rawBots.native || Array.isArray(rawBots.native) || typeof rawBots.native !== "object") throw new RelayError("INVALID_CONFIG", "bots.native는 객체여야 합니다.");
+      const n = rawBots.native as Record<string, unknown>;
+      if (Object.keys(n).some(k => !["enabled", "acceptRemote", "claudeCli", "maxRuns", "turnMinutes", "journalDays"].includes(k))) {
+        throw new RelayError("INVALID_CONFIG", "bots.native에 허용하지 않는 키가 있습니다.");
+      }
+      if (n.enabled !== undefined && typeof n.enabled !== "boolean") throw new RelayError("INVALID_CONFIG", "bots.native.enabled는 boolean이어야 합니다.");
+      if (n.acceptRemote !== undefined && typeof n.acceptRemote !== "boolean") throw new RelayError("INVALID_CONFIG", "bots.native.acceptRemote는 boolean이어야 합니다.");
+      if (n.claudeCli !== undefined && n.claudeCli !== null && (typeof n.claudeCli !== "string" || !n.claudeCli.trim())) throw new RelayError("INVALID_CONFIG", "bots.native.claudeCli는 문자열 또는 null이어야 합니다.");
+      const maxRuns = n.maxRuns === undefined ? undefined : integer(n.maxRuns, "bots.native.maxRuns", 2, 1, 8);
+      const turnMinutes = n.turnMinutes === undefined ? undefined : integer(n.turnMinutes, "bots.native.turnMinutes", 30, 1, 720);
+      const journalDays = n.journalDays === undefined ? undefined : integer(n.journalDays, "bots.native.journalDays", 7, 0, 365);
+      native = {
+        ...(n.enabled !== undefined ? { enabled: n.enabled } : {}),
+        ...(n.acceptRemote !== undefined ? { acceptRemote: n.acceptRemote } : {}),
+        ...(n.claudeCli !== undefined ? { claudeCli: n.claudeCli === null ? null : (n.claudeCli as string).trim() } : {}),
+        ...(maxRuns !== undefined ? { maxRuns } : {}),
+        ...(turnMinutes !== undefined ? { turnMinutes } : {}),
+        ...(journalDays !== undefined ? { journalDays } : {}),
+      };
+    }
+    bots = { ...(orca ? { orca } : {}), ...(native ? { native } : {}) };
   }
   return { dataDirectory, databasePath: path.join(dataDirectory, "relay.db"),
     webHost: "127.0.0.1", webPort: integer(port, "port", configPort, 1, 65535), retentionDays,
