@@ -3,8 +3,9 @@ import { Activity, Building2, Calculator, CalendarDays, ChevronRight, FolderOpen
 import { APPS, APP_IDS, type AppId } from "../lib/app-config";
 import { useBlueprints } from "../lib/blueprint";
 import { useDesktop } from "../lib/desktop-store";
+import { MobileHome } from "./home";
 import { startLongPress } from "./long-press";
-import { closePanel, openPanel, pickApp, startNav, topOverlay, useMobileNav, type Side } from "./nav";
+import { closePanel, openPanel, pickApp, showHome, startNav, topOverlay, useMobileNav, type Side } from "./nav";
 import type { Connection } from "../components/desktop/menu-bar";
 import { MobileApp, setPlace, useHeading, usePanelTitle } from "./slots";
 
@@ -22,7 +23,7 @@ const PINNED: AppId[] = ["chat", "blueprint", "tasks", "calendar", "notes", "ses
 const OTHERS = APP_IDS.filter((id) => !PINNED.includes(id) && id !== "settings");
 
 export function MobileShell({ view, connection, children }: { view: (app: AppId) => ReactNode; connection: Connection; children?: ReactNode }) {
-  const app = useDesktop((state) => state.focused) ?? "chat";
+  const app = useDesktop((state) => state.focused);
   const windows = useDesktop((state) => state.windows);
   const panel = useMobileNav((state) => state.panel);
   const alive = APP_IDS.filter((id) => windows[id].open);
@@ -35,18 +36,19 @@ export function MobileShell({ view, connection, children }: { view: (app: AppId)
     return () => document.removeEventListener("keydown", key);
   }, []);
   // 패널에서 앱이나 항목을 골라 닫혔으면 초점은 본문으로 간다. 닫기만 했으면 패널을 연 단추로 돌아간다(Panel).
-  return <div className="mobile" data-app={app} data-panel={panel ?? undefined}>
+  return <div className="mobile" data-app={app ?? "home"} data-panel={panel ?? undefined}>
     <div className="m-aurora" aria-hidden="true" />
     <div className="m-stage" inert={panel !== null}>
-      <TopBar app={app} />
+      {app && <TopBar app={app} />}
       {connection === "offline" && <p className="m-offline" role="status">연결이 끊겨 다시 잇는 중입니다. 적던 내용은 그대로 남아 있습니다.</p>}
       <main id="workspace" className="m-main" tabIndex={-1}>
+        {!app && <MobileHome names={APP_NAMES} />}
         {alive.map((id) => <div key={id} className="m-app" data-app={id} hidden={id !== app}><MobileApp.Provider value={id}>{view(id)}</MobileApp.Provider></div>)}
       </main>
     </div>
     <div className="m-scrim" data-open={panel ? "" : undefined} onClick={closePanel} aria-hidden="true" />
-    <Panel side="left" open={panel === "left"} label="앱과 목록"><LeftPanel app={app} alive={alive} /></Panel>
-    <Panel side="right" open={panel === "right"} label="상세"><RightPanel app={app} alive={alive} /></Panel>
+    <Panel side="left" open={panel === "left"} label="앱과 목록"><LeftPanel app={app ?? "chat"} alive={alive} /></Panel>
+    <Panel side="right" open={panel === "right"} label="상세"><RightPanel app={app ?? "chat"} alive={alive} /></Panel>
     <div id="m-toasts" />
     {children}
   </div>;
@@ -57,8 +59,11 @@ function TopBar({ app }: { app: AppId }) {
   const unread = useBlueprints((state) => state.inboxUnread);
   const name = APP_NAMES[app];
   return <header className="m-top">
+    <div className="m-nav-pair">
+    <button type="button" aria-label="Relay 홈" onClick={() => showHome()}><img src="/icons/app-192.png" alt="" width="28" height="28" /></button>
     <button type="button" id="m-open-left" className="m-round" aria-label="메뉴 열기" aria-haspopup="dialog" onClick={() => openPanel("left")}><Menu aria-hidden="true" />
       {unread > 0 && <span className="m-dot" role="img" aria-label={`새 회신 ${unread}건`} />}</button>
+    </div>
     <div className="m-title">
       <h1>{heading?.title || name}</h1>
       <p>{heading?.subtitle ?? (heading?.title && heading.title !== name ? name : "Relay")}</p>

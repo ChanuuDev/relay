@@ -13,6 +13,52 @@ const note = (page: Page) => appView(page, "notes").locator(".note-title");
 const back = (page: Page) => page.evaluate(() => history.back());
 const closed = (page: Page) => expect(page.locator(".m-panel[data-open]")).toHaveCount(0);
 
+test("home: 홈의 두 줄 바로가기와 전체 앱, 메모 탐색과 검색 복귀", async ({ page }) => {
+  const errors = watchErrors(page);
+  await seed();
+  await page.goto(env.url);
+  const grid = page.getByRole("navigation", { name: "홈 바로가기" });
+  await expect(grid.getByRole("button")).toHaveCount(10);
+  await expect(page.locator(".mh-weeks > span")).toHaveCount(22);
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    const layout = await grid.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
+    expect(new Set(layout).size).toBe(2);
+    expect(layout.filter((y) => y === layout[0])).toHaveLength(5);
+    expect(await page.locator(".mh").evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  }
+  await grid.getByText("전체 앱").tap();
+  await expect(page.locator(".mh-grid button")).toHaveCount(15);
+  await page.getByText("바로가기 편집").tap();
+  await page.getByLabel("1번 바로가기", { exact: true }).selectOption("tasks");
+  await page.getByText("완료", { exact: true }).tap();
+  await page.getByRole("button", { name: "뒤로", exact: true }).tap();
+  await expect(grid.getByRole("button").first()).toContainText("태스크");
+  await page.reload();
+  await expect(grid.getByRole("button").first()).toContainText("태스크");
+  await grid.getByText("메모").tap();
+  const notes = appView(page, "notes"), list = notes.locator(".m-note-list");
+  await expect(title(page)).toHaveText("메모 홈");
+  await expect(left(page).locator(".notes-tree")).toHaveCount(0);
+  for (const name of ["Relay", "설계", "모바일 설계안"]) await list.getByText(name, { exact: true }).tap();
+  await expect(note(page)).toHaveValue("모바일 설계안");
+  await notes.getByRole("button", { name: "상위 폴더" }).tap();
+  await expect(title(page)).toHaveText("설계");
+  await notes.getByRole("button", { name: "메모 홈", exact: true }).tap();
+  const search = notes.getByLabel("메모 검색");
+  await search.fill("검토 기준");
+  await notes.locator(".notes-results").getByText("검토 기준", { exact: true }).first().tap();
+  await expect(note(page)).toHaveValue("검토 기준");
+  await back(page);
+  await expect(search).toHaveValue("검토 기준");
+  await notes.locator(".m-found-path").first().tap();
+  await expect(title(page)).toHaveText("설계");
+  await page.getByRole("button", { name: "Relay 홈" }).tap();
+  await page.locator(".mh-recent").getByText("검토 기준").tap();
+  await expect(note(page)).toHaveValue("검토 기준");
+  expect(errors).toEqual([]);
+});
+
 test("shell: 휴대폰에서는 독과 창 대신 한 앱이 화면을 채우고, 모든 앱에 두 번 안에 닿는다", async ({ page }) => {
   const errors = watchErrors(page);
   await openMobile(page);
@@ -98,15 +144,14 @@ test("back: 뒤로 가기는 확인창 → 패널 → 앞서 보던 항목 차�
   await openMobile(page);
   await expect(title(page)).toHaveText("지울 대화");
   await goApp(page, "메모", "notes");
-  await openLeft(page);
-  const tree = left(page).locator(".notes-tree");
+  const tree = appView(page, "notes").locator(".m-note-list");
   await tree.getByText("주간 회의", { exact: true }).tap();
   await expect(note(page)).toHaveValue("주간 회의"); await closed(page);
-  await openLeft(page);
+  await page.getByRole("button", { name: "상위 폴더" }).tap();
   await tree.getByText("Relay", { exact: true }).tap(); await tree.getByText("설계", { exact: true }).tap();
-  await expect(left(page)).toHaveAttribute("data-open", "");
   await tree.getByText("검토 기준", { exact: true }).tap();
   await expect(note(page)).toHaveValue("검토 기준");
+  for (const heading of ["설계", "Relay", "메모 홈"]) { await back(page); await expect(title(page)).toHaveText(heading); }
   await back(page); await expect(note(page)).toHaveValue("주간 회의"); await closed(page);
   await goApp(page, "채팅", "chat");
   await openRight(page);
@@ -127,8 +172,7 @@ test("hold: 길게 누르면 원래의 우클릭 메뉴가 열리고, 손을 떼
   await seed();
   await openMobile(page);
   await goApp(page, "메모", "notes");
-  await openLeft(page);
-  const row = left(page).locator(".notes-tree").getByText("주간 회의", { exact: true });
+  const row = appView(page, "notes").locator(".m-note-list").getByText("주간 회의", { exact: true });
   const box = (await row.boundingBox())!, x = Math.round(box.x + 20), y = Math.round(box.y + box.height / 2);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
@@ -137,7 +181,7 @@ test("hold: 길게 누르면 원래의 우클릭 메뉴가 열리고, 손을 떼
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await page.waitForTimeout(250);
   await expect(menu).toBeVisible();
-  await expect(left(page)).toHaveAttribute("data-open", "");
+  await closed(page);
   await expect(menu.getByRole("menuitem", { name: "제목 바꾸기" }).first()).toBeVisible();
 });
 

@@ -12,6 +12,12 @@ export interface InstallPromptEvent extends Event {
 
 /** 휴대폰에서 설치를 시작하는 곳. 모바일 매니페스트는 이 페이지의 HTML에만 있다. */
 export const INSTALL_PAGE = "/mobile/install";
+/** 설치 안내에서 돌아오는 길이라는 표시. 서버가 referrer를 보내지 않아 탭에 남기고, 화면이 뜰 때 한 번 읽고 지운다. */
+const RETURN_KEY = "relay-mobile-return";
+export function markReturn() { try { sessionStorage.setItem(RETURN_KEY, "1"); } catch { /* 남기지 못하면 홈에서 시작한다. */ } }
+export function takeReturn(): boolean {
+  try { const marked = sessionStorage.getItem(RETURN_KEY) !== null; sessionStorage.removeItem(RETURN_KEY); return marked; } catch { return false; }
+}
 
 /** 이 화면이 열린 창. fullscreen은 홈 화면에서 전체화면으로 시작한 앱이다. */
 export type DisplayMode = "browser" | "standalone" | "fullscreen";

@@ -3,7 +3,7 @@ import {
   type RefObject,
 } from "react";
 import {
-  ChevronLeft, ChevronRight, Copy, Crosshair, Ellipsis, FileText, FileUp, Folder as FolderIcon, FolderOpen, FolderPlus, ListChevronsDownUp, Search, SquarePen, Trash, TriangleAlert, Upload,
+  ArrowUp, House, ChevronLeft, ChevronRight, Copy, Crosshair, Ellipsis, FileText, FileUp, Folder as FolderIcon, FolderOpen, FolderPlus, ListChevronsDownUp, Search, SquarePen, Trash, TriangleAlert, Upload,
   Waypoints, X, Sparkles,
 } from "lucide-react";
 import { Button } from "../ui/button";
@@ -28,7 +28,7 @@ import { reduced } from "../../lib/motion";
 import { useNoteGraph } from "../../lib/note-graph-prefs";
 import { NotesGraph, type GraphReturn } from "./notes-graph";
 import { addToBlueprint } from "../../lib/blueprint";
-import { closePanel, openPanel, stay, useMobileNav } from "../../mobile/nav";
+import { closePanel, setNoteQuery, stay, useMobileNav } from "../../mobile/nav";
 import { NoteInfo, NoteKind, NoteView, NoteWhere, OpenNotes, useEditing } from "../../mobile/screens/notes";
 import { Floating, useMobileApp } from "../../mobile/slots";
 
@@ -75,7 +75,7 @@ const menuTop = (top: number, entries: MenuEntry[]) => {
 
 /** 폴더 트리로 정리하는 여러 메모. 내용은 Relay 저장소에 남고, 내보낸 JSON 파일로 다른 환경에 옮긴다. */
 export function NotesWindow() {
-  // 모바일에서는 목록이 왼쪽 패널에, 메모 정보가 오른쪽 패널에 놓인다.
+  // 모바일에서는 본문에서 탐색하고 왼쪽에는 열린 탭을 둔다.
   const mobile = useMobileApp() !== null;
   const items = useNotes((state) => state.items);
   const selected = useNotes((state) => state.selected);
@@ -85,7 +85,12 @@ export function NotesWindow() {
   const sync = useNotes((state) => state.sync);
   const tabs = useNotes((state) => state.tabs);
   const { select, createNote, createFolder, remove, startRename, move, place, undoRemove, dismissTrash, setExpanded, collapseAll, revealItem, closeTabs, moveTab } = useNotes.getState();
-  const [query, setQuery] = useState("");
+  const [desktopQuery, setDesktopQuery] = useState("");
+  const mobileQuery = useMobileNav((state) => state.query);
+  const query = mobile ? mobileQuery : desktopQuery;
+  const setQuery = mobile ? setNoteQuery : setDesktopQuery;
+  const scroll = useRef(new Map<string | null, number>());
+  const renaming = useNotes((state) => mobile ? state.renaming : null);
   const [pane, setPane] = useState<"tree" | "content">("tree");
   const [menu, setMenu] = useState<Menu | null>(null);
   const [menuLeaving, setMenuLeaving] = useState(false);
@@ -177,12 +182,13 @@ export function NotesWindow() {
     focusField("title");
   }
   function newFolder(parentId = targetFolder(items, selected)) {
-    if (mobile) openPanel("left");
-    stay(() => createFolder(parentId));
+    closeGraph(true);
+    createFolder(parentId);
     setQuery("");
     setPane("tree");
   }
   function open(id: string) {
+    if (mobile && id === selected) setQuery("");
     select(id);
     if (useNotes.getState().items[id]?.kind === "note") setPane("content");
   }
@@ -201,6 +207,14 @@ export function NotesWindow() {
   function locate(id = selected) {
     if (!id || !useNotes.getState().items[id]) return;
     setQuery("");
+    if (mobile) {
+      closeGraph(true);
+      const parent = items[id]!.parentId;
+      select(parent);
+      if (useMobileNav.getState().panel) closePanel();
+      requestAnimationFrame(() => document.getElementById(rowId(id))?.scrollIntoView({ block: "center" }));
+      return;
+    }
     revealItem(id);
     setPane("tree");
     requestAnimationFrame(() => {
@@ -208,9 +222,7 @@ export function NotesWindow() {
       const list = row?.closest<HTMLElement>(".notes-tree");
       if (!row || !list) return;
       const box = list.getBoundingClientRect(), rect = row.getBoundingClientRect();
-      // 모바일은 나무가 아니라 왼쪽 패널 전체가 구른다.
-      if (mobile) row.scrollIntoView({ block: "center" });
-      else if (rect.top < box.top || rect.bottom > box.bottom) list.scrollTop += rect.top - box.top - (box.height - rect.height) / 2;
+      if (rect.top < box.top || rect.bottom > box.bottom) list.scrollTop += rect.top - box.top - (box.height - rect.height) / 2;
       row.focus({ preventScroll: true });
       flashRow(row.querySelector<HTMLElement>(".tree-row"));
     });
@@ -340,8 +352,10 @@ export function NotesWindow() {
       { kind: "item", id: "note", label: "새 메모", onSelect: keepFocus(() => newNote(null)) },
       { kind: "item", id: "folder", label: "새 폴더", onSelect: keepFocus(() => newFolder(null)) },
       { kind: "item", id: "upload", label: "파일 올리기…", disabled: status !== "ready", onSelect: () => pickUpload(null) },
-      { kind: "separator", id: "sep-collapse" },
-      { kind: "item", id: "collapse", label: "모두 접기", disabled: !Object.keys(expanded).length, onSelect: collapseAll },
+      ...(!mobile ? [
+        { kind: "separator", id: "sep-collapse" },
+        { kind: "item", id: "collapse", label: "모두 접기", disabled: !Object.keys(expanded).length, onSelect: collapseAll },
+      ] satisfies MenuEntry[] : []),
       { kind: "separator", id: "sep-transfer" },
       ...transfers,
     ];
@@ -358,7 +372,7 @@ export function NotesWindow() {
           { kind: "item", id: "up", label: "한 칸 위로", disabled: at <= 0, onSelect: () => moveTab(id, at - 1) }, { kind: "item", id: "down", label: "한 칸 아래로", disabled: at === -1 || at >= tabs.length - 1, onSelect: () => moveTab(id, at + 1) },
         ] satisfies MenuEntry[] : []),
         { kind: "separator", id: "sep-locate" },
-        { kind: "item", id: "locate", label: "목록에서 위치 보기", onSelect: keepFocus(() => { select(id, false); locate(id); }) },
+        { kind: "item", id: "locate", label: "목록에서 위치 보기", onSelect: keepFocus(() => { if (!mobile) select(id, false); locate(id); }) },
         { kind: "item", id: "copy-id", label: "메모 ID 복사", onSelect: () => void copyReference(id) },
         { kind: "item", id: "add-bp", label: "블루프린트에 노드 추가", onSelect: () => { const it = items[id]; if (it?.kind === "note") addToBlueprint({ kind: "note", id: it.id, label: labelOf(it) }); } },
       ];
@@ -384,11 +398,9 @@ export function NotesWindow() {
     const moveTo = () => { menuNext.current.then = { ...target, kind: "move" }; };
     const rename = keepFocus(() => {
       if (!mobile) { select(item.id); startRename(item.id); return; }
-      // 보고 있는 메모의 제목은 본문에서, 나머지는 왼쪽 목록에서 고친다.
-      if (item.kind === "note" && useMobileNav.getState().panel !== "left") { closePanel(); focusField("title"); return; }
-      openPanel("left");
-      setQuery("");
-      revealItem(item.id);
+      closeGraph(true);
+      closePanel();
+      if (item.id === selected && item.kind === "note" && !isFileNote(item)) { focusField("title"); return; }
       requestAnimationFrame(() => startRename(item.id));
     });
     const siblings = tree.map.get(item.parentId) ?? [], at = siblings.findIndex((entry) => entry.id === item.id);
@@ -419,11 +431,13 @@ export function NotesWindow() {
   const actions = mobile && current ? menuItems({ kind: "item", id: current.id, left: 0, top: 0 }).map((entry) => (entry.kind === "item" && entry.id === "move" ? { ...entry, onSelect: () => openMenu("move", current.id, 0, 0) } : entry)) : [];
 
   const tools = <div className="notes-tools" role="group" aria-label="메모 도구">
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="새 폴더" title="새 폴더" onClick={() => newFolder()}><FolderPlus aria-hidden="true" /></Button>
+      {!mobile && <>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="새 폴더" title="새 폴더" onClick={() => newFolder()}><FolderPlus aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="새 메모" title="새 메모" onClick={() => newNote()}><SquarePen aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" id="notes-upload" aria-label="파일 올리기" title="파일 올리기: 소스 코드·그림·PDF를 메모로 올립니다" disabled={status !== "ready"}
         onClick={() => pickUpload()}><FileUp aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="삭제" title="삭제" disabled={!current} onClick={() => removeItem(selected)}><Trash aria-hidden="true" /></Button>
+      </>}
       <Button type="button" variant="ghost" size="icon-sm" id="notes-graph-toggle" className="notes-graph-toggle" aria-label="그래프 보기" aria-pressed={graphOpen && !graphLeaving}
         title={graphOpen ? "그래프 닫기: 편집기로 돌아갑니다" : "그래프 보기: 메모 사이의 연결을 지식 그래프로 봅니다"} onClick={toggleGraph}><Waypoints aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" id="notes-more" aria-label="내보내기·가져오기" title="내보내기·가져오기" aria-haspopup="menu"
@@ -441,7 +455,7 @@ export function NotesWindow() {
     <SplitView name="notes" label="메모 목록" mobile={{ panel: "left", title: "메모" }} className="notes-layout" data-pane={pane} defaultWidth={256} minWidth={200} maxWidth={480} minMain={320} side={
       <aside className="notes-sidebar material-chrome" aria-label="메모 목록"
         onContextMenu={(event) => { if (event.defaultPrevented) return; event.preventDefault(); openMenu("root", null, event.clientX, event.clientY); }}>
-        <div className="notes-search">
+        {!mobile && <div className="notes-search">
           <InputGroup>
             <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
             <InputGroupInput id="notes-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="메모 검색" aria-label="메모 검색"
@@ -455,19 +469,21 @@ export function NotesWindow() {
             title="목록에서 위치 보기: 열린 메모가 든 폴더를 펼치고 그 행으로 갑니다" onClick={() => locate()}><Crosshair aria-hidden="true" /></Button>
           <Button type="button" variant="ghost" size="icon-sm" className="notes-side-tool" aria-label="모두 접기" disabled={!Object.keys(expanded).length}
             title="모두 접기: 목록의 폴더를 모두 접습니다" onClick={collapseAll}><ListChevronsDownUp aria-hidden="true" /></Button>
-        </div>
+        </div>}
         {mobile && tools}
-        {mobile && !query.trim() && <OpenNotes items={items} tabs={tabs} selected={selected} onOpen={(id) => { if (id === selected && !graphOpen) closePanel(); else { closeGraph(true); openTab(id); } }}
+        {mobile && <OpenNotes items={items} tabs={tabs} selected={selected} onOpen={(id) => { if (id === selected && !graphOpen) closePanel(); else { closeGraph(true); openTab(id); } }}
           onClose={(ids) => stay(() => closeTab(ids))} onMenu={(id, left, top) => openMenu("tab", id, left, top)} />}
-        {query.trim()
+        {!mobile && (query.trim()
           ? <SearchResults items={items} query={query} selected={selected} onOpen={open} />
-          : <NotesTree items={items} map={tree.map} counts={tree.notes} expanded={expanded} selected={selected} touch={mobile} onOpen={(id) => { if (mobile) { closeGraph(true); if (id === selected) closePanel(); } open(id); }}
+          : <NotesTree items={items} map={tree.map} counts={tree.notes} expanded={expanded} selected={selected} onOpen={open}
               onMenu={(id, left, top) => openMenu("item", id, left, top)} onDelete={removeItem} onToggle={setExpanded}
-              onFiles={(files, parentId, index) => void addFiles(files, parentId, index)} />}
+              onFiles={(files, parentId, index) => void addFiles(files, parentId, index)} />)}
         <div className="notes-footer"><span>메모 {counts.notes}개{counts.folders ? ` · 폴더 ${counts.folders}개` : ""}</span><span className="notes-sync" data-sync={status === "ready" ? sync : status}>{status === "loading" ? "불러오는 중…" : status === "error" ? "서버 연결 대기"
           : sync === "saving" ? "저장 중…" : sync === "offline" ? "저장 대기 · 다시 시도 중" : sync === "rejected" ? "저장 실패" : "Relay DB에 저장됨"}</span></div>
       </aside>} main={
       <section className="notes-content" aria-label={graphOpen ? "메모 그래프" : isFileNote(current) ? (current.file.format === "text" ? "파일 편집" : "파일 보기") : current?.kind === "note" ? "메모 편집" : "폴더 내용"} data-arrive={arrive ? "" : undefined}>
+        {mobile && !graphOpen && current && <MobilePath current={current} items={items} />}
+        {mobile && !graphOpen && renaming && items[renaming] && <div className="m-note-rename"><RenameField key={renaming} item={items[renaming]} /></div>}
         {!mobile && !graphOpen && tabs.length > 0 && <NoteTabs items={items} tabs={tabs} selected={selected} onOpen={openTab} onClose={closeTab} onMove={moveTab}
           onMenu={(id, left, top) => openMenu("tab", id, left, top)} />}
         {graphOpen
@@ -477,6 +493,11 @@ export function NotesWindow() {
           : current?.kind === "note"
           ? <NoteEditor key={current.id} note={current} items={items} onBack={() => setPane("tree")} onGraph={toGraph} onOpen={open}
               onCopyId={() => void copyReference(current.id)} onMenu={(left, top) => openMenu("item", current.id, left, top)} />
+          : mobile
+          ? <MobileFolder id={selected} items={items} childrenHere={tree.map.get(selected) ?? []} counts={tree.notes} scroll={scroll.current}
+              query={query} loading={status !== "ready"} onOpen={open} onGraph={toGraph} onBack={() => setPane("tree")}
+              onMenu={(id, x, y) => openMenu(id ? "item" : "root", id, x, y)}
+              onNewNote={() => newNote(selected)} onNewFolder={() => newFolder(selected)} onUpload={() => pickUpload(selected)} />
           : <FolderView folder={current?.kind === "folder" ? current : null} items={items} map={tree.map} counts={tree.notes} onOpen={open} onBack={() => setPane("tree")} onGraph={toGraph}
               onCopyId={(id) => void copyReference(id)} onMenu={(id, left, top) => openMenu("item", id, left, top)}
               onNewNote={(id) => newNote(id)} onNewFolder={(id) => newFolder(id)} onUpload={(id) => pickUpload(id)} onImport={() => fileRef.current?.click()}
@@ -605,10 +626,8 @@ type DropAt = { row: string | null; zone: "before" | "after" | "inside"; parentI
 /** 폴더와 메모의 트리. 끌어서 순서를 바꾸거나 폴더로 옮기고, 화살표·Alt+화살표(순서)·F2·Delete·메뉴 키로 다룬다.
  *  바깥에서 끌어 온 파일(글·소스 코드·그림·PDF)은 같은 자리 표시로 놓을 곳을 보이고, 놓으면 그 자리에 파일마다 메모로 만든다(onFiles).
  *  탐색기에서 복사한 파일을 트리에서 붙여 넣으면 초점 둔 폴더의 맨 위(메모면 그 메모 다음)에 같은 방식으로 만든다. */
-function NotesTree({ items, map, counts, expanded, selected, touch, onOpen, onMenu, onDelete, onToggle, onFiles }: {
+function NotesTree({ items, map, counts, expanded, selected, onOpen, onMenu, onDelete, onToggle, onFiles }: {
   items: Items; map: Map<string | null, Item[]>; counts: Map<string, number>; expanded: Record<string, true>; selected: string | null;
-  /** 손가락으로 쓰는 목록(모바일의 왼쪽 패널). 폴더를 누르면 펼치고 접기만 하고, 메뉴를 열어도 고른 메모는 그대로다. */
-  touch?: boolean;
   onOpen: (id: string) => void; onMenu: (id: string, left: number, top: number) => void; onDelete: (id: string) => void; onToggle: (id: string, open: boolean) => void;
   onFiles: (files: File[], parentId: string | null, index: number) => void;
 }) {
@@ -795,13 +814,12 @@ function NotesTree({ items, map, counts, expanded, selected, touch, onOpen, onMe
         data-drop-line={drop?.row === item.id && drop.zone !== "inside" ? drop.zone : undefined}
         onClick={(event) => {
           if (renaming === item.id) return;
-          if (touch && item.kind === "folder" && hasChildren) { onToggle(item.id, !open); return; }
           // 폴더는 고르면서 펼치고, 이미 고른 폴더를 다시 누르면 접는다. 더블클릭(이름 바꾸기)의 둘째 클릭은 접지 않는다.
           if (item.kind === "folder" && hasChildren && event.detail < 2) onToggle(item.id, item.id === selected ? !open : true);
           onOpen(item.id);
         }}
-        onDoubleClick={(event) => { if (renaming !== item.id && !touch) { event.preventDefault(); startRename(item.id); } }}
-        onContextMenu={(event: ReactMouseEvent) => { event.preventDefault(); if (!touch) select(item.id); onMenu(item.id, event.clientX, event.clientY); }}
+        onDoubleClick={(event) => { if (renaming !== item.id) { event.preventDefault(); startRename(item.id); } }}
+        onContextMenu={(event: ReactMouseEvent) => { event.preventDefault(); select(item.id); onMenu(item.id, event.clientX, event.clientY); }}
         onDragStart={(event) => {
           event.dataTransfer.setData(DRAG_TYPE, item.id);
           event.dataTransfer.setData("text/plain", labelOf(item));
@@ -817,8 +835,8 @@ function NotesTree({ items, map, counts, expanded, selected, touch, onOpen, onMe
             : <Icon className="tree-icon" aria-hidden="true" />}
           {renaming === item.id ? <RenameField item={item} /> : <span className="tree-label">{labelOf(item)}</span>}
           {item.kind === "folder" && renaming !== item.id && <span className="tree-count" aria-hidden="true">{counts.get(item.id) || ""}</span>}
-          {renaming !== item.id && <span className="tree-more" {...(touch ? { role: "button", "aria-label": `‘${labelOf(item)}’ 더 보기` } : { "aria-hidden": true })} title="더 보기"
-            onClick={(event) => { event.stopPropagation(); if (!touch) select(item.id); const rect = event.currentTarget.getBoundingClientRect(); onMenu(item.id, rect.left, rect.bottom + 4); }}><Ellipsis /></span>}
+          {renaming !== item.id && <span className="tree-more" aria-hidden="true" title="더 보기"
+            onClick={(event) => { event.stopPropagation(); select(item.id); const rect = event.currentTarget.getBoundingClientRect(); onMenu(item.id, rect.left, rect.bottom + 4); }}><Ellipsis /></span>}
         </div>
       </li>;
     })}
@@ -849,6 +867,7 @@ function RenameField({ item }: { item: Item }) {
 }
 
 function SearchResults({ items, query, selected, onOpen }: { items: Items; query: string; selected: string | null; onOpen: (id: string) => void }) {
+  const mobile = useMobileApp() !== null;
   const results = useMemo(() => search(items, query), [items, query]);
   // 글자가 그대로 든 메모는 바로 보이고, 낱말 순위와 뜻으로 찾은 다른 메모는 입력이 멎으면 서버에 물어 그 아래에 보탠다.
   const { result, loading } = useNoteSearch(query);
@@ -867,8 +886,12 @@ function SearchResults({ items, query, selected, onOpen }: { items: Items; query
           return <li key={item.id}>
             <button type="button" className="notes-result" aria-current={item.id === selected || undefined} onClick={() => onOpen(item.id)}>
               {item.kind === "folder" ? <FolderIcon className="tree-icon" data-kind="folder" aria-hidden="true" /> : (() => { const Icon = noteIcon(item); return <Icon className="tree-icon" aria-hidden="true" />; })()}
-              <span className="notes-result-text"><span className="tree-label">{labelOf(item)}</span><span className="notes-result-path">{path || "최상위"}</span></span>
+              <span className="notes-result-text"><span className="tree-label">{labelOf(item)}</span>{!mobile && <span className="notes-result-path">{path || "최상위"}</span>}
+                {mobile && item.kind === "note" && <span className="notes-result-path">{previewOf(item)}</span>}</span>
             </button>
+            {mobile && <button type="button" className="m-found-path" onClick={() => {
+              if (selected === item.parentId) setNoteQuery(""); else useNotes.getState().select(item.parentId);
+            }}><FolderIcon />{path || "메모 홈"}</button>}
           </li>;
         })}
       </ul>
@@ -989,13 +1012,13 @@ function BackButton({ onBack, onGraph }: { onBack: () => void; onGraph?: () => v
 interface NoteEditorProps { note: Note; items: Items; onBack: () => void; onGraph?: () => void; onOpen: (id: string) => void; onCopyId: () => void; onMenu: (left: number, top: number) => void }
 function NoteEditor(props: NoteEditorProps) { return useMobileApp() ? <MobileNoteEditor {...props} /> : <DesktopNoteEditor {...props} />; }
 
-/** 모바일의 메모: 유형·제목·경로가 본문과 함께 구르고, 서식 도구는 고치는 동안에만 아래에 나온다. */
-function MobileNoteEditor({ note, items, onBack, onGraph, onOpen }: NoteEditorProps) {
+/** 모바일의 메모: 유형·제목·수정일이 본문과 함께 구르고, 서식 도구는 고치는 동안에만 아래에 나온다. */
+function MobileNoteEditor({ note, onBack, onGraph }: NoteEditorProps) {
   const editing = useEditing();
   return <div className="note-editor" data-editing={editing ? "" : undefined}>
     {onGraph && <div className="notes-content-bar"><BackButton onBack={onBack} onGraph={onGraph} /></div>}
     {isFileNote(note) ? <NoteFileView note={note} />
-      : <NoteDocument note={note} lead={<NoteKind note={note} />} under={<NoteWhere note={note} items={items} onOpen={onOpen} />}
+      : <NoteDocument note={note} lead={<NoteKind note={note} />} under={<NoteWhere note={note} />}
           tools={(tools) => <NoteView tools={{ ...tools, find: () => { closePanel(); tools.find(); } }} />} />}
   </div>;
 }
@@ -1032,13 +1055,80 @@ function FileCard({ note, onOpen }: { note: FileNote; onOpen: (id: string) => vo
   </button>;
 }
 
+function MobilePath({ current, items }: { current: Item; items: Items }) {
+  const path = pathOf(items, current.kind === "folder" ? current.id : current.parentId);
+  function go(id: string | null) {
+    if (id === current.id) setNoteQuery(""); else useNotes.getState().select(id);
+  }
+  return <nav className="m-note-path" aria-label="메모 위치">
+    <button type="button" className="m-note-up" aria-label="상위 폴더" onClick={() => go(current.parentId)}><ArrowUp />상위</button>
+    <button type="button" className="m-note-home" onClick={() => go(null)}><House />메모 홈</button>
+    {path.length > 2 && <label><Ellipsis /><select aria-label="중간 폴더로 이동" value="" onChange={(event) => go(event.target.value)}>
+      <option value="" disabled>폴더 선택</option>{path.slice(0, -2).map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}</select></label>}
+    {path.slice(-2).map((folder) => <button key={folder.id} type="button" aria-current={folder.id === current.id ? "page" : undefined} onClick={() => go(folder.id)}>
+      <ChevronRight /><span>{folder.name}</span></button>)}
+  </nav>;
+}
+
+function MobileFolder({ id, items, childrenHere, counts, scroll, query, loading, onOpen, onGraph, onBack, onMenu, onNewNote, onNewFolder, onUpload }: {
+  id: string | null; items: Items; childrenHere: Item[]; counts: Map<string, number>; scroll: Map<string | null, number>;
+  query: string; loading: boolean; onOpen(id: string): void; onGraph?: () => void; onBack(): void;
+  onMenu(id: string | null, left: number, top: number): void; onNewNote(): void; onNewFolder(): void; onUpload(): void;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const searching = Boolean(query.trim());
+  useLayoutEffect(() => {
+    const element = list.current;
+    if (!element) return;
+    element.scrollTop = scroll.get(id) ?? 0;
+    return () => { scroll.set(id, element.scrollTop); };
+  }, [id, searching, scroll]);
+  const folders = childrenHere.filter((item) => item.kind === "folder");
+  const notes = childrenHere.filter((item) => item.kind === "note");
+  return <div className="folder-view">
+    {onGraph && <div className="notes-content-bar"><BackButton onGraph={onGraph} onBack={onBack} /></div>}
+    <div className="m-note-search">
+      <label><Search /><input type="search" aria-label="메모 검색" placeholder="전체 메모 검색" value={query} maxLength={200} autoComplete="off"
+        onChange={(event) => setNoteQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") setNoteQuery(""); }} /></label>
+      {query && <button className="m-text" type="button" onClick={() => setNoteQuery("")}>취소</button>}
+    </div>
+    {searching ? <SearchResults items={items} query={query} selected={id} onOpen={(target) => { if (target === id) setNoteQuery(""); else onOpen(target); }} />
+      : <div key={id} className="m-note-list" ref={list} onContextMenu={(event) => {
+        if (event.defaultPrevented) return;
+        event.preventDefault();
+        onMenu(id, event.clientX, event.clientY);
+      }}>
+        {!childrenHere.length && <p className="m-info-empty">{loading ? "메모를 불러오는 중…" : id ? "이 폴더는 비어 있습니다." : "메모나 폴더를 만들어 보세요."}</p>}
+        {folders.length > 0 && <h3>폴더 <span>{folders.length}</span></h3>}
+        {folders.map((item) => <button type="button" className="m-note-child" id={rowId(item.id)} key={item.id}
+          onClick={() => onOpen(item.id)} onContextMenu={barMenu((x, y) => onMenu(item.id, x, y))}>
+          <FolderIcon /><span>{item.name}</span><small>메모 {counts.get(item.id) ?? 0}개</small><ChevronRight />
+        </button>)}
+        {notes.length > 0 && <h3>메모 <span>{notes.length}</span></h3>}
+        {notes.map((item) => {
+          const Icon = noteIcon(item);
+          return <button type="button" className="m-note-child" data-document="" id={rowId(item.id)} key={item.id}
+            onClick={() => onOpen(item.id)} onContextMenu={barMenu((x, y) => onMenu(item.id, x, y))}>
+            <Icon /><span>{labelOf(item)}</span><time>{cardDate(item.updatedAt)}</time>
+            <small>{isFileNote(item) ? fileLabel(item) : previewOf(item) || "추가 텍스트 없음"}</small>
+          </button>;
+        })}
+      </div>}
+    {!searching && <div className="m-note-actions">
+      <button type="button" onClick={onNewFolder}><FolderPlus />새 폴더</button>
+      <button type="button" aria-label="파일 올리기" disabled={loading} onClick={onUpload}><FileUp />업로드</button>
+      <button type="button" onClick={onNewNote}><SquarePen />새 메모</button>
+    </div>}
+  </div>;
+}
+
 function FolderView({ folder, items, map, counts, empty, loading, onOpen, onBack, onGraph, onNewNote, onNewFolder, onUpload, onImport, onCopyId, onMenu }: {
   folder: Folder | null; items: Items; map: Map<string | null, Item[]>; counts: Map<string, number>; empty: boolean; loading: boolean; onOpen: (id: string) => void; onBack: () => void;
   onGraph?: () => void;
   onCopyId: (id: string) => void; onMenu: (id: string, left: number, top: number) => void;
   onNewNote: (parentId: string | null) => void; onNewFolder: (parentId: string | null) => void; onUpload: (parentId: string | null) => void; onImport: () => void;
 }) {
-  const id = folder?.id ?? null, mobile = useMobileApp() !== null;
+  const id = folder?.id ?? null;
   const children = map.get(id) ?? [];
   const notes = children.filter((item): item is Note => item.kind === "note");
   const folders = children.filter((item): item is Folder => item.kind === "folder");
@@ -1048,7 +1138,7 @@ function FolderView({ folder, items, map, counts, empty, loading, onOpen, onBack
     <div className="start-hero">
       <AppIcon app="notes" size={72} />
       <h3>메모</h3>
-      <p>{mobile ? "메모와 폴더를 만들어 생각을 정리하세요. 내용은 Relay에 저장되어 PC와 휴대폰에서 같은 메모를 봅니다." : <>메모를 여러 개 쓰고 폴더와 하위 폴더로 정리할 수 있습니다. 메모는 끌어서 다른 폴더로 옮기고, 내용은 Relay 저장소(relay.db)에 저장되어 어느 브라우저에서 열어도 같습니다. 다른 PC에서 내보낸 메모 파일은 가져오기로 옮겨 옵니다.</>}</p>
+      <p>메모를 여러 개 쓰고 폴더와 하위 폴더로 정리할 수 있습니다. 메모는 끌어서 다른 폴더로 옮기고, 내용은 Relay 저장소(relay.db)에 저장되어 어느 브라우저에서 열어도 같습니다. 다른 PC에서 내보낸 메모 파일은 가져오기로 옮겨 옵니다.</p>
       <div className="notes-empty-actions">
         <Button type="button" size="sm" onClick={() => onNewNote(null)}><SquarePen aria-hidden="true" />새 메모</Button>
         <Button type="button" size="sm" variant="outline" onClick={() => onNewFolder(null)}><FolderPlus aria-hidden="true" />새 폴더</Button>

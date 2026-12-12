@@ -92,6 +92,12 @@ test("install: 설정에서 들어가 단추를 누를 때만 설치 창을 띄�
   await page.locator(".m-install-back").tap();
   await expect(page).toHaveURL(`${env.url}/`);
   await expect(appView(page, "settings")).toBeVisible();
+  // 기기의 뒤로 가기로 돌아와도 같고, 주소로 새로 들어오면 홈이다.
+  await page.goto(`${env.url}/mobile/install`);
+  await page.goBack();
+  await expect(appView(page, "settings")).toBeVisible();
+  await page.goto(env.url);
+  await expect(page.locator(".mh")).toBeVisible();
   expect(errors).toEqual([]);
 });
 

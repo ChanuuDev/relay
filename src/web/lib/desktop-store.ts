@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { APPS, APP_IDS, DOCK_RESERVED, MAX_Z, MOBILE_DOCK_HEIGHT, MOBILE_MAX_WIDTH, type AppId, type Box } from "./app-config";
 import { resetDesktopWindows } from "./desktop-shell";
 import { DOCK_ORDER_KEY, readDockOrder, sameOrder, writeDockOrder } from "./dock-order";
+import { takeReturn } from "./install";
 import { captureFrame } from "./motion";
 import { menuBarHeight } from "./pwa";
 import { forgetBounds, popoutApp } from "./popout";
@@ -138,10 +139,17 @@ function raise(state: DesktopState, id: AppId, patch: Partial<Win> = {}) {
   return { windows, nextZ, focused: id, closing: without(state.closing, id), minimizing: without(state.minimizing, id) };
 }
 
-/** 모바일 화면이 처음 보일 앱: 열고 들어온 세션 → 마지막에 보던 앱 → 채팅. */
-const firstMobileApp = (): AppId => (enteredSession() ? "sessions" : readMobileApp() ?? "chat");
-/** 모바일 화면의 앱들. 채팅은 다른 앱을 보는 동안에도 답을 받도록 늘 불러 둔다. */
-function mobileWindows(app: AppId): Windows {
+/** 일반 진입은 홈, 세션 링크는 해당 세션, 새로고침과 되돌아온 화면(뒤로 가기·설치 안내)은 보던 앱에서 시작한다. */
+function firstMobileApp(): AppId | null {
+  const returned = takeReturn();
+  if (enteredSession()) return "sessions";
+  const [entry] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
+  if (!returned && entry?.type !== "reload" && entry?.type !== "back_forward") return null;
+  if (history.state?.relay === 1 && history.state.app === null) return null;
+  return readMobileApp();
+}
+/** 채팅은 홈이나 다른 앱에서도 답을 받도록 불러 둔다. */
+function mobileWindows(app: AppId | null): Windows {
   const windows = defaults(window.innerWidth, window.innerHeight);
   for (const id of APP_IDS) windows[id] = { ...windows[id], open: id === app || id === "chat", z: id === app ? 2 : id === "chat" ? 1 : 0 };
   return windows;
@@ -152,7 +160,7 @@ function initialState() {
   const shell = currentShell();
   if (shell === "mobile") {
     const app = firstMobileApp();
-    return { windows: mobileWindows(app), focused: app as AppId | null, nextZ: 3, mobile: true, shell, closing: {} as Transient, minimizing: {} as Transient, dockOrder: readDockOrder() };
+    return { windows: mobileWindows(app), focused: app, nextZ: 3, mobile: true, shell, closing: {} as Transient, minimizing: {} as Transient, dockOrder: readDockOrder() };
   }
   // 별도 창은 그 앱 하나만 창 전체에 그린다. 바탕화면 배치는 읽지도 쓰지도 않고, 좁아져도 모바일 셸로 바꾸지 않는다(앱 안 레이아웃이 폭을 따른다).
   if (popoutApp) {
@@ -277,7 +285,7 @@ useDesktop.subscribe((state, previous) => {
   if (popoutApp) return;
   if (state.mobile) {
     if (state.focused === previous.focused) return;
-    try { if (state.focused) localStorage.setItem(MOBILE_APP_KEY, state.focused); } catch { /* 기억하지 못하면 세션 창으로 시작한다. */ }
+    try { if (state.focused) localStorage.setItem(MOBILE_APP_KEY, state.focused); else if (state.shell === "mobile") localStorage.removeItem(MOBILE_APP_KEY); } catch { /* 기억하지 못하면 세션 창으로 시작한다. */ }
     return;
   }
   clearTimeout(saveTimer);

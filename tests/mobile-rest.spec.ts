@@ -177,31 +177,34 @@ test("chat-schedule: 예약을 고치고 지금 실행하고 지우며, 기억 �
 test("notes-import: 내보낸 메모를 다시 가져오고, 폴더 안에 만들고, 블루프린트에 넣는다", async ({ page }) => {
   const errors = watchErrors(page);
   await seed(); await openMobile(page); await goApp(page, "메모", "notes"); await openLeft(page);
-  const tree = left(page).locator(".notes-tree"), entry = (name: string) => tree.getByText(name, { exact: true });
+  const tree = appView(page, "notes").locator(".m-note-list"), entry = (name: string) => tree.getByText(name, { exact: true });
   const titles = async () => (await api<{ items: Array<{ id: string; title?: string; name?: string; parentId: string | null }> }>("/api/v1/notes")).items;
   const all = page.waitForEvent("download"); await row(left(page), "내보내기·가져오기").tap(); await pick(page, "모든 메모 내보내기");
   const file = await (await all).path();
-  await showLeft(page); await longPress(page, entry("주간 회의")); await pick(page, "삭제"); await expect.poll(async () => (await titles()).some((item) => item.title === "주간 회의")).toBe(false);
+  await page.keyboard.press("Escape"); await closed(page); await longPress(page, entry("주간 회의")); await pick(page, "삭제"); await expect.poll(async () => (await titles()).some((item) => item.title === "주간 회의")).toBe(false);
   await showLeft(page);
   const chooser = page.waitForEvent("filechooser"); await row(left(page), "내보내기·가져오기").tap(); await pick(page, /메모 가져오기/);
   await (await chooser).setFiles({ name: "메모.json", mimeType: "application/json", buffer: readFileSync(file!) });
   await expect(page.locator(".mobile")).toContainText(/가져오기 완료/); await expect.poll(async () => (await titles()).some((item) => item.title === "주간 회의")).toBe(true);
   await fits(page); await shot(page, "notes-import");
   // 폴더 안에 새 폴더와 새 메모
-  await showLeft(page); await longPress(page, entry("Relay")); await pick(page, "이 폴더에 새 폴더");
-  const field = tree.locator("input"); await field.fill("회의록 모음"); await field.press("Enter");
+  await page.keyboard.press("Escape"); await closed(page); await longPress(page, entry("Relay")); await pick(page, "이 폴더에 새 폴더");
+  const field = appView(page, "notes").getByLabel("폴더 이름"); await field.fill("회의록 모음"); await field.press("Enter");
   await expect.poll(async () => (await titles()).find((item) => item.name === "회의록 모음")?.parentId).toBe("f-relay");
+  await page.getByRole("button", { name: "메모 홈", exact: true }).tap();
   await longPress(page, entry("Relay")); await pick(page, "이 폴더에 새 메모"); await closed(page);
   await expect.poll(async () => (await titles()).filter((item) => item.parentId === "f-relay").length).toBe(3);
   // 열어 둔 메모의 차례를 바꾼다.
-  await openLeft(page); await entry("설계").tap(); await entry("검토 기준").tap(); await closed(page); await openLeft(page); await entry("주간 회의").tap(); await closed(page);
+  await page.getByRole("button", { name: "상위 폴더" }).tap(); await entry("설계").tap(); await entry("검토 기준").tap();
+  await page.getByRole("button", { name: "메모 홈", exact: true }).tap(); await entry("주간 회의").tap(); await closed(page);
   await openLeft(page); const open = left(page).locator(".m-open-notes .m-row"), order = () => open.evaluateAll((items) => items.map((item) => item.textContent)), was = await order();
   expect(was.length).toBeGreaterThan(1);
   await longPress(page, open.first()); await pick(page, "한 칸 아래로"); await expect.poll(order).toEqual([was[1], was[0], ...was.slice(2)]);
-  // 메모를 설계도에 노드로 넣는다. 마지막 줄은 아래에 머무는 상태 줄에 가리지 않는 데까지 올라온다.
-  await showLeft(page); await entry("주간 회의").evaluate((element) => element.scrollIntoView({ block: "nearest" }));
-  const last = (await entry("주간 회의").boundingBox())!, foot = (await left(page).locator(".notes-footer").boundingBox())!; expect(last.y + last.height).toBeLessThanOrEqual(foot.y);
-  await showLeft(page); await longPress(page, entry("주간 회의")); await pick(page, "블루프린트에 노드 추가");
+  await page.keyboard.press("Escape"); await closed(page);
+  await page.getByRole("button", { name: "상위 폴더" }).tap();
+  const last = (await entry("주간 회의").boundingBox())!, foot = (await page.locator(".m-note-actions").boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(foot.y);
+  await longPress(page, entry("주간 회의")); await pick(page, "블루프린트에 노드 추가");
   await expect(appView(page, "blueprint")).toBeVisible(); await expect(appView(page, "blueprint").locator(".bp-node")).toHaveCount(6);
   await expect.poll(async () => (await blueprint()).graph.nodes.filter((node) => node.type === "note" && node.data.noteId === "n-weekly").length).toBe(2);
   expect(errors).toEqual([]);

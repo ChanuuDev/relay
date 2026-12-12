@@ -7,7 +7,7 @@ import { DOC_STATUS_NAME, DOC_TYPE_NAME, type NoteMeta } from "@relay/core";
 import type { MenuEntry } from "../../components/desktop/menu";
 import { fileLabel, isFileNote, noteIcon } from "../../components/apps/note-file-view";
 import { formatSize } from "../../lib/files";
-import { labelOf, pathOf, useNotes, type Item, type Items, type Note, type NoteMode } from "../../lib/notes";
+import { labelOf, pathOf, type Item, type Items, type Note, type NoteMode } from "../../lib/notes";
 import { openTask, taskLabel, TASK_STATUS_LABELS, usePlanner } from "../../lib/planner";
 import { linkedNotes } from "../bridge/note-links";
 import { useMobileNav } from "../nav";
@@ -51,13 +51,8 @@ export function NoteKind({ note }: { note: Note }) {
   const label = metaLabel(useNoteMeta(note.id));
   return label ? <p className="m-chips"><span className="m-chip">{label}</span></p> : null;
 }
-/** 본문 제목 아래의 경로와 고친 날. 경로를 누르면 그 폴더가 열린다. */
-export function NoteWhere({ note, items, onOpen }: { note: Note; items: Items; onOpen(id: string): void }) {
-  const path = pathOf(items, note.parentId);
-  return <div className="m-where">
-    <nav aria-label="위치">{path.length ? path.map((folder) => <button key={folder.id} type="button" onClick={() => onOpen(folder.id)}>{folder.name}</button>) : <button type="button" onClick={() => useNotes.getState().select(null)}>모든 메모</button>}</nav>
-    <time dateTime={new Date(note.updatedAt).toISOString()}>{dayOf(note.updatedAt)} 수정</time>
-  </div>;
+export function NoteWhere({ note }: { note: Note }) {
+  return <div className="m-where"><time dateTime={new Date(note.updatedAt).toISOString()}>{dayOf(note.updatedAt)} 수정</time></div>;
 }
 
 /** 본문을 고치는 동안에만 서식 도구를 편다. 서식 목록(팝오버)이나 찾기 칸으로 초점이 옮겨 가도 고치는 중이다. */
@@ -111,7 +106,8 @@ export function NoteInfo({ items, current, entries, graph, onOpen }: { items: It
   const used = useMemo(() => (id ? Object.values(tasks).filter((task) => task.design === id || task.notes.includes(id)).sort((a, b) => b.updatedAt - a.updatedAt) : []), [tasks, id]);
   const inside = useMemo(() => (current?.kind === "folder" ? Object.values(items).filter((item) => item.parentId === current.id) : []), [items, current]);
   const where = path.map((folder) => folder.name).join(" / ") || "모든 메모";
-  const heading = <Heading title={graph ? "메모 그래프" : "메모"} subtitle={path[0]?.name ?? (current?.kind === "folder" ? current.name : "모든 메모")} />;
+  const query = useMobileNav((state) => state.query);
+  const heading = <Heading title={graph ? "메모 그래프" : query.trim() ? "메모 검색" : current?.kind === "folder" ? current.name : current ? "메모" : "메모 홈"} subtitle="" />;
   if (!current) return heading;
   const Icon = iconOf(current);
   const row = (item: Item, note: string) => { const Mark = iconOf(item); return <InfoRow mark={<Mark aria-hidden="true" />} title={labelOf(item)} note={note} onClick={() => onOpen(item.id)} />; };

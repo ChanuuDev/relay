@@ -84,6 +84,8 @@ export const appView = (page: Page, id: string) => page.locator(`.m-app[data-app
 export async function openMobile(page: Page, route = "/") {
   await page.goto(`${env.url}${route}`);
   await expect(page.locator(".mobile")).toBeVisible();
+  // 기존 앱·패널 시나리오는 채팅에서 시작한다. 홈 자체는 mobile.spec.ts에서 직접 연다.
+  if (route === "/") await page.locator(".mh-grid").getByRole("button", { name: "채팅", exact: true }).tap();
 }
 export async function openLeft(page: Page) { await page.getByRole("button", { name: "메뉴 열기" }).click(); await expect(left(page)).toHaveAttribute("data-open", ""); }
 export async function openRight(page: Page) { await page.getByRole("button", { name: "상세 열기" }).click(); await expect(right(page)).toHaveAttribute("data-open", ""); }

@@ -36,6 +36,11 @@ async function attach(_page: Page, chat: Locator, names = ["화면 설계서.md"
   await expect(chat.locator(".chat-composer .chat-chip:not([data-kind=pending])")).toHaveCount(before + names.length);
 }
 const scrollTo = (chat: Locator, share: number) => chat.locator(".chat-scroll").evaluate((element, at) => { element.scrollTop = (element.scrollHeight - element.clientHeight) * at; }, share);
+/** 긴 답의 그림·수식까지 그려져 대화의 높이가 더 바뀌지 않을 때까지 기다린다. 그 전에 잰 자리는 저절로 어긋난다. */
+const drawn = (chat: Locator) => chat.locator(".chat-scroll").evaluate(async (element) => {
+  await document.fonts.ready;
+  for (let height = -1, same = 0; same < 20;) { await new Promise(requestAnimationFrame); same = element.scrollHeight === height ? same + 1 : 0; height = element.scrollHeight; }
+});
 
 /** 지금 대화의 자리와 입력부의 자리. */
 const stageOf = (chat: Locator) => chat.locator(".chat-stage").evaluate((stage) => {
@@ -99,8 +104,10 @@ test("대화가 입력부 뒤로 이어지고, 끝에서는 흐림이 걷혀 마
 
 test("지난 말을 읽는 동안에는 첨부·여러 줄·새 답이 와도 읽던 자리가 그대로이고, 새 답은 단추로 알린다", async ({ page }) => {
   const { chat, input, id } = await prepare(page, {}, [longTalk()]);
+  await drawn(chat);
   await scrollTo(chat, .3);
   await expect(chat.locator(".chat-jump")).toBeVisible();
+  await drawn(chat);
   const before = await reading(chat);
   expect(before.text).not.toBe("");
   await attach(page, chat);

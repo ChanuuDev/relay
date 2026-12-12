@@ -138,8 +138,8 @@ export const ChatComplete = forwardRef<CompleteHandle, {
   const loading = command ? !held || (held.loading && !items.length) : !files.result && !files.error;
   const error = command ? (items.length ? null : held?.error ?? null) : files.error;
 
-  // 친 글자가 바뀌면 맨 위부터 다시 고른다.
-  useEffect(() => { setAt(0); list.current?.scrollTo({ top: 0 }); }, [query, shownFilter, trigger.kind]);
+  // 친 글자가 바뀌면 맨 위부터 다시 고른다. 이미 맨 위면 두어야 한다. 글자마다 갱신을 남기면 빠르게 칠 때 쌓여 React가 끝없이 도는 것으로 본다(오류 185).
+  useEffect(() => { if (at) setAt(0); list.current?.scrollTo({ top: 0 }); }, [query, shownFilter, trigger.kind]);
   const active = rows[Math.min(at, rows.length - 1)];
   const optionId = (row: Row) => `${rowId}-${row.id}`;
   useEffect(() => { onActive(active ? optionId(active) : null); }, [active?.id]);

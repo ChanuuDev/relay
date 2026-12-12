@@ -147,27 +147,26 @@ test("chat-text: 명령을 골라 넣고, 그림을 크게 보고, 답을 복사
 test("notes-more: 폴더를 만들고 이름과 차례를 바꾸고, 파일을 올리고, 탭을 닫고, ID를 복사한다", async ({ page }) => {
   const errors = watchErrors(page);
   await grantClipboard(page.context());
-  await seed(); await openMobile(page); await goApp(page, "메모", "notes"); await openLeft(page);
-  const tree = left(page).locator(".notes-tree"), entry = (name: string) => tree.getByText(name, { exact: true });
-  await left(page).getByRole("button", { name: "새 폴더" }).tap();
-  const field = tree.locator("input"); await field.fill("현장"); await field.press("Enter");
+  await seed(); await openMobile(page); await goApp(page, "메모", "notes");
+  const tree = appView(page, "notes").locator(".m-note-list"), entry = (name: string) => tree.getByText(name, { exact: true });
+  await appView(page, "notes").getByRole("button", { name: "새 폴더" }).tap();
+  const field = appView(page, "notes").getByLabel("폴더 이름"); await field.fill("현장"); await field.press("Enter");
   await expect.poll(async () => (await notes()).some((item) => item.kind === "folder" && item.name === "현장")).toBe(true);
+  await page.getByRole("button", { name: "상위 폴더" }).tap();
   await longPress(page, entry("현장")); await pick(page, "이름 바꾸기"); await field.fill("현장 기록"); await field.press("Enter");
   await expect.poll(async () => (await notes()).some((item) => item.name === "현장 기록")).toBe(true);
-  const order = async () => tree.locator("[role=treeitem][aria-level='1']").evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? item.textContent));
+  const order = async () => tree.locator(".m-note-child").evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? item.textContent));
   const before = await order();
   await longPress(page, entry("현장 기록")); await pick(page, (await page.getByRole("menuitem", { name: "한 칸 위로" }).isEnabled()) ? "한 칸 위로" : "한 칸 아래로");
   await expect.poll(order).not.toEqual(before);
   await longPress(page, entry("주간 회의")); await pick(page, "메모 ID 복사");
   await expect.poll(() => clipboardText(page)).toContain("n-weekly");
   // 파일 올리기: 소스 코드는 글로 들어온다.
-  const chooser = page.waitForEvent("filechooser"); await left(page).getByRole("button", { name: "파일 올리기" }).tap();
+  const chooser = page.waitForEvent("filechooser"); await appView(page, "notes").getByRole("button", { name: "파일 올리기" }).tap();
   await (await chooser).setFiles({ name: "width.ts", mimeType: "text/plain", buffer: Buffer.from("export const width = 390;\n") });
   await expect.poll(async () => (await notes()).some((item) => item.title === "width.ts")).toBe(true);
-  // 폴더를 접고, 두 메모를 열어 두었다 하나만 남긴다.
-  await showLeft(page);
-  await left(page).getByRole("button", { name: "모두 접기" }).tap();
-  await expect(tree.locator("[role=treeitem][aria-expanded=true]")).toHaveCount(0);
+  await page.getByRole("button", { name: "상위 폴더" }).tap();
+  await expect(tree).toBeVisible();
   await entry("주간 회의").tap(); await closed(page); await openLeft(page);
   const open = left(page).locator(".m-open-notes .m-row");
   await expect(open).toHaveCount(2);
@@ -177,9 +176,9 @@ test("notes-more: 폴더를 만들고 이름과 차례를 바꾸고, 파일을 �
 
 test("notes-view: 서식과 Markdown을 오가고, 본문에서 찾고, 내려받고, 그래프로 본다", async ({ page }) => {
   const errors = watchErrors(page);
-  await seed(); await openMobile(page); await goApp(page, "메모", "notes"); await openLeft(page);
+  await seed(); await openMobile(page); await goApp(page, "메모", "notes");
   const app = appView(page, "notes"), look = right(page).getByRole("group", { name: "보기" });
-  await left(page).getByLabel("메모 검색").fill("모바일 설계안"); await left(page).getByRole("button", { name: /모바일 설계안/ }).first().tap(); await closed(page);
+  await app.getByLabel("메모 검색").fill("모바일 설계안"); await app.getByRole("button", { name: /모바일 설계안/ }).first().tap(); await closed(page);
   await openRight(page); await look.getByRole("button", { name: "Markdown" }).tap(); await page.keyboard.press("Escape"); await closed(page);
   await expect(app.locator(".note-prose")).toHaveCount(0); await expect(app.locator(".note-sheet")).toContainText("## 화면의 중심은 지금 하는 일");
   await fits(page); await shot(page, "notes-source");

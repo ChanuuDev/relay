@@ -5411,4 +5411,5 @@ html[data-dock-settings] body { background: linear-gradient(150deg, color-mix(in
 /* 모바일 화면(src/web/mobile) */
 @import "./mobile/mobile.css";
 @import "./mobile/apps.css";
+@import "./mobile/home.css";
 @import "./mobile/install.css";

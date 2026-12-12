@@ -18,6 +18,24 @@ import wallpaperAurora from "./public/wallpapers/aurora.jpg" with { type: "file"
 import wallpaperDunes from "./public/wallpapers/dunes.jpg" with { type: "file" };
 import wallpaperWaves from "./public/wallpapers/waves.jpg" with { type: "file" };
 import wallpaperForest from "./public/wallpapers/forest.jpg" with { type: "file" };
+import mobileActivity from "./public/icons/mobile/activity.svg" with { type: "file" };
+import mobileAllApps from "./public/icons/mobile/all-apps.svg" with { type: "file" };
+import mobileBlueprint from "./public/icons/mobile/blueprint.svg" with { type: "file" };
+import mobileBoard from "./public/icons/mobile/board.svg" with { type: "file" };
+import mobileCalculator from "./public/icons/mobile/calculator.svg" with { type: "file" };
+import mobileCalendar from "./public/icons/mobile/calendar.svg" with { type: "file" };
+import mobileChat from "./public/icons/mobile/chat.svg" with { type: "file" };
+import mobileCommand from "./public/icons/mobile/command.svg" with { type: "file" };
+import mobileFiles from "./public/icons/mobile/files.svg" with { type: "file" };
+import mobileNotes from "./public/icons/mobile/notes.svg" with { type: "file" };
+import mobileOffice from "./public/icons/mobile/office.svg" with { type: "file" };
+import mobileSessions from "./public/icons/mobile/sessions.svg" with { type: "file" };
+import mobileSettings from "./public/icons/mobile/settings.svg" with { type: "file" };
+import mobileTasks from "./public/icons/mobile/tasks.svg" with { type: "file" };
+import mobileViewer from "./public/icons/mobile/viewer.svg" with { type: "file" };
+import mobileYoutube from "./public/icons/mobile/youtube.svg" with { type: "file" };
+import mobileDay from "./public/icons/mobile/day.webp" with { type: "file" };
+import mobileNight from "./public/icons/mobile/night.webp" with { type: "file" };
 import iconSessions from "./public/icons/sessions.png" with { type: "file" };
 import iconCommand from "./public/icons/command.png" with { type: "file" };
 import iconSettings from "./public/icons/settings.png" with { type: "file" };
@@ -113,6 +131,24 @@ export const assets = new Map<string, Asset>([
   ["/wallpapers/dunes.jpg", image(wallpaperDunes, "image/jpeg")],
   ["/wallpapers/waves.jpg", image(wallpaperWaves, "image/jpeg")],
   ["/wallpapers/forest.jpg", image(wallpaperForest, "image/jpeg")],
+  ["/icons/mobile/activity.svg", image(mobileActivity, "image/svg+xml")],
+  ["/icons/mobile/all-apps.svg", image(mobileAllApps, "image/svg+xml")],
+  ["/icons/mobile/blueprint.svg", image(mobileBlueprint, "image/svg+xml")],
+  ["/icons/mobile/board.svg", image(mobileBoard, "image/svg+xml")],
+  ["/icons/mobile/calculator.svg", image(mobileCalculator, "image/svg+xml")],
+  ["/icons/mobile/calendar.svg", image(mobileCalendar, "image/svg+xml")],
+  ["/icons/mobile/chat.svg", image(mobileChat, "image/svg+xml")],
+  ["/icons/mobile/command.svg", image(mobileCommand, "image/svg+xml")],
+  ["/icons/mobile/files.svg", image(mobileFiles, "image/svg+xml")],
+  ["/icons/mobile/notes.svg", image(mobileNotes, "image/svg+xml")],
+  ["/icons/mobile/office.svg", image(mobileOffice, "image/svg+xml")],
+  ["/icons/mobile/sessions.svg", image(mobileSessions, "image/svg+xml")],
+  ["/icons/mobile/settings.svg", image(mobileSettings, "image/svg+xml")],
+  ["/icons/mobile/tasks.svg", image(mobileTasks, "image/svg+xml")],
+  ["/icons/mobile/viewer.svg", image(mobileViewer, "image/svg+xml")],
+  ["/icons/mobile/youtube.svg", image(mobileYoutube, "image/svg+xml")],
+  ["/icons/mobile/day.webp", image(mobileDay, "image/webp")],
+  ["/icons/mobile/night.webp", image(mobileNight, "image/webp")],
   ["/icons/sessions.png", image(iconSessions, "image/png")],
   ["/icons/command.png", image(iconCommand, "image/png")],
   ["/icons/settings.png", image(iconSettings, "image/png")],

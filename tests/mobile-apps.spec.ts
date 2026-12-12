@@ -102,8 +102,7 @@ test("notes: 폴더와 메모를 만들고 쓰고 옮기고 지웠다 되돌린�
   await openMobile(page);
   await goApp(page, "메모", "notes");
   const notes = appView(page, "notes");
-  await openLeft(page);
-  await left(page).getByRole("button", { name: /^새 메모/ }).first().tap();
+  await notes.getByRole("button", { name: /^새 메모/ }).first().tap();
   await expect(notes.locator(".note-title")).toBeVisible();
   if (await page.locator(".m-panel[data-open]").count()) await page.keyboard.press("Escape");
   await notes.locator(".note-title").fill("현장에서 적은 메모");
@@ -127,9 +126,9 @@ test("notes: 폴더와 메모를 만들고 쓰고 옮기고 지웠다 되돌린�
   await expect.poll(async () => (await note(id))?.title).toBe("현장에서 적은 메모");
   // 검색한 메모를 열고, 이어진 메모로 옮겨 간다.
   await page.keyboard.press("Escape");
-  await openLeft(page);
-  await left(page).getByLabel("메모 검색").fill("ID 참조");
-  await left(page).getByRole("button", { name: /검토 기준/ }).first().tap(); await closed(page);
+  await notes.getByRole("button", { name: "상위 폴더" }).tap();
+  await notes.getByLabel("메모 검색").fill("ID 참조");
+  await notes.getByRole("button", { name: /검토 기준/ }).first().tap(); await closed(page);
   await expect(notes.locator(".note-title")).toHaveValue("검토 기준");
   await openRight(page);
   await right(page).getByRole("region", { name: "연결된 항목" }).getByRole("button", { name: /모바일 설계안/ }).tap(); await closed(page);

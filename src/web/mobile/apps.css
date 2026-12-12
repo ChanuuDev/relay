@@ -58,16 +58,11 @@
 
 /* ── 메모 ────────────────────────────────────────── */
 .mobile :is(.notes-sidebar, .notes-content, .note-toolbar, .note-file, .notes-footer, .note-file .viewer-status) { background: none; backdrop-filter: none; }
-.mobile .notes-search { gap: 6px; padding: 2px calc(var(--m-gap) - 6px) 6px var(--m-gap); }
-.mobile .notes-search [data-slot="input-group"] { height: 46px; padding-inline: 6px; border: 1px solid var(--m-edge); border-radius: 23px; background: var(--m-glass); box-shadow: none; }
-.mobile .notes-search [data-slot="input-group-addon"] svg { width: 18px; height: 18px; }
-.mobile .notes-side-tool[data-slot="button"] { width: 40px; height: 44px; }
-.mobile .notes-side-tool[data-slot="button"] svg { width: 19px; height: 19px; }
 .mobile .notes-tools { flex: 0 0 auto; justify-content: space-between; gap: 2px; padding: 0 calc(var(--m-gap) - 6px) 8px; border-bottom: 1px solid var(--m-line); }
 .mobile .notes-tools [data-slot="button"], .mobile .window:not([data-focused]) .notes-tools [data-slot="button"] { width: 46px; height: 46px; border-radius: 50%; color: var(--foreground); }
 .mobile .notes-tools [data-slot="button"] svg { width: 20px; height: 20px; }
 .mobile .notes-tools [data-slot="button"][aria-pressed="true"] { background: var(--m-picked); color: var(--m-picked-text); }
-.m-open-notes { flex: 0 0 auto; max-height: 38%; padding: 6px var(--m-gap); overflow-y: auto; border-bottom: 1px solid var(--m-line); scrollbar-width: none; }
+.m-open-notes { flex: 1; min-height: 0; padding: 6px var(--m-gap); overflow-y: auto; border-bottom: 1px solid var(--m-line); scrollbar-width: none; }
 .m-open-notes .m-row { min-height: 52px; }
 .m-open-notes .m-row > span { white-space: nowrap; }
 .m-open-notes .m-row small { overflow: hidden; text-overflow: ellipsis; }
@@ -84,6 +79,9 @@
 .mobile .tree-more svg { width: 18px; height: 18px; }
 .mobile .tree-rename { height: 40px; border-radius: 12px; }
 .mobile .notes-result { min-height: 56px; padding: 8px 10px; border-radius: 16px; }
+.m-found-path { display: flex; align-items: center; gap: 6px; max-width: 100%; color: var(--link); min-height: 44px; padding: 0 12px 4px 37px; overflow-wrap: anywhere; text-align: left; font-size: var(--fs-12); }
+.m-found-path svg { flex: none; width: 16px; height: 16px; }
+.mobile .notes-results li + li { border-top: 1px solid var(--m-line); }
 .mobile .notes-result[aria-current] { background: var(--m-picked); box-shadow: inset 0 0 0 1px var(--m-picked-edge); }
 .mobile .notes-related h3 { margin: 6px var(--m-gap) 2px; font-size: var(--fs-11); }
 .mobile .notes-footer { height: auto; min-height: 36px; padding: 6px var(--m-gap); font-size: var(--fs-10); }
@@ -101,10 +99,6 @@
 .m-title-field > textarea { resize: none; overflow: hidden; overflow-wrap: anywhere; }
 .m-title-field::after, .m-title-field > textarea.note-title { grid-area: 1 / 1; padding: 0; font-family: inherit; font-size: calc(30px * var(--font-scale)); line-height: calc(38px * var(--font-scale)); font-weight: 700; letter-spacing: -.045em; }
 .m-where { display: flex; flex-wrap: wrap; align-items: center; min-height: 44px; margin-bottom: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--m-line); color: var(--muted-foreground); font-size: var(--fs-12); }
-.m-where nav { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; }
-.m-where nav button { min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
-.m-where nav button + button::before { content: "/"; margin-inline: 6px; opacity: .6; }
-.m-where time::before { content: "·"; margin-inline: 10px; opacity: .7; }
 .mobile .note-prose:not(.chat-prose) { padding-bottom: 72px; }
 .mobile .note-prose ul[data-type="taskList"] > li > label { min-width: 32px; }
 .mobile .note-prose ul[data-type="taskList"] > li > label input { width: 22px; height: 22px; }
@@ -120,21 +114,42 @@
 /* 찾기 막대가 제목을 덮지 않게 본문을 그만큼 내린다. */
 .mobile .note-find ~ .note-scroll .note-sheet { padding-top: 64px; }
 .mobile .note-find-button { width: 40px; height: 44px; }
-.mobile .folder-sheet { padding: 8px var(--m-gap) calc(32px + var(--m-safe-bottom)); scrollbar-width: none; }
-.mobile .folder-head h3 { font-size: calc(30px * var(--font-scale)); letter-spacing: -.045em; }
-.mobile .folder-head { align-items: flex-start; gap: 14px; }
-.mobile .folder-actions { flex-wrap: wrap; }
-.mobile .folder-actions [data-slot="button"], .mobile .notes-empty-actions [data-slot="button"] { height: 44px; padding-inline: 16px; border-color: var(--m-edge); border-radius: 22px; background: var(--m-glass); font-size: var(--fs-12); }
-.mobile .notes-empty-actions { flex-wrap: wrap; }
-.mobile .notes-empty-actions [data-slot="button"][data-variant="default"] { border-color: transparent; background: var(--primary); color: var(--primary-foreground); }
-.mobile .folder-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.mobile .note-card { min-height: 0; padding: 14px 18px; border: 1px solid var(--m-edge); border-radius: var(--m-radius); background: var(--m-glass); box-shadow: none; }
-.mobile .note-card:hover { transform: none; box-shadow: none; }
-.mobile .note-card-preview { -webkit-line-clamp: 2; }
-.mobile .note-card[data-kind="folder"] { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 60px; background: var(--m-glass); border-color: var(--m-edge); }
-.mobile .note-card[data-kind="folder"] > svg { margin: 0; }
-.mobile .note-card[data-kind="folder"] .note-card-meta { margin: 0; padding: 0; }
-.mobile .note-card[data-kind="file"] { padding: 0; }
+/* 폴더와 메모의 현재 위치는 본문 스크롤과 별도로 둔다. */
+.m-note-path, .m-note-actions, .m-note-search { display: flex; align-items: center; flex: none; gap: 8px; padding: 6px var(--m-gap); }
+.m-note-path { gap: 2px; }
+.m-note-path button, .m-note-actions button, .m-note-path label, .m-note-search label { display: flex; align-items: center; gap: 6px; min-height: 44px; min-width: 0; }
+.m-note-path button, .m-note-path label { color: var(--link); font-size: var(--fs-12); padding: 0 4px; font-weight: 560; }
+.m-note-path svg, .m-note-actions svg, .m-note-search svg { flex: none; width: 18px; height: 18px; }
+.m-note-path .lucide-chevron-right { width: 13px; color: var(--muted-foreground); }
+.m-note-path .m-note-up, .m-note-path .m-note-home { flex: none; }
+.m-note-path .m-note-up { background: var(--m-picked); border-radius: 22px; padding: 0 13px; margin-right: 5px; color: var(--m-picked-text); }
+.m-note-path [aria-current] { color: var(--foreground); }
+.m-note-path label { flex: none; position: relative; width: 36px; justify-content: center; }
+.m-note-path select { position: absolute; inset: 0; width: 100%; opacity: 0; }
+.m-note-path label:focus-within { outline: 2px solid var(--link); }
+.m-note-path span, .m-note-child span, .m-note-child small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-note-search label { flex: 1; padding-inline: 14px; height: 46px; border: 1px solid var(--m-edge); border-radius: 23px; background: var(--m-glass); color: var(--muted-foreground); }
+.m-note-search label:focus-within { border-color: var(--link); }
+.m-note-search input { flex: 1; background: none; border: 0; min-width: 0; height: 100%; font-size: max(16px, var(--fs-13)); color: var(--foreground); outline: none; }
+.m-note-rename { padding: 4px var(--m-gap); }
+.mobile .m-note-rename .tree-rename { background: var(--m-glass); border: 1px solid var(--link); width: 100%; font-size: 16px; padding: 0 14px; height: 46px; }
+.m-note-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--m-gap) 18px; }
+.m-note-list h3 { margin: 20px 0 5px; font-size: calc(15px * var(--font-scale)); color: var(--muted-foreground); font-weight: 670; }
+.m-note-list h3 span { margin-left: 4px; font-weight: 550; }
+.m-note-child { width: 100%; display: grid; grid-template-columns: 32px minmax(0, 1fr) auto auto; gap: 4px 10px; align-content: center; align-items: center; text-align: left; min-height: 58px; position: relative; font-weight: 590; padding: 9px 0; }
+.m-note-child + .m-note-child::before { content: ""; position: absolute; inset: 0 0 auto 42px; height: 1px; background: var(--m-line); }
+.m-note-child svg { width: 22px; height: 22px; margin: auto; color: var(--muted-foreground); }
+.m-note-child .lucide-folder { color: var(--m-picked-text); fill: var(--m-picked); width: 25px; height: 25px; }
+.m-note-child .lucide-chevron-right { width: 16px; }
+.m-note-child small, .m-note-child time { font-size: var(--fs-11); color: var(--muted-foreground); font-weight: 450; }
+.m-note-child[data-document] { grid-template-columns: 32px minmax(0, 1fr) auto; min-height: 72px; }
+.m-note-child[data-document] svg { grid-row: 1 / 3; }
+.m-note-child[data-document] small { grid-column: 2 / -1; font-size: var(--fs-12); }
+.m-note-actions { padding-bottom: calc(12px + var(--m-safe-bottom)); }
+.m-note-actions button { flex: 1; justify-content: center; min-height: 48px; border: 1px solid var(--m-edge); border-radius: 24px; background: var(--m-glass); font-weight: 600; font-size: var(--fs-12); word-break: keep-all; }
+.m-note-actions button:last-child { flex: 1.15; color: var(--primary-foreground); background: var(--primary); }
+.m-note-actions button:active, .m-note-child:active { background: var(--m-picked); color: var(--m-picked-text); }
+@media (max-width: 360px) { .m-note-path button { gap: 2px; padding-inline: 1px; } .m-note-path .m-note-up { padding-inline: 7px; } .m-note-actions { gap: 4px; } }
 .mobile .note-file { border-top: 0; }
 .mobile .note-file-bar { flex-wrap: wrap; padding: 4px var(--m-gap) 8px; }
 .mobile .note-file-name { height: 44px; font-size: max(16px, var(--fs-13)); }
@@ -212,13 +227,6 @@
 .m-sessions :is(.row-accent, .row-action) { display: none; }
 .m-sessions .row-summary { height: auto; }
 .m-sessions .pager { min-height: 48px; padding: 0 calc(var(--m-gap) - 8px) 0 var(--m-gap); border-top: 1px solid var(--m-line); }
-/* 메모 왼쪽: 열어 둔 메모와 폴더가 한 번에 구르고, 찾기 줄과 저장 상태는 제자리에 머문다. */
-.mobile .notes-sidebar:has(> .notes-tree) { overflow-y: auto; overscroll-behavior: contain; scroll-padding-bottom: 52px; scrollbar-width: none; }
-.mobile .notes-sidebar:has(> .notes-tree) > * { flex-shrink: 0; }
-.mobile .notes-sidebar:has(> .notes-tree) > .notes-tree { flex: 1 0 auto; overflow: visible; }
-.mobile .notes-sidebar:has(> .notes-tree) > .m-open-notes { max-height: none; overflow: visible; }
-.mobile .notes-sidebar:has(> .notes-tree) > .notes-footer { position: sticky; bottom: 0; z-index: 2; background: var(--m-panel-solid); }
-
 /* ── 태스크 ──────────────────────────────────────── */
 .m-progress { display: flex; align-items: center; gap: 24px; padding: 14px 0 26px; }
 .m-ring { position: relative; display: grid; place-items: center; flex: 0 0 auto; width: 96px; height: 96px; }

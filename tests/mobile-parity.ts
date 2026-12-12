@@ -18,7 +18,7 @@ export type Parity = {
 
 export const PARITY: Record<AppId | "shell", Parity[]> = {
   shell: [
-    { id: "shell.open", name: "앱 열기", desktop: "독의 아이콘", mobile: "왼쪽 패널의 앱 여섯 개와 「전체 앱」", needs: "없음", ends: "보던 앱은 자리와 적던 글이 남는다", call: ["useDesktop.open", "useDesktop.focus"], menu: ["dock:open"], proof: { shell: "전체 앱", keep: "읽던 자리" } },
+    { id: "shell.open", name: "앱 열기", desktop: "독의 아이콘", mobile: "홈 바로가기, 전체 앱과 왼쪽 패널", needs: "없음", ends: "보던 앱은 자리와 적던 글이 남는다", call: ["useDesktop.open", "useDesktop.focus"], menu: ["dock:open"], proof: { home: "바로가기 편집", shell: "전체 앱", keep: "읽던 자리" } },
     { id: "shell.back", name: "앞서 보던 것으로", desktop: "창 고르기·브라우저 뒤로", mobile: "뒤로 가기: 확인창 → 패널 → 앞 항목 → 앞 앱", needs: "없음", ends: "지워진 항목이면 그 앱의 목록이 보인다", call: ["useUI.syncLocation"], proof: { back: "사라진 항목으로 돌아가면", panels: "Escape" } },
     { id: "shell.menu", name: "우클릭 메뉴", desktop: "마우스 오른쪽 단추", mobile: "길게 누르기(0.56초)와 「더 보기」", needs: "없음", ends: "같은 항목이 나오고, 손을 떼도 그 줄이 눌리지 않는다", proof: { hold: "touchEnd", "menus notes-window": "toEqual", "menus files-window": "toEqual", "menus blueprint-canvas": "toEqual" } },
     { id: "shell.about", name: "Relay 정보", desktop: "메뉴 막대의 Relay 메뉴", mobile: "설정의 「연결과 저장소」", needs: "없음", ends: "버전과 연결 상태가 보인다", menu: ["menu-bar:about"], proof: { settings: "RELAY v" } },
@@ -57,13 +57,13 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
   ],
 
   notes: [
-    { id: "notes.open", name: "메모 고르기·검색·트리", desktop: "왼쪽 목록", mobile: "왼쪽 패널", needs: "없음", ends: "찾는 글이 없으면 그렇게 알린다", call: ["useNotes.select", "useNotes.setExpanded", "useNotes.collapseAll", "useNotes.revealItem"], menu: ["notes-window:open", "notes-window:collapse", "notes-window:locate"], proof: { notes: "메모 검색", "notes-more": "모두 접기", "menus notes-window": "주간 회의" } },
+    { id: "notes.open", name: "메모 고르기·검색·폴더", desktop: "왼쪽 목록", mobile: "메모 홈·상위 폴더·전체 검색", needs: "없음", ends: "찾는 글이 없으면 그렇게 알린다", call: ["useNotes.select"], menu: ["notes-window:open", "notes-window:locate"], proof: { home: "상위 폴더", notes: "메모 검색", "notes-more": "상위 폴더", "menus notes-window": "주간 회의" } },
     { id: "notes.write", name: "메모 쓰기", desktop: "편집기", mobile: "같은 편집기. 서식 줄은 화면 아래에 있다", needs: "없음", ends: "쓰는 대로 저장된다", call: ["useNotes.createNote", "useNotes.update"], menu: ["notes-window:note"], proof: { notes: "휴대폰에서 적습니다", "notes-import": "이 폴더에 새 메모" } },
-    { id: "notes.folder", name: "폴더 만들기·이름 바꾸기", desktop: "도구 줄, 우클릭", mobile: "왼쪽의 도구 줄, 길게 누르기", needs: "없음", ends: "이름이 비면 앞의 이름이 남는다", call: ["useNotes.createFolder", "useNotes.startRename", "useNotes.rename"], menu: ["notes-window:folder", "notes-window:rename"], proof: { "notes-more": "현장 기록", "notes-import": "이 폴더에 새 폴더" } },
+    { id: "notes.folder", name: "폴더 만들기·이름 바꾸기", desktop: "도구 줄, 우클릭", mobile: "메모 목록 아래의 도구 줄, 길게 누르기", needs: "없음", ends: "이름이 비면 앞의 이름이 남는다", call: ["useNotes.createFolder", "useNotes.startRename", "useNotes.rename"], menu: ["notes-window:folder", "notes-window:rename"], proof: { "notes-more": "현장 기록", "notes-import": "이 폴더에 새 폴더" } },
     { id: "notes.move", name: "옮기기와 차례", desktop: "끌어 놓기", mobile: "「다른 폴더로 이동」·「한 칸 위로/아래로」", needs: "없음", ends: "폴더는 제 안으로 옮길 수 없다", call: ["useNotes.move", "useNotes.place"], menu: ["notes-window:move", "notes-window:move-root", "notes-window:move-${folder.id}", "notes-window:up", "notes-window:down"], proof: { notes: "다른 폴더로 이동", "notes-more": "한 칸 아래로" } },
     { id: "notes.remove", name: "지우기와 되돌리기", desktop: "우클릭, 휴지통 단추", mobile: "길게 누르기, 오른쪽의 「삭제」", needs: "없음", ends: "바로 되돌릴 수 있다", call: ["useNotes.remove", "useNotes.undoRemove", "useNotes.dismissTrash"], menu: ["notes-window:delete"], proof: { notes: "실행 취소" } },
     { id: "notes.tabs", name: "열어 둔 메모", desktop: "탭 줄", mobile: "왼쪽의 「열어 둔 메모」", needs: "없음", ends: "닫아도 메모는 남는다", call: ["useNotes.closeTabs", "useNotes.moveTab"], menu: ["notes-window:close", "notes-window:close-others", "notes-window:close-right", "notes-window:close-all"], proof: { "notes-more": "다른 탭 닫기", "notes-import": "한 칸 아래로", "menus notes-window": "열어 둔 메모" } },
-    { id: "notes.files", name: "파일 올리기", desktop: "끌어 놓기, 도구 줄", mobile: "왼쪽의 「파일 올리기」", needs: "없음", ends: "못 올린 파일은 까닭을 알린다", menu: ["notes-window:upload"], proof: { "notes-more": "파일 올리기" } },
+    { id: "notes.files", name: "파일 올리기", desktop: "끌어 놓기, 도구 줄", mobile: "메모 목록 아래의 「파일 올리기」", needs: "없음", ends: "못 올린 파일은 까닭을 알린다", menu: ["notes-window:upload"], proof: { "notes-more": "파일 올리기" } },
     { id: "notes.transfer", name: "내보내기·가져오기", desktop: "⋯ 메뉴", mobile: "왼쪽의 「내보내기·가져오기」", needs: "Relay가 내보낸 파일", ends: "더한 것·고친 것·그대로인 것의 수를 알린다", menu: ["notes-window:export", "notes-window:import"], proof: { "notes-view": "모든 메모 내보내기", "notes-import": "가져오기 완료" } },
     { id: "notes.mode", name: "서식·Markdown·줄간격·찾기", desktop: "편집기 위의 도구", mobile: "오른쪽의 「보기」", needs: "열린 메모", ends: "고른 보기는 다음에도 그대로다", call: ["useNoteMode.setMode", "useNoteLeading.setLeading", "useNoteAlert.say", "useNoteAlert.clear"], proof: { "notes-view": "본문에서 찾기" } },
     { id: "notes.graph", name: "그래프", desktop: "그래프 창", mobile: "같은 그래프. 손가락으로 옮기고 넓힌다", needs: "메모 하나 이상", ends: "메모가 없으면 빈 안내", call: ["useNoteGraph.setOpen", "useNoteGraph.setView", "useNoteGraph.set", "useNoteGraph.setLink", "useNoteGraph.reset"], proof: { "notes-view": "그래프 보기", "notes-graph": "보일 연결과 점" } },
@@ -179,6 +179,10 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
 
 /** 모바일에 길이 없어도 되는 것과 그 까닭. 사람이 하는 일이 아니거나, 휴대폰에 그 대상이 없다. */
 export const EXCLUDED: Record<string, string> = {
+  "useNotes.setExpanded": "모바일은 트리 대신 폴더 한 단계씩 연다.",
+  "useNotes.collapseAll": "모바일은 메모 홈으로 이동한다.",
+  "useNotes.revealItem": "모바일은 그 항목이 든 폴더를 연다.",
+  "notes-window:collapse": "트리 접기는 데스크톱에만 있다.",
   // 창과 독: 모바일은 한 앱이 화면을 채운다. 다른 앱으로 가기와 뒤로 가기가 그 일을 한다(shell.open·shell.back).
   "useDesktop.close": "창이 없다. 다른 앱으로 가거나 뒤로 간다",
   "useDesktop.finalizeClose": "창이 닫히는 움직임의 뒤처리",

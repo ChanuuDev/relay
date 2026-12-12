@@ -39,24 +39,23 @@ export function hook(alias: string, payload: Record<string, unknown>, end = fals
   }
 }
 
-/** fetch와 Chromium이 막는 포트(WHATWG fetch의 bad port 가운데 1024 이상). 이 포트로 뜬 서버는 살아 있어도 테스트와 브라우저가 닿지 못한다
- *  (fetch는 "bad port", Chromium은 ERR_UNSAFE_PORT). 동적 포트 범위를 낮게 잡은 PC에서는 OS가 이 포트를 내준다. */
-const BLOCKED_PORTS = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+/** 다음에 써 볼 포트. 워커마다 구간이 다르다. OS에 맡기면 놓아준 포트를 함께 도는 시험의 서버가 먼저 잡아 남의 서버에 말을 걸 수 있고,
+ *  fetch와 Chromium이 막는 포트(WHATWG fetch의 bad port)도 나온다. 이 구간은 OS가 내주는 범위와 막힌 포트를 모두 피한다. */
+const PORT_SPAN = 1000;
+const firstPort = 20000 + (Number(process.env.TEST_PARALLEL_INDEX) || 0) % 20 * PORT_SPAN;
+let portStep = Math.floor(Math.random() * PORT_SPAN);
 
-/** 비어 있는 포트 하나. OS가 막힌 포트를 고르면 그 포트를 쥔 채로 다시 고른다(놓고 고르면 같은 포트가 또 나온다). */
+/** 비어 있는 포트 하나. */
 export async function freePort(): Promise<number> {
-  const held: net.Server[] = [];
-  try {
-    for (;;) {
-      const reservation = net.createServer();
-      await new Promise<void>(resolve => reservation.listen(0, "127.0.0.1", resolve));
-      held.push(reservation);
-      const { port } = reservation.address() as net.AddressInfo;
-      if (!BLOCKED_PORTS.has(port)) return port;
-    }
-  } finally {
-    await Promise.all(held.map(reservation => new Promise<void>(resolve => reservation.close(() => resolve()))));
+  for (let tries = 0; tries < PORT_SPAN; tries += 1) {
+    const port = firstPort + portStep++ % PORT_SPAN;
+    const reservation = net.createServer();
+    const free = await new Promise<boolean>(resolve => { reservation.once("error", () => resolve(false)); reservation.listen(port, "127.0.0.1", () => resolve(true)); });
+    if (!free) continue;
+    await new Promise<void>(resolve => reservation.close(() => resolve()));
+    return port;
   }
+  throw new Error(`${firstPort}~${firstPort + PORT_SPAN - 1}에 빈 포트가 없습니다`);
 }
 
 /** 서버를 띄우고 health가 200이 될 때까지 wait밀리초 기다린다. 그 안에 뜨지 않으면 false. */

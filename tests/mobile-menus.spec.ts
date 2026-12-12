@@ -50,11 +50,11 @@ async function wideFor(page: Page, app: string) {
 test("menus notes-window: 메모·폴더·빈 곳·열어 둔 메모의 메뉴가 같다", async ({ page }) => {
   await seed();
   const wide = await wideFor(page, "메모"), tree = wide.locator(".notes-tree");
-  await openMobile(page); await goApp(page, "메모", "notes"); await openLeft(page);
-  const list = left(page).locator(".notes-tree");
+  await openMobile(page); await goApp(page, "메모", "notes");
+  const list = appView(page, "notes").locator(".m-note-list");
   for (const name of ["주간 회의", "Relay"]) expect(await held(page, list.getByText(name, { exact: true }))).toEqual(await desktop(wide, tree.getByText(name, { exact: true })));
   const bottom = async (target: Locator) => { const box = (await target.boundingBox())!; return { x: 60, y: box.height - 12 }; };
-  expect(await held(page, list, await bottom(list))).toEqual(await desktop(wide, tree, await bottom(tree)));
+  expect(await held(page, list, await bottom(list))).toEqual((await desktop(wide, tree, await bottom(tree))).filter((item) => item.label !== "모두 접기"));
   // 탭은 왼쪽의 「열어 둔 메모」다.
   await list.getByText("주간 회의", { exact: true }).tap(); await openLeft(page);
   await tree.getByText("주간 회의", { exact: true }).click();

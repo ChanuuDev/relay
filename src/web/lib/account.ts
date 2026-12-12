@@ -5,7 +5,7 @@ import type { Credentials } from "./remote-api";
 
 const ACCOUNT_KEY = "relay-web-account";
 /** 보던 자리. 로그아웃하면 지운다. */
-const PLACES = ["relay-chat-v1", "relay-mobile-app", "relay-bp-view", "relay-notes-view-v1"];
+const PLACES = ["relay-chat-v1", "relay-mobile-app", "relay-mobile-visits", "relay-bp-view", "relay-notes-view-v1"];
 /** 보내지 못한 변경. 같은 사람이 다시 로그인하면 이어 보내야 하므로 다른 사람이 들어올 때만 지운다. */
 const UNSENT = ["relay-notes-pending-v1", "relay-planner-pending-v1", "relay-blueprints-pending-v1", "relay-calculator-pending-v1"];
 

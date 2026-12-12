@@ -283,7 +283,9 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
   // 휴대폰에서는 저절로 모바일 화면이 뜬다: 메뉴바도 독도 없다.
   await expect(phone.locator(".mobile")).toBeVisible();
   await expect(phone.locator(".menubar, .dock")).toHaveCount(0);
-  await goApp(phone, "설정", "settings");
+  // 로그인하면 홈에서 시작한다.
+  await phone.locator(".mh").getByRole("button", { name: "설정", exact: true }).tap();
+  await expect(appView(phone, "settings")).toBeVisible();
   await openLeft(phone);
   await left(phone).getByRole("button", { name: /^연결과 저장소/ }).tap();
   await expect(appView(phone, "settings").locator(".settings-connection")).toContainText("연결됨");
