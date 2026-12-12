@@ -78,14 +78,14 @@ export async function listPcs(credentials: Credentials, send: ForwardOptions["se
 
 /** 파일이나 채팅을 쓸 PC: 로그인 정보에 고른 PC가 있으면 그것, 없으면 채팅하던 PC, 그것도 없으면 지금 연결된 PC 중 가장 최근 것.
  *  고른 PC가 꺼져 있어도 그 PC로 보내 서버가 꺼져 있다고 알리게 한다. */
-async function choosePc(credentials: Credentials, options: ForwardOptions, need: "files" | "chat"): Promise<PcInfo | null> {
-  const key = [credentials.url, credentials.token, credentials.pc ?? "", credentials.chatPc ?? "", need].join("\n");
+async function choosePc(credentials: Credentials, options: ForwardOptions, need: "files" | "chat", only: string | null = null): Promise<PcInfo | null> {
+  const key = [credentials.url, credentials.token, credentials.pc ?? "", credentials.chatPc ?? "", need, only ?? ""].join("\n");
   const cached = pcCache.get(key);
   if (cached && Date.now() < cached.until) return cached.pc;
   const items = await listPcs(credentials, options.send, options.signal);
   const usable = (item: PcInfo) => item.online && (need === "files" || item.chat !== false);
   const mine = items.find((item) => item.id === credentials.chatPc);
-  const found = (credentials.pc ? items.find((item) => item.id === credentials.pc)
+  const found = (only ? items.find((item) => item.id === only) : credentials.pc ? items.find((item) => item.id === credentials.pc)
     : mine && usable(mine) ? mine : items.find(usable) ?? (need === "chat" ? mine : undefined) ?? items.find((item) => item.online)) ?? null;
   const good = found !== null && usable(found);
   pcCache.set(key, { until: Date.now() + (good ? PC_CACHE_MS : PC_MISS_MS), pc: found });
@@ -174,7 +174,8 @@ const within = (pathname: string, base: string) => pathname === base || pathname
 async function chats(credentials: Credentials, target: URL, verb: string, headers: Headers, body: BodyInit | null | undefined, options: ForwardOptions): Promise<Response> {
   const { pathname } = target;
   if (!pcChatRequest(verb, pathname)) return errorResponse(403, "FORBIDDEN", "봇을 만들고 설정하는 일과 봇 앱을 여는 일은 봇이 있는 PC의 Relay에서만 됩니다.");
-  const pc = await choosePc(credentials, options, "chat");
+  // 이미 열어 둔 채팅의 요청은 그 채팅이 있는 PC로만 보낸다. 그사이 다른 PC가 골라졌어도 말이 엉뚱한 PC로 가지 않는다.
+  const pc = await choosePc(credentials, options, "chat", headers.get("x-relay-pc-only"));
   if (!pc) return errorResponse(503, "PC_OFFLINE", credentials.pc ? "고른 PC를 찾을 수 없습니다. 설정에서 다른 PC를 골라 주세요." : "연결된 PC가 없습니다. 봇이 있는 PC에서 Relay를 원격 모드로 켜 두세요.");
   const response = await relay(credentials, `/api/v1/pcs/${encodeURIComponent(pc.id)}${pathname.slice("/api/v1".length)}`, new URLSearchParams(target.search), verb, headers, body, options,
     { encode: false, ...(pathname.startsWith("/api/v1/chats/uploads/") ? { csp: IMAGE_CSP } : {}) });

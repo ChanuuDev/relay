@@ -159,6 +159,7 @@ export function reduceLine(state: EngineState, line: string): void {
     const detail = askDetail(request.input);
     const reason = textOf(request.description);
     const rule = state.suggestRules ? suggestRule(tool, request.input) : null;
+    progress.accepted = true;
     progress.asks.push({
       id, tool, at: Date.now(), toolUseId: textOf(request.tool_use_id), input: request.input,
       ...(detail ? { detail } : {}), ...(reason ? { reason: clip(oneLine(reason), 300) } : {}), ...(rule ? { rule } : {}),
@@ -206,13 +207,16 @@ export function reduceLine(state: EngineState, line: string): void {
     const message = isRecord(event.message) ? event.message : {};
     const content = Array.isArray(message.content) ? message.content : [];
     if (type === "assistant") {
-      progress.model = textOf(message.model) ?? progress.model;
+      // 로그인이나 한도 오류는 CLI가 모델 이름 자리에 `<synthetic>`을 적어 대신 알린다. 모델이 답한 것이 아니다.
+      const own = message.model !== "<synthetic>";
+      if (own) progress.model = textOf(message.model) ?? progress.model;
       noteContext(state, message.usage);
       for (const block of content) {
         if (!isRecord(block)) continue;
         if (block.type === "text") {
           const said = textOf(block.text)?.trim();
-          if (said && !isChatNoReply(said)) pushNote(state, said);
+          if (said && !isChatNoReply(said)) pushNote(state, said, own);
+          if (said && own) progress.accepted = true;
           if (said) progress.reply = said;
         } else if (block.type === "tool_use") {
           pushTool(state, textOf(block.id), textOf(block.name) ?? "도구", block.input);
@@ -243,7 +247,8 @@ export function reduceLine(state: EngineState, line: string): void {
     const errors = Array.isArray(event.errors) ? event.errors.filter((item): item is string => typeof item === "string" && item.trim().length > 0) : [];
     const result = textOf(event.result)?.trim() ?? "";
     if (result) progress.reply = result;
-    if (progress.failed) {
+    if (!progress.failed) progress.accepted = true;
+    else {
       progress.sessionMissing = event.startup_failure_reason === "resume_target_not_found" || errors.some((item) => /No conversation found with session ID/i.test(item));
       progress.error = clip(errors.join("\n") || result || failureLabel(event), 1_000);
       for (const item of errors) progress.errors.push(clip(item, 1_000));

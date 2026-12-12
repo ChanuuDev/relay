@@ -1,8 +1,9 @@
 import { create } from "zustand";
 import type { ChatCommand, ChatCommandsResponse, ChatFileHit, ChatFilesResponse, NativeBotResponse } from "@relay/core";
+import { useChat } from "./chat";
 import { absoluteQuery, listingHits, placeHits } from "./chat-complete";
 import { getJson, listUrl, type Listing, type Places } from "./files";
-import { useNativeBots, errorText } from "./native-bots";
+import { useNativeBots, errorText, type NativeBotView } from "./native-bots";
 
 /* 채팅 입력창의 `/`(봇이 쓸 수 있는 스킬·MCP 서버·명령)와 `@`(파일·폴더)에 보일 것을 읽는다. */
 
@@ -12,40 +13,48 @@ const botUrl = (id: string) => `/api/v1/bots/native/${encodeURIComponent(id)}`;
 export type CommandList = { items: ChatCommand[]; error: string | null; loading: boolean; at: number };
 const EMPTY: CommandList = { items: [], error: null, loading: false, at: 0 };
 
+/** 누구의 목록인지. engine은 말을 받을 에이전트로, 봇의 원래 에이전트와 다를 수 있다. */
+export type CommandOwner = Pick<NativeBotView, "id" | "engine" | "updatedAt">;
+/** 같은 봇이라도 PC·에이전트·설정이 다르면 다른 목록이다. 늦게 온 답이 다른 목록을 덮지 않는다. */
+export const commandsKey = (bot: CommandOwner) => [useChat.getState().pc?.id ?? "", bot.id, bot.engine, bot.updatedAt].join("\n");
+/** 봇의 원래 에이전트가 아니면 그 에이전트의 목록을 짚어 묻는다. */
+const ownEngine = (id: string) => useNativeBots.getState().items.find((item) => item.id === id)?.engine;
+
 interface CommandsState {
+  /** commandsKey로 찾는다. */
   lists: Record<string, CommandList>;
   /** 그 봇의 목록을 읽는다. 방금 읽었으면 다시 읽지 않는다. */
-  load(botId: string, force?: boolean): Promise<void>;
+  load(bot: CommandOwner, force?: boolean): Promise<void>;
   /** 이 PC의 설정에 있는 MCP 서버를 그 봇에 켠다. */
   enable(botId: string, name: string): Promise<void>;
 }
 
 export const useChatCommands = create<CommandsState>((set, get) => {
-  const put = (botId: string, patch: Partial<CommandList>) => set((state) => ({ lists: { ...state.lists, [botId]: { ...EMPTY, ...state.lists[botId], ...patch } } }));
+  const put = (key: string, patch: Partial<CommandList>) => set((state) => ({ lists: { ...state.lists, [key]: { ...EMPTY, ...state.lists[key], ...patch } } }));
   return {
     lists: {},
-    async load(botId, force = false) {
-      const held = get().lists[botId];
+    async load(bot, force = false) {
+      const key = commandsKey(bot), held = get().lists[key];
       if (held?.loading || (!force && held && !held.error && Date.now() - held.at < FRESH_MS)) return;
-      put(botId, { loading: true });
+      put(key, { loading: true });
       try {
-        const data = await getJson<ChatCommandsResponse>(`${botUrl(botId)}/commands`);
-        put(botId, { items: data.items, error: data.error ?? null, loading: false, at: Date.now() });
+        const data = await getJson<ChatCommandsResponse>(`${botUrl(bot.id)}/commands${bot.engine === ownEngine(bot.id) ? "" : `?engine=${bot.engine}`}`);
+        put(key, { items: data.items, error: data.error ?? null, loading: false, at: Date.now() });
       } catch (error) {
         // 앞서 읽은 목록이 있으면 그대로 둔다.
-        put(botId, { error: errorText(error), loading: false, at: Date.now() });
+        put(key, { error: errorText(error), loading: false, at: Date.now() });
       }
     },
     async enable(botId, name) {
       const response = await fetch(`${botUrl(botId)}/mcp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
       const data = await response.json().catch(() => null) as (NativeBotResponse & { error?: { message?: string } }) | null;
       if (!response.ok || !data?.bot) throw new Error(data?.error?.message ?? "MCP 서버를 켜지 못했습니다.");
-      const { bot } = data;
+      const { bot } = data, before = useNativeBots.getState().items.find((item) => item.id === bot.id);
+      const list = before && get().lists[commandsKey(before)];
       useNativeBots.setState((state) => ({ items: state.items.map((item) => (item.id === bot.id ? bot : item)) }));
-      const list = get().lists[botId];
-      if (list) put(botId, { items: list.items.map((item) => (item.name === `mcp:${name}` ? { ...item, off: undefined, origin: "이 봇" } : item)) });
+      if (list) put(commandsKey(bot), { items: list.items.map((item) => (item.name === `mcp:${name}` ? { ...item, off: undefined, origin: "이 봇" } : item)) });
       // 바뀐 설명과 순서는 뒤에서 다시 읽는다(에이전트에게 다시 묻느라 몇 초 걸릴 수 있다).
-      void get().load(botId, true);
+      void get().load(bot, true);
     },
   };
 });

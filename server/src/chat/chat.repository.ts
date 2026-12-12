@@ -1,0 +1,279 @@
+import { createHash, randomUUID } from "node:crypto";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  CHAT_LIVE_TURN_STATES, CHAT_ROUTING_VERSION, HANDOFF_WINDOW_BYTES, HANDOFF_WINDOW_ROWS, NATIVE_BOT_ENGINE_LABELS, RelayError, buildContext, chatPreviewOf,
+  type BotEngineBinding, type BuiltContext, type ChatAttachment, type ChatHandoffNote, type ChatMessage, type ChatOrigin, type ChatPendingTurn, type ChatThread, type ContextMessage, type ExecutionEngine, type HandoffMode, type HandoffScope,
+  type NativeBotEffort, type NativeBotEngine, type SessionReport, type TurnKind,
+} from "@relay/core";
+import { schema, type Db } from "../db/database.js";
+import type { ContextPolicy } from "../db/chat-schema.js";
+
+const { botDeviceBindings, botRuns, chatAgentSessions, chatDispatch, chatHandoffs, chatMessages, chatMeta, chatSteers, chatThreads, chatTurns, nativeBots } = schema;
+
+export type ThreadRow = typeof chatThreads.$inferSelect;
+export type TurnRow = typeof chatTurns.$inferSelect;
+export type MessageRow = typeof chatMessages.$inferSelect;
+export type RunRow = typeof botRuns.$inferSelect;
+export type DispatchRow = typeof chatDispatch.$inferSelect;
+export type SessionRow = typeof chatAgentSessions.$inferSelect;
+export type BotRow = typeof nativeBots.$inferSelect;
+
+export const NATIVE_ADAPTER = "native";
+/** 봇이 있는 PC가 아직 이 말을 집어 가지 않았을 때 보이는 까닭. PC가 집어 가면 그 PC의 진행이 대신한다. */
+export const WAITING_PC = "이 봇이 있는 PC가 받기를 기다리는 중입니다.";
+
+export const digestOf = (...parts: unknown[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+export const newId = (prefix: string) => `${prefix}_${randomUUID()}`;
+export const nativeBotId = (targetId: string) => (targetId.startsWith(`${NATIVE_ADAPTER}:`) ? targetId.slice(NATIVE_ADAPTER.length + 1) : targetId);
+const live = [...CHAT_LIVE_TURN_STATES];
+const nativeEngine = (engine: string | null): NativeBotEngine | null => (engine && engine !== "external" ? engine as NativeBotEngine : null);
+
+export const notFound = (what = "채팅") => new RelayError("NOT_FOUND", `${what}을 찾을 수 없습니다.`, 3, 404);
+
+/** 에이전트를 바꿀 수 있는 채팅인가: 사용자가 Relay 봇과 직접 연 채팅. 예약·전달과 다른 앱의 봇은 답을 돌려줄 곳이 정해져 있다. */
+export const switchable = (thread: Pick<ThreadRow, "adapterId" | "origin">) => thread.adapterId === NATIVE_ADAPTER && thread.origin === "manual";
+
+export function pendingOf(turn: TurnRow, runId: string): ChatPendingTurn {
+  return { turnId: turn.id, runId, requestId: turn.requestId, state: turn.state as ChatPendingTurn["state"], engine: nativeEngine(turn.targetEngine) };
+}
+
+export function threadView(row: ThreadRow, extra: { pending?: ChatPendingTurn | null; asking?: boolean } = {}): ChatThread {
+  return {
+    id: row.id, adapterId: row.adapterId, targetId: row.targetId, targetName: row.targetName, agent: row.agent, title: row.title, state: row.state as ChatThread["state"], preview: row.preview,
+    externalRef: row.externalRef, error: row.error, messageCount: row.messageCount, createdAt: row.createdAt.getTime(), updatedAt: row.updatedAt.getTime(), lastMessageAt: row.lastMessageAt.getTime(),
+    ...(row.model ? { model: row.model } : {}), ...(row.effort ? { effort: row.effort as NativeBotEffort } : {}), ...(extra.asking ? { asking: true } : {}),
+    ...(switchable(row) ? { routingVersion: CHAT_ROUTING_VERSION } : {}), routeVersion: row.routeVersion, activeEngine: nativeEngine(row.activeEngine), origin: row.origin as ChatOrigin,
+    pendingTurn: extra.pending ?? null, deviceId: row.executionDeviceId,
+  };
+}
+
+/** 새 세션이 실제로 받아들인 앞 대화의 집계(차례마다). 넘긴 글은 저장하지 않는다. */
+export async function handoffsOf(db: Db, userId: string, threadId: string): Promise<Map<string, ChatHandoffNote>> {
+  const rows = await db.select().from(chatHandoffs).where(and(eq(chatHandoffs.userId, userId), eq(chatHandoffs.threadId, threadId), isNotNull(chatHandoffs.consumedAt)));
+  return new Map(rows.map((row) => [row.turnId, { mode: row.mode as HandoffMode, included: row.includedIds.length, chars: row.charCount, excluded: row.omitted }]));
+}
+
+export function messageView(row: MessageRow, handoff?: ChatHandoffNote): ChatMessage {
+  return {
+    id: row.id, threadId: row.threadId, seq: row.seq, role: row.role as ChatMessage["role"], state: row.state as ChatMessage["state"], text: row.body, attachments: row.attachments, activity: row.activity, error: row.error,
+    createdAt: row.createdAt.getTime(), updatedAt: row.updatedAt.getTime(), ...(row.turnId ? { turnId: row.turnId } : {}),
+    ...(row.role === "assistant" ? { engine: nativeEngine(row.engine), observedModel: row.observedModel, switchedFrom: nativeEngine(row.switchedFrom), ...(handoff ? { handoff } : {}) } : {}), ...(row.pinned ? { pinned: true } : {}),
+  };
+}
+
+/** 채팅 한 줄을 잠근다. 채팅을 바꾸는 일은 모두 이 잠금부터 잡아 순서가 엇갈리지 않는다(채팅 → 실행권 → 실행 → 저장 번호). */
+export async function lockThread(tx: Db, userId: string, id: string): Promise<ThreadRow> {
+  const [row] = await tx.select().from(chatThreads).where(and(eq(chatThreads.userId, userId), eq(chatThreads.id, id))).for("update").limit(1);
+  if (!row) throw notFound();
+  return row;
+}
+
+export async function revisionOf(db: Db, userId: string): Promise<number> {
+  const [row] = await db.select({ revision: chatMeta.revision }).from(chatMeta).where(eq(chatMeta.userId, userId)).limit(1);
+  return row?.revision ?? 0;
+}
+
+/** 저장 번호를 올린다. 사용자 한 명의 채팅이 모두 이 줄을 지나므로 트랜잭션의 마지막에 부른다. */
+export async function bump(tx: Db, userId: string): Promise<number> {
+  const [row] = await tx.insert(chatMeta).values({ userId, revision: 1 }).onConflictDoUpdate({ target: chatMeta.userId, set: { revision: sql`${chatMeta.revision} + 1` } }).returning({ revision: chatMeta.revision });
+  return row!.revision;
+}
+
+export async function liveTurn(db: Db, userId: string, threadId: string): Promise<TurnRow | null> {
+  const [row] = await db.select().from(chatTurns).where(and(eq(chatTurns.userId, userId), eq(chatTurns.threadId, threadId), inArray(chatTurns.state, live))).limit(1);
+  return row ?? null;
+}
+
+export async function dispatchOf(db: Db, userId: string, threadId: string, turnId: string): Promise<DispatchRow | null> {
+  const [row] = await db.select().from(chatDispatch).where(and(eq(chatDispatch.userId, userId), eq(chatDispatch.threadId, threadId), eq(chatDispatch.turnId, turnId))).limit(1);
+  return row ?? null;
+}
+
+export async function messagesOf(db: Db, userId: string, threadId: string): Promise<MessageRow[]> {
+  return db.select().from(chatMessages).where(and(eq(chatMessages.userId, userId), eq(chatMessages.threadId, threadId))).orderBy(chatMessages.seq);
+}
+
+export async function messagesById(db: Db, userId: string, threadId: string, ids: readonly string[]): Promise<MessageRow[]> {
+  if (!ids.length) return [];
+  return db.select().from(chatMessages).where(and(eq(chatMessages.userId, userId), eq(chatMessages.threadId, threadId), inArray(chatMessages.id, [...ids]))).orderBy(chatMessages.seq);
+}
+
+export async function botOf(db: Db, userId: string, botId: string): Promise<BotRow | null> {
+  const [row] = await db.select().from(nativeBots).where(and(eq(nativeBots.userId, userId), eq(nativeBots.id, botId), isNull(nativeBots.deletedAt))).limit(1);
+  return row ?? null;
+}
+
+export async function bindingsOf(db: Db, userId: string, botId: string, deviceId: string): Promise<BotEngineBinding[]> {
+  const [row] = await db.select({ engines: botDeviceBindings.engines }).from(botDeviceBindings)
+    .where(and(eq(botDeviceBindings.userId, userId), eq(botDeviceBindings.botId, botId), eq(botDeviceBindings.deviceId, deviceId))).limit(1);
+  return row?.engines ?? [];
+}
+
+export async function currentSession(db: Db, userId: string, threadId: string): Promise<SessionRow | null> {
+  const [row] = await db.select().from(chatAgentSessions).where(and(eq(chatAgentSessions.userId, userId), eq(chatAgentSessions.threadId, threadId), isNull(chatAgentSessions.retiredAt))).limit(1);
+  return row ?? null;
+}
+
+const contextMessage = (row: MessageRow): ContextMessage => ({
+  id: row.id, seq: row.seq, role: row.role as "user", text: row.body, state: row.state as "done", engine: nativeEngine(row.engine), createdAt: row.createdAt.getTime(), pinned: row.pinned, delivered: row.delivered,
+  attachments: row.attachments, activity: row.activity,
+});
+
+/** 발췌의 범위. startId는 이 말부터만 넘길 수 있다는 경계, before는 이번 요청의 첫 말(그 앞까지만 본다), skip은 다시 보내는 말이라 앞 대화에서 뺄 말이다. */
+export type ContextRange = { startId: string | null; beforeSeq: number; skip: readonly string[]; scope: HandoffScope };
+
+/**
+ * 넘길 앞 대화를 만든다. 저장소에서 최근 말만 읽되(수와 바이트로 자른다) 첫 요청과 고정한 말은 따로 읽는다.
+ * 미리보기·접수·실행이 같은 함수를 부르므로, 같은 기록이면 늘 같은 글이 나온다.
+ */
+export async function readContext(db: Db, userId: string, threadId: string, range: ContextRange): Promise<BuiltContext> {
+  const own = and(eq(chatMessages.userId, userId), eq(chatMessages.threadId, threadId));
+  const seqOf = async (id: string | null) => {
+    if (!id) return 0;
+    const [row] = await db.select({ seq: chatMessages.seq }).from(chatMessages).where(and(own, eq(chatMessages.id, id))).limit(1);
+    return row?.seq ?? Number.MAX_SAFE_INTEGER;
+  };
+  const { scope } = range;
+  // 「이 말부터」는 사용자가 범위를 새로 정한 것이라 앞서 정한 경계보다 먼저다.
+  const start = await seqOf(scope.mode === "from" ? scope.fromMessageId : range.startId);
+  const skip = range.skip.length ? sql`AND ${chatMessages.id} NOT IN (${sql.join(range.skip.map((id) => sql`${id}`), sql`, `)})` : sql``;
+  const inside = sql`${chatMessages.userId} = ${userId} AND ${chatMessages.threadId} = ${threadId} AND ${chatMessages.seq} >= ${start} AND ${chatMessages.seq} < ${range.beforeSeq} ${skip}`;
+  const [counts] = await db.select({ inside: sql<number>`count(*) FILTER (WHERE ${chatMessages.seq} >= ${start})::int`, outside: sql<number>`count(*) FILTER (WHERE ${chatMessages.seq} < ${start})::int` })
+    .from(chatMessages).where(sql`${chatMessages.userId} = ${userId} AND ${chatMessages.threadId} = ${threadId} AND ${chatMessages.seq} < ${range.beforeSeq} ${skip}`);
+  if (scope.mode === "none" || !counts!.inside) return buildContext([], "none", { outside: counts!.outside + counts!.inside });
+  const recent = await db.select().from(chatMessages).where(inside).orderBy(desc(chatMessages.seq)).limit(HANDOFF_WINDOW_ROWS);
+  const kept: MessageRow[] = [];
+  let bytes = 0;
+  for (const row of recent) {
+    bytes += Buffer.byteLength(row.body);
+    if (kept.length && bytes > HANDOFF_WINDOW_BYTES) break;
+    kept.push(row);
+  }
+  const [first] = await db.select().from(chatMessages).where(sql`${inside} AND ${chatMessages.role} = 'user' AND ${chatMessages.delivered}`).orderBy(chatMessages.seq).limit(1);
+  const pins = await db.select().from(chatMessages).where(sql`${inside} AND ${chatMessages.pinned}`).orderBy(chatMessages.seq).limit(64);
+  const edge = scope.mode === "from" ? await messagesById(db, userId, threadId, [scope.fromMessageId]) : [];
+  const rows = new Map([...kept, ...(first ? [first] : []), ...pins, ...edge].map((row) => [row.id, row]));
+  return buildContext([...rows.values()].map(contextMessage), scope.mode, { ...(scope.mode === "from" ? { fromId: scope.fromMessageId } : {}), outside: counts!.outside, dropped: counts!.inside - [...rows.keys()].length });
+}
+
+export type ReserveInput = {
+  requestId: string; requestHash: string; kind: TurnKind; deliveryId: string | null;
+  engine: ExecutionEngine; source: NativeBotEngine | null; model: string | null; effort: NativeBotEffort | null;
+  text: string; attachments: ChatAttachment[]; messageId?: string;
+  /** 다시 보내는 말들. 있으면 새 말을 만들지 않고 이 말들을 다시 보낸다. */
+  inputs?: readonly MessageRow[]; retryOf?: string | null;
+  epoch: number; startId: string | null; policy: ContextPolicy;
+  session: { key: string; resume: boolean } | null; policyDigest: string | null;
+  handoff?: { mode: HandoffScope["mode"]; built: BuiltContext; policyVersion: number; digest: string; consented: boolean } | null;
+};
+
+/** 차례 하나를 접수한다: 내 말, 빈 답, 차례, 인계 기록, 실행, 실행권을 한 트랜잭션에서 만든다. 저장 번호는 부르는 쪽이 올린다. */
+export async function reserveTurn(tx: Db, thread: ThreadRow, input: ReserveInput): Promise<{ turnId: string; runId: string; replyId: string; messageId: string }> {
+  const { userId, id: threadId } = thread;
+  const at = new Date();
+  const turnId = newId("trn"), replyId = newId("msg"), runId = `run_${randomUUID().replace(/-/g, "")}`;
+  const messageId = input.inputs?.length ? input.inputs[0]!.id : input.messageId ?? newId("msg");
+  const inputIds = input.inputs?.length ? input.inputs.map((row) => row.id) : [messageId];
+  await tx.insert(chatTurns).values({
+    userId, threadId, id: turnId, requestId: input.requestId, requestHash: input.requestHash, kind: input.kind, deliveryId: input.deliveryId, inputIds, replyId, retryOf: input.retryOf ?? null,
+    sourceEngine: input.source, targetEngine: input.engine, requestedModel: input.model, effort: input.effort, expectedVersion: thread.routeVersion, contextEpoch: input.epoch,
+    contextStartId: input.startId, contextPolicy: input.policy, state: "queued", createdAt: at,
+  });
+  let seq = thread.nextSeq, added = 1;
+  if (!input.inputs?.length) {
+    await tx.insert(chatMessages).values({ userId, threadId, id: messageId, seq, turnId, role: "user", state: "done", body: input.text, attachments: input.attachments, delivered: false, createdAt: at, updatedAt: at });
+    seq += 1; added += 1;
+  }
+  await tx.insert(chatMessages).values({
+    userId, threadId, id: replyId, seq, turnId, role: "assistant", state: "working", body: "", engine: input.engine, activity: { tools: 0, notes: [], errors: [], steps: [], queued: true, waiting: WAITING_PC }, createdAt: at, updatedAt: at,
+  });
+  if (input.handoff) await tx.insert(chatHandoffs).values({
+    userId, threadId, turnId, mode: input.handoff.mode, sourceEpoch: thread.contextEpoch, boundaryMessageId: input.handoff.built.startId, includedIds: input.handoff.built.includedIds, omitted: input.handoff.built.excluded,
+    charCount: input.handoff.built.charCount, policyVersion: input.handoff.policyVersion, digest: input.handoff.digest, consentAt: input.handoff.consented ? at : null,
+  });
+  await tx.insert(botRuns).values({
+    userId, id: runId, botId: thread.botId, deviceId: thread.executionDeviceId, kind: input.kind, threadId, turnId, deliveryId: input.deliveryId, engine: input.engine,
+    sessionKey: input.session?.key ?? null, resume: input.session?.resume ?? false, state: "queued", policyDigest: input.policyDigest, preparedAt: at, queuedAt: at,
+  });
+  await tx.insert(chatDispatch).values({ userId, threadId, turnId, deviceId: thread.executionDeviceId, runId, state: "ready", createdAt: at });
+  await tx.update(chatThreads).set({
+    state: "working", error: null, routeVersion: thread.routeVersion + 1, nextSeq: seq + 1, messageCount: thread.messageCount + added, updatedAt: at, lastMessageAt: at,
+    ...(input.inputs?.length ? {} : { preview: chatPreviewOf(input.text, input.attachments) }),
+  }).where(and(eq(chatThreads.userId, userId), eq(chatThreads.id, threadId)));
+  return { turnId, runId, replyId, messageId };
+}
+
+export const oneTurn = (turn: Pick<TurnRow, "userId" | "threadId" | "id">) => and(eq(chatTurns.userId, turn.userId), eq(chatTurns.threadId, turn.threadId), eq(chatTurns.id, turn.id));
+export const oneThread = (thread: Pick<ThreadRow, "userId" | "id">) => and(eq(chatThreads.userId, thread.userId), eq(chatThreads.id, thread.id));
+export const oneMessage = (turn: Pick<TurnRow, "userId" | "threadId">, id: string) => and(eq(chatMessages.userId, turn.userId), eq(chatMessages.threadId, turn.threadId), eq(chatMessages.id, id));
+
+/** 이 차례가 쓴 세션을 채팅의 지금 세션으로 삼는다. 다른 세션이 지금 것이면 먼저 물린다. */
+export async function attachSession(tx: Db, turn: TurnRow, deviceId: string, session: SessionReport, at = new Date()) {
+  const current = await currentSession(tx, turn.userId, turn.threadId);
+  const verified = session.verified && session.accountScope !== null;
+  const values = { accountScope: session.accountScope, workspaceScope: session.workspaceScope, contextEpoch: turn.contextEpoch, lastAcceptedTurnId: turn.id, verified };
+  const own = (id: string) => and(eq(chatAgentSessions.userId, turn.userId), eq(chatAgentSessions.threadId, turn.threadId), eq(chatAgentSessions.id, id));
+  if (current?.id === session.key) { await tx.update(chatAgentSessions).set(values).where(own(current.id)); return; }
+  if (current) await tx.update(chatAgentSessions).set({ retiredAt: at }).where(own(current.id));
+  await tx.insert(chatAgentSessions).values({ userId: turn.userId, threadId: turn.threadId, id: session.key, engine: turn.targetEngine, deviceId, ...values, createdAt: at })
+    .onConflictDoUpdate({ target: [chatAgentSessions.userId, chatAgentSessions.threadId, chatAgentSessions.id], set: { ...values, retiredAt: null } });
+}
+
+/**
+ * 대상이 이 말을 받아들였다. 채팅의 에이전트·세션·공유 범위를 바꾸는 유일한 곳이며, 한 차례에 한 번만 된다(이미 받아들였으면 false).
+ * 이보다 먼저 실패하면 채팅은 앞의 에이전트 그대로다.
+ */
+export async function acceptTurn(tx: Db, thread: ThreadRow, turn: TurnRow, deviceId: string, report: { model: string | null; session: SessionReport | null }): Promise<boolean> {
+  const { userId, threadId } = turn;
+  // 받아들인 시각은 채팅 안에서 늘 앞으로만 간다. 시계가 뒤로 가도 차례의 순서가 바뀌지 않는다.
+  const changed = await tx.update(chatTurns).set({
+    state: "accepted", observedModel: report.model,
+    acceptedAt: sql`GREATEST(now(), (SELECT max(t.accepted_at) + interval '1 microsecond' FROM chat_turns t WHERE t.user_id = ${userId} AND t.thread_id = ${threadId}))`,
+  }).where(and(oneTurn(turn), inArray(chatTurns.state, ["starting", "uncertain"]), isNull(chatTurns.acceptedAt))).returning({ id: chatTurns.id });
+  if (!changed.length) return false;
+  const native = nativeEngine(turn.targetEngine), switched = native && turn.sourceEngine && turn.sourceEngine !== native ? turn.sourceEngine : null;
+  if (report.session) await attachSession(tx, turn, deviceId, report.session);
+  await tx.update(chatMessages).set({ delivered: true }).where(and(eq(chatMessages.userId, userId), eq(chatMessages.threadId, threadId), inArray(chatMessages.id, turn.inputIds)));
+  await tx.update(chatMessages).set({ switchedFrom: switched, observedModel: report.model }).where(oneMessage(turn, turn.replyId));
+  await tx.update(chatHandoffs).set({ consumedAt: new Date() }).where(and(eq(chatHandoffs.userId, userId), eq(chatHandoffs.threadId, threadId), eq(chatHandoffs.turnId, turn.id)));
+  const { alone: _alone, ...policy } = turn.contextPolicy;
+  const next = {
+    contextEpoch: turn.contextEpoch, contextStartId: turn.contextStartId, contextPolicy: policy,
+    ...(native ? { activeEngine: native, agent: NATIVE_BOT_ENGINE_LABELS[native], model: turn.requestedModel, effort: turn.effort } : {}),
+    ...(report.session ? { activeSessionKey: report.session.key } : {}),
+  };
+  await tx.update(chatThreads).set(next).where(oneThread(thread));
+  Object.assign(thread, next);
+  return true;
+}
+
+export type Ending = { state: "done" | "failed" | "stopped" | "uncertain"; text?: string; activity?: MessageRow["activity"]; error: string | null; model?: string | null; externalRef?: Record<string, unknown> | null };
+
+/** 차례를 끝낸다(uncertain이면 사람이 확인할 때까지 붙잡아 둔다). 답·차례·채팅·실행권을 함께 바꾼다. */
+export async function finishTurn(tx: Db, thread: ThreadRow, turn: TurnRow, ending: Ending) {
+  const at = new Date(), held = ending.state === "uncertain";
+  await tx.update(chatTurns).set({ state: ending.state, error: ending.error, endedAt: held ? null : at, ...(ending.model ? { observedModel: ending.model } : {}) }).where(oneTurn(turn));
+  await tx.update(chatMessages).set({
+    state: ending.state === "done" ? "done" : "failed", error: ending.error, updatedAt: at, ...(ending.text === undefined ? {} : { body: ending.text }),
+    ...(ending.activity === undefined ? { activity: sql`${chatMessages.activity} - 'queued' - 'waiting' - 'open' - 'asks'` } : { activity: ending.activity }), ...(ending.model ? { observedModel: ending.model } : {}),
+  }).where(oneMessage(turn, turn.replyId));
+  await tx.update(chatDispatch).set({ state: held ? "held" : "settled", leaseUntil: null }).where(and(eq(chatDispatch.userId, turn.userId), eq(chatDispatch.threadId, turn.threadId), eq(chatDispatch.turnId, turn.id)));
+  await tx.update(chatSteers).set({ state: "failed", error: "답이 방금 끝났습니다. 다시 보내 주세요.", updatedAt: at })
+    .where(and(eq(chatSteers.userId, turn.userId), eq(chatSteers.threadId, turn.threadId), eq(chatSteers.turnId, turn.id), eq(chatSteers.state, "pending")));
+  const preview = ending.state === "done" && ending.text ? { preview: chatPreviewOf(ending.text) } : {};
+  await tx.update(chatThreads).set({
+    state: ending.state === "failed" || held ? "failed" : "idle", error: ending.state === "failed" || held ? ending.error : null, updatedAt: at, lastMessageAt: at, ...preview,
+    ...(ending.externalRef === undefined ? {} : { externalRef: ending.externalRef }),
+  }).where(oneThread(thread));
+}
+
+/** 도는 차례에 더한 말을 기다리는 답 앞에 끼운다. */
+export async function insertSteer(tx: Db, thread: ThreadRow, turn: TurnRow, input: { id: string; text: string; attachments: ChatAttachment[]; delivered: boolean }) {
+  const { userId, threadId } = turn, at = new Date();
+  const [reply] = await tx.select({ seq: chatMessages.seq }).from(chatMessages).where(oneMessage(turn, turn.replyId)).limit(1);
+  if (!reply) return;
+  await tx.update(chatMessages).set({ seq: thread.nextSeq }).where(oneMessage(turn, turn.replyId));
+  await tx.insert(chatMessages).values({ userId, threadId, id: input.id, seq: reply.seq, turnId: turn.id, role: "user", state: "done", body: input.text, attachments: input.attachments, delivered: input.delivered, createdAt: at, updatedAt: at });
+  await tx.update(chatTurns).set({ inputIds: [...turn.inputIds, input.id] }).where(oneTurn(turn));
+  await tx.update(chatThreads).set({ nextSeq: thread.nextSeq + 1, messageCount: thread.messageCount + 1, updatedAt: at, lastMessageAt: at, preview: chatPreviewOf(input.text, input.attachments) }).where(oneThread(thread));
+}

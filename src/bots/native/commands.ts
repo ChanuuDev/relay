@@ -292,11 +292,13 @@ export class BotCommands {
 
   private entry(bot: NativeBot, cli: EngineCli, home: string): Promise<Read> {
     const key = [bot.updatedAt, cli.path, ...(cli.prefix ?? [])].join("\n");
-    const held = this.held.get(bot.id);
+    // 한 봇을 여러 에이전트로 부르면 목록도 에이전트와 폴더마다 다르다.
+    const name = [bot.id, bot.engine, home].join("\n");
+    const held = this.held.get(name);
     if (held && held.key === key && this.now() - held.at < held.ttl) return held.value;
     const value = this.read(bot, cli, home);
     const entry = { key, at: this.now(), ttl: TTL_MS, value };
-    this.held.set(bot.id, entry);
+    this.held.set(name, entry);
     void value.then((read) => { if (read.failed) entry.ttl = FAILED_TTL_MS; });
     return value;
   }

@@ -20,8 +20,9 @@ export interface TestApp {
   close: () => Promise<void>;
 }
 
-export async function testApp(overrides: Partial<ServerConfig> = {}): Promise<TestApp> {
-  const { db, close } = await openPglite();
+/** opened를 주면 그 DB에 붙인다(진짜 PostgreSQL 시험). 없으면 메모리 PGlite다. */
+export async function testApp(overrides: Partial<ServerConfig> = {}, opened?: { db: Db; close: () => Promise<void> }): Promise<TestApp> {
+  const { db, close } = opened ?? await openPglite();
   const config: ServerConfig = { databaseUrl: null, port: 0, retentionDays: 30, filesRoot: null, build: "test", bootstrapUser: "tester", logLevel: "error", ...overrides };
   const app = await createApp(db, config, { schedule: false, log: false });
   const auth = app.get(AuthService);

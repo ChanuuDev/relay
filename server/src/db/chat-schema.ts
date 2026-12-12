@@ -1,0 +1,121 @@
+import type { BotEngineBinding, BotScheduleRule, ChatActivity, ChatAttachment, ChatExcluded, NativeBotRate } from "@relay/core";
+import { bigint, boolean, customType, doublePrecision, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+
+/* 채팅·봇 실행·이관 테이블(0010~0012). 제약과 인덱스의 원본은 server/drizzle의 SQL이고 여기에는 질의에 쓰는 열만 적는다. */
+
+const stamp = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+const count = (name: string) => bigint(name, { mode: "number" });
+const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });
+
+/** 이 채팅에서 봇에게 넘겨도 되는 범위. memory가 false면 봇의 기억도 쓰지 않는다(「이전 대화 없이」). alone은 차례에만 있는 값으로, 앞 대화를 싣지 않고 새 세션에서 도는 예약·전달이다. */
+export type ContextPolicy = { memory?: boolean; alone?: boolean };
+
+export const chatThreads = pgTable("chat_threads", {
+  userId: text("user_id").notNull(), id: text("id").notNull(),
+  adapterId: text("adapter_id").notNull(), targetId: text("target_id").notNull(), targetName: text("target_name").notNull().default(""),
+  botId: text("bot_id"), executionDeviceId: text("execution_device_id").notNull(), agent: text("agent"), origin: text("origin").notNull().default("unknown"),
+  title: text("title").notNull().default(""), state: text("state").notNull().default("idle"), preview: text("preview").notNull().default(""),
+  externalRef: jsonb("external_ref").$type<Record<string, unknown>>(), error: text("error"), model: text("model"), effort: text("effort"),
+  routeVersion: count("route_version").notNull().default(0), contextEpoch: count("context_epoch").notNull().default(0), contextStartId: text("context_start_id"),
+  contextPolicy: jsonb("context_policy").$type<ContextPolicy>().notNull().default({}), activeEngine: text("active_engine"), activeSessionKey: text("active_session_key"),
+  nextSeq: count("next_seq").notNull().default(1), messageCount: integer("message_count").notNull().default(0),
+  createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(), lastMessageAt: stamp("last_message_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
+
+export const chatTurns = pgTable("chat_turns", {
+  userId: text("user_id").notNull(), threadId: text("thread_id").notNull(), id: text("id").notNull(),
+  requestId: text("request_id").notNull(), requestHash: text("request_hash").notNull(), kind: text("kind").notNull().default("chat"), deliveryId: text("delivery_id"),
+  inputIds: jsonb("input_ids").$type<string[]>().notNull().default([]), replyId: text("reply_id").notNull(), retryOf: text("retry_of"),
+  sourceEngine: text("source_engine"), targetEngine: text("target_engine").notNull(), requestedModel: text("requested_model"), observedModel: text("observed_model"), effort: text("effort"),
+  expectedVersion: count("expected_version").notNull().default(0), contextEpoch: count("context_epoch").notNull().default(0), contextStartId: text("context_start_id"),
+  contextPolicy: jsonb("context_policy").$type<ContextPolicy>().notNull().default({}),
+  state: text("state").notNull(), error: text("error"), acceptedAt: stamp("accepted_at"), createdAt: stamp("created_at").notNull().defaultNow(), endedAt: stamp("ended_at"),
+}, (t) => [primaryKey({ columns: [t.userId, t.threadId, t.id] })]);
+
+export const chatMessages = pgTable("chat_messages", {
+  userId: text("user_id").notNull(), threadId: text("thread_id").notNull(), id: text("id").notNull(), seq: count("seq").notNull(), turnId: text("turn_id"),
+  role: text("role").notNull(), state: text("state").notNull().default("done"), body: text("body").notNull().default(""),
+  attachments: jsonb("attachments").$type<ChatAttachment[]>().notNull().default([]), activity: jsonb("activity").$type<ChatActivity>(), error: text("error"),
+  engine: text("engine"), observedModel: text("observed_model"), switchedFrom: text("switched_from"), delivered: boolean("delivered").notNull().default(true), pinned: boolean("pinned_for_handoff").notNull().default(false),
+  createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.threadId, t.id] })]);
+
+export const chatMeta = pgTable("chat_meta", { userId: text("user_id").primaryKey(), revision: count("revision").notNull().default(0) });
+
+export const nativeBots = pgTable("native_bots", {
+  userId: text("user_id").notNull(), id: text("id").notNull(), name: text("name").notNull(), description: text("description").notNull().default(""),
+  engine: text("engine").notNull().default("claude"), model: text("model"), effort: text("effort"), level: text("level").notNull().default("work"),
+  ask: boolean("ask").notNull().default(false), enabled: boolean("enabled").notNull().default(true),
+  createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(), deletedAt: stamp("deleted_at"),
+}, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
+
+export const botDeviceBindings = pgTable("bot_device_bindings", {
+  userId: text("user_id").notNull(), botId: text("bot_id").notNull(), deviceId: text("device_id").notNull(),
+  engines: jsonb("engines").$type<BotEngineBinding[]>().notNull().default([]), projects: jsonb("projects").$type<string[]>().notNull().default([]), updatedAt: stamp("updated_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.botId, t.deviceId] })]);
+
+export const botRuns = pgTable("bot_runs", {
+  userId: text("user_id").notNull(), id: text("id").notNull(), botId: text("bot_id"), deviceId: text("device_id").notNull(), kind: text("kind").notNull().default("chat"),
+  threadId: text("thread_id"), turnId: text("turn_id"), deliveryId: text("delivery_id"), engine: text("engine"), sessionKey: text("session_key"), resume: boolean("resume").notNull().default(false),
+  state: text("state").notNull(), generation: count("generation").notNull().default(0), attemptNo: integer("attempt_no").notNull().default(1), policyDigest: text("policy_digest"),
+  queueSeq: count("queue_seq").generatedAlwaysAsIdentity(), lastEventSeq: count("last_event_seq").notNull().default(0),
+  preparedAt: stamp("prepared_at"), queuedAt: stamp("queued_at").notNull().defaultNow(), startedAt: stamp("started_at"), endedAt: stamp("ended_at"), limitMs: count("limit_ms"),
+  reply: text("reply"), activity: jsonb("activity").$type<ChatActivity>(), error: text("error"), observedModel: text("observed_model"), turns: integer("turns"), costUsd: doublePrecision("cost_usd"),
+  usage: jsonb("usage").$type<Record<string, unknown>>(), cliVersion: text("cli_version"), apiKeySource: text("api_key_source"), rate: jsonb("rate").$type<NativeBotRate>(),
+}, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
+
+export const botSchedules = pgTable("bot_schedules", {
+  userId: text("user_id").notNull(), id: text("id").notNull(), botId: text("bot_id").notNull(), deviceId: text("device_id").notNull(), title: text("title").notNull().default(""), text: text("text").notNull(),
+  rule: jsonb("rule").$type<BotScheduleRule>().notNull(), keep: boolean("keep").notNull().default(false), threadId: text("thread_id"), enabled: boolean("enabled").notNull().default(true),
+  nextAt: stamp("next_at"), lastAt: stamp("last_at"), lastError: text("last_error"), createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
+
+export const chatAgentSessions = pgTable("chat_agent_sessions", {
+  userId: text("user_id").notNull(), threadId: text("thread_id").notNull(), id: text("id").notNull(), engine: text("engine").notNull(), deviceId: text("device_id").notNull(),
+  accountScope: text("account_scope"), workspaceScope: text("workspace_scope").notNull().default(""), contextEpoch: count("context_epoch").notNull(), lastAcceptedTurnId: text("last_accepted_turn_id"),
+  verified: boolean("verified").notNull().default(false), createdAt: stamp("created_at").notNull().defaultNow(), retiredAt: stamp("retired_at"),
+}, (t) => [primaryKey({ columns: [t.userId, t.threadId, t.id] })]);
+
+export const chatHandoffs = pgTable("chat_handoffs", {
+  userId: text("user_id").notNull(), threadId: text("thread_id").notNull(), turnId: text("turn_id").notNull(), mode: text("mode").notNull(), sourceEpoch: count("source_epoch").notNull(),
+  boundaryMessageId: text("boundary_message_id"), includedIds: jsonb("included_ids").$type<string[]>().notNull().default([]), omitted: jsonb("omitted").$type<ChatExcluded[]>().notNull().default([]),
+  charCount: integer("char_count").notNull(), policyVersion: integer("policy_version").notNull(), digest: text("digest").notNull(), consentAt: stamp("consent_at"), consumedAt: stamp("consumed_at"),
+}, (t) => [primaryKey({ columns: [t.userId, t.threadId, t.turnId] })]);
+
+export const chatSteers = pgTable("chat_steers", {
+  userId: text("user_id").notNull(), threadId: text("thread_id").notNull(), requestId: text("request_id").notNull(), requestHash: text("request_hash").notNull(), kind: text("kind").notNull().default("steer"),
+  turnId: text("turn_id").notNull(), runId: text("run_id").notNull(), deviceId: text("device_id").notNull(), payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}), messageId: text("message_id"),
+  state: text("state").notNull(), error: text("error"), orderSeq: count("order_seq").generatedAlwaysAsIdentity(), createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.threadId, t.requestId] })]);
+
+export const chatDispatch = pgTable("chat_dispatch", {
+  userId: text("user_id").notNull(), threadId: text("thread_id").notNull(), turnId: text("turn_id").notNull(), deviceId: text("device_id").notNull(), runId: text("run_id").notNull(),
+  generation: count("generation").notNull().default(0), state: text("state").notNull(), leaseUntil: stamp("lease_until"), startedAt: stamp("started_at"), heartbeatAt: stamp("heartbeat_at"), createdAt: stamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.threadId, t.turnId] })]);
+
+export const chatExecutionEvents = pgTable("chat_execution_events", {
+  userId: text("user_id").notNull(), runId: text("run_id").notNull(), generation: count("generation").notNull(), eventSeq: count("event_seq").notNull(), kind: text("kind").notNull(), digest: text("digest").notNull(), createdAt: stamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.runId, t.generation, t.eventSeq] })]);
+
+export const storageIdentity = pgTable("storage_identity", { id: boolean("id").primaryKey().default(true), backendId: text("backend_id").notNull() });
+export const storageBindings = pgTable("storage_bindings", {
+  userId: text("user_id").notNull(), domain: text("domain").notNull(), storeId: text("store_id").notNull(), epoch: count("epoch").notNull(), state: text("state").notNull(), updatedAt: stamp("updated_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.domain, t.storeId] })]);
+export const migrationJobs = pgTable("migration_jobs", {
+  userId: text("user_id").notNull(), id: text("id").notNull(), deviceId: text("device_id"), sourceKind: text("source_kind").notNull(), sourceSnapshot: text("source_snapshot").notNull(), scope: text("scope").notNull(), mappingVersion: integer("mapping_version").notNull(),
+  stage: text("stage").notNull(), manifest: jsonb("manifest").$type<Record<string, unknown>>().notNull().default({}), summary: jsonb("summary").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(), approvedAt: stamp("approved_at"),
+}, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
+export const migrationBatches = pgTable("migration_batches", {
+  userId: text("user_id").notNull(), jobId: text("job_id").notNull(), entity: text("entity").notNull(), keyFrom: text("key_from").notNull(), keyTo: text("key_to").notNull(), mappingVersion: integer("mapping_version").notNull(),
+  inputHash: text("input_hash").notNull(), rowCount: integer("row_count").notNull(), result: jsonb("result").$type<Record<string, unknown>>().notNull().default({}), createdAt: stamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.jobId, t.entity, t.keyFrom, t.mappingVersion] })]);
+export const migrationRows = pgTable("migration_rows", {
+  userId: text("user_id").notNull(), jobId: text("job_id").notNull(), entity: text("entity").notNull(), sourceId: text("source_id").notNull(), rowHash: text("row_hash").notNull(), data: jsonb("data").$type<Record<string, unknown>>().notNull(), bytes: bytea("bytes"),
+}, (t) => [primaryKey({ columns: [t.userId, t.jobId, t.entity, t.sourceId] })]);
+export const migrationIdMap = pgTable("migration_id_map", {
+  userId: text("user_id").notNull(), jobId: text("job_id").notNull(), entity: text("entity").notNull(), sourceId: text("source_id").notNull(), targetId: text("target_id").notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.jobId, t.entity, t.sourceId] })]);
+export const migrationRejections = pgTable("migration_rejections", {
+  userId: text("user_id").notNull(), jobId: text("job_id").notNull(), entity: text("entity").notNull(), sourceId: text("source_id").notNull(), reason: text("reason").notNull(), createdAt: stamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.jobId, t.entity, t.sourceId] })]);

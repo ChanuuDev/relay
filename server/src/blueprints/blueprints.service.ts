@@ -271,6 +271,13 @@ export class BlueprintsService {
     return (await this.db.select().from(botProfiles).where(eq(botProfiles.userId, userId))).map(toProfile);
   }
 
+  /** 주소와 인증 값까지. 이 PC의 데이터 서비스만 같은 PC의 Relay에 건넨다(컨트롤러가 막는다). */
+  async profileSecret(userId: string, id: string): Promise<{ profile: BotProfile; secret: ProfileSecret }> {
+    const [row] = await this.db.select().from(botProfiles).where(and(eq(botProfiles.userId, userId), eq(botProfiles.id, id))).limit(1);
+    if (!row) throw new RelayError("NOT_FOUND", "등록된 Webhook 봇을 찾을 수 없습니다.", 3, 404);
+    return { profile: toProfile(row), secret: (row.secretJson ?? {}) as ProfileSecret };
+  }
+
   async saveProfile(userId: string, input: BotProfileInput): Promise<BotProfile> {
     const now = Date.now();
     const id = input.id ?? `botp_${randomUUID()}`;

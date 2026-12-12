@@ -1,5 +1,4 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import type { Database } from "bun:sqlite";
 import path from "node:path";
 import type { Command } from "commander";
 import {
@@ -24,7 +23,7 @@ import { OrcaBotAdapter } from "../bots/orca.adapter";
 import { WebhookBotAdapter } from "../bots/webhook.adapter";
 import { deliverHere } from "../bots/deliver-here";
 import { NATIVE_ADAPTER_ID } from "../bots/native.adapter";
-import { createNativeBots } from "../bots/native/index";
+import { createNativeBots, withNativeBots, type NativeBots } from "../bots/native/index";
 import { runningDataDirectory } from "../web/control";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -33,10 +32,10 @@ const formatTime = (ms: number) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-/** db를 주면 Relay 봇도 넣는다. 여기서는 차례를 줄에 넣기만 하고, 봇을 띄우는 것은 Relay 서버가 한다. */
-function makeRegistry(config: ReturnType<typeof loadConfig>, store?: BlueprintStore, db?: Database) {
+/** native를 주면 Relay 봇도 넣는다. 여기서는 차례를 줄에 넣기만 하고, 봇을 띄우는 것은 Relay 서버가 한다. */
+function makeRegistry(config: ReturnType<typeof loadConfig>, store?: BlueprintStore, native?: NativeBots) {
   const adapters = [
-    ...(db ? [createNativeBots(config, db, { launch: false }).adapter] : []),
+    ...(native ? [native.adapter] : []),
     new OrcaBotAdapter({ config: config.bots?.orca, deviceId: config.remote?.deviceId ?? "local", deviceName: config.remote?.deviceName }),
     ...(store ? [new WebhookBotAdapter(store)] : []),
   ];
@@ -358,7 +357,7 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
         data = await new RemoteClient(config).json<BotListResponse>("/api/v1/bots");
       } else {
         const db = openDatabase(config, true);
-        try { data = await makeRegistry(config, new BlueprintStore(db), db).list(true); } finally { db.close(); }
+        try { data = await makeRegistry(config, new BlueprintStore(db), createNativeBots(config, db, { launch: false })).list(true); } finally { db.close(); }
       }
       if (o.adapter) {
         data = {
@@ -435,8 +434,7 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
         const res = { ...sent };
         // 이 PC의 Relay 봇이면 다른 기기의 요청이 아니므로 여기서 바로 넘긴다.
         if (target.adapterId === NATIVE_ADAPTER_ID && target.deviceId === config.remote?.deviceId && res.delivery.state === "requested") {
-          const db = openDatabase(config);
-          try { res.delivery = await deliverHere(client, makeRegistry(config, undefined, db), res.delivery, res.compiled); } finally { db.close(); }
+          res.delivery = await withNativeBots(config, true, (native) => deliverHere(client, makeRegistry(config, undefined, native), res.delivery, res.compiled));
         }
         const d = res.delivery;
         const note = await serverNote(config, target);
@@ -449,7 +447,7 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
       const db = openDatabase(config);
       try {
         const store = new BlueprintStore(db);
-        const registry = makeRegistry(config, store, db);
+        const registry = makeRegistry(config, store, createNativeBots(config, db, { launch: false }));
         const bots = await registry.list(true);
         const target = findBot(bots.items, o.bot, o.adapter);
         refuseFromBot(target);

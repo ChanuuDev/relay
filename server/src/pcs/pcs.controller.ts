@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { pipeline } from "node:stream/promises";
 import { pcChatRequest, RelayError } from "@relay/core";
 import { AuthService } from "../auth/auth.service.js";
+import { ChatService } from "../chat/chat.service.js";
 import { Auth, type AuthContext } from "../common/decorators.js";
 import { DevicesService } from "../devices/devices.service.js";
 import { PcBroker, type PcJob } from "./pc-broker.service.js";
@@ -19,7 +20,7 @@ const DEVICE_ID = /^[A-Za-z0-9_-]{1,100}$/;
  */
 @Controller("api/v1/pcs")
 export class PcsController {
-  constructor(private readonly broker: PcBroker, private readonly devices: DevicesService, private readonly auth: AuthService) {}
+  constructor(private readonly broker: PcBroker, private readonly devices: DevicesService, private readonly auth: AuthService, private readonly chats: ChatService) {}
 
   /** 이 사용자의 기기와, 지금 연결돼 있는지(online)·채팅을 나누는지(chat). */
   @Get()
@@ -49,10 +50,33 @@ export class PcsController {
     const path = request.path.replace(/^\/api\/v1\/pcs\/[^/]+/, "/api/v1");
     if (!pcChatRequest(method, path)) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
     await this.own(auth, deviceId);
+    if (method === "GET" && !this.broker.online(deviceId) && await this.kept(auth, deviceId, path, request, response)) return;
     if (this.broker.online(deviceId) && !this.broker.sharesChat(deviceId)) {
       throw new RelayError("PC_NO_CHAT", "그 PC의 Relay가 채팅을 나누지 않습니다. Relay를 새 버전으로 설치했는지, 채팅 나누기를 끄지 않았는지 확인하세요.", 7, 503);
     }
     return this.relay(auth, deviceId, method, path, request, response);
+  }
+
+  /**
+   * 채팅을 이 서버에 두는 PC가 꺼져 있으면 남아 있는 기록을 읽게 한다. 보내기와 봇 목록은 PC가 있어야 하므로 여기서 답하지 않는다.
+   * PC에만 채팅이 있으면 아무것도 하지 않고 false를 돌려준다.
+   */
+  private async kept(auth: AuthContext, deviceId: string, path: string, request: Request, response: Response): Promise<boolean> {
+    const one = /^\/api\/v1\/chats\/([A-Za-z0-9_-]{1,120})$/.exec(path)?.[1];
+    if (path !== "/api/v1/chats" && (!one || one === "bots" || one === "uploads")) return false;
+    if (!(await this.chats.keeps(auth.userId, deviceId))) return false;
+    const tag = `"${await this.chats.revision(auth.userId)}${one ? "" : "-offline"}"`;
+    response.setHeader("Cache-Control", "no-store");
+    if (request.headers["if-none-match"] === tag) { response.status(304).setHeader("ETag", tag).end(); return true; }
+    if (!one) {
+      const list = await this.chats.list(auth.userId, deviceId);
+      response.setHeader("ETag", `"${list.revision}-offline"`).json({ ...list, offline: true });
+      return true;
+    }
+    const detail = await this.chats.detail(auth.userId, one);
+    if (detail.thread.deviceId !== deviceId) throw new RelayError("NOT_FOUND", "채팅을 찾을 수 없습니다.", 3, 404);
+    response.setHeader("ETag", `"${detail.revision}"`).json(detail);
+    return true;
   }
 
   private async own(auth: AuthContext, deviceId: string) {

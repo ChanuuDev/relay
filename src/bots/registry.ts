@@ -15,7 +15,7 @@ export class BotRegistry {
 
   constructor(
     initial: readonly BotAdapter[] = [],
-    private readonly loadProfiles: () => BotProfile[] = () => [],
+    private readonly loadProfiles: () => readonly BotProfile[] = () => [],
   ) {
     for (const adapter of initial) this.register(adapter);
   }
@@ -85,7 +85,7 @@ export class BotRegistry {
     const byAdapter = (a: string, b: string) => rank(a) - rank(b) || a.localeCompare(b);
     statuses.sort((a, b) => byAdapter(a.id, b.id));
     items.sort((a, b) => (a.adapterId !== b.adapterId ? byAdapter(a.adapterId, b.adapterId) : a.name.localeCompare(b.name, "ko")));
-    return { schemaVersion: 1, adapters: statuses, items, profiles: this.loadProfiles(), refreshedAt: Date.now() };
+    return { schemaVersion: 1, adapters: statuses, items, profiles: [...this.loadProfiles()], refreshedAt: Date.now() };
   }
 
   /** 특정 어댑터(예: webhook 프로필 저장 직후)만 즉시 갱신해 외부 CLI 탐지에 묶이지 않게 한다. */

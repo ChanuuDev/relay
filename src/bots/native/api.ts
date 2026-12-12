@@ -84,14 +84,14 @@ export function createSchedule(context: Pick<NativeBots, "store">, bot: NativeBo
 }
 
 /** 예약을 지금 한 번 돌린다(다음 시각은 그대로 둔다). */
-export function runScheduleNow(context: Pick<NativeBots, "store" | "scheduler">, schedule: BotSchedule): BotSchedule {
-  const result = context.scheduler.run(schedule);
+export async function runScheduleNow(context: Pick<NativeBots, "store" | "scheduler">, schedule: BotSchedule): Promise<BotSchedule> {
+  const result = await context.scheduler.run(schedule);
   if ("error" in result) throw new RelayError("CONFLICT", result.error, 2, 409);
   return context.store.schedule(schedule.id)!;
 }
 
 /** 봇의 예약: 목록·만들기·고치기·지우기·지금 실행. */
-function serveSchedules(context: NativeBotApiContext, method: string, bot: NativeBot, id: string | undefined, action: string | undefined, query: Record<string, string>, body: unknown): NativeBotApiResult {
+async function serveSchedules(context: NativeBotApiContext, method: string, bot: NativeBot, id: string | undefined, action: string | undefined, query: Record<string, string>, body: unknown): Promise<NativeBotApiResult> {
   none(query, "예약");
   const all = (): NativeBotApiResult => ({ status: 200, body: { schemaVersion: 1, items: context.store.schedules(bot.id).map((item) => context.adapter.scheduleView(item)) } satisfies BotScheduleListResponse });
   const one = (schedule: BotSchedule, status = 200): NativeBotApiResult => ({ status, body: { schemaVersion: 1, schedule: context.adapter.scheduleView(schedule) } satisfies BotScheduleResponse });
@@ -101,7 +101,7 @@ function serveSchedules(context: NativeBotApiContext, method: string, bot: Nativ
   if (!schedule || schedule.botId !== bot.id) throw new RelayError("NOT_FOUND", "예약을 찾을 수 없습니다.", 3, 404);
   if (!action) return method === "GET" ? one(schedule) : one(context.store.updateSchedule(id, parseBotScheduleInput(body, true))!);
   if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
-  if (action === "run") return one(runScheduleNow(context, schedule));
+  if (action === "run") return one(await runScheduleNow(context, schedule));
   context.store.removeSchedule(id);
   return all();
 }
@@ -163,7 +163,11 @@ export async function serveNativeBots(
   // 채팅 입력창의 `/`와 `@`가 쓰는 목록.
   if (action === "commands" || action === "files") {
     if (method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", "GET만 허용합니다.", 2, 405);
-    if (action === "commands") { none(query, "커맨드 목록"); return { status: 200, body: await context.adapter.botCommands(found) }; }
+    if (action === "commands") {
+      const { engine, ...rest } = query;
+      none(rest, "커맨드 목록");
+      return { status: 200, body: await context.adapter.botCommands(found, engine === undefined ? found.engine : engineOf(engine)) };
+    }
     const { q = "", ...rest } = query;
     none(rest, "파일 찾기");
     return { status: 200, body: await context.adapter.botFiles(found, q) };

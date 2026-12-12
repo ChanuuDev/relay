@@ -1,7 +1,7 @@
 // 테스트용 가짜 에이전트 CLI. Codex·Grok·Antigravity의 줄 모양을 흉내 낸다(받은 인자로 어느 것인지 안다).
 // 환경 변수 FAKE_AGENT_SCENARIO: ok | missing(이어 갈 세션이 없다) | denied(허락하지 않은 일을 하려 했다)
 export {};
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 const value = (flag: string) => { const at = args.indexOf(flag); return at >= 0 ? args[at + 1] : undefined; };
@@ -47,6 +47,9 @@ if (args[0] === "exec") {
   // Codex: 글은 표준 입력으로 오고, 세션 ID는 CLI가 정한다.
   const said = (await Bun.stdin.text()).trim();
   const resumed = value("resume");
+  // 화면 시험: 말에 `#refuse`가 있으면 처음 한 번은 말을 받지 못하고 끝난다(시작하기 전의 실패).
+  const marker = `${process.env.RELAY_USER_HOME}/refused`;
+  if (said.includes("#refuse") && process.env.RELAY_USER_HOME && !existsSync(marker)) { writeFileSync(marker, "1"); fail("Error: usage limit reached"); }
   if (scenario === "missing" && resumed) fail(`Error: thread/resume: thread/resume failed: no rollout found for thread id ${resumed} (code -32600)`);
   emit({ type: "thread.started", thread_id: resumed ?? process.env.FAKE_AGENT_SESSION ?? "0c0de000-0000-4000-8000-000000000001" });
   emit({ type: "turn.started" });

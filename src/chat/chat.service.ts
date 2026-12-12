@@ -1,20 +1,17 @@
-import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import {
-  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, CHAT_UPLOAD_ID_LENGTH, MAX_CHAT_UPLOAD_BYTES, chatTitleOf, chatTranscript, chatUploadName, composeChatMessage, imageTypeOf,
+  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatTitleOf, composeChatMessage,
   type ChatAnswerInput, type ChatAttachment, type ChatBotsResponse, type ChatDetailResponse, type ChatListResponse, type ChatMessage, type ChatSendInput, type ChatStartInput, type ChatThread,
   type ChatUploadInput, type ChatUploadResponse, type NativeBotEffort,
 } from "@relay/core";
 import type { BotRegistry } from "../bots/registry";
 import { RelayError } from "../errors";
 import type { ChatStore } from "./chat.store";
+import { ChatUploads } from "./uploads";
 
 /** 화면이 물을 때마다 봇에게 묻지 않도록, 채팅 하나의 답 확인은 이 간격에 한 번만 한다. */
 const SYNC_INTERVAL_MS = 1_000;
 const INTERRUPTED = "보내는 중에 Relay가 다시 시작되어 봇에게 닿았는지 알 수 없습니다. 다시 보내 주세요.";
 const UNREACHABLE = "이 봇의 답을 받아 올 수 없습니다. 봇 연결을 확인하고 다시 보내 주세요.";
-const EXTENSIONS: Record<string, string> = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/avif": ".avif" };
 
 const withoutDispatch = (ref: Record<string, unknown> | null): Record<string, unknown> | null => {
   if (!ref || !("dispatching" in ref)) return ref;
@@ -35,14 +32,16 @@ export class ChatService {
   /** 지금 멈추는 중인 채팅. 이 동안에는 뒤에서 온 「끝났다」 알림으로 답을 적지 않는다(멈춤이 적는다). */
   private readonly stopping = new Set<string>();
   private readonly unsubscribe: () => void;
+  private readonly uploads: ChatUploads;
 
   constructor(
     private readonly store: ChatStore,
     private readonly registry: BotRegistry,
     /** 붙여 넣거나 끌어 놓은 그림·파일과, 인자로 보내기에 긴 글을 두는 폴더. */
-    private readonly uploadsDirectory: string,
+    uploadsDirectory: string,
     private readonly now: () => number = Date.now,
   ) {
+    this.uploads = new ChatUploads(uploadsDirectory, now);
     // 봇이 답을 끝냈다고 알리면 화면이 묻지 않아도 바로 받아 적는다. 화면을 닫아 둔 채팅이 「답하는 중」으로 남지 않는다.
     this.unsubscribe = this.registry.onChatSettled((_adapterId, threadId) => {
       this.syncedAt.delete(threadId);
@@ -130,25 +129,13 @@ export class ChatService {
     }
   }
 
-  /**
-   * 붙인 다른 채팅을 지금의 대화 기록 파일로 내보내고 그 경로를 첨부에 적는다. 봇은 그 파일을 읽는다.
-   * 파일은 보내는 채팅의 폴더에 두어, 그 채팅을 지울 때 함께 치운다.
-   */
+  /** 붙인 다른 채팅을 지금의 대화 기록 파일로 내보내고 그 경로를 첨부에 적는다. 봇은 그 파일을 읽는다. */
   private exportChats(threadId: string, attachments: readonly ChatAttachment[]): ChatAttachment[] {
-    if (!attachments.some((item) => item.kind === "chat")) return [...attachments];
-    const directory = path.join(this.uploadsDirectory, "messages", threadId);
     return attachments.map((item) => {
       if (item.kind !== "chat" || !item.id) return item;
       const { path: _stale, size: _size, type: _type, ...rest } = item;
       const source = this.store.thread(item.id);
-      if (!source) return rest;
-      try {
-        const text = chatTranscript(source, this.store.messages(source.id));
-        mkdirSync(directory, { recursive: true });
-        const file = path.join(directory, `chat-${source.id.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 16)}-${this.now().toString(36)}.md`);
-        writeFileSync(file, text, "utf8");
-        return { ...rest, path: file, size: Buffer.byteLength(text, "utf8"), type: "text/markdown" };
-      } catch { return rest; }
+      return { ...rest, ...(source && this.uploads.transcript(threadId, source, this.store.messages(source.id))) };
     });
   }
 
@@ -231,10 +218,9 @@ export class ChatService {
     this.syncedAt.delete(id);
     // 이 채팅만 쓰던 올린 파일을 치운다. 실패해도 지우기는 끝난 것이다.
     for (const item of attachments) {
-      if ((item.kind !== "image" && item.kind !== "upload") || !item.path || !this.owns(item.path)) continue;
-      try { if (!this.store.pathInUse(item.path)) rmSync(item.path, { force: true }); } catch { /* 남은 파일은 해롭지 않다. */ }
+      if ((item.kind === "image" || item.kind === "upload") && item.path && !this.store.pathInUse(item.path)) this.uploads.drop(item.path);
     }
-    try { rmSync(path.join(this.uploadsDirectory, "messages", id), { recursive: true, force: true }); } catch { /* 위와 같다. */ }
+    this.uploads.dropThread(id);
     return { schemaVersion: 1, revision: this.store.revision(), deleted };
   }
 
@@ -244,46 +230,8 @@ export class ChatService {
     return { schemaVersion: 1, ...result };
   }
 
-  private owns(filePath: string): boolean {
-    const relative = path.relative(this.uploadsDirectory, filePath);
-    return Boolean(relative) && !relative.startsWith("..") && !path.isAbsolute(relative);
-  }
-
-  /** 붙여 넣거나 끌어 놓은 그림·파일을 이 PC에 저장한다. 내용이 같으면 같은 파일을 가리킨다. */
-  upload(input: ChatUploadInput): ChatUploadResponse {
-    const bytes = Buffer.from(input.data, "base64");
-    if (!bytes.length) throw new RelayError("INVALID_ARGUMENT", "빈 파일은 붙일 수 없습니다.");
-    if (bytes.length > MAX_CHAT_UPLOAD_BYTES) throw new RelayError("PAYLOAD_TOO_LARGE", `파일은 ${MAX_CHAT_UPLOAD_BYTES / 1024 / 1024}MB까지 붙일 수 있습니다.`, 2, 413);
-    const id = createHash("sha256").update(bytes).digest("hex").slice(0, CHAT_UPLOAD_ID_LENGTH);
-    // 화면이 알려 준 형식은 믿지 않는다. 그림인지는 파일 머리의 서명으로 정한다.
-    const image = imageTypeOf(bytes);
-    const type = image ?? (input.type.startsWith("image/") ? "application/octet-stream" : input.type);
-    let name = chatUploadName(input.name);
-    if (image && !/\.[A-Za-z0-9]{1,8}$/.test(name)) name += EXTENSIONS[image] ?? "";
-    const directory = path.join(this.uploadsDirectory, id.slice(0, 2));
-    const file = path.join(directory, `${id}-${name}`);
-    try {
-      mkdirSync(directory, { recursive: true });
-      if (!existsSync(file)) writeFileSync(file, bytes);
-    } catch { throw new RelayError("STORAGE_ERROR", "파일을 저장하지 못했습니다.", 5, 500); }
-    return { schemaVersion: 1, id, name: input.name, path: file, size: bytes.length, type, image: Boolean(image) };
-  }
-
-  /** 올린 파일 하나. 화면이 붙인 그림을 작게 보일 때 읽는다. */
-  uploaded(id: string): { path: string; type: string; image: boolean; size: number } | null {
-    const directory = path.join(this.uploadsDirectory, id.slice(0, 2));
-    let name: string | undefined;
-    try { name = readdirSync(directory).find((entry) => entry.startsWith(`${id}-`)); } catch { return null; }
-    if (!name) return null;
-    const file = path.join(directory, name);
-    try {
-      const head = Buffer.alloc(32);
-      const handle = openSync(file, "r");
-      try { readSync(handle, head, 0, head.length, 0); } finally { closeSync(handle); }
-      const image = imageTypeOf(head);
-      return { path: file, type: image ?? "application/octet-stream", image: Boolean(image), size: statSync(file).size };
-    } catch { return null; }
-  }
+  upload(input: ChatUploadInput): ChatUploadResponse { return this.uploads.save(input); }
+  uploaded(id: string) { return this.uploads.find(id); }
 
   /** 뒤에서 하는 보내기가 모두 끝날 때까지 기다린다(시험과 서버를 닫을 때 쓴다). */
   async settled(): Promise<void> {
@@ -317,7 +265,7 @@ export class ChatService {
         this.store.updateThread(threadId, { externalRef: { ...(ref ?? {}), dispatching: user.id } });
         const receipt = await this.registry.chatSend(thread.adapterId, {
           threadId, messageId: user.id, target: { targetId: thread.targetId, label: thread.targetName }, title: thread.title, text, said: spoken, externalRef: ref, history,
-          spill: (long) => this.spill(threadId, user.id, long), attachments, ...(thread.model ? { model: thread.model } : {}), ...(thread.effort ? { effort: thread.effort } : {}),
+          spill: (long) => this.uploads.spill(threadId, user.id, long), attachments, ...(thread.model ? { model: thread.model } : {}), ...(thread.effort ? { effort: thread.effort } : {}),
         });
         const nextRef = receipt.externalRef === undefined ? ref : receipt.externalRef;
         if (!this.store.thread(threadId)) {
@@ -343,14 +291,6 @@ export class ChatService {
     })();
     this.jobs.add(job);
     void job.finally(() => this.jobs.delete(job));
-  }
-
-  private spill(threadId: string, messageId: string, text: string): string {
-    const directory = path.join(this.uploadsDirectory, "messages", threadId);
-    mkdirSync(directory, { recursive: true });
-    const file = path.join(directory, `${messageId}.md`);
-    writeFileSync(file, text, "utf8");
-    return file;
   }
 
   /** 기다리는 답을 한 번 확인한다. 같은 채팅을 겹쳐 묻지 않고, 간격 안에 다시 물으면 건너뛴다. */

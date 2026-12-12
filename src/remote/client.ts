@@ -1,29 +1,49 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { errorFromBody } from "@relay/core";
-import type { Config } from "../config";
+import { errorFromBody, STORE_HEADER, storeRefText } from "@relay/core";
+import type { Config, RemoteConfig } from "../config";
 import { RelayError } from "../errors";
+import { ensureLocal } from "../storage/local-runtime";
+
+/** 훅처럼 짧은 시간 안에 끝나야 하는 명령은 데이터 서비스를 켜느라 기다리지 않는다(이미 떠 있을 때만 쓴다). */
+let autostart = true;
+export const noLocalAutostart = () => { autostart = false; };
 
 interface Pending { key: string; destination: string; route: string; body: unknown; createdAt: string }
 export class RemoteClient {
   private deadline: number;
-  constructor(public config: Config, timeoutMs = 8000) { this.deadline = Date.now() + timeoutMs; }
+  /** target을 주면 일반 자료의 서버 대신 그곳(채팅 저장소 등)에 닿는다. */
+  constructor(public config: Config, timeoutMs = 8000, private target?: RemoteConfig) { this.deadline = Date.now() + timeoutMs; }
   private get remote() {
-    if (!this.config.remote) throw new RelayError("INVALID_CONFIG", "원격 서버를 먼저 설정하세요.");
-    return this.config.remote;
+    const remote = this.target ?? this.config.remote;
+    if (!remote) throw new RelayError("INVALID_CONFIG", "원격 서버를 먼저 설정하세요.");
+    return remote;
   }
   private get destination() { return createHash("sha256").update(this.remote.url + "\n" + this.remote.token).digest("hex"); }
-  private get directory() { return path.join(this.config.dataDirectory, "outbox"); }
+  /** 이 PC의 데이터 서비스로 갈 쓰기와 중앙 서버로 갈 쓰기를 섞지 않는다. */
+  private get directory() { return path.join(this.config.dataDirectory, this.remote.local ? "outbox-local" : "outbox"); }
   async fetch(route: string, init: RequestInit = {}, key?: string): Promise<Response> {
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${this.remote.token}`);
     if (this.remote.deviceId) headers.set("X-Relay-Device", this.remote.deviceId);
     if (key) headers.set("Idempotency-Key", key);
+    if (this.config.storage) headers.set(STORE_HEADER, storeRefText(this.config.storage));
+    const send = () => {
+      const limit = AbortSignal.timeout(Math.max(1, this.deadline - Date.now()));
+      return fetch(this.remote.url + route, { ...init, headers, redirect: "manual", signal: init.signal ? AbortSignal.any([init.signal, limit]) : limit });
+    };
     try {
-      return await fetch(this.remote.url + route, { ...init, headers, redirect: "manual",
-        signal: AbortSignal.timeout(Math.max(1, this.deadline - Date.now())) });
-    } catch { throw new RelayError("REMOTE_UNREACHABLE", "원격 서버에 연결하지 못했습니다. 연결과 서버 상태를 확인하세요.", 7, 502); }
+      return await send().catch(async (error: unknown) => {
+        // 이 PC의 데이터 서비스는 꺼져 있으면 켠다. 연결 자체가 안 된 경우뿐이라 같은 요청이 두 번 처리되지 않는다.
+        if (!this.remote.local || !autostart || (error as { code?: string }).code !== "ConnectionRefused") throw error;
+        const started = Date.now();
+        await ensureLocal(this.config.dataDirectory);
+        this.deadline += Date.now() - started;
+        return send();
+      });
+    } catch (error) {
+      if (error instanceof RelayError) throw error; throw new RelayError("REMOTE_UNREACHABLE", this.remote.local ? "이 PC의 데이터 서비스에 연결하지 못했습니다. `relay storage status`로 확인하세요." : "원격 서버에 연결하지 못했습니다. 연결과 서버 상태를 확인하세요.", 7, 502); }
   }
   async json<T>(route: string, body?: unknown, key?: string): Promise<T> {
     const response = await this.fetch(route, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, key);

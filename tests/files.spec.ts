@@ -936,10 +936,12 @@ test("파일 탐색기: 복사·Ctrl+C가 Windows 파일 클립보드를 채워 
   const disk = await openFolder(page);
   await page.unroute("**/api/v1/files/clipboard");
   const toast = page.locator(".files-toast");
+  // PowerShell이 뜨는 데 걸리는 시간이다. 제품이 기다리는 한도(src/files의 10초)까지는 함께 기다린다.
+  const published = { timeout: 12_000 };
   const copiedText = (target: string) => { try { return readFileSync(target, "utf8"); } catch { return null; } };
   await row(page, "보고서.txt").click({ button: "right" });
   await page.getByRole("menuitem", { name: "복사", exact: true }).click();
-  await expect(toast).toContainText("Windows 탐색기에서도 붙여넣을 수 있습니다");
+  await expect(toast).toContainText("Windows 탐색기에서도 붙여넣을 수 있습니다", published);
   const single = path.join(realpathSync(env.dir), "외부 붙여넣기 한 개");
   mkdirSync(single);
   expect(shellPaste(single)).toEqual({ paths: [path.join(disk, "보고서.txt")], effect: 1 });
@@ -952,7 +954,7 @@ test("파일 탐색기: 복사·Ctrl+C가 Windows 파일 클립보드를 채워 
   await row(page, name).click();
   await row(page, "하위 폴더").click({ modifiers: ["Control"] });
   await page.keyboard.press("Control+c");
-  await expect(toast).toContainText("항목 2개를 복사했습니다. Windows 탐색기에서도 붙여넣을 수 있습니다");
+  await expect(toast).toContainText("항목 2개를 복사했습니다. Windows 탐색기에서도 붙여넣을 수 있습니다", published);
   const multiple = path.join(realpathSync(env.dir), "외부 붙여넣기 여러 개");
   mkdirSync(multiple);
   const data = shellPaste(multiple);

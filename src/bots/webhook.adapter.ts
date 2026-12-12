@@ -2,9 +2,10 @@ import { botDeliveryMessage, type BotDelivery, type BotProfile, type BotTarget }
 import type { StoredBotProfileSecret } from "../blueprint/blueprint.store";
 import type { BotAdapter, BotAdapterHealth, BotChatReceipt, BotChatSendRequest, BotDeliveryReceipt, BotDeliveryRequest } from "./types";
 
+type Soon<T> = T | Promise<T>;
 export interface WebhookProfileProvider {
-  listProfiles(): BotProfile[];
-  getProfileSecret(id: string): { profile: BotProfile; secret: StoredBotProfileSecret } | null;
+  listProfiles(): Soon<BotProfile[]>;
+  getProfileSecret(id: string): Soon<{ profile: BotProfile; secret: StoredBotProfileSecret } | null>;
 }
 
 const profileIdOf = (targetId: string) => (targetId.startsWith("webhook:") ? targetId.slice("webhook:".length) : targetId);
@@ -32,12 +33,12 @@ export class WebhookBotAdapter implements BotAdapter {
   ) {}
 
   async health(): Promise<BotAdapterHealth> {
-    const count = this.store.listProfiles().filter((p) => p.adapterId === this.id && p.enabled).length;
+    const count = (await this.store.listProfiles()).filter((p) => p.adapterId === this.id && p.enabled).length;
     return { ok: true, reason: count ? undefined : "등록된 Webhook 봇이 없습니다." };
   }
 
   async discover(): Promise<BotTarget[]> {
-    return this.store.listProfiles()
+    return (await this.store.listProfiles())
       .filter((p) => p.adapterId === this.id)
       .map((p): BotTarget => ({
         id: `webhook:${p.id}`,
@@ -54,7 +55,7 @@ export class WebhookBotAdapter implements BotAdapter {
   }
 
   async deliver(request: BotDeliveryRequest): Promise<BotDeliveryReceipt> {
-    const found = this.store.getProfileSecret(profileIdOf(request.target.targetId));
+    const found = await this.store.getProfileSecret(profileIdOf(request.target.targetId));
     if (!found) return { state: "failed", error: "등록된 Webhook 봇을 찾을 수 없습니다." };
     if (!found.profile.enabled) return { state: "failed", error: "비활성화된 Webhook 봇입니다." };
     if (!found.secret.url) return { state: "failed", error: "Webhook URL이 비어 있습니다." };
@@ -112,7 +113,7 @@ export class WebhookBotAdapter implements BotAdapter {
   }
 
   async reply(delivery: BotDelivery, body: string): Promise<BotDeliveryReceipt> {
-    const found = this.store.getProfileSecret(profileIdOf(delivery.targetId));
+    const found = await this.store.getProfileSecret(profileIdOf(delivery.targetId));
     if (!found || !found.secret.url) return { state: "failed", error: "Webhook 봇 설정을 찾을 수 없습니다." };
     const headers = headersOf(found.secret);
     try {
@@ -133,7 +134,7 @@ export class WebhookBotAdapter implements BotAdapter {
    * Webhook 봇은 대화를 기억하지 못할 수 있으므로 앞선 대화(history)를 함께 보낸다.
    */
   async chatSend(request: BotChatSendRequest): Promise<BotChatReceipt> {
-    const found = this.store.getProfileSecret(profileIdOf(request.target.targetId));
+    const found = await this.store.getProfileSecret(profileIdOf(request.target.targetId));
     if (!found) return { state: "failed", error: "등록된 Webhook 봇을 찾을 수 없습니다." };
     if (!found.profile.enabled) return { state: "failed", error: "비활성화된 Webhook 봇입니다." };
     if (!found.secret.url) return { state: "failed", error: "Webhook URL이 비어 있습니다." };

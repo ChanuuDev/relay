@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type supertest from "supertest";
+import { BOT, FakePc } from "./chat-kit.js";
 import { testApp, type TestApp } from "./helpers.js";
 
 /** supertest 요청은 then/end를 불러야 떠난다. 응답을 기다리지 않고 먼저 보내 둔다. */
@@ -122,5 +123,35 @@ describe("PC 파일 중계", () => {
     expect((await t.raw.get(`/api/v1/pcs/${device}/files/places`)).status).toBe(401);
     // 아무 요청도 없으면 PC의 대기는 204로 끝난다.
     expect((await t.get("/api/v1/agent/next?wait=0").set("X-Relay-Device", device)).status).toBe(204);
+  });
+});
+
+describe("꺼진 PC의 채팅", () => {
+  let t: TestApp;
+  beforeEach(async () => { t = await testApp(); });
+  afterEach(async () => { await t.close(); });
+
+  test("채팅을 이 서버에 두는 PC면 꺼져 있어도 목록과 기록을 읽고, 보내기와 봇 목록은 PC가 꺼졌다고 알린다", async () => {
+    const pc = await new FakePc(t).connect(), other = await new FakePc(t, "다른 PC").connect();
+    const { thread } = await pc.start("하나");
+    await pc.run("답 하나");
+    const at = `/api/v1/pcs/${pc.deviceId}`;
+    const list = await t.get(`${at}/chats`).expect(200);
+    expect(list.body).toMatchObject({ offline: true, items: [{ id: thread.id }] });
+    await t.get(`${at}/chats`).set("If-None-Match", list.headers.etag!).expect(304);
+    const detail = await t.get(`${at}/chats/${thread.id}`).expect(200);
+    expect(detail.body.messages.map((item: { text: string }) => item.text)).toEqual(["하나", "답 하나"]);
+    await t.get(`${at}/chats/${thread.id}`).set("If-None-Match", detail.headers.etag!).expect(304);
+    // PC가 있어야 하는 일은 여기서 대신 답하지 않는다.
+    expect((await t.get(`${at}/chats/bots`).expect(503)).body.error.code).toBe("PC_OFFLINE");
+    expect((await t.post(`${at}/chats`, { target: { adapterId: "native", targetId: `native:${BOT}` }, text: "둘" }).expect(503)).body.error.code).toBe("PC_OFFLINE");
+    expect((await t.post(`${at}/chats/${thread.id}/messages`, { text: "둘" }).expect(503)).body.error.code).toBe("PC_OFFLINE");
+    // 다른 PC의 채팅은 그 PC의 주소로 열리지 않는다.
+    expect((await t.get(`/api/v1/pcs/${other.deviceId}/chats/${thread.id}`)).status).not.toBe(200);
+  });
+
+  test("채팅이 PC에만 있으면 꺼진 PC라고만 알린다", async () => {
+    const device = (await t.post("/api/v1/devices/register", { name: "old-pc", platform: "win32" }).expect(200)).body.device.id as string;
+    expect((await t.get(`/api/v1/pcs/${device}/chats`).expect(503)).body.error.code).toBe("PC_OFFLINE");
   });
 });

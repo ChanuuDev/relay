@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, use
 import { AtSign, ChevronRight, CornerDownLeft, FolderOpen, Plug, Slash, Sparkles, SquareTerminal, type LucideIcon } from "lucide-react";
 import type { ChatCommand, ChatCommandKind, ChatFileHit, ChatTrigger } from "@relay/core";
 import { COMMAND_LABELS, commandSections, matchRange, recentCommands } from "../../lib/chat-complete";
-import { findFiles, useChatCommands, type FileResult } from "../../lib/chat-commands";
+import { commandsKey, findFiles, useChatCommands, type FileResult } from "../../lib/chat-commands";
 import { fileType } from "../../lib/files";
 import { canConfigureBots, type NativeBotView } from "../../lib/native-bots";
 import { touchScreen } from "../../lib/touch";
@@ -126,8 +126,9 @@ export const ChatComplete = forwardRef<CompleteHandle, {
   const [at, setAt] = useState(0);
   const { query } = trigger;
 
-  const held = useChatCommands((state) => (bot && command ? state.lists[bot.id] : undefined));
-  useEffect(() => { if (bot && command) void useChatCommands.getState().load(bot.id); }, [bot, command]);
+  const listKey = bot ? commandsKey(bot) : null;
+  const held = useChatCommands((state) => (listKey && command ? state.lists[listKey] : undefined));
+  useEffect(() => { if (bot && command) void useChatCommands.getState().load(bot); }, [listKey, command]);
   const items = useMemo(() => (held?.items ?? []).filter((item) => canConfigureBots || !item.off), [held]);
   const files = useFiles(bot?.id ?? null, command ? null : query);
 

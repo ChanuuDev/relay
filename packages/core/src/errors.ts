@@ -43,6 +43,16 @@ export const ERROR_CODES: Record<string, { exitCode: number; httpStatus: number 
   REMOTE_UNAUTHORIZED: { exitCode: 7, httpStatus: 401 },
   REMOTE_QUEUED: { exitCode: 0, httpStatus: 202 },
   REMOTE_FORBIDDEN_PATH: { exitCode: 2, httpStatus: 403 },
+  // 저장 위치를 바꾸는 동안과 바꾼 뒤(src/storage, server/src/storage)
+  STORE_FROZEN: { exitCode: 5, httpStatus: 503 },
+  STALE_STORE: { exitCode: 4, httpStatus: 409 },
+  TRANSFER_BLOCKED: { exitCode: 4, httpStatus: 409 },
+  TRANSFER_CHANGED: { exitCode: 4, httpStatus: 409 },
+  TRANSFER_CLOSED: { exitCode: 4, httpStatus: 409 },
+  TRANSFER_CONFLICT: { exitCode: 4, httpStatus: 409 },
+  TRANSFER_SCHEMA: { exitCode: 4, httpStatus: 409 },
+  TRANSFER_UNVERIFIED: { exitCode: 4, httpStatus: 409 },
+  ROLLBACK_BLOCKED: { exitCode: 4, httpStatus: 409 },
 };
 
 /** 원격 서버의 오류 본문을 같은 코드의 RelayError로 되살린다. 모르는 코드는 상태만 따른다. */

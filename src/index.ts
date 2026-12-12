@@ -4,8 +4,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { summaryAdvice, testRemoteConnection } from "@relay/core";
 import { hostname } from "node:os";
-import { loadConfig, remoteUrl } from "./config";
-import { RemoteClient } from "./remote/client";
+import { loadConfig, modeOf, remoteUrl, type Config } from "./config";
+import { noLocalAutostart, RemoteClient } from "./remote/client";
 import { RemoteSessions, type SessionAccess } from "./remote/sessions";
 import { migrate } from "./remote/migrate";
 import { openDatabase } from "./db/database";
@@ -21,6 +21,8 @@ import { blueprintCommands, inboxCommands } from "./blueprint/blueprint-cli";
 import { memoWriteCommands } from "./notes/memo-write";
 import { taskCommands } from "./planner/task-cli";
 import { loopCommands } from "./planner/loop-cli";
+import { storageCommands } from "./storage/cli";
+import { ensureLocal } from "./storage/local-runtime";
 import { graphml, GraphTool, linkedText, mapText, mermaid, neighborsText, pathResultText, suggestText, type GraphSource, type SessionScope } from "./notes/graph";
 import { DEFAULT_BUDGET, MAX_BUDGET, MIN_BUDGET } from "./web/lib/graph-context";
 import { parseSearch, type NoteList, type NoteMeta } from "@relay/core";
@@ -65,6 +67,8 @@ program.action((options, command: Command) => {
   program.outputHelp();
 });
 
+/** 사람에게 알리는 저장소 자리. PostgreSQL을 쓰면 relay.db가 아니라 폴더를 알린다. */
+const storePath = (config: Config) => config.storage ? config.dataDirectory : config.databasePath;
 const STATUS_HELP = "작업 상태: working | blocked | handoff | done";
 const shell = () => process.platform === "win32" ? "powershell" : "bash";
 
@@ -442,6 +446,7 @@ program.command("hook <agent>").description(`Agent 세션 훅의 JSON을 stdin�
       const roots = Array.isArray(payload.workspace_roots) ? payload.workspace_roots : [];
       const cwd = [payload.cwd, roots[0]].find((value): value is string => typeof value === "string" && existsSync(value)) ?? process.cwd();
       const config = loadConfig(command.optsWithGlobals().dataDir);
+      noLocalAutostart();
       const db = config.mode === "remote" ? null : openDatabase(config);
       try {
         // The hook has a few seconds at most, so it records without reading the working tree.
@@ -497,9 +502,10 @@ remote.command("test").option("--url <url>", "서버 주소").option("--token <t
 remote.command("status").action(async (_options, command: Command) => {
   const config = loadConfig(command.optsWithGlobals().dataDir);
   const client = new RemoteClient(config);
-  process.stdout.write(JSON.stringify({ schemaVersion: 1, mode: config.mode ?? "local", outbox: client.list(),
+  process.stdout.write(JSON.stringify({ schemaVersion: 1, mode: modeOf(config), outbox: client.list(),
     ...(config.mode === "remote" ? { health: await client.json("/api/v1/health") } : {}) }) + "\n");
 });
+storageCommands(program);
 const outbox = program.command("outbox").description("원격 전송 대기열");
 outbox.command("list").action((_options, command: Command) => {
   process.stdout.write(JSON.stringify(new RemoteClient(loadConfig(command.optsWithGlobals().dataDir)).list()) + "\n");
@@ -559,6 +565,8 @@ program.command("web").description("127.0.0.1 조회 서버 실행 (Ctrl+C 또�
     if (o.freePort && (o.close || o.headless || o.open || o.reload)) invalid("--free-port는 다른 옵션과 함께 쓸 수 없습니다.");
     const config = loadConfig(c.optsWithGlobals().dataDir, o.port);
     const url = `http://${config.webHost}:${config.webPort}`;
+    // 이 PC의 PostgreSQL을 쓰면 화면 서버보다 데이터 서비스가 먼저다. 다른 빌드로 떠 있으면 이 실행 파일로 바꿔 켠다.
+    const prepare = async (target: Config) => { if (target.remote?.local || target.chat?.local) await ensureLocal(target.dataDirectory, { upgrade: true }); };
     if (o.freePort) {
       const before = reservedPortRange(config.webPort);
       process.stderr.write(before ? `포트 ${config.webPort}는 Windows 예약 범위(${before.start}–${before.end})에 들어 있습니다. 관리자 권한 요청 창에서 예를 누르세요.\n`
@@ -573,11 +581,12 @@ program.command("web").description("127.0.0.1 조회 서버 실행 (Ctrl+C 또�
       const running = c.optsWithGlobals().dataDir === undefined ? await runningDataDirectory(url) : null;
       const target = running && running !== config.dataDirectory ? loadConfig(running, String(config.webPort)) : config;
       const stopped = await stopServer(url, config.webPort);
+      await prepare(target);
       const started = await startDetached(url, ["web", "--port", String(config.webPort), "--data-dir", target.dataDirectory]);
       process.stderr.write(stopped ? `Relay 웹 서버를 다시 시작했습니다: ${url} (PID ${stopped.pid} → ${started.pid})\n` :
         started.already ? `Relay 웹 서버가 이미 실행 중입니다: ${url} (PID ${started.pid})\n` :
         `실행 중인 서버가 없어 새로 띄웠습니다: ${url} (백그라운드 · PID ${started.pid})\n`);
-      process.stderr.write(`Relay ${version} · 저장소: ${target.databasePath}\n열린 화면은 새 버전으로 스스로 새로 고칩니다. 종료: relay web --close\n`);
+      process.stderr.write(`Relay ${version} · 저장소: ${storePath(target)}\n열린 화면은 새 버전으로 스스로 새로 고칩니다. 종료: relay web --close\n`);
       if (o.open) await openBrowser(url);
       return;
     }
@@ -586,17 +595,18 @@ program.command("web").description("127.0.0.1 조회 서버 실행 (Ctrl+C 또�
       process.stderr.write(stopped ? `Relay 웹 서버를 종료했습니다: ${url} (PID ${stopped.pid})\n` : `실행 중인 Relay 웹 서버가 없습니다: ${url}\n`);
       return;
     }
+    await prepare(config);
     if (o.headless) {
       // 자식에게 포트와 저장소를 명시해 부모와 같은 설정으로 띄운다. 자식은 터미널 없이 돌고 --close로 끝난다.
       const started = await startDetached(url, ["web", "--port", String(config.webPort), "--data-dir", config.dataDirectory]);
       process.stderr.write(started.already ? `Relay 웹 서버가 이미 실행 중입니다: ${url} (PID ${started.pid})\n` :
-        `Relay ${version}: ${url} (백그라운드 · PID ${started.pid})\n저장소: ${config.databasePath}\n`);
+        `Relay ${version}: ${url} (백그라운드 · PID ${started.pid})\n저장소: ${storePath(config)}\n`);
       process.stderr.write("종료: relay web --close\n");
       if (o.open) await openBrowser(url);
       return;
     }
     const running = startServer(config);
-    process.stderr.write(`Relay ${version}: ${url}\n저장소: ${config.databasePath}\n종료: Ctrl+C 또는 relay web --close\n`);
+    process.stderr.write(`Relay ${version}: ${url}\n저장소: ${storePath(config)}\n종료: Ctrl+C 또는 relay web --close\n`);
     const stop = async () => { await running.stop(); process.off("SIGINT", stop); process.off("SIGTERM", stop); };
     process.on("SIGINT", stop); process.on("SIGTERM", stop);
     if (o.open) await openBrowser(url);
@@ -608,9 +618,10 @@ program.command("open-url <url>").description("브라우저가 연 relay:// 링�
     const { port } = parseLaunchUrl(raw);
     const config = loadConfig(c.optsWithGlobals().dataDir, String(port));
     const url = `http://${config.webHost}:${config.webPort}`;
+    if (config.remote?.local || config.chat?.local) await ensureLocal(config.dataDirectory, { upgrade: true });
     const started = await startDetached(url, ["web", "--port", String(config.webPort), "--data-dir", config.dataDirectory]);
     process.stderr.write(started.already ? `Relay 웹 서버가 이미 실행 중입니다: ${url} (PID ${started.pid})\n` :
-      `Relay ${version}: ${url} (백그라운드 · PID ${started.pid})\n저장소: ${config.databasePath}\n종료: relay web --close\n`);
+      `Relay ${version}: ${url} (백그라운드 · PID ${started.pid})\n저장소: ${storePath(config)}\n종료: relay web --close\n`);
   });
 
 /** OS 기본 브라우저에는 생성한 루프백 주소만 넘기고, 저장된 세션 텍스트는 절대 넘기지 않는다. */

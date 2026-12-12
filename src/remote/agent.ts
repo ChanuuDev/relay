@@ -1,7 +1,6 @@
 import { PC_FEATURES_HEADER, pcChatRequest, type PcFeature } from "@relay/core";
 import { NATIVE_BOTS_PATH, serveNativeBots, type NativeBotApiContext } from "../bots/native/api";
-import { serveChat } from "../chat/chat-api";
-import type { ChatService } from "../chat/chat.service";
+import { serveChat, type ChatApiService } from "../chat/chat-api";
 import type { Config } from "../config";
 import { errorBody, RelayError } from "../errors";
 import { deleteItems, fileResponse, listDirectory, makeFolder, pasteItems, places, renameItem, saveFile, statPath, systemRemover, type Remover } from "../files/files.service";
@@ -16,7 +15,7 @@ import { deleteItems, fileResponse, listDirectory, makeFolder, pasteItems, place
 
 export interface AgentJob { id: string; method: "GET" | "POST"; path: string; query: string; headers: Record<string, string>; body: string | null }
 /** 요청을 처리할 이 PC의 기능. 없는 것은 나누지 않는다. */
-export interface AgentServices { files?: boolean; remove?: Remover; chat?: ChatService; nativeBots?: NativeBotApiContext }
+export interface AgentServices { files?: boolean; remove?: Remover; chat?: ChatApiService; nativeBots?: NativeBotApiContext }
 /** PC가 서버에 돌려주는 응답 헤더. 서버도 같은 목록만 브라우저에 넘긴다. */
 const REPLY_HEADERS = ["content-type", "content-length", "content-range", "accept-ranges", "etag", "content-disposition", "x-file-modified", "cache-control", "content-security-policy"];
 /** 봇 목록처럼 수십 초 걸리는 요청이 있어도 파일과 다른 채팅이 기다리지 않을 만큼 둔다. */
@@ -66,7 +65,7 @@ function withoutSecrets(body: unknown): unknown {
 }
 
 /** 채팅 요청. 로컬 서버와 같은 채팅 API로 처리한다. 넘겨받는 경로는 서버와 이 PC가 각자 확인한다. */
-async function chatJob(job: AgentJob, url: URL, chat: ChatService, nativeBots?: NativeBotApiContext): Promise<Response> {
+async function chatJob(job: AgentJob, url: URL, chat: ChatApiService, nativeBots?: NativeBotApiContext): Promise<Response> {
   const query: Record<string, string> = {};
   for (const [key, value] of url.searchParams) {
     if (Object.hasOwn(query, key)) throw new RelayError("INVALID_ARGUMENT", `중복된 query key: ${key}`);
@@ -115,7 +114,8 @@ const validJob = (value: unknown): value is AgentJob => {
 /** 원격 서버를 거쳐 나눌 것. 채팅은 따로 정하지 않았으면 파일과 같다(파일을 나누지 않기로 한 PC의 봇을 저절로 열지 않는다). */
 export function sharedFeatures(config: Config): PcFeature[] {
   const { remote } = config;
-  if (config.mode !== "remote" || !remote?.deviceId) return [];
+  // 이 PC의 데이터 서비스에 저장하는 설정이면 중계할 중앙 서버가 없다.
+  if (config.mode !== "remote" || !remote?.deviceId || remote.local) return [];
   const files = remote.shareFiles !== false;
   return [...(files ? ["files" as const] : []), ...(remote.shareChat ?? files ? ["chat" as const] : [])];
 }

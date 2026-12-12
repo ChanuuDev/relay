@@ -1,4 +1,4 @@
-import type { Config } from "../config";
+import { modeOf, type Config } from "../config";
 import { errorBody, RelayError } from "../errors";
 import { RemoteClient } from "./client";
 import { INDEX_API, MAX_FILE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_BYTES, MAX_INDEX_BODY_BYTES, parseSearch, type BotDelivery, type CompiledBlueprint } from "@relay/core";
@@ -37,11 +37,13 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
         const started = Date.now();
         try { const health = await new RemoteClient(config, 1500).json<{ apiVersion: number }>("/api/v1/health"); status = { reachable: true, latencyMs: Date.now() - started, apiVersion: health.apiVersion }; } catch { /* 로컬 창은 오프라인에서도 열린다. */ }
         const outbox = client.list();
-        return Response.json({ schemaVersion: 1, status: "ok", mode: "remote", appVersion: version, build: buildId,
-          dataDirectory: config.dataDirectory, databasePath: config.databasePath,
-          remote: { ...status, url: config.remote!.url, outbox: { pending: outbox.pending.length, failed: outbox.failed.length } } }, { headers: localHeaders });
+        return Response.json({ schemaVersion: 1, status: "ok", mode: modeOf(config), appVersion: version, build: buildId,
+          dataDirectory: config.dataDirectory, databasePath: config.storage ? null : config.databasePath, storage: config.storage ? { general: config.storage.general, chat: config.storage.chat } : null,
+          // 이 PC의 데이터 서비스는 원격 서버가 아니다. 화면이 로컬 모드로 그리도록 따로 알린다.
+          ...(config.remote!.local ? { dataService: { ...status, outbox: { pending: outbox.pending.length, failed: outbox.failed.length } } }
+            : { remote: { ...status, url: config.remote!.url, outbox: { pending: outbox.pending.length, failed: outbox.failed.length } } }) }, { headers: localHeaders });
       }
-      if (url.pathname === "/api/v1/files/places" && request.method === "GET") {
+      if (url.pathname === "/api/v1/files/places" && request.method === "GET" && !config.remote!.local) {
         const local = places();
         return Response.json({ ...local, drives: [...local.drives, { path: "remote:/", label: `원격 서버 · ${new URL(config.remote!.url).hostname}`, type: "network", total: null, free: null }] }, { headers: localHeaders });
       }
@@ -58,6 +60,8 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       const explicitFiles = url.pathname === "/api/v1/remote/files" || url.pathname.startsWith("/api/v1/remote/files/");
       const indexApi = INDEX_API.test(url.pathname);
       const blueprintApi = BLUEPRINT_API.test(url.pathname);
+      // 서버 파일은 중앙 서버에만 있다.
+      if (config.remote!.local && (explicitFiles || url.pathname === "/api/v1/files/transfer")) throw new RelayError("NOT_FOUND", "원격 서버를 쓰지 않습니다.", 3, 404);
       const dataApi = indexApi || blueprintApi || /^\/api\/v1\/(sessions(?:\/[^/]+(?:\/(?:updates|children|chain|actions))?)?|notes(?:\/export|\/import|\/(?:images|files)(?:\/[0-9a-f]{64})?)?|calculator\/history|tasks|board|events|holidays(?:\/sync)?|activity(?:\/day)?)$/.test(url.pathname);
       if (!["GET", "POST", "PUT"].includes(request.method)) throw new RelayError("METHOD_NOT_ALLOWED", "지원하지 않는 HTTP 메서드입니다.", 2, 405);
       if ((fileApi || explicitFiles || image) && request.method === "GET") {

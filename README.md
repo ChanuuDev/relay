@@ -98,7 +98,7 @@ Agent 연동은 설치 뒤 각 도구를 다시 시작해 확인하세요. Codex
 Relay는 이 도구들이 함께 쓰는 **작업 공간**을 제공합니다.
 
 - **익숙한 창 조작**: 메뉴바와 Dock에서 도구를 열고, 창을 나란히 배치하거나 최소화·최대화합니다. Windows 앱에서는 Dock만 바탕화면에 띄우고 도구를 [저마다의 창으로](#독바-분리-모드) 열 수도 있습니다.
-- **저장 위치 선택**: 기본은 로컬 SQLite이며, 원격 모드에서는 같은 세션·메모·Task·일정·계산 이력을 여러 PC에서 공유합니다.
+- **저장 위치 선택**: 기본은 로컬 SQLite이며, 원격 모드에서는 같은 세션·메모·Task·일정·계산 이력을 여러 PC에서 공유합니다. 원하면 [이 PC의 PostgreSQL이나 중앙 서버로 옮겨](#기록을-두는-곳-바꾸기) 채팅까지 거기에 둡니다.
 - **하나의 실행 파일**: 런타임과 웹 화면을 `relay.exe`에 담아, 설치 후 별도 개발 환경 없이 실행합니다.
 - **앱과 CLI를 함께**: 일상 도구는 화면에서 쓰고, Agent의 세션 기록과 자동화는 CLI로 처리합니다.
 
@@ -431,16 +431,28 @@ relay memo meta <메모 ID> --type knowledge --project relay
 - **모델·추론 강도·컨텍스트·사용량**: 입력창 오른쪽에서 이 채팅의 모델과 추론 강도를 바꾸고(다음 말부터, 봇 설정은 그대로), 링으로 컨텍스트 윈도우가 얼마나 찼는지 봅니다(Claude Code·Codex·Grok). 입력창 오른쪽 위에는 그 에이전트의 구독 한도를 얼마나 썼는지 보이고(Claude Code·Codex·Antigravity), 누르면 다시 시작하는 시각까지 나옵니다. 모델·추론 강도와 링은 Relay 봇의 채팅에만 있습니다.
 - **별도 창**: 상단바의 `새 창으로 열기`나 Dock 아이콘의 오른쪽 메뉴로 채팅만 담은 창을 띄워 다른 모니터에 둡니다. Windows 앱에서는 메모처럼 앱 창으로 뜨고 작업 표시줄에 「채팅」으로 따로 보이며, 그 창에서 연 메모도 앱 창으로 뜹니다. Windows 11(22H2부터)에서는 앱 창의 유리 너머로 창 뒤의 실제 화면이 흐리게 비칩니다.
 
-채팅 기록은 이 PC의 Relay DB에 남습니다(원격 모드에서도 이 PC에 둡니다. 봇이 이 PC에서 돌기 때문입니다).
+채팅 기록은 이 PC의 Relay DB에 남습니다(원격 모드에서도 이 PC에 둡니다. 봇이 이 PC에서 돌기 때문입니다). 채팅을 중앙 서버에 두도록 [옮기면](#기록을-두는-곳-바꾸기) 여러 PC에서 같은 채팅을 봅니다.
+
+#### 한 채팅에서 에이전트 바꾸기
+
+Claude Code로 설계하다가 Codex에게 구현을, Antigravity에게 검토를 맡기는 일을 **채팅 하나에서** 이어 합니다. 채팅을 PostgreSQL에 두었을 때([기록을 두는 곳 바꾸기](#기록을-두는-곳-바꾸기)) Relay 봇과 직접 연 채팅에서 됩니다. 예약·블루프린트 전달·Orca·Webhook 채팅은 에이전트를 바꾸지 않습니다.
+
+- **고르기**: 입력창의 에이전트 이름을 눌러 다음 말을 받을 에이전트를 고릅니다. 고르기만 해서는 아무것도 바뀌지 않고, 입력창 위에 「다음 말은 Codex에게 보냅니다」가 보입니다. 답하는 중에도 골라 둘 수 있고, 보내기는 답이 끝난 뒤에 됩니다.
+- **확인하고 보내기**: 보내기를 누르면 무엇을 넘기는지 먼저 보입니다. 넘기는 글을 그대로 읽어 보고, 그 에이전트에서 달라지는 점(허락 방식·MCP 서버·인터넷)을 확인한 뒤 보냅니다. 같은 에이전트로 다시 넘길 때는 계정과 권한이 그대로면 되묻지 않습니다.
+- **넘길 범위**: **자동 발췌**(첫 요청·고정한 말·최근 대화), **최근 대화 3번만**, **고른 말부터**, **넘기지 않음** 가운데 고릅니다. 범위를 좁히면 그 앞의 대화는 이 채팅에서 다시 넘기지 않고 봇의 기억 파일도 쓰지 않습니다.
+- **고정**: 빠지면 안 되는 말은 말 옆의 핀으로 고정합니다. 다음에 넘길 때 꼭 들어갑니다.
+- **넘어가지 않는 것**: 첨부 원본과 도구 출력은 넘기지 않고, 비밀로 보이는 값은 가립니다. 파일과 작업 폴더는 그대로이므로 새 에이전트가 같은 폴더를 직접 봅니다.
+- **답 보기**: 답마다 그때의 에이전트와 실제로 쓴 모델이 보이고, 바뀐 자리에는 선이 그어집니다. 선의 `전달 내역`에서 무엇을 넘겼는지 봅니다. 새 에이전트가 말을 받기 전에 실패하면 쓰던 에이전트가 그대로입니다.
+- **결과를 확인해 주세요**: PC가 꺼지는 등으로 답이 어떻게 끝났는지 알 수 없으면 저절로 다시 실행하지 않고 멈춥니다. 바뀐 파일을 살펴본 뒤 `확인했습니다`를 누르면 이어 씁니다.
 
 #### 휴대폰과 다른 PC에서 채팅하기
 
-원격 모드로 켜 둔 PC의 봇과는 휴대폰이나 다른 PC의 웹 브라우저에서도 채팅합니다. 브라우저로 원격 Relay 화면을 열어 로그인하면, 원격 서버가 다리가 되어 말과 답을 그 PC와 주고받습니다. PC가 먼저 서버에 연결해 기다리므로 공유기나 방화벽에 포트를 열 필요가 없고, 같은 채팅을 PC에서 이어서 해도 됩니다. 서버는 채팅을 저장하지 않습니다.
+원격 모드로 켜 둔 PC의 봇과는 휴대폰이나 다른 PC의 웹 브라우저에서도 채팅합니다. 브라우저로 원격 Relay 화면을 열어 로그인하면, 원격 서버가 다리가 되어 말과 답을 그 PC와 주고받습니다. PC가 먼저 서버에 연결해 기다리므로 공유기나 방화벽에 포트를 열 필요가 없고, 같은 채팅을 PC에서 이어서 해도 됩니다. 서버는 채팅을 저장하지 않습니다(채팅을 중앙 서버로 옮긴 PC만 서버에 저장합니다).
 
 - **되는 일**: 새 채팅과 이어 말하기, 그림·파일 붙이기, `/`·`@` 커맨드, 모델과 추론 강도 바꾸기, 허락 물음에 답하기, 답 멈추기, 이름 바꾸기와 지우기.
 - **PC에서만 되는 일**: 봇 만들기와 설정, `Orca에서 열기`.
 - **휴대폰**: 자판이 올라오면 입력창이 바로 위로 따라옵니다. `Enter`는 줄을 바꾸고, 보내기 단추로 보냅니다.
-- **PC가 꺼져 있을 때**: 연결을 기다린다고 알리고, PC가 켜지면 저절로 이어집니다.
+- **PC가 꺼져 있을 때**: 연결을 기다린다고 알리고, PC가 켜지면 저절로 이어집니다. 채팅을 중앙 서버에 두었으면 꺼져 있어도 지난 대화를 읽을 수 있고, 보내기는 PC가 켜진 뒤에 됩니다.
 - **PC가 여럿일 때**: 가장 최근에 연결된 PC의 봇이 보입니다. 다른 PC를 쓰려면 화면의 **설정 → 파일과 채팅을 쓸 PC**에서 고릅니다.
 - **끄기**: 원격 서버의 토큰을 가진 사람은 이 PC의 봇에게 일을 시킬 수 있습니다. 채팅만 끄려면 이 PC의 `config.json`에서 `remote.shareChat`을, 파일까지 함께 끄려면 `remote.shareFiles`를 `false`로 하고 Relay를 다시 켭니다.
 
@@ -752,6 +764,9 @@ Claude Code 설정 예시입니다. Codex와 Grok은 같은 구조에 래퍼 `.c
 | `relay graph neighbors <ID> [--depth <1~3>]` / `relay graph path <ID> <ID>` | 어떤 점의 이웃, 두 점을 잇는 가장 가까운 길 |
 | `relay graph suggest [--for <ID>] [--limit <수>] [--semantic]` / `relay graph link <from> <to> [--why <글>]` | 이으면 좋을 메모 쌍, 메모 본문 끝에 링크 한 줄 적기 |
 | `relay graph export [--format json\|graphml\|mermaid]` | 점마다 주제·연결 수·중요도·매개 중심성을 붙여 내보내기 |
+| `relay storage status [--job <ID>]` / `relay storage setup [--managed\|--database-url-env <변수>] [--archive <파일>]` / `relay storage activate [--chat <위치>]` | 지금 어디에 기록하는지 / 이 PC의 PostgreSQL 준비 / 옮길 기록이 없는 새 저장소에서 바로 쓰기 |
+| `relay storage plan --to <pc-postgres\|central-postgres> [--scope all\|chat] [--dry-run]` / `snapshot --plan <ID>` / `copy --job <ID>` / `verify --job <ID> [--accept-skips] [--replace-different]` / `cutover --job <ID> --expected-epoch <번호> [--abort]` / `rollback --job <ID> [--dry-run]` | 기록 옮기기: 확인 → (다시 뜨기) → 복사 → 대조 → 전환 / 되돌리기. [기록을 두는 곳 바꾸기](#기록을-두는-곳-바꾸기) |
+| `relay storage start` / `relay storage stop [--database]` / `relay storage repair` | 이 PC의 데이터 서비스 켜기 / 끄기 / 설정에서 사라진 저장 위치 되살리기 |
 | `relay notes export <파일>` / `relay notes import <파일>` | 모든 메모·폴더를 JSON 파일로 내보내기, 내보낸 파일을 합치기(없는 항목은 넣고 같은 항목은 더 최근 쪽을 남김, 지우지 않음). 다른 PC·저장소로 메모를 옮길 때 |
 | `relay version` | 실행 파일의 버전·커밋·빌드 시각. `--json`이면 `{ version, revision, builtAt }`(소스 실행은 `null`) |
 | `relay install-hooks [--bin-dir <경로>]` | SessionStart·SessionEnd 훅·시작 안내 등록 및 스킬 설치 |
@@ -793,7 +808,7 @@ Claude Code 설정 예시입니다. Codex와 Grok은 같은 구조에 래퍼 `.c
 
 ## 데이터와 설정
 
-저장소 폴더는 `--data-dir` → `RELAY_DATA_DIR` 환경변수 → 사용자 홈의 `.relay` 순으로 정합니다. 그 안에 `relay.db`와 선택 파일 `config.json`을 둡니다. 같은 기록을 보려면 화면과 CLI가 같은 저장소를 사용해야 합니다.
+저장소 폴더는 `--data-dir` → `RELAY_DATA_DIR` 환경변수 → 사용자 홈의 `.relay` 순으로 정합니다. 그 안에 `relay.db`와 선택 파일 `config.json`을 둡니다. PostgreSQL로 옮겼으면 `postgres`(관리형 DB)와 `local`(데이터 서비스의 주소와 열쇠, 봇 정의, 옮기기 작업)도 여기에 있으니 공유하거나 Git에 올리지 마세요. 같은 기록을 보려면 화면과 CLI가 같은 저장소를 사용해야 합니다.
 
 | 데이터 | 저장 위치와 범위 |
 | --- | --- |
@@ -821,6 +836,39 @@ Claude Code 설정 예시입니다. Codex와 Grok은 같은 구조에 래퍼 `.c
 relay web --data-dir "C:\relay-data" --port 7475
 relay latest grok --data-dir "C:\relay-data" --json
 ```
+
+#### 기록을 두는 곳 바꾸기
+
+처음에는 `relay.db`(SQLite)를 씁니다. 한 채팅에서 에이전트를 바꿔 쓰거나 여러 PC에서 같은 채팅을 보려면 PostgreSQL로 옮깁니다. 옮기지 않으면 지금까지와 똑같이 동작합니다.
+
+| 두는 곳 | 알맞은 경우 | 필요한 것 |
+| --- | --- | --- |
+| **이 PC의 PostgreSQL** (`pc-postgres`) | 혼자 쓰는 PC. 인터넷이 없어도 됨 | `relay storage setup`이 Relay 전용 PostgreSQL을 받아 저장소 폴더 안에 둡니다(이미 설치한 것을 써도 됩니다) |
+| **중앙 서버** (`central-postgres`) | 여러 PC에서 같은 기록과 채팅을 봄 | 이 버전 이상으로 배포한 Relay 원격 서버. 봇은 여전히 그 봇이 있는 PC에서 돌고, 서버에 닿지 못하면 새 말을 보낼 수 없습니다 |
+
+로컬 모드 PC는 일반 자료와 채팅을 함께 옮깁니다. 이미 원격 모드인 PC는 일반 자료가 서버에 있으므로 `--scope chat`으로 채팅만 옮깁니다(이 PC의 PostgreSQL과 중앙 서버 가운데 고릅니다).
+
+```powershell
+relay storage status                                        # 지금 어디에 기록하는지
+relay storage setup                                         # 이 PC의 PostgreSQL 준비(pc-postgres로 옮길 때만). 아직 아무것도 옮기지 않음
+relay storage plan --to pc-postgres                         # 원본을 떠서 건수와 걸리는 것을 확인. 작업 ID가 나옴
+relay storage copy --job <작업 ID>                          # 임시 자리에 복사. 끊기면 같은 명령으로 이어감
+relay storage verify --job <작업 ID>                        # 실제로 넣어 보고 원본과 모두 견준 뒤 되돌림
+relay storage cutover --job <작업 ID> --expected-epoch 0    # 쓰기를 멈추고 마지막 내용까지 옮긴 뒤 저장 위치를 바꿈
+```
+
+명령마다 끝에 `다음:` 줄이 나오므로 그대로 이어 하면 됩니다. 옮길 기록이 없는 새 저장소는 `setup` 뒤에 `relay storage activate`만 하면 됩니다.
+
+- **옮기기 전에**: 봇이 답하는 중이거나 원격 서버에 보내지 못한 기록이 남아 있으면 `plan`이 알려 줍니다. 끝낸 뒤 `relay storage snapshot --plan <작업 ID>`로 다시 뜹니다. 디스크에는 `relay.db`의 네 배쯤 빈 자리가 있어야 합니다.
+- **전환할 때**: `cutover`를 하기 전까지는 원본도 설정도 그대로입니다. 전환하는 동안 화면 서버가 잠깐 꺼지고 `relay.db`에는 쓸 수 없습니다. 중간에 멈추면 같은 명령으로 이어 가거나 `--abort`로 그만둡니다.
+- **걸리는 기록**: 깨진 파일이나 짝이 없는 기록은 옮기지 않고 건수와 ID를 알립니다. 그것을 빼고 옮기려면 `verify --accept-skips`, 옮겨 갈 곳에 같은 ID의 다른 내용이 있을 때 원본 것으로 바꾸려면 `verify --replace-different`를 붙입니다. 붙이지 않으면 멈춥니다.
+- **옮기지 않는 것**: 에이전트 CLI의 세션 번호와 로그인 정보, Webhook의 비밀 키(중앙 서버로 옮길 때), 봇의 성격·기억·작업 폴더. 봇 파일은 이 PC의 저장소 폴더에 그대로 있습니다. 옮긴 채팅에서 말을 이으면 앞 대화의 발췌를 싣고 새 세션으로 시작합니다.
+- **여러 PC를 중앙으로**: PC마다 차례로 합니다. 한 PC를 끝내고 화면에서 확인한 뒤 다음 PC를 옮깁니다. 이미 서버에 있는 같은 기록은 다시 넣지 않습니다.
+- **되돌리기**: `relay storage rollback --job <작업 ID>`. 전환한 뒤에 새로 쓴 기록이 있으면 멈추고 알립니다(`--dry-run`으로 먼저 확인). 그 기록을 이 화면에서 보지 않아도 되면 `--discard-new-writes`를 붙입니다.
+- **원본**: 옮긴 뒤에도 `relay.db`는 지우지 않습니다. 새 저장소에서 메모·채팅·Task가 보이는 것을 확인하고 백업까지 마친 뒤 직접 정리하세요.
+- **백업**: 이 PC의 PostgreSQL은 `relay web --close`와 `relay storage stop --database`로 끈 뒤 저장소 폴더를 통째로 복사합니다. 켜 둔 채 `postgres` 폴더만 복사하면 열리지 않을 수 있습니다. 중앙 서버의 백업은 서버가 맡습니다.
+
+데이터 서비스는 이 PC 안(`127.0.0.1`)에서만 열리고, 필요할 때 저절로 켜집니다. 직접 설치한 PostgreSQL을 쓰려면 Relay만 쓰는 빈 DB를 만들고 주소를 환경 변수에 담아 `relay storage setup --database-url-env <변수 이름>`으로 준비합니다. 주소와 토큰은 명령에 바로 적지 않습니다. 중앙 서버에 아직 연결하지 않은 PC는 `plan`에 `--server-url-env`·`--server-token-env`를 붙입니다.
 
 #### 공휴일 공공 API 인증키
 
@@ -884,6 +932,9 @@ relay web --reload
 | 압축 뒤 Agent가 맥락을 잃음 | `relay show <ID> --provider <provider> --history --json`으로 요약 이력 확인 후 실제 파일과 대조 |
 | 종료한 세션이 `응답 없음`으로 보임 | 강제 종료로 종료 훅이 실행되지 않았을 수 있음. 끝난 작업이면 `relay update --status done`으로 작업 상태 갱신 |
 | 메모나 계산 이력이 브라우저마다 다름 | 같은 Relay 저장소를 쓰는 서버인지 확인. 창 배치 등 화면 설정은 브라우저마다 별도 |
+| `데이터 서비스를 켜지 못했습니다` | `relay storage status`에서 문제를 확인하고 `relay storage start`로 다시 켭니다. 다른 프로그램이 그 포트를 쓰면 먼저 끝냅니다. `relay.db`로 저절로 돌아가지 않으므로 기록이 갈라지지 않습니다 |
+| 옮긴 뒤 화면이 비어 있음 | `relay storage status`로 저장 위치 확인. 설정에서 사라졌다고 나오면 `relay storage repair` 뒤 `relay web --reload`. 다시 옮기지 마세요 |
+| 채팅에 에이전트 고르기가 없음 | 채팅이 `relay.db`에 있거나 예약·전달·Orca·Webhook 채팅입니다. [기록을 두는 곳 바꾸기](#기록을-두는-곳-바꾸기)를 확인하세요 |
 | 복사한 한글이 깨짐 | `RELAY_CLIPBOARD=powershell` 지정 |
 
 ## 개발과 API
@@ -923,6 +974,7 @@ npm run check
 | `GET /api/v1/activity[?from=&to=&tz=&provider=]` · `GET /api/v1/activity/day?date=` | 잔디: 날마다 기록 수(기본 오늘까지 365일, 최대 400일)·그날 기록한 세션 |
 | `GET /api/v1/chats/bots[?refresh=1]` · `GET /api/v1/chats[?sync=1]` · `POST /api/v1/chats` | 채팅할 수 있는 봇 · 채팅 목록(`sync=1`이면 기다리는 답을 봇에게 확인) · 새 채팅(`{ adapterId, targetId, text, attachments? }`) |
 | `GET /api/v1/chats/:id[?sync=1]` · `POST /api/v1/chats/:id/messages` · `/answer` · `/retry` · `/stop` · `/rename` · `/model` · `/effort` · `/delete` · `/open` | 채팅 하나와 주고받은 말 · 이어 말하기(`{ text, attachments? }`, 답을 기다리는 중이면 409. Claude Code로 도는 Relay 봇에게는 말을 더한다) · 봇이 물어 온 허락에 답하기 · 실패한 답 다시 보내기 · 멈추기(Relay 봇은 실제로 멈추고, 다른 봇은 기다리기만 그만둔다) · 이름 바꾸기 · 모델(`{ model }`)·추론 강도(`{ effort }`), `null`이면 봇 설정을 따름 · 지우기 · 봇 앱에서 열기 |
+| `GET /api/v1/chats/:id/targets` · `POST …/preview` · `POST …/turns` · `POST …/pin` · `POST …/resolve` | 채팅을 PostgreSQL에 둔 PC에서 에이전트 바꾸기: 고를 수 있는 에이전트 · 넘길 내용 미리 보기 · 확인하고 보내기(`{ requestId, expectedRouteVersion, text, attachments, target: { engine, model, effort }, handoff: { mode, fromMessageId?, previewId? }, retryOf? }`, 같은 `requestId`는 한 번만 접수) · 말 고정 · 끝을 모르는 답 확인. 그사이 채팅이 바뀌었으면 409 `STALE_ROUTE` |
 | `GET /api/v1/bots/native` · `POST /api/v1/bots/native` · `GET·POST /api/v1/bots/native/:id` · `POST …/:id/delete` | Relay 봇 목록(CLI 상태·구독 한도 포함)·만들기(`{ name, engine?, description?, level?, model?, effort?, projectPaths?, allowedTools?, mcp?, ask?, enabled? }`) · 보기·고치기 · 지우기(`{ "purge": true }`면 집 폴더까지) |
 | `GET /api/v1/bots/native/engines[?engine=]` · `GET /api/v1/bots/native/usage?engine=` | 에이전트마다 쓸 수 있는 모델과 추론 강도 · 이 PC에 로그인한 구독의 사용량 |
 | `GET /api/v1/bots/native/:id/commands` · `GET …/:id/files?q=` · `POST …/:id/mcp` | 채팅의 `/`에 보일 스킬·MCP 서버·명령(이름만) · `@`에 보일 작업 폴더의 파일과 폴더 · 이 PC에 등록된 MCP 서버를 봇에 켜기(`{ name }`, Claude Code 봇) |

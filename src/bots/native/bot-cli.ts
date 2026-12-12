@@ -6,11 +6,10 @@ import {
   NATIVE_BOT_EFFORTS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS, nativeBotEngineNote, nativeBotMcpServers, parseNativeBotInput, type NativeBot, type NativeBotInput, type NativeBotView,
 } from "@relay/core";
 import { loadConfig } from "../../config";
-import { openDatabase } from "../../db/database";
 import { invalid, RelayError } from "../../errors";
 import { createNativeBot, createSchedule, nativeBotList, nativeBotView, removeNativeBot, runScheduleNow, updateNativeBot } from "./api";
 import { readSoul } from "./home";
-import { createNativeBots, type NativeBots } from "./index";
+import { withNativeBots, type NativeBots } from "./index";
 
 // `relay bot`: 화면 없이 Relay 내장 봇을 만들고 권한을 바꾼다.
 // 봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 저장소를 쓴다. 봇 자신은 이 명령을 쓸 수 없다(자기 권한을 바꾸지 못하게).
@@ -29,9 +28,8 @@ function refuseInsideBot(): void {
 async function withBots<T>(command: Command, write: boolean, action: (bots: NativeBots) => T | Promise<T>): Promise<T> {
   refuseInsideBot();
   const config = loadConfig(command.optsWithGlobals().dataDir);
-  const db = openDatabase(config, !write);
   // 실행기는 start()하지 않는다. 줄을 돌리는 것은 서버이고, 여기서는 멈출 때만 쓴다.
-  try { return await action(createNativeBots(config, db, { launch: false })); } finally { db.close(); }
+  return withNativeBots(config, write, (bots) => action(bots));
 }
 
 function resolveBot(bots: NativeBots, query: string): NativeBot {
@@ -304,8 +302,8 @@ function scheduleCommands(bot: Command, tools: Tools) {
     });
 
   schedule.command("run <id>").description("예약을 지금 한 번 돌린다 (답은 그 예약의 채팅에 남는다)").action(async (id: string, _o, c: Command) => {
-    const data = await withBots(c, true, (bots) => {
-      const saved = runScheduleNow(bots, need(bots, id));
+    const data = await withBots(c, true, async (bots) => {
+      const saved = await runScheduleNow(bots, need(bots, id));
       return { schemaVersion: 1 as const, schedule: bots.adapter.scheduleView(saved), botName: nameOf(bots, saved) };
     });
     print(c, tools, data, `봇에게 보냈습니다. Relay 서버가 켜져 있으면 곧 시작합니다.\n${scheduleLine(data.schedule, data.botName)}`);

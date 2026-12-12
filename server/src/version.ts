@@ -10,5 +10,5 @@ function readVersion(): string {
   } catch { return "0.0.0"; }
 }
 
-/** server/package.json의 version. dist/version.js와 src/version.ts 모두에서 한 단계 위가 패키지 루트다. */
-export const APP_VERSION = readVersion();
+/** server/package.json의 version. relay.exe에 묶일 때는 빌드가 RELAY_APP_VERSION을 값으로 바꿔 넣는다. dist/version.js와 src/version.ts 모두에서 한 단계 위가 패키지 루트다. */
+export const APP_VERSION = process.env.RELAY_APP_VERSION || readVersion();

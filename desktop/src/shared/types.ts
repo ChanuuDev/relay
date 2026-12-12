@@ -59,6 +59,9 @@ export interface DesktopConfig {
   dock?: DockSettings;
 }
 
+/** 기록을 어디에 두는지. relay.exe의 `relay storage`가 정하고 앱은 읽기만 한다(src/storage/profile.ts). */
+export interface StorageProfile { profileVersion: 1; general: "pc-postgres" | "central-postgres"; chat: "pc-postgres" | "central-postgres"; storeId: string; epoch: number; localRuntime?: "managed" | "existing" }
+
 export interface RelayConfig {
   schemaVersion: 1 | 2;
   webHost?: "127.0.0.1";
@@ -66,6 +69,7 @@ export interface RelayConfig {
   retentionDays: number;
   mode?: Mode;
   remote?: RemoteConfig;
+  storage?: StorageProfile;
   desktop?: DesktopConfig;
 }
 

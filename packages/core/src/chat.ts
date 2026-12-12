@@ -1,6 +1,7 @@
 import { invalid } from "./errors.js";
 import type { BotAdapterStatus, BotStatus } from "./blueprint.js";
-import { parseNativeBotEffort, parseNativeBotModel, type NativeBotEffort } from "./native-bot.js";
+import { NATIVE_BOT_ENGINE_LABELS, parseNativeBotEffort, parseNativeBotModel, type NativeBotEffort, type NativeBotEngine } from "./native-bot.js";
+import type { ChatHandoffNote, ChatOrigin, ChatPendingTurn } from "./chat-routing.js";
 
 /** Relay Chat: 봇 하나와 채팅하듯 말을 주고받는다. 기록은 봇이 있는 PC의 Relay 저장소에 둔다. */
 
@@ -121,6 +122,17 @@ export type ChatThread = {
   effort?: NativeBotEffort;
   /** 봇이 화면에서 허락받기를 기다리고 있다. */
   asking?: boolean;
+  /** 에이전트를 바꿔 이어 쓸 수 있는 채팅에만 있는 값(저장소가 PostgreSQL일 때). routingVersion이 없으면 화면은 전환을 열지 않는다. */
+  routingVersion?: number;
+  /** 보낼 때마다 오르는 버전. 다른 화면이 먼저 보냈는지 이 값으로 가린다. */
+  routeVersion?: number;
+  /** 마지막으로 말을 받아들인 에이전트. 아직 없으면 null이다. */
+  activeEngine?: NativeBotEngine | null;
+  origin?: ChatOrigin;
+  /** 아직 끝나지 않았거나 결과를 확인해야 하는 차례. */
+  pendingTurn?: ChatPendingTurn | null;
+  /** 이 채팅의 봇을 실행하는 PC. */
+  deviceId?: string;
 };
 
 export type ChatMessage = {
@@ -135,7 +147,36 @@ export type ChatMessage = {
   error: string | null;
   createdAt: number;
   updatedAt: number;
+  /** 이 말이 속한 차례. */
+  turnId?: string;
+  /** 답한 에이전트와 실제로 쓴 모델(봇의 지금 설정이 아니라 그때의 값). */
+  engine?: NativeBotEngine | null;
+  observedModel?: string | null;
+  /** 이 답부터 에이전트가 바뀌었으면 앞의 에이전트. 화면이 전환선을 긋는다. */
+  switchedFrom?: NativeBotEngine | null;
+  /** 이 답을 시작할 때 새 세션에 앞 대화를 넘겼으면 그 집계. */
+  handoff?: ChatHandoffNote;
+  /** 다음 인계에 꼭 넣을 말로 고정했다. */
+  pinned?: boolean;
 };
+
+/** 에이전트가 바뀐 자리 하나. messageId는 전환선을 그 앞에 그을 말이다. */
+export type ChatSwitch = { messageId: string; replyId: string; from: NativeBotEngine; to: NativeBotEngine };
+
+/**
+ * 에이전트가 바뀐 자리들. 바뀐 답을 부른 사용자의 첫 말 앞이며, 앞의 말을 다시 보내다 바뀌었으면 그 답 앞이다.
+ * 바뀐 것은 새 에이전트가 말을 받아들였을 때만 기록되므로, 보내지 못한 전환은 나오지 않는다.
+ */
+export function chatSwitches(messages: readonly ChatMessage[]): ChatSwitch[] {
+  return messages.flatMap((reply) => {
+    if (reply.role !== "assistant" || !reply.switchedFrom || !reply.engine) return [];
+    const asked = reply.turnId ? messages.find((message) => message.role === "user" && message.turnId === reply.turnId) : undefined;
+    return [{ messageId: (asked ?? reply).id, replyId: reply.id, from: reply.switchedFrom, to: reply.engine }];
+  });
+}
+
+/** 다른 PC의 파일을 가리키는 첨부 경로의 머리. 중앙 저장소에는 절대 경로 대신 이 값만 둔다(`relay-device://<PC>/<키>`). */
+export const DEVICE_PATH = "relay-device://";
 
 /** 채팅할 수 있는 봇 하나. id는 봇 목록의 대상 ID(`orca:<봇 ID>`, `webhook:<프로필 ID>`)다. */
 export type ChatBot = {
@@ -147,8 +188,10 @@ export type ChatBot = {
   status: BotStatus;
 };
 
-export type ChatBotsResponse = { schemaVersion: 1; adapters: BotAdapterStatus[]; items: ChatBot[]; refreshedAt: number };
-export type ChatListResponse = { schemaVersion: 1; revision: number; items: ChatThread[] };
+/** routingVersion은 채팅을 PostgreSQL에 두는 PC에만 있다. 있으면 화면이 요청 번호를 붙여, 응답을 잃어도 같은 말이 두 번 실행되지 않는다. */
+export type ChatBotsResponse = { schemaVersion: 1; adapters: BotAdapterStatus[]; items: ChatBot[]; refreshedAt: number; routingVersion?: number };
+/** offline은 봇이 있는 PC가 꺼져 있어 중앙 서버의 기록만 보인다는 뜻이다(읽기만 된다). */
+export type ChatListResponse = { schemaVersion: 1; revision: number; items: ChatThread[]; offline?: boolean };
 export type ChatDetailResponse = { schemaVersion: 1; revision: number; thread: ChatThread; messages: ChatMessage[] };
 export type ChatUploadResponse = { schemaVersion: 1; id: string; name: string; path: string; size: number; type: string; image: boolean };
 
@@ -205,7 +248,7 @@ export function parseChatAttachment(value: unknown, field = "attachment"): ChatA
     // chat의 경로는 서버가 대화 기록을 내보낸 뒤 채운다. 화면이 보낸 값은 쓰지 않는다.
   } else {
     const path = line(value.path, `${field}.path`, MAX_CHAT_PATH);
-    if (!/^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path)) invalid(`${field}.path: 절대 경로여야 합니다.`);
+    if (!/^(\/|[A-Za-z]:[\\/]|\\\\|relay-device:\/\/)/.test(path)) invalid(`${field}.path: 절대 경로여야 합니다.`);
     result.path = path;
   }
   if (value.size !== undefined && value.size !== null) {
@@ -370,11 +413,13 @@ const stamp = (at: number) => { const d = new Date(at); return `${d.getFullYear(
  * 답을 기다리는 말과 빈 말은 빼고, 한도를 넘으면 최근 말을 남긴다. 진행 과정(중간 글·도구)은 싣지 않는다.
  */
 export function chatTranscript(thread: Pick<ChatThread, "id" | "title" | "targetName">, messages: readonly ChatMessage[], max = MAX_CHAT_TRANSCRIPT): string {
+  const switches = new Map(chatSwitches(messages).map((item) => [item.messageId, item]));
   const blocks = messages
     .filter((message) => message.state !== "working" && (message.text.trim() || message.attachments.length))
     .map((message) => {
-      const who = message.role === "user" ? "사용자" : thread.targetName;
-      const lines = [`## ${who} · ${stamp(message.createdAt)}${message.state === "failed" ? " (답을 끝내지 못함)" : ""}`];
+      const who = message.role === "user" ? "사용자" : `${thread.targetName}${message.engine ? `(${NATIVE_BOT_ENGINE_LABELS[message.engine]}${message.observedModel ? `, ${message.observedModel}` : ""})` : ""}`;
+      const moved = switches.get(message.id);
+      const lines = [...(moved ? [`> 에이전트를 바꿨습니다: ${NATIVE_BOT_ENGINE_LABELS[moved.from]} → ${NATIVE_BOT_ENGINE_LABELS[moved.to]}`] : []), `## ${who} · ${stamp(message.createdAt)}${message.state === "failed" ? " (답을 끝내지 못함)" : ""}`];
       if (message.text.trim()) lines.push(message.text.trim());
       if (message.attachments.length) lines.push(["첨부:", ...message.attachments.map(chatAttachmentLine)].join("\n"));
       return lines.join("\n\n");

@@ -105,6 +105,10 @@ describe("내장 봇 API", () => {
     expect((await call("POST", `${at}/mcp`, { name: "docs", url: "http://x" })).status).toBe(400);
     expect((await call("POST", `${at}/commands`, {})).status).toBe(405);
     expect((await call("GET", `${at}/commands?q=1`)).status).toBe(400);
+    // 한 채팅에서 다른 에이전트를 고르면 그 에이전트의 목록을 묻는다. 봇의 MCP 서버는 원래 에이전트의 것이라 나오지 않는다.
+    const codex = await (await call("GET", `${at}/commands?engine=codex`)).json() as ChatCommandsResponse;
+    expect(codex.items.map((item) => item.name)).toEqual(["pdf", "compact"]);
+    expect((await call("GET", `${at}/commands?engine=gpt`)).status).toBe(400);
     // 읽기 수준의 봇은 MCP 서버를 쓰지 않는다.
     const reader = await create({ name: "읽는 봇", level: "read" });
     expect((await call("POST", `/api/v1/bots/native/${reader.id}/mcp`, { name: "docs" })).status).toBe(400);

@@ -52,6 +52,8 @@ export type EngineProgress = {
   lines: number;
   /** 세션이 없어 새 세션으로 다시 돌았다. sessionId는 새 세션의 것이다. */
   restarted: boolean;
+  /** 에이전트가 이번 말을 처리하기 시작한 근거(제 글·도구 호출·허락 물음·성공한 결과)를 보았다. 초기화·사용량·오류만으로는 켜지 않는다. */
+  accepted: boolean;
 };
 
 /** 허락을 기다리는 호출과, 답할 때 돌려줄 값. */
@@ -69,7 +71,7 @@ export function createEngineState(options: { suggestRules?: boolean } = {}): Eng
     progress: {
       steps: [], tools: 0, lastTool: null, notes: [], errors: [], denials: [], asks: [], answers: [], finished: false, failed: false, reply: "", error: null,
       sessionMissing: false, sessionId: null, model: null, cliVersion: null, apiKeySource: null, rate: null, turns: null, costUsd: null,
-      durationMs: null, usage: null, context: null, lines: 0, restarted: false,
+      durationMs: null, usage: null, context: null, lines: 0, restarted: false, accepted: false,
     },
     byTool: new Map(),
     denied: new Set(),
@@ -118,8 +120,9 @@ export function pushStep(state: EngineState, step: ChatStep) {
   if (state.progress.steps.length > STEPS_KEPT * 2) state.progress.steps.splice(0, state.progress.steps.length - STEPS_KEPT);
 }
 
-/** 중간에 한 말 하나. */
-export function pushNote(state: EngineState, said: string) {
+/** 중간에 한 말 하나. own이 false면 에이전트가 쓴 글이 아니라 CLI가 대신 적은 안내다. */
+export function pushNote(state: EngineState, said: string, own = true) {
+  if (own) state.progress.accepted = true;
   pushStep(state, { kind: "note", text: clip(said, STEP_TEXT) });
   state.progress.notes.push(clip(said, 4_000));
 }
@@ -130,6 +133,7 @@ export function pushTool(state: EngineState, id: string | null, tool: string, in
   const detail = toolDetail(name, input);
   const step: ToolStep = { kind: "tool", name, state: "running", ...(detail ? { detail } : {}) };
   pushStep(state, step);
+  state.progress.accepted = true;
   state.progress.tools += 1;
   state.progress.lastTool = name;
   if (id) state.byTool.set(id, { step, input });

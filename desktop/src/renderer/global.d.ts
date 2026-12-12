@@ -2,7 +2,8 @@
 type Mode = "local" | "remote";
 interface RemoteConfig { url: string; token: string; deviceId: string | null; deviceName: string }
 interface DesktopConfig { autoLaunch: boolean; keepServerRunning?: boolean; closeToTray: boolean }
-interface RelayConfig { schemaVersion: 1 | 2; webPort: number; retentionDays: number; mode?: Mode; remote?: RemoteConfig; desktop?: DesktopConfig }
+interface StorageProfile { profileVersion: 1; general: "pc-postgres" | "central-postgres"; chat: "pc-postgres" | "central-postgres"; storeId: string; epoch: number; localRuntime?: "managed" | "existing" }
+interface RelayConfig { schemaVersion: 1 | 2; webPort: number; retentionDays: number; mode?: Mode; remote?: RemoteConfig; storage?: StorageProfile; desktop?: DesktopConfig }
 type StepState = "ok" | "fail" | "skip" | "warn";
 interface TestStep { id: string; label: string; state: StepState; detail: string }
 interface ConnectionReport {

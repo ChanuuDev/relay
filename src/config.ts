@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { RelayError, storageError } from "./errors";
+import { parseStorage, readLocalService, readMarker, usesPc, type StorageProfile } from "./storage/profile";
 import { directory, integer } from "./validation";
 
 export interface OrcaBotConfig { enabled?: boolean; acceptRemote?: boolean; cli?: string | null; allowedBots?: string[]; pollSeconds?: number }
@@ -14,12 +15,21 @@ export interface NativeBotConfig { enabled?: boolean; acceptRemote?: boolean; cl
 /** 에이전트 CLI마다 실행 파일의 경로를 적는 자리. 비우면 PATH와 기본 설치 자리에서 찾는다. */
 const NATIVE_CLI_KEYS = ["claudeCli", "codexCli", "antigravityCli", "grokCli"] as const;
 export interface BotsConfig { orca?: OrcaBotConfig; native?: NativeBotConfig }
-/** shareFiles: 브라우저 모드 화면에서 이 PC의 파일을 보게 할지(기본 켜짐, false면 끔). shareChat: 이 PC의 봇과 채팅하게 할지(기본은 shareFiles와 같음). src/remote/agent.ts */
-export interface RemoteConfig { url: string; token: string; deviceId?: string | null; deviceName?: string; shareFiles?: boolean; shareChat?: boolean }
+/** local: 이 PC의 데이터 서비스(루프백)를 가리킨다. 중앙 서버와 같은 API이지만 PC 중계·HTTPS 검사·서버 파일은 없다.
+ *  shareFiles: 브라우저 모드 화면에서 이 PC의 파일을 보게 할지(기본 켜짐, false면 끔). shareChat: 이 PC의 봇과 채팅하게 할지(기본은 shareFiles와 같음). src/remote/agent.ts */
+export interface RemoteConfig { url: string; token: string; deviceId?: string | null; deviceName?: string; shareFiles?: boolean; shareChat?: boolean; local?: boolean }
 /** holidayApiKey: 공휴일 공공 API(한국천문연구원 특일 정보) 인증키. 로컬 모드에서 매일 00시에 공휴일을 받는다(src/planner/holidays.ts).
  *  holidayApiUrl은 시험용으로 RELAY_HOLIDAY_API_URL에서만 읽는다. */
 export interface Config { dataDirectory: string; databasePath: string; webHost: "127.0.0.1"; webPort: number; retentionDays: number; mode?: "local" | "remote"; remote?: RemoteConfig;
-  holidayApiKey?: string; holidayApiUrl?: string; bots?: BotsConfig }
+  holidayApiKey?: string; holidayApiUrl?: string; bots?: BotsConfig;
+  /** 저장 프로필. 없으면 이관 전 방식이다(채팅과 봇은 relay.db). 있으면 mode와 remote는 **일반 자료에 닿는 방법**으로 풀어 둔 값이라,
+   *  이 PC의 PostgreSQL에 두는 설정도 mode는 remote이고 remote.local이 참이다. 사용자가 고른 모드는 modeOf로 읽는다. */
+  storage?: StorageProfile;
+  /** 채팅·봇 실행에 닿는 방법. storage가 있을 때만 있다. */
+  chat?: RemoteConfig }
+
+/** 사용자가 고른 모드. 이 PC의 데이터 서비스를 쓰는 설정은 local이다. */
+export const modeOf = (config: Config): "local" | "remote" => config.mode === "remote" && !config.remote?.local ? "remote" : "local";
 
 export function remoteUrl(input: unknown): string {
   if (typeof input !== "string" || !input.trim()) throw new RelayError("INVALID_CONFIG", "원격 서버 주소가 필요합니다.");
@@ -34,7 +44,8 @@ export function remoteUrl(input: unknown): string {
 
 export const DEFAULT_RETENTION_DAYS = 30;
 
-export function loadConfig(dataDir?: string, port?: string): Config {
+/** lenient: 저장 위치를 고치는 명령(relay storage)이 쓴다. 데이터 서비스 설정이 없거나 표시와 어긋나도 읽는다. */
+export function loadConfig(dataDir?: string, port?: string, options: { lenient?: boolean } = {}): Config {
   const dataDirectory = directory(dataDir ?? process.env.RELAY_DATA_DIR ?? path.join(homedir(), ".relay"), false);
   // UNC/network databases are not supported. Mapped/synced drives remain an operator constraint.
   if (dataDirectory.startsWith("//")) throw new RelayError("INVALID_CONFIG", "저장소는 로컬 디스크를 사용하세요.");
@@ -46,7 +57,7 @@ export function loadConfig(dataDir?: string, port?: string): Config {
   } catch (error) {
     if ((error as { code?: string }).code !== "ENOENT") throw new RelayError("INVALID_CONFIG", "config.json을 읽을 수 없거나 JSON 형식이 잘못되었습니다.");
   }
-  if (Object.keys(raw).some(k => !["webHost", "webPort", "retentionDays", "schemaVersion", "mode", "remote", "desktop", "holidayApiKey", "bots"].includes(k)) ||
+  if (Object.keys(raw).some(k => !["webHost", "webPort", "retentionDays", "schemaVersion", "mode", "remote", "desktop", "holidayApiKey", "bots", "storage"].includes(k)) ||
     (raw.webHost !== undefined && raw.webHost !== "127.0.0.1") ||
     (raw.schemaVersion !== undefined && raw.schemaVersion !== 1 && raw.schemaVersion !== 2) ||
     (raw.mode !== undefined && raw.mode !== "local" && raw.mode !== "remote") ||
@@ -66,6 +77,18 @@ export function loadConfig(dataDir?: string, port?: string): Config {
     if (!value || typeof value.token !== "string" || !value.token.trim() || /[\r\n]/.test(value.token) ||
       (value.deviceId != null && typeof value.deviceId !== "string") || (value.shareFiles !== undefined && typeof value.shareFiles !== "boolean") || (value.shareChat !== undefined && typeof value.shareChat !== "boolean")) throw new RelayError("INVALID_CONFIG", "원격 서버 토큰·기기 설정을 확인하세요.");
     remote = { url: remoteUrl(value.url), token: value.token.trim(), deviceId: value.deviceId, deviceName: value.deviceName, ...(value.shareFiles === false ? { shareFiles: false } : {}), ...(value.shareChat !== undefined ? { shareChat: value.shareChat } : {}) };
+  }
+  const storage = raw.storage === undefined ? undefined : parseStorage(raw.storage, raw.mode);
+  if (!storage && !options.lenient && readMarker(dataDirectory)) {
+    throw new RelayError("INVALID_CONFIG", "이 폴더의 기록은 PostgreSQL로 옮겼는데 config.json에 저장 위치(storage)가 없습니다. 예전 저장소를 다시 열지 않도록 멈췄습니다. `relay storage status`로 확인하고 `relay storage repair`로 되살리세요.");
+  }
+  let mode = raw.mode as "local" | "remote" | undefined, chat: RemoteConfig | undefined;
+  if (storage) {
+    const service = usesPc(storage) ? readLocalService(dataDirectory) : null;
+    if (usesPc(storage) && !service && !options.lenient) throw new RelayError("INVALID_CONFIG", "이 PC의 데이터 서비스를 아직 준비하지 않았습니다. `relay storage setup`을 실행하세요.");
+    const local: RemoteConfig | undefined = service ? { url: `http://127.0.0.1:${service.port}`, token: service.token, deviceId: service.deviceId, deviceName: service.deviceName, local: true } : undefined;
+    chat = storage.chat === "pc-postgres" ? local : remote;
+    if (storage.general === "pc-postgres" && local) { mode = "remote"; remote = local; }
   }
   const holidayKey = raw.holidayApiKey ?? process.env.RELAY_HOLIDAY_API_KEY;
   if (holidayKey !== undefined && (typeof holidayKey !== "string" || /\s/.test(holidayKey.trim()) || holidayKey.length > 500)) {
@@ -133,7 +156,7 @@ export function loadConfig(dataDir?: string, port?: string): Config {
   }
   return { dataDirectory, databasePath: path.join(dataDirectory, "relay.db"),
     webHost: "127.0.0.1", webPort: integer(port, "port", configPort, 1, 65535), retentionDays,
-    ...(raw.mode ? { mode: raw.mode as "local" | "remote" } : {}), ...(remote ? { remote } : {}),
+    ...(mode ? { mode } : {}), ...(remote ? { remote } : {}), ...(storage ? { storage } : {}), ...(chat ? { chat } : {}),
     ...(typeof holidayKey === "string" && holidayKey.trim() ? { holidayApiKey: holidayKey.trim() } : {}),
     ...(holidayUrl ? { holidayApiUrl: holidayUrl } : {}),
     ...(bots ? { bots } : {}) };

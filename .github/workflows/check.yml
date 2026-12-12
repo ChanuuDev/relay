@@ -20,6 +20,18 @@ on:
 jobs:
   server:
     runs-on: ubuntu-latest
+    # 잠금·동시성 시험은 진짜 PostgreSQL에서 돈다. 주소가 없으면 그 시험을 건너뛰므로 여기서는 늘 띄운다.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: relay
+          POSTGRES_DB: relay
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U relay" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      RELAY_TEST_PG_URL: postgres://relay@127.0.0.1:5432/relay
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -1,30 +1,62 @@
 import type { Database } from "bun:sqlite";
 import path from "node:path";
+import { ChatLink } from "../../chat/chat-link";
 import { ChatStore } from "../../chat/chat.store";
 import type { Config } from "../../config";
-import { NativeBotAdapter } from "../native.adapter";
-import { BotRunner } from "./runner";
+import { openDatabase } from "../../db/database";
+import { RelayError } from "../../errors";
+import { NativeBotAdapter, type NativeBotAdapterOptions } from "../native.adapter";
+import { DeviceBotStore } from "./device-store";
+import { HostedBotAdapter } from "./hosted.adapter";
+import { BotRunner, type LaunchVerdict } from "./runner";
 import { BotScheduler } from "./scheduler";
-import { NativeBotStore } from "./store";
+import { NativeBotStore, type BotRun, type BotStorage } from "./store";
 
-export type NativeBots = { store: NativeBotStore; runner: BotRunner; adapter: NativeBotAdapter; scheduler: BotScheduler; botsDirectory: string };
+export type NativeBots = {
+  store: BotStorage; runner: BotRunner; adapter: NativeBotAdapter; scheduler: BotScheduler; botsDirectory: string;
+  /** 채팅을 PostgreSQL에 두는 PC에만 있다. 실행기(remote/chat-executor)가 이것으로 저장소가 맡긴 차례를 돌린다. */
+  hosted?: { link: ChatLink; store: DeviceBotStore; adapter: HostedBotAdapter; gate: { approve: (run: BotRun) => LaunchVerdict } };
+};
+export type NativeBotOptions = { launch?: boolean; changed?: () => void } & Pick<NativeBotAdapterOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage" | "readCommands" | "userHome">;
 
 /** 봇들의 집 폴더가 모이는 곳. */
 export const botsDirectoryOf = (config: Pick<Config, "dataDirectory">) => path.join(config.dataDirectory, "bots");
 
-/** Relay 내장 봇의 저장소·실행기·어댑터를 한 벌로 만든다. 실행기와 예약은 부른 쪽이 `start()`해야 돈다(서버만 부른다). */
-export function createNativeBots(config: Config, db: Database, options: { launch?: boolean } = {}): NativeBots {
+/** 채팅과 봇을 이 PC의 relay.db가 아니라 채팅 저장소(PostgreSQL)에 두는 설정인지. */
+export const hostsChat = (config: Pick<Config, "storage">) => Boolean(config.storage);
+
+/** 명령 하나가 쓰는 동안만 봇 저장소를 연다. 봇을 직접 띄우지 않고 줄에 넣기만 한다(띄우는 것은 Relay 서버다). */
+export async function withNativeBots<T>(config: Config, write: boolean, action: (bots: NativeBots) => T | Promise<T>): Promise<T> {
+  const db = hostsChat(config) ? null : openDatabase(config, !write);
+  try { return await action(createNativeBots(config, db, { launch: false })); } finally { db?.close(); }
+}
+
+/**
+ * Relay 내장 봇의 저장소·실행기·어댑터를 한 벌로 만든다. 실행기와 예약은 부른 쪽이 `start()`해야 돈다(서버만 부른다).
+ * 채팅을 PostgreSQL에 두는 설정이면 db를 쓰지 않는다.
+ */
+export function createNativeBots(config: Config, db: Database | null, options: NativeBotOptions = {}): NativeBots {
   const native = config.bots?.native;
   const botsDirectory = botsDirectoryOf(config);
-  const store = new NativeBotStore(db);
-  const runner = new BotRunner({
-    store, botsDirectory, dataDirectory: config.dataDirectory, launch: options.launch,
+  const { launch, changed, ...probes } = options;
+  const limits = {
+    botsDirectory, dataDirectory: config.dataDirectory, launch,
     ...(native?.maxRuns ? { maxRuns: native.maxRuns } : {}),
     ...(native?.turnMinutes ? { turnMs: native.turnMinutes * 60_000 } : {}),
     ...(native?.journalDays !== undefined ? { journalDays: native.journalDays } : {}),
-  });
-  const adapter = new NativeBotAdapter({
-    store, runner, botsDirectory, chats: new ChatStore(db), config: native, deviceId: config.remote?.deviceId ?? "local", deviceName: config.remote?.deviceName,
-  });
-  return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter }), botsDirectory };
+  };
+  const common = { botsDirectory, config: native, deviceId: config.remote?.deviceId ?? "local", deviceName: config.remote?.deviceName, ...probes };
+  const schedule = changed ? { changed } : {};
+  if (hostsChat(config)) {
+    const link = new ChatLink(config), store = new DeviceBotStore(config.dataDirectory);
+    // 실행기가 서기 전에는 아무 차례도 띄우지 않는다.
+    const gate: { approve: (run: BotRun) => LaunchVerdict } = { approve: () => "wait" };
+    const runner = new BotRunner({ ...limits, store, approve: (run) => gate.approve(run) });
+    const adapter = new HostedBotAdapter({ ...common, store, runner }, link);
+    return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter, ...schedule }), botsDirectory, hosted: { link, store, adapter, gate } };
+  }
+  if (!db) throw new RelayError("INTERNAL_ERROR", "봇 저장소를 열 수 없습니다.", 5, 500);
+  const store = new NativeBotStore(db), runner = new BotRunner({ ...limits, store });
+  const adapter = new NativeBotAdapter({ ...common, store, runner, chats: new ChatStore(db) });
+  return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter, ...schedule }), botsDirectory };
 }

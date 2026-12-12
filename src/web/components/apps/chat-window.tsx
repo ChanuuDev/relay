@@ -1,8 +1,9 @@
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from "react";
+import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MouseEvent, type SyntheticEvent } from "react";
 import { create } from "zustand";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, AtSign, Bot, Check, ChevronDown, CircleStop, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, MonitorOff, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, Square, SquarePen, SquareTerminal, Trash2, Upload, Wrench, type LucideIcon } from "lucide-react";
-import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatCommandName, chatCommandTokens, chatMentionTokens, chatStepsOf, chatTrigger, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, relativeTime, type ChatAnswer, type ChatAsk, type ChatContext, type ChatStep, type ChatStepState } from "@relay/core";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, MonitorOff, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, Square, SquarePen, SquareTerminal, Trash2, Upload, Wrench, type LucideIcon } from "lucide-react";
+import { Popover } from "radix-ui";
+import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatCommandName, chatCommandTokens, chatMentionTokens, chatStepsOf, chatSwitches, chatTrigger, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, relativeTime, type ChatAnswer, type ChatAsk, type ChatContext, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
@@ -19,7 +20,10 @@ import { AttachMenu, AttachmentChips, attachmentKey, uploadAttachments, uploadFi
 import { agentProvider, groupThreads, useChat, type ChatAttachment, type ChatBot, type ChatGroup, type ChatMessage, type ChatThread, type ChatTune } from "../../lib/chat";
 import { canConfigureBots, costText, durationText, effortsOf, errorText, NATIVE_ADAPTER, nativeBotId, useNativeBots, type NativeBotView } from "../../lib/native-bots";
 import { commandToken, fileToken, folderToken, insertToken, rememberCommand, withoutMention } from "../../lib/chat-complete";
-import { useChatCommands } from "../../lib/chat-commands";
+import { commandsKey, useChatCommands, type CommandOwner } from "../../lib/chat-commands";
+import { canSwitch, useRoute, useRouteOf } from "../../lib/chat-route";
+import { AgentSelect, EngineMark, RouteStrip, SCOPE_LABELS } from "./chat-agent-select";
+import { excludedText, HandoffPreview } from "./chat-handoff-preview";
 import { ChatComplete, type CompleteHandle, type CompletePick } from "./chat-complete";
 import { BotSettingsDialog, type BotSettingsTarget } from "./chat-bot-settings";
 import { ChatLightbox } from "./chat-lightbox";
@@ -50,6 +54,8 @@ function useChatPolling() {
         const jobs: Array<Promise<void>> = [];
         const waiting = state.threads.some((thread) => thread.state === "working");
         const apart = state.status === "unavailable" || state.status === "away";
+        // 봇이 있는 PC가 꺼져 있어도 중앙 서버에 남은 기록은 읽을 수 있다.
+        const unreadable = apart && !state.offline;
         // 다시 이어졌거나 다른 PC로 바뀌었으면 봇 목록을 기다리지 않고 바로 새로 읽는다.
         if (state.status === "ready" && (lost || (pc !== undefined && state.pc?.id !== pc))) botsAt = 0;
         lost = state.status !== "ready" && state.status !== "loading";
@@ -60,14 +66,14 @@ function useChatPolling() {
           botsAt = now; askingBots = true;
           void Promise.all([state.refreshBots(), useNativeBots.getState().refresh()]).finally(() => { askingBots = false; });
         }
-        if (state.view.kind === "thread" && !apart) {
+        if (state.view.kind === "thread" && !unreadable) {
           const id = state.view.id;
           const detail = state.details[id];
           const listed = state.threads.find((thread) => thread.id === id);
           const working = (detail?.thread.state ?? listed?.state) === "working";
           // 목록의 채팅이 상세보다 새로우면(다른 창에서 말을 보냈다) 상세를 다시 읽는다.
           const stale = Boolean(detail && listed && (listed.updatedAt !== detail.thread.updatedAt || listed.messageCount !== detail.thread.messageCount || listed.state !== detail.thread.state));
-          if (!detail || stale || (working && now - detailAt >= WORKING_POLL_MS)) { detailAt = now; jobs.push(state.load(id, working)); }
+          if (!detail || stale || (working && now - detailAt >= WORKING_POLL_MS)) { detailAt = now; jobs.push(state.load(id, working && !apart)); }
         }
         await Promise.all(jobs);
       } finally { busy = false; }
@@ -173,7 +179,9 @@ function ChatAwayBar() {
   const status = useChat((state) => state.status);
   const name = useChat((state) => state.pc?.name);
   const notice = useChat((state) => state.notice);
+  const offline = useChat((state) => state.offline);
   if (status !== "away" || notice) return null;
+  if (offline) return <div className="chat-notice chat-away" data-still="" role="status"><MonitorOff aria-hidden="true" /><span>{name ? `「${name}」` : "PC"}가 꺼져 있어 저장된 기록만 보입니다. 켜지면 저절로 이어집니다.</span></div>;
   return <div className="chat-notice chat-away" role="status"><RefreshCw aria-hidden="true" /><span>{name ? `「${name}」` : "PC"}와 다시 연결하는 중입니다. 이어지면 보낼 수 있습니다.</span></div>;
 }
 
@@ -314,14 +322,18 @@ function ChatMain({ onBack }: { onBack: () => void }) {
   const key = view.kind === "thread" ? view.id : `draft:${view.bot.id}`;
   const messages = view.kind === "thread" ? detail?.messages ?? [] : [];
   const working = thread?.state === "working";
+  const pending = thread?.pendingTurn ?? null;
+  // 마지막으로 새 세션을 시작한 답부터가 지금 세션이다. 그 앞의 컨텍스트 크기는 다른 세션의 것이다.
+  const session = canSwitch(thread) ? messages.slice(Math.max(0, messages.findLastIndex((message) => Boolean(message.switchedFrom || message.handoff)))) : messages;
 
   return <section className="chat-main" aria-label="대화" data-dropping={dropping || undefined} {...dropHandlers}>
     <ChatHead key={`head:${key}`} thread={thread} bot={bot} draft={view.kind === "draft"} onBack={onBack} />
-    <ChatScroll key={`scroll:${key}`} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={view.kind === "draft"} threadId={thread?.id} relayBotId={canConfigureBots ? relayBotId : null} />
+    <ChatScroll key={`scroll:${key}`} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={view.kind === "draft"} thread={thread} relayBotId={canConfigureBots ? relayBotId : null} />
     <ChatNotice />
     <ChatAwayBar />
-    <ChatComposer key={`composer:${key}`} draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages[messages.length - 1]?.activity?.open)} threadId={thread?.id} relayBotId={relayBotId}
-      agent={bot.agent} model={thread?.model ?? null} effort={thread?.effort ?? null} context={messages.findLast((message) => message.activity?.context)?.activity?.context} />
+    <ChatComposer key={`composer:${key}`} draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages[messages.length - 1]?.activity?.open)} thread={thread} relayBotId={relayBotId}
+      agent={bot.agent} model={thread?.model ?? null} effort={thread?.effort ?? null} unsure={pending?.state === "uncertain"} context={session.findLast((message) => message.activity?.context)?.activity?.context} />
+    <HandoffPreview onClosed={() => { if (!touchScreen) document.querySelector<HTMLTextAreaElement>(".chat-main .chat-textarea")?.focus({ preventScroll: true }); }} />
     {dropping && <div className="chat-drop" aria-hidden="true"><span><Upload />놓으면 이 말에 붙입니다</span></div>}
   </section>;
 }
@@ -365,7 +377,36 @@ function ChatHead({ thread, bot, draft, onBack }: { thread?: ChatThread; bot: Pi
   </header>;
 }
 
-function ChatScroll({ messages, bot, loading, draft, threadId, relayBotId }: { messages: ChatMessage[]; bot: Pick<ChatBot, "name" | "agent">; loading: boolean; draft: boolean; threadId?: string; relayBotId: string | null }) {
+/** 채팅을 보고 있는 동안 에이전트가 바뀌면 화면 읽기 프로그램에 한 번 알린다. 채팅을 열 때 이미 있던 전환은 읽지 않는다. */
+function SwitchStatus({ switches }: { switches: readonly ChatSwitch[] }) {
+  const last = switches[switches.length - 1];
+  const seen = useRef(last?.replyId);
+  const [text, setText] = useState("");
+  useEffect(() => { if (!last || last.replyId === seen.current) return; seen.current = last.replyId; setText(`에이전트를 ${NATIVE_BOT_ENGINE_LABELS[last.from]}에서 ${NATIVE_BOT_ENGINE_LABELS[last.to]}로 바꿨습니다.`); }, [last]);
+  return <p className="sr-only" role="status">{text}</p>;
+}
+
+const NO_SWITCHES: ChatSwitch[] = [];
+/** 에이전트가 바뀐 자리. 「전달 내역」을 누르면 그때 앞 대화를 얼마나 넘겼는지 보인다. */
+function SwitchLine({ item, reply }: { item: ChatSwitch; reply?: ChatMessage }) {
+  const { handoff } = reply ?? {}, from = NATIVE_BOT_ENGINE_LABELS[item.from], to = NATIVE_BOT_ENGINE_LABELS[item.to];
+  const left = handoff ? excludedText(handoff.excluded) : "";
+  return <div className="chat-switch" role="separator" aria-label={`여기서 에이전트가 ${from}에서 ${to}로 바뀌었습니다`}>
+    <span className="chat-switch-body"><EngineMark engine={item.from} size={15} /><span>{from}</span><ArrowRight aria-hidden="true" /><EngineMark engine={item.to} size={15} /><b>{to}</b>
+      {handoff && <Popover.Root>
+        <Popover.Trigger asChild><button type="button" className="chat-switch-more">전달 내역</button></Popover.Trigger>
+        <Popover.Portal><Popover.Content className="chat-meter chat-switch-note material-menu" side="bottom" align="center" sideOffset={8} collisionPadding={12} aria-label="전달 내역">
+          <strong>{handoff.included ? `앞 대화의 말 ${handoff.included}개를 넘겼습니다` : "앞 대화를 넘기지 않았습니다"}</strong>
+          <dl><dt>범위</dt><dd>{SCOPE_LABELS[handoff.mode]}</dd>{handoff.included > 0 && <><dt>분량</dt><dd>{handoff.chars.toLocaleString("ko-KR")}자</dd></>}{left && <><dt>넘기지 않은 것</dt><dd>{left}</dd></>}</dl>
+          <small>넘긴 글 자체는 저장하지 않고 수만 남깁니다.</small>
+        </Popover.Content></Popover.Portal>
+      </Popover.Root>}
+    </span>
+  </div>;
+}
+
+function ChatScroll({ messages, bot, loading, draft, thread, relayBotId }: { messages: ChatMessage[]; bot: Pick<ChatBot, "name" | "agent">; loading: boolean; draft: boolean; thread?: ChatThread; relayBotId: string | null }) {
+  const switches = useMemo(() => (canSwitch(thread) ? chatSwitches(messages) : NO_SWITCHES), [messages, thread]);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
   const lastTop = useRef(0);
@@ -416,8 +457,15 @@ function ChatScroll({ messages, bot, loading, draft, threadId, relayBotId }: { m
               <li><Table2 aria-hidden="true" />표·다이어그램으로 답</li>
             </ul>
           </div>
-          : messages.map((message, index) => <MessageView key={message.id} message={message} bot={bot} last={index === messages.length - 1} threadId={threadId} relayBotId={relayBotId} />)}
+          : messages.map((message, index) => {
+            const line = switches.find((item) => item.messageId === message.id);
+            return <Fragment key={message.id}>
+              {line && <SwitchLine item={line} reply={messages.find((item) => item.id === line.replyId)} />}
+              <MessageView message={message} bot={bot} last={index === messages.length - 1} thread={thread} relayBotId={relayBotId} />
+            </Fragment>;
+          })}
       </div>
+      {!loading && <SwitchStatus switches={switches} />}
     </div>
     {away && <button type="button" className="chat-jump material-control" aria-label="맨 아래로" title="맨 아래로"
       onClick={() => { const element = scroller.current; if (element) { pinned.current = true; element.scrollTo({ top: element.scrollHeight, behavior: "smooth" }); } }}><ArrowDown aria-hidden="true" /></button>}
@@ -578,7 +626,7 @@ function Activity({ message, pending }: { message: ChatMessage; pending: boolean
 const ANSWER_LABEL: Record<ChatAnswer, string> = { allow: "허락", always: "늘 허락", deny: "거절" };
 
 /** 봇이 허락을 묻는 도구 호출 하나. 무엇을 하려는지 보이고, 허락하거나 거절하면 봇이 이어서 한다. */
-function AskCard({ ask, threadId }: { ask: ChatAsk; threadId: string }) {
+function AskCard({ ask, threadId, engine, always }: { ask: ChatAsk; threadId: string; engine: NativeBotEngine | null; always: boolean }) {
   const [busy, setBusy] = useState<ChatAnswer | null>(null);
   const Icon = toolIcon(ask.tool);
   const answer = async (value: ChatAnswer) => {
@@ -586,12 +634,12 @@ function AskCard({ ask, threadId }: { ask: ChatAsk; threadId: string }) {
     if (!await useChat.getState().answer(threadId, ask.id, value)) setBusy(null);
   };
   return <li className="chat-ask">
-    <div className="chat-ask-head"><ShieldQuestion aria-hidden="true" /><strong>허락이 필요합니다</strong>
+    <div className="chat-ask-head"><ShieldQuestion aria-hidden="true" /><strong>{engine ? `${NATIVE_BOT_ENGINE_LABELS[engine]}에 허락이 필요합니다` : "허락이 필요합니다"}</strong>
       <span className="chat-tool"><Icon aria-hidden="true" /><span className="chat-tool-name">{ask.tool}</span></span></div>
     {ask.reason && <p className="chat-ask-reason"><span>봇의 설명</span>{ask.reason}</p>}
     {ask.detail && <pre className="chat-ask-detail" tabIndex={0} aria-label="하려는 일">{ask.detail}</pre>}
     <div className="chat-ask-actions">
-      {ask.rule && <Button type="button" variant="outline" size="sm" className="chat-ask-always" disabled={Boolean(busy)} title={`봇 설정의 허락한 명령에 ${ask.rule} 을 더합니다.`} onClick={() => void answer("always")}><span>늘 허락</span><code>{ask.rule}</code></Button>}
+      {always && ask.rule && <Button type="button" variant="outline" size="sm" className="chat-ask-always" disabled={Boolean(busy)} title={`봇 설정의 허락한 명령에 ${ask.rule} 을 더합니다.`} onClick={() => void answer("always")}><span>늘 허락</span><code>{ask.rule}</code></Button>}
       <span className="chat-ask-spacer" />
       <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => void answer("deny")}>{ANSWER_LABEL.deny}</Button>
       <Button type="button" size="sm" disabled={Boolean(busy)} onClick={() => void answer("allow")}>{ANSWER_LABEL.allow}</Button>
@@ -612,14 +660,16 @@ function AllowRule({ botId, rule }: { botId: string; rule: string }) {
 }
 
 /** 끝난 답 아래: 권한이 없어 거부된 것(바로 허락할 수 있다)과 그 차례의 수치. */
-function RunFooter({ message, relayBotId }: { message: ChatMessage; relayBotId: string | null }) {
+function RunFooter({ message, relayBotId, shown }: { message: ChatMessage; relayBotId: string | null; shown: boolean }) {
+  // 봇 설정의 허락한 명령은 봇의 원래 에이전트에서만 쓴다. 다른 에이전트가 거부당한 것을 거기에 더하지 않는다.
+  const own = useNativeBots((state) => !message.engine || state.items.find((item) => item.id === relayBotId)?.engine === message.engine);
   const stats = message.activity?.stats;
   const denials = useMemo(() => {
     const seen = new Set<string>();
     return (message.activity?.denials ?? []).filter((item) => { const key = `${item.tool}\n${item.detail ?? ""}\n${item.rule ?? ""}`; if (seen.has(key)) return false; seen.add(key); return true; });
   }, [message.activity?.denials]);
   const cost = costText(stats?.costUsd);
-  const facts = stats ? [stats.turns ? `차례 ${stats.turns}회` : null, cost ? `추정 ${cost}` : null, durationText(stats.durationMs), stats.model ?? null].filter(Boolean) : [];
+  const facts = stats ? [stats.turns ? `차례 ${stats.turns}회` : null, cost ? `추정 ${cost}` : null, durationText(stats.durationMs), shown ? null : stats.model ?? null].filter(Boolean) : [];
   if (!denials.length && !facts.length) return null;
   return <>
     {denials.length > 0 && <div className="chat-denials" role="group" aria-label="이번에 거부된 것">
@@ -629,7 +679,7 @@ function RunFooter({ message, relayBotId }: { message: ChatMessage; relayBotId: 
         const Icon = toolIcon(item.tool);
         return <li key={index}><span className="chat-tool" data-state="failed"><Icon aria-hidden="true" /><span className="chat-tool-name">{item.tool}</span></span>
           {item.detail && <code className="chat-tool-detail" title={item.detail}>{item.detail}</code>}
-          {item.rule && relayBotId && <AllowRule botId={relayBotId} rule={item.rule} />}</li>;
+          {item.rule && relayBotId && own && <AllowRule botId={relayBotId} rule={item.rule} />}</li>;
       })}</ul>
     </div>}
     {facts.length > 0 && <p className="chat-stats" title="이 답을 만드는 데 든 것. 비용은 에이전트가 어림한 값입니다.">{facts.join(" · ")}</p>}
@@ -661,15 +711,16 @@ function TokenText({ text, tokens }: { text: string; tokens: ReturnType<typeof t
 
 const NO_COMMANDS: never[] = [];
 /** 그 봇이 아는 스킬·명령의 이름인지. 목록을 아직 읽지 않았으면 모른다고 본다. */
-function useKnown(botId: string | null) {
-  const items = useChatCommands((state) => (botId ? state.lists[botId]?.items : undefined)) ?? NO_COMMANDS;
+function useKnown(bot: CommandOwner | undefined) {
+  const key = bot ? commandsKey(bot) : null;
+  const items = useChatCommands((state) => (key ? state.lists[key]?.items : undefined)) ?? NO_COMMANDS;
   return useMemo(() => { const names = new Set(items.flatMap((item) => (item.off ? [] : [item.name, ...(item.aliases ?? [])]))); return (name: string) => names.has(name); }, [items]);
 }
 
 function UserBubble({ text, attachments, relayBotId }: { text: string; attachments: readonly ChatAttachment[]; relayBotId: string | null }) {
   const long = text.length > LONG_TEXT || text.split("\n").length > LONG_LINES;
   const [open, setOpen] = useState(false);
-  const known = useKnown(relayBotId);
+  const known = useKnown(useNativeBots((state) => (relayBotId ? state.items.find((item) => item.id === relayBotId) : undefined)));
   const body = useMemo(() => <TokenText text={text} tokens={tokensOf(text, attachments, known)} />, [text, attachments, known]);
   if (!long) return <div className="chat-bubble">{body}</div>;
   return <div className="chat-bubble chat-bubble-long" data-open={open || undefined}>
@@ -678,7 +729,33 @@ function UserBubble({ text, attachments, relayBotId }: { text: string; attachmen
   </div>;
 }
 
-function MessageView({ message, bot, last, threadId, relayBotId }: { message: ChatMessage; bot: Pick<ChatBot, "name" | "agent">; last: boolean; threadId?: string; relayBotId: string | null }) {
+/** 다음에 에이전트를 바꿀 때 꼭 넘길 말로 고정한다. 넘길 자리가 모자라도 고정한 말은 먼저 담긴다. */
+function PinButton({ threadId, message, busy }: { threadId: string; message: ChatMessage; busy: boolean }) {
+  const pinned = Boolean(message.pinned), [posting, setPosting] = useState(false);
+  const toggle = async () => { setPosting(true); try { await useChat.getState().pin(threadId, message.id, !pinned); } finally { setPosting(false); } };
+  return <Button type="button" variant="ghost" size="icon-xs" className="chat-copy chat-pin" aria-pressed={pinned} disabled={busy || posting} aria-label={pinned ? "고정 풀기" : "꼭 넘길 말로 고정"}
+    title={busy ? "답이 끝난 뒤에 고정할 수 있습니다" : pinned ? "고정 풀기" : "고정: 에이전트를 바꿀 때 이 말을 꼭 넘깁니다"} onClick={() => void toggle()}><Pin aria-hidden="true" /></Button>;
+}
+
+/** 답이 어떻게 끝났는지 알 수 없다. 저절로 다시 실행하지 않고, 사람이 확인해야 이어서 보낼 수 있다. */
+function UnsureCard({ threadId, text }: { threadId: string; text: string | null }) {
+  const [busy, setBusy] = useState<"recheck" | "acknowledge" | null>(null);
+  const act = async (action: "recheck" | "acknowledge") => { setBusy(action); try { await useChat.getState().resolve(threadId, action); } finally { setBusy(null); } };
+  return <div className="chat-unsure" role="alert">
+    <CircleHelp aria-hidden="true" />
+    <div><strong>결과를 확인해 주세요</strong><p>{text || "답이 어떻게 끝났는지 알 수 없습니다. 파일이 바뀌었을 수 있습니다."}</p>
+      <div className="chat-unsure-actions"><Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} title="봇이 있는 PC에 다시 물어봅니다" onClick={() => void act("recheck")}><RefreshCw aria-hidden="true" />다시 확인</Button>
+        <Button type="button" size="sm" disabled={Boolean(busy)} title="바뀐 것을 확인했으면 이어서 보낼 수 있게 풉니다. 다시 실행하지는 않습니다." onClick={() => void act("acknowledge")}>확인했습니다</Button></div></div>
+  </div>;
+}
+
+function MessageView({ message, bot, last, thread, relayBotId }: { message: ChatMessage; bot: Pick<ChatBot, "name" | "agent">; last: boolean; thread?: ChatThread; relayBotId: string | null }) {
+  const threadId = thread?.id, switchable = canSwitch(thread), busy = Boolean(thread?.pendingTurn);
+  // 답한 에이전트와 모델은 그때의 값이다. 채팅이나 봇의 지금 설정으로 바꿔 보이지 않는다.
+  const engine = switchable ? message.engine ?? null : null;
+  const ownEngine = useNativeBots((state) => state.items.find((item) => item.id === nativeBotId(thread?.targetId))?.engine);
+  const unsure = message.role === "assistant" && thread?.pendingTurn?.state === "uncertain" && thread.pendingTurn.turnId === message.turnId;
+  const sending = useRoute((state) => state.pending !== null);
   const pending = message.role === "assistant" && message.state === "working";
   // 사람이 멈춘 답은 오류가 아니다. 붉은 경고 대신 차분한 줄로 보인다.
   const halted = message.error === CHAT_HALTED_TEXT || message.error === CHAT_GAVE_UP_TEXT;
@@ -686,25 +763,28 @@ function MessageView({ message, bot, last, threadId, relayBotId }: { message: Ch
 
   if (message.role === "user") return <article className="chat-msg" data-role="user" aria-label="내가 보낸 말">
     <AttachmentChips items={message.attachments} />
-    {message.text && <UserBubble text={message.text} attachments={message.attachments} relayBotId={relayBotId} />}
+    {switchable && threadId ? <div className="chat-bubble-line"><PinButton threadId={threadId} message={message} busy={busy} />{message.text && <UserBubble text={message.text} attachments={message.attachments} relayBotId={relayBotId} />}</div>
+      : message.text && <UserBubble text={message.text} attachments={message.attachments} relayBotId={relayBotId} />}
     <time className="chat-msg-time" dateTime={new Date(message.createdAt).toISOString()}>{timeOf(message.createdAt)}</time>
   </article>;
 
   return <article className="chat-msg" data-role="assistant" data-state={message.state} aria-label={`${bot.name}의 답`} aria-busy={pending || undefined}>
-    <div className="chat-msg-head"><BotMark agent={bot.agent} size={18} /><span className="chat-msg-name">{bot.name}</span>
+    <div className="chat-msg-head">{engine ? <EngineMark engine={engine} size={18} /> : <BotMark agent={bot.agent} size={18} />}<span className="chat-msg-name">{engine ? NATIVE_BOT_ENGINE_LABELS[engine] : bot.name}</span>
+      {engine && !pending && <span className="chat-msg-model">{message.observedModel ?? message.activity?.stats?.model ?? "기본 모델 · 확인 안 됨"}</span>}
       {!pending && <time className="chat-msg-time" dateTime={new Date(message.updatedAt).toISOString()}>{timeOf(message.updatedAt)}</time>}
-      {!pending && message.text && <CopyReply text={message.text} />}</div>
+      {!pending && message.text && <CopyReply text={message.text} />}
+      {switchable && threadId && message.state === "done" && message.text && <PinButton threadId={threadId} message={message} busy={busy} />}</div>
     <Activity message={message} pending={pending} />
     {pending && threadId && Boolean(message.activity?.asks?.length) && <ul className="chat-asks" aria-label="허락을 기다리는 일">
-      {message.activity!.asks!.map((ask) => <AskCard key={ask.id} ask={ask} threadId={threadId} />)}</ul>}
+      {message.activity!.asks!.map((ask) => <AskCard key={ask.id} ask={ask} threadId={threadId} engine={engine} always={!engine || !ownEngine || engine === ownEngine} />)}</ul>}
     {!pending && <>
       {message.text ? <ReplyBody text={message.text} /> : message.state === "done" ? <p className="chat-silent">봇이 답을 남기지 않았습니다.</p> : null}
-      {message.state === "failed" && <div className="chat-error" role={halted ? "status" : "alert"} data-tone={halted ? "stopped" : undefined}>
+      {unsure && threadId ? <UnsureCard threadId={threadId} text={message.error} /> : message.state === "failed" && <div className="chat-error" role={halted ? "status" : "alert"} data-tone={halted ? "stopped" : undefined}>
         {halted ? <CircleStop aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
         <span>{message.error || "답을 받지 못했습니다."}</span>
-        {last && threadId && <Button type="button" variant="outline" size="xs" onClick={() => void useChat.getState().retry(threadId)}><RotateCcw aria-hidden="true" />다시 보내기</Button>}
+        {last && threadId && <Button type="button" variant="outline" size="xs" disabled={sending} onClick={() => void (switchable ? useRoute.getState().retry(threadId, message) : useChat.getState().retry(threadId))}><RotateCcw aria-hidden="true" />다시 보내기</Button>}
       </div>}
-      <RunFooter message={message} relayBotId={relayBotId} />
+      <RunFooter message={message} relayBotId={relayBotId} shown={Boolean(engine)} />
     </>}
   </article>;
 }
@@ -720,14 +800,17 @@ type ComposerState = {
   attached: Record<string, ChatAttachment[]>;
   /** 채팅마다 올리는 중인 파일 수. */
   uploading: Record<string, number>;
+  /** 채팅마다 마지막으로 보낸 글. 보내는 동안 다른 채팅을 보고 온 입력 칸도 이것을 보고 비운다. */
+  sent: Record<string, { text: string }>;
   toggle(key: string, item: ChatAttachment): void;
   add(key: string, items: ChatAttachment[]): void;
-  clear(key: string): void;
+  /** 보낸 글과 첨부만 걷는다. 보내는 동안 고쳐 쓴 글과 새로 붙인 것은 남긴다. */
+  settle(key: string, text: string, attachments: readonly ChatAttachment[]): void;
   upload(key: string, files: File[]): Promise<void>;
 };
 /** 보내기 전의 첨부. 입력창의 `+`·붙여넣기와 대화 자리의 끌어 놓기가 함께 쓴다. */
 const useComposer = create<ComposerState>((set, get) => ({
-  attached: {}, uploading: {},
+  attached: {}, uploading: {}, sent: {},
   toggle(key, item) {
     const current = get().attached[key] ?? NONE;
     const id = attachmentKey(item);
@@ -743,7 +826,12 @@ const useComposer = create<ComposerState>((set, get) => ({
     if (fresh.length > room) useChat.getState().say(`한 번에 ${MAX_CHAT_ATTACHMENTS}개까지 붙일 수 있습니다.`);
     set((state) => ({ attached: { ...state.attached, [key]: [...current, ...fresh.slice(0, room)] } }));
   },
-  clear(key) { set((state) => ({ attached: { ...state.attached, [key]: NONE } })); },
+  settle(key, text, attachments) {
+    if ((drafts.get(key) ?? "") === text) { drafts.delete(key); mentions.delete(key); }
+    draftTunes.delete(key);
+    const gone = new Set(attachments.map(attachmentKey));
+    set((state) => ({ attached: { ...state.attached, [key]: (state.attached[key] ?? NONE).filter((item) => !gone.has(attachmentKey(item))) }, sent: { ...state.sent, [key]: { text } } }));
+  },
   async upload(key, files) {
     if (!files.length) return;
     const bump = (delta: number) => set((state) => ({ uploading: { ...state.uploading, [key]: Math.max(0, (state.uploading[key] ?? 0) + delta) } }));
@@ -781,19 +869,38 @@ const PLAIN: ChatTune = { model: null, effort: null };
 const keepKeyboard = (event: MouseEvent) => event.preventDefault();
 
 /** open은 봇이 답하는 중에도 말을 더할 수 있는 채팅이다(Relay 봇). relayBotId는 Relay 봇의 ID, agent는 봇을 돌리는 에이전트의 이름이다. */
-function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, agent, model, effort, context }: {
-  draftKey: string; botName: string; working: boolean; open: boolean; threadId?: string; relayBotId: string | null; agent?: string; context?: ChatContext;
+function ChatComposer({ draftKey, botName, working, open, thread, relayBotId, agent, model, effort, context, unsure }: {
+  draftKey: string; botName: string; working: boolean; open: boolean; thread?: ChatThread; relayBotId: string | null; agent?: string; context?: ChatContext;
+  /** 앞의 답이 어떻게 끝났는지 몰라, 확인하기 전에는 보낼 수 없다. */
+  unsure: boolean;
 } & ChatTune) {
+  const threadId = thread?.id;
   const [text, setText] = useState(() => drafts.get(draftKey) ?? "");
-  const relayBot = useNativeBots((state) => (relayBotId ? state.items.find((item) => item.id === relayBotId) : undefined));
+  const ownBot = useNativeBots((state) => (relayBotId ? state.items.find((item) => item.id === relayBotId) : undefined));
+  // 다음 말을 받을 에이전트. 모델·강도·사용량·`/` 목록은 모두 그 에이전트를 기준으로 보인다.
+  const route = useRouteOf(thread, ownBot), target = route?.target;
+  const relayBot = useMemo(() => (ownBot && target && target.engine !== ownBot.engine ? { ...ownBot, engine: target.engine, model: null, effort: null } : ownBot), [ownBot, target?.engine]);
   const [draftTune, setDraftTune] = useState(() => draftTunes.get(draftKey) ?? PLAIN);
-  const tune: ChatTune = threadId ? { model, effort } : draftTune;
+  const tune: ChatTune = target ? { model: target.model, effort: target.effort } : threadId ? { model, effort } : draftTune;
   const stoppable = Boolean(relayBotId);
   const posting = useChat((state) => state.posting);
   const area = useRef<HTMLTextAreaElement>(null);
   const attachments = useComposer((state) => state.attached[draftKey] ?? NONE);
   const uploading = useComposer((state) => state.uploading[draftKey] ?? 0);
-  const ready = !posting && (!working || open) && !uploading && (text.trim().length > 0 || attachments.length > 0);
+  const routing = useRoute((state) => state.pending !== null);
+  const offline = useChat((state) => state.offline);
+  // 답하는 중에는 그 에이전트에게만 말을 더할 수 있다. 다른 에이전트를 골라 두었으면 끝날 때까지 기다린다.
+  const elsewhere = Boolean(route && working && (thread?.pendingTurn?.engine ?? route.active) !== route.target.engine);
+  const steering = open && !elsewhere;
+  const ready = !posting && !routing && !unsure && !offline && (!working || steering) && !uploading && (text.trim().length > 0 || attachments.length > 0);
+  const cleared = useComposer((state) => state.sent[draftKey]);
+  const seen = useRef(cleared);
+  useEffect(() => {
+    if (!cleared || cleared === seen.current) return;
+    seen.current = cleared;
+    setText((value) => (value === cleared.text ? "" : value));
+    setCaret(null);
+  }, [cleared]);
 
   // `/`·`@` 팝오버. 캐럿이 그 토막 안에 있는 동안만 뜨고, Esc로 닫으면 그 토막에서는 다시 뜨지 않는다.
   const [caret, setCaret] = useState<number | null>(null);
@@ -808,9 +915,14 @@ function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, 
   const trigger = typing && typingKey !== dismissed && (typing.kind === "file" || relayBot) ? typing : null;
   useEffect(() => { if (dismissed && typingKey !== dismissed) setDismissed(null); }, [typingKey, dismissed]);
   // 그 봇의 스킬 이름을 미리 읽어 두면 `/`를 치자마자 뜬다.
-  const relayId = relayBot?.id;
-  useEffect(() => { if (relayId) void useChatCommands.getState().load(relayId); }, [relayId]);
-  const known = useKnown(relayBotId);
+  const commandKey = relayBot ? commandsKey(relayBot) : null;
+  useEffect(() => { if (relayBot) void useChatCommands.getState().load(relayBot); }, [commandKey]);
+  const known = useKnown(relayBot);
+  // 쓰던 에이전트에는 있고 고른 에이전트에는 없는 명령. 그대로 보내면 글자로만 전해진다.
+  const before = useMemo(() => (ownBot && route?.switching ? { ...ownBot, engine: route.active } : undefined), [ownBot, route?.switching, route?.active]);
+  const knownBefore = useKnown(before);
+  const listed = useChatCommands((state) => Boolean(commandKey && state.lists[commandKey]?.at && !state.lists[commandKey]?.error));
+  const missing = useMemo(() => (before && listed ? [...new Set(chatCommandTokens(text).flatMap(({ value }) => { const name = chatCommandName(value, knownBefore); return name && !chatCommandName(value, known) ? [name] : []; }))] : []), [before, listed, text, knownBefore, known]);
   const tokens = useMemo(() => tokensOf(text, attachments, known), [text, attachments, known]);
 
   // 글 높이에 맞춰 입력 칸을 키운다(여덟 줄쯤까지).
@@ -886,15 +998,9 @@ function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, 
   async function submit(event?: { preventDefault(): void }) {
     event?.preventDefault();
     if (!ready) return;
-    const sent = text;
-    if (await useChat.getState().send(sent.trim(), attachments, draftTune)) {
-      drafts.delete(draftKey);
-      draftTunes.delete(draftKey);
-      useComposer.getState().clear(draftKey);
-      mentions.delete(draftKey);
-      setText("");
-      setCaret(null);
-    }
+    const sent = { text, attachments };
+    const posted = route && threadId && !working ? useRoute.getState().start(threadId, { text: text.trim(), attachments }) : useChat.getState().send(text.trim(), attachments, draftTune);
+    if (await posted) useComposer.getState().settle(draftKey, sent.text, sent.attachments);
     focusArea();
   }
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -913,6 +1019,8 @@ function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, 
 
   async function pickTune(next: ChatTune) {
     if (!threadId) { draftTunes.set(draftKey, next); setDraftTune(next); return; }
+    // 에이전트를 바꿀 수 있는 채팅에서는 고르기만 하고, 보낸 말이 받아들여질 때 채팅에 남는다.
+    if (target) { useRoute.getState().choose(threadId, { target: { ...target, ...next } }); return; }
     const chat = useChat.getState();
     if (next.model !== tune.model && !await chat.setModel(threadId, next.model)) return;
     if (next.effort !== tune.effort) await chat.setEffort(threadId, next.effort);
@@ -927,28 +1035,30 @@ function ChatComposer({ draftKey, botName, working, open, threadId, relayBotId, 
   return <form className="chat-composer" onSubmit={(event) => void submit(event)}>
     <div className="chat-composer-top">
       <AttachmentChips items={attachments} pending={uploading} onRemove={toggle} />
-      <UsageMeter agent={agent} model={tune.model ?? relayBot?.model ?? null} working={working} />
+      <UsageMeter agent={target ? NATIVE_BOT_ENGINE_LABELS[target.engine] : agent} model={tune.model ?? relayBot?.model ?? null} working={working} />
     </div>
-    <div className="chat-input">
+    {route && threadId && <RouteStrip threadId={threadId} route={route} waiting={elsewhere} missing={missing} onClose={focusArea} />}
+    <div className="chat-input" data-routed={route ? "" : undefined}>
       {trigger && <ChatComplete ref={complete} key={trigger.kind} trigger={trigger} bot={relayBot} listId={listId} typed={() => trigger.end === text.length} onActive={setActiveId}
         onPick={(pick) => void picked(pick)} onClose={() => setDismissed(typingKey)} />}
       <AttachMenu threadId={threadId} attachments={attachments} onToggle={toggle} onUpload={(files) => void useComposer.getState().upload(draftKey, files)} />
       <div className="chat-field">
         {tokens.length > 0 && !tall && <div className="chat-field-tint" aria-hidden="true"><TokenText text={text} tokens={tokens} /></div>}
-        <textarea ref={area} className="chat-textarea" rows={1} value={text} placeholder={open ? "하는 일에 말을 더할 수 있습니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${botName}에게 보낼 말`}
+        <textarea ref={area} className="chat-textarea" rows={1} value={text} placeholder={unsure ? "먼저 위의 결과를 확인해 주세요" : steering ? "하는 일에 말을 더할 수 있습니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${route?.switching && target ? NATIVE_BOT_ENGINE_LABELS[target.engine] : botName}에게 보낼 말`}
           aria-label="보낼 말" maxLength={100_000} onChange={(event) => { change(event.target.value); follow(event); }} onSelect={follow} onBlur={() => setCaret(null)} onKeyDown={onKeyDown} onPaste={onPaste}
           {...(trigger ? { "aria-autocomplete": "list" as const, "aria-controls": listId, "aria-expanded": true, ...(activeId ? { "aria-activedescendant": activeId } : {}) } : {})} />
       </div>
+      {route && threadId && <AgentSelect threadId={threadId} bot={ownBot} route={route} onClose={focusArea} />}
       {relayBot && <div className="chat-input-tools">
         <ModelSelect bot={relayBot} value={tune.model} onChange={pickModel} onClose={focusArea} />
         <EffortSelect bot={relayBot} model={tune.model} value={tune.effort} onChange={(next) => void pickTune({ ...tune, effort: next })} onClose={focusArea} />
-        {relayBot.engine !== "antigravity" && <ContextRing context={context} />}
+        {relayBot.engine !== "antigravity" && <ContextRing context={route && (route.switching || route.scope.mode !== "auto") ? undefined : context} />}
       </div>}
-      {open && ready && <button type="submit" className="chat-send" aria-label="말 더하기" title="하고 있는 일에 말을 더합니다 (Enter)" onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+      {working && steering && ready && <button type="submit" className="chat-send" aria-label="말 더하기" title="하고 있는 일에 말을 더합니다 (Enter)" onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
       {working && threadId
         ? <button type="button" className="chat-send" data-kind="stop" aria-label={stoppable ? "답 멈추기" : "기다리기 그만두기"}
           title={stoppable ? "답 멈추기 (지금까지 한 일은 남고, 다시 보내면 같은 대화에서 이어집니다)" : "기다리기 그만두기 (봇은 멈추지 않습니다)"} onClick={() => void useChat.getState().stop(threadId)}><Square aria-hidden="true" /></button>
-        : <button type="submit" className="chat-send" aria-label="보내기" title="보내기 (Enter)" disabled={!ready} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+        : <button type="submit" className="chat-send" aria-label="보내기" title="보내기 (Enter)" disabled={!ready} data-busy={routing || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
     </div>
     <p className="chat-hint">Enter로 보내고 Shift+Enter로 줄을 바꿉니다 · {relayBot && <><kbd>/</kbd>로 스킬과 명령을 부르고 </>}<kbd>@</kbd>로 파일을 가리킵니다</p>
   </form>;

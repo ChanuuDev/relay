@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm";
 import type { NoteFile, TaskLog } from "@relay/core";
 import { bigint, boolean, check, customType, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
+export * from "./chat-schema.js";
+
 const stamp = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 /** node-postgres는 Buffer, PGlite는 Uint8Array로 돌려준다. 둘 다 Uint8Array로 다룬다. */
 const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });

@@ -168,18 +168,49 @@ export async function clipboardText(page: Page) {
   return (await page.evaluate(() => navigator.clipboard.readText())).replaceAll("\r\n", "\n");
 }
 
-/** 각 테스트 앞뒤로 빈 저장소와 로컬 서버를 준비하고 정리한다. */
-export function useRelayServer() {
+/**
+ * 채팅과 저장소를 PostgreSQL에 두는 PC로 준비한다. 데이터 서비스는 메모리 PGlite를 쓰는 진짜 server/dist다(tests/support/hosted.ts와 같은 구성).
+ * useRelayServer에 넘기면 Relay를 띄우기 전에 불리고, 돌려준 함수는 테스트가 끝난 뒤에 불린다.
+ */
+export async function hostedStorage(): Promise<() => Promise<void>> {
+  const servicePort = await freePort();
+  const { revision } = JSON.parse(spawnSync(binary, ["version", "--json"], { encoding: "utf8", timeout: 10000, env: spawnEnv }).stdout) as { revision: string | null };
+  const service = spawn("node", [path.join(root, "tests", "support", "remote-server.mjs"), env.dir, String(servicePort), "local", (revision ?? "").slice(0, 12)], { cwd: root, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  let errors = "";
+  service.stderr!.on("data", chunk => { errors += String(chunk); });
+  await new Promise<void>((resolve, reject) => {
+    service.stdout!.on("data", chunk => { if (String(chunk).includes("ready")) resolve(); });
+    service.on("exit", () => reject(new Error(`데이터 서비스가 뜨지 않았습니다: ${errors}`)));
+  });
+  const { token, port, deviceId, backendId } = JSON.parse(readFileSync(path.join(env.dir, "fixture.json"), "utf8"));
+  mkdirSync(path.join(env.dir, "local"), { recursive: true });
+  writeFileSync(path.join(env.dir, "local", "service.json"), JSON.stringify({ schemaVersion: 1, port, token, deviceId, deviceName: "시험 PC", backendId, runtime: "existing" }));
+  writeFileSync(path.join(env.dir, "config.json"), JSON.stringify({ schemaVersion: 2, webPort: env.port, mode: "local", storage: { profileVersion: 1, general: "pc-postgres", chat: "pc-postgres", storeId: "store_test", epoch: 1, localRuntime: "existing" } }));
+  return async () => {
+    if (service.exitCode !== null) return;
+    const done = new Promise<void>(resolve => service.once("exit", () => resolve()));
+    service.stdin!.end();
+    await Promise.race([done, new Promise(resolve => setTimeout(resolve, 5000))]);
+    service.kill();
+  };
+}
+
+/** 각 테스트 앞뒤로 빈 저장소와 로컬 서버를 준비하고 정리한다. prepare는 저장소 폴더가 생긴 뒤, 서버를 띄우기 전에 불린다. */
+export function useRelayServer(prepare?: () => Promise<() => Promise<void>>) {
+  let close: (() => Promise<void>) | undefined;
   test.beforeEach(async ({ context }) => {
     await fakeClipboard(context);
     env.dir = mkdtempSync(path.join(tmpdir(), "relay-browser-"));
     env.port = await freePort();
     env.url = `http://127.0.0.1:${env.port}`;
+    close = await prepare?.();
     await launch();
   });
   test.afterEach(async () => {
     releaseClipboard();
     await stop();
+    await close?.();
+    close = undefined;
     const target = realpathSync(env.dir);
     if (path.dirname(target).toLowerCase() !== realpathSync(tmpdir()).toLowerCase() || !path.basename(target).startsWith("relay-browser-")) throw new Error("Unsafe cleanup");
     rmSync(target, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 });

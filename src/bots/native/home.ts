@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, nativeBotMemoryName, type NativeBot, type NativeBotMemoryFile } from "@relay/core";
+import { NATIVE_BOT_ENGINES, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, nativeBotMemoryName, type NativeBot, type NativeBotEngine, type NativeBotMemoryFile } from "@relay/core";
 import { RelayError } from "../../errors";
 import { NATIVE_BOT_ID } from "./store";
 
@@ -46,8 +47,8 @@ function limits(bot: Described): string[] {
 /** 기억을 적을 수 있는 봇인지. Codex와 Antigravity는 읽기 수준에서 아무 파일도 쓰지 못한다. */
 const remembers = (bot: Pick<NativeBot, "engine" | "level">) => bot.level !== "read" || bot.engine === "claude" || bot.engine === "grok";
 
-/** 지침. carry는 지침에 직접 실을 글(성격과 기억 색인)이고, 없으면 `@SOUL.md`로 끌어온다. */
-export function botInstructions(bot: Described, carry?: { soul: string; memory: string }): string {
+/** 지침. carry는 지침에 직접 실을 글(성격과 기억 색인)이고, 없으면 `@SOUL.md`로 끌어온다. memory가 null이면 이 채팅에서는 기억을 쓰지 않는다. */
+export function botInstructions(bot: Described, carry?: { soul: string; memory: string | null }): string {
   const name = plain(bot.name);
   const folders = bot.projectPaths.length ? bot.projectPaths.map((folder) => `  - \`${plain(folder)}\``).join("\n") : "  - 없음 (집 폴더만 씁니다)";
   return [
@@ -75,7 +76,7 @@ export function botInstructions(bot: Described, carry?: { soul: string; memory: 
       "- 정한 시각이나 주기로 일을 시키는 **예약**은 주인이 봇 설정의 「예약」에서 만듭니다. 부탁받으면 시킬 말과 때를 정리해 주고 그 자리를 알려 줍니다.",
       "- `relay bot`·`relay web`·`relay delete`는 쓸 수 없습니다. 자기 권한이나 설정을 스스로 바꾸지 않습니다.",
     ].join("\n"),
-    [
+    ...(carry?.memory === null ? ["## 기억\n\n- 주인이 이 채팅에서는 봇의 기억을 쓰지 않기로 했습니다. 기억 폴더를 찾거나 새로 적지 않습니다."] : [[
       "## 기억",
       "",
       ...(bot.engine === "claude"
@@ -85,8 +86,8 @@ export function botInstructions(bot: Described, carry?: { soul: string; memory: 
             "- 아래 「기억 색인」이 지금의 `memory/MEMORY.md`입니다. 이번 말과 관련 있는 줄이 있으면 그 파일을 열어 읽습니다."]
           : ["- 아래 「기억 색인」은 주인이 적어 둔 `memory/MEMORY.md`입니다. 이번 말과 관련 있는 줄이 있으면 그 파일을 열어 읽습니다. 이 권한 수준에서는 기억을 적을 수 없습니다."]),
       "- 비밀값(키·암호·토큰)은 기억에 적지 않습니다.",
-    ].join("\n"),
-    ...(carry ? [`## 성격과 규칙 (SOUL.md)\n\n${carry.soul.trim()}`, `## 기억 색인 (memory/MEMORY.md)\n\n${carry.memory.trim() || "아직 적은 기억이 없습니다."}`] : ["@SOUL.md"]),
+    ].join("\n")]),
+    ...(carry ? [`## 성격과 규칙 (SOUL.md)\n\n${carry.soul.trim()}`, ...(carry.memory === null ? [] : [`## 기억 색인 (memory/MEMORY.md)\n\n${carry.memory.trim() || "아직 적은 기억이 없습니다."}`])] : ["@SOUL.md"]),
   ].join("\n\n") + "\n";
 }
 
@@ -111,33 +112,116 @@ export function ensureHome(botsDirectory: string, bot: NativeBot): string {
   const soul = path.join(home, "SOUL.md");
   if (!existsSync(soul)) writeFileSync(soul, defaultSoul(bot.name), "utf8");
   if (bot.engine === "claude") refresh(path.join(home, "CLAUDE.md"), botInstructions(bot));
-  else {
-    const memory = read(path.join(home, "memory", "MEMORY.md"));
-    refresh(path.join(home, "AGENTS.md"), botInstructions(bot, { soul: read(soul), memory: memory.length > MEMORY_INDEX_LIMIT ? `${memory.slice(0, MEMORY_INDEX_LIMIT)}\n…` : memory }));
-    refresh(path.join(home, "CLAUDE.md"), `${MANAGED}\n\n이 봇의 지침은 AGENTS.md에 있습니다.\n`);
-  }
+  else writeGuides(home, bot, { soul: read(soul), memory: memoryIndex(home) });
   return home;
+}
+
+const memoryIndex = (home: string) => { const memory = read(path.join(home, "memory", "MEMORY.md")); return memory.length > MEMORY_INDEX_LIMIT ? `${memory.slice(0, MEMORY_INDEX_LIMIT)}\n…` : memory; };
+/** `@SOUL.md`로 끌어오는 법을 모르는 에이전트의 지침. CLAUDE.md는 집 폴더임을 알아보는 표시로만 둔다. */
+function writeGuides(home: string, bot: NativeBot, carry: { soul: string; memory: string | null }) {
+  refresh(path.join(home, "AGENTS.md"), botInstructions(bot, carry));
+  refresh(path.join(home, "CLAUDE.md"), `${MANAGED}\n\n이 봇의 지침은 AGENTS.md에 있습니다.\n`);
+}
+
+// ── 다른 에이전트로 부를 때와, 기억을 쓰지 않는 채팅의 작업 폴더 ──
+
+/** 봇의 집 폴더와 나란히 둔다: `<저장소>/bot-workspaces/<봇 ID>/<에이전트>/<범위>`. 일지는 여기에도 두지 않고 집 폴더의 `runs/`에 모은다. */
+const workspacesOf = (botsDirectory: string) => path.join(path.dirname(botsDirectory), "bot-workspaces");
+const WORKSPACE_SCOPE = /^(?:shared|chat-[a-f0-9]{16})$/;
+const SHARED = "shared";
+
+const hashOf = (file: string): string | null => { try { return createHash("sha256").update(readFileSync(file)).digest("hex"); } catch { return null; } };
+const memoryFiles = (directory: string): string[] => { try { return readdirSync(directory).filter((name) => name.toLowerCase().endsWith(".md")); } catch { return []; } };
+/** 작업 폴더가 마지막으로 원본과 맞춰진 때의 기억 파일 해시. 봇이 볼 수 있는 폴더 밖(나란한 파일)에 둔다. */
+const baseFile = (workspace: string) => `${workspace}.memory.json`;
+const readBase = (workspace: string): Record<string, string> => { try { return JSON.parse(readFileSync(baseFile(workspace), "utf8")) as Record<string, string>; } catch { return {}; } };
+
+/**
+ * 이 차례의 작업 폴더를 갖춘다. 봇의 원래 에이전트이고 기억을 쓰는 채팅이면 봇의 집 폴더 그대로다.
+ * 다른 에이전트로 부르면 지침 파일이 서로 덮어쓰지 않게 따로 두고 기억을 옮겨 온다(끝나면 `returnMemory`가 바뀐 것을 되돌려 놓는다).
+ * 기억을 쓰지 않는 채팅은 그 세션만의 폴더에서 돈다(scope가 세션마다 다르다).
+ */
+export function ensureWorkspace(botsDirectory: string, bot: NativeBot, original: NativeBotEngine, options: { memory: boolean; scope: string }): string {
+  if (bot.engine === original && options.memory) return ensureHome(botsDirectory, bot);
+  if (!NATIVE_BOT_ID.test(bot.id)) throw new RelayError("INVALID_ARGUMENT", "봇 ID 형식이 아닙니다.");
+  const home = botHome(botsDirectory, bot.id);
+  mkdirSync(path.join(home, "memory"), { recursive: true });
+  if (!existsSync(path.join(home, "SOUL.md"))) writeFileSync(path.join(home, "SOUL.md"), defaultSoul(bot.name), "utf8");
+  const scope = options.memory ? SHARED : `chat-${createHash("sha256").update(options.scope).digest("hex").slice(0, 16)}`;
+  const workspace = path.join(workspacesOf(botsDirectory), bot.id, bot.engine, scope);
+  mkdirSync(path.join(workspace, "memory"), { recursive: true });
+  const soul = read(path.join(home, "SOUL.md"));
+  refresh(path.join(workspace, "SOUL.md"), soul);
+  if (options.memory) borrowMemory(path.join(home, "memory"), workspace);
+  if (bot.engine === "claude") refresh(path.join(workspace, "CLAUDE.md"), botInstructions(bot, options.memory ? undefined : { soul, memory: null }));
+  else writeGuides(workspace, bot, { soul, memory: options.memory ? memoryIndex(home) : null });
+  return workspace;
+}
+
+/** 봇의 기억을 작업 폴더로 옮겨 온다. 원본에서 지워진 것은 여기서도 지운다. */
+function borrowMemory(source: string, workspace: string) {
+  const target = path.join(workspace, "memory"), names = new Set(memoryFiles(source)), base: Record<string, string> = {};
+  for (const name of memoryFiles(target)) if (!names.has(name)) rmSync(path.join(target, name), { force: true });
+  for (const name of names) {
+    const hash = hashOf(path.join(source, name));
+    if (!hash) continue;
+    if (hashOf(path.join(target, name)) !== hash) writeFileSync(path.join(target, name), readFileSync(path.join(source, name)));
+    base[name] = hash;
+  }
+  writeFileSync(baseFile(workspace), JSON.stringify(base), "utf8");
+}
+
+/** 차례가 끝났다. 작업 폴더에서 새로 적거나 고친 기억을 봇의 집에 되돌려 놓는다. 그 사이 원본이 바뀐 파일은 덮어쓰지 않는다. */
+export function returnMemory(botsDirectory: string, botId: string, workspace: string): void {
+  if (path.basename(workspace) !== SHARED || !workspace.startsWith(workspacesOf(botsDirectory) + path.sep)) return;
+  const source = path.join(workspace, "memory"), target = path.join(botHome(botsDirectory, botId), "memory"), base = readBase(workspace);
+  for (const name of memoryFiles(source)) {
+    const mine = hashOf(path.join(source, name)), theirs = hashOf(path.join(target, name));
+    if (!mine || mine === base[name] || mine === theirs || theirs !== (base[name] ?? null)) continue;
+    try { mkdirSync(target, { recursive: true }); writeFileSync(path.join(target, name), readFileSync(path.join(source, name))); base[name] = mine; } catch { /* 다음 차례에 원본을 다시 옮겨 온다 */ }
+  }
+  try { writeFileSync(baseFile(workspace), JSON.stringify(base), "utf8"); } catch { /* 위와 같다 */ }
+}
+
+/** 오래 쓰지 않은, 채팅 하나만 쓰던 작업 폴더를 지운다. keep에는 아직 이어 갈 수 있는 세션의 폴더를 준다. */
+export function cleanWorkspaces(botsDirectory: string, keepMs: number, keep: ReadonlySet<string>, now = Date.now()): void {
+  const list = (directory: string) => { try { return readdirSync(directory); } catch { return []; } };
+  const root = workspacesOf(botsDirectory);
+  for (const bot of list(root)) for (const engine of list(path.join(root, bot))) for (const scope of list(path.join(root, bot, engine))) {
+    const workspace = path.join(root, bot, engine, scope);
+    if (!NATIVE_BOT_ID.test(bot) || !WORKSPACE_SCOPE.test(scope) || scope === SHARED || keep.has(workspace)) continue;
+    try { if (now - statSync(path.join(workspace, "SOUL.md")).mtimeMs > keepMs) rmSync(workspace, { recursive: true, force: true }); } catch { /* 다음에 지운다 */ }
+  }
+}
+
+function removeWorkspaces(botsDirectory: string, botId: string) {
+  try { rmSync(path.join(workspacesOf(botsDirectory), botId), { recursive: true, force: true }); } catch { /* 잠긴 파일은 남는다. 해롭지 않다 */ }
 }
 
 /** 봇을 지울 때 집 폴더(지침·기억·일지)를 함께 지운다. */
 export function removeHome(botsDirectory: string, botId: string): void {
   if (!NATIVE_BOT_ID.test(botId)) return;
+  removeWorkspaces(botsDirectory, botId);
   try { rmSync(botHome(botsDirectory, botId), { recursive: true, force: true }); } catch { /* 잠긴 파일은 남는다. 해롭지 않다 */ }
 }
 
 /** 봇을 지우되 성격과 기억은 남길 때: 일지 폴더(`runs/`)만 지운다. */
 export function removeRuns(botsDirectory: string, botId: string): void {
   if (!NATIVE_BOT_ID.test(botId)) return;
+  removeWorkspaces(botsDirectory, botId);
   try { rmSync(path.join(botHome(botsDirectory, botId), "runs"), { recursive: true, force: true }); } catch { /* 잠긴 파일은 남는다. 해롭지 않다 */ }
 }
 
 /**
  * 이 폴더가 봇의 집 폴더인지(훅이 봇의 실행을 알아볼 때 쓴다).
- * 저장소 자리를 몰라도 가릴 수 있게 폴더의 꼴(`…/bots/<봇 ID>`)과 Relay가 쓴 지침 파일로 본다.
+ * 저장소 자리를 몰라도 가릴 수 있게 폴더의 꼴(`…/bots/<봇 ID>`, `…/bot-workspaces/<봇 ID>/<에이전트>/<범위>`)과 Relay가 쓴 지침 파일로 본다.
  */
 export function isBotHome(target: string): boolean {
   const resolved = path.resolve(target);
-  if (!NATIVE_BOT_ID.test(path.basename(resolved)) || path.basename(path.dirname(resolved)) !== "bots") return false;
+  const [name = "", parent = "", above = "", root = ""] = resolved.split(path.sep).reverse();
+  const home = NATIVE_BOT_ID.test(name) && parent === "bots";
+  const workspace = WORKSPACE_SCOPE.test(name) && (NATIVE_BOT_ENGINES as readonly string[]).includes(parent) && NATIVE_BOT_ID.test(above) && root === "bot-workspaces";
+  if (!home && !workspace) return false;
   try { return readFileSync(path.join(resolved, "CLAUDE.md"), "utf8").includes(MANAGED); } catch { return false; }
 }
 

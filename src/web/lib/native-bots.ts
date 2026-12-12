@@ -54,6 +54,8 @@ interface NativeBotsState {
   usage: Partial<Record<NativeBotEngine, AgentUsage>>;
 
   refresh(): Promise<void>;
+  /** 다른 PC의 봇을 보게 됐다. 앞 PC의 봇·모델·사용량을 걷어 낸다. */
+  forget(): void;
   loadModels(engine: NativeBotEngine): Promise<void>;
   loadUsage(engine: NativeBotEngine): Promise<void>;
   create(input: Partial<NativeBotInput> & { name: string }): Promise<NativeBotView>;
@@ -91,6 +93,8 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
         if (error instanceof ApiError && error.status === 404) set({ available: false, items: [] });
       }
     },
+
+    forget() { set({ available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, usage: {} }); },
 
     async loadModels(engine) {
       let listed: NativeBotModels | undefined;

@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { chmodSync } from "node:fs";
 import { ensureDataDirectory, type Config } from "../config";
 import { RelayError, storageError } from "../errors";
+import { assertNotFrozen, readFreeze } from "../storage/freeze";
 import schema from "./migrations/020_init.sql" with { type: "text" };
 import noteIndex from "./migrations/011_note_index.sql" with { type: "text" };
 import blueprintsSchema from "./migrations/012_blueprints.sql" with { type: "text" };
@@ -324,10 +325,20 @@ function initializeOrMigrate(db: Database) {
   checkVersion(db);
 }
 
+/** 자료를 PostgreSQL에 두는 설정에서는 열지 않는다. 빈 relay.db를 새로 만들거나, 이관하고 남겨 둔 원본에 몰래 쓰는 일을 막는다. */
 export function openDatabase(config: Config, readonly = false): Database {
+  if (config.storage) throw new RelayError("STORAGE_ERROR", "이 설정은 자료를 PostgreSQL에 둡니다. SQLite 저장소를 쓰는 명령은 실행할 수 없습니다.", 5, 503);
+  if (!readonly) assertNotFrozen(config.dataDirectory);
   ensureDataDirectory(config);
   let db: Database | undefined;
   try {
+    // 옮기는 동안에는 읽기 위한 초기화도 하지 않는다.
+    if (readonly && readFreeze(config.dataDirectory)) {
+      db = new Database(config.databasePath, { readonly: true, strict: true });
+      db.exec("PRAGMA busy_timeout = 3000; PRAGMA query_only = ON;");
+      checkVersion(db);
+      return db;
+    }
     db = new Database(config.databasePath, { create: true, strict: true });
     db.exec("PRAGMA busy_timeout = 3000; PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;");
     // Initialization and v1 migration are the only writes performed by a read-only

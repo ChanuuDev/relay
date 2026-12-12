@@ -1,10 +1,14 @@
 import type { BotSchedule } from "@relay/core";
 import type { NativeBotAdapter } from "../native.adapter";
-import type { NativeBotStore } from "./store";
+import type { BotStorage } from "./store";
+
+type Started = { threadId: string } | { error: string };
 
 export type BotSchedulerOptions = {
-  store: NativeBotStore;
+  store: BotStorage;
   adapter: Pick<NativeBotAdapter, "runSchedule" | "scheduleRunning">;
+  /** 다음 시각이나 결과가 바뀔 때마다 불린다. */
+  changed?: () => void;
   now?: () => number;
   tickMs?: number;
 };
@@ -39,17 +43,21 @@ export class BotScheduler {
     for (const schedule of due) {
       try {
         if (this.options.adapter.scheduleRunning(schedule) || !this.options.store.claimSchedule(schedule, this.now())) continue;
-        this.run(schedule);
+        void Promise.resolve(this.run(schedule)).catch(() => { /* 아래와 같다 */ });
       } catch { /* 예약 하나의 오류로 다른 예약이 멈추지 않는다 */ }
     }
   }
 
   /** 예약을 지금 시작하고 결과를 예약에 적는다. 시작하지 못했으면 error가 있다. */
-  run(schedule: BotSchedule): { threadId: string } | { error: string } {
+  run(schedule: BotSchedule): Started | Promise<Started> {
+    const note = (result: Started) => {
+      this.options.store.noteSchedule(schedule.id, "error" in result
+        ? { lastAt: this.now(), lastError: result.error }
+        : { threadId: result.threadId, lastAt: this.now(), lastError: null });
+      this.options.changed?.();
+      return result;
+    };
     const result = this.options.adapter.runSchedule(schedule);
-    this.options.store.noteSchedule(schedule.id, "error" in result
-      ? { lastAt: this.now(), lastError: result.error }
-      : { threadId: result.threadId, lastAt: this.now(), lastError: null });
-    return result;
+    return result instanceof Promise ? result.then(note) : note(result);
   }
 }

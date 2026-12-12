@@ -8,7 +8,7 @@ import { permissionLine, userLine } from "./claude.engine";
 import { BOT_ENGINES, type BotEngine } from "./engines";
 import { activityOf, botEnvironment, createEngineState, isRateLimited, replyOf, saysRateLimited, type EngineAsk, type EngineState } from "./progress";
 import { beatAge, closedControl, ERR_FILE, EXIT_FILE, killTree, OUT_FILE, readExit, readPids, RUN_FILE, tailText, type RunAttempt, type RunExit, type RunSpec } from "./shim";
-import { BOT_RUN_ID, NATIVE_BOT_ID, type BotRun, type BotRunKind, type BotRunPatch, type NativeBotStore } from "./store";
+import { BOT_RUN_ID, NATIVE_BOT_ID, type BotRun, type BotRunKind, type BotRunPatch, type BotStorage } from "./store";
 
 /**
  * 실행기: 봇의 차례를 줄 세우고, 지킴이를 띄우고, 일지(`out.jsonl`)를 이어 읽어 진행 과정과 결과를 DB에 적는다.
@@ -35,6 +35,8 @@ export type RunPlan = {
 export type RunFiles = { dir: string; textPath: (attempt: number) => string; settingsPath: (attempt: number) => string; mcpPath: string };
 
 export type EnqueueInput = {
+  /** 저장소가 정해 준 실행 ID. 주면 이 차례는 bot의 사본으로 돌고, 도는 사이 봇 설정이 바뀌어도 달라지지 않는다. */
+  id?: string;
   bot: NativeBot;
   kind?: BotRunKind;
   threadId?: string | null;
@@ -46,8 +48,13 @@ export type EnqueueInput = {
   plan: (files: RunFiles) => RunPlan;
 };
 
+/** 띄우기 직전의 허가. wait면 자리를 맡아 둔 채 다음에 다시 묻고, 글이면 그 까닭으로 시작하지 않는다. */
+export type LaunchVerdict = "go" | "wait" | { refuse: string };
+
 export type BotRunnerOptions = {
-  store: NativeBotStore;
+  store: BotStorage;
+  /** 줄 선 차례를 띄우기 직전에 묻는다. 채팅을 PostgreSQL에 두는 PC는 여기서 저장소의 시작 허가를 받는다. 없으면 바로 띄운다. */
+  approve?: (run: BotRun) => LaunchVerdict;
   /** 봇들의 집 폴더가 모인 곳(`<저장소>/bots`). */
   botsDirectory: string;
   /** 봇이 부르는 `relay`가 같은 저장소를 보게 한다. */
@@ -92,6 +99,8 @@ type Live = {
   finishedSince: number | null;
   /** 세션 기록에서 컨텍스트 사용량을 마지막으로 읽은 때. */
   contextAt: number;
+  /** 에이전트가 말을 받아들였음을 이미 적었다. */
+  accepted: boolean;
 };
 
 /** 그 봇이 고칠 수 있는 프로젝트 폴더. 읽기 수준의 봇은 아무것도 고치지 않는다. */
@@ -134,6 +143,7 @@ function resetText(at: number | undefined): string {
 export class BotRunner {
   private readonly live = new Map<string, Live>();
   private readonly listeners = new Set<(run: BotRun) => void>();
+  private readonly watchers = new Set<(run: BotRun) => void>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
   private lastCleanup = 0;
@@ -157,6 +167,17 @@ export class BotRunner {
     return () => { this.listeners.delete(listener); };
   }
 
+  /** 도는 차례의 진행을 적을 때마다 불린다(에이전트가 말을 받아들인 때는 바로). */
+  onProgress(listener: (run: BotRun) => void): () => void {
+    this.watchers.add(listener);
+    return () => { this.watchers.delete(listener); };
+  }
+
+  /** 이 차례에 적용할 봇 설정: 차례마다 고정한 사본이 있으면 그것, 없으면 봇의 지금 설정이다. */
+  settings(run: BotRun): NativeBot | null {
+    return run.bot ?? this.store.bot(run.botId);
+  }
+
   /** 남아 있던 실행에 다시 붙고, 줄 선 실행을 잇고, 오래된 일지를 지운다. */
   start(): void {
     this.closed = false;
@@ -177,7 +198,7 @@ export class BotRunner {
   enqueue(input: EnqueueInput): BotRun {
     const limitMs = input.limitMs ?? this.options.turnMs ?? DEFAULT_TURN_MS;
     const created = this.store.createRun({
-      botId: input.bot.id, kind: input.kind, threadId: input.threadId, deliveryId: input.deliveryId, sessionId: input.sessionId, resume: input.resume, limitMs,
+      ...(input.id ? { id: input.id, bot: input.bot } : {}), botId: input.bot.id, kind: input.kind, threadId: input.threadId, deliveryId: input.deliveryId, sessionId: input.sessionId, resume: input.resume, limitMs,
     });
     const dir = this.dir(created);
     try {
@@ -285,7 +306,8 @@ export class BotRunner {
    */
   private sealed(run: BotRun): boolean {
     let seal: string;
-    try { seal = readFileSync(sealFile(this.options.botsDirectory, run.id), "utf8"); } catch { return true; }
+    // 사본으로 도는 차례는 늘 지문을 남긴다. 없으면 지워진 것이다.
+    try { seal = readFileSync(sealFile(this.options.botsDirectory, run.id), "utf8"); } catch { return !run.bot; }
     return seal === this.sealOf(this.dir(run));
   }
 
@@ -310,6 +332,20 @@ export class BotRunner {
   /** 지금 바로 한 번 읽고 줄을 민다(화면이 물을 때 최신 값을 주려고). */
   poke(): void {
     if (!this.closed) this.tick(false);
+  }
+
+  /** 시작 허가가 났다. 쉬는 간격을 기다리지 않고 줄을 민다. */
+  wake(): void {
+    if (!this.closed) this.pump();
+  }
+
+  /** 끊긴 것으로 마친 차례의 일지를 다시 읽는다. 지킴이가 살아 있으면 이어 받고, 그 사이 끝났으면 그 결과로 다시 마친다. */
+  recheck(runId: string): boolean {
+    const run = this.store.run(runId);
+    if (run?.state !== "interrupted" || !existsSync(this.dir(run))) return false;
+    this.store.updateRun(runId, { state: "running", endedAt: null, error: null });
+    this.wake();
+    return true;
   }
 
   private notify(run: BotRun) {
@@ -348,7 +384,7 @@ export class BotRunner {
   private attach(run: BotRun, spawnedAt: number | null = null): Live {
     const entry: Live = {
       run, dir: this.dir(run), bot: this.botEngine(run), engine: this.engineFor(run), offset: 0, carry: Buffer.alloc(0), dirty: false, savedAt: 0,
-      spawnedAt, staleSince: null, finishedSince: null, contextAt: 0,
+      spawnedAt, staleSince: null, finishedSince: null, contextAt: 0, accepted: run.accepted === true,
     };
     // 서버가 다시 떠서 일지를 처음부터 읽을 때, 이미 답한 물음을 다시 묻지 않는다.
     try {
@@ -362,12 +398,11 @@ export class BotRunner {
   }
 
   private botEngine(run: BotRun): BotEngine {
-    return BOT_ENGINES[this.store.bot(run.botId)?.engine ?? "claude"];
+    return BOT_ENGINES[this.settings(run)?.engine ?? "claude"];
   }
 
   private engineFor(run: BotRun): EngineState {
-    const bot = this.store.bot(run.botId);
-    return createEngineState({ suggestRules: bot?.level === "work" });
+    return createEngineState({ suggestRules: this.settings(run)?.level === "work" });
   }
 
   /**
@@ -377,8 +412,8 @@ export class BotRunner {
    */
   private blocker(run: BotRun, running: readonly BotRun[]): string | null {
     if (running.some((item) => item.botId === run.botId)) return "이 봇이 앞의 일을 끝내면 시작합니다.";
-    const folders = writableFolders(this.store.bot(run.botId));
-    const rival = folders.length ? running.map((item) => this.store.bot(item.botId)).find((bot) => writableFolders(bot).some((theirs) => folders.some((mine) => overlaps(mine, theirs)))) : undefined;
+    const folders = writableFolders(this.settings(run));
+    const rival = folders.length ? running.map((item) => this.settings(item)).find((bot) => writableFolders(bot).some((theirs) => folders.some((mine) => overlaps(mine, theirs)))) : undefined;
     if (rival) return `같은 폴더를 고치는 「${rival.name}」의 일이 끝나기를 기다립니다.`;
     if (running.length >= this.maxRuns) return `한 번에 도는 봇 수(${this.maxRuns})가 차서 기다립니다.`;
     return null;
@@ -397,7 +432,10 @@ export class BotRunner {
     for (const run of live) {
       if (running.length >= this.maxRuns) break;
       if (run.state !== "queued" || this.blocker(run, running)) continue;
-      if (this.launch(run)) running.push(run);
+      const verdict = this.options.approve?.(run) ?? "go";
+      if (typeof verdict === "object") { this.refuse(run, verdict.refuse); continue; }
+      // 허가를 기다리는 차례도 자리를 차지한다. 허가가 났는데 자리가 없는 일이 없게 한다.
+      if (verdict === "wait" || this.launch(run)) running.push(run);
     }
   }
 
@@ -471,6 +509,7 @@ export class BotRunner {
       // 세션 ID를 CLI가 정했거나 새 세션으로 다시 돌았으면 이 채팅이 이어 갈 세션이 바뀐다.
       ...(progress.sessionId && (progress.restarted || entry.bot.ownsSession) ? { sessionId: progress.sessionId } : {}),
       ...(progress.restarted ? { resume: false } : {}),
+      accepted: progress.accepted,
     };
   }
 
@@ -493,10 +532,13 @@ export class BotRunner {
   private save(entry: Live, force = false) {
     if (!entry.dirty) return;
     const at = this.now();
-    if (!force && at - entry.savedAt < this.saveMs) return;
+    const accepted = entry.engine.progress.accepted;
+    if (!force && accepted === entry.accepted && at - entry.savedAt < this.saveMs) return;
     entry.dirty = false;
     entry.savedAt = at;
-    try { this.noteContext(entry); this.store.updateRun(entry.run.id, { ...this.patchOf(entry), activity: activityOf(entry.engine.progress) }); } catch { entry.dirty = true; /* 다음에 다시 적는다 */ }
+    let saved: BotRun | null = null;
+    try { this.noteContext(entry); saved = this.store.updateRun(entry.run.id, { ...this.patchOf(entry), activity: activityOf(entry.engine.progress) }); entry.accepted = accepted; } catch { entry.dirty = true; /* 다음에 다시 적는다 */ }
+    if (saved) for (const watcher of this.watchers) { try { watcher(saved); } catch { /* 듣는 쪽의 오류로 실행기가 멈추지 않는다 */ } }
   }
 
   private kill(entry: Live) {

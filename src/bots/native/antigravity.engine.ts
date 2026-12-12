@@ -111,6 +111,7 @@ export function reduceAntigravity(state: EngineState, line: string): void {
       // 글은 조각으로 온다. 다 모였을 때 한 번에 적는다.
       const said = (state.drafts.get(id) ?? "") + (typeof step.text_delta === "string" ? step.text_delta : "");
       state.drafts.set(id, said);
+      if (said.trim()) progress.accepted = true;
       if (!ended) return;
       state.drafts.delete(id);
       if (said.trim()) { pushNote(state, said.trim()); progress.reply = said.trim(); }
@@ -133,7 +134,7 @@ export function reduceAntigravity(state: EngineState, line: string): void {
     if (isRecord(action)) denyAction(state, action);
   }
   const reply = textOf(result.response)?.trim() ?? "";
-  if (result.status === "SUCCESS" && reply) { progress.reply = reply; return; }
+  if (result.status === "SUCCESS" && reply) { progress.reply = reply; progress.accepted = true; return; }
   const error = textOf(result.error);
   progress.failed = true;
   progress.reply = "";

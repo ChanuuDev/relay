@@ -21,6 +21,8 @@ export interface ServerConfig {
   /** 서버가 검색 질의를 직접 임베딩할 임베딩 서버(RELAY_EMBED_URL·RELAY_EMBED_MODEL·RELAY_EMBED_DIMENSIONS, 선택: RELAY_EMBED_PROMPT·RELAY_EMBED_STYLE·RELAY_EMBED_NAME·RELAY_EMBED_API_KEY).
    *  없어도 된다: 임베딩 서버가 있는 PC의 relay가 질의 벡터를 실어 보내고, 벡터가 없는 요청에는 낱말 검색으로 답한다. 사설망·터널로 임베딩 서버에 닿을 때만 둔다. */
   embedding?: EmbeddingConfig | null;
+  /** 이 PC만 쓰는 데이터 서비스(local-main.ts). 서버 파일과 PC 중계 경로를 열지 않는다. */
+  local?: boolean;
 }
 
 /** RELAY_CORS_ORIGINS(쉼표로 구분). 출처 형식만 받고, http는 이 컴퓨터만 허용한다. */

@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { DesktopConfig, Mode, RelayConfig, RemoteConfig } from "../shared/types";
+import type { DesktopConfig, Mode, RelayConfig, RemoteConfig, StorageProfile } from "../shared/types";
 import { cleanDock } from "./dock-look";
 
 /** relay.exe와 같은 규칙: RELAY_DATA_DIR → ~/.relay. 그 안의 config.json을 둘이 함께 읽는다. */
@@ -24,7 +24,8 @@ export function readConfig(): RelayConfig {
   const mode: Mode | undefined = raw.mode === "local" || raw.mode === "remote" ? raw.mode : undefined;
   const remote = readRemote(raw.remote);
   const desktop = readDesktop(raw.desktop);
-  return { schemaVersion: 2, webPort: port, retentionDays: retention, ...(mode ? { mode } : {}), ...(remote ? { remote } : {}), desktop };
+  return { schemaVersion: 2, webPort: port, retentionDays: retention, ...(mode ? { mode } : {}), ...(remote ? { remote } : {}),
+    ...(raw.storage && typeof raw.storage === "object" && !Array.isArray(raw.storage) ? { storage: raw.storage as StorageProfile } : {}), desktop };
 }
 
 function readRemote(value: unknown): RemoteConfig | undefined {
@@ -42,8 +43,9 @@ function readDesktop(value: unknown): DesktopConfig {
     ...(d.shell === "dock" ? { shell: d.shell } : {}), ...(d.dock && typeof d.dock === "object" ? { dock: cleanDock(d.dock) } : {}) };
 }
 
-/** 앱이 다루지 않지만 relay.exe가 아는 키. 앱이 설정을 다시 쓸 때 그대로 남긴다(봇 설정, 공휴일 인증키, 파일·채팅을 나눌지). */
-const KEPT_KEYS = ["bots", "holidayApiKey"] as const;
+/** 앱이 다루지 않지만 relay.exe가 아는 키. 앱이 설정을 다시 쓸 때 그대로 남긴다(봇 설정, 공휴일 인증키, 저장 위치, 파일·채팅을 나눌지).
+ *  storage를 잃으면 relay.exe가 옮기기 전의 저장소를 찾게 되므로 파일에 있던 값을 그대로 둔다. */
+const KEPT_KEYS = ["bots", "holidayApiKey", "storage"] as const;
 const KEPT_REMOTE_KEYS = ["shareFiles", "shareChat"] as const;
 
 /**
@@ -82,6 +84,11 @@ function replaceFile(from: string, to: string) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
     }
   }
+}
+
+/** 저장 위치를 정한 설정은 모드만 따로 바꿀 수 없다. 기록이 다른 저장소에 남아 있어, 옮기는 절차를 거쳐야 한다. */
+export function assertModeChange(config: RelayConfig, mode: Mode) {
+  if (config.storage && (config.mode ?? "local") !== mode) throw new Error("기록을 PostgreSQL에 저장하고 있어 여기서 바로 바꿀 수 없습니다. 터미널에서 relay storage plan으로 옮길 내용을 먼저 확인하세요.");
 }
 
 /** 화면이 입력한 주소를 저장 모양으로: 스킴이 없으면 https, 끝 / 제거, http는 루프백에만 허용. */

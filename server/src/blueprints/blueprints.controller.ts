@@ -1,11 +1,13 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } from "@nestjs/common";
+import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
 import {
   blueprintId, parseBlueprintBatch, parseBlueprintGraph, parseBotProfileInput, parseBotTargetsReport,
   parseDeliveryClaim, parseDeliveryReply, parseDeliveryReport, parseDeliveryRequest, parseInboxInput, parseInboxReadInput, RelayError,
   type DeliveryState,
 } from "@relay/core";
+import { CONFIG } from "../app.tokens.js";
 import { Auth, SkipIdempotency, type AuthContext } from "../common/decorators.js";
+import type { ServerConfig } from "../config.js";
 import { BlueprintsService } from "./blueprints.service.js";
 
 const noQuery = (query: Record<string, unknown>, what: string) => {
@@ -85,7 +87,7 @@ export class BlueprintsController {
 
 @Controller("api/v1/bots")
 export class BotsController {
-  constructor(private readonly blueprints: BlueprintsService) {}
+  constructor(private readonly blueprints: BlueprintsService, @Inject(CONFIG) private readonly config: ServerConfig) {}
 
   @Get()
   list(@Auth() auth: AuthContext) {
@@ -113,6 +115,13 @@ export class BotsController {
   @Get("profiles")
   async listProfiles(@Auth() auth: AuthContext) {
     return { schemaVersion: 1 as const, items: await this.blueprints.listProfiles(auth.userId) };
+  }
+
+  /** 이 PC의 데이터 서비스에만 있는 경로. 같은 PC의 Relay가 Webhook 봇과 채팅할 때 쓴다. 중앙 서버는 주소와 인증 값을 어디에도 내보내지 않는다. */
+  @Get("profiles/:id/secret")
+  async profileSecret(@Auth() auth: AuthContext, @Param("id") id: string) {
+    if (!this.config.local) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+    return this.blueprints.profileSecret(auth.userId, blueprintId(id, "id"));
   }
 
   @Post("profiles")

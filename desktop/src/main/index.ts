@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, No
 import os from "node:os";
 import path from "node:path";
 import type { ConnectionReport, DesktopConfig, DockPin, DockSettings, MigrateResult, Mode, RelayConfig, RelayStatus, RemoteConfig } from "../shared/types";
-import { dataDirectory, defaultDeviceName, normalizeUrl, readConfig, writeConfig } from "./config";
+import { assertModeChange, dataDirectory, defaultDeviceName, normalizeUrl, readConfig, writeConfig } from "./config";
 import { DockWindow, type DockTarget } from "./dock";
 import { dockApps } from "./dock-layout";
 import { dockSettingsOf } from "./dock-look";
@@ -640,6 +640,7 @@ function registerIpc() {
       if (!input.remote?.url || !input.remote.token) throw new Error("원격 서버 주소와 토큰이 필요합니다.");
       input.remote.url = normalizeUrl(input.remote.url);
     }
+    assertModeChange(config, input.mode);
     config = writeConfig({ ...config, mode: input.mode, remote: input.mode === "remote" ? input.remote : undefined });
     log("info", `모드 저장: ${config.mode}`);
     refreshTrayMenu();

@@ -71,6 +71,27 @@
       "when": 1796860800000,
       "tag": "0009_task_plan",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796947200000,
+      "tag": "0010_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797033600000,
+      "tag": "0011_runtime",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797120000000,
+      "tag": "0012_transfer",
+      "breakpoints": true
     }
   ]
 }

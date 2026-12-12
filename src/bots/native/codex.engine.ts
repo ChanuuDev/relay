@@ -104,6 +104,7 @@ export function reduceCodex(state: EngineState, line: string): void {
     case "turn.completed":
       progress.finished = true;
       progress.failed = false;
+      progress.accepted = true;
       progress.usage = isRecord(event.usage) ? event.usage : null;
       return;
     case "turn.failed": {

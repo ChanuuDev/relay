@@ -36,15 +36,22 @@ export type BotRun = {
   rate: NativeBotRate | null;
   /** 첫 줄(init)이 알려 준 로그인 종류. none이 아니면 API 요금으로 나간다. */
   apiKeySource: string | null;
+  /** 이 차례에만 쓰는 봇 설정의 사본(에이전트·권한 포함). 없으면 봇의 지금 설정을 따른다(SQLite 저장소의 실행). */
+  bot?: NativeBot;
+  /** 에이전트가 이번 말을 처리하기 시작했다. SQLite 저장소는 적지 않는다. */
+  accepted?: boolean;
 };
 
 export type NewBotRun = {
+  /** 저장소가 정해 준 실행 ID. 없으면 새로 만든다. */
+  id?: string;
+  bot?: NativeBot;
   botId: string; kind?: BotRunKind; threadId?: string | null; deliveryId?: string | null;
   sessionId: string; resume: boolean; limitMs: number;
 };
 
 export type BotRunPatch = Partial<Pick<BotRun,
-  "state" | "pid" | "startedAt" | "endedAt" | "reply" | "activity" | "error" | "turns" | "costUsd" | "usage" | "model" | "cliVersion" | "rate" | "apiKeySource" | "sessionId" | "resume"
+  "state" | "pid" | "startedAt" | "endedAt" | "reply" | "activity" | "error" | "turns" | "costUsd" | "usage" | "model" | "cliVersion" | "rate" | "apiKeySource" | "sessionId" | "resume" | "accepted"
 >>;
 
 type BotRow = {
@@ -101,6 +108,28 @@ export const NATIVE_BOT_ID = /^bot_[a-f0-9]{12}$/;
 export const BOT_RUN_ID = /^run_[a-f0-9]{32}$/;
 
 const LIVE: readonly BotRunState[] = ["queued", "running"];
+export const isLiveRun = (run: Pick<BotRun, "state"> | null): boolean => Boolean(run && LIVE.includes(run.state));
+export const newBotId = () => `bot_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+export const newBotRunId = () => `run_${randomUUID().replaceAll("-", "")}`;
+export const newBotScheduleId = () => `sch_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+
+/** 예약이 다음에 돌 시각. 이미 지난 시각이면 거절한다. */
+export function scheduleTime(rule: BotScheduleRule, enabled: boolean, at: number): number | null {
+  if (!enabled) return null;
+  const next = nextBotScheduleTime(rule, at);
+  if (next === null) throw new RelayError("INVALID_ARGUMENT", "이미 지난 시각입니다. 앞으로의 시각을 정해 주세요.");
+  return next;
+}
+
+/** 고친 예약. 언제 돌지나 켜고 끄는 것이 바뀌면 다음 시각을 새로 센다. */
+export function changedSchedule(current: BotSchedule, patch: Partial<BotScheduleInput>, at: number): BotSchedule {
+  const next = { ...current, ...patch };
+  const moved = next.enabled !== current.enabled || JSON.stringify(next.rule) !== JSON.stringify(current.rule);
+  return { ...next, title: next.title || botScheduleTitle(next.text), nextAt: moved ? scheduleTime(next.rule, next.enabled, at) : current.nextAt, lastError: moved ? null : current.lastError, updatedAt: at };
+}
+
+/** 봇·실행·예약을 두는 곳. SQLite(`NativeBotStore`)와, PostgreSQL에 채팅을 두는 PC의 로컬 파일(`DeviceBotStore`)이 있다. */
+export type BotStorage = Pick<NativeBotStore, keyof NativeBotStore>;
 
 /** Relay 내장 봇과 그 실행을 이 PC의 SQLite에 둔다. */
 export class NativeBotStore {
@@ -131,7 +160,7 @@ export class NativeBotStore {
 
   create(input: NativeBotInput): NativeBot {
     return this.guard(() => {
-      const id = `bot_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+      const id = newBotId();
       const at = this.now();
       this.db.query(`INSERT INTO native_bots (id, name, description, engine, model, effort, level, project_paths_json, allowed_tools_json, mcp_json, ask, enabled, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -161,7 +190,7 @@ export class NativeBotStore {
 
   createRun(input: NewBotRun): BotRun {
     return this.guard(() => {
-      const id = `run_${randomUUID().replaceAll("-", "")}`;
+      const id = input.id ?? newBotRunId();
       this.db.query(`INSERT INTO bot_runs (id, bot_id, kind, thread_id, delivery_id, session_id, resume, state, limit_ms, queued_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)`)
         .run(id, input.botId, input.kind ?? "chat", input.threadId ?? null, input.deliveryId ?? null, input.sessionId, input.resume ? 1 : 0, input.limitMs, this.now());
@@ -257,35 +286,23 @@ export class NativeBotStore {
 
   createSchedule(botId: string, input: BotScheduleInput): BotSchedule {
     return this.guard(() => {
-      const id = `sch_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+      const id = newBotScheduleId();
       const at = this.now();
       this.db.query(`INSERT INTO bot_schedules (id, bot_id, title, text, rule_json, keep, enabled, next_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(id, botId, input.title, input.text, JSON.stringify(input.rule), input.keep ? 1 : 0, input.enabled ? 1 : 0, this.nextTime(input.rule, input.enabled, at), at, at);
+        .run(id, botId, input.title, input.text, JSON.stringify(input.rule), input.keep ? 1 : 0, input.enabled ? 1 : 0, scheduleTime(input.rule, input.enabled, at), at, at);
       return this.schedule(id)!;
     });
   }
 
-  /** 예약을 고친다. 언제 돌지나 켜고 끄는 것이 바뀌면 다음 시각을 새로 센다. */
   updateSchedule(id: string, patch: Partial<BotScheduleInput>): BotSchedule | null {
     return this.guard(() => {
       const current = this.schedule(id);
       if (!current) return null;
-      const next = { ...current, ...patch };
-      const title = next.title || botScheduleTitle(next.text);
-      const at = this.now();
-      const moved = next.enabled !== current.enabled || JSON.stringify(next.rule) !== JSON.stringify(current.rule);
-      const nextAt = moved ? this.nextTime(next.rule, next.enabled, at) : current.nextAt;
+      const next = changedSchedule(current, patch, this.now());
       this.db.query("UPDATE bot_schedules SET title = ?, text = ?, rule_json = ?, keep = ?, enabled = ?, next_at = ?, last_error = ?, updated_at = ? WHERE id = ?")
-        .run(title, next.text, JSON.stringify(next.rule), next.keep ? 1 : 0, next.enabled ? 1 : 0, nextAt, moved ? null : current.lastError, at, id);
+        .run(next.title, next.text, JSON.stringify(next.rule), next.keep ? 1 : 0, next.enabled ? 1 : 0, next.nextAt, next.lastError, next.updatedAt, id);
       return this.schedule(id);
     });
-  }
-
-  private nextTime(rule: BotScheduleRule, enabled: boolean, at: number): number | null {
-    if (!enabled) return null;
-    const next = nextBotScheduleTime(rule, at);
-    if (next === null) throw new RelayError("INVALID_ARGUMENT", "이미 지난 시각입니다. 앞으로의 시각을 정해 주세요.");
-    return next;
   }
 
   removeSchedule(id: string): boolean {
@@ -322,6 +339,6 @@ export class NativeBotStore {
   }
 
   isLive(run: BotRun | null): boolean {
-    return Boolean(run && LIVE.includes(run.state));
+    return isLiveRun(run);
   }
 }

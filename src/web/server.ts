@@ -14,12 +14,17 @@ import { EmbedderHost, RemoteIndex, loadEmbedding, localIndex, startIndexWorker 
 import { BlueprintStore } from "../blueprint/blueprint.store";
 import { BLUEPRINT_API, serveBlueprintLocal } from "../blueprint/blueprint-api";
 import { BotRegistry } from "../bots/registry";
-import { CHAT_API, CHAT_UPLOADS_PATH, serveChat } from "../chat/chat-api";
+import { CHAT_API, CHAT_UPLOADS_PATH, serveChat, type ChatApiService } from "../chat/chat-api";
+import { RemoteChatService } from "../chat/chat-remote";
 import { ChatService } from "../chat/chat.service";
 import { ChatStore } from "../chat/chat.store";
-import { createNativeBots } from "../bots/native/index";
+import { DeviceFiles } from "../chat/device-files";
+import { ChatUploads } from "../chat/uploads";
+import { ChatExecutor } from "../remote/chat-executor";
+import { createNativeBots, hostsChat } from "../bots/native/index";
 import { NATIVE_BOT_API, serveNativeBots, type NativeBotApiContext } from "../bots/native/api";
 import { OrcaBotAdapter } from "../bots/orca.adapter";
+import { LocalServiceProfiles, NO_PROFILES } from "../bots/webhook-profiles";
 import { WebhookBotAdapter } from "../bots/webhook.adapter";
 import { startBotDispatcher } from "../bots/dispatcher";
 import { CalculatorStore, parseHistoryAction } from "../calculator/calculator.store";
@@ -80,17 +85,17 @@ export interface Features {
   /** 일정 관리(GET·POST /api/v1/tasks, /api/v1/board, /api/v1/events) */
   planner?: PlannerStore;
   /** 메모 의미 검색(POST /api/v1/notes/search, GET /api/v1/notes/index-status 등 @relay/core의 INDEX_API). host는 이 PC의 임베딩 서버로, 있으면 검색 질의를 벡터로 바꿔 싣는다. */
-  index?: { engine: () => SemanticIndex; host?: EmbedderHost };
+  index?: { engine: () => SemanticIndex | null; host?: EmbedderHost };
   /** 블루프린트 설계도 저장소와 다중 봇 레지스트리(/api/v1/blueprints*, /api/v1/bots*, /api/v1/deliveries*). */
-  blueprints?: { store: BlueprintStore; registry: BotRegistry };
+  blueprints?: { store: BlueprintStore | null; registry: BotRegistry };
   /** Relay Chat: 봇과 주고받는 채팅(/api/v1/chats*). 봇이 있는 이 PC에서 처리하므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-  chat?: ChatService;
+  chat?: ChatApiService;
   /** Relay 내장 봇의 설정·성격(SOUL.md)·기억(/api/v1/bots/native*). 봇이 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
   nativeBots?: NativeBotApiContext;
 }
 
-/** 세션 조회는 service(읽기 전용 연결)로 한다. 쓰기는 features에 준 저장소로만 하며 모두 같은 출처 JSON만 받는다. */
-export function handler(service: SessionService, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots }: Features = {}) {
+/** 세션 조회는 service(읽기 전용 연결)로 한다. 쓰기는 features에 준 저장소로만 하며 모두 같은 출처 JSON만 받는다. 자료를 PostgreSQL에 두면 service가 없고, 그 경로는 모두 원격 처리기가 데이터 서비스로 넘긴다. */
+export function handler(service: SessionService | null, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots }: Features = {}) {
   // 보안 헤더에 이 프로세스의 ID를 더한다. `relay web --close`가 이 값으로 종료할 서버를 찾는다.
   const pid = { [PID_HEADER]: String(process.pid) };
   const headers = { ...securityHeaders(config.webPort), ...pid };
@@ -125,7 +130,8 @@ export function handler(service: SessionService, config: Config, { notes, files,
   /** 메모 의미 검색·색인 API. 경로와 요청 검사는 원격 서버와 같은 함수(serveIndex)가 한다. 읽기 응답은 내용의 해시를 ETag로 달아, 바뀌지 않았으면 304로 답한다. */
   const serveNotesIndex = async (request: Request, url: URL) => {
     try {
-      if (!index) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+      const engine = index?.engine();
+      if (!index || !engine) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
       if (request.method !== "GET" && request.method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "GET 조회와 POST만 허용합니다.", 2, 405);
       let body: unknown;
       if (request.method === "POST") { checkWrite(request, config.webPort, MAX_INDEX_BODY_BYTES); body = await readBody(request); } else checkRequest(request, config.webPort);
@@ -136,7 +142,7 @@ export function handler(service: SessionService, config: Config, { notes, files,
         delete query.wait;
         if (wait > 0 && index.host && (body as { mode?: unknown } | null)?.mode !== "keyword") await index.host.ensure(wait).catch(() => false);
       }
-      const result = await serveIndex(index.engine(), request.method, url.pathname, query, body);
+      const result = await serveIndex(engine, request.method, url.pathname, query, body);
       if (request.method !== "GET") return Response.json(result, { headers });
       const text = JSON.stringify(result);
       const tag = `"${createHash("sha256").update(text).digest("hex").slice(0, 32)}"`;
@@ -330,7 +336,10 @@ export function handler(service: SessionService, config: Config, { notes, files,
       if (player) return new Response(playerHtml(playerTarget(url)), { headers: { ...playerHeaders(config.webPort), ...pid, "Content-Type": "text/html; charset=utf-8" } });
       if (url.pathname === MERMAID_FRAME_PATH) return new Response(mermaidFrameHtml, { headers: { ...diagramHeaders(), ...pid, "Content-Type": "text/html; charset=utf-8" } });
       if (url.pathname === FULL_SCREEN_PATH) return Response.json({ schemaVersion: 1, fullScreen: isFullScreen() }, { headers });
-      if (url.pathname.startsWith("/api/")) return Response.json(api(url, service, config), { headers });
+      if (url.pathname.startsWith("/api/")) {
+        if (!service) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+        return Response.json(api(url, service, config), { headers });
+      }
       const asset = assets.get(/^\/sessions\/[^/]+$/.test(url.pathname) ? "/" : url.pathname);
       if (!asset) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
       if ("file" in asset) return new Response(Bun.file(asset.file), { headers: { ...headers, "Content-Type": asset.type, "Cache-Control": asset.cache } });
@@ -340,7 +349,7 @@ export function handler(service: SessionService, config: Config, { notes, files,
   /** 블루프린트·봇·전달 API. 로컬 SQLite 저장소와 다중 봇 레지스트리로 처리한다. */
   const serveBlueprints = async (request: Request, url: URL) => {
     try {
-      if (!blueprints) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+      if (!blueprints?.store) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
       if (request.method !== "GET" && request.method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "GET 조회와 POST만 허용합니다.", 2, 405);
       let body: unknown;
       if (request.method === "POST") { checkWrite(request, config.webPort); body = await readBody(request); } else checkRequest(request, config.webPort);
@@ -351,11 +360,11 @@ export function handler(service: SessionService, config: Config, { notes, files,
           registry: blueprints.registry,
           loadSources: async () => {
             const noteItems = notes ? notes.list().items : [];
-            const sessions = service.repo.rows("", [], 200, 0);
+            const sessions = service?.repo.rows("", [], 200, 0) ?? [];
             let meta, cards, semanticLinks;
-            if (index) {
+            const eng = index?.engine();
+            if (eng) {
               try {
-                const eng = index.engine();
                 const [m, l] = await Promise.all([eng.metaList(), eng.links()]);
                 meta = m.items;
                 semanticLinks = l.items;
@@ -415,7 +424,7 @@ export function handler(service: SessionService, config: Config, { notes, files,
   const local = (request: Request): Response | Promise<Response> => {
     const target = new URL(request.url);
     if (INDEX_API.test(target.pathname)) return serveNotesIndex(request, target);
-    if (blueprints && BLUEPRINT_API.test(target.pathname)) return serveBlueprints(request, target);
+    if (blueprints?.store && BLUEPRINT_API.test(target.pathname)) return serveBlueprints(request, target);
     if (chat && CHAT_API.test(target.pathname)) return serveChats(request, target);
     if (nativeBots && NATIVE_BOT_API.test(target.pathname)) return serveNative(request, target);
     if (request.method === "POST") {
@@ -438,58 +447,82 @@ export function handler(service: SessionService, config: Config, { notes, files,
   return config.mode === "remote" ? remoteHandler(config, local, index?.host, blueprints?.registry) : local;
 }
 
-export function startServer(config: Config) {
+/** 이 PC의 SQLite(relay.db)에 있는 자료. 저장 프로필이 있으면(자료를 PostgreSQL에 둔다) 파일을 열지도 만들지도 않는다. */
+function openLocal(config: Config, host?: EmbedderHost) {
   const db = openDatabase(config, true);
   // 세션은 읽기 전용 연결로 읽고, 쓰기(메모 저장, 목록에서 하는 세션 정리, 계산 이력)는 따로 연 쓰기 연결로 한다.
   const writeDb = openDatabase(config);
-  const service = new SessionService(new SessionRepository(db));
-  const writer = new SessionService(new SessionRepository(writeDb), config.retentionDays);
   const notes = new NoteStore(writeDb);
   // 어느 메모도 가리키지 않은 지 오래된 그림은 서버를 켤 때 정리한다. 실패해도 화면은 연다.
   try { notes.pruneImages(); } catch { /* 다음에 켤 때 다시 정리한다. */ }
+  const blueprints = new BlueprintStore(writeDb);
+  return {
+    db: writeDb, service: new SessionService(new SessionRepository(db)), blueprints,
+    index: localIndex(writeDb, {}, host ? async (query, model) => (model.key === host.key ? host.query(query) : { failed: "model_mismatch" }) : undefined),
+    features: { notes, writer: new SessionService(new SessionRepository(writeDb), config.retentionDays), calculator: new CalculatorStore(writeDb), planner: new PlannerStore(writeDb) },
+    close() { db.close(); writeDb.close(); },
+  };
+}
+
+export function startServer(config: Config) {
   // 임베딩 설정(embedding.json)이 있으면 이 PC가 임베딩을 맡는다: 검색 질의를 벡터로 바꾸고, 떠 있는 동안 색인 워커를 돌린다. 설정이 잘못됐어도 화면은 연다.
   let host: EmbedderHost | undefined;
   try { const embedding = loadEmbedding(config.dataDirectory); if (embedding) host = new EmbedderHost(embedding); } catch { /* relay embed status가 알린다. */ }
-  const engine = localIndex(writeDb, {}, host ? async (query, model) => (model.key === host!.key ? host!.query(query) : { failed: "model_mismatch" }) : undefined);
-  const blueprintStore = new BlueprintStore(writeDb);
+  const local = hostsChat(config) ? null : openLocal(config, host);
   // Relay 내장 봇: Relay가 에이전트 CLI를 직접 띄운다. 다른 앱(Orca)이 꺼져 있어도 채팅이 된다.
-  const nativeBots = createNativeBots(config, writeDb);
+  let nativeBotApi: NativeBotApiContext;
+  const nativeBots = createNativeBots(config, local?.db ?? null, { changed: () => void nativeBotApi.changed?.() });
+  const profiles = config.remote?.local ? new LocalServiceProfiles(config) : null;
   const botRegistry = new BotRegistry(
     [
       nativeBots.adapter,
       new OrcaBotAdapter({ config: config.bots?.orca, deviceId: config.remote?.deviceId ?? "local", deviceName: config.remote?.deviceName }),
-      new WebhookBotAdapter(blueprintStore),
+      new WebhookBotAdapter(local?.blueprints ?? profiles ?? NO_PROFILES),
     ],
-    () => blueprintStore.listProfiles(),
+    () => local?.blueprints.listProfiles() ?? profiles?.known ?? [],
   );
-  const chat = new ChatService(new ChatStore(writeDb), botRegistry, path.join(config.dataDirectory, "chat-uploads"));
+  const uploadsDirectory = path.join(config.dataDirectory, "chat-uploads");
+  const { hosted } = nativeBots;
+  const legacyChat = local ? new ChatService(new ChatStore(local.db), botRegistry, uploadsDirectory) : null;
+  let executor: ChatExecutor | null = null, chat: ChatApiService;
+  if (legacyChat) chat = legacyChat;
+  else {
+    const uploads = new ChatUploads(uploadsDirectory), files = new DeviceFiles(config.dataDirectory, hosted!.link.deviceId, hosted!.link.local);
+    const running = new ChatExecutor({ ...hosted!, dataDirectory: config.dataDirectory, botsDirectory: nativeBots.botsDirectory, runner: nativeBots.runner, scheduler: nativeBots.scheduler, registry: botRegistry, uploads, files });
+    hosted!.gate.approve = (run) => running.approve(run);
+    executor = running;
+    chat = new RemoteChatService({ link: hosted!.link, registry: botRegistry, uploads, files, store: hosted!.store, sync: () => running.sync() });
+  }
   let server;
   let botDispatcher: ReturnType<typeof startBotDispatcher> | undefined;
-  // 봇을 만들거나 고치면 채팅의 봇 목록이 곧바로 따라오게 하고, 원격 모드면 서버의 봇 목록(블루프린트 전달 대상)에도 바로 알린다.
-  const nativeBotApi: NativeBotApiContext = { ...nativeBots, changed: async () => { await botRegistry.refreshAdapter(nativeBots.adapter.id); botDispatcher?.report(); } };
+  // 봇을 만들거나 고치면 채팅의 봇 목록이 곧바로 따라오게 하고, 서버의 봇 목록(블루프린트 전달 대상)과 채팅 저장소에도 바로 알린다.
+  nativeBotApi = { ...nativeBots, changed: async () => { await botRegistry.refreshAdapter(nativeBots.adapter.id); botDispatcher?.report(); await executor?.sync().catch(() => { /* 실행기가 곧 다시 알린다 */ }); } };
   try {
     server = Bun.serve({ hostname: config.webHost, port: config.webPort,
-      fetch: handler(service, config, { notes, files: { launch: systemLauncher }, writer, calculator: new CalculatorStore(writeDb), planner: new PlannerStore(writeDb), index: { engine: () => engine, host }, blueprints: { store: blueprintStore, registry: botRegistry }, chat, nativeBots: nativeBotApi }),
+      fetch: handler(local?.service ?? null, config, { ...local?.features, files: { launch: systemLauncher }, index: { engine: () => local?.index ?? null, host }, blueprints: { store: local?.blueprints ?? null, registry: botRegistry }, chat, nativeBots: nativeBotApi }),
       maxRequestBodySize: config.mode === "remote" ? 256 * 1024 * 1024 : MAX_IMPORT_BYTES, development: false, reusePort: false });
   } catch (error) {
-    db.close(); writeDb.close();
+    local?.close();
     if ((error as { code?: string }).code === "EADDRINUSE") throw portFailure(config.webPort, "PORT_IN_USE", "포트가 사용 중입니다. 기존 서버를 확인하거나 --port를 지정하세요.");
     throw new RelayError("SERVER_START_FAILED", "로컬 서버를 시작할 수 없습니다. 포트와 권한을 확인하세요.", 6, 500);
   }
   // 전달로 받은 일이 끝나면 화면이 묻지 않아도 전달 기록과 수신함에 적는다(원격 모드에서는 디스패처가 서버에 보고한다).
-  if (config.mode !== "remote") nativeBots.runner.onSettled((run) => {
+  if (local && config.mode !== "remote") nativeBots.runner.onSettled((run) => {
     if (!run.deliveryId) return;
     const id = run.deliveryId;
     void (async () => {
-      const delivery = blueprintStore.getDelivery(id);
+      const delivery = local.blueprints.getDelivery(id);
       const receipt = delivery && await botRegistry.checkDelivery(delivery);
-      if (receipt) blueprintStore.updateDelivery(id, receipt);
+      if (receipt) local.blueprints.updateDelivery(id, receipt);
     })().catch(() => { /* 화면이 다시 물을 때 적는다. */ });
   });
-  // 서버가 꺼진 사이에 끝났거나 아직 도는 봇의 차례에 다시 붙고, 줄 서 있던 차례를 잇는다.
-  try { nativeBots.runner.start(); } catch { /* 봇 실행기가 서지 못해도 화면은 연다. */ }
-  // 예약한 시각에 봇에게 말을 보낸다. 꺼져 있던 동안 지난 예약은 지금 한 번 돈다.
-  nativeBots.scheduler.start();
+  if (executor) executor.start();
+  else {
+    // 서버가 꺼진 사이에 끝났거나 아직 도는 봇의 차례에 다시 붙고, 줄 서 있던 차례를 잇는다.
+    try { nativeBots.runner.start(); } catch { /* 봇 실행기가 서지 못해도 화면은 연다. */ }
+    // 예약한 시각에 봇에게 말을 보낸다. 꺼져 있던 동안 지난 예약은 지금 한 번 돈다.
+    nativeBots.scheduler.start();
+  }
   const flush = () => { if (config.mode === "remote") void new RemoteClient(config).flush().catch(() => {}); };
   flush();
   const timer = setInterval(flush, 5 * 60_000);
@@ -500,7 +533,14 @@ export function startServer(config: Config) {
   botDispatcher = startBotDispatcher(config, botRegistry);
   // 로컬 모드이고 공휴일 인증키가 있으면 매일 서울 00:00에 공휴일을 받는다.
   const holidays = startHolidaySync(config);
-  const indexer = host && host.config.auto !== false ? startIndexWorker(() => (config.mode === "remote" ? new RemoteIndex(config) : engine), host) : null;
+  const indexer = host && host.config.auto !== false ? startIndexWorker(() => (local && config.mode !== "remote" ? local.index : new RemoteIndex(config)), host) : null;
   let stopped = false;
-  return { server, async stop() { if (!stopped) { stopped = true; clearInterval(timer); chat.close(); nativeBots.scheduler.stop(); nativeBots.runner.close(); agent.stop(); botDispatcher?.stop(); holidays.stop(); indexer?.stop(); host?.stop(); await server.stop(false); db.close(); writeDb.close(); } } };
+  return { server, async stop() {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(timer);
+    legacyChat?.close(); executor?.close(); nativeBots.scheduler.stop(); nativeBots.runner.close(); agent.stop(); botDispatcher?.stop(); holidays.stop(); indexer?.stop(); host?.stop();
+    await server.stop(false);
+    local?.close();
+  } };
 }

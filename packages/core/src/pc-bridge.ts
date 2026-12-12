@@ -5,10 +5,14 @@
  */
 
 const CHATS = /^\/api\/v1\/chats(?:\/(?:bots|uploads(?:\/[0-9a-f]{32})?|[A-Za-z0-9_-]{1,120}(?:\/(?:messages|answer|retry|stop|rename|model|effort|delete))?))?$/;
+/** 에이전트 전환의 요청. 읽기와 쓰기를 섞지 않도록 메서드를 하나씩만 받는다. */
+const ROUTES = /^\/api\/v1\/chats\/[A-Za-z0-9_-]{1,120}\/(targets|preview|turns|pin|resolve)$/;
 const BOTS = /^\/api\/v1\/bots\/native(?:\/(?:engines|usage|bot_[a-f0-9]{12}\/(?:commands|files)))?$/;
 
 /** PC에 건네도 되는 채팅 요청인지. 채팅은 읽고 쓰고, 봇은 목록·모델·사용량과 `/`·`@`에 쓸 스킬·파일 이름을 읽기만 한다. */
 export function pcChatRequest(method: string, pathname: string): boolean {
+  const route = ROUTES.exec(pathname);
+  if (route) return method === (route[1] === "targets" ? "GET" : "POST");
   if (CHATS.test(pathname)) return method === "GET" || method === "POST";
   return method === "GET" && BOTS.test(pathname);
 }
