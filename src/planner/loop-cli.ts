@@ -131,7 +131,7 @@ async function report(c: Command, tools: Tools, config: Config, bundle: Bundle, 
     lines.push("", `## 지금 Task (${progress.done + progress.review + 1}/${progress.total})`, "",
       showText(current, titles, `중간 기록: relay task note ${current.id.slice(0, 8)} "<결정·막힌 점>"`),
       ...(state.foreign ? ["", `주의: 이 Task는 다른 세션(${owner?.provider ?? "세션"} ${owner?.sessionId?.slice(0, 8)})이 시작했습니다. 그 세션이 일하는 중이면 끝내지 않습니다. 이어받았으면 --take를 붙입니다.`] : []),
-      "", `다음: 이 Task를 끝내고 확인했으면 ${command} (사람의 확인이 필요하면 --review를 붙임). 「모든 Task 완료」가 나올 때까지 되풀이합니다.`);
+      "", `다음: 이 Task를 끝내고 확인했으면 ${command} (검토로 넘기려면 --review, 다음 할 일이 있으면 자동 시작).`);
   } else if (upcoming) {
     command = `relay loop next ${ref}`;
     lines.push("", `진행 중인 Task가 없습니다. 다음 할 일: ${label(upcoming)} · ID: ${upcoming.id.slice(0, 8)}`, "", `다음: ${command} (다음 Task를 시작해 보입니다)`);

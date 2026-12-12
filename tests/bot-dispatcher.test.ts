@@ -62,8 +62,8 @@ test("디스패처는 요청 시간 제한이 지난 뒤에도 봇을 보고하�
   expect(delivered[0]).toMatchObject({ deliveryId: "dlv_after-deadline", blueprintId: blueprint.id, subject: "날씨 정리", target: { adapterId: "orca", targetId: "orca:bot-1", deviceId: "dev-test" } });
   expect(delivered[0]!.compiled.markdown).toContain("올해 날씨를 계절별로 정리한다");
   expect(delivered[0]!.compiled.markdown).toContain("relay blueprint weather-plan");
-  // 새 설계도의 기본 작업 절차(plan)가 전달문에 실린다.
-  expect(delivered[0]!.compiled.workflowText).toContain("relay loop start --blueprint weather-plan");
+  // 기본 전달은 별도 업무 절차를 덧붙이지 않는다.
+  expect(delivered[0]!.compiled.workflowText).toBe("");
   expect(reported).toEqual([{ id: "dlv_after-deadline", body: { deviceId: "dev-test", state: "sent", externalRef: { chatId: "chat-1" }, summary: "전달함" } }]);
 });
 

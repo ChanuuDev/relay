@@ -189,7 +189,7 @@ async function serverNote(config: ReturnType<typeof loadConfig>, target: BotTarg
   return await runningDataDirectory(`http://127.0.0.1:${config.webPort}`) ? "" : "\nRelay 서버가 꺼져 있어 봇이 아직 시작하지 않았습니다. `relay web`을 켜면 이어서 시작합니다.";
 }
 
-const WORKFLOW_HELP = `작업 절차 문단: ${BLUEPRINT_WORKFLOWS.map((key) => `${key}(${BLUEPRINT_WORKFLOW_LABELS[key]})`).join(" | ")} — 출력 노드 설정을 덮어씀`;
+const WORKFLOW_HELP = `작업 절차 문단: ${BLUEPRINT_WORKFLOWS.map((key) => `${key}(${BLUEPRINT_WORKFLOW_LABELS[key]})`).join(" | ")} — 새 설계도 기본값은 direct, 조회·전달 시에는 이번에만 적용`;
 function workflowOf(raw: unknown): BlueprintWorkflow | undefined {
   if (raw === undefined) return undefined;
   if (typeof raw !== "string" || !(BLUEPRINT_WORKFLOWS as readonly string[]).includes(raw)) invalid(`--workflow: ${BLUEPRINT_WORKFLOWS.join(" | ")} 중 하나를 입력하세요.`);
@@ -250,7 +250,7 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
       }
       goal = goal.replace(/\r\n?/g, "\n").trim();
       if (!goal && !o.must.length && !o.context.length && !o.session.length) invalid("--goal(또는 --goal-file)이나 --must·--context·--session 가운데 하나는 주세요.");
-      const workflow = workflowOf(o.workflow) ?? "plan";
+      const workflow = workflowOf(o.workflow) ?? "direct";
       const config = loadConfig(o.dataDir);
       const { items } = await loadBlueprints(config);
 

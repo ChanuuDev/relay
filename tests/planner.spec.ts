@@ -461,11 +461,11 @@ test("업무 묶음: 에이전트가 CLI로 등록한 설계 묶음이 Tasks·�
   const bpWin = win(page, "blueprint");
   await expect(bpWin.locator(".bp-task-pill")).toHaveText("Task 0/1");
   await bpWin.locator('.bp-node[data-node-type="output"]').click();
-  await expect(bpWin.locator('[aria-label="작업 절차"]')).toContainText("설계 → Task → 업무 보드");
+  await expect(bpWin.locator('[aria-label="작업 절차"]')).toContainText("바로 작업");
   await bpWin.locator('[aria-label="작업 절차"]').click();
-  await page.locator('[data-slot="select-content"]').getByRole("option", { name: "바로 작업" }).click();
+  await page.locator('[data-slot="select-content"]').getByRole("option", { name: "설계 → Task → 업무 보드" }).click();
   await expect.poll(async () => (await api<{ items: Array<{ id: string; graph: { nodes: Array<{ type: string; data: Record<string, unknown> }> } }> }>(page, "/api/v1/blueprints"))
-    .items.find((item) => item.id === blueprint)?.graph.nodes.find((node) => node.type === "output")?.data.workflow).toBeUndefined();
+    .items.find((item) => item.id === blueprint)?.graph.nodes.find((node) => node.type === "output")?.data.workflow).toBe("plan");
   await bpWin.locator(".bp-task-pill").click();
   await expect(board.locator('[aria-label="업무 묶음"]')).toContainText("결제 설계도");
   await expect(board.locator('[aria-label="프로젝트"]')).toContainText("모든 프로젝트");

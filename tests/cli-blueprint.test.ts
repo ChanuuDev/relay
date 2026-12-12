@@ -141,7 +141,7 @@ describe("relay blueprint CLI", () => {
     } finally { db.close(); }
 
     const made = runCli(dir, ["blueprint", "create", "--title", "결제 개편", "--goal", "결제 모듈을 고친다", "--must", "note_api", "--context", "folder_docs",
-      "--project", "shop", "--slug", "pay-plan", "--json"]);
+      "--project", "shop", "--slug", "pay-plan", "--workflow", "plan", "--json"]);
     expect(made.stderr).toBe("");
     const json = JSON.parse(made.stdout) as { cliCommand: string; item: { id: string; slug: string; project: string; graph: { nodes: Array<{ id: string; type: string; x: number; data: Record<string, unknown> }>; edges: Array<{ targetPort: string }> } } };
     expect(json.cliCommand).toBe("relay blueprint pay-plan");

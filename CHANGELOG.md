@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.26.2 (2026-12-12)
+
+- 새 블루프린트는 기본으로 바로 작업하며, `plan`을 선택한 경우에만 Relay Loop 안내를 전달합니다. 기존 선택은 유지됩니다.
+- Relay 스킬과 봇 안내에서 참조와 실행을 구분하고, 지정된 맥락과 변경 이유를 공유하면서 작업 방법은 에이전트가 정하도록 정리했습니다.
+
 ## 1.26.1 (2026-12-12)
 
 - Relay의 R을 흰색과 민트색 두 획으로 새로 그렸다. Windows 앱과 트레이, 설치형 웹 앱, 브라우저 탭에 같은 아이콘을 쓰고 메뉴 막대에는 단색으로 표시한다.

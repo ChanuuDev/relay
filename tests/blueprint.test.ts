@@ -324,12 +324,12 @@ describe("Blueprint 공용 엔진 (@relay/core)", () => {
     expect(() => parseDeliveryRequest({ target, workflow: "later" })).toThrow();
     expect([deliveryWorkflow({ workflow: "direct" }), deliveryWorkflow({ workflow: "x" }), deliveryWorkflow(null)]).toEqual(["direct", undefined, undefined]);
 
-    // 저장 형식: plan만 남기고, 새 설계도는 plan으로 시작한다.
+    // 저장 형식은 기존 plan을 보존하고, 새 설계도는 바로 작업으로 시작한다.
     const output = (bp: Blueprint) => bp.graph.nodes.find((node) => node.type === "output")!.data;
     expect(output(parseBlueprint(sampleBlueprint(graph("plan"))))).toMatchObject({ workflow: "plan" });
     expect(output(parseBlueprint(sampleBlueprint(graph("direct"))))).not.toHaveProperty("workflow");
     expect(output(parseBlueprint(sampleBlueprint(graph())))).not.toHaveProperty("workflow");
-    expect(output(sampleBlueprint(createDefaultGraph()))).toMatchObject({ workflow: "plan" });
+    expect(compileBlueprint(sampleBlueprint(createDefaultGraph()), { notes: [] })).toMatchObject({ workflow: "direct", workflowText: "" });
     expect(() => parseBlueprint(sampleBlueprint({ ...graph(), nodes: graph().nodes.map((node) => node.type === "output" ? { ...node, data: { ...node.data, workflow: "later" as never } } : node) }))).toThrow();
   });
 
