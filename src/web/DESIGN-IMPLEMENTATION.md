@@ -38,7 +38,7 @@
 기본 배경화면 2종(낮·밤), 프리셋 배경화면 4종(`public/wallpapers/`), Dock 아이콘 4종은 로컬 Grok Imagine으로 생성해 `src/web/public/`에 두고, Bun의 `with { type: "file" }` 임포트로 `relay.exe`에 포함합니다.
 목록의 프로바이더 아이콘 3종(OpenAI·Anthropic·xAI)은 내장 ImageGen으로 생성한 투명 PNG(`public/icons/providers/`)이며 같은 방식으로 실행 파일에 포함합니다. 28px로 표시하며 알 수 없는 프로바이더는 기존처럼 Agent의 첫 글자를 표시합니다. 생성 프롬프트는 해당 폴더의 `README.md`에 보관합니다.
 Pretendard Variable도 같은 방식이며 라이선스(`OFL.txt`)를 함께 둡니다. 파비콘과 메뉴바 마크는 인라인 SVG입니다.
-설치형 앱 아이콘(`public/icons/app-192.png`·`app-512.png`)은 Relay 마크를 코드로 그린 밑그림을 Grok Imagine `image_edit`로 다듬고 Dock 아이콘과 같은 squircle로 자른 것입니다.
+Relay 아이콘 원본은 파비콘으로 쓰는 `public/icon.svg`입니다. 설치형 웹 앱에는 이를 192px·512px로 렌더링한 `public/icons/app-192.png`와 `app-512.png`를 쓰고, Windows 앱의 `desktop/resources/icon.png`에도 같은 512px 파일을 씁니다. 메뉴 막대의 `RelayMark`는 배경 없이 두 획을 단색으로 표시합니다.
 이미지·폰트만 `Cache-Control: public, max-age=…`를 쓰고 나머지 응답은 `no-store`를 유지합니다. 외부 CDN·원격 폰트·Apple 자산은 없습니다.
 
 ## 반응형과 접근성

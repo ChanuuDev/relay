@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.26.1 (2026-12-12)
+
+- Relay의 R을 흰색과 민트색 두 획으로 새로 그렸다. Windows 앱과 트레이, 설치형 웹 앱, 브라우저 탭에 같은 아이콘을 쓰고 메뉴 막대에는 단색으로 표시한다.
+
 ## 1.26.0 (2026-12-12)
 
 - **한 채팅에서 에이전트를 바꿔 이어 쓴다.** 입력창에서 Claude Code·Codex·Antigravity·Grok을 고르면, 무엇을 넘기고 무엇이 달라지는지 확인한 뒤 같은 채팅에서 이어진다. 넘길 범위를 고르고, 빠지면 안 되는 말은 핀으로 고정한다. 답마다 그때의 에이전트와 모델이 보인다. 채팅을 PostgreSQL에 두었을 때 쓸 수 있다.
