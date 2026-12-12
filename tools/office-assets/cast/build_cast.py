@@ -19,10 +19,10 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from paths import find_repo_root, pop_work_dir_arg, resolve_work_dir
+from paths import find_repo_root, pop_work_dir_arg, resolve_source_dir, resolve_work_dir
 
 _CLI_WORK_DIR, ARGV = pop_work_dir_arg(sys.argv[1:])
-HERE = resolve_work_dir("cast", _CLI_WORK_DIR, __file__)
+HERE = resolve_source_dir("cast", _CLI_WORK_DIR)
 REPO = find_repo_root(__file__)
 PUBLIC = REPO / "src" / "web" / "public" / "office"
 DATA = REPO / "src" / "web" / "lib" / "office"
@@ -262,6 +262,12 @@ def regions_of(atlas_part):
     return regions, bases
 
 
+def save_preview(image, name):
+    folder = resolve_work_dir("cast", _CLI_WORK_DIR, __file__)
+    folder.mkdir(parents=True, exist_ok=True)
+    image.save(folder / name)
+
+
 def build_avatars(preview):
     old_meta = json.loads(re.search(r"export const SPRITES: SpriteSheet = (\{.*\});", (HERE / "office-data-v4.ts").read_text(encoding="utf-8")).group(1))
     old_atlas = Image.open(HERE / "worker-v4.png").convert("RGBA")
@@ -326,7 +332,7 @@ def build_avatars(preview):
     data_path.write_bytes(text.encode("utf-8"))
     print("avatars", total, "frame", fw, fh, "anchor", ax, ay, "atlas", atlas.size)
     if preview:
-        atlas.resize((atlas.width * 2, atlas.height * 2), Image.NEAREST).save(HERE / "preview-avatars.png")
+        save_preview(atlas.resize((atlas.width * 2, atlas.height * 2), Image.NEAREST), "preview-avatars.png")
 
 
 def build_pets(preview):
@@ -359,7 +365,7 @@ def build_pets(preview):
     (DATA / "pet-data.ts").write_bytes(body.encode("utf-8"))
     print("pets", len(keys), "frame", fw, fh, "anchor", ax, ay, "atlas", atlas.size)
     if preview:
-        atlas.resize((atlas.width * 3, atlas.height * 3), Image.NEAREST).save(HERE / "preview-pets.png")
+        save_preview(atlas.resize((atlas.width * 3, atlas.height * 3), Image.NEAREST), "preview-pets.png")
 
 
 STUB = "--stub-pets" in ARGV

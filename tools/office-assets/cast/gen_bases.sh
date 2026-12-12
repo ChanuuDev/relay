@@ -7,7 +7,7 @@ WORK_ROOT="${OFFICE_ASSETS_WORK_DIR:-$REPO_ROOT/.local/office-work}"
 WORK_DIR="$WORK_ROOT/cast"
 cd "$WORK_DIR" || exit 1
 HERE="$(pwd -W)"
-REF="${OFFICE_STYLE_REF:-$WORK_ROOT/char/base-v3.png}"
+REF="${OFFICE_STYLE_REF:-$SCRIPT_DIR/../sources/char/base-v3.png}"
 VERSION="${1:-v1}"; shift || true
 ONLY="$*"
 

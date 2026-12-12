@@ -20,10 +20,10 @@ from PIL import Image, ImageDraw, ImageFilter
 from sprite_gen.background.tile import make_tile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from paths import find_repo_root, pop_work_dir_arg, resolve_work_dir
+from paths import find_repo_root, pop_work_dir_arg, resolve_source_dir
 
 _CLI_WORK_DIR, ARGV = pop_work_dir_arg(sys.argv[1:])
-ROOT = resolve_work_dir("kit", _CLI_WORK_DIR, __file__)
+ROOT = resolve_source_dir("kit", _CLI_WORK_DIR)
 REPO = find_repo_root(__file__)
 PUBLIC = REPO / "src/web/public/office"
 LIB = REPO / "src/web/lib/office"

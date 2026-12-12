@@ -28,7 +28,8 @@ server/.env
 server/secrets/
 deploy/.env
 deploy/secrets/
-설계/설계.md
+# 설계 문서는 Relay 메모에 둔다
+설계/
 
 .environment
 

@@ -1,0 +1,17 @@
+A sprite sheet of TWELVE separate flat wall elements for a cosy office building game, drawn perfectly FRONT-ON (orthographic, viewed straight from the front, no perspective, no isometric angle), arranged in a clean 4 columns x 3 rows grid with generous empty space around each element so nothing touches. Bright, warm Scandinavian forest-office style: pale birch wood, cream linen, sage and moss green, honey oak, soft daylight, soft clean shading, crisp painted pixel-art-like edges. Match the materials and rendering of the reference sprite atlas. No text, no letters, no logos.
+
+Elements, in reading order (left to right, top to bottom):
+1. A tall ARCHED window (rounded top) with a thin white frame and slim mullions; through the glass a sunny enchanted forest with giant trees and golden sunbeams (portrait, about 1:1.8).
+2. A living moss wall panel covered in soft green moss with small ferns and tiny leafy plants, in a thin birch frame (landscape, 2:1).
+3. A square panel of vertical pale birch wood slats.
+4. A large botanical print of fern leaves in a thin birch frame (portrait).
+5. A round mirror with a woven rattan frame.
+6. A floating birch wall shelf holding small potted plants, a few books and a candle (wide landscape, 3:1).
+7. A cream cotton macrame wall hanging on a wooden rod (portrait).
+8. A framed soft watercolour landscape of a misty forest (landscape, 3:2).
+9. A wall-mounted wooden planter box with trailing ivy hanging down (landscape).
+10. A warm brass wall lantern with a glowing candle-like light.
+11. A linen pinboard with pencil sketches and pressed leaves pinned on it, birch frame (landscape, 3:2).
+12. A round wall clock with a birch wood face.
+
+Background: perfectly flat solid magenta (#FF00FF) everywhere outside the elements.

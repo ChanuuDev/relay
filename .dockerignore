@@ -5,6 +5,8 @@
 **/secrets
 .git
 output
+.local
+tools
 test-results
 Tasks
 desktop/**

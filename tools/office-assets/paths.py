@@ -1,4 +1,8 @@
-"""Shared repository and work-directory resolution for office asset scripts.
+"""Shared repository, source and work-directory resolution for office asset scripts.
+
+Build inputs (what build_cast.py and build_kit.py read) are tracked in tools/office-assets/sources/<kind>, so a fresh
+clone can rebuild the atlases. Generation scripts draw into an untracked work directory; collect_sources.py copies
+the inputs a build needs from there into sources/.
 
 Work directory resolution order:
 1. CLI flag: --work-dir <path> (or --work-dir=<path>)
@@ -50,3 +54,10 @@ def resolve_work_dir(kind: str, cli_work_dir: str | None = None, start: str | Pa
         root = Path(env_root).expanduser().resolve()
         return root if root.name == kind else root / kind
     return find_repo_root(start) / ".local" / "office-work" / kind
+
+
+def resolve_source_dir(kind: str, cli_work_dir: str | None = None) -> Path:
+    """Where a build reads its inputs: the tracked sources, or the folder given with --work-dir."""
+    if cli_work_dir:
+        return Path(cli_work_dir).expanduser().resolve()
+    return Path(__file__).resolve().parent / "sources" / kind
