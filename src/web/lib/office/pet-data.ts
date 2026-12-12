@@ -1,4 +1,4 @@
-// 반려동물 아틀라스 칸 정보. 저장소 밖 작업 폴더(output/office/cast)의 build_cast.py가 만든다. 손으로 고치지 않는다.
+// 반려동물 아틀라스 칸 정보. tools/office-assets/cast/build_cast.py가 만든다. 손으로 고치지 않는다.
 // 그림을 바꾸면 아래 ?v= 판 번호를 올린다.
 import type { PetSheet } from "./render";
 

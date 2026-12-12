@@ -29,7 +29,7 @@ export interface KitItem extends KitSprite {
   /** 밟고 지나가는 바닥 깔개 */
   floor?: boolean;
 }
-/** 사옥 하나의 그림 묶음. 파이썬 빌드(저장소 밖 output/office/kit)가 만든다. */
+/** 사옥 하나의 그림 묶음. 파이썬 빌드(tools/office-assets/kit/build_kit.py)가 만든다. */
 export interface Kit {
   atlas: string;
   /** 바닥 재질 그림. 재질마다 [x, y, 한 변, 덮는 칸 수] 정사각형이고 이음매 없이 되풀이된다. */

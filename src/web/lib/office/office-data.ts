@@ -1,4 +1,4 @@
-// 캐릭터 아틀라스 칸 정보와 상태 배지. 캐릭터 칸(몸체마다 구역·애니메이션·재색칠 색)은 저장소 밖 작업 폴더(output/office/cast)의 build_cast.py가 만든다.
+// 캐릭터 아틀라스 칸 정보와 상태 배지. 캐릭터 칸(몸체마다 구역·애니메이션·재색칠 색)은 tools/office-assets/cast/build_cast.py가 만든다.
 // 그림을 바꾸면 아래 ?v= 판 번호를 올린다. 사옥 지도·그림 묶음은 map-*.ts·kit-*.ts에 있다.
 import type { BadgeSheet, SpriteSheet } from "./render";
 
