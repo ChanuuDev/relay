@@ -5,7 +5,7 @@ import type { NativeBotConfig } from "../config";
 import { RelayError } from "../errors";
 import { botForEngine } from "./native/binding";
 import { EngineCatalog, type EngineCatalogOptions, type EngineCli } from "./native/catalog";
-import { applyChatCommands, BotCommands, userHome, type BotCommandsOptions, type CommandText } from "./native/commands";
+import { applyChatCommands, BotCommands, hasGoal, userHome, type BotCommandsOptions, type CommandText } from "./native/commands";
 import { BOT_ENGINES, type EngineCommand } from "./native/engines";
 import { findBotFiles } from "./native/files";
 import { botHome, ensureHome } from "./native/home";
@@ -379,7 +379,7 @@ export class NativeBotAdapter implements BotAdapter {
     const tries = turn.sessionId ? [{ sessionId: turn.sessionId, resume: true, text }, fresh()] : [fresh()];
     return this.runner.enqueue({
       id: turn.runId, bot, kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId, sessionId: tries[0]!.sessionId, resume: tries[0]!.resume,
-      ...(turn.deliveryId ? { limitMs: this.deliveryLimitMs } : this.options.config?.turnMinutes ? { limitMs: this.options.config.turnMinutes * 60_000 } : {}),
+      ...(turn.deliveryId || hasGoal(turn.said) ? { limitMs: this.deliveryLimitMs } : this.options.config?.turnMinutes ? { limitMs: this.options.config.turnMinutes * 60_000 } : {}),
       plan: (files) => {
         const attempts = tries.map((item, index) => {
           const built = engine.command({
@@ -419,7 +419,7 @@ export class NativeBotAdapter implements BotAdapter {
     const known = textOf(request.externalRef?.sessionId);
     // 전달로 시작한 채팅에서 이어 말하면 그 전달의 일이다. 끝나면 전달의 상태도 따라온다.
     const deliveryId = textOf(request.externalRef?.deliveryId);
-    const limitMs = deliveryId ? this.deliveryLimitMs : this.options.config?.turnMinutes ? this.options.config.turnMinutes * 60_000 : undefined;
+    const limitMs = deliveryId || hasGoal(request.said) ? this.deliveryLimitMs : this.options.config?.turnMinutes ? this.options.config.turnMinutes * 60_000 : undefined;
     const run = this.launch({
       ...ready, kind: "chat", threadId: request.threadId, deliveryId, sessionId: known && UUID.test(known) ? known : null, title: request.title,
       text, again, attachments: request.attachments ?? [], history: request.history, model: request.model, effort: request.effort, ...(limitMs ? { limitMs } : {}),

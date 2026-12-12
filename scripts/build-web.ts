@@ -13,6 +13,12 @@ export async function buildWeb() {
     target: "browser", minify: true, define: { "process.env.NODE_ENV": '"production"' },
   });
   if (!dock.success) throw new AggregateError(dock.logs, "WEB dock build failed");
+  // 휴대폰 설치 안내(/mobile/install)는 로그인 전에도 뜨는 작은 페이지라 앱 화면을 받지 않는다.
+  const install = await Bun.build({
+    entrypoints: ["src/web/install.ts"], outdir: "src/web/generated", naming: "install.js",
+    target: "browser", minify: true, define: { "process.env.NODE_ENV": '"production"' },
+  });
+  if (!install.success) throw new AggregateError(install.logs, "WEB install page build failed");
   // Mermaid(약 5MB)는 메모에 다이어그램이 있을 때만 숨은 틀이 받도록 따로 묶는다.
   const diagram = await Bun.build({
     entrypoints: ["src/web/mermaid-frame.ts"], outdir: "src/web/generated", naming: "mermaid-frame.js",

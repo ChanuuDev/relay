@@ -10,6 +10,9 @@ import { Crossfade } from "../transitions";
 import { SplitView } from "../desktop/split-view";
 import { DetailPlaceholder } from "../detail-placeholder";
 import { staggerIn } from "../../lib/motion";
+import { closePanel } from "../../mobile/nav";
+import { MobileSessionDetail, SessionsStart } from "../../mobile/screens/sessions";
+import { PanelSlot, useMobileApp } from "../../mobile/slots";
 import type { BriefSession, ChainData, DetailData, HealthData, HistoryData, ListData, QueryResult } from "../../lib/queries";
 
 /** 상세 자리(패널 또는 플레이스홀더). 클론 오버레이는 제외한다. */
@@ -25,6 +28,21 @@ export function SessionsWindow({ list, detail, updates, relations, chain, health
   const total = list.data?.page.total;
   const bodyRef = useRef<HTMLDivElement>(null);
   const actions = useSessionActions({ storeDirectory: health?.dataDirectory, copy });
+  // 모바일: 찾기·필터·목록은 왼쪽 패널에, 고른 세션의 정보와 관리는 오른쪽 패널에 놓인다.
+  if (useMobileApp()) return <Window id="sessions" detail={Boolean(selectedId)} bodyClassName="sessions-shell">
+    <PanelSlot side="left" title="세션 기록">
+      {/* 보고 있는 세션을 다시 누르면 패널만 닫는다. */}
+      <div className="m-sessions" onClick={(event) => { if ((event.target as HTMLElement).closest(".session-row.selected-row") && !(event.target as HTMLElement).closest("button")) closePanel(); }}>
+        <SessionFiltersForm><div className="m-session-find"><FilterControls /></div></SessionFiltersForm>
+        <FilterChips params={params} activeFilters={activeFilters} />
+        <SessionList list={list} selectedId={selectedId} activeFilters={activeFilters} listKey={params.toString()}
+          storeDirectory={health?.dataDirectory} copy={copy} onPage={onPage} menuId={actions.menuId} onMenu={actions.open} />
+      </div>
+    </PanelSlot>
+    {selectedId ? <MobileSessionDetail key={selectedId} detail={detail} updates={updates} children={relations} chain={chain} storeDirectory={health?.dataDirectory} copy={copy} entries={actions.entries} />
+      : <SessionsStart list={list} />}
+    {actions.element}
+  </Window>;
   return <Window id="sessions" detail={Boolean(selectedId)} bodyClassName="sessions-shell" header={
     <SessionFiltersForm>
       <WindowTitleBar id="sessions" title={<>

@@ -83,7 +83,8 @@ export function staggerIn(els: ArrayLike<Element>, opts: Opts & { step?: MotionK
 export function pulse(el: HTMLElement | null | undefined) {
   if (!el || reduced()) return;
   const style = getComputedStyle(el);
-  const tint = style.getPropertyValue("--pulse-tint").trim() || "rgba(10,132,255,.4)";
+  // gsap은 color-mix()를 읽지 못하므로 고른 주색에서 직접 옅은 색을 만든다.
+  const tint = `rgba(${gsap.utils.splitColor(style.getPropertyValue("--primary").trim() || "#0a84ff").join(",")},.4)`;
   const base = style.backgroundColor || "rgba(0,0,0,0)";
   gsap.killTweensOf(el, "backgroundColor");
   el.setAttribute("data-pulsing", "");

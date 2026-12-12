@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
@@ -163,6 +163,10 @@ function releaseClipboard() {
   rmSync(CLIPBOARD_LOCK, { recursive: true, force: true });
 }
 
+/** 채팅 입력칸에 적힌 글. 입력칸은 줄마다 문단 하나라, 줄바꿈으로 이으면 봇에게 보낼 원문이다. */
+export const typedText = (input: Locator) => input.evaluate((element) => Array.from(element.children, (line) => line.textContent ?? "").join("\n"));
+export const expectTyped = (input: Locator, text: string) => expect.poll(() => typedText(input)).toBe(text);
+
 export async function clipboardText(page: Page) {
   // Windows' native clipboard converts LF to CRLF; compare text using LF on every OS.
   return (await page.evaluate(() => navigator.clipboard.readText())).replaceAll("\r\n", "\n");
@@ -195,11 +199,17 @@ export async function hostedStorage(): Promise<() => Promise<void>> {
   };
 }
 
+/** 폭을 줄여도 바탕화면 화면을 쓴다(설정 → 보기 방식 → 데스크톱). 좁은 창의 배치를 보는 시험이 모바일 화면으로 바뀌지 않게 한다. 모바일 화면은 휴대폰 문맥(tests/mobile-helpers.ts의 phone)에서 본다. */
+export async function keepDesktop(target: BrowserContext | Page) {
+  await target.addInitScript(() => { try { if (!localStorage.getItem("relay-view")) localStorage.setItem("relay-view", "desktop"); } catch { /* 저장소가 없는 문서(빈 창 등)는 건너뛴다. */ } });
+}
+
 /** 각 테스트 앞뒤로 빈 저장소와 로컬 서버를 준비하고 정리한다. prepare는 저장소 폴더가 생긴 뒤, 서버를 띄우기 전에 불린다. */
 export function useRelayServer(prepare?: () => Promise<() => Promise<void>>) {
   let close: (() => Promise<void>) | undefined;
-  test.beforeEach(async ({ context }) => {
+  test.beforeEach(async ({ context, isMobile }) => {
     await fakeClipboard(context);
+    if (!isMobile) await keepDesktop(context);
     env.dir = mkdtempSync(path.join(tmpdir(), "relay-browser-"));
     env.port = await freePort();
     env.url = `http://127.0.0.1:${env.port}`;

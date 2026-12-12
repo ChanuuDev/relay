@@ -29,6 +29,7 @@ const commands = [
   { name: "relay-session", description: "Relay에 세션의 맥락을 기록하고 이어받습니다 (user)", descriptionEnding: "(user)" },
   { name: "배포-점검", description: "배포하기 전에 빠진 것이 없는지 살펴봅니다 (project)", descriptionEnding: "(project)" },
   { name: "design:taste", description: "화면의 완성도를 높입니다" },
+  { name: "goal", description: "Set a goal", builtin: true, argumentHint: "<condition>" },
   { name: "compact", description: "Clear history", builtin: true },
   { name: "code-review", description: "Review code", builtin: true, aliases: ["review"] },
   { name: "security-review", description: "Review security", builtin: true },
@@ -69,8 +70,8 @@ if (live) {
   await waitFor(() => words.length > 0);
 } else words.push((await Bun.stdin.text()).trim());
 const said = words[0] ?? "";
-// 화면 테스트에서는 보낸 말로 장면을 고른다: 말에 `#slow`·`#denied`·`#crash`·`#ask`·`#more`가 들어 있으면 그 장면이다.
-scenario = /#(slow|denied|crash|silent|ask|more)\b/.exec(said)?.[1] ?? scenario;
+// 화면 테스트에서는 보낸 말로 장면을 고른다: 말에 `#slow`·`#denied`·`#crash`·`#ask`·`#more`·`#later`가 들어 있으면 그 장면이다.
+scenario = /#(slow|denied|crash|silent|ask|more|later)\b/.exec(said)?.[1] ?? scenario;
 const emit = (event: unknown) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -109,6 +110,8 @@ if (scenario === "ask") {
 }
 // 말을 더 받을 때까지 기다린다.
 if (scenario === "more") await waitFor(() => words.length > 1);
+// 조금 있다가 답한다. 그사이 사용자가 지난 말을 읽는 장면에 쓴다.
+if (scenario === "later") await new Promise((done) => setTimeout(done, 3000));
 const heard = words.join(" + ");
 // 여러 바이트 글자가 조각으로 나뉘어 와도 깨지지 않는지 보려고 한 줄을 둘로 나눠 쓴다.
 const line = `${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: `받은 말: ${heard}` }] }, parent_tool_use_id: null })}\n`;

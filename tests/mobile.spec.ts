@@ -1,0 +1,216 @@
+import { expect, test, type Page } from "@playwright/test";
+import { api, finished, shot, useFakeAgents } from "./chat-helpers";
+import { appView, goApp, left, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
+import { env, ready } from "./web-helpers";
+
+/* 모바일 화면(src/web/mobile)의 껍데기: 양쪽 패널, 앱 전환과 뒤로 가기, 앱을 오가는 동선, 설정. 앱마다의 동작은 mobile-apps.spec.ts에 있다. */
+
+useFakeAgents();
+test.use(phone());
+
+const title = (page: Page) => page.locator(".m-title h1");
+const note = (page: Page) => appView(page, "notes").locator(".note-title");
+const back = (page: Page) => page.evaluate(() => history.back());
+const closed = (page: Page) => expect(page.locator(".m-panel[data-open]")).toHaveCount(0);
+
+test("shell: 휴대폰에서는 독과 창 대신 한 앱이 화면을 채우고, 모든 앱에 두 번 안에 닿는다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openMobile(page);
+  await expect(page.locator(".dock, .menubar, .wallpaper")).toHaveCount(0);
+  await expect(page.locator(".m-app:visible")).toHaveCount(1);
+  await expect(appView(page, "chat")).toBeVisible();
+  // 본문은 화면 바닥까지 닿는다. 독이 있던 자리를 비워 두지 않는다.
+  const box = (await page.locator(".m-main").boundingBox())!;
+  expect(Math.round(box.y + box.height)).toBe(page.viewportSize()!.height);
+  await openLeft(page);
+  await expect(left(page).locator(".m-tile > span:first-of-type")).toHaveText(["채팅", "블루프린트", "태스크", "일정", "메모", "세션"]);
+  await left(page).getByRole("button", { name: "전체 앱" }).tap();
+  const others = await left(page).getByRole("list", { name: "전체 앱" }).getByRole("button").allTextContents();
+  expect([...others].sort()).toEqual(["YouTube", "계산기", "명령", "뷰어", "사무실", "업무", "잔디", "파일 탐색기"].sort());
+  await left(page).getByRole("button", { name: "패널 닫기" }).tap();
+  for (const [name, id] of [["태스크", "tasks"], ["업무", "board"], ["계산기", "calculator"], ["설정", "settings"]] as const) { await goApp(page, name, id); await expect(page.locator(".m-app:visible")).toHaveCount(1); }
+  expect(errors).toEqual([]);
+});
+
+test("panels: 패널은 하나만 열리고 닫기·바깥 탭·뒤로 가기·Esc로 닫히며, 초점은 연 단추로 돌아온다", async ({ page }) => {
+  await openMobile(page);
+  const menu = page.getByRole("button", { name: "메뉴 열기" }), detail = page.getByRole("button", { name: "상세 열기" });
+  const size = async (side: "left" | "right") => (await page.locator(`.m-panel[data-side="${side}"]`).boundingBox())!;
+  await openLeft(page);
+  expect((await size("left")).width).toBeCloseTo(Math.min(390 * .86, 360), 0);
+  await expect(page.locator(".m-stage")).toHaveAttribute("inert", "");
+  await expect(right(page)).toHaveAttribute("inert", "");
+  await left(page).getByRole("button", { name: "패널 닫기" }).tap();
+  await closed(page); await expect(menu).toBeFocused();
+  await openRight(page);
+  await expect(page.locator(".m-panel[data-open]")).toHaveCount(1);
+  await page.touchscreen.tap(14, 420);
+  await closed(page); await expect(detail).toBeFocused();
+  await openLeft(page); await back(page); await closed(page);
+  await openRight(page); await page.keyboard.press("Escape"); await closed(page); await expect(detail).toBeFocused();
+  // 닫힌 패널이 뒤로 가기로 다시 나타나지 않는다.
+  await goApp(page, "메모", "notes"); await back(page);
+  await expect(appView(page, "chat")).toBeVisible(); await closed(page);
+});
+
+test("keep: 채팅 초안 → 일정 → 태스크를 다녀와도 초안과 읽던 자리가 그대로다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await seed();
+  const { id } = await seedChat(page, ["첫 화면을 정리해 줘", Array.from({ length: 24 }, (_, index) => `${index + 1}번째 검토 항목을 자세히 적습니다.`).join("\n\n")]);
+  await api(`/api/v1/chats/${id}/messages`, { text: "설계를 참고해 줘", attachments: [{ kind: "note", id: "n-design", name: "모바일 설계안" }] }); await finished(page, id);
+  await page.addInitScript((thread) => { if (!localStorage.getItem("relay-chat-v1")) localStorage.setItem("relay-chat-v1", JSON.stringify({ expanded: [], thread })); }, id);
+  await openMobile(page);
+  const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말"), scroll = chat.locator(".chat-scroll");
+  await expect(title(page)).toHaveText("첫 화면을 정리해 줘");
+  await expect(chat.locator(".chat-msg")).toHaveCount(6);
+  await input.fill("패널을 정리한 뒤에");
+  await page.waitForTimeout(300);
+  await scroll.evaluate((element) => { element.scrollTop = element.scrollHeight * .3; });
+  await page.waitForTimeout(200);
+  const read = await scroll.evaluate((element) => element.scrollTop);
+
+  // 오른쪽에는 붙인 메모와, 그 메모를 실제로 첨부한 일정·태스크만 있다.
+  await openRight(page);
+  const linked = right(page).getByRole("region", { name: "연결된 항목" });
+  await expect(linked.getByRole("button")).toHaveText([/모바일 설계안/, /화면 검토.*일정/, /화면 흐름 검토.*태스크/]);
+  await linked.getByRole("button", { name: /화면 검토/ }).tap();
+  await expect(appView(page, "calendar")).toBeVisible(); await closed(page);
+  const event = appView(page, "calendar").locator(".m-agenda li", { hasText: "화면 검토" });
+  await expect(event).toHaveAttribute("aria-current", "true");
+  await shot(page, "route-event");
+  await event.locator(".planner-chip-open", { hasText: "화면 흐름 검토" }).tap();
+  await expect(appView(page, "tasks")).toBeVisible();
+  await expect(appView(page, "tasks").locator(".m-tasks li", { hasText: "화면 흐름 검토" })).toBeVisible();
+  await shot(page, "route-task");
+  await back(page);
+  await expect(appView(page, "calendar")).toBeVisible(); await expect(event).toHaveAttribute("aria-current", "true");
+  await back(page);
+  await expect(chat).toBeVisible(); await closed(page);
+  await expect(input).toHaveText("패널을 정리한 뒤에");
+  expect(Math.abs(await scroll.evaluate((element) => element.scrollTop) - read)).toBeLessThanOrEqual(2);
+  expect(errors).toEqual([]);
+});
+
+test("back: 뒤로 가기는 확인창 → 패널 → 앞서 보던 항목 차례로 닫는다", async ({ page }) => {
+  await seed();
+  const { id } = await seedChat(page, ["지울 대화"]);
+  await page.addInitScript((thread) => localStorage.setItem("relay-chat-v1", JSON.stringify({ expanded: [], thread })), id);
+  await openMobile(page);
+  await expect(title(page)).toHaveText("지울 대화");
+  await goApp(page, "메모", "notes");
+  await openLeft(page);
+  const tree = left(page).locator(".notes-tree");
+  await tree.getByText("주간 회의", { exact: true }).tap();
+  await expect(note(page)).toHaveValue("주간 회의"); await closed(page);
+  await openLeft(page);
+  await tree.getByText("Relay", { exact: true }).tap(); await tree.getByText("설계", { exact: true }).tap();
+  await expect(left(page)).toHaveAttribute("data-open", "");
+  await tree.getByText("검토 기준", { exact: true }).tap();
+  await expect(note(page)).toHaveValue("검토 기준");
+  await back(page); await expect(note(page)).toHaveValue("주간 회의"); await closed(page);
+  await goApp(page, "채팅", "chat");
+  await openRight(page);
+  await right(page).getByRole("button", { name: "대화 지우기" }).tap();
+  const confirm = page.getByRole("alertdialog");
+  await expect(confirm).toBeVisible();
+  await back(page); await expect(confirm).toHaveCount(0); await expect(right(page)).toHaveAttribute("data-open", "");
+  await back(page); await closed(page); await expect(title(page)).toHaveText("지울 대화");
+  await back(page); await expect(appView(page, "notes")).toBeVisible(); await expect(note(page)).toHaveValue("주간 회의");
+  // 사라진 항목으로 돌아가면 그 앱의 목록이 보인다.
+  await api("/api/v1/notes", { deletes: ["n-weekly"], upserts: [] });
+  await page.reload();
+  await expect(appView(page, "notes")).toBeVisible();
+  await expect(note(page)).toHaveCount(0);
+});
+
+test("hold: 길게 누르면 원래의 우클릭 메뉴가 열리고, 손을 떼도 그 줄이 눌리지 않는다", async ({ page }) => {
+  await seed();
+  await openMobile(page);
+  await goApp(page, "메모", "notes");
+  await openLeft(page);
+  const row = left(page).locator(".notes-tree").getByText("주간 회의", { exact: true });
+  const box = (await row.boundingBox())!, x = Math.round(box.x + 20), y = Math.round(box.y + box.height / 2);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible({ timeout: 4000 });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.waitForTimeout(250);
+  await expect(menu).toBeVisible();
+  await expect(left(page)).toHaveAttribute("data-open", "");
+  await expect(menu.getByRole("menuitem", { name: "제목 바꾸기" }).first()).toBeVisible();
+});
+
+test("color: 모바일에서 고른 색은 데스크톱 설정과 같고, 색상 복원은 투명도와 테마를 건드리지 않는다", async ({ page }) => {
+  await openMobile(page);
+  await goApp(page, "설정", "settings");
+  await expect(title(page)).toHaveText("모양");
+  const settings = appView(page, "settings"), html = page.locator("html");
+  await settings.getByRole("radiogroup", { name: "주색" }).getByRole("radio", { name: "민트" }).check({ force: true });
+  await settings.getByRole("radiogroup", { name: "강조색" }).getByRole("radio", { name: "피치" }).check({ force: true });
+  await expect(html).toHaveAttribute("data-primary", "mint"); await expect(html).toHaveAttribute("data-highlight", "peach");
+  await settings.getByRole("radio", { name: "라이트" }).check({ force: true });
+  await settings.getByRole("switch", { name: "투명도 줄이기" }).check({ force: true });
+  await expect(html).toHaveAttribute("data-solid", "");
+  expect(await page.locator(".m-round").first().evaluate((element) => getComputedStyle(element).backdropFilter)).toBe("none");
+  await shot(page, "settings-light-solid");
+
+  // 같은 저장소의 데스크톱 화면에서 두 색을 확인하고 강조색을 바꾼다.
+  const wide = await page.context().newPage();
+  await wide.setViewportSize({ width: 1280, height: 860 });
+  await wide.goto(env.url); await ready(wide);
+  await wide.locator('.dock-item[aria-label="설정"]').click();
+  const look = wide.locator("#appearance-settings");
+  await expect(look.getByRole("radiogroup", { name: "주색" }).getByRole("radio", { name: "민트" })).toBeChecked();
+  await expect(look.getByRole("radiogroup", { name: "강조색" }).getByRole("radio", { name: "피치" })).toBeChecked();
+  await look.getByRole("radiogroup", { name: "강조색" }).getByRole("radio", { name: "라일락" }).check({ force: true });
+  await expect(html).toHaveAttribute("data-highlight", "lilac");
+  await wide.close();
+
+  await settings.getByRole("button", { name: "색상 기본값 복원" }).tap();
+  await expect(html).toHaveAttribute("data-primary", "blue"); await expect(html).toHaveAttribute("data-highlight", "cyan");
+  await expect(html).toHaveAttribute("data-solid", ""); await expect(html).toHaveClass(/light/);
+ 
+  await page.reload();
+  await expect(html).toHaveAttribute("data-solid", ""); await expect(html).toHaveClass(/light/);
+});
+
+test("mode: 보기 방식은 자동·모바일·데스크톱 가운데 고르고, 데스크톱 창 배치는 모바일이 바꾸지 않는다", async ({ browser }) => {
+  const layout = JSON.stringify({ version: 1, windows: { notes: { x: 120, y: 90, w: 700, h: 500, z: 1, open: true, minimized: false, maximized: false } } });
+  const context = await browser.newContext({ viewport: { width: 761, height: 900 } });
+  const page = await context.newPage();
+  await page.addInitScript((saved) => { if (!localStorage.getItem("relay-desktop-v1")) localStorage.setItem("relay-desktop-v1", saved); }, layout);
+  await page.goto(env.url);
+  await expect(page.locator(".menubar")).toBeVisible(); await expect(page.locator(".mobile")).toHaveCount(0);
+  const before = await page.evaluate(() => localStorage.getItem("relay-desktop-v1"));
+  await page.setViewportSize({ width: 760, height: 900 });
+  await expect(page.locator(".mobile")).toBeVisible(); await expect(page.locator(".menubar, .dock")).toHaveCount(0);
+  for (const [name, id] of [["일정", "calendar"], ["계산기", "calculator"]] as const) await goApp(page, name, id);
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => localStorage.getItem("relay-desktop-v1"))).toBe(before);
+  await goApp(page, "설정", "settings"); await openLeft(page);
+  await left(page).getByRole("button", { name: /^앱 설치 및 표시/ }).click();
+  await appView(page, "settings").getByRole("radio", { name: "데스크톱" }).click();
+  await expect(page.locator(".menubar")).toBeVisible(); await expect(page.locator(".mobile")).toHaveCount(0);
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.locator("#settings-view").selectOption("mobile");
+  await expect(page.locator(".mobile")).toBeVisible();
+  await goApp(page, "설정", "settings");
+  await context.close();
+});
+
+test("turn: 가로로 돌려도 모바일 화면과 적던 글이 그대로다", async ({ page }) => {
+  await seedChat(page, ["가로 화면"]);
+  await openMobile(page);
+  await openLeft(page); await left(page).getByRole("button", { name: /가로 화면/ }).tap();
+  const input = appView(page, "chat").getByLabel("보낼 말");
+  await input.fill("돌리기 전에 적은 말");
+  // 휴대폰을 가로로 들면 폭이 760px를 넘지만, 기기의 짧은 변은 그대로라 화면을 바꾸지 않는다.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 844, height: 390, deviceScaleFactor: 2, mobile: true, screenWidth: 844, screenHeight: 390, screenOrientation: { type: "landscapePrimary", angle: 90 } });
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(844);
+  await expect(page.locator(".mobile")).toBeVisible(); await expect(page.locator(".dock")).toHaveCount(0);
+  await expect(input).toHaveText("돌리기 전에 적은 말");
+  await expect(appView(page, "chat").getByRole("button", { name: "보내기" })).toBeInViewport();
+  expect(await overflow(page)).toEqual({ page: 0, body: [] });
+});

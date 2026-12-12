@@ -13,6 +13,7 @@ export type Intents = {
   sessions: { id: string };
   tasks: { id: string };
   board: { project: string; bundle: string };
+  calendar: { id: string };
   blueprint: { act: "select"; id: string } | { act: "inbox"; id: string } | { act: "add"; item: { kind: "note" | "folder"; id: string; label?: string } };
   chat: { thread: string };
   files: { path: string; select?: string };

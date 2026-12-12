@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent, type ClipboardEvent, type DragEvent, type ReactNode, type SubmitEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ChangeEvent, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type SubmitEvent } from "react";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { Popover } from "radix-ui";
 import {
@@ -17,6 +17,8 @@ import { NoteImageUpload, appendTextToNote, appendToNote, insertImages } from ".
 import { NoteFind, NoteFindBar, SourceHighlights, useNoteFind } from "./note-find";
 import { markdownExtensions } from "./markdown";
 import { alignColumn, insertRich, sourceSnippet, type InsertKind } from "./markdown/insert";
+import { useMobileApp } from "../../mobile/slots";
+import type { NoteTools } from "../../mobile/screens/notes";
 
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 const SHIFT = MOD === "⌘" ? "⇧" : "Shift+";
@@ -60,11 +62,14 @@ const asBlock = (source: HTMLTextAreaElement, text: string) => {
   return `${before && !before.endsWith("\n") ? "\n" : ""}${text}\n`;
 };
 
-/** 위쪽 서식 도구와 아래쪽 입력 창. 서식 보기에서는 고친 내용을 Markdown으로 바꿔 저장한다. */
-export function NoteDocument({ note }: { note: Note }) {
+/** 위쪽 서식 도구와 아래쪽 입력 창. 서식 보기에서는 고친 내용을 Markdown으로 바꿔 저장한다.
+ *  lead·under는 제목의 위와 아래에 놓이고, tools는 보기 설정을 다른 자리에도 그린다(모바일의 메모 머리와 오른쪽 패널). */
+export function NoteDocument({ note, lead, under, tools }: { note: Note; lead?: ReactNode; under?: ReactNode; tools?: (tools: NoteTools) => ReactNode }) {
+  const mobile = useMobileApp() !== null;
   const mode = useNoteMode((state) => state.mode);
   const setMode = useNoteMode((state) => state.setMode);
   const leading = useNoteLeading((state) => state.leading);
+  const setLeading = useNoteLeading((state) => state.setLeading);
   const { update } = useNotes.getState();
   // 이 창이 마지막으로 저장한 본문. 다른 곳(다른 탭·되살리기)에서 바뀐 본문만 편집기에 다시 넣는다.
   const emitted = useRef(note.body);
@@ -186,8 +191,13 @@ export function NoteDocument({ note }: { note: Note }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  const changeMode = (next: "rich" | "source") => { emitted.current = note.body; setMode(next); };
+  const title = {
+    id: "note-title", className: "note-title", value: note.title, placeholder: labelOf({ ...note, title: "" }), "aria-label": "제목", maxLength: 200, autoComplete: "off",
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); focusBody("start"); } },
+  };
   return <>
-    <FormatToolbar editor={mode === "rich" ? editor : null} mode={mode} onMode={(next) => { emitted.current = note.body; setMode(next); }} onDownload={download}
+    <FormatToolbar editor={mode === "rich" ? editor : null} mode={mode} onMode={changeMode} onDownload={download}
       onImage={() => fileRef.current?.click()} onInsert={addKind} finding={find.open && !find.leaving} onFind={find.toggle} />
     <input ref={fileRef} type="file" accept={IMAGE_ACCEPT} multiple hidden onChange={pickImages} data-testid="note-image-file" />
     {/* 줄간격은 본문·표·Markdown 원문이 함께 쓰는 값(styles.css의 --note-leading)이다. */}
@@ -199,9 +209,11 @@ export function NoteDocument({ note }: { note: Note }) {
       if (event.target === event.currentTarget || (event.target as HTMLElement).classList.contains("note-sheet")) { event.preventDefault(); focusBody("end"); }
     }}>
       <div className="note-sheet">
-        <input id="note-title" className="note-title" value={note.title} placeholder={labelOf({ ...note, title: "" })} aria-label="제목" maxLength={200}
-          autoComplete="off" onChange={(event) => update(note.id, { title: event.target.value })}
-          onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); focusBody("start"); } }} />
+        {lead}
+        {/* 좁은 화면에서는 긴 제목이 여러 줄로 다 보인다. */}
+        {mobile ? <div className="m-title-field" data-value={title.value || title.placeholder}><textarea {...title} rows={1} onChange={(event) => update(note.id, { title: event.target.value.replace(/\s*\n\s*/g, " ") })} /></div>
+          : <input {...title} onChange={(event) => update(note.id, { title: event.target.value })} />}
+        {under}
         {mode === "rich"
           ? <EditorContent editor={editor} className="note-rich" />
           : <div className="note-source-wrap">
@@ -216,6 +228,7 @@ export function NoteDocument({ note }: { note: Note }) {
       </div>
     </div>
     </div>
+    {tools?.({ mode, setMode: changeMode, find: () => { if (!find.open || find.leaving) find.toggle(); }, download, leading, leadings: NOTE_LEADINGS, setLeading })}
   </>;
 }
 

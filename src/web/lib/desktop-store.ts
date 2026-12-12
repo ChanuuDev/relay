@@ -5,6 +5,7 @@ import { DOCK_ORDER_KEY, readDockOrder, sameOrder, writeDockOrder } from "./dock
 import { captureFrame } from "./motion";
 import { menuBarHeight } from "./pwa";
 import { forgetBounds, popoutApp } from "./popout";
+import { currentShell, type Shell } from "./view-mode";
 
 export type Win = { open: boolean; minimized: boolean; maximized: boolean; x: number; y: number; w: number; h: number; z: number };
 export type Windows = Record<AppId, Win>;
@@ -96,6 +97,8 @@ interface DesktopState {
   focused: AppId | null;
   nextZ: number;
   mobile: boolean;
+  /** 지금 그리는 화면. 모바일 화면(src/web/mobile)에서 open은 「불러 둔 앱」, focused는 「보고 있는 앱」이고 창 배치는 읽지도 쓰지도 않는다. */
+  shell: Shell;
   closing: Transient;
   minimizing: Transient;
   /** Dock 아이콘 순서. 모바일 탭바도 같은 순서를 쓴다. */
@@ -111,6 +114,7 @@ interface DesktopState {
   resize: (id: AppId, w: number, h: number, x?: number, y?: number) => void;
   resetLayout: () => void;
   setMobile: (mobile: boolean) => void;
+  setShell: (shell: Shell) => void;
   clampAll: (W: number, H: number) => void;
   setDockOrder: (order: AppId[]) => void;
 }
@@ -134,18 +138,32 @@ function raise(state: DesktopState, id: AppId, patch: Partial<Win> = {}) {
   return { windows, nextZ, focused: id, closing: without(state.closing, id), minimizing: without(state.minimizing, id) };
 }
 
+/** 모바일 화면이 처음 보일 앱: 열고 들어온 세션 → 마지막에 보던 앱 → 채팅. */
+const firstMobileApp = (): AppId => (enteredSession() ? "sessions" : readMobileApp() ?? "chat");
+/** 모바일 화면의 앱들. 채팅은 다른 앱을 보는 동안에도 답을 받도록 늘 불러 둔다. */
+function mobileWindows(app: AppId): Windows {
+  const windows = defaults(window.innerWidth, window.innerHeight);
+  for (const id of APP_IDS) windows[id] = { ...windows[id], open: id === app || id === "chat", z: id === app ? 2 : id === "chat" ? 1 : 0 };
+  return windows;
+}
+
 function initialState() {
   const W = window.innerWidth, H = window.innerHeight;
+  const shell = currentShell();
+  if (shell === "mobile") {
+    const app = firstMobileApp();
+    return { windows: mobileWindows(app), focused: app as AppId | null, nextZ: 3, mobile: true, shell, closing: {} as Transient, minimizing: {} as Transient, dockOrder: readDockOrder() };
+  }
   // 별도 창은 그 앱 하나만 창 전체에 그린다. 바탕화면 배치는 읽지도 쓰지도 않고, 좁아져도 모바일 셸로 바꾸지 않는다(앱 안 레이아웃이 폭을 따른다).
   if (popoutApp) {
     const windows = defaults(W, H);
     for (const id of APP_IDS) windows[id] = { ...windows[id], open: id === popoutApp, z: id === popoutApp ? 1 : 0 };
-    return { windows, focused: popoutApp as AppId | null, nextZ: 2, mobile: false, closing: {} as Transient, minimizing: {} as Transient, dockOrder: readDockOrder() };
+    return { windows, focused: popoutApp as AppId | null, nextZ: 2, mobile: false, shell, closing: {} as Transient, minimizing: {} as Transient, dockOrder: readDockOrder() };
   }
   const mobile = isMobileWidth(W);
   const windows = restore(W, H, mobile);
   const nextZ = Math.max(0, ...APP_IDS.map((id) => windows[id].z)) + 1;
-  return { windows, focused: topmost(windows, { closing: {}, minimizing: {} }), nextZ, mobile, closing: {} as Transient, minimizing: {} as Transient, dockOrder: readDockOrder() };
+  return { windows, focused: topmost(windows, { closing: {}, minimizing: {} }), nextZ, mobile, shell, closing: {} as Transient, minimizing: {} as Transient, dockOrder: readDockOrder() };
 }
 
 /** 닫기 전에 물어볼 창. guard가 true를 돌려주면 지금은 닫지 않고, 사용자가 동의하면 guard가 proceed를 불러 닫는다. */
@@ -154,6 +172,8 @@ export function guardClose(id: AppId, guard: (proceed: () => void) => boolean) {
   closeGuards.set(id, guard);
   return () => { if (closeGuards.get(id) === guard) closeGuards.delete(id); };
 }
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
 export const useDesktop = create<DesktopState>((set, get) => ({
   ...initialState(),
@@ -164,6 +184,11 @@ export const useDesktop = create<DesktopState>((set, get) => ({
     const closeNow = () => {
       // 앱 창은 운영체제 창이다. 안의 것만 닫으면 빈 창이 남는다.
       if (popoutApp === id) { window.close(); return; }
+      // 모바일 화면에는 닫을 창이 없다. 보던 앱을 닫으면 바로 앞에 보던 앱으로 돌아간다.
+      if (get().shell === "mobile") {
+        set((state) => { const back = topmost(state.windows, { closing: {}, minimizing: {} }, id) ?? "chat"; return state.focused === id ? raise(state, back) : state; });
+        return;
+      }
       set((state) => (state.closing[id] || !state.windows[id].open ? state : {
         closing: { ...state.closing, [id]: true },
         focused: topmost(state.windows, { closing: state.closing, minimizing: state.minimizing }, id),
@@ -202,9 +227,27 @@ export const useDesktop = create<DesktopState>((set, get) => ({
     try { localStorage.removeItem(STORE_KEY); } catch { /* 저장소가 없어도 기본 배치는 적용된다. */ }
     // 앱 창에는 되돌릴 배치가 없다. 바탕화면 창이 위에서 지운 것을 알아채 스스로 되돌린다(아래 storage).
     if (popoutApp) return;
+    if (get().shell === "mobile") return;
     set({ windows: defaults(window.innerWidth, window.innerHeight), focused: "sessions", nextZ: 3, mobile: get().mobile, closing: {}, minimizing: {} });
   },
-  setMobile: (mobile) => set((state) => (state.mobile === mobile ? state : { mobile })),
+  setMobile: (mobile) => set((state) => (state.mobile === mobile || state.shell === "mobile" ? state : { mobile })),
+  // 데스크톱 배치는 떠나기 전에 저장하고, 돌아올 때 저장된 대로 되살린다.
+  setShell: (shell) => {
+    const state = get();
+    if (state.shell === shell) return;
+    if (shell === "mobile") {
+      if (saveTimer !== undefined) saveLayout();
+      const app = state.focused ?? readMobileApp() ?? "chat";
+      set({ shell, mobile: true, windows: mobileWindows(app), focused: app, nextZ: 3, closing: {}, minimizing: {} });
+      return;
+    }
+    const W = window.innerWidth, H = window.innerHeight, mobile = isMobileWidth(W), app = state.focused;
+    const windows = restore(W, H, mobile);
+    const nextZ = Math.max(0, ...APP_IDS.map((id) => windows[id].z)) + 1;
+    set({ shell, mobile, windows, nextZ, focused: topmost(windows, { closing: {}, minimizing: {} }), closing: {}, minimizing: {} });
+    // 모바일에서 보던 앱은 데스크톱에서도 맨 앞에 보인다.
+    if (app) get().open(app);
+  },
   clampAll: (W, H) => set((state) => {
     if (state.mobile) return state;
     const windows = { ...state.windows };
@@ -218,7 +261,6 @@ export const useDesktop = create<DesktopState>((set, get) => ({
   }),
 }));
 
-let saveTimer: ReturnType<typeof setTimeout> | undefined;
 function saveLayout() {
   clearTimeout(saveTimer);
   saveTimer = undefined;

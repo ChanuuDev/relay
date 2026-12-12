@@ -27,7 +27,7 @@ const PROVIDER_ICONS = new Map([
   ["google", "/icons/providers/google.png"],
 ]);
 
-function ProviderAvatar({ provider, agent }: Pick<Session, "provider" | "agent">) {
+export function ProviderAvatar({ provider, agent }: Pick<Session, "provider" | "agent">) {
   const icon = PROVIDER_ICONS.get(provider);
   return icon ? <img className="agent-avatar" data-provider={provider} src={icon} alt="" width={28} height={28} title={provider} draggable={false} decoding="async" />
     : <span className="agent-avatar" data-provider={provider} title={provider}>{agent.slice(0, 1).toUpperCase()}</span>;

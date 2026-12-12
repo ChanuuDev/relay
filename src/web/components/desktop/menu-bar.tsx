@@ -5,7 +5,7 @@ import { APPS, APP_IDS, type AppId } from "../../lib/app-config";
 import { setDesktopShell, useDesktopShell } from "../../lib/desktop-shell";
 import { useDesktop } from "../../lib/desktop-store";
 import { popScale, spinIn } from "../../lib/motion";
-import { useInstall } from "../../lib/pwa";
+import { useInstall } from "../../lib/install";
 import { useUI } from "../../lib/store";
 import type { Theme } from "../../lib/theme";
 import { RelayMark } from "./app-icons";

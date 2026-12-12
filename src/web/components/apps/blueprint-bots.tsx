@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot, CheckCircle2, ExternalLink, Globe, MessageSquare, MessagesSquare, Pencil, Plus, RefreshCw, Search, Send, Trash2, Webhook, X,
 } from "lucide-react";
@@ -109,6 +109,10 @@ export function BlueprintBotsView() {
     setShowForm(true);
   }
 
+  // 폼은 목록 위에 펴진다. 아래쪽 봇에서 「수정」을 눌러도 폼이 보이도록 그 자리로 간다.
+  const formRef = useRef<HTMLElement>(null);
+  useEffect(() => { if (showForm) formRef.current?.scrollIntoView({ block: "nearest" }); }, [showForm, form.id]);
+
   async function submitProfile(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -190,7 +194,7 @@ export function BlueprintBotsView() {
       </section>
 
       {showForm && (
-        <section className="bp-bots-section bp-profile-form-card" aria-label={form.id ? "Webhook 봇 수정" : "Webhook 봇 추가"}>
+        <section ref={formRef} className="bp-bots-section bp-profile-form-card" aria-label={form.id ? "Webhook 봇 수정" : "Webhook 봇 추가"}>
           <div className="bp-bots-head">
             <h3>{form.id ? "Webhook 봇 수정" : "새 Webhook 봇 등록"}</h3>
             <Button type="button" variant="ghost" size="icon-xs" aria-label="닫기" onClick={() => setShowForm(false)}>

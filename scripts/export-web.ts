@@ -29,7 +29,8 @@ for (const [route, asset] of assets) {
   } else if (route === "/") {
     if (!asset.body.includes('<meta name="relay-build"')) throw new Error("index.html에 relay-build 메타가 없습니다.");
     write(route, asset.body.replace('<meta name="relay-build"', '<meta name="relay-web" content="1">\n  <meta name="relay-build"'));
-  } else write(route, asset.body);
+  } else if (route === "/mobile/install") write(`${route}/index.html`, asset.body);
+  else write(route, asset.body);
 }
 write(MERMAID_FRAME_PATH, mermaidFrameHtml);
 write("/sw-web.js", readFileSync("src/web/generated/sw-web.js"));

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko" data-mobile-shell data-page="install">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#101114">
+  <meta name="application-name" content="Relay">
+  <meta name="apple-mobile-web-app-title" content="Relay">
+  <meta name="description" content="Relay를 휴대폰 홈 화면에 앱으로 설치하는 방법">
+  <title>Relay 설치</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-180.png">
+  <link rel="manifest" href="/mobile.webmanifest">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/install.js" type="module"></script>
+</head>
+<body>
+  <main class="mobile m-install">
+    <div class="m-aurora" aria-hidden="true"></div>
+    <div class="m-install-page">
+      <header class="m-install-top"><a class="m-round" href="/" aria-label="Relay로 돌아가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7M19 12H5"/></svg></a></header>
+      <div class="m-install-hero">
+        <img src="/icons/app-512.png" alt="" width="104" height="104">
+        <h1>홈 화면에서 바로 여세요</h1>
+        <p>주소창 없이 앱처럼 열리고, 마지막에 하던 일로 이어집니다.</p>
+      </div>
+
+      <section class="m-install-card" data-for="ready" hidden>
+        <h2>이 기기에 설치할 수 있습니다</h2>
+        <p>단추를 누르면 브라우저가 한 번 더 확인합니다. 홈 화면에 Relay 아이콘이 생깁니다.</p>
+      </section>
+      <section class="m-install-card" data-for="android" hidden>
+        <h2>브라우저 메뉴에서 설치합니다</h2>
+        <ol>
+          <li>Chrome 오른쪽 위의 메뉴<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5h.01M12 12h.01M12 19h.01"/></svg>를 엽니다.</li>
+          <li><b>홈 화면에 추가</b> 또는 <b>앱 설치</b>를 누릅니다.</li>
+          <li><b>설치</b>를 누르면 홈 화면에 Relay가 생깁니다.</li>
+        </ol>
+        <p><b>바로가기 만들기</b>는 앱 설치가 아니어서 주소창이 함께 보입니다.</p>
+      </section>
+      <section class="m-install-card" data-for="ios" hidden>
+        <h2>Safari의 공유 메뉴에서 추가합니다</h2>
+        <ol>
+          <li>공유<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M7 11H5v10h14V11h-2"/></svg>를 누릅니다.</li>
+          <li><b>홈 화면에 추가</b>를 고릅니다.</li>
+          <li><b>웹 앱으로 열기</b>가 보이면 켭니다.</li>
+          <li><b>추가</b>를 누릅니다.</li>
+        </ol>
+        <p>iPhone의 상태 표시줄과 홈 표시기는 앱에서도 그대로 보입니다.</p>
+      </section>
+      <section class="m-install-card" data-for="inapp" hidden>
+        <h2>기본 브라우저에서 열어 주세요</h2>
+        <p>다른 앱 안에서 뜬 화면에서는 설치할 수 없습니다. 주소를 복사해 Chrome이나 Safari에서 여세요. 지금 화면에서도 Relay는 그대로 쓸 수 있습니다.</p>
+      </section>
+      <section class="m-install-card" data-for="insecure" hidden>
+        <h2>이 주소에서는 설치할 수 없습니다</h2>
+        <p>앱 설치에는 HTTPS 주소가 필요합니다. HTTPS로 연결한 Relay를 휴대폰에서 연 뒤 다시 들어오세요.</p>
+      </section>
+      <section class="m-install-card" data-for="desktop" hidden>
+        <h2>휴대폰에서 이 안내를 여세요</h2>
+        <p>휴대폰 브라우저로 HTTPS 주소의 Relay를 열고 <b>설정 → 앱 설치 및 표시</b>로 들어갑니다. PC의 로컬 주소는 휴대폰에서 열리지 않습니다. 이 PC에는 Relay 설정의 <b>앱으로 설치</b>로 설치합니다.</p>
+      </section>
+      <section class="m-install-card" data-for="done" hidden>
+        <h2>설치했습니다</h2>
+        <p>홈 화면의 Relay를 누르세요. 앱에서 다시 로그인해야 할 수 있습니다. 이 탭은 닫아도 됩니다.</p>
+      </section>
+      <section class="m-install-card" data-for="app" hidden>
+        <h2>이미 앱으로 쓰고 있습니다</h2>
+        <p>더 할 일이 없습니다. 왼쪽 위 화살표를 누르면 하던 일로 돌아갑니다.</p>
+      </section>
+
+      <p class="m-install-state" role="status"><span id="install-mode">실행 상태를 확인하는 중입니다.</span><span id="install-note"></span></p>
+      <p class="m-install-foot">설치하지 않아도 같은 화면과 기능을 그대로 씁니다.</p>
+      <div class="m-install-act">
+        <button type="button" class="m-primary" id="install-run" hidden>앱 설치</button>
+        <button type="button" class="m-primary" id="install-copy" hidden>주소 복사</button>
+        <a class="m-install-back" href="/">Relay로 돌아가기</a>
+      </div>
+      <noscript>설치 안내를 보려면 JavaScript를 켜 주세요.</noscript>
+    </div>
+  </main>
+</body>
+</html>

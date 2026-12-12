@@ -8,6 +8,9 @@ import { AppIcon } from "../desktop/app-icons";
 import { useDesktop } from "../../lib/desktop-store";
 import { canonicalUrl, displayUrl, fetchTitle, keyOf, playerUrl, searchUrl, thumbnailUrl, useYouTube, type Page, type Recent, type Target } from "../../lib/youtube";
 
+import { YouTubePanels } from "../../mobile/screens/small-apps";
+import { MobileOnly, useMobileApp } from "../../mobile/slots";
+
 const HOME: Page = { kind: "home" };
 const label = (entry: Recent) => entry.title ?? displayUrl(entry.target);
 const openExternal = (url: string) => { window.open(url, "_blank", "noopener,noreferrer"); };
@@ -24,6 +27,7 @@ export function YouTubeWindow() {
   const focused = useDesktop((state) => state.focused === "youtube");
   const isOpen = useDesktop((state) => state.windows.youtube.open);
   const wasOpen = useRef(isOpen);
+  const mobile = useMobileApp() !== null;
   const [address, setAddress] = useState("");
   const [loadedKey, setLoadedKey] = useState("");
   const addressRef = useRef<HTMLInputElement>(null);
@@ -41,10 +45,11 @@ export function YouTubeWindow() {
   useEffect(() => { setAddress(page.kind === "home" ? "" : displayUrl(page)); }, [page]);
   // 크롬의 새 탭처럼, 앞에 있는 창의 시작 페이지에서는 주소창에 초점을 둔다.
   useEffect(() => {
-    if (!focused || page.kind !== "home") return;
+    // 모바일에서는 누르지 않았는데 화면 키보드가 올라오지 않게 한다.
+    if (mobile || !focused || page.kind !== "home") return;
     const frame = requestAnimationFrame(() => addressRef.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
-  }, [focused, page]);
+  }, [mobile, focused, page]);
   // 영상 제목은 oEmbed로 읽어 최근 목록에 남긴다.
   useEffect(() => {
     if (page.kind !== "video") return;
@@ -95,6 +100,7 @@ export function YouTubeWindow() {
         </InputGroup>
       </form>
     </WindowTitleBar>}>
+    <MobileOnly><YouTubePanels page={page} recent={recent} label={label} onOpen={open} onHome={home} onReload={reload} onExternal={openExternal} onRemove={removeRecent} onClear={clearRecent} /></MobileOnly>
     {error !== null && <div className="browser-notice" role="alert">
       <TriangleAlert aria-hidden="true" />
       <span>유튜브 영상·재생목록 주소나 영상 ID만 창 안에서 열 수 있습니다.</span>

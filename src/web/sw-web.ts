@@ -22,10 +22,13 @@ const CACHE = "relay-web-shell-v1";
 /** 처음 설치할 때 받아 두는 화면 자산. src/web/public/sw.js의 목록과 같다. */
 const SHELL = ["/", "/app.js", "/style.css", "/theme.js", "/icon.svg", "/manifest.webmanifest", "/fonts/PretendardVariable.woff2",
   "/fonts/JetBrainsMono-latin.woff2", "/fonts/JetBrainsMono-latin-italic.woff2", "/fonts/JetBrainsMono-latin-ext.woff2", "/fonts/JetBrainsMono-latin-ext-italic.woff2",
+  "/mobile/install", "/install.js", "/mobile.webmanifest", "/icons/app-512.png", "/icons/apple-touch-180.png",
   "/wallpaper-dark.jpg", "/wallpaper-light.jpg", "/icons/app-192.png", "/icons/sessions.png", "/icons/command.png", "/icons/settings.png", "/icons/youtube.png", "/icons/notes.png", "/icons/blueprint.png", "/icons/chat.png", "/icons/files.png", "/icons/viewer.png", "/icons/calculator.png", "/icons/office.png", "/icons/activity.png", "/icons/tasks.png", "/icons/board.png", "/icons/calendar.png",
   "/office/kit-night.png", "/office/floors-night.png", "/office/kit-birch.png", "/office/floors-birch.png", "/office/kit-oak.png", "/office/floors-oak.png",
   "/office/backdrop-night.webp", "/office/backdrop-birch.webp", "/office/backdrop-oak.webp", "/office/worker.png", "/office/badges.png"];
 const APP_ROUTE = /^\/(?:sessions\/[^/]+)?$/;
+/** 휴대폰 설치 안내는 따로 된 페이지라 제 이름으로 보관한다. */
+const INSTALL_PAGE = "/mobile/install";
 
 let credentials: Credentials | null = null;
 let build = "";
@@ -107,8 +110,9 @@ scope.addEventListener("fetch", (event) => {
     return;
   }
   if (request.method !== "GET" || url.origin !== scope.location.origin) return;
-  if (request.mode === "navigate" && !APP_ROUTE.test(url.pathname)) return;
-  const key = request.mode === "navigate" ? "/" : url.pathname;
+  const page = APP_ROUTE.test(url.pathname) ? "/" : url.pathname === INSTALL_PAGE ? INSTALL_PAGE : null;
+  if (request.mode === "navigate" && !page) return;
+  const key = request.mode === "navigate" ? page! : url.pathname;
   event.respondWith((async () => {
     try {
       const response = await fetch(request);

@@ -4,26 +4,28 @@ import { Download, LogOut, Plus, X } from "lucide-react";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { NativeSelect, NativeSelectOption } from "../ui/native-select";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Window } from "../desktop/window";
 import { ErrorNotice } from "../session-common";
+import { AppearanceSettings } from "./appearance-settings";
 import { onIntent } from "../../lib/app-intent";
 import { openDockSettings, setDesktopShell, useDesktopShell } from "../../lib/desktop-shell";
 import { useDesktop } from "../../lib/desktop-store";
-import { DEFAULT_FONT_SIZE, FONT_SIZES, type FontSize } from "../../lib/font-size";
-import { useInstall } from "../../lib/pwa";
+import { useInstall } from "../../lib/install";
 import { activateCredentials, browserMode, currentCredentials, signOut } from "../../lib/browser-mode";
 import { saveCredentials } from "../../lib/credentials";
 import { useChat } from "../../lib/chat";
 import type { PcInfo } from "../../lib/remote-api";
 import { useUI } from "../../lib/store";
-import type { Theme } from "../../lib/theme";
 import { COLORS, DEFAULT_WALLPAPER, MAX_CUSTOM_IMAGES, PRESETS, deleteCustomImage, imageLabel, prepareImage, presetUrl, sameChoice, storeCustomImage, type WallpaperChoice } from "../../lib/wallpaper";
 import type { Connection } from "../desktop/menu-bar";
 import type { HealthData } from "../../lib/queries";
+import { useViewMode, VIEW_MODES, type ViewMode } from "../../lib/view-mode";
+import { MobileSettings, showSettings } from "../../mobile/screens/settings";
+import { useMobileApp } from "../../mobile/slots";
 
 /** 다른 앱이 설정의 어느 자리를 보라고 하면 그 자리로 간다. 막 열린 창이면 그려질 때까지 잠깐 기다린다. */
 onIntent("settings", ({ anchor }) => {
+  showSettings(anchor);
   let tries = 0;
   const show = () => {
     const target = document.getElementById(anchor);
@@ -33,59 +35,53 @@ onIntent("settings", ({ anchor }) => {
   setTimeout(show, 0);
 });
 
-const THEMES: { value: Theme; label: string }[] = [{ value: "dark", label: "다크" }, { value: "light", label: "라이트" }, { value: "system", label: "시스템" }];
 const CONNECTION_LABEL: Record<Connection, string> = { online: "연결됨", pending: "확인 중…", offline: "연결 끊김" };
 
 export function SettingsWindow({ health, healthError, connection }: {
   health?: HealthData; healthError: Error | null; connection: Connection;
 }) {
-  const theme = useUI((state) => state.theme);
-  const setTheme = useUI((state) => state.setTheme);
-  const fontSize = useUI((state) => state.fontSize);
-  const setFontSize = useUI((state) => state.setFontSize);
   const shell = useUI((state) => state.shell);
   const setShell = useUI((state) => state.setShell);
   const resetLayout = useDesktop((state) => state.resetLayout);
+  const viewMode = useViewMode((state) => state.mode), setViewMode = useViewMode((state) => state.setMode);
+  const mobile = useMobileApp() !== null;
+  const command = <section className="settings-group">
+    <h3>명령</h3>
+    <div className="settings-row">
+      <label htmlFor="settings-shell">셸 종류</label>
+      <NativeSelect id="settings-shell" size="sm" value={shell} onChange={(event) => setShell(event.target.value as typeof shell)}>
+        <NativeSelectOption value="powershell">PowerShell</NativeSelectOption><NativeSelectOption value="bash">Bash</NativeSelectOption>
+      </NativeSelect>
+    </div>
+    {mobile && <p className="settings-note">명령 앱이 만드는 명령을 어느 셸에 맞출지 정합니다.</p>}
+  </section>;
+  const windows = <section className="settings-group" id="window-settings">
+    <h3>창</h3>
+    <DockSettings />
+    {!mobile && <div className="settings-row"><label htmlFor="settings-view">보기 방식</label>
+      <NativeSelect id="settings-view" size="sm" value={viewMode} onChange={(event) => setViewMode(event.target.value as ViewMode)}>
+        {VIEW_MODES.map((mode) => <NativeSelectOption key={mode.value} value={mode.value}>{mode.label}</NativeSelectOption>)}
+      </NativeSelect></div>}
+    <div className="settings-row"><span>창 배치</span><Button size="sm" variant="outline" onClick={resetLayout}>창 배치 초기화</Button></div>
+    <p className="settings-note">{mobile ? "데스크톱 보기에서 쓰던 창 위치와 크기를 지우고 기본 배치로 되돌립니다." : "자동은 휴대폰 크기의 화면에서 모바일 보기를 씁니다. 창 배치를 초기화하면 저장된 창 위치와 크기를 지우고 기본 배치로 되돌립니다."}</p>
+  </section>;
+  const storage = browserMode ? <BrowserAccount health={health} healthError={healthError} connection={connection} />
+    : <StorageInfo health={health} healthError={healthError} connection={connection} />;
+  if (mobile) return <Window id="settings"><MobileSettings health={health} connection={connection} connectionText={CONNECTION_LABEL[connection]}
+    parts={{ wallpaper: <><WallpaperSettings />{windows}</>, command, storage }} /></Window>;
   return <Window id="settings" bodyClassName="settings-body material-chrome">
-    <section className="settings-group">
-      <h3>모양</h3>
-      <div className="settings-row">
-        <fieldset className="theme-field"><legend>테마</legend>
-          {THEMES.map((item) => <span key={item.value} className="theme-option">
-            <input type="radio" id={`theme-${item.value}`} name="theme" value={item.value} checked={theme === item.value} onChange={() => setTheme(item.value)} />
-            <label htmlFor={`theme-${item.value}`}>{item.label}</label>
-          </span>)}
-        </fieldset>
-      </div>
-      <div className="settings-row">
-        <label htmlFor="settings-font-size">글자 크기</label>
-        <Select value={String(fontSize)} onValueChange={(value) => setFontSize(Number(value) as FontSize)}>
-          <SelectTrigger id="settings-font-size" size="sm"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {FONT_SIZES.map((size) => <SelectItem key={size} value={String(size)}>{size === DEFAULT_FONT_SIZE ? `${size}px (기본)` : `${size}px`}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-      <p className="settings-note">시스템을 고르면 운영체제의 밝기 설정을 따릅니다. 글자 크기는 창 안의 글자에 적용되고 메뉴바와 Dock은 그대로 둡니다.</p>
-    </section>
+    <AppearanceSettings />
     <WallpaperSettings />
-    <section className="settings-group">
-      <h3>명령</h3>
-      <div className="settings-row">
-        <label htmlFor="settings-shell">셸 종류</label>
-        <NativeSelect id="settings-shell" size="sm" value={shell} onChange={(event) => setShell(event.target.value as typeof shell)}>
-          <NativeSelectOption value="powershell">PowerShell</NativeSelectOption><NativeSelectOption value="bash">Bash</NativeSelectOption>
-        </NativeSelect>
-      </div>
-    </section>
-    <section className="settings-group" id="window-settings">
-      <h3>창</h3>
-      <DockSettings />
-      <div className="settings-row"><span>창 배치</span><Button size="sm" variant="outline" onClick={resetLayout}>창 배치 초기화</Button></div>
-      <p className="settings-note">저장된 창 위치와 크기를 지우고 기본 배치로 되돌립니다.</p>
-    </section>
+    {command}
+    {windows}
     <AppSettings />
-    {browserMode ? <BrowserAccount health={health} healthError={healthError} connection={connection} /> : <section className="settings-group" id="storage-info">
+    {storage}
+  </Window>;
+}
+
+/** 이 PC의 저장소(로컬 모드) 또는 이 PC가 이어진 원격 서버. */
+function StorageInfo({ health, healthError, connection }: { health?: HealthData; healthError: Error | null; connection: Connection }) {
+  return <section className="settings-group" id="storage-info">
       <h3>저장소</h3>
       <ErrorNotice id="global-error" error={healthError} />
       <div className="settings-row"><span>{health?.mode === "remote" ? "원격 서버" : "데이터베이스"}</span><code>{health?.mode === "remote" ? health.remote?.url : health?.databasePath ?? "확인 중…"}</code></div>
@@ -94,8 +90,7 @@ export function SettingsWindow({ health, healthError, connection }: {
       <div className="settings-row"><span>모드</span><Badge variant="outline">{health?.mode === "remote" ? "원격" : "로컬"}</Badge></div>
       {health?.remote && <div className="settings-row"><span>원격 연결</span><span>{health.remote.reachable ? `연결됨 (${health.remote.latencyMs ?? 0}ms)` : "연결 끊김"} · 대기 {health.remote.outbox.pending}건 · 실패 {health.remote.outbox.failed}건</span></div>}
       <p className="settings-note">모드 전환은 Electron 앱의 트레이 메뉴 ‘설정’에서 합니다. 화면은 127.0.0.1에서만 열리는 로컬 서버입니다. 세션 기록은 Agent가 CLI로 남기고, 이 화면은 목록 정리(작업 상태·고정·종료·삭제)와 메모 저장·가져오기만 합니다. 쓰기는 같은 화면에서 보낸 JSON만 받습니다.</p>
-    </section>}
-  </Window>;
+    </section>;
 }
 
 /** Windows 앱의 독바 분리 모드. 앱 밖에서는 보이지 않는다. */
@@ -154,7 +149,7 @@ function BrowserAccount({ health, healthError, connection }: { health?: HealthDa
       </NativeSelect>
     </div>
     <div className="settings-row"><span>로그인</span><Button id="browser-logout" size="sm" variant="outline" disabled={leaving}
-      onClick={() => { setLeaving(true); void signOut("로그아웃했습니다. 이 브라우저에 저장한 토큰을 지웠습니다."); }}><LogOut />로그아웃</Button></div>
+      onClick={() => { setLeaving(true); void signOut("로그아웃했습니다. 이 브라우저에 저장한 토큰을 지웠습니다.", true); }}><LogOut />로그아웃</Button></div>
     <p className="settings-note">이 화면은 원격 Relay에 바로 연결합니다. 토큰과 주소는 이 브라우저에만 암호화해 두고(AES-GCM, 키는 꺼낼 수 없는 형태로 IndexedDB에 보관), 로그아웃하면 둘 다 지웁니다. 고른 PC에서 Relay가 원격 모드로 켜져 있으면 그 PC의 파일이 파일 탐색기의 이 PC 자리에 보이고, 채팅에서 그 PC의 봇과 이야기할 수 있습니다. 원격 서버 파일은 원격 서버 드라이브에 보입니다. 봇을 만들고 설정하는 일과 기본 앱으로 열기·시스템 클립보드 같은 Windows 연동은 그 PC 앞에서만 됩니다.</p>
   </section>;
 }

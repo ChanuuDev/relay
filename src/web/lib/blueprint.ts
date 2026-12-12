@@ -139,7 +139,7 @@ interface BlueprintState {
   saveBotProfile: (input: BotProfileInput) => Promise<BotProfile>;
   deleteBotProfile: (id: string) => Promise<void>;
   fetchDeliveries: (blueprintId?: string, sync?: boolean) => Promise<BotDelivery[]>;
-  deliverBlueprint: (bpId: string, req: BotDeliveryInput) => Promise<{ delivery: BotDelivery; compiled: CompiledBlueprint }>;
+  deliverBlueprint: (bpId: string, req: BotDeliveryInput) => Promise<{ delivery: BotDelivery }>;
   replyDelivery: (deliveryId: string, body: string) => Promise<BotDelivery>;
   openDeliveryChat: (deliveryId: string) => Promise<void>;
   fetchInbox: () => Promise<InboxListResponse | null>;
@@ -694,12 +694,20 @@ export const useBlueprints = create<BlueprintState>((set, get) => ({
     requestOsNotificationPermission();
     // 서버가 최신 설계도를 컴파일하도록 보류 중인 변경을 먼저 저장한다.
     await flushBlueprints();
+    const known = new Set(get().deliveries.map((d) => d.id));
     const res = await fetch(`${API}/${encodeURIComponent(bpId)}/deliver`, {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(req),
+    }).catch(async (error: unknown) => {
+      // 보낸 뒤 응답만 잃었을 수 있다. 전달 기록에 방금 것이 있으면 그것으로 이어 가, 다시 눌러 두 번 보내지 않게 한다.
+      const items = await get().fetchDeliveries(bpId);
+      const sent = items.find((d) => d.blueprintId === bpId && d.targetId === req.target.targetId && !known.has(d.id));
+      if (!sent) throw error;
+      return sent;
     });
+    if (!(res instanceof Response)) return { delivery: res };
     if (!res.ok) throw new Error(await apiError(res, "봇에 전달할 수 없습니다."));
     const data = await res.json() as { delivery: BotDelivery; compiled: CompiledBlueprint };
     set((s) => ({ deliveries: [data.delivery, ...s.deliveries.filter((d) => d.id !== data.delivery.id)].slice(0, 60) }));

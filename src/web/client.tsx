@@ -1,6 +1,6 @@
 // 브라우저 모드의 fetch 감싸기를 다른 화면 모듈보다 먼저 설치한다(메모·계산기 모듈은 불러올 때 첫 요청을 보낸다).
 import { activateCredentials, browserMode, signOut, takeNotice, UNAUTHORIZED_EVENT } from "./lib/browser-mode";
-import { StrictMode, useEffect, useRef, useState } from "react";
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { RotateCw, X } from "lucide-react";
@@ -33,17 +33,24 @@ import { listLocation, navigate, useUI } from "./lib/store";
 import { isMobileWidth, useDesktop } from "./lib/desktop-store";
 import { listenIntents } from "./lib/app-intent";
 import { copyText } from "./lib/feedback";
-import { applyTheme, isDark, readTheme, THEME_KEY, watchSystemTheme } from "./lib/theme";
+import { applyTheme, isDark, readTheme, watchSystemTheme } from "./lib/theme";
+import { applyPalette, followLook, readPalette } from "./lib/palette";
 import { applyFontSize, FONT_SIZE_KEY, readFontSize } from "./lib/font-size";
 import { listCustomImages, readWallpaper, WALLPAPER_KEY } from "./lib/wallpaper";
-import { setupPwa, syncTitlebarColor, useInstall } from "./lib/pwa";
+import { useInstall } from "./lib/install";
+import { setupPwa, syncTitlebarColor } from "./lib/pwa";
 import { popoutApp, rememberBounds, type PopoutApp } from "./lib/popout";
-import { APPS } from "./lib/app-config";
+import { APPS, type AppId } from "./lib/app-config";
+import { currentShell, followViewMode, useViewMode } from "./lib/view-mode";
+import { claimBrowser } from "./lib/account";
 import { loadCredentials, saveCredentials } from "./lib/credentials";
+import { held } from "./lib/hold";
 import { watchKeyboard } from "./lib/touch";
 import { BrowserLogin } from "./components/browser-login";
+import { MobileShell } from "./mobile/shell";
 
 const queryClient = new QueryClient();
+const RECHECK_MS = 3000;
 const editing = () => {
   const element = document.activeElement as HTMLElement | null;
   return Boolean(element && (element.isContentEditable || element.matches("input, textarea, select")));
@@ -52,6 +59,7 @@ const editing = () => {
 setupPwa(() => useDesktop.getState().clampAll(window.innerWidth, window.innerHeight));
 // 저장한 글자 크기는 첫 렌더 전에 적용한다. 그 전에는 빈 바탕만 보이므로 테마처럼 선적용 스크립트가 필요 없다.
 applyFontSize(useUI.getState().fontSize, false);
+applyPalette(useUI.getState().palette, false);
 // 휴대폰 키보드가 뜨면 창을 그 위까지만 채운다.
 watchKeyboard();
 // 별도 창은 닫거나 옮긴 자리를 기억해 다음에 같은 자리(다른 모니터 포함)에 열린다.
@@ -60,16 +68,22 @@ if (popoutApp) rememberBounds(popoutApp);
 listenIntents();
 
 /** 서버가 다른 화면 빌드로 다시 떴으면(relay web --reload, 재설치) 새 화면으로 바꾼다.
- *  입력 중이면 끊지 않고 알리며(true), 탭이 가려지면 그때 새로 고친다. 메모는 pagehide에서 저장된다. */
+ *  입력 중이거나 끊기면 안 되는 일(hold.ts)이 있으면 끊지 않고 알리며(true), 일이 끝나거나 탭이 가려지면 그때 새로 고친다.
+ *  메모·채팅 초안은 pagehide에서 저장되므로 가려진 탭은 입력 칸에 초점이 있어도 새로 고친다. */
 function useBuildReload(serverBuild: string | undefined) {
   const [updateReady, setUpdateReady] = useState(false);
+  const shown = useRef(false);
+  shown.current = updateReady;
   useEffect(() => {
     if (!serverBuild || !isOutdated(serverBuild)) return;
-    if (!editing()) { reloadFor(serverBuild); return; }
+    const free = () => !held() && (document.hidden || !editing());
+    if (free()) { reloadFor(serverBuild); return; }
     setUpdateReady(true);
-    const hidden = () => { if (document.hidden) reloadFor(serverBuild); };
-    document.addEventListener("visibilitychange", hidden);
-    return () => document.removeEventListener("visibilitychange", hidden);
+    const later = () => { if (free()) reloadFor(serverBuild); };
+    // 안내를 닫았으면 보고 있는 동안에는 건드리지 않는다.
+    const timer = setInterval(() => { if (shown.current) later(); }, RECHECK_MS);
+    document.addEventListener("visibilitychange", later);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", later); };
   }, [serverBuild]);
   return [updateReady, setUpdateReady] as const;
 }
@@ -101,14 +115,14 @@ function loadCustomImages(isCancelled = () => false) {
   });
 }
 
-/** 테마·글자 크기·바탕화면은 창끼리 같다. 다른 창(설정 앱 창, 다른 탭)에서 바꾸면 이 창도 바로 따라간다. */
+/** 테마·주색·강조색·글자 크기·바탕화면은 창끼리 같다. 다른 창(설정 앱 창, 다른 탭)에서 바꾸면 이 창도 바로 따라간다. */
 function useSharedAppearance() {
   useEffect(() => {
     let cancelled = false;
     loadCustomImages(() => cancelled);
     const follow = (event: StorageEvent) => {
       if (event.storageArea !== localStorage) return;
-      if (event.key === THEME_KEY) { const theme = readTheme(); applyTheme(theme, false); useUI.setState({ theme }); }
+      if (followLook(event)) useUI.setState({ theme: readTheme(), palette: readPalette() });
       else if (event.key === FONT_SIZE_KEY) { const fontSize = readFontSize(); applyFontSize(fontSize, false); useUI.setState({ fontSize }); }
       else if (event.key === WALLPAPER_KEY) { useUI.setState({ wallpaper: readWallpaper() }); loadCustomImages(() => cancelled); }
     };
@@ -167,6 +181,8 @@ function useSessions(health: UseQueryResult<HealthData>) {
   useEffect(() => {
     const pop = () => {
       useUI.getState().syncLocation();
+      // 모바일 화면은 뒤로 갈 자리마다 앱과 항목을 적어 두고 스스로 되돌린다(mobile/nav.ts).
+      if (useDesktop.getState().shell === "mobile") return;
       if (/^\/sessions\/[^/]+$/.test(location.pathname)) useDesktop.getState().open("sessions");
     };
     window.addEventListener("popstate", pop);
@@ -230,8 +246,15 @@ function SessionsHost({ health }: { health: UseQueryResult<HealthData> }) {
   return <SessionsWindow {...useSessions(health).view} />;
 }
 
+/** 세션 창 없이 명령 앱만 그릴 때. 고른 세션은 주소에서 읽는다. */
+function CommandHost({ health }: { health: UseQueryResult<HealthData> }) {
+  useUI((state) => state.location);
+  const id = /^\/sessions\/([^/]+)$/.exec(location.pathname)?.[1];
+  return <CommandWindow detail={useQuery(resource<DetailData>(`/api/v1/sessions/${id}`, Boolean(id)))} health={health.data} copy={copyText} />;
+}
+
 /** 앱 창 하나에 그릴 앱. */
-function AppView({ app, health }: { app: PopoutApp; health: UseQueryResult<HealthData> }) {
+function AppView({ app, health }: { app: AppId; health: UseQueryResult<HealthData> }) {
   switch (app) {
     case "sessions": return <SessionsHost health={health} />;
     case "activity": return <ActivityWindow />;
@@ -246,7 +269,54 @@ function AppView({ app, health }: { app: PopoutApp; health: UseQueryResult<Healt
     case "viewer": return <ViewerWindow />;
     case "calculator": return <CalculatorWindow copy={copyText} />;
     case "settings": return <SettingsWindow health={health.data} healthError={health.error} connection={connectionOf([health], health)} />;
+    case "command": return <CommandHost health={health} />;
+    case "youtube": return <YouTubeWindow />;
   }
+}
+
+/** 설치한 앱을 서버 없이 열었으면(보관본 화면) Windows에 등록한 relay:// 링크로 백그라운드 서버를 켠다. 서버가 뜨면 3초 폴링이 스스로 다시 잇는다.
+ *  브라우저는 처음엔 사용자 조작 없이 외부 링크를 열지 않으므로, 그때는 `서버 켜기`를 눌러 `항상 허용`을 고른 뒤부터 자동으로 켜진다. 끊긴 동안은 1분마다 다시 시도한다.
+ *  브라우저 모드는 이 PC의 서버가 아니라 원격 Relay에 붙으므로 켜지 않는다. */
+function useServerLaunch(offline: boolean, error: Error | null) {
+  const unreachable = !browserMode && offline && error instanceof ConnectionError;
+  useEffect(() => {
+    if (!unreachable) return;
+    autoLaunchServer();
+    const timer = setInterval(autoLaunchServer, AUTO_LAUNCH_INTERVAL);
+    return () => clearInterval(timer);
+  }, [unreachable]);
+}
+
+/** 휴대폰 화면. 앱의 화면과 상태는 바탕화면과 같은 것을 쓰고, 껍데기(상단 바와 양쪽 패널)만 다르다. */
+function MobileRoot() {
+  const health = useQuery(resource<HealthData>("/api/v1/health"));
+  const dark = useDark();
+  const [updateReady, setUpdateReady] = useBuildReload(health.data?.build);
+  const connection = connectionOf([health], health);
+  useSharedAppearance();
+  useServerLaunch(connection === "offline", health.error);
+  useEffect(() => { document.title = "Relay"; syncTitlebarColor(); }, [dark]);
+  return <MobileShell connection={connection} view={(app) => <AppView app={app} health={health} />}>
+    <InboxToasts />
+    {updateReady && <UpdateToast build={health.data?.build} onClose={() => setUpdateReady(false)} />}
+    <Feedback />
+  </MobileShell>;
+}
+
+/** 바탕화면과 모바일 화면 가운데 하나만 띄운다(설정 → 보기 방식). 폭이나 방식이 바뀌면 그 자리에서 바꾸고, 보던 앱은 그대로 이어진다. */
+function Main() {
+  const shell = useDesktop((state) => state.shell);
+  const mode = useViewMode((state) => state.mode), solid = useViewMode((state) => state.solid);
+  useLayoutEffect(() => { document.documentElement.toggleAttribute("data-mobile-shell", shell === "mobile"); }, [shell]);
+  useLayoutEffect(() => { document.documentElement.toggleAttribute("data-solid", solid); }, [solid]);
+  useEffect(() => {
+    const fit = () => useDesktop.getState().setShell(currentShell(mode));
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [mode]);
+  useEffect(() => { window.addEventListener("storage", followViewMode); return () => window.removeEventListener("storage", followViewMode); }, []);
+  return shell === "mobile" ? <MobileRoot /> : <App />;
 }
 
 function App() {
@@ -274,16 +344,7 @@ function App() {
     const name = detail.data?.session.sessionName ?? "세션 상세";
     document.title = detail.data?.session && id ? (standalone ? name : `${name} · Relay`) : "Relay";
   }, [id, detail.data?.session.sessionName, standalone]);
-  // 설치한 앱을 서버 없이 열었으면(보관본 화면) Windows에 등록한 relay:// 링크로 백그라운드 서버를 켠다. 서버가 뜨면 3초 폴링이 스스로 다시 잇는다.
-  // 브라우저는 처음엔 사용자 조작 없이 외부 링크를 열지 않으므로, 그때는 `서버 켜기`를 눌러 `항상 허용`을 고른 뒤부터 자동으로 켜진다. 끊긴 동안은 1분마다 다시 시도한다.
-  // 브라우저 모드는 이 PC의 서버가 아니라 원격 Relay에 붙으므로 켜지 않는다.
-  const unreachable = !browserMode && connection === "offline" && health.error instanceof ConnectionError;
-  useEffect(() => {
-    if (!unreachable) return;
-    autoLaunchServer();
-    const timer = setInterval(autoLaunchServer, AUTO_LAUNCH_INTERVAL);
-    return () => clearInterval(timer);
-  }, [unreachable]);
+  useServerLaunch(connection === "offline", health.error);
 
   return <div className="desktop" data-shell="desktop" data-mobile={mobile ? "" : undefined}>
     <a className="skip-link" href="#workspace">본문으로 건너뛰기</a>
@@ -331,6 +392,8 @@ function BrowserGate() {
   if (phase === "loading") return <div className="desktop" data-shell="loading"><Wallpaper dark={isDark(useUI.getState().theme)} /></div>;
   if (phase === "login") return <BrowserLogin notice={notice} onLogin={async (credentials) => {
     await saveCredentials(credentials);
+    // 앞사람이 보던 화면은 이미 읽어 두었으므로, 다른 사람이 로그인하면 처음부터 새로 연다.
+    if (await claimBrowser(credentials)) { location.reload(); return; }
     activateCredentials(credentials);
     setPhase("ready");
   }} />;
@@ -338,6 +401,6 @@ function BrowserGate() {
 }
 
 /** 주소가 별도 창이면 그 앱만, 아니면 바탕화면 전체를 그린다. */
-const Screen = () => (popoutApp ? <PopoutShell app={popoutApp} /> : <App />);
+const Screen = () => (popoutApp ? <PopoutShell app={popoutApp} /> : <Main />);
 
 createRoot(document.getElementById("root")!).render(<StrictMode><QueryClientProvider client={queryClient}><TooltipProvider delayDuration={250}>{browserMode ? <BrowserGate /> : <Screen />}</TooltipProvider></QueryClientProvider></StrictMode>);

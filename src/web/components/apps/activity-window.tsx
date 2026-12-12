@@ -7,6 +7,8 @@ import { WindowTitleBar } from "../desktop/window-title-bar";
 import { Button } from "../ui/button";
 import { openSession, parseDate, PROVIDER_ORDER, TASK_AGENTS, timeZone, todayKey } from "../../lib/planner";
 import { ProviderMark } from "./planner-common";
+import { ActivityPanels } from "../../mobile/screens/small-apps";
+import { MobileOnly } from "../../mobile/slots";
 
 const WEEKS = 53;
 const longDay = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric", weekday: "short" });
@@ -76,6 +78,7 @@ export function ActivityWindow() {
   useEffect(() => { const card = cardRef.current; if (card && card.scrollWidth > card.clientWidth) card.scrollLeft = card.scrollWidth; }, [start, activity.data]);
   const detail = counts.get(selected);
   const sessions = day.data?.sessions ?? [];
+  const streak = back === 0 ? streaks.current : activityStreaks(activity.data?.days ?? [], end).current;
 
   return <Window id="activity" bodyClassName="planner-body activity-body material-chrome" header={
     <WindowTitleBar id="activity" right={<div className="cal-tools" role="group" aria-label="기간">
@@ -86,6 +89,9 @@ export function ActivityWindow() {
           onClick={() => { const next = Math.max(0, back - 1); setBack(next); setSelected(next === 0 ? today : addDays(today, -364 * next)); }}><ChevronRight aria-hidden="true" /></Button>
       </div>
     </div>} />}>
+    <MobileOnly><ActivityPanels period={periodLabel} days={activity.data?.days ?? []} selected={selected} sessions={sessions} onSelect={setSelected} facts={[
+      ["총 기록", `${number.format(activity.data?.total ?? 0)}회`], ["기록한 날", `${number.format(activity.data?.activeDays ?? 0)}일`], ["세션", `${number.format(activity.data?.sessions ?? 0)}개`],
+      [back === 0 ? "현재 연속" : "기간 끝 연속", `${streak}일`], ["최장 연속", `${streaks.longest}일`]]} /></MobileOnly>
     <div className="activity-scroll">
       {activity.isError && <div className="browser-notice" role="alert"><TriangleAlert aria-hidden="true" /><span>잔디를 불러오지 못했습니다. {(activity.error as Error).message}</span></div>}
       <div className="activity-top">
@@ -93,7 +99,7 @@ export function ActivityWindow() {
           <div><dt>총 기록</dt><dd>{number.format(activity.data?.total ?? 0)}<small>회</small></dd></div>
           <div><dt>기록한 날</dt><dd>{number.format(activity.data?.activeDays ?? 0)}<small>일</small></dd></div>
           <div><dt>세션</dt><dd>{number.format(activity.data?.sessions ?? 0)}<small>개</small></dd></div>
-          <div data-accent=""><dt>{back === 0 ? "현재 연속" : "기간 끝 연속"}</dt><dd><Flame aria-hidden="true" />{back === 0 ? streaks.current : activityStreaks(activity.data?.days ?? [], end).current}<small>일</small></dd></div>
+          <div data-accent=""><dt>{back === 0 ? "현재 연속" : "기간 끝 연속"}</dt><dd><Flame aria-hidden="true" />{streak}<small>일</small></dd></div>
           <div><dt>최장 연속</dt><dd>{streaks.longest}<small>일</small></dd></div>
         </dl>
         <div className="planner-agents activity-providers" role="radiogroup" aria-label="에이전트">

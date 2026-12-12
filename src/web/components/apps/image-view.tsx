@@ -22,6 +22,13 @@ export function ImageView({ src, name, toolbar, meta, side, broken, focusable, s
   const scrollRef = useRef<HTMLDivElement>(null);
   const pending = useRef<{ x: number; y: number; ratio: number; from: number } | null>(null);
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  /** 닿아 있는 손가락들. 둘이면 벌리고 오므려 확대하고, 가운데를 따라 옮긴다. */
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ gap: number; scale: number; x: number; y: number } | null>(null);
+  const spread = () => {
+    const [a, b] = Array.from(fingers.current.values());
+    return a && b ? { gap: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null;
+  };
   useEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
@@ -80,18 +87,34 @@ export function ImageView({ src, name, toolbar, meta, side, broken, focusable, s
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     const element = scrollRef.current;
     pressed.current = event.target === element;
+    if (element && event.pointerType === "touch") {
+      fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const now = natural ? spread() : null;
+      if (now) { drag.current = null; pressed.current = false; pinch.current = { ...now, scale }; element.setPointerCapture(event.pointerId); return; }
+    }
     if (!element || !overflow || event.button !== 0) return;
     drag.current = { x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop };
     element.setPointerCapture(event.pointerId);
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const element = scrollRef.current;
+    if (fingers.current.has(event.pointerId)) fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const from = pinch.current, now = from && spread();
+    if (element && from && now) {
+      const rect = element.getBoundingClientRect();
+      element.scrollLeft -= now.x - from.x; element.scrollTop -= now.y - from.y;
+      pinch.current = { ...from, x: now.x, y: now.y };
+      zoomTo(from.scale * (now.gap / from.gap), now.x - rect.left, now.y - rect.top);
+      return;
+    }
     if (!element || !drag.current) return;
     element.scrollLeft = drag.current.left - (event.clientX - drag.current.x);
     element.scrollTop = drag.current.top - (event.clientY - drag.current.y);
   };
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     drag.current = null;
+    fingers.current.delete(event.pointerId);
+    pinch.current = null;
     try { scrollRef.current?.releasePointerCapture(event.pointerId); } catch { /* 이미 풀렸을 수 있다. */ }
   };
   function onKey(event: KeyboardEvent<HTMLDivElement>) {

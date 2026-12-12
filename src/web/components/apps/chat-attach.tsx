@@ -11,6 +11,7 @@ import { openBlueprint, openLocalFile, openLocalFolder, openMemo, openSession } 
 import { useChat, type ChatAttachment } from "../../lib/chat";
 import { useLightbox } from "../../lib/chat-lightbox";
 import { touchScreen } from "../../lib/touch";
+import { useMobileApp } from "../../mobile/slots";
 
 /** 같은 첨부인지 가리는 열쇠(메모·블루프린트·세션·채팅은 ID, 파일은 경로). */
 export function attachmentKey(item: ChatAttachment): string {
@@ -24,10 +25,10 @@ export function attachmentKey(item: ChatAttachment): string {
 }
 
 const clip = (value: string, max = 200) => (value.length > max ? `${value.slice(0, max - 1)}…` : value);
-const ICONS: Record<ChatAttachment["kind"], LucideIcon> = {
+export const ATTACHMENT_ICONS: Record<ChatAttachment["kind"], LucideIcon> = {
   note: FileText, folder: Folder, file: FileIcon, directory: FolderOpen, image: ImageIcon, upload: Paperclip, blueprint: Workflow, session: History, chat: MessagesSquare,
 };
-const KIND_LABEL: Record<ChatAttachment["kind"], string> = {
+export const ATTACHMENT_LABELS: Record<ChatAttachment["kind"], string> = {
   note: "Relay 메모", folder: "Relay 메모 폴더", file: "파일", directory: "폴더", image: "그림", upload: "올린 파일", blueprint: "블루프린트", session: "Relay 세션", chat: "다른 채팅",
 };
 
@@ -60,7 +61,7 @@ function uploadUrl(item: ChatAttachment): string | null {
 }
 
 /** 첨부를 누르면: 올린 그림은 그 자리에서 크게, 메모는 메모 창에서, 파일은 뷰어 창에서, 블루프린트·세션은 그 창에서, 다른 채팅은 이 창에서 연다. */
-function openAttachment(item: ChatAttachment) {
+export function openAttachment(item: ChatAttachment) {
   const say = useChat.getState().say;
   const picture = uploadUrl(item);
   if (picture) { useLightbox.getState().show({ src: picture, name: item.name }); return; }
@@ -91,15 +92,15 @@ export function AttachmentChips({ items, onRemove, pending = 0 }: { items: ChatA
   if (!items.length && !pending) return null;
   return <ul className="chat-chips" aria-label="첨부">
     {items.map((item) => {
-      const Icon = ICONS[item.kind];
+      const Icon = ATTACHMENT_ICONS[item.kind];
       const picture = uploadUrl(item);
       const detail = item.kind === "session" ? `${item.provider} · ${item.id}` : item.kind === "chat" ? item.name : item.path ?? item.id ?? item.name;
       const body = <>
         {picture ? <img className="chat-chip-thumb" src={picture} alt="" loading="lazy" /> : <Icon aria-hidden="true" />}
         <span className="chat-chip-name">{item.name}</span>
       </>;
-      return <li key={attachmentKey(item)} className="chat-chip" data-kind={item.kind} title={`${KIND_LABEL[item.kind]} · ${detail}`}>
-        <button type="button" className="chat-chip-open" aria-label={`${KIND_LABEL[item.kind]} ${item.name} ${picture ? "크게 보기" : "열기"}`} onClick={() => openAttachment(item)}>{body}</button>
+      return <li key={attachmentKey(item)} className="chat-chip" data-kind={item.kind} title={`${ATTACHMENT_LABELS[item.kind]} · ${detail}`}>
+        <button type="button" className="chat-chip-open" aria-label={`${ATTACHMENT_LABELS[item.kind]} ${item.name} ${picture ? "크게 보기" : "열기"}`} onClick={() => openAttachment(item)}>{body}</button>
         {onRemove && <button type="button" className="chat-chip-remove" aria-label={`${item.name} 빼기`} onClick={() => onRemove(item)}><X aria-hidden="true" /></button>}
       </li>;
     })}
@@ -397,6 +398,7 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("menu");
   const picker = useRef<HTMLInputElement>(null);
+  const mobile = useMobileApp() !== null;
   const keys = useMemo(() => new Set(attachments.map(attachmentKey)), [attachments]);
   const full = attachments.length >= MAX_CHAT_ATTACHMENTS;
   const has = (item: ChatAttachment) => keys.has(attachmentKey(item));
@@ -420,7 +422,7 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId
     <Popover.Portal>
       <Popover.Content className="chat-attach material-menu" data-view={view} side="top" align="start" sideOffset={10} alignOffset={-6} collisionPadding={12}
         aria-label={view === "menu" ? "붙일 것 고르기" : TITLES[view]}
-        onCloseAutoFocus={(event) => { event.preventDefault(); if (!touchScreen) document.querySelector<HTMLTextAreaElement>(".chat-textarea")?.focus({ preventScroll: true }); }}>
+        onCloseAutoFocus={(event) => { event.preventDefault(); if (!touchScreen) document.querySelector<HTMLElement>(".chat-editor")?.focus({ preventScroll: true }); }}>
         {view === "menu" ? <div className="chat-attach-menu" role="menu" aria-label="붙일 것 고르기">
           {choice("notes", FileText, "Relay 메모", "메모나 폴더를 ID로 전합니다")}
           {choice("blueprints", Workflow, "블루프린트", "설계도를 ID로 전합니다")}
@@ -430,7 +432,7 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId
           {choice("files", FolderOpen, "파일 탐색기", "이 PC의 파일·폴더를 경로로 전합니다")}
           <button type="button" className="chat-attach-choice" role="menuitem" onClick={() => { setOpen(false); picker.current?.click(); }}>
             <span className="chat-attach-icon" data-kind="upload"><Upload aria-hidden="true" /></span>
-            <span className="chat-attach-text"><strong>그림·파일 올리기</strong><small>붙여 넣거나(Ctrl+V) 끌어 놓아도 됩니다</small></span>
+            <span className="chat-attach-text"><strong>그림·파일 올리기</strong><small>{mobile ? "이 기기의 사진과 파일을 골라 붙입니다" : "붙여 넣거나(Ctrl+V) 끌어 놓아도 됩니다"}</small></span>
           </button>
         </div> : <div className="chat-attach-panel">
           <div className="chat-attach-head">

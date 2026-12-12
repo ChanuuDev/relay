@@ -1,12 +1,13 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Popover } from "radix-ui";
-import { Gauge } from "lucide-react";
+import { Bold, Code, Ellipsis, Gauge, List, ListOrdered, SquareCode, Strikethrough, TextQuote, type LucideIcon } from "lucide-react";
 import { NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES, type ChatContext } from "@relay/core";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { agentProvider } from "../../lib/chat";
 import { EFFORT_LABELS, effortsOf, mainRows, percent, usageRows, useNativeBots, type NativeBotEffort, type NativeBotEngine, type NativeBotView } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
 import { browserMode } from "../../lib/browser-mode";
+import type { ChatFormatKind } from "./chat-editor";
 
 /* 채팅 입력창의 작은 계기들: 모델, 추론 강도, 컨텍스트 윈도우를 얼마나 썼는지, 구독 한도를 얼마나 썼는지. */
 
@@ -86,14 +87,56 @@ export function ContextRing({ context }: { context?: ChatContext }) {
         </svg>
       </button>
     </Popover.Trigger>
-    <MeterCard label="컨텍스트 윈도우" className="chat-meter-context">
-      <div className="chat-meter-row" data-tone={ratio === null ? undefined : toneOf(ratio)}>
-        <span className="chat-meter-line"><strong>컨텍스트 윈도우</strong>{ratio !== null && <b>{percent(ratio)}</b>}</span>
-        {ratio !== null && <Bar ratio={ratio} label="컨텍스트 윈도우" />}
-        <small>{!context ? "첫 답이 오면 이 대화가 얼마나 찼는지 보입니다." : ratio === null ? `${count(context.used)}토큰을 썼습니다.` : `${count(context.window!)}토큰 중 ${count(context.used)}토큰`}</small>
-      </div>
-    </MeterCard>
+    <MeterCard label="컨텍스트 윈도우" className="chat-meter-context"><ContextRow context={context} /></MeterCard>
   </Popover.Root>;
+}
+
+function ContextRow({ context }: { context?: ChatContext }) {
+  const ratio = context?.window ? Math.min(1, context.used / context.window) : null;
+  return <div className="chat-meter-row" data-tone={ratio === null ? undefined : toneOf(ratio)}>
+    <span className="chat-meter-line"><strong>컨텍스트 윈도우</strong>{ratio !== null && <b>{percent(ratio)}</b>}</span>
+    {ratio !== null && <Bar ratio={ratio} label="컨텍스트 윈도우" />}
+    <small>{!context ? "첫 답이 오면 이 대화가 얼마나 찼는지 보입니다." : ratio === null ? `${count(context.used)}토큰을 썼습니다.` : `${count(context.window!)}토큰 중 ${count(context.used)}토큰`}</small>
+  </div>;
+}
+
+const FORMATS: ReadonlyArray<[ChatFormatKind, string, LucideIcon]> = [["bold", "굵게", Bold], ["strike", "취소선", Strikethrough], ["code", "코드", Code], ["fence", "코드 블록", SquareCode], ["bullet", "글머리 목록", List], ["number", "번호 목록", ListOrdered], ["quote", "인용", TextQuote]];
+
+/** 더보기: 좁은 입력창에서 도구 줄에 다 놓지 못한 것(추론 강도·컨텍스트)과 서식. 화면 키보드에서 치기 어려운 기호를 단추로 넣는다. */
+export function ComposerMore({ bot, model, effort, onEffort, context, onFormat }: {
+  bot?: NativeBotView; model: string | null; effort: NativeBotEffort | null; onEffort: (value: NativeBotEffort | null) => void;
+  /** 컨텍스트를 알려 주는 에이전트면 그 값(아직 답이 없으면 value가 없다). */
+  context?: { value?: ChatContext };
+  onFormat: (kind: ChatFormatKind) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const formatting = useRef(false);
+  return <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Trigger asChild><button type="button" className="chat-more" aria-label="도구 더 보기" title="도구 더 보기: 서식과 설정" onMouseDown={(event) => event.preventDefault()}><Ellipsis aria-hidden="true" /></button></Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content className="chat-meter chat-more-card material-menu" side="top" align="end" sideOffset={10} collisionPadding={12} aria-label="도구 더 보기"
+        onOpenAutoFocus={(event) => event.preventDefault()} onCloseAutoFocus={(event) => { if (formatting.current) event.preventDefault(); formatting.current = false; }}>
+        <div className="chat-more-formats" role="group" aria-label="서식">
+          {FORMATS.map(([kind, label, Icon]) => <button key={kind} type="button" aria-label={label} title={label} onMouseDown={(event) => event.preventDefault()} onClick={() => { formatting.current = true; setOpen(false); onFormat(kind); }}><Icon aria-hidden="true" /></button>)}
+        </div>
+        {bot && <EffortRow bot={bot} model={model} value={effort} onChange={onEffort} />}
+        {context && <ContextRow context={context.value} />}
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>;
+}
+
+/** 더보기 안의 추론 강도. 한눈에 보고 누르는 단추 한 줄이다. */
+function EffortRow({ bot, model, value, onChange }: { bot: NativeBotView; model: string | null; value: NativeBotEffort | null; onChange: (value: NativeBotEffort | null) => void }) {
+  const listed = useModels(bot.engine), own = model ?? bot.model;
+  const efforts = listed ? effortsOf(listed, own) : [];
+  if (!efforts.length && !value) return null;
+  const base = own === bot.model ? bot.effort : null;
+  return <div className="chat-more-effort"><strong id="chat-more-effort">추론 강도</strong>
+    <div role="radiogroup" aria-labelledby="chat-more-effort">
+      {[null, ...efforts, ...(value && !efforts.includes(value) ? [value] : [])].map((item) => <button key={item ?? BASE} type="button" role="radio" aria-checked={value === item} onClick={() => onChange(item)}>{item ? EFFORT_LABELS[item] : base ? `봇 설정 (${EFFORT_LABELS[base]})` : "기본"}</button>)}
+    </div>
+  </div>;
 }
 
 const USAGE_POLL_MS = 3 * 60_000;

@@ -1,0 +1,289 @@
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent } from "react";
+import { create } from "zustand";
+import { ArrowUp, Square } from "lucide-react";
+import { chatCommandName, chatCommandTokens, chatMentionTokens, chatTrigger, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, type ChatContext } from "@relay/core";
+import { touchScreen } from "../../lib/touch";
+import { useChat, type ChatAttachment, type ChatThread, type ChatTune } from "../../lib/chat";
+import { effortsOf, errorText, useNativeBots } from "../../lib/native-bots";
+import { commandToken, fileToken, folderToken, insertToken, rememberCommand, withoutMention } from "../../lib/chat-complete";
+import { commandsKey, useChatCommands } from "../../lib/chat-commands";
+import { readDrafts, touchDraft } from "../../lib/chat-drafts";
+import { holdReload } from "../../lib/hold";
+import { useRoute, useRouteOf } from "../../lib/chat-route";
+import { AgentSelect, RouteStrip } from "./chat-agent-select";
+import { AttachMenu, AttachmentChips, attachmentKey, uploadAttachments, uploadFilesOf } from "./chat-attach";
+import { ChatComplete, type CompleteHandle, type CompletePick } from "./chat-complete";
+import { ChatEditor, type ChatEditorHandle } from "./chat-editor";
+import { ComposerMore, ContextRing, EffortSelect, ModelSelect, UsageMeter } from "./chat-meters";
+import { tokensOf, useKnown } from "./chat-text";
+
+/* 대화 위에 떠 있는 입력부: 첨부와 사용량, 다음 말을 받을 에이전트, 글 쓰는 칸과 그 아래의 도구. */
+
+/** 보내지 않은 글은 채팅마다 기억한다. 다른 채팅을 보고 와도, 화면을 새로 열어도 남는다(chat-drafts.ts). */
+const left = readDrafts();
+const drafts = new Map(left.flatMap(([key, { text }]) => (text ? [[key, text] as const] : [])));
+/** 글에 적은 `@경로`와 그것이 붙인 파일(채팅마다). 글에서 지우면 첨부도 빠지고, 첨부를 빼면 글에서도 지운다. */
+const mentions = new Map(left.flatMap(([key, { links }]) => (links.length ? [[key, new Map(links)] as const] : [])));
+const keep = (key: string) => touchDraft(key, () => ({ text: drafts.get(key) ?? "", files: useComposer.getState().attached[key] ?? [], links: [...(mentions.get(key) ?? [])] }));
+
+const NONE: ChatAttachment[] = [];
+type ComposerState = {
+  /** 채팅마다 아직 보내지 않은 첨부. */
+  attached: Record<string, ChatAttachment[]>;
+  /** 채팅마다 올리는 중인 파일 수. */
+  uploading: Record<string, number>;
+  /** 채팅마다 마지막으로 보낸 글. 보내는 동안 다른 채팅을 보고 온 입력 칸도 이것을 보고 비운다. */
+  sent: Record<string, { text: string }>;
+  toggle(key: string, item: ChatAttachment): void;
+  add(key: string, items: ChatAttachment[]): void;
+  /** 보낸 글과 첨부만 걷는다. 보내는 동안 고쳐 쓴 글과 새로 붙인 것은 남긴다. */
+  settle(key: string, text: string, attachments: readonly ChatAttachment[]): void;
+  upload(key: string, files: File[]): Promise<void>;
+};
+/** 보내기 전의 첨부. 입력창의 `+`·붙여넣기와 대화 자리의 끌어 놓기가 함께 쓴다. */
+export const useComposer = create<ComposerState>((set, get) => ({
+  attached: Object.fromEntries(left.flatMap(([key, { files }]) => (files.length ? [[key, files] as const] : []))), uploading: {}, sent: {},
+  toggle(key, item) {
+    const current = get().attached[key] ?? NONE;
+    const id = attachmentKey(item);
+    const next = current.some((entry) => attachmentKey(entry) === id) ? current.filter((entry) => attachmentKey(entry) !== id) : [...current, item];
+    set((state) => ({ attached: { ...state.attached, [key]: next } }));
+    keep(key);
+  },
+  add(key, items) {
+    if (!items.length) return;
+    const current = get().attached[key] ?? NONE;
+    const seen = new Set(current.map(attachmentKey));
+    const fresh = items.filter((item) => !seen.has(attachmentKey(item)) && Boolean(seen.add(attachmentKey(item))));
+    const room = Math.max(0, MAX_CHAT_ATTACHMENTS - current.length);
+    if (fresh.length > room) useChat.getState().say(`한 번에 ${MAX_CHAT_ATTACHMENTS}개까지 붙일 수 있습니다.`);
+    set((state) => ({ attached: { ...state.attached, [key]: [...current, ...fresh.slice(0, room)] } }));
+    keep(key);
+  },
+  settle(key, text, attachments) {
+    if ((drafts.get(key) ?? "") === text) { drafts.delete(key); mentions.delete(key); }
+    draftTunes.delete(key);
+    const gone = new Set(attachments.map(attachmentKey));
+    set((state) => ({ attached: { ...state.attached, [key]: (state.attached[key] ?? NONE).filter((item) => !gone.has(attachmentKey(item))) }, sent: { ...state.sent, [key]: { text } } }));
+    keep(key);
+  },
+  async upload(key, files) {
+    if (!files.length) return;
+    const bump = (delta: number) => set((state) => ({ uploading: { ...state.uploading, [key]: Math.max(0, (state.uploading[key] ?? 0) + delta) } }));
+    bump(files.length);
+    try { get().add(key, await uploadAttachments(files)); } finally { bump(-files.length); }
+  },
+}));
+
+// 보내거나 올리는 중에 새로 고치면 받아들여졌는지 알 수 없게 된다.
+holdReload(() => useChat.getState().posting || useRoute.getState().pending !== null || Object.values(useComposer.getState().uploading).some((count) => count > 0));
+
+/** 파일을 끌어 올리는 동안 표시를 켜고, 놓으면 그 파일들을 넘긴다. 글이나 창 안의 다른 끌기는 건드리지 않는다. */
+export function useFileDrop(onFiles: (files: File[]) => void) {
+  const [dropping, setDropping] = useState(false);
+  const depth = useRef(0);
+  const carries = (event: DragEvent) => Array.from(event.dataTransfer.types).includes("Files");
+  const handlers = {
+    onDragEnter: (event: DragEvent) => { if (!carries(event)) return; event.preventDefault(); depth.current += 1; setDropping(true); },
+    onDragOver: (event: DragEvent) => { if (!carries(event)) return; event.preventDefault(); event.dataTransfer.dropEffect = "copy"; },
+    onDragLeave: (event: DragEvent) => { if (!carries(event)) return; depth.current = Math.max(0, depth.current - 1); if (!depth.current) setDropping(false); },
+    onDrop: (event: DragEvent) => {
+      if (!carries(event)) return;
+      event.preventDefault();
+      depth.current = 0;
+      setDropping(false);
+      const files = Array.from(event.dataTransfer.files);
+      if (files.length) onFiles(files);
+    },
+  };
+  return [dropping, handlers] as const;
+}
+
+/** 새 채팅에서 고른 모델과 추론 강도. 첫 말에 실어 보내고 잊는다. */
+const draftTunes = new Map<string, ChatTune>();
+const PLAIN: ChatTune = { model: null, effort: null };
+
+/** 보내기를 눌러도 초점을 입력 칸에 두어, 이어 말할 때 휴대폰 키보드가 내려갔다 올라오지 않게 한다. */
+const keepKeyboard = (event: MouseEvent) => event.preventDefault();
+
+/** open은 봇이 답하는 중에도 말을 더할 수 있는 채팅이다(Relay 봇). relayBotId는 Relay 봇의 ID, agent는 봇을 돌리는 에이전트의 이름이다. */
+export function ChatComposer({ draftKey, botName, working, open, thread, relayBotId, agent, model, effort, context, unsure }: {
+  draftKey: string; botName: string; working: boolean; open: boolean; thread?: ChatThread; relayBotId: string | null; agent?: string; context?: ChatContext;
+  /** 앞의 답이 어떻게 끝났는지 몰라, 확인하기 전에는 보낼 수 없다. */
+  unsure: boolean;
+} & ChatTune) {
+  const threadId = thread?.id;
+  const [text, setText] = useState(() => drafts.get(draftKey) ?? "");
+  const ownBot = useNativeBots((state) => (relayBotId ? state.items.find((item) => item.id === relayBotId) : undefined));
+  // 다음 말을 받을 에이전트. 모델·강도·사용량·`/` 목록은 모두 그 에이전트를 기준으로 보인다.
+  const route = useRouteOf(thread, ownBot), target = route?.target;
+  const relayBot = useMemo(() => (ownBot && target && target.engine !== ownBot.engine ? { ...ownBot, engine: target.engine, model: null, effort: null } : ownBot), [ownBot, target?.engine]);
+  const [draftTune, setDraftTune] = useState(() => draftTunes.get(draftKey) ?? PLAIN);
+  const tune: ChatTune = target ? { model: target.model, effort: target.effort } : threadId ? { model, effort } : draftTune;
+  const stoppable = Boolean(relayBotId);
+  const posting = useChat((state) => state.posting);
+  const editor = useRef<ChatEditorHandle>(null);
+  const attachments = useComposer((state) => state.attached[draftKey] ?? NONE);
+  const uploading = useComposer((state) => state.uploading[draftKey] ?? 0);
+  const routing = useRoute((state) => state.pending !== null);
+  const offline = useChat((state) => state.offline);
+  // 답하는 중에는 그 에이전트에게만 말을 더할 수 있다. 다른 에이전트를 골라 두었으면 끝날 때까지 기다린다.
+  const elsewhere = Boolean(route && working && (thread?.pendingTurn?.engine ?? route.active) !== route.target.engine);
+  const steering = open && !elsewhere;
+  const ready = !posting && !routing && !unsure && !offline && (!working || steering) && !uploading && (text.trim().length > 0 || attachments.length > 0);
+  const cleared = useComposer((state) => state.sent[draftKey]);
+  const seen = useRef(cleared);
+  useEffect(() => {
+    if (!cleared || cleared === seen.current) return;
+    seen.current = cleared;
+    setText((value) => (value === cleared.text ? "" : value));
+    setCaret(null);
+  }, [cleared]);
+
+  // `/`·`@` 팝오버. 캐럿이 그 토막 안에 있는 동안만 뜨고, Esc로 닫으면 그 토막에서는 다시 뜨지 않는다.
+  const [caret, setCaret] = useState<number | null>(null);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const complete = useRef<CompleteHandle>(null);
+  const listId = useId();
+  const typing = useMemo(() => (caret === null ? null : chatTrigger(text, caret)), [text, caret]);
+  const typingKey = typing && `${typing.kind}:${typing.start}`;
+  const trigger = typing && typingKey !== dismissed && (typing.kind === "file" || relayBot) ? typing : null;
+  useEffect(() => { if (dismissed && typingKey !== dismissed) setDismissed(null); }, [typingKey, dismissed]);
+  // 그 봇의 스킬 이름을 미리 읽어 두면 `/`를 치자마자 뜬다.
+  const commandKey = relayBot ? commandsKey(relayBot) : null;
+  useEffect(() => { if (relayBot) void useChatCommands.getState().load(relayBot); }, [commandKey]);
+  const known = useKnown(relayBot);
+  // 쓰던 에이전트에는 있고 고른 에이전트에는 없는 명령. 그대로 보내면 글자로만 전해진다.
+  const before = useMemo(() => (ownBot && route?.switching ? { ...ownBot, engine: route.active } : undefined), [ownBot, route?.switching, route?.active]);
+  const knownBefore = useKnown(before);
+  const listed = useChatCommands((state) => Boolean(commandKey && state.lists[commandKey]?.at && !state.lists[commandKey]?.error));
+  const missing = useMemo(() => (before && listed ? [...new Set(chatCommandTokens(text).flatMap(({ value }) => { const name = chatCommandName(value, knownBefore); return name && !chatCommandName(value, known) ? [name] : []; }))] : []), [before, listed, text, knownBefore, known]);
+  const tokens = useMemo(() => tokensOf(text, attachments, known), [text, attachments, known]);
+
+  const focusArea = () => { if (!touchScreen) editor.current?.focus(); };
+  useEffect(focusArea, []);
+
+  function change(value: string) {
+    setText(value);
+    if (value) drafts.set(draftKey, value); else drafts.delete(draftKey);
+    keep(draftKey);
+    // 글에서 지운 `@파일`은 첨부에서도 뺀다.
+    const linked = mentions.get(draftKey);
+    if (!linked?.size) return;
+    const kept = new Set(chatMentionTokens(value).map((token) => token.value));
+    for (const [at, item] of linked) {
+      if (kept.has(at)) continue;
+      linked.delete(at);
+      if (useComposer.getState().attached[draftKey]?.some((entry) => attachmentKey(entry) === attachmentKey(item))) useComposer.getState().toggle(draftKey, item);
+    }
+  }
+  /** 글을 바꾸고 캐럿을 그 자리에 둔다. 글이 바뀐 것은 입력칸이 change로 알려 온다. */
+  function rewrite(next: { text: string; caret: number }) {
+    editor.current?.rewrite(next);
+    setCaret(next.caret);
+  }
+  /** 첨부를 붙이거나 뺀다. 뺀 것을 글에서 `@`로 가리키고 있으면 그 글도 지운다. */
+  function toggle(item: ChatAttachment) {
+    const key = attachmentKey(item);
+    const removing = attachments.some((entry) => attachmentKey(entry) === key);
+    useComposer.getState().toggle(draftKey, item);
+    if (!removing) return;
+    const linked = mentions.get(draftKey);
+    for (const [at, entry] of linked ?? []) if (attachmentKey(entry) === key) { linked!.delete(at); change(withoutMention(text, at)); }
+  }
+  async function picked(pick: CompletePick) {
+    if (!trigger) return;
+    if (pick.kind === "file") {
+      const { hit } = pick;
+      if (pick.into) { rewrite(insertToken(text, trigger, folderToken(hit), false)); return; }
+      const linked = mentions.get(draftKey) ?? new Map<string, ChatAttachment>();
+      const item: ChatAttachment = { kind: hit.kind, name: hit.name, path: hit.path };
+      rewrite(insertToken(text, trigger, fileToken(hit)));
+      linked.set(hit.at.replaceAll("\"", ""), item);
+      mentions.set(draftKey, linked);
+      useComposer.getState().add(draftKey, [item]);
+      return;
+    }
+    const { item } = pick;
+    if (item.off && relayBot) {
+      try {
+        await useChatCommands.getState().enable(relayBot.id, item.name.replace(/^mcp:/, ""));
+        useChat.getState().say(`「${item.name.replace(/^mcp:/, "")}」 MCP 서버를 이 봇에 켰습니다.`);
+      } catch (error) { useChat.getState().say(errorText(error)); return; }
+    }
+    if (relayBot) rememberCommand(relayBot.engine, item.name);
+    rewrite(insertToken(text, trigger, commandToken(item)));
+  }
+  async function submit(event?: { preventDefault(): void }) {
+    event?.preventDefault();
+    if (!ready) return;
+    const sent = { text, attachments };
+    const posted = route && threadId && !working ? useRoute.getState().start(threadId, { text: text.trim(), attachments }) : useChat.getState().send(text.trim(), attachments, draftTune);
+    if (await posted) useComposer.getState().settle(draftKey, sent.text, sent.attachments);
+    focusArea();
+  }
+  /** 팝오버가 떠 있으면 글쇠를 먼저 받는다. */
+  function onKey(event: globalThis.KeyboardEvent): boolean {
+    if (!trigger || !complete.current?.onKey(event)) return false;
+    event.stopPropagation();
+    return true;
+  }
+  /** 클립보드의 그림과 파일은 올려서 붙인다. 글은 평소처럼 입력 칸에 들어간다. */
+  function onFiles(data: DataTransfer): boolean {
+    const files = uploadFilesOf(data);
+    if (files.length) void useComposer.getState().upload(draftKey, files);
+    return files.length > 0;
+  }
+
+  async function pickTune(next: ChatTune) {
+    if (!threadId) { draftTunes.set(draftKey, next); setDraftTune(next); return; }
+    // 에이전트를 바꿀 수 있는 채팅에서는 고르기만 하고, 보낸 말이 받아들여질 때 채팅에 남는다.
+    if (target) { useRoute.getState().choose(threadId, { target: { ...target, ...next } }); return; }
+    const chat = useChat.getState();
+    if (next.model !== tune.model && !await chat.setModel(threadId, next.model)) return;
+    if (next.effort !== tune.effort) await chat.setEffort(threadId, next.effort);
+  }
+  /** 모델을 바꾸면, 그 모델이 받지 않는 추론 강도는 풀어 둔다. */
+  function pickModel(next: string | null) {
+    const listed = relayBot && useNativeBots.getState().models[relayBot.engine];
+    const kept = Boolean(tune.effort && listed && effortsOf(listed, next ?? relayBot.model).includes(tune.effort));
+    void pickTune({ model: next, effort: kept ? tune.effort : null });
+  }
+
+  const placeholder = unsure ? "먼저 위의 결과를 확인해 주세요" : steering ? "하는 일에 말을 더할 수 있습니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${route?.switching && target ? NATIVE_BOT_ENGINE_LABELS[target.engine] : botName}에게 보낼 말`;
+  const measured = route && (route.switching || route.scope.mode !== "auto") ? undefined : context;
+  const hasRing = Boolean(relayBot && relayBot.engine !== "antigravity");
+  return <form className="chat-composer" onSubmit={(event) => void submit(event)}>
+    <div className="chat-composer-top">
+      <AttachmentChips items={attachments} pending={uploading} onRemove={toggle} />
+      <UsageMeter agent={target ? NATIVE_BOT_ENGINE_LABELS[target.engine] : agent} model={tune.model ?? relayBot?.model ?? null} working={working} />
+    </div>
+    {route && threadId && <RouteStrip threadId={threadId} route={route} waiting={elsewhere} missing={missing} onClose={focusArea} />}
+    {/* 위는 전체 폭의 본문, 아래는 도구다. 어떤 도구를 보이는지는 본문의 폭을 바꾸지 않는다. */}
+    <div className="chat-input">
+      {trigger && <ChatComplete ref={complete} key={trigger.kind} trigger={trigger} bot={relayBot} listId={listId} typed={() => trigger.end === text.length} onActive={setActiveId}
+        onPick={(pick) => void picked(pick)} onClose={() => setDismissed(typingKey)} />}
+      <ChatEditor ref={editor} value={text} label="보낼 말" placeholder={placeholder} marks={tokens} maxLength={100_000} onChange={change} onCaret={setCaret} onKey={onKey} onSubmit={() => void submit()} onFiles={onFiles}
+        attributes={trigger ? { "aria-autocomplete": "list", "aria-controls": listId, "aria-expanded": "true", "aria-activedescendant": activeId ?? undefined } : undefined} />
+      <div className="chat-tools">
+        <AttachMenu threadId={threadId} attachments={attachments} onToggle={toggle} onUpload={(files) => void useComposer.getState().upload(draftKey, files)} />
+        {route && threadId && <AgentSelect threadId={threadId} bot={ownBot} route={route} onClose={focusArea} />}
+        <div className="chat-tools-end">
+          {relayBot && <>
+            <ModelSelect bot={relayBot} value={tune.model} onChange={pickModel} onClose={focusArea} />
+            <EffortSelect bot={relayBot} model={tune.model} value={tune.effort} onChange={(next) => void pickTune({ ...tune, effort: next })} onClose={focusArea} />
+            {hasRing && <ContextRing context={measured} />}
+          </>}
+          <ComposerMore bot={relayBot} model={tune.model} effort={tune.effort} onEffort={(next) => void pickTune({ ...tune, effort: next })} context={hasRing ? { value: measured } : undefined} onFormat={(kind) => editor.current?.format(kind)} />
+          {working && steering && ready && <button type="submit" className="chat-send" aria-label="말 더하기" title="하고 있는 일에 말을 더합니다 (Enter)" onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+          {working && threadId
+            ? <button type="button" className="chat-send" data-kind="stop" aria-label={stoppable ? "답 멈추기" : "기다리기 그만두기"}
+              title={stoppable ? "답 멈추기 (지금까지 한 일은 남고, 다시 보내면 같은 대화에서 이어집니다)" : "기다리기 그만두기 (봇은 멈추지 않습니다)"} onClick={() => void useChat.getState().stop(threadId)}><Square aria-hidden="true" /></button>
+            : <button type="submit" className="chat-send" aria-label="보내기" title="보내기 (Enter)" disabled={!ready} data-busy={routing || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+        </div>
+      </div>
+    </div>
+    <p className="chat-hint">Enter로 보내고 Shift+Enter로 줄을 바꿉니다 · {relayBot && <><kbd>/</kbd>로 스킬과 명령을 부르고 </>}<kbd>@</kbd>로 파일을 가리킵니다 · <kbd>`</kbd> <kbd>-</kbd> <kbd>1.</kbd> <kbd>&gt;</kbd>로 서식을 넣습니다</p>
+  </form>;
+}

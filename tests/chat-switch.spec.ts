@@ -1,74 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { env, hostedStorage, launch, ready, root, spawnEnv, stop, useRelayServer } from "./web-helpers";
+import { api, finished, pick, prepare, shot, useFakeAgents } from "./chat-helpers";
+import { expectTyped, env, launch, stop } from "./web-helpers";
 
 // 채팅을 PostgreSQL에 둔 PC에서, 한 채팅 안에서 에이전트를 바꿔 이어 쓰는 화면. 저장소는 메모리 PGlite를 쓰는 진짜 데이터 서비스이고 에이전트 CLI만 가짜다.
-const BUN = path.join(root, "node_modules", "bun", "bin", "bun.exe");
-const fake = (file: string) => JSON.stringify([path.join(root, "tests", "fixtures", "native-bot", file)]);
-const FAKE: Record<string, string> = {
-  RELAY_CLAUDE_CLI: BUN, RELAY_CLAUDE_CLI_ARGS: fake("fake-agent.ts"),
-  RELAY_CODEX_CLI: BUN, RELAY_CODEX_CLI_ARGS: fake("fake-engines.ts"),
-  RELAY_ANTIGRAVITY_CLI: BUN, RELAY_ANTIGRAVITY_CLI_ARGS: fake("fake-engines.ts"),
-  RELAY_GROK_CLI: path.join(root, "없는-grok.exe"),
-  FAKE_AGENT_DELAY: "60", RELAY_NO_AGENT_USAGE: "0", RELAY_AGENT_ACCOUNT: "시험 계정",
-};
-const shared = spawnEnv as Record<string, string | undefined>;
-const before: Record<string, string | undefined> = {};
-test.beforeEach(() => {
-  FAKE.RELAY_USER_HOME = mkdtempSync(path.join(tmpdir(), "relay-switch-home-"));
-  for (const [key, value] of Object.entries(FAKE)) { before[key] = shared[key]; shared[key] = value; }
-});
-test.afterEach(() => {
-  for (const key of Object.keys(FAKE)) { if (before[key] === undefined) delete shared[key]; else shared[key] = before[key]; }
-  rmSync(FAKE.RELAY_USER_HOME!, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-});
-useRelayServer(hostedStorage);
-
-/** 화면을 눈으로 볼 때만 켠다: RELAY_SHOTS=<폴더>. */
-async function shot(page: Page, name: string) {
-  const folder = process.env.RELAY_SHOTS;
-  if (!folder) return;
-  mkdirSync(folder, { recursive: true });
-  await page.waitForTimeout(350);
-  await page.screenshot({ path: path.join(folder, `${name}.png`) });
-}
-async function api<T = any>(route: string, body?: unknown): Promise<T> {
-  const response = await fetch(`${env.url}${route}`, body === undefined ? {} : { method: "POST", headers: { Origin: env.url, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const data = await response.json();
-  if (!response.ok) throw new Error(`${route} ${response.status}: ${JSON.stringify(data)}`);
-  return data as T;
-}
-/** 봇 하나와, 그 봇과 나눈 대화 하나를 만들어 연다. */
-async function prepare(page: Page, bot: Record<string, unknown> = {}, texts = ["DB는 바꾸지 말고 설계만 해 줘"]) {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => { if (message.type() === "error" && !/status of (409|410|422)/.test(message.text())) errors.push(message.text()); });
-  const made = (await api("/api/v1/bots/native", { name: "개발 봇", level: "work", projectPaths: [env.dir], ...bot })).bot;
-  // 봇이 저장소에 등록되고 첫 채팅이 열릴 때까지 기다린다.
-  let thread: any = null;
-  for (const deadline = Date.now() + 20_000; !thread;) {
-    try { thread = (await api("/api/v1/chats", { target: { adapterId: "native", targetId: `native:${made.id}` }, text: texts[0] })).thread; } catch (error) { if (Date.now() > deadline) throw error; await page.waitForTimeout(200); }
-  }
-  await finished(page, thread.id);
-  for (const text of texts.slice(1)) { await api(`/api/v1/chats/${thread.id}/messages`, { text }); await finished(page, thread.id); }
-  await page.addInitScript((id) => localStorage.setItem("relay-chat-v1", JSON.stringify({ expanded: [], thread: id })), thread.id);
-  await ready(page);
-  await page.locator('.dock-item[aria-label="채팅"]').click();
-  const chat = page.locator('.window[data-window="chat"]');
-  await expect(chat.locator('.chat-msg[data-role="assistant"]').first()).toBeVisible();
-  return { errors, chat, id: thread.id as string, botId: made.id as string, input: chat.getByLabel("보낼 말"), agent: chat.locator(".chat-agent"), dialog: page.locator(".chat-handoff") };
-}
-async function finished(page: Page, id: string) {
-  for (const deadline = Date.now() + 25_000; ; ) {
-    const detail = await api(`/api/v1/chats/${id}?sync=1`);
-    if (detail.thread.state !== "working") return detail;
-    if (Date.now() > deadline) throw new Error(`답이 끝나지 않았습니다: ${JSON.stringify(detail.messages.at(-1))}`);
-    await page.waitForTimeout(80);
-  }
-}
-const pick = async (page: Page, agent: Locator, name: string) => { await agent.click(); await page.locator(".chat-agent-menu").getByRole("radio", { name }).click(); await expect(page.locator(".chat-agent-menu")).toHaveCount(0); };
+useFakeAgents();
 
 test("고르기만 해서는 아무것도 바뀌지 않고, 확인하고 보내면 같은 채팅이 다른 에이전트로 이어진다", async ({ page }) => {
   const { errors, chat, id, input, agent, dialog } = await prepare(page);
@@ -105,7 +42,7 @@ test("고르기만 해서는 아무것도 바뀌지 않고, 확인하고 보내�
   await strip.getByRole("button", { name: "선택 취소" }).click();
   await expect(strip).toHaveCount(0);
   await expect(agent).toContainText("Claude Code");
-  await expect(input).toHaveValue("구현해 줘");
+  await expectTyped(input, "구현해 줘");
 
   // 보내기 전에 무엇이 넘어가는지 보이고, Esc로 닫으면 아무것도 보내지 않는다.
   await pick(page, agent, "Codex");
@@ -117,7 +54,7 @@ test("고르기만 해서는 아무것도 바뀌지 않고, 확인하고 보내�
   await shot(page, "04-dialog");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await expect(input).toHaveValue("구현해 줘");
+  await expectTyped(input, "구현해 줘");
   await expect(strip).toBeVisible();
   expect((await api(`/api/v1/chats/${id}`)).messages).toHaveLength(2);
 
@@ -129,7 +66,7 @@ test("고르기만 해서는 아무것도 바뀌지 않고, 확인하고 보내�
   await page.waitForTimeout(320);
   await dialog.getByRole("button", { name: "보내기" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(input).toHaveValue("");
+  await expectTyped(input, "");
   const last = chat.locator('.chat-msg[data-role="assistant"]').last();
   await expect(last).toContainText("코덱스가 받은 말", { timeout: 20_000 });
   await expect(last.locator(".chat-msg-name")).toHaveText("Codex");
@@ -214,18 +151,18 @@ test("답하는 중에는 다음 에이전트를 골라 둘 수 있지만 보내
   await input.fill("오래 걸리는 일 #more");
   await input.press("Enter");
   await expect(chat.locator(".chat-pending")).toBeVisible();
-  await expect(input).toHaveAttribute("placeholder", "하는 일에 말을 더할 수 있습니다");
+  await expect(input).toHaveAttribute("aria-placeholder", "하는 일에 말을 더할 수 있습니다");
   await pick(page, agent, "Codex");
   await input.fill("검토해 줘");
   await expect(chat.locator(".chat-route")).toContainText("답이 끝나면 Codex에게 보낼 수 있습니다");
   await expect(chat.getByRole("button", { name: "말 더하기" })).toHaveCount(0);
   await shot(page, "10-waiting");
   await input.press("Enter");
-  await expect(input).toHaveValue("검토해 줘");
+  await expectTyped(input, "검토해 줘");
   // 쓰던 에이전트로 되돌리면 말을 더할 수 있다.
   await chat.getByRole("button", { name: "선택 취소" }).click();
   await input.press("Enter");
-  await expect(input).toHaveValue("");
+  await expectTyped(input, "");
   const detail = await finishedReplies(page, id, 2);
   expect(detail.messages.at(-1).text).toContain("검토해 줘");
   expect(detail.messages.at(-1).engine).toBe("claude");
@@ -264,7 +201,7 @@ test("응답을 잃으면 같은 요청으로 다시 확인해 두 번 실행하
   });
   await input.fill("한 번만 해 줘");
   await input.press("Enter");
-  await expect(input).toHaveValue("");
+  await expectTyped(input, "");
   const detail = await finishedReplies(page, id, 2);
   expect(ids).toHaveLength(2);
   expect(new Set(ids).size).toBe(1);
@@ -281,7 +218,7 @@ test("고정한 말과, 고른 에이전트에 없는 명령", async ({ page }) 
   expect((await api(`/api/v1/chats/${id}`)).messages[0].pinned).toBe(true);
   await input.fill("/code-review 해 줘");
   await page.keyboard.press("Escape");
-  await expect(chat.locator(".chat-field-tint .chat-token")).toHaveCount(1);
+  await expect(chat.locator(".chat-editor .chat-token")).toHaveCount(1);
   await pick(page, agent, "Codex");
   await expect(chat.locator(".chat-route-warn")).toContainText("Codex에는 없는 명령입니다: /code-review");
   await shot(page, "12-warn");
@@ -305,7 +242,7 @@ test("어떻게 끝났는지 모르는 실행은 저절로 다시 돌리지 않�
   await launch();
   const card = chat.locator(".chat-unsure");
   await expect(card).toContainText("결과를 확인해 주세요", { timeout: 30_000 });
-  await expect(input).toHaveAttribute("placeholder", "먼저 위의 결과를 확인해 주세요");
+  await expect(input).toHaveAttribute("aria-placeholder", "먼저 위의 결과를 확인해 주세요");
   await expect(chat.getByRole("button", { name: "다시 보내기" })).toHaveCount(0);
   await shot(page, "13-unsure");
   // 다시 물어도 알 수 없으면 그대로 남는다.

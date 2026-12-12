@@ -115,7 +115,7 @@ export function InsightPanel({ graph, insight, suggestions, colorOf, onPick, onS
   const nothing = !hubs.length && !shown.length && !orphans.length;
   const { health } = insight;
   const hints = healthNotes(health);
-  return <Panel tool="insight" title="발견" hint="그래프를 읽어 낸 것. 줄에 마우스를 올리면 그 점이 밝아집니다." onClose={onClose}>
+  return <Panel tool="insight" title="발견" hint="그래프를 읽어 낸 것. 줄을 짚으면 그 점이 밝아집니다." onClose={onClose}>
     {nothing && <p className="graph-panel-empty">아직 읽어 낼 연결이 없습니다. 메모를 더 쓰고 <code>[[제목]]</code>으로 이어 보세요.</p>}
     {health.docs >= 4 && <section className="graph-health" aria-label="그래프 상태">
       <h4>그래프 상태</h4>

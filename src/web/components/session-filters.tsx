@@ -10,6 +10,7 @@ import { Field, FieldGroup, FieldLabel } from "./ui/field";
 import { NativeSelect, NativeSelectOption } from "./ui/native-select";
 import { collapseHeight, expandHeight, popIn } from "../lib/motion";
 import { advancedOpen, navigate, useUI } from "../lib/store";
+import { useMobileApp } from "../mobile/slots";
 
 /** 창 상단바의 툴바 컨트롤과 상세 필터 행을 하나의 폼으로 묶는다(Enter 제출). */
 export function SessionFiltersForm({ children }: { children: ReactNode }) {
@@ -17,6 +18,7 @@ export function SessionFiltersForm({ children }: { children: ReactNode }) {
   const setDraft = useUI((state) => state.setDraft);
   const advanced = useUI((state) => state.advanced);
   const [mounted, setMounted] = useState(advanced);
+  const mobile = useMobileApp();
   const rowRef = useRef<HTMLDivElement>(null);
   const was = useRef({ advanced, mounted });
 
@@ -38,6 +40,8 @@ export function SessionFiltersForm({ children }: { children: ReactNode }) {
     event.preventDefault(); const next = new URLSearchParams();
     for (const [key, value] of Object.entries(draft)) if (value.trim()) next.set(key, value.trim());
     navigate(`/?${next}`);
+    // 휴대폰의 왼쪽 패널은 필터를 펴 두면 찾은 목록이 들어갈 자리가 없다. 건 조건은 목록 위의 칩으로 보인다.
+    if (mobile) useUI.getState().setAdvanced(false);
   }}>
     {children}
     {mounted && <div className="advanced-reveal" ref={rowRef}><FieldGroup id="advanced-filters" className="advanced-filters material-chrome">

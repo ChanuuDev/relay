@@ -25,6 +25,9 @@ import {
   TEXT_PREVIEW_BYTES, useFiles, viewerKind, type Clipboard, type Drive, type FileEntry, type Listing, type Location, type PasteMode, type Places, type SortKey, type ColumnKey, type ColumnWidths,
 } from "../../lib/files";
 import { browserMode } from "../../lib/browser-mode";
+import { openPanel } from "../../mobile/nav";
+import { FilesInfo, folderTitle } from "../../mobile/screens/small-apps";
+import { Floating, MobileOnly, useMobileApp } from "../../mobile/slots";
 
 /** 격자 보기에서 섬네일을 그리는 그림 크기 상한. 큰 사진 수천 장이 한꺼번에 내려오지 않게 한다. */
 const THUMB_MAX_BYTES = 24 * 1024 * 1024;
@@ -66,6 +69,7 @@ export function FilesWindow() {
   // 이름을 고치고 있는 항목의 경로. 그 항목의 이름 칸이 입력으로 바뀐다.
   const [renaming, setRenaming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const mobile = useMobileApp() !== null;
   const listRef = useRef<HTMLDivElement>(null);
   const typeahead = useRef({ text: "", at: 0 });
 
@@ -309,6 +313,8 @@ export function FilesWindow() {
         ...(entry.kind === "directory" ? [favoriteEntry(entry.path)] : []),
         { kind: "item", id: "reveal", label: "탐색기에서 보기", onSelect: () => void system(entry.path, "reveal") },
         ...(entry.kind === "file" ? [{ kind: "item" as const, id: "download", label: "내려받기", onSelect: () => download(entry.path) }] : []),
+        // 손가락에는 Ctrl+클릭이 없어, 여기서 켜고 그다음부터는 누르는 대로 더하고 뺀다.
+        ...(mobile ? [{ kind: "item" as const, id: "check", label: "여러 개 고르기", onSelect: () => useFiles.setState({ selected: entry.path, picked: [entry.path], anchor: entry.path, checking: true }) }] : []),
         { kind: "separator", id: "sep" },
         { kind: "item", id: "cut", label: "잘라내기", onSelect: () => cutOrCopy([entry], "cut") },
         { kind: "item", id: "copy", label: "복사", onSelect: () => cutOrCopy([entry], "copy") },
@@ -409,7 +415,13 @@ export function FilesWindow() {
     const box = (row ?? listRef.current)?.getBoundingClientRect();
     if (box) openMenu(current, box.left + 24, box.top + Math.min(box.height, 28));
   }
-  const onItemMenu = (entry: FileEntry) => (event: ReactMouseEvent) => { event.preventDefault(); event.stopPropagation(); openMenu(entry, event.clientX, event.clientY); };
+  const onItemMenu = (entry: FileEntry) => (event: ReactMouseEvent) => { event.preventDefault(); event.stopPropagation(); if (mobile && !pickedSet.has(entry.path)) select(entry.path); openMenu(entry, event.clientX, event.clientY); };
+  /** 손가락으로 누르기: 폴더는 들어가고, 파일은 골라서 오른쪽 패널에 미리 보기를 편다. 여러 개를 고르는 중이면 더하고 뺀다. */
+  function tap(entry: FileEntry) {
+    if (checking) toggle(entry.path);
+    else if (entry.kind === "directory") go(entry.path);
+    else { select(entry.path); openPanel("right"); }
+  }
   /** Shift 범위: 기준 항목(anchor)부터 index까지 고른다. add면 이미 고른 항목에 더한다. 기준이 안 보이면 그 항목만 고른다. */
   function extendTo(index: number, add: boolean) {
     const from = entries.findIndex((entry) => entry.path === anchor);
@@ -509,7 +521,7 @@ export function FilesWindow() {
                     : entries.map((entry, index) => {
                       const props: ItemProps = { entry, index, selected: pickedSet.has(entry.path), cut: inClipboard(entry.path, "cut"),
                         renameField: entry.path === renaming ? <RenameField entry={entry} onDone={(name, focus) => finishRename(entry, name, focus)} /> : null,
-                        onPick: (event) => pick(entry, index, event), onOpen: () => openEntry(entry), onMenu: onItemMenu(entry) };
+                        onPick: (event) => pick(entry, index, event), onTap: mobile ? () => tap(entry) : undefined, onOpen: () => openEntry(entry), onMenu: onItemMenu(entry) };
                       return view === "list" ? <ListRow key={entry.path} {...props} /> : <GridTile key={entry.path} {...props} />;
                     })}
                 </div>
@@ -519,7 +531,7 @@ export function FilesWindow() {
             ? <span className="files-status-selection">{`${picked.length.toLocaleString("ko-KR")}개 선택됨`}{pickedSize !== null ? ` · ${formatSize(pickedSize)}` : ""}</span>
             : current && <span className="files-status-selection">{current.name}{current.size !== null ? ` · ${formatSize(current.size)}` : ""}</span>}</footer>
       </section>;
-      if (!showPreview || location === null) return main;
+      if (!(showPreview || mobile) || location === null) return main;
       return <SplitView name="files-preview" label="미리 보기 창" className="files-preview-split" position="end" defaultWidth={272} minWidth={200} maxWidth={560} minMain={280}
         main={main} side={<PreviewPane entry={picked.length > 1 ? null : current} many={picked} folder={data} onOpen={openEntry} onClear={() => select(null)} onSystem={(target, action) => void system(target, action)}
           onDownload={download} onCopy={(target) => void copyPath(target)} onProperties={setProperties} />} />; })()}
@@ -529,8 +541,11 @@ export function FilesWindow() {
       confirmLabel={RECYCLE ? "휴지통으로 이동" : "삭제"} confirmDisabled={busy} onConfirm={() => void confirmRemove()} onClose={() => setRemoving(null)}
       onCloseFocus={() => listRef.current?.focus({ preventScroll: true })} />
     <PropertiesDialog path={properties} onClose={() => setProperties(null)} onCopy={(target) => void copyPath(target)} />
-    {notice && <div className="files-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}><span>{notice.text}</span>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label="알림 닫기" onClick={() => setNotice(null)}><X aria-hidden="true" /></Button></div>}
+    {notice && <Floating><div className="files-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}><span>{notice.text}</span>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label="알림 닫기" onClick={() => setNotice(null)}><X aria-hidden="true" /></Button></div></Floating>}
+    <MobileOnly><FilesInfo title={folderTitle(data, location)} status={status} entry={picked.length > 1 ? null : current} many={picked.length}
+      entries={current || picked.length > 1 ? menuEntries({ id: 0, entry: current ?? picked[0]!, left: 0, top: 0 }) : []} folder={menuEntries({ id: 0, entry: null, left: 0, top: 0 })}
+      columns={COLUMNS} onAll={entries.length > 1 && !allPicked ? pickAll : null} /></MobileOnly>
     {menu && <DesktopMenu key={menu.id} items={menuEntries(menu)} position={{ left: menu.left, top: Math.min(menu.top, window.innerHeight - 200) }} leaving={menuLeaving}
       onClose={closeMenu} onExited={() => { if (!leavingRef.current) return; leavingRef.current = false; setMenu(null); setMenuLeaving(false); }} />}
   </Window>;
@@ -657,7 +672,10 @@ function ThisPC({ places, favorites, loading, onGo }: { places: Places | undefin
 type ItemProps = { entry: FileEntry; index: number; selected: boolean; cut: boolean;
   /** 이름을 고치는 동안 이름 자리에 놓을 입력 */
   renameField: ReactNode;
-  onPick: (event: ReactMouseEvent) => void; onOpen: () => void; onMenu: (event: ReactMouseEvent) => void };
+  /** 모바일에서는 누르기(onTap) 하나가 고르기와 열기를 맡는다. */
+  onPick: (event: ReactMouseEvent) => void; onTap?: () => void; onOpen: () => void; onMenu: (event: ReactMouseEvent) => void };
+/** 마우스는 누르는 순간 고르고 두 번 누르면 연다. 손가락은 떼었을 때(미는 것이 아닐 때) 한 번으로 한다. */
+const pointerProps = ({ onPick, onTap, onOpen, onMenu }: ItemProps) => ({ onContextMenu: onMenu, ...(onTap ? { onClick: onTap } : { onMouseDown: onPick, onDoubleClick: openUnlessCheck(onOpen) }) });
 
 /** 고른 파일 크기의 합. 파일이 하나도 없으면(폴더만) null이다. */
 function sizeOf(items: FileEntry[]): number | null {
@@ -711,11 +729,12 @@ function resizeColumn(event: ReactPointerEvent<HTMLSpanElement>, key: ColumnKey)
   handle.addEventListener("pointercancel", end);
 }
 
-function ListRow({ entry, index, selected, cut, renameField, onPick, onOpen, onMenu }: ItemProps) {
+function ListRow(props: ItemProps) {
+  const { entry, index, selected, cut, renameField } = props;
   const type = fileType(entry);
   const Icon = type.icon;
   return <div id={optionId(index)} role="option" aria-selected={selected} className="files-row" data-hidden={entry.hidden ? "" : undefined} data-cut={cut ? "" : undefined}
-    onMouseDown={onPick} onDoubleClick={openUnlessCheck(onOpen)} onContextMenu={onMenu} title={entry.name}>
+    {...pointerProps(props)} title={entry.name}>
     <span className="files-cell-check"><CheckBox checked={selected} /></span>
     <span className="files-cell-name"><Icon aria-hidden="true" className="files-icon" data-tone={type.tone} />{renameField ?? <span>{entry.name}</span>}
       {entry.link && <SquareArrowOutUpRight aria-label="바로 가기" className="files-link-badge" />}</span>
@@ -725,13 +744,14 @@ function ListRow({ entry, index, selected, cut, renameField, onPick, onOpen, onM
   </div>;
 }
 
-function GridTile({ entry, index, selected, cut, renameField, onPick, onOpen, onMenu }: ItemProps) {
+function GridTile(props: ItemProps) {
+  const { entry, index, selected, cut, renameField } = props;
   const type = fileType(entry);
   const Icon = type.icon;
   const [broken, setBroken] = useState(false);
   const thumb = type.preview === "image" && !broken && (entry.size ?? 0) <= THUMB_MAX_BYTES;
   return <div id={optionId(index)} role="option" aria-selected={selected} className="files-tile" data-hidden={entry.hidden ? "" : undefined} data-cut={cut ? "" : undefined}
-    onMouseDown={onPick} onDoubleClick={openUnlessCheck(onOpen)} onContextMenu={onMenu} title={entry.name}>
+    {...pointerProps(props)} title={entry.name}>
     <span className="files-tile-art" data-tone={type.tone}>
       <CheckBox checked={selected} />
       {thumb ? <img src={contentUrl(entry.path)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBroken(true)} />

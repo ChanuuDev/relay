@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { applyTheme, readTheme, THEME_KEY, watchSystemTheme } from "../../lib/theme";
+import { followLook } from "../../lib/palette";
+import { applyTheme, readTheme, watchSystemTheme } from "../../lib/theme";
 
 /* 「독바 설정」과 펼친 폴더의 화면을 Windows 앱(desktop/src/main/dock-panel.ts)과 잇는 자리. 앱은 preload/panel.ts로 듣는다. */
 
@@ -19,10 +20,10 @@ export function usePanel(hear: (message: { type: string } & Record<string, unkno
   }, []);
 }
 
-/** 테마를 다른 창에서 바꿔도 따라간다. changed는 바뀔 때마다 부른다. */
+/** 테마와 주색·강조색을 다른 창에서 바꿔도 따라간다. changed는 바뀔 때마다 부른다. */
 export function useTheme(changed?: () => void) {
   useEffect(() => {
-    const stored = (event: StorageEvent) => { if (event.storageArea === localStorage && event.key === THEME_KEY) { applyTheme(readTheme(), false); changed?.(); } };
+    const stored = (event: StorageEvent) => { if (followLook(event)) changed?.(); };
     window.addEventListener("storage", stored);
     const stop = watchSystemTheme(() => { if (readTheme() === "system") { applyTheme("system", false); changed?.(); } });
     changed?.();

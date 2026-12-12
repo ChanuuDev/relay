@@ -1,12 +1,6 @@
-import { create } from "zustand";
 import { MENU_BAR_HEIGHT } from "./app-config";
 import { BROWSER_SW, browserMode } from "./browser-mode";
-
-/** Chromium의 설치 제안 이벤트. 표준 DOM 타입에는 아직 없다. */
-interface InstallPromptEvent extends Event {
-  prompt(): Promise<void>;
-  readonly userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-}
+import { followInstall } from "./install";
 
 /** 설치한 앱이 제목 표시줄 자리를 쓰는 Window Controls Overlay. 표준 DOM 타입에는 아직 없다. */
 interface TitlebarOverlay extends EventTarget {
@@ -14,30 +8,7 @@ interface TitlebarOverlay extends EventTarget {
   getTitlebarAreaRect(): DOMRect;
 }
 
-const APP_MODES = ["(display-mode: standalone)", "(display-mode: window-controls-overlay)"];
-const inAppWindow = () => APP_MODES.some((query) => window.matchMedia(query).matches);
 const titlebarOverlay = () => (navigator as Navigator & { windowControlsOverlay?: TitlebarOverlay }).windowControlsOverlay;
-
-interface InstallState {
-  /** 브라우저가 지금 설치를 제안할 수 있으면 그 이벤트. 한 번 쓰면 비운다. */
-  prompt: InstallPromptEvent | null;
-  /** 이 화면이 설치된 앱 창 안에서 열려 있다. */
-  standalone: boolean;
-  /** 이 탭에서 방금 설치를 마쳤다. */
-  installed: boolean;
-  install: () => Promise<void>;
-}
-
-export const useInstall = create<InstallState>((set, get) => ({
-  prompt: null, standalone: inAppWindow(), installed: false,
-  install: async () => {
-    const event = get().prompt;
-    if (!event) return;
-    set({ prompt: null });
-    await event.prompt();
-    if ((await event.userChoice).outcome === "accepted") set({ installed: true });
-  },
-}));
 
 /** 메뉴바 높이. 설치한 앱이 제목 표시줄 자리를 쓰면 창 조작 버튼 높이에 맞춘다. */
 export function menuBarHeight() {
@@ -108,6 +79,9 @@ function photoTone(image: HTMLImageElement, x: number, w: number, h: number): Rg
  *  반투명 채움을 겹쳐 계산한다. 제목 표시줄을 숨긴 앱에서는 창 조작 버튼이 놓이는 오른쪽 끝을, 아니면 메뉴바 전체 폭을 잰다.
  *  메뉴바가 없는 별도 창(앱 하나만 띄운 창)은 그 앱의 상단바가 제목 표시줄을 대신하므로 그 막대를 잰다. */
 export function syncTitlebarColor() {
+  // 모바일 화면은 메뉴바와 바탕화면이 없다. 상태 표시줄을 화면 맨 위의 바탕색에 맞춘다.
+  const top = document.querySelector<HTMLElement>(".mobile");
+  if (top) { document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(top).getPropertyValue("--m-top").trim()); return; }
   const menubar = document.querySelector<HTMLElement>(".menubar") ?? document.querySelector<HTMLElement>("[data-popout-titlebar]");
   const wallpaper = document.querySelector<HTMLElement>(".wallpaper");
   const meta = document.querySelector('meta[name="theme-color"]');
@@ -130,12 +104,7 @@ export function syncTitlebarColor() {
 /** 서비스 워커를 등록하고, 설치 제안·설치 완료·앱 창 여부와 제목 표시줄 영역을 따라간다.
  *  onTitlebar는 제목 표시줄 영역이 바뀐 뒤 불린다. 창 크기 변경은 화면이 따로 처리한다. */
 export function setupPwa(onTitlebar: () => void) {
-  window.addEventListener("beforeinstallprompt", (event) => {
-    event.preventDefault();
-    useInstall.setState({ prompt: event as InstallPromptEvent });
-  });
-  window.addEventListener("appinstalled", () => useInstall.setState({ prompt: null, installed: true }));
-  for (const query of APP_MODES) window.matchMedia(query).addEventListener("change", () => useInstall.setState({ standalone: inAppWindow() }));
+  followInstall();
 
   applyTitlebar();
   titlebarOverlay()?.addEventListener("geometrychange", () => { applyTitlebar(); onTitlebar(); syncTitlebarColor(); });

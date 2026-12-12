@@ -1,0 +1,333 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { api, finished, shot, useFakeAgents } from "./chat-helpers";
+import { appView, dateKey, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
+import { clipboardText, grantClipboard } from "./web-helpers";
+
+/* 앱마다의 나머지 기능. 앱의 주된 흐름은 mobile-apps·mobile-blueprint·mobile-small에 있고, 여기서는 데스크톱에서 할 수 있는 나머지 일을
+   손가락으로 해 보고 그 결과를 확인한다. 시험 이름의 머리말이 기능 대응표(tests/mobile-parity.ts)의 시험 ID다. */
+
+useFakeAgents();
+test.use(phone());
+
+const closed = (page: Page) => expect(page.locator(".m-panel[data-open]")).toHaveCount(0);
+const showLeft = async (page: Page) => { if ((await left(page).getAttribute("data-open")) === null) await openLeft(page); };
+const showRight = async (page: Page) => { if ((await right(page).getAttribute("data-open")) === null) await openRight(page); };
+const pick = async (page: Page, name: string | RegExp) => { await page.getByRole("menuitem", { name }).or(page.getByRole("menuitemradio", { name })).first().tap(); await expect(page.locator(".desktop-menu")).toHaveCount(0); };
+const row = (scope: Locator, name: string | RegExp) => scope.getByRole("button", { name });
+const confirm = async (page: Page, name: string | RegExp) => { const ask = page.getByRole("alertdialog"); await ask.getByRole("button", { name }).tap(); await expect(ask).toHaveCount(0); };
+const fits = async (page: Page) => expect(await overflow(page)).toEqual({ page: 0, body: [] });
+/** 공통 드롭다운(shadcn Select)에서 고른다. */
+const choose = async (page: Page, select: Locator, option: string | RegExp) => { await select.tap(); await page.getByRole("option", { name: option }).tap(); await expect(page.getByRole("listbox")).toHaveCount(0); };
+
+type Note = { id: string; kind: string; title?: string; name?: string; body?: string; parentId: string | null };
+const notes = async () => (await api<{ items: Note[] }>("/api/v1/notes")).items;
+type Task = { id: string; title: string; status: string; board: boolean; project: string; notes: string[]; provider: string | null };
+const tasks = async () => (await api<{ items: Task[] }>("/api/v1/tasks")).items;
+const task = async (id: string) => (await tasks()).find((item) => item.id === id);
+const session = async (name: string) => (await api<{ items: Array<{ sessionName: string; status: string | null; pinned: boolean; endedAt: string | null }> }>("/api/v1/sessions")).items.find((item) => item.sessionName === name);
+
+test("chat-bot: 봇을 만들어 성격·기억·예약을 고치고, 끄고, 지운다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openMobile(page); await openLeft(page);
+  await row(left(page), "봇 만들기").first().tap();
+  const dialog = page.locator(".planner-dialog.botset");
+  await dialog.locator("#botset-name").fill("휴대폰 조수");
+  await dialog.getByRole("radio", { name: /작업/ }).tap();
+  await shot(page, "bot-new");
+  const within = async () => { const box = (await dialog.boundingBox())!; expect(box.x).toBeGreaterThanOrEqual(0); expect(box.x + box.width).toBeLessThanOrEqual(390); };
+  await within(); await fits(page);
+  await dialog.getByRole("button", { name: "봇 만들기" }).tap(); await expect(dialog).toHaveCount(0);
+  const chat = appView(page, "chat");
+  await expect(chat.locator(".chat-welcome")).toContainText("휴대폰 조수에게 무엇을 맡길까요?");
+  await openRight(page); await row(right(page), /^봇 설정/).tap();
+  await dialog.getByRole("tab", { name: "성격" }).tap();
+  await expect(dialog.getByLabel("SOUL.md")).toBeEnabled(); await dialog.getByLabel("SOUL.md").fill("- 짧게 답합니다.");
+  await dialog.getByRole("button", { name: "저장" }).tap(); await expect(dialog.locator(".botset-saved")).toContainText("저장했습니다");
+  await dialog.getByRole("tab", { name: "기억" }).tap();
+  await dialog.getByLabel("새 기억 파일 이름").fill("규칙"); await dialog.getByRole("button", { name: "기억 파일 만들기" }).tap();
+  await dialog.getByLabel("규칙.md 내용").fill("커밋은 main에 한다"); await dialog.getByRole("button", { name: "저장" }).tap();
+  await expect(dialog.getByRole("button", { name: "저장" })).toBeDisabled();
+  await within();
+  await dialog.getByRole("tab", { name: "예약" }).tap();
+  await dialog.getByRole("button", { name: "새 예약" }).tap();
+  await dialog.getByLabel("시킬 말").fill("아침 정리"); await dialog.getByRole("button", { name: "예약 만들기" }).tap();
+  await expect(dialog.getByRole("article", { name: "아침 정리" })).toContainText("다음 ");
+  await within(); await shot(page, "bot-schedule");
+  const bot = async () => (await api<{ items: Array<{ id: string; name: string; enabled?: boolean }> }>("/api/v1/bots/native")).items.find((item) => item.name === "휴대폰 조수");
+  await dialog.getByRole("tab", { name: "설정" }).tap();
+  await dialog.locator(".planner-switch", { has: page.getByLabel("봇 켜기") }).tap();
+  await dialog.getByRole("button", { name: "저장" }).tap(); await expect(dialog.locator(".botset-saved")).toContainText("저장했습니다");
+  await expect.poll(async () => (await bot())?.enabled).toBe(false);
+  await dialog.getByRole("button", { name: "봇 지우기" }).tap(); await confirm(page, "지우기"); await expect(dialog).toHaveCount(0);
+  await expect.poll(async () => await bot() === undefined).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("chat-route: 에이전트를 바꾸면 넘길 내용을 먼저 보이고, 모델과 강도를 고르고, 허락을 묻고, 멈춘 답을 다시 보낸다", async ({ page }) => {
+  const errors = watchErrors(page);
+  const { bot } = await api("/api/v1/bots/native", { name: "Relay", level: "work", ask: true, projectPaths: [] });
+  expect(bot.id).toBeTruthy();
+  await openMobile(page); await openLeft(page);
+  await row(left(page), "Relay와 새 채팅").tap(); await closed(page);
+  const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말"), send = chat.getByRole("button", { name: "보내기", exact: true });
+  await input.tap(); await input.fill("DB는 바꾸지 말고 설계만 해 줘"); await send.tap();
+  const list = async () => (await api<{ items: Array<{ id: string; model: string | null; effort: string | null }> }>("/api/v1/chats")).items;
+  await expect.poll(async () => (await list()).length).toBe(1);
+  const id = (await list())[0]!.id; await finished(page, id);
+  await expect(chat.locator(".chat-msg")).toHaveCount(2);
+  // 모델은 도구 줄에서, 강도는 「도구 더 보기」에서 고른다.
+  await choose(page, chat.locator(".chat-model"), /Opus Fake/);
+  await chat.getByRole("button", { name: "도구 더 보기" }).tap();
+  const card = page.getByRole("dialog", { name: "도구 더 보기" });
+  await card.getByRole("radio", { name: "높음", exact: true }).tap();
+  await shot(page, "chat-more"); await page.keyboard.press("Escape"); await expect(card).toHaveCount(0);
+  await expect(chat.locator(".chat-model")).toContainText("Opus Fake");
+  // 허락: 하려는 일을 보고 거절한다.
+  const bodies: string[] = []; page.on("request", (request) => { if (request.method() === "POST" && request.url().includes("/api/v1/chats/")) bodies.push(request.postData() ?? ""); });
+  await input.tap(); await input.fill("올려 줘 #ask"); await send.tap();
+  // 고른 모델과 강도가 다음 말과 함께 간다.
+  await expect.poll(() => bodies.some((body) => body.includes("#ask") && body.includes('"effort":"high"'))).toBe(true);
+  const ask = chat.locator(".chat-ask");
+  await expect(ask.locator(".chat-ask-detail")).toHaveText("git push origin main", { timeout: 20_000 });
+  await fits(page); await shot(page, "chat-ask");
+  await ask.getByRole("button", { name: "거절", exact: true }).tap(); await expect(ask).toHaveCount(0);
+  await finished(page, id);
+  // 멈춘 답은 다시 보낸다.
+  await input.fill("천천히 #slow"); await send.tap();
+  await chat.getByRole("button", { name: "답 멈추기" }).tap();
+  const again = chat.locator(".chat-error").last().getByRole("button", { name: "다시 보내기" });
+  await expect(again).toBeVisible({ timeout: 20_000 }); await finished(page, id);
+  await again.tap(); await chat.getByRole("button", { name: "답 멈추기" }).tap(); await finished(page, id);
+  // 에이전트를 바꾸면 무엇이 넘어가는지 먼저 본다. 취소하면 쓰던 글이 그대로다.
+  await chat.locator(".chat-agent").tap();
+  const sheet = page.locator(".chat-sheet"); await shot(page, "chat-agents");
+  await sheet.getByRole("radio", { name: "Codex" }).tap(); await sheet.getByRole("button", { name: "고르기" }).tap(); await expect(sheet).toHaveCount(0);
+  await expect(chat.locator(".chat-route")).toContainText("Codex");
+  await input.fill("이어서 구현해 줘"); await send.tap();
+  const handoff = page.locator(".chat-handoff");
+  await expect(handoff).toContainText("Codex에게 이어서 맡길까요?");
+  await fits(page); await shot(page, "chat-handoff");
+  await handoff.getByRole("button", { name: "취소" }).tap(); await expect(handoff).toHaveCount(0);
+  await expect(input).toHaveText("이어서 구현해 줘");
+  await page.waitForTimeout(350); await send.tap(); await page.waitForTimeout(350); await handoff.getByRole("button", { name: "보내기" }).tap();
+  await expect(chat.locator('.chat-msg[data-role="assistant"]').last()).toContainText("코덱스가 받은 말", { timeout: 20_000 });
+  await finished(page, id);
+  expect(errors).toEqual([]);
+});
+
+test("chat-text: 명령을 골라 넣고, 그림을 크게 보고, 답을 복사한다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await grantClipboard(page.context());
+  const { id } = await seedChat(page, ["처음 보낸 말"]);
+  await page.addInitScript((thread) => localStorage.setItem("relay-chat-v1", JSON.stringify({ expanded: [], thread })), id);
+  await openMobile(page);
+  const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말");
+  await expect(chat.locator(".chat-msg")).toHaveCount(2);
+  await input.tap(); await page.keyboard.type("/go");
+  const list = chat.getByRole("listbox", { name: "스킬과 명령" });
+  await expect(list.getByRole("option", { name: /\/goal/ })).toBeVisible();
+  await fits(page); await shot(page, "chat-goal");
+  await list.getByRole("option", { name: /\/goal/ }).first().tap();
+  await expect(input.locator(".chat-token")).toHaveText("/goal");
+  await page.keyboard.type("시험이 통과할 때까지");
+  await chat.getByRole("button", { name: "보내기" }).tap();
+  await expect(chat.locator('.chat-msg[data-role="assistant"]').last()).toContainText("받은 말: /goal 시험이 통과할 때까지", { timeout: 20_000 });
+  await finished(page, id);
+  await chat.locator('input[type="file"]').setInputFiles({ name: "화면.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") });
+  await chat.getByRole("button", { name: /화면\.png 크게 보기/ }).tap();
+  const box = page.locator(".lightbox"); await expect(box.locator("img")).toBeVisible();
+  await box.getByRole("button", { name: "닫기" }).tap(); await expect(box).toHaveCount(0);
+  await chat.getByRole("button", { name: /화면\.png 빼기/ }).tap();
+  await chat.getByRole("button", { name: "답 복사" }).last().tap();
+  await expect.poll(() => clipboardText(page)).toContain("/goal 시험이 통과할 때까지");
+  expect(errors).toEqual([]);
+});
+
+test("notes-more: 폴더를 만들고 이름과 차례를 바꾸고, 파일을 올리고, 탭을 닫고, ID를 복사한다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await grantClipboard(page.context());
+  await seed(); await openMobile(page); await goApp(page, "메모", "notes"); await openLeft(page);
+  const tree = left(page).locator(".notes-tree"), entry = (name: string) => tree.getByText(name, { exact: true });
+  await left(page).getByRole("button", { name: "새 폴더" }).tap();
+  const field = tree.locator("input"); await field.fill("현장"); await field.press("Enter");
+  await expect.poll(async () => (await notes()).some((item) => item.kind === "folder" && item.name === "현장")).toBe(true);
+  await longPress(page, entry("현장")); await pick(page, "이름 바꾸기"); await field.fill("현장 기록"); await field.press("Enter");
+  await expect.poll(async () => (await notes()).some((item) => item.name === "현장 기록")).toBe(true);
+  const order = async () => tree.locator("[role=treeitem][aria-level='1']").evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? item.textContent));
+  const before = await order();
+  await longPress(page, entry("현장 기록")); await pick(page, (await page.getByRole("menuitem", { name: "한 칸 위로" }).isEnabled()) ? "한 칸 위로" : "한 칸 아래로");
+  await expect.poll(order).not.toEqual(before);
+  await longPress(page, entry("주간 회의")); await pick(page, "메모 ID 복사");
+  await expect.poll(() => clipboardText(page)).toContain("n-weekly");
+  // 파일 올리기: 소스 코드는 글로 들어온다.
+  const chooser = page.waitForEvent("filechooser"); await left(page).getByRole("button", { name: "파일 올리기" }).tap();
+  await (await chooser).setFiles({ name: "width.ts", mimeType: "text/plain", buffer: Buffer.from("export const width = 390;\n") });
+  await expect.poll(async () => (await notes()).some((item) => item.title === "width.ts")).toBe(true);
+  // 폴더를 접고, 두 메모를 열어 두었다 하나만 남긴다.
+  await showLeft(page);
+  await left(page).getByRole("button", { name: "모두 접기" }).tap();
+  await expect(tree.locator("[role=treeitem][aria-expanded=true]")).toHaveCount(0);
+  await entry("주간 회의").tap(); await closed(page); await openLeft(page);
+  const open = left(page).locator(".m-open-notes .m-row");
+  await expect(open).toHaveCount(2);
+  await longPress(page, open.filter({ hasText: "주간 회의" })); await pick(page, "다른 탭 닫기"); await expect(open).toHaveCount(1);
+  await fits(page); expect(errors).toEqual([]);
+});
+
+test("notes-view: 서식과 Markdown을 오가고, 본문에서 찾고, 내려받고, 그래프로 본다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await seed(); await openMobile(page); await goApp(page, "메모", "notes"); await openLeft(page);
+  const app = appView(page, "notes"), look = right(page).getByRole("group", { name: "보기" });
+  await left(page).getByLabel("메모 검색").fill("모바일 설계안"); await left(page).getByRole("button", { name: /모바일 설계안/ }).first().tap(); await closed(page);
+  await openRight(page); await look.getByRole("button", { name: "Markdown" }).tap(); await page.keyboard.press("Escape"); await closed(page);
+  await expect(app.locator(".note-prose")).toHaveCount(0); await expect(app.locator(".note-sheet")).toContainText("## 화면의 중심은 지금 하는 일");
+  await fits(page); await shot(page, "notes-source");
+  await openRight(page); await look.getByRole("button", { name: "서식" }).tap();
+  await right(page).getByLabel("줄간격").selectOption({ index: 0 });
+  const saved = page.waitForEvent("download"); await row(right(page), "Markdown 파일로 저장").tap();
+  expect(readFileSync((await (await saved).path())!, "utf8")).toContain("화면의 중심은 지금 하는 일");
+  await showRight(page);
+  await row(right(page), "본문에서 찾기").tap(); await closed(page);
+  await app.locator(".note-find input").first().fill("왼쪽");
+  await expect(app.locator(".note-find")).toContainText(/\d\s*\/\s*\d/); await shot(page, "notes-find");
+  await page.keyboard.press("Escape");
+  // 왼쪽의 「내보내기·가져오기」에서 모두 내보낸다.
+  await showLeft(page);
+  const all = page.waitForEvent("download"); await left(page).getByRole("button", { name: "내보내기·가져오기" }).tap(); await pick(page, "모든 메모 내보내기");
+  expect(readFileSync((await (await all).path())!, "utf8")).toContain("n-weekly");
+  await showLeft(page);
+  await left(page).getByRole("button", { name: "그래프 보기" }).tap();
+  await expect(app.locator("canvas").first()).toBeVisible();
+  await expect(page.locator(".m-title h1")).toHaveText("메모 그래프");
+  if ((await left(page).getAttribute("data-open")) !== null) await page.keyboard.press("Escape");
+  await page.waitForTimeout(800); await fits(page); await shot(page, "notes-graph");
+  expect(errors).toEqual([]);
+});
+
+test("sessions-more: 검색하고 거르고, 고정·종료·취소하고, 인계 문서와 명령을 복사하고, 지운다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await grantClipboard(page.context());
+  await seed(); await openMobile(page); await goApp(page, "세션", "sessions");
+  await expect(appView(page, "sessions").locator(".m-session")).toHaveCount(2);
+  await openLeft(page);
+  const links = left(page).getByRole("link"), find = left(page).getByRole("button", { name: "검색", exact: true });
+  await left(page).getByPlaceholder("세션 이름, 요약, ID로 검색").fill("로그인"); await find.tap();
+  await expect(links).toHaveCount(1);
+  await left(page).getByRole("button", { name: "상세 필터" }).tap();
+  await left(page).getByRole("button", { name: "초기화", exact: true }).tap(); await expect(links).toHaveCount(2);
+  await left(page).getByLabel("작업 상태").selectOption("handoff"); await find.tap(); await expect(links).toHaveCount(1);
+  await fits(page); await shot(page, "sessions-filter");
+  await left(page).getByRole("link", { name: "시안 제작" }).tap(); await closed(page);
+  await openRight(page);
+  const manage = right(page).getByRole("region", { name: "세션 관리" });
+  await row(manage, "고정").tap(); await expect.poll(async () => (await session("시안 제작"))?.pinned).toBe(true);
+  await row(manage, "종료 처리").tap(); await expect.poll(async () => Boolean((await session("시안 제작"))?.endedAt)).toBe(true);
+  await row(manage, "종료 취소").tap(); await expect.poll(async () => Boolean((await session("시안 제작"))?.endedAt)).toBe(false);
+  const id = "11111111-aaaa-4aaa-8aaa-111111111111";
+  for (const [name, text] of [["인계 문서 복사", "테마 색상을 비교했다."], ["조회 명령 복사", `show ${id}`], ["원본 세션 재개 명령 복사", `resume ${id}`], ["세션 ID 복사", id]] as const) {
+    await row(right(page), name).tap(); await expect.poll(async () => (await clipboardText(page)).replace(/['"]/g, "")).toContain(text);
+  }
+  await row(manage, /^삭제/).tap(); await confirm(page, /삭제|지우기/);
+  await expect.poll(async () => await session("시안 제작") === undefined).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("tasks-more: 찾고 거르고, 메모를 붙이고, ID를 복사하고, 지웠다 되돌린다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await grantClipboard(page.context());
+  await seed(); await openMobile(page); await goApp(page, "태스크", "tasks");
+  const list = appView(page, "tasks").getByRole("list", { name: "태스크" }), agents = left(page).getByRole("list", { name: "에이전트" });
+  await openLeft(page); await agents.getByRole("button", { name: "Claude Code" }).tap(); await closed(page);
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await openLeft(page); await agents.getByRole("button", { name: "모든 에이전트" }).tap(); await closed(page);
+  await openLeft(page); await left(page).getByLabel("태스크 검색").fill("서버");
+  await left(page).getByRole("list", { name: "찾은 태스크" }).getByRole("button").first().tap(); await closed(page);
+  await appView(page, "tasks").locator('.m-task[data-id="t-other"] .m-task-open').tap();
+  await expect(right(page).getByLabel("Task 제목")).toHaveValue("서버 점검");
+  await right(page).getByRole("radio", { name: "진행 중" }).tap();
+  await right(page).getByRole("button", { name: /메모 첨부/ }).first().tap();
+  const picker = page.getByRole("dialog", { name: /메모/ }).last(); await picker.getByLabel("메모 검색").fill("검토 기준"); await picker.getByRole("option", { name: /검토 기준/ }).tap();
+  await expect.poll(async () => { const item = await task("t-other"); return [item?.status, item?.notes]; }).toEqual(["doing", ["n-rule"]]);
+  if (await picker.count()) { await picker.getByRole("button", { name: "닫기" }).tap(); await expect(picker).toHaveCount(0); }
+  await fits(page); await shot(page, "tasks-detail");
+  await right(page).getByRole("button", { name: /ID 복사/ }).first().tap(); await expect.poll(() => clipboardText(page)).toContain("t-other");
+  await right(page).getByRole("button", { name: /삭제/ }).last().tap(); await closed(page);
+  await expect.poll(async () => await task("t-other") === undefined).toBe(true);
+  await page.getByRole("button", { name: /되돌리기|실행 취소/ }).tap();
+  await expect.poll(async () => (await task("t-other"))?.title).toBe("서버 점검");
+  expect(errors).toEqual([]);
+});
+
+test("calendar-more: 주와 달을 넘기고, 색과 첨부를 정하고, 첨부한 메모로 간다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await seed(); await openMobile(page); await goApp(page, "일정", "calendar");
+  const app = appView(page, "calendar"), day = page.locator(".m-day");
+  const label = (offset: number) => new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric", weekday: "long" }).format(new Date(`${dateKey(new Date(Date.now() + offset * 86_400_000))}T00:00`));
+  await app.getByRole("button", { name: "다음 주" }).tap(); await expect(day).toHaveAttribute("aria-label", label(7));
+  await app.getByRole("button", { name: "오늘", exact: true }).tap(); await expect(day).toHaveAttribute("aria-label", label(0));
+  await app.getByRole("button", { name: "이전 주" }).tap(); await expect(day).toHaveAttribute("aria-label", label(-7));
+  await app.getByRole("button", { name: "오늘", exact: true }).tap();
+  await openLeft(page);
+  const shown = left(page).locator(".m-month-head strong"), month = await shown.textContent();
+  await left(page).getByRole("button", { name: "다음 달" }).tap(); await expect(shown).not.toHaveText(month!);
+  await left(page).getByRole("button", { name: "이전 달" }).tap(); await expect(shown).toHaveText(month!);
+  await left(page).getByRole("button", { name: /화면 검토/ }).tap();
+  await showRight(page);
+  await right(page).getByRole("button", { name: /고치기/ }).tap();
+  const dialog = page.getByRole("dialog", { name: /일정/ }).last();
+  await dialog.getByRole("radiogroup", { name: "색" }).getByRole("radio").nth(2).tap();
+  await dialog.getByRole("button", { name: /빼기$/ }).last().tap();
+  await fits(page); await shot(page, "calendar-edit");
+  await dialog.getByRole("button", { name: /저장/ }).tap();
+  const event = async () => (await api<{ items: Array<{ id: string; color: string; attachments: unknown[] }> }>("/api/v1/events")).items.find((item) => item.id === "e-review");
+  await expect.poll(async () => { const item = await event(); return [item?.color !== "blue", item?.attachments.length]; }).toEqual([true, 1]);
+  await showRight(page);
+  await row(right(page), /모바일 설계안/).first().tap();
+  await expect(appView(page, "notes").locator(".note-title")).toHaveValue("모바일 설계안");
+  expect(errors).toEqual([]);
+});
+
+test("board-more: 프로젝트로 좁히고, 칸에 더하고, 메뉴로 옮기고 내리고 지운다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await grantClipboard(page.context());
+  await seed(); await openMobile(page); await goApp(page, "업무", "board");
+  const app = appView(page, "board"), more = (name: string) => app.getByRole("button", { name: `‘${name}’ 더 보기` });
+  await openLeft(page); await left(page).getByRole("list", { name: "프로젝트" }).getByRole("button", { name: /운영/ }).tap();
+  if ((await left(page).getAttribute("data-open")) !== null) await page.keyboard.press("Escape");
+  await closed(page);
+  await app.getByRole("tab", { name: /검토/ }).tap(); await expect(app.locator(".m-board-card")).toHaveCount(1);
+  await app.getByLabel("검토에 새 태스크", { exact: true }).fill("점검표 만들기"); await page.keyboard.press("Enter");
+  await expect.poll(async () => { const item = (await tasks()).find((one) => one.title === "점검표 만들기"); return [item?.status, item?.project, item?.board]; }).toEqual(["review", "운영", true]);
+  await more("서버 점검").tap(); await pick(page, "Task ID 복사"); await expect.poll(() => clipboardText(page)).toContain("t-other");
+  await more("서버 점검").tap(); await pick(page, /진행 중 칸으로/); await expect.poll(async () => (await task("t-other"))?.status).toBe("doing");
+  await app.getByRole("tab", { name: /진행 중/ }).tap();
+  await more("서버 점검").tap(); await pick(page, "보드에서 내리기"); await expect.poll(async () => (await task("t-other"))?.board).toBe(false);
+  await app.getByRole("tab", { name: /인벤토리/ }).tap(); await app.getByLabel("인벤토리 검색").fill("서버"); await expect(app.locator(".m-board-card")).toHaveCount(1);
+  await more("서버 점검").tap(); await pick(page, "태스크에서 열기"); await expect(appView(page, "tasks")).toBeVisible();
+  await expect(right(page).getByLabel("Task 제목").or(appView(page, "tasks").locator('.m-task[data-id="t-other"]')).first()).toBeVisible();
+  for (let step = 0; step < 3 && !(await app.isVisible()); step += 1) { await page.goBack(); await page.waitForTimeout(400); }
+  await expect(app).toBeVisible();
+  await more("서버 점검").tap(); await pick(page, "삭제"); await expect.poll(async () => await task("t-other") === undefined).toBe(true);
+  await page.getByRole("button", { name: /되돌리기|실행 취소/ }).tap(); await expect.poll(async () => (await task("t-other"))?.title).toBe("서버 점검");
+  expect(errors).toEqual([]);
+});
+
+test("settings: 글자 크기와 셸을 바꾸고, 창 배치를 초기화하고, 연결 정보를 본다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openMobile(page); await goApp(page, "설정", "settings");
+  const app = appView(page, "settings");
+  const part = async (name: RegExp) => { await openLeft(page); await left(page).getByRole("list", { name: "설정 묶음" }).getByRole("button", { name }).tap(); await closed(page); };
+  const size = () => page.evaluate(() => getComputedStyle(document.documentElement).fontSize + getComputedStyle(document.body).fontSize), before = await size();
+  await app.getByRole("combobox").first().tap(); await page.getByRole("option").last().tap(); await expect.poll(size).not.toBe(before);
+  await app.locator("#theme-light").tap(); await expect(page.locator("html")).not.toHaveClass(/dark/);
+  await fits(page); await shot(page, "settings-large");
+  await part(/^바탕화면과 창/);
+  await app.getByRole("button", { name: /초기화/ }).tap(); if (await page.getByRole("alertdialog").count()) await confirm(page, /초기화/);
+  await fits(page); await shot(page, "settings-desktop");
+  await part(/^명령/); await app.getByRole("combobox").first().selectOption("bash");
+  await part(/^연결과 저장소/); await expect(app).toContainText("RELAY v"); await expect(app).toContainText("연결됨"); await fits(page); await shot(page, "settings-connect");
+  await goApp(page, "명령", "command"); await openRight(page);
+  await expect(right(page).getByRole("group", { name: "명령 셸" }).getByRole("button", { name: "Bash" })).toHaveAttribute("aria-pressed", "true");
+  expect(errors).toEqual([]);
+});

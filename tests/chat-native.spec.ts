@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { env, launch, ready, root, spawnEnv, stop, useRelayServer } from "./web-helpers";
+import { expectTyped, env, launch, ready, root, spawnEnv, stop, useRelayServer } from "./web-helpers";
 
 // Relay 내장 봇의 화면. 진짜 Claude Code 대신 가짜 에이전트(tests/fixtures/native-bot/fake-agent.ts)를 돌린다.
 // 보낸 말에 #slow·#denied·#crash·#ask·#more가 있으면 그 장면을 흉내 낸다.
@@ -202,7 +202,7 @@ test("Relay 봇: 화면에서 허락·거절한 대로 돌고, 늘 허락한 명
   // 답하는 중에 말을 더한다. 더한 말은 기다리는 답 위에 놓이고, 답이 그 말까지 다룬다.
   await input.fill("천천히 해 주세요 #more");
   await input.press("Enter");
-  await expect(input).toHaveAttribute("placeholder", "하는 일에 말을 더할 수 있습니다", { timeout: 20_000 });
+  await expect(input).toHaveAttribute("aria-placeholder", "하는 일에 말을 더할 수 있습니다", { timeout: 20_000 });
   await expect(chat.getByRole("button", { name: "답 멈추기" })).toBeVisible();
   await input.fill("표로 정리해 주세요");
   await expect(chat.getByRole("button", { name: "말 더하기" })).toBeVisible();
@@ -710,9 +710,9 @@ test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 �
   await expect(active).toContainText("/회의록");
   await page.screenshot({ path: testInfo.outputPath("slash-filter.png") });
   await input.press("Enter");
-  await expect(input).toHaveValue("/회의록 ");
+  await expectTyped(input, "/회의록 ");
   await expect(popover).toHaveCount(0);
-  await expect(chat.locator(".chat-field-tint .chat-token")).toHaveText("/회의록");
+  await expect(chat.locator(".chat-editor .chat-token")).toHaveText("/회의록");
   await input.pressSequentially("오늘 회의를 정리해 주세요");
   await input.press("Enter");
   await expect(chat.locator('.chat-msg[data-role="user"] .chat-token')).toHaveText("/회의록");
@@ -732,7 +732,7 @@ test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 �
   await input.pressSequentially("pd");
   await expect(active).toContainText("/pdf");
   await input.press("Tab");
-  await expect(input).toHaveValue("이 내용을 /pdf ");
+  await expectTyped(input, "이 내용을 /pdf ");
   await input.pressSequentially("파일로 만들어 주세요");
   await page.screenshot({ path: testInfo.outputPath("slash-token.png") });
   await input.press("Enter");
@@ -743,7 +743,7 @@ test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 �
   await input.pressSequentially("docs");
   await expect(active).toContainText("켜고 쓰기");
   await input.press("Enter");
-  await expect(input).toHaveValue("/mcp:docs ");
+  await expectTyped(input, "/mcp:docs ");
   expect(await page.evaluate(async () => {
     const { items } = await (await fetch("/api/v1/bots/native")).json() as { items: Array<{ mcp: string }> };
     return Object.keys((JSON.parse(items[0]!.mcp) as { mcpServers: Record<string, unknown> }).mcpServers);
@@ -807,27 +807,27 @@ test("Relay 봇: `@`를 치면 작업 폴더의 파일과 폴더를 찾아 붙�
   await expect(active).toContainText("chat-window.tsx");
   await expect(active).toContainText("src/web");
   await input.press("Enter");
-  await expect(input).toHaveValue("@src/web/chat-window.tsx ");
+  await expectTyped(input, "@src/web/chat-window.tsx ");
   await expect(chips).toHaveCount(1);
   await expect(chips.first()).toContainText("chat-window.tsx");
-  await expect(chat.locator(".chat-field-tint .chat-token")).toHaveText("@src/web/chat-window.tsx");
+  await expect(chat.locator(".chat-editor .chat-token")).toHaveText("@src/web/chat-window.tsx");
 
   // 폴더는 Tab으로 들어가고, 그 폴더를 통째로 붙일 수도 있다.
   await input.pressSequentially("와 @src/we");
   await expect(active).toContainText("web");
   await input.press("Tab");
-  await expect(input).toHaveValue("@src/web/chat-window.tsx 와 @src/web/");
+  await expectTyped(input, "@src/web/chat-window.tsx 와 @src/web/");
   await expect(options.first()).toContainText("이 폴더 붙이기");
   await expect(options).toHaveText([/이 폴더 붙이기/, /components/, /chat-complete\.tsx/, /chat-window\.tsx/, /styles\.css/]);
   await settled(popover);
   await page.screenshot({ path: testInfo.outputPath("at-folder.png") });
   await input.press("Enter");
-  await expect(input).toHaveValue("@src/web/chat-window.tsx 와 @src/web ");
+  await expectTyped(input, "@src/web/chat-window.tsx 와 @src/web ");
   await expect(chips).toHaveCount(2);
 
   // 첨부를 빼면 글에서도 지우고, 글에서 지우면 첨부도 빠진다.
   await chips.first().getByRole("button").last().click();
-  await expect(input).toHaveValue("와 @src/web ");
+  await expectTyped(input, "와 @src/web ");
   await expect(chips).toHaveCount(1);
   await input.fill("");
   await expect(chips).toHaveCount(0);
@@ -836,7 +836,7 @@ test("Relay 봇: `@`를 치면 작업 폴더의 파일과 폴더를 찾아 붙�
   await input.pressSequentially("@12월");
   await expect(active).toContainText("12월 회의록.docx");
   await input.press("Enter");
-  await expect(input).toHaveValue('@"회의 자료/12월 회의록.docx" ');
+  await expectTyped(input, '@"회의 자료/12월 회의록.docx" ');
   await input.pressSequentially("을 요약해 주세요");
   await page.screenshot({ path: testInfo.outputPath("at-token.png") });
   await input.press("Enter");

@@ -8,14 +8,30 @@ import {
 } from "../../lib/motion";
 import { cn } from "../../lib/utils";
 import { popoutApp } from "../../lib/popout";
+import { useMobileApp } from "../../mobile/slots";
 import { WindowTitleBar } from "./window-title-bar";
 import { RESIZE_DIRS, useResizeHandle } from "./use-window-behavior";
 
 const RADIUS = { normal: 12, maximized: 10 };
 
-export function Window({ id, header, children, bodyClassName, detail }: {
-  id: AppId; header?: ReactNode; children: ReactNode; bodyClassName?: string; detail?: boolean;
-}) {
+interface WindowProps { id: AppId; header?: ReactNode; children: ReactNode; bodyClassName?: string; detail?: boolean }
+
+/** 앱의 틀. 바탕화면에서는 창, 모바일 화면에서는 본문을 채우는 한 장이다. */
+export function Window(props: WindowProps) {
+  return useMobileApp() ? <MobileFrame {...props} /> : <DesktopWindow {...props} />;
+}
+
+/** 모바일 본문(src/web/mobile). 옮기기·크기·닫기가 없고, 상단바에는 앱의 도구만 남는다(WindowTitleBar). */
+function MobileFrame({ id, header, children, bodyClassName, detail }: WindowProps) {
+  return <section className="window m-window" role="region" aria-label={`${APPS[id].title} 화면`} tabIndex={-1} data-window={id} data-focused="" data-detail={detail ? "" : undefined}>
+    <div className="window-frame">
+      {header ?? null}
+      <div className={cn("window-body", bodyClassName)}>{children}</div>
+    </div>
+  </section>;
+}
+
+function DesktopWindow({ id, header, children, bodyClassName, detail }: WindowProps) {
   const win = useDesktop((state) => state.windows[id]);
   const closing = useDesktop((state) => Boolean(state.closing[id]));
   const minimizing = useDesktop((state) => Boolean(state.minimizing[id]));

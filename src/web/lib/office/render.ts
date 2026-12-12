@@ -97,6 +97,16 @@ export function badgeFor(agent: Agent): BadgeName | null {
 /** 끌어 놓을 칸 표시. swap: 놓으면 자리를 맞바꿀 동료 */
 export interface DropMark { cell: readonly [number, number]; color: string; swap?: string | null }
 
+/** 손가락은 작은 그림을 꼭 맞춰 누르지 못한다. 닿은 자리에서 reach 안에 있는 가장 가까운 상자를 고른다. */
+function nearest(boxes: ReadonlyArray<{ id: string; x: number; y: number; w: number; h: number; head: number }>, x: number, y: number, reach: number) {
+  let found: string | null = null, best = reach;
+  for (const box of boxes) {
+    const away = Math.hypot(Math.max(box.x - x, 0, x - box.x - box.w), Math.max(box.head - y, 0, y - box.y - box.h));
+    if (away <= best) { best = away; found = box.id; }
+  }
+  return found;
+}
+
 export class OfficeRenderer {
   readonly scene: HTMLCanvasElement;
   private readonly sceneContext: CanvasRenderingContext2D;
@@ -413,23 +423,23 @@ export class OfficeRenderer {
     this.sceneContext.drawImage(image, sx, sy, sw, sh, Math.round(agent.x - w / 2 + 4), Math.round(head - h - 3 + bob), w, h);
   }
 
-  /** 배경 좌표에서 맨 위 캐릭터를 찾는다. 상자 가장자리 투명 여백은 조금 깎는다. */
-  hit(x: number, y: number) {
+  /** 배경 좌표에서 맨 위 캐릭터를 찾는다. 상자 가장자리 투명 여백은 조금 깎는다. reach를 주면 바로 아래에 아무도 없을 때 그만큼 둘레에서 찾는다. */
+  hit(x: number, y: number, reach = 0) {
     for (let index = this.boxes.length - 1; index >= 0; index--) {
       const box = this.boxes[index]!;
       const inset = box.w * 0.18;
       if (x >= box.x + inset && x <= box.x + box.w - inset && y >= box.head - 2 && y <= box.y + box.h) return box.id;
     }
-    return null;
+    return reach > 0 && !this.petHit(x, y) ? nearest(this.boxes, x, y, reach) : null;
   }
 
   /** 배경 좌표에서 맨 위 반려동물을 찾는다. 작은 동물도 누르기 쉽게 상자를 조금 넓힌다. */
-  petHit(x: number, y: number) {
+  petHit(x: number, y: number, reach = 0) {
     for (let index = this.petBoxes.length - 1; index >= 0; index--) {
       const box = this.petBoxes[index]!;
       if (x >= box.x - 2 && x <= box.x + box.w + 2 && y >= box.head - 4 && y <= box.y + box.h + 2) return box.id;
     }
-    return null;
+    return reach > 0 ? nearest(this.petBoxes, x, y, reach) : null;
   }
 
   /** 반려동물 머리 위(배경 좌표). 울음소리 말풍선을 단다. */

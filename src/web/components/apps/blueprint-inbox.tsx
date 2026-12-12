@@ -9,6 +9,7 @@ import {
 import { useDesktop } from "../../lib/desktop-store";
 import { openNote, useNotes } from "../../lib/notes";
 import { popoutApp } from "../../lib/popout";
+import { closePanel } from "../../mobile/nav";
 import { SplitView } from "../desktop/split-view";
 import { MarkdownBody, ReplyThread } from "./blueprint-thread";
 import { Button } from "../ui/button";
@@ -93,6 +94,7 @@ export function BlueprintInboxView({
 
   const handleSelect = (msg: InboxMessage) => {
     selectInboxMessage(msg.id);
+    closePanel();
     setNotice(null);
     if (msg.readAt === null) void markInboxRead([msg.id], true);
   };
@@ -152,6 +154,7 @@ export function BlueprintInboxView({
       maxWidth={460}
       minMain={360}
       label="수신함 목록"
+      mobile={{ title: "" }}
       side={
         <aside className="bp-inbox-sidebar material-chrome" aria-label="수신함 목록">
           <div className="bp-inbox-bar">

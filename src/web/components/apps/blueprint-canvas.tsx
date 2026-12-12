@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type WheelEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent, type WheelEvent } from "react";
 import {
-  AlertTriangle, Compass, FileText, Filter, Folder as FolderIcon, FolderTree, Maximize2, MessageSquareText,
+  AlertTriangle, Compass, Ellipsis, FileText, Filter, Folder as FolderIcon, FolderTree, Maximize2, MessageSquareText,
   Minus, Network, Plus, Search, Send, Sparkles, StickyNote, Terminal, Trash2, X,
 } from "lucide-react";
 import {
@@ -14,12 +14,15 @@ import { NODE_META, useBlueprints } from "../../lib/blueprint";
 import { labelOf, previewOf, type Items } from "../../lib/notes";
 import type { BriefSession } from "../../lib/queries";
 import type { BlueprintPickerRequest } from "./blueprint-picker";
+import { useMobileApp } from "../../mobile/slots";
+import { canvas, crowded, portsNear, useCanvasTouch, useCanvasView, worldAt, type Point } from "../../mobile/screens/blueprint-touch";
+import { CanvasBar, NodeTools, portLabel } from "../../mobile/screens/blueprint-parts";
 
 export const NODE_WIDTH = 268;
 const PIN_TOP = 48;
 const PIN_STEP = 24;
 
-const PORT_COLORS: Record<BlueprintPortType, string> = {
+export const PORT_COLORS: Record<BlueprintPortType, string> = {
   context: "#38bdf8",
   directive: "#f59e0b",
   blueprint: "#10b981",
@@ -40,7 +43,7 @@ function bezierPath(x1: number, y1: number, x2: number, y2: number): string {
   return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 }
 
-function NodeIcon({ type }: { type: BlueprintNodeType }) {
+export function NodeIcon({ type }: { type: BlueprintNodeType }) {
   switch (type) {
     case "note": return <FileText aria-hidden="true" />;
     case "folder": return <FolderIcon aria-hidden="true" />;
@@ -54,14 +57,16 @@ function NodeIcon({ type }: { type: BlueprintNodeType }) {
   }
 }
 
-function nodeSubtitle(node: BlueprintNode, items: Items, sessions: Map<string, BriefSession>): { title: string; detail: string } {
+export function nodeSubtitle(node: BlueprintNode, items: Items, sessions: Map<string, BriefSession>): { title: string; detail: string } {
   switch (node.type) {
     case "note": {
       const item = node.data.noteId ? items[node.data.noteId] : undefined;
-      const title = item ? labelOf(item) : "메모 선택 필요";
+      // 가리키던 메모가 지워진 노드는 아직 고르지 않은 노드와 다르게 알린다.
+      const lost = !item && Boolean(node.data.noteId) && Object.keys(items).length > 0;
+      const title = item ? labelOf(item) : lost ? "찾을 수 없는 메모" : "메모 선택 필요";
       const excerpt = item?.kind === "note" ? previewOf(item) : "";
       const mode = node.data.mode === "ref" ? "ID 참조" : node.data.mode === "full" ? "본문" : node.data.mode === "summary" ? "요약" : `절: ${node.data.heading || "?"}`;
-      return { title, detail: item ? (excerpt ? `${mode} · ${excerpt}` : mode) : "좌측 트리에서 끌거나 우측에서 고르세요" };
+      return { title, detail: item ? (excerpt ? `${mode} · ${excerpt}` : mode) : lost ? "지워졌습니다. 오른쪽에서 다시 고르세요" : "오른쪽에서 메모를 고르세요" };
     }
     case "folder": {
       const maxLabel = node.data.maxNotes ? `최대 ${node.data.maxNotes}건` : "전체";
@@ -70,7 +75,7 @@ function nodeSubtitle(node: BlueprintNode, items: Items, sessions: Map<string, B
         return { title: tag, detail: maxLabel };
       }
       const folder = node.data.target ? items[node.data.target] : undefined;
-      return { title: folder ? labelOf(folder) : "폴더 선택 필요", detail: `${node.data.recursive ? "하위 포함" : "직속만"} · ${maxLabel}` };
+      return { title: folder ? labelOf(folder) : node.data.target && Object.keys(items).length ? "찾을 수 없는 폴더" : "폴더 선택 필요", detail: `${node.data.recursive ? "하위 포함" : "직속만"} · ${maxLabel}` };
     }
     case "session": {
       const s = node.data.sessionId ? sessions.get(node.data.sessionId) : undefined;
@@ -117,10 +122,161 @@ type DragWire = {
   currY: number;
 };
 
-type CanvasMenu =
-  | { id: number; kind: "board"; left: number; top: number; worldX: number; worldY: number }
-  | { id: number; kind: "node"; nodeId: string; left: number; top: number }
-  | { id: number; kind: "edge"; edgeId: string; left: number; top: number };
+type MenuTarget =
+  | { kind: "board"; worldX: number; worldY: number }
+  | { kind: "node"; nodeId: string }
+  | { kind: "edge"; edgeId: string };
+/** 핀 하나. side는 노드에서 본 방향이다. */
+export type Port = { side: "in" | "out"; nodeId: string; portId: string };
+type CanvasMenu = { id: number; left: number; top: number } & (MenuTarget
+  /** 손가락 아래에 포트가 여럿 겹쳤을 때 고르는 목록(모바일). from이면 출발 포트, to면 도착 포트다. */
+  | { kind: "ports"; ports: Port[]; role: "from" | "to" });
+
+/** 손가락으로 잡은 것: 고른 노드의 이동 손잡이 또는 포트. */
+type Held = { kind: "node"; node: BlueprintNode } | { kind: "port"; port: Port };
+
+/** 우클릭(모바일은 길게 누르기·더보기·오른쪽 패널) 메뉴 항목 구성: 보드 빈 곳 · 노드 · 연결선 */
+export function canvasMenu(menu: MenuTarget, { blueprint, items, sessions, fitView, onOpenNote, onOpenPicker }: {
+  blueprint: Blueprint; items: Items; sessions: Map<string, BriefSession>; fitView(): void; onOpenNote: (noteId: string) => void; onOpenPicker: (request: BlueprintPickerRequest) => void;
+}): MenuEntry[] {
+  const { addNode, autoLayout, insertNodeOnEdge, removeEdge, removeNode, retargetNodeOutput } = useBlueprints.getState();
+  const outputNode = blueprint.graph.nodes.find((n) => n.type === "output");
+
+  if (menu.kind === "board") {
+    const x = Math.round(menu.worldX - NODE_WIDTH / 2);
+    const y = Math.round(menu.worldY - 40);
+    const itemsList: MenuEntry[] = [
+      { kind: "item", id: "add-group", label: "빈 그룹 추가", onSelect: () => addNode(blueprint.id, "group", { x, y }) },
+      { kind: "item", id: "add-blank-ctx", label: "빈 컨텍스트 추가", onSelect: () => addNode(blueprint.id, "prompt", { x, y, data: { kind: "context", title: "새 컨텍스트", text: "" } }) },
+      { kind: "item", id: "add-prompt", label: "지시문 추가", onSelect: () => addNode(blueprint.id, "prompt", { x, y }) },
+    ];
+    if (outputNode) {
+      itemsList.push(
+        { kind: "separator", id: "sep-board-pick" },
+        { kind: "item", id: "pick-must", label: "필수 기준 선택…", onSelect: () => onOpenPicker({ kind: "must", targetNodeId: outputNode.id, targetPort: "must" }) },
+        { kind: "item", id: "pick-sessions", label: "작업 세션 선택…", onSelect: () => onOpenPicker({ kind: "sessions", targetNodeId: outputNode.id, targetPort: "sessions" }) },
+        { kind: "item", id: "pick-context", label: "참고 컨텍스트 선택…", onSelect: () => onOpenPicker({ kind: "context", targetNodeId: outputNode.id, targetPort: "context" }) },
+      );
+    }
+    itemsList.push(
+      { kind: "separator", id: "sep-board-nodes" },
+      { kind: "item", id: "add-note", label: "메모 노드 추가", onSelect: () => addNode(blueprint.id, "note", { x, y }) },
+      { kind: "item", id: "add-folder", label: "폴더·태그 노드 추가", onSelect: () => addNode(blueprint.id, "folder", { x, y }) },
+      { kind: "item", id: "add-session", label: "세션 노드 추가", onSelect: () => addNode(blueprint.id, "session", { x, y }) },
+      { kind: "separator", id: "sep-board" },
+      { kind: "item", id: "layout", label: "자동 정렬", onSelect: () => autoLayout(blueprint.id) },
+      { kind: "item", id: "fit", label: "화면에 맞추기", onSelect: () => fitView() },
+    );
+    return itemsList;
+  }
+
+  if (menu.kind === "edge") {
+    return [
+      { kind: "item", id: "ins-group", label: "사이에 빈 그룹 끼워 넣기", onSelect: () => insertNodeOnEdge(blueprint.id, menu.edgeId, "group") },
+      { kind: "item", id: "ins-ctx", label: "사이에 빈 컨텍스트 끼워 넣기", onSelect: () => insertNodeOnEdge(blueprint.id, menu.edgeId, "prompt", { kind: "context", title: "새 컨텍스트", text: "" }) },
+      { kind: "item", id: "ins-prompt", label: "사이에 지시문 끼워 넣기", onSelect: () => insertNodeOnEdge(blueprint.id, menu.edgeId, "prompt") },
+      { kind: "item", id: "ins-note", label: "사이에 메모 끼워 넣기", onSelect: () => insertNodeOnEdge(blueprint.id, menu.edgeId, "note") },
+      { kind: "separator", id: "sep-edge" },
+      { kind: "item", id: "del-edge", label: "연결 끊기", danger: true, onSelect: () => removeEdge(blueprint.id, menu.edgeId) },
+    ];
+  }
+
+  const node = blueprint.graph.nodes.find((n) => n.id === menu.nodeId);
+  if (!node) return [];
+  const info = nodeSubtitle(node, items, sessions);
+  const meta = NODE_META[node.type];
+  const kindShort = node.type === "prompt" && node.data.kind === "context" ? "컨텍스트" : meta.short;
+
+  if (node.type === "output") {
+    return [
+      { kind: "label", id: "lbl-out", label: "설계도 출력" },
+      { kind: "item", id: "out-pick-must", label: "필수 기준 선택…", onSelect: () => onOpenPicker({ kind: "must", targetNodeId: node.id, targetPort: "must" }) },
+      { kind: "item", id: "out-pick-sessions", label: "작업 세션 선택…", onSelect: () => onOpenPicker({ kind: "sessions", targetNodeId: node.id, targetPort: "sessions" }) },
+      { kind: "item", id: "out-pick-context", label: "참고 컨텍스트 선택…", onSelect: () => onOpenPicker({ kind: "context", targetNodeId: node.id, targetPort: "context" }) },
+      { kind: "separator", id: "sep-out-add" },
+      { kind: "item", id: "out-add-group", label: "여기에 빈 그룹 추가", onSelect: () => addNode(blueprint.id, "group", { attachTo: { nodeId: node.id, portId: "must" } }) },
+      { kind: "item", id: "out-add-ctx", label: "여기에 빈 컨텍스트 추가", onSelect: () => addNode(blueprint.id, "prompt", { data: { kind: "context", title: "새 컨텍스트", text: "" }, attachTo: { nodeId: node.id, portId: "context" } }) },
+      { kind: "separator", id: "sep-out" },
+      { kind: "item", id: "out-layout", label: "자동 정렬", onSelect: () => autoLayout(blueprint.id) },
+      { kind: "item", id: "out-fit", label: "화면에 맞추기", onSelect: () => fitView() },
+    ];
+  }
+
+  const entries: MenuEntry[] = [{ kind: "label", id: `lbl-${node.id}`, label: `${kindShort}: ${info.title}` }];
+  if (node.type === "note" && node.data.noteId && items[node.data.noteId]) {
+    entries.push({ kind: "item", id: "open-note", label: "메모 앱에서 열기", onSelect: () => onOpenNote(node.data.noteId) });
+  }
+  if (node.type === "session") {
+    entries.push({ kind: "item", id: "pick-sess-node", label: "작업 세션 목록에서 선택…", onSelect: () => onOpenPicker({ kind: "assign-session", sessionNodeId: node.id }) });
+  }
+  if (node.type === "group") {
+    const grpLabel = node.data.heading.trim() || "새 그룹";
+    entries.push(
+      { kind: "item", id: "grp-pick", label: "이 그룹에 메모·세션 선택해 넣기…", onSelect: () => onOpenPicker({ kind: "group", targetNodeId: node.id, targetLabel: grpLabel }) },
+      { kind: "item", id: "grp-add-ctx", label: "이 그룹에 빈 컨텍스트 추가", onSelect: () => addNode(blueprint.id, "prompt", { data: { kind: "context", title: "새 컨텍스트", text: "" }, attachTo: { nodeId: node.id } }) },
+      { kind: "item", id: "grp-add-sub", label: "이 그룹에 하위 그룹 추가", onSelect: () => addNode(blueprint.id, "group", { attachTo: { nodeId: node.id } }) },
+      { kind: "item", id: "grp-add-prompt", label: "이 그룹에 지시문 추가", onSelect: () => addNode(blueprint.id, "prompt", { attachTo: { nodeId: node.id } }) },
+      { kind: "item", id: "grp-add-note", label: "이 그룹에 메모 노드 추가", onSelect: () => addNode(blueprint.id, "note", { attachTo: { nodeId: node.id } }) },
+    );
+  }
+
+  const withoutOwn = blueprint.graph.edges.filter((e) => e.source !== node.id);
+  const outPort = NODE_PORTS[node.type].outputs[0]?.id ?? "out";
+  const groupTargets = blueprint.graph.nodes
+    .filter((n): n is Extract<BlueprintNode, { type: "group" }> => n.type === "group" && n.id !== node.id)
+    .filter((g) => canConnect(blueprint.graph.nodes, withoutOwn, node.id, outPort, g.id, "in").ok);
+
+  const hasOutgoing = blueprint.graph.edges.some((e) => e.source === node.id);
+
+  if (groupTargets.length || outputNode || hasOutgoing) {
+    entries.push({ kind: "separator", id: "sep-conn" });
+    for (const g of groupTargets.slice(0, 8)) {
+      const gName = g.data.heading.trim() || "새 그룹";
+      entries.push({
+        kind: "item",
+        id: `to-grp-${g.id}`,
+        label: `그룹 「${gName}」에 넣기`,
+        onSelect: () => retargetNodeOutput(blueprint.id, node.id, g.id, "in"),
+      });
+    }
+    if (outputNode) {
+      if (node.type === "session") {
+        entries.push({
+          kind: "item",
+          id: "to-out-sessions",
+          label: "출력(작업 세션)에 연결",
+          onSelect: () => retargetNodeOutput(blueprint.id, node.id, outputNode.id, "sessions"),
+        });
+      }
+      entries.push({
+        kind: "item",
+        id: "to-out-must",
+        label: "출력(필수 기준)에 연결",
+        onSelect: () => retargetNodeOutput(blueprint.id, node.id, outputNode.id, "must"),
+      });
+      entries.push({
+        kind: "item",
+        id: "to-out-ctx",
+        label: "출력(참고 컨텍스트)에 연결",
+        onSelect: () => retargetNodeOutput(blueprint.id, node.id, outputNode.id, "context"),
+      });
+    }
+    if (hasOutgoing) {
+      entries.push({
+        kind: "item",
+        id: "disconnect-out",
+        label: "상위 연결 끊기",
+        onSelect: () => retargetNodeOutput(blueprint.id, node.id, null),
+      });
+    }
+  }
+
+  entries.push(
+    { kind: "separator", id: "sep-del" },
+    { kind: "item", id: "del-node", label: "블루프린트에서 삭제", danger: true, onSelect: () => removeNode(blueprint.id, node.id) },
+  );
+  return entries;
+}
 
 export function BlueprintCanvas({
   blueprint,
@@ -129,6 +285,7 @@ export function BlueprintCanvas({
   compiled,
   onOpenNote,
   onOpenPicker,
+  onPreview,
 }: {
   blueprint: Blueprint;
   items: Items;
@@ -136,6 +293,8 @@ export function BlueprintCanvas({
   compiled: CompiledBlueprint;
   onOpenNote: (noteId: string) => void;
   onOpenPicker: (request: BlueprintPickerRequest) => void;
+  /** 모바일 하단의 출력 미리보기 단추. */
+  onPreview: () => void;
 }) {
   const selectedNodeId = useBlueprints((s) => s.selectedNodeId);
   const selectedEdgeId = useBlueprints((s) => s.selectedEdgeId);
@@ -150,10 +309,12 @@ export function BlueprintCanvas({
   const removeEdge = useBlueprints((s) => s.removeEdge);
   const addNode = useBlueprints((s) => s.addNode);
   const insertNodeOnEdge = useBlueprints((s) => s.insertNodeOnEdge);
-  const autoLayout = useBlueprints((s) => s.autoLayout);
   const setViewport = useBlueprints((s) => s.setViewport);
 
+  // 모바일 화면에서는 같은 노드와 선을 그리고 손가락 입력과 도구의 자리만 바꾼다(src/web/mobile/screens/blueprint-touch.ts).
+  const touch = useMobileApp() !== null;
   const stageRef = useRef<HTMLDivElement>(null);
+  const worldRef = useRef<HTMLDivElement>(null);
   const [pan, setPan] = useState(() => ({
     x: blueprint.graph.viewport?.x ?? 36,
     y: blueprint.graph.viewport?.y ?? 24,
@@ -168,10 +329,23 @@ export function BlueprintCanvas({
   const [ctxLeaving, setCtxLeaving] = useState(false);
   const ctxLeavingRef = useRef(false);
 
+  const view = useCanvasView({ on: touch, id: blueprint.id, stage: stageRef, world: worldRef, pan, setPan });
+  /** 손가락으로 끌고 있는 노드의 자리. 놓을 때 한 번 확정하므로 그래프는 그때까지 그대로다. */
+  const [ghost, setGhost] = useState<Point & { nodeId: string } | null>(null);
+  /** 안쪽 칸과 단추를 쓸 수 있는 노드. 고르고 한 박자 뒤에 열어, 두 번 탭이 입력 칸에 걸리지 않게 한다. */
+  const [liveNodeId, setLiveNodeId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!touch) return;
+    setLiveNodeId(null);
+    const timer = setTimeout(() => setLiveNodeId(selectedNodeId), 320);
+    return () => clearTimeout(timer);
+  }, [touch, selectedNodeId]);
+
   const panDrag = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const nodeDrag = useRef<{ nodeId: string; startX: number; startY: number; origX: number; origY: number; moved: boolean } | null>(null);
 
-  const nodeMap = useMemo(() => new Map(blueprint.graph.nodes.map((n) => [n.id, n])), [blueprint.graph.nodes]);
+  const nodes = useMemo(() => (ghost ? blueprint.graph.nodes.map((n) => (n.id === ghost.nodeId ? { ...n, x: ghost.x, y: ghost.y } : n)) : blueprint.graph.nodes), [blueprint.graph.nodes, ghost]);
+  const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const noteShorts = useMemo(() => shortBlueprintRefs(Object.keys(items)), [items]);
   const childCountByNode = useMemo(() => {
     const counts = new Map<string, number>();
@@ -190,10 +364,7 @@ export function BlueprintCanvas({
   const toWorld = (clientX: number, clientY: number) => {
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return { x: 0, y: 0 };
-    return {
-      x: (clientX - rect.left - pan.x) / pan.zoom,
-      y: (clientY - rect.top - pan.y) / pan.zoom,
-    };
+    return worldAt(view.view.current, { x: clientX - rect.left, y: clientY - rect.top });
   };
 
   function showWireNotice(msg: string) {
@@ -210,6 +381,8 @@ export function BlueprintCanvas({
     if (!ctxMenu || ctxLeavingRef.current) return;
     ctxLeavingRef.current = true;
     setCtxLeaving(true);
+    // 도착 포트를 고르지 않고 닫으면 잇던 선도 거둔다.
+    if (ctxMenu.kind === "ports" && ctxMenu.role === "to") setWire(null);
   }
   function ctxMenuExited() {
     if (!ctxLeavingRef.current) return;
@@ -241,17 +414,94 @@ export function BlueprintCanvas({
     return null;
   }
 
-  function finishWire(targetSide: "in" | "out", targetNodeId: string, targetPortId: string) {
-    if (!wire) return;
-    if (wire.fromSide === targetSide) { setWire(null); return; }
-    const source = wire.fromSide === "out" ? wire.nodeId : targetNodeId;
-    const sourcePort = wire.fromSide === "out" ? wire.portId : targetPortId;
-    const target = wire.fromSide === "in" ? wire.nodeId : targetNodeId;
-    const targetPort = wire.fromSide === "in" ? wire.portId : targetPortId;
-    const res = connectEdge(blueprint.id, source, sourcePort, target, targetPort);
-    if (!res.ok && res.reason) showWireNotice(res.reason);
+  const spanOf = (a: Port, b: Port) => (a.side === "out" ? { from: a, to: b } : { from: b, to: a });
+  function link(a: Port, b: Port) {
     setWire(null);
+    if (a.side === b.side) return;
+    const { from, to } = spanOf(a, b);
+    const res = connectEdge(blueprint.id, from.nodeId, from.portId, to.nodeId, to.portId);
+    if (!res.ok && res.reason) showWireNotice(res.reason);
   }
+  const fits = (a: Port, b: Port): boolean => {
+    if (a.side === b.side) return false;
+    const { from, to } = spanOf(a, b);
+    return canConnect(blueprint.graph.nodes, blueprint.graph.edges, from.nodeId, from.portId, to.nodeId, to.portId).ok;
+  };
+  const wirePort = (from: DragWire): Port => ({ side: from.fromSide, nodeId: from.nodeId, portId: from.portId });
+  function finishWire(side: "in" | "out", nodeId: string, portId: string) {
+    if (wire) link(wirePort(wire), { side, nodeId, portId });
+  }
+  /** 이 포트에서 선을 잇기 시작한다. 끌고 있지 않으면(to 없음) 다음에 누르는 포트가 도착이다. */
+  function startWire({ side, nodeId, portId }: Port, to?: Point) {
+    const node = nodeMap.get(nodeId);
+    const type = node && (side === "in" ? NODE_PORTS[node.type].inputs : NODE_PORTS[node.type].outputs).find((port) => port.id === portId)?.type;
+    if (!node || !type) return;
+    const pt = pinPoint(node, side, portId), end = to ?? pt;
+    setWire({ fromSide: side, nodeId, portId, portType: type, startX: pt.x, startY: pt.y, currX: end.x, currY: end.y });
+  }
+
+  const portsAt = (at: Point) => (stageRef.current ? portsNear(stageRef.current, at, view.view.current.zoom) : []);
+  const samePort = (a: Port, b: Port) => a.side === b.side && a.nodeId === b.nodeId && a.portId === b.portId;
+  const askPort = (ports: Port[], role: "from" | "to", at: Point) => openCtxMenu({ id: Date.now(), kind: "ports", ports, role, left: at.x, top: at.y });
+  /** 손가락이 닿은 포트로 잇는다. 겹쳤으면 이을 수 있는 것만 물어보고, 이을 수 없으면 원본 검증의 까닭을 보인다. 닿은 포트가 없으면 false. */
+  function landOn(from: Port, at: Point): boolean {
+    const near = portsAt(at).filter((port) => !samePort(port, from));
+    if (!near.length) return false;
+    const open = near.filter((port) => fits(from, port));
+    if (!open.length) link(from, near.find((port) => port.side !== from.side) ?? near[0]!);
+    else if (crowded(open).length > 1) { startWire(from, toWorld(at.x, at.y)); askPort(crowded(open), "to", at); }
+    else link(from, open[0]!);
+    return true;
+  }
+  const moved = (node: BlueprintNode, by: Point): Point => ({ x: node.x + by.x / view.view.current.zoom, y: node.y + by.y / view.view.current.zoom });
+  useCanvasTouch<Held>({ on: touch, stage: stageRef, canvasView: view, targets: {
+    grab(target, at) {
+      const node = target.closest("[data-bp-grip]") && selectedNodeId ? nodeMap.get(selectedNodeId) : undefined;
+      if (node) return { kind: "node", node };
+      const port = portsAt(at)[0];
+      if (!port) return null;
+      startWire(port, toWorld(at.x, at.y));
+      return { kind: "port", port };
+    },
+    move(held, at, by) {
+      if (held.kind === "port") { const to = toWorld(at.x, at.y); setWire((cur) => (cur ? { ...cur, currX: to.x, currY: to.y } : null)); return; }
+      setGhost({ nodeId: held.node.id, ...moved(held.node, by) });
+      setDragAttachTargetId(findDropGroupUnderPointer(held.node.id, at.x, at.y));
+    },
+    drop(held, at, by) {
+      if (held.kind === "port") { if (!landOn(held.port, at)) setWire(null); return; }
+      const into = findDropGroupUnderPointer(held.node.id, at.x, at.y), to = moved(held.node, by);
+      setGhost(null);
+      setDragAttachTargetId(null);
+      // 어느 쪽이든 그래프를 한 번만 고치므로 실행 취소도 한 번이다.
+      if (into) retargetNodeOutput(blueprint.id, held.node.id, into, undefined, { snapBesideTarget: true });
+      else moveNode(blueprint.id, held.node.id, to.x, to.y, true);
+    },
+    cancel(held) {
+      if (held.kind === "port") setWire(null);
+      else { setGhost(null); setDragAttachTargetId(null); }
+    },
+    tap(target, at, twice) {
+      if (wire) {
+        const from = wirePort(wire);
+        if (!landOn(from, at)) setWire(null);
+        return;
+      }
+      const button = target.closest("button:not([data-bp-pin])");
+      const near = button ? [] : portsAt(at);
+      if (near.length && !twice) { if (crowded(near).length > 1) askPort(crowded(near), "from", at); else startWire(near[0]!); return; }
+      // 단추·선·입력 칸은 이어서 오는 click이 처리한다.
+      if (button || target.closest(".bp-edge-hit, .bp-edge-toolbar, .bp-inline-input, .bp-inline-textarea")) return;
+      const id = target.closest<HTMLElement>(".bp-node")?.dataset.nodeId;
+      if (!id) { selectNode(null); selectEdge(null); } else if (twice) view.show(id); else if (selectedNodeId !== id) selectNode(id);
+    },
+  } });
+  useEffect(() => {
+    if (!touch) return;
+    const handle = { centre: view.centre, show: view.show, fit: view.fit, zoomBy: view.zoomBy, wire: (port: Port) => startWire(port) };
+    canvas.current = handle;
+    return () => { if (canvas.current === handle) canvas.current = null; };
+  });
 
   function onStagePointerDown(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0 && e.button !== 1) return;
@@ -427,13 +677,17 @@ export function BlueprintCanvas({
     [edgeGeoms, selectedEdgeId],
   );
 
-  const pinCompatible = (side: "in" | "out", nodeId: string, portId: string): boolean => {
-    if (!wire || wire.fromSide === side) return false;
-    const source = wire.fromSide === "out" ? wire.nodeId : nodeId;
-    const sourcePort = wire.fromSide === "out" ? wire.portId : portId;
-    const target = wire.fromSide === "in" ? wire.nodeId : nodeId;
-    const targetPort = wire.fromSide === "in" ? wire.portId : portId;
-    return canConnect(blueprint.graph.nodes, blueprint.graph.edges, source, sourcePort, target, targetPort).ok;
+  const pinCompatible = (side: "in" | "out", nodeId: string, portId: string): boolean => Boolean(wire) && fits(wirePort(wire!), { side, nodeId, portId });
+  const menuItems = (menu: CanvasMenu): MenuEntry[] => {
+    if (menu.kind !== "ports") return canvasMenu(menu, { blueprint, items, sessions, fitView: touch ? view.fit : fitView, onOpenNote, onOpenPicker });
+    return [
+      { kind: "label", id: "ports", label: menu.role === "from" ? "어느 포트에서 이을까요?" : "어느 포트에 이을까요?" },
+      ...menu.ports.map((port): MenuEntry => {
+        const node = nodeMap.get(port.nodeId);
+        return { kind: "item", id: `${port.side}-${port.nodeId}-${port.portId}`, label: node ? `${nodeSubtitle(node, items, sessions).title} · ${portLabel(node, port)}` : port.portId, disabled: !node,
+          onSelect: () => { if (menu.role === "from") startWire(port); else finishWire(port.side, port.nodeId, port.portId); } };
+      }),
+    ];
   };
 
   /** 인라인 입력 칸에서 조작할 때 캔버스 끌기·줌·노드 삭제 단축키로 새지 않게 막는다. */
@@ -442,146 +696,6 @@ export function BlueprintCanvas({
     onKeyDown: (e: React.KeyboardEvent) => { e.stopPropagation(); },
     onDoubleClick: (e: MouseEvent) => { e.stopPropagation(); },
   });
-
-  /** 우클릭 컨텍스트 메뉴 항목 구성(보드 빈 곳 · 노드 · 연결선) */
-  function buildCtxMenuItems(menu: CanvasMenu): MenuEntry[] {
-    const outputNode = blueprint.graph.nodes.find((n) => n.type === "output");
-
-    if (menu.kind === "board") {
-      const x = Math.round(menu.worldX - NODE_WIDTH / 2);
-      const y = Math.round(menu.worldY - 40);
-      const itemsList: MenuEntry[] = [
-        { kind: "item", id: "add-group", label: "빈 그룹 추가", onSelect: () => addNode(blueprint.id, "group", { x, y }) },
-        { kind: "item", id: "add-blank-ctx", label: "빈 컨텍스트 추가", onSelect: () => addNode(blueprint.id, "prompt", { x, y, data: { kind: "context", title: "새 컨텍스트", text: "" } }) },
-        { kind: "item", id: "add-prompt", label: "지시문 추가", onSelect: () => addNode(blueprint.id, "prompt", { x, y }) },
-      ];
-      if (outputNode) {
-        itemsList.push(
-          { kind: "separator", id: "sep-board-pick" },
-          { kind: "item", id: "pick-must", label: "필수 기준 선택…", onSelect: () => onOpenPicker({ kind: "must", targetNodeId: outputNode.id, targetPort: "must" }) },
-          { kind: "item", id: "pick-sessions", label: "작업 세션 선택…", onSelect: () => onOpenPicker({ kind: "sessions", targetNodeId: outputNode.id, targetPort: "sessions" }) },
-          { kind: "item", id: "pick-context", label: "참고 컨텍스트 선택…", onSelect: () => onOpenPicker({ kind: "context", targetNodeId: outputNode.id, targetPort: "context" }) },
-        );
-      }
-      itemsList.push(
-        { kind: "separator", id: "sep-board-nodes" },
-        { kind: "item", id: "add-note", label: "메모 노드 추가", onSelect: () => addNode(blueprint.id, "note", { x, y }) },
-        { kind: "item", id: "add-folder", label: "폴더·태그 노드 추가", onSelect: () => addNode(blueprint.id, "folder", { x, y }) },
-        { kind: "item", id: "add-session", label: "세션 노드 추가", onSelect: () => addNode(blueprint.id, "session", { x, y }) },
-        { kind: "separator", id: "sep-board" },
-        { kind: "item", id: "layout", label: "자동 정렬", onSelect: () => autoLayout(blueprint.id) },
-        { kind: "item", id: "fit", label: "화면에 맞추기", onSelect: () => fitView() },
-      );
-      return itemsList;
-    }
-
-    if (menu.kind === "edge") {
-      return [
-        { kind: "item", id: "ins-group", label: "사이에 빈 그룹 끼워 넣기", onSelect: () => insertNodeOnEdge(blueprint.id, menu.edgeId, "group") },
-        { kind: "item", id: "ins-ctx", label: "사이에 빈 컨텍스트 끼워 넣기", onSelect: () => insertNodeOnEdge(blueprint.id, menu.edgeId, "prompt", { kind: "context", title: "새 컨텍스트", text: "" }) },
-        { kind: "item", id: "ins-prompt", label: "사이에 지시문 끼워 넣기", onSelect: () => insertNodeOnEdge(blueprint.id, menu.edgeId, "prompt") },
-        { kind: "item", id: "ins-note", label: "사이에 메모 끼워 넣기", onSelect: () => insertNodeOnEdge(blueprint.id, menu.edgeId, "note") },
-        { kind: "separator", id: "sep-edge" },
-        { kind: "item", id: "del-edge", label: "연결 끊기", danger: true, onSelect: () => removeEdge(blueprint.id, menu.edgeId) },
-      ];
-    }
-
-    const node = nodeMap.get(menu.nodeId);
-    if (!node) return [];
-    const info = nodeSubtitle(node, items, sessions);
-    const meta = NODE_META[node.type];
-    const kindShort = node.type === "prompt" && node.data.kind === "context" ? "컨텍스트" : meta.short;
-
-    if (node.type === "output") {
-      return [
-        { kind: "label", id: "lbl-out", label: "설계도 출력" },
-        { kind: "item", id: "out-pick-must", label: "필수 기준 선택…", onSelect: () => onOpenPicker({ kind: "must", targetNodeId: node.id, targetPort: "must" }) },
-        { kind: "item", id: "out-pick-sessions", label: "작업 세션 선택…", onSelect: () => onOpenPicker({ kind: "sessions", targetNodeId: node.id, targetPort: "sessions" }) },
-        { kind: "item", id: "out-pick-context", label: "참고 컨텍스트 선택…", onSelect: () => onOpenPicker({ kind: "context", targetNodeId: node.id, targetPort: "context" }) },
-        { kind: "separator", id: "sep-out-add" },
-        { kind: "item", id: "out-add-group", label: "여기에 빈 그룹 추가", onSelect: () => addNode(blueprint.id, "group", { attachTo: { nodeId: node.id, portId: "must" } }) },
-        { kind: "item", id: "out-add-ctx", label: "여기에 빈 컨텍스트 추가", onSelect: () => addNode(blueprint.id, "prompt", { data: { kind: "context", title: "새 컨텍스트", text: "" }, attachTo: { nodeId: node.id, portId: "context" } }) },
-        { kind: "separator", id: "sep-out" },
-        { kind: "item", id: "out-layout", label: "자동 정렬", onSelect: () => autoLayout(blueprint.id) },
-        { kind: "item", id: "out-fit", label: "화면에 맞추기", onSelect: () => fitView() },
-      ];
-    }
-
-    const entries: MenuEntry[] = [{ kind: "label", id: `lbl-${node.id}`, label: `${kindShort}: ${info.title}` }];
-    if (node.type === "note" && node.data.noteId && items[node.data.noteId]) {
-      entries.push({ kind: "item", id: "open-note", label: "메모 앱에서 열기", onSelect: () => onOpenNote(node.data.noteId) });
-    }
-    if (node.type === "session") {
-      entries.push({ kind: "item", id: "pick-sess-node", label: "작업 세션 목록에서 선택…", onSelect: () => onOpenPicker({ kind: "assign-session", sessionNodeId: node.id }) });
-    }
-    if (node.type === "group") {
-      const grpLabel = node.data.heading.trim() || "새 그룹";
-      entries.push(
-        { kind: "item", id: "grp-pick", label: "이 그룹에 메모·세션 선택해 넣기…", onSelect: () => onOpenPicker({ kind: "group", targetNodeId: node.id, targetLabel: grpLabel }) },
-        { kind: "item", id: "grp-add-ctx", label: "이 그룹에 빈 컨텍스트 추가", onSelect: () => addNode(blueprint.id, "prompt", { data: { kind: "context", title: "새 컨텍스트", text: "" }, attachTo: { nodeId: node.id } }) },
-        { kind: "item", id: "grp-add-sub", label: "이 그룹에 하위 그룹 추가", onSelect: () => addNode(blueprint.id, "group", { attachTo: { nodeId: node.id } }) },
-        { kind: "item", id: "grp-add-prompt", label: "이 그룹에 지시문 추가", onSelect: () => addNode(blueprint.id, "prompt", { attachTo: { nodeId: node.id } }) },
-        { kind: "item", id: "grp-add-note", label: "이 그룹에 메모 노드 추가", onSelect: () => addNode(blueprint.id, "note", { attachTo: { nodeId: node.id } }) },
-      );
-    }
-
-    const withoutOwn = blueprint.graph.edges.filter((e) => e.source !== node.id);
-    const outPort = NODE_PORTS[node.type].outputs[0]?.id ?? "out";
-    const groupTargets = blueprint.graph.nodes
-      .filter((n): n is Extract<BlueprintNode, { type: "group" }> => n.type === "group" && n.id !== node.id)
-      .filter((g) => canConnect(blueprint.graph.nodes, withoutOwn, node.id, outPort, g.id, "in").ok);
-
-    const hasOutgoing = blueprint.graph.edges.some((e) => e.source === node.id);
-
-    if (groupTargets.length || outputNode || hasOutgoing) {
-      entries.push({ kind: "separator", id: "sep-conn" });
-      for (const g of groupTargets.slice(0, 8)) {
-        const gName = g.data.heading.trim() || "새 그룹";
-        entries.push({
-          kind: "item",
-          id: `to-grp-${g.id}`,
-          label: `그룹 「${gName}」에 넣기`,
-          onSelect: () => retargetNodeOutput(blueprint.id, node.id, g.id, "in"),
-        });
-      }
-      if (outputNode) {
-        if (node.type === "session") {
-          entries.push({
-            kind: "item",
-            id: "to-out-sessions",
-            label: "출력(작업 세션)에 연결",
-            onSelect: () => retargetNodeOutput(blueprint.id, node.id, outputNode.id, "sessions"),
-          });
-        }
-        entries.push({
-          kind: "item",
-          id: "to-out-must",
-          label: "출력(필수 기준)에 연결",
-          onSelect: () => retargetNodeOutput(blueprint.id, node.id, outputNode.id, "must"),
-        });
-        entries.push({
-          kind: "item",
-          id: "to-out-ctx",
-          label: "출력(참고 컨텍스트)에 연결",
-          onSelect: () => retargetNodeOutput(blueprint.id, node.id, outputNode.id, "context"),
-        });
-      }
-      if (hasOutgoing) {
-        entries.push({
-          kind: "item",
-          id: "disconnect-out",
-          label: "상위 연결 끊기",
-          onSelect: () => retargetNodeOutput(blueprint.id, node.id, null),
-        });
-      }
-    }
-
-    entries.push(
-      { kind: "separator", id: "sep-del" },
-      { kind: "item", id: "del-node", label: "블루프린트에서 삭제", danger: true, onSelect: () => removeNode(blueprint.id, node.id) },
-    );
-    return entries;
-  }
 
   return (
     <>
@@ -592,10 +706,9 @@ export function BlueprintCanvas({
       data-connecting={wire ? "" : undefined}
       tabIndex={0}
       aria-label="블루프린트 노드 캔버스"
-      onPointerDown={onStagePointerDown}
-      onPointerMove={onStagePointerMove}
-      onPointerUp={onStagePointerUp}
-      onWheel={onWheel}
+      {...(touch ? {} : { onPointerDown: onStagePointerDown, onPointerMove: onStagePointerMove, onPointerUp: onStagePointerUp, onWheel })}
+      data-touch={touch ? "" : undefined}
+      data-near={touch && pan.zoom >= 0.6 ? "" : undefined}
       onDragOver={onDragOver}
       onDragLeave={() => setDropActive(false)}
       onDrop={onDrop}
@@ -620,9 +733,10 @@ export function BlueprintCanvas({
       style={{
         backgroundPosition: `${pan.x}px ${pan.y}px`,
         backgroundSize: `${24 * pan.zoom}px ${24 * pan.zoom}px`,
+        ["--bp-zoom" as string]: String(pan.zoom),
       }}
     >
-      <div className="bp-world" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${pan.zoom})` }}>
+      <div ref={worldRef} className="bp-world" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${pan.zoom})` }}>
         <svg className="bp-wires" width="1" height="1" overflow="visible" aria-hidden="true">
           {edgeGeoms.map(({ edge, path, color }) => {
             const isSelected = selectedEdgeId === edge.id;
@@ -696,10 +810,12 @@ export function BlueprintCanvas({
             >
               <X aria-hidden="true" />
             </button>
+            {touch && <button type="button" className="bp-edge-act" aria-label="연결 더보기" aria-haspopup="menu"
+              onClick={(e) => openCtxMenu({ id: Date.now(), kind: "edge", edgeId: selectedEdgeGeom.edge.id, left: e.clientX, top: e.clientY })}><Ellipsis aria-hidden="true" /></button>}
           </div>
         )}
 
-        {blueprint.graph.nodes.map((node) => {
+        {nodes.map((node) => {
           const meta = NODE_META[node.type];
           const isContextMemo = node.type === "prompt" && node.data.kind === "context";
           const accent = isContextMemo ? "#0ea5e9" : meta.color;
@@ -725,6 +841,8 @@ export function BlueprintCanvas({
               data-node-type={node.type}
               data-prompt-kind={node.type === "prompt" ? node.data.kind : undefined}
               data-selected={isSelected ? "" : undefined}
+              data-live={liveNodeId === node.id ? "" : undefined}
+              data-moving={ghost?.nodeId === node.id ? "" : undefined}
               data-warn={warnings.length ? "" : undefined}
               data-drop-target={isDropTarget ? "" : undefined}
               style={{ left: node.x, top: node.y, width: NODE_WIDTH, ["--node-accent" as string]: accent }}
@@ -756,14 +874,14 @@ export function BlueprintCanvas({
                 selectNode(node.id);
                 openCtxMenu({ id: Date.now(), kind: "node", nodeId: node.id, left: e.clientX, top: e.clientY });
               }}
-              onPointerDown={(e) => {
+              onPointerDown={touch ? undefined : (e) => {
                 if (e.button !== 0) return;
                 if ((e.target as HTMLElement).closest(".bp-pin-btn, .bp-port-pick-btn, .bp-card-pick-btn, .bp-node-del, .bp-inline-input, .bp-inline-textarea")) return;
                 e.stopPropagation();
                 selectNode(node.id);
                 nodeDrag.current = { nodeId: node.id, startX: e.clientX, startY: e.clientY, origX: node.x, origY: node.y, moved: false };
               }}
-              onDoubleClick={() => {
+              onDoubleClick={touch ? undefined : () => {
                 if (node.type === "note" && node.data.noteId && items[node.data.noteId]) onOpenNote(node.data.noteId);
               }}
             >
@@ -820,7 +938,7 @@ export function BlueprintCanvas({
                         data-compatible={compatible ? "" : undefined}
                         data-active={active ? "" : undefined}
                         title={`${port.label} 입력 (${port.type})`}
-                        onPointerDown={(e) => {
+                        onPointerDown={touch ? undefined : (e) => {
                           e.stopPropagation();
                           if (wire && wire.fromSide === "out") { finishWire("in", node.id, port.id); return; }
                           const pt = pinPoint(node, "in", port.id);
@@ -867,7 +985,7 @@ export function BlueprintCanvas({
                       data-compatible={compatible ? "" : undefined}
                       data-active={active ? "" : undefined}
                       title={`${outLabel} 출력 (${port.type})`}
-                      onPointerDown={(e) => {
+                      onPointerDown={touch ? undefined : (e) => {
                         e.stopPropagation();
                         if (wire && wire.fromSide === "in") { finishWire("out", node.id, port.id); return; }
                         const pt = pinPoint(node, "out", port.id);
@@ -984,6 +1102,15 @@ export function BlueprintCanvas({
             </article>
           );
         })}
+        {touch && selectedNodeId && nodeMap.has(selectedNodeId) && !wire && (
+          <NodeTools
+            node={nodeMap.get(selectedNodeId)!}
+            width={NODE_WIDTH}
+            moving={ghost !== null}
+            onMore={(at) => openCtxMenu({ id: Date.now(), kind: "node", nodeId: selectedNodeId, left: at.x, top: at.y })}
+            onNudge={(x, y) => { const node = nodeMap.get(selectedNodeId)!; moveNode(blueprint.id, node.id, node.x + x, node.y + y, true); }}
+          />
+        )}
       </div>
 
       {wireMessage && (
@@ -997,11 +1124,12 @@ export function BlueprintCanvas({
       {wire && (
         <div className="bp-wire-hint" role="status">
           <Sparkles aria-hidden="true" />
-          <span>연결할 핀을 클릭하거나 드래그해 놓으세요 (Esc 취소)</span>
+          <span>{touch ? "이을 포트를 누르거나 끌어다 놓으세요" : "연결할 핀을 클릭하거나 드래그해 놓으세요 (Esc 취소)"}</span>
+          {touch && <button type="button" aria-label="연결 그만두기" onClick={() => setWire(null)}><X aria-hidden="true" /></button>}
         </div>
       )}
 
-      <div className="bp-canvas-controls material-chrome" role="group" aria-label="캔버스 확대·축소">
+      {!touch && <div className="bp-canvas-controls material-chrome" role="group" aria-label="캔버스 확대·축소">
         <Button type="button" variant="ghost" size="icon-xs" aria-label="축소" title="축소"
           onClick={() => setPan((p) => ({ ...p, zoom: Math.max(0.45, Number((p.zoom - 0.15).toFixed(2))) }))}>
           <Minus aria-hidden="true" />
@@ -1018,12 +1146,13 @@ export function BlueprintCanvas({
           onClick={() => setPan({ x: 36, y: 24, zoom: 1 })}>
           <Compass aria-hidden="true" />
         </Button>
-      </div>
+      </div>}
     </div>
+    {touch && <CanvasBar blueprint={blueprint} zoom={pan.zoom} selected={selectedNodeId && nodeMap.has(selectedNodeId) ? selectedNodeId : null} compiled={compiled} onPreview={onPreview} />}
     {ctxMenu && (
       <DesktopMenu
         key={ctxMenu.id}
-        items={buildCtxMenuItems(ctxMenu)}
+        items={menuItems(ctxMenu)}
         position={{ left: ctxMenu.left, top: Math.max(8, Math.min(ctxMenu.top, window.innerHeight - 360)) }}
         leaving={ctxLeaving}
         onClose={closeCtxMenu}

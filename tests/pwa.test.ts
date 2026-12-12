@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { root } from "./helpers";
+import { DRAFTS_KEY, parseDrafts } from "../src/web/lib/chat-drafts";
+import { installPlace, modeLabel } from "../src/web/lib/install";
 
 const source = readFileSync(path.join(root, "src/web/public/sw.js"), "utf8");
 const ORIGIN = "http://127.0.0.1:7474";
@@ -115,5 +117,72 @@ describe("Service worker (installed app shell)", () => {
     expect(await (await sw.request("/app.js"))!.text()).toBe("relay /app.js");
     const failure = await sw.request("/wallpapers/aurora.jpg").catch((error: Error) => error);
     expect(failure).toBeInstanceOf(TypeError);
+  });
+
+  test("the phone install page is kept under its own name and never replaces the app screen", async () => {
+    let online = true;
+    const sw = worker((pathname) => { if (!online) throw new TypeError("Failed to fetch"); return relay(`relay ${pathname}`); });
+    await sw.lifecycle("install");
+    for (const asset of ["/mobile/install", "/install.js", "/mobile.webmanifest", "/icons/apple-touch-180.png"]) expect(await sw.saved(asset)).toBe(`relay ${asset}`);
+    await sw.request("/", { mode: "navigate" });
+    await sw.request("/mobile/install", { mode: "navigate" });
+    online = false;
+    expect(await (await sw.request("/", { mode: "navigate" }))!.text()).toBe("relay /");
+    expect(await (await sw.request("/mobile/install", { mode: "navigate" }))!.text()).toBe("relay /mobile/install");
+  });
+
+  test("both workers keep the same static assets and neither keeps an API answer", () => {
+    const list = (file: string) => JSON.parse(/const SHELL = (\[[^\]]+\])/.exec(readFileSync(path.join(root, file), "utf8"))![1]!) as string[];
+    const local = list("src/web/public/sw.js"), hosted = list("src/web/sw-web.ts");
+    expect([...hosted].sort()).toEqual([...local].sort());
+    expect(local.filter((asset) => asset.startsWith("/api/"))).toEqual([]);
+  });
+});
+
+describe("휴대폰 설치 안내", () => {
+  const CHROME = "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36";
+  const SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+  const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+  const place = (ua: string, more: Partial<{ platform: string; touches: number; secure: boolean }> = {}) => installPlace({ ua, platform: "Linux armv8l", touches: 5, secure: true, ...more });
+
+  test("기기와 브라우저마다 맞는 설치 방법을 고른다", () => {
+    expect(place(CHROME)).toBe("android");
+    expect(place(SAFARI, { platform: "iPhone" })).toBe("ios");
+    // iPadOS는 Mac이라고 알리지만 손가락이 여럿 닿는다.
+    expect(place(MAC, { platform: "MacIntel", touches: 5 })).toBe("ios");
+    expect(place(MAC, { platform: "MacIntel", touches: 0 })).toBe("desktop");
+    expect(place("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0", { platform: "Win32", touches: 10 })).toBe("desktop");
+  });
+
+  test("앱 안의 브라우저와 보호되지 않은 주소에서는 설치를 약속하지 않는다", () => {
+    for (const inner of [`${CHROME} KAKAOTALK 10.0`, CHROME.replace("Pixel 7", "Pixel 7; wv"), SAFARI.replace(" Safari/604.1", ""), `${SAFARI} NAVER(inapp; search)`]) expect(place(inner)).toBe("inapp");
+    expect(place(CHROME, { secure: false })).toBe("insecure");
+  });
+
+  test("실행 상태는 창의 종류로만 말한다", () => {
+    expect((["browser", "standalone", "fullscreen"] as const).map(modeLabel)).toEqual(["브라우저에서 실행 중", "독립 창에서 실행 중", "전체화면으로 실행 중"]);
+  });
+});
+
+describe("보내지 않은 채팅 글", () => {
+  const now = Date.UTC(2026, 11, 12);
+  const file = { kind: "file", name: "기록.txt", path: "C:/work/기록.txt" };
+
+  test("글·첨부·`@파일` 연결을 되살리고, 빈 것과 오래된 것은 버린다", () => {
+    const drafts = parseDrafts(JSON.stringify({
+      one: { text: "이어 쓸 글", files: [file], links: [["기록.txt", file]], at: now - 1000 },
+      blank: { text: "", files: [], links: [], at: now },
+      old: { text: "한 달 전", files: [], links: [], at: now - 31 * 86_400_000 },
+    }), now);
+    expect([...drafts.keys()]).toEqual(["one"]);
+    expect(drafts.get("one")).toEqual({ text: "이어 쓸 글", files: [file], links: [["기록.txt", file]], at: now - 1000 } as never);
+  });
+
+  test("알 수 없는 꼴이 들어 있어도 나머지는 되살린다", () => {
+    expect(parseDrafts("{깨진 글", now).size).toBe(0);
+    expect(parseDrafts(null, now).size).toBe(0);
+    const drafts = parseDrafts(JSON.stringify({ a: null, b: { text: 3, files: [{ name: "종류 없음" }, file], at: now }, c: { text: "날짜 없음" } }), now);
+    expect([...drafts]).toEqual([["b", { text: "", files: [file], links: [], at: now }]] as never);
+    expect(DRAFTS_KEY).toBe("relay-chat-drafts-v1");
   });
 });

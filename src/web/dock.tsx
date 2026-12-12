@@ -15,7 +15,8 @@ import { groupedApps, readPins, type DockPin } from "./lib/dock-pins";
 import { DOCK_ORDER_KEY, readDockOrder, writeDockOrder, writeShown } from "./lib/dock-order";
 import { finishedWatcher, notifyFinished } from "./lib/inbox-notify";
 import { canPopOut, popoutInfo } from "./lib/popout";
-import { applyTheme, readTheme, THEME_KEY, watchSystemTheme } from "./lib/theme";
+import { followLook } from "./lib/palette";
+import { applyTheme, readTheme, watchSystemTheme } from "./lib/theme";
 
 /* 독바 창(/dock). Windows 앱이 바탕화면에 위젯처럼 띄운다(desktop/src/main/dock.ts). 앱 창을 열고 줄이는 일은 앱이 하고,
    여기서는 그림을 그리고 무엇을 눌렀는지, 어디가 막대인지만 알린다(desktop/src/preload/dock.ts).
@@ -131,9 +132,8 @@ function DockWindow() {
     const resized = () => setRoom({ width: window.innerWidth, height: window.innerHeight });
     // 순서와 테마는 다른 창(통합 화면을 연 브라우저, 설정 앱 창)에서 바꿔도 따라간다.
     const stored = (event: StorageEvent) => {
-      if (event.storageArea !== localStorage) return;
-      if (event.key === DOCK_ORDER_KEY) setOrder(readDockOrder());
-      if (event.key === THEME_KEY) applyTheme(readTheme(), false);
+      if (event.storageArea === localStorage && event.key === DOCK_ORDER_KEY) setOrder(readDockOrder());
+      else followLook(event);
     };
     const noMenu = (event: Event) => event.preventDefault();
     const inside = () => setNear(true), outside = () => setNear(false);

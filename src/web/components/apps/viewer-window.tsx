@@ -16,7 +16,10 @@ import {
   codeLanguage, contentUrl, systemLinked, encodeText, ENCODING_LABELS, extensionOf, formatDate, formatSize, openOnSystem, readTextFile, SaveError, saveTextFile, type FileEntry, type TextEncoding,
 } from "../../lib/files";
 import { renderCode } from "../../lib/highlight";
+import { holdReload } from "../../lib/hold";
 import { guardLeave, useViewer, type ViewerDoc } from "../../lib/viewer";
+import { TextTools, ViewerPanels } from "../../mobile/screens/small-apps";
+import { Floating, MobileOnly, PanelSlot, useMobileApp } from "../../mobile/slots";
 
 /** 서식 보기로 그리는 Markdown 상한. 더 크면 원문으로만 보인다. */
 const RICH_MAX_CHARS = 1_000_000;
@@ -31,6 +34,7 @@ export function ViewerWindow() {
   const focused = useDesktop((state) => state.focused === "viewer");
   const [notice, setNotice] = useState<Notice | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const mobile = useMobileApp() !== null;
   const at = doc ? siblings.findIndex((item) => item.path === doc.path) : -1;
   const say = (text: string, tone: Notice["tone"] = "info") => setNotice({ text, tone, id: Date.now() });
   useEffect(() => {
@@ -56,14 +60,15 @@ export function ViewerWindow() {
     <span className="viewer-count" aria-live="polite">{at + 1} / {siblings.length}</span>
     <Button type="button" variant="ghost" size="icon-sm" aria-label="다음 파일" title="다음 파일 (→)" disabled={at < 0 || at >= siblings.length - 1} onClick={() => useViewer.getState().step(1)}><ChevronRight aria-hidden="true" /></Button>
   </div> : null;
-  const systemTools = doc && systemLinked(doc.path) ? <>
+  const systemTools = doc && !mobile && systemLinked(doc.path) ? <>
     <Button type="button" variant="ghost" size="icon-sm" aria-label="기본 앱으로 열기" title="기본 앱으로 열기" onClick={() => void system(doc.path, "open")}><SquareArrowOutUpRight aria-hidden="true" /></Button>
     <Button type="button" variant="ghost" size="icon-sm" aria-label="탐색기에서 보기" title="탐색기에서 보기" onClick={() => void system(doc.path, "reveal")}><FolderOpen aria-hidden="true" /></Button>
   </> : null;
 
   function onKey(event: KeyboardEvent<HTMLDivElement>) {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-    if ((event.target as HTMLElement).closest("input, textarea, [contenteditable=true]")) return;
+    // 제목 표시줄의 도구에서 누른 키도 여기로 온다. 모바일의 패널은 빼는데, 거기서 누른 Esc는 패널을 닫는 것이지 문서를 닫는 것이 아니다.
+    if ((event.target as HTMLElement).closest(".m-slot, input, textarea, [contenteditable=true]")) return;
     if (event.key === "Escape") { event.preventDefault(); useDesktop.getState().close("viewer"); return; }
     if (event.key === "ArrowLeft" || event.key === "PageUp") { event.preventDefault(); useViewer.getState().step(-1); return; }
     if (event.key === "ArrowRight" || event.key === "PageDown") { event.preventDefault(); useViewer.getState().step(1); }
@@ -73,15 +78,19 @@ export function ViewerWindow() {
     <WindowTitleBar id="viewer" title={doc ? doc.name : undefined} right={<div className="viewer-tools" role="group" aria-label="보기 도구" id="viewer-tools" />}>
       {nav}
     </WindowTitleBar>}>
+    <MobileOnly><ViewerPanels doc={doc} siblings={siblings} onSystem={(action) => doc && void system(doc.path, action)}
+      onCopy={(value) => void navigator.clipboard.writeText(value).then(() => say("경로를 복사했습니다."), () => say("클립보드에 복사하지 못했습니다.", "error"))}
+      facts={doc ? [["종류", doc.kind === "image" ? "그림" : codeLanguage(doc.name)?.label ?? "글"], ["크기", doc.size !== null ? formatSize(doc.size) : "알 수 없음"], ["고친 때", formatDate(doc.modified) || "알 수 없음"]] : []} /></MobileOnly>
     <div ref={bodyRef} className="viewer-stage" tabIndex={0} aria-label={doc ? `${doc.name} 내용` : "뷰어"} onKeyDown={onKey} data-kind={doc?.kind ?? "empty"}>
       {!doc
-        ? <div className="viewer-empty"><Images aria-hidden="true" /><strong>열린 파일이 없습니다</strong><span>파일 탐색기에서 그림·글·소스 코드 파일을 두 번 누르면 여기에 열립니다.</span></div>
+        ? <div className="viewer-empty"><Images aria-hidden="true" /><strong>열린 파일이 없습니다</strong><span>파일 탐색기에서 그림·글·소스 코드 파일을 {mobile ? "누르면" : "두 번 누르면"} 여기에 열립니다.</span>
+          {mobile && <Button type="button" onClick={() => useDesktop.getState().open("files")}><FolderOpen aria-hidden="true" />파일 탐색기 열기</Button>}</div>
         : doc.kind === "image"
           ? <ImageFile key={doc.path} doc={doc} tools={systemTools} say={say} />
           : <TextView key={doc.path} doc={doc} tools={systemTools} say={say} />}
     </div>
-    {notice && <div className="files-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}><span>{notice.text}</span>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label="알림 닫기" onClick={() => setNotice(null)}><X aria-hidden="true" /></Button></div>}
+    {notice && <Floating><div className="files-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}><span>{notice.text}</span>
+      <Button type="button" variant="ghost" size="icon-xs" aria-label="알림 닫기" onClick={() => setNotice(null)}><X aria-hidden="true" /></Button></div></Floating>}
   </Window>;
 }
 
@@ -108,6 +117,7 @@ type TextMode = "rich" | "source";
 type Ask = { kind: "discard"; proceed: () => void } | { kind: "conflict" } | null;
 
 function TextView({ doc, tools, say }: { doc: ViewerDoc; tools: ReactNode; say: (text: string, tone?: "info" | "error") => void }) {
+  const mobile = useMobileApp() !== null;
   const markdown = extensionOf(doc.name) === "md" || extensionOf(doc.name) === "markdown";
   const language = codeLanguage(doc.name);
   const [state, setState] = useState<TextState>({ status: "loading" });
@@ -144,9 +154,9 @@ function TextView({ doc, tools, say }: { doc: ViewerDoc; tools: ReactNode; say: 
   useEffect(() => {
     const guard = (proceed: () => void) => { if (!dirtyRef.current) return false; setAsk({ kind: "discard", proceed }); return true; };
     const unload = (event: BeforeUnloadEvent) => { if (dirtyRef.current) event.preventDefault(); };
-    const offLeave = guardLeave(guard), offClose = guardClose("viewer", guard);
+    const offLeave = guardLeave(guard), offClose = guardClose("viewer", guard), offHold = holdReload(() => dirtyRef.current);
     window.addEventListener("beforeunload", unload);
-    return () => { offLeave(); offClose(); window.removeEventListener("beforeunload", unload); };
+    return () => { offLeave(); offClose(); offHold(); window.removeEventListener("beforeunload", unload); };
   }, []);
 
   async function copyAll() {
@@ -187,16 +197,19 @@ function TextView({ doc, tools, say }: { doc: ViewerDoc; tools: ReactNode; say: 
         <button type="button" role="radio" aria-checked={effective === "rich"} disabled={!richAllowed} title={editing ? "편집 중에는 원문으로 봅니다" : richAllowed ? "서식 보기" : "파일이 너무 커서 원문으로만 봅니다"} onClick={() => setMode("rich")}>서식</button>
         <button type="button" role="radio" aria-checked={effective === "source"} title="원문 보기" onClick={() => setMode("source")}>원문</button>
       </div>}
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="줄 바꿈" title="줄 바꿈" aria-pressed={wrap} disabled={effective === "rich"} onClick={() => setWrap((now) => !now)}><WrapText aria-hidden="true" /></Button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="글자 작게" title="글자 작게" disabled={fontAt <= 0} onClick={() => setFontAt((now) => Math.max(0, now - 1))}><AArrowDown aria-hidden="true" /></Button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="글자 크게" title="글자 크게" disabled={fontAt >= FONT_STEPS.length - 1} onClick={() => setFontAt((now) => Math.min(FONT_STEPS.length - 1, now + 1))}><AArrowUp aria-hidden="true" /></Button>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="내용 복사" title="내용 복사" disabled={state.status !== "ready"} onClick={() => void copyAll()}><Copy aria-hidden="true" /></Button>
-      <span className="viewer-tools-gap" aria-hidden="true" />
+      {!mobile && <>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="줄 바꿈" title="줄 바꿈" aria-pressed={wrap} disabled={effective === "rich"} onClick={() => setWrap((now) => !now)}><WrapText aria-hidden="true" /></Button>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="글자 작게" title="글자 작게" disabled={fontAt <= 0} onClick={() => setFontAt((now) => Math.max(0, now - 1))}><AArrowDown aria-hidden="true" /></Button>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="글자 크게" title="글자 크게" disabled={fontAt >= FONT_STEPS.length - 1} onClick={() => setFontAt((now) => Math.min(FONT_STEPS.length - 1, now + 1))}><AArrowUp aria-hidden="true" /></Button>
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="내용 복사" title="내용 복사" disabled={state.status !== "ready"} onClick={() => void copyAll()}><Copy aria-hidden="true" /></Button>
+        <span className="viewer-tools-gap" aria-hidden="true" /></>}
       <Button type="button" variant="ghost" size="icon-sm" aria-label="편집" title={editTitle} aria-pressed={editing} disabled={!editable} onClick={() => (editing ? stopEditing() : startEditing())}><Pencil aria-hidden="true" /></Button>
       {editing && <Button type="button" variant="ghost" size="icon-sm" className="viewer-save" aria-label="저장" title="저장 (Ctrl+S)" disabled={!dirty || saving} data-dirty={dirty ? "" : undefined}
         onClick={() => void save()}>{saving ? <LoaderCircle aria-hidden="true" className="viewer-spin" /> : <Save aria-hidden="true" />}</Button>}
       {tools}
     </Tools>
+    {mobile && <PanelSlot side="right"><TextTools wrap={wrap} wrappable={effective !== "rich"} onWrap={() => setWrap((now) => !now)} smaller={fontAt > 0} larger={fontAt < FONT_STEPS.length - 1}
+      onSize={(step) => setFontAt((now) => Math.min(FONT_STEPS.length - 1, Math.max(0, now + step)))} onCopy={state.status === "ready" ? () => void copyAll() : undefined} /></PanelSlot>}
     <div className="viewer-document" data-mode={effective} data-editing={editing ? "" : undefined} style={{ ["--viewer-font" as string]: `${FONT_STEPS[fontAt]}px` }} onKeyDown={onKey}>
       {state.status === "loading" ? <div className="viewer-empty" role="status"><LoaderCircle aria-hidden="true" className="viewer-spin" /><span>불러오는 중…</span></div>
         : state.status === "binary" ? <div className="viewer-empty" role="alert"><FileWarning aria-hidden="true" /><strong>글자로 읽을 수 없는 파일입니다</strong><span>이진 파일이거나 알 수 없는 인코딩입니다.</span></div>

@@ -10,6 +10,9 @@ import { EMPTY, formatTokens, insertValue, keyFromKeyboard, keysFromText, previe
 import { useCalculatorHistory, type Calculation } from "../../lib/calculator-history";
 import { useDesktop } from "../../lib/desktop-store";
 import { cn } from "../../lib/utils";
+import { closePanel } from "../../mobile/nav";
+import { CalculatorInfo } from "../../mobile/screens/small-apps";
+import { Heading, MobileOnly, useMobileApp } from "../../mobile/slots";
 
 /** 보이는 입력과 기록 패널 표시. 새로 고쳐도 하던 계산이 남는다. */
 const VIEW_KEY = "relay-calculator-v1";
@@ -55,6 +58,7 @@ type Menu = { id: number; item: Calculation; left: number; top: number };
 /** macOS 계산기처럼 기록 패널과 키패드가 있는 계산기. `=`로 끝낸 계산은 Relay 저장소에 이력으로 남는다. */
 export function CalculatorWindow({ copy }: { copy: (value: string) => void }) {
   const open = useDesktop((state) => state.windows.calculator.open);
+  const mobile = useMobileApp() !== null;
   const items = useCalculatorHistory((state) => state.items);
   const status = useCalculatorHistory((state) => state.status);
   const sync = useCalculatorHistory((state) => state.sync);
@@ -171,6 +175,7 @@ export function CalculatorWindow({ copy }: { copy: (value: string) => void }) {
     stateRef.current = next;
     setState(next);
     setPane("pad");
+    if (mobile) closePanel();
     focusMain();
   }
   function reuseExpression(item: Calculation) {
@@ -179,9 +184,11 @@ export function CalculatorWindow({ copy }: { copy: (value: string) => void }) {
     stateRef.current = EMPTY;
     apply(keys);
     setPane("pad");
+    if (mobile) closePanel();
     focusMain();
   }
-  const showSide = narrow ? pane === "history" : view.history;
+  // 모바일에서는 기록이 왼쪽 패널에 있어 늘 그려 둔다.
+  const showSide = mobile || (narrow ? pane === "history" : view.history);
   const showMain = !narrow || pane === "pad";
   function remove(item: Calculation) {
     const rows = Array.from(document.querySelectorAll<HTMLElement>(".calc-history .calc-entry"));
@@ -236,10 +243,12 @@ export function CalculatorWindow({ copy }: { copy: (value: string) => void }) {
     : sync === "saving" ? "저장 중…" : sync === "offline" ? "저장 대기 · 다시 시도 중" : sync === "rejected" ? "저장 실패" : "Relay DB에 저장됨";
 
   return <Window id="calculator" bodyClassName="calculator-body" header={
-    <WindowTitleBar id="calculator" right={
+    <WindowTitleBar id="calculator" right={mobile ? undefined :
       <Button type="button" variant="ghost" size="icon-sm" className="calc-history-toggle" aria-label="기록" title="기록 보기" aria-pressed={showSide}
         onClick={() => { if (narrow) setPane(pane === "pad" ? "history" : "pad"); else setView((current) => ({ ...current, history: !current.history })); }}>
         <History aria-hidden="true" /></Button>} />}>
+    <MobileOnly><Heading title="계산기" subtitle={`기록 ${items.length.toLocaleString("ko-KR")}개`} />
+      <CalculatorInfo value={state.done?.result ?? live ?? big} expression={state.done?.expression ?? expression} onCopy={copy} /></MobileOnly>
     <div className="calc-frame" ref={bodyRef}>
     <SplitView name="calculator" label="계산 기록" className="calc-layout" data-side={showSide ? "shown" : "hidden"} data-main={showMain ? "shown" : "hidden"}
       defaultWidth={232} minWidth={188} maxWidth={360} minMain={280} side={

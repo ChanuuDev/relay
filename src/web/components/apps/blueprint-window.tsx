@@ -30,6 +30,12 @@ import { BlueprintBotsView } from "./blueprint-bots";
 import { BlueprintInboxView } from "./blueprint-inbox";
 import { ReplyThread } from "./blueprint-thread";
 import { BlueprintPickerDialog, type BlueprintPickerRequest, type BlueprintPickerResult } from "./blueprint-picker";
+import { ConfirmDialog } from "../desktop/confirm-dialog";
+import { FullscreenRow } from "../../mobile/fullscreen";
+import { closePanel, openPanel } from "../../mobile/nav";
+import { Heading, PanelSlot, useMobileApp } from "../../mobile/slots";
+import { BlueprintInfo, BlueprintLists, BlueprintViews, EdgeInfo, NodeActions, NodeSource, OutputPreview, pickNode } from "../../mobile/screens/blueprint-parts";
+import { canvas } from "../../mobile/screens/blueprint-touch";
 
 const NONE_SELECT = "__none__";
 
@@ -98,12 +104,15 @@ function deliveryFallbackSummary(d: BotDelivery): string {
 
 export function BlueprintWindow({ copy }: { copy: (value: string) => void | Promise<void> }) {
   const isOpen = useDesktop((s) => s.windows.blueprint.open);
+  // 모바일 화면은 같은 캔버스와 편집기를 쓰고, 도구와 목록을 패널과 하단 막대로 옮긴다(src/web/mobile/screens/blueprint-parts.tsx).
+  const mobile = useMobileApp() !== null;
 
   const blueprintsMap = useBlueprints((s) => s.blueprints);
   const status = useBlueprints((s) => s.status);
   const sync = useBlueprints((s) => s.sync);
   const selectedId = useBlueprints((s) => s.selectedId);
   const selectedNodeId = useBlueprints((s) => s.selectedNodeId);
+  const selectedEdgeId = useBlueprints((s) => s.selectedEdgeId);
   const view = useBlueprints((s) => s.view);
   const inspectorTab = useBlueprints((s) => s.inspectorTab);
   const selectedBotId = useBlueprints((s) => s.selectedBotId);
@@ -157,6 +166,9 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
   const [sendFeedback, setSendFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyBusy, setReplyBusy] = useState<Record<string, boolean>>({});
+  const [preview, setPreview] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const sendingNow = useRef(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -222,6 +234,8 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
     [active, selectedNodeId],
   );
 
+  const selectedEdge = useMemo(() => active?.graph.edges.find((e) => e.id === selectedEdgeId) ?? null, [active, selectedEdgeId]);
+
   const outputNode = useMemo(
     () => active?.graph.nodes.find((n) => n.type === "output"),
     [active],
@@ -266,13 +280,35 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
   const addSidebarItem = (item: Item) => {
     if (!active) return;
     // 주제 박스 등 상위 노드가 선택돼 있으면 그 하위로 바로 붙이고, 아니면 강제 연결 없이 독립 노드로 배치한다.
-    const attach = selectedAttachTarget ? { attachTo: { nodeId: selectedAttachTarget.id }, selectNew: false } : { autoWireToOutput: false };
-    if (item.kind === "note") {
-      addNode(active.id, "note", { data: { noteId: item.id, mode: "ref" }, ...attach });
-    } else {
-      addNode(active.id, "folder", { data: { sourceKind: "folder", target: item.id, recursive: true, sortBy: "tree", maxNotes: 30 }, ...attach });
-    }
+    const attach = selectedAttachTarget ? { attachTo: { nodeId: selectedAttachTarget.id }, selectNew: false } : { autoWireToOutput: false, ...(mobile ? spotInView() : {}) };
+    const added = item.kind === "note"
+      ? addNode(active.id, "note", { data: { noteId: item.id, mode: "ref" }, ...attach })
+      : addNode(active.id, "folder", { data: { sourceKind: "folder", target: item.id, recursive: true, sortBy: "tree", maxNotes: 30 }, ...attach });
+    if (mobile) reveal(added);
   };
+  /** 모바일에서 새 노드를 둘 자리: 보고 있는 곳의 가운데에서 가장 가까운 빈자리. 다른 노드를 덮지 않는다. */
+  function spotInView() {
+    const WIDE = 268, TALL = 190, GAP = 28, STEP = 40;
+    const centre = canvas.current?.centre() ?? { x: 200, y: 160 };
+    const start = { x: Math.round(centre.x - WIDE / 2), y: Math.round(centre.y - TALL / 2) };
+    // 노드의 높이는 내용마다 달라 그려진 크기를 읽는다. 배율은 offset 크기에 들지 않는다.
+    const taken = (active?.graph.nodes ?? []).map((node) => {
+      const drawn = document.querySelector<HTMLElement>(`.bp-node[data-node-id="${CSS.escape(node.id)}"]`);
+      return { x: node.x, y: node.y, wide: drawn?.offsetWidth ?? WIDE, tall: drawn?.offsetHeight ?? TALL };
+    });
+    const free = (x: number, y: number) => taken.every((box) => x >= box.x + box.wide + GAP || box.x >= x + WIDE + GAP || y >= box.y + box.tall + GAP || box.y >= y + TALL + GAP);
+    let best = { ...start, far: Infinity };
+    for (let down = -24; down <= 24; down += 1) for (let over = -24; over <= 24; over += 1) {
+      const far = Math.hypot(down, over), x = start.x + over * STEP, y = start.y + down * STEP;
+      if (far < best.far && free(x, y)) best = { x, y, far };
+    }
+    return { x: best.x, y: best.y };
+  }
+  /** 패널을 닫고 막 더한 노드를 보여 준다. */
+  function reveal(id: string | null) {
+    closePanel();
+    if (id) requestAnimationFrame(() => canvas.current?.show(id));
+  }
 
   const botItems = bots?.items ?? [];
   const adapterLabels = useMemo(() => new Map((bots?.adapters ?? []).map((a) => [a.id, a.label])), [bots?.adapters]);
@@ -282,6 +318,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
     [deliveries, active],
   );
 
+  const panelContext = (blueprint: Blueprint) => ({ blueprint, items, sessions: sessionMap, onOpenNote: openNote, onOpenPicker: setPicker });
   const canUndo = Boolean(active && (undoStack[active.id]?.length ?? 0) > 0);
   const onlineBotsCount = botItems.filter((b) => b.status === "online").length;
 
@@ -325,7 +362,9 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
   }
 
   async function handleDeliver(overrideNote?: string) {
-    if (!active || !selectedBot) return;
+    // 두 번 눌러도 한 번만 보낸다. 상태(sending)는 다음에 그릴 때야 바뀐다.
+    if (!active || !selectedBot || sendingNow.current) return;
+    sendingNow.current = true;
     const noteText = (overrideNote !== undefined ? overrideNote : extraNote).trim();
     setSending(true);
     setSendFeedback(null);
@@ -358,6 +397,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
     } catch (err) {
       setSendFeedback({ ok: false, text: err instanceof Error ? err.message : "봇 전달에 실패했습니다." });
     } finally {
+      sendingNow.current = false;
       setSending(false);
     }
   }
@@ -384,6 +424,77 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
     }
   }
 
+  const memoPicker = (
+    <section className="bp-side-block bp-side-memos">
+        <div className="bp-side-head bp-side-head-memos">
+          <h3>메모 · 폴더 ({notesList.length})</h3>
+        </div>
+        <div className="bp-tree-search">
+          <InputGroup>
+            <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
+            <InputGroupInput
+              value={memoSearch}
+              onChange={(e) => setMemoSearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Escape" && memoSearch) { e.stopPropagation(); setMemoSearch(""); } }}
+              placeholder="메모·폴더 검색"
+              aria-label="캔버스에 넣을 메모 검색"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={200}
+            />
+            {memoSearch && (
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton size="icon-xs" aria-label="검색어 지우기" onClick={() => setMemoSearch("")}>
+                  <X aria-hidden="true" />
+                </InputGroupButton>
+              </InputGroupAddon>
+            )}
+          </InputGroup>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="notes-side-tool"
+            aria-label="폴더 모두 접기"
+            title="폴더 모두 접기"
+            disabled={!Object.keys(treeExpanded).length || Boolean(memoSearch.trim())}
+            onClick={collapseAllTree}
+          >
+            <ListChevronsDownUp aria-hidden="true" />
+          </Button>
+        </div>
+        <p className="bp-tree-attach-hint">
+          {selectedAttachName
+            ? <><strong>「{selectedAttachName}」</strong> 하위로 + 추가 · 빈 곳에 끌면 독립 배치</>
+            : <>우클릭: 빈 그룹·빈 컨텍스트 · 끌어서 그룹에 연결</>}
+        </p>
+        {memoSearch.trim() ? (
+          <BlueprintMemoSearch
+            items={items}
+            hits={memoHits}
+            onAdd={addSidebarItem}
+            onDragItem={(e, item) => {
+              startDragPayload(e, { kind: item.kind, id: item.id });
+              e.dataTransfer.setData("text/plain", labelOf(item));
+            }}
+          />
+        ) : (
+          <BlueprintMemoTree
+            items={items}
+            map={memoTree.map}
+            counts={memoTree.counts}
+            expanded={treeExpanded}
+            onToggle={toggleTreeFolder}
+            onAdd={addSidebarItem}
+            onDragItem={(e, item) => {
+              startDragPayload(e, { kind: item.kind, id: item.id });
+              e.dataTransfer.setData("text/plain", labelOf(item));
+            }}
+          />
+        )}
+      </section>
+  );
+
   const syncLabel = status === "loading" ? "불러오는 중" : status === "error" ? "연결 대기"
     : sync === "saving" ? "저장 중…" : sync === "offline" ? "오프라인 대기" : sync === "rejected" ? "저장 오류" : "저장됨";
 
@@ -391,7 +502,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
     <Window
       id="blueprint"
       bodyClassName="bp-window-body"
-      header={
+      header={mobile ? undefined :
         <WindowTitleBar
           id="blueprint"
           right={
@@ -487,6 +598,13 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
         </WindowTitleBar>
       }
     >
+      {mobile && <>
+        <Heading title={view === "inbox" ? "수신함" : view === "bots" ? "봇 목록" : "블루프린트"} subtitle={view === "canvas" ? (active ? blueprintLabel(active) : "설계도 없음") : "블루프린트"} />
+        <PanelSlot side="left"><BlueprintViews view={view} unread={inboxUnread} onView={(next) => {
+          setView(next);
+          if (next === "bots") void fetchBots(); else if (next === "inbox") void fetchInbox();
+        }} /></PanelSlot>
+      </>}
       {view === "bots" ? (
         <BlueprintBotsView />
       ) : view === "inbox" ? (
@@ -506,7 +624,21 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
           minWidth={200}
           maxWidth={560}
           minMain={340}
-          side={
+          mobile={{ title: "" }}
+          side={mobile ? (
+            <BlueprintLists
+              blueprints={blueprints}
+              active={active}
+              rename={(bp) => renamingBpId === bp.id ? <BlueprintRenameField blueprint={bp} onCommit={(title) => { updateBlueprintMeta(bp.id, { title }); setRenamingBpId(null); }} onCancel={() => setRenamingBpId(null)} /> : null}
+              onSelect={(id) => { selectBlueprint(id); closePanel(); }}
+              onCreate={() => createBlueprint()}
+              onRename={setRenamingBpId}
+              onRemove={removeBlueprint}
+              onAdd={(type) => { if (active) reveal(addNode(active.id, type, { autoWireToOutput: false, ...spotInView() })); }}
+            >
+              {memoPicker}
+            </BlueprintLists>
+          ) : (
             <aside className="bp-sidebar material-chrome" aria-label="설계도 및 메모 목록">
               <section className="bp-side-block">
                 <div className="bp-side-head">
@@ -571,82 +703,13 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                 </div>
               </section>
 
-              {active && (
-                <section className="bp-side-block bp-side-memos">
-                    <div className="bp-side-head bp-side-head-memos">
-                      <h3>메모 · 폴더 ({notesList.length})</h3>
-                    </div>
-                    <div className="bp-tree-search">
-                      <InputGroup>
-                        <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
-                        <InputGroupInput
-                          value={memoSearch}
-                          onChange={(e) => setMemoSearch(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === "Escape" && memoSearch) { e.stopPropagation(); setMemoSearch(""); } }}
-                          placeholder="메모·폴더 검색"
-                          aria-label="캔버스에 넣을 메모 검색"
-                          autoComplete="off"
-                          spellCheck={false}
-                          maxLength={200}
-                        />
-                        {memoSearch && (
-                          <InputGroupAddon align="inline-end">
-                            <InputGroupButton size="icon-xs" aria-label="검색어 지우기" onClick={() => setMemoSearch("")}>
-                              <X aria-hidden="true" />
-                            </InputGroupButton>
-                          </InputGroupAddon>
-                        )}
-                      </InputGroup>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="notes-side-tool"
-                        aria-label="폴더 모두 접기"
-                        title="폴더 모두 접기"
-                        disabled={!Object.keys(treeExpanded).length || Boolean(memoSearch.trim())}
-                        onClick={collapseAllTree}
-                      >
-                        <ListChevronsDownUp aria-hidden="true" />
-                      </Button>
-                    </div>
-                    <p className="bp-tree-attach-hint">
-                      {selectedAttachName
-                        ? <><strong>「{selectedAttachName}」</strong> 하위로 + 추가 · 빈 곳에 끌면 독립 배치</>
-                        : <>우클릭: 빈 그룹·빈 컨텍스트 · 끌어서 그룹에 연결</>}
-                    </p>
-                    {memoSearch.trim() ? (
-                      <BlueprintMemoSearch
-                        items={items}
-                        hits={memoHits}
-                        onAdd={addSidebarItem}
-                        onDragItem={(e, item) => {
-                          startDragPayload(e, { kind: item.kind, id: item.id });
-                          e.dataTransfer.setData("text/plain", labelOf(item));
-                        }}
-                      />
-                    ) : (
-                      <BlueprintMemoTree
-                        items={items}
-                        map={memoTree.map}
-                        counts={memoTree.counts}
-                        expanded={treeExpanded}
-                        onToggle={toggleTreeFolder}
-                        onAdd={addSidebarItem}
-                        onDragItem={(e, item) => {
-                          startDragPayload(e, { kind: item.kind, id: item.id });
-                          e.dataTransfer.setData("text/plain", labelOf(item));
-                        }}
-                      />
-                    )}
-                  </section>
-              )}
+              {active && memoPicker}
               <div className="notes-footer">
                 <span>설계도 {blueprints.length}개 · 메모 {notesList.length}개</span>
                 <span className="notes-sync" data-sync={status === "ready" ? sync : status}>{syncLabel}</span>
               </div>
             </aside>
-          }
+          )}
           main={
             active && compiled ? (
               <SplitView
@@ -658,6 +721,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                 minWidth={240}
                 maxWidth={520}
                 minMain={240}
+                mobile={{ title: inspectorTab === "deliver" ? "조립 · 봇 전달" : selectedEdge ? "연결선" : selectedNode ? "노드" : "설계도 정보" }}
                 main={
                   <section className="bp-center">
                     <BlueprintCanvas
@@ -668,8 +732,9 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                       compiled={compiled}
                       onOpenNote={openNote}
                       onOpenPicker={setPicker}
+                      onPreview={() => setPreview(true)}
                     />
-                    <aside className="bp-floating-palette material-chrome" aria-label="노드 추가 팔레트">
+                    {!mobile && <aside className="bp-floating-palette material-chrome" aria-label="노드 추가 팔레트">
                       <div className="bp-floating-palette-head">
                         <span>노드 추가</span>
                       </div>
@@ -693,7 +758,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                           );
                         })}
                       </div>
-                    </aside>
+                    </aside>}
 
                     {/* ── 캔버스 상단 중앙 봇 진행 상태 캡슐 ── */}
                     {activeDeliveries[0] && (() => {
@@ -762,7 +827,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                     })()}
 
                     {/* ── 캔버스 하단 글래스모피즘 대화형 전달 바 ── */}
-                    <section className="bp-chat-dock" aria-label="대화형 설계도 전달">
+                    {!mobile && <section className="bp-chat-dock" aria-label="대화형 설계도 전달">
                       {showAttachPreview && (
                         <div className="bp-chat-preview material-menu" role="region" aria-label="첨부된 설계도 미리 보기">
                           <div className="bp-chat-preview-head">
@@ -880,7 +945,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                           </div>
                         </div>
                       </form>
-                    </section>
+                    </section>}
                   </section>
                 }
                 side={
@@ -909,7 +974,11 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
               </div>
 
               <div className="bp-insp-scroll">
-                {inspectorTab === "node" ? (
+                {inspectorTab === "node" ? (<>
+                  {mobile && (selectedEdge
+                    ? <EdgeInfo edge={selectedEdge} {...panelContext(active)} />
+                    : selectedNode ? <NodeSource node={selectedNode} {...panelContext(active)} />
+                    : <BlueprintInfo blueprint={active} shortId={shortId} progress={taskProgress} undoable={canUndo} copy={copy}><FullscreenRow /></BlueprintInfo>)}
                   <NodeInspector
                     blueprint={active}
                     node={selectedNode}
@@ -923,11 +992,12 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                     onReorderEdge={(edgeId, delta) => reorderEdge(active.id, edgeId, delta)}
                     onRemoveEdge={(edgeId) => removeEdge(active.id, edgeId)}
                     onRetargetOutput={(nodeId, targetId, targetPort) => retargetNodeOutput(active.id, nodeId, targetId, targetPort)}
-                    onSelectNode={(id) => selectNode(id)}
+                    onSelectNode={(id) => (mobile ? pickNode(id) : selectNode(id))}
                     onOpenNote={openNote}
                     onOpenPicker={setPicker}
                   />
-                ) : (
+                  {mobile && selectedNode && <NodeActions node={selectedNode} {...panelContext(active)} />}
+                </>) : (
                   <div className="bp-deliver-pane">
                     {/* ── 조립 요약 & 경고 ─────────────── */}
                     <section className="bp-insp-sec">
@@ -1076,7 +1146,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                         size="sm"
                         className="bp-send-btn"
                         disabled={!selectedBot || sending}
-                        onClick={() => void handleDeliver()}
+                        onClick={() => (mobile ? setConfirming(true) : void handleDeliver())}
                       >
                         <Send aria-hidden="true" />
                         {sending ? "전달 중…" : selectedBot ? `${selectedBot.name}에게 전달` : "전달할 봇을 선택하세요"}
@@ -1174,6 +1244,13 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
           }
         />
       )}
+      {mobile && active && compiled && <>
+        <OutputPreview open={preview} compiled={compiled} title={blueprintLabel(active)} copy={copy} onClose={() => setPreview(false)}
+          onDeliver={() => { setPreview(false); setInspectorTab("deliver"); openPanel("right"); }} />
+        <ConfirmDialog open={confirming} tone="plain" icon={<Send />} title={`${selectedBot?.name ?? "봇"}에게 전달할까요?`} confirmLabel="전달"
+          description={<>「{blueprintLabel(active)}」을 보냅니다. 약 {compiled.tokens.toLocaleString()} tok{compiled.warnings.length ? `이고, 확인할 것이 ${compiled.warnings.length}개 있습니다.` : "입니다."}</>}
+          onConfirm={() => void handleDeliver()} onClose={() => setConfirming(false)} onCloseFocus={() => document.getElementById("m-open-right")?.focus()} />
+      </>}
       {active && (
         <BlueprintPickerDialog
           request={picker}

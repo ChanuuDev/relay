@@ -1,0 +1,211 @@
+import type { AppId } from "../src/web/lib/app-config";
+
+/* 기능 대응표: 데스크톱에서 할 수 있는 일마다 모바일에서 하는 길과, 그 길을 실제로 눌러 보는 시험을 적는다(설계 2.1절).
+   tests/mobile-parity.test.ts가 코드에서 앱의 동작과 메뉴 항목을 모두 뽑아 이 표와 견준다. 새 동작이나 메뉴를 만들고 여기에 적지 않으면 검증이 멈춘다.
+
+   call  그 일을 하는 스토어의 동작. 모바일도 같은 동작을 부르며 따로 만든 사본이 없다.
+   menu  `구성요소:항목`. 우클릭 메뉴의 항목.
+   proof 시험 ID(모바일 시험의 제목 앞머리) → 그 시험에 실제로 있는 글. */
+
+export type Parity = {
+  id: string; name: string; desktop: string; mobile: string;
+  /** 미리 있어야 하는 것: 입력과 권한 */
+  needs: string;
+  /** 끝난 모습과 안 될 때 */
+  ends: string;
+  call?: string[]; menu?: string[]; proof: Record<string, string>;
+};
+
+export const PARITY: Record<AppId | "shell", Parity[]> = {
+  shell: [
+    { id: "shell.open", name: "앱 열기", desktop: "독의 아이콘", mobile: "왼쪽 패널의 앱 여섯 개와 「전체 앱」", needs: "없음", ends: "보던 앱은 자리와 적던 글이 남는다", call: ["useDesktop.open", "useDesktop.focus"], menu: ["dock:open"], proof: { shell: "전체 앱", keep: "읽던 자리" } },
+    { id: "shell.back", name: "앞서 보던 것으로", desktop: "창 고르기·브라우저 뒤로", mobile: "뒤로 가기: 확인창 → 패널 → 앞 항목 → 앞 앱", needs: "없음", ends: "지워진 항목이면 그 앱의 목록이 보인다", call: ["useUI.syncLocation"], proof: { back: "사라진 항목으로 돌아가면", panels: "Escape" } },
+    { id: "shell.menu", name: "우클릭 메뉴", desktop: "마우스 오른쪽 단추", mobile: "길게 누르기(0.56초)와 「더 보기」", needs: "없음", ends: "같은 항목이 나오고, 손을 떼도 그 줄이 눌리지 않는다", proof: { hold: "touchEnd", "menus notes-window": "toEqual", "menus files-window": "toEqual", "menus blueprint-canvas": "toEqual" } },
+    { id: "shell.about", name: "Relay 정보", desktop: "메뉴 막대의 Relay 메뉴", mobile: "설정의 「연결과 저장소」", needs: "없음", ends: "버전과 연결 상태가 보인다", menu: ["menu-bar:about"], proof: { settings: "RELAY v" } },
+    { id: "shell.settings", name: "설정 열기", desktop: "메뉴 막대·독", mobile: "왼쪽 패널 아래의 「설정」", needs: "없음", ends: "설정 화면", menu: ["menu-bar:settings"], proof: { shell: "설정" } },
+    { id: "shell.install", name: "앱으로 설치", desktop: "메뉴 막대", mobile: "설정의 「앱 설치 및 표시」", needs: "설치할 수 있는 브라우저. 안 되면 손으로 하는 길을 안내한다", ends: "취소해도 하던 일로 돌아간다. 설치했으면 실행 상태를 보인다", call: ["useInstall.install"], menu: ["menu-bar:install"], proof: { install: "설치" } },
+    { id: "shell.view", name: "보기 방식", desktop: "설정의 「보기 방식」", mobile: "설정의 「앱 설치 및 표시」", needs: "없음", ends: "데스크톱의 창 배치는 바뀌지 않는다", call: ["useViewMode.setMode"], proof: { mode: "settings-view", turn: "screenOrientation" } },
+    { id: "shell.full", name: "전체화면", desktop: "브라우저의 F11", mobile: "설정과 블루프린트의 「전체화면 보기」", needs: "전체화면을 여는 브라우저", ends: "못 켜면 까닭을 알린다", proof: { fullscreen: "전체화면" } },
+    { id: "shell.resume", name: "새 버전과 끊긴 연결", desktop: "스스로 새로 고침", mobile: "같다. 보내는 중이거나 쓰다 만 글이 있으면 기다린다", needs: "없음", ends: "쓰던 글과 첨부가 남는다. 서버가 꺼져도 화면은 열린다", proof: { resume: "서버가 꺼져도", lost: "setOffline" } },
+    { id: "shell.fit", name: "좁은 화면과 큰 글자", desktop: "창 크기, 설정의 「글자 크기」", mobile: "320·360·390·430px, 가로 회전, 글자 12~18px", needs: "없음", ends: "가로로 넘치는 화면과 패널이 없다", proof: { narrow: "measure", widths: "measure", large: "18", turn: "screenOrientation" } },
+    { id: "shell.keyboard", name: "화면 키보드", desktop: "쓰지 않음", mobile: "입력창과 보내기가 키보드 위로 올라온다", needs: "화면 키보드가 있는 기기", ends: "긴 글은 입력창 안에서 구르고 마지막 줄이 보인다", proof: { keyboard: "data-keyboard" } },
+    { id: "shell.solid", name: "투명도 줄이기와 느린 기기", desktop: "운영체제 설정", mobile: "운영체제 설정이나 설정의 「투명도 줄이기」", needs: "없음", ends: "흐림 없이 불투명한 면으로 바뀐다", proof: { solid: "prefers-reduced-transparency", slow: "setCPUThrottlingRate" } },
+    { id: "shell.absent", name: "빈 자료와 지워진 참조", desktop: "빈 화면 안내, 「찾을 수 없는 …」", mobile: "같다", needs: "없음", ends: "다음에 할 일을 보이고, 남은 첨부는 그대로 열린다", proof: { empty: "만들기", gone: "찾을 수 없는 메모" } },
+  ],
+
+  chat: [
+    { id: "chat.new", name: "새 채팅", desktop: "봇 줄의 「새 채팅」", mobile: "왼쪽의 봇 줄", needs: "봇 하나. 없으면 만드는 길을 보인다", ends: "첫 말을 보내면 대화가 저장된다", call: ["useChat.draft"], proof: { chat: "Relay와 새 채팅" } },
+    { id: "chat.open", name: "대화 고르기·검색·봇 접기", desktop: "왼쪽 목록", mobile: "왼쪽 패널의 「대화 검색」과 목록", needs: "없음", ends: "찾는 대화가 없으면 그렇게 알린다", call: ["useChat.select", "useChat.toggle", "useChat.loadTargets"], proof: { chat: "대화 검색", keep: "읽던 자리" } },
+    { id: "chat.send", name: "말 보내기와 답하는 중에 더하기", desktop: "Enter", mobile: "보내기 단추(자판의 줄바꿈은 줄을 바꾼다)", needs: "보낼 말이나 첨부", ends: "실패하면 쓰던 글이 남는다", call: ["useChat.send", "useChat.failed", "useComposer.settle"], proof: { chat: "보낼 말", "chat-work": "말 더하기" } },
+    { id: "chat.stop", name: "멈추기와 다시 보내기", desktop: "입력창의 ■, 오류 줄", mobile: "같은 단추", needs: "답하는 중", ends: "멈춘 답은 차분한 줄로 남고 다시 보낼 수 있다", call: ["useChat.stop", "useChat.retry"], proof: { "chat-work": "답 멈추기", "chat-route": "다시 보내기" } },
+    { id: "chat.format", name: "서식과 줄바꿈", desktop: "`코드`·-·1.·>를 치면 바로 보인다", mobile: "같다. 「도구 더 보기」에 서식 단추가 있다", needs: "없음", ends: "보낸 글은 Markdown 원문이다", proof: { chat: ".cf-code" } },
+    { id: "chat.command", name: "명령·스킬·MCP·파일 넣기", desktop: "/ 와 @", mobile: "/ 와 @, 입력창의 단추", needs: "봇의 작업 폴더", ends: "꺼진 MCP 서버는 켜고 쓴다", call: ["useChatCommands.load", "useChatCommands.enable", "useComposer.toggle"], proof: { "chat-text": "/goal", "chat-mcp": "켜고 쓰기" } },
+    { id: "chat.attach", name: "파일·메모·태스크 첨부", desktop: "＋, 끌어 놓기, 붙여넣기", mobile: "＋와 「도구 더 보기」", needs: "없음", ends: "올리는 중과 실패가 칩에 보이고 하나씩 뺄 수 있다", call: ["useChat.upload", "useComposer.add", "useComposer.upload"], proof: { "chat-work": "메모 찾기", "chat-text": "빼기" } },
+    { id: "chat.image", name: "그림 크게 보기", desktop: "그림을 누른다", mobile: "그림을 누른다", needs: "없음", ends: "닫기·뒤로 가기로 닫는다", call: ["useLightbox.show", "useLightbox.close"], proof: { "chat-text": "크게 보기" } },
+    { id: "chat.copy", name: "답 복사", desktop: "답의 복사 단추", mobile: "같은 단추", needs: "없음", ends: "Markdown 원문이 복사된다", proof: { "chat-text": "답 복사" } },
+    { id: "chat.pin", name: "말 고정", desktop: "말 옆의 핀", mobile: "같은 단추와 오른쪽의 「고정한 말」", needs: "답이 끝난 대화", ends: "에이전트를 바꿀 때 먼저 담긴다", call: ["useChat.pin"], proof: { chat: "고정한 말", "chat-scope": "고정 풀기" } },
+    { id: "chat.model", name: "모델과 생각 강도", desktop: "입력창 아래", mobile: "모델은 입력창, 강도는 「도구 더 보기」", needs: "그 에이전트가 주는 목록", ends: "다음 말부터 쓴다", call: ["useChat.setModel", "useChat.setEffort", "useNativeBots.loadModels"], proof: { "chat-route": "도구 더 보기" } },
+    { id: "chat.agent", name: "에이전트 바꾸기와 넘길 내용", desktop: "입력창의 에이전트 단추", mobile: "아래에서 올라오는 시트", needs: "설치된 에이전트 둘 이상", ends: "보내기 전에 넘길 글을 보이고, 취소하면 쓰던 글이 남는다", call: ["useRoute.choose", "useRoute.reset", "useRoute.start", "useRoute.retry", "useRoute.setScope", "useRoute.confirm", "useRoute.cancel", "useChat.preview", "useChat.submit"], proof: { "chat-route": "이어서 맡길까요", "chat-scope": "넘기지 않음" } },
+    { id: "chat.answer", name: "하려는 일 허락·거절", desktop: "답 안의 물음 카드", mobile: "같은 카드. 단추는 44px 이상", needs: "묻는 봇", ends: "거절하면 하지 않고 답을 잇는다", call: ["useChat.answer"], proof: { "chat-route": "거절" } },
+    { id: "chat.allow", name: "거부된 명령 허락", desktop: "답 아래의 「이 명령 허락」", mobile: "같은 단추", needs: "봇의 원래 에이전트가 한 답", ends: "봇 설정의 허락한 명령에 남는다", call: ["useNativeBots.allow"], proof: { "chat-denied": "허락함" } },
+    { id: "chat.check", name: "끝을 모르는 답 확인", desktop: "「결과를 확인해 주세요」 카드", mobile: "같은 카드", needs: "없음", ends: "확인하기 전에는 보낼 수 없고 저절로 다시 돌지 않는다", call: ["useChat.resolve"], proof: { "chat-check": "확인했습니다" } },
+    { id: "chat.manage", name: "이름 바꾸기·지우기", desktop: "제목 막대", mobile: "오른쪽의 「대화 관리」", needs: "저장된 대화", ends: "지우기는 한 번 묻는다", call: ["useChat.rename", "useChat.remove"], proof: { chat: "대화 지우기" } },
+    { id: "chat.elsewhere", name: "Orca에서 열기", desktop: "제목 막대", mobile: "오른쪽의 「대화 관리」", needs: "Orca의 대화이고 이 PC의 화면일 때", ends: "못 열면 까닭을 알린다", call: ["useChat.openInBot"], proof: { "chat-orca": "Orca에서 열기" } },
+    { id: "chat.bot", name: "봇 만들기·고치기·지우기", desktop: "봇 설정 창", mobile: "화면을 채우는 같은 창", needs: "설치된 에이전트 하나", ends: "지우기는 한 번 묻는다", call: ["useBotDialog.open", "useBotDialog.close", "useNativeBots.create", "useNativeBots.update", "useNativeBots.remove", "useNativeBots.loadUsage"], proof: { "chat-bot": "봇 지우기" } },
+    { id: "chat.soul", name: "봇의 성격과 기억", desktop: "봇 설정 창의 탭", mobile: "같은 탭", needs: "없음", ends: "저장한 글은 다음 말부터 쓰인다", call: ["useNativeBots.readSoul", "useNativeBots.writeSoul", "useNativeBots.memory", "useNativeBots.readMemory", "useNativeBots.writeMemory", "useNativeBots.removeMemory"], proof: { "chat-bot": "SOUL.md", "chat-schedule": "기억 파일" } },
+    { id: "chat.schedule", name: "예약", desktop: "봇 설정 창의 「예약」", mobile: "같은 탭", needs: "켜진 봇", ends: "실패하면 그 예약에 까닭이 보인다", call: ["useNativeBots.schedules", "useNativeBots.createSchedule", "useNativeBots.updateSchedule", "useNativeBots.runSchedule", "useNativeBots.removeSchedule"], proof: { "chat-bot": "새 예약", "chat-schedule": "지금 실행" } },
+  ],
+
+  notes: [
+    { id: "notes.open", name: "메모 고르기·검색·트리", desktop: "왼쪽 목록", mobile: "왼쪽 패널", needs: "없음", ends: "찾는 글이 없으면 그렇게 알린다", call: ["useNotes.select", "useNotes.setExpanded", "useNotes.collapseAll", "useNotes.revealItem"], menu: ["notes-window:open", "notes-window:collapse", "notes-window:locate"], proof: { notes: "메모 검색", "notes-more": "모두 접기", "menus notes-window": "주간 회의" } },
+    { id: "notes.write", name: "메모 쓰기", desktop: "편집기", mobile: "같은 편집기. 서식 줄은 화면 아래에 있다", needs: "없음", ends: "쓰는 대로 저장된다", call: ["useNotes.createNote", "useNotes.update"], menu: ["notes-window:note"], proof: { notes: "휴대폰에서 적습니다", "notes-import": "이 폴더에 새 메모" } },
+    { id: "notes.folder", name: "폴더 만들기·이름 바꾸기", desktop: "도구 줄, 우클릭", mobile: "왼쪽의 도구 줄, 길게 누르기", needs: "없음", ends: "이름이 비면 앞의 이름이 남는다", call: ["useNotes.createFolder", "useNotes.startRename", "useNotes.rename"], menu: ["notes-window:folder", "notes-window:rename"], proof: { "notes-more": "현장 기록", "notes-import": "이 폴더에 새 폴더" } },
+    { id: "notes.move", name: "옮기기와 차례", desktop: "끌어 놓기", mobile: "「다른 폴더로 이동」·「한 칸 위로/아래로」", needs: "없음", ends: "폴더는 제 안으로 옮길 수 없다", call: ["useNotes.move", "useNotes.place"], menu: ["notes-window:move", "notes-window:move-root", "notes-window:move-${folder.id}", "notes-window:up", "notes-window:down"], proof: { notes: "다른 폴더로 이동", "notes-more": "한 칸 아래로" } },
+    { id: "notes.remove", name: "지우기와 되돌리기", desktop: "우클릭, 휴지통 단추", mobile: "길게 누르기, 오른쪽의 「삭제」", needs: "없음", ends: "바로 되돌릴 수 있다", call: ["useNotes.remove", "useNotes.undoRemove", "useNotes.dismissTrash"], menu: ["notes-window:delete"], proof: { notes: "실행 취소" } },
+    { id: "notes.tabs", name: "열어 둔 메모", desktop: "탭 줄", mobile: "왼쪽의 「열어 둔 메모」", needs: "없음", ends: "닫아도 메모는 남는다", call: ["useNotes.closeTabs", "useNotes.moveTab"], menu: ["notes-window:close", "notes-window:close-others", "notes-window:close-right", "notes-window:close-all"], proof: { "notes-more": "다른 탭 닫기", "notes-import": "한 칸 아래로", "menus notes-window": "열어 둔 메모" } },
+    { id: "notes.files", name: "파일 올리기", desktop: "끌어 놓기, 도구 줄", mobile: "왼쪽의 「파일 올리기」", needs: "없음", ends: "못 올린 파일은 까닭을 알린다", menu: ["notes-window:upload"], proof: { "notes-more": "파일 올리기" } },
+    { id: "notes.transfer", name: "내보내기·가져오기", desktop: "⋯ 메뉴", mobile: "왼쪽의 「내보내기·가져오기」", needs: "Relay가 내보낸 파일", ends: "더한 것·고친 것·그대로인 것의 수를 알린다", menu: ["notes-window:export", "notes-window:import"], proof: { "notes-view": "모든 메모 내보내기", "notes-import": "가져오기 완료" } },
+    { id: "notes.mode", name: "서식·Markdown·줄간격·찾기", desktop: "편집기 위의 도구", mobile: "오른쪽의 「보기」", needs: "열린 메모", ends: "고른 보기는 다음에도 그대로다", call: ["useNoteMode.setMode", "useNoteLeading.setLeading", "useNoteAlert.say", "useNoteAlert.clear"], proof: { "notes-view": "본문에서 찾기" } },
+    { id: "notes.graph", name: "그래프", desktop: "그래프 창", mobile: "같은 그래프. 손가락으로 옮기고 넓힌다", needs: "메모 하나 이상", ends: "메모가 없으면 빈 안내", call: ["useNoteGraph.setOpen", "useNoteGraph.setView", "useNoteGraph.set", "useNoteGraph.setLink", "useNoteGraph.reset"], proof: { "notes-view": "그래프 보기", "notes-graph": "보일 연결과 점" } },
+    { id: "notes.link", name: "ID 복사와 이어진 항목", desktop: "우클릭, 본문 아래의 이어진 메모", mobile: "길게 누르기, 오른쪽의 「연결된 항목」", needs: "없음", ends: "지워진 항목은 열 수 없다고 보인다", menu: ["notes-window:copy-id"], proof: { "notes-more": "메모 ID 복사", notes: "연결된 항목" } },
+    { id: "notes.blueprint", name: "블루프린트에 넣기", desktop: "우클릭", mobile: "길게 누르기, 오른쪽", needs: "열린 설계도. 없으면 새로 만든다", ends: "설계도의 빈자리에 노드가 놓인다", call: ["useBlueprints.addItemToBlueprint"], menu: ["notes-window:add-bp"], proof: { "notes-import": "블루프린트에 노드 추가" } },
+  ],
+
+  sessions: [
+    { id: "sessions.find", name: "검색과 상세 필터", desktop: "왼쪽의 검색과 필터", mobile: "왼쪽 패널", needs: "없음", ends: "찾은 것이 없으면 그렇게 알린다", call: ["useUI.setDraft", "useUI.setAdvanced"], proof: { "sessions-more": "상세 필터" } },
+    { id: "sessions.read", name: "요약·기록·흐름 읽기", desktop: "오른쪽 본문과 탭", mobile: "본문 한 장과 오른쪽 패널", needs: "없음", ends: "지워진 세션이면 목록으로 돌아간다", call: ["useUI.setTab"], proof: { sessions: "history-entry" } },
+    { id: "sessions.status", name: "작업 상태", desktop: "우클릭, 상태 단추", mobile: "오른쪽의 「작업 상태」", needs: "없음", ends: "실패하면 앞의 상태로 되돌아간다", menu: ["session-actions:status-${status}"], proof: { sessions: "작업 상태" } },
+    { id: "sessions.manage", name: "고정·종료·종료 취소·지우기", desktop: "우클릭", mobile: "오른쪽의 「세션 관리」, 길게 누르기", needs: "없음", ends: "지우기는 한 번 묻는다", menu: ["session-actions:pin", "session-actions:end", "session-actions:reopen", "session-actions:delete"], proof: { "sessions-more": "종료 처리", "menus session-actions": "세션 관리" } },
+    { id: "sessions.copy", name: "컨텍스트·인계 문서·명령·ID 복사", desktop: "본문의 복사 단추", mobile: "오른쪽의 복사 줄", needs: "없음", ends: "복사했다고 알린다", menu: ["session-actions:copy"], proof: { sessions: "세션 컨텍스트 복사", "sessions-more": "인계 문서 복사" } },
+    { id: "sessions.chat", name: "채팅에서 이어보기", desktop: "본문의 단추", mobile: "본문의 단추", needs: "봇 하나", ends: "세션이 첨부된 새 채팅이 열리고 보내지는 않는다", proof: { sessions: "채팅에서 이어보기" } },
+  ],
+
+  tasks: [
+    { id: "tasks.find", name: "찾기와 거르기", desktop: "위의 검색과 필터", mobile: "위의 세 탭과 왼쪽 패널", needs: "없음", ends: "걸러도 완료율의 분모는 그대로다", proof: { tasks: "프로젝트", "tasks-more": "태스크 검색" } },
+    { id: "tasks.add", name: "더하기", desktop: "새 Task 칸", mobile: "아래의 새 태스크 칸", needs: "제목", ends: "보던 프로젝트에 들어간다", call: ["usePlanner.createTask"], proof: { tasks: "손가락으로 더한 일" } },
+    { id: "tasks.done", name: "끝내기와 되돌리기", desktop: "체크", mobile: "체크(줄을 여는 자리와 따로다)", needs: "없음", ends: "완료율이 바로 바뀐다", call: ["usePlanner.setTaskStatus"], proof: { tasks: "완료 취소" } },
+    { id: "tasks.edit", name: "제목·내용·담당·프로젝트·메모 첨부", desktop: "상세 창", mobile: "오른쪽 패널의 같은 칸", needs: "없음", ends: "쓰는 대로 저장된다", call: ["usePlanner.selectTask", "usePlanner.updateTask"], proof: { tasks: "Codex", "tasks-more": "메모 첨부" } },
+    { id: "tasks.copy", name: "ID와 지시문 복사", desktop: "상세 창", mobile: "오른쪽 패널", needs: "없음", ends: "복사했다고 알린다", proof: { "tasks-more": "ID 복사" } },
+    { id: "tasks.remove", name: "지우기와 되돌리기", desktop: "상세 창", mobile: "오른쪽 패널", needs: "없음", ends: "바로 되돌릴 수 있다", call: ["usePlanner.removeTask", "usePlanner.undoRemove", "usePlanner.dismissTrash"], proof: { "tasks-more": "실행 취소" } },
+  ],
+
+  calendar: [
+    { id: "calendar.look", name: "날짜 옮기기", desktop: "달력", mobile: "한 주 줄과 왼쪽의 한 달", needs: "없음", ends: "고른 날의 시간표가 보인다", call: ["useCalendarView.go", "useCalendarView.look", "useCalendarView.pick"], proof: { calendar: "m-month", "calendar-more": "다음 달" } },
+    { id: "calendar.add", name: "일정 만들기", desktop: "날짜를 두 번 누른다", mobile: "「새 일정」", needs: "제목", ends: "끝이 시작보다 앞서면 저장하지 않는다", call: ["usePlanner.createEvent"], proof: { calendar: "새 일정" } },
+    { id: "calendar.edit", name: "고치기·색·첨부·날짜 옮기기", desktop: "일정 창, 끌어 놓기", mobile: "오른쪽의 「고치기」와 「날짜 옮기기」", needs: "없음", ends: "길이는 그대로 두고 날만 옮긴다", call: ["usePlanner.updateEvent"], proof: { calendar: "날짜 옮기기", "calendar-more": "색" } },
+    { id: "calendar.remove", name: "지우기와 되돌리기", desktop: "일정 창", mobile: "오른쪽의 「삭제」", needs: "없음", ends: "바로 되돌릴 수 있다", call: ["usePlanner.removeEvent"], proof: { calendar: "실행 취소" } },
+    { id: "calendar.linked", name: "첨부한 메모·태스크 열기", desktop: "일정의 첨부", mobile: "오른쪽의 첨부 줄", needs: "첨부", ends: "지워진 첨부는 그렇게 보인다", proof: { "calendar-more": "모바일 설계안" } },
+  ],
+
+  board: [
+    { id: "board.scope", name: "프로젝트와 업무 묶음으로 좁히기", desktop: "위의 고르기", mobile: "왼쪽 패널", needs: "없음", ends: "사라진 묶음을 보고 있었으면 전체로 돌아간다", call: ["usePlanner.setBoardScope"], proof: { "board-more": "운영", "board-done": "업무 묶음" } },
+    { id: "board.move", name: "칸과 차례 옮기기", desktop: "끌어 놓기, 우클릭", mobile: "카드의 상태 고르기, 「더 보기」", needs: "없음", ends: "완료율이 바로 바뀐다", call: ["usePlanner.placeTask"], menu: ["board-window:up", "board-window:down", "board-window:move-${target}"], proof: { board: "한 칸 위로", "board-more": "진행 중 칸으로" } },
+    { id: "board.add", name: "칸에 더하기", desktop: "칸 아래의 칸", mobile: "아래의 입력 칸", needs: "제목", ends: "보던 칸과 프로젝트에 들어간다", proof: { "board-more": "점검표 만들기" } },
+    { id: "board.unboard", name: "보드에서 내리기와 인벤토리", desktop: "우클릭, 인벤토리 서랍", mobile: "「더 보기」, 인벤토리 탭", needs: "없음", ends: "태스크는 남는다", call: ["usePlanner.unboardTask", "usePlanner.clearDone"], menu: ["board-window:unboard"], proof: { "board-more": "인벤토리 검색", "board-done": "완료 비우기" } },
+    { id: "board.open", name: "카드 열기·태스크에서 열기·ID 복사·지우기", desktop: "카드, 우클릭", mobile: "카드, 「더 보기」", needs: "없음", ends: "지운 것은 되돌릴 수 있다", menu: ["board-window:open", "board-window:tasks", "board-window:copy", "board-window:delete"], proof: { board: "Task 제목", "board-more": "태스크에서 열기", "menus board-window": "더 보기" } },
+  ],
+
+  blueprint: [
+    { id: "blueprint.files", name: "설계도 만들기·고르기·이름 바꾸기·지우기", desktop: "왼쪽 목록", mobile: "왼쪽 패널과 「더보기」", needs: "없음", ends: "지우기는 한 번 묻는다", call: ["useBlueprints.createBlueprint", "useBlueprints.selectBlueprint", "useBlueprints.updateBlueprintMeta", "useBlueprints.removeBlueprint"], menu: ["blueprint-parts:rename", "blueprint-parts:delete"], proof: { blueprint: "손가락 설계도", "blueprint-more": "relay-mobile" } },
+    { id: "blueprint.view", name: "옮기고 넓히기·화면에 맞추기", desktop: "휠, 끌기", mobile: "한 손가락으로 옮기고 두 손가락으로 넓힌다", needs: "없음", ends: "그래프와 저장된 값은 바뀌지 않는다", call: ["useBlueprints.setViewport"], menu: ["blueprint-canvas:fit", "blueprint-canvas:out-fit"], proof: { blueprint: "그래프는 그대로", "blueprint-same": "같은 자리" } },
+    { id: "blueprint.select", name: "노드와 연결선 고르기", desktop: "누른다", mobile: "누른다. 두 번 누르면 다가간다", needs: "없음", ends: "오른쪽이 고른 것의 상세가 된다", call: ["useBlueprints.selectNode", "useBlueprints.selectEdge", "useBlueprints.setInspectorTab"], menu: ["blueprint-canvas:open-note"], proof: { blueprint: "메모에서 열기", "blueprint-more": "연결 출처" } },
+    { id: "blueprint.add", name: "노드 더하기", desktop: "팔레트, 우클릭", mobile: "왼쪽의 「노드 추가」, 길게 누르기", needs: "열린 설계도", ends: "다른 노드를 덮지 않는 빈자리에 놓인다", call: ["useBlueprints.addNode"], menu: ["blueprint-canvas:add-group", "blueprint-canvas:add-blank-ctx", "blueprint-canvas:add-prompt", "blueprint-canvas:add-note", "blueprint-canvas:add-folder", "blueprint-canvas:add-session", "blueprint-canvas:out-add-group", "blueprint-canvas:out-add-ctx", "blueprint-canvas:grp-add-ctx", "blueprint-canvas:grp-add-sub", "blueprint-canvas:grp-add-prompt", "blueprint-canvas:grp-add-note"], proof: { "blueprint-more": "노드 추가", "menus blueprint-canvas": "desktop(" } },
+    { id: "blueprint.pick", name: "메모·세션 골라 넣기", desktop: "고르기 창", mobile: "화면을 채우는 같은 창", needs: "메모나 세션", ends: "고른 만큼 노드가 되어 이어진다", menu: ["blueprint-canvas:pick-must", "blueprint-canvas:pick-sessions", "blueprint-canvas:pick-context", "blueprint-canvas:out-pick-must", "blueprint-canvas:out-pick-sessions", "blueprint-canvas:out-pick-context", "blueprint-canvas:pick-sess-node", "blueprint-canvas:grp-pick"], proof: { "blueprint-pick": "작업 세션 선택", "menus blueprint-canvas": "desktop(" } },
+    { id: "blueprint.edit", name: "노드 고치기", desktop: "노드 안, 속성", mobile: "다가가서 노드 안, 오른쪽 패널", needs: "없음", ends: "쓰는 대로 저장된다", call: ["useBlueprints.updateNodeData"], proof: { blueprint: "손가락으로 확인해 줘", "blueprint-more": "표로 정리한다" } },
+    { id: "blueprint.move", name: "노드 옮기기와 정렬", desktop: "끌기", mobile: "고른 노드의 이동 손잡이", needs: "없음", ends: "손을 뗄 때 한 번 저장하고, 둘째 손가락이 닿으면 없던 일이 된다", call: ["useBlueprints.moveNode", "useBlueprints.snapshotUndo", "useBlueprints.autoLayout"], menu: ["blueprint-canvas:layout", "blueprint-canvas:out-layout"], proof: { blueprint: "이동 손잡이", "blueprint-more": "자동 정렬" } },
+    { id: "blueprint.connect", name: "잇기·끊기·끼워 넣기·차례", desktop: "포트 끌기, 우클릭", mobile: "포트를 차례로 누르거나 끈다, 오른쪽 패널", needs: "이을 수 있는 포트", ends: "이을 수 없으면 까닭을 알린다", call: ["useBlueprints.connectEdge", "useBlueprints.removeEdge", "useBlueprints.retargetNodeOutput", "useBlueprints.reorderEdge", "useBlueprints.insertNodeOnEdge"], menu: ["blueprint-canvas:ins-group", "blueprint-canvas:ins-ctx", "blueprint-canvas:ins-prompt", "blueprint-canvas:ins-note", "blueprint-canvas:del-edge", "blueprint-canvas:to-grp-${g.id}", "blueprint-canvas:to-out-sessions", "blueprint-canvas:to-out-must", "blueprint-canvas:to-out-ctx", "blueprint-canvas:disconnect-out", "blueprint-canvas:${port.side}-${port.nodeId}-${port.portId}"], proof: { blueprint: "포트는 차례로", "blueprint-order": "하위 항목 순서", "blueprint-more": "연결 끊기" } },
+    { id: "blueprint.undo", name: "노드 지우기와 실행 취소", desktop: "Delete, Ctrl+Z", mobile: "「노드 더보기」, 캔버스의 「실행 취소」", needs: "없음", ends: "한 번에 한 걸음 되돌린다", call: ["useBlueprints.removeNode", "useBlueprints.undo"], menu: ["blueprint-canvas:del-node"], proof: { blueprint: "실행 취소", "blueprint-more": "블루프린트에서 삭제" } },
+    { id: "blueprint.copy", name: "참조 링크와 CLI 명령 복사", desktop: "제목 막대", mobile: "오른쪽의 「설계도 도구」", needs: "없음", ends: "복사했다고 알린다", proof: { "blueprint-more": "CLI 명령 복사" } },
+    { id: "blueprint.deliver", name: "미리보기와 봇에게 전달", desktop: "아래의 전달 막대", mobile: "「출력 미리보기」와 오른쪽의 「조립 · 봇 전달」", needs: "켜진 봇", ends: "보내기 전에 한 번 묻고, 거듭 눌러도 한 번만 보낸다", call: ["useBlueprints.setSelectedBotId", "useBlueprints.pickBotForDelivery", "useBlueprints.deliverBlueprint", "useBlueprints.fetchDeliveries"], proof: { "blueprint-send": "미리보기는 아무것도 보내지 않고" } },
+    { id: "blueprint.reply", name: "전달한 일에 회신하고 채팅 열기", desktop: "전달 기록", mobile: "오른쪽의 전달 기록", needs: "보낸 전달", ends: "못 열면 까닭을 알린다", call: ["useBlueprints.replyDelivery", "useBlueprints.openDeliveryChat"], proof: { "blueprint-send": "간단 회신", "blueprint-chat": "채팅" } },
+    { id: "blueprint.inbox", name: "수신함", desktop: "수신함 보기", mobile: "왼쪽의 「수신함」과 본문", needs: "없음", ends: "뒤로 가면 보던 설계도로 돌아온다", call: ["useBlueprints.setView", "useBlueprints.fetchInbox", "useBlueprints.selectInboxMessage", "useBlueprints.openInboxMessage", "useBlueprints.markInboxRead", "useBlueprints.deleteInboxMessage", "useBlueprints.dismissInboxToast"], proof: { "blueprint-inbox": "수신함", "blueprint-bots": "모두 읽음 처리", "blueprint-chat": "inbox-toast" } },
+    { id: "blueprint.bots", name: "봇 목록", desktop: "봇 목록 보기", mobile: "왼쪽의 「봇 목록」과 본문", needs: "없음", ends: "지우기는 한 번 묻는다", call: ["useBlueprints.fetchBots", "useBlueprints.saveBotProfile", "useBlueprints.deleteBotProfile"], proof: { "blueprint-send": "Webhook 봇 등록", "blueprint-bots": "변경 저장" } },
+  ],
+
+  files: [
+    { id: "files.go", name: "폴더 다니기", desktop: "두 번 누르기, 위의 화살표, 주소", mobile: "한 번 누르기, 「위로」, 뒤로 가기, 경로 입력", needs: "읽을 수 있는 위치", ends: "읽지 못하면 까닭과 상위 폴더로 가는 길을 보인다", call: ["useFiles.go", "useFiles.back", "useFiles.forward"], menu: ["files-window:open", "files-window:refresh"], proof: { files: "하위 폴더", "files-more": "앞서 보던 폴더" } },
+    { id: "files.pick", name: "고르기와 여러 개 고르기", desktop: "누르기, Ctrl·Shift, 끌어서 묶기", mobile: "누르기, 길게 눌러 「여러 개 고르기」, 오른쪽의 「모두 고르기」", needs: "없음", ends: "고른 수가 오른쪽에 보인다", call: ["useFiles.select", "useFiles.toggle", "useFiles.selectMany"], menu: ["files-window:check", "files-window:clear"], proof: { files: "여러 개 고르기", "files-open": "모두 고르기" } },
+    { id: "files.clipboard", name: "잘라내기·복사·붙여넣기", desktop: "Ctrl+X·C·V, 우클릭", mobile: "길게 누르기", needs: "쓸 수 있는 위치", ends: "이름이 겹치면 새 이름으로 둔다", call: ["useFiles.setClipboard"], menu: ["files-window:cut", "files-window:copy", "files-window:paste"], proof: { "files-more": "잘라내기" } },
+    { id: "files.change", name: "새 폴더·이름 바꾸기·지우기", desktop: "F2, Delete, 우클릭", mobile: "길게 누르기, 오른쪽 패널", needs: "쓸 수 있는 위치", ends: "지우기는 한 번 묻고 휴지통으로 보낸다", call: ["useFiles.followRename"], menu: ["files-window:new-folder", "files-window:rename", "files-window:delete"], proof: { files: "이름 바꾸기", "files-more": "새 폴더" } },
+    { id: "files.favorite", name: "즐겨찾기", desktop: "왼쪽 트리의 우클릭, 끌어 놓기", mobile: "왼쪽 트리를 길게 누르기", needs: "없음", ends: "기본값으로 되돌릴 수 있다", call: ["useFiles.addFavorite", "useFiles.removeFavorite", "useFiles.moveFavorite", "useFiles.resetFavorites"], menu: ["files-window:pin", "files-window:unpin", "files-window:up", "files-window:down", "files-window:reset"], proof: { "files-more": "즐겨찾기에서 제거", "files-open": "기본 즐겨찾기로 되돌리기" } },
+    { id: "files.tree", name: "폴더 트리", desktop: "왼쪽 트리", mobile: "왼쪽 패널", needs: "없음", ends: "지금 폴더가 펼쳐져 보인다", call: ["useFiles.setExpanded", "useFiles.expandAll", "useFiles.collapseAll"], menu: ["files-window:collapse"], proof: { files: "files-tree", "menus files-window": "files-tree" } },
+    { id: "files.look", name: "정렬·보기 방식·숨김 항목·속성·미리 보기", desktop: "목록 머리글, 도구 줄, 우클릭", mobile: "오른쪽 패널, 길게 누르기", needs: "없음", ends: "고른 보기는 다음에도 그대로다", call: ["useFiles.sortBy", "useFiles.setView", "useFiles.toggleHidden"], menu: ["files-window:list", "files-window:grid", "files-window:hidden", "files-window:properties"], proof: { files: "미리 보기", "files-more": "숨김 항목 보기", "files-open": "정렬" } },
+    { id: "files.out", name: "경로 복사·내려받기·기본 앱으로 열기", desktop: "우클릭", mobile: "길게 누르기, 오른쪽 패널", needs: "기본 앱과 탐색기는 이 PC의 화면일 때만", ends: "못 열면 까닭을 알린다", menu: ["files-window:path", "files-window:download", "files-window:system", "files-window:reveal", "files-window:explorer"], proof: { "files-more": "내려받기", "files-open": "탐색기에서 보기" } },
+  ],
+
+  viewer: [
+    { id: "viewer.open", name: "열기와 앞뒤 파일", desktop: "파일 탐색기에서, ←→", mobile: "오른쪽의 「뷰어로 열기」, 본문의 앞뒤 단추", needs: "읽을 수 있는 파일", ends: "읽지 못하면 까닭과 다른 길을 보인다", call: ["useViewer.open", "useViewer.step"], proof: { viewer: "뷰어로 열기", "viewer-more": "다음 파일" } },
+    { id: "viewer.edit", name: "고치고 저장하기", desktop: "「편집」, Ctrl+S", mobile: "「편집」과 「저장」", needs: "쓸 수 있는 글 파일", ends: "저장하지 않고 떠나면 묻는다", proof: { viewer: "버리기" } },
+    { id: "viewer.look", name: "글자 크기·줄 바꿈·그림 넓히기", desktop: "도구 줄, 휠", mobile: "오른쪽 패널, 두 손가락", needs: "없음", ends: "앱을 다녀와도 그대로다", proof: { viewer: "글자 크게" } },
+    { id: "viewer.copy", name: "내용·경로 복사, 채팅에 첨부", desktop: "도구 줄", mobile: "오른쪽 패널", needs: "첨부는 봇 하나", ends: "복사했다고 알린다", proof: { "viewer-more": "채팅에 첨부" } },
+    { id: "viewer.system", name: "기본 앱으로 열기", desktop: "도구 줄", mobile: "오른쪽 패널", needs: "이 PC의 화면일 때", ends: "못 열면 까닭을 알린다", proof: { "files-open": "기본 앱으로 열기" } },
+  ],
+
+  calculator: [
+    { id: "calculator.run", name: "계산", desktop: "단추, 자판", mobile: "단추", needs: "없음", ends: "계산할 수 없으면 그렇게 보인다", call: ["useCalculatorHistory.load", "useCalculatorHistory.add"], proof: { calculator: "곱하기" } },
+    { id: "calculator.history", name: "기록 다시 쓰기·복사·지우기", desktop: "옆의 기록, 우클릭", mobile: "왼쪽 패널, 길게 누르기", needs: "없음", ends: "모두 지우기 전에 남은 수가 보인다", call: ["useCalculatorHistory.remove", "useCalculatorHistory.clear"], menu: ["calculator-window:use", "calculator-window:reuse", "calculator-window:copy-result", "calculator-window:copy-all", "calculator-window:delete"], proof: { calculator: "식과 결과 복사", "calculator-more": "기록 모두 지우기", "menus calculator-window": "calc-history" } },
+  ],
+
+  youtube: [
+    { id: "youtube.play", name: "주소·영상·재생목록 열기", desktop: "주소 칸", mobile: "주소 칸", needs: "YouTube 주소", ends: "열 수 없는 주소면 까닭을 알린다", call: ["useYouTube.open", "useYouTube.go", "useYouTube.home", "useYouTube.dismissError"], proof: { youtube: "youtu.be" } },
+    { id: "youtube.move", name: "뒤로·앞으로·새로 고침", desktop: "도구 줄", mobile: "본문의 단추와 오른쪽 패널", needs: "연 영상", ends: "다른 앱을 다녀와도 재생 창이 남는다", call: ["useYouTube.back", "useYouTube.forward", "useYouTube.reload"], proof: { "youtube-more": "새로 고침" } },
+    { id: "youtube.recent", name: "최근 본 항목", desktop: "시작 페이지", mobile: "왼쪽 패널", needs: "없음", ends: "하나씩 또는 모두 지운다", call: ["useYouTube.removeRecent", "useYouTube.clearRecent"], proof: { youtube: "최근 본 항목", "youtube-more": "모두 지우기" } },
+  ],
+
+  office: [
+    { id: "office.look", name: "둘러보기와 사옥 바꾸기", desktop: "휠, 끌기, 사옥 단추", mobile: "두 손가락, 사옥 단추", needs: "없음", ends: "다른 앱에 가면 쉰다", proof: { office: "전체 보기", "office-more": "office-birch" } },
+    { id: "office.session", name: "사람을 골라 상태 바꾸기·퇴근·상세", desktop: "사람을 눌러 메뉴, 끌어 놓기", mobile: "사람을 누르거나 손가락으로 옮긴다, 왼쪽 목록과 오른쪽 패널", needs: "자리에 있는 세션", ends: "같은 방에 놓으면 제자리로 돌아간다", menu: ["office-window:status-${status}", "office-window:home", "office-window:detail"], proof: { office: "퇴근", "office-more": "세션 상세 열기", "office-hands": "data-dragging" } },
+    { id: "office.pet", name: "반려동물", desktop: "누르기, 들어 옮기기", mobile: "누르기, 들어 옮기기", needs: "없음", ends: "놓은 자리에 내려앉는다", proof: { "office-hands": "data-office-pet" } },
+  ],
+
+  command: [
+    { id: "command.copy", name: "세션마다의 명령 복사", desktop: "명령 줄의 복사", mobile: "본문과 오른쪽의 「복사」", needs: "세션 하나", ends: "복사했다고 알린다", proof: { command: "재개", "command-more": "컨텍스트" } },
+    { id: "command.shell", name: "셸 고르기", desktop: "위의 고르기, 설정", mobile: "오른쪽의 「명령 셸」, 설정", needs: "없음", ends: "따옴표와 환경 변수의 꼴이 함께 바뀐다", call: ["useUI.setShell"], proof: { command: "명령 셸", settings: "bash" } },
+  ],
+
+  activity: [
+    { id: "activity.day", name: "날과 에이전트 고르기", desktop: "잔디와 위의 고르기", mobile: "잔디, 왼쪽의 「기록한 날」", needs: "없음", ends: "기록이 없는 날이면 그렇게 보인다", proof: { activity: "기록한 날" } },
+    { id: "activity.year", name: "앞뒤 1년", desktop: "위의 화살표", mobile: "같은 단추", needs: "없음", ends: "오늘 뒤로는 가지 않는다", proof: { "activity-more": "이전 1년" } },
+    { id: "activity.session", name: "그날의 세션 열기", desktop: "옆의 목록", mobile: "오른쪽의 「이날 기록한 세션」", needs: "없음", ends: "뒤로 가면 잔디로 돌아온다", proof: { activity: "이날 기록한 세션" } },
+  ],
+
+  settings: [
+    { id: "settings.look", name: "테마·글자 크기·색상·투명도", desktop: "설정의 「모양」", mobile: "설정의 「모양」", needs: "없음", ends: "바로 보이고 같은 브라우저의 다른 화면도 따라온다", call: ["useUI.setTheme", "useUI.setFontSize", "useUI.setPalette", "useViewMode.setSolid"], proof: { settings: "theme-light", color: "색상 기본값 복원" } },
+    { id: "settings.wallpaper", name: "바탕화면", desktop: "설정의 「바탕화면」", mobile: "설정의 「바탕화면과 창」", needs: "없음", ends: "열 수 없는 사진이면 까닭을 알린다", call: ["useUI.setWallpaper", "useUI.addCustomImage", "useUI.removeCustomImage"], menu: ["menu-bar:wallpaper"], proof: { "settings-wallpaper": "wallpaper-file" } },
+    { id: "settings.windows", name: "창 배치 초기화", desktop: "메뉴 막대, 설정", mobile: "설정의 「바탕화면과 창」", needs: "없음", ends: "데스크톱 화면의 창이 기본 자리로 돌아간다", call: ["useDesktop.resetLayout"], menu: ["menu-bar:reset"], proof: { settings: "바탕화면과 창" } },
+    { id: "settings.connection", name: "연결과 저장소 보기", desktop: "메뉴 막대의 연결 표시, 설정", mobile: "설정의 「연결과 저장소」", needs: "없음", ends: "끊기면 화면 위에 알린다", proof: { settings: "연결됨" } },
+  ],
+};
+
+/** 모바일에 길이 없어도 되는 것과 그 까닭. 사람이 하는 일이 아니거나, 휴대폰에 그 대상이 없다. */
+export const EXCLUDED: Record<string, string> = {
+  // 창과 독: 모바일은 한 앱이 화면을 채운다. 다른 앱으로 가기와 뒤로 가기가 그 일을 한다(shell.open·shell.back).
+  "useDesktop.close": "창이 없다. 다른 앱으로 가거나 뒤로 간다",
+  "useDesktop.finalizeClose": "창이 닫히는 움직임의 뒤처리",
+  "useDesktop.minimize": "창이 없다. 다른 앱으로 가면 자리와 글이 남는다",
+  "useDesktop.finalizeMinimize": "창이 접히는 움직임의 뒤처리",
+  "useDesktop.toggleMaximize": "늘 화면을 채운다",
+  "useDesktop.move": "창이 없다",
+  "useDesktop.resize": "창이 없다",
+  "useDesktop.clampAll": "데스크톱 폭이 바뀔 때 창을 화면 안으로 들이는 뒤처리",
+  "useDesktop.setMobile": "좁은 데스크톱 화면인지 적어 두는 안쪽 동작",
+  "useDesktop.setShell": "보기 방식(shell.view)이 부르는 안쪽 동작",
+  "useDesktop.setDockOrder": "독이 없다. 앱의 차례는 설계한 2×3으로 고정이다",
+  "menu-bar:dock-mode": "Windows 앱의 독바 분리 모드. 휴대폰에는 그 앱이 없다",
+  "menu-bar:min": "창이 없다",
+  "menu-bar:zoom": "늘 화면을 채운다",
+  "menu-bar:close": "창이 없다",
+  "menu-bar:win-${id}": "열린 창의 목록. 왼쪽 패널에서 앱을 고른다",
+  "dock:popout": "휴대폰 브라우저에는 따로 뜨는 창이 없다",
+  // 화면이 스스로 하는 일
+  "useChat.refresh": "주기적으로 다시 읽기", "useChat.refreshBots": "주기적으로 다시 읽기", "useChat.load": "고른 대화를 읽기", "useChat.say": "안내를 띄우는 안쪽 동작", "useChat.reset": "PC가 바뀌었을 때 앞 PC의 채팅 걷기",
+  "useNativeBots.refresh": "주기적으로 다시 읽기", "useNativeBots.forget": "PC가 바뀌었을 때 비우기",
+  "useFiles.settle": "읽은 폴더의 정식 경로로 맞추기",
+  "useViewer.forget": "지우거나 옮긴 파일을 목록에서 빼기",
+  "useYouTube.setTitle": "읽은 제목 채우기", "useYouTube.reset": "창을 닫을 때 비우기",
+  "useUI.setCustomImages": "저장해 둔 사진을 시작할 때 읽기",
+  // 휴대폰에 그 조작이 없는 것
+  "useFiles.selectRange": "Shift+누르기. 「여러 개 고르기」로 하나씩 더한다(files.pick)",
+  "useFiles.togglePreview": "옆의 미리 보기 칸을 여닫기. 모바일은 파일을 누르면 오른쪽 패널에 늘 보인다(files.look)",
+  "useFiles.setColumns": "열의 폭 끌기. 좁은 화면의 목록은 한 줄에 이름과 내용을 함께 보인다",
+};

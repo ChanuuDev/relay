@@ -120,6 +120,16 @@ describe("Local read-only HTTP API", () => {
       const header = new DataView(await image.arrayBuffer());
       expect(`${header.getUint32(16)}x${header.getUint32(20)}`).toBe(icon.sizes);
     }
+    // 휴대폰 설치 안내는 같은 앱을 전체화면으로 여는 매니페스트를 쓴다.
+    const page = request("/mobile/install");
+    expect(page.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(await page.text()).toContain('<link rel="manifest" href="/mobile.webmanifest">');
+    const mobile = await request("/mobile.webmanifest").json();
+    expect(mobile).toMatchObject({ id: "/", short_name: "Relay", start_url: "/", scope: "/", display: "fullscreen", background_color: "#101114" });
+    expect(mobile.display_override).toBeUndefined();
+    const maskable = (mobile.icons as { src: string; sizes: string; purpose?: string }[]).filter((icon) => icon.purpose === "maskable");
+    expect(maskable.map((icon) => icon.sizes)).toEqual(["192x192", "512x512"]);
+    for (const { src } of [...maskable, { src: "/icons/apple-touch-180.png" }]) expect(request(src).headers.get("Content-Type")).toBe("image/png");
     const worker = request("/sw.js");
     expect(worker.status).toBe(200);
     expect(worker.headers.get("Content-Type")).toBe("text/javascript; charset=utf-8");

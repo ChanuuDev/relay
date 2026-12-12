@@ -19,6 +19,7 @@ import { Separator } from "./ui/separator";
 import { FlipList } from "./transitions";
 import { CopyButton, ErrorNotice, Loading, NavLink, Pager, SessionLink } from "./session-common";
 import { SummaryText } from "./summary-text";
+import type { MenuEntry } from "./desktop/menu";
 
 const ACTIVE_TRIGGER = '[data-slot="tabs-trigger"][data-state="active"]';
 const ACTIVE_CONTENT = '[data-slot="tabs-content"][data-state="active"]';
@@ -39,10 +40,14 @@ export function StaleBadge({ session }: { session: Pick<Session, "endedAt" | "st
   return isStale(session) ? <Badge variant="outline" className="stale-badge" title={`${STALE_HOURS}시간 넘게 갱신이 없고 종료 기록도 없습니다. 종료 훅 없이 닫혔을 수 있습니다.`}>응답 없음</Badge> : null;
 }
 
-export function SessionDetail({ detail, updates, children, chain, storeDirectory, copy }: {
+export interface SessionDetailProps {
   detail: QueryResult<DetailData>; updates: QueryResult<HistoryData>; children: QueryResult<ListData<BriefSession>>; chain: QueryResult<ChainData>;
   storeDirectory?: string; copy: (value: string) => void;
-}) {
+  /** 이 세션에 할 수 있는 일(목록의 우클릭 메뉴). 모바일은 상세 안에 줄로 보인다. */
+  entries?: (session: Session) => MenuEntry[];
+}
+
+export function SessionDetail({ detail, updates, children, chain, storeDirectory, copy }: SessionDetailProps) {
   const tab = useUI((state) => state.tab);
   const setTab = useUI((state) => state.setTab);
   const shell = useUI((state) => state.shell);
@@ -144,7 +149,7 @@ export function SessionDetail({ detail, updates, children, chain, storeDirectory
 }
 
 /** 처음 세션부터 이어받은 세션까지 한 줄로. 깊이만큼 들여 써서 누가 누구를 이어받았는지 보인다. */
-function Chain({ items, truncated }: { items: ChainNode[]; truncated: boolean }) {
+export function Chain({ items, truncated }: { items: ChainNode[]; truncated: boolean }) {
   if (items.length < 2) return <p className="muted">이 세션 하나뿐 · 이어진 흐름 없음</p>;
   return <>
     <ol className="chain">{items.map((node) => <li key={node.id} className={cn("chain-node", node.current && "chain-current")} data-testid="chain-node"
@@ -158,7 +163,7 @@ function Chain({ items, truncated }: { items: ChainNode[]; truncated: boolean })
   </>;
 }
 
-function Relation({ session }: { session: BriefSession }) {
+export function Relation({ session }: { session: BriefSession }) {
   return <div className="relation"><div className="relation-heading"><SessionLink session={session} /><ArrowUpRight /></div><div className="flex items-center gap-2"><span className="muted">{session.provider}{session.agent ? ` / ${session.agent}` : ""}</span><StatusBadge status={session.status ?? null} /></div><div className="summary-text"><SummaryText text={session.summary} /></div></div>;
 }
 

@@ -9,6 +9,8 @@ import { openPopout, popoutNotice, type PopoutApp, type PopoutResult } from "./p
  *  메모는 보던 메모와 보내지 못한 변경을 먼저 넘긴다. 열리면 바탕화면 안의 창은 닫아 두 곳에서 같은 메모를 고치지 않게 하고,
  *  열지 못하면(팝업 차단, 옛 Windows 앱) 바탕화면 안에 창을 열고 까닭을 알린다. */
 export function popOut(app: PopoutApp): PopoutResult {
+  // 휴대폰에는 다른 창이 없다. 그 앱으로 옮겨 가고, 뒤로 가기로 하던 일에 돌아온다.
+  if (useDesktop.getState().shell === "mobile") { useDesktop.getState().open(app); return "opened"; }
   if (app === "notes") void handOff();
   const result = openPopout(app);
   const notice = popoutNotice(result);

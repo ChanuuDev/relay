@@ -33,22 +33,38 @@ const brief = (value: unknown): string => {
 const usable = (name: string) => /^[^\s/@"'`]{1,100}$/u.test(name);
 const collator = new Intl.Collator("ko-KR", { numeric: true, sensitivity: "base" });
 
+const GOAL = { name: "goal", description: "적은 조건이 이루어질 때까지 멈추지 않고 이어서 일합니다", hint: "[이룰 조건]" };
 /** Claude Code에 들어 있는 명령 가운데 채팅에서 쓸 만한 것. 나머지(창을 여는 것, 설정을 바꾸는 것)는 보이지 않는다. */
 const CLAUDE_COMMANDS: Record<string, string> = {
+  goal: GOAL.description,
   compact: "지금까지 나눈 대화를 요약해 컨텍스트를 줄입니다",
   context: "컨텍스트를 무엇이 얼마나 차지하는지 보여 줍니다",
+  usage: "구독 한도와 지금 세션의 비용을 보여 줍니다",
+  recap: "지금까지 한 일을 짧게 간추립니다",
   init: "프로젝트를 살펴보고 안내 문서(CLAUDE.md)를 만듭니다",
   "code-review": "바뀐 코드를 검토해 버그와 고칠 점을 찾습니다",
   "security-review": "바뀐 코드의 보안 문제를 검토합니다",
   simplify: "바뀐 코드를 더 간결하게 다듬습니다",
   verify: "고친 것이 실제로 동작하는지 확인합니다",
   run: "프로젝트의 앱을 띄워 봅니다",
+  batch: "큰 일을 여러 작업으로 나눠 함께 진행합니다",
   "deep-research": "주제를 깊이 조사해 출처와 함께 정리합니다",
   dataviz: "차트와 그래프를 만듭니다",
   "claude-api": "Claude API 문서를 참고해 답합니다",
 };
+/** 이름 뒤에 적을 것. */
+const CLAUDE_HINTS: Record<string, string> = { goal: GOAL.hint, batch: "[할 일]", "deep-research": "[조사할 것]", compact: "[남길 것]" };
 /** 모델에게 가지 않고 CLI가 바로 처리하는 명령. 다른 글을 붙이지 않고 그대로 보낸다. */
-const BARE = new Set(["compact", "context"]);
+const BARE = new Set(["compact", "context", "usage", "recap"]);
+
+/** `/goal`을 명령으로 알지 못하는 에이전트에도 같은 명령을 보이고, 보낼 때 무엇을 하라는 뜻인지 적어 준다. */
+const goalItem = (): BotCommand => ({ kind: "command", ...GOAL });
+/** Claude Code가 받는 목표의 길이(4,000자)보다 조금 짧게 잡는다. 넘으면 명령 대신 안내로 보낸다. */
+const GOAL_LIMIT = 3_800;
+/** 조건 없이 부른 `/goal`(지금 목표 보기)이나 목표를 푸는 말. */
+const GOAL_BARE = /^(?:clear|stop|off|reset|none|cancel)?$/i;
+/** 말에 `/goal`이 있는지. 목표를 이룰 때까지 도는 차례는 시간을 더 준다. */
+export const hasGoal = (said: string | undefined): boolean => Boolean(said && chatCommandTokens(said).some((token) => chatCommandName(token.value, (name) => name === GOAL.name)));
 
 const ORIGINS: Record<string, string> = { "(user)": "내 스킬", "(project)": "프로젝트", "(claude.ai sync)": "claude.ai" };
 
@@ -64,7 +80,7 @@ export function claudeCommands(event: Record<string, unknown>): BotCommand[] | n
     const aliases = Array.isArray(item.aliases) ? item.aliases.filter((alias): alias is string => typeof alias === "string" && usable(alias)) : [];
     if (item.builtin === true) {
       const description = CLAUDE_COMMANDS[name];
-      if (description) items.push({ kind: "command", name, description, ...(aliases.length ? { aliases } : {}) });
+      if (description) items.push({ kind: "command", name, description, ...(CLAUDE_HINTS[name] ? { hint: CLAUDE_HINTS[name] } : {}), ...(aliases.length ? { aliases } : {}) });
       continue;
     }
     const ending = textOf(item.descriptionEnding);
@@ -286,7 +302,7 @@ export class BotCommands {
   private async read(bot: NativeBot, cli: EngineCli, home: string): Promise<Read> {
     const user = this.options.userHome ?? userHome();
     const found = cli.path ? await (this.options.readCommands ?? listed)(bot, cli, home).catch(() => null) : null;
-    const extra = bot.engine === "claude" ? claudeMcp(bot, user) : bot.engine === "antigravity" ? antigravityCommands(bot, user) : [];
+    const extra = bot.engine === "claude" ? claudeMcp(bot, user) : [...(bot.engine === "antigravity" ? antigravityCommands(bot, user) : []), goalItem()];
     return { items: arranged([...(found ?? []), ...extra]), failed: found === null };
   }
 
@@ -319,7 +335,8 @@ const NOTE_HEAD = "[커맨드 — Relay Chat]";
 
 function noteLine(engine: NativeBotEngine, item: BotCommand): string | null {
   if (item.kind === "mcp") { const name = item.name.replace(/^mcp:/, ""); return `- /${item.name}: 「${name}」 MCP 서버의 도구를 써서 합니다.`; }
-  if (BARE.has(item.name)) return null;
+  if (item.kind === "command" && BARE.has(item.name)) return null;
+  if (item.kind === "command" && item.name === GOAL.name) return `- /goal: 이 말에서 /goal 뒤에 적은 것을 목표로 삼습니다. ${engine === "codex" ? "create_goal 도구가 있으면 그것으로 목표를 만들고, " : ""}목표를 이룰 때까지 다음 할 일을 스스로 정해 멈추지 않고 이어서 합니다. 이루었는지 직접 확인한 뒤에만 답을 마치고${engine === "codex" ? "(update_goal 도구가 있으면 목표를 끝냄으로 바꿉니다)" : ""}, 사람의 결정이 꼭 필요할 때만 멈춰 무엇이 필요한지 적습니다.`;
   if (engine === "claude") return `- /${item.name}: Skill 도구로 「${item.name}」 스킬을 불러 그 지침대로 합니다.`;
   return `- /${item.name}: 「${item.name}」 스킬의 지침${item.file ? `(${item.file})` : ""}을 읽고 그대로 합니다.`;
 }
@@ -343,16 +360,21 @@ export function applyChatCommands(engine: NativeBotEngine, composed: string, sai
   if (engine === "codex") {
     let text = said;
     for (const { start, end, item } of [...used].reverse()) if (item.kind === "skill") text = `${text.slice(0, start)}$${item.name}${text.slice(end)}`;
-    const whole = composed.replace(said, () => text);
+    const goal = used.find(({ item }) => item.kind === "command" && item.name === GOAL.name);
+    const whole = `${composed.replace(said, () => text)}${goal ? `\n\n${NOTE_HEAD}\n${noteLine(engine, goal.item)}` : ""}`;
     return { text: whole, again: whole };
   }
   const first = used[0]!;
   // `/pdf로`처럼 조사가 붙었으면 CLI가 이름을 알아보지 못한다. 가운데에 적은 것처럼 안내한다.
   const heads = first.start === 0 && first.item.kind !== "mcp" && /^(?:\s|$)/.test(said.slice(first.end)) && composed.startsWith(said);
   if (heads && first.item.kind === "command" && BARE.has(first.item.name)) return { text: said, again: composed };
+  const goal = first.item.kind === "command" && first.item.name === GOAL.name;
+  if (heads && goal && engine === "claude" && GOAL_BARE.test(said.slice(first.end).trim())) return { text: said, again: composed };
+  // 목표는 글 전체가 조건이 된다. 너무 길면 CLI가 받지 않으므로 안내로 보낸다. `/goal`을 모르는 에이전트에도 안내로 보낸다.
+  const direct = heads && !(goal && (engine !== "claude" || composed.length > GOAL_LIMIT));
   const noted = (list: typeof used) => {
     const lines = [...new Set(list.map(({ item }) => noteLine(engine, item)).filter((line): line is string => line !== null))];
     return lines.length ? `${composed}\n\n${[NOTE_HEAD, ...lines].join("\n")}` : composed;
   };
-  return { text: noted(heads ? used.slice(1) : used), again: noted(used) };
+  return { text: noted(direct ? used.slice(1) : used), again: noted(used) };
 }

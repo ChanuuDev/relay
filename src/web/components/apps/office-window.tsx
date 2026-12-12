@@ -21,6 +21,8 @@ import { bubbleLines, clip, shortId, stamp, talkLine, zoneLabel } from "../../li
 import { hash } from "../../lib/office/look";
 import { PET_LIFT_PX, PET_NAMES, PetSim, remarkFor, type Species } from "../../lib/office/pets";
 import { PET_URL, PETS } from "../../lib/office/pet-data";
+import { OfficePanels } from "../../mobile/screens/small-apps";
+import { Floating, MobileOnly, useMobileApp } from "../../mobile/slots";
 
 const LIST_URL = "/api/v1/sessions?limit=100";
 type Counts = Record<Tally, { shown: number; total: number }>;
@@ -36,6 +38,8 @@ const talking = (agent: Agent | undefined, kind: "work" | "home") => Boolean(age
 const HOLD_OFFSET = 30 + LIFT_PX;
 /** 반려동물은 목덜미를 잡는다: 잡은 손에서 발밑까지 10px에 들린 높이를 더한다. */
 const PET_HOLD_OFFSET = 10 + PET_LIFT_PX;
+/** 손가락으로 누르는 자리의 크기(화면)와 캐릭터의 폭(배경). */
+const TOUCH_PX = 44, FIGURE_PX = 30;
 /** 말풍선마다 숨쉬기 박자를 어긋나게 한다. */
 const floatDelay = (id: string) => `${-(hash(id) % 2800)}ms`;
 /** 울음소리 말풍선을 띄울 수 있는 반려동물 수(말풍선 자리) */
@@ -65,7 +69,10 @@ const overlaps = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a
 /** 에이전트 세션을 도트 사무실로 보여 준다. 상태마다 구역 책상에 앉고, 상태가 바뀌면 걸어서 옮기며, 일을 마치고 세션이 끝나면 퇴근한다. */
 export function OfficeWindow() {
   const win = useDesktop((state) => state.windows.office);
-  const active = win.open && !win.minimized;
+  const mobile = useMobileApp() !== null;
+  // 모바일에서는 다녀온 앱이 뒤에 남아 있으므로, 사무실을 보고 있을 때만 걷고 그리고 목록을 받는다.
+  const watching = useDesktop((state) => state.focused === "office");
+  const active = win.open && !win.minimized && (!mobile || watching);
   const queryClient = useQueryClient();
   const list = useQuery(resource<ListData>(LIST_URL, active));
   const stageRef = useRef<HTMLDivElement>(null);
@@ -81,7 +88,11 @@ export function OfficeWindow() {
   const camera = useRef<Camera>({ zoom: 1, cx: buildingOf(building).layout.image.width / 2, cy: buildingOf(building).layout.image.height / 2 });
   const view = useRef<View>({ width: 1, height: 1, dpr: 1 });
   const pointer = useRef<{ x: number; y: number; id: number; panned: boolean; cx: number; cy: number; agent: string | null; pet: string | null; dragging: boolean } | null>(null);
+  /** 손가락 두 개로 벌리고 오므리는 동안의 자리들 */
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
   const [dragging, setDragging] = useState<string | null>(null);
+  /** 모바일에서 마지막에 고른 세션. 오른쪽 패널에 상태와 할 일이 나온다. */
+  const [picked, setPicked] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -371,18 +382,25 @@ export function OfficeWindow() {
     const ratio = stage.clientWidth / Math.max(1, rect.width);
     return toScene(camera.current, view.current, layoutOf().image.width, layoutOf().image.height, (event.clientX - rect.left) * ratio, (event.clientY - rect.top) * ratio);
   };
+  /** 손가락으로 누르는 자리는 화면에서 44px쯤 되게 넓힌다. 확대하면 그림이 커지므로 덜 넓힌다. */
+  const reachOf = (event: ReactPointerEvent) => {
+    if (event.pointerType !== "touch") return 0;
+    const { scale } = screenOf(0, 0);
+    return Math.max(0, (TOUCH_PX - FIGURE_PX * scale) / 2) / scale;
+  };
   const hit = (event: ReactPointerEvent) => {
     const point = scenePoint(event);
-    return engine.current?.renderer.hit(point.x, point.y) ?? null;
+    return engine.current?.renderer.hit(point.x, point.y, reachOf(event)) ?? null;
   };
   const petHit = (event: ReactPointerEvent) => {
     const point = scenePoint(event);
-    return engine.current?.renderer.petHit(point.x, point.y) ?? null;
+    return engine.current?.renderer.petHit(point.x, point.y, reachOf(event)) ?? null;
   };
   /** 반려동물을 부른다: 제자리에서 뛰며 운다. */
   function pokePet(id: string) { engine.current?.pets?.poke(id); }
 
   function openMenu(sessionId: string, left: number, top: number, keyboard: boolean) {
+    setPicked(sessionId);
     menuLeavingRef.current = false;
     setMenuLeaving(false);
     setHovered(null);
@@ -453,13 +471,27 @@ export function OfficeWindow() {
   }
 
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const finger = fingers.current.get(event.pointerId);
+    if (finger && fingers.current.size === 2) {
+      // 두 손가락 사이가 벌어진 만큼 확대하고, 가운데가 움직인 만큼 옮긴다.
+      const other = Array.from(fingers.current.entries()).find(([id]) => id !== event.pointerId)![1], rect = event.currentTarget.getBoundingClientRect();
+      const span = (point: { x: number; y: number }) => Math.max(1, Math.hypot(point.x - other.x, point.y - other.y));
+      const now = { x: event.clientX, y: event.clientY }, scale = screenOf(0, 0).scale;
+      const { width, height } = layoutOf().image;
+      camera.current = clampCamera({ ...camera.current, cx: camera.current.cx - (now.x - finger.x) / 2 / scale, cy: camera.current.cy - (now.y - finger.y) / 2 / scale }, view.current, width, height);
+      zoomAt(camera.current.zoom * (span(now) / span(finger)), (now.x + other.x) / 2 - rect.left, (now.y + other.y) / 2 - rect.top);
+      fingers.current.set(event.pointerId, now);
+      return;
+    }
     const drag = pointer.current;
     if (drag && drag.id === event.pointerId) {
       const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      // 손가락은 누르는 동안에도 조금 흔들린다.
+      const slack = event.pointerType === "touch" ? 10 : 4;
       // 캐릭터를 누른 채 끌면 등을 잡아 들어 올린다. 발밑 바닥이 포인터 아래를 따라온다.
       if (drag.agent) {
         const sim = engine.current?.sim;
-        if (!drag.dragging && Math.hypot(dx, dy) > 4 && sim?.grab(drag.agent)) { drag.dragging = true; setDragging(drag.agent); setHovered(null); }
+        if (!drag.dragging && Math.hypot(dx, dy) > slack && sim?.grab(drag.agent)) { drag.dragging = true; setDragging(drag.agent); setHovered(null); }
         if (drag.dragging) {
           const point = scenePoint(event);
           sim?.hold(drag.agent, point.x, point.y + HOLD_OFFSET);
@@ -469,14 +501,14 @@ export function OfficeWindow() {
       // 반려동물도 끌면 목덜미를 잡혀 들린 채 따라오고, 놓은 자리의 걷는 칸에 내려앉는다.
       if (drag.pet) {
         const pets = engine.current?.pets;
-        if (!drag.dragging && Math.hypot(dx, dy) > 4 && pets?.grab(drag.pet)) { drag.dragging = true; setDragging(drag.pet); setHovered(null); setPetHovered(false); }
+        if (!drag.dragging && Math.hypot(dx, dy) > slack && pets?.grab(drag.pet)) { drag.dragging = true; setDragging(drag.pet); setHovered(null); setPetHovered(false); }
         if (drag.dragging) {
           const point = scenePoint(event);
           pets?.hold(drag.pet, point.x, point.y + PET_HOLD_OFFSET);
         }
         return;
       }
-      if (!drag.panned && Math.hypot(dx, dy) > 4 && camera.current.zoom > 1.01) drag.panned = true;
+      if (!drag.panned && Math.hypot(dx, dy) > slack && camera.current.zoom > 1.01) drag.panned = true;
       if (drag.panned) {
         const scale = screenOf(0, 0).scale;
         camera.current = clampCamera({ zoom: camera.current.zoom, cx: drag.cx - dx / scale, cy: drag.cy - dy / scale }, view.current, layoutOf().image.width, layoutOf().image.height);
@@ -491,13 +523,24 @@ export function OfficeWindow() {
   }
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
+    if (event.pointerType === "touch") {
+      fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      // 둘째 손가락이 닿으면 하던 끌기를 놓고 확대로 넘어간다.
+      if (fingers.current.size > 1) { release(pointer.current); pointer.current = null; event.currentTarget.setPointerCapture(event.pointerId); return; }
+    }
     const hitAgent = hit(event);
     const agent = hitAgent && roster.some((session) => session.id === hitAgent) ? hitAgent : null;
     pointer.current = { x: event.clientX, y: event.clientY, id: event.pointerId, panned: false, cx: camera.current.cx, cy: camera.current.cy,
       agent, pet: agent ? null : petHit(event), dragging: false };
     event.currentTarget.setPointerCapture(event.pointerId);
   }
+  /** 들고 있던 것이 있으면 그 자리에 내려놓는다. */
+  function release(drag: typeof pointer.current) {
+    if (drag?.dragging && drag.agent) dropAgent(drag.agent);
+    if (drag?.dragging && drag.pet) dropPet(drag.pet);
+  }
   function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    fingers.current.delete(event.pointerId);
     const drag = pointer.current;
     pointer.current = null;
     if (!drag || drag.id !== event.pointerId || drag.panned) return;
@@ -553,17 +596,20 @@ export function OfficeWindow() {
   const lines = useMemo(() => (shownSession ? bubbleLines(shownSession, history.data?.items) : []), [shownSession, history.data]);
   const menuSession = menu ? roster.find((session) => session.id === menu.sessionId) ?? null : null;
   const items = menuSession ? menuEntries(menuSession) : [];
+  const pickedSession = roster.find((session) => session.id === picked) ?? null;
   const talkRef = (key: string) => (element: HTMLDivElement | null) => {
     if (element) talkRefs.current.set(key, element); else talkRefs.current.delete(key);
   };
 
   return <Window id="office" bodyClassName="office-body" header={<WindowTitleBar id="office" right={legend} />}>
+    <MobileOnly><OfficePanels roster={roster} picked={pickedSession} entries={pickedSession ? menuEntries(pickedSession) : []} active={active} onPick={setPicked}
+      zoneOf={(session) => zoneLabel(session.status ?? "hall")} zones={TALLIES.map((tally) => [zoneLabel(tally), `${counts[tally].total}개`])} /></MobileOnly>
     <div ref={stageRef} className="office-stage" data-building={building} data-ready={ready ? "" : undefined} data-hovering={hovered || petHovered ? "" : undefined} data-dragging={dragging ? "" : undefined}
       onPointerMove={onPointerMove} onPointerDown={onPointerDown} onPointerUp={onPointerUp}
-      onPointerCancel={() => {
+      onPointerCancel={(event) => {
+        fingers.current.delete(event.pointerId);
         const drag = pointer.current; pointer.current = null;
-        if (drag?.dragging && drag.agent) dropAgent(drag.agent);
-        if (drag?.dragging && drag.pet) dropPet(drag.pet);
+        release(drag);
       }}
       onPointerLeave={() => { if (!pointer.current) { setHovered(null); setPetHovered(false); } }}>
       <canvas ref={canvasRef} className="office-canvas" role="img" data-fade={generation > 1 ? (generation % 2 ? "odd" : "even") : undefined}
@@ -612,11 +658,11 @@ export function OfficeWindow() {
       {!ready && !failed ? <div className="office-overlay" role="status"><LoaderCircle className="office-spin" aria-hidden="true" />사무실 문을 여는 중…</div> : null}
       {failed || list.error ? <div className="office-overlay" role="alert"><TriangleAlert aria-hidden="true" />{failed ?? list.error?.message}</div> : null}
       {empty ? <div className="office-overlay" role="status">아직 출근한 세션이 없습니다. <code>relay record</code>로 세션을 기록하면 홀에 나타납니다.</div> : null}
-      {notice && <div key={notice.id} className="office-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}>
+      {notice && <Floating><div key={notice.id} className="office-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}>
         {notice.tone === "error" && <TriangleAlert aria-hidden="true" />}
         <span>{notice.text}</span>
         <Button type="button" variant="ghost" size="icon-xs" aria-label="안내 닫기" onClick={() => setNotice(null)}><X aria-hidden="true" /></Button>
-      </div>}
+      </div></Floating>}
       <ul className="sr-only" aria-label="사무실에 있는 세션. 고르면 작업 상태를 바꾸거나 퇴근시킵니다">
         {roster.map((session) => <li key={session.id}>
           <button type="button" data-office-agent={session.id} aria-haspopup="menu" onFocus={() => setFocused(session.id)} onBlur={() => setFocused(null)}

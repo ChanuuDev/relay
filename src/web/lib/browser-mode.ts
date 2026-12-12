@@ -1,4 +1,5 @@
 import type { WhoAmI } from "@relay/core";
+import { forgetPlaces } from "./account";
 import { clearCredentials } from "./credentials";
 import { errorResponse, forward, isApi, normalizeRelayUrl, TOKEN_PATTERN, type Credentials } from "./remote-api";
 
@@ -84,10 +85,12 @@ export function activateCredentials(credentials: Credentials | null) {
 
 const NOTICE_KEY = "relay-web-notice";
 
-/** 로그아웃(또는 토큰 만료). 암호문과 키를 지우고, 화면 상태(메모·계산기 캐시 등)가 다음 로그인에 섞이지 않게 새로 연다. */
-export async function signOut(notice: string) {
+/** 로그아웃(또는 토큰 만료). 암호문과 키를 지우고, 화면 상태(메모·계산기 캐시 등)가 다음 로그인에 섞이지 않게 새로 연다.
+ *  스스로 로그아웃했으면 보던 자리와 쓰다 만 글도 지운다. 토큰이 만료된 것이면 같은 사람이 이어서 쓰게 남겨 두고, 다른 사람이 로그인하면 그때 지운다(account.ts). */
+export async function signOut(notice: string, forget = false) {
   activateCredentials(null);
   await clearCredentials();
+  if (forget) forgetPlaces();
   try { sessionStorage.setItem(NOTICE_KEY, notice); } catch { /* 안내 없이 로그인 화면만 보인다. */ }
   location.reload();
 }

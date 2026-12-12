@@ -22,7 +22,7 @@ export function ChatLightbox() {
       <Dialog.Overlay className="lightbox-overlay" />
       <Dialog.Content className="lightbox dark" aria-describedby={undefined}
         onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).querySelector<HTMLElement>(".viewer-canvas")?.focus({ preventScroll: true }); }}
-        onCloseAutoFocus={(event) => { event.preventDefault(); document.querySelector<HTMLTextAreaElement>(".chat-textarea")?.focus({ preventScroll: true }); }}>
+        onCloseAutoFocus={(event) => { event.preventDefault(); document.querySelector<HTMLElement>(".chat-editor")?.focus({ preventScroll: true }); }}>
         {shown && <>
           <ImageView key={shown.src} src={shown.src} name={shown.name} simple focusable gap={GAP} onBackdrop={close}
             toolbar={(buttons) => <div className="lightbox-zoom" role="group" aria-label="배율">{buttons}</div>} />

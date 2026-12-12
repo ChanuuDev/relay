@@ -6,9 +6,10 @@ import { SplitView } from "../desktop/split-view";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
 import { agentLabel, bundleKey, inBundle, PROVIDER_ORDER, TASK_STATUS_LABELS, taskLabel, usePlanner, type Task } from "../../lib/planner";
+import { MobileTasks, type TaskView as View } from "../../mobile/screens/tasks";
+import { useMobileApp } from "../../mobile/slots";
 import { bundleOption, PlannerNotice, PlannerSelect, PlannerSync, PlannerUndo, ProviderMark, QuickAdd, StatusDot, TaskForm, useBundles } from "./planner-common";
 
-type View = "open" | "done" | "all";
 const VIEWS: Array<{ id: View; label: string }> = [{ id: "open", label: "진행 중" }, { id: "done", label: "완료" }, { id: "all", label: "전체" }];
 const ORDER: Record<Task["status"], number> = { doing: 0, review: 1, todo: 2, done: 3 };
 
@@ -18,7 +19,8 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
   const status = usePlanner((state) => state.status);
   const selected = usePlanner((state) => state.selectedTask);
   const select = usePlanner((state) => state.selectTask);
-  const [view, setView] = useState<View>("open");
+  const mobile = useMobileApp() !== null;
+  const [view, setView] = useState<View>(mobile ? "all" : "open");
   const [query, setQuery] = useState("");
   const [project, setProject] = useState("");
   const [agent, setAgent] = useState("");
@@ -44,7 +46,7 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
 
   // 다른 앱이 Task를 고르게 하면(캘린더 첨부 열기 등) 그 Task가 보이도록 보기를 넓히고 편집기를 연다.
   useEffect(() => {
-    if (!current) return;
+    if (!current || mobile) return;
     if (!visible.some((task) => task.id === current.id)) { setView("all"); setQuery(""); setProject(""); setAgent(""); setBundle(""); }
     setPane("detail");
     requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-id="${current.id}"]`)?.scrollIntoView({ block: "nearest" }));
@@ -72,6 +74,10 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
     [],
   );
 
+  if (mobile) return <Window id="tasks" bodyClassName="planner-body">
+    <MobileTasks all={all} visible={visible} projects={projects} bundles={bundles} ready={status === "ready"} onAdd={add} copy={copy}
+      filters={{ view, setView, query, setQuery, project, setProject, agent, setAgent, bundle, setBundle }} />
+  </Window>;
   return <Window id="tasks" bodyClassName="planner-body" header={<WindowTitleBar id="tasks" right={
     all.length > 0 ? <div className="planner-title-summary" aria-hidden="true">
       <span className="planner-summary-dot" data-status="doing" />

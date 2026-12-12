@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AtSign, ChevronRight, CornerDownLeft, FolderOpen, Plug, Slash, Sparkles, SquareTerminal, type LucideIcon } from "lucide-react";
 import type { ChatCommand, ChatCommandKind, ChatFileHit, ChatTrigger } from "@relay/core";
 import { COMMAND_LABELS, commandSections, matchRange, recentCommands } from "../../lib/chat-complete";
@@ -18,7 +18,7 @@ export type CompletePick =
   | { kind: "file"; hit: ChatFileHit; into: boolean };
 export type CompleteHandle = {
   /** 입력 칸이 받은 글쇠를 넘긴다. 여기서 썼으면 true다. */
-  onKey(event: KeyboardEvent): boolean;
+  onKey(event: globalThis.KeyboardEvent): boolean;
 };
 
 const KIND_ICONS: Record<ChatCommandKind, LucideIcon> = { skill: Sparkles, mcp: Plug, command: SquareTerminal };
@@ -159,7 +159,7 @@ export const ChatComplete = forwardRef<CompleteHandle, {
   useImperativeHandle(ref, () => ({
     onKey(event) {
       // 한글 조합 중의 글쇠는 글자를 고르는 것이다.
-      if (event.nativeEvent.isComposing) return false;
+      if (event.isComposing) return false;
       if (event.key === "Escape") { onClose(); return true; }
       if (!rows.length || !active) return false;
       if (event.key === "ArrowDown") { move(1); return true; }

@@ -1,0 +1,76 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { env, hostedStorage, ready, root, spawnEnv, useRelayServer } from "./web-helpers";
+
+// 가짜 에이전트 CLI로 봇과 채팅을 준비하는 화면 테스트의 공용 도구.
+const BUN = path.join(root, "node_modules", "bun", "bin", "bun.exe");
+const fake = (file: string) => JSON.stringify([path.join(root, "tests", "fixtures", "native-bot", file)]);
+const FAKE: Record<string, string> = {
+  RELAY_CLAUDE_CLI: BUN, RELAY_CLAUDE_CLI_ARGS: fake("fake-agent.ts"),
+  RELAY_CODEX_CLI: BUN, RELAY_CODEX_CLI_ARGS: fake("fake-engines.ts"),
+  RELAY_ANTIGRAVITY_CLI: BUN, RELAY_ANTIGRAVITY_CLI_ARGS: fake("fake-engines.ts"),
+  RELAY_GROK_CLI: path.join(root, "없는-grok.exe"),
+  FAKE_AGENT_DELAY: "60", RELAY_NO_AGENT_USAGE: "0", RELAY_AGENT_ACCOUNT: "시험 계정",
+};
+const shared = spawnEnv as Record<string, string | undefined>;
+const before: Record<string, string | undefined> = {};
+/** 진짜 데이터 서비스(메모리 PGlite)와 가짜 에이전트로 채팅을 준비한다. 테스트 파일의 맨 위에서 한 번 부른다. */
+export function useFakeAgents() {
+  test.beforeEach(() => {
+    FAKE.RELAY_USER_HOME = mkdtempSync(path.join(tmpdir(), "relay-switch-home-"));
+    for (const [key, value] of Object.entries(FAKE)) { before[key] = shared[key]; shared[key] = value; }
+  });
+  test.afterEach(() => {
+    for (const key of Object.keys(FAKE)) { if (before[key] === undefined) delete shared[key]; else shared[key] = before[key]; }
+    rmSync(FAKE.RELAY_USER_HOME!, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  useRelayServer(hostedStorage);
+}
+
+/** 화면을 눈으로 볼 때만 켠다: RELAY_SHOTS=<폴더>. */
+export async function shot(page: Page, name: string) {
+  const folder = process.env.RELAY_SHOTS;
+  if (!folder) return;
+  mkdirSync(folder, { recursive: true });
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: path.join(folder, `${name}.png`) });
+}
+export async function api<T = any>(route: string, body?: unknown): Promise<T> {
+  const response = await fetch(`${env.url}${route}`, body === undefined ? {} : { method: "POST", headers: { Origin: env.url, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await response.json();
+  if (!response.ok) throw new Error(`${route} ${response.status}: ${JSON.stringify(data)}`);
+  return data as T;
+}
+/** 봇 하나와, 그 봇과 나눈 대화 하나를 만들어 연다. */
+export async function prepare(page: Page, bot: Record<string, unknown> = {}, texts = ["DB는 바꾸지 말고 설계만 해 줘"]) {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error" && !/status of (409|410|422)/.test(message.text())) errors.push(message.text()); });
+  const made = (await api("/api/v1/bots/native", { name: "개발 봇", level: "work", projectPaths: [env.dir], ...bot })).bot;
+  // 봇이 저장소에 등록되고 첫 채팅이 열릴 때까지 기다린다.
+  let thread: any = null;
+  for (const deadline = Date.now() + 20_000; !thread;) {
+    try { thread = (await api("/api/v1/chats", { target: { adapterId: "native", targetId: `native:${made.id}` }, text: texts[0] })).thread; } catch (error) { if (Date.now() > deadline) throw error; await page.waitForTimeout(200); }
+  }
+  await finished(page, thread.id);
+  for (const text of texts.slice(1)) { await api(`/api/v1/chats/${thread.id}/messages`, { text }); await finished(page, thread.id); }
+  await page.addInitScript((id) => localStorage.setItem("relay-chat-v1", JSON.stringify({ expanded: [], thread: id })), thread.id);
+  await ready(page);
+  await page.locator('.dock-item[aria-label="채팅"]').click();
+  const chat = page.locator('.window[data-window="chat"]');
+  await expect(chat.locator('.chat-msg[data-role="assistant"]').first()).toBeVisible();
+  // 창이 커지며 열리는 움직임이 끝난 뒤에 자리를 잰다.
+  await expect.poll(() => chat.locator(".window-frame").evaluate((frame) => Math.abs(frame.getBoundingClientRect().width - (frame as HTMLElement).offsetWidth) < .01 && getComputedStyle(frame).opacity === "1")).toBe(true);
+  return { errors, chat, id: thread.id as string, botId: made.id as string, input: chat.getByLabel("보낼 말"), agent: chat.locator(".chat-agent"), dialog: page.locator(".chat-handoff") };
+}
+export async function finished(page: Page, id: string) {
+  for (const deadline = Date.now() + 25_000; ; ) {
+    const detail = await api(`/api/v1/chats/${id}?sync=1`);
+    if (detail.thread.state !== "working") return detail;
+    if (Date.now() > deadline) throw new Error(`답이 끝나지 않았습니다: ${JSON.stringify(detail.messages.at(-1))}`);
+    await page.waitForTimeout(80);
+  }
+}
+export const pick = async (page: Page, agent: Locator, name: string) => { await agent.click(); await page.locator(".chat-agent-menu").getByRole("radio", { name }).click(); await expect(page.locator(".chat-agent-menu")).toHaveCount(0); };

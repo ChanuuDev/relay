@@ -9,6 +9,7 @@ import { resource, type DetailData } from "../lib/queries";
 import { sendAction, STATUS_TO } from "../lib/session-actions";
 import { sessionContext } from "../lib/session-context";
 import { listLocation, navigate, useUI } from "../lib/store";
+import { Floating } from "../mobile/slots";
 
 /** id는 열 때마다 바뀌어, 앞 메뉴의 종료 트윈 중에 새로 열어도 새 메뉴로 다시 마운트되고 첫 항목이 초점을 받는다. */
 type Menu = { id: number; session: Session; left: number; top: number };
@@ -89,7 +90,9 @@ export function useSessionActions({ storeDirectory, copy }: { storeDirectory?: s
       const result = await sendAction(session.id, action);
       // 보고 있던 세션을 지웠으면 목록으로 돌아간다(없는 상세를 다시 읽지 않게 먼저 옮긴다).
       if (result.deleted && location.pathname === `/sessions/${encodeURIComponent(session.id)}`) navigate(listLocation());
-      await queryClient.invalidateQueries({ predicate: (query) => isSessionQuery(query.queryKey) });
+      // 지운 세션의 상세·이력·흐름은 다시 읽지 않는다. 화면이 닫히기 전에 읽으면 404가 된다.
+      const gone = (key: readonly unknown[]) => Boolean(result.deleted) && String(key[1]).startsWith(`/api/v1/sessions/${encodeURIComponent(session.id)}`);
+      await queryClient.invalidateQueries({ predicate: (query) => isSessionQuery(query.queryKey) && !gone(query.queryKey) });
       after?.();
       setNotice({ tone: "done", text: done, id: Date.now() });
     } catch (error) {
@@ -142,11 +145,11 @@ export function useSessionActions({ storeDirectory, copy }: { storeDirectory?: s
         {linked > 0 && <p>이어받은 세션 {linked.toLocaleString()}건은 남고 이 세션과의 연결만 끊어집니다.</p>}
       </>}
       onConfirm={remove} onClose={() => setConfirmOpen(false)} onCloseFocus={() => { if (confirm) focusRow(rowOf(confirm.id) ? confirm.id : heir.current); }} />
-    {notice && <div key={notice.id} id="session-action-status" className="sessions-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}>
+    <Floating>{notice && <div key={notice.id} id="session-action-status" className="sessions-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}>
       {notice.tone === "error" && <TriangleAlert aria-hidden="true" />}
       <span>{notice.text}</span>
       <Button type="button" variant="ghost" size="icon-xs" aria-label="안내 닫기" onClick={() => setNotice(null)}><X aria-hidden="true" /></Button>
-    </div>}
+    </div>}</Floating>
   </>;
-  return { open, menuId: menu && !leaving ? menu.session.id : undefined, element };
+  return { open, entries, menuId: menu && !leaving ? menu.session.id : undefined, element };
 }

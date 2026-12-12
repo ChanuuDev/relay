@@ -8,6 +8,8 @@ import { DesktopMenu, type MenuEntry } from "../desktop/menu";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
 import { agentLabel, bundleKey, inBundle, lastLog, openTask, TASK_LOG_LABELS, TASK_STATUS_LABELS, taskLabel, usePlanner, type Task, type TaskStatus } from "../../lib/planner";
+import { MobileBoard } from "../../mobile/screens/board";
+import { useMobileApp } from "../../mobile/slots";
 import { bundleOption, PlannerNotice, PlannerSelect, PlannerSync, PlannerUndo, ProviderMark, QuickAdd, StatusDot, TaskDialog, useBundles } from "./planner-common";
 
 const DRAG_TYPE = "application/x-relay-task";
@@ -57,6 +59,7 @@ function Card({ task, dragging, menuOpen, onOpen, onMenu, onKey, onDragStart, on
 
 /** 업무: 왼쪽 칸반 보드(할 일·진행 중·검토·완료), 오른쪽 인벤토리(보드에 없고 완료가 아닌 Task). 카드를 끌어 칸과 순서를 바꾼다. */
 export function BoardWindow({ copy }: { copy: (value: string) => void }) {
+  const mobile = useMobileApp() !== null;
   const tasks = usePlanner((state) => state.tasks);
   const status = usePlanner((state) => state.status);
   const scope = usePlanner((state) => state.boardScope);
@@ -185,14 +188,23 @@ export function BoardWindow({ copy }: { copy: (value: string) => void }) {
     setMenu(null);
     setMenuLeaving(false);
   }
+  /** 끌어 놓기가 없는 모바일에서 칸 안의 차례를 바꾸는 항목(데스크톱의 Alt+↑·↓). */
+  const orderItems = (task: Task): MenuEntry[] => {
+    const column = columns[TASK_STATUSES.indexOf(task.status)]!.items, index = column.findIndex((item) => item.id === task.id);
+    return [
+      { kind: "item", id: "up", label: "한 칸 위로", disabled: index <= 0, onSelect: () => usePlanner.getState().placeTask(task.id, task.status, index - 1) },
+      { kind: "item", id: "down", label: "한 칸 아래로", disabled: index < 0 || index >= column.length - 1, onSelect: () => usePlanner.getState().placeTask(task.id, task.status, index + 1) },
+    ];
+  };
+  const clearDone = (items: readonly Task[]) => (scoped ? items.forEach((task) => usePlanner.getState().unboardTask(task.id)) : usePlanner.getState().clearDone());
   const menuItems = (task: Task): MenuEntry[] => [
-    { kind: "item", id: "open", label: "열기", onSelect: () => setEditing(task.id) },
-    { kind: "separator", id: "sep-move" },
+    ...(mobile ? [] : [{ kind: "item", id: "open", label: "열기", onSelect: () => setEditing(task.id) }, { kind: "separator", id: "sep-move" }] as MenuEntry[]),
     ...TASK_STATUSES.filter((target) => !task.board || target !== task.status).map((target): MenuEntry =>
       ({ kind: "item", id: `move-${target}`, label: `${TASK_STATUS_LABELS[target]} 칸으로${task.board ? " 옮기기" : " 올리기"}`, onSelect: () => usePlanner.getState().placeTask(task.id, target, null) })),
+    ...(mobile && task.board ? orderItems(task) : []),
     ...(task.board ? [{ kind: "item", id: "unboard", label: "보드에서 내리기", onSelect: () => usePlanner.getState().unboardTask(task.id) } as MenuEntry] : []),
     { kind: "separator", id: "sep-open" },
-    { kind: "item", id: "tasks", label: "Tasks에서 열기", onSelect: () => openTask(task.id) },
+    { kind: "item", id: "tasks", label: mobile ? "태스크에서 열기" : "Tasks에서 열기", onSelect: () => openTask(task.id) },
     { kind: "item", id: "copy", label: "Task ID 복사", onSelect: () => copy(`Relay Task를 참조해 주세요. Task ID: ${task.id}`) },
     { kind: "separator", id: "sep-del" },
     { kind: "item", id: "delete", label: "삭제", danger: true, onSelect: () => usePlanner.getState().removeTask(task.id) },
@@ -205,6 +217,14 @@ export function BoardWindow({ copy }: { copy: (value: string) => void }) {
     menuOpen={menu?.task.id === task.id && !menuLeaving} onOpen={() => setEditing(task.id)} onMenu={(left, top) => openMenu(task, left, top)}
     onKey={(event) => onCardKey(event, task)} onDragStart={(event) => startDrag(event, task.id)} onDragEnd={endDrag} />;
 
+  const menuView = menu && <DesktopMenu key={menu.id} items={menuItems(menu.task)} position={{ left: menu.left, top: Math.max(8, Math.min(menu.top, window.innerHeight - 320)) }}
+    leaving={menuLeaving} onClose={closeMenu} onExited={menuExited} />;
+  if (mobile) return <Window id="board" bodyClassName="planner-body">
+    <MobileBoard tasks={{ all: everything, scoped: all }} columns={columns} inventory={inventory} inventoryTotal={inventoryTotal} scope={scope} setScope={setScope} projects={projects} bundles={bundles} bundleOf={bundleOf}
+      query={query} setQuery={setQuery} ready={status === "ready"} copy={copy} onMenu={(task) => openMenu(task, 0, 0)} onClearDone={() => clearDone(columns[3]!.items)}
+      onAdd={(title, place) => usePlanner.getState().createTask({ title, ...(place === "inventory" ? {} : { status: place, board: true }), ...scopeInit() })} />
+    {menuView}
+  </Window>;
   return <Window id="board" bodyClassName="planner-body" header={<WindowTitleBar id="board" right={<>
     {(projectOptions.length > 0 || bundleOptions.length > 0) && <div className="board-scope" role="group" aria-label="보는 범위" data-scoped={scoped ? "" : undefined}>
       {projectOptions.length > 0 && <PlannerSelect ariaLabel="프로젝트" allLabel="모든 프로젝트" value={scope.project} onValueChange={(project) => setScope({ project })} options={projectOptions} />}
@@ -257,7 +277,7 @@ export function BoardWindow({ copy }: { copy: (value: string) => void }) {
               <span className="planner-count">{items.length}</span>
               <span className="board-column-actions">
                 {column === "done" && doneCount > 0 && <Button type="button" variant="ghost" size="icon-xs" aria-label="완료 비우기" title="완료 비우기 — 보드에서 내리고 Tasks에는 남깁니다"
-                  onClick={() => (scoped ? items.forEach((task) => usePlanner.getState().unboardTask(task.id)) : usePlanner.getState().clearDone())}><Archive aria-hidden="true" /></Button>}
+                  onClick={() => clearDone(items)}><Archive aria-hidden="true" /></Button>}
                 <Button type="button" variant="ghost" size="icon-xs" aria-label={`${TASK_STATUS_LABELS[column]} 칸에 Task 추가`} title="이 칸에 Task 추가"
                   onClick={() => setAdding(adding === column ? null : column)}><Plus aria-hidden="true" /></Button>
               </span>
@@ -276,8 +296,7 @@ export function BoardWindow({ copy }: { copy: (value: string) => void }) {
         })}
       </div>} />
     <TaskDialog id={editing} copy={copy} onClose={() => { const id = editing; setEditing(null); if (id) focusCard(id); }} />
-    {menu && <DesktopMenu key={menu.id} items={menuItems(menu.task)} position={{ left: menu.left, top: Math.max(8, Math.min(menu.top, window.innerHeight - 320)) }}
-      leaving={menuLeaving} onClose={closeMenu} onExited={menuExited} />}
+    {menuView}
     <PlannerUndo kind="task" />
   </Window>;
 }

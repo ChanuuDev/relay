@@ -12,6 +12,8 @@ import { useNotes, labelOf as noteLabel, pathOf, type Note } from "../../lib/not
 import { agentLabel, bundleKey, bundlesOf, noteTitle, openBoard, openNote, openTask, PROVIDER_ORDER, providerIcon, TASK_AGENTS, TASK_LOG_LABELS, TASK_STATUS_LABELS, taskLabel, taskPrompt, usePlanner,
   type Bundle, type Task, type TaskProvider } from "../../lib/planner";
 import { openBlueprint, useBlueprints } from "../../lib/blueprint";
+import { useDesktop } from "../../lib/desktop-store";
+import { Floating, useMobileApp } from "../../mobile/slots";
 import { cn } from "../../lib/utils";
 
 const ALL_SELECT = "__all__";
@@ -77,18 +79,20 @@ export function PlannerNotice() {
 /** 지운 Task·일정을 되살리는 안내. kind가 맞는 창에서만 보인다. 8초 뒤 저절로 닫힌다. */
 export function PlannerUndo({ kind }: { kind: "task" | "event" }) {
   const trash = usePlanner((state) => state.trash);
+  // 모바일은 떠 있는 안내를 한곳에 모은다. 태스크와 업무를 둘 다 열어 두었어도 지금 보는 앱의 것만 보인다.
+  const app = useMobileApp(), behind = useDesktop((state) => app !== null && (state.focused ?? "chat") !== app);
   useEffect(() => {
     if (!trash) return;
     const timer = setTimeout(() => { if (usePlanner.getState().trash === trash) usePlanner.getState().dismissTrash(); }, 8000);
     return () => clearTimeout(timer);
   }, [trash]);
-  if (!trash || trash.kind !== kind) return null;
+  if (!trash || trash.kind !== kind || behind) return null;
   const label = trash.kind === "task" ? taskLabel(trash.item) : trash.item.title.trim() || "새 일정";
-  return <div className="notes-undo material-toast planner-undo" role="status">
-    <span>‘{label}’ {trash.kind === "task" ? "Task" : "일정"}를 삭제했습니다.</span>
+  return <Floating><div className="notes-undo material-toast planner-undo" role="status">
+    <span>‘{label}’ {trash.kind === "task" ? "Task를" : "일정을"} 삭제했습니다.</span>
     <Button type="button" size="xs" variant="secondary" onClick={() => usePlanner.getState().undoRemove()}>실행 취소</Button>
     <Button type="button" variant="ghost" size="icon-xs" aria-label="안내 닫기" onClick={() => usePlanner.getState().dismissTrash()}><X aria-hidden="true" /></Button>
-  </div>;
+  </div></Floating>;
 }
 
 /** 프로젝트 이름 후보: 이미 쓴 프로젝트와 최근 세션의 작업 폴더 이름 */

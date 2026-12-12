@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { applyFontSize, readFontSize, type FontSize } from "./font-size";
+import { applyPalette, DEFAULT_PALETTE, readPalette, type Palette } from "./palette";
 import { popoutApp, POPOUT_PARAM } from "./popout";
 import { applyTheme, readTheme, type Theme } from "./theme";
 import { readWallpaper, writeWallpaper, type WallpaperChoice } from "./wallpaper";
@@ -37,6 +38,7 @@ interface UIState {
   tab: DetailTab;
   shell: "powershell" | "bash";
   theme: Theme;
+  palette: Palette;
   fontSize: FontSize;
   wallpaper: WallpaperChoice;
   /** 내 사진 목록. url은 object URL이며, 브라우저 저장소에서 읽어 오기 전에는 비어 있다. */
@@ -46,6 +48,8 @@ interface UIState {
   setTab: (tab: DetailTab) => void;
   setShell: (shell: "powershell" | "bash") => void;
   setTheme: (theme: Theme) => void;
+  /** 주색·강조색 가운데 준 것만 바꾼다. 인자가 없으면 두 색을 기본값으로 되돌린다. */
+  setPalette: (patch?: Partial<Palette>) => void;
   setFontSize: (fontSize: FontSize) => void;
   setWallpaper: (choice: WallpaperChoice) => void;
   setCustomImages: (images: CustomImage[]) => void;
@@ -58,11 +62,12 @@ export const useUI = create<UIState>((set) => ({
   location: location.pathname + location.search,
   draft: readDraft(), advanced: advancedOpen(readDraft()), tab: "overview",
   shell: navigator.platform.startsWith("Win") ? "powershell" : "bash",
-  theme: readTheme(), fontSize: readFontSize(),
+  theme: readTheme(), palette: readPalette(), fontSize: readFontSize(),
   wallpaper: readWallpaper(), customImages: [],
   setDraft: (patch) => set((state) => ({ draft: { ...state.draft, ...patch } })),
   setAdvanced: (advanced) => set({ advanced }), setTab: (tab) => set({ tab }), setShell: (shell) => set({ shell }),
   setTheme: (theme) => { applyTheme(theme); set({ theme }); },
+  setPalette: (patch) => set((state) => { const palette = patch ? { ...state.palette, ...patch } : DEFAULT_PALETTE; applyPalette(palette); return { palette }; }),
   setFontSize: (fontSize) => { applyFontSize(fontSize); set({ fontSize }); },
   setWallpaper: (wallpaper) => { writeWallpaper(wallpaper); set({ wallpaper }); },
   setCustomImages: (images) => set((state) => {
@@ -86,7 +91,9 @@ export function navigate(href: string) {
     url.searchParams.set(POPOUT_PARAM, popoutApp);
     href = url.pathname + url.search + url.hash;
   }
-  history.pushState({}, "", href);
+  // 모바일 화면에서 패널을 열고 고른 것이면, 패널이 쓰던 임시 자리를 목적지로 바꾼다(mobile/nav.ts).
+  if ((history.state as { panel?: string } | null)?.panel) history.replaceState(history.state, "", href);
+  else history.pushState({}, "", href);
   useUI.getState().syncLocation();
 }
 

@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, wri
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { binary, freePort, root, spawnEnv } from "./web-helpers";
+import { appView, goApp, left, openLeft } from "./mobile-helpers";
+import { expectTyped, binary, freePort, root, spawnEnv } from "./web-helpers";
 
 /* 브라우저 모드(원격 서버가 내려준 정적 화면)를 끝까지 확인한다. nginx(deploy/nginx/relay-web.conf)처럼 내보낸 화면을 내려주고
    /api/는 테스트용 원격 서버(NestJS + PGlite)로 넘기는 작은 서버를 띄운다. localhost는 보안 출처라 WebCrypto·서비스 워커가 그대로 돈다. */
@@ -39,7 +40,7 @@ function serve(webRoot: string, api: string) {
       });
       return;
     }
-    const route = /^\/(?:sessions\/[^/]+)?$/.test(url.pathname) ? "/index.html" : url.pathname;
+    const route = /^\/(?:sessions\/[^/]+)?$/.test(url.pathname) ? "/index.html" : url.pathname === "/mobile/install" ? "/mobile/install/index.html" : url.pathname;
     const file = path.join(webRoot, decodeURIComponent(route));
     if (!file.startsWith(webRoot) || !existsSync(file) || !statSync(file).isFile()) { response.writeHead(404).end(); return; }
     response.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Cache-Control": "no-cache",
@@ -146,10 +147,41 @@ test("설정에서 로그아웃하면 암호문과 키를 지우고 로그인 �
   await page.locator('.dock-item[aria-label="설정"]').click();
   await expect(page.locator("#storage-info")).toContainText(site);
   await expect(page.locator("#storage-info")).toContainText("tester");
+  // 쓰다 만 글과 보던 자리는 이 사람의 것이라 함께 지운다.
+  await page.evaluate(() => { localStorage.setItem("relay-chat-drafts-v1", JSON.stringify({ a: { text: "나만 볼 글", files: [], links: [], at: Date.now() } })); localStorage.setItem("relay-mobile-app", "chat"); });
   await page.locator("#browser-logout").click();
   await expect(page.getByRole("status").filter({ hasText: "로그아웃했습니다" })).toBeVisible();
   await expect(page.getByLabel("토큰", { exact: true })).toHaveValue("");
-  expect(await page.evaluate(() => localStorage.getItem("relay-web-credentials"))).toBeNull();
+  expect(await page.evaluate(() => ["relay-web-credentials", "relay-chat-drafts-v1", "relay-mobile-app"].map((key) => localStorage.getItem(key)))).toEqual([null, null, null]);
+});
+
+test("다른 계정이 로그인하면 앞사람의 글과 자리를 지우고, 같은 계정이면 남긴다", async ({ page }) => {
+  const draft = JSON.stringify({ a: { text: "앞사람의 글", files: [], links: [], at: Date.now() } });
+  await login(page);
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+  const account = await page.evaluate(() => localStorage.getItem("relay-web-account"));
+  // 주소와 이름은 그대로 남기지 않는다.
+  expect(account).toMatch(/^[0-9a-f]{24}$/);
+  const again = async (before: string) => {
+    await page.evaluate(([draft, before]) => { localStorage.removeItem("relay-web-credentials"); localStorage.setItem("relay-chat-drafts-v1", draft!); localStorage.setItem("relay-web-account", before!); }, [draft, before]);
+    await login(page);
+    await expect(page.locator("#connection-state")).toContainText("연결됨");
+    return page.evaluate(() => localStorage.getItem("relay-chat-drafts-v1"));
+  };
+  expect(await again(account!)).toContain("앞사람의 글");
+  expect(await again("0".repeat(24))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem("relay-web-account"))).toBe(account);
+});
+
+test("내보낸 화면에서도 휴대폰 설치 안내가 로그인 없이 열리고 전체화면 매니페스트를 준다", async ({ page, context }) => {
+  const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message)); page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+  await page.goto(`${site}/mobile/install`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("홈 화면에서 바로 여세요");
+  await expect(page.getByRole("main")).toHaveAttribute("data-state", "desktop");
+  const manifest = await (await context.newCDPSession(page)).send("Page.getAppManifest");
+  expect(manifest.url).toBe(`${site}/mobile.webmanifest`);
+  expect([manifest.errors, JSON.parse(manifest.data!).display]).toEqual([[], "fullscreen"]);
+  expect(errors).toEqual([]);
 });
 
 test("원격 모드로 켜 둔 PC의 파일을 브라우저에서 보고, 그림·글도 그 PC에서 받아 온다", async ({ page }) => {
@@ -248,13 +280,19 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
   const phone = await context.newPage();
   for (const target of [phone, page]) target.on("pageerror", (error) => errors.push(error.message));
   await login(phone);
-  await expect(phone.locator("#connection-state")).toContainText("연결됨");
-  await phone.locator('.dock-item[aria-label="설정"]').tap();
+  // 휴대폰에서는 저절로 모바일 화면이 뜬다: 메뉴바도 독도 없다.
+  await expect(phone.locator(".mobile")).toBeVisible();
+  await expect(phone.locator(".menubar, .dock")).toHaveCount(0);
+  await goApp(phone, "설정", "settings");
+  await openLeft(phone);
+  await left(phone).getByRole("button", { name: /^연결과 저장소/ }).tap();
+  await expect(appView(phone, "settings").locator(".settings-connection")).toContainText("연결됨");
   await phone.locator("#settings-pc").selectOption(device.id);
-  await phone.locator('.dock-item[aria-label="채팅"]').tap();
-  const chat = phone.locator('.window[data-window="chat"]');
+  await goApp(phone, "채팅", "chat");
+  const chat = appView(phone, "chat");
   await expect(chat.getByText("봇이 있는 PC를 기다리고 있습니다")).toBeVisible();
-  await expect(chat.getByText("PC가 연결돼 있지 않습니다")).toBeVisible();
+  await openLeft(phone);
+  await expect(left(phone).getByText("PC 연결을 기다리고 있습니다.")).toBeVisible();
   await phone.screenshot({ path: testInfo.outputPath("phone-away.png") });
 
   let pc = await startPc();
@@ -262,14 +300,15 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     // 봇은 PC에서 만든다. 만들면 몇 초 안에 휴대폰에도 보인다.
     const made = await fetch(`${local}/api/v1/bots/native`, { method: "POST", headers: { Origin: local, "Content-Type": "application/json" }, body: JSON.stringify({ name: BOT, ask: true }) });
     expect(made.status).toBeLessThan(300);
-    const group = chat.locator(".chat-bot", { hasText: BOT });
+    const group = left(phone).getByRole("button", { name: `${BOT}와 새 채팅` });
     await expect(group).toBeVisible({ timeout: 45_000 });
-    await expect(chat.locator(".chat-footer")).toContainText("chat-pc");
+    await expect(left(phone).locator(".m-pc")).toContainText("chat-pc");
     // 봇을 만들고 설정하는 일은 그 PC에서만 한다.
-    await expect(chat.locator('.chat-bot-gear, button[aria-label="봇 만들기"]')).toHaveCount(0);
+    await expect(phone.locator(`button[aria-label="${BOT} 설정"], button[aria-label="봇 만들기"]`)).toHaveCount(0);
     await phone.screenshot({ path: testInfo.outputPath("phone-list.png") });
 
-    await group.getByRole("button", { name: `${BOT}와 새 채팅` }).tap();
+    await group.tap();
+    await expect(left(phone)).not.toHaveAttribute("data-open", "");
     const input = chat.getByLabel("보낼 말");
     const send = chat.getByRole("button", { name: "보내기" });
     const replies = chat.locator('.chat-msg[data-role="assistant"]');
@@ -290,17 +329,15 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     await input.press("End");
     await input.press("Enter");
     await input.pressSequentially("두 번째 줄");
-    await expect(input).toHaveValue("밖에서 보내는 말\n두 번째 줄");
+    await expectTyped(input, "밖에서 보내는 말\n두 번째 줄");
 
-    // 휴대폰 키보드가 뜨면(보이는 높이가 줄면) 탭바가 물러나고 입력창이 그 위에 붙는다.
+    // 휴대폰 키보드가 뜨면(보이는 높이가 줄면) 입력창이 그 위에 붙는다.
     await phone.setViewportSize({ width: 390, height: 440 });
     await expect(phone.locator("html")).toHaveAttribute("data-keyboard", "");
-    await expect(phone.locator(".dock")).toBeHidden();
     await expect.poll(async () => { const box = await send.boundingBox(); return box ? Math.round(440 - box.y - box.height) : -1; }).toBeLessThan(30);
     await phone.screenshot({ path: testInfo.outputPath("phone-keyboard.png") });
     await phone.setViewportSize({ width: 390, height: 780 });
     await expect(phone.locator("html")).not.toHaveAttribute("data-keyboard", "");
-    await expect(phone.locator(".dock")).toBeVisible();
 
     await send.tap();
     await expect(replies.first().locator(".chat-prose")).toContainText("밖에서 보내는 말", { timeout: 30_000 });

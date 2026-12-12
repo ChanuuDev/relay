@@ -4,8 +4,10 @@ import themeScript from "./public/theme.js" with { type: "text" };
 import manifest from "./public/manifest.webmanifest" with { type: "text" };
 import serviceWorker from "./public/sw.js" with { type: "text" };
 import dockHtml from "./public/dock.html" with { type: "text" };
+import installHtml from "./public/install.html" with { type: "text" };
 import js from "./generated/app.js" with { type: "text" };
 import dockJs from "./generated/dock.js" with { type: "text" };
+import installJs from "./generated/install.js" with { type: "text" };
 import mermaidFrameJs from "./generated/mermaid-frame.js" with { type: "text" };
 import katexJs from "./generated/katex.js" with { type: "text" };
 import mermaidFrame from "./public/mermaid-frame.html" with { type: "text" };
@@ -46,6 +48,9 @@ import officeBadges from "./public/office/badges.png" with { type: "file" };
 import officePets from "./public/office/pets.png" with { type: "file" };
 import iconApp192 from "./public/icons/app-192.png" with { type: "file" };
 import iconApp512 from "./public/icons/app-512.png" with { type: "file" };
+import iconMaskable192 from "./public/icons/maskable-192.png" with { type: "file" };
+import iconMaskable512 from "./public/icons/maskable-512.png" with { type: "file" };
+import iconAppleTouch from "./public/icons/apple-touch-180.png" with { type: "file" };
 import iconOpenAI from "./public/icons/providers/openai.png" with { type: "file" };
 import iconAnthropic from "./public/icons/providers/anthropic.png" with { type: "file" };
 import iconXAI from "./public/icons/providers/xai.png" with { type: "file" };
@@ -63,13 +68,23 @@ export type Asset = { body: string; type: string } | { file: string; type: strin
 const image = (file: string, type: string): Asset => ({ file, type, cache: "public, max-age=86400" });
 
 /** 화면 자산과 실행 파일의 커밋 식별자. HTML과 health가 같은 값을 써 재설치 뒤 열린 화면을 새로 고친다. */
-export const buildId = Bun.hash(`${html as unknown as string}\0${dockHtml as unknown as string}\0${js}\0${dockJs}\0${css}\0${serviceWorker}\0${mermaidFrameJs}\0${katexJs}\0${process.env.RELAY_BUILD_REVISION ?? ""}`).toString(36);
+export const buildId = Bun.hash(`${html as unknown as string}\0${dockHtml as unknown as string}\0${installHtml as unknown as string}\0${js}\0${dockJs}\0${installJs}\0${css}\0${serviceWorker}\0${mermaidFrameJs}\0${katexJs}\0${process.env.RELAY_BUILD_REVISION ?? ""}`).toString(36);
 
 /** 메모의 Mermaid 다이어그램을 그리는 숨은 틀. 서버가 이 틀에만 맞는 보안 헤더를 붙여 보낸다(security.ts의 diagramHeaders). */
 export const mermaidFrameHtml = mermaidFrame as unknown as string;
 
 /** 독바 화면 하나. 무슨 창인지는 <html>에 적는다(styles.css의 html[data-dock-…]). */
 const dockPage = (mark: string, title: string): Asset => ({ body: (dockHtml as unknown as string).replace("%RELAY_BUILD%", buildId).replace("data-dock-window", mark).replace("Relay 독바", title), type: "text/html; charset=utf-8" });
+
+/** 휴대폰 설치 안내에만 잇는 매니페스트. 공통 매니페스트와 같은 앱(id·start_url·scope)이고 화면만 전체화면을 먼저 쓴다.
+ *  지원하지 않는 기기에서는 브라우저가 독립 창으로 바꿔 연다. 데스크톱의 제목 표시줄 설정(display_override)은 물려받지 않는다. */
+export function mobileManifest() {
+  const { display_override: _, ...common } = JSON.parse(manifest) as Record<string, unknown> & { display_override?: unknown; icons: unknown[] };
+  return JSON.stringify({
+    ...common, display: "fullscreen", background_color: "#101114", theme_color: "#101114",
+    icons: [...common.icons, ...[192, 512].map((size) => ({ src: `/icons/maskable-${size}.png`, sizes: `${size}x${size}`, type: "image/png", purpose: "maskable" }))],
+  }, null, 2);
+}
 
 // Bun's ambient *.html type describes HTML bundles, but the explicit text loader returns a string.
 export const assets = new Map<string, Asset>([
@@ -78,6 +93,10 @@ export const assets = new Map<string, Asset>([
   ["/theme.js", { body: themeScript, type: "text/javascript; charset=utf-8" }],
   // 설치형 앱(PWA): 매니페스트와 서버가 꺼져 있을 때 화면을 여는 서비스 워커.
   ["/manifest.webmanifest", { body: manifest, type: "application/manifest+json; charset=utf-8" }],
+  // 휴대폰에서 설치하는 페이지(lib/install.ts의 INSTALL_PAGE). 브라우저 모드에서는 scripts/export-web.ts가 폴더의 index.html로 내보낸다.
+  ["/mobile/install", { body: installHtml as unknown as string, type: "text/html; charset=utf-8" }],
+  ["/install.js", { body: installJs, type: "text/javascript; charset=utf-8" }],
+  ["/mobile.webmanifest", { body: mobileManifest(), type: "application/manifest+json; charset=utf-8" }],
   ["/sw.js", { body: serviceWorker, type: "text/javascript; charset=utf-8" }],
   // 독바 창(Windows 앱의 독바 분리 모드)과 그에 딸린 「독바 설정」·펼친 폴더 창.
   ["/dock", dockPage("data-dock-window", "Relay 독바")],
@@ -126,6 +145,10 @@ export const assets = new Map<string, Asset>([
   ["/office/pets.png", image(officePets, "image/png")],
   ["/icons/app-192.png", image(iconApp192, "image/png")],
   ["/icons/app-512.png", image(iconApp512, "image/png")],
+  // icon.svg의 그림을 모서리 없이 꽉 채운 것. maskable은 어떤 모양으로 잘려도 글자가 안전한 원(지름 80%) 안에 남도록 90%로 줄였다.
+  ["/icons/maskable-192.png", image(iconMaskable192, "image/png")],
+  ["/icons/maskable-512.png", image(iconMaskable512, "image/png")],
+  ["/icons/apple-touch-180.png", image(iconAppleTouch, "image/png")],
   ["/icons/providers/openai.png", image(iconOpenAI, "image/png")],
   ["/icons/providers/anthropic.png", image(iconAnthropic, "image/png")],
   ["/icons/providers/xai.png", image(iconXAI, "image/png")],

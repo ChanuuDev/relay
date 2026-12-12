@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
-import { cli, ready, record, useRelayServer } from "./web-helpers";
+import { expectTyped, cli, ready, record, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -63,7 +63,7 @@ test("채팅: 봇의 새 채팅으로 말을 주고받고, 지난 채팅을 펼�
     await expect(chat.locator(".chat-main")).toContainText("봇과 채팅하며 일해 보세요");
 
     // 봇 오른쪽의 「새 채팅」으로 시작한다.
-    await group.getByRole("button", { name: `${BOT}와 새 채팅` }).click();
+    await group.getByRole("button", { name: `${BOT}과 새 채팅` }).click();
     await expect(chat.locator(".chat-welcome")).toContainText(`${BOT}에게 무엇을 맡길까요?`);
     await expect(chat.locator(".chat-title")).toHaveText("새 채팅");
     const input = chat.getByLabel("보낼 말");
@@ -80,7 +80,7 @@ test("채팅: 봇의 새 채팅으로 말을 주고받고, 지난 채팅을 펼�
 
     const messages = chat.locator(".chat-msg");
     await expect(messages.first().locator(".chat-bubble")).toHaveText("배포 절차를 정리해 주세요\n표로 부탁합니다");
-    await expect(input).toHaveValue("");
+    await expectTyped(input, "");
     // 답을 기다리는 동안 기다림 표시가 보이고, 답이 오면 사라진다.
     await expect(chat.locator(".chat-pending")).toBeVisible();
     // 답은 Markdown으로 그리며, 줄 바꿈은 그대로 줄이 바뀐다.
@@ -110,7 +110,7 @@ test("채팅: 봇의 새 채팅으로 말을 주고받고, 지난 채팅을 펼�
     expect(bot.payloads[1]!.history.map((entry) => entry.role)).toEqual(["user", "assistant"]);
 
     // 두 번째 채팅을 만들고, 지난 채팅을 골라 돌아간다.
-    await group.getByRole("button", { name: `${BOT}와 새 채팅` }).click();
+    await group.getByRole("button", { name: `${BOT}과 새 채팅` }).click();
     await expect(chat.locator(".chat-welcome")).toBeVisible();
     await input.fill("다른 주제입니다");
     await input.press("Enter");
@@ -133,9 +133,9 @@ test("채팅: 봇의 새 채팅으로 말을 주고받고, 지난 채팅을 펼�
     // 보내지 않은 글은 채팅마다 남는다.
     await input.fill("쓰다 만 글");
     await threads.first().click();
-    await expect(input).toHaveValue("");
+    await expectTyped(input, "");
     await threads.nth(1).click();
-    await expect(input).toHaveValue("쓰다 만 글");
+    await expectTyped(input, "쓰다 만 글");
 
     // 새로 고쳐도 보던 채팅과 펼친 봇이 그대로다.
     await page.reload();
@@ -158,7 +158,7 @@ test("채팅: 실패한 답은 다시 보낼 수 있고, 이름을 바꾸거나 
     await registerBot(page, bot.url);
     const chat = await openChat(page);
     const group = chat.locator(".chat-bot", { hasText: BOT });
-    await group.getByRole("button", { name: `${BOT}와 새 채팅` }).click();
+    await group.getByRole("button", { name: `${BOT}과 새 채팅` }).click();
     const input = chat.getByLabel("보낼 말");
     await input.fill("들리나요");
     await input.press("Enter");

@@ -1,0 +1,107 @@
+import { useEffect, useRef, type ReactNode } from "react";
+import { create } from "zustand";
+import { ArrowUpRight, Check, Download, FileText, Image, Layers, MonitorSmartphone, Palette, RotateCcw, Server, SquareTerminal, type LucideIcon } from "lucide-react";
+import { FontSizeField, ThemeField, TintRow } from "../../components/apps/appearance-settings";
+import type { Connection } from "../../components/desktop/menu-bar";
+import { useDesktop } from "../../lib/desktop-store";
+import { INSTALL_PAGE, modeLabel, useInstall } from "../../lib/install";
+import { DEFAULT_PALETTE, TINT_ROLES } from "../../lib/palette";
+import type { HealthData } from "../../lib/queries";
+import { useUI } from "../../lib/store";
+import { useViewMode, VIEW_MODES } from "../../lib/view-mode";
+import { FullscreenRow } from "../fullscreen";
+import { InfoFacts, InfoHead, InfoRow, InfoSection } from "../panel";
+import { Heading, PanelSlot } from "../slots";
+
+/* 설정(설계 5.1절). 왼쪽에서 묶음을 고르고 가운데에서 바꾼다. 값과 바꾸는 동작은 데스크톱 설정 창과 같은 것이다. */
+export type SettingsPart = "look" | "app" | "wallpaper" | "command" | "storage";
+const PARTS: { id: SettingsPart; label: string; note: string; icon: LucideIcon }[] = [
+  { id: "look", label: "모양", note: "테마 · 주색과 강조색 · 글자 크기", icon: Palette },
+  { id: "app", label: "앱 설치 및 표시", note: "홈 화면에 추가 · 전체화면 · 보기 방식", icon: MonitorSmartphone },
+  { id: "storage", label: "연결과 저장소", note: "Relay 정보 · 파일과 채팅을 쓸 PC", icon: Server },
+  { id: "wallpaper", label: "바탕화면과 창", note: "데스크톱 화면의 배경과 창 배치", icon: Image },
+  { id: "command", label: "명령", note: "명령 앱의 셸 종류", icon: SquareTerminal },
+];
+/** 설정 창의 자리 이름(다른 앱이 여는 곳) → 모바일의 묶음. */
+const ANCHORS: Record<string, SettingsPart> = { "appearance-settings": "look", "app-settings": "app", "storage-info": "storage", "settings-pc": "storage", "wallpaper-settings": "wallpaper", "window-settings": "wallpaper", "settings-shell": "command" };
+export const useSettingsPart = create<{ part: SettingsPart }>(() => ({ part: "look" }));
+export const isSettingsPart = (value: unknown): value is SettingsPart => PARTS.some((part) => part.id === value);
+export const showSettings = (anchor: string) => { const part = ANCHORS[anchor]; if (part) useSettingsPart.setState({ part }); };
+
+export function MobileSettings({ parts, health, connectionText, connection }: { parts: Partial<Record<SettingsPart, ReactNode>>; health?: HealthData; connection: Connection; connectionText: string }) {
+  const part = useSettingsPart((state) => state.part);
+  const picked = PARTS.find((item) => item.id === part)!;
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => { page.current?.scrollTo({ top: 0 }); }, [part]);
+  const mode = health?.mode === "remote" ? "원격" : health ? "로컬" : undefined;
+  return <div className="m-doc">
+    <Heading title={picked.label} subtitle="설정" />
+    <div className="m-page m-settings" ref={page} data-part={part}>{part === "look" ? <Look /> : part === "app" ? <Display /> : parts[part]}</div>
+    {part === "look" && <div className="m-cta"><button type="button" className="m-primary" onClick={() => useDesktop.getState().open("chat")}>채팅에서 확인</button></div>}
+    <PanelSlot side="left" title="설정">
+      <div className="m-list"><div className="m-list-scroll"><ul className="m-rows" aria-label="설정 묶음">
+        {PARTS.map((item) => <li key={item.id}><button type="button" className="m-row" aria-current={item.id === part ? "page" : undefined} onClick={() => useSettingsPart.setState({ part: item.id })}>
+          <item.icon aria-hidden="true" /><span>{item.label}<small>{item.note}</small></span></button></li>)}
+      </ul></div></div>
+    </PanelSlot>
+    <PanelSlot side="right" title="Relay 정보">
+      <InfoHead icon={<Layers />} title="Relay">{health?.appVersion ? `버전 ${health.appVersion}` : "버전을 확인하는 중입니다"}</InfoHead>
+      <InfoSection title="연결">
+        <InfoFacts items={[
+          ["상태", <span key="state" className="settings-connection"><span className="connection-dot" data-state={connection} />{connectionText}</span>],
+          ["모드", mode], ["응답", health?.remote?.reachable && health.remote.latencyMs !== undefined ? `${health.remote.latencyMs}ms` : undefined],
+          ["보낼 변경", health?.remote?.outbox ? `${health.remote.outbox.pending}건` : undefined],
+        ]} />
+        <ul className="m-rows"><li><InfoRow icon={Server} title="연결과 저장소" note="주소와 PC 고르기" onClick={() => useSettingsPart.setState({ part: "storage" })} /></li></ul>
+      </InfoSection>
+    </PanelSlot>
+  </div>;
+}
+
+/** 모양: 미리보기 → 테마 → 주색 → 강조색 → 투명도와 복원 → 글자 크기. */
+function Look() {
+  const palette = useUI((state) => state.palette), setPalette = useUI((state) => state.setPalette);
+  const solid = useViewMode((state) => state.solid), setSolid = useViewMode((state) => state.setSolid);
+  const plain = palette.primary === DEFAULT_PALETTE.primary && palette.highlight === DEFAULT_PALETTE.highlight;
+  return <>
+    <div className="m-sample" aria-hidden="true">
+      <div><Layers /><span>Relay</span><Check className="m-sample-check" /></div>
+      <strong>모바일 설계</strong>
+      <div><FileText /><span>설계안</span><i><ArrowUpRight /></i></div>
+    </div>
+    <ThemeField />
+    {TINT_ROLES.map(({ role, label }) => <TintRow key={role} role={role} label={label} />)}
+    <div className="m-card m-settings-card">
+      <div className="m-field-row"><label htmlFor="settings-solid">투명도 줄이기</label>
+        <label className="planner-switch"><input type="checkbox" role="switch" id="settings-solid" checked={solid} onChange={(event) => setSolid(event.target.checked)} /><span aria-hidden="true" /></label></div>
+      <FontSizeField />
+      <button type="button" className="m-row" id="palette-reset" disabled={plain} onClick={() => setPalette()}><RotateCcw aria-hidden="true" /><span>색상 기본값 복원</span></button>
+    </div>
+    <p className="settings-note">색상은 모든 앱에 바로 적용됩니다. 이 브라우저에만 저장되며, 복원해도 테마와 글자 크기, 투명도는 그대로 둡니다.</p>
+  </>;
+}
+
+/** 앱 설치 및 표시: 실행 상태와 설치 → 전체화면 → 보기 방식. */
+function Display() {
+  const mode = useViewMode((state) => state.mode), setMode = useViewMode((state) => state.setMode);
+  const run = useInstall((state) => state.mode);
+  return <>
+    <section className="settings-group" id="app-settings">
+      <h3>앱</h3>
+      <InfoFacts items={[["지금", modeLabel(run)]]} />
+      <ul className="m-rows">
+        {/* 설치는 안내 페이지에서 한다. 휴대폰용 매니페스트가 그 페이지에만 있어서 여기서 바로 설치하지 않는다. */}
+        {run === "browser" && <li><InfoRow icon={Download} title="앱 설치" note="홈 화면에서 주소창 없이 엽니다" onClick={() => location.assign(INSTALL_PAGE)} /></li>}
+        <FullscreenRow />
+      </ul>
+      {run !== "browser" && <p className="settings-note">홈 화면의 Relay 아이콘으로 엽니다. 연결이 끊겨도 앱은 열리고, 다시 닿으면 저절로 이어집니다.</p>}
+    </section>
+    <section className="settings-group">
+      <h3 id="view-mode-label">보기 방식</h3>
+      <div className="m-switch" role="radiogroup" aria-labelledby="view-mode-label">
+        {VIEW_MODES.map((item) => <button key={item.value} type="button" role="radio" aria-checked={mode === item.value} onClick={() => setMode(item.value)}>{item.label}</button>)}
+      </div>
+      <p className="settings-note">자동은 휴대폰 크기의 화면에서 모바일 보기를 씁니다. 데스크톱 보기에서는 설정의 창 묶음에서 되돌립니다.</p>
+    </section>
+  </>;
+}
