@@ -1,5 +1,0 @@
-Draw a small pet squirrel in exactly the same pixel-art style, outline weight and chunky pixel size as the attached sprite. The attached person is only a style and pixel-size reference: do not draw the person.
-
-The pet: a red-brown squirrel with a cream belly and a big bushy tail curled up behind its back. Standing calmly on all four legs, cute and friendly, two dark dot eyes.
-
-The whole animal fits a true pixel grid of about 16 pixels wide by 16 pixels tall, every art pixel a big clearly visible square block of the same size as in the attached sprite. Clean 1-pixel dark outline, at most 2-3 flat tones per colour, hard square pixel edges, no anti-aliasing, no gradients, no blur. No text, no logo. Scaled up large and centered with empty space around the whole body.

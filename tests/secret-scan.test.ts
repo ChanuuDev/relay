@@ -46,6 +46,9 @@ test("pre-commit 훅이 비밀·서버 정보를 막고 원문 값은 출력하�
     ["notes/domain.md", `https://relay.${fakeWord.toUpperCase()}.com\n`, "실제 서비스 식별자"],
     ["deploy/.env", "A=1\n", "환경 변수 파일"],
     ["keys/server.pem", "x\n", "키·인증서 파일"],
+    ["output/temp.png", "x\n", "임시 출력·로컬 작업 폴더"],
+    [".local/office-work/raw.png", "x\n", "임시 출력·로컬 작업 폴더"],
+    ["tools/sample.exe", "x\n", "실행 파일·아카이브 바이너리"],
   ];
   for (const [file, content, rule] of cases) {
     const result = commit(file, content);
@@ -55,6 +58,9 @@ test("pre-commit 훅이 비밀·서버 정보를 막고 원문 값은 출력하�
     expect(result.out).not.toContain(ghToken);
     expect(result.out.toLowerCase()).not.toContain(fakeWord);
   }
+  const big = commit("assets/huge.bin", "0".repeat(5 * 1024 * 1024 + 1));
+  expect(big.code).not.toBe(0);
+  expect(big.out).toContain("대용량 파일(5MB 초과)");
   expect(git("rev-parse", "--verify", "-q", "HEAD").code).not.toBe(0);
 });
 

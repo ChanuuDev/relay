@@ -1,8 +1,0 @@
-SIX separate square seamless tileable surface textures for a game, each one a perfectly flat top-down orthographic swatch filling its own square, arranged in a 3 columns x 2 rows grid separated by thin pure black gutters. Every swatch is evenly lit with no vignette, no perspective, no objects, no shadows, no text, and its pattern must tile seamlessly when repeated. Colours must match the night-time office of the reference image (dim, cool, moody).
-
-1. Dark slate-blue stone floor tiles, large square tiles with thin darker grout lines, subtle sheen.
-2. Dark blue-grey low-pile office carpet with a very fine woven texture.
-3. Burnt orange low-pile carpet with a very fine woven texture, slightly dim night lighting.
-4. Deep violet-purple low-pile carpet with a very fine woven texture, slightly dim night lighting.
-5. Deep forest-green low-pile carpet with a very fine woven texture, slightly dim night lighting.
-6. Deep navy-blue painted wall surface with a faint subtle texture.

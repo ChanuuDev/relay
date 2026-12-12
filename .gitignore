@@ -3,7 +3,12 @@ dist/
 test-results/
 playwright-report/
 src/web/generated/
-output/playwright/
+output/
+.local/
+.idea/
+*.iml
+__pycache__/
+*.pyc
 .playwright-cli/
 .playwright-mcp/
 .serena/
@@ -29,3 +34,4 @@ deploy/secrets/
 
 # Electron 설치 산출물
 desktop/release/
+desktop/test-results/

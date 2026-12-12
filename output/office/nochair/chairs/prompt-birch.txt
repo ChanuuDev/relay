@@ -1,5 +1,0 @@
-The attached image is a close-up crop of an isometric pixel-art office (a desk with a swivel office chair). Use it ONLY as the reference for the chair's design, colors, materials and pixel-art style.
-
-Draw ONE single office swivel chair of exactly that design, seen with the same isometric three-quarter top-down camera, but turned so that we look at it from BEHIND: the chair faces away from the viewer toward the upper-right, so its tall backrest is nearest to the viewer (at the lower-left of the chair) and its back side faces us, hiding most of the seat cushion. Both armrests visible at the sides, a five-star base with casters underneath, a gas lift column.
-
-Isolated single object on a fully transparent background: no floor, no shadow, no desk, no person, no other objects, no text. The chair is centered and fills about 75% of the canvas height. Crisp clean pixel art with a 1px dark outline, flat 2-3 tone shading, same palette as the reference.

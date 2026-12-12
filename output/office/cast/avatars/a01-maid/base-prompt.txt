@@ -1,9 +1,0 @@
-Draw a NEW character in exactly the same pixel-art style, scale, proportions, outline weight and chunky pixel size as the attached sprite: a chibi young woman, full body, standing idle with relaxed arms at the sides.
-
-Outfit: a classic maid uniform: a knee-length DARK NAVY dress with short puffed sleeves, a white frilly apron over the front of the dress, a white frilly headband, a small BRIGHT CYAN ribbon bow at the collar, white knee socks and black shoes.
-Hairstyle: long TWIN TAILS tied high on both sides of the head with straight bangs, the two tails hanging down past the shoulders, all of the hair in the same VIVID PURPLE (pure violet) colour as the attached sprite.
-Light peach skin, two dark dot eyes and a tiny mouth.
-
-Colour keys, keep them exact: vivid purple is used ONLY for the hair; bright cyan ONLY for the parts named bright cyan; dark navy ONLY for the parts named dark navy. No other purple, cyan, teal, blue or navy anywhere.
-
-The whole character fits a true pixel grid of about 20 pixels wide by 32 pixels tall, every art pixel a big clearly visible square block. Clean 1-pixel dark outline, at most 2-3 flat tones per colour, hard square pixel edges, no anti-aliasing, no gradients, no blur. No text, no logo. Scaled up large and centered with empty space around the whole body.

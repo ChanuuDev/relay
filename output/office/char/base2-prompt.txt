@@ -1,5 +1,0 @@
-Redraw the attached character as a much LOWER-RESOLUTION pixel-art sprite: the same chibi office worker with the same design and the same flat key colors (short fluffy VIVID PURPLE hair, light peach skin, two dark dot eyes, plain BRIGHT CYAN short-sleeve shirt, DARK NAVY trousers, dark charcoal shoes), full body, standing idle with relaxed arms at the sides.
-
-Resolution is the key change: the whole character must fit a true pixel grid of only about 20 pixels wide by 32 pixels tall, so every art pixel is a big, clearly visible square block, like a tiny 16-bit isometric office-sim sprite. Big head about 40 percent of the height. Clean 1-pixel dark outline, at most 2-3 flat tones per color, hard square pixel edges, no anti-aliasing, no gradients, no blur, no texture noise.
-
-No accessories, no badge, no logo, no bag, no glasses, no hat. Scaled up large and centered with empty space around the whole body.

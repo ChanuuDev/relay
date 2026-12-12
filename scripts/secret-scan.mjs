@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ALLOW = "secret-scan: allow";
 const MAX_BYTES = 2 * 1024 * 1024;
+const MAX_COMMIT_BYTES = 5 * 1024 * 1024;
 
 /** 실제 값 대신 sha256(소문자 낱말)만 저장소에 둔다. */
 const forbiddenHashes = new Set(JSON.parse(readFileSync(path.join(here, "secret-scan.hashes.json"), "utf8")).sha256);
@@ -34,6 +35,8 @@ const fileRules = [
   { name: "환경 변수 파일", test: /(?:^|\/)\.env(?:\.(?!example$)[^/]+)?$/ },
   { name: "비밀 폴더", test: /(?:^|\/)secrets\// },
   { name: "비공개 설계 문서", test: /^설계\/설계\.md$/ },
+  { name: "임시 출력·로컬 작업 폴더", test: /^(?:output|\.local)\// },
+  { name: "실행 파일·아카이브 바이너리", test: /\.(?:exe|dll|msi|dmg|tar|zip|7z)$/i },
 ];
 
 /** 문서용·사설·루프백 대역은 통과시키고 나머지 IPv4만 잡는다. */
@@ -77,7 +80,13 @@ const git = (args) => execFileSync("git", ["-c", "core.quotepath=off", ...args],
 function scanStaged() {
   const problems = [];
   const names = git(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"]).split("\0").filter(Boolean);
-  for (const name of names) for (const rule of scanPath(name)) problems.push({ where: name, rule });
+  for (const name of names) {
+    for (const rule of scanPath(name)) problems.push({ where: name, rule });
+    try {
+      const stagedSize = Number(git(["cat-file", "-s", `:${name}`]).trim());
+      if (stagedSize > MAX_COMMIT_BYTES) problems.push({ where: name, rule: "대용량 파일(5MB 초과)" });
+    } catch { /* ignore */ }
+  }
 
   const diff = git(["diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=ACMR"]);
   let file = ""; let lineNo = 0;
@@ -106,7 +115,12 @@ function scanAll() {
     for (const rule of scanPath(name)) problems.push({ where: name, rule });
     const full = path.join(top, name);
     let buffer;
-    try { if (statSync(full).size > MAX_BYTES) continue; buffer = readFileSync(full); } catch { continue; }
+    try {
+      const size = statSync(full).size;
+      if (size > MAX_COMMIT_BYTES) { problems.push({ where: name, rule: "대용량 파일(5MB 초과)" }); continue; }
+      if (size > MAX_BYTES) continue;
+      buffer = readFileSync(full);
+    } catch { continue; }
     if (buffer.subarray(0, 8192).includes(0)) continue;
     buffer.toString("utf8").split(/\r?\n/).forEach((line, index) => {
       for (const rule of scanLine(line)) problems.push({ where: `${name}:${index + 1}`, rule });

@@ -196,7 +196,7 @@ test("원격 연결·기기 등록 → 이전 미리 보기 → 화면에서 서
   expect(readFileSync(path.join(directory, "remote-files", "uploaded.txt"), "utf8")).toBe("uploaded");
 });
 
-test("메뉴바가 제목 표시줄을 대신하고 창 조작·테마·바탕화면 색을 유지한다", async () => {
+test("메뉴바가 제목 표시줄을 대신하고 창 조작·테마·바탕화면 색을 유지한다", async ({}, testInfo) => {
   const capture = async (name: string) => {
     const nativeCapture = await app!.evaluate(async ({ BrowserWindow, desktopCapturer }) => {
       const window = BrowserWindow.getAllWindows()[0]!;
@@ -204,7 +204,9 @@ test("메뉴바가 제목 표시줄을 대신하고 창 조작·테마·바탕�
       return sources.find(source => source.id === window.getMediaSourceId())?.thumbnail.toPNG().toString("base64");
     });
     expect(nativeCapture).toBeTruthy();
-    writeFileSync(path.join(root, `output/${name}.png`), Buffer.from(nativeCapture!, "base64"));
+    const target = testInfo.outputPath(`${name}.png`);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, Buffer.from(nativeCapture!, "base64"));
   };
   await app!.evaluate(({ BrowserWindow }) => {
     const original = BrowserWindow.prototype.setTitleBarOverlay;
@@ -242,11 +244,11 @@ test("메뉴바가 제목 표시줄을 대신하고 창 조작·테마·바탕�
   await main.locator('.dock-item[aria-label="설정"]').click();
   await main.getByRole("radiogroup", { name: "바탕화면" }).getByRole("radio", { name: "선셋" }).click();
   await expect.poll(async () => (await appearance())?.color).not.toBe(dark?.color);
-  await main.screenshot({ path: path.join(root, "output/titlebar-dark.png") });
+  await main.screenshot({ path: testInfo.outputPath("titlebar-dark.png") });
   await capture("titlebar-window-dark");
   await main.getByRole("button", { name: "라이트 모드로 전환" }).click();
   await expect.poll(async () => (await appearance())?.symbolColor).toBe("#1d1d1f");
-  await main.screenshot({ path: path.join(root, "output/titlebar-light.png") });
+  await main.screenshot({ path: testInfo.outputPath("titlebar-light.png") });
   await capture("titlebar-window");
   await app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(760, 600));
   await expect.poll(() => main.evaluate(() => {
@@ -262,7 +264,7 @@ test("메뉴바가 제목 표시줄을 대신하고 창 조작·테마·바탕�
   await expect.poll(() => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.isVisible())).toBe(true);
 });
 
-test("메모를 별도 앱 창으로 띄우고, 다시 누르면 그 창을 앞으로 가져오며, 그 창의 바깥 링크는 기본 브라우저로 연다", async () => {
+test("메모를 별도 앱 창으로 띄우고, 다시 누르면 그 창을 앞으로 가져오며, 그 창의 바깥 링크는 기본 브라우저로 연다", async ({}, testInfo) => {
   type Overlay = { color?: string; symbolColor?: string; height?: number };
   await app!.evaluate(({ BrowserWindow, shell }) => {
     const scope = globalThis as unknown as { relayOverlays: Record<number, Overlay>; relayExternal: string[]; relayAppIds: Record<number, string | undefined> };
@@ -320,13 +322,17 @@ test("메모를 별도 앱 창으로 띄우고, 다시 누르면 그 창을 앞�
   expect(metrics.drag).toBe("drag"); expect(metrics.button).toBe("no-drag");
   // 화면이 알린 상단바 색이 그 창의 조작 버튼에 쓰인다.
   await expect.poll(() => app!.evaluate((_electron, id) => (globalThis as unknown as { relayOverlays: Record<number, Overlay> }).relayOverlays[id]?.symbolColor, child.id)).toBeTruthy();
-  await popout.screenshot({ path: path.join(root, "output/notes-popout-window.png") });
+  await popout.screenshot({ path: testInfo.outputPath("notes-popout-window.png") });
   const nativeCapture = await app!.evaluate(async ({ BrowserWindow, desktopCapturer }, id) => {
     const window = BrowserWindow.fromId(id)!;
     const sources = await desktopCapturer.getSources({ types: ["window"], thumbnailSize: window.getBounds() });
     return sources.find((source) => source.id === window.getMediaSourceId())?.thumbnail.toPNG().toString("base64");
   }, child.id);
-  if (nativeCapture) writeFileSync(path.join(root, "output/notes-popout-window-native.png"), Buffer.from(nativeCapture, "base64"));
+  if (nativeCapture) {
+    const target = testInfo.outputPath("notes-popout-window-native.png");
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, Buffer.from(nativeCapture, "base64"));
+  }
 
   // 다시 누르면 새 창을 만들지 않고 떠 있는 창을 앞으로 가져온다(최소화해 두었으면 되살린다).
   await app!.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id)?.minimize(), child.id);
