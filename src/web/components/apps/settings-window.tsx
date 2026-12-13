@@ -150,7 +150,7 @@ function BrowserAccount({ health, healthError, connection }: { health?: HealthDa
     </div>
     <div className="settings-row"><span>로그인</span><Button id="browser-logout" size="sm" variant="outline" disabled={leaving}
       onClick={() => { setLeaving(true); void signOut("로그아웃했습니다. 이 브라우저에 저장한 토큰을 지웠습니다.", true); }}><LogOut />로그아웃</Button></div>
-    <p className="settings-note">이 화면은 원격 Relay에 바로 연결합니다. 토큰과 주소는 이 브라우저에만 암호화해 두고(AES-GCM, 키는 꺼낼 수 없는 형태로 IndexedDB에 보관), 로그아웃하면 둘 다 지웁니다. 고른 PC에서 Relay가 원격 모드로 켜져 있으면 그 PC의 파일이 파일 탐색기의 이 PC 자리에 보이고, 채팅에서 그 PC의 봇과 이야기할 수 있습니다. 원격 서버 파일은 원격 서버 드라이브에 보입니다. 봇을 만들고 설정하는 일과 기본 앱으로 열기·시스템 클립보드 같은 Windows 연동은 그 PC 앞에서만 됩니다.</p>
+    <p className="settings-note">이 화면은 원격 Relay에 바로 연결합니다. 토큰과 주소는 이 브라우저에만 암호화해 두고(AES-GCM, 키는 꺼낼 수 없는 형태로 IndexedDB에 보관), 로그아웃하면 둘 다 지웁니다. 고른 PC에서 Relay가 원격 모드로 켜져 있으면 그 PC의 파일이 파일 탐색기의 이 PC 자리에 보이고, 채팅에서 그 PC의 봇을 만들고 설정하며 이야기할 수 있습니다. 원격 서버 파일은 원격 서버 드라이브에 보입니다. 기본 앱으로 열기·시스템 클립보드 같은 Windows 연동은 그 PC 앞에서만 됩니다.</p>
   </section>;
 }
 

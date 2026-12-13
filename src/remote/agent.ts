@@ -9,7 +9,7 @@ import { deleteItems, fileResponse, listDirectory, makeFolder, pasteItems, place
  * 이 PC의 파일과 채팅을 원격 서버를 거쳐 브라우저 모드 화면(휴대폰·다른 PC)에서 쓰게 한다(서버 쪽은 server/src/pcs). 원격 모드의 `relay web`이
  * 켜져 있는 동안 몇 개의 일꾼이 `GET /api/v1/agent/next`로 맡길 요청을 기다리고, 받은 요청을 로컬 API와 같은 함수로 처리해
  * 응답을 `POST /api/v1/agent/reply/:id`의 본문으로 흘려보낸다. PC가 먼저 바깥으로 연결하므로 공유기·방화벽에 구멍을 낼 필요가 없다.
- * 기본 앱으로 열기·시스템 클립보드는 이 PC 앞의 사람에게만 뜻이 있고, 봇 설정(권한·MCP·폴더)은 이 PC에서만 바꾸므로 받지 않는다.
+ * 기본 앱으로 열기·시스템 클립보드와 외부 봇 앱 열기는 이 PC 앞의 사람에게만 뜻이 있으므로 받지 않는다.
  * config.json의 remote.shareFiles를 false로 두면 파일도 채팅도 나누지 않고, remote.shareChat으로 채팅만 따로 켜고 끈다.
  */
 
@@ -57,14 +57,7 @@ function fileJob(job: AgentJob, url: URL, remove: Remover): Response {
   throw new RelayError("NOT_FOUND", "PC에서 받지 않는 요청입니다.", 3, 404);
 }
 
-/** 봇 설정의 MCP 글에는 열쇠가 들어 있을 수 있다. 이 PC 밖으로 내보내지 않는다(브라우저 화면은 봇 설정을 열지 않는다). */
-function withoutSecrets(body: unknown): unknown {
-  const { items } = (body ?? {}) as { items?: unknown };
-  return Array.isArray(items) && items.some((item) => item && typeof item === "object" && "mcp" in item)
-    ? { ...body as object, items: items.map((item: Record<string, unknown>) => ("mcp" in item ? { ...item, mcp: "" } : item)) } : body;
-}
-
-/** 채팅 요청. 로컬 서버와 같은 채팅 API로 처리한다. 넘겨받는 경로는 서버와 이 PC가 각자 확인한다. */
+/** 채팅과 내장 봇 요청. 로컬 서버와 같은 API로 처리한다. 넘겨받는 경로는 서버와 이 PC가 각자 확인한다. */
 async function chatJob(job: AgentJob, url: URL, chat: ChatApiService, nativeBots?: NativeBotApiContext): Promise<Response> {
   const query: Record<string, string> = {};
   for (const [key, value] of url.searchParams) {
@@ -75,7 +68,7 @@ async function chatJob(job: AgentJob, url: URL, chat: ChatApiService, nativeBots
   if (url.pathname.startsWith(NATIVE_BOTS_PATH)) {
     const result = nativeBots && await serveNativeBots(nativeBots, job.method, url.pathname, query, body);
     if (!result) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
-    return Response.json(withoutSecrets(result.body), { status: result.status, headers: HEADERS });
+    return Response.json(result.body, { status: result.status, headers: HEADERS });
   }
   const result = await serveChat(chat, job.method, url.pathname, query, body, job.headers["if-none-match"] ?? null);
   if (!result) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);

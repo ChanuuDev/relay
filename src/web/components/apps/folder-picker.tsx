@@ -11,8 +11,9 @@ const onThisPc = (target: string) => !/^remote:/i.test(target);
 const ABSOLUTE = /^(?:[a-z]:[\\/]|\\\\|\/)/i;
 const byName = new Intl.Collator("ko-KR", { numeric: true, sensitivity: "base" });
 const samePath = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-/** 마지막으로 본 폴더. 창을 다시 열어도 그 자리에서 시작한다. */
+/** 마지막으로 본 폴더와 PC. 창을 다시 열어도 같은 PC면 그 자리에서 시작한다. */
 let lastFolder: string | null = null;
+let lastPc: string | null = null;
 
 type Spot = { path: string; label: string; Icon: LucideIcon; tone: "place" | "folder" | "drive" };
 
@@ -41,11 +42,18 @@ function FolderPicker({ title, taken, onPick }: { title: string; taken: string[]
   const crumbsRef = useRef<HTMLElement>(null);
   // 파일 탐색기 창과 같은 캐시를 쓴다.
   const places = useQuery({ queryKey: ["files", "places"], retry: false, staleTime: 30_000, queryFn: ({ signal }) => getJson<Places>("/api/v1/files/places", signal) });
-  const folder = location ?? places.data?.home ?? null;
+  const pcId = places.data?.pc?.id ?? null;
+  const pcHome = places.data?.home && onThisPc(places.data.home) ? places.data.home : null;
+  const samePc = pcId === null || lastPc === null || pcId === lastPc;
+  const folder = (samePc ? location : null) ?? pcHome;
   const listing = useQuery({ queryKey: ["files", "list", folder], enabled: folder !== null, retry: false, staleTime: 2_000, queryFn: ({ signal }) => getJson<Listing>(listUrl(folder!), signal) });
 
   const go = (target: string) => { setLocation(target); setPicked(null); setFilter(""); };
-  useEffect(() => { if (listing.data) lastFolder = listing.data.path; }, [listing.data]);
+  useEffect(() => {
+    if (pcId !== null && lastPc !== null && pcId !== lastPc) { lastFolder = null; setLocation(null); setPicked(null); }
+    if (pcId !== null) lastPc = pcId;
+  }, [pcId]);
+  useEffect(() => { if (listing.data && onThisPc(listing.data.path)) lastFolder = listing.data.path; }, [listing.data]);
   // 폴더를 옮기면 목록의 처음부터 보이고, 경로는 끝(지금 폴더)이 보인다.
   useLayoutEffect(() => {
     listRef.current?.scrollTo({ top: 0 });
@@ -67,8 +75,9 @@ function FolderPicker({ title, taken, onPick }: { title: string; taken: string[]
   const selected = folders.find((entry) => entry.path === picked) ?? null;
   const target = selected ?? (listing.data ? { name: listing.data.name, path: listing.data.path } : null);
   const isTaken = (path: string) => taken.some((item) => samePath(item, path));
-  const blocked = !target || isTaken(target.path);
-  const error = listing.isError ? listing.error.message : places.isError && folder === null ? places.error.message : null;
+  const blocked = !target || !onThisPc(target.path) || isTaken(target.path);
+  const noPcFiles = Boolean(places.data && !pcHome && !spots.length);
+  const error = listing.isError ? listing.error.message : places.isError && folder === null ? places.error.message : noPcFiles ? "이 PC의 파일 공유가 꺼져 있어 폴더를 고를 수 없습니다." : null;
 
   function select(path: string | undefined) {
     if (!path) return;

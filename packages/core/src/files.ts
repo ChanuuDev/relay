@@ -9,7 +9,7 @@ export type PlaceId = "home" | "desktop" | "documents" | "downloads" | "pictures
 export interface Place { id: PlaceId; label: string; path: string }
 export type DriveType = "fixed" | "removable" | "network" | "optical" | "ram" | "unknown";
 export interface Drive { path: string; label: string; type: DriveType; total: number | null; free: number | null }
-export interface Places { schemaVersion: 1; platform: string; separator: string; home: string; places: Place[]; drives: Drive[] }
+export interface Places { schemaVersion: 1; platform: string; separator: string; home: string; places: Place[]; drives: Drive[]; pc?: { id: string; name: string } }
 export type OpenAction = "open" | "reveal";
 export interface Failure { path: string; message: string }
 /** 속성 창에 보이는 한 항목의 정보. contents는 폴더일 때 안에 든 항목 수와 크기다(너무 크면 partial). */

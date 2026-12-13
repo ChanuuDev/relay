@@ -70,13 +70,48 @@ test("채팅 요청을 이 PC의 채팅 API로 처리한다: 목록(304)·보내
   expect((await executeJob(job("POST", "/api/v1/chats/cht_1/messages", {}, { body: "{" }), services)).status).toBe(400);
 });
 
-test("봇 설정을 바꾸는 요청은 받지 않고, 나누지 않는 것은 거절한다", async () => {
+test("봇 설정 요청은 로컬 봇 API로 처리하고 MCP 설정도 보존하며, 외부 앱 열기·잘못된 메서드는 거절한다", async () => {
   const calls: unknown[] = [];
-  const services = { chat: fakeChat(calls), nativeBots: { store: {}, adapter: { catalog: { usage: async (engine: string) => ({ engine, windows: [] }) } } } as unknown as NativeBotApiContext };
+  let savedMcp = JSON.stringify({ mcpServers: { docs: { command: "npx" } } });
+  const botRecord = { id: "bot_0123456789ab", name: "조수", description: "", engine: "claude" as const, model: null, effort: null, level: "work" as const, projectPaths: [], allowedTools: [], mcp: savedMcp, ask: false, enabled: true, createdAt: 1, updatedAt: 1 };
+  let changed = 0;
+  const botsDir = path.join(dir, "bots");
+  const nativeBots = {
+    botsDirectory: botsDir,
+    changed: () => { changed += 1; },
+    store: {
+      liveCounts: () => new Map(),
+      latestWithRate: () => null,
+      bots: () => [botRecord],
+      bot: (id: string) => (id === botRecord.id ? botRecord : null),
+      update: (id: string, patch: Record<string, unknown>) => {
+        if (id !== botRecord.id) return null;
+        Object.assign(botRecord, patch);
+        if (typeof patch.mcp === "string") savedMcp = patch.mcp;
+        return botRecord;
+      },
+    },
+    runner: { stopBot: () => {} },
+    adapter: { catalog: { statuses: async () => [], usage: async (engine: string) => ({ engine, windows: [] }) } },
+  } as unknown as NativeBotApiContext;
+  const services = { chat: fakeChat(calls), nativeBots };
+
   const usage = await executeJob(job("GET", `${NATIVE_BOTS_PATH}/usage`, { engine: "claude" }), services);
   expect([usage.status, await usage.json()]).toEqual([200, { schemaVersion: 1, usage: { engine: "claude", windows: [] } }]);
-  for (const [method, route] of [["POST", NATIVE_BOTS_PATH], ["POST", `${NATIVE_BOTS_PATH}/bot_0123456789ab`], ["GET", `${NATIVE_BOTS_PATH}/bot_0123456789ab`], ["POST", `${NATIVE_BOTS_PATH}/bot_0123456789ab/delete`],
-    ["GET", `${NATIVE_BOTS_PATH}/bot_0123456789ab/soul`], ["POST", "/api/v1/chats/cht_1/open"], ["GET", "/api/v1/notes"]] as const) {
+  const listed = await executeJob(job("GET", NATIVE_BOTS_PATH), services);
+  expect(listed.status).toBe(200);
+  expect(((await listed.json()) as { items: Array<{ mcp: string }> }).items[0]?.mcp).toBe(savedMcp);
+  const updated = await executeJob(job("POST", `${NATIVE_BOTS_PATH}/${botRecord.id}`, {}, { body: JSON.stringify({ name: "원격 조수" }) }), services);
+  expect(updated.status).toBe(200);
+  expect(((await updated.json()) as { bot: { name: string; mcp: string } }).bot).toMatchObject({ name: "원격 조수", mcp: savedMcp });
+  expect(changed).toBe(1);
+  const soulWrite = await executeJob(job("POST", `${NATIVE_BOTS_PATH}/${botRecord.id}/soul`, {}, { body: JSON.stringify({ text: "- 짧게 답합니다." }) }), services);
+  expect([soulWrite.status, await soulWrite.json()]).toEqual([200, { schemaVersion: 1, text: "- 짧게 답합니다." }]);
+  const soulRead = await executeJob(job("GET", `${NATIVE_BOTS_PATH}/${botRecord.id}/soul`), services);
+  expect([soulRead.status, await soulRead.json()]).toEqual([200, { schemaVersion: 1, text: "- 짧게 답합니다." }]);
+
+  for (const [method, route] of [["POST", `${NATIVE_BOTS_PATH}/usage`], ["POST", `${NATIVE_BOTS_PATH}/engines`], ["GET", `${NATIVE_BOTS_PATH}/${botRecord.id}/delete`],
+    ["GET", `${NATIVE_BOTS_PATH}/${botRecord.id}/mcp`], ["GET", `${NATIVE_BOTS_PATH}/${botRecord.id}/memory/delete`], ["POST", "/api/v1/chats/cht_1/open"], ["GET", "/api/v1/notes"]] as const) {
     expect([route, (await executeJob(job(method, route, {}, { body: "{}" }), services)).status]).toEqual([route, 404]);
   }
   expect(calls).toEqual([]);

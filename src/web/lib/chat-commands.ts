@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { ChatCommand, ChatCommandsResponse, ChatFileHit, ChatFilesResponse, NativeBotResponse } from "@relay/core";
+import { browserMode } from "./browser-mode";
 import { useChat } from "./chat";
 import { absoluteQuery, listingHits, placeHits } from "./chat-complete";
 import { getJson, listUrl, type Listing, type Places } from "./files";
@@ -46,7 +47,12 @@ export const useChatCommands = create<CommandsState>((set, get) => {
       }
     },
     async enable(botId, name) {
-      const response = await fetch(`${botUrl(botId)}/mcp`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) });
+      const pc = browserMode ? useChat.getState().pc?.id : undefined;
+      const response = await fetch(`${botUrl(botId)}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(pc ? { "X-Relay-Pc-Only": pc } : {}) },
+        body: JSON.stringify({ name }),
+      });
       const data = await response.json().catch(() => null) as (NativeBotResponse & { error?: { message?: string } }) | null;
       if (!response.ok || !data?.bot) throw new Error(data?.error?.message ?? "MCP 서버를 켜지 못했습니다.");
       const { bot } = data, before = useNativeBots.getState().items.find((item) => item.id === bot.id);

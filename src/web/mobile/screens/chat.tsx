@@ -22,7 +22,8 @@ import { eventWhen } from "./calendar";
 
 const useBots = () => {
   const { listed, owned, engines } = useListedBots();
-  const canMake = useNativeBots((state) => canConfigureBots && state.available === true);
+  const offline = useChat((state) => state.offline);
+  const canMake = useNativeBots((state) => canConfigureBots && state.available === true && !offline);
   return { listed, canMake, broken: useBotTrouble(owned, engines) };
 };
 const makeBot = () => useBotDialog.getState().open({ mode: "create" });
@@ -94,7 +95,7 @@ export function ChatList() {
 function BotsEmpty({ loading, canMake, pc }: { loading: boolean; canMake: boolean; pc?: string }) {
   if (loading) return <p className="m-info-empty">봇을 찾는 중입니다.</p>;
   if (canMake) return <div className="m-info-empty"><p>Relay 봇을 만들면 다른 앱 없이 바로 채팅할 수 있습니다. Orca의 봇과 Webhook 봇도 여기에 나옵니다.</p><Button type="button" size="sm" onClick={makeBot}><Plus aria-hidden="true" />봇 만들기</Button></div>;
-  if (browserMode) return <p className="m-info-empty">{pc ? `「${pc}」의` : "PC의"} Relay에서 봇을 만들면 여기에 나옵니다.</p>;
+  if (browserMode) return <p className="m-info-empty">{pc ? `「${pc}」` : "PC"}와 연결되면 여기서 봇을 만들고 설정할 수 있습니다.</p>;
   return <div className="m-info-empty"><p>Orca에서 봇을 만들거나, 블루프린트의 봇 목록에서 Webhook 봇을 등록하면 여기에 나옵니다.</p><Button type="button" variant="outline" size="sm" onClick={() => openApp("blueprint")}>블루프린트 열기</Button></div>;
 }
 

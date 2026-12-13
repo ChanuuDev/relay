@@ -6,11 +6,11 @@ import type {
 import { browserMode } from "./browser-mode";
 
 /* Relay 내장 봇(Relay가 에이전트 CLI를 직접 띄우는 봇)의 설정 화면 상태. `/api/v1/bots/native*`를 읽고 쓴다.
-   봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 Relay가 답한다. 브라우저 모드에서는 봇이 있는 PC가 원격 서버를 거쳐 답하며, 읽기만 된다.
+   봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 Relay가 답한다. 브라우저 모드에서는 봇이 있는 PC가 원격 서버를 거쳐 읽고 쓴다.
    이 경로가 없는 서버(옛 서버)에서는 available이 false다. */
 
-/** 봇을 만들고 설정할 수 있는 화면인지. 권한·폴더·MCP는 봇이 있는 PC 앞에서만 바꾼다. */
-export const canConfigureBots = !browserMode;
+/** 봇을 만들고 설정할 수 있는 화면인지. 브라우저 모드에서도 연결된 PC로 중계해 설정할 수 있다. */
+export const canConfigureBots = true;
 
 export type { AgentUsage, BotScheduleInput, BotScheduleView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotView };
 
@@ -23,15 +23,25 @@ class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-async function request<T>(url: string, body?: unknown): Promise<T> {
+/** 브라우저 모드에서 마지막으로 봇 목록을 받은 PC. 쓰기 요청이 엉뚱한 PC로 가지 않게 고정한다. */
+let activePc: string | null = null;
+
+function pcIdOf(response: Response): string | null {
+  const [id] = (response.headers.get("X-Relay-Pc") ?? "").split(" ");
+  try { return id ? decodeURIComponent(id) : null; } catch { return null; }
+}
+
+async function request<T>(url: string, body?: unknown, pinPc = body !== undefined): Promise<T> {
   let response: Response;
   try {
     response = await fetch(url, {
       method: body === undefined ? "GET" : "POST", cache: "no-store", signal: AbortSignal.timeout(30_000),
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(browserMode && pinPc && activePc ? { "X-Relay-Pc-Only": activePc } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   } catch { throw new ApiError("Relay 서버에 연결할 수 없습니다.", 0); }
+  const pc = pcIdOf(response);
+  if (pc && !pinPc) activePc = pc;
   let data: unknown = null;
   try { data = await response.json(); } catch { /* 본문 없는 오류 */ }
   if (!response.ok) throw new ApiError((data as { error?: { message?: string } } | null)?.error?.message ?? `요청을 처리하지 못했습니다 (HTTP ${response.status}).`, response.status);
@@ -94,7 +104,7 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
       }
     },
 
-    forget() { set({ available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, usage: {} }); },
+    forget() { activePc = null; set({ available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, usage: {} }); },
 
     async loadModels(engine) {
       let listed: NativeBotModels | undefined;
@@ -131,18 +141,18 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
 
     async allow(id, rule) {
       // 다른 창에서 고친 것을 덮어쓰지 않게 지금 값을 읽고 더한다.
-      const { bot } = await request<NativeBotResponse>(one(id));
+      const { bot } = await request<NativeBotResponse>(one(id), undefined, true);
       if (bot.allowedTools.includes(rule)) { put(bot); return bot; }
       return get().update(id, { allowedTools: [...bot.allowedTools, rule] });
     },
 
-    async readSoul(id) { return (await request<NativeBotTextResponse>(`${one(id)}/soul`)).text; },
+    async readSoul(id) { return (await request<NativeBotTextResponse>(`${one(id)}/soul`, undefined, true)).text; },
     async writeSoul(id, text) { return (await request<NativeBotTextResponse>(`${one(id)}/soul`, { text })).text; },
-    async memory(id) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory`)).files; },
-    async readMemory(id, name) { return (await request<NativeBotTextResponse>(`${one(id)}/memory?name=${encodeURIComponent(name)}`)).text; },
+    async memory(id) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory`, undefined, true)).files; },
+    async readMemory(id, name) { return (await request<NativeBotTextResponse>(`${one(id)}/memory?name=${encodeURIComponent(name)}`, undefined, true)).text; },
     async writeMemory(id, name, text) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory`, { name, text })).files; },
     async removeMemory(id, name) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory/delete`, { name })).files; },
-    async schedules(id) { return (await request<BotScheduleListResponse>(`${one(id)}/schedules`)).items; },
+    async schedules(id) { return (await request<BotScheduleListResponse>(`${one(id)}/schedules`, undefined, true)).items; },
     async createSchedule(id, input) { return (await request<BotScheduleResponse>(`${one(id)}/schedules`, input)).schedule; },
     async updateSchedule(id, scheduleId, patch) { return (await request<BotScheduleResponse>(`${one(id)}/schedules/${scheduleId}`, patch)).schedule; },
     async runSchedule(id, scheduleId) { return (await request<BotScheduleResponse>(`${one(id)}/schedules/${scheduleId}/run`, {})).schedule; },

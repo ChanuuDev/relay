@@ -40,9 +40,15 @@ export class PcsController {
   @Post(":deviceId/files/paste") paste(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.relay(auth, id, "POST", "/api/v1/files/paste", request, response); }
   @Post(":deviceId/files/delete") remove(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.relay(auth, id, "POST", "/api/v1/files/delete", request, response); }
 
-  @Get([":deviceId/chats", ":deviceId/chats/:a", ":deviceId/chats/:a/:b", ":deviceId/bots/native", ":deviceId/bots/native/:a", ":deviceId/bots/native/:a/:b"])
+  @Get([
+    ":deviceId/chats", ":deviceId/chats/:a", ":deviceId/chats/:a/:b",
+    ":deviceId/bots/native", ":deviceId/bots/native/:a", ":deviceId/bots/native/:a/:b", ":deviceId/bots/native/:a/:b/:c",
+  ])
   readChat(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.chat(auth, id, "GET", request, response); }
-  @Post([":deviceId/chats", ":deviceId/chats/:a", ":deviceId/chats/:a/:b"])
+  @Post([
+    ":deviceId/chats", ":deviceId/chats/:a", ":deviceId/chats/:a/:b",
+    ":deviceId/bots/native", ":deviceId/bots/native/:a", ":deviceId/bots/native/:a/:b", ":deviceId/bots/native/:a/:b/:c", ":deviceId/bots/native/:a/:b/:c/:d",
+  ])
   writeChat(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.chat(auth, id, "POST", request, response); }
 
   /** 채팅 요청을 그 PC에 건넨다. 정한 경로만 넘기고, 채팅을 나누지 않는 PC(옛 Relay)면 기다리지 않고 바로 알린다. */

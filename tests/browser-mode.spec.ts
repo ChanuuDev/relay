@@ -300,14 +300,33 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
 
   let pc = await startPc();
   try {
-    // 봇은 PC에서 만든다. 만들면 몇 초 안에 휴대폰에도 보인다.
+    // 봇은 PC에서 만들거나 휴대폰·웹에서 바로 만들고 설정할 수 있다.
     const made = await fetch(`${local}/api/v1/bots/native`, { method: "POST", headers: { Origin: local, "Content-Type": "application/json" }, body: JSON.stringify({ name: BOT, ask: true }) });
     expect(made.status).toBeLessThan(300);
     const group = left(phone).getByRole("button", { name: `${BOT}와 새 채팅` });
     await expect(group).toBeVisible({ timeout: 45_000 });
     await expect(left(phone).locator(".m-pc")).toContainText("chat-pc");
-    // 봇을 만들고 설정하는 일은 그 PC에서만 한다.
-    await expect(phone.locator(`button[aria-label="${BOT} 설정"], button[aria-label="봇 만들기"]`)).toHaveCount(0);
+    // 휴대폰에서도 봇 만들기와 봇 설정(권한·성격·기억·예약)을 바로 열고 저장할 수 있다.
+    await expect(left(phone).locator(`button[aria-label="${BOT} 설정"]`)).toBeVisible();
+    await expect(left(phone).locator('button[aria-label="봇 만들기"]')).toBeVisible();
+    await left(phone).locator(`button[aria-label="${BOT} 설정"]`).tap();
+    const phoneDialog = phone.locator(".planner-dialog.botset");
+    await expect(phoneDialog).toBeVisible();
+    await phoneDialog.getByRole("tab", { name: "성격" }).tap();
+    await expect(phoneDialog.getByLabel("SOUL.md")).toBeEnabled();
+    await phoneDialog.getByLabel("SOUL.md").fill("- 휴대폰에서 저장한 성격");
+    await phoneDialog.getByRole("button", { name: "저장" }).tap();
+    await expect(phoneDialog.locator(".botset-saved")).toContainText("저장했습니다");
+    await phoneDialog.getByRole("tab", { name: "예약" }).tap();
+    await phoneDialog.getByRole("button", { name: "새 예약" }).tap();
+    await phoneDialog.getByLabel("시킬 말").fill("모바일 예약");
+    await phoneDialog.getByRole("button", { name: "예약 만들기" }).tap();
+    await expect(phoneDialog.getByRole("article", { name: "모바일 예약" })).toBeVisible();
+    await phoneDialog.getByRole("button", { name: "지우기" }).tap();
+    await phone.getByRole("alertdialog").getByRole("button", { name: "지우기" }).tap();
+    await expect(phoneDialog.getByRole("article", { name: "모바일 예약" })).toHaveCount(0);
+    await phoneDialog.getByRole("button", { name: "닫기" }).tap();
+    await expect(phoneDialog).toHaveCount(0);
     await phone.screenshot({ path: testInfo.outputPath("phone-list.png") });
 
     await group.tap();
@@ -378,13 +397,26 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     await wide.getByLabel("보낼 말").press("Enter");
     await expect(wide.locator('.chat-msg[data-role="assistant"]').nth(2).locator(":scope > .chat-reply .chat-prose")).toContainText("웹에서 이어서", { timeout: 30_000 });
     await page.screenshot({ path: testInfo.outputPath("web-chat.png") });
-    // 봇 설정을 바꾸는 요청과 PC 화면을 여는 요청은 브라우저에서 보내지 않는다.
+    // 웹에서도 봇 만들기·설정과 입력창 모드 전환을 쓸 수 있고, PC 화면의 외부 앱 열기만 막는다.
+    await expect(wide.locator(`button[aria-label="${BOT} 설정"]`)).toBeVisible();
+    await expect(wide.locator('button[aria-label="봇 만들기"]')).toBeVisible();
+    await wide.locator('button[aria-label="봇 만들기"]').click();
+    const webDialog = page.locator(".planner-dialog.botset");
+    await webDialog.locator("#botset-name").fill("웹에서 만든 봇");
+    await webDialog.getByRole("button", { name: "봇 만들기" }).click();
+    await expect(webDialog).toHaveCount(0);
+    await expect.poll(async () => ((await (await fetch(`${local}/api/v1/bots/native`)).json()) as { items: Array<{ name: string }> }).items.some((item) => item.name === "웹에서 만든 봇")).toBe(true);
+    await wide.locator('button[aria-label="웹에서 만든 봇 설정"]').click();
+    await webDialog.getByRole("button", { name: "봇 지우기" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "지우기" }).click();
+    await expect(webDialog).toHaveCount(0);
+    await expect.poll(async () => ((await (await fetch(`${local}/api/v1/bots/native`)).json()) as { items: Array<{ name: string }> }).items.some((item) => item.name === "웹에서 만든 봇")).toBe(false);
     const refused = await page.evaluate(async () => {
       const post = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((response) => response.status);
       const { items } = await (await fetch("/api/v1/chats")).json() as { items: Array<{ id: string }> };
-      return [await post("/api/v1/bots/native", { name: "몰래" }), await post(`/api/v1/chats/${items[0]!.id}/open`, {})];
+      return [await post(`/api/v1/chats/${items[0]!.id}/open`, {})];
     });
-    expect(refused).toEqual([403, 403]);
+    expect(refused).toEqual([403]);
 
     // 휴대폰에도 이어 온 말이 보인다. PC가 꺼지면 기다리고, 다시 켜지면 저절로 이어진다.
     await expect(chat.locator(".chat-msg")).toHaveCount(6, { timeout: 30_000 });

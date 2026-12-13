@@ -14,7 +14,14 @@ function remote(items: PcInfo[], credentials: Partial<Credentials> = {}) {
     sent.push(address.slice(url.length));
     return Response.json({ schemaVersion: 1 });
   };
-  const call = (route: string, only?: string) => forward({ url, token: "test", ...credentials } as Credentials, new URL(route, "https://screen.example"), "GET", new Headers(only ? { "X-Relay-Pc-Only": only } : {}), null, { send, build: "dev" });
+  const call = (route: string, only?: string, method = "GET", body: string | null = null) => forward(
+    { url, token: "test", ...credentials } as Credentials,
+    new URL(route, "https://screen.example"),
+    method,
+    new Headers({ ...(only ? { "X-Relay-Pc-Only": only } : {}), ...(body !== null ? { "Content-Type": "application/json" } : {}) }),
+    body,
+    { send, build: "dev" },
+  );
   return { sent, call };
 }
 
@@ -27,6 +34,18 @@ describe("브라우저 모드의 채팅 PC", () => {
     // 그 표시가 없는 요청(봇 목록 등)은 채팅하던 PC로 간다.
     await call("/api/v1/chats/bots");
     expect(sent.at(-1)).toBe("/api/v1/pcs/desk/chats/bots");
+  });
+
+  test("내장 봇 설정 요청은 고른 PC로 중계하고, 외부 봇 앱 열기는 여전히 막는다", async () => {
+    const { sent, call } = remote([pc("desk")], { chatPc: "desk" });
+    const create = await call("/api/v1/bots/native", "desk", "POST", JSON.stringify({ name: "조수" }));
+    expect(create.status).toBe(200);
+    expect(sent.at(-1)).toBe("/api/v1/pcs/desk/bots/native");
+    const run = await call("/api/v1/bots/native/bot_0123456789ab/schedules/sch_0123456789ab/run", "desk", "POST", "{}");
+    expect(run.status).toBe(200);
+    expect(sent.at(-1)).toBe("/api/v1/pcs/desk/bots/native/bot_0123456789ab/schedules/sch_0123456789ab/run");
+    const open = await call("/api/v1/chats/thr_1/open", "desk", "POST", "{}");
+    expect(open.status).toBe(403);
   });
 
   test("그 PC가 목록에 없으면 다른 PC로 보내지 않고 알린다", async () => {

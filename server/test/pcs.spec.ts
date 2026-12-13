@@ -88,13 +88,33 @@ describe("PC 파일 중계", () => {
     expect(asked).toMatchObject({ method: "GET", path: "/api/v1/bots/native/usage", query: "engine=claude" });
     await reply(asked.id, 200, { "content-type": "application/json" }, "{}").expect(204);
     expect((await asking).status).toBe(200);
+
+    // 봇 만들기·성격·기억·예약(4단계 경로까지)도 PC로 그대로 건넨다.
+    const bot = "bot_0123456789ab";
+    const sch = "sch_0123456789ab";
+    for (const [method, sub, body] of [
+      ["post", "bots/native", { name: "원격 봇" }],
+      ["post", `bots/native/${bot}`, { level: "work" }],
+      ["get", `bots/native/${bot}/schedules/${sch}`, undefined],
+      ["post", `bots/native/${bot}/memory/delete`, { name: "memo.md" }],
+      ["post", `bots/native/${bot}/schedules/${sch}/run`, {}],
+    ] as const) {
+      const wait = poll(5, "files,chat");
+      const req = start(method === "get" ? t.get(`/api/v1/pcs/${device}/${sub}`) : t.post(`/api/v1/pcs/${device}/${sub}`, body));
+      const nextJob = (await wait).body.job as { id: string; method: string; path: string; body: string | null };
+      expect(nextJob).toMatchObject({ method: method.toUpperCase(), path: `/api/v1/${sub}` });
+      if (body !== undefined) expect(JSON.parse(nextJob.body ?? "null")).toEqual(body);
+      await reply(nextJob.id, 200, { "content-type": "application/json" }, "{}").expect(204);
+      expect((await req).status).toBe(200);
+    }
   });
 
-  test("봇 설정을 바꾸거나 PC 화면을 여는 요청은 건네지 않고, 채팅을 나누지 않는 PC는 바로 알린다", async () => {
+  test("PC 화면을 여는 요청과 허용하지 않는 메서드는 건네지 않고, 채팅을 나누지 않는 PC는 바로 알린다", async () => {
     const waiting = poll(2, "files,chat");
     await online();
-    for (const [method, path] of [["post", "bots/native"], ["post", "bots/native/bot_0123456789ab"], ["get", "bots/native/bot_0123456789ab"], ["post", "bots/native/usage"], ["post", "chats/cht_1/open"],
-      ["get", "chats/cht_1/..%2f..%2fnotes"], ["get", "chats/a/b/c"], ["get", "notes"], ["get", "chats/uploads/short!"]] as const) {
+    for (const [method, path] of [["post", "bots/native/usage"], ["post", "bots/native/engines"], ["get", "bots/native/bot_0123456789ab/delete"],
+      ["get", "bots/native/bot_0123456789ab/mcp"], ["get", "bots/native/bot_0123456789ab/memory/delete"], ["get", "bots/native/bot_0123456789ab/schedules/sch_0123456789ab/run"],
+      ["post", "chats/cht_1/open"], ["get", "chats/cht_1/..%2f..%2fnotes"], ["get", "chats/a/b/c"], ["get", "notes"], ["get", "chats/uploads/short!"]] as const) {
       const response = await (method === "get" ? t.get(`/api/v1/pcs/${device}/${path}`) : t.post(`/api/v1/pcs/${device}/${path}`, {}));
       expect([path, response.status]).toEqual([path, 404]);
     }

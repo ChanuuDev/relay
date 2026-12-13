@@ -57,14 +57,24 @@ describe("글 속의 `/`와 `@`", () => {
     expect(composeChatMessage({ text: "/src/web 정리", attachments: [] }, { first: true })).toBe(`${CHAT_FIRST_NOTE}\n\n/src/web 정리`);
   });
 
-  test("원격 화면은 목록만 읽고 봇 설정은 바꾸지 못한다", () => {
-    for (const name of ["commands", "files"]) {
-      expect(pcChatRequest("GET", `/api/v1/bots/native/bot_0123456789ab/${name}`)).toBe(true);
-      expect(pcChatRequest("POST", `/api/v1/bots/native/bot_0123456789ab/${name}`)).toBe(false);
+  test("원격 화면은 봇 설정 경로의 허용된 메서드만 통과시키고 잘못된 메서드·외부 앱 열기는 막는다", () => {
+    const bot = "/api/v1/bots/native/bot_0123456789ab";
+    const sch = `${bot}/schedules/sch_0123456789ab`;
+    for (const pathname of ["/api/v1/bots/native/engines", "/api/v1/bots/native/usage", `${bot}/commands`, `${bot}/files`]) {
+      expect(pcChatRequest("GET", pathname)).toBe(true);
+      expect(pcChatRequest("POST", pathname)).toBe(false);
     }
-    expect(pcChatRequest("POST", "/api/v1/bots/native/bot_0123456789ab/mcp")).toBe(false);
-    expect(pcChatRequest("GET", "/api/v1/bots/native/bot_0123456789ab/soul")).toBe(false);
-    expect(pcChatRequest("GET", "/api/v1/bots/native/bot_0123456789ab")).toBe(false);
+    for (const pathname of ["/api/v1/bots/native", bot, `${bot}/soul`, `${bot}/memory`, `${bot}/schedules`, sch]) {
+      expect(pcChatRequest("GET", pathname)).toBe(true);
+      expect(pcChatRequest("POST", pathname)).toBe(true);
+      expect(pcChatRequest("DELETE", pathname)).toBe(false);
+    }
+    for (const pathname of [`${bot}/delete`, `${bot}/mcp`, `${bot}/memory/delete`, `${sch}/delete`, `${sch}/run`]) {
+      expect(pcChatRequest("POST", pathname)).toBe(true);
+      expect(pcChatRequest("GET", pathname)).toBe(false);
+    }
+    expect(pcChatRequest("GET", `${bot}/soul/sch_0123456789ab`)).toBe(false);
+    expect(pcChatRequest("POST", "/api/v1/chats/cht_1/open")).toBe(false);
   });
 });
 

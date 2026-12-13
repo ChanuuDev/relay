@@ -173,7 +173,7 @@ const within = (pathname: string, base: string) => pathname === base || pathname
  *  응답에 어느 PC가 답했는지 붙여, 화면이 PC 이름을 보이고 다른 PC로 바뀐 것을 알아채게 한다. */
 async function chats(credentials: Credentials, target: URL, verb: string, headers: Headers, body: BodyInit | null | undefined, options: ForwardOptions): Promise<Response> {
   const { pathname } = target;
-  if (!pcChatRequest(verb, pathname)) return errorResponse(403, "FORBIDDEN", "봇을 만들고 설정하는 일과 봇 앱을 여는 일은 봇이 있는 PC의 Relay에서만 됩니다.");
+  if (!pcChatRequest(verb, pathname)) return errorResponse(403, "FORBIDDEN", "외부 봇 앱을 여는 일은 봇이 있는 PC의 Relay에서만 됩니다.");
   // 이미 열어 둔 채팅의 요청은 그 채팅이 있는 PC로만 보낸다. 그사이 다른 PC가 골라졌어도 말이 엉뚱한 PC로 가지 않는다.
   const pc = await choosePc(credentials, options, "chat", headers.get("x-relay-pc-only"));
   if (!pc) return errorResponse(503, "PC_OFFLINE", credentials.pc ? "고른 PC를 찾을 수 없습니다. 설정에서 다른 PC를 골라 주세요." : "연결된 PC가 없습니다. 봇이 있는 PC에서 Relay를 원격 모드로 켜 두세요.");
