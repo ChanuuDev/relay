@@ -12,18 +12,66 @@ export const VIEW_KEY = "relay-view";
 export const SOLID_KEY = "relay-solid";
 
 const GLASS_KEY = "relay-mobile-glass";
-export const DEFAULT_GLASS = { transparency: 50, background: 50, darkness: 35 };
-type Glass = typeof DEFAULT_GLASS;
+/** 유리 표면 색상 프리셋. 기본은 자체 색상이 없는 무색 투명 유리("none")이다. */
+export const GLASS_TINTS = [
+  { id: "none", label: "없음", color: null },
+  { id: "blue", label: "블루", color: "#3b82f6" },
+  { id: "cyan", label: "시안", color: "#06b6d4" },
+  { id: "rose", label: "로즈", color: "#f43f5e" },
+  { id: "lilac", label: "라일락", color: "#a855f7" },
+  { id: "mint", label: "민트", color: "#10b981" },
+  { id: "peach", label: "피치", color: "#f59e0b" },
+] as const;
+export type GlassTintPreset = (typeof GLASS_TINTS)[number]["id"];
+export type GlassTint = GlassTintPreset | `#${string}`;
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+export const isGlassTint = (value: unknown): value is GlassTint =>
+  typeof value === "string" && (GLASS_TINTS.some((item) => item.id === value) || HEX_COLOR.test(value));
+
+export function glassTintColor(tint: GlassTint): string | null {
+  if (tint === "none") return null;
+  const preset = GLASS_TINTS.find((item) => item.id === tint);
+  if (preset) return preset.color;
+  return HEX_COLOR.test(tint) ? tint.toLowerCase() : null;
+}
+
+export function glassTintLabel(tint: GlassTint): string {
+  const preset = GLASS_TINTS.find((item) => item.id === tint);
+  return preset ? preset.label : tint.toUpperCase();
+}
+
+export const DEFAULT_GLASS: {
+  transparency: number;
+  blur: number;
+  background: number;
+  darkness: number;
+  tint: GlassTint;
+  tintStrength: number;
+} = {
+  transparency: 50,
+  blur: 50,
+  background: 50,
+  darkness: 35,
+  tint: "none",
+  tintStrength: 35,
+};
+export type Glass = typeof DEFAULT_GLASS;
 
 function readGlass(): Glass {
   try {
     const saved = JSON.parse(localStorage.getItem(GLASS_KEY) ?? "null");
+    if (!saved || typeof saved !== "object") return DEFAULT_GLASS;
     const valid = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 100;
-    if (valid(saved?.transparency) && valid(saved?.darkness)) {
+    const hasAny = valid(saved.transparency) || valid(saved.blur) || valid(saved.background) || valid(saved.darkness) || isGlassTint(saved.tint) || valid(saved.tintStrength);
+    if (hasAny) {
       return {
-        transparency: saved.transparency,
-        background: valid(saved?.background) ? saved.background : DEFAULT_GLASS.background,
-        darkness: saved.darkness,
+        transparency: valid(saved.transparency) ? saved.transparency : DEFAULT_GLASS.transparency,
+        blur: valid(saved.blur) ? saved.blur : DEFAULT_GLASS.blur,
+        background: valid(saved.background) ? saved.background : DEFAULT_GLASS.background,
+        darkness: valid(saved.darkness) ? saved.darkness : DEFAULT_GLASS.darkness,
+        tint: isGlassTint(saved.tint) ? (HEX_COLOR.test(saved.tint) ? saved.tint.toLowerCase() as GlassTint : saved.tint) : DEFAULT_GLASS.tint,
+        tintStrength: valid(saved.tintStrength) ? saved.tintStrength : DEFAULT_GLASS.tintStrength,
       };
     }
   } catch { /* 저장소를 읽을 수 없으면 기본값 */ }

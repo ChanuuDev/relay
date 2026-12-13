@@ -104,7 +104,7 @@
 .mobile .note-prose ul[data-type="taskList"] > li > label input { width: 22px; height: 22px; }
 /* 서식 도구: 고치는 동안에만 글자판 바로 위에 한 줄로 나온다. */
 .mobile .note-toolbar { display: none; }
-.mobile .note-editor[data-editing] .note-toolbar { order: 9; display: flex; min-height: 56px; padding: 4px 10px calc(4px + var(--m-safe-bottom)); border: 0; border-top: 1px solid var(--m-line); background: var(--m-glass-strong); backdrop-filter: blur(20px); }
+.mobile .note-editor[data-editing] .note-toolbar { order: 9; display: flex; min-height: 56px; padding: 4px 10px calc(4px + var(--m-safe-bottom)); border: 0; border-top: 1px solid var(--m-line); background: var(--m-glass-strong); backdrop-filter: blur(var(--m-blur-px)); }
 .mobile .format-tool[data-slot="button"] { width: 44px; height: 44px; border-radius: 50%; }
 .mobile .format-tool[data-slot="button"] svg { width: 19px; height: 19px; }
 .mobile .format-end { margin-left: 0; padding-left: 0; }
@@ -256,7 +256,7 @@
 .m-task[aria-current] > .m-task-open, .m-task[aria-current] + .m-task > .m-task-open { border-top-color: transparent; }
 .m-filtering { display: flex; align-items: center; gap: 8px; margin-block: -6px 10px; padding-left: 4px; color: var(--muted-foreground); font-size: var(--fs-12); }
 .m-filtering > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.m-add-bar { display: flex; align-items: center; gap: 12px; max-width: 720px; min-height: 58px; margin-inline: auto; padding: 5px 6px 5px 20px; border: 1px solid var(--m-edge); border-radius: 29px; background: var(--m-glass-strong); backdrop-filter: blur(22px) saturate(150%); }
+.m-add-bar { display: flex; align-items: center; gap: 12px; max-width: 720px; min-height: 58px; margin-inline: auto; padding: 5px 6px 5px 20px; border: 1px solid var(--m-edge); border-radius: 29px; background: var(--m-glass-strong); backdrop-filter: blur(var(--m-blur-px)) saturate(150%); }
 .m-add-bar:focus-within { border-color: color-mix(in srgb, var(--ring) 72%, transparent); }
 .m-add-bar > svg { flex: 0 0 auto; width: 21px; height: 21px; }
 .m-add-bar input { flex: 1; min-width: 0; height: 46px; padding: 0; border: 0; outline: none; background: none; color: var(--foreground); font: inherit; font-size: max(16px, var(--fs-13)); }
@@ -480,18 +480,39 @@ html[data-mobile-shell][data-keyboard] :is(.planner-dialog, .planner-picker) { b
 .m-settings-card > * + * { border-top: 1px solid var(--m-line) !important; }
 .m-settings #settings-font-size { min-width: 0; }
 .m-settings-card .settings-row [data-slot="select-trigger"] { margin-left: auto; border: 0; background: none; padding-inline: 8px 0; }
-.m-glass-controls { margin: 0 0 16px; padding: 14px 16px 2px; }
-.m-glass-controls label { display: grid; grid-template-columns: 1fr auto; align-items: center; font-size: var(--fs-13); font-weight: 600; }
-.m-glass-controls label span:last-of-type { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.m-glass-controls input { grid-column: 1 / -1; width: 100%; height: 44px; margin: 0; accent-color: var(--primary); touch-action: pan-y; }
+.m-glass-controls { margin: 0 0 16px; padding: 14px 16px 2px; backdrop-filter: blur(var(--m-blur-px)) saturate(135%); }
+.m-glass-tint-block { padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid var(--m-line); }
+.m-glass-tint-block[data-disabled] { opacity: .5; }
+.m-glass-tint-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: var(--fs-13); font-weight: 600; }
+.m-glass-tint-name { color: var(--muted-foreground); font-size: var(--fs-12); font-weight: 550; font-variant-numeric: tabular-nums; }
+.m-glass-swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); justify-items: center; gap: 2px 4px; }
+.m-glass-swatch { position: relative; display: grid; place-items: center; width: 48px; height: 48px; cursor: pointer; }
+.m-glass-swatch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.m-glass-swatch > span { position: relative; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--swatch, transparent); color: #ffffff; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 18%, transparent); pointer-events: none; transition: box-shadow .16s ease-out, transform .16s ease-out; }
+.m-glass-swatch[data-glass-tint="none"] > span { background: linear-gradient(135deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .04)); color: var(--foreground); }
+.m-glass-swatch[data-glass-tint="none"] > span::before { content: ""; position: absolute; width: 22px; height: 1.5px; background: color-mix(in srgb, var(--foreground) 48%, transparent); transform: rotate(-45deg); border-radius: 1px; }
+.m-glass-swatch[data-glass-tint="none"] input:checked + span::before { opacity: 0; }
+.m-glass-custom > span { background: conic-gradient(from 180deg, #f43f5e, #f59e0b, #10b981, #06b6d4, #3b82f6, #a855f7, #f43f5e); padding: 2px; }
+.m-glass-custom > span::before { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--m-solid); }
+.m-glass-custom > span svg { position: relative; z-index: 1; color: var(--foreground); }
+.m-glass-custom[data-picked] > span { background: var(--swatch); padding: 0; color: #ffffff; }
+.m-glass-custom[data-picked] > span::before { display: none; }
+.m-glass-custom[data-picked] > span svg { color: #ffffff; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .55)); }
+.m-glass-swatch svg { width: 16px; height: 16px; stroke-width: 2.3px; }
+.m-glass-swatch input:checked + span, .m-glass-custom[data-picked] > span { box-shadow: 0 0 0 2.5px var(--m-base), 0 0 0 4.5px var(--foreground); }
+.m-glass-swatch input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 4px; }
+.m-glass-slider { display: grid; grid-template-columns: 1fr auto; align-items: center; font-size: var(--fs-13); font-weight: 600; }
+.m-glass-slider[data-disabled] { opacity: .48; }
+.m-glass-slider span:last-of-type { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.m-glass-slider input { grid-column: 1 / -1; width: 100%; height: 44px; margin: 0; accent-color: var(--primary); touch-action: pan-y; }
 @supports selector(input::-webkit-slider-thumb) {
-  .m-glass-controls input { appearance: none; background: transparent; }
-  .m-glass-controls input::-webkit-slider-runnable-track { height: 5px; border-radius: 5px; background: linear-gradient(to right, var(--primary) var(--at), color-mix(in srgb, var(--foreground) 18%, transparent) var(--at)); }
-  .m-glass-controls input::-webkit-slider-thumb { appearance: none; width: 23px; height: 23px; margin-top: -9px; border: 1px solid #fff; border-radius: 50%; background: linear-gradient(#fff, #dae6ff); box-shadow: 0 2px 6px #09143266; }
-  .m-glass-controls input:disabled { opacity: .5; }
+  .m-glass-slider input { appearance: none; background: transparent; }
+  .m-glass-slider input::-webkit-slider-runnable-track { height: 5px; border-radius: 5px; background: linear-gradient(to right, var(--primary) var(--at), color-mix(in srgb, var(--foreground) 18%, transparent) var(--at)); }
+  .m-glass-slider input::-webkit-slider-thumb { appearance: none; width: 23px; height: 23px; margin-top: -9px; border: 1px solid #ffffff; border-radius: 50%; background: linear-gradient(#ffffff, #e8e8ec); box-shadow: 0 2px 6px rgba(0, 0, 0, .38); }
+  .m-glass-slider input:disabled { opacity: .5; }
 }
-.m-glass-controls button { width: 100%; min-height: 44px; color: var(--link); border-top: 1px solid var(--m-line); font-size: var(--fs-12); }
-.m-glass-controls button:disabled { color: var(--muted-foreground); }
+.m-glass-reset { width: 100%; min-height: 44px; color: var(--link); border-top: 1px solid var(--m-line); font-size: var(--fs-12); }
+.m-glass-reset:disabled { color: var(--muted-foreground); }
 .m-settings .m-wallpaper-link { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 10px 16px; margin-bottom: 16px; }
 .m-wallpaper-link > span { flex: 1; text-align: left; }
 .m-wallpaper-link > small { color: var(--muted-foreground); }
@@ -1085,12 +1106,12 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 /* 공통 유리 표면. 긴 목록에는 행마다 필터를 만들지 않는다. */
 .mobile :is(.m-nav-pair, .m-top > .m-round, .m-switch, .m-week, .m-canvas-zoom, .m-canvas-eye) {
   background-image: linear-gradient(125deg, #ffffff14, transparent 58%, #ffffff05);
-  box-shadow: inset 0 1px 0 #ffffff2e, inset 1px 0 1px #ffffff0d, 0 9px 22px -8px #09142c36;
-  backdrop-filter: blur(20px) saturate(135%);
+  box-shadow: inset 0 1px 0 #ffffff2e, inset 1px 0 1px #ffffff0d, 0 9px 22px -8px rgba(0, 0, 0, .24);
+  backdrop-filter: blur(var(--m-blur-px)) saturate(135%);
 }
 .mobile :is(.m-card, .m-views, .m-note-search label, .m-add-bar, .files-list[data-view="list"]) {
   background-image: linear-gradient(115deg, #ffffff0e, transparent 55%, #ffffff04);
-  box-shadow: inset 0 1px 0 #ffffff24, 0 8px 20px -9px #09142c36;
+  box-shadow: inset 0 1px 0 #ffffff24, 0 8px 20px -9px rgba(0, 0, 0, .24);
 }
 .mobile :is(.m-week, .files-list[data-view="list"]) { border-radius: var(--m-radius); background-color: var(--m-glass); border: 1px solid var(--m-edge); }
 .mobile .files-list[data-view="list"] { margin: 0 var(--m-gap) 12px; padding-inline: 8px; }
@@ -1098,7 +1119,7 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .mobile .m-note-child:not(.m-note-child + .m-note-child) { border-top-left-radius: 20px; border-top-right-radius: 20px; box-shadow: inset 0 1px 0 #ffffff38; }
 .mobile .m-note-child:not(:has(+ .m-note-child)) { border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; }
 .mobile .m-note-child:active { background: var(--m-picked); }
-.mobile :is(.files-cell-name .files-icon, .m-note-child > svg:first-child) { width: 26px; height: 26px; filter: drop-shadow(0 2px 3px #121b3629); fill: color-mix(in srgb, currentColor 30%, transparent); }
+.mobile :is(.files-cell-name .files-icon, .m-note-child > svg:first-child) { width: 26px; height: 26px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .18)); fill: color-mix(in srgb, currentColor 30%, transparent); }
 .mobile :is(.files-cell-name .files-icon[data-tone="folder"], .m-note-child .lucide-folder) { color: #ffe2a1; fill: #f9b74f; stroke-width: 1.4; }
 .mobile .m-note-child[data-document] > svg:first-child { color: #78baff; }
 .mobile .bp-stage { background-color: color-mix(in srgb, var(--m-glass) 60%, transparent); }

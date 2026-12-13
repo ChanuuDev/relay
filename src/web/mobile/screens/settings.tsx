@@ -1,6 +1,6 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
 import { create } from "zustand";
-import { ArrowUpRight, Check, ChevronRight, Download, FileText, Image, Layers, MonitorSmartphone, Palette, RotateCcw, Server, SquareTerminal, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Check, ChevronRight, Download, FileText, Image, Layers, MonitorSmartphone, Palette, Pipette, RotateCcw, Server, SquareTerminal, type LucideIcon } from "lucide-react";
 import { FontSizeField, ThemeField, TintRow } from "../../components/apps/appearance-settings";
 import type { Connection } from "../../components/desktop/menu-bar";
 import { useDesktop } from "../../lib/desktop-store";
@@ -9,7 +9,7 @@ import { DEFAULT_PALETTE, TINT_ROLES } from "../../lib/palette";
 import type { HealthData } from "../../lib/queries";
 import { displayedWallpaper, wallpaperLabel } from "../../lib/wallpaper";
 import { useUI } from "../../lib/store";
-import { DEFAULT_GLASS, useViewMode, VIEW_MODES } from "../../lib/view-mode";
+import { DEFAULT_GLASS, GLASS_TINTS, glassTintColor, glassTintLabel, useViewMode, VIEW_MODES, type Glass, type GlassTint } from "../../lib/view-mode";
 import { FullscreenRow } from "../fullscreen";
 import { InfoFacts, InfoHead, InfoRow, InfoSection } from "../panel";
 import { Heading, PanelSlot } from "../slots";
@@ -17,7 +17,7 @@ import { Heading, PanelSlot } from "../slots";
 /* 설정(설계 5.1절). 왼쪽에서 묶음을 고르고 가운데에서 바꾼다. 값과 바꾸는 동작은 데스크톱 설정 창과 같은 것이다. */
 export type SettingsPart = "look" | "app" | "wallpaper" | "command" | "storage";
 const PARTS: { id: SettingsPart; label: string; note: string; icon: LucideIcon }[] = [
-  { id: "look", label: "모양", note: "테마 · 주색과 강조색 · 글자 크기", icon: Palette },
+  { id: "look", label: "모양", note: "테마 · 유리 효과 · 색상 · 글자 크기", icon: Palette },
   { id: "app", label: "앱 설치 및 표시", note: "홈 화면에 추가 · 전체화면 · 보기 방식", icon: MonitorSmartphone },
   { id: "storage", label: "연결과 저장소", note: "Relay 정보 · 파일과 채팅을 쓸 PC", icon: Server },
   { id: "wallpaper", label: "배경화면과 창", note: "사진 · 색상 · 데스크톱 창 배치", icon: Image },
@@ -59,23 +59,62 @@ export function MobileSettings({ parts, health, connectionText, connection }: { 
   </div>;
 }
 
+type GlassSliderKey = "tintStrength" | "transparency" | "blur" | "background" | "darkness";
+
 export function GlassControls() {
   const { glass, solid, setGlass } = useViewMode();
-  const defaults = glass.transparency === DEFAULT_GLASS.transparency && glass.background === DEFAULT_GLASS.background && glass.darkness === DEFAULT_GLASS.darkness;
-  const items: { key: keyof typeof DEFAULT_GLASS; label: string }[] = [
+  const id = useId();
+  const hasTint = glassTintColor(glass.tint) !== null;
+  const isCustom = hasTint && !GLASS_TINTS.some((item) => item.id === glass.tint);
+  const customHex = isCustom ? glass.tint : "#3b82f6";
+  const defaults =
+    glass.transparency === DEFAULT_GLASS.transparency &&
+    glass.blur === DEFAULT_GLASS.blur &&
+    glass.background === DEFAULT_GLASS.background &&
+    glass.darkness === DEFAULT_GLASS.darkness &&
+    glass.tint === DEFAULT_GLASS.tint &&
+    glass.tintStrength === DEFAULT_GLASS.tintStrength;
+  const items: { key: GlassSliderKey; label: string; disabled?: boolean }[] = [
+    { key: "tintStrength", label: "유리 색상 농도", disabled: !hasTint },
     { key: "transparency", label: "유리 투명도" },
+    { key: "blur", label: "유리 흐림" },
     { key: "background", label: "배경 투명도" },
     { key: "darkness", label: "배경 어둡기" },
   ];
+  const pickTint = (tint: GlassTint) => setGlass({ ...glass, tint });
   return <section className="m-card m-glass-controls" aria-label="유리 효과">
-    {items.map(({ key, label }) => <label key={key}>
-      <span>{label}</span>
-      <span aria-hidden="true">{glass[key]}%</span>
-      <input type="range" min="0" max="100" style={{ "--at": glass[key] + "%" } as CSSProperties} value={glass[key]} aria-valuetext={glass[key] + "%"} disabled={solid}
-        onChange={(event) => setGlass({ ...glass, [key]: event.currentTarget.valueAsNumber })} />
-    </label>)}
+    <div className="m-glass-tint-block" data-disabled={solid ? "" : undefined}>
+      <div className="m-glass-tint-head">
+        <span id={`${id}-tint`}>유리 색상</span>
+        <output className="m-glass-tint-name">{glassTintLabel(glass.tint)}</output>
+      </div>
+      <div className="m-glass-swatches" role="radiogroup" aria-labelledby={`${id}-tint`}>
+        {GLASS_TINTS.map((item) => {
+          const checked = glass.tint === item.id;
+          return <label key={item.id} className="m-glass-swatch" data-glass-tint={item.id} title={item.label}>
+            <input type="radio" name={`${id}-glass-tint`} value={item.id} aria-label={item.label} checked={checked} disabled={solid} onChange={() => pickTint(item.id)} />
+            <span aria-hidden="true" style={item.color ? { "--swatch": item.color } as CSSProperties : undefined}>{checked && <Check />}</span>
+          </label>;
+        })}
+        <label className="m-glass-swatch m-glass-custom" data-picked={isCustom ? "" : undefined} title="직접 고르기">
+          <input type="color" aria-label="유리 색상 직접 고르기" value={customHex} disabled={solid}
+            onChange={(event) => pickTint(event.currentTarget.value.toLowerCase() as GlassTint)} />
+          <span aria-hidden="true" style={isCustom ? { "--swatch": customHex } as CSSProperties : undefined}>{isCustom ? <Check /> : <Pipette />}</span>
+        </label>
+      </div>
+    </div>
+    {items.map(({ key, label, disabled }) => {
+      const value = glass[key] as Glass[typeof key];
+      const off = solid || Boolean(disabled);
+      return <label key={key} className="m-glass-slider" data-disabled={off ? "" : undefined}>
+        <span>{label}</span>
+        <span aria-hidden="true">{value}%</span>
+        <input type="range" min="0" max="100" style={{ "--at": value + "%" } as CSSProperties} value={value} aria-valuetext={value + "%"} disabled={off}
+          onChange={(event) => setGlass({ ...glass, [key]: event.currentTarget.valueAsNumber })} />
+      </label>;
+    })}
     {solid ? <p className="settings-note">‘투명도 줄이기’를 끄면 조절할 수 있습니다.</p>
-      : <button type="button" disabled={defaults} onClick={() => setGlass(DEFAULT_GLASS)}>유리 효과 기본값 복원</button>}
+      : <button type="button" className="m-glass-reset" disabled={defaults} onClick={() => setGlass(DEFAULT_GLASS)}>유리 효과 기본값 복원</button>}
   </section>;
 }
 

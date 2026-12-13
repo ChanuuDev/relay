@@ -117,10 +117,10 @@ function mobileStatusColor(mobile: HTMLElement): string | null {
 
   // .mobile::after의 상단 반투명 베일을 겹쳐 상태 표시줄과 본문 경계가 튀지 않게 한다.
   const veil: Rgba = dynamicHome
-    ? (dark ? [19, 26, 38, 0.15] : [255, 255, 255, 0.07])
+    ? (dark ? [0, 0, 0, 0.14] : [255, 255, 255, 0.07])
     : dark
-      ? (isHome ? [16, 25, 50, 0.34] : [16, 27, 57, 0.42])
-      : [238, 243, 255, 0.79];
+      ? (isHome ? [12, 12, 12, 0.22] : [12, 12, 12, 0.34])
+      : [248, 248, 248, 0.72];
   surface = blendColor(veil, surface, veil[3] * veilOpacity);
   return `rgb(${surface.slice(0, 3).map(Math.round).join(", ")})`;
 }

@@ -4,7 +4,7 @@ import { APPS, APP_IDS, type AppId } from "../lib/app-config";
 import { useBlueprints } from "../lib/blueprint";
 import { useDesktop } from "../lib/desktop-store";
 import { syncTitlebarColor } from "../lib/pwa";
-import { useViewMode } from "../lib/view-mode";
+import { glassTintColor, useViewMode } from "../lib/view-mode";
 import { MobileHome } from "./home";
 import { startLongPress } from "./long-press";
 import { closePanel, openPanel, pickApp, showHome, startNav, topOverlay, useMobileNav, type Side } from "./nav";
@@ -24,13 +24,17 @@ export function MobileShell({ view, connection, children, dark }: { dark: boolea
   const panel = useMobileNav((state) => state.panel);
   const alive = APP_IDS.filter((id) => windows[id].open);
 
-  // 루트에서 계산하는 유리 색을 메뉴와 패널에도 공유한다. 드래그할 때 앱 전체를 다시 그리지 않는다.
+  // 루트에서 계산하는 유리 색·흐림을 메뉴와 패널에도 공유한다. 드래그할 때 앱 전체를 다시 그리지 않는다.
   useLayoutEffect(() => {
     const style = document.documentElement.style;
     const apply = ({ glass }: ReturnType<typeof useViewMode.getState>) => {
+      const tint = glassTintColor(glass.tint);
       style.setProperty("--m-transparency", String(glass.transparency / 100));
+      style.setProperty("--m-blur", String(glass.blur / 100));
       style.setProperty("--m-bg-transparency", String(glass.background / 100));
       style.setProperty("--m-darkness", String(glass.darkness / 100));
+      style.setProperty("--m-glass-tint", tint ?? "transparent");
+      style.setProperty("--m-glass-tint-strength", tint ? String(glass.tintStrength / 100) : "0");
       requestAnimationFrame(syncTitlebarColor);
     };
     apply(useViewMode.getState());
@@ -38,8 +42,11 @@ export function MobileShell({ view, connection, children, dark }: { dark: boolea
     return () => {
       stop();
       style.removeProperty("--m-transparency");
+      style.removeProperty("--m-blur");
       style.removeProperty("--m-bg-transparency");
       style.removeProperty("--m-darkness");
+      style.removeProperty("--m-glass-tint");
+      style.removeProperty("--m-glass-tint-strength");
     };
   }, []);
   useEffect(() => { syncTitlebarColor(); }, [app, dark]);

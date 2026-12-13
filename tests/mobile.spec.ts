@@ -230,26 +230,84 @@ test("hold: 길게 누르면 원래의 우클릭 메뉴가 열리고, 손을 떼
   await expect(menu.getByRole("menuitem", { name: "제목 바꾸기" }).first()).toBeVisible();
 });
 
-test("settings-glass: 모바일 유리 투명도·배경 투명도·배경 어둡기는 따로 반영되고 다시 열어도 유지된다", async ({ page }) => {
-  await openMobile(page);
+test("settings-glass: 모바일 기본 유리는 무채색이고 유리 색상·농도·투명도·흐림·배경 조절이 반영·유지된다", async ({ page }) => {
+  await page.goto(env.url);
+  const rgbOf = (selector: string) => page.locator(selector).first().evaluate((el) => {
+    const raw = getComputedStyle(el).backgroundColor;
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = raw;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    return { raw, r, g, b, a };
+  });
+
+  // 홈 화면 기본 유리 카드가 파란 톤 없는 무채색인지 확인한다.
+  await expect(page.locator(".mh-clock")).toBeVisible();
+  const homeGlass = await rgbOf(".mh-clock");
+  expect(homeGlass.a).toBeGreaterThan(0);
+  expect(Math.abs(homeGlass.r - homeGlass.g)).toBeLessThanOrEqual(4);
+  expect(Math.abs(homeGlass.g - homeGlass.b)).toBeLessThanOrEqual(4);
+
+  await page.getByRole("navigation", { name: "홈 바로가기" }).getByText("채팅").tap();
   await goApp(page, "설정", "settings");
   const settings = appView(page, "settings");
+  const tintGroup = settings.getByRole("radiogroup", { name: "유리 색상" });
+  const tintStrength = settings.getByRole("slider", { name: "유리 색상 농도" });
   const glass = settings.getByRole("slider", { name: "유리 투명도" });
+  const blur = settings.getByRole("slider", { name: "유리 흐림" });
   const bg = settings.getByRole("slider", { name: "배경 투명도" });
   const dim = settings.getByRole("slider", { name: "배경 어둡기" });
+  const customTint = settings.getByLabel("유리 색상 직접 고르기");
   const color = () => settings.locator(".m-glass-controls").evaluate((el) => getComputedStyle(el).backgroundColor);
+  const backdrop = () => settings.locator(".m-glass-controls").evaluate((el) => getComputedStyle(el).backdropFilter);
   const veil = () => page.locator(".mobile").evaluate((el) => Number(getComputedStyle(el, "::after").opacity));
   const wallOpacity = () => page.locator(".mobile > .wallpaper").evaluate((el) => Number(getComputedStyle(el).opacity));
   const filter = () => page.locator(".mobile > .wallpaper").evaluate((el) => getComputedStyle(el).filter);
   const statusBar = () => page.locator('meta[name="theme-color"]').getAttribute("content");
-  const before = await color(), initialVeil = await veil(), initialWall = await wallOpacity(), initial = await filter();
+
+  // 기본은 유리 색상 없음(무채색)이며, 색상 농도 슬라이더는 비활성화다.
+  await expect(tintGroup.getByRole("radio", { name: "없음" })).toBeChecked();
+  await expect(tintStrength).toBeDisabled();
+  const neutralCard = await rgbOf(".m-glass-controls");
+  expect(Math.abs(neutralCard.r - neutralCard.g)).toBeLessThanOrEqual(4);
+  expect(Math.abs(neutralCard.g - neutralCard.b)).toBeLessThanOrEqual(4);
+
+  const before = await color(), initialBackdrop = await backdrop(), initialVeil = await veil(), initialWall = await wallOpacity(), initial = await filter();
   await expect.poll(statusBar).toMatch(/^rgb\(/);
   const initialStatus = await statusBar();
+
+  // 유리 색상을 고르면 색상 농도가 활성화되고 유리에 틴트가 반영된다.
+  await tintGroup.getByRole("radio", { name: "로즈" }).check({ force: true });
+  await expect(tintStrength).toBeEnabled();
+  await expect.poll(async () => {
+    const c = await rgbOf(".m-glass-controls");
+    return c.r - c.b;
+  }).toBeGreaterThan(8);
+  const roseColor = await color();
+  await tintStrength.fill("80");
+  await expect.poll(color).not.toBe(roseColor);
+
+  // 직접 고르기(커스텀 hex)도 반영된다.
+  await customTint.fill("#22aa66");
+  await expect.poll(async () => {
+    const c = await rgbOf(".m-glass-controls");
+    return c.g - c.r;
+  }).toBeGreaterThan(15);
+  await tintGroup.getByRole("radio", { name: "로즈" }).check({ force: true });
+
+  // 유리 투명도·유리 흐림·배경 투명도·배경 어둡기가 각각 독립적으로 반영된다.
+  const tintedBefore = await color();
   await glass.fill("75");
-  await expect.poll(color).not.toBe(before);
+  await expect.poll(color).not.toBe(tintedBefore);
   const changed = await color();
   expect(await veil()).toBe(initialVeil);
   expect(await filter()).toBe(initial);
+
+  await blur.fill("80");
+  await expect.poll(backdrop).not.toBe(initialBackdrop);
+  const changedBackdrop = await backdrop();
+
   await bg.fill("80");
   await expect.poll(veil).toBeLessThan(initialVeil);
   const changedVeil = await veil();
@@ -259,23 +317,38 @@ test("settings-glass: 모바일 유리 투명도·배경 투명도·배경 어�
   await expect.poll(wallOpacity).toBeLessThan(initialWall);
   await bg.fill("80");
   await expect.poll(veil).toBeCloseTo(changedVeil, 2);
+
   await dim.fill("70");
   await expect.poll(filter).not.toBe(initial);
   await expect.poll(statusBar).not.toBe(initialStatus);
   expect(await color()).toBe(changed);
+
   await page.reload();
+  await expect(tintGroup.getByRole("radio", { name: "로즈" })).toBeChecked();
+  await expect(tintStrength).toHaveValue("80");
   await expect(glass).toHaveValue("75");
+  await expect(blur).toHaveValue("80");
   await expect(bg).toHaveValue("80");
   await expect(dim).toHaveValue("70");
   await expect.poll(color).toBe(changed);
+  await expect.poll(backdrop).toBe(changedBackdrop);
   await expect.poll(veil).toBeCloseTo(changedVeil, 2);
+
   await settings.getByRole("button", { name: "유리 효과 기본값 복원" }).tap();
+  await expect(tintGroup.getByRole("radio", { name: "없음" })).toBeChecked();
+  await expect(tintStrength).toBeDisabled();
   await expect.poll(color).toBe(before);
+  await expect.poll(backdrop).toBe(initialBackdrop);
   await expect.poll(veil).toBeCloseTo(initialVeil, 2);
   await expect.poll(wallOpacity).toBeCloseTo(initialWall, 2);
   await expect.poll(filter).toBe(initial);
+
   await settings.getByRole("switch", { name: "투명도 줄이기" }).check({ force: true });
+  await expect(tintGroup.getByRole("radio", { name: "없음" })).toBeDisabled();
+  await expect(customTint).toBeDisabled();
+  await expect(tintStrength).toBeDisabled();
   await expect(glass).toBeDisabled();
+  await expect(blur).toBeDisabled();
   await expect(bg).toBeDisabled();
   await expect(dim).toBeDisabled();
 });

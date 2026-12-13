@@ -14,7 +14,7 @@
   root.classList.toggle("light", !dark);
   root.style.colorScheme = dark ? "dark" : "light";
   var themeMeta = document.querySelector('meta[name="theme-color"]');
-  if (themeMeta) themeMeta.setAttribute("content", dark ? "#101114" : "#dde6f0");
+  if (themeMeta) themeMeta.setAttribute("content", dark ? "#111113" : "#f3f3f5");
   // iOS는 글자가 16px보다 작은 입력 칸에 들어가면 화면을 키워 버리고 되돌리지 않는다. 캔버스의 작은 칸도 배율은 캔버스가 정하므로 막는다(손가락 확대는 그대로 된다).
   if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
     var view = document.querySelector('meta[name="viewport"]');

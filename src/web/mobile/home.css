@@ -8,7 +8,7 @@
 .mh header.mh-head { margin: 0; justify-content: space-between; }
 .mh-head h1 { justify-content: center; font-size: calc(23px * var(--font-scale)); letter-spacing: -.025em; font-weight: 540; }
 .mh-head > button { border-radius: 50%; }
-#mh-options { position: fixed; inset: calc(var(--m-safe-top) + 64px) max(var(--m-gap), (100vw - 520px) / 2) auto auto; margin: 0; border: 1px solid var(--m-edge); background: var(--m-panel); color: var(--foreground); border-radius: 20px; padding: 6px; box-shadow: var(--m-shadow); backdrop-filter: blur(30px); }
+#mh-options { position: fixed; inset: calc(var(--m-safe-top) + 64px) max(var(--m-gap), (100vw - 520px) / 2) auto auto; margin: 0; border: 1px solid var(--m-edge); background: var(--m-panel); color: var(--foreground); border-radius: 20px; padding: 6px; box-shadow: var(--m-shadow); backdrop-filter: blur(var(--m-panel-blur-px)); }
 .mh #mh-options button { display: flex; align-items: center; gap: 12px; min-width: 152px; padding: 0 14px; }
 .mh header button, .mh-row button { position: relative; display: grid; place-items: center; min-width: 46px; min-height: 46px; }
 .mh header svg { width: 22px; height: 22px; }
@@ -34,17 +34,16 @@
     radial-gradient(ellipse 130% 66% at 126% 80%, #070d17 38%, #25344a 90%, transparent 90.3%),
     linear-gradient(140deg, #23324a, #050911 53%, #101a2c);
 }
-.mobile[data-app="home"]:has([data-layer][data-active])::after { background: linear-gradient(124deg, #fff1, transparent 55%); }
-.dark .mobile[data-app="home"]:has([data-layer][data-active])::after { background: linear-gradient(124deg, #131a2626, #05091152); }
-.mh { --mh-pane: var(--m-glass); --mh-rim: #ffffff72; --mh-light: #ffffff44; --mh-shade: #ffffff0a; --mh-ink: #296bac; }
-.dark .mh { --mh-rim: #d8e8ff24; --mh-light: #deebff20; color: #f0f4fc; --mh-shade: #06122522; --mh-ink: #78baff; }
-@supports (color: rgb(from white r g b)) { .dark .mh { --mh-pane: rgb(from var(--m-glass) 14 23 38 / alpha); } }
+.mobile[data-app="home"]:has([data-layer][data-active])::after { background: linear-gradient(124deg, rgba(255, 255, 255, .07), transparent 55%); }
+.dark .mobile[data-app="home"]:has([data-layer][data-active])::after { background: linear-gradient(124deg, rgba(0, 0, 0, .14), rgba(0, 0, 0, .30)); }
+.mh { --mh-pane: var(--m-glass); --mh-rim: color-mix(in srgb, color-mix(in srgb, var(--m-glass-tint) calc(var(--m-glass-tint-strength) * 40%), #ffffff) 46%, transparent); --mh-light: rgba(255, 255, 255, .28); --mh-shade: rgba(255, 255, 255, .04); --mh-ink: var(--primary); }
+.dark .mh { --mh-pane: var(--m-glass); --mh-rim: color-mix(in srgb, color-mix(in srgb, var(--m-glass-tint) calc(var(--m-glass-tint-strength) * 55%), #ffffff) 20%, transparent); --mh-light: rgba(255, 255, 255, .13); color: var(--foreground); --mh-shade: rgba(0, 0, 0, .14); --mh-ink: var(--primary); }
 .mh :is(.mh-head > button, .mh-icon, .mh-clock, .mh-tasks, .mh-progress, .mh-grass, .mh-recent) {
   background-color: var(--mh-pane);
   background-image: linear-gradient(140deg, var(--mh-light), transparent 53%, var(--mh-shade));
   border: 1px solid var(--mh-rim); border-bottom-color: var(--m-line);
-  box-shadow: inset 0 1px 1px var(--mh-light), inset 0 0 14px var(--mh-shade), 0 8px 20px -9px #09142c42;
-  backdrop-filter: blur(22px) saturate(95%);
+  box-shadow: inset 0 1px 1px var(--mh-light), inset 0 0 14px var(--mh-shade), 0 8px 20px -9px rgba(0, 0, 0, .28);
+  backdrop-filter: blur(calc(var(--m-blur-px) * 1.1)) saturate(110%);
 }
 .mh button.mh-clock {
   width: 100%; display: grid; grid-template-columns: minmax(0,1fr) 27%; align-items: center; text-align: left;
@@ -85,7 +84,7 @@
 .mh-weeks [data-level="2"] { background: #71d4af; }
 .mh-weeks [data-level="3"] { background: #2ab784; }
 .mh-weeks [data-level="4"] { background: #10815f; }
-.dark .mh-weeks i { background: #d0dcff26; }
+.dark .mh-weeks i { background: rgba(255, 255, 255, .14); }
 .dark .mh-weeks [data-level="1"] { background: #1a574d; }
 .dark .mh-weeks [data-level="2"] { background: #15856a; }
 .dark .mh-weeks [data-level="3"] { background: #22b587; }
