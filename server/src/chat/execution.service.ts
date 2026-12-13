@@ -2,7 +2,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import { and, asc, desc, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import {
   CHAT_HALTED_TEXT, EXECUTION_LEASE_MS, NATIVE_BOT_ENGINE_LABELS, RelayError, turnBusy,
-  type BotSchedule, type ChatAttachment, type ControlResult, type ExecutionBeatResponse, type ExecutionClaim, type ExecutionControl, type ExecutionEngine, type ExecutionOpenInput, type ExecutionOpenResponse,
+  type BotSchedule, type ChatActivity, type ChatAttachment, type ControlResult, type ExecutionBeatResponse, type ExecutionClaim, type ExecutionControl, type ExecutionEngine, type ExecutionOpenInput, type ExecutionOpenResponse,
   type ExecutionPlan, type ExecutionReceipt, type ExecutionRef, type ExecutionRegister, type ExecutionReport, type ExecutionRunsResponse, type ExecutionStartResponse, type HandoffScope, type NativeBotEffort, type NativeBotEngine,
 } from "@relay/core";
 import { DB, lockUser, schema, type Db } from "../db/database.js";
@@ -290,9 +290,9 @@ export class ExecutionService {
       const messageId = row.kind === "steer" && result.state !== "failed" ? newId("msg") : null;
       if (messageId) {
         const [turn] = await tx.select().from(chatTurns).where(oneTurn({ userId, threadId: result.threadId, id: row.turnId })).limit(1);
-        const payload = row.payload as { text: string; attachments: ChatAttachment[] };
+        const payload = row.payload as { text: string; attachments: ChatAttachment[]; activity?: ChatActivity };
         if (turn) await insertSteer(tx, thread, turn, {
-          id: messageId, text: payload.text, attachments: payload.attachments, delivered: result.state === "written",
+          id: messageId, text: payload.text, attachments: payload.attachments, activity: payload.activity, delivered: result.state === "written",
           error: result.state === "uncertain" ? (result.error ?? "전해졌는지 알 수 없습니다.") : null,
         });
       }

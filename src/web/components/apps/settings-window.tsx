@@ -16,7 +16,7 @@ import { saveCredentials } from "../../lib/credentials";
 import { useChat } from "../../lib/chat";
 import type { PcInfo } from "../../lib/remote-api";
 import { useUI } from "../../lib/store";
-import { COLORS, DEFAULT_WALLPAPER, MAX_CUSTOM_IMAGES, PRESETS, deleteCustomImage, imageLabel, prepareImage, presetUrl, sameChoice, storeCustomImage, type WallpaperChoice } from "../../lib/wallpaper";
+import { COLORS, DEFAULT_WALLPAPER, displayedWallpaper, MAX_CUSTOM_IMAGES, PRESETS, deleteCustomImage, imageLabel, prepareImage, presetUrl, sameChoice, storeCustomImage, type WallpaperChoice } from "../../lib/wallpaper";
 import type { Connection } from "../desktop/menu-bar";
 import type { HealthData } from "../../lib/queries";
 import { useViewMode, VIEW_MODES, type ViewMode } from "../../lib/view-mode";
@@ -179,7 +179,7 @@ function AppSettings() {
 /** macOS 배경화면 패널처럼 16:9 견본을 격자로 늘어놓는다. 고른 것은 시스템 블루 링, 낮과 밤 견본은 낮·밤을 대각선으로 나눠 보여 주고,
  *  내 사진은 여러 장을 넣어 두고 견본 모서리의 ×로 한 장씩 지운다. */
 function WallpaperSettings() {
-  const wallpaper = useUI((state) => state.wallpaper);
+  const wallpaper = displayedWallpaper(useUI((state) => state.wallpaper), useMobileApp() !== null);
   const setWallpaper = useUI((state) => state.setWallpaper);
   const images = useUI((state) => state.customImages);
   const addCustomImage = useUI((state) => state.addCustomImage);

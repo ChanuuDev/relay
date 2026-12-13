@@ -19,7 +19,7 @@ const PARTS: { id: SettingsPart; label: string; note: string; icon: LucideIcon }
   { id: "look", label: "모양", note: "테마 · 주색과 강조색 · 글자 크기", icon: Palette },
   { id: "app", label: "앱 설치 및 표시", note: "홈 화면에 추가 · 전체화면 · 보기 방식", icon: MonitorSmartphone },
   { id: "storage", label: "연결과 저장소", note: "Relay 정보 · 파일과 채팅을 쓸 PC", icon: Server },
-  { id: "wallpaper", label: "바탕화면과 창", note: "데스크톱 화면의 배경과 창 배치", icon: Image },
+  { id: "wallpaper", label: "바탕화면과 창", note: "배경화면과 데스크톱 창 배치", icon: Image },
   { id: "command", label: "명령", note: "명령 앱의 셸 종류", icon: SquareTerminal },
 ];
 /** 설정 창의 자리 이름(다른 앱이 여는 곳) → 모바일의 묶음. */

@@ -20,6 +20,7 @@ export const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
 /** 줄을 읽어 쌓는 진행 상태. */
 export type EngineProgress = {
   steps: ChatStep[];
+  stepOffset: number;
   tools: number;
   lastTool: string | null;
   notes: string[];
@@ -71,7 +72,7 @@ export function createEngineState(options: { suggestRules?: boolean } = {}): Eng
   return {
     suggestRules: options.suggestRules !== false,
     progress: {
-      steps: [], tools: 0, lastTool: null, notes: [], errors: [], denials: [], asks: [], answers: [], finished: false, failed: false, reply: "", error: null,
+      steps: [], stepOffset: 0, tools: 0, lastTool: null, notes: [], errors: [], denials: [], asks: [], answers: [], finished: false, failed: false, reply: "", error: null,
       sessionMissing: false, sessionId: null, model: null, cliVersion: null, apiKeySource: null, rate: null, turns: null, costUsd: null,
       durationMs: null, usage: null, context: null, lines: 0, restarted: false, accepted: false, missedSteers: 0,
     },
@@ -119,7 +120,11 @@ export function toolDetail(name: string, input: unknown): string | undefined {
 export function pushStep(state: EngineState, step: ChatStep) {
   state.progress.steps.push(step);
   // 표에 든 걸음은 객체로 이어져 있어, 앞을 잘라 내도 뒤에 오는 결과가 제 걸음을 찾는다.
-  if (state.progress.steps.length > STEPS_KEPT * 2) state.progress.steps.splice(0, state.progress.steps.length - STEPS_KEPT);
+  if (state.progress.steps.length > STEPS_KEPT * 2) {
+    const dropped = state.progress.steps.length - STEPS_KEPT;
+    state.progress.stepOffset += dropped;
+    state.progress.steps.splice(0, dropped);
+  }
 }
 
 /** 중간에 한 말 하나. own이 false면 에이전트가 쓴 글이 아니라 CLI가 대신 적은 안내다. */
@@ -219,6 +224,7 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
     }
     for (const step of steps) if (step.kind === "tool" && step.state === "running") step.state = failed ? "failed" : "done";
   }
+  const stepOffset = progress.stepOffset + Math.max(0, steps.length - STEPS_KEPT);
   steps = steps.slice(-STEPS_KEPT);
   const stats = {
     ...(progress.turns !== null ? { turns: progress.turns } : {}), ...(progress.costUsd !== null ? { costUsd: progress.costUsd } : {}),
@@ -230,6 +236,7 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
     notes: notes.slice(-NOTES_KEPT),
     errors: progress.errors.slice(-ERRORS_KEPT),
     steps,
+    ...(stepOffset ? { stepOffset } : {}),
     ...(options.queued ? { queued: true } : {}),
     ...(!options.final && progress.asks.length ? { asks: progress.asks.map(({ toolUseId: _toolUseId, input: _input, ...ask }) => ask) } : {}),
     ...(progress.denials.length ? { denials: progress.denials.slice(-DENIALS_KEPT) } : {}),

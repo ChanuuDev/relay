@@ -1,5 +1,5 @@
 import {
-  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, NATIVE_BOT_ENGINE_LABELS, chatTitleOf, composeChatMessage, targetUnsupported,
+  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, NATIVE_BOT_ENGINE_LABELS, chatTitleOf, composeChatMessage, steerActivity, targetUnsupported,
   type ChatAnswerInput, type ChatAttachment, type ChatBotsResponse, type ChatDetailResponse, type ChatListResponse, type ChatMessage, type ChatSendInput, type ChatStartInput, type ChatThread,
   type ChatUploadInput, type ChatUploadResponse, type NativeBotEffort,
 } from "@relay/core";
@@ -100,7 +100,8 @@ export class ChatService {
   /** 답하는 중인 봇에게 말을 더한다. 더한 말은 기다리는 답 앞에 놓인다. */
   private async say(thread: ChatThread, input: ChatSendInput): Promise<ChatDetailResponse> {
     const busy = () => new RelayError("CONFLICT", "봇이 답하는 중입니다. 답이 끝난 뒤에 보내 주세요.", 2, 409);
-    if (!this.store.pending(thread.id) || this.sending.has(thread.id) || this.stopping.has(thread.id)) throw busy();
+    const before = this.store.pending(thread.id);
+    if (!before || this.sending.has(thread.id) || this.stopping.has(thread.id)) throw busy();
     const attachments = this.exportChats(thread.id, input.attachments);
     const result = await this.registry.chatSay(thread.adapterId, {
       threadId: thread.id, targetName: thread.targetName, externalRef: withoutDispatch(thread.externalRef),
@@ -109,7 +110,7 @@ export class ChatService {
     if (!result.ok) throw new RelayError("CONFLICT", result.error ?? busy().message, 2, 409);
     const message = { role: "user" as const, state: "done" as const, text: input.text, attachments };
     const pending = this.store.pending(thread.id);
-    if (pending) this.store.addMessageBefore(pending.id, message);
+    if (pending?.id === before.id) this.store.addMessageBefore(pending.id, { ...message, activity: steerActivity(before.id, before.activity) });
     else this.store.addMessage(thread.id, message);
     return this.snapshot(thread.id);
   }
@@ -163,6 +164,8 @@ export class ChatService {
     if (!last || last.role !== "assistant" || last.state !== "failed" || !said.length) {
       throw new RelayError("INVALID_ARGUMENT", "다시 보낼 실패한 말이 없습니다.");
     }
+    // 같은 답 ID를 다시 쓰므로 실패한 실행의 진행 위치가 새 실행을 나누지 않게 한다.
+    for (const user of said) if (user.activity?.steer?.replyId === last.id) this.store.updateMessage(user.id, { activity: null });
     this.store.updateMessage(last.id, { state: "working", text: "", activity: null, error: null });
     this.store.updateThread(id, { state: "working", error: null });
     this.dispatch(id, said, last.id);

@@ -1,12 +1,28 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   CHAT_FIRST_NOTE, chatPreviewOf, chatStepsOf, chatTitleOf, chatTranscript, chatUploadName, composeChatMessage, isChatNoReply,
-  parseChatRename, parseChatSend, parseChatStart, parseChatUpload, type ChatMessage,
+  parseChatRename, parseChatSend, parseChatStart, parseChatUpload, steerActivity, type ChatMessage,
 } from "@relay/core";
+import { progressSegments } from "../src/web/lib/chat-progress";
 import { ChatStore } from "../src/chat/chat.store";
 import { fixture } from "./helpers";
 
 describe("채팅 코어", () => {
+  test("여러 번 말을 더하고 오래된 진행 글이 밀려나도 남은 글을 시간순으로 한 번씩만 보인다", () => {
+    const reply: ChatMessage = {
+      id: "answer", threadId: "thread", seq: 5, role: "assistant", state: "done", text: "완료", attachments: [],
+      activity: { tools: 0, notes: ["둘", "셋", "넷"], errors: [], stepOffset: 1 }, error: null, createdAt: 0, updatedAt: 1,
+    };
+    const steer = (seq: number, count: number): ChatMessage => ({
+      ...reply, role: "user", id: String(seq), seq,
+      activity: steerActivity(reply.id, { tools: 0, errors: [], notes: ["추가 직전"], stepOffset: count - 1 }),
+    });
+    const parts = progressSegments([steer(1, 1), steer(2, 2), steer(3, 2), steer(4, 3), reply]);
+    expect([...parts].map(([id, part]) => [id, part.steps])).toEqual([
+      ["2", [{ kind: "note", text: "둘" }]], ["4", [{ kind: "note", text: "셋" }]], ["answer", [{ kind: "note", text: "넷" }]],
+    ]);
+  });
+
   test("봇에게 가는 글은 사용자의 말 뒤에 첨부 목록을 붙이고, 메모는 본문 대신 ID와 읽는 방법만 싣는다", () => {
     const text = composeChatMessage({
       text: "이 설계를 검토해 줘",

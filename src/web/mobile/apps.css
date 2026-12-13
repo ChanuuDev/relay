@@ -37,7 +37,7 @@
 .m-text { min-height: 44px; padding: 0 6px; border: 0; background: none; color: var(--link); font: inherit; font-size: var(--fs-12); font-weight: 550; }
 /* 하단에 뜨는 주된 동작. 본문은 그 아래까지 이어지고, 끝에서는 가리지 않을 만큼 비워 둔다. */
 .m-cta { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; padding: 34px var(--m-gap) calc(16px + var(--m-safe-bottom)); pointer-events: none;
-  background: linear-gradient(to top, var(--m-base) 30%, color-mix(in srgb, var(--m-base) 72%, transparent) 62%, transparent); }
+  background: linear-gradient(to top, color-mix(in srgb, var(--m-base) 55%, transparent), transparent); }
 .m-cta > * { pointer-events: auto; }
 .m-primary { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; max-width: 720px; min-height: 54px; margin-inline: auto; padding: 8px 20px; border: 0; border-radius: 27px; background: var(--primary); color: var(--primary-foreground); font: inherit; font-size: calc(17px * var(--font-scale)); font-weight: 650; letter-spacing: -.02em; }
 .m-primary svg { width: 20px; height: 20px; }
@@ -228,15 +228,13 @@
 .m-sessions .row-summary { height: auto; }
 .m-sessions .pager { min-height: 48px; padding: 0 calc(var(--m-gap) - 8px) 0 var(--m-gap); border-top: 1px solid var(--m-line); }
 /* ── 태스크 ──────────────────────────────────────── */
-.m-progress { display: flex; align-items: center; gap: 24px; padding: 14px 0 26px; }
-.m-ring { position: relative; display: grid; place-items: center; flex: 0 0 auto; width: 96px; height: 96px; }
-.m-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
-.m-ring circle { fill: none; stroke: color-mix(in srgb, var(--foreground) 11%, transparent); stroke-width: 5.5; }
-.m-ring circle[data-fill] { stroke: var(--primary); transition: stroke-dasharray .3s ease-out; }
-.m-ring b { font-size: calc(22px * var(--font-scale)); font-weight: 650; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.m-progress > div { min-width: 0; }
-.m-progress p { margin: 0; overflow: hidden; color: var(--muted-foreground); text-overflow: ellipsis; white-space: nowrap; }
-.m-progress h2 { margin: 0; font-size: calc(30px * var(--font-scale)); line-height: calc(40px * var(--font-scale)); font-weight: 700; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+.m-progress { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 14px 0 20px; }
+.m-progress p { grid-area: 1 / 1; margin: 0; font-size: calc(21px * var(--font-scale)); font-weight: 680; letter-spacing: -.035em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-progress h2 { grid-area: 1 / 2; margin: 0; color: var(--muted-foreground); font-size: var(--fs-12); font-weight: 550; font-variant-numeric: tabular-nums; }
+.m-progress progress { grid-column: 1 / -1; width: 100%; height: 6px; border: 0; border-radius: 6px; overflow: hidden; appearance: none; background: var(--m-line); }
+.m-progress progress::-webkit-progress-bar { background: transparent; }
+.m-progress progress::-webkit-progress-value { background: var(--system-green); border-radius: 6px; }
+.m-progress progress::-moz-progress-bar { background: var(--system-green); border-radius: 6px; }
 /* 하나만 고르는 알약. */
 .m-switch { display: flex; margin-block: 0 18px; padding: 3px; border: 1px solid var(--m-edge); border-radius: 27px; background: var(--m-glass); }
 .m-switch > button { flex: 1; min-width: 0; min-height: 46px; padding: 4px 8px; border: 1px solid transparent; border-radius: 23px; background: none; color: var(--foreground); font: inherit; font-weight: 550; letter-spacing: -.02em; }
@@ -1067,3 +1065,26 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .mobile .recent-remove { top: 4px; right: 4px; width: 36px; height: 36px; opacity: 1; }
 .mobile .recent-remove svg { width: 16px; height: 16px; }
 @media (orientation: landscape) and (max-height: 480px) { .mobile .browser-viewport { aspect-ratio: auto; flex: 1; } }
+
+/* 공통 유리 표면. 긴 목록에는 행마다 필터를 만들지 않는다. */
+.mobile :is(.m-nav-pair, .m-top > .m-round, .mh-head > button, .mh-next, .mh-grass, .mh-recent, .m-switch, .m-week, .m-canvas-zoom, .m-canvas-eye) {
+  background-image: linear-gradient(125deg, #ffffff14, transparent 58%, #ffffff05);
+  box-shadow: inset 0 1px 0 #ffffff2e, inset 1px 0 1px #ffffff0d, 0 9px 22px -8px #09142c36;
+  backdrop-filter: blur(20px) saturate(135%);
+}
+.mobile :is(.m-card, .m-views, .m-note-search label, .m-add-bar, .files-list[data-view="list"]) {
+  background-image: linear-gradient(115deg, #ffffff0e, transparent 55%, #ffffff04);
+  box-shadow: inset 0 1px 0 #ffffff24, 0 8px 20px -9px #09142c36;
+}
+.mobile :is(.m-week, .files-list[data-view="list"]) { border-radius: var(--m-radius); background-color: var(--m-glass); border: 1px solid var(--m-edge); }
+.mobile .files-list[data-view="list"] { margin: 0 var(--m-gap) 12px; padding-inline: 8px; }
+.mobile .m-note-child { background: var(--m-glass); padding-inline: 12px; }
+.mobile .m-note-child:not(.m-note-child + .m-note-child) { border-top-left-radius: 20px; border-top-right-radius: 20px; box-shadow: inset 0 1px 0 #ffffff38; }
+.mobile .m-note-child:not(:has(+ .m-note-child)) { border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; }
+.mobile .m-note-child:active { background: var(--m-picked); }
+.mobile :is(.files-cell-name .files-icon, .m-note-child > svg:first-child) { width: 26px; height: 26px; filter: drop-shadow(0 2px 3px #121b3629); fill: color-mix(in srgb, currentColor 30%, transparent); }
+.mobile :is(.files-cell-name .files-icon[data-tone="folder"], .m-note-child .lucide-folder) { color: #ffe2a1; fill: #f9b74f; stroke-width: 1.4; }
+.mobile .m-note-child[data-document] > svg:first-child { color: #78baff; }
+.mobile .bp-stage { background-color: color-mix(in srgb, var(--m-glass) 60%, transparent); }
+.mobile .m-canvas-bar { border-top: none; }
+.mobile .m-canvas-eye { color: var(--foreground); background-color: var(--m-glass); border: 1px solid var(--m-edge); }

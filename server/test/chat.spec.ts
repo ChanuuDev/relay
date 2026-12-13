@@ -283,6 +283,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     await pc.go(plan);
     expect((await send(id, "아직")).body.error.code).toBe("CONFLICT");
     await pc.event(plan, 1, pc.accepted(plan));
+    await pc.event(plan, 2, { kind: "progress", model: null, activity: { tools: 0, notes: ["확인 중"], errors: [], open: true } });
     const steer = { text: "파랑으로", attachments: [], intent: "steer", turnId: plan.turnId, runId: plan.runId, requestId: requestId() };
     const waiting = send(id, "파랑으로", steer).then((response) => response);
     const { controls } = await pc.claim(3_000);
@@ -291,13 +292,15 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     await pc.post("/api/v1/execution/control", { threadId: id, requestId: steer.requestId, state: "written", error: null });
     expect((await waiting).status).toBe(201);
     expect((await send(id, "파랑으로", steer)).status).toBe(201);
-    expect((await detail(id)).messages.map((item) => item.text)).toEqual(["하나", "파랑으로", ""]);
+    const saved = (await detail(id)).messages;
+    expect(saved.map((item) => item.text)).toEqual(["하나", "파랑으로", ""]);
+    expect(saved[1]!.activity?.steer).toEqual({ replyId: saved[2]!.id, afterSteps: 1 });
     expect((await send(id, "파랑으로", { ...steer, requestId: requestId(), runId: "run_old" })).body.error.code).toBe("STALE_RUN");
     const refused = send(id, "거절될 말").then((response) => response);
     const next = await pc.claim(3_000);
     await pc.post("/api/v1/execution/control", { threadId: id, requestId: next.controls[0]!.requestId, state: "failed", error: "이 봇은 말을 더할 수 없습니다." });
     expect((await refused).body.error.message).toBe("이 봇은 말을 더할 수 없습니다.");
-    await pc.event(plan, 2, pc.settled(plan, "", { state: "failed", error: "끊김" }));
+    await pc.event(plan, 3, pc.settled(plan, "", { state: "failed", error: "끊김" }));
     await t.post(`/api/v1/chats/${id}/retry`);
     expect((await pc.plan()).text).toBe("하나\n\n파랑으로");
   });

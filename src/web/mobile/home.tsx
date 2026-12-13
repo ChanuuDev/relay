@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bell, CalendarDays, ChevronLeft, ChevronRight, Flame, Settings } from "lucide-react";
+import { Bell, CalendarDays, ChevronLeft, ChevronRight, Ellipsis, Flame, Menu, Settings } from "lucide-react";
 import { activityStreaks, addDays, weekdayOf, type ActivityResult } from "@relay/core";
 import { APP_IDS, type AppId } from "../lib/app-config";
 import { useBlueprints } from "../lib/blueprint";
@@ -9,6 +9,7 @@ import { useChat } from "../lib/chat";
 import { labelOf, openNote, pathOf, useNotes } from "../lib/notes";
 import { useNoteGraph } from "../lib/note-graph-prefs";
 import { dateKey, eventLabel, openTask, taskLabel, timeZone, usePlanner } from "../lib/planner";
+import { HomeIcon } from "./home-icon";
 import { pickApp, showHome, useMobileNav } from "./nav";
 
 const defaults: AppId[] = ["chat", "notes", "tasks", "blueprint", "calendar", "sessions", "files", "board", "office"];
@@ -31,7 +32,7 @@ function Clock({ now }: { now: Date }) {
     .sort((a, b) => a.start.localeCompare(b.start))[0], [events, stamp, today]);
   const date = next?.start.slice(0, 10);
   const when = !date || date === today ? "" : date === addDays(today, 1) ? "내일 " : Number(date.slice(5, 7)) + "월 " + Number(date.slice(8)) + "일 ";
-  return <button type="button" className="mh-clock" data-period={hour < 6 || hour >= 19 ? "night" : hour < 11 ? "morning" : hour < 17 ? "day" : "sunset"}
+  return <button type="button" className="mh-clock"
     onClick={() => { if (next) openEvent(next.id); else { useCalendarView.getState().go(today); pickApp("calendar"); } }}>
     <span>{dayLabel.format(now)}</span>
     <strong>{hour % 12 || 12}:{minute}<small>{hour < 12 ? "오전" : "오후"}</small></strong>
@@ -65,10 +66,6 @@ function Grass({ today }: { today: string }) {
   </button>;
 }
 
-function Icon({ id, day }: { id: AppId | "all-apps"; day: number }) {
-  return <span className="mh-icon" aria-hidden="true"><img alt="" src={"/icons/mobile/" + id + ".svg"} />{id === "calendar" && <b>{day}</b>}</span>;
-}
-
 function Recent({ now }: { now: Date }) {
   const [more, setMore] = useState(false);
   const visits = useMobileNav((state) => state.visits);
@@ -82,7 +79,7 @@ function Recent({ now }: { now: Date }) {
       : app === "chat" && thread ? { title: thread.title, context: "채팅 · " + thread.targetName, open: () => { void useChat.getState().select(id); pickApp("chat"); } } : null;
     if (!row) return null;
     const minutes = Math.floor((now.getTime() - at) / 60000);
-    return <button key={app + id} type="button" onClick={row.open} className="mh-recent-row"><Icon id={app} day={now.getDate()} />
+    return <button key={app + id} type="button" onClick={row.open} className="mh-recent-row"><HomeIcon id={app} />
       <span>{row.title}<small>{row.context}</small></span>
       <small>{minutes < 1 ? "방금" : minutes < 60 ? minutes + "분 전" : minutes < 1440 ? Math.floor(minutes / 60) + "시간 전" : Math.floor(minutes / 1440) + "일 전"}</small></button>;
   }).filter(Boolean);
@@ -114,13 +111,19 @@ export function MobileHome({ names }: { names: Record<AppId, string> }) {
     try { localStorage.setItem(orderKey, JSON.stringify(next)); } catch { /* 이번 화면에서만 적용한다. */ }
   }
   const tile = (id: AppId | "all-apps") => <button type="button" key={id} onClick={() => id === "all-apps" ? showHome("apps") : pickApp(id)}>
-    <Icon id={id} day={now.getDate()} /><span>{id === "all-apps" ? "전체 앱" : names[id]}</span>
+    <HomeIcon id={id} /><span>{id === "all-apps" ? "전체 앱" : names[id]}</span>
     {id === "blueprint" && unread > 0 && <span className="m-count">{unread}</span>}</button>;
   return <div className="mh" key={page}>
     {page === "home" ? <>
-      <header><h1><img src="/icons/app-192.png" alt="" />Relay</h1>
-        <button type="button" aria-label={"블루프린트 수신함, 새 회신 " + unread + "건"} onClick={() => { useBlueprints.getState().setView("inbox"); pickApp("blueprint"); }}><Bell />{unread > 0 && <span className="m-dot" />}</button>
-        <button type="button" aria-label="설정" onClick={() => pickApp("settings")}><Settings /></button></header>
+      <header className="mh-head">
+        <button type="button" aria-label="앱 메뉴" onClick={() => showHome("apps")}><Menu /></button>
+        <h1>Relay</h1>
+        <button type="button" aria-label="홈 옵션" popoverTarget="mh-options"><Ellipsis />{unread > 0 && <span className="m-dot" />}</button>
+        <div id="mh-options" popover="auto">
+          <button type="button" aria-label={"블루프린트 수신함, 새 회신 " + unread + "건"} onClick={() => { useBlueprints.getState().setView("inbox"); pickApp("blueprint"); }}><Bell />수신함 {unread || ""}</button>
+          <button type="button" aria-label="설정" onClick={() => pickApp("settings")}><Settings />설정</button>
+        </div>
+      </header>
       <Clock now={now} />
       <nav aria-label="홈 바로가기" className="mh-grid">{apps.map(tile)}{tile("all-apps")}</nav>
       <Grass today={dateKey(now)} />
@@ -130,7 +133,7 @@ export function MobileHome({ names }: { names: Record<AppId, string> }) {
         <button type="button" className="m-text" onClick={() => page === "apps" ? showHome("edit") : history.back()}>{page === "apps" ? "바로가기 편집" : "완료"}</button></header>
       {page === "apps" ? <nav className="mh-grid">{APP_IDS.map(tile)}</nav> : <>
         <p>이미 배치한 앱을 고르면 두 앱의 자리가 바뀝니다.</p>
-        {apps.map((id, i) => <label className="mh-edit" key={i}>{i + 1}<Icon id={id} day={now.getDate()} />
+        {apps.map((id, i) => <label className="mh-edit" key={i}>{i + 1}<HomeIcon id={id} />
           <select aria-label={String(i + 1) + "번 바로가기"} value={id} onChange={(event) => replace(i, event.target.value as AppId)}>
             {APP_IDS.map((app) => <option key={app} value={app}>{names[app]}</option>)}</select></label>)}
       </>}

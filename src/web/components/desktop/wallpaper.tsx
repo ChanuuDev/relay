@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { syncTitlebarColor } from "../../lib/pwa";
 import { useUI } from "../../lib/store";
-import { DEFAULT_WALLPAPER, presetUrl } from "../../lib/wallpaper";
+import { DEFAULT_WALLPAPER, displayedWallpaper, presetUrl } from "../../lib/wallpaper";
 
 const LAYERS = ["dark", "light"] as const;
 /** CSS의 `.wallpaper-image` 전환(300ms)보다 조금 길게 두고, 그 뒤에 가려지거나 걷힌 사진을 치운다. */
@@ -18,8 +18,9 @@ const prune = (layers: Layer[]) => {
 
 /** 바닥은 토큰 그라디언트(색상 프리셋이면 그 색), 그 위에 테마별 기본 사진 2장, 맨 위에 고른 사진.
  *  기본 사진은 불투명도로 테마를 오가고, 고른 사진은 로드가 끝난 뒤 크로스페이드한다. */
-export function Wallpaper({ dark }: { dark: boolean }) {
-  const choice = useUI((state) => state.wallpaper);
+export function Wallpaper({ dark, mobile = false }: { dark: boolean; mobile?: boolean }) {
+  const saved = useUI((state) => state.wallpaper);
+  const choice = displayedWallpaper(saved, mobile);
   const images = useUI((state) => state.customImages);
   const custom = choice.kind === "custom" ? images.find((image) => image.id === choice.id)?.url ?? null : null;
   // 내 사진을 골랐지만 아직(또는 더는) 없으면 기본 바탕화면을 보인다.

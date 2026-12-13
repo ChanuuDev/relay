@@ -11,6 +11,12 @@ export const COLORS: readonly { id: ColorId; label: string }[] = [
 ];
 export const WALLPAPER_KEY = "relay-wallpaper";
 export const DEFAULT_WALLPAPER: WallpaperChoice = { kind: "color", id: "graphite" };
+const MOBILE_DEFAULT: WallpaperChoice = { kind: "dynamic" };
+/** 선택한 설정은 공유한다. 아직 고른 적 없는 모바일에서만 낮과 밤 사진으로 시작한다. */
+export function displayedWallpaper(saved: WallpaperChoice, mobile: boolean): WallpaperChoice {
+  return mobile && saved === DEFAULT_WALLPAPER ? MOBILE_DEFAULT : saved;
+}
+
 export const MAX_CUSTOM_IMAGES = 20;
 export const presetUrl = (id: PresetId) => `/wallpapers/${id}.jpg`;
 

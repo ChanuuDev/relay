@@ -284,6 +284,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
   await expect(phone.locator(".mobile")).toBeVisible();
   await expect(phone.locator(".menubar, .dock")).toHaveCount(0);
   // 로그인하면 홈에서 시작한다.
+  await phone.getByRole("button", { name: "홈 옵션" }).tap();
   await phone.locator(".mh").getByRole("button", { name: "설정", exact: true }).tap();
   await expect(appView(phone, "settings")).toBeVisible();
   await openLeft(phone);

@@ -63,6 +63,10 @@ export type ChatActivity = {
   notes: string[];
   errors: string[];
   steps?: ChatStep[];
+  /** 긴 작업에서 보관 범위 앞쪽으로 밀려난 걸음 수. */
+  stepOffset?: number;
+  /** 작업 중 사용자가 보낸 말에만 기록한다. 봇의 답은 한 메시지로 유지한다. */
+  steer?: { replyId: string; afterSteps: number };
   /** 다른 실행이 끝나기를 기다리며 줄 서 있다(아직 봇이 시작하지 않았다). */
   queued?: boolean;
   /** 줄 서 있는 까닭 한 줄(앞의 일, 같은 폴더를 고치는 다른 봇, 찬 자리). */
@@ -98,6 +102,11 @@ export function chatStepsOf(activity: ChatActivity | null | undefined): ChatStep
   if (!activity) return [];
   if (activity.steps) return activity.steps;
   return [...activity.notes.map((text): ChatStep => ({ kind: "note", text })), ...activity.errors.map((text): ChatStep => ({ kind: "error", text }))];
+}
+
+export function steerActivity(replyId: string, activity: ChatActivity | null): ChatActivity {
+  const afterSteps = (activity?.stepOffset ?? 0) + chatStepsOf(activity).length;
+  return { tools: 0, notes: [], errors: [], steer: { replyId, afterSteps } };
 }
 
 export type ChatThread = {

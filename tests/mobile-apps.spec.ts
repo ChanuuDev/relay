@@ -83,10 +83,15 @@ test("chat-steer: Codex 작업 도중에 같은 차례로 질문하고 화면을
   await chat.getByRole("button", { name: "말 더하기" }).tap();
   await expect(chat.locator('.chat-msg[data-role="user"]').last()).toContainText("테스트 결과도 알려 줘");
   await shot(page, "working-steer");
-  await group.locator("summary").tap();
-  await expect(group.locator(".chat-tool")).toBeVisible();
-  await expect(note).toBeVisible();
+  await expect(chat.locator(".chat-pending")).toHaveCount(1);
+  const before = chat.locator(".chat-before-steer");
+  await expect(before.locator(".chat-step-note")).toContainText("살펴보겠습니다.");
+  await expect(before.locator(".chat-tool")).toBeHidden();
+  await before.locator("summary").tap();
+  await expect(before.locator(".chat-tool")).toBeVisible();
+  await expect(before.locator(".chat-step-note")).toBeVisible();
   await openMobile(page);
+  await expect(chat.locator('.chat-before-steer + [data-role="user"]')).toContainText("테스트 결과도 알려 줘");
   await expect(chat.locator('.chat-msg[data-role="user"]').last()).toContainText("테스트 결과도 알려 줘");
   await expect(chat.locator('.chat-msg[data-role="assistant"]').last()).toContainText("테스트 결과도 알려 줘", { timeout: 25_000 });
   await expect(chat.locator(".chat-send-state")).toHaveCount(0);

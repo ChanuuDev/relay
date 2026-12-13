@@ -237,12 +237,17 @@ test("Relay 봇: 화면에서 허락·거절한 대로 돌고, 늘 허락한 명
   await input.press("Enter");
   await expect(input).toHaveAttribute("aria-placeholder", "하는 일에 말을 더할 수 있습니다", { timeout: 20_000 });
   await expect(chat.getByRole("button", { name: "답 멈추기" })).toBeVisible();
+  await expect(chat.locator(".chat-msg").last()).toContainText("살펴보겠습니다.");
   await input.fill("표로 정리해 주세요");
   await expect(chat.getByRole("button", { name: "말 더하기" })).toBeVisible();
   await input.press("Enter");
   await expect(chat.locator(".chat-msg").nth(-2)).toContainText("표로 정리해 주세요");
   await expect(answer.locator(":scope > .chat-reply .chat-prose")).toContainText("천천히 해 주세요 #more + 표로 정리해 주세요", { timeout: 20_000 });
   await expect(chat.locator(".chat-msg")).toHaveCount(7);
+  const before = chat.locator(".chat-before-steer");
+  await expect(before).toContainText("살펴보겠습니다.");
+  await expect(chat.locator('.chat-before-steer + [data-role="user"]')).toContainText("표로 정리해 주세요");
+  await expect(answer).not.toContainText("살펴보겠습니다.");
   expect(errors).toEqual([]);
 });
 

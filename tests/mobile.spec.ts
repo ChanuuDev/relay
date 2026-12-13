@@ -20,6 +20,8 @@ test("home: 홈의 두 줄 바로가기와 전체 앱, 메모 탐색과 검색 �
   const grid = page.getByRole("navigation", { name: "홈 바로가기" });
   await expect(grid.getByRole("button")).toHaveCount(10);
   await expect(page.locator(".mh-weeks > span")).toHaveCount(22);
+  const sundays = await page.locator(".mh-weeks i:first-of-type").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().top));
+  expect(new Set(sundays).size).toBe(1);
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
     const layout = await grid.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
@@ -38,6 +40,13 @@ test("home: 홈의 두 줄 바로가기와 전체 앱, 메모 탐색과 검색 �
   await expect(grid.getByRole("button").first()).toContainText("태스크");
   await grid.getByText("메모").tap();
   const notes = appView(page, "notes"), list = notes.locator(".m-note-list");
+  const pair = page.locator(".m-nav-pair button");
+  await expect(pair.first()).toHaveAccessibleName("메뉴 열기");
+  await expect(pair.last()).toHaveAccessibleName("뒤로가기");
+  await expect(page.locator(".m-title button")).toHaveText("메모");
+  await pair.last().tap();
+  await expect(grid).toBeVisible();
+  await grid.getByText("메모").tap();
   await expect(title(page)).toHaveText("메모 홈");
   await expect(left(page).locator(".notes-tree")).toHaveCount(0);
   for (const name of ["Relay", "설계", "모바일 설계안"]) await list.getByText(name, { exact: true }).tap();
@@ -62,7 +71,8 @@ test("home: 홈의 두 줄 바로가기와 전체 앱, 메모 탐색과 검색 �
 test("shell: 왼쪽은 현재 앱의 메뉴와 하단 전체 앱·설정을 보여 준다", async ({ page }) => {
   const errors = watchErrors(page);
   await openMobile(page);
-  await expect(page.locator(".dock, .menubar, .wallpaper")).toHaveCount(0);
+  await expect(page.locator(".dock, .menubar")).toHaveCount(0);
+  await expect(page.locator(".mobile > .wallpaper")).toBeVisible();
   await expect(page.locator(".m-app:visible")).toHaveCount(1);
   await expect(appView(page, "chat")).toBeVisible();
   // 본문은 화면 바닥까지 닿는다. 독이 있던 자리를 비워 두지 않는다.

@@ -296,7 +296,7 @@ function MobileRoot() {
   useSharedAppearance();
   useServerLaunch(connection === "offline", health.error);
   useEffect(() => { document.title = "Relay"; syncTitlebarColor(); }, [dark]);
-  return <MobileShell connection={connection} view={(app) => <AppView app={app} health={health} />}>
+  return <MobileShell dark={dark} connection={connection} view={(app) => <AppView app={app} health={health} />}>
     <InboxToasts />
     {updateReady && <UpdateToast build={health.data?.build} onClose={() => setUpdateReady(false)} />}
     <Feedback />

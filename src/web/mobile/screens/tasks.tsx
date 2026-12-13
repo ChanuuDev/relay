@@ -60,13 +60,10 @@ export function AddBar({ id, label, onAdd }: { id: string; label: string; onAdd(
   </form></div>;
 }
 
-/** 끝낸 만큼 채운 고리. */
 function Progress({ name, done, total }: { name: string; done: number; total: number }) {
-  const percent = percentOf(done, total);
   return <header className="m-progress">
-    <span className="m-ring" role="img" aria-label={`완료율 ${percent}%`}><svg viewBox="0 0 100 100" aria-hidden="true">
-      <circle cx="50" cy="50" r="46" /><circle cx="50" cy="50" r="46" pathLength={100} strokeDasharray={`${percent} 100`} data-fill="" /></svg><b aria-hidden="true">{percent}%</b></span>
-    <div><p>{name}</p><h2>{done} / {total} 완료</h2></div>
+    <h2>{done} / {total} 완료</h2><p>{name}</p>
+    <progress value={done} max={total || 1} aria-label="완료율" />
   </header>;
 }
 

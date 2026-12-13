@@ -343,3 +343,15 @@ test("투명도를 줄이면 흐림 없이도 경계와 입력창이 읽기 쉽�
   expect(await chat.locator(".chat-input").evaluate((element) => { const style = getComputedStyle(element, "::before"); return [style.backdropFilter, style.backgroundColor]; })).toEqual(["none", "rgb(36, 36, 38)"]);
   await shot(page, "composer-opaque");
 });
+
+test("Page Up·Down: 긴 초안을 이동해도 채팅 칸 자체가 밀리지 않는다", async ({ page }) => {
+  const { chat, input } = await prepare(page, {}, [longTalk()]);
+  await input.fill(Array.from({ length: 60 }, (_, i) => "긴 초안 " + i).join("\n"));
+  const pane = chat.locator(".chat-main");
+  const top = (await box(pane)).y;
+  for (const key of ["Control+End", "PageUp", "PageUp", "PageDown", "PageDown", "Control+Home", "PageDown"]) {
+    await input.press(key);
+    await drawn(chat);
+    expect((await box(pane)).y).toBeCloseTo(top, 0);
+  }
+});

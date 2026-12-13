@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { Inject, Injectable } from "@nestjs/common";
 import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import {
-  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, CHAT_ROUTING_VERSION, HANDOFF_POLICY_VERSION, NATIVE_BOT_ENGINE_LABELS, RelayError, chatPreviewOf, chatRequestText, parseChatSend, chatTitleOf, previewExpired, requestReused, reviewRequired, staleRoute, targetUnsupported, turnBusy,
+  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, CHAT_ROUTING_VERSION, HANDOFF_POLICY_VERSION, NATIVE_BOT_ENGINE_LABELS, RelayError, chatPreviewOf, chatRequestText, parseChatSend, chatTitleOf, previewExpired, requestReused, reviewRequired, staleRoute, steerActivity, targetUnsupported, turnBusy,
   type BotEngineBinding, type BuiltContext, type ChatAnswerInput, type ChatAttachment, type ChatDetailResponse, type ChatListResponse, type ChatOpening, type ChatPinInput, type ChatPreviewInput, type ChatPreviewResponse,
   type ChatReceipt, type ChatResolveInput, type ChatRunRef, type ChatSendInput, type ChatStartInput, type ChatSteerInput, type ChatTargetsResponse, type ChatTurnInput, type HandoffScope, type NativeBotEffort, type NativeBotEngine,
 } from "@relay/core";
@@ -216,7 +216,12 @@ export class ChatService {
       const dispatch = turn && await dispatchOf(tx, userId, id, turn.id);
       if (!turn || !dispatch || turn.id !== input.turnId || dispatch.runId !== input.runId) throw new RelayError("STALE_RUN", "그 답은 이미 끝났습니다. 새로 읽은 뒤 다시 보내세요.", 4, 409, { retryable: true });
       if (input.kind === "steer" && turn.state !== "accepted") throw new RelayError("CONFLICT", "봇이 아직 답을 시작하지 않았습니다. 잠시 뒤에 보내 주세요.", 2, 409, { retryable: true });
-      if (input.kind === "steer") await this.checkChats(tx, userId, input.payload.attachments as ChatAttachment[], id);
+      // PC가 수신 확인을 보내기 전에 진행 글이 더 올 수 있다. 접수한 시점의 위치를 보관한다.
+      if (input.kind === "steer") {
+        await this.checkChats(tx, userId, input.payload.attachments as ChatAttachment[], id);
+        const [reply] = await tx.select({ activity: chatMessages.activity }).from(chatMessages).where(oneMessage(turn, turn.replyId));
+        input.payload = { ...input.payload, activity: steerActivity(turn.replyId, reply?.activity ?? null) };
+      }
       await tx.insert(chatSteers).values({ userId, threadId: id, requestId: input.requestId, requestHash: hash, kind: input.kind, turnId: turn.id, runId: dispatch.runId, deviceId: dispatch.deviceId, payload: input.payload, state: "pending" });
       return dispatch.deviceId;
     });

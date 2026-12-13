@@ -1,11 +1,12 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { Grid2x2, Menu, PanelRight, Settings, X } from "lucide-react";
+import { ChevronLeft, Grid2x2, Menu, PanelRight, Settings, X } from "lucide-react";
 import { APPS, APP_IDS, type AppId } from "../lib/app-config";
 import { useBlueprints } from "../lib/blueprint";
 import { useDesktop } from "../lib/desktop-store";
 import { MobileHome } from "./home";
 import { startLongPress } from "./long-press";
 import { closePanel, openPanel, pickApp, showHome, startNav, topOverlay, useMobileNav, type Side } from "./nav";
+import { Wallpaper } from "../components/desktop/wallpaper";
 import type { Connection } from "../components/desktop/menu-bar";
 import { MobileApp, setPlace, useHeading, usePanelTitle } from "./slots";
 
@@ -15,7 +16,7 @@ import { MobileApp, setPlace, useHeading, usePanelTitle } from "./slots";
 /** 모바일에서 부르는 이름. 데스크톱의 창 이름과 같은 앱이다. */
 export const APP_NAMES: Record<AppId, string> = { ...Object.fromEntries(APP_IDS.map((id) => [id, APPS[id].title])) as Record<AppId, string>, tasks: "태스크", calendar: "일정" };
 
-export function MobileShell({ view, connection, children }: { view: (app: AppId) => ReactNode; connection: Connection; children?: ReactNode }) {
+export function MobileShell({ view, connection, children, dark }: { dark: boolean; view: (app: AppId) => ReactNode; connection: Connection; children?: ReactNode }) {
   const app = useDesktop((state) => state.focused);
   const windows = useDesktop((state) => state.windows);
   const panel = useMobileNav((state) => state.panel);
@@ -30,7 +31,7 @@ export function MobileShell({ view, connection, children }: { view: (app: AppId)
   }, []);
   // 패널에서 앱이나 항목을 골라 닫혔으면 초점은 본문으로 간다. 닫기만 했으면 패널을 연 단추로 돌아간다(Panel).
   return <div className="mobile" data-app={app ?? "home"} data-panel={panel ?? undefined}>
-    <div className="m-aurora" aria-hidden="true" />
+    <Wallpaper dark={dark} mobile />
     <div className="m-stage" inert={panel !== null}>
       {app && <TopBar app={app} />}
       {connection === "offline" && <p className="m-offline" role="status">연결이 끊겨 다시 잇는 중입니다. 적던 내용은 그대로 남아 있습니다.</p>}
@@ -53,13 +54,13 @@ function TopBar({ app }: { app: AppId }) {
   const name = APP_NAMES[app];
   return <header className="m-top">
     <div className="m-nav-pair">
-      <button type="button" aria-label="Relay 홈" onClick={() => showHome()}><img src="/icons/app-192.png" alt="" width="28" height="28" />
-        {unread > 0 && <span className="m-dot" role="img" aria-label={`새 회신 ${unread}건`} />}</button>
-      <button type="button" id="m-open-left" className="m-round" aria-label="메뉴 열기" aria-haspopup="dialog" onClick={() => openPanel("left")}><Menu aria-hidden="true" /></button>
+      <button type="button" id="m-open-left" aria-label="메뉴 열기" aria-haspopup="dialog" onClick={() => openPanel("left")}><Menu aria-hidden="true" /></button>
+      <button type="button" aria-label="뒤로가기" onClick={() => history.back()}><ChevronLeft aria-hidden="true" /></button>
     </div>
     <div className="m-title">
-      <h1>{heading?.title || name}</h1>
-      <p>{heading?.subtitle ?? (heading?.title && heading.title !== name ? name : "Relay")}</p>
+      <h1 className="sr-only">{heading?.title || name}</h1>
+      <button type="button" aria-label="Relay 홈" title={heading?.title || name} onClick={() => showHome()}>{name}
+        {unread > 0 && <span className="m-dot" role="img" aria-label={`새 회신 ${unread}건`} />}</button>
     </div>
     <button type="button" id="m-open-right" className="m-round" aria-label="상세 열기" aria-haspopup="dialog" onClick={() => openPanel("right")}><PanelRight aria-hidden="true" /></button>
   </header>;

@@ -15,6 +15,7 @@ import { localPathOfUrl, resolveLocalPaths } from "../../lib/chat-markdown";
 import { pictureName, useLightbox } from "../../lib/chat-lightbox";
 import { markdownExtensions } from "./markdown";
 import { AttachmentChips } from "./chat-attach";
+import { progressSegments } from "../../lib/chat-progress";
 import { groupThreads, useChat, type ChatBot, type ChatGroup, type ChatMessage, type ChatThread } from "../../lib/chat";
 import { canConfigureBots, costText, durationText, errorText, NATIVE_ADAPTER, nativeBotId, useNativeBots, type NativeBotView } from "../../lib/native-bots";
 import { useChatStage } from "../../lib/chat-stage";
@@ -378,6 +379,7 @@ function SwitchLine({ item, reply }: { item: ChatSwitch; reply?: ChatMessage }) 
 
 /** 대화와 그 위에 떠 있는 입력부(children). 대화는 헤더 아래부터 채팅 칸의 맨 아래까지 하나로 구르고, 입력부 둘레에서 서서히 흐려진다. */
 function ChatStage({ messages, bot, loading, draft, thread, relayBotId, children }: { messages: ChatMessage[]; bot: Pick<ChatBot, "name" | "agent">; loading: boolean; draft: boolean; thread?: ChatThread; relayBotId: string | null; children: ReactNode }) {
+  const segments = useMemo(() => progressSegments(messages), [messages]);
   const switches = useMemo(() => (canSwitch(thread) ? chatSwitches(messages) : NO_SWITCHES), [messages, thread]);
   const last = messages.findLast((message) => message.role === "assistant");
   const view = useChatStage({
@@ -404,10 +406,17 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, children
             </ul>
           </div>
           : messages.map((message) => {
+            const segment = segments.get(message.id);
             const line = switches.find((item) => item.messageId === message.id);
             return <Fragment key={message.id}>
               {line && <SwitchLine item={line} reply={messages.find((item) => item.id === line.replyId)} />}
-              <MessageView message={message} bot={bot} last={message === last} thread={thread} relayBotId={relayBotId} />
+              {segment && message.role === "user" && <div className="chat-activity chat-before-steer">
+                <div className="chat-msg-head">{segment.reply.engine ? <EngineMark engine={segment.reply.engine} size={18} /> : <BotMark agent={bot.agent} size={18} />}
+                  <span className="chat-msg-name">{segment.reply.engine ? NATIVE_BOT_ENGINE_LABELS[segment.reply.engine] : bot.name}</span>
+                </div>
+                <ActivitySteps steps={segment.steps} />
+              </div>}
+              <MessageView segment={segment?.steps} message={message} bot={bot} last={message === last} thread={thread} relayBotId={relayBotId} />
             </Fragment>;
           })}
       </div>
@@ -551,11 +560,12 @@ function writeActivityPref(open: boolean) {
  * 봇이 답을 만들며 한 일. 기다리는 동안에는 중간 글을 보여 주고 도구만 접어 둔다.
  * 누르면 도구 호출과 중간 글이 순서대로 펼쳐진다. 기다리는 동안 펼친 것은 다음에도 펼쳐 두고, 답이 오면 접는다.
  */
-function Activity({ message, pending }: { message: ChatMessage; pending: boolean }) {
+function Activity({ message, pending, segment }: { message: ChatMessage; pending: boolean; segment?: ChatStep[] }) {
   const activity = message.activity;
-  const steps = useMemo(() => chatStepsOf(activity), [activity]);
+  const steps = useMemo(() => segment ?? chatStepsOf(activity), [activity, segment]);
   const [live, setLive] = useState(readActivityPref);
   const [after, setAfter] = useState(false);
+  if (!pending && segment) return segment.length ? <div className="chat-activity"><ActivitySteps steps={segment} /></div> : null;
   if (!pending && !(activity && (steps.length > 0 || activity.tools > 0))) return null;
 
   const open = (pending ? live : after) && steps.length > 0;
@@ -674,7 +684,7 @@ function UnsureCard({ threadId, text }: { threadId: string; text: string | null 
   </div>;
 }
 
-function MessageView({ message, bot, last, thread, relayBotId }: { message: ChatMessage; bot: Pick<ChatBot, "name" | "agent">; last: boolean; thread?: ChatThread; relayBotId: string | null }) {
+function MessageView({ message, bot, last, thread, relayBotId, segment }: { segment?: ChatStep[]; message: ChatMessage; bot: Pick<ChatBot, "name" | "agent">; last: boolean; thread?: ChatThread; relayBotId: string | null }) {
   const threadId = thread?.id, switchable = canSwitch(thread), busy = Boolean(thread?.pendingTurn);
   // 답한 에이전트와 모델은 그때의 값이다. 채팅이나 봇의 지금 설정으로 바꿔 보이지 않는다.
   const engine = switchable ? message.engine ?? null : null;
@@ -705,7 +715,7 @@ function MessageView({ message, bot, last, thread, relayBotId }: { message: Chat
       {!pending && <time className="chat-msg-time" dateTime={new Date(message.updatedAt).toISOString()}>{timeOf(message.updatedAt)}</time>}
       {!pending && message.text && <CopyMessage text={message.text} />}
       {switchable && threadId && message.state === "done" && message.text && <PinButton threadId={threadId} message={message} busy={busy} />}</div>
-    <Activity message={message} pending={pending} />
+    <Activity message={message} pending={pending} segment={segment} />
     {pending && threadId && Boolean(message.activity?.asks?.length) && <ul className="chat-asks" aria-label="허락을 기다리는 일">
       {message.activity!.asks!.map((ask) => <AskCard key={ask.id} ask={ask} threadId={threadId} engine={engine} always={!engine || !ownEngine || engine === ownEngine} />)}</ul>}
     {!pending && <>
