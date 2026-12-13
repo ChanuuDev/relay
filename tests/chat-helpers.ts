@@ -39,11 +39,12 @@ export async function sentCopyButton(message: Locator) {
   await expect(copy).toHaveCSS("opacity", "1");
   const layout = await message.evaluate((element) => {
     const bubble = element.querySelector(".chat-bubble")!.getBoundingClientRect();
+    const button = element.querySelector(".chat-bubble-line .chat-copy")!.getBoundingClientRect();
     const meta = element.querySelector(".chat-sent-meta")!.getBoundingClientRect();
     const next = element.nextElementSibling!.getBoundingClientRect();
-    return { below: meta.top >= bubble.bottom, aligned: Math.abs(meta.right - bubble.right) <= 5, clear: meta.bottom <= next.top };
+    return { leftOfBubble: button.right <= bubble.left + 1, below: meta.top >= bubble.bottom, aligned: Math.abs(meta.right - bubble.right) <= 5, clear: meta.bottom <= next.top };
   });
-  expect(layout).toEqual({ below: true, aligned: true, clear: true });
+  expect(layout).toEqual({ leftOfBubble: true, below: true, aligned: true, clear: true });
   return copy;
 }
 

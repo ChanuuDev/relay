@@ -230,31 +230,53 @@ test("hold: 길게 누르면 원래의 우클릭 메뉴가 열리고, 손을 떼
   await expect(menu.getByRole("menuitem", { name: "제목 바꾸기" }).first()).toBeVisible();
 });
 
-test("settings-glass: 모바일 유리 투명도와 배경 어둡기는 따로 반영되고 다시 열어도 유지된다", async ({ page }) => {
+test("settings-glass: 모바일 유리 투명도·배경 투명도·배경 어둡기는 따로 반영되고 다시 열어도 유지된다", async ({ page }) => {
   await openMobile(page);
   await goApp(page, "설정", "settings");
   const settings = appView(page, "settings");
   const glass = settings.getByRole("slider", { name: "유리 투명도" });
+  const bg = settings.getByRole("slider", { name: "배경 투명도" });
   const dim = settings.getByRole("slider", { name: "배경 어둡기" });
   const color = () => settings.locator(".m-glass-controls").evaluate((el) => getComputedStyle(el).backgroundColor);
+  const veil = () => page.locator(".mobile").evaluate((el) => Number(getComputedStyle(el, "::after").opacity));
+  const wallOpacity = () => page.locator(".mobile > .wallpaper").evaluate((el) => Number(getComputedStyle(el).opacity));
   const filter = () => page.locator(".mobile > .wallpaper").evaluate((el) => getComputedStyle(el).filter);
-  const before = await color(), initial = await filter();
+  const statusBar = () => page.locator('meta[name="theme-color"]').getAttribute("content");
+  const before = await color(), initialVeil = await veil(), initialWall = await wallOpacity(), initial = await filter();
+  await expect.poll(statusBar).toMatch(/^rgb\(/);
+  const initialStatus = await statusBar();
   await glass.fill("75");
   await expect.poll(color).not.toBe(before);
   const changed = await color();
+  expect(await veil()).toBe(initialVeil);
   expect(await filter()).toBe(initial);
+  await bg.fill("80");
+  await expect.poll(veil).toBeLessThan(initialVeil);
+  const changedVeil = await veil();
+  expect(await color()).toBe(changed);
+  expect(await filter()).toBe(initial);
+  await bg.fill("20");
+  await expect.poll(wallOpacity).toBeLessThan(initialWall);
+  await bg.fill("80");
+  await expect.poll(veil).toBeCloseTo(changedVeil, 2);
   await dim.fill("70");
   await expect.poll(filter).not.toBe(initial);
+  await expect.poll(statusBar).not.toBe(initialStatus);
   expect(await color()).toBe(changed);
   await page.reload();
   await expect(glass).toHaveValue("75");
+  await expect(bg).toHaveValue("80");
   await expect(dim).toHaveValue("70");
   await expect.poll(color).toBe(changed);
+  await expect.poll(veil).toBeCloseTo(changedVeil, 2);
   await settings.getByRole("button", { name: "유리 효과 기본값 복원" }).tap();
   await expect.poll(color).toBe(before);
+  await expect.poll(veil).toBeCloseTo(initialVeil, 2);
+  await expect.poll(wallOpacity).toBeCloseTo(initialWall, 2);
   await expect.poll(filter).toBe(initial);
   await settings.getByRole("switch", { name: "투명도 줄이기" }).check({ force: true });
   await expect(glass).toBeDisabled();
+  await expect(bg).toBeDisabled();
   await expect(dim).toBeDisabled();
 });
 

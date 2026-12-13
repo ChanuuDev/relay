@@ -46,7 +46,7 @@ test("chat-check: 어떻게 끝났는지 모르는 답은 사람이 확인해야
   await launch();
   const card = chat.locator(".chat-unsure");
   await expect(card).toContainText("결과를 확인해 주세요", { timeout: 30_000 });
-  await expect(input).toHaveAttribute("aria-placeholder", "먼저 위의 결과를 확인해 주세요");
+  await expect(input).toHaveAttribute("aria-placeholder", "Check result above");
   await fits(page); await shot(page, "chat-unsure");
   await card.getByRole("button", { name: "다시 확인" }).tap();
   await expect(card.getByRole("button", { name: "확인했습니다" })).toBeEnabled(); await expect(card).toBeVisible();
@@ -73,10 +73,10 @@ test("chat-denied: 거부된 명령을 답 아래에서 허락하면 봇 설정�
 test("chat-scope: 넘길 범위를 바꾸고 고정한 말을 넘기며, 넘기는 글을 읽어 본다", async ({ page }) => {
   const errors = watchErrors(page);
   const { chat, id, input, send } = await openChat(page, ["비밀 계획 하나", "둘째 이야기"]);
-  const asked = chat.locator('.chat-msg[data-role="user"]').first();
-  await asked.getByRole("button", { name: "꼭 넘길 말로 고정" }).tap();
-  await expect(asked.getByRole("button", { name: "고정 풀기" })).toHaveAttribute("aria-pressed", "true");
-  await asked.getByRole("button", { name: "고정 풀기" }).tap(); await expect(asked.getByRole("button", { name: "꼭 넘길 말로 고정" })).toBeVisible();
+  const reply = chat.locator('.chat-msg[data-role="assistant"]').first();
+  await reply.getByRole("button", { name: "꼭 넘길 말로 고정" }).tap();
+  await expect(reply.getByRole("button", { name: "고정 풀기" })).toHaveAttribute("aria-pressed", "true");
+  await reply.getByRole("button", { name: "고정 풀기" }).tap(); await expect(reply.getByRole("button", { name: "꼭 넘길 말로 고정" })).toBeVisible();
   // 에이전트를 고르는 자리에서 범위도 함께 정한다.
   await chat.locator(".chat-agent").tap();
   const sheet = page.locator(".chat-sheet");

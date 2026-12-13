@@ -61,10 +61,15 @@ export function MobileSettings({ parts, health, connectionText, connection }: { 
 
 export function GlassControls() {
   const { glass, solid, setGlass } = useViewMode();
-  const defaults = glass.transparency === DEFAULT_GLASS.transparency && glass.darkness === DEFAULT_GLASS.darkness;
+  const defaults = glass.transparency === DEFAULT_GLASS.transparency && glass.background === DEFAULT_GLASS.background && glass.darkness === DEFAULT_GLASS.darkness;
+  const items: { key: keyof typeof DEFAULT_GLASS; label: string }[] = [
+    { key: "transparency", label: "유리 투명도" },
+    { key: "background", label: "배경 투명도" },
+    { key: "darkness", label: "배경 어둡기" },
+  ];
   return <section className="m-card m-glass-controls" aria-label="유리 효과">
-    {(["transparency", "darkness"] as const).map((key) => <label key={key}>
-      <span>{key === "transparency" ? "유리 투명도" : "배경 어둡기"}</span>
+    {items.map(({ key, label }) => <label key={key}>
+      <span>{label}</span>
       <span aria-hidden="true">{glass[key]}%</span>
       <input type="range" min="0" max="100" style={{ "--at": glass[key] + "%" } as CSSProperties} value={glass[key]} aria-valuetext={glass[key] + "%"} disabled={solid}
         onChange={(event) => setGlass({ ...glass, [key]: event.currentTarget.valueAsNumber })} />

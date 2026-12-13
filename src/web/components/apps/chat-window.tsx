@@ -698,13 +698,11 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
 
   if (message.role === "user") return <article className="chat-msg" data-message-id={message.id} data-role="user" aria-label="내가 보낸 말">
     <AttachmentChips items={message.attachments} />
-    {switchable && threadId && message.state === "done" ? <div className="chat-bubble-line"><PinButton threadId={threadId} message={message} busy={busy} />{message.text && <UserBubble text={message.text} attachments={message.attachments} relayBotId={relayBotId} />}</div>
-      : message.text && <UserBubble text={message.text} attachments={message.attachments} relayBotId={relayBotId} />}
+    {message.text && <div className="chat-bubble-line"><CopyMessage text={message.text} sent /><UserBubble text={message.text} attachments={message.attachments} relayBotId={relayBotId} /></div>}
     {message.state === "working" && <span className="chat-send-state" role="status">전송 대기 · 현재 작업이 끝나면 전달됩니다</span>}
     {message.state === "failed" && <span className="chat-send-state" role="alert">미전송 · {message.error}</span>}
     {message.state === "done" && message.delivered === false && message.error && <span className="chat-send-state" data-tone="warn" role="status">전달 미확인 · {message.error}</span>}
     <div className="chat-sent-meta">
-      {message.text && <CopyMessage text={message.text} sent />}
       <time className="chat-msg-time" dateTime={new Date(message.createdAt).toISOString()}>{timeOf(message.createdAt)}</time>
     </div>
   </article>;

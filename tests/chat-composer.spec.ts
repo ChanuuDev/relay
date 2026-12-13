@@ -62,6 +62,7 @@ test("대화가 입력부 뒤로 이어지고, 끝에서는 흐림이 걷혀 마
   const { errors, chat, input } = await prepare(page, {}, [longTalk()]);
   const last = chat.locator('.chat-msg[data-role="assistant"]').last();
   await expect(last.locator(PICTURE).last()).toBeVisible();
+  await drawn(chat);
   // 끝: 대화는 칸의 맨 아래까지 차지하지만 마지막 줄은 입력부에서 16px 넘게 떨어져 있고, 흐림은 꺼져 있다.
   await expect.poll(async () => (await stageOf(chat)).distance).toBeLessThan(1);
   const end = await stageOf(chat);
@@ -207,7 +208,7 @@ test("답하는 중에는 말 더하기와 멈추기가 함께 보이고, 좁으
   await input.fill("기다려 줘 #slow");
   await input.press("Enter");
   await expect(chat.getByRole("button", { name: "답 멈추기" })).toBeVisible();
-  await expect(input).toHaveAttribute("aria-placeholder", "하는 일에 말을 더할 수 있습니다");
+  await expect(input).toHaveAttribute("aria-placeholder", "Add a follow-up...");
   await input.fill("이것도 함께");
   const fits = async () => {
     const at = await chat.locator(".chat-tools").evaluate((tools) => { const box = tools.getBoundingClientRect(); return Array.from(tools.querySelectorAll("button"), (item) => item.getBoundingClientRect()).filter((item) => item.width > 0).every((item) => item.left >= box.left - 1 && item.right <= box.right + 1 && item.top >= box.top - 1 && item.bottom <= box.bottom + 1); });

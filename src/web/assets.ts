@@ -94,12 +94,12 @@ export const mermaidFrameHtml = mermaidFrame as unknown as string;
 /** 독바 화면 하나. 무슨 창인지는 <html>에 적는다(styles.css의 html[data-dock-…]). */
 const dockPage = (mark: string, title: string): Asset => ({ body: (dockHtml as unknown as string).replace("%RELAY_BUILD%", buildId).replace("data-dock-window", mark).replace("Relay 독바", title), type: "text/html; charset=utf-8" });
 
-/** 휴대폰 설치 안내에만 잇는 매니페스트. 공통 매니페스트와 같은 앱(id·start_url·scope)이고 화면만 전체화면을 먼저 쓴다.
- *  지원하지 않는 기기에서는 브라우저가 독립 창으로 바꿔 연다. 데스크톱의 제목 표시줄 설정(display_override)은 물려받지 않는다. */
+/** 휴대폰 설치 안내에만 잇는 매니페스트. 공통 매니페스트와 같은 앱(id·start_url·scope)이고 주소창만 숨긴 독립 창(standalone)을 쓴다.
+ *  상단 상태 표시줄(시각·Wi-Fi·알림)을 유지하면서 Relay 배경 색에 맞춘 theme-color를 얹는다. 데스크톱의 제목 표시줄 설정(display_override)은 물려받지 않는다. */
 export function mobileManifest() {
   const { display_override: _, ...common } = JSON.parse(manifest) as Record<string, unknown> & { display_override?: unknown; icons: unknown[] };
   return JSON.stringify({
-    ...common, display: "fullscreen", background_color: "#101114", theme_color: "#101114",
+    ...common, display: "standalone", background_color: "#101114", theme_color: "#101114",
     icons: [...common.icons, ...[192, 512].map((size) => ({ src: `/icons/maskable-${size}.png`, sizes: `${size}x${size}`, type: "image/png", purpose: "maskable" }))],
   }, null, 2);
 }

@@ -4,7 +4,7 @@
 /* ── 토큰 ─────────────────────────────────────────── */
 :root[data-mobile-shell] {
   /* 가운데 값은 기존 표면별 농도. 끝까지 올려도 글자가 배경에 묻히지 않게 최소 농도를 둔다. */
-  --m-transparency: .5; --m-darkness: .35;
+  --m-transparency: .5; --m-bg-transparency: .5; --m-darkness: .35;
   --m-brightness: calc(1.28 - var(--m-darkness) * .8);
   --background: #f5f6f9; --foreground: #16181d; --card: #ffffff; --card-foreground: #16181d;
   --popover: rgba(252, 252, 254, .97); --popover-foreground: #16181d;
@@ -45,9 +45,9 @@ html[data-mobile-shell], html[data-mobile-shell] body { background: var(--m-base
 html[data-mobile-shell] body { font-size: var(--fs-13); line-height: 1.56; -webkit-text-size-adjust: 100%; }
 .mobile { position: fixed; inset: 0; height: 100vh; height: 100dvh; overflow: hidden; overflow: clip; isolation: isolate; background: var(--m-base); color: var(--foreground); }
 html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keyboard-bottom, 0px); height: auto; --m-safe-bottom: 0px; }
-.mobile > .wallpaper { inset: -32px; filter: blur(13px) brightness(var(--m-brightness)); }
+.mobile > .wallpaper { inset: -32px; opacity: min(1, var(--m-bg-transparency) * 2); filter: blur(13px) brightness(var(--m-brightness)); }
 .mobile[data-app="home"] > .wallpaper { filter: blur(7px) brightness(var(--m-brightness)); }
-.mobile::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(#eef3ffc9, #f3f5ffad, #eef3ffca); }
+.mobile::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: clamp(0, 2 - var(--m-bg-transparency) * 2, 1); background: linear-gradient(#eef3ffc9, #f3f5ffad, #eef3ffca); }
 .dark .mobile::after { background: linear-gradient(#101b396b, #16132b80 32%, #09152f9c 70%, #0811287a); }
 .dark .mobile[data-app="home"]::after { background: linear-gradient(#10193257, #26173142 31%, #11142b77 60%, #0e112059); }
 :root[data-solid] .mobile > .wallpaper, :root[data-solid] .mobile::after { display: none; }

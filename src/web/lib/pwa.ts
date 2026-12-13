@@ -75,13 +75,66 @@ function photoTone(image: HTMLImageElement, x: number, w: number, h: number): Rg
   } catch { return null; }
 }
 
+const clampChannel = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const blendColor = (over: Rgba, under: Rgba, alpha = over[3]): Rgba => [
+  over[0] * alpha + under[0] * (1 - alpha),
+  over[1] * alpha + under[1] * (1 - alpha),
+  over[2] * alpha + under[2] * (1 - alpha),
+  1,
+];
+
+/** 모바일 화면 상단(배경화면 + 밝기 + 배경 투명도 + 반투명 베일)의 실제 색을 계산해 OS 상태 표시줄에 맞춘다. */
+function mobileStatusColor(mobile: HTMLElement): string | null {
+  const style = getComputedStyle(mobile);
+  const base = rgba(style.getPropertyValue("--m-base"));
+  if (!base) return style.getPropertyValue("--m-top").trim() || null;
+  const solid = document.documentElement.hasAttribute("data-solid") || window.matchMedia("(prefers-reduced-transparency: reduce)").matches;
+  if (solid) return `rgb(${base.slice(0, 3).map(Math.round).join(", ")})`;
+
+  const root = getComputedStyle(document.documentElement);
+  const bg = parseFloat(root.getPropertyValue("--m-bg-transparency"));
+  const bgAlpha = Number.isFinite(bg) ? bg : 0.5;
+  const darkSetting = parseFloat(root.getPropertyValue("--m-darkness"));
+  const brightness = 1.28 - (Number.isFinite(darkSetting) ? darkSetting : 0.35) * 0.8;
+  const wallOpacity = Math.min(1, bgAlpha * 2);
+  const veilOpacity = clampChannel(2 - bgAlpha * 2, 0, 1);
+
+  const dark = document.documentElement.classList.contains("dark");
+  const isHome = mobile.dataset.app === "home";
+  const wallpaper = mobile.querySelector<HTMLElement>(":scope > .wallpaper");
+  const photo = wallpaper ? Array.from(wallpaper.querySelectorAll<HTMLImageElement>(".wallpaper-image[data-active]")).at(-1) : undefined;
+  const dynamicHome = isHome && Boolean(wallpaper?.querySelector("[data-layer][data-active]"));
+
+  let behind: Rgba = (photo?.complete ? photoTone(photo, 0, window.innerWidth, 48) : null)
+    ?? (wallpaper ? rgba(getComputedStyle(wallpaper).getPropertyValue("--wallpaper-top")) : null)
+    ?? base;
+  if (dynamicHome) {
+    const curveTop: Rgba = dark ? [35, 50, 74, 1] : [220, 230, 238, 1];
+    behind = blendColor(curveTop, behind, 0.92 * veilOpacity);
+  }
+  const lit: Rgba = [clampChannel(behind[0] * brightness, 0, 255), clampChannel(behind[1] * brightness, 0, 255), clampChannel(behind[2] * brightness, 0, 255), 1];
+  let surface = blendColor(lit, base, wallOpacity);
+
+  // .mobile::after의 상단 반투명 베일을 겹쳐 상태 표시줄과 본문 경계가 튀지 않게 한다.
+  const veil: Rgba = dynamicHome
+    ? (dark ? [19, 26, 38, 0.15] : [255, 255, 255, 0.07])
+    : dark
+      ? (isHome ? [16, 25, 50, 0.34] : [16, 27, 57, 0.42])
+      : [238, 243, 255, 0.79];
+  surface = blendColor(veil, surface, veil[3] * veilOpacity);
+  return `rgb(${surface.slice(0, 3).map(Math.round).join(", ")})`;
+}
+
 /** 설치한 앱의 제목 표시줄 색(theme-color)을 메뉴바 유리의 겉보기 색에 맞춘다. 유리 뒤 바탕화면의 평균색에 메뉴바의 채도 필터와
  *  반투명 채움을 겹쳐 계산한다. 제목 표시줄을 숨긴 앱에서는 창 조작 버튼이 놓이는 오른쪽 끝을, 아니면 메뉴바 전체 폭을 잰다.
  *  메뉴바가 없는 별도 창(앱 하나만 띄운 창)은 그 앱의 상단바가 제목 표시줄을 대신하므로 그 막대를 잰다. */
 export function syncTitlebarColor() {
-  // 모바일 화면은 메뉴바와 바탕화면이 없다. 상태 표시줄을 화면 맨 위의 바탕색에 맞춘다.
   const top = document.querySelector<HTMLElement>(".mobile");
-  if (top) { document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(top).getPropertyValue("--m-top").trim()); return; }
+  if (top) {
+    const color = mobileStatusColor(top);
+    if (color) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", color);
+    return;
+  }
   const menubar = document.querySelector<HTMLElement>(".menubar") ?? document.querySelector<HTMLElement>("[data-popout-titlebar]");
   const wallpaper = document.querySelector<HTMLElement>(".wallpaper");
   const meta = document.querySelector('meta[name="theme-color"]');

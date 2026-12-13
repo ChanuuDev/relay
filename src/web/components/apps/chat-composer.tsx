@@ -108,7 +108,7 @@ const PLAIN: DraftTune = { engine: null, model: null, effort: null };
 const keepKeyboard = (event: MouseEvent) => event.preventDefault();
 
 /** open은 봇이 답하는 중에도 말을 더할 수 있는 채팅이다(Relay 봇). relayBotId는 Relay 봇의 ID, agent는 봇을 돌리는 에이전트의 이름이다. */
-export function ChatComposer({ draftKey, botName, working, open, thread, relayBotId, agent, model, effort, context, unsure }: {
+export function ChatComposer({ draftKey, botName: _botName, working, open, thread, relayBotId, agent, model, effort, context, unsure }: {
   draftKey: string; botName: string; working: boolean; open: boolean; thread?: ChatThread; relayBotId: string | null; agent?: string; context?: ChatContext;
   /** 앞의 답이 어떻게 끝났는지 몰라, 확인하기 전에는 보낼 수 없다. */
   unsure: boolean;
@@ -280,8 +280,7 @@ export function ChatComposer({ draftKey, botName, working, open, thread, relayBo
     void pickTune({ model: next, effort: kept ? tune.effort : null });
   }
 
-  const switched = Boolean((route?.switching && target) || (draftEngine && ownBot && draftEngine !== ownBot.engine));
-  const placeholder = unsure ? "먼저 위의 결과를 확인해 주세요" : steering ? "하는 일에 말을 더할 수 있습니다" : queue ? "지금 보내면 현재 작업이 끝난 뒤 전달됩니다" : working && liveEngine && !elsewhere ? "작업이 시작되면 바로 질문할 수 있습니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${switched && chosenEngine ? NATIVE_BOT_ENGINE_LABELS[chosenEngine] : botName}에게 보낼 말`;
+  const placeholder = unsure ? "Check result above" : steering ? "Add a follow-up..." : queue ? "Queue next message..." : working && liveEngine && !elsewhere ? "Starting up..." : working ? "Waiting for reply..." : "Ask anything...";
   const measured = route && (route.switching || route.scope.mode !== "auto") ? undefined : context;
   const hasRing = Boolean(relayBot && relayBot.engine !== "antigravity");
   return <form className="chat-composer" onSubmit={(event) => void submit(event)}>

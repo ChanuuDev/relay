@@ -3,6 +3,7 @@ import { ChevronLeft, Grid2x2, Menu, PanelRight, Settings, X } from "lucide-reac
 import { APPS, APP_IDS, type AppId } from "../lib/app-config";
 import { useBlueprints } from "../lib/blueprint";
 import { useDesktop } from "../lib/desktop-store";
+import { syncTitlebarColor } from "../lib/pwa";
 import { useViewMode } from "../lib/view-mode";
 import { MobileHome } from "./home";
 import { startLongPress } from "./long-press";
@@ -28,16 +29,20 @@ export function MobileShell({ view, connection, children, dark }: { dark: boolea
     const style = document.documentElement.style;
     const apply = ({ glass }: ReturnType<typeof useViewMode.getState>) => {
       style.setProperty("--m-transparency", String(glass.transparency / 100));
+      style.setProperty("--m-bg-transparency", String(glass.background / 100));
       style.setProperty("--m-darkness", String(glass.darkness / 100));
+      requestAnimationFrame(syncTitlebarColor);
     };
     apply(useViewMode.getState());
     const stop = useViewMode.subscribe(apply);
     return () => {
       stop();
       style.removeProperty("--m-transparency");
+      style.removeProperty("--m-bg-transparency");
       style.removeProperty("--m-darkness");
     };
   }, []);
+  useEffect(() => { syncTitlebarColor(); }, [app, dark]);
   useEffect(startNav, []);
   useEffect(() => startLongPress(), []);
   useEffect(() => {

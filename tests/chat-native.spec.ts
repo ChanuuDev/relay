@@ -250,7 +250,7 @@ test("Relay 봇: 화면에서 허락·거절한 대로 돌고, 늘 허락한 명
   // 답하는 중에 말을 더한다. 더한 말은 기다리는 답 위에 놓이고, 답이 그 말까지 다룬다.
   await input.fill("천천히 해 주세요 #more");
   await input.press("Enter");
-  await expect(input).toHaveAttribute("aria-placeholder", "하는 일에 말을 더할 수 있습니다", { timeout: 20_000 });
+  await expect(input).toHaveAttribute("aria-placeholder", "Add a follow-up...", { timeout: 20_000 });
   await expect(chat.getByRole("button", { name: "답 멈추기" })).toBeVisible();
   await expect(chat.locator(".chat-msg").last()).toContainText("살펴보겠습니다.");
   await input.fill("표로 정리해 주세요");

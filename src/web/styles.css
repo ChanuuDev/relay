@@ -4223,10 +4223,8 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-send-state[role="alert"] { color: var(--destructive); }
 .chat-send-state[data-tone="warn"] { color: var(--stale); }
 .chat-msg-time { font-size: var(--fs-10); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
-.chat-sent-meta { display: flex; align-items: center; gap: 4px; min-height: 22px; margin: -3px 4px -8px 0; }
+.chat-sent-meta { display: flex; align-items: center; gap: 4px; margin: -3px 4px -4px 0; line-height: 1.25; }
 .chat-sent-meta .chat-msg-time { font-size: var(--fs-11); }
-.chat-sent-meta .chat-copy { opacity: 1; width: 28px; height: 28px; margin: 0; }
-@media (hover: none) { .chat-sent-meta .chat-copy { width: 40px; height: 40px; } }
 .chat-msg-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .chat-msg-name { font-size: var(--fs-12); font-weight: 600; }
 /* 답: 메모와 같은 서식(.note-prose)을 채팅 폭에 맞춘다. 메모 본문의 아래 여백과 최소 높이는 걷어 낸다. */
@@ -4422,7 +4420,7 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .chat-pick-foot code { padding: 1px 4px; border-radius: 4px; background: var(--glass-control-fill); font-size: .95em; }
 
 /* 입력창: 하나의 유리 표면에 1열 2행. 위는 전체 폭의 본문, 아래는 도구다(도구가 본문의 폭을 빌려 쓰지 않는다). */
-.chat-composer { flex-shrink: 0; width: 100%; max-width: 792px; margin: 0 auto; padding: 0 var(--chat-edge) calc(20px + env(safe-area-inset-bottom) * var(--chat-safe, 0)); display: flex; flex-direction: column; gap: 6px; }
+.chat-composer { flex-shrink: 0; width: 100%; max-width: 792px; margin: 0 auto; padding: 0 var(--chat-edge) calc(13px + env(safe-area-inset-bottom) * var(--chat-safe, 0)); display: flex; flex-direction: column; gap: 6px; }
 .chat-input { --chat-line: calc(var(--fs-14) * 1.5); --chat-lines: 9; position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px; border-radius: 24px; border: 1px solid var(--float-edge);
   box-shadow: 0 14px 34px -16px rgba(0, 0, 0, .3), 0 1px 2px rgba(0, 0, 0, .05); transition: border-color .15s ease-out, box-shadow .15s ease-out; }
 /* 유리는 뒤에 깐 층에만 입힌다. 입력창 자체에 흐림을 걸면 그 안에서 뜨는 `/`·`@` 팝오버가 뒤의 대화를 흐리지 못한다. */
@@ -4740,6 +4738,9 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 
 .chat-msg-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); color: var(--muted-foreground); }
 .chat-bubble-line { display: flex; align-items: center; justify-content: flex-end; gap: 4px; width: 100%; min-width: 0; }
+.chat-bubble-line > .chat-copy { opacity: 1; flex-shrink: 0; width: 28px; height: 28px; margin: 0; }
+@media (hover: none) { .chat-bubble-line > .chat-copy { width: 40px; height: 40px; } }
+.chat-bubble-line > .chat-bubble { min-width: 0; }
 .chat-pin[aria-pressed="true"] { opacity: 1; color: var(--primary); }
 .chat-pin[aria-pressed="true"] svg { fill: color-mix(in srgb, currentColor 30%, transparent); }
 .chat-msg:hover .chat-pin:disabled { opacity: .35; }
@@ -4821,9 +4822,10 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .chat-main { --chat-edge: 14px; }
   .chat-stage { --chat-rise: 72px; --chat-read: 18px; }
   .chat-column { padding-top: 18px; gap: 18px; }
-  .chat-composer { padding-bottom: calc(14px + env(safe-area-inset-bottom) * var(--chat-safe, 0)); }
+  .chat-composer { padding-bottom: calc(9px + env(safe-area-inset-bottom) * var(--chat-safe, 0)); }
   .chat-input { --chat-lines: 5; }
   .chat-bubble { max-width: 92%; }
+  .chat-bubble-line > .chat-bubble { max-width: calc(100% - 44px); }
   .chat-usage-bar { display: none; }
   .chat-usage { gap: 10px; padding: 0 12px; }
   /* `/`·`@` 팝오버도 좁으면 설명을 이름 아래로 내린다. */

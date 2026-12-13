@@ -12,14 +12,20 @@ export const VIEW_KEY = "relay-view";
 export const SOLID_KEY = "relay-solid";
 
 const GLASS_KEY = "relay-mobile-glass";
-export const DEFAULT_GLASS = { transparency: 50, darkness: 35 };
+export const DEFAULT_GLASS = { transparency: 50, background: 50, darkness: 35 };
 type Glass = typeof DEFAULT_GLASS;
 
 function readGlass(): Glass {
   try {
     const saved = JSON.parse(localStorage.getItem(GLASS_KEY) ?? "null");
-    const valid = (n: number) => Number.isInteger(n) && n >= 0 && n <= 100;
-    if (valid(saved?.transparency) && valid(saved?.darkness)) return saved;
+    const valid = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 100;
+    if (valid(saved?.transparency) && valid(saved?.darkness)) {
+      return {
+        transparency: saved.transparency,
+        background: valid(saved?.background) ? saved.background : DEFAULT_GLASS.background,
+        darkness: saved.darkness,
+      };
+    }
   } catch { /* 저장소를 읽을 수 없으면 기본값 */ }
   return DEFAULT_GLASS;
 }

@@ -180,7 +180,7 @@ test("내보낸 화면에서도 휴대폰 설치 안내가 로그인 없이 열�
   await expect(page.getByRole("main")).toHaveAttribute("data-state", "desktop");
   const manifest = await (await context.newCDPSession(page)).send("Page.getAppManifest");
   expect(manifest.url).toBe(`${site}/mobile.webmanifest`);
-  expect([manifest.errors, JSON.parse(manifest.data!).display]).toEqual([[], "fullscreen"]);
+  expect([manifest.errors, JSON.parse(manifest.data!).display]).toEqual([[], "standalone"]);
   expect(errors).toEqual([]);
 });
 

@@ -125,7 +125,7 @@ describe("Local read-only HTTP API", () => {
     expect(page.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(await page.text()).toContain('<link rel="manifest" href="/mobile.webmanifest">');
     const mobile = await request("/mobile.webmanifest").json();
-    expect(mobile).toMatchObject({ id: "/", short_name: "Relay", start_url: "/", scope: "/", display: "fullscreen", background_color: "#101114" });
+    expect(mobile).toMatchObject({ id: "/", short_name: "Relay", start_url: "/", scope: "/", display: "standalone", background_color: "#101114" });
     expect(mobile.display_override).toBeUndefined();
     const maskable = (mobile.icons as { src: string; sizes: string; purpose?: string }[]).filter((icon) => icon.purpose === "maskable");
     expect(maskable.map((icon) => icon.sizes)).toEqual(["192x192", "512x512"]);

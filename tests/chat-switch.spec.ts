@@ -173,7 +173,7 @@ test("답하는 중에는 다음 에이전트를 골라 둘 수 있지만 보내
   await input.fill("오래 걸리는 일 #more");
   await input.press("Enter");
   await expect(chat.locator(".chat-pending")).toBeVisible();
-  await expect(input).toHaveAttribute("aria-placeholder", "하는 일에 말을 더할 수 있습니다");
+  await expect(input).toHaveAttribute("aria-placeholder", "Add a follow-up...");
   await pick(page, agent, "Codex");
   await input.fill("검토해 줘");
   await expect(chat.locator(".chat-route")).toContainText("답이 끝나면 Codex에게 보낼 수 있습니다");
@@ -233,11 +233,11 @@ test("응답을 잃으면 같은 요청으로 다시 확인해 두 번 실행하
 
 test("고정한 말과, 고른 에이전트에 없는 명령", async ({ page }) => {
   const { errors, chat, id, input, agent } = await prepare(page);
-  const asked = chat.locator('.chat-msg[data-role="user"]').first();
-  await asked.hover();
-  await asked.getByRole("button", { name: "꼭 넘길 말로 고정" }).click();
-  await expect(asked.getByRole("button", { name: "고정 풀기" })).toHaveAttribute("aria-pressed", "true");
-  expect((await api(`/api/v1/chats/${id}`)).messages[0].pinned).toBe(true);
+  const reply = chat.locator('.chat-msg[data-role="assistant"]').first();
+  await reply.hover();
+  await reply.getByRole("button", { name: "꼭 넘길 말로 고정" }).click();
+  await expect(reply.getByRole("button", { name: "고정 풀기" })).toHaveAttribute("aria-pressed", "true");
+  expect((await api(`/api/v1/chats/${id}`)).messages[1].pinned).toBe(true);
   await input.fill("/code-review 해 줘");
   await page.keyboard.press("Escape");
   await expect(chat.locator(".chat-editor .chat-token")).toHaveCount(1);
@@ -264,7 +264,7 @@ test("어떻게 끝났는지 모르는 실행은 저절로 다시 돌리지 않�
   await launch();
   const card = chat.locator(".chat-unsure");
   await expect(card).toContainText("결과를 확인해 주세요", { timeout: 30_000 });
-  await expect(input).toHaveAttribute("aria-placeholder", "먼저 위의 결과를 확인해 주세요");
+  await expect(input).toHaveAttribute("aria-placeholder", "Check result above");
   await expect(chat.getByRole("button", { name: "다시 보내기" })).toHaveCount(0);
   await shot(page, "13-unsure");
   // 다시 물어도 알 수 없으면 그대로 남는다.

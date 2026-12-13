@@ -20,7 +20,7 @@
   filter: blur(1px) brightness(var(--m-brightness));
 }
 .mobile[data-app="home"] > .wallpaper:has([data-layer][data-active])::after {
-  content: ""; position: absolute; inset: 0; opacity: .92;
+  content: ""; position: absolute; inset: 0; opacity: calc(.92 * clamp(0, 2 - var(--m-bg-transparency) * 2, 1));
   background:
     radial-gradient(circle at 95% 8%, transparent 9%, #ffffff61 15%, transparent 15.2%),
     radial-gradient(ellipse 120% 52% at 0% 96%, #8fa7bb 10%, #dde9f5 83%, transparent 83.3%),

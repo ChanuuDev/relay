@@ -58,7 +58,7 @@ test("install: 전체화면 매니페스트는 설치 안내 페이지에만 있
   // 평소 화면은 데스크톱과 같은 매니페스트를 쓴다. 식별자와 시작 주소가 같아 두 번째 앱이 생기지 않는다.
   await openMobile(page);
   const common = JSON.parse((await cdp.send("Page.getAppManifest")).data!);
-  expect([common.display, installed.display]).toEqual(["standalone", "fullscreen"]);
+  expect([common.display, installed.display]).toEqual(["standalone", "standalone"]);
   for (const key of ["id", "start_url", "scope", "short_name"]) expect(installed[key]).toBe(common[key]);
   expect(installed.display_override).toBeUndefined();
   expect(await prompted(page)).toBe(0);

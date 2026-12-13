@@ -253,7 +253,9 @@ test("뜻이 가까운 메모 칸은 경계를 위아래로 끌어 높이를 바
   // 글자로 찾은 결과가 없으면 경계 없이 아래 칸이 목록 자리를 다 쓴다(정한 높이와 무관하게).
   await drag(160);
   await near(related, fitted - 160);
+  const found = page.waitForResponse((response) => response.url().endsWith("/api/v1/notes/search") && response.request().postData()?.includes("밀린 변경 wake") === true);
   await search.fill("밀린 변경 wake");
+  await found;
   await expect(related.locator(".notes-result").first()).toBeVisible();
   await expect(results).toHaveCount(0);
   await expect(handle).toHaveCount(0);
