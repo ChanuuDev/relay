@@ -79,7 +79,7 @@ test("대화가 입력부 뒤로 이어지고, 끝에서는 흐림이 걷혀 마
   await shot(page, "composer-end-tall");
 
   // 중간: 밝은 그림이 입력부 뒤를 지나가고, 경계가 88px 위에서부터 흐려진다.
-  await chat.locator(`.chat-prose ${PICTURE}`).last().evaluate((image) => { const scroller = image.closest(".chat-scroll")!; scroller.scrollTop += image.getBoundingClientRect().top - scroller.getBoundingClientRect().bottom + 330; });
+  await chat.locator(`.chat-prose ${PICTURE}`).last().evaluate((image) => { const scroller = image.closest(".chat-scroll")!; scroller.scrollTop += image.getBoundingClientRect().top - scroller.getBoundingClientRect().bottom + 300; });
   await expect.poll(async () => (await stageOf(chat)).reach).toBe(1);
   const middle = await stageOf(chat), picture = await box(chat.locator(`.chat-prose ${PICTURE}`).last());
   expect(middle.hidden).toBe(false);
@@ -194,9 +194,9 @@ test("입력 본문은 늘 전체 폭이고 도구는 바닥에 머물며, 긴 �
   expect((await stageOf(chat)).distance).toBe(talk);
   await shot(page, "composer-long");
 
-  // 새 채팅에는 에이전트 선택이 없다. 도구가 달라져도 본문의 폭은 같다.
+  // 새 채팅에서도 에이전트를 고를 수 있고, 본문의 폭은 같다.
   await page.locator(".chat-sidebar .chat-new").first().click();
-  await expect(chat.locator(".chat-agent")).toHaveCount(0);
+  await expect(chat.locator(".chat-agent")).toHaveCount(1);
   const draft = await check();
   expect(Math.abs((draft.field.right - draft.field.left) - (short.field.right - short.field.left))).toBeLessThanOrEqual(1);
 });

@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type {
   BotAdapterStatus, ChatAnswer, ChatAttachment, ChatBot, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatMessage, ChatPreviewResponse, ChatReceipt, ChatResolveInput, ChatTargetChoice, ChatTargetsResponse, ChatThread,
-  ChatUploadResponse, HandoffScope, NativeBotEffort,
+  ChatUploadResponse, HandoffScope, NativeBotEffort, NativeBotEngine,
 } from "@relay/core";
 import { onIntent } from "./app-intent";
 import { browserMode } from "./browser-mode";
@@ -115,8 +115,8 @@ async function once<T>(key: string, same: string, url: string, body: (ids: { req
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "요청을 처리하지 못했습니다.");
 
-/** 이 채팅에서만 쓰는 모델과 추론 강도. null이면 봇 설정을 따른다. */
-export type ChatTune = { model: string | null; effort: NativeBotEffort | null };
+/** 이 채팅에서만 쓰는 에이전트·모델·추론 강도. null이면 봇 설정을 따른다. */
+export type ChatTune = { engine?: NativeBotEngine | null; model: string | null; effort: NativeBotEffort | null };
 /** 에이전트와 넘길 범위를 정해 보내는 말. retryOf가 있으면 실패한 그 차례의 말을 다시 보낸다(글은 비워 둔다). */
 export type ChatTurnRequest = { text: string; attachments: ChatAttachment[]; target: ChatTargetChoice; scope: HandoffScope; retryOf?: string };
 /** 그 채팅이 고를 수 있는 에이전트. error가 있으면 읽지 못한 것이다. */
@@ -328,7 +328,10 @@ export const useChat = create<ChatState>((set, get) => {
         const plain = (url: string, body: object) => request<ChatDetailResponse>(url, { body, pc: pcId() });
         let answer: Answer<ChatDetailResponse>;
         if (view.kind === "draft") {
-          const body = { target: { adapterId: view.bot.adapterId, targetId: view.bot.id }, text, attachments, ...(tune?.model ? { model: tune.model } : {}), ...(tune?.effort ? { effort: tune.effort } : {}) };
+          const body = {
+            target: { adapterId: view.bot.adapterId, targetId: view.bot.id }, text, attachments,
+            ...(tune?.engine ? { engine: tune.engine } : {}), ...(tune?.model ? { model: tune.model } : {}), ...(tune?.effort ? { effort: tune.effort } : {}),
+          };
           answer = hosted ? await once(`start:${view.bot.id}`, JSON.stringify(body), API, (ids) => ({ ...body, ...ids }), { pc: pcId() }) : await plain(API, body);
         } else {
           const { id } = view, thread = threadOf(id), url = `${API}/${encodeURIComponent(id)}/messages`;

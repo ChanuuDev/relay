@@ -1,5 +1,5 @@
 import {
-  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatTitleOf, composeChatMessage,
+  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, NATIVE_BOT_ENGINE_LABELS, chatTitleOf, composeChatMessage, targetUnsupported,
   type ChatAnswerInput, type ChatAttachment, type ChatBotsResponse, type ChatDetailResponse, type ChatListResponse, type ChatMessage, type ChatSendInput, type ChatStartInput, type ChatThread,
   type ChatUploadInput, type ChatUploadResponse, type NativeBotEffort,
 } from "@relay/core";
@@ -79,6 +79,9 @@ export class ChatService {
   async start(input: ChatStartInput): Promise<ChatDetailResponse> {
     const bot = await this.registry.chatBot(input.target.adapterId, input.target.targetId);
     if (!bot) throw new RelayError("NOT_FOUND", "채팅할 봇을 찾을 수 없습니다. 봇 목록을 새로 고쳐 주세요.", 3, 404);
+    if (input.engine && NATIVE_BOT_ENGINE_LABELS[input.engine] !== bot.agent) {
+      throw targetUnsupported("에이전트를 바꿔 시작하려면 채팅을 PostgreSQL에 저장해야 합니다. `relay storage status`로 저장 위치를 확인하세요.");
+    }
     this.checkChats(input.attachments, null);
     const thread = this.store.createThread({ adapterId: bot.adapterId, targetId: bot.id, targetName: bot.name, agent: bot.agent ?? null, title: chatTitleOf(input), model: input.model, effort: input.effort });
     this.post(thread.id, input);

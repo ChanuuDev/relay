@@ -428,4 +428,21 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     const none: ExecutionPlan | null = (await pc.claim()).plan;
     expect(none).toBeNull();
   });
+
+  it("새 채팅을 시작할 때 봇의 기본 에이전트 대신 다른 에이전트와 모델로 바로 시작할 수 있다", async () => {
+    const started = await pc.start("코덱스로 시작해 줘", { engine: "codex", model: "gpt-5.4", effort: "high" });
+    expect(started.thread).toMatchObject({
+      state: "working", origin: "manual", activeEngine: "codex", agent: "Codex", model: "gpt-5.4", effort: "high",
+      pendingTurn: { state: "queued", engine: "codex" },
+    });
+    const plan = await pc.run("코덱스로 바로 시작했습니다.");
+    expect(plan).toMatchObject({ engine: "codex", model: "gpt-5.4", effort: "high", first: true, context: "", consented: false });
+    const done = await detail(started.thread.id);
+    expect(done.thread).toMatchObject({ state: "idle", activeEngine: "codex", agent: "Codex", model: "gpt-5.4", effort: "high" });
+    expect(done.messages.filter((item) => item.switchedFrom)).toHaveLength(0);
+    // 쓸 수 없는 에이전트로는 채팅을 시작할 수 없다.
+    await pc.register([binding("claude"), binding("codex"), binding("grok", { available: false, reason: "Grok CLI 없음" })]);
+    const blocked = await pc.post("/api/v1/chats", { target: { adapterId: "native", targetId: `native:${BOT}` }, text: "그록으로", engine: "grok" });
+    expect([blocked.status, blocked.body.error.code]).toEqual([422, "TARGET_UNSUPPORTED"]);
+  });
 });

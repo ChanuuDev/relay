@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { create } from "zustand";
 import { ArrowUp, Square } from "lucide-react";
-import { chatCommandName, chatCommandTokens, chatMentionTokens, chatTrigger, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, type ChatContext, type NativeBotLevel } from "@relay/core";
+import { chatCommandName, chatCommandTokens, chatMentionTokens, chatTrigger, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, type ChatContext, type NativeBotEngine, type NativeBotLevel } from "@relay/core";
 import { touchScreen } from "../../lib/touch";
 import { useChat, type ChatAttachment, type ChatThread, type ChatTune } from "../../lib/chat";
 import { canConfigureBots, effortsOf, errorText, useNativeBots } from "../../lib/native-bots";
@@ -10,7 +10,7 @@ import { commandsKey, useChatCommands } from "../../lib/chat-commands";
 import { readDrafts, touchDraft } from "../../lib/chat-drafts";
 import { holdReload } from "../../lib/hold";
 import { useRoute, useRouteOf } from "../../lib/chat-route";
-import { AgentSelect, ModeSelect, RouteStrip } from "./chat-agent-select";
+import { AgentSelect, DraftAgentSelect, ModeSelect, RouteStrip } from "./chat-agent-select";
 import { AttachMenu, AttachmentChips, attachmentKey, uploadAttachments, uploadFilesOf } from "./chat-attach";
 import { ChatComplete, type CompleteHandle, type CompletePick } from "./chat-complete";
 import { ChatEditor, type ChatEditorHandle } from "./chat-editor";
@@ -99,9 +99,10 @@ export function useFileDrop(onFiles: (files: File[]) => void) {
   return [dropping, handlers] as const;
 }
 
-/** 새 채팅에서 고른 모델과 추론 강도. 첫 말에 실어 보내고 잊는다. */
-const draftTunes = new Map<string, ChatTune>();
-const PLAIN: ChatTune = { model: null, effort: null };
+/** 새 채팅에서 고른 에이전트·모델·추론 강도. 첫 말에 실어 보내고 잊는다. */
+type DraftTune = ChatTune & { engine: NativeBotEngine | null };
+const draftTunes = new Map<string, DraftTune>();
+const PLAIN: DraftTune = { engine: null, model: null, effort: null };
 
 /** 보내기를 눌러도 초점을 입력 칸에 두어, 이어 말할 때 휴대폰 키보드가 내려갔다 올라오지 않게 한다. */
 const keepKeyboard = (event: MouseEvent) => event.preventDefault();
@@ -115,10 +116,13 @@ export function ChatComposer({ draftKey, botName, working, open, thread, relayBo
   const threadId = thread?.id;
   const [text, setText] = useState(() => drafts.get(draftKey) ?? "");
   const ownBot = useNativeBots((state) => (relayBotId ? state.items.find((item) => item.id === relayBotId) : undefined));
+  const hosted = useChat((state) => state.hosted);
   // 다음 말을 받을 에이전트. 모델·강도·사용량·`/` 목록은 모두 그 에이전트를 기준으로 보인다.
   const route = useRouteOf(thread, ownBot), target = route?.target;
-  const relayBot = useMemo(() => (ownBot && target && target.engine !== ownBot.engine ? { ...ownBot, engine: target.engine, model: null, effort: null } : ownBot), [ownBot, target?.engine]);
-  const [draftTune, setDraftTune] = useState(() => draftTunes.get(draftKey) ?? PLAIN);
+  const [draftTune, setDraftTune] = useState<DraftTune>(() => draftTunes.get(draftKey) ?? PLAIN);
+  const draftEngine = !threadId && hosted && ownBot ? draftTune.engine ?? ownBot.engine : null;
+  const chosenEngine = target?.engine ?? draftEngine ?? ownBot?.engine;
+  const relayBot = useMemo(() => (ownBot && chosenEngine && chosenEngine !== ownBot.engine ? { ...ownBot, engine: chosenEngine, model: null, effort: null } : ownBot), [ownBot, chosenEngine]);
   const tune: ChatTune = target ? { model: target.model, effort: target.effort } : threadId ? { model, effort } : draftTune;
   const stoppable = Boolean(relayBotId);
   const posting = useChat((state) => state.posting);
@@ -248,12 +252,24 @@ export function ChatComposer({ draftKey, botName, working, open, thread, relayBo
   }
 
   async function pickTune(next: ChatTune) {
-    if (!threadId) { draftTunes.set(draftKey, next); setDraftTune(next); return; }
+    if (!threadId) {
+      const updated: DraftTune = { engine: draftTune.engine, model: next.model, effort: next.effort };
+      draftTunes.set(draftKey, updated);
+      setDraftTune(updated);
+      return;
+    }
     // 에이전트를 바꿀 수 있는 채팅에서는 고르기만 하고, 보낸 말이 받아들여질 때 채팅에 남는다.
-    if (target) { useRoute.getState().choose(threadId, { target: { ...target, ...next } }); return; }
+    if (target) { useRoute.getState().choose(threadId, { target: { ...target, model: next.model, effort: next.effort } }); return; }
     const chat = useChat.getState();
     if (next.model !== tune.model && !await chat.setModel(threadId, next.model)) return;
     if (next.effort !== tune.effort) await chat.setEffort(threadId, next.effort);
+  }
+  /** 새 채팅을 시작할 에이전트를 바꾼다. 모델과 추론 강도는 에이전트마다 다르므로 함께 비운다. */
+  function pickDraftEngine(next: NativeBotEngine) {
+    if (!ownBot || next === draftEngine) return;
+    const updated: DraftTune = { engine: next === ownBot.engine ? null : next, model: null, effort: null };
+    if (updated.engine || updated.model || updated.effort) draftTunes.set(draftKey, updated); else draftTunes.delete(draftKey);
+    setDraftTune(updated);
   }
   /** 모델을 바꾸면, 그 모델이 받지 않는 추론 강도는 풀어 둔다. */
   function pickModel(next: string | null) {
@@ -262,14 +278,15 @@ export function ChatComposer({ draftKey, botName, working, open, thread, relayBo
     void pickTune({ model: next, effort: kept ? tune.effort : null });
   }
 
-  const placeholder = unsure ? "먼저 위의 결과를 확인해 주세요" : steering ? "하는 일에 말을 더할 수 있습니다" : queue ? "지금 보내면 현재 작업이 끝난 뒤 전달됩니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${route?.switching && target ? NATIVE_BOT_ENGINE_LABELS[target.engine] : botName}에게 보낼 말`;
+  const switched = Boolean((route?.switching && target) || (draftEngine && ownBot && draftEngine !== ownBot.engine));
+  const placeholder = unsure ? "먼저 위의 결과를 확인해 주세요" : steering ? "하는 일에 말을 더할 수 있습니다" : queue ? "지금 보내면 현재 작업이 끝난 뒤 전달됩니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${switched && chosenEngine ? NATIVE_BOT_ENGINE_LABELS[chosenEngine] : botName}에게 보낼 말`;
   const measured = route && (route.switching || route.scope.mode !== "auto") ? undefined : context;
   const hasRing = Boolean(relayBot && relayBot.engine !== "antigravity");
   return <form className="chat-composer" onSubmit={(event) => void submit(event)}>
     <div className="chat-composer-top">
-      {ownBot && canConfigureBots && <ModeSelect bot={ownBot} engine={target?.engine ?? ownBot.engine} disabled={savingMode || working || posting || routing || unsure || offline} onChange={changeMode} onClose={focusArea} />}
+      {ownBot && canConfigureBots && <ModeSelect bot={ownBot} engine={chosenEngine ?? ownBot.engine} disabled={savingMode || working || posting || routing || unsure || offline} onChange={changeMode} onClose={focusArea} />}
       <AttachmentChips items={attachments} pending={uploading} onRemove={toggle} />
-      <UsageMeter agent={target ? NATIVE_BOT_ENGINE_LABELS[target.engine] : agent} model={tune.model ?? relayBot?.model ?? null} working={working} />
+      <UsageMeter agent={chosenEngine ? NATIVE_BOT_ENGINE_LABELS[chosenEngine] : agent} model={tune.model ?? relayBot?.model ?? null} working={working} />
     </div>
     {route && threadId && <RouteStrip threadId={threadId} route={route} waiting={elsewhere} missing={missing} onClose={focusArea} />}
     {/* 위는 전체 폭의 본문, 아래는 도구다. 어떤 도구를 보이는지는 본문의 폭을 바꾸지 않는다. */}
@@ -280,7 +297,7 @@ export function ChatComposer({ draftKey, botName, working, open, thread, relayBo
         attributes={trigger ? { "aria-autocomplete": "list", "aria-controls": listId, "aria-expanded": "true", "aria-activedescendant": activeId ?? undefined } : undefined} />
       <div className="chat-tools">
         <AttachMenu threadId={threadId} attachments={attachments} onToggle={toggle} onUpload={(files) => void useComposer.getState().upload(draftKey, files)} />
-        {route && threadId && <AgentSelect threadId={threadId} bot={ownBot} route={route} onClose={focusArea} />}
+        {route && threadId ? <AgentSelect threadId={threadId} bot={ownBot} route={route} onClose={focusArea} /> : draftEngine && ownBot && <DraftAgentSelect bot={ownBot} engine={draftEngine} onPick={pickDraftEngine} onClose={focusArea} />}
         <div className="chat-tools-end">
           {relayBot && <>
             <ModelSelect bot={relayBot} value={tune.model} onChange={pickModel} onClose={focusArea} />
@@ -296,6 +313,5 @@ export function ChatComposer({ draftKey, botName, working, open, thread, relayBo
         </div>
       </div>
     </div>
-    <p className="chat-hint">Enter로 보내고 Shift+Enter로 줄을 바꿉니다 · {relayBot && <><kbd>/</kbd>로 스킬과 명령을 부르고 </>}<kbd>@</kbd>로 파일을 가리킵니다 · <kbd>`</kbd> <kbd>-</kbd> <kbd>1.</kbd> <kbd>&gt;</kbd>로 서식을 넣습니다</p>
   </form>;
 }

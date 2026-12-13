@@ -1,6 +1,6 @@
 import { invalid } from "./errors.js";
 import type { BotAdapterStatus, BotStatus } from "./blueprint.js";
-import { NATIVE_BOT_ENGINE_LABELS, parseNativeBotEffort, parseNativeBotModel, type NativeBotEffort, type NativeBotEngine } from "./native-bot.js";
+import { NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, parseNativeBotEffort, parseNativeBotModel, type NativeBotEffort, type NativeBotEngine } from "./native-bot.js";
 import type { ChatHandoffNote, ChatOrigin, ChatPendingTurn } from "./chat-routing.js";
 
 /** Relay Chat: 봇 하나와 채팅하듯 말을 주고받는다. 기록은 봇이 있는 PC의 Relay 저장소에 둔다. */
@@ -295,18 +295,24 @@ export function parseChatSend(value: unknown): ChatSendInput {
   return parseBody(value);
 }
 
-export type ChatStartInput = ChatSendInput & { target: { adapterId: string; targetId: string }; model?: string; effort?: NativeBotEffort };
+export type ChatStartInput = ChatSendInput & { target: { adapterId: string; targetId: string }; engine?: NativeBotEngine; model?: string; effort?: NativeBotEffort };
 
 export function parseChatStart(value: unknown): ChatStartInput {
   if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
-  only(value, ["target", "text", "attachments", "model", "effort"], "요청");
+  only(value, ["target", "text", "attachments", "engine", "model", "effort"], "요청");
   if (!isRecord(value.target)) invalid("target: 채팅할 봇을 정해야 합니다.");
   only(value.target, ["adapterId", "targetId"], "target");
+  let engine: NativeBotEngine | undefined;
+  if (value.engine !== undefined && value.engine !== null && value.engine !== "") {
+    if (!(NATIVE_BOT_ENGINES as readonly unknown[]).includes(value.engine)) invalid(`engine: ${NATIVE_BOT_ENGINES.join("·")} 가운데 하나여야 합니다.`);
+    engine = value.engine as NativeBotEngine;
+  }
   const model = parseNativeBotModel(value.model);
   const effort = parseNativeBotEffort(value.effort);
   return {
     target: { adapterId: line(value.target.adapterId, "target.adapterId", 64), targetId: line(value.target.targetId, "target.targetId", 200) },
     ...parseBody(value),
+    ...(engine ? { engine } : {}),
     ...(model ? { model } : {}),
     ...(effort ? { effort } : {}),
   };

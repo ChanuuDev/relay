@@ -7,6 +7,28 @@ import { expectTyped, env, launch, stop } from "./web-helpers";
 // 채팅을 PostgreSQL에 둔 PC에서, 한 채팅 안에서 에이전트를 바꿔 이어 쓰는 화면. 저장소는 메모리 PGlite를 쓰는 진짜 데이터 서비스이고 에이전트 CLI만 가짜다.
 useFakeAgents();
 
+test("채팅을 시작하기 전에도 에이전트와 모델을 바꿔 바로 시작할 수 있고, 입력창 아래 안내 문구는 보이지 않는다", async ({ page }) => {
+  const { errors, chat, input } = await prepare(page);
+  await expect(chat.locator(".chat-hint")).toHaveCount(0);
+  await chat.getByRole("button", { name: "개발 봇과 새 채팅" }).click();
+  await expect(chat.locator(".chat-hint")).toHaveCount(0);
+  const agent = chat.locator(".chat-agent");
+  await expect(agent).toContainText("Claude Code");
+  await pick(page, agent, "Codex");
+  await expect(agent).toContainText("Codex");
+  await expect(chat.locator(".chat-route")).toHaveCount(0);
+  await input.fill("처음부터 코덱스로 시작해 줘");
+  await input.press("Enter");
+  // 아직 앞 대화가 없으므로 인계 확인 창 없이 바로 시작한다.
+  await expect(page.locator(".chat-handoff")).toHaveCount(0);
+  const reply = chat.locator('.chat-msg[data-role="assistant"]').first();
+  await expect(reply).toContainText("코덱스가 받은 말", { timeout: 20_000 });
+  await expect(reply.locator(".chat-msg-name")).toHaveText("Codex");
+  await expect(chat.locator(".chat-switch")).toHaveCount(0);
+  await expect(chat.locator(".chat-subtitle")).toContainText("Codex");
+  expect(errors).toEqual([]);
+});
+
 test("고르기만 해서는 아무것도 바뀌지 않고, 확인하고 보내면 같은 채팅이 다른 에이전트로 이어진다", async ({ page }) => {
   const { errors, chat, id, input, agent, dialog } = await prepare(page);
   await expect(agent).toContainText("Claude Code");

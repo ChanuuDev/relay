@@ -4495,8 +4495,6 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .chat-send:disabled { background: var(--accent); color: var(--muted-foreground); }
 .chat-send[data-kind="stop"] { background: var(--foreground); color: var(--background); }
 .chat-send[data-kind="stop"] svg { width: 12px; height: 12px; fill: currentColor; }
-.chat-hint { margin: 0; pointer-events: none; text-align: center; font-size: var(--fs-10); color: var(--muted-foreground); }
-.chat-hint kbd { margin: 0 1px; padding: 0 4px; border-radius: 4px; background: var(--glass-control-fill); font: inherit; font-weight: 600; color: var(--foreground); }
 
 /* `/`·`@` 팝오버: 입력창과 같은 폭의 유리판이 입력창 위에 뜬다. 초점은 입력 칸에 남는다. */
 .chat-complete { position: absolute; left: -1px; right: -1px; bottom: calc(100% + 9px); z-index: 8; display: flex; flex-direction: column; border-radius: 20px; overflow: hidden; color: var(--foreground); font-size: var(--fs-12);
@@ -4802,7 +4800,7 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .chat-composer { padding-bottom: calc(8px + env(safe-area-inset-bottom) * var(--chat-safe, 0)); }
   .chat-input { --chat-lines: 5; }
   .chat-bubble { max-width: 92%; }
-  .chat-hint, .chat-usage-bar { display: none; }
+  .chat-usage-bar { display: none; }
   .chat-usage { gap: 10px; padding: 0 6px; }
   /* `/`·`@` 팝오버도 좁으면 설명을 이름 아래로 내린다. */
   .chat-complete-text { flex-direction: column; align-items: stretch; gap: 1px; }
@@ -4829,9 +4827,9 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .chat-tools > .chat-agent { flex-shrink: 0; gap: 3px; max-width: none; }
   .chat-tools > .chat-agent > span { display: none; }
 }
-/* 낮은 화면(가로로 든 휴대폰)에서는 사용량과 안내를 걷어 대화 자리를 남긴다. */
+/* 낮은 화면(가로로 든 휴대폰)에서는 사용량을 걷어 대화 자리를 남긴다. */
 @media (max-height: 460px) {
-  .chat-composer-top > .chat-usage, .chat-hint { display: none; }
+  .chat-composer-top > .chat-usage { display: none; }
   .chat-composer { gap: 4px; padding-bottom: calc(6px + env(safe-area-inset-bottom) * var(--chat-safe, 0)); }
 }
 /* 손가락으로 누르는 화면: 누르는 자리를 키우고, 글 쓰는 칸은 16px 이상으로 둔다(작으면 iOS가 화면을 확대한다). */
@@ -4869,7 +4867,6 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .chat-pick-up { width: 34px; height: 34px; }
   .chat-attach-done { padding: 7px 14px; }
   .chat-ask-actions [data-slot="button"] { height: 38px; padding-inline: 16px; }
-  .chat-hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-msg, .chat-threads, .chat-jump, .chat-notice, .chat-away > svg { animation: none; }

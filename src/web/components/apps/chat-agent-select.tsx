@@ -74,13 +74,13 @@ function limitOf(option: ChatTargetOption, bot: NativeBotView | undefined): stri
   return bot.level === "work" ? "읽기만 함" : "허락을 묻지 않음";
 }
 
-function AgentRow({ option, bot, active, checked, onPick }: { option: ChatTargetOption; bot: NativeBotView | undefined; active: boolean; checked: boolean; onPick: () => void }) {
+function AgentRow({ option, bot, active, checked, draft, onPick }: { option: ChatTargetOption; bot: NativeBotView | undefined; active: boolean; checked: boolean; draft?: boolean; onPick: () => void }) {
   const usage = useNativeBots((state) => state.usage[option.engine]);
   const main = mainRows(usageRows(usage), null)[0], limit = limitOf(option, bot);
-  const facts = option.available ? [active ? "지금 쓰는 중" : null, ACCOUNT[option.accountStatus], limit].filter(Boolean).join(" · ") : option.reason ?? "지금은 쓸 수 없습니다.";
+  const facts = option.available ? [active ? (draft ? "봇 기본" : "지금 쓰는 중") : null, draft ? null : ACCOUNT[option.accountStatus], limit].filter(Boolean).join(" · ") : option.reason ?? "지금은 쓸 수 없습니다.";
   return <button type="button" role="radio" className="chat-agent-row" aria-checked={checked} aria-disabled={!option.available || undefined} tabIndex={checked ? 0 : -1} onClick={() => { if (option.available) onPick(); }}>
     <EngineMark engine={option.engine} size={26} />
-    <span className="chat-agent-text"><strong>{NATIVE_BOT_ENGINE_LABELS[option.engine]}</strong><small data-tone={!option.available ? "off" : limit || option.accountStatus === "missing" ? "warn" : undefined}>{facts}</small></span>
+    <span className="chat-agent-text"><strong>{NATIVE_BOT_ENGINE_LABELS[option.engine]}</strong>{facts && <small data-tone={!option.available ? "off" : limit || (!draft && option.accountStatus === "missing") ? "warn" : undefined}>{facts}</small>}</span>
     {option.available && main && <span className="chat-agent-usage" data-tone={main.ratio >= 0.9 ? "high" : main.ratio >= 0.7 ? "warm" : undefined} title="구독 사용량">{main.label} {percent(main.ratio)}</span>}
     <Check className="chat-agent-check" aria-hidden="true" />
   </button>;
@@ -131,6 +131,58 @@ export function ScopePicker({ threadId, value, onChange }: { threadId: string; v
       </div></div>}
     {mode !== "auto" && <p className="chat-scope-foot">고르지 않은 앞 대화는 이 채팅에서 다시 넘기지 않으며, 봇의 기억 파일도 쓰지 않습니다.</p>}
   </div>;
+}
+
+/** 새 채팅을 시작할 에이전트 목록. 아직 스레드가 없어 PC에 설치된 에이전트 상태를 그대로 보여 준다. */
+function DraftAgentList({ bot, value, onPick }: { bot: NativeBotView; value: NativeBotEngine; onPick: (engine: NativeBotEngine) => void }) {
+  const statuses = useNativeBots((state) => state.engines);
+  const engines = statuses?.filter((item) => item.ok).map((item) => item.engine).join(",") ?? "";
+  useEffect(() => { if (!statuses) void useNativeBots.getState().refresh(); }, [statuses]);
+  useEffect(() => { for (const engine of engines.split(",")) if (engine && engine !== "grok") void useNativeBots.getState().loadUsage(engine as NativeBotEngine); }, [engines]);
+  if (!statuses) return <div className="chat-agent-empty"><span>에이전트를 확인하는 중…</span></div>;
+  const choices: ChatTargetOption[] = statuses.map((status) => ({
+    engine: status.engine, available: status.ok, ...(status.ok ? {} : { reason: status.reason ?? `${NATIVE_BOT_ENGINE_LABELS[status.engine]} CLI를 찾지 못했습니다.` }),
+    live: status.engine === "claude" || status.engine === "codex", canAsk: NATIVE_BOT_ENGINE_FEATURES[status.engine].ask, accountStatus: "unknown",
+  }));
+  const shown = choices.some((item) => item.engine === value) ? value : choices[0]?.engine;
+  return <div className="chat-agent-list" role="radiogroup" aria-label="에이전트" onKeyDown={roam}>
+    {choices.map((option) => <AgentRow key={option.engine} option={option} bot={bot} active={option.engine === bot.engine} checked={option.engine === shown} draft onPick={() => onPick(option.engine)} />)}
+  </div>;
+}
+
+/** 새 채팅을 시작하기 전에 에이전트를 고르는 선택기. 봇 설정의 에이전트가 기본이고, 다른 에이전트로 바로 시작할 수 있다. */
+export function DraftAgentSelect({ bot, engine, onPick, onClose }: { bot: NativeBotView; engine: NativeBotEngine; onPick: (engine: NativeBotEngine) => void; onClose: () => void }) {
+  const narrow = useNarrow();
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState(engine);
+  useEffect(() => { if (open) setPicked(engine); }, [open, engine]);
+  const label = NATIVE_BOT_ENGINE_LABELS[engine];
+  const choose = (next: NativeBotEngine) => { onPick(next); setOpen(false); };
+  const trigger = <button type="button" className="chat-agent" data-chosen={engine !== bot.engine || undefined} aria-label={`시작할 에이전트: ${label}`} title="이 채팅을 시작할 에이전트">
+    <EngineMark engine={engine} size={17} /><span>{label}</span><ChevronDown aria-hidden="true" />
+  </button>;
+  if (narrow) return <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
+    <Dialog.Portal>
+      <div className="confirm-overlay planner-overlay" aria-hidden="true" />
+      <Dialog.Content className="chat-sheet material-menu" aria-describedby={undefined} onOpenAutoFocus={focusChecked} onCloseAutoFocus={(event) => { event.preventDefault(); onClose(); }}>
+        <div className="chat-sheet-grip" aria-hidden="true" />
+        <Dialog.Title className="chat-sheet-title">시작할 에이전트</Dialog.Title>
+        <div className="chat-sheet-body"><DraftAgentList bot={bot} value={picked} onPick={setPicked} /></div>
+        <div className="chat-sheet-foot"><Dialog.Close asChild><Button type="button" variant="outline">취소</Button></Dialog.Close><Button type="button" onClick={() => choose(picked)}>고르기</Button></div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+  return <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Trigger asChild>{trigger}</Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content className="chat-agent-menu material-menu" side="top" align="start" sideOffset={10} collisionPadding={12} aria-label="시작할 에이전트" onOpenAutoFocus={focusChecked}
+        onCloseAutoFocus={(event) => { event.preventDefault(); onClose(); }}>
+        <div className="chat-agent-title"><strong>시작할 에이전트</strong><span>봇의 기본 설정 대신 이 에이전트로 시작합니다</span></div>
+        <DraftAgentList bot={bot} value={engine} onPick={choose} />
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>;
 }
 
 /** 입력창의 에이전트 선택기. 넓은 화면에서는 위로 뜨는 목록, 좁은 화면에서는 범위까지 함께 정하는 하단 시트다. */

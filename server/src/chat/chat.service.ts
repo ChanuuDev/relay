@@ -86,7 +86,7 @@ export class ChatService {
   async start(auth: AuthContext, input: ChatStartInput, opening: ChatOpening): Promise<ChatDetailResponse> {
     const { userId } = auth;
     const id = opening.id ?? newId("cht"), requestId = opening.requestId ?? newId("req");
-    const hash = digestOf("start", input.target, input.text, input.attachments, input.model ?? null, input.effort ?? null);
+    const hash = digestOf("start", input.target, input.text, input.attachments, input.engine ?? null, input.model ?? null, input.effort ?? null);
     const native = input.target.adapterId === NATIVE_ADAPTER;
     const deviceId = await this.db.transaction(async (tx) => {
       await this.checkChats(tx, userId, input.attachments, null);
@@ -94,11 +94,15 @@ export class ChatService {
       const bot = botId ? await botOf(tx, userId, botId) : null;
       if (native && !bot) throw new RelayError("NOT_FOUND", "채팅할 봇을 찾을 수 없습니다. 봇 목록을 새로 고쳐 주세요.", 3, 404);
       if (!native && !opening.bot) throw new RelayError("INVALID_ARGUMENT", "bot: 다른 앱의 봇은 그 봇이 있는 PC에서 채팅을 시작해야 합니다.");
+      if (!native && input.engine) throw targetUnsupported(ONLY_MANUAL);
       const device = await this.deviceFor(tx, auth, botId);
+      const engine = (native ? (input.engine ?? bot!.engine) : null) as NativeBotEngine | null;
       const at = new Date();
       const created = await tx.insert(chatThreads).values({
         userId, id, adapterId: input.target.adapterId, targetId: input.target.targetId, targetName: bot?.name ?? opening.bot!.name, botId, executionDeviceId: device,
-        agent: bot ? NATIVE_BOT_ENGINE_LABELS[bot.engine as NativeBotEngine] : opening.bot!.agent, origin: native ? "manual" : "external", title: chatTitleOf(input),
+        agent: engine ? NATIVE_BOT_ENGINE_LABELS[engine] : opening.bot!.agent,
+        activeEngine: native && input.engine && input.engine !== bot!.engine ? input.engine : null,
+        origin: native ? "manual" : "external", title: chatTitleOf(input),
         model: input.model ?? null, effort: input.effort ?? null, createdAt: at, updatedAt: at, lastMessageAt: at,
       }).onConflictDoNothing().returning({ id: chatThreads.id });
       const thread = await lockThread(tx, userId, id);
