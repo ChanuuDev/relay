@@ -58,6 +58,7 @@ export function messageView(row: MessageRow, handoff?: ChatHandoffNote): ChatMes
     id: row.id, threadId: row.threadId, seq: row.seq, role: row.role as ChatMessage["role"], state: row.state as ChatMessage["state"], text: row.body, attachments: row.attachments, activity: row.activity, error: row.error,
     createdAt: row.createdAt.getTime(), updatedAt: row.updatedAt.getTime(), ...(row.turnId ? { turnId: row.turnId } : {}),
     ...(row.role === "assistant" ? { engine: nativeEngine(row.engine), observedModel: row.observedModel, switchedFrom: nativeEngine(row.switchedFrom), ...(handoff ? { handoff } : {}) } : {}), ...(row.pinned ? { pinned: true } : {}),
+    ...(row.role === "user" && !row.delivered ? { delivered: false } : {}),
   };
 }
 
@@ -233,7 +234,7 @@ export async function acceptTurn(tx: Db, thread: ThreadRow, turn: TurnRow, devic
   if (!changed.length) return false;
   const native = nativeEngine(turn.targetEngine), switched = native && turn.sourceEngine && turn.sourceEngine !== native ? turn.sourceEngine : null;
   if (report.session) await attachSession(tx, turn, deviceId, report.session);
-  await tx.update(chatMessages).set({ delivered: true }).where(and(eq(chatMessages.userId, userId), eq(chatMessages.threadId, threadId), inArray(chatMessages.id, turn.inputIds)));
+  await tx.update(chatMessages).set({ delivered: true, error: null }).where(and(eq(chatMessages.userId, userId), eq(chatMessages.threadId, threadId), inArray(chatMessages.id, turn.inputIds)));
   await tx.update(chatMessages).set({ switchedFrom: switched, observedModel: report.model }).where(oneMessage(turn, turn.replyId));
   await tx.update(chatHandoffs).set({ consumedAt: new Date() }).where(and(eq(chatHandoffs.userId, userId), eq(chatHandoffs.threadId, threadId), eq(chatHandoffs.turnId, turn.id)));
   const { alone: _alone, ...policy } = turn.contextPolicy;
@@ -273,12 +274,12 @@ export async function finishTurn(tx: Db, thread: ThreadRow, turn: TurnRow, endin
 }
 
 /** 도는 차례에 더한 말을 기다리는 답 앞에 끼운다. */
-export async function insertSteer(tx: Db, thread: ThreadRow, turn: TurnRow, input: { id: string; text: string; attachments: ChatAttachment[]; delivered: boolean }) {
+export async function insertSteer(tx: Db, thread: ThreadRow, turn: TurnRow, input: { id: string; text: string; attachments: ChatAttachment[]; delivered: boolean; error?: string | null }) {
   const { userId, threadId } = turn, at = new Date();
   const [reply] = await tx.select({ seq: chatMessages.seq }).from(chatMessages).where(oneMessage(turn, turn.replyId)).limit(1);
   if (!reply) return;
   await tx.update(chatMessages).set({ seq: thread.nextSeq }).where(oneMessage(turn, turn.replyId));
-  await tx.insert(chatMessages).values({ userId, threadId, id: input.id, seq: reply.seq, turnId: turn.id, role: "user", state: "done", body: input.text, attachments: input.attachments, delivered: input.delivered, createdAt: at, updatedAt: at });
+  await tx.insert(chatMessages).values({ userId, threadId, id: input.id, seq: reply.seq, turnId: turn.id, role: "user", state: "done", body: input.text, attachments: input.attachments, delivered: input.delivered, error: input.error ?? null, createdAt: at, updatedAt: at });
   await tx.update(chatTurns).set({ inputIds: [...turn.inputIds, input.id] }).where(oneTurn(turn));
   await tx.update(chatThreads).set({ nextSeq: thread.nextSeq + 1, messageCount: thread.messageCount + 1, updatedAt: at, lastMessageAt: at, preview: chatPreviewOf(input.text, input.attachments) }).where(oneThread(thread));
 }

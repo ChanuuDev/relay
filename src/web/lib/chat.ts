@@ -351,7 +351,11 @@ export const useChat = create<ChatState>((set, get) => {
           return { view: next, expanded, listRevision: null };
         });
         return true;
-      } catch (error) { fail(error); return false; }
+      } catch (error) {
+        fail(error);
+        if (view.kind === "thread" && error instanceof ChatError && (error.code === "STALE_RUN" || error.status === 409)) void get().load(view.id, true);
+        return false;
+      }
       finally { set({ posting: false }); }
     },
 

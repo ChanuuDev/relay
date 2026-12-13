@@ -302,6 +302,35 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect((await pc.plan()).text).toBe("하나\n\n파랑으로");
   });
 
+  it("전달 확인이 안 된 스티어링은 delivered: false와 사유를 노출하고, 다시 보내 받아들이면 해소된다", async () => {
+    const { thread: { id } } = await pc.start("하나");
+    const plan = await pc.plan();
+    await pc.go(plan);
+    await pc.event(plan, 1, pc.accepted(plan));
+    const req = requestId();
+    const pending = send(id, "확인 못 한 말", { text: "확인 못 한 말", attachments: [], intent: "steer", turnId: plan.turnId, runId: plan.runId, requestId: req }).then((r) => r);
+    await pc.claim(3_000);
+    // PC가 재시작해 sent 상태의 제어 요청을 uncertain으로 정리한다.
+    await t.raw.get("/api/v1/execution/runs").set("Authorization", `Bearer ${t.token}`).set("x-relay-device", pc.deviceId);
+    expect((await pending).body.error.code).toBe("CONTROL_UNCERTAIN");
+    const afterUncertain = await detail(id);
+    const uncertainMsg = afterUncertain.messages.find((item) => item.text === "확인 못 한 말");
+    expect(uncertainMsg).toMatchObject({ role: "user", state: "done", delivered: false, error: expect.stringContaining("전해졌는지 알 수 없습니다") });
+    // 정상 전달된 첫 말에는 delivered: false가 붙지 않는다.
+    expect(afterUncertain.messages[0]!.delivered).toBeUndefined();
+
+    // 차례가 실패한 뒤 다시 보내 받아들여지면 delivered: false와 error가 지워진다.
+    await pc.event(plan, 2, pc.settled(plan, "", { state: "failed", error: "끊김" }));
+    await t.post(`/api/v1/chats/${id}/retry`);
+    const retryPlan = await pc.plan();
+    await pc.go(retryPlan);
+    await pc.event(retryPlan, 1, pc.accepted(retryPlan));
+    const retried = await detail(id);
+    const recovered = retried.messages.find((item) => item.text === "확인 못 한 말");
+    expect(recovered?.delivered).toBeUndefined();
+    expect(recovered?.error).toBeNull();
+  });
+
   it("멈추기: PC가 집어 가기 전이면 바로 끝나고, 도는 중이면 PC가 멈춘 뒤에 끝나며, 지난 실행의 멈추기는 다음 답을 건드리지 않는다", async () => {
     const { thread: { id } } = await pc.start("하나");
     const early = await t.post(`/api/v1/chats/${id}/stop`, {});

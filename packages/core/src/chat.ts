@@ -77,6 +77,8 @@ export type ChatActivity = {
   stats?: ChatRunStats;
   /** 이 차례까지 쓴 컨텍스트 윈도우. 얼마나 썼는지 알려 주는 봇만 싣는다. */
   context?: ChatContext;
+  /** 작업 종료 직전이나 입력 거절로 에이전트에 닿지 못한 추가 말 수. */
+  missedSteers?: number;
 };
 
 /** 봇이 기억하는 대화의 크기(토큰)와 그 한도. 한도를 아직 모르면 window가 없다. */
@@ -158,6 +160,8 @@ export type ChatMessage = {
   handoff?: ChatHandoffNote;
   /** 다음 인계에 꼭 넣을 말로 고정했다. */
   pinned?: boolean;
+  /** 봇에 실제로 전달됐는지. 전달을 확인하지 못한 사용자 말에만 false가 실린다. */
+  delivered?: boolean;
 };
 
 /** 에이전트가 바뀐 자리 하나. messageId는 전환선을 그 앞에 그을 말이다. */

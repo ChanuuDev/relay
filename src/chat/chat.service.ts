@@ -101,12 +101,13 @@ export class ChatService {
   private async say(thread: ChatThread, input: ChatSendInput): Promise<ChatDetailResponse> {
     const busy = () => new RelayError("CONFLICT", "봇이 답하는 중입니다. 답이 끝난 뒤에 보내 주세요.", 2, 409);
     if (!this.store.pending(thread.id) || this.sending.has(thread.id) || this.stopping.has(thread.id)) throw busy();
+    const attachments = this.exportChats(thread.id, input.attachments);
     const result = await this.registry.chatSay(thread.adapterId, {
       threadId: thread.id, targetName: thread.targetName, externalRef: withoutDispatch(thread.externalRef),
-      text: composeChatMessage({ text: input.text, attachments: input.attachments }), said: input.text, attachments: input.attachments,
+      text: composeChatMessage({ text: input.text, attachments }), said: input.text, attachments,
     });
     if (!result.ok) throw new RelayError("CONFLICT", result.error ?? busy().message, 2, 409);
-    const message = { role: "user" as const, state: "done" as const, text: input.text, attachments: input.attachments };
+    const message = { role: "user" as const, state: "done" as const, text: input.text, attachments };
     const pending = this.store.pending(thread.id);
     if (pending) this.store.addMessageBefore(pending.id, message);
     else this.store.addMessage(thread.id, message);

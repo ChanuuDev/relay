@@ -54,6 +54,8 @@ export type EngineProgress = {
   restarted: boolean;
   /** 에이전트가 이번 말을 처리하기 시작한 근거(제 글·도구 호출·허락 물음·성공한 결과)를 보았다. 초기화·사용량·오류만으로는 켜지 않는다. */
   accepted: boolean;
+  /** 작업 종료 직전이나 입력 거절로 에이전트에 닿지 못한 추가 말 수. */
+  missedSteers: number;
 };
 
 /** 허락을 기다리는 호출과, 답할 때 돌려줄 값. */
@@ -71,7 +73,7 @@ export function createEngineState(options: { suggestRules?: boolean } = {}): Eng
     progress: {
       steps: [], tools: 0, lastTool: null, notes: [], errors: [], denials: [], asks: [], answers: [], finished: false, failed: false, reply: "", error: null,
       sessionMissing: false, sessionId: null, model: null, cliVersion: null, apiKeySource: null, rate: null, turns: null, costUsd: null,
-      durationMs: null, usage: null, context: null, lines: 0, restarted: false, accepted: false,
+      durationMs: null, usage: null, context: null, lines: 0, restarted: false, accepted: false, missedSteers: 0,
     },
     byTool: new Map(),
     denied: new Set(),
@@ -125,6 +127,13 @@ export function pushNote(state: EngineState, said: string, own = true) {
   if (own) state.progress.accepted = true;
   pushStep(state, { kind: "note", text: clip(said, STEP_TEXT) });
   state.progress.notes.push(clip(said, 4_000));
+}
+
+/** 도중에 더한 말이 작업 종료 직전이거나 입력 거절로 에이전트에 닿지 못했다. */
+export function missSteer(state: EngineState, count = 1, text = "작업이 끝났거나 입력이 거절되어 추가 메시지를 전달하지 못했습니다. 다시 보내 주세요.") {
+  const n = Number.isFinite(count) && count > 0 ? Math.trunc(count) : 1;
+  state.progress.missedSteers += n;
+  pushNote(state, text, false);
 }
 
 /** 도구 호출 하나. id를 주면 뒤에 오는 결과(`byTool`)가 이 걸음을 찾는다. */
@@ -195,10 +204,17 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
   const failed = options.failed ?? (progress.failed || !progress.finished);
   if (options.final) {
     if (!failed && progress.reply) {
-      const last = steps.map((step, index) => ({ step, index })).filter(({ step }) => step.kind === "note").pop();
-      if (last && last.step.kind === "note" && (last.step.text === clip(progress.reply, STEP_TEXT) || progress.reply.startsWith(last.step.text.replace(/…$/, "")))) {
+      const last = steps.map((step, index) => ({ step, index }))
+        .filter(({ step }) => step.kind === "note" && (step.text === clip(progress.reply, STEP_TEXT) || progress.reply.startsWith(step.text.replace(/…$/, ""))))
+        .pop();
+      if (last) {
         steps.splice(last.index, 1);
-        notes = notes.slice(0, -1);
+        let noteAt = -1;
+        for (let i = notes.length - 1; i >= 0; i -= 1) {
+          const item = notes[i]!;
+          if (item === clip(progress.reply, 4_000) || progress.reply.startsWith(item.replace(/…$/, ""))) { noteAt = i; break; }
+        }
+        if (noteAt >= 0) notes = [...notes.slice(0, noteAt), ...notes.slice(noteAt + 1)];
       }
     }
     for (const step of steps) if (step.kind === "tool" && step.state === "running") step.state = failed ? "failed" : "done";
@@ -219,6 +235,7 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
     ...(progress.denials.length ? { denials: progress.denials.slice(-DENIALS_KEPT) } : {}),
     ...(options.final && progress.finished && Object.keys(stats).length ? { stats } : {}),
     ...(progress.context ? { context: { ...progress.context } } : {}),
+    ...(progress.missedSteers > 0 ? { missedSteers: progress.missedSteers } : {}),
   };
 }
 

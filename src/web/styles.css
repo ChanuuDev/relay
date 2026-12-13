@@ -4209,6 +4209,7 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-bubble-long[data-open] .chat-bubble-more svg { transform: rotate(180deg); }
 .chat-send-state { color: var(--muted-foreground); font-size: var(--fs-11); line-height: 1.5; overflow-wrap: anywhere; }
 .chat-send-state[role="alert"] { color: var(--destructive); }
+.chat-send-state[data-tone="warn"] { color: var(--stale); }
 .chat-msg-time { font-size: var(--fs-10); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .chat-sent-meta { display: flex; align-items: center; gap: 4px; min-height: 22px; margin: -3px 4px -8px 0; }
 .chat-sent-meta .chat-msg-time { font-size: var(--fs-11); }
@@ -4283,6 +4284,8 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-error > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .chat-error[data-tone="stopped"] { background: var(--glass-control-fill); color: var(--muted-foreground); }
 .chat-error[data-tone="stopped"] > svg { color: var(--muted-foreground); }
+.chat-error[data-tone="warn"] { background: color-mix(in srgb, var(--stale) 12%, transparent); }
+.chat-error[data-tone="warn"] > svg { color: var(--stale); }
 .chat-error [data-slot="button"] svg { width: 12px; height: 12px; }
 
 .chat-notice { display: flex; align-items: center; gap: 8px; width: calc(100% - 32px); max-width: 760px; margin: 0 auto 8px; padding: 6px 6px 6px 12px; border-radius: 12px;

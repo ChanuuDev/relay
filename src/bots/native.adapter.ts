@@ -462,9 +462,10 @@ export class NativeBotAdapter implements BotAdapter {
     if (!run || !bot) return { ok: false, error: "답이 방금 끝났습니다. 다시 보내 주세요." };
     if (!BOT_ENGINES[bot.engine].live) return { ok: false, error: "이 봇은 답하는 중에 말을 더할 수 없습니다. 답이 끝난 뒤에 보내 주세요." };
     // 첨부를 읽을 권한은 차례를 시작할 때 정한다. 도는 차례에는 새 경로를 열어 줄 수 없다.
-    if (bot.level !== "full" && request.attachments.some((item) => item.path)) return { ok: false, error: "답하는 중에는 파일·그림·폴더·채팅을 붙일 수 없습니다. 답이 끝난 뒤에 보내 주세요." };
+    if (bot.level !== "full" && request.attachments.some((item) => item.path || item.kind === "chat")) return { ok: false, error: "답하는 중에는 파일·그림·폴더·채팅을 붙일 수 없습니다. 답이 끝난 뒤에 보내 주세요." };
     const { again } = await this.worded(bot, request.text, request.said, run.bot ? this.store.bot(run.botId) ? botHome(this.options.botsDirectory, run.botId) : undefined : undefined);
-    return this.runner.say(run.id, again) ? { ok: true } : { ok: false, error: "답이 방금 끝났습니다. 다시 보내 주세요." };
+    const images = request.attachments.flatMap((item) => (item.kind === "image" && item.path ? [item.path] : []));
+    return this.runner.say(run.id, again, images) ? { ok: true } : { ok: false, error: "답이 방금 끝났습니다. 다시 보내 주세요." };
   }
 
   async chatAnswer(request: BotChatSyncRequest, askId: string, answer: ChatAnswer): Promise<{ ok: boolean; error?: string }> {

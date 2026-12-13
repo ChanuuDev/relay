@@ -51,7 +51,10 @@ if (args[0] === "app-server") {
     if (request.method === "turn/steer") {
       if (params.threadId !== threadId || params.expectedTurnId !== turnId) fail("wrong turn");
       const waiting = said.endsWith("#steer");
-      said += "\n" + params.input[0].text;
+      const images = params.input
+        .filter((item: { type?: string; path?: string }) => item.type === "localImage" && item.path)
+        .map((item: { path: string }) => `[localImage:${item.path}]`);
+      said += "\n" + params.input[0].text + (images.length ? " " + images.join(" ") : "");
       emit({ id, result: { turnId } });
       if (waiting) finish();
     }

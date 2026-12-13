@@ -631,10 +631,18 @@ export class ChatExecutor {
     const run = this.store.run(control.runId);
     if (control.kind === "recheck") return this.recheck(entry, run);
     if (control.kind === "steer") {
-      const attachments = this.options.files.open(control.attachments ?? []).items, text = control.text ?? "";
+      const live = run && isLiveRun(run) ? run : null;
+      if (!entry.external && !live) return over;
+      const { items, missing } = this.options.files.open(control.attachments ?? []);
+      const bot = live ? this.runner.settings(live) : null;
+      const skipExport = !entry.external && bot !== null && bot.level !== "full" && items.some((item) => item.path || item.kind === "chat");
+      const attachments = skipExport ? items : await Promise.all(items.map((item) => this.exported(control.threadId, item)));
+      const note = missing.length ? `\n\n(이 PC에서 열 수 없는 첨부입니다: ${missing.join(", ")})` : "";
+      const text = control.text ?? "";
+      const composed = composeChatMessage({ text, attachments }) + note;
       const said = entry.external
-        ? await this.options.registry.chatSay(entry.external.adapterId, { ...this.request(entry), text: composeChatMessage({ text, attachments }), said: text, attachments })
-        : await this.options.adapter.sayTo(run && isLiveRun(run) ? run : null, { text: composeChatMessage({ text, attachments }), said: text, attachments });
+        ? await this.options.registry.chatSay(entry.external.adapterId, { ...this.request(entry), text: composed, said: text, attachments })
+        : await this.options.adapter.sayTo(live, { text: composed, said: text, attachments });
       return said.ok ? null : said.error ?? over;
     }
     const answer = { ask: control.ask ?? "", answer: control.answer ?? "deny" };

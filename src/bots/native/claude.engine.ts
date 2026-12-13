@@ -2,7 +2,7 @@ import path from "node:path";
 import { isChatNoReply, nativeBotMcpServers, type ChatAttachment, type NativeBot, type NativeBotRateWindow } from "@relay/core";
 import type { BotEngine } from "./engines";
 import { botPermissions, rulePath, suggestRule } from "./permissions";
-import { clip, deny, isRecord, numberOf, oneLine, pushNote, pushTool, restart, textOf, type EngineAsk, type EngineState } from "./progress";
+import { clip, deny, isRecord, missSteer, numberOf, oneLine, pushNote, pushTool, restart, textOf, type EngineAsk, type EngineState } from "./progress";
 
 /**
  * Claude Code 엔진: 봇의 한 차례를 `claude -p --output-format stream-json`으로 돌린다.
@@ -153,6 +153,11 @@ export function reduceLine(state: EngineState, line: string): void {
   if (restart(state, event)) return;
   const progress = state.progress;
   progress.lines += 1;
+
+  if (type === "steer.failed") {
+    missSteer(state, typeof event.count === "number" ? event.count : 1);
+    return;
+  }
 
   if (type === "control_request") {
     const request = isRecord(event.request) ? event.request : {};

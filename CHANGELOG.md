@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.30.3 (2026-12-13)
+
+- 채팅 작업 중 스티어링(말 더하기)에서 다른 채팅 첨부를 대화 기록 파일로 내보내고, Codex 스티어링에 그림 첨부(`localImage`)를 함께 전달한다.
+- Antigravity·Codex·Claude 종료 직전 미소비 스티어링 감지와 손상된 훅 설정 복구, 전달 미확인(`delivered: false`)·전달 실패(`missedSteers`) 안내 및 409 경합 시 즉시 새로고침을 보완했다.
+
 ## 1.30.2 (2026-12-13)
 
 - 채팅에서 보낸 시각을 말풍선 아래에 항상 표시하고, 보낸 말의 줄바꿈과 서식을 원문 그대로 복사하는 버튼을 추가했다.

@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { BotEngine, EngineTurn } from "./engines";
 import { RELAY_RULES } from "./permissions";
-import { blockedText, clip, deny, endTool, isRecord, pushNote, pushTool, restart, textOf, type EngineState } from "./progress";
+import { blockedText, clip, deny, endTool, isRecord, missSteer, pushNote, pushTool, restart, textOf, type EngineState } from "./progress";
 
 /**
  * Antigravity 엔진: 봇의 한 차례를 `agy --input-format stream-json --output-format stream-json`으로 돌린다(1.5.28에서 확인).
@@ -94,6 +94,11 @@ export function reduceAntigravity(state: EngineState, line: string): void {
   if (!isRecord(event) || restart(state, event)) return;
   const progress = state.progress;
   progress.lines += 1;
+
+  if (event.event === "steer.failed" || event.type === "steer.failed") {
+    missSteer(state, typeof event.count === "number" ? event.count : 1);
+    return;
+  }
 
   if (event.event === "init") {
     progress.sessionId = textOf(event.conversation_id) ?? progress.sessionId;

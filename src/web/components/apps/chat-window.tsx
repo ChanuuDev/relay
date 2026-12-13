@@ -632,9 +632,14 @@ function RunFooter({ message, relayBotId, shown }: { message: ChatMessage; relay
     return (message.activity?.denials ?? []).filter((item) => { const key = `${item.tool}\n${item.detail ?? ""}\n${item.rule ?? ""}`; if (seen.has(key)) return false; seen.add(key); return true; });
   }, [message.activity?.denials]);
   const cost = costText(stats?.costUsd);
+  const missed = message.activity?.missedSteers ?? 0;
   const facts = stats ? [stats.turns ? `차례 ${stats.turns}회` : null, cost ? `추정 ${cost}` : null, durationText(stats.durationMs), shown ? null : stats.model ?? null].filter(Boolean) : [];
-  if (!denials.length && !facts.length) return null;
+  if (!denials.length && !facts.length && !missed) return null;
   return <>
+    {missed > 0 && <div className="chat-error" role="alert" data-tone="warn">
+      <AlertTriangle aria-hidden="true" />
+      <span>{missed > 1 ? `추가 메시지 ${missed}건을` : "추가 메시지를"} 전달하지 못했습니다. 작업이 끝났거나 입력이 거절되었으니 다시 보내 주세요.</span>
+    </div>}
     {denials.length > 0 && <div className="chat-denials" role="group" aria-label="이번에 거부된 것">
       <div className="chat-denials-head"><ShieldAlert aria-hidden="true" /><strong>이번에 거부된 것</strong><span>허락되지 않아 하지 못했습니다.</span>
         {relayBotId && <button type="button" className="chat-denials-link" onClick={() => useBotDialog.getState().open({ mode: "edit", id: relayBotId })}>봇 설정</button>}</div>
@@ -687,6 +692,7 @@ function MessageView({ message, bot, last, thread, relayBotId }: { message: Chat
       : message.text && <UserBubble text={message.text} attachments={message.attachments} relayBotId={relayBotId} />}
     {message.state === "working" && <span className="chat-send-state" role="status">전송 대기 · 현재 작업이 끝나면 전달됩니다</span>}
     {message.state === "failed" && <span className="chat-send-state" role="alert">미전송 · {message.error}</span>}
+    {message.state === "done" && message.delivered === false && message.error && <span className="chat-send-state" data-tone="warn" role="status">전달 미확인 · {message.error}</span>}
     <div className="chat-sent-meta">
       {message.text && <CopyMessage text={message.text} sent />}
       <time className="chat-msg-time" dateTime={new Date(message.createdAt).toISOString()}>{timeOf(message.createdAt)}</time>

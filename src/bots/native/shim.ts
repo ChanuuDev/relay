@@ -1,3 +1,4 @@
+import { unconsumedSteeringCount } from "./antigravity-live";
 import { codexLive } from "./codex-live";
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync, appendFileSync, fstatSync, renameSync } from "node:fs";
@@ -120,22 +121,32 @@ class LineTail {
   }
 }
 
+type FeedHandle = { stop: () => void; unconsumed: (closedFile: string) => number };
+
 /**
  * CLI의 표준 입력을 맡는다: 첫 말을 넣고, 줄 파일에 붙는 줄을 넘기고, 답이 나오면 닫는다.
- * 돌려주는 함수는 지켜보기를 그만둔다.
+ * 돌려주는 객체로 지켜보기를 멈추고, CLI가 먼저 끝나 넘기지 못한 추가 말 수를 확인할 수 있다.
  */
-function feedInput(stdin: Writable, first: string, control: string, outFile: string, outFrom: number, onActivity?: () => void): () => void {
+function feedInput(stdin: Writable, first: string, control: string, outFile: string, outFrom: number, onActivity?: () => void): FeedHandle {
   const said = new LineTail();
   const out = new LineTail(outFrom);
   let talked = false;
   let closeAt: number | null = null;
   let closed = false;
-  stdin.on("error", () => { /* CLI가 먼저 끝났다 */ });
+  let broken = false;
+  let dropped = 0;
+  let closeTimer: ReturnType<typeof setTimeout> | null = null;
+  stdin.on("error", () => { broken = true; /* CLI가 먼저 끝났다 */ });
   stdin.write(first);
   const forward = (file: string) => {
     for (const line of said.read(file)) {
       if (!line.trim()) continue;
-      if (line.includes('"type":"user"')) talked = true;
+      const user = line.includes('"type":"user"');
+      if (broken || stdin.destroyed || stdin.writableEnded) {
+        if (user) dropped += 1;
+        continue;
+      }
+      if (user) talked = true;
       onActivity?.();
       stdin.write(`${line}\n`);
     }
@@ -145,7 +156,7 @@ function feedInput(stdin: Writable, first: string, control: string, outFile: str
     clearInterval(timer);
     // 이름을 바꾸면 그 뒤로는 아무도 줄을 붙이지 못한다. 바꾸는 순간에 붙던 줄까지 넘긴 뒤 닫는다.
     try { renameSync(control, closedControl(control)); } catch { /* 줄 파일이 없다 */ }
-    setTimeout(() => { forward(closedControl(control)); stdin.end(); }, FEED_MS);
+    closeTimer = setTimeout(() => { closeTimer = null; forward(closedControl(control)); stdin.end(); }, FEED_MS);
   };
   const timer = setInterval(() => {
     forward(control);
@@ -159,13 +170,19 @@ function feedInput(stdin: Writable, first: string, control: string, outFile: str
     }
     if (!closed && closeAt !== null && Date.now() >= closeAt) close();
   }, FEED_MS);
-  return () => { clearInterval(timer); };
+  return {
+    stop: () => { clearInterval(timer); if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; } },
+    unconsumed: (closedFile: string) => {
+      for (const line of said.read(closedFile)) if (line.includes('"type":"user"')) dropped += 1;
+      return dropped;
+    },
+  };
 }
 
 /** 이어 가려던 세션이 없다는 말(차례로 Claude Code · Codex · Grok · Antigravity). 출력에 적는 CLI도, 오류 출력에 적는 CLI도 있다. */
 const SESSION_MISSING = /resume_target_not_found|No conversation found with session ID|no rollout found for thread id|Failed to restore session|conversation \\*"[^"\\]*\\*" not found/;
 
-type Ended = { code: number | null; timedOut: "timeout" | "idle_timeout" | null; error?: string };
+type Ended = { code: number | null; timedOut: "timeout" | "idle_timeout" | null; error?: string; unconsumed?: (closedFile: string) => number };
 
 function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: number | null, idleLimitMs: number | null, onChild: (pid: number) => void): Promise<Ended> {
   return new Promise((resolve) => {
@@ -179,6 +196,7 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
     } catch (error) { closeAll(); resolve({ code: null, timedOut: null, error: (error as Error).message }); return; }
     let done = false;
     let unfeed = () => {};
+    let unconsumed: ((closedFile: string) => number) | undefined;
     let limitTimer: ReturnType<typeof setTimeout> | null = null;
     let idleTimer: ReturnType<typeof setInterval> | null = null;
     const finish = (ended: Ended) => {
@@ -188,7 +206,7 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
       if (idleTimer) clearInterval(idleTimer);
       unfeed();
       closeAll();
-      resolve(ended);
+      resolve(unconsumed ? { ...ended, unconsumed } : ended);
     };
     const outFrom = fstatSync(output).size;
     let lastOutSize = outFrom;
@@ -253,7 +271,11 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
       });
       const timer = setInterval(() => forward(tail.read(file)), FEED_MS);
       unfeed = () => clearInterval(timer);
-    } else if (spec.control && child.stdin && !agy) unfeed = feedInput(child.stdin, readFileSync(path.join(dir, attempt.stdin), "utf8"), spec.control, path.join(dir, OUT_FILE), outFrom, touch);
+    } else if (spec.control && child.stdin && !agy) {
+      const fed = feedInput(child.stdin, readFileSync(path.join(dir, attempt.stdin), "utf8"), spec.control, path.join(dir, OUT_FILE), outFrom, touch);
+      unfeed = fed.stop;
+      unconsumed = fed.unconsumed;
+    }
   });
 }
 
@@ -284,7 +306,19 @@ export async function runShim(dir: string): Promise<number> {
     }
   } finally { clearInterval(timer); }
   // 답 없이 끝난 차례도 줄 파일을 닫는다. 그 뒤에 더한 말이 사라지지 않고 「이미 끝났다」로 돌아가게 한다.
-  if (spec.control) { try { renameSync(spec.control, closedControl(spec.control)); } catch { /* 이미 닫혔다 */ } }
+  if (spec.control) {
+    try { renameSync(spec.control, closedControl(spec.control)); } catch { /* 이미 닫혔다 */ }
+    const closed = closedControl(spec.control);
+    const missed = spec.protocol === "antigravity"
+      ? unconsumedSteeringCount(closed, `${spec.control}.cursor`)
+      : !spec.protocol && ended.unconsumed
+        ? ended.unconsumed(closed)
+        : 0;
+    if (missed > 0) {
+      const event = spec.protocol === "antigravity" ? { event: "steer.failed", count: missed } : { type: "steer.failed", count: missed };
+      appendFileSync(path.join(dir, OUT_FILE), `${JSON.stringify(event)}\n`);
+    }
+  }
   leave(ended.error
     ? { reason: "spawn_failed", code: null, error: ended.error, endedAt: Date.now() }
     : { reason: ended.timedOut ?? "exit", code: ended.code, endedAt: Date.now() });

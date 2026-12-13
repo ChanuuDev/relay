@@ -285,9 +285,13 @@ export class BotRunner {
   }
 
   /** 도는 차례에 말을 더한다. 봇은 지금 하는 걸음이 끝나면 읽는다. 이미 끝났으면 false다. */
-  say(runId: string, text: string): boolean {
+  say(runId: string, text: string, images: readonly string[] = []): boolean {
     const run = this.store.run(runId);
-    return Boolean(run && this.store.isLive(run)) && this.tell(runId, userLine(text));
+    if (!run || !this.store.isLive(run)) return false;
+    const line = images.length && this.settings(run)?.engine === "codex"
+      ? `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] }, images: [...images], parent_tool_use_id: null })}\n`
+      : userLine(text);
+    return this.tell(runId, line);
   }
 
   /** 허락을 묻는 호출에 답한다. 그런 물음이 없거나 이미 끝났으면 null이다. */

@@ -91,6 +91,24 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
     expect(result.messages.filter(m => m.text === body.text)).toHaveLength(1);
   }, 60_000);
 
+  test("원격 실행기의 스티어링에서도 전체 액세스 봇은 다른 채팅 첨부를 대화 기록 파일로 내보내 전달한다", async () => {
+    const ref = await start("참고할 이전 대화 내용");
+    await idle(ref.thread.id);
+    const fullBot = (await pc.call("/api/v1/bots/native", { name: "전체 조수", level: "full" })).bot;
+    const active = await pc.call<ChatDetailResponse>("/api/v1/chats", { target: { adapterId: "native", targetId: `native:${fullBot.id}` }, text: "#more 기다려 줘" });
+    const live = await until(() => read(active.thread.id), (detail) => detail.messages.at(-1)?.activity?.open === true && detail.thread.pendingTurn?.state === "accepted", "말을 더할 수 있기");
+    const { turnId, runId } = live.thread.pendingTurn!;
+    await pc.call(`/api/v1/chats/${active.thread.id}/messages`, {
+      text: "이 대화 참고해 줘",
+      attachments: [{ kind: "chat", id: ref.thread.id, name: ref.thread.title }],
+      intent: "steer", turnId, runId, requestId: requestId(),
+    });
+    const done = await idle(active.thread.id);
+    expect(last(done).text).toContain("다른 채팅");
+    expect(last(done).text).toContain(".md");
+    expect(last(done).text).not.toContain("내보내지 못했습니다");
+  }, 60_000);
+
   test("대기 메시지는 한 번씩 순서대로 전달하고 중단한 작업 뒤에는 보내지 않는다", async () => {
     const { thread: { id } } = await start("첫 말");
     await idle(id);

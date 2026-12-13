@@ -280,6 +280,44 @@ describe("Relay 봇 어댑터", () => {
     expect(await adapter.chatSay({ threadId: id, targetName: "조수", externalRef: chats.thread(id)!.externalRef, text: "늦은 말", attachments: [] })).toMatchObject({ ok: false });
   }, 40_000);
 
+  test("스티어링 첨부: 전체 액세스 봇은 다른 채팅 첨부를 대화 기록 파일로 내보내고, Codex는 그림을 localImage로 넘긴다", async () => {
+    const source = chats.createThread({ adapterId: "native", targetId: nativeTargetId(bot.id), targetName: "조수", agent: "Claude Code", title: "참고 대화" });
+    chats.addMessage(source.id, { role: "user", state: "done", text: "이전 요구사항" });
+    chats.addMessage(source.id, { role: "assistant", state: "done", text: "이전 답변" });
+
+    // 작업 수준 봇은 답하는 중 채팅 첨부를 거절한다.
+    env.FAKE_AGENT_SCENARIO = "more";
+    const restricted = (await start("첫 말")).thread.id;
+    await until(() => runOf(restricted).activity?.tools === 1);
+    await expect(chat.send(restricted, { text: "참고해 줘", attachments: [{ kind: "chat", id: source.id, name: "참고 대화" }] })).rejects.toThrow("답이 끝난 뒤에");
+    await chat.stop(restricted);
+
+    // 전체 액세스 봇은 채팅 첨부를 파일로 내보내어 스티어링 메시지와 봇에 함께 전한다.
+    store.update(bot.id, { level: "full" });
+    const fullId = (await start("진행해 줘")).thread.id;
+    await until(() => runOf(fullId).activity?.tools === 1);
+    const steered = await chat.send(fullId, { text: "이 대화 참고", attachments: [{ kind: "chat", id: source.id, name: "참고 대화" }] });
+    const transcriptPath = steered.messages[1]!.attachments[0]!.path!;
+    expect(transcriptPath).toBeTruthy();
+    expect(readFileSync(transcriptPath, "utf8")).toContain("이전 요구사항");
+    await rested(fullId);
+    expect(chats.messages(fullId).at(-1)!.text).toContain(transcriptPath);
+
+    // Codex 전체 액세스 봇은 스티어링 그림 첨부를 localImage로 함께 전달한다.
+    await chat.settled(); chat.close(); runner.close();
+    build({}, { resolveCli: () => ({ path: process.execPath, prefix: [ENGINES] }), readVersion: async () => "9.8.7" });
+    env.FAKE_AGENT_SCENARIO = "ok";
+    const codexBot = newBot({ name: "코덱스", engine: "codex", level: "full" });
+    const imagePath = path.join(f.dir, "steer.png");
+    writeFileSync(imagePath, "png");
+    const codexId = (await chat.start({ target: { adapterId: "native", targetId: nativeTargetId(codexBot.id) }, text: "확인 중 #steer", attachments: [] })).thread.id;
+    await chat.settled();
+    await until(() => runOf(codexId).activity?.tools === 1);
+    await chat.send(codexId, { text: "이 그림 확인", attachments: [{ kind: "image", name: "steer.png", path: imagePath }] });
+    await rested(codexId);
+    expect(chats.messages(codexId).at(-1)!.text).toContain(`[localImage:${imagePath}]`);
+  }, 60_000);
+
   test("화면에서 허락받기: 물으면 채팅에 보이고, 허락한 대로·거절한 대로 돌며, 늘 허락하면 봇 설정에 들어간다", async () => {
     store.update(bot.id, { ask: true });
     env.FAKE_AGENT_SCENARIO = "ask";

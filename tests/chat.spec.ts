@@ -218,6 +218,45 @@ test("채팅: 보낸 말 아래에 시각과 복사 버튼이 항상 보이고 �
   } finally { bot.server.close(); }
 });
 
+test("채팅: 전달되지 못한 스티어링(missedSteers)과 전달 미확인(delivered: false) 안내가 화면에 보인다", async ({ page }) => {
+  const bot = await startBot(() => ({ reply: "첫 답입니다." }));
+  try {
+    await ready(page);
+    await registerBot(page, bot.url);
+    const chat = await openChat(page);
+    await chat.locator(".chat-bot", { hasText: BOT }).getByRole("button", { name: /새 채팅/ }).click();
+    const input = chat.getByLabel("보낼 말");
+    await input.fill("진행 상태 알려 줘");
+    await input.press("Enter");
+    await expect(chat.locator(".chat-prose")).toHaveText("첫 답입니다.");
+    const list = await page.evaluate(async () => (await fetch("/api/v1/chats")).json());
+    const id = list.items[0].id as string;
+
+    await page.route(`**/api/v1/chats/${id}*`, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.revision = (body.revision ?? 1) + 100;
+      const now = Date.now();
+      body.messages.splice(1, 0, {
+        id: "msg_uncertain_steer", threadId: id, seq: 2, role: "user", state: "done", text: "확인 안 된 추가 말",
+        attachments: [], activity: null, error: "PC의 Relay가 다시 시작되어 전해졌는지 알 수 없습니다.", delivered: false, createdAt: now, updatedAt: now,
+      });
+      const reply = body.messages[body.messages.length - 1];
+      reply.seq = 3;
+      reply.activity = { tools: 1, notes: [], errors: [], steps: [], missedSteers: 1 };
+      await route.fulfill({ response, body: JSON.stringify(body), headers: { ...response.headers(), etag: `"${body.revision}"` } });
+    });
+    await page.evaluate(async (threadId) => {
+      await fetch(`/api/v1/chats/${threadId}`);
+    }, id);
+    await page.reload();
+    const reloaded = await openChat(page);
+    await reloaded.locator(".chat-thread").first().click();
+    await expect(reloaded.locator('.chat-send-state[data-tone="warn"]')).toContainText("전달 미확인 · PC의 Relay가 다시 시작되어 전해졌는지 알 수 없습니다.");
+    await expect(reloaded.locator('.chat-error[data-tone="warn"]')).toContainText("추가 메시지를 전달하지 못했습니다");
+  } finally { bot.server.close(); }
+});
+
 test("채팅: 답의 Markdown을 표·코드 강조·mermaid·수식·그림으로 그리고, 원문을 복사한다", async ({ page, context }, testInfo) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

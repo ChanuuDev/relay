@@ -291,7 +291,10 @@ export class ExecutionService {
       if (messageId) {
         const [turn] = await tx.select().from(chatTurns).where(oneTurn({ userId, threadId: result.threadId, id: row.turnId })).limit(1);
         const payload = row.payload as { text: string; attachments: ChatAttachment[] };
-        if (turn) await insertSteer(tx, thread, turn, { id: messageId, text: payload.text, attachments: payload.attachments, delivered: result.state === "written" });
+        if (turn) await insertSteer(tx, thread, turn, {
+          id: messageId, text: payload.text, attachments: payload.attachments, delivered: result.state === "written",
+          error: result.state === "uncertain" ? (result.error ?? "전해졌는지 알 수 없습니다.") : null,
+        });
       }
       await tx.update(chatSteers).set({ state: result.state, error: result.error, messageId, payload: {}, updatedAt: new Date() }).where(own);
       await bump(tx, userId);

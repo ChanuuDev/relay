@@ -1,6 +1,6 @@
 import type { BotEngine, EngineTurn } from "./engines";
 import { codexContext } from "./codex-session";
-import { clip, deny, endTool, isRecord, oneLine, pushNote, pushTool, restart, textOf, type EngineState } from "./progress";
+import { clip, deny, endTool, isRecord, missSteer, oneLine, pushNote, pushTool, restart, textOf, type EngineState } from "./progress";
 
 /** app-server 한 프로세스에서 세션을 열고, 같은 차례에 추가 입력을 전달한다. */
 const CODEX_TESTED_VERSION = "0.177.3";
@@ -70,7 +70,7 @@ export function reduceCodex(state: EngineState, line: string): void {
 
   switch (event.type) {
     case "steer.failed":
-      pushNote(state, "작업이 끝났거나 입력이 거절되어 추가 메시지를 전달하지 못했습니다. 다시 보내 주세요.", false);
+      missSteer(state, typeof event.count === "number" ? event.count : 1);
       return;
     case "turn.started":
       progress.accepted = true;
