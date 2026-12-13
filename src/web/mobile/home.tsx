@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bell, CalendarDays, ChevronLeft, ChevronRight, Ellipsis, Flame, Menu, Settings } from "lucide-react";
+import { Bell, CalendarDays, ChevronLeft, ChevronRight, Ellipsis, Flame, Image, Menu, MoonStar, Settings, Sun } from "lucide-react";
 import { activityStreaks, addDays, weekdayOf, type ActivityResult } from "@relay/core";
 import { APP_IDS, type AppId } from "../lib/app-config";
 import { useBlueprints } from "../lib/blueprint";
@@ -9,6 +9,7 @@ import { useChat } from "../lib/chat";
 import { labelOf, openNote, pathOf, useNotes } from "../lib/notes";
 import { useNoteGraph } from "../lib/note-graph-prefs";
 import { dateKey, eventLabel, openTask, taskLabel, timeZone, usePlanner } from "../lib/planner";
+import { showSettings } from "./screens/settings";
 import { HomeIcon } from "./home-icon";
 import { pickApp, showHome, useMobileNav } from "./nav";
 
@@ -21,7 +22,7 @@ function loadApps(): AppId[] {
   } catch { /* 저장 공간을 쓸 수 없으면 기본 순서로 시작한다. */ }
   return defaults;
 }
-const dayLabel = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "long" });
+const weekday = new Intl.DateTimeFormat("ko-KR", { weekday: "long" });
 const two = (value: number) => String(value).padStart(2, "0");
 
 function Clock({ now }: { now: Date }) {
@@ -32,12 +33,35 @@ function Clock({ now }: { now: Date }) {
     .sort((a, b) => a.start.localeCompare(b.start))[0], [events, stamp, today]);
   const date = next?.start.slice(0, 10);
   const when = !date || date === today ? "" : date === addDays(today, 1) ? "내일 " : Number(date.slice(5, 7)) + "월 " + Number(date.slice(8)) + "일 ";
+  const Light = hour >= 6 && hour < 18 ? Sun : MoonStar;
   return <button type="button" className="mh-clock"
     onClick={() => { if (next) openEvent(next.id); else { useCalendarView.getState().go(today); pickApp("calendar"); } }}>
-    <span>{dayLabel.format(now)}</span>
-    <strong>{hour % 12 || 12}:{minute}<small>{hour < 12 ? "오전" : "오후"}</small></strong>
+    <strong><Light aria-hidden="true" />{hour % 12 || 12}:{minute}<small>{hour < 12 ? "오전" : "오후"}</small></strong>
+    <span className="mh-date">{weekday.format(now)}<b>{now.getDate()}</b>{now.getMonth() + 1}월</span>
     <span className="mh-next"><CalendarDays aria-hidden="true" /><span>{next ? when + (next.allDay ? "종일" : next.start.slice(11, 16)) + "　" + eventLabel(next) : "오늘 일정 보기"}</span></span>
   </button>;
+}
+
+function TaskOverview() {
+  const tasks = usePlanner((state) => state.tasks);
+  const all = Object.values(tasks);
+  const active = all.filter((task) => task.status !== "done").sort((a, b) => b.updatedAt - a.updatedAt);
+  const done = all.length - active.length;
+  const percent = all.length ? Math.round(100 * done / all.length) : 0;
+  return <div className="mh-overview">
+    <section className="mh-tasks">
+      <button type="button" onClick={() => pickApp("tasks")}>할 일<ChevronRight aria-hidden="true" /></button>
+      {active.length ? active.slice(0, 3).map((task) => <button type="button" key={task.id} onClick={() => openTask(task.id)}>{taskLabel(task)}</button>)
+        : <button type="button" onClick={() => pickApp("tasks")}>{all.length ? "모두 완료했습니다" : "태스크 추가하기"}</button>}
+    </section>
+    <button type="button" className="mh-progress" onClick={() => pickApp("tasks")} aria-label={`태스크 완료율 ${percent}%, 전체 ${all.length}개 중 ${done}개 완료`}>
+      <span><svg viewBox="0 0 80 80" aria-hidden="true">
+        <circle cx="40" cy="40" r="36" />
+        {percent > 0 && <circle cx="40" cy="40" r="36" pathLength="100" strokeDasharray={`${percent} 100`} />}
+      </svg>{all.length ? percent + "%" : "—"}</span>
+      완료율
+    </button>
+  </div>;
 }
 
 function Grass({ today }: { today: string }) {
@@ -121,10 +145,12 @@ export function MobileHome({ names }: { names: Record<AppId, string> }) {
         <button type="button" aria-label="홈 옵션" popoverTarget="mh-options"><Ellipsis />{unread > 0 && <span className="m-dot" />}</button>
         <div id="mh-options" popover="auto">
           <button type="button" aria-label={"블루프린트 수신함, 새 회신 " + unread + "건"} onClick={() => { useBlueprints.getState().setView("inbox"); pickApp("blueprint"); }}><Bell />수신함 {unread || ""}</button>
+          <button type="button" onClick={() => { showSettings("wallpaper-settings"); pickApp("settings"); }}><Image />배경화면 변경</button>
           <button type="button" aria-label="설정" onClick={() => pickApp("settings")}><Settings />설정</button>
         </div>
       </header>
       <Clock now={now} />
+      <TaskOverview />
       <nav aria-label="홈 바로가기" className="mh-grid">{apps.map(tile)}{tile("all-apps")}</nav>
       <Grass today={dateKey(now)} />
       <Recent now={now} />

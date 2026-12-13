@@ -1,1 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512"><defs><linearGradient id="g0" x1="0%" x2="15%" y1="0%" y2="100%"><stop offset="0.0000" stop-color="#6bc3ff"/><stop offset="0.5000" stop-color="#2469eb"/><stop offset="1.0000" stop-color="#1629a1"/></linearGradient><linearGradient id="g1" x1="0%" x2="15%" y1="0%" y2="100%"><stop offset="0.0000" stop-color="#80dfff"/><stop offset="1.0000" stop-color="#64a0fa"/></linearGradient><linearGradient id="g2" x1="0%" x2="15%" y1="0%" y2="100%"><stop offset="0.0000" stop-color="#bbf0ff"/><stop offset="1.0000" stop-color="#90c6ff"/></linearGradient><linearGradient id="g3" x1="0%" x2="15%" y1="0%" y2="100%"><stop offset="0.0000" stop-color="#ffffff"/><stop offset="0.5000" stop-color="#f9fbff"/><stop offset="1.0000" stop-color="#dce6ff"/></linearGradient></defs><path d="M50 2 C70 2 82 2 90 10 C98 18 98 30 98 50 C98 70 98 82 90 90 C82 98 70 98 50 98 C30 98 18 98 10 90 C2 82 2 70 2 50 C2 30 2 18 10 10 C18 2 30 2 50 2Z" fill="url(#g0)" opacity="1"/><path d="M50 2 C70 2 82 2 90 10 C98 18 98 30 98 50 C98 70 98 82 90 90 C82 98 70 98 50 98 C30 98 18 98 10 90 C2 82 2 70 2 50 C2 30 2 18 10 10 C18 2 30 2 50 2Z" fill="none" stroke-width="0.7" stroke-linecap="round" stroke-linejoin="round" stroke="#141049" opacity="0.16"/><path d="M5 26 C8 7 19 4 40 4 H60 C81 4 92 7 95 26" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="#ffffff" opacity="0.32"/><path d="M6 78 C10 93 20 96 43 96 H57 C80 96 90 93 94 78" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke="#141049" opacity="0.15"/><rect x="17" y="22" width="46" height="51" rx="6" fill="#141049" opacity="0.2"/><rect x="17" y="21" width="46" height="51" rx="6" fill="#141049" opacity="0.18"/><rect x="17" y="18" width="46" height="51" rx="6" fill="url(#g1)" opacity="1"/><rect x="26" y="29" width="46" height="51" rx="6" fill="#141049" opacity="0.2"/><rect x="26" y="28" width="46" height="51" rx="6" fill="#141049" opacity="0.18"/><rect x="26" y="25" width="46" height="51" rx="6" fill="url(#g2)" opacity="1"/><rect x="35" y="36" width="46" height="51" rx="6" fill="#141049" opacity="0.2"/><rect x="35" y="35" width="46" height="51" rx="6" fill="#141049" opacity="0.18"/><rect x="35" y="32" width="46" height="51" rx="6" fill="url(#g3)" opacity="1"/><path d="M45 48 H70 M45 58 H65 M45 68 H57" fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" stroke="#527acf" opacity="1"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256">
+  <defs>
+    <linearGradient id="ink" x1="0" y1="0" x2=".75" y2="1">
+      <stop stop-color="#bee7ff"/><stop offset=".5" stop-color="#668fff"/><stop offset="1" stop-color="#2444ec"/>
+    </linearGradient>
+    <linearGradient id="frost" x1="0" x2=".6" y2="1">
+      <stop stop-color="white" stop-opacity=".8"/><stop offset=".46" stop-color="#bee7ff" stop-opacity=".52"/>
+      <stop offset="1" stop-color="#668fff" stop-opacity=".32"/>
+    </linearGradient>
+    <linearGradient id="rim" x1=".15" x2=".6" y2="1">
+      <stop stop-color="#fff"/><stop offset=".5" stop-color="white" stop-opacity=".32"/><stop offset="1" stop-color="#bee7ff"/>
+    </linearGradient>
+    <filter id="blur" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="5"/>
+    </filter>
+    <g id="back" fill="url(#ink)">
+      <rect x="25" y="9" width="65" height="66" rx="13" transform="rotate(8 50 50)"/></g>
+    <clipPath id="pane">
+      <rect x="8" y="26" width="70" height="64" rx="13"/></clipPath>
+  </defs>
+  <use href="#back" stroke="url(#rim)" stroke-width="1.2"/>
+  <g clip-path="url(#pane)">
+    <rect width="100" height="100" fill="#2444ec" opacity=".55"/>
+    <use href="#back" filter="url(#blur)"/>
+  </g>
+  <g fill="url(#frost)" stroke="url(#rim)" stroke-width="1.9">
+      <rect x="8" y="26" width="70" height="64" rx="13"/></g>
+  <g fill="#fff"><path d="M23 43H60M23 57H41M23 71H37" fill="none" stroke="#fff" stroke-width="4.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="70" cy="70" r="23" fill="url(#ink)" stroke="url(#rim)" stroke-width="1.6"/><path d="M70 57V70L80 75" fill="none" stroke="#fff" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/></g>
+</svg>

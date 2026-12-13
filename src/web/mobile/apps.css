@@ -434,12 +434,13 @@ html[data-mobile-shell][data-keyboard] :is(.planner-dialog, .planner-picker) { b
 @media (hover: none) { .planner-picker-item:hover:not(:disabled):not(:focus-visible) { background: none; color: var(--foreground); } }
 
 /* ── 설정(5.1절) ───────────────────────────────────── */
-.m-sample { margin-block: 4px 22px; padding: 16px 18px; border: 1px solid var(--m-picked-edge); border-radius: 24px; background: color-mix(in srgb, var(--primary) 20%, var(--m-solid)); }
+.m-doc:has(> .m-cta) > .m-settings { margin-bottom: calc(80px + var(--m-safe-bottom)); padding-bottom: 14px; }
+.m-sample { margin-block: 4px 14px; padding: 10px 18px; border: 1px solid var(--m-picked-edge); border-radius: 24px; background: color-mix(in srgb, var(--primary) 20%, var(--m-solid)); }
 .m-sample > div { display: flex; align-items: center; gap: 14px; min-height: 40px; }
 .m-sample svg { width: 21px; height: 21px; color: var(--relay-highlight); }
 .m-sample span { flex: 1; }
 .m-sample .m-sample-check { color: var(--foreground); }
-.m-sample strong { display: block; margin: 12px 0 6px; font-size: calc(22px * var(--font-scale)); line-height: 1.35; letter-spacing: -.03em; }
+.m-sample strong { display: block; margin: 4px 0; font-size: calc(22px * var(--font-scale)); line-height: 1.35; letter-spacing: -.03em; }
 .m-sample i { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--primary); }
 .m-sample i svg { color: var(--primary-foreground); }
 .m-settings .settings-row { min-height: 56px; padding: 8px 0; gap: 14px; border: 0; font-size: var(--fs-13); }
@@ -479,6 +480,21 @@ html[data-mobile-shell][data-keyboard] :is(.planner-dialog, .planner-picker) { b
 .m-settings-card > * + * { border-top: 1px solid var(--m-line) !important; }
 .m-settings #settings-font-size { min-width: 0; }
 .m-settings-card .settings-row [data-slot="select-trigger"] { margin-left: auto; border: 0; background: none; padding-inline: 8px 0; }
+.m-glass-controls { margin: 0 0 16px; padding: 14px 16px 2px; }
+.m-glass-controls label { display: grid; grid-template-columns: 1fr auto; align-items: center; font-size: var(--fs-13); font-weight: 600; }
+.m-glass-controls label span:last-of-type { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.m-glass-controls input { grid-column: 1 / -1; width: 100%; height: 44px; margin: 0; accent-color: var(--primary); touch-action: pan-y; }
+@supports selector(input::-webkit-slider-thumb) {
+  .m-glass-controls input { appearance: none; background: transparent; }
+  .m-glass-controls input::-webkit-slider-runnable-track { height: 5px; border-radius: 5px; background: linear-gradient(to right, var(--primary) var(--at), color-mix(in srgb, var(--foreground) 18%, transparent) var(--at)); }
+  .m-glass-controls input::-webkit-slider-thumb { appearance: none; width: 23px; height: 23px; margin-top: -9px; border: 1px solid #fff; border-radius: 50%; background: linear-gradient(#fff, #dae6ff); box-shadow: 0 2px 6px #09143266; }
+  .m-glass-controls input:disabled { opacity: .5; }
+}
+.m-glass-controls button { width: 100%; min-height: 44px; color: var(--link); border-top: 1px solid var(--m-line); font-size: var(--fs-12); }
+.m-glass-controls button:disabled { color: var(--muted-foreground); }
+.m-settings .m-wallpaper-link { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 10px 16px; margin-bottom: 16px; }
+.m-wallpaper-link > span { flex: 1; text-align: left; }
+.m-wallpaper-link > small { color: var(--muted-foreground); }
 .m-settings .wallpaper-picker { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 14px 12px; padding: 4px 0 8px; }
 .m-settings .wallpaper-remove { width: 30px; height: 30px; opacity: 1; }
 
@@ -1067,7 +1083,7 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 @media (orientation: landscape) and (max-height: 480px) { .mobile .browser-viewport { aspect-ratio: auto; flex: 1; } }
 
 /* 공통 유리 표면. 긴 목록에는 행마다 필터를 만들지 않는다. */
-.mobile :is(.m-nav-pair, .m-top > .m-round, .mh-head > button, .mh-next, .mh-grass, .mh-recent, .m-switch, .m-week, .m-canvas-zoom, .m-canvas-eye) {
+.mobile :is(.m-nav-pair, .m-top > .m-round, .m-switch, .m-week, .m-canvas-zoom, .m-canvas-eye) {
   background-image: linear-gradient(125deg, #ffffff14, transparent 58%, #ffffff05);
   box-shadow: inset 0 1px 0 #ffffff2e, inset 1px 0 1px #ffffff0d, 0 9px 22px -8px #09142c36;
   backdrop-filter: blur(20px) saturate(135%);

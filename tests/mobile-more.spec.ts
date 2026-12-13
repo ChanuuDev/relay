@@ -329,7 +329,7 @@ test("settings: 글자 크기와 셸을 바꾸고, 창 배치를 초기화하고
   await app.getByRole("combobox").first().tap(); await page.getByRole("option").last().tap(); await expect.poll(size).not.toBe(before);
   await app.locator("#theme-light").tap(); await expect(page.locator("html")).not.toHaveClass(/dark/);
   await fits(page); await shot(page, "settings-large");
-  await part(/^바탕화면과 창/);
+  await part(/^배경화면과 창/);
   await app.getByRole("button", { name: /초기화/ }).tap(); if (await page.getByRole("alertdialog").count()) await confirm(page, /초기화/);
   await fits(page); await shot(page, "settings-desktop");
   await part(/^명령/); await app.getByRole("combobox").first().selectOption("bash");

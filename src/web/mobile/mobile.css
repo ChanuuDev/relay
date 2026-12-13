@@ -3,12 +3,15 @@
 
 /* ── 토큰 ─────────────────────────────────────────── */
 :root[data-mobile-shell] {
+  /* 가운데 값은 기존 표면별 농도. 끝까지 올려도 글자가 배경에 묻히지 않게 최소 농도를 둔다. */
+  --m-transparency: .5; --m-darkness: .35;
+  --m-brightness: calc(1.28 - var(--m-darkness) * .8);
   --background: #f5f6f9; --foreground: #16181d; --card: #ffffff; --card-foreground: #16181d;
   --popover: rgba(252, 252, 254, .97); --popover-foreground: #16181d;
   --muted: #eceef3; --muted-foreground: #585d68; --secondary: #e9ebf1; --accent: #e3e6ed;
   --border: rgba(20, 24, 40, .11); --input: rgba(20, 24, 40, .15);
-  --m-base: #f5f6f9; --m-top: #e9f0f9; --m-glass: rgba(255, 255, 255, .52); --m-glass-strong: rgba(255, 255, 255, .86); --m-solid: #ffffff;
-  --m-panel: rgba(249, 250, 252, .71); --m-panel-solid: #f9fafc; --m-edge: rgba(20, 24, 40, .1); --m-line: rgba(20, 24, 40, .09);
+  --m-base: #f5f6f9; --m-top: #e9f0f9; --m-glass: rgba(255, 255, 255, max(.82 - .60 * var(--m-transparency), 1 - .96 * var(--m-transparency))); --m-glass-strong: rgba(255, 255, 255, calc(1 - .28 * var(--m-transparency))); --m-solid: #ffffff;
+  --m-panel: rgba(249, 250, 252, calc(1 - .58 * var(--m-transparency))); --m-panel-solid: #f9fafc; --m-edge: rgba(20, 24, 40, .1); --m-line: rgba(20, 24, 40, .09);
   --m-picked: color-mix(in srgb, var(--primary) 11%, #ffffff); --m-picked-edge: color-mix(in srgb, var(--primary) 48%, transparent); --m-picked-text: var(--link);
   --m-scrim: rgba(18, 20, 28, .29);
   --m-shadow: 0 24px 60px -18px rgba(24, 32, 60, .34);
@@ -27,8 +30,8 @@
   --popover: rgba(30, 31, 37, .97); --popover-foreground: #ffffff;
   --muted: #1e1f25; --muted-foreground: #d3daeb; --secondary: #23252b; --accent: #2b2d35;
   --border: rgba(255, 255, 255, .11); --input: rgba(255, 255, 255, .15);
-  --m-base: #101114; --m-top: #19222f; --m-glass: rgba(25, 37, 70, .43); --m-glass-strong: rgba(30, 43, 69, .72); --m-solid: #1a1b20;
-  --m-panel: rgba(17, 27, 57, .54); --m-panel-solid: #17181c; --m-edge: rgba(255, 255, 255, .12); --m-line: rgba(255, 255, 255, .09);
+  --m-base: #101114; --m-top: #19222f; --m-glass: rgba(25, 37, 70, max(.72 - .58 * var(--m-transparency), 1 - 1.14 * var(--m-transparency))); --m-glass-strong: rgba(30, 43, 69, calc(1 - .56 * var(--m-transparency))); --m-solid: #1a1b20;
+  --m-panel: rgba(17, 27, 57, max(.78 - .48 * var(--m-transparency), 1 - .92 * var(--m-transparency))); --m-panel-solid: #17181c; --m-edge: rgba(255, 255, 255, .12); --m-line: rgba(255, 255, 255, .09);
   --m-picked: color-mix(in srgb, var(--primary) 13%, #191a1f); --m-picked-edge: color-mix(in srgb, var(--primary) 62%, transparent); --m-picked-text: color-mix(in srgb, var(--primary) 62%, #ffffff);
   --m-scrim: rgba(6, 7, 10, .29);
   --m-shadow: 0 24px 70px -10px rgba(0, 0, 0, .7);
@@ -42,8 +45,8 @@ html[data-mobile-shell], html[data-mobile-shell] body { background: var(--m-base
 html[data-mobile-shell] body { font-size: var(--fs-13); line-height: 1.56; -webkit-text-size-adjust: 100%; }
 .mobile { position: fixed; inset: 0; height: 100vh; height: 100dvh; overflow: hidden; overflow: clip; isolation: isolate; background: var(--m-base); color: var(--foreground); }
 html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keyboard-bottom, 0px); height: auto; --m-safe-bottom: 0px; }
-.mobile > .wallpaper { inset: -32px; filter: blur(13px); }
-.mobile[data-app="home"] > .wallpaper { filter: blur(7px); }
+.mobile > .wallpaper { inset: -32px; filter: blur(13px) brightness(var(--m-brightness)); }
+.mobile[data-app="home"] > .wallpaper { filter: blur(7px) brightness(var(--m-brightness)); }
 .mobile::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(#eef3ffc9, #f3f5ffad, #eef3ffca); }
 .dark .mobile::after { background: linear-gradient(#101b396b, #16132b80 32%, #09152f9c 70%, #0811287a); }
 .dark .mobile[data-app="home"]::after { background: linear-gradient(#10193257, #26173142 31%, #11142b77 60%, #0e112059); }
@@ -194,7 +197,8 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 /* ── 채팅 ────────────────────────────────────────── */
 .mobile .chat-main { background: none; }
 .mobile .chat-stage { --chat-surface: var(--m-base); --chat-edge: var(--m-gap); --chat-read: 20px; }
-.dark .mobile .chat-stage { --float-fill: rgba(30, 43, 69, .64); --float-edge: var(--m-edge); }
+.mobile .chat-stage { --float-fill: rgba(255, 255, 255, calc(1 - .56 * var(--m-transparency))); }
+.dark .mobile .chat-stage { --float-fill: rgba(30, 43, 69, max(.96 - .64 * var(--m-transparency), 1 - .72 * var(--m-transparency))); --float-edge: var(--m-edge); }
 .mobile .chat-welcome { padding-inline: 0; }
 .mobile .chat-welcome strong { font-size: calc(27px * var(--font-scale)); word-break: keep-all; overflow-wrap: anywhere; letter-spacing: -.04em; }
 .mobile .chat-tips { width: min(100%, 352px); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }

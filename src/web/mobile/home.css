@@ -4,38 +4,80 @@
 .mh button:active { opacity: .68; }
 .mh header, .mh h1, .mh-row, .mh-row span, .mh-next, .mh-edit { display: flex; align-items: center; }
 .mh header { min-height: 64px; margin-right: -6px; }
-.mh h1, .mh h2 { flex: 1; margin: 0; font-size: calc(19px * var(--font-scale)); font-weight: 700; letter-spacing: -.03em; }
+.mh h1, .mh h2 { flex: 1; margin: 0; font-size: calc(19px * var(--font-scale)); font-weight: 520; letter-spacing: -.03em; }
 .mh header.mh-head { margin: 0; justify-content: space-between; }
-.mh-head h1 { justify-content: center; font-size: calc(26px * var(--font-scale)); letter-spacing: -.045em; }
-.mh-head > button { border-radius: 50%; border: 1px solid var(--m-edge); background: var(--m-glass); }
+.mh-head h1 { justify-content: center; font-size: calc(23px * var(--font-scale)); letter-spacing: -.025em; font-weight: 540; }
+.mh-head > button { border-radius: 50%; }
 #mh-options { position: fixed; inset: calc(var(--m-safe-top) + 64px) max(var(--m-gap), (100vw - 520px) / 2) auto auto; margin: 0; border: 1px solid var(--m-edge); background: var(--m-panel); color: var(--foreground); border-radius: 20px; padding: 6px; box-shadow: var(--m-shadow); backdrop-filter: blur(30px); }
 .mh #mh-options button { display: flex; align-items: center; gap: 12px; min-width: 152px; padding: 0 14px; }
 .mh header button, .mh-row button { position: relative; display: grid; place-items: center; min-width: 46px; min-height: 46px; }
 .mh header svg { width: 22px; height: 22px; }
 .mh .m-dot { top: 8px; right: 9px; background: #eb5168; }
 .mh .m-text, .mh-row button { color: var(--link); font-size: var(--fs-12); font-weight: 550; }
-.mh button.mh-clock { display: flex; width: 100%; flex-direction: column; align-items: center; gap: 5px; padding: 16px 0 6px; font-size: var(--fs-13); font-weight: 550; }
-.mh-clock strong { font-size: calc(clamp(56px, 18vw, 78px) * var(--font-scale)); line-height: 1.06; letter-spacing: -.065em; font-weight: 490; }
-.mh-clock small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.mh-next { gap: 8px; margin-top: 7px; padding: 8px 14px; border-radius: 22px; border: 1px solid var(--m-edge); background: var(--m-glass); font-size: var(--fs-11); max-width: 100%; }
-.mh-next svg, .mh-row svg { flex: none; width: 17px; height: 17px; }
-.mh-next span, .mh-recent-row > span:nth-child(2), .mh-recent small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mh-grid { margin: 20px -6px; display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 14px 0; }
-.mh-grid button { display: flex; flex-direction: column; align-items: center; position: relative; gap: 6px; font-size: calc(clamp(11px, 3.45vw, 14px) * var(--font-scale)); line-height: 1.35; font-weight: 570; letter-spacing: -.04em; overflow-wrap: anywhere; word-break: keep-all; }
-.mh-grid .m-count { position: absolute; top: -4px; right: 4px; }
-.mh-icon {
-  position: relative; display: grid; place-items: center; width: clamp(44px, 12.6vw, 56px); flex: none; aspect-ratio: 1; border-radius: 30%; overflow: hidden;
-  color: white; background: radial-gradient(ellipse at 15% -15%, #ffffff9c, transparent 58%),
-    linear-gradient(150deg, color-mix(in srgb, var(--tile) 76%, transparent), color-mix(in srgb, var(--tile) 46%, #192251bc));
-  box-shadow: inset 0 1px 1px #fffd, inset 0 -1px 2px #ffffff55, inset 0 0 0 1px #fff3, inset 0 0 9px #ffffff38, 0 4px 12px #06122f35;
+
+/* 낮과 밤 바탕에서만 부드러운 곡면을 더한다. 직접 고른 사진과 색상은 그대로 둔다. */
+.mobile[data-app="home"] > .wallpaper:has([data-layer][data-active]) {
+  filter: blur(1px) brightness(var(--m-brightness));
 }
-.mh-icon::before { content: ""; position: absolute; inset: -20% -25% 47% -15%; background: linear-gradient(170deg, transparent, #ffffff26); border-radius: 45%; transform: rotate(-18deg); }
-.mh-icon svg { width: 55%; height: 55%; filter: drop-shadow(0 2px 3px #13224942); }
-.mh button.mh-grass { width: 100%; text-align: left; background: var(--m-glass); border: 1px solid var(--m-edge); border-radius: 22px; padding: 16px; }
-.mh-grass strong { flex: 1; font-size: calc(17px * var(--font-scale)); }
-.mh-grass .mh-row { gap: 8px; font-size: var(--fs-12); font-weight: 620; }
+.mobile[data-app="home"] > .wallpaper:has([data-layer][data-active])::after {
+  content: ""; position: absolute; inset: 0; opacity: .92;
+  background:
+    radial-gradient(circle at 95% 8%, transparent 9%, #ffffff61 15%, transparent 15.2%),
+    radial-gradient(ellipse 120% 52% at 0% 96%, #8fa7bb 10%, #dde9f5 83%, transparent 83.3%),
+    radial-gradient(ellipse 130% 66% at 126% 80%, #9ab1cb 38%, #c9d3e4 90%, transparent 90.3%),
+    linear-gradient(145deg, #dce6ee, #8fa6c1 62%, #c6d3de);
+}
+.dark .mobile[data-app="home"] > .wallpaper:has([data-layer][data-active])::after {
+  background:
+    radial-gradient(circle at 95% 8%, #0a101b 0%, #2f405d 15%, transparent 15.2%),
+    radial-gradient(ellipse 120% 52% at 0% 96%, #060b13 10%, #162038 78%, #263349 83%, transparent 83.3%),
+    radial-gradient(ellipse 130% 66% at 126% 80%, #070d17 38%, #25344a 90%, transparent 90.3%),
+    linear-gradient(140deg, #23324a, #050911 53%, #101a2c);
+}
+.mobile[data-app="home"]:has([data-layer][data-active])::after { background: linear-gradient(124deg, #fff1, transparent 55%); }
+.dark .mobile[data-app="home"]:has([data-layer][data-active])::after { background: linear-gradient(124deg, #131a2626, #05091152); }
+.mh { --mh-pane: var(--m-glass); --mh-rim: #ffffff72; --mh-light: #ffffff44; --mh-shade: #ffffff0a; --mh-ink: #296bac; }
+.dark .mh { --mh-rim: #d8e8ff24; --mh-light: #deebff20; color: #f0f4fc; --mh-shade: #06122522; --mh-ink: #78baff; }
+@supports (color: rgb(from white r g b)) { .dark .mh { --mh-pane: rgb(from var(--m-glass) 14 23 38 / alpha); } }
+.mh :is(.mh-head > button, .mh-icon, .mh-clock, .mh-tasks, .mh-progress, .mh-grass, .mh-recent) {
+  background-color: var(--mh-pane);
+  background-image: linear-gradient(140deg, var(--mh-light), transparent 53%, var(--mh-shade));
+  border: 1px solid var(--mh-rim); border-bottom-color: var(--m-line);
+  box-shadow: inset 0 1px 1px var(--mh-light), inset 0 0 14px var(--mh-shade), 0 8px 20px -9px #09142c42;
+  backdrop-filter: blur(22px) saturate(95%);
+}
+.mh button.mh-clock {
+  width: 100%; display: grid; grid-template-columns: minmax(0,1fr) 27%; align-items: center; text-align: left;
+  padding: 23px clamp(16px, 6vw, 30px); margin-top: 10px; border-radius: 30px; gap: 8px 14px;
+}
+.mh-clock strong { display: flex; gap: .18em; align-items: center; font-size: min(calc(clamp(34px, 11vw, 52px) * var(--font-scale)), 11.6vw, 58px); white-space: nowrap; line-height: 1.12; letter-spacing: -.045em; font-weight: 330; }
+.mh-clock strong svg { width: .92em; height: .92em; stroke-width: 1.25; }
+.mh-clock strong small { font-size: min(var(--fs-11), .38em); font-weight: 430; align-self: end; padding-bottom: .4em; letter-spacing: 0; }
+.mh-date { grid-area: 1 / 2 / 3; display: grid; text-align: center; border-left: 1px solid color-mix(in srgb, currentColor 22%, transparent); font-size: var(--fs-12); line-height: 1.4; }
+.mh-date b { font-size: calc(34px * var(--font-scale)); font-weight: 320; line-height: 1.23; }
+.mh-next { gap: 7px; font-size: var(--fs-12); min-width: 0; }
+.mh-next svg, .mh-row svg { flex: none; width: 17px; height: 17px; stroke-width: 1.6; }
+.mh-next span, .mh-recent-row > span:nth-child(2), .mh-recent small, .mh-tasks button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mh-overview { display: grid; grid-template-columns: minmax(0,1.64fr) minmax(0,1fr); gap: 14px; margin-top: 14px; }
+.mh-tasks, .mh button.mh-progress { border-radius: 24px; padding: 10px 16px 14px; }
+.mh-tasks button { font-weight: 400; display: block; width: 100%; min-height: 32px; text-align: left; font-size: var(--fs-12); }
+.mh-tasks button:first-child { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-13); font-weight: 520; min-height: 37px; }
+.mh-tasks svg { width: 23px; height: 23px; stroke-width: 1.6; padding: 3px; background: var(--m-line); border-radius: 50%; }
+.mh-tasks button + button::before { content: ""; display: inline-block; width: 4px; height: 4px; margin: 0 9px 3px 0; background: currentColor; border-radius: 50%; }
+.mh button.mh-progress { display: grid; justify-items: center; align-content: center; gap: 7px; padding: 14px 8px; font-size: var(--fs-12); }
+.mh-progress span { display: grid; place-items: center; position: relative; width: min(80%, 86px); aspect-ratio: 1; font-size: min(calc(18px * var(--font-scale)), 5.4vw); }
+.mh-progress svg { position: absolute; width: 100%; transform: rotate(-90deg); fill: none; stroke: var(--m-line); stroke-width: 5; stroke-linecap: round; }
+.mh-progress circle + circle { stroke: var(--mh-ink); }
+.mh-grid { margin: 19px -5px; display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 14px 0; }
+.mh-grid button { display: flex; flex-direction: column; align-items: center; position: relative; gap: 6px; font-size: calc(clamp(11px, 3.45vw, 14px) * var(--font-scale)); line-height: 1.35; font-weight: 430; letter-spacing: -.04em; overflow-wrap: anywhere; word-break: keep-all; }
+.mh-grid .m-count { position: absolute; top: -4px; right: 4px; }
+.mh-icon { display: grid; place-items: center; width: clamp(45px, 14.6vw, 66px); flex: none; aspect-ratio: 1; border-radius: 26%; }
+.mh-icon svg { width: 49%; height: 49%; }
+.mh button.mh-grass { width: 100%; text-align: left; border-radius: 24px; padding: 16px; }
+.mh-grass strong { flex: 1; font-size: var(--fs-13); font-weight: 520; }
+.mh-grass .mh-row { gap: 8px; font-size: var(--fs-12); font-weight: 500; }
 .mh-grass .mh-row span { gap: 5px; }
-.mh-grass .mh-row span svg { color: #ec762b; }
+.mh-grass .mh-row span svg { color: var(--mh-ink); }
 .mh-weeks { display: grid; grid-template-columns: repeat(22, minmax(0,1fr)); gap: 3px; margin-top: 6px; }
 .mh-weeks small { display: block; height: 1.5em; line-height: 1.5; margin-bottom: 5px; font-size: var(--fs-10); white-space: nowrap; }
 .mh-weeks i { display: block; margin-top: 2px; border-radius: 22%; background: var(--muted); aspect-ratio: 1; max-height: 13px; }
@@ -49,13 +91,14 @@
 .dark .mh-weeks [data-level="3"] { background: #22b587; }
 .dark .mh-weeks [data-level="4"] { background: #65dfac; }
 .mh-weeks [data-today] { outline: 1px solid var(--system-green); outline-offset: 1px; }
-.mh-recent { margin-top: 14px; background: var(--m-glass); border: 1px solid var(--m-edge); border-radius: 22px; padding: 6px 16px; }
+.mh-recent h2 { font-size: var(--fs-13); }
+.mh-recent { margin-top: 14px; border-radius: 24px; padding: 6px 16px; }
 .mh p, .mh small:not(.mh-clock small) { color: var(--muted-foreground); }
-.mh button.mh-recent-row { display: flex; align-items: center; gap: 12px; min-height: 62px; width: 100%; text-align: left; font-weight: 590; }
+.mh button.mh-recent-row { display: flex; align-items: center; gap: 12px; min-height: 62px; width: 100%; text-align: left; font-weight: 520; }
 .mh-recent-row + .mh-recent-row, .mh-edit { border-top: 1px solid var(--m-line); }
 .mh-recent-row > span:nth-child(2) { flex: 1; }
 .mh-recent small { display: block; font-size: var(--fs-11); font-weight: 430; }
 .mh-recent .mh-icon, .mh-edit .mh-icon { width: 38px; }
 .mh-edit { min-height: 62px; gap: 12px; }
 .mh-edit select { flex: 1; height: 44px; background: var(--m-solid); color: inherit; border: 1px solid var(--m-edge); border-radius: 12px; padding: 0 10px; }
-@media (max-width: 360px) { .mh-weeks { gap: 2px; } }
+@media (max-width: 360px) { .mh-weeks { gap: 2px; } .mh-clock strong svg { width: .72em; } .mh-tasks { padding-inline: 12px; } }

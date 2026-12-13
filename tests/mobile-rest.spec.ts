@@ -271,9 +271,15 @@ test("files-open: 앞의 PC에서 열고, 즐겨찾기의 차례를 바꾸고 �
 
 test("settings-wallpaper: 바탕화면을 고르고 사진을 더하고 지우며, 데스크톱에도 그대로다", async ({ page }) => {
   const errors = watchErrors(page);
-  await openMobile(page); await goApp(page, "설정", "settings"); await openLeft(page);
-  await left(page).getByRole("list", { name: "설정 묶음" }).getByRole("button", { name: /^바탕화면과 창/ }).tap(); await closed(page);
+  await openMobile(page); await goApp(page, "설정", "settings");
+  await appView(page, "settings").getByRole("button", { name: /배경화면 변경/ }).tap();
   const picker = appView(page, "settings").getByRole("radiogroup", { name: "바탕화면" });
+  await picker.getByRole("radio", { name: "오로라" }).tap();
+  await expect(page.locator(".wallpaper-photo[data-active]")).toHaveAttribute("src", "/wallpapers/aurora.jpg");
+  await page.getByRole("button", { name: "Relay 홈" }).tap();
+  await page.getByRole("button", { name: "홈 옵션" }).tap();
+  await page.getByRole("button", { name: "배경화면 변경", exact: true }).tap();
+  await expect(picker.getByRole("radio", { name: "오로라" })).toHaveAttribute("aria-checked", "true");
   await picker.getByRole("radio", { name: "낮과 밤" }).tap(); await expect(picker.getByRole("radio", { name: "낮과 밤" })).toHaveAttribute("aria-checked", "true");
   await page.locator("#wallpaper-file").setInputFiles({ name: "바다.png", mimeType: "image/png", buffer: await page.screenshot() });
   const mine = picker.getByRole("radio", { name: "바다" }); await expect(mine).toHaveAttribute("aria-checked", "true", { timeout: 15_000 });

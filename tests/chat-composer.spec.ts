@@ -344,6 +344,18 @@ test("투명도를 줄이면 흐림 없이도 경계와 입력창이 읽기 쉽�
   await shot(page, "composer-opaque");
 });
 
+test("채팅 본문과 입력창의 여백을 맞추고 투명도 줄이기를 따른다", async ({ page }) => {
+  const { chat } = await prepare(page, {}, ["채팅 여백"]);
+  const pane = chat.locator(".chat-main");
+  const edge = await pane.evaluate((el) => parseFloat(getComputedStyle(el.querySelector(".chat-column")!).paddingLeft));
+  expect(edge).toBeGreaterThanOrEqual(24);
+  await expect(chat.locator(".chat-head")).toHaveCSS("padding-left", edge + "px");
+  await expect(chat.locator(".chat-composer")).toHaveCSS("padding-left", edge + "px");
+  await expect(pane).toHaveCSS("backdrop-filter", /blur/);
+  await page.locator("html").evaluate((el) => el.setAttribute("data-solid", ""));
+  await expect(pane).toHaveCSS("backdrop-filter", "none");
+});
+
 test("Page Up·Down: 긴 초안을 이동해도 채팅 칸 자체가 밀리지 않는다", async ({ page }) => {
   const { chat, input } = await prepare(page, {}, [longTalk()]);
   await input.fill(Array.from({ length: 60 }, (_, i) => "긴 초안 " + i).join("\n"));

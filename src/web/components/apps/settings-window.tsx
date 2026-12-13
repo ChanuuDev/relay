@@ -20,7 +20,7 @@ import { COLORS, DEFAULT_WALLPAPER, displayedWallpaper, MAX_CUSTOM_IMAGES, PRESE
 import type { Connection } from "../desktop/menu-bar";
 import type { HealthData } from "../../lib/queries";
 import { useViewMode, VIEW_MODES, type ViewMode } from "../../lib/view-mode";
-import { MobileSettings, showSettings } from "../../mobile/screens/settings";
+import { GlassControls, MobileSettings, showSettings } from "../../mobile/screens/settings";
 import { useMobileApp } from "../../mobile/slots";
 
 /** 다른 앱이 설정의 어느 자리를 보라고 하면 그 자리로 간다. 막 열린 창이면 그려질 때까지 잠깐 기다린다. */
@@ -179,7 +179,8 @@ function AppSettings() {
 /** macOS 배경화면 패널처럼 16:9 견본을 격자로 늘어놓는다. 고른 것은 시스템 블루 링, 낮과 밤 견본은 낮·밤을 대각선으로 나눠 보여 주고,
  *  내 사진은 여러 장을 넣어 두고 견본 모서리의 ×로 한 장씩 지운다. */
 function WallpaperSettings() {
-  const wallpaper = displayedWallpaper(useUI((state) => state.wallpaper), useMobileApp() !== null);
+  const mobile = useMobileApp() !== null;
+  const wallpaper = displayedWallpaper(useUI((state) => state.wallpaper), mobile);
   const setWallpaper = useUI((state) => state.setWallpaper);
   const images = useUI((state) => state.customImages);
   const addCustomImage = useUI((state) => state.addCustomImage);
@@ -218,11 +219,12 @@ function WallpaperSettings() {
     await deleteCustomImage(id);
     removeCustomImage(id);
     const current = useUI.getState().wallpaper;
-    if (current.kind === "custom" && current.id === id) setWallpaper(DEFAULT_WALLPAPER);
+    if (current.kind === "custom" && current.id === id) setWallpaper(displayedWallpaper(DEFAULT_WALLPAPER, mobile));
   }
 
   return <section className="settings-group" id="wallpaper-settings">
-    <h3>바탕화면</h3>
+    <h3>{mobile ? "배경화면" : "바탕화면"}</h3>
+    {mobile && <GlassControls />}
     <div className="wallpaper-picker" role="radiogroup" aria-label="바탕화면">
       {tile({ kind: "dynamic" }, "낮과 밤", <><img src="/wallpaper-light.jpg" alt="" data-layer="light" /><img src="/wallpaper-dark.jpg" alt="" data-layer="dark" /></>)}
       {PRESETS.map((preset) => tile({ kind: "preset", id: preset.id }, preset.label, <img src={presetUrl(preset.id)} alt="" loading="lazy" />))}
@@ -234,6 +236,6 @@ function WallpaperSettings() {
       </label>
     </div>
     {error && <p className="settings-note settings-error" role="alert">{error}</p>}
-    <p className="settings-note">기본은 그래파이트입니다. 낮과 밤은 테마에 따라 낮·밤 사진이 바뀝니다. 내 사진은 {MAX_CUSTOM_IMAGES}장까지 이 브라우저에만 저장되며 서버로 보내지 않습니다. 견본 모서리의 ×로 지웁니다.</p>
+    <p className="settings-note">{!mobile && "기본은 그래파이트입니다. "}낮과 밤은 테마에 따라 낮·밤 사진이 바뀝니다. 내 사진은 {MAX_CUSTOM_IMAGES}장까지 이 브라우저에만 저장되며 서버로 보내지 않습니다. 견본 모서리의 ×로 지웁니다.</p>
   </section>;
 }

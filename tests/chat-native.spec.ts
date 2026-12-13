@@ -57,7 +57,22 @@ async function choices(select: Locator) {
 }
 
 /** 뜨고 사라지는 움직임이 끝나기를 기다린다. */
-const settled = (target: Locator) => target.evaluate((element) => Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)).then(() => undefined));
+// 바뀐 레이아웃으로 전환이 취소되면 finished가 AbortError로 끝난다. 이어진 전환까지 기다린다.
+const settled = (target: Locator) => target.evaluate(async (element) => {
+  for (;;) {
+    const running = element.getAnimations({ subtree: true }).filter((animation) => animation.playState === "running");
+    if (!running.length) return;
+    await Promise.all(running.map((animation) => animation.finished.catch((error) => {
+      if (error.name !== "AbortError") throw error;
+    })));
+  }
+});
+
+async function clearEditor(input: Locator) {
+  await input.press("Control+a");
+  await input.press("Backspace");
+  await expectTyped(input, "");
+}
 
 /** 화면으로 봇을 만든다. 만들면 그 봇의 새 채팅이 열린다. */
 async function makeBot(page: Page, fill?: (dialog: ReturnType<typeof settings>) => Promise<void>) {
@@ -799,16 +814,16 @@ test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 �
   await input.pressSequentially("pdf");
   await expect(popover).toHaveCount(0);
   await expect(chat).toBeVisible();
-  await input.fill("");
+  await clearEditor(input);
   await input.pressSequentially("/usr/bin");
   await expect(popover).toHaveCount(0);
-  await input.fill("");
+  await clearEditor(input);
 
   // 없는 이름을 치면 없다고 알리고, Enter는 그대로 보낸다.
   await input.pressSequentially("/없는것");
   await expect(popover).toContainText("「없는것」에 맞는 스킬이나 명령이 없습니다.");
   await input.press("Escape");
-  await input.fill("");
+  await clearEditor(input);
 
   // 휴대폰만 한 창에서도 화면 안에 들어온다.
   await page.setViewportSize({ width: 390, height: 780 });
@@ -868,7 +883,7 @@ test("Relay 봇: `@`를 치면 작업 폴더의 파일과 폴더를 찾아 붙�
   await chips.first().getByRole("button").last().click();
   await expectTyped(input, "와 @src/web ");
   await expect(chips).toHaveCount(1);
-  await input.fill("");
+  await clearEditor(input);
   await expect(chips).toHaveCount(0);
 
   // 공백이 든 이름은 따옴표로 감싼다.
@@ -888,7 +903,7 @@ test("Relay 봇: `@`를 치면 작업 폴더의 파일과 폴더를 찾아 붙�
   await input.pressSequentially(`@${folder.replaceAll("\\", "/")}/doc`);
   await expect(active).toContainText("docs", { timeout: 10_000 });
   await input.press("Escape");
-  await input.fill("");
+  await clearEditor(input);
 
   // 전자우편 주소처럼 글자 뒤에 온 `@`에는 뜨지 않는다.
   await input.pressSequentially("name@example");

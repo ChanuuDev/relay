@@ -11,6 +11,19 @@ export const VIEW_KEY = "relay-view";
 /** 모바일 화면의 투명도 줄이기. 색상과 달리 모바일에서만 쓰고, 색상 기본값 복원으로 바뀌지 않는다. */
 export const SOLID_KEY = "relay-solid";
 
+const GLASS_KEY = "relay-mobile-glass";
+export const DEFAULT_GLASS = { transparency: 50, darkness: 35 };
+type Glass = typeof DEFAULT_GLASS;
+
+function readGlass(): Glass {
+  try {
+    const saved = JSON.parse(localStorage.getItem(GLASS_KEY) ?? "null");
+    const valid = (n: number) => Number.isInteger(n) && n >= 0 && n <= 100;
+    if (valid(saved?.transparency) && valid(saved?.darkness)) return saved;
+  } catch { /* 저장소를 읽을 수 없으면 기본값 */ }
+  return DEFAULT_GLASS;
+}
+
 /** 가로로 든 휴대폰의 짧은 변. 태블릿(짧은 변 744px부터)은 데스크톱 화면을 쓴다. */
 const PHONE_SIDE = 540;
 
@@ -21,14 +34,16 @@ export function readSolid() { try { return localStorage.getItem(SOLID_KEY) === "
 const keep = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* 저장하지 못하면 이번에만 바뀐다. */ } };
 
 /** 설정에서 고른 보기 방식과 투명도. 화면을 바꾸는 일은 공통 진입점이 이 값을 보고 한다. */
-export const useViewMode = create<{ mode: ViewMode; solid: boolean; setMode(mode: ViewMode): void; setSolid(solid: boolean): void }>((set) => ({
-  mode: readViewMode(), solid: readSolid(),
+export const useViewMode = create<{ mode: ViewMode; solid: boolean; glass: Glass; setGlass(glass: Glass): void; setMode(mode: ViewMode): void; setSolid(solid: boolean): void }>((set) => ({
+  mode: readViewMode(), solid: readSolid(), glass: readGlass(),
+  setGlass: (glass) => { keep(GLASS_KEY, JSON.stringify(glass)); set({ glass }); },
   setMode: (mode) => { keep(VIEW_KEY, mode); set({ mode }); },
   setSolid: (solid) => { keep(SOLID_KEY, solid ? "on" : "off"); set({ solid }); },
 }));
 /** 다른 탭에서 바꾼 것을 따라간다. */
 export function followViewMode(event: StorageEvent) {
   if (event.key === VIEW_KEY) useViewMode.setState({ mode: readViewMode() });
+  else if (event.key === GLASS_KEY) useViewMode.setState({ glass: readGlass() });
   else if (event.key === SOLID_KEY) useViewMode.setState({ solid: readSolid() });
 }
 

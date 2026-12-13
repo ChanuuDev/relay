@@ -19,6 +19,9 @@ test("home: 홈의 두 줄 바로가기와 전체 앱, 메모 탐색과 검색 �
   await page.goto(env.url);
   const grid = page.getByRole("navigation", { name: "홈 바로가기" });
   await expect(grid.getByRole("button")).toHaveCount(10);
+  await expect(grid.locator(".mh-icon svg")).toHaveCount(10);
+  await expect(page.locator(".mh-progress")).toHaveAccessibleName("태스크 완료율 50%, 전체 6개 중 3개 완료");
+  await expect(page.locator(".mh-tasks")).toContainText("화면 흐름 검토");
   await expect(page.locator(".mh-weeks > span")).toHaveCount(22);
   const sundays = await page.locator(".mh-weeks i:first-of-type").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().top));
   expect(new Set(sundays).size).toBe(1);
@@ -225,6 +228,34 @@ test("hold: 길게 누르면 원래의 우클릭 메뉴가 열리고, 손을 떼
   await expect(menu).toBeVisible();
   await closed(page);
   await expect(menu.getByRole("menuitem", { name: "제목 바꾸기" }).first()).toBeVisible();
+});
+
+test("settings-glass: 모바일 유리 투명도와 배경 어둡기는 따로 반영되고 다시 열어도 유지된다", async ({ page }) => {
+  await openMobile(page);
+  await goApp(page, "설정", "settings");
+  const settings = appView(page, "settings");
+  const glass = settings.getByRole("slider", { name: "유리 투명도" });
+  const dim = settings.getByRole("slider", { name: "배경 어둡기" });
+  const color = () => settings.locator(".m-glass-controls").evaluate((el) => getComputedStyle(el).backgroundColor);
+  const filter = () => page.locator(".mobile > .wallpaper").evaluate((el) => getComputedStyle(el).filter);
+  const before = await color(), initial = await filter();
+  await glass.fill("75");
+  await expect.poll(color).not.toBe(before);
+  const changed = await color();
+  expect(await filter()).toBe(initial);
+  await dim.fill("70");
+  await expect.poll(filter).not.toBe(initial);
+  expect(await color()).toBe(changed);
+  await page.reload();
+  await expect(glass).toHaveValue("75");
+  await expect(dim).toHaveValue("70");
+  await expect.poll(color).toBe(changed);
+  await settings.getByRole("button", { name: "유리 효과 기본값 복원" }).tap();
+  await expect.poll(color).toBe(before);
+  await expect.poll(filter).toBe(initial);
+  await settings.getByRole("switch", { name: "투명도 줄이기" }).check({ force: true });
+  await expect(glass).toBeDisabled();
+  await expect(dim).toBeDisabled();
 });
 
 test("color: 모바일에서 고른 색은 데스크톱 설정과 같고, 색상 복원은 투명도와 테마를 건드리지 않는다", async ({ page }) => {

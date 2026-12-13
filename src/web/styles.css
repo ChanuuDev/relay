@@ -326,6 +326,16 @@ html[data-titlebar] .menubar button, html[data-titlebar] .menu-overlay { -webkit
 .window:not([data-focused]) .material-chrome { background: var(--glass-chrome-dim); }
 .window[data-maximized] .window-frame { border-radius: 10px; }
 .window[data-window="sessions"] .window-frame { container: sessions / inline-size; }
+/* 본문은 사이드바보다 짙게 유지하고 창 아래 바탕색만 살짝 비춘다. */
+@supports (backdrop-filter: blur(1px)) {
+  @media not (prefers-reduced-transparency: reduce) {
+    html:not([data-solid]) .window:not(.m-window) :is(.chat-main, .notes-content, .files-main, .viewer-stage, .detail-panel,
+      .detail-placeholder, .tasks-detail, .board-columns, .cal-month, .calc-main, .bp-inbox-reader, .bp-bots-view) {
+      background: linear-gradient(135deg, #ffffff06, transparent 52%), color-mix(in srgb, var(--background) 88%, transparent);
+      backdrop-filter: blur(36px) saturate(125%);
+    }
+  }
+}
 .window-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .settings-body > *, .terminal-body > * { flex-shrink: 0; }
 .window:focus { outline: none; }
@@ -4147,8 +4157,8 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-unavailable { background: var(--background); }
 
 /* 대화 */
-.chat-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--background); position: relative; }
-.chat-head { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 12px 0 16px; flex-shrink: 0; border-bottom: 1px solid var(--border); }
+.chat-main { --chat-edge: clamp(24px, 3cqi, 36px); flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--background); position: relative; }
+.chat-head { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 calc(var(--chat-edge) - 6px) 0 var(--chat-edge); flex-shrink: 0; border-bottom: 1px solid var(--border); }
 .chat-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .chat-title { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); font-weight: 600; line-height: var(--lh-16); }
 .chat-title-input { width: 100%; height: calc(1em + 9px); padding: 0 6px; margin: -3px -7px -2px; border: 1px solid var(--ring); border-radius: 6px; outline: none;
@@ -4158,7 +4168,7 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-main .chat-back { display: none; }
 
 /* 대화는 헤더 아래부터 칸의 맨 아래까지 하나로 구르고 입력부가 그 위에 떠 있다. 높이와 스크롤바 폭, 끝까지 남은 거리는 lib/chat-stage.ts가 재서 넣는다. */
-.chat-stage { --chat-dock: 120px; --chat-gutter: 0px; --chat-room: 600px; --chat-reach: 0; --chat-rise: 88px; --chat-edge: 16px; --chat-read: 20px; --chat-surface: var(--background);
+.chat-stage { --chat-dock: 120px; --chat-gutter: 0px; --chat-room: 600px; --chat-reach: 0; --chat-rise: 88px; --chat-read: 20px; --chat-surface: var(--background);
   --float-fill: color-mix(in srgb, var(--card) 72%, transparent); --float-edge: color-mix(in srgb, var(--foreground) 13%, transparent); --float-blur: blur(22px) saturate(165%);
   flex: 1; min-height: 0; position: relative; display: flex; }
 .dark .chat-stage { --float-fill: color-mix(in srgb, #36363a 70%, transparent); --float-edge: rgba(255, 255, 255, .15); }
@@ -4804,7 +4814,8 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .chat-layout #chat-side, .chat-layout #chat-main { flex: 1 1 auto !important; max-width: none !important; }
   .chat-main .chat-back { display: inline-flex; }
   .chat-head { padding-left: 8px; }
-  .chat-stage { --chat-edge: 14px; --chat-rise: 72px; --chat-read: 18px; }
+  .chat-main { --chat-edge: 14px; }
+  .chat-stage { --chat-rise: 72px; --chat-read: 18px; }
   .chat-column { padding-top: 18px; gap: 18px; }
   .chat-composer { padding-bottom: calc(8px + env(safe-area-inset-bottom) * var(--chat-safe, 0)); }
   .chat-input { --chat-lines: 5; }

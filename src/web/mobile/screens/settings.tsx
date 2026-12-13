@@ -1,14 +1,15 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { create } from "zustand";
-import { ArrowUpRight, Check, Download, FileText, Image, Layers, MonitorSmartphone, Palette, RotateCcw, Server, SquareTerminal, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Check, ChevronRight, Download, FileText, Image, Layers, MonitorSmartphone, Palette, RotateCcw, Server, SquareTerminal, type LucideIcon } from "lucide-react";
 import { FontSizeField, ThemeField, TintRow } from "../../components/apps/appearance-settings";
 import type { Connection } from "../../components/desktop/menu-bar";
 import { useDesktop } from "../../lib/desktop-store";
 import { INSTALL_PAGE, modeLabel, useInstall } from "../../lib/install";
 import { DEFAULT_PALETTE, TINT_ROLES } from "../../lib/palette";
 import type { HealthData } from "../../lib/queries";
+import { displayedWallpaper, wallpaperLabel } from "../../lib/wallpaper";
 import { useUI } from "../../lib/store";
-import { useViewMode, VIEW_MODES } from "../../lib/view-mode";
+import { DEFAULT_GLASS, useViewMode, VIEW_MODES } from "../../lib/view-mode";
 import { FullscreenRow } from "../fullscreen";
 import { InfoFacts, InfoHead, InfoRow, InfoSection } from "../panel";
 import { Heading, PanelSlot } from "../slots";
@@ -19,7 +20,7 @@ const PARTS: { id: SettingsPart; label: string; note: string; icon: LucideIcon }
   { id: "look", label: "모양", note: "테마 · 주색과 강조색 · 글자 크기", icon: Palette },
   { id: "app", label: "앱 설치 및 표시", note: "홈 화면에 추가 · 전체화면 · 보기 방식", icon: MonitorSmartphone },
   { id: "storage", label: "연결과 저장소", note: "Relay 정보 · 파일과 채팅을 쓸 PC", icon: Server },
-  { id: "wallpaper", label: "바탕화면과 창", note: "배경화면과 데스크톱 창 배치", icon: Image },
+  { id: "wallpaper", label: "배경화면과 창", note: "사진 · 색상 · 데스크톱 창 배치", icon: Image },
   { id: "command", label: "명령", note: "명령 앱의 셸 종류", icon: SquareTerminal },
 ];
 /** 설정 창의 자리 이름(다른 앱이 여는 곳) → 모바일의 묶음. */
@@ -58,8 +59,24 @@ export function MobileSettings({ parts, health, connectionText, connection }: { 
   </div>;
 }
 
+export function GlassControls() {
+  const { glass, solid, setGlass } = useViewMode();
+  const defaults = glass.transparency === DEFAULT_GLASS.transparency && glass.darkness === DEFAULT_GLASS.darkness;
+  return <section className="m-card m-glass-controls" aria-label="유리 효과">
+    {(["transparency", "darkness"] as const).map((key) => <label key={key}>
+      <span>{key === "transparency" ? "유리 투명도" : "배경 어둡기"}</span>
+      <span aria-hidden="true">{glass[key]}%</span>
+      <input type="range" min="0" max="100" style={{ "--at": glass[key] + "%" } as CSSProperties} value={glass[key]} aria-valuetext={glass[key] + "%"} disabled={solid}
+        onChange={(event) => setGlass({ ...glass, [key]: event.currentTarget.valueAsNumber })} />
+    </label>)}
+    {solid ? <p className="settings-note">‘투명도 줄이기’를 끄면 조절할 수 있습니다.</p>
+      : <button type="button" disabled={defaults} onClick={() => setGlass(DEFAULT_GLASS)}>유리 효과 기본값 복원</button>}
+  </section>;
+}
+
 /** 모양: 미리보기 → 테마 → 주색 → 강조색 → 투명도와 복원 → 글자 크기. */
 function Look() {
+  const wallpaper = displayedWallpaper(useUI((state) => state.wallpaper), true);
   const palette = useUI((state) => state.palette), setPalette = useUI((state) => state.setPalette);
   const solid = useViewMode((state) => state.solid), setSolid = useViewMode((state) => state.setSolid);
   const plain = palette.primary === DEFAULT_PALETTE.primary && palette.highlight === DEFAULT_PALETTE.highlight;
@@ -69,6 +86,10 @@ function Look() {
       <strong>모바일 설계</strong>
       <div><FileText /><span>설계안</span><i><ArrowUpRight /></i></div>
     </div>
+    <button type="button" className="m-card m-row m-wallpaper-link" onClick={() => showSettings("wallpaper-settings")}>
+      <Image aria-hidden="true" /><span>배경화면 변경</span><small>{wallpaperLabel(wallpaper)}</small><ChevronRight aria-hidden="true" />
+    </button>
+    <GlassControls />
     <ThemeField />
     {TINT_ROLES.map(({ role, label }) => <TintRow key={role} role={role} label={label} />)}
     <div className="m-card m-settings-card">
@@ -77,7 +98,7 @@ function Look() {
       <FontSizeField />
       <button type="button" className="m-row" id="palette-reset" disabled={plain} onClick={() => setPalette()}><RotateCcw aria-hidden="true" /><span>색상 기본값 복원</span></button>
     </div>
-    <p className="settings-note">색상은 모든 앱에 바로 적용됩니다. 이 브라우저에만 저장되며, 복원해도 테마와 글자 크기, 투명도는 그대로 둡니다.</p>
+    <p className="settings-note">색상은 이 브라우저의 모든 앱에 바로 적용됩니다.</p>
   </>;
 }
 

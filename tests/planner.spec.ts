@@ -342,12 +342,18 @@ test("일정 관리 4종(Tasks·업무·캘린더·잔디)은 글래스모피즘
     return out;
   }, hex);
   const expectedOpaque = await rgbOf(opaqueBg);
+  const expectedGlass = await rgbOf(`color-mix(in srgb, ${opaqueBg} 88%, transparent)`);
+  const checkGlass = async (selector: string) => {
+    const surface = await stylesOf(selector);
+    expect(surface.bg).toBe(expectedGlass);
+    expect(surface.blur).toContain("blur(");
+  };
 
-  // Tasks(세션 창 조합): .planner-body 투명, 좌측 사이드바 유리 blur, 우측 편집기 불투명(--background), shadcn 유리 Select 필터 동작
+  // Tasks(세션 창 조합): .planner-body 투명, 좌측 사이드바 유리 blur, 우측 편집기 반투명 유리, shadcn 유리 Select 필터 동작
   await openApp(page, "Tasks", "tasks");
   expect((await stylesOf('.window[data-window="tasks"] .planner-body')).bg).toBe("rgba(0, 0, 0, 0)");
   expect((await stylesOf('.window[data-window="tasks"] .tasks-sidebar')).blur).toContain("blur(");
-  expect((await stylesOf('.window[data-window="tasks"] .tasks-detail')).bg).toBe(expectedOpaque);
+  await checkGlass('.window[data-window="tasks"] .tasks-detail');
   const tasksWin = win(page, "tasks");
   await expect(tasksWin.locator(".tasks-row")).toHaveCount(2);
   await tasksWin.locator('[aria-label="프로젝트"]').click();
@@ -364,16 +370,16 @@ test("일정 관리 4종(Tasks·업무·캘린더·잔디)은 글래스모피즘
   await expect(tasksWin.locator(".tasks-row")).toHaveCount(1);
   await expect(tasksWin.locator(".tasks-row").first()).toContainText("유리 필터 B");
 
-  // 업무(칸반, 세션 창 조합): .planner-body 투명, 우측 인벤토리 유리 blur, 좌측 보드 불투명(--background)
+  // 업무(칸반, 세션 창 조합): .planner-body 투명, 우측 인벤토리 유리 blur, 좌측 보드 반투명 유리
   await openApp(page, "업무", "board");
   expect((await stylesOf('.window[data-window="board"] .planner-body')).bg).toBe("rgba(0, 0, 0, 0)");
-  expect((await stylesOf('.window[data-window="board"] .board-columns')).bg).toBe(expectedOpaque);
+  await checkGlass('.window[data-window="board"] .board-columns');
   expect((await stylesOf('.window[data-window="board"] .board-inventory')).blur).toContain("blur(");
 
-  // 캘린더(세션 창 조합): .planner-body 투명, 우측 고른 날 패널 유리 blur, 좌측 달력 불투명(--background)
+  // 캘린더(세션 창 조합): .planner-body 투명, 우측 고른 날 패널 유리 blur, 좌측 달력 반투명 유리
   await openApp(page, "캘린더", "calendar");
   expect((await stylesOf('.window[data-window="calendar"] .planner-body')).bg).toBe("rgba(0, 0, 0, 0)");
-  expect((await stylesOf('.window[data-window="calendar"] .cal-month')).bg).toBe(expectedOpaque);
+  await checkGlass('.window[data-window="calendar"] .cal-month');
   expect((await stylesOf('.window[data-window="calendar"] .cal-agenda')).blur).toContain("blur(");
 
   // 잔디(설정 창 조합): 바깥 본문(.material-chrome) 유리 blur + 반투명 틴트, 안쪽 카드(.activity-card) 반투명 82% 바탕

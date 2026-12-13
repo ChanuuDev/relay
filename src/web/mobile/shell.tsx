@@ -1,8 +1,9 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { ChevronLeft, Grid2x2, Menu, PanelRight, Settings, X } from "lucide-react";
 import { APPS, APP_IDS, type AppId } from "../lib/app-config";
 import { useBlueprints } from "../lib/blueprint";
 import { useDesktop } from "../lib/desktop-store";
+import { useViewMode } from "../lib/view-mode";
 import { MobileHome } from "./home";
 import { startLongPress } from "./long-press";
 import { closePanel, openPanel, pickApp, showHome, startNav, topOverlay, useMobileNav, type Side } from "./nav";
@@ -22,6 +23,21 @@ export function MobileShell({ view, connection, children, dark }: { dark: boolea
   const panel = useMobileNav((state) => state.panel);
   const alive = APP_IDS.filter((id) => windows[id].open);
 
+  // 루트에서 계산하는 유리 색을 메뉴와 패널에도 공유한다. 드래그할 때 앱 전체를 다시 그리지 않는다.
+  useLayoutEffect(() => {
+    const style = document.documentElement.style;
+    const apply = ({ glass }: ReturnType<typeof useViewMode.getState>) => {
+      style.setProperty("--m-transparency", String(glass.transparency / 100));
+      style.setProperty("--m-darkness", String(glass.darkness / 100));
+    };
+    apply(useViewMode.getState());
+    const stop = useViewMode.subscribe(apply);
+    return () => {
+      stop();
+      style.removeProperty("--m-transparency");
+      style.removeProperty("--m-darkness");
+    };
+  }, []);
   useEffect(startNav, []);
   useEffect(() => startLongPress(), []);
   useEffect(() => {

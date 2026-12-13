@@ -170,9 +170,9 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
   ],
 
   settings: [
-    { id: "settings.look", name: "테마·글자 크기·색상·투명도", desktop: "설정의 「모양」", mobile: "설정의 「모양」", needs: "없음", ends: "바로 보이고 같은 브라우저의 다른 화면도 따라온다", call: ["useUI.setTheme", "useUI.setFontSize", "useUI.setPalette", "useViewMode.setSolid"], proof: { settings: "theme-light", color: "색상 기본값 복원" } },
-    { id: "settings.wallpaper", name: "바탕화면", desktop: "설정의 「바탕화면」", mobile: "설정의 「바탕화면과 창」", needs: "없음", ends: "열 수 없는 사진이면 까닭을 알린다", call: ["useUI.setWallpaper", "useUI.addCustomImage", "useUI.removeCustomImage"], menu: ["menu-bar:wallpaper"], proof: { "settings-wallpaper": "wallpaper-file" } },
-    { id: "settings.windows", name: "창 배치 초기화", desktop: "메뉴 막대, 설정", mobile: "설정의 「바탕화면과 창」", needs: "없음", ends: "데스크톱 화면의 창이 기본 자리로 돌아간다", call: ["useDesktop.resetLayout"], menu: ["menu-bar:reset"], proof: { settings: "바탕화면과 창" } },
+    { id: "settings.look", name: "테마·글자 크기·색상·투명도", desktop: "설정의 「모양」", mobile: "설정의 「모양」", needs: "없음", ends: "바로 보이고 같은 브라우저의 다른 화면도 따라온다", call: ["useUI.setTheme", "useUI.setFontSize", "useUI.setPalette", "useViewMode.setSolid", "useViewMode.setGlass"], proof: { settings: "theme-light", color: "색상 기본값 복원", "settings-glass": "유리 투명도" } },
+    { id: "settings.wallpaper", name: "바탕화면", desktop: "설정의 「바탕화면」", mobile: "홈 옵션 또는 설정의 「배경화면 변경」", needs: "없음", ends: "열 수 없는 사진이면 까닭을 알린다", call: ["useUI.setWallpaper", "useUI.addCustomImage", "useUI.removeCustomImage"], menu: ["menu-bar:wallpaper"], proof: { "settings-wallpaper": "wallpaper-file" } },
+    { id: "settings.windows", name: "창 배치 초기화", desktop: "메뉴 막대, 설정", mobile: "설정의 「배경화면과 창」", needs: "없음", ends: "데스크톱 화면의 창이 기본 자리로 돌아간다", call: ["useDesktop.resetLayout"], menu: ["menu-bar:reset"], proof: { settings: "배경화면과 창" } },
     { id: "settings.connection", name: "연결과 저장소 보기", desktop: "메뉴 막대의 연결 표시, 설정", mobile: "설정의 「연결과 저장소」", needs: "없음", ends: "끊기면 화면 위에 알린다", proof: { settings: "연결됨" } },
   ],
 };

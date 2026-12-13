@@ -50,5 +50,4 @@ export const APPS: Record<AppId, AppDef> = {
 };
 
 /** 아이콘 그림을 바꾸면 판 번호를 올린다. 아이콘은 하루 동안 브라우저 캐시에 남으므로 주소가 달라야 바로 바뀐다(서버는 query를 보지 않는다). */
-const ICON_REVISION: Partial<Record<AppId, number>> = { files: 2 };
-export const appIcon = (id: AppId) => `/icons/${id}.png${ICON_REVISION[id] ? `?v=${ICON_REVISION[id]}` : ""}`;
+export const appIcon = (id: AppId) => `/icons/${id}.png?v=3`;
