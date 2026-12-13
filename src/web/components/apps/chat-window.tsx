@@ -446,8 +446,9 @@ function enlarge(event: MouseEvent<HTMLElement>) {
   useLightbox.getState().show({ src: image.currentSrc || image.src, name: image.alt.trim() || pictureName(image.src) });
 }
 
-/** 답의 Markdown 원문을 복사한다. */
-function CopyReply({ text }: { text: string }) {
+/** 말풍선의 꾸밈과 첨부를 제외하고 메시지 원문만 복사한다. */
+function CopyMessage({ text, sent = false }: { text: string; sent?: boolean }) {
+  const label = sent ? "보낸 말 복사" : "답 복사";
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -458,7 +459,7 @@ function CopyReply({ text }: { text: string }) {
     try { await navigator.clipboard.writeText(text); setCopied(true); }
     catch { useChat.getState().say("클립보드에 복사하지 못했습니다."); }
   };
-  return <Button type="button" variant="ghost" size="icon-xs" className="chat-copy" aria-label={copied ? "복사했습니다" : "답 복사"} title="답 복사(Markdown 원문)" onClick={() => void copy()}>
+  return <Button type="button" variant="ghost" size="icon-xs" className="chat-copy" aria-label={copied ? "복사했습니다" : label} title={sent ? label : "답 복사(Markdown 원문)"} onClick={() => void copy()}>
     {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
   </Button>;
 }
@@ -686,14 +687,17 @@ function MessageView({ message, bot, last, thread, relayBotId }: { message: Chat
       : message.text && <UserBubble text={message.text} attachments={message.attachments} relayBotId={relayBotId} />}
     {message.state === "working" && <span className="chat-send-state" role="status">전송 대기 · 현재 작업이 끝나면 전달됩니다</span>}
     {message.state === "failed" && <span className="chat-send-state" role="alert">미전송 · {message.error}</span>}
-    <time className="chat-msg-time" dateTime={new Date(message.createdAt).toISOString()}>{timeOf(message.createdAt)}</time>
+    <div className="chat-sent-meta">
+      {message.text && <CopyMessage text={message.text} sent />}
+      <time className="chat-msg-time" dateTime={new Date(message.createdAt).toISOString()}>{timeOf(message.createdAt)}</time>
+    </div>
   </article>;
 
   return <article className="chat-msg" data-message-id={message.id} data-role="assistant" data-state={message.state} aria-label={`${bot.name}의 답`} aria-busy={pending || undefined}>
     <div className="chat-msg-head">{engine ? <EngineMark engine={engine} size={18} /> : <BotMark agent={bot.agent} size={18} />}<span className="chat-msg-name">{engine ? NATIVE_BOT_ENGINE_LABELS[engine] : bot.name}</span>
       {engine && !pending && <span className="chat-msg-model">{message.observedModel ?? message.activity?.stats?.model ?? "기본 모델 · 확인 안 됨"}</span>}
       {!pending && <time className="chat-msg-time" dateTime={new Date(message.updatedAt).toISOString()}>{timeOf(message.updatedAt)}</time>}
-      {!pending && message.text && <CopyReply text={message.text} />}
+      {!pending && message.text && <CopyMessage text={message.text} />}
       {switchable && threadId && message.state === "done" && message.text && <PinButton threadId={threadId} message={message} busy={busy} />}</div>
     <Activity message={message} pending={pending} />
     {pending && threadId && Boolean(message.activity?.asks?.length) && <ul className="chat-asks" aria-label="허락을 기다리는 일">

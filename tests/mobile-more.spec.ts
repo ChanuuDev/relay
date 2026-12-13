@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { api, finished, shot, useFakeAgents } from "./chat-helpers";
+import { api, finished, sentCopyButton, shot, useFakeAgents } from "./chat-helpers";
 import { appView, dateKey, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
 import { clipboardText, grantClipboard } from "./web-helpers";
 
@@ -124,6 +124,14 @@ test("chat-text: 명령을 골라 넣고, 그림을 크게 보고, 답을 복사
   await openMobile(page);
   const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말");
   await expect(chat.locator(".chat-msg")).toHaveCount(2);
+  const mine = chat.locator('.chat-msg[data-role="user"]');
+  const copy = await sentCopyButton(mine);
+  await expect(copy).toHaveCSS("height", "40px");
+  await expect(copy).toHaveCSS("width", "40px");
+  await shot(page, "sent-mobile");
+  await copy.tap();
+  await expect(mine.getByRole("button", { name: "복사했습니다" })).toBeVisible();
+  await expect.poll(() => clipboardText(page)).toBe("처음 보낸 말");
   await input.tap(); await page.keyboard.type("/go");
   const list = chat.getByRole("listbox", { name: "스킬과 명령" });
   await expect(list.getByRole("option", { name: /\/goal/ })).toBeVisible();

@@ -30,6 +30,23 @@ export function useFakeAgents(options: { grok?: boolean } = {}) {
   useRelayServer(hostedStorage);
 }
 
+/** 마우스를 올리지 않아도 시각과 복사 버튼이 보이고 다음 답과 겹치지 않는다. */
+export async function sentCopyButton(message: Locator) {
+  const time = message.locator("time.chat-msg-time");
+  const copy = message.getByRole("button", { name: "보낸 말 복사" });
+  await expect(time).toHaveText(/\d+:\d{2}/);
+  await expect(time).toHaveCSS("opacity", "1");
+  await expect(copy).toHaveCSS("opacity", "1");
+  const layout = await message.evaluate((element) => {
+    const bubble = element.querySelector(".chat-bubble")!.getBoundingClientRect();
+    const meta = element.querySelector(".chat-sent-meta")!.getBoundingClientRect();
+    const next = element.nextElementSibling!.getBoundingClientRect();
+    return { below: meta.top >= bubble.bottom, aligned: Math.abs(meta.right - bubble.right) <= 5, clear: meta.bottom <= next.top };
+  });
+  expect(layout).toEqual({ below: true, aligned: true, clear: true });
+  return copy;
+}
+
 /** 화면을 눈으로 볼 때만 켠다: RELAY_SHOTS=<폴더>. */
 export async function shot(page: Page, name: string) {
   const folder = process.env.RELAY_SHOTS;

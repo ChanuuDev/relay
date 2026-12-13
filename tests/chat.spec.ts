@@ -3,7 +3,8 @@ import { createServer, type Server } from "node:http";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
-import { expectTyped, cli, ready, record, useRelayServer } from "./web-helpers";
+import { sentCopyButton, shot } from "./chat-helpers";
+import { clipboardText, expectTyped, cli, grantClipboard, ready, record, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -190,6 +191,30 @@ test("채팅: 실패한 답은 다시 보낼 수 있고, 이름을 바꾸거나 
     await expect(group.locator(".chat-thread")).toHaveCount(0);
     await expect(chat.locator(".chat-main")).toContainText("봇과 채팅하며 일해 보세요");
     expect(errors).toEqual([]);
+  } finally { bot.server.close(); }
+});
+
+test("채팅: 보낸 말 아래에 시각과 복사 버튼이 항상 보이고 줄바꿈과 서식을 그대로 복사한다", async ({ page, context }) => {
+  const bot = await startBot(() => ({ reply: "네, 확인하겠습니다." }));
+  try {
+    await grantClipboard(context);
+    await ready(page);
+    await registerBot(page, bot.url);
+    const chat = await openChat(page);
+    await chat.locator(".chat-bot", { hasText: BOT }).getByRole("button", { name: /새 채팅/ }).click();
+    const text = "배포 전 **확인 사항**을 정리해 주세요.\n첫 항목은 `npm run check`입니다.";
+    const input = chat.getByLabel("보낼 말");
+    await input.fill(text);
+    await input.press("Enter");
+    await expect(chat.locator(".chat-prose")).toHaveText("네, 확인하겠습니다.");
+    await page.mouse.move(0, 0);
+    const mine = chat.locator('.chat-msg[data-role="user"]');
+    const copy = await sentCopyButton(mine);
+    await shot(page, "sent-desktop");
+    await copy.click();
+    await expect(mine.getByRole("button", { name: "복사했습니다" })).toBeVisible();
+    await expect.poll(() => clipboardText(page)).toBe(text);
+    await expect(copy).toBeVisible();
   } finally { bot.server.close(); }
 });
 
