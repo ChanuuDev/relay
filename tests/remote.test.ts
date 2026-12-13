@@ -19,8 +19,13 @@ let responses: Map<string, unknown>;
 beforeEach(() => {
   f = fixture(); clockSkew = 0; unavailable = false; reject = false; slow = false; received = []; responses = new Map();
   process.env.RELAY_ALLOW_HTTP = "1";
+  const current = f;
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
-    if (slow) await Bun.sleep(2300);
+    if (slow) {
+      await Bun.sleep(2300);
+      // 시간 초과로 연결이 닫혀도 이 핸들러가 다음 테스트의 세션 저장소와 요청 목록을 건드리지 않게 한다.
+      if (current !== f || request.signal.aborted) return new Response(null, { status: 504 });
+    }
     if (unavailable) return Response.json({ error: { code: "STORAGE_ERROR", message: "offline" } }, { status: 503 });
     if (new URL(request.url).pathname !== "/api/v1/health" && request.headers.get("Authorization") !== "Bearer test-token") return Response.json({}, { status: 401 });
     const url = new URL(request.url), route = url.pathname;

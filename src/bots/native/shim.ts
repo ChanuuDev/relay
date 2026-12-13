@@ -1,3 +1,4 @@
+import { codexLive } from "./codex-live";
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync, appendFileSync, fstatSync, renameSync } from "node:fs";
 import type { Writable } from "node:stream";
@@ -44,6 +45,7 @@ export type RunSpec = {
    * 봇이 제 물음에 스스로 답하지 못하게 봇의 작업 폴더 밖에 둔다.
    */
   control?: string;
+  protocol?: "codex" | "antigravity";
 };
 
 /** 닫힌 줄 파일의 이름. */
@@ -195,7 +197,10 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
     let lastCheckedAt = lastActivityAt;
     const touch = () => { lastActivityAt = Date.now(); };
     // Windows 밖에서는 자식을 제 프로세스 묶음의 머리로 띄워, 멈출 때 그 묶음만 끝낼 수 있게 한다.
-    const child = spawn(spec.command, attempt.args, { cwd: spec.cwd, stdio: [spec.control ? "pipe" : input, output, errors], windowsHide: true, detached: process.platform !== "win32" });
+    const codex = spec.control && spec.protocol === "codex";
+    const agy = spec.control && spec.protocol === "antigravity";
+    const child = spawn(spec.command, attempt.args, { cwd: spec.cwd, env: agy ? { ...process.env, RELAY_BOT_CONTROL: spec.control } : process.env,
+      stdio: [spec.control && !agy ? "pipe" : input, codex ? "pipe" : output, errors], windowsHide: true, detached: process.platform !== "win32" });
     let timedOut: "timeout" | "idle_timeout" | null = null;
     if (deadline !== null) {
       limitTimer = setTimeout(() => {
@@ -230,9 +235,25 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
       }, checkMs);
     }
     child.once("error", (error) => finish({ code: null, timedOut, error: error.message }));
-    child.once("exit", (code) => finish({ code, timedOut }));
+    let rpcFailed = false;
+    child.once(codex ? "close" : "exit", (code) => finish({ code: rpcFailed ? 1 : code, timedOut }));
     if (child.pid) onChild(child.pid);
-    if (spec.control && child.stdin) unfeed = feedInput(child.stdin, readFileSync(path.join(dir, attempt.stdin), "utf8"), spec.control, path.join(dir, OUT_FILE), outFrom, touch);
+    if (codex && child.stdin && child.stdout) {
+      const file = spec.control!;
+      const tail = new LineTail();
+      const emit = (event: Record<string, unknown>) => {
+        touch();
+        if (event.type === "turn.failed") rpcFailed = true;
+        appendFileSync(path.join(dir, OUT_FILE), JSON.stringify(event) + "\n");
+      };
+      const forward = codexLive(child.stdin, child.stdout, readFileSync(path.join(dir, attempt.stdin), "utf8"), emit, () => {
+        clearInterval(timer);
+        try { renameSync(file, closedControl(file)); } catch { /* 이미 닫혔다 */ }
+        return tail.read(closedControl(file));
+      });
+      const timer = setInterval(() => forward(tail.read(file)), FEED_MS);
+      unfeed = () => clearInterval(timer);
+    } else if (spec.control && child.stdin && !agy) unfeed = feedInput(child.stdin, readFileSync(path.join(dir, attempt.stdin), "utf8"), spec.control, path.join(dir, OUT_FILE), outFrom, touch);
   });
 }
 

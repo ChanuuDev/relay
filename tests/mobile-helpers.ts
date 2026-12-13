@@ -58,8 +58,8 @@ export async function seed() {
 }
 
 /** 봇 하나와 대화 몇 개. 가짜 에이전트가 답한다(useFakeAgents). */
-export async function seedChat(page: Page, texts = ["첫 화면을 정리해 줘"], title?: string) {
-  const { bot } = await api("/api/v1/bots/native", { name: "Relay", level: "work", projectPaths: [env.dir] });
+export async function seedChat(page: Page, texts = ["첫 화면을 정리해 줘"], title?: string, engine?: "codex" | "grok") {
+  const { bot } = await api("/api/v1/bots/native", { name: "Relay", engine, level: "work", projectPaths: [env.dir] });
   let thread: any = null;
   for (const deadline = Date.now() + 20_000; !thread;) {
     try { thread = (await api("/api/v1/chats", { target: { adapterId: "native", targetId: `native:${bot.id}` }, text: texts[0] })).thread; } catch (error) { if (Date.now() > deadline) throw error; await page.waitForTimeout(200); }

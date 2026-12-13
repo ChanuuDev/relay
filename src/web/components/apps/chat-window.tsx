@@ -301,7 +301,7 @@ function ChatMain({ onBack }: { onBack: () => void }) {
     <ChatStage key={`stage:${key}`} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={view.kind === "draft"} thread={thread} relayBotId={canConfigureBots ? relayBotId : null}>
       <ChatNotice />
       <ChatAwayBar />
-      <ChatComposer draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages.at(-1)?.activity?.open)} thread={thread} relayBotId={relayBotId}
+      <ChatComposer draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages.findLast(message => message.role === "assistant" && message.state === "working")?.activity?.open)} thread={thread} relayBotId={relayBotId}
         agent={bot.agent} model={thread?.model ?? null} effort={thread?.effort ?? null} unsure={pending?.state === "uncertain"} context={session.findLast((message) => message.activity?.context)?.activity?.context} />
     </ChatStage>
     <HandoffPreview onClosed={() => { if (!touchScreen) document.querySelector<HTMLElement>(".chat-main .chat-editor")?.focus({ preventScroll: true }); }} />

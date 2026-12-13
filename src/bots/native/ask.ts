@@ -8,7 +8,7 @@ export async function ask<T>(cli: EngineCli, args: string[], options: { input?: 
   const child = Bun.spawn([cli.path!, ...(cli.prefix ?? []), ...args], {
     stdin: options.input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "ignore", windowsHide: true, cwd: options.cwd ?? tmpdir(),
     // 봇이 아니라 목록을 묻는 실행이다. 훅이 세션으로 기록하지 않게 한다.
-    env: { ...process.env, ...options.env, RELAY_BOT_ID: "catalog", RELAY_SKIP_HOOK_INSTALL: "1" },
+    env: { ...process.env, ...options.env, RELAY_HOOK_IGNORE: "1", RELAY_SKIP_HOOK_INSTALL: "1" },
   });
   const timer = setTimeout(() => { try { child.kill(); } catch { /* 이미 끝났다 */ } }, options.waitMs);
   try {

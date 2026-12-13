@@ -282,7 +282,7 @@ describe("v18 마이그레이션", () => {
 });
 
 describe("relay bot schedule", () => {
-  test("만들고 보고 고치고 지우며, 봇의 실행 안에서는 거절한다", () => {
+  test("예약을 만들고 보고 고치고 지우며 봇의 실행 안에서도 조회한다", () => {
     const dir = temporary();
     const run = (args: string[], env: Record<string, string> = {}) => {
       const result = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), ...args, "--data-dir", dir], { env: { ...process.env, RELAY_BOT_ID: undefined, RELAY_RUN_ID: undefined, RELAY_CHAT_ID: undefined, RELAY_SKIP_HOOK_INSTALL: "1", ...env } });
@@ -303,7 +303,7 @@ describe("relay bot schedule", () => {
       const listed = JSON.parse(run(["bot", "schedule", "list", "--json"]).out);
       expect(listed.items).toHaveLength(1);
       expect(listed.items[0]).toMatchObject({ id, botName: "조수", enabled: false, keep: true, rule: { kind: "every", minutes: 120 } });
-      expect(run(["bot", "schedule", "list"], { RELAY_BOT_ID: "bot_0123456789ab" }).code).toBe(2);
+      expect(run(["bot", "schedule", "list"], { RELAY_BOT_ID: "bot_0123456789ab" }).code).toBe(0);
       expect(run(["bot", "schedule", "rm", id]).code).toBe(0);
       expect(run(["bot", "schedule", "list"]).out).toContain("예약이 없습니다");
     } finally { cleanup(dir); }

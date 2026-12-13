@@ -6,7 +6,7 @@ import { isRecord, numberOf } from "./progress";
 
 /**
  * Codex가 남기는 세션 기록(`~/.codex/sessions/<년>/<월>/<일>/rollout-…-<세션 ID>.jsonl`)에서 컨텍스트 사용량을 읽는다.
- * `codex exec --json`이 알려 주는 토큰 수는 세션 전체의 합이라, 지금 얼마나 찼는지는 여기에만 있다.
+ * 이어 가는 세션의 현재 사용량과 한도를 함께 가져온다.
  */
 
 /** 뒤져 볼 날 폴더 수. 이보다 오래된 세션을 이어 가면 사용량을 보이지 않는다. */

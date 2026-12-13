@@ -193,6 +193,36 @@ test.skipIf(process.platform !== "win32" || !existsSync(built))("CLI installatio
   }
 }, 90000);
 
+test.skipIf(process.platform !== "win32" || !existsSync(built))("호출자가 사라져도 별도 설치 프로세스가 CLI를 갱신한다", async () => {
+  const destination = path.join(dir, "bin"), target = path.join(destination, "relay.exe");
+  mkdirSync(destination);
+  writeFileSync(target, Buffer.concat([readFileSync(built), Buffer.from("old")]));
+  const journal = path.join(destination, "relay-update.json");
+  const phase = () => { try { return JSON.parse(readFileSync(journal, "utf8")).phase; } catch { return ""; } };
+  const caller = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+    path.join(root, "scripts/install-cli.ps1"), "-ExecutablePath", built, "-InstallDirectory", destination, "-NoPath", "-NoProtocol", "-Force"],
+    { env: { ...process.env, RELAY_SKIP_HOOK_INSTALL: "1", RELAY_USER_HOME: path.join(dir, "home"), RELAY_HOOK_BIN_DIR: path.join(dir, "hook-bin"), CODEX_HOME: undefined, GROK_HOME: undefined }, stdout: "ignore", stderr: "ignore" });
+  for (const until = Date.now() + 30_000; !phase() && Date.now() < until; ) await Bun.sleep(20);
+  caller.kill();
+  await caller.exited;
+  expect(phase()).toBe("staging");
+  for (const until = Date.now() + 45_000; phase() !== "completed" && Date.now() < until; ) await Bun.sleep(100);
+  expect(phase()).toBe("completed");
+  expect(readFileSync(target).equals(readFileSync(built))).toBe(true);
+}, 100_000);
+
+test.skipIf(process.platform !== "win32")("중단된 설치를 다음 시작 때 이전 파일로 복구한다", () => {
+  const destination = path.join(dir, "bin"), source = path.join(dir, "new.exe");
+  mkdirSync(destination);
+  const journal = path.join(destination, "relay-update.json");
+  writeFileSync(source, "candidate");
+  writeFileSync(path.join(destination, "relay.previous.exe"), "previous");
+  writeFileSync(journal, JSON.stringify({ phase: "switching", servers: [] }));
+  expect(installCli(source, destination, "-Force").exitCode).toBe(0);
+  expect(readFileSync(path.join(destination, "relay.exe"), "utf8")).toBe("previous");
+  expect(JSON.parse(readFileSync(journal, "utf8")).phase).toBe("rolled-back");
+}, 30_000);
+
 test.skipIf(process.platform !== "win32")("CLI installation rejects invalid paths and linked targets", () => {
   const source = path.join(dir, "source.exe"); writeFileSync(source, "relay test executable");
   expect(installCli(source, "relative").exitCode).not.toBe(0);

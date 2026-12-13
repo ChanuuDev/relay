@@ -16,7 +16,7 @@ export type EngineTurn = {
   sessionId: string;
   resume: boolean;
   attachments: readonly ChatAttachment[];
-  /** 허락하지 않은 일을 하려 할 때 화면에 물어본다. 물을 수 있는 엔진(live)에서만 뜻이 있다. */
+  /** 허락하지 않은 일을 하려 할 때 화면에 물어본다. 현재 Claude Code만 지원한다. */
   ask: boolean;
   /** 실행기가 이 차례의 글과 설정을 적을 자리. */
   files: { text: string; settings: string; mcp: string };
@@ -30,7 +30,7 @@ export type BotEngine = {
   id: NativeBotEngine;
   /** 줄 모양과 권한을 확인한 CLI 버전. */
   testedVersion: string;
-  /** 도는 중에 말을 더하고 화면에서 허락받을 수 있다(표준 입력을 열어 둔다). */
+  /** 도는 중에 같은 실행에 말을 더할 수 있다. */
   live: boolean;
   /** 세션 ID를 CLI가 정한다. 아니면 Relay가 정해 넘긴다. */
   ownsSession: boolean;

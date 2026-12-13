@@ -12,7 +12,7 @@ import { readSoul } from "./home";
 import { withNativeBots, type NativeBots } from "./index";
 
 // `relay bot`: 화면 없이 Relay 내장 봇을 만들고 권한을 바꾼다.
-// 봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 저장소를 쓴다. 봇 자신은 이 명령을 쓸 수 없다(자기 권한을 바꾸지 못하게).
+// 봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 저장소를 쓴다.
 
 type Tools = { asciiJson: (value: unknown) => string };
 
@@ -20,13 +20,7 @@ const collect = (value: string, list: string[]) => [...list, value];
 const print = (command: Command, tools: Tools, data: unknown, text: string): void =>
   void process.stdout.write(command.optsWithGlobals().json ? `${tools.asciiJson(data)}\n` : text.replace(/\n*$/, "\n"));
 
-/** 봇의 실행 안에서는 거절한다. 허락 규칙에서 빼는 것과 따로, 명령 쪽에서도 막는다. */
-function refuseInsideBot(): void {
-  if (process.env.RELAY_BOT_ID) throw new RelayError("FORBIDDEN", "봇은 relay bot 명령을 쓸 수 없습니다. 봇 설정은 주인이 Relay Chat의 봇 설정이나 터미널에서 바꿉니다.", 2, 403);
-}
-
 async function withBots<T>(command: Command, write: boolean, action: (bots: NativeBots) => T | Promise<T>): Promise<T> {
-  refuseInsideBot();
   const config = loadConfig(command.optsWithGlobals().dataDir);
   // 실행기는 start()하지 않는다. 줄을 돌리는 것은 서버이고, 여기서는 멈출 때만 쓴다.
   return withNativeBots(config, write, (bots) => action(bots));

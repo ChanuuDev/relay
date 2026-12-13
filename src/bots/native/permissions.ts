@@ -8,48 +8,9 @@ import type { ChatAttachment, ChatDenial, NativeBot } from "@relay/core";
  * - 작업: `acceptEdits`. 작업 폴더 안의 고치기와 단순 파일 명령을 받아들이고, 그 밖의 명령은 허락 목록에 있어야 돈다.
  * - 전부: `bypassPermissions`.
  *
- * `relay` 명령은 한 줄(`Bash(relay *)`)로 열지 않는다. 자기 권한을 올리는 `relay bot`, 기록을 지우는 `relay delete`,
- * 서버를 건드리는 `relay web`이 함께 열리기 때문이다. 읽는 명령과 쓰는 명령을 나눠 적고, 금지 목록은 어느 수준에서나 건다.
+ * 모든 수준에서 Relay CLI를 쓸 수 있다. 일반 셸과 파일 접근 권한은 수준에 따라 정한다.
  */
-
-/** 규칙 두 꼴: 인자 없이 부르는 것과 인자를 붙여 부르는 것. */
-const bash = (command: string) => [`Bash(${command})`, `Bash(${command} *)`];
-export const bashAll = (commands: string[]) => commands.flatMap(bash);
-
-/** 읽기만 하는 relay 명령. 뒤에 인자를 붙여도 읽기다. */
-export const RELAY_READ_COMMANDS = [
-  "relay --version", "relay --help", "relay version",
-  "relay memo --find", "relay memo --list", "relay memo --search",
-  "relay show", "relay list", "relay latest", "relay chain", "relay handoff",
-  "relay task show", "relay task list", "relay task next",
-  "relay board --design", "relay board --project", "relay board --blueprint", "relay board --provider", "relay board --json",
-  "relay blueprint",
-  "relay graph map", "relay graph context", "relay graph neighbors", "relay graph path", "relay graph suggest",
-  "relay loop --design", "relay loop --blueprint",
-  "relay inbox list", "relay inbox show",
-];
-
-/** 인자 없이 부를 때만 읽기인 명령. 하위 명령(`relay board place`, `relay loop next`)은 쓰기라 `*` 꼴로 열지 않는다. */
-export const RELAY_READ_EXACT = ["relay board", "relay loop", "relay inbox"];
-
-/** 읽기 수준에서는 `relay blueprint <ID>`를 열되 만들기·보내기를 막는다(금지가 허락보다 먼저다). */
-export const RELAY_READ_DENIED = ["relay blueprint create", "relay blueprint send"];
-
-/** 작업 수준에서 더 여는 relay 명령(쓰기). */
-export const RELAY_WORK_COMMANDS = ["relay memo", "relay task", "relay board", "relay loop", "relay inbox", "relay blueprint", "relay graph"];
-
-/**
- * 어느 수준에서도 봇에게 열지 않는 relay 명령.
- * `relay bot`은 명령 쪽에서도 봇 환경(`RELAY_BOT_ID`)이면 거절한다.
- */
-export const RELAY_DENIED_COMMANDS = [
-  "relay bot", "relay bot-run", "relay delete", "relay web", "relay install-hooks", "relay install-skills", "relay hook", "relay embed",
-  "relay migrate", "relay remote", "relay outbox", "relay notes", "relay open-url",
-  "relay task delete", "relay inbox delete", "relay blueprint export", "relay blueprint import",
-];
-
-/** 세션 기록을 남기는 relay 명령. 사용자의 전역 지침이 시켜도 봇은 하지 않는다(대화는 Relay Chat이 남긴다). */
-export const RELAY_SESSION_COMMANDS = ["relay record", "relay update", "relay continue"];
+export const RELAY_RULES = ["Bash(relay)", "Bash(relay *)", "Bash(relay.exe)", "Bash(relay.exe *)"];
 
 /** 읽기 수준의 기본 도구. Write·Edit는 기억 폴더에 적을 때만 받아들여지고 그 밖에서는 거부된다. */
 export const READ_LEVEL_TOOLS = ["Read", "Glob", "Grep", "Bash", "Skill", "Write", "Edit"];
@@ -100,21 +61,19 @@ export type BotPermissions = {
 
 /** 봇의 수준과 이번 말의 첨부로 권한을 정한다. */
 export function botPermissions(bot: Pick<NativeBot, "level" | "projectPaths" | "allowedTools">, attachments: readonly ChatAttachment[] = []): BotPermissions {
-  const deny = bashAll(RELAY_DENIED_COMMANDS);
   const directories = [...new Set(bot.projectPaths)];
-  if (bot.level === "full") return { mode: "bypassPermissions", tools: null, allow: [], deny, directories };
+  if (bot.level === "full") return { mode: "bypassPermissions", tools: null, allow: [], deny: [], directories };
   const attached = attachmentRules(attachments);
   if (bot.level === "read") {
     return {
       mode: "dontAsk", tools: READ_LEVEL_TOOLS, directories,
-      allow: [...bashAll(RELAY_READ_COMMANDS), ...RELAY_READ_EXACT.map((command) => `Bash(${command})`), "Skill", ...attached],
-      deny: [...deny, ...bashAll(RELAY_READ_DENIED)],
+      allow: [...RELAY_RULES, "Skill", ...attached], deny: [],
     };
   }
   return {
     mode: "acceptEdits", tools: null, directories,
-    allow: [...new Set([...bashAll(RELAY_READ_COMMANDS), ...bashAll(RELAY_WORK_COMMANDS), "Skill", ...bot.allowedTools, ...attached])],
-    deny,
+    allow: [...new Set([...RELAY_RULES, "Skill", ...bot.allowedTools, ...attached])],
+    deny: [],
   };
 }
 
@@ -124,7 +83,7 @@ const SUBCOMMAND_TOOLS = new Set(["git", "gh", "npm", "npx", "pnpm", "yarn", "bu
 
 /**
  * 거부된 호출을 다음부터 허락하려면 봇 설정에 더할 규칙. 만들 수 없으면 null이다.
- * 여러 명령을 이은 줄(`&&`·`|`·`;`)과 금지 목록의 명령은 규칙을 권하지 않는다.
+ * 여러 명령을 이은 줄(`&&`·`|`·`;`)과 이미 허락된 Relay 명령은 규칙을 권하지 않는다.
  */
 export function suggestRule(tool: string, input: unknown): string | null {
   const record = input && typeof input === "object" ? input as Record<string, unknown> : {};
@@ -133,7 +92,7 @@ export function suggestRule(tool: string, input: unknown): string | null {
     if (!command || /[\n;&|`$<>()"']/.test(command)) return null;
     const [first, second] = command.split(/\s+/);
     if (!first || !WORD.test(first)) return null;
-    // relay 명령은 수준이 정한다. 규칙으로 따로 열지 않는다.
+    // Relay 명령은 모든 수준에서 이미 허락되어 있다.
     if (first === "relay" || first === "relay.exe") return null;
     // 하위 명령이 있는 도구는 그 하위 명령까지(`git status *`), 그 밖에는 그 줄 그대로만 권한다. `rm *`처럼 넓은 규칙은 권하지 않는다.
     if (SUBCOMMAND_TOOLS.has(first) && second && /^[a-z][a-z0-9-]*$/.test(second)) return `Bash(${first} ${second} *)`;

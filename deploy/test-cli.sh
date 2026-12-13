@@ -107,5 +107,8 @@ test "$(grep -c '^RELAY_CORS_ORIGINS=' "$RELAY_SERVER_DIR/.env")" -eq 1
 code=0
 RELAY_WEB_DOMAIN='bad domain' sh "$script_dir/render-web-nginx.sh" "$script_dir/nginx/relay-web.conf" web.conf > result 2>&1 || code=$?
 test "$code" -eq 2
+echo COMPOSE_PROFILES=green >> "$RELAY_SERVER_DIR/.env"
+relay create-token --name test > result
+grep -Fxq relay-api-green "$RELAY_CLI_TEST_CAPTURE"
 sh -n "$script_dir/relay.sh" "$script_dir/install-cli.sh" "$script_dir/deploy-remote.sh" "$script_dir/render-web-nginx.sh"
 printf '%s\n' 'Ubuntu CLI: 설치·재설치·인자 보존·입력 검사·실패 전파·기존 명령 보존 통과'

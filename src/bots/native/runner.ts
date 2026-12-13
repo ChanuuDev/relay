@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, linkSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
 import { NATIVE_BOT_ENGINE_LABELS, type ChatAnswer, type NativeBot } from "@relay/core";
 import { selfCommand } from "../../web/control";
@@ -144,6 +144,20 @@ function resetText(at: number | undefined): string {
   return `${sameDay ? "" : `${date.getMonth() + 1}월 ${date.getDate()}일 `}${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
+/** Windows 설치기가 Relay.exe를 정리해도 이미 도는 봇은 자기 빌드의 별도 이름으로 남는다. */
+function workerCommand() {
+  const command = selfCommand();
+  if (process.platform !== "win32" || command.length !== 1 || path.basename(process.execPath).toLowerCase() !== "relay.exe") return command;
+  try {
+    const self = statSync(process.execPath, { bigint: true });
+    const worker = path.join(path.dirname(process.execPath), "relay-worker-" + self.ino + ".exe");
+    if (!existsSync(worker)) linkSync(process.execPath, worker);
+    const held = statSync(worker, { bigint: true });
+    if (held.dev === self.dev && held.ino === self.ino) return [worker];
+  } catch { /* 읽기 전용 폴더 등에서는 기존의 독립 지킴이로 실행한다. */ }
+  return command;
+}
+
 export class BotRunner {
   private readonly live = new Map<string, Live>();
   private readonly listeners = new Set<(run: BotRun) => void>();
@@ -220,6 +234,7 @@ export class BotRunner {
       if (plan.mcp) writeFileSync(files.mcpPath, plan.mcp, { encoding: "utf8", mode: 0o600 });
       const spec: RunSpec = { command: plan.command, cwd: plan.cwd, limitMs, ...(idleLimitMs > 0 ? { idleLimitMs } : {}), attempts, ...(this.options.beatMs ? { beatMs: this.options.beatMs } : {}) };
       if (plan.live) {
+        if (input.bot.engine === "codex" || input.bot.engine === "antigravity") spec.protocol = input.bot.engine;
         spec.control = controlFile(this.options.botsDirectory, created.id);
         writeFileSync(spec.control, "", "utf8");
       }
@@ -318,7 +333,7 @@ export class BotRunner {
 
   private dropControl(runId: string) {
     const file = controlFile(this.options.botsDirectory, runId);
-    for (const target of [file, closedControl(file), mcpFile(this.options.botsDirectory, runId), sealFile(this.options.botsDirectory, runId)]) { try { rmSync(target, { force: true }); } catch { /* 다음에 지운다 */ } }
+    for (const target of [file, file + ".cursor", closedControl(file), mcpFile(this.options.botsDirectory, runId), sealFile(this.options.botsDirectory, runId)]) { try { rmSync(target, { force: true }); } catch { /* 다음에 지운다 */ } }
   }
 
   /** 그 채팅의 일지 폴더를 지운다(채팅을 지울 때). 도는 차례는 먼저 멈춘다. */
@@ -460,7 +475,7 @@ export class BotRunner {
       ...(run.threadId ? { RELAY_CHAT_ID: run.threadId } : {}),
       ...(this.options.dataDirectory ? { RELAY_DATA_DIR: this.options.dataDirectory } : {}),
     });
-    const [command, ...prefix] = this.options.shimCommand ?? [...selfCommand(), "bot-run"];
+    const [command, ...prefix] = this.options.shimCommand ?? [...workerCommand(), "bot-run"];
     let pid: number | undefined;
     try {
       // 분리해 띄운다. 서버와 파이프로 이어지지 않으므로 서버가 끝나도 지킴이와 봇은 계속 돈다.

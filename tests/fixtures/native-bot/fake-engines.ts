@@ -17,9 +17,42 @@ if (args[0] === "usage") {
   process.exit(0);
 }
 if (args[0] === "app-server") {
+  let threadId = "", sandbox = "", said = "";
+  const turnId = "turn-live";
+  const item = (value: object) => emit({ method: "item/completed", params: { threadId, turnId, item: value } });
+  const finish = () => {
+    item({ id: "item_2", type: "agentMessage", text: said.endsWith("#mode") ? sandbox : '코덱스가 받은 말: ' + said });
+    emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
+  };
   for await (const line of console) {
-    const request = JSON.parse(line) as { id?: string; method?: string };
-    if (request.method === "initialize") emit({ id: request.id, result: {} });
+    if (!line.trim()) continue;
+    const request = JSON.parse(line);
+    const { id, params } = request;
+    if (request.method === "initialize") emit({ id, result: {} });
+    if (request.method === "config/read") emit({ id, result: { config: {} } });
+    if (request.method === "thread/start" || request.method === "thread/resume") {
+      if (scenario === "missing" && params.threadId) fail("no rollout found for thread id " + params.threadId);
+      threadId = params.threadId ?? process.env.FAKE_AGENT_SESSION ?? "0c0de000-0000-4000-8000-000000000001";
+      sandbox = params.sandbox === "danger-full-access" ? "full" : params.sandbox;
+      emit({ id, result: { thread: { id: threadId } } });
+    }
+    if (request.method === "turn/start") {
+      said = params.input[0].text.trim();
+      const marker = process.env.RELAY_USER_HOME + "/refused";
+      if (said.includes("#refuse") && process.env.RELAY_USER_HOME && !existsSync(marker)) { writeFileSync(marker, "1"); fail("Error: usage limit reached"); }
+      emit({ id, result: { turn: { id: turnId } } });
+      item({ id: "item_0", type: "agentMessage", text: "살펴보겠습니다." });
+      item({ id: "item_1", type: "commandExecution", command: "git status", exitCode: 0, status: "completed" });
+      if (said.endsWith("#later")) setTimeout(finish, 5500);
+      else if (!said.endsWith("#steer")) finish();
+    }
+    if (request.method === "turn/steer") {
+      if (params.threadId !== threadId || params.expectedTurnId !== turnId) fail("wrong turn");
+      const waiting = said.endsWith("#steer");
+      said += "\n" + params.input[0].text;
+      emit({ id, result: { turnId } });
+      if (waiting) finish();
+    }
     if (request.method === "skills/list") {
       emit({ id: request.id, result: { data: [{ skills: [
         { name: "doc", description: "문서를 다룹니다", scope: "user", enabled: true, path: "C:\\skills\\doc\\SKILL.md" },
@@ -32,6 +65,7 @@ if (args[0] === "app-server") {
       process.exit(0);
     }
   }
+  process.exit(0);
 }
 if (args[0] === "agent" && args[1] === "stdio") {
   emit({ jsonrpc: "2.0", id: 1, result: { _meta: { modelState: { currentModelId: "grok-fake", availableModels: [{ modelId: "grok-fake", name: "Grok Fake", _meta: { supportsReasoningEffort: true, reasoningEfforts: [{ value: "low" }, { value: "high" }] } }] } } } });
@@ -43,25 +77,10 @@ if (args[0] === "inspect") {
   process.exit(0);
 }
 
-if (args[0] === "exec") {
-  // Codex: 글은 표준 입력으로 오고, 세션 ID는 CLI가 정한다.
-  const said = (await Bun.stdin.text()).trim();
-  const resumed = value("resume");
-  // 화면 시험: 말에 `#refuse`가 있으면 처음 한 번은 말을 받지 못하고 끝난다(시작하기 전의 실패).
-  const marker = `${process.env.RELAY_USER_HOME}/refused`;
-  if (said.includes("#refuse") && process.env.RELAY_USER_HOME && !existsSync(marker)) { writeFileSync(marker, "1"); fail("Error: usage limit reached"); }
-  if (scenario === "missing" && resumed) fail(`Error: thread/resume: thread/resume failed: no rollout found for thread id ${resumed} (code -32600)`);
-  emit({ type: "thread.started", thread_id: resumed ?? process.env.FAKE_AGENT_SESSION ?? "0c0de000-0000-4000-8000-000000000001" });
-  emit({ type: "turn.started" });
-  emit({ type: "item.completed", item: { id: "item_0", type: "agent_message", text: "살펴보겠습니다." } });
-  emit({ type: "item.started", item: { id: "item_1", type: "command_execution", command: "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'git status'", aggregated_output: "", exit_code: null, status: "in_progress" } });
-  emit({ type: "item.completed", item: { id: "item_1", type: "command_execution", command: "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'git status'", aggregated_output: "ok", exit_code: 0, status: "completed" } });
-  if (said.endsWith("#later")) await Bun.sleep(5500);
-  emit({ type: "item.completed", item: { id: "item_2", type: "agent_message", text: said.endsWith("#mode") ? value("-s") ?? (args.includes("--dangerously-bypass-approvals-and-sandbox") ? "full" : "unknown") : `코덱스가 받은 말: ${said}` } });
-  emit({ type: "turn.completed", usage: { input_tokens: 3, output_tokens: 5 } });
-} else if (value("--prompt-file")) {
+if (value("--prompt-file")) {
   // Grok: 글은 파일로 오고, 세션 ID는 Relay가 정한다. 줄 모양은 Claude Code와 같다.
   const said = readFileSync(value("--prompt-file")!, "utf8").trim();
+  if (said.endsWith("#later")) await Bun.sleep(5500);
   const resumed = value("-r");
   if (scenario === "missing" && resumed) fail("Error: Failed to restore session from remote: session not found");
   const session = resumed ?? value("-s");
@@ -78,7 +97,7 @@ if (args[0] === "exec") {
   emit({ type: "result", subtype: "success", is_error: false, result: `그록이 받은 말: ${said}`, num_turns: 2, stop_reason: "end_turn", session_id: session });
 } else {
   // Antigravity: 글은 표준 입력의 JSON 줄로 오고, 세션 ID는 CLI가 정한다.
-  const said = (JSON.parse((await Bun.stdin.text()).trim().split("\n")[0]!) as { message: { content: Array<{ text: string }> } }).message.content[0]!.text;
+  let said = (JSON.parse((await Bun.stdin.text()).trim().split("\n")[0]!) as { message: { content: Array<{ text: string }> } }).message.content[0]!.text;
   const resumed = value("--conversation");
   if (scenario === "missing" && resumed) {
     emit({ event: "result", result: { status: "ERROR", response: "", error: `conversation "${resumed}" not found` } });
@@ -91,6 +110,14 @@ if (args[0] === "exec") {
   const tool = { tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "C:\\relay\\demo\\SOUL.md" } } };
   step({ step_index: 1, state: "ACTIVE", step_type: "tool", ...tool });
   step({ step_index: 1, state: "DONE", step_type: "tool", ...tool });
+  if (said.endsWith("#steer")) {
+    const hook = JSON.parse(readFileSync(".agents/hooks.json", "utf8"))["relay-steer"].PreInvocation[0].command;
+    const command = [...hook.matchAll(/"([^"]+)"|(\S+)/g)].map(m => m[1] ?? m[2]!);
+    while (!readFileSync(process.env.RELAY_BOT_CONTROL!, "utf8").includes("\n")) await Bun.sleep(50);
+    const invoke = () => JSON.parse(Bun.spawnSync(command, { stdin: Buffer.from(JSON.stringify({ hookEventName: "PreInvocation", conversationId: id })) }).stdout.toString());
+    said += "\n" + invoke().injectSteps[0].userMessage;
+    if (invoke().injectSteps) fail("duplicate steer");
+  }
   if (scenario === "denied") {
     step({ step_index: 2, state: "ERROR", step_type: "tool", tool_name: "run_command", tool_info: { name: "run_command", parameters: { CommandLine: "git status" }, error: { message: "permission check failed" } } });
     emit({ event: "result", conversation_id: id, result: { conversation_id: id, status: "SUCCESS", response: "", denied_actions: [{ action: "command", display_name: "Bash" }] } });

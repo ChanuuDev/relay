@@ -1,12 +1,12 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { api, finished, shot, useFakeAgents } from "./chat-helpers";
 import { appView, dateKey, goApp, left, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
-import { env, grantClipboard } from "./web-helpers";
+import { grantClipboard } from "./web-helpers";
 
 /* 모바일 화면에서 앱마다 하는 일. 데스크톱과 같은 저장소와 API를 쓰므로, 손가락으로 한 일이 서버에 똑같이 남는지를 본다.
    시험 이름의 머리말(chat:·notes: …)은 기능 대응표(tests/mobile-parity.ts)의 시험 ID다. */
 
-useFakeAgents();
+useFakeAgents({ grok: true });
 test.use(phone());
 
 type Task = { id: string; title: string; status: string; board: boolean; project: string; memo: string; notes: string[]; provider: string | null };
@@ -51,12 +51,27 @@ test("chat: 봇과 새 대화를 시작해 보내고, 이름을 바꾸고 고정
   expect(errors).toEqual([]);
 });
 
-test("chat-queue: Codex 작업 중에 도구만 펼치고, 추가한 말은 화면을 다시 열어도 이어서 전달된다", async ({ page }) => {
-  const errors = watchErrors(page);
-  await api("/api/v1/bots/native", { name: "Relay", engine: "codex", level: "work", projectPaths: [env.dir] });
+test("chat-queue: 실시간 입력이 없는 Grok은 대기열로 보낸다", async ({ page }) => {
+  const { id } = await seedChat(page, ["준비"], undefined, "grok");
+  await page.addInitScript((thread) => localStorage.setItem("relay-chat-v1", JSON.stringify({ expanded: [], thread })), id);
   await openMobile(page);
-  await openLeft(page);
-  await left(page).getByRole("button", { name: "Relay와 새 채팅" }).tap();
+  const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말");
+  await input.fill("확인 #later");
+  await chat.getByRole("button", { name: "보내기" }).tap();
+  await expect(chat.locator(".chat-pending")).toBeVisible();
+  await input.fill("테스트 결과도 알려 줘");
+  await chat.getByRole("button", { name: "대기열에 보내기" }).tap();
+  await expect(chat.locator(".chat-send-state")).toContainText("전송 대기");
+  await openMobile(page);
+  await expect(chat.locator('.chat-msg[data-role="assistant"]').last()).toContainText("그록이 받은 말: 테스트 결과도 알려 줘", { timeout: 25_000 });
+  await expect(chat.locator(".chat-send-state")).toHaveCount(0);
+});
+
+test("chat-steer: Codex 작업 도중에 같은 차례로 질문하고 화면을 다시 열어 답을 확인한다", async ({ page }) => {
+  const errors = watchErrors(page);
+  const { id } = await seedChat(page, ["준비"], undefined, "codex");
+  await page.addInitScript((thread) => localStorage.setItem("relay-chat-v1", JSON.stringify({ expanded: [], thread })), id);
+  await openMobile(page);
   const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말");
   await input.fill("변경 사항을 확인해 줘 #later");
   await chat.getByRole("button", { name: "보내기" }).tap();
@@ -65,17 +80,17 @@ test("chat-queue: Codex 작업 중에 도구만 펼치고, 추가한 말은 화�
   await expect(group.locator("summary")).toBeVisible();
   await expect(group.locator(".chat-tool")).toBeHidden();
   await input.fill("테스트 결과도 알려 줘");
-  await chat.getByRole("button", { name: "대기열에 보내기" }).tap();
-  await expect(chat.locator(".chat-send-state")).toContainText("전송 대기");
-  await shot(page, "working-queue");
+  await chat.getByRole("button", { name: "말 더하기" }).tap();
+  await expect(chat.locator('.chat-msg[data-role="user"]').last()).toContainText("테스트 결과도 알려 줘");
+  await shot(page, "working-steer");
   await group.locator("summary").tap();
   await expect(group.locator(".chat-tool")).toBeVisible();
   await expect(note).toBeVisible();
   await openMobile(page);
-  await expect(chat.locator(".chat-send-state")).toContainText("전송 대기");
-  await expect(chat.locator('.chat-msg[data-role="assistant"]').last()).toContainText("코덱스가 받은 말: 테스트 결과도 알려 줘", { timeout: 25_000 });
+  await expect(chat.locator('.chat-msg[data-role="user"]').last()).toContainText("테스트 결과도 알려 줘");
+  await expect(chat.locator('.chat-msg[data-role="assistant"]').last()).toContainText("테스트 결과도 알려 줘", { timeout: 25_000 });
   await expect(chat.locator(".chat-send-state")).toHaveCount(0);
-  await expect(chat.locator('.chat-msg[data-role="user"]')).toHaveCount(2);
+  await expect(chat.locator('.chat-msg[data-role="user"]')).toHaveCount(3);
   expect(errors).toEqual([]);
 });
 

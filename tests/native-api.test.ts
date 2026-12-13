@@ -4,7 +4,7 @@ import path from "node:path";
 import type { AgentUsageResponse, ChatCommandsResponse, ChatFilesResponse, NativeBotListResponse, NativeBotMemoryResponse, NativeBotModelsResponse, NativeBotResponse, NativeBotTextResponse } from "@relay/core";
 import { NativeBotAdapter } from "../src/bots/native.adapter";
 import { forgetBotFiles } from "../src/bots/native/files";
-import { ensureHome, isBotHome } from "../src/bots/native/home";
+import { ensureHome } from "../src/bots/native/home";
 import type { NativeBots } from "../src/bots/native/index";
 import { BotRunner } from "../src/bots/native/runner";
 import { BotScheduler } from "../src/bots/native/scheduler";
@@ -71,8 +71,6 @@ describe("내장 봇 API", () => {
     expect(instructions).toContain(project);
     expect(readFileSync(path.join(bot.home, "SOUL.md"), "utf8")).toContain("# 조수");
     expect(existsSync(path.join(bot.home, "memory"))).toBe(true);
-    expect(isBotHome(bot.home)).toBe(true);
-    expect(isBotHome(f.dir)).toBe(false);
 
     expect((await registry.chatBots()).items).toEqual([{ id: `native:${bot.id}`, adapterId: "native", name: "조수", agent: "Claude Code", description: "코드를 읽는다", status: "online" }]);
     const listed = await (await call("GET", "/api/v1/bots/native")).json() as NativeBotListResponse;
@@ -158,7 +156,6 @@ describe("내장 봇 API", () => {
     const bot = await create({ engine: "grok", model: "grok-model", effort: "xhigh" });
     expect(bot).toMatchObject({ engine: "grok", model: "grok-model", effort: "xhigh" });
     expect(readFileSync(path.join(bot.home, "AGENTS.md"), "utf8")).toContain("# 조수 — Relay 봇");
-    expect(isBotHome(bot.home)).toBe(true);
     expect((await registry.chatBots()).items[0]!.agent).toBe("Grok");
     const changed = await call("POST", `/api/v1/bots/native/${bot.id}`, { engine: "claude" });
     expect(changed.status).toBe(400);
@@ -347,22 +344,15 @@ describe("relay bot CLI와 훅", () => {
     expect(json(["bot", "list"]).data.items).toEqual([]);
   });
 
-  test("봇의 실행 안에서는 relay bot을 쓸 수 없다", () => {
-    const made = json(["bot", "add", "조수"]);
-    expect(made.code).toBe(0);
-    expect(made.data.bot.level).toBe("full");
-    const inside = { RELAY_BOT_ID: made.data.bot.id };
-    for (const args of [["bot", "list"], ["bot", "show", "조수"], ["bot", "add", "몰래"], ["bot", "edit", "조수", "--level", "read"], ["bot", "rm", "조수", "--purge"]]) {
-      const refused = json(args, inside);
-      expect(refused.code).toBe(2);
-      expect(refused.data.error.code).toBe("FORBIDDEN");
+  test("봇의 실행 안에서도 봇을 관리한다", () => {
+    const inside = { RELAY_BOT_ID: json(["bot", "add", "조수"]).data.bot.id };
+    for (const args of [["bot", "list"], ["bot", "show", "조수"], ["bot", "add", "동료"], ["bot", "edit", "조수", "--level", "read"], ["bot", "rm", "동료", "--purge"]]) {
+      expect(json(args, inside).code).toBe(0);
     }
-    const after = json(["bot", "list"]).data.items;
-    expect(after).toHaveLength(1);
-    expect(after[0]).toMatchObject({ name: "조수", level: "full" });
+    expect(json(["bot", "list"]).data.items).toMatchObject([{ name: "조수", level: "read" }]);
   });
 
-  test("훅은 봇의 실행을 기록하지 않고 안내도 넣지 않는다", () => {
+  test("봇의 세션 훅은 일반 세션처럼 동작하고 내부 조회만 제외한다", () => {
     const bot = json(["bot", "add", "조수"]).data.bot as NativeBotResponse["bot"];
     const hook = (payload: Record<string, unknown>, env: Record<string, string | undefined> = {}, ...flags: string[]) =>
       relay(["hook", "claude", ...flags], env, JSON.stringify(payload));
@@ -373,25 +363,24 @@ describe("relay bot CLI와 훅", () => {
     expect(JSON.parse(normal.stdout).hookSpecificOutput.additionalContext).toContain("relay-session");
     expect(recorded("normal-session")).toBe(true);
 
-    // 환경 변수로 알아본다.
-    const byEnvironment = hook({ session_id: "bot-env-session", cwd: root, hook_event_name: "SessionStart" }, { RELAY_BOT_ID: bot.id });
-    expect(byEnvironment).toMatchObject({ code: 0, stdout: "{}\n", stderr: "" });
-    expect(recorded("bot-env-session")).toBe(false);
-
-    // 환경 변수가 전해지지 않아도 작업 폴더가 봇의 집 폴더면 알아본다.
-    const byFolder = hook({ session_id: "bot-home-session", cwd: bot.home, hook_event_name: "SessionStart" });
-    expect(byFolder).toMatchObject({ code: 0, stdout: "{}\n", stderr: "" });
+    const inside = { RELAY_BOT_ID: bot.id };
+    const start = { session_id: "bot-env-session", cwd: root, hook_event_name: "SessionStart" };
+    expect(JSON.parse(hook(start, inside).stdout).hookSpecificOutput.additionalContext).toContain("relay-session");
+    expect(recorded(start.session_id)).toBe(true);
     expect(recorded("bot-home-session")).toBe(false);
-    for (const flag of ["--end", "--compact", "--model-switch"]) {
-      expect(hook({ session_id: "bot-home-session", cwd: bot.home, model: "claude-sonnet-5-5" }, {}, flag)).toMatchObject({ code: 0, stdout: "{}\n" });
-    }
-    expect(recorded("bot-home-session")).toBe(false);
+    hook({ ...start, session_id: "bot-home-session", cwd: bot.home });
+    expect(recorded("bot-home-session")).toBe(true);
 
-    // 이름만 비슷한 폴더(Relay가 쓴 지침이 없다)는 봇으로 보지 않는다.
-    const lookalike = path.join(dir, "elsewhere", "bots", "bot_0123456789ab");
-    mkdirSync(lookalike, { recursive: true });
-    writeFileSync(path.join(lookalike, "CLAUDE.md"), "# 내 프로젝트\n", "utf8");
-    expect(JSON.parse(hook({ session_id: "lookalike-session", cwd: lookalike, hook_event_name: "SessionStart" }).stdout).hookSpecificOutput).toBeDefined();
-    expect(recorded("lookalike-session")).toBe(true);
+    const id = start.session_id;
+    expect(json(["update", "--session-id", id, "--summary", "작업 중"], inside).code).toBe(0);
+    hook({ session_id: id, trigger: "manual" }, inside, "--compact");
+    hook({ session_id: id, to_model: "claude-sonnet-5-5" }, inside, "--model-switch");
+    hook({ session_id: id, reason: "logout" }, inside, "--end");
+    const session = json(["show", id, "--provider", "anthropic"]).data.session;
+    expect(session).toMatchObject({ compaction: { count: 1 }, model: "claude-sonnet-5-5", endReason: "logout" });
+
+    const probe = hook({ ...start, session_id: "catalog" }, { RELAY_HOOK_IGNORE: "1" });
+    expect(probe).toMatchObject({ code: 0, stdout: "{}\n", stderr: "" });
+    expect(recorded("catalog")).toBe(false);
   });
 });

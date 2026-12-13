@@ -4,7 +4,8 @@ param(
     [switch]$NoPath,
     [switch]$NoProtocol,
     [string]$ProtocolKey = 'HKCU:\Software\Classes\relay',
-    [switch]$Force
+    [switch]$Force,
+    [switch]$Supervisor
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,7 +24,11 @@ function Get-ExecutableHash([string]$FilePath) {
 }
 
 # Never replace a linked executable or write through a linked installation directory.
-$cursor = $target
+foreach ($file in @('relay.exe','relay-update.json','relay-update.json.tmp','relay-update.lock','relay.previous.exe','relay.candidate.exe')) {
+    $path = Join-Path $installRoot $file
+    if ((Test-Path -LiteralPath $path) -and ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Linked update file.' }
+}
+$cursor = $installRoot
 while ($cursor) {
     if ((Test-Path -LiteralPath $cursor) -and ((Get-Item -LiteralPath $cursor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw "Linked installation target not supported: $cursor"
@@ -33,6 +38,9 @@ while ($cursor) {
 
 # A running relay.exe cannot be overwritten, but it can be renamed. Replaced copies keep this suffix until their process exits.
 function Remove-StaleCopies([string]$Directory) {
+    Get-ChildItem -LiteralPath $Directory -Filter 'relay-worker-*.exe' -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^relay-worker-[0-9]+\.exe$' } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
     Get-ChildItem -LiteralPath $Directory -Filter 'relay.exe.*.old' -File -ErrorAction SilentlyContinue |
         ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
 }
@@ -53,21 +61,103 @@ if (Test-Path -LiteralPath $target) {
     $copyNeeded = (Get-ExecutableHash $source) -ne (Get-ExecutableHash $target)
     if ($copyNeeded -and -not $Force) { throw "Existing executable differs. Use -Force to replace it: $target" }
 }
-if ($copyNeeded) {
-    [IO.Directory]::CreateDirectory($installRoot) | Out-Null
-    Remove-StaleCopies $installRoot
-    try { Copy-Item -LiteralPath $source -Destination $target -Force:$Force -ErrorAction Stop }
-    catch {
-        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw }
-        # The executable is in use (usually by `relay web`): move it aside, then put the new one in place.
-        # A function returns a one-item array unrolled, so wrap it again.
-        $servers = @(Get-WebServers $target)
-        $aside = '{0}.{1}.old' -f $target, (Get-Date -Format 'yyyyMMddHHmmssfff')
-        Move-Item -LiteralPath $target -Destination $aside
-        try { Copy-Item -LiteralPath $source -Destination $target -ErrorAction Stop }
-        catch { Move-Item -LiteralPath $aside -Destination $target; throw }
-        Write-Output "Replaced the running executable; the old copy is removed once it exits: $aside"
+$journal = Join-Path $installRoot 'relay-update.json'
+$previous = Join-Path $installRoot 'relay.previous.exe'
+function Save-Phase([string]$phase) {
+    $json = @{ phase=$phase; servers=$servers; updatedAt=[DateTime]::UtcNow.ToString('o') } | ConvertTo-Json -Depth 4
+    [IO.File]::WriteAllText("$journal.tmp", $json)
+    Move-Item -LiteralPath "$journal.tmp" -Destination $journal -Force
+}
+function Restart-Servers($expected) {
+    foreach ($server in $servers) {
+        $line = 'web --reload --port ' + [int]$server.port + ' --data-dir ' + (Format-Argument $server.directory)
+        $process = Start-Process -FilePath $target -ArgumentList $line -WindowStyle Hidden -PassThru
+        $null = $process.Handle
+        if (-not $process.WaitForExit(150000)) { $process.Kill(); throw 'Web server restart timed out.' }
+        if ($process.ExitCode -ne 0) { throw 'Web server restart failed.' }
+        $response = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$($server.port)/api/v1/health" -TimeoutSec 8 -MaximumRedirection 0
+        $health = [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) | ConvertFrom-Json
+        $owner = Get-Process -Id ([int]$response.Headers['Relay-Pid'])
+        if ($owner.Path -ine $target -or $health.status -ne 'ok' -or $health.dataDirectory -ine $server.directory -or
+            ($expected -and ($health.appVersion -ne $expected.version -or ($expected.build -and $health.build -ne $expected.build)))) {
+            throw 'Unexpected web server identity or build.'
+        }
+        Write-Output "Web server restarted: relay $line"
     }
+}
+$pending = $false
+if (Test-Path -LiteralPath $journal) {
+    $prior = [IO.File]::ReadAllText($journal) | ConvertFrom-Json
+    $pending = $prior.phase -in 'switching','verifying','rollback','failed'
+}
+if (!$Supervisor -and ($pending -or ($copyNeeded -and (Test-Path -LiteralPath $target)))) {
+    # The child owns the deployment. Its lifetime and output do not depend on the calling agent.
+    $options = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$PSCommandPath,'-InstallDirectory',$installRoot,'-ExecutablePath',$source,'-Force','-Supervisor','-ProtocolKey',$ProtocolKey)
+    if ($NoPath) { $options += '-NoPath' }
+    if ($NoProtocol) { $options += '-NoProtocol' }
+    $line = ($options | ForEach-Object { Format-Argument $_ }) -join ' '
+    $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $line -WindowStyle Hidden -PassThru
+    $null = $process.Handle
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) { throw 'Independent update failed. Check relay-update.json.' }
+    $result = [IO.File]::ReadAllText($journal) | ConvertFrom-Json
+    Write-Output 'Replaced the running executable'
+    foreach ($server in $result.servers) { Write-Output "Web server restarted: relay web --reload --port $($server.port) --data-dir (preserved)" }
+    exit 0
+}
+if ($Supervisor) {
+    $lock = [IO.File]::Open((Join-Path $installRoot 'relay-update.lock'),'OpenOrCreate','ReadWrite','None')
+    $rollback = $false
+    try {
+        if ($pending) {
+            if (!(Test-Path -LiteralPath $previous -PathType Leaf)) { throw 'Rollback binary missing.' }
+            $servers = @($prior.servers)
+            $rollback = $true
+            throw 'Interrupted update.'
+        }
+        Remove-StaleCopies $installRoot
+        $servers = @(foreach ($old in (Get-WebServers $target)) {
+            $port = 7474
+            if ($old.CommandLine -match '--port[= ]+(\d+)') { $port = [int]$Matches[1] }
+            $res = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/api/v1/health" -TimeoutSec 8 -MaximumRedirection 0
+            if ([int]$res.Headers['Relay-Pid'] -ne $old.ProcessId) { throw 'Unexpected server PID.' }
+            $body = [Text.Encoding]::UTF8.GetString($res.RawContentStream.ToArray()) | ConvertFrom-Json
+            [pscustomobject]@{ port=$port; directory=$body.dataDirectory }
+        })
+        Save-Phase 'staging'
+        $candidate = Join-Path $installRoot 'relay.candidate.exe'
+        Copy-Item -LiteralPath $source -Destination $candidate -Force
+        if ((Get-ExecutableHash $source) -ne (Get-ExecutableHash $candidate)) { throw 'Staging failed.' }
+        if ($servers.Count -or (Get-Item -LiteralPath $target).Length -gt 1MB) {
+            $expected = & $candidate version --json | ConvertFrom-Json
+            if (!$expected.version) { throw 'Invalid candidate build.' }
+        }
+        Copy-Item -LiteralPath $target -Destination $previous -Force
+        Save-Phase 'switching'
+        $rollback = $true
+        Move-Item -LiteralPath $target -Destination "$target.$PID.old"
+        Move-Item -LiteralPath $candidate -Destination $target
+        Save-Phase 'verifying'
+        Restart-Servers $expected
+        Save-Phase 'registering'
+        $rollback = $false
+        Remove-StaleCopies $installRoot
+    } catch {
+        if ($rollback) {
+            try {
+                Save-Phase 'rollback'
+                if (Test-Path -LiteralPath $target) { Move-Item -LiteralPath $target -Destination "$target.$PID.failed.old" }
+                Copy-Item -LiteralPath $previous -Destination $target
+                Restart-Servers $null
+                Save-Phase 'rolled-back'
+                if ($pending) { exit 0 }
+            } catch { Save-Phase 'failed' }
+        }
+        throw
+    } finally { if ($rollback -or $pending) { $lock.Dispose() } }
+} elseif ($copyNeeded) {
+    [IO.Directory]::CreateDirectory($installRoot) | Out-Null
+    Copy-Item -LiteralPath $source -Destination $target
 }
 
 function Test-PathEntry([string]$PathValue, [string]$Directory) {
@@ -135,29 +225,6 @@ try {
 } catch {
     Write-Output 'Skill installation skipped. Run: relay install-skills'
 }
-# Restart the web servers that ran the old executable, keeping their port and store.
-# Start-Process uses ShellExecute, which passes no handles, so the restarted server never holds this script's output pipe open.
-foreach ($server in $servers) {
-    $arguments = @('web', '--reload')
-    if ($server.CommandLine -match '--port[= ]+(\d+)') { $arguments += @('--port', $Matches[1]) }
-    if ($server.CommandLine -match '--data-dir[= ]+(?:"([^"]+)"|(\S+))') { $arguments += @('--data-dir', $(if ($Matches[1]) { $Matches[1] } else { $Matches[2] })) }
-    $line = ($arguments | ForEach-Object { Format-Argument $_ }) -join ' '
-    try {
-        $process = Start-Process -FilePath $target -ArgumentList $line -WindowStyle Hidden -PassThru
-        $null = $process.Handle
-        $process.WaitForExit()
-        if ($process.ExitCode -eq 0) { Write-Output "Web server restarted: relay $line" }
-        else { Write-Output "Web server restart failed. Run: relay $line" }
-    } catch {
-        Write-Output "Web server restart failed. Run: relay $line"
-    }
-}
-if ($servers.Count -gt 0) {
-    # The old process exits shortly after the reload stops it; a copy still in use is removed by the next install.
-    for ($attempt = 0; $attempt -lt 25 -and (Get-ChildItem -LiteralPath $installRoot -Filter 'relay.exe.*.old' -File -ErrorAction SilentlyContinue); $attempt++) {
-        Start-Sleep -Milliseconds 200
-        Remove-StaleCopies $installRoot
-    }
-}
+if ($Supervisor) { Save-Phase 'completed'; $lock.Dispose() }
 if ($NoPath) { Write-Output 'PATH was not changed.' }
 else { Write-Output 'Ready: relay --codex. Reopen other terminals if the command is not found.' }

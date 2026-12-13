@@ -38,9 +38,10 @@ import { directory } from "./validation";
 import { handoffMarkdown } from "./web/lib/handoff";
 import { sessionCommand } from "./web/lib/session-context";
 import { freePort, parseLaunchUrl, reservedPortRange, runningDataDirectory, startDetached, stopServer } from "./web/control";
+import { buildId } from "./web/assets";
 import { startServer } from "./web/server";
+import { steeringSteps } from "./bots/native/antigravity-live";
 import { runShim } from "./bots/native/shim";
-import { isBotHome } from "./bots/native/home";
 import { botCommands } from "./bots/native/bot-cli";
 import { version } from "../package.json";
 
@@ -428,9 +429,8 @@ program.command("hook <agent>").description(`Agent 세션 훅의 JSON을 stdin�
       const parsed: unknown = raw.trim() ? JSON.parse(raw) : {};
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
       const payload = parsed as Record<string, unknown>;
-      // Relay 내장 봇의 실행은 기록하지 않는다. 그 대화는 Relay Chat이 남기고, 기록 안내를 봇의 맥락에 넣지 않는다.
-      // 훅 프로세스가 환경 변수를 물려받지 못하는 호스트에 대비해 작업 폴더가 봇의 집 폴더인지도 본다.
-      if (process.env.RELAY_BOT_ID || (typeof payload.cwd === "string" && isBotHome(payload.cwd))) return;
+      // 모델·사용량·스킬 목록을 묻는 내부 조회에는 세션이 없다.
+      if (process.env.RELAY_HOOK_IGNORE === "1") return;
       // A subagent shares the host session; only the session itself is recorded or closed.
       if (payload.agent_id || payload.subagentType || payload.subagent_type || !Object.hasOwn(PROVIDERS, alias)) return;
       const host = alias as ProviderAlias;
@@ -524,10 +524,15 @@ program.command("migrate").requiredOption("--to-remote", "로컬 데이터를 �
 
 program.command("version").description("실행 파일의 버전·커밋·빌드 시각. 설치형 앱은 이 값으로 동봉한 relay.exe가 더 새것일 때만 설치를 바꾼다")
   .action((_o, c: Command) => {
-    const info = { schemaVersion: 1, version, revision: process.env.RELAY_BUILD_REVISION || null, builtAt: process.env.RELAY_BUILT_AT || null };
+    const info = { schemaVersion: 1, version, build: buildId, revision: process.env.RELAY_BUILD_REVISION || null, builtAt: process.env.RELAY_BUILT_AT || null };
     process.stdout.write(c.optsWithGlobals().json ? `${JSON.stringify(info)}\n`
       : `Relay ${version}${info.revision ? ` · 커밋 ${info.revision.slice(0, 7)}` : ""}${info.builtAt ? ` · 빌드 ${info.builtAt}` : " · 소스 실행"}\n`);
   });
+
+program.command("bot-steer", { hidden: true }).action(async () => {
+  try { process.stdout.write(JSON.stringify(steeringSteps(JSON.parse(await Bun.stdin.text())))); }
+  catch { process.stdout.write("{}"); }
+});
 
 // 내장 봇의 한 차례를 지키는 프로세스. 서버(BotRunner)가 분리해 띄운다. 사람이 직접 부르는 명령이 아니다.
 program.command("bot-run <dir>", { hidden: true }).description("(내부) 내장 봇의 한 차례를 지키는 프로세스")

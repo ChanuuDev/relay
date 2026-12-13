@@ -284,7 +284,7 @@ describe("relay blueprint CLI", () => {
     // 명령을 스무 번 넘게 이어 부르므로, 다른 시험과 함께 돌면 15초로 모자랄 수 있다.
   }, 45_000);
 
-  test("Relay 봇에게 보내면 채팅을 만들어 줄에 넣고 서버가 띄우기를 기다리며, 봇은 다른 봇에게 넘기지 못한다", () => {
+  test("봇이 다른 Relay 봇에게 전달하면 채팅을 만들어 줄에 넣고 서버가 띄우기를 기다린다", () => {
     const dir = temporary();
     try {
       // Claude Code 대신 `--version`에 버전을 답하는 실행 파일을 둔다. 여기서는 띄우지 않고 줄에만 넣는다.
@@ -297,12 +297,7 @@ describe("relay blueprint CLI", () => {
       expect(bots.items[0]).toMatchObject({ name: "조수", status: "online" });
       expect(bots.items[0]!.capabilities).toContain("link_delivery");
 
-      const refused = runCli(dir, ["blueprint", "send", "deploy-plan", "--bot", "조수", "--json"], { ...env, RELAY_BOT_ID: "bot_000000000000" });
-      expect(refused.code).toBe(2);
-      expect(refused.stderr).toContain("FORBIDDEN");
-      expect(JSON.parse(runCli(dir, ["blueprint", "deliveries", "--json"], env).stdout).items).toEqual([]);
-
-      const sent = runCli(dir, ["blueprint", "send", "deploy-plan", "--bot", "조수"], env);
+      const sent = runCli(dir, ["blueprint", "send", "deploy-plan", "--bot", "조수"], { ...env, RELAY_BOT_ID: "bot_000000000000" });
       expect(sent.code).toBe(0);
       expect(sent.stdout).toContain("[전달됨] 조수 · 전달 ID: dlv_");
       expect(sent.stdout).toContain("채팅 「전달: 배포 정리」에서 진행을 볼 수 있습니다");

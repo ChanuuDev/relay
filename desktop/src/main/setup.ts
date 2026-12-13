@@ -43,6 +43,13 @@ export async function ensureInstalled(): Promise<{ exe: string | null; installed
   const current = installedExe();
   if (!app.isPackaged || process.env.RELAY_DESKTOP_NO_INSTALL) return { exe: current ?? bundled, installed: false, output: "" };
   if (!bundled) return { exe: current, installed: false, output: "동봉한 relay.exe가 없습니다." };
+  const journal = path.join(app.getPath("home"), ".local", "bin", "relay-update.json");
+  if (existsSync(journal) && ["switching", "verifying", "rollback", "failed"].includes(JSON.parse(readFileSync(journal, "utf8")).phase)) {
+    const recovery = bundledInstaller();
+    if (!recovery) throw new Error("업데이트 복구 스크립트가 없습니다.");
+    const output = await runPowerShell(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", recovery, "-ExecutablePath", bundled, "-Force"]);
+    return { exe: installedExe(), installed: true, output };
+  }
   const same = Boolean(current) && sha256(current!) === sha256(bundled);
   const [installedBuild, bundledBuild] = current && !same ? await Promise.all([buildOf(current), buildOf(bundled)]) : [null, null];
   const decision = installDecision({ installed: Boolean(current), same, installedBuild, bundledBuild });

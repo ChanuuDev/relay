@@ -17,14 +17,15 @@ const FAKE: Record<string, string> = {
 const shared = spawnEnv as Record<string, string | undefined>;
 const before: Record<string, string | undefined> = {};
 /** 진짜 데이터 서비스(메모리 PGlite)와 가짜 에이전트로 채팅을 준비한다. 테스트 파일의 맨 위에서 한 번 부른다. */
-export function useFakeAgents() {
+export function useFakeAgents(options: { grok?: boolean } = {}) {
+  const agents = { ...FAKE, ...(options.grok ? { RELAY_GROK_CLI: BUN, RELAY_GROK_CLI_ARGS: fake("fake-engines.ts") } : {}) } as Record<string, string>;
   test.beforeEach(() => {
-    FAKE.RELAY_USER_HOME = mkdtempSync(path.join(tmpdir(), "relay-switch-home-"));
-    for (const [key, value] of Object.entries(FAKE)) { before[key] = shared[key]; shared[key] = value; }
+    agents.RELAY_USER_HOME = mkdtempSync(path.join(tmpdir(), "relay-switch-home-"));
+    for (const [key, value] of Object.entries(agents)) { before[key] = shared[key]; shared[key] = value; }
   });
   test.afterEach(() => {
-    for (const key of Object.keys(FAKE)) { if (before[key] === undefined) delete shared[key]; else shared[key] = before[key]; }
-    rmSync(FAKE.RELAY_USER_HOME!, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    for (const key of Object.keys(agents)) { if (before[key] === undefined) delete shared[key]; else shared[key] = before[key]; }
+    rmSync(agents.RELAY_USER_HOME!, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   useRelayServer(hostedStorage);
 }

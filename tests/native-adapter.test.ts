@@ -5,7 +5,7 @@ import { CHAT_FIRST_NOTE, compileBlueprint, createDefaultGraph, type Blueprint, 
 import { BlueprintStore } from "../src/blueprint/blueprint.store";
 import { loadConfig } from "../src/config";
 import { NativeBotAdapter, nativeTargetId, type NativeBotAdapterOptions } from "../src/bots/native.adapter";
-import { botInstructions, isBotHome } from "../src/bots/native/home";
+import { botInstructions } from "../src/bots/native/home";
 import { BotRunner, controlFile, type BotRunnerOptions } from "../src/bots/native/runner";
 import { killTree, readPids, type RunSpec } from "../src/bots/native/shim";
 import { NativeBotStore, type BotRun } from "../src/bots/native/store";
@@ -151,7 +151,8 @@ describe("Relay 봇 어댑터", () => {
     const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as { autoMemoryDirectory: string; permissions: { allow: string[]; deny: string[] } };
     expect(settings.autoMemoryDirectory).toBe(path.join(home, "memory"));
     expect(settings.permissions.allow.some((rule) => rule.startsWith("Read(//") && rule.endsWith("/자료/메모.txt)"))).toBe(true);
-    expect(settings.permissions.deny).toContain("Bash(relay bot *)");
+    expect(settings.permissions.allow).toContain("Bash(relay *)");
+    expect(settings.permissions.deny.join()).not.toContain("Bash(relay");
   }, 30_000);
 
   test("이어 말하면 같은 세션을 --resume으로 잇고, 세션이 없을 때를 위해 앞선 대화를 실은 새 세션 시도를 함께 준비한다", async () => {
@@ -337,15 +338,13 @@ describe("Relay 봇 어댑터", () => {
       if (engine !== "grok") expect(first.sessionId).toMatch(/-4000-8000-000000000001$/);
       expect(chats.thread(id)!.externalRef).toEqual({ engine, sessionId: first.sessionId, runId: first.id });
       expect(readFileSync(path.join(home, "AGENTS.md"), "utf8")).toContain("성격과 규칙 (SOUL.md)");
-      expect(isBotHome(home)).toBe(true);
-      // 도는 중에 말을 더할 수 없는 봇이라 표준 입력을 열어 두지 않는다.
-      expect(specOf(id).control).toBeUndefined();
+      expect(Boolean(specOf(id).control)).toBe(engine !== "grok");
 
       await chat.send(id, { text: "둘째 말", attachments: [] });
       await chat.settled();
       expect((await rested(id)).state).toBe("idle");
       expect(runOf(id)).toMatchObject({ sessionId: first.sessionId, resume: true, state: "done" });
-      expect(specOf(id).attempts[0]!.args).toEqual(expect.arrayContaining([mark, first.sessionId]));
+      if (engine !== "codex") expect(specOf(id).attempts[0]!.args).toEqual(expect.arrayContaining([mark, first.sessionId]));
 
       env.FAKE_AGENT_SCENARIO = "missing";
       env.FAKE_AGENT_SESSION = "0c0de000-0000-4000-8000-000000000002";

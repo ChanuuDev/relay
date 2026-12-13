@@ -14,8 +14,6 @@ services:
       - ./certbot/conf:/etc/letsencrypt:ro
       # 브라우저 모드 화면(scripts/export-web.ts). current가 releases/<빌드>를 가리키고, 배포는 링크만 바꿔 한 번에 교체한다.
       - ./web:/srv/relay-web:ro
-    depends_on:
-      - relay-api
     restart: unless-stopped
 
   certbot:
@@ -47,7 +45,8 @@ services:
     restart: unless-stopped
     # ports를 열지 않는다: 호스트·외부에서 직접 접속할 수 없다.
 
-  relay-api:
+  relay-api: &api
+    profiles: [blue]
     image: ${RELAY_API_IMAGE:-relay-api:latest}
     env_file: .env
     volumes:
@@ -63,6 +62,10 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  relay-api-green:
+    <<: *api
+    profiles: [green]
 
 volumes:
   pgdata: {}

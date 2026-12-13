@@ -2,31 +2,21 @@ import type { BotEngine, EngineTurn } from "./engines";
 import { codexContext } from "./codex-session";
 import { clip, deny, endTool, isRecord, oneLine, pushNote, pushTool, restart, textOf, type EngineState } from "./progress";
 
-/**
- * Codex 엔진: 봇의 한 차례를 `codex exec --json`으로 돌린다. 이어 가는 차례는 `codex exec … resume <세션 ID>`다.
- * 권한은 Codex의 샌드박스가 정한다: 읽기는 `read-only`, 작업은 `workspace-write`(집 폴더와 허락한 폴더만 고친다). 샌드박스 안에서는
- * 인터넷이 막힌다. 묻지 않으므로(`approval_policy="never"`) 막힌 일은 봇에게 실패로 돌아가고 차례는 이어진다.
- * 사용자의 `~/.codex/config.toml`(MCP 서버·프로필)은 싣지 않는다. 줄 모양은 Codex CLI 0.175.0에서 확인했다.
- */
+/** app-server 한 프로세스에서 세션을 열고, 같은 차례에 추가 입력을 전달한다. */
+const CODEX_TESTED_VERSION = "0.177.3";
 
-const CODEX_TESTED_VERSION = "0.175.0";
-
-export function codexArguments(turn: Pick<EngineTurn, "bot" | "sessionId" | "resume" | "attachments">): string[] {
+export function codexCommand(turn: EngineTurn) {
   const { bot } = turn;
-  // 성격(SOUL.md)과 기억까지 싣는 지침이라 기본 한도(32KB)를 넘을 수 있다.
-  const args = ["exec", "--json", "--skip-git-repo-check", "--ignore-user-config", "-c", "project_doc_max_bytes=400000"];
-  if (bot.level === "full") args.push("--dangerously-bypass-approvals-and-sandbox");
-  else {
-    args.push("-s", bot.level === "read" ? "read-only" : "workspace-write", "-c", 'approval_policy="never"');
-    if (process.platform === "win32") args.push("-c", 'windows.sandbox="unelevated"');
-    if (bot.level === "work") for (const folder of new Set(bot.projectPaths)) args.push("--add-dir", folder);
-  }
-  if (bot.model) args.push("-m", bot.model);
-  if (bot.effort) args.push("-c", `model_reasoning_effort="${bot.effort}"`);
-  for (const item of turn.attachments) if (item.kind === "image" && item.path) args.push(`--image=${item.path}`);
-  if (turn.resume) args.push("resume", turn.sessionId);
-  args.push("-");
-  return args;
+  const args = ["app-server", "-c", "project_doc_max_bytes=400000", "-c", 'approval_policy="never"'];
+  if (process.platform === "win32" && bot.level !== "full") args.push("-c", 'windows.sandbox="unelevated"');
+  if (bot.level === "work") args.push("-c", "sandbox_workspace_write.writable_roots=" + JSON.stringify([...new Set(bot.projectPaths)]));
+  args.push("-c", "sandbox_workspace_write.network_access=false");
+  const thread = {
+    cwd: turn.home, approvalPolicy: "never", sandbox: bot.level === "full" ? "danger-full-access" : bot.level === "read" ? "read-only" : "workspace-write",
+    ...(bot.model ? { model: bot.model } : {}), ...(turn.resume ? { threadId: turn.sessionId } : {}),
+  };
+  const input = [{ type: "text", text: turn.text, text_elements: [] }, ...turn.attachments.flatMap(item => item.kind === "image" && item.path ? [{ type: "localImage", path: item.path }] : [])];
+  return { args, stdin: JSON.stringify({ thread, input, effort: bot.effort ?? undefined }) };
 }
 
 const SHELL = /^(?:"[^"]*[\\/](?:pwsh|powershell|bash|sh|zsh)(?:\.exe)?"|\S*(?:pwsh|powershell|bash|sh|zsh)(?:\.exe)?)\s+(?:-NoProfile\s+)?(?:-Command|-lc|-c)\s+([\s\S]+)$/i;
@@ -79,6 +69,12 @@ export function reduceCodex(state: EngineState, line: string): void {
   };
 
   switch (event.type) {
+    case "steer.failed":
+      pushNote(state, "작업이 끝났거나 입력이 거절되어 추가 메시지를 전달하지 못했습니다. 다시 보내 주세요.", false);
+      return;
+    case "turn.started":
+      progress.accepted = true;
+      return;
     case "thread.started":
       progress.sessionId = textOf(event.thread_id) ?? progress.sessionId;
       return;
@@ -125,9 +121,9 @@ export function reduceCodex(state: EngineState, line: string): void {
 export const codexEngine: BotEngine = {
   id: "codex",
   testedVersion: CODEX_TESTED_VERSION,
-  live: false,
+  live: true,
   ownsSession: true,
-  command: (turn) => ({ args: codexArguments(turn), stdin: turn.text }),
+  command: codexCommand,
   reduce: reduceCodex,
   readContext: codexContext,
 };

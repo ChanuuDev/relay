@@ -346,7 +346,7 @@ export class NativeBotAdapter implements BotAdapter {
       return { state: "failed", error: `봇의 집 폴더를 만들지 못했습니다: ${(error as Error).message}` };
     }
     // 예약은 사람이 화면 앞에 없을 수 있다. 묻지 않고 거부한다.
-    const ask = bot.ask && engine.live && turn.kind !== "schedule";
+    const ask = bot.ask && engine.id === "claude" && turn.kind !== "schedule";
     const prepare = (files: RunFiles) => {
       const attempt = (index: number, id: string, resumed: boolean, text: string): EngineCommand & { text: string; sessionId: string } => {
         const built = engine.command({
@@ -384,7 +384,7 @@ export class NativeBotAdapter implements BotAdapter {
       plan: (files) => {
         const attempts = tries.map((item, index) => {
           const built = engine.command({
-            bot, home, title: turn.title, text: item.text, sessionId: item.sessionId, resume: item.resume, attachments: turn.attachments, ask: turn.ask && bot.ask && engine.live,
+            bot, home, title: turn.title, text: item.text, sessionId: item.sessionId, resume: item.resume, attachments: turn.attachments, ask: turn.ask && bot.ask && engine.id === "claude",
             files: { text: files.textPath(index), settings: files.settingsPath(index), mcp: files.mcpPath },
           });
           return { ...built, args: [...(cli.prefix ?? []), ...built.args], text: built.stdin, sessionId: item.sessionId };

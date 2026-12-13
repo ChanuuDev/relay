@@ -178,11 +178,6 @@ function findBot(bots: BotTarget[], query: string, adapter?: string): BotTarget 
   throw new RelayError("NOT_FOUND", `봇을 찾을 수 없습니다: ${q}. relay blueprint bots로 확인하세요.`, 3, 404);
 }
 
-/** 봇이 다른 Relay 봇에게 일을 넘기면 자기보다 권한이 높은 봇을 부리거나 서로 끝없이 부를 수 있다. 사람만 넘긴다. */
-function refuseFromBot(target: BotTarget) {
-  if (process.env.RELAY_BOT_ID && target.adapterId === NATIVE_ADAPTER_ID) throw new RelayError("FORBIDDEN", "봇은 다른 Relay 봇에게 일을 넘길 수 없습니다. 사용자가 직접 전달해야 합니다.", 2, 403);
-}
-
 /** Relay 봇은 Relay 서버가 띄운다. 서버가 꺼져 있으면 줄에 서서 기다린다고 알린다. */
 async function serverNote(config: ReturnType<typeof loadConfig>, target: BotTarget): Promise<string> {
   if (target.adapterId !== NATIVE_ADAPTER_ID) return "";
@@ -429,7 +424,6 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
           ...(workflow ? { workflow } : {}),
           options,
         };
-        refuseFromBot(target);
         const sent = await client.json<{ delivery: BotDelivery; compiled: CompiledBlueprint }>(`/api/v1/blueprints/${encodeURIComponent(id)}/deliver`, payload);
         const res = { ...sent };
         // 이 PC의 Relay 봇이면 다른 기기의 요청이 아니므로 여기서 바로 넘긴다.
@@ -450,7 +444,6 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
         const registry = makeRegistry(config, store, createNativeBots(config, db, { launch: false }));
         const bots = await registry.list(true);
         const target = findBot(bots.items, o.bot, o.adapter);
-        refuseFromBot(target);
         const list = store.list().items;
         const found = resolveBlueprint(list, id);
         const shortId = shortBlueprintRefs(list.map((item) => item.id)).get(found.id) ?? found.id.slice(0, 8);

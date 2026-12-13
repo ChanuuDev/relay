@@ -9,10 +9,10 @@ ACTOR="${2:?actor}"
 IFS= read -r TOKEN
 IFS= read -r WEB_DOMAIN || WEB_DOMAIN=""
 IFS= read -r HOLIDAY_KEY || HOLIDAY_KEY=""
-cd /srv/relay
+cd "${RELAY_SERVER_DIR:-/srv/relay}"
 chmod +x backup.sh 2>/dev/null || true
 sudo sh /srv/relay/install-cli.sh
-/usr/local/bin/relay --help </dev/null
+relay --help </dev/null
 
 reload_nginx() {
   if ! docker compose exec -T nginx nginx -t </dev/null >/dev/null 2>&1; then
@@ -21,37 +21,75 @@ reload_nginx() {
   docker compose exec -T nginx nginx -s reload </dev/null >/dev/null 2>&1
 }
 
+# 기존 단일 서비스 이름을 blue로 유지해 첫 전환 중에도 요청을 받는다.
+umask 077
+exec 9>.deploy.lock
+flock -n 9 || exit 1
+TAG="${IMAGE##*:}"
+[[ "$TAG" =~ ^[a-f0-9]{12}$ ]] || exit 1
+active=relay-api
+next=relay-api-green
+profile=green
+if grep -qs 'http://relay-api-green:3000' nginx/conf.d/relay.conf nginx/conf.d/relay-web.conf; then
+  active=relay-api-green
+  next=relay-api
+  profile=blue
+fi
+backup=$(mktemp -d .deploy.XXXXXX)
+cp .env "$backup/env"
+for conf in relay.conf relay-web.conf; do
+  if [ -f "nginx/conf.d/$conf" ]; then cp "nginx/conf.d/$conf" "$backup/$conf"; fi
+done
+previous=$(readlink web/current || true)
+candidate=0
+switched=0
+rollback() {
+  local status=$?
+  trap - EXIT
+  if [ "$status" -ne 0 ]; then
+    cp "$backup/env" .env
+    for conf in relay.conf relay-web.conf; do
+      if [ -f "$backup/$conf" ]; then cp "$backup/$conf" "nginx/conf.d/$conf"; else rm -f "nginx/conf.d/$conf"; fi
+    done
+    if [ "$switched" = 1 ]; then
+      if [ -n "$previous" ]; then ln -sfn "$previous" web/current.next; mv -Tf web/current.next web/current; else rm -f web/current; fi
+    fi
+    reload_nginx || { echo "nginx rollback failed" >&2; exit 1; }
+    if [ "$candidate" = 1 ]; then docker compose --profile blue --profile green stop -t 30 "$next" </dev/null >/dev/null 2>&1 || true; fi
+    echo "deployment rolled back" >&2
+  fi
+  rm -rf "$backup"
+  exit "$status"
+}
+trap rollback EXIT
+trap 'exit 1' HUP INT TERM
+
 # 도메인은 비공개 환경 파일 또는 기존 nginx 설정에서 읽는다.
-sh /srv/relay/render-nginx.sh nginx/relay.conf.new nginx/relay.conf.new
+sh ./render-nginx.sh nginx/relay.conf.new nginx/relay.conf.new
 RELAY_DOMAIN=$(sed -n 's/^RELAY_DOMAIN=//p' .env | tail -n 1)
 if sudo test -f "certbot/conf/live/$RELAY_DOMAIN/fullchain.pem"; then
-  mv -f nginx/relay.conf.new nginx/conf.d/relay.conf
-  reload_nginx
+  mv -f nginx/relay.conf.new nginx/relay.conf.rendered
 else
-  rm -f nginx/relay.conf.new
+  rm -f nginx/relay.conf.new nginx/relay.conf.rendered
 fi
 
-# 브라우저 모드 화면: 새 빌드를 releases/<태그>에 풀고 current 링크만 바꾼다(nginx가 ./web을 마운트해 current를 내려준다). 최근 3개만 남긴다.
-TAG="${IMAGE##*:}"
+# 같은 커밋 재배포도 서비스 중인 화면 폴더와 분리한다.
 mkdir -p web/releases
-if [ -f web.tgz ]; then
-  rm -rf "web/releases/$TAG"
-  mkdir -p "web/releases/$TAG"
-  tar -xzf web.tgz -C "web/releases/$TAG"
-  ln -sfn "releases/$TAG" web/current.next
-  mv -Tf web/current.next web/current
-  rm -f web.tgz
-  find web/releases -mindepth 1 -maxdepth 1 -type d ! -name "$TAG" -printf '%T@ %p\n' | sort -rn | tail -n +3 | cut -d' ' -f2- | xargs -r rm -rf
-fi
+release=$(mktemp -d "web/releases/$TAG.XXXXXX")
+tar -xzf web.tgz -C "$release"
+chmod 755 web web/releases "$release"
+chmod -R a+rX "$release"
+rm -f web.tgz
 # 화면 도메인은 Actions 비밀(둘째 줄)이나 비공개 환경 파일에서 읽는다. 없으면(3) 브라우저 모드를 쓰지 않는 서버다.
 # 인증서가 없으면 ACME만 받는 1단계 설정으로 먼저 발급받고 2단계 설정으로 바꾼다. relay-api의 CORS 허용 목록도 같은 출처로 맞춘다.
+rm -f nginx/relay-web.conf.rendered
 WEB_READY=0
 web_code=0
-RELAY_WEB_DOMAIN="$WEB_DOMAIN" sh /srv/relay/render-web-nginx.sh nginx/relay-web.conf.new nginx/relay-web.conf.rendered || web_code=$?
+RELAY_WEB_DOMAIN="$WEB_DOMAIN" sh ./render-web-nginx.sh nginx/relay-web.conf.new nginx/relay-web.conf.rendered || web_code=$?
 if [ "$web_code" -eq 0 ]; then
   RELAY_WEB_DOMAIN=$(sed -n 's/^RELAY_WEB_DOMAIN=//p' .env | tail -n 1)
   if ! sudo test -f "certbot/conf/live/$RELAY_WEB_DOMAIN/fullchain.pem"; then
-    sh /srv/relay/render-web-nginx.sh nginx/relay-web.http.conf.new nginx/conf.d/relay-web.conf
+    sh ./render-web-nginx.sh nginx/relay-web.http.conf.new nginx/conf.d/relay-web.conf
     reload_nginx || { rm -f nginx/conf.d/relay-web.conf; exit 1; }
     if ! docker compose run --rm --no-deps --entrypoint certbot certbot certonly --webroot -w /var/www/certbot -d "$RELAY_WEB_DOMAIN" \
       --register-unsafely-without-email --agree-tos --no-eff-email --non-interactive </dev/null >/dev/null 2>&1; then
@@ -59,8 +97,6 @@ if [ "$web_code" -eq 0 ]; then
     fi
   fi
   if sudo test -f "certbot/conf/live/$RELAY_WEB_DOMAIN/fullchain.pem"; then
-    mv -f nginx/relay-web.conf.rendered nginx/conf.d/relay-web.conf
-    reload_nginx
     WEB_READY=1
   else
     rm -f nginx/relay-web.conf.rendered
@@ -73,7 +109,8 @@ rm -f nginx/relay-web.conf.new nginx/relay-web.http.conf.new
 printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
 unset TOKEN
 # 고른 이미지 태그를 .env에 남겨 두어 나중에 compose up을 다시 해도 같은 이미지를 쓴다.
-grep -v '^RELAY_API_IMAGE=' .env > .env.next || true
+awk '!/^(RELAY_API_IMAGE|COMPOSE_PROFILES)=/' .env > .env.next
+echo "COMPOSE_PROFILES=$profile" >> .env.next
 echo "RELAY_API_IMAGE=${IMAGE}" >> .env.next
 # 공휴일 API 인증키: Actions 비밀로 받았으면 .env의 값을 바꾸고, 비어 있으면 서버에 직접 둔 값을 그대로 둔다. 값은 출력하지 않는다.
 if [ -n "$HOLIDAY_KEY" ]; then
@@ -83,30 +120,56 @@ if [ -n "$HOLIDAY_KEY" ]; then
 fi
 unset HOLIDAY_KEY
 mv .env.next .env && chmod 600 .env
-docker compose pull relay-api </dev/null >/dev/null 2>&1
-docker compose up -d --remove-orphans </dev/null
+docker compose pull "$next" </dev/null >/dev/null 2>&1
 docker logout ghcr.io </dev/null >/dev/null
-docker image prune -f </dev/null >/dev/null
+docker compose up -d --no-recreate postgres nginx certbot </dev/null >/dev/null 2>&1
+candidate=1
+docker compose up -d --no-deps --force-recreate "$next" </dev/null >/dev/null 2>&1
 
-for i in $(seq 1 40); do
-  if docker compose exec -T relay-api wget -qO- http://127.0.0.1:3000/api/v1/health </dev/null >/dev/null 2>&1; then
-    if sudo test -f "certbot/conf/live/$RELAY_DOMAIN/fullchain.pem"; then
-      if ! curl -fsS --max-time 10 "https://$RELAY_DOMAIN/api/v1/health" >/dev/null 2>&1; then
-        echo "HTTPS health 확인 실패" >&2; exit 1
-      fi
-    fi
-    if [ "$WEB_READY" -eq 1 ]; then
-      if ! curl -fsS --max-time 10 "https://$RELAY_WEB_DOMAIN/build.json" >/dev/null 2>&1 || ! curl -fsS --max-time 10 "https://$RELAY_WEB_DOMAIN/api/v1/health" >/dev/null 2>&1; then
-        echo "브라우저 모드 화면 확인 실패" >&2; exit 1
-      fi
-      echo "browser web ready"
-    fi
-    echo "relay-api healthy"
-    docker compose ps --format "table {{.Service}}\t{{.Status}}" </dev/null
-    exit 0
+matches_build() { grep -Eq '"build"[[:space:]]*:[[:space:]]*"'"$TAG"'"'; }
+ready=0
+for i in $(seq 1 45); do
+  if docker compose exec -T "$next" wget -T 3 -qO- http://127.0.0.1:3000/api/v1/health </dev/null 2>/dev/null | matches_build; then
+    ready=1; break
   fi
   sleep 2
 done
-echo "relay-api did not become healthy"
-docker compose logs --tail 50 relay-api </dev/null
-exit 1
+[ "$ready" = 1 ] || { echo "candidate health failed" >&2; exit 1; }
+
+# 두 출처를 한 번의 reload로 바꾼다. 기존 worker는 진행 중인 요청을 마친다.
+for conf in relay.conf relay-web.conf; do
+  src="nginx/$conf.rendered"
+  if [ ! -f "$src" ]; then src="nginx/conf.d/$conf"; fi
+  [ -f "$src" ] || continue
+  sed -E "s@http://relay-api(-green)?:3000@http://$next:3000@g" "$src" > "nginx/conf.d/$conf.next"
+  mv -f "nginx/conf.d/$conf.next" "nginx/conf.d/$conf"
+  rm -f "nginx/$conf.rendered"
+done
+reload_nginx
+verify_route() {
+  for i in $(seq 1 10); do
+    if curl -fsS --max-time 5 "$1/api/v1/health" 2>/dev/null | matches_build; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+if sudo test -f "certbot/conf/live/$RELAY_DOMAIN/fullchain.pem"; then verify_route "https://$RELAY_DOMAIN"; fi
+if [ "$WEB_READY" = 1 ]; then verify_route "https://$RELAY_WEB_DOMAIN"; fi
+switched=1
+ln -sfn "${release#web/}" web/current.next
+mv -Tf web/current.next web/current
+if [ "$WEB_READY" = 1 ]; then
+  curl -fsS --max-time 10 "https://$RELAY_WEB_DOMAIN/build.json" 2>/dev/null | cmp -s - "$release/build.json"
+fi
+trap - EXIT HUP INT TERM
+rm -rf "$backup"
+echo "relay-api healthy"
+# nginx가 구 worker를 정리한 뒤에만 이전 컨테이너를 내린다.
+for i in $(seq 1 160); do
+  sleep 2
+  if docker compose exec -T nginx sh -c 'ps | grep -q "[w]orker process is shutting down"' </dev/null; then continue; fi
+  docker compose --profile blue --profile green stop -t 30 "$active" </dev/null >/dev/null 2>&1
+  break
+done
+find web/releases -mindepth 1 -maxdepth 1 -type d ! -path "$release" -printf '%T@ %p\n' | sort -rn | tail -n +3 | cut -d' ' -f2- | xargs -r rm -rf
+docker image prune -f </dev/null >/dev/null

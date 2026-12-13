@@ -3,7 +3,7 @@ import type { NativeBot } from "@relay/core";
 import { antigravityArguments, antigravityRule, antigravitySettings, reduceAntigravity } from "../src/bots/native/antigravity.engine";
 import { antigravityModels, claudeModels, codexModels, EngineCatalog, findCli, grokModels } from "../src/bots/native/catalog";
 import { contextOfRollout } from "../src/bots/native/codex-session";
-import { codexArguments, plainCommand, reduceCodex } from "../src/bots/native/codex.engine";
+import { codexCommand, plainCommand, reduceCodex } from "../src/bots/native/codex.engine";
 import { grokArguments, grokPermissions, reduceGrok } from "../src/bots/native/grok.engine";
 import { botInstructions } from "../src/bots/native/home";
 import { activityOf, createEngineState, type EngineState } from "../src/bots/native/progress";
@@ -21,26 +21,20 @@ const feed = (reduce: (state: EngineState, line: string) => void, state: EngineS
 };
 
 describe("Codex 엔진", () => {
-  const args = (extra: Partial<NativeBot> = {}, more: Partial<Parameters<typeof codexArguments>[0]> = {}) => codexArguments({ bot: bot(extra), sessionId: SESSION, resume: false, attachments: [], ...more });
-
-  test("수준은 샌드박스로 옮기고, 묻지 않으며, 사용자의 Codex 설정을 싣지 않는다", () => {
-    const work = args({ projectPaths: ["C:/work/relay", "C:/work/relay"], model: "gpt-fake", effort: "xhigh" });
-    expect(work.slice(0, 4)).toEqual(["exec", "--json", "--skip-git-repo-check", "--ignore-user-config"]);
-    expect(work.slice(work.indexOf("-s"), work.indexOf("-s") + 4)).toEqual(["-s", "workspace-write", "-c", 'approval_policy="never"']);
-    expect(work.filter((item) => item === "--add-dir")).toHaveLength(1);
-    expect(work.slice(work.indexOf("-m"))).toEqual(["-m", "gpt-fake", "-c", 'model_reasoning_effort="xhigh"', "-"]);
-    const read = args({ level: "read", projectPaths: ["C:/work/relay"] });
-    expect(read[read.indexOf("-s") + 1]).toBe("read-only");
-    expect(read).not.toContain("--add-dir");
-    const full = args({ level: "full" });
-    expect(full).toContain("--dangerously-bypass-approvals-and-sandbox");
-    expect(full).not.toContain("-s");
-  });
-
-  test("이어 가는 차례는 resume이고, 그림 첨부는 함께 넘긴다", () => {
-    expect(args({}, { resume: true }).slice(-3)).toEqual(["resume", SESSION, "-"]);
-    const image = args({}, { attachments: [{ kind: "image", name: "a.png", path: "C:/자료/a b.png" }, { kind: "file", name: "a.txt", path: "C:/a.txt" }] });
-    expect(image.filter((item) => item.startsWith("--image="))).toEqual(["--image=C:/자료/a b.png"]);
+  test("app-server에서 같은 세션과 첨부를 넘기고 권한을 고정한다", () => {
+    const command = (level: NativeBot["level"]) => codexCommand({
+      bot: bot({ level, projectPaths: ["C:/work", "C:/work"], model: "gpt-fake", effort: "xhigh" }),
+      home: "C:/bot", title: "", text: "질문", ask: false, files, sessionId: SESSION, resume: true,
+      attachments: [{ kind: "image", name: "a.png", path: "C:/자료/a b.png" }],
+    });
+    const work = command("work");
+    expect(work.args[0]).toBe("app-server");
+    expect(work.args).toContain('sandbox_workspace_write.writable_roots=["C:/work"]');
+    expect(JSON.parse(work.stdin)).toMatchObject({ thread: { threadId: SESSION, sandbox: "workspace-write", approvalPolicy: "never", model: "gpt-fake" }, effort: "xhigh" });
+    expect(JSON.parse(work.stdin).input[1]).toEqual({ type: "localImage", path: "C:/자료/a b.png" });
+    expect(JSON.parse(command("read").stdin).thread.sandbox).toBe("read-only");
+    expect(command("read").args.join(" ")).not.toContain("C:/work");
+    expect(JSON.parse(command("full").stdin).thread.sandbox).toBe("danger-full-access");
   });
 
   test("셸로 감싼 명령에서 속의 명령만 보인다", () => {
@@ -99,13 +93,14 @@ describe("Grok 엔진", () => {
   test("수준은 dontAsk와 허락·금지 규칙으로 옮긴다", () => {
     const work = grokPermissions(bot({ level: "work", projectPaths: ["C:\\work\\relay"], allowedTools: ["Bash(git status *)"] }), home);
     expect(work.mode).toBe("dontAsk");
-    for (const rule of ["Edit(C:/relay/bots/bot_0123456789ab/**)", "Write(C:/work/relay/**)", "Bash(relay memo *)", "Bash(git status *)"]) expect(work.allow).toContain(rule);
-    for (const rule of ["Bash(relay bot *)", "Bash(relay update *)", "Write(C:/relay/bots/bot_0123456789ab/runs/**)", "Edit(C:/relay/bots/bot_0123456789ab/.grok/**)"]) expect(work.deny).toContain(rule);
+    for (const rule of ["Edit(C:/relay/bots/bot_0123456789ab/**)", "Write(C:/work/relay/**)", "Bash(relay *)", "Bash(git status *)"]) expect(work.allow).toContain(rule);
+    for (const rule of ["Write(C:/relay/bots/bot_0123456789ab/runs/**)", "Edit(C:/relay/bots/bot_0123456789ab/.grok/**)"]) expect(work.deny).toContain(rule);
     const read = grokPermissions(bot({ level: "read", projectPaths: ["C:/work/relay"], allowedTools: ["Bash(git status *)"] }), home);
     expect(read.allow).toContain("Write(C:/relay/bots/bot_0123456789ab/memory/**)");
     expect(read.allow).not.toContain("Write(C:/work/relay/**)");
     expect(read.allow).not.toContain("Bash(git status *)");
-    expect(read.deny).toContain("Bash(relay blueprint send *)");
+    expect(read.allow).toContain("Bash(relay *)");
+    for (const rules of [read, work, grokPermissions(bot({ level: "full" }), home)]) expect(rules.deny.join()).not.toContain("Bash(relay");
     expect(grokPermissions(bot({ level: "full" }), home)).toMatchObject({ mode: "bypassPermissions", allow: [] });
   });
 
@@ -157,7 +152,7 @@ describe("Antigravity 엔진", () => {
 
   test("수준마다 허락·금지 규칙을 설정 파일에 적는다. 사용자의 자동 실행 설정은 덮어쓴다", () => {
     type Settings = { agentMode: string; toolPermission: string; permissions: { allow: string[]; deny: string[] } };
-    const denies = (settings: Settings, command: string) => settings.permissions.deny.some((rule) => { const found = /^command\(regex:([\s\S]*)\)$/.exec(rule); return found && new RegExp(found[1]!).test(command); });
+    const permits = (settings: Settings, command: string) => settings.permissions.allow.some((rule) => { const found = /^command\(regex:([\s\S]*)\)$/.exec(rule); return found && new RegExp(found[1]!).test(command); });
     const read = antigravitySettings(bot({ level: "read", allowedTools: ["Bash(git status *)"] }), [{ kind: "file", name: "a", path: "C:/자료/a.txt" }]) as Settings;
     expect(read).toMatchObject({ agentMode: "", toolPermission: "request-review" });
     expect(read.permissions.allow).toContain("read_file(C:/자료/a.txt)");
@@ -169,9 +164,10 @@ describe("Antigravity 엔진", () => {
     expect(work.permissions.deny).not.toContain("write_file(*)");
     const full = antigravitySettings(bot({ level: "full" })) as Settings;
     expect(full.permissions.allow).toEqual([]);
-    for (const settings of [read, work, full]) {
-      for (const command of ["relay bot edit x --level full", "relay.exe  bot list", "cd x; relay web --stop", "relay update --session-id x"]) expect(denies(settings, command)).toBe(true);
-      expect(denies(settings, "relay memo --find abc")).toBe(false);
+    for (const settings of [read, work, full]) expect(settings.permissions.deny.join()).not.toContain("command(");
+    for (const settings of [read, work]) {
+      for (const command of ["relay", "relay bot edit x --level full", "relay.exe  bot list", "relay blueprint send x --bot y", "relay update --session-id x"]) expect(permits(settings, command)).toBe(true);
+      for (const command of ["cd x; relay web --stop", "relay list && whoami", "relay list | cat", "relay memo $(pwd)", "relay.exe; whoami"]) expect(permits(settings, command)).toBe(false);
     }
   });
 
@@ -236,10 +232,12 @@ describe("봇의 지침", () => {
     expect(codex).toContain("[취향](취향.md)");
     expect(codex).toContain("샌드박스");
     expect(codex).not.toContain("@SOUL.md");
-    expect(codex).toContain("세션 기록(`relay record`");
+    expect(codex).toContain("relay-session");
     for (const engine of ["claude", "codex", "antigravity", "grok"] as const) {
       const plan = botInstructions(bot({ engine, level: "read" }), carry);
       expect(plan).toContain("플랜");
+      expect(plan).toContain("모든 `relay` 명령");
+      expect(plan).toContain("`relay continue`로 기록합니다");
       expect(plan).toContain("구현하지 않고");
     }
     const grok = botInstructions(bot({ engine: "grok", allowedTools: ["Bash(git status *)"] }), carry);

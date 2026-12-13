@@ -133,8 +133,10 @@ export function ChatComposer({ draftKey, botName, working, open, thread, relayBo
   const offline = useChat((state) => state.offline);
   // 답하는 중에는 그 에이전트에게만 말을 더할 수 있다. 다른 에이전트를 골라 두었으면 끝날 때까지 기다린다.
   const elsewhere = Boolean(route && working && (thread?.pendingTurn?.engine ?? route.active) !== route.target.engine);
-  const steering = open && !elsewhere;
-  const queue = working && !open && !elsewhere && Boolean(thread?.pendingTurn && thread.routeVersion !== undefined);
+  const pending = thread?.pendingTurn;
+  const liveEngine = pending?.engine && pending.engine !== "grok";
+  const steering = open && !elsewhere && (!pending || pending.state === "accepted");
+  const queue = working && !open && !liveEngine && !elsewhere && Boolean(thread?.pendingTurn && thread.routeVersion !== undefined);
   const [savingMode, setSavingMode] = useState(false);
   async function changeMode(level: NativeBotLevel, ask: boolean) {
     if (!ownBot || savingMode) return;
@@ -279,7 +281,7 @@ export function ChatComposer({ draftKey, botName, working, open, thread, relayBo
   }
 
   const switched = Boolean((route?.switching && target) || (draftEngine && ownBot && draftEngine !== ownBot.engine));
-  const placeholder = unsure ? "먼저 위의 결과를 확인해 주세요" : steering ? "하는 일에 말을 더할 수 있습니다" : queue ? "지금 보내면 현재 작업이 끝난 뒤 전달됩니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${switched && chosenEngine ? NATIVE_BOT_ENGINE_LABELS[chosenEngine] : botName}에게 보낼 말`;
+  const placeholder = unsure ? "먼저 위의 결과를 확인해 주세요" : steering ? "하는 일에 말을 더할 수 있습니다" : queue ? "지금 보내면 현재 작업이 끝난 뒤 전달됩니다" : working && liveEngine && !elsewhere ? "작업이 시작되면 바로 질문할 수 있습니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${switched && chosenEngine ? NATIVE_BOT_ENGINE_LABELS[chosenEngine] : botName}에게 보낼 말`;
   const measured = route && (route.switching || route.scope.mode !== "auto") ? undefined : context;
   const hasRing = Boolean(relayBot && relayBot.engine !== "antigravity");
   return <form className="chat-composer" onSubmit={(event) => void submit(event)}>

@@ -41,6 +41,8 @@ if ! command -v docker >/dev/null 2>&1; then
   exit 1
 fi
 
-set -- docker compose --project-directory "$server_dir" -f "$server_dir/compose.yml" exec -T relay-api node dist/cli.js token create --name "$name"
+api=relay-api
+if grep -qs "^COMPOSE_PROFILES=green$" "$server_dir/.env"; then api=relay-api-green; fi
+set -- docker compose --project-directory "$server_dir" -f "$server_dir/compose.yml" exec -T "$api" node dist/cli.js token create --name "$name"
 if [ "$json" -eq 1 ]; then set -- "$@" --json; fi
 exec "$@"

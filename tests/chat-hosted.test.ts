@@ -77,6 +77,20 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
     expect(stopped.thread.pendingTurn).toBeNull();
   }, 60_000);
 
+  test.each(["codex", "antigravity"] as const)("%s는 작업을 마치기 전에 같은 실행으로 추가 질문을 받는다", async (engine) => {
+    const { thread: { id } } = await start("준비");
+    await idle(id);
+    await turn(id, "진행 중 #steer", engine);
+    const live = await until(() => read(id), detail => last(detail)?.activity?.open === true && detail.thread.pendingTurn?.state === "accepted", "입력 준비");
+    const { turnId, runId } = live.thread.pendingTurn!;
+    const body = { text: "지금 어디까지 했나요?", intent: "steer", turnId, runId, requestId: requestId() };
+    await pc.call("/api/v1/chats/" + id + "/messages", body);
+    const result = await idle(id);
+    expect(last(result)).toMatchObject({ turnId, engine, state: "done" });
+    expect(last(result).text).toContain(body.text);
+    expect(result.messages.filter(m => m.text === body.text)).toHaveLength(1);
+  }, 60_000);
+
   test("대기 메시지는 한 번씩 순서대로 전달하고 중단한 작업 뒤에는 보내지 않는다", async () => {
     const { thread: { id } } = await start("첫 말");
     await idle(id);

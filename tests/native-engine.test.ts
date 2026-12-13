@@ -30,33 +30,31 @@ describe("Claude 엔진: 인자와 권한", () => {
     const permissions = (settings.permissions as { allow: string[]; deny: string[] });
     expect(settings.autoMemoryDirectory).toBe(path.join("C:/relay/bots/bot_1", "memory"));
     expect(permissions.allow).toContain("Bash(git status *)");
-    expect(permissions.allow).toContain("Bash(relay memo *)");
-    expect(permissions.allow).toContain("Bash(relay board)");
-    expect(permissions.allow).not.toContain("Bash(relay *)");
+    expect(permissions.allow).toContain("Bash(relay)");
+    expect(permissions.allow).toContain("Bash(relay *)");
     expect(permissions.allow).not.toContain("Read");
-    for (const denied of ["Bash(relay bot *)", "Bash(relay delete *)", "Bash(relay web *)", "Bash(relay hook *)", "Bash(relay task delete *)", "Bash(relay bot-run *)"]) expect(permissions.deny).toContain(denied);
+    expect(permissions.deny.join()).not.toContain("Bash(relay");
   });
 
-  test("읽기 수준은 dontAsk로 돌고, 도구를 줄이며, Read를 이름만 허락하지 않고, 쓰는 relay 명령과 더 허락한 규칙을 열지 않는다", () => {
+  test("읽기 수준은 dontAsk로 돌고, 도구를 줄이며, Read를 이름만 허락하지 않고, Relay 외의 추가 명령은 열지 않는다", () => {
     const { args, settings } = command({ level: "read", allowedTools: ["Bash(git status *)"] });
     expect(args.slice(args.indexOf("--permission-mode"), args.indexOf("--strict-mcp-config"))).toEqual(["--permission-mode", "dontAsk", "--tools", "Read,Glob,Grep,Bash,Skill,Write,Edit"]);
     expect(args).not.toContain("--permission-prompts");
     const permissions = (settings.permissions as { allow: string[]; deny: string[] });
-    expect(permissions.allow).toContain("Bash(relay memo --find *)");
-    expect(permissions.allow).toContain("Bash(relay blueprint *)");
-    expect(permissions.deny).toContain("Bash(relay blueprint create *)");
-    expect(permissions.deny).toContain("Bash(relay blueprint send *)");
-    expect(permissions.allow).toContain("Bash(relay board)");
-    expect(permissions.allow).toContain("Bash(relay loop --design *)");
-    for (const closed of ["Read", "Bash(git status *)", "Bash(relay memo *)", "Bash(relay task *)", "Bash(relay loop *)", "Bash(relay board *)", "Bash(relay inbox *)", "Bash(relay graph *)"]) expect(permissions.allow).not.toContain(closed);
+    expect(permissions.allow).toContain("Bash(relay *)");
+    expect(permissions.allow).toContain("Bash(relay.exe *)");
+    expect(permissions.deny.join()).not.toContain("Bash(relay");
+    for (const closed of ["Read", "Bash(git status *)", "Bash(*)"]) expect(permissions.allow).not.toContain(closed);
   });
 
-  test("전부 수준은 bypassPermissions로 돌지만 금지 목록은 그대로 건다", () => {
+  test("전부 수준은 Relay 명령을 막지 않고 내부 파일 보호는 유지한다", () => {
     const { args, settings } = command({ level: "full" });
     expect(args).toContain("bypassPermissions");
     expect(args).not.toContain("--tools");
     expect(settings.permissions).toMatchObject({ allow: [] });
-    expect((settings.permissions as { deny: string[] }).deny).toContain("Bash(relay bot *)");
+    const denied = (settings.permissions as { deny: string[] }).deny.join();
+    expect(denied).not.toContain("Bash(relay");
+    expect(denied).toContain("/runs/**");
   });
 
   test("화면에서 허락받기: 작업 수준은 그대로, 읽기 수준은 기본 방식으로 돌며 표준 입력으로 묻는다. 전부 수준은 물을 것이 없다", () => {

@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import path from "node:path";
 import type { BotEngine, EngineTurn } from "./engines";
-import { RELAY_DENIED_COMMANDS, RELAY_READ_COMMANDS, RELAY_READ_DENIED, RELAY_READ_EXACT, RELAY_SESSION_COMMANDS, RELAY_WORK_COMMANDS, bashAll } from "./permissions";
+import { RELAY_RULES } from "./permissions";
 import { blockedText, clip, deny, endTool, isRecord, pushNote, pushTool, restart, textOf, type EngineState } from "./progress";
 
 /**
@@ -28,18 +28,14 @@ export function antigravityRule(rule: string): string | null {
 }
 
 const translated = (rules: readonly string[]) => rules.map(antigravityRule).filter((rule): rule is string => rule !== null);
-/** 막을 때는 앞뒤에 무엇이 붙어 있어도 걸리게 닻을 두지 않는다. */
-const refusing = (commands: readonly string[]) => commands.map((command) => `command(regex:${literal(command).replace(/^relay/, "relay[.ex]*").replaceAll(" ", " +")})`);
 
 export function antigravitySettings(bot: Pick<EngineTurn["bot"], "level" | "allowedTools">, attachments: EngineTurn["attachments"] = []): Record<string, unknown> {
-  const denied = refusing([...RELAY_DENIED_COMMANDS, ...RELAY_SESSION_COMMANDS]);
   const base = { agentMode: "", toolPermission: "request-review" };
-  if (bot.level === "full") return { ...base, permissions: { allow: [], deny: denied } };
-  const reading = [...bashAll(RELAY_READ_COMMANDS), ...RELAY_READ_EXACT.map((command) => `Bash(${command})`)];
+  if (bot.level === "full") return { ...base, permissions: { allow: [], deny: [] } };
   // 폴더를 적으면 그 아래를 모두 읽을 수 있다.
   const attached = [...SKILL_FOLDERS, ...attachments.flatMap((item) => (item.path ? [item.path] : []))].map((target) => `read_file(${target.replaceAll("\\", "/")})`);
-  if (bot.level === "read") return { ...base, permissions: { allow: [...translated(reading), ...attached], deny: [...denied, ...refusing(RELAY_READ_DENIED), "write_file(*)"] } };
-  return { ...base, permissions: { allow: [...new Set([...translated([...reading, ...bashAll(RELAY_WORK_COMMANDS), ...bot.allowedTools]), ...attached])], deny: denied } };
+  if (bot.level === "read") return { ...base, permissions: { allow: [...translated(RELAY_RULES), ...attached], deny: ["write_file(*)"] } };
+  return { ...base, permissions: { allow: [...new Set([...translated([...RELAY_RULES, ...bot.allowedTools]), ...attached])], deny: [] } };
 }
 
 export function antigravityArguments(turn: Pick<EngineTurn, "bot" | "sessionId" | "resume" | "files">): string[] {
@@ -107,6 +103,7 @@ export function reduceAntigravity(state: EngineState, line: string): void {
     const step = isRecord(event.step_update) ? event.step_update : {};
     const id = `step:${String(step.step_index)}`;
     const ended = step.state === "DONE" || step.state === "ERROR";
+    if (step.step_type === "user_input" && step.state === "DONE") progress.accepted = true;
     if (step.step_type === "agent_response") {
       // 글은 조각으로 온다. 다 모였을 때 한 번에 적는다.
       const said = (state.drafts.get(id) ?? "") + (typeof step.text_delta === "string" ? step.text_delta : "");
@@ -146,7 +143,7 @@ export function reduceAntigravity(state: EngineState, line: string): void {
 export const antigravityEngine: BotEngine = {
   id: "antigravity",
   testedVersion: ANTIGRAVITY_TESTED_VERSION,
-  live: false,
+  live: true,
   ownsSession: true,
   command: (turn) => ({ args: antigravityArguments(turn), settings: antigravitySettings(turn.bot, turn.attachments), stdin: antigravityLine(turn.text) }),
   reduce: reduceAntigravity,

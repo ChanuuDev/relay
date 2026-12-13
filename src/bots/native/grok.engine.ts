@@ -1,6 +1,6 @@
 import { reduceLine } from "./claude.engine";
 import type { BotEngine, EngineTurn } from "./engines";
-import { RELAY_DENIED_COMMANDS, RELAY_READ_COMMANDS, RELAY_READ_DENIED, RELAY_READ_EXACT, RELAY_SESSION_COMMANDS, RELAY_WORK_COMMANDS, bashAll } from "./permissions";
+import { RELAY_RULES } from "./permissions";
 import { blockedText, deny, isRecord, textOf, type EngineState } from "./progress";
 
 /**
@@ -22,12 +22,12 @@ const writes = (pattern: string) => [`Edit(${pattern})`, `Write(${pattern})`];
 
 export function grokPermissions(bot: EngineTurn["bot"], home: string): { mode: "dontAsk" | "bypassPermissions"; allow: string[]; deny: string[] } {
   const root = slashed(home);
-  const denied = [...bashAll(RELAY_DENIED_COMMANDS), ...bashAll(RELAY_SESSION_COMMANDS), ...GUARDED.flatMap((name) => writes(`${root}/${name}`))];
+  const denied = GUARDED.flatMap((name) => writes(`${root}/${name}`));
   if (bot.level === "full") return { mode: "bypassPermissions", allow: [], deny: denied };
-  const reading = [...bashAll(RELAY_READ_COMMANDS), ...RELAY_READ_EXACT.map((command) => `Bash(${command})`), ...writes(`${root}/memory/**`)];
-  if (bot.level === "read") return { mode: "dontAsk", allow: reading, deny: [...denied, ...bashAll(RELAY_READ_DENIED)] };
+  const reading = [...RELAY_RULES, ...writes(`${root}/memory/**`)];
+  if (bot.level === "read") return { mode: "dontAsk", allow: reading, deny: denied };
   const folders = [root, ...bot.projectPaths.map(slashed)].flatMap((folder) => writes(`${folder}/**`));
-  return { mode: "dontAsk", allow: [...new Set([...reading, ...folders, ...bashAll(RELAY_WORK_COMMANDS), ...bot.allowedTools])], deny: denied };
+  return { mode: "dontAsk", allow: [...new Set([...reading, ...folders, ...bot.allowedTools])], deny: denied };
 }
 
 export function grokArguments(turn: Pick<EngineTurn, "bot" | "home" | "sessionId" | "resume" | "files">): string[] {

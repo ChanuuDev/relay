@@ -11,8 +11,8 @@ export type NativeBotLevel = (typeof NATIVE_BOT_LEVELS)[number];
 export const DEFAULT_NATIVE_BOT_LEVEL: NativeBotLevel = "full";
 export const NATIVE_BOT_LEVEL_LABELS: Record<NativeBotLevel, string> = { read: "플랜", work: "작업", full: "전체 액세스" };
 export const NATIVE_BOT_LEVEL_HINTS: Record<NativeBotLevel, string> = {
-  read: "읽기 전용으로 조사합니다. 변경 요청에는 구현하지 않고 작업 순서와 검증 계획을 제시합니다.",
-  work: "허락한 폴더 안에서 파일을 고치고(지우기·옮기기 포함), 허락한 명령을 실행합니다.",
+  read: "프로젝트 파일은 읽기만 합니다. 코드 변경 요청에는 구현하지 않고 계획을 제시합니다. 모든 Relay 명령은 허용합니다.",
+  work: "허락한 폴더 안에서 파일을 고치고(지우기·옮기기 포함), 모든 Relay 명령과 허락한 일반 명령을 실행합니다.",
   full: "묻지 않고 모든 도구를 씁니다. 이 PC에서 내가 할 수 있는 일을 모두 할 수 있습니다.",
 };
 
