@@ -10,7 +10,7 @@ export function codexCommand(turn: EngineTurn) {
   const args = ["app-server", "-c", "project_doc_max_bytes=400000", "-c", 'approval_policy="never"'];
   if (process.platform === "win32" && bot.level !== "full") args.push("-c", 'windows.sandbox="unelevated"');
   if (bot.level === "work") args.push("-c", "sandbox_workspace_write.writable_roots=" + JSON.stringify([...new Set(bot.projectPaths)]));
-  args.push("-c", "sandbox_workspace_write.network_access=false");
+  if (bot.level !== "full") args.push("-c", "sandbox_workspace_write.network_access=false");
   const thread = {
     cwd: turn.home, approvalPolicy: "never", sandbox: bot.level === "full" ? "danger-full-access" : bot.level === "read" ? "read-only" : "workspace-write",
     ...(bot.model ? { model: bot.model } : {}), ...(turn.resume ? { threadId: turn.sessionId } : {}),

@@ -21,9 +21,9 @@ const slashed = (target: string) => target.replaceAll("\\", "/").replace(/\/+$/,
 const writes = (pattern: string) => [`Edit(${pattern})`, `Write(${pattern})`];
 
 export function grokPermissions(bot: EngineTurn["bot"], home: string): { mode: "dontAsk" | "bypassPermissions"; allow: string[]; deny: string[] } {
+  if (bot.level === "full") return { mode: "bypassPermissions", allow: [], deny: [] };
   const root = slashed(home);
   const denied = GUARDED.flatMap((name) => writes(`${root}/${name}`));
-  if (bot.level === "full") return { mode: "bypassPermissions", allow: [], deny: denied };
   const reading = [...RELAY_RULES, ...writes(`${root}/memory/**`)];
   if (bot.level === "read") return { mode: "dontAsk", allow: reading, deny: denied };
   const folders = [root, ...bot.projectPaths.map(slashed)].flatMap((folder) => writes(`${folder}/**`));
@@ -97,8 +97,8 @@ export const grokEngine: BotEngine = {
   testedVersion: GROK_TESTED_VERSION,
   live: false,
   ownsSession: false,
-  // 다른 에이전트의 설정에서 끌어오는 MCP 서버와 훅은 봇에게 싣지 않는다.
-  env: {
+  // 플랜·작업에서만 다른 도구의 MCP와 훅을 제외한다.
+  env: (bot) => bot.level === "full" ? undefined : {
     GROK_CLAUDE_MCPS_ENABLED: "false", GROK_CURSOR_MCPS_ENABLED: "false", GROK_MANAGED_MCPS_ENABLED: "false",
     GROK_CLAUDE_HOOKS_ENABLED: "false", GROK_CURSOR_HOOKS_ENABLED: "false",
   },

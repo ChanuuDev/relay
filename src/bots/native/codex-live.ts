@@ -28,6 +28,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
       send({ id, method: "turn/steer", params: { threadId, expectedTurnId: turnId, input: [{ type: "text", text: message.content[0].text, text_elements: [] }] } });
     }
   };
+  const openThread = (params: Json) => send({ id: 3, method: thread.threadId ? "thread/resume" : "thread/start", params });
   const reader = createInterface({ input: stdout });
   reader.on("line", (line) => {
     if (finished) return;
@@ -49,12 +50,14 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     }
     if (id === 1) {
       send({ method: "initialized" });
-      send({ id: 2, method: "config/read", params: { cwd: thread.cwd, includeLayers: false } });
+      // 전체 액세스에서는 CLI가 읽은 사용자 설정과 MCP·플러그인·하위 에이전트를 그대로 사용한다.
+      if (thread.sandbox === "danger-full-access") openThread(thread);
+      else send({ id: 2, method: "config/read", params: { cwd: thread.cwd, includeLayers: false } });
     } else if (id === 2) {
       const config = isRecord(result.config) ? result.config : {};
       const overrides: Json = { "features.apps": false, "features.plugins": false, "features.multi_agent": false };
       for (const name of Object.keys(isRecord(config.mcp_servers) ? config.mcp_servers : {})) overrides["mcp_servers." + name + ".enabled"] = false;
-      send({ id: 3, method: thread.threadId ? "thread/resume" : "thread/start", params: { ...thread, config: overrides } });
+      openThread({ ...thread, config: overrides });
     } else if (id === 3) {
       if (!isRecord(result.thread) || typeof result.thread.id !== "string") return fail("Codex 세션을 열지 못했습니다.");
       threadId = result.thread.id;

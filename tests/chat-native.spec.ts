@@ -734,7 +734,7 @@ test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 �
   // 종류로 거른다. 초점은 입력 칸에 남는다.
   await popover.getByRole("button", { name: /^MCP/ }).click();
   await expect(options).toHaveCount(1);
-  await expect(options.first()).toContainText("켜고 쓰기");
+  await expect(options.first()).not.toContainText("켜고 쓰기");
   await expect(input).toBeFocused();
   await popover.getByRole("button", { name: /^전체/ }).click();
 
@@ -772,16 +772,16 @@ test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 �
   await input.press("Enter");
   await expect(replies.nth(1).locator(":scope > .chat-reply .chat-prose")).toContainText("/pdf: Skill 도구로 「pdf」 스킬을 불러", { timeout: 20_000 });
 
-  // MCP 서버를 켜고 쓴다. 봇 설정에 남는다.
+  // 전체 액세스에서는 사용자 MCP를 바로 쓰고 봇 설정에 복사하지 않는다.
   await input.press("/");
   await input.pressSequentially("docs");
-  await expect(active).toContainText("켜고 쓰기");
+  await expect(active).not.toContainText("켜고 쓰기");
   await input.press("Enter");
   await expectTyped(input, "/mcp:docs ");
   expect(await page.evaluate(async () => {
     const { items } = await (await fetch("/api/v1/bots/native")).json() as { items: Array<{ mcp: string }> };
-    return Object.keys((JSON.parse(items[0]!.mcp) as { mcpServers: Record<string, unknown> }).mcpServers);
-  })).toEqual(["docs"]);
+    return items[0]!.mcp;
+  })).toBe("");
   await input.pressSequentially("에서 찾아 주세요");
   await input.press("Enter");
   await expect(replies.nth(2).locator(":scope > .chat-reply .chat-prose")).toContainText("「docs」 MCP 서버의 도구를 써서 합니다", { timeout: 20_000 });

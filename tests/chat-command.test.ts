@@ -83,20 +83,22 @@ describe("에이전트마다의 스킬 목록", () => {
     ]);
   });
 
-  test("Codex: 꺼진 것과 플러그인의 것은 뺀다", () => {
-    expect(codexCommands({ id: 2, result: { data: [{ skills: [
+  test("Codex: 전체 액세스에서 켜진 플러그인 스킬을 포함한다", () => {
+    const event = { id: 2, result: { data: [{ skills: [
       { name: "pdf", description: "긴 설명", shortDescription: "PDF를 다룹니다", path: "C:/s/pdf/SKILL.md", scope: "user", enabled: true, pluginId: null },
       { name: "off", description: "", scope: "user", enabled: false }, { name: "plug", description: "", scope: "user", enabled: true, pluginId: "p1" },
-    ] }] } })).toEqual([{ kind: "skill", name: "pdf", description: "PDF를 다룹니다", origin: "내 스킬", file: "C:/s/pdf/SKILL.md" }]);
+    ] }] } };
+    expect(codexCommands(event, false)).toEqual([{ kind: "skill", name: "pdf", description: "PDF를 다룹니다", origin: "내 스킬", file: "C:/s/pdf/SKILL.md" }]);
+    expect(codexCommands(event)?.map((item) => item.name)).toEqual(["pdf", "plug"]);
   });
 
-  test("Grok: 지운 것과 다른 도구의 MCP 서버는 빼고, 뒤에 붙은 글은 버린다", () => {
+  test("Grok: 지운 스킬은 빼고 CLI에 연결된 다른 도구의 MCP도 보인다", () => {
     const output = `${JSON.stringify({ skills: [
       { name: "one", description: "하나 {중괄호}", source: { type: "user", path: "C:/u/.grok/skills/one/SKILL.md" }, userInvocable: true },
       { name: "gone", description: "", source: { type: "user", path: "C:/u/.grok/skills/.trash/gone/SKILL.md" }, userInvocable: true },
       { name: "hid", description: "", source: { type: "bundled", path: "" }, userInvocable: false },
     ], mcpServers: [{ name: "own", source: { type: "configToml" } }, { name: "other", source: { type: "claudeJson" } }] })}\n업데이트가 있습니다\n`;
-    expect(grokCommands(output, true)?.map((item) => [item.kind, item.name, item.origin])).toEqual([["skill", "one", "내 스킬"], ["mcp", "mcp:own", "내 설정"]]);
+    expect(grokCommands(output, true)?.map((item) => [item.kind, item.name, item.origin])).toEqual([["skill", "one", "내 스킬"], ["mcp", "mcp:own", "내 설정"], ["mcp", "mcp:other", "내 설정"]]);
     expect(grokCommands(output, false)?.map((item) => item.name)).toEqual(["one"]);
     expect(grokCommands("command not found", true)).toBeNull();
   });
@@ -121,11 +123,23 @@ describe("에이전트마다의 스킬 목록", () => {
       put(path.join(home, ".claude.json"), JSON.stringify({ mcpServers: { shadcn: { command: "npx", args: ["shadcn"] }, "bad name": { command: "x" }, broken: {} }, projects: { [project.replaceAll("\\", "/")]: { mcpServers: { local: { url: "https://mcp.example.com" } } } } }));
       put(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: { team: { type: "http", url: "https://team.example.com" } } }));
       const bot = botOf({ projectPaths: [project], mcp: JSON.stringify({ mcpServers: { own: { command: "own" } } }) });
-      expect(claudeMcp(bot, home).map((item) => [item.name, item.origin, item.off ?? false])).toEqual([["mcp:own", "이 봇", false], ["mcp:shadcn", "내 설정", true], ["mcp:local", "프로젝트", true], ["mcp:team", "프로젝트", true]]);
+      expect(claudeMcp(bot, home).map((item) => [item.name, item.origin, item.off ?? false])).toEqual([["mcp:own", "이 봇", false], ["mcp:shadcn", "내 설정", false], ["mcp:local", "프로젝트", true], ["mcp:team", "프로젝트", true]]);
+      expect(claudeMcp({ ...bot, level: "work" }, home).find((item) => item.name === "mcp:shadcn")?.off).toBe(true);
       expect(claudeMcp({ ...bot, level: "read" }, home)).toEqual([]);
       expect(JSON.parse(enableClaudeMcp(bot, "local", home))).toEqual({ mcpServers: { own: { command: "own" }, local: { type: "http", url: "https://mcp.example.com" } } });
       expect(() => enableClaudeMcp(bot, "없음", home)).toThrow("찾을 수 없습니다");
       expect(() => enableClaudeMcp({ ...bot, engine: "codex" }, "shadcn", home)).toThrow();
+    });
+
+    test("Codex 전체 액세스는 사용자 MCP의 이름만 표시하며 모드를 바꾸면 곧바로 갱신한다", async () => {
+      const home = temporary();
+      const cli = { path: process.execPath, prefix: [path.join(import.meta.dir, "fixtures/native-bot/fake-engines.ts")] };
+      const commands = new BotCommands({ userHome: home });
+      const bot = botOf({ engine: "codex" });
+      const view = await commands.view(bot, cli, home);
+      expect(view.items.map(item => item.name)).toEqual(["doc", "inspect", "imagegen", "mcp:docs", "goal"]);
+      expect(JSON.stringify(view)).not.toContain("private-value");
+      expect((await commands.view({ ...bot, level: "work" }, cli, home)).items.map(item => item.name)).toEqual(["doc", "imagegen", "goal"]);
     });
 
     test("목록은 봇마다 잠깐 붙들고, 봇 설정이 바뀌거나 시간이 지나면 다시 읽는다", async () => {

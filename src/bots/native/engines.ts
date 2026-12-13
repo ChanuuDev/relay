@@ -35,7 +35,7 @@ export type BotEngine = {
   /** 세션 ID를 CLI가 정한다. 아니면 Relay가 정해 넘긴다. */
   ownsSession: boolean;
   /** CLI에 더 줄 환경 변수. */
-  env?: Record<string, string>;
+  env?: (bot: EngineTurn["bot"]) => Record<string, string> | undefined;
   command(turn: EngineTurn): EngineCommand;
   /** 받은 줄 하나를 진행 상태에 반영한다. */
   reduce(state: EngineState, line: string): void;

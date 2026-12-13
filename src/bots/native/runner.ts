@@ -470,8 +470,9 @@ export class BotRunner {
     }
     if (!this.sealed(run)) return this.refuse(run, "줄 서 있는 동안 실행 폴더의 내용이 바뀌어 시작하지 않았습니다. 다시 보내 주세요.");
     if (!this.store.claimRun(run.id, at)) return false;
+    const bot = this.settings(run);
     const env = botEnvironment(this.options.env ?? process.env, {
-      ...this.botEngine(run).env, RELAY_BOT_ID: run.botId, RELAY_RUN_ID: run.id, RELAY_SKIP_HOOK_INSTALL: "1",
+      ...(bot && BOT_ENGINES[bot.engine].env?.(bot)), RELAY_BOT_ID: run.botId, RELAY_RUN_ID: run.id, RELAY_SKIP_HOOK_INSTALL: "1",
       ...(run.threadId ? { RELAY_CHAT_ID: run.threadId } : {}),
       ...(this.options.dataDirectory ? { RELAY_DATA_DIR: this.options.dataDirectory } : {}),
     });

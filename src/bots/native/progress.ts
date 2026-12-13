@@ -223,19 +223,15 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
 }
 
 /** 다른 에이전트 세션이 남긴 환경 변수. 봇이 남의 세션 ID로 Relay 기록을 고치지 않게 지운다. */
-const SESSION_VARIABLES = ["CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "GROK_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"];
+const SESSION_VARIABLES = ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_PARENT_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT", "RELAY_HOOK_IGNORE", "CODEX_THREAD_ID", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "GROK_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID"];
 
-/**
- * 봇 프로세스의 환경. `CLAUDE*`(로그인 자리를 가리키는 `CLAUDE_CONFIG_DIR`은 남긴다)와 `ORCA_*`,
- * 다른 에이전트의 세션 ID를 지우고 Relay가 주는 값을 더한다.
- */
+/** 부모의 세션 식별자와 제어 채널만 분리하고 CLI의 로그인·도구 설정은 물려준다. */
 export function botEnvironment(base: Record<string, string | undefined>, extra: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(base)) {
     if (value === undefined) continue;
     const upper = key.toUpperCase();
-    if (upper.startsWith("CLAUDE") && upper !== "CLAUDE_CONFIG_DIR") continue;
-    if (upper.startsWith("ORCA_") || upper.startsWith("RELAY_BOT_") || upper === "RELAY_CHAT_ID" || upper === "RELAY_RUN_ID" || SESSION_VARIABLES.includes(upper)) continue;
+    if ((upper.startsWith("ORCA_") && upper !== "ORCA_CLI_COMMAND") || upper.startsWith("RELAY_BOT_") || upper === "RELAY_CHAT_ID" || upper === "RELAY_RUN_ID" || SESSION_VARIABLES.includes(upper)) continue;
     env[key] = value;
   }
   return { ...env, ...extra };

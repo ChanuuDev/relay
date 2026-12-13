@@ -31,7 +31,7 @@ export type ClaudeCommandInput = {
   ask?: boolean;
 };
 
-/** mcp: 실행기가 mcpPath에 적을 글. 없으면 MCP 서버를 붙이지 않는다. */
+/** mcp: 실행기가 mcpPath에 적을 글. 전체 액세스에서는 사용자 MCP에 추가한다. */
 export type ClaudeCommand = { args: string[]; settings: Record<string, unknown>; mcp?: string };
 
 /** 세션 이름. 인자가 옵션으로 읽히지 않게 앞의 `-`를 떼고 한 줄로 줄인다. */
@@ -61,7 +61,8 @@ export function claudeCommand(input: ClaudeCommandInput): ClaudeCommand {
   // 읽기 수준에는 MCP 서버를 붙이지 않는다. 그 도구가 읽기만 하는지 알 수 없다.
   const servers = input.mcpPath && input.bot.level !== "read" ? nativeBotMcpServers(input.bot.mcp) : [];
   if (servers.length) args.push("--mcp-config", input.mcpPath!);
-  args.push("--strict-mcp-config", "--settings", input.settingsPath);
+  if (input.bot.level !== "full") args.push("--strict-mcp-config");
+  args.push("--settings", input.settingsPath);
   if (input.bot.model) args.push("--model", input.bot.model);
   if (input.bot.effort) args.push("--effort", input.bot.effort);
   const allow = input.bot.level === "work" ? [...permissions.allow, ...servers.map((name) => `mcp__${name}`)] : permissions.allow;
@@ -71,7 +72,9 @@ export function claudeCommand(input: ClaudeCommandInput): ClaudeCommand {
     settings: {
       // 기억을 사용자의 `~/.claude/projects` 아래가 아니라 봇의 집 폴더에 둔다.
       autoMemoryDirectory: path.join(input.home, "memory"),
-      permissions: { allow, deny: [...permissions.deny, ...GUARDED.map((name) => `Edit(${rulePath(input.home)}/${name})`), ...UNASKED_TOOLS] },
+      ...(input.bot.level === "full" ? {} : {
+        permissions: { allow, deny: [...permissions.deny, ...GUARDED.map((name) => `Edit(${rulePath(input.home)}/${name})`), ...UNASKED_TOOLS] },
+      }),
     },
   };
 }
@@ -278,6 +281,7 @@ export const claudeEngine: BotEngine = {
   testedVersion: CLAUDE_TESTED_VERSION,
   live: true,
   ownsSession: false,
+  env: (bot) => bot.level === "full" && bot.projectPaths.length ? { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" } : undefined,
   command: ({ bot, home, title, text, sessionId, resume, attachments, ask, files }) => ({
     ...claudeCommand({ bot, home, title, sessionId, resume, attachments, ask, settingsPath: files.settings, mcpPath: files.mcp }), stdin: userLine(text),
   }),

@@ -37,7 +37,7 @@ const LEVEL_ICONS: Record<NativeBotLevel, LucideIcon> = { read: Eye, work: Hamme
 const LEVEL_SHORT: Record<NativeBotLevel, string> = {
   read: "읽기 전용으로 조사하고 계획을 세웁니다",
   work: "허락한 폴더에서 고치고 실행합니다",
-  full: "묻지 않고 모든 도구를 씁니다",
+  full: "에이전트의 도구를 그대로 쓰고 승인 없이 실행합니다",
 };
 
 const TOOL_RULE = /^[A-Za-z][A-Za-z0-9_]*(\([^()"'`]+\))?$/;
@@ -275,7 +275,7 @@ const MCP_EXAMPLE = `{
 function McpCard({ value, level, onChange }: { value: string; level: NativeBotLevel; onChange: (value: string) => void }) {
   const servers = nativeBotMcpServers(value);
   return <details className="botset-card botset-mcp">
-    <summary><ChevronRight aria-hidden="true" /><strong>MCP 서버</strong><span>{servers.length ? servers.join(", ") : value.trim() ? "형식을 확인해 주세요" : "없음"}</span></summary>
+    <summary><ChevronRight aria-hidden="true" /><strong>MCP 서버</strong><span>{servers.length ? servers.join(", ") : value.trim() ? "형식을 확인해 주세요" : level === "full" ? "Claude Code 설정 사용" : "없음"}</span></summary>
     <p>토큰 같은 비밀값은 환경 변수로 두고 <code>{"${DOCS_TOKEN}"}</code>처럼 적으세요.{level === "read" && " 읽기 권한에서는 붙이지 않습니다."}</p>
     <Textarea className="botset-text" value={value} spellCheck={false} aria-label="MCP 서버 설정(JSON)" placeholder={MCP_EXAMPLE} onChange={(event) => onChange(event.target.value)} />
   </details>;

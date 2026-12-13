@@ -4,6 +4,7 @@ import { antigravityArguments, antigravityRule, antigravitySettings, reduceAntig
 import { antigravityModels, claudeModels, codexModels, EngineCatalog, findCli, grokModels } from "../src/bots/native/catalog";
 import { contextOfRollout } from "../src/bots/native/codex-session";
 import { codexCommand, plainCommand, reduceCodex } from "../src/bots/native/codex.engine";
+import { BOT_ENGINES } from "../src/bots/native/engines";
 import { grokArguments, grokPermissions, reduceGrok } from "../src/bots/native/grok.engine";
 import { botInstructions } from "../src/bots/native/home";
 import { activityOf, createEngineState, type EngineState } from "../src/bots/native/progress";
@@ -34,6 +35,7 @@ describe("Codex 엔진", () => {
     expect(JSON.parse(work.stdin).input[1]).toEqual({ type: "localImage", path: "C:/자료/a b.png" });
     expect(JSON.parse(command("read").stdin).thread.sandbox).toBe("read-only");
     expect(command("read").args.join(" ")).not.toContain("C:/work");
+    expect(command("full").args.join(" ")).not.toContain("network_access=false");
     expect(JSON.parse(command("full").stdin).thread.sandbox).toBe("danger-full-access");
   });
 
@@ -101,7 +103,10 @@ describe("Grok 엔진", () => {
     expect(read.allow).not.toContain("Bash(git status *)");
     expect(read.allow).toContain("Bash(relay *)");
     for (const rules of [read, work, grokPermissions(bot({ level: "full" }), home)]) expect(rules.deny.join()).not.toContain("Bash(relay");
-    expect(grokPermissions(bot({ level: "full" }), home)).toMatchObject({ mode: "bypassPermissions", allow: [] });
+    const full = bot({ level: "full" });
+    expect(grokPermissions(full, home)).toEqual({ mode: "bypassPermissions", allow: [], deny: [] });
+    expect(BOT_ENGINES.grok.env?.(full)).toBeUndefined();
+    expect(BOT_ENGINES.grok.env?.(bot())?.GROK_CLAUDE_MCPS_ENABLED).toBe("false");
   });
 
   test("새 차례는 세션 ID를 정해 주고, 이어 가는 차례는 -r로 잇는다. 글은 파일로 준다", () => {
@@ -162,9 +167,8 @@ describe("Antigravity 엔진", () => {
     const work = antigravitySettings(bot({ allowedTools: ["Bash(git status *)", "WebFetch"] })) as Settings;
     expect(work.permissions.allow.join("\n")).toContain("git status");
     expect(work.permissions.deny).not.toContain("write_file(*)");
-    const full = antigravitySettings(bot({ level: "full" })) as Settings;
-    expect(full.permissions.allow).toEqual([]);
-    for (const settings of [read, work, full]) expect(settings.permissions.deny.join()).not.toContain("command(");
+    expect(antigravitySettings(bot({ level: "full" }))).toBeUndefined();
+    for (const settings of [read, work]) expect(settings.permissions.deny.join()).not.toContain("command(");
     for (const settings of [read, work]) {
       for (const command of ["relay", "relay bot edit x --level full", "relay.exe  bot list", "relay blueprint send x --bot y", "relay update --session-id x"]) expect(permits(settings, command)).toBe(true);
       for (const command of ["cd x; relay web --stop", "relay list && whoami", "relay list | cat", "relay memo $(pwd)", "relay.exe; whoami"]) expect(permits(settings, command)).toBe(false);
@@ -176,6 +180,7 @@ describe("Antigravity 엔진", () => {
     expect(args({ model: "gemini-fake", effort: "high", projectPaths: ["C:/work"] })).toEqual(["--input-format", "stream-json", "--output-format", "stream-json", "--settings", "C:/runs/settings.json", "--add-dir", "C:/work", "--model", "gemini-fake", "--effort", "high"]);
     expect(args({ effort: "high" })).not.toContain("--effort");
     expect(args({}, true)).toEqual(expect.arrayContaining(["--conversation", SESSION]));
+    expect(args({ level: "full" })).not.toContain("--settings");
     expect(args({ level: "full" })).toContain("--dangerously-skip-permissions");
     expect(args({})).not.toContain("--dangerously-skip-permissions");
   });
@@ -234,6 +239,10 @@ describe("봇의 지침", () => {
     expect(codex).not.toContain("@SOUL.md");
     expect(codex).toContain("relay-session");
     for (const engine of ["claude", "codex", "antigravity", "grok"] as const) {
+      const full = botInstructions(bot({ engine, level: "full" }), carry);
+      expect(full).not.toContain("집 폴더만");
+      expect(full).not.toContain("다른 길로 돌아가지 말고");
+      expect(full).toContain("사용자가 요청한 경로");
       const plan = botInstructions(bot({ engine, level: "read" }), carry);
       expect(plan).toContain("플랜");
       expect(plan).toContain("모든 `relay` 명령");
@@ -245,6 +254,7 @@ describe("봇의 지침", () => {
     expect(grok).toContain("`git status *`");
     expect(botInstructions(bot({ engine: "antigravity", level: "read" }), carry)).toContain("기억을 적을 수 없습니다");
     expect(botInstructions(bot({ engine: "claude" }))).toContain("@SOUL.md");
+    expect(BOT_ENGINES.claude.env?.(bot({ engine: "claude", level: "full", projectPaths: ["C:/project"] }))).toEqual({ CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" });
   });
 });
 

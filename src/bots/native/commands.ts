@@ -94,16 +94,17 @@ export function claudeCommands(event: Record<string, unknown>): BotCommand[] | n
   return items;
 }
 
-/** Codex의 `skills/list` 답. 봇은 사용자 설정을 읽지 않고 돌므로 플러그인의 스킬은 뺀다. */
-export function codexCommands(event: Record<string, unknown>): BotCommand[] | null {
+/** Codex의 `skills/list` 답. 플러그인은 실제로 켜는 실행에만 표시한다. */
+export function codexCommands(event: Record<string, unknown>, full = true): BotCommand[] | null {
   const data = isRecord(event.result) && Array.isArray(event.result.data) ? event.result.data.filter(isRecord) : null;
   if (!data) return null;
   const items: BotCommand[] = [];
   for (const skill of data.flatMap((entry) => (Array.isArray(entry.skills) ? entry.skills.filter(isRecord) : []))) {
     const name = textOf(skill.name);
-    if (!usable(name) || skill.enabled === false || textOf(skill.pluginId)) continue;
+    const plugin = textOf(skill.pluginId);
+    if (!usable(name) || skill.enabled === false || (plugin && !full)) continue;
     const scope = textOf(skill.scope);
-    const origin = scope === "user" ? "내 스킬" : scope === "repo" ? "프로젝트" : scope === "system" ? "기본" : "";
+    const origin = plugin || (scope === "user" ? "내 스킬" : scope === "repo" ? "프로젝트" : scope === "system" ? "기본" : "");
     items.push({ kind: "skill", name, description: brief(skill.shortDescription) || brief(skill.description), ...(origin ? { origin } : {}), ...(textOf(skill.path) ? { file: textOf(skill.path) } : {}) });
   }
   return items;
@@ -124,7 +125,7 @@ function firstObject(text: string): Record<string, unknown> | null {
   return null;
 }
 
-/** `grok inspect --json`의 스킬과 MCP 서버. 봇은 다른 도구(Claude·Cursor)의 MCP 서버를 끄고 돌므로 Grok 자신의 것만 싣는다. */
+/** `grok inspect --json`의 스킬과 MCP 서버. */
 export function grokCommands(output: string, mcp: boolean): BotCommand[] | null {
   const parsed = firstObject(output);
   if (!parsed || !Array.isArray(parsed.skills)) return null;
@@ -139,7 +140,7 @@ export function grokCommands(output: string, mcp: boolean): BotCommand[] | null 
   }
   if (mcp && Array.isArray(parsed.mcpServers)) for (const server of parsed.mcpServers.filter(isRecord)) {
     const name = textOf(server.name);
-    if (usable(name) && isRecord(server.source) && server.source.type === "configToml") items.push(mcpItem(name, "내 설정"));
+    if (usable(name) && server.enabled !== false && server.disabled !== true) items.push(mcpItem(name, "내 설정"));
   }
   return items;
 }
@@ -228,15 +229,15 @@ function mcpWith(bot: Pick<NativeBot, "mcp">, name: string, config: Record<strin
   return parseNativeBotInput({ mcp: JSON.stringify({ mcpServers: { ...own, [name]: given } }) }, true).mcp!;
 }
 
-/** Claude Code 봇의 MCP 서버: 봇에 켠 것과, 이 PC의 설정에 있지만 아직 켜지 않은 것. 읽기 수준의 봇은 쓰지 않는다. */
+/** 전체 액세스는 사용자 MCP를 상속한다. 추가 프로젝트의 서버는 별도로 켜야 한다. */
 export function claudeMcp(bot: Pick<NativeBot, "level" | "mcp" | "projectPaths">, home: string): BotCommand[] {
   if (bot.level === "read") return [];
   const own = nativeBotMcpServers(bot.mcp);
   const others = [...claudeServers(bot.projectPaths, home)].filter(([name, { config }]) => {
-    if (own.includes(name)) return false;
+    if (own.includes(name) || config.disabled === true) return false;
     try { return Boolean(mcpWith({ mcp: "" }, name, config)); } catch { return false; }
   });
-  return [...own.map((name) => mcpItem(name, "이 봇")), ...others.map(([name, { origin }]) => mcpItem(name, origin, true))];
+  return [...own.map((name) => mcpItem(name, "이 봇")), ...others.map(([name, { origin }]) => mcpItem(name, origin, bot.level !== "full" || origin !== "내 설정"))];
 }
 
 /** 이 PC의 설정에 있는 MCP 서버를 봇에 켠다. 새 봇 설정의 mcp를 돌려준다. */
@@ -255,17 +256,33 @@ async function listed(bot: NativeBot, cli: EngineCli, home: string): Promise<Bot
       input: `${JSON.stringify({ type: "control_request", request_id: "commands", request: { subtype: "initialize" } })}\n`, waitMs: WAIT_MS, cwd: home,
       until: (line) => { const event = jsonLine(line); return event ? claudeCommands(event) : null; },
     });
-    case "codex": return ask(cli, ["app-server"], {
-      input: [
-        { id: 1, method: "initialize", params: { clientInfo: { name: "relay", version: "1" }, capabilities: { experimentalApi: true } } },
-        { method: "initialized" },
-        { id: 2, method: "skills/list", params: { cwds: [home] } },
-      ].map((line) => `${JSON.stringify(line)}\n`).join(""), waitMs: WAIT_MS, cwd: home,
-      until: (line) => { const event = jsonLine(line); return event?.id === 2 ? codexCommands(event) ?? [] : null; },
-    });
+    case "codex": {
+      const full = bot.level === "full";
+      let skills: BotCommand[] | undefined;
+      let servers: BotCommand[] | undefined = full ? undefined : [];
+      const result = await ask(cli, ["app-server"], {
+        input: [
+          { id: 1, method: "initialize", params: { clientInfo: { name: "relay", version: "1" }, capabilities: { experimentalApi: true } } },
+          { method: "initialized" },
+          { id: 2, method: "skills/list", params: { cwds: full ? [home, ...bot.projectPaths] : [home] } },
+          ...(full ? [{ id: 3, method: "config/read", params: { cwd: home, includeLayers: false } }] : []),
+        ].map((line) => `${JSON.stringify(line)}\n`).join(""), waitMs: WAIT_MS, cwd: home,
+        until: (line) => {
+          const event = jsonLine(line);
+          if (event?.id === 2) skills = codexCommands(event, full) ?? [];
+          if (event?.id === 3 && full) {
+            const config = isRecord(event.result) && isRecord(event.result.config) ? event.result.config : {};
+            // 설정 원문을 저장하거나 채팅으로 보내지 않는다.
+            servers = serversOf(config.mcp_servers).filter(([name, entry]) => usable(name) && entry.enabled !== false).map(([name]) => mcpItem(name, "내 설정"));
+          }
+          return skills && servers ? [...skills, ...servers] : null;
+        },
+      });
+      return result ?? skills ?? null;
+    }
     case "grok": {
       let output = "";
-      await ask(cli, ["inspect", "--json"], { waitMs: WAIT_MS, cwd: home, env: BOT_ENGINES.grok.env, until: (line) => { output += `${line}\n`; return null; } });
+      await ask(cli, ["inspect", "--json"], { waitMs: WAIT_MS, cwd: home, env: BOT_ENGINES.grok.env?.(bot), until: (line) => { output += `${line}\n`; return null; } });
       return grokCommands(output, bot.level === "full");
     }
     case "antigravity": return [];
@@ -307,7 +324,7 @@ export class BotCommands {
   }
 
   private entry(bot: NativeBot, cli: EngineCli, home: string): Promise<Read> {
-    const key = [bot.updatedAt, cli.path, ...(cli.prefix ?? [])].join("\n");
+    const key = [bot.updatedAt, bot.level, cli.path, ...(cli.prefix ?? [])].join("\n");
     // 한 봇을 여러 에이전트로 부르면 목록도 에이전트와 폴더마다 다르다.
     const name = [bot.id, bot.engine, home].join("\n");
     const held = this.held.get(name);

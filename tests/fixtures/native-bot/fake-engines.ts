@@ -29,8 +29,10 @@ if (args[0] === "app-server") {
     const request = JSON.parse(line);
     const { id, params } = request;
     if (request.method === "initialize") emit({ id, result: {} });
-    if (request.method === "config/read") emit({ id, result: { config: {} } });
+    if (request.method === "config/read") emit({ id, result: { config: { mcp_servers: { docs: { env: { KEY: "private-value" } }, offline: { enabled: false } } } } });
     if (request.method === "thread/start" || request.method === "thread/resume") {
+      if (params.sandbox === "danger-full-access" && params.config) fail("unexpected configuration override");
+      if (params.sandbox !== "danger-full-access" && params.config?.["mcp_servers.docs.enabled"] !== false) fail("expected restricted configuration");
       if (scenario === "missing" && params.threadId) fail("no rollout found for thread id " + params.threadId);
       threadId = params.threadId ?? process.env.FAKE_AGENT_SESSION ?? "0c0de000-0000-4000-8000-000000000001";
       sandbox = params.sandbox === "danger-full-access" ? "full" : params.sandbox;
@@ -57,8 +59,8 @@ if (args[0] === "app-server") {
       emit({ id: request.id, result: { data: [{ skills: [
         { name: "doc", description: "문서를 다룹니다", scope: "user", enabled: true, path: "C:\\skills\\doc\\SKILL.md" },
         { name: "imagegen", shortDescription: "그림을 그립니다", scope: "system", enabled: true },
+        { name: "inspect", pluginId: "inspector", enabled: true },
       ] }] } });
-      process.exit(0);
     }
     if (request.method === "account/rateLimits/read") {
       emit({ id: request.id, result: { rateLimits: { primary: { usedPercent: 6, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3_600 }, secondary: { usedPercent: 2, windowDurationMins: 10080, resetsAt: Math.floor(Date.now() / 1000) + 400_000 }, planType: "plus" } } });

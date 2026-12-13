@@ -13,7 +13,7 @@ export const NATIVE_BOT_LEVEL_LABELS: Record<NativeBotLevel, string> = { read: "
 export const NATIVE_BOT_LEVEL_HINTS: Record<NativeBotLevel, string> = {
   read: "프로젝트 파일은 읽기만 합니다. 코드 변경 요청에는 구현하지 않고 계획을 제시합니다. 모든 Relay 명령은 허용합니다.",
   work: "허락한 폴더 안에서 파일을 고치고(지우기·옮기기 포함), 모든 Relay 명령과 허락한 일반 명령을 실행합니다.",
-  full: "묻지 않고 모든 도구를 씁니다. 이 PC에서 내가 할 수 있는 일을 모두 할 수 있습니다.",
+  full: "에이전트의 도구와 사용자 설정을 그대로 씁니다. 작업 중에 별도 승인 없이 파일을 수정하고 명령을 실행합니다.",
 };
 
 /** 봇을 돌리는 에이전트. 봇을 만들 때 고르고, 만든 뒤에는 바꾸지 않는다(채팅이 잇는 세션이 그 에이전트의 것이다). */

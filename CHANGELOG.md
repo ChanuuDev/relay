@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.30.1 (2026-12-13)
+
+- 전체 액세스 봇에서 CLI의 MCP·플러그인·하위 에이전트와 사용자 설정을 복원하고 프로젝트 폴더를 기본 작업 위치로 안내한다. 플랜·작업을 직접 선택한 경우에는 해당 권한을 유지한다.
+
 ## 1.30.0 (2026-12-13)
 
 - 내장 봇도 모든 권한 수준에서 Relay 명령과 세션 훅을 쓰고 다른 봇에게 블루프린트를 보낼 수 있다.

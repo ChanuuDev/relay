@@ -47,14 +47,13 @@ describe("Claude 엔진: 인자와 권한", () => {
     for (const closed of ["Read", "Bash(git status *)", "Bash(*)"]) expect(permissions.allow).not.toContain(closed);
   });
 
-  test("전부 수준은 Relay 명령을 막지 않고 내부 파일 보호는 유지한다", () => {
+  test("전체 액세스에서는 CLI에 도구·MCP 제한을 추가하지 않는다", () => {
     const { args, settings } = command({ level: "full" });
     expect(args).toContain("bypassPermissions");
     expect(args).not.toContain("--tools");
-    expect(settings.permissions).toMatchObject({ allow: [] });
-    const denied = (settings.permissions as { deny: string[] }).deny.join();
-    expect(denied).not.toContain("Bash(relay");
-    expect(denied).toContain("/runs/**");
+    expect(args).not.toContain("--strict-mcp-config");
+    expect(settings.permissions).toBeUndefined();
+    expect(settings.autoMemoryDirectory).toBe(path.join("C:/relay/bots/bot_1", "memory"));
   });
 
   test("화면에서 허락받기: 작업 수준은 그대로, 읽기 수준은 기본 방식으로 돌며 표준 입력으로 묻는다. 전부 수준은 물을 것이 없다", () => {
@@ -70,7 +69,7 @@ describe("Claude 엔진: 인자와 권한", () => {
     expect(deny).toEqual(expect.arrayContaining(["Edit(//c/relay/bots/bot_1/runs/**)", "Edit(//c/relay/bots/bot_1/.claude/**)", "Edit(//c/relay/bots/bot_1/.mcp.json)", "AskUserQuestion"]));
   });
 
-  test("MCP 서버는 봇의 설정대로만 붙고, 작업 수준이면 그 도구를 허락한다. 읽기 수준에는 붙이지 않는다", () => {
+  test("전체 액세스에서는 사용자 MCP에 봇의 설정을 더하고, 작업 수준이면 그 도구를 허락한다. 읽기 수준에는 붙이지 않는다", () => {
     const mcp = JSON.stringify({ mcpServers: { docs: { command: "npx" }, "my-api": { type: "http", url: "https://example.com/mcp" } } });
     const mcpPath = "C:/relay/bots/.live/run_1.mcp.json";
     const work = command({ mcp }, { mcpPath });
@@ -79,7 +78,8 @@ describe("Claude 엔진: 인자와 권한", () => {
     expect((work.settings.permissions as { allow: string[] }).allow).toEqual(expect.arrayContaining(["mcp__docs", "mcp__my-api"]));
     const full = command({ mcp, level: "full" }, { mcpPath });
     expect(full.args).toContain("--mcp-config");
-    expect((full.settings.permissions as { allow: string[] }).allow).toEqual([]);
+    expect(full.args).not.toContain("--strict-mcp-config");
+    expect(full.settings.permissions).toBeUndefined();
     for (const none of [command({ mcp, level: "read" }, { mcpPath }), command({}, { mcpPath })]) {
       expect(none.args).not.toContain("--mcp-config");
       expect(none.args).toContain("--strict-mcp-config");
@@ -129,10 +129,10 @@ describe("Claude 엔진: 인자와 권한", () => {
 
   test("봇의 환경에서 다른 에이전트 세션의 값은 지우고 로그인 자리는 남긴다", () => {
     const env = botEnvironment({
-      PATH: "C:/bin", CLAUDE_CODE_SESSION_ID: "abc", CLAUDECODE: "1", CLAUDE_CONFIG_DIR: "C:/claude", ORCA_BOT_ID: "1", CODEX_THREAD_ID: "t",
+      PATH: "C:/bin", CLAUDE_CODE_SESSION_ID: "abc", CLAUDECODE: "1", CLAUDE_CONFIG_DIR: "C:/claude", CLAUDE_CODE_USE_BEDROCK: "1", ORCA_CLI_COMMAND: "orca", ORCA_BOT_ID: "1", CODEX_THREAD_ID: "t",
       RELAY_BOT_ID: "old", RELAY_DATA_DIR: "C:/data", ANTHROPIC_API_KEY: "k", EMPTY: undefined,
     }, { RELAY_BOT_ID: "bot_1", RELAY_CHAT_ID: "cht_1" });
-    expect(env).toEqual({ PATH: "C:/bin", CLAUDE_CONFIG_DIR: "C:/claude", RELAY_DATA_DIR: "C:/data", ANTHROPIC_API_KEY: "k", RELAY_BOT_ID: "bot_1", RELAY_CHAT_ID: "cht_1" });
+    expect(env).toEqual({ PATH: "C:/bin", CLAUDE_CONFIG_DIR: "C:/claude", CLAUDE_CODE_USE_BEDROCK: "1", ORCA_CLI_COMMAND: "orca", RELAY_DATA_DIR: "C:/data", ANTHROPIC_API_KEY: "k", RELAY_BOT_ID: "bot_1", RELAY_CHAT_ID: "cht_1" });
   });
 });
 

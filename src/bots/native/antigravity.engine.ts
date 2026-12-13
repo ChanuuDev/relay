@@ -7,7 +7,7 @@ import { blockedText, clip, deny, endTool, isRecord, pushNote, pushTool, restart
 /**
  * Antigravity 엔진: 봇의 한 차례를 `agy --input-format stream-json --output-format stream-json`으로 돌린다(1.5.28에서 확인).
  *
- * 사용자의 Antigravity 설정은 보통 「묻지 않고 실행」이라, 차례마다 `--settings`로 덮어쓴다. `agentMode`를 비우지 않으면
+ * 전체 액세스는 CLI 설정을 따르고 플랜·작업에서만 `--settings`로 덮어쓴다. `agentMode`를 비우지 않으면
  * 자동 모드가 되어 명령이 그냥 돈다. `request-review`에서는 작업 폴더(집 폴더와 `--add-dir`) 안의 읽기·쓰기는 되고,
  * 그 밖의 읽기·쓰기와 명령은 허락 목록에 있어야 한다. **허락하지 않은 명령을 부르면 답 없이 차례가 끝난다.**
  */
@@ -29,9 +29,9 @@ export function antigravityRule(rule: string): string | null {
 
 const translated = (rules: readonly string[]) => rules.map(antigravityRule).filter((rule): rule is string => rule !== null);
 
-export function antigravitySettings(bot: Pick<EngineTurn["bot"], "level" | "allowedTools">, attachments: EngineTurn["attachments"] = []): Record<string, unknown> {
+export function antigravitySettings(bot: Pick<EngineTurn["bot"], "level" | "allowedTools">, attachments: EngineTurn["attachments"] = []): Record<string, unknown> | undefined {
+  if (bot.level === "full") return undefined;
   const base = { agentMode: "", toolPermission: "request-review" };
-  if (bot.level === "full") return { ...base, permissions: { allow: [], deny: [] } };
   // 폴더를 적으면 그 아래를 모두 읽을 수 있다.
   const attached = [...SKILL_FOLDERS, ...attachments.flatMap((item) => (item.path ? [item.path] : []))].map((target) => `read_file(${target.replaceAll("\\", "/")})`);
   if (bot.level === "read") return { ...base, permissions: { allow: [...translated(RELAY_RULES), ...attached], deny: ["write_file(*)"] } };
@@ -40,7 +40,8 @@ export function antigravitySettings(bot: Pick<EngineTurn["bot"], "level" | "allo
 
 export function antigravityArguments(turn: Pick<EngineTurn, "bot" | "sessionId" | "resume" | "files">): string[] {
   const { bot } = turn;
-  const args = ["--input-format", "stream-json", "--output-format", "stream-json", "--settings", turn.files.settings];
+  const args = ["--input-format", "stream-json", "--output-format", "stream-json"];
+  if (bot.level !== "full") args.push("--settings", turn.files.settings);
   if (turn.resume) args.push("--conversation", turn.sessionId);
   for (const folder of new Set(bot.projectPaths)) args.push("--add-dir", folder);
   if (bot.model) args.push("--model", bot.model);

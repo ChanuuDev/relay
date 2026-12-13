@@ -88,7 +88,7 @@ describe("내장 봇 API", () => {
     expect(response.status).toBe(200);
     const text = await response.text();
     const listed = JSON.parse(text) as ChatCommandsResponse;
-    expect(listed.items.map(({ kind, name, off }) => [kind, name, off ?? false])).toEqual([["skill", "pdf", false], ["mcp", "mcp:docs", true], ["command", "compact", false]]);
+    expect(listed.items.map(({ kind, name, off }) => [kind, name, off ?? false])).toEqual([["skill", "pdf", false], ["mcp", "mcp:docs", false], ["command", "compact", false]]);
     // 지침 파일의 자리나 MCP 서버의 설정은 내보내지 않는다.
     for (const hidden of ["SKILL.md", secret, "docs-server"]) expect(text).not.toContain(hidden);
 
