@@ -42,7 +42,8 @@ export function createNativeBots(config: Config, db: Database | null, options: N
   const limits = {
     botsDirectory, dataDirectory: config.dataDirectory, launch,
     ...(native?.maxRuns ? { maxRuns: native.maxRuns } : {}),
-    ...(native?.turnMinutes ? { turnMs: native.turnMinutes * 60_000 } : {}),
+    ...(native?.turnMinutes !== undefined ? { turnMs: native.turnMinutes * 60_000 } : {}),
+    ...(native?.idleMinutes !== undefined ? { idleTimeoutMs: native.idleMinutes * 60_000 } : {}),
     ...(native?.journalDays !== undefined ? { journalDays: native.journalDays } : {}),
   };
   const common = { botsDirectory, config: native, deviceId: config.remote?.deviceId ?? "local", deviceName: config.remote?.deviceName, ...probes };

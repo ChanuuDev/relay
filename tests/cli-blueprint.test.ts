@@ -13,7 +13,7 @@ const NO_AGENTS = Object.fromEntries(["CLAUDE", "CODEX", "ANTIGRAVITY", "GROK"].
 function runCli(dir: string, args: string[], extraEnv: Record<string, string> = {}) {
   const res = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), ...args, "--data-dir", dir], {
     cwd: root,
-    env: { ...process.env, ...NO_AGENTS, RELAY_DATA_DIR: dir, ...extraEnv },
+    env: { ...process.env, ...NO_AGENTS, RELAY_BOT_ID: undefined, RELAY_RUN_ID: undefined, RELAY_CHAT_ID: undefined, RELAY_DATA_DIR: dir, ...extraEnv },
     stdout: "pipe",
     stderr: "pipe",
   });

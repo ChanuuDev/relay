@@ -285,7 +285,7 @@ describe("relay bot schedule", () => {
   test("만들고 보고 고치고 지우며, 봇의 실행 안에서는 거절한다", () => {
     const dir = temporary();
     const run = (args: string[], env: Record<string, string> = {}) => {
-      const result = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), ...args, "--data-dir", dir], { env: { ...process.env, RELAY_SKIP_HOOK_INSTALL: "1", ...env } });
+      const result = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), ...args, "--data-dir", dir], { env: { ...process.env, RELAY_BOT_ID: undefined, RELAY_RUN_ID: undefined, RELAY_CHAT_ID: undefined, RELAY_SKIP_HOOK_INSTALL: "1", ...env } });
       return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
     };
     try {

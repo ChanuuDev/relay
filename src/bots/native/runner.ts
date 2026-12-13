@@ -7,7 +7,7 @@ import { selfCommand } from "../../web/control";
 import { permissionLine, userLine } from "./claude.engine";
 import { BOT_ENGINES, type BotEngine } from "./engines";
 import { activityOf, botEnvironment, createEngineState, isRateLimited, replyOf, saysRateLimited, type EngineAsk, type EngineState } from "./progress";
-import { beatAge, closedControl, ERR_FILE, EXIT_FILE, killTree, OUT_FILE, readExit, readPids, RUN_FILE, tailText, type RunAttempt, type RunExit, type RunSpec } from "./shim";
+import { beatAge, closedControl, ERR_FILE, EXIT_FILE, killTree, OUT_FILE, readExit, readPids, readRunSpec, RUN_FILE, tailText, type RunAttempt, type RunExit, type RunSpec } from "./shim";
 import { BOT_RUN_ID, NATIVE_BOT_ID, type BotRun, type BotRunKind, type BotRunPatch, type BotStorage } from "./store";
 
 /**
@@ -44,6 +44,7 @@ export type EnqueueInput = {
   sessionId: string;
   resume: boolean;
   limitMs?: number;
+  idleLimitMs?: number;
   /** 실행 폴더가 정해진 뒤 불린다. */
   plan: (files: RunFiles) => RunPlan;
 };
@@ -61,6 +62,7 @@ export type BotRunnerOptions = {
   dataDirectory?: string;
   maxRuns?: number;
   turnMs?: number;
+  idleTimeoutMs?: number;
   journalDays?: number;
   /**
    * false면 차례를 줄에 넣기만 하고 띄우지 않는다(CLI). 띄우는 것은 서버가 한다: 터미널에서 띄운 프로세스는
@@ -101,6 +103,8 @@ type Live = {
   contextAt: number;
   /** 에이전트가 말을 받아들였음을 이미 적었다. */
   accepted: boolean;
+  /** 이 차례의 무응답 시간 제한(ms). 0이면 제한하지 않는다. */
+  idleLimitMs: number;
 };
 
 /** 그 봇이 고칠 수 있는 프로젝트 폴더. 읽기 수준의 봇은 아무것도 고치지 않는다. */
@@ -115,7 +119,7 @@ function overlaps(a: string, b: string): boolean {
   return inside(a, b) || inside(b, a);
 }
 
-const DEFAULT_TURN_MS = 30 * 60_000;
+const DEFAULT_IDLE_MS = 30 * 60_000;
 const ASK_MS = 5 * 60_000;
 const UNANSWERED = "주인이 5분 안에 답하지 않아 거절했습니다. 다른 길로 돌아가지 말고, 무엇을 왜 하려 했는지 답에 적으세요.";
 const READ_CHUNK = 256 * 1024;
@@ -196,7 +200,8 @@ export class BotRunner {
 
   /** 차례를 줄에 넣는다. 자리가 있으면 바로 띄운다. 돌려주는 실행의 상태는 `queued`나 `running`이다. */
   enqueue(input: EnqueueInput): BotRun {
-    const limitMs = input.limitMs ?? this.options.turnMs ?? DEFAULT_TURN_MS;
+    const limitMs = Math.max(0, input.limitMs ?? this.options.turnMs ?? 0);
+    const idleLimitMs = Math.max(0, input.idleLimitMs ?? this.options.idleTimeoutMs ?? DEFAULT_IDLE_MS);
     const created = this.store.createRun({
       ...(input.id ? { id: input.id, bot: input.bot } : {}), botId: input.bot.id, kind: input.kind, threadId: input.threadId, deliveryId: input.deliveryId, sessionId: input.sessionId, resume: input.resume, limitMs,
     });
@@ -213,7 +218,7 @@ export class BotRunner {
         return { args: attempt.args, stdin: path.basename(files.textPath(index)), sessionId: attempt.sessionId };
       });
       if (plan.mcp) writeFileSync(files.mcpPath, plan.mcp, { encoding: "utf8", mode: 0o600 });
-      const spec: RunSpec = { command: plan.command, cwd: plan.cwd, limitMs, attempts, ...(this.options.beatMs ? { beatMs: this.options.beatMs } : {}) };
+      const spec: RunSpec = { command: plan.command, cwd: plan.cwd, limitMs, ...(idleLimitMs > 0 ? { idleLimitMs } : {}), attempts, ...(this.options.beatMs ? { beatMs: this.options.beatMs } : {}) };
       if (plan.live) {
         spec.control = controlFile(this.options.botsDirectory, created.id);
         writeFileSync(spec.control, "", "utf8");
@@ -382,9 +387,12 @@ export class BotRunner {
   }
 
   private attach(run: BotRun, spawnedAt: number | null = null): Live {
+    const dir = this.dir(run);
+    let idleLimitMs = 0;
+    try { idleLimitMs = Math.max(0, readRunSpec(dir).idleLimitMs ?? 0); } catch { /* 실행 파일이 아직 없거나 지워졌다 */ }
     const entry: Live = {
-      run, dir: this.dir(run), bot: this.botEngine(run), engine: this.engineFor(run), offset: 0, carry: Buffer.alloc(0), dirty: false, savedAt: 0,
-      spawnedAt, staleSince: null, finishedSince: null, contextAt: 0, accepted: run.accepted === true,
+      run, dir, bot: this.botEngine(run), engine: this.engineFor(run), offset: 0, carry: Buffer.alloc(0), dirty: false, savedAt: 0,
+      spawnedAt, staleSince: null, finishedSince: null, contextAt: 0, accepted: run.accepted === true, idleLimitMs,
     };
     // 서버가 다시 떠서 일지를 처음부터 읽을 때, 이미 답한 물음을 다시 묻지 않는다.
     try {
@@ -585,8 +593,8 @@ export class BotRunner {
         return;
       }
     } else entry.staleSince = null;
-    // 지킴이가 시간 제한을 놓쳤을 때의 안전망.
-    if (entry.run.startedAt && at - entry.run.startedAt > entry.run.limitMs + 60_000) {
+    // 지킴이가 총 시간 제한을 놓쳤을 때의 안전망(명시적으로 총 시간 제한을 둔 경우만).
+    if (entry.run.limitMs > 0 && entry.run.startedAt && at - entry.run.startedAt > entry.run.limitMs + 60_000) {
       this.kill(entry);
       this.settle(entry, { state: "failed", error: this.timeoutText(entry.run) });
       return;
@@ -596,6 +604,11 @@ export class BotRunner {
 
   private timeoutText(run: BotRun) {
     return `시간 제한(${Math.max(1, Math.round(run.limitMs / 60_000))}분)을 넘어 멈췄습니다. 다시 보내면 같은 대화에서 이어집니다.`;
+  }
+
+  private idleTimeoutText(entry: Live) {
+    const ms = entry.idleLimitMs || this.options.idleTimeoutMs || DEFAULT_IDLE_MS;
+    return `응답이 없는 상태가 ${Math.max(1, Math.round(ms / 60_000))}분 이어져 멈췄습니다. 다시 보내면 같은 대화에서 이어집니다.`;
   }
 
   /** 끝난 차례의 결과를 정한다. */
@@ -608,6 +621,7 @@ export class BotRunner {
       const reset = limited ? resetText(progress.rate?.resetsAt) : "";
       return { state: "failed", error: limited ? `${NATIVE_BOT_ENGINE_LABELS[entry.bot.id]} 사용 한도에 걸렸습니다.${reset ? ` ${reset}에 풀립니다.` : ""}\n${base}` : base };
     }
+    if (exit?.reason === "idle_timeout") return { state: "failed", error: this.idleTimeoutText(entry) };
     if (exit?.reason === "timeout") return { state: "failed", error: this.timeoutText(entry.run) };
     if (exit?.reason === "spawn_failed") return { state: "failed", error: `에이전트 CLI를 실행하지 못했습니다: ${exit.error ?? "알 수 없는 오류"}` };
     // 끝났다는 줄 없이 오류만 남기고 끝나는 CLI도 있다.

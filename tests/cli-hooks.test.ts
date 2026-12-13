@@ -12,7 +12,7 @@ describe("CLI hooks", () => {
     const hook = (payload: string, extra: Record<string, string> = {}, alias = "claude", ...flags: string[]) => {
       // The host session of this test run must not leak into the payload fallback.
       const env: Record<string, string | undefined> = {
-        ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined, GROK_SESSION_ID: undefined, ...extra,
+        ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined, GROK_SESSION_ID: undefined, ANTIGRAVITY_CONVERSATION_ID: undefined, RELAY_BOT_ID: undefined, RELAY_RUN_ID: undefined, RELAY_CHAT_ID: undefined, ...extra,
       };
       const result = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), "hook", alias, ...flags, "--data-dir", dir],
         { cwd: root, env, stdin: Buffer.from(payload), stdout: "pipe", stderr: "pipe" });
@@ -78,7 +78,7 @@ describe("CLI hooks", () => {
   test("a session started again after compaction gets the read-back guidance; the compaction note counts each compaction", () => {
     const hook = (payload: Record<string, unknown>, alias = "claude", ...flags: string[]) => {
       const result = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), "hook", alias, ...flags, "--data-dir", dir],
-        { cwd: root, env: { ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined, GROK_SESSION_ID: undefined },
+        { cwd: root, env: { ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined, GROK_SESSION_ID: undefined, ANTIGRAVITY_CONVERSATION_ID: undefined, RELAY_BOT_ID: undefined, RELAY_RUN_ID: undefined, RELAY_CHAT_ID: undefined },
           stdin: Buffer.from(JSON.stringify(payload)), stdout: "pipe", stderr: "pipe" });
       expect(result.exitCode).toBe(0); expect(result.stderr.toString()).toBe("");
       return JSON.parse(result.stdout.toString());
@@ -113,7 +113,7 @@ describe("CLI hooks", () => {
   test("Cursor sessions are recorded from the conversation id and workspace root, and answered in Cursor's shape", () => {
     const hook = (payload: Record<string, unknown>, ...flags: string[]) => {
       const result = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), "hook", "cursor", ...flags, "--data-dir", dir],
-        { cwd: dir, env: { ...process.env, CLAUDE_CODE_SESSION_ID: "other-host" }, stdin: Buffer.from(JSON.stringify(payload)), stdout: "pipe", stderr: "pipe" });
+        { cwd: dir, env: { ...process.env, CLAUDE_CODE_SESSION_ID: "other-host", RELAY_BOT_ID: undefined, RELAY_RUN_ID: undefined, RELAY_CHAT_ID: undefined }, stdin: Buffer.from(JSON.stringify(payload)), stdout: "pipe", stderr: "pipe" });
       expect(result.exitCode).toBe(0); expect(result.stderr.toString()).toBe("");
       return JSON.parse(result.stdout.toString());
     };
@@ -150,7 +150,7 @@ describe("CLI hooks", () => {
     expect(handoff).toContain("- Agent: google / antigravity");
     expect(handoff).not.toContain("원본 세션 재개");
     const hookResult = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), "hook", "gemini", "--data-dir", dir],
-      { cwd: root, env: { ...process.env, ANTIGRAVITY_CONVERSATION_ID: "ag-env-1", CLAUDE_CODE_SESSION_ID: "other" }, stdin: Buffer.from(JSON.stringify({ cwd: root })), stdout: "pipe", stderr: "pipe" });
+      { cwd: root, env: { ...process.env, ANTIGRAVITY_CONVERSATION_ID: "ag-env-1", CLAUDE_CODE_SESSION_ID: "other", RELAY_BOT_ID: undefined, RELAY_RUN_ID: undefined, RELAY_CHAT_ID: undefined }, stdin: Buffer.from(JSON.stringify({ cwd: root })), stdout: "pipe", stderr: "pipe" });
     expect(hookResult.exitCode).toBe(0);
     expect(cli(dir, ["show", "ag-env-1", "--provider", "google"]).data.session).toMatchObject({ provider: "google", agent: "antigravity" });
   });
@@ -158,7 +158,7 @@ describe("CLI hooks", () => {
   test("session end hook closes a session with context, removes an untouched automatic record, and stays silent otherwise", () => {
     const hook = (payload: string, alias = "claude", ...flags: string[]) => {
       const env: Record<string, string | undefined> = {
-        ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined, GROK_SESSION_ID: undefined,
+        ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined, GROK_SESSION_ID: undefined, ANTIGRAVITY_CONVERSATION_ID: undefined, RELAY_BOT_ID: undefined, RELAY_RUN_ID: undefined, RELAY_CHAT_ID: undefined,
       };
       const result = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), "hook", alias, ...flags, "--data-dir", dir],
         { cwd: root, env, stdin: Buffer.from(payload), stdout: "pipe", stderr: "pipe" });
@@ -207,7 +207,7 @@ describe("CLI hooks", () => {
   test("hooks fill the model list from the host's payload and transcript, so the agent never has to name it", () => {
     const hook = (payload: Record<string, unknown>, alias = "claude", ...flags: string[]) => {
       const result = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), "hook", alias, ...flags, "--data-dir", dir],
-        { cwd: root, env: { ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined, GROK_SESSION_ID: undefined },
+        { cwd: root, env: { ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined, GROK_SESSION_ID: undefined, ANTIGRAVITY_CONVERSATION_ID: undefined, RELAY_BOT_ID: undefined, RELAY_RUN_ID: undefined, RELAY_CHAT_ID: undefined },
           stdin: Buffer.from(JSON.stringify(payload)), stdout: "pipe", stderr: "pipe" });
       expect(result.exitCode).toBe(0); expect(result.stderr.toString()).toBe("");
       return JSON.parse(result.stdout.toString());

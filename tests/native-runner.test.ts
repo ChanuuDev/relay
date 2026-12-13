@@ -152,9 +152,27 @@ describe("실행기", () => {
     expect(runner.stop(running.id)).toBe(false);
   }, 30_000);
 
-  test("시간 제한을 넘으면 지킴이가 끝내고 실패로 적는다", async () => {
+  test("기본은 총 실행 시간 제한이 없고, 무응답이 이어질 때만 지킴이가 끝낸다. 출력이 이어지면 무응답 제한보다 오래 돌아도 완료한다", async () => {
     const runner = makeRunner();
-    const run = runner.enqueue({ bot, threadId: "cht_1", sessionId: SESSION, resume: false, limitMs: 1_200, plan: plan("slow") });
+    const quiet = runner.enqueue({ bot, threadId: "cht_1", sessionId: SESSION, resume: false, idleLimitMs: 1_000, plan: plan("slow") });
+    expect(quiet.limitMs).toBe(0);
+    const failed = await settledRun(quiet.id);
+    expect(failed.state).toBe("failed");
+    expect(failed.error).toContain("응답이 없는 상태");
+    expect(readExit(runner.dir(quiet))).toMatchObject({ reason: "idle_timeout" });
+    const pids = readPids(runner.dir(quiet));
+    await until(() => !alive(pids.child!));
+
+    const active = runner.enqueue({ bot, threadId: "cht_2", sessionId: SESSION, resume: false, idleLimitMs: 1_000, plan: plan("pulse", "길지만 계속 일함", ["--delay", "250"]) });
+    expect(active.limitMs).toBe(0);
+    const done = await settledRun(active.id);
+    expect(done).toMatchObject({ state: "done", reply: "받은 말: 길지만 계속 일함", error: null });
+    expect(readExit(runner.dir(active))).toMatchObject({ reason: "exit", code: 0 });
+  }, 30_000);
+
+  test("명시적으로 총 시간 제한을 둔 경우 넘으면 지킴이가 끝내고 실패로 적는다", async () => {
+    const runner = makeRunner();
+    const run = runner.enqueue({ bot, threadId: "cht_1", sessionId: SESSION, resume: false, limitMs: 1_200, idleLimitMs: 0, plan: plan("slow") });
     const failed = await settledRun(run.id);
     expect(failed.state).toBe("failed");
     expect(failed.error).toContain("시간 제한");

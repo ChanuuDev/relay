@@ -63,7 +63,7 @@ const goalItem = (): BotCommand => ({ kind: "command", ...GOAL });
 const GOAL_LIMIT = 3_800;
 /** 조건 없이 부른 `/goal`(지금 목표 보기)이나 목표를 푸는 말. */
 const GOAL_BARE = /^(?:clear|stop|off|reset|none|cancel)?$/i;
-/** 말에 `/goal`이 있는지. 목표를 이룰 때까지 도는 차례는 시간을 더 준다. */
+/** 말에 `/goal`이 있는지. 명시적으로 `deliveryMinutes`를 둔 경우 전달과 같은 시간 제한을 적용할 때 쓴다. */
 export const hasGoal = (said: string | undefined): boolean => Boolean(said && chatCommandTokens(said).some((token) => chatCommandName(token.value, (name) => name === GOAL.name)));
 
 const ORIGINS: Record<string, string> = { "(user)": "내 스킬", "(project)": "프로젝트", "(claude.ai sync)": "claude.ai" };

@@ -19,8 +19,6 @@ export const NATIVE_ADAPTER_ID = "native";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** 세션을 찾지 못해 새로 시작할 때 함께 보내는 앞선 대화의 글자 수 한도. */
 const HISTORY_LIMIT = 60_000;
-/** 전달로 받은 일은 여러 차례에 걸치므로(`relay loop next`를 되풀이한다) 채팅보다 길게 둔다. */
-const DELIVERY_MINUTES = 120;
 export const DELIVERY_NOTE = "(Relay 블루프린트 전달입니다. 사용자가 이 일을 끝까지 맡겼습니다. 진행과 답은 Relay Chat의 이 채팅에서도 보입니다.)";
 
 export const SCHEDULE_NOTE = "(Relay 예약 실행입니다. 사용자가 화면 앞에 없을 수 있으니 되묻지 말고 할 수 있는 데까지 마친 뒤 결과를 답에 적어 주세요. 답은 Relay Chat의 이 채팅에 남습니다.)";
@@ -148,7 +146,8 @@ export class NativeBotAdapter implements BotAdapter {
     }));
   }
 
-  get deliveryLimitMs() { return (this.options.config?.deliveryMinutes ?? DELIVERY_MINUTES) * 60_000; }
+  get turnLimitMs() { return this.options.config?.turnMinutes ? this.options.config.turnMinutes * 60_000 : undefined; }
+  get deliveryLimitMs() { return this.options.config?.deliveryMinutes ? this.options.config.deliveryMinutes * 60_000 : undefined; }
 
   /** 이 봇에게 일을 시킬 수 있는지 본다. */
   protected ready(targetId: string): { bot: NativeBot; cli: Turn["cli"] } | { error: string } {
@@ -175,7 +174,8 @@ export class NativeBotAdapter implements BotAdapter {
     const thread = chats.createThread({ adapterId: this.id, targetId: nativeTargetId(bot.id), targetName: bot.name, agent: NATIVE_BOT_ENGINE_LABELS[bot.engine], title });
     const run = this.launch({
       bot, cli, kind: "delivery", threadId: thread.id, deliveryId: request.deliveryId, sessionId: null, title,
-      text: `${DELIVERY_NOTE}\n\n${message}`, attachments: [], history: [], limitMs: this.deliveryLimitMs,
+      text: `${DELIVERY_NOTE}\n\n${message}`, attachments: [], history: [],
+      ...(this.deliveryLimitMs ? { limitMs: this.deliveryLimitMs } : {}),
     });
     if (run.id === undefined || run.state === "failed") {
       chats.deleteThread(thread.id);
@@ -210,7 +210,7 @@ export class NativeBotAdapter implements BotAdapter {
     const run = this.launch({
       bot, cli, kind: "delivery", threadId: thread.id, deliveryId: delivery.id, sessionId: sessionId && UUID.test(sessionId) ? sessionId : null, title,
       text: deliveryFollowUp(said, delivery.id),
-      attachments: [], history, limitMs: this.deliveryLimitMs, model: thread.model, effort: thread.effort,
+      attachments: [], history, ...(this.deliveryLimitMs ? { limitMs: this.deliveryLimitMs } : {}), model: thread.model, effort: thread.effort,
     });
     if (run.id === undefined || run.state === "failed") throw new RelayError("INTERNAL_ERROR", run.error ?? "봇을 시작하지 못했습니다.", 5, 502);
     chats.beginTurn(thread.id, said, this.ref(run));
@@ -301,7 +301,7 @@ export class NativeBotAdapter implements BotAdapter {
     const run = this.launch({
       bot, cli, kind: "schedule", threadId: thread.id, sessionId: before && UUID.test(before) ? before : null, title,
       text: `${SCHEDULE_NOTE}\n\n${schedule.text}`, attachments: [], history, model: thread.model, effort: thread.effort,
-      ...(this.options.config?.turnMinutes ? { limitMs: this.options.config.turnMinutes * 60_000 } : {}),
+      ...(this.turnLimitMs ? { limitMs: this.turnLimitMs } : {}),
     });
     if (run.id === undefined || run.state === "failed") {
       if (!known) chats.deleteThread(thread.id);
@@ -377,9 +377,10 @@ export class NativeBotAdapter implements BotAdapter {
     const fresh = () => ({ sessionId: randomUUID(), resume: false, text: turn.context ? withContext(turn.context, again) : text });
     // 이어 가려던 세션이 그 사이 지워졌을 때만 새 세션으로 한 번 더 보낸다. 새로 시작한 차례는 다시 시도하지 않는다.
     const tries = turn.sessionId ? [{ sessionId: turn.sessionId, resume: true, text }, fresh()] : [fresh()];
+    const limitMs = turn.deliveryId || hasGoal(turn.said) ? this.deliveryLimitMs : this.turnLimitMs;
     return this.runner.enqueue({
       id: turn.runId, bot, kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId, sessionId: tries[0]!.sessionId, resume: tries[0]!.resume,
-      ...(turn.deliveryId || hasGoal(turn.said) ? { limitMs: this.deliveryLimitMs } : this.options.config?.turnMinutes ? { limitMs: this.options.config.turnMinutes * 60_000 } : {}),
+      ...(limitMs ? { limitMs } : {}),
       plan: (files) => {
         const attempts = tries.map((item, index) => {
           const built = engine.command({
@@ -419,7 +420,7 @@ export class NativeBotAdapter implements BotAdapter {
     const known = textOf(request.externalRef?.sessionId);
     // 전달로 시작한 채팅에서 이어 말하면 그 전달의 일이다. 끝나면 전달의 상태도 따라온다.
     const deliveryId = textOf(request.externalRef?.deliveryId);
-    const limitMs = deliveryId || hasGoal(request.said) ? this.deliveryLimitMs : this.options.config?.turnMinutes ? this.options.config.turnMinutes * 60_000 : undefined;
+    const limitMs = deliveryId || hasGoal(request.said) ? this.deliveryLimitMs : this.turnLimitMs;
     const run = this.launch({
       ...ready, kind: "chat", threadId: request.threadId, deliveryId, sessionId: known && UUID.test(known) ? known : null, title: request.title,
       text, again, attachments: request.attachments ?? [], history: request.history, model: request.model, effort: request.effort, ...(limitMs ? { limitMs } : {}),

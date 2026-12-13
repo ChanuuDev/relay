@@ -8,7 +8,7 @@ import path from "node:path";
  *
  * Relay 서버는 에이전트 CLI를 직접 띄우지 않고 지킴이를 분리해 띄운다. 지킴이가 CLI를 자식으로 띄우고 끝까지 지킨다.
  * - 서버가 꺼지거나 다시 떠도(`relay web --reload`) 차례는 끊기지 않는다. 주고받는 것은 실행 폴더의 파일뿐이다.
- * - 서버가 꺼져 있어도 시간 제한이 듣는다. 넘으면 지킴이가 CLI와 그 자식을 끝낸다.
+ * - 서버가 꺼져 있어도 무응답 제한(및 명시적 총 시간 제한)이 듣는다. 넘으면 지킴이가 CLI와 그 자식을 끝낸다.
  * - 2초마다 `beat`를 새로 쓴다. 서버는 이 파일이 최근일 때만 차례가 살아 있다고 본다(PID는 다른 프로세스에 다시 쓰일 수 있다).
  * - 끝나면 종료 코드와 까닭을 `exit.json`에 남긴다.
  * - 이어 가려던 세션이 없어 바로 끝났으면 준비해 둔 둘째 시도(새 세션)로 한 번 더 돌린다.
@@ -31,7 +31,10 @@ export type RunSpec = {
   command: string;
   /** 작업 폴더(봇의 집 폴더). */
   cwd: string;
+  /** 총 실행 시간 제한(ms). 0 이하면 제한하지 않는다. */
   limitMs: number;
+  /** 출력·입력이 이 시간(ms) 동안 전혀 없을 때만 끝낸다. 0 이하면 제한하지 않는다. */
+  idleLimitMs?: number;
   /** 첫째가 본래 시도, 둘째는 세션이 없을 때의 새 세션 시도다. */
   attempts: RunAttempt[];
   beatMs?: number;
@@ -50,8 +53,8 @@ const LINGER_MS = 700;
 const FEED_MS = 120;
 
 export type RunExit = {
-  /** exit: CLI가 스스로 끝남 · timeout: 시간 제한으로 끝냄 · spawn_failed: 띄우지 못함 */
-  reason: "exit" | "timeout" | "spawn_failed";
+  /** exit: CLI가 스스로 끝남 · timeout: 시간 제한으로 끝냄 · idle_timeout: 무응답 제한으로 끝냄 · spawn_failed: 띄우지 못함 */
+  reason: "exit" | "timeout" | "idle_timeout" | "spawn_failed";
   code: number | null;
   error?: string;
   endedAt: number;
@@ -119,7 +122,7 @@ class LineTail {
  * CLI의 표준 입력을 맡는다: 첫 말을 넣고, 줄 파일에 붙는 줄을 넘기고, 답이 나오면 닫는다.
  * 돌려주는 함수는 지켜보기를 그만둔다.
  */
-function feedInput(stdin: Writable, first: string, control: string, outFile: string, outFrom: number): () => void {
+function feedInput(stdin: Writable, first: string, control: string, outFile: string, outFrom: number, onActivity?: () => void): () => void {
   const said = new LineTail();
   const out = new LineTail(outFrom);
   let talked = false;
@@ -131,6 +134,7 @@ function feedInput(stdin: Writable, first: string, control: string, outFile: str
     for (const line of said.read(file)) {
       if (!line.trim()) continue;
       if (line.includes('"type":"user"')) talked = true;
+      onActivity?.();
       stdin.write(`${line}\n`);
     }
   };
@@ -159,9 +163,9 @@ function feedInput(stdin: Writable, first: string, control: string, outFile: str
 /** 이어 가려던 세션이 없다는 말(차례로 Claude Code · Codex · Grok · Antigravity). 출력에 적는 CLI도, 오류 출력에 적는 CLI도 있다. */
 const SESSION_MISSING = /resume_target_not_found|No conversation found with session ID|no rollout found for thread id|Failed to restore session|conversation \\*"[^"\\]*\\*" not found/;
 
-type Ended = { code: number | null; timedOut: boolean; error?: string };
+type Ended = { code: number | null; timedOut: "timeout" | "idle_timeout" | null; error?: string };
 
-function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: number, onChild: (pid: number) => void): Promise<Ended> {
+function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: number | null, idleLimitMs: number | null, onChild: (pid: number) => void): Promise<Ended> {
   return new Promise((resolve) => {
     let input: number | undefined; let output: number | undefined; let errors: number | undefined;
     const closeAll = () => { for (const fd of [input, output, errors]) if (fd !== undefined) { try { closeSync(fd); } catch { /* 이미 닫혔다 */ } } };
@@ -170,19 +174,65 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
       // 덧붙여 연다. 둘째 시도의 줄이 첫째 시도의 줄 뒤에 이어진다.
       output = openSync(path.join(dir, OUT_FILE), "a");
       errors = openSync(path.join(dir, ERR_FILE), "a");
-    } catch (error) { closeAll(); resolve({ code: null, timedOut: false, error: (error as Error).message }); return; }
+    } catch (error) { closeAll(); resolve({ code: null, timedOut: null, error: (error as Error).message }); return; }
     let done = false;
     let unfeed = () => {};
-    const finish = (ended: Ended) => { if (done) return; done = true; clearTimeout(timer); unfeed(); closeAll(); resolve(ended); };
+    let limitTimer: ReturnType<typeof setTimeout> | null = null;
+    let idleTimer: ReturnType<typeof setInterval> | null = null;
+    const finish = (ended: Ended) => {
+      if (done) return;
+      done = true;
+      if (limitTimer) clearTimeout(limitTimer);
+      if (idleTimer) clearInterval(idleTimer);
+      unfeed();
+      closeAll();
+      resolve(ended);
+    };
     const outFrom = fstatSync(output).size;
-    // Windows 밖에서는 자식을 제 프로세스 묶음의 머리로 띄워, 시간 제한 때 그 묶음만 끝낼 수 있게 한다.
+    let lastOutSize = outFrom;
+    let lastErrSize = fstatSync(errors).size;
+    let lastActivityAt = Date.now();
+    let lastCheckedAt = lastActivityAt;
+    const touch = () => { lastActivityAt = Date.now(); };
+    // Windows 밖에서는 자식을 제 프로세스 묶음의 머리로 띄워, 멈출 때 그 묶음만 끝낼 수 있게 한다.
     const child = spawn(spec.command, attempt.args, { cwd: spec.cwd, stdio: [spec.control ? "pipe" : input, output, errors], windowsHide: true, detached: process.platform !== "win32" });
-    let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; if (child.pid) killTree(child.pid); }, Math.max(0, deadline - Date.now()));
+    let timedOut: "timeout" | "idle_timeout" | null = null;
+    if (deadline !== null) {
+      limitTimer = setTimeout(() => {
+        if (timedOut) return;
+        timedOut = "timeout";
+        if (child.pid) killTree(child.pid);
+      }, Math.max(0, deadline - Date.now()));
+    }
+    if (idleLimitMs !== null) {
+      const checkMs = Math.min(1_000, Math.max(50, Math.floor(idleLimitMs / 4)));
+      const sleepGap = Math.max(15_000, checkMs * 10);
+      idleTimer = setInterval(() => {
+        if (done || timedOut) return;
+        const now = Date.now();
+        // PC가 절전 상태였다가 깨어난 시간은 무응답 시간에 포함하지 않는다.
+        if (now - lastCheckedAt > sleepGap) lastActivityAt += now - lastCheckedAt;
+        lastCheckedAt = now;
+        let outSize = lastOutSize;
+        let errSize = lastErrSize;
+        try { if (output !== undefined) outSize = fstatSync(output).size; } catch { /* 이미 닫혔다 */ }
+        try { if (errors !== undefined) errSize = fstatSync(errors).size; } catch { /* 이미 닫혔다 */ }
+        if (outSize !== lastOutSize || errSize !== lastErrSize) {
+          lastOutSize = outSize;
+          lastErrSize = errSize;
+          lastActivityAt = now;
+          return;
+        }
+        if (now - lastActivityAt >= idleLimitMs) {
+          timedOut = "idle_timeout";
+          if (child.pid) killTree(child.pid);
+        }
+      }, checkMs);
+    }
     child.once("error", (error) => finish({ code: null, timedOut, error: error.message }));
     child.once("exit", (code) => finish({ code, timedOut }));
     if (child.pid) onChild(child.pid);
-    if (spec.control && child.stdin) unfeed = feedInput(child.stdin, readFileSync(path.join(dir, attempt.stdin), "utf8"), spec.control, path.join(dir, OUT_FILE), outFrom);
+    if (spec.control && child.stdin) unfeed = feedInput(child.stdin, readFileSync(path.join(dir, attempt.stdin), "utf8"), spec.control, path.join(dir, OUT_FILE), outFrom, touch);
   });
 }
 
@@ -197,14 +247,15 @@ export async function runShim(dir: string): Promise<number> {
   try { spec = readRunSpec(dir); } catch (error) { leave({ reason: "spawn_failed", code: null, error: (error as Error).message, endedAt: Date.now() }); return 1; }
   if (existsSync(exitFile)) return 0;
   const timer = setInterval(beat, Math.max(50, spec.beatMs ?? 2_000));
-  const deadline = Date.now() + Math.max(1_000, spec.limitMs);
-  let ended: Ended = { code: null, timedOut: false };
+  const deadline = spec.limitMs > 0 ? Date.now() + Math.max(1_000, spec.limitMs) : null;
+  const idleLimitMs = spec.idleLimitMs && spec.idleLimitMs > 0 ? Math.max(1_000, spec.idleLimitMs) : null;
+  let ended: Ended = { code: null, timedOut: null };
   try {
     for (const [index, attempt] of spec.attempts.slice(0, 2).entries()) {
       // 첫 시도가 닫아 둔 줄 파일을 다시 연다.
       if (index > 0 && spec.control && existsSync(closedControl(spec.control))) { try { renameSync(closedControl(spec.control), spec.control); } catch { /* 줄을 더 받지 못할 뿐이다 */ } }
       if (index > 0) appendFileSync(path.join(dir, OUT_FILE), `${retryMarker(attempt.sessionId)}\n`);
-      ended = await runAttempt(dir, spec, attempt, deadline, (pid) => {
+      ended = await runAttempt(dir, spec, attempt, deadline, idleLimitMs, (pid) => {
         try { writeFileSync(path.join(dir, PIDS_FILE), JSON.stringify({ shim: process.pid, child: pid })); } catch { /* 알려 주지 못해도 돈다 */ }
       });
       const missing = !ended.timedOut && !ended.error && ended.code !== 0 && SESSION_MISSING.test(`${tailText(path.join(dir, OUT_FILE))}\n${tailText(path.join(dir, ERR_FILE))}`);
@@ -215,7 +266,7 @@ export async function runShim(dir: string): Promise<number> {
   if (spec.control) { try { renameSync(spec.control, closedControl(spec.control)); } catch { /* 이미 닫혔다 */ } }
   leave(ended.error
     ? { reason: "spawn_failed", code: null, error: ended.error, endedAt: Date.now() }
-    : { reason: ended.timedOut ? "timeout" : "exit", code: ended.code, endedAt: Date.now() });
+    : { reason: ended.timedOut ?? "exit", code: ended.code, endedAt: Date.now() });
   return 0;
 }
 

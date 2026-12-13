@@ -116,7 +116,7 @@ test("실제 CLI와 훅은 원격 HTTP를 사용하고 지연 훅은 2초 안에
   expect(result.code).toBe(0); expect(result.data.session.providerSessionId).toBe("cli");
   slow = true;
   const started = Date.now();
-  const child = Bun.spawn([process.execPath, path.join(root, "src/index.ts"), "hook", "codex", "--data-dir", f.dir], { env: process.env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  const child = Bun.spawn([process.execPath, path.join(root, "src/index.ts"), "hook", "codex", "--data-dir", f.dir], { env: { ...process.env, RELAY_BOT_ID: undefined, RELAY_RUN_ID: undefined, RELAY_CHAT_ID: undefined }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   child.stdin.write(JSON.stringify({ session_id: "hook", cwd: root })); child.stdin.end();
   const [out] = await Promise.all([new Response(child.stdout).text(), child.exited]);
   expect(JSON.parse(out).hookSpecificOutput).toBeDefined();

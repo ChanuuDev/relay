@@ -8,10 +8,11 @@ import { directory, integer } from "./validation";
 export interface OrcaBotConfig { enabled?: boolean; acceptRemote?: boolean; cli?: string | null; allowedBots?: string[]; pollSeconds?: number }
 /**
  * Relay 내장 봇(Relay가 에이전트 CLI를 직접 띄우는 봇). claudeCli: Claude Code 실행 파일 경로(비면 PATH에서 찾는다),
- * maxRuns: 한 번에 도는 차례 수, turnMinutes: 한 차례의 시간 제한, journalDays: 끝난 차례의 일지를 두는 날 수,
+ * maxRuns: 한 번에 도는 차례 수, idleMinutes: 응답이 없을 때 멈추는 시간(기본 30분, 0이면 제한 없음),
+ * turnMinutes/deliveryMinutes: 필요할 때만 거는 총 실행 시간 제한(기본 제한 없음), journalDays: 끝난 차례의 일지를 두는 날 수,
  * acceptRemote: 다른 기기에서 온 전달을 받을지(기본 받지 않는다).
  */
-export interface NativeBotConfig { enabled?: boolean; acceptRemote?: boolean; claudeCli?: string | null; codexCli?: string | null; antigravityCli?: string | null; grokCli?: string | null; maxRuns?: number; turnMinutes?: number; deliveryMinutes?: number; journalDays?: number }
+export interface NativeBotConfig { enabled?: boolean; acceptRemote?: boolean; claudeCli?: string | null; codexCli?: string | null; antigravityCli?: string | null; grokCli?: string | null; maxRuns?: number; turnMinutes?: number; deliveryMinutes?: number; idleMinutes?: number; journalDays?: number }
 /** 에이전트 CLI마다 실행 파일의 경로를 적는 자리. 비우면 PATH와 기본 설치 자리에서 찾는다. */
 const NATIVE_CLI_KEYS = ["claudeCli", "codexCli", "antigravityCli", "grokCli"] as const;
 export interface BotsConfig { orca?: OrcaBotConfig; native?: NativeBotConfig }
@@ -126,7 +127,7 @@ export function loadConfig(dataDir?: string, port?: string, options: { lenient?:
     if (rawBots.native !== undefined) {
       if (!rawBots.native || Array.isArray(rawBots.native) || typeof rawBots.native !== "object") throw new RelayError("INVALID_CONFIG", "bots.native는 객체여야 합니다.");
       const n = rawBots.native as Record<string, unknown>;
-      if (Object.keys(n).some(k => !["enabled", "acceptRemote", ...NATIVE_CLI_KEYS, "maxRuns", "turnMinutes", "deliveryMinutes", "journalDays"].includes(k))) {
+      if (Object.keys(n).some(k => !["enabled", "acceptRemote", ...NATIVE_CLI_KEYS, "maxRuns", "turnMinutes", "deliveryMinutes", "idleMinutes", "journalDays"].includes(k))) {
         throw new RelayError("INVALID_CONFIG", "bots.native에 허용하지 않는 키가 있습니다.");
       }
       if (n.enabled !== undefined && typeof n.enabled !== "boolean") throw new RelayError("INVALID_CONFIG", "bots.native.enabled는 boolean이어야 합니다.");
@@ -139,8 +140,9 @@ export function loadConfig(dataDir?: string, port?: string, options: { lenient?:
         clis[key] = value === null ? null : (value as string).trim();
       }
       const maxRuns = n.maxRuns === undefined ? undefined : integer(n.maxRuns, "bots.native.maxRuns", 2, 1, 8);
-      const turnMinutes = n.turnMinutes === undefined ? undefined : integer(n.turnMinutes, "bots.native.turnMinutes", 30, 1, 720);
-      const deliveryMinutes = n.deliveryMinutes === undefined ? undefined : integer(n.deliveryMinutes, "bots.native.deliveryMinutes", 120, 1, 1440);
+      const turnMinutes = n.turnMinutes === undefined ? undefined : integer(n.turnMinutes, "bots.native.turnMinutes", 0, 0, 720);
+      const deliveryMinutes = n.deliveryMinutes === undefined ? undefined : integer(n.deliveryMinutes, "bots.native.deliveryMinutes", 0, 0, 1440);
+      const idleMinutes = n.idleMinutes === undefined ? undefined : integer(n.idleMinutes, "bots.native.idleMinutes", 30, 0, 1440);
       const journalDays = n.journalDays === undefined ? undefined : integer(n.journalDays, "bots.native.journalDays", 7, 0, 365);
       native = {
         ...(n.enabled !== undefined ? { enabled: n.enabled } : {}),
@@ -149,6 +151,7 @@ export function loadConfig(dataDir?: string, port?: string, options: { lenient?:
         ...(maxRuns !== undefined ? { maxRuns } : {}),
         ...(turnMinutes !== undefined ? { turnMinutes } : {}),
         ...(deliveryMinutes !== undefined ? { deliveryMinutes } : {}),
+        ...(idleMinutes !== undefined ? { idleMinutes } : {}),
         ...(journalDays !== undefined ? { journalDays } : {}),
       };
     }

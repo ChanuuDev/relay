@@ -1,5 +1,5 @@
 // 테스트용 가짜 에이전트 CLI. Claude Code의 stream-json 줄 모양을 흉내 내 천천히 쓴다.
-// 인자: --scenario <ok|slow|crash|missing|silent> [--resume <id> | --session-id <id>] [--delay <ms>]
+// 인자: --scenario <ok|slow|pulse|crash|missing|silent> [--resume <id> | --session-id <id>] [--delay <ms>]
 export {};
 
 const args = process.argv.slice(2);
@@ -88,6 +88,13 @@ emit({ type: "assistant", message: { model: using, content: [{ type: "tool_use",
 await sleep(delay);
 if (scenario === "crash") { process.stderr.write("first line\nboom: agent crashed\n"); process.exit(3); }
 if (scenario === "slow") await sleep(60_000);
+if (scenario === "pulse") {
+  // 무응답 제한보다 총 실행 시간이 길어도 주기적으로 진행 출력이 있으면 끊기지 않아야 한다.
+  for (let i = 0; i < 8; i += 1) {
+    await sleep(delay);
+    emit({ type: "assistant", message: { model: using, content: [{ type: "text", text: `진행 ${i + 1}` }] }, parent_tool_use_id: null });
+  }
+}
 emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] }, parent_tool_use_id: null });
 const denials: unknown[] = [];
 if (scenario === "denied") {

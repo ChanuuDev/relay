@@ -480,7 +480,7 @@ describe("블루프린트 전달", () => {
     const thread = chats.thread(id)!;
     expect(thread).toMatchObject({ title: "전달: 배포 정리", targetName: "조수", agent: "Claude Code", state: "working" });
     const run = runOf(id);
-    expect(run).toMatchObject({ kind: "delivery", deliveryId: sent.id, resume: false, limitMs: 120 * 60_000 });
+    expect(run).toMatchObject({ kind: "delivery", deliveryId: sent.id, resume: false, limitMs: 0 });
     expect(thread.externalRef).toEqual({ engine: "claude", sessionId: run.sessionId, runId: run.id, deliveryId: sent.id });
     expect(await registry.openChat(sent)).toEqual({ ok: true, threadId: id });
 
@@ -555,7 +555,7 @@ describe("블루프린트 전달", () => {
     chat.retry(id);
     await chat.settled();
     const again = runOf(id);
-    expect(again).toMatchObject({ kind: "chat", deliveryId: crashed.id, limitMs: 120 * 60_000 });
+    expect(again).toMatchObject({ kind: "chat", deliveryId: crashed.id, limitMs: 0 });
     // 전달로 시작한 채팅에는 「relay inbox reply로 회신하지 않습니다」는 채팅의 첫 안내를 붙이지 않는다.
     expect(saidIn(again)).not.toContain(CHAT_FIRST_NOTE);
     await rested(id);
@@ -620,8 +620,10 @@ describe("bots.native 설정", () => {
     const dir = temporary();
     try {
       const write = (bots: unknown) => writeFileSync(path.join(dir, "config.json"), JSON.stringify({ bots }));
-      write({ native: { enabled: true, claudeCli: " C:/tools/claude.exe ", maxRuns: 3, turnMinutes: 45, deliveryMinutes: 240, journalDays: 0, acceptRemote: false }, orca: { enabled: false } });
-      expect(loadConfig(dir).bots).toEqual({ orca: { enabled: false }, native: { enabled: true, acceptRemote: false, claudeCli: "C:/tools/claude.exe", maxRuns: 3, turnMinutes: 45, deliveryMinutes: 240, journalDays: 0 } });
+      write({ native: { enabled: true, claudeCli: " C:/tools/claude.exe ", maxRuns: 3, turnMinutes: 45, deliveryMinutes: 240, idleMinutes: 20, journalDays: 0, acceptRemote: false }, orca: { enabled: false } });
+      expect(loadConfig(dir).bots).toEqual({ orca: { enabled: false }, native: { enabled: true, acceptRemote: false, claudeCli: "C:/tools/claude.exe", maxRuns: 3, turnMinutes: 45, deliveryMinutes: 240, idleMinutes: 20, journalDays: 0 } });
+      write({ native: { turnMinutes: 0, deliveryMinutes: 0, idleMinutes: 0 } });
+      expect(loadConfig(dir).bots).toEqual({ native: { turnMinutes: 0, deliveryMinutes: 0, idleMinutes: 0 } });
       write({ native: { model: "x" } });
       expect(() => loadConfig(dir)).toThrow("bots.native에 허용하지 않는 키");
       write({ native: { maxRuns: 0 } });
