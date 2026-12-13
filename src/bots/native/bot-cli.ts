@@ -112,9 +112,9 @@ export function botCommands(program: Command, tools: Tools) {
       print(c, tools, data, detail(data.bot, data.soul));
     });
 
-  bot.command("add <name>").description("봇 만들기. 권한 수준을 주지 않으면 작업(work)이다")
+  bot.command("add <name>").description("봇 만들기. 기본은 전체 액세스(full), --ask 또는 --allow를 주면 작업(work)")
     .option("--description <text>", "맡은 일 한 줄")
-    .option("--level <level>", `권한 수준: ${NATIVE_BOT_LEVELS.join(" | ")} (읽기 · 작업 · 전부)`)
+    .option("--level <level>", `권한 수준: ${NATIVE_BOT_LEVELS.join(" | ")} (플랜 · 작업 · 전체 액세스)`)
     .option("--engine <engine>", `에이전트: ${NATIVE_BOT_ENGINES.join(" | ")} (기본 claude, 만든 뒤에는 바꿀 수 없다)`)
     .option("--model <name>", "모델 (비우면 CLI 기본. 목록은 relay bot models)")
     .option("--effort <level>", `추론 강도: ${NATIVE_BOT_EFFORTS.join(" | ")} (모델마다 받는 값이 다르다)`)
@@ -125,7 +125,7 @@ export function botCommands(program: Command, tools: Tools) {
     .option("--disabled", "꺼 둔 채로 만들기")
     .action(async (name: string, o: { ask?: boolean; description?: string; level?: string; engine?: string; model?: string; effort?: string; project: string[]; allow: string[]; mcpFile?: string; disabled?: boolean }, c: Command) => {
       const input = parseNativeBotInput({
-        name, description: o.description ?? "", engine: o.engine ?? "claude", level: o.level ?? "work", model: o.model ?? null, effort: o.effort ?? null,
+        name, description: o.description ?? "", engine: o.engine ?? "claude", level: o.level, model: o.model ?? null, effort: o.effort ?? null,
         projectPaths: folders(o.project), allowedTools: o.allow, mcp: mcpOf(o.mcpFile) ?? "", ask: Boolean(o.ask), enabled: !o.disabled,
       }) as NativeBotInput;
       const data = await withBots(c, true, (bots) => ({ schemaVersion: 1 as const, bot: nativeBotView(bots, createNativeBot(bots, input)) }));

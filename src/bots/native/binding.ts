@@ -83,7 +83,7 @@ function differences(bot: NativeBot, engine: NativeBotEngine): string[] {
   if (bot.level === "work" && bot.allowedTools.length) notes.push(`더 허락한 명령 ${bot.allowedTools.length}개는 ${NATIVE_BOT_ENGINE_LABELS[bot.engine]}에서만 씁니다.`);
   const servers = bot.level === "read" ? [] : nativeBotMcpServers(bot.mcp);
   if (NATIVE_BOT_ENGINE_FEATURES[bot.engine].mcp && servers.length) notes.push(`MCP 서버(${servers.slice(0, 4).join(", ")}${servers.length > 4 ? " 외" : ""})는 ${NATIVE_BOT_ENGINE_LABELS[bot.engine]}에서만 씁니다.`);
-  if (!BOT_ENGINES[engine].live) notes.push(`${label}에서는 답하는 중에 말을 더할 수 없습니다.`);
+  if (!BOT_ENGINES[engine].live) notes.push(`${label}에서는 작업 중에 보낸 말을 작업이 끝난 뒤 이어서 전달합니다.`);
   if (engine === "codex" && bot.level !== "full") notes.push("Codex는 샌드박스 안에서 돌아 인터넷을 쓰지 못합니다.");
   return notes;
 }

@@ -26,10 +26,8 @@ interface NavState {
   page: HomePage;
   query: string;
   panel: Side | null;
-  /** 왼쪽 패널에서 「전체 앱」 목록을 보고 있다. */
-  allApps: boolean;
 }
-export const useMobileNav = create<NavState>(() => ({ visits: loadVisits(), page: "home", query: "", panel: null, allApps: false }));
+export const useMobileNav = create<NavState>(() => ({ visits: loadVisits(), page: "home", query: "", panel: null }));
 
 /** 기기에는 열어 본 항목의 참조만 남기고 제목·경로는 현재 목록에서 읽는다. */
 function remember({ app, item }: Entry) {
@@ -48,7 +46,7 @@ const here = (): Entry => {
 };
 
 export function showHome(page: HomePage = "home") {
-  useMobileNav.setState({ page, panel: null, allApps: false });
+  useMobileNav.setState({ page, panel: null });
   if (current()) useDesktop.setState({ focused: null });
   else record(null);
 }
@@ -99,7 +97,7 @@ function record(app: AppId | null) {
   if (at?.panel) {
     if (at.app !== next.app) arrived = performance.now();
     history.replaceState(next, "");
-    useMobileNav.setState({ panel: null, allApps: false });
+    useMobileNav.setState({ panel: null });
     return;
   }
   if (at && at.app === next.app && at.item === next.item && at.page === next.page) return;
@@ -113,7 +111,7 @@ function record(app: AppId | null) {
 export function openPanel(panel: Side) {
   const { panel: now } = useMobileNav.getState();
   if (now === panel) return;
-  useMobileNav.setState({ panel, allApps: false });
+  useMobileNav.setState({ panel });
   settled(() => {
     const at = entryOf(history.state);
     if (at?.panel) history.replaceState({ ...here(), panel, under: at.under }, "");
@@ -122,7 +120,7 @@ export function openPanel(panel: Side) {
 }
 export function closePanel() {
   if (!useMobileNav.getState().panel) return;
-  useMobileNav.setState({ panel: null, allApps: false });
+  useMobileNav.setState({ panel: null });
   settled(() => {
     const at = entryOf(history.state);
     if (!at?.panel) return;
@@ -151,12 +149,12 @@ function goBack(event: PopStateEvent) {
   if (!entry) return;
   if (entry.app && useMobileNav.getState().panel && !entry.panel && entry.app === current() && entry.item !== readItem(entry.app)) {
     // 패널을 연 채 항목을 바꿨다. 뒤로 가기는 패널만 닫고 지금 보는 항목에 머문다.
-    useMobileNav.setState({ panel: null, allApps: false });
+    useMobileNav.setState({ panel: null });
     if (!moved(entry.item)) { history.replaceState(here(), ""); return; }
     travel(() => history.forward(), () => history.replaceState(here(), ""));
     return;
   }
-  useMobileNav.setState({ panel: entry.panel ?? null, allApps: false, page: entry.page ?? "home", query: entry.query ?? "" });
+  useMobileNav.setState({ panel: entry.panel ?? null, page: entry.page ?? "home", query: entry.query ?? "" });
   returning = true;
   try {
     if (!entry.app) { useDesktop.setState({ focused: null }); return; }
@@ -173,7 +171,7 @@ export function startNav() {
     history.replaceState({ ...here(), root: true }, "");
     history.pushState(here(), "");
   } else history.replaceState(here(), "");
-  useMobileNav.setState({ panel: null, allApps: false });
+  useMobileNav.setState({ panel: null });
   remember(here());
   ignored = 0; waiting = [];
   const stopApps = useDesktop.subscribe((state, before) => { if (state.focused !== before.focused) record(current()); });
@@ -183,7 +181,7 @@ export function startNav() {
   return () => { stopApps(); stopItems(); window.removeEventListener("popstate", goBack); for (const type of ["pointerdown", "keydown"]) window.removeEventListener(type, press, true); };
 }
 
-/** 왼쪽 패널에서 앱을 고른다. 그 앱에서 마지막에 하던 일이 보인다. 지금 앱을 다시 고르면 패널만 닫는다. */
+/** 홈에서 앱을 고른다. 메모는 메모 홈에서 시작한다. */
 export function pickApp(app: AppId) {
   if (app === current()) { closePanel(); return; }
   if (app === "notes" && (!current() || !useDesktop.getState().windows.notes.open)) {

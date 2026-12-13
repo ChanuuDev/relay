@@ -237,6 +237,11 @@ describe("봇의 지침", () => {
     expect(codex).toContain("샌드박스");
     expect(codex).not.toContain("@SOUL.md");
     expect(codex).toContain("세션 기록(`relay record`");
+    for (const engine of ["claude", "codex", "antigravity", "grok"] as const) {
+      const plan = botInstructions(bot({ engine, level: "read" }), carry);
+      expect(plan).toContain("플랜");
+      expect(plan).toContain("구현하지 않고");
+    }
     const grok = botInstructions(bot({ engine: "grok", allowedTools: ["Bash(git status *)"] }), carry);
     expect(grok).toContain("차례가 그 자리에서 끝나");
     expect(grok).toContain("`git status *`");

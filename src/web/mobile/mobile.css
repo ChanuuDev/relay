@@ -79,42 +79,32 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 .m-panel[data-open] { transform: none; visibility: visible; box-shadow: var(--m-shadow); transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
 .m-panel-head { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding: 14px 12px 10px var(--m-gap); }
 .m-panel-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: calc(22px * var(--font-scale)); line-height: calc(30px * var(--font-scale)); font-weight: 700; letter-spacing: -.03em; text-overflow: ellipsis; white-space: nowrap; }
-.m-panel-head .m-brand { font-size: calc(30px * var(--font-scale)); line-height: calc(36px * var(--font-scale)); letter-spacing: -.045em; }
 .m-close { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--foreground); }
 .m-close:active { background: var(--glass-control-hover); }
 .m-close svg { width: 22px; height: 22px; }
 
-.m-apps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; flex: 0 0 auto; padding: 6px var(--m-gap) 4px; }
-.m-tile { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 72px; padding: 10px 4px; border: 1px solid var(--m-edge); border-radius: 18px;
-  background: var(--m-glass); color: var(--foreground); font: inherit; font-size: min(var(--fs-11), 4.15vw, 17px); line-height: calc(18px * var(--font-scale)); font-weight: 550; letter-spacing: -.02em; transition: background-color .15s ease-out, border-color .15s ease-out; }
-.m-tile > span:first-of-type { max-width: 100%; white-space: nowrap; }
-.m-tile svg { width: 21px; height: 21px; }
-.m-tile[aria-current] { border-color: var(--m-picked-edge); background: var(--m-picked); color: var(--m-picked-text); font-weight: 650; }
-.m-tile:active:not([aria-current]) { background: var(--glass-control-hover); }
-.m-tile .m-count { position: absolute; top: 6px; right: 6px; }
 .m-count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary); color: var(--primary-foreground); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 
 .m-panel-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 0 var(--m-gap) 16px; scrollbar-width: none; }
 .m-panel-scroll::-webkit-scrollbar { display: none; }
-.m-panel-scroll[hidden] { display: none; }
-.m-panel-label { margin: 18px 0 8px; font-size: calc(15px * var(--font-scale)); line-height: calc(21px * var(--font-scale)); font-weight: 650; letter-spacing: -.02em; }
 .m-panel-list { display: flex; flex-direction: column; overflow: hidden; padding-inline: 0; padding-bottom: 0; }
-.m-panel-list > .m-panel-label { flex: 0 0 auto; padding-inline: var(--m-gap); }
 .m-panel-list > .m-slot { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.m-panel-foot { display: flex; flex: none; padding: 5px var(--m-gap) 8px; border-top: 1px solid var(--m-line); }
+.m-panel-foot button { display: flex; align-items: center; justify-content: center; flex: 1; gap: 8px; min-height: 46px; padding: 0; border: 0; border-radius: 14px; background: none; color: var(--foreground); font: inherit; }
+.m-panel-foot button:active { background: var(--glass-control-hover); }
+.m-panel-foot svg { width: 19px; height: 19px; color: var(--muted-foreground); }
 .m-slot[hidden] { display: none; }
 .m-none { margin: 40px 0; color: var(--muted-foreground); text-align: center; }
 .m-rows { margin: 0; padding: 0; list-style: none; }
 .m-row { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 56px; padding: 8px 2px; border: 0; background: none; color: var(--foreground); font: inherit; text-align: left; }
 .m-row > svg:first-child { width: 21px; height: 21px; color: var(--muted-foreground); }
 .m-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.m-row > span[aria-hidden] { flex: 0 0 auto; overflow: visible; }
+.m-row > span:is([aria-hidden], [role="img"]) { flex: 0 0 auto; overflow: visible; }
 .m-row small { display: block; color: var(--muted-foreground); font-size: var(--fs-11); line-height: calc(19px * var(--font-scale)); }
 .m-row-go { width: 17px; height: 17px; color: var(--muted-foreground); }
 .m-rows > li + li { border-top: 1px solid var(--m-line); }
 .m-row[aria-current] { color: var(--m-picked-text); font-weight: 650; }
 .m-row[aria-current] > svg:first-child { color: inherit; }
-.m-panel-foot { flex: 0 0 auto; padding: 4px var(--m-gap) 10px; border-top: 1px solid var(--m-line); }
-.m-panel-foot .m-row + .m-row { border-top: 1px solid var(--m-line); }
 
 /* ── 앱의 틀: 창 대신 본문을 채우는 한 장 ─────────────────── */
 .m-window.window { position: relative; inset: auto; flex: 1; min-width: 0; min-height: 0; }
@@ -212,7 +202,7 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 
 /* ── 손가락: 누르는 자리는 44px 이상 ──────────────────────── */
 /* 길게 누르면 메뉴가 열리는 줄은 글자가 골라지지 않는다. */
-.mobile :is(button, .m-row, .tree-row, .m-tile) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.mobile :is(button, .m-row, .tree-row) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .mobile .planner-switch { width: 50px; height: 30px; }
 .mobile .planner-switch span::after { width: 24px; height: 24px; top: 3px; left: 3px; }
 .mobile .planner-switch input:checked + span { background: var(--primary); }

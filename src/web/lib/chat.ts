@@ -154,7 +154,7 @@ interface ChatState {
   draft(bot: ChatBot): void;
   toggle(botId: string): void;
   /** tune(모델·추론 강도)은 새 채팅을 시작할 때만 쓴다(이미 있는 채팅은 setModel·setEffort로 바꿔 둔다). */
-  send(text: string, attachments: ChatAttachment[], tune?: ChatTune): Promise<boolean>;
+  send(text: string, attachments: ChatAttachment[], tune?: ChatTune, intent?: "steer" | "queue"): Promise<boolean>;
   /** 이 채팅의 모델. null이면 봇 설정을 따른다. 다음 말부터 적용된다. */
   setModel(id: string, model: string | null): Promise<boolean>;
   /** 이 채팅의 추론 강도. null이면 봇 설정을 따른다. 다음 말부터 적용된다. */
@@ -320,7 +320,7 @@ export const useChat = create<ChatState>((set, get) => {
       });
     },
 
-    async send(text, attachments, tune) {
+    async send(text, attachments, tune, intent = "steer") {
       const { view, posting, hosted } = get();
       if (posting || view.kind === "none") return false;
       set({ posting: true, notice: null });
@@ -333,7 +333,7 @@ export const useChat = create<ChatState>((set, get) => {
         } else {
           const { id } = view, thread = threadOf(id), url = `${API}/${encodeURIComponent(id)}/messages`;
           // 답하는 중에 더하는 말은 지금 도는 실행을 짚는다. 그사이 끝났으면 다음 차례로 넘어가지 않고 실패한다.
-          const body = { text, attachments, ...(thread?.state === "working" && thread.pendingTurn ? { intent: "steer", ...runOf(id) } : {}) };
+          const body = { text, attachments, ...(thread?.state === "working" && thread.pendingTurn ? { intent, ...runOf(id) } : {}) };
           answer = thread?.routeVersion !== undefined ? await once(`send:${id}`, JSON.stringify(body), url, ({ requestId }) => ({ ...body, requestId }), { pc: pcId() }) : await plain(url, body);
         }
         const { data } = answer;

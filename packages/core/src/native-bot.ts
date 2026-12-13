@@ -8,9 +8,10 @@ import { invalid } from "./errors.js";
 /** read: 읽기와 검색만 · work: 허락한 폴더 안에서 고치고 허락한 명령을 실행 · full: 묻지 않고 모든 도구 */
 export const NATIVE_BOT_LEVELS = ["read", "work", "full"] as const;
 export type NativeBotLevel = (typeof NATIVE_BOT_LEVELS)[number];
-export const NATIVE_BOT_LEVEL_LABELS: Record<NativeBotLevel, string> = { read: "읽기", work: "작업", full: "전부" };
+export const DEFAULT_NATIVE_BOT_LEVEL: NativeBotLevel = "full";
+export const NATIVE_BOT_LEVEL_LABELS: Record<NativeBotLevel, string> = { read: "플랜", work: "작업", full: "전체 액세스" };
 export const NATIVE_BOT_LEVEL_HINTS: Record<NativeBotLevel, string> = {
-  read: "집 폴더와 허락한 폴더를 읽고 찾습니다. 파일을 고치거나 명령을 실행하지 않습니다.",
+  read: "읽기 전용으로 조사합니다. 변경 요청에는 구현하지 않고 작업 순서와 검증 계획을 제시합니다.",
   work: "허락한 폴더 안에서 파일을 고치고(지우기·옮기기 포함), 허락한 명령을 실행합니다.",
   full: "묻지 않고 모든 도구를 씁니다. 이 PC에서 내가 할 수 있는 일을 모두 할 수 있습니다.",
 };
@@ -227,7 +228,9 @@ export function parseNativeBotInput(value: unknown, partial = false): Partial<Na
     result.effort = parseNativeBotEffort(value.effort);
   }
   if (!partial || has("level")) {
-    const level = value.level ?? "work";
+    // 승인이나 허용 목록을 지정한 기존 호출은 제한된 작업 권한을 유지한다.
+    const restricted = value.ask === true || (Array.isArray(value.allowedTools) && value.allowedTools.length > 0);
+    const level = value.level === undefined && !partial ? (restricted ? "work" : DEFAULT_NATIVE_BOT_LEVEL) : value.level;
     if (!(NATIVE_BOT_LEVELS as readonly unknown[]).includes(level)) invalid(`level: ${NATIVE_BOT_LEVELS.join("·")} 가운데 하나여야 합니다.`);
     result.level = level as NativeBotLevel;
   }

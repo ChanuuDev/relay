@@ -1,16 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { create } from "zustand";
 import { ArrowUp, Square } from "lucide-react";
-import { chatCommandName, chatCommandTokens, chatMentionTokens, chatTrigger, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, type ChatContext } from "@relay/core";
+import { chatCommandName, chatCommandTokens, chatMentionTokens, chatTrigger, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, type ChatContext, type NativeBotLevel } from "@relay/core";
 import { touchScreen } from "../../lib/touch";
 import { useChat, type ChatAttachment, type ChatThread, type ChatTune } from "../../lib/chat";
-import { effortsOf, errorText, useNativeBots } from "../../lib/native-bots";
+import { canConfigureBots, effortsOf, errorText, useNativeBots } from "../../lib/native-bots";
 import { commandToken, fileToken, folderToken, insertToken, rememberCommand, withoutMention } from "../../lib/chat-complete";
 import { commandsKey, useChatCommands } from "../../lib/chat-commands";
 import { readDrafts, touchDraft } from "../../lib/chat-drafts";
 import { holdReload } from "../../lib/hold";
 import { useRoute, useRouteOf } from "../../lib/chat-route";
-import { AgentSelect, RouteStrip } from "./chat-agent-select";
+import { AgentSelect, ModeSelect, RouteStrip } from "./chat-agent-select";
 import { AttachMenu, AttachmentChips, attachmentKey, uploadAttachments, uploadFilesOf } from "./chat-attach";
 import { ChatComplete, type CompleteHandle, type CompletePick } from "./chat-complete";
 import { ChatEditor, type ChatEditorHandle } from "./chat-editor";
@@ -130,7 +130,18 @@ export function ChatComposer({ draftKey, botName, working, open, thread, relayBo
   // 답하는 중에는 그 에이전트에게만 말을 더할 수 있다. 다른 에이전트를 골라 두었으면 끝날 때까지 기다린다.
   const elsewhere = Boolean(route && working && (thread?.pendingTurn?.engine ?? route.active) !== route.target.engine);
   const steering = open && !elsewhere;
-  const ready = !posting && !routing && !unsure && !offline && (!working || steering) && !uploading && (text.trim().length > 0 || attachments.length > 0);
+  const queue = working && !open && !elsewhere && Boolean(thread?.pendingTurn && thread.routeVersion !== undefined);
+  const [savingMode, setSavingMode] = useState(false);
+  async function changeMode(level: NativeBotLevel, ask: boolean) {
+    if (!ownBot || savingMode) return;
+    setSavingMode(true);
+    try {
+      await useNativeBots.getState().update(ownBot.id, { level, ask });
+      if (threadId) void useChat.getState().loadTargets(threadId, true);
+    } catch (error) { useChat.getState().say(errorText(error)); }
+    finally { setSavingMode(false); }
+  }
+  const ready = !savingMode && !posting && !routing && !unsure && !offline && (!working || steering || queue) && !uploading && (text.trim().length > 0 || attachments.length > 0);
   const cleared = useComposer((state) => state.sent[draftKey]);
   const seen = useRef(cleared);
   useEffect(() => {
@@ -219,7 +230,7 @@ export function ChatComposer({ draftKey, botName, working, open, thread, relayBo
     event?.preventDefault();
     if (!ready) return;
     const sent = { text, attachments };
-    const posted = route && threadId && !working ? useRoute.getState().start(threadId, { text: text.trim(), attachments }) : useChat.getState().send(text.trim(), attachments, draftTune);
+    const posted = route && threadId && !working ? useRoute.getState().start(threadId, { text: text.trim(), attachments }) : useChat.getState().send(text.trim(), attachments, draftTune, queue ? "queue" : "steer");
     if (await posted) useComposer.getState().settle(draftKey, sent.text, sent.attachments);
     focusArea();
   }
@@ -251,11 +262,12 @@ export function ChatComposer({ draftKey, botName, working, open, thread, relayBo
     void pickTune({ model: next, effort: kept ? tune.effort : null });
   }
 
-  const placeholder = unsure ? "먼저 위의 결과를 확인해 주세요" : steering ? "하는 일에 말을 더할 수 있습니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${route?.switching && target ? NATIVE_BOT_ENGINE_LABELS[target.engine] : botName}에게 보낼 말`;
+  const placeholder = unsure ? "먼저 위의 결과를 확인해 주세요" : steering ? "하는 일에 말을 더할 수 있습니다" : queue ? "지금 보내면 현재 작업이 끝난 뒤 전달됩니다" : working ? "답이 끝나면 이어서 보낼 수 있습니다" : `${route?.switching && target ? NATIVE_BOT_ENGINE_LABELS[target.engine] : botName}에게 보낼 말`;
   const measured = route && (route.switching || route.scope.mode !== "auto") ? undefined : context;
   const hasRing = Boolean(relayBot && relayBot.engine !== "antigravity");
   return <form className="chat-composer" onSubmit={(event) => void submit(event)}>
     <div className="chat-composer-top">
+      {ownBot && canConfigureBots && <ModeSelect bot={ownBot} engine={target?.engine ?? ownBot.engine} disabled={savingMode || working || posting || routing || unsure || offline} onChange={changeMode} onClose={focusArea} />}
       <AttachmentChips items={attachments} pending={uploading} onRemove={toggle} />
       <UsageMeter agent={target ? NATIVE_BOT_ENGINE_LABELS[target.engine] : agent} model={tune.model ?? relayBot?.model ?? null} working={working} />
     </div>
@@ -276,7 +288,7 @@ export function ChatComposer({ draftKey, botName, working, open, thread, relayBo
             {hasRing && <ContextRing context={measured} />}
           </>}
           <ComposerMore bot={relayBot} model={tune.model} effort={tune.effort} onEffort={(next) => void pickTune({ ...tune, effort: next })} context={hasRing ? { value: measured } : undefined} onFormat={(kind) => editor.current?.format(kind)} />
-          {working && steering && ready && <button type="submit" className="chat-send" aria-label="말 더하기" title="하고 있는 일에 말을 더합니다 (Enter)" onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+          {working && ready && <button type="submit" className="chat-send" aria-label={queue ? "대기열에 보내기" : "말 더하기"} title={queue ? "현재 작업이 끝난 뒤 전달합니다 (Enter)" : "하고 있는 일에 말을 더합니다 (Enter)"} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
           {working && threadId
             ? <button type="button" className="chat-send" data-kind="stop" aria-label={stoppable ? "답 멈추기" : "기다리기 그만두기"}
               title={stoppable ? "답 멈추기 (지금까지 한 일은 남고, 다시 보내면 같은 대화에서 이어집니다)" : "기다리기 그만두기 (봇은 멈추지 않습니다)"} onClick={() => void useChat.getState().stop(threadId)}><Square aria-hidden="true" /></button>

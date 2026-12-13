@@ -69,8 +69,8 @@ export type ChatReceipt = { schemaVersion: 1; requestId: string; turnId: string;
 
 export type ChatPinInput = { messageId: string; pinned: boolean; expectedRouteVersion: number };
 export type ChatResolveInput = { turnId: string; runId: string; expectedRouteVersion: number; action: "recheck" | "acknowledge" };
-/** 답하는 중에 말을 더하기. 어느 차례의 어느 실행에 하는 말인지 밝힌다. */
-export type ChatSteerInput = ChatSendInput & { intent: "steer"; turnId: string; runId: string; requestId: string };
+/** 진행 중인 실행에 바로 전달하거나, 정상 종료 뒤 이어 보낼 말로 저장한다. */
+export type ChatSteerInput = ChatSendInput & { intent: "steer" | "queue"; turnId: string; runId: string; requestId: string };
 /** 답을 멈추거나 허락에 답할 때 어느 실행에 하는 일인지. */
 export type ChatRunRef = { turnId?: string; runId?: string };
 
@@ -154,12 +154,12 @@ export function parseChatResolve(value: unknown): ChatResolveInput {
   return { turnId: id(body.turnId, "turnId"), runId: id(body.runId, "runId"), expectedRouteVersion: version(body.expectedRouteVersion), action: body.action as ChatResolveInput["action"] };
 }
 
-export const isChatSteer = (value: unknown): boolean => isRecord(value) && value.intent === "steer";
+export const isChatSteer = (value: unknown): boolean => isRecord(value) && (value.intent === "steer" || value.intent === "queue");
 export function parseChatSteer(value: unknown): ChatSteerInput {
   const body = record(value);
   only(body, [...BODY, "intent", "turnId", "runId", "requestId"], "요청");
-  if (body.intent !== "steer") invalid("intent: steer여야 합니다.");
-  return { ...bodyOf(body), intent: "steer", turnId: id(body.turnId, "turnId"), runId: id(body.runId, "runId"), requestId: id(body.requestId, "requestId", REQUEST_ID) };
+  if (body.intent !== "steer" && body.intent !== "queue") invalid("intent: steer 또는 queue여야 합니다.");
+  return { ...bodyOf(body), intent: body.intent as ChatSteerInput["intent"], turnId: id(body.turnId, "turnId"), runId: id(body.runId, "runId"), requestId: id(body.requestId, "requestId", REQUEST_ID) };
 }
 
 /** 멈추기 요청의 본문. 비어 있어도 된다(옛 화면). */

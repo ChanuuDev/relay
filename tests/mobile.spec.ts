@@ -59,7 +59,7 @@ test("home: 홈의 두 줄 바로가기와 전체 앱, 메모 탐색과 검색 �
   expect(errors).toEqual([]);
 });
 
-test("shell: 휴대폰에서는 독과 창 대신 한 앱이 화면을 채우고, 모든 앱에 두 번 안에 닿는다", async ({ page }) => {
+test("shell: 왼쪽은 현재 앱의 메뉴와 하단 전체 앱·설정을 보여 준다", async ({ page }) => {
   const errors = watchErrors(page);
   await openMobile(page);
   await expect(page.locator(".dock, .menubar, .wallpaper")).toHaveCount(0);
@@ -69,13 +69,43 @@ test("shell: 휴대폰에서는 독과 창 대신 한 앱이 화면을 채우고
   const box = (await page.locator(".m-main").boundingBox())!;
   expect(Math.round(box.y + box.height)).toBe(page.viewportSize()!.height);
   await openLeft(page);
-  await expect(left(page).locator(".m-tile > span:first-of-type")).toHaveText(["채팅", "블루프린트", "태스크", "일정", "메모", "세션"]);
-  await left(page).getByRole("button", { name: "전체 앱" }).tap();
-  const others = await left(page).getByRole("list", { name: "전체 앱" }).getByRole("button").allTextContents();
-  expect([...others].sort()).toEqual(["YouTube", "계산기", "명령", "뷰어", "사무실", "업무", "잔디", "파일 탐색기"].sort());
-  await left(page).getByRole("button", { name: "패널 닫기" }).tap();
+  await expect(left(page).getByRole("heading", { name: "최근 대화" })).toBeVisible();
+  await expect(left(page).getByLabel("대화 검색")).toBeVisible();
+  await expect(left(page).getByRole("navigation", { name: "자주 쓰는 앱" })).toHaveCount(0);
+  const foot = left(page).getByRole("navigation", { name: "앱 전환" });
+  await expect(foot.getByRole("button")).toHaveText(["전체 앱", "설정"]);
+  await foot.getByText("전체 앱").tap();
+  await expect(page.locator(".mh-grid button")).toHaveCount(15);
+  await page.getByRole("button", { name: "뒤로", exact: true }).tap();
+  await expect(appView(page, "chat")).toBeVisible(); await closed(page);
+  await openLeft(page); await foot.getByText("설정").tap();
+  await expect(appView(page, "settings")).toBeVisible(); await closed(page);
   for (const [name, id] of [["태스크", "tasks"], ["업무", "board"], ["계산기", "calculator"], ["설정", "settings"]] as const) { await goApp(page, name, id); await expect(page.locator(".m-app:visible")).toHaveCount(1); }
   expect(errors).toEqual([]);
+});
+
+test("chat-status: 좁은 화면에서도 작업 상태 점과 허락 대기 아이콘이 가로로 늘어나지 않는다", async ({ page }) => {
+  const { id } = await seedChat(page, ["모바일 화면에서 긴 대화 제목과 작업 상태 표시 확인"]);
+  const list = await api("/api/v1/chats");
+  const thread = list.items[0];
+  await page.route((url) => url.pathname === "/api/v1/chats", (route) => route.fulfill({ json: { ...list, items: [
+    { ...thread, state: "working" },
+    { ...thread, id: "failed", title: "지난 회의 메모 정리", state: "failed" },
+    { ...thread, id: "asking", title: "프로젝트 설정 검토", state: "working", asking: true },
+  ] } }));
+  await page.addInitScript((thread) => localStorage.setItem("relay-chat-v1", JSON.stringify({ expanded: [], thread })), id);
+  await openMobile(page);
+  await openLeft(page);
+  const rows = left(page).getByRole("list", { name: "최근 대화" });
+  await expect(rows.getByRole("img", { name: "답을 쓰는 중" })).toBeVisible();
+  await shot(page, "mobile-chat-status");
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({ width, height: 720 });
+    for (const [name, size] of [["답을 쓰는 중", 7], ["실패", 7], ["허락을 기다리는 중", 16]] as const) {
+      const icon = rows.getByRole("img", { name, exact: true });
+      expect(await icon.evaluate((mark) => [mark.clientWidth, mark.clientHeight])).toEqual([size, size]);
+    }
+  }
 });
 
 test("panels: 패널은 하나만 열리고 닫기·바깥 탭·뒤로 가기·Esc로 닫히며, 초점은 연 단추로 돌아온다", async ({ page }) => {
@@ -96,7 +126,8 @@ test("panels: 패널은 하나만 열리고 닫기·바깥 탭·뒤로 가기·E
   await openRight(page); await page.keyboard.press("Escape"); await closed(page); await expect(detail).toBeFocused();
   // 닫힌 패널이 뒤로 가기로 다시 나타나지 않는다.
   await goApp(page, "메모", "notes"); await back(page);
-  await expect(appView(page, "chat")).toBeVisible(); await closed(page);
+  await expect(page.locator(".mh")).toBeVisible(); await closed(page);
+  await back(page); await expect(appView(page, "chat")).toBeVisible();
 });
 
 test("keep: 채팅 초안 → 일정 → 태스크를 다녀와도 초안과 읽던 자리가 그대로다", async ({ page }) => {
@@ -160,6 +191,7 @@ test("back: 뒤로 가기는 확인창 → 패널 → 앞서 보던 항목 차�
   await expect(confirm).toBeVisible();
   await back(page); await expect(confirm).toHaveCount(0); await expect(right(page)).toHaveAttribute("data-open", "");
   await back(page); await closed(page); await expect(title(page)).toHaveText("지울 대화");
+  await back(page); await expect(page.locator(".mh")).toBeVisible();
   await back(page); await expect(appView(page, "notes")).toBeVisible(); await expect(note(page)).toHaveValue("주간 회의");
   // 사라진 항목으로 돌아가면 그 앱의 목록이 보인다.
   await api("/api/v1/notes", { deletes: ["n-weekly"], upserts: [] });

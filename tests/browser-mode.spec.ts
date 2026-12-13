@@ -342,7 +342,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     await expect(phone.locator("html")).not.toHaveAttribute("data-keyboard", "");
 
     await send.tap();
-    await expect(replies.first().locator(".chat-prose")).toContainText("밖에서 보내는 말", { timeout: 30_000 });
+    await expect(replies.first().locator(":scope > .chat-reply .chat-prose")).toContainText("밖에서 보내는 말", { timeout: 30_000 });
     await expect(replies.first().locator(".chat-stats")).toContainText("opus");
     await phone.screenshot({ path: testInfo.outputPath("phone-chat.png") });
 
@@ -357,7 +357,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     await expect(ask).toContainText("git push origin main", { timeout: 30_000 });
     await phone.screenshot({ path: testInfo.outputPath("phone-ask.png") });
     await ask.getByRole("button", { name: "허락", exact: true }).tap();
-    await expect(replies.nth(1).locator(".chat-prose")).toContainText("#ask 올려 주세요", { timeout: 30_000 });
+    await expect(replies.nth(1).locator(":scope > .chat-reply .chat-prose")).toContainText("#ask 올려 주세요", { timeout: 30_000 });
 
     // 화면을 새로 열어도 보던 채팅이 바로 뜬다(휴대폰 브라우저는 다른 앱에 다녀오면 화면을 처음부터 연다).
     await phone.reload();
@@ -375,7 +375,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     await expect(wide.locator(".chat-msg")).toHaveCount(4, { timeout: 30_000 });
     await wide.getByLabel("보낼 말").fill("웹에서 이어서");
     await wide.getByLabel("보낼 말").press("Enter");
-    await expect(wide.locator('.chat-msg[data-role="assistant"]').nth(2).locator(".chat-prose")).toContainText("웹에서 이어서", { timeout: 30_000 });
+    await expect(wide.locator('.chat-msg[data-role="assistant"]').nth(2).locator(":scope > .chat-reply .chat-prose")).toContainText("웹에서 이어서", { timeout: 30_000 });
     await page.screenshot({ path: testInfo.outputPath("web-chat.png") });
     // 봇 설정을 바꾸는 요청과 PC 화면을 여는 요청은 브라우저에서 보내지 않는다.
     const refused = await page.evaluate(async () => {
@@ -395,7 +395,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     await expect(chat.locator(".chat-away")).toHaveCount(0, { timeout: 60_000 });
     await input.fill("다시 왔어요");
     await send.tap();
-    await expect(replies.nth(3).locator(".chat-prose")).toContainText("다시 왔어요", { timeout: 30_000 });
+    await expect(replies.nth(3).locator(":scope > .chat-reply .chat-prose")).toContainText("다시 왔어요", { timeout: 30_000 });
     expect(errors).toEqual([]);
   } finally {
     await stopPc(pc);

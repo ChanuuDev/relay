@@ -1,6 +1,6 @@
 /* 앱은 홈에서도 마운트한 채로 두고 스크롤은 홈 한 곳에서만 한다. */
 .m-nav-pair { display: flex; align-items: center; border-radius: 24px; border: 1px solid var(--m-edge); background: var(--m-glass); }
-.m-nav-pair button { width: 46px; height: 44px; display: grid; place-items: center; background: none; border: 0; padding: 0; }
+.m-nav-pair button { position: relative; width: 46px; height: 44px; display: grid; place-items: center; background: none; border: 0; padding: 0; }
 .m-nav-pair::before { content: ""; width: 1px; height: 18px; background: var(--m-edge); order: 1; }
 .m-nav-pair .m-round { order: 2; backdrop-filter: none; }
 .m-nav-pair .m-dot { top: 3px; right: 3px; }

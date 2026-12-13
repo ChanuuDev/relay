@@ -89,13 +89,13 @@ export async function openMobile(page: Page, route = "/") {
 }
 export async function openLeft(page: Page) { await page.getByRole("button", { name: "메뉴 열기" }).click(); await expect(left(page)).toHaveAttribute("data-open", ""); }
 export async function openRight(page: Page) { await page.getByRole("button", { name: "상세 열기" }).click(); await expect(right(page)).toHaveAttribute("data-open", ""); }
-/** 왼쪽 패널에서 앱을 고른다. 첫 2×3에 없으면 「전체 앱」에서 찾는다. */
+/** 홈에서 바로가기를 고르거나 전체 앱에서 찾는다. */
 export async function goApp(page: Page, name: string, id: string) {
-  await openLeft(page);
-  const tile = left(page).locator(".m-apps").getByRole("button", { name: new RegExp(`^${name}`) });
-  if (await tile.count()) await tile.click();
-  else if (name === "설정") await left(page).getByRole("button", { name: /^설정/ }).click();
-  else { await left(page).getByRole("button", { name: "전체 앱" }).click(); await left(page).getByRole("list", { name: "전체 앱" }).getByRole("button", { name }).click(); }
+  if (!await page.locator(".mh").isVisible()) await page.getByRole("button", { name: "Relay 홈" }).click();
+  const home = page.locator(".mh");
+  const button = home.locator(".mh-grid").getByRole("button").filter({ has: page.getByText(name, { exact: true }) });
+  if (!await button.isVisible()) await home.getByRole("button", { name: "전체 앱", exact: true }).click();
+  await button.click();
   await expect(appView(page, id)).toBeVisible();
   await expect(left(page)).not.toHaveAttribute("data-open", "");
 }

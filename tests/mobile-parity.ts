@@ -18,11 +18,11 @@ export type Parity = {
 
 export const PARITY: Record<AppId | "shell", Parity[]> = {
   shell: [
-    { id: "shell.open", name: "앱 열기", desktop: "독의 아이콘", mobile: "홈 바로가기, 전체 앱과 왼쪽 패널", needs: "없음", ends: "보던 앱은 자리와 적던 글이 남는다", call: ["useDesktop.open", "useDesktop.focus"], menu: ["dock:open"], proof: { home: "바로가기 편집", shell: "전체 앱", keep: "읽던 자리" } },
+    { id: "shell.open", name: "앱 열기", desktop: "독의 아이콘", mobile: "홈 바로가기와 왼쪽 패널 하단의 전체 앱", needs: "없음", ends: "보던 앱은 자리와 적던 글이 남는다", call: ["useDesktop.open", "useDesktop.focus"], menu: ["dock:open"], proof: { home: "바로가기 편집", shell: "전체 앱", keep: "읽던 자리" } },
     { id: "shell.back", name: "앞서 보던 것으로", desktop: "창 고르기·브라우저 뒤로", mobile: "뒤로 가기: 확인창 → 패널 → 앞 항목 → 앞 앱", needs: "없음", ends: "지워진 항목이면 그 앱의 목록이 보인다", call: ["useUI.syncLocation"], proof: { back: "사라진 항목으로 돌아가면", panels: "Escape" } },
     { id: "shell.menu", name: "우클릭 메뉴", desktop: "마우스 오른쪽 단추", mobile: "길게 누르기(0.56초)와 「더 보기」", needs: "없음", ends: "같은 항목이 나오고, 손을 떼도 그 줄이 눌리지 않는다", proof: { hold: "touchEnd", "menus notes-window": "toEqual", "menus files-window": "toEqual", "menus blueprint-canvas": "toEqual" } },
     { id: "shell.about", name: "Relay 정보", desktop: "메뉴 막대의 Relay 메뉴", mobile: "설정의 「연결과 저장소」", needs: "없음", ends: "버전과 연결 상태가 보인다", menu: ["menu-bar:about"], proof: { settings: "RELAY v" } },
-    { id: "shell.settings", name: "설정 열기", desktop: "메뉴 막대·독", mobile: "왼쪽 패널 아래의 「설정」", needs: "없음", ends: "설정 화면", menu: ["menu-bar:settings"], proof: { shell: "설정" } },
+    { id: "shell.settings", name: "설정 열기", desktop: "메뉴 막대·독", mobile: "홈 오른쪽 위나 왼쪽 패널 하단의 「설정」", needs: "없음", ends: "설정 화면", menu: ["menu-bar:settings"], proof: { shell: "설정" } },
     { id: "shell.install", name: "앱으로 설치", desktop: "메뉴 막대", mobile: "설정의 「앱 설치 및 표시」", needs: "설치할 수 있는 브라우저. 안 되면 손으로 하는 길을 안내한다", ends: "취소해도 하던 일로 돌아간다. 설치했으면 실행 상태를 보인다", call: ["useInstall.install"], menu: ["menu-bar:install"], proof: { install: "설치" } },
     { id: "shell.view", name: "보기 방식", desktop: "설정의 「보기 방식」", mobile: "설정의 「앱 설치 및 표시」", needs: "없음", ends: "데스크톱의 창 배치는 바뀌지 않는다", call: ["useViewMode.setMode"], proof: { mode: "settings-view", turn: "screenOrientation" } },
     { id: "shell.full", name: "전체화면", desktop: "브라우저의 F11", mobile: "설정과 블루프린트의 「전체화면 보기」", needs: "전체화면을 여는 브라우저", ends: "못 켜면 까닭을 알린다", proof: { fullscreen: "전체화면" } },
@@ -35,8 +35,8 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
 
   chat: [
     { id: "chat.new", name: "새 채팅", desktop: "봇 줄의 「새 채팅」", mobile: "왼쪽의 봇 줄", needs: "봇 하나. 없으면 만드는 길을 보인다", ends: "첫 말을 보내면 대화가 저장된다", call: ["useChat.draft"], proof: { chat: "Relay와 새 채팅" } },
-    { id: "chat.open", name: "대화 고르기·검색·봇 접기", desktop: "왼쪽 목록", mobile: "왼쪽 패널의 「대화 검색」과 목록", needs: "없음", ends: "찾는 대화가 없으면 그렇게 알린다", call: ["useChat.select", "useChat.toggle", "useChat.loadTargets"], proof: { chat: "대화 검색", keep: "읽던 자리" } },
-    { id: "chat.send", name: "말 보내기와 답하는 중에 더하기", desktop: "Enter", mobile: "보내기 단추(자판의 줄바꿈은 줄을 바꾼다)", needs: "보낼 말이나 첨부", ends: "실패하면 쓰던 글이 남는다", call: ["useChat.send", "useChat.failed", "useComposer.settle"], proof: { chat: "보낼 말", "chat-work": "말 더하기" } },
+    { id: "chat.open", name: "대화 고르기·검색·봇 접기", desktop: "왼쪽 목록", mobile: "왼쪽 패널의 「대화 검색」과 목록", needs: "없음", ends: "찾는 대화가 없으면 그렇게 알린다", call: ["useChat.select", "useChat.toggle", "useChat.loadTargets"], proof: { chat: "대화 검색", "chat-status": "답을 쓰는 중", keep: "읽던 자리" } },
+    { id: "chat.send", name: "말 보내기와 답하는 중에 더하기", desktop: "Enter", mobile: "보내기 단추(자판의 줄바꿈은 줄을 바꾼다)", needs: "보낼 말이나 첨부", ends: "실패하면 쓰던 글이 남는다", call: ["useChat.send", "useChat.failed", "useComposer.settle"], proof: { chat: "보낼 말", "chat-work": "말 더하기", "chat-queue": "대기열에 보내기" } },
     { id: "chat.stop", name: "멈추기와 다시 보내기", desktop: "입력창의 ■, 오류 줄", mobile: "같은 단추", needs: "답하는 중", ends: "멈춘 답은 차분한 줄로 남고 다시 보낼 수 있다", call: ["useChat.stop", "useChat.retry"], proof: { "chat-work": "답 멈추기", "chat-route": "다시 보내기" } },
     { id: "chat.format", name: "서식과 줄바꿈", desktop: "`코드`·-·1.·>를 치면 바로 보인다", mobile: "같다. 「도구 더 보기」에 서식 단추가 있다", needs: "없음", ends: "보낸 글은 Markdown 원문이다", proof: { chat: ".cf-code" } },
     { id: "chat.command", name: "명령·스킬·MCP·파일 넣기", desktop: "/ 와 @", mobile: "/ 와 @, 입력창의 단추", needs: "봇의 작업 폴더", ends: "꺼진 MCP 서버는 켜고 쓴다", call: ["useChatCommands.load", "useChatCommands.enable", "useComposer.toggle"], proof: { "chat-text": "/goal", "chat-mcp": "켜고 쓰기" } },
@@ -194,12 +194,12 @@ export const EXCLUDED: Record<string, string> = {
   "useDesktop.clampAll": "데스크톱 폭이 바뀔 때 창을 화면 안으로 들이는 뒤처리",
   "useDesktop.setMobile": "좁은 데스크톱 화면인지 적어 두는 안쪽 동작",
   "useDesktop.setShell": "보기 방식(shell.view)이 부르는 안쪽 동작",
-  "useDesktop.setDockOrder": "독이 없다. 앱의 차례는 설계한 2×3으로 고정이다",
+  "useDesktop.setDockOrder": "모바일은 홈의 바로가기 순서를 따로 편집한다",
   "menu-bar:dock-mode": "Windows 앱의 독바 분리 모드. 휴대폰에는 그 앱이 없다",
   "menu-bar:min": "창이 없다",
   "menu-bar:zoom": "늘 화면을 채운다",
   "menu-bar:close": "창이 없다",
-  "menu-bar:win-${id}": "열린 창의 목록. 왼쪽 패널에서 앱을 고른다",
+  "menu-bar:win-${id}": "열린 창의 목록. 홈에서 앱을 고른다",
   "dock:popout": "휴대폰 브라우저에는 따로 뜨는 창이 없다",
   // 화면이 스스로 하는 일
   "useChat.refresh": "주기적으로 다시 읽기", "useChat.refreshBots": "주기적으로 다시 읽기", "useChat.load": "고른 대화를 읽기", "useChat.say": "안내를 띄우는 안쪽 동작", "useChat.reset": "PC가 바뀌었을 때 앞 PC의 채팅 걷기",

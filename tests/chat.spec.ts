@@ -496,9 +496,20 @@ test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중�
     await input.fill("요청서를 장표 한 장으로 만들어 주세요");
     await input.press("Enter");
 
-    // 기다리는 동안: 접힌 한 줄에 도구 수와 방금 쓴 도구, 그 아래 마지막 중간 글.
+    // 중간 글은 처음부터 보이고, 앞뒤의 도구는 따로 펼칠 수 있다.
     const pending = chat.locator(".chat-pending");
     const live = pending.getByRole("button", { name: /작업 중 · 도구 5회 \(Write\)/ });
+    await expect(live).toHaveAttribute("aria-expanded", "true");
+    const groups = pending.locator(".chat-tool-group");
+    await expect(groups.locator("summary")).toHaveText(["도구 3회", "도구 2회실패 1회"]);
+    await expect(pending.locator("strong")).toHaveText("장표 한 장");
+    await expect(pending.locator(".chat-tool:visible")).toHaveCount(0);
+    await groups.first().locator("summary").click();
+    await expect(groups.first().locator(".chat-tool").first()).toBeVisible();
+    await expect(groups.last().locator(".chat-tool").first()).toBeHidden();
+    await groups.first().locator("summary").click();
+    await expect(pending.locator("strong")).toBeVisible();
+    await live.click();
     await expect(live).toHaveAttribute("aria-expanded", "false");
     await expect(pending.locator(".chat-pending-note")).toContainText("요청서를 읽었습니다.");
     await expect(chat.locator(".chat-steps")).toHaveCount(0);
@@ -511,11 +522,12 @@ test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중�
     await expect(list.locator(".chat-step").nth(0).locator(".chat-tool")).toHaveText(["Read", "Bash×2"]);
     await expect(list.locator(".chat-step").nth(1).locator("strong")).toHaveText("장표 한 장");
     await expect(list.locator(".chat-step").nth(2).locator(".chat-tool")).toHaveText(["Grep실패", "Write"]);
+    await list.locator("summary").last().click();
     await expect(list.locator('.chat-tool[data-state="running"]').getByRole("img", { name: "실행 중" })).toBeVisible();
     await expect(pending.locator(".chat-pending-note")).toHaveCount(0);
 
     // 답이 오면 접히고, 「진행 과정」을 눌러 다시 펼친다. 실행 중이던 도구는 끝난 것으로 보인다.
-    await expect(chat.locator('.chat-msg[data-role="assistant"] .chat-prose')).toHaveText("장표를 만들었습니다.", { timeout: 15_000 });
+    await expect(chat.locator('.chat-msg[data-role="assistant"] > .chat-reply .chat-prose')).toHaveText("장표를 만들었습니다.", { timeout: 15_000 });
     await expect(pending).toHaveCount(0);
     await expect(chat.locator(".chat-steps")).toHaveCount(0);
     const after = chat.getByRole("button", { name: "진행 과정 · 도구 5회 · 중간 글 1개" });
@@ -531,7 +543,7 @@ test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중�
     await input.press("Enter");
     await expect(pending.getByRole("button", { name: /작업 중/ })).toHaveAttribute("aria-expanded", "true");
     await expect(pending.getByRole("list", { name: "진행 과정" }).locator(".chat-tool")).toHaveCount(4);
-    await expect(chat.locator('.chat-msg[data-role="assistant"] .chat-prose')).toHaveCount(2, { timeout: 15_000 });
+    await expect(chat.locator('.chat-msg[data-role="assistant"] > .chat-reply .chat-prose')).toHaveCount(2, { timeout: 15_000 });
     expect(errors).toEqual([]);
   } finally {
     bot.server.close();

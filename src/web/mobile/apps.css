@@ -1035,8 +1035,7 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .mobile .calc-key[data-tone="operator"][data-active] { background: color-mix(in srgb, var(--calc-orange) 18%, var(--m-base)); }
 .mobile .calc-key-text { font-size: 19px; }
 .mobile .calc-key svg { width: 25px; height: 25px; }
-.mobile .calc-history-head { height: auto; min-height: 44px; padding: 0 calc(var(--m-gap) - 12px) 0 var(--m-gap); }
-.mobile .calc-history-head { justify-content: flex-end; margin-top: -44px; }
+.mobile .calc-history-head { height: auto; min-height: 44px; justify-content: flex-end; padding: 0 calc(var(--m-gap) - 12px) 0 var(--m-gap); }
 .mobile .calc-history-head > span { display: none; }
 .mobile .calc-history-head [data-slot="button"] { width: 44px; height: 44px; border-radius: 50%; }
 .mobile .calc-history-head [data-slot="button"] svg { width: 18px; height: 18px; }

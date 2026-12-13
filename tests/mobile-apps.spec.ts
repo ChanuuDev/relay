@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { api, finished, shot, useFakeAgents } from "./chat-helpers";
 import { appView, dateKey, goApp, left, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
-import { grantClipboard } from "./web-helpers";
+import { env, grantClipboard } from "./web-helpers";
 
 /* 모바일 화면에서 앱마다 하는 일. 데스크톱과 같은 저장소와 API를 쓰므로, 손가락으로 한 일이 서버에 똑같이 남는지를 본다.
    시험 이름의 머리말(chat:·notes: …)은 기능 대응표(tests/mobile-parity.ts)의 시험 ID다. */
@@ -48,6 +48,34 @@ test("chat: 봇과 새 대화를 시작해 보내고, 이름을 바꾸고 고정
   await left(page).getByLabel("대화 검색").fill("먼저");
   await left(page).getByRole("button", { name: /먼저 나눈 대화/ }).tap(); await closed(page);
   await expect(chat.locator(".chat-msg")).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test("chat-queue: Codex 작업 중에 도구만 펼치고, 추가한 말은 화면을 다시 열어도 이어서 전달된다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await api("/api/v1/bots/native", { name: "Relay", engine: "codex", level: "work", projectPaths: [env.dir] });
+  await openMobile(page);
+  await openLeft(page);
+  await left(page).getByRole("button", { name: "Relay와 새 채팅" }).tap();
+  const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말");
+  await input.fill("변경 사항을 확인해 줘 #later");
+  await chat.getByRole("button", { name: "보내기" }).tap();
+  const note = chat.locator(".chat-pending .chat-step-note"), group = chat.locator(".chat-pending .chat-tool-group");
+  await expect(note).toContainText("살펴보겠습니다.");
+  await expect(group.locator("summary")).toBeVisible();
+  await expect(group.locator(".chat-tool")).toBeHidden();
+  await input.fill("테스트 결과도 알려 줘");
+  await chat.getByRole("button", { name: "대기열에 보내기" }).tap();
+  await expect(chat.locator(".chat-send-state")).toContainText("전송 대기");
+  await shot(page, "working-queue");
+  await group.locator("summary").tap();
+  await expect(group.locator(".chat-tool")).toBeVisible();
+  await expect(note).toBeVisible();
+  await openMobile(page);
+  await expect(chat.locator(".chat-send-state")).toContainText("전송 대기");
+  await expect(chat.locator('.chat-msg[data-role="assistant"]').last()).toContainText("코덱스가 받은 말: 테스트 결과도 알려 줘", { timeout: 25_000 });
+  await expect(chat.locator(".chat-send-state")).toHaveCount(0);
+  await expect(chat.locator('.chat-msg[data-role="user"]')).toHaveCount(2);
   expect(errors).toEqual([]);
 });
 

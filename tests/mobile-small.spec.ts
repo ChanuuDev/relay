@@ -193,6 +193,16 @@ test("files: 한 번 눌러 폴더에 들어가고 파일은 오른쪽에서 보
   expect(errors).toEqual([]);
 });
 
+async function visitCalculator(page: Page) {
+  await goApp(page, "계산기", "calculator");
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "전체 앱" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("navigation", { name: "홈 바로가기" })).toBeVisible();
+  await page.goBack();
+  await expect(page.locator(".mh")).toBeHidden();
+}
+
 test("viewer: 파일을 열어 고치고 저장하며, 저장하지 않은 글은 묻고 떠난다", async ({ page }) => {
   const errors = watchErrors(page);
   const disk = await openFolder(page);
@@ -228,7 +238,7 @@ test("viewer: 파일을 열어 고치고 저장하며, 저장하지 않은 글�
   await ask.getByRole("button", { name: "취소" }).tap();
   await expect(input).toHaveValue("첫 줄 내용\n고친 줄\n적던 줄\n"); await closed(page);
   // 다른 앱에 다녀와도 적던 글이 남는다.
-  await goApp(page, "계산기", "calculator"); await page.goBack();
+  await visitCalculator(page);
   await expect(input).toHaveValue("첫 줄 내용\n고친 줄\n적던 줄\n");
   await openLeft(page);
   await beside.getByRole("button", { name: "정리.md" }).tap();
@@ -302,7 +312,7 @@ test("youtube: 주소를 넣어 재생하고 왼쪽에서 다시 열며, 들어�
   await expect(frame).toHaveAttribute("src", /v=dQw4w9WgXcQ/);
   // 다른 앱에 다녀와도 같은 재생 창이 남는다.
   await frame.evaluate((element) => { (element as HTMLElement & { mark?: boolean }).mark = true; });
-  await goApp(page, "계산기", "calculator"); await page.goBack();
+  await visitCalculator(page);
   expect(await frame.evaluate((element) => (element as HTMLElement & { mark?: boolean }).mark)).toBe(true);
   await openRight(page);
   await shot(page, "youtube-right");

@@ -247,6 +247,10 @@ export async function acceptTurn(tx: Db, thread: ThreadRow, turn: TurnRow, devic
   return true;
 }
 
+/** 현재 차례가 끝나기를 기다리는 사용자 메시지. 실행에 전달된 말과 구분한다. */
+export const waitingMessages = (turn: TurnRow) => and(eq(chatMessages.userId, turn.userId), eq(chatMessages.threadId, turn.threadId),
+  eq(chatMessages.turnId, turn.id), eq(chatMessages.role, "user"), eq(chatMessages.state, "working"), eq(chatMessages.delivered, false));
+
 export type Ending = { state: "done" | "failed" | "stopped" | "uncertain"; text?: string; activity?: MessageRow["activity"]; error: string | null; model?: string | null; externalRef?: Record<string, unknown> | null };
 
 /** 차례를 끝낸다(uncertain이면 사람이 확인할 때까지 붙잡아 둔다). 답·차례·채팅·실행권을 함께 바꾼다. */
@@ -260,6 +264,7 @@ export async function finishTurn(tx: Db, thread: ThreadRow, turn: TurnRow, endin
   await tx.update(chatDispatch).set({ state: held ? "held" : "settled", leaseUntil: null }).where(and(eq(chatDispatch.userId, turn.userId), eq(chatDispatch.threadId, turn.threadId), eq(chatDispatch.turnId, turn.id)));
   await tx.update(chatSteers).set({ state: "failed", error: "답이 방금 끝났습니다. 다시 보내 주세요.", updatedAt: at })
     .where(and(eq(chatSteers.userId, turn.userId), eq(chatSteers.threadId, turn.threadId), eq(chatSteers.turnId, turn.id), eq(chatSteers.state, "pending")));
+  if (ending.state !== "done") await tx.update(chatMessages).set({ state: "failed", error: "앞선 작업이 완료되지 않아 전송하지 않았습니다.", updatedAt: at }).where(waitingMessages(turn));
   const preview = ending.state === "done" && ending.text ? { preview: chatPreviewOf(ending.text) } : {};
   await tx.update(chatThreads).set({
     state: ending.state === "failed" || held ? "failed" : "idle", error: ending.state === "failed" || held ? ending.error : null, updatedAt: at, lastMessageAt: at, ...preview,

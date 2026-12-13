@@ -291,7 +291,7 @@ test("백틱·하이픈·번호·인용·코드 블록을 치면 서식으로 �
 });
 
 test("한글을 조합하는 동안의 Enter는 보내지 않고, 서식 줄에서도 조합이 끊기지 않는다", async ({ page, context }) => {
-  const { chat, input } = await prepare(page);
+  const { chat, input, id } = await prepare(page);
   const keyboard = await context.newCDPSession(page);
   await input.click();
   await page.keyboard.type("- ");
@@ -309,6 +309,9 @@ test("한글을 조합하는 동안의 Enter는 보내지 않고, 서식 줄에�
   await page.keyboard.press("Enter");
   await expect(chat.locator('.chat-msg[data-role="user"]')).toHaveCount(2);
   await expectTyped(input, "");
+  // 봇이 작업 폴더를 사용하는 동안 테스트 서버와 폴더가 정리되지 않도록 답까지 확인한다.
+  const reply = (await finished(page, id)).messages.at(-1);
+  expect(reply).toMatchObject({ role: "assistant", state: "done", text: expect.stringContaining("한글") });
 });
 
 test("/goal을 치면 목록에 나오고, 골라 보내면 Claude Code가 받는 글이 그대로 /goal로 시작한다", async ({ page }) => {

@@ -3,7 +3,7 @@ import { Dialog } from "radix-ui";
 import { AlertTriangle, Brain, CalendarClock, Check, ChevronRight, Eye, FileText, Folder, FolderOpen, Hammer, Info, Plus, Save, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, X, Zap, type LucideIcon } from "lucide-react";
 import {
   MAX_NATIVE_BOT_DESCRIPTION, MAX_NATIVE_BOT_NAME, MAX_NATIVE_BOT_PATHS, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES,
-  NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS,
+  DEFAULT_NATIVE_BOT_LEVEL, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS,
   nativeBotEngineNote, nativeBotMcpServers, relativeTime, type NativeBotEffort, type NativeBotEngine, type NativeBotLevel,
 } from "@relay/core";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
@@ -22,7 +22,7 @@ export type BotSettingsTarget = { mode: "create" } | { mode: "edit"; id: string;
 type BotTab = "settings" | "soul" | "memory" | "schedules";
 
 type Draft = { engine: NativeBotEngine; name: string; description: string; level: NativeBotLevel; model: string; effort: NativeBotEffort | ""; projectPaths: string[]; allowedTools: string[]; mcp: string; ask: boolean; enabled: boolean };
-const EMPTY: Draft = { engine: "claude", name: "", description: "", level: "work", model: "", effort: "", projectPaths: [], allowedTools: [], mcp: "", ask: false, enabled: true };
+const EMPTY: Draft = { engine: "claude", name: "", description: "", level: DEFAULT_NATIVE_BOT_LEVEL, model: "", effort: "", projectPaths: [], allowedTools: [], mcp: "", ask: false, enabled: true };
 const draftOf = (bot: NativeBotView): Draft => ({
   engine: bot.engine, name: bot.name, description: bot.description, level: bot.level, model: bot.model ?? "", effort: bot.effort ?? "", projectPaths: bot.projectPaths, allowedTools: bot.allowedTools,
   mcp: bot.mcp, ask: bot.ask, enabled: bot.enabled,
@@ -35,7 +35,7 @@ const same = (a: Draft, b: Draft) => JSON.stringify(inputOf(a)) === JSON.stringi
 
 const LEVEL_ICONS: Record<NativeBotLevel, LucideIcon> = { read: Eye, work: Hammer, full: Zap };
 const LEVEL_SHORT: Record<NativeBotLevel, string> = {
-  read: "읽고 찾기만 합니다",
+  read: "읽기 전용으로 조사하고 계획을 세웁니다",
   work: "허락한 폴더에서 고치고 실행합니다",
   full: "묻지 않고 모든 도구를 씁니다",
 };
@@ -364,7 +364,7 @@ function SettingsPanel({ bot, engine, onEngine, onClose, onChanged }: { bot?: Na
       <Row label="프로젝트 폴더">
         <FolderList id="botset-folders" items={draft.projectPaths} onChange={(projectPaths) => set({ projectPaths })} />
       </Row>
-      {draft.level === "work" && features.rules && <Row label="허락한 명령" hint="curl·powershell을 허락하면 「전부」와 같습니다" htmlFor="botset-tools">
+      {draft.level === "work" && features.rules && <Row label="허락한 명령" hint="curl·powershell을 허락하면 「전체 액세스」와 같습니다" htmlFor="botset-tools">
         <LineList id="botset-tools" items={draft.allowedTools} onChange={(allowedTools) => set({ allowedTools })} placeholder="Bash(git status *)" addLabel="허락한 명령" max={MAX_NATIVE_BOT_TOOLS} icon={SquareTerminal}
           check={(value) => (TOOL_RULE.test(value) ? null : "Bash(git status *) 꼴로 적어 주세요.")} />
       </Row>}

@@ -11,6 +11,7 @@ import {
   acceptTurn, attachSession, bindingsOf, botOf, bump, currentSession, digestOf, dispatchOf, finishTurn, insertSteer, lockThread, messagesById, newId, oneMessage, oneThread, oneTurn, readContext, reserveTurn,
   type DispatchRow, type ThreadRow, type TurnRow,
 } from "./chat.repository.js";
+import { ChatService } from "./chat.service.js";
 import { ChatSignals } from "./chat.signals.js";
 
 const { botDeviceBindings, botRuns, botSchedules, chatDispatch, chatExecutionEvents, chatHandoffs, chatMessages, chatSteers, chatThreads, chatTurns, nativeBots } = schema;
@@ -25,7 +26,7 @@ const INTERRUPTED = "실행이 중간에 끊겨 끝났는지 알 수 없습니�
  */
 @Injectable()
 export class ExecutionService {
-  constructor(@Inject(DB) private readonly db: Db, private readonly signals: ChatSignals) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly signals: ChatSignals, private readonly chats: ChatService) {}
 
   /** 이 PC의 봇과 예약을 통째로 다시 알린다. 봇의 원본은 PC에 있고 여기에는 고르고 보여 주는 데 쓰는 값만 둔다. */
   async register(userId: string, deviceId: string, input: ExecutionRegister): Promise<{ schemaVersion: 1 }> {
@@ -233,7 +234,7 @@ export class ExecutionService {
       await bump(tx, userId);
       return { schemaVersion: 1, applied: true, lastSeq: input.seq, done: settled && event.state !== "interrupted" };
     });
-    if (receipt.applied) this.signals.notify(ChatSignals.thread(userId, input.threadId));
+    if (receipt.applied) this.signals.notify(ChatSignals.thread(userId, input.threadId), ...(event.kind === "settled" ? [ChatSignals.device(userId, deviceId)] : []));
     return receipt;
   }
 
@@ -271,6 +272,7 @@ export class ExecutionService {
     await finishTurn(tx, thread, turn, {
       state: unsure ? "uncertain" : event.state === "interrupted" ? "failed" : event.state, text: event.text, activity: event.activity, error, model: event.model, ...(event.externalRef === undefined ? {} : { externalRef: event.externalRef }),
     });
+    if (event.state === "done") await this.chats.sendWaiting(tx, thread, turn);
     await tx.update(botRuns).set({
       state: event.state, endedAt: new Date(), attemptNo: event.attempt, reply: event.text, activity: event.activity, error, observedModel: event.model, turns: event.turns, costUsd: event.costUsd, usage: event.usage, cliVersion: event.cliVersion,
       apiKeySource: event.apiKeySource, rate: event.rate,

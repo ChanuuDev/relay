@@ -77,6 +77,40 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
     expect(stopped.thread.pendingTurn).toBeNull();
   }, 60_000);
 
+  test("대기 메시지는 한 번씩 순서대로 전달하고 중단한 작업 뒤에는 보내지 않는다", async () => {
+    const { thread: { id } } = await start("첫 말");
+    await idle(id);
+    const { receipt } = await turn(id, "확인해 줘 #later", "codex");
+    const { turnId, runId } = receipt.detail.thread.pendingTurn!;
+    const route = "/api/v1/chats/" + id + "/messages";
+    const body = { text: "첫 추가", intent: "queue", turnId, runId, requestId: requestId() };
+    const queued = await pc.call<ChatDetailResponse>(route, body);
+    expect(last(queued)).toMatchObject({ role: "user", state: "working", text: body.text });
+    await pc.call(route, body);
+    expect((await pc.raw(route, { ...body, text: "다른 내용" })).status).toBe(409);
+    await pc.call(route, { ...body, requestId: requestId(), text: "둘째 추가" });
+    const result = await idle(id);
+    expect(last(result)).toMatchObject({ role: "assistant", engine: "codex", state: "done" });
+    expect(last(result).text).toContain("첫 추가\n\n둘째 추가");
+    expect(result.messages.slice(-3, -1).map((m) => [m.text, m.state])).toEqual([["첫 추가", "done"], ["둘째 추가", "done"]]);
+    expect(result.messages).toHaveLength(7);
+    expect((await pc.raw(route, { ...body, requestId: requestId() })).status).toBe(409);
+
+    const slow = await send(id, "추가 확인 #later");
+    const pending = slow.thread.pendingTurn!;
+    await pc.call(route, { ...body, requestId: requestId(), turnId: pending.turnId, runId: pending.runId });
+    await pc.call("/api/v1/chats/" + id + "/stop", {});
+    const stopped = await idle(id);
+    expect(last(stopped)).toMatchObject({ role: "user", state: "failed", text: body.text });
+    expect(last(stopped).error).toContain("전송하지 않았습니다");
+    expect(stopped.thread.pendingTurn).toBeNull();
+    await pc.call("/api/v1/chats/" + id + "/retry", {});
+    const retried = await idle(id);
+    expect(last(retried).text).toContain("추가 확인 #later");
+    expect(last(retried).text).not.toContain("첫 추가");
+    expect(retried.messages.at(-2)?.state).toBe("failed");
+  }, 60_000);
+
   test("실패한 차례를 다시 시키면 새 답으로 남고, 실패한 답은 그대로다", async () => {
     const { thread: { id } } = await start("#crash 하나");
     const failed = await idle(id);
@@ -132,7 +166,7 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
 
   test("터미널에서 만든 봇이 화면에 나오고, 블루프린트를 그 봇에게 전달하면 채팅과 전달 기록이 함께 끝난다", async () => {
     const made = await pc.cli(["bot", "add", "터미널 조수"]);
-    expect(made.data.bot.name).toBe("터미널 조수");
+    expect(made.data.bot).toMatchObject({ name: "터미널 조수", level: "full" });
     expect((await pc.call("/api/v1/bots/native")).items.map((item: { name: string }) => item.name)).toContain("터미널 조수");
     const print = await pc.cli(["blueprint", "create", "--title", "점검 설계", "--goal", "상태를 살펴본다"]);
     await until(() => pc.direct("/api/v1/bots"), ({ data }) => data.items.some((item: { id: string }) => item.id.includes(made.data.bot.id)), "서버가 새 봇을 알기");

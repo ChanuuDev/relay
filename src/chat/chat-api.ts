@@ -140,6 +140,7 @@ export async function serveChat(
     case "messages": {
       if (isChatSteer(body)) {
         const input = parseChatSteer(body);
+        if (input.intent === "queue" && !service.steer) throw unsupported();
         return { status: 201, body: await (service.steer ? service.steer(id, input) : service.send(id, { text: input.text, attachments: input.attachments })) };
       }
       const { requestId, rest } = parseChatRequestId(body);

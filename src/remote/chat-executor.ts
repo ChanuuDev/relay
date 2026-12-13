@@ -76,6 +76,7 @@ export type ExecutorOptions = {
   runner: BotRunner;
   adapter: HostedBotAdapter;
   registry: BotRegistry;
+  botsChanged?: () => void;
   scheduler: BotScheduler;
   uploads: ChatUploads;
   files: DeviceFiles;
@@ -251,7 +252,9 @@ export class ChatExecutor {
     if (!this.restored) { await this.restore(); this.restored = true; }
     const statuses = new Map(await Promise.all(NATIVE_BOT_ENGINES.map(async (engine) => [engine, await this.options.adapter.catalog.status(engine)] as const)));
     const read = this.account();
+    const stamp = this.store.stamp();
     const body: ExecutionRegister = { bots: this.store.bots().map((bot) => registrationOf(bot, statuses, read)), schedules: this.store.schedules() };
+    this.seenBots = stamp;
     this.registeredAt = this.now();
     const text = JSON.stringify(body);
     if (!force && text === this.registered) return;
@@ -684,7 +687,10 @@ export class ChatExecutor {
       if (run && !isLiveRun(run)) this.ended(run);
       else if (run?.state === "queued" && (this.runner.waitingFor(run) ?? "") !== entry.waiting) { entry.run = run; this.show(entry); void this.flush(entry); }
     }
-    if (this.now() - this.registeredAt > REGISTER_MS || this.registered === null || this.changedBots()) await this.sync();
+    // CLI에서 만든 봇과 권한 변경도 화면의 봇 목록과 함께 갱신한다.
+    const changed = this.store.stamp() !== this.seenBots;
+    if (changed) this.options.botsChanged?.();
+    if (changed || this.now() - this.registeredAt > REGISTER_MS || this.registered === null) await this.sync();
     if (this.now() - this.cleanedAt > 86_400_000) {
       this.cleanedAt = this.now();
       cleanWorkspaces(this.options.botsDirectory, WORKSPACE_DAYS * 86_400_000, this.store.sessionHomes(this.now() - WORKSPACE_DAYS * 86_400_000), this.now());
@@ -692,10 +698,4 @@ export class ChatExecutor {
   }
 
   private seenBots: string | null = null;
-  /** `relay bot`이 다른 프로세스에서 봇이나 예약을 고쳤다. */
-  private changedBots(): boolean {
-    const stamp = this.store.stamp(), changed = stamp !== this.seenBots;
-    this.seenBots = stamp;
-    return changed;
-  }
 }

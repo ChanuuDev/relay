@@ -484,17 +484,17 @@ export function startServer(config: Config) {
   const uploadsDirectory = path.join(config.dataDirectory, "chat-uploads");
   const { hosted } = nativeBots;
   const legacyChat = local ? new ChatService(new ChatStore(local.db), botRegistry, uploadsDirectory) : null;
+  let botDispatcher: ReturnType<typeof startBotDispatcher> | undefined;
   let executor: ChatExecutor | null = null, chat: ChatApiService;
   if (legacyChat) chat = legacyChat;
   else {
     const uploads = new ChatUploads(uploadsDirectory), files = new DeviceFiles(config.dataDirectory, hosted!.link.deviceId, hosted!.link.local);
-    const running = new ChatExecutor({ ...hosted!, dataDirectory: config.dataDirectory, botsDirectory: nativeBots.botsDirectory, runner: nativeBots.runner, scheduler: nativeBots.scheduler, registry: botRegistry, uploads, files });
+    const running = new ChatExecutor({ ...hosted!, dataDirectory: config.dataDirectory, botsDirectory: nativeBots.botsDirectory, runner: nativeBots.runner, scheduler: nativeBots.scheduler, registry: botRegistry, uploads, files, botsChanged: () => { botRegistry.invalidate(); botDispatcher?.report(); } });
     hosted!.gate.approve = (run) => running.approve(run);
     executor = running;
     chat = new RemoteChatService({ link: hosted!.link, registry: botRegistry, uploads, files, store: hosted!.store, sync: () => running.sync() });
   }
   let server;
-  let botDispatcher: ReturnType<typeof startBotDispatcher> | undefined;
   // 봇을 만들거나 고치면 채팅의 봇 목록이 곧바로 따라오게 하고, 서버의 봇 목록(블루프린트 전달 대상)과 채팅 저장소에도 바로 알린다.
   nativeBotApi = { ...nativeBots, changed: async () => { await botRegistry.refreshAdapter(nativeBots.adapter.id); botDispatcher?.report(); await executor?.sync().catch(() => { /* 실행기가 곧 다시 알린다 */ }); } };
   try {

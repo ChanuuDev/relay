@@ -56,7 +56,8 @@ if (args[0] === "exec") {
   emit({ type: "item.completed", item: { id: "item_0", type: "agent_message", text: "살펴보겠습니다." } });
   emit({ type: "item.started", item: { id: "item_1", type: "command_execution", command: "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'git status'", aggregated_output: "", exit_code: null, status: "in_progress" } });
   emit({ type: "item.completed", item: { id: "item_1", type: "command_execution", command: "\"C:\\\\Program Files\\\\PowerShell\\\\7\\\\pwsh.exe\" -Command 'git status'", aggregated_output: "ok", exit_code: 0, status: "completed" } });
-  emit({ type: "item.completed", item: { id: "item_2", type: "agent_message", text: `코덱스가 받은 말: ${said}` } });
+  if (said.endsWith("#later")) await Bun.sleep(5500);
+  emit({ type: "item.completed", item: { id: "item_2", type: "agent_message", text: said.endsWith("#mode") ? value("-s") ?? (args.includes("--dangerously-bypass-approvals-and-sandbox") ? "full" : "unknown") : `코덱스가 받은 말: ${said}` } });
   emit({ type: "turn.completed", usage: { input_tokens: 3, output_tokens: 5 } });
 } else if (value("--prompt-file")) {
   // Grok: 글은 파일로 오고, 세션 ID는 Relay가 정한다. 줄 모양은 Claude Code와 같다.

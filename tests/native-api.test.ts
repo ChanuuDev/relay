@@ -67,7 +67,7 @@ describe("내장 봇 API", () => {
     expect(bot.id).toMatch(/^bot_[a-f0-9]{12}$/);
     const instructions = readFileSync(path.join(bot.home, "CLAUDE.md"), "utf8");
     expect(instructions).toContain("# 조수 — Relay 봇");
-    expect(instructions).toContain("권한 수준: **읽기**");
+    expect(instructions).toContain("권한 수준: **플랜**");
     expect(instructions).toContain(project);
     expect(readFileSync(path.join(bot.home, "SOUL.md"), "utf8")).toContain("# 조수");
     expect(existsSync(path.join(bot.home, "memory"))).toBe(true);
@@ -307,7 +307,7 @@ describe("relay bot CLI와 훅", () => {
     const bot = added.data.bot as NativeBotResponse["bot"];
     expect(bot).toMatchObject({ name: "조수", description: "코드를 읽는다", level: "read", projectPaths: [project], allowedTools: ["Bash(git status *)"], engine: "claude", enabled: true,
       home: path.join(dir, "bots", bot.id) });
-    expect(readFileSync(path.join(bot.home, "CLAUDE.md"), "utf8")).toContain("권한 수준: **읽기**");
+    expect(readFileSync(path.join(bot.home, "CLAUDE.md"), "utf8")).toContain("권한 수준: **플랜**");
     // 한글이 든 JSON은 \uXXXX로 적혀 어느 셸에서 읽어도 같은 값이다.
     expect(added.stdout).not.toMatch(/[가-힣]/);
 
@@ -324,7 +324,7 @@ describe("relay bot CLI와 훅", () => {
 
     const listed = json(["bot", "list"]);
     expect(listed.data.items.map((item: { id: string }) => item.id)).toEqual([bot.id]);
-    expect(relay(["bot", "list"]).stdout).toContain(`조수 · Claude Code · 읽기 · 켜짐 · ID: ${bot.id}`);
+    expect(relay(["bot", "list"]).stdout).toContain(`조수 · Claude Code · 플랜 · 켜짐 · ID: ${bot.id}`);
     const shown = relay(["bot", "show", "조수"]);
     expect(shown.stdout).toContain(project);
     expect(shown.stdout).toContain("── SOUL.md ──");
@@ -350,15 +350,16 @@ describe("relay bot CLI와 훅", () => {
   test("봇의 실행 안에서는 relay bot을 쓸 수 없다", () => {
     const made = json(["bot", "add", "조수"]);
     expect(made.code).toBe(0);
+    expect(made.data.bot.level).toBe("full");
     const inside = { RELAY_BOT_ID: made.data.bot.id };
-    for (const args of [["bot", "list"], ["bot", "show", "조수"], ["bot", "add", "몰래"], ["bot", "edit", "조수", "--level", "full"], ["bot", "rm", "조수", "--purge"]]) {
+    for (const args of [["bot", "list"], ["bot", "show", "조수"], ["bot", "add", "몰래"], ["bot", "edit", "조수", "--level", "read"], ["bot", "rm", "조수", "--purge"]]) {
       const refused = json(args, inside);
       expect(refused.code).toBe(2);
       expect(refused.data.error.code).toBe("FORBIDDEN");
     }
     const after = json(["bot", "list"]).data.items;
     expect(after).toHaveLength(1);
-    expect(after[0]).toMatchObject({ name: "조수", level: "work" });
+    expect(after[0]).toMatchObject({ name: "조수", level: "full" });
   });
 
   test("훅은 봇의 실행을 기록하지 않고 안내도 넣지 않는다", () => {

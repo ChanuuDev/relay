@@ -14,7 +14,10 @@ const input = (extra: Partial<NativeBotInput> = {}): NativeBotInput => ({
 
 describe("내장 봇 입력 검사", () => {
   test("기본값을 채우고, 폴더 끝의 구분자를 떼고, 같은 값은 한 번만 남긴다", () => {
-    expect(parseNativeBotInput({ name: "  조수  " })).toEqual(input());
+    expect(parseNativeBotInput({ name: "  조수  " })).toEqual(input({ level: "full" }));
+    expect(parseNativeBotInput({ name: "조수", ask: true }).level).toBe("work");
+    expect(parseNativeBotInput({ name: "조수", allowedTools: ["WebFetch"] }).level).toBe("work");
+    expect(() => parseNativeBotInput({ level: null }, true)).toThrow("level");
     const parsed = parseNativeBotInput({
       name: "조수", description: "코드를 읽는다", model: "claude-sonnet-5-5", effort: "high", level: "read",
       projectPaths: ["C:\\work\\relay\\", "C:\\work\\relay", "/home/me/work/"], allowedTools: ["Bash(git status *)", "WebFetch", "Bash(git status *)"],

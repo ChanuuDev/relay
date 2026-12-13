@@ -301,7 +301,7 @@ function ChatMain({ onBack }: { onBack: () => void }) {
     <ChatStage key={`stage:${key}`} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={view.kind === "draft"} thread={thread} relayBotId={canConfigureBots ? relayBotId : null}>
       <ChatNotice />
       <ChatAwayBar />
-      <ChatComposer draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages[messages.length - 1]?.activity?.open)} thread={thread} relayBotId={relayBotId}
+      <ChatComposer draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages.at(-1)?.activity?.open)} thread={thread} relayBotId={relayBotId}
         agent={bot.agent} model={thread?.model ?? null} effort={thread?.effort ?? null} unsure={pending?.state === "uncertain"} context={session.findLast((message) => message.activity?.context)?.activity?.context} />
     </ChatStage>
     <HandoffPreview onClosed={() => { if (!touchScreen) document.querySelector<HTMLElement>(".chat-main .chat-editor")?.focus({ preventScroll: true }); }} />
@@ -379,7 +379,7 @@ function SwitchLine({ item, reply }: { item: ChatSwitch; reply?: ChatMessage }) 
 /** 대화와 그 위에 떠 있는 입력부(children). 대화는 헤더 아래부터 채팅 칸의 맨 아래까지 하나로 구르고, 입력부 둘레에서 서서히 흐려진다. */
 function ChatStage({ messages, bot, loading, draft, thread, relayBotId, children }: { messages: ChatMessage[]; bot: Pick<ChatBot, "name" | "agent">; loading: boolean; draft: boolean; thread?: ChatThread; relayBotId: string | null; children: ReactNode }) {
   const switches = useMemo(() => (canSwitch(thread) ? chatSwitches(messages) : NO_SWITCHES), [messages, thread]);
-  const last = messages[messages.length - 1];
+  const last = messages.findLast((message) => message.role === "assistant");
   const view = useChatStage({
     // 바뀐 것을 한 값으로: 말 수, 마지막 말의 상태·길이·진행 과정.
     signature: `${messages.length}:${last?.state}:${last?.text.length}:${last?.activity?.tools}:${last?.activity?.notes.length}:${last?.activity?.steps?.length}:${last?.activity?.asks?.length}`,
@@ -403,11 +403,11 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, children
               <li><Table2 aria-hidden="true" />표·다이어그램으로 답</li>
             </ul>
           </div>
-          : messages.map((message, index) => {
+          : messages.map((message) => {
             const line = switches.find((item) => item.messageId === message.id);
             return <Fragment key={message.id}>
               {line && <SwitchLine item={line} reply={messages.find((item) => item.id === line.replyId)} />}
-              <MessageView message={message} bot={bot} last={index === messages.length - 1} thread={thread} relayBotId={relayBotId} />
+              <MessageView message={message} bot={bot} last={message === last} thread={thread} relayBotId={relayBotId} />
             </Fragment>;
           })}
       </div>
@@ -504,35 +504,50 @@ function ActivitySteps({ steps }: { steps: readonly ChatStep[] }) {
   const runs = useMemo(() => runsOf(steps), [steps]);
   return <ol className="chat-steps" aria-label="진행 과정">
     {runs.map((run, index) => run.kind === "tools"
-      ? <li key={index} className="chat-step" data-kind="tools" data-detailed={run.items.some((tool) => tool.detail) || undefined}>
-        {run.items.map((tool, at) => {
-          const Icon = toolIcon(tool.name);
-          const chip = <span key={at} className="chat-tool" data-state={tool.state} title={tool.state ? `${tool.name} · ${TOOL_STATE[tool.state]}` : tool.name}>
-            <Icon aria-hidden="true" /><span className="chat-tool-name">{tool.name}</span>
-            {tool.count > 1 && <span className="chat-tool-count">×{tool.count}</span>}
-            {tool.state === "running" && <span className="chat-tool-spin" role="img" aria-label="실행 중" />}
-            {tool.state === "failed" && <span className="chat-tool-failed">실패</span>}
-          </span>;
-          return tool.detail ? <span key={at} className="chat-tool-line">{chip}<code className="chat-tool-detail" title={tool.detail}>{tool.detail}</code></span> : chip;
-        })}
-      </li>
+      ? <li key={index} className="chat-step" data-kind="tools"><ToolSteps items={run.items} /></li>
       : run.kind === "note"
         ? <li key={index} className="chat-step" data-kind="note"><StepNote text={run.text} /></li>
         : <li key={index} className="chat-step" data-kind="error">{run.text}</li>)}
   </ol>;
 }
 
+/** 연속한 도구만 접는다. 새 걸음이 추가돼도 사용자가 펼친 묶음은 그대로 둔다. */
+function ToolSteps({ items }: { items: ToolRun[] }) {
+  const count = items.reduce((sum, item) => sum + item.count, 0);
+  const failed = items.filter((item) => item.state === "failed").reduce((sum, item) => sum + item.count, 0);
+  const running = items.some((item) => item.state === "running");
+  return <details className="chat-tool-group">
+    <summary>
+      <ChevronDown aria-hidden="true" />도구 {count}회
+      {running && <span className="chat-tool-spin" role="img" aria-label="실행 중" />}
+      {failed > 0 && <span className="chat-tool-failed">실패 {failed}회</span>}
+    </summary>
+    <div className="chat-tool-items" data-detailed={items.some((tool) => tool.detail) || undefined}>
+      {items.map((tool, at) => {
+        const Icon = toolIcon(tool.name);
+        const chip = <span key={at} className="chat-tool" data-state={tool.state} title={tool.state ? `${tool.name} · ${TOOL_STATE[tool.state]}` : tool.name}>
+          <Icon aria-hidden="true" /><span className="chat-tool-name">{tool.name}</span>
+          {tool.count > 1 && <span className="chat-tool-count">×{tool.count}</span>}
+          {tool.state === "running" && <span className="chat-tool-spin" role="img" aria-label="실행 중" />}
+          {tool.state === "failed" && <span className="chat-tool-failed">실패</span>}
+        </span>;
+        return tool.detail ? <span key={at} className="chat-tool-line">{chip}<code className="chat-tool-detail" title={tool.detail}>{tool.detail}</code></span> : chip;
+      })}
+    </div>
+  </details>;
+}
+
 const ACTIVITY_PREF = "relay.chat.activity-open";
 /** 기다리는 동안 진행 과정을 펼쳐 둘지. 한 번 펼치면 다음 답을 기다릴 때도 펼쳐 둔다. */
 function readActivityPref(): boolean {
-  try { return localStorage.getItem(ACTIVITY_PREF) === "1"; } catch { return false; }
+  try { return localStorage.getItem(ACTIVITY_PREF) !== "0"; } catch { return true; }
 }
 function writeActivityPref(open: boolean) {
-  try { if (open) localStorage.setItem(ACTIVITY_PREF, "1"); else localStorage.removeItem(ACTIVITY_PREF); } catch { /* 기억하지 못해도 화면은 그대로다. */ }
+  try { localStorage.setItem(ACTIVITY_PREF, open ? "1" : "0"); } catch { /* 기억하지 못해도 화면은 그대로다. */ }
 }
 
 /**
- * 봇이 답을 만들며 한 일. 기다리는 동안에는 「작업 중 · 도구 N회」 한 줄로, 답이 온 뒤에는 「진행 과정」 한 줄로 보이고,
+ * 봇이 답을 만들며 한 일. 기다리는 동안에는 중간 글을 보여 주고 도구만 접어 둔다.
  * 누르면 도구 호출과 중간 글이 순서대로 펼쳐진다. 기다리는 동안 펼친 것은 다음에도 펼쳐 두고, 답이 오면 접는다.
  */
 function Activity({ message, pending }: { message: ChatMessage; pending: boolean }) {
@@ -667,8 +682,10 @@ function MessageView({ message, bot, last, thread, relayBotId }: { message: Chat
 
   if (message.role === "user") return <article className="chat-msg" data-message-id={message.id} data-role="user" aria-label="내가 보낸 말">
     <AttachmentChips items={message.attachments} />
-    {switchable && threadId ? <div className="chat-bubble-line"><PinButton threadId={threadId} message={message} busy={busy} />{message.text && <UserBubble text={message.text} attachments={message.attachments} relayBotId={relayBotId} />}</div>
+    {switchable && threadId && message.state === "done" ? <div className="chat-bubble-line"><PinButton threadId={threadId} message={message} busy={busy} />{message.text && <UserBubble text={message.text} attachments={message.attachments} relayBotId={relayBotId} />}</div>
       : message.text && <UserBubble text={message.text} attachments={message.attachments} relayBotId={relayBotId} />}
+    {message.state === "working" && <span className="chat-send-state" role="status">전송 대기 · 현재 작업이 끝나면 전달됩니다</span>}
+    {message.state === "failed" && <span className="chat-send-state" role="alert">미전송 · {message.error}</span>}
     <time className="chat-msg-time" dateTime={new Date(message.createdAt).toISOString()}>{timeOf(message.createdAt)}</time>
   </article>;
 

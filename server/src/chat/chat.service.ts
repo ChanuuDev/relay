@@ -1,7 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import { Inject, Injectable } from "@nestjs/common";
 import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import {
-  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, CHAT_ROUTING_VERSION, HANDOFF_POLICY_VERSION, NATIVE_BOT_ENGINE_LABELS, RelayError, chatRequestText, chatTitleOf, previewExpired, requestReused, reviewRequired, staleRoute, targetUnsupported, turnBusy,
+  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, CHAT_ROUTING_VERSION, HANDOFF_POLICY_VERSION, NATIVE_BOT_ENGINE_LABELS, RelayError, chatPreviewOf, chatRequestText, parseChatSend, chatTitleOf, previewExpired, requestReused, reviewRequired, staleRoute, targetUnsupported, turnBusy,
   type BotEngineBinding, type BuiltContext, type ChatAnswerInput, type ChatAttachment, type ChatDetailResponse, type ChatListResponse, type ChatOpening, type ChatPinInput, type ChatPreviewInput, type ChatPreviewResponse,
   type ChatReceipt, type ChatResolveInput, type ChatRunRef, type ChatSendInput, type ChatStartInput, type ChatSteerInput, type ChatTargetsResponse, type ChatTurnInput, type HandoffScope, type NativeBotEffort, type NativeBotEngine,
 } from "@relay/core";
@@ -10,7 +11,7 @@ import { DB, schema, type Db } from "../db/database.js";
 import type { ContextPolicy } from "../db/chat-schema.js";
 import {
   NATIVE_ADAPTER, bindingsOf, botOf, bump, currentSession, digestOf, dispatchOf, finishTurn, handoffsOf, liveTurn, lockThread, messageView, messagesById, messagesOf, nativeBotId, newId, notFound, oneMessage, oneThread,
-  pendingOf, readContext, reserveTurn, revisionOf, switchable, threadView, type BotRow, type MessageRow, type ThreadRow, type TurnRow,
+  pendingOf, readContext, reserveTurn, revisionOf, switchable, threadView, waitingMessages, type BotRow, type MessageRow, type ThreadRow, type TurnRow,
 } from "./chat.repository.js";
 import { ChatSignals } from "./chat.signals.js";
 
@@ -133,8 +134,52 @@ export class ChatService {
 
   /** 도는 차례에 말을 더한다. PC가 봇에게 적어 넣은 것을 확인한 뒤에만 채팅에 남는다. */
   async steer(userId: string, id: string, input: ChatSteerInput): Promise<ChatDetailResponse> {
+    if (input.intent === "queue") return this.enqueue(userId, id, input);
     await this.control(userId, id, { requestId: input.requestId, kind: "steer", turnId: input.turnId, runId: input.runId, payload: { text: input.text, attachments: input.attachments } });
     return this.detail(userId, id);
+  }
+
+  /** 대기 중인 말도 채팅에 바로 남긴다. 같은 요청을 다시 받아도 한 번만 보내도록 메시지 ID를 고정한다. */
+  private async enqueue(userId: string, id: string, input: ChatSteerInput) {
+    await this.db.transaction(async (tx) => {
+      const thread = await lockThread(tx, userId, id);
+      const messageId = "msg_" + digestOf("queue", input.requestId).slice(0, 32);
+      const [known] = await messagesById(tx, userId, id, [messageId]);
+      if (known) {
+        if (known.body !== input.text || !isDeepStrictEqual(known.attachments, input.attachments)) throw requestReused();
+        return;
+      }
+      const turn = await liveTurn(tx, userId, id);
+      if (!turn || turn.id !== input.turnId || (await dispatchOf(tx, userId, id, turn.id))?.runId !== input.runId)
+        throw new RelayError("STALE_RUN", "앞선 작업이 끝났습니다. 다시 보내세요.", 4, 409);
+      if (turn.state === "uncertain") throw unsure(turn.id);
+      await this.checkChats(tx, userId, input.attachments, id);
+      const waiting = await tx.select().from(chatMessages).where(waitingMessages(turn));
+      // 이어서 보낼 한 차례 전체에 글자 수와 첨부 한도를 적용한다.
+      if (waiting.length) parseChatSend({ text: [textOf(waiting), input.text].filter(Boolean).join("\n\n"), attachments: [...waiting.flatMap((row) => row.attachments), ...input.attachments] });
+      const at = new Date();
+      await tx.insert(chatMessages).values({ userId, threadId: id, id: messageId, turnId: turn.id, seq: thread.nextSeq, role: "user", state: "working", delivered: false,
+        body: input.text, attachments: input.attachments, createdAt: at, updatedAt: at });
+      await tx.update(chatThreads).set({ nextSeq: thread.nextSeq + 1, messageCount: thread.messageCount + 1, updatedAt: at, lastMessageAt: at, preview: chatPreviewOf(input.text, input.attachments) }).where(oneThread(thread));
+      await bump(tx, userId);
+    });
+    return this.detail(userId, id);
+  }
+
+  /** 앞선 답을 확정하는 트랜잭션 안에서 대기한 말을 순서대로 모아 같은 봇에게 한 차례로 넘긴다. */
+  async sendWaiting(tx: Db, thread: ThreadRow, turn: TurnRow) {
+    const inputs = await tx.select().from(chatMessages).where(waitingMessages(turn)).orderBy(chatMessages.seq);
+    if (!inputs.length) return;
+    const text = textOf(inputs), attachments = inputs.flatMap((row) => row.attachments);
+    try {
+      await this.checkChats(tx, thread.userId, attachments, thread.id);
+      const next = await this.say(tx, thread, { requestId: newId("req"), hash: digestOf("send", text, attachments), text, attachments }, { inputs });
+      await tx.update(chatMessages).set({ turnId: next.turnId, state: "done", updatedAt: new Date() }).where(waitingMessages(turn));
+    } catch (error) {
+      // 계정 변경 등으로 다시 확인해야 하면, 앞선 답을 보존하고 전송하지 않은 이유를 표시한다.
+      if (!(error instanceof RelayError)) throw error;
+      await tx.update(chatMessages).set({ state: "failed", error: error.message, updatedAt: new Date() }).where(waitingMessages(turn));
+    }
   }
 
   async answer(userId: string, id: string, input: ChatAnswerInput, ref: ChatRunRef): Promise<ChatDetailResponse> {
@@ -235,8 +280,8 @@ export class ChatService {
       const thread = await lockThread(tx, userId, id);
       const busy = await liveTurn(tx, userId, id);
       if (busy) throw busy.state === "uncertain" ? unsure(busy.id) : turnBusy(busy.id);
-      const [last] = await tx.select().from(chatMessages).where(and(eq(chatMessages.userId, userId), eq(chatMessages.threadId, id))).orderBy(desc(chatMessages.seq)).limit(1);
-      const failed = last?.role === "assistant" && last.state === "failed" && last.turnId ? await this.turnOf(tx, userId, id, last.turnId) : null;
+      const [last] = await tx.select().from(chatMessages).where(and(eq(chatMessages.userId, userId), eq(chatMessages.threadId, id), eq(chatMessages.role, "assistant"))).orderBy(desc(chatMessages.seq)).limit(1);
+      const failed = last?.state === "failed" && last.turnId ? await this.turnOf(tx, userId, id, last.turnId) : null;
       const inputs = failed ? await messagesById(tx, userId, id, failed.inputIds) : [];
       if (!failed || !inputs.length) throw new RelayError("INVALID_ARGUMENT", "다시 보낼 실패한 말이 없습니다.");
       await this.say(tx, thread, { requestId: newId("req"), hash: digestOf("retry", failed.id), text: textOf(inputs), attachments: inputs.flatMap((row) => row.attachments) }, { inputs, failed });
@@ -408,19 +453,19 @@ export class ChatService {
   }
 
   /** 지금 에이전트에게 평소처럼 보낸다(새 채팅의 첫 말, 이어 말하기, 다시 보내기). 앞 대화를 새 회사나 계정에 넘겨야 하면 받지 않는다. */
-  private async say(tx: Db, thread: ThreadRow, spoken: Spoken, again?: { inputs: MessageRow[]; failed: TurnRow }) {
+  private async say(tx: Db, thread: ThreadRow, spoken: Spoken, again?: { inputs: MessageRow[]; failed?: TurnRow }) {
     if (thread.adapterId !== NATIVE_ADAPTER) return reserveTurn(tx, thread, {
-      requestId: spoken.requestId, requestHash: spoken.hash, kind: "chat", deliveryId: null, engine: "external", source: null, model: null, effort: null, text: spoken.text, attachments: spoken.attachments, inputs: again?.inputs, retryOf: again?.failed.id,
+      requestId: spoken.requestId, requestHash: spoken.hash, kind: "chat", deliveryId: null, engine: "external", source: null, model: null, effort: null, text: spoken.text, attachments: spoken.attachments, inputs: again?.inputs, retryOf: again?.failed?.id,
       epoch: thread.contextEpoch, startId: thread.contextStartId, policy: thread.contextPolicy, session: null, policyDigest: null,
     });
     const bot = await this.usable(tx, thread);
     const engine = (thread.activeEngine ?? bot.engine) as NativeBotEngine;
-    if (again && again.failed.targetEngine !== engine) throw reviewRequired("다른 에이전트로 넘기던 말입니다. 넘길 내용을 다시 확인한 뒤 보내세요.");
-    if (again && again.failed.contextEpoch > thread.contextEpoch) throw reviewRequired("넘길 범위를 따로 정해 보낸 말입니다. 범위를 다시 확인한 뒤 보내세요.");
-    const model = again ? again.failed.requestedModel : thread.model, effort = (again ? again.failed.effort : thread.effort) as NativeBotEffort | null;
+    if (again?.failed && again.failed.targetEngine !== engine) throw reviewRequired("다른 에이전트로 넘기던 말입니다. 넘길 내용을 다시 확인한 뒤 보내세요.");
+    if (again?.failed && again.failed.contextEpoch > thread.contextEpoch) throw reviewRequired("넘길 범위를 따로 정해 보낸 말입니다. 범위를 다시 확인한 뒤 보내세요.");
+    const model = again?.failed ? again.failed.requestedModel : thread.model, effort = (again?.failed ? again.failed.effort : thread.effort) as NativeBotEffort | null;
     const route = await this.route(tx, thread, { text: spoken.text, attachments: spoken.attachments, target: { engine, model, effort }, handoff: { mode: "auto" }, expectedRouteVersion: thread.routeVersion }, again?.inputs);
     if (route.review) throw reviewRequired("로그인 계정이 바뀌었거나 확인되지 않습니다. 앞 대화를 넘기기 전에 넘길 내용을 확인해야 합니다.");
-    return this.reserve(tx, thread, route, spoken, { model, effort, retryOf: again?.failed.id ?? null, mode: "auto", consented: false });
+    return this.reserve(tx, thread, route, spoken, { model, effort, retryOf: again?.failed?.id ?? null, mode: "auto", consented: false });
   }
 
   private async usable(tx: Db, thread: ThreadRow): Promise<BotRow> {

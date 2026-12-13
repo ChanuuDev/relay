@@ -9,7 +9,7 @@ import { env } from "./web-helpers";
 useFakeAgents();
 test.use(phone());
 
-/** 왼쪽 패널에서 닿는 모든 앱. */
+/** 홈에서 닿는 모든 앱. */
 const APPS = [["채팅", "chat"], ["블루프린트", "blueprint"], ["태스크", "tasks"], ["일정", "calendar"], ["메모", "notes"], ["세션", "sessions"], ["업무", "board"], ["잔디", "activity"], ["파일 탐색기", "files"], ["뷰어", "viewer"], ["YouTube", "youtube"], ["명령", "command"], ["계산기", "calculator"], ["사무실", "office"], ["설정", "settings"]] as const;
 const closed = (page: Page) => expect(page.locator(".m-panel[data-open]")).toHaveCount(0);
 const hide = async (page: Page) => { if (await page.locator(".m-panel[data-open]").count()) await page.keyboard.press("Escape"); await closed(page); await page.waitForTimeout(260); };
