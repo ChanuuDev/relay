@@ -12,9 +12,14 @@ use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 #[derive(Deserialize, Serialize, PartialEq, Clone)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Input {
+    #[serde(default = "trial_url")]
     url: String,
     token: String,
     device_name: String,
+}
+
+fn trial_url() -> String {
+    endpoint().unwrap_or_default()
 }
 
 #[derive(Default)]

@@ -776,6 +776,82 @@ async function remoteChecks() {
       RELAY_TRIAL_REMOTE_PORT: String(remotePort),
     };
     const preview = "desktop-tauri/target/debug/relay-preview.exe";
+    if (process.argv.includes("--storage")) {
+      await writeFile(config, JSON.stringify({ mode: "local", webPort: local, retentionDays: 30 }));
+      execFileSync(
+        join(root, "relay.exe"),
+        [
+          "record",
+          "--provider",
+          "openai",
+          "--agent",
+          "codex",
+          "--session-id",
+          crypto.randomUUID(),
+          "--session-name",
+          "Preview",
+          "--summary",
+          "Migration fixture",
+          "--data-dir",
+          data,
+        ],
+        { env: { ...env, ...options }, windowsHide: true, stdio: "ignore" },
+      );
+      launch(preview, [], { ...options, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug });
+      await wait(() => fetch(debugUrl + "/json/version").catch(() => null), "storage CDP");
+      const browser = await chromium.connectOverCDP(debugUrl);
+      const pages = () => browser.contexts().flatMap((c) => c.pages());
+      const main = await wait(() => pages().find((p) => p.url() === "http://127.0.0.1:" + local + "/"), "local main");
+      await main.locator("[data-shell=desktop]").waitFor({ timeout: 8000 });
+      await main.keyboard.press("Control+Shift+Comma");
+      const w = await wait(
+        () => pages().find((p) => p.url() === "http://tauri.localhost/port.html"),
+        "storage settings",
+      );
+      w.setDefaultTimeout(10000);
+      await w.locator("#storage summary").click();
+      const invoke = (action) =>
+        w.evaluate((action) => window.__TAURI_INTERNALS__.invoke("manage_server", { action }), action);
+      const result = async (pattern) => {
+        await w.waitForFunction(() => !document.querySelector("#storage-result").textContent.includes("처리 중"));
+        assert.match(await w.locator("#storage-result").textContent(), pattern);
+      };
+      const marker = join(data, "storage.json");
+      await writeFile(marker, "{}");
+      await w.locator("#token").fill(source.token);
+      await w.locator("#remote-form button").click();
+      await result(/저장소/);
+      assert.equal(registrations, 0);
+      await rm(marker);
+      await invoke("status");
+      await w.locator("#token").fill(source.token);
+      await w.locator("#remote-form button").click();
+      await result(/원격 저장으로 전환했습니다/);
+      assert.equal(registrations, 1);
+      await assert.rejects(invoke("migrate"), /미리 보기/);
+      await w.locator("[data-action=preview]").click();
+      await result(/전송할 항목/);
+      assert.match(await w.locator("#summary").textContent(), /세션 1건/);
+      assert.equal(uploads, 0);
+      await w.locator("#migrate").click();
+      await result(/이관을 완료/);
+      assert(uploads >= 2);
+      const sent = uploads;
+      await assert.rejects(invoke("migrate"), /미리 보기/);
+      await invoke("preview");
+      await writeFile(join(data, "migration.pending"), "");
+      await assert.rejects(invoke("migrate"), /중복 전송/);
+      assert.equal(uploads, sent);
+      await rm(join(data, "migration.pending"));
+      await main.locator("[data-shell=desktop]").waitFor();
+      await w.locator("[data-action=local]").click();
+      await result(/이 PC에 저장하도록 전환했습니다/);
+      const saved = JSON.parse(await readFile(config, "utf8"));
+      assert(saved.mode === "local" && !saved.remote && saved.retentionDays === 30);
+      await browser.close();
+      console.log("storage guard, local to remote, preview, import, duplicate guard and local restore OK");
+      return;
+    }
     launch(preview, [], {
       ...options,
       RELAY_TRIAL_SETUP: "1",
@@ -1014,7 +1090,10 @@ async function portChecks() {
       const hooks = join(codex, "hooks.json");
       const install = async (action, skipped) => {
         await wizard.locator('[data-action="' + action + '"]').click();
-        await wizard.locator("#result").filter({ hasText: "건너뜀 " + skipped + "건" }).waitFor();
+        await wizard
+          .locator("#result")
+          .filter({ hasText: "건너뜀 " + skipped + "건" })
+          .waitFor();
       };
       await install("skills", 0);
       assert.match(await readFile(skill, "utf8"), /relay-session/);
@@ -1249,7 +1328,9 @@ const deadline = setTimeout(async () => {
   await stopChildren();
 }, 180_000);
 try {
-  if (process.argv.includes("--manage-remote")) {
+  if (process.argv.includes("--storage")) {
+    await remoteChecks();
+  } else if (process.argv.includes("--manage-remote")) {
     await remoteQueueCheck();
   } else if (process.argv.includes("--manage") || process.argv.includes("--integrations")) {
     await portChecks();

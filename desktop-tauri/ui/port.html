@@ -22,6 +22,25 @@
       <p class="note" id="counts"></p>
       <div class="actions"><button data-action="flush" id="flush">대기 중인 항목 전송</button></div>
     </section>
+    <details id="storage" hidden>
+      <summary>저장 모드와 자료 이관</summary>
+      <form id="remote-form" hidden>
+        <p class="note">실행 시 지정한 시험 서버에 기기를 등록합니다. 기존 자료는 자동으로 전송되지 않습니다.</p>
+        <label class="field">기기 이름<input id="device" required maxlength="100" value="Preview PC"></label>
+        <label class="field">시험 토큰<input id="token" required type="password" autocomplete="off" maxlength="4096"></label>
+        <button>등록하고 원격 저장으로 전환</button>
+      </form>
+      <div id="remote-tools" hidden>
+        <p class="note">이 PC의 자료를 시험 서버에 복사합니다. 원본은 유지됩니다.</p>
+        <div class="actions">
+          <button data-action="preview">이관 미리 보기</button>
+          <button data-action="local">이 PC에 저장하도록 전환</button>
+        </div>
+        <p class="note" id="summary"></p>
+        <button data-action="migrate" hidden id="migrate">위 자료를 원격 서버로 전송</button>
+      </div>
+      <p class="note" id="storage-result" role="status"></p>
+    </details>
     <form id="port-form">
       <p class="note">편집을 마친 뒤 변경하세요. 새 창이 준비될 때까지 기존 창의 입력이 잠깁니다.</p>
       <div class="actions">

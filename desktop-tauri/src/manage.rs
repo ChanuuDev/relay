@@ -90,6 +90,7 @@ pub async fn manage_server(
     window: WebviewWindow,
     action: String,
     enabled: Option<bool>,
+    input: Option<crate::remote::Input>,
 ) -> Result<Value, &'static str> {
     if window.label() != "port"
         || window.url().map_err(|_| DENIED)?.as_str() != "http://tauri.localhost/port.html"
@@ -104,6 +105,22 @@ pub async fn manage_server(
     let state = app.state::<Windows>();
     match action.as_str() {
         "status" => {}
+        "preview" | "migrate" => {
+            let _guard = trial.opening.try_lock().map_err(|_| BUSY)?;
+            let result = trial.runtime().migrate(&trial, action == "preview");
+            record(app, &action, result.is_ok());
+            return result;
+        }
+        "local" | "remote" => {
+            let _guard = trial.opening.try_lock().map_err(|_| BUSY)?;
+            if (action == "remote") != input.is_some() {
+                return Err(DENIED);
+            }
+            trial.migration.lock().unwrap().take();
+            let result = trial.runtime().change_mode(app, input);
+            record(app, &action, result.is_ok());
+            result?;
+        }
         "hooks" | "skills" => {
             let _guard = trial.opening.try_lock().map_err(|_| BUSY)?;
             let report = trial.runtime().install_integration(action == "hooks");
@@ -150,5 +167,6 @@ pub async fn manage_server(
     }
     let mut status = trial.runtime().status().map_err(|_| UNAVAILABLE)?;
     status["tray"] = Value::Bool(!state.preferences.lock().unwrap().quit_on_close);
+    status["canRegister"] = Value::Bool(crate::remote::endpoint().is_some());
     Ok(status)
 }

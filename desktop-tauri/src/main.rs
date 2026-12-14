@@ -37,6 +37,7 @@ struct Trial {
     hidden: AtomicBool,
     profile: PathBuf,
     opening: Mutex<()>,
+    migration: Mutex<Option<(String, Value)>>,
 }
 
 impl Trial {
@@ -435,6 +436,7 @@ fn open_shell(
         hidden: AtomicBool::new(false),
         profile,
         opening: Mutex::new(()),
+        migration: Mutex::default(),
     });
     app.add_capability(
         json!({"identifier":"port-local","windows":["port"],"local":true,

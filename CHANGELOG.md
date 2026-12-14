@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.45.0 (2026-12-15)
+
+- Tauri 시험 앱에서 로컬·원격 저장 모드를 전환하고 자료 건수를 미리 본 뒤 이관할 수 있습니다. 이관 결과가 불확실하면 중복 전송을 차단합니다.
+
 ## 1.44.0 (2026-12-15)
 
 - Tauri 시험 앱에서 격리된 훅과 스킬을 다시 설치하고 건너뛴 항목을 확인할 수 있습니다. 원격 설정을 선택하면 Windows 기기 이름을 기본값으로 채웁니다.

@@ -7,6 +7,13 @@ let busy = false,
 let last;
 
 function display(state) {
+  if (last?.remote !== state.remote) {
+    $("summary").textContent = "";
+    $("migrate").hidden = true;
+  }
+  $("storage").hidden = !state.owned || !state.canRegister;
+  $("remote-form").hidden = state.remote;
+  $("remote-tools").hidden = !state.remote;
   last = state;
   if (before !== state.port || !$("port").value) $("port").value = state.port;
   before = state.port;
@@ -25,6 +32,7 @@ function display(state) {
   $("port-form").hidden = !state.owned || state.remote;
 }
 function unavailable() {
+  $("storage").hidden = true;
   $("health").dataset.state = "fail";
   $("health").textContent = "확인 실패";
   $("mode").textContent = "서버 연결을 확인하세요.";
@@ -53,14 +61,35 @@ async function run(action) {
   clearTimeout(timer);
   const controls = document.querySelectorAll("button,input");
   controls.forEach((c) => (c.disabled = true));
-  $("result").textContent = action === "port" ? "새 서버와 창을 확인하고 있습니다." : "처리 중입니다.";
+  const storage = ["remote", "local", "preview", "migrate"].includes(action);
+  const result = storage ? $("storage-result") : $("result");
+  result.textContent = action === "port" ? "새 서버와 창을 확인하고 있습니다." : "처리 중입니다.";
+  if (storage) $("migrate").hidden = true;
   let state;
   try {
+    if (action === "preview" || action === "migrate") {
+      $("summary").textContent = "";
+      const c = await invoke(action);
+      $("summary").textContent =
+        `세션 ${c.sessions}건 · 이력 ${c.updates}건 · 메모 ${c.notes}건 · 계산 ${c.calculations}건 · 이미지 ${c.images}건`;
+      const empty = Object.values(c).every((n) => n === 0);
+      $("migrate").hidden = action !== "preview" || empty;
+      result.textContent =
+        action === "migrate" ? "이관을 완료했습니다." : empty ? "이관할 자료가 없습니다." : "전송할 항목을 확인하세요.";
+      return;
+    }
     if (action === "hooks" || action === "skills") {
       const report = await invoke(action);
       const name = action === "hooks" ? "훅과 스킬" : "스킬";
-      $("result").textContent = name + " · 설치 및 갱신 " + report.changed + "건 · 동일 " + report.unchanged +
-        "건 · 건너뜀 " + report.skipped + "건" +
+      $("result").textContent =
+        name +
+        " · 설치 및 갱신 " +
+        report.changed +
+        "건 · 동일 " +
+        report.unchanged +
+        "건 · 건너뜀 " +
+        report.skipped +
+        "건" +
         (report.skipped ? " · " + report.conflicts.join(", ") + "의 기존 파일과 쓰기 권한을 확인하세요." : "");
       return;
     }
@@ -69,8 +98,14 @@ async function run(action) {
       await window.__TAURI_INTERNALS__.invoke("change_port", { before, next });
       before = next;
       $("current").textContent = "현재 포트 " + before;
+    } else if (action === "remote") {
+      const input = { deviceName: $("device").value, token: $("token").value };
+      $("token").value = "";
+      state = await window.__TAURI_INTERNALS__.invoke("manage_server", { action, input });
     } else state = await invoke(action, $("tray").checked);
     const messages = {
+      remote: "원격 저장으로 전환했습니다.",
+      local: "이 PC에 저장하도록 전환했습니다.",
       port: "포트를 변경했습니다.",
       restart: state?.owned ? "서버를 다시 시작했습니다." : "외부 서버에 다시 연결했습니다.",
       tray: "닫기 동작을 저장했습니다.",
@@ -81,9 +116,9 @@ async function run(action) {
           ? "전송에 실패한 항목이 있습니다."
           : "전송 대기열이 비었습니다.",
     };
-    $("result").textContent = messages[action] ?? "";
+    result.textContent = messages[action] ?? "";
   } catch (error) {
-    $("result").textContent = typeof error === "string" ? error : "작업을 완료하지 못했습니다.";
+    result.textContent = typeof error === "string" ? error : "작업을 완료하지 못했습니다.";
     if (action === "tray" && last) $("tray").checked = last.tray;
   } finally {
     controls.forEach((c) => (c.disabled = false));
@@ -95,6 +130,10 @@ async function run(action) {
   }
 }
 $("port").value = before;
+$("remote-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  void run("remote");
+});
 $("port-form").hidden = true;
 $("port-form").addEventListener("submit", (e) => {
   e.preventDefault();

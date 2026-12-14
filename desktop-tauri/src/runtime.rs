@@ -1,3 +1,4 @@
+mod storage;
 use crate::process::{listener, Process, TrialChild};
 use serde::Deserialize;
 use std::{
@@ -459,7 +460,7 @@ impl Runtime {
         let reader = thread::spawn(move || {
             serde_json::from_reader::<_, serde_json::Value>(output.take(1024 * 1024))
         });
-        Self::wait_for_maintenance(&mut child)?;
+        Self::wait_for_maintenance(&mut child, 30)?;
         let report = reader
             .join()
             .map_err(|_| Failure::Unavailable)?
@@ -516,11 +517,11 @@ impl Runtime {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| Failure::Unavailable)?;
-        Self::wait_for_maintenance(&mut child)
+        Self::wait_for_maintenance(&mut child, 30)
     }
 
-    fn wait_for_maintenance(child: &mut std::process::Child) -> Result<(), Failure> {
-        let deadline = Instant::now() + Duration::from_secs(30);
+    fn wait_for_maintenance(child: &mut std::process::Child, seconds: u64) -> Result<(), Failure> {
+        let deadline = Instant::now() + Duration::from_secs(seconds);
         loop {
             if let Ok(Some(status)) = child.try_wait() {
                 return if status.success() {
