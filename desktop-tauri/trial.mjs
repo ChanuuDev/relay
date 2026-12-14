@@ -779,6 +779,7 @@ async function remoteChecks() {
     launch(preview, [], {
       ...options,
       RELAY_TRIAL_SETUP: "1",
+      COMPUTERNAME: "Preview-PC",
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
     });
     await wait(() => fetch(debugUrl + "/json/version").catch(() => null), "remote wizard CDP");
@@ -793,6 +794,7 @@ async function remoteChecks() {
     );
     wizard.setDefaultTimeout(8000);
     await wizard.locator("#remote").check();
+    assert.equal(await wizard.locator("#device").inputValue(), "Preview-PC");
     for (const width of [400, 680]) {
       await wizard.setViewportSize({ width, height: 720 });
       assert(
@@ -1005,6 +1007,29 @@ async function portChecks() {
     return { main, pages, browser, change, wizard };
   };
   try {
+    if (process.argv.includes("--integrations")) {
+      const { wizard, browser } = await start("integration-profile");
+      const codex = join(root, "integrations", ".codex");
+      const skill = join(codex, "skills", "relay-session", "SKILL.md");
+      const hooks = join(codex, "hooks.json");
+      const install = async (action, skipped) => {
+        await wizard.locator('[data-action="' + action + '"]').click();
+        await wizard.locator("#result").filter({ hasText: "건너뜀 " + skipped + "건" }).waitFor();
+      };
+      await install("skills", 0);
+      assert.match(await readFile(skill, "utf8"), /relay-session/);
+      await install("hooks", 0);
+      assert.match(await readFile(hooks, "utf8"), /relay-hook-codex/);
+      await writeFile(skill, "custom");
+      await writeFile(hooks, "{");
+      await install("skills", 1);
+      await install("hooks", 2);
+      assert.equal(await readFile(skill, "utf8"), "custom");
+      assert.equal(await readFile(hooks, "utf8"), "{");
+      await browser.close();
+      console.log("Preview isolated hooks and skills installed, conflicts retained and reported");
+      return;
+    }
     const other = launch(cli, ["web", "--port", String(before), "--data-dir", data], { RELAY_DATA_DIR: data });
     const health = () => fetch(base + "/api/v1/health").catch(() => null);
     await wait(health, "external");
@@ -1226,7 +1251,7 @@ const deadline = setTimeout(async () => {
 try {
   if (process.argv.includes("--manage-remote")) {
     await remoteQueueCheck();
-  } else if (process.argv.includes("--manage")) {
+  } else if (process.argv.includes("--manage") || process.argv.includes("--integrations")) {
     await portChecks();
   } else if (process.argv.includes("--pins")) {
     const { http } = await check();

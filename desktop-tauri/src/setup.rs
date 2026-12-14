@@ -65,21 +65,21 @@ pub fn show(app: &AppHandle, profile: PathBuf, port: u16) -> tauri::Result<()> {
         registration: Mutex::default(),
         saved: Mutex::default(),
     });
+    let remote = crate::remote::endpoint().is_some();
+    let device = remote.then(|| {
+        std::env::var("COMPUTERNAME")
+            .ok()
+            .filter(|name| !name.trim().is_empty() && name.encode_utf16().count() <= 100)
+            .unwrap_or_else(|| "내 PC".into())
+    });
     WebviewWindowBuilder::new(app, "wizard", WebviewUrl::App("index.html".into()))
         .title("Relay Preview 설정")
         .data_directory(directory)
-        .inner_size(
-            680.,
-            if crate::remote::endpoint().is_some() {
-                720.
-            } else {
-                460.
-            },
-        )
+        .inner_size(680., if remote { 720. } else { 460. })
         .min_inner_size(400., 370.)
         .initialization_script(format!(
-            "window.initialPort={port};window.remoteTrial={}",
-            crate::remote::endpoint().is_some()
+            "window.initialPort={port};window.remoteTrial={remote};window.defaultDeviceName={}",
+            serde_json::json!(device)
         ))
         .on_navigation(|url| {
             url.origin().ascii_serialization() == "http://tauri.localhost"

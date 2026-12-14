@@ -394,6 +394,103 @@ impl Runtime {
         Ok(())
     }
 
+    pub fn install_integration(&self, hooks: bool) -> Result<serde_json::Value, Failure> {
+        use std::{
+            io::Read,
+            os::windows::{fs::MetadataExt, process::CommandExt},
+            process::{Command, Stdio},
+        };
+        // 시험 홈 아래의 기존 사본은 보존하되 연결 지점을 따라 실제 홈에 쓰지 않는다.
+        fn check_tree(path: &Path, depth: u8) -> std::io::Result<()> {
+            let meta = fs::symlink_metadata(path)?;
+            if depth == 0 || meta.file_attributes() & 0x400 != 0 {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            if meta.is_dir() {
+                for entry in fs::read_dir(path)? {
+                    check_tree(&entry?.path(), depth - 1)?;
+                }
+            }
+            Ok(())
+        }
+        let root = self.data.parent().ok_or(Failure::Config)?;
+        if crate::install::installed(root, &self.version)?.build != self.expected_build {
+            return Err(Failure::Mismatch);
+        }
+        let home = root.join("integrations");
+        if !home.try_exists().map_err(|_| Failure::Config)? {
+            fs::create_dir(&home).map_err(|_| Failure::Config)?;
+        }
+        check_tree(&home, 12).map_err(|_| Failure::Config)?;
+        if hooks {
+            for item in fs::read_dir(root).map_err(|_| Failure::Config)? {
+                let item = item.map_err(|_| Failure::Config)?;
+                if item
+                    .file_name()
+                    .to_string_lossy()
+                    .to_ascii_lowercase()
+                    .starts_with("relay-hook-")
+                {
+                    check_tree(&item.path(), 1).map_err(|_| Failure::Config)?;
+                }
+            }
+        }
+        let mut command = Command::new(&self.cli);
+        if hooks {
+            command.arg("install-hooks").arg("--bin-dir").arg(root);
+        } else {
+            command.arg("install-skills");
+        }
+        let mut child = command
+            .arg("--json")
+            .current_dir(&home)
+            .env("RELAY_USER_HOME", &home)
+            .env("CODEX_HOME", home.join(".codex"))
+            .env("GROK_HOME", home.join(".grok"))
+            .env("RELAY_DATA_DIR", &self.data)
+            .env("RELAY_SKIP_HOOK_INSTALL", "1")
+            .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|_| Failure::Unavailable)?;
+        let output = child.stdout.take().ok_or(Failure::Unavailable)?;
+        let reader = thread::spawn(move || {
+            serde_json::from_reader::<_, serde_json::Value>(output.take(1024 * 1024))
+        });
+        Self::wait_for_maintenance(&mut child)?;
+        let report = reader
+            .join()
+            .map_err(|_| Failure::Unavailable)?
+            .map_err(|_| Failure::Unavailable)?;
+        let keys: &[&str] = if hooks {
+            &["hosts", "instructions", "wrappers", "skills"]
+        } else {
+            &["targets"]
+        };
+        let mut changed = 0;
+        let mut unchanged = 0;
+        let mut conflicts = Vec::new();
+        for key in keys {
+            for entry in report[*key].as_array().ok_or(Failure::Unavailable)? {
+                match entry["status"].as_str() {
+                    Some("added" | "updated") => changed += 1,
+                    Some("unchanged") => unchanged += 1,
+                    Some("skipped") => {
+                        let host = entry["host"].as_str().unwrap_or("Relay");
+                        let target = entry["skill"].as_str().unwrap_or("훅");
+                        conflicts.push(format!("{host} {target}"));
+                    }
+                    _ => return Err(Failure::Unavailable),
+                }
+            }
+        }
+        Ok(
+            serde_json::json!({"changed":changed,"unchanged":unchanged,"skipped":conflicts.len(),"conflicts":conflicts}),
+        )
+    }
+
     pub fn flush(&self) -> Result<(), Failure> {
         use std::{
             os::windows::process::CommandExt,
@@ -419,6 +516,10 @@ impl Runtime {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| Failure::Unavailable)?;
+        Self::wait_for_maintenance(&mut child)
+    }
+
+    fn wait_for_maintenance(child: &mut std::process::Child) -> Result<(), Failure> {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
             if let Ok(Some(status)) = child.try_wait() {

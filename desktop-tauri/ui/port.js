@@ -56,6 +56,14 @@ async function run(action) {
   $("result").textContent = action === "port" ? "새 서버와 창을 확인하고 있습니다." : "처리 중입니다.";
   let state;
   try {
+    if (action === "hooks" || action === "skills") {
+      const report = await invoke(action);
+      const name = action === "hooks" ? "훅과 스킬" : "스킬";
+      $("result").textContent = name + " · 설치 및 갱신 " + report.changed + "건 · 동일 " + report.unchanged +
+        "건 · 건너뜀 " + report.skipped + "건" +
+        (report.skipped ? " · " + report.conflicts.join(", ") + "의 기존 파일과 쓰기 권한을 확인하세요." : "");
+      return;
+    }
     if (action === "port") {
       const next = $("port").valueAsNumber;
       await window.__TAURI_INTERNALS__.invoke("change_port", { before, next });

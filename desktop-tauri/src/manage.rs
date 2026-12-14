@@ -104,6 +104,22 @@ pub async fn manage_server(
     let state = app.state::<Windows>();
     match action.as_str() {
         "status" => {}
+        "hooks" | "skills" => {
+            let _guard = trial.opening.try_lock().map_err(|_| BUSY)?;
+            let report = trial.runtime().install_integration(action == "hooks");
+            record(
+                app,
+                &action,
+                report.as_ref().is_ok_and(|r| r["skipped"] == 0),
+            );
+            return report.map_err(|_| {
+                if action == "hooks" {
+                    "시험 훅 설치 결과를 확인하지 못했습니다."
+                } else {
+                    "시험 스킬 설치 결과를 확인하지 못했습니다."
+                }
+            });
+        }
         "restart" | "flush" => maintenance(app, &action)?,
         "logs" | "data" => {
             folder(app, &action)?;

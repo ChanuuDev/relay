@@ -31,6 +31,9 @@ function fail(reason) {
 render();
 for (const control of [remote, ...inputs])
   control.addEventListener("input", () => {
+    if (control === remote && remote.checked && !inputs[1].value) {
+      inputs[1].value = window.defaultDeviceName || "내 PC";
+    }
     verified = false;
     error.hidden = true;
     statusLine.textContent = checking ? "입력이 바뀌었습니다. 다시 확인하세요." : "";

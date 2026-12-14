@@ -44,6 +44,7 @@ node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --h
 node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/maintenance.mjs .local/preview-before-1.38.exe
 ```
 
+- 서버 설정에서 훅이나 스킬을 다시 설치하면 임시 시험 폴더의 `integrations`를 사용자 홈으로 사용합니다. 훅 실행용 파일은 시험 CLI 옆에 둡니다. 기존 스킬 내용이 다르면 강제로 덮어쓰지 않고 해당 호스트와 스킬 이름을 표시합니다.
 일반 시작에서는 설치된 시험 CLI에 `version --json --capabilities`를 요청합니다. 서버 상태, Preview 브리지, 원격 표준 입력의 지원 여부와 실제 서버의 버전·빌드를 대조합니다. CLI가 없거나 호환되지 않으면 관리 명령이 없는 안내 창을 표시합니다.
 
 실행기가 임시 폴더에 한해 `--trial-install`을 지정하면 교체 또는 중단된 작업의 복구를 실행합니다. relay-preview-cli.json에 진행 단계를 기록합니다. 기존 CLI·데스크톱·인계 저널은 읽기만 합니다. 시험용 설치는 PATH, 프로토콜, 훅, 자동 시작을 등록하지 않습니다.
