@@ -1,6 +1,9 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+pub mod stack;
+mod storage;
 use serde_json::{json, Value};
 use std::{path::PathBuf, sync::Mutex, time::Instant};
+pub use storage::pick;
 use tauri::{Manager, Url, WebviewWindow};
 use webview2_com::{
     take_pwstr,
@@ -13,6 +16,7 @@ use windows::core::{Interface, PWSTR};
 
 #[derive(Default)]
 pub struct Shelf {
+    root: Option<PathBuf>,
     pins: Mutex<Vec<Pin>>,
     pending: Mutex<Vec<Pending>>,
 }
@@ -24,13 +28,16 @@ struct Pending {
     index: Option<usize>,
     targets: Vec<Target>,
 }
+#[derive(Clone, Serialize, Deserialize)]
 struct Pin {
     id: String,
     parent: Option<String>,
     name: Option<String>,
     target: Target,
 }
+#[derive(Clone, Serialize, Deserialize)]
 enum Target {
+    Shortcut(PathBuf),
     Group,
     App(String),
     File(PathBuf),
@@ -51,6 +58,12 @@ impl Shelf {
             let (kind, default) = match &pin.target {
                 Target::Group => ("group", "새 폴더"),
                 Target::App(app) => return json!({"kind":"app","id":pin.id,"app":app}),
+                Target::Shortcut(path) => (
+                    "file",
+                    path.file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("바로가기"),
+                ),
                 Target::File(path) => (
                     if path.is_dir() { "folder" } else { "file" },
                     path.file_name().and_then(|s| s.to_str()).unwrap_or("파일"),
@@ -79,7 +92,8 @@ impl Shelf {
     }
 
     fn edit(&self, action: &str, data: &Value) -> Result<(), &'static str> {
-        let mut pins = self.pins.lock().unwrap();
+        let mut saved = self.pins.lock().unwrap();
+        let mut pins = saved.clone();
         let id = data["id"]
             .as_str()
             .or_else(|| data["pin"].as_str())
@@ -110,9 +124,9 @@ impl Shelf {
                 });
             }
             "group" if pins.len() < 40 => {
-                static NEXT: std::sync::atomic::AtomicUsize =
-                    std::sync::atomic::AtomicUsize::new(1);
-                let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let n = (1..=41)
+                    .find(|n| !pins.iter().any(|p| p.id == format!("group-{n}")))
+                    .ok_or("full")?;
                 pins.push(Pin {
                     id: format!("group-{n}"),
                     target: Target::Group,
@@ -170,13 +184,17 @@ impl Shelf {
                         if parent.is_none() && matches!(pins[i].target, Target::App(_)) {
                             pins.remove(i);
                         } else {
-                            pins[i].parent = parent.map(str::to_owned);
+                            let mut pin = pins.remove(i);
+                            pin.parent = parent.map(str::to_owned);
+                            pins.push(pin);
                         }
                     }
                     _ => return Err("invalid"),
                 }
             }
         }
+        self.save(&saved, &pins).map_err(|_| "save")?;
+        *saved = pins;
         Ok(())
     }
 
@@ -187,7 +205,8 @@ impl Shelf {
         index: Option<usize>,
         targets: Vec<Target>,
     ) -> bool {
-        let mut pins = self.pins.lock().unwrap();
+        let mut saved = self.pins.lock().unwrap();
+        let mut pins = saved.clone();
         if group.as_ref().is_some_and(|g| {
             !pins
                 .iter()
@@ -203,7 +222,6 @@ impl Shelf {
             .and_then(|n| roots.into_iter().nth(n).map(|(i, _)| i))
             .unwrap_or(pins.len());
         if targets.is_empty()
-            || pins.len() + targets.len() > 40
             || at > pins.len()
             || event.len() != 36
             || !event.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
@@ -211,15 +229,31 @@ impl Shelf {
         {
             return false;
         }
-        pins.splice(
-            at..at,
-            targets.into_iter().enumerate().map(|(n, target)| Pin {
-                id: format!("{event}-{n}"),
-                parent: group.clone(),
-                name: None,
-                target,
-            }),
-        );
+        let mut at = at;
+        for (n, target) in targets.into_iter().enumerate() {
+            let old = pins
+                .iter()
+                .position(|p| p.parent == group && p.target.same_path(&target));
+            let pin = if let Some(i) = old {
+                if i < at {
+                    at -= 1;
+                }
+                pins.remove(i)
+            } else {
+                Pin {
+                    id: format!("{event}-{n}"),
+                    parent: group.clone(),
+                    name: None,
+                    target,
+                }
+            };
+            pins.insert(at, pin);
+            at += 1;
+        }
+        if pins.len() > 40 || self.save(&saved, &pins).is_err() {
+            return false;
+        }
+        *saved = pins;
         true
     }
 }
@@ -278,6 +312,9 @@ pub fn update(window: &WebviewWindow, action: &str, data: &Value) -> Result<Valu
 fn refresh(window: &WebviewWindow) {
     let shelf = window.state::<Shelf>();
     let app = window.app_handle();
+    if crate::role(window) != "stack" {
+        stack::fold(app);
+    }
     let trial = app.state::<crate::Trial>();
     if let Some(dock) = trial.window(app, "dock") {
         let pins = shelf.shown();
@@ -333,7 +370,7 @@ pub fn attach(window: &WebviewWindow, target: String) -> tauri::Result<()> {
                     if !path.is_absolute() {
                         return Ok(());
                     }
-                    targets.push(Target::File(path));
+                    targets.push(storage::file_target(path));
                 }
             } else {
                 for text in msg.links.into_iter().take(10) {

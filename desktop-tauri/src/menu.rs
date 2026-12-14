@@ -63,6 +63,8 @@ pub fn show(w: &WebviewWindow, data: &Value) -> Result<Value, &'static str> {
         let mut items = vec![];
         if item["kind"] == "group" {
             items.push((11, "폴더 풀기", true, false));
+        } else {
+            items.push((13, "열기", true, false));
         }
         items.push((12, "독바에서 빼기", true, false));
         items
@@ -141,6 +143,7 @@ pub fn show(w: &WebviewWindow, data: &Value) -> Result<Value, &'static str> {
         }
         11 => return crate::pins::update(w, "ungroup", data),
         12 => return crate::pins::update(w, "remove", data),
+        13 => return crate::pins::stack::open_external(w, data["pin"].as_str().ok_or("pin")?),
         _ => {}
     }
     Ok(Value::Null)

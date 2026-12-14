@@ -2221,6 +2221,7 @@ dependencies = [
  "tauri-build",
  "time",
  "ureq",
+ "url",
  "webview2-com",
  "windows",
 ]

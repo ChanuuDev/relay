@@ -38,6 +38,7 @@ fn main() {
             "app_window",
             "dock",
             "panel",
+            "stack",
             "receive_drop",
             "commit_drop",
             "start_local",

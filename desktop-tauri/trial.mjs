@@ -134,6 +134,56 @@ async function check(previous, savedId) {
     page.on("pageerror", () => errors.push("exception"));
   }
   await main.waitForFunction(() => window.relayPreview?.version === 1);
+  if (process.argv.includes("--pins")) {
+    await panel.waitForFunction(() => document.documentElement.dataset.previewReady === "panel");
+    const edit = (action, data = {}) =>
+      panel.evaluate(({ action, data }) => window.__TAURI_INTERNALS__.invoke("panel", { action, data }), {
+        action,
+        data,
+      });
+    const pins = async () => (await edit("ready")).pins;
+    const source = join(dir, "original.url");
+    const content = "[InternetShortcut]\r\nURL=https://example.test/\r\n";
+    if (!previous) {
+      await writeFile(source, content);
+      await edit("group");
+      const group = (await pins())[0].id;
+      await edit("rename", { id: group, name: "자료" });
+      await edit("app", { app: "viewer", into: group });
+      const target = dock.locator('[data-dock-item="notes"]').first();
+      await target.waitFor({ state: "visible" });
+      await drop(dock, await target.boundingBox(), { items: [], files: [source] });
+      await dock.locator('[data-dock-pin][aria-label="original"]').waitFor({ timeout: 4000 });
+      const file = (await pins()).find((p) => p.kind === "file");
+      await edit("put", { id: file.id, into: group });
+      assert.equal(await readFile(join(data, "dock-links", file.id + ".url"), "utf8"), content);
+      await browser.close();
+      return { http };
+    }
+    const [group] = await pins();
+    assert.equal(group.name, "자료");
+    assert.equal(group.items.length, 2);
+    assert(!JSON.stringify(group).includes(dir));
+    await dock.locator('[data-dock-pin][aria-label="자료"]').click({ timeout: 4000 });
+    await wait(() => find("/dock-stack"), "open stack");
+    const stack = find("/dock-stack");
+    await stack.locator(".stack-item").first().waitFor({ timeout: 5000 });
+    assert.equal(await stack.locator(".stack-item").count(), 2);
+    const viewerIndex = group.items.findIndex((item) => item.app === "viewer");
+    assert.equal(viewerIndex, 0);
+    await stack.bringToFront();
+    await stack.evaluate(async () => {
+      await Promise.allSettled(document.getAnimations().map((a) => a.finished));
+    });
+    await stack.locator(".stack-item").nth(viewerIndex).click({ timeout: 4000 });
+    await wait(() => find("/?window=viewer"), "group application");
+    await edit("remove", { id: group.id });
+    assert.equal(await readFile(source, "utf8"), content);
+    await assert.rejects(readFile(join(data, "dock-links", group.items[1].id + ".url")), { code: "ENOENT" });
+    console.log("restart, group, app launch, managed shortcut removal and original retained OK");
+    await browser.close();
+    return;
+  }
   if (process.argv.includes("--viewer-close")) {
     const file = join(dir, "viewer-test.txt");
     await writeFile(file, "original");
@@ -941,7 +991,11 @@ const deadline = setTimeout(async () => {
   await stopChildren();
 }, 180_000);
 try {
-  if (process.argv.includes("--windows") || process.argv.includes("--viewer-close")) {
+  if (process.argv.includes("--pins")) {
+    const { http } = await check();
+    await stopChildren();
+    await check(http);
+  } else if (process.argv.includes("--windows") || process.argv.includes("--viewer-close")) {
     await check();
   } else {
     await portChecks();

@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.40.0 (2026-12-14)
+
+- Windows Tauri 시험 앱에서 독바 핀과 폴더를 다시 불러옵니다. 폴더 탐색, 파일·앱 열기, 파일 선택과 바로가기 복사본 관리를 추가했습니다.
+
 ## 1.39.0 (2026-12-14)
 
 - Windows Tauri 시험 앱에서 13개 앱 창의 위치·상태와 독바를 연동하고 뷰어의 미저장 변경을 보호합니다. 독바 분리·배치 설정과 핀 정렬·폴더 편집을 지원합니다.

@@ -53,7 +53,7 @@
         })
         .catch(failed);
     });
-    for (const action of ["arrange", "into"]) {
+    for (const action of ["arrange", "into", "open"]) {
       addEventListener("relay:dock-" + action, ({ detail }) => send(action, detail).catch(failed));
     }
     addEventListener("relay:dock-activate", ({ detail }) => send("activate", detail).catch(failed));
@@ -76,9 +76,26 @@
       }
       applying = false;
     });
+  } else if (location.pathname === "/dock-stack") {
+    let turn = 0;
+    addEventListener("relay:panel-state", ({ detail }) => {
+      if (detail.type === "stack") turn = detail.turn;
+    });
+    addEventListener("relay:panel", ({ detail }) =>
+      invoke("stack", { data: { ...detail, turn } })
+        .then(() => {
+          if (detail.type === "ready") document.documentElement.dataset.previewReady = "stack";
+        })
+        .catch(failed),
+    );
+    addEventListener("blur", () => invoke("stack", { data: { type: "fold", turn } }).catch(failed));
   } else if (location.pathname === "/dock-settings") {
     addEventListener("relay:panel", async ({ detail }) => {
-      if (!["ready", "close", "mode", "reset", "set", "group", "remove", "app", "put", "rename"].includes(detail.type))
+      if (
+        !["ready", "close", "mode", "reset", "set", "group", "remove", "app", "put", "rename", "pick"].includes(
+          detail.type,
+        )
+      )
         return;
       try {
         const state = await invoke("panel", { action: detail.type, data: detail });

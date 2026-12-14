@@ -65,6 +65,7 @@ fn route(label: &str) -> Option<String> {
         "main" => Some("/".into()),
         "dock" => Some("/dock".into()),
         "panel" => Some("/dock-settings".into()),
+        "stack" => Some("/dock-stack".into()),
         _ => label
             .strip_prefix("app-")
             .filter(|id| valid(id))
@@ -146,6 +147,17 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
                 area.position.x as f64 / scale,
                 (area.position.y as f64 + area.size.height as f64) / scale - 200.,
             );
+    } else if label == "stack" {
+        builder = builder
+            .visible(false)
+            .decorations(false)
+            .transparent(true)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .shadow(false)
+            .min_inner_size(1., 1.)
+            .inner_size(420., 440.);
     } else if label == "panel" {
         builder = builder.inner_size(800., 650.);
     }
@@ -266,6 +278,7 @@ async fn dock(
             .state::<windows::Windows>()
             .activate(window.app_handle(), data["app"].as_str().ok_or("invalid")?),
         "arrange" | "into" => pins::update(&window, &action, &data),
+        "open" => pins::stack::toggle(&window, &data, scale),
         "menu" => menu::show(&window, &data),
         _ => Err("denied"),
     }
@@ -284,6 +297,7 @@ async fn panel(
     }
     match action.as_str() {
         "ready" => Ok(shell::panel_state(window.app_handle())),
+        "pick" => pins::pick(&window, &data.ok_or("invalid")?),
         "mode" | "reset" | "set" => {
             let data = data.ok_or("invalid")?;
             let change = if action == "set" {
@@ -344,12 +358,14 @@ fn main() {
     tauri::Builder::default()
         .invoke_system(include_str!("transport.js"))
         .manage(locks)
-        .manage(pins::Shelf::default())
+        .manage(pins::Shelf::load(root.join("data")).unwrap_or_else(reject))
+        .manage(pins::stack::Stack::default())
         .invoke_handler(tauri::generate_handler![
             open_app,
             app_window,
             dock,
             panel,
+            pins::stack::stack,
             pins::receive_drop,
             pins::commit_drop,
             setup::start_local,
@@ -410,13 +426,14 @@ fn grant(app: &AppHandle, port: u16) -> tauri::Result<()> {
         ("apps", vec!["main", "app-*"], "allow-open-app"),
         ("dock", vec!["dock"], "allow-dock"),
         ("panel", vec!["panel"], "allow-panel"),
+        ("stack", vec!["stack"], "allow-stack"),
     ] {
         let mut permissions = vec![permission];
         if id == "apps" {
             permissions.push("allow-show-port");
             permissions.push("allow-app-window");
         }
-        if id != "apps" {
+        if matches!(id, "dock" | "panel") {
             permissions.extend(["allow-receive-drop", "allow-commit-drop"]);
         }
         let windows: Vec<_> = windows

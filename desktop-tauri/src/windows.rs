@@ -378,7 +378,7 @@ pub fn schedule(app: &AppHandle) {
             let _ = state.store(&state.preferences.lock().unwrap());
         }
         if let Some(dock) = trial.window(&app, "dock") {
-            let detail = json!({"open":open,"minimized":minimized,"focused":focused,"look":prefs.dock,"autoHide":prefs.dock.get("autoHide")==Some(&Value::Bool(true))});
+            let detail = json!({"stack":crate::pins::stack::current(&app),"open":open,"minimized":minimized,"focused":focused,"look":prefs.dock,"autoHide":prefs.dock.get("autoHide")==Some(&Value::Bool(true))});
             let _ = dock.eval(format!(
                 "dispatchEvent(new CustomEvent('relay:dock-windows',{{detail:{detail}}}))"
             ));

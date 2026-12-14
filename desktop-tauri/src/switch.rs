@@ -150,6 +150,7 @@ fn prepare_windows(
     for window in &opened {
         let check = match role(window) {
             "dock" => "document.documentElement.dataset.previewReady==='dock'",
+            "stack" => "document.documentElement.dataset.previewReady==='stack'",
             "panel" => "document.documentElement.dataset.previewReady==='panel'",
             "main" => "window.relayPreview?.version===1 && !!document.querySelector('[data-shell=desktop]')",
             _ => "window.relayPreview?.version===1 && !!document.querySelector('[data-shell=popout]')",
@@ -216,6 +217,7 @@ pub async fn change_port(window: WebviewWindow, before: u16, next: u16) -> Resul
     }
     let data = trial.profile.parent().unwrap().join("data");
     let edit = PortEdit::begin(&data, before)?;
+    crate::pins::stack::fold(app);
     let previous = windows(app, before);
     let main = previous.iter().find(|w| role(w) == "main").ok_or(WINDOW)?;
     let mut frozen = Vec::new();
