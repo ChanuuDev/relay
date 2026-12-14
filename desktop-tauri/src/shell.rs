@@ -1,0 +1,252 @@
+use crate::{
+    role, valid,
+    windows::{self, Preferences, Windows},
+    Trial,
+};
+use serde_json::{json, Value};
+use std::{thread, time::Duration};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+
+fn prefs(app: &AppHandle) -> Preferences {
+    app.state::<Windows>().preferences.lock().unwrap().clone()
+}
+
+fn mode(p: &Preferences) -> &'static str {
+    if p.integrated {
+        "desktop"
+    } else {
+        "dock"
+    }
+}
+
+pub fn sync(page: &WebviewWindow) {
+    let p = prefs(page.app_handle());
+    let top = p.dock.get("alwaysOnTop") != Some(&Value::Bool(false));
+    let hide = p.dock.get("autoHide") == Some(&Value::Bool(true));
+    let flags = format!(
+        "{}{}panel",
+        if top { "top " } else { "" },
+        if hide { "hide " } else { "" }
+    );
+    let _=page.eval(format!("Object.assign(document.documentElement.dataset,{{desktopShell:'{}',desktopDock:'{flags}',desktopPopout:'1'}})",mode(&p)));
+}
+
+pub fn panel_state(app: &AppHandle) -> Value {
+    let p = prefs(app);
+    let primary = app.primary_monitor().ok().flatten();
+    let displays:Vec<_>=app.available_monitors().unwrap_or_default().into_iter().enumerate().map(|(index,m)|{
+        json!({"id":index,"name":m.name().map(String::as_str).unwrap_or("화면"),"width":m.size().width,"height":m.size().height,"primary":primary.as_ref().is_some_and(|p|p.position()==m.position())})
+    }).collect();
+    json!({"type":"state","mode":mode(&p),"settings":p.dock,"pins":app.state::<crate::pins::Shelf>().shown(),"displays":displays})
+}
+
+pub fn change(app: &AppHandle, change: &Value, reset: bool) -> Result<(), &'static str> {
+    let trial = app.state::<Trial>();
+    let _guard = trial.opening.try_lock().map_err(|_| "busy")?;
+    if change["settings"] == true {
+        let panel = match trial.window(app, "panel") {
+            Some(panel) => panel,
+            None => crate::create(app, "panel")?,
+        };
+        let _ = panel.unminimize();
+        return panel.set_focus().map_err(|_| "panel");
+    }
+    let state = app.state::<Windows>();
+    {
+        let mut current = state.preferences.lock().unwrap();
+        let mut p = current.clone();
+        if reset {
+            let display = p.dock.get("displayId").cloned();
+            p.dock.clear();
+            if let Some(id) = display {
+                p.dock.insert("displayId".into(), id);
+            }
+        } else {
+            for (key, value) in change.as_object().ok_or("invalid")? {
+                let value = match key.as_str() {
+                    "mode" => {
+                        p.integrated = match value.as_str() {
+                            Some("desktop") => true,
+                            Some("dock") => false,
+                            _ => return Err("invalid"),
+                        };
+                        continue;
+                    }
+                    "alwaysOnTop" | "autoHide" | "labels" | "dots" | "bounce"
+                        if value.is_boolean() =>
+                    {
+                        value.clone()
+                    }
+                    "displayId" if value.is_null() || value.as_u64().is_some_and(|id| id < 64) => {
+                        value.clone()
+                    }
+                    "side"
+                        if matches!(value.as_str(), Some("bottom" | "top" | "left" | "right")) =>
+                    {
+                        value.clone()
+                    }
+                    "align" if matches!(value.as_str(), Some("start" | "center" | "end")) => {
+                        value.clone()
+                    }
+                    "speed" if matches!(value.as_str(), Some("slow" | "normal" | "fast")) => {
+                        value.clone()
+                    }
+                    "stack" if matches!(value.as_str(), Some("list" | "grid")) => value.clone(),
+                    "gap" | "size" | "magnify" | "fill" => {
+                        let (min, max) = match key.as_str() {
+                            "gap" => (0., 32.),
+                            "size" => (32., 64.),
+                            "magnify" => (100., 200.),
+                            _ => (30., 100.),
+                        };
+                        json!(value.as_f64().ok_or("invalid")?.round().clamp(min, max) as u32)
+                    }
+                    "hidden" => json!(value
+                        .as_array()
+                        .ok_or("invalid")?
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .filter(|id| valid(id))
+                        .take(32)
+                        .collect::<Vec<_>>()),
+                    _ => continue,
+                };
+                p.dock.insert(key.to_owned(), value);
+            }
+        }
+        state.store(&p)?;
+        *current = p;
+    }
+    apply(app)?;
+    if change["mode"] == "dock" {
+        if let Some(main) = trial.window(app, "main") {
+            main.hide().map_err(|_| "hide")?;
+        }
+    }
+    Ok(())
+}
+
+pub fn apply(app: &AppHandle) -> Result<(), &'static str> {
+    let trial = app.state::<Trial>();
+    let p = prefs(app);
+    for page in app.webview_windows().values() {
+        let label = role(page);
+        if label == "main" || label.starts_with("app-") {
+            sync(page);
+        }
+    }
+    if let Some(panel) = trial.window(app, "panel") {
+        let detail = panel_state(app);
+        let _ = panel.eval(format!(
+            "dispatchEvent(new CustomEvent('relay:panel-state',{{detail:{detail}}}))"
+        ));
+    }
+    let Some(dock) = trial.window(app, "dock") else {
+        return Ok(());
+    };
+    if p.integrated {
+        let main = match trial.window(app, "main") {
+            Some(w) => w,
+            None => crate::create(app, "main")?,
+        };
+        main.show().map_err(|_| "show")?;
+        main.unminimize().map_err(|_| "show")?;
+        dock.hide().map_err(|_| "hide")?;
+    } else {
+        let monitor = p
+            .dock
+            .get("displayId")
+            .and_then(Value::as_u64)
+            .and_then(|id| app.available_monitors().ok()?.into_iter().nth(id as usize))
+            .or_else(|| app.primary_monitor().ok().flatten())
+            .ok_or("monitor")?;
+        let area = monitor.work_area();
+        let side = p
+            .dock
+            .get("side")
+            .and_then(Value::as_str)
+            .unwrap_or("bottom");
+        let vertical = matches!(side, "left" | "right");
+        let depth = (200. * monitor.scale_factor()).round() as u32;
+        let (width, height) = if vertical {
+            (depth, area.size.height)
+        } else {
+            (area.size.width, depth)
+        };
+        let mut pos = area.position;
+        if side == "right" {
+            pos.x += area.size.width.saturating_sub(width) as i32;
+        }
+        if side == "bottom" {
+            pos.y += area.size.height.saturating_sub(height) as i32;
+        }
+        dock.set_size(PhysicalSize::new(width, height))
+            .map_err(|_| "size")?;
+        dock.set_position(PhysicalPosition::new(pos.x, pos.y))
+            .map_err(|_| "position")?;
+        dock.set_always_on_top(p.dock.get("alwaysOnTop") != Some(&Value::Bool(false)))
+            .map_err(|_| "top")?;
+        dock.show().map_err(|_| "show")?;
+    }
+    windows::schedule(app);
+    Ok(())
+}
+
+// 자동 숨김일 때만 포인터가 작업 영역 가장자리를 지나는지 확인한다.
+pub fn watch_edge(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let mut previous = false;
+        loop {
+            thread::sleep(Duration::from_millis(90));
+            let trial = app.state::<Trial>();
+            if trial.switching() {
+                continue;
+            }
+            let state = app.state::<Windows>();
+            let (enabled, side) = {
+                let p = state.preferences.lock().unwrap();
+                let enabled = !p.integrated && p.dock.get("autoHide") == Some(&Value::Bool(true));
+                if !previous && !enabled {
+                    continue;
+                }
+                (
+                    enabled,
+                    p.dock
+                        .get("side")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                )
+            };
+            let Some(dock) = trial.window(&app, "dock") else {
+                break;
+            };
+            let (Ok(cursor), Ok(pos), Ok(size)) = (
+                app.cursor_position(),
+                dock.outer_position(),
+                dock.outer_size(),
+            ) else {
+                continue;
+            };
+            let x = cursor.x - pos.x as f64;
+            let y = cursor.y - pos.y as f64;
+            let width = size.width as f64;
+            let height = size.height as f64;
+            let edge = enabled
+                && match side.as_deref() {
+                    Some("left") => (0.0..height).contains(&y) && (-4.0..4.0).contains(&x),
+                    Some("right") => {
+                        (0.0..height).contains(&y) && (width - 4.0..width + 4.0).contains(&x)
+                    }
+                    Some("top") => (0.0..width).contains(&x) && (-4.0..4.0).contains(&y),
+                    _ => (0.0..width).contains(&x) && (height - 4.0..height + 4.0).contains(&y),
+                };
+            if previous != edge {
+                previous = edge;
+                let _ = dock.eval(format!(
+                    "dispatchEvent(new CustomEvent('relay:dock-edge',{{detail:{edge}}}))"
+                ));
+            }
+        }
+    });
+}

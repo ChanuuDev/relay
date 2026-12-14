@@ -4,6 +4,7 @@ mod cli;
 mod digest;
 mod dock;
 mod install;
+mod menu;
 mod origin;
 mod pins;
 mod preferences;
@@ -11,7 +12,9 @@ mod process;
 mod remote;
 mod runtime;
 mod setup;
+mod shell;
 mod switch;
+mod windows;
 use serde_json::{json, Value};
 use std::{
     env,
@@ -148,6 +151,33 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
     }
     let window = builder.build().map_err(|_| "create")?;
     origin::restrict(&window, url.clone()).map_err(|_| "origin")?;
+    if let Some(id) = label.strip_prefix("app-") {
+        app.state::<windows::Windows>().layout(&window, id, false)?;
+        windows::observe(&window);
+    }
+    if label == "main" {
+        let handle = app.clone();
+        let key = window.label().to_owned();
+        window.on_window_event(move |event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let trial = handle.state::<Trial>();
+                if trial.switching() {
+                    api.prevent_close();
+                    return;
+                }
+                if trial
+                    .window(&handle, "dock")
+                    .is_some_and(|w| w.is_visible().unwrap_or(false))
+                {
+                    if let Some(main) = handle.get_webview_window(&key) {
+                        if main.hide().is_ok() {
+                            api.prevent_close();
+                        }
+                    }
+                }
+            }
+        });
+    }
     if matches!(label, "dock" | "panel") {
         pins::attach(&window, url.to_string()).map_err(|_| "drop")?;
     }
@@ -161,7 +191,7 @@ async fn open_app(window: WebviewWindow, id: String) -> Result<&'static str, &'s
 }
 
 fn open(app: &AppHandle, id: &str) -> Result<&'static str, &'static str> {
-    if !valid(id) {
+    if !valid(id) || matches!(id, "command" | "youtube") {
         return Err("invalid");
     }
     let trial = app.state::<Trial>();
@@ -170,12 +200,42 @@ fn open(app: &AppHandle, id: &str) -> Result<&'static str, &'static str> {
     if let Some(existing) = trial.window(app, &label) {
         existing
             .unminimize()
+            .and_then(|_| existing.show())
             .and_then(|_| existing.set_focus())
             .map_err(|_| "closed")?;
         Ok("focused")
     } else {
         create(app, &label)?;
         Ok("opened")
+    }
+}
+
+#[tauri::command]
+async fn app_window(
+    window: WebviewWindow,
+    action: String,
+    data: Value,
+) -> Result<(), &'static str> {
+    let app = window.app_handle();
+    let state = app.state::<windows::Windows>();
+    if action == "ready" {
+        check_origin(&window, "main")?;
+        state.learn(data)?;
+        shell::sync(&window);
+        if let Some(id) = role(&window).strip_prefix("app-") {
+            state.title(&window, id);
+        }
+        return Ok(());
+    }
+    authorize(&window, "main")?;
+    match action.as_str() {
+        "close" if role(&window).starts_with("app-") => state.close(&window),
+        "reset" => {
+            state.learn(data)?;
+            state.reset(app)
+        }
+        "shell" => shell::change(app, &data, false),
+        _ => Err("denied"),
     }
 }
 
@@ -193,36 +253,50 @@ async fn dock(
     }
     match action.as_str() {
         "ready" => {
-            let apps = data.as_array().ok_or("invalid")?;
-            if apps.is_empty() || !apps.iter().all(|v| v["id"].as_str().is_some_and(valid)) {
-                return Err("invalid");
-            }
+            window.state::<windows::Windows>().learn(data)?;
             if !window.state::<Trial>().switching() {
-                window.show().map_err(|_| "closed")?;
+                shell::apply(window.app_handle())?;
             }
             Ok(json!({"pins":window.state::<pins::Shelf>().shown()}))
         }
         "shape" => {
             dock::shape(&window, data.as_array().ok_or("invalid")?, scale).map(|_| Value::Null)
         }
-        "activate" => {
-            open(window.app_handle(), data["app"].as_str().ok_or("invalid")?).map(Value::from)
-        }
+        "activate" => window
+            .state::<windows::Windows>()
+            .activate(window.app_handle(), data["app"].as_str().ok_or("invalid")?),
+        "arrange" | "into" => pins::update(&window, &action, &data),
+        "menu" => menu::show(&window, &data),
         _ => Err("denied"),
     }
 }
 
 #[tauri::command]
-async fn panel(window: WebviewWindow, action: String) -> Result<Value, &'static str> {
+async fn panel(
+    window: WebviewWindow,
+    action: String,
+    data: Option<Value>,
+) -> Result<Value, &'static str> {
     if action == "ready" {
         check_origin(&window, "panel")?;
     } else {
         authorize(&window, "panel")?;
     }
     match action.as_str() {
-        "ready" => Ok(
-            json!({"type":"state","mode":"dock","settings":{},"pins":window.state::<pins::Shelf>().shown(),"displays":[]}),
-        ),
+        "ready" => Ok(shell::panel_state(window.app_handle())),
+        "mode" | "reset" | "set" => {
+            let data = data.ok_or("invalid")?;
+            let change = if action == "set" {
+                &data["change"]
+            } else {
+                &data
+            };
+            shell::change(window.app_handle(), change, action == "reset")?;
+            Ok(shell::panel_state(window.app_handle()))
+        }
+        "group" | "remove" | "app" | "put" | "rename" => {
+            pins::update(&window, &action, &data.ok_or("invalid")?)
+        }
         "close" => window.close().map(|_| Value::Null).map_err(|_| "closed"),
         _ => Err("denied"),
     }
@@ -273,6 +347,7 @@ fn main() {
         .manage(pins::Shelf::default())
         .invoke_handler(tauri::generate_handler![
             open_app,
+            app_window,
             dock,
             panel,
             pins::receive_drop,
@@ -307,6 +382,9 @@ fn open_shell(
     port: u16,
     runtime: std::sync::Arc<runtime::Runtime>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    app.manage(windows::Windows::load(
+        profile.parent().unwrap().join("data/preview-windows.json"),
+    ));
     app.manage(Trial {
         current: RwLock::new(runtime),
         switching: AtomicBool::new(false),
@@ -322,6 +400,7 @@ fn open_shell(
     for label in ["main", "app-notes", "app-chat", "dock", "panel"] {
         create(app, label).map_err(std::io::Error::other)?;
     }
+    shell::watch_edge(app);
     Ok(())
 }
 
@@ -335,6 +414,7 @@ fn grant(app: &AppHandle, port: u16) -> tauri::Result<()> {
         let mut permissions = vec![permission];
         if id == "apps" {
             permissions.push("allow-show-port");
+            permissions.push("allow-app-window");
         }
         if id != "apps" {
             permissions.extend(["allow-receive-drop", "allow-commit-drop"]);

@@ -25,7 +25,7 @@
         const place = location.pathname === "/dock" ? dockDrop : panelDrop;
         if (!event.isTrusted || place === undefined || !event.dataTransfer) return;
         const [group, at] = place.split("|");
-        if (group) return;
+
         const files = Array.from(event.dataTransfer.files);
         const links = files.length
           ? []
@@ -34,7 +34,7 @@
               .split(/\r?\n/)
               .filter((s) => s && !s.startsWith("#"));
         if (!files.length && !links.length) return;
-        const message = { event: crypto.randomUUID(), index: at ? Number(at) : null, links };
+        const message = { event: crypto.randomUUID(), group: group || null, index: at ? Number(at) : null, links };
         window.__TAURI_INTERNALS__
           .invoke("receive_drop", message, { files })
           .then(() => invoke("commit_drop", { event: message.event }))
@@ -53,7 +53,15 @@
         })
         .catch(failed);
     });
+    for (const action of ["arrange", "into"]) {
+      addEventListener("relay:dock-" + action, ({ detail }) => send(action, detail).catch(failed));
+    }
     addEventListener("relay:dock-activate", ({ detail }) => send("activate", detail).catch(failed));
+    addEventListener("relay:dock-menu", ({ detail }) => {
+      send("menu", detail)
+        .catch(failed)
+        .finally(() => dispatchEvent(new Event("relay:dock-menu-closed")));
+    });
     // 느린 프레임이 마지막 자동 숨김 영역을 덮지 않도록 한 번에 하나만 적용한다.
     let next,
       applying = false;
@@ -70,9 +78,10 @@
     });
   } else if (location.pathname === "/dock-settings") {
     addEventListener("relay:panel", async ({ detail }) => {
-      if (detail.type !== "ready" && detail.type !== "close") return;
+      if (!["ready", "close", "mode", "reset", "set", "group", "remove", "app", "put", "rename"].includes(detail.type))
+        return;
       try {
-        const state = await invoke("panel", { action: detail.type });
+        const state = await invoke("panel", { action: detail.type, data: detail });
         if (state) {
           dispatchEvent(new CustomEvent("relay:panel-state", { detail: state }));
           document.documentElement.dataset.previewReady = "panel";
@@ -82,6 +91,11 @@
       }
     });
   } else {
+    const command = (action, data = null) => invoke("app_window", { action, data }).catch(failed);
+    addEventListener("relay:preview-apps", ({ detail }) => command("ready", detail));
+    addEventListener("relay:preview-closed", () => command("close"));
+    addEventListener("relay:reset-windows", ({ detail }) => command("reset", detail));
+    addEventListener("relay:set-shell", ({ detail }) => command("shell", detail));
     if (location.search === "")
       addEventListener("keydown", (event) => {
         if (event.isTrusted && event.ctrlKey && event.shiftKey && event.code === "Comma") {

@@ -134,6 +134,53 @@ async function check(previous, savedId) {
     page.on("pageerror", () => errors.push("exception"));
   }
   await main.waitForFunction(() => window.relayPreview?.version === 1);
+  if (process.argv.includes("--viewer-close")) {
+    const file = join(dir, "viewer-test.txt");
+    await writeFile(file, "original");
+    await main.evaluate((path) => {
+      const entry = {
+        name: "viewer-test.txt",
+        kind: "file",
+        path,
+        size: 8,
+        modified: null,
+        link: false,
+        hidden: false,
+      };
+      localStorage.setItem(
+        "relay-intent:viewer",
+        JSON.stringify([{ id: crypto.randomUUID(), at: Date.now(), to: "viewer", what: { entry, around: [entry] } }]),
+      );
+      return window.relayPreview.open("viewer");
+    }, file);
+    const viewer = await wait(() => find("/?window=viewer"), "viewer");
+    viewer.setDefaultTimeout(5000);
+    await viewer.getByRole("button", { name: "편집", exact: true }).click();
+    const input = viewer.locator(".viewer-input");
+    await input.fill("unsaved");
+    const title = await viewer.title();
+    const close = () =>
+      execFileSync(
+        resolve("node_modules/bun/bin/bun.exe"),
+        ["desktop-tauri/close-window.ts", String(preview.pid), title],
+        { windowsHide: true },
+      );
+    close();
+    await viewer.getByRole("button", { name: "취소", exact: true }).click();
+    assert.equal(await input.inputValue(), "unsaved");
+    close();
+    await viewer.getByRole("button", { name: "버리기", exact: true }).click();
+    await wait(() => viewer.isClosed(), "discard and close");
+    assert.equal(await readFile(file, "utf8"), "original");
+    console.log("native close cancelled, draft preserved and explicit discard OK");
+    await browser.close();
+    return;
+  }
+  if (process.argv.includes("--windows")) {
+    await windowChecks({ main, dock, panel, pages, find, base });
+    await browser.close();
+    return;
+  }
   if (previous) {
     assert.notEqual(previous, http);
     assert.equal(await savedDrop(notes), savedId);
@@ -816,32 +863,108 @@ async function portChecks() {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 }
+async function windowChecks({ main, dock, panel, pages, find, base }) {
+  await dock.waitForFunction(() => document.documentElement.dataset.previewReady === "dock", undefined, {
+    timeout: 6000,
+  });
+  await dock.evaluate(() => addEventListener("relay:dock-windows", (e) => (window.lastState = e.detail)));
+  const activate = (app) =>
+    dock.evaluate(
+      (app) => window.__TAURI_INTERNALS__.invoke("dock", { action: "activate", data: { app }, scale: 1 }),
+      app,
+    );
+  const open = (id) => main.evaluate((id) => window.relayPreview.open(id), id);
+  const adjust = (action, data) =>
+    panel.evaluate(({ action, data }) => window.__TAURI_INTERNALS__.invoke("panel", { action, data }), {
+      action,
+      data,
+    });
+  const ids = [
+    "sessions",
+    "activity",
+    "office",
+    "notes",
+    "blueprint",
+    "chat",
+    "tasks",
+    "board",
+    "calendar",
+    "files",
+    "calculator",
+    "settings",
+    "viewer",
+  ];
+  for (const id of ids) {
+    const path = "/?window=" + id;
+    if (!find(path)) assert.equal(await activate(id), "opened");
+    if (id === "sessions") assert.equal(await activate(id), "ignored");
+    const page = await wait(() => find(path), id);
+    await page.locator('[data-shell="popout"]').waitFor({ timeout: 7000 });
+    assert.equal(await open(id), "focused");
+    assert.equal(pages().filter((p) => p.url() === base + path).length, 1);
+    if (id === "sessions") {
+      await delay(650);
+      assert.equal(await activate(id), "minimized");
+      await dock.waitForFunction(() => window.lastState?.minimized.includes("sessions"), undefined, { timeout: 4000 });
+      assert.equal(await activate(id), "focused");
+      console.log("dock minimize and restore OK");
+    }
+    if (id === "viewer") continue;
+    await page.evaluate(() => dispatchEvent(new Event("relay:preview-close", { cancelable: true })));
+    await wait(() => page.isClosed(), id + " close");
+  }
+  console.log("13 windows opened and reused OK");
+  const viewer = find("/?window=viewer");
+  await viewer.keyboard.press("Escape");
+  await wait(() => viewer.isClosed(), "viewer Escape");
+  await dock.waitForFunction(() => window.lastState?.open.length === 0, undefined, { timeout: 4000 });
+  console.log("app close and dock state OK");
+  const changed = await adjust("set", { change: { side: "left", size: 200, autoHide: true } });
+  assert.equal(changed.settings.size, 64);
+  await dock.waitForFunction(() => innerHeight > innerWidth && window.lastState?.look.side === "left", undefined, {
+    timeout: 4000,
+  });
+  await adjust("mode", { mode: "desktop" });
+  await main.waitForFunction(() => document.documentElement.dataset.desktopShell === "desktop", undefined, {
+    timeout: 4000,
+  });
+  await adjust("mode", { mode: "dock" });
+  await adjust("reset", {});
+  await dock.waitForFunction(() => innerHeight < innerWidth && !window.lastState?.autoHide, undefined, {
+    timeout: 4000,
+  });
+  console.log("dock side, limits, desktop mode and reset OK");
+}
 const deadline = setTimeout(async () => {
   console.error("trial timed out");
   process.exitCode = 1;
   await stopChildren();
 }, 180_000);
 try {
-  await portChecks();
-  const { http: previous, noteId } = await check();
-  await stopChildren();
-  let requests = 0;
-  const old = httpServer((_request, response) => {
-    requests++;
-    response.writeHead(403).end();
-  });
-  old.listen(previous, "127.0.0.1");
-  await once(old, "listening");
-  try {
-    await check(previous, noteId);
-    assert.equal(requests, 0);
-    console.log("previous port blocked, current port usable");
-  } finally {
-    old.close();
+  if (process.argv.includes("--windows") || process.argv.includes("--viewer-close")) {
+    await check();
+  } else {
+    await portChecks();
+    const { http: previous, noteId } = await check();
+    await stopChildren();
+    let requests = 0;
+    const old = httpServer((_request, response) => {
+      requests++;
+      response.writeHead(403).end();
+    });
+    old.listen(previous, "127.0.0.1");
+    await once(old, "listening");
+    try {
+      await check(previous, noteId);
+      assert.equal(requests, 0);
+      console.log("previous port blocked, current port usable");
+    } finally {
+      old.close();
+    }
+    await stopChildren();
+    await runtimeChecks();
+    await remoteChecks();
   }
-  await stopChildren();
-  await runtimeChecks();
-  await remoteChecks();
 } finally {
   clearTimeout(deadline);
   await stopChildren();

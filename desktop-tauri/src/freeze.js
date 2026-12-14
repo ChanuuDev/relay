@@ -1,5 +1,6 @@
 (() => {
   const root = document.documentElement;
+  if (!window.dispatchEvent(new Event("relay:preview-freeze", { cancelable: true }))) return false;
   if (window.__previewSaving !== false || root.inert || document.readyState !== "complete") return false;
   if (document.activeElement?.matches("input,textarea,[contenteditable=true]") && document.hasFocus()) return false;
   root.inert = true;

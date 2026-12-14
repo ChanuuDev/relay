@@ -191,7 +191,11 @@ export const useDesktop = create<DesktopState>((set, get) => ({
   close: (id) => {
     const closeNow = () => {
       // 앱 창은 운영체제 창이다. 안의 것만 닫으면 빈 창이 남는다.
-      if (popoutApp === id) { window.close(); return; }
+      if (popoutApp === id) {
+        if ("relayPreview" in window) window.dispatchEvent(new Event("relay:preview-closed"));
+        else window.close();
+        return;
+      }
       // 모바일 화면에는 닫을 창이 없다. 보던 앱을 닫으면 바로 앞에 보던 앱으로 돌아간다.
       if (get().shell === "mobile") {
         set((state) => { const back = topmost(state.windows, { closing: {}, minimizing: {} }, id) ?? "chat"; return state.focused === id ? raise(state, back) : state; });

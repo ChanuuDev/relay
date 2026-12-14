@@ -19,6 +19,10 @@ const BUSY: &str = "이미 변경 중입니다.";
 
 #[tauri::command]
 pub async fn show_port(window: WebviewWindow) -> Result<()> {
+    open_port(&window)
+}
+
+pub fn open_port(window: &WebviewWindow) -> Result<()> {
     authorize(&window, "main")?;
     if role(&window) != "main" {
         return Err(EXTERNAL);
@@ -261,7 +265,13 @@ pub async fn change_port(window: WebviewWindow, before: u16, next: u16) -> Resul
                 ) {
                     return Err(WINDOW);
                 }
-                page.show().map_err(|_| WINDOW)?;
+                if previous
+                    .iter()
+                    .find(|old| role(old) == role(page))
+                    .is_none_or(|old| old.is_visible().unwrap_or(true))
+                {
+                    page.show().map_err(|_| WINDOW)?;
+                }
             }
             new.validate_config()
                 .map_err(|_| "설정 파일을 확인하세요.")?;
@@ -297,6 +307,9 @@ pub async fn change_port(window: WebviewWindow, before: u16, next: u16) -> Resul
         Ok(())
     })();
     trial.switching.store(false, Ordering::Release);
+    if result.is_ok() {
+        let _ = crate::shell::apply(app);
+    }
     if result.is_err() {
         for page in frozen {
             let _ = page.eval("document.documentElement.inert=false;delete document.documentElement.dataset.transfer");

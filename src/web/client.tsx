@@ -39,7 +39,7 @@ import { applyFontSize, FONT_SIZE_KEY, readFontSize } from "./lib/font-size";
 import { listCustomImages, readWallpaper, WALLPAPER_KEY } from "./lib/wallpaper";
 import { useInstall } from "./lib/install";
 import { setupPwa, syncTitlebarColor } from "./lib/pwa";
-import { popoutApp, rememberBounds, type PopoutApp } from "./lib/popout";
+import { popoutApp, rememberBounds, type PopoutApp, POPOUT_APPS, popoutInfo } from "./lib/popout";
 import { APPS, type AppId } from "./lib/app-config";
 import { currentShell, followViewMode, useViewMode } from "./lib/view-mode";
 import { claimBrowser } from "./lib/account";
@@ -63,7 +63,15 @@ applyPalette(useUI.getState().palette, false);
 // 휴대폰 키보드가 뜨면 창을 그 위까지만 채운다.
 watchKeyboard();
 // 별도 창은 닫거나 옮긴 자리를 기억해 다음에 같은 자리(다른 모니터 포함)에 열린다.
-if (popoutApp) rememberBounds(popoutApp);
+if ("relayPreview" in window) {
+  window.dispatchEvent(new CustomEvent("relay:preview-apps", { detail: POPOUT_APPS.map(popoutInfo) }));
+  window.addEventListener("relay:preview-freeze", (event) => { if (held()) event.preventDefault(); });
+  const app = popoutApp;
+  if (app) window.addEventListener("relay:preview-close", (event) => {
+    event.preventDefault();
+    useDesktop.getState().close(app);
+  });
+} else if (popoutApp) rememberBounds(popoutApp);
 // 다른 창에서 이 앱에 시킨 일(이 메모를 열기, 이 파일을 보기 등)을 받는다.
 listenIntents();
 

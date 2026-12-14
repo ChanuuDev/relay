@@ -19,15 +19,20 @@ pub struct Shelf {
 struct Pending {
     at: Instant,
     label: String,
+    group: Option<String>,
     event: String,
     index: Option<usize>,
     targets: Vec<Target>,
 }
 struct Pin {
     id: String,
+    parent: Option<String>,
+    name: Option<String>,
     target: Target,
 }
 enum Target {
+    Group,
+    App(String),
     File(PathBuf),
     Link(Url),
 }
@@ -41,27 +46,162 @@ impl Shelf {
     }
 
     pub fn shown(&self) -> Value {
+        let pins = self.pins.lock().unwrap();
+        fn show(pin: &Pin) -> Value {
+            let (kind, default) = match &pin.target {
+                Target::Group => ("group", "새 폴더"),
+                Target::App(app) => return json!({"kind":"app","id":pin.id,"app":app}),
+                Target::File(path) => (
+                    if path.is_dir() { "folder" } else { "file" },
+                    path.file_name().and_then(|s| s.to_str()).unwrap_or("파일"),
+                ),
+                Target::Link(url) => ("file", url.host_str().unwrap_or("링크")),
+            };
+            json!({"id":pin.id,"kind":kind,"name":pin.name.as_deref().unwrap_or(default)})
+        }
         Value::Array(
-            self.pins
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|pin| {
-                    let name = match &pin.target {
-                        Target::File(path) => {
-                            path.file_name().and_then(|s| s.to_str()).unwrap_or("파일")
-                        }
-                        Target::Link(url) => url.host_str().unwrap_or("링크"),
-                    };
-                    json!({"id":pin.id,"kind":"file","name":name})
+            pins.iter()
+                .filter(|p| p.parent.is_none())
+                .map(|p| {
+                    let mut obj = show(p);
+                    if matches!(p.target, Target::Group) {
+                        obj["items"] = Value::Array(
+                            pins.iter()
+                                .filter(|child| child.parent.as_ref() == Some(&p.id))
+                                .map(show)
+                                .collect(),
+                        );
+                    }
+                    obj
                 })
                 .collect(),
         )
     }
 
-    fn insert(&self, event: &str, index: Option<usize>, targets: Vec<Target>) -> bool {
+    fn edit(&self, action: &str, data: &Value) -> Result<(), &'static str> {
         let mut pins = self.pins.lock().unwrap();
-        let at = index.unwrap_or(pins.len());
+        let id = data["id"]
+            .as_str()
+            .or_else(|| data["pin"].as_str())
+            .unwrap_or("");
+        let parent = data["into"].as_str().or_else(|| data["group"].as_str());
+        if parent.is_some_and(|g| {
+            !pins
+                .iter()
+                .any(|p| p.id == g && matches!(p.target, Target::Group))
+        }) {
+            return Err("group");
+        }
+        match action {
+            "arrange" => {
+                let ids = data["ids"].as_array().ok_or("ids")?;
+                let roots = pins.iter().filter(|p| p.parent.is_none());
+                if ids.len() != roots.clone().count()
+                    || roots
+                        .into_iter()
+                        .any(|p| !ids.iter().any(|v| v.as_str() == Some(&p.id)))
+                {
+                    return Err("ids");
+                }
+                pins.sort_by_key(|p| {
+                    ids.iter()
+                        .position(|v| v.as_str() == Some(&p.id))
+                        .unwrap_or(ids.len())
+                });
+            }
+            "group" if pins.len() < 40 => {
+                static NEXT: std::sync::atomic::AtomicUsize =
+                    std::sync::atomic::AtomicUsize::new(1);
+                let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                pins.push(Pin {
+                    id: format!("group-{n}"),
+                    target: Target::Group,
+                    parent: None,
+                    name: None,
+                });
+            }
+            "app" | "into" if data["app"].is_string() => {
+                let app = data["app"].as_str().unwrap();
+                if parent.is_none() || !crate::valid(app) || matches!(app, "command" | "youtube") {
+                    return Err("app");
+                }
+                if let Some(pin) = pins
+                    .iter_mut()
+                    .find(|p| matches!(&p.target,Target::App(a) if a==app))
+                {
+                    pin.parent = parent.map(str::to_owned);
+                } else if pins.len() < 40 {
+                    pins.push(Pin {
+                        id: format!("app-{app}"),
+                        target: Target::App(app.into()),
+                        parent: parent.map(str::to_owned),
+                        name: None,
+                    });
+                } else {
+                    return Err("full");
+                }
+            }
+            _ => {
+                let i = pins.iter().position(|p| p.id == id).ok_or("pin")?;
+                let group = matches!(pins[i].target, Target::Group);
+                match action {
+                    "rename" => {
+                        let name = data["name"].as_str().ok_or("name")?.trim();
+                        if name.is_empty()
+                            || name.chars().count() > 100
+                            || name.chars().any(char::is_control)
+                        {
+                            return Err("name");
+                        }
+                        pins[i].name = Some(name.to_owned());
+                    }
+                    "remove" => pins.retain(|p| p.id != id && p.parent.as_deref() != Some(id)),
+                    "ungroup" if group => {
+                        pins.remove(i);
+                        pins.retain_mut(|p| {
+                            if p.parent.as_deref() != Some(id) {
+                                return true;
+                            }
+                            p.parent = None;
+                            !matches!(p.target, Target::App(_))
+                        });
+                    }
+                    "put" | "into" if !group => {
+                        if parent.is_none() && matches!(pins[i].target, Target::App(_)) {
+                            pins.remove(i);
+                        } else {
+                            pins[i].parent = parent.map(str::to_owned);
+                        }
+                    }
+                    _ => return Err("invalid"),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn insert(
+        &self,
+        event: &str,
+        group: Option<String>,
+        index: Option<usize>,
+        targets: Vec<Target>,
+    ) -> bool {
+        let mut pins = self.pins.lock().unwrap();
+        if group.as_ref().is_some_and(|g| {
+            !pins
+                .iter()
+                .any(|p| p.id == *g && matches!(p.target, Target::Group))
+        }) {
+            return false;
+        }
+        let roots = pins.iter().enumerate().filter(|(_, p)| p.parent.is_none());
+        if index.is_some_and(|n| n > roots.clone().count()) {
+            return false;
+        }
+        let at = index
+            .and_then(|n| roots.into_iter().nth(n).map(|(i, _)| i))
+            .unwrap_or(pins.len());
         if targets.is_empty()
             || pins.len() + targets.len() > 40
             || at > pins.len()
@@ -75,6 +215,8 @@ impl Shelf {
             at..at,
             targets.into_iter().enumerate().map(|(n, target)| Pin {
                 id: format!("{event}-{n}"),
+                parent: group.clone(),
+                name: None,
                 target,
             }),
         );
@@ -84,6 +226,7 @@ impl Shelf {
 
 #[derive(Deserialize)]
 struct DropMessage {
+    group: Option<String>,
     event: String,
     index: Option<usize>,
     links: Vec<String>,
@@ -118,9 +261,22 @@ pub async fn commit_drop(window: WebviewWindow, event: String) -> Result<(), &'s
             .ok_or("missing")?;
         pending.remove(i)
     };
-    if item.at.elapsed().as_secs() >= 5 || !shelf.insert(&event, item.index, item.targets) {
+    if item.at.elapsed().as_secs() >= 5
+        || !shelf.insert(&event, item.group, item.index, item.targets)
+    {
         return Err("expired or full");
     }
+    refresh(&window);
+    Ok(())
+}
+
+pub fn update(window: &WebviewWindow, action: &str, data: &Value) -> Result<Value, &'static str> {
+    window.state::<Shelf>().edit(action, data)?;
+    refresh(window);
+    Ok(Value::Null)
+}
+fn refresh(window: &WebviewWindow) {
+    let shelf = window.state::<Shelf>();
     let app = window.app_handle();
     let trial = app.state::<crate::Trial>();
     if let Some(dock) = trial.window(app, "dock") {
@@ -132,7 +288,6 @@ pub async fn commit_drop(window: WebviewWindow, event: String) -> Result<(), &'s
     if let Some(panel) = trial.window(app, "panel") {
         let _ = panel.eval("dispatchEvent(new CustomEvent('relay:panel',{detail:{type:'ready'}}))");
     }
-    Ok(())
 }
 
 fn link(text: &str) -> Option<Target> {
@@ -195,6 +350,7 @@ pub fn attach(window: &WebviewWindow, target: String) -> tauri::Result<()> {
                 pending.push(Pending {
                     label: label.clone(),
                     event: msg.event,
+                    group: msg.group,
                     index: msg.index,
                     at: Instant::now(),
                     targets,
@@ -213,8 +369,47 @@ fn atomic_drop() {
     let id = "a".repeat(36);
     let target = || link("https://example.test/").unwrap();
     assert!(link("file:///C:/example").is_none());
-    assert!(shelf.insert(&id, None, vec![target()]));
-    assert!(!shelf.insert(&id, None, vec![target()]));
-    assert!(!shelf.insert(&"b".repeat(36), None, (0..40).map(|_| target()).collect()));
+    assert!(shelf.insert(&id, None, None, vec![target()]));
+    assert!(!shelf.insert(&id, None, None, vec![target()]));
+    assert!(!shelf.insert(
+        &"b".repeat(36),
+        None,
+        None,
+        (0..40).map(|_| target()).collect()
+    ));
     assert_eq!(shelf.shown().as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn regroup_preserves_targets_and_order() {
+    let shelf = Shelf::default();
+    shelf.edit("group", &json!({})).unwrap();
+    let group = shelf.shown()[0]["id"].as_str().unwrap().to_owned();
+    shelf
+        .edit("app", &json!({"app":"notes","into":group}))
+        .unwrap();
+    let link_target = || link("https://example.test/").unwrap();
+    assert!(shelf.insert(
+        &"a".repeat(36),
+        Some(group.clone()),
+        None,
+        vec![link_target()]
+    ));
+    assert!(shelf.insert(&"b".repeat(36), None, Some(0), vec![link_target()]));
+    let first = shelf.shown()[0]["id"].clone();
+    assert!(shelf
+        .edit("arrange", &json!({"ids":[first,first]}))
+        .is_err());
+    shelf
+        .edit("arrange", &json!({"ids":[group,first]}))
+        .unwrap();
+    assert_eq!(shelf.shown()[0]["items"].as_array().unwrap().len(), 2);
+    assert!(shelf
+        .edit("into", &json!({"pin":group,"group":group}))
+        .is_err());
+    shelf.edit("ungroup", &json!({"id":group})).unwrap();
+    let shown = shelf.shown();
+    assert_eq!(shown.as_array().unwrap().len(), 2);
+    assert_eq!(shown[0]["id"], first);
+    assert_eq!(shown[1]["name"], "example.test");
 }
