@@ -3,6 +3,8 @@ fn main() {
     for (source, name) in [
         ("ui/index.html", "index.html"),
         ("ui/setup.js", "setup.js"),
+        ("ui/port.html", "port.html"),
+        ("ui/port.js", "port.js"),
         ("../desktop/src/renderer/wizard.css", "wizard.css"),
         ("../desktop/resources/icon.png", "icon.png"),
     ] {
@@ -29,6 +31,8 @@ fn main() {
             "revise_remote",
             "verify_remote",
             "start_remote",
+            "show_port",
+            "change_port",
         ]),
     ))
     .unwrap();

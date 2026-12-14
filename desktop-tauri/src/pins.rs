@@ -95,8 +95,8 @@ struct Envelope {
 }
 
 fn authorize(window: &WebviewWindow) -> Result<(), &'static str> {
-    match window.label() {
-        "panel" | "dock" => super::authorize(window, window.label()),
+    match super::role(window) {
+        "panel" | "dock" => super::authorize(window, super::role(window)),
         _ => Err("denied"),
     }
 }
@@ -122,13 +122,14 @@ pub async fn commit_drop(window: WebviewWindow, event: String) -> Result<(), &'s
         return Err("expired or full");
     }
     let app = window.app_handle();
-    if let Some(dock) = app.get_webview_window("dock") {
+    let trial = app.state::<crate::Trial>();
+    if let Some(dock) = trial.window(app, "dock") {
         let pins = shelf.shown();
         let _ = dock.eval(format!(
             "dispatchEvent(new CustomEvent('relay:dock-items',{{detail:{{pins:{pins}}}}}))"
         ));
     }
-    if let Some(panel) = app.get_webview_window("panel") {
+    if let Some(panel) = trial.window(app, "panel") {
         let _ = panel.eval("dispatchEvent(new CustomEvent('relay:panel',{detail:{type:'ready'}}))");
     }
     Ok(())
@@ -152,7 +153,7 @@ pub fn attach(window: &WebviewWindow, target: String) -> tauri::Result<()> {
             let Some(args) = args else { return Ok(()) };
             let mut raw = PWSTR::null();
             args.Source(&mut raw)?;
-            if take_pwstr(raw) != target {
+            if take_pwstr(raw) != target || app.state::<crate::Trial>().switching() {
                 return Ok(());
             }
             args.TryGetWebMessageAsString(&mut raw)?;

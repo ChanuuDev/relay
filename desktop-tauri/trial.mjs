@@ -676,12 +676,153 @@ async function remoteChecks() {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 }
+async function portChecks() {
+  const root = await mkdtemp(join(tmpdir(), "relay-trial-"));
+  const data = join(root, "data"),
+    config = join(data, "config.json");
+  await mkdir(data);
+  const cli = join(root, "relay.exe");
+  await copyFile("dist/relay.exe", cli);
+  const before = await port(),
+    debug = await port(),
+    base = "http://127.0.0.1:" + before;
+  const endpoint = "http://127.0.0.1:" + debug;
+  await writeFile(config, JSON.stringify({ mode: "local", webPort: before, retentionDays: 30 }));
+  const start = async (profile) => {
+    launch("desktop-tauri/target/debug/relay-preview.exe", [], {
+      RELAY_TRIAL_PORT: String(before),
+      RELAY_TRIAL_PROFILE: join(root, profile),
+      RELAY_DATA_DIR: data,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
+    });
+    await wait(() => fetch(endpoint + "/json/version").catch(() => null), "switch CDP");
+    const browser = await chromium.connectOverCDP(endpoint);
+    const pages = () => browser.contexts().flatMap((c) => c.pages());
+    const main = await wait(() => pages().find((p) => p.url() === base + "/"), "current port main");
+    await main.locator("[data-shell=desktop]").waitFor({ timeout: 8000 });
+    await main.keyboard.press("Control+Shift+Comma");
+    const wizard = await wait(() => pages().find((p) => p.url() === "http://tauri.localhost/port.html"), "port wizard");
+    wizard.setDefaultTimeout(6000);
+    const change = async (next) => {
+      await wizard.locator("#port").fill(String(next));
+      await wizard.locator("button").click();
+      await wait(() => wizard.locator("button").isEnabled(), "port change");
+      return wizard.locator("#result").textContent();
+    };
+    return { main, pages, browser, change };
+  };
+  try {
+    const other = launch(cli, ["web", "--port", String(before), "--data-dir", data], { RELAY_DATA_DIR: data });
+    const health = () => fetch(base + "/api/v1/health").catch(() => null);
+    await wait(health, "external");
+    const external = await start("external");
+    assert.match(await external.change(await port()), /이 앱이 시작/);
+    assert.equal(Number((await health()).headers.get("Relay-Pid")), other.pid);
+    await external.browser.close();
+    await stopChildren();
+    await wait(async () => !(await health()), "external stopped");
+    await wait(async () => !(await fetch(endpoint + "/json/version").catch(() => null)), "external CDP stopped");
+    console.log("external port unchanged OK");
+    const { main, pages, browser, change } = await start("owned");
+    const next = await port();
+    assert(
+      await main.evaluate(() =>
+        window.__TAURI_INTERNALS__.invoke("change_port", { before: 1111, next: 2222 }).then(
+          () => false,
+          () => true,
+        ),
+      ),
+    );
+    assert.match(await change(debug), /사용 중/);
+    await main.evaluate(() => localStorage.setItem("relay-notes-pending-v1", "pending-test"));
+    assert.match(await change(next), /미전송/);
+    await main.evaluate(() => {
+      localStorage.removeItem("relay-notes-pending-v1");
+      localStorage.setItem("trial", "포트 전환 상태");
+      localStorage.setItem(
+        "relay-chat-drafts-v1",
+        JSON.stringify({ trial: { text: "보내지 않은 글", files: [], links: [], at: Date.now() } }),
+      );
+    });
+    console.log("port authority, occupied and unsent checks OK");
+    const partial = await port();
+    const block = "http://127.0.0.1:" + partial + "/dock-settings";
+    let blocked = false;
+    await main.context().route(block, (route) => {
+      blocked = true;
+      return route.abort();
+    });
+    const partialError = await change(partial);
+    await main.context().unroute(block);
+    assert(blocked);
+    assert.match(partialError, /창을 준비하지 못/);
+    assert.equal(await main.evaluate(() => window.relayPreview.open("notes")), "focused");
+    assert.equal(JSON.parse(await readFile(config, "utf8")).webPort, before);
+    console.log("one candidate page aborted, prior IPC restored OK");
+    const stage = join(data, "port.tmp");
+    await writeFile(stage, "busy");
+    const failed = await change(next);
+    assert.match(failed, /설정 파일을 저장하지 못/);
+    assert.equal(await readFile(stage, "utf8"), "busy");
+    await rm(stage);
+    assert.equal(JSON.parse(await readFile(config, "utf8")).webPort, before);
+    assert.equal(await main.evaluate(() => window.relayPreview.open("notes")), "focused");
+    assert.equal(await main.evaluate(() => document.documentElement.inert), false);
+    console.log("candidate save failure rollback OK");
+    const changed = await change(next);
+    assert.match(changed, /변경했습니다/);
+    await wait(() => main.isClosed(), "old window retired");
+    const current = "http://127.0.0.1:" + next;
+    const updated = await wait(() => pages().find((p) => p.url() === current + "/"), "new main");
+    assert.equal(pages().filter((p) => p.url().startsWith(current + "/")).length, 5);
+    assert.equal(await updated.evaluate(() => localStorage.getItem("trial")), "포트 전환 상태");
+    assert.equal(
+      await updated.evaluate(() => JSON.parse(localStorage.getItem("relay-chat-drafts-v1")).trial.text),
+      "보내지 않은 글",
+    );
+    assert.equal(await updated.evaluate(() => window.relayPreview.open("notes")), "focused");
+    assert.equal(JSON.parse(await readFile(config, "utf8")).webPort, next);
+    execFileSync(
+      resolve("node_modules/bun/bin/bun.exe"),
+      [
+        "-e",
+        `
+      import {readConfig} from "./desktop/src/main/config.ts";
+      import {loadConfig} from "./src/config.ts";
+      if(readConfig().webPort!==${next} || loadConfig().webPort!==${next}) process.exit(1);
+    `,
+      ],
+      { env: { ...env, RELAY_DATA_DIR: data }, windowsHide: true, stdio: "ignore" },
+    );
+    assert.equal(await health(), null);
+    let requests = 0;
+    const previous = httpServer((_request, response) => {
+      requests++;
+      response.writeHead(403).end();
+    });
+    previous.listen(before, "127.0.0.1");
+    await once(previous, "listening");
+    try {
+      await updated.evaluate((url) => fetch(url + "/").catch(() => null), base);
+      await delay(400);
+      assert.equal(requests, 0);
+    } finally {
+      previous.close();
+    }
+    await browser.close();
+    console.log("five live windows, port settings, shared storage and retired HTTP OK");
+  } finally {
+    await stopChildren();
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  }
+}
 const deadline = setTimeout(async () => {
   console.error("trial timed out");
   process.exitCode = 1;
   await stopChildren();
-}, 120_000);
+}, 180_000);
 try {
+  await portChecks();
   const { http: previous, noteId } = await check();
   await stopChildren();
   let requests = 0;

@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.37.0 (2026-12-14)
+
+- Windows Preview에서 실행 중인 로컬 시험 서버의 포트를 변경할 수 있습니다. 새 창 준비나 설정 저장이 실패하면 이전 서버를 다시 시작하고 기존 창의 입력을 복구합니다.
+
 ## 1.36.0 (2026-12-14)
 
 - Preview 초기 설정에서 격리된 원격 시험 서버에 기기를 등록하고, 입력을 바꾼 뒤 도착한 이전 확인 결과를 무시합니다.

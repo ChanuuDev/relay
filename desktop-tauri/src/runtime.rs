@@ -41,7 +41,7 @@ struct Server {
 pub struct Runtime {
     cli: PathBuf,
     data: PathBuf,
-    port: u16,
+    pub port: u16,
     version: String,
     server: RwLock<Option<Server>>,
 }
@@ -100,13 +100,20 @@ impl Runtime {
         let runtime = Arc::new(self);
         let server = runtime.connect(None, true)?;
         runtime.set(server);
-        let weak = Arc::downgrade(&runtime);
+        runtime.watch();
+        Ok(runtime)
+    }
+
+    pub fn watch(self: &Arc<Self>) {
+        let weak = Arc::downgrade(self);
         thread::spawn(move || loop {
             thread::sleep(Duration::from_millis(250));
             let Some(runtime) = weak.upgrade() else { break };
             let (owned, build) = {
                 let mut slot = runtime.server.write().unwrap();
-                let Some(server) = slot.as_ref() else { break };
+                let Some(server) = slot.as_ref() else {
+                    continue;
+                };
                 if server.process.alive() {
                     continue;
                 }
@@ -125,7 +132,51 @@ impl Runtime {
                 }
             }
         });
-        Ok(runtime)
+    }
+
+    pub fn candidate(&self, port: u16, build: &str) -> Result<Arc<Self>, Failure> {
+        let next = Arc::new(Self {
+            cli: self.cli.clone(),
+            data: self.data.clone(),
+            port,
+            version: self.version.clone(),
+            server: RwLock::new(None),
+        });
+        next.resume(build)?;
+        Ok(next)
+    }
+
+    pub fn resume(&self, build: &str) -> Result<(), Failure> {
+        if listener(self.port).map_err(|_| Failure::Busy)?.is_some() {
+            return Err(Failure::Busy);
+        }
+        let server = self.connect(Some(build), true)?;
+        if server.owned.is_none() {
+            return Err(Failure::Foreign);
+        }
+        self.set(server);
+        Ok(())
+    }
+
+    // 연결이 검증된 격리 자식의 Job만 닫는다. PID로 별도 프로세스를 종료하지 않는다.
+    pub fn suspend(&self) -> Result<String, Failure> {
+        let mut slot = self.server.write().unwrap();
+        let server = slot.as_ref().ok_or(Failure::Unavailable)?;
+        if server.owned.is_none()
+            || !server.process.alive()
+            || listener(self.port).ok().flatten() != Some(server.pid)
+        {
+            return Err(Failure::Foreign);
+        }
+        let mut server = slot.take().unwrap();
+        drop(server.owned.take());
+        for _ in 0..100 {
+            if !server.process.alive() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        Ok(server.build)
     }
 
     fn set(&self, server: Server) {

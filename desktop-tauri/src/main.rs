@@ -3,22 +3,47 @@
 mod dock;
 mod origin;
 mod pins;
+mod preferences;
 mod process;
 mod remote;
 mod runtime;
 mod setup;
+mod switch;
 use serde_json::{json, Value};
-use std::{env, path::PathBuf, sync::Mutex};
+use std::{
+    env,
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex, RwLock,
+    },
+};
 use tauri::{
     webview::NewWindowResponse, AppHandle, Manager, Url, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
 
 struct Trial {
-    runtime: std::sync::Arc<runtime::Runtime>,
-    origin: String,
+    current: RwLock<Arc<runtime::Runtime>>,
+    switching: AtomicBool,
     profile: PathBuf,
     opening: Mutex<()>,
+}
+
+impl Trial {
+    fn runtime(&self) -> Arc<runtime::Runtime> {
+        self.current.read().unwrap().clone()
+    }
+    fn switching(&self) -> bool {
+        self.switching.load(Ordering::Acquire)
+    }
+    fn window(&self, app: &AppHandle, label: &str) -> Option<WebviewWindow> {
+        app.get_webview_window(&format!("p{}-{label}", self.runtime().port))
+    }
+}
+
+fn role(window: &WebviewWindow) -> &str {
+    window.label().split_once('-').map_or("", |(_, role)| role)
 }
 
 fn valid(id: &str) -> bool {
@@ -46,11 +71,20 @@ fn allowed(origin: &str, label: &str, url: &Url) -> bool {
 }
 
 fn authorize(window: &WebviewWindow, role: &str) -> Result<(), &'static str> {
-    let label = window.label();
-    if window.state::<Trial>().runtime.active()
-        && (label == role || (role == "main" && label.starts_with("app-")))
+    if window.state::<Trial>().switching() {
+        return Err("switching");
+    }
+    check_origin(window, role)
+}
+
+fn check_origin(window: &WebviewWindow, expected: &str) -> Result<(), &'static str> {
+    let label = role(window);
+    let runtime = window.state::<Trial>().runtime();
+    if runtime.active()
+        && window.label() == format!("p{}-{label}", runtime.port)
+        && (label == expected || (expected == "main" && label.starts_with("app-")))
         && allowed(
-            &window.state::<Trial>().origin,
+            &format!("http://127.0.0.1:{}", runtime.port),
             label,
             &window.url().map_err(|_| "closed")?,
         )
@@ -63,26 +97,29 @@ fn authorize(window: &WebviewWindow, role: &str) -> Result<(), &'static str> {
 
 fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
     let trial = app.state::<Trial>();
-    let target = format!("{}{}", trial.origin, route(label).ok_or("invalid")?);
+    let port = trial.runtime().port;
+    let target = format!("http://127.0.0.1:{port}{}", route(label).ok_or("invalid")?);
     let url = Url::parse(&target).map_err(|_| "invalid")?;
     let handle = app.clone();
-    let role = label.to_owned();
+    let role = format!("p{port}-{label}");
     let script = include_str!("bridge.js").replace("__TARGET__", &json!(target).to_string());
-    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(url.clone()))
-        .disable_drag_drop_handler()
-        .title(format!("Relay Preview · {label}"))
-        .data_directory(trial.profile.clone())
-        .initialization_script(script)
-        .on_navigation(move |url| {
-            if url.as_str() != target {
-                return false;
-            }
-            handle.state::<pins::Shelf>().reset_page(&role);
-            true
-        })
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        .inner_size(1000., 720.)
-        .min_inner_size(420., 320.);
+    let mut builder =
+        WebviewWindowBuilder::new(app, role.clone(), WebviewUrl::External(url.clone()))
+            .visible(!trial.switching())
+            .disable_drag_drop_handler()
+            .title(format!("Relay Preview · {label}"))
+            .data_directory(trial.profile.clone())
+            .initialization_script(script)
+            .on_navigation(move |url| {
+                if url.as_str() != target {
+                    return false;
+                }
+                handle.state::<pins::Shelf>().reset_page(&role);
+                true
+            })
+            .on_new_window(|_, _| NewWindowResponse::Deny)
+            .inner_size(1000., 720.)
+            .min_inner_size(420., 320.);
     if label == "dock" {
         let monitor = app.primary_monitor().ok().flatten().ok_or("monitor")?;
         let area = monitor.work_area();
@@ -125,9 +162,9 @@ fn open(app: &AppHandle, id: &str) -> Result<&'static str, &'static str> {
         return Err("invalid");
     }
     let trial = app.state::<Trial>();
-    let _guard = trial.opening.lock().map_err(|_| "busy")?;
+    let _guard = trial.opening.try_lock().map_err(|_| "busy")?;
     let label = format!("app-{id}");
-    if let Some(existing) = app.get_webview_window(&label) {
+    if let Some(existing) = trial.window(app, &label) {
         existing
             .unminimize()
             .and_then(|_| existing.set_focus())
@@ -146,14 +183,20 @@ async fn dock(
     data: Value,
     scale: f64,
 ) -> Result<Value, &'static str> {
-    authorize(&window, "dock")?;
+    if matches!(action.as_str(), "ready" | "shape") {
+        check_origin(&window, "dock")?;
+    } else {
+        authorize(&window, "dock")?;
+    }
     match action.as_str() {
         "ready" => {
             let apps = data.as_array().ok_or("invalid")?;
             if apps.is_empty() || !apps.iter().all(|v| v["id"].as_str().is_some_and(valid)) {
                 return Err("invalid");
             }
-            window.show().map_err(|_| "closed")?;
+            if !window.state::<Trial>().switching() {
+                window.show().map_err(|_| "closed")?;
+            }
             Ok(json!({"pins":window.state::<pins::Shelf>().shown()}))
         }
         "shape" => {
@@ -168,7 +211,11 @@ async fn dock(
 
 #[tauri::command]
 async fn panel(window: WebviewWindow, action: String) -> Result<Value, &'static str> {
-    authorize(&window, "panel")?;
+    if action == "ready" {
+        check_origin(&window, "panel")?;
+    } else {
+        authorize(&window, "panel")?;
+    }
     match action.as_str() {
         "ready" => Ok(
             json!({"type":"state","mode":"dock","settings":{},"pins":window.state::<pins::Shelf>().shown(),"displays":[]}),
@@ -208,7 +255,9 @@ fn main() {
             setup::start_local,
             setup::revise_remote,
             setup::verify_remote,
-            setup::start_remote
+            setup::start_remote,
+            switch::show_port,
+            switch::change_port
         ])
         .setup(move |app| {
             if let Some(runtime) = server {
@@ -233,30 +282,47 @@ fn open_shell(
     port: u16,
     runtime: std::sync::Arc<runtime::Runtime>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let origin = format!("http://127.0.0.1:{port}");
     app.manage(Trial {
-        runtime,
-        origin: origin.clone(),
+        current: RwLock::new(runtime),
+        switching: AtomicBool::new(false),
         profile,
         opening: Mutex::new(()),
     });
+    app.add_capability(
+        json!({"identifier":"port-local","windows":["port"],"local":true,
+        "permissions":["allow-change-port"]})
+        .to_string(),
+    )?;
+    grant(app, port)?;
+    for label in ["main", "app-notes", "app-chat", "dock", "panel"] {
+        create(app, label).map_err(std::io::Error::other)?;
+    }
+    Ok(())
+}
+
+fn grant(app: &AppHandle, port: u16) -> tauri::Result<()> {
+    let origin = format!("http://127.0.0.1:{port}");
     for (id, windows, permission) in [
         ("apps", vec!["main", "app-*"], "allow-open-app"),
         ("dock", vec!["dock"], "allow-dock"),
         ("panel", vec!["panel"], "allow-panel"),
     ] {
         let mut permissions = vec![permission];
+        if id == "apps" {
+            permissions.push("allow-show-port");
+        }
         if id != "apps" {
             permissions.extend(["allow-receive-drop", "allow-commit-drop"]);
         }
+        let windows: Vec<_> = windows
+            .into_iter()
+            .map(|role| format!("p{port}-{role}"))
+            .collect();
         app.add_capability(
-            json!({"identifier":id,"windows":windows,"local":false,
+            json!({"identifier":format!("{id}-{port}"),"windows":windows,"local":false,
                     "remote":{"urls":[format!("{origin}/*")]},"permissions":permissions})
             .to_string(),
         )?;
-    }
-    for label in ["main", "app-notes", "app-chat", "dock", "panel"] {
-        create(app, label).map_err(std::io::Error::other)?;
     }
     Ok(())
 }

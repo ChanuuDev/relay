@@ -11,7 +11,8 @@ use windows::core::{w, Interface, PWSTR};
 
 // NavigationStarting만으로는 WebView2가 미리 보내는 HTTP 요청까지 막지 못한다.
 pub fn restrict(window: &WebviewWindow, base: Url) -> tauri::Result<()> {
-    let runtime = window.state::<crate::Trial>().runtime.clone();
+    let runtime = window.state::<crate::Trial>().runtime();
+    let app = window.app_handle().clone();
     window.with_webview(move |view| unsafe {
         let install = || -> windows::core::Result<()> {
             let web = view.controller().CoreWebView2()?;
@@ -20,8 +21,18 @@ pub fn restrict(window: &WebviewWindow, base: Url) -> tauri::Result<()> {
             let handler = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut raw = PWSTR::null();
-                args.Request()?.Uri(&mut raw)?;
-                if !Url::parse(&take_pwstr(raw)).is_ok_and(|url| url.origin() == origin)
+                let request = args.Request()?;
+                request.Uri(&mut raw)?;
+                let uri = take_pwstr(raw);
+                let blocked = if app.state::<crate::Trial>().switching() {
+                    let mut method = PWSTR::null();
+                    request.Method(&mut method)?;
+                    !matches!(take_pwstr(method).as_str(), "GET" | "HEAD")
+                } else {
+                    false
+                };
+                if blocked
+                    || !Url::parse(&uri).is_ok_and(|url| url.origin() == origin)
                     || !runtime.active()
                 {
                     let response = env.CreateWebResourceResponse(
