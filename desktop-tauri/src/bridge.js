@@ -2,6 +2,16 @@
   if (window !== top || location.href !== __TARGET__) return;
   const invoke = (name, args) => window.__TAURI_INTERNALS__.invoke(name, args);
   const failed = () => console.error("Preview bridge request failed");
+  if (location.pathname === "/dock" || (location.pathname === "/" && !location.search)) {
+    const mark = () => {
+      document.documentElement.dataset.desktopNotify = "1";
+      document.documentElement.dataset.previewInbox = "1";
+    };
+    if (document.documentElement) mark();
+    else addEventListener("DOMContentLoaded", mark, { once: true });
+    addEventListener("relay:preview-inbox", ({ detail }) => invoke("inbox", { items: detail }).catch(failed));
+    addEventListener("relay:os-notify", (event) => event.preventDefault());
+  }
   // 브라우저에 남은 미전송함과 이미 서버로 나간 쓰기 요청은 별도로 확인한다.
   const request = window.fetch.bind(window);
   let saving = 0;

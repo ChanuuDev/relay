@@ -39,6 +39,8 @@ struct Place {
 pub struct Preferences {
     places: HashMap<String, Place>,
     pub integrated: bool,
+    #[serde(default)]
+    pub quit_on_close: bool,
     pub dock: serde_json::Map<String, Value>,
 }
 
@@ -51,6 +53,18 @@ pub struct Windows {
 }
 
 impl Windows {
+    pub fn apps(&self) -> Vec<(String, String)> {
+        let mut apps: Vec<_> = self
+            .hints
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|h| !matches!(h.id.as_str(), "command" | "youtube"))
+            .map(|h| (h.id.clone(), h.title.replace('&', "&&")))
+            .collect();
+        apps.sort_by(|a, b| a.1.cmp(&b.1));
+        apps
+    }
     pub fn title(&self, w: &WebviewWindow, id: &str) {
         let hint = self.hints.lock().unwrap().get(id).cloned();
         if let Some(h) = hint {

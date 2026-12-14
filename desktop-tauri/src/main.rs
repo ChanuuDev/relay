@@ -14,6 +14,7 @@ mod runtime;
 mod setup;
 mod shell;
 mod switch;
+mod tray;
 mod windows;
 use serde_json::{json, Value};
 use std::{
@@ -32,6 +33,7 @@ use tauri::{
 struct Trial {
     current: RwLock<Arc<runtime::Runtime>>,
     switching: AtomicBool,
+    hidden: AtomicBool,
     profile: PathBuf,
     opening: Mutex<()>,
 }
@@ -112,7 +114,9 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
     let script = include_str!("bridge.js").replace("__TARGET__", &json!(target).to_string());
     let mut builder =
         WebviewWindowBuilder::new(app, role.clone(), WebviewUrl::External(url.clone()))
-            .visible(!trial.switching())
+            .visible(
+                !trial.switching() && !(label == "main" && trial.hidden.load(Ordering::Acquire)),
+            )
             .disable_drag_drop_handler()
             .title(format!("Relay Preview · {label}"))
             .data_directory(trial.profile.clone())
@@ -177,12 +181,19 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
                     api.prevent_close();
                     return;
                 }
-                if trial
-                    .window(&handle, "dock")
-                    .is_some_and(|w| w.is_visible().unwrap_or(false))
+                let tray = crate::tray::available(&handle);
+                if tray && crate::tray::quit_on_close(&handle) {
+                    api.prevent_close();
+                    return;
+                }
+                if tray
+                    || trial
+                        .window(&handle, "dock")
+                        .is_some_and(|w| w.is_visible().unwrap_or(false))
                 {
                     if let Some(main) = handle.get_webview_window(&key) {
                         if main.hide().is_ok() {
+                            trial.hidden.store(true, Ordering::Release);
                             api.prevent_close();
                         }
                     }
@@ -208,6 +219,11 @@ fn open(app: &AppHandle, id: &str) -> Result<&'static str, &'static str> {
     }
     let trial = app.state::<Trial>();
     let _guard = trial.opening.try_lock().map_err(|_| "busy")?;
+    open_locked(app, id)
+}
+
+fn open_locked(app: &AppHandle, id: &str) -> Result<&'static str, &'static str> {
+    let trial = app.state::<Trial>();
     let label = format!("app-{id}");
     if let Some(existing) = trial.window(app, &label) {
         existing
@@ -365,6 +381,7 @@ fn main() {
             app_window,
             dock,
             panel,
+            tray::inbox,
             pins::stack::stack,
             pins::receive_drop,
             pins::commit_drop,
@@ -404,6 +421,7 @@ fn open_shell(
     app.manage(Trial {
         current: RwLock::new(runtime),
         switching: AtomicBool::new(false),
+        hidden: AtomicBool::new(false),
         profile,
         opening: Mutex::new(()),
     });
@@ -413,7 +431,21 @@ fn open_shell(
         .to_string(),
     )?;
     grant(app, port)?;
-    for label in ["main", "app-notes", "app-chat", "dock", "panel"] {
+    let hidden = env::args_os().any(|a| a == "--hidden");
+    let ready = tray::start(app);
+    let background = hidden
+        && ready
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap_or(false);
+    app.state::<Trial>()
+        .hidden
+        .store(background, Ordering::Release);
+    let labels: &[&str] = if hidden {
+        &["main", "dock"]
+    } else {
+        &["main", "app-notes", "app-chat", "dock", "panel"]
+    };
+    for label in labels {
         create(app, label).map_err(std::io::Error::other)?;
     }
     shell::watch_edge(app);
@@ -424,6 +456,7 @@ fn grant(app: &AppHandle, port: u16) -> tauri::Result<()> {
     let origin = format!("http://127.0.0.1:{port}");
     for (id, windows, permission) in [
         ("apps", vec!["main", "app-*"], "allow-open-app"),
+        ("notifications", vec!["main", "dock"], "allow-inbox"),
         ("dock", vec!["dock"], "allow-dock"),
         ("panel", vec!["panel"], "allow-panel"),
         ("stack", vec!["stack"], "allow-stack"),

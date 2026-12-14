@@ -852,6 +852,7 @@ window.addEventListener("relay:open-inbox", (event) => {
   if (typeof id !== "string" || !id) return;
   openInbox(id);
 });
+if ("relayPreview" in window) document.documentElement.dataset.inboxReady = "1";
 
 /** 블루프린트 앱에서 그 설계도를 연다. 없는 설계도면 false. */
 export function openBlueprint(id: string): boolean {

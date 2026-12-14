@@ -17,6 +17,13 @@ impl Drop for Popup {
 
 fn choose(w: &WebviewWindow, items: &[(usize, &str, bool, bool)]) -> Result<i32, &'static str> {
     let owner = w.hwnd().map_err(|_| "closed")?;
+    popup(owner, items)
+}
+
+pub fn popup(
+    owner: ::windows::Win32::Foundation::HWND,
+    items: &[(usize, &str, bool, bool)],
+) -> Result<i32, &'static str> {
     unsafe {
         let popup = Popup(CreatePopupMenu().map_err(|_| "menu")?);
         for &(id, title, enabled, checked) in items {

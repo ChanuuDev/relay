@@ -117,10 +117,18 @@ pub fn change(app: &AppHandle, change: &Value, reset: bool) -> Result<(), &'stat
         state.store(&p)?;
         *current = p;
     }
+    if change["mode"] == "desktop" {
+        trial
+            .hidden
+            .store(false, std::sync::atomic::Ordering::Release);
+    }
     apply(app)?;
     if change["mode"] == "dock" {
         if let Some(main) = trial.window(app, "main") {
             main.hide().map_err(|_| "hide")?;
+            trial
+                .hidden
+                .store(true, std::sync::atomic::Ordering::Release);
         }
     }
     Ok(())
@@ -149,8 +157,10 @@ pub fn apply(app: &AppHandle) -> Result<(), &'static str> {
             Some(w) => w,
             None => crate::create(app, "main")?,
         };
-        main.show().map_err(|_| "show")?;
-        main.unminimize().map_err(|_| "show")?;
+        if !trial.hidden.load(std::sync::atomic::Ordering::Acquire) {
+            main.show().map_err(|_| "show")?;
+            main.unminimize().map_err(|_| "show")?;
+        }
         dock.hide().map_err(|_| "hide")?;
     } else {
         let monitor = p

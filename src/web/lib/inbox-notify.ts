@@ -18,6 +18,11 @@ export function finishedWatcher() {
   const seen = new Set<string>();
   let seeded = false;
   return (items: InboxMessage[]): InboxMessage[] => {
+    if (typeof document !== "undefined" && document.documentElement.dataset.previewInbox === "1") {
+      const completed = items.filter((m) => m.state === "finished" || m.readAt !== null).slice(0, 100);
+      window.dispatchEvent(new CustomEvent("relay:preview-inbox", { detail: completed.map((m) =>
+        m.readAt === null ? notification(m) : { id: m.id, read: true }) }));
+    }
     if (!seeded) {
       seeded = true;
       for (const item of items) if (item.state === "finished" || item.readAt !== null) seen.add(item.id);
@@ -39,12 +44,17 @@ function snippet(body: string, max: number) {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
-/** 운영체제 알림을 띄운다. open은 브라우저의 알림을 눌렀을 때 부른다(Windows 앱에서는 앱이 relay:open-inbox로 알려 준다). */
-export function notifyFinished(message: InboxMessage, open?: () => void) {
+function notification(message: InboxMessage) {
   const subject = message.subject || message.blueprintTitle || "작업 완료";
   const text = snippet(message.body, 120);
   const title = `[Relay] ${message.senderName || "봇"} 작업 완료`;
   const body = text && text !== subject ? `${subject} — ${text}` : subject;
+  return { id: message.id, title, body };
+}
+
+/** 운영체제 알림을 띄운다. open은 브라우저의 알림을 눌렀을 때 부른다(Windows 앱에서는 앱이 relay:open-inbox로 알려 준다). */
+export function notifyFinished(message: InboxMessage, open?: () => void) {
+  const { title, body } = notification(message);
 
   // Windows 앱(desktop/src/preload)은 이 이벤트를 가로채 preventDefault()를 부르고 Windows 알림을 띄운다.
   const event = new CustomEvent("relay:os-notify", { cancelable: true, detail: { id: message.id, title, body } });

@@ -46,7 +46,7 @@ pub fn open_port(window: &WebviewWindow) -> Result<()> {
     Ok(())
 }
 
-fn eval(window: &WebviewWindow, script: &str) -> Result<Value> {
+pub(crate) fn eval(window: &WebviewWindow, script: &str) -> Result<Value> {
     let (tx, rx) = mpsc::channel();
     window
         .eval_with_callback(script, move |raw| {
@@ -60,7 +60,7 @@ fn eval(window: &WebviewWindow, script: &str) -> Result<Value> {
     .map_err(|_| WINDOW)
 }
 
-fn ready(window: &WebviewWindow, script: &str) -> Result<()> {
+pub(crate) fn ready(window: &WebviewWindow, script: &str) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(8);
     while Instant::now() < deadline {
         match eval(window, script)? {
@@ -309,6 +309,7 @@ pub async fn change_port(window: WebviewWindow, before: u16, next: u16) -> Resul
         Ok(())
     })();
     trial.switching.store(false, Ordering::Release);
+    crate::tray::wake(app);
     if result.is_ok() {
         let _ = crate::shell::apply(app);
     }

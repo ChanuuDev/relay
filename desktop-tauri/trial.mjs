@@ -19,6 +19,7 @@ const env = {
     Object.entries(process.env).filter(([key]) => !/^(RELAY_|WEBVIEW2_|CODEX_|CLAUDE_|GROK_)/i.test(key)),
   ),
   RELAY_DATA_DIR: data,
+  RELAY_HIDDEN_DESKTOP: "1",
   RELAY_SKIP_HOOK_INSTALL: "1",
   RELAY_USER_HOME: home,
   CODEX_HOME: join(home, ".codex"),
@@ -108,7 +109,9 @@ async function check(previous, savedId) {
   console.log("isolated health", info.appVersion, info.build);
   const debug = await port();
   const endpoint = "http://127.0.0.1:" + debug;
-  const preview = launch("desktop-tauri/target/debug/relay-preview.exe", [], {
+  const hidden = process.argv.includes("--hidden-inbox");
+  const preview = launch("desktop-tauri/target/debug/relay-preview.exe", hidden ? ["--hidden"] : [], {
+    ...(hidden || process.argv.includes("--inbox") ? { RELAY_TRIAL_BALLOON: "1" } : {}),
     RELAY_TRIAL_PORT: String(http),
     RELAY_TRIAL_PROFILE: join(dir, "profile-" + http),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
@@ -118,6 +121,25 @@ async function check(previous, savedId) {
   console.log("WebView2", browser.version());
   const pages = () => browser.contexts().flatMap((context) => context.pages());
   const find = (path) => pages().find((page) => page.url() === base + path);
+  if (hidden) {
+    const dock = await wait(() => find("/dock"), "background dock");
+    await dock.waitForFunction(() => document.documentElement.dataset.previewReady === "dock", undefined, {
+      timeout: 5000,
+    });
+    assert.equal(pages().length, 2);
+    await dock.evaluate(async () => {
+      await window.__TAURI_INTERNALS__.invoke("inbox", { items: [] });
+      dispatchEvent(new CustomEvent("relay:preview-inbox", { detail: [{ id: "cold", title: "완료", body: "새 창" }] }));
+    });
+    const inbox = await wait(() => find("/?window=blueprint"), "cold notification launch");
+    await inbox.waitForFunction(() => document.documentElement.dataset.inboxReady === "1", undefined, {
+      timeout: 5000,
+    });
+    assert.equal(pages().length, 3);
+    console.log("background launch, simulated notification and cold blueprint subscription OK");
+    await browser.close();
+    return;
+  }
   await wait(() => ["/", "/?window=notes", "/?window=chat", "/dock", "/dock-settings"].every(find), "five windows");
   console.log("windows", pages().length);
   const main = find("/"),
@@ -134,6 +156,43 @@ async function check(previous, savedId) {
     page.on("pageerror", () => errors.push("exception"));
   }
   await main.waitForFunction(() => window.relayPreview?.version === 1);
+  if (process.argv.includes("--inbox")) {
+    const observe = async (page) => {
+      await page.waitForFunction(() => document.documentElement.dataset.inboxReady === "1", undefined, {
+        timeout: 5000,
+      });
+      await page.evaluate(() => {
+        window.received = [];
+        addEventListener("relay:open-inbox", (e) => window.received.push(e.detail.id));
+      });
+    };
+    const send = (page, items) =>
+      page.evaluate((items) => window.__TAURI_INTERNALS__.invoke("inbox", { items }), items);
+    const mode = (mode) =>
+      panel.evaluate((mode) => window.__TAURI_INTERNALS__.invoke("panel", { action: "mode", data: { mode } }), mode);
+    await observe(main);
+    await send(main, []);
+    await assert.rejects(send(notes, []));
+    await mode("desktop");
+    const first = [
+      { id: "read", read: true },
+      { id: "one", title: "완료", body: "첫 번째" },
+    ];
+    await Promise.all([send(main, first), send(dock, first)]);
+    await main.waitForFunction(() => window.received.length, undefined, { timeout: 4000 });
+    await mode("dock");
+    await main.evaluate(() => window.relayPreview.open("blueprint"));
+    const blueprint = await wait(() => find("/?window=blueprint"), "inbox listener");
+    await observe(blueprint);
+    const next = [...first, { id: "two", title: "완료", body: "두 번째" }];
+    await Promise.all([send(dock, next), send(main, next)]);
+    await blueprint.waitForFunction(() => window.received.length, undefined, { timeout: 4000 });
+    assert.deepEqual(await main.evaluate(() => window.received), ["one"]);
+    assert.deepEqual(await blueprint.evaluate(() => window.received), ["two"]);
+    console.log("simulated tray click, duplicate suppression and per-mode inbox delivery OK");
+    await browser.close();
+    return;
+  }
   if (process.argv.includes("--pins")) {
     await panel.waitForFunction(() => document.documentElement.dataset.previewReady === "panel");
     const edit = (action, data = {}) =>
@@ -995,7 +1054,12 @@ try {
     const { http } = await check();
     await stopChildren();
     await check(http);
-  } else if (process.argv.includes("--windows") || process.argv.includes("--viewer-close")) {
+  } else if (
+    process.argv.includes("--windows") ||
+    process.argv.includes("--viewer-close") ||
+    process.argv.includes("--hidden-inbox") ||
+    process.argv.includes("--inbox")
+  ) {
     await check();
   } else {
     await portChecks();

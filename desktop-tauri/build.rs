@@ -38,6 +38,7 @@ fn main() {
             "app_window",
             "dock",
             "panel",
+            "inbox",
             "stack",
             "receive_drop",
             "commit_drop",

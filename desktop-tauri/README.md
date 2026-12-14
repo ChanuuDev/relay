@@ -13,6 +13,21 @@ cargo build --locked --manifest-path desktop-tauri/Cargo.toml
 node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs
 ```
 
+## 트레이와 작업 완료 알림
+
+Windows 시험 앱의 트레이 아이콘을 두 번 누르면 본 창이 열립니다. 오른쪽 메뉴에서 앱 실행, 화면 전환, 독바 설정, 창 위치 초기화, 포트 변경, 직접 시작한 시험 서버 재시작, 종료를 선택할 수 있습니다. 통합 화면을 닫을 때 트레이로 보낼지도 여기서 바꿉니다.
+
+시험 실행 인자 `--hidden`은 트레이가 준비되면 본 창을 숨깁니다. 분리 모드에서는 독바를 유지합니다. 로그인 시 자동 실행을 등록하지 않습니다.
+
+본 창과 독바가 같은 완료 목록을 보내면 Rust가 최근 ID 1,024개를 기준으로 중복을 거릅니다. 처음 받은 목록은 알리지 않습니다. Windows 알림을 클릭하면 통합 화면에서는 본 창으로, 분리 모드에서는 블루프린트 창으로 전달합니다.
+
+격리 시험에서는 실제 트레이 아이콘과 알림을 표시하지 않습니다. 아래 두 명령은 Windows 클릭 메시지를 모의합니다.
+
+```powershell
+node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --inbox
+node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --hidden-inbox
+```
+
 ## CLI 교체 중단 시험
 
 기능 확인 옵션이 없던 1.37.0의 신뢰할 수 있는 빌드 복사본을 아래 명령의 마지막 인자로 사용합니다. Preview 빌드 시점의 dist/relay.exe 해시를 고정하므로 CLI를 다시 빌드하면 cargo build도 다시 실행합니다.

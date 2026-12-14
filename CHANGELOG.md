@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.41.0 (2026-12-14)
+
+- Windows Tauri 시험 앱에 트레이 메뉴와 백그라운드 시작을 추가했습니다. 본 창과 독바에서 중복된 완료 알림을 걸러내고 클릭하면 현재 화면 모드에 맞춰 수신함을 엽니다.
+
 ## 1.40.0 (2026-12-14)
 
 - Windows Tauri 시험 앱에서 독바 핀과 폴더를 다시 불러옵니다. 폴더 탐색, 파일·앱 열기, 파일 선택과 바로가기 복사본 관리를 추가했습니다.
