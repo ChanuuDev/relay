@@ -298,6 +298,15 @@ impl Runtime {
         expected: Option<&str>,
         remote: Option<&str>,
     ) -> Result<Server, Failure> {
+        self.probe(pid, expected, remote).map(|(server, _)| server)
+    }
+
+    fn probe(
+        &self,
+        pid: u32,
+        expected: Option<&str>,
+        remote: Option<&str>,
+    ) -> Result<(Server, Health), Failure> {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .proxy(None)
             .max_redirects(0)
@@ -343,11 +352,88 @@ impl Runtime {
             return Err(Failure::Mismatch);
         }
         let process = Process::verify(pid, &self.cli).ok_or(Failure::Mismatch)?;
-        Ok(Server {
-            pid,
-            process,
-            build: health.build,
-            owned: None,
-        })
+        Ok((
+            Server {
+                pid,
+                process,
+                build: health.build.clone(),
+                owned: None,
+            },
+            health,
+        ))
+    }
+
+    pub fn status(&self) -> Result<serde_json::Value, Failure> {
+        let remote = self.validate_config()?;
+        let slot = self.server.read().unwrap();
+        let current = slot.as_ref().ok_or(Failure::Unavailable)?;
+        if !current.process.alive() {
+            return Err(Failure::Unavailable);
+        }
+        let (_, health) = self.probe(current.pid, Some(&current.build), remote.as_deref())?;
+        let details = health.remote.unwrap_or_default();
+        Ok(serde_json::json!({
+            "port":self.port,"version":self.version,"owned":current.owned.is_some(),
+            "remote":remote.is_some(),"reachable":details["reachable"].as_bool(),
+            "pending":details["outbox"]["pending"].as_u64(),"failed":details["outbox"]["failed"].as_u64()
+        }))
+    }
+
+    pub fn restart(&self) -> Result<(), Failure> {
+        self.validate_config()?;
+        if self.owned() {
+            let build = self.suspend()?;
+            return self.resume(&build);
+        }
+        // 외부 서버는 기존 프로세스를 내리지 않고 경로·포트·빌드를 다시 확인한다.
+        let mut slot = self.server.write().unwrap();
+        if slot.as_ref().is_some_and(|s| s.owned.is_some()) {
+            return Err(Failure::Busy);
+        }
+        *slot = Some(self.connect(Some(&self.expected_build), false)?);
+        Ok(())
+    }
+
+    pub fn flush(&self) -> Result<(), Failure> {
+        use std::{
+            os::windows::process::CommandExt,
+            process::{Command, Stdio},
+        };
+        if self.validate_config()?.is_none() || !self.active() {
+            return Err(Failure::Config);
+        }
+        let build =
+            crate::install::installed(self.data.parent().ok_or(Failure::Config)?, &self.version)?;
+        if build.build != self.expected_build {
+            return Err(Failure::Mismatch);
+        }
+        let mut child = Command::new(&self.cli)
+            .args(["outbox", "flush", "--json", "--data-dir"])
+            .arg(&self.data)
+            .env("RELAY_DATA_DIR", &self.data)
+            .env("RELAY_SKIP_HOOK_INSTALL", "1")
+            .env("RELAY_ALLOW_HTTP", "1")
+            .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| Failure::Unavailable)?;
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Ok(Some(status)) = child.try_wait() {
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(Failure::Unavailable)
+                };
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Failure::Unavailable);
+            }
+            thread::sleep(Duration::from_millis(80));
+        }
     }
 }

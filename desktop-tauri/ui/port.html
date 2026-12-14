@@ -3,23 +3,41 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>시험 서버 포트 변경</title>
+  <title>시험 서버 설정</title>
   <link rel="stylesheet" href="wizard.css">
 </head>
 <body>
-  <main class="sheet">
+  <main class="sheet" id="advanced-settings">
     <header class="head">
       <img src="icon.png" class="logo" alt="" width="40" height="40">
-      <div><h1>시험 서버 포트 변경</h1><p id="current" class="sub"></p></div>
+      <div><h1>시험 서버 설정</h1><p id="current" class="sub"></p></div>
+      <span id="health" class="chip">확인 중</span>
     </header>
-    <p class="lead">작업을 저장하고 편집을 마친 뒤 변경하세요. 새 창을 모두 확인할 때까지 기존 창의 입력이 잠깁니다.</p>
-    <form>
-      <label class="field"><span>새 포트</span>
-        <input id="port" type="number" min="1024" max="65535" required>
-      </label>
-      <p role="status" id="result"></p>
-      <div class="actions"><button class="primary">포트 변경</button></div>
+    <p id="mode" class="lead"></p>
+    <div class="actions">
+      <button data-action="restart" id="restart">다시 연결</button>
+      <button data-action="status">새로고침</button>
+    </div>
+    <section id="queue" hidden>
+      <p class="note" id="counts"></p>
+      <div class="actions"><button data-action="flush" id="flush">대기 중인 항목 전송</button></div>
+    </section>
+    <form id="port-form">
+      <p class="note">편집을 마친 뒤 변경하세요. 새 창이 준비될 때까지 기존 창의 입력이 잠깁니다.</p>
+      <div class="actions">
+        <label for="port" class="sub">새 포트</label>
+        <input class="spacer" id="port" type="number" min="1024" max="65535" required>
+        <button id="change">포트 변경</button>
+      </div>
     </form>
+    <div class="actions"><label class="sub"><input type="checkbox" id="tray"> 통합 화면을 닫으면 트레이로 보내기</label></div>
+    <div class="actions">
+      <button data-action="data">데이터 폴더</button>
+      <button data-action="logs">로그 폴더</button>
+      <span class="spacer"></span>
+      <button data-action="main" class="primary">Relay 열기</button>
+    </div>
+    <p class="note" role="status" id="result"></p>
   </main>
   <script src="port.js"></script>
 </body>

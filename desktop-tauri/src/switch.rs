@@ -28,14 +28,19 @@ pub fn open_port(window: &WebviewWindow) -> Result<()> {
         return Err(EXTERNAL);
     }
     let app = window.app_handle();
+    settings(app)
+}
+
+pub fn settings(app: &AppHandle) -> Result<()> {
     if let Some(panel) = app.get_webview_window("port") {
+        let _ = panel.unminimize();
         return panel.set_focus().map_err(|_| WINDOW);
     }
-    let trial = window.state::<Trial>();
+    let trial = app.state::<Trial>();
     let port = trial.runtime().port;
     WebviewWindowBuilder::new(app, "port", WebviewUrl::App("port.html".into()))
-        .title("Relay Preview · 시험 서버 포트 변경")
-        .inner_size(520., 440.)
+        .title("Relay Preview · 시험 서버 설정")
+        .inner_size(610., 720.)
         .min_inner_size(400., 370.)
         .data_directory(trial.profile.clone())
         .initialization_script(format!("window.initialPort={port}"))

@@ -1,6 +1,7 @@
 import { chromium } from "playwright";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
+import { createHash } from "node:crypto";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { createServer as httpServer } from "node:http";
@@ -893,6 +894,81 @@ async function remoteChecks() {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 }
+async function remoteQueueCheck() {
+  let sent = 0;
+  const server = httpServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/api/v1/health") return res.end(JSON.stringify({ kind: "relay-remote", apiVersion: 1 }));
+    if (req.url === "/api/v1/preview-outbox" && req.method === "POST") sent++;
+    else res.statusCode = 404;
+    res.end("{}");
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const remotePort = server.address().port;
+    const url = "http://127.0.0.1:" + remotePort,
+      token = crypto.randomUUID();
+    const webPort = await port(),
+      debug = await port();
+    const endpoint = "http://127.0.0.1:" + debug;
+    await mkdir(data, { recursive: true });
+    await copyFile("dist/relay.exe", join(dir, "relay.exe"));
+    await writeFile(
+      join(data, "config.json"),
+      JSON.stringify({
+        mode: "remote",
+        webPort,
+        remote: { url, token, deviceId: crypto.randomUUID(), deviceName: "Preview" },
+      }),
+    );
+    launch("desktop-tauri/target/debug/relay-preview.exe", [], {
+      RELAY_TRIAL_PORT: String(webPort),
+      RELAY_TRIAL_PROFILE: join(dir, "profile"),
+      RELAY_TRIAL_REMOTE_PORT: String(remotePort),
+      RELAY_ALLOW_HTTP: "1",
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
+    });
+    await wait(() => fetch(endpoint + "/json/version").catch(() => null), "queue CDP");
+    const browser = await chromium.connectOverCDP(endpoint);
+    const pages = () => browser.contexts().flatMap((c) => c.pages());
+    const main = await wait(() => pages().find((p) => p.url() === "http://127.0.0.1:" + webPort + "/"), "queue main");
+    await main.locator("[data-shell=desktop]").waitFor({ timeout: 8000 });
+    const destination = createHash("sha256")
+      .update(url + "\n" + token)
+      .digest("hex");
+    await mkdir(join(data, "outbox"), { recursive: true });
+    await writeFile(
+      join(data, "outbox", "trial.json"),
+      JSON.stringify({
+        key: crypto.randomUUID(),
+        destination,
+        route: "/api/v1/preview-outbox",
+        body: {},
+        createdAt: new Date().toISOString(),
+      }),
+    );
+    await main.keyboard.press("Control+Shift+Comma");
+    const wizard = await wait(
+      () => pages().find((p) => p.url() === "http://tauri.localhost/port.html"),
+      "queue settings",
+    );
+    wizard.setDefaultTimeout(8000);
+    await wizard.getByText("전송 대기 1건").waitFor();
+    const reply = await wizard.evaluate(async () =>
+      JSON.stringify(await window.__TAURI_INTERNALS__.invoke("manage_server", { action: "status" })),
+    );
+    assert.ok([url, token, data, dir].every((value) => !reply.includes(JSON.stringify(value).slice(1, -1))));
+    await wizard.locator("#flush").click();
+    await wizard.getByText("전송 대기 0건 · 실패 0건").waitFor();
+    assert.equal(sent, 1);
+    await browser.close();
+    console.log("Preview remote queue: one delivery, zero pending and failed");
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+}
+
 async function portChecks() {
   const root = await mkdtemp(join(tmpdir(), "relay-trial-"));
   const data = join(root, "data"),
@@ -922,25 +998,62 @@ async function portChecks() {
     wizard.setDefaultTimeout(6000);
     const change = async (next) => {
       await wizard.locator("#port").fill(String(next));
-      await wizard.locator("button").click();
-      await wait(() => wizard.locator("button").isEnabled(), "port change");
+      await wizard.locator("#change").click();
+      await wait(() => wizard.locator("#change").isEnabled(), "port change");
       return wizard.locator("#result").textContent();
     };
-    return { main, pages, browser, change };
+    return { main, pages, browser, change, wizard };
   };
   try {
     const other = launch(cli, ["web", "--port", String(before), "--data-dir", data], { RELAY_DATA_DIR: data });
     const health = () => fetch(base + "/api/v1/health").catch(() => null);
     await wait(health, "external");
     const external = await start("external");
-    assert.match(await external.change(await port()), /이 앱이 시작/);
+    await external.wizard.locator('#health[data-state="ok"]').waitFor();
+    assert(await external.wizard.locator("#port-form").isHidden());
+    await assert.rejects(
+      external.wizard.evaluate(
+        (next) => window.__TAURI_INTERNALS__.invoke("change_port", { before: window.initialPort, next }),
+        await port(),
+      ),
+      /이 앱이 시작/,
+    );
+    if (process.argv.includes("--manage")) {
+      await external.wizard.locator("#restart").click();
+      await external.wizard.getByText("외부 서버에 다시 연결했습니다.").waitFor();
+    }
     assert.equal(Number((await health()).headers.get("Relay-Pid")), other.pid);
     await external.browser.close();
     await stopChildren();
     await wait(async () => !(await health()), "external stopped");
     await wait(async () => !(await fetch(endpoint + "/json/version").catch(() => null)), "external CDP stopped");
     console.log("external port unchanged OK");
-    const { main, pages, browser, change } = await start("owned");
+    const { main, pages, browser, change, wizard } = await start("owned");
+    if (process.argv.includes("--manage")) {
+      const manage = (page, action) =>
+        page.evaluate((action) => window.__TAURI_INTERNALS__.invoke("manage_server", { action }), action);
+      await wizard.locator('#health[data-state="ok"]').waitFor();
+      const pid = (await health()).headers.get("Relay-Pid");
+      await assert.rejects(manage(main, "status"));
+      await assert.rejects(manage(wizard, "flush"));
+      await assert.rejects(manage(wizard, "arbitrary"));
+      await wizard.locator("#tray").uncheck();
+      await wizard.getByText("닫기 동작을 저장했습니다.").waitFor();
+      await wizard.locator("#restart").click();
+      await wizard.getByText("서버를 다시 시작했습니다.").waitFor({ timeout: 18000 });
+      const updated = await health();
+      assert.equal(updated.status, 200);
+      assert.notEqual(updated.headers.get("Relay-Pid"), pid);
+      const state = await manage(wizard, "status");
+      assert.equal(state.tray, false);
+      assert.equal(state.owned, true);
+      assert(!JSON.stringify(state).includes(data));
+      await wizard.locator('[data-action="main"]').click();
+      await wait(() => wizard.isClosed(), "settings closed");
+      console.log("management scope, local flush denied, preferences and owned restart OK");
+      await browser.close();
+      return;
+    }
     const next = await port();
     assert(
       await main.evaluate(() =>
@@ -1111,7 +1224,11 @@ const deadline = setTimeout(async () => {
   await stopChildren();
 }, 180_000);
 try {
-  if (process.argv.includes("--pins")) {
+  if (process.argv.includes("--manage-remote")) {
+    await remoteQueueCheck();
+  } else if (process.argv.includes("--manage")) {
+    await portChecks();
+  } else if (process.argv.includes("--pins")) {
     const { http } = await check();
     await stopChildren();
     await check(http);

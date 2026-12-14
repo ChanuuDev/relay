@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.43.0 (2026-12-15)
+
+- Tauri 시험 앱의 서버 설정창에서 연결 상태와 전송 대기열을 확인하고 미전송 항목을 다시 보낼 수 있습니다. 앱이 시작한 서버만 재시작하며 외부 서버는 재연결합니다.
+
 ## 1.42.0 (2026-12-14)
 
 - Tauri 시험 앱에 Windows 파일 아이콘, 앱별 창 아이콘과 독바·폴더 하위 메뉴를 추가했습니다. 폴더 해제 시 최상위 핀이 40개를 넘으면 기존 목록과 바로가기를 보존합니다.

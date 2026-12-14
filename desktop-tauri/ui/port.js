@@ -1,28 +1,107 @@
-const form = document.querySelector("form");
-const port = document.querySelector("#port");
-const button = document.querySelector("button");
-const result = document.querySelector("#result");
-const current = document.querySelector("#current");
+const $ = (id) => document.getElementById(id);
+const invoke = (action, enabled) => window.__TAURI_INTERNALS__.invoke("manage_server", { action, enabled });
 let before = window.initialPort;
-function show() {
-  current.textContent = "현재 포트 " + before;
-  port.value = before;
+let busy = false,
+  generation = 0,
+  timer;
+let last;
+
+function display(state) {
+  last = state;
+  if (before !== state.port || !$("port").value) $("port").value = state.port;
+  before = state.port;
+  $("current").textContent = "Relay " + state.version + " · 포트 " + before;
+  const offline = state.remote && !state.reachable;
+  $("health").dataset.state = offline ? "fail" : "ok";
+  $("health").textContent = offline ? "원격 연결 끊김" : "연결됨";
+  $("mode").textContent =
+    (state.remote ? "원격 저장" : "이 PC에 저장") +
+    (state.owned ? " · Preview가 시작한 서버" : " · 외부에서 시작한 서버");
+  $("restart").textContent = state.owned ? "서버 다시 시작" : "외부 서버 다시 연결";
+  $("queue").hidden = !state.remote;
+  $("counts").textContent = "전송 대기 " + (state.pending ?? "—") + "건 · 실패 " + (state.failed ?? "—") + "건";
+  $("flush").disabled = !state.pending;
+  $("tray").checked = state.tray;
+  $("port-form").hidden = !state.owned || state.remote;
 }
-show();
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (button.disabled) return;
-  const next = port.valueAsNumber;
-  button.disabled = port.disabled = true;
-  result.textContent = "새 서버와 창을 확인하고 있습니다.";
+function unavailable() {
+  $("health").dataset.state = "fail";
+  $("health").textContent = "확인 실패";
+  $("mode").textContent = "서버 연결을 확인하세요.";
+  $("queue").hidden = $("port-form").hidden = true;
+}
+function schedule() {
+  clearTimeout(timer);
+  if (!document.hidden && !busy) timer = setTimeout(refresh, 5000);
+}
+async function refresh() {
+  if (busy) return;
+  const token = ++generation;
   try {
-    await window.__TAURI_INTERNALS__.invoke("change_port", { before, next });
-    before = next;
-    show();
-    result.textContent = "포트를 변경했습니다.";
-  } catch (reason) {
-    result.textContent = typeof reason === "string" ? reason : "포트를 변경하지 못했습니다.";
+    const state = await invoke("status");
+    if (token === generation) display(state);
+  } catch {
+    if (token === generation) unavailable();
   } finally {
-    button.disabled = port.disabled = false;
+    if (token === generation) schedule();
   }
+}
+async function run(action) {
+  if (busy) return;
+  busy = true;
+  ++generation;
+  clearTimeout(timer);
+  const controls = document.querySelectorAll("button,input");
+  controls.forEach((c) => (c.disabled = true));
+  $("result").textContent = action === "port" ? "새 서버와 창을 확인하고 있습니다." : "처리 중입니다.";
+  let state;
+  try {
+    if (action === "port") {
+      const next = $("port").valueAsNumber;
+      await window.__TAURI_INTERNALS__.invoke("change_port", { before, next });
+      before = next;
+      $("current").textContent = "현재 포트 " + before;
+    } else state = await invoke(action, $("tray").checked);
+    const messages = {
+      port: "포트를 변경했습니다.",
+      restart: state?.owned ? "서버를 다시 시작했습니다." : "외부 서버에 다시 연결했습니다.",
+      tray: "닫기 동작을 저장했습니다.",
+      status: "상태를 갱신했습니다.",
+      flush: state?.pending
+        ? "전송 대기 항목이 남았습니다. 연결 상태를 확인하세요."
+        : state?.failed
+          ? "전송에 실패한 항목이 있습니다."
+          : "전송 대기열이 비었습니다.",
+    };
+    $("result").textContent = messages[action] ?? "";
+  } catch (error) {
+    $("result").textContent = typeof error === "string" ? error : "작업을 완료하지 못했습니다.";
+    if (action === "tray" && last) $("tray").checked = last.tray;
+  } finally {
+    controls.forEach((c) => (c.disabled = false));
+    busy = false;
+    if (state) {
+      display(state);
+      schedule();
+    } else void refresh();
+  }
+}
+$("port").value = before;
+$("port-form").hidden = true;
+$("port-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  void run("port");
 });
+$("tray").addEventListener("change", () => void run("tray"));
+document
+  .querySelectorAll("[data-action]")
+  .forEach((b) => b.addEventListener("click", () => void run(b.dataset.action)));
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(timer);
+  if (!document.hidden) void refresh();
+});
+window.addEventListener("pagehide", () => {
+  ++generation;
+  clearTimeout(timer);
+});
+void refresh();

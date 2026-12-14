@@ -278,7 +278,7 @@ pub fn show(w: &WebviewWindow, data: &Value) -> Result<Value, &'static str> {
             ),
             (20, "설정…", true, false),
             sep,
-            (10, "서버 포트 변경…", true, false),
+            (10, "시험 서버 설정…", true, false),
             (21, "Relay Preview 종료", crate::tray::available(app), false),
         ]
     };

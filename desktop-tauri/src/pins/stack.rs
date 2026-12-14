@@ -117,7 +117,7 @@ pub fn fold(app: &AppHandle) {
     crate::windows::schedule(app);
 }
 
-fn launch(w: &WebviewWindow, path: &Path) -> Result<(), &'static str> {
+pub(crate) fn launch(w: &WebviewWindow, path: &Path) -> Result<(), &'static str> {
     if !path.is_absolute() || !path.exists() {
         return Err("missing");
     }

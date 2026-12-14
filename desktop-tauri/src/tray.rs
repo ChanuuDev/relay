@@ -208,14 +208,14 @@ fn perform(app: &AppHandle, action: usize, apps: &[(String, String)]) -> Result<
             )?;
         }
         3 => shell::change(app, &json!({"settings":true}), false)?,
-        4 => switch::open_port(&trial.window(app, "main").ok_or("main")?)?,
+        4 => switch::settings(app)?,
         5 => app.state::<Windows>().reset(app)?,
-        6 => {
-            let _guard = trial.opening.try_lock().map_err(|_| "busy")?;
-            let runtime = trial.runtime();
-            let build = runtime.suspend().map_err(|_| "stop")?;
-            runtime.resume(&build).map_err(|_| "restart")?;
+        6 => crate::manage::maintenance(app, "restart")?,
+        9 => {
+            crate::manage::maintenance(app, "flush")?;
+            switch::settings(app)?;
         }
+        10 => crate::manage::folder(app, "logs")?,
         8 => {
             let state = app.state::<Windows>();
             let mut prefs = state.preferences.lock().unwrap();
@@ -285,13 +285,27 @@ fn select(app: &AppHandle, hwnd: HWND) -> Result<(), &'static str> {
         ),
         sep,
         (0x7fff, mode, false, false),
-        (4, "서버 포트 변경…", true, false),
+        (4, "시험 서버 설정…", true, false),
         (
             6,
-            "시험 서버 다시 시작",
-            app.state::<Trial>().runtime().owned(),
+            if app.state::<Trial>().runtime().owned() {
+                "시험 서버 다시 시작"
+            } else {
+                "외부 서버 다시 연결"
+            },
+            true,
             false,
         ),
+        (
+            9,
+            "대기 중인 항목 전송",
+            app.state::<Trial>()
+                .runtime()
+                .validate_config()
+                .is_ok_and(|r| r.is_some()),
+            false,
+        ),
+        (10, "로그 폴더 열기", true, false),
         sep,
         (7, "종료", true, false),
     ]);

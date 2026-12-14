@@ -1,0 +1,138 @@
+use crate::{role, switch, windows::Windows, Trial};
+use serde_json::Value;
+use std::{fs, io::Write, os::windows::fs::MetadataExt};
+use tauri::{AppHandle, Manager, WebviewWindow};
+
+const BUSY: &str = "다른 작업이 진행 중입니다. 잠시 후 다시 시도하세요.";
+const DENIED: &str = "시험 서버 설정 창에서만 사용할 수 있습니다.";
+const UNAVAILABLE: &str = "서버 상태를 확인할 수 없습니다. 다시 연결해 주세요.";
+
+fn directory(app: &AppHandle, kind: &str) -> Result<std::path::PathBuf, &'static str> {
+    let trial = app.state::<Trial>();
+    let root = trial.profile.parent().ok_or(DENIED)?;
+    let path = match kind {
+        "data" => root.join("data"),
+        "logs" => root.join("logs"),
+        _ => return Err(DENIED),
+    };
+    if kind == "logs" && !path.exists() {
+        fs::create_dir(&path).map_err(|_| "로그 폴더를 만들 수 없습니다.")?;
+    }
+    if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir() && m.file_attributes() & 0x400 == 0) {
+        return Err(DENIED);
+    }
+    Ok(path)
+}
+
+pub fn folder(app: &AppHandle, kind: &str) -> Result<(), &'static str> {
+    let path = directory(app, kind)?;
+    let owner = app
+        .get_webview_window("port")
+        .or_else(|| app.state::<Trial>().window(app, "main"))
+        .ok_or(DENIED)?;
+    crate::pins::stack::launch(&owner, &path).map_err(|_| "폴더를 열지 못했습니다.")
+}
+
+fn record(app: &AppHandle, action: &str, ok: bool) {
+    let Ok(dir) = directory(app, "logs") else {
+        return;
+    };
+    let file = dir.join("preview.log");
+    if let Ok(info) = fs::symlink_metadata(&file) {
+        if !info.is_file() || info.file_attributes() & 0x400 != 0 {
+            return;
+        }
+        if info.len() > 512 * 1024 && fs::rename(&file, dir.join("preview.previous.log")).is_err() {
+            return;
+        }
+    }
+    if let Ok(mut log) = fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = writeln!(
+            log,
+            "{} {} {}",
+            time::OffsetDateTime::now_utc().unix_timestamp(),
+            action,
+            if ok { "ok" } else { "failed" }
+        );
+    }
+}
+
+pub fn maintenance(app: &AppHandle, action: &str) -> Result<(), &'static str> {
+    let trial = app.state::<Trial>();
+    let _guard = trial.opening.try_lock().map_err(|_| BUSY)?;
+    let runtime = trial.runtime();
+    let result = match action {
+        "restart" => {
+            if runtime.owned() {
+                for page in app
+                    .webview_windows()
+                    .values()
+                    .filter(|p| role(p) == "main" || role(p).starts_with("app-"))
+                {
+                    if switch::eval(page,"window.__previewSaving===false && dispatchEvent(new Event('relay:preview-freeze',{cancelable:true}))").ok()!=Some(Value::Bool(true)){
+                        return Err("저장이나 편집을 마친 뒤 다시 시도하세요.");
+                    }
+                }
+            }
+            runtime.restart().map_err(|_| UNAVAILABLE)
+        }
+        "flush" => runtime
+            .flush()
+            .map_err(|_| "전송 결과를 확인할 수 없습니다. 대기열을 확인하세요."),
+        _ => return Err(DENIED),
+    };
+    record(app, action, result.is_ok());
+    result
+}
+
+#[tauri::command]
+pub async fn manage_server(
+    window: WebviewWindow,
+    action: String,
+    enabled: Option<bool>,
+) -> Result<Value, &'static str> {
+    if window.label() != "port"
+        || window.url().map_err(|_| DENIED)?.as_str() != "http://tauri.localhost/port.html"
+    {
+        return Err(DENIED);
+    }
+    let app = window.app_handle();
+    let trial = app.state::<Trial>();
+    if trial.switching() {
+        return Err(BUSY);
+    }
+    let state = app.state::<Windows>();
+    match action.as_str() {
+        "status" => {}
+        "restart" | "flush" => maintenance(app, &action)?,
+        "logs" | "data" => {
+            folder(app, &action)?;
+            return Ok(Value::Null);
+        }
+        "tray" => {
+            let mut prefs = state.preferences.lock().unwrap();
+            let mut next = prefs.clone();
+            next.quit_on_close = !enabled.ok_or(DENIED)?;
+            state
+                .store(&next)
+                .map_err(|_| "설정을 저장하지 못했습니다.")?;
+            *prefs = next;
+        }
+        "main" => {
+            let main = trial.window(app, "main").ok_or(UNAVAILABLE)?;
+            main.show()
+                .and_then(|_| main.unminimize())
+                .and_then(|_| main.set_focus())
+                .map_err(|_| UNAVAILABLE)?;
+            trial
+                .hidden
+                .store(false, std::sync::atomic::Ordering::Release);
+            window.close().map_err(|_| DENIED)?;
+            return Ok(Value::Null);
+        }
+        _ => return Err(DENIED),
+    }
+    let mut status = trial.runtime().status().map_err(|_| UNAVAILABLE)?;
+    status["tray"] = Value::Bool(!state.preferences.lock().unwrap().quit_on_close);
+    Ok(status)
+}

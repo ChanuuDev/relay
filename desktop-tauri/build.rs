@@ -48,6 +48,7 @@ fn main() {
             "start_remote",
             "show_port",
             "change_port",
+            "manage_server",
         ]),
     ))
     .unwrap();

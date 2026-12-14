@@ -4,6 +4,7 @@ mod cli;
 mod digest;
 mod dock;
 mod install;
+mod manage;
 mod menu;
 mod origin;
 mod pins;
@@ -399,6 +400,7 @@ fn main() {
             setup::verify_remote,
             setup::start_remote,
             switch::show_port,
+            manage::manage_server,
             switch::change_port
         ])
         .setup(move |app| {
@@ -436,7 +438,7 @@ fn open_shell(
     });
     app.add_capability(
         json!({"identifier":"port-local","windows":["port"],"local":true,
-        "permissions":["allow-change-port"]})
+        "permissions":["allow-change-port","allow-manage-server"]})
         .to_string(),
     )?;
     grant(app, port)?;
