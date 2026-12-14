@@ -139,7 +139,9 @@ impl Runtime {
                     return Err("전송 대기 또는 실패한 항목을 먼저 확인하세요.");
                 }
             }
-            let build = self.suspend().map_err(|_| INVALID)?;
+            let build = self
+                .suspend()
+                .map_err(|e| crate::manage::change_error(e, INVALID))?;
             let restore = "이전 서버를 복구하지 못했습니다. 설정 파일과 포트를 확인하세요.";
             if replace(&path, &original, &next).is_err() {
                 self.resume(&build).map_err(|_| restore)?;

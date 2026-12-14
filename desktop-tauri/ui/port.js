@@ -23,7 +23,8 @@ function display(state) {
   $("health").textContent = offline ? "원격 연결 끊김" : "연결됨";
   $("mode").textContent =
     (state.remote ? "원격 저장" : "이 PC에 저장") +
-    (state.owned ? " · Preview가 시작한 서버" : " · 외부에서 시작한 서버");
+    (state.owned ? " · Preview가 시작한 서버" : " · 외부에서 시작한 서버") +
+    (state.owned && !state.idle ? " · 봇 작업 확인 전까지 서버 변경 보류" : "");
   $("restart").textContent = state.owned ? "서버 다시 시작" : "외부 서버 다시 연결";
   $("queue").hidden = !state.remote;
   $("counts").textContent = "전송 대기 " + (state.pending ?? "—") + "건 · 실패 " + (state.failed ?? "—") + "건";

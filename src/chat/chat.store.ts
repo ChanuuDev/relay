@@ -59,6 +59,10 @@ export class ChatStore {
     return this.guard(() => (this.db.query("SELECT value FROM chat_meta WHERE key = 'revision'").get() as { value: number } | null)?.value ?? 0);
   }
 
+  hasWorkingThread(): boolean {
+    return this.guard(() => !!this.db.query("SELECT 1 FROM chat_threads WHERE state = 'working' LIMIT 1").get());
+  }
+
   threads(): ChatThread[] {
     return this.guard(() => {
       const asking = this.asking();

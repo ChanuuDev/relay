@@ -245,7 +245,10 @@ fn perform(app: &AppHandle, action: usize, apps: &[(String, String)]) -> Result<
                 .lock()
                 .unwrap()
                 .keep_server_running;
-            trial.runtime().on_quit(keep).map_err(|_| "server")?;
+            trial
+                .runtime()
+                .on_quit(keep)
+                .map_err(|e| crate::manage::change_error(e, "server"))?;
             return Err("quit");
         }
         n if n >= 100 => {
@@ -447,10 +450,18 @@ unsafe fn run(
                         MB_OK,
                     );
                 }
+                Err(crate::manage::WORKING) => {
+                    let _ = MessageBoxW(
+                        Some(hwnd),
+                        w!("봇 작업이 끝난 뒤 다시 종료하세요."),
+                        w!("Relay Preview"),
+                        MB_OK,
+                    );
+                }
                 Err("server") => {
                     let _ = MessageBoxW(
                         Some(hwnd),
-                        w!("서버를 유지할 수 없어 종료를 취소했습니다."),
+                        w!("서버 상태를 확인할 수 없어 종료를 취소했습니다."),
                         w!("Relay Preview"),
                         MB_OK,
                     );
@@ -508,6 +519,14 @@ unsafe fn run(
                     }
                     WM_RBUTTONUP | WM_CONTEXTMENU => {
                         match select(app, hwnd) {
+                            Err(crate::manage::WORKING) => {
+                                let _ = MessageBoxW(
+                                    Some(hwnd),
+                                    w!("봇 작업이 끝난 뒤 다시 시도하세요."),
+                                    w!("Relay Preview"),
+                                    MB_OK,
+                                );
+                            }
                             Err("quit") => {
                                 quit = true;
                                 break;

@@ -156,6 +156,11 @@ export class ChatExecutor {
   /** 실행기가 이 PC의 차례를 맡고 있는지. 다른 프로세스가 맡고 있으면 false다. */
   get active() { return this.running; }
 
+  get busy() {
+    for (const entry of this.entries.values()) if (!entry.settled) return true;
+    return false;
+  }
+
   start(): void {
     if (this.closed || this.running) return;
     if (!this.lock.take()) { this.later(() => this.start(), 10_000); return; }

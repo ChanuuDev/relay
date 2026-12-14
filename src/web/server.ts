@@ -92,10 +92,11 @@ export interface Features {
   chat?: ChatApiService;
   /** Relay 내장 봇의 설정·성격(SOUL.md)·기억(/api/v1/bots/native*). 봇이 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
   nativeBots?: NativeBotApiContext;
+  hasActiveWork?: () => boolean;
 }
 
 /** 세션 조회는 service(읽기 전용 연결)로 한다. 쓰기는 features에 준 저장소로만 하며 모두 같은 출처 JSON만 받는다. 자료를 PostgreSQL에 두면 service가 없고, 그 경로는 모두 원격 처리기가 데이터 서비스로 넘긴다. */
-export function handler(service: SessionService | null, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots }: Features = {}) {
+export function handler(service: SessionService | null, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots, hasActiveWork }: Features = {}) {
   // 보안 헤더에 이 프로세스의 ID를 더한다. `relay web --close`가 이 값으로 종료할 서버를 찾는다.
   const pid = { [PID_HEADER]: String(process.pid) };
   const headers = { ...securityHeaders(config.webPort), ...pid };
@@ -444,7 +445,20 @@ export function handler(service: SessionService | null, config: Config, { notes,
     }
     return read(request);
   };
-  return config.mode === "remote" ? remoteHandler(config, local, index?.host, blueprints?.registry) : local;
+  const serve = config.mode === "remote" ? remoteHandler(config, local, index?.host, blueprints?.registry) : local;
+  if (!hasActiveWork) return serve;
+  return (request: Request) => {
+    const response = serve(request);
+    if (request.method !== "GET" || !request.url.endsWith("/api/v1/health")) return response;
+    return Promise.resolve(response).then(result => {
+      if (result.ok) {
+        let activity = "unknown";
+        try { activity = hasActiveWork() ? "busy" : "idle"; } catch { /* 상태를 모르면 교체를 보류한다. */ }
+        result.headers.set("Relay-Activity", activity);
+      }
+      return result;
+    });
+  };
 }
 
 /** 이 PC의 SQLite(relay.db)에 있는 자료. 저장 프로필이 있으면(자료를 PostgreSQL에 둔다) 파일을 열지도 만들지도 않는다. */
@@ -499,7 +513,8 @@ export function startServer(config: Config) {
   nativeBotApi = { ...nativeBots, changed: async () => { await botRegistry.refreshAdapter(nativeBots.adapter.id); botDispatcher?.report(); await executor?.sync().catch(() => { /* 실행기가 곧 다시 알린다 */ }); } };
   try {
     server = Bun.serve({ hostname: config.webHost, port: config.webPort,
-      fetch: handler(local?.service ?? null, config, { ...local?.features, files: { launch: systemLauncher }, index: { engine: () => local?.index ?? null, host }, blueprints: { store: local?.blueprints ?? null, registry: botRegistry }, chat, nativeBots: nativeBotApi }),
+      fetch: handler(local?.service ?? null, config, { ...local?.features, files: { launch: systemLauncher }, index: { engine: () => local?.index ?? null, host }, blueprints: { store: local?.blueprints ?? null, registry: botRegistry }, chat, nativeBots: nativeBotApi,
+        hasActiveWork: () => !!legacyChat?.busy || !!executor?.busy || nativeBots.store.liveCounts().size > 0 }),
       maxRequestBodySize: config.mode === "remote" ? 256 * 1024 * 1024 : MAX_IMPORT_BYTES, development: false, reusePort: false });
   } catch (error) {
     local?.close();

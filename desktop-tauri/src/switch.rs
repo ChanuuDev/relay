@@ -269,7 +269,9 @@ pub async fn change_port(window: WebviewWindow, before: u16, next: u16) -> Resul
                 return Err(UNSAVED);
             }
         }
-        let build = old.suspend().map_err(|_| EXTERNAL)?;
+        let build = old
+            .suspend()
+            .map_err(|e| crate::manage::change_error(e, EXTERNAL))?;
         let mut staged = None;
         let candidate = (|| {
             let new = old

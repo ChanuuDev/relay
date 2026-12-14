@@ -70,6 +70,18 @@ function Save-Phase([string]$phase) {
 }
 function Restart-Servers($expected) {
     foreach ($server in $servers) {
+        if (!$expected) {
+            # Rollback may launch an older CLI that does not understand Relay-Activity.
+            $current = $null
+            try {
+                $current = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$($server.port)/api/v1/health" -TimeoutSec 8 -MaximumRedirection 0
+            } catch {
+                if ($_.Exception.Status -ne [Net.WebExceptionStatus]::ConnectFailure) { throw }
+            }
+            if ($current -and $current.Headers['Relay-Activity'] -and $current.Headers['Relay-Activity'] -ne 'idle') {
+                throw 'Rollback deferred while the server has active work.'
+            }
+        }
         $line = 'web --reload --port ' + [int]$server.port + ' --data-dir ' + (Format-Argument $server.directory)
         $process = Start-Process -FilePath $target -ArgumentList $line -WindowStyle Hidden -PassThru
         $null = $process.Handle
@@ -99,6 +111,7 @@ if (!$Supervisor -and ($pending -or ($copyNeeded -and (Test-Path -LiteralPath $t
     $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $line -WindowStyle Hidden -PassThru
     $null = $process.Handle
     $process.WaitForExit()
+    if ($process.ExitCode -eq 23) { throw 'Relay has active work or its state is unknown. Retry after the current reply finishes.' }
     if ($process.ExitCode -ne 0) { throw 'Independent update failed. Check relay-update.json.' }
     $result = [IO.File]::ReadAllText($journal) | ConvertFrom-Json
     Write-Output 'Replaced the running executable'
@@ -121,6 +134,9 @@ if ($Supervisor) {
             if ($old.CommandLine -match '--port[= ]+(\d+)') { $port = [int]$Matches[1] }
             $res = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/api/v1/health" -TimeoutSec 8 -MaximumRedirection 0
             if ([int]$res.Headers['Relay-Pid'] -ne $old.ProcessId) { throw 'Unexpected server PID.' }
+            if ($res.Headers['Relay-Activity'] -and $res.Headers['Relay-Activity'] -ne 'idle') {
+                exit 23
+            }
             $body = [Text.Encoding]::UTF8.GetString($res.RawContentStream.ToArray()) | ConvertFrom-Json
             [pscustomobject]@{ port=$port; directory=$body.dataDirectory }
         })

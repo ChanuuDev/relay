@@ -60,6 +60,10 @@ export class ChatService {
     return this.registry.chatBots(refresh);
   }
 
+  get busy(): boolean {
+    return this.sending.size > 0 || this.stopping.size > 0 || this.jobs.size > 0 || this.store.hasWorkingThread();
+  }
+
   async list(sync = false): Promise<ChatListResponse> {
     if (sync) await Promise.all(this.store.threads().filter((thread) => thread.state === "working").map((thread) => this.sync(thread.id)));
     return { schemaVersion: 1, revision: this.store.revision(), items: this.store.threads() };

@@ -2,6 +2,11 @@
 
 설계 03의 전체 판정은 보류 상태입니다. 아래 관찰은 각 행에서 실행한 부분에만 적용합니다. 실행 방법은 [README](README.md)에 있습니다.
 
+## 1.57.0 · 답변 중 서버 교체 보류
+
+- X16 일부를 `node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --server-work`로 확인했습니다. 격리 SQLite의 합성 채팅을 working으로 지정했습니다. Preview의 종료·재시작과 CLI의 reload가 거절됐고 서버 PID가 유지됐습니다. idle로 바꿔 다시 요청하자 새 PID로 재시작됐습니다.
+- 실제 봇과 원격 실행기, 답변 중 설치기·롤백, 강제 종료는 이 시험에 포함되지 않습니다. 상태 확인과 종료 사이에 새로 시작한 작업을 막는 예약 기능은 없습니다.
+
 ## 1.56.0 · Electron과 Tauri의 공통 실행 잠금
 
 - X02의 두 앱 실행 경쟁을 `node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --desktop-lock`으로 확인했습니다. 같은 임시 데이터 폴더에서 개발용 Electron을 먼저 띄우면 Preview가, Preview를 먼저 띄우면 Electron이 종료 코드 3으로 중단됐습니다.

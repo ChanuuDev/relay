@@ -1567,7 +1567,8 @@ async function portChecks() {
     base = "http://127.0.0.1:" + before;
   const endpoint = "http://127.0.0.1:" + debug;
   await writeFile(config, JSON.stringify({ mode: "local", webPort: before, retentionDays: 30 }));
-  const lifecycle = process.argv.includes("--server-lifecycle");
+  const work = process.argv.includes("--server-work");
+  const lifecycle = process.argv.includes("--server-lifecycle") || work;
   const start = async (profile) => {
     const app = launch("desktop-tauri/target/debug/relay-preview.exe", [], {
       RELAY_TRIAL_PORT: String(before),
@@ -1593,6 +1594,59 @@ async function portChecks() {
     return { app, main, pages, browser, change, wizard };
   };
   try {
+    if (work) {
+      const { wizard, browser } = await start("preview-webview");
+      await wizard.locator('#health[data-state="ok"]').waitFor();
+      const health = async () => {
+        const res = await fetch(base + "/api/v1/health");
+        return { pid: res.headers.get("Relay-Pid"), activity: res.headers.get("Relay-Activity") };
+      };
+      const original = await health();
+      assert.equal(original.activity, "idle");
+      const setWork = (busy) =>
+        execFileSync(
+          resolve("node_modules/bun/bin/bun.exe"),
+          [
+            "-e",
+            `
+        import { Database } from "bun:sqlite";
+        const db = new Database(process.env.RELAY_DATA_DIR + "/relay.db", {readwrite:true});
+        db.query("INSERT INTO chat_threads(id,adapter_id,target_id,state,created_at,updated_at,last_message_at) VALUES('trial','fixture','trial',?,1,1,1) ON CONFLICT(id) DO UPDATE SET state=excluded.state").run(process.env.FIXTURE_STATE);
+        db.close();
+      `,
+          ],
+          { windowsHide: true, env: { ...env, RELAY_DATA_DIR: data, FIXTURE_STATE: busy ? "working" : "idle" } },
+        );
+      setWork(true);
+      assert.deepEqual(await health(), { ...original, activity: "busy" });
+      const blocked = async (action) => {
+        await wizard.locator('[data-action="' + action + '"]').click();
+        await wizard.getByText("봇 작업이 끝났는지 확인한 뒤 다시 시도하세요.").waitFor();
+        assert.deepEqual(await health(), { ...original, activity: "busy" });
+      };
+      await blocked("restart");
+      await blocked("quit");
+      assert.throws(
+        () =>
+          execFileSync(cli, ["web", "--reload", "--port", String(before), "--data-dir", data], {
+            windowsHide: true,
+            env: { ...env, RELAY_DATA_DIR: data },
+            stdio: "ignore",
+            timeout: 8000,
+          }),
+        (error) => error.status === 6,
+      );
+      assert.deepEqual(await health(), { ...original, activity: "busy" });
+      setWork(false);
+      await wizard.locator("#restart").click();
+      await wizard.getByText("서버를 다시 시작했습니다.").waitFor({ timeout: 18000 });
+      const updated = await health();
+      assert.equal(updated.activity, "idle");
+      assert.notEqual(updated.pid, original.pid);
+      await browser.close();
+      console.log("working thread holds Preview quit, restart and CLI reload; explicit idle retry OK");
+      return;
+    }
     if (lifecycle) {
       const pid = async () => (await fetch(base + "/api/v1/health").catch(() => null))?.headers.get("Relay-Pid");
       const close = (expected) =>
@@ -1982,6 +2036,7 @@ try {
   } else if (
     process.argv.includes("--manage") ||
     process.argv.includes("--server-lifecycle") ||
+    process.argv.includes("--server-work") ||
     process.argv.includes("--integrations") ||
     process.argv.includes("--wallpaper")
   ) {

@@ -12,7 +12,7 @@ export type Probe =
   | { kind: "relay"; pid: number };
 
 /** 그 주소에서 무엇이 듣고 있는지 본다. 세션 데이터는 읽지 않는다. */
-export async function probe(url: string, timeoutMs = 1500): Promise<Probe> {
+export async function probe(url: string, timeoutMs = 1500, requireIdle = false): Promise<Probe> {
   let response: Response;
   try { response = await fetch(`${url}/api/v1/health`, { signal: AbortSignal.timeout(timeoutMs), redirect: "manual" }); }
   catch (error) {
@@ -20,6 +20,10 @@ export async function probe(url: string, timeoutMs = 1500): Promise<Probe> {
     return { kind: name === "TimeoutError" || name === "AbortError" ? "foreign" : "none" };
   }
   const pid = Number(response.headers.get(PID_HEADER));
+  const activity = response.headers.get("Relay-Activity");
+  if (requireIdle && activity !== null && activity !== "idle") {
+    throw new RelayError("SERVER_STOP_FAILED", "봇 작업이 끝났는지 확인한 뒤 다시 시도하세요.", 6, 503);
+  }
   if (Number.isSafeInteger(pid) && pid > 0) return { kind: "relay", pid };
   let body: unknown;
   try { body = await response.json(); } catch { return { kind: "foreign" }; }
@@ -133,12 +137,12 @@ function legacyPid(port: number): number | null {
 }
 
 /** 듣고 있는 Relay 서버를 끝낸다. Relay가 아니면 손대지 않고, 아무것도 없으면 null을 돌려준다. */
-export async function stopServer(url: string, port: number, timeoutMs = 5000): Promise<{ pid: number } | null> {
-  const found = await probe(url);
+export async function stopServer(url: string, port: number, timeoutMs = 5000, requireIdle = false): Promise<{ pid: number } | null> {
+  const expected = process.env.RELAY_CLOSE_EXPECTED_PID;
+  const found = await probe(url, 1500, requireIdle || expected !== undefined);
   if (found.kind === "none") return null;
   if (found.kind === "foreign") throw new RelayError("SERVER_FOREIGN", "이 포트의 서버는 Relay가 아니므로 종료하지 않습니다.", 6, 500);
   const pid = found.kind === "relay" ? found.pid : legacyPid(port);
-  const expected = process.env.RELAY_CLOSE_EXPECTED_PID;
   if (expected !== undefined && (found.kind !== "relay" || String(pid) !== expected)) {
     throw new RelayError("SERVER_FOREIGN", "종료 대상 서버가 바뀌었습니다.", 6, 500);
   }

@@ -16,6 +16,7 @@ pub enum Failure {
     Mismatch,
     Config,
     Busy,
+    ActiveWork,
     InstallRequired,
     Incompatible,
     UpdatePending,
@@ -27,6 +28,8 @@ pub enum Failure {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Health {
+    #[serde(skip)]
+    idle: bool,
     schema_version: u32,
     status: String,
     app_version: String,
@@ -226,6 +229,7 @@ impl Runtime {
         {
             return Err(Failure::Foreign);
         }
+        self.check_idle(server)?;
         let mut server = slot.take().unwrap();
         drop(server.owned.take());
         for _ in 0..100 {
@@ -373,13 +377,18 @@ impl Runtime {
             .get("Relay-Pid")
             .and_then(|h| h.to_str().ok())
             .and_then(|s| s.parse::<u32>().ok());
+        let idle = response
+            .headers()
+            .get("Relay-Activity")
+            .is_some_and(|v| v == "idle");
         let bytes = response
             .body_mut()
             .with_config()
             .limit(65536)
             .read_to_vec()
             .map_err(|_| Failure::Foreign)?;
-        let health: Health = serde_json::from_slice(&bytes).map_err(|_| Failure::Foreign)?;
+        let mut health: Health = serde_json::from_slice(&bytes).map_err(|_| Failure::Foreign)?;
+        health.idle = idle;
         if health.schema_version != 1 || health.status != "ok" {
             return Err(Failure::Foreign);
         }
@@ -411,6 +420,20 @@ impl Runtime {
         ))
     }
 
+    fn check_idle(&self, server: &Server) -> Result<(), Failure> {
+        let remote = self.validate_config()?;
+        let (_, health) = self.probe(server.pid, Some(&server.build), remote.as_deref())?;
+        if !health.idle {
+            return Err(Failure::ActiveWork);
+        }
+        Ok(())
+    }
+
+    pub fn require_idle(&self) -> Result<(), Failure> {
+        let slot = self.server.read().unwrap();
+        self.check_idle(slot.as_ref().ok_or(Failure::Unavailable)?)
+    }
+
     pub fn status(&self) -> Result<serde_json::Value, Failure> {
         let remote = self.validate_config()?;
         let slot = self.server.read().unwrap();
@@ -421,7 +444,7 @@ impl Runtime {
         let (_, health) = self.probe(current.pid, Some(&current.build), remote.as_deref())?;
         let details = health.remote.unwrap_or_default();
         Ok(serde_json::json!({
-            "port":self.port,"version":self.version,"owned":current.owned.is_some(),
+            "port":self.port,"version":self.version,"owned":current.owned.is_some(),"idle":health.idle,
             "remote":remote.is_some(),"reachable":details["reachable"].as_bool(),
             "pending":details["outbox"]["pending"].as_u64(),"failed":details["outbox"]["failed"].as_u64()
         }))
@@ -445,6 +468,7 @@ impl Runtime {
         if keep {
             return child.keep_alive().map_err(|_| Failure::Unavailable);
         }
+        self.check_idle(server)?;
         // CLI가 교체됐거나 응답하지 않으면 기존 Job 정리만 수행한다.
         if listener(self.port).ok().flatten() == Some(server.pid)
             && self.data.parent().is_some_and(|root| {
@@ -470,7 +494,9 @@ impl Runtime {
                 .stderr(Stdio::null())
                 .spawn()
             {
-                let _ = Self::wait_for_maintenance(&mut command, 6);
+                if Self::wait_for_maintenance(&mut command, 6).is_err() && server.process.alive() {
+                    self.check_idle(server)?;
+                }
             }
         }
         Ok(())

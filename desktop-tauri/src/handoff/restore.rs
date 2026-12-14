@@ -308,7 +308,7 @@ pub(super) fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Resul
     };
     let result = plan(&baseline, &from, &before)?;
     compatible(&target, &before, &result)?;
-    if !runtime.active() || runtime.status().is_err() || runtime.handoff_store()? != store {
+    if !runtime.active() || runtime.require_idle().is_err() || runtime.handoff_store()? != store {
         return Err(INVALID);
     }
     if !resume {
@@ -323,7 +323,8 @@ pub(super) fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Resul
     }
     if reenter {
         apply_webview(page, &target, &result)?;
-        if !runtime.active() || runtime.status().is_err() || runtime.handoff_store()? != store {
+        if !runtime.active() || runtime.require_idle().is_err() || runtime.handoff_store()? != store
+        {
             return Err(CONFLICT);
         }
         fs::rename(pending, done).map_err(|_| INVALID)?;
@@ -337,7 +338,7 @@ pub(super) fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Resul
         .map_err(|_| INVALID)?;
     let mut ack = [0u8; 2];
     reader.read_exact(&mut ack).map_err(|_| INVALID)?;
-    if &ack != b"ok" || !runtime.active() || runtime.handoff_store()? != store {
+    if &ack != b"ok" || runtime.require_idle().is_err() || runtime.handoff_store()? != store {
         return Err(CONFLICT);
     }
     fs::rename(pending, done).map_err(|_| INVALID)?;

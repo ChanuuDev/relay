@@ -599,7 +599,7 @@ program.command("web").description("127.0.0.1 조회 서버 실행 (Ctrl+C 또�
       // 저장소를 따로 주지 않았으면 실행 중인 서버의 저장소를 이어받는다. 다시 띄우는 실행 파일은 지금 부른 relay다.
       const running = c.optsWithGlobals().dataDir === undefined ? await runningDataDirectory(url) : null;
       const target = running && running !== config.dataDirectory ? loadConfig(running, String(config.webPort)) : config;
-      const stopped = await stopServer(url, config.webPort);
+      const stopped = await stopServer(url, config.webPort, 5000, true);
       await prepare(target);
       const started = await startDetached(url, ["web", "--port", String(config.webPort), "--data-dir", target.dataDirectory]);
       process.stderr.write(stopped ? `Relay 웹 서버를 다시 시작했습니다: ${url} (PID ${stopped.pid} → ${started.pid})\n` :

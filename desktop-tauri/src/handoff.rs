@@ -243,6 +243,7 @@ fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Result<()> {
     if !previous.is_empty() && (!resume || previous != expected) {
         return Err(CONFLICT);
     }
+    runtime.require_idle().map_err(|_| CONFLICT)?;
     if !resume {
         save(
             root,
@@ -276,7 +277,7 @@ fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Result<()> {
         || switch::snapshot(page)? != *saved
         || !runtime.active()
         || runtime.handoff_store()? != store
-        || runtime.status().is_err()
+        || runtime.require_idle().is_err()
     {
         return Err(CONFLICT);
     }

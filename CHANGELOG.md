@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.57.0 (2026-12-15)
+
+- 진행 중인 답변과 봇 작업의 상태를 확인해 Tauri Preview의 서버 종료·변경과 프로필 인계, CLI 재시작과 설치 교체를 보류합니다.
+
 ## 1.56.0 (2026-12-15)
 
 - Windows에서 Electron과 Tauri Preview가 같은 데이터 폴더로 동시에 시작하지 않도록 잠금을 공유합니다. CLI와 브라우저 접속은 유지됩니다.

@@ -6,6 +6,15 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 const BUSY: &str = "다른 작업이 진행 중입니다. 잠시 후 다시 시도하세요.";
 const DENIED: &str = "시험 서버 설정 창에서만 사용할 수 있습니다.";
 const UNAVAILABLE: &str = "서버 상태를 확인할 수 없습니다. 다시 연결해 주세요.";
+pub const WORKING: &str = "봇 작업이 끝났는지 확인한 뒤 다시 시도하세요.";
+
+pub fn change_error(error: crate::runtime::Failure, fallback: &'static str) -> &'static str {
+    if error == crate::runtime::Failure::ActiveWork {
+        WORKING
+    } else {
+        fallback
+    }
+}
 
 fn directory(app: &AppHandle, kind: &str) -> Result<std::path::PathBuf, &'static str> {
     let trial = app.state::<Trial>();
@@ -74,7 +83,7 @@ pub fn maintenance(app: &AppHandle, action: &str) -> Result<(), &'static str> {
                     }
                 }
             }
-            runtime.restart().map_err(|_| UNAVAILABLE)
+            runtime.restart().map_err(|e| change_error(e, UNAVAILABLE))
         }
         "flush" => runtime
             .flush()
@@ -145,6 +154,12 @@ pub async fn manage_server(
             return Ok(Value::Null);
         }
         "quit" => {
+            let runtime = trial.runtime();
+            if runtime.owned() && !state.preferences.lock().unwrap().keep_server_running {
+                runtime
+                    .require_idle()
+                    .map_err(|e| change_error(e, UNAVAILABLE))?;
+            }
             if !crate::tray::request_quit(app) {
                 return Err("트레이에 종료 요청을 보내지 못했습니다.");
             }
