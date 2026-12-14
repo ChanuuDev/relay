@@ -13,7 +13,7 @@ fn call(page: &WebviewWindow, command: &str) -> Result<Value> {
     eval(page, "window.__relayWallpapers.result")
 }
 
-pub(super) fn inspect(page: &WebviewWindow) -> Result<Vec<Value>> {
+pub(crate) fn inspect(page: &WebviewWindow) -> Result<Vec<Value>> {
     if eval(page, include_str!("../wallpaper.js"))? != true {
         return Err(UNSAVED);
     }
@@ -28,8 +28,32 @@ pub(super) fn verify(page: &WebviewWindow) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn rollback(page: &WebviewWindow) {
+pub(crate) fn rollback(page: &WebviewWindow) {
     let _ = call(page, "'rollback'");
+}
+
+pub(crate) fn restore(page: &WebviewWindow, images: &[Value]) -> Result<()> {
+    for image in images {
+        for part in image["chunks"].as_array().ok_or(UNSAVED)? {
+            if eval(page, &format!("window.__relayWallpapers.append({part})"))? != true {
+                return Err(UNSAVED);
+            }
+        }
+        if eval(
+            page,
+            &format!(
+                "window.__relayWallpapers.finish(JSON.parse({}))",
+                json!(image["meta"].to_string())
+            ),
+        )? != true
+        {
+            return Err(UNSAVED);
+        }
+    }
+    if call(page, "'save'")? != true {
+        return Err(UNSAVED);
+    }
+    Ok(())
 }
 
 pub(super) fn copy(source: &WebviewWindow, target: &WebviewWindow, images: &[Value]) -> Result<()> {

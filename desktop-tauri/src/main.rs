@@ -4,6 +4,7 @@ mod appearance;
 mod cli;
 mod digest;
 mod dock;
+mod handoff;
 mod install;
 mod manage;
 mod menu;
@@ -368,15 +369,28 @@ fn main() {
     let maintenance = env::args_os()
         .nth(1)
         .is_some_and(|arg| arg == "--trial-install");
+    let resume = env::args_os().nth(1).is_some_and(|a| a == "--trial-resume");
+    let transfer = resume
+        || env::args_os()
+            .nth(1)
+            .is_some_and(|a| a == "--trial-handoff");
     let locks = match install::guard(root, maintenance) {
         Ok(locks) => locks,
         Err(reason @ (runtime::Failure::UpdatePending | runtime::Failure::ManualRecovery))
-            if !maintenance =>
+            if !maintenance && !transfer =>
         {
             return setup::blocked(context, profile, reason);
         }
         Err(reason) => reject(reason),
     };
+    // 잠금을 잡은 뒤 확인해야 인계 기록을 쓰는 도중 일반 실행이 끼어들지 않는다.
+    let pending = root
+        .join("preview-transfer.bin")
+        .try_exists()
+        .unwrap_or_else(|_| reject(runtime::Failure::ManualRecovery));
+    if pending != resume {
+        reject::<()>(runtime::Failure::ManualRecovery);
+    }
     if maintenance {
         let decision = install::maintain(root, &profile, port, &version).unwrap_or_else(reject);
         eprintln!("preview maintenance: {decision}");
@@ -384,13 +398,19 @@ fn main() {
     }
     let prepared = match runtime::Runtime::prepare(&profile, port, version) {
         Ok(prepared) => prepared,
+        Err(reason) if transfer => reject(reason),
         Err(reason) => {
             drop(locks);
             return setup::blocked(context, profile, reason);
         }
     };
     let setup = env::var_os("RELAY_TRIAL_SETUP").is_some();
-    let server = if setup {
+    let server = if transfer {
+        if profile != root.join("preview-webview") || setup {
+            reject::<()>(runtime::Failure::Config)
+        }
+        Some(prepared.attach_trial().unwrap_or_else(reject))
+    } else if setup {
         None
     } else {
         Some(prepared.start().unwrap_or_else(reject))
@@ -420,7 +440,11 @@ fn main() {
         ])
         .setup(move |app| {
             if let Some(runtime) = server {
-                open_shell(app.handle(), profile, port, runtime)?;
+                if transfer {
+                    handoff::open(app.handle(), profile, runtime)?;
+                } else {
+                    open_shell(app.handle(), profile, port, runtime)?;
+                }
             } else {
                 setup::show(app.handle(), profile, port)?;
             }

@@ -1010,6 +1010,77 @@ async function remoteChecks() {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 }
+async function handoffCheck() {
+  const local = await port(),
+    base = "http://127.0.0.1:" + local;
+  const options = {
+    RELAY_TRIAL_PORT: String(local),
+    RELAY_TRIAL_PORTABLE: "1",
+    RELAY_TRIAL_PROFILE: join(dir, "preview-webview"),
+  };
+  const cli = join(dir, "relay.exe");
+  const preview = "desktop-tauri/target/debug/relay-preview.exe";
+  await mkdir(data, { recursive: true });
+  await mkdir(join(dir, "electron-profile"));
+  await copyFile("dist/relay.exe", cli);
+  await writeFile(join(data, "config.json"), JSON.stringify({ mode: "local", webPort: local }));
+  launch(cli, ["web", "--port", String(local), "--data-dir", data]);
+  await wait(() => fetch(base + "/api/v1/health").catch(() => null), "handoff service");
+  const helper = async (file, args, extra = {}) => {
+    const child = launch(file, args, { ...options, ...extra });
+    const [code] = await once(child, "exit", { signal: AbortSignal.timeout(30000) });
+    children.splice(children.indexOf(child), 1);
+    return code;
+  };
+  const electron = "node_modules/electron/dist/electron.exe";
+  const exporter = resolve("desktop-tauri/handoff/export.cjs");
+  assert.equal(await helper(electron, [exporter, "--seed-fixture"]), 0, "seed");
+  assert.equal(
+    await helper(electron, [exporter], { RELAY_TRIAL_CHECKPOINT: "handoff-images" }),
+    4,
+    "pause after images",
+  );
+  const sealed = await readFile(join(dir, "preview-transfer.bin"));
+  assert(!sealed.includes("합성 초안"));
+  assert.equal(await helper(preview, ["--trial-handoff"]), 3, "no replacement during handoff");
+  assert.equal(await helper(preview, ["--trial-resume"]), 0, "resume");
+  assert.equal(await helper(preview, ["--trial-handoff"]), 5, "no replay");
+  const debug = await port(),
+    endpoint = "http://127.0.0.1:" + debug;
+  launch(preview, [], { ...options, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug });
+  await wait(() => fetch(endpoint + "/json/version").catch(() => null), "transferred profile");
+  const browser = await chromium.connectOverCDP(endpoint);
+  const main = await wait(
+    () =>
+      browser
+        .contexts()
+        .flatMap((c) => c.pages())
+        .find((p) => p.url() === base + "/"),
+    "target",
+  );
+  await main.locator("[data-shell=desktop]").waitFor({ timeout: 7000 });
+  assert(
+    await main.evaluate(async () => {
+      const req = indexedDB.open("relay-desktop");
+      const db = await new Promise((resolve) => (req.onsuccess = () => resolve(req.result)));
+      const read = db.transaction("wallpaper").objectStore("wallpaper").get("custom");
+      const image = await new Promise((resolve) => (read.onsuccess = () => resolve(read.result)));
+      db.close();
+      return (
+        image instanceof Blob &&
+        image.size > 0 &&
+        localStorage.getItem("other-key") === null &&
+        JSON.parse(localStorage.getItem("relay-chat-drafts-v1")).test.text === "합성 초안" &&
+        JSON.parse(localStorage.getItem("relay-wallpaper")).id === "custom"
+      );
+    }),
+  );
+  await browser.close();
+  console.log(
+    "Electron trial export, sealed checkpoint, WebView2 resume, duplicate prevention and reopened profile OK",
+  );
+}
+
 async function startupCheck() {
   const preview = "desktop-tauri/target/debug/relay-preview.exe";
   const local = await port(),
@@ -1495,7 +1566,9 @@ const deadline = setTimeout(async () => {
   await stopChildren();
 }, 180_000);
 try {
-  if (process.argv.includes("--startup")) {
+  if (process.argv.includes("--handoff")) {
+    await handoffCheck();
+  } else if (process.argv.includes("--startup")) {
     await startupCheck();
   } else if (process.argv.includes("--storage")) {
     await remoteChecks();

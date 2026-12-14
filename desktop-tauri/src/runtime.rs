@@ -113,6 +113,24 @@ impl Runtime {
         Ok(runtime)
     }
 
+    pub fn attach_trial(self) -> Result<Arc<Self>, Failure> {
+        if self.validate_config()?.is_some() {
+            return Err(Failure::Config);
+        }
+        let server = self.connect(Some(&self.expected_build), false)?;
+        self.set(server);
+        Ok(Arc::new(self))
+    }
+
+    pub fn attached_pid(&self) -> Option<u32> {
+        self.server
+            .read()
+            .unwrap()
+            .as_ref()
+            .filter(|s| s.owned.is_none() && s.process.alive())
+            .map(|s| s.pid)
+    }
+
     pub fn check_install(self) -> Result<(), Failure> {
         if self.validate_config()?.is_some() {
             return Err(Failure::Config);

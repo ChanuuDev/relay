@@ -21,6 +21,14 @@ powershell -NoProfile -File desktop-tauri/package-preview.ps1
 node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --startup
 ```
 
+## Electron 시험 프로필에서 최초 인계
+
+개발 빌드에서 `node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --handoff`를 실행합니다. 숨김 데스크톱에서 합성 자료를 가진 임시 Electron 프로필과 비어 있는 WebView2 프로필을 같은 로컬 시험 서버에 연결합니다. 설치된 Electron 앱의 데이터는 열지 않습니다. 이 도구는 개발 저장소에만 있고 독립 시험 ZIP은 기존 앱에서 자료를 가져오지 않습니다.
+
+- `handoff/export.cjs`는 같은 시험 폴더의 Electron 프로필에서 허용된 설정, 채팅 초안과 이미지 원본을 읽어 표준 입력으로 전달합니다. 미전송 자료나 계정 저장소가 있으면 중단합니다. 이미지 합계는 48 MiB, 인코딩한 전체 묶음은 80 MiB까지 지원합니다.
+- `--trial-handoff`는 사용자 계정 범위의 Windows DPAPI로 내용을 보호하고 다시 읽어 대조한 뒤 `preview-transfer.bin`을 확정합니다. 배경을 먼저 복원하고 선택값을 마지막에 적용합니다. 기존 자료가 있는 대상은 덮어쓰지 않습니다.
+- 진행 중인 묶음은 일반 실행과 새 인계를 차단합니다. 같은 시험 폴더·포트·서버 프로세스에서 `--trial-resume`을 사용하면 이미 반영한 항목은 대조하고 빠진 값만 채웁니다. 완료 후 암호화된 파일 이름을 `preview-transfer.done`으로 바꿔 재적용을 막습니다. 서버가 바뀌거나 대상이 수정된 경우 자동으로 이어가지 않습니다.
+
 ## 독바 아이콘과 폴더 메뉴
 
 독바의 앱과 파일은 우클릭으로 기존 폴더나 새 폴더에 넣습니다. 열린 폴더에서는 항목을 꺼내거나 다른 폴더로 옮깁니다. 최상위는 40개, 각 그룹은 60개까지 저장합니다. 제한을 넘는 변경은 전체를 보류합니다.

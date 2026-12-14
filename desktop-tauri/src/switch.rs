@@ -1,4 +1,4 @@
-mod wallpaper;
+pub(crate) mod wallpaper;
 use crate::{authorize, create, grant, preferences::PortEdit, process::listener, role, Trial};
 use serde_json::{json, Value};
 use std::{
@@ -78,7 +78,7 @@ pub(crate) fn ready(window: &WebviewWindow, script: &str) -> Result<()> {
     Err(WINDOW)
 }
 
-fn snapshot(window: &WebviewWindow) -> Result<Value> {
+pub(crate) fn snapshot(window: &WebviewWindow) -> Result<Value> {
     let value = eval(window, include_str!("switch/snapshot.js"))?;
     if !value.is_object() {
         return Err(UNSAVED);
