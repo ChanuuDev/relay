@@ -1,0 +1,270 @@
+use crate::process::{listener, Process, TrialChild};
+use serde::Deserialize;
+use std::{
+    env, fs,
+    os::windows::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+    sync::{Arc, RwLock},
+    thread,
+    time::{Duration, Instant},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    Foreign,
+    Legacy,
+    Mismatch,
+    Config,
+    Busy,
+    Unavailable,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Health {
+    schema_version: u32,
+    status: String,
+    app_version: String,
+    build: String,
+    data_directory: PathBuf,
+}
+
+struct Server {
+    pid: u32,
+    process: Process,
+    build: String,
+    owned: Option<TrialChild>,
+}
+
+pub struct Runtime {
+    cli: PathBuf,
+    data: PathBuf,
+    port: u16,
+    version: String,
+    server: RwLock<Option<Server>>,
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(),b.canonicalize()),(Ok(x),Ok(y)) if x==y)
+}
+
+impl Runtime {
+    // 파일 존재 여부와 관계없이 커널 핸들을 보유한 동안만 다른 인스턴스를 막는다.
+    pub fn lock(&self) -> Result<fs::File, Failure> {
+        fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0)
+            .open(self.data.join("preview.lock"))
+            .map_err(|_| Failure::Busy)
+    }
+
+    pub fn prepare(profile: &Path, port: u16, version: String) -> Result<Self, Failure> {
+        let root = profile.parent().ok_or(Failure::Config)?;
+        let data = root.join("data");
+        let cli = root.join("relay.exe");
+        if port < 1024
+            || profile.exists()
+            || !root.is_absolute()
+            || !root
+                .parent()
+                .is_some_and(|p| same_path(p, &env::temp_dir()))
+            || !root
+                .file_name()
+                .is_some_and(|s| s.to_string_lossy().starts_with("relay-trial-"))
+            || [root, data.as_path(), cli.as_path()].iter().any(|path| {
+                use std::os::windows::fs::MetadataExt;
+                fs::symlink_metadata(path).map_or(true, |meta| meta.file_attributes() & 0x400 != 0)
+            })
+            || !cli.is_file()
+            || !data.is_dir()
+            || !env::var_os("RELAY_DATA_DIR")
+                .is_some_and(|path| same_path(&PathBuf::from(path), &data))
+        {
+            return Err(Failure::Config);
+        }
+        Ok(Self {
+            cli,
+            data,
+            port,
+            version,
+            server: RwLock::new(None),
+        })
+    }
+
+    pub fn start(self) -> Result<Arc<Self>, Failure> {
+        let runtime = Arc::new(self);
+        let server = runtime.connect(None, true)?;
+        runtime.set(server);
+        let weak = Arc::downgrade(&runtime);
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_millis(250));
+            let Some(runtime) = weak.upgrade() else { break };
+            let (owned, build) = {
+                let mut slot = runtime.server.write().unwrap();
+                let Some(server) = slot.as_ref() else { break };
+                if server.process.alive() {
+                    continue;
+                }
+                let server = slot.take().unwrap();
+                (server.owned.is_some(), server.build)
+            };
+            // 단일 감시자만 재시도한다. 이 시점부터 검증이 끝날 때까지 모든 브리지 호출은 차단된다.
+            drop(runtime);
+            thread::sleep(Duration::from_secs(3));
+            let Some(runtime) = weak.upgrade() else { break };
+            match runtime.connect(Some(&build), owned) {
+                Ok(next) => runtime.set(next),
+                Err(reason) => {
+                    eprintln!("preview suspended: {reason:?}");
+                    break;
+                }
+            }
+        });
+        Ok(runtime)
+    }
+
+    fn set(&self, server: Server) {
+        let owner = if server.owned.is_some() {
+            "owned"
+        } else {
+            "external"
+        };
+        *self.server.write().unwrap() = Some(server);
+        eprintln!("preview ready: {owner}");
+    }
+
+    pub fn owned(&self) -> bool {
+        self.server
+            .read()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|server| server.owned.is_some() && server.process.alive())
+    }
+
+    pub fn active(&self) -> bool {
+        self.server.read().unwrap().as_ref().is_some_and(|server| {
+            server.process.alive() && listener(self.port).ok().flatten() == Some(server.pid)
+        })
+    }
+
+    fn connect(&self, expected: Option<&str>, may_start: bool) -> Result<Server, Failure> {
+        // 시험 폴더에 운영용 원격 설정이나 이전 표식이 나타나면 새 서버를 띄우지 않는다.
+        self.validate_config()?;
+        if let Some(pid) = listener(self.port).map_err(|_| Failure::Foreign)? {
+            return self.identify(pid, expected);
+        }
+        if !may_start {
+            return Err(Failure::Unavailable);
+        }
+        let mut owned = TrialChild::launch(&self.cli, &self.data, self.port)
+            .map_err(|_| Failure::Unavailable)?;
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            if owned
+                .child
+                .try_wait()
+                .map_err(|_| Failure::Unavailable)?
+                .is_some()
+            {
+                return Err(Failure::Unavailable);
+            }
+            if let Some(pid) = listener(self.port).map_err(|_| Failure::Foreign)? {
+                if pid != owned.child.id() {
+                    return Err(Failure::Mismatch);
+                }
+                let mut server = self.identify(pid, expected)?;
+                server.owned = Some(owned);
+                return Ok(server);
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        Err(Failure::Unavailable)
+    }
+
+    fn validate_config(&self) -> Result<(), Failure> {
+        if self
+            .data
+            .join("storage.json")
+            .try_exists()
+            .map_err(|_| Failure::Config)?
+        {
+            return Err(Failure::Config);
+        }
+        let file = self.data.join("config.json");
+        let bytes = match fs::read(file) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => return Err(Failure::Config),
+        };
+        let raw: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_slice(&bytes).map_err(|_| Failure::Config)?;
+        for (key, value) in raw {
+            let accepted = match key.as_str() {
+                "schemaVersion" => matches!(value.as_u64(), Some(1 | 2)),
+                "mode" => value == "local",
+                "webHost" => value == "127.0.0.1",
+                "webPort" => matches!(value.as_u64(), Some(1..=65535)),
+                "retentionDays" => matches!(value.as_u64(), Some(0..=3650)),
+                _ => false,
+            };
+            if !accepted {
+                return Err(Failure::Config);
+            }
+        }
+        Ok(())
+    }
+
+    fn identify(&self, pid: u32, expected: Option<&str>) -> Result<Server, Failure> {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .max_redirects(0)
+            .timeout_global(Some(Duration::from_secs(2)))
+            .build()
+            .into();
+        let mut response = agent
+            .get(format!("http://127.0.0.1:{}/api/v1/health", self.port))
+            .call()
+            .map_err(|_| Failure::Foreign)?;
+        if response.status() != 200 {
+            return Err(Failure::Foreign);
+        }
+        let header = response
+            .headers()
+            .get("Relay-Pid")
+            .and_then(|h| h.to_str().ok())
+            .and_then(|s| s.parse::<u32>().ok());
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(65536)
+            .read_to_vec()
+            .map_err(|_| Failure::Foreign)?;
+        let health: Health = serde_json::from_slice(&bytes).map_err(|_| Failure::Foreign)?;
+        if health.schema_version != 1 || health.status != "ok" {
+            return Err(Failure::Foreign);
+        }
+        if header.is_none() {
+            return Err(Failure::Legacy);
+        }
+        if header != Some(pid)
+            || pid == 0
+            || health.app_version != self.version
+            || health.build.trim().is_empty()
+            || expected.is_some_and(|b| b != health.build)
+            || !same_path(&health.data_directory, &self.data)
+            || listener(self.port).ok().flatten() != Some(pid)
+        {
+            return Err(Failure::Mismatch);
+        }
+        let process = Process::verify(pid, &self.cli).ok_or(Failure::Mismatch)?;
+        Ok(Server {
+            pid,
+            process,
+            build: health.build,
+            owned: None,
+        })
+    }
+}

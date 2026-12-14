@@ -2,6 +2,6 @@
   "productName": "Relay Preview",
   "identifier": "desktop.relay.preview",
   "version": "../package.json",
-  "build": { "frontendDist": [] },
+  "build": { "frontendDist": "gen/wizard" },
   "bundle": { "active": false }
 }

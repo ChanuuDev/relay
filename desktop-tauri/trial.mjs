@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { createServer as httpServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -297,6 +297,206 @@ async function check(previous, savedId) {
   await browser.close();
   return { http, noteId };
 }
+async function runtimeChecks() {
+  const http = await port();
+  const cli = join(dir, "relay.exe");
+  const base = "http://127.0.0.1:" + http;
+  const probe = async () => {
+    const response = await fetch(base + "/api/v1/health", {
+      redirect: "manual",
+      signal: AbortSignal.timeout(1000),
+    }).catch(() => null);
+    if (!response?.ok) return null;
+    const info = await response.json();
+    assert.equal(resolve(info.dataDirectory), resolve(data));
+    assert.equal(info.appVersion, pkg.version);
+    return Number(response.headers.get("Relay-Pid"));
+  };
+  const start = (extra = {}) => {
+    const child = launch("desktop-tauri/target/debug/relay-preview.exe", [], {
+      RELAY_TRIAL_PORT: String(http),
+      RELAY_TRIAL_PROFILE: join(dir, "profile-" + crypto.randomUUID()),
+      ...extra,
+    });
+    let output = "";
+    child.stderr.on("data", (chunk) => {
+      output += chunk.toString();
+    });
+    return { child, output: () => output };
+  };
+  async function reject(reason) {
+    const { child, output } = start();
+    const [code] = await once(child, "close", { signal: AbortSignal.timeout(10000) });
+    assert.equal(code, 3);
+    assert(output().includes("preview rejected: " + reason), reason);
+    assert.equal(children.pop(), child);
+  }
+  const config = join(data, "config.json");
+  for (const invalid of ["{", '{"mode":"remote"}', '{"retentionDays":3651}', '{"webPort":0}', '{"storage":{}}']) {
+    await writeFile(config, invalid);
+    await reject("Config");
+    assert.equal(await readFile(config, "utf8"), invalid);
+    assert.equal(await probe(), null);
+  }
+  await writeFile(config, JSON.stringify({ schemaVersion: 2, mode: "local", webPort: http, retentionDays: 0 }));
+  const marker = join(data, "storage.json");
+  await writeFile(marker, "{}");
+  await reject("Config");
+  assert.equal(await readFile(marker, "utf8"), "{}");
+  assert.equal(await probe(), null);
+  await rm(marker);
+  console.log("invalid config and storage marker preserved OK");
+  let kind;
+  const fake = httpServer((req, res) => {
+    if (kind === "redirect") return res.writeHead(302, { location: "/" }).end();
+    if (kind !== "legacy") res.setHeader("Relay-Pid", process.pid);
+    res.end(
+      JSON.stringify({
+        schemaVersion: kind === "schema" ? 2 : 1,
+        status: "ok",
+        appVersion: pkg.version,
+        build: "fake",
+        dataDirectory: kind === "directory" ? dir : data,
+      }),
+    );
+  });
+  fake.listen(http, "127.0.0.1");
+  await once(fake, "listening");
+  try {
+    for (kind of ["legacy", "schema", "directory", "image", "redirect"]) {
+      await reject({ legacy: "Legacy", schema: "Foreign", redirect: "Foreign" }[kind] ?? "Mismatch");
+    }
+  } finally {
+    fake.close();
+    await once(fake, "close");
+  }
+  console.log("foreign, legacy, mismatched store and executable rejected OK");
+  const debug = await port();
+  const endpoint = "http://127.0.0.1:" + debug;
+  const { child, output } = start({ WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug });
+  await wait(() => output().includes("preview ready: owned"), "owned startup");
+  const first = await probe();
+  assert(first > 0);
+  await reject("Busy");
+  assert.equal(await probe(), first);
+  console.log("second shell blocked OK");
+  await wait(() => fetch(endpoint + "/json/version").catch(() => null), "runtime debugging");
+  const browser = await chromium.connectOverCDP(endpoint);
+  const main = await wait(
+    () =>
+      browser
+        .contexts()
+        .flatMap((ctx) => ctx.pages())
+        .find((p) => p.url() === base + "/"),
+    "main",
+  );
+  await main.waitForFunction(() => window.relayPreview?.version === 1);
+  assert(
+    await main.evaluate(() =>
+      window.__TAURI_INTERNALS__.invoke("start_local", { port: 1024 }).then(
+        () => false,
+        () => true,
+      ),
+    ),
+  );
+  const stopOwned = () =>
+    execFileSync(cli, ["web", "--close", "--port", String(http), "--data-dir", data], {
+      env,
+      windowsHide: true,
+      stdio: "ignore",
+      timeout: 10000,
+    });
+  const stopped = Date.now();
+  stopOwned();
+  assert(
+    await main.evaluate(() =>
+      window.relayPreview.open("notes").then(
+        () => false,
+        () => true,
+      ),
+    ),
+  );
+  await wait(() => output().split("preview ready: owned").length === 3, "owned recovery");
+  assert(Date.now() - stopped >= 3000);
+  const second = await probe();
+  assert(second > 0 && second !== first);
+  assert.equal(await main.evaluate(() => window.relayPreview.open("notes")), "focused");
+  stopOwned();
+  const replacement = launch(cli, ["web", "--port", String(http), "--data-dir", data]);
+  await wait(() => output().includes("preview ready: external"), "external handover");
+  assert.equal(await probe(), replacement.pid);
+  assert.equal(await main.evaluate(() => window.relayPreview.open("notes")), "focused");
+  await browser.close();
+  const exit = once(child, "exit");
+  child.kill();
+  await exit;
+  assert.equal(await probe(), replacement.pid);
+  await stopChildren();
+  console.log("3s recovery, IPC suspension and external process preserved OK");
+  const final = start();
+  await wait(() => final.output().includes("preview ready: owned"), "job ownership");
+  await stopChildren();
+  await wait(async () => !(await probe()), "job release");
+  console.log("owned process released OK");
+  // 별도 새 데이터 디렉터리에서만 최초 설정을 연다.
+  const initial = await mkdtemp(join(tmpdir(), "relay-trial-"));
+  const setupPort = await port();
+  const setupDebug = await port();
+  const setupEndpoint = "http://127.0.0.1:" + setupDebug;
+  await mkdir(join(initial, "data"), { recursive: true });
+  await copyFile(cli, join(initial, "relay.exe"));
+  const reserved = createServer().listen(setupPort, "127.0.0.1");
+  await once(reserved, "listening");
+  try {
+    launch("desktop-tauri/target/debug/relay-preview.exe", [], {
+      RELAY_TRIAL_SETUP: "1",
+      RELAY_TRIAL_PORT: String(setupPort),
+      RELAY_TRIAL_PROFILE: join(initial, "webview"),
+      RELAY_DATA_DIR: join(initial, "data"),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + setupDebug,
+    });
+    await wait(() => fetch(setupEndpoint + "/json/version").catch(() => null), "setup debugging");
+    const setupBrowser = await chromium.connectOverCDP(setupEndpoint);
+    const wizard = await wait(
+      () =>
+        setupBrowser
+          .contexts()
+          .flatMap((c) => c.pages())
+          .find((p) => p.url().startsWith("http://tauri.localhost")),
+      "wizard",
+    );
+    await wizard.locator("#port").waitFor({ timeout: 4000 });
+    assert.equal(await wizard.locator("#port").inputValue(), String(setupPort));
+    await wizard.locator("button").click();
+    await wizard.locator("#error").waitFor({ timeout: 4000 });
+    assert.match(await wizard.locator("#error").textContent(), /사용 중/);
+    const created = join(initial, "data", "config.json");
+    await assert.rejects(readFile(created), { code: "ENOENT" });
+    const candidate = await port();
+    await wizard.locator("#port").fill(String(candidate));
+    const staging = join(initial, "data", "setup.tmp");
+    await writeFile(staging, "existing");
+    await wizard.locator("button").click();
+    await wizard.getByText(/임시 설정 파일/).waitFor({ timeout: 10000 });
+    assert.equal(await readFile(staging, "utf8"), "existing");
+    await assert.rejects(readFile(created), { code: "ENOENT" });
+    await wait(
+      async () => !(await fetch("http://127.0.0.1:" + candidate + "/api/v1/health").catch(() => null)),
+      "failed setup released server",
+    );
+    await rm(staging);
+    await wizard.locator("button").click();
+    await wait(() => fetch("http://127.0.0.1:" + candidate + "/api/v1/health").catch(() => null), "wizard server");
+    await wait(() => wizard.isClosed(), "wizard finished");
+    assert.equal(JSON.parse(await readFile(created, "utf8")).webPort, candidate);
+    await setupBrowser.close();
+    console.log("offline wizard and port conflict recovery OK");
+  } finally {
+    reserved.close();
+    await stopChildren();
+    await rm(initial, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  }
+}
 const deadline = setTimeout(async () => {
   console.error("trial timed out");
   process.exitCode = 1;
@@ -319,6 +519,8 @@ try {
   } finally {
     old.close();
   }
+  await stopChildren();
+  await runtimeChecks();
 } finally {
   clearTimeout(deadline);
   await stopChildren();

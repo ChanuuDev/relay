@@ -1,4 +1,4 @@
-use tauri::{Url, WebviewWindow};
+use tauri::{Manager, Url, WebviewWindow};
 use webview2_com::{
     take_pwstr,
     Microsoft::Web::WebView2::Win32::{
@@ -11,6 +11,7 @@ use windows::core::{w, Interface, PWSTR};
 
 // NavigationStarting만으로는 WebView2가 미리 보내는 HTTP 요청까지 막지 못한다.
 pub fn restrict(window: &WebviewWindow, base: Url) -> tauri::Result<()> {
+    let runtime = window.state::<crate::Trial>().runtime.clone();
     window.with_webview(move |view| unsafe {
         let install = || -> windows::core::Result<()> {
             let web = view.controller().CoreWebView2()?;
@@ -20,7 +21,9 @@ pub fn restrict(window: &WebviewWindow, base: Url) -> tauri::Result<()> {
                 let Some(args) = args else { return Ok(()) };
                 let mut raw = PWSTR::null();
                 args.Request()?.Uri(&mut raw)?;
-                if !Url::parse(&take_pwstr(raw)).is_ok_and(|url| url.origin() == origin) {
+                if !Url::parse(&take_pwstr(raw)).is_ok_and(|url| url.origin() == origin)
+                    || !runtime.active()
+                {
                     let response = env.CreateWebResourceResponse(
                         None,
                         403,

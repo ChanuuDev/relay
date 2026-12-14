@@ -3,6 +3,9 @@
 mod dock;
 mod origin;
 mod pins;
+mod process;
+mod runtime;
+mod setup;
 use serde_json::{json, Value};
 use std::{env, path::PathBuf, sync::Mutex};
 use tauri::{
@@ -11,6 +14,7 @@ use tauri::{
 };
 
 struct Trial {
+    runtime: std::sync::Arc<runtime::Runtime>,
     origin: String,
     profile: PathBuf,
     opening: Mutex<()>,
@@ -42,7 +46,8 @@ fn allowed(origin: &str, label: &str, url: &Url) -> bool {
 
 fn authorize(window: &WebviewWindow, role: &str) -> Result<(), &'static str> {
     let label = window.label();
-    if (label == role || (role == "main" && label.starts_with("app-")))
+    if window.state::<Trial>().runtime.active()
+        && (label == role || (role == "main" && label.starts_with("app-")))
         && allowed(
             &window.state::<Trial>().origin,
             label,
@@ -178,46 +183,78 @@ fn main() {
         .parse()
         .unwrap();
     let profile = PathBuf::from(env::var_os("RELAY_TRIAL_PROFILE").expect("use trial launcher"));
-    assert!(port > 1024 && profile.is_absolute() && !profile.exists());
-    let origin = format!("http://127.0.0.1:{port}");
+    let context = tauri::generate_context!();
+    let prepared =
+        runtime::Runtime::prepare(&profile, port, context.package_info().version.to_string())
+            .unwrap_or_else(reject);
+    let lock = prepared.lock().unwrap_or_else(reject);
+    let setup = env::var_os("RELAY_TRIAL_SETUP").is_some();
+    let server = if setup {
+        None
+    } else {
+        Some(prepared.start().unwrap_or_else(reject))
+    };
     tauri::Builder::default()
         .invoke_system(include_str!("transport.js"))
+        .manage(lock)
         .manage(pins::Shelf::default())
-        .manage(Trial {
-            origin: origin.clone(),
-            profile,
-            opening: Mutex::new(()),
-        })
         .invoke_handler(tauri::generate_handler![
             open_app,
             dock,
             panel,
             pins::receive_drop,
-            pins::commit_drop
+            pins::commit_drop,
+            setup::start_local
         ])
         .setup(move |app| {
-            for (id, windows, permission) in [
-                ("apps", vec!["main", "app-*"], "allow-open-app"),
-                ("dock", vec!["dock"], "allow-dock"),
-                ("panel", vec!["panel"], "allow-panel"),
-            ] {
-                let mut permissions = vec![permission];
-                if id != "apps" {
-                    permissions.extend(["allow-receive-drop", "allow-commit-drop"]);
-                }
-                app.add_capability(
-                    json!({"identifier":id,"windows":windows,"local":false,
-                    "remote":{"urls":[format!("{origin}/*")]},"permissions":permissions})
-                    .to_string(),
-                )?;
-            }
-            for label in ["main", "app-notes", "app-chat", "dock", "panel"] {
-                create(app.handle(), label).map_err(std::io::Error::other)?;
+            if let Some(runtime) = server {
+                open_shell(app.handle(), profile, port, runtime)?;
+            } else {
+                setup::show(app.handle(), profile, port)?;
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("preview");
+}
+
+fn reject<T>(reason: runtime::Failure) -> T {
+    eprintln!("preview rejected: {reason:?}");
+    std::process::exit(3)
+}
+
+fn open_shell(
+    app: &AppHandle,
+    profile: PathBuf,
+    port: u16,
+    runtime: std::sync::Arc<runtime::Runtime>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let origin = format!("http://127.0.0.1:{port}");
+    app.manage(Trial {
+        runtime,
+        origin: origin.clone(),
+        profile,
+        opening: Mutex::new(()),
+    });
+    for (id, windows, permission) in [
+        ("apps", vec!["main", "app-*"], "allow-open-app"),
+        ("dock", vec!["dock"], "allow-dock"),
+        ("panel", vec!["panel"], "allow-panel"),
+    ] {
+        let mut permissions = vec![permission];
+        if id != "apps" {
+            permissions.extend(["allow-receive-drop", "allow-commit-drop"]);
+        }
+        app.add_capability(
+            json!({"identifier":id,"windows":windows,"local":false,
+                    "remote":{"urls":[format!("{origin}/*")]},"permissions":permissions})
+            .to_string(),
+        )?;
+    }
+    for label in ["main", "app-notes", "app-chat", "dock", "panel"] {
+        create(app, label).map_err(std::io::Error::other)?;
+    }
+    Ok(())
 }
 
 #[test]

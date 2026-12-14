@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.35.0 (2026-12-14)
+
+- Windows용 Relay Preview에 로컬 설정 창과 중복 실행 방지를 추가했습니다. 시험 서버의 실행 파일과 저장소를 확인하고, 직접 시작한 서버가 종료되면 3초 뒤 복구를 시도합니다.
+
 ## 1.34.0 (2026-12-14)
 
 - 기존 Electron과 별도로 임시 서버와 WebView2 프로필을 쓰는 Windows Tauri 시험 앱을 추가했다.
