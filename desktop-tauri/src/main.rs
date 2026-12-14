@@ -370,7 +370,9 @@ fn main() {
         .nth(1)
         .is_some_and(|arg| arg == "--trial-install");
     let resume = env::args_os().nth(1).is_some_and(|a| a == "--trial-resume");
-    let returning = env::args_os().nth(1).is_some_and(|a| a == "--trial-return");
+    let returning = env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == "--trial-return" || a == "--trial-reenter");
     let transfer = returning
         || resume
         || env::args_os()

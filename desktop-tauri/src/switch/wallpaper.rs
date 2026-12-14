@@ -32,7 +32,7 @@ pub(crate) fn rollback(page: &WebviewWindow) {
     let _ = call(page, "'rollback'");
 }
 
-pub(crate) fn restore(page: &WebviewWindow, images: &[Value]) -> Result<()> {
+pub(crate) fn restore(page: &WebviewWindow, images: &[Value], replace: bool) -> Result<()> {
     for image in images {
         for part in image["chunks"].as_array().ok_or(UNSAVED)? {
             if eval(page, &format!("window.__relayWallpapers.append({part})"))? != true {
@@ -50,7 +50,7 @@ pub(crate) fn restore(page: &WebviewWindow, images: &[Value]) -> Result<()> {
             return Err(UNSAVED);
         }
     }
-    if call(page, "'save'")? != true {
+    if call(page, if replace { "'replace'" } else { "'save'" })? != true {
         return Err(UNSAVED);
     }
     Ok(())

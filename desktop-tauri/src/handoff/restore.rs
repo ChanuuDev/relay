@@ -1,6 +1,6 @@
 use super::*;
 use serde_json::Map;
-use sha2::{Digest, Sha256};
+
 use std::{collections::BTreeSet, io::BufRead, os::windows::io::AsRawHandle};
 use windows::Win32::{
     Foundation::HANDLE,
@@ -148,10 +148,90 @@ fn compatible(now: &Value, before: &Value, after: &Value) -> Result<()> {
     Ok(())
 }
 
+// 각 방향의 마지막 원본이 다음 전환의 기준이다. 대상에만 남은 편집을 삭제로 오인하지 않는다.
+fn previous(root: &Path) -> Result<(u64, Value)> {
+    let mut generations = Vec::new();
+    for file in fs::read_dir(root).map_err(|_| INVALID)? {
+        let name = file.map_err(|_| INVALID)?.file_name();
+        let name = name.to_string_lossy();
+        if let Some(id) = name
+            .strip_prefix("preview-cycle-")
+            .and_then(|s| s.strip_suffix(".done"))
+        {
+            generations.push(id.parse::<u64>().map_err(|_| INVALID)?);
+        }
+    }
+    generations.sort_unstable();
+    if generations.iter().copied().ne(1..=generations.len() as u64) {
+        return Err(CONFLICT);
+    }
+    let Some(&last) = generations.last() else {
+        let base = serde_json::from_slice(&read(&root.join("preview-transfer.done"))?)
+            .map_err(|_| INVALID)?;
+        return Ok((1, base));
+    };
+    let mut record: Value =
+        serde_json::from_slice(&read(&root.join(format!("preview-cycle-{last}.done")))?)
+            .map_err(|_| INVALID)?;
+    if record["generation"] != last || record["previous"] != last - 1 {
+        return Err(CONFLICT);
+    }
+    Ok((last + 1, record["from"].take()))
+}
+
+fn apply_webview(page: &WebviewWindow, target: &Value, result: &Value) -> Result<()> {
+    let rows = result["images"].as_array().ok_or(INVALID)?;
+    if images(&target["images"])? != images(&result["images"])? {
+        wallpaper::restore(page, rows, true)?;
+        let mut expected: Vec<_> = rows.iter().map(|row| row["meta"].clone()).collect();
+        expected.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
+        if wallpaper::inspect(page)? != expected {
+            return Err(INVALID);
+        }
+    }
+    if std::env::var("RELAY_TRIAL_CHECKPOINT").as_deref() == Ok("reenter-images") {
+        return Err("paused");
+    }
+    if switch::snapshot(page)? != target["settings"] {
+        return Err(CONFLICT);
+    }
+    let script = format!(
+        r#"(() => {{
+      const [old,next]=JSON.parse({});
+      const keys=Array.from(new Set([...Object.keys(old),...Object.keys(next)]));
+      keys.sort((a,b)=>Number(a==="relay-wallpaper")-Number(b==="relay-wallpaper"));
+      for(const key of keys){{
+        if (localStorage.getItem(key)!==(old[key]??null))return false;
+        if (old[key]===next[key])continue;
+        if (Object.hasOwn(next,key))localStorage.setItem(key,next[key]);
+        else localStorage.removeItem(key);
+      }}
+      return true;
+    }})()"#,
+        json!(json!([target["settings"], result["settings"]]).to_string())
+    );
+    if eval(page, &script)? != true
+        || switch::snapshot(page)? != result["settings"]
+        || wallpaper::call(page, "'verify'")? != true
+    {
+        return Err(CONFLICT);
+    }
+    Ok(())
+}
+
 pub(super) fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Result<()> {
     let pending = root.join("preview-return.bin");
-    let done = root.join("preview-return.done");
-    if done.try_exists().map_err(|_| INVALID)? {
+    let reenter = std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == "--trial-reenter");
+    let (generation, baseline) = previous(root)?;
+    let done = root.join(format!("preview-cycle-{generation}.done"));
+    if reenter != (generation % 2 == 0)
+        || root
+            .join("preview-return.done")
+            .try_exists()
+            .map_err(|_| INVALID)?
+    {
         return Err(CONFLICT);
     }
     let input = std::io::stdin();
@@ -172,13 +252,11 @@ pub(super) fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Resul
     if bytes.len() as u64 > LIMIT {
         return Err(INVALID);
     }
-    let target: Value = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
-    let baseline: Value =
-        serde_json::from_slice(&read(&root.join("preview-transfer.done"))?).map_err(|_| INVALID)?;
+    let electron: Value = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
     let pid = runtime.attached_pid().ok_or(INVALID)?;
-    for snapshot in [&baseline, &target] {
+    for snapshot in [&baseline, &electron] {
         if snapshot["format"] != 1
-            || snapshot["source"] != "electron"
+            || (snapshot["source"] != "electron" && snapshot["source"] != "tauri")
             || snapshot["pid"] != pid
             || snapshot["port"] != runtime.port
             || snapshot["scope"] != root.file_name().and_then(|s| s.to_str()).ok_or(INVALID)?
@@ -194,29 +272,54 @@ pub(super) fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Resul
             json!(url)
         ),
     )?;
-    let from = source(page)?;
-    let fingerprint = json!(Sha256::digest(from.to_string().as_bytes()).to_vec());
+    if electron["source"] != "electron"
+        || baseline["source"] != if reenter { "tauri" } else { "electron" }
+    {
+        return Err(CONFLICT);
+    }
+    validate(page, &electron)?;
+    let mut webview = source(page)?;
+    for key in ["format", "scope", "port", "pid"] {
+        webview[key] = electron[key].clone();
+    }
+    webview["source"] = json!("tauri");
+    let (from, target) = if reenter {
+        (electron, webview)
+    } else {
+        (webview, electron)
+    };
     let resume = pending.try_exists().map_err(|_| INVALID)?;
-    let mut before = if resume {
-        serde_json::from_slice(&read(&pending)?).map_err(|_| INVALID)?
+    let before = if resume {
+        let mut saved: Value = serde_json::from_slice(&read(&pending)?).map_err(|_| INVALID)?;
+        if saved["generation"] != generation || saved["from"] != from {
+            return Err(CONFLICT);
+        }
+        saved["before"].take()
     } else {
         target.clone()
     };
-    if resume && before["fingerprint"] != fingerprint {
-        return Err(CONFLICT);
-    }
     let result = plan(&baseline, &from, &before)?;
     compatible(&target, &before, &result)?;
     if !runtime.active() || runtime.status().is_err() {
         return Err(INVALID);
     }
     if !resume {
-        before["fingerprint"] = fingerprint;
-        let backup = serde_json::to_vec(&before).map_err(|_| INVALID)?;
-        if backup.len() as u64 > LIMIT {
+        let backup = serde_json::to_vec(
+            &json!({"generation":generation,"previous":generation-1,"from":from,"before":before}),
+        )
+        .map_err(|_| INVALID)?;
+        if backup.len() as u64 > LIMIT * 2 {
             return Err("capacity");
         }
         save(root, &pending, &backup)?;
+    }
+    if reenter {
+        apply_webview(page, &target, &result)?;
+        if !runtime.active() || runtime.status().is_err() {
+            return Err(CONFLICT);
+        }
+        fs::rename(pending, done).map_err(|_| INVALID)?;
+        return Ok(());
     }
     let mut writer = output.lock();
     serde_json::to_writer(&mut writer, &result).map_err(|_| INVALID)?;

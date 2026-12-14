@@ -1035,10 +1035,21 @@ async function handoffCheck() {
   const electron = "node_modules/electron/dist/electron.exe";
   const exporter = resolve("desktop-tauri/handoff/export.cjs");
   assert.equal(await helper(electron, [exporter, "--seed-fixture"]), 0, "seed");
-  if (process.argv.includes("--return")) {
+  const cycle = process.argv.includes("--cycle");
+  if (process.argv.includes("--return") || cycle) {
     assert.equal(await helper(electron, [exporter]), 0, "common baseline");
     const fixture = (step) => helper(electron, [exporter, "--restore-fixture", step]);
-    await fixtureReturn({ helper, fixture, electron, exporter, options, preview, base });
+    if (cycle) {
+      const back = () => helper(electron, [exporter, "--return"]);
+      const reenter = (extra) => helper(electron, [exporter, "--reenter"], extra);
+      assert.equal(await back(), 0, "first return");
+      assert.equal(await fixture("edit-again"), 0, "edit after return");
+      assert.equal(await reenter({ RELAY_TRIAL_CHECKPOINT: "reenter-images" }), 4, "pause reentry");
+      assert.equal(await back(), 5, "wrong direction");
+      assert.equal(await reenter(), 0, "resume reentry");
+      assert.equal(await reenter(), 5, "duplicate reentry");
+    }
+    await fixtureReturn({ helper, fixture, electron, exporter, options, preview, base, cycle });
     return;
   }
   assert.equal(
@@ -1087,7 +1098,7 @@ async function handoffCheck() {
   );
 }
 
-async function fixtureReturn({ helper, fixture, electron, exporter, options, preview, base }) {
+async function fixtureReturn({ helper, fixture, electron, exporter, options, preview, base, cycle }) {
   const debug = await port(),
     endpoint = "http://127.0.0.1:" + debug;
   const app = launch(preview, [], {
@@ -1105,6 +1116,12 @@ async function fixtureReturn({ helper, fixture, electron, exporter, options, pre
     "source",
   );
   await main.locator("[data-shell=desktop]").waitFor({ timeout: 7000 });
+  if (cycle) {
+    assert.equal(
+      await main.evaluate(() => JSON.parse(localStorage.getItem("relay-chat-drafts-v1")).test.text),
+      "두 번째",
+    );
+  }
   await main.evaluate(async () => {
     const db = await new Promise((resolve) => {
       const r = indexedDB.open("relay-desktop");
@@ -1134,8 +1151,14 @@ async function fixtureReturn({ helper, fixture, electron, exporter, options, pre
     app.kill();
     await exited;
   }
-  assert.equal(await fixture("conflict"), 0, "edit old profile");
   const back = (extra) => helper(electron, [exporter, "--return"], extra);
+  if (cycle) {
+    assert.equal(await back(), 0, "second return");
+    assert.equal(await fixture("verify-again"), 0, "second merge");
+    console.log("reentry recovery, direction guard and second return OK");
+    return;
+  }
+  assert.equal(await fixture("conflict"), 0, "edit old profile");
   assert.equal(await back(), 5, "edit vs deletion");
   assert.equal(await fixture("resolve"), 0, "no changes before resolution");
   assert.notEqual(await back({ RELAY_TRIAL_CHECKPOINT: "return-images" }), 0);
@@ -1631,7 +1654,7 @@ const deadline = setTimeout(async () => {
   await stopChildren();
 }, 180_000);
 try {
-  if (process.argv.includes("--handoff") || process.argv.includes("--return")) {
+  if (process.argv.includes("--handoff") || process.argv.includes("--return") || process.argv.includes("--cycle")) {
     await handoffCheck();
   } else if (process.argv.includes("--startup")) {
     await startupCheck();

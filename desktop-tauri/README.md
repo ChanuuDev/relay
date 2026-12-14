@@ -41,7 +41,8 @@ node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --s
 
 - 최초 인계본과 두 프로필의 현재 값을 비교합니다. 설정은 키, 초안은 대화 ID, 배경은 이미지 ID 단위로 한쪽의 변경이나 같은 변경만 반영합니다. 서로 다르게 수정하거나 수정과 삭제가 겹치면 자동 복귀를 멈춥니다. 별도 충돌 선택 화면은 없습니다.
 - 복귀 결과가 초안 60개, 이미지 20개 또는 이미지 합계 48 MiB를 넘거나 30일이 지난 초안이 있으면 임의로 제외하지 않고 보류합니다. 종료 코드 5는 충돌 또는 재적용, 8은 초안 만료, 9는 용량·건수 초과입니다.
-- 쓰기 전에 Electron 대상 자료와 Tauri 원본의 무결성 값을 암호화해 `preview-return.bin`에 보관합니다. 중단 후에는 같은 명령으로 재개합니다. 원본이 바뀌거나 대상에 예상하지 않은 변경이 있으면 덮어쓰지 않습니다. Electron에서 복원 결과를 확인하면 `preview-return.done`으로 확정합니다. 현재 한 시험 폴더에서 최초 인계와 복귀를 한 차례씩 지원합니다.
+- 쓰기 전에 양쪽 자료와 순번을 암호화해 `preview-return.bin`에 보관합니다. 중단 후에는 같은 명령으로 재개합니다. 원본이 바뀌거나 대상에 예상하지 않은 변경이 있으면 덮어쓰지 않습니다. 완료하면 `preview-cycle-<순번>.done`으로 확정합니다. 전환할 때마다 백업이 쌓입니다.
+- 복귀 후에는 내보내기 도구의 `--reenter`로 Tauri에 다시 인계합니다. 이후 `--return`과 `--reenter`를 번갈아 사용합니다. 직전 원본을 병합 기준으로 쓰며 순번이 비거나 구형 `preview-return.done`이 있으면 중단합니다. 두 번째 왕복 시험은 `node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --cycle`로 실행합니다.
 
 ## 독바 아이콘과 폴더 메뉴
 

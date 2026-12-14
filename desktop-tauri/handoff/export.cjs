@@ -81,13 +81,15 @@ async function exportTrial() {
   )
     throw Error("changed");
   const returning = process.argv.includes("--return");
+  const reenter = process.argv.includes("--reenter");
+  if (returning && reenter) throw Error("direction");
   if (!returning) window.destroy();
   const child = spawn(
     join(__dirname, "..", "target", "debug", "relay-preview.exe"),
-    [returning ? "--trial-return" : "--trial-handoff"],
+    [returning ? "--trial-return" : reenter ? "--trial-reenter" : "--trial-handoff"],
     {
       windowsHide: true,
-      stdio: ["pipe", returning ? "pipe" : "ignore", "ignore"],
+      stdio: ["pipe", returning || reenter ? "pipe" : "ignore", "ignore"],
       env: { ...process.env, RELAY_TRIAL_PORTABLE: "1", RELAY_TRIAL_PROFILE: join(root, "preview-webview") },
     },
   );

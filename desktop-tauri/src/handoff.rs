@@ -70,7 +70,7 @@ fn protect(bytes: &[u8], seal: bool) -> Result<Vec<u8>> {
 
 fn read(path: &Path) -> Result<Vec<u8>> {
     let info = fs::symlink_metadata(path).map_err(|_| INVALID)?;
-    if !info.is_file() || info.file_attributes() & 0x400 != 0 || info.len() > LIMIT + 4096 {
+    if !info.is_file() || info.file_attributes() & 0x400 != 0 || info.len() > LIMIT * 2 + 8192 {
         return Err(INVALID);
     }
     protect(&fs::read(path).map_err(|_| INVALID)?, false)
@@ -88,6 +88,64 @@ fn save(root: &Path, path: &Path, bytes: &[u8]) -> Result<()> {
         return Err(INVALID);
     }
     fs::rename(stage, path).map_err(|_| INVALID)
+}
+
+fn validate(page: &WebviewWindow, bundle: &Value) -> Result<()> {
+    let saved = &bundle["settings"];
+    let entries = saved.as_object().ok_or(INVALID)?;
+    if entries.values().any(|v| !v.is_string()) {
+        return Err(INVALID);
+    }
+    // 출처가 제공한 키 목록을 그대로 신뢰하지 않고 포트 변경과 같은 허용 목록으로 다시 거른다.
+    let validate = format!(
+        r#"((values) => {{
+            const localStorage = new Proxy(values, {{
+                get: (target, key) => key === "getItem" ? name => target[name] : target[key]
+            }});
+            return {};
+        }})(JSON.parse({}))"#,
+        include_str!("switch/snapshot.js")
+            .trim()
+            .trim_end_matches(';'),
+        json!(saved.to_string())
+    );
+    if eval(page, &validate)? != *saved {
+        return Err(INVALID);
+    }
+    let images = bundle["images"]
+        .as_array()
+        .filter(|a| a.len() <= 20)
+        .ok_or(INVALID)?;
+    for image in images {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use sha2::{Digest, Sha256};
+        let meta = &image["meta"];
+        let mut hash = Sha256::new();
+        let mut size = 0usize;
+        for part in image["chunks"].as_array().ok_or(INVALID)? {
+            let data = STANDARD
+                .decode(part.as_str().ok_or(INVALID)?)
+                .map_err(|_| INVALID)?;
+            if data.len() > 384 * 1024 {
+                return Err(INVALID);
+            }
+            hash.update(&data);
+            size += data.len();
+        }
+        if size == 0
+            || size > 25 * 1024 * 1024
+            || meta["size"] != size
+            || meta["hash"]
+                != hash
+                    .finalize()
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>()
+        {
+            return Err(INVALID);
+        }
+    }
+    Ok(())
 }
 
 fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Result<()> {
@@ -128,27 +186,9 @@ fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Result<()> {
             json!(url)
         ),
     )?;
+    validate(page, &bundle)?;
     let saved = &bundle["settings"];
     let entries = saved.as_object().ok_or(INVALID)?;
-    if entries.values().any(|v| !v.is_string()) {
-        return Err(INVALID);
-    }
-    // 출처가 제공한 키 목록을 그대로 신뢰하지 않고 포트 변경과 같은 허용 목록으로 다시 거른다.
-    let validate = format!(
-        r#"((values) => {{
-            const localStorage = new Proxy(values, {{
-                get: (target, key) => key === "getItem" ? name => target[name] : target[key]
-            }});
-            return {};
-        }})(JSON.parse({}))"#,
-        include_str!("switch/snapshot.js")
-            .trim()
-            .trim_end_matches(';'),
-        json!(saved.to_string())
-    );
-    if eval(page, &validate)? != *saved {
-        return Err(INVALID);
-    }
     let current = switch::snapshot(page)?;
     if eval(page, "localStorage.length")? != current.as_object().ok_or(INVALID)?.len()
         || current
@@ -166,35 +206,6 @@ fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Result<()> {
     let expected: Vec<_> = images.iter().map(|i| i["meta"].clone()).collect();
     if entries.is_empty() && images.is_empty() {
         return Err(INVALID);
-    }
-    for image in images {
-        use base64::{engine::general_purpose::STANDARD, Engine};
-        use sha2::{Digest, Sha256};
-        let meta = &image["meta"];
-        let mut hash = Sha256::new();
-        let mut size = 0usize;
-        for part in image["chunks"].as_array().ok_or(INVALID)? {
-            let data = STANDARD
-                .decode(part.as_str().ok_or(INVALID)?)
-                .map_err(|_| INVALID)?;
-            if data.len() > 384 * 1024 {
-                return Err(INVALID);
-            }
-            hash.update(&data);
-            size += data.len();
-        }
-        if size == 0
-            || size > 25 * 1024 * 1024
-            || meta["size"] != size
-            || meta["hash"]
-                != hash
-                    .finalize()
-                    .iter()
-                    .map(|b| format!("{b:02x}"))
-                    .collect::<String>()
-        {
-            return Err(INVALID);
-        }
     }
     if let Some(text) = saved["relay-wallpaper"].as_str() {
         let selection: Value = serde_json::from_str(text).map_err(|_| INVALID)?;
@@ -218,7 +229,7 @@ fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Result<()> {
         save(root, &pending, &bytes)?;
     }
     if previous.is_empty() && !images.is_empty() {
-        wallpaper::restore(page, images)?;
+        wallpaper::restore(page, images, false)?;
     }
     if wallpaper::inspect(page)? != expected {
         return Err(INVALID);
