@@ -36,15 +36,18 @@ export function onIntent<A extends keyof Intents>(app: A, run: (intent: Intents[
 export function onShout<S extends keyof Shouts>(kind: S, hear: (what: Shouts[S]) => void) { hears.set(kind, hear); }
 
 /** app을 열고, 열어서 할 일(intent)을 시킨다. 팝업이 막히지 않게 되도록 클릭을 처리하는 자리에서 바로 부른다. */
-export function openApp<A extends PopoutApp>(app: A, intent?: A extends keyof Intents ? Intents[A] : never) {
+export async function openApp<A extends PopoutApp>(app: A, intent?: A extends keyof Intents ? Intents[A] : never) {
   if (popoutApp === null || popoutApp === app) {
     if (intent) runs.get(app)?.(intent as never);
     useDesktop.getState().open(app);
     return;
   }
-  if (intent) box.send(app, intent);
-  const notice = popoutNotice(openPopout(app));
-  if (notice) { box.cancel(app); say(notice); }
+  const id = intent && box.send(app, intent);
+  const notice = popoutNotice(await openPopout(app));
+  if (notice) {
+    if (id) box.cancel(app, id);
+    say(notice);
+  }
 }
 
 /** 다른 창들에 알린다(이 창은 부르는 쪽이 한다). */

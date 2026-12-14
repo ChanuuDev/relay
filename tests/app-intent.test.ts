@@ -74,11 +74,19 @@ test("a letter older than thirty seconds is thrown away", () => {
 
 test("a window that could not be opened leaves no letter behind", () => {
   const tasks = open("tasks");
-  tasks.send("notes", { id: "memo" });
-  tasks.cancel("notes");
+  const failed = tasks.send("notes", { id: "memo" });
+  tasks.cancel("notes", failed);
   const notes = open("notes");
   notes.listen();
   expect(notes.got).toEqual([]);
+});
+
+test("a late failure cancels only its own letter", () => {
+  const tasks = open("tasks");
+  const failed = tasks.send("notes", "first");
+  tasks.send("notes", "second");
+  tasks.cancel("notes", failed);
+  expect(mail("notes")).toEqual(["second"]);
 });
 
 test("a shout reaches every other open window and is not kept", () => {

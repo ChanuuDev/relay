@@ -43,9 +43,10 @@ export function intentBox({ me, storage, channel, now = Date.now, newId = () => 
       const letter: Letter = { id: newId(), at: now(), to: app, what };
       write(app, [...read(app), letter]);
       post(letter);
+      return letter.id;
     },
     /** app에 넣어 둔 쪽지를 거둔다(창을 열지 못했을 때). */
-    cancel(app: string) { write(app, []); },
+    cancel(app: string, id: string) { write(app, read(app).filter((letter) => letter.id !== id)); },
     /** 지금 떠 있는 다른 모든 창에 알린다. */
     shout(what: unknown) { post({ id: newId(), at: now(), to: null, what }); },
     /** 받기 시작한다. 이 창이 뜨는 동안 우편함에 온 것부터 한다. 같은 쪽지는 한 번만 한다. */

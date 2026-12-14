@@ -72,14 +72,25 @@ const BLOCKED = "브라우저가 새 창을 막았습니다. 주소창의 팝업
 const OUTDATED = "설치한 Relay 앱이 옛 버전이라 별도 창으로 띄우지 못합니다. 새 버전을 설치해 주세요.";
 
 /** 열기 결과. blocked는 브라우저가 팝업을 막은 경우, outdated는 설치한 Windows 앱이 옛 버전이라 그 앱의 별도 창을 모르는 경우다. */
-export type PopoutResult = "opened" | "focused" | "blocked" | "outdated";
+export type PopoutResult = "opened" | "focused" | "blocked" | "outdated" | "failed";
 /** 열지 못했을 때 알릴 말. 열었으면 null이다. */
-export const popoutNotice = (result: PopoutResult) => (result === "blocked" ? BLOCKED : result === "outdated" ? OUTDATED : null);
+export const popoutNotice = (result: PopoutResult) => {
+  if (result === "failed") return "별도 창을 열지 못했습니다. 잠시 후 다시 시도해 주세요.";
+  return result === "blocked" ? BLOCKED : result === "outdated" ? OUTDATED : null;
+};
 
 /** app을 별도 창으로 연다. 처음에는 바탕화면 창 가까이, 그 뒤로는 마지막에 둔 자리(다른 모니터 포함)에 연다.
  *  Windows 앱에서는 앱이 창을 맡는다. 이미 떠 있으면 앱이 최소화를 풀고 앞으로 가져온 뒤 null을 돌려주므로 막힘으로 보지 않는다.
  *  그래서 앱에서는 매번 새 창 요청(_blank)으로 보낸다(이름 붙인 창은 브라우저가 그 창을 다시 불러온다). */
-export function openPopout(app: PopoutApp): PopoutResult {
+export async function openPopout(app: PopoutApp): Promise<PopoutResult> {
+  const preview = (window as Window & { relayPreview?: { version: number; open(app: string): Promise<unknown> } }).relayPreview;
+  if (preview) {
+    if (preview.version !== 1) return "outdated";
+    try {
+      const result = await preview.open(app);
+      return result === "opened" || result === "focused" ? result : "failed";
+    } catch { return "failed"; }
+  }
   const desktop = desktopApp();
   const current = opened.get(app);
   if (!desktop && current && !current.closed) { current.focus(); return "focused"; }
@@ -104,6 +115,7 @@ function isBlank(child: Window) { try { return child.location.href === "about:bl
 
 /** Relay Windows 앱(Electron) 안에서 열린 화면인가. 앱은 별도 창을 직접 만들고 다시 쓴다. */
 const desktopApp = () => /\bElectron\//.test(navigator.userAgent);
+export const nativeDesktop = () => "relayPreview" in window || desktopApp();
 /** 이 Windows 앱이 app을 앱 창으로 띄우는가. 옛 앱은 모르는 앱의 별도 창 주소를 기본 브라우저로 넘기므로, 그런 앱에는 열어 달라고 하지 않는다.
  *  메모는 처음부터, 채팅은 1.17.0부터 알고(data-desktop-startup은 1.20.0부터 적는다), 1.21.2부터는 무엇이든 띄운다(data-desktop-popout). */
 const desktopOpens = (app: PopoutApp) => {

@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.34.0 (2026-12-14)
+
+- 기존 Electron과 별도로 임시 서버와 WebView2 프로필을 쓰는 Windows Tauri 시험 앱을 추가했다.
+- Windows 앱의 자동 보기에서 창을 좁혀도 메뉴바를 유지하고, 앱 창 열기에 실패하면 해당 요청의 쪽지만 회수한다.
+
 ## 1.33.0 (2026-12-14)
 
 - Relay Loop가 완료 대상과 담당 세션을 확인해 결과 재전송을 막고, 변경된 계획에서 새 Task만 추가해 진행한다.

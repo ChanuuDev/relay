@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { MOBILE_MAX_WIDTH } from "./app-config";
-import { popoutApp } from "./popout";
+import { nativeDesktop, popoutApp } from "./popout";
 
 /* 데스크톱 화면과 모바일 화면 가운데 무엇을 그릴지. 공통 진입점(client.tsx)이 이 값으로 둘 중 하나만 띄운다. */
 export type ViewMode = "auto" | "mobile" | "desktop";
@@ -108,8 +108,8 @@ export function shellFor(mode: ViewMode, { width, side, coarse }: { width: numbe
   return width <= MOBILE_MAX_WIDTH || (coarse && side <= PHONE_SIDE) ? "mobile" : "desktop";
 }
 
-/** 지금 이 화면에 맞는 셸. 앱 하나만 띄운 별도 창은 늘 데스크톱이다. */
+/** Windows 앱은 창을 좁혀도 제목 표시줄을 유지한다. 사용자가 직접 고른 모바일 보기는 따른다. */
 export function currentShell(mode = readViewMode()): Shell {
-  if (popoutApp) return "desktop";
+  if (popoutApp || (mode === "auto" && nativeDesktop())) return "desktop";
   return shellFor(mode, { width: window.innerWidth, side: Math.min(window.screen.width, window.screen.height), coarse: window.matchMedia("(pointer: coarse)").matches });
 }

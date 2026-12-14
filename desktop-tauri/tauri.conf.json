@@ -1,0 +1,7 @@
+{
+  "productName": "Relay Preview",
+  "identifier": "desktop.relay.preview",
+  "version": "../package.json",
+  "build": { "frontendDist": [] },
+  "bundle": { "active": false }
+}
