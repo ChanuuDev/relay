@@ -2,15 +2,23 @@
 
 설계 묶음 1.4의 1단계 시험 앱에 2단계의 서버 관리, 로컬·원격 초기 설정과 CLI 호환 검사를 적용했습니다. [시험 목록](cases.md)은 메모 03의 항목이며, [실행 결과](results.md)는 별도로 기록합니다. Tauri의 제품 버전은 루트 package.json에서 읽습니다. Cargo 패키지는 배포하지 않습니다.
 
-## 실행
+## Windows 독립 시험 패키지
+
+`installer/Relay-Preview-<버전>-win-x64.zip`을 쓰기 가능한 새 폴더에 풀고 `start-preview.cmd`를 실행합니다. Windows x64와 WebView2가 필요합니다. 최초 실행 시 임시 폴더에 동봉된 CLI를 설치하고 로컬 서버 설정을 엽니다. 기본 실행은 본 창과 독바만 준비합니다. 다섯 창을 동시에 여는 개발 시험은 실행기가 `RELAY_TRIAL_FIVE_WINDOWS`를 지정합니다.
+
+같은 압축 해제 폴더에서 다시 실행하면 `trial-id.txt`가 가리키는 임시 폴더의 설정과 WebView2 프로필을 재사용합니다. 임시 파일 정리로 삭제될 수 있으므로 시험 자료만 사용하세요. 기존 Relay의 데이터, 로그인 등록, 프로토콜을 인계하지 않습니다.
+
+시험 로그인은 기본적으로 꺼져 있습니다. 봇 또는 서버 설정에서 켠 뒤 앱을 종료하고 압축 해제 폴더에서 `powershell -NoProfile -ExecutionPolicy Bypass -File .\start-preview.ps1 -Login`을 실행하면 트레이에서 시작합니다. 끄면 로그인 실행은 서버를 시작하지 않고 끝납니다. 실제 Windows 시작 프로그램은 바꾸지 않습니다.
+
+## 개발 환경에서 실행
 
 Windows x64, WebView2, Rust와 Windows 링커, Node와 저장소의 npm 의존성이 필요합니다. 루트 PowerShell에서 실행합니다.
 
 ```powershell
 npm run build
-cargo test --locked --manifest-path desktop-tauri/Cargo.toml
 cargo build --locked --manifest-path desktop-tauri/Cargo.toml
-node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs
+powershell -NoProfile -File desktop-tauri/package-preview.ps1
+node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --startup
 ```
 
 ## 독바 아이콘과 폴더 메뉴

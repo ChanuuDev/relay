@@ -105,6 +105,8 @@ pub async fn manage_server(
     let state = app.state::<Windows>();
     match action.as_str() {
         "status" => {}
+        "startup" => crate::shell::startup(app, enabled.ok_or(DENIED)?)
+            .map_err(|_| "시험 로그인 설정을 저장하지 못했습니다.")?,
         "preview" | "migrate" => {
             let _guard = trial.opening.try_lock().map_err(|_| BUSY)?;
             let result = trial.runtime().migrate(&trial, action == "preview");
@@ -166,7 +168,9 @@ pub async fn manage_server(
         _ => return Err(DENIED),
     }
     let mut status = trial.runtime().status().map_err(|_| UNAVAILABLE)?;
-    status["tray"] = Value::Bool(!state.preferences.lock().unwrap().quit_on_close);
+    let prefs = state.preferences.lock().unwrap();
+    status["tray"] = Value::Bool(!prefs.quit_on_close);
+    status["startup"] = Value::Bool(prefs.auto_launch);
     status["canRegister"] = Value::Bool(crate::remote::endpoint().is_some());
     Ok(status)
 }

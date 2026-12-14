@@ -29,6 +29,7 @@ function display(state) {
   $("counts").textContent = "전송 대기 " + (state.pending ?? "—") + "건 · 실패 " + (state.failed ?? "—") + "건";
   $("flush").disabled = !state.pending;
   $("tray").checked = state.tray;
+  $("startup").checked = state.startup;
   $("port-form").hidden = !state.owned || state.remote;
 }
 function unavailable() {
@@ -102,13 +103,14 @@ async function run(action) {
       const input = { deviceName: $("device").value, token: $("token").value };
       $("token").value = "";
       state = await window.__TAURI_INTERNALS__.invoke("manage_server", { action, input });
-    } else state = await invoke(action, $("tray").checked);
+    } else state = await invoke(action, action === "startup" ? $("startup").checked : $("tray").checked);
     const messages = {
       remote: "원격 저장으로 전환했습니다.",
       local: "이 PC에 저장하도록 전환했습니다.",
       port: "포트를 변경했습니다.",
       restart: state?.owned ? "서버를 다시 시작했습니다." : "외부 서버에 다시 연결했습니다.",
       tray: "닫기 동작을 저장했습니다.",
+      startup: "시험 로그인 설정을 저장했습니다.",
       status: "상태를 갱신했습니다.",
       flush: state?.pending
         ? "전송 대기 항목이 남았습니다. 연결 상태를 확인하세요."
@@ -120,6 +122,7 @@ async function run(action) {
   } catch (error) {
     result.textContent = typeof error === "string" ? error : "작업을 완료하지 못했습니다.";
     if (action === "tray" && last) $("tray").checked = last.tray;
+    if (action === "startup" && last) $("startup").checked = last.startup;
   } finally {
     controls.forEach((c) => (c.disabled = false));
     busy = false;
@@ -140,6 +143,8 @@ $("port-form").addEventListener("submit", (e) => {
   void run("port");
 });
 $("tray").addEventListener("change", () => void run("tray"));
+$("startup").addEventListener("change", () => void run("startup"));
+addEventListener("relay:startup-changed", refresh);
 document
   .querySelectorAll("[data-action]")
   .forEach((b) => b.addEventListener("click", () => void run(b.dataset.action)));

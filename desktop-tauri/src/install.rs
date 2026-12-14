@@ -127,6 +127,12 @@ pub fn installed(root: &Path, preview: &str) -> Result<Build> {
     if !regular(&target)? {
         return Err(Failure::InstallRequired);
     }
+    if std::env::var_os("RELAY_TRIAL_PORTABLE").is_some() {
+        let expected = option_env!("PREVIEW_BUNDLE_HASH").ok_or(Failure::InstallRequired)?;
+        if hash(&target)?.as_deref() != Some(expected) {
+            return Err(Failure::Integrity);
+        }
+    }
     let build = cli::inspect(&target, true).ok_or(Failure::Incompatible)?;
     if !build.compatible(preview) {
         return Err(Failure::Incompatible);

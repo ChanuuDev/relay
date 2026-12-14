@@ -112,6 +112,7 @@ async function check(previous, savedId) {
   const endpoint = "http://127.0.0.1:" + debug;
   const hidden = process.argv.includes("--hidden-inbox");
   const preview = launch("desktop-tauri/target/debug/relay-preview.exe", hidden ? ["--hidden"] : [], {
+    RELAY_TRIAL_FIVE_WINDOWS: "1",
     ...(hidden || process.argv.includes("--inbox") ? { RELAY_TRIAL_BALLOON: "1" } : {}),
     RELAY_TRIAL_PORT: String(http),
     RELAY_TRIAL_PROFILE: join(dir, "profile-" + http),
@@ -1009,6 +1010,63 @@ async function remoteChecks() {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 }
+async function startupCheck() {
+  const preview = "desktop-tauri/target/debug/relay-preview.exe";
+  const local = await port(),
+    base = "http://127.0.0.1:" + local;
+  await mkdir(data, { recursive: true });
+  await copyFile("dist/relay.exe", join(dir, "relay.exe"));
+  await writeFile(join(data, "config.json"), JSON.stringify({ mode: "local", webPort: local }));
+  const start = async (profile, login = false) => {
+    const debug = await port();
+    const endpoint = "http://127.0.0.1:" + debug;
+    const child = launch(preview, login ? ["--trial-login"] : [], {
+      RELAY_TRIAL_PROFILE: join(dir, profile),
+      RELAY_TRIAL_PORT: String(local),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
+    });
+    if (profile === "disabled") {
+      const [code] = await once(child, "exit", { signal: AbortSignal.timeout(5000) });
+      assert.equal(code, 0);
+      await assert.rejects(fetch(base + "/api/v1/health", { signal: AbortSignal.timeout(1500) }));
+      return;
+    }
+    await wait(() => fetch(endpoint + "/json/version").catch(() => null), "login CDP");
+    const browser = await chromium.connectOverCDP(endpoint);
+    const pages = () => browser.contexts().flatMap((c) => c.pages());
+    const main = await wait(() => pages().find((p) => p.url() === base + "/"), "startup main");
+    await wait(() => pages().find((p) => p.url() === base + "/dock"), "startup dock");
+    await main.waitForFunction((on) => document.documentElement.dataset.desktopStartup === on, login ? "1" : "0", {
+      timeout: 5000,
+    });
+    assert.equal(pages().length, 2);
+    return { main, browser, pages };
+  };
+  const { main, browser, pages } = await start("interactive");
+  await main.evaluate(() => window.relayPreview.open("notes"));
+  const notes = await wait(() => pages().find((p) => p.url() === base + "/?window=notes"), "startup notes");
+  const state = (page, on) =>
+    page.waitForFunction((on) => document.documentElement.dataset.desktopStartup === on, on, { timeout: 4500 });
+  await state(notes, "0");
+  await notes.evaluate(() => dispatchEvent(new CustomEvent("relay:set-startup", { detail: { on: true } })));
+  await Promise.all([state(main, "1"), state(notes, "1")]);
+  await browser.close();
+  await stopChildren();
+  const login = await start("login", true);
+  await login.main.evaluate(() => window.__TAURI_INTERNALS__.invoke("show_port", {}));
+  const settings = await wait(
+    () => login.pages().find((p) => p.url() === "http://tauri.localhost/port.html"),
+    "login settings",
+  );
+  await settings.waitForFunction(() => document.querySelector("#startup")?.checked, undefined, { timeout: 5000 });
+  await settings.locator("#startup").uncheck();
+  await state(login.main, "0");
+  await login.browser.close();
+  await stopChildren();
+  await start("disabled", true);
+  console.log("startup sync, enabled login, settings opt-out and disabled login OK");
+}
+
 async function remoteQueueCheck() {
   let sent = 0;
   const server = httpServer((req, res) => {
@@ -1100,6 +1158,7 @@ async function portChecks() {
     launch("desktop-tauri/target/debug/relay-preview.exe", [], {
       RELAY_TRIAL_PORT: String(before),
       RELAY_TRIAL_PROFILE: join(root, profile),
+      RELAY_TRIAL_FIVE_WINDOWS: "1",
       RELAY_DATA_DIR: data,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
     });
@@ -1365,7 +1424,9 @@ const deadline = setTimeout(async () => {
   await stopChildren();
 }, 180_000);
 try {
-  if (process.argv.includes("--storage")) {
+  if (process.argv.includes("--startup")) {
+    await startupCheck();
+  } else if (process.argv.includes("--storage")) {
     await remoteChecks();
   } else if (process.argv.includes("--manage-remote")) {
     await remoteQueueCheck();

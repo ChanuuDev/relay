@@ -60,8 +60,16 @@ impl Runtime {
     pub fn trial_root(profile: &Path, port: u16) -> Result<&Path, Failure> {
         let root = profile.parent().ok_or(Failure::Config)?;
         let data = root.join("data");
+        // 압축 배포판은 같은 시험 설치의 WebView2 저장소만 다시 연다.
+        let reusable = env::var_os("RELAY_TRIAL_PORTABLE").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+            && profile == root.join("preview-webview")
+            && fs::symlink_metadata(profile).is_ok_and(|meta| {
+                use std::os::windows::fs::MetadataExt;
+                meta.is_dir() && meta.file_attributes() & 0x400 == 0
+            });
         if port < 1024
-            || profile.exists()
+            || (fs::symlink_metadata(profile).is_ok() && !reusable)
             || !root.is_absolute()
             || !root
                 .parent()

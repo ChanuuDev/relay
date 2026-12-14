@@ -273,6 +273,7 @@ async fn app_window(
             state.reset(app)
         }
         "shell" => shell::change(app, &data, false),
+        "startup" => shell::startup(app, data.as_bool().ok_or("invalid")?),
         _ => Err("denied"),
     }
 }
@@ -357,6 +358,13 @@ fn main() {
     let context = tauri::generate_context!();
     let version = context.package_info().version.to_string();
     let root = runtime::Runtime::trial_root(&profile, port).unwrap_or_else(reject);
+    // 병행 시험에서는 Windows 로그인 등록을 건드리지 않고 실행기가 로그인을 재현한다.
+    if env::args_os().any(|a| a == "--trial-login") {
+        let prefs = windows::Windows::load(root.join("data/preview-windows.json"));
+        if !prefs.preferences.lock().unwrap().auto_launch {
+            return;
+        }
+    }
     let maintenance = env::args_os()
         .nth(1)
         .is_some_and(|arg| arg == "--trial-install");
@@ -451,7 +459,7 @@ fn open_shell(
     )?;
     grant(app, port)?;
     pins::icons::start(app);
-    let hidden = env::args_os().any(|a| a == "--hidden");
+    let hidden = env::args_os().any(|a| a == "--hidden" || a == "--trial-login");
     let ready = tray::start(app);
     let background = hidden
         && ready
@@ -460,7 +468,7 @@ fn open_shell(
     app.state::<Trial>()
         .hidden
         .store(background, Ordering::Release);
-    let labels: &[&str] = if hidden {
+    let labels: &[&str] = if hidden || env::var_os("RELAY_TRIAL_FIVE_WINDOWS").is_none() {
         &["main", "dock"]
     } else {
         &["main", "app-notes", "app-chat", "dock", "panel"]

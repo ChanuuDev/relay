@@ -28,7 +28,31 @@ pub fn sync(page: &WebviewWindow) {
         if top { "top " } else { "" },
         if hide { "hide " } else { "" }
     );
-    let _=page.eval(format!("Object.assign(document.documentElement.dataset,{{desktopShell:'{}',desktopDock:'{flags}',desktopPopout:'1'}})",mode(&p)));
+    let _=page.eval(format!("Object.assign(document.documentElement.dataset,{{desktopShell:'{}',desktopDock:'{flags}',desktopPopout:'1',desktopStartup:'{}'}})",mode(&p),u8::from(p.auto_launch)));
+}
+
+pub fn startup(app: &AppHandle, on: bool) -> Result<(), &'static str> {
+    let trial = app.state::<Trial>();
+    let _guard = trial.opening.try_lock().map_err(|_| "busy")?;
+    let state = app.state::<Windows>();
+    {
+        let mut current = state.preferences.lock().unwrap();
+        if current.auto_launch != on {
+            let mut next = current.clone();
+            next.auto_launch = on;
+            state.store(&next)?;
+            *current = next;
+        }
+    }
+    for page in app.webview_windows().values() {
+        if role(page) == "main" || role(page).starts_with("app-") {
+            sync(page);
+        }
+    }
+    if let Some(settings) = app.get_webview_window("port") {
+        let _ = settings.eval("dispatchEvent(new Event('relay:startup-changed'))");
+    }
+    Ok(())
 }
 
 pub fn panel_state(app: &AppHandle) -> Value {

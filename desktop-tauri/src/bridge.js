@@ -165,6 +165,9 @@
     addEventListener("relay:preview-closed", () => command("close"));
     addEventListener("relay:reset-windows", ({ detail }) => command("reset", detail));
     addEventListener("relay:set-shell", ({ detail }) => command("shell", detail));
+    addEventListener("relay:set-startup", ({ detail }) => {
+      if (typeof detail?.on === "boolean") command("startup", detail.on);
+    });
     if (location.search === "")
       addEventListener("keydown", (event) => {
         if (event.isTrusted && event.ctrlKey && event.shiftKey && event.code === "Comma") {
