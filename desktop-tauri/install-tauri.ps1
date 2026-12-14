@@ -62,7 +62,10 @@ if ($existingRun -and ($existingRun -match '@relaydesktop\\Relay\.exe')) {
 Write-Output "Installed Relay (Tauri) $version to $targetExe"
 
 if ($Launch) {
-    $args = if ($Hidden) { @('--hidden') } else { @() }
-    Start-Process -FilePath $targetExe -ArgumentList $args -WorkingDirectory $installDir
+    if ($Hidden) {
+        Start-Process -FilePath $targetExe -ArgumentList '--hidden' -WorkingDirectory $installDir
+    } else {
+        Start-Process -FilePath $targetExe -WorkingDirectory $installDir
+    }
     Write-Output "Launched $targetExe"
 }
