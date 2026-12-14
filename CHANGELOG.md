@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.38.0 (2026-12-14)
+
+- Preview가 `relay version --json --capabilities`로 CLI 호환성을 확인하고, 시작할 수 없을 때 이유를 표시합니다.
+- 임시 설치 시험에서 CLI 교체 중단 후 파일 해시와 서버 빌드를 대조해 복구합니다. 기존 앱과 CLI의 업데이트가 진행 중이면 교체를 보류합니다.
+
 ## 1.37.0 (2026-12-14)
 
 - Windows Preview에서 실행 중인 로컬 시험 서버의 포트를 변경할 수 있습니다. 새 창 준비나 설정 저장이 실패하면 이전 서버를 다시 시작하고 기존 창의 입력을 복구합니다.

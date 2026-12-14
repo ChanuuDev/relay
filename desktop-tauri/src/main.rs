@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cli;
+mod digest;
 mod dock;
+mod install;
 mod origin;
 mod pins;
 mod preferences;
@@ -232,10 +235,32 @@ fn main() {
         .unwrap();
     let profile = PathBuf::from(env::var_os("RELAY_TRIAL_PROFILE").expect("use trial launcher"));
     let context = tauri::generate_context!();
-    let prepared =
-        runtime::Runtime::prepare(&profile, port, context.package_info().version.to_string())
-            .unwrap_or_else(reject);
-    let lock = prepared.lock().unwrap_or_else(reject);
+    let version = context.package_info().version.to_string();
+    let root = runtime::Runtime::trial_root(&profile, port).unwrap_or_else(reject);
+    let maintenance = env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--trial-install");
+    let locks = match install::guard(root, maintenance) {
+        Ok(locks) => locks,
+        Err(reason @ (runtime::Failure::UpdatePending | runtime::Failure::ManualRecovery))
+            if !maintenance =>
+        {
+            return setup::blocked(context, profile, reason);
+        }
+        Err(reason) => reject(reason),
+    };
+    if maintenance {
+        let decision = install::maintain(root, &profile, port, &version).unwrap_or_else(reject);
+        eprintln!("preview maintenance: {decision}");
+        return;
+    }
+    let prepared = match runtime::Runtime::prepare(&profile, port, version) {
+        Ok(prepared) => prepared,
+        Err(reason) => {
+            drop(locks);
+            return setup::blocked(context, profile, reason);
+        }
+    };
     let setup = env::var_os("RELAY_TRIAL_SETUP").is_some();
     let server = if setup {
         None
@@ -244,7 +269,7 @@ fn main() {
     };
     tauri::Builder::default()
         .invoke_system(include_str!("transport.js"))
-        .manage(lock)
+        .manage(locks)
         .manage(pins::Shelf::default())
         .invoke_handler(tauri::generate_handler![
             open_app,

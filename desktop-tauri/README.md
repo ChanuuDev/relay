@@ -1,6 +1,6 @@
 # Relay Preview Windows 시험
 
-설계 묶음 1.4의 1단계 시험 앱에 2단계의 서버 관리와 로컬·원격 초기 설정을 적용했습니다. [시험 목록](cases.md)은 메모 03의 항목이며, [실행 결과](results.md)는 별도로 기록합니다. Tauri의 제품 버전은 루트 package.json에서 읽습니다. Cargo 패키지는 배포하지 않습니다.
+설계 묶음 1.4의 1단계 시험 앱에 2단계의 서버 관리, 로컬·원격 초기 설정과 CLI 호환 검사를 적용했습니다. [시험 목록](cases.md)은 메모 03의 항목이며, [실행 결과](results.md)는 별도로 기록합니다. Tauri의 제품 버전은 루트 package.json에서 읽습니다. Cargo 패키지는 배포하지 않습니다.
 
 ## 실행
 
@@ -12,6 +12,20 @@ cargo test --locked --manifest-path desktop-tauri/Cargo.toml
 cargo build --locked --manifest-path desktop-tauri/Cargo.toml
 node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs
 ```
+
+## CLI 교체 중단 시험
+
+기능 확인 옵션이 없던 1.37.0의 신뢰할 수 있는 빌드 복사본을 아래 명령의 마지막 인자로 사용합니다. Preview 빌드 시점의 dist/relay.exe 해시를 고정하므로 CLI를 다시 빌드하면 cargo build도 다시 실행합니다.
+
+```powershell
+node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/maintenance.mjs .local/preview-before-1.38.exe
+```
+
+일반 시작에서는 설치된 시험 CLI에 `version --json --capabilities`를 요청합니다. 서버 상태, Preview 브리지, 원격 표준 입력의 지원 여부와 실제 서버의 버전·빌드를 대조합니다. CLI가 없거나 호환되지 않으면 관리 명령이 없는 안내 창을 표시합니다.
+
+실행기가 임시 폴더에 한해 `--trial-install`을 지정하면 교체 또는 중단된 작업의 복구를 실행합니다. relay-preview-cli.json에 진행 단계를 기록합니다. 기존 CLI·데스크톱·인계 저널은 읽기만 합니다. 시험용 설치는 PATH, 프로토콜, 훅, 자동 시작을 등록하지 않습니다.
+
+## 시험 환경
 
 GNU 빌드에서는 MinGW-w64의 gcc와 windres가 필요합니다. 이 PC에서 검증한 설정은 다음과 같습니다. 위 명령을 실행하기 전에 같은 PowerShell에서 적용합니다. WebView2Loader.dll은 빌드 결과 옆에 둡니다.
 

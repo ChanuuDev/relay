@@ -2,7 +2,6 @@ use crate::process::{listener, Process, TrialChild};
 use serde::Deserialize;
 use std::{
     env, fs,
-    os::windows::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
     thread,
@@ -16,6 +15,11 @@ pub enum Failure {
     Mismatch,
     Config,
     Busy,
+    InstallRequired,
+    Incompatible,
+    UpdatePending,
+    ManualRecovery,
+    Integrity,
     Unavailable,
 }
 
@@ -43,6 +47,7 @@ pub struct Runtime {
     data: PathBuf,
     pub port: u16,
     version: String,
+    expected_build: String,
     server: RwLock<Option<Server>>,
 }
 
@@ -51,22 +56,9 @@ fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 impl Runtime {
-    // 파일 존재 여부와 관계없이 커널 핸들을 보유한 동안만 다른 인스턴스를 막는다.
-    pub fn lock(&self) -> Result<fs::File, Failure> {
-        fs::File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .share_mode(0)
-            .open(self.data.join("preview.lock"))
-            .map_err(|_| Failure::Busy)
-    }
-
-    pub fn prepare(profile: &Path, port: u16, version: String) -> Result<Self, Failure> {
+    pub fn trial_root(profile: &Path, port: u16) -> Result<&Path, Failure> {
         let root = profile.parent().ok_or(Failure::Config)?;
         let data = root.join("data");
-        let cli = root.join("relay.exe");
         if port < 1024
             || profile.exists()
             || !root.is_absolute()
@@ -76,32 +68,49 @@ impl Runtime {
             || !root
                 .file_name()
                 .is_some_and(|s| s.to_string_lossy().starts_with("relay-trial-"))
-            || [root, data.as_path(), cli.as_path()].iter().any(|path| {
+            || [root, data.as_path()].iter().any(|path| {
                 use std::os::windows::fs::MetadataExt;
                 fs::symlink_metadata(path).map_or(true, |meta| meta.file_attributes() & 0x400 != 0)
             })
-            || !cli.is_file()
             || !data.is_dir()
             || !env::var_os("RELAY_DATA_DIR")
                 .is_some_and(|path| same_path(&PathBuf::from(path), &data))
         {
             return Err(Failure::Config);
         }
+        Ok(root)
+    }
+
+    pub fn prepare(profile: &Path, port: u16, preview: String) -> Result<Self, Failure> {
+        let root = Self::trial_root(profile, port)?;
+        let data = root.join("data");
+        let cli = root.join("relay.exe");
+        let installed = crate::install::installed(root, &preview)?;
         Ok(Self {
             cli,
             data,
             port,
-            version,
+            version: installed.version,
+            expected_build: installed.build,
             server: RwLock::new(None),
         })
     }
 
     pub fn start(self) -> Result<Arc<Self>, Failure> {
         let runtime = Arc::new(self);
-        let server = runtime.connect(None, true)?;
+        let server = runtime.connect(Some(&runtime.expected_build), true)?;
         runtime.set(server);
         runtime.watch();
         Ok(runtime)
+    }
+
+    pub fn check_install(self) -> Result<(), Failure> {
+        if self.validate_config()?.is_some() {
+            return Err(Failure::Config);
+        }
+        self.resume(&self.expected_build)?;
+        self.suspend()?;
+        Ok(())
     }
 
     pub fn watch(self: &Arc<Self>) {
@@ -140,6 +149,7 @@ impl Runtime {
             data: self.data.clone(),
             port,
             version: self.version.clone(),
+            expected_build: self.expected_build.clone(),
             server: RwLock::new(None),
         });
         next.resume(build)?;

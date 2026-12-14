@@ -1,10 +1,22 @@
+#[path = "src/digest.rs"]
+mod digest;
+
 fn main() {
+    let cli = std::path::Path::new("../dist/relay.exe");
+    println!("cargo:rerun-if-changed=../dist/relay.exe");
+    if cli.is_file() {
+        println!(
+            "cargo:rustc-env=PREVIEW_BUNDLE_HASH={}",
+            digest::sha256(cli).unwrap()
+        );
+    }
     std::fs::create_dir_all("gen/wizard").unwrap();
     for (source, name) in [
         ("ui/index.html", "index.html"),
         ("ui/setup.js", "setup.js"),
         ("ui/port.html", "port.html"),
         ("ui/port.js", "port.js"),
+        ("ui/blocked.html", "blocked.html"),
         ("../desktop/src/renderer/wizard.css", "wizard.css"),
         ("../desktop/resources/icon.png", "icon.png"),
     ] {

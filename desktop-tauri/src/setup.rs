@@ -18,6 +18,40 @@ pub struct Setup {
     saved: Mutex<Option<serde_json::Value>>,
 }
 
+// 호환 확인이 실패하면 서버와 관리 명령을 등록하지 않고 안내만 표시한다.
+pub fn blocked(
+    context: tauri::Context<tauri::Wry>,
+    profile: PathBuf,
+    reason: crate::runtime::Failure,
+) {
+    use crate::runtime::Failure;
+    let message = match reason {
+        Failure::InstallRequired => "설치된 시험용 CLI가 없습니다. 시험 설치를 먼저 실행한 뒤 다시 열어 주세요.",
+        Failure::Incompatible => "설치된 CLI에서 서버 상태 확인, 창 연결, 원격 인증 기능을 모두 확인하지 못했습니다. 기존 앱을 사용하고 호환되는 CLI를 준비해 주세요.",
+        Failure::UpdatePending => "업데이트 또는 앱 전환이 끝나지 않았습니다. 해당 작업을 완료하거나 복구한 뒤 다시 열어 주세요.",
+        _ => "설치 파일이나 복구 기록을 확인할 수 없습니다. 기존 파일을 보존하고 백업과 설치 상태를 확인해 주세요.",
+    };
+    let script = format!(
+        "addEventListener('DOMContentLoaded',()=>document.getElementById('reason').textContent={})",
+        json!(message)
+    );
+    tauri::Builder::default()
+        .setup(move |app| {
+            WebviewWindowBuilder::new(app, "blocked", WebviewUrl::App("blocked.html".into()))
+                .title("Relay Preview · 시작 확인")
+                .data_directory(profile)
+                .inner_size(510., 350.)
+                .min_inner_size(380., 300.)
+                .on_navigation(|url| url.as_str() == "http://tauri.localhost/blocked.html")
+                .on_new_window(|_, _| NewWindowResponse::Deny)
+                .initialization_script(script)
+                .build()?;
+            Ok(())
+        })
+        .run(context)
+        .expect("preview status");
+}
+
 pub fn show(app: &AppHandle, profile: PathBuf, port: u16) -> tauri::Result<()> {
     app.add_capability(
         json!({"identifier":"local-setup","windows":["wizard"],"local":true,

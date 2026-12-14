@@ -24,6 +24,7 @@ describe("CLI processes", () => {
     expect(cli(dir, ["web"]).code).toBe(2);
     // 소스에서 실행하면 커밋·빌드 시각이 없다(빌드한 실행 파일만 싣는다).
     expect(cli(dir, ["version"]).data).toEqual({ schemaVersion: 1, version: JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version, build: expect.stringMatching(/^[0-9a-z]+$/), revision: null, builtAt: null });
+    expect(cli(dir, ["version", "--capabilities"]).data.capabilities).toEqual({ health: 1, previewBridge: 1, remoteTestStdin: 1 });
   });
 
   test("an internal ID suggests an executable lookup in the same store without mutating records", () => {
