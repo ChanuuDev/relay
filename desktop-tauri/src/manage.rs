@@ -144,10 +144,21 @@ pub async fn manage_server(
             folder(app, &action)?;
             return Ok(Value::Null);
         }
-        "tray" => {
+        "quit" => {
+            if !crate::tray::request_quit(app) {
+                return Err("트레이에 종료 요청을 보내지 못했습니다.");
+            }
+            return Ok(Value::Null);
+        }
+        "tray" | "keepServerRunning" => {
             let mut prefs = state.preferences.lock().unwrap();
             let mut next = prefs.clone();
-            next.quit_on_close = !enabled.ok_or(DENIED)?;
+            let enabled = enabled.ok_or(DENIED)?;
+            if action == "tray" {
+                next.quit_on_close = !enabled;
+            } else {
+                next.keep_server_running = enabled;
+            }
             state
                 .store(&next)
                 .map_err(|_| "설정을 저장하지 못했습니다.")?;
@@ -170,6 +181,7 @@ pub async fn manage_server(
     let mut status = trial.runtime().status().map_err(|_| UNAVAILABLE)?;
     let prefs = state.preferences.lock().unwrap();
     status["tray"] = Value::Bool(!prefs.quit_on_close);
+    status["keepServerRunning"] = Value::Bool(prefs.keep_server_running);
     status["startup"] = Value::Bool(prefs.auto_launch);
     status["canRegister"] = Value::Bool(crate::remote::endpoint().is_some());
     Ok(status)

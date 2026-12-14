@@ -57,9 +57,12 @@
     <div class="actions"><label class="sub"><input type="checkbox" id="startup"> 시험 로그인 때 트레이에서 시작</label></div>
     <p class="note">이 설정은 실제 Windows 로그인에는 적용되지 않습니다.</p>
     <div class="actions"><label class="sub"><input type="checkbox" id="tray"> 통합 화면을 닫으면 트레이로 보내기</label></div>
+    <div class="actions"><label class="sub"><input type="checkbox" id="keepServerRunning"> Preview를 종료해도 직접 시작한 서버 유지</label></div>
+    <p class="note">외부 서버는 항상 유지됩니다. 남겨 둔 서버는 다음 실행부터 외부 서버로 연결됩니다.</p>
     <div class="actions">
       <button data-action="data">데이터 폴더</button>
       <button data-action="logs">로그 폴더</button>
+      <button data-action="quit">Preview 종료</button>
       <span class="spacer"></span>
       <button data-action="main" class="primary">Relay 열기</button>
     </div>

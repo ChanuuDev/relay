@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.54.0 (2026-12-15)
+
+- Tauri Preview의 시험 서버 설정에 종료 시 서버 유지 옵션과 종료 버튼을 추가했습니다. 직접 시작한 서버를 닫을 때 CLI가 종료 대상 PID를 대조합니다.
+
 ## 1.53.0 (2026-12-15)
 
 - Tauri Preview에서 같은 로컬 서버를 재시작한 뒤 프로필 인계를 이어갈 수 있습니다. 같은 경로에 다른 SQLite 파일이 열리면 인계를 중단합니다.

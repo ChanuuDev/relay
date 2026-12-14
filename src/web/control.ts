@@ -138,6 +138,10 @@ export async function stopServer(url: string, port: number, timeoutMs = 5000): P
   if (found.kind === "none") return null;
   if (found.kind === "foreign") throw new RelayError("SERVER_FOREIGN", "이 포트의 서버는 Relay가 아니므로 종료하지 않습니다.", 6, 500);
   const pid = found.kind === "relay" ? found.pid : legacyPid(port);
+  const expected = process.env.RELAY_CLOSE_EXPECTED_PID;
+  if (expected !== undefined && (found.kind !== "relay" || String(pid) !== expected)) {
+    throw new RelayError("SERVER_FOREIGN", "종료 대상 서버가 바뀌었습니다.", 6, 500);
+  }
   if (!pid) throw new RelayError("SERVER_LEGACY", "이전 버전의 Relay 서버는 --close로 종료할 수 없습니다. 해당 터미널에서 Ctrl+C로 종료하세요.", 6, 500);
   try { process.kill(pid); }
   catch (error) {

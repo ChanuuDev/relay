@@ -2,6 +2,11 @@
 
 설계 03의 전체 판정은 보류 상태입니다. 아래 관찰은 각 행에서 실행한 부분에만 적용합니다. 실행 방법은 [README](README.md)에 있습니다.
 
+## 1.54.0 · 앱 종료 시 서버 유지
+
+- X03을 `node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --server-lifecycle`로 확인했습니다. 숨김 Windows 데스크톱에서 Preview 설정을 켜고 종료한 뒤 같은 PID에 재연결했습니다. 설정을 꺼도 재연결한 외부 서버는 남았고, 이후 새로 시작한 소유 서버는 종료됐습니다.
+- 대상 PID가 다른 CLI 종료 요청을 거절했습니다. 시험은 설정 창의 종료 버튼과 모의 트레이를 사용했습니다.
+
 ## 1.53.0 · 서버 재시작 후 인계
 
 - `--handoff-restart`에서 첫 인계를 중단하고 같은 경로와 포트에 새 SQLite DB를 열었습니다. 재개 요청은 거절됐고 원래 DB를 돌려놓고 서버를 다시 띄우자 재개됐습니다.

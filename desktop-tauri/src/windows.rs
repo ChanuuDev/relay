@@ -42,6 +42,8 @@ pub struct Preferences {
     #[serde(default)]
     pub quit_on_close: bool,
     #[serde(default)]
+    pub keep_server_running: bool,
+    #[serde(default)]
     pub auto_launch: bool,
     pub dock: serde_json::Map<String, Value>,
 }

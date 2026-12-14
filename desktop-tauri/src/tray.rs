@@ -239,6 +239,13 @@ fn perform(app: &AppHandle, action: usize, apps: &[(String, String)]) -> Result<
                     return Err("unsaved");
                 }
             }
+            let keep = app
+                .state::<Windows>()
+                .preferences
+                .lock()
+                .unwrap()
+                .keep_server_running;
+            trial.runtime().on_quit(keep).map_err(|_| "server")?;
             return Err("quit");
         }
         n if n >= 100 => {
@@ -436,6 +443,14 @@ unsafe fn run(
                     let _ = MessageBoxW(
                         Some(hwnd),
                         w!("편집 중인 내용을 저장하거나 닫은 뒤 다시 종료하세요."),
+                        w!("Relay Preview"),
+                        MB_OK,
+                    );
+                }
+                Err("server") => {
+                    let _ = MessageBoxW(
+                        Some(hwnd),
+                        w!("서버를 유지할 수 없어 종료를 취소했습니다."),
                         w!("Relay Preview"),
                         MB_OK,
                     );

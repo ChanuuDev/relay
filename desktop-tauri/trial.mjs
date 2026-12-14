@@ -1352,11 +1352,12 @@ async function portChecks() {
     base = "http://127.0.0.1:" + before;
   const endpoint = "http://127.0.0.1:" + debug;
   await writeFile(config, JSON.stringify({ mode: "local", webPort: before, retentionDays: 30 }));
+  const lifecycle = process.argv.includes("--server-lifecycle");
   const start = async (profile) => {
-    launch("desktop-tauri/target/debug/relay-preview.exe", [], {
+    const app = launch("desktop-tauri/target/debug/relay-preview.exe", [], {
       RELAY_TRIAL_PORT: String(before),
       RELAY_TRIAL_PROFILE: join(root, profile),
-      RELAY_TRIAL_FIVE_WINDOWS: "1",
+      ...(lifecycle ? { RELAY_TRIAL_BALLOON: "1", RELAY_TRIAL_PORTABLE: "1" } : { RELAY_TRIAL_FIVE_WINDOWS: "1" }),
       RELAY_DATA_DIR: data,
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
     });
@@ -1374,9 +1375,60 @@ async function portChecks() {
       await wait(() => wizard.locator("#change").isEnabled(), "port change");
       return wizard.locator("#result").textContent();
     };
-    return { main, pages, browser, change, wizard };
+    return { app, main, pages, browser, change, wizard };
   };
   try {
+    if (lifecycle) {
+      const pid = async () => (await fetch(base + "/api/v1/health").catch(() => null))?.headers.get("Relay-Pid");
+      const close = (expected) =>
+        execFileSync(cli, ["web", "--close", "--port", String(before), "--data-dir", data], {
+          env: { ...env, RELAY_DATA_DIR: data, RELAY_CLOSE_EXPECTED_PID: expected },
+          windowsHide: true,
+          stdio: "ignore",
+          timeout: 9000,
+        });
+      const quit = async ({ app, wizard }) => {
+        const exit = once(app, "exit", { signal: AbortSignal.timeout(14000) });
+        await wizard
+          .locator('[data-action="quit"]')
+          .click()
+          .catch((e) => {
+            if (!wizard.isClosed()) throw e;
+          });
+        assert.equal((await exit)[0], 0);
+        children.splice(children.indexOf(app), 1);
+        await wait(async () => !(await fetch(endpoint + "/json/version").catch(() => null)), "CDP stopped");
+      };
+      const first = await start("preview-webview");
+      const original = await pid();
+      assert(original);
+      try {
+        assert.throws(() => close("0"));
+        assert.equal(await pid(), original);
+        await first.wizard.locator('#health[data-state="ok"]').waitFor();
+        await first.wizard.locator("#keepServerRunning").check();
+        await first.wizard.getByText("종료 시 서버 설정을 저장했습니다.").waitFor();
+        await quit(first);
+        assert.equal(await pid(), original, "retained server");
+        const second = await start("preview-webview");
+        await second.wizard.locator('#health[data-state="ok"]').waitFor();
+        assert(await second.wizard.locator("#keepServerRunning").isChecked());
+        assert.match(await second.wizard.locator("#mode").textContent(), /외부에서/);
+        await second.wizard.locator("#keepServerRunning").uncheck();
+        await second.wizard.getByText("종료 시 서버 설정을 저장했습니다.").waitFor();
+        await quit(second);
+        assert.equal(await pid(), original, "external preserved");
+      } finally {
+        if ((await pid()) === original) close(original);
+      }
+      const third = await start("preview-webview");
+      await third.wizard.locator('#health[data-state="ok"]').waitFor();
+      assert(!(await third.wizard.locator("#keepServerRunning").isChecked()));
+      await quit(third);
+      assert(!(await pid()), "owned stopped");
+      console.log("PID guard, keep server, external reconnect and owned shutdown OK");
+      return;
+    }
     if (process.argv.includes("--wallpaper")) {
       const { main, wizard, browser, change, pages } = await start("wallpaper-profile");
       wizard.setDefaultTimeout(18000);
@@ -1708,6 +1760,7 @@ try {
     await remoteQueueCheck();
   } else if (
     process.argv.includes("--manage") ||
+    process.argv.includes("--server-lifecycle") ||
     process.argv.includes("--integrations") ||
     process.argv.includes("--wallpaper")
   ) {

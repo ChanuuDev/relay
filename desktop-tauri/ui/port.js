@@ -29,6 +29,7 @@ function display(state) {
   $("counts").textContent = "전송 대기 " + (state.pending ?? "—") + "건 · 실패 " + (state.failed ?? "—") + "건";
   $("flush").disabled = !state.pending;
   $("tray").checked = state.tray;
+  $("keepServerRunning").checked = state.keepServerRunning;
   $("startup").checked = state.startup;
   $("port-form").hidden = !state.owned || state.remote;
 }
@@ -103,13 +104,15 @@ async function run(action) {
       const input = { deviceName: $("device").value, token: $("token").value };
       $("token").value = "";
       state = await window.__TAURI_INTERNALS__.invoke("manage_server", { action, input });
-    } else state = await invoke(action, action === "startup" ? $("startup").checked : $("tray").checked);
+    } else state = await invoke(action, $(action)?.checked);
     const messages = {
       remote: "원격 저장으로 전환했습니다.",
       local: "이 PC에 저장하도록 전환했습니다.",
       port: "포트를 변경했습니다.",
       restart: state?.owned ? "서버를 다시 시작했습니다." : "외부 서버에 다시 연결했습니다.",
       tray: "닫기 동작을 저장했습니다.",
+      keepServerRunning: "종료 시 서버 설정을 저장했습니다.",
+      quit: "종료를 요청했습니다.",
       startup: "시험 로그인 설정을 저장했습니다.",
       status: "상태를 갱신했습니다.",
       flush: state?.pending
@@ -121,8 +124,7 @@ async function run(action) {
     result.textContent = messages[action] ?? "";
   } catch (error) {
     result.textContent = typeof error === "string" ? error : "작업을 완료하지 못했습니다.";
-    if (action === "tray" && last) $("tray").checked = last.tray;
-    if (action === "startup" && last) $("startup").checked = last.startup;
+    if (last && ["tray", "startup", "keepServerRunning"].includes(action)) $(action).checked = last[action];
   } finally {
     controls.forEach((c) => (c.disabled = false));
     busy = false;
@@ -143,6 +145,7 @@ $("port-form").addEventListener("submit", (e) => {
   void run("port");
 });
 $("tray").addEventListener("change", () => void run("tray"));
+$("keepServerRunning").addEventListener("change", () => void run("keepServerRunning"));
 $("startup").addEventListener("change", () => void run("startup"));
 addEventListener("relay:startup-changed", refresh);
 document

@@ -406,6 +406,55 @@ impl Runtime {
         }))
     }
 
+    pub fn on_quit(&self, keep: bool) -> Result<(), Failure> {
+        use std::{
+            os::windows::process::CommandExt,
+            process::{Command, Stdio},
+        };
+        let slot = self.server.read().unwrap();
+        let Some(server) = slot.as_ref() else {
+            return Ok(());
+        };
+        let Some(child) = &server.owned else {
+            return Ok(());
+        };
+        if !server.process.alive() {
+            return Ok(());
+        }
+        if keep {
+            return child.keep_alive().map_err(|_| Failure::Unavailable);
+        }
+        // CLI가 교체됐거나 응답하지 않으면 기존 Job 정리만 수행한다.
+        if listener(self.port).ok().flatten() == Some(server.pid)
+            && self.data.parent().is_some_and(|root| {
+                crate::install::installed(root, &self.version)
+                    .is_ok_and(|cli| cli.build == server.build)
+            })
+        {
+            if let Ok(mut command) = Command::new(&self.cli)
+                .args([
+                    "web",
+                    "--close",
+                    "--port",
+                    &self.port.to_string(),
+                    "--data-dir",
+                ])
+                .arg(&self.data)
+                .env("RELAY_CLOSE_EXPECTED_PID", server.pid.to_string())
+                .env("RELAY_SKIP_HOOK_INSTALL", "1")
+                .env("RELAY_DATA_DIR", &self.data)
+                .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                let _ = Self::wait_for_maintenance(&mut command, 6);
+            }
+        }
+        Ok(())
+    }
+
     pub fn restart(&self) -> Result<(), Failure> {
         self.validate_config()?;
         if self.owned() {

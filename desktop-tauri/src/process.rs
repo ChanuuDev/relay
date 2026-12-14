@@ -103,10 +103,24 @@ impl Process {
 
 // 격리 시험에서 직접 띄운 자식만 묶는다. 부모가 비정상 종료되어도 시험 서버가 남지 않는다.
 pub struct TrialChild {
-    _job: OwnedHandle,
+    job: OwnedHandle,
     pub child: Child,
 }
 impl TrialChild {
+    // 정상 종료 승인 뒤에만 Job의 자동 정리를 해제한다.
+    pub fn keep_alive(&self) -> io::Result<()> {
+        let limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        unsafe {
+            SetInformationJobObject(
+                HANDLE(self.job.as_raw_handle()),
+                JobObjectExtendedLimitInformation,
+                (&raw const limits).cast(),
+                std::mem::size_of_val(&limits) as u32,
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn launch(cli: &Path, data: &Path, port: u16) -> io::Result<Self> {
         let job = unsafe {
             let handle = CreateJobObjectW(None, None)?;
@@ -139,6 +153,6 @@ impl TrialChild {
             let _ = child.wait();
             return Err(err.into());
         }
-        Ok(Self { _job: job, child })
+        Ok(Self { job, child })
     }
 }
