@@ -1179,6 +1179,77 @@ async function portChecks() {
     return { main, pages, browser, change, wizard };
   };
   try {
+    if (process.argv.includes("--wallpaper")) {
+      const { main, wizard, browser, change, pages } = await start("wallpaper-profile");
+      wizard.setDefaultTimeout(18000);
+      const next = await port();
+      const selected = JSON.stringify({ kind: "custom", id: "img-original" });
+      const image = (await readFile("src/web/public/icons/app-192.png")).toString("base64");
+      await main.evaluate(
+        async ({ selected, image }) => {
+          localStorage.setItem("relay-wallpaper", selected);
+          localStorage.setItem("unclassified", "source only");
+          localStorage.setItem("relay-office-seats:oak", '{"desk":5}');
+          localStorage.setItem("relay-chat-drafts-v1", "{");
+          await new Promise((resolve, reject) => {
+            const req = indexedDB.open("relay-desktop", 1);
+            req.onupgradeneeded = () => req.result.createObjectStore("wallpaper");
+            req.onerror = () => reject(req.error);
+            req.onsuccess = () => {
+              const tx = req.result.transaction("wallpaper", "readwrite");
+              const data = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
+              const store = tx.objectStore("wallpaper");
+              const blob = new Blob([data, new Uint8Array(410000)], { type: "image/png" });
+              store.put(new Blob([data], { type: "image/png" }), "custom");
+              store.put({ blob, name: "시험 배경", addedAt: 123 }, "img-original");
+              tx.oncomplete = () => {
+                req.result.close();
+                resolve();
+              };
+              tx.onabort = () => reject(tx.error);
+            };
+          });
+        },
+        { selected, image },
+      );
+      assert.match(await change(next), /미전송/);
+      await main.evaluate(() => localStorage.removeItem("relay-chat-drafts-v1"));
+      const stage = join(data, "port.tmp");
+      await writeFile(stage, "busy");
+      assert.match(await change(next), /설정 파일을 저장하지 못/);
+      assert.equal(await main.evaluate(() => localStorage.getItem("unclassified")), "source only");
+      await rm(stage);
+      assert.match(await change(next), /변경했습니다/);
+      const current = await wait(
+        () => pages().find((p) => p.url() === "http://127.0.0.1:" + next + "/"),
+        "image target",
+      );
+      const result = await current.evaluate(async () => {
+        const db = await new Promise((resolve) => {
+          const req = indexedDB.open("relay-desktop");
+          req.onsuccess = () => resolve(req.result);
+        });
+        const store = db.transaction("wallpaper").objectStore("wallpaper");
+        const values = await new Promise((resolve) => {
+          const req = store.getAll();
+          req.onsuccess = () => resolve(req.result);
+        });
+        db.close();
+        return [
+          localStorage.getItem("relay-wallpaper"),
+          localStorage.getItem("unclassified"),
+          localStorage.getItem("relay-office-seats:oak"),
+          values[0] instanceof Blob,
+          values[1].name,
+          values[1].addedAt,
+          values[1].blob.size - values[0].size,
+        ];
+      });
+      assert.deepEqual(result, [selected, null, '{"desk":5}', true, "시험 배경", 123, 410000]);
+      await browser.close();
+      console.log("malformed drafts held, wallpaper rollback, legacy and chunked images, selection and allowlist OK");
+      return;
+    }
     if (process.argv.includes("--integrations")) {
       const { wizard, browser } = await start("integration-profile");
       const codex = join(root, "integrations", ".codex");
@@ -1305,7 +1376,7 @@ async function portChecks() {
     const current = "http://127.0.0.1:" + next;
     const updated = await wait(() => pages().find((p) => p.url() === current + "/"), "new main");
     assert.equal(pages().filter((p) => p.url().startsWith(current + "/")).length, 5);
-    assert.equal(await updated.evaluate(() => localStorage.getItem("trial")), "포트 전환 상태");
+    assert.equal(await updated.evaluate(() => localStorage.getItem("trial")), null);
     assert.equal(
       await updated.evaluate(() => JSON.parse(localStorage.getItem("relay-chat-drafts-v1")).trial.text),
       "보내지 않은 글",
@@ -1430,7 +1501,11 @@ try {
     await remoteChecks();
   } else if (process.argv.includes("--manage-remote")) {
     await remoteQueueCheck();
-  } else if (process.argv.includes("--manage") || process.argv.includes("--integrations")) {
+  } else if (
+    process.argv.includes("--manage") ||
+    process.argv.includes("--integrations") ||
+    process.argv.includes("--wallpaper")
+  ) {
     await portChecks();
   } else if (process.argv.includes("--pins")) {
     const { http } = await check();

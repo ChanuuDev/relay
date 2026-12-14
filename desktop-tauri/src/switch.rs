@@ -1,3 +1,4 @@
+mod wallpaper;
 use crate::{authorize, create, grant, preferences::PortEdit, process::listener, role, Trial};
 use serde_json::{json, Value};
 use std::{
@@ -78,12 +79,8 @@ pub(crate) fn ready(window: &WebviewWindow, script: &str) -> Result<()> {
 }
 
 fn snapshot(window: &WebviewWindow) -> Result<Value> {
-    let value = eval(window, "Object.fromEntries(Object.entries(localStorage))")?;
-    let entries = value.as_object().ok_or(UNSAVED)?;
-    if entries.keys().any(|key| {
-        key.contains("pending") || key.starts_with("relay-web-") || key.contains("credential")
-    }) || entries.values().any(|value| !value.is_string())
-    {
+    let value = eval(window, include_str!("switch/snapshot.js"))?;
+    if !value.is_object() {
         return Err(UNSAVED);
     }
     Ok(value)
@@ -102,6 +99,8 @@ fn prepare_windows(
     next: u16,
     previous: &[WebviewWindow],
     saved: &Value,
+    source: &WebviewWindow,
+    images: &[Value],
     staged: &mut Option<WebviewWindow>,
 ) -> Result<Vec<WebviewWindow>> {
     grant(app, next).map_err(|_| WINDOW)?;
@@ -128,13 +127,32 @@ fn prepare_windows(
             json!(url.as_str())
         ),
     )?;
-    let existing = snapshot(&seed)?;
-    if existing.as_object().is_none_or(|values| !values.is_empty()) {
+    if eval(&seed, "localStorage.length===0")? != true || !wallpaper::inspect(&seed)?.is_empty() {
         return Err("대상 포트에 이전 웹 자료가 남아 있습니다. 다른 포트를 선택하세요.");
     }
     *staged = Some(seed.clone());
-    let restore=format!(
-        "(()=>{{for(const [key,value] of Object.entries(JSON.parse({}))) localStorage.setItem(key,value);return true}})()",
+    wallpaper::copy(source, &seed, images)?;
+    let restore = format!(
+        r#"(() => {{
+            if (localStorage.length) return false;
+            const saved = JSON.parse({});
+            const written = new Map();
+            window.__rollbackSettings = () => {{
+                for (const [key, value] of written) {{
+                    if (localStorage.getItem(key) === value) localStorage.removeItem(key);
+                }}
+                localStorage.removeItem("relay-dock-look");
+                return true;
+            }};
+            const keys = Object.keys(saved).filter(key => key !== "relay-wallpaper");
+            if (saved["relay-wallpaper"] !== undefined) keys.push("relay-wallpaper");
+            for (const key of keys) {{
+                if (localStorage.getItem(key) !== null) return false;
+                localStorage.setItem(key, saved[key]);
+                written.set(key, saved[key]);
+            }}
+            return true;
+        }})()"#,
         json!(saved.to_string())
     );
     if eval(&seed, &restore)? != true || snapshot(&seed)? != *saved {
@@ -174,24 +192,15 @@ fn discard_windows(app: &AppHandle, next: u16, staged: Option<WebviewWindow>) {
             let _ = page.destroy();
         }
     }
-    // 변경 전 비어 있던 주소만 정리한다. 마지막 창의 pagehide가 늦게 쓰는 값도 확인한다.
+    // 새 창에서 따로 수정된 내용은 보존하고 이번 인계로 쓴 값만 되돌린다.
     let Some(seed) = staged else { return };
     let deadline = Instant::now() + Duration::from_secs(3);
     while windows(app, next).len() > 1 && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(50));
     }
     if windows(app, next).len() == 1 {
-        let mut empty = 0;
-        let clear =
-            "(()=>{if(!localStorage.length)return true;localStorage.clear();return false})()";
-        while empty < 3 && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(100));
-            match eval(&seed, clear) {
-                Ok(Value::Bool(true)) => empty += 1,
-                Ok(_) => empty = 0,
-                Err(_) => break,
-            }
-        }
+        let _ = eval(&seed, "window.__rollbackSettings?.()");
+        wallpaper::rollback(&seed);
     }
     let _ = seed.destroy();
 }
@@ -249,6 +258,17 @@ pub async fn change_port(window: WebviewWindow, before: u16, next: u16) -> Resul
             }
         }
         let saved = snapshot(main)?;
+        let images = wallpaper::inspect(main)?;
+        if let Some(raw) = saved["relay-wallpaper"].as_str() {
+            let selected: Value = serde_json::from_str(raw).map_err(|_| UNSAVED)?;
+            let id = selected["id"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("custom");
+            if selected["kind"] == "custom" && !images.iter().any(|item| item["id"] == id) {
+                return Err(UNSAVED);
+            }
+        }
         let build = old.suspend().map_err(|_| EXTERNAL)?;
         let mut staged = None;
         let candidate = (|| {
@@ -256,7 +276,7 @@ pub async fn change_port(window: WebviewWindow, before: u16, next: u16) -> Resul
                 .candidate(next, &build)
                 .map_err(|_| "새 서버를 시작하지 못했습니다.")?;
             *trial.current.write().unwrap() = new.clone();
-            let opened = prepare_windows(app, next, &previous, &saved, &mut staged)?;
+            let opened = prepare_windows(app, next, &previous, &saved, main, &images, &mut staged)?;
             if !new.active()
                 || snapshot(main)? != saved
                 || windows(app, next).len() != opened.len() + 1
@@ -286,6 +306,8 @@ pub async fn change_port(window: WebviewWindow, before: u16, next: u16) -> Resul
             if saved.get("relay-chat-drafts-v1") != restored.get("relay-chat-drafts-v1") {
                 return Err(UNSAVED);
             }
+            wallpaper::verify(main)?;
+            wallpaper::verify(staged.as_ref().ok_or(WINDOW)?)?;
             edit.commit(&data, next)?;
             for page in opened {
                 let _ = page.eval("document.documentElement.inert=false");
@@ -320,7 +342,7 @@ pub async fn change_port(window: WebviewWindow, before: u16, next: u16) -> Resul
     }
     if result.is_err() {
         for page in frozen {
-            let _ = page.eval("document.documentElement.inert=false;delete document.documentElement.dataset.transfer");
+            let _ = page.eval("document.documentElement.inert=false;delete document.documentElement.dataset.transfer;delete window.__relayWallpapers");
         }
     }
     result
