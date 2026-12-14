@@ -26,6 +26,9 @@ fn main() {
             "receive_drop",
             "commit_drop",
             "start_local",
+            "revise_remote",
+            "verify_remote",
+            "start_remote",
         ]),
     ))
     .unwrap();

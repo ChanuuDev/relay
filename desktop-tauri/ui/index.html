@@ -11,18 +11,28 @@
     <header class="head">
       <img src="icon.png" class="logo" alt="" width="40" height="40">
       <div><h1>Relay Preview</h1><p class="sub">Windows 앱 시험 환경</p></div>
-      <span class="chip">로컬 전용</span>
+      <span class="chip">격리 시험</span>
     </header>
     <h2>이 PC에서 시험 서버 열기</h2>
     <p class="lead">임시 폴더에 새 기록을 저장합니다. 시험이 끝나면 이 폴더와 기록이 삭제됩니다.</p>
-    <form>
+    <form autocomplete="off">
       <label class="field">
         <span>로컬 웹 서버 포트</span>
         <input id="port" type="number" min="1024" max="65535" required>
         <small>다른 프로그램이 사용 중인 포트는 선택할 수 없습니다.</small>
       </label>
+      <label class="toggle" id="choice" hidden><input id="remote" type="checkbox"> 원격 시험 서버에 연결</label>
+      <section id="credentials" hidden>
+        <label class="field"><span>시험 서버 주소</span><input id="url" type="text" inputmode="url" required></label>
+        <label class="field"><span>기기 이름</span><input id="device" type="text" maxlength="100" required></label>
+        <label class="field"><span>시험용 API 토큰</span><input id="token" type="password" required autocomplete="new-password">
+          <small>확인하면 시험 서버에 기기가 등록됩니다. 기존 기록은 전송하지 않습니다.</small>
+        </label>
+        <button id="verify" type="button">연결 확인 및 기기 등록</button>
+        <p id="registration" role="status"></p>
+      </section>
       <p id="error" class="error" role="alert" hidden></p>
-      <div class="actions"><button class="primary" type="submit">시험 서버 열기</button></div>
+      <div class="actions"><button id="start" class="primary" type="submit">시험 서버 열기</button></div>
     </form>
   </main>
   <script src="setup.js"></script>

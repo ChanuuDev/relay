@@ -27,6 +27,8 @@ struct Health {
     app_version: String,
     build: String,
     data_directory: PathBuf,
+    mode: Option<String>,
+    remote: Option<serde_json::Value>,
 }
 
 struct Server {
@@ -152,9 +154,9 @@ impl Runtime {
 
     fn connect(&self, expected: Option<&str>, may_start: bool) -> Result<Server, Failure> {
         // 시험 폴더에 운영용 원격 설정이나 이전 표식이 나타나면 새 서버를 띄우지 않는다.
-        self.validate_config()?;
+        let remote = self.validate_config()?;
         if let Some(pid) = listener(self.port).map_err(|_| Failure::Foreign)? {
-            return self.identify(pid, expected);
+            return self.identify(pid, expected, remote.as_deref());
         }
         if !may_start {
             return Err(Failure::Unavailable);
@@ -175,7 +177,7 @@ impl Runtime {
                 if pid != owned.child.id() {
                     return Err(Failure::Mismatch);
                 }
-                let mut server = self.identify(pid, expected)?;
+                let mut server = self.identify(pid, expected, remote.as_deref())?;
                 server.owned = Some(owned);
                 return Ok(server);
             }
@@ -184,7 +186,7 @@ impl Runtime {
         Err(Failure::Unavailable)
     }
 
-    fn validate_config(&self) -> Result<(), Failure> {
+    pub fn validate_config(&self) -> Result<Option<String>, Failure> {
         if self
             .data
             .join("storage.json")
@@ -196,15 +198,23 @@ impl Runtime {
         let file = self.data.join("config.json");
         let bytes = match fs::read(file) {
             Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(_) => return Err(Failure::Config),
         };
         let raw: serde_json::Map<String, serde_json::Value> =
             serde_json::from_slice(&bytes).map_err(|_| Failure::Config)?;
+        let remote = raw.get("mode").is_some_and(|m| m == "remote");
+        if remote
+            && (!raw.get("remote").is_some_and(crate::remote::valid_saved)
+                || raw.get("webPort").and_then(|v| v.as_u64()) != Some(self.port as u64))
+        {
+            return Err(Failure::Config);
+        }
         for (key, value) in raw {
             let accepted = match key.as_str() {
                 "schemaVersion" => matches!(value.as_u64(), Some(1 | 2)),
-                "mode" => value == "local",
+                "mode" => value == "local" || remote,
+                "remote" => remote,
                 "webHost" => value == "127.0.0.1",
                 "webPort" => matches!(value.as_u64(), Some(1..=65535)),
                 "retentionDays" => matches!(value.as_u64(), Some(0..=3650)),
@@ -214,10 +224,19 @@ impl Runtime {
                 return Err(Failure::Config);
             }
         }
-        Ok(())
+        Ok(if remote {
+            crate::remote::endpoint()
+        } else {
+            None
+        })
     }
 
-    fn identify(&self, pid: u32, expected: Option<&str>) -> Result<Server, Failure> {
+    fn identify(
+        &self,
+        pid: u32,
+        expected: Option<&str>,
+        remote: Option<&str>,
+    ) -> Result<Server, Failure> {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .proxy(None)
             .max_redirects(0)
@@ -250,6 +269,9 @@ impl Runtime {
             return Err(Failure::Legacy);
         }
         if header != Some(pid)
+            || health.mode.as_deref().unwrap_or("local")
+                != if remote.is_some() { "remote" } else { "local" }
+            || health.remote.as_ref().and_then(|r| r["url"].as_str()) != remote
             || pid == 0
             || health.app_version != self.version
             || health.build.trim().is_empty()

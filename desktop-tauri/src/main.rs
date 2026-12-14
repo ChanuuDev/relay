@@ -4,6 +4,7 @@ mod dock;
 mod origin;
 mod pins;
 mod process;
+mod remote;
 mod runtime;
 mod setup;
 use serde_json::{json, Value};
@@ -204,7 +205,10 @@ fn main() {
             panel,
             pins::receive_drop,
             pins::commit_drop,
-            setup::start_local
+            setup::start_local,
+            setup::revise_remote,
+            setup::verify_remote,
+            setup::start_remote
         ])
         .setup(move |app| {
             if let Some(runtime) = server {

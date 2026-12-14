@@ -467,7 +467,7 @@ async function runtimeChecks() {
     );
     await wizard.locator("#port").waitFor({ timeout: 4000 });
     assert.equal(await wizard.locator("#port").inputValue(), String(setupPort));
-    await wizard.locator("button").click();
+    await wizard.locator("#start").click();
     await wizard.locator("#error").waitFor({ timeout: 4000 });
     assert.match(await wizard.locator("#error").textContent(), /사용 중/);
     const created = join(initial, "data", "config.json");
@@ -476,7 +476,7 @@ async function runtimeChecks() {
     await wizard.locator("#port").fill(String(candidate));
     const staging = join(initial, "data", "setup.tmp");
     await writeFile(staging, "existing");
-    await wizard.locator("button").click();
+    await wizard.locator("#start").click();
     await wizard.getByText(/임시 설정 파일/).waitFor({ timeout: 10000 });
     assert.equal(await readFile(staging, "utf8"), "existing");
     await assert.rejects(readFile(created), { code: "ENOENT" });
@@ -485,7 +485,7 @@ async function runtimeChecks() {
       "failed setup released server",
     );
     await rm(staging);
-    await wizard.locator("button").click();
+    await wizard.locator("#start").click();
     await wait(() => fetch("http://127.0.0.1:" + candidate + "/api/v1/health").catch(() => null), "wizard server");
     await wait(() => wizard.isClosed(), "wizard finished");
     assert.equal(JSON.parse(await readFile(created, "utf8")).webPort, candidate);
@@ -495,6 +495,185 @@ async function runtimeChecks() {
     reserved.close();
     await stopChildren();
     await rm(initial, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  }
+}
+async function remoteChecks() {
+  const root = await mkdtemp(join(tmpdir(), "relay-trial-"));
+  const data = join(root, "data");
+  await mkdir(data);
+  await copyFile("dist/relay.exe", join(root, "relay.exe"));
+  const fixture = spawn(process.execPath, ["tests/support/remote-server.mjs", root], {
+    env,
+    windowsHide: true,
+    stdio: ["pipe", "ignore", "ignore"],
+  });
+  let gate;
+  let registrations = 0,
+    uploads = 0;
+  let lose = false;
+  let proxy;
+  try {
+    const source = await wait(async () => {
+      if (fixture.exitCode !== null) throw Error("fixture stopped");
+      return readFile(join(root, "fixture.json"), "utf8").then(JSON.parse, () => null);
+    }, "temporary NestJS");
+    proxy = httpServer(async (req, res) => {
+      try {
+        const stream = req.method !== "GET" && req.method !== "HEAD";
+        const response = await fetch(source.url + req.url, {
+          method: req.method,
+          headers: req.headers,
+          redirect: "manual",
+          ...(stream ? { body: req, duplex: "half" } : {}),
+        });
+        const body = Buffer.from(await response.arrayBuffer());
+        if (req.url === "/api/v1/devices/register") {
+          registrations++;
+          if (lose) {
+            lose = false;
+            res.destroy();
+            return;
+          }
+          if (gate) await gate.promise;
+        }
+        if (stream && /^\/api\/v1\/(import|sessions|notes|calculations|images)/.test(req.url)) uploads++;
+        res.writeHead(response.status, { "content-type": "application/json" }).end(body);
+      } catch {
+        res.writeHead(502).end();
+      }
+    });
+    proxy.listen(0, "127.0.0.1");
+    await once(proxy, "listening");
+    const remotePort = proxy.address().port;
+    const base = "http://127.0.0.1:" + remotePort;
+    const local = await port(),
+      debug = await port();
+    const debugUrl = "http://127.0.0.1:" + debug;
+    const config = join(data, "config.json");
+    const options = {
+      RELAY_TRIAL_PORT: String(local),
+      RELAY_TRIAL_PROFILE: join(root, "profile"),
+      RELAY_DATA_DIR: data,
+      RELAY_ALLOW_HTTP: "1",
+      RELAY_TRIAL_REMOTE_PORT: String(remotePort),
+    };
+    const preview = "desktop-tauri/target/debug/relay-preview.exe";
+    launch(preview, [], {
+      ...options,
+      RELAY_TRIAL_SETUP: "1",
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
+    });
+    await wait(() => fetch(debugUrl + "/json/version").catch(() => null), "remote wizard CDP");
+    const browser = await chromium.connectOverCDP(debugUrl);
+    const wizard = await wait(
+      () =>
+        browser
+          .contexts()
+          .flatMap((c) => c.pages())
+          .find((p) => p.url().startsWith("http://tauri.localhost")),
+      "remote wizard",
+    );
+    wizard.setDefaultTimeout(8000);
+    await wizard.locator("#remote").check();
+    for (const width of [400, 680]) {
+      await wizard.setViewportSize({ width, height: 720 });
+      assert(
+        await wizard.evaluate(
+          () =>
+            document.documentElement.scrollWidth <= innerWidth &&
+            document.querySelector("#start").getBoundingClientRect().right <= innerWidth,
+        ),
+      );
+    }
+    const verify = wizard.locator("#verify"),
+      start = wizard.locator("#start");
+    await wizard.locator("#url").fill(base);
+    await wizard.locator("#device").fill("Preview PC");
+    await wizard.locator("#token").fill("invalid");
+    await verify.click();
+    await wizard.getByText(/인증에 실패/).waitFor();
+    assert(await start.isDisabled());
+    await wizard.locator("#token").fill(source.token);
+    const marker = join(data, "storage.json");
+    await writeFile(marker, "{}");
+    await verify.click();
+    await wizard.getByText(/기기를 등록하지 않았습니다/).waitFor();
+    assert.equal(registrations, 0);
+    await rm(marker);
+    for (const [id, changed] of [
+      ["device", "other"],
+      ["url", base + "/other"],
+      ["token", "invalid"],
+    ]) {
+      gate = Promise.withResolvers();
+      const count = registrations;
+      await verify.click();
+      await wait(() => registrations > count, "delayed registration");
+      const control = wizard.locator("#" + id);
+      const old = await control.inputValue();
+      await control.fill(changed);
+      await control.fill(old);
+      gate.resolve();
+      gate = null;
+      await wait(() => verify.isEnabled(), "stale result");
+      assert(await start.isDisabled());
+      assert((await wizard.locator("#registration").textContent()).includes("바뀌"));
+      await assert.rejects(readFile(config), { code: "ENOENT" });
+    }
+    console.log("stale address, token and device checks rejected OK");
+    lose = true;
+    await verify.click();
+    await wizard.getByText(/등록 결과를 확인하지 못/).waitFor();
+    assert(await start.isDisabled());
+    await verify.click();
+    await wizard.getByText(/이미 등록된/).waitFor();
+    const devices = await (
+      await fetch(source.url + "/api/v1/devices", { headers: { Authorization: "Bearer " + source.token } })
+    ).json();
+    assert.equal(devices.items.length, 1);
+    assert(await start.isEnabled());
+    await assert.rejects(readFile(config), { code: "ENOENT" });
+    await writeFile(config, "{}");
+    await start.click();
+    await wizard.getByText(/기존 설정이 있어/).waitFor();
+    assert.equal(await readFile(config, "utf8"), "{}");
+    await rm(config);
+    await start.click();
+    await wait(() => wizard.isClosed(), "remote save");
+    const saved = JSON.parse(await readFile(config, "utf8"));
+    assert.equal(saved.mode, "remote");
+    assert(saved.remote.deviceId === devices.items[0].id && saved.remote.token === source.token);
+    const health = async () =>
+      fetch("http://127.0.0.1:" + local + "/api/v1/health").then(
+        (r) => r.json(),
+        () => null,
+      );
+    const live = await health();
+    assert(live?.mode === "remote" && live.remote.reachable && live.remote.url === base);
+    await browser.close();
+    await stopChildren();
+    await wait(async () => !(await health()), "remote exit");
+    proxy.close();
+    proxy.closeAllConnections();
+    const second = launch(preview, [], { ...options, RELAY_TRIAL_PROFILE: join(root, "second") });
+    let ready = false;
+    second.stderr.on("data", (chunk) => {
+      if (chunk.toString().includes("preview ready: owned")) ready = true;
+    });
+    await wait(() => ready, "offline restart");
+    const offline = await health();
+    assert(offline?.mode === "remote" && offline.remote.reachable === false);
+    assert.equal(uploads, 0);
+    console.log("one device after response loss, saved remote, offline restart and no migration OK");
+  } finally {
+    gate?.resolve();
+    await stopChildren();
+    proxy?.close();
+    proxy?.closeAllConnections();
+    fixture.stdin.end();
+    if (fixture.exitCode === null)
+      await once(fixture, "exit", { signal: AbortSignal.timeout(8000) }).catch(() => fixture.kill());
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 }
 const deadline = setTimeout(async () => {
@@ -521,6 +700,7 @@ try {
   }
   await stopChildren();
   await runtimeChecks();
+  await remoteChecks();
 } finally {
   clearTimeout(deadline);
   await stopChildren();

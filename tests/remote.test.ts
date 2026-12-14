@@ -14,10 +14,11 @@ let f: ReturnType<typeof fixture>;
 let server: ReturnType<typeof Bun.serve>;
 let unavailable = false, reject = false, slow = false, clockSkew = 0;
 let searchApi = false;
+let redirectFrom = "";
 let received: { route: string; body: any; key: string | null }[];
 let responses: Map<string, unknown>;
 beforeEach(() => {
-  f = fixture(); clockSkew = 0; unavailable = false; reject = false; slow = false; received = []; responses = new Map();
+  f = fixture(); clockSkew = 0; unavailable = false; reject = false; slow = false; received = []; responses = new Map(); redirectFrom = "";
   process.env.RELAY_ALLOW_HTTP = "1";
   const current = f;
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
@@ -33,6 +34,7 @@ beforeEach(() => {
     const key = request.headers.get("Idempotency-Key");
     if (key && responses.has(key)) return Response.json(responses.get(key));
     received.push({ route, body, key });
+    if (route === redirectFrom) return Response.redirect(new URL("/other", request.url).href, 307);
     try {
       if (reject) throw new RelayError("INVALID_ARGUMENT", "bad request");
       let result: unknown;
@@ -209,6 +211,15 @@ test("이전 미리 보기는 쓰지 않고 실행은 원본 DB와 이력을 보
   expect(received.filter(row => row.route === "/api/v1/import")).toHaveLength(3);
   expect(existsSync(f.config.databasePath)).toBe(true);
   expect(f.service.show("migrate", "openai", true).updates).toHaveLength(1);
+});
+
+test("연결 검사에서 인증과 기기 등록 요청은 다른 경로로 따라가지 않는다", async () => {
+  for (const route of ["/api/v1/auth/whoami", "/api/v1/devices/register"]) {
+    redirectFrom = route;
+    const result = await testRemoteConnection({ url: config().remote.url, token: "test-token", deviceName: "test-device" }, { allowHttp: true });
+    expect(result.ok).toBe(false);
+    expect(received.at(-1)?.route).toBe(route);
+  }
 });
 
 test("PC 시각 차이는 연결을 차단하지 않고 경고한다", async () => {

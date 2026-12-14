@@ -78,7 +78,7 @@ export async function testRemoteConnection(input: { url: string; token: string; 
   if (!token) { push({ id: "auth", label: "토큰", state: "fail", detail: "API 토큰을 입력하세요." }); push({ id: "device", label: "기기 등록", state: "skip", detail: "" }); return report; }
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" };
   try {
-    const who = await fetch(`${url}/api/v1/auth/whoami`, { signal: AbortSignal.timeout(TIMEOUT_MS), headers });
+    const who = await fetch(`${url}/api/v1/auth/whoami`, { signal: AbortSignal.timeout(TIMEOUT_MS), headers, redirect: "manual" });
     if (who.status === 401) { push({ id: "auth", label: "토큰", state: "fail", detail: "토큰이 올바르지 않거나 폐기되었습니다." }); push({ id: "device", label: "기기 등록", state: "skip", detail: "" }); return report; }
     if (!who.ok) { push({ id: "auth", label: "토큰", state: "fail", detail: `HTTP ${who.status}` }); return report; }
     const me = await who.json() as { user: { name: string }; token: { name: string } };
@@ -90,7 +90,7 @@ export async function testRemoteConnection(input: { url: string; token: string; 
   if (input.register === false) push({ id: "device", label: "기기 등록", state: "skip", detail: "확인만 합니다." });
   else {
     try {
-      const registered = await fetch(`${url}/api/v1/devices/register`, { method: "POST", signal: AbortSignal.timeout(TIMEOUT_MS), headers,
+      const registered = await fetch(`${url}/api/v1/devices/register`, { method: "POST", signal: AbortSignal.timeout(TIMEOUT_MS), headers, redirect: "manual",
         body: JSON.stringify({ name: input.deviceName.trim() || "내 PC", platform: options.platform ?? "unknown" }) });
       if (!registered.ok) throw new Error(`HTTP ${registered.status}`);
       const data = await registered.json() as { device: { id: string; name: string }; created: boolean };

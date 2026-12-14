@@ -491,11 +491,23 @@ function endReason(payload: Record<string, unknown>): string | undefined {
 
 const remote = program.command("remote").description("원격 서버 연결 확인·상태");
 remote.command("test").option("--url <url>", "서버 주소").option("--token <token>", "API 토큰")
+  .option("--stdin", "저장된 설정 대신 표준 입력 JSON의 url, token, deviceName으로 확인하고 기기 등록")
   .action(async (options, command: Command) => {
-    const config = loadConfig(command.optsWithGlobals().dataDir);
-    if (options.url || options.token) config.remote = { url: remoteUrl(options.url ?? config.remote?.url), token: options.token ?? config.remote?.token ?? "" };
-    if (!config.remote) invalid("원격 서버 주소와 토큰을 먼저 설정하세요.");
-    const result = await testRemoteConnection({ ...config.remote, deviceName: config.remote.deviceName ?? hostname() }, { allowHttp: process.env.RELAY_ALLOW_HTTP === "1", platform: process.platform });
+    let connection: { url: string; token: string; deviceName: string };
+    if (options.stdin) {
+      if (options.url !== undefined || options.token !== undefined || process.stdin.isTTY) invalid("--stdin에는 연결 정보 JSON만 입력하세요.");
+      let input;
+      try { input = JSON.parse(await Bun.stdin.text()); } catch { invalid("연결 정보 JSON을 확인하세요."); }
+      if (typeof input?.url !== "string" || typeof input.token !== "string" || typeof input.deviceName !== "string" ||
+        !input.deviceName.trim() || input.deviceName.trim().length > 100 || /[\r\n]/.test(input.token)) invalid("서버 주소, 토큰, 기기 이름을 확인하세요.");
+      connection = { url: input.url, token: input.token, deviceName: input.deviceName };
+    } else {
+      const config = loadConfig(command.optsWithGlobals().dataDir);
+      if (options.url || options.token) config.remote = { url: remoteUrl(options.url ?? config.remote?.url), token: options.token ?? config.remote?.token ?? "" };
+      if (!config.remote) invalid("원격 서버 주소와 토큰을 먼저 설정하세요.");
+      connection = { ...config.remote, deviceName: config.remote.deviceName ?? hostname() };
+    }
+    const result = await testRemoteConnection(connection, { allowHttp: process.env.RELAY_ALLOW_HTTP === "1", platform: process.platform });
     process.stdout.write(JSON.stringify(result) + "\n");
     if (!result.ok) process.exitCode = 7;
   });

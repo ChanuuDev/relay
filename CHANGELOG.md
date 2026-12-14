@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.36.0 (2026-12-14)
+
+- Preview 초기 설정에서 격리된 원격 시험 서버에 기기를 등록하고, 입력을 바꾼 뒤 도착한 이전 확인 결과를 무시합니다.
+- `relay remote test --stdin`으로 접속 정보를 표준 입력에서 받을 수 있습니다. 인증과 기기 등록은 리디렉션을 따라가지 않습니다.
+
 ## 1.35.0 (2026-12-14)
 
 - Windows용 Relay Preview에 로컬 설정 창과 중복 실행 방지를 추가했습니다. 시험 서버의 실행 파일과 저장소를 확인하고, 직접 시작한 서버가 종료되면 3초 뒤 복구를 시도합니다.
