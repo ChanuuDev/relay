@@ -79,6 +79,7 @@ impl Runtime {
                 let freeze = r#"(() => {
                     const root = document.documentElement;
                     if (root.inert || window.__previewSaving !== false ||
+                        Object.keys(localStorage).some(key => key.includes("pending")) ||
                         !dispatchEvent(new Event('relay:preview-freeze', {cancelable: true}))) return false;
                     root.inert = true;
                     return true;
@@ -92,7 +93,7 @@ impl Runtime {
             for page in &pages {
                 if switch::eval(
                     page,
-                    "document.documentElement.inert && window.__previewSaving===false",
+                    "document.documentElement.inert && window.__previewSaving===false && !Object.keys(localStorage).some(key=>key.includes('pending'))",
                 )? != true
                 {
                     return Err(BUSY);

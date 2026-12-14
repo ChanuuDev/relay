@@ -1,3 +1,4 @@
+import { trackedWrite } from "./write-receipts";
 import { create } from "zustand";
 import { labelOf as coreLabel, memoReference, parseNoteFile, plainLine, type NoteFile } from "@relay/core";
 import { onIntent, openApp, whenReady } from "./app-intent";
@@ -537,7 +538,7 @@ export async function flush() {
   setSync("saving");
   let retry = false;
   try {
-    const response = await fetch(API, {
+    const response = await trackedWrite(API, {
       method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ upserts: batch.upserts, deletes: batch.deletes.map(([id]) => id) }),
     });
@@ -734,7 +735,7 @@ function leaveNow() {
   if (hasPending() && useNotes.getState().sync !== "rejected") box.leave();
   if (!hasPending() || useNotes.getState().status !== "ready") return;
   const body = JSON.stringify({ upserts: [...pending.upserts.values()], deletes: [...pending.deletes.keys()] });
-  if (body.length < 60_000) void fetch(API, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body }).catch(() => {});
+  if (body.length < 60_000) void trackedWrite(API, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body }).catch(() => {});
 }
 window.addEventListener("pagehide", leaveNow);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void flush(); else void poll(); });

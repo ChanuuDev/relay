@@ -1,3 +1,4 @@
+import { trackedWrite } from "./write-receipts";
 import { create } from "zustand";
 import {
   autoLayoutGraph, blueprintCommand, blueprintLabel, blueprintReference, canConnect, compileBlueprint,
@@ -224,7 +225,7 @@ export async function flushBlueprints() {
   let missed = false;
   const sent = [...pending];
   try {
-    const response = await fetch(API, {
+    const response = await trackedWrite(API, {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
@@ -892,7 +893,7 @@ function leaveNow() {
     upserts: [...pending.values()].filter((e) => e.value !== null).map((e) => e.value),
     deletes: [...pending].filter(([, e]) => e.value === null).map(([id]) => id),
   });
-  if (text.length < 60_000) void fetch(API, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: text }).catch(() => {});
+  if (text.length < 60_000) void trackedWrite(API, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: text }).catch(() => {});
 }
 window.addEventListener("pagehide", leaveNow);
 // 변경을 다 보내지 못하고 닫힌 창이 있으면 이 창이 이어받아 보낸다.

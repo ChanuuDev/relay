@@ -7,6 +7,7 @@ import { NativeSelect, NativeSelectOption } from "../ui/native-select";
 import { Window } from "../desktop/window";
 import { ErrorNotice } from "../session-common";
 import { AppearanceSettings } from "./appearance-settings";
+import { WriteReview } from "./write-review";
 import { onIntent } from "../../lib/app-intent";
 import { openDockSettings, setDesktopShell, useDesktopShell } from "../../lib/desktop-shell";
 import { useDesktop } from "../../lib/desktop-store";
@@ -83,6 +84,7 @@ export function SettingsWindow({ health, healthError, connection }: {
 function StorageInfo({ health, healthError, connection }: { health?: HealthData; healthError: Error | null; connection: Connection }) {
   return <section className="settings-group" id="storage-info">
       <h3>저장소</h3>
+      <WriteReview />
       <ErrorNotice id="global-error" error={healthError} />
       <div className="settings-row"><span>{health?.mode === "remote" ? "원격 서버" : "데이터베이스"}</span><code>{health?.mode === "remote" ? health.remote?.url : health?.databasePath ?? "확인 중…"}</code></div>
       <div className="settings-row"><span>버전</span><span>RELAY {health?.appVersion ? `v${health.appVersion}` : "—"}</span></div>

@@ -1,3 +1,4 @@
+import { trackedWrite } from "./write-receipts";
 import { create } from "zustand";
 import { placeOnBoard, removeFromBoard, TASK_AGENTS, TASK_LOG_LABELS, TASK_STATUS_LABELS, type CalendarEvent, type Task, type TaskLog, type TaskProvider, type TaskStatus } from "@relay/core";
 import { onIntent, openApp, whenReady } from "./app-intent";
@@ -118,7 +119,7 @@ class Rejected extends Error {}
 async function send<T>(url: string, map: Map<string, Entry<T>>, base: Record<string, T>) {
   const sent = [...map];
   if (!sent.length) return null;
-  const response = await fetch(url, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+  const response = await trackedWrite(url, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ upserts: sent.filter(([, entry]) => entry.value !== null).map(([, entry]) => entry.value), deletes: sent.filter(([, entry]) => entry.value === null).map(([id]) => id) }) });
   if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
     // 받지 않는 변경은 버려 다른 변경이 막히지 않게 한다. 화면은 서버 목록으로 돌아간다.
@@ -374,7 +375,7 @@ function leaveNow() {
   for (const [url, map] of [[TASKS_API, pending.tasks], [EVENTS_API, pending.events]] as const) {
     if (!map.size) continue;
     const text = body(map as Map<string, Entry<unknown>>);
-    if (text.length < 60_000) void fetch(url, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: text }).catch(() => {});
+    if (text.length < 60_000) void trackedWrite(url, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: text }).catch(() => {});
   }
 }
 window.addEventListener("pagehide", leaveNow);

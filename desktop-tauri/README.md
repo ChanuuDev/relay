@@ -21,6 +21,12 @@ powershell -NoProfile -File desktop-tauri/package-preview.ps1
 node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --startup
 ```
 
+## 저장 요청 확인
+
+데스크톱에서는 메모·업무·일정·블루프린트·계산 기록의 저장 요청 원본을 해당 웹 프로필의 localStorage에 보관합니다. 서버와 대조되지 않은 기록은 일반 대기열이 비어도 인계와 저장 모드 변경을 막습니다. 저장 공간 부족으로 사본을 만들 수 없으면 해당 요청을 보내지 않습니다.
+
+**설정 → 저장소 → 서버와 대조**에서 서버에 반영된 기록을 정리할 수 있습니다. 대조 작업은 데이터를 다시 보내지 않습니다. 남은 원본은 필요한 내용을 복사한 뒤 직접 확인 기록을 삭제할 수 있습니다. 일반 대기열에 남아 있는 요청은 기존 규칙대로 처리합니다.
+
 ## Electron 시험 프로필에서 최초 인계
 
 개발 빌드에서 `node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --handoff`를 실행합니다. 숨김 데스크톱에서 합성 자료를 가진 임시 Electron 프로필과 비어 있는 WebView2 프로필을 같은 로컬 시험 서버에 연결합니다. 설치된 Electron 앱의 데이터는 열지 않습니다. 이 도구는 개발 저장소에만 있고 독립 시험 ZIP은 기존 앱에서 자료를 가져오지 않습니다.

@@ -1,3 +1,4 @@
+import { trackedWrite } from "./write-receipts";
 import { create } from "zustand";
 import type { Calculation, HistoryAction } from "../../calculator/calculator.store";
 import { pendingBox } from "./pending-box";
@@ -45,7 +46,7 @@ function merge(server: Calculation[], pending: HistoryAction[]) {
 
 class Rejected extends Error {}
 async function send(change: HistoryAction) {
-  const response = await fetch(HISTORY_PATH, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change),
+  const response = await trackedWrite(HISTORY_PATH, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change),
     cache: "no-store", signal: AbortSignal.timeout(8000) });
   // 4xx는 다시 보내도 받지 않으므로 버리고, 5xx(저장소가 바쁨 등)는 다시 시도한다.
   if (response.status >= 400 && response.status < 500) throw new Rejected(`HTTP ${response.status}`);
