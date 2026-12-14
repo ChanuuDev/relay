@@ -1,5 +1,5 @@
 import type { Command } from "commander";
-import { DOC_STATUS_NAME, LOOP_STAGE_LABELS, loopState, parseTaskBatch, parseTaskPlan, planTasks, resolveBlueprint, startedBy, stepTask, TASK_PROVIDERS, type Blueprint, type DocStatus, type LoopState, type Task, type TaskActor } from "@relay/core";
+import { DOC_STATUS_NAME, LOOP_STAGE_LABELS, loopState, MAX_TASK_LOG_TEXT, parseTaskBatch, parseTaskPlan, planTasks, resolveBlueprint, resolveTask, startedBy, stepTask, TASK_PROVIDERS, type Blueprint, type DocStatus, type LoopState, type Task, type TaskActor, type TaskPlan } from "@relay/core";
 import { loadConfig, type Config } from "../config";
 import { invalid, RelayError } from "../errors";
 import { loadBlueprints, loadDeliveries, loadInbox } from "../blueprint/blueprint-cli";
@@ -45,7 +45,7 @@ async function findBundle(tools: Tools, config: Config, o: Options, all: Task[],
 const START_HINT = "relay loop start --design-file <설계.md> --plan <plan.json>";
 /** 끝나지 않은 Task가 있는 설계 묶음들: 묶음을 정하지 않고 불렀을 때 고를 수 있게 보인다. */
 async function openBundles(tools: Tools, config: Config, all: Task[], actor?: TaskActor) {
-  const ids = [...new Set(all.filter((task) => task.design && task.status !== "done").map((task) => task.design!))];
+  const ids = [...new Set(all.filter((task) => task.design && (task.status !== "done" || !lastResult(task))).map((task) => task.design!))];
   const titles = await noteTitles(tools, config, ids);
   // 누가 하던 묶음인지 함께 보인다: 그 줄의 명령을 그대로 부르면 남이 하던 일을 이어받게 되기 때문이다.
   const items = ids.map((id) => {
@@ -65,7 +65,35 @@ async function bundleOf(tools: Tools, config: Config, o: Options, all: Task[], a
     ...(open.lines.length ? ["끝나지 않은 묶음:", ...open.lines] : [`끝나지 않은 묶음이 없습니다. 새로 시작하려면 ${START_HINT}`])].join("\n"));
 }
 
-const lastResult = (task: Task) => [...task.log].reverse().find((entry) => (entry.kind === "done" || entry.kind === "review") && entry.text)?.text.replace(/\s*\n\s*/g, " ") ?? "";
+// 되돌리기 전의 결과는 이번 작업의 근거가 아니다. 검토 뒤 사람이 완료로 옮겼다면 검토 결과를 쓴다.
+function lastResult(task: Task): string {
+  for (const entry of [...task.log].reverse()) {
+    if (entry.kind === "start" || entry.kind === "reopen") break;
+    if ((entry.kind === "done" || entry.kind === "review") && entry.text.trim()) return entry.text.replace(/\s*\n\s*/g, " ");
+  }
+  return "";
+}
+const conflict = (message: string): never => { throw new RelayError("CONFLICT", message, 2, 409); };
+
+// 같은 계획을 다시 보내면 ID가 있는 항목부터 대응시킨다. 제목이 같은 항목도 하나씩만 소비한다.
+function additions(all: Task[], bundle: Bundle, plan: TaskPlan) {
+  const existing = members(all, bundle);
+  const unused = new Set(existing);
+  const matched = new Set<TaskPlan["tasks"][number]>();
+  for (const item of [...plan.tasks].sort((a, b) => Number(!!b.id) - Number(!!a.id))) {
+    const candidates = [...unused].filter((task) => item.id ? task.id === item.id : task.title === item.title);
+    if (!candidates.length) {
+      if (item.id && all.some((task) => task.id === item.id)) conflict(`다른 묶음의 Task ID입니다: ${item.id}`);
+      continue;
+    }
+    const same = candidates.find((task) => task.title === item.title && (item.memo === null || item.memo === task.memo)
+      && (item.notes === null || JSON.stringify(item.notes) === JSON.stringify(task.notes)));
+    if (!same) return conflict(`기존 Task 「${item.title}」의 제목·완료 조건·첨부가 달라졌습니다. relay task update ${candidates[0]!.id}로 조정하고 완료한 일은 필요하면 reopen하세요.`);
+    unused.delete(same);
+    matched.add(item);
+  }
+  return { tasks: plan.tasks.filter((item) => !matched.has(item)), retained: [...unused].map((task) => task.id), existing: existing.length };
+}
 const BRIEF = 80;
 /** 결과 글의 첫 문장. 길면 낱말 사이에서 자르고, 뒤에 글이 더 있으면 …로 알린다(방금 쓴 글을 다시 길게 늘어놓아 다음 명령이 밀리지 않게 한다). */
 function brief(text: string): string {
@@ -99,6 +127,8 @@ async function report(c: Command, tools: Tools, config: Config, bundle: Bundle, 
   const tasks = members(all, bundle);
   const state: LoopState = loopState(tasks, actor);
   const { progress, current, upcoming } = state;
+  const missingResults = tasks.filter((task) => task.status === "done" && !lastResult(task)).map((task) => task.id);
+  const verify = state.stage === "done" && missingResults.length > 0;
   // 이름표: 설계·첨부 메모의 제목과 블루프린트의 슬러그. 끝난 묶음은 설계 메모가 채택됐는지도 함께 보인다.
   const [titles, slug, designStatus] = await Promise.all([
     noteTitles(tools, config, [...new Set([...(bundle.design ? [bundle.design] : []), ...(current ? [...current.notes, ...(current.design ? [current.design] : [])] : [])])]),
@@ -107,7 +137,7 @@ async function report(c: Command, tools: Tools, config: Config, bundle: Bundle, 
   ]);
   if (bundle.blueprint && slug) titles.set(bundle.blueprint, slug);
   const ref = refOf(bundle, slug);
-  const head = `Relay loop · ${LOOP_STAGE_LABELS[state.stage]}${progress.total ? ` · 완료 ${progress.done}/${progress.total}${progress.review ? ` · 검토 ${progress.review}` : ""}` : ""}`
+  const head = `Relay loop · ${verify ? "결과 확인 대기" : LOOP_STAGE_LABELS[state.stage]}${progress.total ? ` · 완료 ${progress.done}/${progress.total}${progress.review ? ` · 검토 ${progress.review}` : ""}` : ""}`
     + `${bundle.design ? ` · 설계 ${bundle.design.slice(0, 8)}${designStatus ? ` (${DOC_STATUS_NAME[designStatus]})` : ""}` : ""}`
     + `${bundle.blueprint ? ` · 블루프린트 ${slug ? `${slug} (${bundle.blueprint.slice(0, 11)})` : bundle.blueprint.slice(0, 11)}` : ""}`;
   const lines = [head, ...(extra.lines?.length ? ["", ...extra.lines] : [])];
@@ -126,7 +156,7 @@ async function report(c: Command, tools: Tools, config: Config, bundle: Bundle, 
     lines.push("", "이 묶음에 등록된 Task가 없습니다. 어떻게 할지 설계를 Markdown 파일로, Task 분해를 JSON 파일로 쓴 뒤 한 번에 등록합니다.",
       "plan.json: { \"project\": \"<프로젝트>\", \"tasks\": [{ \"title\": \"<끝났을 때의 결과>\", \"memo\": \"<내용과 완료 조건>\" }] }", "", `다음: ${command}`);
   } else if (current) {
-    command = `relay loop next ${ref} --result "<한 일과 확인한 방법>"`;
+    command = `relay loop next ${ref} --task ${current.id} --result "<한 일과 확인한 방법>"`;
     const owner = startedBy(current);
     lines.push("", `## 지금 Task (${progress.done + progress.review + 1}/${progress.total})`, "",
       showText(current, titles, `중간 기록: relay task note ${current.id.slice(0, 8)} "<결정·막힌 점>"`),
@@ -140,6 +170,11 @@ async function report(c: Command, tools: Tools, config: Config, bundle: Bundle, 
     listed = results(closed("review"));
     lines.push("", `할 일은 모두 마쳤고, 검토 칸의 ${progress.review}개가 사람의 확인을 기다립니다.`, ...resultLines(closed("review"), true),
       "", `다음: 사용자에게 검토를 요청합니다. 사람이 완료 칸으로 옮긴 뒤 ${command}로 마무리합니다.`);
+  } else if (verify) {
+    command = `relay loop check ${ref}`;
+    listed = results(closed("done"));
+    lines.push("", `결과가 없는 Task ${missingResults.length}개를 확인해야 합니다. 설계 채택과 회신은 보류합니다.`,
+      ...resultLines(closed("done"), true), "", `다음: ${command}`);
   } else {
     listed = results(closed("done"));
     delivery = bundle.blueprint ? await replyTarget(config, bundle.blueprint, tasks) : null;
@@ -149,23 +184,25 @@ async function report(c: Command, tools: Tools, config: Config, bundle: Bundle, 
       : delivery ? ` 이 블루프린트의 전달 ${delivery.id}에는 수신함 회신을 이미 보냈습니다(덧붙이려면 relay inbox reply ${delivery.id} --stdin).`
       : delivery === undefined ? " 블루프린트 전달로 받은 일이면 relay inbox reply <deliveryId> --stdin으로 결과를 회신합니다." : "";
     lines.push("", `모든 Task 완료 · ${progress.done}/${progress.total}`, ...resultLines(closed("done"), false),
+      `최초 요청과 완료 조건을 결과에 대조하세요. 누락된 일 확인: relay loop check ${ref}`,
       "", `다음: loop가 끝났습니다.${bundle.design ? ` 세션 요약(relay update --summary)에 설계 메모 ID ${bundle.design.slice(0, 8)}를 적습니다.` : ""}${reply}`);
   }
-  print(c, tools, { schemaVersion: 1, stage: state.stage, design: bundle.design, ...(designStatus !== undefined ? { designStatus } : {}), blueprint: bundle.blueprint, blueprintSlug: slug,
+  print(c, tools, { schemaVersion: 1, stage: verify ? "verify" : state.stage, missingResults, design: bundle.design, ...(designStatus !== undefined ? { designStatus } : {}), blueprint: bundle.blueprint, blueprintSlug: slug,
     progress, current, upcoming, foreign: state.foreign, command, ...(listed ? { results: listed } : {}),
     ...(state.stage === "done" && bundle.blueprint && delivery !== undefined ? { delivery: delivery ? { id: delivery.id, state: delivery.state, replied: delivery.replied } : null } : {}), ...extra.data }, lines.join("\n"));
 }
 
-/** 설계 메모의 상태가 초안이면 채택으로 바꾼다. 다른 상태(이미 채택·대체됨)나 문서 정보가 없는 메모는 건드리지 않는다. 지금 상태를 함께 돌려준다. */
-async function adopt(config: Config, design: string): Promise<{ adopted: boolean; status: DocStatus | null }> {
+/** 후속 작업이 생기면 채택한 설계를 초안으로 되돌린다. 대체된 문서와 일반 메모는 그대로 둔다. */
+async function syncDesign(config: Config, design: string, ready: boolean): Promise<{ changed: boolean; status: DocStatus | null }> {
   try {
     return await withIndex(config, async (api) => {
       const status = (await api.metaList()).items.find((item) => item.noteId === design)?.docStatus ?? null;
-      if (status !== "draft") return { adopted: false, status };
-      await api.setMeta({ noteId: design, docStatus: "adopted" });
-      return { adopted: true, status: "adopted" as const };
+      if (status !== (ready ? "draft" : "adopted")) return { changed: false, status };
+      const target: DocStatus = ready ? "adopted" : "draft";
+      await api.setMeta({ noteId: design, docStatus: target });
+      return { changed: true, status: target };
     });
-  } catch { return { adopted: false, status: null }; }
+  } catch { return { changed: false, status: null }; }
 }
 
 export function loopCommands(program: Command, tools: Tools) {
@@ -188,12 +225,35 @@ export function loopCommands(program: Command, tools: Tools) {
   }
   withBundle(loop.command("status").description("지금 단계와 다음에 부를 명령 (아무것도 바꾸지 않음)")).action((o: Options, c: Command) => status(o, c));
 
+  withBundle(loop.command("check").description("설계 원문·완료 조건·결과와 누락된 기록을 대조하고 후속 작업 방법을 보임 (읽기 전용)"))
+    .action(async (own: Options, c: Command) => {
+      const o = merged(own, c);
+      const config = loadConfig(c.optsWithGlobals().dataDir);
+      const all = (await withTasks(config, false, (access) => access.tasks())).items;
+      const bundle = await bundleOf(tools, config, o, all, actorOf(o));
+      const tasks = members(all, bundle);
+      const ref = refOf(bundle);
+      const note = bundle.design ? (await tools.memoIndex(config)).resolve(bundle.design) : null;
+      const blueprint = !note && bundle.blueprint ? resolveBlueprint((await loadBlueprints(config)).items, bundle.blueprint) : null;
+      const source = note?.kind === "note" ? note.body : blueprint?.description ?? "";
+      const items = tasks.map((task) => ({ id: task.id, title: task.title, memo: task.memo, status: task.status, result: lastResult(task) }));
+      const missingResults = items.filter((item) => item.status === "done" && !item.result).map((item) => item.id);
+      const followUp = `relay loop start ${ref}${bundle.design && bundle.blueprint ? ` --blueprint ${bundle.blueprint}` : ""} --plan <후속작업.json>`;
+      const lines = ["최초 요청과 아래 설계·실제 결과를 대조하세요. 결과 기록만으로 요구사항 충족을 판단할 수 없습니다.",
+        "", source || "설계 본문이 없습니다. 최초 요청을 직접 확인하세요.",
+        ...items.flatMap((item) => ["", `[${item.status}] ${item.title} · ${item.id}`, `내용·완료 조건: ${item.memo || "미기재"}`, `결과: ${item.result || "미기재"}`]),
+        ...missingResults.map((id) => `결과 확인 후 relay task done ${id} --result "<한 일과 검증 근거>" 또는 relay task reopen ${id}`),
+        "", `빠진 작업을 추가하려면 ${followUp}`, `보완 후 진행: relay loop next ${ref}`];
+      print(c, tools, { schemaVersion: 1, ...bundle, source, items, missingResults, followUp }, lines.join("\n"));
+    });
+
   /** 진행 중 Task를 끝내고(결과가 있을 때만) 다음 할 일을 시작한다. 남은 일이 없으면 설계 메모를 채택으로 바꾼다. */
-  async function advance(c: Command, config: Config, bundle: Bundle, actor: TaskActor, o: { result?: string; review?: boolean; take?: boolean; full?: boolean }, extra: Extra = {}) {
+  async function advance(c: Command, config: Config, bundle: Bundle, actor: TaskActor, o: { task?: string; result?: string; review?: boolean; take?: boolean; full?: boolean }, extra: Extra = {}) {
     const closing = o.result !== undefined || o.review === true;
     const result = o.result?.trim();
     if (o.result !== undefined && !result) invalid("--result가 비어 있습니다. 무엇을 했고 어떻게 확인했는지 적습니다.");
-    if (closing && !o.review && !result) invalid("완료하려면 --result \"<한 일과 확인한 방법>\"을 적습니다.");
+    if (o.task !== undefined && !closing) invalid("--task는 --result 또는 --review와 함께 씁니다.");
+    if (result && result.length > MAX_TASK_LOG_TEXT) invalid(`--result는 ${MAX_TASK_LOG_TEXT}자 이내로 적습니다.`);
     const done = await withTasks(config, true, async (access) => {
       let all = (await access.tasks()).items;
       const before = loopState(members(all, bundle), actor);
@@ -201,10 +261,17 @@ export function loopCommands(program: Command, tools: Tools) {
       let touched: Task[] = [];
       const apply = (changed: Task[]) => { touched = merge(touched, changed); all = merge(all, changed); };
       if (closing) {
+        if (o.task !== undefined && resolveTask(all, o.task).id !== before.current?.id) conflict("지정한 Task가 현재 진행 중인 Task와 다릅니다. relay loop로 상태를 확인하세요.");
         if (!before.current) invalid("진행 중인 Task가 없어 결과를 남길 곳이 없습니다. 결과 없이 relay loop next를 불러 다음 Task를 시작합니다.");
+        if (before.foreign && !actor.sessionId) conflict("담당 세션이 있는 Task입니다. --session-id로 실제 세션을 지정하세요.");
         if (before.foreign && !o.take) {
           const owner = startedBy(before.current!);
           throw new RelayError("CONFLICT", `진행 중인 Task 「${label(before.current!)}」는 다른 세션(${owner?.provider ?? "세션"} ${owner?.sessionId?.slice(0, 8)})이 시작했습니다. 그 세션의 일이면 끝내지 않습니다. 이어받았으면 --take를 붙입니다.`, 2, 409);
+        }
+        // 예전 클라이언트의 재전송도 다음 Task에 잘못 기록하지 않는다.
+        if (o.task === undefined && members(all, bundle).some((task) => task.log.some((entry) =>
+          entry.kind === (o.review ? "review" : "done") && entry.text === (result ?? "")))) {
+          conflict("이미 같은 결과가 기록되어 있습니다. 다른 Task라면 --task <ID>로 대상을 지정하세요.");
         }
         apply(stepTask(all, before.current!.id, { kind: o.review ? "review" : "done", ...(result ? { text: result } : {}), actor }));
         lines.push(`[${o.review ? "검토" : "완료"}] ${label(before.current!)} · ID: ${before.current!.id.slice(0, 8)}`);
@@ -215,20 +282,23 @@ export function loopCommands(program: Command, tools: Tools) {
       if (touched.length) await access.apply(parseTaskBatch({ upserts: touched, deletes: [] }));
       return { all, lines, changed: touched.length > 0 };
     });
-    const stage = loopState(members(done.all, bundle), actor).stage;
-    const design = stage === "done" && bundle.design ? await adopt(config, bundle.design) : null;
-    const adopted = design?.adopted === true;
+    const tasks = members(done.all, bundle);
+    const ready = loopState(tasks, actor).stage === "done" && tasks.every(lastResult);
+    const design = bundle.design && (ready || done.changed || extra.data?.changed || tasks.some((task) => task.status === "done"))
+      ? await syncDesign(config, bundle.design, ready) : null;
+    const adopted = ready && design?.changed === true;
     await report(c, tools, config, bundle, done.all, actor, { full: o.full === true, ...(design ? { designStatus: design.status } : {}),
       lines: [...(extra.lines ?? []), ...done.lines, ...(adopted ? [`설계 메모를 채택(adopted)으로 바꿨습니다 · 메모 ID: ${bundle.design}`]
-        : design?.status === "adopted" ? [`설계 메모는 이미 채택 상태입니다 · 메모 ID: ${bundle.design}`] : [])],
-      data: { ...extra.data, changed: done.changed || Boolean(extra.data?.changed), adopted } });
+        : design?.changed ? ["후속 확인이 남아 설계 메모를 초안으로 돌렸습니다."] : design?.status === "adopted" ? [`설계 메모는 이미 채택 상태입니다 · 메모 ID: ${bundle.design}`] : [])],
+      data: { ...extra.data, changed: done.changed || Boolean(design?.changed || extra.data?.changed), adopted } });
   }
 
   withBundle(loop.command("next").description("진행 중 Task를 --result로 끝내고 다음 할 일을 시작해 보임. 결과 없이 부르면 지금 Task를 다시 보이거나(진행 중이 있을 때) 다음 Task를 시작. 남은 일이 없으면 마무리"))
+    .option("--task <id>", "결과를 기록할 현재 Task ID (재시도 시 다음 Task 변경 방지)")
     .option("--result <text>", "끝낸 Task의 결과 한두 줄: 무엇을 했고 어떻게 확인했는지")
     .option("--review", "완료 대신 검토 칸으로 옮김 (사람의 확인이 필요할 때)")
     .option("--take", "다른 세션이 시작한 진행 중 Task를 이어받아 끝냄")
-    .action(async (own: Options & { result?: string; review?: boolean; take?: boolean }, c: Command) => {
+    .action(async (own: Options & { task?: string; result?: string; review?: boolean; take?: boolean }, c: Command) => {
       const o = merged(own, c);
       const config = loadConfig(c.optsWithGlobals().dataDir);
       const actor = actorOf(o);
@@ -236,7 +306,7 @@ export function loopCommands(program: Command, tools: Tools) {
       await advance(c, config, await bundleOf(tools, config, o, all, actor), actor, o);
     });
 
-  withBundle(loop.command("start").description("한 번에 등록하고 시작: 설계 메모를 남기고(--design-file), Task를 업무 보드에 순서대로 올리고(--plan), 첫 Task를 시작해 보임. 이미 등록된 묶음이면 이어서 함"))
+  withBundle(loop.command("start").description("한 번에 등록하고 시작: 설계 메모를 남기고(--design-file), Task를 업무 보드에 순서대로 올리고(--plan), 첫 Task를 시작해 보임. 기존 묶음에는 새 Task만 추가"))
     .option("--design-file <path>", "설계 글(Markdown, UTF-8). 새 설계 메모로 저장하고, 같은 폴더에 같은 제목의 메모가 있으면 그 메모를 고침")
     .option("--plan <file>", "Task 분해 JSON {project, provider, tasks:[{title, memo, notes}]} (-는 표준 입력, relay task plan과 같은 모양)")
     .option("--title <text>", "설계 메모의 제목 (생략하면 글의 첫 # 제목)")
@@ -273,36 +343,44 @@ export function loopCommands(program: Command, tools: Tools) {
       const designRef = o.design ?? plan.design;
       if (body === null && !designRef && !blueprint) invalid("묶음의 열쇠가 필요합니다: --design-file <설계.md>(새 설계 메모)나 --design <메모 ID>, 또는 --blueprint <ID>.");
 
+      for (const item of plan.tasks) if (item.notes?.length) { const index = await tools.memoIndex(config); item.notes = [...new Set(item.notes.map((id) => noteId(index, id, "notes")))]; }
+
       // 설계 메모: 새 글이면 쓰고(같은 제목이면 고치고), 있는 메모면 ID를 확인한다.
       const memoLines: string[] = [];
       let design: string | null = null;
       let memo: { action: string; noteId: string } | null = null;
       if (body !== null) {
         const title = o.title?.trim() || undefined;
-        const written = await putNote(config, { path: o.path ?? (project ? `${project}/설계` : "설계"), body, ...(title ? { title } : {}) });
+        const written = await putNote(config, { path: o.path ?? (project ? `${project}/설계` : "설계"), body, ...(title ? { title } : {}),
+          beforeUpdate: async (note) => {
+            const all = (await withTasks(config, false, (access) => access.tasks())).items;
+            const target = { design: note.id, blueprint: blueprint?.id ?? null };
+            if (!additions(all, target, plan).tasks.length && loopState(members(all, target)).stage === "done") {
+              conflict("완료한 설계의 본문이 달라졌습니다. 새 Task를 계획에 추가하거나 변경할 Task를 먼저 reopen하세요.");
+            }
+          } });
         design = written.item.id;
         memo = { action: written.action, noteId: design };
         try { await withIndex(config, (api) => api.setMeta({ noteId: written.item.id, docType: "design", ...(written.action === "created" ? { docStatus: "draft" as const } : {}), ...(project ? { project } : {}) })); } catch { /* 문서 정보를 모르는 옛 서버: 메모는 남는다. */ }
         const word = { created: "설계 메모를 썼습니다", updated: "설계 메모를 고쳤습니다", unchanged: "설계 메모는 그대로입니다" }[written.action];
         memoLines.push(`${word}: ${written.item.title.trim() || "제목 없는 메모"} · 메모 ID: ${design} · 위치: ${written.path.map((part) => part.name).join(" › ") || "최상위"}`);
       } else if (designRef) design = noteId(await tools.memoIndex(config), designRef, "--design");
-      for (const item of plan.tasks) if (item.notes?.length) { const index = await tools.memoIndex(config); item.notes = [...new Set(item.notes.map((id) => noteId(index, id, "notes")))]; }
 
       const bundle: Bundle = { design, blueprint: blueprint?.id ?? null };
       const registered = await withTasks(config, true, async (access) => {
         const all = (await access.tasks()).items;
-        const existing = members(all, bundle);
-        // 이미 등록된 묶음이면 다시 등록하지 않는다(같은 명령을 다시 불러도 Task가 겹치지 않는다).
-        if (existing.length) return { created: [] as Task[], existing: existing.length };
-        const planned = planTasks(all, { ...plan, project, design, blueprint: bundle.blueprint }, () => crypto.randomUUID());
+        const { tasks, retained, existing } = additions(all, bundle, plan);
+        if (!tasks.length) return { created: [] as Task[], retained, existing };
+        const planned = planTasks(all, { ...plan, tasks, project, design, blueprint: bundle.blueprint }, () => crypto.randomUUID());
         const batch = parseTaskBatch({ upserts: planned.upserts, deletes: [] });
         await access.apply(batch);
         const byId = new Map(batch.upserts.map((item) => [item.id, item]));
-        return { created: planned.ids.map((id) => byId.get(id)!), existing: 0 };
+        return { created: planned.ids.map((id) => byId.get(id)!), retained, existing };
       });
-      const lines = [...memoLines, ...(registered.existing
-        ? [`이 묶음에는 이미 Task ${registered.existing}개가 등록돼 있어 새로 등록하지 않고 이어서 합니다. Task를 더하려면 relay task add "<제목>" ${refOf(bundle, blueprint?.slug)} --board`]
-        : [`Task ${registered.created.length}개를 업무 보드 「할 일」 칸에 순서대로 등록했습니다.`, ...registered.created.map((item, at) => `${at + 1}. ${label(item)} · ID: ${item.id.slice(0, 8)}`)])];
-      await advance(c, config, bundle, actor, { full: o.full === true }, { lines, data: { memo, created: registered.created.map((item) => item.id), changed: registered.created.length > 0 || (memo !== null && memo.action !== "unchanged") } });
+      const lines = [...memoLines];
+      if (registered.existing) lines.push(`기존 Task ${registered.existing}개를 유지했습니다. 이번 계획에서 빠진 항목 ${registered.retained.length}개도 삭제하지 않았습니다.`);
+      if (registered.created.length) lines.push(`새 Task ${registered.created.length}개를 등록했습니다.`,
+        ...registered.created.map((item, at) => `${at + 1}. ${label(item)} · ID: ${item.id.slice(0, 8)}`));
+      await advance(c, config, bundle, actor, { full: o.full === true }, { lines, data: { memo, retained: registered.retained, created: registered.created.map((item) => item.id), changed: registered.created.length > 0 || (memo !== null && memo.action !== "unchanged") } });
     });
 }

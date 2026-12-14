@@ -378,7 +378,7 @@ export function loopState(bundle: Task[], actor?: TaskActor): LoopState {
   const upcoming = nextTask(bundle.filter((task) => task.status === "todo"));
   const owner = current ? startedBy(current)?.sessionId ?? null : null;
   return { stage: !bundle.length ? "plan" : current || upcoming ? "work" : progress.review ? "review" : "done", progress, current, upcoming,
-    foreign: Boolean(session && owner && owner !== session) };
+    foreign: Boolean(actor && owner && owner !== session) };
 }
 
 export type TaskPlanItem = { id: string | null; title: string; memo: string | null; notes: string[] | null; provider: TaskProvider | null | undefined; project: string | null };

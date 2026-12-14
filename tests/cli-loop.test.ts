@@ -43,7 +43,7 @@ describe("relay loop", () => {
     expect(started.current).toMatchObject({ title: "재시도 큐 만들기", status: "doing", board: true, project: "shop", provider: "anthropic", design: started.design });
     expect(started.current!.log.at(-1)).toMatchObject({ kind: "start", provider: "anthropic", sessionId: "session-me" });
     expect(started.upcoming!.title).toBe("화면에 상태 보이기");
-    expect(started.command).toBe(`relay loop next --design ${started.design!.slice(0, 8)} --result "<한 일과 확인한 방법>"`);
+    expect(started.command).toBe(`relay loop next --design ${started.design!.slice(0, 8)} --task ${started.current!.id} --result "<한 일과 확인한 방법>"`);
     // 설계 메모는 <프로젝트>/설계 폴더에 유형 design · 초안으로 남는다.
     const memo = json<{ item: { title: string; body: string }; path: Array<{ id: string; name: string }>; meta: { docType: string; docStatus: string; project: string } | null }>(dir, ["memo", "--find", started.design!]);
     expect(memo.item.title).toBe("결제 재시도 설계");
@@ -125,6 +125,55 @@ describe("relay loop", () => {
     expect(run(dir, ["loop", "next", ...ref], ME).stdout).toContain("설계 메모는 이미 채택 상태입니다");
   });
 
+  test("담당 세션 누락과 결과 재전송을 거절하고 명시한 다음 Task에는 같은 결과도 허용한다", () => {
+    const first = json(dir, ["loop", "start", "--design-file", file("d.md", "# 재시도"), "--plan", plan([{ title: "A" }, { title: "B" }])], ME);
+    const next = ["loop", "next", "--design", first.design!, "--result", "테스트 통과"];
+    for (const args of [next, [...next, "--take"]]) expect(run(dir, args).code).toBe(2);
+    const guarded = [...next, "--task", first.current!.id];
+    const second = json(dir, guarded, ME);
+    expect(second.current!.title).toBe("B");
+    for (const args of [guarded, next, [...guarded, "--review", "--take"]]) {
+      expect(run(dir, args, ME).code).toBe(2);
+    }
+    expect(json(dir, ["loop"], ME)).toMatchObject({ progress: { doing: 1, done: 1 }, current: { title: "B" } });
+    expect(json(dir, [...next, "--task", second.current!.id, "--take"], OTHER)).toMatchObject({ stage: "done", adopted: true });
+  });
+
+  test("완료 후 바뀐 계획은 새 항목만 시작하고 같은 계획을 다시 보내도 중복하지 않는다", () => {
+    const design = file("d.md", "# 확장\n원문");
+    const original = [{ title: "A", memo: "단위 테스트" }, { title: "B" }];
+    const start = ["loop", "start", "--design-file", design, "--plan", plan(original)];
+    const first = json(dir, start, ME);
+    for (const result of ["A 검사", "B 검사"]) json(dir, ["loop", "next", "--result", result], ME);
+    file("d.md", "# 확장\n추가 요구");
+    expect(run(dir, start, ME).code).toBe(2);
+    plan([{ title: "A", memo: "변경된 조건" }]);
+    expect(run(dir, start, ME).code).toBe(2);
+    expect(json(dir, ["loop", "check", "--design", first.design!])).toMatchObject({ source: "# 확장\n원문" });
+    plan([...original, { title: "C", memo: "통합 테스트" }]);
+    const third = json(dir, start, ME);
+    expect(third).toMatchObject({ stage: "work", designStatus: "draft", progress: { done: 2, total: 3 }, current: { title: "C" } });
+    expect(third.created).toHaveLength(1);
+    expect(json(dir, start, ME)).toMatchObject({ created: [], current: { id: third.current!.id } });
+    expect(json(dir, ["loop", "check"], ME)).toMatchObject({ source: "# 확장\n추가 요구", items: expect.arrayContaining([
+      expect.objectContaining({ title: "A", result: "A 검사" }), expect.objectContaining({ title: "C", memo: "통합 테스트" }),
+    ]) });
+    expect(json(dir, ["loop", "next", "--result", "C 검사"], ME)).toMatchObject({ stage: "done", adopted: true });
+  });
+
+  test("되돌리기 전의 기록으로 채택하지 않고 결과가 보완되면 마무리한다", () => {
+    const first = json(dir, ["loop", "start", "--design-file", file("d.md", "# 재검증"), "--plan", plan([{ title: "A" }])], ME);
+    const ref = ["--design", first.design!];
+    const id = first.current!.id;
+    json(dir, ["loop", "next", "--result", "이전 결과"], ME);
+    json(dir, ["task", "reopen", id]);
+    json(dir, ["task", "done", id]);
+    expect(json(dir, ["loop", "next", ...ref], ME)).toMatchObject({ stage: "verify", missingResults: [id], designStatus: "draft", adopted: false });
+    expect(run(dir, ["loop", "check", ...ref]).stdout).toContain(`relay task reopen ${id}`);
+    json(dir, ["task", "done", id, "--result", "재검증 통과"]);
+    expect(json(dir, ["loop", "next", ...ref], ME)).toMatchObject({ stage: "done", adopted: true, missingResults: [] });
+  });
+
   test("프로젝트 자리에 폴더 경로를 주면 폴더 이름을 프로젝트로 쓴다", () => {
     const design = file("design.md", "# 경로 설계\n");
     const started = json(dir, ["loop", "start", "--design-file", design, "--plan", plan([{ title: "하나" }]), "--project", "C:\\Users\\someone\\work\\shop-api\\"], ME);
@@ -155,7 +204,7 @@ describe("relay loop", () => {
     expect(run(dir, ["task", "show", started.current!.id]).stdout).toContain(`- 블루프린트: search-plan · ID: ${created.item.id}`);
 
     // 사람이 화면에서(여기서는 relay task로) 지금 Task를 끝내고 다음 것을 되돌려도 loop는 묶음의 상태를 그대로 읽는다.
-    json(dir, ["task", "done", started.current!.id]);
+    json(dir, ["task", "done", started.current!.id, "--result", "색인 검사 통과"]);
     const next = json(dir, ["loop", "next", "--blueprint", "search-plan"], ME);
     expect(next.current).toMatchObject({ title: "측정하기", status: "doing" });
     const done = run(dir, ["loop", "next", "--result", "p95 120ms → 40ms"], ME);
