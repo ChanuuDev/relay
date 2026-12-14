@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { createServer as httpServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -1024,8 +1024,15 @@ async function handoffCheck() {
   await mkdir(join(dir, "electron-profile"));
   await copyFile("dist/relay.exe", cli);
   await writeFile(join(data, "config.json"), JSON.stringify({ mode: "local", webPort: local }));
-  launch(cli, ["web", "--port", String(local), "--data-dir", data]);
-  await wait(() => fetch(base + "/api/v1/health").catch(() => null), "handoff service");
+  const startServer = async () => {
+    const server = launch(cli, ["web", "--port", String(local), "--data-dir", data]);
+    await wait(async () => {
+      const res = await fetch(base + "/api/v1/health").catch(() => null);
+      return res?.ok && Number(res.headers.get("Relay-Pid")) === server.pid;
+    }, "handoff service");
+    return server;
+  };
+  let server = await startServer();
   const helper = async (file, args, extra = {}) => {
     const child = launch(file, args, { ...options, ...extra });
     const [code] = await once(child, "exit", { signal: AbortSignal.timeout(30000) });
@@ -1035,6 +1042,38 @@ async function handoffCheck() {
   const electron = "node_modules/electron/dist/electron.exe";
   const exporter = resolve("desktop-tauri/handoff/export.cjs");
   assert.equal(await helper(electron, [exporter, "--seed-fixture"]), 0, "seed");
+  if (process.argv.includes("--handoff-restart")) {
+    const stopServer = async () => {
+      const exited = once(server, "exit");
+      server.kill();
+      await exited;
+      children.splice(children.indexOf(server), 1);
+    };
+    assert.equal(await helper(electron, [exporter], { RELAY_TRIAL_CHECKPOINT: "handoff-images" }), 4, "pending");
+    await stopServer();
+    const original = join(dir, "original-data");
+    await rename(data, original);
+    await mkdir(data);
+    await copyFile(join(original, "config.json"), join(data, "config.json"));
+    server = await startServer();
+    assert.equal(await helper(preview, ["--trial-resume"]), 5, "different database at same port");
+    await stopServer();
+    await rename(data, join(dir, "replacement-data"));
+    await rename(original, data);
+    server = await startServer();
+    assert.equal(await helper(preview, ["--trial-resume"]), 0, "resume with original database");
+    const back = (extra) => helper(electron, [exporter, "--return"], extra);
+    assert.notEqual(await back({ RELAY_TRIAL_CHECKPOINT: "return-images" }), 0);
+    await readFile(join(dir, "preview-return.bin"));
+    await stopServer();
+    server = await startServer();
+    assert.equal(await back(), 0, "resume return after restart");
+    await stopServer();
+    server = await startServer();
+    assert.equal(await helper(electron, [exporter, "--reenter"]), 0, "reenter after restart");
+    console.log("replacement rejected, forward and reverse resume and reentry across restarts OK");
+    return;
+  }
   const cycle = process.argv.includes("--cycle");
   if (process.argv.includes("--return") || cycle) {
     assert.equal(await helper(electron, [exporter]), 0, "common baseline");
@@ -1654,7 +1693,12 @@ const deadline = setTimeout(async () => {
   await stopChildren();
 }, 180_000);
 try {
-  if (process.argv.includes("--handoff") || process.argv.includes("--return") || process.argv.includes("--cycle")) {
+  if (
+    process.argv.includes("--handoff-restart") ||
+    process.argv.includes("--handoff") ||
+    process.argv.includes("--return") ||
+    process.argv.includes("--cycle")
+  ) {
     await handoffCheck();
   } else if (process.argv.includes("--startup")) {
     await startupCheck();

@@ -148,6 +148,18 @@ fn validate(page: &WebviewWindow, bundle: &Value) -> Result<()> {
     Ok(())
 }
 
+fn check_store(snapshot: &Value, store: &Value, pid: u32) -> Result<()> {
+    // 기존 기록은 같은 프로세스에서만 허용한다.
+    let matches = match snapshot.get("store") {
+        Some(saved) => saved == store,
+        None => snapshot["pid"] == pid,
+    };
+    if !matches {
+        return Err(CONFLICT);
+    }
+    Ok(())
+}
+
 fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Result<()> {
     let pending = root.join("preview-transfer.bin");
     let done = root.join("preview-transfer.done");
@@ -168,11 +180,16 @@ fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Result<()> {
         }
         data
     };
-    let bundle: Value = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
+    let mut bundle: Value = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
     let pid = runtime.attached_pid().ok_or(INVALID)?;
+    let store = runtime.handoff_store()?;
+    if resume {
+        check_store(&bundle, &store, pid)?;
+    } else if bundle["pid"] != pid {
+        return Err(INVALID);
+    }
     if bundle["format"] != 1
         || bundle["source"] != "electron"
-        || bundle["pid"] != pid
         || bundle["port"] != runtime.port
         || bundle["scope"] != root.file_name().and_then(|v| v.to_str()).ok_or(INVALID)?
     {
@@ -186,6 +203,7 @@ fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Result<()> {
             json!(url)
         ),
     )?;
+    bundle["store"] = store.clone();
     validate(page, &bundle)?;
     let saved = &bundle["settings"];
     let entries = saved.as_object().ok_or(INVALID)?;
@@ -226,7 +244,11 @@ fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Result<()> {
         return Err(CONFLICT);
     }
     if !resume {
-        save(root, &pending, &bytes)?;
+        save(
+            root,
+            &pending,
+            &serde_json::to_vec(&bundle).map_err(|_| INVALID)?,
+        )?;
     }
     if previous.is_empty() && !images.is_empty() {
         wallpaper::restore(page, images, false)?;
@@ -253,7 +275,7 @@ fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Result<()> {
     if eval(page, &apply)? != true
         || switch::snapshot(page)? != *saved
         || !runtime.active()
-        || runtime.validate_config().map_err(|_| INVALID)?.is_some()
+        || runtime.handoff_store()? != store
         || runtime.status().is_err()
     {
         return Err(CONFLICT);

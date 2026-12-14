@@ -36,6 +36,39 @@ fn replace(path: &Path, expected: &[u8], bytes: &[u8]) -> Result<()> {
 }
 
 impl Runtime {
+    // 로컬 시험 프로필은 storeId/epoch가 없는 SQLite만 허용한다.
+    pub(crate) fn handoff_store(&self) -> Result<Value> {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::{
+            Foundation::HANDLE,
+            Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION},
+        };
+        if self.validate_config().map_err(|_| INVALID)?.is_some() || self.attached_pid().is_none() {
+            return Err(INVALID);
+        }
+        let path = self.data.join("relay.db");
+        if !fs::symlink_metadata(&path).map_err(|_| INVALID)?.is_file() {
+            return Err(INVALID);
+        }
+        let file = fs::File::open(path).map_err(|_| INVALID)?;
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info) }
+            .map_err(|_| INVALID)?;
+        if info.dwFileAttributes & 0x400 != 0
+            || info.nNumberOfLinks != 1
+            || (info.nFileIndexHigh == 0 && info.nFileIndexLow == 0)
+        {
+            return Err(INVALID);
+        }
+        let created = info.ftCreationTime;
+        Ok(json!({
+            "build": self.expected_build,
+            "volume": info.dwVolumeSerialNumber,
+            "file": [info.nFileIndexHigh, info.nFileIndexLow],
+            "created": [created.dwHighDateTime, created.dwLowDateTime]
+        }))
+    }
+
     fn storage_check(&self, remote: bool) -> Result<()> {
         if !self.owned()
             || self.validate_config().map_err(|_| INVALID)?.is_some() != remote

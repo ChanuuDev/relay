@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.53.0 (2026-12-15)
+
+- Tauri Preview에서 같은 로컬 서버를 재시작한 뒤 프로필 인계를 이어갈 수 있습니다. 같은 경로에 다른 SQLite 파일이 열리면 인계를 중단합니다.
+
 ## 1.52.0 (2026-12-15)
 
 - Tauri Preview 격리 프로필에서 복귀 후 재전환과 반복 인계를 지원합니다. 양쪽 자료를 순번별로 암호화해 보관하고 중단된 전환을 이어갑니다.

@@ -252,12 +252,17 @@ pub(super) fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Resul
     if bytes.len() as u64 > LIMIT {
         return Err(INVALID);
     }
-    let electron: Value = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
+    let mut electron: Value = serde_json::from_slice(&bytes).map_err(|_| INVALID)?;
     let pid = runtime.attached_pid().ok_or(INVALID)?;
+    if electron["pid"] != pid {
+        return Err(INVALID);
+    }
+    let store = runtime.handoff_store()?;
+    check_store(&baseline, &store, pid)?;
+    electron["store"] = store.clone();
     for snapshot in [&baseline, &electron] {
         if snapshot["format"] != 1
             || (snapshot["source"] != "electron" && snapshot["source"] != "tauri")
-            || snapshot["pid"] != pid
             || snapshot["port"] != runtime.port
             || snapshot["scope"] != root.file_name().and_then(|s| s.to_str()).ok_or(INVALID)?
         {
@@ -279,7 +284,7 @@ pub(super) fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Resul
     }
     validate(page, &electron)?;
     let mut webview = source(page)?;
-    for key in ["format", "scope", "port", "pid"] {
+    for key in ["format", "scope", "port", "pid", "store"] {
         webview[key] = electron[key].clone();
     }
     webview["source"] = json!("tauri");
@@ -291,6 +296,9 @@ pub(super) fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Resul
     let resume = pending.try_exists().map_err(|_| INVALID)?;
     let before = if resume {
         let mut saved: Value = serde_json::from_slice(&read(&pending)?).map_err(|_| INVALID)?;
+        check_store(&saved["from"], &store, pid)?;
+        saved["from"]["pid"] = json!(pid);
+        saved["from"]["store"] = store.clone();
         if saved["generation"] != generation || saved["from"] != from {
             return Err(CONFLICT);
         }
@@ -300,7 +308,7 @@ pub(super) fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Resul
     };
     let result = plan(&baseline, &from, &before)?;
     compatible(&target, &before, &result)?;
-    if !runtime.active() || runtime.status().is_err() {
+    if !runtime.active() || runtime.status().is_err() || runtime.handoff_store()? != store {
         return Err(INVALID);
     }
     if !resume {
@@ -315,7 +323,7 @@ pub(super) fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Resul
     }
     if reenter {
         apply_webview(page, &target, &result)?;
-        if !runtime.active() || runtime.status().is_err() {
+        if !runtime.active() || runtime.status().is_err() || runtime.handoff_store()? != store {
             return Err(CONFLICT);
         }
         fs::rename(pending, done).map_err(|_| INVALID)?;
@@ -329,7 +337,7 @@ pub(super) fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Resul
         .map_err(|_| INVALID)?;
     let mut ack = [0u8; 2];
     reader.read_exact(&mut ack).map_err(|_| INVALID)?;
-    if &ack != b"ok" || !runtime.active() {
+    if &ack != b"ok" || !runtime.active() || runtime.handoff_store()? != store {
         return Err(CONFLICT);
     }
     fs::rename(pending, done).map_err(|_| INVALID)?;
