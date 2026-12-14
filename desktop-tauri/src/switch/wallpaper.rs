@@ -2,7 +2,7 @@ use super::{eval, ready, Result, UNSAVED};
 use serde_json::{json, Value};
 use tauri::WebviewWindow;
 
-fn call(page: &WebviewWindow, command: &str) -> Result<Value> {
+pub(crate) fn call(page: &WebviewWindow, command: &str) -> Result<Value> {
     if eval(page, &format!("window.__relayWallpapers.run({command})"))? != true {
         return Err(UNSAVED);
     }

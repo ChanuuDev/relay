@@ -61,7 +61,7 @@
     written = [],
     parts = [],
     incoming = [];
-  async function commit(remove) {
+  async function commit(remove, replacing = false) {
     if (remove && !written.length) return;
     const db = await open(!remove);
     try {
@@ -72,7 +72,8 @@
         const store = tx.objectStore(table);
         const count = store.count();
         count.onsuccess = () => {
-          if (count.result !== (remove ? written.length : 0)) return tx.abort();
+          if (count.result !== (remove ? written.length : replacing ? source.length : 0)) return tx.abort();
+          if (replacing) for (const { meta } of source) store.delete(meta.id);
           if (remove) for (const meta of written) store.delete(meta.id);
           else
             for (const { blob, meta } of incoming) {
@@ -119,6 +120,13 @@
       const valid = same(written, manifest(await read()));
       source = written.map((meta) => ({ meta }));
       return valid;
+    },
+    async replace() {
+      check(await api.verify());
+      await commit(false, true);
+      incoming = [];
+      source = await read();
+      return same(written, manifest(source));
     },
     async rollback() {
       if (written.length && same(written, manifest(await read()))) await commit(true);

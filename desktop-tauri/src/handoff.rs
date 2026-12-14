@@ -1,4 +1,5 @@
-//! 같은 격리 서버에 연결된 Electron과 WebView2 사이의 최초 인계.
+//! 같은 격리 서버에 연결된 Electron과 WebView2 사이의 인계와 복귀.
+mod restore;
 use crate::{
     runtime::Runtime,
     switch::{self, eval, wallpaper},
@@ -250,7 +251,12 @@ fn run(page: &WebviewWindow, root: &Path, runtime: &Runtime) -> Result<()> {
     Ok(())
 }
 
-pub fn open(app: &AppHandle, profile: PathBuf, runtime: Arc<Runtime>) -> tauri::Result<()> {
+pub fn open(
+    app: &AppHandle,
+    profile: PathBuf,
+    runtime: Arc<Runtime>,
+    returning: bool,
+) -> tauri::Result<()> {
     let url =
         tauri::Url::parse(&format!("http://127.0.0.1:{}/api/v1/health", runtime.port)).unwrap();
     let target = url.clone();
@@ -271,11 +277,14 @@ pub fn open(app: &AppHandle, profile: PathBuf, runtime: Arc<Runtime>) -> tauri::
     crate::origin::restrict(&page, url)?;
     let app = app.clone();
     std::thread::spawn(move || {
-        let result = run(&page, profile.parent().unwrap(), &runtime);
+        let task = if returning { restore::run } else { run };
+        let result = task(&page, profile.parent().unwrap(), &runtime);
         let code = match result {
             Ok(()) => 0,
             Err("paused") => 4,
             Err("conflict") => 5,
+            Err("expired") => 8,
+            Err("capacity") => 9,
             Err(_) => 6,
         };
         app.exit(code);

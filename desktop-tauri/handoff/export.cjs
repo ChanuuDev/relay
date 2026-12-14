@@ -53,6 +53,13 @@ async function exportTrial() {
     window.destroy();
     return 0;
   }
+  if (process.argv.includes("--restore-fixture")) {
+    const fixture = require("./restore-fixture.cjs");
+    await fixture(page, process.argv.at(-1));
+    page.session.flushStorageData();
+    window.destroy();
+    return 0;
+  }
   const settings = await page.executeJavaScript(script("switch/snapshot.js"));
   if (!settings) throw Error("unsettled");
   await page.executeJavaScript(script("wallpaper.js"));
@@ -73,17 +80,34 @@ async function exportTrial() {
     JSON.stringify(settings) !== JSON.stringify(await page.executeJavaScript(script("switch/snapshot.js")))
   )
     throw Error("changed");
-  window.destroy();
-  const child = spawn(join(__dirname, "..", "target", "debug", "relay-preview.exe"), ["--trial-handoff"], {
-    windowsHide: true,
-    stdio: ["pipe", "ignore", "ignore"],
-    env: { ...process.env, RELAY_TRIAL_PORTABLE: "1", RELAY_TRIAL_PROFILE: join(root, "preview-webview") },
-  });
+  const returning = process.argv.includes("--return");
+  if (!returning) window.destroy();
+  const child = spawn(
+    join(__dirname, "..", "target", "debug", "relay-preview.exe"),
+    [returning ? "--trial-return" : "--trial-handoff"],
+    {
+      windowsHide: true,
+      stdio: ["pipe", returning ? "pipe" : "ignore", "ignore"],
+      env: { ...process.env, RELAY_TRIAL_PORTABLE: "1", RELAY_TRIAL_PROFILE: join(root, "preview-webview") },
+    },
+  );
   child.stdin.on("error", () => {});
   const exit = once(child, "exit");
-  child.stdin.end(
-    JSON.stringify({ format: 1, source: "electron", scope: basename(root), pid, port, settings, images }),
-  );
+  const data = JSON.stringify({ format: 1, source: "electron", scope: basename(root), pid, port, settings, images });
+  if (returning) {
+    try {
+      child.stdin.write(data + "\n");
+      const restore = require("./restore.cjs");
+      const applied = await restore(child.stdout, page, settings, script("switch/snapshot.js"));
+      if (applied && (await probe()) === pid) {
+        page.session.flushStorageData();
+        window.destroy();
+        child.stdin.end("ok");
+      } else child.stdin.end();
+    } finally {
+      if (!child.stdin.writableEnded) child.stdin.end();
+    }
+  } else child.stdin.end(data);
   return (await exit)[0] ?? 7;
 }
 app.on("window-all-closed", () => {});

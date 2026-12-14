@@ -370,7 +370,9 @@ fn main() {
         .nth(1)
         .is_some_and(|arg| arg == "--trial-install");
     let resume = env::args_os().nth(1).is_some_and(|a| a == "--trial-resume");
-    let transfer = resume
+    let returning = env::args_os().nth(1).is_some_and(|a| a == "--trial-return");
+    let transfer = returning
+        || resume
         || env::args_os()
             .nth(1)
             .is_some_and(|a| a == "--trial-handoff");
@@ -388,7 +390,9 @@ fn main() {
         .join("preview-transfer.bin")
         .try_exists()
         .unwrap_or_else(|_| reject(runtime::Failure::ManualRecovery));
-    if pending != resume {
+    if pending != resume
+        || (!returning && root.join("preview-return.bin").try_exists().unwrap_or(true))
+    {
         reject::<()>(runtime::Failure::ManualRecovery);
     }
     if maintenance {
@@ -441,7 +445,7 @@ fn main() {
         .setup(move |app| {
             if let Some(runtime) = server {
                 if transfer {
-                    handoff::open(app.handle(), profile, runtime)?;
+                    handoff::open(app.handle(), profile, runtime, returning)?;
                 } else {
                     open_shell(app.handle(), profile, port, runtime)?;
                 }

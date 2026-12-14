@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.50.0 (2026-12-15)
+
+- 격리된 Tauri 시험 프로필에서 Electron으로 복귀할 때 최초 인계본을 기준으로 설정·대화별 초안·배경을 병합합니다. 충돌 시 쓰기를 보류하고, 중단된 복귀는 암호화된 백업과 대조해 이어갑니다.
+
 ## 1.49.0 (2026-12-15)
 
 - 격리된 Electron 시험 프로필에서 빈 Tauri 프로필로 설정·초안·배경을 옮기는 개발 도구를 추가했습니다. Windows 계정으로 인계 파일을 암호화하고 중단 복구와 중복 적용 차단을 지원합니다.

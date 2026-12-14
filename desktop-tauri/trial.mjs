@@ -1035,6 +1035,12 @@ async function handoffCheck() {
   const electron = "node_modules/electron/dist/electron.exe";
   const exporter = resolve("desktop-tauri/handoff/export.cjs");
   assert.equal(await helper(electron, [exporter, "--seed-fixture"]), 0, "seed");
+  if (process.argv.includes("--return")) {
+    assert.equal(await helper(electron, [exporter]), 0, "common baseline");
+    const fixture = (step) => helper(electron, [exporter, "--restore-fixture", step]);
+    await fixtureReturn({ helper, fixture, electron, exporter, options, preview, base });
+    return;
+  }
   assert.equal(
     await helper(electron, [exporter], { RELAY_TRIAL_CHECKPOINT: "handoff-images" }),
     4,
@@ -1079,6 +1085,65 @@ async function handoffCheck() {
   console.log(
     "Electron trial export, sealed checkpoint, WebView2 resume, duplicate prevention and reopened profile OK",
   );
+}
+
+async function fixtureReturn({ helper, fixture, electron, exporter, options, preview, base }) {
+  const debug = await port(),
+    endpoint = "http://127.0.0.1:" + debug;
+  const app = launch(preview, [], {
+    ...options,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
+  });
+  await wait(() => fetch(endpoint + "/json/version").catch(() => null), "return CDP");
+  const browser = await chromium.connectOverCDP(endpoint);
+  const main = await wait(
+    () =>
+      browser
+        .contexts()
+        .flatMap((c) => c.pages())
+        .find((p) => p.url() === base + "/"),
+    "source",
+  );
+  await main.locator("[data-shell=desktop]").waitFor({ timeout: 7000 });
+  await main.evaluate(async () => {
+    const db = await new Promise((resolve) => {
+      const r = indexedDB.open("relay-desktop");
+      r.onsuccess = () => resolve(r.result);
+    });
+    const tx = db.transaction("wallpaper", "readwrite"),
+      store = tx.objectStore("wallpaper");
+    const req = store.get("custom");
+    req.onsuccess = () => store.add({ blob: req.result, name: "새 배경", addedAt: 42 }, "img-new");
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = reject;
+    });
+    db.close();
+    localStorage.setItem("relay-wallpaper", JSON.stringify({ kind: "custom", id: "img-new" }));
+    localStorage.setItem("relay-theme", "dark");
+    localStorage.setItem(
+      "relay-chat-drafts-v1",
+      JSON.stringify({ newer: { text: "새 창", at: Date.now(), links: [], files: [] } }),
+    );
+  });
+  await delay(850);
+  await browser.close();
+  children.splice(children.indexOf(app), 1);
+  if (app.exitCode === null) {
+    const exited = once(app, "exit");
+    app.kill();
+    await exited;
+  }
+  assert.equal(await fixture("conflict"), 0, "edit old profile");
+  const back = (extra) => helper(electron, [exporter, "--return"], extra);
+  assert.equal(await back(), 5, "edit vs deletion");
+  assert.equal(await fixture("resolve"), 0, "no changes before resolution");
+  assert.notEqual(await back({ RELAY_TRIAL_CHECKPOINT: "return-images" }), 0);
+  assert(!(await readFile(join(dir, "preview-return.bin"))).includes("기존 창"));
+  assert.equal(await back(), 0, "resume");
+  assert.equal(await fixture("verify"), 0, "both drafts and image restored");
+  assert.equal(await back(), 5, "no replay");
+  console.log("reverse transfer, conflict hold, checkpoint, per-chat merge, wallpaper and replay guard OK");
 }
 
 async function startupCheck() {
@@ -1566,7 +1631,7 @@ const deadline = setTimeout(async () => {
   await stopChildren();
 }, 180_000);
 try {
-  if (process.argv.includes("--handoff")) {
+  if (process.argv.includes("--handoff") || process.argv.includes("--return")) {
     await handoffCheck();
   } else if (process.argv.includes("--startup")) {
     await startupCheck();
