@@ -1307,6 +1307,56 @@ async function recoveryCheck() {
   await browser.close();
 }
 
+async function desktopLockCheck() {
+  const local = await port();
+  const cli = join(dir, "relay.exe");
+  await mkdir(data);
+  await copyFile("dist/relay.exe", cli);
+  await writeFile(join(data, "config.json"), JSON.stringify({ mode: "local", webPort: local }));
+  const server = launch(cli, ["web", "--port", String(local), "--data-dir", data]);
+  const pid = async () =>
+    (await fetch("http://127.0.0.1:" + local + "/api/v1/health").catch(() => null))?.headers.get("Relay-Pid");
+  await wait(async () => Number(await pid()) === server.pid, "shared CLI");
+  const electron = () =>
+    launch(
+      "node_modules/electron/dist/electron.exe",
+      [resolve("desktop"), "--user-data-dir=" + join(dir, "electron-profile"), "--hidden"],
+      { RELAY_DESKTOP_NO_INSTALL: "1", RELAY_DESKTOP_RELAY_EXE: cli },
+    );
+  const preview = () =>
+    launch("desktop-tauri/target/debug/relay-preview.exe", [], {
+      RELAY_TRIAL_PROFILE: join(dir, "preview-webview"),
+      RELAY_TRIAL_PORTABLE: "1",
+      RELAY_TRIAL_PORT: String(local),
+    });
+  const finish = async (child, crash = false) => {
+    const exited = once(child, "exit", { signal: AbortSignal.timeout(9000) });
+    if (crash) child.kill();
+    const [code] = await exited;
+    children.splice(children.indexOf(child), 1);
+    if (!crash) assert.equal(code, 3, "contending desktop must exit");
+    assert.equal(Number(await pid()), server.pid);
+  };
+  const log = () => readFile(join(data, "desktop.log"), "utf8").catch(() => "");
+  const first = electron();
+  await wait(async () => (await log()).includes("Relay 앱 시작"), "Electron owns lock");
+  await finish(preview());
+  await finish(first, true);
+  const second = preview();
+  let ready = false;
+  second.stderr.on("data", (chunk) => {
+    if (chunk.toString().includes("preview ready: external")) ready = true;
+  });
+  await wait(() => ready, "Preview owns lock");
+  await finish(electron());
+  assert.equal((await log()).split("Relay 앱 시작").length, 2);
+  await finish(second, true);
+  const third = electron();
+  await wait(async () => (await log()).split("Relay 앱 시작").length === 3, "Electron regained lock");
+  await finish(third, true);
+  console.log("desktop lock both directions, crash release and external CLI continuity OK");
+}
+
 async function activationCheck() {
   const preview = "desktop-tauri/target/debug/relay-preview.exe";
   const local = await port();
@@ -1919,6 +1969,8 @@ try {
     await handoffCheck();
   } else if (process.argv.includes("--recover-main")) {
     await recoveryCheck();
+  } else if (process.argv.includes("--desktop-lock")) {
+    await desktopLockCheck();
   } else if (process.argv.includes("--activation")) {
     await activationCheck();
   } else if (process.argv.includes("--startup")) {

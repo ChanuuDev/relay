@@ -68,6 +68,8 @@ pub fn guard(root: &Path, maintenance: bool) -> Result<Vec<File>> {
     let mut locks = Vec::new();
     for name in [
         "data/preview.lock",
+        // Electron도 앱 시작부터 종료까지 같은 파일을 열어 둔다.
+        "data/relay-desktop.lock",
         "relay-update.lock",
         "relay-desktop-update.lock",
         "relay-handoff.lock",

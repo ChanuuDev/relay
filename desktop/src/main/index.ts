@@ -4,6 +4,7 @@ import path from "node:path";
 import type { ConnectionReport, DesktopConfig, DockPin, DockSettings, MigrateResult, Mode, RelayConfig, RelayStatus, RemoteConfig } from "../shared/types";
 import { assertModeChange, dataDirectory, defaultDeviceName, normalizeUrl, readConfig, writeConfig } from "./config";
 import { DockWindow, type DockTarget } from "./dock";
+import { holdDesktopLock } from "./desktop-lock";
 import { dockApps } from "./dock-layout";
 import { dockSettingsOf } from "./dock-look";
 import { DockSettingsWindow, DockStack, type PanelHost, type StackTarget } from "./dock-panel";
@@ -42,6 +43,10 @@ let exitRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
 const activeNotifications = new Set<Notification>();
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
+else if (!holdDesktopLock(dataDirectory())) {
+  if (!hiddenStart) dialog.showErrorBox("Relay", "데이터 폴더를 잠글 수 없습니다. 다른 Relay 데스크톱 앱이 열려 있는지와 폴더 접근 권한을 확인하세요.");
+  app.exit(3);
+}
 else {
   app.on("second-instance", () => { void showShell(); });
   app.whenReady().then(boot).catch((error) => { log("error", `시작 실패: ${(error as Error).stack ?? error}`); dialog.showErrorBox("Relay", (error as Error).message); app.quit(); });

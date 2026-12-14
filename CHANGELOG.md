@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.56.0 (2026-12-15)
+
+- Windows에서 Electron과 Tauri Preview가 같은 데이터 폴더로 동시에 시작하지 않도록 잠금을 공유합니다. CLI와 브라우저 접속은 유지됩니다.
+
 ## 1.55.0 (2026-12-15)
 
 - Tauri Preview를 다시 실행하면 기존 통합 창 또는 독바가 표시됩니다. 로그인 실행이 중복돼도 숨긴 창은 유지됩니다.

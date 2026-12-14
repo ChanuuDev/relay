@@ -2,6 +2,11 @@
 
 설계 03의 전체 판정은 보류 상태입니다. 아래 관찰은 각 행에서 실행한 부분에만 적용합니다. 실행 방법은 [README](README.md)에 있습니다.
 
+## 1.56.0 · Electron과 Tauri의 공통 실행 잠금
+
+- X02의 두 앱 실행 경쟁을 `node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --desktop-lock`으로 확인했습니다. 같은 임시 데이터 폴더에서 개발용 Electron을 먼저 띄우면 Preview가, Preview를 먼저 띄우면 Electron이 종료 코드 3으로 중단됐습니다.
+- 두 잠금 보유자를 각각 강제 종료한 후 다른 앱이 시작됐고 외부 시험 서버 PID는 그대로였습니다. 운영 프로필, 이전 설치본과의 동시 실행, 로그인 등록 변경은 시험하지 않았습니다.
+
 ## 1.55.0 · 중복 실행과 본 창 복구
 
 - X02 일부를 `trial.mjs --activation`으로 확인했습니다. 중복 로그인은 통합 창을 숨긴 채 끝났고 직접 실행하자 같은 PID의 창이 표시됐습니다. 비정상 종료 후 같은 프로필로 시작해 독바만 표시되는 것도 확인했습니다. 운영 Electron과 Tauri의 동시 실행은 시험하지 않았습니다.
