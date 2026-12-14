@@ -15,18 +15,150 @@ impl Drop for Popup {
     }
 }
 
-fn choose(w: &WebviewWindow, items: &[(usize, &str, bool, bool)]) -> Result<i32, &'static str> {
-    let owner = w.hwnd().map_err(|_| "closed")?;
-    popup(owner, items)
+type Row<'a> = (usize, &'a str, bool, bool);
+pub const GROUP: usize = 90;
+const SIDE: usize = 91;
+const MONITOR: usize = 92;
+pub const APPS: usize = 93;
+const SIDES: [(&str, &str); 4] = [
+    ("bottom", "아래"),
+    ("top", "위"),
+    ("left", "왼쪽"),
+    ("right", "오른쪽"),
+];
+pub fn choose(
+    w: &WebviewWindow,
+    items: Vec<Row<'static>>,
+    skip: Option<&str>,
+) -> Result<(i32, Option<String>), &'static str> {
+    let groups = w.state::<crate::pins::Shelf>().groups(skip);
+    let prefs = w
+        .state::<Windows>()
+        .preferences
+        .lock()
+        .unwrap()
+        .dock
+        .clone();
+    let mut choices = vec![];
+    for (i, (side, label)) in SIDES.iter().enumerate() {
+        choices.push((
+            SIDE,
+            200 + i,
+            label.to_string(),
+            prefs
+                .get("side")
+                .and_then(Value::as_str)
+                .unwrap_or("bottom")
+                == *side,
+        ));
+    }
+    if items.iter().any(|row| row.0 == MONITOR) {
+        let selected = prefs.get("displayId").and_then(Value::as_u64);
+        choices.push((MONITOR, 300, "주 모니터".into(), selected.is_none()));
+        for (index, m) in w
+            .available_monitors()
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
+        {
+            let size = m.size();
+            let name = m
+                .name()
+                .map(String::as_str)
+                .unwrap_or("모니터")
+                .replace('&', "&&");
+            choices.push((
+                MONITOR,
+                301 + index,
+                format!("{}. {name} ({}×{})", index + 1, size.width, size.height),
+                selected == Some(index as u64),
+            ));
+        }
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let display = move |owner| {
+        let result = popup_with_groups(owner, &items, &groups, &choices).and_then(|n| match n {
+            1000 => Ok((GROUP as i32, Some("new".into()))),
+            1001.. => groups
+                .get((n - 1001) as usize)
+                .map(|(id, _)| (GROUP as i32, Some(id.clone())))
+                .ok_or("group"),
+            _ => Ok((n, None)),
+        });
+        let _ = tx.send(result);
+    };
+    if crate::tray::available(w.app_handle()) {
+        crate::tray::popup(w.app_handle(), Box::new(display))?;
+    } else {
+        let owner = w.hwnd().map_err(|_| "closed")?.0 as usize;
+        w.run_on_main_thread(move || display(::windows::Win32::Foundation::HWND(owner as _)))
+            .map_err(|_| "menu")?;
+    }
+    let result = rx
+        .recv_timeout(std::time::Duration::from_secs(120))
+        .map_err(|_| "menu")??;
+    crate::authorize(w, role(w))?;
+    Ok(result)
 }
 
 pub fn popup(
     owner: ::windows::Win32::Foundation::HWND,
-    items: &[(usize, &str, bool, bool)],
+    items: &[Row],
+    apps: &[(String, String)],
+) -> Result<i32, &'static str> {
+    let choices: Vec<_> = apps
+        .iter()
+        .enumerate()
+        .map(|(i, (_, label))| (APPS, 100 + i, label.clone(), false))
+        .collect();
+    popup_with_groups(owner, items, &[], &choices)
+}
+
+fn popup_with_groups(
+    owner: ::windows::Win32::Foundation::HWND,
+    items: &[Row],
+    groups: &[(String, String)],
+    choices: &[(usize, usize, String, bool)],
 ) -> Result<i32, &'static str> {
     unsafe {
         let popup = Popup(CreatePopupMenu().map_err(|_| "menu")?);
         for &(id, title, enabled, checked) in items {
+            if matches!(id, SIDE | MONITOR | APPS) {
+                let sub = Popup(CreatePopupMenu().map_err(|_| "menu")?);
+                for (_, action, name, on) in choices.iter().filter(|(key, ..)| *key == id) {
+                    AppendMenuW(
+                        sub.0,
+                        if *on {
+                            MF_STRING | MF_CHECKED
+                        } else {
+                            MF_STRING
+                        },
+                        *action,
+                        &HSTRING::from(name),
+                    )
+                    .map_err(|_| "menu")?;
+                }
+                AppendMenuW(popup.0, MF_POPUP, sub.0 .0 as usize, &HSTRING::from(title))
+                    .map_err(|_| "menu")?;
+                std::mem::forget(sub);
+                continue;
+            }
+            if id == GROUP {
+                let sub = Popup(CreatePopupMenu().map_err(|_| "menu")?);
+                for (i, (_, name)) in groups.iter().enumerate() {
+                    AppendMenuW(sub.0, MF_STRING, 1001 + i, &HSTRING::from(name))
+                        .map_err(|_| "group")?;
+                }
+                if !groups.is_empty() {
+                    AppendMenuW(sub.0, MF_SEPARATOR, 0, None).map_err(|_| "menu")?;
+                }
+                AppendMenuW(sub.0, MF_STRING, 1000, ::windows::core::w!("새 폴더"))
+                    .map_err(|_| "menu")?;
+                AppendMenuW(popup.0, MF_POPUP, sub.0 .0 as usize, &HSTRING::from(title))
+                    .map_err(|_| "menu")?;
+                std::mem::forget(sub); // 부모 메뉴가 함께 해제한다.
+                continue;
+            }
             let mut flags = if id == 0 { MF_SEPARATOR } else { MF_STRING };
             if !enabled {
                 flags |= MF_GRAYED;
@@ -69,10 +201,30 @@ pub fn show(w: &WebviewWindow, data: &Value) -> Result<Value, &'static str> {
             .ok_or("pin")?;
         let mut items = vec![];
         if item["kind"] == "group" {
-            items.push((11, "폴더 풀기", true, false));
+            items.push((
+                11,
+                "폴더 풀기",
+                item["items"]
+                    .as_array()
+                    .is_some_and(|items| !items.is_empty()),
+                false,
+            ));
         } else {
-            items.push((13, "열기", true, false));
+            items.push((
+                13,
+                if item["kind"] == "folder" {
+                    "탐색기에서 열기"
+                } else {
+                    "열기"
+                },
+                true,
+                false,
+            ));
+            items.push((14, "파일 위치 열기", true, false));
+            items.push(sep);
+            items.push((GROUP, "폴더에 넣기", true, false));
         }
+        items.push((15, "이름 바꾸기…", true, false));
         items.push((12, "독바에서 빼기", true, false));
         items
     } else if id.is_some() {
@@ -99,6 +251,7 @@ pub fn show(w: &WebviewWindow, data: &Value) -> Result<Value, &'static str> {
             sep,
             (4, "창 자리 되돌리기", true, false),
             sep,
+            (GROUP, "폴더에 넣기", true, false),
             (5, "독바에서 빼기", true, false),
         ]
     } else {
@@ -108,18 +261,35 @@ pub fn show(w: &WebviewWindow, data: &Value) -> Result<Value, &'static str> {
             sep,
             (8, "항상 위", true, top),
             (9, "자동 숨김", true, auto),
+            (SIDE, "위치", true, false),
+            (MONITOR, "모니터", true, false),
+            sep,
+            (16, "바로 가기 추가…", true, false),
+            (17, "PC 폴더 추가…", true, false),
+            (18, "새 폴더", true, false),
+            sep,
+            (
+                19,
+                "앱 창 모두 닫기",
+                app.webview_windows()
+                    .values()
+                    .any(|p| role(p).starts_with("app-")),
+                false,
+            ),
+            (20, "설정…", true, false),
             sep,
             (10, "서버 포트 변경…", true, false),
+            (21, "Relay Preview 종료", crate::tray::available(app), false),
         ]
     };
-    let (tx, rx) = std::sync::mpsc::channel();
-    let page = w.clone();
-    w.run_on_main_thread(move || {
-        let _ = tx.send(choose(&page, &items));
-    })
-    .map_err(|_| "menu")?;
-    let selected = rx.recv().map_err(|_| "menu")??;
-    crate::authorize(w, "dock")?;
+    let (selected, group) = choose(w, items, None)?;
+    if let Some(group) = group {
+        return crate::pins::update(
+            w,
+            "into",
+            &json!({"pin":data["pin"],"app":id,"group":group}),
+        );
+    }
     match selected {
         1 => {
             crate::open(app, id.ok_or("app")?)?;
@@ -148,8 +318,49 @@ pub fn show(w: &WebviewWindow, data: &Value) -> Result<Value, &'static str> {
                 }
             }
         }
+        16 | 17 => {
+            return crate::pins::pick(w, &json!({"kind":if selected==16{"file"}else{"folder"}}))
+        }
+        18 => return crate::pins::update(w, "group", &json!({})),
+        19 => {
+            for page in app
+                .webview_windows()
+                .values()
+                .filter(|p| role(p).starts_with("app-"))
+            {
+                let _ = page.close();
+            }
+        }
+        20 => {
+            crate::open(app, "settings")?;
+        }
+        21 => {
+            crate::tray::request_quit(app);
+        }
+        200..=203 => shell::change(
+            app,
+            &json!({"side":SIDES[(selected-200) as usize].0}),
+            false,
+        )?,
+        300 => shell::change(app, &json!({"displayId":null}), false)?,
+        301..=364 => shell::change(app, &json!({"displayId":selected-301}), false)?,
         11 => return crate::pins::update(w, "ungroup", data),
         12 => return crate::pins::update(w, "remove", data),
+        14 => crate::pins::stack::reveal_pin(w, data["pin"].as_str().ok_or("pin")?)?,
+        15 => {
+            shell::change(app, &json!({"settings":true}), false)?;
+            let page = trial.window(app, "panel").ok_or("panel")?;
+            crate::switch::ready(
+                &page,
+                "document.documentElement.dataset.previewReady==='panel'",
+            )?;
+            let mut state = shell::panel_state(app);
+            state["focus"] = json!({"section":"items","id":data["pin"]});
+            page.eval(format!(
+                "dispatchEvent(new CustomEvent('relay:panel-state',{{detail:{state}}}))"
+            ))
+            .map_err(|_| "panel")?;
+        }
         13 => return crate::pins::stack::open_external(w, data["pin"].as_str().ok_or("pin")?),
         _ => {}
     }

@@ -52,6 +52,25 @@ pub struct Windows {
     scheduled: AtomicBool,
 }
 
+pub fn app_icon(id: &str) -> Option<tauri::image::Image<'static>> {
+    Some(match id {
+        "sessions" => tauri::include_image!("../src/web/public/icons/sessions.png"),
+        "activity" => tauri::include_image!("../src/web/public/icons/activity.png"),
+        "office" => tauri::include_image!("../src/web/public/icons/office.png"),
+        "notes" => tauri::include_image!("../src/web/public/icons/notes.png"),
+        "blueprint" => tauri::include_image!("../src/web/public/icons/blueprint.png"),
+        "chat" => tauri::include_image!("../src/web/public/icons/chat.png"),
+        "tasks" => tauri::include_image!("../src/web/public/icons/tasks.png"),
+        "board" => tauri::include_image!("../src/web/public/icons/board.png"),
+        "calendar" => tauri::include_image!("../src/web/public/icons/calendar.png"),
+        "files" => tauri::include_image!("../src/web/public/icons/files.png"),
+        "viewer" => tauri::include_image!("../src/web/public/icons/viewer.png"),
+        "calculator" => tauri::include_image!("../src/web/public/icons/calculator.png"),
+        "settings" => tauri::include_image!("../src/web/public/icons/settings.png"),
+        _ => return None,
+    })
+}
+
 impl Windows {
     pub fn apps(&self) -> Vec<(String, String)> {
         let mut apps: Vec<_> = self

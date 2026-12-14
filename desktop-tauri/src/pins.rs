@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+pub mod icons;
 pub mod stack;
 mod storage;
 use serde_json::{json, Value};
@@ -18,6 +19,7 @@ use windows::core::{Interface, PWSTR};
 pub struct Shelf {
     root: Option<PathBuf>,
     pins: Mutex<Vec<Pin>>,
+    images: Mutex<std::collections::HashMap<String, String>>,
     pending: Mutex<Vec<Pending>>,
 }
 struct Pending {
@@ -44,6 +46,18 @@ enum Target {
     Link(Url),
 }
 
+fn fits(pins: &[Pin]) -> bool {
+    let mut counts = std::collections::HashMap::new();
+    for pin in pins {
+        let count = counts.entry(pin.parent.as_deref()).or_insert(0);
+        *count += 1;
+        if *count > if pin.parent.is_some() { 60 } else { 40 } {
+            return false;
+        }
+    }
+    true
+}
+
 impl Shelf {
     pub fn reset_page(&self, label: &str) {
         self.pending
@@ -52,9 +66,24 @@ impl Shelf {
             .retain(|item| item.label != label);
     }
 
+    pub fn groups(&self, skip: Option<&str>) -> Vec<(String, String)> {
+        self.pins
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|p| matches!(p.target, Target::Group) && Some(p.id.as_str()) != skip)
+            .map(|p| {
+                (
+                    p.id.clone(),
+                    p.name.as_deref().unwrap_or("새 폴더").replace('&', "&&"),
+                )
+            })
+            .collect()
+    }
     pub fn shown(&self) -> Value {
         let pins = self.pins.lock().unwrap();
-        fn show(pin: &Pin) -> Value {
+        let images = self.images.lock().unwrap();
+        let show = |pin: &Pin| -> Value {
             let (kind, default) = match &pin.target {
                 Target::Group => ("group", "새 폴더"),
                 Target::App(app) => return json!({"kind":"app","id":pin.id,"app":app}),
@@ -70,8 +99,8 @@ impl Shelf {
                 ),
                 Target::Link(url) => ("file", url.host_str().unwrap_or("링크")),
             };
-            json!({"id":pin.id,"kind":kind,"name":pin.name.as_deref().unwrap_or(default)})
-        }
+            json!({"id":pin.id,"kind":kind,"name":pin.name.as_deref().unwrap_or(default),"icon":images.get(&pin.id)})
+        };
         Value::Array(
             pins.iter()
                 .filter(|p| p.parent.is_none())
@@ -98,7 +127,25 @@ impl Shelf {
             .as_str()
             .or_else(|| data["pin"].as_str())
             .unwrap_or("");
-        let parent = data["into"].as_str().or_else(|| data["group"].as_str());
+        let mut parent = data["into"].as_str().or_else(|| data["group"].as_str());
+        let created;
+        if action == "group" || (action == "into" && parent == Some("new")) {
+            let n = (1..=41)
+                .find(|n| !pins.iter().any(|p| p.id == format!("group-{n}")))
+                .ok_or("full")?;
+            created = format!("group-{n}");
+            pins.push(Pin {
+                id: created.clone(),
+                target: Target::Group,
+                parent: None,
+                name: Some(if n == 1 {
+                    "새 폴더".into()
+                } else {
+                    format!("새 폴더 {n}")
+                }),
+            });
+            parent = Some(&created);
+        }
         if parent.is_some_and(|g| {
             !pins
                 .iter()
@@ -123,17 +170,7 @@ impl Shelf {
                         .unwrap_or(ids.len())
                 });
             }
-            "group" if pins.len() < 40 => {
-                let n = (1..=41)
-                    .find(|n| !pins.iter().any(|p| p.id == format!("group-{n}")))
-                    .ok_or("full")?;
-                pins.push(Pin {
-                    id: format!("group-{n}"),
-                    target: Target::Group,
-                    parent: None,
-                    name: None,
-                });
-            }
+            "group" => {}
             "app" | "into" if data["app"].is_string() => {
                 let app = data["app"].as_str().unwrap();
                 if parent.is_none() || !crate::valid(app) || matches!(app, "command" | "youtube") {
@@ -144,15 +181,13 @@ impl Shelf {
                     .find(|p| matches!(&p.target,Target::App(a) if a==app))
                 {
                     pin.parent = parent.map(str::to_owned);
-                } else if pins.len() < 40 {
+                } else {
                     pins.push(Pin {
                         id: format!("app-{app}"),
                         target: Target::App(app.into()),
                         parent: parent.map(str::to_owned),
                         name: None,
                     });
-                } else {
-                    return Err("full");
                 }
             }
             _ => {
@@ -171,14 +206,19 @@ impl Shelf {
                     }
                     "remove" => pins.retain(|p| p.id != id && p.parent.as_deref() != Some(id)),
                     "ungroup" if group => {
-                        pins.remove(i);
+                        let mut leaves = vec![];
                         pins.retain_mut(|p| {
                             if p.parent.as_deref() != Some(id) {
                                 return true;
                             }
-                            p.parent = None;
-                            !matches!(p.target, Target::App(_))
+                            if !matches!(p.target, Target::App(_)) {
+                                p.parent = None;
+                                leaves.push(p.clone());
+                            }
+                            false
                         });
+                        let at = pins.iter().position(|p| p.id == id).ok_or("group")?;
+                        pins.splice(at..=at, leaves);
                     }
                     "put" | "into" if !group => {
                         if parent.is_none() && matches!(pins[i].target, Target::App(_)) {
@@ -192,6 +232,9 @@ impl Shelf {
                     _ => return Err("invalid"),
                 }
             }
+        }
+        if !fits(&pins) {
+            return Err("full");
         }
         self.save(&saved, &pins).map_err(|_| "save")?;
         *saved = pins;
@@ -250,7 +293,7 @@ impl Shelf {
             pins.insert(at, pin);
             at += 1;
         }
-        if pins.len() > 40 || self.save(&saved, &pins).is_err() {
+        if !fits(&pins) || self.save(&saved, &pins).is_err() {
             return false;
         }
         *saved = pins;
@@ -305,16 +348,24 @@ pub async fn commit_drop(window: WebviewWindow, event: String) -> Result<(), &'s
 }
 
 pub fn update(window: &WebviewWindow, action: &str, data: &Value) -> Result<Value, &'static str> {
-    window.state::<Shelf>().edit(action, data)?;
+    if let Err(reason) = window.state::<Shelf>().edit(action, data) {
+        publish(window.app_handle());
+        return Err(reason);
+    }
     refresh(window);
     Ok(Value::Null)
 }
 fn refresh(window: &WebviewWindow) {
-    let shelf = window.state::<Shelf>();
     let app = window.app_handle();
     if crate::role(window) != "stack" {
         stack::fold(app);
     }
+    publish(app);
+    icons::pins(app);
+}
+
+fn publish(app: &tauri::AppHandle) {
+    let shelf = app.state::<Shelf>();
     let trial = app.state::<crate::Trial>();
     if let Some(dock) = trial.window(app, "dock") {
         let pins = shelf.shown();
@@ -447,6 +498,89 @@ fn regroup_preserves_targets_and_order() {
     shelf.edit("ungroup", &json!({"id":group})).unwrap();
     let shown = shelf.shown();
     assert_eq!(shown.as_array().unwrap().len(), 2);
-    assert_eq!(shown[0]["id"], first);
-    assert_eq!(shown[1]["name"], "example.test");
+    assert_eq!(shown[1]["id"], first);
+    assert_eq!(shown[0]["id"], format!("{}-0", "a".repeat(36)));
+}
+
+#[test]
+fn ungroup_overflow_keeps_all_ids_and_shortcuts() {
+    let root = std::env::temp_dir().join(format!("relay-w12-{:?}", unsafe {
+        windows::Win32::System::Com::CoCreateGuid().unwrap()
+    }));
+    std::fs::create_dir(&root).unwrap();
+    let shelf = Shelf::load(root.clone()).unwrap();
+    shelf.edit("group", &json!({})).unwrap();
+    let group = shelf.shown()[0]["id"].as_str().unwrap().to_owned();
+    let links = |count| {
+        (0..count)
+            .map(|i| link(&format!("https://example.test/{i}")).unwrap())
+            .collect()
+    };
+    assert!(shelf.insert(&"a".repeat(36), Some(group.clone()), None, links(2)));
+    assert!(shelf.insert(&"b".repeat(36), None, None, links(39)));
+    let saved = std::fs::read(root.join("preview-dock.json")).unwrap();
+    let before = shelf.shown();
+    assert_eq!(shelf.edit("ungroup", &json!({"id":group})), Err("full"));
+    assert_eq!(shelf.shown(), before);
+    assert_eq!(
+        std::fs::read(root.join("preview-dock.json")).unwrap(),
+        saved
+    );
+    let reload = Shelf::load(root.clone()).unwrap();
+    assert_eq!(reload.shown(), before);
+    for pin in reload.pins.lock().unwrap().iter() {
+        if let Some(path) = pin.path(&root) {
+            assert!(path.is_file());
+        }
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn locked_list_rolls_back_only_new_copies() {
+    use std::{fs, os::windows::fs::OpenOptionsExt};
+    let root = std::env::temp_dir().join(format!("relay-w14-{:?}", unsafe {
+        windows::Win32::System::Com::CoCreateGuid().unwrap()
+    }));
+    fs::create_dir(&root).unwrap();
+    let shelf = Shelf::load(root.clone()).unwrap();
+    let source = root.join("source.url");
+    fs::write(
+        &source,
+        b"[InternetShortcut]\r\nURL=https://example.test/\r\n",
+    )
+    .unwrap();
+    assert!(shelf.insert(
+        &"a".repeat(36),
+        None,
+        None,
+        vec![Target::Shortcut(source.clone())]
+    ));
+    let before = shelf.shown();
+    let manifest = root.join("preview-dock.json");
+    let saved = fs::read(&manifest).unwrap();
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&manifest)
+        .unwrap();
+    assert!(!shelf.insert(
+        &"b".repeat(36),
+        None,
+        None,
+        vec![link("https://example.test/new").unwrap()]
+    ));
+    assert_eq!(shelf.shown(), before);
+    assert_eq!(fs::read(&manifest).unwrap(), saved);
+    assert_eq!(fs::read_dir(root.join("dock-links")).unwrap().count(), 1);
+    assert_eq!(
+        fs::read(
+            root.join("dock-links")
+                .join(format!("{}-0.url", "a".repeat(36)))
+        )
+        .unwrap(),
+        fs::read(&source).unwrap()
+    );
+    drop(lock);
+    fs::remove_dir_all(root).unwrap();
 }

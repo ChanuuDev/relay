@@ -131,6 +131,9 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
             .on_new_window(|_, _| NewWindowResponse::Deny)
             .inner_size(1000., 720.)
             .min_inner_size(420., 320.);
+    if let Some(icon) = label.strip_prefix("app-").and_then(windows::app_icon) {
+        builder = builder.icon(icon).map_err(|_| "icon")?;
+    }
     if label == "dock" {
         let monitor = app.primary_monitor().ok().flatten().ok_or("monitor")?;
         let area = monitor.work_area();
@@ -333,6 +336,12 @@ async fn panel(
 }
 
 fn main() {
+    if env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--preview-icons")
+    {
+        return pins::icons::serve();
+    }
     let port: u16 = env::var("RELAY_TRIAL_PORT")
         .expect("use trial launcher")
         .parse()
@@ -431,6 +440,7 @@ fn open_shell(
         .to_string(),
     )?;
     grant(app, port)?;
+    pins::icons::start(app);
     let hidden = env::args_os().any(|a| a == "--hidden");
     let ready = tray::start(app);
     let background = hidden

@@ -19,12 +19,75 @@ struct View {
     turn: u64,
     folders: Vec<PathBuf>,
     entries: Vec<Item>,
-    anchor: (f64, f64),
+    pin_ids: Vec<String>,
+    anchor: Anchor,
+    closed: Option<(String, std::time::Instant)>,
 }
+#[derive(Clone, Copy, Default)]
+struct Anchor {
+    x: f64,
+    y: f64,
+    half_w: f64,
+    half_h: f64,
+    scale: f64,
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
+}
+impl Anchor {
+    fn place(
+        self,
+        page: &WebviewWindow,
+        count: usize,
+        side: &str,
+        list: bool,
+    ) -> Result<(f64, f64), &'static str> {
+        let (width, height) = if list {
+            (
+                300,
+                60 + count.clamp(1, 11) * 36 + if count == 0 { 60 } else { 0 },
+            )
+        } else {
+            let columns = ((count as f64 * 1.4).sqrt().ceil() as usize).clamp(3, 6);
+            let rows = count.div_ceil(columns).max(1);
+            (
+                columns * 98 + 24,
+                62 + if rows > 4 { 440 } else { rows * 100 },
+            )
+        };
+        let width = (((width + 32) as f64 * self.scale).round() as u32).min(self.width);
+        let height = (((height + 32) as f64 * self.scale).round() as u32).min(self.height);
+        let (w, h) = (width as f64, height as f64);
+        let (left, top) = match side {
+            "top" => (self.x - w / 2., self.y + self.half_h - 8. * self.scale),
+            "left" => (self.x + self.half_w - 8. * self.scale, self.y - h / 2.),
+            "right" => (self.x - self.half_w - w + 8. * self.scale, self.y - h / 2.),
+            _ => (self.x - w / 2., self.y - self.half_h - h + 8. * self.scale),
+        };
+        let left = (left as i32).clamp(self.left, self.left + (self.width - width) as i32);
+        let top = (top as i32).clamp(self.top, self.top + (self.height - height) as i32);
+        page.set_size(tauri::PhysicalSize::new(width, height))
+            .map_err(|_| "size")?;
+        page.set_position(PhysicalPosition::new(left, top))
+            .map_err(|_| "position")?;
+        Ok((
+            (self.x - left as f64) / self.scale,
+            (self.y - top as f64) / self.scale,
+        ))
+    }
+}
+
 #[derive(Clone)]
 enum Item {
     App(String),
     File(PathBuf),
+}
+
+pub(super) fn active(app: &AppHandle, turn: u64) -> bool {
+    let state = app.state::<Stack>();
+    let view = state.0.lock().unwrap();
+    view.turn == turn && !view.id.is_empty()
 }
 
 pub fn current(app: &AppHandle) -> Option<String> {
@@ -41,6 +104,7 @@ pub fn fold(app: &AppHandle) {
             return;
         }
         *view = View {
+            closed: Some((view.id.clone(), std::time::Instant::now())),
             turn: view.turn + 1,
             ..Default::default()
         };
@@ -85,11 +149,96 @@ pub fn open_external(w: &WebviewWindow, id: &str) -> Result<Value, &'static str>
     Ok(Value::Null)
 }
 
+pub fn reveal_pin(w: &WebviewWindow, id: &str) -> Result<(), &'static str> {
+    let shelf = w.state::<Shelf>();
+    let root = shelf.root.as_ref().ok_or("storage")?;
+    let path = shelf
+        .pins
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|p| p.id == id)
+        .and_then(|p| p.path(root))
+        .ok_or("pin")?;
+    reveal(w, &path)
+}
+
+fn reveal(w: &WebviewWindow, path: &Path) -> Result<(), &'static str> {
+    use windows::Win32::{
+        System::Com::CoTaskMemFree,
+        UI::Shell::{SHOpenFolderAndSelectItems, SHParseDisplayName},
+    };
+    let file = HSTRING::from(path.as_os_str());
+    let (tx, rx) = std::sync::mpsc::channel();
+    w.run_on_main_thread(move || unsafe {
+        let mut item = std::ptr::null_mut();
+        let result = SHParseDisplayName(&file, None, &mut item, 0, None)
+            .and_then(|_| SHOpenFolderAndSelectItems(item, None, 0));
+        CoTaskMemFree(Some(item.cast()));
+        let _ = tx.send(result.is_ok());
+    })
+    .map_err(|_| "closed")?;
+    rx.recv()
+        .ok()
+        .filter(|ok| *ok)
+        .map(|_| ())
+        .ok_or("location")
+}
+
 fn basename(path: &Path) -> String {
     path.file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("폴더")
         .to_owned()
+}
+
+const LIMIT: usize = 300;
+
+fn directory(dir: &Path) -> Result<Vec<(bool, String, PathBuf)>, &'static str> {
+    use windows::Win32::Globalization::{CompareStringEx, SORT_DIGITSASNUMBERS};
+    let mut files = std::fs::read_dir(dir)
+        .map_err(|_| "folder")?
+        .flatten()
+        .filter_map(|entry| {
+            let mut name = entry.file_name().to_string_lossy().into_owned();
+            let lower = name.to_ascii_lowercase();
+            if name.starts_with('.')
+                || name.starts_with("~$")
+                || matches!(lower.as_str(), "desktop.ini" | "thumbs.db")
+            {
+                return None;
+            }
+            if lower.ends_with(".lnk") || lower.ends_with(".url") {
+                name.truncate(name.len() - 4);
+            }
+            let key: Vec<u16> = name.encode_utf16().collect();
+            Some((
+                entry.file_type().is_ok_and(|t| t.is_dir()),
+                name,
+                entry.path(),
+                key,
+            ))
+        })
+        .collect::<Vec<_>>();
+    files.sort_by(|a, b| {
+        b.0.cmp(&a.0).then_with(|| unsafe {
+            CompareStringEx(
+                w!("ko-KR"),
+                SORT_DIGITSASNUMBERS,
+                &a.3,
+                &b.3,
+                None,
+                None,
+                None,
+            )
+            .0
+            .cmp(&2)
+        })
+    });
+    Ok(files
+        .into_iter()
+        .map(|(folder, name, path, _)| (folder, name, path))
+        .collect())
 }
 
 fn render(w: &WebviewWindow) -> Result<(), &'static str> {
@@ -107,6 +256,7 @@ fn render(w: &WebviewWindow) -> Result<(), &'static str> {
         return Ok(());
     }
     let mut entries = vec![];
+    let mut pin_ids = vec![];
     let mut shown = vec![];
     let mut more = 0;
     let title;
@@ -114,20 +264,16 @@ fn render(w: &WebviewWindow) -> Result<(), &'static str> {
     if let Some(dir) = view.folders.last() {
         group = false;
         title = basename(dir);
-        let mut files = std::fs::read_dir(dir)
-            .map_err(|_| "folder")?
-            .flatten()
-            .map(|e| {
-                (
-                    e.file_type().is_ok_and(|t| t.is_dir()),
-                    e.file_name().to_string_lossy().into_owned(),
-                    e.path(),
-                )
-            })
-            .collect::<Vec<_>>();
-        files.sort_by_cached_key(|(dir, name, _)| (!*dir, name.to_lowercase()));
-        more = files.len().saturating_sub(200);
-        for (folder, name, path) in files.into_iter().take(200) {
+        let turn = view.turn;
+        let path = dir.clone();
+        drop(view);
+        let files = directory(&path)?;
+        view = state.0.lock().unwrap();
+        if view.turn != turn || view.folders.last() != Some(&path) {
+            return Ok(());
+        }
+        more = files.len().saturating_sub(LIMIT);
+        for (folder, name, path) in files.into_iter().take(LIMIT) {
             shown.push(json!({"name":name,"kind":if folder{"folder"}else{"file"}}));
             entries.push(Item::File(path));
         }
@@ -138,6 +284,7 @@ fn render(w: &WebviewWindow) -> Result<(), &'static str> {
         let parent = pins.iter().find(|p| p.id == view.id).ok_or("pin")?;
         title = parent.name.clone().unwrap_or_else(|| "새 폴더".into());
         for p in pins.iter().filter(|p| p.parent.as_ref() == Some(&view.id)) {
+            pin_ids.push(p.id.clone());
             if let Target::App(id) = &p.target {
                 entries.push(Item::App(id.clone()));
                 shown.push(json!({"name":id,"kind":"app","app":id}));
@@ -152,16 +299,31 @@ fn render(w: &WebviewWindow) -> Result<(), &'static str> {
             }
         }
     }
+    view.pin_ids = pin_ids;
     view.entries = entries;
     view.turn += 1;
+    let side = prefs
+        .get("side")
+        .and_then(Value::as_str)
+        .unwrap_or("bottom");
+    let layout = prefs.get("stack").and_then(Value::as_str).unwrap_or("grid");
+    let anchor = view.anchor.place(w, shown.len(), side, layout == "list")?;
     let detail = json!({"type":"stack","turn":view.turn,"title":title,"group":group,"back":view.folders.len()>if view.id.starts_with("group-"){0}else{1},
-        "side":prefs.get("side").and_then(Value::as_str).unwrap_or("bottom"),"layout":prefs.get("stack").and_then(Value::as_str).unwrap_or("grid"),
-        "anchor":{"x":view.anchor.0,"y":view.anchor.1},"entries":shown,"more":more,"appear":true});
+        "side":side,"layout":layout,
+        "anchor":{"x":anchor.0,"y":anchor.1},"entries":shown,"more":more,"appear":true});
+    let turn = view.turn;
+    let entries = view.entries.clone();
     drop(view);
     w.eval(format!(
         "dispatchEvent(new CustomEvent('relay:panel-state',{{detail:{detail}}}))"
     ))
-    .map_err(|_| "stack")
+    .map_err(|_| "stack")?;
+    for (index, item) in entries.into_iter().enumerate() {
+        if let Item::File(path) = item {
+            super::icons::entry(w.app_handle(), turn, index, path);
+        }
+    }
+    Ok(())
 }
 
 pub fn toggle(w: &WebviewWindow, data: &Value, scale: f64) -> Result<Value, &'static str> {
@@ -178,6 +340,17 @@ pub fn toggle(w: &WebviewWindow, data: &Value, scale: f64) -> Result<Value, &'st
         .find(|p| p.id == id && p.parent.is_none())
         .cloned()
         .ok_or("pin")?;
+    if app
+        .state::<Stack>()
+        .0
+        .lock()
+        .unwrap()
+        .closed
+        .as_ref()
+        .is_some_and(|(last, at)| last == id && at.elapsed().as_millis() < 250)
+    {
+        return Ok(Value::Null);
+    }
     let closing = current(app).as_deref() == Some(id);
     fold(app);
     if closing {
@@ -205,37 +378,22 @@ pub fn toggle(w: &WebviewWindow, data: &Value, scale: f64) -> Result<Value, &'st
         Some(page) => page,
         None => crate::create(app, "stack")?,
     };
-    let size = page.outer_size().map_err(|_| "size")?;
-    let prefs = app
-        .state::<Windows>()
-        .preferences
-        .lock()
-        .unwrap()
-        .dock
-        .clone();
-    let (width, height) = (size.width as f64, size.height as f64);
-    let (left, top) = match prefs.get("side").and_then(Value::as_str) {
-        Some("top") => (x - width / 2., y + coord("height") * s / 2.),
-        Some("left") => (x + coord("width") * s / 2., y - height / 2.),
-        Some("right") => (x - coord("width") * s / 2. - width, y - height / 2.),
-        _ => (x - width / 2., y - coord("height") * s / 2. - height),
-    };
-    let left = (left as i32).clamp(
-        area.position.x,
-        area.position.x + area.size.width.saturating_sub(size.width) as i32,
-    );
-    let top = (top as i32).clamp(
-        area.position.y,
-        area.position.y + area.size.height.saturating_sub(size.height) as i32,
-    );
-    page.set_position(PhysicalPosition::new(left, top))
-        .map_err(|_| "position")?;
     {
         let state = app.state::<Stack>();
         let mut view = state.0.lock().unwrap();
         view.id = id.into();
         view.folders = folders;
-        view.anchor = ((x - left as f64) / s, (y - top as f64) / s);
+        view.anchor = Anchor {
+            x,
+            y,
+            half_w: coord("width") * s / 2.,
+            half_h: coord("height") * s / 2.,
+            scale: s,
+            left: area.position.x,
+            top: area.position.y,
+            width: area.size.width,
+            height: area.size.height,
+        };
     }
     if let Err(e) = render(&page) {
         fold(app);
@@ -285,6 +443,78 @@ pub async fn stack(window: WebviewWindow, data: Value) -> Result<(), &'static st
             drop(view);
             fold(app);
             return launch(&window, &path);
+        }
+        "menu" => {
+            let idx = data["index"].as_u64().ok_or("index")? as usize;
+            let item = view.entries.get(idx).ok_or("index")?.clone();
+            let pin = view.pin_ids.get(idx).cloned();
+            let turn = view.turn;
+            let parent = view.id.clone();
+            drop(view);
+            let mut items = vec![(1, "열기", true, false)];
+            if matches!(item, Item::File(_)) {
+                items.push((2, "파일 위치 열기", true, false));
+            }
+            items.push((0, "", true, false));
+            if pin.is_some() {
+                items.push((3, "폴더에서 꺼내기", true, false));
+                items.push((crate::menu::GROUP, "다른 폴더로 옮기기", true, false));
+                if matches!(item, Item::File(_)) {
+                    items.push((4, "독바에서 빼기", true, false));
+                }
+            } else {
+                items.push((5, "독바에 올리기", true, false));
+            }
+            let (choice, group) = crate::menu::choose(&window, items, Some(&parent))?;
+            if !active(app, turn) {
+                return Err("stale");
+            }
+            match (choice, item) {
+                (0, _) => return Ok(()),
+                (1, Item::App(id)) => {
+                    fold(app);
+                    return crate::open(app, &id).map(|_| ());
+                }
+                (1, Item::File(path)) => {
+                    fold(app);
+                    return launch(&window, &path);
+                }
+                (2, Item::File(path)) => {
+                    fold(app);
+                    return reveal(&window, &path);
+                }
+                (5, Item::File(path)) => {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    window
+                        .run_on_main_thread(move || {
+                            let _ = tx.send(super::storage::file_target(path));
+                        })
+                        .map_err(|_| "closed")?;
+                    let target = rx.recv().map_err(|_| "file")?;
+                    let event =
+                        unsafe { windows::Win32::System::Com::CoCreateGuid() }.map_err(|_| "id")?;
+                    if !window.state::<Shelf>().insert(
+                        &format!("{event:?}"),
+                        None,
+                        None,
+                        vec![target],
+                    ) {
+                        return Err("save");
+                    }
+                    super::refresh(&window);
+                }
+                (3, _) => {
+                    super::update(&window, "put", &json!({"id":pin,"into":null}))?;
+                }
+                (4, _) => {
+                    super::update(&window, "remove", &json!({"id":pin}))?;
+                }
+                _ if group.is_some() => {
+                    super::update(&window, "into", &json!({"pin":pin,"group":group}))?;
+                }
+                _ => return Err("menu"),
+            }
+            return render(&window);
         }
         "open" => {
             let idx = data["index"].as_u64().ok_or("index")? as usize;

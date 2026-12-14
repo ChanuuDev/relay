@@ -156,6 +156,67 @@ async function check(previous, savedId) {
     page.on("pageerror", () => errors.push("exception"));
   }
   await main.waitForFunction(() => window.relayPreview?.version === 1);
+  if (process.argv.includes("--folder")) {
+    const folder = join(dir, "gallery");
+    await mkdir(join(folder, "하위"), { recursive: true });
+    const names = [
+      ".hidden",
+      "~$test",
+      "Thumbs.db",
+      "desktop.ini",
+      ...Array.from({ length: 300 }, (_, n) => "파일" + (n + 1) + ".txt"),
+    ];
+    await Promise.all(names.map((name) => writeFile(join(folder, name), "")));
+    const target = dock.locator('[data-dock-item="notes"]').first();
+    await target.waitFor({ state: "visible" });
+    await drop(dock, await target.boundingBox(), { items: [], files: [folder] });
+    await dock.locator('[data-dock-pin][aria-label="gallery"]').click({ timeout: 4500 });
+    const stack = await wait(() => find("/dock-stack"), "folder");
+    await stack.bringToFront();
+    await stack.locator(".stack-more").waitFor({ timeout: 4000 });
+    const titles = await stack.locator(".stack-item").evaluateAll((nodes) => nodes.map((n) => n.title));
+    assert.equal(titles.length, 300);
+    assert.deepEqual(titles.slice(0, 3), ["하위", "파일1.txt", "파일2.txt"]);
+    assert.match(await stack.locator(".stack-more").textContent(), /^1개/);
+    await assert.rejects(
+      stack.evaluate(() => window.__TAURI_INTERNALS__.invoke("stack", { data: { type: "open", index: 0, turn: 0 } })),
+    );
+    await stack.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
+    await stack.locator(".stack-item").first().click({ timeout: 4000 });
+    await stack.locator(".stack-empty").waitFor({ timeout: 4000 });
+    console.log("301 visible entries, filter, Korean numerical order, stale request and navigation OK");
+    await browser.close();
+    return;
+  }
+  if (process.argv.includes("--icons")) {
+    const file = join(dir, "sample.png");
+    await copyFile("src/web/public/icons/app-192.png", file);
+    const dst = dock.locator('[data-dock-item="notes"]').first();
+    await dst.waitFor({ state: "visible" });
+    await drop(dock, await dst.boundingBox(), { items: [], files: [file] });
+    const image = async (page, selector) =>
+      page.waitForFunction(
+        (selector) => {
+          const img = document.querySelector(selector);
+          return img?.src.startsWith("blob:") && img.complete && img.naturalWidth > 0;
+        },
+        selector,
+        { timeout: 14500 },
+      );
+    await image(dock, '[data-dock-pin][aria-label="sample.png"] img');
+    console.log("Windows shell image decoded in dock");
+    const pin = await dock.locator("[data-dock-pin]").first().getAttribute("data-dock-item");
+    await dock.evaluate(
+      (pin) => window.__TAURI_INTERNALS__.invoke("dock", { action: "into", data: { pin, group: "new" }, scale: 1 }),
+      pin,
+    );
+    await dock.locator("[data-dock-group]").first().click({ timeout: 4000 });
+    const stack = await wait(() => find("/dock-stack"), "folder");
+    await image(stack, '.stack-item[title="sample.png"] img');
+    console.log("new group and lazy icon decoded in stack");
+    await browser.close();
+    return;
+  }
   if (process.argv.includes("--inbox")) {
     const observe = async (page) => {
       await page.waitForFunction(() => document.documentElement.dataset.inboxReady === "1", undefined, {
@@ -1058,6 +1119,8 @@ try {
     process.argv.includes("--windows") ||
     process.argv.includes("--viewer-close") ||
     process.argv.includes("--hidden-inbox") ||
+    process.argv.includes("--icons") ||
+    process.argv.includes("--folder") ||
     process.argv.includes("--inbox")
   ) {
     await check();

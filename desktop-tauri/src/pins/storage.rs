@@ -90,7 +90,7 @@ impl Shelf {
             Err(e) if e.kind() == io::ErrorKind::NotFound => vec![],
             Err(_) => return Err(Failure::Config),
         };
-        if pins.len() > 40
+        if !super::fits(&pins)
             || pins.iter().enumerate().any(|(i, p)| {
                 p.id.is_empty()
                     || p.id.len() > 80
@@ -222,7 +222,7 @@ pub fn pick(
     })
     .map_err(|_| "closed")?;
     let targets = rx.recv().map_err(|_| "pick")??;
-    crate::authorize(page, "panel")?;
+    crate::authorize(page, crate::role(page))?;
     if !targets.is_empty() {
         let id = unsafe { windows::Win32::System::Com::CoCreateGuid() }.map_err(|_| "id")?;
         if !page.state::<Shelf>().insert(

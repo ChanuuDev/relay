@@ -91,14 +91,21 @@
     addEventListener("relay:panel-state", ({ detail }) => {
       if (detail.type === "stack") turn = detail.turn;
     });
-    addEventListener("relay:panel", ({ detail }) =>
-      invoke("stack", { data: { ...detail, turn } })
-        .then(() => {
-          if (detail.type === "ready") document.documentElement.dataset.previewReady = "stack";
-        })
-        .catch(failed),
-    );
-    addEventListener("blur", () => invoke("stack", { data: { type: "fold", turn } }).catch(failed));
+    let menu = false;
+    addEventListener("relay:panel", async ({ detail }) => {
+      if (detail.type === "menu") menu = true;
+      try {
+        await invoke("stack", { data: { ...detail, turn } });
+        if (detail.type === "ready") document.documentElement.dataset.previewReady = "stack";
+      } catch {
+        failed();
+      } finally {
+        if (detail.type === "menu") menu = false;
+      }
+    });
+    addEventListener("blur", () => {
+      if (!menu) invoke("stack", { data: { type: "fold", turn } }).catch(failed);
+    });
   } else if (location.pathname === "/dock-settings") {
     addEventListener("relay:panel", async ({ detail }) => {
       if (

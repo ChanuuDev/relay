@@ -67,10 +67,27 @@ impl Inbox {
     }
 }
 
+type MenuTask = Box<dyn FnOnce(HWND) + Send>;
 #[derive(Default)]
 struct Tray {
+    menu: Mutex<Option<MenuTask>>,
     hwnd: AtomicUsize,
     inbox: Mutex<Inbox>,
+}
+const POPUP: u32 = WM_APP + 6;
+pub fn popup(app: &AppHandle, task: MenuTask) -> Result<(), &'static str> {
+    let state = app.state::<Tray>();
+    let hwnd = state.hwnd.load(Ordering::Acquire);
+    let mut slot = state.menu.lock().unwrap();
+    if hwnd == 0 || slot.is_some() {
+        return Err("busy");
+    }
+    *slot = Some(task);
+    if unsafe { PostMessageW(Some(HWND(hwnd as _)), POPUP, WPARAM(0), LPARAM(0)) }.is_err() {
+        *slot = None;
+        return Err("menu");
+    }
+    Ok(())
 }
 const WAKE: u32 = WM_APP + 1;
 const CLICK: u32 = WM_APP + 2;
@@ -111,6 +128,11 @@ pub fn quit_on_close(app: &AppHandle) -> bool {
     if !prefs.integrated || !prefs.quit_on_close {
         return false;
     }
+    drop(prefs);
+    request_quit(app)
+}
+
+pub fn request_quit(app: &AppHandle) -> bool {
     let hwnd = app.state::<Tray>().hwnd.load(Ordering::Acquire);
     hwnd != 0
         && unsafe {
@@ -233,12 +255,15 @@ fn select(app: &AppHandle, hwnd: HWND) -> Result<(), &'static str> {
     let apps = state.apps();
     let sep = (0, "", true, false);
     let mut items = vec![(1, "Relay Preview 열기", true, false), sep];
-    if !integrated {
-        for (i, (_, title)) in apps.iter().enumerate() {
-            items.push((100 + i, title.as_str(), true, false));
-        }
+    if !integrated && !apps.is_empty() {
+        items.push((crate::menu::APPS, "앱 열기", true, false));
         items.push(sep);
     }
+    let mode = match app.state::<Trial>().runtime().validate_config() {
+        Ok(Some(_)) => "저장 모드 · 원격",
+        Ok(None) => "저장 모드 · 이 PC",
+        Err(_) => "저장 모드 확인 필요",
+    };
     items.extend([
         (
             2,
@@ -259,6 +284,7 @@ fn select(app: &AppHandle, hwnd: HWND) -> Result<(), &'static str> {
             !state.preferences.lock().unwrap().quit_on_close,
         ),
         sep,
+        (0x7fff, mode, false, false),
         (4, "서버 포트 변경…", true, false),
         (
             6,
@@ -272,7 +298,7 @@ fn select(app: &AppHandle, hwnd: HWND) -> Result<(), &'static str> {
     unsafe {
         let _ = SetForegroundWindow(hwnd);
     }
-    let action = crate::menu::popup(hwnd, &items)?;
+    let action = crate::menu::popup(hwnd, &items, &apps)?;
     unsafe {
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
     }
@@ -379,6 +405,14 @@ unsafe fn run(
             continue;
         }
         match msg.message {
+            POPUP => {
+                let task = state.menu.lock().unwrap().take();
+                if let Some(task) = task {
+                    let _ = SetForegroundWindow(hwnd);
+                    task(hwnd);
+                    let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+                }
+            }
             QUIT_REQUEST => match perform(app, 7, &[]) {
                 Err("quit") => {
                     quit = true;
