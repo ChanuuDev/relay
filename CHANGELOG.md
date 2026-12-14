@@ -2,6 +2,12 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.58.0 (2026-12-15)
+
+- Tauri 셸에서 본 창·별도 앱 창의 사용자 클릭 외부 HTTP(S) 링크를 기본 브라우저로 위임하고, 통합 화면의 YouTube `localhost` 플레이어 래퍼 문서를 격리 허용하며, 서버 설정의 **Relay 열기**가 현재 화면 모드(통합/독바)를 따르도록 개선했습니다.
+- Tauri 별도 앱 창에 Windows 작업 표시줄 앱 ID(`AppUserModelID`)를 적용하고, 통합 화면의 미저장·보류 중 독바 모드 전환 차단과 전체 화면 앱 실행 시 독바 자동 양보를 추가했습니다.
+- Tauri 앱이 임시 시험 폴더 없이 실제 `~/.relay`·`~/.local/bin/relay.exe`·Windows 시작 프로그램으로 직접 동작하는 운영(Live) 모드와 로컬 설치 스크립트(`desktop-tauri/install-tauri.ps1`)를 추가했습니다.
+
 ## 1.57.0 (2026-12-15)
 
 - 진행 중인 답변과 봇 작업의 상태를 확인해 Tauri Preview의 서버 종료·변경과 프로필 인계, CLI 재시작과 설치 교체를 보류합니다.

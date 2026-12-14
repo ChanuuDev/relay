@@ -2,6 +2,14 @@
 
 설계 03의 전체 판정은 보류 상태입니다. 아래 관찰은 각 행에서 실행한 부분에만 적용합니다. 실행 방법은 [README](README.md)에 있습니다.
 
+## 1.58.0 · 외부 링크 위임, YouTube 래퍼 격리, 독바 보호 및 운영 모드
+
+- E26·W02·I12·E08 일부를 `node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --links`와 Rust 단위 시험(`origin::external`)으로 확인했습니다.
+- 메모 별도 창에서 사용자 클릭으로 연 `https://example.com/docs`만 외부 브라우저 위임 경로를 통과했고 새 WebView 창은 생성되지 않았습니다. 하위 프레임 링크, `127.0.0.1`·`localhost`·`file://` 주소는 모두 차단됐습니다.
+- 통합 창의 YouTube에서 `http://localhost:<포트>/youtube/player` 문서만 허용해 `youtube-nocookie.com` 임베드 프레임을 로드했고, 해당 프레임의 `open_app`·`show_port`·`manage_server` 호출과 `localhost` API 경로·메모 창에서의 접근을 모두 차단했습니다. YouTube 상단의 외부 열기 버튼도 위임 경로를 통과했습니다.
+- 통합 화면에 미저장·보류 상태(`relay:preview-freeze` 취소)가 있을 때 독바 모드 전환이 거부되고 본 창이 유지됐습니다. 독바 분리 모드에서 서버 설정의 **Relay 열기**를 실행하면 설정 창이 닫히고 본 창은 숨김을 유지한 채 독바가 표시됐습니다.
+- 운영(Live) 모드를 `node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --live`로 확인했습니다. `RELAY_TRIAL_*` 없이 `bots`·`holidayApiKey`가 포함된 실제 형식 `config.json`으로 로컬 서버 자동 기동, `relay-desktop.lock` 중복 실행 차단 및 활성화 신호, 통합 화면 기본 진입, 별도 앱 창 열기, 서버 설정 상태 조회를 확인했습니다. 실제 외부 브라우저 실행과 Windows 시작 프로그램 레지스트리 변경은 격리 시험에서 제외했습니다.
+
 ## 1.57.0 · 답변 중 서버 교체 보류
 
 - X16 일부를 `node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --server-work`로 확인했습니다. 격리 SQLite의 합성 채팅을 working으로 지정했습니다. Preview의 종료·재시작과 CLI의 reload가 거절됐고 서버 PID가 유지됐습니다. idle로 바꿔 다시 요청하자 새 PID로 재시작됐습니다.

@@ -4,7 +4,14 @@ use crate::{
     Trial,
 };
 use serde_json::{json, Value};
-use std::{thread, time::Duration};
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    thread,
+    time::Duration,
+};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 fn prefs(app: &AppHandle) -> Preferences {
@@ -31,9 +38,68 @@ pub fn sync(page: &WebviewWindow) {
     let _=page.eval(format!("Object.assign(document.documentElement.dataset,{{desktopShell:'{}',desktopDock:'{flags}',desktopPopout:'1',desktopStartup:'{}'}})",mode(&p),u8::from(p.auto_launch)));
 }
 
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+
+pub fn query_live_autostart() -> bool {
+    use std::{
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+    };
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let Ok(output) = Command::new("reg.exe")
+        .args(["query", RUN_KEY, "/v", "Relay"])
+        .creation_flags(::windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .output()
+    else {
+        return false;
+    };
+    if !output.status.success() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&output.stdout).to_ascii_lowercase();
+    text.contains(&exe.to_string_lossy().to_ascii_lowercase())
+}
+
+fn set_live_autostart(on: bool) -> Result<(), &'static str> {
+    use std::{
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+    };
+    let mut cmd = Command::new("reg.exe");
+    if on {
+        let exe = std::env::current_exe().map_err(|_| "startup")?;
+        let value = format!("\"{}\" --hidden", exe.display());
+        cmd.args([
+            "add", RUN_KEY, "/v", "Relay", "/t", "REG_SZ", "/d", &value, "/f",
+        ]);
+    } else {
+        cmd.args(["delete", RUN_KEY, "/v", "Relay", "/f"]);
+    }
+    let status = cmd
+        .creation_flags(::windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|_| "startup")?;
+    if status.success() || !on {
+        Ok(())
+    } else {
+        Err("startup")
+    }
+}
+
 pub fn startup(app: &AppHandle, on: bool) -> Result<(), &'static str> {
     let trial = app.state::<Trial>();
     let _guard = trial.opening.try_lock().map_err(|_| "busy")?;
+    if trial.live && std::env::var_os("RELAY_HIDDEN_DESKTOP").is_none() {
+        set_live_autostart(on)?;
+    }
     let state = app.state::<Windows>();
     {
         let mut current = state.preferences.lock().unwrap();
@@ -76,6 +142,24 @@ pub fn change(app: &AppHandle, change: &Value, reset: bool) -> Result<(), &'stat
         return panel.set_focus().map_err(|_| "panel");
     }
     let state = app.state::<Windows>();
+    // 통합 화면에서 독바 모드로 바꿀 때 미저장 편집이나 보류 작업이 있으면 전환을 취소한다(E08).
+    if !reset && change["mode"] == "dock" && state.preferences.lock().unwrap().integrated {
+        if let Some(main) = trial.window(app, "main") {
+            if main.is_visible().unwrap_or(false)
+                && crate::switch::eval(
+                    &main,
+                    "window.__previewSaving===false && dispatchEvent(new Event('relay:preview-freeze',{cancelable:true}))",
+                )
+                .ok()
+                    != Some(Value::Bool(true))
+            {
+                let _ = main.show();
+                let _ = main.unminimize();
+                let _ = main.set_focus();
+                return Err("unsaved");
+            }
+        }
+    }
     {
         let mut current = state.preferences.lock().unwrap();
         let mut p = current.clone();
@@ -159,6 +243,13 @@ pub fn change(app: &AppHandle, change: &Value, reset: bool) -> Result<(), &'stat
 }
 
 pub fn show_current(app: &AppHandle) -> Result<(), &'static str> {
+    match show_mode(app) {
+        Err("offline") => crate::switch::settings(app),
+        result => result,
+    }
+}
+
+pub fn show_mode(app: &AppHandle) -> Result<(), &'static str> {
     let window = if let Some(wizard) = app.get_webview_window("wizard") {
         wizard
     } else {
@@ -169,16 +260,14 @@ pub fn show_current(app: &AppHandle) -> Result<(), &'static str> {
         }
         let runtime = trial.runtime();
         if !runtime.active() && runtime.reconnect_if_suspended().is_err() {
-            return crate::switch::settings(app);
+            return Err("offline");
         }
         if prefs(app).integrated {
             trial
                 .hidden
                 .store(false, std::sync::atomic::Ordering::Release);
             let main = trial.window(app, "main").ok_or("main")?;
-            if crate::origin::reopen_main(&main).is_err() {
-                return crate::switch::settings(app);
-            }
+            crate::origin::reopen_main(&main).map_err(|_| "offline")?;
             main
         } else {
             return trial
@@ -263,8 +352,62 @@ pub fn apply(app: &AppHandle) -> Result<(), &'static str> {
     Ok(())
 }
 
-// 자동 숨김일 때만 포인터가 작업 영역 가장자리를 지나는지 확인한다.
+// 자동 숨김일 때만 포인터가 작업 영역 가장자리를 지나는지 확인하고, 전체 화면 앱이 있으면 독바를 물린다.
 pub fn watch_edge(app: &AppHandle) {
+    let away = Arc::new(AtomicBool::new(false));
+    {
+        let app = app.clone();
+        let away = away.clone();
+        thread::spawn(move || {
+            let mut last = false;
+            loop {
+                thread::sleep(Duration::from_secs(2));
+                let trial = app.state::<Trial>();
+                if trial.switching() {
+                    continue;
+                }
+                let state = app.state::<Windows>();
+                let (active_dock, always_on_top, auto_hide) = {
+                    let p = state.preferences.lock().unwrap();
+                    (
+                        !p.integrated,
+                        p.dock.get("alwaysOnTop") != Some(&Value::Bool(false)),
+                        p.dock.get("autoHide") == Some(&Value::Bool(true)),
+                    )
+                };
+                let Some(dock) = trial.window(&app, "dock") else {
+                    break;
+                };
+                if !active_dock || (!always_on_top && !auto_hide) {
+                    if last {
+                        last = false;
+                        away.store(false, Ordering::Release);
+                    }
+                    continue;
+                }
+                let runtime = trial.runtime();
+                if !runtime.active() {
+                    continue;
+                }
+                let url = format!("http://127.0.0.1:{}/api/local/full-screen", runtime.port);
+                let full = ureq::Agent::config_builder()
+                    .timeout_global(Some(Duration::from_millis(1200)))
+                    .build()
+                    .new_agent()
+                    .get(&url)
+                    .call()
+                    .ok()
+                    .and_then(|mut r| r.body_mut().read_to_string().ok())
+                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                    .is_some_and(|v| v["fullScreen"] == Value::Bool(true));
+                if full != last {
+                    last = full;
+                    away.store(full, Ordering::Release);
+                    let _ = dock.set_always_on_top(!full && always_on_top);
+                }
+            }
+        });
+    }
     let app = app.clone();
     thread::spawn(move || {
         let mut previous = false;
@@ -304,6 +447,7 @@ pub fn watch_edge(app: &AppHandle) {
             let width = size.width as f64;
             let height = size.height as f64;
             let edge = enabled
+                && !away.load(Ordering::Acquire)
                 && match side.as_deref() {
                     Some("left") => (0.0..height).contains(&y) && (-4.0..4.0).contains(&x),
                     Some("right") => {

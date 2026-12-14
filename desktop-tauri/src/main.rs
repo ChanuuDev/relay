@@ -39,6 +39,9 @@ struct Trial {
     switching: AtomicBool,
     hidden: AtomicBool,
     profile: PathBuf,
+    data: PathBuf,
+    logs: PathBuf,
+    live: bool,
     opening: Mutex<()>,
     migration: Mutex<Option<(String, Value)>>,
 }
@@ -117,13 +120,22 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
     let handle = app.clone();
     let role = format!("p{port}-{label}");
     let script = include_str!("bridge.js").replace("__TARGET__", &json!(target).to_string());
+    let title = if trial.live {
+        match label {
+            "main" => "Relay".into(),
+            "panel" => "Relay · 독바 설정".into(),
+            _ => format!("Relay · {label}"),
+        }
+    } else {
+        format!("Relay Preview · {label}")
+    };
     let mut builder =
         WebviewWindowBuilder::new(app, role.clone(), WebviewUrl::External(url.clone()))
             .visible(
                 !trial.switching() && !(label == "main" && trial.hidden.load(Ordering::Acquire)),
             )
             .disable_drag_drop_handler()
-            .title(format!("Relay Preview · {label}"))
+            .title(title)
             .data_directory(trial.profile.clone())
             .initialization_script(script)
             .on_navigation(move |url| {
@@ -180,6 +192,7 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
     appearance::initialize(&window);
     origin::restrict(&window, url.clone()).map_err(|_| "origin")?;
     if let Some(id) = label.strip_prefix("app-") {
+        windows::set_app_id(&window, id);
         app.state::<windows::Windows>().layout(&window, id, false)?;
         windows::observe(&window);
     }
@@ -352,13 +365,16 @@ fn main() {
     {
         return pins::icons::serve();
     }
+    let context = tauri::generate_context!();
+    let version = context.package_info().version.to_string();
+    if env::var_os("RELAY_TRIAL_PORT").is_none() && env::var_os("RELAY_TRIAL_PROFILE").is_none() {
+        return run_live(context, version);
+    }
     let port: u16 = env::var("RELAY_TRIAL_PORT")
         .expect("use trial launcher")
         .parse()
         .unwrap();
     let profile = PathBuf::from(env::var_os("RELAY_TRIAL_PROFILE").expect("use trial launcher"));
-    let context = tauri::generate_context!();
-    let version = context.package_info().version.to_string();
     let root = runtime::Runtime::trial_root(&profile, port).unwrap_or_else(reject);
     // 병행 시험에서는 Windows 로그인 등록을 건드리지 않고 실행기가 로그인을 재현한다.
     if env::args_os().any(|a| a == "--trial-login") {
@@ -454,7 +470,16 @@ fn main() {
                 if transfer {
                     handoff::open(app.handle(), profile, runtime, returning)?;
                 } else {
-                    open_shell(app.handle(), profile, port, runtime)?;
+                    let root = profile.parent().unwrap().to_path_buf();
+                    open_shell(
+                        app.handle(),
+                        profile,
+                        root.join("data"),
+                        root.join("logs"),
+                        false,
+                        port,
+                        runtime,
+                    )?;
                 }
             } else {
                 setup::show(app.handle(), profile, port)?;
@@ -473,20 +498,129 @@ fn reject<T>(reason: runtime::Failure) -> T {
     std::process::exit(3)
 }
 
+fn live_paths() -> Result<(PathBuf, PathBuf, PathBuf, PathBuf), runtime::Failure> {
+    use std::fs;
+    let home = env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .ok_or(runtime::Failure::Config)?;
+    let data = env::var_os("RELAY_DATA_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".relay"));
+    fs::create_dir_all(&data).map_err(|_| runtime::Failure::Config)?;
+    let profile = env::var_os("RELAY_TAURI_PROFILE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join("AppData/Local"))
+                .join("RelayTauri/webview")
+        });
+    fs::create_dir_all(&profile).map_err(|_| runtime::Failure::Config)?;
+    let logs = data.join("logs");
+    let cli = env::var_os("RELAY_CLI_PATH")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let local_bin = home.join(".local/bin/relay.exe");
+            if local_bin.is_file() {
+                local_bin
+            } else {
+                env::current_exe()
+                    .ok()
+                    .and_then(|p| p.parent().map(|d| d.join("relay.exe")))
+                    .unwrap_or(local_bin)
+            }
+        });
+    Ok((data, profile, logs, cli))
+}
+
+fn run_live(context: tauri::Context<tauri::Wry>, version: String) {
+    let (data, profile, logs, cli) = live_paths().unwrap_or_else(reject);
+    let hidden = env::args_os().any(|a| a == "--hidden");
+    let locks = match install::guard_live(&data) {
+        Ok(locks) => locks,
+        Err(runtime::Failure::Busy) if instance::notify(&data, hidden) => return,
+        Err(reason) => {
+            eprintln!("live guard blocked: {reason:?}");
+            return setup::blocked(context, profile, reason);
+        }
+    };
+    let activation = instance::listen(&data).unwrap_or_else(reject);
+    let port = runtime::Runtime::read_live_port(&data);
+    let prepared = match runtime::Runtime::prepare_live(data.clone(), cli, port, version) {
+        Ok(prepared) => prepared,
+        Err(reason) => {
+            eprintln!("live prepare blocked: {reason:?}");
+            drop(locks);
+            return setup::blocked(context, profile, reason);
+        }
+    };
+    let server = match prepared.start() {
+        Ok(server) => server,
+        Err(reason) => {
+            eprintln!("live start blocked: {reason:?}");
+            drop(locks);
+            return setup::blocked(context, profile, reason);
+        }
+    };
+    let shelf = pins::Shelf::load(data.clone()).unwrap_or_else(reject);
+    tauri::Builder::default()
+        .invoke_system(include_str!("transport.js"))
+        .manage(locks)
+        .manage(shelf)
+        .manage(pins::stack::Stack::default())
+        .invoke_handler(tauri::generate_handler![
+            open_app,
+            app_window,
+            appearance::appearance,
+            dock,
+            panel,
+            tray::inbox,
+            pins::stack::stack,
+            pins::receive_drop,
+            pins::commit_drop,
+            setup::start_local,
+            setup::revise_remote,
+            setup::verify_remote,
+            setup::start_remote,
+            switch::show_port,
+            manage::manage_server,
+            switch::change_port
+        ])
+        .setup(move |app| {
+            open_shell(app.handle(), profile, data, logs, true, port, server)?;
+            instance::serve(app.handle().clone(), activation);
+            Ok(())
+        })
+        .run(context)
+        .expect("relay");
+}
+
 fn open_shell(
     app: &AppHandle,
     profile: PathBuf,
+    data: PathBuf,
+    logs: PathBuf,
+    live: bool,
     port: u16,
     runtime: std::sync::Arc<runtime::Runtime>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    app.manage(windows::Windows::load(
-        profile.parent().unwrap().join("data/preview-windows.json"),
-    ));
+    let win_state = if live {
+        windows::Windows::load_live(data.join("tauri-windows.json"))
+    } else {
+        windows::Windows::load(data.join("preview-windows.json"))
+    };
+    app.manage(win_state);
     app.manage(Trial {
         current: RwLock::new(runtime),
         switching: AtomicBool::new(false),
         hidden: AtomicBool::new(false),
         profile,
+        data,
+        logs,
+        live,
         opening: Mutex::new(()),
         migration: Mutex::default(),
     });

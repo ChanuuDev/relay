@@ -115,6 +115,25 @@ pub fn guard(root: &Path, maintenance: bool) -> Result<Vec<File>> {
     Ok(locks)
 }
 
+pub fn guard_live(data: &Path) -> Result<Vec<File>> {
+    let mut locks = Vec::new();
+    for name in ["relay-desktop.lock", "tauri.lock"] {
+        let path = data.join(name);
+        regular(&path)?;
+        locks.push(
+            File::options()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .share_mode(0)
+                .open(path)
+                .map_err(|_| Failure::Busy)?,
+        );
+    }
+    Ok(locks)
+}
+
 fn pending(root: &Path) -> Result<Option<Journal>> {
     Ok(read::<Journal>(&root.join(JOURNAL))?.filter(|j| {
         !matches!(

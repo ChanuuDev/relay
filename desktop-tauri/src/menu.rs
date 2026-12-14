@@ -278,8 +278,26 @@ pub fn show(w: &WebviewWindow, data: &Value) -> Result<Value, &'static str> {
             ),
             (20, "설정…", true, false),
             sep,
-            (10, "시험 서버 설정…", true, false),
-            (21, "Relay Preview 종료", crate::tray::available(app), false),
+            (
+                10,
+                if trial.live {
+                    "서버 설정…"
+                } else {
+                    "시험 서버 설정…"
+                },
+                true,
+                false,
+            ),
+            (
+                21,
+                if trial.live {
+                    "Relay 종료"
+                } else {
+                    "Relay Preview 종료"
+                },
+                crate::tray::available(app),
+                false,
+            ),
         ]
     };
     let (selected, group) = choose(w, items, None)?;

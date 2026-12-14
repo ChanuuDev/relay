@@ -261,10 +261,23 @@ fn perform(app: &AppHandle, action: usize, apps: &[(String, String)]) -> Result<
 
 fn select(app: &AppHandle, hwnd: HWND) -> Result<(), &'static str> {
     let state = app.state::<Windows>();
+    let live = app.state::<Trial>().live;
     let integrated = state.preferences.lock().unwrap().integrated;
     let apps = state.apps();
     let sep = (0, "", true, false);
-    let mut items = vec![(1, "Relay Preview 열기", true, false), sep];
+    let mut items = vec![
+        (
+            1,
+            if live {
+                "Relay 열기"
+            } else {
+                "Relay Preview 열기"
+            },
+            true,
+            false,
+        ),
+        sep,
+    ];
     if !integrated && !apps.is_empty() {
         items.push((crate::menu::APPS, "앱 열기", true, false));
         items.push(sep);
@@ -295,11 +308,24 @@ fn select(app: &AppHandle, hwnd: HWND) -> Result<(), &'static str> {
         ),
         sep,
         (0x7fff, mode, false, false),
-        (4, "시험 서버 설정…", true, false),
+        (
+            4,
+            if live {
+                "서버 설정…"
+            } else {
+                "시험 서버 설정…"
+            },
+            true,
+            false,
+        ),
         (
             6,
             if app.state::<Trial>().runtime().owned() {
-                "시험 서버 다시 시작"
+                if live {
+                    "서버 다시 시작"
+                } else {
+                    "시험 서버 다시 시작"
+                }
             } else {
                 "외부 서버 다시 연결"
             },
@@ -418,7 +444,14 @@ unsafe fn run(
         uCallbackMessage: EVENT,
         ..Default::default()
     };
-    copy("Relay Preview", &mut data.szTip);
+    copy(
+        if app.state::<Trial>().live {
+            "Relay"
+        } else {
+            "Relay Preview"
+        },
+        &mut data.szTip,
+    );
     let state = app.state::<Tray>();
     let mut msg = MSG::default();
     let mut quit = false;

@@ -294,11 +294,15 @@ pub fn open(
     let url =
         tauri::Url::parse(&format!("http://127.0.0.1:{}/api/v1/health", runtime.port)).unwrap();
     let target = url.clone();
+    let root = profile.parent().unwrap().to_path_buf();
     app.manage(Trial {
         current: std::sync::RwLock::new(runtime.clone()),
         switching: AtomicBool::new(true),
         hidden: AtomicBool::new(true),
         profile: profile.clone(),
+        data: root.join("data"),
+        logs: root.join("logs"),
+        live: false,
         opening: Mutex::new(()),
         migration: Mutex::default(),
     });

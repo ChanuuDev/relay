@@ -237,12 +237,7 @@ pub fn start(app: &AppHandle) {
         jobs: tx,
         scheduled: AtomicBool::new(false),
     });
-    let dir = app
-        .state::<Trial>()
-        .profile
-        .parent()
-        .unwrap()
-        .join("data/preview-icons");
+    let dir = app.state::<Trial>().data.join("preview-icons");
     pins(app);
     let app = app.clone();
     thread::spawn(move || {

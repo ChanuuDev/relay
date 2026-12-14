@@ -56,6 +56,30 @@ pub struct Windows {
     scheduled: AtomicBool,
 }
 
+pub fn set_app_id(w: &WebviewWindow, id: &str) {
+    use ::windows::{
+        core::GUID,
+        Win32::{
+            Foundation::{HWND, PROPERTYKEY},
+            System::Com::StructuredStorage::PROPVARIANT,
+            UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
+        },
+    };
+    const PKEY_APP_USER_MODEL_ID: PROPERTYKEY = PROPERTYKEY {
+        fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3),
+        pid: 5,
+    };
+    let Ok(handle) = w.hwnd() else { return };
+    let value = format!("dev.relay.desktop.{id}");
+    unsafe {
+        if let Ok(store) = SHGetPropertyStoreForWindow::<IPropertyStore>(HWND(handle.0)) {
+            let prop = PROPVARIANT::from(value.as_str());
+            let _ = store.SetValue(&PKEY_APP_USER_MODEL_ID, &prop);
+            let _ = store.Commit();
+        }
+    }
+}
+
 pub fn app_icon(id: &str) -> Option<tauri::image::Image<'static>> {
     Some(match id {
         "sessions" => tauri::include_image!("../src/web/public/icons/sessions.png"),
@@ -90,8 +114,13 @@ impl Windows {
     }
     pub fn title(&self, w: &WebviewWindow, id: &str) {
         let hint = self.hints.lock().unwrap().get(id).cloned();
+        let suffix = if w.state::<Trial>().live {
+            "Relay"
+        } else {
+            "Relay Preview"
+        };
         if let Some(h) = hint {
-            let _ = w.set_title(&format!("{} · Relay Preview", h.title));
+            let _ = w.set_title(&format!("{} · {suffix}", h.title));
         }
     }
     pub fn close(&self, w: &WebviewWindow) -> Result<(), &'static str> {
@@ -106,6 +135,25 @@ impl Windows {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
+        Self {
+            path,
+            preferences: Mutex::new(preferences),
+            hints: Mutex::default(),
+            opened: Mutex::default(),
+            scheduled: AtomicBool::new(false),
+        }
+    }
+    pub fn load_live(path: PathBuf) -> Self {
+        let mut preferences = fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_else(|| Preferences {
+                integrated: true,
+                ..Default::default()
+            });
+        if std::env::var_os("RELAY_HIDDEN_DESKTOP").is_none() {
+            preferences.auto_launch = crate::shell::query_live_autostart();
+        }
         Self {
             path,
             preferences: Mutex::new(preferences),
@@ -198,7 +246,12 @@ impl Windows {
         let mut width = 1000.;
         let mut height = 720.;
         if let Some(h) = hint {
-            let _ = w.set_title(&format!("{} · Relay Preview", h.title));
+            let suffix = if w.state::<Trial>().live {
+                "Relay"
+            } else {
+                "Relay Preview"
+            };
+            let _ = w.set_title(&format!("{} · {suffix}", h.title));
             width = h.width.clamp(200., 8000.);
             height = h.height.clamp(150., 8000.);
             let _ = w.set_min_size(Some(tauri::LogicalSize::new(

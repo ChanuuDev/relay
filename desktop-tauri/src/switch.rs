@@ -229,7 +229,7 @@ pub async fn change_port(window: WebviewWindow, before: u16, next: u16) -> Resul
     if !matches!(listener(next), Ok(None)) || TcpListener::bind(("127.0.0.1", next)).is_err() {
         return Err("이미 사용 중이거나 예약된 포트입니다.");
     }
-    let data = trial.profile.parent().unwrap().join("data");
+    let data = trial.data.clone();
     let edit = PortEdit::begin(&data, before)?;
     crate::pins::stack::fold(app);
     let previous = windows(app, before);

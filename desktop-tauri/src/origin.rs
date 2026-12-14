@@ -1,3 +1,4 @@
+mod external;
 use crate::{runtime::Runtime, switch, Trial};
 use std::{sync::Arc, thread, time::Duration};
 use tauri::{AppHandle, Manager, Url, WebviewWindow};
@@ -6,6 +7,7 @@ use webview2_com::{
     Microsoft::Web::WebView2::Win32::{
         ICoreWebView2NavigationCompletedEventArgs2, ICoreWebView2_22,
         COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
         COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
     },
     NavigationCompletedEventHandler, WebResourceRequestedEventHandler,
@@ -95,9 +97,13 @@ pub fn restrict(window: &WebviewWindow, base: Url) -> tauri::Result<()> {
     let runtime = window.state::<crate::Trial>().runtime();
     let app = window.app_handle().clone();
     let main = crate::role(window) == "main";
+    let links = main || crate::role(window).starts_with("app-");
     window.with_webview(move |view| unsafe {
         let install = || -> windows::core::Result<()> {
             let web = view.controller().CoreWebView2()?;
+            if links {
+                external::install(&web, app.clone(), runtime.clone(), base.clone())?;
+            }
             if main {
                 let app = app.clone();
                 let runtime = runtime.clone();
@@ -152,10 +158,29 @@ pub fn restrict(window: &WebviewWindow, base: Url) -> tauri::Result<()> {
                 } else {
                     false
                 };
-                if blocked
-                    || !Url::parse(&uri).is_ok_and(|url| url.origin() == origin)
-                    || !runtime.active()
-                {
+                let allowed = Url::parse(&uri).is_ok_and(|url| {
+                    if url.origin() == origin {
+                        return true;
+                    }
+                    // YouTube 래퍼는 동일 포트의 별도 출처로만 제공한다. 쿼리는 서버가 검사한다.
+                    if !main
+                        || url.scheme() != "http"
+                        || url.host_str() != Some("localhost")
+                        || url.port() != Some(runtime.port)
+                        || url.path() != "/youtube/player"
+                        || !url.username().is_empty()
+                        || url.password().is_some()
+                    {
+                        return false;
+                    }
+                    let mut context = Default::default();
+                    let mut method = PWSTR::null();
+                    args.ResourceContext(&mut context).is_ok()
+                        && context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
+                        && request.Method(&mut method).is_ok()
+                        && take_pwstr(method) == "GET"
+                });
+                if blocked || !allowed || !runtime.active() {
                     let response = env.CreateWebResourceResponse(
                         None,
                         403,

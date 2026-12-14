@@ -53,6 +53,7 @@ pub struct Runtime {
     cli: PathBuf,
     data: PathBuf,
     pub port: u16,
+    pub live: bool,
     version: String,
     expected_build: String,
     server: RwLock<Option<Server>>,
@@ -96,6 +97,44 @@ impl Runtime {
         Ok(root)
     }
 
+    pub fn read_live_port(data: &Path) -> u16 {
+        fs::read(data.join("config.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .and_then(|value| value.get("webPort").and_then(|v| v.as_u64()))
+            .filter(|&p| (1024..=65535).contains(&p))
+            .map_or(7474, |p| p as u16)
+    }
+
+    pub fn prepare_live(
+        data: PathBuf,
+        cli: PathBuf,
+        port: u16,
+        preview: String,
+    ) -> Result<Self, Failure> {
+        if port < 1024 || !data.is_dir() {
+            return Err(Failure::Config);
+        }
+        if !cli.is_file() {
+            return Err(Failure::InstallRequired);
+        }
+        let installed = crate::cli::inspect(&cli, true).ok_or(Failure::Incompatible)?;
+        if !installed.compatible(&preview) {
+            return Err(Failure::Incompatible);
+        }
+        Ok(Self {
+            main_load: Default::default(),
+            reconnect: Default::default(),
+            cli,
+            data,
+            port,
+            live: true,
+            version: installed.version,
+            expected_build: installed.build,
+            server: RwLock::new(None),
+        })
+    }
+
     pub fn prepare(profile: &Path, port: u16, preview: String) -> Result<Self, Failure> {
         let root = Self::trial_root(profile, port)?;
         let data = root.join("data");
@@ -107,6 +146,7 @@ impl Runtime {
             cli,
             data,
             port,
+            live: false,
             version: installed.version,
             expected_build: installed.build,
             server: RwLock::new(None),
@@ -199,6 +239,7 @@ impl Runtime {
             cli: self.cli.clone(),
             data: self.data.clone(),
             port,
+            live: self.live,
             version: self.version.clone(),
             expected_build: self.expected_build.clone(),
             server: RwLock::new(None),
@@ -300,6 +341,27 @@ impl Runtime {
     }
 
     pub fn validate_config(&self) -> Result<Option<String>, Failure> {
+        if self.live {
+            let file = self.data.join("config.json");
+            let bytes = match fs::read(file) {
+                Ok(bytes) => bytes,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(_) => return Err(Failure::Config),
+            };
+            let raw: serde_json::Map<String, serde_json::Value> =
+                serde_json::from_slice(&bytes).map_err(|_| Failure::Config)?;
+            if raw.get("mode").is_some_and(|m| m == "remote") {
+                let url = raw
+                    .get("remote")
+                    .and_then(|r| r.get("url"))
+                    .and_then(|u| u.as_str())
+                    .map(str::trim)
+                    .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+                    .ok_or(Failure::Config)?;
+                return Ok(Some(url.trim_end_matches('/').to_owned()));
+            }
+            return Ok(None);
+        }
         if self
             .data
             .join("storage.json")
@@ -395,10 +457,20 @@ impl Runtime {
         if header.is_none() {
             return Err(Failure::Legacy);
         }
+        let remote_matches = if self.live {
+            let reported = health
+                .remote
+                .as_ref()
+                .and_then(|r| r["url"].as_str())
+                .map(|u| u.trim_end_matches('/'));
+            remote.is_none() || reported == remote
+        } else {
+            health.mode.as_deref().unwrap_or("local")
+                == if remote.is_some() { "remote" } else { "local" }
+                && health.remote.as_ref().and_then(|r| r["url"].as_str()) == remote
+        };
         if header != Some(pid)
-            || health.mode.as_deref().unwrap_or("local")
-                != if remote.is_some() { "remote" } else { "local" }
-            || health.remote.as_ref().and_then(|r| r["url"].as_str()) != remote
+            || !remote_matches
             || pid == 0
             || health.app_version != self.version
             || health.build.trim().is_empty()
@@ -470,12 +542,15 @@ impl Runtime {
         }
         self.check_idle(server)?;
         // CLI가 교체됐거나 응답하지 않으면 기존 Job 정리만 수행한다.
-        if listener(self.port).ok().flatten() == Some(server.pid)
-            && self.data.parent().is_some_and(|root| {
+        let cli_matches = if self.live {
+            crate::cli::inspect(&self.cli, true).is_some_and(|cli| cli.build == server.build)
+        } else {
+            self.data.parent().is_some_and(|root| {
                 crate::install::installed(root, &self.version)
                     .is_ok_and(|cli| cli.build == server.build)
             })
-        {
+        };
+        if listener(self.port).ok().flatten() == Some(server.pid) && cli_matches {
             if let Ok(mut command) = Command::new(&self.cli)
                 .args([
                     "web",
@@ -539,40 +614,54 @@ impl Runtime {
             }
             Ok(())
         }
-        let root = self.data.parent().ok_or(Failure::Config)?;
-        if crate::install::installed(root, &self.version)?.build != self.expected_build {
-            return Err(Failure::Mismatch);
-        }
-        let home = root.join("integrations");
-        if !home.try_exists().map_err(|_| Failure::Config)? {
-            fs::create_dir(&home).map_err(|_| Failure::Config)?;
-        }
-        check_tree(&home, 12).map_err(|_| Failure::Config)?;
-        if hooks {
-            for item in fs::read_dir(root).map_err(|_| Failure::Config)? {
-                let item = item.map_err(|_| Failure::Config)?;
-                if item
-                    .file_name()
-                    .to_string_lossy()
-                    .to_ascii_lowercase()
-                    .starts_with("relay-hook-")
-                {
-                    check_tree(&item.path(), 1).map_err(|_| Failure::Config)?;
-                }
-            }
-        }
         let mut command = Command::new(&self.cli);
-        if hooks {
-            command.arg("install-hooks").arg("--bin-dir").arg(root);
+        if self.live {
+            if crate::cli::inspect(&self.cli, true).map_or(true, |b| b.build != self.expected_build)
+            {
+                return Err(Failure::Mismatch);
+            }
+            if hooks {
+                command.arg("install-hooks");
+                if let Some(dir) = self.cli.parent() {
+                    command.arg("--bin-dir").arg(dir);
+                }
+            } else {
+                command.arg("install-skills");
+            }
         } else {
-            command.arg("install-skills");
+            let root = self.data.parent().ok_or(Failure::Config)?;
+            if crate::install::installed(root, &self.version)?.build != self.expected_build {
+                return Err(Failure::Mismatch);
+            }
+            let home = root.join("integrations");
+            if !home.try_exists().map_err(|_| Failure::Config)? {
+                fs::create_dir(&home).map_err(|_| Failure::Config)?;
+            }
+            check_tree(&home, 12).map_err(|_| Failure::Config)?;
+            if hooks {
+                for item in fs::read_dir(root).map_err(|_| Failure::Config)? {
+                    let item = item.map_err(|_| Failure::Config)?;
+                    if item
+                        .file_name()
+                        .to_string_lossy()
+                        .to_ascii_lowercase()
+                        .starts_with("relay-hook-")
+                    {
+                        check_tree(&item.path(), 1).map_err(|_| Failure::Config)?;
+                    }
+                }
+                command.arg("install-hooks").arg("--bin-dir").arg(root);
+            } else {
+                command.arg("install-skills");
+            }
+            command
+                .current_dir(&home)
+                .env("RELAY_USER_HOME", &home)
+                .env("CODEX_HOME", home.join(".codex"))
+                .env("GROK_HOME", home.join(".grok"));
         }
         let mut child = command
             .arg("--json")
-            .current_dir(&home)
-            .env("RELAY_USER_HOME", &home)
-            .env("CODEX_HOME", home.join(".codex"))
-            .env("GROK_HOME", home.join(".grok"))
             .env("RELAY_DATA_DIR", &self.data)
             .env("RELAY_SKIP_HOOK_INSTALL", "1")
             .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
@@ -622,26 +711,32 @@ impl Runtime {
             os::windows::process::CommandExt,
             process::{Command, Stdio},
         };
-        if self.validate_config()?.is_none() || !self.active() {
+        let remote = self.validate_config()?;
+        if remote.is_none() || !self.active() {
             return Err(Failure::Config);
         }
-        let build =
-            crate::install::installed(self.data.parent().ok_or(Failure::Config)?, &self.version)?;
+        let build = if self.live {
+            crate::cli::inspect(&self.cli, true).ok_or(Failure::Incompatible)?
+        } else {
+            crate::install::installed(self.data.parent().ok_or(Failure::Config)?, &self.version)?
+        };
         if build.build != self.expected_build {
             return Err(Failure::Mismatch);
         }
-        let mut child = Command::new(&self.cli)
+        let mut command = Command::new(&self.cli);
+        command
             .args(["outbox", "flush", "--json", "--data-dir"])
             .arg(&self.data)
             .env("RELAY_DATA_DIR", &self.data)
             .env("RELAY_SKIP_HOOK_INSTALL", "1")
-            .env("RELAY_ALLOW_HTTP", "1")
             .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| Failure::Unavailable)?;
+            .stderr(Stdio::null());
+        if !self.live || remote.as_deref().is_some_and(|u| u.starts_with("http://")) {
+            command.env("RELAY_ALLOW_HTTP", "1");
+        }
+        let mut child = command.spawn().map_err(|_| Failure::Unavailable)?;
         Self::wait_for_maintenance(&mut child, 30)
     }
 

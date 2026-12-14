@@ -21,7 +21,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "3", default-features = false }
 windows = { version = "0.62", features = [
-  "Win32_UI_Shell", "Win32_System_Com", "Win32_Storage_FileSystem",
+  "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Storage_FileSystem",
   "Win32_UI_Shell_Common",
   "Win32_Globalization",
   "Win32_System_LibraryLoader",

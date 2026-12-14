@@ -18,10 +18,9 @@ pub fn change_error(error: crate::runtime::Failure, fallback: &'static str) -> &
 
 fn directory(app: &AppHandle, kind: &str) -> Result<std::path::PathBuf, &'static str> {
     let trial = app.state::<Trial>();
-    let root = trial.profile.parent().ok_or(DENIED)?;
     let path = match kind {
-        "data" => root.join("data"),
-        "logs" => root.join("logs"),
+        "data" => trial.data.clone(),
+        "logs" => trial.logs.clone(),
         _ => return Err(DENIED),
     };
     if kind == "logs" && !path.exists() {
@@ -180,15 +179,7 @@ pub async fn manage_server(
             *prefs = next;
         }
         "main" => {
-            let main = trial.window(app, "main").ok_or(UNAVAILABLE)?;
-            crate::origin::reopen_main(&main).map_err(|_| UNAVAILABLE)?;
-            main.show()
-                .and_then(|_| main.unminimize())
-                .and_then(|_| main.set_focus())
-                .map_err(|_| UNAVAILABLE)?;
-            trial
-                .hidden
-                .store(false, std::sync::atomic::Ordering::Release);
+            crate::shell::show_mode(app).map_err(|_| UNAVAILABLE)?;
             window.close().map_err(|_| DENIED)?;
             return Ok(Value::Null);
         }

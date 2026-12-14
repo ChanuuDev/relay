@@ -158,6 +158,174 @@ async function check(previous, savedId) {
     page.on("pageerror", () => errors.push("exception"));
   }
   await main.waitForFunction(() => window.relayPreview?.version === 1);
+  if (process.argv.includes("--links")) {
+    const external = [];
+    preview.stderr.on("data", (chunk) => {
+      for (const line of chunk.toString().split(/\r?\n/)) {
+        const match = /^preview external: (.+)$/.exec(line.trim());
+        if (match) external.push(match[1]);
+      }
+    });
+    const mode = (value) =>
+      panel.evaluate((mode) => window.__TAURI_INTERNALS__.invoke("panel", { action: "mode", data: { mode } }), value);
+    const visible = (label) =>
+      execFileSync(
+        resolve("node_modules/bun/bin/bun.exe"),
+        ["desktop-tauri/close-window.ts", String(preview.pid), label, "visible"],
+        { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] },
+      )
+        .toString()
+        .trim() === "1";
+    await dock.waitForFunction(() => document.documentElement.dataset.previewReady === "dock", undefined, {
+      timeout: 6000,
+    });
+    await mode("desktop");
+    await wait(() => visible("main"), "main visible");
+    // E26: notes 팝아웃 창에서 사용자 클릭으로 연 외부 HTTP(S)만 위임하고 비사용자·하위 프레임·로컬·비HTTP 요청은 차단한다.
+    const countBefore = pages().length;
+    await notes.evaluate((port) => {
+      const box = document.createElement("div");
+      box.id = "trial-links";
+      box.style.cssText = "position:fixed;left:8px;top:8px;z-index:99999;display:flex;gap:4px";
+      const make = (id, url) => {
+        const a = document.createElement("a");
+        a.id = id;
+        a.href = url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = id;
+        return a;
+      };
+      box.append(
+        make("ext-https", "https://example.com/docs"),
+        make("ext-local", `http://127.0.0.1:${port}/`),
+        make("ext-localhost", `http://localhost:${port}/youtube/player?v=dQw4w9WgXcQ`),
+        make("ext-file", "file:///C:/Windows/win.ini"),
+      );
+      document.body.append(box);
+      const sub = document.createElement("iframe");
+      sub.id = "trial-subframe";
+      sub.style.cssText = "position:fixed;left:8px;top:60px;z-index:99999;width:120px;height:40px";
+      sub.srcdoc =
+        '<a id="sub-ext" href="https://example.com/sub" target="_blank" rel="noopener noreferrer">sub</a>';
+      document.body.append(sub);
+    }, http);
+    await notes.frameLocator("#trial-subframe").locator("#sub-ext").click();
+    await notes.locator("#ext-local").click();
+    await notes.locator("#ext-localhost").click();
+    await notes.locator("#ext-file").click();
+    await delay(250);
+    assert.equal(external.length, 0);
+    await notes.locator("#ext-https").click();
+    await wait(() => external.length === 1, "notes external https");
+    assert.deepEqual(external, ["https"]);
+    assert.equal(pages().length, countBefore);
+    // W02: YouTube 통합 창에서 localhost 플레이어 문서만 허용하고, 프레임 권한·비문서 fetch·타 창 접근은 차단한다.
+    await main.locator('.dock-item[aria-label="YouTube"]').click();
+    const address = main.locator("#youtube-address");
+    await address.waitFor({ state: "visible", timeout: 5000 });
+    await address.fill("dQw4w9WgXcQ");
+    await address.press("Enter");
+    const playerSrc = `http://localhost:${http}/youtube/player?v=dQw4w9WgXcQ`;
+    const playerFrame = await wait(
+      () => main.frames().find((frame) => frame.url() === playerSrc),
+      "youtube player frame",
+    );
+    const embedSrc = await playerFrame.locator("iframe").getAttribute("src", { timeout: 5000 });
+    assert.match(embedSrc ?? "", /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ\?/);
+    const framePrivileges = await playerFrame.evaluate(async () => {
+      const denied = async (cmd, args) => {
+        if (!window.__TAURI_INTERNALS__) return true;
+        try {
+          await window.__TAURI_INTERNALS__.invoke(cmd, args);
+          return false;
+        } catch {
+          return true;
+        }
+      };
+      return {
+        preview: "relayPreview" in window,
+        openAppDenied: await denied("open_app", { id: "notes" }),
+        showPortDenied: await denied("show_port", {}),
+        manageDenied: await denied("manage_server", { action: "status" }),
+      };
+    });
+    assert.deepEqual(framePrivileges, {
+      preview: false,
+      openAppDenied: true,
+      showPortDenied: true,
+      manageDenied: true,
+    });
+    // localhost의 다른 경로 문서와 fetch 요청은 모두 차단된다.
+    const apiBlocked = await playerFrame.evaluate(() =>
+      fetch("/api/v1/health").then(
+        (r) => r.status === 403,
+        () => true,
+      ),
+    );
+    assert.equal(apiBlocked, true);
+    const apiSrc = `http://localhost:${http}/api/v1/health`;
+    await main.evaluate((src) => {
+      const iframe = document.createElement("iframe");
+      iframe.id = "trial-api-blocked";
+      iframe.src = src;
+      document.body.append(iframe);
+    }, apiSrc);
+    const blockedApiFrame = await wait(
+      () => main.frames().find((frame) => frame.url() === apiSrc),
+      "blocked main api frame",
+    );
+    await wait(async () => (await blockedApiFrame.evaluate(() => document.readyState)) === "complete", "api ready");
+    assert.equal(await blockedApiFrame.evaluate(() => document.body?.innerText.trim() ?? ""), "");
+    // notes 창에서는 localhost 플레이어 문서도 차단한다.
+    await notes.evaluate((src) => {
+      const iframe = document.createElement("iframe");
+      iframe.id = "trial-yt-blocked";
+      iframe.src = src;
+      document.body.append(iframe);
+    }, playerSrc);
+    const blockedFrame = await wait(
+      () => notes.frames().find((frame) => frame.url() === playerSrc),
+      "blocked notes player frame",
+    );
+    await wait(async () => (await blockedFrame.evaluate(() => document.readyState)) === "complete", "blocked ready");
+    assert.equal(await blockedFrame.locator("iframe").count(), 0);
+    // YouTube 창 상단 외부 열기 버튼 클릭은 기본 브라우저 위임으로 이어진다.
+    await main.locator(".browser-external").click();
+    await wait(() => external.length === 2, "youtube external https");
+    assert.deepEqual(external, ["https", "https"]);
+    // E08: 본 창에 미저장 편집이나 보류 작업이 있으면 독바 모드 전환을 취소하고 통합 화면을 유지한다.
+    await main.evaluate(() => {
+      window.__trialHold = (event) => event.preventDefault();
+      addEventListener("relay:preview-freeze", window.__trialHold);
+    });
+    await assert.rejects(mode("dock"));
+    assert.equal(visible("main"), true);
+    await main.evaluate(() => {
+      removeEventListener("relay:preview-freeze", window.__trialHold);
+      delete window.__trialHold;
+    });
+    // I12: 서버 설정의 Relay 열기는 독바 모드에서는 본 창을 띄우지 않고 독바만 유지하며, 통합 모드에서는 본 창을 표시한다.
+    await mode("dock");
+    await wait(() => !visible("main"), "main hidden in dock mode");
+    await main.evaluate(() => window.__TAURI_INTERNALS__.invoke("show_port", {}));
+    const portPage = await wait(
+      () => pages().find((p) => p.url() === "http://tauri.localhost/port.html"),
+      "port settings",
+    );
+    await portPage.evaluate(() => {
+      void window.__TAURI_INTERNALS__.invoke("manage_server", { action: "main" });
+    });
+    await wait(() => portPage.isClosed(), "port closed from dock mode");
+    await delay(200);
+    assert.equal(visible("main"), false);
+    assert.equal(visible("dock"), true);
+    await mode("desktop");
+    await wait(() => visible("main"), "main restored in desktop mode");
+    console.log("external links, youtube wrapper isolation and mode-aware open-main OK");
+    await browser.close();
+    return;
+  }
   if (process.argv.includes("--appearance")) {
     const read = (page, args = {}) =>
       page.evaluate((args) => window.__TAURI_INTERNALS__.invoke("appearance", args), args);
@@ -2008,13 +2176,87 @@ async function windowChecks({ main, dock, panel, pages, find, base }) {
   });
   console.log("dock side, limits, desktop mode and reset OK");
 }
+async function liveCheck() {
+  const local = await port();
+  const base = "http://127.0.0.1:" + local;
+  const cli = join(dir, "live-relay.exe");
+  const liveProfile = join(dir, "live-profile");
+  await mkdir(data, { recursive: true });
+  await copyFile("dist/relay.exe", cli);
+  await writeFile(
+    join(data, "config.json"),
+    JSON.stringify({
+      schemaVersion: 2,
+      mode: "local",
+      webHost: "127.0.0.1",
+      webPort: local,
+      retentionDays: 30,
+      bots: { native: { enabled: false } },
+      holidayApiKey: "trial-only",
+    }),
+  );
+  const debug = await port();
+  const endpoint = "http://127.0.0.1:" + debug;
+  const app = launch("desktop-tauri/target/debug/relay-preview.exe", [], {
+    RELAY_DATA_DIR: data,
+    RELAY_TAURI_PROFILE: liveProfile,
+    RELAY_CLI_PATH: cli,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
+  });
+  const health = await wait(
+    () => fetch(base + "/api/v1/health", { redirect: "manual", signal: AbortSignal.timeout(1500) }).catch(() => null),
+    "live server",
+  );
+  assert.equal(health.status, 200);
+  const serverPid = Number(health.headers.get("Relay-Pid"));
+  assert(serverPid > 0);
+  await wait(() => fetch(endpoint + "/json/version").catch(() => null), "live WebView2");
+  const browser = await chromium.connectOverCDP(endpoint);
+  const pages = () => browser.contexts().flatMap((context) => context.pages());
+  const find = (path) => pages().find((page) => page.url() === base + path);
+  const main = await wait(() => find("/"), "live main");
+  await main.waitForFunction(
+    () => window.relayPreview?.version === 1 && document.documentElement.dataset.desktopShell === "desktop",
+    undefined,
+    { timeout: 8000 },
+  );
+  // 두 번째 운영 실행은 잠금을 감지하고 기존 인스턴스를 깨운 뒤 종료해야 한다.
+  const second = spawn(resolve("desktop-tauri/target/debug/relay-preview.exe"), [], {
+    env: { ...env, RELAY_DATA_DIR: data, RELAY_TAURI_PROFILE: liveProfile, RELAY_CLI_PATH: cli },
+    windowsHide: true,
+    stdio: "ignore",
+  });
+  const [secondCode] = await once(second, "exit");
+  assert.equal(secondCode, 0);
+  const afterHealth = await fetch(base + "/api/v1/health", { redirect: "manual" });
+  assert.equal(Number(afterHealth.headers.get("Relay-Pid")), serverPid);
+  // 팝아웃 창과 서버 설정(manage_server) 동작 확인
+  assert.equal(await main.evaluate(() => window.relayPreview.open("notes")), "opened");
+  const notes = await wait(() => find("/?window=notes"), "live notes");
+  await notes.locator('[data-shell="popout"]').waitFor({ timeout: 7000 });
+  await main.evaluate(() => window.__TAURI_INTERNALS__.invoke("show_port", {}));
+  const portPage = await wait(
+    () => pages().find((p) => p.url() === "http://tauri.localhost/port.html"),
+    "live port settings",
+  );
+  const status = await portPage.evaluate(() => window.__TAURI_INTERNALS__.invoke("manage_server", { action: "status" }));
+  assert.equal(status.port, local);
+  assert.equal(status.owned, true);
+  assert.equal(status.remote, false);
+  await browser.close();
+  assert.equal(app.exitCode, null);
+  console.log("live operational mode (config, server launch, lock, desktop default, popout, manage) OK");
+}
+
 const deadline = setTimeout(async () => {
   console.error("trial timed out");
   process.exitCode = 1;
   await stopChildren();
 }, 180_000);
 try {
-  if (
+  if (process.argv.includes("--live")) {
+    await liveCheck();
+  } else if (
     process.argv.includes("--handoff-restart") ||
     process.argv.includes("--handoff") ||
     process.argv.includes("--return") ||
@@ -2052,7 +2294,8 @@ try {
     process.argv.includes("--hidden-inbox") ||
     process.argv.includes("--icons") ||
     process.argv.includes("--folder") ||
-    process.argv.includes("--inbox")
+    process.argv.includes("--inbox") ||
+    process.argv.includes("--links")
   ) {
     await check();
   } else {

@@ -220,8 +220,17 @@ fn start(
     if !runtime.owned() {
         return Err("설정 저장 후 다른 서버가 먼저 시작되었습니다.");
     }
-    crate::open_shell(app, setup.profile.clone(), port, runtime)
-        .map_err(|_| "화면을 열지 못했습니다. 시험 앱을 다시 시작하세요.")?;
+    let root = setup.profile.parent().unwrap().to_path_buf();
+    crate::open_shell(
+        app,
+        setup.profile.clone(),
+        root.join("data"),
+        root.join("logs"),
+        false,
+        port,
+        runtime,
+    )
+    .map_err(|_| "화면을 열지 못했습니다. 시험 앱을 다시 시작하세요.")?;
     window.close().map_err(|_| "설정 창을 닫지 못했습니다.")
 }
 
