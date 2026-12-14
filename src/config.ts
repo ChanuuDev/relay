@@ -8,7 +8,7 @@ import { directory, integer } from "./validation";
 export interface OrcaBotConfig { enabled?: boolean; acceptRemote?: boolean; cli?: string | null; allowedBots?: string[]; pollSeconds?: number }
 /**
  * Relay 내장 봇(Relay가 에이전트 CLI를 직접 띄우는 봇). claudeCli: Claude Code 실행 파일 경로(비면 PATH에서 찾는다),
- * maxRuns: 한 번에 도는 차례 수, idleMinutes: 응답이 없을 때 멈추는 시간(기본 30분, 0이면 제한 없음),
+ * maxRuns: 한 번에 도는 차례 수(기본 5), idleMinutes: 응답이 없을 때 멈추는 시간(기본 30분, 0이면 제한 없음),
  * turnMinutes/deliveryMinutes: 필요할 때만 거는 총 실행 시간 제한(기본 제한 없음), journalDays: 끝난 차례의 일지를 두는 날 수,
  * acceptRemote: 다른 기기에서 온 전달을 받을지(기본 받지 않는다).
  */
@@ -139,7 +139,7 @@ export function loadConfig(dataDir?: string, port?: string, options: { lenient?:
         if (value !== null && (typeof value !== "string" || !value.trim())) throw new RelayError("INVALID_CONFIG", `bots.native.${key}는 문자열 또는 null이어야 합니다.`);
         clis[key] = value === null ? null : (value as string).trim();
       }
-      const maxRuns = n.maxRuns === undefined ? undefined : integer(n.maxRuns, "bots.native.maxRuns", 2, 1, 8);
+      const maxRuns = n.maxRuns === undefined ? undefined : integer(n.maxRuns, "bots.native.maxRuns", 5, 1, 16);
       const turnMinutes = n.turnMinutes === undefined ? undefined : integer(n.turnMinutes, "bots.native.turnMinutes", 0, 0, 720);
       const deliveryMinutes = n.deliveryMinutes === undefined ? undefined : integer(n.deliveryMinutes, "bots.native.deliveryMinutes", 0, 0, 1440);
       const idleMinutes = n.idleMinutes === undefined ? undefined : integer(n.idleMinutes, "bots.native.idleMinutes", 30, 0, 1440);

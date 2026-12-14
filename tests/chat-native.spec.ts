@@ -651,6 +651,17 @@ test("Relay 봇: 대화의 그림을 누르면 크게 보고, Ctrl+휠과 오른
   const image = chat.locator('.chat-msg[data-role="assistant"] > .chat-reply .chat-prose img.note-image');
   await expect.poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth), { timeout: 20_000 }).toBe(2400);
 
+  // 데스크톱: 채팅 이미지를 오른쪽 클릭하면 팝오버가 뜨고, 다운로드로 저장한다.
+  await image.click({ button: "right" });
+  const popover = page.getByRole("menu", { name: "이미지 작업" });
+  await expect(popover).toBeVisible();
+  const [replyDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    popover.getByRole("menuitem", { name: "다운로드" }).click(),
+  ]);
+  expect(replyDownload.suggestedFilename()).toBe("노을 그림.png");
+  await expect(popover).toHaveCount(0);
+
   const lightbox = page.getByRole("dialog", { name: "노을 그림" });
   const zoom = lightbox.getByRole("button", { name: /^배율/ });
   const scale = async () => Number.parseInt((await zoom.textContent())!, 10);
@@ -692,10 +703,27 @@ test("Relay 봇: 대화의 그림을 누르면 크게 보고, Ctrl+휠과 오른
   await expect(chat).toBeVisible();
   await expect(input).toBeFocused();
 
-  // 보낸 말에 붙인 그림도 크게 보고, 그림 바깥을 누르면 닫힌다.
-  await chat.locator('.chat-msg[data-role="user"]').getByRole("button", { name: /노을\.png 크게 보기/ }).click();
+  // 보낸 말에 붙인 그림도 오른쪽 클릭 팝오버로 내려받고, 누르면 크게 본다.
+  const attachedChip = chat.locator('.chat-msg[data-role="user"]').getByRole("button", { name: /노을\.png 크게 보기/ });
+  await attachedChip.click({ button: "right" });
+  await expect(popover).toBeVisible();
+  const [chipDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    popover.getByRole("menuitem", { name: "다운로드" }).click(),
+  ]);
+  expect(chipDownload.suggestedFilename()).toBe("노을.png");
+  await attachedChip.click();
   const attached = page.getByRole("dialog", { name: "노을.png" });
   await expect(attached.locator(".viewer-image-box")).toHaveAttribute("data-ready", "");
+  // 데스크톱 상세화면에서도 오른쪽 클릭 팝오버로 저장할 수 있고, 모바일 전용 다운로드 버튼은 보이지 않는다.
+  await expect(attached.getByRole("button", { name: "다운로드" })).toHaveCount(0);
+  await attached.locator("img").click({ button: "right" });
+  await expect(popover).toBeVisible();
+  const [lightboxDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    popover.getByRole("menuitem", { name: "다운로드" }).click(),
+  ]);
+  expect(lightboxDownload.suggestedFilename()).toBe("노을.png");
   await attached.locator("img").click();
   await expect(attached).toBeVisible();
   await page.mouse.click(20, viewport.height / 2);

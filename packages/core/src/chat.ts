@@ -69,7 +69,7 @@ export type ChatActivity = {
   steer?: { replyId: string; afterSteps: number };
   /** 다른 실행이 끝나기를 기다리며 줄 서 있다(아직 봇이 시작하지 않았다). */
   queued?: boolean;
-  /** 줄 서 있는 까닭 한 줄(앞의 일, 같은 폴더를 고치는 다른 봇, 찬 자리). */
+  /** 줄 서 있는 까닭 한 줄(같은 채팅의 앞선 답, 찬 자리). */
   waiting?: string;
   /** 도는 중에 말을 더할 수 있다(Relay 봇). */
   open?: boolean;

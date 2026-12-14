@@ -145,6 +145,10 @@ test("chat-text: 명령을 골라 넣고, 그림을 크게 보고, 답을 복사
   await chat.locator('input[type="file"]').setInputFiles({ name: "화면.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") });
   await chat.getByRole("button", { name: /화면\.png 크게 보기/ }).tap();
   const box = page.locator(".lightbox"); await expect(box.locator("img")).toBeVisible();
+  const downloadButton = box.getByRole("button", { name: "다운로드" });
+  await expect(downloadButton).toBeVisible();
+  const [mobileDownload] = await Promise.all([page.waitForEvent("download"), downloadButton.tap()]);
+  expect(mobileDownload.suggestedFilename()).toBe("화면.png");
   await box.getByRole("button", { name: "닫기" }).tap(); await expect(box).toHaveCount(0);
   await chat.getByRole("button", { name: /화면\.png 빼기/ }).tap();
   await chat.getByRole("button", { name: "답 복사" }).last().tap();

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { downloadFileName } from "../src/web/lib/chat-lightbox";
 import { localFileUrl, localPathOf, localPathOfUrl, resolveLocalPaths } from "../src/web/lib/chat-markdown";
 
 const url = (filePath: string) => `/api/v1/files/content?path=${encodeURIComponent(filePath).replace(/\(/g, "%28").replace(/\)/g, "%29")}`;
@@ -46,5 +47,12 @@ describe("채팅 답의 이 PC 경로", () => {
     expect(localPathOfUrl("/home/me/a.md")).toBe("/home/me/a.md");
     expect(localPathOfUrl("docs/a.md")).toBeNull();
     expect(localPathOfUrl("https://example.com")).toBeNull();
+  });
+
+  test("채팅 그림 저장 파일 이름에 확장자와 안전 문자를 맞춘다", () => {
+    expect(downloadFileName("/api/v1/chats/uploads/abcdef", "노을 그림", "image/png")).toBe("노을 그림.png");
+    expect(downloadFileName("/api/v1/chats/uploads/abcdef", "photo.jpg", "image/png")).toBe("photo.jpg");
+    expect(downloadFileName("/api/v1/files/content?path=C%3A%5Cwork%5Cchart.webp", "그림")).toBe("chart.webp");
+    expect(downloadFileName("https://example.com/a/b", "a/b:c*d", "image/jpeg")).toBe("a_b_c_d.jpg");
   });
 });

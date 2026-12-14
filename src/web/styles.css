@@ -4629,19 +4629,27 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .lightbox .viewer-canvas { background: transparent; scrollbar-color: rgba(255, 255, 255, .3) transparent; }
 .lightbox .viewer-image-box img { border-radius: 8px; box-shadow: 0 2px 8px rgba(0, 0, 0, .3), 0 30px 80px rgba(0, 0, 0, .45); }
 .lightbox .viewer-status { position: absolute; left: 24px; bottom: 22px; height: 38px; padding: 0; border: 0; color: rgba(255, 255, 255, .58); pointer-events: none; }
-.lightbox-head { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 12px; padding: 14px calc(var(--titlebar-right, 0px) + 16px) 0 24px; pointer-events: none; }
+.lightbox-head { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 12px; padding: calc(14px + env(safe-area-inset-top, 0px)) calc(var(--titlebar-right, 0px) + 16px) 0 24px; pointer-events: none; }
 .lightbox-name { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); font-weight: 600; text-shadow: 0 1px 8px rgba(0, 0, 0, .5); }
-.lightbox-close[data-slot="button"], .lightbox-zoom { background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .18); box-shadow: 0 8px 28px rgba(0, 0, 0, .34); backdrop-filter: blur(22px) saturate(170%); color: #fff; }
-.lightbox-close[data-slot="button"] { width: 34px; height: 34px; pointer-events: auto; }
+.lightbox-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; pointer-events: auto; }
+.lightbox-close[data-slot="button"], .lightbox-download[data-slot="button"], .lightbox-zoom { background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .18); box-shadow: 0 8px 28px rgba(0, 0, 0, .34); backdrop-filter: blur(22px) saturate(170%); color: #fff; }
+.lightbox-close[data-slot="button"] { width: 34px; height: 34px; }
 .lightbox-close[data-slot="button"] svg { width: 16px; height: 16px; }
-.lightbox-close[data-slot="button"]:hover { background: rgba(255, 255, 255, .24); }
+.lightbox-download[data-slot="button"] { height: 36px; padding: 0 13px; border-radius: 999px; gap: 6px; font-size: var(--fs-13); font-weight: 600; }
+.lightbox-download[data-slot="button"] svg { width: 15px; height: 15px; }
+.lightbox-close[data-slot="button"]:hover, .lightbox-download[data-slot="button"]:hover { background: rgba(255, 255, 255, .24); }
+.chat-image-anchor { position: fixed; width: 1px; height: 1px; pointer-events: none; }
+.chat-image-popover { z-index: 110; min-width: 140px; padding: 4px; border-radius: 12px; color: var(--foreground); outline: none; -webkit-app-region: no-drag; app-region: no-drag; animation: chat-meter-in .14s cubic-bezier(.2, .8, .2, 1); }
+.chat-image-popover-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: var(--fs-13); font-weight: 500; text-align: left; cursor: pointer; transition: background-color .1s ease-out, color .1s ease-out; }
+.chat-image-popover-item svg { width: 15px; height: 15px; flex-shrink: 0; }
+.chat-image-popover-item:is(:hover, :focus-visible) { background: var(--primary); color: var(--primary-foreground); outline: none; }
 .lightbox-zoom { position: absolute; right: 20px; bottom: 20px; z-index: 1; display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 999px; }
 .lightbox-zoom [data-slot="button"] { width: 32px; height: 32px; color: inherit; }
 .lightbox-zoom [data-slot="button"] svg { width: 15px; height: 15px; stroke-width: 2px; }
 .lightbox-zoom [data-slot="button"]:hover { background: rgba(255, 255, 255, .16); }
 .lightbox-zoom .viewer-zoom { min-width: 56px; height: 32px; font-size: var(--fs-12); font-weight: 600; }
 .lightbox-zoom .viewer-zoom:hover:not(:disabled) { background: rgba(255, 255, 255, .16); }
-@media (prefers-reduced-motion: reduce) { .lightbox, .lightbox-overlay { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .lightbox, .lightbox-overlay, .chat-image-popover { animation: none; } }
 
 /* 에이전트 바꾸기: 같은 채팅에서 다음 말을 받을 에이전트를 고른다. 입력창의 선택기 · 위쪽의 띠 · 대화 속의 전환선 · 넘길 내용을 확인하는 창. */
 .chat-mode { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 190px; height: 30px; padding: 0 11px 0 9px; border: 1px solid var(--glass-control-border); border-radius: 999px; background: var(--glass-control-fill); color: var(--foreground);

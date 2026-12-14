@@ -9,7 +9,7 @@ import { childMap, labelOf, pathOf, search, useNotes, visibleRows, type Item } f
 import { imageFilesOf } from "../../lib/note-images";
 import { openBlueprint, openLocalFile, openLocalFolder, openMemo, openSession } from "../../lib/chat-open";
 import { useChat, type ChatAttachment } from "../../lib/chat";
-import { useLightbox } from "../../lib/chat-lightbox";
+import { useImageMenu, useLightbox } from "../../lib/chat-lightbox";
 import { touchScreen } from "../../lib/touch";
 import { useMobileApp } from "../../mobile/slots";
 
@@ -100,7 +100,14 @@ export function AttachmentChips({ items, onRemove, pending = 0 }: { items: ChatA
         <span className="chat-chip-name">{item.name}</span>
       </>;
       return <li key={attachmentKey(item)} className="chat-chip" data-kind={item.kind} title={`${ATTACHMENT_LABELS[item.kind]} · ${detail}`}>
-        <button type="button" className="chat-chip-open" aria-label={`${ATTACHMENT_LABELS[item.kind]} ${item.name} ${picture ? "크게 보기" : "열기"}`} onClick={() => openAttachment(item)}>{body}</button>
+        <button type="button" className="chat-chip-open" aria-label={`${ATTACHMENT_LABELS[item.kind]} ${item.name} ${picture ? "크게 보기" : "열기"}`}
+          onClick={() => openAttachment(item)}
+          onContextMenu={picture ? (event) => {
+            if (document.documentElement.hasAttribute("data-mobile-shell")) return;
+            event.preventDefault();
+            event.stopPropagation();
+            useImageMenu.getState().open({ picture: { src: picture, name: item.name }, x: event.clientX, y: event.clientY });
+          } : undefined}>{body}</button>
         {onRemove && <button type="button" className="chat-chip-remove" aria-label={`${item.name} 빼기`} onClick={() => onRemove(item)}><X aria-hidden="true" /></button>}
       </li>;
     })}

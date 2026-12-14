@@ -2,13 +2,43 @@ import { create } from "zustand";
 
 /** 크게 볼 그림 한 장. */
 export type Picture = { src: string; name: string };
+/** 채팅에서 이미지를 오른쪽 클릭했을 때 띄우는 팝오버 정보. */
+export type PictureMenu = { picture: Picture; x: number; y: number };
 
 /** 채팅에서 크게 보는 그림. 답 속의 그림과 올린 그림이 함께 쓴다. */
 export const useLightbox = create<{ picture: Picture | null; show(picture: Picture): void; close(): void }>((set) => ({
   picture: null,
-  show(picture) { set({ picture }); },
-  close() { set({ picture: null }); },
+  show(picture) { useImageMenu.getState().close(); set({ picture }); },
+  close() { useImageMenu.getState().close(); set({ picture: null }); },
 }));
+
+/** 채팅 이미지 오른쪽 클릭 팝오버. */
+export const useImageMenu = create<{ menu: PictureMenu | null; open(menu: PictureMenu): void; close(): void }>((set) => ({
+  menu: null,
+  open(menu) { set({ menu }); },
+  close() { set({ menu: null }); },
+}));
+
+const EXT_BY_MIME: Record<string, string> = {
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/jpg": ".jpg",
+  "image/webp": ".webp",
+  "image/gif": ".gif",
+  "image/svg+xml": ".svg",
+  "image/bmp": ".bmp",
+  "image/avif": ".avif",
+  "image/x-icon": ".ico",
+  "image/vnd.microsoft.icon": ".ico",
+};
+
+const safeBaseName = (value: string) => value.trim().replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").replace(/^\.+/, "").trim();
+const hasExt = (value: string) => /\.[a-z0-9]{2,5}$/i.test(value);
+const mimeExt = (mime?: string | null) => {
+  if (!mime) return "";
+  const clean = mime.split(";")[0]?.trim().toLowerCase() ?? "";
+  return EXT_BY_MIME[clean] ?? "";
+};
 
 /** 주소에서 그림 이름을 얻는다. 글자 그대로 담긴 그림(data:)이나 이름이 없는 주소면 「그림」이다. */
 export function pictureName(src: string): string {
@@ -18,6 +48,59 @@ export function pictureName(src: string): string {
     // 이 PC의 파일은 경로가 값으로 들어 있다(/api/v1/files/content?path=…).
     const target = url.searchParams.get("path") ?? decodeURIComponent(url.pathname);
     const name = target.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
-    return /\.[a-z0-9]{2,5}$/i.test(name) ? name : "그림";
+    return hasExt(name) ? name : "그림";
   } catch { return "그림"; }
+}
+
+/** 저장할 파일 이름. 확장자가 없으면 MIME 형식이나 원본 주소에서 보탠다. */
+export function downloadFileName(src: string, name?: string, mime?: string | null): string {
+  const fromSrc = pictureName(src);
+  const raw = safeBaseName(name ?? "");
+  const base = raw && raw !== "그림" ? raw : safeBaseName(fromSrc) || "image";
+  if (hasExt(base)) return base;
+  const srcExt = hasExt(fromSrc) ? fromSrc.slice(fromSrc.lastIndexOf(".")) : "";
+  return `${base}${mimeExt(mime) || srcExt || ".png"}`;
+}
+
+function triggerDownload(href: string, filename: string, external = false) {
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = filename;
+  if (external) { link.target = "_blank"; link.rel = "noopener noreferrer"; }
+  link.style.display = "none";
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+/** 채팅 그림을 기기에 저장한다. 로컬 파일 API는 download=1로 내려받고, 그 밖의 그림은 Blob으로 받아 파일 이름을 유지한다. */
+export async function downloadPicture(picture: Picture): Promise<void> {
+  const src = picture.src;
+  if (!src) return;
+  const dataMatch = /^data:([^;,]+)/i.exec(src);
+  if (dataMatch || src.startsWith("blob:")) {
+    triggerDownload(src, downloadFileName(src, picture.name, dataMatch?.[1]));
+    return;
+  }
+  const base = typeof window !== "undefined" ? window.location.origin : "http://relay.invalid";
+  let parsed: URL | null = null;
+  try { parsed = new URL(src, base); } catch { /* 주소 해석 실패 */ }
+  // 이 PC의 파일 내용 API는 서버가 Content-Disposition: attachment로 바로 내려보낸다.
+  if (parsed && parsed.origin === base && parsed.pathname === "/api/v1/files/content" && parsed.searchParams.has("path")) {
+    parsed.searchParams.set("download", "1");
+    triggerDownload(`${parsed.pathname}${parsed.search}`, downloadFileName(src, picture.name));
+    return;
+  }
+  try {
+    const response = await fetch(src);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const blob = await response.blob();
+    const mime = blob.type || response.headers.get("content-type");
+    const objectUrl = URL.createObjectURL(blob);
+    triggerDownload(objectUrl, downloadFileName(src, picture.name, mime));
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+  } catch {
+    // CORS로 직접 읽을 수 없는 외부 주소는 브라우저 다운로드/열기로 넘긴다.
+    triggerDownload(src, downloadFileName(src, picture.name), true);
+  }
 }

@@ -107,17 +107,8 @@ type Live = {
   idleLimitMs: number;
 };
 
-/** 그 봇이 고칠 수 있는 프로젝트 폴더. 읽기 수준의 봇은 아무것도 고치지 않는다. */
-function writableFolders(bot: NativeBot | null): string[] {
-  if (!bot || bot.level === "read") return [];
-  return bot.projectPaths.map((folder) => { const full = path.resolve(folder); return process.platform === "win32" ? full.toLowerCase() : full; });
-}
-
-/** 두 폴더가 같거나 하나가 다른 하나 안에 있다. */
-function overlaps(a: string, b: string): boolean {
-  const inside = (parent: string, child: string) => child === parent || child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
-  return inside(a, b) || inside(b, a);
-}
+/** 따로 정하지 않았을 때 한 번에 동시에 도는 최대 봇 수. */
+export const DEFAULT_MAX_BOT_RUNS = 5;
 
 const DEFAULT_IDLE_MS = 30 * 60_000;
 const ASK_MS = 5 * 60_000;
@@ -170,7 +161,7 @@ export class BotRunner {
 
   private get store() { return this.options.store; }
   private now() { return (this.options.now ?? Date.now)(); }
-  private get maxRuns() { return Math.max(1, this.options.maxRuns ?? 2); }
+  private get maxRuns() { return Math.max(1, this.options.maxRuns ?? DEFAULT_MAX_BOT_RUNS); }
   private get tickMs() { return this.options.tickMs ?? 300; }
   private get idleMs() { return this.options.idleMs ?? 2_000; }
   private get saveMs() { return this.options.saveMs ?? 500; }
@@ -434,14 +425,14 @@ export class BotRunner {
 
   /**
    * 이 차례를 지금 띄우지 못하게 막는 것. 없으면 null이다.
-   * - 한 봇은 한 번에 하나만 돈다. 두 채팅이 같은 기억 폴더를 동시에 고치지 않는다.
-   * - 다른 봇이 고치고 있는 프로젝트 폴더를 고칠 봇은 그 일이 끝난 뒤에 돈다. 서로의 파일을 덮어쓰지 않게 한다.
+   * - 같은 채팅(또는 이어 가는 같은 세션)은 한 번에 하나만 돈다.
+   * - 같은 봇이라도 다른 채팅방이거나 같은 프로젝트 폴더를 쓰는 봇은 병목 없이 동시에 돈다.
+   * - 전체 동시 실행 수(maxRuns)가 차면 앞의 차례가 끝난 뒤에 시작한다.
    */
   private blocker(run: BotRun, running: readonly BotRun[]): string | null {
-    if (running.some((item) => item.botId === run.botId)) return "이 봇이 앞의 일을 끝내면 시작합니다.";
-    const folders = writableFolders(this.settings(run));
-    const rival = folders.length ? running.map((item) => this.settings(item)).find((bot) => writableFolders(bot).some((theirs) => folders.some((mine) => overlaps(mine, theirs)))) : undefined;
-    if (rival) return `같은 폴더를 고치는 「${rival.name}」의 일이 끝나기를 기다립니다.`;
+    if (running.some((item) => (run.threadId !== null && item.threadId === run.threadId) || (run.resume && run.sessionId !== "" && item.sessionId === run.sessionId))) {
+      return "이 채팅의 앞선 답이 끝나면 시작합니다.";
+    }
     if (running.length >= this.maxRuns) return `한 번에 도는 봇 수(${this.maxRuns})가 차서 기다립니다.`;
     return null;
   }

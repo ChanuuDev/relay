@@ -12,7 +12,7 @@ import { browserMode } from "../../lib/browser-mode";
 import { touchScreen } from "../../lib/touch";
 import { openLocalFile } from "../../lib/chat-open";
 import { localPathOfUrl, resolveLocalPaths } from "../../lib/chat-markdown";
-import { pictureName, useLightbox } from "../../lib/chat-lightbox";
+import { pictureName, useImageMenu, useLightbox } from "../../lib/chat-lightbox";
 import { markdownExtensions } from "./markdown";
 import { AttachmentChips } from "./chat-attach";
 import { progressSegments } from "../../lib/chat-progress";
@@ -26,7 +26,7 @@ import { agoOf, AskingMark, BotMark, openBotSettings, useBotDialog, useBotTroubl
 import { excludedText, HandoffPreview } from "./chat-handoff-preview";
 import { ChatComposer, useComposer, useFileDrop } from "./chat-composer";
 import { BotSettingsDialog } from "./chat-bot-settings";
-import { ChatLightbox } from "./chat-lightbox";
+import { ChatImageMenu, ChatLightbox } from "./chat-lightbox";
 import { UserBubble } from "./chat-text";
 import { ChatInfo, ChatList, ChatStart } from "../../mobile/screens/chat";
 import { useMobileApp } from "../../mobile/slots";
@@ -146,6 +146,7 @@ function ChatApp() {
       onOpenChat={(id) => { useBotDialog.getState().close(); useChat.getState().select(id); }}
       onClose={() => { useBotDialog.getState().close(); void useChat.getState().refreshBots(); }} />
     <ChatLightbox />
+    {!mobile && <ChatImageMenu />}
   </>;
 }
 
@@ -446,7 +447,7 @@ const ReplyBody = memo(function ReplyBody({ text }: { text: string }) {
     extensions: replyExtensions, content, contentType: "markdown", editable: false, injectCSS: false, immediatelyRender: true, shouldRerenderOnTransaction: false,
     editorProps: { attributes: { class: "note-prose chat-prose" } },
   }, [content]);
-  return <EditorContent editor={editor} className="chat-reply" onClick={enlarge} />;
+  return <EditorContent editor={editor} className="chat-reply" onClick={enlarge} onContextMenu={openImageMenu} />;
 });
 
 /** 답 속의 그림을 누르면 크게 본다. 링크를 건 그림은 링크를 따라가고, 읽지 못한 그림은 그대로 둔다. */
@@ -454,6 +455,16 @@ function enlarge(event: MouseEvent<HTMLElement>) {
   const image = event.target as HTMLElement;
   if (!(image instanceof HTMLImageElement) || !image.naturalWidth || image.closest("a")) return;
   useLightbox.getState().show({ src: image.currentSrc || image.src, name: image.alt.trim() || pictureName(image.src) });
+}
+
+/** 데스크톱에서 답 속의 그림을 오른쪽 클릭하면 저장 팝오버를 띄운다. */
+function openImageMenu(event: MouseEvent<HTMLElement>) {
+  if (document.documentElement.hasAttribute("data-mobile-shell")) return;
+  const image = event.target as HTMLElement;
+  if (!(image instanceof HTMLImageElement) || !image.naturalWidth) return;
+  event.preventDefault();
+  event.stopPropagation();
+  useImageMenu.getState().open({ picture: { src: image.currentSrc || image.src, name: image.alt.trim() || pictureName(image.src) }, x: event.clientX, y: event.clientY });
 }
 
 /** 말풍선의 꾸밈과 첨부를 제외하고 메시지 원문만 복사한다. */

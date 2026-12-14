@@ -13,6 +13,9 @@
 :root[data-mobile-shell] .copy-toast { min-height: 48px; height: auto; padding: 11px 20px; border-radius: 24px; background: var(--popover); font-size: var(--fs-12); line-height: 1.5; }
 /* 메뉴는 누른 자리가 아니라 엄지가 닿는 아래쪽에서 올라온다. 항목과 동작은 데스크톱 메뉴와 같다. */
 :root[data-mobile-shell] .menu-overlay { background: var(--m-scrim); }
+:root[data-mobile-shell] .lightbox-head { padding: calc(14px + var(--m-safe-top)) max(16px, var(--m-safe-right)) 0 max(18px, var(--m-safe-left)); }
+:root[data-mobile-shell] .lightbox-close[data-slot="button"] { width: 40px; height: 40px; }
+:root[data-mobile-shell] .lightbox-download[data-slot="button"] { height: 40px; padding: 0 15px; }
 :root[data-mobile-shell] .desktop-menu { left: max(10px, var(--m-safe-left)) !important; right: max(10px, var(--m-safe-right)); top: auto !important; bottom: calc(10px + var(--m-safe-bottom)); min-width: 0; max-width: 520px; max-height: min(72vh, 620px); max-height: min(72dvh, 620px); margin-inline: auto;
   padding: 10px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--m-edge); border-radius: 28px; background: var(--popover); box-shadow: var(--m-shadow); scrollbar-width: none; }
 :root[data-mobile-shell] :is(.desktop-menu, .format-menu) .menu-item { min-height: 48px; height: auto; padding: 10px 14px; border-radius: 18px; font-size: var(--fs-13); line-height: calc(24px * var(--font-scale)); }

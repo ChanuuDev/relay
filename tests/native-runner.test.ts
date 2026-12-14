@@ -95,42 +95,49 @@ describe("실행기", () => {
     expect(readExit(dir)).toMatchObject({ reason: "exit", code: 0 });
   }, 30_000);
 
-  test("한 봇은 한 번에 하나만 돌고, 전체 자리가 차면 다른 봇도 줄을 선다", async () => {
+  test("따로 정하지 않으면 기본으로 5명의 봇이 동시에 돌고, 6번째부터 줄을 선다", async () => {
+    const runner = makeRunner();
+    const bots = [bot, newBot("둘째 봇"), newBot("셋째 봇"), newBot("넷째 봇"), newBot("다섯째 봇"), newBot("여섯째 봇")];
+    const runs = bots.map((target, index) => runner.enqueue({
+      bot: target, threadId: `cht_batch_${index}`, sessionId: SESSION, resume: false,
+      plan: plan("ok", `${index + 1}`, index < 5 ? ["--delay", "500"] : []),
+    }));
+    expect(runs.map((run) => run.state)).toEqual(["running", "running", "running", "running", "running", "queued"]);
+    expect(runner.waitingFor(store.run(runs[5]!.id)!)).toBe("한 번에 도는 봇 수(5)가 차서 기다립니다.");
+    const results = await Promise.all(runs.map((run) => settledRun(run.id)));
+    expect(results.map((run) => run.state)).toEqual(["done", "done", "done", "done", "done", "done"]);
+  }, 40_000);
+
+  test("같은 봇도 다른 채팅방에서는 동시에 돌고, 같은 채팅방의 다음 차례나 자리가 찬 차례만 줄을 선다", async () => {
     const runner = makeRunner({ maxRuns: 2 });
     const other = newBot("다른 봇");
-    const third = newBot("셋째 봇");
     const first = runner.enqueue({ bot, threadId: "cht_1", sessionId: SESSION, resume: false, plan: plan("ok", "하나", ["--delay", "500"]) });
-    const second = runner.enqueue({ bot, threadId: "cht_2", sessionId: SESSION, resume: false, plan: plan("ok", "둘") });
-    const elsewhere = runner.enqueue({ bot: other, threadId: "cht_3", sessionId: SESSION, resume: false, plan: plan("ok", "셋", ["--delay", "500"]) });
-    const waiting = runner.enqueue({ bot: third, threadId: "cht_4", sessionId: SESSION, resume: false, plan: plan("ok", "넷") });
-    expect([first.state, second.state, elsewhere.state, waiting.state]).toEqual(["running", "queued", "running", "queued"]);
-    const results = await Promise.all([first, second, elsewhere, waiting].map((run) => settledRun(run.id)));
+    const sameThread = runner.enqueue({ bot, threadId: "cht_1", sessionId: SESSION, resume: false, plan: plan("ok", "같은방") });
+    const otherThread = runner.enqueue({ bot, threadId: "cht_2", sessionId: SESSION, resume: false, plan: plan("ok", "다른방", ["--delay", "500"]) });
+    const waiting = runner.enqueue({ bot: other, threadId: "cht_3", sessionId: SESSION, resume: false, plan: plan("ok", "셋") });
+    expect([first.state, sameThread.state, otherThread.state, waiting.state]).toEqual(["running", "queued", "running", "queued"]);
+    expect(runner.waitingFor(store.run(sameThread.id)!)).toBe("이 채팅의 앞선 답이 끝나면 시작합니다.");
+    expect(runner.waitingFor(store.run(waiting.id)!)).toBe("한 번에 도는 봇 수(2)가 차서 기다립니다.");
+    const results = await Promise.all([first, sameThread, otherThread, waiting].map((run) => settledRun(run.id)));
     expect(results.map((run) => run.state)).toEqual(["done", "done", "done", "done"]);
-    expect(results.map((run) => run.reply)).toEqual(["받은 말: 하나", "받은 말: 둘", "받은 말: 셋", "받은 말: 넷"]);
-    // 같은 봇의 둘째 차례는 첫째가 끝난 뒤에 시작했다.
+    expect(results.map((run) => run.reply)).toEqual(["받은 말: 하나", "받은 말: 같은방", "받은 말: 다른방", "받은 말: 셋"]);
+    // 같은 채팅방의 둘째 차례는 첫째가 끝난 뒤에 시작했다.
     expect(results[1]!.startedAt!).toBeGreaterThanOrEqual(results[0]!.endedAt!);
   }, 40_000);
 
-  test("같은 프로젝트 폴더를 고치는 봇은 줄을 서고, 읽기만 하는 봇과 다른 폴더의 봇은 함께 돈다", async () => {
+  test("같은 프로젝트 폴더를 쓰는 봇이나 같은 봇의 다른 채팅방도 병목 없이 함께 돈다", async () => {
     const runner = makeRunner({ maxRuns: 4 });
     const make = (name: string, level: NativeBot["level"], folder: string) => store.create({ name, description: "", engine: "claude", model: null, effort: null, level, projectPaths: [path.join(f.dir, folder)], allowedTools: [], mcp: "", ask: false, enabled: true });
     const writer = make("고치는 봇", "work", "repo");
     const inside = make("안쪽 봇", "full", "repo/packages/core");
     const reader = make("읽는 봇", "read", "repo");
-    const sibling = make("옆 봇", "work", "repo-2");
-    const run = (target: NativeBot, thread: string) => runner.enqueue({ bot: target, threadId: thread, sessionId: SESSION, resume: false, plan: plan("ok", target.name, ["--delay", "600"]) });
-    const [a, b, c, d] = [run(writer, "cht_1"), run(inside, "cht_2"), run(reader, "cht_3"), run(sibling, "cht_4")];
-    expect([a, b, c, d].map((item) => item!.state)).toEqual(["running", "queued", "running", "running"]);
-    expect(runner.waitingFor(store.run(b!.id)!)).toBe("같은 폴더를 고치는 「고치는 봇」의 일이 끝나기를 기다립니다.");
-    expect(runner.waitingFor(store.run(a!.id)!)).toBeNull();
-    const again = run(writer, "cht_5");
-    expect(runner.waitingFor(store.run(again.id)!)).toBe("이 봇이 앞의 일을 끝내면 시작합니다.");
-    const results = await Promise.all([a, b].map((item) => settledRun(item!.id)));
-    expect(results.map((item) => item.state)).toEqual(["done", "done"]);
-    expect(results[1]!.startedAt!).toBeGreaterThanOrEqual(results[0]!.endedAt!);
-    // 안쪽 봇이 도는 동안에는 바깥 폴더를 고치는 봇이 기다렸다.
-    const last = await settledRun(again.id);
-    expect(last.startedAt!).toBeGreaterThanOrEqual(results[1]!.endedAt!);
+    const run = (target: NativeBot, thread: string) => runner.enqueue({ bot: target, threadId: thread, sessionId: SESSION, resume: false, plan: plan("ok", target.name, ["--delay", "500"]) });
+    const [a, b, c, d] = [run(writer, "cht_1"), run(inside, "cht_2"), run(reader, "cht_3"), run(writer, "cht_4")];
+    expect([a, b, c, d].map((item) => item!.state)).toEqual(["running", "running", "running", "running"]);
+    expect(runner.waitingFor(store.run(b!.id)!)).toBeNull();
+    expect(runner.waitingFor(store.run(d!.id)!)).toBeNull();
+    const results = await Promise.all([a, b, c, d].map((item) => settledRun(item!.id)));
+    expect(results.map((item) => item.state)).toEqual(["done", "done", "done", "done"]);
   }, 40_000);
 
   test("멈추면 지킴이와 에이전트가 함께 끝나고, 그때까지의 걸음이 남는다. 줄 선 차례는 띄우지 않고 지운다", async () => {
