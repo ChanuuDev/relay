@@ -2,6 +2,41 @@
   if (window !== top || location.href !== __TARGET__) return;
   const invoke = (name, args) => window.__TAURI_INTERNALS__.invoke(name, args);
   const failed = () => console.error("Preview bridge request failed");
+  if (location.pathname === "/" || location.pathname === "/dock-settings") {
+    const mark = ({ glass }) => {
+      if (glass && document.documentElement) document.documentElement.dataset.nativeGlass = "1";
+    };
+    if (location.search || location.pathname === "/dock-settings") {
+      invoke("appearance", {})
+        .then(mark)
+        .catch(() => {});
+    }
+    addEventListener(
+      "DOMContentLoaded",
+      () => {
+        const root = document.documentElement;
+        const meta = document.querySelector('meta[name="theme-color"]');
+        const sync = () => {
+          const dark = root.classList.contains("dark");
+          const raw = meta?.content || (dark ? "#1e1e20" : "#f5f5f7");
+          const rgb = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(raw);
+          const color = rgb
+            ? "#" +
+              rgb
+                .slice(1)
+                .map((n) => Math.min(255, Number(n)).toString(16).padStart(2, "0"))
+                .join("")
+            : raw;
+          if (/^#[\da-f]{6}$/i.test(color)) invoke("appearance", { color, dark }).then(mark).catch(failed);
+        };
+        const observer = new MutationObserver(sync);
+        if (meta) observer.observe(meta, { attributeFilter: ["content"] });
+        observer.observe(root, { attributeFilter: ["class"] });
+        sync();
+      },
+      { once: true },
+    );
+  }
   if (location.pathname === "/dock" || (location.pathname === "/" && !location.search)) {
     const mark = () => {
       document.documentElement.dataset.desktopNotify = "1";

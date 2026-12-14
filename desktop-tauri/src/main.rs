@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod appearance;
 mod cli;
 mod digest;
 mod dock;
@@ -133,6 +134,9 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
             .on_new_window(|_, _| NewWindowResponse::Deny)
             .inner_size(1000., 720.)
             .min_inner_size(420., 320.);
+    if appearance::eligible(label) {
+        builder = builder.transparent(true);
+    }
     if let Some(icon) = label.strip_prefix("app-").and_then(windows::app_icon) {
         builder = builder.icon(icon).map_err(|_| "icon")?;
     }
@@ -171,6 +175,7 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
         builder = builder.inner_size(800., 650.);
     }
     let window = builder.build().map_err(|_| "create")?;
+    appearance::initialize(&window);
     origin::restrict(&window, url.clone()).map_err(|_| "origin")?;
     if let Some(id) = label.strip_prefix("app-") {
         app.state::<windows::Windows>().layout(&window, id, false)?;
@@ -390,6 +395,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             open_app,
             app_window,
+            appearance::appearance,
             dock,
             panel,
             tray::inbox,
@@ -482,6 +488,9 @@ fn grant(app: &AppHandle, port: u16) -> tauri::Result<()> {
         }
         if matches!(id, "dock" | "panel") {
             permissions.extend(["allow-receive-drop", "allow-commit-drop"]);
+        }
+        if matches!(id, "apps" | "panel") {
+            permissions.push("allow-appearance");
         }
         let windows: Vec<_> = windows
             .into_iter()

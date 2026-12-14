@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.46.0 (2026-12-15)
+
+- Tauri 시험 앱에서 지원되는 Windows의 별도 앱 창과 독바 설정창에 아크릴 배경을 적용하고 화면 테마에 맞춰 제목 표시줄 색상을 갱신합니다.
+
 ## 1.45.0 (2026-12-15)
 
 - Tauri 시험 앱에서 로컬·원격 저장 모드를 전환하고 자료 건수를 미리 본 뒤 이관할 수 있습니다. 이관 결과가 불확실하면 중복 전송을 차단합니다.

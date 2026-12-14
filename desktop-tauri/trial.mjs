@@ -157,6 +157,43 @@ async function check(previous, savedId) {
     page.on("pageerror", () => errors.push("exception"));
   }
   await main.waitForFunction(() => window.relayPreview?.version === 1);
+  if (process.argv.includes("--appearance")) {
+    const read = (page, args = {}) =>
+      page.evaluate((args) => window.__TAURI_INTERNALS__.invoke("appearance", args), args);
+    await assert.rejects(read(dock));
+    await assert.rejects(read(main, { color: "#123", dark: true }));
+    assert.equal((await read(main)).glass, false);
+    for (const page of [notes, panel]) {
+      await page.waitForFunction(() => document.documentElement.dataset.nativeGlass === "1", undefined, {
+        timeout: 5000,
+      });
+      assert.equal((await read(page)).glass, true);
+    }
+    for (const dark of [false, true]) {
+      for (const page of [main, notes, panel]) {
+        await page.evaluate((dark) => {
+          document.documentElement.classList.toggle("dark", dark);
+          const meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.content = dark ? "#102030" : "rgb(187, 204, 221)";
+        }, dark);
+        await page.waitForFunction(
+          async (dark) => {
+            const state = await window.__TAURI_INTERNALS__.invoke("appearance", {});
+            return (
+              state.dark === dark &&
+              state.text === (dark ? 0xf7f5f5 : 0x1f1d1d) &&
+              (state.glass || state.caption === (dark ? 0x302010 : 0xddccbb))
+            );
+          },
+          dark,
+          { timeout: 4000 },
+        );
+      }
+    }
+    console.log("native acrylic scope, dark mode, caption and text colors OK");
+    await browser.close();
+    return;
+  }
   if (process.argv.includes("--folder")) {
     const folder = join(dir, "gallery");
     await mkdir(join(folder, "하위"), { recursive: true });
@@ -1340,6 +1377,7 @@ try {
     await check(http);
   } else if (
     process.argv.includes("--windows") ||
+    process.argv.includes("--appearance") ||
     process.argv.includes("--viewer-close") ||
     process.argv.includes("--hidden-inbox") ||
     process.argv.includes("--icons") ||

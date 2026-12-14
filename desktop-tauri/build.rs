@@ -36,6 +36,7 @@ fn main() {
         tauri_build::AppManifest::new().commands(&[
             "open_app",
             "app_window",
+            "appearance",
             "dock",
             "panel",
             "inbox",
