@@ -44,6 +44,9 @@ struct Server {
 }
 
 pub struct Runtime {
+    pub main_load: std::sync::Mutex<crate::origin::MainLoad>,
+    // 자동 복구가 실패했을 때만 수동 재연결에 이전 서버의 기동 권한을 넘긴다.
+    reconnect: std::sync::Mutex<Option<bool>>,
     cli: PathBuf,
     data: PathBuf,
     pub port: u16,
@@ -96,6 +99,8 @@ impl Runtime {
         let cli = root.join("relay.exe");
         let installed = crate::install::installed(root, &preview)?;
         Ok(Self {
+            main_load: Default::default(),
+            reconnect: Default::default(),
             cli,
             data,
             port,
@@ -164,14 +169,30 @@ impl Runtime {
                 Ok(next) => runtime.set(next),
                 Err(reason) => {
                     eprintln!("preview suspended: {reason:?}");
-                    break;
+                    *runtime.reconnect.lock().unwrap() = Some(owned);
                 }
             }
         });
     }
 
+    pub fn reconnect_if_suspended(&self) -> Result<(), Failure> {
+        let mut retry = self.reconnect.lock().unwrap();
+        let Some(owned) = *retry else {
+            return Err(Failure::Busy);
+        };
+        if self.server.read().unwrap().is_some() {
+            return Err(Failure::Busy);
+        }
+        let server = self.connect(Some(&self.expected_build), owned)?;
+        self.set(server);
+        *retry = None;
+        Ok(())
+    }
+
     pub fn candidate(&self, port: u16, build: &str) -> Result<Arc<Self>, Failure> {
         let next = Arc::new(Self {
+            main_load: Default::default(),
+            reconnect: Default::default(),
             cli: self.cli.clone(),
             data: self.data.clone(),
             port,
@@ -457,6 +478,9 @@ impl Runtime {
 
     pub fn restart(&self) -> Result<(), Failure> {
         self.validate_config()?;
+        if self.server.read().unwrap().is_none() {
+            return self.reconnect_if_suspended();
+        }
         if self.owned() {
             let build = self.suspend()?;
             return self.resume(&build);

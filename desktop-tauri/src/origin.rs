@@ -1,21 +1,142 @@
-use tauri::{Manager, Url, WebviewWindow};
+use crate::{runtime::Runtime, switch, Trial};
+use std::{sync::Arc, thread, time::Duration};
+use tauri::{AppHandle, Manager, Url, WebviewWindow};
 use webview2_com::{
     take_pwstr,
     Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2_22, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+        ICoreWebView2NavigationCompletedEventArgs2, ICoreWebView2_22,
+        COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
         COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
     },
-    WebResourceRequestedEventHandler,
+    NavigationCompletedEventHandler, WebResourceRequestedEventHandler,
 };
 use windows::core::{w, Interface, PWSTR};
+
+#[derive(Default, PartialEq, Eq)]
+pub enum MainLoad {
+    #[default]
+    Normal,
+    Waiting,
+    Retrying,
+    Failed,
+}
+
+// 서버가 다시 연결되더라도 정상 문서와 그 안의 편집 내용은 그대로 둔다.
+fn recover(app: AppHandle, runtime: Arc<Runtime>) {
+    let trial = app.state::<Trial>();
+    for _ in 0..80 {
+        thread::sleep(Duration::from_millis(250));
+        if !Arc::ptr_eq(&runtime, &trial.runtime()) || trial.switching() {
+            return;
+        }
+        if *runtime.main_load.lock().unwrap() != MainLoad::Waiting {
+            return;
+        }
+        if runtime.active() && runtime.status().is_ok() {
+            let _guard = trial.opening.lock().unwrap();
+            if trial.switching() || !Arc::ptr_eq(&runtime, &trial.runtime()) {
+                return;
+            }
+            let mut state = runtime.main_load.lock().unwrap();
+            if *state != MainLoad::Waiting {
+                return;
+            }
+            *state = MainLoad::Retrying;
+            drop(state);
+            if trial
+                .window(&app, "main")
+                .is_some_and(|page| page.reload().is_ok())
+            {
+                return;
+            }
+            break;
+        }
+    }
+    let mut state = runtime.main_load.lock().unwrap();
+    if *state == MainLoad::Normal || trial.switching() || !Arc::ptr_eq(&runtime, &trial.runtime()) {
+        return;
+    }
+    *state = MainLoad::Failed;
+    drop(state);
+    let _ = switch::settings(&app);
+}
+
+pub fn reopen_main(page: &WebviewWindow) -> Result<(), &'static str> {
+    let trial = page.state::<Trial>();
+    let runtime = trial.runtime();
+    if !runtime.active() {
+        return Err("offline");
+    }
+    let failed = match *runtime.main_load.lock().unwrap() {
+        MainLoad::Failed => true,
+        MainLoad::Normal => false,
+        _ => return Ok(()),
+    };
+    let empty = !failed && switch::eval(page,
+        "document.readyState==='complete' && !document.querySelector('[data-shell]') && !document.body?.innerText.trim() && !document.querySelector('input,textarea,[contenteditable]')"
+    ).is_ok_and(|value| value == true);
+    if failed || empty {
+        runtime.status().map_err(|_| "offline")?;
+        let mut state = runtime.main_load.lock().unwrap();
+        if (failed && *state == MainLoad::Failed) || (empty && *state == MainLoad::Normal) {
+            *state = MainLoad::Retrying;
+            drop(state);
+            if page.reload().is_err() {
+                *runtime.main_load.lock().unwrap() = MainLoad::Failed;
+                return Err("reload");
+            }
+        }
+    }
+    Ok(())
+}
 
 // NavigationStarting만으로는 WebView2가 미리 보내는 HTTP 요청까지 막지 못한다.
 pub fn restrict(window: &WebviewWindow, base: Url) -> tauri::Result<()> {
     let runtime = window.state::<crate::Trial>().runtime();
     let app = window.app_handle().clone();
+    let main = crate::role(window) == "main";
     window.with_webview(move |view| unsafe {
         let install = || -> windows::core::Result<()> {
             let web = view.controller().CoreWebView2()?;
+            if main {
+                let app = app.clone();
+                let runtime = runtime.clone();
+                let completed =
+                    NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                        let Some(args) = args else { return Ok(()) };
+                        let mut success = windows::core::BOOL::default();
+                        let mut error = Default::default();
+                        let mut status = 0;
+                        args.IsSuccess(&mut success)?;
+                        args.WebErrorStatus(&mut error)?;
+                        args.cast::<ICoreWebView2NavigationCompletedEventArgs2>()?
+                            .HttpStatusCode(&mut status)?;
+                        let trial = app.state::<Trial>();
+                        if trial.switching()
+                            || !Arc::ptr_eq(&runtime, &trial.runtime())
+                            || error == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
+                        {
+                            return Ok(());
+                        }
+                        let mut state = runtime.main_load.lock().unwrap();
+                        if success.as_bool() && status < 400 {
+                            *state = MainLoad::Normal;
+                        } else if *state == MainLoad::Normal {
+                            *state = MainLoad::Waiting;
+                            let (handle, target) = (app.clone(), runtime.clone());
+                            thread::spawn(move || recover(handle, target));
+                        } else if *state == MainLoad::Retrying {
+                            *state = MainLoad::Failed;
+                            let handle = app.clone();
+                            thread::spawn(move || {
+                                let _ = switch::settings(&handle);
+                            });
+                        }
+                        Ok(())
+                    }));
+                let mut token = 0;
+                web.add_NavigationCompleted(&completed, &mut token)?;
+            }
             let env = view.environment();
             let origin = base.origin();
             let handler = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {

@@ -192,7 +192,7 @@ fn perform(app: &AppHandle, action: usize, apps: &[(String, String)]) -> Result<
     }
     match action {
         1 => {
-            show_main(app)?;
+            shell::show_current(app)?;
         }
         2 => {
             let integrated = app
@@ -504,7 +504,7 @@ unsafe fn run(
             CLICK => {
                 match msg.lParam.0 as u32 {
                     WM_LBUTTONDBLCLK | NIN_SELECT | NIN_KEYSELECT => {
-                        let _ = show_main(app);
+                        let _ = shell::show_current(app);
                     }
                     WM_RBUTTONUP | WM_CONTEXTMENU => {
                         match select(app, hwnd) {

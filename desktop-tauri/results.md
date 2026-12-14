@@ -2,6 +2,12 @@
 
 설계 03의 전체 판정은 보류 상태입니다. 아래 관찰은 각 행에서 실행한 부분에만 적용합니다. 실행 방법은 [README](README.md)에 있습니다.
 
+## 1.55.0 · 중복 실행과 본 창 복구
+
+- X02 일부를 `trial.mjs --activation`으로 확인했습니다. 중복 로그인은 통합 창을 숨긴 채 끝났고 직접 실행하자 같은 PID의 창이 표시됐습니다. 비정상 종료 후 같은 프로필로 시작해 독바만 표시되는 것도 확인했습니다. 운영 Electron과 Tauri의 동시 실행은 시험하지 않았습니다.
+- E27과 X04 일부를 `trial.mjs --recover-main`으로 확인했습니다. WebView2에서 본 문서에 503을 반환해 자동 재시도 1회와 연속 실패 시 설정 진입을 확인했습니다. 설정에서 다시 열기와 빈 문서 복구도 확인했습니다. 직접 시작한 시험 서버 종료 후 다른 HTTP 서버가 포트를 점유하면 자동 연결을 보류했습니다. 포트를 비우고 재실행하자 새 서버에 연결됐고 본 창의 메모리 값이 유지됐습니다.
+- 두 명령은 `node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs` 뒤에 해당 옵션을 붙여 숨김 Windows 데스크톱에서 실행합니다.
+
 ## 1.54.0 · 앱 종료 시 서버 유지
 
 - X03을 `node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --server-lifecycle`로 확인했습니다. 숨김 Windows 데스크톱에서 Preview 설정을 켜고 종료한 뒤 같은 PID에 재연결했습니다. 설정을 꺼도 재연결한 외부 서버는 남았고, 이후 새로 시작한 소유 서버는 종료됐습니다.

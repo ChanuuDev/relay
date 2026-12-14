@@ -1208,6 +1208,171 @@ async function fixtureReturn({ helper, fixture, electron, exporter, options, pre
   console.log("reverse transfer, conflict hold, checkpoint, per-chat merge, wallpaper and replay guard OK");
 }
 
+async function recoveryCheck() {
+  const local = await port(),
+    debug = await port(),
+    base = "http://127.0.0.1:" + local + "/",
+    endpoint = "http://127.0.0.1:" + debug;
+  await mkdir(data, { recursive: true });
+  await copyFile("dist/relay.exe", join(dir, "relay.exe"));
+  await writeFile(join(data, "config.json"), JSON.stringify({ mode: "local", webPort: local }));
+  await writeFile(join(data, "preview-windows.json"), JSON.stringify({ places: {}, dock: {}, integrated: true }));
+  const preview = "desktop-tauri/target/debug/relay-preview.exe",
+    options = {
+      RELAY_TRIAL_PORT: String(local),
+      RELAY_TRIAL_PORTABLE: "1",
+      RELAY_TRIAL_PROFILE: join(dir, "preview-webview"),
+    };
+  const app = launch(preview, [], {
+    ...options,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
+  });
+  await wait(() => fetch(endpoint + "/json/version").catch(() => null), "recovery CDP");
+  const browser = await chromium.connectOverCDP(endpoint);
+  const pages = () => browser.contexts().flatMap((c) => c.pages());
+  const main = await wait(() => pages().find((p) => p.url() === base), "main");
+  main.setDefaultTimeout(8500);
+  const ready = () => main.locator("[data-shell=desktop]").waitFor();
+  await ready();
+  const network = await main.context().newCDPSession(main);
+  await network.send("Network.setBypassServiceWorker", { bypass: true });
+  let failures = 0;
+  const unavailable = (route) => {
+    failures++;
+    return route.fulfill({ status: 503, contentType: "text/html", body: "<p>offline</p>" });
+  };
+  const match = (url) => url.origin + "/" === base && url.pathname === "/" && !url.search;
+  await main.context().route(match, unavailable, { times: 1 });
+  const response = await main.reload();
+  assert.equal(response?.status(), 503);
+  await ready();
+  assert.equal(failures, 1);
+  await main.context().route(match, unavailable);
+  await main.reload();
+  const wizard = await wait(
+    () => pages().find((p) => p.url() === "http://tauri.localhost/port.html"),
+    "recovery settings",
+  );
+  assert.equal(failures, 3);
+  await main.context().unroute(match, unavailable);
+  await wizard.locator('[data-action="main"]').click();
+  await ready();
+  const reopen = async () => {
+    const child = launch(preview, [], options);
+    const [code] = await once(child, "exit", { signal: AbortSignal.timeout(5000) });
+    children.splice(children.indexOf(child), 1);
+    assert.equal(code, 0);
+  };
+  await main.evaluate(() => document.body.replaceChildren());
+  await reopen();
+  await ready();
+  let suspended = false;
+  app.stderr.on("data", (chunk) => {
+    if (chunk.toString().includes("preview suspended:")) suspended = true;
+  });
+  const pid = async () => (await fetch(base + "api/v1/health").catch(() => null))?.headers.get("Relay-Pid");
+  const first = await pid();
+  assert(first);
+  await main.evaluate(() => {
+    window.retainedEditor = "unsaved";
+  });
+  execFileSync(join(dir, "relay.exe"), ["web", "--close", "--port", String(local), "--data-dir", data], {
+    env: { ...env, RELAY_CLOSE_EXPECTED_PID: first },
+    windowsHide: true,
+    stdio: "ignore",
+    timeout: 9000,
+  });
+  const occupied = httpServer((_, res) => res.writeHead(503).end()).listen(local, "127.0.0.1");
+  await once(occupied, "listening");
+  try {
+    await wait(() => suspended, "automatic recovery suspended");
+  } finally {
+    await new Promise((resolve) => occupied.close(resolve));
+  }
+  await reopen();
+  const replacement = await wait(pid, "manual server recovery");
+  assert.notEqual(replacement, first);
+  await wait(
+    () =>
+      main.evaluate(() =>
+        window.relayPreview.open("notes").then(
+          () => true,
+          () => false,
+        ),
+      ),
+    "bridge after recovery",
+  );
+  assert.equal(await main.evaluate(() => window.retainedEditor), "unsaved");
+  console.log("single retry, repeated failure settings, manual recovery and blank window reopen OK");
+  await browser.close();
+}
+
+async function activationCheck() {
+  const preview = "desktop-tauri/target/debug/relay-preview.exe";
+  const local = await port();
+  const options = {
+    RELAY_TRIAL_PORT: String(local),
+    RELAY_TRIAL_PORTABLE: "1",
+    RELAY_TRIAL_BALLOON: "1",
+    RELAY_TRIAL_PROFILE: join(dir, "preview-webview"),
+  };
+  await mkdir(data, { recursive: true });
+  await copyFile("dist/relay.exe", join(dir, "relay.exe"));
+  await writeFile(join(data, "config.json"), JSON.stringify({ mode: "local", webPort: local }));
+  const prefs = (integrated) =>
+    writeFile(
+      join(data, "preview-windows.json"),
+      JSON.stringify({ places: {}, dock: {}, integrated, auto_launch: true }),
+    );
+  const pid = async () =>
+    (await fetch("http://127.0.0.1:" + local + "/api/v1/health").catch(() => null))?.headers.get("Relay-Pid");
+  const visible = (app, label) =>
+    execFileSync(
+      resolve("node_modules/bun/bin/bun.exe"),
+      ["desktop-tauri/close-window.ts", String(app.pid), label, "visible"],
+      { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] },
+    )
+      .toString()
+      .trim() === "1";
+  const shown = (app, label) =>
+    wait(() => {
+      try {
+        return visible(app, label);
+      } catch {
+        return false;
+      }
+    }, label + " visible");
+  const duplicate = async (args) => {
+    const child = launch(preview, args, options);
+    const [code] = await once(child, "exit", { signal: AbortSignal.timeout(6000) });
+    children.splice(children.indexOf(child), 1);
+    assert.equal(code, 0);
+  };
+  await prefs(true);
+  const app = launch(preview, ["--trial-login"], options);
+  const first = await wait(pid, "login server");
+  await duplicate(["--trial-login"]);
+  await wait(() => {
+    try {
+      return !visible(app, "main");
+    } catch {
+      return false;
+    }
+  }, "hidden main");
+  await duplicate([]);
+  await shown(app, "main");
+  assert.equal(await pid(), first);
+  await stopChildren();
+  await wait(async () => !(await pid()), "crash cleanup");
+  await prefs(false);
+  const dock = launch(preview, ["--hidden"], options);
+  await shown(dock, "dock");
+  await duplicate([]);
+  assert(!visible(dock, "main"));
+  assert(visible(dock, "dock"));
+  console.log("login stays hidden, direct launch activates original window, lock recovered and dock mode preserved");
+}
+
 async function startupCheck() {
   const preview = "desktop-tauri/target/debug/relay-preview.exe";
   const local = await port(),
@@ -1752,6 +1917,10 @@ try {
     process.argv.includes("--cycle")
   ) {
     await handoffCheck();
+  } else if (process.argv.includes("--recover-main")) {
+    await recoveryCheck();
+  } else if (process.argv.includes("--activation")) {
+    await activationCheck();
   } else if (process.argv.includes("--startup")) {
     await startupCheck();
   } else if (process.argv.includes("--storage")) {

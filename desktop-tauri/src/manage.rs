@@ -166,6 +166,7 @@ pub async fn manage_server(
         }
         "main" => {
             let main = trial.window(app, "main").ok_or(UNAVAILABLE)?;
+            crate::origin::reopen_main(&main).map_err(|_| UNAVAILABLE)?;
             main.show()
                 .and_then(|_| main.unminimize())
                 .and_then(|_| main.set_focus())

@@ -158,6 +158,43 @@ pub fn change(app: &AppHandle, change: &Value, reset: bool) -> Result<(), &'stat
     Ok(())
 }
 
+pub fn show_current(app: &AppHandle) -> Result<(), &'static str> {
+    let window = if let Some(wizard) = app.get_webview_window("wizard") {
+        wizard
+    } else {
+        let trial = app.try_state::<Trial>().ok_or("startup")?;
+        let _guard = trial.opening.lock().unwrap();
+        if trial.switching() {
+            return Err("busy");
+        }
+        let runtime = trial.runtime();
+        if !runtime.active() && runtime.reconnect_if_suspended().is_err() {
+            return crate::switch::settings(app);
+        }
+        if prefs(app).integrated {
+            trial
+                .hidden
+                .store(false, std::sync::atomic::Ordering::Release);
+            let main = trial.window(app, "main").ok_or("main")?;
+            if crate::origin::reopen_main(&main).is_err() {
+                return crate::switch::settings(app);
+            }
+            main
+        } else {
+            return trial
+                .window(app, "dock")
+                .ok_or("dock")?
+                .show()
+                .map_err(|_| "show");
+        }
+    };
+    window
+        .show()
+        .and_then(|_| window.unminimize())
+        .and_then(|_| window.set_focus())
+        .map_err(|_| "show")
+}
+
 pub fn apply(app: &AppHandle) -> Result<(), &'static str> {
     let trial = app.state::<Trial>();
     let p = prefs(app);

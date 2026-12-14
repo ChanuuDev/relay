@@ -6,6 +6,7 @@ mod digest;
 mod dock;
 mod handoff;
 mod install;
+mod instance;
 mod manage;
 mod menu;
 mod origin;
@@ -378,8 +379,11 @@ fn main() {
         || env::args_os()
             .nth(1)
             .is_some_and(|a| a == "--trial-handoff");
+    let interactive = !maintenance && !transfer && profile == root.join("preview-webview");
+    let hidden = env::args_os().any(|a| a == "--hidden" || a == "--trial-login");
     let locks = match install::guard(root, maintenance) {
         Ok(locks) => locks,
+        Err(runtime::Failure::Busy) if interactive && instance::notify(root, hidden) => return,
         Err(reason @ (runtime::Failure::UpdatePending | runtime::Failure::ManualRecovery))
             if !maintenance && !transfer =>
         {
@@ -402,6 +406,7 @@ fn main() {
         eprintln!("preview maintenance: {decision}");
         return;
     }
+    let activation = interactive.then(|| instance::listen(root).unwrap_or_else(reject));
     let prepared = match runtime::Runtime::prepare(&profile, port, version) {
         Ok(prepared) => prepared,
         Err(reason) if transfer => reject(reason),
@@ -453,6 +458,9 @@ fn main() {
                 }
             } else {
                 setup::show(app.handle(), profile, port)?;
+            }
+            if let Some(event) = activation {
+                instance::serve(app.handle().clone(), event);
             }
             Ok(())
         })
