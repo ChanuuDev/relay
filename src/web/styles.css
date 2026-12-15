@@ -5243,6 +5243,14 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .botset-line-add [data-slot="input"] { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--fs-12); letter-spacing: 0; }
 .botset-line-add [data-slot="button"] { height: 32px; border-radius: 8px; }
 .botset-line-add[data-plain] [data-slot="input"] { font-family: inherit; font-size: var(--fs-13); }
+.botset-line-list > li.botset-place { min-height: 44px; padding: 5px 10px 5px 12px; gap: 10px; }
+.botset-line-list > li.botset-place > svg { width: 16px; height: 16px; }
+.botset-line-list > li.botset-place[data-placed] > svg { color: var(--primary); }
+.botset-place-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.botset-place-text > strong { font-size: var(--fs-12); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.botset-place-text > small { font-size: var(--fs-11); color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.botset-places { padding-bottom: 12px; }
+.botset-places-note { margin: 8px 0 0; font-size: var(--fs-11); line-height: 1.55; color: var(--muted-foreground); word-break: keep-all; }
 .botset-line-list > li.botset-folder { min-height: 42px; padding: 5px 4px 5px 12px; gap: 10px; }
 .botset-line-list > li.botset-folder > svg { width: 17px; height: 17px; color: var(--folder-blue); fill: color-mix(in srgb, var(--folder-blue) 24%, transparent); }
 .botset-folder > span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }

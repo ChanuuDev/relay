@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "radix-ui";
-import { AlertTriangle, Brain, CalendarClock, Check, ChevronRight, Eye, FileText, Folder, FolderOpen, Hammer, Info, Plus, Save, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, X, Zap, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Brain, CalendarClock, Check, ChevronRight, Eye, FileText, Folder, FolderOpen, Hammer, Info, Layers, Plus, Save, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, X, Zap, type LucideIcon } from "lucide-react";
 import {
   MAX_NATIVE_BOT_DESCRIPTION, MAX_NATIVE_BOT_NAME, MAX_NATIVE_BOT_PATHS, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES,
   DEFAULT_NATIVE_BOT_LEVEL, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS,
-  nativeBotEngineNote, nativeBotMcpServers, relativeTime, type NativeBotEffort, type NativeBotEngine, type NativeBotLevel,
+  nativeBotEngineNote, nativeBotMcpServers, relativeTime, type ChatSpace, type NativeBotEffort, type NativeBotEngine, type NativeBotLevel,
 } from "@relay/core";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
@@ -13,6 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Textarea } from "../ui/textarea";
 import { providerIcon } from "../../lib/planner";
 import { EFFORT_LABELS, effortsOf, errorText, percent, rateUsage, useNativeBots, type NativeBotInput, type NativeBotMemoryFile, type NativeBotView } from "../../lib/native-bots";
+import { ChatError } from "../../lib/chat";
+import { useSpaces } from "../../lib/chat-spaces";
 import { setStartup, useStartup } from "../../lib/startup";
 import { SchedulePanel } from "./chat-bot-schedules";
 import { FolderPickerDialog } from "./folder-picker";
@@ -204,6 +206,45 @@ function FolderList({ id, items, onChange }: { id: string; items: string[]; onCh
 }
 
 /** 봇을 돌릴 에이전트. 만들 때만 고른다. 고른 에이전트의 모델과 추론 강도를 그 아래에 이어 고른다(children). */
+/** 이 봇을 배치한 스페이스. 켜고 끄면 바로 그 스페이스의 배치를 바꾼다(아래 「저장」과는 따로다). 스페이스가 없는 저장소에서는 보이지 않는다. */
+function PlacementCard({ bot }: { bot: NativeBotView }) {
+  const supported = useSpaces((state) => state.supported);
+  const spaces = useSpaces((state) => state.items);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => { void useSpaces.getState().refresh(); }, []);
+  if (supported !== true) return null;
+
+  async function flip(space: ChatSpace) {
+    if (busy) return;
+    const ids = space.bots.map((item) => item.botId);
+    setBusy(space.id); setProblem(null);
+    try {
+      await useSpaces.getState().update(space.id, { bots: ids.includes(bot.id) ? ids.filter((id) => id !== bot.id) : [...ids, bot.id], expectedVersion: space.version });
+    } catch (error) {
+      // 그 사이 다른 화면에서 바뀌었으면 새 배치를 읽어 보인다.
+      if (error instanceof ChatError && error.code === "STALE_SPACE") void useSpaces.getState().refresh();
+      setProblem(error instanceof Error ? error.message : "배치를 바꾸지 못했습니다.");
+    } finally { setBusy(null); }
+  }
+
+  return <section className="botset-card botset-places" aria-labelledby="botset-places-label">
+    <div className="botset-section-head"><h3 id="botset-places-label">배치된 스페이스</h3></div>
+    {spaces.length > 0 ? <ul className="botset-line-list" aria-label="배치된 스페이스">
+      {spaces.map((space) => {
+        const on = space.bots.some((item) => item.botId === bot.id);
+        return <li key={space.id} className="botset-place" data-space={space.id} data-placed={on || undefined}>
+          <Layers aria-hidden="true" />
+          <span className="botset-place-text"><strong>{space.name}</strong><small>{space.workDirName ? `작업 디렉토리 ${space.workDirName}` : "작업 디렉토리 없음"}</small></span>
+          <label className="planner-switch"><input type="checkbox" role="switch" checked={on} disabled={busy !== null} aria-label={`${space.name}에 배치`} onChange={() => void flip(space)} /><span aria-hidden="true" /></label>
+        </li>;
+      })}
+    </ul> : <p className="botset-places-note">아직 스페이스가 없습니다. Chat에서 「새 스페이스」를 만들면 여기에서 이 봇을 배치할 수 있습니다.</p>}
+    <p className="botset-places-note">배치한 스페이스의 채팅에서 이 봇을 골라 질문할 수 있습니다. 여러 스페이스에 배치해도 지침과 기억은 하나입니다. 켜고 끄면 바로 적용됩니다.</p>
+    {problem && <p className="botset-problem" role="alert"><AlertTriangle aria-hidden="true" />{problem}</p>}
+  </section>;
+}
+
 function EngineCards({ value, onChange, children }: { value: NativeBotEngine; onChange: (engine: NativeBotEngine) => void; children: ReactNode }) {
   const engines = useNativeBots((state) => state.engines);
   return <section className="botset-card" aria-labelledby="botset-engine-label">
@@ -372,6 +413,8 @@ function SettingsPanel({ bot, engine, onEngine, onClose, onChanged }: { bot?: Na
     </section>
 
     {features.mcp && <McpCard value={draft.mcp} level={draft.level} onChange={(mcp) => set({ mcp })} />}
+
+    {bot && <PlacementCard bot={bot} />}
 
     <StartupCard />
     {bot && <p className="botset-home" title={bot.home}><FolderOpen aria-hidden="true" /><span>집 폴더</span><code>{bot.home}</code></p>}

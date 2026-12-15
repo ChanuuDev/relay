@@ -182,3 +182,34 @@ test("스페이스를 만들고 봇을 배치한 뒤, 질문마다 봇을 골라
   expect(dev.id).toBeTruthy();
   expect(errors).toEqual([]);
 });
+
+test("봇 설정의 「배치된 스페이스」에서 켜고 끄면 그 스페이스의 배치가 바로 바뀐다", async ({ page }) => {
+  const bot = (await api("/api/v1/bots/native", { name: "문서 봇", description: "문서를 쓴다", level: "work", projectPaths: [env.dir] })).bot;
+  const other = (await api("/api/v1/bots/native", { name: "검토 봇", level: "work", projectPaths: [env.dir] })).bot;
+  await api("/api/v1/chats/spaces", { name: "기획", workDir: null, workDirName: null, bots: [other.id] });
+  await api("/api/v1/chats/spaces", { name: "운영", workDir: null, workDirName: null, bots: [bot.id, other.id] });
+  const placed = async () => Object.fromEntries((await spaces()).map((space) => [space.name, space.bots.map((item) => item.name)]));
+  const { errors, chat } = await open(page);
+
+  const group = chat.locator(".chat-bot:not(.chat-space)", { hasText: "문서 봇" });
+  await group.locator(".chat-bot-row").hover();
+  await group.getByRole("button", { name: "문서 봇 설정" }).click();
+  const dialog = page.locator(".planner-dialog.botset");
+  const list = dialog.getByRole("list", { name: "배치된 스페이스" });
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(dialog.locator(".botset-places")).toContainText("여러 스페이스에 배치해도 지침과 기억은 하나입니다");
+  const plan = dialog.getByRole("switch", { name: "기획에 배치" }), run = dialog.getByRole("switch", { name: "운영에 배치" });
+  await expect(plan).not.toBeChecked();
+  await expect(run).toBeChecked();
+
+  // 켜면 그 스페이스에 배치되고, 먼저 있던 봇은 그대로다.
+  await plan.click({ force: true });
+  await expect(plan).toBeChecked();
+  await expect.poll(placed).toEqual({ 기획: ["검토 봇", "문서 봇"], 운영: ["문서 봇", "검토 봇"] });
+  // 끄면 그 스페이스에서만 빠진다.
+  await run.click({ force: true });
+  await expect(run).not.toBeChecked();
+  await expect.poll(placed).toEqual({ 기획: ["검토 봇", "문서 봇"], 운영: ["검토 봇"] });
+  await shot(page, "space-bot-places");
+  expect(errors).toEqual([]);
+});
