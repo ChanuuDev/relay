@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.59.1 (2026-12-15)
+
+- 데스크탑 채팅 입력창에 포커스가 들어갈 때 표시되던 파란색 테두리·아웃라인을 제거하고, 모바일 중복 오버라이드를 정리했습니다.
+
 ## 1.59.0 (2026-12-15)
 
 - Orca 방식의 4종 에이전트(Claude Code·Codex·Antigravity·Grok) 다중 계정 관리와 전역 활성 계정 전환을 추가했습니다(`relay account list|add|select|rename|rm`, 설정 화면 「에이전트 계정」, 채팅 사용량 팝오버 빠른 전환, PC 브리지 원격 중계 지원).

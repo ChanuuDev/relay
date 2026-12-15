@@ -4435,7 +4435,7 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
   background-image: linear-gradient(120deg, #ffffff0d, transparent 48%, #ffffff05);
   box-shadow: inset 0 1px 0 #ffffff2e, inset 1px 0 1px #ffffff0b, inset 0 -1px 1px #0001; }
 .dark .chat-input { box-shadow: 0 18px 42px -14px rgba(0, 0, 0, .55); }
-.chat-input:focus-within { border-color: color-mix(in srgb, var(--ring) 48%, var(--float-edge)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 12%, transparent), 0 14px 34px -16px rgba(0, 0, 0, .3); }
+.chat-input:focus-within { outline: none; }
 /* 본문: 위로 자라다가 아홉 줄(모바일 다섯 줄)이나 채팅 칸의 절반 가까이에 이르면 여기서만 구른다. */
 .chat-field { position: relative; min-width: 0; max-height: max(calc(var(--chat-line) * 1.7 + 18px), min(calc(var(--chat-line) * var(--chat-lines) + 18px), calc(var(--chat-room) * .46))); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(127, 127, 127, .45) transparent; cursor: text; }
 .chat-editor { min-height: calc(var(--chat-line) * 1.7 + 18px); padding: 11px 10px 7px; outline: none; color: var(--foreground); caret-color: var(--primary); font-size: var(--fs-14); line-height: var(--chat-line); white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; }
