@@ -161,6 +161,67 @@
     });
   } else {
     const command = (action, data = null) => invoke("app_window", { action, data }).catch(failed);
+    addEventListener("DOMContentLoaded", async () => {
+      const root = document.documentElement;
+      const controls = document.createElement("div");
+      controls.className = "relay-caption";
+      const button = (label, action, path) => {
+        const el = document.createElement("button");
+        el.type = "button";
+        el.title = el.ariaLabel = label;
+        const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        icon.setAttribute("width", "12");
+        icon.setAttribute("height", "12");
+        icon.setAttribute("aria-hidden", "true");
+        const line = document.createElementNS(icon.namespaceURI, "path");
+        line.setAttribute("stroke", "currentColor");
+        line.setAttribute("fill", "none");
+        line.setAttribute("d", path);
+        icon.append(line);
+        el.append(icon);
+        el.onclick = () => command(action);
+        controls.append(el);
+        return el;
+      };
+      button("최소화", "minimize", "M1 6.5h10");
+      const square = "M1.5 1.5h9v9h-9Z";
+      const maximize = button("최대화", "maximize", square);
+      button("닫기", "caption-close", "M1 1l10 10M1 11L11 1");
+      document.body.append(controls);
+      // 이전 CLI가 제공하는 화면에서는 OS 제목 표시줄을 그대로 둔다.
+      if (getComputedStyle(controls).position !== "fixed") return controls.remove();
+      try {
+        await invoke("app_window", { action: "caption-ready", data: null });
+      } catch {
+        return controls.remove();
+      }
+      root.dataset.titlebar = "tauri";
+      root.style.setProperty("--menubar-height", "32px");
+      root.style.setProperty("--titlebar-left", "0px");
+      root.style.setProperty("--titlebar-right", controls.offsetWidth + "px");
+      const sync = () => invoke("appearance", {}).then(({ maximized }) => {
+        maximize.title = maximize.ariaLabel = maximized ? "이전 크기로 복원" : "최대화";
+        maximize.querySelector("path").setAttribute("d", maximized
+          ? "M1.5 3.5h7v7h-7ZM3.5 3.5v-2h7v7h-2" : square);
+      }).catch(failed);
+      addEventListener("resize", sync);
+      dispatchEvent(new Event("resize"));
+      let start;
+      addEventListener("mousedown", (e) => {
+        start = null;
+        if (!e.isTrusted || e.button !== 0) return;
+        const bar = e.target.closest(".menubar,[data-popout-titlebar]");
+        if (!bar || bar.contains(e.target.closest("button,input,select,textarea,a,label,[role],[contenteditable],.menu-overlay"))) return;
+        if (e.detail === 2) command("maximize");
+        else start = [e.screenX, e.screenY];
+      });
+      addEventListener("mouseup", () => { start = null; });
+      addEventListener("mousemove", (e) => {
+        if (!start || !e.isTrusted || e.buttons !== 1 || Math.hypot(e.screenX - start[0], e.screenY - start[1]) < 3) return;
+        start = null;
+        command("drag");
+      });
+    }, { once: true });
     addEventListener("relay:preview-apps", ({ detail }) => command("ready", detail));
     addEventListener("relay:preview-closed", () => command("close"));
     addEventListener("relay:reset-windows", ({ detail }) => command("reset", detail));

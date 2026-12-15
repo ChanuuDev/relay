@@ -324,6 +324,10 @@ async fn app_window(
 ) -> Result<(), &'static str> {
     let app = window.app_handle();
     let state = app.state::<windows::Windows>();
+    if action == "caption-ready" {
+        check_origin(&window, "main")?;
+        return window.set_decorations(false).map_err(|_| "caption");
+    }
     if action == "ready" {
         check_origin(&window, "main")?;
         state.learn(data)?;
@@ -335,6 +339,17 @@ async fn app_window(
     }
     authorize(&window, "main")?;
     match action.as_str() {
+        "caption-close" => window.close().map_err(|_| "closed"),
+        "minimize" => window.minimize().map_err(|_| "closed"),
+        "drag" => window.start_dragging().map_err(|_| "drag"),
+        "maximize" => {
+            if window.is_maximized().map_err(|_| "closed")? {
+                window.unmaximize()
+            } else {
+                window.maximize()
+            }
+            .map_err(|_| "closed")
+        }
         "close" if role(&window).starts_with("app-") => state.close(&window),
         "reset" => {
             state.learn(data)?;

@@ -6,6 +6,8 @@ const { symbols } = dlopen("user32.dll", {
   GetWindowThreadProcessId: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.u32 },
   IsWindowVisible: { args: [FFIType.u64], returns: FFIType.i32 },
   IsZoomed: { args: [FFIType.u64], returns: FFIType.i32 },
+  IsIconic: { args: [FFIType.u64], returns: FFIType.i32 },
+  GetClientRect: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
   ShowWindow: { args: [FFIType.u64, FFIType.i32], returns: FFIType.i32 },
   GetWindowRect: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
   SetWindowPos: {
@@ -28,6 +30,14 @@ do {
 } while (owner[0] !== Number(pid));
 if (tray) {
   assert(symbols.PostMessageW(hwnd, action === "resume" ? 0x218 : 0x7e, action === "resume" ? 18 : 32, 0));
+} else if (action === "caption") {
+  const rect = new Int32Array(4), client = new Int32Array(4);
+  assert(symbols.GetWindowRect(hwnd, ptr(rect)));
+  assert(symbols.GetClientRect(hwnd, ptr(client)));
+  console.log(JSON.stringify({ extra: rect[3] - rect[1] - client[3], max: !!symbols.IsZoomed(hwnd), min: !!symbols.IsIconic(hwnd) }));
+} else if (action === "unminimize") {
+  assert(symbols.IsIconic(hwnd));
+  symbols.ShowWindow(hwnd, 9);
 } else if (action === "bounds") {
   const rect = new Int32Array(4);
   assert(symbols.GetWindowRect(hwnd, ptr(rect)));

@@ -464,6 +464,53 @@ async function check(previous, savedId) {
     await browser.close();
     return;
   }
+  if (process.argv.includes("--caption")) {
+    const native = (title, action = "caption") => execFileSync(resolve("node_modules/bun/bin/bun.exe"),
+      ["desktop-tauri/close-window.ts", String(preview.pid), title, action], { windowsHide: true });
+    await notes.locator("[data-popout-titlebar]").waitFor({ timeout: 5000 });
+    const title = await notes.title();
+    const state = () => JSON.parse(native(title));
+    assert(state().extra < 20, "native title bar still visible: " + state().extra);
+    for (const id of ["blueprint", "settings"]) {
+      assert.equal(await main.evaluate((id) => window.relayPreview.open(id), id), "opened");
+      await wait(() => find("/?window=" + id), id);
+    }
+    for (const page of [main, notes, chat, find("/?window=blueprint"), find("/?window=settings")]) {
+      await page.bringToFront();
+      await page.locator(".relay-caption").waitFor({ timeout: 4000 });
+      await page.locator(".menubar, [data-popout-titlebar]").first().waitFor({ timeout: 5000 });
+      const check = await page.evaluate(() => {
+        const bar = document.querySelector(".menubar, [data-popout-titlebar]");
+        const buttons = document.querySelector(".relay-caption").getBoundingClientRect();
+        const overlap = [...bar.querySelectorAll("button")].some((b) => {
+          const r = b.getBoundingClientRect();
+          return r.right > buttons.left && r.top < buttons.bottom && r.width && getComputedStyle(b).visibility !== "hidden";
+        });
+        return [document.documentElement.dataset.titlebar, bar.getBoundingClientRect().top, overlap];
+      });
+      assert.deepEqual(check, ["tauri", 0, false], await page.title() + " " + JSON.stringify(check));
+    }
+    assert.equal(await dock.locator(".relay-caption").count(), 0);
+    await main.bringToFront();
+    await main.locator(".menubar-mark").click({ timeout: 4000 });
+    await main.getByRole("menu").first().waitFor({ timeout: 3000 });
+    await main.keyboard.press("Escape");
+    await notes.bringToFront();
+    await notes.locator(".relay-caption [aria-label='최대화']").click({ timeout: 3000 });
+    await wait(() => state().max, "maximize");
+    await notes.locator(".relay-caption [aria-label='이전 크기로 복원']").waitFor({ timeout: 3000 });
+    await notes.locator("[data-popout-titlebar] .window-title").dblclick({ timeout: 3000 });
+    await wait(() => !state().max, "double click restore");
+    await notes.locator(".relay-caption [aria-label='최소화']").click({ timeout: 3000 });
+    await wait(() => state().min, "minimize");
+    native(title, "unminimize");
+    await notes.locator(".relay-caption [aria-label='닫기']").click({ timeout: 3000 });
+    await wait(() => notes.isClosed(), "caption close");
+    assert.deepEqual(errors, []);
+    console.log("single titlebar, menu, maximize, double click restore, minimize and close OK");
+    await browser.close();
+    return;
+  }
   if (process.argv.includes("--appearance")) {
     const read = (page, args = {}) =>
       page.evaluate((args) => window.__TAURI_INTERNALS__.invoke("appearance", args), args);
@@ -683,7 +730,7 @@ async function check(previous, savedId) {
         ["desktop-tauri/close-window.ts", String(preview.pid), title],
         { windowsHide: true },
       );
-    close();
+    await viewer.locator(".relay-caption [aria-label='닫기']").click({ timeout: 4000 });
     await viewer.getByRole("button", { name: "취소", exact: true }).click();
     assert.equal(await input.inputValue(), "unsaved");
     close();
@@ -2341,6 +2388,8 @@ async function windowChecks({ main, dock, panel, pages, find, base, checkErase }
     if (id === "sessions") assert.equal(await activate(id), "ignored");
     const page = await wait(() => find(path), id);
     await page.locator('[data-shell="popout"]').waitFor({ timeout: 7000 });
+    await page.locator("[data-popout-titlebar]").waitFor({ timeout: 4000 });
+    await page.waitForFunction(() => document.documentElement.dataset.titlebar === "tauri", undefined, { timeout: 4000 });
     checkErase("app-" + id);
     for (const dark of [true, false]) {
       await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), dark);
@@ -2500,6 +2549,7 @@ try {
     process.argv.includes("--recover-dock") ||
     process.argv.includes("--windows") ||
     process.argv.includes("--appearance") ||
+    process.argv.includes("--caption") ||
     process.argv.includes("--viewer-close") ||
     process.argv.includes("--hidden-inbox") ||
     process.argv.includes("--icons") ||

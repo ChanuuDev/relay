@@ -12,6 +12,7 @@ const titlebarOverlay = () => (navigator as Navigator & { windowControlsOverlay?
 
 /** 메뉴바 높이. 설치한 앱이 제목 표시줄 자리를 쓰면 창 조작 버튼 높이에 맞춘다. */
 export function menuBarHeight() {
+  if (document.documentElement.dataset.titlebar === "tauri") return 32;
   const overlay = titlebarOverlay();
   return overlay?.visible ? Math.max(MENU_BAR_HEIGHT, Math.round(overlay.getTitlebarAreaRect().height)) : MENU_BAR_HEIGHT;
 }
@@ -19,6 +20,7 @@ export function menuBarHeight() {
 /** 제목 표시줄 영역을 CSS 변수로 옮긴다. 메뉴바는 이 값으로 높이를 맞추고 창 조작 버튼 자리를 비운다. */
 function applyTitlebar() {
   const root = document.documentElement;
+  if (root.dataset.titlebar === "tauri") return;
   const overlay = titlebarOverlay();
   if (!overlay?.visible) {
     delete root.dataset.titlebar;
