@@ -294,7 +294,8 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect(waiting).toMatchObject({ state: "pending", attempts: 1, status: 503, later: true });
     expect(await notify.sweep()).toBe(0);
     answer = 201;
-    await t.db.execute(sql`UPDATE notify_deliveries SET next_at = now() WHERE state = 'pending'`);
+    // 저장소의 시각은 마이크로초까지 있어 지금과 같게 두면 서버의 밀리초 시각보다 늦을 수 있다. 분명히 지난 시각으로 둔다.
+    await t.db.execute(sql`UPDATE notify_deliveries SET next_at = now() - interval '1 second' WHERE state = 'pending'`);
     expect(await notify.sweep()).toBe(1);
     expect(pushed.map((item) => item.notice.kind)).toEqual(["done"]);
     // 발송이 실패해도 작업의 결과는 그대로다.
