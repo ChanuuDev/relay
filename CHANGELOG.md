@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.58.3 (2026-12-15)
+
+- Tauri에서 창을 옮겨 바로 최대화하고 닫아도 원래 위치와 크기를 복원합니다. 처음 여는 앱 창은 호출한 창 가까이에 두고, 창이 겹칠 때 제목 표시줄이 화면 밖으로 밀리지 않도록 했습니다.
+
 ## 1.58.2 (2026-12-15)
 
 - Tauri에서 독바 모드를 저장하고 앱을 다시 실행하면 독바와 통합 창이 함께 뜨던 문제를 고쳤습니다.

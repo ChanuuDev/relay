@@ -173,7 +173,7 @@ fn open_inbox(app: &AppHandle, id: &str) -> Result<(), &'static str> {
     let page = if integrated {
         show_main(app)?
     } else {
-        crate::open_locked(app, "blueprint")?;
+        crate::open_locked(app, "blueprint", None)?;
         trial.window(app, "app-blueprint").ok_or("blueprint")?
     };
     switch::ready(&page, "document.documentElement.dataset.inboxReady==='1'")?;
@@ -239,6 +239,7 @@ fn perform(app: &AppHandle, action: usize, apps: &[(String, String)]) -> Result<
                     return Err("unsaved");
                 }
             }
+            app.state::<Windows>().save_open(app);
             let keep = app
                 .state::<Windows>()
                 .preferences

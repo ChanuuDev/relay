@@ -1,15 +1,22 @@
-// 숨김 데스크톱에서 시험 앱 창의 표시 여부를 읽거나 OS 닫기 요청을 보낸다.
+// 숨김 데스크톱에서 시험 앱 창의 표시·배치와 OS 닫기 동작을 확인한다.
 import { dlopen, FFIType, ptr } from "bun:ffi";
 import assert from "node:assert/strict";
 const { symbols } = dlopen("user32.dll", {
   FindWindowExW: { args: [FFIType.u64, FFIType.u64, FFIType.u64, FFIType.u64], returns: FFIType.u64 },
   GetWindowThreadProcessId: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.u32 },
   IsWindowVisible: { args: [FFIType.u64], returns: FFIType.i32 },
+  IsZoomed: { args: [FFIType.u64], returns: FFIType.i32 },
+  ShowWindow: { args: [FFIType.u64, FFIType.i32], returns: FFIType.i32 },
+  GetWindowRect: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+  SetWindowPos: {
+    args: [FFIType.u64, FFIType.u64, FFIType.i32, FFIType.i32, FFIType.i32, FFIType.i32, FFIType.u32],
+    returns: FFIType.i32,
+  },
   PostMessageW: { args: [FFIType.u64, FFIType.u32, FFIType.u64, FFIType.u64], returns: FFIType.i32 },
 });
 assert.equal(process.env.RELAY_HIDDEN_DESKTOP, "1");
 const [pid, title, action] = process.argv.slice(2);
-const name = Buffer.from((action ? "Relay Preview · " + title : title + " · Relay Preview") + "\0", "utf16le");
+const name = Buffer.from((action === "visible" ? "Relay Preview · " + title : title + " · Relay Preview") + "\0", "utf16le");
 const owner = new Uint32Array(1);
 let hwnd = 0;
 do {
@@ -18,4 +25,16 @@ do {
   symbols.GetWindowThreadProcessId(hwnd, ptr(owner));
 } while (owner[0] !== Number(pid));
 if (action === "visible") console.log(Number(!!symbols.IsWindowVisible(hwnd)));
-else assert(symbols.PostMessageW(hwnd, 0x10, 0, 0));
+else if (action === "move-max-close") {
+  assert(symbols.SetWindowPos(hwnd, 0, 90, 85, 760, 580, 4));
+  symbols.ShowWindow(hwnd, 3);
+  assert(symbols.IsZoomed(hwnd));
+  assert(symbols.PostMessageW(hwnd, 0x10, 0, 0));
+} else if (action === "restore") {
+  assert(symbols.IsZoomed(hwnd));
+  symbols.ShowWindow(hwnd, 9);
+  const rect = new Int32Array(4);
+  assert(symbols.GetWindowRect(hwnd, ptr(rect)));
+  assert.deepEqual([...rect], [90, 85, 850, 665]);
+} else if (!action) assert(symbols.PostMessageW(hwnd, 0x10, 0, 0));
+else throw Error("unknown window operation");

@@ -113,6 +113,14 @@ fn check_origin(window: &WebviewWindow, expected: &str) -> Result<(), &'static s
 }
 
 fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
+    create_from(app, label, None)
+}
+
+fn create_from(
+    app: &AppHandle,
+    label: &str,
+    source: Option<&WebviewWindow>,
+) -> Result<WebviewWindow, &'static str> {
     let trial = app.state::<Trial>();
     let port = trial.runtime().port;
     let target = format!("http://127.0.0.1:{port}{}", route(label).ok_or("invalid")?);
@@ -132,7 +140,9 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
     let mut builder =
         WebviewWindowBuilder::new(app, role.clone(), WebviewUrl::External(url.clone()))
             .visible(
-                !trial.switching() && !(label == "main" && trial.hidden.load(Ordering::Acquire)),
+                !trial.switching()
+                    && !label.starts_with("app-")
+                    && !(label == "main" && trial.hidden.load(Ordering::Acquire)),
             )
             .disable_drag_drop_handler()
             .title(title)
@@ -199,7 +209,11 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
     origin::restrict(&window, url.clone()).map_err(|_| "origin")?;
     if let Some(id) = label.strip_prefix("app-") {
         windows::set_app_id(&window, id);
-        app.state::<windows::Windows>().layout(&window, id, false)?;
+        app.state::<windows::Windows>()
+            .layout(&window, id, false, source)?;
+        if !trial.switching() {
+            window.show().map_err(|_| "show")?;
+        }
         windows::observe(&window);
     }
     if label == "main" {
@@ -241,19 +255,31 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
 #[tauri::command]
 async fn open_app(window: WebviewWindow, id: String) -> Result<&'static str, &'static str> {
     authorize(&window, "main")?;
-    open(window.app_handle(), &id)
+    open_from(window.app_handle(), &id, Some(&window))
 }
 
 fn open(app: &AppHandle, id: &str) -> Result<&'static str, &'static str> {
+    open_from(app, id, None)
+}
+
+fn open_from(
+    app: &AppHandle,
+    id: &str,
+    source: Option<&WebviewWindow>,
+) -> Result<&'static str, &'static str> {
     if !valid(id) || matches!(id, "command" | "youtube") {
         return Err("invalid");
     }
     let trial = app.state::<Trial>();
     let _guard = trial.opening.try_lock().map_err(|_| "busy")?;
-    open_locked(app, id)
+    open_locked(app, id, source)
 }
 
-fn open_locked(app: &AppHandle, id: &str) -> Result<&'static str, &'static str> {
+fn open_locked(
+    app: &AppHandle,
+    id: &str,
+    source: Option<&WebviewWindow>,
+) -> Result<&'static str, &'static str> {
     let trial = app.state::<Trial>();
     let label = format!("app-{id}");
     if let Some(existing) = trial.window(app, &label) {
@@ -264,7 +290,7 @@ fn open_locked(app: &AppHandle, id: &str) -> Result<&'static str, &'static str> 
             .map_err(|_| "closed")?;
         Ok("focused")
     } else {
-        create(app, &label)?;
+        create_from(app, &label, source)?;
         Ok("opened")
     }
 }

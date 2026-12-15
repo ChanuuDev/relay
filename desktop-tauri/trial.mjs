@@ -563,6 +563,27 @@ async function check(previous, savedId) {
     return;
   }
   if (process.argv.includes("--windows")) {
+    const native = (title, action) =>
+      execFileSync(resolve("node_modules/bun/bin/bun.exe"),
+        ["desktop-tauri/close-window.ts", String(preview.pid), title, action], { windowsHide: true });
+    await notes.locator('[data-shell="popout"]').waitFor({ timeout: 7000 });
+    const title = await notes.title();
+    native(title, "move-max-close");
+    await wait(() => notes.isClosed(), "maximized notes close");
+    assert.equal(await main.evaluate(() => window.relayPreview.open("notes")), "opened");
+    const reopened = await wait(() => find("/?window=notes"), "notes reopened");
+    await reopened.locator('[data-shell="popout"]').waitFor({ timeout: 7000 });
+    native(title, "restore");
+    const places = async () => JSON.parse(await readFile(join(data, "preview-windows.json"), "utf8")).places;
+    await wait(async () => (await places()).notes?.maximized === false, "restored size saved");
+    assert.equal(await reopened.evaluate(() => window.relayPreview.open("calculator")), "opened");
+    const calculator = await wait(() => find("/?window=calculator"), "calculator from notes");
+    await calculator.locator('[data-shell="popout"]').waitFor({ timeout: 7000 });
+    const child = await wait(async () => (await places()).calculator, "first popout hint saved");
+    const scale = await reopened.evaluate(() => devicePixelRatio);
+    assert.equal(child.x, 90 + Math.round(Math.max(24 * scale, (760 - child.width) / 2 + 48 * scale)));
+    assert.equal(child.y, 85 + Math.round(Math.max(24 * scale, (580 - child.height) / 2 + 36 * scale)));
+    console.log("maximized close, normal bounds restore, delayed save and caller placement OK");
     await windowChecks({ main, dock, panel, pages, find, base, checkErase });
     await browser.close();
     return;

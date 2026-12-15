@@ -1,6 +1,6 @@
 {
   "name": "relay-session-continuity",
-  "version": "1.58.2",
+  "version": "1.58.3",
   "private": true,
   "workspaces": [
     "packages/*",

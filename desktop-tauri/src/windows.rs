@@ -15,6 +15,8 @@ use std::{
 };
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
 
+mod placement;
+
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct Hint {
@@ -54,6 +56,7 @@ pub struct Windows {
     hints: Mutex<HashMap<String, Hint>>,
     opened: Mutex<HashMap<String, Instant>>,
     scheduled: AtomicBool,
+    save_at: Mutex<Option<Instant>>,
 }
 
 pub fn set_app_id(w: &WebviewWindow, id: &str) {
@@ -125,9 +128,8 @@ impl Windows {
     }
     pub fn close(&self, w: &WebviewWindow) -> Result<(), &'static str> {
         let id = role(w).strip_prefix("app-").ok_or("denied")?;
-        if self.remember(w, id) {
-            let _ = self.store(&self.preferences.lock().unwrap());
-        }
+        self.remember(w, id);
+        self.flush();
         w.destroy().map_err(|_| "closed")
     }
     pub fn load(path: PathBuf) -> Self {
@@ -141,6 +143,7 @@ impl Windows {
             hints: Mutex::default(),
             opened: Mutex::default(),
             scheduled: AtomicBool::new(false),
+            save_at: Mutex::default(),
         }
     }
     pub fn load_live(path: PathBuf) -> Self {
@@ -160,6 +163,7 @@ impl Windows {
             hints: Mutex::default(),
             opened: Mutex::default(),
             scheduled: AtomicBool::new(false),
+            save_at: Mutex::default(),
         }
     }
     pub fn store(&self, prefs: &Preferences) -> Result<(), &'static str> {
@@ -199,48 +203,72 @@ impl Windows {
         Ok(())
     }
     fn remember(&self, w: &WebviewWindow, id: &str) -> bool {
-        if !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(true) {
-            return false;
-        }
-        let (Ok(pos), Ok(size), Ok(maximized)) =
-            (w.outer_position(), w.inner_size(), w.is_maximized())
-        else {
+        let Some(place) = Place::read(w) else {
             return false;
         };
-        if size.width == 0 || size.height == 0 {
-            return false;
-        }
-        let mut prefs = self.preferences.lock().unwrap();
-        let old = prefs.places.get(id).copied();
-        if maximized {
-            if let Some(place) = prefs.places.get_mut(id) {
-                place.maximized = true;
-            }
-        } else {
-            prefs.places.insert(
-                id.to_owned(),
-                Place {
-                    x: pos.x,
-                    y: pos.y,
-                    width: size.width,
-                    height: size.height,
-                    maximized,
-                },
-            );
-        }
-        old != prefs.places.get(id).copied()
+        self.preferences
+            .lock()
+            .unwrap()
+            .places
+            .insert(id.to_owned(), place)
+            != Some(place)
     }
 
-    pub fn layout(&self, w: &WebviewWindow, id: &str, reset: bool) -> Result<(), &'static str> {
+    fn flush(&self) {
+        *self.save_at.lock().unwrap() = None;
+        let _ = self.store(&self.preferences.lock().unwrap());
+    }
+
+    pub fn save_open(&self, app: &AppHandle) {
+        for w in app.webview_windows().values() {
+            if let Some(id) = role(w).strip_prefix("app-") {
+                self.remember(w, id);
+            }
+        }
+        self.flush();
+    }
+
+    fn save_later(&self, app: &AppHandle) {
+        let deadline = Instant::now() + Duration::from_millis(500);
+        if self.save_at.lock().unwrap().replace(deadline).is_some() {
+            return;
+        }
+        let app = app.clone();
+        thread::spawn(move || {
+            let state = app.state::<Windows>();
+            loop {
+                let mut pending = state.save_at.lock().unwrap();
+                let Some(at) = *pending else { return };
+                if at <= Instant::now() {
+                    *pending = None;
+                    drop(pending);
+                    let _ = state.store(&state.preferences.lock().unwrap());
+                    return;
+                }
+                drop(pending);
+                thread::sleep(at.saturating_duration_since(Instant::now()));
+            }
+        });
+    }
+
+    pub fn layout(
+        &self,
+        w: &WebviewWindow,
+        id: &str,
+        reset: bool,
+        source: Option<&WebviewWindow>,
+    ) -> Result<(), &'static str> {
         let monitors = w.available_monitors().map_err(|_| "monitor")?;
         let near = w
-            .current_monitor()
+            .app_handle()
+            .cursor_position()
             .ok()
-            .flatten()
+            .and_then(|pt| w.monitor_from_point(pt.x, pt.y).ok().flatten())
+            .or_else(|| w.current_monitor().ok().flatten())
             .or_else(|| monitors.first().cloned())
             .ok_or("monitor")?;
+        let scale = near.scale_factor();
         let near = near.work_area();
-        let scale = w.scale_factor().unwrap_or(1.);
         let hint = self.hints.lock().unwrap().get(id).cloned();
         let saved = self.preferences.lock().unwrap().places.get(id).copied();
         let mut width = 1000.;
@@ -264,32 +292,30 @@ impl Windows {
         }
         let width = ((width * scale) as u32).min(near.size.width);
         let height = ((height * scale) as u32).min(near.size.height);
-        let mut pos = saved
-            .filter(|p| {
-                p.width > 0
-                    && p.width <= 32000
-                    && p.height > 0
-                    && p.height <= 32000
-                    && monitors.iter().any(|m| {
-                        let a = m.work_area();
-                        let left = a.position.x;
-                        let top = a.position.y;
-                        let right = left + a.size.width as i32;
-                        let bottom = top + a.size.height as i32;
-                        p.y >= top - 8
-                            && p.y < bottom - 24
-                            && right
-                                .min(p.x.saturating_add(p.width as i32))
-                                .saturating_sub(left.max(p.x))
-                                >= 120
-                    })
+        let visible = |p: Place| {
+            monitors.iter().any(|m| {
+                let a = m.work_area();
+                p.visible(a.position.x, a.position.y, a.size.width, a.size.height)
             })
-            .unwrap_or(Place {
-                x: near.position.x + ((near.size.width - width) / 2) as i32,
-                y: near.position.y + ((near.size.height - height) / 2) as i32,
-                width,
-                height,
-                maximized: false,
+        };
+        let mut pos = saved
+            .filter(|p| visible(*p))
+            .or_else(|| {
+                source
+                    .and_then(|from| Place::near_source(from, width, height))
+                    .filter(|p| visible(*p))
+            })
+            .unwrap_or_else(|| {
+                let valid = saved.filter(|p| p.valid_size());
+                let width = valid.map_or(width, |p| p.width.min(near.size.width));
+                let height = valid.map_or(height, |p| p.height.min(near.size.height));
+                Place {
+                    x: near.position.x + ((near.size.width - width) / 2) as i32,
+                    y: near.position.y + ((near.size.height - height) / 2) as i32,
+                    width,
+                    height,
+                    maximized: valid.is_some_and(|p| p.maximized),
+                }
             });
         let taken: Vec<_> = w
             .app_handle()
@@ -298,13 +324,7 @@ impl Windows {
             .filter(|other| other.label() != w.label() && role(other).starts_with("app-"))
             .filter_map(|other| other.outer_position().ok())
             .collect();
-        for _ in 0..taken.len() {
-            if !taken.iter().any(|pt| pt.x == pos.x && pt.y == pos.y) {
-                break;
-            }
-            pos.x += 28;
-            pos.y += 28;
-        }
+        pos.avoid_overlap(&taken, visible);
         w.set_size(PhysicalSize::new(pos.width, pos.height))
             .and_then(|_| w.set_position(PhysicalPosition::new(pos.x, pos.y)))
             .map_err(|_| "layout")?;
@@ -323,7 +343,7 @@ impl Windows {
             *prefs = next;
         }
         if let Some(w) = app.state::<Trial>().window(app, &format!("app-{id}")) {
-            self.layout(&w, id, true)?;
+            self.layout(&w, id, true, None)?;
         }
         Ok(())
     }
@@ -337,7 +357,7 @@ impl Windows {
         }
         for w in app.webview_windows().values() {
             if let Some(id) = role(w).strip_prefix("app-") {
-                self.layout(w, id, true)?;
+                self.layout(w, id, true, None)?;
             }
         }
         Ok(())
@@ -465,7 +485,7 @@ pub fn schedule(app: &AppHandle) {
         }
         let prefs = state.preferences.lock().unwrap().clone();
         if changed {
-            let _ = state.store(&state.preferences.lock().unwrap());
+            state.save_later(&app);
         }
         if let Some(dock) = trial.window(&app, "dock") {
             let detail = json!({"stack":crate::pins::stack::current(&app),"open":open,"minimized":minimized,"focused":focused,"look":prefs.dock,"autoHide":prefs.dock.get("autoHide")==Some(&Value::Bool(true))});
