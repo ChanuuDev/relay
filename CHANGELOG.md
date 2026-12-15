@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.58.2 (2026-12-15)
+
+- Tauri에서 독바 모드를 저장하고 앱을 다시 실행하면 독바와 통합 창이 함께 뜨던 문제를 고쳤습니다.
+
 ## 1.58.1 (2026-12-15)
 
 - Tauri 별도 앱 창과 독바 설정에 밝은 사각형이 남고, 독바 확대 시 흰 띠가 나타나는 문제를 줄이도록 Windows 창과 WebView2의 배경을 함께 투명하게 초기화합니다.

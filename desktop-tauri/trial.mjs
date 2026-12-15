@@ -111,16 +111,19 @@ async function check(previous, savedId) {
   const debug = await port();
   const endpoint = "http://127.0.0.1:" + debug;
   const hidden = process.argv.includes("--hidden-inbox");
+  const probeErase = process.argv.includes("--appearance") || process.argv.includes("--windows");
   const preview = launch("desktop-tauri/target/debug/relay-preview.exe", hidden ? ["--hidden"] : [], {
     RELAY_TRIAL_FIVE_WINDOWS: "1",
-    ...(process.argv.includes("--appearance") ? { RELAY_TRIAL_ERASE: "1" } : {}),
+    ...(probeErase ? { RELAY_TRIAL_ERASE: "1" } : {}),
     ...(hidden || process.argv.includes("--inbox") ? { RELAY_TRIAL_BALLOON: "1" } : {}),
     RELAY_TRIAL_PORT: String(http),
     RELAY_TRIAL_PROFILE: join(dir, "profile-" + http),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
   });
   let eraseLog = "";
-  if (process.argv.includes("--appearance")) preview.stderr.on("data", (data) => { eraseLog += data; });
+  if (probeErase) preview.stderr.on("data", (data) => { eraseLog += data; });
+  const checkErase = (label) =>
+    assert(eraseLog.includes("background cleared: " + label), "native background not cleared: " + label);
   await wait(() => fetch(endpoint + "/json/version").catch(() => null), "WebView2");
   const browser = await chromium.connectOverCDP(endpoint);
   console.log("WebView2", browser.version());
@@ -363,7 +366,7 @@ async function check(previous, savedId) {
       }
     }
     for (const label of ["app-notes", "app-chat", "dock", "panel"]) {
-      assert(eraseLog.includes("background cleared: " + label), "native background not cleared: " + label);
+      checkErase(label);
     }
     console.log("native background erase, acrylic scope, dark mode, caption and text colors OK");
     await browser.close();
@@ -560,7 +563,7 @@ async function check(previous, savedId) {
     return;
   }
   if (process.argv.includes("--windows")) {
-    await windowChecks({ main, dock, panel, pages, find, base });
+    await windowChecks({ main, dock, panel, pages, find, base, checkErase });
     await browser.close();
     return;
   }
@@ -1594,6 +1597,11 @@ async function activationCheck() {
   await duplicate([]);
   assert(!visible(dock, "main"));
   assert(visible(dock, "dock"));
+  await stopChildren();
+  await wait(async () => !(await pid()), "dock login cleanup");
+  const direct = launch(preview, [], options);
+  await shown(direct, "dock");
+  assert(!visible(direct, "main"), "direct dock startup must keep main hidden");
   console.log("login stays hidden, direct launch activates original window, lock recovered and dock mode preserved");
 }
 
@@ -2110,7 +2118,7 @@ async function portChecks() {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 }
-async function windowChecks({ main, dock, panel, pages, find, base }) {
+async function windowChecks({ main, dock, panel, pages, find, base, checkErase }) {
   await dock.waitForFunction(() => document.documentElement.dataset.previewReady === "dock", undefined, {
     timeout: 6000,
   });
@@ -2147,6 +2155,14 @@ async function windowChecks({ main, dock, panel, pages, find, base }) {
     if (id === "sessions") assert.equal(await activate(id), "ignored");
     const page = await wait(() => find(path), id);
     await page.locator('[data-shell="popout"]').waitFor({ timeout: 7000 });
+    checkErase("app-" + id);
+    for (const dark of [true, false]) {
+      await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), dark);
+      await page.waitForFunction(async (dark) => {
+        const state = await window.__TAURI_INTERNALS__.invoke("appearance", {});
+        return state.glass && state.dark === dark && document.documentElement.dataset.nativeGlass === "1";
+      }, dark, { timeout: 4000 });
+    }
     assert.equal(await open(id), "focused");
     assert.equal(pages().filter((p) => p.url() === base + path).length, 1);
     if (id === "sessions") {
@@ -2160,7 +2176,7 @@ async function windowChecks({ main, dock, panel, pages, find, base }) {
     await page.evaluate(() => dispatchEvent(new Event("relay:preview-close", { cancelable: true })));
     await wait(() => page.isClosed(), id + " close");
   }
-  console.log("13 windows opened and reused OK");
+  console.log("13 windows opened, background erase, dark/light acrylic and reuse OK");
   const viewer = find("/?window=viewer");
   await viewer.keyboard.press("Escape");
   await wait(() => viewer.isClosed(), "viewer Escape");

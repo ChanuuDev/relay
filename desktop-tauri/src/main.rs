@@ -618,6 +618,7 @@ fn open_shell(
     } else {
         windows::Windows::load(data.join("preview-windows.json"))
     };
+    let dock_mode = !win_state.preferences.lock().unwrap().integrated;
     app.manage(win_state);
     app.manage(Trial {
         current: RwLock::new(runtime),
@@ -645,7 +646,7 @@ fn open_shell(
             .unwrap_or(false);
     app.state::<Trial>()
         .hidden
-        .store(background, Ordering::Release);
+        .store(background || dock_mode, Ordering::Release);
     let labels: &[&str] = if hidden || env::var_os("RELAY_TRIAL_FIVE_WINDOWS").is_none() {
         &["main", "dock"]
     } else {
