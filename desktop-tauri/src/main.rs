@@ -198,6 +198,7 @@ fn create_from(
     } else if label == "stack" {
         builder = builder
             .visible(false)
+            .no_redirection_bitmap(true)
             .decorations(false)
             .always_on_top(true)
             .skip_taskbar(true)
@@ -224,7 +225,7 @@ fn create_from(
         .initialization_script(script)
         .build()
         .map_err(|_| "create")?;
-    if label == "dock" {
+    if matches!(label, "dock" | "stack") {
         dock::install_frame(&window)?;
     }
     appearance::initialize(&window);

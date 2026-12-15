@@ -2,6 +2,11 @@
 
 설계 03의 전체 판정은 보류 상태입니다. 아래 관찰은 각 행에서 실행한 부분에만 적용합니다. 실행 방법은 [README](README.md)에 있습니다.
 
+## 1.58.17 · 독바 폴더 창 썸네일·프레임 깨짐 수정 및 4방향 크기 조절
+
+- 숨김 WebView2 158.0.4370.61의 `trial.mjs --panels`에서 `stack` 창이 `WS_CAPTION` 없이 `no_redirection_bitmap(true)`(`direct`)로 합성됨을 확인했고, 세로 `60×120` 썸네일이 `48×48` `.stack-icon` 영역 안에 수납되어 파일 이름과 겹치지 않음을 확인했다.
+- 같은 시험에서 `se`·`nw` 방향 크기 조절 시 반대편 모서리 고정, 재열기 후 크기 유지, 가장자리 더블클릭 시 기본 크기 복원을 확인했고, `cargo test --locked pins::` 7건(`resize_rect_clamps_to_min_and_work_area` 포함)과 `--folder` 회귀 시험이 통과했다.
+
 ## 1.58.14 · 독바 설정과 폴더 창 교차 입력(P01–P21)
 
 - P01–P14 · 숨김 WebView2 158.0.4370.61에서 `trial.mjs --panels`로 설정 창 `ready`(유리·상태), `theme`(다크/라이트 DWM 전환), `set`(범위 밖 값 정제와 `hidden` 중복 제거), `reset`, `mode`(양방향 전환), `pick`(잘못된 인자 거부와 Windows 파일 선택 대화상자 `#32770` 취소), 그룹 드롭, `group`(생성 직후 이름 입력 초점), `rename`(60자 상한·공백 정규화·제어 문자 및 앱 이름 변경 거부), `remove`(원본 파일 보존), `put`(인덱스 포함 그룹 안팎 이동과 그룹 중첩 거부), `app`(중복 방지), `ungroup`(하위 항목 복귀), `close`(설정 창만 닫기)를 확인했다.

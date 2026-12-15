@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ChevronLeft, ExternalLink, File, Folder, FolderOpen } from "lucide-react";
 import { iconUrl } from "../../lib/dock-pins";
 import type { DockSide } from "../../lib/dock-look";
@@ -9,6 +9,7 @@ import { tellApp, usePanel, useTheme } from "./panel";
 
 type Entry = { name: string; kind: "app" | "file" | "folder"; app?: string };
 type Stack = { turn: number; side: DockSide; layout: "grid" | "list"; title: string; group: boolean; back: boolean; anchor: { x: number; y: number }; entries: Entry[]; more: number };
+const EDGES = ["n", "s", "w", "e", "nw", "ne", "sw", "se"] as const;
 
 export function DockStackPage() {
   const [stack, setStack] = useState<Stack | null>(null);
@@ -17,6 +18,7 @@ export function DockStackPage() {
   const [appeared, setAppeared] = useState(0);
   const panel = useRef<HTMLDivElement>(null);
   const turn = useRef(0);
+  const dragId = useRef(0);
   useTheme();
   usePanel((message) => {
     if (message.type === "fold") { setStack(null); return; }
@@ -53,27 +55,66 @@ export function DockStackPage() {
     event.preventDefault();
     items[Math.max(0, Math.min(items.length - 1, at + step))]?.focus();
   };
+  const startResize = (edge: (typeof EDGES)[number]) => (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const id = ++dragId.current;
+    const startX = event.screenX, startY = event.screenY;
+    let raf = 0, moved = false, pending: { dx: number; dy: number } | null = null;
+    const send = (dx: number, dy: number, commit: boolean) => {
+      tellApp({ type: "resize", edge, drag: id, dx, dy, commit });
+    };
+    const move = (ev: PointerEvent) => {
+      const dx = ev.screenX - startX, dy = ev.screenY - startY;
+      if (!moved && Math.abs(dx) < 2 && Math.abs(dy) < 2) return;
+      moved = true;
+      pending = { dx, dy };
+      if (!raf) raf = requestAnimationFrame(() => {
+        raf = 0;
+        if (pending) { send(pending.dx, pending.dy, false); pending = null; }
+      });
+    };
+    const end = (ev: PointerEvent) => {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      pending = null;
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", end);
+      target.removeEventListener("pointercancel", end);
+      if (target.hasPointerCapture(ev.pointerId)) target.releasePointerCapture(ev.pointerId);
+      if (moved) send(ev.screenX - startX, ev.screenY - startY, true);
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
+  };
   const origin = { left: `0 ${stack.anchor.y}px`, right: `100% ${stack.anchor.y}px`, top: `${stack.anchor.x}px 0`, bottom: `${stack.anchor.x}px 100%` }[stack.side];
-  return <div className="dock-stack" key={appeared} ref={panel} tabIndex={-1} onKeyDown={move} data-side={stack.side} style={{ transformOrigin: origin }} role="dialog" aria-label={stack.title}>
-    <header className="stack-head">
-      {stack.back && <button type="button" className="stack-tool" aria-label="뒤로" onClick={() => tellApp({ type: "back" })}><ChevronLeft aria-hidden="true" /></button>}
-      {stack.group ? <Title key={stack.title} title={stack.title} /> : <h1>{stack.title}</h1>}
-      {!stack.group && <button type="button" className="stack-tool" aria-label="탐색기에서 열기" title="탐색기에서 열기" onClick={() => tellApp({ type: "explore" })}><ExternalLink aria-hidden="true" /></button>}
-    </header>
-    {stack.entries.length === 0 ? <div className="stack-empty"><FolderOpen aria-hidden="true" /><p>{stack.group ? <>비어 있습니다.<br />독바의 아이콘이나 파일을 이 폴더 위에 놓아 보세요.</> : "비어 있는 폴더입니다."}</p></div>
-      : <div className="stack-items" data-layout={stack.layout}>
-        {stack.entries.map((entry, index) => {
-          const name = entry.app ? pinName({ id: "", kind: "app", app: entry.app }) : entry.name, icon = icons[index];
-          const url = entry.app ? appIconOf(entry.app) : icon ? iconUrl(icon) : null;
-          return <button type="button" key={index} className="stack-item" title={name} onClick={() => tellApp({ type: "open", index })}
-            onContextMenu={(event) => { event.preventDefault(); tellApp({ type: "menu", index }); }}>
-            <span className="stack-icon">{url ? <img src={url} alt="" draggable={false} /> : entry.kind === "folder" ? <Folder aria-hidden="true" /> : <File aria-hidden="true" />}</span>
-            <span className="stack-name">{name}</span>
-          </button>;
-        })}
-        {stack.more > 0 && <button type="button" className="stack-more" onClick={() => tellApp({ type: "explore" })}>{stack.more}개 더 있음 · 탐색기에서 보기</button>}
-      </div>}
-  </div>;
+  return <>
+    <div className="dock-stack" key={appeared} ref={panel} tabIndex={-1} onKeyDown={move} data-side={stack.side} style={{ transformOrigin: origin }} role="dialog" aria-label={stack.title}>
+      <header className="stack-head">
+        {stack.back && <button type="button" className="stack-tool" aria-label="뒤로" onClick={() => tellApp({ type: "back" })}><ChevronLeft aria-hidden="true" /></button>}
+        {stack.group ? <Title key={stack.title} title={stack.title} /> : <h1>{stack.title}</h1>}
+        {!stack.group && <button type="button" className="stack-tool" aria-label="탐색기에서 열기" title="탐색기에서 열기" onClick={() => tellApp({ type: "explore" })}><ExternalLink aria-hidden="true" /></button>}
+      </header>
+      {stack.entries.length === 0 ? <div className="stack-empty"><FolderOpen aria-hidden="true" /><p>{stack.group ? <>비어 있습니다.<br />독바의 아이콘이나 파일을 이 폴더 위에 놓아 보세요.</> : "비어 있는 폴더입니다."}</p></div>
+        : <div className="stack-items" data-layout={stack.layout}>
+          {stack.entries.map((entry, index) => {
+            const name = entry.app ? pinName({ id: "", kind: "app", app: entry.app }) : entry.name, icon = icons[index];
+            const url = entry.app ? appIconOf(entry.app) : icon ? iconUrl(icon) : null;
+            return <button type="button" key={index} className="stack-item" title={name} onClick={() => tellApp({ type: "open", index })}
+              onContextMenu={(event) => { event.preventDefault(); tellApp({ type: "menu", index }); }}>
+              <span className="stack-icon">{url ? <img src={url} alt="" draggable={false} /> : entry.kind === "folder" ? <Folder aria-hidden="true" /> : <File aria-hidden="true" />}</span>
+              <span className="stack-name">{name}</span>
+            </button>;
+          })}
+          {stack.more > 0 && <button type="button" className="stack-more" onClick={() => tellApp({ type: "explore" })}>{stack.more}개 더 있음 · 탐색기에서 보기</button>}
+        </div>}
+    </div>
+    {EDGES.map((edge) => <div key={edge} className="stack-resize" data-edge={edge} aria-hidden="true"
+      onPointerDown={startResize(edge)} onDoubleClick={() => tellApp({ type: "resize", reset: true })} />)}
+  </>;
 }
 
 /** 폴더 이름. 눌러서 바로 고친다. */

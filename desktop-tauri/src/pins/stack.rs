@@ -5,11 +5,98 @@ use std::{
     path::{Path, PathBuf},
     sync::Mutex,
 };
-use tauri::{AppHandle, Manager, PhysicalPosition, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
 use windows::{
     core::{w, HSTRING},
-    Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+    Win32::{
+        Foundation::HWND,
+        UI::{
+            Shell::ShellExecuteW,
+            WindowsAndMessaging::{
+                SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOZORDER, SW_SHOWNORMAL,
+            },
+        },
+    },
 };
+
+const MIN_INNER_W: u32 = 260;
+const MIN_INNER_H: u32 = 220;
+const MARGIN: u32 = 32;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Rect {
+    left: i32,
+    top: i32,
+    width: u32,
+    height: u32,
+}
+
+fn set_bounds(page: &WebviewWindow, rect: Rect, topmost: bool) -> Result<(), &'static str> {
+    let hwnd = page.hwnd().map_err(|_| "closed")?.0 as usize;
+    let (tx, rx) = std::sync::mpsc::channel();
+    page.run_on_main_thread(move || unsafe {
+        let flags = if topmost {
+            SWP_NOACTIVATE
+        } else {
+            SWP_NOZORDER | SWP_NOACTIVATE
+        };
+        let after = topmost.then_some(HWND_TOPMOST);
+        let ok = SetWindowPos(
+            HWND(hwnd as _),
+            after,
+            rect.left,
+            rect.top,
+            rect.width as i32,
+            rect.height as i32,
+            flags,
+        )
+        .is_ok();
+        let _ = tx.send(ok);
+    })
+    .map_err(|_| "closed")?;
+    rx.recv().ok().filter(|ok| *ok).map(|_| ()).ok_or("size")
+}
+
+fn resize_rect(
+    base: Rect,
+    area: Rect,
+    edge: &str,
+    dx: i32,
+    dy: i32,
+    min_w: u32,
+    min_h: u32,
+) -> Option<Rect> {
+    match edge {
+        "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw" => {}
+        _ => return None,
+    }
+    let mut left = base.left;
+    let mut top = base.top;
+    let mut right = base.left + base.width as i32;
+    let mut bottom = base.top + base.height as i32;
+    let area_right = area.left + area.width as i32;
+    let area_bottom = area.top + area.height as i32;
+    let min_w = min_w.min(area.width) as i32;
+    let min_h = min_h.min(area.height) as i32;
+    if edge.contains('w') {
+        left = (base.left + dx).clamp(area.left, right - min_w);
+    }
+    if edge.contains('e') {
+        right = (right + dx).clamp(left + min_w, area_right);
+    }
+    if edge.contains('n') {
+        top = (base.top + dy).clamp(area.top, bottom - min_h);
+    }
+    if edge.contains('s') {
+        bottom = (bottom + dy).clamp(top + min_h, area_bottom);
+    }
+    Some(Rect {
+        left,
+        top,
+        width: (right - left) as u32,
+        height: (bottom - top) as u32,
+    })
+}
 
 #[derive(Default)]
 pub struct Stack(Mutex<View>);
@@ -21,6 +108,7 @@ struct View {
     entries: Vec<Item>,
     pin_ids: Vec<String>,
     anchor: Anchor,
+    drag: Option<(u64, Rect)>,
     closed: Option<(String, std::time::Instant)>,
 }
 #[derive(Clone, Copy, Default)]
@@ -36,14 +124,26 @@ struct Anchor {
     height: u32,
 }
 impl Anchor {
+    fn area(self) -> Rect {
+        Rect {
+            left: self.left,
+            top: self.top,
+            width: self.width,
+            height: self.height,
+        }
+    }
+
     fn place(
         self,
         page: &WebviewWindow,
         count: usize,
         side: &str,
         list: bool,
+        saved: Option<(u32, u32)>,
     ) -> Result<(f64, f64), &'static str> {
-        let (width, height) = if list {
+        let (width, height) = if let Some((w, h)) = saved {
+            (w.clamp(MIN_INNER_W, 3840) as usize, h.clamp(MIN_INNER_H, 2160) as usize)
+        } else if list {
             (
                 300,
                 60 + count.clamp(1, 11) * 36 + if count == 0 { 60 } else { 0 },
@@ -56,8 +156,8 @@ impl Anchor {
                 62 + if rows > 4 { 440 } else { rows * 100 },
             )
         };
-        let width = (((width + 32) as f64 * self.scale).round() as u32).min(self.width);
-        let height = (((height + 32) as f64 * self.scale).round() as u32).min(self.height);
+        let width = (((width + MARGIN as usize) as f64 * self.scale).round() as u32).min(self.width);
+        let height = (((height + MARGIN as usize) as f64 * self.scale).round() as u32).min(self.height);
         let (w, h) = (width as f64, height as f64);
         let (left, top) = match side {
             "top" => (self.x - w / 2., self.y + self.half_h - 8. * self.scale),
@@ -67,10 +167,16 @@ impl Anchor {
         };
         let left = (left as i32).clamp(self.left, self.left + (self.width - width) as i32);
         let top = (top as i32).clamp(self.top, self.top + (self.height - height) as i32);
-        page.set_size(tauri::PhysicalSize::new(width, height))
-            .map_err(|_| "size")?;
-        page.set_position(PhysicalPosition::new(left, top))
-            .map_err(|_| "position")?;
+        set_bounds(
+            page,
+            Rect {
+                left,
+                top,
+                width,
+                height,
+            },
+            true,
+        )?;
         Ok((
             (self.x - left as f64) / self.scale,
             (self.y - top as f64) / self.scale,
@@ -322,7 +428,14 @@ fn render(w: &WebviewWindow) -> Result<(), &'static str> {
         .and_then(Value::as_str)
         .unwrap_or("bottom");
     let layout = prefs.get("stack").and_then(Value::as_str).unwrap_or("grid");
-    let anchor = view.anchor.place(w, shown.len(), side, layout == "list")?;
+    let saved = prefs
+        .get("stackWidth")
+        .and_then(Value::as_u64)
+        .zip(prefs.get("stackHeight").and_then(Value::as_u64))
+        .map(|(w, h)| (w as u32, h as u32));
+    let anchor = view
+        .anchor
+        .place(w, shown.len(), side, layout == "list", saved)?;
     let detail = json!({"type":"stack","turn":view.turn,"title":title,"group":group,"back":view.folders.len()>if view.id.starts_with("group-"){0}else{1},
         "side":side,"layout":layout,
         "anchor":{"x":anchor.0,"y":anchor.1},"entries":shown,"more":more,"appear":true});
@@ -538,6 +651,78 @@ pub async fn stack(window: WebviewWindow, data: Value) -> Result<(), &'static st
             let _ = window.set_focus();
             return Ok(());
         }
+        "resize" => {
+            if data["reset"] == true {
+                view.drag = None;
+                drop(view);
+                let win_state = app.state::<Windows>();
+                let mut current = win_state.preferences.lock().unwrap();
+                let mut next = current.clone();
+                let changed = next.dock.remove("stackWidth").is_some()
+                    | next.dock.remove("stackHeight").is_some();
+                if changed {
+                    win_state.store(&next)?;
+                    *current = next;
+                }
+                drop(current);
+                return render(&window);
+            }
+            let edge = data["edge"].as_str().ok_or("edge")?;
+            let drag = data["drag"].as_u64().ok_or("drag")?;
+            let dx = data["dx"].as_f64().filter(|v| v.is_finite()).ok_or("dx")?;
+            let dy = data["dy"].as_f64().filter(|v| v.is_finite()).ok_or("dy")?;
+            let commit = data["commit"] == true;
+            let anchor = view.anchor;
+            let base = match view.drag {
+                Some((id, rect)) if id == drag => rect,
+                _ => {
+                    let pos = window.outer_position().map_err(|_| "position")?;
+                    let size = window.outer_size().map_err(|_| "size")?;
+                    let rect = Rect {
+                        left: pos.x,
+                        top: pos.y,
+                        width: size.width,
+                        height: size.height,
+                    };
+                    view.drag = Some((drag, rect));
+                    rect
+                }
+            };
+            if commit {
+                view.drag = None;
+            }
+            drop(view);
+            let scale = anchor.scale.clamp(0.5, 8.);
+            let min_w = ((MIN_INNER_W + MARGIN) as f64 * scale).round() as u32;
+            let min_h = ((MIN_INNER_H + MARGIN) as f64 * scale).round() as u32;
+            let next = resize_rect(
+                base,
+                anchor.area(),
+                edge,
+                (dx * scale).round() as i32,
+                (dy * scale).round() as i32,
+                min_w,
+                min_h,
+            )
+            .ok_or("edge")?;
+            set_bounds(&window, next, false)?;
+            if commit {
+                let logical_w = ((next.width as f64 / scale) - MARGIN as f64)
+                    .round()
+                    .clamp(MIN_INNER_W as f64, 3840.) as u32;
+                let logical_h = ((next.height as f64 / scale) - MARGIN as f64)
+                    .round()
+                    .clamp(MIN_INNER_H as f64, 2160.) as u32;
+                let win_state = app.state::<Windows>();
+                let mut current = win_state.preferences.lock().unwrap();
+                let mut prefs = current.clone();
+                prefs.dock.insert("stackWidth".into(), json!(logical_w));
+                prefs.dock.insert("stackHeight".into(), json!(logical_h));
+                win_state.store(&prefs)?;
+                *current = prefs;
+            }
+            return Ok(());
+        }
         "open" => {
             let idx = data["index"].as_u64().ok_or("index")? as usize;
             match view.entries.get(idx).ok_or("index")?.clone() {
@@ -560,4 +745,66 @@ pub async fn stack(window: WebviewWindow, data: Value) -> Result<(), &'static st
     }
     drop(view);
     render(&window)
+}
+
+#[test]
+fn resize_rect_clamps_to_min_and_work_area() {
+    let area = Rect {
+        left: 0,
+        top: 0,
+        width: 1200,
+        height: 800,
+    };
+    let base = Rect {
+        left: 400,
+        top: 200,
+        width: 500,
+        height: 400,
+    };
+    assert_eq!(
+        resize_rect(base, area, "e", 150, 0, 292, 252),
+        Some(Rect {
+            left: 400,
+            top: 200,
+            width: 650,
+            height: 400,
+        })
+    );
+    assert_eq!(
+        resize_rect(base, area, "w", -500, 0, 292, 252),
+        Some(Rect {
+            left: 0,
+            top: 200,
+            width: 900,
+            height: 400,
+        })
+    );
+    assert_eq!(
+        resize_rect(base, area, "w", 400, 0, 292, 252),
+        Some(Rect {
+            left: 608,
+            top: 200,
+            width: 292,
+            height: 400,
+        })
+    );
+    assert_eq!(
+        resize_rect(base, area, "nw", -100, -300, 292, 252),
+        Some(Rect {
+            left: 300,
+            top: 0,
+            width: 600,
+            height: 600,
+        })
+    );
+    assert_eq!(
+        resize_rect(base, area, "se", 900, 500, 292, 252),
+        Some(Rect {
+            left: 400,
+            top: 200,
+            width: 800,
+            height: 600,
+        })
+    );
+    assert_eq!(resize_rect(base, area, "invalid", 10, 10, 292, 252), None);
 }

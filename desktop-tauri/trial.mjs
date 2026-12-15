@@ -328,6 +328,9 @@ async function check(previous, savedId) {
     await stack.locator(".stack-head h1").waitFor({ state: "visible", timeout: 4000 });
     assert.equal(await stack.locator(".stack-head h1").textContent(), "내 폴더");
     assert.equal(await stack.locator('button[aria-label="뒤로"]').count(), 0);
+    // stack 창은 WS_CAPTION 없이 direct(no_redirection_bitmap) 합성한다.
+    const stackFrame = JSON.parse(native("stack", "frame"));
+    assert(!stackFrame.caption && stackFrame.direct, "stack frame must be popup without redirection bitmap");
     // 오래된 turn icon 무시 (P15): 실제 아이콘이 채워진 뒤 오래된 turn의 깨진 png를 보내도 덮어쓰지 않는다.
     await stack.waitForFunction(() => {
       const img = document.querySelector('.stack-item[title="alpha.txt"] img');
@@ -349,6 +352,63 @@ async function check(previous, savedId) {
       dispatchEvent(new CustomEvent("relay:panel", { detail: { type: "ready" } }));
     }));
     await assert.rejects(stack.evaluate((turn) => window.__TAURI_INTERNALS__.invoke("stack", { data: { type: "rename", name: "안됨", turn } }), folderTurn));
+    // 세로가 긴 문서 썸네일(60x120)도 아이콘 영역(48x48)을 벗어나 이름과 겹치지 않아야 한다.
+    await stack.waitForFunction(() => {
+      const img = document.querySelector('.stack-item[title="alpha.txt"] img');
+      return img?.src.startsWith("blob:") && img.complete && img.naturalWidth > 0;
+    }, undefined, { timeout: 10000 });
+    const layoutMetrics = await stack.evaluate(async (turn) => {
+      const c = document.createElement("canvas");
+      c.width = 60;
+      c.height = 120;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, 60, 120);
+      const png = c.toDataURL("image/png").split(",")[1];
+      dispatchEvent(new CustomEvent("relay:panel-state", { detail: { type: "icon", turn, index: 1, png } }));
+      for (let i = 0; i < 40; i++) {
+        const img = document.querySelector('.stack-item[title="alpha.txt"] .stack-icon img');
+        if (img && img.complete && img.naturalWidth === 60 && img.naturalHeight === 120) break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      const item = document.querySelector('.stack-item[title="alpha.txt"]');
+      const icon = item.querySelector(".stack-icon");
+      const img = icon.querySelector("img");
+      const name = item.querySelector(".stack-name");
+      const ir = icon.getBoundingClientRect();
+      const mr = img.getBoundingClientRect();
+      const nr = name.getBoundingClientRect();
+      return { ir, mr, nr, nw: img.naturalWidth, nh: img.naturalHeight };
+    }, folderTurn);
+    assert.equal(layoutMetrics.nw, 60);
+    assert.equal(layoutMetrics.nh, 120);
+    assert(layoutMetrics.mr.height <= 48.5, "portrait thumbnail overflowed icon height: " + layoutMetrics.mr.height);
+    assert(layoutMetrics.mr.bottom <= layoutMetrics.ir.bottom + 0.5, "portrait thumbnail escaped icon box");
+    assert(layoutMetrics.ir.bottom <= layoutMetrics.nr.top + 0.5, "icon overlapped filename");
+    // 상하좌우 크기 조절, 저장·재열기 유지 및 더블클릭 기본 크기 복원
+    const bounds0 = JSON.parse(native("stack", "bounds"));
+    await stack.evaluate((turn) => window.__TAURI_INTERNALS__.invoke("stack", {
+      data: { type: "resize", edge: "se", drag: 1, dx: 140, dy: 100, commit: true, turn },
+    }), folderTurn);
+    const bounds1 = JSON.parse(native("stack", "bounds"));
+    assert(bounds1[2] > bounds0[2] && bounds1[3] > bounds0[3], "se resize did not grow stack");
+    await stack.evaluate((turn) => window.__TAURI_INTERNALS__.invoke("stack", {
+      data: { type: "resize", edge: "nw", drag: 2, dx: -30, dy: -20, commit: true, turn },
+    }), folderTurn);
+    const bounds2 = JSON.parse(native("stack", "bounds"));
+    assert(bounds2[0] <= bounds1[0] && bounds2[1] <= bounds1[1]);
+    assert.equal(bounds2[0] + bounds2[2], bounds1[0] + bounds1[2], "nw resize shifted right edge");
+    assert.equal(bounds2[1] + bounds2[3], bounds1[1] + bounds1[3], "nw resize shifted bottom edge");
+    await stack.keyboard.press("Escape");
+    await wait(() => !visible("stack"), "stack folded before reopen");
+    await delay(300);
+    await dock.locator('[data-dock-pin][aria-label="내 폴더"]').click({ timeout: 5000 });
+    await stack.locator(".stack-head h1").waitFor({ state: "visible", timeout: 4000 });
+    await stack.bringToFront();
+    const reopened = JSON.parse(native("stack", "bounds"));
+    assert(Math.abs(reopened[2] - bounds2[2]) <= 4 && Math.abs(reopened[3] - bounds2[3]) <= 4, "resized stack dimensions not persisted");
+    await stack.locator('.stack-resize[data-edge="e"]').dblclick({ timeout: 4000 });
+    await wait(() => Math.abs(JSON.parse(native("stack", "bounds"))[2] - bounds0[2]) <= 4, "double-click reset stack size");
     // 하위 폴더 진입 & 뒤로 가기 (P17)
     await stack.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
     await stack.locator('.stack-item[title="sub-dir"]').click({ timeout: 4000 });
