@@ -21,10 +21,12 @@ const sessionId = () => /^\/sessions\/([^/]+)$/.exec(location.pathname)?.[1] ?? 
 
 export const PLACES: Partial<Record<AppId, Place>> = {
   chat: {
-    read: () => { const { view } = useChat.getState(); return view.kind === "thread" ? view.id : view.kind === "draft" ? `draft:${view.bot.id}` : null; },
+    read: () => { const { view } = useChat.getState(); return view.kind === "thread" ? view.id : view.kind === "draft" ? `draft:${view.bot.id}` : view.kind === "space" ? `space:${view.id}` : null; },
     go: (item) => {
       const chat = useChat.getState();
       if (!item) return;
+      // 스페이스의 새 채팅은 봇을 다시 고른다(스페이스가 지워졌으면 채팅 화면이 빈 화면으로 돌린다).
+      if (item.startsWith("space:")) { chat.openSpace(item.slice("space:".length)); return; }
       if (item.startsWith("draft:")) { const bot = chat.bots.find((entry) => `draft:${entry.id}` === item); if (bot) chat.draft(bot); return; }
       if (chat.threads.some((thread) => thread.id === item)) chat.select(item);
       else if (chat.listRevision !== null) chat.say("보던 채팅을 찾지 못했습니다. 지워졌을 수 있습니다.");

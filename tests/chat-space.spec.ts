@@ -1,0 +1,184 @@
+import { mkdirSync, realpathSync, rmSync } from "node:fs";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { api, finished, shot, useFakeAgents } from "./chat-helpers";
+import { env, ready } from "./web-helpers";
+
+// 스페이스: 채팅을 묶고, 봇을 배치하고, 질문마다 봇을 골라 보낸다. 저장소는 메모리 PGlite를 쓰는 진짜 데이터 서비스이고 에이전트 CLI만 가짜다.
+useFakeAgents();
+
+async function open(page: Page) {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  // 확인 창(radix)은 뒤쪽 스크롤을 잠그는 <style>을 넣는데 CSP가 막는다. 화면은 본래 스크롤되지 않아 달라지는 것이 없다(mobile-helpers.ts와 같다).
+  page.on("console", (message) => { if (message.type() === "error" && !/status of (400|409|410|422)/.test(message.text()) && !/Applying inline style violates the following Content Security Policy/.test(message.text())) errors.push(message.text()); });
+  await ready(page);
+  await page.locator('.dock-item[aria-label="채팅"]').click();
+  const chat = page.locator('.window[data-window="chat"]');
+  await expect(chat.locator(".chat-sidebar")).toBeVisible();
+  return { errors, chat, input: chat.getByLabel("보낼 말"), picker: chat.locator(".chat-bot-pick"), menu: page.locator(".chat-bot-menu") };
+}
+const threads = async () => (await api<{ items: Array<{ id: string; spaceId?: string; targetName: string; title: string }> }>("/api/v1/chats")).items;
+const spaces = async () => (await api<{ supported?: boolean; items: Array<{ id: string; name: string; workDir: string | null; workDirName: string | null; bots: Array<{ name: string }>; workDirIssue?: { kind: string } }> }>("/api/v1/chats/spaces")).items;
+
+test("스페이스를 만들고 봇을 배치한 뒤, 질문마다 봇을 골라 같은 채팅을 작업 디렉토리에서 이어 간다", async ({ page }) => {
+  const work = path.join(env.dir, "웹 개편");
+  mkdirSync(work, { recursive: true });
+  const dev = (await api("/api/v1/bots/native", { name: "개발 봇", description: "구현을 맡는다", level: "work", projectPaths: [env.dir] })).bot;
+  await api("/api/v1/bots/native", { name: "검토 봇", description: "읽고 따진다", level: "work", projectPaths: [env.dir] });
+  await api("/api/v1/bots/native", { name: "바깥 봇", level: "work", projectPaths: [] });
+  const { errors, chat, input, picker, menu } = await open(page);
+
+  // 새 스페이스: 이름과 작업 디렉토리. 없는 폴더는 받지 않는다.
+  await chat.getByRole("button", { name: "새 스페이스" }).click();
+  const form = page.locator('.chat-space-dialog[data-state="open"]');
+  await expect(form).toContainText("비워 두면 봇 기본 설정을 사용합니다");
+  await form.getByLabel("이름").fill("웹 개편");
+  await form.getByLabel(/작업 디렉토리/).fill(path.join(env.dir, "없는 폴더"));
+  await form.getByRole("button", { name: "만들기" }).click();
+  await expect(form.getByRole("alert")).toContainText("없는 폴더");
+  expect(await spaces()).toEqual([]);
+  await form.getByLabel(/작업 디렉토리/).fill(work);
+  await shot(page, "space-01-new");
+  await form.getByRole("button", { name: "만들기" }).click();
+
+  // 만들면 그 스페이스의 새 채팅과 봇 배치 창이 열린다.
+  await expect(form).toContainText("웹 개편 · 봇 배치");
+  await expect(form).toContainText("같은 봇은 어느 스페이스에서든 같은 기억을 씁니다");
+  await form.getByRole("checkbox", { name: /개발 봇/ }).click();
+  await form.getByRole("checkbox", { name: /검토 봇/ }).click();
+  await form.getByRole("checkbox", { name: /바깥 봇/ }).click();
+  await shot(page, "space-02-place");
+  await form.getByRole("button", { name: "배치 저장 (3)" }).click();
+  await expect(form).toHaveCount(0);
+  const [space] = await spaces();
+  expect(space).toMatchObject({ name: "웹 개편", workDir: work, workDirName: "웹 개편" });
+  expect(space!.bots.map((bot) => bot.name)).toEqual(["개발 봇", "검토 봇", "바깥 봇"]);
+
+  // 왼쪽 목록과 대화 위의 띠.
+  const group = chat.locator(".chat-space").filter({ hasText: "웹 개편" });
+  await expect(group).toBeVisible();
+  const bar = chat.locator(".chat-space-bar");
+  await expect(bar).toContainText("웹 개편");
+  await expect(bar.locator(".chat-space-bots")).toContainText("개발 봇 · 검토 봇 · 바깥 봇");
+  await expect(chat.locator(".chat-welcome")).toContainText("웹 개편에서 무엇을 할까요?");
+  await expect(chat.locator(".chat-workdir")).toContainText("웹 개편");
+
+  // 봇을 고르기 전에는 보낼 수 없다. 고르기만 해서는 보내지 않는다.
+  await expect(picker).toContainText("봇 선택");
+  await input.fill("#where 어디에서 일하나요");
+  await expect(chat.getByRole("button", { name: "보내기", exact: true })).toBeDisabled();
+  await picker.click();
+  await expect(menu).toContainText("웹 개편에 배치된 봇");
+  await expect(menu.getByRole("radio")).toHaveCount(3);
+  // 프로젝트 폴더 밖에서 일할 수 없는 봇은 까닭과 함께 보이고, 눌러도 골라지지 않는다.
+  const outside = menu.getByRole("radio", { name: /바깥 봇/ });
+  await expect(outside).toHaveAttribute("aria-disabled", "true");
+  await outside.click({ force: true });
+  await expect(picker).toContainText("봇 선택");
+  await menu.getByRole("radio", { name: /개발 봇/ }).click();
+  await expect(menu.getByRole("radio", { name: /개발 봇/ })).toHaveAttribute("aria-checked", "true");
+  // 고른 봇의 줄이 펼쳐져 프로바이더·모델·Effort를 이 채팅에서만 바꿀 수 있다.
+  const tune = menu.locator(".chat-bot-tune");
+  await expect(tune).toContainText("프로바이더");
+  await expect(tune.getByRole("button", { name: "봇 기본값으로 복원" })).toBeDisabled();
+  await shot(page, "space-03-picker");
+  expect(await threads()).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(picker).toContainText("개발 봇");
+
+  // 보내면 작업 디렉토리에서 시작한다(지침과 기억은 봇의 집 폴더에 둔다).
+  await input.press("Enter");
+  const replies = chat.locator('.chat-msg[data-role="assistant"]');
+  await expect(replies.first()).toContainText(`[cwd:${realpathSync(work)}]`, { timeout: 25_000 });
+  await expect(replies.first()).toContainText(`[add-dir:${path.join(env.dir, "bots")}`);
+  await expect(replies.first().locator(".chat-msg-name")).toHaveText("개발 봇");
+  const [thread] = await threads();
+  expect(thread).toMatchObject({ spaceId: space!.id, targetName: "개발 봇" });
+  await finished(page, thread!.id);
+  // 스페이스의 채팅은 봇으로 나누지 않고 스페이스 아래에 보인다. 미분류에는 나오지 않는다.
+  await expect(group.locator(".chat-thread")).toHaveCount(1);
+  await expect(chat.locator(".chat-bots:not(.chat-spaces) .chat-thread")).toHaveCount(0);
+  await expect(picker).toContainText("개발 봇");
+
+  // 다른 봇을 고르면 같은 채팅에서 그 봇에게 넘긴다. 처음에는 최근 대화만 넘기자고 권하고, 무엇이 넘어가는지 먼저 보인다.
+  await picker.click();
+  await expect(menu.getByRole("radio", { name: /개발 봇/ })).toContainText("지금 쓰는 중");
+  await menu.getByRole("radio", { name: /검토 봇/ }).click();
+  await page.keyboard.press("Escape");
+  const strip = chat.locator(".chat-route").filter({ hasText: "다음 말은" });
+  await expect(strip).toContainText("다음 말은 검토 봇에게 보냅니다");
+  await expect(strip.locator(".chat-route-scope")).toContainText("최근 대화 3번만");
+  await input.fill("#where 검토해 주세요");
+  await input.press("Enter");
+  const handoff = page.locator(".chat-handoff");
+  await expect(handoff).toContainText("검토 봇에게 이어서 맡길까요?");
+  await shot(page, "space-04-handoff");
+  // 창을 띄운 Enter가 이어서 눌려 곧바로 보내지지 않게, 창은 잠깐 뒤부터 「보내기」를 받는다.
+  await page.waitForTimeout(500);
+  await handoff.getByRole("button", { name: "보내기" }).click();
+  await expect(replies).toHaveCount(2, { timeout: 25_000 });
+  await finished(page, thread!.id);
+  await expect(replies.nth(1)).toContainText(`[cwd:${realpathSync(work)}]`);
+  await expect(replies.nth(1).locator(".chat-msg-name")).toHaveText("검토 봇");
+  const line = chat.locator('.chat-switch[data-kind="bot"]');
+  await expect(line).toContainText("개발 봇");
+  await expect(line).toContainText("검토 봇");
+  expect((await threads())[0]).toMatchObject({ id: thread!.id, targetName: "검토 봇" });
+  await expect(picker).toContainText("검토 봇");
+  await expect(strip).toHaveCount(0);
+  await shot(page, "space-05-switched");
+
+  // 쓰던 봇으로 돌아가면 그 봇이 이 채팅에서 마지막으로 쓴 설정으로 고른다.
+  await picker.click();
+  await menu.getByRole("radio", { name: /개발 봇/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(strip).toContainText("다음 말은 개발 봇에게 보냅니다");
+  await strip.getByRole("button", { name: "선택 취소" }).click();
+  await expect(picker).toContainText("검토 봇");
+
+  // 작업 디렉토리가 사라지면 다른 폴더에서 돌리지 않고 보내기를 막는다.
+  rmSync(work, { recursive: true, force: true });
+  const issue = chat.locator(".chat-workdir-issue");
+  await expect(issue).toContainText("다른 폴더에서는 실행하지 않았습니다", { timeout: 15_000 });
+  await expect(group.locator(".chat-bot-tag")).toHaveText("폴더 확인");
+  await input.fill("보내지지 않는 말");
+  await expect(chat.getByRole("button", { name: "보내기", exact: true })).toBeDisabled();
+  await shot(page, "space-06-missing");
+  // 스페이스 설정에서 작업 디렉토리를 풀면 봇의 기본 위치에서 이어 간다.
+  await issue.getByRole("button", { name: "스페이스 설정" }).click();
+  await expect(form).toContainText("스페이스 설정");
+  await form.getByRole("button", { name: "해제" }).click();
+  await form.getByRole("button", { name: "저장" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(issue).toHaveCount(0);
+  await expect(chat.locator(".chat-workdir")).toHaveCount(0);
+  expect((await spaces())[0]).toMatchObject({ workDir: null });
+  await expect(chat.getByRole("button", { name: "보내기", exact: true })).toBeEnabled();
+
+  // 채팅을 미분류로 옮기면 그 봇의 채팅으로 돌아간다.
+  await chat.getByRole("button", { name: "스페이스로 옮기기" }).click();
+  await expect(form.getByRole("radio", { name: /웹 개편/ })).toHaveAttribute("aria-checked", "true");
+  await form.getByRole("radio", { name: /미분류/ }).click();
+  await expect(form).toHaveCount(0);
+  await expect(chat.locator(".chat-space-bar")).toHaveCount(0);
+  await expect(group.locator(".chat-thread")).toHaveCount(0);
+  expect((await threads())[0]!.spaceId).toBeUndefined();
+  await expect(chat.locator(".chat-agent:not(.chat-bot-pick)")).toBeVisible();
+  // 다시 스페이스로 옮기고, 스페이스를 지우면 채팅은 남아 미분류로 돌아간다.
+  await chat.getByRole("button", { name: "스페이스로 옮기기" }).click();
+  await form.getByRole("radio", { name: /웹 개편/ }).click();
+  await expect(form).toHaveCount(0);
+  await expect(group.locator(".chat-thread")).toHaveCount(1);
+  await group.getByRole("button", { name: "웹 개편 스페이스 설정" }).click();
+  await form.getByRole("button", { name: "스페이스 지우기" }).click();
+  const confirm = page.locator(".confirm-dialog");
+  await expect(confirm).toContainText("안의 채팅 1개는 지워지지 않고 미분류로 돌아갑니다");
+  await confirm.getByRole("button", { name: "지우기" }).click();
+  await expect(group).toHaveCount(0);
+  expect(await spaces()).toEqual([]);
+  await expect.poll(async () => (await threads()).map((item) => item.spaceId)).toEqual([undefined]);
+  expect(dev.id).toBeTruthy();
+  expect(errors).toEqual([]);
+});

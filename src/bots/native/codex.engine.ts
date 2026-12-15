@@ -1,4 +1,4 @@
-import type { BotEngine, EngineTurn } from "./engines";
+import { startsApart, type BotEngine, type EngineTurn } from "./engines";
 import { codexContext } from "./codex-session";
 import { clip, deny, endTool, isRecord, missSteer, oneLine, pushNote, pushTool, restart, textOf, type EngineState } from "./progress";
 
@@ -9,10 +9,11 @@ export function codexCommand(turn: EngineTurn) {
   const { bot } = turn;
   const args = ["app-server", "-c", "project_doc_max_bytes=400000", "-c", 'approval_policy="never"'];
   if (process.platform === "win32" && bot.level !== "full") args.push("-c", 'windows.sandbox="unelevated"');
-  if (bot.level === "work") args.push("-c", "sandbox_workspace_write.writable_roots=" + JSON.stringify([...new Set(bot.projectPaths)]));
+  // 작업 디렉토리에서 띄우면 집 폴더가 작업 폴더가 아니게 된다. 기억을 적을 수 있게 집 폴더를 쓸 수 있는 자리에 더한다.
+  if (bot.level === "work") args.push("-c", "sandbox_workspace_write.writable_roots=" + JSON.stringify([...new Set([...bot.projectPaths, ...(startsApart(turn) ? [turn.home] : [])])]));
   if (bot.level !== "full") args.push("-c", "sandbox_workspace_write.network_access=false");
   const thread = {
-    cwd: turn.home, approvalPolicy: "never", sandbox: bot.level === "full" ? "danger-full-access" : bot.level === "read" ? "read-only" : "workspace-write",
+    cwd: turn.cwd ?? turn.home, approvalPolicy: "never", sandbox: bot.level === "full" ? "danger-full-access" : bot.level === "read" ? "read-only" : "workspace-write",
     ...(bot.model ? { model: bot.model } : {}), ...(turn.resume ? { threadId: turn.sessionId } : {}),
   };
   const input = [{ type: "text", text: turn.text, text_elements: [] }, ...turn.attachments.flatMap(item => item.kind === "image" && item.path ? [{ type: "localImage", path: item.path }] : [])];

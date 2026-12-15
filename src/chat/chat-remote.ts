@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { CHAT_ROUTING_VERSION } from "@relay/core";
+import { CHAT_ROUTING_VERSION, DEVICE_PATH, spaceFolderName, workDirUnusable } from "@relay/core";
 import type {
   ChatAnswerInput, ChatAttachment, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatOpening, ChatPinInput, ChatPreviewInput, ChatPreviewResponse, ChatReceipt, ChatResolveInput, ChatRunRef, ChatSendInput,
-  ChatStartInput, ChatSteerInput, ChatTargetsResponse, ChatTurnInput, ChatUploadInput, NativeBotEffort,
+  ChatSpaceDeleted, ChatSpaceInput, ChatSpaceMove, ChatSpacePatch, ChatSpaceResponse, ChatSpacesResponse, ChatStartInput, ChatSteerInput, ChatTargetsResponse, ChatTurnInput, ChatUploadInput, NativeBotEffort, WorkDirIssue,
 } from "@relay/core";
 import type { BotRegistry } from "../bots/registry";
 import type { BotStorage } from "../bots/native/store";
@@ -11,8 +11,11 @@ import type { ChatApiService } from "./chat-api";
 import { persist, type ChatLink } from "./chat-link";
 import type { DeviceFiles } from "./device-files";
 import type { ChatUploads } from "./uploads";
+import { fitWorkDir, openWorkDir, probeWorkDir } from "./work-dir";
 
 const CHATS = "/api/v1/chats";
+const SPACES = `${CHATS}/spaces`;
+const spaceRoute = (id: string, action?: string) => `${SPACES}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
 const route = (id: string, action?: string) => `${CHATS}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
 /** 저장소는 PC의 답을 10초까지 기다린다(멈추기·허락·말 더하기). 그보다 넉넉히 둔다. */
 const CONTROL = { timeoutMs: 20_000 };
@@ -23,8 +26,8 @@ export type RemoteChatOptions = {
   registry: BotRegistry;
   uploads: ChatUploads;
   files: DeviceFiles;
-  /** 지운 채팅을 가리키던 예약을 정리한다. */
-  store: Pick<BotStorage, "schedules" | "noteSchedule">;
+  /** 지운 채팅을 가리키던 예약을 정리하고, 봇이 스페이스의 작업 디렉토리에서 일할 수 있는지 본다. */
+  store: Pick<BotStorage, "schedules" | "noteSchedule" | "bot">;
   /** 새 채팅을 접수하기 전에 이 PC의 봇 설정을 저장소에 알린다. */
   sync?: () => Promise<void>;
 };
@@ -93,7 +96,7 @@ export class RemoteChatService implements ChatApiService {
     return { schemaVersion: 1, ...(await this.options.registry.chatOpen(thread.adapterId, { threadId: id, targetName: thread.targetName, externalRef: thread.externalRef })) };
   }
 
-  targets(id: string): Promise<ChatTargetsResponse> { return this.link.call(route(id, "targets")); }
+  async targets(id: string): Promise<ChatTargetsResponse> { return this.fitted(await this.link.call<ChatTargetsResponse>(route(id, "targets"))); }
   preview(id: string, input: ChatPreviewInput): Promise<ChatPreviewResponse> { return this.link.call(route(id, "preview"), this.hidden(input)); }
   async turn(id: string, input: ChatTurnInput): Promise<ChatReceipt> {
     const receipt = await persist(() => this.link.call<ChatReceipt>(route(id, "turns"), this.hidden(input)));
@@ -101,6 +104,73 @@ export class RemoteChatService implements ChatApiService {
   }
   pin(id: string, input: ChatPinInput): Promise<ChatDetailResponse> { return this.post(id, "pin", input); }
   resolve(id: string, input: ChatResolveInput): Promise<ChatDetailResponse> { return this.post(id, "resolve", input, CONTROL); }
+
+  // ── 스페이스 ──
+
+  /** 저장소가 준 스페이스를 이 PC의 화면에 보일 꼴로: 작업 디렉토리를 이 PC의 경로로 풀고, 지금 쓸 수 있는지 살펴 붙인다. */
+  private placed<T extends { workDir: string | null; workDirIssue?: WorkDirIssue }>(space: T): T {
+    if (!space.workDir) return space;
+    const check = openWorkDir(this.options.files, space.workDir), workDir = this.options.files.showPath(space.workDir);
+    return check.ok ? { ...space, workDir } : { ...space, workDir, workDirIssue: { kind: check.kind, message: check.message } };
+  }
+
+  private spaced(response: ChatSpaceResponse): ChatSpaceResponse { return { ...response, space: this.placed(response.space) }; }
+
+  /** 화면에서 고른 폴더를 저장소에 둘 꼴로 바꾼다. 없거나 열 수 없는 폴더는 받지 않는다. 저장소에는 경로 대신 이 PC만 푸는 참조와 폴더 이름을 둔다. */
+  private stored(workDir: string | null | undefined): { workDir?: string | null; workDirName?: string | null } {
+    if (workDir === undefined) return {};
+    if (workDir === null) return { workDir: null, workDirName: null };
+    if (workDir.startsWith(DEVICE_PATH)) throw workDirUnusable("unknown", "이 PC에서 알 수 없는 폴더입니다. 작업 디렉토리를 다시 골라 주세요.");
+    const check = probeWorkDir(workDir);
+    if (!check.ok) throw workDirUnusable(check.kind, check.message);
+    return { workDir: this.options.files.hidePath(workDir), workDirName: spaceFolderName(workDir) };
+  }
+
+  /** 스페이스의 봇 목록에 이 PC만 아는 사정을 더한다: 작업 디렉토리를 쓸 수 없거나, 그 폴더에서 일할 수 없는 봇·에이전트는 고를 수 없게 한다. */
+  private fitted(response: ChatTargetsResponse): ChatTargetsResponse {
+    const { space, bots } = response;
+    if (!space?.workDir) return response;
+    const check = openWorkDir(this.options.files, space.workDir);
+    return {
+      ...response, space: this.placed(space),
+      ...(bots ? { bots: bots.map((bot) => {
+        if (!check.ok) return bot.available ? { ...bot, available: false, reason: check.message } : bot;
+        const known = this.options.store.bot(bot.botId);
+        if (!known) return bot;
+        let blocked: string | null = null;
+        const choices = bot.choices.map((choice) => {
+          if (!choice.available) return choice;
+          const fit = fitWorkDir(known, choice.engine, check.path);
+          if (fit.ok) return choice;
+          blocked ??= fit.message;
+          return { ...choice, available: false, reason: fit.message };
+        });
+        return bot.available && blocked && !choices.some((choice) => choice.available) ? { ...bot, choices, available: false, reason: blocked } : { ...bot, choices };
+      }) } : {}),
+    };
+  }
+
+  async spaces(): Promise<ChatSpacesResponse> {
+    const response = await this.link.read<ChatSpacesResponse>(`${SPACES}?device=${encodeURIComponent(this.link.deviceId)}`);
+    return { ...response, items: response.items.map((space) => this.placed(space)) };
+  }
+
+  /** 스페이스의 번호를 여기서 정한다. 응답을 잃어 다시 보내도 스페이스가 둘 생기지 않는다. */
+  async createSpace(input: ChatSpaceInput): Promise<ChatSpaceResponse> {
+    const body = { ...input, id: input.id ?? `spc_${randomUUID().replaceAll("-", "")}`, ...this.stored(input.workDir) };
+    if (input.bots.length) await this.options.sync?.().catch(() => { /* 저장소에 닿지 못하면 아래에서 알린다 */ });
+    return this.spaced(await persist(() => this.link.call<ChatSpaceResponse>(SPACES, body)));
+  }
+
+  async updateSpace(id: string, patch: ChatSpacePatch): Promise<ChatSpaceResponse> {
+    const body = { ...patch, ...this.stored(patch.workDir) };
+    if (patch.bots?.length) await this.options.sync?.().catch(() => { /* 위와 같다 */ });
+    return this.spaced(await this.link.call<ChatSpaceResponse>(spaceRoute(id), body));
+  }
+
+  removeSpace(id: string): Promise<ChatSpaceDeleted> { return this.link.call(spaceRoute(id, "delete"), {}); }
+  async spaceTargets(id: string): Promise<ChatTargetsResponse> { return this.fitted(await this.link.call<ChatTargetsResponse>(spaceRoute(id, "targets"))); }
+  move(id: string, input: ChatSpaceMove): Promise<ChatDetailResponse> { return this.post(id, "space", input); }
 
   upload(input: ChatUploadInput) { return this.options.uploads.save(input); }
   uploaded(id: string) { return this.options.uploads.find(id); }

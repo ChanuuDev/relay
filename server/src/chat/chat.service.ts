@@ -2,7 +2,8 @@ import { isDeepStrictEqual } from "node:util";
 import { Inject, Injectable } from "@nestjs/common";
 import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import {
-  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, CHAT_ROUTING_VERSION, HANDOFF_POLICY_VERSION, NATIVE_BOT_ENGINE_LABELS, RelayError, chatPreviewOf, chatRequestText, parseChatSend, chatTitleOf, previewExpired, requestReused, reviewRequired, staleRoute, steerActivity, targetUnsupported, turnBusy,
+  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, CHAT_ROUTING_VERSION, HANDOFF_POLICY_VERSION, NATIVE_BOT_ENGINE_LABELS, RelayError, botRequired, chatPreviewOf, chatRequestText, parseChatSend, chatTitleOf, previewExpired, requestReused, reviewRequired, staleRoute, steerActivity,
+  targetUnsupported, turnBusy,
   type BotEngineBinding, type BuiltContext, type ChatAnswerInput, type ChatAttachment, type ChatDetailResponse, type ChatListResponse, type ChatOpening, type ChatPinInput, type ChatPreviewInput, type ChatPreviewResponse,
   type ChatReceipt, type ChatResolveInput, type ChatRunRef, type ChatSendInput, type ChatStartInput, type ChatSteerInput, type ChatTargetsResponse, type ChatTurnInput, type HandoffScope, type NativeBotEffort, type NativeBotEngine,
 } from "@relay/core";
@@ -10,8 +11,8 @@ import type { AuthContext } from "../common/decorators.js";
 import { DB, schema, type Db } from "../db/database.js";
 import type { ContextPolicy } from "../db/chat-schema.js";
 import {
-  NATIVE_ADAPTER, bindingsOf, botOf, bump, currentSession, digestOf, dispatchOf, finishTurn, handoffsOf, liveTurn, lockThread, messageView, messagesById, messagesOf, nativeBotId, newId, notFound, oneMessage, oneThread,
-  pendingOf, readContext, reserveTurn, revisionOf, switchable, threadView, waitingMessages, type BotRow, type MessageRow, type ThreadRow, type TurnRow,
+  NATIVE_ADAPTER, bindingsOf, botOf, botTargetsOf, bump, currentSession, digestOf, dispatchOf, finishTurn, handoffsOf, liveTurn, lockThread, messageView, messagesById, messagesOf, nativeBotId, newId, notFound, oneMessage, oneThread,
+  pendingOf, placedIn, readContext, reserveTurn, revisionOf, spaceBrief, spaceOf, switchable, threadView, waitingMessages, workScopeOf, type BotRow, type MessageRow, type SpaceRow, type ThreadRow, type TurnRow,
 } from "./chat.repository.js";
 import { ChatSignals } from "./chat.signals.js";
 
@@ -24,12 +25,16 @@ const PREVIEWS = 2_000;
 const CONTROL_MS = 10_000;
 const LOST_MS = 45_000;
 const ONLY_MANUAL = "예약·전달로 열린 채팅과 다른 앱의 봇은 에이전트를 바꿀 수 없습니다.";
+const ONLY_SPACE = "스페이스에 있는 채팅에서만 봇을 바꿀 수 있습니다. 채팅을 스페이스로 옮긴 뒤 다시 골라 주세요.";
+const UNPLACED = "이 스페이스에 배치하지 않은 봇입니다. 스페이스에 봇을 배치하거나 다른 봇을 골라 주세요.";
 const LOST = "PC와 연결이 끊겨 답이 어떻게 끝났는지 알 수 없습니다. 파일이 바뀌었을 수 있으니 확인한 뒤 다시 보내세요.";
 const unsure = (turnId: string) => new RelayError("TURN_UNCERTAIN", "앞의 답이 어떻게 끝났는지 알 수 없습니다. 채팅에서 실행 여부를 확인한 뒤 보내 주세요.", 4, 409, { turnId, retryable: false });
 
 /** 어느 에이전트에게 어떤 세션으로 무엇을 넘길지 정한 결과. 미리보기와 접수가 같은 계산을 한다. */
 type Route = {
   engine: NativeBotEngine; source: NativeBotEngine | null; binding: BotEngineBinding;
+  /** 말을 받을 봇. changing이면 채팅의 지금 봇과 다른 봇이다(늘 새 세션으로 시작한다). */
+  bot: BotRow; changing: boolean; space: SpaceRow | null; workScope: string;
   built: BuiltContext; session: { key: string; resume: boolean }; epoch: number; startId: string | null; policy: ContextPolicy;
   /** 보내기 전에 넘길 내용을 확인해야 하는지, 그 가운데 사람의 동의가 필요한지. */
   review: boolean; consent: boolean; notes: string[]; digest: string;
@@ -86,7 +91,7 @@ export class ChatService {
   async start(auth: AuthContext, input: ChatStartInput, opening: ChatOpening): Promise<ChatDetailResponse> {
     const { userId } = auth;
     const id = opening.id ?? newId("cht"), requestId = opening.requestId ?? newId("req");
-    const hash = digestOf("start", input.target, input.text, input.attachments, input.engine ?? null, input.model ?? null, input.effort ?? null);
+    const hash = digestOf("start", input.target, input.text, input.attachments, input.engine ?? null, input.model ?? null, input.effort ?? null, ...(input.spaceId ? [input.spaceId] : []));
     const native = input.target.adapterId === NATIVE_ADAPTER;
     const deviceId = await this.db.transaction(async (tx) => {
       await this.checkChats(tx, userId, input.attachments, null);
@@ -95,7 +100,12 @@ export class ChatService {
       if (native && !bot) throw new RelayError("NOT_FOUND", "채팅할 봇을 찾을 수 없습니다. 봇 목록을 새로 고쳐 주세요.", 3, 404);
       if (!native && !opening.bot) throw new RelayError("INVALID_ARGUMENT", "bot: 다른 앱의 봇은 그 봇이 있는 PC에서 채팅을 시작해야 합니다.");
       if (!native && input.engine) throw targetUnsupported(ONLY_MANUAL);
-      const device = await this.deviceFor(tx, auth, botId);
+      const space = input.spaceId ? await spaceOf(tx, userId, input.spaceId) : null;
+      if (input.spaceId && !space) throw notFound("스페이스");
+      if (space && !native) throw targetUnsupported("스페이스에는 Relay 봇만 배치할 수 있습니다.");
+      if (space && !(await placedIn(tx, userId, space.id)).includes(botId!)) throw targetUnsupported(UNPLACED);
+      // 스페이스의 채팅은 그 스페이스의 PC에서 돈다.
+      const device = space ? space.executionDeviceId : await this.deviceFor(tx, auth, botId);
       const engine = (native ? (input.engine ?? bot!.engine) : null) as NativeBotEngine | null;
       const at = new Date();
       const created = await tx.insert(chatThreads).values({
@@ -103,7 +113,7 @@ export class ChatService {
         agent: engine ? NATIVE_BOT_ENGINE_LABELS[engine] : opening.bot!.agent,
         activeEngine: native && input.engine && input.engine !== bot!.engine ? input.engine : null,
         origin: native ? "manual" : "external", title: chatTitleOf(input),
-        model: input.model ?? null, effort: input.effort ?? null, createdAt: at, updatedAt: at, lastMessageAt: at,
+        model: input.model ?? null, effort: input.effort ?? null, spaceId: space?.id ?? null, createdAt: at, updatedAt: at, lastMessageAt: at,
       }).onConflictDoNothing().returning({ id: chatThreads.id });
       const thread = await lockThread(tx, userId, id);
       if (!created.length) { if (!(await this.replayed(tx, userId, id, requestId, hash))) throw requestReused(); return null; }
@@ -126,6 +136,8 @@ export class ChatService {
       const turn = await liveTurn(tx, userId, id);
       if (turn?.state === "uncertain") throw unsure(turn.id);
       if (turn) return { steer: { turnId: turn.id, runId: (await dispatchOf(tx, userId, id, turn.id))!.runId } };
+      // 스페이스의 채팅은 질문마다 봇을 정해 보낸다(/turns). 봇을 모르는 옛 화면의 새 말은 받지 않는다.
+      if (thread.spaceId) throw botRequired();
       await this.checkChats(tx, userId, input.attachments, id);
       await this.say(tx, thread, { requestId, hash, text: input.text, attachments: input.attachments });
       await bump(tx, userId);
@@ -340,9 +352,11 @@ export class ChatService {
     if (!thread) throw notFound();
     if (!switchable(thread)) throw targetUnsupported(ONLY_MANUAL);
     const bindings = await bindingsOf(this.db, userId, thread.botId!, thread.executionDeviceId);
+    const space = thread.spaceId ? await spaceOf(this.db, userId, thread.spaceId) : null;
     return {
       schemaVersion: 1, routingVersion: CHAT_ROUTING_VERSION, routeVersion: thread.routeVersion, activeEngine: thread.activeEngine as NativeBotEngine | null,
       choices: bindings.map(({ engine, available, reason, live, canAsk, accountStatus }) => ({ engine, available, ...(reason ? { reason } : {}), live, canAsk, accountStatus })),
+      ...(space ? { space: spaceBrief(space), bots: await botTargetsOf(this.db, userId, space, thread.id), activeBotId: thread.botId } : {}),
     };
   }
 
@@ -354,6 +368,7 @@ export class ChatService {
       const turn = await liveTurn(tx, userId, id);
       if (turn) throw turn.state === "uncertain" ? unsure(turn.id) : turnBusy(turn.id);
       if (thread.routeVersion !== input.expectedRouteVersion) throw staleRoute(thread.routeVersion);
+      if (thread.spaceId && !input.target.botId) throw botRequired();
       return this.route(tx, thread, input);
     }, { isolationLevel: "repeatable read", accessMode: "read only" });
     const now = Date.now(), previewId = newId("prv"), expiresAt = now + PREVIEW_MS;
@@ -376,6 +391,7 @@ export class ChatService {
       const turn = await liveTurn(tx, userId, id);
       if (turn) throw turn.state === "uncertain" ? unsure(turn.id) : turnBusy(turn.id);
       if (thread.routeVersion !== input.expectedRouteVersion) throw staleRoute(thread.routeVersion);
+      if (thread.spaceId && !input.target.botId) throw botRequired();
       await this.checkChats(tx, userId, input.attachments, id);
       const route = await this.route(tx, thread, input);
       const { previewId } = input.handoff;
@@ -467,8 +483,9 @@ export class ChatService {
       requestId: spoken.requestId, requestHash: spoken.hash, kind: "chat", deliveryId: null, engine: "external", source: null, model: null, effort: null, text: spoken.text, attachments: spoken.attachments, inputs: again?.inputs, retryOf: again?.failed?.id,
       epoch: thread.contextEpoch, startId: thread.contextStartId, policy: thread.contextPolicy, session: null, policyDigest: null,
     });
-    const bot = await this.usable(tx, thread);
+    const bot = await this.usable(tx, thread.userId, thread.botId);
     const engine = (thread.activeEngine ?? bot.engine) as NativeBotEngine;
+    if (again?.failed?.botId && again.failed.botId !== bot.id) throw reviewRequired("다른 봇에게 보내던 말입니다. 보낼 봇과 넘길 내용을 다시 확인한 뒤 보내세요.");
     if (again?.failed && again.failed.targetEngine !== engine) throw reviewRequired("다른 에이전트로 넘기던 말입니다. 넘길 내용을 다시 확인한 뒤 보내세요.");
     if (again?.failed && again.failed.contextEpoch > thread.contextEpoch) throw reviewRequired("넘길 범위를 따로 정해 보낸 말입니다. 범위를 다시 확인한 뒤 보내세요.");
     const model = again?.failed ? again.failed.requestedModel : thread.model, effort = (again?.failed ? again.failed.effort : thread.effort) as NativeBotEffort | null;
@@ -477,8 +494,8 @@ export class ChatService {
     return this.reserve(tx, thread, route, spoken, { model, effort, retryOf: again?.failed?.id ?? null, mode: "auto", consented: false });
   }
 
-  private async usable(tx: Db, thread: ThreadRow): Promise<BotRow> {
-    const bot = thread.botId ? await botOf(tx, thread.userId, thread.botId) : null;
+  private async usable(tx: Db, userId: string, botId: string | null): Promise<BotRow> {
+    const bot = botId ? await botOf(tx, userId, botId) : null;
     if (!bot) throw new RelayError("CONFLICT", "이 봇을 찾을 수 없습니다. 지워졌을 수 있습니다.", 2, 409);
     if (!bot.enabled) throw new RelayError("CONFLICT", "꺼 둔 봇입니다. 봇 설정에서 켠 뒤 다시 보내 주세요.", 2, 409);
     return bot;
@@ -489,6 +506,8 @@ export class ChatService {
     return reserveTurn(tx, thread, {
       requestId: spoken.requestId, requestHash: spoken.hash, kind: "chat", deliveryId: await this.deliveryOf(tx, thread), engine: route.engine, source: route.source, model: how.model, effort: how.effort, text: spoken.text, attachments: spoken.attachments,
       messageId: route.messageId, inputs: route.inputs, retryOf: how.retryOf, epoch: route.epoch, startId: route.startId, policy: route.policy, session: route.session, policyDigest: route.binding.policyDigest,
+      bot: { id: route.bot.id, name: route.bot.name }, sourceBot: route.changing && thread.botId ? { id: thread.botId, name: thread.targetName } : null,
+      space: route.space ? { id: route.space.id, workDir: route.space.workDir, workScope: route.workScope } : null,
       handoff: handed ? { mode: how.mode, built: route.built, policyVersion: HANDOFF_POLICY_VERSION, digest: digestOf(route.built.text), consented: how.consented } : null,
     });
   }
@@ -503,9 +522,17 @@ export class ChatService {
   /** 대상·세션·넘길 범위를 정한다. 저장하지 않으며, 같은 기록과 같은 요청이면 늘 같은 digest가 나온다. */
   private async route(tx: Db, thread: ThreadRow, input: ChatPreviewInput, resend?: MessageRow[]): Promise<Route> {
     const { userId } = thread, { engine } = input.target, scope = input.handoff;
-    const bot = await this.usable(tx, thread);
+    // 스페이스가 지워진 채팅은 미분류와 같다.
+    const space = thread.spaceId ? await spaceOf(tx, userId, thread.spaceId) : null;
+    const botId = input.target.botId ?? thread.botId;
+    const changing = Boolean(thread.botId) && botId !== thread.botId;
+    if (changing && !space) throw targetUnsupported(ONLY_SPACE);
+    if (space && (!botId || !(await placedIn(tx, userId, space.id)).includes(botId))) throw targetUnsupported(UNPLACED);
+    const bot = await this.usable(tx, userId, botId);
     const source = (thread.activeEngine ?? null) as NativeBotEngine | null;
-    const switching = engine !== (source ?? bot.engine);
+    // 봇이 바뀌면 에이전트가 같아도 다른 상대다. 넘길 내용을 확인하고 새 세션으로 시작한다.
+    const switching = changing || engine !== (source ?? bot.engine);
+    const workScope = workScopeOf(space);
     if ((switching || scope.mode !== "auto") && !switchable(thread)) throw targetUnsupported(ONLY_MANUAL);
     const binding = (await bindingsOf(tx, userId, bot.id, thread.executionDeviceId)).find((item) => item.engine === engine);
     const label = NATIVE_BOT_ENGINE_LABELS[engine];
@@ -519,34 +546,38 @@ export class ChatService {
 
     const session = await currentSession(tx, userId, thread.id);
     const sameAccount = session?.accountScope === binding.accountScope;
-    const resume = Boolean(session && scope.mode === "auto" && session.engine === engine && session.deviceId === thread.executionDeviceId && session.contextEpoch === thread.contextEpoch
+    // 세션은 봇 하나의 것이다. 스페이스의 채팅은 봇을 적어 둔 세션만 잇고, 스페이스나 작업 디렉토리가 바뀌면 잇지 않는다.
+    const sameBot = Boolean(session) && !changing && (space ? session!.botId === bot.id : (session!.botId ?? bot.id) === bot.id) && session!.workScope === workScope;
+    const resume = Boolean(session && scope.mode === "auto" && sameBot && session.engine === engine && session.deviceId === thread.executionDeviceId && session.contextEpoch === thread.contextEpoch
       && session.verified && binding.accountScope && sameAccount && session.workspaceScope === binding.workspaceScope);
     const moved = Boolean(session) && session!.engine === engine && !sameAccount;
     // 범위를 새로 정하면 그 앞은 이 채팅에서 다시 넘기지 않는다. 봇의 기억에도 그 앞의 일이 남아 있을 수 있어 함께 닫는다.
     const bounded = scope.mode !== "auto";
-    const policy: ContextPolicy = bounded ? { memory: false } : thread.contextPolicy;
+    // 다른 봇에게 넘길 때 정한 범위는 넘기는 글의 범위다. 새 봇의 기억은 이 채팅의 것이 아니므로 닫지 않는다.
+    const policy: ContextPolicy = bounded && !changing ? { memory: false } : thread.contextPolicy;
     const startId = scope.mode === "none" ? messageId : scope.mode === "from" ? scope.fromMessageId : scope.mode === "recent" ? built.startId ?? messageId : thread.contextStartId;
     // 범위를 정해 보냈다가 받아들여지기 전에 실패한 말이다. 그 범위는 채팅에 남지 않았으므로 저절로 넓혀 보내지 않고 다시 확인받는다.
     const failed = !resend && input.retryOf && !bounded ? await this.turnOf(tx, userId, thread.id, input.retryOf) : null;
     const unbound = Boolean(failed && failed.contextEpoch > thread.contextEpoch);
     const review = switching || moved || bounded || unbound;
     return {
-      engine, source, binding, built, session: resume ? { key: session!.id, resume: true } : { key: newId("ses"), resume: false }, epoch: thread.contextEpoch + (bounded ? 1 : 0), startId, policy, review, inputs, messageId,
-      consent: review && (bounded || unbound || !(await this.agreed(tx, thread, engine, binding))),
+      engine, source, binding, bot, changing, space, workScope, built, session: resume ? { key: session!.id, resume: true } : { key: newId("ses"), resume: false }, epoch: thread.contextEpoch + (bounded ? 1 : 0), startId, policy, review, inputs, messageId,
+      consent: review && (bounded || unbound || !(await this.agreed(tx, thread, engine, binding, space ? bot.id : null, workScope))),
       notes: [...(unbound ? ["처음에 넘길 범위를 따로 정해 보낸 말입니다. 범위가 맞는지 다시 확인하세요."] : []), ...(switching ? binding.notes : []), ...(policy.memory === false ? ["이 채팅에서는 봇의 기억 파일을 쓰지 않습니다."] : [])],
-      digest: digestOf(HANDOFF_POLICY_VERSION, userId, thread.id, thread.routeVersion, thread.contextEpoch, thread.executionDeviceId, binding.accountScope, binding.policyDigest, chatRequestText(input), built.text, resume),
+      digest: digestOf(HANDOFF_POLICY_VERSION, userId, thread.id, thread.routeVersion, thread.contextEpoch, thread.executionDeviceId, binding.accountScope, binding.policyDigest, chatRequestText(input), built.text, resume, bot.id, workScope),
     };
   }
 
-  /** 같은 에이전트·계정·권한으로 이 채팅의 앞 대화를 넘기는 데 이미 동의했는지. */
-  private async agreed(tx: Db, thread: ThreadRow, engine: NativeBotEngine, binding: BotEngineBinding): Promise<boolean> {
+  /** 같은 에이전트·계정·권한으로 이 채팅의 앞 대화를 넘기는 데 이미 동의했는지. 스페이스의 채팅은 같은 봇·같은 작업 자리에 한 동의만 친다. */
+  private async agreed(tx: Db, thread: ThreadRow, engine: NativeBotEngine, binding: BotEngineBinding, botId: string | null, workScope: string): Promise<boolean> {
     const [last] = await tx.select({ policy: botRuns.policyDigest, epoch: chatTurns.contextEpoch }).from(chatHandoffs)
       .innerJoin(chatTurns, and(eq(chatTurns.userId, chatHandoffs.userId), eq(chatTurns.threadId, chatHandoffs.threadId), eq(chatTurns.id, chatHandoffs.turnId)))
       .innerJoin(botRuns, and(eq(botRuns.userId, chatTurns.userId), eq(botRuns.threadId, chatTurns.threadId), eq(botRuns.turnId, chatTurns.id)))
-      .where(and(eq(chatHandoffs.userId, thread.userId), eq(chatHandoffs.threadId, thread.id), eq(chatTurns.targetEngine, engine), isNotNull(chatHandoffs.consentAt), isNotNull(chatHandoffs.consumedAt))).orderBy(desc(chatTurns.createdAt)).limit(1);
+      .where(and(eq(chatHandoffs.userId, thread.userId), eq(chatHandoffs.threadId, thread.id), eq(chatTurns.targetEngine, engine), isNotNull(chatHandoffs.consentAt), isNotNull(chatHandoffs.consumedAt),
+        ...(botId ? [eq(chatTurns.botId, botId), eq(chatTurns.workScope, workScope)] : []))).orderBy(desc(chatTurns.createdAt)).limit(1);
     if (!last || last.epoch !== thread.contextEpoch || last.policy !== binding.policyDigest) return false;
     const [session] = await tx.select({ account: chatAgentSessions.accountScope }).from(chatAgentSessions)
-      .where(and(eq(chatAgentSessions.userId, thread.userId), eq(chatAgentSessions.threadId, thread.id), eq(chatAgentSessions.engine, engine))).orderBy(desc(chatAgentSessions.createdAt)).limit(1);
+      .where(and(eq(chatAgentSessions.userId, thread.userId), eq(chatAgentSessions.threadId, thread.id), eq(chatAgentSessions.engine, engine), ...(botId ? [eq(chatAgentSessions.botId, botId)] : []))).orderBy(desc(chatAgentSessions.createdAt)).limit(1);
     return Boolean(session) && session!.account === binding.accountScope;
   }
 

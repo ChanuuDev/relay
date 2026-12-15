@@ -1,8 +1,8 @@
 import {
-  CHAT_UPLOAD_ID_LENGTH, isChatSteer, parseChatAnswer, parseChatEffort, parseChatModel, parseChatOpening, parseChatPin, parseChatPreview, parseChatRename, parseChatRequestId, parseChatResolve, parseChatRunRef, parseChatSend, parseChatStart,
-  parseChatSteer, parseChatTurn, parseChatUpload, targetUnsupported,
+  CHAT_UPLOAD_ID_LENGTH, isChatSteer, parseChatAnswer, parseChatEffort, parseChatModel, parseChatOpening, parseChatPin, parseChatPreview, parseChatRename, parseChatRequestId, parseChatResolve, parseChatRunRef, parseChatSend, parseChatSpaceInput,
+  parseChatSpaceMove, parseChatSpacePatch, parseChatStart, parseChatSteer, parseChatTurn, parseChatUpload, targetUnsupported,
   type ChatAnswerInput, type ChatBotsResponse, type ChatDetailResponse, type ChatListResponse, type ChatOpening, type ChatPinInput, type ChatPreviewInput, type ChatPreviewResponse, type ChatReceipt, type ChatResolveInput, type ChatRunRef,
-  type ChatSendInput, type ChatStartInput, type ChatSteerInput, type ChatTargetsResponse, type ChatTurnInput, type ChatUploadInput, type ChatUploadResponse, type NativeBotEffort,
+  type ChatSendInput, type ChatSpaceDeleted, type ChatSpaceInput, type ChatSpaceMove, type ChatSpacePatch, type ChatSpaceResponse, type ChatSpacesResponse, type ChatStartInput, type ChatSteerInput, type ChatTargetsResponse, type ChatTurnInput, type ChatUploadInput, type ChatUploadResponse, type NativeBotEffort,
 } from "@relay/core";
 import { RelayError } from "../errors";
 
@@ -33,19 +33,32 @@ export interface ChatApiService {
   turn?(id: string, input: ChatTurnInput): Promise<ChatReceipt>;
   pin?(id: string, input: ChatPinInput): Promise<ChatDetailResponse>;
   resolve?(id: string, input: ChatResolveInput): Promise<ChatDetailResponse>;
+  /** 스페이스와 봇 배치. 채팅을 PostgreSQL에 둘 때만 있다. */
+  spaces?(): Promise<ChatSpacesResponse>;
+  createSpace?(input: ChatSpaceInput): Promise<ChatSpaceResponse>;
+  updateSpace?(id: string, patch: ChatSpacePatch): Promise<ChatSpaceResponse>;
+  removeSpace?(id: string): Promise<ChatSpaceDeleted>;
+  /** 스페이스에서 새 채팅을 열 때 고를 수 있는 봇. */
+  spaceTargets?(id: string): Promise<ChatTargetsResponse>;
+  /** 채팅을 스페이스로 옮기거나 미분류로 뺀다. */
+  move?(id: string, input: ChatSpaceMove): Promise<ChatDetailResponse>;
 }
 
 export const CHATS_PATH = "/api/v1/chats";
 export const CHAT_BOTS_PATH = "/api/v1/chats/bots";
 export const CHAT_UPLOADS_PATH = "/api/v1/chats/uploads";
+export const CHAT_SPACES_PATH = "/api/v1/chats/spaces";
 
 /** Relay Chat API의 경로. 채팅은 봇이 있는 이 PC에서 처리하므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const CHAT_API = new RegExp(`^/api/v1/chats(?:/(?:bots|uploads(?:/[0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})?|[^/]+(?:/(?:messages|answer|retry|stop|rename|model|effort|delete|open|targets|preview|turns|pin|resolve))?))?$`);
+export const CHAT_API = new RegExp(`^/api/v1/chats(?:/(?:bots|uploads(?:/[0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})?|spaces/[^/]+(?:/(?:delete|targets))?|[^/]+(?:/(?:messages|answer|retry|stop|rename|model|effort|delete|open|targets|preview|turns|pin|resolve|space))?))?$`);
 
 const UPLOAD = new RegExp(`^/api/v1/chats/uploads/([0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})$`);
-const THREAD = /^\/api\/v1\/chats\/([^/]+)(?:\/(messages|answer|retry|stop|rename|model|effort|delete|open|targets|preview|turns|pin|resolve))?$/;
+/** 스페이스 하나. `spaces`는 채팅 ID로 쓰지 않으므로 채팅 경로보다 먼저 본다. */
+const SPACE = /^\/api\/v1\/chats\/spaces\/([^/]+)(?:\/(delete|targets))?$/;
+const THREAD = /^\/api\/v1\/chats\/([^/]+)(?:\/(messages|answer|retry|stop|rename|model|effort|delete|open|targets|preview|turns|pin|resolve|space))?$/;
 
 const unsupported = () => targetUnsupported("에이전트를 바꿔 이어 쓰려면 채팅을 PostgreSQL에 저장해야 합니다. `relay storage status`로 저장 위치를 확인하세요.");
+const noSpaces = () => targetUnsupported("스페이스는 채팅을 PostgreSQL에 저장할 때 쓸 수 있습니다. `relay storage status`로 저장 위치를 확인하세요.");
 
 /** 멈추기와 허락이 어느 실행에 하는 일인지(turnId·runId)를 본문에서 뗀다. */
 function runRef(body: unknown): { ref: ChatRunRef; rest: unknown } {
@@ -120,6 +133,35 @@ export async function serveChat(
     return { status: 200, file, etag };
   }
 
+  if (pathname === CHAT_SPACES_PATH) {
+    if (method === "GET") {
+      none(query, "스페이스 목록");
+      // 스페이스가 없는 저장소(SQLite)는 빈 목록으로 답해, 화면이 미분류만 보이게 한다.
+      if (!service.spaces) return { status: 200, body: { schemaVersion: 1, revision: 0, items: [], supported: false } };
+      // 작업 디렉토리를 쓸 수 있는지는 저장소의 개정 번호와 상관없이 달라진다. 그래서 「그대로」라고 답하지 않고 매번 살핀 값을 준다.
+      return { status: 200, body: await service.spaces() };
+    }
+    only(method, "POST", "새 스페이스");
+    none(query, "새 스페이스");
+    if (!service.createSpace) throw noSpaces();
+    return { status: 201, body: await service.createSpace(parseChatSpaceInput(body)) };
+  }
+
+  const space = SPACE.exec(pathname);
+  if (space) {
+    const spaceId = decodeURIComponent(space[1]!);
+    none(query, "스페이스");
+    if (space[2] === "targets") {
+      only(method, "GET", "스페이스의 봇 목록");
+      if (!service.spaceTargets) throw noSpaces();
+      return { status: 200, body: await service.spaceTargets(spaceId) };
+    }
+    only(method, "POST", "스페이스 고치기");
+    if (space[2] === "delete") { if (!service.removeSpace) throw noSpaces(); return { status: 200, body: await service.removeSpace(spaceId) }; }
+    if (!service.updateSpace) throw noSpaces();
+    return { status: 200, body: await service.updateSpace(spaceId, parseChatSpacePatch(body)) };
+  }
+
   const match = THREAD.exec(pathname);
   if (!match) return undefined;
   const id = decodeURIComponent(match[1]!);
@@ -158,6 +200,7 @@ export async function serveChat(
     case "turns": if (!service.turn) throw unsupported(); return { status: 201, body: await service.turn(id, parseChatTurn(body)) };
     case "pin": if (!service.pin) throw unsupported(); return { status: 200, body: await service.pin(id, parseChatPin(body)) };
     case "resolve": if (!service.resolve) throw unsupported(); return { status: 200, body: await service.resolve(id, parseChatResolve(body)) };
+    case "space": if (!service.move) throw noSpaces(); return { status: 200, body: await service.move(id, parseChatSpaceMove(body)) };
   }
   return undefined;
 }

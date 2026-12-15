@@ -32,6 +32,19 @@ export class DeviceFiles {
     return hidden;
   }
 
+  /** 저장소로 보낼 폴더 경로 하나(스페이스의 작업 디렉토리). */
+  hidePath(target: string): string { return this.hide([{ kind: "directory", name: "", path: target }])[0]!.path!; }
+
+  /** 저장소에서 온 폴더 경로 하나를 이 PC의 경로로 푼다. 다른 PC의 것이거나 모르는 키면 null이다. */
+  resolvePath(target: string): string | null {
+    if (!target.startsWith(DEVICE_PATH)) return target;
+    const shown = this.showPath(target);
+    return shown.startsWith(DEVICE_PATH) ? null : shown;
+  }
+
+  /** 풀 수 있으면 이 PC의 경로를, 아니면 받은 값을 그대로 준다. */
+  showPath(target: string): string { return this.show([{ kind: "directory", name: "", path: target }])[0]!.path!; }
+
   /** 저장소에서 온 첨부를 이 PC에서 쓸 꼴로 푼다. 다른 PC의 파일이거나 어디인지 모르면 경로를 그대로 둔다. */
   show(items: readonly ChatAttachment[]): ChatAttachment[] {
     const head = `${DEVICE_PATH}${this.deviceId}/`;

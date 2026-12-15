@@ -7,7 +7,7 @@ import { RelayError } from "../../errors";
 import { NATIVE_BOT_ID } from "./store";
 
 /**
- * 봇의 집 폴더(`<저장소>/bots/<봇 ID>`). 에이전트 CLI는 여기를 작업 폴더로 돈다.
+ * 봇의 집 폴더(`<저장소>/bots/<봇 ID>`). 에이전트 CLI는 여기를 작업 폴더로 돈다(스페이스에 작업 디렉토리를 정한 채팅만 그 폴더에서 돌고, 집 폴더는 지침과 기억의 자리로 남는다).
  *
  * - `CLAUDE.md`(Claude Code 봇)·`AGENTS.md`(그 밖의 봇): Relay가 관리하는 지침. 차례마다 봇 설정대로 다시 쓴다.
  * - `SOUL.md`: 주인이 적는 봇의 성격·말투·맡은 일. 처음 한 번만 기본 글로 만든다.
@@ -62,7 +62,7 @@ export function botInstructions(bot: Described, carry?: { soul: string; memory: 
     [
       "## 이 자리",
       "",
-      "- 작업 폴더는 당신의 집 폴더입니다. 성격과 규칙(`SOUL.md`), 기억(`memory/`)이 여기 있습니다.",
+      "- 당신의 집 폴더에 성격과 규칙(`SOUL.md`), 기억(`memory/`)이 있습니다. 보통 집 폴더에서 일을 시작하고, 스페이스에 작업 디렉토리를 정한 채팅은 그 폴더에서 시작합니다(그때는 말머리에 두 폴더의 경로를 알려 줍니다).",
       "- 답은 평소처럼 쓰면 Relay Chat 화면에 그대로 보입니다. Markdown 표·코드 블록·```mermaid 다이어그램·수식을 쓸 수 있습니다.",
       ...limits(bot),
       ...(bot.engine !== "grok" ? ["- 답하는 중에 사용자가 말을 더할 수 있습니다. 더한 말은 지금 하는 일에 바로 반영합니다."] : []),
@@ -84,7 +84,7 @@ export function botInstructions(bot: Described, carry?: { soul: string; memory: 
       ...(bot.engine === "claude"
         ? ["- 다음 대화에서도 알아야 할 것(사용자의 취향, 정해진 결정, 자주 쓰는 경로)은 기억 폴더에 적습니다. 채팅이 달라도 같은 기억을 봅니다."]
         : remembers(bot)
-          ? ["- 다음 대화에서도 알아야 할 것(사용자의 취향, 정해진 결정, 자주 쓰는 경로)은 작업 폴더의 `memory/<주제>.md`에 적고, `memory/MEMORY.md`에 `- [제목](주제.md) — 한 줄 설명`을 더합니다. 채팅이 달라도 같은 기억을 봅니다.",
+          ? ["- 다음 대화에서도 알아야 할 것(사용자의 취향, 정해진 결정, 자주 쓰는 경로)은 집 폴더의 `memory/<주제>.md`에 적고, `memory/MEMORY.md`에 `- [제목](주제.md) — 한 줄 설명`을 더합니다. 채팅이 달라도 같은 기억을 봅니다.",
             "- 아래 「기억 색인」이 지금의 `memory/MEMORY.md`입니다. 이번 말과 관련 있는 줄이 있으면 그 파일을 열어 읽습니다."]
           : ["- 아래 「기억 색인」은 주인이 적어 둔 `memory/MEMORY.md`입니다. 이번 말과 관련 있는 줄이 있으면 그 파일을 열어 읽습니다. 이 권한 수준에서는 기억을 적을 수 없습니다."]),
       "- 비밀값(키·암호·토큰)은 기억에 적지 않습니다.",
@@ -124,6 +124,24 @@ function writeGuides(home: string, bot: NativeBot, carry: { soul: string; memory
   if (bot.engine === "antigravity") installSteeringHook(home);
   refresh(path.join(home, "AGENTS.md"), botInstructions(bot, carry));
   refresh(path.join(home, "CLAUDE.md"), `${MANAGED}\n\n이 봇의 지침은 AGENTS.md에 있습니다.\n`);
+}
+
+/**
+ * 스페이스의 작업 디렉토리에서 새 세션을 시작할 때 말머리에 싣는 글. Claude Code는 집 폴더의 지침을 스스로 읽으므로 싣지 않는다.
+ * 그 밖의 에이전트는 띄운 폴더의 지침 파일만 읽으므로, 집 폴더에 적어 둔 지침(AGENTS.md)을 그대로 실어 보낸다. 작업 디렉토리의 지침 파일은 건드리지 않는다.
+ */
+export function workDirLead(bot: Pick<NativeBot, "engine">, home: string, cwd: string): string {
+  if (bot.engine === "claude") return "";
+  const guide = read(path.join(home, "AGENTS.md")).replace(`${MANAGED}\n\n`, "").trim();
+  return [
+    "(Relay가 붙인 안내입니다. 이 채팅은 스페이스에서 정한 작업 디렉토리에서 시작합니다.",
+    `- 지금 작업 폴더: \`${cwd}\``,
+    `- 당신의 집 폴더: \`${home}\` — 성격과 규칙(\`SOUL.md\`), 기억(\`memory/\`)이 여기 있습니다. 기억은 이 경로에 적습니다.`,
+    "- 아래는 집 폴더에 있는 당신의 지침입니다. 이 채팅 내내 따릅니다. 작업 디렉토리의 지침 파일은 그 프로젝트의 규칙이므로 요청이 없으면 고치지 않습니다.)",
+    ...(guide ? ["", guide] : []),
+    "",
+    "(여기까지가 지침입니다. 아래가 사용자의 말입니다.)",
+  ].join("\n");
 }
 
 // ── 다른 에이전트로 부를 때와, 기억을 쓰지 않는 채팅의 작업 폴더 ──

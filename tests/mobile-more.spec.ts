@@ -64,6 +64,76 @@ test("chat-bot: 봇을 만들어 성격·기억·예약을 고치고, 끄고, �
   expect(errors).toEqual([]);
 });
 
+test("chat-space: 스페이스를 만들어 봇을 배치하고, 질문마다 봇을 골라 보내고, 대화를 옮긴다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await api("/api/v1/bots/native", { name: "개발 봇", description: "구현을 맡는다", level: "work", projectPaths: [] });
+  await api("/api/v1/bots/native", { name: "검토 봇", level: "work", projectPaths: [] });
+  type Space = { id: string; name: string; bots: Array<{ name: string }> };
+  const spaces = async () => (await api<{ items: Space[] }>("/api/v1/chats/spaces")).items;
+  const list = async () => (await api<{ items: Array<{ id: string; spaceId?: string; targetName: string }> }>("/api/v1/chats")).items;
+  await openMobile(page); await openLeft(page);
+  // 새 스페이스: 이름만 정해도 된다. 만들면 봇 배치부터 묻는다.
+  await row(left(page), "새 스페이스").tap();
+  const form = page.locator('.chat-space-dialog[data-state="open"]');
+  await expect(form).toContainText("비워 두면 봇 기본 설정을 사용합니다");
+  await form.getByLabel("이름").fill("휴대폰 작업");
+  const within = async (box: Locator) => { const at = (await box.boundingBox())!; expect(at.x).toBeGreaterThanOrEqual(0); expect(at.x + at.width).toBeLessThanOrEqual(390); };
+  await within(form); await fits(page); await shot(page, "space-new");
+  await form.getByRole("button", { name: "만들기" }).tap();
+  await expect(form).toContainText("휴대폰 작업 · 봇 배치");
+  await form.getByRole("checkbox", { name: /개발 봇/ }).tap(); await form.getByRole("checkbox", { name: /검토 봇/ }).tap();
+  await within(form); await shot(page, "space-place");
+  await form.getByRole("button", { name: "배치 저장 (2)" }).tap(); await expect(form).toHaveCount(0); await closed(page);
+  expect((await spaces())[0]!.bots.map((bot) => bot.name)).toEqual(["개발 봇", "검토 봇"]);
+  // 봇을 고르기 전에는 보낼 수 없다. 시트에서 고르고, 고르기만 해서는 보내지 않는다.
+  const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말"), send = chat.getByRole("button", { name: "보내기", exact: true }), picker = chat.locator(".chat-bot-pick");
+  await expect(chat.locator(".chat-space-bar")).toContainText("휴대폰 작업");
+  await input.tap(); await input.fill("설계부터 해 줘");
+  await expect(send).toBeDisabled();
+  await picker.tap();
+  const sheet = page.locator(".chat-bot-sheet");
+  await expect(sheet).toContainText("휴대폰 작업에 배치된 봇");
+  await sheet.getByRole("radio", { name: /개발 봇/ }).tap();
+  await expect(sheet.locator(".chat-bot-tune")).toContainText("프로바이더");
+  await fits(page); await shot(page, "space-bots");
+  await sheet.getByRole("button", { name: "완료" }).tap(); await expect(sheet).toHaveCount(0);
+  expect(await list()).toEqual([]);
+  await expect(picker).toContainText("개발 봇");
+  await send.tap();
+  await expect.poll(async () => (await list()).length).toBe(1);
+  const [thread] = await list(); await finished(page, thread!.id);
+  expect(thread).toMatchObject({ spaceId: (await spaces())[0]!.id, targetName: "개발 봇" });
+  await expect(chat.locator('.chat-msg[data-role="assistant"] .chat-msg-name')).toHaveText("개발 봇");
+  // 다른 봇에게 넘기면 무엇이 넘어가는지 먼저 본다.
+  await picker.tap(); await sheet.getByRole("radio", { name: /검토 봇/ }).tap(); await sheet.getByRole("button", { name: "완료" }).tap(); await expect(sheet).toHaveCount(0);
+  await expect(chat.locator(".chat-route")).toContainText("다음 말은 검토 봇에게 보냅니다");
+  await input.tap(); await input.fill("이제 검토해 줘"); await send.tap();
+  const handoff = page.locator(".chat-handoff");
+  await expect(handoff).toContainText("검토 봇에게 이어서 맡길까요?");
+  await fits(page); await page.waitForTimeout(500); await handoff.getByRole("button", { name: "보내기" }).tap(); await expect(handoff).toHaveCount(0);
+  await expect(chat.locator('.chat-msg[data-role="assistant"]')).toHaveCount(2, { timeout: 20_000 }); await finished(page, thread!.id);
+  await expect(chat.locator('.chat-switch[data-kind="bot"]')).toContainText("검토 봇");
+  await fits(page); await shot(page, "space-switched");
+  // 오른쪽: 스페이스의 사정과 봇 배치, 대화 옮기기.
+  await openRight(page);
+  await expect(right(page)).toContainText("배치된 봇");
+  await expect(row(right(page), "봇 배치")).toBeVisible();
+  await shot(page, "space-info");
+  await row(right(page), "스페이스로 옮기기").tap();
+  await expect(form.getByRole("radio", { name: /휴대폰 작업/ })).toHaveAttribute("aria-checked", "true");
+  await within(form);
+  await form.getByRole("radio", { name: /미분류/ }).tap(); await expect(form).toHaveCount(0);
+  await expect.poll(async () => (await list())[0]!.spaceId).toBeUndefined();
+  await expect(chat.locator(".chat-space-bar")).toHaveCount(0);
+  // 왼쪽: 스페이스를 지운다. 대화는 남는다.
+  await showLeft(page);
+  await row(left(page), "휴대폰 작업 스페이스 설정").tap();
+  await form.getByRole("button", { name: "스페이스 지우기" }).tap(); await confirm(page, "지우기");
+  await expect.poll(async () => (await spaces()).length).toBe(0);
+  expect(await list()).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
 test("chat-route: 에이전트를 바꾸면 넘길 내용을 먼저 보이고, 모델과 강도를 고르고, 허락을 묻고, 멈춘 답을 다시 보낸다", async ({ page }) => {
   const errors = watchErrors(page);
   const { bot } = await api("/api/v1/bots/native", { name: "Relay", level: "work", ask: true, projectPaths: [] });

@@ -37,6 +37,13 @@ describe("Codex 엔진", () => {
     expect(command("read").args.join(" ")).not.toContain("C:/work");
     expect(command("full").args.join(" ")).not.toContain("network_access=false");
     expect(JSON.parse(command("full").stdin).thread.sandbox).toBe("danger-full-access");
+    expect(JSON.parse(work.stdin).thread.cwd).toBe("C:/bot");
+  });
+
+  test("스페이스의 작업 디렉토리에서 열면 그 폴더가 세션의 자리이고, 기억을 적을 집 폴더를 쓸 수 있는 자리에 더한다", () => {
+    const apart = codexCommand({ bot: bot({ level: "work", projectPaths: ["C:/work"] }), home: "C:/bot", cwd: "C:/work/app", title: "", text: "질문", ask: false, files, sessionId: SESSION, resume: false, attachments: [] });
+    expect(JSON.parse(apart.stdin).thread.cwd).toBe("C:/work/app");
+    expect(apart.args).toContain('sandbox_workspace_write.writable_roots=["C:/work","C:/bot"]');
   });
 
   test("셸로 감싼 명령에서 속의 명령만 보인다", () => {
@@ -105,6 +112,10 @@ describe("Grok 엔진", () => {
     for (const rules of [read, work, grokPermissions(bot({ level: "full" }), home)]) expect(rules.deny.join()).not.toContain("Bash(relay");
     const full = bot({ level: "full" });
     expect(grokPermissions(full, home)).toEqual({ mode: "bypassPermissions", allow: [], deny: [] });
+    // 작업 디렉토리에서 띄우면 그 폴더의 설정 파일도 고치지 못하게 한다(일지는 집 폴더에만 있다).
+    const apart = grokPermissions(bot({ level: "work", projectPaths: ["C:\\work\\relay"] }), home, "C:\\work\\relay\\app");
+    for (const rule of ["Edit(C:/work/relay/app/.grok/**)", "Write(C:/work/relay/app/.mcp.json)", "Write(C:/relay/bots/bot_0123456789ab/runs/**)"]) expect(apart.deny).toContain(rule);
+    expect(apart.deny).not.toContain("Write(C:/work/relay/app/runs/**)");
     expect(BOT_ENGINES.grok.env?.(full)).toBeUndefined();
     expect(BOT_ENGINES.grok.env?.(bot())?.GROK_CLAUDE_MCPS_ENABLED).toBe("false");
   });

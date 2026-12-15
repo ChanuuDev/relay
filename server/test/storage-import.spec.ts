@@ -64,6 +64,8 @@ async function fill(t: TestApp) {
   const u = t.userId, pc = await new FakePc(t, "원본 PC").connect();
   await pc.register((await query<{ engines: never[] }>(t, sql`SELECT engines FROM bot_device_bindings`))[0]!.engines);
   const chat = await pc.start("한글 질문 🙂\n둘째 줄"); await pc.run("첫 답"); await pc.post(`/api/v1/chats/${chat.thread.id}/messages`, { text: "이어서" }); await pc.run("둘째 답");
+  // 스페이스 하나에 봇을 배치하고 그 채팅을 옮겨 둔다.
+  await pc.post("/api/v1/chats/spaces", { id: "spc_1", name: "스페이스", workDir: null, bots: [] }).expect(201); await t.post(`/api/v1/chats/${chat.thread.id}/space`, { spaceId: "spc_1" }).expect(200);
   await t.db.execute(sql`INSERT INTO bot_schedules (user_id, id, bot_id, device_id, title, text, rule, keep, enabled) SELECT ${u}, 'sch_1', id, ${pc.deviceId}, '아침', '정리해 줘', '{"kind":"daily"}', true, false FROM native_bots`);
   await t.db.execute(sql`INSERT INTO chat_handoffs (user_id, thread_id, turn_id, mode, source_epoch, char_count, policy_version, digest) SELECT user_id, thread_id, id, 'auto', 0, 10, 1, 'd' FROM chat_turns ORDER BY created_at LIMIT 1`);
   await t.db.execute(sql`INSERT INTO sessions (id, user_id, device_id, provider, agent, provider_session_id, working_directory, summary, parent_session_id, metadata, created_at, updated_at, status, pinned) VALUES

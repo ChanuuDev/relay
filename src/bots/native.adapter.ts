@@ -8,7 +8,7 @@ import { EngineCatalog, type EngineCatalogOptions, type EngineCli } from "./nati
 import { applyChatCommands, BotCommands, hasGoal, userHome, type BotCommandsOptions, type CommandText } from "./native/commands";
 import { BOT_ENGINES, type EngineCommand } from "./native/engines";
 import { findBotFiles } from "./native/files";
-import { botHome, ensureHome } from "./native/home";
+import { botHome, ensureHome, workDirLead } from "./native/home";
 import type { BotRunner, RunFiles } from "./native/runner";
 import type { BotRun, BotRunKind, BotStorage } from "./native/store";
 import type {
@@ -58,6 +58,8 @@ export type HostedTurn = {
   runId: string;
   bot: NativeBot;
   home: string;
+  /** CLI를 띄울 폴더(스페이스의 작업 디렉토리). 없으면 집 폴더에서 띄운다. */
+  cwd?: string;
   kind: BotRunKind;
   threadId: string;
   deliveryId: string | null;
@@ -373,8 +375,12 @@ export class NativeBotAdapter implements BotAdapter {
     const cli = this.catalog.cli(bot.engine);
     if (!cli.path) return { state: "failed", error: cli.reason ?? `${NATIVE_BOT_ENGINE_LABELS[bot.engine]} CLI를 찾지 못했습니다.` };
     const command = cli.path, engine = BOT_ENGINES[bot.engine];
-    const { text, again } = await this.worded(bot, turn.text, turn.said, home);
-    const fresh = () => ({ sessionId: randomUUID(), resume: false, text: turn.context ? withContext(turn.context, again) : text });
+    const worded = await this.worded(bot, turn.text, turn.said, home);
+    const cwd = turn.cwd && turn.cwd !== home ? turn.cwd : home;
+    // 작업 디렉토리에서 시작하는 새 세션에는 두 폴더가 어디인지(와, 집 폴더의 지침을 스스로 읽지 못하는 에이전트에게는 지침 전문)를 말머리에 싣는다.
+    const lead = cwd === home ? "" : workDirLead(bot, home, cwd);
+    const { text } = worded, again = lead ? `${lead}\n\n${worded.again}` : worded.again;
+    const fresh = () => ({ sessionId: randomUUID(), resume: false, text: turn.context ? withContext(turn.context, again) : lead ? again : text });
     // 이어 가려던 세션이 그 사이 지워졌을 때만 새 세션으로 한 번 더 보낸다. 새로 시작한 차례는 다시 시도하지 않는다.
     const tries = turn.sessionId ? [{ sessionId: turn.sessionId, resume: true, text }, fresh()] : [fresh()];
     const limitMs = turn.deliveryId || hasGoal(turn.said) ? this.deliveryLimitMs : this.turnLimitMs;
@@ -384,12 +390,12 @@ export class NativeBotAdapter implements BotAdapter {
       plan: (files) => {
         const attempts = tries.map((item, index) => {
           const built = engine.command({
-            bot, home, title: turn.title, text: item.text, sessionId: item.sessionId, resume: item.resume, attachments: turn.attachments, ask: turn.ask && bot.ask && engine.id === "claude",
+            bot, home, cwd, title: turn.title, text: item.text, sessionId: item.sessionId, resume: item.resume, attachments: turn.attachments, ask: turn.ask && bot.ask && engine.id === "claude",
             files: { text: files.textPath(index), settings: files.settingsPath(index), mcp: files.mcpPath },
           });
           return { ...built, args: [...(cli.prefix ?? []), ...built.args], text: built.stdin, sessionId: item.sessionId };
         });
-        return { command, cwd: home, live: engine.live, attempts, ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}) };
+        return { command, cwd, live: engine.live, attempts, ...(attempts[0]!.env ? { env: attempts[0]!.env } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}) };
       },
     });
   }

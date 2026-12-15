@@ -358,7 +358,8 @@ export class StorageImportService {
 
   private onDevice(entity: TransferEntity, userId: string, device: string | undefined): SQL {
     if (!device || entity.domain !== "chat") return sql``;
-    if (entity.name === "chat_threads") return sql` AND t.execution_device_id = ${device}`;
+    if (entity.name === "chat_threads" || entity.name === "chat_spaces") return sql` AND t.execution_device_id = ${device}`;
+    if (entity.name === "chat_space_bots") return sql` AND EXISTS (SELECT 1 FROM chat_spaces p WHERE p.user_id = ${userId} AND p.id = t.space_id AND p.execution_device_id = ${device})`;
     if (entity.name === "native_bots") return sql` AND EXISTS (SELECT 1 FROM bot_device_bindings b WHERE b.user_id = ${userId} AND b.bot_id = t.id AND b.device_id = ${device})`;
     if (entity.name === "bot_runs" || entity.name === "bot_schedules") return sql` AND t.device_id = ${device}`;
     return sql` AND EXISTS (SELECT 1 FROM chat_threads h WHERE h.user_id = ${userId} AND h.id = t.thread_id AND h.execution_device_id = ${device})`;

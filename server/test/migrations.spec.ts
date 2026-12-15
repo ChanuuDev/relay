@@ -54,7 +54,7 @@ describe("마이그레이션", () => {
     const pg = await temporaryPostgres();
     try {
       await Promise.all([migratePostgres(pg.url), migratePostgres(pg.url), migratePostgres(pg.url)]);
-      expect((await pg.query("SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations")).rows[0].n).toBe(13);
+      expect((await pg.query("SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations")).rows[0].n).toBe(14);
       await pg.query("INSERT INTO users(id,name) VALUES ('u1','a'),('u2','b')");
       await pg.query("INSERT INTO devices(id,user_id,name) VALUES ('d1','u1','pc'),('d2','u2','pc')");
       const thread = (user: string, device: string) => pg.query("INSERT INTO chat_threads(user_id,id,adapter_id,target_id,execution_device_id) VALUES ($1,'cht_1','native','native:b',$2)", [user, device]);

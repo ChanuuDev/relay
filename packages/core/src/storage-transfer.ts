@@ -52,6 +52,8 @@ export const TRANSFER_ENTITIES: readonly TransferEntity[] = [
   { name: "bot_profiles", domain: "general", key: ["id"] },
   { name: "inbox_messages", domain: "general", key: ["id"], content: true },
   { name: "native_bots", domain: "chat", key: ["id"], derived: true },
+  { name: "chat_spaces", domain: "chat", key: ["id"], content: true },
+  { name: "chat_space_bots", domain: "chat", key: ["space_id", "bot_id"], parents: [{ entity: "chat_spaces", columns: ["space_id"] }], content: true },
   { name: "chat_threads", domain: "chat", key: ["id"], content: true },
   { name: "chat_turns", domain: "chat", key: ["thread_id", "id"], parents: [{ entity: "chat_threads", columns: ["thread_id"] }], content: true },
   { name: "chat_messages", domain: "chat", key: ["thread_id", "id"], parents: [{ entity: "chat_threads", columns: ["thread_id"] }, { entity: "chat_turns", columns: ["thread_id", "turn_id"] }], content: true },

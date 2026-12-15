@@ -54,6 +54,11 @@ export type ExecutionPlan = {
   accountScope: string | null; policyDigest: string | null; workspaceScope: string | null;
   /** 다른 앱의 봇이 앞서 남긴 값(그 앱의 채팅 ID 등). */
   externalRef: Record<string, unknown> | null;
+  /**
+   * 스페이스의 채팅이면 그 스페이스. workDir은 이 차례를 접수할 때의 작업 디렉토리(`relay-device://`)이며, 있으면 PC는 그 폴더에서 시작한다.
+   * 그 폴더를 쓸 수 없으면 다른 곳에서 돌리지 않고 실패로 알린다. 스페이스를 모르는 옛 저장소는 이 항목을 보내지 않는다.
+   */
+  space?: { id: string; name: string; workDir: string | null } | null;
 };
 
 /** 도는 차례에 전할 일. steer는 말 더하기, answer는 허락, recheck는 일지를 다시 대조하라는 부탁이다. */

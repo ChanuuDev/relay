@@ -16,8 +16,10 @@ const ASK_TEXT = 4_000;
 
 export type ClaudeCommandInput = {
   bot: Pick<NativeBot, "name" | "level" | "projectPaths" | "allowedTools" | "model" | "effort" | "mcp">;
-  /** 봇의 집 폴더(작업 폴더). */
+  /** 봇의 집 폴더. 지침과 기억이 여기 있다. */
   home: string;
+  /** CLI를 띄울 폴더(스페이스의 작업 디렉토리). 없으면 집 폴더에서 띄운다. */
+  cwd?: string;
   /** 이 차례의 설정 파일을 둘 자리. 실행기가 settings를 이 경로에 적는다. */
   settingsPath: string;
   sessionId: string;
@@ -32,7 +34,11 @@ export type ClaudeCommandInput = {
 };
 
 /** mcp: 실행기가 mcpPath에 적을 글. 전체 액세스에서는 사용자 MCP에 추가한다. */
-export type ClaudeCommand = { args: string[]; settings: Record<string, unknown>; mcp?: string };
+export type ClaudeCommand = { args: string[]; settings: Record<string, unknown>; mcp?: string; env?: Record<string, string> };
+
+/** 작업 디렉토리에서 띄운 차례에 붙이는 한 줄 안내. 인자로 넘기므로 줄을 바꾸지 않는다. */
+export const workDirNote = (home: string, cwd: string) =>
+  `Relay 안내: 지금 작업 폴더는 스페이스에서 정한 작업 디렉토리(${cwd})이고, 당신의 집 폴더(성격·규칙·기억)는 ${home} 입니다. 집 폴더의 지침을 그대로 따르고, 작업 디렉토리의 지침 파일은 그 프로젝트의 규칙이므로 요청이 없으면 고치지 않습니다.`;
 
 /** 세션 이름. 인자가 옵션으로 읽히지 않게 앞의 `-`를 떼고 한 줄로 줄인다. */
 export function sessionName(bot: string, title: string): string {
@@ -57,7 +63,13 @@ export function claudeCommand(input: ClaudeCommandInput): ClaudeCommand {
   if (ask) args.push("--permission-prompt-tool", "stdio");
   else if (mode === "acceptEdits") args.push("--permission-prompts", "none");
   if (permissions.tools) args.push("--tools", permissions.tools.join(","));
+  // 작업 디렉토리에서 띄우면 집 폴더를 더해, 그 폴더의 지침(CLAUDE.md)과 기억을 그대로 읽게 한다(2.1.347에서 확인).
+  const apart = Boolean(input.cwd) && input.cwd !== input.home;
+  if (apart) args.push("--add-dir", input.home);
   for (const directory of permissions.directories) args.push("--add-dir", directory);
+  // 작업 디렉토리의 프로젝트 설정(권한 규칙·훅)이 봇의 권한을 넓히지 않게 사용자 설정만 읽는다. 그 폴더의 CLAUDE.md는 그대로 읽힌다.
+  if (apart && input.bot.level !== "full") args.push("--setting-sources", "user");
+  if (apart) args.push("--append-system-prompt", workDirNote(input.home, input.cwd!));
   // 읽기 수준에는 MCP 서버를 붙이지 않는다. 그 도구가 읽기만 하는지 알 수 없다.
   const servers = input.mcpPath && input.bot.level !== "read" ? nativeBotMcpServers(input.bot.mcp) : [];
   if (servers.length) args.push("--mcp-config", input.mcpPath!);
@@ -69,6 +81,7 @@ export function claudeCommand(input: ClaudeCommandInput): ClaudeCommand {
   return {
     args,
     ...(servers.length ? { mcp: input.bot.mcp } : {}),
+    ...(apart ? { env: { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" } } : {}),
     settings: {
       // 기억을 사용자의 `~/.claude/projects` 아래가 아니라 봇의 집 폴더에 둔다.
       autoMemoryDirectory: path.join(input.home, "memory"),
@@ -287,8 +300,8 @@ export const claudeEngine: BotEngine = {
   live: true,
   ownsSession: false,
   env: (bot) => bot.level === "full" && bot.projectPaths.length ? { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" } : undefined,
-  command: ({ bot, home, title, text, sessionId, resume, attachments, ask, files }) => ({
-    ...claudeCommand({ bot, home, title, sessionId, resume, attachments, ask, settingsPath: files.settings, mcpPath: files.mcp }), stdin: userLine(text),
+  command: ({ bot, home, cwd, title, text, sessionId, resume, attachments, ask, files }) => ({
+    ...claudeCommand({ bot, home, ...(cwd ? { cwd } : {}), title, sessionId, resume, attachments, ask, settingsPath: files.settings, mcpPath: files.mcp }), stdin: userLine(text),
   }),
   reduce: reduceLine,
 };

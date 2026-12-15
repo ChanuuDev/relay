@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from "react";
-import { CalendarDays, ExternalLink, ListTodo, MessagesSquare, Monitor, Pencil, Pin, Plus, RefreshCw, Search, Settings2, SquarePen, Trash2, X } from "lucide-react";
-import { NATIVE_BOT_ENGINE_LABELS } from "@relay/core";
+import { CalendarDays, ExternalLink, FolderInput, Layers, ListTodo, MessagesSquare, Monitor, Pencil, Pin, Plus, RefreshCw, Search, Settings2, SquarePen, Trash2, Users, X } from "lucide-react";
+import { NATIVE_BOT_ENGINE_LABELS, type ChatSpace } from "@relay/core";
+import { canMove, workDirText } from "../../components/apps/chat-spaces";
+import { useSpaces } from "../../lib/chat-spaces";
 import { agoOf, AskingMark, BotMark, openBotSettings, useBotDialog, useBotTrouble, useListedBots } from "../../components/apps/chat-bots";
 import { ATTACHMENT_ICONS, ATTACHMENT_LABELS, attachmentKey, openAttachment } from "../../components/apps/chat-attach";
 import { ConfirmDialog } from "../../components/desktop/confirm-dialog";
@@ -42,6 +44,31 @@ function BotRow({ bot, missing }: { bot: ChatBot; missing?: boolean }) {
   </li>;
 }
 
+/** 스페이스 한 줄: 누르면 그 스페이스에서 새 대화, 톱니는 스페이스 설정. */
+function SpaceRow({ space }: { space: ChatSpace }) {
+  const placed = space.bots.filter((bot) => !bot.missing).map((bot) => bot.name);
+  return <li className="m-bot" data-space={space.id}>
+    <button type="button" className="m-row" aria-label={`${space.name} 스페이스에서 새 채팅`} onClick={() => useChat.getState().openSpace(space.id)}>
+      <Layers aria-hidden="true" />
+      <span>{space.name}<small>{[space.workDirIssue ? "폴더 확인 필요" : space.workDirName, placed.length ? placed.join(" · ") : "배치된 봇 없음"].filter(Boolean).join(" · ")}</small></span><SquarePen className="m-row-go" aria-hidden="true" />
+    </button>
+    <button type="button" className="m-icon" aria-label={`${space.name} 스페이스 설정`} onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}><Settings2 aria-hidden="true" /></button>
+  </li>;
+}
+
+/** 스페이스 묶음. 스페이스가 없는 저장소에서는 보이지 않는다. */
+function SpaceRows() {
+  const spaced = useSpaces((state) => state.supported === true);
+  const items = useSpaces((state) => state.items);
+  if (!spaced) return null;
+  return <>
+    <div className="m-info-label"><h3>스페이스</h3>
+      <button type="button" className="m-icon" aria-label="새 스페이스" onClick={() => useSpaces.getState().show({ mode: "create" })}><Plus aria-hidden="true" /></button></div>
+    {items.length ? <ul className="m-rows" aria-label="스페이스">{items.map((space) => <SpaceRow key={space.id} space={space} />)}</ul>
+      : <p className="m-info-empty">스페이스로 채팅을 묶고, 질문마다 배치한 봇을 골라 보냅니다.</p>}
+  </>;
+}
+
 /** 왼쪽: 최근 대화와 봇. */
 export function ChatList() {
   const threads = useChat((state) => state.threads);
@@ -54,6 +81,8 @@ export function ChatList() {
   const [refreshing, setRefreshing] = useState(false);
   const bots = useRef<HTMLHeadingElement>(null);
   const agents = useMemo(() => new Map(listed.map((bot) => [bot.id, bot.agent])), [listed]);
+  const spaces = useSpaces((state) => state.items);
+  const spaceNames = useMemo(() => new Map(spaces.map((space) => [space.id, space.name])), [spaces]);
   const groups = useMemo(() => groupThreads(listed, threads, botsLoaded), [listed, threads, botsLoaded]);
   const recent = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -77,10 +106,11 @@ export function ChatList() {
       {recent.length ? <ul className="m-rows m-threads" aria-label="최근 대화">{recent.map((thread) => {
         const picked = view.kind === "thread" && view.id === thread.id;
         return <li key={thread.id}><button type="button" className="m-row" aria-current={picked ? "true" : undefined} data-state={thread.state} onClick={() => { if (picked) closePanel(); else void useChat.getState().select(thread.id); }}>
-          <BotMark agent={thread.agent ?? agents.get(thread.targetId)} size={26} /><span>{thread.title}<small>{thread.targetName} · {agoOf(thread.lastMessageAt)}</small></span>
+          <BotMark agent={thread.agent ?? agents.get(thread.targetId)} size={26} /><span>{thread.title}<small>{[thread.spaceId ? spaceNames.get(thread.spaceId) : null, thread.targetName, agoOf(thread.lastMessageAt)].filter(Boolean).join(" · ")}</small></span>
           {thread.asking ? <AskingMark /> : thread.state !== "idle" && <span className="chat-dot" data-state={thread.state} role="img" aria-label={thread.state === "working" ? "답을 쓰는 중" : "실패"} />}
         </button></li>;
       })}</ul> : <p className="m-info-empty">{query ? "찾는 대화가 없습니다." : status === "loading" ? "대화를 불러오는 중입니다." : "아직 나눈 대화가 없습니다. 아래에서 봇을 골라 시작하세요."}</p>}
+      <SpaceRows />
       <div className="m-info-label"><h3 ref={bots}>봇</h3>
         <button type="button" className="m-icon" aria-label="봇 목록 새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
         {canMake && <button type="button" className="m-icon" aria-label="봇 만들기" onClick={makeBot}><Plus aria-hidden="true" /></button>}</div>
@@ -113,7 +143,8 @@ export function ChatStart() {
 }
 
 /** 상단 제목과 오른쪽의 대화 정보: 연결된 항목, 고정한 말, 대화 관리. */
-export function ChatInfo({ thread, bot, messages }: { thread?: ChatThread; bot: Pick<ChatBot, "name" | "agent" | "adapterId" | "id">; messages: ChatMessage[] }) {
+export function ChatInfo({ thread, bot, messages, space }: { thread?: ChatThread; bot: Pick<ChatBot, "name" | "agent" | "adapterId" | "id">; messages: ChatMessage[]; /** 이 대화가 속한 스페이스. */ space?: ChatSpace }) {
+  const movable = useSpaces((state) => canMove(thread, state.supported));
   const known = useNativeBots((state) => (canConfigureBots && bot.adapterId === NATIVE_ADAPTER ? state.items.find((item) => item.id === nativeBotId(bot.id)) : undefined));
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState("");
@@ -142,11 +173,17 @@ export function ChatInfo({ thread, bot, messages }: { thread?: ChatThread; bot: 
   const show = (id: string) => { closePanel(); document.querySelector(`.m-app[data-app="chat"] [data-message-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" }); };
 
   return <>
-    <Heading title={name} subtitle={bot.name || "채팅"} />
+    <Heading title={name} subtitle={[space?.name, bot.name].filter(Boolean).join(" · ") || "채팅"} />
     <PanelSlot side="right" title="대화 정보">
       <InfoHead icon={<BotMark agent={bot.agent} size={26} />} title={name}>{bot.name}{bot.agent ? ` · ${bot.agent}` : ""}</InfoHead>
       <InfoSection title="연결된 항목"><InfoList items={rows} empty="이 대화에 붙인 메모나 파일이 없습니다." render={(row) => row()} /></InfoSection>
       {pinned.length > 0 && <InfoSection title="고정한 말"><InfoList items={pinned} render={(message) => <InfoRow icon={Pin} title={message.text.slice(0, 80) || "첨부"} note={message.role === "user" ? "내가 보낸 말" : "봇의 답"} onClick={() => show(message.id)} />} /></InfoSection>}
+      {space && <InfoSection title="스페이스"><InfoFacts items={[
+        ["이름", space.name], ["작업 디렉토리", workDirText(space) ?? "봇 기본 위치"], ["배치된 봇", space.bots.filter((item) => !item.missing).map((item) => item.name).join(" · ") || "없음"],
+      ]} /><ul className="m-rows">
+        <li><InfoRow icon={Users} title="봇 배치" note="이 스페이스에서 고를 수 있는 봇" onClick={() => { closePanel(); useSpaces.getState().show({ mode: "bots", id: space.id }); }} /></li>
+        <li><InfoRow icon={Settings2} title="스페이스 설정" note="이름 · 작업 디렉토리" onClick={() => { closePanel(); useSpaces.getState().show({ mode: "edit", id: space.id }); }} /></li>
+      </ul></InfoSection>}
       {thread && <InfoSection title="대화"><InfoFacts items={[
         ["에이전트", thread.activeEngine ? NATIVE_BOT_ENGINE_LABELS[thread.activeEngine] : bot.agent], ["모델", thread.model ?? known?.model ?? "기본 모델"], ["주고받은 말", `${thread.messageCount}개`],
         ["시작", new Date(thread.createdAt).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" })], ["마지막", agoOf(thread.lastMessageAt)],
@@ -158,6 +195,7 @@ export function ChatInfo({ thread, bot, messages }: { thread?: ChatThread; bot: 
           : <ul className="m-rows">
             {known && <li><InfoRow icon={Settings2} title="봇 설정" note="권한 · 폴더 · 성격 · 기억 · 예약" onClick={() => openBotSettings(bot.id)} /></li>}
             {thread && <li><InfoRow icon={Pencil} title="이름 바꾸기" onClick={() => { setTitle(thread.title); setEditing(true); }} /></li>}
+            {movable && thread && <li><InfoRow icon={FolderInput} title="스페이스로 옮기기" note={space ? space.name : "미분류"} onClick={() => { closePanel(); useSpaces.getState().show({ mode: "move", threadId: thread.id }); }} /></li>}
             {thread && !browserMode && thread.adapterId === "orca" && Boolean(thread.externalRef?.chatId) && <li><InfoRow icon={ExternalLink} title="Orca에서 열기" onClick={() => void useChat.getState().openInBot(thread.id)} /></li>}
             {thread && <li><InfoRow icon={Trash2} tone="danger" title="대화 지우기" onClick={() => setConfirming(true)} /></li>}
           </ul>}

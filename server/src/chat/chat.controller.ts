@@ -1,10 +1,12 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
 import {
-  RelayError, isChatSteer, parseChatAnswer, parseChatEffort, parseChatModel, parseChatOpening, parseChatPin, parseChatPreview, parseChatRename, parseChatRequestId, parseChatResolve, parseChatRunRef, parseChatSend, parseChatStart, parseChatSteer, parseChatTurn,
+  RelayError, isChatSteer, parseChatAnswer, parseChatEffort, parseChatModel, parseChatOpening, parseChatPin, parseChatPreview, parseChatRename, parseChatRequestId, parseChatResolve, parseChatRunRef, parseChatSend, parseChatSpaceMove, parseChatStart, parseChatSteer,
+  parseChatTurn,
 } from "@relay/core";
 import { Auth, type AuthContext } from "../common/decorators.js";
 import { ChatService } from "./chat.service.js";
+import { SpaceService } from "./space.service.js";
 
 const noQuery = (query: Record<string, unknown>) => { if (Object.keys(query).length) throw new RelayError("INVALID_ARGUMENT", "이 요청은 query를 받지 않습니다."); };
 /** 허락·멈추기가 어느 실행에 하는 일인지(turnId·runId)를 본문에서 뗀다. */
@@ -17,7 +19,7 @@ const refOf = (body: unknown) => {
 /** Relay Chat의 원본. 봇 목록·첨부 올리기처럼 봇이 있는 PC에서만 되는 일은 그 PC의 Relay가 맡는다. */
 @Controller("api/v1/chats")
 export class ChatController {
-  constructor(private readonly chats: ChatService) {}
+  constructor(private readonly chats: ChatService, private readonly spaces: SpaceService) {}
 
   /** 채팅 목록. device를 주면 그 PC의 봇과 나눈 채팅만 준다. ETag가 저장 번호라 바뀌지 않았으면 304로 답한다. */
   @Get()
@@ -86,6 +88,10 @@ export class ChatController {
 
   @Post(":id/pin") @HttpCode(200)
   pin(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.chats.pin(auth.userId, id, parseChatPin(body)); }
+
+  /** 채팅을 스페이스로 옮기거나 스페이스에서 뺀다. */
+  @Post(":id/space") @HttpCode(200)
+  space(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.spaces.move(auth.userId, id, parseChatSpaceMove(body)); }
 
   @Post(":id/resolve") @HttpCode(200)
   resolve(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.chats.resolve(auth.userId, id, parseChatResolve(body)); }

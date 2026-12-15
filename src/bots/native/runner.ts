@@ -23,6 +23,8 @@ export type RunAttemptPlan = { args: string[]; settings?: Record<string, unknown
 export type RunPlan = {
   command: string;
   cwd: string;
+  /** 이 차례에만 더 줄 환경 변수. */
+  env?: Record<string, string>;
   /** 첫째가 본래 시도. 둘째를 주면 이어 가려던 세션이 없을 때 새 세션으로 한 번 더 돈다. */
   attempts: RunAttemptPlan[];
   /** 도는 중에 말을 더하고 권한을 물을 수 있게 표준 입력을 열어 둔다. */
@@ -241,7 +243,7 @@ export class BotRunner {
         return { args: attempt.args, stdin: path.basename(files.textPath(index)), sessionId: attempt.sessionId };
       });
       if (plan.mcp) writeFileSync(files.mcpPath, plan.mcp, { encoding: "utf8", mode: 0o600 });
-      const spec: RunSpec = { command: plan.command, cwd: plan.cwd, limitMs, ...(idleLimitMs > 0 ? { idleLimitMs } : {}), attempts, ...(this.options.beatMs ? { beatMs: this.options.beatMs } : {}) };
+      const spec: RunSpec = { command: plan.command, cwd: plan.cwd, ...(plan.env && Object.keys(plan.env).length ? { env: plan.env } : {}), limitMs, ...(idleLimitMs > 0 ? { idleLimitMs } : {}), attempts, ...(this.options.beatMs ? { beatMs: this.options.beatMs } : {}) };
       if (plan.live) {
         if (input.bot.engine === "codex" || input.bot.engine === "antigravity") spec.protocol = input.bot.engine;
         spec.control = controlFile(this.options.botsDirectory, created.id);

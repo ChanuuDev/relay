@@ -19,6 +19,7 @@ import type { BotChatSyncRequest } from "../bots/types";
 import { isTransient, type ChatLink } from "../chat/chat-link";
 import type { DeviceFiles } from "../chat/device-files";
 import type { ChatUploads } from "../chat/uploads";
+import { fitWorkDir, openWorkDir } from "../chat/work-dir";
 import { RelayError } from "../errors";
 import { localDirectory, writeJson } from "../storage/profile";
 
@@ -53,6 +54,8 @@ type External = { adapterId: string; targetName: string; phase: "preparing" | "s
 type Ledger = {
   schemaVersion: 1; ref: ExecutionRef; at: number; kind: TurnKind; engine: ExecutionEngine; botId: string | null;
   session: { key: string; resume: boolean } | null; accountScope: string | null; workspaceScope: string | null; home: string | null;
+  /** 스페이스의 작업 디렉토리에서 띄웠으면 그 폴더. */
+  cwd?: string | null;
   gate: "ask" | "go" | { refused: string }; seq: number; accepted: boolean;
   /** 실행기가 스스로 정한 끝(준비 실패, 다른 앱의 답). 없으면 실행 기록이 말한다. */
   outcome: Settled | null;
@@ -363,16 +366,24 @@ export class ChatExecutor {
     const moved = account !== plan.accountScope && (plan.consented || Boolean(plan.context) || plan.session?.resume === true);
     if (moved || (plan.consented && policyDigestOf(base) !== plan.policyDigest)) { await this.sync(true).catch(() => { /* 다음 tick이 알린다 */ }); return this.fail(entry, CHANGED); }
     Object.assign(entry, { accountScope: account, workspaceScope: workspaceScopeOf(base) });
+    // 스페이스에 작업 디렉토리를 정했으면 그 폴더에서만 띄운다. 쓸 수 없으면 까닭을 알리고 끝낸다(다른 폴더로 돌리지 않는다).
+    let cwd: string | null = null;
+    if (plan.space?.workDir) {
+      const found = openWorkDir(options.files, plan.space.workDir), fit = found.ok ? fitWorkDir(base, engine, found.path) : found;
+      if (!fit.ok) return this.fail(entry, fit.message);
+      cwd = fit.path;
+    }
 
     const key = plan.session!.key;
     const home = ensureWorkspace(options.botsDirectory, bot, original.engine, { memory: plan.memory, scope: key });
     const session = plan.session!.resume ? store.session(key) : null;
     const { attachments, text } = await this.composed(plan);
-    entry.home = home;
+    Object.assign(entry, { home, cwd });
     this.keep(entry);
     if (entry.closed || this.closed) return;
     const run = await options.adapter.launchHosted({
-      runId: plan.runId, bot, home, kind: plan.kind, threadId: plan.threadId, deliveryId: plan.deliveryId, sessionId: session && session.engine === engine && session.home === home ? session.id : null, title: plan.title,
+      runId: plan.runId, bot, home, ...(cwd ? { cwd } : {}), kind: plan.kind, threadId: plan.threadId, deliveryId: plan.deliveryId,
+      sessionId: session && session.engine === engine && session.home === home && (session.cwd ?? null) === cwd ? session.id : null, title: plan.title,
       text, said: plan.text, context: plan.context, attachments, ask: plan.kind !== "schedule",
     });
     if (run.id === undefined) {
@@ -470,7 +481,7 @@ export class ChatExecutor {
   /** 다음 말이 이 세션을 이을 수 있게 저장소가 아는 이름과 CLI의 세션을 잇는다. */
   private remember(entry: Entry, run: BotRun) {
     if (!entry.session || !entry.home || !run.sessionId) return;
-    try { this.store.linkSession(entry.session.key, { id: run.sessionId, engine: entry.engine, home: entry.home }); } catch { /* 잇지 못하면 다음 말은 새 세션에 앞 대화를 실어 보낸다 */ }
+    try { this.store.linkSession(entry.session.key, { id: run.sessionId, engine: entry.engine, home: entry.home, ...(entry.cwd ? { cwd: entry.cwd } : {}) }); } catch { /* 잇지 못하면 다음 말은 새 세션에 앞 대화를 실어 보낸다 */ }
   }
 
   // ── 다른 앱의 봇 ──

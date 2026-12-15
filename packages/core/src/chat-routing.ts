@@ -1,6 +1,7 @@
 import { RelayError, invalid } from "./errors.js";
 import { parseChatSend, type ChatDetailResponse, type ChatSendInput } from "./chat.js";
 import { NATIVE_BOT_ENGINES, parseNativeBotEffort, parseNativeBotModel, type NativeBotEffort, type NativeBotEngine } from "./native-bot.js";
+import type { ChatBotTarget, ChatSpaceBrief } from "./chat-space.js";
 
 /*
  * 채팅 하나에서 에이전트를 바꿔 이어 쓰기 위한 계약. 대화의 원본은 채팅방이고, 에이전트 CLI의 세션은 그 대화를 잇는 연결일 뿐이다.
@@ -10,8 +11,11 @@ import { NATIVE_BOT_ENGINES, parseNativeBotEffort, parseNativeBotModel, type Nat
 /** 이 계약의 버전. 화면은 이 값을 아는 경우에만 에이전트 전환을 연다. */
 export const CHAT_ROUTING_VERSION = 1;
 
-/** 말을 받을 에이전트. null은 그 에이전트의 기본값이다(다른 에이전트의 모델·강도를 물려받지 않는다). */
-export type ChatTargetChoice = { engine: NativeBotEngine; model: string | null; effort: NativeBotEffort | null };
+/**
+ * 말을 받을 에이전트. null은 그 에이전트의 기본값이다(다른 에이전트의 모델·강도를 물려받지 않는다).
+ * botId는 스페이스의 채팅에서 말을 받을 봇이다. 스페이스의 채팅에는 꼭 있어야 하고, 봇이 바뀌면 늘 새 세션으로 시작한다.
+ */
+export type ChatTargetChoice = { engine: NativeBotEngine; model: string | null; effort: NativeBotEffort | null; botId?: string };
 
 export const HANDOFF_MODES = ["auto", "recent", "from", "none"] as const;
 export type HandoffMode = (typeof HANDOFF_MODES)[number];
@@ -36,13 +40,20 @@ export const CHAT_ORIGINS = ["unknown", "manual", "schedule", "delivery", "exter
 export type ChatOrigin = (typeof CHAT_ORIGINS)[number];
 
 /** 채팅을 붙잡고 있는 차례. 화면이 진행 카드와 「결과 확인」을 그릴 때 쓴다. */
-export type ChatPendingTurn = { turnId: string; runId: string; requestId: string; state: ChatTurnState; engine: NativeBotEngine | null };
+export type ChatPendingTurn = { turnId: string; runId: string; requestId: string; state: ChatTurnState; engine: NativeBotEngine | null; botId?: string | null; botName?: string | null };
 
 /** 에이전트의 로그인 상태. unknown은 확인할 방법이 없다는 뜻이다(쓸 수는 있다). */
 export type ChatAccountStatus = "ready" | "missing" | "unknown";
 /** 고를 수 있는 에이전트 하나. available이 아니면 reason에 까닭이 있다. live는 답하는 중에 말을 더할 수 있는지, canAsk는 화면에서 허락받을 수 있는지다. */
 export type ChatTargetOption = { engine: NativeBotEngine; available: boolean; reason?: string; live: boolean; canAsk: boolean; accountStatus: ChatAccountStatus };
-export type ChatTargetsResponse = { schemaVersion: 1; routingVersion: typeof CHAT_ROUTING_VERSION; routeVersion: number; activeEngine: NativeBotEngine | null; choices: ChatTargetOption[] };
+/**
+ * choices는 지금 봇으로 쓸 수 있는 에이전트다. 스페이스의 채팅(과 스페이스에서 새로 여는 채팅)에는 space와 bots(배치된 봇마다의 에이전트),
+ * activeBotId(마지막으로 말을 받아들인 봇)가 함께 온다.
+ */
+export type ChatTargetsResponse = {
+  schemaVersion: 1; routingVersion: typeof CHAT_ROUTING_VERSION; routeVersion: number; activeEngine: NativeBotEngine | null; choices: ChatTargetOption[];
+  space?: ChatSpaceBrief | null; bots?: ChatBotTarget[]; activeBotId?: string | null;
+};
 
 /** 넘기지 않은 자료와 까닭. */
 export type ChatExcluded = { reason: string; count: number };
@@ -101,8 +112,9 @@ export function parseNativeBotEngine(value: unknown, field = "engine"): NativeBo
 
 export function parseChatTarget(value: unknown): ChatTargetChoice {
   const target = record(value, "target");
-  only(target, ["engine", "model", "effort"], "target");
-  return { engine: parseNativeBotEngine(target.engine, "target.engine"), model: parseNativeBotModel(target.model), effort: parseNativeBotEffort(target.effort) };
+  only(target, ["engine", "model", "effort", "botId"], "target");
+  const botId = target.botId === undefined || target.botId === null || target.botId === "" ? undefined : id(target.botId, "target.botId");
+  return { engine: parseNativeBotEngine(target.engine, "target.engine"), model: parseNativeBotModel(target.model), effort: parseNativeBotEffort(target.effort), ...(botId ? { botId } : {}) };
 }
 
 function parseScope(value: unknown, withPreview: boolean): HandoffScope & { previewId?: string } {
@@ -172,6 +184,7 @@ export function parseChatRunRef(value: unknown): ChatRunRef {
 
 /**
  * 같은 요청인지 견주는 글. 원문·대상·범위·재시도 원본과 첨부의 순서를 고정한 순서로 적는다(previewId와 보낸 시각은 넣지 않는다).
+ * 봇을 고른 요청만 대상에 봇을 더한다(봇을 고르지 않는 채팅의 글은 앞 버전과 같다).
  * 저장소는 이 글의 SHA-256을 request_hash로 둔다.
  */
 export function chatRequestText(input: Omit<ChatTurnInput, "requestId"> | ChatPreviewInput): string {
@@ -179,7 +192,7 @@ export function chatRequestText(input: Omit<ChatTurnInput, "requestId"> | ChatPr
   return JSON.stringify([
     1, input.text,
     input.attachments.map((item) => [item.kind, item.id ?? null, item.provider ?? null, item.path ?? null, item.name]),
-    [input.target.engine, input.target.model, input.target.effort],
+    [input.target.engine, input.target.model, input.target.effort, ...(input.target.botId ? [input.target.botId] : [])],
     [scope.mode, scope.mode === "from" ? scope.fromMessageId : null],
     input.retryOf ?? null,
   ]);

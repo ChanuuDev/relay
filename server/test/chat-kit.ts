@@ -31,6 +31,16 @@ export class FakePc {
     expect(response.status, JSON.stringify(response.body)).toBe(200);
   }
 
+  /** 봇 여럿을 한꺼번에 알린다(스페이스 시험). 알리지 않은 봇은 이 PC에서 사라진 것으로 친다. */
+  async registerBots(bots: { id: string; name: string; engine?: NativeBotEngine; enabled?: boolean; engines?: BotEngineBinding[] }[]) {
+    const response = await this.post("/api/v1/execution/register", { bots: bots.map((bot) => ({
+      id: bot.id, name: bot.name, description: "", engine: bot.engine ?? "claude", model: null, effort: null, level: "work", ask: false, enabled: bot.enabled ?? true, engines: bot.engines ?? OTHER.map((engine) => binding(engine)), projects: [],
+    })), schedules: [] });
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+  }
+
+  get(path: string) { return this.t.get(path).set("x-relay-device", this.deviceId); }
+
   async start(text: string, extra: Record<string, unknown> = {}): Promise<ChatDetailResponse> {
     const response = await this.post("/api/v1/chats", { target: { adapterId: "native", targetId: `native:${BOT}` }, text, ...extra });
     expect(response.status, JSON.stringify(response.body)).toBe(201);

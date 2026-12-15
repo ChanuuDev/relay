@@ -20,19 +20,21 @@ const GUARDED = ["runs/**", ".grok/**", ".claude/**", ".cursor/**", ".mcp.json"]
 const slashed = (target: string) => target.replaceAll("\\", "/").replace(/\/+$/, "");
 const writes = (pattern: string) => [`Edit(${pattern})`, `Write(${pattern})`];
 
-export function grokPermissions(bot: EngineTurn["bot"], home: string): { mode: "dontAsk" | "bypassPermissions"; allow: string[]; deny: string[] } {
+export function grokPermissions(bot: EngineTurn["bot"], home: string, cwd?: string): { mode: "dontAsk" | "bypassPermissions"; allow: string[]; deny: string[] } {
   if (bot.level === "full") return { mode: "bypassPermissions", allow: [], deny: [] };
   const root = slashed(home);
-  const denied = GUARDED.flatMap((name) => writes(`${root}/${name}`));
+  // 작업 디렉토리에서 띄우면 그 폴더의 설정도 다음 차례의 권한을 바꿀 수 있으므로 함께 막는다.
+  const guarded = [root, ...(cwd && slashed(cwd) !== root ? [slashed(cwd)] : [])];
+  const denied = guarded.flatMap((folder) => GUARDED.filter((name) => folder === root || name !== "runs/**").flatMap((name) => writes(`${folder}/${name}`)));
   const reading = [...RELAY_RULES, ...writes(`${root}/memory/**`)];
   if (bot.level === "read") return { mode: "dontAsk", allow: reading, deny: denied };
   const folders = [root, ...bot.projectPaths.map(slashed)].flatMap((folder) => writes(`${folder}/**`));
   return { mode: "dontAsk", allow: [...new Set([...reading, ...folders, ...bot.allowedTools])], deny: denied };
 }
 
-export function grokArguments(turn: Pick<EngineTurn, "bot" | "home" | "sessionId" | "resume" | "files">): string[] {
+export function grokArguments(turn: Pick<EngineTurn, "bot" | "home" | "cwd" | "sessionId" | "resume" | "files">): string[] {
   const { bot } = turn;
-  const permissions = grokPermissions(bot, turn.home);
+  const permissions = grokPermissions(bot, turn.home, turn.cwd);
   const args = [
     "--prompt-file", turn.files.text, turn.resume ? "-r" : "-s", turn.sessionId, "--output-format", "streaming-messages-json",
     "--permission-mode", permissions.mode, "--no-plan", "--no-auto-update",

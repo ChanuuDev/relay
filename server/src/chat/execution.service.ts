@@ -8,7 +8,7 @@ import {
 import { DB, lockUser, schema, type Db } from "../db/database.js";
 import type { ContextPolicy } from "../db/chat-schema.js";
 import {
-  acceptTurn, attachSession, bindingsOf, botOf, bump, currentSession, digestOf, dispatchOf, finishTurn, insertSteer, lockThread, messagesById, newId, oneMessage, oneThread, oneTurn, readContext, reserveTurn,
+  NATIVE_ADAPTER, acceptTurn, attachSession, bindingsOf, botOf, bump, currentSession, digestOf, dispatchOf, finishTurn, insertSteer, lockThread, messagesById, newId, oneMessage, oneThread, oneTurn, readContext, reserveTurn, spaceOf,
   type DispatchRow, type ThreadRow, type TurnRow,
 } from "./chat.repository.js";
 import { ChatService } from "./chat.service.js";
@@ -130,14 +130,20 @@ export class ExecutionService {
     const built = external || alone ? null : await readContext(tx, userId, threadId, { ...range, scope });
     if (handoff && digestOf(built?.text ?? "") !== handoff.digest) return "확인한 뒤에 앞 대화가 바뀌었습니다. 넘길 내용을 다시 확인한 뒤 보내세요.";
     const earlier = (await tx.select({ id: chatMessages.id }).from(chatMessages).where(and(eq(chatMessages.userId, userId), eq(chatMessages.threadId, threadId), eq(chatMessages.role, "user"), lt(chatMessages.seq, inputs[0]!.seq))).limit(1)).length > 0;
-    const binding = external || !thread.botId ? undefined : (await bindingsOf(tx, userId, thread.botId, dispatch.deviceId)).find((item) => item.engine === turn.targetEngine);
+    // 말을 받을 봇은 차례에 적힌 봇이다(스페이스의 채팅은 질문마다 다를 수 있다). 옛 차례에는 없어 채팅의 봇을 쓴다.
+    const botId = external ? thread.botId : turn.botId ?? thread.botId;
+    const binding = external || !botId ? undefined : (await bindingsOf(tx, userId, botId, dispatch.deviceId)).find((item) => item.engine === turn.targetEngine);
     const consented = Boolean(handoff?.consentAt);
+    const space = turn.spaceId ? await spaceOf(tx, userId, turn.spaceId) : null;
     return {
-      threadId, turnId, runId, generation, kind: turn.kind as ExecutionPlan["kind"], deliveryId: turn.deliveryId, adapterId: thread.adapterId, targetId: thread.targetId, targetName: thread.targetName, botId: thread.botId,
+      threadId, turnId, runId, generation, kind: turn.kind as ExecutionPlan["kind"], deliveryId: turn.deliveryId, adapterId: thread.adapterId,
+      targetId: !external && turn.botId ? `${NATIVE_ADAPTER}:${turn.botId}` : thread.targetId, targetName: (!external && turn.botName) || thread.targetName, botId,
       engine: turn.targetEngine as ExecutionEngine, model: turn.requestedModel, effort: turn.effort as NativeBotEffort | null, title: thread.title, messageId: inputs[0]!.id,
       text: inputs.map((row) => row.body).filter((item) => item.trim()).join("\n\n"), attachments: inputs.flatMap((row) => row.attachments), first: external ? !earlier : !run.resume,
       session: run.sessionKey ? { key: run.sessionKey, resume: run.resume } : null, context: built?.text ?? "", history: external ? await this.historyOf(tx, thread, inputs[0]!.seq) : [], memory: turn.contextPolicy.memory !== false,
       consented, accountScope: binding?.accountScope ?? null, policyDigest: run.policyDigest, workspaceScope: binding?.workspaceScope ?? null, externalRef: thread.externalRef,
+      // 작업 디렉토리는 접수할 때의 것을 쓴다. 그 뒤에 스페이스의 설정을 바꿔도 이미 접수한 차례는 따라가지 않는다.
+      space: turn.spaceId ? { id: turn.spaceId, name: space?.name ?? "", workDir: turn.workDir } : null,
     };
   }
 
@@ -346,12 +352,13 @@ export class ExecutionService {
       }
       // 이어 가는 예약·전달만 앞 대화를 잇는다. 봇의 에이전트를 바꿨거나 계정이 달라졌으면 사람이 확인할 수 없으므로 앞 대화를 싣지 않는다.
       const session = await currentSession(tx, userId, thread.id);
-      const same = input.keep && Boolean(session) && session!.engine === engine && session!.accountScope === binding.accountScope;
+      const same = input.keep && Boolean(session) && session!.engine === engine && session!.accountScope === binding.accountScope && (session!.botId ?? bot.id) === bot.id && session!.workScope === "";
       const resume = same && session!.verified && Boolean(binding.accountScope) && session!.workspaceScope === binding.workspaceScope && session!.deviceId === deviceId && session!.contextEpoch === thread.contextEpoch;
       const policy: ContextPolicy = same ? thread.contextPolicy : { ...thread.contextPolicy, alone: true };
       const reserved = await reserveTurn(tx, thread, {
         requestId: input.requestId, requestHash: hash, kind: input.kind, deliveryId: input.deliveryId, engine, source: (thread.activeEngine ?? null) as NativeBotEngine | null, model: thread.model, effort: thread.effort as NativeBotEffort | null,
         text: input.text, attachments: [], epoch: thread.contextEpoch, startId: thread.contextStartId, policy, session: resume ? { key: session!.id, resume: true } : { key: newId("ses"), resume: false }, policyDigest: binding.policyDigest,
+        bot: { id: bot.id, name: bot.name },
       });
       await bump(tx, userId);
       return { schemaVersion: 1, threadId: thread.id, turnId: reserved.turnId, runId: reserved.runId, replayed: false };

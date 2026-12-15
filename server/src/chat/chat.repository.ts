@@ -1,14 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   CHAT_LIVE_TURN_STATES, CHAT_ROUTING_VERSION, HANDOFF_WINDOW_BYTES, HANDOFF_WINDOW_ROWS, NATIVE_BOT_ENGINE_LABELS, RelayError, buildContext, chatPreviewOf,
-  type BotEngineBinding, type BuiltContext, type ChatAttachment, type ChatHandoffNote, type ChatMessage, type ChatOrigin, type ChatPendingTurn, type ChatThread, type ContextMessage, type ExecutionEngine, type HandoffMode, type HandoffScope,
-  type NativeBotEffort, type NativeBotEngine, type SessionReport, type TurnKind,
+  type BotEngineBinding, type BuiltContext, type ChatAttachment, type ChatBotSetting, type ChatBotTarget, type ChatHandoffNote, type ChatMessage, type ChatOrigin, type ChatPendingTurn, type ChatSpace, type ChatSpaceBrief, type ChatThread, type ContextMessage,
+  type ExecutionEngine, type HandoffMode, type HandoffScope, type NativeBotEffort, type NativeBotEngine, type SessionReport, type TurnKind,
 } from "@relay/core";
 import { schema, type Db } from "../db/database.js";
 import type { ContextPolicy } from "../db/chat-schema.js";
 
-const { botDeviceBindings, botRuns, chatAgentSessions, chatDispatch, chatHandoffs, chatMessages, chatMeta, chatSteers, chatThreads, chatTurns, nativeBots } = schema;
+const { botDeviceBindings, botRuns, chatAgentSessions, chatDispatch, chatHandoffs, chatMessages, chatMeta, chatSpaceBots, chatSpaces, chatSteers, chatThreads, chatTurns, nativeBots } = schema;
 
 export type ThreadRow = typeof chatThreads.$inferSelect;
 export type TurnRow = typeof chatTurns.$inferSelect;
@@ -17,6 +17,7 @@ export type RunRow = typeof botRuns.$inferSelect;
 export type DispatchRow = typeof chatDispatch.$inferSelect;
 export type SessionRow = typeof chatAgentSessions.$inferSelect;
 export type BotRow = typeof nativeBots.$inferSelect;
+export type SpaceRow = typeof chatSpaces.$inferSelect;
 
 export const NATIVE_ADAPTER = "native";
 /** 봇이 있는 PC가 아직 이 말을 집어 가지 않았을 때 보이는 까닭. PC가 집어 가면 그 PC의 진행이 대신한다. */
@@ -34,7 +35,7 @@ export const notFound = (what = "채팅") => new RelayError("NOT_FOUND", `${what
 export const switchable = (thread: Pick<ThreadRow, "adapterId" | "origin">) => thread.adapterId === NATIVE_ADAPTER && thread.origin === "manual";
 
 export function pendingOf(turn: TurnRow, runId: string): ChatPendingTurn {
-  return { turnId: turn.id, runId, requestId: turn.requestId, state: turn.state as ChatPendingTurn["state"], engine: nativeEngine(turn.targetEngine) };
+  return { turnId: turn.id, runId, requestId: turn.requestId, state: turn.state as ChatPendingTurn["state"], engine: nativeEngine(turn.targetEngine), ...(turn.botId ? { botId: turn.botId, botName: turn.botName } : {}) };
 }
 
 export function threadView(row: ThreadRow, extra: { pending?: ChatPendingTurn | null; asking?: boolean } = {}): ChatThread {
@@ -43,7 +44,7 @@ export function threadView(row: ThreadRow, extra: { pending?: ChatPendingTurn | 
     externalRef: row.externalRef, error: row.error, messageCount: row.messageCount, createdAt: row.createdAt.getTime(), updatedAt: row.updatedAt.getTime(), lastMessageAt: row.lastMessageAt.getTime(),
     ...(row.model ? { model: row.model } : {}), ...(row.effort ? { effort: row.effort as NativeBotEffort } : {}), ...(extra.asking ? { asking: true } : {}),
     ...(switchable(row) ? { routingVersion: CHAT_ROUTING_VERSION } : {}), routeVersion: row.routeVersion, activeEngine: nativeEngine(row.activeEngine), origin: row.origin as ChatOrigin,
-    pendingTurn: extra.pending ?? null, deviceId: row.executionDeviceId,
+    pendingTurn: extra.pending ?? null, deviceId: row.executionDeviceId, ...(row.spaceId ? { spaceId: row.spaceId } : {}),
   };
 }
 
@@ -58,6 +59,7 @@ export function messageView(row: MessageRow, handoff?: ChatHandoffNote): ChatMes
     id: row.id, threadId: row.threadId, seq: row.seq, role: row.role as ChatMessage["role"], state: row.state as ChatMessage["state"], text: row.body, attachments: row.attachments, activity: row.activity, error: row.error,
     createdAt: row.createdAt.getTime(), updatedAt: row.updatedAt.getTime(), ...(row.turnId ? { turnId: row.turnId } : {}),
     ...(row.role === "assistant" ? { engine: nativeEngine(row.engine), observedModel: row.observedModel, switchedFrom: nativeEngine(row.switchedFrom), ...(handoff ? { handoff } : {}) } : {}), ...(row.pinned ? { pinned: true } : {}),
+    ...(row.role === "assistant" && row.botId ? { botId: row.botId, botName: row.botName, ...(row.switchedBot ? { switchedBot: row.switchedBot } : {}) } : {}),
     ...(row.role === "user" && !row.delivered ? { delivered: false } : {}),
   };
 }
@@ -108,6 +110,74 @@ export async function bindingsOf(db: Db, userId: string, botId: string, deviceId
   const [row] = await db.select({ engines: botDeviceBindings.engines }).from(botDeviceBindings)
     .where(and(eq(botDeviceBindings.userId, userId), eq(botDeviceBindings.botId, botId), eq(botDeviceBindings.deviceId, deviceId))).limit(1);
   return row?.engines ?? [];
+}
+
+// ── 스페이스 ─────────────────────────────────────────────
+
+export async function spaceOf(db: Db, userId: string, id: string): Promise<SpaceRow | null> {
+  const [row] = await db.select().from(chatSpaces).where(and(eq(chatSpaces.userId, userId), eq(chatSpaces.id, id))).limit(1);
+  return row ?? null;
+}
+
+/** 스페이스에 배치한 봇의 ID(배치한 순서). */
+export async function placedIn(db: Db, userId: string, spaceId: string): Promise<string[]> {
+  const rows = await db.select({ botId: chatSpaceBots.botId }).from(chatSpaceBots).where(and(eq(chatSpaceBots.userId, userId), eq(chatSpaceBots.spaceId, spaceId))).orderBy(asc(chatSpaceBots.position), asc(chatSpaceBots.createdAt), asc(chatSpaceBots.botId));
+  return rows.map((row) => row.botId);
+}
+
+/** 세션을 이어도 되는 자리인지 가르는 값. 스페이스와 그 작업 디렉토리가 같아야 같은 세션을 잇는다. 스페이스 밖의 채팅은 빈 값이다. */
+export const workScopeOf = (space: Pick<SpaceRow, "id" | "workDir"> | null): string => (space ? digestOf("space", space.id, space.workDir ?? "").slice(0, 32) : "");
+
+export const spaceBrief = (row: SpaceRow): ChatSpaceBrief => ({ id: row.id, name: row.name, version: row.version, workDir: row.workDir, workDirName: row.workDirName });
+
+/** 스페이스들을 배치된 봇과 채팅 수까지 붙여 화면에 보일 꼴로 만든다. */
+export async function spaceViews(db: Db, userId: string, rows: readonly SpaceRow[]): Promise<ChatSpace[]> {
+  if (!rows.length) return [];
+  const ids = rows.map((row) => row.id);
+  const placed = await db.select({ spaceId: chatSpaceBots.spaceId, botId: chatSpaceBots.botId, bot: nativeBots }).from(chatSpaceBots)
+    .leftJoin(nativeBots, and(eq(nativeBots.userId, chatSpaceBots.userId), eq(nativeBots.id, chatSpaceBots.botId)))
+    .where(and(eq(chatSpaceBots.userId, userId), inArray(chatSpaceBots.spaceId, ids))).orderBy(asc(chatSpaceBots.position), asc(chatSpaceBots.createdAt), asc(chatSpaceBots.botId));
+  const bound = await db.select({ botId: botDeviceBindings.botId, deviceId: botDeviceBindings.deviceId }).from(botDeviceBindings).where(eq(botDeviceBindings.userId, userId));
+  const on = new Set(bound.map((row) => `${row.deviceId}\n${row.botId}`));
+  const counts = await db.select({ spaceId: chatThreads.spaceId, n: sql<number>`count(*)::int` }).from(chatThreads).where(and(eq(chatThreads.userId, userId), inArray(chatThreads.spaceId, ids))).groupBy(chatThreads.spaceId);
+  const chats = new Map(counts.map((row) => [row.spaceId, row.n]));
+  return rows.map((row) => ({
+    id: row.id, name: row.name, deviceId: row.executionDeviceId, workDir: row.workDir, workDirName: row.workDirName, version: row.version,
+    bots: placed.filter((item) => item.spaceId === row.id).map(({ botId, bot }) => {
+      const missing = !bot || Boolean(bot.deletedAt) || !on.has(`${row.executionDeviceId}\n${botId}`);
+      return { botId, name: bot?.name ?? "지워진 봇", description: bot?.description ?? "", engine: (bot?.engine ?? "claude") as NativeBotEngine, enabled: bot?.enabled ?? false, ...(missing ? { missing: true } : {}) };
+    }),
+    chats: chats.get(row.id) ?? 0, createdAt: row.createdAt.getTime(), updatedAt: row.updatedAt.getTime(),
+  }));
+}
+
+/**
+ * 스페이스에서 고를 수 있는 봇과 봇마다 쓸 수 있는 에이전트. threadId를 주면 그 채팅에서 봇이 마지막으로 받아들인 설정(last)을 함께 준다.
+ * 지워졌거나 실행 PC에 없는 봇도 목록에는 남긴다(보낼 수 없는 까닭을 보인다).
+ */
+export async function botTargetsOf(db: Db, userId: string, space: SpaceRow, threadId: string | null): Promise<ChatBotTarget[]> {
+  const ids = await placedIn(db, userId, space.id);
+  if (!ids.length) return [];
+  const bots = new Map((await db.select().from(nativeBots).where(and(eq(nativeBots.userId, userId), inArray(nativeBots.id, ids)))).map((row) => [row.id, row]));
+  const bindings = new Map((await db.select().from(botDeviceBindings).where(and(eq(botDeviceBindings.userId, userId), eq(botDeviceBindings.deviceId, space.executionDeviceId), inArray(botDeviceBindings.botId, ids)))).map((row) => [row.botId, row.engines]));
+  const last = new Map<string, ChatBotSetting>();
+  if (threadId) {
+    const turns = await db.select({ botId: chatTurns.botId, engine: chatTurns.targetEngine, model: chatTurns.requestedModel, effort: chatTurns.effort }).from(chatTurns)
+      .where(and(eq(chatTurns.userId, userId), eq(chatTurns.threadId, threadId), isNotNull(chatTurns.acceptedAt), isNotNull(chatTurns.botId))).orderBy(desc(chatTurns.acceptedAt));
+    for (const turn of turns) if (!last.has(turn.botId!) && nativeEngine(turn.engine)) last.set(turn.botId!, { engine: turn.engine as NativeBotEngine, model: turn.model, effort: turn.effort as NativeBotEffort | null });
+  }
+  return ids.map((botId): ChatBotTarget => {
+    const bot = bots.get(botId), engines = bindings.get(botId);
+    const gone = !bot || Boolean(bot.deletedAt);
+    const choices = gone ? [] : (engines ?? []).map(({ engine, available, reason, live, canAsk, accountStatus }) => ({ engine, available, ...(reason ? { reason } : {}), live, canAsk, accountStatus }));
+    const reason = gone ? "지워진 봇입니다. 배치에서 빼거나 다른 봇을 골라 주세요." : !engines ? "이 스페이스의 PC에 없는 봇입니다. 그 PC에서 Relay를 켠 뒤 다시 확인해 주세요." : !bot.enabled ? "꺼 둔 봇입니다. 봇 설정에서 켠 뒤 다시 보내 주세요."
+      : !choices.some((item) => item.available) ? "지금 쓸 수 있는 에이전트가 없습니다." : null;
+    return {
+      botId, name: bot?.name ?? "지워진 봇", description: bot?.description ?? "",
+      defaults: { engine: (bot?.engine ?? "claude") as NativeBotEngine, model: bot?.model ?? null, effort: (bot?.effort ?? null) as NativeBotEffort | null },
+      last: last.get(botId) ?? null, choices, available: !reason, ...(reason ? { reason } : {}),
+    };
+  });
 }
 
 export async function currentSession(db: Db, userId: string, threadId: string): Promise<SessionRow | null> {
@@ -165,6 +235,10 @@ export type ReserveInput = {
   inputs?: readonly MessageRow[]; retryOf?: string | null;
   epoch: number; startId: string | null; policy: ContextPolicy;
   session: { key: string; resume: boolean } | null; policyDigest: string | null;
+  /** 말을 받을 봇과 그 앞의 봇(봇이 바뀔 때만). 없으면 채팅의 봇이다. */
+  bot?: { id: string; name: string } | null; sourceBot?: { id: string; name: string } | null;
+  /** 이 차례를 접수할 때의 스페이스와 작업 디렉토리. */
+  space?: { id: string; workDir: string | null; workScope: string } | null;
   handoff?: { mode: HandoffScope["mode"]; built: BuiltContext; policyVersion: number; digest: string; consented: boolean } | null;
 };
 
@@ -179,6 +253,8 @@ export async function reserveTurn(tx: Db, thread: ThreadRow, input: ReserveInput
     userId, threadId, id: turnId, requestId: input.requestId, requestHash: input.requestHash, kind: input.kind, deliveryId: input.deliveryId, inputIds, replyId, retryOf: input.retryOf ?? null,
     sourceEngine: input.source, targetEngine: input.engine, requestedModel: input.model, effort: input.effort, expectedVersion: thread.routeVersion, contextEpoch: input.epoch,
     contextStartId: input.startId, contextPolicy: input.policy, state: "queued", createdAt: at,
+    botId: input.bot?.id ?? null, botName: input.bot?.name ?? null, sourceBotId: input.sourceBot?.id ?? null, sourceBotName: input.sourceBot?.name ?? null,
+    spaceId: input.space?.id ?? null, workDir: input.space?.workDir ?? null, workScope: input.space?.workScope ?? "",
   });
   let seq = thread.nextSeq, added = 1;
   if (!input.inputs?.length) {
@@ -187,13 +263,14 @@ export async function reserveTurn(tx: Db, thread: ThreadRow, input: ReserveInput
   }
   await tx.insert(chatMessages).values({
     userId, threadId, id: replyId, seq, turnId, role: "assistant", state: "working", body: "", engine: input.engine, activity: { tools: 0, notes: [], errors: [], steps: [], queued: true, waiting: WAITING_PC }, createdAt: at, updatedAt: at,
+    botId: input.bot?.id ?? null, botName: input.bot?.name ?? null,
   });
   if (input.handoff) await tx.insert(chatHandoffs).values({
     userId, threadId, turnId, mode: input.handoff.mode, sourceEpoch: thread.contextEpoch, boundaryMessageId: input.handoff.built.startId, includedIds: input.handoff.built.includedIds, omitted: input.handoff.built.excluded,
     charCount: input.handoff.built.charCount, policyVersion: input.handoff.policyVersion, digest: input.handoff.digest, consentAt: input.handoff.consented ? at : null,
   });
   await tx.insert(botRuns).values({
-    userId, id: runId, botId: thread.botId, deviceId: thread.executionDeviceId, kind: input.kind, threadId, turnId, deliveryId: input.deliveryId, engine: input.engine,
+    userId, id: runId, botId: input.bot?.id ?? thread.botId, deviceId: thread.executionDeviceId, kind: input.kind, threadId, turnId, deliveryId: input.deliveryId, engine: input.engine,
     sessionKey: input.session?.key ?? null, resume: input.session?.resume ?? false, state: "queued", policyDigest: input.policyDigest, preparedAt: at, queuedAt: at,
   });
   await tx.insert(chatDispatch).values({ userId, threadId, turnId, deviceId: thread.executionDeviceId, runId, state: "ready", createdAt: at });
@@ -212,7 +289,7 @@ export const oneMessage = (turn: Pick<TurnRow, "userId" | "threadId">, id: strin
 export async function attachSession(tx: Db, turn: TurnRow, deviceId: string, session: SessionReport, at = new Date()) {
   const current = await currentSession(tx, turn.userId, turn.threadId);
   const verified = session.verified && session.accountScope !== null;
-  const values = { accountScope: session.accountScope, workspaceScope: session.workspaceScope, contextEpoch: turn.contextEpoch, lastAcceptedTurnId: turn.id, verified };
+  const values = { accountScope: session.accountScope, workspaceScope: session.workspaceScope, contextEpoch: turn.contextEpoch, lastAcceptedTurnId: turn.id, verified, botId: turn.botId, workScope: turn.workScope };
   const own = (id: string) => and(eq(chatAgentSessions.userId, turn.userId), eq(chatAgentSessions.threadId, turn.threadId), eq(chatAgentSessions.id, id));
   if (current?.id === session.key) { await tx.update(chatAgentSessions).set(values).where(own(current.id)); return; }
   if (current) await tx.update(chatAgentSessions).set({ retiredAt: at }).where(own(current.id));
@@ -235,13 +312,16 @@ export async function acceptTurn(tx: Db, thread: ThreadRow, turn: TurnRow, devic
   const native = nativeEngine(turn.targetEngine), switched = native && turn.sourceEngine && turn.sourceEngine !== native ? turn.sourceEngine : null;
   if (report.session) await attachSession(tx, turn, deviceId, report.session);
   await tx.update(chatMessages).set({ delivered: true, error: null }).where(and(eq(chatMessages.userId, userId), eq(chatMessages.threadId, threadId), inArray(chatMessages.id, turn.inputIds)));
-  await tx.update(chatMessages).set({ switchedFrom: switched, observedModel: report.model }).where(oneMessage(turn, turn.replyId));
+  // 봇이 바뀐 것도 새 봇이 말을 받아들였을 때만 채팅에 남는다.
+  const moved = Boolean(turn.botId && turn.sourceBotId && turn.sourceBotId !== turn.botId);
+  await tx.update(chatMessages).set({ switchedFrom: switched, observedModel: report.model, ...(moved ? { switchedBot: turn.sourceBotName ?? "" } : {}) }).where(oneMessage(turn, turn.replyId));
   await tx.update(chatHandoffs).set({ consumedAt: new Date() }).where(and(eq(chatHandoffs.userId, userId), eq(chatHandoffs.threadId, threadId), eq(chatHandoffs.turnId, turn.id)));
   const { alone: _alone, ...policy } = turn.contextPolicy;
   const next = {
     contextEpoch: turn.contextEpoch, contextStartId: turn.contextStartId, contextPolicy: policy,
     ...(native ? { activeEngine: native, agent: NATIVE_BOT_ENGINE_LABELS[native], model: turn.requestedModel, effort: turn.effort } : {}),
     ...(report.session ? { activeSessionKey: report.session.key } : {}),
+    ...(native && turn.botId && turn.botId !== thread.botId ? { botId: turn.botId, targetId: `${NATIVE_ADAPTER}:${turn.botId}`, targetName: turn.botName ?? thread.targetName } : {}),
   };
   await tx.update(chatThreads).set(next).where(oneThread(thread));
   Object.assign(thread, next);

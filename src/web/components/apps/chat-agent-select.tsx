@@ -16,7 +16,7 @@ export function EngineMark({ engine, size = 18 }: { engine: NativeBotEngine; siz
 
 const NARROW = "(max-width: 640px)";
 const watchNarrow = (changed: () => void) => { const query = matchMedia(NARROW); query.addEventListener("change", changed); return () => query.removeEventListener("change", changed); };
-const useNarrow = () => useSyncExternalStore(watchNarrow, () => matchMedia(NARROW).matches);
+export const useNarrow = () => useSyncExternalStore(watchNarrow, () => matchMedia(NARROW).matches);
 
 /** 모드는 봇 설정과 같은 값을 사용한다. 다른 엔진으로 넘길 때는 실제로 적용되는 권한을 표시한다. */
 export function ModeSelect({ bot, engine, disabled, onChange, onClose }: {
@@ -56,7 +56,7 @@ export function ModeSelect({ bot, engine, disabled, onChange, onClose }: {
 }
 
 /** 한 묶음 안에서 화살표로 옮겨 다닌다. 고르는 것은 Enter·Space다(쓸 수 없는 것도 까닭을 읽을 수 있게 지나간다). */
-function roam(event: KeyboardEvent<HTMLElement>) {
+export function roam(event: KeyboardEvent<HTMLElement>) {
   const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 0;
   if (!step && event.key !== "Home" && event.key !== "End") return;
   const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(":scope > [role=radio]")), at = items.indexOf(document.activeElement as HTMLElement);
@@ -65,7 +65,7 @@ function roam(event: KeyboardEvent<HTMLElement>) {
   event.stopPropagation();
   items[event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (at + step + items.length) % items.length]?.focus();
 }
-const focusChecked = (event: Event) => { event.preventDefault(); (event.currentTarget as HTMLElement).querySelector<HTMLElement>("[role=radio][aria-checked=true]")?.focus({ preventScroll: true }); };
+export const focusChecked = (event: Event) => { event.preventDefault(); (event.currentTarget as HTMLElement).querySelector<HTMLElement>("[role=radio][aria-checked=true]")?.focus({ preventScroll: true }); };
 
 const ACCOUNT: Record<ChatTargetOption["accountStatus"], string> = { ready: "로그인 확인됨", unknown: "로그인 확인 안 됨", missing: "로그인 정보를 찾지 못함" };
 /** 원래 에이전트와 견줘 좁아지는 권한. */
@@ -240,12 +240,12 @@ function AgentSheet({ open, onOpenChange, trigger, threadId, bot, route, onClose
 }
 
 /** 입력창 위의 띠: 다음 말이 다른 곳으로 가거나 범위를 따로 정했을 때만 보인다. waiting이면 다른 에이전트가 아직 답하는 중이다. */
-export function RouteStrip({ threadId, route, waiting, missing, onClose }: { threadId: string; route: RouteView; waiting: boolean; missing: readonly string[]; onClose: () => void }) {
+export function RouteStrip({ threadId, route, waiting, missing, botName, onClose }: { threadId: string; route: RouteView; waiting: boolean; missing: readonly string[]; /** 봇을 바꿔 보낼 때 그 봇의 이름. */ botName?: string; onClose: () => void }) {
   const [open, setOpen] = useState(false);
-  const label = NATIVE_BOT_ENGINE_LABELS[route.target.engine], closing = useRef(false);
+  const label = route.changing && botName ? botName : NATIVE_BOT_ENGINE_LABELS[route.target.engine], closing = useRef(false);
   if (!route.chosen || (!route.switching && route.scope.mode === "auto")) return null;
   const pickScope = (scope: HandoffScope) => { useRoute.getState().choose(threadId, { scope }); if (scope.mode !== "from") setOpen(false); };
-  return <div className="chat-route" role="group" aria-label="다음 말을 받을 에이전트">
+  return <div className="chat-route" role="group" aria-label={route.changing ? "다음 말을 받을 봇" : "다음 말을 받을 에이전트"}>
     <div className="chat-route-line">
       <EngineMark engine={route.target.engine} size={18} />
       <span className="chat-route-text" role="status">{waiting ? <>답이 끝나면 <b>{label}</b>에게 보낼 수 있습니다</> : route.switching ? <>다음 말은 <b>{label}</b>에게 보냅니다</> : <><b>{label}</b>에서 새로 이어 갑니다</>}</span>
@@ -259,8 +259,8 @@ export function RouteStrip({ threadId, route, waiting, missing, onClose }: { thr
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
-      <button type="button" className="chat-icon-button" aria-label="선택 취소" title="선택 취소: 쓰던 에이전트에게 보냅니다" onClick={() => { closing.current = true; useRoute.getState().reset(threadId); onClose(); }}><X aria-hidden="true" /></button>
+      <button type="button" className="chat-icon-button" aria-label="선택 취소" title={route.changing ? "선택 취소: 쓰던 봇에게 보냅니다" : "선택 취소: 쓰던 에이전트에게 보냅니다"} onClick={() => { closing.current = true; useRoute.getState().reset(threadId); onClose(); }}><X aria-hidden="true" /></button>
     </div>
-    {missing.length > 0 && <p className="chat-route-warn" role="status"><TriangleAlert aria-hidden="true" /><span>{label}에는 없는 명령입니다: {missing.map((name) => `/${name}`).join(", ")}. 그대로 보내면 글자로만 전해집니다.</span></p>}
+    {missing.length > 0 && <p className="chat-route-warn" role="status"><TriangleAlert aria-hidden="true" /><span>{NATIVE_BOT_ENGINE_LABELS[route.target.engine]}에는 없는 명령입니다: {missing.map((name) => `/${name}`).join(", ")}. 그대로 보내면 글자로만 전해집니다.</span></p>}
   </div>;
 }

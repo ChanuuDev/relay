@@ -320,6 +320,12 @@ describe("한도 도달 자동 대기·재시작 및 계정 전환 재개", () =
     expect(pcChatRequest("POST", "/api/v1/bots/native/accounts/rename")).toBe(true);
     expect(pcChatRequest("POST", "/api/v1/bots/native/accounts/delete")).toBe(true);
     expect(pcChatRequest("POST", "/api/v1/bots/native/rate-limit/resume")).toBe(true);
+    // 스페이스: 목록·만들기, 고치기·지우기(POST), 고를 봇 읽기(GET), 채팅 옮기기(POST).
+    for (const [method, route, allowed] of [
+      ["GET", "/api/v1/chats/spaces", true], ["POST", "/api/v1/chats/spaces", true], ["POST", "/api/v1/chats/spaces/spc_1", true], ["GET", "/api/v1/chats/spaces/spc_1", false],
+      ["POST", "/api/v1/chats/spaces/spc_1/delete", true], ["GET", "/api/v1/chats/spaces/spc_1/targets", true], ["POST", "/api/v1/chats/spaces/spc_1/targets", false],
+      ["POST", "/api/v1/chats/cht_1/space", true], ["GET", "/api/v1/chats/cht_1/space", false], ["POST", "/api/v1/chats/spaces/spc_1/open", false],
+    ] as const) expect([method, route, pcChatRequest(method, route)]).toEqual([method, route, allowed]);
 
     const home = path.join(f.dir, "home");
     mkdirSync(path.join(home, ".claude"), { recursive: true });

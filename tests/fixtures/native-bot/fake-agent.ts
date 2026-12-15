@@ -119,7 +119,10 @@ if (scenario === "ask") {
 if (scenario === "more") await waitFor(() => words.length > 1);
 // 조금 있다가 답한다. 그사이 사용자가 지난 말을 읽는 장면에 쓴다.
 if (scenario === "later") await new Promise((done) => setTimeout(done, 3000));
-const heard = words.join(" + ");
+// `#where`: 어느 폴더에서 떴고 어떤 폴더와 설정을 받았는지 답에 적는다(스페이스의 작업 디렉토리 시험).
+const added = args.filter((_, index) => args[index - 1] === "--add-dir").join("|");
+const where = said.includes("#where") ? ` [cwd:${process.cwd()}] [add-dir:${added}] [sources:${value("--setting-sources") ?? "all"}] [md:${process.env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD ?? "0"}] [note:${value("--append-system-prompt") ? "yes" : "no"}]` : "";
+const heard = words.join(" + ") + where;
 // 여러 바이트 글자가 조각으로 나뉘어 와도 깨지지 않는지 보려고 한 줄을 둘로 나눠 쓴다.
 const line = `${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: `받은 말: ${heard}` }] }, parent_tool_use_id: null })}\n`;
 const bytes = Buffer.from(line, "utf8");

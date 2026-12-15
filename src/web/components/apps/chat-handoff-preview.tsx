@@ -42,8 +42,13 @@ function PreviewBody({ review, onClosed }: { review: RouteReview; onClosed: () =
   // 창을 띄운 그 Enter가 이어서 눌려 곧바로 보내지지 않게, 잠깐 뒤부터 받는다.
   const armed = useRef(false);
   useEffect(() => { const timer = window.setTimeout(() => { armed.current = true; }, 300); return () => window.clearTimeout(timer); }, []);
-  const from: NativeBotEngine = thread ? activeEngineOf(thread, bot) : request.target.engine, to = request.target.engine, label = NATIVE_BOT_ENGINE_LABELS[to];
-  const switching = from !== to;
+  // 스페이스의 채팅에서 다른 봇에게 넘기면 에이전트가 같아도 상대가 바뀐다. 그때는 봇의 이름으로 묻는다.
+  const nextId = request.target.botId, changing = Boolean(thread?.spaceId && nextId && nextId !== nativeBotId(thread.targetId));
+  const nextName = useChat((state) => (changing ? state.targets[threadId]?.data?.bots?.find((item) => item.botId === nextId)?.name : undefined));
+  const nextBot = useNativeBots((state) => (changing ? state.items.find((item) => item.id === nextId) : undefined));
+  const from: NativeBotEngine = thread ? activeEngineOf(thread, bot) : request.target.engine, to = request.target.engine;
+  const label = (changing && (nextName ?? nextBot?.name)) || NATIVE_BOT_ENGINE_LABELS[to];
+  const switching = from !== to || changing;
   const left = preview?.fresh ? excludedText(preview.excludedReasons) : "";
 
   return <Dialog.Content className="chat-handoff material-menu" aria-describedby="chat-handoff-summary" aria-busy={busy ? true : undefined}

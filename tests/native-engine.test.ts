@@ -36,6 +36,21 @@ describe("Claude 엔진: 인자와 권한", () => {
     expect(permissions.deny.join()).not.toContain("Bash(relay");
   });
 
+  test("스페이스의 작업 디렉토리에서 띄우면 집 폴더를 더해 지침을 읽고, 그 폴더의 프로젝트 설정이 권한을 넓히지 못하게 한다", () => {
+    const work = command({ projectPaths: ["C:/work/relay"] }, { cwd: "C:/work/relay" });
+    expect(work.args.join(" ")).toContain("--add-dir C:/relay/bots/bot_1 --add-dir C:/work/relay --setting-sources user --append-system-prompt Relay 안내:");
+    expect(work.env).toEqual({ CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" });
+    // 기억은 어디서 띄우든 집 폴더에 둔다.
+    expect(work.settings.autoMemoryDirectory).toBe(path.join("C:/relay/bots/bot_1", "memory"));
+    const full = command({ level: "full" }, { cwd: "C:/work/relay" });
+    expect(full.args).toContain("--add-dir");
+    expect(full.args).not.toContain("--setting-sources");
+    // 집 폴더에서 띄우는 차례는 그대로다.
+    const home = command({}, { cwd: "C:/relay/bots/bot_1" });
+    expect(home.args).not.toContain("--append-system-prompt");
+    expect(home.env).toBeUndefined();
+  });
+
   test("읽기 수준은 dontAsk로 돌고, 도구를 줄이며, Read를 이름만 허락하지 않고, Relay 외의 추가 명령은 열지 않는다", () => {
     const { args, settings } = command({ level: "read", allowedTools: ["Bash(git status *)"] });
     expect(args.slice(args.indexOf("--permission-mode"), args.indexOf("--strict-mcp-config"))).toEqual(["--permission-mode", "dontAsk", "--tools", "Read,Glob,Grep,Bash,Skill,Write,Edit"]);

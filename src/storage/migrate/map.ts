@@ -114,13 +114,13 @@ export function* fromSqlite(db: Database, entity: TransferEntity, context: MapCo
         return { data: {
           id: raw.id, adapter_id: raw.adapter_id, target_id: raw.target_id, target_name: raw.target_name, bot_id: native ? String(raw.target_id).replace(/^native:/, "") : null, execution_device_id: context.deviceId, agent: raw.agent, origin: legacy!.origin(raw, ref),
           title: raw.title, state: raw.state, preview: raw.preview, external_ref: withoutSession(raw.adapter_id, ref), error: raw.error, model: filled(raw.model), effort: filled(raw.effort),
-          route_version: 0, context_epoch: 0, context_start_id: null, context_policy: {}, active_engine: engine, active_session_key: null, next_seq: size.last + 1, message_count: size.n,
+          route_version: 0, context_epoch: 0, context_start_id: null, context_policy: {}, active_engine: engine, active_session_key: null, next_seq: size.last + 1, message_count: size.n, space_id: null,
           created_at: time(raw.created_at), updated_at: time(raw.updated_at), last_message_at: time(raw.last_message_at),
         } };
       }
       case "chat_messages": return { data: {
         thread_id: raw.thread_id, id: raw.id, seq: raw.seq, turn_id: null, role: raw.role, state: raw.state, body: raw.text, attachments: context.files.hide(json(raw.attachments_json) as ChatAttachment[]), activity: jsonOrNull(raw.activity_json), error: raw.error,
-        engine: raw.role === "assistant" ? threadEngine!.get(String(raw.thread_id)) ?? null : null, observed_model: null, switched_from: null, delivered: true, pinned_for_handoff: false, created_at: time(raw.created_at), updated_at: time(raw.updated_at),
+        engine: raw.role === "assistant" ? threadEngine!.get(String(raw.thread_id)) ?? null : null, observed_model: null, switched_from: null, delivered: true, pinned_for_handoff: false, bot_id: null, bot_name: null, switched_bot: null, created_at: time(raw.created_at), updated_at: time(raw.updated_at),
       } };
       case "bot_runs": return { data: {
         id: raw.id, bot_id: raw.bot_id, device_id: context.deviceId, kind: raw.kind, thread_id: raw.thread_id, turn_id: null, delivery_id: raw.delivery_id, engine: legacy!.engines.get(String(raw.bot_id)) ?? null, session_key: null, resume: bool(raw.resume), state: raw.state,
@@ -132,7 +132,7 @@ export function* fromSqlite(db: Database, entity: TransferEntity, context: MapCo
     }
   };
   // PostgreSQL에만 있는 표다.
-  if (["chat_turns", "chat_agent_sessions", "chat_handoffs"].includes(entity.name)) return;
+  if (["chat_spaces", "chat_space_bots", "chat_turns", "chat_agent_sessions", "chat_handoffs"].includes(entity.name)) return;
   const sort = entity.name === "bot_runs" ? ["queued_at", "rowid"] : entity.key;
   for (const raw of readTable(db, entity.name, sort)) {
     try { const row = convert(raw); checkValue(row.data); yield row; }
@@ -150,7 +150,9 @@ export function fromPostgres(entity: TransferEntity, row: TransferRow, context: 
   // 다른 PC의 번호는 옮겨 갈 저장소가 모른다.
   if (entity.name === "sessions") data.device_id = here(data.device_id);
   if (entity.name === "blueprint_deliveries") data.device_id = here(data.device_id) ?? (data.device_id === "server" || data.device_id === "local" ? data.device_id : OTHER_DEVICE);
-  if (entity.name === "chat_threads") data.execution_device_id = here(data.execution_device_id) ?? context.deviceId;
+  if (entity.name === "chat_threads" || entity.name === "chat_spaces") data.execution_device_id = here(data.execution_device_id) ?? context.deviceId;
+  // 작업 디렉토리도 첨부 경로처럼 저장소마다 적는 꼴이 다르다(그 PC의 경로 ↔ `relay-device://`).
+  if ((entity.name === "chat_spaces" || entity.name === "chat_turns") && typeof data.work_dir === "string") data.work_dir = context.files.hidePath(context.shown.showPath(data.work_dir));
   if (["bot_runs", "bot_schedules", "chat_agent_sessions"].includes(entity.name)) data.device_id = here(data.device_id) ?? context.deviceId;
   if (entity.name === "chat_messages") data.attachments = context.files.hide(context.shown.show(data.attachments as ChatAttachment[]));
   if (entity.name === "note_index") Object.assign(data, { lease_token: null, lease_until: 0 });

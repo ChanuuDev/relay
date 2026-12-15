@@ -46,6 +46,9 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
     { id: "chat.pin", name: "말 고정", desktop: "말 옆의 핀", mobile: "같은 단추와 오른쪽의 「고정한 말」", needs: "답이 끝난 대화", ends: "에이전트를 바꿀 때 먼저 담긴다", call: ["useChat.pin"], proof: { chat: "고정한 말", "chat-scope": "고정 풀기" } },
     { id: "chat.model", name: "모델과 생각 강도", desktop: "입력창 아래", mobile: "모델은 입력창, 강도는 「도구 더 보기」", needs: "그 에이전트가 주는 목록", ends: "다음 말부터 쓴다", call: ["useChat.setModel", "useChat.setEffort", "useNativeBots.loadModels"], proof: { "chat-route": "도구 더 보기" } },
     { id: "chat.agent", name: "에이전트 바꾸기와 넘길 내용", desktop: "입력창의 에이전트 단추", mobile: "아래에서 올라오는 시트", needs: "설치된 에이전트 둘 이상", ends: "보내기 전에 넘길 글을 보이고, 취소하면 쓰던 글이 남는다", call: ["useRoute.choose", "useRoute.reset", "useRoute.start", "useRoute.retry", "useRoute.setScope", "useRoute.confirm", "useRoute.cancel", "useChat.preview", "useChat.submit"], proof: { "chat-route": "이어서 맡길까요", "chat-scope": "넘기지 않음" } },
+    { id: "chat.space", name: "스페이스 만들기·설정·지우기", desktop: "왼쪽 목록의 「새 스페이스」와 스페이스 줄의 설정", mobile: "왼쪽 패널의 「스페이스」 묶음과 화면을 채우는 같은 창", needs: "채팅을 PostgreSQL에 둔 PC", ends: "지우면 안의 대화는 미분류로 돌아가고 한 번 묻는다", call: ["useSpaces.create", "useSpaces.update", "useSpaces.remove", "useSpaces.show", "useSpaces.refresh"], proof: { "chat-space": "새 스페이스" } },
+    { id: "chat.space-bot", name: "봇 배치와 질문마다 봇 고르기", desktop: "스페이스 띠의 「봇 배치」, 입력창의 봇 단추", mobile: "아래에서 올라오는 시트와 오른쪽의 「봇 배치」", needs: "배치한 봇 하나", ends: "고르기만 해서는 보내지 않고, 다른 봇에게 넘길 때는 넘길 글을 먼저 보인다", call: ["useChat.openSpace", "useSpaces.loadTargets"], proof: { "chat-space": "배치 저장" } },
+    { id: "chat.space-move", name: "대화를 스페이스로 옮기기", desktop: "제목 막대의 「스페이스로 옮기기」", mobile: "오른쪽의 「대화 설정」", needs: "사용자가 Relay 봇과 직접 연 대화", ends: "옮기면 다음 질문은 새 세션에서 시작한다", call: ["useSpaces.move"], proof: { "chat-space": "스페이스로 옮기기" } },
     { id: "chat.answer", name: "하려는 일 허락·거절", desktop: "답 안의 물음 카드", mobile: "같은 카드. 단추는 44px 이상", needs: "묻는 봇", ends: "거절하면 하지 않고 답을 잇는다", call: ["useChat.answer"], proof: { "chat-route": "거절" } },
     { id: "chat.allow", name: "거부된 명령 허락", desktop: "답 아래의 「이 명령 허락」", mobile: "같은 단추", needs: "봇의 원래 에이전트가 한 답", ends: "봇 설정의 허락한 명령에 남는다", call: ["useNativeBots.allow"], proof: { "chat-denied": "허락함" } },
     { id: "chat.check", name: "끝을 모르는 답 확인", desktop: "「결과를 확인해 주세요」 카드", mobile: "같은 카드", needs: "없음", ends: "확인하기 전에는 보낼 수 없고 저절로 다시 돌지 않는다", call: ["useChat.resolve"], proof: { "chat-check": "확인했습니다" } },
@@ -180,6 +183,8 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
 
 /** 모바일에 길이 없어도 되는 것과 그 까닭. 사람이 하는 일이 아니거나, 휴대폰에 그 대상이 없다. */
 export const EXCLUDED: Record<string, string> = {
+  "useSpaces.toggle": "모바일은 스페이스를 접지 않는다. 최근 대화에 스페이스 이름이 함께 보인다.",
+  "useSpaces.forget": "채팅하는 PC가 바뀌면 앞 PC의 스페이스를 걷는 안쪽 동작",
   "useNotes.setExpanded": "모바일은 트리 대신 폴더 한 단계씩 연다.",
   "useNotes.collapseAll": "모바일은 메모 홈으로 이동한다.",
   "useNotes.revealItem": "모바일은 그 항목이 든 폴더를 연다.",

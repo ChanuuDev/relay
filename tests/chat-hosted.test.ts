@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { ChatDetailResponse, ChatMessage, ChatPreviewResponse, ChatReceipt, ChatTargetsResponse, NativeBotEngine, NativeBotView } from "@relay/core";
+import type { ChatDetailResponse, ChatMessage, ChatPreviewResponse, ChatReceipt, ChatSpaceResponse, ChatSpacesResponse, ChatTargetsResponse, NativeBotEngine, NativeBotView } from "@relay/core";
 import { HostedPc, until } from "./support/hosted";
 
 let serial = 0;
@@ -17,8 +17,8 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
   const idle = (id: string) => until(() => read(id), (detail) => detail.thread.state !== "working", "답이 끝나기");
   const start = (text: string) => pc.call<ChatDetailResponse>("/api/v1/chats", { target: { adapterId: "native", targetId: `native:${bot.id}` }, text });
   const send = (id: string, text: string) => pc.call<ChatDetailResponse>(`/api/v1/chats/${id}/messages`, { text });
-  const turn = async (id: string, text: string, engine: NativeBotEngine) => {
-    const body = { text, attachments: [], expectedRouteVersion: (await read(id)).thread.routeVersion!, target: { engine, model: null, effort: null }, handoff: { mode: "auto" } };
+  const turn = async (id: string, text: string, engine: NativeBotEngine, botId?: string) => {
+    const body = { text, attachments: [], expectedRouteVersion: (await read(id)).thread.routeVersion!, target: { engine, model: null, effort: null, ...(botId ? { botId } : {}) }, handoff: { mode: "auto" } };
     const preview = await pc.call<ChatPreviewResponse>(`/api/v1/chats/${id}/preview`, body);
     const receipt = await pc.call<ChatReceipt>(`/api/v1/chats/${id}/turns`, { ...body, requestId: requestId(), handoff: { mode: "auto", previewId: preview.previewId } });
     return { preview, receipt };
@@ -55,6 +55,83 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
     expect(readdirSync(path.join(pc.dir, "local", "execution"))).toEqual([]);
     expect(readdirSync(pc.dir).filter((name) => name.startsWith("relay.db"))).toEqual([]);
   }, 60_000);
+
+  test("스페이스: 작업 디렉토리에서 띄우고 지침과 기억은 봇의 집 폴더에 둔다. 쓸 수 없는 폴더에서는 실행하지 않는다", async () => {
+    const work = path.join(pc.dir, "work-repo");
+    mkdirSync(work);
+    writeFileSync(path.join(work, "AGENTS.md"), "프로젝트 지침\n");
+    const dev = (await pc.call("/api/v1/bots/native", { name: "개발 봇", level: "full" })).bot as NativeBotView;
+    const { space } = await pc.call<ChatSpaceResponse>("/api/v1/chats/spaces", { name: "릴레이", workDir: work, bots: [dev.id, bot.id] });
+    expect(space).toMatchObject({ name: "릴레이", workDir: work, workDirName: "work-repo", deviceId: pc.service.deviceId });
+    expect(space.bots.map((item) => item.name)).toEqual(["개발 봇", "조수"]);
+    expect((await pc.call<ChatSpacesResponse>("/api/v1/chats/spaces")).items.map((item) => item.workDir)).toEqual([work]);
+    // 중앙 서버에는 폴더 이름과 이 PC만 푸는 참조만 간다.
+    const stored = (await pc.direct<ChatSpacesResponse>("/api/v1/chats/spaces")).data.items[0]!;
+    if (place === "central") expect(stored.workDir).toMatch(/^relay-device:\/\//); else expect(stored.workDir).toBe(work);
+    // 없는 폴더는 작업 디렉토리로 받지 않는다.
+    expect((await pc.raw("/api/v1/chats/spaces", { name: "없는 곳", workDir: path.join(pc.dir, "nowhere"), bots: [] })).data).toMatchObject({ error: { code: "WORKDIR_UNUSABLE" } });
+
+    // 스페이스는 봇의 권한을 넓히지 않는다: 프로젝트 폴더에 이 폴더가 없는 작업 수준 봇과, 다른 폴더에서 띄울 수 없는 Antigravity는 고를 수 없다.
+    const targets = await pc.call<ChatTargetsResponse>(`/api/v1/chats/spaces/${space.id}/targets`);
+    expect(targets.space).toMatchObject({ id: space.id, workDir: work });
+    const helper = targets.bots!.find((item) => item.botId === bot.id)!, developer = targets.bots!.find((item) => item.botId === dev.id)!;
+    expect(helper.available).toBe(false);
+    expect(helper.reason).toContain("프로젝트 폴더");
+    expect(developer.available).toBe(true);
+    expect(developer.choices.filter((item) => item.available).map((item) => item.engine).sort()).toEqual(["claude", "codex", "grok"]);
+
+    const real = realpathSync(work), home = path.join(pc.dir, "bots", dev.id);
+    const started = await pc.call<ChatDetailResponse>("/api/v1/chats", { target: { adapterId: "native", targetId: `native:${dev.id}` }, text: "#where 어디인가요", spaceId: space.id });
+    const id = started.thread.id;
+    const first = await idle(id);
+    expect(first.thread.spaceId).toBe(space.id);
+    expect(last(first)).toMatchObject({ state: "done", engine: "claude", botId: dev.id, botName: "개발 봇" });
+    // Claude Code는 작업 디렉토리에서 뜨고, 집 폴더를 더해 그 지침을 읽는다. 사용자의 말에는 아무것도 붙이지 않는다.
+    expect(last(first).text).toContain(`[cwd:${real}]`);
+    expect(last(first).text).toContain(`[add-dir:${home}]`);
+    expect(last(first).text).toContain("[md:1] [note:yes]");
+    expect(last(first).text).toContain("#where 어디인가요 [cwd:");
+    expect(last(first).text).not.toContain("Relay가 붙인 안내입니다");
+    expect(readFileSync(path.join(home, "CLAUDE.md"), "utf8")).toContain("개발 봇");
+
+    // 같은 봇을 Codex로 부르면 작업 디렉토리에서 열고, 집 폴더의 지침을 말머리에 실어 보낸다.
+    await turn(id, "#where 코덱스는요", "codex", dev.id);
+    const second = await idle(id);
+    expect(last(second)).toMatchObject({ state: "done", engine: "codex", botId: dev.id });
+    expect(last(second).text).toContain(`[cwd:${real}]`);
+    expect(last(second).text).toContain("Relay가 붙인 안내입니다");
+    expect(last(second).text).toContain("# 개발 봇 — Relay 봇");
+    // 작업 디렉토리의 지침 파일은 그대로다. 봇의 지침 파일을 거기에 만들지 않는다.
+    expect(readFileSync(path.join(work, "AGENTS.md"), "utf8")).toBe("프로젝트 지침\n");
+    expect(existsSync(path.join(work, "CLAUDE.md"))).toBe(false);
+    expect(existsSync(path.join(work, "SOUL.md"))).toBe(false);
+
+    // 폴더가 옮겨지면 보내기 전에 알리고, 보내도 다른 폴더에서 실행하지 않는다.
+    renameSync(work, path.join(pc.dir, "moved-repo"));
+    const gone = await pc.call<ChatTargetsResponse>(`/api/v1/chats/${id}/targets`);
+    expect(gone.space?.workDirIssue).toMatchObject({ kind: "missing" });
+    expect(gone.bots!.every((item) => !item.available)).toBe(true);
+    await turn(id, "#where 지금은요", "codex", dev.id);
+    const third = await idle(id);
+    expect(last(third)).toMatchObject({ state: "failed" });
+    expect(last(third).error).toContain("찾을 수 없습니다");
+    expect(last(third).error).toContain("다른 폴더에서는 실행하지 않았습니다");
+    expect(last(third).error).not.toContain(pc.dir);
+
+    // 작업 디렉토리를 풀면 봇의 집 폴더에서 새 세션으로 시작한다.
+    await pc.call<ChatSpaceResponse>(`/api/v1/chats/spaces/${space.id}`, { workDir: null });
+    await turn(id, "#where 집에서요", "claude", dev.id);
+    const fourth = await idle(id);
+    expect(last(fourth)).toMatchObject({ state: "done", engine: "claude" });
+    expect(last(fourth).text).toContain(`[cwd:${realpathSync(home)}]`);
+    expect(last(fourth).text).toContain("[add-dir:] ");
+    expect(last(fourth).text).toContain("[note:no]");
+
+    // 미분류로 빼고, 스페이스를 지운다.
+    expect((await pc.call<ChatDetailResponse>(`/api/v1/chats/${id}/space`, { spaceId: null })).thread.spaceId ?? null).toBeNull();
+    expect(await pc.call(`/api/v1/chats/spaces/${space.id}/delete`, {})).toMatchObject({ deleted: true, moved: 0 });
+    expect((await pc.call<ChatSpacesResponse>("/api/v1/chats/spaces")).items).toEqual([]);
+  }, 90_000);
 
   test("답하는 중에 말을 더하고, 허락하고, 멈춘다", async () => {
     const more = await start("#more 함께 들어 주세요");

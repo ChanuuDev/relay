@@ -5,14 +5,18 @@
  */
 
 const CHATS = /^\/api\/v1\/chats(?:\/(?:bots|uploads(?:\/[0-9a-f]{32})?|[A-Za-z0-9_-]{1,120}(?:\/(?:messages|answer|retry|stop|rename|model|effort|delete))?))?$/;
-/** 에이전트 전환의 요청. 읽기와 쓰기를 섞지 않도록 메서드를 하나씩만 받는다. */
-const ROUTES = /^\/api\/v1\/chats\/[A-Za-z0-9_-]{1,120}\/(targets|preview|turns|pin|resolve)$/;
+/** 에이전트·봇 전환과 스페이스 이동의 요청. 읽기와 쓰기를 섞지 않도록 메서드를 하나씩만 받는다. */
+const ROUTES = /^\/api\/v1\/chats\/[A-Za-z0-9_-]{1,120}\/(targets|preview|turns|pin|resolve|space)$/;
+/** 스페이스 하나를 고치거나(POST) 지우고(POST), 그 스페이스에서 고를 봇을 읽는다(GET). 목록과 만들기(`/chats/spaces`)는 CHATS가 받는다. */
+const SPACES = /^\/api\/v1\/chats\/spaces\/[A-Za-z0-9_-]{1,120}(?:\/(delete|targets))?$/;
 const BOTS_READ = /^\/api\/v1\/bots\/native\/(?:engines|usage|accounts|bot_[a-f0-9]{12}\/(?:commands|files))$/;
 const BOTS_BOTH = /^\/api\/v1\/bots\/native(?:\/bot_[a-f0-9]{12}(?:\/(?:soul|memory|schedules(?:\/sch_[a-f0-9]{12})?))?)?$/;
 const BOTS_WRITE = /^\/api\/v1\/bots\/native\/(?:accounts\/(?:select|snapshot|login(?:\/cancel)?|rename|delete)|rate-limit\/resume|bot_[a-f0-9]{12}\/(?:delete|mcp|memory\/delete|schedules\/sch_[a-f0-9]{12}\/(?:delete|run)))$/;
 
 /** PC에 건네도 되는 채팅·봇 요청인지. 외부 앱을 여는 `/open`을 뺀 채팅과 내장 봇 설정(권한·폴더·MCP·성격·기억·예약)을 허용한다. */
 export function pcChatRequest(method: string, pathname: string): boolean {
+  const space = SPACES.exec(pathname);
+  if (space) return method === (space[1] === "targets" ? "GET" : "POST");
   const route = ROUTES.exec(pathname);
   if (route) return method === (route[1] === "targets" ? "GET" : "POST");
   if (CHATS.test(pathname) || BOTS_BOTH.test(pathname)) return method === "GET" || method === "POST";

@@ -30,6 +30,7 @@ export * from "./blueprint.js";
 export * from "./storage.js";
 export * from "./chat.js";
 export * from "./chat-routing.js";
+export * from "./chat-space.js";
 export * from "./chat-context.js";
 export * from "./chat-execution.js";
 export * from "./native-bot.js";

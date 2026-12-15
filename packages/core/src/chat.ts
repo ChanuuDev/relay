@@ -164,6 +164,8 @@ export type ChatThread = {
   pendingTurn?: ChatPendingTurn | null;
   /** 이 채팅의 봇을 실행하는 PC. */
   deviceId?: string;
+  /** 이 채팅이 속한 스페이스. 없으면 미분류다. 스페이스의 채팅은 질문마다 봇을 골라 보낸다(targetId·targetName은 마지막으로 말을 받아들인 봇이다). */
+  spaceId?: string;
 };
 
 export type ChatMessage = {
@@ -191,20 +193,25 @@ export type ChatMessage = {
   pinned?: boolean;
   /** 봇에 실제로 전달됐는지. 전달을 확인하지 못한 사용자 말에만 false가 실린다. */
   delivered?: boolean;
+  /** 답한 봇(스페이스의 채팅). 봇의 지금 이름이 아니라 그때의 이름이다. */
+  botId?: string | null;
+  botName?: string | null;
+  /** 이 답부터 봇이 바뀌었으면 앞 봇의 이름. */
+  switchedBot?: string | null;
 };
 
-/** 에이전트가 바뀐 자리 하나. messageId는 전환선을 그 앞에 그을 말이다. */
-export type ChatSwitch = { messageId: string; replyId: string; from: NativeBotEngine; to: NativeBotEngine };
+/** 에이전트나 봇이 바뀐 자리 하나. messageId는 전환선을 그 앞에 그을 말이다. 봇만 바뀌었으면 from과 to가 같고 fromBot·toBot이 있다. */
+export type ChatSwitch = { messageId: string; replyId: string; from: NativeBotEngine; to: NativeBotEngine; fromBot?: string; toBot?: string };
 
 /**
- * 에이전트가 바뀐 자리들. 바뀐 답을 부른 사용자의 첫 말 앞이며, 앞의 말을 다시 보내다 바뀌었으면 그 답 앞이다.
+ * 에이전트나 봇이 바뀐 자리들. 바뀐 답을 부른 사용자의 첫 말 앞이며, 앞의 말을 다시 보내다 바뀌었으면 그 답 앞이다.
  * 바뀐 것은 새 에이전트가 말을 받아들였을 때만 기록되므로, 보내지 못한 전환은 나오지 않는다.
  */
 export function chatSwitches(messages: readonly ChatMessage[]): ChatSwitch[] {
   return messages.flatMap((reply) => {
-    if (reply.role !== "assistant" || !reply.switchedFrom || !reply.engine) return [];
+    if (reply.role !== "assistant" || !reply.engine || (!reply.switchedFrom && !reply.switchedBot)) return [];
     const asked = reply.turnId ? messages.find((message) => message.role === "user" && message.turnId === reply.turnId) : undefined;
-    return [{ messageId: (asked ?? reply).id, replyId: reply.id, from: reply.switchedFrom, to: reply.engine }];
+    return [{ messageId: (asked ?? reply).id, replyId: reply.id, from: reply.switchedFrom ?? reply.engine, to: reply.engine, ...(reply.switchedBot ? { fromBot: reply.switchedBot, toBot: reply.botName ?? "" } : {}) }];
   });
 }
 
@@ -328,11 +335,12 @@ export function parseChatSend(value: unknown): ChatSendInput {
   return parseBody(value);
 }
 
-export type ChatStartInput = ChatSendInput & { target: { adapterId: string; targetId: string }; engine?: NativeBotEngine; model?: string; effort?: NativeBotEffort };
+/** spaceId가 있으면 그 스페이스에 채팅을 만든다(target은 그 스페이스에 배치된 봇이어야 한다). */
+export type ChatStartInput = ChatSendInput & { target: { adapterId: string; targetId: string }; engine?: NativeBotEngine; model?: string; effort?: NativeBotEffort; spaceId?: string };
 
 export function parseChatStart(value: unknown): ChatStartInput {
   if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
-  only(value, ["target", "text", "attachments", "engine", "model", "effort"], "요청");
+  only(value, ["target", "text", "attachments", "engine", "model", "effort", "spaceId"], "요청");
   if (!isRecord(value.target)) invalid("target: 채팅할 봇을 정해야 합니다.");
   only(value.target, ["adapterId", "targetId"], "target");
   let engine: NativeBotEngine | undefined;
@@ -342,12 +350,18 @@ export function parseChatStart(value: unknown): ChatStartInput {
   }
   const model = parseNativeBotModel(value.model);
   const effort = parseNativeBotEffort(value.effort);
+  let spaceId: string | undefined;
+  if (value.spaceId !== undefined && value.spaceId !== null && value.spaceId !== "") {
+    if (typeof value.spaceId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/.test(value.spaceId)) invalid("spaceId: ID 형식이 아닙니다.");
+    spaceId = value.spaceId as string;
+  }
   return {
     target: { adapterId: line(value.target.adapterId, "target.adapterId", 64), targetId: line(value.target.targetId, "target.targetId", 200) },
     ...parseBody(value),
     ...(engine ? { engine } : {}),
     ...(model ? { model } : {}),
     ...(effort ? { effort } : {}),
+    ...(spaceId ? { spaceId } : {}),
   };
 }
 
@@ -456,9 +470,9 @@ export function chatTranscript(thread: Pick<ChatThread, "id" | "title" | "target
   const blocks = messages
     .filter((message) => message.state !== "working" && (message.text.trim() || message.attachments.length))
     .map((message) => {
-      const who = message.role === "user" ? "사용자" : `${thread.targetName}${message.engine ? `(${NATIVE_BOT_ENGINE_LABELS[message.engine]}${message.observedModel ? `, ${message.observedModel}` : ""})` : ""}`;
+      const who = message.role === "user" ? "사용자" : `${message.botName || thread.targetName}${message.engine ? `(${NATIVE_BOT_ENGINE_LABELS[message.engine]}${message.observedModel ? `, ${message.observedModel}` : ""})` : ""}`;
       const moved = switches.get(message.id);
-      const lines = [...(moved ? [`> 에이전트를 바꿨습니다: ${NATIVE_BOT_ENGINE_LABELS[moved.from]} → ${NATIVE_BOT_ENGINE_LABELS[moved.to]}`] : []), `## ${who} · ${stamp(message.createdAt)}${message.state === "failed" ? " (답을 끝내지 못함)" : ""}`];
+      const lines = [...(moved ? [moved.fromBot ? `> 봇을 바꿨습니다: ${moved.fromBot} → ${moved.toBot}` : `> 에이전트를 바꿨습니다: ${NATIVE_BOT_ENGINE_LABELS[moved.from]} → ${NATIVE_BOT_ENGINE_LABELS[moved.to]}`] : []), `## ${who} · ${stamp(message.createdAt)}${message.state === "failed" ? " (답을 끝내지 못함)" : ""}`];
       if (message.text.trim()) lines.push(message.text.trim());
       if (message.attachments.length) lines.push(["첨부:", ...message.attachments.map(chatAttachmentLine)].join("\n"));
       return lines.join("\n\n");

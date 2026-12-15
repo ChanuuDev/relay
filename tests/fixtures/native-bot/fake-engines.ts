@@ -17,11 +17,11 @@ if (args[0] === "usage") {
   process.exit(0);
 }
 if (args[0] === "app-server") {
-  let threadId = "", sandbox = "", said = "";
+  let threadId = "", sandbox = "", said = "", cwd = "";
   const turnId = "turn-live";
   const item = (value: object) => emit({ method: "item/completed", params: { threadId, turnId, item: value } });
   const finish = () => {
-    item({ id: "item_2", type: "agentMessage", text: said.endsWith("#mode") ? sandbox : '코덱스가 받은 말: ' + said });
+    item({ id: "item_2", type: "agentMessage", text: said.endsWith("#mode") ? sandbox : '코덱스가 받은 말: ' + said + (said.includes("#where") ? ` [cwd:${cwd}] [proc:${process.cwd()}]` : "") });
     emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
   };
   for await (const line of console) {
@@ -36,12 +36,13 @@ if (args[0] === "app-server") {
       if (scenario === "missing" && params.threadId) fail("no rollout found for thread id " + params.threadId);
       threadId = params.threadId ?? process.env.FAKE_AGENT_SESSION ?? "0c0de000-0000-4000-8000-000000000001";
       sandbox = params.sandbox === "danger-full-access" ? "full" : params.sandbox;
+      cwd = params.cwd ?? "";
       emit({ id, result: { thread: { id: threadId } } });
     }
     if (request.method === "turn/start") {
       said = params.input[0].text.trim();
       const marker = process.env.RELAY_USER_HOME + "/refused";
-      if (said.includes("#refuse") && process.env.RELAY_USER_HOME && !existsSync(marker)) { writeFileSync(marker, "1"); fail("Error: usage limit reached"); }
+      if (said.includes("#refuse") && process.env.RELAY_USER_HOME && !existsSync(marker)) { writeFileSync(marker, "1"); fail("Error: model is not available"); } // 사용량 한도 오류는 실패가 아니라 기다렸다 다시 시작하므로(1.59.0), 받아들이기 전의 실패는 다른 오류로 낸다.
       emit({ id, result: { turn: { id: turnId } } });
       item({ id: "item_0", type: "agentMessage", text: "살펴보겠습니다." });
       item({ id: "item_1", type: "commandExecution", command: "git status", exitCode: 0, status: "completed" });
@@ -98,8 +99,9 @@ if (value("--prompt-file")) {
     emit({ type: "result", subtype: "error_during_execution", is_error: true, num_turns: 1, stop_reason: "cancelled", errors: ["cancelled"], session_id: session });
     process.exit(1);
   }
-  emit({ type: "assistant", message: { model: "grok-fake", content: [{ type: "text", text: `그록이 받은 말: ${said}` }] } });
-  emit({ type: "result", subtype: "success", is_error: false, result: `그록이 받은 말: ${said}`, num_turns: 2, stop_reason: "end_turn", session_id: session });
+  const where = said.includes("#where") ? ` [cwd:${process.cwd()}]` : "";
+  emit({ type: "assistant", message: { model: "grok-fake", content: [{ type: "text", text: `그록이 받은 말: ${said}${where}` }] } });
+  emit({ type: "result", subtype: "success", is_error: false, result: `그록이 받은 말: ${said}${where}`, num_turns: 2, stop_reason: "end_turn", session_id: session });
 } else {
   // Antigravity: 글은 표준 입력의 JSON 줄로 오고, 세션 ID는 CLI가 정한다.
   let said = (JSON.parse((await Bun.stdin.text()).trim().split("\n")[0]!) as { message: { content: Array<{ text: string }> } }).message.content[0]!.text;

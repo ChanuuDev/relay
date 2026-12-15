@@ -8,8 +8,10 @@ import type { EngineState } from "./progress";
 /** 봇에게 시킬 차례 하나. 엔진은 이것으로 CLI에 넘길 인자와 글을 만든다. */
 export type EngineTurn = {
   bot: NativeBot;
-  /** 봇의 집 폴더(작업 폴더). */
+  /** 봇의 집 폴더. 지침과 기억이 여기 있다. */
   home: string;
+  /** CLI를 띄울 폴더. 스페이스에 작업 디렉토리를 정했으면 그 폴더이고, 없으면 집 폴더다. */
+  cwd?: string;
   /** 채팅 제목. */
   title: string;
   text: string;
@@ -23,7 +25,10 @@ export type EngineTurn = {
 };
 
 /** 실행기가 할 일: args로 띄우고, stdin을 표준 입력에 주고, settings·mcp를 파일로 적는다. */
-export type EngineCommand = { args: string[]; stdin: string; settings?: Record<string, unknown>; mcp?: string };
+export type EngineCommand = { args: string[]; stdin: string; settings?: Record<string, unknown>; mcp?: string; /** 이 차례에만 더 줄 환경 변수. */ env?: Record<string, string> };
+
+/** 집 폴더가 아닌 곳(스페이스의 작업 디렉토리)에서 띄우는 차례인지. */
+export const startsApart = (turn: Pick<EngineTurn, "home" | "cwd">): boolean => Boolean(turn.cwd) && turn.cwd !== turn.home;
 
 /** 에이전트 CLI 하나를 봇으로 돌리는 법. */
 export type BotEngine = {

@@ -17,7 +17,8 @@ import {
  */
 
 type BotsFile = { schemaVersion: 1; bots: NativeBot[]; schedules: BotSchedule[] };
-export type DeviceSession = { id: string; engine: string; home: string; at: number };
+/** cwd는 그 세션을 띄운 폴더다. 집 폴더에서 띄웠으면 적지 않는다. */
+export type DeviceSession = { id: string; engine: string; home: string; cwd?: string; at: number };
 
 /** 끝난 실행을 이만큼 남긴다(사용량·컨텍스트 한도를 여기서 찾는다). */
 const RUNS_KEPT = 200;
@@ -288,7 +289,7 @@ export class DeviceBotStore implements BotStorage {
   linkSession(key: string, session: Omit<DeviceSession, "at">): void {
     const all = this.sessions();
     const known = all[key];
-    if (known && known.id === session.id && known.home === session.home && this.now() - known.at < 86_400_000) return;
+    if (known && known.id === session.id && known.home === session.home && (known.cwd ?? null) === (session.cwd ?? null) && this.now() - known.at < 86_400_000) return;
     all[key] = { ...session, at: this.now() };
     const entries = Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, SESSIONS_KEPT);
     mkdirSync(this.directory, { recursive: true, mode: 0o700 });

@@ -19,8 +19,10 @@ const PREFS_KEY = "relay-chat-v1";
 export type ChatStatus = "loading" | "ready" | "offline" | "away" | "unavailable";
 /** 채팅하고 있는 PC(브라우저 모드). */
 export type ChatPc = { id: string; name: string };
-/** 보고 있는 것. draft는 봇만 정하고 아직 만들지 않은 새 채팅이다. */
-export type ChatView = { kind: "none" } | { kind: "thread"; id: string } | { kind: "draft"; bot: ChatBot };
+/** 보고 있는 것. draft는 봇만 정하고 아직 만들지 않은 새 채팅이고, space는 스페이스에서 여는 새 채팅이다(봇은 입력창에서 고른다). */
+export type ChatView = { kind: "none" } | { kind: "thread"; id: string } | { kind: "draft"; bot: ChatBot } | { kind: "space"; id: string; bot: ChatBot | null };
+/** 보내지 않은 글과 첨부를 기억하는 자리. 스페이스의 새 채팅은 봇을 바꿔도 같은 자리다. */
+export const draftKeyOf = (view: ChatView): string | null => (view.kind === "thread" ? view.id : view.kind === "draft" ? `draft:${view.bot.id}` : view.kind === "space" ? `space:${view.id}` : null);
 
 type Prefs = { expanded: string[]; thread: string | null };
 function readPrefs(): Prefs {
@@ -55,9 +57,11 @@ function pcOf(response: Response): ChatPc | null {
 
 /** 요청을 보낸 순서. 늦게 온 옛 답이 새로 받은 채팅을 덮지 않게 견준다. */
 let clock = 0;
-type Answer<T> = { data: T | null; status: number; pc: ChatPc | null; etag: string | null; sent: number };
+export type Answer<T> = { data: T | null; status: number; pc: ChatPc | null; etag: string | null; sent: number };
 /** pc는 이 요청을 받아야 하는 PC다. 채팅하던 PC가 바뀌었으면 다른 PC에 보내지 않고 실패한다(브라우저 모드). */
 type Asked = { body?: unknown; etag?: string | null; timeoutMs?: number; pc?: string | undefined };
+
+export async function chatRequest<T>(url: string, init: Asked = {}): Promise<Answer<T>> { return request<T>(url, init); }
 
 async function request<T>(url: string, init: Asked = {}): Promise<Answer<T>> {
   const sent = clock += 1;
@@ -152,6 +156,8 @@ interface ChatState {
   load(id: string, sync?: boolean): Promise<void>;
   select(id: string): void;
   draft(bot: ChatBot): void;
+  /** 스페이스에서 새 채팅을 연다. 봇은 입력창에서 고르고, 고를 때마다 다시 부른다. */
+  openSpace(id: string, bot?: ChatBot | null): void;
   toggle(botId: string): void;
   /** tune(모델·추론 강도)은 새 채팅을 시작할 때만 쓴다(이미 있는 채팅은 setModel·setEffort로 바꿔 둔다). */
   send(text: string, attachments: ChatAttachment[], tune?: ChatTune, intent?: "steer" | "queue"): Promise<boolean>;
@@ -295,7 +301,7 @@ export const useChat = create<ChatState>((set, get) => {
     select(id) {
       const thread = get().threads.find((item) => item.id === id);
       set((state) => {
-        const expanded = thread ? { ...state.expanded, [thread.targetId]: true } : state.expanded;
+        const expanded = thread && !thread.spaceId ? { ...state.expanded, [thread.targetId]: true } : state.expanded;
         const view: ChatView = { kind: "thread", id };
         writePrefs({ expanded, view });
         return { view, expanded, notice: null };
@@ -312,6 +318,15 @@ export const useChat = create<ChatState>((set, get) => {
       });
     },
 
+    openSpace(id, bot = null) {
+      set((state) => {
+        const view: ChatView = { kind: "space", id, bot };
+        writePrefs({ expanded: state.expanded, view });
+        // 같은 스페이스에서 봇만 바꾼 것이면 알림은 그대로 둔다.
+        return { view, ...(state.view.kind === "space" && state.view.id === id ? {} : { notice: null }) };
+      });
+    },
+
     toggle(botId) {
       set((state) => {
         const expanded = { ...state.expanded, [botId]: !state.expanded[botId] };
@@ -323,16 +338,19 @@ export const useChat = create<ChatState>((set, get) => {
     async send(text, attachments, tune, intent = "steer") {
       const { view, posting, hosted } = get();
       if (posting || view.kind === "none") return false;
+      if (view.kind === "space" && !view.bot) { set({ notice: "보낼 봇을 먼저 골라 주세요." }); return false; }
       set({ posting: true, notice: null });
       try {
         const plain = (url: string, body: object) => request<ChatDetailResponse>(url, { body, pc: pcId() });
         let answer: Answer<ChatDetailResponse>;
-        if (view.kind === "draft") {
+        if (view.kind === "draft" || view.kind === "space") {
+          const bot = view.bot!;
           const body = {
-            target: { adapterId: view.bot.adapterId, targetId: view.bot.id }, text, attachments,
+            target: { adapterId: bot.adapterId, targetId: bot.id }, text, attachments,
             ...(tune?.engine ? { engine: tune.engine } : {}), ...(tune?.model ? { model: tune.model } : {}), ...(tune?.effort ? { effort: tune.effort } : {}),
+            ...(view.kind === "space" ? { spaceId: view.id } : {}),
           };
-          answer = hosted ? await once(`start:${view.bot.id}`, JSON.stringify(body), API, (ids) => ({ ...body, ...ids }), { pc: pcId() }) : await plain(API, body);
+          answer = hosted ? await once(`start:${view.kind === "space" ? `space:${view.id}` : bot.id}`, JSON.stringify(body), API, (ids) => ({ ...body, ...ids }), { pc: pcId() }) : await plain(API, body);
         } else {
           const { id } = view, thread = threadOf(id), url = `${API}/${encodeURIComponent(id)}/messages`;
           // 답하는 중에 더하는 말은 지금 도는 실행을 짚는다. 그사이 끝났으면 다음 차례로 넘어가지 않고 실패한다.
@@ -343,9 +361,10 @@ export const useChat = create<ChatState>((set, get) => {
         if (!data) return false;
         accept(answer);
         set((state) => {
-          const expanded = { ...state.expanded, [data.thread.targetId]: true };
+          const expanded = data.thread.spaceId ? state.expanded : { ...state.expanded, [data.thread.targetId]: true };
           // 보내는 동안 다른 채팅으로 옮겨 갔으면 보던 화면을 바꾸지 않는다.
-          const here = view.kind === "draft" ? state.view.kind === "draft" && state.view.bot.id === view.bot.id : state.view.kind === "thread" && state.view.id === view.id;
+          const here = view.kind === "draft" ? state.view.kind === "draft" && state.view.bot.id === view.bot.id
+            : view.kind === "space" ? state.view.kind === "space" && state.view.id === view.id : state.view.kind === "thread" && state.view.id === view.id;
           const next: ChatView = here ? { kind: "thread", id: data.thread.id } : state.view;
           writePrefs({ expanded, view: next });
           return { view: next, expanded, listRevision: null };

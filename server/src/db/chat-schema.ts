@@ -1,7 +1,7 @@
 import type { BotEngineBinding, BotScheduleRule, ChatActivity, ChatAttachment, ChatExcluded, NativeBotRate } from "@relay/core";
 import { bigint, boolean, customType, doublePrecision, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 
-/* 채팅·봇 실행·이관 테이블(0010~0012). 제약과 인덱스의 원본은 server/drizzle의 SQL이고 여기에는 질의에 쓰는 열만 적는다. */
+/* 채팅·봇 실행·이관·스페이스 테이블(0010~0013). 제약과 인덱스의 원본은 server/drizzle의 SQL이고 여기에는 질의에 쓰는 열만 적는다. */
 
 const stamp = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const count = (name: string) => bigint(name, { mode: "number" });
@@ -18,9 +18,20 @@ export const chatThreads = pgTable("chat_threads", {
   externalRef: jsonb("external_ref").$type<Record<string, unknown>>(), error: text("error"), model: text("model"), effort: text("effort"),
   routeVersion: count("route_version").notNull().default(0), contextEpoch: count("context_epoch").notNull().default(0), contextStartId: text("context_start_id"),
   contextPolicy: jsonb("context_policy").$type<ContextPolicy>().notNull().default({}), activeEngine: text("active_engine"), activeSessionKey: text("active_session_key"),
-  nextSeq: count("next_seq").notNull().default(1), messageCount: integer("message_count").notNull().default(0),
+  nextSeq: count("next_seq").notNull().default(1), messageCount: integer("message_count").notNull().default(0), spaceId: text("space_id"),
   createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(), lastMessageAt: stamp("last_message_at").notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
+
+/** 스페이스. workDir은 실행 PC만 풀 수 있는 참조(`relay-device://`)이거나 그 PC 자신의 저장소에 둔 경로다. */
+export const chatSpaces = pgTable("chat_spaces", {
+  userId: text("user_id").notNull(), id: text("id").notNull(), name: text("name").notNull(), executionDeviceId: text("execution_device_id").notNull(),
+  workDir: text("work_dir"), workDirName: text("work_dir_name"), version: count("version").notNull().default(1),
+  createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
+
+export const chatSpaceBots = pgTable("chat_space_bots", {
+  userId: text("user_id").notNull(), spaceId: text("space_id").notNull(), botId: text("bot_id").notNull(), position: integer("position").notNull().default(0), createdAt: stamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.spaceId, t.botId] })]);
 
 export const chatTurns = pgTable("chat_turns", {
   userId: text("user_id").notNull(), threadId: text("thread_id").notNull(), id: text("id").notNull(),
@@ -29,6 +40,7 @@ export const chatTurns = pgTable("chat_turns", {
   sourceEngine: text("source_engine"), targetEngine: text("target_engine").notNull(), requestedModel: text("requested_model"), observedModel: text("observed_model"), effort: text("effort"),
   expectedVersion: count("expected_version").notNull().default(0), contextEpoch: count("context_epoch").notNull().default(0), contextStartId: text("context_start_id"),
   contextPolicy: jsonb("context_policy").$type<ContextPolicy>().notNull().default({}),
+  botId: text("bot_id"), botName: text("bot_name"), sourceBotId: text("source_bot_id"), sourceBotName: text("source_bot_name"), spaceId: text("space_id"), workDir: text("work_dir"), workScope: text("work_scope").notNull().default(""),
   state: text("state").notNull(), error: text("error"), acceptedAt: stamp("accepted_at"), createdAt: stamp("created_at").notNull().defaultNow(), endedAt: stamp("ended_at"),
 }, (t) => [primaryKey({ columns: [t.userId, t.threadId, t.id] })]);
 
@@ -37,6 +49,7 @@ export const chatMessages = pgTable("chat_messages", {
   role: text("role").notNull(), state: text("state").notNull().default("done"), body: text("body").notNull().default(""),
   attachments: jsonb("attachments").$type<ChatAttachment[]>().notNull().default([]), activity: jsonb("activity").$type<ChatActivity>(), error: text("error"),
   engine: text("engine"), observedModel: text("observed_model"), switchedFrom: text("switched_from"), delivered: boolean("delivered").notNull().default(true), pinned: boolean("pinned_for_handoff").notNull().default(false),
+  botId: text("bot_id"), botName: text("bot_name"), switchedBot: text("switched_bot"),
   createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.userId, t.threadId, t.id] })]);
 
@@ -73,7 +86,7 @@ export const botSchedules = pgTable("bot_schedules", {
 export const chatAgentSessions = pgTable("chat_agent_sessions", {
   userId: text("user_id").notNull(), threadId: text("thread_id").notNull(), id: text("id").notNull(), engine: text("engine").notNull(), deviceId: text("device_id").notNull(),
   accountScope: text("account_scope"), workspaceScope: text("workspace_scope").notNull().default(""), contextEpoch: count("context_epoch").notNull(), lastAcceptedTurnId: text("last_accepted_turn_id"),
-  verified: boolean("verified").notNull().default(false), createdAt: stamp("created_at").notNull().defaultNow(), retiredAt: stamp("retired_at"),
+  verified: boolean("verified").notNull().default(false), botId: text("bot_id"), workScope: text("work_scope").notNull().default(""), createdAt: stamp("created_at").notNull().defaultNow(), retiredAt: stamp("retired_at"),
 }, (t) => [primaryKey({ columns: [t.userId, t.threadId, t.id] })]);
 
 export const chatHandoffs = pgTable("chat_handoffs", {

@@ -31,8 +31,10 @@ export type RunAttempt = { args: string[]; stdin: string; sessionId: string };
 export type RunSpec = {
   /** 에이전트 CLI의 실행 파일. */
   command: string;
-  /** 작업 폴더(봇의 집 폴더). */
+  /** CLI를 띄울 폴더. 봇의 집 폴더이거나 스페이스의 작업 디렉토리다. */
   cwd: string;
+  /** 이 차례에만 더 줄 환경 변수. */
+  env?: Record<string, string>;
   /** 총 실행 시간 제한(ms). 0 이하면 제한하지 않는다. */
   limitMs: number;
   /** 출력·입력이 이 시간(ms) 동안 전혀 없을 때만 끝낸다. 0 이하면 제한하지 않는다. */
@@ -217,7 +219,7 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
     // Windows 밖에서는 자식을 제 프로세스 묶음의 머리로 띄워, 멈출 때 그 묶음만 끝낼 수 있게 한다.
     const codex = spec.control && spec.protocol === "codex";
     const agy = spec.control && spec.protocol === "antigravity";
-    const child = spawn(spec.command, attempt.args, { cwd: spec.cwd, env: agy ? { ...process.env, RELAY_BOT_CONTROL: spec.control } : process.env,
+    const child = spawn(spec.command, attempt.args, { cwd: spec.cwd, env: agy || spec.env ? { ...process.env, ...spec.env, ...(agy ? { RELAY_BOT_CONTROL: spec.control } : {}) } : process.env,
       stdio: [spec.control && !agy ? "pipe" : input, codex ? "pipe" : output, errors], windowsHide: true, detached: process.platform !== "win32" });
     let timedOut: "timeout" | "idle_timeout" | null = null;
     if (deadline !== null) {
