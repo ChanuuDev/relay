@@ -23,6 +23,16 @@ powershell -NoProfile -File desktop-tauri/package-preview.ps1
 node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --startup
 ```
 
+## Windows 설치·제거 시험
+
+릴리스 설치 파일을 만든 뒤 저장소 루트에서 별도 PowerShell 프로세스로 실행합니다. NSIS 3가 필요합니다. 선택 인자 `-PreviousCli`에 이전 버전의 CLI를 지정하면 파일 잠금 중에 CLI가 교체되지 않는지도 비교합니다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File desktop-tauri/trial-setup.ps1 -PreviousCli .local/previous-relay.exe
+```
+
+시험은 설치 경로, 시작 메뉴 링크, 레지스트리와 사용자 홈을 임시 위치로 바꿔 Setup을 다시 컴파일합니다. PATH와 프로토콜 등록은 생략합니다. 실제 배포 EXE를 사용자 계정에 설치하는 시험은 별도입니다.
+
 ## 서버 교체 시험
 
 루트에서 위의 빌드를 마친 뒤 다음 명령을 실행합니다. 두 번째 명령의 마지막 인자는 이전 버전의 CLI 실행 파일 경로입니다. 임시 복사본을 새 빌드로 교체하며 운영 데이터와 설치된 CLI는 변경하지 않습니다.

@@ -11,19 +11,25 @@ VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Relay"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\RelayTauri"
 
+; Check installed files before changing either the CLI or the desktop app.
+!macro CheckWritable name
+  IfFileExists "$INSTDIR\${name}" 0 +5
+  ClearErrors
+  FileOpen $0 "$INSTDIR\${name}" a
+  IfErrors busy
+  FileClose $0
+!macroend
+
 Section
   SetShellVarContext current
+  !insertmacro CheckWritable "Relay.exe"
+  !insertmacro CheckWritable "WebView2Loader.dll"
+  !insertmacro CheckWritable "Uninstall.exe"
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File "..\installer\relay.exe"
   File "..\installer\install-cli.ps1"
   File "install-bundle.ps1"
-  IfFileExists "$INSTDIR\Relay.exe" 0 install
-  ClearErrors
-  FileOpen $0 "$INSTDIR\Relay.exe" a
-  IfErrors busy
-  FileClose $0
-install:
   nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-bundle.ps1"'
   Pop $0
   StrCmp $0 0 ready
@@ -46,12 +52,17 @@ SectionEnd
 
 Section "Uninstall"
   SetShellVarContext current
+  !insertmacro CheckWritable "Relay.exe"
+  !insertmacro CheckWritable "WebView2Loader.dll"
   ClearErrors
   Delete "$INSTDIR\Relay.exe"
-  IfErrors 0 +3
+  IfErrors busy
+  Delete "$INSTDIR\WebView2Loader.dll"
+  IfErrors 0 cleanup
+busy:
   MessageBox MB_OK|MB_ICONSTOP "Exit Relay before uninstalling." /SD IDOK
   Abort
-  Delete "$INSTDIR\WebView2Loader.dll"
+cleanup:
   Delete "$SMPROGRAMS\Relay.lnk"
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Relay"
   StrCmp $0 '"$INSTDIR\Relay.exe" --hidden' 0 +2
