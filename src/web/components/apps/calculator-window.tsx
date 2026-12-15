@@ -124,6 +124,7 @@ export function CalculatorWindow({ copy }: { copy: (value: string) => void }) {
         event.preventDefault(); copy(currentValue()); return;
       }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === "Escape" && document.querySelector('[role="tooltip"]:not([data-state="closed"])')) return;
       // 기록 목록의 행은 Enter·Delete·Backspace를 스스로 다룬다.
       if ((event.target as HTMLElement | null)?.closest?.(".calc-history") && ["Enter", " ", "Delete", "Backspace"].includes(event.key)) return;
       const key = keyFromKeyboard(event);

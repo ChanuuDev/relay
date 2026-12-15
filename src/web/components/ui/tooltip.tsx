@@ -54,4 +54,11 @@ function TooltipContent({
   )
 }
 
-export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider }
+function ButtonTooltip({ children, label }: { children: React.ReactElement; label: string }) {
+  return <Tooltip>
+    <TooltipTrigger asChild>{children}</TooltipTrigger>
+    <TooltipContent side="bottom" collisionPadding={6} className="button-tooltip">{label}</TooltipContent>
+  </Tooltip>
+}
+
+export { ButtonTooltip, Tooltip, TooltipTrigger, TooltipContent, TooltipProvider }

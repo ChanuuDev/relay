@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from 
 import { RotateCw, X } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
+import { TauriCaption } from "./components/desktop/window-controls";
 import { Feedback } from "./components/feedback";
 import { MenuBar, type Connection } from "./components/desktop/menu-bar";
 import { Dock } from "./components/desktop/dock";
@@ -411,4 +412,4 @@ function BrowserGate() {
 /** 주소가 별도 창이면 그 앱만, 아니면 바탕화면 전체를 그린다. */
 const Screen = () => (popoutApp ? <PopoutShell app={popoutApp} /> : <Main />);
 
-createRoot(document.getElementById("root")!).render(<StrictMode><QueryClientProvider client={queryClient}><TooltipProvider delayDuration={250}>{browserMode ? <BrowserGate /> : <Screen />}</TooltipProvider></QueryClientProvider></StrictMode>);
+createRoot(document.getElementById("root")!).render(<StrictMode><QueryClientProvider client={queryClient}><TooltipProvider delayDuration={250}>{browserMode ? <BrowserGate /> : <Screen />}<TauriCaption /></TooltipProvider></QueryClientProvider></StrictMode>);

@@ -527,6 +527,29 @@ async function check(previous, savedId) {
       assert(Math.abs(check[3]) <= 1, await page.title() + " caption offset " + check[3]);
     }
     assert.equal(await dock.locator(".relay-caption").count(), 0);
+    const hint = async (page, selector, label) => {
+      await page.bringToFront();
+      const button = page.locator(selector);
+      assert.equal(await button.getAttribute("title", { timeout: 4000 }), null);
+      await button.hover({ timeout: 4000 });
+      const tip = page.locator('[data-slot="tooltip-content"]');
+      await tip.waitFor({ state: "visible", timeout: 4000 });
+      assert.equal(await tip.getAttribute("role"), "tooltip");
+      assert.equal(await tip.textContent(), label);
+      assert.equal(await button.getAttribute("aria-describedby"), await tip.getAttribute("id"));
+      assert(await tip.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.top >= 0;
+      }));
+      await page.keyboard.press("Escape");
+      await tip.waitFor({ state: "hidden", timeout: 2500 });
+    };
+    await hint(notes, '.notes-tools [aria-label="새 메모"]', "새 메모");
+    assert.equal(await main.evaluate(() => window.relayPreview.open("calculator")), "opened");
+    const calc = await wait(() => find("/?window=calculator"), "calculator tooltip");
+    await hint(calc, '.calc-history-toggle', "기록 보기");
+    await hint(calc, '.relay-caption [aria-label="닫기"]', "닫기");
+    console.log("notes and calculator shadcn tooltips, viewport bounds and Escape OK");
     await main.bringToFront();
     await main.locator(".menubar-mark").click({ timeout: 4000 });
     await main.getByRole("menu").first().waitFor({ timeout: 3000 });

@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.58.9 (2026-12-15)
+
+- 아이콘 버튼과 창 조작 버튼의 기본 툴팁을 shadcn 툴팁으로 통일했습니다. 계산기에서 툴팁이 열린 동안 Esc를 누르면 계산식을 유지하고 툴팁을 닫습니다.
+
 ## 1.58.8 (2026-12-15)
 
 - 독바 클릭 시 남던 흰색 제목 띠를 제거하고, 별도 앱 창의 창 조작 버튼을 도구 모음 중앙에 맞췄습니다. 다른 창으로 이동해도 지원되는 Windows 환경에서 유리 효과를 유지합니다.

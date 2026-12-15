@@ -161,48 +161,22 @@
     });
   } else {
     const command = (action, data = null) => invoke("app_window", { action, data }).catch(failed);
-    addEventListener("DOMContentLoaded", async () => {
+    addEventListener("relay:caption-mounted", async () => {
       const root = document.documentElement;
-      const controls = document.createElement("div");
-      controls.className = "relay-caption";
-      const button = (label, action, path) => {
-        const el = document.createElement("button");
-        el.type = "button";
-        el.title = el.ariaLabel = label;
-        const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        icon.setAttribute("width", "12");
-        icon.setAttribute("height", "12");
-        icon.setAttribute("aria-hidden", "true");
-        const line = document.createElementNS(icon.namespaceURI, "path");
-        line.setAttribute("stroke", "currentColor");
-        line.setAttribute("fill", "none");
-        line.setAttribute("d", path);
-        icon.append(line);
-        el.append(icon);
-        el.onclick = () => command(action);
-        controls.append(el);
-        return el;
-      };
-      button("최소화", "minimize", "M1 6.5h10");
-      const square = "M1.5 1.5h9v9h-9Z";
-      const maximize = button("최대화", "maximize", square);
-      button("닫기", "caption-close", "M1 1l10 10M1 11L11 1");
-      document.body.append(controls);
-      // 이전 CLI가 제공하는 화면에서는 OS 제목 표시줄을 그대로 둔다.
-      if (getComputedStyle(controls).position !== "fixed") return controls.remove();
+      const controls = document.querySelector(".relay-caption");
+      if (!controls || getComputedStyle(controls).position !== "fixed") return;
       try {
         await invoke("app_window", { action: "caption-ready", data: null });
       } catch {
-        return controls.remove();
+        controls.hidden = true;
+        return;
       }
       root.dataset.titlebar = "tauri";
       root.style.setProperty("--menubar-height", "32px");
       root.style.setProperty("--titlebar-left", "0px");
       root.style.setProperty("--titlebar-right", controls.offsetWidth + "px");
       const sync = () => invoke("appearance", {}).then(({ maximized }) => {
-        maximize.title = maximize.ariaLabel = maximized ? "이전 크기로 복원" : "최대화";
-        maximize.querySelector("path").setAttribute("d", maximized
-          ? "M1.5 3.5h7v7h-7ZM3.5 3.5v-2h7v7h-2" : square);
+        dispatchEvent(new CustomEvent("relay:caption-maximized", { detail: maximized }));
       }).catch(failed);
       addEventListener("resize", sync);
       dispatchEvent(new Event("resize"));
@@ -237,7 +211,13 @@
         }
       });
     Object.defineProperty(window, "relayPreview", {
-      value: Object.freeze({ version: 1, open: (id) => invoke("open_app", { id }) }),
+      value: Object.freeze({
+        version: 1,
+        open: (id) => invoke("open_app", { id }),
+        caption: (action) => {
+          if (["minimize", "maximize", "caption-close"].includes(action)) command(action);
+        },
+      }),
     });
   }
 })();
