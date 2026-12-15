@@ -23,6 +23,15 @@ powershell -NoProfile -File desktop-tauri/package-preview.ps1
 node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --startup
 ```
 
+## 서버 교체 시험
+
+루트에서 위의 빌드를 마친 뒤 다음 명령을 실행합니다. 두 번째 명령의 마지막 인자는 이전 버전의 CLI 실행 파일 경로입니다. 임시 복사본을 새 빌드로 교체하며 운영 데이터와 설치된 CLI는 변경하지 않습니다.
+
+```powershell
+node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --runtime
+node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --live-update .local/previous-relay.exe
+```
+
 ## 저장 요청 확인
 
 데스크톱에서는 메모·업무·일정·블루프린트·계산 기록의 저장 요청 원본을 해당 웹 프로필의 localStorage에 보관합니다. 서버와 대조되지 않은 기록은 일반 대기열이 비어도 인계와 저장 모드 변경을 막습니다. 저장 공간 부족으로 사본을 만들 수 없으면 해당 요청을 보내지 않습니다.

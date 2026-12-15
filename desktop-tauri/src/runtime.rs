@@ -42,6 +42,7 @@ struct Health {
 struct Server {
     pid: u32,
     process: Process,
+    version: String,
     build: String,
     owned: Option<TrialChild>,
 }
@@ -158,7 +159,7 @@ impl Runtime {
 
     pub fn start(self) -> Result<Arc<Self>, Failure> {
         let runtime = Arc::new(self);
-        let server = runtime.connect(Some(&runtime.expected_build), true)?;
+        let server = runtime.connect((&runtime.version, &runtime.expected_build), true)?;
         runtime.set(server);
         runtime.watch();
         Ok(runtime)
@@ -168,7 +169,7 @@ impl Runtime {
         if self.validate_config()?.is_some() {
             return Err(Failure::Config);
         }
-        let server = self.connect(Some(&self.expected_build), false)?;
+        let server = self.connect((&self.version, &self.expected_build), false)?;
         self.set(server);
         Ok(Arc::new(self))
     }
@@ -211,7 +212,7 @@ impl Runtime {
             drop(runtime);
             thread::sleep(Duration::from_secs(3));
             let Some(runtime) = weak.upgrade() else { break };
-            match runtime.connect(Some(&build), owned) {
+            match runtime.reconnect_server(&build, owned) {
                 Ok(next) => runtime.set(next),
                 Err(reason) => {
                     eprintln!("preview suspended: {reason:?}");
@@ -229,7 +230,7 @@ impl Runtime {
         if self.server.read().unwrap().is_some() {
             return Err(Failure::Busy);
         }
-        let server = self.connect(Some(&self.expected_build), owned)?;
+        let server = self.reconnect_server(&self.expected_build, owned)?;
         self.set(server);
         *retry = None;
         Ok(())
@@ -256,7 +257,7 @@ impl Runtime {
         if listener(self.port).map_err(|_| Failure::Busy)?.is_some() {
             return Err(Failure::Busy);
         }
-        let server = self.connect(Some(build), true)?;
+        let server = self.reconnect_server(build, true)?;
         if server.owned.is_none() {
             return Err(Failure::Foreign);
         }
@@ -310,7 +311,19 @@ impl Runtime {
         })
     }
 
-    fn connect(&self, expected: Option<&str>, may_start: bool) -> Result<Server, Failure> {
+    // 운영 중 교체된 CLI의 기능을 확인하고 새 버전과 빌드가 모두 일치해야 연결한다.
+    fn reconnect_server(&self, previous: &str, may_start: bool) -> Result<Server, Failure> {
+        if !self.live {
+            return self.connect((&self.version, previous), may_start);
+        }
+        let cli = crate::cli::inspect(&self.cli, true).ok_or(Failure::Incompatible)?;
+        if !cli.compatible(&self.version) {
+            return Err(Failure::Incompatible);
+        }
+        self.connect((&cli.version, &cli.build), may_start)
+    }
+
+    fn connect(&self, expected: (&str, &str), may_start: bool) -> Result<Server, Failure> {
         // 시험 폴더에 운영용 원격 설정이나 이전 표식이 나타나면 새 서버를 띄우지 않는다.
         let remote = self.validate_config()?;
         if let Some(pid) = listener(self.port).map_err(|_| Failure::Foreign)? {
@@ -413,7 +426,7 @@ impl Runtime {
     fn identify(
         &self,
         pid: u32,
-        expected: Option<&str>,
+        expected: (&str, &str),
         remote: Option<&str>,
     ) -> Result<Server, Failure> {
         self.probe(pid, expected, remote).map(|(server, _)| server)
@@ -422,7 +435,7 @@ impl Runtime {
     fn probe(
         &self,
         pid: u32,
-        expected: Option<&str>,
+        expected: (&str, &str),
         remote: Option<&str>,
     ) -> Result<(Server, Health), Failure> {
         let agent: ureq::Agent = ureq::Agent::config_builder()
@@ -476,9 +489,9 @@ impl Runtime {
         if header != Some(pid)
             || !remote_matches
             || pid == 0
-            || health.app_version != self.version
+            || health.app_version != expected.0
             || health.build.trim().is_empty()
-            || expected.is_some_and(|b| b != health.build)
+            || health.build != expected.1
             || !same_path(&health.data_directory, &self.data)
             || listener(self.port).ok().flatten() != Some(pid)
         {
@@ -489,6 +502,7 @@ impl Runtime {
             Server {
                 pid,
                 process,
+                version: health.app_version.clone(),
                 build: health.build.clone(),
                 owned: None,
             },
@@ -498,7 +512,11 @@ impl Runtime {
 
     fn check_idle(&self, server: &Server) -> Result<(), Failure> {
         let remote = self.validate_config()?;
-        let (_, health) = self.probe(server.pid, Some(&server.build), remote.as_deref())?;
+        let (_, health) = self.probe(
+            server.pid,
+            (&server.version, &server.build),
+            remote.as_deref(),
+        )?;
         if !health.idle {
             return Err(Failure::ActiveWork);
         }
@@ -517,10 +535,14 @@ impl Runtime {
         if !current.process.alive() {
             return Err(Failure::Unavailable);
         }
-        let (_, health) = self.probe(current.pid, Some(&current.build), remote.as_deref())?;
+        let (_, health) = self.probe(
+            current.pid,
+            (&current.version, &current.build),
+            remote.as_deref(),
+        )?;
         let details = health.remote.unwrap_or_default();
         Ok(serde_json::json!({
-            "port":self.port,"version":self.version,"owned":current.owned.is_some(),"idle":health.idle,
+            "port":self.port,"version":current.version,"owned":current.owned.is_some(),"idle":health.idle,
             "remote":remote.is_some(),"reachable":details["reachable"].as_bool(),
             "pending":details["outbox"]["pending"].as_u64(),"failed":details["outbox"]["failed"].as_u64()
         }))
@@ -595,8 +617,14 @@ impl Runtime {
         if slot.as_ref().is_some_and(|s| s.owned.is_some()) {
             return Err(Failure::Busy);
         }
-        *slot = Some(self.connect(Some(&self.expected_build), false)?);
+        *slot = Some(self.reconnect_server(&self.expected_build, false)?);
         Ok(())
+    }
+
+    fn matches_connected_cli(&self, cli: &crate::cli::Build) -> bool {
+        self.server.read().unwrap().as_ref().is_some_and(|server| {
+            server.process.alive() && server.version == cli.version && server.build == cli.build
+        })
     }
 
     pub fn install_integration(&self, hooks: bool) -> Result<serde_json::Value, Failure> {
@@ -620,7 +648,8 @@ impl Runtime {
         }
         let mut command = Command::new(&self.cli);
         if self.live {
-            if crate::cli::inspect(&self.cli, true).map_or(true, |b| b.build != self.expected_build)
+            if crate::cli::inspect(&self.cli, true)
+                .map_or(true, |b| !self.matches_connected_cli(&b))
             {
                 return Err(Failure::Mismatch);
             }
@@ -724,7 +753,7 @@ impl Runtime {
         } else {
             crate::install::installed(self.data.parent().ok_or(Failure::Config)?, &self.version)?
         };
-        if build.build != self.expected_build {
+        if !self.matches_connected_cli(&build) {
             return Err(Failure::Mismatch);
         }
         let mut command = Command::new(&self.cli);

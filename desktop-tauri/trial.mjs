@@ -1107,6 +1107,7 @@ async function runtimeChecks() {
       ),
     ),
   );
+  assert.equal(await main.evaluate(() => window.relayPreview.open("notes")), "opened");
   const stopOwned = () =>
     execFileSync(cli, ["web", "--close", "--port", String(http), "--data-dir", data], {
       env,
@@ -2262,10 +2263,11 @@ async function windowChecks({ main, dock, panel, pages, find, base, checkErase }
 async function liveCheck() {
   const local = await port();
   const base = "http://127.0.0.1:" + local;
-  const cli = join(dir, "live-relay.exe");
+  const upgrade = process.argv.includes("--live-update");
+  const cli = join(dir, "relay.exe");
   const liveProfile = join(dir, "live-profile");
   await mkdir(data, { recursive: true });
-  await copyFile("dist/relay.exe", cli);
+  await copyFile(upgrade ? process.argv[process.argv.indexOf("--live-update") + 1] : "dist/relay.exe", cli);
   await writeFile(
     join(data, "config.json"),
     JSON.stringify({
@@ -2292,6 +2294,7 @@ async function liveCheck() {
   );
   assert.equal(health.status, 200);
   const serverPid = Number(health.headers.get("Relay-Pid"));
+  const before = await health.json();
   assert(serverPid > 0);
   await wait(() => fetch(endpoint + "/json/version").catch(() => null), "live WebView2");
   const browser = await chromium.connectOverCDP(endpoint);
@@ -2326,6 +2329,41 @@ async function liveCheck() {
   assert.equal(status.port, local);
   assert.equal(status.owned, true);
   assert.equal(status.remote, false);
+  if (upgrade) {
+    const run = (action, pid) => execFileSync(cli, ["web", action, "--port", String(local), "--data-dir", data], {
+      env: { ...env, RELAY_CLOSE_EXPECTED_PID: String(pid) }, windowsHide: true, stdio: "ignore", timeout: 30000,
+    });
+    await rename(cli, cli + ".old");
+    await copyFile("dist/relay.exe", cli);
+    run("--reload", serverPid);
+    const response = await wait(() => fetch(base + "/api/v1/health", { redirect: "manual", signal: AbortSignal.timeout(1500) }).catch(() => null), "replacement health");
+    const after = await response.json();
+    const replacement = Number(response.headers.get("Relay-Pid"));
+    assert(replacement > 0 && replacement !== serverPid && resolve(after.dataDirectory) === resolve(data));
+    try {
+      assert.notEqual(before.build, after.build, "supply a previous CLI build to --live-update");
+      assert.equal(after.appVersion, pkg.version);
+      console.log("isolated CLI replacement", before.appVersion, "->", after.appVersion);
+      const connected = await portPage.evaluate(async () => {
+        for (let i = 0; i < 60; i++) {
+          const state = await window.__TAURI_INTERNALS__.invoke("manage_server", { action: "status" }).catch(() => null);
+          if (state && !state.owned) return state.version;
+          await new Promise(resolve => setTimeout(resolve, 200));
+        }
+        return null;
+      });
+      assert.equal(connected, after.appVersion, "new CLI not reconnected as external");
+      await notes.locator(".relay-caption [aria-label='닫기']").click({ timeout: 5000 });
+      await wait(() => notes.isClosed(), "notes close after update");
+      assert.equal(await main.evaluate(() => window.relayPreview.open("notes")), "opened");
+      await wait(() => find("/?window=notes"), "notes reopen after update");
+      const current = await fetch(base + "/api/v1/health");
+      assert.equal(Number(current.headers.get("Relay-Pid")), replacement);
+      console.log("external ownership, original notes close, reopen and unchanged replacement PID OK");
+    } finally {
+      run("--close", replacement);
+    }
+  }
   await browser.close();
   assert.equal(app.exitCode, null);
   console.log("live operational mode (config, server launch, lock, desktop default, popout, manage) OK");
@@ -2337,8 +2375,12 @@ const deadline = setTimeout(async () => {
   await stopChildren();
 }, 180_000);
 try {
-  if (process.argv.includes("--live")) {
+  if (process.argv.includes("--live") || process.argv.includes("--live-update")) {
     await liveCheck();
+  } else if (process.argv.includes("--runtime")) {
+    await mkdir(data, { recursive: true });
+    await copyFile("dist/relay.exe", join(dir, "relay.exe"));
+    await runtimeChecks();
   } else if (process.argv.includes("--recover-main") || process.argv.includes("--dock-startup")) {
     await recoveryCheck();
   } else if (process.argv.includes("--activation")) {
