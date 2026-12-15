@@ -336,6 +336,7 @@ test("settings: 글자 크기와 셸을 바꾸고, 창 배치를 초기화하고
   await part(/^배경화면과 창/);
   await app.getByRole("button", { name: /초기화/ }).tap(); if (await page.getByRole("alertdialog").count()) await confirm(page, /초기화/);
   await fits(page); await shot(page, "settings-desktop");
+  await part(/^에이전트 계정/); await expect(app).toContainText("에이전트 계정");
   await part(/^명령/); await app.getByRole("combobox").first().selectOption("bash");
   await part(/^연결과 저장소/); await expect(app).toContainText("RELAY v"); await expect(app).toContainText("연결됨"); await fits(page); await shot(page, "settings-connect");
   await goApp(page, "명령", "command"); await openRight(page);

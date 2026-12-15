@@ -196,7 +196,56 @@ export const replyOf = (progress: EngineProgress): string => [...progress.answer
 export const isRateLimited = (rate: NativeBotRate | null | undefined): boolean => Boolean(rate?.status && rate.status !== "allowed" && rate.status !== "allowed_warning");
 
 /** 실패한 까닭의 글이 구독 한도를 말하는지(`rate_limit_event` 없이 글로만 알려 줄 때). */
-export const saysRateLimited = (error: string): boolean => /usage limit|hit your (?:\w+ )?limit|resource has been exhausted|RESOURCE_EXHAUSTED|requests too quickly|(?:5-hour|weekly|session) limit reached|rate_limit_error/i.test(error);
+export const saysRateLimited = (error: string): boolean => /usage limit|hit your (?:\w+ )?limit|resource has been exhausted|RESOURCE_EXHAUSTED|requests too quickly|(?:5-hour|weekly|session) limit reached|rate_limit_error|rate limit exceeded|too many requests|quota exceeded|사용량? 한도에 (?:걸렸|도달)|HTTP 429|\b429\b/i.test(error);
+
+/** 한도 오류 글에서 토큰이 다시 차는 시각(epoch 초)을 뽑는다. 알 수 없으면 undefined. */
+export function parseRateLimitReset(error: string, nowMs = Date.now()): number | undefined {
+  const nowSec = Math.floor(nowMs / 1_000);
+  const maxSec = nowSec + 8 * 86_400;
+  // 1) Claude 형식: "...limit reached|1796964600"
+  const piped = /\|(\d{10})\b/.exec(error);
+  if (piped) {
+    const sec = Number(piped[1]);
+    if (sec > nowSec && sec <= maxSec) return sec;
+  }
+  // 2) ISO-8601 시각
+  const iso = /\b(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))\b/.exec(error);
+  if (iso) {
+    const parsed = Date.parse(iso[1]!);
+    if (Number.isFinite(parsed) && parsed > nowMs && parsed <= maxSec * 1_000) return Math.floor(parsed / 1_000);
+  }
+  // 3) 상대 시간: "try again in 1h 30m", "retry after 300s", "15분 후"
+  const relCompound = /(?:in|after)\s+(\d+)\s*h(?:ours?|r)?\s*(\d+)\s*m(?:in(?:ute)?s?)?/i.exec(error);
+  if (relCompound) return nowSec + Number(relCompound[1]) * 3600 + Number(relCompound[2]) * 60;
+  const relEn = /(?:try again in|retry[- ]after|wait)\s+(\d+)\s*(s(?:ec(?:ond)?s?)?|m(?:in(?:ute)?s?)?|h(?:ours?|r)?)/i.exec(error);
+  if (relEn) {
+    const n = Number(relEn[1]), unit = relEn[2]!.toLowerCase();
+    const mult = unit.startsWith("h") ? 3600 : unit.startsWith("m") ? 60 : 1;
+    if (n > 0 && n * mult <= 7 * 86_400) return nowSec + n * mult;
+  }
+  const relKo = /(\d+)\s*(시간|분|초)\s*(?:뒤|후)/.exec(error);
+  if (relKo) {
+    const n = Number(relKo[1]), unit = relKo[2]!;
+    const mult = unit === "시간" ? 3600 : unit === "분" ? 60 : 1;
+    if (n > 0 && n * mult <= 7 * 86_400) return nowSec + n * mult;
+  }
+  // 4) 시각: "resets 5pm", "resets at 5:30 PM", "resets 17:00"
+  const clock = /resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(error);
+  if (clock && (clock[2] !== undefined || clock[3] !== undefined)) {
+    let hour = Number(clock[1]);
+    const minute = Number(clock[2] ?? "0");
+    const mer = clock[3]?.toLowerCase();
+    if (mer === "pm" && hour < 12) hour += 12;
+    else if (mer === "am" && hour === 12) hour = 0;
+    if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+      const target = new Date(nowMs);
+      target.setHours(hour, minute, 0, 0);
+      if (target.getTime() <= nowMs) target.setDate(target.getDate() + 1);
+      return Math.floor(target.getTime() / 1_000);
+    }
+  }
+  return undefined;
+}
 
 /**
  * 화면에 보일 진행 과정. final이면 차례가 끝난 것이다:

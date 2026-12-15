@@ -250,10 +250,10 @@ export function enableClaudeMcp(bot: NativeBot, name: string, home = userHome())
 }
 
 /** CLI에 물어 스킬과 명령을 읽는다. 읽지 못하면 null이다. home은 봇의 집 폴더(CLI가 도는 자리)다. */
-async function listed(bot: NativeBot, cli: EngineCli, home: string): Promise<BotCommand[] | null> {
+async function listed(bot: NativeBot, cli: EngineCli, home: string, accountEnv?: Record<string, string>): Promise<BotCommand[] | null> {
   switch (bot.engine) {
     case "claude": return ask(cli, [...CLAUDE_ASK, ...bot.projectPaths.flatMap((folder) => ["--add-dir", folder])], {
-      input: `${JSON.stringify({ type: "control_request", request_id: "commands", request: { subtype: "initialize" } })}\n`, waitMs: WAIT_MS, cwd: home,
+      input: `${JSON.stringify({ type: "control_request", request_id: "commands", request: { subtype: "initialize" } })}\n`, waitMs: WAIT_MS, cwd: home, env: accountEnv,
       until: (line) => { const event = jsonLine(line); return event ? claudeCommands(event) : null; },
     });
     case "codex": {
@@ -266,7 +266,7 @@ async function listed(bot: NativeBot, cli: EngineCli, home: string): Promise<Bot
           { method: "initialized" },
           { id: 2, method: "skills/list", params: { cwds: full ? [home, ...bot.projectPaths] : [home] } },
           ...(full ? [{ id: 3, method: "config/read", params: { cwd: home, includeLayers: false } }] : []),
-        ].map((line) => `${JSON.stringify(line)}\n`).join(""), waitMs: WAIT_MS, cwd: home,
+        ].map((line) => `${JSON.stringify(line)}\n`).join(""), waitMs: WAIT_MS, cwd: home, env: accountEnv,
         until: (line) => {
           const event = jsonLine(line);
           if (event?.id === 2) skills = codexCommands(event, full) ?? [];
@@ -282,7 +282,7 @@ async function listed(bot: NativeBot, cli: EngineCli, home: string): Promise<Bot
     }
     case "grok": {
       let output = "";
-      await ask(cli, ["inspect", "--json"], { waitMs: WAIT_MS, cwd: home, env: BOT_ENGINES.grok.env?.(bot), until: (line) => { output += `${line}\n`; return null; } });
+      await ask(cli, ["inspect", "--json"], { waitMs: WAIT_MS, cwd: home, env: { ...BOT_ENGINES.grok.env?.(bot), ...accountEnv }, until: (line) => { output += `${line}\n`; return null; } });
       return grokCommands(output, bot.level === "full");
     }
     case "antigravity": return [];
@@ -304,6 +304,8 @@ function arranged(items: readonly BotCommand[]): BotCommand[] {
 export type BotCommandsOptions = {
   /** 시험용: CLI에 묻는 일과 사용자 폴더를 바꾼다. */
   readCommands?: (bot: NativeBot, cli: EngineCli, home: string) => Promise<BotCommand[] | null>;
+  accountEnv?: (engine: NativeBotEngine) => Record<string, string>;
+  accountKey?: (engine: NativeBotEngine) => string;
   userHome?: string;
   now?: () => number;
 };
@@ -318,13 +320,14 @@ export class BotCommands {
 
   private async read(bot: NativeBot, cli: EngineCli, home: string): Promise<Read> {
     const user = this.options.userHome ?? userHome();
-    const found = cli.path ? await (this.options.readCommands ?? listed)(bot, cli, home).catch(() => null) : null;
+    const env = this.options.accountEnv?.(bot.engine);
+    const found = cli.path ? await (this.options.readCommands ? this.options.readCommands(bot, cli, home) : listed(bot, cli, home, env)).catch(() => null) : null;
     const extra = bot.engine === "claude" ? claudeMcp(bot, user) : [...(bot.engine === "antigravity" ? antigravityCommands(bot, user) : []), goalItem()];
     return { items: arranged([...(found ?? []), ...extra]), failed: found === null };
   }
 
   private entry(bot: NativeBot, cli: EngineCli, home: string): Promise<Read> {
-    const key = [bot.updatedAt, bot.level, cli.path, ...(cli.prefix ?? [])].join("\n");
+    const key = [bot.updatedAt, bot.level, cli.path, ...(cli.prefix ?? []), this.options.accountKey?.(bot.engine) ?? ""].join("\n");
     // 한 봇을 여러 에이전트로 부르면 목록도 에이전트와 폴더마다 다르다.
     const name = [bot.id, bot.engine, home].join("\n");
     const held = this.held.get(name);

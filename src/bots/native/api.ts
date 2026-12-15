@@ -1,6 +1,11 @@
 import {
-  MAX_BOT_SCHEDULES, MAX_NATIVE_BOT_MEMORY, NATIVE_BOT_ENGINES, nativeBotMemoryName, parseBotScheduleInput, parseNativeBotInput, parseNativeBotText,
-  type AgentUsageResponse, type BotSchedule, type BotScheduleInput, type BotScheduleListResponse, type BotScheduleResponse, type NativeBot, type NativeBotEngine, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse, type NativeBotResponse, type NativeBotTextResponse, type NativeBotView,
+  MAX_BOT_SCHEDULES, MAX_NATIVE_BOT_MEMORY, NATIVE_BOT_ENGINES, nativeBotMemoryName,
+  parseAccountDeleteInput, parseAccountEngine, parseAccountLoginInput, parseAccountRenameInput, parseAccountSelectInput, parseAccountSnapshotInput,
+  parseBotScheduleInput, parseNativeBotInput, parseNativeBotText, parseRateLimitResumeInput,
+  type AgentAccountDeleteResponse, type AgentAccountLoginResponse, type AgentAccountSelectResponse, type AgentAccountSnapshotResponse, type AgentAccountsResponse,
+  type AgentUsageResponse, type BotSchedule, type BotScheduleInput, type BotScheduleListResponse, type BotScheduleResponse,
+  type NativeBot, type NativeBotEngine, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse,
+  type NativeBotResponse, type NativeBotTextResponse, type NativeBotView, type RateLimitResumeResponse,
 } from "@relay/core";
 import { RelayError } from "../../errors";
 import { enableClaudeMcp } from "./commands";
@@ -10,7 +15,7 @@ import type { NativeBots } from "./index";
 export const NATIVE_BOTS_PATH = "/api/v1/bots/native";
 
 /** 내장 봇 API의 경로. 봇은 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|memory|memory\/delete|schedules|commands|files|mcp)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
+export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/accounts(?:\/(?:select|snapshot|login(?:\/cancel)?|rename|delete))?|\/rate-limit\/resume|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|memory|memory\/delete|schedules|commands|files|mcp)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
 
 export type NativeBotApiResult = { status: number; body: unknown };
 
@@ -122,9 +127,70 @@ export async function serveNativeBots(
   }
   if (pathname === `${NATIVE_BOTS_PATH}/usage`) {
     if (method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", "GET만 허용합니다.", 2, 405);
-    const { engine, ...rest } = query;
+    const { engine, account, fresh, ...rest } = query;
     none(rest, "구독 사용량");
-    return { status: 200, body: { schemaVersion: 1, usage: await context.adapter.catalog.usage(engineOf(engine)) } satisfies AgentUsageResponse };
+    const target = engineOf(engine);
+    return {
+      status: 200,
+      body: {
+        schemaVersion: 1,
+        usage: await context.adapter.catalog.usage(target, { ...(account ? { accountId: account } : {}), ...(fresh === "1" ? { fresh: true } : {}) }),
+      } satisfies AgentUsageResponse,
+    };
+  }
+  if (pathname === `${NATIVE_BOTS_PATH}/accounts`) {
+    if (method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", "GET만 허용합니다.", 2, 405);
+    const { engine, ...rest } = query;
+    none(rest, "계정 목록");
+    return { status: 200, body: { schemaVersion: 1, engines: context.accounts.list(engine !== undefined ? engineOf(engine) : undefined) } satisfies AgentAccountsResponse };
+  }
+  if (pathname.startsWith(`${NATIVE_BOTS_PATH}/accounts/`)) {
+    if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
+    none(query, "계정 관리");
+    const sub = pathname.slice(`${NATIVE_BOTS_PATH}/accounts/`.length);
+    if (sub === "select") {
+      const input = parseAccountSelectInput(body);
+      const engine = context.accounts.select(input.engine, input.account);
+      const resumedRuns = input.resumeWaiting ? context.runner.resumeRateLimited({ engine: input.engine }) : 0;
+      await context.changed?.();
+      return { status: 200, body: { schemaVersion: 1, engine, ...(resumedRuns ? { resumedRuns } : {}) } satisfies AgentAccountSelectResponse };
+    }
+    if (sub === "snapshot") {
+      const input = parseAccountSnapshotInput(body);
+      const saved = context.accounts.snapshotCurrent(input.engine, { label: input.label, select: input.select });
+      await context.changed?.();
+      return { status: 201, body: { schemaVersion: 1, ...saved } satisfies AgentAccountSnapshotResponse };
+    }
+    if (sub === "login") {
+      const input = parseAccountLoginInput(body);
+      const started = context.accounts.startLogin(input.engine, { label: input.label, deviceAuth: input.deviceAuth });
+      return { status: 202, body: { schemaVersion: 1, ...started } satisfies AgentAccountLoginResponse };
+    }
+    if (sub === "login/cancel") {
+      const given = record(body);
+      for (const key of Object.keys(given)) if (key !== "engine") throw new RelayError("INVALID_ARGUMENT", `요청: 허용하지 않는 항목입니다: ${key}`);
+      const engine = context.accounts.cancelLogin(parseAccountEngine(given.engine));
+      return { status: 200, body: { schemaVersion: 1, engine } };
+    }
+    if (sub === "rename") {
+      const input = parseAccountRenameInput(body);
+      const engine = context.accounts.rename(input.engine, input.account, input.label);
+      return { status: 200, body: { schemaVersion: 1, engine } };
+    }
+    if (sub === "delete") {
+      const input = parseAccountDeleteInput(body);
+      const result = context.accounts.remove(input.engine, input.account);
+      await context.changed?.();
+      return { status: 200, body: { schemaVersion: 1, ...result } satisfies AgentAccountDeleteResponse };
+    }
+    return undefined;
+  }
+  if (pathname === `${NATIVE_BOTS_PATH}/rate-limit/resume`) {
+    if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
+    none(query, "한도 대기 재개");
+    const input = parseRateLimitResumeInput(body);
+    const resumed = context.runner.resumeRateLimited(input);
+    return { status: 200, body: { schemaVersion: 1, resumed } satisfies RateLimitResumeResponse };
   }
   const [, id, action, scheduleId, scheduleAction] = match;
   if (scheduleId && action !== "schedules") return undefined;

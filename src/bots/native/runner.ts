@@ -1,13 +1,13 @@
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, linkSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
-import { NATIVE_BOT_ENGINE_LABELS, type ChatAnswer, type NativeBot } from "@relay/core";
+import { NATIVE_BOT_ENGINE_LABELS, type AgentUsage, type ChatActivity, type ChatAnswer, type ChatRateLimitWait, type NativeBot, type NativeBotEngine } from "@relay/core";
 import { selfCommand } from "../../web/control";
 import { permissionLine, userLine } from "./claude.engine";
 import { BOT_ENGINES, type BotEngine } from "./engines";
-import { activityOf, botEnvironment, createEngineState, isRateLimited, replyOf, saysRateLimited, type EngineAsk, type EngineState } from "./progress";
-import { beatAge, closedControl, ERR_FILE, EXIT_FILE, killTree, OUT_FILE, readExit, readPids, readRunSpec, RUN_FILE, tailText, type RunAttempt, type RunExit, type RunSpec } from "./shim";
+import { activityOf, botEnvironment, createEngineState, isRateLimited, parseRateLimitReset, replyOf, saysRateLimited, type EngineAsk, type EngineState } from "./progress";
+import { BEAT_FILE, beatAge, closedControl, ERR_FILE, EXIT_FILE, killTree, OUT_FILE, PIDS_FILE, readExit, readPids, readRunSpec, RUN_FILE, tailText, type RunAttempt, type RunExit, type RunSpec } from "./shim";
 import { BOT_RUN_ID, NATIVE_BOT_ID, type BotRun, type BotRunKind, type BotRunPatch, type BotStorage } from "./store";
 
 /**
@@ -82,6 +82,15 @@ export type BotRunnerOptions = {
   beatMs?: number;
   /** 허락을 물은 뒤 이만큼 답이 없으면 거절한다. */
   askMs?: number;
+  /** 활성 계정의 격리 환경 변수와 표시 이름. */
+  accountEnv?: (engine: NativeBotEngine) => Record<string, string>;
+  accountMeta?: (engine: NativeBotEngine) => { id: string; label: string };
+  /** 사용량 한도 도달 시 토큰 충전까지 자동 대기 후 재시작할지(기본 true). */
+  rateLimitAutoWait?: boolean;
+  /** 한도 대기 중 토큰 충전 여부를 확인하는 주기(ms, 기본 2분). */
+  rateLimitPollMs?: number;
+  /** 한도 대기 중 구독 사용량을 신선하게 조회한다. */
+  probeUsage?: (engine: NativeBotEngine) => Promise<AgentUsage | null>;
 };
 
 type Live = {
@@ -112,6 +121,8 @@ export const DEFAULT_MAX_BOT_RUNS = 5;
 
 const DEFAULT_IDLE_MS = 30 * 60_000;
 const ASK_MS = 5 * 60_000;
+const RATE_LIMIT_POLL_MS = 2 * 60_000;
+const RATE_LIMIT_BUFFER_MS = 5_000;
 const UNANSWERED = "주인이 5분 안에 답하지 않아 거절했습니다. 다른 길로 돌아가지 말고, 무엇을 왜 하려 했는지 답에 적으세요.";
 const READ_CHUNK = 256 * 1024;
 const CONTEXT_MS = 3_000;
@@ -153,6 +164,10 @@ export class BotRunner {
   private readonly live = new Map<string, Live>();
   private readonly listeners = new Set<(run: BotRun) => void>();
   private readonly watchers = new Set<(run: BotRun) => void>();
+  /** 한도 대기 중인 실행의 다음 확인 시각과 진행 중인 조회. */
+  private readonly rateWaits = new Map<string, { nextProbeAt: number; probing: boolean }>();
+  /** 수동 재시도·계정 전환·토큰 충전 확인으로 즉시 다시 띄울 실행 ID. */
+  private readonly manualResumes = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
   private lastCleanup = 0;
@@ -167,6 +182,7 @@ export class BotRunner {
   private get saveMs() { return this.options.saveMs ?? 500; }
   private get staleMs() { return this.options.staleMs ?? 15_000; }
   private get graceMs() { return this.options.graceMs ?? 6_000; }
+  private get rateLimitPollMs() { return Math.max(50, this.options.rateLimitPollMs ?? RATE_LIMIT_POLL_MS); }
 
   dir(run: Pick<BotRun, "botId" | "id">) { return runDirectory(this.options.botsDirectory, run.botId, run.id); }
 
@@ -201,6 +217,8 @@ export class BotRunner {
     this.timer = null;
     for (const entry of this.live.values()) this.save(entry, true);
     this.live.clear();
+    this.rateWaits.clear();
+    this.manualResumes.clear();
   }
 
   /** 차례를 줄에 넣는다. 자리가 있으면 바로 띄운다. 돌려주는 실행의 상태는 `queued`나 `running`이다. */
@@ -243,9 +261,12 @@ export class BotRunner {
   stop(runId: string): boolean {
     const run = this.store.run(runId);
     if (!run || !this.store.isLive(run)) return false;
+    this.rateWaits.delete(runId);
+    this.manualResumes.delete(runId);
     const entry = this.live.get(runId) ?? (run.state === "running" ? this.attach(run) : null);
     if (run.state === "queued") {
-      const stopped = this.store.updateRun(runId, { state: "stopped", endedAt: this.now(), error: null });
+      const activity = run.activity?.rateLimit ? { ...run.activity, queued: false, waiting: undefined, rateLimit: undefined } : run.activity;
+      const stopped = this.store.updateRun(runId, { state: "stopped", endedAt: this.now(), error: null, ...(activity !== run.activity ? { activity } : {}) });
       this.dropControl(runId);
       if (stopped) this.notify(stopped);
       return true;
@@ -354,6 +375,22 @@ export class BotRunner {
     if (!this.closed) this.pump();
   }
 
+  /** 사용량 한도로 대기 중인 실행을 즉시 다시 시작한다(계정 전환·수동 재시도). 재개한 실행 수를 돌려준다. */
+  resumeRateLimited(filter: { runId?: string; threadId?: string; engine?: NativeBotEngine }): number {
+    let count = 0;
+    for (const run of this.store.liveRuns()) {
+      if (run.state !== "queued" || !run.activity?.rateLimit) continue;
+      if (filter.runId && run.id !== filter.runId) continue;
+      if (filter.threadId && run.threadId !== filter.threadId) continue;
+      if (filter.engine && run.activity.rateLimit.engine !== filter.engine) continue;
+      this.manualResumes.add(run.id);
+      this.rateWaits.delete(run.id);
+      count += 1;
+    }
+    if (count > 0) this.wake();
+    return count;
+  }
+
   /** 끊긴 것으로 마친 차례의 일지를 다시 읽는다. 지킴이가 살아 있으면 이어 받고, 그 사이 끝났으면 그 결과로 다시 마친다. */
   recheck(runId: string): boolean {
     const run = this.store.run(runId);
@@ -437,10 +474,79 @@ export class BotRunner {
     return null;
   }
 
+  private emitProgress(run: BotRun) {
+    for (const watcher of this.watchers) { try { watcher(run); } catch { /* 듣는 쪽의 오류로 실행기가 멈추지 않는다 */ } }
+  }
+
+  private rateLimitWaitingText(rl: ChatRateLimitWait): string {
+    const reset = resetText(rl.resetsAt);
+    return reset
+      ? `사용량 한도에 도달했습니다. ${reset}에 토큰이 충전되면 자동으로 재시작합니다.`
+      : "사용량 한도에 도달했습니다. 토큰이 충전되면 자동으로 재시작합니다.";
+  }
+
   /** 줄 서 있는 까닭 한 줄. 줄 서 있지 않거나 곧 시작할 차례면 null이다. */
   waitingFor(run: BotRun): string | null {
     if (run.state !== "queued") return null;
+    if (run.activity?.rateLimit) return this.rateLimitWaitingText(run.activity.rateLimit);
     return this.blocker(run, this.store.liveRuns().filter((item) => item.state === "running"));
+  }
+
+  private rateLimitReady(run: BotRun): boolean {
+    const rl = run.activity?.rateLimit;
+    if (!rl) return true;
+    if (this.manualResumes.has(run.id)) return true;
+    const at = this.now();
+    if (rl.resetsAt !== undefined && at >= rl.resetsAt * 1_000 + RATE_LIMIT_BUFFER_MS) return true;
+    let wait = this.rateWaits.get(run.id);
+    if (!wait) {
+      const nextProbeAt = rl.nextCheckAt ?? (at + this.rateLimitPollMs);
+      wait = { nextProbeAt, probing: false };
+      this.rateWaits.set(run.id, wait);
+    }
+    if (!wait.probing && at >= wait.nextProbeAt) {
+      void this.probeRateLimit(run, rl, wait);
+    }
+    return false;
+  }
+
+  /** 한도 대기 중인 실행의 토큰 충전 여부를 확인한다. 충전됐으면 즉시 재시작한다. */
+  private async probeRateLimit(run: BotRun, rl: ChatRateLimitWait, wait: { nextProbeAt: number; probing: boolean }) {
+    wait.probing = true;
+    try {
+      const at = this.now();
+      const usage = this.options.probeUsage ? await this.options.probeUsage(rl.engine).catch(() => null) : null;
+      if (this.closed) return;
+      const current = this.store.run(run.id);
+      if (!current || current.state !== "queued" || !current.activity?.rateLimit) { this.rateWaits.delete(run.id); return; }
+      const windows = usage?.windows ?? [];
+      if (windows.length > 0) {
+        const maxed = windows.filter((item) => item.ratio >= 0.99 && (!item.resetsAt || item.resetsAt * 1_000 > at));
+        if (maxed.length === 0) {
+          this.manualResumes.add(run.id);
+          this.rateWaits.delete(run.id);
+          this.wake();
+          return;
+        }
+        const soonestReset = maxed.map((item) => item.resetsAt).filter((item): item is number => typeof item === "number" && item > 0).sort((a, b) => a - b)[0];
+        const nextCheckAt = at + this.rateLimitPollMs;
+        wait.nextProbeAt = nextCheckAt;
+        const updatedRl: ChatRateLimitWait = { ...current.activity.rateLimit, ...(soonestReset ? { resetsAt: soonestReset } : {}), nextCheckAt };
+        const updated = this.store.updateRun(run.id, { activity: { ...current.activity, queued: true, waiting: this.rateLimitWaitingText(updatedRl), rateLimit: updatedRl } });
+        if (updated) this.emitProgress(updated);
+        return;
+      }
+      // 사용량 API가 없는 에이전트(Grok 등)나 조회 실패 시 resetsAt이 없으면 일정 대기 뒤 자동 재시도한다.
+      if (rl.resetsAt === undefined) {
+        this.manualResumes.add(run.id);
+        this.rateWaits.delete(run.id);
+        this.wake();
+        return;
+      }
+      wait.nextProbeAt = at + this.rateLimitPollMs;
+    } finally {
+      wait.probing = false;
+    }
   }
 
   private launchQueued() {
@@ -449,7 +555,7 @@ export class BotRunner {
     const running = live.filter((run) => run.state === "running");
     for (const run of live) {
       if (running.length >= this.maxRuns) break;
-      if (run.state !== "queued" || this.blocker(run, running)) continue;
+      if (run.state !== "queued" || !this.rateLimitReady(run) || this.blocker(run, running)) continue;
       const verdict = this.options.approve?.(run) ?? "go";
       if (typeof verdict === "object") { this.refuse(run, verdict.refuse); continue; }
       // 허가를 기다리는 차례도 자리를 차지한다. 허가가 났는데 자리가 없는 일이 없게 한다.
@@ -465,9 +571,13 @@ export class BotRunner {
     }
     if (!this.sealed(run)) return this.refuse(run, "줄 서 있는 동안 실행 폴더의 내용이 바뀌어 시작하지 않았습니다. 다시 보내 주세요.");
     if (!this.store.claimRun(run.id, at)) return false;
+    this.manualResumes.delete(run.id);
+    this.rateWaits.delete(run.id);
     const bot = this.settings(run);
     const env = botEnvironment(this.options.env ?? process.env, {
-      ...(bot && BOT_ENGINES[bot.engine].env?.(bot)), RELAY_BOT_ID: run.botId, RELAY_RUN_ID: run.id, RELAY_SKIP_HOOK_INSTALL: "1",
+      ...(bot && BOT_ENGINES[bot.engine].env?.(bot)),
+      ...(bot && this.options.accountEnv?.(bot.engine)),
+      RELAY_BOT_ID: run.botId, RELAY_RUN_ID: run.id, RELAY_SKIP_HOOK_INSTALL: "1",
       ...(run.threadId ? { RELAY_CHAT_ID: run.threadId } : {}),
       ...(this.options.dataDirectory ? { RELAY_DATA_DIR: this.options.dataDirectory } : {}),
     });
@@ -483,8 +593,14 @@ export class BotRunner {
     if (!pid) {
       return this.refuse(run, "봇 프로세스를 띄우지 못했습니다.");
     }
-    const started = this.store.updateRun(run.id, { pid }) ?? { ...run, state: "running" as const, pid, startedAt: at };
+    let clearedActivity: ChatActivity | undefined;
+    if (run.activity?.rateLimit) {
+      const { rateLimit: _rl, queued: _q, waiting: _w, ...rest } = run.activity;
+      clearedActivity = rest;
+    }
+    const started = this.store.updateRun(run.id, { pid, ...(clearedActivity ? { activity: clearedActivity } : {}) }) ?? { ...run, state: "running" as const, pid, startedAt: at, ...(clearedActivity ? { activity: clearedActivity } : {}) };
     this.attach(started, at);
+    if (clearedActivity) this.emitProgress(started);
     return true;
   }
 
@@ -557,7 +673,7 @@ export class BotRunner {
     entry.savedAt = at;
     let saved: BotRun | null = null;
     try { this.noteContext(entry); saved = this.store.updateRun(entry.run.id, { ...this.patchOf(entry), activity: activityOf(entry.engine.progress) }); entry.accepted = accepted; } catch { entry.dirty = true; /* 다음에 다시 적는다 */ }
-    if (saved) for (const watcher of this.watchers) { try { watcher(saved); } catch { /* 듣는 쪽의 오류로 실행기가 멈추지 않는다 */ } }
+    if (saved) this.emitProgress(saved);
   }
 
   private kill(entry: Live) {
@@ -582,13 +698,26 @@ export class BotRunner {
     if (exit) {
       // 지킴이가 끝났다고 적은 뒤에 붙은 줄이 없도록 한 번 더 읽는다.
       this.read(entry);
-      this.settle(entry, this.outcome(entry, exit));
+      const outcome = this.outcome(entry, exit);
+      if (outcome.rateLimited && this.options.rateLimitAutoWait !== false) {
+        this.deferRateLimit(entry, outcome.rawError ?? outcome.error ?? "사용량 한도에 도달했습니다.");
+        return;
+      }
+      this.settle(entry, outcome);
       return;
     }
     if (progress.finished) {
       // 답은 왔는데 지킴이가 아직 정리 중이다. 잠깐 기다렸다가 답으로 마무리한다.
       entry.finishedSince ??= at;
-      if (at - entry.finishedSince > 5_000) { this.settle(entry, this.outcome(entry, null)); return; }
+      if (at - entry.finishedSince > 5_000) {
+        const outcome = this.outcome(entry, null);
+        if (outcome.rateLimited && this.options.rateLimitAutoWait !== false) {
+          this.deferRateLimit(entry, outcome.rawError ?? outcome.error ?? "사용량 한도에 도달했습니다.");
+          return;
+        }
+        this.settle(entry, outcome);
+        return;
+      }
     } else entry.finishedSince = null;
     for (const ask of progress.asks) if (at - ask.at > (this.options.askMs ?? ASK_MS)) this.reply(entry, ask.id, "deny", UNANSWERED);
     const age = beatAge(entry.dir, at);
@@ -623,23 +752,87 @@ export class BotRunner {
   }
 
   /** 끝난 차례의 결과를 정한다. */
-  private outcome(entry: Live, exit: RunExit | null): { state: BotRun["state"]; error: string | null } {
+  private outcome(entry: Live, exit: RunExit | null): { state: BotRun["state"]; error: string | null; rateLimited?: boolean; rawError?: string } {
     const progress = entry.engine.progress;
     if (progress.finished && !progress.failed) return { state: "done", error: null };
     if (progress.finished) {
       const base = progress.error ?? "에이전트가 답을 끝내지 못했습니다.";
       const limited = isRateLimited(progress.rate) || saysRateLimited(base);
       const reset = limited ? resetText(progress.rate?.resetsAt) : "";
-      return { state: "failed", error: limited ? `${NATIVE_BOT_ENGINE_LABELS[entry.bot.id]} 사용 한도에 걸렸습니다.${reset ? ` ${reset}에 풀립니다.` : ""}\n${base}` : base };
+      return { state: "failed", rateLimited: limited, rawError: base, error: limited ? `${NATIVE_BOT_ENGINE_LABELS[entry.bot.id]} 사용 한도에 걸렸습니다.${reset ? ` ${reset}에 풀립니다.` : ""}\n${base}` : base };
     }
     if (exit?.reason === "idle_timeout") return { state: "failed", error: this.idleTimeoutText(entry) };
     if (exit?.reason === "timeout") return { state: "failed", error: this.timeoutText(entry.run) };
     if (exit?.reason === "spawn_failed") return { state: "failed", error: `에이전트 CLI를 실행하지 못했습니다: ${exit.error ?? "알 수 없는 오류"}` };
     // 끝났다는 줄 없이 오류만 남기고 끝나는 CLI도 있다.
     const said = progress.errors.at(-1);
-    if (said) return { state: "failed", error: said };
+    if (said) {
+      const limited = isRateLimited(progress.rate) || saysRateLimited(said);
+      return { state: "failed", rateLimited: limited, rawError: said, error: said };
+    }
     const tail = tailText(path.join(entry.dir, ERR_FILE), 2_000).split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(-5).join("\n");
-    return { state: "failed", error: clip(tail || `에이전트가 답 없이 끝났습니다${exit?.code !== null && exit?.code !== undefined ? ` (종료 코드 ${exit.code})` : ""}.`, 1_000) };
+    const limited = isRateLimited(progress.rate) || (Boolean(tail) && saysRateLimited(tail));
+    const fallback = clip(tail || `에이전트가 답 없이 끝났습니다${exit?.code !== null && exit?.code !== undefined ? ` (종료 코드 ${exit.code})` : ""}.`, 1_000);
+    return { state: "failed", rateLimited: limited, rawError: tail || fallback, error: fallback };
+  }
+
+  /** 사용량 한도에 걸린 차례를 실패로 끝내지 않고 토큰 충전까지 대기 상태로 돌린다. */
+  private deferRateLimit(entry: Live, rawError: string) {
+    const at = this.now();
+    const progress = entry.engine.progress;
+    const engine = entry.bot.id;
+    const resetsAt = progress.rate?.resetsAt ?? progress.rate?.fiveHour?.resetsAt ?? progress.rate?.sevenDay?.resetsAt ?? parseRateLimitReset(rawError, at);
+    const prev = entry.run.activity?.rateLimit;
+    const attempts = (prev?.attempts ?? 0) + 1;
+    const acct = this.options.accountMeta?.(engine);
+    const nextCheckAt = at + this.rateLimitPollMs;
+    const rateLimit: ChatRateLimitWait = {
+      engine,
+      since: prev?.since ?? at,
+      ...(resetsAt ? { resetsAt } : {}),
+      nextCheckAt,
+      reason: clip(rawError, 400),
+      ...(acct ? { accountId: acct.id, accountLabel: acct.label } : {}),
+      attempts,
+    };
+    this.live.delete(entry.run.id);
+    // 다음 자동 재시작이 깨끗한 일지로 시작하도록 앞 시도의 출력·종료 파일을 비운다(run.json과 지문은 유지).
+    for (const file of [EXIT_FILE, OUT_FILE, ERR_FILE, PIDS_FILE, BEAT_FILE]) {
+      try { rmSync(path.join(entry.dir, file), { force: true }); } catch { /* 무시 */ }
+    }
+    let nextSessionId: string | undefined;
+    try {
+      const spec = readRunSpec(entry.dir);
+      // Claude 첫 차례(--session-id)가 세션 파일을 남긴 뒤 한도에 걸렸으면, 재시도 시 충돌하지 않도록 새 UUID로 바꾼다.
+      if (engine === "claude" && spec.attempts[0]) {
+        const idx = spec.attempts[0].args.indexOf("--session-id");
+        if (idx >= 0 && typeof spec.attempts[0].args[idx + 1] === "string") {
+          nextSessionId = randomUUID();
+          spec.attempts[0].args[idx + 1] = nextSessionId;
+          spec.attempts[0].sessionId = nextSessionId;
+          writeFileSync(path.join(entry.dir, RUN_FILE), JSON.stringify(spec, null, 2), "utf8");
+          writeFileSync(sealFile(this.options.botsDirectory, entry.run.id), this.sealOf(entry.dir), "utf8");
+        }
+      }
+      if (spec.control) {
+        try { rmSync(closedControl(spec.control), { force: true }); } catch { /* 무시 */ }
+        try { rmSync(`${spec.control}.cursor`, { force: true }); } catch { /* 무시 */ }
+        writeFileSync(spec.control, "", "utf8");
+      }
+    } catch { /* 실행 파일이 없으면 다음 실행에서 처리 */ }
+    const waiting = this.rateLimitWaitingText(rateLimit);
+    const activity: ChatActivity = { ...activityOf(progress), queued: true, waiting, rateLimit };
+    let updated: BotRun | null = null;
+    try {
+      updated = this.store.updateRun(entry.run.id, {
+        ...this.patchOf(entry),
+        ...(nextSessionId ? { sessionId: nextSessionId } : {}),
+        state: "queued", pid: null, startedAt: null, endedAt: null, error: null, activity,
+      });
+    } catch { /* 저장소가 닫혔다 */ }
+    // resetsAt을 모르면 사용량 API로 즉시 한 번 조회해 충전 시각을 채운다.
+    this.rateWaits.set(entry.run.id, { nextProbeAt: resetsAt === undefined && this.options.probeUsage ? at : nextCheckAt, probing: false });
+    if (updated) this.emitProgress(updated);
   }
 
   private settle(entry: Live, outcome: { state: BotRun["state"]; error: string | null }) {

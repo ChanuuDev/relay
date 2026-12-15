@@ -113,7 +113,7 @@ export type NativeBotRate = { status?: string; resetsAt?: number; fiveHour?: Nat
  */
 export type AgentUsageWindow = { label: string; ratio: number; resetsAt?: number; group?: string };
 /** 이 PC에 로그인한 에이전트의 구독 사용량. 알 수 없으면 windows가 비고 reason에 까닭이 있다. */
-export type AgentUsage = { engine: NativeBotEngine; plan?: string; windows: AgentUsageWindow[]; at: number; reason?: string };
+export type AgentUsage = { engine: NativeBotEngine; plan?: string; windows: AgentUsageWindow[]; at: number; reason?: string; accountId?: string; accountLabel?: string };
 export type AgentUsageResponse = { schemaVersion: 1; usage: AgentUsage };
 
 export type NativeBotListResponse = {

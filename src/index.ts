@@ -43,6 +43,7 @@ import { startServer } from "./web/server";
 import { steeringSteps } from "./bots/native/antigravity-live";
 import { runShim } from "./bots/native/shim";
 import { botCommands } from "./bots/native/bot-cli";
+import { accountCommands } from "./bots/native/account-cli";
 import { version } from "../package.json";
 
 const program = new Command().name("relay").description("로컬 AI Agent 세션 기록과 브라우저 조회")
@@ -293,6 +294,7 @@ taskCommands(program, { asciiJson, memoIndex });
 loopCommands(program, { asciiJson, memoIndex });
 // Relay 내장 봇(Relay가 에이전트 CLI를 직접 띄우는 봇)을 만들고 권한을 바꾼다. 봇 자신은 쓸 수 없다.
 botCommands(program, { asciiJson });
+accountCommands(program, { asciiJson });
 
 // 메모 지식 그래프를 AI 에이전트의 작업 맥락으로 읽는다. 메모 앱의 그래프 보기와 같은 계산을 쓰며, 쓰는 법은 relay-graph 스킬에 있다.
 const graph = program.command("graph").description("AI 에이전트용 메모 지식 그래프: 지도·맥락 묶음·이웃·경로·제안 연결 (relay-graph 스킬 참고)");

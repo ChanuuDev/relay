@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from "react";
 import { create } from "zustand";
-import { ArrowUpRight, Check, ChevronRight, Download, FileText, Image, Layers, MonitorSmartphone, Palette, Pipette, RotateCcw, Server, SquareTerminal, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Check, ChevronRight, Download, FileText, Image, Layers, MonitorSmartphone, Palette, Pipette, RotateCcw, Server, SquareTerminal, Users, type LucideIcon } from "lucide-react";
 import { FontSizeField, ThemeField, TintRow } from "../../components/apps/appearance-settings";
 import type { Connection } from "../../components/desktop/menu-bar";
 import { useDesktop } from "../../lib/desktop-store";
@@ -15,16 +15,17 @@ import { InfoFacts, InfoHead, InfoRow, InfoSection } from "../panel";
 import { Heading, PanelSlot } from "../slots";
 
 /* 설정(설계 5.1절). 왼쪽에서 묶음을 고르고 가운데에서 바꾼다. 값과 바꾸는 동작은 데스크톱 설정 창과 같은 것이다. */
-export type SettingsPart = "look" | "app" | "wallpaper" | "command" | "storage";
+export type SettingsPart = "look" | "accounts" | "app" | "wallpaper" | "command" | "storage";
 const PARTS: { id: SettingsPart; label: string; note: string; icon: LucideIcon }[] = [
   { id: "look", label: "모양", note: "테마 · 유리 효과 · 색상 · 글자 크기", icon: Palette },
+  { id: "accounts", label: "에이전트 계정", note: "4종 에이전트 로그인 · 활성 계정 전환", icon: Users },
   { id: "app", label: "앱 설치 및 표시", note: "홈 화면에 추가 · 전체화면 · 보기 방식", icon: MonitorSmartphone },
   { id: "storage", label: "연결과 저장소", note: "Relay 정보 · 파일과 채팅을 쓸 PC", icon: Server },
   { id: "wallpaper", label: "배경화면과 창", note: "사진 · 색상 · 데스크톱 창 배치", icon: Image },
   { id: "command", label: "명령", note: "명령 앱의 셸 종류", icon: SquareTerminal },
 ];
 /** 설정 창의 자리 이름(다른 앱이 여는 곳) → 모바일의 묶음. */
-const ANCHORS: Record<string, SettingsPart> = { "appearance-settings": "look", "app-settings": "app", "storage-info": "storage", "settings-pc": "storage", "wallpaper-settings": "wallpaper", "window-settings": "wallpaper", "settings-shell": "command" };
+const ANCHORS: Record<string, SettingsPart> = { "appearance-settings": "look", "agent-accounts": "accounts", "app-settings": "app", "storage-info": "storage", "settings-pc": "storage", "wallpaper-settings": "wallpaper", "window-settings": "wallpaper", "settings-shell": "command" };
 export const useSettingsPart = create<{ part: SettingsPart }>(() => ({ part: "look" }));
 export const isSettingsPart = (value: unknown): value is SettingsPart => PARTS.some((part) => part.id === value);
 export const showSettings = (anchor: string) => { const part = ANCHORS[anchor]; if (part) useSettingsPart.setState({ part }); };

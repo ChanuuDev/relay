@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Popover } from "radix-ui";
-import { Bold, Code, Ellipsis, Gauge, List, ListOrdered, SquareCode, Strikethrough, TextQuote, type LucideIcon } from "lucide-react";
-import { NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES, type ChatContext } from "@relay/core";
+import { Bold, Check, Code, Ellipsis, Gauge, List, ListOrdered, SquareCode, Strikethrough, TextQuote, User, type LucideIcon } from "lucide-react";
+import { NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES, SYSTEM_ACCOUNT_ID, type ChatContext } from "@relay/core";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
-import { agentProvider } from "../../lib/chat";
-import { EFFORT_LABELS, effortsOf, mainRows, percent, usageRows, useNativeBots, type NativeBotEffort, type NativeBotEngine, type NativeBotView } from "../../lib/native-bots";
+import { openApp } from "../../lib/app-intent";
+import { agentProvider, useChat } from "../../lib/chat";
+import { EFFORT_LABELS, effortsOf, errorText, mainRows, percent, usageRows, useNativeBots, type EngineAccountsView, type NativeBotEffort, type NativeBotEngine, type NativeBotView } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
 import { browserMode } from "../../lib/browser-mode";
 import type { ChatFormatKind } from "./chat-editor";
@@ -141,47 +142,96 @@ function EffortRow({ bot, model, value, onChange }: { bot: NativeBotView; model:
 
 const USAGE_POLL_MS = 3 * 60_000;
 
-/** 봇을 돌리는 에이전트의 이름에서 구독 사용량을 물어볼 에이전트를 고른다. Grok은 사용량을 알려 주지 않는다. */
-function usageEngine(agent: string | null | undefined): NativeBotEngine | null {
+/** 봇을 돌리는 에이전트의 이름에서 에이전트 식별자를 고른다(4종 모두 포함). */
+function agentEngineOf(agent: string | null | undefined): NativeBotEngine | null {
   const provider = agentProvider(agent);
-  return NATIVE_BOT_ENGINES.find((engine) => engine !== "grok" && NATIVE_BOT_ENGINE_PROVIDERS[engine] === provider) ?? null;
+  return NATIVE_BOT_ENGINES.find((engine) => NATIVE_BOT_ENGINE_PROVIDERS[engine] === provider) ?? null;
 }
 
 const planText = (plan: string | undefined) => (plan ? plan.charAt(0).toUpperCase() + plan.slice(1) : null);
 
-/** 이 PC에 로그인한 구독을 얼마나 썼는지. 알 수 없는 에이전트(Grok 등)나 한도가 없는 계정이면 보이지 않는다. */
+/** 팝오버 안의 빠른 계정 전환 블록. 한도에 닿았을 때 바로 다른 계정으로 바꿀 수 있다. */
+function AccountQuickSwitch({ engine, view }: { engine: NativeBotEngine; view?: EngineAccountsView }) {
+  const [switching, setSwitching] = useState(false);
+  const items = view?.accounts ?? [];
+  const hasManaged = items.some((item) => !item.system);
+
+  async function pick(id: string) {
+    if (switching || view?.selectedId === id) return;
+    setSwitching(true);
+    try { await useNativeBots.getState().selectAccount(engine, id); }
+    catch (error) { useChat.getState().say(errorText(error)); }
+    finally { setSwitching(false); }
+  }
+
+  return <div className="chat-meter-accounts">
+    <div className="chat-meter-accounts-head">
+      <strong>활성 계정</strong>
+      <button type="button" className="chat-meter-manage" onClick={() => openApp("settings", { anchor: "agent-accounts" })}>계정 관리…</button>
+    </div>
+    {hasManaged ? <div className="chat-meter-account-list" role="radiogroup" aria-label={`${NATIVE_BOT_ENGINE_LABELS[engine]} 계정 전환`}>
+      {items.map((account) => <button key={account.id} type="button" role="radio" aria-checked={account.active} disabled={switching} className="chat-meter-account-row"
+        onClick={() => void pick(account.id)}>
+        <span className="chat-meter-account-name">
+          <b>{account.label}</b>
+          {account.email && account.email !== account.label && <small>{account.email}</small>}
+        </span>
+        {account.active && <Check aria-hidden="true" />}
+      </button>)}
+    </div> : <p className="chat-meter-account-empty">
+      {items[0]?.email ? `${items[0].label} (${items[0].email})` : "시스템 기본 계정을 쓰고 있습니다."}
+    </p>}
+    {view?.globalSwitch && hasManaged && <small className="chat-meter-account-note">전환 시 이 PC의 Antigravity 전역 로그인이 바뀝니다.</small>}
+  </div>;
+}
+
+/** 이 PC에 로그인한 구독을 얼마나 썼는지와 빠른 계정 전환. 사용량 API가 없는 Grok 등도 관리 계정이 있으면 전환 알약을 보인다. */
 export function UsageMeter({ agent, model, working }: { agent?: string; model: string | null; working: boolean }) {
-  const engine = usageEngine(agent);
+  const engine = agentEngineOf(agent);
   const on = useNativeBots((state) => state.available === true);
   const usage = useNativeBots((state) => (engine ? state.usage[engine] : undefined));
-  // 답이 시작되고 끝날 때, 그리고 보고 있는 동안 3분마다 다시 읽는다.
+  const accountsView = useNativeBots((state) => (engine ? state.accounts[engine] : undefined));
+  const supportsUsage = Boolean(engine && engine !== "grok");
+
+  // 답이 시작되고 끝날 때, 그리고 보고 있는 동안 3분마다 사용량과 계정 목록을 읽는다.
   useEffect(() => {
     if (!engine || !on) return;
+    void useNativeBots.getState().loadAccounts(engine);
+    if (!supportsUsage) return;
     const load = () => { if (!document.hidden) void useNativeBots.getState().loadUsage(engine); };
     load();
     const timer = window.setInterval(load, USAGE_POLL_MS);
     document.addEventListener("visibilitychange", load);
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", load); };
-  }, [engine, on, working]);
+  }, [engine, on, working, supportsUsage]);
 
   if (!engine) return null;
-  const rows = usageRows(usage);
+  const rows = supportsUsage ? usageRows(usage) : [];
   const main = mainRows(rows, model);
-  if (!main.length) return null;
-  const name = NATIVE_BOT_ENGINE_LABELS[engine];
-  const plan = planText(usage?.plan);
-  const sections = [...new Set(rows.map((row) => row.group))];
+  const activeAccount = accountsView?.accounts.find((item) => item.active);
+  const hasManaged = Boolean(accountsView?.accounts.some((item) => !item.system));
+  if (!main.length && !hasManaged) return null;
 
-  return <Popover.Root onOpenChange={(next) => { if (next) void useNativeBots.getState().loadUsage(engine); }}>
+  const name = NATIVE_BOT_ENGINE_LABELS[engine];
+  const plan = planText(usage?.plan ?? activeAccount?.plan);
+  const sections = [...new Set(rows.map((row) => row.group))];
+  const accountBadge = activeAccount && activeAccount.id !== SYSTEM_ACCOUNT_ID ? activeAccount.label : null;
+
+  return <Popover.Root onOpenChange={(next) => {
+    if (!next) return;
+    void useNativeBots.getState().loadAccounts(engine);
+    if (supportsUsage) void useNativeBots.getState().loadUsage(engine);
+  }}>
     <Popover.Trigger asChild>
-      <button type="button" className="chat-usage" aria-label={`${name} 구독 사용량: ${main.map((row) => `${row.label} ${percent(row.ratio)}`).join(", ")}`} title={`${name} 구독 사용량`}>
+      <button type="button" className="chat-usage" aria-label={main.length ? `${name} 구독 사용량: ${main.map((row) => `${row.label} ${percent(row.ratio)}`).join(", ")}${accountBadge ? ` · 계정 ${accountBadge}` : ""}` : `${name} 계정: ${activeAccount?.label ?? "시스템 기본"}`} title={main.length ? `${name} 구독 사용량 및 계정 전환` : `${name} 계정 전환`}>
+        {(accountBadge || !main.length) && <span className="chat-usage-account"><User aria-hidden="true" /><span>{activeAccount?.label ?? "시스템 기본"}</span></span>}
         {main.map((row) => <span key={row.label} className="chat-usage-item" data-tone={toneOf(row.ratio)}>
           <span>{row.label}</span><span className="chat-usage-bar" aria-hidden="true"><i style={{ width: `${Math.round(row.ratio * 100)}%` }} /></span><b>{percent(row.ratio)}</b>
         </span>)}
       </button>
     </Popover.Trigger>
-    <MeterCard label={`${name} 구독 사용량`}>
-      <div className="chat-meter-head"><img src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt="" width={20} height={20} draggable={false} /><strong>{name} 구독 사용량</strong>{plan && <span>{plan}</span>}</div>
+    <MeterCard label={main.length ? `${name} 구독 사용량` : `${name} 계정`}>
+      <div className="chat-meter-head"><img src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt="" width={20} height={20} draggable={false} /><strong>{name}{main.length ? " 구독 사용량" : " 계정"}</strong>{plan && <span>{plan}</span>}</div>
       {sections.map((group) => <div key={group ?? ""} className="chat-meter-group">
         {group && <h4>{group}</h4>}
         {rows.filter((row) => row.group === group).map((row) => <div key={row.label} className="chat-meter-row" data-tone={toneOf(row.ratio)}>
@@ -190,7 +240,8 @@ export function UsageMeter({ agent, model, working }: { agent?: string; model: s
           {row.resetsAt && <small>{row.resetsAt}에 다시 시작</small>}
         </div>)}
       </div>)}
-      <p className="chat-meter-foot"><Gauge aria-hidden="true" />{usage?.reason ? "지금은 읽지 못해 앞서 읽은 값입니다." : `${browserMode ? "봇이 있는" : "이"} PC에 로그인한 ${name} 계정 기준입니다.`}</p>
+      <AccountQuickSwitch engine={engine} view={accountsView} />
+      {main.length > 0 && <p className="chat-meter-foot"><Gauge aria-hidden="true" />{usage?.reason ? "지금은 읽지 못해 앞서 읽은 값입니다." : `${browserMode ? "봇이 있는" : "이"} PC의 ${activeAccount?.label ?? "시스템 기본"} 계정 기준입니다.`}</p>}
     </MeterCard>
   </Popover.Root>;
 }

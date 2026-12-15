@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { AgentUsageResponse, ChatCommandsResponse, ChatFilesResponse, NativeBotListResponse, NativeBotMemoryResponse, NativeBotModelsResponse, NativeBotResponse, NativeBotTextResponse } from "@relay/core";
 import { NativeBotAdapter } from "../src/bots/native.adapter";
+import { AccountManager } from "../src/bots/native/accounts";
 import { forgetBotFiles } from "../src/bots/native/files";
 import { ensureHome } from "../src/bots/native/home";
 import type { NativeBots } from "../src/bots/native/index";
@@ -22,7 +23,8 @@ function bots(f: ReturnType<typeof fixture>, cli: { path: string | null; reason?
     readCommands: async () => [{ kind: "skill", name: "pdf", description: "PDF를 만듭니다", origin: "내 스킬", file: "C:\\skills\\pdf\\SKILL.md" }, { kind: "command", name: "compact", description: "대화를 줄입니다" }],
     readUsage: async (engine) => (engine === "claude" ? { plan: "max", windows: [{ label: "5시간", ratio: 0.41 }] } : null),
     readModels: async (engine) => ({ models: [{ id: `${engine}-model`, label: engine, efforts: ["low", "high"] }], base: { efforts: ["low"] } }) });
-  return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter }), botsDirectory };
+  const accounts = new AccountManager({ dataDirectory: f.dir, userHome: path.join(f.dir, "home"), readAntigravityStatus: () => ({ signedIn: false }) });
+  return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter }), accounts, botsDirectory };
 }
 
 describe("내장 봇 API", () => {

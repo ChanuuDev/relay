@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.59.0 (2026-12-15)
+
+- Orca 방식의 4종 에이전트(Claude Code·Codex·Antigravity·Grok) 다중 계정 관리와 전역 활성 계정 전환을 추가했습니다(`relay account list|add|select|rename|rm`, 설정 화면 「에이전트 계정」, 채팅 사용량 팝오버 빠른 전환, PC 브리지 원격 중계 지원).
+- 사용량 한도에 도달한 봇 실행을 실패로 끝내지 않고 토큰 충전까지 대기했다가 자동으로 재시작하며, 채팅 화면에서 같은 에이전트의 다른 계정 전환 또는 다른 에이전트 인계 여부를 묻도록 했습니다.
+
 ## 1.58.17 (2026-12-15)
 
 - 독바 폴더 창에서 세로가 긴 문서 썸네일이 파일 이름 위로 겹쳐 보이던 레이아웃 깨짐과 하단 합성 깨짐(`no_redirection_bitmap`·`WS_POPUP` 프레임 미적용)을 수정했습니다.

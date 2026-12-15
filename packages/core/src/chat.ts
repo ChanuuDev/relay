@@ -83,6 +83,26 @@ export type ChatActivity = {
   context?: ChatContext;
   /** 작업 종료 직전이나 입력 거절로 에이전트에 닿지 못한 추가 말 수. */
   missedSteers?: number;
+  /** 사용량 한도에 도달해 토큰 충전을 기다리는 상태. 기본값은 자동 재시작이며, 화면은 다른 에이전트/계정 인계 여부를 묻는다. */
+  rateLimit?: ChatRateLimitWait;
+};
+
+/** 사용량 한도에 도달해 자동 재시작을 기다리는 상태. */
+export type ChatRateLimitWait = {
+  engine: NativeBotEngine;
+  /** 한도에 걸린 시각(epoch ms). */
+  since: number;
+  /** 토큰이 다시 차는 시각(epoch 초). 모르면 주기적으로 확인한다. */
+  resetsAt?: number;
+  /** 다음에 한도 해제를 확인할 시각(epoch ms). */
+  nextCheckAt?: number;
+  /** 원 오류 메시지 요약. */
+  reason?: string;
+  /** 한도에 걸렸을 때 선택돼 있던 계정 ID와 표시 이름. */
+  accountId?: string;
+  accountLabel?: string;
+  /** 지금까지 자동 재시도한 횟수. */
+  attempts?: number;
 };
 
 /** 봇이 기억하는 대화의 크기(토큰)와 그 한도. 한도를 아직 모르면 window가 없다. */

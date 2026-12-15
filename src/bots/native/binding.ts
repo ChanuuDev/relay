@@ -25,11 +25,11 @@ function json(file: string): Record<string, unknown> | null | undefined {
 }
 
 /** 로그인 파일에서 계정을 가리키는 값을 찾는다. 토큰은 갱신될 때마다 바뀌므로 쓰지 않고, 찾지 못하면 null이다. */
-function accountId(engine: NativeBotEngine): string | null | undefined {
+function accountId(engine: NativeBotEngine, env: Record<string, string | undefined> = process.env, antigravityKey?: string | null): string | null | undefined {
   const home = homedir();
   if (engine === "claude") {
-    if (process.env.ANTHROPIC_API_KEY) return `key:${process.env.ANTHROPIC_API_KEY}`;
-    const directory = process.env.CLAUDE_CONFIG_DIR?.trim();
+    if (env.ANTHROPIC_API_KEY) return `key:${env.ANTHROPIC_API_KEY}`;
+    const directory = env.CLAUDE_CONFIG_DIR?.trim();
     const signed = json(path.join(directory || path.join(home, ".claude"), ".credentials.json"));
     const login = isRecord(signed?.claudeAiOauth) ? signed.claudeAiOauth : null;
     const profile = json(path.join(directory || home, ".claude.json"));
@@ -39,27 +39,28 @@ function accountId(engine: NativeBotEngine): string | null | undefined {
     return signed === undefined && !account ? undefined : null;
   }
   if (engine === "codex") {
-    const auth = json(path.join(process.env.CODEX_HOME?.trim() || path.join(home, ".codex"), "auth.json"));
+    const auth = json(path.join(env.CODEX_HOME?.trim() || path.join(home, ".codex"), "auth.json"));
     if (!auth) return auth;
     const tokens = isRecord(auth.tokens) ? auth.tokens : null;
     return textOf(tokens?.account_id) ?? (textOf(auth.OPENAI_API_KEY) ? `key:${textOf(auth.OPENAI_API_KEY)}` : null);
   }
   if (engine === "grok") {
-    const auth = json(path.join(process.env.GROK_HOME?.trim() || path.join(home, ".grok"), "auth.json"));
+    const auth = json(path.join(env.GROK_HOME?.trim() || path.join(home, ".grok"), "auth.json"));
     if (!auth) return auth;
     const first = Object.values(auth).find(isRecord);
     const user = textOf(first?.user_id) ?? textOf(first?.principal_id);
     return user ? `${user}/${textOf(first?.team_id) ?? ""}` : null;
   }
-  // Antigravity는 로그인한 계정을 파일에서 확실히 가려낼 수 없다.
-  return null;
+  // Antigravity는 OS 자격 증명 기반이라 AccountManager가 확인한 이메일·ID가 있으면 그것으로 가른다.
+  return antigravityKey ? `agy:${antigravityKey.toLowerCase()}` : null;
 }
 
 /** 그 에이전트에 로그인한 계정의 요약값. 가려낼 수 없으면 scope가 null이고, 그때는 세션을 이어 쓰지 않는다. */
-export function engineAccount(engine: NativeBotEngine): EngineAccount {
+export function engineAccount(engine: NativeBotEngine, options?: { env?: Record<string, string | undefined>; antigravityKey?: string | null }): EngineAccount {
   // 시험에서는 이 PC에 로그인한 계정을 읽지 않는다.
   const fixed = process.env.RELAY_AGENT_ACCOUNT;
-  const id = fixed === undefined ? accountId(engine) : fixed || null;
+  const env = options?.env ? { ...process.env, ...options.env } : process.env;
+  const id = fixed === undefined ? accountId(engine, env, options?.antigravityKey) : fixed || null;
   if (id === undefined) return { status: "missing", scope: null };
   return id === null ? { status: "unknown", scope: null } : { status: "ready", scope: digest("relay-account", engine, id) };
 }

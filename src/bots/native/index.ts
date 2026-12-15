@@ -6,6 +6,7 @@ import type { Config } from "../../config";
 import { openDatabase } from "../../db/database";
 import { RelayError } from "../../errors";
 import { NativeBotAdapter, type NativeBotAdapterOptions } from "../native.adapter";
+import { AccountManager, type AccountManagerOptions } from "./accounts";
 import { DeviceBotStore } from "./device-store";
 import { HostedBotAdapter } from "./hosted.adapter";
 import { BotRunner, type LaunchVerdict } from "./runner";
@@ -13,11 +14,11 @@ import { BotScheduler } from "./scheduler";
 import { NativeBotStore, type BotRun, type BotStorage } from "./store";
 
 export type NativeBots = {
-  store: BotStorage; runner: BotRunner; adapter: NativeBotAdapter; scheduler: BotScheduler; botsDirectory: string;
+  store: BotStorage; runner: BotRunner; adapter: NativeBotAdapter; scheduler: BotScheduler; accounts: AccountManager; botsDirectory: string;
   /** 채팅을 PostgreSQL에 두는 PC에만 있다. 실행기(remote/chat-executor)가 이것으로 저장소가 맡긴 차례를 돌린다. */
   hosted?: { link: ChatLink; store: DeviceBotStore; adapter: HostedBotAdapter; gate: { approve: (run: BotRun) => LaunchVerdict } };
 };
-export type NativeBotOptions = { launch?: boolean; changed?: () => void } & Pick<NativeBotAdapterOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage" | "readCommands" | "userHome">;
+export type NativeBotOptions = { launch?: boolean; changed?: () => void } & Pick<NativeBotAdapterOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage" | "readCommands" | "userHome"> & Pick<AccountManagerOptions, "osStore" | "readAntigravityStatus">;
 
 /** 봇들의 집 폴더가 모이는 곳. */
 export const botsDirectoryOf = (config: Pick<Config, "dataDirectory">) => path.join(config.dataDirectory, "bots");
@@ -38,15 +39,37 @@ export async function withNativeBots<T>(config: Config, write: boolean, action: 
 export function createNativeBots(config: Config, db: Database | null, options: NativeBotOptions = {}): NativeBots {
   const native = config.bots?.native;
   const botsDirectory = botsDirectoryOf(config);
-  const { launch, changed, ...probes } = options;
+  const { launch, changed, osStore, readAntigravityStatus, ...probes } = options;
+  let adapterRef: NativeBotAdapter | null = null;
+  const accounts = new AccountManager({
+    dataDirectory: config.dataDirectory,
+    userHome: probes.userHome,
+    osStore,
+    readAntigravityStatus,
+    resolveCli: (engine) => adapterRef?.catalog.cli(engine) ?? { path: null },
+    onChange: (engine) => { adapterRef?.catalog.invalidate(engine); changed?.(); },
+  });
+  const accountEnv = (engine: Parameters<AccountManager["envFor"]>[0], accountId?: string) => accounts.envFor(engine, accountId);
+  const accountMeta = (engine: Parameters<AccountManager["activeAccountLabel"]>[0], accountId?: string) => {
+    if (!accountId || accountId === accounts.selectedId(engine)) return accounts.activeAccountLabel(engine);
+    const found = accounts.view(engine).accounts.find((item) => item.id === accountId);
+    return { id: accountId, label: found?.label ?? accountId };
+  };
   const limits = {
     botsDirectory, dataDirectory: config.dataDirectory, launch,
+    accountEnv: (engine: Parameters<AccountManager["envFor"]>[0]) => accounts.envFor(engine),
+    accountMeta: (engine: Parameters<AccountManager["activeAccountLabel"]>[0]) => accounts.activeAccountLabel(engine),
+    probeUsage: async (engine: Parameters<AccountManager["envFor"]>[0]) => adapterRef ? adapterRef.catalog.usage(engine, { fresh: true }) : null,
     ...(native?.maxRuns ? { maxRuns: native.maxRuns } : {}),
     ...(native?.turnMinutes !== undefined ? { turnMs: native.turnMinutes * 60_000 } : {}),
     ...(native?.idleMinutes !== undefined ? { idleTimeoutMs: native.idleMinutes * 60_000 } : {}),
     ...(native?.journalDays !== undefined ? { journalDays: native.journalDays } : {}),
   };
-  const common = { botsDirectory, config: native, deviceId: config.remote?.deviceId ?? "local", deviceName: config.remote?.deviceName, ...probes };
+  const common = {
+    botsDirectory, config: native, deviceId: config.remote?.deviceId ?? "local", deviceName: config.remote?.deviceName,
+    accountEnv, accountMeta, accountKey: (engine: Parameters<AccountManager["selectedId"]>[0]) => accounts.selectedId(engine),
+    ...probes,
+  };
   const schedule = changed ? { changed } : {};
   if (hostsChat(config)) {
     const link = new ChatLink(config), store = new DeviceBotStore(config.dataDirectory);
@@ -54,10 +77,12 @@ export function createNativeBots(config: Config, db: Database | null, options: N
     const gate: { approve: (run: BotRun) => LaunchVerdict } = { approve: () => "wait" };
     const runner = new BotRunner({ ...limits, store, approve: (run) => gate.approve(run) });
     const adapter = new HostedBotAdapter({ ...common, store, runner }, link);
-    return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter, ...schedule }), botsDirectory, hosted: { link, store, adapter, gate } };
+    adapterRef = adapter;
+    return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter, ...schedule }), accounts, botsDirectory, hosted: { link, store, adapter, gate } };
   }
   if (!db) throw new RelayError("INTERNAL_ERROR", "봇 저장소를 열 수 없습니다.", 5, 500);
   const store = new NativeBotStore(db), runner = new BotRunner({ ...limits, store });
   const adapter = new NativeBotAdapter({ ...common, store, runner, chats: new ChatStore(db) });
-  return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter, ...schedule }), botsDirectory };
+  adapterRef = adapter;
+  return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter, ...schedule }), accounts, botsDirectory };
 }

@@ -93,7 +93,7 @@ export type NativeBotAdapterOptions = {
   deviceId?: string;
   deviceName?: string;
   now?: () => number;
-} & Pick<EngineCatalogOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage"> & Pick<BotCommandsOptions, "readCommands" | "userHome">;
+} & Pick<EngineCatalogOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage" | "accountEnv" | "accountMeta"> & Pick<BotCommandsOptions, "readCommands" | "userHome" | "accountKey">;
 
 /**
  * Relay 내장 봇 어댑터. Relay 서버가 에이전트 CLI(Claude Code·Codex·Antigravity·Grok)를 직접 띄워 봇으로 삼는다.

@@ -78,17 +78,17 @@ export function antigravityUsage(event: Record<string, unknown>): UsageRead | nu
 
 const lines = (...items: unknown[]) => items.map((item) => `${JSON.stringify(item)}\n`).join("");
 
-export async function readUsage(engine: NativeBotEngine, cli: EngineCli): Promise<UsageRead | null> {
+export async function readUsage(engine: NativeBotEngine, cli: EngineCli, env?: Record<string, string>): Promise<UsageRead | null> {
   switch (engine) {
     case "claude": return ask(cli, CLAUDE_ASK, {
-      input: lines({ type: "control_request", request_id: "init", request: { subtype: "initialize" } }, { type: "control_request", request_id: "usage", request: { subtype: "get_usage" } }), waitMs: WAIT_MS,
+      input: lines({ type: "control_request", request_id: "init", request: { subtype: "initialize" } }, { type: "control_request", request_id: "usage", request: { subtype: "get_usage" } }), waitMs: WAIT_MS, env,
       until: (line) => { const event = jsonLine(line); return event ? claudeUsage(event) : null; },
     });
     case "codex": return ask(cli, ["app-server"], {
-      input: lines({ jsonrpc: "2.0", id: "init", method: "initialize", params: { clientInfo: { name: "relay", title: "Relay", version: "1" } } }, { jsonrpc: "2.0", method: "initialized" }, { jsonrpc: "2.0", id: "usage", method: "account/rateLimits/read" }), waitMs: WAIT_MS,
+      input: lines({ jsonrpc: "2.0", id: "init", method: "initialize", params: { clientInfo: { name: "relay", title: "Relay", version: "1" } } }, { jsonrpc: "2.0", method: "initialized" }, { jsonrpc: "2.0", id: "usage", method: "account/rateLimits/read" }), waitMs: WAIT_MS, env,
       until: (line) => { const event = jsonLine(line); return event ? codexUsage(event) : null; },
     });
-    case "antigravity": return ask(cli, ["usage", "--json"], { waitMs: WAIT_MS, until: (line) => { const event = jsonLine(line); return event ? antigravityUsage(event) : null; } });
+    case "antigravity": return ask(cli, ["usage", "--json"], { waitMs: WAIT_MS, env, until: (line) => { const event = jsonLine(line); return event ? antigravityUsage(event) : null; } });
     case "grok": return null;
   }
 }

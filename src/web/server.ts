@@ -503,7 +503,7 @@ export function startServer(config: Config) {
   if (legacyChat) chat = legacyChat;
   else {
     const uploads = new ChatUploads(uploadsDirectory), files = new DeviceFiles(config.dataDirectory, hosted!.link.deviceId, hosted!.link.local);
-    const running = new ChatExecutor({ ...hosted!, dataDirectory: config.dataDirectory, botsDirectory: nativeBots.botsDirectory, runner: nativeBots.runner, scheduler: nativeBots.scheduler, registry: botRegistry, uploads, files, botsChanged: () => { botRegistry.invalidate(); botDispatcher?.report(); } });
+    const running = new ChatExecutor({ ...hosted!, dataDirectory: config.dataDirectory, botsDirectory: nativeBots.botsDirectory, runner: nativeBots.runner, scheduler: nativeBots.scheduler, registry: botRegistry, uploads, files, account: (engine) => nativeBots.accounts.accountScope(engine), botsChanged: () => { botRegistry.invalidate(); botDispatcher?.report(); } });
     hosted!.gate.approve = (run) => running.approve(run);
     executor = running;
     chat = new RemoteChatService({ link: hosted!.link, registry: botRegistry, uploads, files, store: hosted!.store, sync: () => running.sync() });
@@ -554,7 +554,7 @@ export function startServer(config: Config) {
     if (stopped) return;
     stopped = true;
     clearInterval(timer);
-    legacyChat?.close(); executor?.close(); nativeBots.scheduler.stop(); nativeBots.runner.close(); agent.stop(); botDispatcher?.stop(); holidays.stop(); indexer?.stop(); host?.stop();
+    legacyChat?.close(); executor?.close(); nativeBots.scheduler.stop(); nativeBots.runner.close(); nativeBots.accounts.close(); agent.stop(); botDispatcher?.stop(); holidays.stop(); indexer?.stop(); host?.stop();
     await server.stop(false);
     local?.close();
   } };

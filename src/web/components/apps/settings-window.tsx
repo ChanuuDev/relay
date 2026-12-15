@@ -6,6 +6,7 @@ import { Button } from "../ui/button";
 import { NativeSelect, NativeSelectOption } from "../ui/native-select";
 import { Window } from "../desktop/window";
 import { ErrorNotice } from "../session-common";
+import { AccountSettings } from "./account-settings";
 import { AppearanceSettings } from "./appearance-settings";
 import { WriteReview } from "./write-review";
 import { onIntent } from "../../lib/app-intent";
@@ -68,10 +69,12 @@ export function SettingsWindow({ health, healthError, connection }: {
   </section>;
   const storage = browserMode ? <BrowserAccount health={health} healthError={healthError} connection={connection} />
     : <StorageInfo health={health} healthError={healthError} connection={connection} />;
+  const accounts = <AccountSettings />;
   if (mobile) return <Window id="settings"><MobileSettings health={health} connection={connection} connectionText={CONNECTION_LABEL[connection]}
-    parts={{ wallpaper: <><WallpaperSettings />{windows}</>, command, storage }} /></Window>;
+    parts={{ accounts, wallpaper: <><WallpaperSettings />{windows}</>, command, storage }} /></Window>;
   return <Window id="settings" bodyClassName="settings-body material-chrome">
     <AppearanceSettings />
+    {accounts}
     <WallpaperSettings />
     {command}
     {windows}

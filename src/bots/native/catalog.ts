@@ -153,23 +153,29 @@ export function antigravityModels(output: string): Listed | null {
   return models.size ? { models: [...models.values()], base: { efforts: [] } } : null;
 }
 
-async function readModels(engine: NativeBotEngine, cli: EngineCli): Promise<Listed | null> {
+async function readModels(engine: NativeBotEngine, cli: EngineCli, env?: Record<string, string>): Promise<Listed | null> {
   switch (engine) {
     case "claude": return ask(cli, CLAUDE_ASK, {
-      input: `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`, waitMs: MODELS_WAIT_MS,
+      input: `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`, waitMs: MODELS_WAIT_MS, env,
       until: (line) => { const event = jsonLine(line); return event ? claudeModels(event) : null; },
     });
     case "codex": {
-      const file = path.join(process.env.CODEX_HOME?.trim() || path.join(homedir(), ".codex"), "models_cache.json");
-      try { return codexModels(JSON.parse(readFileSync(file, "utf8"))); } catch { return null; }
+      const candidates = [
+        env?.CODEX_HOME?.trim() ? path.join(env.CODEX_HOME.trim(), "models_cache.json") : null,
+        path.join(process.env.CODEX_HOME?.trim() || path.join(homedir(), ".codex"), "models_cache.json"),
+      ].filter((item): item is string => Boolean(item));
+      for (const file of candidates) {
+        try { const parsed = codexModels(JSON.parse(readFileSync(file, "utf8"))); if (parsed) return parsed; } catch { /* 다음 후보 확인 */ }
+      }
+      return null;
     }
     case "grok": return ask(cli, ["agent", "stdio"], {
-      input: `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1, clientCapabilities: {} } })}\n`, waitMs: MODELS_WAIT_MS,
+      input: `${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 1, clientCapabilities: {} } })}\n`, waitMs: MODELS_WAIT_MS, env,
       until: (line) => { const event = jsonLine(line); return event?.id === 1 ? grokModels(event) : null; },
     });
     case "antigravity": {
       let output = "";
-      await ask(cli, ["models"], { waitMs: MODELS_WAIT_MS, until: (line) => { output += `${line}\n`; return null; } });
+      await ask(cli, ["models"], { waitMs: MODELS_WAIT_MS, env, until: (line) => { output += `${line}\n`; return null; } });
       return antigravityModels(output);
     }
   }
@@ -178,11 +184,14 @@ async function readModels(engine: NativeBotEngine, cli: EngineCli): Promise<List
 export type EngineCatalogOptions = {
   config?: NativeBotConfig;
   now?: () => number;
+  /** 활성(또는 지정) 계정의 격리 환경 변수와 표시 이름. */
+  accountEnv?: (engine: NativeBotEngine, accountId?: string) => Record<string, string>;
+  accountMeta?: (engine: NativeBotEngine, accountId?: string) => { id: string; label: string };
   /** 시험용: 실행 파일 찾기, 버전·모델·사용량 읽기를 바꾼다. */
   resolveCli?: (engine: NativeBotEngine) => EngineCli;
   readVersion?: (cli: EngineCli, engine: NativeBotEngine) => Promise<string | null>;
-  readModels?: (engine: NativeBotEngine, cli: EngineCli) => Promise<Listed | null>;
-  readUsage?: (engine: NativeBotEngine, cli: EngineCli) => Promise<UsageRead | null>;
+  readModels?: (engine: NativeBotEngine, cli: EngineCli, env?: Record<string, string>) => Promise<Listed | null>;
+  readUsage?: (engine: NativeBotEngine, cli: EngineCli, env?: Record<string, string>) => Promise<UsageRead | null>;
 };
 
 type Cached<T> = { key: string; at: number; ttl: number; value: Promise<T> };
@@ -190,12 +199,25 @@ type Cached<T> = { key: string; at: number; ttl: number; value: Promise<T> };
 export class EngineCatalog {
   private readonly versions = new Map<NativeBotEngine, Cached<string | null>>();
   private readonly lists = new Map<NativeBotEngine, Cached<Listed | null>>();
-  private readonly usages = new Map<NativeBotEngine, Cached<UsageRead | null>>();
-  private readonly lastUsage = new Map<NativeBotEngine, AgentUsage>();
+  private readonly usages = new Map<string, Cached<UsageRead | null>>();
+  private readonly lastUsage = new Map<string, AgentUsage>();
 
   constructor(private readonly options: EngineCatalogOptions = {}) {}
 
   private now() { return (this.options.now ?? Date.now)(); }
+
+  /** 계정이 바뀌었을 때 그 에이전트의 모델·사용량 캐시를 비운다. */
+  invalidate(engine?: NativeBotEngine) {
+    if (!engine) {
+      this.lists.clear();
+      this.usages.clear();
+      this.lastUsage.clear();
+      return;
+    }
+    this.lists.delete(engine);
+    for (const key of [...this.usages.keys()]) if (key.startsWith(`${engine}\n`)) this.usages.delete(key);
+    for (const key of [...this.lastUsage.keys()]) if (key.startsWith(`${engine}\n`)) this.lastUsage.delete(key);
+  }
 
   /** 그 에이전트의 실행 파일. 쓸 수 없으면 path가 null이고 reason에 까닭이 있다. */
   cli(engine: NativeBotEngine): EngineCli {
@@ -203,12 +225,12 @@ export class EngineCatalog {
     return this.options.resolveCli ? this.options.resolveCli(engine) : findCli(engine, this.options.config);
   }
 
-  private async cached<T>(table: Map<NativeBotEngine, Cached<T | null>>, engine: NativeBotEngine, cli: EngineCli, ttl: number, read: () => Promise<T | null>): Promise<T | null> {
-    const key = [cli.path, ...(cli.prefix ?? [])].join("\n");
-    const held = table.get(engine);
-    if (held && held.key === key && this.now() - held.at < held.ttl) return held.value;
+  private async cached<K, T>(table: Map<K, Cached<T | null>>, bucket: K, cli: EngineCli, ttl: number, read: () => Promise<T | null>, extraKey = "", fresh = false): Promise<T | null> {
+    const key = [cli.path, ...(cli.prefix ?? []), extraKey].join("\n");
+    const held = table.get(bucket);
+    if (!fresh && held && held.key === key && this.now() - held.at < held.ttl) return held.value;
     const entry: Cached<T | null> = { key, at: this.now(), ttl, value: read().catch(() => null) };
-    table.set(engine, entry);
+    table.set(bucket, entry);
     // 실패는 오래 붙들지 않는다. 설치하거나 로그인한 뒤 곧 다시 읽게 한다.
     if (await entry.value === null) entry.ttl = FAILED_TTL_MS;
     return entry.value;
@@ -232,25 +254,31 @@ export class EngineCatalog {
     const status = await this.status(engine);
     if (!status.ok) return { engine, models: [], base: { efforts: [] }, error: status.reason };
     const cli = this.cli(engine);
-    const listed = await this.cached(this.lists, engine, cli, MODELS_TTL_MS, () => (this.options.readModels ?? readModels)(engine, cli));
+    const env = this.options.accountEnv?.(engine);
+    const meta = this.options.accountMeta?.(engine);
+    const listed = await this.cached(this.lists, engine, cli, MODELS_TTL_MS, () => (this.options.readModels ?? readModels)(engine, cli, env), meta?.id ?? "");
     return listed ? { engine, ...listed } : { engine, models: [], base: { efforts: [] }, error: `${NATIVE_BOT_ENGINE_LABELS[engine]} 모델 목록을 읽지 못했습니다.` };
   }
 
   /** 그 에이전트에 로그인한 구독의 사용량. 잠깐 읽지 못하면 앞서 읽은 값을 돌려주고, 알 수 없으면 reason에 까닭을 적는다. */
-  async usage(engine: NativeBotEngine): Promise<AgentUsage> {
+  async usage(engine: NativeBotEngine, options?: { accountId?: string; fresh?: boolean }): Promise<AgentUsage> {
     const label = NATIVE_BOT_ENGINE_LABELS[engine];
-    const none = (reason: string): AgentUsage => ({ engine, windows: [], at: this.now(), reason });
+    const meta = this.options.accountMeta?.(engine, options?.accountId);
+    const accountTag = meta ? { accountId: meta.id, accountLabel: meta.label } : {};
+    const none = (reason: string): AgentUsage => ({ engine, windows: [], at: this.now(), reason, ...accountTag });
     if (engine === "grok") return none(`${label}은 구독 사용량을 알려 주지 않습니다.`);
     // 시험에서는 이 PC에 로그인한 계정을 건드리지 않는다.
     if (process.env.RELAY_NO_AGENT_USAGE === "1" && !this.options.readUsage) return none("구독 사용량 읽기가 꺼져 있습니다.");
     const status = await this.status(engine);
     if (!status.ok) return none(status.reason ?? `${label} CLI를 찾지 못했습니다.`);
     const cli = this.cli(engine);
-    const read = await this.cached(this.usages, engine, cli, USAGE_TTL_MS, () => (this.options.readUsage ?? readUsage)(engine, cli));
-    const last = this.lastUsage.get(engine);
+    const env = this.options.accountEnv?.(engine, options?.accountId);
+    const bucket = `${engine}\n${meta?.id ?? "system"}`;
+    const read = await this.cached(this.usages, bucket, cli, USAGE_TTL_MS, () => (this.options.readUsage ?? readUsage)(engine, cli, env), meta?.id ?? "", options?.fresh === true);
+    const last = this.lastUsage.get(bucket);
     if (!read) return last && this.now() - last.at < USAGE_KEEP_MS ? last : none(`${label} 구독 사용량을 읽지 못했습니다.`);
-    const usage: AgentUsage = { engine, ...read, at: this.usages.get(engine)!.at, ...(read.windows.length ? {} : { reason: `${label}에 로그인한 계정은 구독 한도를 알려 주지 않습니다.` }) };
-    this.lastUsage.set(engine, usage);
+    const usage: AgentUsage = { engine, ...read, at: this.usages.get(bucket)!.at, ...accountTag, ...(read.windows.length ? {} : { reason: `${label}에 로그인한 계정은 구독 한도를 알려 주지 않습니다.` }) };
+    this.lastUsage.set(bucket, usage);
     return usage;
   }
 

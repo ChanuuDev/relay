@@ -458,6 +458,9 @@ export class ChatExecutor {
   private ended(run: BotRun) {
     const entry = this.entries.get(run.id);
     if (!entry || (entry.run && !isLiveRun(entry.run) && entry.settled && entry.run.state === run.state)) return;
+    if (entry.engine !== "external" && (run.accepted || run.state === "done")) {
+      entry.accountScope = this.account()(entry.engine).scope;
+    }
     Object.assign(entry, { run, settled: false, progress: null });
     if (run.accepted || run.state === "done") this.remember(entry, run);
     if (entry.home && entry.botId) returnMemory(this.options.botsDirectory, entry.botId, entry.home);

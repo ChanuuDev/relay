@@ -1,8 +1,8 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, MonitorOff, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, Wrench, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, Copy, ExternalLink, FileText, Globe, Image as ImageIcon, MonitorOff, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
 import { Popover } from "radix-ui";
-import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, NATIVE_BOT_ENGINE_LABELS, type ChatAnswer, type ChatAsk, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
+import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAsk, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
@@ -386,9 +386,9 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, children
   const last = messages.findLast((message) => message.role === "assistant");
   const view = useChatStage({
     // 바뀐 것을 한 값으로: 말 수, 마지막 말의 상태·길이·진행 과정.
-    signature: `${messages.length}:${last?.state}:${last?.text.length}:${last?.activity?.tools}:${last?.activity?.notes.length}:${last?.activity?.steps?.length}:${last?.activity?.asks?.length}`,
+    signature: `${messages.length}:${last?.state}:${last?.text.length}:${last?.activity?.tools}:${last?.activity?.notes.length}:${last?.activity?.steps?.length}:${last?.activity?.asks?.length}:${last?.activity?.rateLimit?.since ?? ""}:${last?.activity?.rateLimit?.resetsAt ?? ""}`,
     asked: messages.findLast((message) => message.role === "user")?.id,
-    mark: `${messages.filter((message) => message.role === "assistant" && message.state !== "working").length}:${last?.activity?.asks?.length ?? 0}`,
+    mark: `${messages.filter((message) => message.role === "assistant" && message.state !== "working").length}:${last?.activity?.asks?.length ?? 0}:${last?.activity?.rateLimit ? 1 : 0}`,
   });
 
   return <div className="chat-stage" ref={view.stage}>
@@ -586,9 +586,10 @@ function Activity({ message, pending, segment }: { message: ChatMessage; pending
     if (pending) { setLive(!live); writeActivityPref(!live); } else setAfter(!after);
   };
   const queued = pending && Boolean(activity?.queued);
+  const rateLimited = pending && Boolean(activity?.rateLimit);
   const asks = pending ? activity?.asks ?? [] : [];
   const label = pending
-    ? `${queued ? "차례를 기다리는 중" : asks.length ? "허락을 기다리는 중" : activity?.tools ? `작업 중 · 도구 ${activity.tools}회${activity.lastTool ? ` (${activity.lastTool})` : ""}` : "답을 쓰는 중"} · ${elapsed(message.createdAt)}`
+    ? `${rateLimited ? "사용량 한도 대기 중 · 자동 재시작 대기" : queued ? "차례를 기다리는 중" : asks.length ? "허락을 기다리는 중" : activity?.tools ? `작업 중 · 도구 ${activity.tools}회${activity.lastTool ? ` (${activity.lastTool})` : ""}` : "답을 쓰는 중"} · ${elapsed(message.createdAt)}`
     : `진행 과정${activity?.tools ? ` · 도구 ${activity.tools}회` : ""}${notes.length ? ` · 중간 글 ${notes.length}개` : ""}`;
   const lastNote = pending && !open && !asks.length ? notes[notes.length - 1] : undefined;
   // 접어 둔 동안에는 지금 하는 일 한 줄을 보인다(실행 중인 명령, 읽는 파일).
@@ -684,6 +685,114 @@ function PinButton({ threadId, message, busy }: { threadId: string; message: Cha
     title={busy ? "답이 끝난 뒤에 고정할 수 있습니다" : pinned ? "고정 풀기" : "고정: 에이전트를 바꿀 때 이 말을 꼭 넘깁니다"} onClick={() => void toggle()}><Pin aria-hidden="true" /></Button>;
 }
 
+/** 사용량 한도 도달 시 자동 대기 상태와 계정 전환·다른 에이전트 인계 질의 카드. */
+function RateLimitCard({ rateLimit, thread }: { rateLimit: ChatRateLimitWait; thread: ChatThread }) {
+  const threadId = thread.id;
+  const threadTitle = thread.title;
+  const switchable = canSwitch(thread);
+  const accountsView = useNativeBots((state) => state.accounts[rateLimit.engine]);
+  const engines = useNativeBots((state) => state.engines);
+  const nativeBots = useNativeBots((state) => state.items);
+  const targets = useChat((state) => state.targets[threadId]?.data);
+  const [busy, setBusy] = useState<string | null>(null);
+  useSeconds(true);
+
+  useEffect(() => {
+    void useNativeBots.getState().loadAccounts(rateLimit.engine);
+    if (switchable) void useChat.getState().loadTargets(threadId);
+  }, [rateLimit.engine, switchable, threadId]);
+
+  const otherAccounts = (accountsView?.accounts ?? []).filter((item) => !item.active && item.signedIn);
+  const otherEngines: NativeBotEngine[] = switchable
+    ? (targets?.choices ?? []).filter((item) => item.available && item.engine !== rateLimit.engine).map((item) => item.engine)
+    : NATIVE_BOT_ENGINES.filter((engine) => engine !== rateLimit.engine && (engines?.find((s) => s.engine === engine)?.ok ?? false) && nativeBots.some((b) => b.enabled && b.engine === engine));
+
+  const remainText = (() => {
+    if (!rateLimit.resetsAt) return null;
+    const ms = rateLimit.resetsAt * 1_000 - Date.now();
+    if (ms <= 0) return "곧 재시작";
+    const mins = Math.ceil(ms / 60_000);
+    return mins < 60 ? `약 ${mins}분 남음` : `약 ${Math.floor(mins / 60)}시간 ${mins % 60}분 남음`;
+  })();
+  const resetAtText = rateLimit.resetsAt ? timeOf(rateLimit.resetsAt * 1_000) : null;
+
+  async function switchAccount(accountId: string) {
+    setBusy(`acc:${accountId}`);
+    try {
+      await useNativeBots.getState().selectAccount(rateLimit.engine, accountId, true);
+      await useChat.getState().load(threadId, true);
+    } catch (error) { useChat.getState().say(errorText(error)); }
+    finally { setBusy(null); }
+  }
+
+  async function handoffTo(nextEngine: NativeBotEngine) {
+    setBusy(`eng:${nextEngine}`);
+    try {
+      const before = useChat.getState().details[threadId]?.messages ?? [];
+      await useChat.getState().stop(threadId);
+      if (switchable) {
+        await useChat.getState().load(threadId);
+        const stopped = useChat.getState().details[threadId]?.messages.findLast((item) => item.role === "assistant");
+        useRoute.getState().choose(threadId, { target: { engine: nextEngine, model: null, effort: null }, scope: { mode: "auto" } });
+        if (stopped?.turnId) await useRoute.getState().retry(threadId, stopped);
+        return;
+      }
+      const targetNative = nativeBots.find((b) => b.enabled && b.engine === nextEngine);
+      const targetChatBot = targetNative && useChat.getState().bots.find((b) => b.id === `${NATIVE_ADAPTER}:${targetNative.id}`);
+      if (!targetChatBot) { useChat.getState().say(`${NATIVE_BOT_ENGINE_LABELS[nextEngine]} 봇이 없습니다. 먼저 봇을 만들어 주세요.`); return; }
+      const lastUser = before.findLast((item) => item.role === "user");
+      useChat.getState().draft(targetChatBot);
+      await useChat.getState().send(
+        lastUser?.text || "이전 대화에서 이어서 작업을 계속해 주세요.",
+        [{ kind: "chat", id: threadId, name: threadTitle }],
+      );
+    } catch (error) { useChat.getState().say(errorText(error)); }
+    finally { setBusy(null); }
+  }
+
+  async function retryNow() {
+    setBusy("retry");
+    try {
+      await useNativeBots.getState().resumeRateLimit({ threadId });
+      await useChat.getState().load(threadId, true);
+    } catch (error) { useChat.getState().say(errorText(error)); }
+    finally { setBusy(null); }
+  }
+
+  return <div className="chat-ratelimit" role="region" aria-label="사용량 한도 대기">
+    <div className="chat-ratelimit-head">
+      <Clock aria-hidden="true" />
+      <strong>사용량 한도에 도달했습니다. 다른 에이전트에게 작업을 인계할까요?</strong>
+    </div>
+    <p className="chat-ratelimit-status">
+      {resetAtText
+        ? `기본 동작: ${resetAtText}에 토큰이 충전되면 자동으로 재시작합니다${remainText ? ` (${remainText})` : ""}.`
+        : "기본 동작: 토큰이 충전되면 자동으로 재시작합니다 (2분마다 자동 확인)."}
+      {rateLimit.accountLabel ? ` · 현재 계정: ${rateLimit.accountLabel}` : ""}
+    </p>
+    {otherAccounts.length > 0 && <div className="chat-ratelimit-group">
+      <span>같은 에이전트 다른 계정으로 전환 후 즉시 재시작</span>
+      <div className="chat-ratelimit-buttons">
+        {otherAccounts.map((acc) => <Button key={acc.id} type="button" variant="outline" size="xs" disabled={Boolean(busy)}
+          onClick={() => void switchAccount(acc.id)}><User aria-hidden="true" />{acc.label}</Button>)}
+      </div>
+    </div>}
+    {otherEngines.length > 0 && <div className="chat-ratelimit-group">
+      <span>다른 에이전트에게 작업 인계</span>
+      <div className="chat-ratelimit-buttons">
+        {otherEngines.map((engine) => <Button key={engine} type="button" variant="outline" size="xs" disabled={Boolean(busy)}
+          onClick={() => void handoffTo(engine)}><EngineMark engine={engine} size={14} />{NATIVE_BOT_ENGINE_LABELS[engine]}에 인계</Button>)}
+      </div>
+    </div>}
+    <div className="chat-ratelimit-foot">
+      <Button type="button" variant="outline" size="xs" disabled={Boolean(busy)} onClick={() => void retryNow()}><RefreshCw aria-hidden="true" />지금 다시 시도</Button>
+      <Button type="button" variant="ghost" size="xs" disabled={Boolean(busy)} onClick={() => openApp("settings", { anchor: "agent-accounts" })}>계정 설정…</Button>
+      <span className="chat-ask-spacer" />
+      <Button type="button" variant="ghost" size="xs" disabled={Boolean(busy)} onClick={() => void useChat.getState().stop(threadId)}>대기 취소</Button>
+    </div>
+  </div>;
+}
+
 /** 답이 어떻게 끝났는지 알 수 없다. 저절로 다시 실행하지 않고, 사람이 확인해야 이어서 보낼 수 있다. */
 function UnsureCard({ threadId, text }: { threadId: string; text: string | null }) {
   const [busy, setBusy] = useState<"recheck" | "acknowledge" | null>(null);
@@ -726,6 +835,7 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
       {!pending && message.text && <CopyMessage text={message.text} />}
       {switchable && threadId && message.state === "done" && message.text && <PinButton threadId={threadId} message={message} busy={busy} />}</div>
     <Activity message={message} pending={pending} segment={segment} />
+    {pending && thread && message.activity?.rateLimit && <RateLimitCard rateLimit={message.activity.rateLimit} thread={thread} />}
     {pending && threadId && Boolean(message.activity?.asks?.length) && <ul className="chat-asks" aria-label="허락을 기다리는 일">
       {message.activity!.asks!.map((ask) => <AskCard key={ask.id} ask={ask} threadId={threadId} engine={engine} always={!engine || !ownEngine || engine === ownEngine} />)}</ul>}
     {!pending && <>

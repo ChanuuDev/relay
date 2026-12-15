@@ -1,7 +1,10 @@
 import { create } from "zustand";
 import { NATIVE_BOT_EFFORTS } from "@relay/core";
 import type {
-  AgentUsage, AgentUsageResponse, BotScheduleInput, BotScheduleListResponse, BotScheduleResponse, BotScheduleView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotListResponse, NativeBotMemoryFile, NativeBotMemoryResponse, NativeBotModels, NativeBotModelsResponse, NativeBotRate, NativeBotResponse, NativeBotTextResponse, NativeBotView,
+  AccountLoginSession, AgentAccount, AgentAccountDeleteResponse, AgentAccountLoginResponse, AgentAccountSelectResponse, AgentAccountSnapshotResponse, AgentAccountsResponse,
+  AgentUsage, AgentUsageResponse, BotScheduleInput, BotScheduleListResponse, BotScheduleResponse, BotScheduleView, EngineAccountsView,
+  NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotListResponse, NativeBotMemoryFile, NativeBotMemoryResponse,
+  NativeBotModels, NativeBotModelsResponse, NativeBotRate, NativeBotResponse, NativeBotTextResponse, NativeBotView, RateLimitResumeResponse,
 } from "@relay/core";
 import { browserMode } from "./browser-mode";
 
@@ -12,7 +15,7 @@ import { browserMode } from "./browser-mode";
 /** 봇을 만들고 설정할 수 있는 화면인지. 브라우저 모드에서도 연결된 PC로 중계해 설정할 수 있다. */
 export const canConfigureBots = true;
 
-export type { AgentUsage, BotScheduleInput, BotScheduleView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotView };
+export type { AccountLoginSession, AgentAccount, AgentUsage, BotScheduleInput, BotScheduleView, EngineAccountsView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotView };
 
 const API = "/api/v1/bots/native";
 export const NATIVE_ADAPTER = "native";
@@ -62,12 +65,23 @@ interface NativeBotsState {
   apiKeySource: string | null;
   /** 이 PC에 로그인한 에이전트의 구독 사용량. 아직 모르는 에이전트는 들어 있지 않다. */
   usage: Partial<Record<NativeBotEngine, AgentUsage>>;
+  /** 이 PC에 등록된 에이전트별 다중 계정과 현재 활성 계정. */
+  accounts: Partial<Record<NativeBotEngine, EngineAccountsView>>;
+  accountsLoaded: boolean;
 
   refresh(): Promise<void>;
   /** 다른 PC의 봇을 보게 됐다. 앞 PC의 봇·모델·사용량을 걷어 낸다. */
   forget(): void;
   loadModels(engine: NativeBotEngine): Promise<void>;
-  loadUsage(engine: NativeBotEngine): Promise<void>;
+  loadUsage(engine: NativeBotEngine, options?: { accountId?: string; fresh?: boolean }): Promise<void>;
+  loadAccounts(engine?: NativeBotEngine): Promise<void>;
+  selectAccount(engine: NativeBotEngine, account: string, resumeWaiting?: boolean): Promise<AgentAccountSelectResponse>;
+  snapshotAccount(engine: NativeBotEngine, label?: string): Promise<AgentAccountSnapshotResponse>;
+  startAccountLogin(engine: NativeBotEngine, label?: string, deviceAuth?: boolean): Promise<AgentAccountLoginResponse>;
+  cancelAccountLogin(engine: NativeBotEngine): Promise<void>;
+  renameAccount(engine: NativeBotEngine, account: string, label: string): Promise<void>;
+  deleteAccount(engine: NativeBotEngine, account: string): Promise<void>;
+  resumeRateLimit(input: { threadId?: string; runId?: string; engine?: NativeBotEngine }): Promise<number>;
   create(input: Partial<NativeBotInput> & { name: string }): Promise<NativeBotView>;
   update(id: string, patch: Partial<NativeBotInput>): Promise<NativeBotView>;
   remove(id: string, purge: boolean): Promise<void>;
@@ -93,7 +107,7 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
   const one = (id: string) => `${API}/${encodeURIComponent(id)}`;
 
   return {
-    available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, usage: {},
+    available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, usage: {}, accounts: {}, accountsLoaded: false,
 
     async refresh() {
       try {
@@ -104,7 +118,7 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
       }
     },
 
-    forget() { activePc = null; set({ available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, usage: {} }); },
+    forget() { activePc = null; set({ available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, usage: {}, accounts: {}, accountsLoaded: false }); },
 
     async loadModels(engine) {
       let listed: NativeBotModels | undefined;
@@ -115,11 +129,67 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
       if (listed) set((state) => ({ models: { ...state.models, [engine]: listed } }));
     },
 
-    async loadUsage(engine) {
+    async loadUsage(engine, options) {
       try {
-        const { usage } = await request<AgentUsageResponse>(`${API}/usage?engine=${engine}`);
+        const params = new URLSearchParams({ engine });
+        if (options?.accountId) params.set("account", options.accountId);
+        if (options?.fresh) params.set("fresh", "1");
+        const { usage } = await request<AgentUsageResponse>(`${API}/usage?${params.toString()}`);
         set((state) => ({ usage: { ...state.usage, [engine]: usage } }));
       } catch { /* 옛 서버거나 잠깐 닿지 않는다. 앞서 읽은 값을 그대로 보인다. */ }
+    },
+
+    async loadAccounts(engine) {
+      try {
+        const url = engine ? `${API}/accounts?engine=${encodeURIComponent(engine)}` : `${API}/accounts`;
+        const { engines } = await request<AgentAccountsResponse>(url);
+        set((state) => {
+          const next = { ...state.accounts };
+          for (const item of engines) next[item.engine] = item;
+          return { accounts: next, accountsLoaded: true };
+        });
+      } catch { /* 옛 서버거나 잠깐 닿지 않는다. */ }
+    },
+
+    async selectAccount(engine, account, resumeWaiting) {
+      const data = await request<AgentAccountSelectResponse>(`${API}/accounts/select`, { engine, account, ...(resumeWaiting !== undefined ? { resumeWaiting } : {}) });
+      set((state) => ({ accounts: { ...state.accounts, [engine]: data.engine } }));
+      if (engine !== "grok") void get().loadUsage(engine, { fresh: true });
+      return data;
+    },
+
+    async snapshotAccount(engine, label) {
+      const data = await request<AgentAccountSnapshotResponse>(`${API}/accounts/snapshot`, { engine, ...(label ? { label } : {}) });
+      set((state) => ({ accounts: { ...state.accounts, [engine]: data.engine } }));
+      if (engine !== "grok") void get().loadUsage(engine, { fresh: true });
+      return data;
+    },
+
+    async startAccountLogin(engine, label, deviceAuth) {
+      const data = await request<AgentAccountLoginResponse>(`${API}/accounts/login`, { engine, ...(label ? { label } : {}), ...(deviceAuth !== undefined ? { deviceAuth } : {}) });
+      set((state) => ({ accounts: { ...state.accounts, [engine]: data.engine } }));
+      return data;
+    },
+
+    async cancelAccountLogin(engine) {
+      const data = await request<{ schemaVersion: 1; engine: EngineAccountsView }>(`${API}/accounts/login/cancel`, { engine });
+      set((state) => ({ accounts: { ...state.accounts, [engine]: data.engine } }));
+    },
+
+    async renameAccount(engine, account, label) {
+      const data = await request<{ schemaVersion: 1; engine: EngineAccountsView }>(`${API}/accounts/rename`, { engine, account, label });
+      set((state) => ({ accounts: { ...state.accounts, [engine]: data.engine } }));
+    },
+
+    async deleteAccount(engine, account) {
+      const data = await request<AgentAccountDeleteResponse>(`${API}/accounts/delete`, { engine, account });
+      set((state) => ({ accounts: { ...state.accounts, [engine]: data.engine } }));
+      if (engine !== "grok") void get().loadUsage(engine, { fresh: true });
+    },
+
+    async resumeRateLimit(input) {
+      const data = await request<RateLimitResumeResponse>(`${API}/rate-limit/resume`, input);
+      return data.resumed;
     },
 
     async create(input) {
