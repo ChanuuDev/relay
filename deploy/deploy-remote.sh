@@ -14,11 +14,37 @@ chmod +x backup.sh 2>/dev/null || true
 sudo sh /srv/relay/install-cli.sh
 relay --help </dev/null
 
+RELAY_DOMAIN=""
+RELAY_WEB_DOMAIN=""
+scrub() {
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [ -n "$RELAY_DOMAIN" ]; then line=${line//"$RELAY_DOMAIN"/<domain>}; fi
+    if [ -n "$RELAY_WEB_DOMAIN" ]; then line=${line//"$RELAY_WEB_DOMAIN"/<web-domain>}; fi
+    printf '%s\n' "$line"
+  done
+}
+
 reload_nginx() {
-  if ! docker compose exec -T nginx nginx -t </dev/null >/dev/null 2>&1; then
-    echo "nginx 설정 검사 실패" >&2; return 1
+  local out
+  if ! out=$(docker compose exec -T nginx nginx -t </dev/null 2>&1); then
+    echo "nginx 설정 검사 실패" >&2
+    printf '%s\n' "$out" | scrub >&2
+    return 1
   fi
-  docker compose exec -T nginx nginx -s reload </dev/null >/dev/null 2>&1
+  if ! out=$(docker compose exec -T nginx nginx -s reload </dev/null 2>&1); then
+    echo "nginx 재적재 실패" >&2
+    printf '%s\n' "$out" | scrub >&2
+    return 1
+  fi
+}
+
+run_compose() {
+  local out
+  if ! out=$(docker compose "$@" </dev/null 2>&1); then
+    printf '%s\n' "$out" | scrub >&2
+    return 1
+  fi
 }
 
 # 기존 단일 서비스 이름을 blue로 유지해 첫 전환 중에도 요청을 받는다.
@@ -43,19 +69,27 @@ done
 previous=$(readlink web/current || true)
 candidate=0
 switched=0
+nginx_changed=0
+release=""
+stage="init"
 rollback() {
   local status=$?
   trap - EXIT
   if [ "$status" -ne 0 ]; then
-    cp "$backup/env" .env
+    echo "deploy failed at stage: $stage" >&2
+    df -h / 2>/dev/null | tail -n 1 >&2 || true
+    cp "$backup/env" .env 2>/dev/null || true
     for conf in relay.conf relay-web.conf; do
-      if [ -f "$backup/$conf" ]; then cp "$backup/$conf" "nginx/conf.d/$conf"; else rm -f "nginx/conf.d/$conf"; fi
+      if [ -f "$backup/$conf" ]; then cp "$backup/$conf" "nginx/conf.d/$conf" && chmod 644 "nginx/conf.d/$conf"; else rm -f "nginx/conf.d/$conf"; fi
     done
     if [ "$switched" = 1 ]; then
       if [ -n "$previous" ]; then ln -sfn "$previous" web/current.next; mv -Tf web/current.next web/current; else rm -f web/current; fi
     fi
-    reload_nginx || { echo "nginx rollback failed" >&2; exit 1; }
+    if [ "$nginx_changed" = 1 ]; then
+      reload_nginx || echo "nginx rollback failed" >&2
+    fi
     if [ "$candidate" = 1 ]; then docker compose --profile blue --profile green stop -t 30 "$next" </dev/null >/dev/null 2>&1 || true; fi
+    if [ -n "$release" ] && [ "$switched" != 1 ]; then rm -rf "$release"; fi
     echo "deployment rolled back" >&2
   fi
   rm -rf "$backup"
@@ -89,7 +123,9 @@ RELAY_WEB_DOMAIN="$WEB_DOMAIN" sh ./render-web-nginx.sh nginx/relay-web.conf.new
 if [ "$web_code" -eq 0 ]; then
   RELAY_WEB_DOMAIN=$(sed -n 's/^RELAY_WEB_DOMAIN=//p' .env | tail -n 1)
   if ! sudo test -f "certbot/conf/live/$RELAY_WEB_DOMAIN/fullchain.pem"; then
+    stage="certbot-http"
     sh ./render-web-nginx.sh nginx/relay-web.http.conf.new nginx/conf.d/relay-web.conf
+    nginx_changed=1
     reload_nginx || { rm -f nginx/conf.d/relay-web.conf; exit 1; }
     if ! docker compose run --rm --no-deps --entrypoint certbot certbot certonly --webroot -w /var/www/certbot -d "$RELAY_WEB_DOMAIN" \
       --register-unsafely-without-email --agree-tos --no-eff-email --non-interactive </dev/null >/dev/null 2>&1; then
@@ -120,12 +156,20 @@ if [ -n "$HOLIDAY_KEY" ]; then
 fi
 unset HOLIDAY_KEY
 mv .env.next .env && chmod 600 .env
-docker compose pull "$next" </dev/null >/dev/null 2>&1
+# 이전 커밋 태그가 붙은 미사용 이미지를 pull 전에 먼저 정리해 디스크 부족을 막는다(실행 중인 컨테이너의 이미지는 보존).
+stage="prune-before-pull"
+docker compose --profile blue --profile green rm -f "$next" </dev/null >/dev/null 2>&1 || true
+docker image prune -af </dev/null >/dev/null 2>&1 || true
+stage="pull"
+run_compose pull "$next"
 docker logout ghcr.io </dev/null >/dev/null
-docker compose up -d --no-recreate postgres nginx certbot </dev/null >/dev/null 2>&1
+stage="up-base"
+run_compose up -d --no-recreate postgres nginx certbot
 candidate=1
-docker compose up -d --no-deps --force-recreate "$next" </dev/null >/dev/null 2>&1
+stage="up-next"
+run_compose up -d --no-deps --force-recreate "$next"
 
+stage="candidate-health"
 matches_build() { grep -Eq '"build"[[:space:]]*:[[:space:]]*"'"$TAG"'"'; }
 ready=0
 for i in $(seq 1 45); do
@@ -137,14 +181,17 @@ done
 [ "$ready" = 1 ] || { echo "candidate health failed" >&2; exit 1; }
 
 # 두 출처를 한 번의 reload로 바꾼다. 기존 worker는 진행 중인 요청을 마친다.
+stage="nginx-switch"
 for conf in relay.conf relay-web.conf; do
   src="nginx/$conf.rendered"
   if [ ! -f "$src" ]; then src="nginx/conf.d/$conf"; fi
   [ -f "$src" ] || continue
   sed -E "s@http://relay-api(-green)?:3000@http://$next:3000@g" "$src" > "nginx/conf.d/$conf.next"
+  chmod 644 "nginx/conf.d/$conf.next"
   mv -f "nginx/conf.d/$conf.next" "nginx/conf.d/$conf"
   rm -f "nginx/$conf.rendered"
 done
+nginx_changed=1
 reload_nginx
 verify_route() {
   for i in $(seq 1 10); do
@@ -153,11 +200,14 @@ verify_route() {
   done
   return 1
 }
+stage="verify-api"
 if sudo test -f "certbot/conf/live/$RELAY_DOMAIN/fullchain.pem"; then verify_route "https://$RELAY_DOMAIN"; fi
+stage="verify-web"
 if [ "$WEB_READY" = 1 ]; then verify_route "https://$RELAY_WEB_DOMAIN"; fi
 switched=1
 ln -sfn "${release#web/}" web/current.next
 mv -Tf web/current.next web/current
+stage="verify-build"
 if [ "$WEB_READY" = 1 ]; then
   curl -fsS --max-time 10 "https://$RELAY_WEB_DOMAIN/build.json" 2>/dev/null | cmp -s - "$release/build.json"
 fi
@@ -172,4 +222,4 @@ for i in $(seq 1 160); do
   break
 done
 find web/releases -mindepth 1 -maxdepth 1 -type d ! -path "$release" -printf '%T@ %p\n' | sort -rn | tail -n +3 | cut -d' ' -f2- | xargs -r rm -rf
-docker image prune -f </dev/null >/dev/null
+docker image prune -af </dev/null >/dev/null 2>&1 || true
