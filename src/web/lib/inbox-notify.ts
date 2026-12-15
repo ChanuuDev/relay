@@ -56,7 +56,7 @@ function notification(message: InboxMessage) {
 export function notifyFinished(message: InboxMessage, open?: () => void) {
   const { title, body } = notification(message);
 
-  // Windows 앱(desktop/src/preload)은 이 이벤트를 가로채 preventDefault()를 부르고 Windows 알림을 띄운다.
+  // Windows 앱(desktop-tauri/src/bridge.js)은 이 이벤트를 가로채 preventDefault()를 부르고 Windows 알림을 띄운다.
   const event = new CustomEvent("relay:os-notify", { cancelable: true, detail: { id: message.id, title, body } });
   window.dispatchEvent(event);
   if (event.defaultPrevented) return;

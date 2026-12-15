@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-/* Windows 앱이 「PC를 켤 때 Relay 켜기」 설정을 화면에 알리는 자리(desktop/src/preload/shell.ts).
+/* Windows 앱이 「PC를 켤 때 Relay 켜기」 설정을 화면에 알리는 자리(desktop-tauri/src/bridge.js).
    앱은 <html data-desktop-startup="1|0">로 지금 값을 적고, 화면은 relay:set-startup 이벤트로 바꿔 달라고 한다.
    브라우저에서 열었거나 이 자리를 모르는 옛 앱이면 값이 없다. */
 

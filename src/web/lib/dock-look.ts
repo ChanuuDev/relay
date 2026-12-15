@@ -1,4 +1,4 @@
-/* 독바 창의 모양(붙일 가장자리·크기·이름표 …). Windows 앱이 정해 알려 준다(desktop/src/main/dock-look.ts). */
+/* 독바 창의 모양(붙일 가장자리·크기·이름표 …). Windows 앱이 정해 알려 준다(desktop-tauri/src/dock.rs). */
 
 export type DockSide = "bottom" | "top" | "left" | "right";
 export type DockAlign = "start" | "center" | "end";

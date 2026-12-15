@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.58.10 (2026-12-15)
+
+- Windows 앱을 Rust/Tauri로 통일했습니다. Electron 코드와 빌드 의존성을 제거하고 Setup EXE에 Tauri 앱과 CLI를 함께 담습니다.
+
 ## 1.58.9 (2026-12-15)
 
 - 아이콘 버튼과 창 조작 버튼의 기본 툴팁을 shadcn 툴팁으로 통일했습니다. 계산기에서 툴팁이 열린 동안 Esc를 누르면 계산식을 유지하고 툴팁을 닫습니다.

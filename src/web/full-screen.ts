@@ -1,5 +1,5 @@
-/* 이 PC에서 전체 화면 앱(영상·게임·발표)이 떠 있는지. Windows 앱의 독바가 그 위를 가리지 않으려고 묻는다(desktop/src/main/dock.ts).
-   Electron에는 알아낼 길이 없어 이 서버가 Windows에 묻는다. 이 PC의 일이므로 원격 모드에서도 원격 서버로 넘기지 않는다(/api/v1/ 밖에 둔 까닭). */
+/* 이 PC에서 전체 화면 앱(영상·게임·발표)이 떠 있는지. Windows 앱의 독바가 그 위를 가리지 않으려고 묻는다(desktop-tauri/src/shell.rs).
+   로컬 서버가 Windows에 묻는다. 이 PC의 일이므로 원격 모드에서도 원격 서버로 넘기지 않는다(/api/v1/ 밖에 둔 까닭). */
 
 export const FULL_SCREEN_PATH = "/api/local/full-screen";
 

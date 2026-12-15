@@ -200,7 +200,7 @@ const stack = (page: Page, change: Record<string, unknown> = {}) => say(page, { 
 const backdrop = (page: Page) => page.evaluate(() => { document.documentElement.style.background = "linear-gradient(100deg, #27406b, #7c5c9c 45%, #e0a06a)"; });
 
 test("독바 폴더: 펼쳐 보이고, 열고, 들어갔다 나오고, 이름을 고치고, 접는다", async ({ page }) => {
-  // desktop/src/main/dock-panel.ts의 stackSize(9, "grid"): 4열 3줄
+  // desktop-tauri/src/pins/stack.rs의 stackSize(9, "grid"): 4열 3줄
   await open(page, "/dock-stack", { width: 4 * 98 + 24 + 32, height: 46 + 300 + 16 + 32 });
   await expect(page.locator(".dock-stack")).toHaveCount(0);
   await stack(page);

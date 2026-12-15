@@ -705,9 +705,10 @@ test("채팅: 줄바꿈이 든 이름표와 따옴표를 빠뜨린 이름표의 
   }
 });
 
-test.describe("옛 Windows 앱에서", () => {
-  // 1.17.0 전의 앱: 채팅의 별도 창을 모르고 그 주소를 기본 브라우저로 넘긴다.
-  test.use({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Relay/1.11.4 Electron/38.8.6 Safari/537.36" });
+test.describe("지원하지 않는 Windows 앱 브리지", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => { Object.assign(window, { relayPreview: { version: 0 } }); });
+  });
 
   test("채팅을 별도 창으로 띄울 수 없으면 브라우저로 넘기지 않고 새 버전을 설치하라고 알린다", async ({ page, context }) => {
     await ready(page);
@@ -718,11 +719,9 @@ test.describe("옛 Windows 앱에서", () => {
     await expect(chat.locator(".chat-notice")).toContainText("설치한 Relay 앱이 옛 버전이라");
     expect(context.pages()).toHaveLength(1);
 
-    // 새 앱은 앱 창으로 띄운다고 적어 두므로 그대로 연다.
-    await page.evaluate(() => { document.documentElement.dataset.desktopPopout = "1"; });
-    const opening = page.waitForEvent("popup");
+    await page.evaluate(() => { Object.assign(window, { relayPreview: { version: 1, open: async () => "opened" } }); });
     await chat.getByRole("button", { name: "새 창으로 열기" }).click();
-    expect(new URL((await opening).url()).search).toBe("?window=chat");
     await expect(chat).toBeHidden();
+    expect(context.pages()).toHaveLength(1);
   });
 });

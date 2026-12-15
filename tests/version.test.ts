@@ -20,13 +20,13 @@ function makeFixture(version = "1.2.3"): string {
   const dir = mkdtempSync(path.join(tmpdir(), "relay-version-"));
   temps.push(dir);
   mkdirSync(path.join(dir, "packages", "core"), { recursive: true });
-  mkdirSync(path.join(dir, "desktop"), { recursive: true });
+  mkdirSync(path.join(dir, "desktop-tauri"), { recursive: true });
   mkdirSync(path.join(dir, "server"), { recursive: true });
 
   // 루트는 LF, 워크스페이스·락파일은 CRLF로 두어 줄바꿈 보존도 함께 검증한다.
   writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "relay-session-continuity", version }, null, 2) + "\n", "utf8");
   writeFileSync(path.join(dir, "packages", "core", "package.json"), JSON.stringify({ name: "@relay/core", version }, null, 2).replace(/\n/g, "\r\n") + "\r\n", "utf8");
-  writeFileSync(path.join(dir, "desktop", "package.json"), JSON.stringify({ name: "@relay/desktop", version, dependencies: { "@relay/core": version } }, null, 2).replace(/\n/g, "\r\n") + "\r\n", "utf8");
+  writeFileSync(path.join(dir, "desktop-tauri", "package.json"), JSON.stringify({ name: "@relay/desktop", version }, null, 2).replace(/\n/g, "\r\n") + "\r\n", "utf8");
   writeFileSync(path.join(dir, "server", "package.json"), JSON.stringify({ name: "@relay/server", version, dependencies: { "@relay/core": version } }, null, 2).replace(/\n/g, "\r\n") + "\r\n", "utf8");
   writeFileSync(path.join(dir, "package-lock.json"), JSON.stringify({
     name: "relay-session-continuity",
@@ -35,7 +35,7 @@ function makeFixture(version = "1.2.3"): string {
     packages: {
       "": { name: "relay-session-continuity", version },
       "packages/core": { name: "@relay/core", version },
-      desktop: { name: "@relay/desktop", version, dependencies: { "@relay/core": version } },
+      "desktop-tauri": { name: "@relay/desktop", version },
       server: { name: "@relay/server", version, dependencies: { "@relay/core": version } },
     },
   }, null, 2).replace(/\n/g, "\r\n") + "\r\n", "utf8");

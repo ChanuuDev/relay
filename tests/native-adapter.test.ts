@@ -12,7 +12,6 @@ import { NativeBotStore, type BotRun } from "../src/bots/native/store";
 import { BotRegistry } from "../src/bots/registry";
 import { ChatService } from "../src/chat/chat.service";
 import { ChatStore } from "../src/chat/chat.store";
-import { readConfig, writeConfig } from "../desktop/src/main/config";
 import { cleanup, fixture, root, temporary } from "./helpers";
 
 // 진짜 실행기·지킴이·어댑터·채팅 서비스를 잇고, 에이전트 CLI만 가짜(줄을 천천히 쓰는 스크립트)로 바꾼다.
@@ -635,24 +634,6 @@ describe("블루프린트 전달", () => {
 });
 
 describe("bots.native 설정", () => {
-  test("데스크톱 앱이 설정을 다시 써도 봇 설정과 공휴일 인증키는 남는다", () => {
-    const dir = temporary();
-    const before = process.env.RELAY_DATA_DIR;
-    process.env.RELAY_DATA_DIR = dir;
-    try {
-      writeFileSync(path.join(dir, "config.json"), JSON.stringify({ schemaVersion: 2, webPort: 7474, retentionDays: 30, holidayApiKey: "key", bots: { native: { maxRuns: 3 }, orca: { enabled: false } } }));
-      const written = writeConfig({ ...readConfig(), webPort: 7480 });
-      expect(written.webPort).toBe(7480);
-      const config = loadConfig(dir);
-      expect(config.webPort).toBe(7480);
-      expect(config.bots).toEqual({ orca: { enabled: false }, native: { maxRuns: 3 } });
-      expect(config.holidayApiKey).toBe("key");
-    } finally {
-      if (before === undefined) delete process.env.RELAY_DATA_DIR; else process.env.RELAY_DATA_DIR = before;
-      cleanup(dir);
-    }
-  });
-
   test("아는 키를 받아 정리하고, 모르는 키와 범위를 벗어난 값은 거절한다", () => {
     const dir = temporary();
     try {

@@ -1,4 +1,4 @@
-/* 독바에 올려 둔 것. Windows 앱이 알려 준다(desktop/src/main/dock-shelf.ts). 파일의 경로는 오지 않는다. */
+/* 독바에 올려 둔 것. Windows 앱이 알려 준다(desktop-tauri/src/pins.rs). 파일의 경로는 오지 않는다. */
 
 export type DockLeaf = { id: string; kind: "app"; app: string } | { id: string; kind: "file" | "folder"; name: string; icon?: string };
 export type DockPin = DockLeaf | { id: string; kind: "group"; name: string; items: DockLeaf[] };

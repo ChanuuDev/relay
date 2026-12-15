@@ -154,7 +154,7 @@ pub fn selected(list: &[Display], dock: &Map<String, Value>) -> Option<u64> {
     }
 }
 
-// desktop/src/main/dock-layout.ts와 같은 논리 크기를 구한 후 물리 좌표로 한 번만 변환한다.
+// 논리 크기를 구한 후 물리 좌표로 한 번만 변환한다.
 fn bounds(area: Bounds, count: f64, scale: f64, dock: &Map<String, Value>) -> Bounds {
     let num = |key: &str, default: f64| dock.get(key).and_then(Value::as_f64).unwrap_or(default);
     let side = dock.get("side").and_then(Value::as_str).unwrap_or("bottom");

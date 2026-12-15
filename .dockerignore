@@ -10,7 +10,8 @@ tools
 test-results
 Tasks
 desktop/**
-!desktop/package.json
+desktop-tauri/**
+!desktop-tauri/package.json
 deploy
 skills
 tests

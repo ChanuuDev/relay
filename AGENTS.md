@@ -50,22 +50,20 @@ Relay의 버전은 SemVer(`MAJOR.MINOR.PATCH`)를 따르며, 루트 `package.jso
 ## 테스트 실행 지침
 
 - **Playwright 테스트는 무조건 헤드리스 모드로, 백그라운드에서 돌린다.** 사용자 화면에 창이 뜨거나 깜빡이거나 초점을 빼앗으면 안 된다. `--headed`·`--ui`·`--debug`·`PWDEBUG`·`headless: false`를 쓰지 않는다. 화면 확인용 스크린샷을 찍을 때도 같다.
-- **Electron(데스크톱 앱) 시험**은 헤드리스 모드가 없으므로 사용자에게 보이지 않는 Windows 데스크톱에서 돌린다. `npm run check`와 `npm test -w @relay/desktop`이 `scripts/full-speed.ts`를 거쳐 그렇게 띄운다. 이 명령을 거치지 않고 electron이나 데스크톱 시험을 직접 띄우지 않는다.
+- **Tauri(데스크톱 앱) 시험**은 헤드리스 모드가 없으므로 사용자에게 보이지 않는 Windows 데스크톱에서 돌린다. `npm run check`와 `npm test -w @relay/desktop`이 `scripts/full-speed.ts`를 거쳐 그렇게 띄운다. 이 명령을 거치지 않고 electron이나 데스크톱 시험을 직접 띄우지 않는다.
 
 ## 작업 마무리 지침
 
 이 저장소에서 작업 단위를 끝내면 사용자에게 따로 묻지 않고 **버전 올리기(코드 변경 시) → 검증 → 커밋 → 다시 설치 → 설치 파일 갱신 → 푸시 → Windows 앱 갱신(앱 코드 변경 시)**까지 무조건 수행한다. 문서만 바꾼 작업도 버전 올리기와 Windows 앱 갱신만 생략하고 나머지 단계는 모두 수행한다. 재설치·설치 파일 갱신·푸시와 필요한 Windows 앱 갱신을 건너뛴 채 작업을 끝냈다고 보고하지 않는다.
 
 1. **버전 올리기**: 앱·CLI·웹 화면·서버·데스크톱·스킬·공용 코어에 변화가 있으면 위 기준에 따라 `npm run version:bump -- <patch|minor>`로 버전을 올리고 `CHANGELOG.md`를 갱신한다. 문서·테스트·CI만 바꾼 경우 생략한다.
-2. **검증**: 수정하지 않은 코드와 기능은 이전 회차의 결과를 유지하며 다시 테스트하지 않는다. 변경한 부분 중 결과가 불확실하거나 실제 실패 위험이 있는 동작만 선별 검증한다. 통과가 예상되는 검사는 생략한다. 다른 부분에서 실제 오류가 발생하면 해당 오류를 수정하고 같은 조건만 재검증한다. 전체 테스트는 1.4 같은 대규모 버전 전환의 최종 릴리스 때만 한 번 실행한다. 개발 중간 단계와 일반적인 minor·patch 버전 상향은 이에 해당하지 않는다. 평소에는 `npm run check`를 실행하지 않는다. Tauri만 수정했으면 Tauri 변경분만 대상으로 삼고 Electron 시험은 실행하지 않는다. 이번 변경으로 발생한 오류를 해결하지 못하면 커밋·설치·푸시하지 않고 알린다. 배포에 필요한 빌드와 커밋 보안 훅은 유지한다.
+2. **검증**: 수정하지 않은 코드와 기능은 이전 회차의 결과를 유지하며 다시 테스트하지 않는다. 변경한 부분 중 결과가 불확실하거나 실제 실패 위험이 있는 동작만 선별 검증한다. 통과가 예상되는 검사는 생략한다. 다른 부분에서 실제 오류가 발생하면 해당 오류를 수정하고 같은 조건만 재검증한다. 전체 테스트는 1.4 같은 대규모 버전 전환의 최종 릴리스 때만 한 번 실행한다. 개발 중간 단계와 일반적인 minor·patch 버전 상향은 이에 해당하지 않는다. 평소에는 `npm run check`를 실행하지 않는다. Tauri만 수정했으면 Tauri 변경분만 대상으로 삼는다. 이번 변경으로 발생한 오류를 해결하지 못하면 커밋·설치·푸시하지 않고 알린다. 배포에 필요한 빌드와 커밋 보안 훅은 유지한다.
 3. **커밋**: `main`에 바로 커밋한다. 브랜치나 PR은 사용자가 요청할 때만 만든다.
 4. **다시 설치**: 현재 커밋으로 `npm run build`를 다시 돌린 뒤 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-cli.ps1 -Force`로 `~/.local/bin/relay.exe`와 훅·스킬을 바꾼다. 서버를 미리 닫지 않는다. 스크립트가 실행 중이라 잠긴 옛 파일을 옆으로 옮겨 교체하고, 옛 파일로 떠 있던 `relay web`을 같은 포트·저장소로 `relay web --reload` 해 출력에 `Web server restarted`를 남긴다. 그 줄이 없거나 `restart failed`면 `relay web --reload [--port <포트>]`를 직접 실행한다. 끝나면 `/api/v1/health`가 200이고 `appVersion`·`build`가 새 값인지 확인한다(열린 화면은 그 값을 보고 스스로 새로 고친다).
-5. **설치 파일 갱신**: 4단계와 같은 빌드로 `npm run dist -w @relay/desktop`을 실행해 `installer/`의 `Relay-Setup-<버전>.exe`·`relay.exe`·`install-cli.ps1`·`install.cmd`를 새로 만든다(이전 버전 `Relay-Setup-*.exe`는 스크립트가 자동 정리한다). 이 명령은 `relay.exe`를 다시 빌드하지 않고 `dist/relay.exe`를 담으므로, 끝나면 `installer/relay.exe`가 설치한 `~/.local/bin/relay.exe`와 같은 내용(해시)인지 확인한다. `installer/`는 Git에서 제외한 배포물이라 커밋하지 않는다.
+5. **설치 파일 갱신**: Rust Windows 빌드 환경과 NSIS 3(경로는 PATH 또는 MAKENSIS)를 준비하고 4단계와 같은 빌드로 `npm run dist -w @relay/desktop`을 실행해 `installer/`의 `Relay-Setup-<버전>.exe`·`relay.exe`·`install-cli.ps1`·`install.cmd`를 새로 만든다(이전 버전 `Relay-Setup-*.exe`는 스크립트가 자동 정리한다). 이 명령은 `relay.exe`를 다시 빌드하지 않고 `dist/relay.exe`를 담으므로, 끝나면 `installer/relay.exe`가 설치한 `~/.local/bin/relay.exe`와 같은 내용(해시)인지 확인한다. `installer/`는 Git에서 제외한 배포물이라 커밋하지 않는다.
 6. **푸시**: `git push origin main`. 원격이 앞서 있으면 `git pull --rebase` 뒤 다시 검증하고 푸시한다. 강제 푸시는 하지 않는다.
-7. **Windows 앱 갱신**: 이 PC에 설치된 앱(`%LOCALAPPDATA%\Programs\@relaydesktop\Relay.exe`)의 버전 이후로 앱 코드(`desktop/src`·`desktop/resources`·`desktop/electron-builder.yml`·Electron 버전)가 바뀌었으면, 5단계의 설치 파일로 앱도 갱신한다. 그렇지 않거나 앱이 설치돼 있지 않으면 건너뛴다(화면과 서버는 4단계의 CLI가 맡고, 옛 앱이 새 CLI를 되돌리지도 않는다). 앱 창이 닫혔다 다시 열리고 서버도 잠깐 내려가므로 아래 순서를 지킨다.
-   - **답변 확인**: 채팅에서 봇이 답하는 중이면 끝난 뒤에 한다. 설치하면 답변이 끊긴다.
-   - **앱 멈추기**: 위 경로에서 실행 중인 프로세스만 멈춘다. CLI 서버 `relay.exe`와 대소문자만 다르므로 이름으로 멈추지 않는다.
-   - **설치**: `installer/Relay-Setup-<버전>.exe /S`를 실행하고 끝날 때까지 기다린다.
-   - **다시 켜기**: 설치기가 CLI 서버까지 내리므로 PowerShell `Start-Process 'relay://web?port=<포트>'`로 다시 켠다. 앱은 켜져 있었을 때만 다시 켜고, 창 없이 트레이에만 있었으면 `--hidden`을 붙인다.
-   - **확인**: 앱의 버전이 새 값이고 `/api/v1/health`가 200인지 본다.
+7. **Windows 앱 갱신**: 이 PC에 Tauri 앱(%LOCALAPPDATA%\Programs\RelayTauri\Relay.exe)이 설치되어 있으면 CLI와 같은 버전으로 갱신한다.
+   - 진행 중인 봇 응답과 미저장 문서를 확인한 뒤 설치 경로의 앱만 종료한다. CLI 서버는 이름으로 멈추지 않는다.
+   - 5단계에서 만든 Setup EXE 또는 powershell -NoProfile -ExecutionPolicy Bypass -File desktop-tauri/install-tauri.ps1 -Profile release 로 설치한다.
+   - 기존에 실행 중이었던 경우에만 다시 실행하고 트레이에만 있었으면 --hidden을 붙인다. 앱 버전과 /api/v1/health 응답을 확인한다.
 8. **보고**: 버전(`이전 → 이후` 또는 동결), 커밋 해시, 설치와 서버 재시작 결과, 설치 파일 갱신 결과, 푸시 범위(`이전..이후`), Windows 앱 갱신 결과(건너뛰었으면 그 까닭)를 짧게 알린다.

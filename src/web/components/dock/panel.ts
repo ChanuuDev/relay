@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { followLook } from "../../lib/palette";
 import { applyTheme, readTheme, watchSystemTheme } from "../../lib/theme";
 
-/* 「독바 설정」과 펼친 폴더의 화면을 Windows 앱(desktop/src/main/dock-panel.ts)과 잇는 자리. 앱은 preload/panel.ts로 듣는다. */
+/* 「독바 설정」과 펼친 폴더의 화면을 Windows 앱(desktop-tauri/src/pins/stack.rs)과 잇는 자리. */
 
 /** 앱에 알린다. */
 export const tellApp = (message: { type: string } & Record<string, unknown>) => window.dispatchEvent(new CustomEvent("relay:panel", { detail: message }));

@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $setup = (Resolve-Path -LiteralPath $Installer).Path
 if ([IO.Path]::GetFileName($setup) -notmatch '^Relay-Setup-(\d+\.\d+\.\d+)\.exe$') { throw 'Unexpected installer name.' }
 $version = $Matches[1]
-$app = Join-Path $env:LOCALAPPDATA 'Programs\@relaydesktop\Relay.exe'
+$app = Join-Path $env:LOCALAPPDATA 'Programs\RelayTauri\Relay.exe'
 $bin = Join-Path $env:USERPROFILE '.local\bin'
 $journal = Join-Path $bin 'relay-desktop-update.json'
 if (!(Test-Path -LiteralPath $app)) { throw 'Desktop is not installed.' }

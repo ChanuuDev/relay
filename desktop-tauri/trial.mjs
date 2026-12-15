@@ -1462,204 +1462,6 @@ async function remoteChecks() {
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 }
-async function handoffCheck() {
-  const local = await port(),
-    base = "http://127.0.0.1:" + local;
-  const options = {
-    RELAY_TRIAL_PORT: String(local),
-    RELAY_TRIAL_PORTABLE: "1",
-    RELAY_TRIAL_PROFILE: join(dir, "preview-webview"),
-  };
-  const cli = join(dir, "relay.exe");
-  const preview = "desktop-tauri/target/debug/relay-preview.exe";
-  await mkdir(data, { recursive: true });
-  await mkdir(join(dir, "electron-profile"));
-  await copyFile("dist/relay.exe", cli);
-  await writeFile(join(data, "config.json"), JSON.stringify({ mode: "local", webPort: local }));
-  const startServer = async () => {
-    const server = launch(cli, ["web", "--port", String(local), "--data-dir", data]);
-    await wait(async () => {
-      const res = await fetch(base + "/api/v1/health").catch(() => null);
-      return res?.ok && Number(res.headers.get("Relay-Pid")) === server.pid;
-    }, "handoff service");
-    return server;
-  };
-  let server = await startServer();
-  const helper = async (file, args, extra = {}) => {
-    const child = launch(file, args, { ...options, ...extra });
-    const [code] = await once(child, "exit", { signal: AbortSignal.timeout(30000) });
-    children.splice(children.indexOf(child), 1);
-    return code;
-  };
-  const electron = "node_modules/electron/dist/electron.exe";
-  const exporter = resolve("desktop-tauri/handoff/export.cjs");
-  assert.equal(await helper(electron, [exporter, "--seed-fixture"]), 0, "seed");
-  if (process.argv.includes("--handoff-restart")) {
-    const stopServer = async () => {
-      const exited = once(server, "exit");
-      server.kill();
-      await exited;
-      children.splice(children.indexOf(server), 1);
-    };
-    assert.equal(await helper(electron, [exporter], { RELAY_TRIAL_CHECKPOINT: "handoff-images" }), 4, "pending");
-    await stopServer();
-    const original = join(dir, "original-data");
-    await rename(data, original);
-    await mkdir(data);
-    await copyFile(join(original, "config.json"), join(data, "config.json"));
-    server = await startServer();
-    assert.equal(await helper(preview, ["--trial-resume"]), 5, "different database at same port");
-    await stopServer();
-    await rename(data, join(dir, "replacement-data"));
-    await rename(original, data);
-    server = await startServer();
-    assert.equal(await helper(preview, ["--trial-resume"]), 0, "resume with original database");
-    const back = (extra) => helper(electron, [exporter, "--return"], extra);
-    assert.notEqual(await back({ RELAY_TRIAL_CHECKPOINT: "return-images" }), 0);
-    await readFile(join(dir, "preview-return.bin"));
-    await stopServer();
-    server = await startServer();
-    assert.equal(await back(), 0, "resume return after restart");
-    await stopServer();
-    server = await startServer();
-    assert.equal(await helper(electron, [exporter, "--reenter"]), 0, "reenter after restart");
-    console.log("replacement rejected, forward and reverse resume and reentry across restarts OK");
-    return;
-  }
-  const cycle = process.argv.includes("--cycle");
-  if (process.argv.includes("--return") || cycle) {
-    assert.equal(await helper(electron, [exporter]), 0, "common baseline");
-    const fixture = (step) => helper(electron, [exporter, "--restore-fixture", step]);
-    if (cycle) {
-      const back = () => helper(electron, [exporter, "--return"]);
-      const reenter = (extra) => helper(electron, [exporter, "--reenter"], extra);
-      assert.equal(await back(), 0, "first return");
-      assert.equal(await fixture("edit-again"), 0, "edit after return");
-      assert.equal(await reenter({ RELAY_TRIAL_CHECKPOINT: "reenter-images" }), 4, "pause reentry");
-      assert.equal(await back(), 5, "wrong direction");
-      assert.equal(await reenter(), 0, "resume reentry");
-      assert.equal(await reenter(), 5, "duplicate reentry");
-    }
-    await fixtureReturn({ helper, fixture, electron, exporter, options, preview, base, cycle });
-    return;
-  }
-  assert.equal(
-    await helper(electron, [exporter], { RELAY_TRIAL_CHECKPOINT: "handoff-images" }),
-    4,
-    "pause after images",
-  );
-  const sealed = await readFile(join(dir, "preview-transfer.bin"));
-  assert(!sealed.includes("합성 초안"));
-  assert.equal(await helper(preview, ["--trial-handoff"]), 3, "no replacement during handoff");
-  assert.equal(await helper(preview, ["--trial-resume"]), 0, "resume");
-  assert.equal(await helper(preview, ["--trial-handoff"]), 5, "no replay");
-  const debug = await port(),
-    endpoint = "http://127.0.0.1:" + debug;
-  launch(preview, [], { ...options, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug });
-  await wait(() => fetch(endpoint + "/json/version").catch(() => null), "transferred profile");
-  const browser = await chromium.connectOverCDP(endpoint);
-  const main = await wait(
-    () =>
-      browser
-        .contexts()
-        .flatMap((c) => c.pages())
-        .find((p) => p.url() === base + "/"),
-    "target",
-  );
-  await main.locator("[data-shell=desktop]").waitFor({ timeout: 7000 });
-  assert(
-    await main.evaluate(async () => {
-      const req = indexedDB.open("relay-desktop");
-      const db = await new Promise((resolve) => (req.onsuccess = () => resolve(req.result)));
-      const read = db.transaction("wallpaper").objectStore("wallpaper").get("custom");
-      const image = await new Promise((resolve) => (read.onsuccess = () => resolve(read.result)));
-      db.close();
-      return (
-        image instanceof Blob &&
-        image.size > 0 &&
-        localStorage.getItem("other-key") === null &&
-        JSON.parse(localStorage.getItem("relay-chat-drafts-v1")).test.text === "합성 초안" &&
-        JSON.parse(localStorage.getItem("relay-wallpaper")).id === "custom"
-      );
-    }),
-  );
-  await browser.close();
-  console.log(
-    "Electron trial export, sealed checkpoint, WebView2 resume, duplicate prevention and reopened profile OK",
-  );
-}
-
-async function fixtureReturn({ helper, fixture, electron, exporter, options, preview, base, cycle }) {
-  const debug = await port(),
-    endpoint = "http://127.0.0.1:" + debug;
-  const app = launch(preview, [], {
-    ...options,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
-  });
-  await wait(() => fetch(endpoint + "/json/version").catch(() => null), "return CDP");
-  const browser = await chromium.connectOverCDP(endpoint);
-  const main = await wait(
-    () =>
-      browser
-        .contexts()
-        .flatMap((c) => c.pages())
-        .find((p) => p.url() === base + "/"),
-    "source",
-  );
-  await main.locator("[data-shell=desktop]").waitFor({ timeout: 7000 });
-  if (cycle) {
-    assert.equal(
-      await main.evaluate(() => JSON.parse(localStorage.getItem("relay-chat-drafts-v1")).test.text),
-      "두 번째",
-    );
-  }
-  await main.evaluate(async () => {
-    const db = await new Promise((resolve) => {
-      const r = indexedDB.open("relay-desktop");
-      r.onsuccess = () => resolve(r.result);
-    });
-    const tx = db.transaction("wallpaper", "readwrite"),
-      store = tx.objectStore("wallpaper");
-    const req = store.get("custom");
-    req.onsuccess = () => store.add({ blob: req.result, name: "새 배경", addedAt: 42 }, "img-new");
-    await new Promise((resolve, reject) => {
-      tx.oncomplete = resolve;
-      tx.onabort = reject;
-    });
-    db.close();
-    localStorage.setItem("relay-wallpaper", JSON.stringify({ kind: "custom", id: "img-new" }));
-    localStorage.setItem("relay-theme", "dark");
-    localStorage.setItem(
-      "relay-chat-drafts-v1",
-      JSON.stringify({ newer: { text: "새 창", at: Date.now(), links: [], files: [] } }),
-    );
-  });
-  await delay(850);
-  await browser.close();
-  children.splice(children.indexOf(app), 1);
-  if (app.exitCode === null) {
-    const exited = once(app, "exit");
-    app.kill();
-    await exited;
-  }
-  const back = (extra) => helper(electron, [exporter, "--return"], extra);
-  if (cycle) {
-    assert.equal(await back(), 0, "second return");
-    assert.equal(await fixture("verify-again"), 0, "second merge");
-    console.log("reentry recovery, direction guard and second return OK");
-    return;
-  }
-  assert.equal(await fixture("conflict"), 0, "edit old profile");
-  assert.equal(await back(), 5, "edit vs deletion");
-  assert.equal(await fixture("resolve"), 0, "no changes before resolution");
-  assert.notEqual(await back({ RELAY_TRIAL_CHECKPOINT: "return-images" }), 0);
-  assert(!(await readFile(join(dir, "preview-return.bin"))).includes("기존 창"));
-  assert.equal(await back(), 0, "resume");
-  assert.equal(await fixture("verify"), 0, "both drafts and image restored");
-  assert.equal(await back(), 5, "no replay");
-  console.log("reverse transfer, conflict hold, checkpoint, per-chat merge, wallpaper and replay guard OK");
-}
-
 async function recoveryCheck() {
   const holdDock = process.argv.includes("--dock-startup");
   const local = await port(),
@@ -1790,56 +1592,6 @@ async function recoveryCheck() {
   assert.equal(await main.evaluate(() => window.retainedEditor), "unsaved");
   console.log("single retry, repeated failure settings, manual recovery and blank window reopen OK");
   await browser.close();
-}
-
-async function desktopLockCheck() {
-  const local = await port();
-  const cli = join(dir, "relay.exe");
-  await mkdir(data);
-  await copyFile("dist/relay.exe", cli);
-  await writeFile(join(data, "config.json"), JSON.stringify({ mode: "local", webPort: local }));
-  const server = launch(cli, ["web", "--port", String(local), "--data-dir", data]);
-  const pid = async () =>
-    (await fetch("http://127.0.0.1:" + local + "/api/v1/health").catch(() => null))?.headers.get("Relay-Pid");
-  await wait(async () => Number(await pid()) === server.pid, "shared CLI");
-  const electron = () =>
-    launch(
-      "node_modules/electron/dist/electron.exe",
-      [resolve("desktop"), "--user-data-dir=" + join(dir, "electron-profile"), "--hidden"],
-      { RELAY_DESKTOP_NO_INSTALL: "1", RELAY_DESKTOP_RELAY_EXE: cli },
-    );
-  const preview = () =>
-    launch("desktop-tauri/target/debug/relay-preview.exe", [], {
-      RELAY_TRIAL_PROFILE: join(dir, "preview-webview"),
-      RELAY_TRIAL_PORTABLE: "1",
-      RELAY_TRIAL_PORT: String(local),
-    });
-  const finish = async (child, crash = false) => {
-    const exited = once(child, "exit", { signal: AbortSignal.timeout(9000) });
-    if (crash) child.kill();
-    const [code] = await exited;
-    children.splice(children.indexOf(child), 1);
-    if (!crash) assert.equal(code, 3, "contending desktop must exit");
-    assert.equal(Number(await pid()), server.pid);
-  };
-  const log = () => readFile(join(data, "desktop.log"), "utf8").catch(() => "");
-  const first = electron();
-  await wait(async () => (await log()).includes("Relay 앱 시작"), "Electron owns lock");
-  await finish(preview());
-  await finish(first, true);
-  const second = preview();
-  let ready = false;
-  second.stderr.on("data", (chunk) => {
-    if (chunk.toString().includes("preview ready: external")) ready = true;
-  });
-  await wait(() => ready, "Preview owns lock");
-  await finish(electron());
-  assert.equal((await log()).split("Relay 앱 시작").length, 2);
-  await finish(second, true);
-  const third = electron();
-  await wait(async () => (await log()).split("Relay 앱 시작").length === 3, "Electron regained lock");
-  await finish(third, true);
-  console.log("desktop lock both directions, crash release and external CLI continuity OK");
 }
 
 async function activationCheck() {
@@ -2397,9 +2149,8 @@ async function portChecks() {
       [
         "-e",
         `
-      import {readConfig} from "./desktop/src/main/config.ts";
       import {loadConfig} from "./src/config.ts";
-      if(readConfig().webPort!==${next} || loadConfig().webPort!==${next}) process.exit(1);
+      if(loadConfig().webPort!==${next}) process.exit(1);
     `,
       ],
       { env: { ...env, RELAY_DATA_DIR: data }, windowsHide: true, stdio: "ignore" },
@@ -2588,17 +2339,8 @@ const deadline = setTimeout(async () => {
 try {
   if (process.argv.includes("--live")) {
     await liveCheck();
-  } else if (
-    process.argv.includes("--handoff-restart") ||
-    process.argv.includes("--handoff") ||
-    process.argv.includes("--return") ||
-    process.argv.includes("--cycle")
-  ) {
-    await handoffCheck();
   } else if (process.argv.includes("--recover-main") || process.argv.includes("--dock-startup")) {
     await recoveryCheck();
-  } else if (process.argv.includes("--desktop-lock")) {
-    await desktopLockCheck();
   } else if (process.argv.includes("--activation")) {
     await activationCheck();
   } else if (process.argv.includes("--startup")) {

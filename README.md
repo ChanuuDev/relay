@@ -12,10 +12,10 @@ Relay는 **AI Agent 세션, 메모, 파일 탐색기, 뷰어, 계산기 등 업�
 
 ### Windows 앱 설치
 
-Windows 10/11 x64에서 사용합니다. 설치한 앱을 실행할 때는 Node.js·Bun·관리자 권한이 필요 없습니다.
+Windows 10/11 x64와 WebView2 런타임이 필요합니다. 설치한 앱을 실행할 때는 Node.js·Bun·관리자 권한이 필요 없습니다.
 
-1. 배포받은 `installer/Relay-Setup-<버전>.exe`를 실행합니다. 기존 앱을 업데이트할 때도 최신 Setup EXE를 실행하세요.
-2. 설치가 끝나면 Relay를 엽니다. 첫 실행에서 CLI·Agent 훅·`relay-session`·`relay-memo`·`relay-graph`·`relay-embedding`·`relay-blueprint`·`relay-task` 스킬도 함께 구성됩니다.
+1. 배포받은 `installer/Relay-Setup-<버전>.exe`를 실행합니다. 업데이트 전에 작업을 저장하고 트레이에서 Relay를 종료하세요.
+2. 설치가 끝나면 Relay를 엽니다. 설치 중 CLI·Agent 훅·`relay-session`·`relay-memo`·`relay-graph`·`relay-embedding`·`relay-blueprint`·`relay-task` 스킬도 함께 구성됩니다.
 3. 아래 안내에 따라 **로컬 서버** 또는 **원격 서버**를 고릅니다.
 
 설치 파일은 [installer 폴더 안내](installer/README.md)를 참고하세요. 소스에서 설치 EXE를 만들려면 [Windows 앱과 원격 서버](#windows-앱과-원격-서버)의 빌드 절차를 따릅니다. CLI만 설치하려면 같은 폴더의 `relay.exe`·`install-cli.ps1`·`install.cmd`를 함께 두고 `install.cmd`를 실행하세요.
@@ -55,7 +55,7 @@ Windows 10/11 x64에서 사용합니다. 설치한 앱을 실행할 때는 Node.
 | [독바 분리 모드](#독바-분리-모드) | Windows 앱의 **설정 → 창** |
 | [독바의 위치·자동 숨기기·모양, 바로 가기와 폴더](#독바-설정) | 트레이 아이콘 오른쪽 단추 → **독바 설정…** |
 
-Electron 앱과 제목 표시줄 변경은 최신 **Setup EXE**로 업데이트하면 반영됩니다. CLI 업데이트에는 `installer/install.cmd`를 사용합니다. 앱은 켤 때 동봉한 `relay.exe`가 설치된 것보다 **나중에 빌드된 경우에만** CLI를 바꿉니다(`relay version --json`의 빌드 시각으로 비교). 그래서 소스에서 `install-cli.ps1`로 더 새 CLI를 설치한 뒤 옛 Setup EXE로 설치한 앱을 켜도 CLI가 되돌아가지 않습니다. 로그인 때는 기본적으로 창을 열지 않고 트레이에서 시작합니다.
+Windows 앱은 최신 **Setup EXE**로 업데이트합니다. 설치된 CLI가 더 최신이면 설치를 중단합니다. CLI만 업데이트할 때는 installer/install.cmd를 사용합니다.
 
 Agent 연동은 설치 뒤 각 도구를 다시 시작해 확인하세요. Codex는 `/hooks`에서 시작·종료 훅을 각각 신뢰해야 실행됩니다. 자세한 절차는 [Agent 연동](#agent-연동)에 있습니다.
 
@@ -137,7 +137,7 @@ Chrome·Edge에서 주소 표시줄의 앱 설치 아이콘이나 Relay의 **설
 
 ## Windows 앱과 원격 서버
 
-Electron 설치 파일은 `npm run dist -w @relay/desktop`으로 만듭니다. 먼저 루트에서 `npm run build`를 실행하면 동봉할 `dist/relay.exe`가 생성됩니다. 결과는 루트의 `installer/`에 모입니다. Electron 설치 파일 `Relay-Setup-<버전>.exe`, 단독 CLI `relay.exe`, 설치 스크립트 `install-cli.ps1`·`install.cmd`를 함께 제공합니다.
+Windows용 Rust 빌드 환경과 NSIS 3를 준비하세요. makensis.exe를 PATH에 추가하거나 MAKENSIS 환경 변수에 실행 파일 경로를 지정합니다. Tauri 설치 파일은 `npm run dist -w @relay/desktop`으로 만듭니다. 먼저 루트에서 `npm run build`를 실행하면 동봉할 `dist/relay.exe`가 생성됩니다. 결과는 루트의 `installer/`에 모입니다. Tauri 설치 파일 `Relay-Setup-<버전>.exe`, 단독 CLI `relay.exe`, 설치 스크립트 `install-cli.ps1`·`install.cmd`를 함께 제공합니다.
 
 앱을 처음 열면 로컬 또는 원격 저장을 고릅니다. 원격은 미리 구축한 서버의 HTTPS 주소, 기기별 API 토큰, 이 PC의 이름을 입력합니다. 연결·서버 버전·인증·기기 등록 결과를 확인하고, 기존 로컬 데이터의 건수를 본 뒤 이전 여부를 고릅니다. 서버 구축은 [구축 문서](deploy/서버-구축.md)를 참고하세요.
 
@@ -145,7 +145,7 @@ Ubuntu 서버에는 배포 시 `relay` 관리 명령이 설치됩니다. 서버 
 
 Windows 로그인 때는 트레이로 조용히 시작합니다. 트레이의 **설정**에서 모드와 자동 실행, 창을 닫을 때의 동작, 앱 종료 뒤 서버 유지 여부를 바꿉니다. CLI·Agent 훅도 같은 `~/.relay/config.json`을 읽습니다. 이 파일에는 토큰이 있으므로 공유하거나 저장소에 올리지 마세요.
 
-Electron 앱의 메뉴바는 Windows 제목 표시줄과 통합됩니다. 빈 영역을 끌어 창을 이동하고, 오른쪽의 기본 최소화·최대화·닫기 버튼을 사용합니다. 창 버튼 영역의 바탕색과 아이콘도 Relay의 바탕화면·다크/라이트 테마를 따릅니다.
+Tauri 앱의 메뉴바는 Windows 제목 표시줄과 통합됩니다. 빈 영역을 끌어 창을 이동하고, 오른쪽의 기본 최소화·최대화·닫기 버튼을 사용합니다. 창 버튼 영역의 바탕색과 아이콘도 Relay의 바탕화면·다크/라이트 테마를 따릅니다.
 
 ### 독바 분리 모드
 
@@ -953,7 +953,7 @@ relay web --reload
 
 ## 개발과 API
 
-저장소의 기본 검증은 타입 검사 → 단위 테스트 → 실행 파일 빌드 → Playwright 브라우저 테스트 순서입니다. 단위 테스트는 파일끼리 8개까지, 브라우저 테스트는 파일끼리 4개까지 함께 돕니다(테스트마다 저장소·포트·서버·클립보드가 따로입니다). 느린 PC에서 브라우저 테스트가 흔들리면 `RELAY_TEST_WORKERS=1`로 차례로 돌립니다. `npm run check`·`npm test`·`npm run test:web`은 `scripts/full-speed.ts`를 거쳐 돕니다. Windows 11은 사용자가 한동안 입력하지 않으면 창이 없는 프로세스를 효율 코어에만 올려, 자리를 비운 사이 돌린 검증이 코어 몇 개를 두고 줄을 서다 제한 시간에 걸립니다. 이 스크립트는 검증 명령 아래에 생기는 프로세스마다 그 전원 조절을 꺼서 모든 코어를 쓰게 합니다(시스템 설정은 바꾸지 않고, Windows가 아니면 명령만 돌립니다). 또한 검증이 여는 창(데스크톱 앱 시험의 Electron 창 등)이 쓰던 화면에 뜨거나 초점을 가져가지 않게, 명령을 보이지 않는 Windows 데스크톱에서 돌립니다(`scripts/hidden-desktop.ts`).
+저장소의 기본 검증은 타입 검사 → 단위 테스트 → 실행 파일 빌드 → Playwright 브라우저 테스트 순서입니다. 단위 테스트는 파일끼리 8개까지, 브라우저 테스트는 파일끼리 4개까지 함께 돕니다(테스트마다 저장소·포트·서버·클립보드가 따로입니다). 느린 PC에서 브라우저 테스트가 흔들리면 `RELAY_TEST_WORKERS=1`로 차례로 돌립니다. `npm run check`·`npm test`·`npm run test:web`은 `scripts/full-speed.ts`를 거쳐 돕니다. Windows 11은 사용자가 한동안 입력하지 않으면 창이 없는 프로세스를 효율 코어에만 올려, 자리를 비운 사이 돌린 검증이 코어 몇 개를 두고 줄을 서다 제한 시간에 걸립니다. 이 스크립트는 검증 명령 아래에 생기는 프로세스마다 그 전원 조절을 꺼서 모든 코어를 쓰게 합니다(시스템 설정은 바꾸지 않고, Windows가 아니면 명령만 돌립니다). 또한 검증이 여는 창(데스크톱 앱 시험의 Tauri 창 등)이 쓰던 화면에 뜨거나 초점을 가져가지 않게, 명령을 보이지 않는 Windows 데스크톱에서 돌립니다(`scripts/hidden-desktop.ts`).
 
 ```powershell
 npm run check

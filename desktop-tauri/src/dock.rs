@@ -26,7 +26,7 @@ fn scale(dpr: f64, os: f64) -> f64 {
     }
 }
 
-// desktop/src/main/dock-layout.ts의 dockShape와 같은 순서로 두 영역만 자른다.
+// 두 영역만 자른다.
 fn physical(rects: &[Value], scale: f64, width: i32, height: i32) -> Vec<[i32; 4]> {
     rects
         .iter()

@@ -5,7 +5,7 @@ WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/package.json
 COPY server/package.json server/package.json
-COPY desktop/package.json desktop/package.json
+COPY desktop-tauri/package.json desktop-tauri/package.json
 RUN npm ci --workspace @relay/core --workspace @relay/server --ignore-scripts --no-audit --no-fund
 COPY packages/core packages/core
 COPY server server

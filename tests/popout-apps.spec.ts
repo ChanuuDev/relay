@@ -429,14 +429,13 @@ test("앱 창 사이: 설정은 시킨 자리로 가고, 오래된 쪽지는 버
   expect(await page.evaluate(() => localStorage.getItem("relay-intent:tasks"))).toBeNull();
 });
 
-test.describe("옛 Windows 앱에서", () => {
-  // 메모와 채팅만 앱 창으로 띄울 줄 아는 1.20.0~1.21.1.
-  test.use({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Relay/1.20.0 Electron/38.8.6 Safari/537.36" });
+test.describe("지원하지 않는 Windows 앱 브리지", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => { Object.assign(window, { relayPreview: { version: 0 } }); });
+  });
 
   test("앱 창으로 띄울 수 없는 앱은 브라우저로 넘기지 않고 Relay 안에서 열며 까닭을 알린다", async ({ page, context }) => {
-    await page.addInitScript(() => { document.documentElement.dataset.desktopStartup = "1"; });
     await ready(page);
-    await page.evaluate(() => { document.documentElement.dataset.desktopStartup = "1"; });
     await page.locator(dock("calculator")).click({ button: "right" });
     await page.getByRole("menuitem", { name: "새 창으로 열기" }).click();
     await expect(page.locator(win("calculator"))).toBeVisible();

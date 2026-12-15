@@ -17,8 +17,8 @@ fn main() {
         ("ui/port.html", "port.html"),
         ("ui/port.js", "port.js"),
         ("ui/blocked.html", "blocked.html"),
-        ("../desktop/src/renderer/wizard.css", "wizard.css"),
-        ("../desktop/resources/icon.png", "icon.png"),
+        ("ui/wizard.css", "wizard.css"),
+        ("ui/icon.png", "icon.png"),
     ] {
         println!("cargo:rerun-if-changed={source}");
         std::fs::copy(source, format!("gen/wizard/{name}")).unwrap();

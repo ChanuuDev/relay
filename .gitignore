@@ -33,6 +33,5 @@ deploy/secrets/
 
 .environment
 
-# Electron 설치 산출물
 desktop/release/
 desktop/test-results/

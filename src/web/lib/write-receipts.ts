@@ -128,7 +128,7 @@ export async function trackedWrite(url: string, options: RequestInit): Promise<R
     !kind ||
     typeof options.body !== "string" ||
     typeof window === "undefined" ||
-    !("relayPreview" in window || /\bElectron\//.test(navigator.userAgent))
+    !("relayPreview" in window)
   )
     return fetch(url, options);
   writer ||= crypto.randomUUID();

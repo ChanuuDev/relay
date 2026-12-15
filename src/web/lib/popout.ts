@@ -16,7 +16,7 @@ function firstSize(app: PopoutApp) {
   return { width: Math.max(min.w, w), height: Math.max(min.h, h) };
 }
 
-/** Windows 앱에 알려 주는 앱 하나. 앱은 이 크기로 창을 열고 되돌린다(desktop/src/main/dock-layout.ts). */
+/** Windows 앱에 알려 주는 앱 하나. 앱은 이 크기로 창을 열고 되돌린다(desktop-tauri/src/dock/layout.rs). */
 export function popoutInfo(app: PopoutApp) {
   const { title, min } = APPS[app];
   return { id: app, title, ...firstSize(app), minWidth: min.w, minHeight: min.h };
@@ -80,8 +80,7 @@ export const popoutNotice = (result: PopoutResult) => {
 };
 
 /** app을 별도 창으로 연다. 처음에는 바탕화면 창 가까이, 그 뒤로는 마지막에 둔 자리(다른 모니터 포함)에 연다.
- *  Windows 앱에서는 앱이 창을 맡는다. 이미 떠 있으면 앱이 최소화를 풀고 앞으로 가져온 뒤 null을 돌려주므로 막힘으로 보지 않는다.
- *  그래서 앱에서는 매번 새 창 요청(_blank)으로 보낸다(이름 붙인 창은 브라우저가 그 창을 다시 불러온다). */
+ *  Windows 앱에서는 Tauri가 기존 창의 복원과 포커스를 맡는다. */
 export async function openPopout(app: PopoutApp): Promise<PopoutResult> {
   const preview = (window as Window & { relayPreview?: { version: number; open(app: string): Promise<unknown> } }).relayPreview;
   if (preview) {
@@ -91,10 +90,8 @@ export async function openPopout(app: PopoutApp): Promise<PopoutResult> {
       return result === "opened" || result === "focused" ? result : "failed";
     } catch { return "failed"; }
   }
-  const desktop = desktopApp();
   const current = opened.get(app);
-  if (!desktop && current && !current.closed) { current.focus(); return "focused"; }
-  if (desktop && !desktopOpens(app)) return "outdated";
+  if (current && !current.closed) { current.focus(); return "focused"; }
   const saved = readBounds(app);
   const { width, height } = saved ?? firstSize(app);
   const { min } = APPS[app];
@@ -102,9 +99,9 @@ export async function openPopout(app: PopoutApp): Promise<PopoutResult> {
   const top = saved?.top ?? Math.round(window.screenY + Math.max(24, (window.outerHeight - height) / 2 + 36));
   const features = `popup,width=${Math.round(width)},height=${Math.round(height)},left=${left},top=${top},minWidth=${min.w},minHeight=${min.h}`;
   // 다른 창에서 연 그 앱의 창이 떠 있을 수 있다. 주소를 주면 그 창을 처음부터 다시 불러오므로, 주소 없이 불러 새 창(빈 창)일 때만 주소를 준다.
-  const child = desktop ? window.open(popoutPath(app), "_blank", features) : window.open("", popoutName(app), features);
-  if (!child) return desktop ? "focused" : "blocked";
-  if (!desktop && isBlank(child)) child.location.replace(popoutPath(app));
+  const child = window.open("", popoutName(app), features);
+  if (!child) return "blocked";
+  if (isBlank(child)) child.location.replace(popoutPath(app));
   opened.set(app, child);
   child.focus();
   return "opened";
@@ -113,12 +110,4 @@ export async function openPopout(app: PopoutApp): Promise<PopoutResult> {
 /** 아직 아무것도 열지 않은 창인가. 다른 사이트로 가 버려 볼 수 없는 창도 다시 쓴다. */
 function isBlank(child: Window) { try { return child.location.href === "about:blank"; } catch { return true; } }
 
-/** Relay Windows 앱(Electron) 안에서 열린 화면인가. 앱은 별도 창을 직접 만들고 다시 쓴다. */
-const desktopApp = () => /\bElectron\//.test(navigator.userAgent);
-export const nativeDesktop = () => "relayPreview" in window || desktopApp();
-/** 이 Windows 앱이 app을 앱 창으로 띄우는가. 옛 앱은 모르는 앱의 별도 창 주소를 기본 브라우저로 넘기므로, 그런 앱에는 열어 달라고 하지 않는다.
- *  메모는 처음부터, 채팅은 1.17.0부터 알고(data-desktop-startup은 1.20.0부터 적는다), 1.21.2부터는 무엇이든 띄운다(data-desktop-popout). */
-const desktopOpens = (app: PopoutApp) => {
-  const { desktopPopout, desktopStartup } = document.documentElement.dataset;
-  return desktopPopout === "1" || app === "notes" || (app === "chat" && desktopStartup !== undefined);
-};
+export const nativeDesktop = () => "relayPreview" in window;

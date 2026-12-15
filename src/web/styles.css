@@ -370,7 +370,7 @@ html[data-titlebar] .titlebar[data-popout-titlebar] :is(button, input, select, t
 html[data-titlebar] [data-shell="popout"] :is(.desktop-menu, .material-menu, [role="menu"], [role="dialog"]) { -webkit-app-region: no-drag; app-region: no-drag; }
 .desktop[data-shell="popout"] .update-toast { top: calc(max(52px, var(--menubar-height)) + 10px); }
 .desktop[data-shell="popout"] :is(.copy-toast, .copy-fallback) { bottom: 44px; }
-/* Windows 11의 앱 창(data-native-glass, desktop/src/preload/shell.ts): 바탕화면 그림 대신 운영체제가 흐려 주는 실제 뒤 배경이 유리 너머로 비친다.
+/* Windows 11의 앱 창(data-native-glass, desktop-tauri/src/bridge.js): 바탕화면 그림 대신 운영체제가 흐려 주는 실제 뒤 배경이 유리 너머로 비친다.
    흐림과 물들임은 운영체제 창이 맡으므로 화면의 유리는 옅게 덮기만 한다. 그림 요소는 제목 표시줄 색을 재는 데 쓰여(lib/pwa.ts) 숨기기만 한다. */
 :root { --native-glass-fill: rgba(255, 255, 255, .34); --native-glass-dim: rgba(255, 255, 255, .5); }
 .dark { --native-glass-fill: rgba(22, 22, 26, .34); --native-glass-dim: rgba(22, 22, 26, .5); }
@@ -5264,7 +5264,7 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 @media (prefers-reduced-motion: reduce) { .botset-running > i { animation: none; } }
 
 /* ── 독바의 폴더를 펼친 창(/dock-stack) ─────────────────────── */
-/* 창은 투명하고, 그림자가 들어갈 16px를 둘레에 비워 둔다(desktop/src/main/dock-panel.ts의 MARGIN·stackSize와 같은 셈). */
+/* 창은 투명하고, 그림자가 들어갈 16px를 둘레에 비워 둔다(desktop-tauri/src/pins/stack.rs의 MARGIN·stackSize와 같은 셈). */
 .dock-stack { position: fixed; inset: 16px; outline: none; display: flex; flex-direction: column; overflow: hidden; border-radius: 18px; border: 1px solid rgba(0, 0, 0, .1); color: var(--foreground);
   background: linear-gradient(to bottom, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0) 30%), rgba(246, 246, 248, .95); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .8), 0 4px 14px rgba(0, 0, 0, .26);
   animation: stack-in .26s cubic-bezier(.2, 1.15, .3, 1); }

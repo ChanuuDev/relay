@@ -8,14 +8,14 @@ const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const MANIFESTS = [
   { rel: "package.json", coreDep: false },
   { rel: "packages/core/package.json", coreDep: false },
-  { rel: "desktop/package.json", coreDep: true },
+  { rel: "desktop-tauri/package.json", coreDep: false },
   { rel: "server/package.json", coreDep: true },
 ];
 
 const LOCK_WORKSPACES = [
   { key: "", coreDep: false },
   { key: "packages/core", coreDep: false },
-  { key: "desktop", coreDep: true },
+  { key: "desktop-tauri", coreDep: false },
   { key: "server", coreDep: true },
 ];
 

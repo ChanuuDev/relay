@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { assertModeChange, readConfig, writeConfig } from "../desktop/src/main/config";
 import { loadConfig, modeOf } from "../src/config";
 import { RemoteClient } from "../src/remote/client";
 import { clearMarker, localDirectory, readMarker, writeJson, writeMarker, writeStorage, type StorageProfile } from "../src/storage/profile";
@@ -72,14 +71,4 @@ describe("저장 프로필", () => {
     expect(loadConfig().storage).toBeUndefined();
   });
 
-  test("데스크톱 앱이 설정을 다시 써도 저장 위치와 나누기 설정이 남는다", () => {
-    service(); save({ schemaVersion: 2, mode: "remote", remote, storage: central, webPort: 7600 });
-    const read = readConfig();
-    expect(read.storage).toEqual(central);
-    writeConfig({ ...read, webPort: 7601, storage: undefined });
-    expect(saved()).toMatchObject({ webPort: 7601, storage: central, remote: { shareFiles: false } });
-    expect(loadConfig().webPort).toBe(7601);
-    expect(() => assertModeChange(readConfig(), "local")).toThrow("relay storage");
-    assertModeChange(readConfig(), "remote");
-  });
 });

@@ -1,4 +1,4 @@
-// Electron·브라우저 검증 전용 NestJS/PGlite 서버. 토큰은 임시 파일로만 넘긴다.
+// Tauri·브라우저 검증 전용 NestJS/PGlite 서버. 토큰은 임시 파일로만 넘긴다.
 import { writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { openPglite } from "../../server/dist/db/database.js";

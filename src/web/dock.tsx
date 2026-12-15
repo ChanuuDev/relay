@@ -18,8 +18,8 @@ import { canPopOut, popoutInfo } from "./lib/popout";
 import { followLook } from "./lib/palette";
 import { applyTheme, readTheme, watchSystemTheme } from "./lib/theme";
 
-/* 독바 창(/dock). Windows 앱이 바탕화면에 위젯처럼 띄운다(desktop/src/main/dock.ts). 앱 창을 열고 줄이는 일은 앱이 하고,
-   여기서는 그림을 그리고 무엇을 눌렀는지, 어디가 막대인지만 알린다(desktop/src/preload/dock.ts).
+/* 독바 창(/dock). Windows 앱이 바탕화면에 위젯처럼 띄운다(desktop-tauri/src/shell.rs). 앱 창을 열고 줄이는 일은 앱이 하고,
+   여기서는 그림을 그리고 무엇을 눌렀는지, 어디가 막대인지만 알린다(desktop-tauri/src/bridge.js).
    본 창이 없을 때 봇의 답을 알리는 일도 맡는다. 앱 화면(client.tsx)의 저장소는 읽지 않아 가볍다.
    독바에 딸린 「독바 설정」(/dock-settings)과 펼친 폴더(/dock-stack)도 이 묶음에 들어 있다. */
 

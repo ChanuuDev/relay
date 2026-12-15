@@ -140,3 +140,31 @@ fn preserve_parallel_changes() {
     fs::remove_file(config).unwrap();
     fs::remove_dir(dir).unwrap();
 }
+
+#[test]
+fn preserve_profile_on_port_change() {
+    let dir = std::env::temp_dir().join(format!("relay-profile-test-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let config = dir.join("config.json");
+    let mut profile = json!({
+        "schemaVersion": 2, "webPort": 7600, "mode": "local",
+        "holidayApiKey": "fixture",
+        "bots": {"native": {"maxRuns": 3}, "orca": {"enabled": false}}
+    });
+    fs::write(&config, profile.to_string()).unwrap();
+    PortEdit::begin(&dir, 7600)
+        .unwrap()
+        .commit(&dir, 7601)
+        .unwrap();
+    profile["webPort"] = json!(7601);
+    assert_eq!(parse(&read(&config).unwrap()).unwrap(), profile);
+    profile["storage"] = json!({"profileVersion": 1, "general": "central-postgres"});
+    profile["remote"] = json!({"shareFiles": false});
+    profile["mode"] = json!("remote");
+    let bytes = profile.to_string();
+    fs::write(&config, &bytes).unwrap();
+    assert!(matches!(PortEdit::begin(&dir, 7601), Err(INVALID)));
+    assert_eq!(fs::read_to_string(&config).unwrap(), bytes);
+    fs::remove_file(config).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
