@@ -21,6 +21,14 @@ unsafe extern "system" fn frame(
     id: usize,
     _: usize,
 ) -> LRESULT {
+    // 영역을 확장한 상태에서 활성화되면 DefWindowProc가 제목을 직접 그릴 수 있다.
+    // 활성화 상태 변경은 Tao에 전달하고 비클라이언트 영역 그리기만 생략한다.
+    if message == WM_NCACTIVATE {
+        return DefSubclassProc(hwnd, message, wp, LPARAM(-1));
+    }
+    if message == WM_NCPAINT {
+        return LRESULT(0);
+    }
     if message == WM_STYLECHANGING && wp.0 as i32 == GWL_STYLE.0 {
         // 표시·숨김 등으로 Tao가 스타일을 다시 설정하더라도 독바에는 테두리가 없다.
         if let Some(change) = (lp.0 as *mut STYLESTRUCT).as_mut() {

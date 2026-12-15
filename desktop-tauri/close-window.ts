@@ -38,7 +38,8 @@ if (action === "dismiss") {
     symbols.GetWindowThreadProcessId(popup, ptr(owner));
     if (owner[0] === Number(pid) && symbols.IsWindowVisible(popup)) break;
   }
-  console.log(JSON.stringify({ menu: !!popup, caption: !!(symbols.GetWindowLongW(hwnd, -16) & 0xc00000) }));
+  console.log(JSON.stringify({ menu: !!popup, caption: !!(symbols.GetWindowLongW(hwnd, -16) & 0xc00000),
+    direct: !!(symbols.GetWindowLongW(hwnd, -20) & 0x200000) }));
 } else if (tray) {
   assert(symbols.PostMessageW(hwnd, action === "resume" ? 0x218 : 0x7e, action === "resume" ? 18 : 32, 0));
 } else if (action === "caption") {

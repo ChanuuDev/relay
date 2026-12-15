@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.58.8 (2026-12-15)
+
+- 독바 클릭 시 남던 흰색 제목 띠를 제거하고, 별도 앱 창의 창 조작 버튼을 도구 모음 중앙에 맞췄습니다. 다른 창으로 이동해도 지원되는 Windows 환경에서 유리 효과를 유지합니다.
+
 ## 1.58.7 (2026-12-15)
 
 - Windows에서 Tauri 독바를 클릭하거나 우클릭 메뉴를 띄울 때 독바 위에 흰색 제목 표시줄이 나타나는 문제를 수정했습니다.

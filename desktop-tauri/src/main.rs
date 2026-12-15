@@ -180,6 +180,8 @@ fn create_from(
         let scale = monitor.scale_factor();
         builder = builder
             .visible(false)
+            // 클릭으로 창이 활성화될 때 WebView2 아래에 이전 GDI 제목 영역이 비치지 않게 한다.
+            .no_redirection_bitmap(true)
             .decorations(false)
             .focusable(false)
             .focused(false)

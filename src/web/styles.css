@@ -270,6 +270,7 @@
    운영체제 창 조작 버튼 자리(--titlebar-left·right)는 비운다. 값은 lib/pwa.ts가 넣는다. 메뉴가 열려 있으면 바깥 클릭이 메뉴를 닫도록 손잡이를 끈다. */
 .relay-caption { position: fixed; top: 0; right: 0; display: flex; z-index: 2147483647; color: var(--foreground); }
 .relay-caption button { width: 46px; height: 32px; display: grid; place-items: center; background: transparent; color: inherit; border: 0; }
+body:has([data-popout-titlebar]) .relay-caption button { height: 52px; }
 .relay-caption button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 .relay-caption button:last-child:hover { background: #c42b1c; color: white; }
 .relay-caption button:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
@@ -376,7 +377,7 @@ html[data-titlebar] [data-shell="popout"] :is(.desktop-menu, .material-menu, [ro
   html[data-native-glass], html[data-native-glass] body { background: transparent; }
   html[data-native-glass] .desktop > .wallpaper { visibility: hidden; }
   html[data-native-glass] .window[data-popout] .material-chrome { background: var(--native-glass-fill); backdrop-filter: none; transition: background-color .2s ease-out; }
-  html[data-native-glass] .window[data-popout]:not([data-focused]) .material-chrome { background: var(--native-glass-dim); }
+  html[data-native-glass]:not([data-titlebar="tauri"]) .window[data-popout]:not([data-focused]) .material-chrome { background: var(--native-glass-dim); }
 }
 
 /* 창 상단바와 조작 버튼 */

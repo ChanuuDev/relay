@@ -196,6 +196,7 @@ async function check(previous, savedId) {
     states.push(frame());
     console.log("caption at rest, mouse down, click, right-click menu, topmost change", states.map(s => s.caption));
     assert(states.every(s => !s.caption));
+    assert(states.every(s => s.direct), "dock backing bitmap restored");
     assert.equal(restored, false);
     assert.deepEqual(errors, []);
     await browser.close();
@@ -517,9 +518,13 @@ async function check(previous, savedId) {
           const r = b.getBoundingClientRect();
           return r.right > buttons.left && r.top < buttons.bottom && r.width && getComputedStyle(b).visibility !== "hidden";
         });
-        return [document.documentElement.dataset.titlebar, bar.getBoundingClientRect().top, overlap];
+        const center = (r) => r.top + r.height / 2;
+        const tools = bar.querySelector(".notes-tools button") ?? bar;
+        const offset = center(buttons) - center(tools.getBoundingClientRect());
+        return [document.documentElement.dataset.titlebar, bar.getBoundingClientRect().top, overlap, offset];
       });
-      assert.deepEqual(check, ["tauri", 0, false], await page.title() + " " + JSON.stringify(check));
+      assert.deepEqual(check.slice(0, 3), ["tauri", 0, false], await page.title() + " " + JSON.stringify(check));
+      assert(Math.abs(check[3]) <= 1, await page.title() + " caption offset " + check[3]);
     }
     assert.equal(await dock.locator(".relay-caption").count(), 0);
     await main.bringToFront();
@@ -553,7 +558,23 @@ async function check(previous, savedId) {
         timeout: 5000,
       });
       assert.equal((await read(page)).glass, true);
+      assert.equal((await read(page)).persistent, true);
     }
+    const chrome = () => notes.locator("[data-popout-titlebar]").evaluate(el => getComputedStyle(el).backgroundColor);
+    const focus = await notes.context().newCDPSession(notes);
+    await focus.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+    await main.evaluate(() => window.relayPreview.open("notes"));
+    await notes.bringToFront();
+    await notes.waitForFunction(() => document.querySelector("[data-popout][data-focused]"), undefined, { timeout: 4000 });
+    await delay(300);
+    const active = await chrome();
+    await main.evaluate(() => window.relayPreview.open("chat"));
+    await notes.waitForFunction(() => document.querySelector("[data-popout]:not([data-focused])"), undefined, { timeout: 4000 });
+    await delay(300);
+    assert.equal(await chrome(), active);
+    assert.equal((await read(notes)).persistent, true);
+    await focus.detach();
+    console.log("notes active and inactive glass", active);
     for (const dark of [false, true]) {
       for (const page of [main, notes, panel]) {
         await page.evaluate((dark) => {
