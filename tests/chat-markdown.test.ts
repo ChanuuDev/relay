@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { downloadFileName } from "../src/web/lib/chat-lightbox";
+import { downloadFileName, downloadPicture } from "../src/web/lib/chat-lightbox";
 import { localFileUrl, localPathOf, localPathOfUrl, resolveLocalPaths } from "../src/web/lib/chat-markdown";
 
 const url = (filePath: string) => `/api/v1/files/content?path=${encodeURIComponent(filePath).replace(/\(/g, "%28").replace(/\)/g, "%29")}`;
@@ -54,5 +54,55 @@ describe("채팅 답의 이 PC 경로", () => {
     expect(downloadFileName("/api/v1/chats/uploads/abcdef", "photo.jpg", "image/png")).toBe("photo.jpg");
     expect(downloadFileName("/api/v1/files/content?path=C%3A%5Cwork%5Cchart.webp", "그림")).toBe("chart.webp");
     expect(downloadFileName("https://example.com/a/b", "a/b:c*d", "image/jpeg")).toBe("a_b_c_d.jpg");
+  });
+
+  test("로컬 파일 API 그림도 fetch로 Blob을 받아 저장하고 오류 JSON은 내려받지 않는다", async () => {
+    const clicks: Array<{ href: string; download: string; target: string }> = [];
+    const origWindow = globalThis.window;
+    const origDocument = globalThis.document;
+    const origFetch = globalThis.fetch;
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    try {
+      const fakeLink = () => {
+        const el = { href: "", download: "", target: "", rel: "", style: { display: "" }, click() { clicks.push({ href: el.href, download: el.download, target: el.target }); }, remove() {} };
+        return el;
+      };
+      (globalThis as Record<string, unknown>).window = { location: { origin: "https://relay.example" }, setTimeout: () => 0 };
+      (globalThis as Record<string, unknown>).document = { createElement: () => fakeLink(), body: { append() {} } };
+      URL.createObjectURL = () => "blob:https://relay.example/pic-1";
+      URL.revokeObjectURL = () => {};
+
+      // 1) 정상 이미지 응답 → fetch를 거쳐 blob: URL + 올바른 확장자로 저장
+      const fetched: string[] = [];
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        fetched.push(String(input));
+        return new Response(new Uint8Array([137, 80, 78, 71]), { status: 200, headers: { "Content-Type": "image/png" } });
+      }) as unknown as typeof fetch;
+      await downloadPicture({ src: "/api/v1/files/content?path=C%3A%5Cwork%5Cneon.png", name: "다크 옵시디언 네온 아우라 세로" });
+      expect(fetched).toEqual(["/api/v1/files/content?path=C%3A%5Cwork%5Cneon.png"]);
+      expect(clicks).toEqual([{ href: "blob:https://relay.example/pic-1", download: "다크 옵시디언 네온 아우라 세로.png", target: "" }]);
+
+      // 2) 401 또는 JSON 응답 → 다운로드 링크를 절대 클릭하지 않는다(외부 폴백 금지)
+      clicks.length = 0;
+      globalThis.fetch = (async () => Response.json({ error: { code: "UNAUTHORIZED" } }, { status: 401 })) as unknown as typeof fetch;
+      await downloadPicture({ src: "/api/v1/files/content?path=C%3A%5Cwork%5Cneon.png", name: "다크 옵시디언 네온 아우라 세로" });
+      expect(clicks).toEqual([]);
+
+      globalThis.fetch = (async () => Response.json({ error: { code: "UNEXPECTED" } }, { status: 200 })) as unknown as typeof fetch;
+      await downloadPicture({ src: "/api/v1/files/content?path=C%3A%5Cwork%5Cneon.png", name: "다크 옵시디언 네온 아우라 세로" });
+      expect(clicks).toEqual([]);
+
+      // 3) 외부 주소가 CORS로 실패하면 새 탭 폴백을 탄다
+      globalThis.fetch = (async () => { throw new TypeError("Failed to fetch"); }) as unknown as typeof fetch;
+      await downloadPicture({ src: "https://cdn.example/photo.webp", name: "외부 사진" });
+      expect(clicks).toEqual([{ href: "https://cdn.example/photo.webp", download: "외부 사진.webp", target: "_blank" }]);
+    } finally {
+      (globalThis as Record<string, unknown>).window = origWindow;
+      (globalThis as Record<string, unknown>).document = origDocument;
+      globalThis.fetch = origFetch;
+      URL.createObjectURL = origCreateObjectURL;
+      URL.revokeObjectURL = origRevokeObjectURL;
+    }
   });
 });

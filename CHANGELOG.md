@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.58.15 (2026-12-15)
+
+- 모바일·브라우저 모드에서 채팅 이미지와 파일을 내려받을 때 인증 없는 오류 JSON이 저장되던 문제를 수정했습니다. 같은 출처 API 파일도 `fetch`로 인증과 응답 형식을 확인한 뒤 Blob으로 저장합니다.
+
 ## 1.58.14 (2026-12-15)
 
 - 독바 설정 창의 폴더 풀기(`ungroup`)와 새 폴더 생성 직후 이름 편집 초점, 이름 60자·공백 정리 검증, 숨김 앱 중복 제거를 보완했습니다.

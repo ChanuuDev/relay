@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { say } from "./feedback";
 
 /** 크게 볼 그림 한 장. */
 export type Picture = { src: string; name: string };
@@ -73,7 +74,7 @@ function triggerDownload(href: string, filename: string, external = false) {
   link.remove();
 }
 
-/** 채팅 그림을 기기에 저장한다. 로컬 파일 API는 download=1로 내려받고, 그 밖의 그림은 Blob으로 받아 파일 이름을 유지한다. */
+/** 채팅 그림을 기기에 저장한다. 같은 출처 API 그림도 fetch로 인증과 응답 형식을 확인한 뒤 Blob으로 저장해, 모바일 브라우저가 오류 JSON을 내려받는 일을 막는다. */
 export async function downloadPicture(picture: Picture): Promise<void> {
   const src = picture.src;
   if (!src) return;
@@ -85,21 +86,27 @@ export async function downloadPicture(picture: Picture): Promise<void> {
   const base = typeof window !== "undefined" ? window.location.origin : "http://relay.invalid";
   let parsed: URL | null = null;
   try { parsed = new URL(src, base); } catch { /* 주소 해석 실패 */ }
-  // 이 PC의 파일 내용 API는 서버가 Content-Disposition: attachment로 바로 내려보낸다.
-  if (parsed && parsed.origin === base && parsed.pathname === "/api/v1/files/content" && parsed.searchParams.has("path")) {
-    parsed.searchParams.set("download", "1");
-    triggerDownload(`${parsed.pathname}${parsed.search}`, downloadFileName(src, picture.name));
-    return;
-  }
+  const sameOriginApi = Boolean(parsed && parsed.origin === base && parsed.pathname.startsWith("/api/"));
   try {
-    const response = await fetch(src);
+    const response = await fetch(src, { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const headerMime = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+    if (headerMime === "application/json" || headerMime === "text/html") {
+      throw new Error(`예상하지 못한 응답 형식(${headerMime})`);
+    }
     const blob = await response.blob();
-    const mime = blob.type || response.headers.get("content-type");
+    const mime = (blob.type || headerMime).split(";")[0]?.trim().toLowerCase() ?? "";
+    if (mime === "application/json" || mime === "text/html") {
+      throw new Error(`예상하지 못한 파일 형식(${mime})`);
+    }
     const objectUrl = URL.createObjectURL(blob);
     triggerDownload(objectUrl, downloadFileName(src, picture.name, mime));
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
   } catch {
+    if (sameOriginApi) {
+      say("이미지를 내려받지 못했습니다.", "note");
+      return;
+    }
     // CORS로 직접 읽을 수 없는 외부 주소는 브라우저 다운로드/열기로 넘긴다.
     triggerDownload(src, downloadFileName(src, picture.name), true);
   }
