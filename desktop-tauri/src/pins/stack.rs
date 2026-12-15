@@ -263,7 +263,18 @@ fn render(w: &WebviewWindow) -> Result<(), &'static str> {
     let group;
     if let Some(dir) = view.folders.last() {
         group = false;
-        title = basename(dir);
+        title = if view.folders.len() == 1 && !view.id.starts_with("group-") {
+            shelf
+                .pins
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|p| p.id == view.id)
+                .and_then(|p| p.name.clone())
+                .unwrap_or_else(|| basename(dir))
+        } else {
+            basename(dir)
+        };
         let turn = view.turn;
         let path = dir.clone();
         drop(view);
@@ -291,7 +302,11 @@ fn render(w: &WebviewWindow) -> Result<(), &'static str> {
             } else if let Some(path) = p.path(root) {
                 let name = p.name.clone().unwrap_or_else(|| match &p.target {
                     Target::Link(url) => url.host_str().unwrap_or("링크").to_owned(),
-                    Target::Shortcut(file) => basename(file),
+                    Target::Shortcut(file) => file
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| basename(file)),
                     _ => basename(&path),
                 });
                 shown.push(json!({"name":name,"kind":if path.is_dir(){"folder"}else{"file"}}));
@@ -436,7 +451,9 @@ pub async fn stack(window: WebviewWindow, data: Value) -> Result<(), &'static st
             let id = view.id.clone();
             drop(view);
             super::update(&window, "rename", &json!({"id":id,"name":data["name"]}))?;
-            return render(&window);
+            render(&window)?;
+            let _ = window.set_focus();
+            return Ok(());
         }
         "explore" => {
             let path = view.folders.last().ok_or("folder")?.clone();
@@ -470,7 +487,10 @@ pub async fn stack(window: WebviewWindow, data: Value) -> Result<(), &'static st
                 return Err("stale");
             }
             match (choice, item) {
-                (0, _) => return Ok(()),
+                (0, _) => {
+                    let _ = window.set_focus();
+                    return Ok(());
+                }
                 (1, Item::App(id)) => {
                     fold(app);
                     return crate::open(app, &id).map(|_| ());
@@ -514,7 +534,9 @@ pub async fn stack(window: WebviewWindow, data: Value) -> Result<(), &'static st
                 }
                 _ => return Err("menu"),
             }
-            return render(&window);
+            render(&window)?;
+            let _ = window.set_focus();
+            return Ok(());
         }
         "open" => {
             let idx = data["index"].as_u64().ok_or("index")? as usize;

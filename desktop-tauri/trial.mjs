@@ -120,7 +120,7 @@ async function check(previous, savedId) {
   const preview = launch("desktop-tauri/target/debug/relay-preview.exe", hidden ? ["--hidden"] : [], {
     RELAY_TRIAL_FIVE_WINDOWS: "1",
     ...(probeErase ? { RELAY_TRIAL_ERASE: "1" } : {}),
-    ...(hidden || displays || process.argv.includes("--inbox") || process.argv.includes("--dock-frame") ? { RELAY_TRIAL_BALLOON: "1" } : {}),
+    ...(hidden || displays || process.argv.includes("--inbox") || process.argv.includes("--dock-frame") || process.argv.includes("--panels") ? { RELAY_TRIAL_BALLOON: "1" } : {}),
     ...(displays ? { RELAY_TRIAL_DISPLAYS: "1" } : {}),
     RELAY_TRIAL_PORT: String(http),
     RELAY_TRIAL_PROFILE: join(dir, "profile-" + http),
@@ -170,6 +170,246 @@ async function check(previous, savedId) {
     page.on("pageerror", () => errors.push("exception"));
   }
   await main.waitForFunction(() => window.relayPreview?.version === 1);
+  if (process.argv.includes("--panels")) {
+    const native = (title, action) => execFileSync(resolve("node_modules/bun/bin/bun.exe"),
+      ["desktop-tauri/close-window.ts", String(preview.pid), title, action], { windowsHide: true }).toString().trim();
+    const visible = (label) => native(label, "visible") === "1";
+    const edit = (action, data = {}) =>
+      panel.evaluate(({ action, data }) => window.__TAURI_INTERNALS__.invoke("panel", { action, data }), {
+        action,
+        data,
+      });
+    const pins = async () => (await edit("ready")).pins;
+    await dock.waitForFunction(() => document.documentElement.dataset.previewReady === "dock");
+    await panel.waitForFunction(() => document.documentElement.dataset.previewReady === "panel");
+
+    // P01: ready (glass + state)
+    await panel.locator(".dockset-main").waitFor({ state: "visible", timeout: 5000 });
+    const initial = await edit("ready");
+    assert.equal(initial.type, "state");
+    const appear0 = await panel.evaluate(() => window.__TAURI_INTERNALS__.invoke("appearance", {}));
+    if (appear0.glass) {
+      assert.equal(await panel.evaluate(() => document.documentElement.dataset.nativeGlass), "1");
+    }
+
+    // P02: theme -> 버튼/제목 색 갱신 (DWMWA_USE_IMMERSIVE_DARK_MODE)
+    await panel.evaluate(() => dispatchEvent(new CustomEvent("relay:panel", { detail: { type: "theme", dark: false } })));
+    await wait(async () => (await panel.evaluate(() => window.__TAURI_INTERNALS__.invoke("appearance", {}))).dark === false, "panel light theme");
+    await panel.evaluate(() => dispatchEvent(new CustomEvent("relay:panel", { detail: { type: "theme", dark: true } })));
+    await wait(async () => (await panel.evaluate(() => window.__TAURI_INTERNALS__.invoke("appearance", {}))).dark === true, "panel dark theme");
+
+    // P03 & P04: set 범위 밖 값 정제 & reset 복귀
+    const clamped = await edit("set", {
+      change: {
+        gap: -10,
+        size: 999,
+        magnify: 10,
+        fill: 500,
+        side: "diagonal",
+        align: "middle",
+        speed: "warp",
+        stack: "tree",
+        alwaysOnTop: "yes",
+        hidden: ["notes", "notes", "INVALID", "chat"],
+        unknownKey: 42,
+      },
+    });
+    assert.equal(clamped.settings.gap, 0);
+    assert.equal(clamped.settings.size, 64);
+    assert.equal(clamped.settings.magnify, 100);
+    assert.equal(clamped.settings.fill, 100);
+    assert.equal(clamped.settings.side, undefined);
+    assert.equal(clamped.settings.align, undefined);
+    assert.equal(clamped.settings.speed, undefined);
+    assert.equal(clamped.settings.stack, undefined);
+    assert.equal(clamped.settings.alwaysOnTop, undefined);
+    assert.equal(clamped.settings.unknownKey, undefined);
+    assert.deepEqual(clamped.settings.hidden, ["notes", "chat"]);
+    await assert.rejects(edit("set", { change: { gap: "bad" } }));
+    const reset = await edit("reset");
+    assert.equal(reset.settings.gap, undefined);
+    assert.equal(reset.settings.size, undefined);
+    assert.equal(reset.settings.hidden, undefined);
+
+    // P05: mode 양방향 전환
+    await edit("mode", { mode: "dock" });
+    assert(visible("dock") && !visible("main"));
+    await edit("mode", { mode: "desktop" });
+    assert(visible("main") && !visible("dock"));
+    await assert.rejects(edit("mode", { mode: "invalid" }));
+    await edit("mode", { mode: "dock" });
+
+    // P06: pick 검증 및 파일 선택 대화상자 취소
+    await assert.rejects(edit("pick", { kind: "other" }));
+    await assert.rejects(edit("pick", { kind: "file", into: "missing-group" }));
+    const picking = edit("pick", { kind: "file" });
+    await wait(() => native("panel", "cancel-dialog") === "1", "pick dialog cancel");
+    await picking;
+    assert.deepEqual(await pins(), []);
+
+    // P08: group 생성 후 편집 초점
+    await panel.bringToFront();
+    await panel.getByRole("button", { name: "바로 가기와 폴더" }).click();
+    await panel.getByRole("button", { name: "새 폴더" }).click();
+    await panel.waitForFunction(() => {
+      const el = document.activeElement;
+      return el?.tagName === "INPUT" && el.classList.contains("dockset-name") && el.value === "새 폴더";
+    }, undefined, { timeout: 5000 });
+    const [g1] = await pins();
+    assert.equal(g1.kind, "group");
+
+    // P09: rename 이름 검증과 저장
+    await assert.rejects(edit("rename", { id: g1.id, name: "   " }));
+    await assert.rejects(edit("rename", { id: g1.id, name: "a\nb" }));
+    await assert.rejects(edit("rename", { id: g1.id, name: "가".repeat(61) }));
+    const max60 = "가".repeat(60);
+    await edit("rename", { id: g1.id, name: max60 });
+    assert.equal((await pins())[0].name, max60);
+    await edit("rename", { id: g1.id, name: "  작업   모음  " });
+    assert.equal((await pins())[0].name, "작업 모음");
+
+    // P07: 설정 창 그룹으로 드롭
+    const droppedFile = join(dir, "panel-drop.txt");
+    await writeFile(droppedFile, "keep-me");
+    const groupRow = panel.locator(".dockset-pins > li").first();
+    await groupRow.waitFor({ state: "visible", timeout: 5000 });
+    const rowBox = await groupRow.boundingBox();
+    assert(rowBox);
+    await drop(panel, { x: rowBox.x + 20, y: rowBox.y + 10 }, { items: [], files: [droppedFile] });
+    await wait(async () => (await pins())[0]?.items?.length === 1, "panel group drop");
+    const filePin = (await pins())[0].items[0];
+    assert.equal(filePin.name, "panel-drop.txt");
+
+    // P12: app 중복 방지 & 앱 이름 변경 거부
+    await edit("app", { app: "calculator", into: g1.id });
+    await edit("app", { app: "calculator", into: g1.id });
+    assert.equal((await pins())[0].items.filter((i) => i.app === "calculator").length, 1);
+    await assert.rejects(edit("rename", { id: "app-calculator", name: "계산" }));
+    await assert.rejects(edit("app", { app: "command", into: g1.id }));
+
+    // P11: put 그룹 안팎 이동 (파일 꺼내기 + 앱 꺼내기 + 그룹 중첩 거부)
+    await edit("group");
+    const g2 = (await pins()).find((p) => p.id !== g1.id);
+    await assert.rejects(edit("put", { id: g1.id, into: g2.id }));
+    await edit("put", { id: filePin.id, into: null, index: 0 });
+    assert.equal((await pins())[0].id, filePin.id);
+    await edit("put", { id: filePin.id, into: g1.id });
+    assert.equal((await pins()).find((p) => p.id === g1.id).items.length, 2);
+
+    // P13: ungroup 하위 항목 복귀 (파일은 최상위 복귀, 앱은 일반 앱 자리 복귀)
+    await edit("ungroup", { id: g1.id });
+    const afterUngroup = await pins();
+    assert(!afterUngroup.some((p) => p.id === g1.id));
+    assert(afterUngroup.some((p) => p.id === filePin.id));
+    assert(!afterUngroup.some((p) => p.items?.some((i) => i.app === "calculator")));
+
+    // P10: remove 원본 파일 보존
+    await edit("remove", { id: filePin.id });
+    assert(!((await pins()).some((p) => p.id === filePin.id)));
+    assert.equal(await readFile(droppedFile, "utf8"), "keep-me");
+    console.log("P01-P13 panel settings/pins checks OK");
+
+    // P15-P21: 폴더 창(/dock-stack) 및 교차 권한 검사
+    const pcDir = join(dir, "pc-root");
+    await mkdir(join(pcDir, "sub-dir"), { recursive: true });
+    await writeFile(join(pcDir, "alpha.txt"), "a");
+    const pcTarget = dock.locator('[data-dock-item="notes"]').first();
+    await pcTarget.waitFor({ state: "visible" });
+    await drop(dock, await pcTarget.boundingBox(), { items: [], files: [pcDir] });
+    await wait(async () => (await pins()).some((p) => p.kind === "folder"), "pc folder pin");
+    const folderPin = (await pins()).find((p) => p.kind === "folder");
+    await edit("rename", { id: folderPin.id, name: "내 폴더" });
+
+    // P15 & P17: PC 폴더 열기 (커스텀 이름) -> 오래된 icon 무시 -> 하위 폴더 진입 -> back 복귀
+    await dock.locator('[data-dock-pin][aria-label="내 폴더"]').click({ timeout: 5000 });
+    const stack = await wait(() => find("/dock-stack"), "stack window");
+    await stack.waitForFunction(() => document.documentElement.dataset.previewReady === "stack", undefined, { timeout: 5000 });
+    await stack.bringToFront();
+    await stack.locator(".stack-head h1").waitFor({ state: "visible", timeout: 4000 });
+    assert.equal(await stack.locator(".stack-head h1").textContent(), "내 폴더");
+    assert.equal(await stack.locator('button[aria-label="뒤로"]').count(), 0);
+    // 오래된 turn icon 무시 (P15): 실제 아이콘이 채워진 뒤 오래된 turn의 깨진 png를 보내도 덮어쓰지 않는다.
+    await stack.waitForFunction(() => {
+      const img = document.querySelector('.stack-item[title="alpha.txt"] img');
+      return img?.src.startsWith("blob:") && img.complete && img.naturalWidth > 0;
+    }, undefined, { timeout: 10000 });
+    const iconBefore = await stack.locator('.stack-item[title="alpha.txt"] img').getAttribute("src");
+    await stack.evaluate(() => dispatchEvent(new CustomEvent("relay:panel-state", { detail: { type: "icon", turn: 0, index: 1, png: "iVBORw0KGgo=" } })));
+    await delay(150);
+    assert.equal(await stack.locator('.stack-item[title="alpha.txt"] img').getAttribute("src"), iconBefore);
+    // 교차 권한 거부 (I21 & P01-P21)
+    await assert.rejects(panel.evaluate(() => window.__TAURI_INTERNALS__.invoke("stack", { data: { type: "ready" } })));
+    await assert.rejects(panel.evaluate(() => window.__TAURI_INTERNALS__.invoke("open_app", { id: "notes" })));
+    await assert.rejects(stack.evaluate(() => window.__TAURI_INTERNALS__.invoke("panel", { action: "ready" })));
+    await assert.rejects(stack.evaluate(() => window.__TAURI_INTERNALS__.invoke("appearance", {})));
+    await assert.rejects(stack.evaluate(() => window.__TAURI_INTERNALS__.invoke("open_app", { id: "notes" })));
+    // PC 폴더에서는 rename 거부
+    const folderTurn = await stack.evaluate(() => new Promise((resolve) => {
+      addEventListener("relay:panel-state", (e) => { if (e.detail.type === "stack") resolve(e.detail.turn); }, { once: true });
+      dispatchEvent(new CustomEvent("relay:panel", { detail: { type: "ready" } }));
+    }));
+    await assert.rejects(stack.evaluate((turn) => window.__TAURI_INTERNALS__.invoke("stack", { data: { type: "rename", name: "안됨", turn } }), folderTurn));
+    // 하위 폴더 진입 & 뒤로 가기 (P17)
+    await stack.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
+    await stack.locator('.stack-item[title="sub-dir"]').click({ timeout: 4000 });
+    await stack.locator(".stack-empty").waitFor({ state: "visible", timeout: 4000 });
+    assert.equal(await stack.locator(".stack-head h1").textContent(), "sub-dir");
+    await stack.locator('button[aria-label="뒤로"]').click({ timeout: 4000 });
+    await stack.locator('.stack-item[title="sub-dir"]').waitFor({ state: "visible", timeout: 4000 });
+    assert.equal(await stack.locator(".stack-head h1").textContent(), "내 폴더");
+    assert.equal(await stack.locator('button[aria-label="뒤로"]').count(), 0);
+
+    // P16: fold (Escape)
+    await stack.keyboard.press("Escape");
+    await wait(() => !visible("stack"), "stack folded");
+    assert.equal(await stack.locator(".dock-stack").count(), 0);
+
+    // P18, P19(group 거부), P20(폴더·앱 분기), P21(메뉴 중 포커스 유지)
+    await edit("app", { app: "calculator", into: g2.id });
+    await edit("put", { id: folderPin.id, into: g2.id });
+    await delay(300);
+    await dock.locator('[data-dock-group][aria-label="새 폴더 2"]').click({ timeout: 5000 });
+    await stack.locator(".stack-title").waitFor({ state: "visible", timeout: 4000 });
+    await stack.bringToFront();
+    await stack.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished)));
+    // P18: 그룹 이름 변경
+    const titleInput = stack.locator(".stack-title");
+    await titleInput.fill("도구함");
+    await titleInput.press("Enter");
+    await wait(async () => (await pins()).find((p) => p.id === g2.id)?.name === "도구함", "stack group rename");
+    assert.equal(await titleInput.inputValue(), "도구함");
+    // P19: 가상 그룹에서 explore 거부
+    const groupTurn = await stack.evaluate(() => new Promise((resolve) => {
+      addEventListener("relay:panel-state", (e) => { if (e.detail.type === "stack") resolve(e.detail.turn); }, { once: true });
+      dispatchEvent(new CustomEvent("relay:panel", { detail: { type: "ready" } }));
+    }));
+    await assert.rejects(stack.evaluate((turn) => window.__TAURI_INTERNALS__.invoke("stack", { data: { type: "explore", turn } }), groupTurn));
+    // P21: 메뉴 중 포커스 유지 (blur에 접히지 않고 닫힌 뒤 포커스 복구)
+    await stack.locator(".stack-item").first().click({ button: "right", timeout: 4000 });
+    await wait(() => JSON.parse(native("dock", "frame")).menu, "stack popup menu");
+    assert(visible("stack"), "stack folded while menu open");
+    native("dock", "dismiss");
+    await wait(() => !JSON.parse(native("dock", "frame")).menu, "stack menu dismissed");
+    assert(visible("stack"), "stack folded after menu dismiss");
+    await stack.waitForFunction(() => document.hasFocus(), undefined, { timeout: 4000 });
+    // P20: 그룹 내 폴더 열기 -> back -> 그룹 내 앱 열기
+    await stack.locator('.stack-item[title="내 폴더"]').click({ timeout: 4000 });
+    await stack.locator('.stack-item[title="sub-dir"]').waitFor({ state: "visible", timeout: 4000 });
+    await stack.locator('button[aria-label="뒤로"]').click({ timeout: 4000 });
+    await stack.locator(".stack-title").waitFor({ state: "visible", timeout: 4000 });
+    await stack.locator('.stack-item[title="계산기"]').click({ timeout: 4000 });
+    await wait(() => find("/?window=calculator"), "stack open app");
+    await wait(() => !visible("stack"), "stack folded after open app");
+
+    // P14: 설정 close — 설정 창만 닫기
+    await panel.bringToFront();
+    await panel.keyboard.press("Escape");
+    await wait(() => !find("/dock-settings"), "panel closed");
+    assert(find("/dock") && find("/"));
+    console.log("P14-P21 stack, cross-origin rejection and panel close OK");
+    await browser.close();
+    return;
+  }
   if (process.argv.includes("--dock-frame")) {
     let restored = false;
     preview.stderr.on("data", (data) => { if (data.toString().includes("dock caption restored")) restored = true; });
@@ -2467,6 +2707,7 @@ try {
     await check(http);
   } else if (
     process.argv.includes("--drop-limits") ||
+    process.argv.includes("--panels") ||
     process.argv.includes("--displays") ||
     process.argv.includes("--dock-frame") ||
     process.argv.includes("--recover-dock") ||

@@ -135,7 +135,7 @@ impl Shelf {
         )
     }
 
-    fn edit(&self, action: &str, data: &Value) -> Result<(), &'static str> {
+    fn edit(&self, action: &str, data: &Value) -> Result<Option<String>, &'static str> {
         let mut saved = self.pins.lock().unwrap();
         let mut pins = saved.clone();
         let id = data["id"]
@@ -143,14 +143,14 @@ impl Shelf {
             .or_else(|| data["pin"].as_str())
             .unwrap_or("");
         let mut parent = data["into"].as_str().or_else(|| data["group"].as_str());
-        let created;
+        let mut created = None;
         if action == "group" || (action == "into" && parent == Some("new")) {
             let n = (1..=41)
                 .find(|n| !pins.iter().any(|p| p.id == format!("group-{n}")))
                 .ok_or("full")?;
-            created = format!("group-{n}");
+            let id = format!("group-{n}");
             pins.push(Pin {
-                id: created.clone(),
+                id: id.clone(),
                 target: Target::Group,
                 parent: None,
                 name: Some(if n == 1 {
@@ -159,7 +159,8 @@ impl Shelf {
                     format!("새 폴더 {n}")
                 }),
             });
-            parent = Some(&created);
+            created = Some(id);
+            parent = created.as_deref();
         }
         if parent.is_some_and(|g| {
             !pins
@@ -210,14 +211,18 @@ impl Shelf {
                 let group = matches!(pins[i].target, Target::Group);
                 match action {
                     "rename" => {
-                        let name = data["name"].as_str().ok_or("name")?.trim();
-                        if name.is_empty()
-                            || name.chars().count() > 100
-                            || name.chars().any(char::is_control)
-                        {
+                        if matches!(pins[i].target, Target::App(_)) {
+                            return Err("pin");
+                        }
+                        let raw = data["name"].as_str().ok_or("name")?;
+                        if raw.chars().any(char::is_control) {
                             return Err("name");
                         }
-                        pins[i].name = Some(name.to_owned());
+                        let name = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+                        if name.is_empty() || name.chars().count() > 60 {
+                            return Err("name");
+                        }
+                        pins[i].name = Some(name);
                     }
                     "remove" => pins.retain(|p| p.id != id && p.parent.as_deref() != Some(id)),
                     "ungroup" if group => {
@@ -241,7 +246,22 @@ impl Shelf {
                         } else {
                             let mut pin = pins.remove(i);
                             pin.parent = parent.map(str::to_owned);
-                            pins.push(pin);
+                            if parent.is_none() {
+                                if let Some(index) = data["index"].as_u64() {
+                                    let at = pins
+                                        .iter()
+                                        .enumerate()
+                                        .filter(|(_, p)| p.parent.is_none())
+                                        .nth(index as usize)
+                                        .map(|(idx, _)| idx)
+                                        .unwrap_or(pins.len());
+                                    pins.insert(at, pin);
+                                } else {
+                                    pins.push(pin);
+                                }
+                            } else {
+                                pins.push(pin);
+                            }
                         }
                     }
                     _ => return Err("invalid"),
@@ -253,7 +273,7 @@ impl Shelf {
         }
         self.save(&saved, &pins).map_err(|_| "save")?;
         *saved = pins;
-        Ok(())
+        Ok((action == "group").then_some(created).flatten())
     }
 
     fn insert(
@@ -363,24 +383,38 @@ pub async fn commit_drop(window: WebviewWindow, event: String) -> Result<(), &'s
 }
 
 pub fn update(window: &WebviewWindow, action: &str, data: &Value) -> Result<Value, &'static str> {
-    if let Err(reason) = window.state::<Shelf>().edit(action, data) {
-        publish(window.app_handle());
-        return Err(reason);
-    }
-    refresh(window);
+    let created = match window.state::<Shelf>().edit(action, data) {
+        Ok(created) => created,
+        Err(reason) => {
+            publish(window.app_handle());
+            return Err(reason);
+        }
+    };
+    let focus = (crate::role(window) == "panel" && action == "group")
+        .then_some(created)
+        .flatten()
+        .map(|id| json!({"section":"items","id":id}));
+    refresh_with(window, focus);
     Ok(Value::Null)
 }
 fn refresh(window: &WebviewWindow) {
+    refresh_with(window, None);
+}
+fn refresh_with(window: &WebviewWindow, focus: Option<Value>) {
     let app = window.app_handle();
     if crate::role(window) != "stack" {
         stack::fold(app);
     }
-    publish(app);
+    publish_with(app, focus);
     crate::dock::layout::request();
     icons::pins(app);
 }
 
 fn publish(app: &tauri::AppHandle) {
+    publish_with(app, None);
+}
+
+fn publish_with(app: &tauri::AppHandle, focus: Option<Value>) {
     let shelf = app.state::<Shelf>();
     let trial = app.state::<crate::Trial>();
     if let Some(dock) = trial.window(app, "dock") {
@@ -390,7 +424,13 @@ fn publish(app: &tauri::AppHandle) {
         ));
     }
     if let Some(panel) = trial.window(app, "panel") {
-        let _ = panel.eval("dispatchEvent(new CustomEvent('relay:panel',{detail:{type:'ready'}}))");
+        let mut detail = crate::shell::panel_state(app);
+        if let Some(focus) = focus {
+            detail["focus"] = focus;
+        }
+        let _ = panel.eval(format!(
+            "dispatchEvent(new CustomEvent('relay:panel-state',{{detail:{detail}}}))"
+        ));
     }
 }
 
@@ -599,4 +639,68 @@ fn locked_list_rolls_back_only_new_copies() {
     );
     drop(lock);
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn rename_and_put_validation() {
+    let shelf = Shelf::default();
+    let g1 = shelf.edit("group", &json!({})).unwrap().unwrap();
+    let g2 = shelf.edit("group", &json!({})).unwrap().unwrap();
+    assert_eq!(g1, "group-1");
+    assert_eq!(g2, "group-2");
+    assert_eq!(
+        shelf.edit("rename", &json!({"id": g1, "name": "   "})),
+        Err("name")
+    );
+    assert_eq!(
+        shelf.edit("rename", &json!({"id": g1, "name": "a\nb"})),
+        Err("name")
+    );
+    assert_eq!(
+        shelf.edit("rename", &json!({"id": g1, "name": "가".repeat(61)})),
+        Err("name")
+    );
+    let max60 = "가".repeat(60);
+    shelf.edit("rename", &json!({"id": g1, "name": max60})).unwrap();
+    assert_eq!(shelf.shown()[0]["name"], max60);
+    shelf
+        .edit("rename", &json!({"id": g1, "name": "  작업   폴더  "}))
+        .unwrap();
+    assert_eq!(shelf.shown()[0]["name"], "작업 폴더");
+
+    // P12: 앱 중복 방지 및 앱 이름 변경 거부
+    shelf.edit("app", &json!({"app": "notes", "into": g1})).unwrap();
+    shelf.edit("app", &json!({"app": "notes", "into": g1})).unwrap();
+    assert_eq!(shelf.shown()[0]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        shelf.edit("rename", &json!({"id": "app-notes", "name": "변경"})),
+        Err("pin")
+    );
+    assert_eq!(
+        shelf.edit("app", &json!({"app": "command", "into": g1})),
+        Err("app")
+    );
+    shelf.edit("app", &json!({"app": "notes", "into": g2})).unwrap();
+    assert_eq!(shelf.shown()[0]["items"].as_array().unwrap().len(), 0);
+    assert_eq!(shelf.shown()[1]["items"].as_array().unwrap().len(), 1);
+
+    // P11/P13: 그룹 안팎 이동(index 포함), 그룹 중첩 거부, ungroup
+    let target = link("https://example.test/").unwrap();
+    assert!(shelf.insert(&"c".repeat(36), Some(g2.clone()), None, vec![target]));
+    let leaf = format!("{}-0", "c".repeat(36));
+    assert_eq!(
+        shelf.edit("put", &json!({"id": g1, "into": g2})),
+        Err("invalid")
+    );
+    assert_eq!(shelf.edit("ungroup", &json!({"id": leaf})), Err("invalid"));
+    shelf
+        .edit("put", &json!({"id": leaf, "into": null, "index": 0}))
+        .unwrap();
+    assert_eq!(shelf.shown()[0]["id"], leaf);
+    shelf.edit("put", &json!({"id": leaf, "into": g2})).unwrap();
+    shelf.edit("ungroup", &json!({"id": g2})).unwrap();
+    let shown = shelf.shown();
+    assert_eq!(shown.as_array().unwrap().len(), 2);
+    assert_eq!(shown[0]["id"], g1);
+    assert_eq!(shown[1]["id"], leaf);
 }

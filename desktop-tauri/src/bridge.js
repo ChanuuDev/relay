@@ -143,10 +143,25 @@
     });
   } else if (location.pathname === "/dock-settings") {
     addEventListener("relay:panel", async ({ detail }) => {
+      if (detail.type === "theme" && typeof detail.dark === "boolean") {
+        invoke("appearance", { color: detail.dark ? "#1e1e20" : "#f5f5f7", dark: detail.dark }).catch(failed);
+        return;
+      }
       if (
-        !["ready", "close", "mode", "reset", "set", "group", "remove", "app", "put", "rename", "pick"].includes(
-          detail.type,
-        )
+        ![
+          "ready",
+          "close",
+          "mode",
+          "reset",
+          "set",
+          "group",
+          "remove",
+          "app",
+          "put",
+          "rename",
+          "ungroup",
+          "pick",
+        ].includes(detail.type)
       )
         return;
       try {

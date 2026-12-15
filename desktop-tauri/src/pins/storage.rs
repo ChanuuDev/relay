@@ -318,6 +318,19 @@ pub fn pick(
         Some("file") => false,
         _ => return Err("kind"),
     };
+    let into = data["into"].as_str().map(str::to_owned);
+    if let Some(ref group) = into {
+        let valid_group = page
+            .state::<Shelf>()
+            .pins
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|p| &p.id == group && matches!(p.target, Target::Group));
+        if !valid_group {
+            return Err("group");
+        }
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     let owner = page.clone();
     page.run_on_main_thread(move || {
@@ -328,12 +341,10 @@ pub fn pick(
     crate::authorize(page, crate::role(page))?;
     if !targets.is_empty() {
         let id = unsafe { windows::Win32::System::Com::CoCreateGuid() }.map_err(|_| "id")?;
-        if !page.state::<Shelf>().insert(
-            &format!("{id:?}"),
-            data["into"].as_str().map(str::to_owned),
-            None,
-            targets,
-        ) {
+        if !page
+            .state::<Shelf>()
+            .insert(&format!("{id:?}"), into, None, targets)
+        {
             return Err("save");
         }
         super::refresh(page);

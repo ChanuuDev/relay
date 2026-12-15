@@ -426,7 +426,7 @@ async fn panel(
             shell::change(window.app_handle(), change, action == "reset")?;
             Ok(shell::panel_state(window.app_handle()))
         }
-        "group" | "remove" | "app" | "put" | "rename" => {
+        "group" | "remove" | "app" | "put" | "rename" | "ungroup" => {
             pins::update(&window, &action, &data.ok_or("invalid")?)
         }
         "close" => window.close().map(|_| Value::Null).map_err(|_| "closed"),

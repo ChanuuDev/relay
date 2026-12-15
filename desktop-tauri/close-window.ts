@@ -19,10 +19,24 @@ const { symbols } = dlopen("user32.dll", {
 });
 assert.equal(process.env.RELAY_HIDDEN_DESKTOP, "1");
 const [pid, title, action] = process.argv.slice(2);
+const owner = new Uint32Array(1);
+if (action === "cancel-dialog") {
+  const cls = Buffer.from("#32770\0", "utf16le");
+  let dlg = 0;
+  while ((dlg = Number(symbols.FindWindowExW(0, dlg, ptr(cls), 0)))) {
+    symbols.GetWindowThreadProcessId(dlg, ptr(owner));
+    if (owner[0] === Number(pid) && symbols.IsWindowVisible(dlg)) {
+      assert(symbols.PostMessageW(dlg, 0x10, 0, 0));
+      console.log("1");
+      process.exit(0);
+    }
+  }
+  console.log("0");
+  process.exit(0);
+}
 const tray = action === "display-change" || action === "resume" || action === "dismiss";
 const name = Buffer.from((tray ? "RelayPreviewTray" : action === "visible" || action === "bounds" || action === "frame"
   ? "Relay Preview · " + title : title + " · Relay Preview") + "\0", "utf16le");
-const owner = new Uint32Array(1);
 let hwnd = 0;
 do {
   hwnd = Number(symbols.FindWindowExW(0, hwnd, 0, ptr(name)));

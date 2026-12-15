@@ -212,14 +212,24 @@ pub fn change(app: &AppHandle, change: &Value, reset: bool) -> Result<(), &'stat
                         };
                         json!(value.as_f64().ok_or("invalid")?.round().clamp(min, max) as u32)
                     }
-                    "hidden" => json!(value
-                        .as_array()
-                        .ok_or("invalid")?
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .filter(|id| valid(id))
-                        .take(32)
-                        .collect::<Vec<_>>()),
+                    "hidden" => {
+                        let mut seen = Vec::new();
+                        for id in value
+                            .as_array()
+                            .ok_or("invalid")?
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .filter(|id| valid(id))
+                        {
+                            if !seen.contains(&id) {
+                                seen.push(id);
+                                if seen.len() == 32 {
+                                    break;
+                                }
+                            }
+                        }
+                        json!(seen)
+                    }
                     _ => continue,
                 };
                 p.dock.insert(key.to_owned(), value);
