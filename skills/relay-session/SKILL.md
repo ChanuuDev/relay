@@ -156,16 +156,17 @@ relay continue <이전 Provider Session ID> --parent-provider <이전 회사 식
 
 ## Agent 훅
 
-Claude Code의 `SessionStart` 훅이나 호스트의 동등한 세션 훅에서 `relay hook <codex|claude|grok|cursor>`을 호출하면 세션의 첫 기록을 자동으로 남길 수 있고, `SessionEnd` 훅에서 `relay hook <별칭> --end`를 호출하면 종료를 기록하며, `PreCompact` 훅에서 `relay hook <별칭> --compact`를 호출하면 컨텍스트 압축 횟수와 시각을 남긴다. Claude Code의 `PostModelSwitch` 훅은 `relay hook claude --model-switch`로 바꾼 모델을 남긴다. Antigravity는 CLI 세션 훅(`~/.gemini/settings.json`)을 사용하지 않으므로 훅을 등록하지 않고 Agent가 `ANTIGRAVITY_CONVERSATION_ID`(또는 시작 맥락의 Conversation ID)로 직접 `record`·`update`·`continue`를 실행한다. 훅은 다음 규칙을 따른다.
+Claude Code의 `SessionStart` 훅이나 호스트의 동등한 세션 훅에서 `relay hook <codex|claude|grok|cursor|gemini>`을 호출하면 세션의 첫 기록을 자동으로 남길 수 있고, `SessionEnd` 훅에서 `relay hook <별칭> --end`를 호출하면 종료를 기록하며, `PreCompact` 훅에서 `relay hook <별칭> --compact`를 호출하면 컨텍스트 압축 횟수와 시각을 남긴다. Claude Code의 `PostModelSwitch` 훅은 `relay hook claude --model-switch`로 바꾼 모델을 남긴다. Antigravity에는 `SessionStart` 훅만 등록한다. 세션 종료와 압축을 알리는 이벤트가 없고, `Stop`은 답변 한 번의 끝이지 세션 종료가 아니기 때문이다. 훅은 다음 규칙을 따른다.
 
 - Codex·Claude Code의 시작 훅은 `hookSpecificOutput.additionalContext`에 기록 안내와 호스트의 실제 세션 ID·provider·agent를 담는다. Cursor의 `sessionStart` 훅은 같은 안내를 `additional_context`로 돌려주며, 세션 ID는 페이로드의 `conversation_id`다. Agent는 첫 작업 전에 스킬을 읽고 기존 기록을 확인하며, 없을 때만 생성하고 이전 작업은 `continue`로 연결한다. 중간 작업도 의미 있는 단위마다 목표·현재 상태·변경 파일·검증 결과·남은 위험이나 다음 작업을 짧게 `update`한다. 스킬을 찾지 못하면 `relay --help`로 확인하고, 기록 실패는 한 줄로 알린 뒤 원래 작업을 계속한다.
+- Antigravity의 시작 훅은 같은 안내를 `injectSteps`의 `systemMessage`로 돌려주며, 세션 ID는 페이로드의 `conversationId`다. 새 대화에서 한 번만 실행되고 기존 대화를 다시 열거나 압축한 뒤에는 실행되지 않으므로, 기록이 없으면 Agent가 `ANTIGRAVITY_CONVERSATION_ID`로 직접 `record`하고 압축된 뒤에는 스스로 기록을 다시 읽는다. 종료 훅이 없어 훅 자동 기록만 남은 세션도 저절로 삭제되지 않는다.
 - 호스트가 컨텍스트를 압축한 뒤 세션을 다시 시작하면(`source: compact`) 시작 훅은 첫 기록 안내 대신 기록을 다시 읽고 보완하라는 안내를 돌려준다. `--compact`는 아무 안내도 돌려주지 않고 `session.compaction`만 갱신하며, 요약·갱신 시각·이력은 건드리지 않는다.
 - Grok은 SessionStart 출력을 무시하므로 같은 안내를 `$GROK_HOME/rules/relay-session.md`(기본 `~/.grok/rules/relay-session.md`)에 설치한다. Grok이 세션 시작 때 자동으로 읽는 전역 규칙이며 실제 ID는 현재 호스트의 `GROK_SESSION_ID`를 사용한다. CLI 설치와 `relay install-hooks`가 이 파일을 구성한다. Relay 관리 표시가 있는 사본은 갱신하고, 같은 경로의 사용자 파일이나 링크는 보존한 뒤 `건너뜀`으로 알린다.
 - 모델은 훅이 채운다. 페이로드의 `model`·`to_model`과 `transcript_path` 대화 기록에서 응답한 모델을 처음 쓴 순서대로 `session.model`에 쉼표로 이어 쌓는다(예: `claude-opus-5-5, claude-fable-5-1`). Agent는 모델을 따로 기록하지 않는다.
 - 저장소를 열기 전에 JSON 응답 한 건을 출력한다. 종료 훅·Grok 시작 훅·사용할 수 없는 입력은 `{}`를 반환한다. 저장소 오류, 잘못된 JSON, `relay` 부재가 Agent 세션을 막지 않도록 실패를 조용히 처리한다.
-- 세션 ID는 페이로드의 `session_id`에서 읽고, 없으면 `CLAUDE_CODE_SESSION_ID`·`CODEX_THREAD_ID`·`GROK_SESSION_ID`·`ANTIGRAVITY_CONVERSATION_ID` 환경변수를 쓴다. 임의 ID를 만들지 않는다.
+- 세션 ID는 페이로드의 `session_id`(Cursor는 `conversation_id`, Antigravity는 `conversationId`)에서 읽고, 없으면 `CLAUDE_CODE_SESSION_ID`·`CODEX_THREAD_ID`·`GROK_SESSION_ID`·`ANTIGRAVITY_CONVERSATION_ID` 환경변수를 쓴다. 임의 ID를 만들지 않는다.
 - 세션 이름은 작업 폴더 이름으로, 요약은 첫 기록임을 나타내는 짧은 문장으로 저장한다. 이후 실제 맥락은 Agent가 `relay update`로 갱신한다.
-- 페이로드에 `agent_id`가 있으면 서브에이전트이므로 기록하지 않는다.
+- 페이로드에 `agent_id`가 있거나 Antigravity의 `rootConversationId`가 `conversationId`와 다르면 서브에이전트이므로 기록하지 않는다.
 - 같은 세션에서 다시 실행돼도 같은 첫 기록 입력이면 이력이 늘지 않는다.
 - `--end`는 종료 시각과 페이로드의 `reason`을 세션에 남기고 마지막 갱신 시각과 이력은 건드리지 않는다. 이력이 훅 자동 기록 한 건뿐이고 이어받은 세션도 없는 기록은 목록만 차지하므로 이때 삭제한다. 같은 세션이 다시 시작되거나 `update`·`continue`가 오면 종료 기록은 지워진다.
 
@@ -184,7 +185,7 @@ Claude Code의 `SessionStart` 훅이나 호스트의 동등한 세션 훅에서 
 }
 ```
 
-`relay.exe` 실행과 `relay install-hooks`가 Claude·Grok·Codex·Cursor의 SessionStart·SessionEnd·PreCompact 훅, Claude의 PostModelSwitch 훅과 Grok 시작 안내를 등록한다. Grok은 `$GROK_HOME/hooks/relay.json`(기본 `~/.grok/hooks/relay.json`), Codex는 `~/.codex/hooks.json`이며 `CODEX_HOME`이 설정된 환경에서는 그 폴더의 `hooks.json`에도 등록한다. Cursor는 `~/.cursor/hooks.json`에 `sessionStart`·`sessionEnd`·`preCompact`로 등록한다. Codex는 SessionEnd 훅에 최대 3초만 허용하므로 Codex 종료 훅은 timeout 3초로 등록한다. Codex는 등록 후 `/hooks`에서 시작·종료 항목을 각각 신뢰한다. `relay hook` 호출은 등록을 건너뛴다.
+`relay.exe` 실행과 `relay install-hooks`가 Claude·Grok·Codex·Cursor의 SessionStart·SessionEnd·PreCompact 훅, Claude의 PostModelSwitch 훅, Antigravity의 SessionStart 훅과 Grok 시작 안내를 등록한다. Grok은 `$GROK_HOME/hooks/relay.json`(기본 `~/.grok/hooks/relay.json`), Codex는 `~/.codex/hooks.json`이며 `CODEX_HOME`이 설정된 환경에서는 그 폴더의 `hooks.json`에도 등록한다. Cursor는 `~/.cursor/hooks.json`에 `sessionStart`·`sessionEnd`·`preCompact`로 등록한다. Antigravity는 `~/.gemini/config/hooks.json`에 `relay-session`이라는 별도 묶음으로 등록하고 다른 묶음은 건드리지 않는다. Codex는 SessionEnd 훅에 최대 3초만 허용하므로 Codex 종료 훅은 timeout 3초로 등록한다. Codex는 등록 후 `/hooks`에서 시작·종료 항목을 각각 신뢰한다. `relay hook` 호출은 등록을 건너뛴다.
 
 훅은 첫 기록을 자동화하는 편의 장치이며 기록의 전제 조건이 아니다. 훅이 등록되지 않았거나 실행되지 않아 첫 기록이 없으면 Agent가 「현재 세션 기록」 절차대로 `record`하고, 이어받을 때는 `continue`한다.
 

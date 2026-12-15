@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { installHostHooks, isRelayBinary, shouldAutoInstallHooks, wrapperScript } from "../src/hooks/install";
@@ -35,9 +36,9 @@ test("install-hooks registers Claude, Grok, Codex and Cursor session hooks and t
   }));
 
   const first = install();
-  expect(first.hosts.map(h => [h.host, h.status])).toEqual([["claude", "added"], ["grok", "added"], ["codex", "added"], ["cursor", "added"]]);
+  expect(first.hosts.map(h => [h.host, h.status])).toEqual([["claude", "added"], ["grok", "added"], ["codex", "added"], ["cursor", "added"], ["gemini", "added"]]);
   if (process.platform === "win32") {
-    expect(first.wrappers.map(w => w.status)).toEqual(Array(9).fill("added"));
+    expect(first.wrappers.map(w => w.status)).toEqual(Array(10).fill("added"));
     expect(readFileSync(path.join(bin(), "relay-hook-grok.cmd"), "utf8")).toBe(wrapperScript("grok"));
     expect(readFileSync(path.join(bin(), "relay-hook-grok-end.cmd"), "utf8")).toBe(wrapperScript("grok", "SessionEnd"));
     expect(readFileSync(path.join(bin(), "relay-hook-cursor-compact.cmd"), "utf8")).toBe(wrapperScript("cursor", "PreCompact"));
@@ -116,6 +117,79 @@ test("install-hooks registers Claude, Grok, Codex and Cursor session hooks and t
   const cursorAgain = JSON.parse(readFileSync(path.join(home(), ".cursor", "hooks.json"), "utf8"));
   expect(cursorAgain.hooks.sessionStart).toHaveLength(1);
   expect(cursorAgain.hooks.preCompact).toHaveLength(1);
+});
+
+function antigravityFile() { return path.join(home(), ".gemini", "config", "hooks.json"); }
+function antigravity(result = install()) { return result.hosts.find(h => h.host === "gemini")!; }
+
+test("install-hooks gives Antigravity one start hook in a group of its own and leaves the other groups alone", () => {
+  const others = {
+    "orca-status": {
+      PreInvocation: [{ type: "command", command: "C:\\orca\\antigravity-pre-invocation.cmd", timeout: 30 }],
+      Stop: [{ type: "command", command: "C:\\orca\\antigravity-stop.cmd", timeout: 30 }],
+      PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "C:\\orca\\antigravity-pre-tool-use.cmd", timeout: 30 }] }],
+    },
+    mine: { enabled: false, SessionStart: [{ command: "echo {}" }] },
+  };
+  mkdirSync(path.dirname(antigravityFile()), { recursive: true });
+  // Antigravity accepts a byte order mark, so a file saved with one is still the user's file.
+  writeFileSync(antigravityFile(), `\ufeff${JSON.stringify(others)}`);
+  const first = antigravity();
+  expect(first).toEqual({ host: "gemini", path: antigravityFile(), status: "added" });
+  const written = readFileSync(antigravityFile(), "utf8");
+  const { "relay-session": own, ...rest } = JSON.parse(written);
+  expect(rest).toEqual(others);
+  // Antigravity has no session end or compaction event, and its Stop only ends one answer.
+  expect(Object.keys(own)).toEqual(["SessionStart"]);
+  expect(own.SessionStart).toHaveLength(1);
+  expect(own.SessionStart[0]).toMatchObject({ type: "command", timeout: 10 });
+  expect(own.SessionStart[0].command).toMatch(process.platform === "win32" ? /^\S+relay-hook-gemini\.cmd$/ : /relay\.exe" hook gemini \|\| echo \{\}$/);
+  if (process.platform === "win32") {
+    expect(readFileSync(path.join(bin(), "relay-hook-gemini.cmd"), "utf8")).toBe(wrapperScript("gemini"));
+    expect(existsSync(path.join(bin(), "relay-hook-gemini-end.cmd"))).toBe(false);
+    expect(existsSync(path.join(bin(), "relay-hook-gemini-compact.cmd"))).toBe(false);
+  }
+  expect(antigravity().status).toBe("unchanged");
+  expect(readFileSync(antigravityFile(), "utf8")).toBe(written);
+});
+
+test("install-hooks corrects a moved Antigravity hook in place and keeps what the user changed around it", () => {
+  mkdirSync(path.dirname(antigravityFile()), { recursive: true });
+  writeFileSync(antigravityFile(), JSON.stringify({
+    "relay-session": { enabled: false, SessionStart: [{ command: "keep-me" }, { type: "command", command: "C:\\old\\relay-hook-gemini.cmd", timeout: 30 }], Stop: [{ command: "keep-stop" }] },
+  }));
+  expect(antigravity().status).toBe("updated");
+  const group = JSON.parse(readFileSync(antigravityFile(), "utf8"))["relay-session"];
+  expect(group.enabled).toBe(false);
+  expect(group.Stop).toEqual([{ command: "keep-stop" }]);
+  expect(group.SessionStart).toHaveLength(2);
+  expect(group.SessionStart[0]).toEqual({ command: "keep-me" });
+  expect(group.SessionStart[1].command).not.toContain("old");
+  expect(group.SessionStart[1].timeout).toBe(10);
+  expect(antigravity().status).toBe("unchanged");
+});
+
+test("install-hooks leaves an Antigravity file it cannot read or a group it does not recognise as it was", () => {
+  mkdirSync(path.dirname(antigravityFile()), { recursive: true });
+  for (const content of ["not json", "[]", JSON.stringify({ "relay-session": "mine" }), JSON.stringify({ "relay-session": { SessionStart: {} } })]) {
+    writeFileSync(antigravityFile(), content);
+    const result = install();
+    expect(antigravity(result).status).toBe("skipped");
+    expect(antigravity(result).detail).toBeString();
+    expect(readFileSync(antigravityFile(), "utf8")).toBe(content);
+    expect(result.hosts.find(h => h.host === "claude")!.status).not.toBe("skipped");
+  }
+});
+
+test.if(process.platform === "win32")("the Antigravity wrapper answers {} without relay.exe, from a folder with a space too", () => {
+  const spaced = path.join(dir, "bin (x86) folder");
+  installHostHooks({ homeDirectory: home(), binDirectory: spaced, executablePath: path.join(spaced, "relay.exe"), codexHomes: [] });
+  const { command } = JSON.parse(readFileSync(antigravityFile(), "utf8"))["relay-session"].SessionStart[0];
+  expect(command).toBe(`call "${path.join(spaced, "relay-hook-gemini.cmd")}"`);
+  // Antigravity hands the command to `cmd /c` exactly as written.
+  const result = spawnSync("cmd.exe", ["/c", command], { input: "{}", windowsVerbatimArguments: true, windowsHide: true });
+  expect(result.status).toBe(0);
+  expect(result.stdout.toString().trim()).toBe("{}");
 });
 
 test("install-hooks adds the compaction note to files that only have the start and end hooks, and leaves a Cursor file of another version alone", () => {
@@ -244,9 +318,10 @@ test("CLI install-hooks writes into RELAY_USER_HOME and --bin-dir", () => {
   expect(result.exitCode).toBe(0);
   const data = JSON.parse(result.stdout.toString());
   expect(data.schemaVersion).toBe(1);
-  expect(data.hosts).toHaveLength(4);
+  expect(data.hosts).toHaveLength(5);
   expect(data.hosts.every((h: { status: string }) => h.status === "added")).toBe(true);
   expect(JSON.parse(readFileSync(path.join(home(), ".cursor", "hooks.json"), "utf8")).hooks.sessionStart).toHaveLength(1);
+  expect(JSON.parse(readFileSync(antigravityFile(), "utf8"))["relay-session"].SessionStart).toHaveLength(1);
   expect(data.instructions[0].status).toBe("added");
   expect(data.skills.map((skill: { skill: string; host: string }) => `${skill.skill}:${skill.host}`)).toEqual([
     "relay-session:claude", "relay-session:grok", "relay-session:codex", "relay-session:gemini",

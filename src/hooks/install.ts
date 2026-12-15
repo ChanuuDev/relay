@@ -5,13 +5,20 @@ import { storageError } from "../errors";
 import { GROK_RULE_MARKER, GROK_SESSION_RULE } from "./context";
 
 export type HookChange = "added" | "updated" | "unchanged" | "skipped";
-export type HookHost = "claude" | "grok" | "codex" | "cursor";
+export type HookHost = "claude" | "grok" | "codex" | "cursor" | "gemini";
 export type SessionEvent = "SessionStart" | "SessionEnd" | "PreCompact";
 export type HookEvent = SessionEvent | "PostModelSwitch";
 /** The session hooks Relay registers: the first record when a session opens, the close when it ends, and a note when the host compacts its context. */
 export const HOOK_EVENTS: SessionEvent[] = ["SessionStart", "SessionEnd", "PreCompact"];
 /** Claude Code also says when the session changes model, so its record lists every model the session ran on. */
 export const CLAUDE_EVENTS: HookEvent[] = [...HOOK_EVENTS, "PostModelSwitch"];
+/**
+ * Antigravity fires SessionStart once per new conversation. It has no event for the end of a session or for a
+ * compaction, and its Stop is the end of one answer, so the start is all Relay registers.
+ */
+export const ANTIGRAVITY_EVENTS: HookEvent[] = ["SessionStart"];
+/** Antigravity's hooks.json holds named groups, one per tool; Relay keeps its entry in a group of its own. */
+export const ANTIGRAVITY_GROUP = "relay-session";
 /** Seconds a host waits for a Relay hook. Codex gives SessionEnd hooks one second by default and allows at most three, so its end hook is registered within that limit. */
 const HOOK_TIMEOUT = 10;
 const CODEX_END_TIMEOUT = 3;
@@ -21,7 +28,7 @@ const EVENT_SUFFIX: Record<HookEvent, string> = { SessionStart: "", SessionEnd: 
 /** Cursor names the same events in camelCase inside `~/.cursor/hooks.json`. */
 export const CURSOR_EVENTS: Record<SessionEvent, string> = { SessionStart: "sessionStart", SessionEnd: "sessionEnd", PreCompact: "preCompact" };
 /** Hosts whose hook commands go through a `.cmd` wrapper on Windows. */
-export const WRAPPED_HOSTS = ["grok", "codex", "cursor"] as const;
+export const WRAPPED_HOSTS = ["grok", "codex", "cursor", "gemini"] as const;
 
 export interface HookInstallEntry {
   host?: HookHost;
@@ -55,6 +62,8 @@ type HookDoc = { hooks?: Record<string, MatcherGroup[]> };
 /** Cursor lists the commands of an event directly, without matcher groups, and versions the file. */
 type CursorHook = { command?: unknown; timeout?: unknown; type?: unknown };
 type CursorDoc = { version?: unknown; hooks?: Record<string, CursorHook[]> };
+
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
 const VALUE_FLAGS = new Set([
   "--data-dir", "--port", "--cwd", "--provider", "--agent", "--session-id", "--summary",
@@ -136,6 +145,15 @@ function hookCommand(executable: string, alias: HookHost, event: HookEvent) {
 
 export function wrapperName(alias: (typeof WRAPPED_HOSTS)[number], event: HookEvent) {
   return `relay-hook-${alias}${EVENT_SUFFIX[event]}.cmd`;
+}
+
+/**
+ * Antigravity hands the command to `cmd /c` as written, and before CLI 1.5.8 it dropped commands holding double
+ * quotes. A plain path therefore goes in bare, and only a path cmd would split is quoted, behind `call` so cmd
+ * does not strip the quotes.
+ */
+function antigravityCommand(wrapper: string) {
+  return /[\s&()^,;=]/.test(wrapper) ? `call "${wrapper}"` : wrapper;
 }
 
 export function wrapperScript(alias: HookHost, event: HookEvent = "SessionStart") {
@@ -269,6 +287,36 @@ function installCursorFile(file: string, commands: HostCommands): HookInstallEnt
   return { host: "cursor", path: file, status: existing ? status : "added" };
 }
 
+/**
+ * Antigravity reads `{ "<group>": { "<event>": [handler] } }`, with the handlers of SessionStart listed directly.
+ * Other groups stay as they are, and so does everything else in Relay's own group: a group switched off with
+ * `"enabled": false` stays off.
+ */
+function installAntigravityFile(file: string, command: string): HookInstallEntry {
+  const entry = { host: "gemini" as const, path: file };
+  const parsed = parseJsonFile(file);
+  if ("error" in parsed) return { ...entry, status: "skipped", detail: parsed.error };
+  const doc = "missing" in parsed ? {} : parsed.value;
+  const wanted: CommandHook = { type: "command", command, timeout: HOOK_TIMEOUT };
+  for (const group of Object.values(doc)) {
+    const handlers = isRecord(group) && Array.isArray(group.SessionStart) ? group.SessionStart as (CommandHook | null)[] : [];
+    const index = handlers.findIndex(hook => isRelayCommand(hook?.command, "gemini", "SessionStart"));
+    if (index < 0) continue;
+    const current = handlers[index]!;
+    if (current.command === command && current.timeout === HOOK_TIMEOUT) return { ...entry, status: "unchanged" };
+    handlers[index] = { ...current, ...wanted };
+    writeJson(file, doc);
+    return { ...entry, status: "updated" };
+  }
+  const own = doc[ANTIGRAVITY_GROUP] ?? {};
+  if (!isRecord(own) || (own.SessionStart !== undefined && !Array.isArray(own.SessionStart))) {
+    return { ...entry, status: "skipped", detail: `${ANTIGRAVITY_GROUP} 항목의 형식이 달라 그대로 두었습니다.` };
+  }
+  doc[ANTIGRAVITY_GROUP] = { ...own, SessionStart: [...(own.SessionStart ?? []) as unknown[], wanted] };
+  writeJson(file, doc);
+  return { ...entry, status: "added" };
+}
+
 export function installHostHooks(options: HookInstallOptions = {}): HookInstallResult {
   try {
     const home = homeDirectory(options);
@@ -279,7 +327,7 @@ export function installHostHooks(options: HookInstallOptions = {}): HookInstallR
     const wrappers: HookInstallEntry[] = [];
     if (process.platform === "win32") {
       for (const alias of WRAPPED_HOSTS) {
-        for (const event of HOOK_EVENTS) {
+        for (const event of alias === "gemini" ? ANTIGRAVITY_EVENTS : HOOK_EVENTS) {
           const file = path.join(bin, wrapperName(alias, event));
           wrappers.push({ path: file, status: writeText(file, wrapperScript(alias, event)) });
         }
@@ -298,6 +346,8 @@ export function installHostHooks(options: HookInstallOptions = {}): HookInstallR
           timeout: event === "SessionEnd" ? CODEX_END_TIMEOUT : HOOK_TIMEOUT,
         })))),
       installCursorFile(path.join(cursorHome(options, home), "hooks.json"), commands("cursor")),
+      installAntigravityFile(path.join(home, ".gemini", "config", "hooks.json"), process.platform === "win32"
+        ? antigravityCommand(path.join(bin, wrapperName("gemini", "SessionStart"))) : hookCommand(executable, "gemini", "SessionStart")),
     ];
     return { schemaVersion: 1, binDirectory: bin, executable, wrappers, hosts, instructions: [installGrokInstructions(grok)] };
   } catch (error) {

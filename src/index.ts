@@ -3,7 +3,7 @@ import { Command, CommanderError } from "commander";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { summaryAdvice, testRemoteConnection } from "@relay/core";
-import { hostname } from "node:os";
+import { homedir, hostname } from "node:os";
 import { loadConfig, modeOf, remoteUrl, type Config } from "./config";
 import { noLocalAutostart, RemoteClient } from "./remote/client";
 import { RemoteSessions, type SessionAccess } from "./remote/sessions";
@@ -11,7 +11,7 @@ import { migrate } from "./remote/migrate";
 import { openDatabase } from "./db/database";
 import { errorBody, invalid, RelayError, storageError } from "./errors";
 import { gitClue } from "./git";
-import { SESSION_COMPACT_PROMPT, SESSION_START_PROMPT } from "./hooks/context";
+import { ANTIGRAVITY_SESSION_NOTE, SESSION_COMPACT_PROMPT, SESSION_START_PROMPT } from "./hooks/context";
 import { autoInstallHostHooks, installHostHooks } from "./hooks/install";
 import { transcriptModels } from "./hooks/transcript";
 import { EXPORT_FORMAT, NoteStore, parseExport, parseExportImages, type NoteItem } from "./notes/notes.store";
@@ -434,17 +434,21 @@ program.command("hook <agent>").description(`Agent 세션 훅의 JSON을 stdin�
       // A subagent shares the host session; only the session itself is recorded or closed.
       if (payload.agent_id || payload.subagentType || payload.subagent_type || !Object.hasOwn(PROVIDERS, alias)) return;
       const host = alias as ProviderAlias;
+      // Antigravity starts a subagent as a conversation of its own and names the one it belongs to.
+      if (host === "gemini" && payload.rootConversationId && payload.rootConversationId !== payload.conversationId) return;
       const environmentId = { claude: process.env.CLAUDE_CODE_SESSION_ID, codex: process.env.CODEX_THREAD_ID,
         grok: process.env.GROK_SESSION_ID, cursor: undefined, gemini: process.env.ANTIGRAVITY_CONVERSATION_ID }[host];
       // Cursor names the chat by conversation_id; its session_id usually repeats it and its CLI resumes by that id.
-      const sessionId = [...(host === "cursor" ? [payload.conversation_id] : []), payload.session_id, payload.sessionId, payload.thread_id, environmentId]
+      const sessionId = [...(host === "cursor" ? [payload.conversation_id] : host === "gemini" ? [payload.conversationId] : []), payload.session_id, payload.sessionId, payload.thread_id, environmentId]
         .find((value): value is string => typeof value === "string" && value.trim().length > 0);
       if (!sessionId) return;
       const { provider, agent } = PROVIDERS[host];
       process.stdout.write(JSON.stringify(hookOutput(host, options, payload, { provider, agent, sessionId })) + "\n");
       answered = true;
-      const roots = Array.isArray(payload.workspace_roots) ? payload.workspace_roots : [];
-      const cwd = [payload.cwd, roots[0]].find((value): value is string => typeof value === "string" && existsSync(value)) ?? process.cwd();
+      const roots = [payload.workspace_roots, payload.workspacePaths].find(Array.isArray) ?? [];
+      // Antigravity runs hooks in the folder of its hooks.json, which is never where the session works.
+      const cwd = [payload.cwd, roots[0]].find((value): value is string => typeof value === "string" && existsSync(value))
+        ?? (host === "gemini" ? homedir() : process.cwd());
       const config = loadConfig(command.optsWithGlobals().dataDir);
       noLocalAutostart();
       const db = config.mode === "remote" ? null : openDatabase(config);
@@ -452,9 +456,11 @@ program.command("hook <agent>").description(`Agent 세션 훅의 JSON을 stdin�
         // The hook has a few seconds at most, so it records without reading the working tree.
         const service = db ? new SessionService(new SessionRepository(db), config.retentionDays) : new RemoteSessions(new RemoteClient(config, 1500));
         // The host knows the model, the agent does not need to say it: the list takes the models the
-        // transcript shows answering, then the one the payload names (Codex·Cursor on every event, Claude Code on a switch).
+        // transcript shows answering, then the one the payload names (Codex·Cursor on every event, Claude Code on a switch,
+        // Antigravity at the start, where "auto" stands for a model not chosen yet).
         const noteModels = async () => {
-          const models = [...transcriptModels(payload.transcript_path), payload.model, payload.to_model];
+          const models = [...transcriptModels(payload.transcript_path), payload.model, payload.to_model,
+            payload.modelName === "auto" ? undefined : payload.modelName];
           if (models.some(model => typeof model === "string")) await service.models(sessionId, provider, models);
         };
         const steps = options.modelSwitch ? [noteModels]
@@ -471,7 +477,8 @@ program.command("hook <agent>").description(`Agent 세션 훅의 JSON을 stdin�
 /**
  * What the host gets back. Only a session start carries guidance: the first-record steps, or, when the
  * host starts the session again after compacting its context, the steps to read the record back.
- * Grok ignores SessionStart output and reads the same guidance from its rules file instead.
+ * Grok ignores SessionStart output and reads the same guidance from its rules file instead. Antigravity
+ * rejects an answer holding any key it does not know, and takes the guidance as a step added to the conversation.
  */
 function hookOutput(host: ProviderAlias, options: HookOptions, payload: Record<string, unknown>,
   info: { provider: string; agent: string; sessionId: string }): unknown {
@@ -479,6 +486,7 @@ function hookOutput(host: ProviderAlias, options: HookOptions, payload: Record<s
   const compacted = [payload.source, payload.session_source].includes("compact");
   const text = `${compacted ? SESSION_COMPACT_PROMPT : SESSION_START_PROMPT}\n\n현재 호스트가 제공한 세션 정보: ${JSON.stringify(info)}`;
   if (host === "cursor") return { additional_context: text };
+  if (host === "gemini") return { injectSteps: [{ systemMessage: { systemMessage: `${text}\n\n${ANTIGRAVITY_SESSION_NOTE}` } }] };
   return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } };
 }
 
@@ -554,7 +562,7 @@ program.command("bot-run <dir>", { hidden: true }).description("(내부) 내장 
     process.exitCode = await runShim(path.resolve(dir));
   });
 
-program.command("install-hooks").description("Claude/Grok/Codex 세션 훅·시작 안내 등록 및 스킬 설치")
+program.command("install-hooks").description("Claude/Grok/Codex/Cursor/Antigravity 세션 훅·시작 안내 등록 및 스킬 설치")
   .option("--bin-dir <path>", "relay.exe와 훅 래퍼를 둘 절대경로")
   .action((o, c: Command) => {
     const hooks = installHostHooks({ binDirectory: o.binDir === undefined ? undefined : directory(o.binDir, false) });

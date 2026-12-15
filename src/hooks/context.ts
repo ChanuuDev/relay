@@ -23,6 +23,9 @@ export const SESSION_COMPACT_PROMPT = `컨텍스트가 압축되어 앞선 대�
 
 호스트가 제공한 실제 세션 ID만 사용하고 임의 ID를 만들지 않는다. relay가 없거나 기록에 실패하면 한 줄로 알리고 원래 작업을 계속한다.`;
 
+/** Antigravity tells hooks neither that a session ended nor that its context was compacted, so the start guidance says what no later hook will. */
+export const ANTIGRAVITY_SESSION_NOTE = `Antigravity에는 세션 종료와 컨텍스트 압축을 알리는 훅이 없다. 위의 종료 시 삭제가 일어나지 않아 훅 자동 기록이 그대로 남으므로, 첫 작업 단위가 끝나면 update로 실제 맥락을 채운다. 컨텍스트가 압축된 뒤에는 relay show <실제 세션 ID> --provider google --history --json으로 자신의 기록을 다시 읽고, 압축으로 사라졌을 수 있는 맥락을 update로 보완한다.`;
+
 export const GROK_RULE_MARKER = "<!-- Relay managed session-start instructions -->";
 export const GROK_SESSION_RULE = `${GROK_RULE_MARKER}
 # Relay 세션 기록

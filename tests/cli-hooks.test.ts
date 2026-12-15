@@ -155,6 +155,52 @@ describe("CLI hooks", () => {
     expect(cli(dir, ["show", "ag-env-1", "--provider", "google"]).data.session).toMatchObject({ provider: "google", agent: "antigravity" });
   });
 
+  test("Antigravity's start hook records each conversation once and answers with a step Antigravity accepts", () => {
+    const hook = (payload: unknown, data = dir) => {
+      const result = Bun.spawnSync([process.execPath, path.join(root, "src/index.ts"), "hook", "gemini", "--data-dir", data],
+        { cwd: dir, env: { ...process.env, ANTIGRAVITY_CONVERSATION_ID: undefined, CLAUDE_CODE_SESSION_ID: "other-host", RELAY_USER_HOME: undefined, USERPROFILE: dir, HOME: dir, RELAY_BOT_ID: undefined, RELAY_RUN_ID: undefined, RELAY_CHAT_ID: undefined },
+          stdin: Buffer.from(typeof payload === "string" ? payload : JSON.stringify(payload)), stdout: "pipe", stderr: "pipe" });
+      expect(result.exitCode).toBe(0); expect(result.stderr.toString()).toBe("");
+      return JSON.parse(result.stdout.toString());
+    };
+    // The fields Antigravity CLI 1.5.31 sends.
+    const payload = (id: string, rest: Record<string, unknown> = {}) => ({
+      artifactDirectoryPath: path.join(dir, "brain", id), conversationId: id, cwd: root, hookEventName: "SessionStart", lastUserInput: "작업",
+      modelName: "gemini-4-neon-high", rootConversationId: id, transcriptPath: path.join(dir, "brain", id, "transcript_full.jsonl"), workspacePaths: [root], ...rest });
+    const started = hook(payload("conversation-1"));
+    // One unknown key would make Antigravity drop the whole answer.
+    expect(Object.keys(started)).toEqual(["injectSteps"]);
+    expect(started.injectSteps).toHaveLength(1);
+    expect(Object.keys(started.injectSteps[0])).toEqual(["systemMessage"]);
+    expect(Object.keys(started.injectSteps[0].systemMessage)).toEqual(["systemMessage"]);
+    const guidance = started.injectSteps[0].systemMessage.systemMessage as string;
+    expect(guidance).toContain("relay-session 스킬");
+    expect(guidance).toContain(JSON.stringify({ provider: "google", agent: "antigravity", sessionId: "conversation-1" }));
+    expect(guidance).toContain("--provider google --history");
+    expect(cli(dir, ["show", "conversation-1", "--provider", "google"]).data.session).toMatchObject({
+      agent: "antigravity", sessionName: path.basename(root), workingDirectory: root.replaceAll("\\", "/"), model: "gemini-4-neon-high", endedAt: null });
+    // The same conversation neither gains a record nor a history entry, and what the agent wrote stays.
+    cli(dir, ["update", "--session-id", "conversation-1", "--provider", "google", "--summary", "진행한 맥락"]);
+    hook(payload("conversation-1"));
+    const again = cli(dir, ["show", "conversation-1", "--provider", "google", "--history"]).data;
+    expect(again.session.summary).toBe("진행한 맥락");
+    expect(again.updates).toHaveLength(2);
+    // A subagent is a conversation of its own that names its root; it is neither recorded nor told to record.
+    expect(hook(payload("subagent-1", { rootConversationId: "conversation-1", lastUserInput: "" }))).toEqual({});
+    expect(cli(dir, ["list", "--provider", "google"]).data.page.total).toBe(1);
+    // Versions before 1.5.4 send only the workspace, and "auto" is not a model.
+    hook({ conversationId: "conversation-2", workspacePaths: [root], modelName: "auto" });
+    expect(cli(dir, ["show", "conversation-2", "--provider", "google"]).data.session).toMatchObject({ workingDirectory: root.replaceAll("\\", "/"), model: null });
+    // Without a folder the record names the home folder, not the one that holds hooks.json.
+    hook({ conversationId: "conversation-3", workspacePaths: [] });
+    expect(cli(dir, ["show", "conversation-3", "--provider", "google"]).data.session.sessionName).toBe(path.basename(dir));
+    for (const broken of ["not json", "[]", "", "{}"]) expect(hook(broken)).toEqual({});
+    // A store that cannot be opened still gets the guidance out.
+    const blocked = path.join(dir, "blocked"); writeFileSync(blocked, "file");
+    expect(Object.keys(hook(payload("conversation-4"), blocked))).toEqual(["injectSteps"]);
+    expect(cli(dir, ["list", "--provider", "google"]).data.page.total).toBe(3);
+  });
+
   test("session end hook closes a session with context, removes an untouched automatic record, and stays silent otherwise", () => {
     const hook = (payload: string, alias = "claude", ...flags: string[]) => {
       const env: Record<string, string | undefined> = {
