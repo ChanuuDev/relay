@@ -285,4 +285,69 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect((await t.post(`/api/v1/chats/${id}/messages`, { text: "미분류에서 이어서" })).status).toBe(201);
     expect(await pc.run("네.")).toMatchObject({ session: { resume: false }, space: null });
   });
+
+  // 아래는 설계의 「출시 전 검증」 표에서 위 시험이 다루지 않은 행이다.
+  it("다른 봇에게 「전달 안 함」으로 넘기면 앞의 대화를 넘기지 않고 새 세션으로 시작한다", async () => {
+    const space = await makeSpace();
+    const id = (await startIn(space, A, "비밀 문구는 파란 고래입니다.")).thread.id;
+    const first = await pc.run("기억했습니다.");
+    const toB = await turn(id, "새로 시작해 주세요.", B, "codex", { mode: "none" });
+    expect(toB.sent.status, JSON.stringify(toB.sent.body)).toBe(201);
+    expect(toB.preview.excerpt ?? "").not.toContain("파란 고래");
+    const second = await pc.run("시작합니다.");
+    expect(second).toMatchObject({ botId: B, engine: "codex", session: { resume: false } });
+    expect(second.session!.key).not.toBe(first.session!.key);
+    expect(second.context ?? "").not.toContain("파란 고래");
+    expect((await sessions()).map((row) => [row.bot_id, row.current])).toEqual([[A, false], [B, true]]);
+  });
+
+  it("두 화면이 같은 때에 서로 다른 봇에게 보내면 먼저 온 한 건만 받는다", async () => {
+    const space = await makeSpace({ bots: [A, B, C] });
+    const id = (await startIn(space, A, "시작")).thread.id;
+    await pc.run("네.");
+    // 두 화면이 같은 대화 버전을 보고 각자 미리 본다.
+    const expectedRouteVersion = (await detail(id)).thread.routeVersion!;
+    const draft = (text: string, botId: string, engine: NativeBotEngine) => ({ text, attachments: [], expectedRouteVersion, target: { engine, model: null, effort: null, botId }, handoff: { mode: "recent" } });
+    const one = draft("구현해 주세요.", B, "codex"), two = draft("검토해 주세요.", C, "claude");
+    const seenOne = await t.post(`/api/v1/chats/${id}/preview`, one), seenTwo = await t.post(`/api/v1/chats/${id}/preview`, two);
+    expect([seenOne.status, seenTwo.status]).toEqual([200, 200]);
+    const sentOne = await t.post(`/api/v1/chats/${id}/turns`, { ...one, requestId: requestId(), handoff: { mode: "recent", previewId: seenOne.body.previewId } });
+    const sentTwo = await t.post(`/api/v1/chats/${id}/turns`, { ...two, requestId: requestId(), handoff: { mode: "recent", previewId: seenTwo.body.previewId } });
+    expect(sentOne.status, JSON.stringify(sentOne.body)).toBe(201);
+    expect(sentTwo.status, JSON.stringify(sentTwo.body)).toBe(409);
+    expect(await pc.run("구현했습니다.")).toMatchObject({ botId: B });
+    const done = await detail(id);
+    expect(done.messages.filter((item) => item.role === "user").map((item) => item.text)).toEqual(["시작", "구현해 주세요."]);
+    expect(done.thread.pendingTurn ?? null).toBeNull();
+  });
+
+  it("미리 본 뒤 그 봇을 배치에서 빼면 앞의 확인으로는 보낼 수 없고, 지난 대화는 그대로 읽힌다", async () => {
+    const space = await makeSpace();
+    const id = (await startIn(space, A, "설계를 정리해 주세요.")).thread.id;
+    await pc.run("정리했습니다.");
+    const expectedRouteVersion = (await detail(id)).thread.routeVersion!;
+    const body = { text: "구현해 주세요.", attachments: [], expectedRouteVersion, target: { engine: "codex", model: null, effort: null, botId: B }, handoff: { mode: "recent" } };
+    const preview = await t.post(`/api/v1/chats/${id}/preview`, body);
+    expect(preview.status).toBe(200);
+    await pc.post(`/api/v1/chats/spaces/${space.id}`, { bots: [A] });
+    const sent = await t.post(`/api/v1/chats/${id}/turns`, { ...body, requestId: requestId(), handoff: { mode: "recent", previewId: preview.body.previewId } });
+    expect(sent.status, JSON.stringify(sent.body)).toBeGreaterThanOrEqual(400);
+    const after = await detail(id);
+    expect(after.thread).toMatchObject({ targetId: `native:${A}` });
+    expect(after.thread.pendingTurn ?? null).toBeNull();
+    expect(after.messages.map((item) => item.text)).toEqual(["설계를 정리해 주세요.", "정리했습니다."]);
+  });
+
+  it("같은 봇을 폴더가 다른 두 스페이스에 배치하면 저마다의 폴더와 세션에서 돈다", async () => {
+    const web = await makeSpace({ name: "웹", workDir: dir("aaaaaaaaaaaaaaaaaaaaaaaa"), workDirName: "web", bots: [A] });
+    const app = await makeSpace({ name: "앱", workDir: dir("bbbbbbbbbbbbbbbbbbbbbbbb"), workDirName: "app", bots: [A] });
+    await startIn(web, A, "웹을 봐 주세요.");
+    const first = await pc.run("웹입니다.");
+    await startIn(app, A, "앱을 봐 주세요.");
+    const second = await pc.run("앱입니다.");
+    expect([first.space!.workDir, second.space!.workDir]).toEqual([dir("aaaaaaaaaaaaaaaaaaaaaaaa"), dir("bbbbbbbbbbbbbbbbbbbbbbbb")]);
+    expect([first.botId, second.botId]).toEqual([A, A]);
+    expect([first.session!.resume, second.session!.resume]).toEqual([false, false]);
+    expect(second.session!.key).not.toBe(first.session!.key);
+  });
 });
