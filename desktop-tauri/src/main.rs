@@ -127,6 +127,10 @@ fn create_from(
     let url = Url::parse(&target).map_err(|_| "invalid")?;
     let handle = app.clone();
     let role = format!("p{port}-{label}");
+    let dock_runtime = (label == "dock").then(|| trial.runtime());
+    if let Some(runtime) = &dock_runtime {
+        *runtime.dock_load.lock().unwrap() = Default::default();
+    }
     let script = include_str!("bridge.js").replace("__TARGET__", &json!(target).to_string());
     let title = if trial.live {
         match label {
@@ -147,10 +151,12 @@ fn create_from(
             .disable_drag_drop_handler()
             .title(title)
             .data_directory(trial.profile.clone())
-            .initialization_script(script)
             .on_navigation(move |url| {
                 if url.as_str() != target {
                     return false;
+                }
+                if let Some(runtime) = &dock_runtime {
+                    runtime.dock_load.lock().unwrap().navigating();
                 }
                 handle.state::<pins::Shelf>().reset_page(&role);
                 true
@@ -200,7 +206,22 @@ fn create_from(
     } else if label == "panel" {
         builder = builder.inner_size(800., 650.);
     }
-    let window = builder.build().map_err(|_| "create")?;
+    #[cfg(debug_assertions)]
+    if label == "dock" && !trial.live && env::var_os("RELAY_TRIAL_HOLD_DOCK").is_some() {
+        builder = builder.initialization_script(
+            "addEventListener('relay:dock-ready',function hold(e){
+                e.stopImmediatePropagation();
+                window.releaseDock = () => {
+                    removeEventListener('relay:dock-ready',hold);
+                    dispatchEvent(new CustomEvent('relay:dock-ready',{detail:e.detail}));
+                };
+            })",
+        );
+    }
+    let window = builder
+        .initialization_script(script)
+        .build()
+        .map_err(|_| "create")?;
     appearance::initialize(&window);
     #[cfg(debug_assertions)]
     if !trial.live && env::var_os("RELAY_TRIAL_ERASE").is_some() {
@@ -340,6 +361,8 @@ async fn dock(
     match action.as_str() {
         "ready" => {
             window.state::<windows::Windows>().learn(data)?;
+            let runtime = window.state::<Trial>().runtime();
+            runtime.dock_load.lock().unwrap().ready();
             if !window.state::<Trial>().switching() {
                 shell::apply(window.app_handle())?;
             }

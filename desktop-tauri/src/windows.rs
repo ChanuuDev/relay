@@ -41,6 +41,8 @@ struct Place {
 pub struct Preferences {
     places: HashMap<String, Place>,
     pub integrated: bool,
+    #[serde(skip)]
+    pub dock_fallback: bool,
     #[serde(default)]
     pub quit_on_close: bool,
     #[serde(default)]
@@ -48,6 +50,12 @@ pub struct Preferences {
     #[serde(default)]
     pub auto_launch: bool,
     pub dock: serde_json::Map<String, Value>,
+}
+
+impl Preferences {
+    pub fn desktop(&self) -> bool {
+        self.integrated || self.dock_fallback
+    }
 }
 
 pub struct Windows {

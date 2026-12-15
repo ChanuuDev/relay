@@ -47,6 +47,7 @@ struct Server {
 }
 
 pub struct Runtime {
+    pub dock_load: std::sync::Mutex<crate::dock::Load>,
     pub main_load: std::sync::Mutex<crate::origin::MainLoad>,
     // 자동 복구가 실패했을 때만 수동 재연결에 이전 서버의 기동 권한을 넘긴다.
     reconnect: std::sync::Mutex<Option<bool>>,
@@ -123,6 +124,7 @@ impl Runtime {
             return Err(Failure::Incompatible);
         }
         Ok(Self {
+            dock_load: Default::default(),
             main_load: Default::default(),
             reconnect: Default::default(),
             cli,
@@ -141,6 +143,7 @@ impl Runtime {
         let cli = root.join("relay.exe");
         let installed = crate::install::installed(root, &preview)?;
         Ok(Self {
+            dock_load: Default::default(),
             main_load: Default::default(),
             reconnect: Default::default(),
             cli,
@@ -234,6 +237,7 @@ impl Runtime {
 
     pub fn candidate(&self, port: u16, build: &str) -> Result<Arc<Self>, Failure> {
         let next = Arc::new(Self {
+            dock_load: Default::default(),
             main_load: Default::default(),
             reconnect: Default::default(),
             cli: self.cli.clone(),

@@ -164,6 +164,70 @@ async function check(previous, savedId) {
     page.on("pageerror", () => errors.push("exception"));
   }
   await main.waitForFunction(() => window.relayPreview?.version === 1);
+  if (process.argv.includes("--recover-dock")) {
+    const mode = (mode) => panel.evaluate((mode) =>
+      window.__TAURI_INTERNALS__.invoke("panel", { action: "mode", data: { mode } }), mode);
+    const visible = (label) => execFileSync(resolve("node_modules/bun/bin/bun.exe"),
+      ["desktop-tauri/close-window.ts", String(preview.pid), label, "visible"],
+      { windowsHide: true }).toString().trim() === "1";
+    const savedDesktop = async () => JSON.parse(await readFile(join(data, "preview-windows.json"), "utf8")).integrated;
+    const ready = () => dock.waitForFunction(() =>
+      document.documentElement.dataset.previewReady === "dock" && !!document.querySelector("nav.dock"),
+      undefined, { timeout: 15000 });
+    await ready();
+    await mode("desktop");
+    await main.evaluate(() => { window.retainedEditor = "draft"; });
+    const cdp = await dock.context().newCDPSession(dock);
+    await cdp.send("Network.setBypassServiceWorker", { bypass: true });
+    await dock.route(base + "/dock", (route) => route.fulfill({ status: 404, contentType: "text/html", body: "old" }));
+    await dock.reload({ waitUntil: "domcontentloaded" });
+    await assert.rejects(mode("dock"));
+    assert(visible("main") && !visible("dock"));
+    assert(await savedDesktop());
+    await main.locator("[data-dock-notice]").waitFor({ timeout: 3000 });
+    await dock.unroute(base + "/dock");
+    await dock.route(base + "/dock", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "waiting" }));
+    const start = Date.now();
+    await assert.rejects(mode("dock"));
+    assert(Date.now() - start >= 9900);
+    await dock.unroute(base + "/dock");
+    await dock.reload();
+    await ready();
+    assert(visible("main") && !visible("dock"));
+    assert(await savedDesktop());
+    console.log("10s timeout and late dock ready preserved desktop OK");
+    await mode("dock");
+    await ready();
+    assert(visible("dock") && !visible("main"));
+    console.log("unsupported dock preserved desktop and manual retry OK");
+    for (let i = 1; i <= 4; i++) {
+      const crashed = once(cdp, "Inspector.targetCrashed", { signal: AbortSignal.timeout(6000) });
+      await cdp.send("Inspector.enable");
+      void cdp.send("Page.crash").catch(() => {});
+      await crashed;
+      if (i <= 3) {
+        await wait(async () => {
+          try {
+            const { result } = await cdp.send("Runtime.evaluate", {
+              expression: "document.documentElement.dataset.previewReady==='dock' && !!document.querySelector('nav.dock')",
+            });
+            return result.value === true;
+          } catch { return false; }
+        }, "dock renderer restored");
+        assert(visible("dock") && !visible("main"));
+        console.log("dock renderer recovered", i);
+      }
+    }
+    await wait(() => visible("main") && !visible("dock"), "desktop fallback");
+    await panel.evaluate(() => window.__TAURI_INTERNALS__.invoke("panel", { action: "set", data: { change: { size: 50 } } }));
+    assert.equal(await savedDesktop(), false);
+    assert.equal(await main.evaluate(() => window.retainedEditor), "draft");
+    await main.locator("[data-dock-notice]").waitFor({ timeout: 3000 });
+    assert.equal(await main.evaluate(() => document.documentElement.dataset.desktopShell), "desktop");
+    console.log("fourth crash returned to desktop, kept draft and saved dock mode OK");
+    await browser.close();
+    return;
+  }
   if (process.argv.includes("--links")) {
     const external = [];
     preview.stderr.on("data", (chunk) => {
@@ -1407,6 +1471,7 @@ async function fixtureReturn({ helper, fixture, electron, exporter, options, pre
 }
 
 async function recoveryCheck() {
+  const holdDock = process.argv.includes("--dock-startup");
   const local = await port(),
     debug = await port(),
     base = "http://127.0.0.1:" + local + "/",
@@ -1414,7 +1479,7 @@ async function recoveryCheck() {
   await mkdir(data, { recursive: true });
   await copyFile("dist/relay.exe", join(dir, "relay.exe"));
   await writeFile(join(data, "config.json"), JSON.stringify({ mode: "local", webPort: local }));
-  await writeFile(join(data, "preview-windows.json"), JSON.stringify({ places: {}, dock: {}, integrated: true }));
+  await writeFile(join(data, "preview-windows.json"), JSON.stringify({ places: {}, dock: {}, integrated: !holdDock }));
   const preview = "desktop-tauri/target/debug/relay-preview.exe",
     options = {
       RELAY_TRIAL_PORT: String(local),
@@ -1423,6 +1488,7 @@ async function recoveryCheck() {
     };
   const app = launch(preview, [], {
     ...options,
+    ...(holdDock ? { RELAY_TRIAL_HOLD_DOCK: "1" } : {}),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
   });
   await wait(() => fetch(endpoint + "/json/version").catch(() => null), "recovery CDP");
@@ -1432,6 +1498,37 @@ async function recoveryCheck() {
   main.setDefaultTimeout(8500);
   const ready = () => main.locator("[data-shell=desktop]").waitFor();
   await ready();
+  if (holdDock) {
+    const visible = (label) => execFileSync(resolve("node_modules/bun/bin/bun.exe"),
+      ["desktop-tauri/close-window.ts", String(app.pid), label, "visible"],
+      { windowsHide: true }).toString().trim() === "1";
+    const dock = await wait(() => pages().find((p) => p.url() === base + "dock"), "startup dock");
+    await dock.waitForFunction(() => !!window.releaseDock, undefined, { timeout: 6000 });
+    assert(!visible("main") && !visible("dock"));
+    const started = await dock.evaluate(() => performance.timeOrigin);
+    await wait(() => visible("main"), "startup desktop fallback");
+    const elapsed = Date.now() - started;
+    assert(elapsed >= 28500 && elapsed < 33000, "startup fallback took " + elapsed + "ms");
+    await dock.evaluate(() => window.releaseDock());
+    await dock.waitForFunction(() => document.documentElement.dataset.previewReady === "dock");
+    assert(visible("main") && !visible("dock"));
+    assert.equal(JSON.parse(await readFile(join(data, "preview-windows.json"), "utf8")).integrated, false);
+    console.log("startup timeout, delayed ready and preserved dock preference OK");
+    await main.evaluate(() => window.__TAURI_INTERNALS__.invoke("app_window", { action: "shell", data: { mode: "dock" } }));
+    assert(!visible("main") && visible("dock"));
+    const pid = async () => (await fetch(base + "api/v1/health").catch(() => null))?.headers.get("Relay-Pid");
+    const first = await pid();
+    assert(first);
+    execFileSync(join(dir, "relay.exe"), ["web", "--close", "--port", String(local), "--data-dir", data], {
+      env: { ...env, RELAY_CLOSE_EXPECTED_PID: first }, windowsHide: true, stdio: "ignore", timeout: 9000,
+    });
+    await wait(async () => { const next = await pid(); return next && next !== first; }, "dock server restart");
+    assert(visible("dock") && !visible("main"));
+    assert(await dock.locator(".dock-item").count() > 0);
+    console.log("owned server restarted with dock still active OK");
+    await browser.close();
+    return;
+  }
   const network = await main.context().newCDPSession(main);
   await network.send("Network.setBypassServiceWorker", { bypass: true });
   let failures = 0;
@@ -2306,7 +2403,7 @@ try {
     process.argv.includes("--cycle")
   ) {
     await handoffCheck();
-  } else if (process.argv.includes("--recover-main")) {
+  } else if (process.argv.includes("--recover-main") || process.argv.includes("--dock-startup")) {
     await recoveryCheck();
   } else if (process.argv.includes("--desktop-lock")) {
     await desktopLockCheck();
@@ -2331,6 +2428,7 @@ try {
     await stopChildren();
     await check(http);
   } else if (
+    process.argv.includes("--recover-dock") ||
     process.argv.includes("--windows") ||
     process.argv.includes("--appearance") ||
     process.argv.includes("--viewer-close") ||

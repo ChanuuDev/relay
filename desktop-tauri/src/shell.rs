@@ -19,7 +19,7 @@ fn prefs(app: &AppHandle) -> Preferences {
 }
 
 fn mode(p: &Preferences) -> &'static str {
-    if p.integrated {
+    if p.desktop() {
         "desktop"
     } else {
         "dock"
@@ -143,7 +143,8 @@ pub fn change(app: &AppHandle, change: &Value, reset: bool) -> Result<(), &'stat
     }
     let state = app.state::<Windows>();
     // 통합 화면에서 독바 모드로 바꿀 때 미저장 편집이나 보류 작업이 있으면 전환을 취소한다(E08).
-    if !reset && change["mode"] == "dock" && state.preferences.lock().unwrap().integrated {
+    if !reset && change["mode"] == "dock" && state.preferences.lock().unwrap().desktop() {
+        crate::dock::ensure(app)?;
         if let Some(main) = trial.window(app, "main") {
             if main.is_visible().unwrap_or(false)
                 && crate::switch::eval(
@@ -173,6 +174,7 @@ pub fn change(app: &AppHandle, change: &Value, reset: bool) -> Result<(), &'stat
             for (key, value) in change.as_object().ok_or("invalid")? {
                 let value = match key.as_str() {
                     "mode" => {
+                        p.dock_fallback = false;
                         p.integrated = match value.as_str() {
                             Some("desktop") => true,
                             Some("dock") => false,
@@ -262,7 +264,7 @@ pub fn show_mode(app: &AppHandle) -> Result<(), &'static str> {
         if !runtime.active() && runtime.reconnect_if_suspended().is_err() {
             return Err("offline");
         }
-        if prefs(app).integrated {
+        if prefs(app).desktop() {
             trial
                 .hidden
                 .store(false, std::sync::atomic::Ordering::Release);
@@ -270,6 +272,10 @@ pub fn show_mode(app: &AppHandle) -> Result<(), &'static str> {
             crate::origin::reopen_main(&main).map_err(|_| "offline")?;
             main
         } else {
+            if !runtime.dock_load.lock().unwrap().is_ready() {
+                // 기동·재시도 중에는 준비 신호를 받은 뒤 apply가 독바를 표시한다.
+                return Ok(());
+            }
             return trial
                 .window(app, "dock")
                 .ok_or("dock")?
@@ -302,7 +308,7 @@ pub fn apply(app: &AppHandle) -> Result<(), &'static str> {
     let Some(dock) = trial.window(app, "dock") else {
         return Ok(());
     };
-    if p.integrated {
+    if p.desktop() {
         let main = match trial.window(app, "main") {
             Some(w) => w,
             None => crate::create(app, "main")?,
@@ -313,6 +319,9 @@ pub fn apply(app: &AppHandle) -> Result<(), &'static str> {
         }
         dock.hide().map_err(|_| "hide")?;
     } else {
+        if !trial.runtime().dock_load.lock().unwrap().is_ready() {
+            return Ok(());
+        }
         let monitor = p
             .dock
             .get("displayId")
@@ -370,7 +379,7 @@ pub fn watch_edge(app: &AppHandle) {
                 let (active_dock, always_on_top, auto_hide) = {
                     let p = state.preferences.lock().unwrap();
                     (
-                        !p.integrated,
+                        !p.desktop(),
                         p.dock.get("alwaysOnTop") != Some(&Value::Bool(false)),
                         p.dock.get("autoHide") == Some(&Value::Bool(true)),
                     )
@@ -417,10 +426,11 @@ pub fn watch_edge(app: &AppHandle) {
             if trial.switching() {
                 continue;
             }
+            crate::dock::tick(&app, &trial);
             let state = app.state::<Windows>();
             let (enabled, side) = {
                 let p = state.preferences.lock().unwrap();
-                let enabled = !p.integrated && p.dock.get("autoHide") == Some(&Value::Bool(true));
+                let enabled = !p.desktop() && p.dock.get("autoHide") == Some(&Value::Bool(true));
                 if !previous && !enabled {
                     continue;
                 }

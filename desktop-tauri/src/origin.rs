@@ -6,11 +6,12 @@ use webview2_com::{
     take_pwstr,
     Microsoft::Web::WebView2::Win32::{
         ICoreWebView2NavigationCompletedEventArgs2, ICoreWebView2_22,
+        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
         COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
         COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
         COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
     },
-    NavigationCompletedEventHandler, WebResourceRequestedEventHandler,
+    NavigationCompletedEventHandler, ProcessFailedEventHandler, WebResourceRequestedEventHandler,
 };
 use windows::core::{w, Interface, PWSTR};
 
@@ -97,6 +98,7 @@ pub fn restrict(window: &WebviewWindow, base: Url) -> tauri::Result<()> {
     let runtime = window.state::<crate::Trial>().runtime();
     let app = window.app_handle().clone();
     let main = crate::role(window) == "main";
+    let dock = crate::role(window) == "dock";
     let links = main || crate::role(window).starts_with("app-");
     window.with_webview(move |view| unsafe {
         let install = || -> windows::core::Result<()> {
@@ -104,7 +106,21 @@ pub fn restrict(window: &WebviewWindow, base: Url) -> tauri::Result<()> {
             if links {
                 external::install(&web, app.clone(), runtime.clone(), base.clone())?;
             }
-            if main {
+            if dock {
+                let runtime = runtime.clone();
+                let failed = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    let mut kind = Default::default();
+                    args.ProcessFailedKind(&mut kind)?;
+                    if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                        runtime.dock_load.lock().unwrap().crashed();
+                    }
+                    Ok(())
+                }));
+                let mut token = 0;
+                web.add_ProcessFailed(&failed, &mut token)?;
+            }
+            if main || dock {
                 let app = app.clone();
                 let runtime = runtime.clone();
                 let completed =
@@ -122,6 +138,12 @@ pub fn restrict(window: &WebviewWindow, base: Url) -> tauri::Result<()> {
                             || !Arc::ptr_eq(&runtime, &trial.runtime())
                             || error == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED
                         {
+                            return Ok(());
+                        }
+                        if dock {
+                            if !success.as_bool() || status >= 400 {
+                                runtime.dock_load.lock().unwrap().failed(status >= 400);
+                            }
                             return Ok(());
                         }
                         let mut state = runtime.main_load.lock().unwrap();

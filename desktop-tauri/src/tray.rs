@@ -125,7 +125,7 @@ pub fn available(app: &AppHandle) -> bool {
 pub fn quit_on_close(app: &AppHandle) -> bool {
     let state = app.state::<Windows>();
     let prefs = state.preferences.lock().unwrap();
-    if !prefs.integrated || !prefs.quit_on_close {
+    if !prefs.desktop() || !prefs.quit_on_close {
         return false;
     }
     drop(prefs);
@@ -169,7 +169,7 @@ fn open_inbox(app: &AppHandle, id: &str) -> Result<(), &'static str> {
         .preferences
         .lock()
         .unwrap()
-        .integrated;
+        .desktop();
     let page = if integrated {
         show_main(app)?
     } else {
@@ -200,7 +200,7 @@ fn perform(app: &AppHandle, action: usize, apps: &[(String, String)]) -> Result<
                 .preferences
                 .lock()
                 .unwrap()
-                .integrated;
+                .desktop();
             shell::change(
                 app,
                 &json!({"mode":if integrated{"dock"}else{"desktop"}}),
@@ -263,7 +263,7 @@ fn perform(app: &AppHandle, action: usize, apps: &[(String, String)]) -> Result<
 fn select(app: &AppHandle, hwnd: HWND) -> Result<(), &'static str> {
     let state = app.state::<Windows>();
     let live = app.state::<Trial>().live;
-    let integrated = state.preferences.lock().unwrap().integrated;
+    let integrated = state.preferences.lock().unwrap().desktop();
     let apps = state.apps();
     let sep = (0, "", true, false);
     let mut items = vec![
@@ -564,6 +564,16 @@ unsafe fn run(
                             Err("quit") => {
                                 quit = true;
                                 break;
+                            }
+                            Err("dock") => {
+                                if app.state::<Trial>().hidden.load(Ordering::Acquire) {
+                                    let _ = MessageBoxW(
+                                        Some(hwnd),
+                                        w!("독바를 띄우지 못했습니다. 서버 연결과 Relay 버전을 확인해 주세요."),
+                                        w!("Relay"),
+                                        MB_OK,
+                                    );
+                                }
                             }
                             Err("unsaved") => {
                                 let _ = MessageBoxW(
