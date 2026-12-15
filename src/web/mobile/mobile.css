@@ -233,6 +233,8 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 .mobile .chat-bubble .chat-token { background: color-mix(in srgb, currentColor 14%, transparent); }
 .mobile .chat-input { border-radius: 26px; }
 .mobile .chat-input::before { border-radius: 25px; }
+.mobile .chat-input:focus-within { border-color: var(--float-edge); box-shadow: 0 14px 34px -16px rgba(0, 0, 0, .3), 0 1px 2px rgba(0, 0, 0, .05); outline: none; }
+.dark .mobile .chat-input:focus-within { box-shadow: 0 18px 42px -14px rgba(0, 0, 0, .55); }
 /* 허락: 거절과 허락이 한 줄을 나눠 갖고, 늘 허락은 그 아래에 둔다. */
 .mobile .chat-ask-actions [data-slot="button"] { flex: 1 1 40%; height: 44px; border-radius: 22px; }
 .mobile .chat-ask-actions .chat-ask-always { order: 1; flex-basis: 100%; }

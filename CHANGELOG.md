@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.58.16 (2026-12-15)
+
+- 모바일 채팅 입력창에 포커스가 들어갈 때 표시되던 파란색 테두리·아웃라인을 제거했습니다.
+
 ## 1.58.15 (2026-12-15)
 
 - 모바일·브라우저 모드에서 채팅 이미지와 파일을 내려받을 때 인증 없는 오류 JSON이 저장되던 문제를 수정했습니다. 같은 출처 API 파일도 `fetch`로 인증과 응답 형식을 확인한 뒤 Blob으로 저장합니다.
