@@ -724,7 +724,7 @@ async function check(previous, savedId) {
     await browser.close();
     return;
   }
-  if (process.argv.includes("--pins")) {
+  if (process.argv.includes("--pins") || process.argv.includes("--drop-limits")) {
     await panel.waitForFunction(() => document.documentElement.dataset.previewReady === "panel");
     const edit = (action, data = {}) =>
       panel.evaluate(({ action, data }) => window.__TAURI_INTERNALS__.invoke("panel", { action, data }), {
@@ -732,6 +732,64 @@ async function check(previous, savedId) {
         data,
       });
     const pins = async () => (await edit("ready")).pins;
+    if (process.argv.includes("--drop-limits")) {
+      const send = async (name, payload) => {
+        const item = dock.locator('[data-dock-group][aria-label="' + name + '"]');
+        await item.waitFor({ state: "visible", timeout: 5000 });
+        await delay(600);
+        const rect = await item.boundingBox();
+        const count = (await items(name)).length;
+        await drop(dock, { x: rect.x + rect.width / 2 - 10, y: rect.y + rect.height / 2 - 10 }, payload);
+        // CDP finishes dispatch before WebView2 commits the drop and publishes the updated list.
+        await wait(async () => (await items(name)).length > count, "group drop " + name + " after " + count);
+      };
+      const items = async (name) => (await pins()).find((p) => p.name === name).items;
+      await edit("group");
+      const first = "새 폴더";
+      const second = "새 폴더 2";
+      const files = Array.from({ length: 31 }, (_, i) => join(dir, "sample-" + i + ".txt"));
+      await Promise.all(files.map((file) => writeFile(file, "fixture")));
+      const urls = (n) => [{ mimeType: "text/uri-list", data: Array.from({ length: n }, (_, i) => "https://item" + i + ".example.test/").join("\r\n") }];
+      await send(first, { files: files.slice(0, 30), items: [] });
+      const original = await items(first);
+      assert.equal(original.length, 30);
+      const reversed = [...files.slice(1)].reverse().concat(join(dir, "overflow.txt"));
+      await writeFile(reversed[30], "overflow");
+      await send(first, { files: reversed, items: urls(1) });
+      const changed = await items(first);
+      assert.equal(changed.length, 31);
+      assert.equal(changed.filter((p) => p.name === "sample-30.txt").length, 1);
+      assert.equal(changed.filter((p) => original.some((o) => o.id === p.id)).length, 30);
+      assert.equal(changed[0].name, "sample-0.txt");
+      console.log("30/31 files, stable IDs and file priority OK");
+      await edit("group");
+      await send(second, { items: urls(10) });
+      assert.equal((await items(second)).length, 10);
+      await send(second, { items: urls(11) });
+      const links = await items(second);
+      assert.equal(links.length, 20);
+      for (const [i, pin] of links.entries()) {
+        const shortcut = await readFile(join(data, "dock-links", pin.id + ".url"), "utf8");
+        assert.equal(shortcut, "[InternetShortcut]\r\nURL=https://item" + i % 10 + ".example.test/\r\n");
+      }
+      console.log("10/11 URI list and managed shortcuts OK");
+      const folder = join(dir, "folder-target");
+      const shortcut = join(dir, "folder.lnk");
+      await mkdir(folder);
+      execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:TRIAL_LINK);$s.TargetPath=$env:TRIAL_FOLDER;$s.Save()"],
+        { env: { ...env, TRIAL_LINK: shortcut, TRIAL_FOLDER: folder }, windowsHide: true });
+      await send(second, { files: [files[0], files[0].toUpperCase(), shortcut], items: [] });
+      const final = await items(second);
+      assert.equal(final.length, 22);
+      assert.equal(final.filter((p) => p.name.toLowerCase() === "sample-0.txt").length, 1);
+      assert(final.some((p) => p.kind === "folder" && p.name === "folder-target"));
+      assert.equal((await items(first)).length, 31);
+      assert.equal((await pins()).length, 2);
+      console.log("case-insensitive path within group, cross-group reuse and folder shortcut OK");
+      await browser.close();
+      return;
+    }
     const source = join(dir, "original.url");
     const content = "[InternetShortcut]\r\nURL=https://example.test/\r\n";
     if (!previous) {
@@ -767,7 +825,11 @@ async function check(previous, savedId) {
     });
     await stack.locator(".stack-item").nth(viewerIndex).click({ timeout: 4000 });
     await wait(() => find("/?window=viewer"), "group application");
+    const savedPins = await readFile(join(data, "preview-dock.json"), "utf8");
     await edit("remove", { id: group.id });
+    assert.equal(await readFile(join(data, "preview-dock.previous.json"), "utf8"), savedPins);
+    assert.equal(await readFile(join(data, "dock-links", group.items[1].id + ".url"), "utf8"), content);
+    await edit("group");
     assert.equal(await readFile(source, "utf8"), content);
     await assert.rejects(readFile(join(data, "dock-links", group.items[1].id + ".url")), { code: "ENOENT" });
     console.log("restart, group, app launch, managed shortcut removal and original retained OK");
@@ -2404,6 +2466,7 @@ try {
     await stopChildren();
     await check(http);
   } else if (
+    process.argv.includes("--drop-limits") ||
     process.argv.includes("--displays") ||
     process.argv.includes("--dock-frame") ||
     process.argv.includes("--recover-dock") ||

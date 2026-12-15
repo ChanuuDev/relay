@@ -30,14 +30,14 @@ struct Pending {
     index: Option<usize>,
     targets: Vec<Target>,
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Pin {
     id: String,
     parent: Option<String>,
     name: Option<String>,
     target: Target,
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 enum Target {
     Shortcut(PathBuf),
     Group,

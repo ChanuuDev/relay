@@ -1,6 +1,6 @@
 {
   "name": "@relay/desktop",
-  "version": "1.58.12",
+  "version": "1.58.13",
   "private": true,
   "scripts": {
     "build": "cargo build --locked --release",

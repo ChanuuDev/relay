@@ -84,11 +84,11 @@ fn safe_links(root: &Path) -> io::Result<()> {
 }
 
 impl Shelf {
-    pub fn load(root: PathBuf) -> Result<Self, Failure> {
-        let pins: Vec<Pin> = match fs::read(root.join("preview-dock.json")) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| Failure::Config)?,
+    fn read_pins(path: &Path) -> io::Result<Vec<Pin>> {
+        let pins: Vec<Pin> = match fs::read(path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => vec![],
-            Err(_) => return Err(Failure::Config),
+            Err(e) => return Err(e),
         };
         if !super::fits(&pins)
             || pins.iter().enumerate().any(|(i, p)| {
@@ -113,8 +113,13 @@ impl Shelf {
                     }
             })
         {
-            return Err(Failure::Config);
+            return Err(io::ErrorKind::InvalidData.into());
         }
+        Ok(pins)
+    }
+
+    pub fn load(root: PathBuf) -> Result<Self, Failure> {
+        let pins = Self::read_pins(&root.join("preview-dock.json")).map_err(|_| Failure::Config)?;
         Ok(Self {
             pins: std::sync::Mutex::new(pins),
             root: Some(root),
@@ -123,11 +128,30 @@ impl Shelf {
     }
 
     pub(super) fn save(&self, old: &[Pin], next: &[Pin]) -> io::Result<()> {
+        self.save_with(old, next, |file| Ok(serde_json::to_writer(file, next)?))
+    }
+
+    fn save_with(
+        &self,
+        old: &[Pin],
+        next: &[Pin],
+        write: impl FnOnce(&mut fs::File) -> io::Result<()>,
+    ) -> io::Result<()> {
         let Some(root) = &self.root else {
             return Ok(());
         };
         safe_links(root)?;
+        let current = root.join("preview-dock.json");
+        let backup = root.join("preview-dock.previous.json");
+        let pending = root.join("preview-dock.recovery.json");
+        if pending.try_exists()? {
+            Self::read_pins(&pending)?;
+            fs::rename(&pending, &backup)?;
+        }
+        let previous = Self::read_pins(&backup)?;
         let tmp = root.join(format!("preview-dock-{}.tmp", std::process::id()));
+        let snapshot_tmp = tmp.with_extension("previous.tmp");
+        let mut staged = None;
         let mut file = fs::File::create_new(&tmp)?;
         let mut created = vec![];
         let result = (|| {
@@ -146,25 +170,104 @@ impl Shelf {
                 }
                 out.sync_all()?;
             }
-            serde_json::to_writer(&mut file, next)?;
+            write(&mut file)?;
             file.sync_all()?;
             drop(file);
-            fs::rename(&tmp, root.join("preview-dock.json"))
+            if Self::read_pins(&tmp)? != next || Self::read_pins(&current)? != old {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            // 교체를 마치기 전까지 기존 복구본과 관리 사본을 건드리지 않는다.
+            let mut snapshot = fs::File::create_new(&snapshot_tmp)?;
+            staged = Some(&snapshot_tmp);
+            serde_json::to_writer(&mut snapshot, old)?;
+            snapshot.sync_all()?;
+            drop(snapshot);
+            if Self::read_pins(&snapshot_tmp)? != old {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            fs::rename(&snapshot_tmp, &pending)?;
+            staged = Some(&pending);
+            fs::rename(&tmp, &current)
         })();
         if let Err(e) = result {
             for path in created {
                 let _ = fs::remove_file(path);
             }
+            if let Some(path) = staged {
+                let _ = fs::remove_file(path);
+            }
             let _ = fs::remove_file(tmp);
             return Err(e);
         }
-        for path in old.iter().filter_map(|p| p.managed(root)) {
-            if !next.iter().any(|p| p.path(root).as_ref() == Some(&path)) {
+        // 현재 목록은 이미 커밋됐다. 복구본이 잠기면 사본 정리를 미룬다.
+        if fs::rename(&pending, backup).is_err() {
+            return Ok(());
+        }
+        for path in previous.iter().filter_map(|p| p.managed(root)) {
+            if !next
+                .iter()
+                .chain(old)
+                .any(|p| p.path(root).as_ref() == Some(&path))
+            {
                 let _ = fs::remove_file(path);
             }
         }
         Ok(())
     }
+}
+
+#[test]
+fn failed_manifest_keeps_previous_generation() {
+    let root = std::env::temp_dir().join(format!("relay-dock-{:?}", unsafe {
+        windows::Win32::System::Com::CoCreateGuid().unwrap()
+    }));
+    fs::create_dir(&root).unwrap();
+    let shelf = Shelf::load(root.clone()).unwrap();
+    let make = |letter: &str| Pin {
+        id: format!("{}-0", letter.repeat(36)),
+        target: link("https://example.test/").unwrap(),
+        parent: None,
+        name: None,
+    };
+    let old = [make("a")];
+    let next = [make("b")];
+    shelf.save(&[], &old).unwrap();
+    let current = root.join("preview-dock.json");
+    let backup = root.join("preview-dock.previous.json");
+    let saved = fs::read(&current).unwrap();
+    let previous = fs::read(&backup).unwrap();
+    let failure = shelf.save_with(&old, &next, |file| {
+        file.write_all(b"[")?;
+        Err(io::Error::from_raw_os_error(112)) // ERROR_DISK_FULL
+    });
+    assert_eq!(failure.unwrap_err().raw_os_error(), Some(112));
+    // Even a well-formed list with the wrong IDs must never replace the live file.
+    assert!(shelf
+        .save_with(&old, &next, |file| Ok(serde_json::to_writer(file, &old)?))
+        .is_err());
+    assert_eq!(fs::read(&current).unwrap(), saved);
+    assert_eq!(fs::read(&backup).unwrap(), previous);
+    assert!(old[0].managed(&root).unwrap().is_file());
+    assert!(!next[0].managed(&root).unwrap().exists());
+    use std::os::windows::fs::OpenOptionsExt;
+    let lock = fs::File::options()
+        .read(true)
+        .share_mode(1)
+        .open(&backup)
+        .unwrap();
+    shelf.save(&old, &next).unwrap();
+    let pending = root.join("preview-dock.recovery.json");
+    assert_eq!(fs::read(&pending).unwrap(), saved);
+    assert!(shelf.save(&next, &[]).is_err());
+    assert!(Shelf::read_pins(&current).unwrap() == next);
+    assert!(old[0].managed(&root).unwrap().is_file());
+    drop(lock);
+    shelf.save(&next, &[]).unwrap();
+    assert!(!pending.exists());
+    assert!(Shelf::read_pins(&backup).unwrap() == next);
+    assert!(!old[0].managed(&root).unwrap().exists());
+    assert!(next[0].managed(&root).unwrap().is_file());
+    fs::remove_dir_all(root).unwrap();
 }
 fn dialog(page: &tauri::WebviewWindow, folder: bool) -> windows::core::Result<Vec<Target>> {
     use windows::Win32::UI::Shell::{

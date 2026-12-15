@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.58.13 (2026-12-15)
+
+- 독바 핀 목록을 교체하기 전에 저장 결과를 다시 확인하고, 직전 목록과 그 목록이 참조하는 바로가기 사본을 한 세대 보관합니다.
+
 ## 1.58.12 (2026-12-15)
 
 - Windows 설치기가 앱과 WebView2 로더의 잠금을 먼저 확인합니다. 업데이트할 수 없는 상태에서 CLI만 교체되거나 앱 파일이 일부만 제거되는 문제를 방지했습니다.
