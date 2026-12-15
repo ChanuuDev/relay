@@ -87,7 +87,11 @@ const NOTICE_KEY = "relay-web-notice";
 
 /** 로그아웃(또는 토큰 만료). 암호문과 키를 지우고, 화면 상태(메모·계산기 캐시 등)가 다음 로그인에 섞이지 않게 새로 연다.
  *  스스로 로그아웃했으면 보던 자리와 쓰다 만 글도 지운다. 토큰이 만료된 것이면 같은 사람이 이어서 쓰게 남겨 두고, 다른 사람이 로그인하면 그때 지운다(account.ts). */
+/** 로그아웃하기 직전에 할 일(이 기기의 알림 구독 끊기). 아직 로그인된 채로 불리고, 오래 걸리면 기다리지 않는다. */
+export const signOutHooks: (() => Promise<void>)[] = [];
+
 export async function signOut(notice: string, forget = false) {
+  await Promise.race([Promise.allSettled(signOutHooks.map((hook) => hook())), new Promise((resolve) => setTimeout(resolve, 3_000))]);
   activateCredentials(null);
   await clearCredentials();
   if (forget) forgetPlaces();

@@ -8,13 +8,19 @@ import { errorResponse, forward, isApi, type Credentials } from "./lib/remote-ap
 interface Client { id: string; postMessage(message: unknown, transfer?: unknown[]): void }
 interface FetchEvent extends Event { request: Request; clientId: string; respondWith(response: Promise<Response> | Response): void; waitUntil(promise: Promise<unknown>): void }
 interface ExtendableEvent extends Event { waitUntil(promise: Promise<unknown>): void }
+interface PushEvent extends ExtendableEvent { data: { json(): unknown } | null }
+interface NotificationEvent extends ExtendableEvent { notification: { close(): void; data?: unknown } }
+interface WindowClient extends Client { focus?: () => Promise<unknown> }
 interface WorkerScope {
   location: Location;
-  clients: { get(id: string): Promise<Client | undefined>; matchAll(options: { type: "window"; includeUncontrolled?: boolean }): Promise<Client[]>; claim(): Promise<void> };
+  registration: { showNotification(title: string, options: Record<string, unknown>): Promise<void> };
+  clients: { get(id: string): Promise<Client | undefined>; matchAll(options: { type: "window"; includeUncontrolled?: boolean }): Promise<WindowClient[]>; claim(): Promise<void>; openWindow(url: string): Promise<unknown> };
   skipWaiting(): Promise<void>;
   addEventListener(type: "install" | "activate", handler: (event: ExtendableEvent) => void): void;
   addEventListener(type: "fetch", handler: (event: FetchEvent) => void): void;
   addEventListener(type: "message", handler: (event: MessageEvent) => void): void;
+  addEventListener(type: "push", handler: (event: PushEvent) => void): void;
+  addEventListener(type: "notificationclick", handler: (event: NotificationEvent) => void): void;
 }
 const scope = globalThis as unknown as WorkerScope;
 
@@ -116,6 +122,35 @@ scope.addEventListener("message", (event) => {
   }
   if (data?.type === "relay-web-logout") credentials = null;
   if (data?.type === "relay-web-claim") void scope.clients.claim();
+});
+
+/* 작업 상태 알림. 서버가 보낸 글을 그대로 띄운다. 화면이 닫혀 있어도 되고 로그인 정보도 쓰지 않는다.
+   알림에는 뜻을 담지 않은 값만 실려 있고, 누르면 화면이 그 값으로 갈 곳을 다시 묻는다(src/web/public/sw.js와 같은 처리다). */
+scope.addEventListener("push", (event) => {
+  let data: { v?: unknown; id?: unknown; title?: unknown; body?: unknown; tag?: unknown; at?: unknown } = {};
+  try { data = (event.data?.json() ?? {}) as typeof data; } catch { /* 읽지 못한 푸시도 무언가는 보여야 한다(브라우저가 조용한 푸시를 막는다). */ }
+  const text = (value: unknown, fallback: string) => (typeof value === "string" && value ? value : fallback);
+  event.waitUntil(scope.registration.showNotification(text(data.title, "Relay"), {
+    body: text(data.body, "작업 상태가 바뀌었어요."), icon: "/icons/app-192.png", badge: "/icons/app-192.png", lang: "ko",
+    // 같은 회차의 시작 카드를 결과가 갈아 끼운다.
+    ...(typeof data.tag === "string" ? { tag: data.tag, renotify: true } : {}), ...(typeof data.at === "number" ? { timestamp: data.at } : {}),
+    data: { id: typeof data.id === "string" ? data.id : null },
+  }));
+});
+
+scope.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const id = (event.notification.data as { id?: unknown } | undefined)?.id;
+  const notice = typeof id === "string" && /^ntf_[A-Za-z0-9_-]{8,64}$/.test(id) ? id : null;
+  event.waitUntil((async () => {
+    const [open] = await scope.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (open?.focus) {
+      if (notice) open.postMessage({ type: "relay-open-notify", id: notice });
+      await open.focus();
+      return;
+    }
+    await scope.clients.openWindow(notice ? `/?notify=${notice}` : "/");
+  })());
 });
 
 scope.addEventListener("fetch", (event) => {

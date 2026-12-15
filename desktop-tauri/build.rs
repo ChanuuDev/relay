@@ -40,6 +40,7 @@ fn main() {
             "dock",
             "panel",
             "inbox",
+            "notices",
             "stack",
             "receive_drop",
             "commit_drop",

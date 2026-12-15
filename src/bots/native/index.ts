@@ -10,7 +10,7 @@ import { AccountManager, type AccountManagerOptions } from "./accounts";
 import { DeviceBotStore } from "./device-store";
 import { HostedBotAdapter } from "./hosted.adapter";
 import { BotRunner, type LaunchVerdict } from "./runner";
-import { BotScheduler } from "./scheduler";
+import { BotScheduler, type BotSchedulerOptions } from "./scheduler";
 import { NativeBotStore, type BotRun, type BotStorage } from "./store";
 
 export type NativeBots = {
@@ -18,7 +18,11 @@ export type NativeBots = {
   /** 채팅을 PostgreSQL에 두는 PC에만 있다. 실행기(remote/chat-executor)가 이것으로 저장소가 맡긴 차례를 돌린다. */
   hosted?: { link: ChatLink; store: DeviceBotStore; adapter: HostedBotAdapter; gate: { approve: (run: BotRun) => LaunchVerdict } };
 };
-export type NativeBotOptions = { launch?: boolean; changed?: () => void } & Pick<NativeBotAdapterOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage" | "readCommands" | "userHome"> & Pick<AccountManagerOptions, "osStore" | "readAntigravityStatus">;
+export type NativeBotOptions = {
+  launch?: boolean; changed?: () => void;
+  /** 작업 상태 알림: 제때 돈 예약이 실행을 만들었을 때와 시작하지 못했을 때. */
+  scheduled?: NativeBotAdapterOptions["scheduled"]; scheduleFailed?: BotSchedulerOptions["failed"];
+} & Pick<NativeBotAdapterOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage" | "readCommands" | "userHome"> & Pick<AccountManagerOptions, "osStore" | "readAntigravityStatus">;
 
 /** 봇들의 집 폴더가 모이는 곳. */
 export const botsDirectoryOf = (config: Pick<Config, "dataDirectory">) => path.join(config.dataDirectory, "bots");
@@ -39,7 +43,7 @@ export async function withNativeBots<T>(config: Config, write: boolean, action: 
 export function createNativeBots(config: Config, db: Database | null, options: NativeBotOptions = {}): NativeBots {
   const native = config.bots?.native;
   const botsDirectory = botsDirectoryOf(config);
-  const { launch, changed, osStore, readAntigravityStatus, ...probes } = options;
+  const { launch, changed, scheduled, scheduleFailed, osStore, readAntigravityStatus, ...probes } = options;
   let adapterRef: NativeBotAdapter | null = null;
   const accounts = new AccountManager({
     dataDirectory: config.dataDirectory,
@@ -70,7 +74,7 @@ export function createNativeBots(config: Config, db: Database | null, options: N
     accountEnv, accountMeta, accountKey: (engine: Parameters<AccountManager["selectedId"]>[0]) => accounts.selectedId(engine),
     ...probes,
   };
-  const schedule = changed ? { changed } : {};
+  const schedule = { ...(changed ? { changed } : {}), ...(scheduleFailed ? { failed: scheduleFailed } : {}) };
   if (hostsChat(config)) {
     const link = new ChatLink(config), store = new DeviceBotStore(config.dataDirectory);
     // 실행기가 서기 전에는 아무 차례도 띄우지 않는다.
@@ -82,7 +86,7 @@ export function createNativeBots(config: Config, db: Database | null, options: N
   }
   if (!db) throw new RelayError("INTERNAL_ERROR", "봇 저장소를 열 수 없습니다.", 5, 500);
   const store = new NativeBotStore(db), runner = new BotRunner({ ...limits, store });
-  const adapter = new NativeBotAdapter({ ...common, store, runner, chats: new ChatStore(db) });
+  const adapter = new NativeBotAdapter({ ...common, store, runner, chats: new ChatStore(db), ...(scheduled ? { scheduled } : {}) });
   adapterRef = adapter;
   return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter, ...schedule }), accounts, botsDirectory };
 }

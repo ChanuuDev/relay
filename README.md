@@ -491,6 +491,10 @@ Relay 봇은 Relay 서버가 이 PC의 에이전트 CLI를 직접 띄워 쓰는 
 - **끊기지 않음**: 답을 쓰는 프로세스는 서버와 따로 돌아서, 화면을 닫거나 `relay web --reload`로 서버를 다시 띄워도 답이 끝까지 옵니다.
 - **작업 중 질문과 지시**는 Claude Code, Codex, Antigravity의 같은 실행으로 전달됩니다. 입력창에 「하는 일에 말을 더할 수 있습니다」가 보이면 질문을 보내세요. Codex는 app-server의 `turn/steer`, Antigravity는 봇 작업 폴더의 `.agents/hooks.json`에서 모델 호출 전후에 추가 입력을 읽습니다. 이미 실행 중인 도구가 끝나야 반영될 수 있습니다. Grok은 추가 메시지를 대기열에 저장해 작업이 정상 종료되면 순서대로 전달합니다.
 - **예약**: 봇 설정의 `예약` 탭이나 `relay bot schedule`로 정한 시각(요일 고르기)·주기·한 번의 예약을 둡니다. 때가 되면 봇에게 말을 보내고 답은 그 예약의 채팅에 남습니다. 때마다 새로 시작하며 `이어 가기`를 켜면 앞선 대화를 잇습니다. Relay가 꺼져 있던 동안 지난 예약은 켜질 때 한 번 돕니다.
+- **작업 알림**: `설정 → 알림 → 이 기기에서 작업 알림 받기`를 켜면 예약한 일이 실제로 시작됐을 때(`예약 작업 시작`)와 맡긴 일이 끝났을 때(`작업 완료`·`작업 중단`·`작업 실패`), 예약이 시작도 못 했을 때(`예약 실행 실패`) 그 기기에 알립니다. 기기마다 따로 켜고, `예약 실행 시작`·`작업 완료`·`중단·실패`를 골라 받습니다. 직접 맡긴 일은 끝날 때 한 번, 예약 회차는 시작과 끝에 한 번씩만 알리며 `지금 실행`은 직접 맡긴 일로 칩니다. 알림에는 상태와 시각만 담고, `작업명 표시`를 켜면 짧은 제목을 더합니다. 누르면 그 채팅이 열립니다.
+  - **Windows 앱**: 앱이 떠 있는 동안 Windows 알림으로 띄웁니다. 창이 여럿이어도 한 번만 뜹니다.
+  - **휴대폰·설치한 앱(PWA)**: 원격 서버에 연결한 계정에서, 홈 화면에 추가한 Relay를 열어 같은 설정에서 켭니다(브라우저 푸시. iPhone·iPad는 iOS 16.4 이상). 화면이 닫혀 있어도 옵니다. 브라우저 탭은 받지 않습니다. 같은 PC의 Windows 앱과 설치한 앱은 한 기기로 묶여, 앱이 떠 있으면 앱으로만 옵니다.
+  - 자료를 이 PC의 `relay.db`에만 두는 설정에서는 Windows 앱 알림만 됩니다.
 - **MCP와 플러그인**: 전체 액세스에서 Codex는 사용자 MCP·앱·플러그인·하위 에이전트 설정을 따릅니다. Claude Code는 사용자 MCP와 봇에 추가한 서버를 함께 씁니다. 추가 프로젝트의 MCP는 채팅 입력창의 `/`에서 `켜고 쓰기`로 연결합니다. Antigravity와 Grok도 CLI의 설정을 따릅니다. 로그인이 필요하거나 도구 자체가 승인을 요구하는 경우 해당 CLI에서 먼저 설정하세요.
 - **블루프린트 전달**: 블루프린트 앱의 전달 대상과 `relay blueprint send <ID> --bot <봇>`에서 Relay 봇을 고를 수 있습니다. 전달하면 채팅 「전달: 제목」이 생기고 봇이 전달받은 설정에 따라 작업한 뒤 수신함으로 회신합니다. 전달 기록과 수신함의 `채팅에서 보기`로 그 채팅을 엽니다. 봇 차례에는 기본 총 실행 시간 제한을 두지 않고, 응답이 30분 동안 전혀 없을 때만 멈춥니다(`bots.native.idleMinutes`, 0이면 끔). 봇도 다른 Relay 봇에게 전달할 수 있습니다. 받는 봇은 자신의 권한으로 작업합니다.
 - **줄 서기**: 같은 채팅에서는 한 번에 하나씩, 다른 채팅방이나 다른 봇은 합쳐 다섯까지(`bots.native.maxRuns`) 동시에 일합니다. 자리가 차면 기다리는 까닭이 채팅에 보입니다.
@@ -906,6 +910,10 @@ relay storage cutover --job <작업 ID> --expected-epoch 0    # 쓰기를 멈추
 
 인증키가 든 `config.json`·`.env`는 공유하거나 Git에 올리지 마세요.
 
+#### 작업 알림(브라우저 푸시)의 연락처
+
+휴대폰으로 보내는 작업 알림은 브라우저 푸시(VAPID)를 씁니다. 서명 키는 서버가 처음 쓸 때 만들어 PostgreSQL에 두며 따로 넣을 것이 없습니다. 푸시 서비스에 알리는 운영자 연락처는 서버 환경 변수 `RELAY_PUSH_SUBJECT`(`mailto:…` 또는 `https://…`)로 정합니다. 정하지 않으면 `mailto:relay@example.com`을 씁니다. 일부 푸시 서비스는 실제로 닿는 연락처를 요구하므로 원격 서버에서는 서버 `.env`에 운영자의 주소를 넣으세요.
+
 DB는 로컬 디스크에 둡니다. 네트워크 드라이브나 클라우드 동기화 폴더는 지원하지 않습니다. 메모를 다른 PC로 옮길 때는 내보내기·가져오기를 사용하세요. YouTube 플레이어와 제목·섬네일 조회는 외부 서비스에 접속합니다.
 
 세션 자동 정리는 **마지막 갱신 기준 30일**이며 기록 명령에서 수행합니다. 자식이 참조하는 부모와 고정한 세션은 보존합니다. `retentionDays`는 0~3650이며 `0`이면 자동 정리를 끕니다. 세션 기록을 정리해도 프로젝트 파일과 원본 도구의 세션 파일은 삭제하지 않습니다.
@@ -1009,6 +1017,7 @@ npm run check
 | `GET·POST /api/v1/bots/native/:id/soul` · `GET·POST …/:id/memory[?name=]` · `POST …/:id/memory/delete` | 봇의 성격(`{ text }`) · 기억 목록·파일 읽기·쓰기(`{ name, text }`) · 기억 파일 지우기(`{ name }`) |
 | `GET /api/v1/chats/spaces` · `POST /api/v1/chats/spaces` · `POST …/spaces/:id` · `POST …/spaces/:id/delete` · `GET …/spaces/:id/targets` · `POST /api/v1/chats/:id/space` | 채팅을 PostgreSQL에 둔 PC의 스페이스: 목록(스페이스가 없는 저장소는 `supported: false`) · 만들기(`{ id?, name, workDir, bots: [봇 ID] }`) · 고치기(`{ name?, workDir?, bots?, expectedVersion? }`, 그사이 바뀌었으면 409 `STALE_SPACE`) · 지우기(안의 채팅은 미분류로) · 새 채팅에서 고를 수 있는 봇 · 채팅 옮기기(`{ spaceId \| null }`). 스페이스의 채팅은 새 채팅에 `spaceId`를, `…/turns`의 `target`에 `botId`를 함께 보낸다(없으면 409 `BOT_REQUIRED`). 쓸 수 없는 작업 디렉토리는 409 `WORKDIR_UNUSABLE` |
 | `POST /api/v1/chats/uploads` · `GET /api/v1/chats/uploads/:id` | 채팅에 붙일 그림·파일 올리기(`{ name, type, data: base64 }`, 파일당 20MB) · 보기. 첨부는 `{ kind: "note"\|"folder"\|"blueprint"\|"chat", id, name }`(메모·설계도·채팅 ID. `chat`은 서버가 대화 기록 파일을 내보내 `path`를 채운다), `{ kind: "session", id, provider, name }`(세션 ID와 회사 식별자) 또는 `{ kind: "file"\|"directory"\|"image"\|"upload", path, name }`(이 PC 절대 경로). 답의 `activity.steps`는 진행 과정의 걸음(`tool`·`note`·`error`)이다 |
+| `GET /api/v1/notifications/config?kind=desktop\|webpush&install=<설치 값>` · `POST …/endpoints` · `POST …/endpoints/remove` · `GET …/feed?install=<설치 값>&wait=<초>` · `POST …/events/:id/open` | 작업 상태 알림: 이 기기의 등록과 푸시 공개키 · 받기 켜기와 종류 고르기(`{ kind, installId, label, timeZone, prefs: { onStart, onDone, onFail, showTitle }, subscription? }`) · 끄기 · Windows 앱이 받아 가기(받아 간 알림은 다시 주지 않음) · 알림을 눌렀을 때 갈 채팅 묻기(`{ threadId, gone }`, 내 알림만) |
 | `GET /api/v1/files/places` · `GET /api/v1/files?path=` | 사용자 폴더·드라이브·폴더 내용 |
 | `GET /api/v1/files/stat?path=` | 파일·폴더 속성 |
 | `GET /api/v1/files/content?path=[&download=1]` | 파일 내용·내려받기. 단일 `Range` 요청 지원 |

@@ -21,6 +21,8 @@ export interface ServerConfig {
   /** 서버가 검색 질의를 직접 임베딩할 임베딩 서버(RELAY_EMBED_URL·RELAY_EMBED_MODEL·RELAY_EMBED_DIMENSIONS, 선택: RELAY_EMBED_PROMPT·RELAY_EMBED_STYLE·RELAY_EMBED_NAME·RELAY_EMBED_API_KEY).
    *  없어도 된다: 임베딩 서버가 있는 PC의 relay가 질의 벡터를 실어 보내고, 벡터가 없는 요청에는 낱말 검색으로 답한다. 사설망·터널로 임베딩 서버에 닿을 때만 둔다. */
   embedding?: EmbeddingConfig | null;
+  /** Web Push를 보낼 때 푸시 서비스에 밝히는 연락처(RELAY_PUSH_SUBJECT, `mailto:` 또는 `https:`). 비우면 중립적인 기본값을 쓴다. */
+  pushSubject?: string | null;
   /** 이 PC만 쓰는 데이터 서비스(local-main.ts). 서버 파일과 PC 중계 경로를 열지 않는다. */
   local?: boolean;
 }
@@ -38,6 +40,13 @@ export function parseCorsOrigins(value: string | undefined): string[] {
     if (!origins.includes(url.origin)) origins.push(url.origin);
   }
   return origins;
+}
+
+function pushSubject(value: string | undefined): string | null {
+  const text = value?.trim();
+  if (!text) return null;
+  if (!/^(mailto:[^\s<>]+@[^\s<>]+|https:\/\/[^\s<>]+)$/.test(text) || text.length > 200) throw new RelayError("INVALID_CONFIG", "RELAY_PUSH_SUBJECT는 mailto: 주소나 https:// 주소여야 합니다.");
+  return text;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
@@ -58,6 +67,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     corsOrigins: parseCorsOrigins(env.RELAY_CORS_ORIGINS),
     holidayApiKey: env.HOLIDAY_API_KEY?.trim() || null,
     holidayApiUrl: env.HOLIDAY_API_URL?.trim() || null,
+    pushSubject: pushSubject(env.RELAY_PUSH_SUBJECT),
     embedding: env.RELAY_EMBED_URL?.trim() ? parseEmbeddingConfig({ url: env.RELAY_EMBED_URL.trim(), model: env.RELAY_EMBED_MODEL?.trim(), dimensions: Number(env.RELAY_EMBED_DIMENSIONS),
       ...(env.RELAY_EMBED_PROMPT?.trim() ? { prompt: env.RELAY_EMBED_PROMPT.trim() } : {}), ...(env.RELAY_EMBED_STYLE?.trim() ? { style: env.RELAY_EMBED_STYLE.trim() } : {}),
       ...(env.RELAY_EMBED_NAME?.trim() ? { name: env.RELAY_EMBED_NAME.trim() } : {}), ...(env.RELAY_EMBED_API_KEY?.trim() ? { apiKey: env.RELAY_EMBED_API_KEY.trim() } : {}) }, { privateNetwork: true }) : null,

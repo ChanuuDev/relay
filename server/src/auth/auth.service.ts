@@ -34,6 +34,8 @@ export class AuthService {
     const [row] = await this.db.update(schema.apiTokens).set({ revokedAt: new Date() })
       .where(and(eq(schema.apiTokens.id, text(id, "id", 100)), eq(schema.apiTokens.userId, userId), isNull(schema.apiTokens.revokedAt))).returning();
     if (!row) throw new RelayError("NOT_FOUND", "토큰이 없거나 이미 폐기되었습니다.", 3, 404);
+    // 폐기한 토큰으로 등록한 기기에는 알림을 더 보내지 않는다(로그아웃·기기 해제).
+    await this.db.delete(schema.notifyEndpoints).where(and(eq(schema.notifyEndpoints.userId, userId), eq(schema.notifyEndpoints.tokenId, row.id)));
     return AuthService.toInfo(row);
   }
 

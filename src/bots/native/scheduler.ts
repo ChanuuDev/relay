@@ -9,6 +9,8 @@ export type BotSchedulerOptions = {
   adapter: Pick<NativeBotAdapter, "runSchedule" | "scheduleRunning">;
   /** 다음 시각이나 결과가 바뀔 때마다 불린다. */
   changed?: () => void;
+  /** 제때 스스로 돈 회차가 시작하지 못했을 때 불린다(직접 누른 「지금 실행」에는 불리지 않는다). plannedAt은 그 회차의 원래 예정 시각이다. */
+  failed?: (schedule: BotSchedule, plannedAt: number, error: string) => void;
   now?: () => number;
   tickMs?: number;
 };
@@ -43,21 +45,23 @@ export class BotScheduler {
     for (const schedule of due) {
       try {
         if (this.options.adapter.scheduleRunning(schedule) || !this.options.store.claimSchedule(schedule, this.now())) continue;
-        void Promise.resolve(this.run(schedule)).catch(() => { /* 아래와 같다 */ });
+        // 잡기 전의 다음 시각이 이 회차의 원래 예정 시각이다. 늦게 돌아도 회차를 가리는 값은 그대로다.
+        void Promise.resolve(this.run(schedule, schedule.nextAt)).catch(() => { /* 아래와 같다 */ });
       } catch { /* 예약 하나의 오류로 다른 예약이 멈추지 않는다 */ }
     }
   }
 
-  /** 예약을 지금 시작하고 결과를 예약에 적는다. 시작하지 못했으면 error가 있다. */
-  run(schedule: BotSchedule): Started | Promise<Started> {
+  /** 예약을 지금 시작하고 결과를 예약에 적는다. 시작하지 못했으면 error가 있다. plannedAt은 제때 스스로 돈 회차에만 준다. */
+  run(schedule: BotSchedule, plannedAt: number | null = null): Started | Promise<Started> {
     const note = (result: Started) => {
+      if ("error" in result && plannedAt !== null) { try { this.options.failed?.(schedule, plannedAt, result.error); } catch { /* 알리지 못해도 예약에는 까닭이 남는다 */ } }
       this.options.store.noteSchedule(schedule.id, "error" in result
         ? { lastAt: this.now(), lastError: result.error }
         : { threadId: result.threadId, lastAt: this.now(), lastError: null });
       this.options.changed?.();
       return result;
     };
-    const result = this.options.adapter.runSchedule(schedule);
+    const result = this.options.adapter.runSchedule(schedule, plannedAt);
     return result instanceof Promise ? result.then(note) : note(result);
   }
 }

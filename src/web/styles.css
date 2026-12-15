@@ -728,6 +728,7 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 /* 고른 값에 따라 버튼 너비가 바뀌지 않도록 가장 긴 '13px (기본)'에 맞춘다. */
 #settings-font-size { min-width: 9.5em; }
 .settings-note { padding: 4px 16px 8px; font-size: var(--fs-11); line-height: 1.6; color: var(--muted-foreground); text-wrap: pretty; }
+.settings-note.settings-alert { color: var(--destructive); }
 .settings-connection { display: inline-flex; align-items: center; gap: 6px; }
 .app-install-state { display: inline-flex; align-items: center; gap: 8px; }
 .app-install-state img { width: 20px; height: 20px; flex-shrink: 0; }

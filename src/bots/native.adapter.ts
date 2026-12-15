@@ -95,6 +95,8 @@ export type NativeBotAdapterOptions = {
   deviceId?: string;
   deviceName?: string;
   now?: () => number;
+  /** 예약이 제때 스스로 돌아 실행을 만들었을 때 불린다(작업 상태 알림이 회차를 가리는 데 쓴다). */
+  scheduled?: (run: BotRun, schedule: BotSchedule, plannedAt: number) => void;
 } & Pick<EngineCatalogOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage" | "accountEnv" | "accountMeta"> & Pick<BotCommandsOptions, "readCommands" | "userHome" | "accountKey">;
 
 /**
@@ -286,7 +288,7 @@ export class NativeBotAdapter implements BotAdapter {
    * 예약한 말을 봇에게 보낸다. 예약마다 채팅 하나(「예약: 이름」)에 답이 쌓이고, 그 채팅을 지웠으면 새로 만든다.
    * 「이어 가기」를 켠 예약만 그 채팅의 세션을 잇는다. 아니면 날마다 맥락이 쌓이지 않게 매번 새 세션으로 시작한다.
    */
-  runSchedule(schedule: BotSchedule): Started | Promise<Started> {
+  runSchedule(schedule: BotSchedule, plannedAt: number | null = null): Started | Promise<Started> {
     const chats = this.options.chats;
     if (!chats) return { error: "이 자리에서는 예약을 돌릴 수 없습니다." };
     const ready = this.ready(nativeTargetId(schedule.botId));
@@ -309,6 +311,7 @@ export class NativeBotAdapter implements BotAdapter {
       if (!known) chats.deleteThread(thread.id);
       return { error: run.error ?? "봇을 시작하지 못했습니다." };
     }
+    if (plannedAt !== null) { try { this.options.scheduled?.(run, schedule, plannedAt); } catch { /* 알림을 남기지 못해도 예약은 돈다 */ } }
     chats.beginTurn(thread.id, schedule.text, this.ref(run));
     return { threadId: thread.id };
   }

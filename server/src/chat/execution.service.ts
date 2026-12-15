@@ -13,6 +13,7 @@ import {
 } from "./chat.repository.js";
 import { ChatService } from "./chat.service.js";
 import { ChatSignals } from "./chat.signals.js";
+import { noteStarted } from "../notify/notify.repository.js";
 
 const { botDeviceBindings, botRuns, botSchedules, chatDispatch, chatExecutionEvents, chatHandoffs, chatMessages, chatSteers, chatThreads, chatTurns, nativeBots } = schema;
 
@@ -256,6 +257,8 @@ export class ExecutionService {
 
   private async apply(tx: Db, thread: ThreadRow, turn: TurnRow, dispatch: DispatchRow, event: ExecutionReport["event"]) {
     const run = and(eq(botRuns.userId, turn.userId), eq(botRuns.id, dispatch.runId));
+    // 예약 회차의 실행기가 실제로 떴다는 첫 근거: 받아들였거나, 줄 서기가 아닌 진행을 알렸다. 시작 허가(start)만으로는 알리지 않는다.
+    if (event.kind === "accepted" || (event.kind === "progress" && !event.activity.queued)) await noteStarted(tx, thread, turn);
     if (event.kind === "progress") {
       await tx.update(chatMessages).set({ activity: event.activity, updatedAt: new Date(), ...(event.model ? { observedModel: event.model } : {}) }).where(oneMessage(turn, turn.replyId));
       if (event.externalRef !== undefined) await tx.update(chatThreads).set({ externalRef: event.externalRef }).where(oneThread(thread));
@@ -277,6 +280,7 @@ export class ExecutionService {
     const error = event.state === "done" ? null : event.state === "stopped" ? event.error ?? CHAT_HALTED_TEXT : event.error ?? (event.state === "interrupted" ? INTERRUPTED : "봇이 답을 끝내지 못했습니다.");
     await finishTurn(tx, thread, turn, {
       state: unsure ? "uncertain" : event.state === "interrupted" ? "failed" : event.state, text: event.text, activity: event.activity, error, model: event.model, ...(event.externalRef === undefined ? {} : { externalRef: event.externalRef }),
+      ran: accepted && dispatch.state !== "leased",
     });
     if (event.state === "done") await this.chats.sendWaiting(tx, thread, turn);
     await tx.update(botRuns).set({
@@ -358,7 +362,7 @@ export class ExecutionService {
       const reserved = await reserveTurn(tx, thread, {
         requestId: input.requestId, requestHash: hash, kind: input.kind, deliveryId: input.deliveryId, engine, source: (thread.activeEngine ?? null) as NativeBotEngine | null, model: thread.model, effort: thread.effort as NativeBotEffort | null,
         text: input.text, attachments: [], epoch: thread.contextEpoch, startId: thread.contextStartId, policy, session: resume ? { key: session!.id, resume: true } : { key: newId("ses"), resume: false }, policyDigest: binding.policyDigest,
-        bot: { id: bot.id, name: bot.name },
+        bot: { id: bot.id, name: bot.name }, occurrence: input.kind === "schedule" && input.schedule ? { scheduleId: input.schedule.id, plannedAt: new Date(input.schedule.plannedAt) } : null,
       });
       await bump(tx, userId);
       return { schemaVersion: 1, threadId: thread.id, turnId: reserved.turnId, runId: reserved.runId, replayed: false };

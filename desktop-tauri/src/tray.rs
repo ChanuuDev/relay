@@ -57,6 +57,21 @@ impl Inbox {
         }
         self.seeded = true;
     }
+    // 작업 상태 알림은 저장소가 이 PC에 한 번만 내주므로 받은 것이 모두 새 알림이다. 첫 조회를 건너뛰는 수신함과 달리 바로 줄을 세운다.
+    fn push(&mut self, items: Vec<Notice>) {
+        for item in items {
+            if self.recent.contains(&item.id) {
+                continue;
+            }
+            self.recent.push_back(item.id.clone());
+            if self.recent.len() > 1024 {
+                self.recent.pop_front();
+            }
+            if self.pending.len() < 100 {
+                self.pending.push_back(item);
+            }
+        }
+    }
     fn next(&mut self) -> Option<Notice> {
         if self.active.is_some() {
             return None;
@@ -103,18 +118,39 @@ pub async fn inbox(window: WebviewWindow, items: Vec<Notice>) -> Result<(), &'st
         return Err("denied");
     }
     crate::check_origin(&window, label)?;
-    if items.len() > 100
-        || items.iter().any(|n| {
-            n.id.is_empty()
-                || n.id.len() > 256
-                || n.id.chars().any(char::is_control)
-                || n.title.len() > 2048
-                || n.body.len() > 8192
-        })
-    {
+    if !valid(&items) || items.iter().any(|n| n.id.starts_with(TASK)) {
         return Err("invalid");
     }
     window.state::<Tray>().inbox.lock().unwrap().observe(items);
+    wake(window.app_handle());
+    Ok(())
+}
+
+/// 작업 상태 알림의 ID 앞머리. 눌렀을 때 수신함이 아니라 그 작업의 채팅을 연다.
+const TASK: &str = "task:";
+fn valid(items: &[Notice]) -> bool {
+    items.len() <= 100
+        && items.iter().all(|n| {
+            !n.id.is_empty()
+                && n.id.len() <= 256
+                && !n.id.chars().any(char::is_control)
+                && n.title.len() <= 2048
+                && n.body.len() <= 8192
+        })
+}
+
+/// 작업 상태 알림(예약 실행 시작, 맡긴 일의 결과)을 Windows 알림으로 띄운다. 화면이 저장소에서 받아 와 넘긴다.
+#[tauri::command]
+pub async fn notices(window: WebviewWindow, items: Vec<Notice>) -> Result<(), &'static str> {
+    let label = role(&window);
+    if !matches!(label, "main" | "dock") {
+        return Err("denied");
+    }
+    crate::check_origin(&window, label)?;
+    if !valid(&items) || items.iter().any(|n| !n.id.starts_with(TASK)) {
+        return Err("invalid");
+    }
+    window.state::<Tray>().inbox.lock().unwrap().push(items);
     wake(window.app_handle());
     Ok(())
 }
@@ -161,6 +197,19 @@ fn show_main(app: &AppHandle) -> Result<WebviewWindow, &'static str> {
 }
 
 fn open_inbox(app: &AppHandle, id: &str) -> Result<(), &'static str> {
+    open_page(app, "blueprint", "inboxReady", "relay:open-inbox", id)
+}
+// 알림에는 뜻 없는 값만 있다. 화면이 그 값으로 저장소에 갈 곳을 다시 물어 채팅을 연다.
+fn open_notice(app: &AppHandle, id: &str) -> Result<(), &'static str> {
+    open_page(app, "chat", "notifyReady", "relay:open-notify", id)
+}
+fn open_page(
+    app: &AppHandle,
+    target: &str,
+    flag: &str,
+    event: &str,
+    id: &str,
+) -> Result<(), &'static str> {
     let trial = app.state::<Trial>();
     // 포트 교체가 끝날 때까지 클릭된 ID를 보관하고 새 창이 구독한 뒤 보낸다.
     let _guard = trial.opening.lock().unwrap();
@@ -173,13 +222,19 @@ fn open_inbox(app: &AppHandle, id: &str) -> Result<(), &'static str> {
     let page = if integrated {
         show_main(app)?
     } else {
-        crate::open_locked(app, "blueprint", None)?;
-        trial.window(app, "app-blueprint").ok_or("blueprint")?
+        crate::open_locked(app, target, None)?;
+        trial
+            .window(app, &format!("app-{target}"))
+            .ok_or("window")?
     };
-    switch::ready(&page, "document.documentElement.dataset.inboxReady==='1'")?;
+    switch::ready(
+        &page,
+        &format!("document.documentElement.dataset.{flag}==='1'"),
+    )?;
     crate::authorize(&page, "main")?;
     page.eval(format!(
-        "dispatchEvent(new CustomEvent('relay:open-inbox',{{detail:{{id:{}}}}}))",
+        "dispatchEvent(new CustomEvent({},{{detail:{{id:{}}}}}))",
+        json!(event),
         json!(id)
     ))
     .map_err(|_| "inbox")
@@ -600,7 +655,10 @@ unsafe fn run(
                         let id = state.inbox.lock().unwrap().active.take();
                         if let Some(id) = id.filter(|_| msg.lParam.0 as u32 == NIN_BALLOONUSERCLICK)
                         {
-                            let _ = open_inbox(app, &id);
+                            let _ = match id.strip_prefix(TASK) {
+                                Some(notice) => open_notice(app, notice),
+                                None => open_inbox(app, &id),
+                            };
                         }
                         wake(app);
                     }

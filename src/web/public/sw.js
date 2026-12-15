@@ -54,6 +54,34 @@ self.addEventListener("activate", (event) => {
   })());
 });
 
+/* 작업 상태 알림. 서버가 보낸 글을 그대로 띄운다. 화면이 닫혀 있어도 된다.
+   알림에는 뜻을 담지 않은 값만 실려 있고, 누르면 화면이 그 값으로 갈 곳을 다시 묻는다(src/web/sw-web.ts와 같은 처리다). */
+self.addEventListener("push", (event) => {
+  let data = {};
+  try { data = event.data?.json() ?? {}; } catch { /* 읽지 못한 푸시도 무언가는 보여야 한다(브라우저가 조용한 푸시를 막는다). */ }
+  const text = (value, fallback) => (typeof value === "string" && value ? value : fallback);
+  event.waitUntil(self.registration.showNotification(text(data.title, "Relay"), {
+    body: text(data.body, "작업 상태가 바뀌었어요."), icon: "/icons/app-192.png", badge: "/icons/app-192.png", lang: "ko",
+    ...(typeof data.tag === "string" ? { tag: data.tag, renotify: true } : {}), ...(typeof data.at === "number" ? { timestamp: data.at } : {}),
+    data: { id: typeof data.id === "string" ? data.id : null },
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const id = event.notification.data?.id;
+  const notice = typeof id === "string" && /^ntf_[A-Za-z0-9_-]{8,64}$/.test(id) ? id : null;
+  event.waitUntil((async () => {
+    const [open] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (open?.focus) {
+      if (notice) open.postMessage({ type: "relay-open-notify", id: notice });
+      await open.focus();
+      return;
+    }
+    await self.clients.openWindow(notice ? `/?notify=${notice}` : "/");
+  })());
+});
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);

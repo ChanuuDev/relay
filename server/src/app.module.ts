@@ -29,6 +29,8 @@ import { ImportService } from "./import/import.service.js";
 import { StorageImportController } from "./import/storage-import.controller.js";
 import { StorageImportService } from "./import/storage-import.service.js";
 import { MaintenanceService } from "./maintenance/maintenance.service.js";
+import { NotifyController } from "./notify/notify.controller.js";
+import { NotifyService } from "./notify/notify.service.js";
 import { NotesController } from "./notes/notes.controller.js";
 import { NotesService } from "./notes/notes.service.js";
 import { NotesIndexController } from "./notes/index.controller.js";
@@ -53,14 +55,14 @@ export class AppModule implements NestModule {
     return {
       module: AppModule,
       imports: [DatabaseModule.forRoot(db), ...(options.schedule === false ? [] : [ScheduleModule.forRoot()])],
-      controllers: [HealthController, AuthController, DevicesController, SessionsController, NotesIndexController, NotesController, CalculatorController, ImportController, StorageController, StorageImportController, SpaceController, ChatController, ExecutionController,
+      controllers: [HealthController, AuthController, DevicesController, SessionsController, NotesIndexController, NotesController, CalculatorController, ImportController, StorageController, StorageImportController, SpaceController, ChatController, ExecutionController, NotifyController,
         // 이 PC의 데이터 서비스에는 다른 PC가 붙지 않고 서버 파일도 없다.
         ...(config.local ? [] : [FilesController, PcsController, AgentController]),
         TasksController, BoardController, EventsController, HolidaysController, ActivityController, BlueprintsController, BotsController, DeliveriesController, InboxController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: "RELAY_LOG", useValue: options.log !== false },
-        AuthService, StorageService, ChatSignals, ChatService, SpaceService, ExecutionService, DevicesService, SessionsService, NotesService, NotesIndexService, CalculatorService, FilesService, ImportService, StorageImportService, MaintenanceService, PcBroker, PlannerService, HolidaysService, BlueprintsService,
+        AuthService, StorageService, ChatSignals, ChatService, SpaceService, ExecutionService, NotifyService, DevicesService, SessionsService, NotesService, NotesIndexService, CalculatorService, FilesService, ImportService, StorageImportService, MaintenanceService, PcBroker, PlannerService, HolidaysService, BlueprintsService,
         { provide: APP_FILTER, useClass: RelayErrorFilter },
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },

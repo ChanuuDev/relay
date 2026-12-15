@@ -99,6 +99,13 @@
       "when": 1797206400000,
       "tag": "0013_spaces",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797379200000,
+      "tag": "0014_notifications",
+      "breakpoints": true
     }
   ]
 }

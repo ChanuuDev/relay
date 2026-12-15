@@ -27,6 +27,9 @@ import { OrcaBotAdapter } from "../bots/orca.adapter";
 import { LocalServiceProfiles, NO_PROFILES } from "../bots/webhook-profiles";
 import { WebhookBotAdapter } from "../bots/webhook.adapter";
 import { startBotDispatcher } from "../bots/dispatcher";
+import { HostedNotify, NOTIFY_API, serveNotify, type NotifyBackend } from "../notify/api";
+import { LocalNotify } from "../notify/local";
+import { NoticeOutbox } from "../notify/outbox";
 import { CalculatorStore, parseHistoryAction } from "../calculator/calculator.store";
 import { parseBoardAction, parseEventBatch, parseEventFilter, parseTaskBatch, parseTaskFilter, PlannerStore } from "../planner/planner.store";
 import { startHolidaySync, syncLocalHolidays } from "../planner/holidays";
@@ -92,11 +95,13 @@ export interface Features {
   chat?: ChatApiService;
   /** Relay 내장 봇의 설정·성격(SOUL.md)·기억(/api/v1/bots/native*). 봇이 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
   nativeBots?: NativeBotApiContext;
+  /** 작업 상태 알림. 채팅 저장소를 쓰면 그 저장소로 넘기고, 아니면 이 PC가 답한다. */
+  notify?: NotifyBackend;
   hasActiveWork?: () => boolean;
 }
 
 /** 세션 조회는 service(읽기 전용 연결)로 한다. 쓰기는 features에 준 저장소로만 하며 모두 같은 출처 JSON만 받는다. 자료를 PostgreSQL에 두면 service가 없고, 그 경로는 모두 원격 처리기가 데이터 서비스로 넘긴다. */
-export function handler(service: SessionService | null, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots, hasActiveWork }: Features = {}) {
+export function handler(service: SessionService | null, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots, notify, hasActiveWork }: Features = {}) {
   // 보안 헤더에 이 프로세스의 ID를 더한다. `relay web --close`가 이 값으로 종료할 서버를 찾는다.
   const pid = { [PID_HEADER]: String(process.pid) };
   const headers = { ...securityHeaders(config.webPort), ...pid };
@@ -422,8 +427,26 @@ export function handler(service: SessionService | null, config: Config, { notes,
       return Response.json(result.body, { status: result.status, headers });
     } catch (error) { return failed(error, "GET, POST"); }
   };
+  /** 작업 상태 알림 API. 이 화면에서 보낸 요청만 받는다(받아 간 알림은 다시 주지 않으므로 다른 곳에서 가져가면 안 된다). */
+  const serveNotices = async (request: Request, url: URL) => {
+    try {
+      if (!notify) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+      if (request.method !== "GET" && request.method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "GET 조회와 POST만 허용합니다.", 2, 405);
+      let body: unknown;
+      if (request.method === "POST") { checkWrite(request, config.webPort); body = await readBody(request); }
+      else {
+        checkRequest(request, config.webPort);
+        const site = request.headers.get("sec-fetch-site");
+        if (site !== null && site !== "same-origin" && site !== "none") throw new RelayError("FORBIDDEN", "이 화면에서 보낸 요청만 받습니다.", 2, 403);
+      }
+      const result = await serveNotify(notify, request.method, url.pathname, queryOf(url), body);
+      if (!result) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+      return Response.json(result.body, { status: result.status, headers });
+    } catch (error) { return failed(error, "GET, POST"); }
+  };
   const local = (request: Request): Response | Promise<Response> => {
     const target = new URL(request.url);
+    if (notify && NOTIFY_API.test(target.pathname)) return serveNotices(request, target);
     if (INDEX_API.test(target.pathname)) return serveNotesIndex(request, target);
     if (blueprints?.store && BLUEPRINT_API.test(target.pathname)) return serveBlueprints(request, target);
     if (chat && CHAT_API.test(target.pathname)) return serveChats(request, target);
@@ -485,7 +508,24 @@ export function startServer(config: Config) {
   const local = hostsChat(config) ? null : openLocal(config, host);
   // Relay 내장 봇: Relay가 에이전트 CLI를 직접 띄운다. 다른 앱(Orca)이 꺼져 있어도 채팅이 된다.
   let nativeBotApi: NativeBotApiContext;
-  const nativeBots = createNativeBots(config, local?.db ?? null, { changed: () => void nativeBotApi.changed?.() });
+  // 작업 상태 알림: 로컬 전용 설정에서는 이 PC가 기록하고, 채팅 저장소를 쓰면 저장소가 기록한다(이 PC는 접수 전에 실패한 예약 회차만 알린다).
+  const titles = local ? new ChatStore(local.db) : null;
+  const localNotify = titles ? new LocalNotify(path.join(config.dataDirectory, "notify.json"), { title: (id) => titles.thread(id)?.title ?? null }) : null;
+  let outbox: NoticeOutbox | null = null;
+  const nativeBots = createNativeBots(config, local?.db ?? null, {
+    changed: () => void nativeBotApi.changed?.(),
+    scheduled: (run, schedule, plannedAt) => localNotify?.scheduled(run.id, schedule, plannedAt),
+    scheduleFailed: (schedule, plannedAt, error) => {
+      if (localNotify) localNotify.scheduleFailed(schedule, plannedAt);
+      else void outbox?.add({ scheduleId: schedule.id, plannedAt, botId: schedule.botId, title: schedule.title, threadId: schedule.threadId, error, at: Date.now() }).catch(() => { /* 남겨 두었다가 다시 보낸다 */ });
+    },
+  });
+  if (nativeBots.hosted) outbox = new NoticeOutbox(path.join(config.dataDirectory, "notify-outbox.json"), nativeBots.hosted.link);
+  if (localNotify) {
+    // 실행기가 실제로 뜬 뒤(받아들였거나 줄 서기가 아닌 진행)와 끝난 뒤에만 남긴다. 줄 서기와 시작 허가는 알리지 않는다.
+    nativeBots.runner.onProgress((run) => { if (run.state === "running" && (run.accepted || (run.activity && !run.activity.queued))) localNotify.started(run); });
+    nativeBots.runner.onSettled((run) => localNotify.ended(run));
+  }
   const profiles = config.remote?.local ? new LocalServiceProfiles(config) : null;
   const botRegistry = new BotRegistry(
     [
@@ -514,6 +554,7 @@ export function startServer(config: Config) {
   try {
     server = Bun.serve({ hostname: config.webHost, port: config.webPort,
       fetch: handler(local?.service ?? null, config, { ...local?.features, files: { launch: systemLauncher }, index: { engine: () => local?.index ?? null, host }, blueprints: { store: local?.blueprints ?? null, registry: botRegistry }, chat, nativeBots: nativeBotApi,
+        notify: localNotify ?? (hosted ? new HostedNotify(hosted.link) : undefined),
         hasActiveWork: () => !!legacyChat?.busy || !!executor?.busy || nativeBots.store.liveCounts().size > 0 }),
       maxRequestBodySize: config.mode === "remote" ? 256 * 1024 * 1024 : MAX_IMPORT_BYTES, development: false, reusePort: false });
   } catch (error) {
@@ -531,7 +572,7 @@ export function startServer(config: Config) {
       if (receipt) local.blueprints.updateDelivery(id, receipt);
     })().catch(() => { /* 화면이 다시 물을 때 적는다. */ });
   });
-  if (executor) executor.start();
+  if (executor) { executor.start(); void outbox?.flush().catch(() => {}); }
   else {
     // 서버가 꺼진 사이에 끝났거나 아직 도는 봇의 차례에 다시 붙고, 줄 서 있던 차례를 잇는다.
     try { nativeBots.runner.start(); } catch { /* 봇 실행기가 서지 못해도 화면은 연다. */ }
@@ -554,6 +595,7 @@ export function startServer(config: Config) {
     if (stopped) return;
     stopped = true;
     clearInterval(timer);
+    localNotify?.close(); outbox?.stop();
     legacyChat?.close(); executor?.close(); nativeBots.scheduler.stop(); nativeBots.runner.close(); nativeBots.accounts.close(); agent.stop(); botDispatcher?.stop(); holidays.stop(); indexer?.stop(); host?.stop();
     await server.stop(false);
     local?.close();

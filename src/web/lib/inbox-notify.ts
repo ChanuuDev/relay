@@ -1,9 +1,13 @@
 import type { InboxMessage } from "@relay/core";
+import { taskNotifyOn } from "./task-notify";
 
 /* 봇이 일을 마쳤다는 운영체제 알림. 바탕화면(blueprint.ts)과 독바 창(dock.tsx)이 함께 쓴다.
    창마다 알리면 창 수만큼 같은 알림이 뜨므로, 늘 하나만 떠 있는 그 둘만 알린다. */
 
 let permissionPrompted = false;
+
+/** Relay 봇이 끝낸 전달은 작업 상태 알림이 그 결과 한 건으로 알린다. 이 기기에서 그 알림을 받는 중이면 수신함 알림은 건너뛴다. 수신함에만 있는 완료(다른 앱의 봇·웹훅)는 그대로 알린다. */
+const covered = (message: InboxMessage) => message.adapterId === "native" && message.deliveryId !== null && taskNotifyOn();
 
 /** 브라우저에서 운영체제 알림 권한을 사용자가 누른 때에 묻는다(Windows 앱은 앱이 알림을 띄운다). */
 export function requestOsNotificationPermission() {
@@ -19,7 +23,7 @@ export function finishedWatcher() {
   let seeded = false;
   return (items: InboxMessage[]): InboxMessage[] => {
     if (typeof document !== "undefined" && document.documentElement.dataset.previewInbox === "1") {
-      const completed = items.filter((m) => m.state === "finished" || m.readAt !== null).slice(0, 100);
+      const completed = items.filter((m) => (m.state === "finished" || m.readAt !== null) && !covered(m)).slice(0, 100);
       window.dispatchEvent(new CustomEvent("relay:preview-inbox", { detail: completed.map((m) =>
         m.readAt === null ? notification(m) : { id: m.id, read: true }) }));
     }
@@ -54,6 +58,7 @@ function notification(message: InboxMessage) {
 
 /** 운영체제 알림을 띄운다. open은 브라우저의 알림을 눌렀을 때 부른다(Windows 앱에서는 앱이 relay:open-inbox로 알려 준다). */
 export function notifyFinished(message: InboxMessage, open?: () => void) {
+  if (covered(message)) return;
   const { title, body } = notification(message);
 
   // Windows 앱(desktop-tauri/src/bridge.js)은 이 이벤트를 가로채 preventDefault()를 부르고 Windows 알림을 띄운다.

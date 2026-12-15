@@ -112,12 +112,14 @@ export class HostedBotAdapter extends NativeBotAdapter {
     return { ...schedule, running: this.scheduleRunning(schedule) };
   }
 
-  override async runSchedule(schedule: BotSchedule): Promise<Started> {
+  override async runSchedule(schedule: BotSchedule, plannedAt: number | null = null): Promise<Started> {
     const ready = this.ready(nativeTargetId(schedule.botId));
     if ("error" in ready) return ready;
     try {
       const opened = await this.openTurn({
         requestId: `sch_${randomUUID()}`, kind: "schedule", botId: nativeBotIdOf(ready.bot.id), title: clip(`예약: ${schedule.title}`, MAX_CHAT_TITLE), text: schedule.text, threadId: schedule.threadId, deliveryId: null, keep: schedule.keep,
+        // 제때 스스로 돈 회차만 예약 ID와 원래 예정 시각을 싣는다. 저장소가 이 값으로 회차를 가려 시작과 끝을 한 번씩 알린다.
+        schedule: plannedAt === null ? null : { id: schedule.id, plannedAt },
       });
       return { threadId: opened.threadId };
     } catch (error) {

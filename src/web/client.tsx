@@ -33,6 +33,7 @@ import { AUTO_LAUNCH_INTERVAL, autoLaunchServer } from "./lib/launch";
 import { listLocation, navigate, useUI } from "./lib/store";
 import { isMobileWidth, useDesktop } from "./lib/desktop-store";
 import { listenIntents } from "./lib/app-intent";
+import { bootTaskNotify, listenNotices } from "./lib/task-notify";
 import { copyText } from "./lib/feedback";
 import { applyTheme, isDark, readTheme, watchSystemTheme } from "./lib/theme";
 import { applyPalette, followLook, readPalette } from "./lib/palette";
@@ -75,6 +76,9 @@ if ("relayPreview" in window) {
 } else if (popoutApp) rememberBounds(popoutApp);
 // 다른 창에서 이 앱에 시킨 일(이 메모를 열기, 이 파일을 보기 등)을 받는다.
 listenIntents();
+// 작업 상태 알림을 누르고 들어온 화면이면 그 결과를 연다. 설치한 앱은 구독이 바뀌었는지도 한 번 본다.
+listenNotices();
+if (!popoutApp) bootTaskNotify(true);
 
 /** 서버가 다른 화면 빌드로 다시 떴으면(relay web --reload, 재설치) 새 화면으로 바꾼다.
  *  입력 중이거나 끊기면 안 되는 일(hold.ts)이 있으면 끊지 않고 알리며(true), 일이 끝나거나 탭이 가려지면 그때 새로 고친다.

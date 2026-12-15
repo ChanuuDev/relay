@@ -1,7 +1,7 @@
 import type { BotEngineBinding, BotScheduleRule, ChatActivity, ChatAttachment, ChatExcluded, NativeBotRate } from "@relay/core";
 import { bigint, boolean, customType, doublePrecision, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 
-/* 채팅·봇 실행·이관·스페이스 테이블(0010~0013). 제약과 인덱스의 원본은 server/drizzle의 SQL이고 여기에는 질의에 쓰는 열만 적는다. */
+/* 채팅·봇 실행·이관·스페이스·알림 테이블(0010~0014). 제약과 인덱스의 원본은 server/drizzle의 SQL이고 여기에는 질의에 쓰는 열만 적는다. */
 
 const stamp = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const count = (name: string) => bigint(name, { mode: "number" });
@@ -41,6 +41,8 @@ export const chatTurns = pgTable("chat_turns", {
   expectedVersion: count("expected_version").notNull().default(0), contextEpoch: count("context_epoch").notNull().default(0), contextStartId: text("context_start_id"),
   contextPolicy: jsonb("context_policy").$type<ContextPolicy>().notNull().default({}),
   botId: text("bot_id"), botName: text("bot_name"), sourceBotId: text("source_bot_id"), sourceBotName: text("source_bot_name"), spaceId: text("space_id"), workDir: text("work_dir"), workScope: text("work_scope").notNull().default(""),
+  /** 예약이 제때 스스로 돈 회차(예약 ID와 원래 예정 시각). 알림이 회차를 가리는 데 쓴다. */
+  scheduleId: text("schedule_id"), plannedAt: stamp("planned_at"),
   state: text("state").notNull(), error: text("error"), acceptedAt: stamp("accepted_at"), createdAt: stamp("created_at").notNull().defaultNow(), endedAt: stamp("ended_at"),
 }, (t) => [primaryKey({ columns: [t.userId, t.threadId, t.id] })]);
 
@@ -109,6 +111,27 @@ export const chatDispatch = pgTable("chat_dispatch", {
 export const chatExecutionEvents = pgTable("chat_execution_events", {
   userId: text("user_id").notNull(), runId: text("run_id").notNull(), generation: count("generation").notNull(), eventSeq: count("event_seq").notNull(), kind: text("kind").notNull(), digest: text("digest").notNull(), createdAt: stamp("created_at").notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.userId, t.runId, t.generation, t.eventSeq] })]);
+
+/** 알림 한 건. 사용자·회차·단계마다 한 줄뿐이다(0014). */
+export const notifyEvents = pgTable("notify_events", {
+  userId: text("user_id").notNull(), id: text("id").notNull(), occurrence: text("occurrence").notNull(), stage: text("stage").notNull(), kind: text("kind").notNull(), name: text("name").notNull().default(""),
+  threadId: text("thread_id"), turnId: text("turn_id"), scheduleId: text("schedule_id"), botId: text("bot_id"), deviceId: text("device_id"), plannedAt: stamp("planned_at"),
+  occurredAt: stamp("occurred_at").notNull().defaultNow(), createdAt: stamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
+
+export const notifyEndpoints = pgTable("notify_endpoints", {
+  userId: text("user_id").notNull(), id: text("id").notNull(), kind: text("kind").notNull(), installId: text("install_id").notNull(), tokenId: text("token_id"), deviceId: text("device_id"),
+  label: text("label").notNull().default(""), timeZone: text("time_zone").notNull().default("Asia/Seoul"), pushEndpoint: text("push_endpoint"), p256dh: text("p256dh"), auth: text("auth"),
+  onStart: boolean("on_start").notNull().default(true), onDone: boolean("on_done").notNull().default(true), onFail: boolean("on_fail").notNull().default(true), showTitle: boolean("show_title").notNull().default(false),
+  seenAt: stamp("seen_at"), createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
+
+export const notifyDeliveries = pgTable("notify_deliveries", {
+  userId: text("user_id").notNull(), eventId: text("event_id").notNull(), endpointId: text("endpoint_id").notNull(), state: text("state").notNull(), attempts: integer("attempts").notNull().default(0),
+  nextAt: stamp("next_at").notNull().defaultNow(), expiresAt: stamp("expires_at").notNull(), status: integer("status"), error: text("error"), sentAt: stamp("sent_at"), openedAt: stamp("opened_at"), createdAt: stamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.eventId, t.endpointId] })]);
+
+export const notifyKeys = pgTable("notify_keys", { id: boolean("id").primaryKey().default(true), publicKey: text("public_key").notNull(), privateKey: text("private_key").notNull(), createdAt: stamp("created_at").notNull().defaultNow() });
 
 export const storageIdentity = pgTable("storage_identity", { id: boolean("id").primaryKey().default(true), backendId: text("backend_id").notNull() });
 export const storageBindings = pgTable("storage_bindings", {

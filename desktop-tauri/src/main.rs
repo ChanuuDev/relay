@@ -531,6 +531,7 @@ fn main() {
             dock,
             panel,
             tray::inbox,
+            tray::notices,
             pins::stack::stack,
             pins::receive_drop,
             pins::commit_drop,
@@ -655,6 +656,7 @@ fn run_live(context: tauri::Context<tauri::Wry>, version: String) {
             dock,
             panel,
             tray::inbox,
+            tray::notices,
             pins::stack::stack,
             pins::receive_drop,
             pins::commit_drop,
@@ -741,6 +743,9 @@ fn grant(app: &AppHandle, port: u16) -> tauri::Result<()> {
         ("stack", vec!["stack"], "allow-stack"),
     ] {
         let mut permissions = vec![permission];
+        if id == "notifications" {
+            permissions.push("allow-notices");
+        }
         if id == "apps" {
             permissions.push("allow-show-port");
             permissions.push("allow-app-window");

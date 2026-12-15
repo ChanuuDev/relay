@@ -407,6 +407,9 @@ test("settings: 글자 크기와 셸을 바꾸고, 창 배치를 초기화하고
   await app.getByRole("button", { name: /초기화/ }).tap(); if (await page.getByRole("alertdialog").count()) await confirm(page, /초기화/);
   await fits(page); await shot(page, "settings-desktop");
   await part(/^에이전트 계정/); await expect(app).toContainText("에이전트 계정");
+  // 브라우저 탭에서는 켤 수 없으므로 까닭과 실행 기록으로 가는 길을 보인다.
+  await part(/^알림/); await expect(app.getByRole("switch", { name: "이 기기에서 작업 알림 받기" })).toBeDisabled();
+  await expect(app).toContainText("홈 화면에 추가한 Relay를 열어 이 설정에서 켜 주세요."); await expect(app.getByRole("button", { name: "채팅에서 보기" })).toBeVisible(); await fits(page);
   await part(/^명령/); await app.getByRole("combobox").first().selectOption("bash");
   await part(/^연결과 저장소/); await expect(app).toContainText("RELAY v"); await expect(app).toContainText("연결됨"); await fits(page); await shot(page, "settings-connect");
   await goApp(page, "명령", "command"); await openRight(page);

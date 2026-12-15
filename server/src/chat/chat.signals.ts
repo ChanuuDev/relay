@@ -11,9 +11,17 @@ export class ChatSignals implements OnModuleDestroy {
 
   static device = (userId: string, deviceId: string) => `device/${userId}/${deviceId}`;
   static thread = (userId: string, threadId: string) => `thread/${userId}/${threadId}`;
+  /** 그 사용자의 채팅이나 PC에 무슨 일이든 있으면 깨어난다(작업 상태 알림을 받아 가는 Windows 앱이 기다린다). */
+  static user = (userId: string) => `user/${userId}`;
 
   notify(...keys: string[]) {
-    for (const key of keys) for (const wake of this.waiting.get(key) ?? []) wake();
+    const users = new Set<string>();
+    for (const key of keys) {
+      for (const wake of this.waiting.get(key) ?? []) wake();
+      const owner = /^(?:thread|device)\/([^/]+)\//.exec(key)?.[1];
+      if (owner) users.add(ChatSignals.user(owner));
+    }
+    for (const key of users) for (const wake of this.waiting.get(key) ?? []) wake();
   }
 
   /** key의 알림이나 시간이 지나기를 기다린다. 서버를 닫는 중이면 바로 돌아온다. */

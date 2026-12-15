@@ -7,6 +7,7 @@ import {
 } from "@relay/core";
 import { schema, type Db } from "../db/database.js";
 import type { ContextPolicy } from "../db/chat-schema.js";
+import { noteEnded } from "../notify/notify.repository.js";
 
 const { botDeviceBindings, botRuns, chatAgentSessions, chatDispatch, chatHandoffs, chatMessages, chatMeta, chatSpaceBots, chatSpaces, chatSteers, chatThreads, chatTurns, nativeBots } = schema;
 
@@ -237,6 +238,8 @@ export type ReserveInput = {
   session: { key: string; resume: boolean } | null; policyDigest: string | null;
   /** 말을 받을 봇과 그 앞의 봇(봇이 바뀔 때만). 없으면 채팅의 봇이다. */
   bot?: { id: string; name: string } | null; sourceBot?: { id: string; name: string } | null;
+  /** 예약이 제때 스스로 돈 회차. */
+  occurrence?: { scheduleId: string; plannedAt: Date } | null;
   /** 이 차례를 접수할 때의 스페이스와 작업 디렉토리. */
   space?: { id: string; workDir: string | null; workScope: string } | null;
   handoff?: { mode: HandoffScope["mode"]; built: BuiltContext; policyVersion: number; digest: string; consented: boolean } | null;
@@ -255,6 +258,7 @@ export async function reserveTurn(tx: Db, thread: ThreadRow, input: ReserveInput
     contextStartId: input.startId, contextPolicy: input.policy, state: "queued", createdAt: at,
     botId: input.bot?.id ?? null, botName: input.bot?.name ?? null, sourceBotId: input.sourceBot?.id ?? null, sourceBotName: input.sourceBot?.name ?? null,
     spaceId: input.space?.id ?? null, workDir: input.space?.workDir ?? null, workScope: input.space?.workScope ?? "",
+    scheduleId: input.occurrence?.scheduleId ?? null, plannedAt: input.occurrence?.plannedAt ?? null,
   });
   let seq = thread.nextSeq, added = 1;
   if (!input.inputs?.length) {
@@ -332,9 +336,13 @@ export async function acceptTurn(tx: Db, thread: ThreadRow, turn: TurnRow, devic
 export const waitingMessages = (turn: TurnRow) => and(eq(chatMessages.userId, turn.userId), eq(chatMessages.threadId, turn.threadId),
   eq(chatMessages.turnId, turn.id), eq(chatMessages.role, "user"), eq(chatMessages.state, "working"), eq(chatMessages.delivered, false));
 
-export type Ending = { state: "done" | "failed" | "stopped" | "uncertain"; text?: string; activity?: MessageRow["activity"]; error: string | null; model?: string | null; externalRef?: Record<string, unknown> | null };
+export type Ending = {
+  state: "done" | "failed" | "stopped" | "uncertain"; text?: string; activity?: MessageRow["activity"]; error: string | null; model?: string | null; externalRef?: Record<string, unknown> | null;
+  /** 실행기가 이 말을 받아들인 적이 있는지. 시작도 못 한 예약 회차를 가리는 데 쓴다. */
+  ran?: boolean;
+};
 
-/** 차례를 끝낸다(uncertain이면 사람이 확인할 때까지 붙잡아 둔다). 답·차례·채팅·실행권을 함께 바꾼다. */
+/** 차례를 끝낸다(uncertain이면 사람이 확인할 때까지 붙잡아 둔다). 답·차례·채팅·실행권을 함께 바꾸고, 끝이 정해졌으면 알림 한 건을 같은 트랜잭션에 남긴다. */
 export async function finishTurn(tx: Db, thread: ThreadRow, turn: TurnRow, ending: Ending) {
   const at = new Date(), held = ending.state === "uncertain";
   await tx.update(chatTurns).set({ state: ending.state, error: ending.error, endedAt: held ? null : at, ...(ending.model ? { observedModel: ending.model } : {}) }).where(oneTurn(turn));
@@ -351,6 +359,7 @@ export async function finishTurn(tx: Db, thread: ThreadRow, turn: TurnRow, endin
     state: ending.state === "failed" || held ? "failed" : "idle", error: ending.state === "failed" || held ? ending.error : null, updatedAt: at, lastMessageAt: at, ...preview,
     ...(ending.externalRef === undefined ? {} : { externalRef: ending.externalRef }),
   }).where(oneThread(thread));
+  if (ending.state !== "uncertain") await noteEnded(tx, thread, turn, { state: ending.state, error: ending.error, ran: ending.ran });
 }
 
 /** 도는 차례에 더한 말을 기다리는 답 앞에 끼운다. */

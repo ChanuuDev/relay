@@ -210,6 +210,32 @@ describe("예약 실행", () => {
     expect(store.schedule(daily.id)!.lastError).toContain("꺼 둔 봇");
   });
 
+  test("제때 돈 회차는 원래 예정 시각을 함께 넘기고, 시작하지 못하면 그 회차로 알린다. 직접 돌린 것은 회차가 아니다", async () => {
+    const seen: (number | null)[] = [], failed: { id: string; plannedAt: number; error: string }[] = [];
+    let broken = false;
+    const watched = new BotScheduler({
+      store, now: () => clock,
+      adapter: { scheduleRunning: () => false, runSchedule: (_schedule: unknown, plannedAt: number | null = null) => { seen.push(plannedAt); return broken ? { error: "실행기를 찾지 못했습니다." } : { threadId: "thr_x" }; } } as never,
+      failed: (item, plannedAt, error) => failed.push({ id: item.id, plannedAt, error }),
+    });
+    const daily = schedule();
+    // 15초마다 보므로 조금 늦게 돌아도 회차는 원래 시각이다.
+    clock = at(2026, 12, 11, 9) + 20_000;
+    watched.tick();
+    await Bun.sleep(0);
+    expect(seen).toEqual([at(2026, 12, 11, 9)]);
+    expect(failed).toEqual([]);
+    broken = true;
+    clock = at(2026, 12, 12, 9);
+    watched.tick();
+    await Bun.sleep(0);
+    expect(failed).toEqual([{ id: daily.id, plannedAt: at(2026, 12, 12, 9), error: "실행기를 찾지 못했습니다." }]);
+    await watched.run(store.schedule(daily.id)!);
+    expect(seen.at(-1)).toBeNull();
+    expect(failed).toHaveLength(1);
+    watched.stop();
+  });
+
   test("고치면 다음 시각을 새로 세고, 다른 쪽이 먼저 잡은 예약은 돌지 않으며, 봇을 지우면 예약도 지워진다", () => {
     const made = schedule();
     expect(store.updateSchedule(made.id, { rule: { kind: "every", minutes: 10 } })!.nextAt).toBe(clock + 600_000);

@@ -89,6 +89,8 @@ export type ExecutionOpenInput = {
   threadId: string | null; deliveryId: string | null;
   /** 앞선 대화를 이어 갈지. 아니면 매번 새 세션으로 시작하고 앞 대화도 넘기지 않는다. */
   keep: boolean;
+  /** 예약이 제때 스스로 돈 회차. 직접 누른 「지금 실행」에는 없다(수동 실행으로 본다). */
+  schedule?: { id: string; plannedAt: number } | null;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -205,12 +207,18 @@ export function parseExecutionReport(value: unknown): ExecutionReport {
   };
 }
 
+function parseOccurrence(value: unknown): { id: string; plannedAt: number } {
+  const item = record(value, "schedule");
+  return { id: id(item.id, "schedule.id"), plannedAt: integer(item.plannedAt, "schedule.plannedAt", 1) };
+}
+
 export function parseExecutionOpen(value: unknown): ExecutionOpenInput {
   const body = record(value);
   if (body.kind !== "delivery" && body.kind !== "schedule") invalid("kind: delivery·schedule 가운데 하나여야 합니다.");
   return {
     requestId: id(body.requestId, "requestId"), kind: body.kind as "delivery", adapterId: id(body.adapterId, "adapterId"), targetId: text(body.targetId, "targetId", 200), botId: id(body.botId, "botId"),
     title: text(body.title, "title", 400), text: text(body.text, "text", 400_000), threadId: optionalId(body.threadId, "threadId"), deliveryId: optionalId(body.deliveryId, "deliveryId"), keep: body.keep === true,
+    ...(body.kind === "schedule" && body.schedule !== undefined && body.schedule !== null ? { schedule: parseOccurrence(body.schedule) } : {}),
   };
 }
 

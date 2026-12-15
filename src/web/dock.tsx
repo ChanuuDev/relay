@@ -14,6 +14,7 @@ import { isUpright, readLook, SLIDE_MS, storedLook, storeLook, type DockLook } f
 import { groupedApps, readPins, type DockPin } from "./lib/dock-pins";
 import { DOCK_ORDER_KEY, readDockOrder, writeDockOrder, writeShown } from "./lib/dock-order";
 import { finishedWatcher, notifyFinished } from "./lib/inbox-notify";
+import { bootTaskNotify } from "./lib/task-notify";
 import { canPopOut, popoutInfo } from "./lib/popout";
 import { followLook } from "./lib/palette";
 import { applyTheme, readTheme, watchSystemTheme } from "./lib/theme";
@@ -298,4 +299,6 @@ function DockWindow() {
 
 const pages: Record<string, () => ReactNode> = { "/dock-settings": DockSettingsPage, "/dock-stack": DockStackPage };
 const Page = pages[location.pathname] ?? DockWindow;
+// 독바는 늘 떠 있으므로 작업 상태 알림을 받아 와 앱에 넘긴다(바탕화면 창과 겹치면 한 창만 받는다).
+bootTaskNotify(true);
 createRoot(document.getElementById("root")!).render(<StrictMode><Page /></StrictMode>);

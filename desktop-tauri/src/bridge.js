@@ -2,6 +2,12 @@
   if (window !== top || location.href !== __TARGET__) return;
   const invoke = (name, args) => window.__TAURI_INTERNALS__.invoke(name, args);
   const failed = () => console.error("Preview bridge request failed");
+  // 이 앱은 작업 상태 알림을 Windows 알림으로 띄울 수 있다. 설정의 「알림」과 받아 오는 창이 이 표시를 본다.
+  const able = () => {
+    document.documentElement.dataset.taskNotify = "1";
+  };
+  if (document.documentElement) able();
+  else addEventListener("DOMContentLoaded", able, { once: true });
   if (location.pathname === "/" || location.pathname === "/dock-settings") {
     const mark = ({ glass }) => {
       if (glass && document.documentElement) document.documentElement.dataset.nativeGlass = "1";
@@ -45,6 +51,7 @@
     if (document.documentElement) mark();
     else addEventListener("DOMContentLoaded", mark, { once: true });
     addEventListener("relay:preview-inbox", ({ detail }) => invoke("inbox", { items: detail }).catch(failed));
+    addEventListener("relay:task-notices", ({ detail }) => invoke("notices", { items: detail }).catch(failed));
     addEventListener("relay:os-notify", (event) => event.preventDefault());
   }
   // 브라우저에 남은 미전송함과 이미 서버로 나간 쓰기 요청은 별도로 확인한다.
