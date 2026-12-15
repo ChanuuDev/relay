@@ -71,6 +71,62 @@ test("home: 홈의 두 줄 바로가기와 전체 앱, 메모 탐색과 검색 �
   expect(errors).toEqual([]);
 });
 
+test("brand: 홈 제목은 B4 Azure 로고이고, 좁은 화면과 가로 화면·밝고 어두운 화면에서 단추와 겹치지 않으며 Relay로 한 번만 읽힌다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto(env.url);
+  const head = page.locator(".mh-head"), heading = head.getByRole("heading", { level: 1 });
+  // 그림은 읽지 않고 이름만 한 번 읽는다.
+  await expect(heading).toHaveAccessibleName("Relay");
+  await expect(heading).toHaveText("Relay");
+  await expect(heading.locator("svg[aria-hidden='true']")).toHaveCount(2);
+  const measure = () => head.evaluate((element) => {
+    const box = (target: Element | null) => { const rect = target!.getBoundingClientRect(); return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height }; };
+    const logo = Array.from(element.querySelectorAll("h1 svg")).find((svg) => getComputedStyle(svg).display !== "none")!;
+    return { menu: box(element.querySelector('button[aria-label="앱 메뉴"]')), title: box(element.querySelector("h1")), options: box(element.querySelector('button[aria-label="홈 옵션"]')), logo: box(logo), kind: logo.getAttribute("class"), view: innerWidth };
+  });
+  for (const [width, height] of [[320, 640], [375, 812], [430, 932], [844, 390]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(head.locator(".b4-horizontal")).toBeVisible();
+    const found = await measure();
+    expect(found.kind).toContain("b4-horizontal");
+    // 03 가로형은 높이 28px에서 원본 비율(596 × 196) 그대로다.
+    expect(found.logo.height).toBeCloseTo(28, 0);
+    expect(found.logo.width / found.logo.height).toBeCloseTo(596 / 196, 1);
+    // 앱 메뉴 · 로고 · 홈 옵션이 서로 겹치지 않고 화면 안에 있다.
+    expect(found.menu.right).toBeLessThanOrEqual(found.title.left);
+    expect(found.title.right).toBeLessThanOrEqual(found.options.left);
+    expect(found.menu.left).toBeGreaterThanOrEqual(0); expect(found.options.right).toBeLessThanOrEqual(found.view);
+    expect(found.logo.left).toBeGreaterThanOrEqual(found.title.left); expect(found.logo.right).toBeLessThanOrEqual(found.title.right);
+    expect(await overflow(page)).toEqual({ body: [], page: 0 });
+    await shot(page, `brand-home-${width}`);
+  }
+  // 양쪽 단추를 두고 남는 폭이 모자라면 02 워드마크(높이 24px)로 바꾼다.
+  await page.setViewportSize({ width: 250, height: 640 });
+  await expect(head.locator(".b4-wordmark")).toBeVisible();
+  await expect(head.locator(".b4-horizontal")).toBeHidden();
+  const narrow = await measure();
+  expect(narrow.logo.height).toBeCloseTo(24, 0);
+  expect(narrow.menu.right).toBeLessThanOrEqual(narrow.title.left); expect(narrow.title.right).toBeLessThanOrEqual(narrow.options.left);
+  await page.setViewportSize({ width: 390, height: 844 });
+  // 밝은 화면은 흰 바탕에 코발트·하늘색·검정, 어두운 화면은 짙은 네이비에 밝은 블루·시안·흰색이다. 배경화면이 무엇이든 로고 뒤는 단색이다.
+  const colors = () => head.evaluate((element) => {
+    const fill = (name: string) => getComputedStyle(element.querySelector(`.b4-horizontal .${name}`)!).fill;
+    const title = getComputedStyle(element.querySelector("h1")!);
+    return [title.backgroundColor, fill("b4-top"), fill("b4-bottom"), fill("b4-word"), title.boxShadow, title.borderTopWidth];
+  });
+  for (const [theme, expected] of [
+    ["light", ["rgb(255, 255, 255)", "rgb(20, 62, 215)", "rgb(56, 184, 255)", "rgb(0, 0, 0)", "none", "0px"]],
+    ["dark", ["rgb(8, 21, 47)", "rgb(102, 140, 255)", "rgb(102, 217, 255)", "rgb(255, 255, 255)", "none", "0px"]],
+  ] as const) {
+    await page.evaluate((value) => localStorage.setItem("relay-theme", value), theme);
+    await page.reload();
+    await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+    expect(await colors()).toEqual([...expected]);
+    await shot(page, `brand-home-${theme}`);
+  }
+  expect(errors).toEqual([]);
+});
+
 test("shell: 왼쪽은 현재 앱의 메뉴와 하단 전체 앱·설정을 보여 준다", async ({ page }) => {
   const errors = watchErrors(page);
   await openMobile(page);

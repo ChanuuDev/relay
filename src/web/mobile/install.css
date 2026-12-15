@@ -6,7 +6,10 @@
 .m-install svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .m-install-top { display: flex; height: var(--m-bar); align-items: center; }
 .m-install-hero { display: flex; flex-direction: column; align-items: center; padding: 14px 0 26px; text-align: center; }
-.m-install-hero img { display: block; width: 104px; height: 104px; filter: drop-shadow(0 18px 28px color-mix(in srgb, #1062f5 34%, transparent)); }
+/* B4 Azure 04 아이콘 조합형. 원본 비율(604 × 184)로 폭 144px이고 테두리나 그림자를 더하지 않는다. 글자는 밝은 화면에서 코발트, 어두운 화면에서 흰색이다. */
+.m-install-hero svg.b4 { display: block; width: 144px; height: auto; aspect-ratio: 604 / 184; margin: 30px 0; stroke: none; }
+.m-install-hero .b4-word { fill: #143ED7; }
+.dark .m-install-hero .b4-word { fill: #FFFFFF; }
 .m-install-hero h1 { margin: 20px 0 0; font-size: 28px; line-height: 36px; font-weight: 700; letter-spacing: -.035em; text-wrap: balance; }
 .m-install-hero p { max-width: 300px; margin: 8px 0 0; color: var(--muted-foreground); font-size: 15px; line-height: 24px; text-wrap: balance; }
 .m-install-card { padding: 20px; border: 1px solid var(--m-edge); border-radius: 24px; background: var(--m-glass); }

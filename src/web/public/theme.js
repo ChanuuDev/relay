@@ -19,6 +19,9 @@
   if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
     var view = document.querySelector('meta[name="viewport"]');
     if (view) view.content += ", maximum-scale=1";
+    // 설치 안내를 거치지 않고 일반 주소를 바로 홈 화면에 추가해도 모바일 아이콘(B4 Azure)이 쓰이게 한다. iOS는 추가하는 순간의 이 링크를 읽는다.
+    var touch = document.querySelector('link[rel="apple-touch-icon"]');
+    if (touch) touch.href = "/icons/mobile/apple-touch-180.png";
   }
   // 휴대폰 홈 화면에서 시작한 앱에는 설치할 때 쓴 매니페스트를 이어 준다(기존 전체화면 설치도 독립 창으로 갱신되도록).
   if ((matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches) && matchMedia("(pointer: coarse)").matches) {

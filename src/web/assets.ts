@@ -36,6 +36,12 @@ import mobileViewer from "./public/icons/mobile/viewer.svg" with { type: "file" 
 import mobileYoutube from "./public/icons/mobile/youtube.svg" with { type: "file" };
 import mobileDay from "./public/icons/mobile/day.webp" with { type: "file" };
 import mobileNight from "./public/icons/mobile/night.webp" with { type: "file" };
+import mobileApp192 from "./public/icons/mobile/app-192.png" with { type: "file" };
+import mobileApp512 from "./public/icons/mobile/app-512.png" with { type: "file" };
+import mobileMaskable192 from "./public/icons/mobile/maskable-192.png" with { type: "file" };
+import mobileMaskable512 from "./public/icons/mobile/maskable-512.png" with { type: "file" };
+import mobileAppleTouch from "./public/icons/mobile/apple-touch-180.png" with { type: "file" };
+import mobileBadge from "./public/icons/mobile/badge-96.png" with { type: "file" };
 import iconSessions from "./public/icons/sessions.png" with { type: "file" };
 import iconCommand from "./public/icons/command.png" with { type: "file" };
 import iconSettings from "./public/icons/settings.png" with { type: "file" };
@@ -95,12 +101,13 @@ export const mermaidFrameHtml = mermaidFrame as unknown as string;
 const dockPage = (mark: string, title: string): Asset => ({ body: (dockHtml as unknown as string).replace("%RELAY_BUILD%", buildId).replace("data-dock-window", mark).replace("Relay 독바", title), type: "text/html; charset=utf-8" });
 
 /** 휴대폰 설치 안내에만 잇는 매니페스트. 공통 매니페스트와 같은 앱(id·start_url·scope)이고 주소창만 숨긴 독립 창(standalone)을 쓴다.
- *  상단 상태 표시줄(시각·Wi-Fi·알림)을 유지하면서 Relay 배경 색에 맞춘 theme-color를 얹는다. 데스크톱의 제목 표시줄 설정(display_override)은 물려받지 않는다. */
+ *  상단 상태 표시줄(시각·Wi-Fi·알림)을 유지하면서 Relay 배경 색에 맞춘 theme-color를 얹는다. 데스크톱의 제목 표시줄 설정(display_override)은 물려받지 않는다.
+ *  아이콘은 공통 것을 물려받지 않고 모바일 전용(B4 Azure, /icons/mobile/)만 적는다. 공통 그림이 함께 후보가 되면 기기가 어느 쪽을 고를지 알 수 없다. */
 export function mobileManifest() {
-  const { display_override: _, ...common } = JSON.parse(manifest) as Record<string, unknown> & { display_override?: unknown; icons: unknown[] };
+  const { display_override: _, icons: __, ...common } = JSON.parse(manifest) as Record<string, unknown> & { display_override?: unknown; icons: unknown[] };
   return JSON.stringify({
     ...common, display: "standalone", background_color: "#101114", theme_color: "#101114",
-    icons: [...common.icons, ...[192, 512].map((size) => ({ src: `/icons/maskable-${size}.png`, sizes: `${size}x${size}`, type: "image/png", purpose: "maskable" }))],
+    icons: (["any", "maskable"] as const).flatMap((purpose) => [192, 512].map((size) => ({ src: `/icons/mobile/${purpose === "any" ? "app" : "maskable"}-${size}.png`, sizes: `${size}x${size}`, type: "image/png", purpose }))),
   }, null, 2);
 }
 
@@ -149,6 +156,12 @@ export const assets = new Map<string, Asset>([
   ["/icons/mobile/youtube.svg", image(mobileYoutube, "image/svg+xml")],
   ["/icons/mobile/day.webp", image(mobileDay, "image/webp")],
   ["/icons/mobile/night.webp", image(mobileNight, "image/webp")],
+  ["/icons/mobile/app-192.png", image(mobileApp192, "image/png")],
+  ["/icons/mobile/app-512.png", image(mobileApp512, "image/png")],
+  ["/icons/mobile/maskable-192.png", image(mobileMaskable192, "image/png")],
+  ["/icons/mobile/maskable-512.png", image(mobileMaskable512, "image/png")],
+  ["/icons/mobile/apple-touch-180.png", image(mobileAppleTouch, "image/png")],
+  ["/icons/mobile/badge-96.png", image(mobileBadge, "image/png")],
   ["/icons/sessions.png", image(iconSessions, "image/png")],
   ["/icons/command.png", image(iconCommand, "image/png")],
   ["/icons/settings.png", image(iconSettings, "image/png")],

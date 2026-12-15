@@ -127,9 +127,22 @@ describe("Local read-only HTTP API", () => {
     const mobile = await request("/mobile.webmanifest").json();
     expect(mobile).toMatchObject({ id: "/", short_name: "Relay", start_url: "/", scope: "/", display: "standalone", background_color: "#101114" });
     expect(mobile.display_override).toBeUndefined();
-    const maskable = (mobile.icons as { src: string; sizes: string; purpose?: string }[]).filter((icon) => icon.purpose === "maskable");
-    expect(maskable.map((icon) => icon.sizes)).toEqual(["192x192", "512x512"]);
-    for (const { src } of [...maskable, { src: "/icons/apple-touch-180.png" }]) expect(request(src).headers.get("Content-Type")).toBe("image/png");
+    // 휴대폰 매니페스트의 아이콘은 모바일 전용(B4 Azure)뿐이다. 공통 그림이 후보에 섞이지 않는다.
+    const mobileIcons = mobile.icons as { src: string; sizes: string; purpose?: string }[];
+    expect(mobileIcons.map((icon) => `${icon.purpose} ${icon.sizes} ${icon.src}`)).toEqual([
+      "any 192x192 /icons/mobile/app-192.png", "any 512x512 /icons/mobile/app-512.png",
+      "maskable 192x192 /icons/mobile/maskable-192.png", "maskable 512x512 /icons/mobile/maskable-512.png",
+    ]);
+    for (const icon of mobileIcons) {
+      const image = request(icon.src);
+      expect(image.headers.get("Content-Type")).toBe("image/png");
+      const header = new DataView(await image.arrayBuffer());
+      expect(`${header.getUint32(16)}x${header.getUint32(20)}`).toBe(icon.sizes);
+    }
+    expect(await request("/mobile/install").text()).toContain('<link rel="apple-touch-icon" href="/icons/mobile/apple-touch-180.png">');
+    for (const src of ["/icons/mobile/apple-touch-180.png", "/icons/mobile/badge-96.png", "/icons/apple-touch-180.png", "/icons/maskable-192.png"]) expect(request(src).headers.get("Content-Type")).toBe("image/png");
+    // 데스크톱 공통 매니페스트는 그대로다.
+    expect(((await request("/manifest.webmanifest").json()).icons as { src: string }[]).map((icon) => icon.src)).toEqual(["/icons/app-192.png", "/icons/app-512.png"]);
     const worker = request("/sw.js");
     expect(worker.status).toBe(200);
     expect(worker.headers.get("Content-Type")).toBe("text/javascript; charset=utf-8");

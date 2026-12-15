@@ -1,5 +1,5 @@
 import { devices, expect, test, type Page } from "@playwright/test";
-import { api, finished, useFakeAgents } from "./chat-helpers";
+import { api, finished, shot, useFakeAgents } from "./chat-helpers";
 import { appView, goApp, left, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
 import { env, launch, stop } from "./web-helpers";
 
@@ -48,7 +48,15 @@ test("install: 전체화면 매니페스트는 설치 안내 페이지에만 있
   expect(phoneManifest.errors).toEqual([]);
   expect(await cdp.send("Page.getInstallabilityErrors")).toEqual({ installabilityErrors: [] });
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
-  const icons = await page.evaluate(() => Promise.all(["maskable-192", "maskable-512", "apple-touch-180"].map(async (name) => {
+  // 휴대폰 매니페스트의 아이콘은 모바일 전용(B4 Azure)뿐이고, 설치 안내의 Apple 아이콘도 모바일 전용이다.
+  expect((installed.icons as { src: string; purpose: string }[]).map((icon) => `${icon.purpose} ${icon.src}`)).toEqual(["any /icons/mobile/app-192.png", "any /icons/mobile/app-512.png", "maskable /icons/mobile/maskable-192.png", "maskable /icons/mobile/maskable-512.png"]);
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute("href", "/icons/mobile/apple-touch-180.png");
+  // 설치 안내 위쪽은 04 아이콘 조합형이다. 폭 144px에 원본 비율이고 그림자를 더하지 않으며, 제목과 겹쳐 읽히지 않게 화면 읽기 도구에서 숨긴다.
+  const logo = page.locator(".m-install-hero svg.b4-combo");
+  await expect(logo).toHaveAttribute("aria-hidden", "true");
+  expect(await logo.evaluate((svg) => { const rect = svg.getBoundingClientRect(), style = getComputedStyle(svg); return [Math.round(rect.width), Math.round(rect.height), style.filter, style.stroke]; })).toEqual([144, 44, "none", "none"]);
+  await expect(page.locator(".m-install-hero img")).toHaveCount(0);
+  const icons = await page.evaluate(() => Promise.all(["mobile/maskable-192", "mobile/maskable-512", "mobile/apple-touch-180"].map(async (name) => {
     const bitmap = await createImageBitmap(await (await fetch(`/icons/${name}.png`)).blob()), canvas = new OffscreenCanvas(bitmap.width, bitmap.height), pen = canvas.getContext("2d")!;
     pen.drawImage(bitmap, 0, 0);
     // 네 모서리까지 칠해야 기기가 어떤 모양으로 잘라도 빈 곳이 보이지 않는다.
@@ -117,6 +125,24 @@ test("install: 기기마다 맞는 안내를 보이고 320~430px과 가로에서
     await expect(page.locator("#install-copy")).toBeVisible({ visible: state === "inapp" });
     expect(errors).toEqual([]);
     await context.close();
+  }
+  // 로고의 아이콘은 늘 코발트 바탕이고, 글자는 밝은 화면에서 코발트, 어두운 화면에서 흰색이다.
+  const context = await browser.newContext({ ...phone(375, 812), userAgent: android }), page = await context.newPage();
+  for (const [theme, word] of [["light", "rgb(20, 62, 215)"], ["dark", "rgb(255, 255, 255)"]] as const) {
+    await page.goto(`${env.url}/mobile/install`);
+    await page.evaluate((value) => localStorage.setItem("relay-theme", value), theme);
+    await page.reload();
+    await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+    expect(await page.locator(".m-install-hero svg.b4-combo").evaluate((svg) => [getComputedStyle(svg.querySelector("rect")!).fill, ...new Set(Array.from(svg.querySelectorAll(".b4-word"), (path) => getComputedStyle(path).fill))])).toEqual(["rgb(20, 62, 215)", word]);
+    await shot(page, `brand-install-${theme}`);
+  }
+  await context.close();
+  // 일반 주소를 바로 홈 화면에 추가하는 iPhone에도 모바일 아이콘을 잇고, 데스크톱 화면의 링크는 그대로 둔다.
+  for (const [userAgent, href] of [[ios, "/icons/mobile/apple-touch-180.png"], [devices["Desktop Chrome"].userAgent, "/icons/apple-touch-180.png"]] as const) {
+    const plain = await browser.newContext({ ...phone(390, 844), userAgent }), home = await plain.newPage();
+    await home.goto(env.url);
+    await expect(home.locator('link[rel="apple-touch-icon"]')).toHaveAttribute("href", href);
+    await plain.close();
   }
 });
 

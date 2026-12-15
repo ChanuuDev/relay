@@ -123,7 +123,7 @@ describe("Service worker (installed app shell)", () => {
     let online = true;
     const sw = worker((pathname) => { if (!online) throw new TypeError("Failed to fetch"); return relay(`relay ${pathname}`); });
     await sw.lifecycle("install");
-    for (const asset of ["/mobile/install", "/install.js", "/mobile.webmanifest", "/icons/apple-touch-180.png", "/icons/mobile/notes.svg", "/icons/mobile/day.webp", "/icons/mobile/night.webp"]) expect(await sw.saved(asset)).toBe(`relay ${asset}`);
+    for (const asset of ["/mobile/install", "/install.js", "/mobile.webmanifest", "/icons/apple-touch-180.png", "/icons/mobile/apple-touch-180.png", "/icons/mobile/app-192.png", "/icons/mobile/badge-96.png", "/icons/mobile/notes.svg", "/icons/mobile/day.webp", "/icons/mobile/night.webp"]) expect(await sw.saved(asset)).toBe(`relay ${asset}`);
     await sw.request("/", { mode: "navigate" });
     await sw.request("/mobile/install", { mode: "navigate" });
     online = false;

@@ -10,6 +10,7 @@ import { labelOf, openNote, pathOf, useNotes } from "../lib/notes";
 import { useNoteGraph } from "../lib/note-graph-prefs";
 import { dateKey, eventLabel, openTask, taskLabel, timeZone, usePlanner } from "../lib/planner";
 import { showSettings } from "./screens/settings";
+import { BrandHorizontal, BrandWordmark } from "./brand";
 import { HomeIcon } from "./home-icon";
 import { pickApp, showHome, useMobileNav } from "./nav";
 
@@ -141,7 +142,7 @@ export function MobileHome({ names }: { names: Record<AppId, string> }) {
     {page === "home" ? <>
       <header className="mh-head">
         <button type="button" aria-label="앱 메뉴" onClick={() => showHome("apps")}><Menu /></button>
-        <h1>Relay</h1>
+        <h1><span className="sr-only">Relay</span><BrandHorizontal /><BrandWordmark /></h1>
         <button type="button" aria-label="홈 옵션" popoverTarget="mh-options"><Ellipsis />{unread > 0 && <span className="m-dot" />}</button>
         <div id="mh-options" popover="auto">
           <button type="button" aria-label={"블루프린트 수신함, 새 회신 " + unread + "건"} onClick={() => { useBlueprints.getState().setView("inbox"); pickApp("blueprint"); }}><Bell />수신함 {unread || ""}</button>

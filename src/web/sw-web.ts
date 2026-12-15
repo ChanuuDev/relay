@@ -29,6 +29,7 @@ const CACHE = "relay-web-shell-v1";
 const SHELL = ["/", "/app.js", "/style.css", "/theme.js", "/icon.svg", "/manifest.webmanifest", "/fonts/PretendardVariable.woff2",
   "/fonts/JetBrainsMono-latin.woff2", "/fonts/JetBrainsMono-latin-italic.woff2", "/fonts/JetBrainsMono-latin-ext.woff2", "/fonts/JetBrainsMono-latin-ext-italic.woff2",
   "/mobile/install", "/install.js", "/mobile.webmanifest", "/icons/app-512.png", "/icons/apple-touch-180.png",
+  "/icons/mobile/app-192.png", "/icons/mobile/apple-touch-180.png", "/icons/mobile/badge-96.png",
   "/icons/mobile/activity.svg",
   "/icons/mobile/all-apps.svg",
   "/icons/mobile/blueprint.svg",
@@ -131,7 +132,7 @@ scope.addEventListener("push", (event) => {
   try { data = (event.data?.json() ?? {}) as typeof data; } catch { /* 읽지 못한 푸시도 무언가는 보여야 한다(브라우저가 조용한 푸시를 막는다). */ }
   const text = (value: unknown, fallback: string) => (typeof value === "string" && value ? value : fallback);
   event.waitUntil(scope.registration.showNotification(text(data.title, "Relay"), {
-    body: text(data.body, "작업 상태가 바뀌었어요."), icon: "/icons/app-192.png", badge: "/icons/app-192.png", lang: "ko",
+    body: text(data.body, "작업 상태가 바뀌었어요."), icon: "/icons/mobile/app-192.png", badge: "/icons/mobile/badge-96.png", lang: "ko",
     // 같은 회차의 시작 카드를 결과가 갈아 끼운다.
     ...(typeof data.tag === "string" ? { tag: data.tag, renotify: true } : {}), ...(typeof data.at === "number" ? { timestamp: data.at } : {}),
     data: { id: typeof data.id === "string" ? data.id : null },

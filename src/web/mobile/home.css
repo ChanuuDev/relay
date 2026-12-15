@@ -6,7 +6,21 @@
 .mh header { min-height: 64px; margin-right: -6px; }
 .mh h1, .mh h2 { flex: 1; margin: 0; font-size: calc(19px * var(--font-scale)); font-weight: 520; letter-spacing: -.03em; }
 .mh header.mh-head { margin: 0; justify-content: space-between; }
-.mh-head h1 { justify-content: center; font-size: calc(23px * var(--font-scale)); letter-spacing: -.025em; font-weight: 540; }
+/* 홈 제목은 B4 Azure 로고다. 배경화면이 사진이어도 두 말풍선과 글자가 묻히지 않게 로고 뒤에만 단색 바탕을 둔다(밝을 때 흰색, 어두울 때 짙은 네이비). 테두리와 그림자는 더하지 않는다. */
+.mh header.mh-head { container: mh-head / inline-size; }
+.mh-head h1 { flex: none; justify-content: center; margin: 0; padding: 8px 16px; border-radius: 999px; background: #FFFFFF; line-height: 0; }
+.dark .mh-head h1 { background: #08152F; }
+.mh-head h1 .b4 { display: block; width: auto; height: 28px; }
+.mh-head h1 .b4-wordmark { display: none; height: 24px; }
+/* 양쪽 단추를 두고 남는 폭이 03 가로형에 모자라면 02 워드마크로 바꾼다. */
+@container mh-head (max-width: 239px) { .mh-head h1 .b4-horizontal { display: none; } .mh-head h1 .b4-wordmark { display: block; } }
+.b4 .b4-top { fill: #143ED7; }
+.b4 .b4-bottom { fill: #38B8FF; }
+.b4 .b4-word { fill: #000000; }
+.b4-wordmark .b4-word { fill: #143ED7; }
+.dark .b4 .b4-top { fill: #668CFF; }
+.dark .b4 .b4-bottom { fill: #66D9FF; }
+.dark .b4 .b4-word { fill: #FFFFFF; }
 .mh-head > button { border-radius: 50%; }
 #mh-options { position: fixed; inset: calc(var(--m-safe-top) + 64px) max(var(--m-gap), (100vw - 520px) / 2) auto auto; margin: 0; border: 1px solid var(--m-edge); background: var(--m-panel); color: var(--foreground); border-radius: 20px; padding: 6px; box-shadow: var(--m-shadow); backdrop-filter: blur(var(--m-panel-blur-px)); }
 .mh #mh-options button { display: flex; align-items: center; gap: 12px; min-width: 152px; padding: 0 14px; }
