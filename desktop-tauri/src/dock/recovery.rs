@@ -11,6 +11,8 @@ const OPEN: Duration = Duration::from_secs(10);
 
 // 포트별 Runtime에 둔다. 교체 전 WebView의 지연된 이벤트가 새 독바를 바꾸면 안 된다.
 pub struct Load {
+    pub(super) zoom: f64,
+    pub display: Option<super::layout::Bounds>,
     deadline: Instant,
     ready: bool,
     retry: Option<Instant>,
@@ -20,6 +22,8 @@ pub struct Load {
 impl Default for Load {
     fn default() -> Self {
         Self {
+            zoom: 1.,
+            display: None,
             deadline: Instant::now() + STARTUP,
             ready: false,
             retry: None,

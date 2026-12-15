@@ -16,7 +16,9 @@ const { symbols } = dlopen("user32.dll", {
 });
 assert.equal(process.env.RELAY_HIDDEN_DESKTOP, "1");
 const [pid, title, action] = process.argv.slice(2);
-const name = Buffer.from((action === "visible" ? "Relay Preview · " + title : title + " · Relay Preview") + "\0", "utf16le");
+const tray = action === "display-change" || action === "resume";
+const name = Buffer.from((tray ? "RelayPreviewTray" : action === "visible" || action === "bounds"
+  ? "Relay Preview · " + title : title + " · Relay Preview") + "\0", "utf16le");
 const owner = new Uint32Array(1);
 let hwnd = 0;
 do {
@@ -24,7 +26,13 @@ do {
   assert(hwnd, "window missing");
   symbols.GetWindowThreadProcessId(hwnd, ptr(owner));
 } while (owner[0] !== Number(pid));
-if (action === "visible") console.log(Number(!!symbols.IsWindowVisible(hwnd)));
+if (tray) {
+  assert(symbols.PostMessageW(hwnd, action === "resume" ? 0x218 : 0x7e, action === "resume" ? 18 : 32, 0));
+} else if (action === "bounds") {
+  const rect = new Int32Array(4);
+  assert(symbols.GetWindowRect(hwnd, ptr(rect)));
+  console.log(JSON.stringify([rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]]));
+} else if (action === "visible") console.log(Number(!!symbols.IsWindowVisible(hwnd)));
 else if (action === "move-max-close") {
   assert(symbols.SetWindowPos(hwnd, 0, 90, 85, 760, 580, 4));
   symbols.ShowWindow(hwnd, 3);

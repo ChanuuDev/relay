@@ -370,6 +370,12 @@ fn copy(text: &str, buf: &mut [u16]) {
 // 창 프로시저에서는 웹뷰를 호출하지 않고 전용 메시지 루프에 전달한다.
 static RESTART: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if matches!(msg, WM_DISPLAYCHANGE | WM_SETTINGCHANGE)
+        || (msg == WM_POWERBROADCAST
+            && matches!(wp.0 as u32, PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND))
+    {
+        crate::dock::layout::request();
+    }
     if msg == EVENT || (msg != 0 && msg == RESTART.load(Ordering::Relaxed)) {
         let _ = PostMessageW(Some(hwnd), if msg == EVENT { CLICK } else { READD }, wp, lp);
         return LRESULT(0);

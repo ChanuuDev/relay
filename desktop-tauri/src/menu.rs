@@ -52,26 +52,19 @@ pub fn choose(
                 == *side,
         ));
     }
+    let mut displays = vec![];
     if items.iter().any(|row| row.0 == MONITOR) {
-        let selected = prefs.get("displayId").and_then(Value::as_u64);
+        displays = crate::dock::layout::displays(w.app_handle());
+        let selected = crate::dock::layout::selected(&displays, &prefs);
         choices.push((MONITOR, 300, "주 모니터".into(), selected.is_none()));
-        for (index, m) in w
-            .available_monitors()
-            .unwrap_or_default()
-            .into_iter()
-            .enumerate()
-        {
-            let size = m.size();
-            let name = m
-                .name()
-                .map(String::as_str)
-                .unwrap_or("모니터")
-                .replace('&', "&&");
+        for (index, m) in displays.iter().take(64).enumerate() {
+            let size = m.screen;
+            let name = m.name.replace('&', "&&");
             choices.push((
                 MONITOR,
                 301 + index,
                 format!("{}. {name} ({}×{})", index + 1, size.width, size.height),
-                selected == Some(index as u64),
+                selected == Some(m.id),
             ));
         }
     }
@@ -98,6 +91,11 @@ pub fn choose(
         .recv_timeout(std::time::Duration::from_secs(120))
         .map_err(|_| "menu")??;
     crate::authorize(w, role(w))?;
+    if (301..=364).contains(&result.0) {
+        let monitor = displays.get((result.0 - 301) as usize).ok_or("monitor")?;
+        shell::change(w.app_handle(), &json!({"displayId":monitor.id}), false)?;
+        return Ok((0, None));
+    }
     Ok(result)
 }
 
@@ -361,7 +359,6 @@ pub fn show(w: &WebviewWindow, data: &Value) -> Result<Value, &'static str> {
             false,
         )?,
         300 => shell::change(app, &json!({"displayId":null}), false)?,
-        301..=364 => shell::change(app, &json!({"displayId":selected-301}), false)?,
         11 => return crate::pins::update(w, "ungroup", data),
         12 => return crate::pins::update(w, "remove", data),
         14 => crate::pins::stack::reveal_pin(w, data["pin"].as_str().ok_or("pin")?)?,

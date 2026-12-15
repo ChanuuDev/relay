@@ -59,6 +59,7 @@ impl Preferences {
 }
 
 pub struct Windows {
+    pub full_screen: AtomicBool,
     path: PathBuf,
     pub preferences: Mutex<Preferences>,
     hints: Mutex<HashMap<String, Hint>>,
@@ -146,6 +147,7 @@ impl Windows {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
         Self {
+            full_screen: AtomicBool::new(false),
             path,
             preferences: Mutex::new(preferences),
             hints: Mutex::default(),
@@ -166,6 +168,7 @@ impl Windows {
             preferences.auto_launch = crate::shell::query_live_autostart();
         }
         Self {
+            full_screen: AtomicBool::new(false),
             path,
             preferences: Mutex::new(preferences),
             hints: Mutex::default(),

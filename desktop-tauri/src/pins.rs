@@ -59,6 +59,21 @@ fn fits(pins: &[Pin]) -> bool {
 }
 
 impl Shelf {
+    pub fn dock_count(&self, apps: &[(String, String)], hidden: &[Value]) -> f64 {
+        let pins = self.pins.lock().unwrap();
+        let visible = apps
+            .iter()
+            .filter(|(id, _)| {
+                !hidden.iter().any(|item| item == id)
+                    && !pins
+                        .iter()
+                        .any(|p| matches!(&p.target, Target::App(app) if app == id))
+            })
+            .count();
+        let count = pins.iter().filter(|p| p.parent.is_none()).count();
+        (visible + count) as f64 + if count > 0 { 0.25 } else { 0. }
+    }
+
     pub fn reset_page(&self, label: &str) {
         self.pending
             .lock()
@@ -361,6 +376,7 @@ fn refresh(window: &WebviewWindow) {
         stack::fold(app);
     }
     publish(app);
+    crate::dock::layout::request();
     icons::pins(app);
 }
 

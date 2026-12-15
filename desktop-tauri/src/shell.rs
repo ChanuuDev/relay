@@ -1,18 +1,12 @@
 use crate::{
+    dock::layout,
     role, valid,
     windows::{self, Preferences, Windows},
     Trial,
 };
 use serde_json::{json, Value};
-use std::{
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-    thread,
-    time::Duration,
-};
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use std::{sync::atomic::Ordering, thread, time::Duration};
+use tauri::{AppHandle, Manager, WebviewWindow};
 
 fn prefs(app: &AppHandle) -> Preferences {
     app.state::<Windows>().preferences.lock().unwrap().clone()
@@ -122,11 +116,14 @@ pub fn startup(app: &AppHandle, on: bool) -> Result<(), &'static str> {
 }
 
 pub fn panel_state(app: &AppHandle) -> Value {
-    let p = prefs(app);
-    let primary = app.primary_monitor().ok().flatten();
-    let displays:Vec<_>=app.available_monitors().unwrap_or_default().into_iter().enumerate().map(|(index,m)|{
-        json!({"id":index,"name":m.name().map(String::as_str).unwrap_or("화면"),"width":m.size().width,"height":m.size().height,"primary":primary.as_ref().is_some_and(|p|p.position()==m.position())})
-    }).collect();
+    let mut p = prefs(app);
+    let list = layout::displays(app);
+    if let Some(id) = layout::selected(&list, &p.dock) {
+        p.dock.insert("displayId".into(), json!(id));
+    }
+    let displays: Vec<_> = list.iter().map(|m| json!({
+        "id":m.id,"name":m.name,"width":m.screen.width,"height":m.screen.height,"primary":m.primary
+    })).collect();
     json!({"type":"state","mode":mode(&p),"settings":p.dock,"pins":app.state::<crate::pins::Shelf>().shown(),"displays":displays})
 }
 
@@ -140,6 +137,12 @@ pub fn change(app: &AppHandle, change: &Value, reset: bool) -> Result<(), &'stat
         };
         let _ = panel.unminimize();
         return panel.set_focus().map_err(|_| "panel");
+    }
+    if let Some(id) = change.get("displayId").filter(|id| !id.is_null()) {
+        let id = id.as_u64().ok_or("invalid")?;
+        if !layout::displays(app).iter().any(|m| m.id == id) {
+            return Err("monitor");
+        }
     }
     let state = app.state::<Windows>();
     // 통합 화면에서 독바 모드로 바꿀 때 미저장 편집이나 보류 작업이 있으면 전환을 취소한다(E08).
@@ -187,9 +190,7 @@ pub fn change(app: &AppHandle, change: &Value, reset: bool) -> Result<(), &'stat
                     {
                         value.clone()
                     }
-                    "displayId" if value.is_null() || value.as_u64().is_some_and(|id| id < 64) => {
-                        value.clone()
-                    }
+                    "displayId" => value.clone(),
                     "side"
                         if matches!(value.as_str(), Some("bottom" | "top" | "left" | "right")) =>
                     {
@@ -299,12 +300,20 @@ pub fn apply(app: &AppHandle) -> Result<(), &'static str> {
             sync(page);
         }
     }
+    update_panel(app, &trial);
+    apply_mode(app, &trial, &p)
+}
+
+fn update_panel(app: &AppHandle, trial: &Trial) {
     if let Some(panel) = trial.window(app, "panel") {
         let detail = panel_state(app);
         let _ = panel.eval(format!(
             "dispatchEvent(new CustomEvent('relay:panel-state',{{detail:{detail}}}))"
         ));
     }
+}
+
+fn apply_mode(app: &AppHandle, trial: &Trial, p: &Preferences) -> Result<(), &'static str> {
     let Some(dock) = trial.window(app, "dock") else {
         return Ok(());
     };
@@ -322,39 +331,7 @@ pub fn apply(app: &AppHandle) -> Result<(), &'static str> {
         if !trial.runtime().dock_load.lock().unwrap().is_ready() {
             return Ok(());
         }
-        let monitor = p
-            .dock
-            .get("displayId")
-            .and_then(Value::as_u64)
-            .and_then(|id| app.available_monitors().ok()?.into_iter().nth(id as usize))
-            .or_else(|| app.primary_monitor().ok().flatten())
-            .ok_or("monitor")?;
-        let area = monitor.work_area();
-        let side = p
-            .dock
-            .get("side")
-            .and_then(Value::as_str)
-            .unwrap_or("bottom");
-        let vertical = matches!(side, "left" | "right");
-        let depth = (200. * monitor.scale_factor()).round() as u32;
-        let (width, height) = if vertical {
-            (depth, area.size.height)
-        } else {
-            (area.size.width, depth)
-        };
-        let mut pos = area.position;
-        if side == "right" {
-            pos.x += area.size.width.saturating_sub(width) as i32;
-        }
-        if side == "bottom" {
-            pos.y += area.size.height.saturating_sub(height) as i32;
-        }
-        dock.set_size(PhysicalSize::new(width, height))
-            .map_err(|_| "size")?;
-        dock.set_position(PhysicalPosition::new(pos.x, pos.y))
-            .map_err(|_| "position")?;
-        dock.set_always_on_top(p.dock.get("alwaysOnTop") != Some(&Value::Bool(false)))
-            .map_err(|_| "top")?;
+        layout::place(&dock, &p.dock)?;
         dock.show().map_err(|_| "show")?;
     }
     windows::schedule(app);
@@ -363,10 +340,8 @@ pub fn apply(app: &AppHandle) -> Result<(), &'static str> {
 
 // 자동 숨김일 때만 포인터가 작업 영역 가장자리를 지나는지 확인하고, 전체 화면 앱이 있으면 독바를 물린다.
 pub fn watch_edge(app: &AppHandle) {
-    let away = Arc::new(AtomicBool::new(false));
     {
         let app = app.clone();
-        let away = away.clone();
         thread::spawn(move || {
             let mut last = false;
             loop {
@@ -390,7 +365,7 @@ pub fn watch_edge(app: &AppHandle) {
                 if !active_dock || (!always_on_top && !auto_hide) {
                     if last {
                         last = false;
-                        away.store(false, Ordering::Release);
+                        state.full_screen.store(false, Ordering::Release);
                     }
                     continue;
                 }
@@ -411,7 +386,7 @@ pub fn watch_edge(app: &AppHandle) {
                     .is_some_and(|v| v["fullScreen"] == Value::Bool(true));
                 if full != last {
                     last = full;
-                    away.store(full, Ordering::Release);
+                    state.full_screen.store(full, Ordering::Release);
                     let _ = dock.set_always_on_top(!full && always_on_top);
                 }
             }
@@ -427,6 +402,19 @@ pub fn watch_edge(app: &AppHandle) {
                 continue;
             }
             crate::dock::tick(&app, &trial);
+            if layout::pending() {
+                if let Ok(_guard) = trial.opening.try_lock() {
+                    let p = prefs(&app);
+                    if !p.desktop() && trial.runtime().dock_load.lock().unwrap().is_ready() {
+                        if let Some(dock) = trial.window(&app, "dock") {
+                            let _ = layout::place(&dock, &p.dock);
+                        }
+                    }
+                    update_panel(&app, &trial);
+                } else {
+                    layout::request();
+                }
+            }
             let state = app.state::<Windows>();
             let (enabled, side) = {
                 let p = state.preferences.lock().unwrap();
@@ -452,20 +440,12 @@ pub fn watch_edge(app: &AppHandle) {
             ) else {
                 continue;
             };
-            let x = cursor.x - pos.x as f64;
-            let y = cursor.y - pos.y as f64;
-            let width = size.width as f64;
-            let height = size.height as f64;
+            let screen = trial.runtime().dock_load.lock().unwrap().display;
             let edge = enabled
-                && !away.load(Ordering::Acquire)
-                && match side.as_deref() {
-                    Some("left") => (0.0..height).contains(&y) && (-4.0..4.0).contains(&x),
-                    Some("right") => {
-                        (0.0..height).contains(&y) && (width - 4.0..width + 4.0).contains(&x)
-                    }
-                    Some("top") => (0.0..width).contains(&x) && (-4.0..4.0).contains(&y),
-                    _ => (0.0..width).contains(&x) && (height - 4.0..height + 4.0).contains(&y),
-                };
+                && !state.full_screen.load(Ordering::Acquire)
+                && screen.is_some_and(|screen| {
+                    layout::at_edge(cursor, pos, size, screen, side.as_deref(), previous)
+                });
             if previous != edge {
                 previous = edge;
                 let _ = dock.eval(format!(

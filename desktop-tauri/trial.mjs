@@ -111,11 +111,17 @@ async function check(previous, savedId) {
   const debug = await port();
   const endpoint = "http://127.0.0.1:" + debug;
   const hidden = process.argv.includes("--hidden-inbox");
+  const displays = process.argv.includes("--displays");
+  if (displays) {
+    await writeFile(join(data, "preview-windows.json"),
+      JSON.stringify({ places: {}, integrated: false, dock: { displayId: 0 } }));
+  }
   const probeErase = process.argv.includes("--appearance") || process.argv.includes("--windows");
   const preview = launch("desktop-tauri/target/debug/relay-preview.exe", hidden ? ["--hidden"] : [], {
     RELAY_TRIAL_FIVE_WINDOWS: "1",
     ...(probeErase ? { RELAY_TRIAL_ERASE: "1" } : {}),
-    ...(hidden || process.argv.includes("--inbox") ? { RELAY_TRIAL_BALLOON: "1" } : {}),
+    ...(hidden || displays || process.argv.includes("--inbox") ? { RELAY_TRIAL_BALLOON: "1" } : {}),
+    ...(displays ? { RELAY_TRIAL_DISPLAYS: "1" } : {}),
     RELAY_TRIAL_PORT: String(http),
     RELAY_TRIAL_PROFILE: join(dir, "profile-" + http),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
@@ -164,6 +170,68 @@ async function check(previous, savedId) {
     page.on("pageerror", () => errors.push("exception"));
   }
   await main.waitForFunction(() => window.relayPreview?.version === 1);
+  if (displays) {
+    await dock.waitForFunction(() => document.documentElement.dataset.previewReady === "dock");
+    const native = (action) => execFileSync(resolve("node_modules/bun/bin/bun.exe"),
+      ["desktop-tauri/close-window.ts", String(preview.pid), "dock", action], { windowsHide: true }).toString();
+    const bounds = () => JSON.parse(native("bounds"));
+    const adjust = (action, change) => panel.evaluate(({ action, change }) =>
+      window.__TAURI_INTERNALS__.invoke("panel", { action, data: { change } }), { action, change });
+    const plug = async (on, signal) => {
+      await writeFile(join(data, "test-display"), on ? "on" : "off");
+      native(signal);
+      await panel.waitForFunction((on) => window.lastDisplays?.some((d) => d.id === 77) === on, on, { timeout: 5000 });
+    };
+    await panel.evaluate(() => addEventListener("relay:panel-state", (e) => { window.lastDisplays = e.detail.displays; }));
+    const legacy = await adjust("ready");
+    assert.equal(legacy.settings.displayId, legacy.displays[0].id);
+    assert(legacy.settings.displayId >= 64 && Number.isSafeInteger(legacy.settings.displayId));
+    assert.equal(JSON.parse(await readFile(join(data, "preview-windows.json"), "utf8")).dock.displayId, legacy.settings.displayId);
+    await adjust("set", { displayId: null });
+    await adjust("reset");
+    await delay(400);
+    const home = bounds();
+    await plug(true, "display-change");
+    assert.deepEqual(bounds(), home);
+    const second = [100, 402, 900, 148];
+    await adjust("set", { displayId: 77 });
+    assert.deepEqual(bounds(), second);
+    await plug(false, "display-change");
+    await wait(() => JSON.stringify(bounds()) === JSON.stringify(home), "primary display");
+    assert.equal((await adjust("ready")).settings.displayId, 77);
+    await plug(true, "resume");
+    await wait(() => JSON.stringify(bounds()) === JSON.stringify(second), "restored display");
+    await adjust("set", { side: "right", gap: 20 });
+    assert.deepEqual(bounds(), [688, 50, 312, 500]);
+    const reset = await adjust("reset");
+    assert.equal(reset.settings.displayId, 77);
+    assert.deepEqual(bounds(), second);
+    await adjust("set", { hidden: ["notes", "sessions", "activity", "office"], align: "start" });
+    assert.deepEqual(bounds(), [100, 402, 780, 148]);
+    const edit = (action, data) => panel.evaluate(({ action, data }) =>
+      window.__TAURI_INTERNALS__.invoke("panel", { action, data }), { action, data });
+    await edit("group", {});
+    const group = (await adjust("ready")).pins[0].id;
+    await wait(() => bounds()[2] === 855, "group and separator width");
+    await edit("app", { app: "viewer", into: group });
+    await wait(() => bounds()[2] === 795, "grouped app removed from width");
+    await edit("remove", { id: group });
+    await wait(() => bounds()[2] === 780, "group removed from width");
+    await adjust("reset");
+    await adjust("set", { displayId: null });
+    assert.deepEqual(bounds(), home);
+    await delay(500);
+    const icon = await dock.locator('[data-dock-item="notes"]').first().boundingBox();
+    assert(icon);
+    const ratio = await dock.evaluate(() => devicePixelRatio);
+    const center = [icon.x + icon.width / 2, icon.y + icon.height / 2].map((n) => Math.round(n * ratio));
+    execFileSync(resolve("node_modules/bun/bin/bun.exe"),
+      ["desktop-tauri/hit-test.ts", ...[preview.pid, home[0], home[1], ...center].map(String)],
+      { windowsHide: true, stdio: "inherit" });
+    console.log("monitor ID migration, unplug, resume, side, reset, hidden apps, groups and primary selection OK");
+    await browser.close();
+    return;
+  }
   if (process.argv.includes("--recover-dock")) {
     const mode = (mode) => panel.evaluate((mode) =>
       window.__TAURI_INTERNALS__.invoke("panel", { action: "mode", data: { mode } }), mode);
@@ -2428,6 +2496,7 @@ try {
     await stopChildren();
     await check(http);
   } else if (
+    process.argv.includes("--displays") ||
     process.argv.includes("--recover-dock") ||
     process.argv.includes("--windows") ||
     process.argv.includes("--appearance") ||

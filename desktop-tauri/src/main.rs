@@ -355,6 +355,7 @@ async fn dock(
 ) -> Result<Value, &'static str> {
     if matches!(action.as_str(), "ready" | "shape") {
         check_origin(&window, "dock")?;
+        dock::layout::zoom(&window, scale);
     } else {
         authorize(&window, "dock")?;
     }
@@ -685,6 +686,7 @@ fn open_shell(
         "permissions":["allow-change-port","allow-manage-server"]})
         .to_string(),
     )?;
+    dock::layout::migrate_index(app);
     grant(app, port)?;
     pins::icons::start(app);
     let hidden = env::args_os().any(|a| a == "--hidden" || a == "--trial-login");
