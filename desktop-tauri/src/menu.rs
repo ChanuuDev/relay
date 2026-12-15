@@ -167,7 +167,12 @@ fn popup_with_groups(
             AppendMenuW(popup.0, flags, id, &HSTRING::from(title)).map_err(|_| "item")?;
         }
         let mut pt = POINT::default();
-        GetCursorPos(&mut pt).map_err(|_| "cursor")?;
+        // 숨김 데스크톱은 입력 커서가 없으므로 메뉴 시험에만 고정 위치를 쓴다.
+        if cfg!(debug_assertions) && std::env::var_os("RELAY_HIDDEN_DESKTOP").is_some() {
+            pt = POINT { x: 100, y: 100 };
+        } else {
+            GetCursorPos(&mut pt).map_err(|_| "cursor")?;
+        }
         Ok(TrackPopupMenu(
             popup.0,
             TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,

@@ -112,7 +112,7 @@ async function check(previous, savedId) {
   const endpoint = "http://127.0.0.1:" + debug;
   const hidden = process.argv.includes("--hidden-inbox");
   const displays = process.argv.includes("--displays");
-  if (displays) {
+  if (displays || process.argv.includes("--dock-frame")) {
     await writeFile(join(data, "preview-windows.json"),
       JSON.stringify({ places: {}, integrated: false, dock: { displayId: 0 } }));
   }
@@ -120,7 +120,7 @@ async function check(previous, savedId) {
   const preview = launch("desktop-tauri/target/debug/relay-preview.exe", hidden ? ["--hidden"] : [], {
     RELAY_TRIAL_FIVE_WINDOWS: "1",
     ...(probeErase ? { RELAY_TRIAL_ERASE: "1" } : {}),
-    ...(hidden || displays || process.argv.includes("--inbox") ? { RELAY_TRIAL_BALLOON: "1" } : {}),
+    ...(hidden || displays || process.argv.includes("--inbox") || process.argv.includes("--dock-frame") ? { RELAY_TRIAL_BALLOON: "1" } : {}),
     ...(displays ? { RELAY_TRIAL_DISPLAYS: "1" } : {}),
     RELAY_TRIAL_PORT: String(http),
     RELAY_TRIAL_PROFILE: join(dir, "profile-" + http),
@@ -170,6 +170,37 @@ async function check(previous, savedId) {
     page.on("pageerror", () => errors.push("exception"));
   }
   await main.waitForFunction(() => window.relayPreview?.version === 1);
+  if (process.argv.includes("--dock-frame")) {
+    let restored = false;
+    preview.stderr.on("data", (data) => { if (data.toString().includes("dock caption restored")) restored = true; });
+    const native = (action) => execFileSync(resolve("node_modules/bun/bin/bun.exe"),
+      ["desktop-tauri/close-window.ts", String(preview.pid), "dock", action], { windowsHide: true }).toString();
+    const frame = () => JSON.parse(native("frame"));
+    await dock.waitForFunction(() => document.documentElement.dataset.previewReady === "dock");
+    const button = dock.locator('[data-dock-item="settings"]').first();
+    await dock.bringToFront();
+    const states = [frame()];
+    await button.hover({ timeout: 4000 });
+    await dock.mouse.down();
+    states.push(frame());
+    await dock.mouse.up();
+    await wait(() => find("/?window=settings"), "settings click");
+    states.push(frame());
+    await dock.bringToFront();
+    await dock.locator('[aria-label^="Relay 메뉴"]').first().click({ button: "right", timeout: 4000 });
+    await wait(() => frame().menu, "native popup");
+    states.push(frame());
+    native("dismiss");
+    await wait(() => !frame().menu, "native popup dismissed");
+    await panel.evaluate(() => window.__TAURI_INTERNALS__.invoke("panel", { action: "set", data: { change: { alwaysOnTop: false } } }));
+    states.push(frame());
+    console.log("caption at rest, mouse down, click, right-click menu, topmost change", states.map(s => s.caption));
+    assert(states.every(s => !s.caption));
+    assert.equal(restored, false);
+    assert.deepEqual(errors, []);
+    await browser.close();
+    return;
+  }
   if (displays) {
     await dock.waitForFunction(() => document.documentElement.dataset.previewReady === "dock");
     const native = (action) => execFileSync(resolve("node_modules/bun/bin/bun.exe"),
@@ -2546,6 +2577,7 @@ try {
     await check(http);
   } else if (
     process.argv.includes("--displays") ||
+    process.argv.includes("--dock-frame") ||
     process.argv.includes("--recover-dock") ||
     process.argv.includes("--windows") ||
     process.argv.includes("--appearance") ||

@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.58.7 (2026-12-15)
+
+- Windows에서 Tauri 독바를 클릭하거나 우클릭 메뉴를 띄울 때 독바 위에 흰색 제목 표시줄이 나타나는 문제를 수정했습니다.
+
 ## 1.58.6 (2026-12-15)
 
 - Tauri 통합 창과 독바에서 연 앱의 제목 표시줄을 상단 메뉴·도구 모음에 합쳤습니다. 창을 닫을 때 기존 미저장 확인 절차를 유지합니다.

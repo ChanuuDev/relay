@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 const { symbols } = dlopen("user32.dll", {
   FindWindowExW: { args: [FFIType.u64, FFIType.u64, FFIType.u64, FFIType.u64], returns: FFIType.u64 },
   GetWindowThreadProcessId: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.u32 },
+  GetWindowLongW: { args: [FFIType.u64, FFIType.i32], returns: FFIType.u32 },
   IsWindowVisible: { args: [FFIType.u64], returns: FFIType.i32 },
   IsZoomed: { args: [FFIType.u64], returns: FFIType.i32 },
   IsIconic: { args: [FFIType.u64], returns: FFIType.i32 },
@@ -18,8 +19,8 @@ const { symbols } = dlopen("user32.dll", {
 });
 assert.equal(process.env.RELAY_HIDDEN_DESKTOP, "1");
 const [pid, title, action] = process.argv.slice(2);
-const tray = action === "display-change" || action === "resume";
-const name = Buffer.from((tray ? "RelayPreviewTray" : action === "visible" || action === "bounds"
+const tray = action === "display-change" || action === "resume" || action === "dismiss";
+const name = Buffer.from((tray ? "RelayPreviewTray" : action === "visible" || action === "bounds" || action === "frame"
   ? "Relay Preview · " + title : title + " · Relay Preview") + "\0", "utf16le");
 const owner = new Uint32Array(1);
 let hwnd = 0;
@@ -28,7 +29,17 @@ do {
   assert(hwnd, "window missing");
   symbols.GetWindowThreadProcessId(hwnd, ptr(owner));
 } while (owner[0] !== Number(pid));
-if (tray) {
+if (action === "dismiss") {
+  assert(symbols.PostMessageW(hwnd, 0x1f, 0, 0));
+} else if (action === "frame") {
+  const menuClass = Buffer.from("#32768\0", "utf16le");
+  let popup = 0;
+  while ((popup = Number(symbols.FindWindowExW(0, popup, ptr(menuClass), 0)))) {
+    symbols.GetWindowThreadProcessId(popup, ptr(owner));
+    if (owner[0] === Number(pid) && symbols.IsWindowVisible(popup)) break;
+  }
+  console.log(JSON.stringify({ menu: !!popup, caption: !!(symbols.GetWindowLongW(hwnd, -16) & 0xc00000) }));
+} else if (tray) {
   assert(symbols.PostMessageW(hwnd, action === "resume" ? 0x218 : 0x7e, action === "resume" ? 18 : 32, 0));
 } else if (action === "caption") {
   const rect = new Int32Array(4), client = new Int32Array(4);

@@ -222,6 +222,9 @@ fn create_from(
         .initialization_script(script)
         .build()
         .map_err(|_| "create")?;
+    if label == "dock" {
+        dock::install_frame(&window)?;
+    }
     appearance::initialize(&window);
     #[cfg(debug_assertions)]
     if !trial.live && env::var_os("RELAY_TRIAL_ERASE").is_some() {
