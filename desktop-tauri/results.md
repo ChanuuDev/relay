@@ -2,6 +2,11 @@
 
 설계 03의 전체 판정은 보류 상태입니다. 아래 관찰은 각 행에서 실행한 부분에만 적용합니다. 실행 방법은 [README](README.md)에 있습니다.
 
+## 1.58.1 · 독바와 별도 창의 투명 배경
+
+- 숨김 데스크톱의 `trial.mjs --appearance`에서 메모·채팅·독바·독바 설정 창의 실제 HWND에 `WM_ERASEBKGND`를 보내 흰색으로 채운 시험용 비트맵이 검정으로 지워지는지 검사했습니다. 배경색 지정을 제거하면 메모 창에서 실패하고 적용하면 네 창 모두 통과했습니다.
+- 이 검사는 Windows 배경 처리와 기존 다크·라이트 속성 검사를 포함합니다. 모니터에 합성된 최종 색이나 알파값은 판정하지 않습니다.
+
 ## 1.58.0 · 외부 링크 위임, YouTube 래퍼 격리, 독바 보호 및 운영 모드
 
 - E26·W02·I12·E08 일부를 `node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --links`와 Rust 단위 시험(`origin::external`)으로 확인했습니다.

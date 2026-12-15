@@ -113,11 +113,14 @@ async function check(previous, savedId) {
   const hidden = process.argv.includes("--hidden-inbox");
   const preview = launch("desktop-tauri/target/debug/relay-preview.exe", hidden ? ["--hidden"] : [], {
     RELAY_TRIAL_FIVE_WINDOWS: "1",
+    ...(process.argv.includes("--appearance") ? { RELAY_TRIAL_ERASE: "1" } : {}),
     ...(hidden || process.argv.includes("--inbox") ? { RELAY_TRIAL_BALLOON: "1" } : {}),
     RELAY_TRIAL_PORT: String(http),
     RELAY_TRIAL_PROFILE: join(dir, "profile-" + http),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
   });
+  let eraseLog = "";
+  if (process.argv.includes("--appearance")) preview.stderr.on("data", (data) => { eraseLog += data; });
   await wait(() => fetch(endpoint + "/json/version").catch(() => null), "WebView2");
   const browser = await chromium.connectOverCDP(endpoint);
   console.log("WebView2", browser.version());
@@ -359,7 +362,10 @@ async function check(previous, savedId) {
         );
       }
     }
-    console.log("native acrylic scope, dark mode, caption and text colors OK");
+    for (const label of ["app-notes", "app-chat", "dock", "panel"]) {
+      assert(eraseLog.includes("background cleared: " + label), "native background not cleared: " + label);
+    }
+    console.log("native background erase, acrylic scope, dark mode, caption and text colors OK");
     await browser.close();
     return;
   }

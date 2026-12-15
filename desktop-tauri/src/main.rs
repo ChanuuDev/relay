@@ -148,8 +148,12 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
             .on_new_window(|_, _| NewWindowResponse::Deny)
             .inner_size(1000., 720.)
             .min_inner_size(420., 320.);
-    if appearance::eligible(label) {
-        builder = builder.transparent(true);
+    if appearance::eligible(label) || matches!(label, "dock" | "stack") {
+        // WebView2 아래의 HWND도 WM_ERASEBKGND 때 투명 검정으로 지워야
+        // 크기 변경과 독바 영역 확장 후 이전 프레임의 흰 배경이 남지 않는다.
+        builder = builder
+            .transparent(true)
+            .background_color(tauri::window::Color(0, 0, 0, 0));
     }
     if let Some(icon) = label.strip_prefix("app-").and_then(windows::app_icon) {
         builder = builder.icon(icon).map_err(|_| "icon")?;
@@ -161,7 +165,6 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
         builder = builder
             .visible(false)
             .decorations(false)
-            .transparent(true)
             .focusable(false)
             .focused(false)
             .skip_taskbar(true)
@@ -178,7 +181,6 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
         builder = builder
             .visible(false)
             .decorations(false)
-            .transparent(true)
             .always_on_top(true)
             .skip_taskbar(true)
             .resizable(false)
@@ -190,6 +192,10 @@ fn create(app: &AppHandle, label: &str) -> Result<WebviewWindow, &'static str> {
     }
     let window = builder.build().map_err(|_| "create")?;
     appearance::initialize(&window);
+    #[cfg(debug_assertions)]
+    if !trial.live && env::var_os("RELAY_TRIAL_ERASE").is_some() {
+        appearance::probe_erase(&window);
+    }
     origin::restrict(&window, url.clone()).map_err(|_| "origin")?;
     if let Some(id) = label.strip_prefix("app-") {
         windows::set_app_id(&window, id);

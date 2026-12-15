@@ -84,3 +84,41 @@ pub fn appearance(
         "caption":get(hwnd,DWMWA_CAPTION_COLOR),"text":get(hwnd,DWMWA_TEXT_COLOR)}),
     )
 }
+
+// 숨김 데스크톱에서도 실제 창의 배경 지우기 경로를 검사한다.
+// 메모리 DC의 1×1 비트맵만 사용하므로 화면이나 사용자 창을 읽지 않는다.
+#[cfg(debug_assertions)]
+pub fn probe_erase(window: &WebviewWindow) {
+    use windows::Win32::{
+        Foundation::{COLORREF, WPARAM},
+        Graphics::Gdi::{
+            CreateBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetPixel, SelectObject,
+            SetPixel,
+        },
+        UI::WindowsAndMessaging::{SendMessageW, WM_ERASEBKGND},
+    };
+    let Ok(hwnd) = window.hwnd() else { return };
+    unsafe {
+        let dc = CreateCompatibleDC(None);
+        if dc.is_invalid() {
+            return;
+        }
+        let bitmap = CreateBitmap(1, 1, 1, 32, None);
+        let old = SelectObject(dc, bitmap.into());
+        let white = COLORREF(0xffffff);
+        let seeded = SetPixel(dc, 0, 0, white) == white;
+        let erased = SendMessageW(
+            HWND(hwnd.0),
+            WM_ERASEBKGND,
+            Some(WPARAM(dc.0 as usize)),
+            None,
+        );
+        let black = GetPixel(dc, 0, 0) == COLORREF(0);
+        SelectObject(dc, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(dc);
+        if seeded && erased.0 != 0 && black {
+            eprintln!("background cleared: {}", role(window));
+        }
+    }
+}

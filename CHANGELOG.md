@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 1.58.1 (2026-12-15)
+
+- Tauri 별도 앱 창과 독바 설정에 밝은 사각형이 남고, 독바 확대 시 흰 띠가 나타나는 문제를 줄이도록 Windows 창과 WebView2의 배경을 함께 투명하게 초기화합니다.
+
 ## 1.58.0 (2026-12-15)
 
 - Tauri 셸에서 본 창·별도 앱 창의 사용자 클릭 외부 HTTP(S) 링크를 기본 브라우저로 위임하고, 통합 화면의 YouTube `localhost` 플레이어 래퍼 문서를 격리 허용하며, 서버 설정의 **Relay 열기**가 현재 화면 모드(통합/독바)를 따르도록 개선했습니다.
