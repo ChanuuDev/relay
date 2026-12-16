@@ -251,7 +251,7 @@ test("앱 창 사이: 업무에서 Tasks로, Tasks에서 메모·업무 묶음·
   expect(troubles).toEqual([]);
 });
 
-test("앱 창 사이: 잔디와 사무실에서 누른 세션이 세션 앱 창 하나에서 열린다", async ({ page, context }) => {
+test("앱 창 사이: 잔디에서 누른 세션이 세션 앱 창 하나에서 열린다", async ({ page, context }) => {
   const troubles = watchAll(context);
   record("s-1", "첫째 세션");
   record("s-2", "둘째 세션");
@@ -264,11 +264,9 @@ test("앱 창 사이: 잔디와 사무실에서 누른 세션이 세션 앱 창 
   await today.filter({ hasText: "첫째 세션" }).click();
   await expect(sessions.locator(".detail-panel")).toContainText("첫째 세션");
 
-  // 다른 앱 창으로 옮겨 가 처음 여는 것이어도 떠 있는 세션 창을 다시 쓴다.
-  await page.goto(`${env.url}/?window=office`);
-  await page.locator("[data-office-agent]", { hasText: "둘째 세션" }).focus();
-  await page.keyboard.press("Enter");
-  await page.getByRole("menuitem", { name: "세션 상세 열기" }).click();
+  // 창을 새로 불러와 처음 여는 것이어도 떠 있는 세션 창을 다시 쓴다.
+  await page.reload();
+  await today.filter({ hasText: "둘째 세션" }).click();
   await expect(sessions.locator(".detail-panel")).toContainText("둘째 세션");
   expect(await stays()).toBe(true);
   expect(context.pages()).toHaveLength(2);

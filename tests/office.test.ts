@@ -3,7 +3,8 @@ import { HALL_CENTER, inside, seatNode, WalkGraph, zoneAt, type OfficeLayout } f
 import { hash, hslToRgb, lookFor, lookKey, recolor, rgbToHsl, seeded, shift } from "../src/web/lib/office/look";
 import { CHAT_GAP, HOME_SECONDS, homeTime, HURRY, IDLE_HOME_MS, LINGER_MS, OfficeSim, WALK_SPEED, type Agent, type OfficeSession, type Talk } from "../src/web/lib/office/sim";
 import { agentName, CHAT_TAIL, fits, LINE_GAP, lineSeconds, pickScript, resolveLines, SCRIPTS, speaks, taskName, timeline, type ChatContext, type Cond } from "../src/web/lib/office/chat";
-import { bubbleLines, clip, shortId, stamp, talkLine } from "../src/web/lib/office/bubble";
+import { clip } from "../src/web/lib/office/bubble";
+import { assignDesks, castBodies, memberOf, officeBots, workLine, RECENT_MS } from "../src/web/lib/office/bots";
 import { badgeFor } from "../src/web/lib/office/render";
 import { BUILDINGS } from "../src/web/lib/office/buildings";
 
@@ -512,25 +513,71 @@ describe("office looks", () => {
 });
 
 describe("office bubble", () => {
-  test("short id, clipped first line and the last three updates oldest first", () => {
-    expect(shortId({ providerSessionId: "7C2A-91f0" })).toBe("7c2a");
+  test("a bubble line is the clipped first line", () => {
     expect(clip("  첫 줄입니다\n둘째 줄")).toBe("첫 줄입니다");
     expect(clip("가".repeat(40), 10)).toBe(`${"가".repeat(9)}…`);
-    const now = new Date(2026, 10, 2, 12, 0);
-    expect(stamp(new Date(2026, 10, 2, 9, 5).toISOString(), now)).toBe("09:05");
-    expect(stamp(new Date(2026, 9, 29, 9, 5).toISOString(), now)).toBe("10/29");
-    const s = session("s", "working");
-    const updates = [4, 3, 2, 1].map((sequence) => ({ id: `u${sequence}`, sessionId: "s", sequence, summary: `기록 ${sequence}`, status: null,
-      createdAt: new Date(2026, 10, 2, 11, sequence).toISOString() }));
-    expect(bubbleLines(s, updates, now)).toEqual([{ time: "11:02", text: "기록 2" }, { time: "11:03", text: "기록 3" }, { time: "11:04", text: "기록 4" }]);
-    expect(bubbleLines(s, [], now)).toEqual([{ time: stamp(s.updatedAt, now), text: "s 요약" }]);
+  });
+});
+
+describe("office bots", () => {
+  const NOW = 1_800_000_000_000;
+  const bot = (id: string, extra: Record<string, unknown> = {}) => ({ id, name: id, description: "", engine: "claude", enabled: true, createdAt: NOW - 1000, running: 0, ...extra }) as never;
+  const thread = (id: string, botId: string, extra: Record<string, unknown> = {}) => ({ id, adapterId: "native", targetId: `native:${botId}`, title: `${id} 제목`, preview: "미리보기", state: "working", asking: false, origin: "user",
+    messageCount: 2, lastMessageAt: NOW - 5000, ...extra }) as never;
+  const room = (id: string, bots: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) => ({ id, name: `${id} 방`, openAgendas: 1, queued: 0, preview: "방 미리보기", lastMessageAt: NOW - 4000,
+    bots: bots.map((item) => ({ host: false, busy: false, asking: false, missing: false, ...item })), ...extra }) as never;
+
+  test("a bot working in a room and a chat at once is one character with both works; asking wins, deliveries go to the handoff room", () => {
+    const crew = officeBots(
+      [bot("late", { createdAt: NOW }), bot("dev"), bot("lead"), bot("courier"), bot("idle"), bot("off", { enabled: false }), bot("fresh"), bot("starting", { running: 1 })],
+      [thread("t1", "dev"), thread("t2", "lead", { asking: true }), thread("t3", "courier", { origin: "delivery" }), thread("t4", "fresh", { state: "idle", lastMessageAt: NOW - 60_000 }),
+        thread("t5", "idle", { state: "idle", lastMessageAt: NOW - RECENT_MS - 1 }), thread("other", "x", { adapterId: "grok", targetId: "grok" })],
+      [room("r1", [{ botId: "lead", host: true }, { botId: "dev", busy: true }, { botId: "gone", busy: true, missing: true }])], NOW);
+    const by = Object.fromEntries(crew.map((item) => [item.id, item]));
+    expect(crew.at(-1)!.id).toBe("late");
+    expect(by.dev!.state).toBe("working");
+    expect(by.dev!.works.map((work) => work.key)).toEqual(["room:r1", "thread:t1"]);
+    expect(workLine(by.dev!)).toBe("r1 방 외 1곳");
+    expect(by.lead!.state).toBe("blocked");
+    expect(by.lead!.works.map((work) => [work.key, work.state])).toEqual([["thread:t2", "asking"]]);
+    expect(by.lead!.rooms).toEqual([{ id: "r1", name: "r1 방", manager: true, state: "idle", openAgendas: 1, queued: 0, preview: "방 미리보기", at: NOW - 4000 }]);
+    expect(by.courier!.state).toBe("handoff");
+    expect(by.fresh!.state).toBe("done");
+    expect(by.idle!.state).toBe("hall");
+    expect(by.off!.state).toBe("home");
+    expect(by.starting!.state).toBe("working");
+    expect(workLine(by.starting!)).toBe("답하는 중");
+    // 보는 동안 대화방 일을 마친 봇은 화면이 넘긴 시각으로 잠깐 쉰다.
+    expect(officeBots([bot("dev")], [], [], NOW, new Map([["dev", NOW - 1000]]))[0]!.state).toBe("done");
   });
 
-  test("the over-the-head line keeps the gist of the latest summary", () => {
-    expect(talkLine("진행: 사무실 앱(AppId office) 추가 중. 다음은 테스트")).toBe("사무실 앱(AppId offic…");
-    expect(talkLine("후속 요청 작업 시작: (1) 완료+종료 세션은 퇴근")).toBe("후속 요청 작업 시작");
-    expect(talkLine("API 응답 검증 중. 그다음 정리")).toBe("API 응답 검증 중");
-    expect(talkLine(["테스트 통과", "둘째 줄"].join("\n"))).toBe("테스트 통과");
+  test("every bot gets its own body and its own desk; a chosen desk stays and only newcomers are seated", () => {
+    const bots = Array.from({ length: 12 }, (_, index) => ({ id: `bot-${index}` }));
+    const cast = castBodies(bots, 12);
+    expect(new Set(cast.values()).size).toBe(12);
+    // 같은 봇들에게는 언제나 같은 몸체가 돌아간다.
+    expect(castBodies(bots, 12)).toEqual(cast);
+    expect(castBodies([...bots, { id: "extra" }], 12).size).toBe(13);
+    const desks = ["d1", "d2", "d3", "d4"], pins = new Map([["bot-0", "d3"], ["bot-1", "gone"]]);
+    expect(assignDesks(bots.slice(0, 3), desks, pins)).toBe(true);
+    expect(pins.get("bot-0")).toBe("d3");
+    expect(new Set([...pins.values()]).size).toBe(3);
+    expect([...pins.values()].every((seat) => desks.includes(seat))).toBe(true);
+    const before = new Map(pins);
+    expect(assignDesks(bots.slice(0, 3), desks, pins)).toBe(false);
+    expect(pins).toEqual(before);
+    // 책상보다 봇이 많으면 남는 봇에게는 자리를 정해 두지 않는다.
+    assignDesks(bots.slice(0, 6), desks, pins);
+    expect(pins.size).toBe(4);
+  });
+
+  test("the simulation gets each bot as a seat holder: off bots are gone, idle ones have no room, a just-finished one rests", () => {
+    const crew = officeBots([bot("off", { enabled: false }), bot("idle"), bot("done")], [thread("t", "done", { state: "idle", lastMessageAt: NOW - 1000 })], [], NOW);
+    const [off, idle, done] = ["off", "idle", "done"].map((id) => crew.find((item) => item.id === id));
+    expect(memberOf(off!, 3, NOW)).toMatchObject({ id: "off", status: "done", endedAt: new Date(0).toISOString(), body: 3 });
+    expect(memberOf(idle!, undefined, NOW)).toMatchObject({ status: null, endedAt: null, summary: "쉬는 중" });
+    expect("body" in memberOf(idle!, undefined, NOW)).toBe(false);
+    expect(memberOf(done!, 0, NOW)).toMatchObject({ status: "done", endedAt: null, updatedAt: new Date(NOW).toISOString() });
   });
 });
 

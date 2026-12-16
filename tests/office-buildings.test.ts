@@ -269,6 +269,32 @@ describe("격자 사무실", () => {
     expect(again.agent("a")!.spot).toBe(seatNode("w2"));
   });
 
+  test("남길 자리를 작업 방 책상으로 좁히면 책상은 한 사람의 것이다: 자리를 비운 동료의 책상을 고르면 그 동료의 자리는 비고, 다른 방 자리는 남기지 않는다", () => {
+    const [w1] = grid.zones.working.seats, [, d2] = grid.zones.done.seats;
+    const pins = new Map<string, string>([["away", seatNode(w1!.id)]]);
+    const told: string[] = [];
+    const sim = new OfficeSim(grid, { sitSeconds: 0.2, random: () => 0.5, pins, pinZone: "working", onPin: (id, seat) => told.push(id + ">" + seat) });
+    // 방금 일을 마친 사람은 로비에서 쉰다.
+    const fin = { ...session("fin", "done"), updatedAt: new Date().toISOString() };
+    sim.sync([session("away", null), session("idle", null), fin]);
+    // 쉬던 봇을 책상 위에 놓으면 상태는 그대로이고 그 책상이 자기 자리가 된다.
+    expect(sim.grab("idle")).toBe(true);
+    sim.hold("idle", ...cellCenter(grid.grid!, w1!.cell![0], w1!.cell![1]));
+    sim.drop("idle");
+    expect(sim.agent("idle")!.zone).toBe("hall");
+    expect(pins.get("idle")).toBe(seatNode(w1!.id));
+    expect(pins.has("away")).toBe(false);
+    expect(sim.grab("fin")).toBe(true);
+    sim.hold("fin", ...cellCenter(grid.grid!, d2!.cell![0], d2!.cell![1]));
+    sim.drop("fin");
+    expect(sim.agent("fin")!.spot).toBe(seatNode(d2!.id));
+    expect(pins.has("fin")).toBe(false);
+    expect(told).toEqual(["idle>" + seatNode(w1!.id)]);
+    // 일을 시작하면 고른 책상에 앉는다.
+    sim.sync([session("away", null), session("idle", "working"), fin]);
+    expect(sim.agent("idle")!.spot).toBe(seatNode(w1!.id));
+  });
+
   test("홀 빈 바닥에 놓으면 그 칸에 머물고, 가구 위에 놓으면 가장 가까운 걷는 칸에 내려앉는다", () => {
     const sim = new OfficeSim(grid, { sitSeconds: 0.2, random: () => 0.99 });
     sim.sync([session("h", null)]);

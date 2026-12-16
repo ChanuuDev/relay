@@ -2,10 +2,10 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Blueprint } from "@relay/core";
-import { api, finished, shot, useFakeAgents } from "./chat-helpers";
+import { api, finished, officeCrew, shot, useFakeAgents } from "./chat-helpers";
 import { appView, fingers, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
 import { buildingOf } from "../src/web/lib/office/buildings";
-import { cellCenter } from "../src/web/lib/office/layout";
+import { cellCenter, seatNode } from "../src/web/lib/office/layout";
 import { cli, env, launch, spawnEnv, stop } from "./web-helpers";
 
 /* 앱마다의 나머지 기능 셋째 묶음: 자주 쓰지 않지만 데스크톱에서 할 수 있는 일. 시험 이름의 머리말이 기능 대응표(tests/mobile-parity.ts)의 시험 ID다. */
@@ -307,31 +307,35 @@ test("board-done: 업무 묶음으로 좁히고, 완료 칸을 비운다", async
   expect(errors).toEqual([]);
 });
 
-test("office-hands: 사람을 손가락으로 들어 다른 방에 놓으면 상태가 바뀌고, 반려동물은 부르면 운다", async ({ page }) => {
+test("office-hands: 봇을 손가락으로 들어 다른 책상에 놓으면 그 책상이 자기 자리가 되고, 반려동물은 부르면 운다", async ({ page }) => {
   const errors = watchErrors(page);
-  await seed(); await openMobile(page); await goApp(page, "사무실", "office");
+  const crew = await officeCrew(page); await openMobile(page); await goApp(page, "사무실", "office");
   const app = appView(page, "office"), stage = app.locator(".office-stage"), hand = await fingers(page);
   await expect(app.locator(".office-stage[data-ready]")).toBeVisible();
-  const state = async () => (await api<{ items: Array<{ sessionName: string; status: string | null }> }>("/api/v1/sessions")).items.find((item) => item.sessionName === "시안 제작")?.status;
-  expect(await state()).toBe("handoff");
+  const desks = () => page.evaluate(() => JSON.parse(localStorage.getItem("relay-office-seats:night") ?? "{}") as Record<string, string>);
+  const person = app.locator("[data-office-agent]", { hasText: "개발 봇" });
+  await expect(person).toContainText("작업 중", { timeout: 15_000 });
+  // 봇마다 작업 방에 자기 책상이 있다.
+  await expect.poll(async () => Object.keys(await desks()).length).toBe(3);
+  const before = await desks();
   const night = buildingOf("night").layout, area = (await stage.boundingBox())!, { width, height } = night.image, scale = Math.min(area.width / width, area.height / height);
-  const [x, y] = cellCenter(night.grid!, 5, 3), goal = { x: area.x + (area.width - width * scale) / 2 + x * scale, y: area.y + (area.height - height * scale) / 2 + (y - 56) * scale };
-  // 책상에 앉을 때까지 기다린 뒤 말풍선 바로 아래의 사람을 잡는다.
-  const person = app.locator("[data-office-agent]", { hasText: "시안 제작" }); await person.focus();
-  const bubble = app.locator(".office-bubble"); await expect(bubble).toBeVisible();
-  let at = (await bubble.boundingBox())!;
-  await expect.poll(async () => { const was = at; await page.waitForTimeout(300); at = (await bubble.boundingBox())!; return Math.abs(at.x - was.x) + Math.abs(at.y - was.y) < 5; }, { timeout: 20_000 }).toBe(true);
-  await fits(page); await shot(page, "office-bubble");
-  const anchor = await bubble.evaluate((element) => { const box = element.getBoundingClientRect(); return { x: box.x + parseFloat((element as HTMLElement).style.getPropertyValue("--tail-x")), y: box.bottom }; });
-  await person.blur(); await expect(bubble).toHaveCount(0);
-  // 전체 보기에서는 사람이 손톱보다 작다. 조금 비켜 눌러도 잡힌다.
-  await hand.down(1, { x: anchor.x - 12, y: anchor.y + 20 }); await hand.to({ 1: goal }, 14);
+  const free = night.zones.working.seats.find((seat) => seat.cell && !seat.stand && !seat.lounge && !Object.values(before).includes(seatNode(seat.id)))!;
+  const [x, y] = cellCenter(night.grid!, free.cell![0], free.cell![1]), goal = { x: area.x + (area.width - width * scale) / 2 + x * scale, y: area.y + (area.height - height * scale) / 2 + (y - 56) * scale };
+  // 책상에 앉을 때까지 기다린 뒤 발밑 이름표 바로 위의 봇을 잡는다.
+  const tag = app.locator(`.office-name[data-name="${crew.dev.id}"]`); await expect(tag).toBeVisible();
+  let at = (await tag.boundingBox())!;
+  await expect.poll(async () => { const was = at; await page.waitForTimeout(300); at = (await tag.boundingBox())!; return Math.abs(at.x - was.x) + Math.abs(at.y - was.y) < 2; }, { timeout: 20_000 }).toBe(true);
+  await fits(page); await shot(page, "office-names");
+  // 전체 보기에서는 봇이 손톱보다 작다. 조금 비켜 눌러도 잡힌다.
+  await hand.down(1, { x: at.x + at.width / 2 - 8, y: at.y - 12 }); await hand.to({ 1: goal }, 14);
   await expect(stage).toHaveAttribute("data-dragging", ""); await shot(page, "office-drag");
   await hand.up(1); await expect(stage).not.toHaveAttribute("data-dragging", "");
-  await expect.poll(state).toBe("working");
+  await expect.poll(async () => (await desks())[crew.dev.id]).toBe(seatNode(free.id));
+  await expect(person).toContainText("작업 중");
   const pets = app.locator("[data-office-pet]"); await expect.poll(() => pets.count()).toBeGreaterThan(0);
   await pets.first().focus(); await page.keyboard.press("Enter");
   await expect(app.locator('.office-talk[data-kind="pet"]').filter({ visible: true }).first()).toBeVisible();
+  await crew.rest();
   expect(errors).toEqual([]);
 });
 

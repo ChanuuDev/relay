@@ -178,7 +178,7 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
 
   office: [
     { id: "office.look", name: "둘러보기와 사옥 바꾸기", desktop: "휠, 끌기, 사옥 단추", mobile: "두 손가락, 사옥 단추", needs: "없음", ends: "다른 앱에 가면 쉰다", proof: { office: "전체 보기", "office-more": "office-birch" } },
-    { id: "office.session", name: "사람을 골라 상태 바꾸기·퇴근·상세", desktop: "사람을 눌러 메뉴, 끌어 놓기", mobile: "사람을 누르거나 손가락으로 옮긴다, 왼쪽 목록과 오른쪽 패널", needs: "자리에 있는 세션", ends: "같은 방에 놓으면 제자리로 돌아간다", menu: ["office-window:status-${status}", "office-window:home", "office-window:detail"], proof: { office: "퇴근", "office-more": "세션 상세 열기", "office-hands": "data-dragging" } },
+    { id: "office.bot", name: "봇을 골라 대화방마다 하는 일 보기·자기 책상 고르기", desktop: "봇을 눌러 카드, 끌어서 책상에 놓기", mobile: "봇을 누르거나 손가락으로 옮긴다, 왼쪽 목록과 오른쪽 패널", needs: "봇", ends: "책상이 아닌 곳에 놓으면 제자리로 돌아간다", proof: { office: "지금 하는 일", "office-more": "봇 설정", "office-hands": "data-dragging" } },
     { id: "office.pet", name: "반려동물", desktop: "누르기, 들어 옮기기", mobile: "누르기, 들어 옮기기", needs: "없음", ends: "놓은 자리에 내려앉는다", proof: { "office-hands": "data-office-pet" } },
   ],
 

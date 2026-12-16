@@ -1,39 +1,40 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LoaderCircle, Maximize2, Minus, Moon, Plus, Sun, Sunset, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { LoaderCircle, Maximize2, Minus, Moon, Plus, Sun, Sunset, TriangleAlert, type LucideIcon } from "lucide-react";
+import type { ChatListResponse, ChatRoomsResponse, NativeBotListResponse } from "@relay/core";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
-import { DesktopMenu, type MenuEntry } from "../desktop/menu";
 import { Button } from "../ui/button";
 import { useDesktop } from "../../lib/desktop-store";
-import { resource, type HistoryData, type ListData } from "../../lib/queries";
-import { openSession } from "../../lib/planner";
+import { resource } from "../../lib/queries";
 import { reduced } from "../../lib/motion";
-import { sendAction, STATUS_TO } from "../../lib/session-actions";
-import { SESSION_STATUSES, STATUS_LABELS, type Session, type SessionAction } from "../../../session/session.types";
 import { BADGE_URL, BADGES, SIT_SECONDS, SPRITES, WORKER_URL } from "../../lib/office/office-data";
 import { BUILDINGS, buildingOf, storeBuilding, storedBuilding, storedSeats, storeSeats, type BuildingId } from "../../lib/office/buildings";
+import { assignDesks, BOT_STATE_HINTS, BOT_STATE_LABELS, castBodies, memberOf, officeBots, workLine, workStateLabel, type OfficeBot } from "../../lib/office/bots";
 import { OfficeSim, TALLIES, type Agent, type OfficeSession, type Tally } from "../../lib/office/sim";
 import { blit, clampCamera, LIFT_PX, loadImage, OfficeRenderer, toScene, toScreen, ZONE_COLORS, type Camera, type DropMark, type View } from "../../lib/office/render";
-import { zoneAt, type OfficeLayout } from "../../lib/office/layout";
+import { seatNode, type OfficeLayout } from "../../lib/office/layout";
 import { SIGN_COLORS, World } from "../../lib/office/world";
-import { bubbleLines, clip, shortId, stamp, talkLine, zoneLabel } from "../../lib/office/bubble";
+import { clip } from "../../lib/office/bubble";
 import { hash } from "../../lib/office/look";
 import { PET_LIFT_PX, PET_NAMES, PetSim, remarkFor, type Species } from "../../lib/office/pets";
 import { PET_URL, PETS } from "../../lib/office/pet-data";
 import { OfficePanels } from "../../mobile/screens/small-apps";
-import { Floating, MobileOnly, useMobileApp } from "../../mobile/slots";
+import { MobileOnly, useMobileApp } from "../../mobile/slots";
+import { botMeta, OfficeBotCard } from "./office-bot-card";
 
-const LIST_URL = "/api/v1/sessions?limit=100";
+/** 봇 목록과, 봇마다 지금 하는 일을 알려 주는 채팅·대화방 목록. 대화방이 없는 저장소나 옛 서버에서는 봇만 앉는다. */
+const BOTS_URL = "/api/v1/bots/native", CHATS_URL = "/api/v1/chats", ROOMS_URL = "/api/v1/chats/rooms";
+const watch = <T,>(url: string, enabled: boolean) => ({ ...resource<T>(url, enabled), refetchInterval: 4000 });
 type Counts = Record<Tally, { shown: number; total: number }>;
 const EMPTY_COUNTS = Object.fromEntries(TALLIES.map((tally) => [tally, { shown: 0, total: 0 }])) as Counts;
 const sameCounts = (a: Counts, b: Counts) => TALLIES.every((tally) => a[tally].shown === b[tally].shown && a[tally].total === b[tally].total);
-const nameOf = (session: Pick<OfficeSession, "sessionName">) => session.sessionName ?? "이름 없는 세션";
-const isSessionQuery = (key: readonly unknown[]) => typeof key[1] === "string" && key[1].startsWith("/api/v1/sessions");
-/** 머리 위 한마디 말풍선을 띄우는 순간: 작업 중인 세션은 책상에 앉아 있을 때, 퇴근하는 세션은 나가는 동안. */
-const talking = (agent: Agent | undefined, kind: "work" | "home") => Boolean(agent) && (kind === "home"
-  ? agent!.leaving === "home"
-  : !agent!.leaving && agent!.zone === "working" && !agent!.session.endedAt && (agent!.mode === "seated" || agent!.mode === "sitdown"));
+/** 머리 위 한마디 말풍선을 띄우는 순간: 일하는 봇은 책상에 앉아 있을 때, 확인을 기다리는 봇은 그 방에 닿은 뒤, 꺼진 봇은 나가는 동안. */
+const talking = (agent: Agent | undefined, kind: "work" | "ask" | "home") => Boolean(agent) && (kind === "home" ? agent!.leaving === "home"
+  : agent!.leaving ? false
+  : kind === "ask" ? agent!.zone === "blocked" && (agent!.mode === "seated" || agent!.mode === "sitdown" || agent!.mode === "stand")
+  : (agent!.zone === "working" || agent!.zone === "handoff") && (agent!.mode === "seated" || agent!.mode === "sitdown"));
+const busyNow = (bot: OfficeBot) => bot.state === "working" || bot.state === "handoff" || bot.state === "blocked";
 /** 잡은 손(포인터)에서 발밑 바닥까지: 옷깃에서 발까지 30px에 들린 높이를 더한다. */
 const HOLD_OFFSET = 30 + LIFT_PX;
 /** 반려동물은 목덜미를 잡는다: 잡은 손에서 발밑까지 10px에 들린 높이를 더한다. */
@@ -49,38 +50,27 @@ const REMARK_CHANCE = 0.7;
 /** 사옥 단추 아이콘: 밤·낮·노을 */
 const BUILDING_ICONS: Record<BuildingId, LucideIcon> = { night: Moon, birch: Sun, oak: Sunset };
 
-const toOffice = (session: Session): OfficeSession => ({
-  id: session.id, provider: session.provider, agent: session.agent, providerSessionId: session.providerSessionId,
-  sessionName: session.sessionName, summary: session.summary, status: session.status,
-  createdAt: session.createdAt, updatedAt: session.updatedAt, endedAt: session.endedAt, endReason: session.endReason,
-});
-
-/** 메뉴가 화면 아래로 넘치지 않게 올린다(항목 26px, 머리 24px, 구분선 9px). */
-const menuTop = (top: number, entries: MenuEntry[]) => {
-  const height = entries.reduce((sum, entry) => sum + (entry.kind === "separator" ? 9 : entry.kind === "label" ? 24 : 26), 8);
-  return Math.max(8, Math.min(top, window.innerHeight - height - 8));
-};
-
-type Menu = { id: number; sessionId: string; left: number; top: number; keyboard: boolean };
-type Notice = { tone: "done" | "error"; text: string; id: number };
 type Rect = { left: number; top: number; right: number; bottom: number };
 const overlaps = (a: Rect, b: Rect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
-/** 에이전트 세션을 도트 사무실로 보여 준다. 상태마다 구역 책상에 앉고, 상태가 바뀌면 걸어서 옮기며, 일을 마치고 세션이 끝나면 퇴근한다. */
+/** Relay 봇이 일하는 도트 사무실. 봇마다 캐릭터 하나와 자기 책상이 있고, 일이 생기면 책상에 앉고 확인이 필요하면 그 방으로 가며, 일을 마치면 로비와 홀에서 쉰다.
+ *  봇을 고르면 대화방·채팅마다 무슨 일을 어디까지 했는지 보인다. 세션 목록·기록·조작은 Sessions 앱이 맡는다. */
 export function OfficeWindow() {
   const win = useDesktop((state) => state.windows.office);
   const mobile = useMobileApp() !== null;
   // 모바일에서는 다녀온 앱이 뒤에 남아 있으므로, 사무실을 보고 있을 때만 걷고 그리고 목록을 받는다.
   const watching = useDesktop((state) => state.focused === "office");
   const active = win.open && !win.minimized && (!mobile || watching);
-  const queryClient = useQueryClient();
-  const list = useQuery(resource<ListData>(LIST_URL, active));
+  const bots = useQuery(watch<NativeBotListResponse>(BOTS_URL, active));
+  const chats = useQuery(watch<ChatListResponse>(CHATS_URL, active));
+  const rooms = useQuery(watch<ChatRoomsResponse>(ROOMS_URL, active));
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   const talkRefs = useRef(new Map<string, HTMLDivElement>());
   const talkingNow = useRef<ReadonlySet<string>>(new Set());
-  const engine = useRef<{ sim: OfficeSim; renderer: OfficeRenderer; backdrop: HTMLImageElement | null; pets: PetSim | null } | null>(null);
+  const nameRefs = useRef(new Map<string, HTMLDivElement>());
+  const engine = useRef<{ sim: OfficeSim; renderer: OfficeRenderer; backdrop: HTMLImageElement | null; pets: PetSim | null; building: BuildingId; pins: Map<string, string>; desks: string[] } | null>(null);
   const petRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [building, setBuilding] = useState<BuildingId>(storedBuilding);
   /** 그리고 있는 사옥의 좌석·길. 사옥 그림을 다 받기 전에는 고르기 전 사옥 그대로다. */
@@ -91,7 +81,7 @@ export function OfficeWindow() {
   /** 손가락 두 개로 벌리고 오므리는 동안의 자리들 */
   const fingers = useRef(new Map<number, { x: number; y: number }>());
   const [dragging, setDragging] = useState<string | null>(null);
-  /** 모바일에서 마지막에 고른 세션. 오른쪽 패널에 상태와 할 일이 나온다. */
+  /** 고른 봇. 카드(모바일은 오른쪽 패널에도)에 대화방마다 하는 일이 나온다. */
   const [picked, setPicked] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -103,26 +93,34 @@ export function OfficeWindow() {
   const [focused, setFocused] = useState<string | null>(null);
   const [zoomed, setZoomed] = useState(false);
   const [counts, setCounts] = useState<Counts>(EMPTY_COUNTS);
-  const [roster, setRoster] = useState<OfficeSession[]>([]);
-  const [farewells, setFarewells] = useState<OfficeSession[]>([]);
-  const [menu, setMenu] = useState<Menu | null>(null);
-  const [menuLeaving, setMenuLeaving] = useState(false);
-  const menuLeavingRef = useRef(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [roster, setRoster] = useState<OfficeBot[]>([]);
+  const [farewells, setFarewells] = useState<{ id: string; name: string }[]>([]);
   /** 사옥 그림을 받아 엔진을 새로 만들 때마다 오른다. 새 시뮬레이션에 목록을 다시 넣고 캔버스를 한 번 떠오르게 한다. */
   const [generation, setGeneration] = useState(0);
-  /** 마지막으로 받은 목록. 메뉴에서 퇴근시킨 뒤 목록을 다시 받기 전에도 자리·말풍선을 곧바로 고친다. */
-  const sessionsRef = useRef<OfficeSession[]>([]);
-  const selected = menu && !menuLeaving ? menu.sessionId : null;
-  const marks = useRef({ hovered: hovered as string | null, selected });
-  marks.current = { hovered: hovered ?? focused, selected };
-  // 메뉴를 연 동안에는 기록 말풍선을 접는다(메뉴가 같은 자리에 뜬다).
-  const shown = menu || dragging ? null : hovered ?? focused;
-  const shownSession = roster.find((session) => session.id === shown) ?? null;
-  const history = useQuery(resource<HistoryData>(`/api/v1/sessions/${encodeURIComponent(shown ?? "")}/updates?limit=3`, Boolean(shown) && active));
-  const talkers = useMemo(() => roster.filter((session) => session.status === "working" && !session.endedAt), [roster]);
-  // 홀(대기)과 로비(완료)의 세션은 가끔 마주 보고 이야기한다. 말은 시뮬레이션이 정하고 여기서는 자리만 둔다.
-  const chatters = useMemo(() => roster.filter((session) => session.status === null || session.status === "done"), [roster]);
+  /** 「방금 마침」에서 「쉬는 중」으로 넘어가는 때를 맞추려고 가끔 다시 센다. */
+  const [clock, setClock] = useState(() => Date.now());
+  /** 보는 동안 일을 마친 봇 → 마친 때. 대화방의 일은 목록만으로는 누가 언제 마쳤는지 알 수 없다. */
+  const busyRef = useRef(new Set<string>()), finishedRef = useRef(new Map<string, number>());
+  const crew = useMemo(() => {
+    if (!bots.data) return null;
+    const read = () => officeBots(bots.data.items, chats.data?.items ?? [], rooms.data?.items ?? [], clock, finishedRef.current);
+    const list = read(), busy = new Set(list.filter(busyNow).map((bot) => bot.id));
+    let finished = false;
+    for (const id of busyRef.current) if (!busy.has(id)) { finishedRef.current.set(id, Date.now()); finished = true; }
+    busyRef.current = busy;
+    return finished ? read() : list;
+  }, [bots.data, chats.data, rooms.data, clock]);
+  const crewRef = useRef<OfficeBot[]>([]);
+  const marks = useRef({ hovered: hovered as string | null, selected: picked });
+  marks.current = { hovered: hovered ?? focused, selected: picked };
+  // 고른 봇은 카드가 말해 주므로 그 봇의 한 줄 말풍선은 접는다.
+  const shown = dragging ? null : hovered ?? focused;
+  const shownBot = shown && shown !== picked ? roster.find((bot) => bot.id === shown) ?? null : null;
+  const pickedBot = crew?.find((bot) => bot.id === picked) ?? null;
+  const talkers = useMemo(() => roster.filter((bot) => bot.state === "working" || bot.state === "handoff"), [roster]);
+  const askers = useMemo(() => roster.filter((bot) => bot.state === "blocked"), [roster]);
+  // 홀(쉬는 중)과 로비(방금 마침)의 봇은 가끔 마주 보고 이야기한다. 말은 시뮬레이션이 정하고 여기서는 자리만 둔다.
+  const chatters = useMemo(() => roster.filter((bot) => bot.state === "hall" || bot.state === "done"), [roster]);
 
   // 사옥 그림 묶음(가구·벽 조각·바닥 재질)과 캐릭터 그림을 모두 받은 뒤 그 사옥의 격자 지도로 시뮬레이션과 그리기 준비를 한다.
   // 사옥을 바꾸면 새 사옥 그림을 다 받을 때까지 지금 사옥을 그대로 그리다가, 모두를 새 사옥 제자리에 앉힌다.
@@ -138,13 +136,17 @@ export function OfficeWindow() {
       // 끌어 놓아 고른 자리는 사옥마다 이 브라우저에 남는다.
       const pins = storedSeats(building);
       const world = new World(plan.plan, kit, floors, plan.theme);
-      const sim = new OfficeSim(plan.layout, { sitSeconds: SIT_SECONDS, reduced: reduced(), bodies: SPRITES.bodies.length, pins, onPin: () => storeSeats(building, pins) });
+      // 고른 자리로 남기는 것은 작업 방의 책상뿐이다(봇의 자기 자리). 다른 방은 그때그때 빈자리에 앉는다.
+      const sim = new OfficeSim(plan.layout, { sitSeconds: SIT_SECONDS, reduced: reduced(), bodies: SPRITES.bodies.length, pins, pinZone: "working",
+        // 책상을 내준 봇이 있으면 곧바로 다른 빈 책상을 준다.
+        onPin: () => { assignDesks(crewRef.current, engine.current?.desks ?? [], pins); storeSeats(building, pins); } });
       engine.current = {
         sim,
         renderer: new OfficeRenderer(world, atlas, SPRITES, SIT_SECONDS, { image: badges, sheet: BADGES }, pets ? { image: pets, sheet: PETS } : undefined),
         backdrop: backdropImage,
         // 그림이 있는 종만 나온다.
         pets: pets ? new PetSim(plan.layout, sim.graph, { reduced: reduced(), species: Object.keys(PETS.species) as Species[] }) : null,
+        building, pins, desks: plan.layout.zones.working.seats.filter((seat) => !seat.stand && !seat.lounge).map((seat) => seatNode(seat.id)),
       };
       const { width, height } = plan.layout.image;
       camera.current = clampCamera({ zoom: 1, cx: width / 2, cy: height / 2 }, view.current, width, height);
@@ -164,19 +166,27 @@ export function OfficeWindow() {
     setCounts((previous) => (sameCounts(previous, next) ? previous : next));
     const agents = sim.agents();
     const visible = new Set(agents.filter((agent) => !agent.leaving).map((agent) => agent.id));
-    setRoster(sessionsRef.current.filter((session) => visible.has(session.id)));
-    // 로비에 머무는 완료 세션과 지금 퇴근하는 세션은 나갈 때 인사 말풍선을 띄운다.
-    setFarewells(agents.filter((agent) => agent.leaving === "home" || agent.homeAt !== null).map((agent) => agent.session));
+    setRoster(crewRef.current.filter((bot) => visible.has(bot.id)));
+    // 꺼서 퇴근하는 봇은 나가면서 인사 말풍선을 띄운다.
+    setFarewells(agents.filter((agent) => agent.leaving === "home" || Boolean(agent.session.endedAt)).map((agent) => ({ id: agent.id, name: agent.session.sessionName ?? "" })));
   }
 
-  // 목록이 바뀔 때마다 누가 어디로 가야 하는지 다시 정한다.
+  // 봇과 하는 일이 바뀔 때마다 누가 어디로 가야 하는지 다시 정한다. 새 봇은 캐릭터와 자기 책상을 받는다.
   useEffect(() => {
     const current = engine.current;
-    if (!ready || !current || !list.data) return;
-    sessionsRef.current = list.data.items.map(toOffice);
-    current.sim.sync(sessionsRef.current);
+    if (!ready || !current || !crew) return;
+    if (assignDesks(crew, current.desks, current.pins)) storeSeats(current.building, current.pins);
+    const cast = castBodies(crew, SPRITES.bodies.length), now = Date.now();
+    crewRef.current = crew;
+    current.sim.sync(crew.map((bot): OfficeSession => memberOf(bot, cast.get(bot.id), now)));
     showSim(current.sim);
-  }, [ready, list.data, generation]);
+  }, [ready, crew, generation]);
+
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => setClock(Date.now()), 20_000);
+    return () => clearInterval(timer);
+  }, [active]);
 
   // 반려동물은 스스로 드나들므로 키보드로 부를 목록을 가끔 맞춘다.
   useEffect(() => {
@@ -190,17 +200,8 @@ export function OfficeWindow() {
     return () => clearInterval(timer);
   }, [ready, active, generation]);
 
-  // 메뉴를 연 캐릭터가 사무실을 떠나면(퇴근·목록에서 빠짐) 메뉴도 닫는다. 메뉴는 그 세션이 있어야 그려지므로
-  // 닫히는 중(메뉴에서 퇴근을 고른 직후)이었어도 닫힘 끝 알림을 기다리지 않고 바로 치운다.
-  useEffect(() => {
-    if (menu && !roster.some((session) => session.id === menu.sessionId)) { setMenu(null); setMenuLeaving(false); menuLeavingRef.current = false; }
-  }, [menu, roster]);
-
-  useEffect(() => {
-    if (notice?.tone !== "done") return;
-    const timer = setTimeout(() => setNotice(null), 3000);
-    return () => clearTimeout(timer);
-  }, [notice]);
+  // 고른 봇이 지워지면 카드도 닫는다.
+  useEffect(() => { if (picked && crew && !crew.some((bot) => bot.id === picked)) setPicked(null); }, [picked, crew]);
 
   // 창 크기를 따라 캔버스 해상도를 맞춘다.
   useEffect(() => {
@@ -307,7 +308,7 @@ export function OfficeWindow() {
         const line = current.sim.chatLine(id);
         const text = element.firstElementChild;
         if (line && text) { if (text.textContent !== line) text.textContent = line; say = true; }
-      } else say = talking(current.sim.agent(id), kind === "home" ? "home" : "work");
+      } else say = talking(current.sim.agent(id), kind === "home" ? "home" : kind === "ask" ? "ask" : "work");
       const head = id === target || !say ? null : current.renderer.headOf(id);
       if (!head) { element.style.visibility = "hidden"; continue; }
       const point = screenOf(head.x, head.y);
@@ -329,6 +330,15 @@ export function OfficeWindow() {
       element.style.visibility = "visible";
     }
     talkingNow.current = visible;
+    // 이름표는 발밑에 단다. 들고 있는 동안과 화면 밖에서는 숨긴다.
+    for (const [id, element] of nameRefs.current) {
+      const head = current.renderer.headOf(id), agent = current.sim.agent(id);
+      if (!head || !agent || agent.leaving || agent.mode === "held" || agent.mode === "appear") { element.style.visibility = "hidden"; continue; }
+      const point = screenOf(head.x, head.foot);
+      if (point.x < 0 || point.x > view.current.width || point.y < 0 || point.y > view.current.height) { element.style.visibility = "hidden"; continue; }
+      element.style.transform = `translate(${Math.round(point.x)}px, ${Math.round(point.y + 3)}px) translateX(-50%)`;
+      element.style.visibility = "visible";
+    }
     // 반려동물 울음소리는 사람 말풍선을 가리지 않는 자리에만 작게 띄운다.
     const pets = engine.current?.pets?.all() ?? [];
     petRefs.current.forEach((element, index) => {
@@ -399,76 +409,8 @@ export function OfficeWindow() {
   /** 반려동물을 부른다: 제자리에서 뛰며 운다. */
   function pokePet(id: string) { engine.current?.pets?.poke(id); }
 
-  function openMenu(sessionId: string, left: number, top: number, keyboard: boolean) {
-    setPicked(sessionId);
-    menuLeavingRef.current = false;
-    setMenuLeaving(false);
-    setHovered(null);
-    setMenu({ id: Date.now(), sessionId, left, top, keyboard });
-  }
-  /** 키보드로 고른 캐릭터는 머리 옆에 메뉴를 연다. */
-  function openMenuAt(sessionId: string) {
-    const head = engine.current?.renderer.headOf(sessionId);
-    const rect = stageRef.current?.getBoundingClientRect();
-    if (!head || !rect) { openMenu(sessionId, rect ? rect.left + rect.width / 2 : 200, rect ? rect.top + 80 : 200, true); return; }
-    const point = screenOf(head.x, head.y);
-    openMenu(sessionId, rect.left + point.x + 16, rect.top + point.y, true);
-  }
-  function closeMenu(returnFocus: boolean) {
-    if (!menu || menuLeavingRef.current) return;
-    menuLeavingRef.current = true;
-    setMenuLeaving(true);
-    if (returnFocus && menu.keyboard) document.querySelector<HTMLElement>(`[data-office-agent="${CSS.escape(menu.sessionId)}"]`)?.focus({ preventScroll: true });
-  }
-  function menuExited() {
-    if (!menuLeavingRef.current) return;
-    menuLeavingRef.current = false;
-    setMenu(null);
-    setMenuLeaving(false);
-  }
-
-  /** 상태 바꾸기·퇴근을 서버에 보내고 목록을 곧바로 다시 읽는다. 캐릭터는 다음 동기화에서 새 구역으로 서둘러 걸어간다. */
-  async function run(session: OfficeSession, actions: SessionAction[], done: string, failed?: () => void) {
-    try {
-      for (const action of actions) await sendAction(session.id, action);
-      await queryClient.invalidateQueries({ predicate: (query) => isSessionQuery(query.queryKey) });
-      setNotice({ tone: "done", text: done, id: Date.now() });
-    } catch (error) {
-      failed?.();
-      setNotice({ tone: "error", text: `처리하지 못했습니다: ${error instanceof Error ? error.message : "알 수 없는 오류입니다."}`, id: Date.now() });
-    }
-  }
-
-  /** 퇴근은 서버의 답을 기다리지 않고 곧바로 EXIT 문으로 나가게 한다. 보내지 못하면 제자리로 돌려놓는다. */
-  function sendHome(session: OfficeSession, actions: SessionAction[]) {
-    const sim = engine.current?.sim;
-    sim?.sendHome(session.id);
-    if (sim) showSim(sim);
-    void run(session, actions, `‘${clip(nameOf(session), 20)}’ 세션이 작업을 마치고 퇴근합니다.`, () => {
-      const current = engine.current?.sim;
-      if (!current) return;
-      current.recall(session.id);
-      current.sync(sessionsRef.current);
-      showSim(current);
-    });
-  }
-
-  function menuEntries(session: OfficeSession): MenuEntry[] {
-    const name = nameOf(session);
-    const home: SessionAction[] = [...(session.status === "done" ? [] : [{ action: "status", status: "done" } as const]), ...(session.endedAt ? [] : [{ action: "end" } as const])];
-    return [
-      { kind: "label", id: "who", label: clip(name, 22) },
-      { kind: "separator", id: "sep-who" },
-      { kind: "label", id: "status-label", label: "작업 상태" },
-      ...SESSION_STATUSES.map((status): MenuEntry => ({
-        kind: "radio", id: `status-${status}`, label: STATUS_LABELS[status], checked: session.status === status,
-        onSelect: () => { if (session.status !== status) void run(session, [{ action: "status", status }], `‘${clip(name, 20)}’ 세션을 ${STATUS_TO[status]} 옮깁니다.`); },
-      })),
-      { kind: "separator", id: "sep-home" },
-      { kind: "item", id: "home", label: "퇴근 (작업 종료)", onSelect: () => sendHome(session, home) },
-      { kind: "item", id: "detail", label: "세션 상세 열기", onSelect: () => openSession(session.id) },
-    ];
-  }
+  /** 봇을 고른다. 고른 봇을 다시 누르면 카드를 닫는다. */
+  const pick = (id: string | null) => { setHovered(null); setPicked((previous) => (id && previous === id ? null : id)); };
 
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const finger = fingers.current.get(event.pointerId);
@@ -515,7 +457,7 @@ export function OfficeWindow() {
         return;
       }
     }
-    if (menu) return;
+    if ((event.target as HTMLElement).closest(".office-card")) { if (hovered) setHovered(null); if (petHovered) setPetHovered(false); return; }
     const id = hit(event);
     if (id !== hovered) setHovered(id);
     const overPet = !id && Boolean(petHit(event));
@@ -529,7 +471,7 @@ export function OfficeWindow() {
       if (fingers.current.size > 1) { release(pointer.current); pointer.current = null; event.currentTarget.setPointerCapture(event.pointerId); return; }
     }
     const hitAgent = hit(event);
-    const agent = hitAgent && roster.some((session) => session.id === hitAgent) ? hitAgent : null;
+    const agent = hitAgent && roster.some((bot) => bot.id === hitAgent) ? hitAgent : null;
     pointer.current = { x: event.clientX, y: event.clientY, id: event.pointerId, panned: false, cx: camera.current.cx, cy: camera.current.cy,
       agent, pet: agent ? null : petHit(event), dragging: false };
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -546,30 +488,24 @@ export function OfficeWindow() {
     if (!drag || drag.id !== event.pointerId || drag.panned) return;
     if (drag.dragging && drag.agent) { dropAgent(drag.agent); return; }
     if (drag.dragging && drag.pet) { dropPet(drag.pet); return; }
-    if (drag.agent) { openMenu(drag.agent, event.clientX + 6, event.clientY + 6, false); return; }
-    if (drag.pet) pokePet(drag.pet);
+    if (drag.agent) { pick(drag.agent); return; }
+    if (drag.pet) { pokePet(drag.pet); return; }
+    // 빈 바닥을 누르면 카드를 닫는다.
+    if (!(event.target as HTMLElement).closest("button")) setPicked(null);
   }
   /** 들고 있던 반려동물을 놓은 자리에 내려놓는다. */
   function dropPet(id: string) {
     setDragging(null);
     engine.current?.pets?.drop(id);
   }
-  /** 내려놓은 자리가 다른 구역이면 그 구역의 작업 상태로 바꾼다. 같은 구역·홀·벽이면 제자리로 돌아간다. */
+  /** 내려놓는다. 작업 방의 책상에 놓으면 그 책상이 이 봇의 자리가 되고(앉은 봇이 있으면 맞바꾼다), 그 밖에는 제자리로 돌아간다. 봇의 상태는 바뀌지 않는다. */
   function dropAgent(id: string) {
-    const sim = engine.current?.sim;
-    const agent = sim?.agent(id);
     setDragging(null);
-    if (!sim || !agent) return;
-    const zone = zoneAt(layoutOf(), agent.x, agent.y);
-    sim.drop(id);
-    const session = roster.find((entry) => entry.id === id);
-    if (!session || !zone || zone === "hall" || zone === agent.zone) return;
-    void run(session, [{ action: "status", status: zone }], `‘${clip(nameOf(session), 20)}’ 세션을 ${STATUS_TO[zone]} 옮깁니다.`);
+    engine.current?.sim.drop(id);
   }
 
   function chooseBuilding(id: BuildingId) {
     if (id === building) return;
-    if (menu) { setMenu(null); setMenuLeaving(false); menuLeavingRef.current = false; }
     setBuilding(id);
     storeBuilding(id);
   }
@@ -585,25 +521,25 @@ export function OfficeWindow() {
     event.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-building="${next.id}"]`)?.focus();
   }
 
-  const legend = <div className="office-legend" aria-label="구역별 세션 수">
+  const legend = <div className="office-legend" aria-label="상태별 봇 수">
     {TALLIES.map((tally) => <span key={tally} className="office-legend-item" data-tally={tally}
-      title={tally === "home" ? "퇴근한 세션: 완료하고 세션이 끝났거나, 완료한 뒤 10분 넘게 새 기록이 없는 세션" : counts[tally].total > counts[tally].shown ? `최근 ${counts[tally].shown}개만 자리에 있습니다` : undefined}>
+      title={counts[tally].total > counts[tally].shown && tally !== "home" ? `${BOT_STATE_HINTS[tally]} · ${counts[tally].shown}개만 자리에 있습니다` : BOT_STATE_HINTS[tally]}>
       <i style={{ background: ZONE_COLORS[tally], boxShadow: tally === "home" ? "none" : `0 0 6px ${ZONE_COLORS[tally]}` }} aria-hidden="true" />
-      <span className="office-legend-label">{zoneLabel(tally)}</span><b>{counts[tally].total}</b>
+      <span className="office-legend-label">{BOT_STATE_LABELS[tally]}</span><b>{counts[tally].total}</b>
     </span>)}
   </div>;
-  const empty = ready && list.data && list.data.items.length === 0;
-  const lines = useMemo(() => (shownSession ? bubbleLines(shownSession, history.data?.items) : []), [shownSession, history.data]);
-  const menuSession = menu ? roster.find((session) => session.id === menu.sessionId) ?? null : null;
-  const items = menuSession ? menuEntries(menuSession) : [];
-  const pickedSession = roster.find((session) => session.id === picked) ?? null;
+  const empty = ready && bots.data && bots.data.items.length === 0;
+  const lines = shownBot ? shownBot.works.slice(0, 3).map((work) => ({ time: workStateLabel(work.state), text: clip(`${work.place} · ${work.title}`, 26) })) : [];
   const talkRef = (key: string) => (element: HTMLDivElement | null) => {
     if (element) talkRefs.current.set(key, element); else talkRefs.current.delete(key);
   };
+  const nameRef = (id: string) => (element: HTMLDivElement | null) => {
+    if (element) nameRefs.current.set(id, element); else nameRefs.current.delete(id);
+  };
 
   return <Window id="office" bodyClassName="office-body" header={<WindowTitleBar id="office" right={legend} />}>
-    <MobileOnly><OfficePanels roster={roster} picked={pickedSession} entries={pickedSession ? menuEntries(pickedSession) : []} active={active} onPick={setPicked}
-      zoneOf={(session) => zoneLabel(session.status ?? "hall")} zones={TALLIES.map((tally) => [zoneLabel(tally), `${counts[tally].total}개`])} /></MobileOnly>
+    <MobileOnly><OfficePanels crew={crew ?? []} picked={pickedBot} active={active} onPick={(id) => setPicked(id)}
+      zones={TALLIES.map((tally) => [BOT_STATE_LABELS[tally], `${counts[tally].total}개`])} /></MobileOnly>
     <div ref={stageRef} className="office-stage" data-building={building} data-ready={ready ? "" : undefined} data-hovering={hovered || petHovered ? "" : undefined} data-dragging={dragging ? "" : undefined}
       onPointerMove={onPointerMove} onPointerDown={onPointerDown} onPointerUp={onPointerUp}
       onPointerCancel={(event) => {
@@ -613,33 +549,40 @@ export function OfficeWindow() {
       }}
       onPointerLeave={() => { if (!pointer.current) { setHovered(null); setPetHovered(false); } }}>
       <canvas ref={canvasRef} className="office-canvas" role="img" data-fade={generation > 1 ? (generation % 2 ? "odd" : "even") : undefined}
-        aria-label={`도트 사무실: ${TALLIES.map((tally) => `${zoneLabel(tally)} ${counts[tally].total}`).join(", ")}`} />
-      {talkers.map((session) => <div key={session.id} ref={talkRef(`work:${session.id}`)} className="office-talk office-float" data-kind="work" data-talk={session.id}
-        style={{ animationDelay: floatDelay(session.id) }} aria-hidden="true">
-        <time>{stamp(session.updatedAt)}</time><span>{talkLine(session.summary)}</span>
+        aria-label={`봇이 일하는 도트 사무실: ${TALLIES.map((tally) => `${BOT_STATE_LABELS[tally]} ${counts[tally].total}`).join(", ")}`} />
+      {roster.map((bot) => <div key={bot.id} ref={nameRef(bot.id)} className="office-name" data-name={bot.id} data-state={bot.state} data-picked={bot.id === picked || undefined}
+        style={{ visibility: "hidden" }} aria-hidden="true">{clip(bot.name, 12)}</div>)}
+      {talkers.map((bot) => <div key={bot.id} ref={talkRef(`work:${bot.id}`)} className="office-talk office-float" data-kind="work" data-talk={bot.id}
+        style={{ animationDelay: floatDelay(bot.id) }} aria-hidden="true">
+        <span>{clip(workLine(bot), 18)}</span>
       </div>)}
-      {chatters.map((session) => <div key={session.id} ref={talkRef(`chat:${session.id}`)} className="office-talk office-float" data-kind="chat" data-talk={session.id}
-        style={{ animationDelay: floatDelay(session.id) }} aria-hidden="true">
+      {askers.map((bot) => <div key={bot.id} ref={talkRef(`ask:${bot.id}`)} className="office-talk office-float" data-kind="ask" data-talk={bot.id}
+        style={{ animationDelay: floatDelay(bot.id) }} aria-hidden="true">
+        <span>확인이 필요해요</span>
+      </div>)}
+      {chatters.map((bot) => <div key={bot.id} ref={talkRef(`chat:${bot.id}`)} className="office-talk office-float" data-kind="chat" data-talk={bot.id}
+        style={{ animationDelay: floatDelay(bot.id) }} aria-hidden="true">
         <span />
       </div>)}
-      {farewells.map((session) => <div key={session.id} ref={talkRef(`home:${session.id}`)} className="office-talk office-float" data-kind="home" data-talk={session.id}
-        style={{ animationDelay: floatDelay(session.id) }} aria-hidden="true">
+      {farewells.map((bot) => <div key={bot.id} ref={talkRef(`home:${bot.id}`)} className="office-talk office-float" data-kind="home" data-talk={bot.id}
+        style={{ animationDelay: floatDelay(bot.id) }} aria-hidden="true">
         <span>퇴근합니다! 수고하셨습니다</span>
       </div>)}
       {Array.from({ length: PET_BUBBLES }, (_, index) => <div key={`pet-${index}`} ref={(element) => { petRefs.current[index] = element; }}
         className="office-talk office-float" data-kind="pet" style={{ visibility: "hidden", animationDelay: `${-index * 350}ms` }} aria-hidden="true">
         <span />
       </div>)}
-      {shownSession ? <div ref={bubbleRef} className="office-bubble office-float" data-agent={shownSession.id} role="status" aria-live="polite"
-        style={{ visibility: "hidden", animationDelay: floatDelay(shownSession.id) }}>
-        <div className="office-bubble-title">{nameOf(shownSession)}</div>
-        <div className="office-bubble-meta">
-          <i style={{ background: ZONE_COLORS[shownSession.status ?? "hall"] }} aria-hidden="true" />
-          {shownSession.agent} · 세션 {shortId(shownSession)} · {shownSession.status ? STATUS_LABELS[shownSession.status] : "상태 없음"}{shownSession.endedAt ? " · 종료됨" : ""}
-        </div>
-        <ol className="office-bubble-lines">{lines.map((line, index) => <li key={index}><time>{line.time}</time><span>{line.text}</span></li>)}</ol>
-        <div className="office-bubble-hint">눌러서 상태 바꾸기·퇴근 · 끌어서 다른 방에 놓기</div>
+      {shownBot ? <div ref={bubbleRef} className="office-bubble office-float" data-agent={shownBot.id} role="status" aria-live="polite"
+        style={{ visibility: "hidden", animationDelay: floatDelay(shownBot.id) }}>
+        <div className="office-bubble-title">{shownBot.name}</div>
+        <div className="office-bubble-meta"><i style={{ background: ZONE_COLORS[shownBot.state] }} aria-hidden="true" />{botMeta(shownBot)}</div>
+        <ol className="office-bubble-lines">
+          {lines.map((line, index) => <li key={index}><time>{line.time}</time><span>{line.text}</span></li>)}
+          {!lines.length && <li><span>{shownBot.state === "working" || shownBot.state === "handoff" ? "답하는 중입니다" : "지금 맡은 일이 없습니다"}</span></li>}
+        </ol>
+        <div className="office-bubble-hint">눌러서 하는 일 보기 · 끌어서 책상 고르기</div>
       </div> : null}
+      {pickedBot && <OfficeBotCard bot={pickedBot} active={active} onClose={() => { const id = pickedBot.id; setPicked(null); document.querySelector<HTMLElement>(`[data-office-agent="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }); }} />}
       <div className="office-buildings" role="radiogroup" aria-label="사옥" onPointerDown={(event) => event.stopPropagation()}>
         {BUILDINGS.map((entry) => {
           const Icon = BUILDING_ICONS[entry.id];
@@ -656,18 +599,13 @@ export function OfficeWindow() {
         <Button type="button" variant="ghost" size="icon-sm" aria-label="확대" onClick={() => zoomAt(camera.current.zoom * 1.4)}><Plus /></Button>
       </div>
       {!ready && !failed ? <div className="office-overlay" role="status"><LoaderCircle className="office-spin" aria-hidden="true" />사무실 문을 여는 중…</div> : null}
-      {failed || list.error ? <div className="office-overlay" role="alert"><TriangleAlert aria-hidden="true" />{failed ?? list.error?.message}</div> : null}
-      {empty ? <div className="office-overlay" role="status">아직 출근한 세션이 없습니다. <code>relay record</code>로 세션을 기록하면 홀에 나타납니다.</div> : null}
-      {notice && <Floating><div key={notice.id} className="office-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}>
-        {notice.tone === "error" && <TriangleAlert aria-hidden="true" />}
-        <span>{notice.text}</span>
-        <Button type="button" variant="ghost" size="icon-xs" aria-label="안내 닫기" onClick={() => setNotice(null)}><X aria-hidden="true" /></Button>
-      </div></Floating>}
-      <ul className="sr-only" aria-label="사무실에 있는 세션. 고르면 작업 상태를 바꾸거나 퇴근시킵니다">
-        {roster.map((session) => <li key={session.id}>
-          <button type="button" data-office-agent={session.id} aria-haspopup="menu" onFocus={() => setFocused(session.id)} onBlur={() => setFocused(null)}
-            onClick={() => openMenuAt(session.id)}>
-            {nameOf(session)}, {zoneLabel(session.status ?? "hall")}{session.endedAt ? ", 종료됨" : ""}
+      {failed || bots.error ? <div className="office-overlay" role="alert"><TriangleAlert aria-hidden="true" />{failed ?? bots.error?.message}</div> : null}
+      {empty ? <div className="office-overlay" role="status">아직 봇이 없습니다. Bots에서 봇을 만들면 이곳에 자리가 생깁니다.
+        <Button type="button" variant="outline" size="xs" onClick={() => useDesktop.getState().open("bots")}>Bots 열기</Button></div> : null}
+      <ul className="sr-only" aria-label="사무실의 봇. 고르면 대화방마다 하는 일이 보입니다">
+        {(crew ?? []).map((bot) => <li key={bot.id}>
+          <button type="button" data-office-agent={bot.id} aria-pressed={bot.id === picked} onFocus={() => setFocused(bot.id)} onBlur={() => setFocused(null)} onClick={() => pick(bot.id)}>
+            {bot.name}, {BOT_STATE_LABELS[bot.state]}{bot.works.length ? `, ${workLine(bot)}` : ""}
           </button>
         </li>)}
       </ul>
@@ -677,7 +615,5 @@ export function OfficeWindow() {
         </li>)}
       </ul>
     </div>
-    {menu && menuSession && <DesktopMenu key={menu.id} items={items} position={{ left: menu.left, top: menuTop(menu.top, items) }} leaving={menuLeaving}
-      onClose={closeMenu} onExited={menuExited} className="office-menu" />}
   </Window>;
 }

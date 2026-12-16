@@ -1,7 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
-import { cli, ready, record, useRelayServer } from "./web-helpers";
+import { officeCrew, useFakeAgents } from "./chat-helpers";
+import { ready } from "./web-helpers";
 
-useRelayServer();
+useFakeAgents();
 
 const win = (page: Page) => page.locator('.window[data-window="office"]');
 const choice = (page: Page, name: string) => win(page).getByRole("radio", { name });
@@ -19,10 +20,7 @@ test("사무실: 왼쪽 아래 단추로 사옥을 바꾸면 그 사옥의 자�
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
-  record("hq-working", "사옥 작업", "anthropic", "claude-code", "작업 시작");
-  cli(["update", "--session-id", "hq-working", "--status", "working", "--summary", "작업 중"]);
-  record("hq-blocked", "사옥 막힘", "openai", "codex", "확인 대기");
-  cli(["update", "--session-id", "hq-blocked", "--status", "blocked", "--summary", "사용자 결정 대기"]);
+  const crew = await officeCrew(page, { asking: true });
 
   await ready(page);
   await page.locator('.dock-item[aria-label="사무실"]').click();
@@ -34,14 +32,15 @@ test("사무실: 왼쪽 아래 단추로 사옥을 바꾸면 그 사옥의 자�
   await expect.poll(() => brightness(page)).toBeGreaterThan(5);
   const night = await brightness(page);
 
-  // 낮 사옥으로 바꾸면 그림이 밝아지고, 캐릭터는 그대로 자기 구역에 있다.
+  // 낮 사옥으로 바꾸면 그림이 밝아지고, 봇은 그 사옥에서도 자기 책상을 받는다.
   await choice(page, "자작나무 사옥").click();
   await expect(choice(page, "자작나무 사옥")).toHaveAttribute("aria-checked", "true");
   await expect(win(page).locator(".office-stage")).toHaveAttribute("data-building", "birch");
   await expect.poll(() => brightness(page)).toBeGreaterThan(night + 40);
-  await expect(win(page).locator("[data-office-agent]")).toHaveCount(2);
-  await expect(win(page).locator("[data-office-agent]", { hasText: "사옥 작업" })).toContainText("작업 중");
-  await expect(win(page).locator("[data-office-agent]", { hasText: "사옥 막힘" })).toContainText("막힘");
+  await expect(win(page).locator("[data-office-agent]")).toHaveCount(3);
+  await expect(win(page).locator("[data-office-agent]", { hasText: "개발 봇" })).toContainText("작업 중", { timeout: 15_000 });
+  await expect(win(page).locator("[data-office-agent]", { hasText: "기획 봇" })).toContainText("확인 필요", { timeout: 15_000 });
+  await expect.poll(() => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("relay-office-seats:birch") ?? "{}")).length)).toBe(3);
   await expect(win(page).locator(".office-canvas")).toHaveAttribute("data-fade", /odd|even/);
 
   // 방향키로 다음 사옥을 고르고 초점도 따라간다.
@@ -58,6 +57,7 @@ test("사무실: 왼쪽 아래 단추로 사옥을 바꾸면 그 사옥의 자�
   await expect(win(page).locator(".office-stage[data-ready]")).toBeVisible();
   await expect(win(page).locator(".office-stage")).toHaveAttribute("data-building", "oak");
   await expect(choice(page, "오크 사옥")).toHaveAttribute("aria-checked", "true");
+  await crew.rest();
   expect(errors).toEqual([]);
 });
 

@@ -2622,15 +2622,59 @@ form.files-path { flex: 1; min-width: 0; }
 .office-talk[data-kind="pet"]::after { bottom: -5px; width: 6px; height: 6px; border-right-width: 1.5px; border-bottom-width: 1.5px; }
 .office-bubble-hint { margin-top: 6px; font-size: 10.5px; color: #7a8199; }
 .office-legend-item[data-tally="home"] { opacity: .85; }
-.office-toast { position: absolute; left: 50%; bottom: 60px; z-index: 4; transform: translateX(-50%); display: flex; align-items: center; gap: 8px;
-  max-width: calc(100% - 32px); padding: 5px 5px 5px 14px; border-radius: 12px; font-size: var(--fs-12); white-space: nowrap; animation: notes-rise .22s cubic-bezier(.2, .8, .2, 1); }
-.office-toast > span { overflow: hidden; text-overflow: ellipsis; }
-/* 안내가 캐릭터 위에 떠도 잡기·누르기를 막지 않는다. 닫기 단추만 포인터를 받는다. */
-.office-toast { pointer-events: none; }
-.office-toast [data-slot="button"] { pointer-events: auto; }
-.office-toast[data-tone="error"] > span { color: var(--destructive); }
-.office-toast > svg { width: 14px; height: 14px; color: var(--system-yellow); flex-shrink: 0; }
-.office-toast [data-slot="button"] svg { width: 13px; height: 13px; }
+/* 확인을 기다리는 봇: 호박색 종이로 눈에 띄게 */
+.office-talk[data-kind="ask"] { background: #ffe9bd; border-color: #6b4300; color: #4a2f00; font-weight: 700; }
+.office-talk[data-kind="ask"]::after { background: #ffe9bd; border-color: #6b4300; }
+/* 봇 이름표: 발밑에 작게 단다. 점의 색이 지금 상태다. */
+.office-name { position: absolute; left: 0; top: 0; z-index: 1; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 5px; height: 15px; border-radius: 8px;
+  background: rgba(11, 16, 32, .7); border: 1px solid rgba(255, 255, 255, .16); color: #eef1fb; font-size: 10px; font-weight: 600; line-height: 1; letter-spacing: -.01em; white-space: nowrap;
+  pointer-events: none; visibility: hidden; will-change: transform; }
+.office-name::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--office-state, #9fb3d9); box-shadow: 0 0 5px var(--office-state, transparent); }
+.office-name[data-picked] { border-color: rgba(255, 255, 255, .7); background: rgba(11, 16, 32, .9); }
+:is(.office-name, .office-card-title i, .office-work em)[data-state="working"] { --office-state: #3ee6f0; }
+:is(.office-name, .office-card-title i, .office-work em)[data-state="blocked"], .office-work em[data-state="asking"] { --office-state: #ffb43b; }
+:is(.office-name, .office-card-title i)[data-state="handoff"] { --office-state: #c77dff; }
+:is(.office-name, .office-card-title i)[data-state="done"] { --office-state: #5ee38a; }
+:is(.office-name, .office-card-title i)[data-state="hall"] { --office-state: #9fb3d9; }
+:is(.office-name, .office-card-title i)[data-state="home"] { --office-state: #7d86a8; }
+.office-overlay [data-slot="button"] { flex-shrink: 0; color: inherit; border-color: rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .08); }
+
+/* 고른 봇의 카드: 사무실 한쪽에 뜨는 유리판. 대화방·채팅마다 하는 일을 한 줄씩 보인다. */
+.office-card { position: absolute; right: 12px; top: 12px; z-index: 3; display: flex; flex-direction: column; width: min(320px, calc(100% - 24px)); max-height: calc(100% - 72px);
+  border-radius: 16px; overflow: hidden; color: var(--foreground); user-select: text; -webkit-user-select: text; animation: office-card-in .22s cubic-bezier(.2, .8, .2, 1); }
+@keyframes office-card-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .office-card { animation: none; } }
+.office-card-head { display: flex; align-items: center; gap: 10px; padding: 12px 10px 10px 14px; }
+.office-card-mark { flex-shrink: 0; border-radius: 28%; }
+.office-card-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.office-card-title > strong { font-size: var(--fs-14); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.office-card-title > span { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-11); color: var(--muted-foreground); }
+.office-card-title i { width: 7px; height: 7px; border-radius: 50%; background: var(--office-state, #9fb3d9); box-shadow: 0 0 6px var(--office-state, transparent); }
+.office-card-note { margin: -4px 14px 8px; font-size: var(--fs-11); line-height: 1.5; color: var(--muted-foreground); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: keep-all; }
+.office-card-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 4px; border-top: 1px solid var(--border); }
+.office-card-section { padding: 9px 0 4px; }
+.office-card-section > h4 { margin: 0 6px 5px; font-size: var(--fs-11); font-weight: 600; letter-spacing: .04em; color: var(--muted-foreground); }
+.office-card-empty { margin: 0 6px 6px; font-size: var(--fs-12); line-height: 1.55; color: var(--muted-foreground); word-break: keep-all; }
+.office-works { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.office-work { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 6px 7px 8px; border: 0; border-radius: 10px; background: var(--glass-control-fill); color: inherit; text-align: left; cursor: pointer; transition: background .15s ease; }
+.office-work:hover { background: color-mix(in srgb, var(--primary) 13%, var(--glass-control-fill)); }
+.office-work:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.office-work > svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--muted-foreground); }
+.office-work-mark { display: inline-grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: 8px; background: color-mix(in srgb, var(--primary) 13%, transparent); color: var(--primary); }
+.office-work[data-state="asking"] .office-work-mark { background: color-mix(in srgb, #ff9f0a 18%, transparent); color: color-mix(in srgb, #ff9f0a 80%, var(--foreground)); }
+.office-work[data-state="idle"] .office-work-mark { background: var(--glass-control-fill); color: var(--muted-foreground); }
+.office-work-mark svg { width: 14px; height: 14px; }
+.office-work-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.office-work-text > strong { display: flex; align-items: center; gap: 6px; font-size: var(--fs-12); font-weight: 600; min-width: 0; }
+.office-work-text > strong em { flex-shrink: 0; font-style: normal; font-size: 10.5px; font-weight: 600; padding: 0 6px; line-height: 16px; border-radius: 8px;
+  color: color-mix(in srgb, var(--office-state, #9fb3d9) 70%, var(--foreground)); background: color-mix(in srgb, var(--office-state, #9fb3d9) 18%, transparent); }
+.office-work-text > span { font-size: var(--fs-12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.office-work-text > small { font-size: var(--fs-11); color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.office-card-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 9px 12px 11px; border-top: 1px solid var(--border); }
+.office-card-actions [data-slot="button"] { border-radius: 8px; }
+.office-card-actions [data-slot="button"] svg { width: 13px; height: 13px; }
+.office-panel-works { padding: 0 4px; }
+.office-panel-works + .m-info-section .office-card-actions, .m-panel .office-card-actions { justify-content: flex-start; padding: 2px 0 0; border-top: 0; }
 
 /* ── 일정 관리: Tasks · 업무 · 캘린더 · 잔디 (Relay 기본 글래스모피즘 조합) ───
    세션 창 조합(Tasks·업무·캘린더): 상단바와 곁 패널(.material-chrome)은 프로스트 유리, 작업 영역(편집기·칸반 보드·월 달력)은 불투명(--background)이다.

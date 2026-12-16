@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { api, useFakeAgents } from "./chat-helpers";
+import { officeCrew, useFakeAgents } from "./chat-helpers";
 import { clipboardText, env, grantClipboard } from "./web-helpers";
 import { appView, fingers, goApp, left, openLeft, openMobile, openRight, overflow, phone, right, seed, watchErrors } from "./mobile-helpers";
 
@@ -16,7 +16,6 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const closed = (page: Page) => expect(page.locator(".m-panel[data-open]")).toHaveCount(0);
 const title = (page: Page) => page.locator(".m-top h1");
 const fits = async (page: Page) => expect(await overflow(page)).toEqual({ page: 0, body: [] });
-const session = async (id: string) => (await api<{ items: Array<{ providerSessionId: string; status: string | null }> }>("/api/v1/sessions?limit=20")).items.find((item) => item.providerSessionId === id)!;
 
 /** 사진으로 견줄 때만 남긴다: RELAY_SHOTS=<폴더>. */
 async function shot(page: Page, name: string) {
@@ -53,11 +52,11 @@ test("activity: 기록한 날을 왼쪽에서 고르고 그날의 세션을 오�
   expect(errors).toEqual([]);
 });
 
-test("office: 자리에 있는 세션을 골라 상태를 바꾸고 퇴근시키며, 두 손가락으로 넓힌다", async ({ page }) => {
+test("office: 사무실의 봇을 골라 대화방·채팅마다 하는 일을 보고, 두 손가락으로 넓힌다", async ({ page }) => {
   const errors = watchErrors(page);
-  await seed();
+  const crew = await officeCrew(page);
   await openMobile(page); await goApp(page, "사무실", "office");
-  const app = appView(page, "office"), stage = app.locator(".office-stage");
+  const app = appView(page, "office"), stage = app.locator(".office-stage"), card = app.locator(".office-card");
   await expect(app.locator(".office-stage[data-ready]")).toBeVisible();
   await fits(page);
   // 두 손가락을 벌리면 넓어지고, 「전체 보기」로 돌아온다.
@@ -69,33 +68,37 @@ test("office: 자리에 있는 세션을 골라 상태를 바꾸고 퇴근시키
   await hand.up(1); await hand.up(2);
   await expect(fit).toBeEnabled();
   await fit.tap(); await expect(fit).toBeDisabled();
-  // 두 손가락을 쓴 뒤에도 메뉴가 열리거나 세션 상태가 바뀌지 않는다.
-  await expect(page.locator(".office-menu")).toHaveCount(0);
-  expect((await session(CODEX)).status).toBe("handoff");
+  // 두 손가락을 쓴 뒤에도 봇 카드가 열리지 않는다.
+  await expect(card).toHaveCount(0);
 
+  // 왼쪽 목록에는 봇마다 지금 상태와 일하는 곳이 나온다.
   await openLeft(page);
-  const seats = left(page).getByRole("list", { name: "자리에 있는 세션" });
-  await expect(seats.getByRole("button")).toHaveCount(2);
+  const seats = left(page).getByRole("list", { name: "사무실의 봇" });
+  await expect(seats.getByRole("button")).toHaveCount(3);
+  await expect(seats.getByRole("button", { name: /개발 봇/ })).toContainText("작업 중", { timeout: 15_000 });
+  await expect(seats.getByRole("button", { name: /문서 봇/ })).toContainText("쉬는 중");
   await shot(page, "office-left");
-  await seats.getByRole("button", { name: /시안 제작/ }).tap(); await closed(page);
+  await seats.getByRole("button", { name: /개발 봇/ }).tap(); await closed(page);
+  // 고른 봇의 카드가 아래에서 올라온다. 한 봇이 두 곳에서 일해도 캐릭터는 하나다.
+  await expect(card).toContainText("지금 하는 일 2곳");
+  await expect(card.locator(`.office-work[data-work="room:${crew.room.id}"]`)).toContainText("운영 점검");
+  await expect(card.locator(`.office-work[data-work="thread:${crew.thread.id}"]`)).toContainText("답하는 중");
+  await fits(page); await shot(page, "office-card");
+  await card.getByRole("button", { name: "봇 카드 닫기" }).tap(); await expect(card).toHaveCount(0);
+  // 오른쪽 패널에도 같은 일이 나온다.
+  await openLeft(page); await seats.getByRole("button", { name: /개발 봇/ }).tap(); await closed(page);
   await openRight(page);
-  const status = right(page).getByRole("group", { name: "작업 상태" });
-  await expect(status.getByRole("button", { name: "인계" })).toHaveAttribute("aria-pressed", "true");
-  await expect(right(page).getByRole("region", { name: "최근 기록" })).toContainText("테마 색상을 비교했다");
+  await expect(right(page).getByRole("region", { name: "지금 하는 일" }).locator(".office-work")).toHaveCount(2);
   await shot(page, "office-right");
-  await status.getByRole("button", { name: "작업 중" }).tap();
-  await expect.poll(async () => (await session(CODEX)).status).toBe("working");
-  await expect(status.getByRole("button", { name: "작업 중" })).toHaveAttribute("aria-pressed", "true");
-  await right(page).getByRole("button", { name: /퇴근/ }).tap();
-  await expect.poll(async () => (await session(CODEX)).status).toBe("done");
   await page.keyboard.press("Escape"); await closed(page);
 
   // 다른 앱으로 가면 사무실은 쉰다.
   await goApp(page, "계산기", "calculator");
   let asked = 0;
-  page.on("request", (request) => { if (/\/api\/v1\/sessions\?/.test(request.url())) asked += 1; });
-  await page.waitForTimeout(4000);
+  page.on("request", (request) => { if (/\/api\/v1\/(bots\/native|chats\/rooms)$/.test(new URL(request.url()).pathname)) asked += 1; });
+  await page.waitForTimeout(4500);
   expect(asked).toBe(0);
+  await crew.rest();
   expect(errors).toEqual([]);
 });
 

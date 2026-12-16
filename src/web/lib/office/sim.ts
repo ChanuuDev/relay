@@ -7,6 +7,8 @@ import { lookFor, type Look } from "./look";
 export interface OfficeSession {
   id: string; provider: string; agent: string; providerSessionId: string; sessionName: string | null;
   summary: string; status: SessionStatus | null; createdAt: string; updatedAt: string; endedAt: string | null; endReason: string | null;
+  /** 정해 준 캐릭터 몸체 번호. 없으면 ID에서 고른다. */
+  body?: number;
 }
 
 /** held: 마우스로 등을 잡혀 들린 채 버둥거림. land: 내려놓아 바닥에 닿는 중. */
@@ -133,6 +135,8 @@ export interface SimOptions {
   reduced?: boolean;
   /** 세션마다 끌어 놓아 고른 좌석 노드. 그 좌석이 비어 있고 같은 구역이면 먼저 준다. */
   pins?: Map<string, string>;
+  /** 주면 이 구역의 좌석만 고른 자리로 남긴다(봇의 자기 책상). 다른 구역에서 옮겨 앉은 자리는 그때뿐이다. */
+  pinZone?: Zone;
   /** 끌어 놓아 좌석을 고르면 알린다(이 브라우저에 남긴다). */
   onPin?: (id: string, seat: string) => void;
   /** 스프라이트 몸체(머리 모양) 수 */
@@ -288,7 +292,7 @@ export class OfficeSim {
   private add(session: OfficeSession, zone: Zone, placeAtSpot: boolean) {
     const spot = this.claim(zone, session.id);
     const agent: Agent = {
-      id: session.id, session, look: lookFor(session.id, this.options.bodies), zone, spot, leaving: false, hurry: false,
+      id: session.id, session, look: this.lookOf(session), zone, spot, leaving: false, hurry: false,
       homeAt: this.homeAt(session), loose: false, lift: 0, goal: null, chat: null, hush: 0,
       node: spot, x: 0, y: 0, path: [], mode: "appear", t: 0, view: "front", flip: false, alpha: 0,
       phase: this.random() * 4, rest: 2 + this.random() * 6,
@@ -302,6 +306,11 @@ export class OfficeSim {
       this.place(agent, spawnNode(Math.floor(this.random() * spawns.length)));
     }
     this.byId.set(agent.id, agent);
+  }
+
+  private lookOf(session: OfficeSession) {
+    const look = lookFor(session.id, this.options.bodies);
+    return session.body === undefined ? look : { ...look, body: session.body % Math.max(1, this.options.bodies ?? 1) };
   }
 
   private place(agent: Agent, node: string) {
@@ -523,8 +532,7 @@ export class OfficeSim {
 
   /** 끌어 놓아 좌석을 고른다. 같은 구역이면 바로 옮기고(앉은 사람이 있으면 맞바꾼다), 다른 구역이면 상태가 바뀐 뒤 받는다. */
   private pin(agent: Agent, seat: string) {
-    this.pins.set(agent.id, seat);
-    this.options.onPin?.(agent.id, seat);
+    this.remember(agent.id, seat);
     if (this.seatZone.get(seat) !== agent.zone || agent.spot === seat) return;
     const holder = this.taken.get(seat);
     const other = holder ? this.byId.get(holder) : undefined;
@@ -535,13 +543,22 @@ export class OfficeSim {
       this.release(other);
       if (previous && this.seatZone.get(previous) === other.zone) { this.taken.set(previous, other.id); other.spot = previous; }
       else other.spot = this.claim(other.zone, other.id);
-      this.pins.set(other.id, other.spot);
-      this.options.onPin?.(other.id, other.spot);
+      this.remember(other.id, other.spot);
       this.dropChat(other);
       this.retarget(other);
     }
     this.taken.set(seat, agent.id);
     agent.spot = seat;
+  }
+
+  private remember(id: string, seat: string) {
+    if (this.options.pinZone) {
+      if (this.seatZone.get(seat) !== this.options.pinZone) return;
+      // 자기 자리는 한 사람의 것이다. 자리를 비운 동료의 책상을 고르면 그 동료는 다음에 새 책상을 받는다.
+      for (const [other, held] of this.pins) if (held === seat && other !== id) this.pins.delete(other);
+    }
+    this.pins.set(id, seat);
+    this.options.onPin?.(id, seat);
   }
 
   step(seconds: number) {

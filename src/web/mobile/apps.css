@@ -960,6 +960,12 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .mobile .office-buildings button > span { display: none; }
 .mobile .office-overlay { width: max-content; max-width: calc(100% - 40px); padding: 14px 20px; border-radius: 22px; font-size: var(--fs-12); line-height: 1.6; }
 .mobile .office-bubble-hint { display: none; }
+/* 고른 봇의 카드는 사옥·확대 단추 위에 낮게 깔린다. 세로 화면 가운데의 사무실 그림을 가리지 않게 설명과 단추는 오른쪽 패널에 맡긴다. */
+.mobile .office-card { left: 10px; right: 10px; top: auto; bottom: 70px; width: auto; max-height: min(38%, 300px); border-radius: 22px; }
+.mobile .office-card > :is(.office-card-note, .office-card-actions) { display: none; }
+.mobile .office-card-scroll { padding-bottom: 8px; }
+.mobile .office-work { min-height: 48px; border-radius: 14px; }
+.mobile .office-card-actions [data-slot="button"] { min-height: 40px; padding: 0 14px; border-radius: 14px; }
 
 /* 명령: 밝은 화면에서도 명령이 적힌 판만 어둡다 */
 .mobile .m-window[data-window="command"] .window-frame, .mobile .m-window[data-window="command"] { background: none; border: 0; }

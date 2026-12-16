@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Blueprint } from "@relay/core";
-import { api, shot, useFakeAgents } from "./chat-helpers";
+import { api, officeCrew, shot, useFakeAgents } from "./chat-helpers";
 import { appView, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, seed, watchErrors } from "./mobile-helpers";
 import { cli, clipboardText, env, grantClipboard } from "./web-helpers";
 
@@ -137,14 +137,19 @@ test("youtube-more: 앞뒤로 다니고, 새로 고치고, 본 항목을 하나�
   expect(errors).toEqual([]);
 });
 
-test("office-more: 사옥을 바꾸고, 자리를 눌러 메뉴를 열고, 세션 상세로 간다", async ({ page }) => {
+test("office-more: 사옥을 바꾸고, 봇이 일하는 대화방과 봇 설정으로 간다", async ({ page }) => {
   const errors = watchErrors(page);
-  await seed(); await openMobile(page); await goApp(page, "사무실", "office");
+  const crew = await officeCrew(page); await openMobile(page); await goApp(page, "사무실", "office");
   const app = appView(page, "office"); await expect(app.locator(".office-stage[data-ready]")).toBeVisible();
   const themes = app.getByRole("radio"); await themes.nth(1).tap(); await expect(themes.nth(1)).toHaveAttribute("aria-checked", "true"); await fits(page); await shot(page, "office-birch");
-  await openLeft(page); await left(page).getByRole("list", { name: "자리에 있는 세션" }).getByRole("button", { name: /로그인 점검/ }).tap(); await closed(page);
-  await openRight(page); await row(right(page).getByRole("region", { name: "할 수 있는 일" }), "세션 상세 열기").tap();
-  await expect(appView(page, "sessions").getByRole("heading", { name: "로그인 점검" })).toBeVisible();
+  const choose = async () => { await openLeft(page); await left(page).getByRole("list", { name: "사무실의 봇" }).getByRole("button", { name: /개발 봇/ }).tap(); await closed(page); await openRight(page); };
+  // 일하는 대화방의 줄을 누르면 Messenger가 그 방을 연다.
+  await choose(); await right(page).locator(`.office-work[data-work="room:${crew.room.id}"]`).tap();
+  await expect(appView(page, "messenger")).toBeVisible(); await expect(page.locator(".m-top h1")).toHaveText("운영 점검");
+  // 봇 설정으로도 바로 간다.
+  await goApp(page, "사무실", "office"); await choose(); await row(right(page).getByRole("region", { name: "할 수 있는 일" }), "봇 설정").tap();
+  await expect(appView(page, "bots")).toBeVisible(); await expect(page.locator(".m-top h1")).toHaveText("개발 봇");
+  await crew.rest();
   expect(errors).toEqual([]);
 });
 

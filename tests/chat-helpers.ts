@@ -71,6 +71,31 @@ export async function api<T = any>(route: string, body?: unknown): Promise<T> {
   if (!response.ok) throw new Error(`${route} ${response.status}: ${JSON.stringify(data)}`);
   return data as T;
 }
+type CrewBot = { id: string; name: string };
+/**
+ * 사무실 시험의 봇들. 「개발 봇」은 대화방 「운영 점검」과 채팅에서 함께 일하고(한 캐릭터, 두 곳), 「기획 봇」은 그 방의 매니저이며
+ * asking을 주면 채팅에서 허락을 기다린다. 「문서 봇」은 쉬고, off를 주면 꺼 둔 「야간 봇」이 하나 더 있다. 답은 1분쯤 이어진다(#slow).
+ */
+export async function officeCrew(page: Page, options: { asking?: boolean; off?: boolean } = {}) {
+  const make = async (name: string, extra: Record<string, unknown> = {}): Promise<CrewBot> => (await api("/api/v1/bots/native", { name, level: "work", projectPaths: [env.dir], ...extra })).bot;
+  const eventually = async <T,>(run: () => Promise<T>): Promise<T> => {
+    for (const deadline = Date.now() + 20_000; ; ) { try { return await run(); } catch (error) { if (Date.now() > deadline) throw error; await page.waitForTimeout(200); } }
+  };
+  const start = (bot: CrewBot, text: string) => eventually(async () => (await api("/api/v1/chats", { target: { adapterId: "native", targetId: `native:${bot.id}` }, text })).thread as { id: string });
+  const lead = await make("기획 봇", { description: "일을 나누고 조율한다", ask: true }), dev = await make("개발 봇", { description: "구현을 맡는다" }), doc = await make("문서 봇");
+  const off = options.off ? await make("야간 봇", { enabled: false }) : null;
+  const room = (await eventually(() => api("/api/v1/chats/rooms", { id: `room_${crypto.randomUUID()}`, name: "운영 점검", spaceId: null, hostBotId: lead.id, bots: [dev.id] }))).room as { id: string };
+  await api(`/api/v1/chats/rooms/${room.id}/messages`, { text: "@개발 봇 #slow 배포 절차를 점검해 줘", requestId: `rsay_${crypto.randomUUID().replaceAll("-", "")}` });
+  const thread = await start(dev, "#slow 로그를 정리해 줘");
+  const asking = options.asking ? await start(lead, "원격에 올려 줘 #ask") : null;
+  /** 1분짜리 답을 멈춘다. 답하던 에이전트가 저장소 폴더를 쥐고 있으면 시험 뒤에 폴더를 지우지 못한다. */
+  const rest = async () => {
+    for (const bot of [lead, dev]) await api(`/api/v1/bots/native/${bot.id}`, { enabled: false });
+    await eventually(async () => { if ((await api("/api/v1/bots/native")).items.some((bot: { running?: number }) => (bot.running ?? 0) > 0)) throw new Error("답이 멈추지 않았습니다."); });
+  };
+  return { lead, dev, doc, off, room, thread, asking, rest };
+}
+
 /** 봇 하나와, 그 봇과 나눈 대화 하나를 만들어 연다. */
 export async function prepare(page: Page, bot: Record<string, unknown> = {}, texts = ["DB는 바꾸지 말고 설계만 해 줘"]) {
   const errors: string[] = [];

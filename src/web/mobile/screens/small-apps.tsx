@@ -2,17 +2,19 @@ import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calculator, CalendarDays, ClipboardCopy, Copy, ExternalLink, Eraser, FileImage, FileText, FolderOpen, FolderPlus, House, Info, Layers, ListChecks, ListVideo, MessageCircle,
-  Pencil, Power, RefreshCw, RotateCcw, RotateCw, Scissors, SquareArrowOutUpRight, SquarePlay, SquareTerminal, Star, StarOff, Trash2, type LucideIcon,
+  Pencil, RefreshCw, RotateCcw, RotateCw, Scissors, SquareArrowOutUpRight, SquarePlay, SquareTerminal, Star, StarOff, Trash2, type LucideIcon,
 } from "lucide-react";
 import type { ActivityDay, ActivityDayResult } from "@relay/core";
 import type { Session } from "../../../session/session.types";
+import { BotCardActions, BotMark, botMeta, BotWorkList } from "../../components/apps/office-bot-card";
 import { ProviderMark } from "../../components/apps/planner-common";
 import type { MenuEntry } from "../../components/desktop/menu";
 import { useDesktop } from "../../lib/desktop-store";
+import { BOT_STATE_LABELS, workLine, type OfficeBot } from "../../lib/office/bots";
 import { systemLinked, useFiles, type FileEntry, type Listing, type SortKey } from "../../lib/files";
-import { projectName, relativeTime, statusLabel } from "../../lib/format";
+import { projectName, relativeTime } from "../../lib/format";
 import { openSession, parseDate, PROVIDER_ORDER } from "../../lib/planner";
-import { resource, type HistoryData, type ListData } from "../../lib/queries";
+import { resource, type ListData } from "../../lib/queries";
 import { navigate, sessionUrl, useUI } from "../../lib/store";
 import { useViewer, type ViewerDoc } from "../../lib/viewer";
 import { canonicalUrl, displayUrl, keyOf, type Page, type Recent, type Target } from "../../lib/youtube";
@@ -59,27 +61,23 @@ export function ActivityPanels({ period, days, selected, sessions, facts, onSele
 
 // ── 사무실 ───────────────────────────────────────────
 
-export type OfficeRow = Pick<Session, "id" | "agent" | "provider" | "sessionName" | "status" | "endedAt" | "updatedAt">;
-export function OfficePanels({ roster, picked, entries, zones, zoneOf, active, onPick }: {
-  roster: OfficeRow[]; picked: OfficeRow | null; entries: MenuEntry[]; zones: Array<[string, ReactNode]>; zoneOf(session: OfficeRow): string; active: boolean; onPick(id: string): void;
-}) {
-  const history = useQuery(resource<HistoryData>(`/api/v1/sessions/${encodeURIComponent(picked?.id ?? "")}/updates?limit=3`, Boolean(picked) && active));
-  const mark = (session: OfficeRow, size: number) => <span aria-hidden="true"><ProviderMark provider={markOf(session.provider)} size={size} /></span>;
+/** 사무실의 봇들(왼쪽)과 고른 봇이 대화방마다 하는 일(오른쪽). 본문의 봇 카드와 같은 내용이다. */
+export function OfficePanels({ crew, picked, zones, active, onPick }: { crew: OfficeBot[]; picked: OfficeBot | null; zones: Array<[string, ReactNode]>; active: boolean; onPick(id: string): void }) {
+  const here = crew.filter((bot) => bot.state !== "home").length;
   return <>
-    <Heading title="사무실" subtitle={picked ? nameOf(picked) : `자리에 있는 세션 ${roster.length}개`} />
-    <PanelSlot side="left" title="자리에 있는 세션"><Rows label="자리에 있는 세션">
-      {roster.map((session) => <Pick key={session.id} mark={mark(session, 22)} title={nameOf(session)} note={`${zoneOf(session)} · ${relativeTime(session.updatedAt)}`} current={session.id === picked?.id} onClick={() => { onPick(session.id); closePanel(); }} />)}
-      {!roster.length && <li><p className="m-info-empty">자리에 있는 세션이 없습니다.</p></li>}
+    <Heading title="사무실" subtitle={picked ? picked.name : `출근한 봇 ${here}개`} />
+    <PanelSlot side="left" title="사무실의 봇"><Rows label="사무실의 봇">
+      {crew.map((bot) => <Pick key={bot.id} mark={<span aria-hidden="true"><BotMark bot={bot} size={22} /></span>} title={bot.name}
+        note={`${BOT_STATE_LABELS[bot.state]}${bot.works.length ? ` · ${workLine(bot)}` : ""}`} current={bot.id === picked?.id} onClick={() => { onPick(bot.id); closePanel(); }} />)}
+      {!crew.length && <li><p className="m-info-empty">아직 봇이 없습니다.</p></li>}
     </Rows></PanelSlot>
-    <PanelSlot side="right" title={picked ? "세션 정보" : "사무실 정보"}>
+    <PanelSlot side="right" title={picked ? "봇이 하는 일" : "사무실 정보"}>
       {picked ? <>
-        <InfoHead icon={<ProviderMark provider={markOf(picked.provider)} size={24} />} title={nameOf(picked)}>{picked.agent} · {picked.status ? statusLabel(picked.status) : "상태 없음"}{picked.endedAt ? " · 종료됨" : ""}</InfoHead>
-        <InfoSection title="작업 상태"><div className="m-segments" role="group" aria-label="작업 상태">
-          {entries.map((entry) => entry.kind === "radio" && <button key={entry.id} type="button" aria-pressed={entry.checked} onClick={entry.onSelect}>{entry.label}</button>)}</div></InfoSection>
-        <InfoSection title="최근 기록"><InfoList items={history.data?.items ?? []} empty={history.isPending ? "불러오는 중…" : "남긴 기록이 없습니다."} render={(update) => <p className="m-log"><time>{relativeTime(update.createdAt)}</time>{update.summary}</p>} /></InfoSection>
-        <InfoSection title="할 수 있는 일"><MenuRows entries={entries.filter((entry) => entry.kind === "item")} icons={{ home: Power, detail: Layers }} /></InfoSection>
-      </> : <><p className="m-info-empty">사무실에서 캐릭터를 누르거나 왼쪽 목록에서 세션을 고르면 상태를 바꿀 수 있습니다.</p>
-        <InfoSection title="구역별 세션"><InfoFacts items={zones} /></InfoSection></>}
+        <InfoHead icon={<BotMark bot={picked} size={24} />} title={picked.name}>{botMeta(picked)}</InfoHead>
+        <div className="office-panel-works"><BotWorkList bot={picked} active={active} /></div>
+        <InfoSection title="할 수 있는 일"><BotCardActions bot={picked} /></InfoSection>
+      </> : <><p className="m-info-empty">사무실에서 캐릭터를 누르거나 왼쪽 목록에서 봇을 고르면 대화방마다 하는 일이 보입니다.</p>
+        <InfoSection title="상태별 봇"><InfoFacts items={zones} /></InfoSection></>}
     </PanelSlot>
   </>;
 }

@@ -56,7 +56,7 @@ export function storeBuilding(id: BuildingId) {
   try { localStorage.setItem(BUILDING_KEY, id); } catch { /* 저장하지 못해도 지금 화면에서는 바뀐다. */ }
 }
 
-/** 끌어 놓아 고른 좌석(세션 → 좌석 노드)을 사옥마다 이 브라우저에 남긴다. */
+/** 봇마다의 자기 책상(봇 → 작업 방의 좌석 노드)을 사옥마다 이 브라우저에 남긴다. 끌어 놓아 고른 자리도 여기에 남는다. */
 export const seatsKey = (id: BuildingId) => `relay-office-seats:${id}`;
 export function storedSeats(id: BuildingId): Map<string, string> {
   try {
@@ -67,7 +67,7 @@ export function storedSeats(id: BuildingId): Map<string, string> {
 }
 export function storeSeats(id: BuildingId, seats: ReadonlyMap<string, string>) {
   try {
-    // 오래된 세션이 쌓이지 않게 최근 200개만 남긴다.
+    // 지워진 봇의 자리가 쌓이지 않게 최근 200개만 남긴다.
     localStorage.setItem(seatsKey(id), JSON.stringify(Object.fromEntries([...seats].slice(-200))));
   } catch { /* 남기지 못해도 지금 화면에서는 옮겨 앉는다. */ }
 }
