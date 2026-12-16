@@ -2,15 +2,18 @@ import { installSteeringHook } from "./antigravity-live";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, nativeBotAsks, nativeBotMemoryName, type NativeBot, type NativeBotEngine, type NativeBotMemoryFile } from "@relay/core";
+import { composeSoul, MAX_NATIVE_BOT_SOUL_OWN, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, nativeBotAsks, nativeBotMemoryName, splitSoul, type NativeBot, type NativeBotEngine, type NativeBotMemoryFile, type NativeBotSkill } from "@relay/core";
 import { RelayError } from "../../errors";
+import { historyRoot, latest, record, removeHistory, versionOf, writeWhole } from "./history";
+import { placeSkills, skillGuide } from "./skills";
 import { NATIVE_BOT_ID } from "./store";
 
 /**
  * 봇의 집 폴더(`<저장소>/bots/<봇 ID>`). 에이전트 CLI는 여기를 작업 폴더로 돈다(스페이스에 작업 디렉토리를 정한 채팅만 그 폴더에서 돌고, 집 폴더는 지침과 기억의 자리로 남는다).
  *
  * - `CLAUDE.md`(Claude Code 봇)·`AGENTS.md`(그 밖의 봇): Relay가 관리하는 지침. 차례마다 봇 설정대로 다시 쓴다.
- * - `SOUL.md`: 주인이 적는 봇의 성격·말투·맡은 일. 처음 한 번만 기본 글로 만든다.
+ * - `SOUL.md`: 봇의 성격·말투·맡은 일. 처음 한 번만 기본 글로 만든다. 가르는 줄(`relay:self`) 위는 주인이 정하는 고정 영역,
+ *   아래는 봇이 `relay self soul`로 다듬는 자율 영역이다. 바뀔 때마다 집 폴더 밖의 이력(`bot-history/`)에 남긴다.
  * - `memory/`: 봇이 스스로 적는 기억. Claude Code는 자동 기억 폴더를 여기로 돌리고(차례의 설정 파일), 그 밖의 봇은 지침대로 직접 적는다.
  * - `runs/<실행 ID>/`: 차례마다의 일지.
  *
@@ -63,8 +66,23 @@ function limits(bot: Described): string[] {
 /** 기억을 적을 수 있는 봇인지. Codex와 Antigravity는 읽기 수준에서 아무 파일도 쓰지 못한다. */
 const remembers = (bot: Pick<NativeBot, "engine" | "level">) => bot.level !== "read" || bot.engine === "claude" || bot.engine === "grok";
 
-/** 지침. carry는 지침에 직접 실을 글(성격과 기억 색인)이고, 없으면 `@SOUL.md`로 끌어온다. memory가 null이면 이 채팅에서는 기억을 쓰지 않는다. */
-export function botInstructions(bot: Described, carry?: { soul: string; memory: string | null }): string {
+/** 봇이 스스로 성격과 기억을 다듬는 법(`relay self`). memory가 false면 기억을 쓰지 않는 채팅이다. */
+function selfGuide(memory: boolean): string {
+  return [
+    "## 스스로 다듬기",
+    "",
+    "- `SOUL.md`에서 `<!-- relay:self … -->` 줄 위는 주인이 정한 고정 영역(정체성·역할·필수 원칙)이고, 그 아래는 당신이 피드백과 경험으로 다듬는 자율 영역(말투·일하는 방식)입니다. 그 줄이 없으면 자율 영역이 아직 비어 있는 것입니다.",
+    "- 자율 영역은 `relay self soul set --file <파일>`(통째로 바꿈)이나 `relay self soul add \"<한 줄>\"`로 고칩니다. 고정 영역은 바꿀 수 없고, `SOUL.md`를 직접 고치면 고정 영역은 되돌려집니다.",
+    ...(memory ? ["- 여러 채팅이 같은 기억을 함께 씁니다. `relay self memory write <이름.md> --file <파일> --base <버전>`으로 적으면 그 사이 다른 세션이 고친 것을 덮어쓰지 않습니다(버전은 `relay self memory`가 보입니다)."] : []),
+    `- 바꾼 것은 이력에 남습니다(\`relay self soul history\`${memory ? "·`relay self memory history <이름.md>`" : ""}). 잘못 바꿨으면 \`restore <번호>\`로 되돌립니다. 이 명령으로 권한·폴더·연결 계정은 바꿀 수 없습니다.`,
+  ].join("\n");
+}
+
+/**
+ * 지침. carry는 지침에 직접 실을 글(성격과 기억 색인)이고, 없으면 `@SOUL.md`로 끌어온다. memory가 null이면 이 채팅에서는 기억을 쓰지 않는다.
+ * skills는 주인이 배정해 이 봇의 폴더에 둔 스킬이다.
+ */
+export function botInstructions(bot: Described, carry?: { soul: string; memory: string | null }, skills: readonly NativeBotSkill[] = []): string {
   const name = plain(bot.name);
   const folders = bot.projectPaths.length ? bot.projectPaths.map((folder) => `  - \`${plain(folder)}\``).join("\n") : bot.level === "full" ? "  - 지정되지 않음. 사용자가 요청한 경로에서 작업합니다." : "  - 없음 (집 폴더만 씁니다)";
   return [
@@ -101,6 +119,8 @@ export function botInstructions(bot: Described, carry?: { soul: string; memory: 
           : ["- 아래 「기억 색인」은 주인이 적어 둔 `memory/MEMORY.md`입니다. 이번 말과 관련 있는 줄이 있으면 그 파일을 열어 읽습니다. 이 권한 수준에서는 기억을 적을 수 없습니다."]),
       "- 비밀값(키·암호·토큰)은 기억에 적지 않습니다.",
     ].join("\n")]),
+    selfGuide(carry?.memory !== null),
+    skillGuide(bot.engine, skills),
     ...(carry ? [`## 성격과 규칙 (SOUL.md)\n\n${carry.soul.trim()}`, ...(carry.memory === null ? [] : [`## 기억 색인 (memory/MEMORY.md)\n\n${carry.memory.trim() || "아직 적은 기억이 없습니다."}`])] : ["@SOUL.md"]),
   ].join("\n\n") + "\n";
 }
@@ -113,7 +133,7 @@ const refresh = (file: string, text: string) => { if (read(file) !== text) write
 export function defaultSoul(name: string): string {
   return [
     `# ${plain(name)}`,
-    "<!-- 이 봇의 성격·말투·맡은 일을 적습니다. Relay Chat의 봇 설정에서 고칠 수 있습니다. -->",
+    "<!-- 이 봇의 성격·말투·맡은 일을 적습니다. Relay의 Bots 앱(성격 탭)에서 고칩니다. 이 파일을 직접 고치면 고정 영역은 되돌려집니다. -->",
     ["- 한국어로 답합니다.", "- 짧고 정확하게 답하고, 확인하지 않은 것은 확인하지 않았다고 말합니다."].join("\n"),
   ].join("\n\n") + "\n";
 }
@@ -125,16 +145,44 @@ export function ensureHome(botsDirectory: string, bot: NativeBot): string {
   mkdirSync(path.join(home, "memory"), { recursive: true });
   const soul = path.join(home, "SOUL.md");
   if (!existsSync(soul)) writeFileSync(soul, defaultSoul(bot.name), "utf8");
-  if (bot.engine === "claude") refresh(path.join(home, "CLAUDE.md"), botInstructions(bot));
-  else writeGuides(home, bot, { soul: read(soul), memory: memoryIndex(home) });
+  const text = settleSoul(botsDirectory, bot.id, home);
+  const skills = placeSkills(botsDirectory, home, bot);
+  if (bot.engine === "claude") refresh(path.join(home, "CLAUDE.md"), botInstructions(bot, undefined, skills));
+  else writeGuides(home, bot, { soul: text, memory: memoryIndex(home) }, skills);
   return home;
+}
+
+const sameText = (a: string, b: string) => a.replace(/\r\n?/g, "\n").trimEnd() === b.replace(/\r\n?/g, "\n").trimEnd();
+
+/**
+ * SOUL.md가 마지막 기록과 같은지 본다. Relay를 거치지 않고 파일이 바뀌었으면:
+ * 고정 영역이 달라졌으면 기록해 둔 고정 영역으로 되돌리고(봇은 고정 영역을 바꿀 수 없다), 자율 영역만 달라졌으면 그 변경을 이력에 남긴다.
+ * 지금의 SOUL.md 글을 돌려준다. 이력을 읽고 쓰지 못해도 차례는 막지 않는다.
+ */
+export function settleSoul(botsDirectory: string, botId: string, home = botHome(botsDirectory, botId)): string {
+  const file = path.join(home, "SOUL.md");
+  const text = read(file);
+  try {
+    const root = historyRoot(botsDirectory, botId);
+    const last = latest(root, "soul");
+    if (!last) { record(root, "soul", { by: "owner", note: "처음 기록", text }); return text; }
+    if (last.text === text) return text;
+    const now = splitSoul(text), kept = splitSoul(last.text);
+    if (sameText(now.fixed, kept.fixed)) { record(root, "soul", { by: "direct", note: "자율 영역을 파일에서 직접 고쳤습니다.", text }); return text; }
+    // 자율 영역에 적은 것은 살리되, 길이를 넘으면 기록해 둔 글로 둔다.
+    const own = Array.from(now.own).length <= MAX_NATIVE_BOT_SOUL_OWN ? now.own : kept.own;
+    const restored = composeSoul(kept.fixed, own);
+    writeWhole(file, restored);
+    record(root, "soul", { by: "direct", note: "파일에서 고정 영역을 직접 고친 것은 되돌렸습니다.", text: restored });
+    return restored;
+  } catch { return read(file) || text; }
 }
 
 const memoryIndex = (home: string) => { const memory = read(path.join(home, "memory", "MEMORY.md")); return memory.length > MEMORY_INDEX_LIMIT ? `${memory.slice(0, MEMORY_INDEX_LIMIT)}\n…` : memory; };
 /** `@SOUL.md`로 끌어오는 법을 모르는 에이전트의 지침. CLAUDE.md는 집 폴더임을 알아보는 표시로만 둔다. */
-function writeGuides(home: string, bot: NativeBot, carry: { soul: string; memory: string | null }) {
+function writeGuides(home: string, bot: NativeBot, carry: { soul: string; memory: string | null }, skills: readonly NativeBotSkill[] = []) {
   if (bot.engine === "antigravity") installSteeringHook(home);
-  refresh(path.join(home, "AGENTS.md"), botInstructions(bot, carry));
+  refresh(path.join(home, "AGENTS.md"), botInstructions(bot, carry, skills));
   refresh(path.join(home, "CLAUDE.md"), `${MANAGED}\n\n이 봇의 지침은 AGENTS.md에 있습니다.\n`);
 }
 
@@ -183,11 +231,12 @@ export function ensureWorkspace(botsDirectory: string, bot: NativeBot, original:
   const scope = options.memory ? SHARED : `chat-${createHash("sha256").update(options.scope).digest("hex").slice(0, 16)}`;
   const workspace = path.join(workspacesOf(botsDirectory), bot.id, bot.engine, scope);
   mkdirSync(path.join(workspace, "memory"), { recursive: true });
-  const soul = read(path.join(home, "SOUL.md"));
+  const soul = settleSoul(botsDirectory, bot.id, home);
   refresh(path.join(workspace, "SOUL.md"), soul);
   if (options.memory) borrowMemory(path.join(home, "memory"), workspace);
-  if (bot.engine === "claude") refresh(path.join(workspace, "CLAUDE.md"), botInstructions(bot, options.memory ? undefined : { soul, memory: null }));
-  else writeGuides(workspace, bot, { soul, memory: options.memory ? memoryIndex(home) : null });
+  const skills = placeSkills(botsDirectory, workspace, bot);
+  if (bot.engine === "claude") refresh(path.join(workspace, "CLAUDE.md"), botInstructions(bot, options.memory ? undefined : { soul, memory: null }, skills));
+  else writeGuides(workspace, bot, { soul, memory: options.memory ? memoryIndex(home) : null }, skills);
   return workspace;
 }
 
@@ -235,6 +284,7 @@ function removeWorkspaces(botsDirectory: string, botId: string) {
 export function removeHome(botsDirectory: string, botId: string): void {
   if (!NATIVE_BOT_ID.test(botId)) return;
   removeWorkspaces(botsDirectory, botId);
+  removeHistory(botsDirectory, botId);
   try { rmSync(botHome(botsDirectory, botId), { recursive: true, force: true }); } catch { /* 잠긴 파일은 남는다. 해롭지 않다 */ }
 }
 
@@ -249,11 +299,7 @@ export function readSoul(botsDirectory: string, bot: NativeBot): string {
   try { return readFileSync(path.join(ensureHome(botsDirectory, bot), "SOUL.md"), "utf8"); } catch { return defaultSoul(bot.name); }
 }
 
-export function writeSoul(botsDirectory: string, bot: NativeBot, text: string): void {
-  writeFileSync(path.join(ensureHome(botsDirectory, bot), "SOUL.md"), text, "utf8");
-}
-
-const memoryDirectory = (botsDirectory: string, bot: NativeBot) => path.join(ensureHome(botsDirectory, bot), "memory");
+export const memoryDirectory = (botsDirectory: string, bot: NativeBot) => path.join(ensureHome(botsDirectory, bot), "memory");
 
 /** 기억 폴더의 `.md` 파일(한 층). 색인(`MEMORY.md`)을 맨 앞에 둔다. */
 export function listMemory(botsDirectory: string, bot: NativeBot): NativeBotMemoryFile[] {
@@ -263,7 +309,7 @@ export function listMemory(botsDirectory: string, bot: NativeBot): NativeBotMemo
     if (!name.toLowerCase().endsWith(".md")) continue;
     try {
       const stat = statSync(path.join(directory, name));
-      if (stat.isFile()) files.push({ name, size: stat.size, updatedAt: Math.round(stat.mtimeMs) });
+      if (stat.isFile()) files.push({ name, size: stat.size, updatedAt: Math.round(stat.mtimeMs), version: versionOf(read(path.join(directory, name))) });
     } catch { /* 읽는 사이 지워졌다 */ }
   }
   return files.sort((a, b) => (a.name === "MEMORY.md" ? -1 : b.name === "MEMORY.md" ? 1 : a.name.localeCompare(b.name, "ko")));
@@ -276,13 +322,3 @@ export function readMemory(botsDirectory: string, bot: NativeBot, name: string):
   }
 }
 
-export function writeMemory(botsDirectory: string, bot: NativeBot, name: string, text: string): void {
-  writeFileSync(path.join(memoryDirectory(botsDirectory, bot), nativeBotMemoryName(name)), text, "utf8");
-}
-
-export function removeMemory(botsDirectory: string, bot: NativeBot, name: string): boolean {
-  const file = path.join(memoryDirectory(botsDirectory, bot), nativeBotMemoryName(name));
-  if (!existsSync(file)) return false;
-  rmSync(file, { force: true });
-  return true;
-}

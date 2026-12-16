@@ -103,6 +103,13 @@ export const MAX_NATIVE_BOT_TOOLS = 40;
 export const MAX_NATIVE_BOT_TOOL = 200;
 export const MAX_NATIVE_BOT_SOUL = 50_000;
 export const MAX_NATIVE_BOT_MEMORY = 200_000;
+/** SOUL.md 가운데 봇이 스스로 다듬는 자율 영역의 길이. */
+export const MAX_NATIVE_BOT_SOUL_OWN = 20_000;
+/** 스킬 하나의 지침(SKILL.md) 길이와, 봇 하나에 배정할 수 있는 스킬 수. */
+export const MAX_NATIVE_BOT_SKILL = 60_000;
+export const MAX_NATIVE_BOT_SKILLS = 30;
+/** 성격·기억 파일마다 남겨 두는 변경 이력의 수. 넘으면 오래된 것부터 지운다. */
+export const MAX_NATIVE_BOT_REVISIONS = 40;
 export const MAX_NATIVE_BOT_MCP = 20_000;
 
 export type NativeBot = {
@@ -128,7 +135,7 @@ export type NativeBot = {
 };
 
 /** 봇 설정 화면이 받는 봇 하나. home은 집 폴더의 절대 경로, running은 지금 도는(줄 선 것 포함) 실행 수다. */
-export type NativeBotView = NativeBot & { home: string; running: number };
+export type NativeBotView = NativeBot & { home: string; running: number; /** 배정한 스킬의 이름. 옛 서버는 주지 않는다. */ skills?: string[] };
 
 /** 한도 정보의 한 구간(5시간·7일). utilization은 0–1, resetsAt은 epoch 초다. */
 export type NativeBotRateWindow = { utilization?: number; resetsAt?: number; status?: string };
@@ -153,9 +160,32 @@ export type NativeBotListResponse = {
   apiKeySource: string | null;
 };
 export type NativeBotResponse = { schemaVersion: 1; bot: NativeBotView };
-export type NativeBotTextResponse = { schemaVersion: 1; text: string };
-export type NativeBotMemoryFile = { name: string; size: number; updatedAt: number };
+/** version은 지금 글의 버전이다. 고쳐 보낼 때 base로 돌려주면 그 사이 다른 쪽이 고친 것을 덮어쓰지 않는다. 옛 서버는 주지 않는다. */
+export type NativeBotTextResponse = { schemaVersion: 1; text: string; version?: string };
+export type NativeBotMemoryFile = { name: string; size: number; updatedAt: number; version?: string };
 export type NativeBotMemoryResponse = { schemaVersion: 1; files: NativeBotMemoryFile[] };
+
+/**
+ * SOUL.md의 두 영역. fixed는 주인이 정하는 정체성·역할·필수 원칙이고 봇은 바꿀 수 없다.
+ * own은 봇이 피드백과 경험으로 다듬는 말투와 일하는 방식이다(`relay self soul`). 파일에서는 SOUL_SELF_MARK 줄이 둘을 가른다.
+ */
+export type NativeBotSoul = { fixed: string; own: string; version: string };
+export type NativeBotSoulResponse = { schemaVersion: 1; text: string } & NativeBotSoul;
+
+/** 누가 바꿨는지. owner: 주인(화면·CLI) · bot: 봇이 `relay self`로 · direct: 파일을 직접 고친 것을 Relay가 알아챔 */
+export const NATIVE_BOT_REVISION_BY = ["owner", "bot", "direct"] as const;
+export type NativeBotRevisionBy = (typeof NATIVE_BOT_REVISION_BY)[number];
+export const NATIVE_BOT_REVISION_BY_LABELS: Record<NativeBotRevisionBy, string> = { owner: "주인", bot: "봇", direct: "파일을 직접 고침" };
+/** 변경 이력 한 건. rev는 그 글(성격 또는 기억 파일 하나) 안에서 1부터 오르는 번호다. removed는 지운 기록이다. */
+export type NativeBotRevision = { rev: number; at: number; by: NativeBotRevisionBy; note: string; size: number; version: string; removed?: boolean; runId?: string; chatId?: string };
+export type NativeBotHistoryResponse = { schemaVersion: 1; items: NativeBotRevision[] };
+export type NativeBotRevisionResponse = { schemaVersion: 1; revision: NativeBotRevision; text: string; fixed?: string; own?: string };
+
+/** Bots에서 관리하는 스킬 하나. bots는 이 스킬을 배정한 봇의 ID다. */
+export type NativeBotSkill = { name: string; description: string; size: number; updatedAt: number; files: number; bots: string[] };
+export type NativeBotSkillsResponse = { schemaVersion: 1; skills: NativeBotSkill[] };
+export type NativeBotSkillResponse = { schemaVersion: 1; skill: NativeBotSkill; text: string };
+export type NativeBotAssignedResponse = { schemaVersion: 1; names: string[]; skills: NativeBotSkill[] };
 
 export type NativeBotInput = {
   name: string; description: string; engine: NativeBotEngine; model: string | null; effort: NativeBotEffort | null; level: NativeBotLevel;
@@ -278,12 +308,101 @@ export function parseNativeBotInput(value: unknown, partial = false): Partial<Na
 /** SOUL.md·기억 파일의 본문. 여러 줄 글이며 한도를 넘지 않아야 한다. */
 export function parseNativeBotText(value: unknown, max = MAX_NATIVE_BOT_SOUL): string {
   if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
-  for (const key of Object.keys(value)) if (key !== "text" && key !== "name") invalid(`요청: 허용하지 않는 항목입니다: ${key}`);
+  for (const key of Object.keys(value)) if (key !== "text" && key !== "name" && key !== "base") invalid(`요청: 허용하지 않는 항목입니다: ${key}`);
   if (typeof value.text !== "string") invalid("text: 문자열이어야 합니다.");
   const body = (value.text as string).replace(/\r\n?/g, "\n");
   if (Array.from(body).length > max) invalid(`text: ${max.toLocaleString("en-US")}자 이내여야 합니다.`);
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(body)) invalid("text: 제어 문자는 쓸 수 없습니다.");
   return body;
+}
+
+const BODY_CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+/** SOUL.md에서 고정 영역과 자율 영역을 가르는 줄. 이 줄부터 아래가 자율 영역이다. */
+export const SOUL_SELF_MARK = "<!-- relay:self 아래는 봇이 스스로 다듬는 자율 영역입니다. 봇은 `relay self soul`로 고칩니다. 위쪽은 주인만 고칩니다. -->";
+const SOUL_SELF_LINE = /^[ \t]*<!--\s*relay:self\b[^\n]*-->[ \t]*$/m;
+/** 글에 영역을 가르는 줄이 들어 있는지. 영역 안의 글에는 둘 수 없다. */
+export const hasSoulMark = (text: string) => SOUL_SELF_LINE.test(text);
+
+/** SOUL.md를 두 영역으로 가른다. 가르는 줄이 없으면 모두 고정 영역이다. */
+export function splitSoul(text: string): { fixed: string; own: string } {
+  const body = text.replace(/\r\n?/g, "\n");
+  const match = SOUL_SELF_LINE.exec(body);
+  if (!match) return { fixed: body, own: "" };
+  // 자율 영역에 가르는 줄이 또 있으면 글로 남기지 않는다(영역이 다시 갈리지 않게 한다).
+  const own = body.slice(match.index + match[0].length).split("\n").filter((line) => !SOUL_SELF_LINE.test(line)).join("\n").trim();
+  return { fixed: `${body.slice(0, match.index).trimEnd()}\n`, own };
+}
+
+/** 두 영역을 SOUL.md 한 파일로 잇는다. 자율 영역이 비면 가르는 줄을 두지 않는다. */
+export function composeSoul(fixed: string, own: string): string {
+  const head = `${fixed.replace(/\r\n?/g, "\n").trimEnd()}\n`;
+  const tail = own.replace(/\r\n?/g, "\n").trim();
+  return tail ? `${head}\n${SOUL_SELF_MARK}\n\n${tail}\n` : head;
+}
+
+/** 버전(base)의 꼴. 글의 SHA-256 앞 12자이고, 아직 없는 파일은 `new`다. */
+export const NATIVE_BOT_NEW = "new";
+export function nativeBotBase(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string" || !/^(?:[a-f0-9]{12}|new)$/.test(value)) invalid("base: 읽을 때 받은 버전을 그대로 주세요.");
+  return value as string;
+}
+
+const body = (value: unknown, field: string, max: number): string => {
+  if (typeof value !== "string") invalid(`${field}: 문자열이어야 합니다.`);
+  const text = (value as string).replace(/\r\n?/g, "\n");
+  if (Array.from(text).length > max) invalid(`${field}: ${max.toLocaleString("en-US")}자 이내여야 합니다.`);
+  if (BODY_CONTROL.test(text)) invalid(`${field}: 제어 문자는 쓸 수 없습니다.`);
+  return text;
+};
+
+/** 주인이 SOUL.md를 고치는 본문. 영역을 나눠 주거나({fixed, own}) 통째로 준다({text}, 옛 화면). */
+export function parseNativeBotSoul(value: unknown): { fixed: string; own: string; base?: string } {
+  if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
+  for (const key of Object.keys(value)) if (!["text", "fixed", "own", "base"].includes(key)) invalid(`요청: 허용하지 않는 항목입니다: ${key}`);
+  const base = nativeBotBase(value.base);
+  const whole = value.text !== undefined;
+  if (whole && (value.fixed !== undefined || value.own !== undefined)) invalid("text와 fixed·own은 함께 줄 수 없습니다.");
+  const parts = whole ? splitSoul(body(value.text, "text", MAX_NATIVE_BOT_SOUL)) : { fixed: body(value.fixed, "fixed", MAX_NATIVE_BOT_SOUL), own: body(value.own ?? "", "own", MAX_NATIVE_BOT_SOUL_OWN) };
+  if (!whole && (hasSoulMark(parts.fixed) || hasSoulMark(parts.own))) invalid("영역을 가르는 줄(relay:self)은 글 안에 적을 수 없습니다.");
+  if (Array.from(parts.own).length > MAX_NATIVE_BOT_SOUL_OWN) invalid(`own: ${MAX_NATIVE_BOT_SOUL_OWN.toLocaleString("en-US")}자 이내여야 합니다.`);
+  if (Array.from(composeSoul(parts.fixed, parts.own)).length > MAX_NATIVE_BOT_SOUL) invalid(`SOUL.md는 ${MAX_NATIVE_BOT_SOUL.toLocaleString("en-US")}자 이내여야 합니다.`);
+  return { ...parts, ...(base ? { base } : {}) };
+}
+
+/** 봇이 자율 영역에 적는 글. 가르는 줄을 넣어 고정 영역을 건드릴 수 없다. */
+export function nativeBotSoulOwn(value: unknown): string {
+  const text = body(value, "자율 영역", MAX_NATIVE_BOT_SOUL_OWN).trim();
+  if (hasSoulMark(text)) invalid("자율 영역에는 영역을 가르는 줄(relay:self)을 적을 수 없습니다. 고정 영역은 주인만 고칩니다.");
+  return text;
+}
+
+/** 이력 번호. */
+export function nativeBotRevision(value: unknown): number {
+  const rev = typeof value === "string" && /^\d{1,9}$/.test(value) ? Number(value) : value;
+  if (typeof rev !== "number" || !Number.isInteger(rev) || rev < 1) invalid("rev: 이력 번호(1 이상의 정수)가 필요합니다.");
+  return rev as number;
+}
+
+/** 스킬 이름. 폴더 이름이자 에이전트가 부르는 이름이다. */
+export function nativeBotSkillName(value: unknown): string {
+  if (typeof value !== "string" || !/^[a-z0-9][a-z0-9-]{0,62}$/.test(value) || value.includes("--")) invalid("스킬 이름은 영문 소문자·숫자·-로 63자까지 적습니다.");
+  return value as string;
+}
+
+/** 봇에 배정할 스킬 이름들. */
+export function parseNativeBotSkillNames(value: unknown): string[] {
+  if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
+  for (const key of Object.keys(value)) if (key !== "names") invalid(`요청: 허용하지 않는 항목입니다: ${key}`);
+  return list(value.names, "names", MAX_NATIVE_BOT_SKILLS, (item) => nativeBotSkillName(item));
+}
+
+/** 스킬 만들기·고치기의 본문. text는 SKILL.md 전체다. */
+export function parseNativeBotSkill(value: unknown): { name: string; text: string; base?: string } {
+  if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
+  for (const key of Object.keys(value)) if (!["name", "text", "base"].includes(key)) invalid(`요청: 허용하지 않는 항목입니다: ${key}`);
+  const base = nativeBotBase(value.base);
+  return { name: nativeBotSkillName(value.name), text: body(value.text, "text", MAX_NATIVE_BOT_SKILL), ...(base ? { base } : {}) };
 }
 
 /** 기억 폴더 안의 파일 이름. 폴더를 벗어나지 못하게 한 층의 `.md` 이름만 받는다. */

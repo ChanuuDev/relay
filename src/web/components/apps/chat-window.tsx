@@ -150,6 +150,7 @@ function ChatApp() {
       side={mobile ? <ChatList /> : <ChatSidebar />} main={away ? <ChatAway /> : <ChatMain onBack={() => setPane("list")} />} />
     <BotSettingsDialog target={settings} onChanged={(bot, what) => void botChanged(bot, what)}
       onOpenChat={(id) => { useBotDialog.getState().close(); useChat.getState().select(id); }}
+      onSkills={() => { useBotDialog.getState().close(); void openApp("bots", { act: "skills" }); }}
       onClose={() => { useBotDialog.getState().close(); void useChat.getState().refreshBots(); }} />
     <SpaceDialogs />
     <ChatLightbox />

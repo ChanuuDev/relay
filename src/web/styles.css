@@ -5415,6 +5415,98 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .botset-memory-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .botset-memory-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
 .botset-memory-head > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-12); font-weight: 600; }
+.botset-memory-tools { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.botset-memory-head [data-slot="button"] { flex-shrink: 0; border-radius: 8px; }
+.botset-memory-head [data-slot="button"] svg { width: 12px; height: 12px; }
+
+/* 성격의 두 영역: 고정 영역은 주인만, 자율 영역은 봇도 고친다. */
+.botset-off { flex-shrink: 0; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--glass-control-fill); color: var(--glass-text-muted); font-size: var(--fs-11); font-weight: 600; line-height: 22px; }
+.botset-soul { flex: 1 1 0; min-height: 188px; }
+.botset-soul[data-area="fixed"] { flex-grow: 1.4; }
+.botset .botset-soul > [data-slot="textarea"].botset-text { min-height: 110px; }
+.botset-area-head { display: flex; align-items: center; gap: 7px; }
+.botset-area-head > svg { width: 13px; height: 13px; flex-shrink: 0; color: var(--muted-foreground); }
+.botset-soul[data-area="own"] .botset-area-head > svg { color: var(--primary); }
+.botset-area-head > h3 { flex-shrink: 0; }
+.botset-area-head > span { min-width: 0; margin-left: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); color: var(--muted-foreground); }
+.botset-scroll > .botset-notice { margin: 0; }
+.botset-conflict { flex-wrap: wrap; }
+.botset-conflict > span:not(.botset-conflict-actions) { flex: 1; }
+.botset-conflict-actions { display: flex; gap: 6px; flex-basis: 100%; padding-left: 22px; }
+.botset-conflict-actions [data-slot="button"] { border-radius: 7px; }
+
+/* 변경 이력: 왼쪽에 판, 오른쪽에 그때의 글. */
+.botset-history-list button { gap: 3px 7px; }
+.botset-history-by { justify-self: start; padding: 1px 7px; border-radius: 999px; background: var(--glass-control-fill); color: var(--muted-foreground); font-size: var(--fs-10); font-weight: 600; }
+.botset-history-by[data-by="bot"] { background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.botset-history-by[data-by="direct"], .botset-history-by[data-removed] { background: color-mix(in srgb, var(--stale) 16%, transparent); color: color-mix(in srgb, var(--stale) 82%, var(--foreground)); }
+.botset-history-list .botset-memory-meta { justify-self: end; }
+.botset-history-note { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); color: var(--muted-foreground); }
+.botset-history-text { flex: 1; min-height: 220px; padding: 12px 14px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border: 1px solid var(--input); border-radius: 9px; background: var(--background); }
+.botset-history-text:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.botset-history-text > div + div { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.botset-history-text h4 { margin: 0 0 6px; font-size: var(--fs-11); font-weight: 600; color: var(--muted-foreground); }
+.botset-history-text pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: var(--fs-12); line-height: 1.7; }
+.botset-history-text .botset-line-empty { padding: 0; }
+.botset-foot-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); color: var(--muted-foreground); }
+.botset-foot-note code { padding: 1px 5px; border-radius: 5px; background: var(--glass-control-fill); font-size: .95em; }
+
+/* 스킬 */
+.botset-skills-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: auto; padding: 26px 20px 22px; text-align: center; }
+.botset-skills-empty > span { display: inline-grid; place-items: center; width: 42px; height: 42px; margin-bottom: 4px; border-radius: 12px; background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
+.botset-skills-empty > span svg { width: 19px; height: 19px; stroke-width: 1.7px; }
+.botset-skills-empty > strong { font-size: var(--fs-13); font-weight: 600; }
+.botset-skills-empty > p { max-width: 36em; margin: 0; font-size: var(--fs-12); line-height: 1.6; color: var(--muted-foreground); word-break: keep-all; }
+
+/* ── Bots 창: 왼쪽에 봇과 스킬 보관함, 오른쪽에 고른 봇의 설정 ─────────────── */
+.window[data-window="bots"] .window-frame { container: bots / inline-size; }
+.bots-body { position: relative; }
+.bots-body .split-pane { overflow: clip !important; }
+.bots-body > .split-view { flex: 1; min-height: 0; }
+.bots-layout { flex: 1; min-height: 0; display: flex; }
+.bots-list { list-style: none; margin: 0; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 2px; }
+.bots-sidebar > .bots-list:not(.bots-shelf) { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.bots-shelf { flex-shrink: 0; }
+.bots-shelf-head { margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--border); }
+.bots-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 10px 6px 8px; border: none; border-radius: 10px; background: transparent; color: var(--foreground); font: inherit; text-align: left;
+  transition: background-color .15s ease-out; }
+.bots-row:hover { background: var(--glass-control-fill); }
+.bots-row[aria-current="true"] { background: var(--selected); }
+.bots-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.bots-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.bots-row-text > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); font-weight: 600; letter-spacing: -.005em; }
+.bots-row-text > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); color: var(--glass-text-muted); }
+.bots-row[data-off] :is(strong, .chat-mark) { opacity: .55; }
+.bots-row-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: 28%; background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.bots-row-icon svg { width: 15px; height: 15px; }
+.botset-head > .bots-row-icon { width: 22px; height: 22px; }
+.botset-head > .bots-row-icon svg { width: 13px; height: 13px; }
+.bots-empty-side { flex: 1; }
+.bots-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--background); }
+.botset-pane { --planner-glass-card: color-mix(in srgb, var(--foreground) 3.2%, var(--background)); flex: 1; min-height: 0; display: flex; flex-direction: column; padding-inline: max(0px, calc((100% - 860px) / 2)); color: var(--foreground); }
+.dark .botset-pane { --planner-glass-card: color-mix(in srgb, var(--foreground) 5%, var(--background)); }
+.botset-pane .botset-head { padding-top: 18px; }
+.botset-pane .botset-title { font-size: calc(16px * var(--font-scale)); }
+.botset-pane .botset-tabs { align-self: flex-start; min-width: min(100% - 36px, 30em); }
+.botset-chat { flex-shrink: 0; border-radius: 8px; }
+.bots-skills .botset-memory-split { grid-template-columns: minmax(0, 15.5em) minmax(0, 1fr); }
+.botset [data-slot="textarea"].botset-text.bots-skill-text { font-family: var(--font-mono); font-size: var(--fs-11); line-height: 1.65; }
+.bots-skill-users { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 0; font-size: var(--fs-11); color: var(--muted-foreground); }
+.bots-skill-users > button { height: 22px; padding: 0 9px; border: none; border-radius: 999px; background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); font: inherit; font-size: var(--fs-11); font-weight: 500; transition: background-color .15s ease-out; }
+.bots-skill-users > button:hover { background: color-mix(in srgb, var(--primary) 20%, transparent); }
+.bots-skill-users > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+@container bots (max-width: 860px) {
+  .botset-pane .botset-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .botset-pane .botset-row-label { padding-top: 0; }
+  .botset-pane :is(.botset-levels, .botset-grid) { grid-template-columns: minmax(0, 1fr); }
+  .botset-pane .botset-engines { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .botset-pane .botset-memory-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .botset-pane .botset-memory-side { padding-right: 0; border-right: none; }
+  .botset-pane .botset-memory-list { max-height: 132px; }
+  .botset-pane .botset-area-head > span, .botset-pane .botset-foot-note { display: none; }
+  .botset-pane .botset-tabs { align-self: stretch; }
+  .botset-pane .botset-tabs > button { gap: 4px; padding: 0 4px; }
+}
 
 @media (max-width: 620px) {
   .botset-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }

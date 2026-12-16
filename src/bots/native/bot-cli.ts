@@ -3,13 +3,15 @@ import path from "node:path";
 import type { Command } from "commander";
 import {
   botScheduleRuleLabel, botScheduleTimeLabel, parseBotScheduleInput, WEEKDAY_LABELS, type BotSchedule, type BotScheduleInput, type BotScheduleRule, type BotScheduleView,
-  NATIVE_BOT_EFFORTS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS, nativeBotCanAsk, nativeBotEngineNote, nativeBotMcpServers, parseNativeBotInput, type NativeBot, type NativeBotInput, type NativeBotView,
+  NATIVE_BOT_EFFORTS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS, NATIVE_BOT_REVISION_BY_LABELS, nativeBotCanAsk, nativeBotEngineNote, nativeBotMcpServers, nativeBotRevision, nativeBotSkillName, parseNativeBotInput, parseNativeBotSoul, type NativeBot, type NativeBotInput, type NativeBotView,
 } from "@relay/core";
 import { loadConfig } from "../../config";
 import { invalid, RelayError } from "../../errors";
 import { createNativeBot, createSchedule, nativeBotList, nativeBotView, removeNativeBot, runScheduleNow, updateNativeBot } from "./api";
-import { readSoul } from "./home";
+import { ensureHome, readSoul } from "./home";
 import { withNativeBots, type NativeBots } from "./index";
+import { restoreSoul, saveSoul, soulHistory, soulState } from "./self";
+import { assignSkills, assignedSkills, importSkill, listSkills, removeSkill } from "./skills";
 
 // `relay bot`: 화면 없이 Relay 내장 봇을 만들고 권한을 바꾼다.
 // 봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 저장소를 쓴다.
@@ -69,6 +71,7 @@ function detail(bot: NativeBotView, soul?: string): string {
     ...(bot.level === "work" && features.rules ? [`- 더 허락한 명령: ${bot.allowedTools.length ? "" : "없음"}`, ...bot.allowedTools.map((rule) => `  - ${rule}`)] : []),
     ...(bot.level !== "full" && nativeBotCanAsk(bot.engine, bot.level) ? [`- 화면에서 허락받기: ${bot.ask ? "켜짐" : "꺼짐"}`] : []),
     ...(features.mcp && servers.length ? [`- MCP 서버: ${servers.join(", ")}${bot.level === "read" ? " (읽기 수준에서는 붙이지 않음)" : ""}`] : []),
+    ...(bot.skills?.length ? [`- 스킬: ${bot.skills.join(", ")}`] : []),
     `- 집 폴더: ${bot.home}`,
   ];
   return soul === undefined ? rows.join("\n") : `${rows.join("\n")}\n\n── SOUL.md ──\n${soul.trimEnd()}`;
@@ -123,7 +126,7 @@ export function botCommands(program: Command, tools: Tools) {
         projectPaths: folders(o.project), allowedTools: o.allow, mcp: mcpOf(o.mcpFile) ?? "", ask: Boolean(o.ask), enabled: !o.disabled,
       }) as NativeBotInput;
       const data = await withBots(c, true, (bots) => ({ schemaVersion: 1 as const, bot: nativeBotView(bots, createNativeBot(bots, input)) }));
-      print(c, tools, data, `봇을 만들었습니다.\n${detail(data.bot)}\n\nRelay Chat의 봇 목록에 나옵니다. 성격과 규칙은 집 폴더의 SOUL.md에 적습니다.`);
+      print(c, tools, data, `봇을 만들었습니다.\n${detail(data.bot)}\n\nRelay Chat의 봇 목록에 나옵니다. 성격과 규칙(SOUL.md)은 Bots 앱의 성격 탭이나 relay bot soul 로 고칩니다.`);
     });
 
   bot.command("edit <bot>").description("봇 고치기 (ID나 이름). 준 항목만 바뀐다")
@@ -180,6 +183,56 @@ export function botCommands(program: Command, tools: Tools) {
     });
 
   scheduleCommands(bot, tools);
+
+  bot.command("soul <bot>").description("봇의 SOUL.md 보기·고치기·되돌리기 (ID나 이름). 파일을 직접 고치면 고정 영역은 되돌려지므로 여기서 고친다")
+    .option("--file <path>", "SOUL.md 전체를 이 파일의 글로 바꾼다 (relay:self 줄 아래는 봇이 다듬는 자율 영역)")
+    .option("--fixed-file <path>", "고정 영역만 이 파일의 글로 바꾼다 (자율 영역은 그대로)")
+    .option("--history", "변경 이력 보기").option("--restore <rev>", "이력의 한 판으로 되돌린다")
+    .action(async (query: string, o: { file?: string; fixedFile?: string; history?: boolean; restore?: string }, c: Command) => {
+      if ([o.file, o.fixedFile, o.history, o.restore].filter((item) => item !== undefined).length > 1) invalid("--file·--fixed-file·--history·--restore는 하나만 줄 수 있습니다.");
+      const fileText = (file: string) => { try { return readFileSync(path.resolve(file), "utf8").replace(/^\uFEFF/, ""); } catch { return invalid(`파일을 읽을 수 없습니다: ${file}`); } };
+      const data = await withBots(c, false, (bots) => {
+        const found = resolveBot(bots, query);
+        if (o.history) return { schemaVersion: 1 as const, id: found.id, name: found.name, items: soulHistory(bots.botsDirectory, found), version: null };
+        const author = { by: "owner" as const };
+        const state = o.restore !== undefined ? restoreSoul(bots.botsDirectory, found, nativeBotRevision(o.restore), author)
+          : o.file !== undefined ? saveSoul(bots.botsDirectory, found, parseNativeBotSoul({ text: fileText(o.file) }), author)
+          : o.fixedFile !== undefined ? saveSoul(bots.botsDirectory, found, { fixed: parseNativeBotSoul({ fixed: fileText(o.fixedFile), own: "" }).fixed }, author)
+          : soulState(bots.botsDirectory, found);
+        return { schemaVersion: 1 as const, id: found.id, name: found.name, fixed: state.fixed, own: state.own, version: state.version };
+      });
+      if (data.version === null) return print(c, tools, data, data.items.length
+        ? [`${data.name}의 SOUL.md 변경 이력 ${data.items.length}건`, ...data.items.map((item) => `- #${item.rev} · ${new Date(item.at).toLocaleString("ko-KR")} · ${NATIVE_BOT_REVISION_BY_LABELS[item.by]} — ${item.note}`)].join("\n") : "변경 이력이 없습니다.");
+      print(c, tools, data, [`${data.name} · SOUL.md 버전 ${data.version}`, "", "── 고정 영역 ──", data.fixed.trimEnd() || "(비어 있음)", "", "── 자율 영역 (봇이 relay self soul로 다듬습니다) ──", data.own.trimEnd() || "(비어 있음)"].join("\n"));
+    });
+
+  const skill = bot.command("skill").description("Bots의 스킬: 보관함에 들이고 봇에 배정한다");
+  skill.command("list").description("스킬 목록과 배정된 봇").action(async (_o, c: Command) => {
+    const data = await withBots(c, false, (bots) => ({ schemaVersion: 1 as const, skills: listSkills(bots.botsDirectory), names: Object.fromEntries(bots.store.bots().map((item) => [item.id, item.name])) }));
+    print(c, tools, data, data.skills.length
+      ? [`스킬 ${data.skills.length}개`, ...data.skills.map((item) => `- ${item.name}${item.description ? ` — ${item.description}` : ""}${item.bots.length ? ` · 배정: ${item.bots.map((id) => data.names[id] ?? id).join(", ")}` : ""}`)].join("\n")
+      : "스킬이 없습니다. relay bot skill add <SKILL.md가 든 폴더> 로 들입니다.");
+  });
+  skill.command("add <folder>").description("스킬 폴더(SKILL.md가 든 폴더)를 보관함에 들인다")
+    .option("--name <name>", "스킬 이름 (비우면 머리말의 name, 없으면 폴더 이름)").option("--replace", "같은 이름의 스킬이 있으면 바꾼다")
+    .action(async (folder: string, o: { name?: string; replace?: boolean }, c: Command) => {
+      const data = await withBots(c, false, (bots) => ({ schemaVersion: 1 as const, skill: importSkill(bots.botsDirectory, folder, { ...(o.name ? { name: o.name } : {}), replace: Boolean(o.replace) }) }));
+      print(c, tools, data, `스킬을 들였습니다: ${data.skill.name} (파일 ${data.skill.files}개). relay bot skill assign <봇> ${data.skill.name} 으로 배정합니다.`);
+    });
+  skill.command("assign <bot> [names...]").description("봇에 배정할 스킬을 이 이름들로 바꾼다 (이름을 주지 않으면 모두 푼다)")
+    .action(async (query: string, names: string[], _o, c: Command) => {
+      const data = await withBots(c, false, (bots) => {
+        const found = resolveBot(bots, query);
+        const assigned = assignSkills(bots.botsDirectory, found.id, names.map((name) => nativeBotSkillName(name)));
+        try { ensureHome(bots.botsDirectory, found); } catch { /* 다음 차례 전에 다시 둔다 */ }
+        return { schemaVersion: 1 as const, id: found.id, name: found.name, skills: assigned };
+      });
+      print(c, tools, data, `${data.name}에 배정한 스킬: ${data.skills.length ? data.skills.join(", ") : "없음"}. 다음 차례부터 적용됩니다.`);
+    });
+  skill.command("rm <name>").description("스킬을 보관함에서 지우고 모든 봇의 배정에서 뺀다").action(async (name: string, _o, c: Command) => {
+    const data = await withBots(c, false, (bots) => ({ schemaVersion: 1 as const, name, removed: removeSkill(bots.botsDirectory, nativeBotSkillName(name)), left: bots.store.bots().map((item) => item.id).filter((id) => assignedSkills(bots.botsDirectory, id).length).length }));
+    print(c, tools, data, data.removed ? `스킬을 지웠습니다: ${data.name}` : `스킬을 찾을 수 없습니다: ${data.name}`);
+  });
 
   bot.command("rm <bot>").description("봇 지우기 (ID나 이름). 도는 차례를 멈추고 봇과 실행 기록을 지운다. 성격(SOUL.md)과 기억은 남긴다")
     .option("--purge", "집 폴더(SOUL.md·기억)까지 지움")

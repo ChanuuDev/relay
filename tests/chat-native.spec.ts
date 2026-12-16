@@ -403,7 +403,7 @@ test("Relay 봇: 설정 창에서 폴더·성격·기억을 고치고, 끄고, �
 
   // 성격(SOUL.md): 저장하고 창을 다시 열어도 남는다.
   await dialog.getByRole("tab", { name: "성격" }).click();
-  const soul = dialog.getByLabel("SOUL.md");
+  const soul = dialog.getByLabel("고정 영역");
   await expect(soul).toBeEnabled();
   await soul.fill("- 한국어로 답합니다.");
   await dialog.getByRole("button", { name: "저장" }).click();
@@ -425,7 +425,8 @@ test("Relay 봇: 설정 창에서 폴더·성격·기억을 고치고, 끄고, �
   await group.locator(".chat-bot-row").hover();
   await group.getByRole("button", { name: `${BOT} 설정` }).click();
   await dialog.getByRole("tab", { name: "성격" }).click();
-  await expect(dialog.getByLabel("SOUL.md")).toHaveValue(/- 한국어로 답합니다\./);
+  await expect(dialog.getByLabel("고정 영역")).toHaveValue(/- 한국어로 답합니다\./);
+  await expect(dialog.getByRole("tab", { name: "스킬" })).toBeVisible();
   await dialog.getByRole("tab", { name: "기억" }).click();
   await expect(dialog.getByLabel("규칙.md 내용")).toHaveValue("커밋은 main에 한다");
 

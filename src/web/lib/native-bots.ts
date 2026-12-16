@@ -1,10 +1,11 @@
 import { create } from "zustand";
-import { NATIVE_BOT_EFFORTS } from "@relay/core";
+import { NATIVE_BOT_EFFORTS, splitSoul } from "@relay/core";
 import type {
   AccountLoginSession, AgentAccount, AgentAccountDeleteResponse, AgentAccountLoginResponse, AgentAccountSelectResponse, AgentAccountSnapshotResponse, AgentAccountsResponse,
   AgentUsage, AgentUsageResponse, BotScheduleInput, BotScheduleListResponse, BotScheduleResponse, BotScheduleView, EngineAccountsView,
-  NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotListResponse, NativeBotMemoryFile, NativeBotMemoryResponse,
-  NativeBotModels, NativeBotModelsResponse, NativeBotRate, NativeBotResponse, NativeBotTextResponse, NativeBotView, RateLimitResumeResponse,
+  NativeBotAssignedResponse, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotHistoryResponse, NativeBotInput, NativeBotListResponse, NativeBotMemoryFile, NativeBotMemoryResponse,
+  NativeBotModels, NativeBotModelsResponse, NativeBotRate, NativeBotResponse, NativeBotRevision, NativeBotRevisionResponse, NativeBotSkill, NativeBotSkillResponse, NativeBotSkillsResponse,
+  NativeBotSoul, NativeBotSoulResponse, NativeBotTextResponse, NativeBotView, RateLimitResumeResponse,
 } from "@relay/core";
 import { browserMode } from "./browser-mode";
 
@@ -15,7 +16,7 @@ import { browserMode } from "./browser-mode";
 /** 봇을 만들고 설정할 수 있는 화면인지. 브라우저 모드에서도 연결된 PC로 중계해 설정할 수 있다. */
 export const canConfigureBots = true;
 
-export type { AccountLoginSession, AgentAccount, AgentUsage, BotScheduleInput, BotScheduleView, EngineAccountsView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotView };
+export type { AccountLoginSession, AgentAccount, AgentUsage, BotScheduleInput, BotScheduleView, EngineAccountsView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotRevision, NativeBotSkill, NativeBotSoul, NativeBotView };
 
 const API = "/api/v1/bots/native";
 export const NATIVE_ADAPTER = "native";
@@ -23,8 +24,13 @@ export const NATIVE_ADAPTER = "native";
 export const nativeBotId = (targetId: string | null | undefined) => (targetId?.startsWith(`${NATIVE_ADAPTER}:`) ? targetId.slice(NATIVE_ADAPTER.length + 1) : null);
 
 class ApiError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  constructor(message: string, readonly status: number, readonly code?: string, readonly details?: Record<string, unknown>) { super(message); }
 }
+
+/** 읽은 뒤 다른 쪽(봇·다른 창)이 먼저 고쳐 저장하지 못했는지. */
+export const isConflict = (error: unknown): boolean => error instanceof ApiError && error.status === 409 && error.code === "CONFLICT";
+/** 변경 이력과 스킬이 없는 옛 서버(옛 Relay를 쓰는 PC)인지. */
+export const isMissing = (error: unknown): boolean => error instanceof ApiError && (error.status === 404 || error.status === 403);
 
 /** 브라우저 모드에서 마지막으로 봇 목록을 받은 PC. 쓰기 요청이 엉뚱한 PC로 가지 않게 고정한다. */
 let activePc: string | null = null;
@@ -47,7 +53,10 @@ async function request<T>(url: string, body?: unknown, pinPc = body !== undefine
   if (pc && !pinPc) activePc = pc;
   let data: unknown = null;
   try { data = await response.json(); } catch { /* 본문 없는 오류 */ }
-  if (!response.ok) throw new ApiError((data as { error?: { message?: string } } | null)?.error?.message ?? `요청을 처리하지 못했습니다 (HTTP ${response.status}).`, response.status);
+  if (!response.ok) {
+    const error = (data as { error?: { message?: string; code?: string; details?: Record<string, unknown> } } | null)?.error;
+    throw new ApiError(error?.message ?? `요청을 처리하지 못했습니다 (HTTP ${response.status}).`, response.status, error?.code, error?.details);
+  }
   return data as T;
 }
 
@@ -63,6 +72,8 @@ interface NativeBotsState {
   models: Partial<Record<NativeBotEngine, NativeBotModels>>;
   rate: NativeBotRate | null;
   apiKeySource: string | null;
+  /** Bots에서 관리하는 스킬. 아직 읽지 않았으면 null, 스킬이 없는 옛 서버면 빈 목록이다. */
+  skills: NativeBotSkill[] | null;
   /** 이 PC에 로그인한 에이전트의 구독 사용량. 아직 모르는 에이전트는 들어 있지 않다. */
   usage: Partial<Record<NativeBotEngine, AgentUsage>>;
   /** 이 PC에 등록된 에이전트별 다중 계정과 현재 활성 계정. */
@@ -87,12 +98,25 @@ interface NativeBotsState {
   remove(id: string, purge: boolean): Promise<void>;
   /** 거부된 명령의 규칙을 그 봇의 허락 목록에 더한다. 이미 있으면 그대로 둔다. */
   allow(id: string, rule: string): Promise<NativeBotView>;
-  readSoul(id: string): Promise<string>;
-  writeSoul(id: string, text: string): Promise<string>;
+  /** SOUL.md의 두 영역과 버전. 저장할 때 버전을 base로 돌려주면 그 사이 봇이 고친 것을 덮어쓰지 않는다(다르면 isConflict인 오류). */
+  readSoul(id: string): Promise<NativeBotSoul>;
+  writeSoul(id: string, soul: { fixed: string; own: string }, base?: string): Promise<NativeBotSoul>;
+  soulHistory(id: string): Promise<NativeBotRevision[]>;
+  soulRevision(id: string, rev: number): Promise<{ fixed: string; own: string }>;
+  restoreSoul(id: string, rev: number): Promise<NativeBotSoul>;
   memory(id: string): Promise<NativeBotMemoryFile[]>;
-  readMemory(id: string, name: string): Promise<string>;
-  writeMemory(id: string, name: string, text: string): Promise<NativeBotMemoryFile[]>;
-  removeMemory(id: string, name: string): Promise<NativeBotMemoryFile[]>;
+  readMemory(id: string, name: string): Promise<{ text: string; version?: string }>;
+  writeMemory(id: string, name: string, text: string, base?: string): Promise<NativeBotMemoryFile[]>;
+  removeMemory(id: string, name: string, base?: string): Promise<NativeBotMemoryFile[]>;
+  memoryHistory(id: string, name: string): Promise<NativeBotRevision[]>;
+  memoryRevision(id: string, name: string, rev: number): Promise<string>;
+  restoreMemory(id: string, name: string, rev: number): Promise<NativeBotMemoryFile[]>;
+  loadSkills(): Promise<void>;
+  readSkill(name: string): Promise<{ text: string; version: string }>;
+  saveSkill(name: string, text: string, base?: string): Promise<{ text: string; version: string }>;
+  removeSkill(name: string): Promise<void>;
+  /** 봇에 배정할 스킬을 통째로 바꾼다. */
+  assignSkills(id: string, names: string[]): Promise<string[]>;
   schedules(id: string): Promise<BotScheduleView[]>;
   createSchedule(id: string, input: BotScheduleInput): Promise<BotScheduleView>;
   updateSchedule(id: string, scheduleId: string, patch: Partial<BotScheduleInput>): Promise<BotScheduleView>;
@@ -107,7 +131,7 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
   const one = (id: string) => `${API}/${encodeURIComponent(id)}`;
 
   return {
-    available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, usage: {}, accounts: {}, accountsLoaded: false,
+    available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, skills: null, usage: {}, accounts: {}, accountsLoaded: false,
 
     async refresh() {
       try {
@@ -118,7 +142,7 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
       }
     },
 
-    forget() { activePc = null; set({ available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, usage: {}, accounts: {}, accountsLoaded: false }); },
+    forget() { activePc = null; set({ available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, skills: null, usage: {}, accounts: {}, accountsLoaded: false }); },
 
     async loadModels(engine) {
       let listed: NativeBotModels | undefined;
@@ -216,12 +240,45 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
       return get().update(id, { allowedTools: [...bot.allowedTools, rule] });
     },
 
-    async readSoul(id) { return (await request<NativeBotTextResponse>(`${one(id)}/soul`, undefined, true)).text; },
-    async writeSoul(id, text) { return (await request<NativeBotTextResponse>(`${one(id)}/soul`, { text })).text; },
+    async readSoul(id) { return soulOf(await request<SoulAnswer>(`${one(id)}/soul`, undefined, true)); },
+    async writeSoul(id, soul, base) {
+      // 영역을 모르는 옛 서버는 통째로 받는다.
+      try { return soulOf(await request<SoulAnswer>(`${one(id)}/soul`, { fixed: soul.fixed, own: soul.own, ...(base ? { base } : {}) })); } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 400 || base) throw error;
+        return soulOf(await request<SoulAnswer>(`${one(id)}/soul`, { text: soul.fixed }));
+      }
+    },
+    async soulHistory(id) { return (await request<NativeBotHistoryResponse>(`${one(id)}/soul/history`, undefined, true)).items; },
+    async soulRevision(id, rev) { const data = await request<NativeBotRevisionResponse>(`${one(id)}/soul/history?rev=${rev}`, undefined, true); return { fixed: data.fixed ?? data.text, own: data.own ?? "" }; },
+    async restoreSoul(id, rev) { return soulOf(await request<SoulAnswer>(`${one(id)}/soul/restore`, { rev })); },
     async memory(id) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory`, undefined, true)).files; },
-    async readMemory(id, name) { return (await request<NativeBotTextResponse>(`${one(id)}/memory?name=${encodeURIComponent(name)}`, undefined, true)).text; },
-    async writeMemory(id, name, text) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory`, { name, text })).files; },
-    async removeMemory(id, name) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory/delete`, { name })).files; },
+    async readMemory(id, name) { const data = await request<NativeBotTextResponse>(`${one(id)}/memory?name=${encodeURIComponent(name)}`, undefined, true); return { text: data.text, ...(data.version ? { version: data.version } : {}) }; },
+    async writeMemory(id, name, text, base) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory`, { name, text, ...(base ? { base } : {}) })).files; },
+    async removeMemory(id, name, base) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory/delete`, { name, ...(base ? { base } : {}) })).files; },
+    async memoryHistory(id, name) { return (await request<NativeBotHistoryResponse>(`${one(id)}/memory/history?name=${encodeURIComponent(name)}`, undefined, true)).items; },
+    async memoryRevision(id, name, rev) { return (await request<NativeBotRevisionResponse>(`${one(id)}/memory/history?name=${encodeURIComponent(name)}&rev=${rev}`, undefined, true)).text; },
+    async restoreMemory(id, name, rev) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory/restore`, { name, rev })).files; },
+
+    async loadSkills() {
+      try { set({ skills: (await request<NativeBotSkillsResponse>(`${API}/skills`)).skills }); } catch (error) {
+        if (isMissing(error)) set({ skills: [] });
+      }
+    },
+    async readSkill(name) { const data = await request<NativeBotSkillResponse & { version: string }>(`${API}/skills?name=${encodeURIComponent(name)}`, undefined, true); return { text: data.text, version: data.version }; },
+    async saveSkill(name, text, base) {
+      const data = await request<NativeBotSkillResponse & { version: string }>(`${API}/skills`, { name, text, ...(base ? { base } : {}) });
+      set((state) => ({ skills: [...(state.skills ?? []).filter((item) => item.name !== name), data.skill].sort((a, b) => a.name.localeCompare(b.name)) }));
+      return { text: data.text, version: data.version };
+    },
+    async removeSkill(name) {
+      const { skills } = await request<NativeBotSkillsResponse>(`${API}/skills/delete`, { name });
+      set((state) => ({ skills, items: state.items.map((item) => (item.skills?.includes(name) ? { ...item, skills: item.skills.filter((skill) => skill !== name) } : item)) }));
+    },
+    async assignSkills(id, names) {
+      const data = await request<NativeBotAssignedResponse>(`${one(id)}/skills`, { names });
+      set((state) => ({ skills: data.skills, items: state.items.map((item) => (item.id === id ? { ...item, skills: data.names } : item)) }));
+      return data.names;
+    },
     async schedules(id) { return (await request<BotScheduleListResponse>(`${one(id)}/schedules`, undefined, true)).items; },
     async createSchedule(id, input) { return (await request<BotScheduleResponse>(`${one(id)}/schedules`, input)).schedule; },
     async updateSchedule(id, scheduleId, patch) { return (await request<BotScheduleResponse>(`${one(id)}/schedules/${scheduleId}`, patch)).schedule; },
@@ -229,6 +286,11 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
     async removeSchedule(id, scheduleId) { return (await request<BotScheduleListResponse>(`${one(id)}/schedules/${scheduleId}/delete`, {})).items; },
   };
 });
+
+/** 옛 서버는 글만 준다. 그때는 가르는 줄로 영역을 나눠 읽고, 버전이 없으니 견주지 않고 저장한다. */
+type SoulAnswer = NativeBotTextResponse & Partial<NativeBotSoulResponse>;
+const soulOf = (data: SoulAnswer): NativeBotSoul => (data.fixed !== undefined && data.version !== undefined
+  ? { fixed: data.fixed, own: data.own ?? "", version: data.version } : { ...splitSoul(data.text), version: "" });
 
 export const EFFORT_LABELS: Record<NativeBotEffort, string> = { none: "없음", minimal: "최소", low: "낮음", medium: "보통", high: "높음", xhigh: "매우 높음", max: "최대", ultra: "울트라" };
 

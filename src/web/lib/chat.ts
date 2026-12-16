@@ -463,9 +463,15 @@ export const useChat = create<ChatState>((set, get) => {
 });
 
 // 다른 앱이 막 시작한 채팅이면 목록에 아직 없다. 목록을 받고 고른다.
-onIntent("chat", async ({ thread }) => {
+onIntent("chat", async (intent) => {
+  // Bots가 봇과 채팅을 열라고 한다. 봇 목록은 다른 앱까지 물어보느라 늦을 수 있어 새 채팅부터 연다.
+  if ("bot" in intent) {
+    useChat.getState().draft({ id: `native:${intent.bot}`, adapterId: "native", name: intent.name, agent: intent.agent, status: "online" });
+    void useChat.getState().refreshBots();
+    return;
+  }
   await useChat.getState().refresh();
-  useChat.getState().select(thread);
+  useChat.getState().select(intent.thread);
 });
 
 /** 봇을 돌리는 에이전트 이름을 회사 식별자로 바꾼다(아이콘을 고르는 데 쓴다). 모르면 null. */

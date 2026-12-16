@@ -409,6 +409,10 @@ html[data-mobile-shell][data-keyboard] :is(.planner-dialog, .planner-picker) { b
 :root[data-mobile-shell] :is(.planner-dialog-head, .planner-picker-head) .properties-title { flex: 1; color: var(--foreground); font-size: calc(19px * var(--font-scale)); letter-spacing: -.02em; }
 :root[data-mobile-shell] :is(.planner-dialog-head, .planner-picker-head) [data-slot="button"] { width: 44px; height: 44px; border-radius: 50%; }
 :root[data-mobile-shell] :is(.planner-dialog-head, .planner-picker-head) [data-slot="button"] svg { width: 20px; height: 20px; }
+/* Bots의 「채팅」은 글자가 있는 단추라 둥근 아이콘 단추가 아니다. */
+:root[data-mobile-shell] .planner-dialog-head [data-slot="button"].botset-chat { width: auto; height: 36px; padding: 0 14px; border-radius: 999px; }
+:root[data-mobile-shell] .planner-dialog-head [data-slot="button"].botset-chat svg { width: 15px; height: 15px; }
+:root[data-mobile-shell] .botset-pane .botset-head { padding: 14px 16px 10px 20px; }
 :root[data-mobile-shell] .cal-dialog-swatch { display: none; }
 :root[data-mobile-shell] .cal-title-input { width: calc(100% - 44px); height: 52px; margin: 0 22px; font-size: calc(24px * var(--font-scale)); font-weight: 700; letter-spacing: -.035em; }
 :root[data-mobile-shell] .cal-form { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 12px 10px; margin: 8px 22px 0; padding: 0; border: 0; background: none; box-shadow: none; }

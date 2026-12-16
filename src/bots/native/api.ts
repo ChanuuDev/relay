@@ -1,21 +1,23 @@
 import {
-  MAX_BOT_SCHEDULES, MAX_NATIVE_BOT_MEMORY, NATIVE_BOT_ENGINES, nativeBotMemoryName,
+  MAX_BOT_SCHEDULES, MAX_NATIVE_BOT_MEMORY, NATIVE_BOT_ENGINES, nativeBotBase, nativeBotMemoryName, nativeBotRevision, nativeBotSkillName,
   parseAccountDeleteInput, parseAccountEngine, parseAccountLoginInput, parseAccountRenameInput, parseAccountSelectInput, parseAccountSnapshotInput,
-  parseBotScheduleInput, parseNativeBotInput, parseNativeBotText, parseRateLimitResumeInput,
+  parseBotScheduleInput, parseNativeBotInput, parseNativeBotSkill, parseNativeBotSkillNames, parseNativeBotSoul, parseNativeBotText, parseRateLimitResumeInput,
   type AgentAccountDeleteResponse, type AgentAccountLoginResponse, type AgentAccountSelectResponse, type AgentAccountSnapshotResponse, type AgentAccountsResponse,
   type AgentUsageResponse, type BotSchedule, type BotScheduleInput, type BotScheduleListResponse, type BotScheduleResponse,
-  type NativeBot, type NativeBotEngine, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse,
-  type NativeBotResponse, type NativeBotTextResponse, type NativeBotView, type RateLimitResumeResponse,
+  type NativeBot, type NativeBotAssignedResponse, type NativeBotEngine, type NativeBotHistoryResponse, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse,
+  type NativeBotResponse, type NativeBotRevisionResponse, type NativeBotSkillResponse, type NativeBotSkillsResponse, type NativeBotSoulResponse, type NativeBotTextResponse, type NativeBotView, type RateLimitResumeResponse,
 } from "@relay/core";
 import { RelayError } from "../../errors";
 import { enableClaudeMcp } from "./commands";
-import { botHome, ensureHome, listMemory, readMemory, readSoul, removeHome, removeMemory, removeRuns, writeMemory, writeSoul } from "./home";
+import { botHome, ensureHome, listMemory, removeHome, removeRuns } from "./home";
 import type { NativeBots } from "./index";
+import { dropMemory, memoryHistory, memoryRevision, memoryState, restoreMemory, restoreSoul, saveMemory, saveSoul, soulHistory, soulRevision, soulState, type Author, type SoulState } from "./self";
+import { assignedSkills, assignSkills, forgetSkills, listSkills, readSkill, removeSkill, writeSkill } from "./skills";
 
 export const NATIVE_BOTS_PATH = "/api/v1/bots/native";
 
 /** 내장 봇 API의 경로. 봇은 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/accounts(?:\/(?:select|snapshot|login(?:\/cancel)?|rename|delete))?|\/rate-limit\/resume|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|memory|memory\/delete|schedules|commands|files|mcp)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
+export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/skills(?:\/delete)?|\/accounts(?:\/(?:select|snapshot|login(?:\/cancel)?|rename|delete))?|\/rate-limit\/resume|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|soul\/history|soul\/restore|memory|memory\/delete|memory\/history|memory\/restore|skills|schedules|commands|files|mcp)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
 
 export type NativeBotApiResult = { status: number; body: unknown };
 
@@ -38,7 +40,36 @@ const record = (value: unknown): Record<string, unknown> => {
 
 /** 화면과 CLI가 받는 봇 하나: 집 폴더의 자리와 지금 도는 실행 수를 붙인다. */
 export function nativeBotView(context: Pick<NativeBots, "botsDirectory">, bot: NativeBot, running = 0): NativeBotView {
-  return { ...bot, home: botHome(context.botsDirectory, bot.id), running };
+  return { ...bot, home: botHome(context.botsDirectory, bot.id), running, skills: assignedSkills(context.botsDirectory, bot.id) };
+}
+
+/** 화면에서 고치는 사람은 주인이다. */
+const OWNER: Author = { by: "owner" };
+const soulBody = (state: SoulState): NativeBotSoulResponse => ({ schemaVersion: 1, text: state.text, fixed: state.fixed, own: state.own, version: state.version });
+const only = (given: Record<string, unknown>, keys: readonly string[]) => { for (const key of Object.keys(given)) if (!keys.includes(key)) throw new RelayError("INVALID_ARGUMENT", `요청: 허용하지 않는 항목입니다: ${key}`); };
+const post = (method: string, what: string) => { if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", `${what}는 POST만 허용합니다.`, 2, 405); };
+const get = (method: string, what: string) => { if (method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", `${what}는 GET만 허용합니다.`, 2, 405); };
+
+/** Bots의 스킬 보관함: 목록·읽기·만들기와 고치기·지우기. */
+function serveSkills(context: NativeBotApiContext, method: string, pathname: string, query: Record<string, string>, body: unknown): NativeBotApiResult {
+  const all = (): NativeBotSkillsResponse => ({ schemaVersion: 1, skills: listSkills(context.botsDirectory) });
+  if (pathname.endsWith("/delete")) {
+    post(method, "스킬 지우기"); none(query, "스킬 지우기");
+    const given = record(body); only(given, ["name"]);
+    removeSkill(context.botsDirectory, nativeBotSkillName(given.name));
+    return { status: 200, body: all() };
+  }
+  if (method === "GET") {
+    only(query, ["name"]);
+    if (query.name === undefined) return { status: 200, body: all() };
+    const found = readSkill(context.botsDirectory, nativeBotSkillName(query.name));
+    if (!found) throw new RelayError("NOT_FOUND", "스킬을 찾을 수 없습니다.", 3, 404);
+    return { status: 200, body: { schemaVersion: 1, skill: found.skill, text: found.text, version: found.version } satisfies NativeBotSkillResponse & { version: string } };
+  }
+  none(query, "스킬 저장");
+  const input = parseNativeBotSkill(body);
+  const saved = writeSkill(context.botsDirectory, input.name, input.text, input.base);
+  return { status: 200, body: { schemaVersion: 1, skill: saved.skill, text: saved.text, version: saved.version } satisfies NativeBotSkillResponse & { version: string } };
 }
 
 export async function nativeBotList(context: NativeBots): Promise<NativeBotListResponse> {
@@ -79,6 +110,7 @@ export function removeNativeBot(context: NativeBots, id: string, purge: boolean)
   if (!bot) throw new RelayError("NOT_FOUND", `봇을 찾을 수 없습니다: ${id}`, 3, 404);
   context.runner.stopBot(bot.id);
   const removed = context.store.remove(bot.id);
+  forgetSkills(context.botsDirectory, bot.id);
   if (purge) removeHome(context.botsDirectory, bot.id); else removeRuns(context.botsDirectory, bot.id);
   return { removed, home: botHome(context.botsDirectory, bot.id), purged: purge };
 }
@@ -185,6 +217,7 @@ export async function serveNativeBots(
     }
     return undefined;
   }
+  if (pathname === `${NATIVE_BOTS_PATH}/skills` || pathname === `${NATIVE_BOTS_PATH}/skills/delete`) return serveSkills(context, method, pathname, query, body);
   if (pathname === `${NATIVE_BOTS_PATH}/rate-limit/resume`) {
     if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
     none(query, "한도 대기 재개");
@@ -250,38 +283,68 @@ export async function serveNativeBots(
   }
 
   if (action === "schedules") return serveSchedules(context, method, found, scheduleId, scheduleAction, query, body);
+  const files = (): NativeBotMemoryResponse => ({ schemaVersion: 1, files: listMemory(context.botsDirectory, found) });
+
+  // 성격(SOUL.md): 두 영역을 읽고 고친다. 고친 것은 이력에 남고 어느 판으로든 되돌린다.
   if (action === "soul") {
     none(query, "SOUL.md");
-    if (method === "POST") writeSoul(context.botsDirectory, found, parseNativeBotText(body));
-    const response: NativeBotTextResponse = { schemaVersion: 1, text: readSoul(context.botsDirectory, found) };
-    return { status: 200, body: response };
+    if (method === "POST") { const { base, ...change } = parseNativeBotSoul(body); return { status: 200, body: soulBody(saveSoul(context.botsDirectory, found, { ...change, ...(base ? { base } : {}) }, OWNER)) }; }
+    return { status: 200, body: soulBody(soulState(context.botsDirectory, found)) };
+  }
+  if (action === "soul/history") {
+    get(method, "변경 이력"); only(query, ["rev"]);
+    if (query.rev === undefined) return { status: 200, body: { schemaVersion: 1, items: soulHistory(context.botsDirectory, found) } satisfies NativeBotHistoryResponse };
+    const { text, fixed, own, ...revision } = soulRevision(context.botsDirectory, found, nativeBotRevision(query.rev));
+    return { status: 200, body: { schemaVersion: 1, revision, text, fixed, own } satisfies NativeBotRevisionResponse };
+  }
+  if (action === "soul/restore") {
+    post(method, "되돌리기"); none(query, "되돌리기");
+    const given = record(body); only(given, ["rev"]);
+    return { status: 200, body: soulBody(restoreSoul(context.botsDirectory, found, nativeBotRevision(given.rev), OWNER)) };
   }
 
+  // 배정한 스킬.
+  if (action === "skills") {
+    none(query, "스킬 배정");
+    const names = method === "POST" ? assignSkills(context.botsDirectory, found.id, parseNativeBotSkillNames(body)) : assignedSkills(context.botsDirectory, found.id);
+    if (method === "POST") { try { ensureHome(context.botsDirectory, found); } catch { /* 다음 차례 전에 다시 둔다 */ } await context.changed?.(); }
+    return { status: 200, body: { schemaVersion: 1, names, skills: listSkills(context.botsDirectory) } satisfies NativeBotAssignedResponse };
+  }
+
+  // 기억: 저장할 때 읽은 버전(base)을 견줘 그 사이 다른 세션이 고친 글을 덮어쓰지 않는다.
   if (action === "memory") {
     if (method === "GET") {
-      for (const key of Object.keys(query)) if (key !== "name") throw new RelayError("INVALID_ARGUMENT", `기억: 알 수 없는 query입니다: ${key}`);
-      if (query.name === undefined) {
-        const response: NativeBotMemoryResponse = { schemaVersion: 1, files: listMemory(context.botsDirectory, found) };
-        return { status: 200, body: response };
-      }
-      const text = readMemory(context.botsDirectory, found, query.name);
-      if (text === null) throw new RelayError("NOT_FOUND", "기억 파일이 없습니다.", 3, 404);
-      const response: NativeBotTextResponse = { schemaVersion: 1, text };
-      return { status: 200, body: response };
+      only(query, ["name"]);
+      if (query.name === undefined) return { status: 200, body: files() };
+      const state = memoryState(context.botsDirectory, found, query.name);
+      if (!state) throw new RelayError("NOT_FOUND", "기억 파일이 없습니다.", 3, 404);
+      return { status: 200, body: { schemaVersion: 1, text: state.text, version: state.version } satisfies NativeBotTextResponse };
     }
     none(query, "기억 쓰기");
-    const name = nativeBotMemoryName(record(body).name);
-    writeMemory(context.botsDirectory, found, name, parseNativeBotText(body, MAX_NATIVE_BOT_MEMORY));
-    const response: NativeBotMemoryResponse = { schemaVersion: 1, files: listMemory(context.botsDirectory, found) };
-    return { status: 200, body: response };
+    const given = record(body);
+    const base = nativeBotBase(given.base);
+    saveMemory(context.botsDirectory, found, nativeBotMemoryName(given.name), parseNativeBotText(body, MAX_NATIVE_BOT_MEMORY), base ? { base } : {}, OWNER);
+    return { status: 200, body: files() };
+  }
+  if (action === "memory/history") {
+    get(method, "변경 이력"); only(query, ["name", "rev"]);
+    const name = nativeBotMemoryName(query.name);
+    if (query.rev === undefined) return { status: 200, body: { schemaVersion: 1, items: memoryHistory(context.botsDirectory, found, name) } satisfies NativeBotHistoryResponse };
+    const { text, ...revision } = memoryRevision(context.botsDirectory, found, name, nativeBotRevision(query.rev));
+    return { status: 200, body: { schemaVersion: 1, revision, text } satisfies NativeBotRevisionResponse };
+  }
+  if (action === "memory/restore") {
+    post(method, "되돌리기"); none(query, "되돌리기");
+    const given = record(body); only(given, ["name", "rev"]);
+    restoreMemory(context.botsDirectory, found, nativeBotMemoryName(given.name), nativeBotRevision(given.rev), OWNER);
+    return { status: 200, body: files() };
   }
 
   // memory/delete
-  if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "기억 지우기는 POST만 허용합니다.", 2, 405);
+  post(method, "기억 지우기");
   none(query, "기억 지우기");
-  const given = record(body);
-  for (const key of Object.keys(given)) if (key !== "name") throw new RelayError("INVALID_ARGUMENT", `요청: 허용하지 않는 항목입니다: ${key}`);
-  removeMemory(context.botsDirectory, found, nativeBotMemoryName(given.name));
-  const response: NativeBotMemoryResponse = { schemaVersion: 1, files: listMemory(context.botsDirectory, found) };
-  return { status: 200, body: response };
+  const given = record(body); only(given, ["name", "base"]);
+  const base = nativeBotBase(given.base);
+  dropMemory(context.botsDirectory, found, nativeBotMemoryName(given.name), base ? { base } : {}, OWNER);
+  return { status: 200, body: files() };
 }

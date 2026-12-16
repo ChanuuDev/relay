@@ -2563,6 +2563,7 @@ async function windowChecks({ main, dock, panel, pages, find, base, checkErase }
     "notes",
     "blueprint",
     "chat",
+    "bots",
     "tasks",
     "board",
     "calendar",

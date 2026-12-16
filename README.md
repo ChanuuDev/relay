@@ -85,6 +85,7 @@ Agent 연동은 설치 뒤 각 도구를 다시 시작해 확인하세요. Codex
 | **업무** | Task를 할 일·진행 중·검토·완료 칸반 보드에 놓고 끌어 옮깁니다. 오른쪽 인벤토리의 완료가 아닌 Task를 보드로 끌어 옵니다. 프로젝트나 업무 묶음(설계 메모·블루프린트) 하나로 좁혀 봅니다. |
 | **블루프린트** | 메모·폴더·세션·지시문을 노드로 이어 설계도를 조립하고 봇에 전달합니다. 받은 쪽이 설계 메모 → Task → 업무 보드 순서로 일하게 하고, 그 설계도에서 나온 Task의 진행을 봅니다. |
 | **채팅** | 봇마다 채팅을 열어 말을 주고받으며 일을 맡깁니다. 입력창에 `/`를 치면 `/goal` 같은 봇의 명령·스킬과 MCP 서버를, `@`를 치면 파일을 골라 넣고, `` `코드` ``·`-`·`1.`·`>`로 시작하는 Markdown 서식은 쓰는 자리에서 바로 보이며, `+`로 Relay 메모(ID로 전달)와 이 PC의 파일·폴더를 붙이며, 그림과 파일을 붙여 넣거나 끌어 놓습니다. 답은 Markdown 표·코드·Mermaid 다이어그램·수식·그림으로 그려 보이고, 창을 별도 창으로 떼어 낼 수 있습니다. 원격 모드에서는 휴대폰이나 다른 PC의 브라우저에서도 이 PC의 봇과 이어서 말합니다. |
+| **Bots** | Relay 봇을 한곳에서 만들고 관리합니다. 봇마다 설정·성격·기억·스킬·예약을 보고 고치며, 성격(SOUL.md)과 기억의 변경 이력을 보고 예전 판으로 되돌립니다. 스킬 보관함에서 스킬을 만들고 봇에 배정합니다. |
 | **캘린더** | 월 달력에 종일·시간 일정을 만들고 Relay 메모와 Task를 첨부합니다. 법정 공휴일·대체공휴일·선거일을 함께 보입니다. |
 | **잔디** | 날마다 남긴 세션 기록을 GitHub 잔디처럼 1년 칸으로 보고, 칸을 눌러 그날 기록한 세션을 엽니다. |
 | **파일 탐색기** | PC의 드라이브와 폴더를 둘러보고, 즐겨찾기·검색·미리 보기·복사·이동·삭제·속성 확인을 합니다. |
@@ -463,7 +464,7 @@ Claude Code로 설계하다가 Codex에게 구현을, Antigravity에게 검토�
 
 원격 모드로 켜 둔 PC의 봇과는 휴대폰이나 다른 PC의 웹 브라우저에서도 채팅합니다. 브라우저로 원격 Relay 화면을 열어 로그인하면, 원격 서버가 다리가 되어 말과 답을 그 PC와 주고받습니다. PC가 먼저 서버에 연결해 기다리므로 공유기나 방화벽에 포트를 열 필요가 없고, 같은 채팅을 PC에서 이어서 해도 됩니다. 서버는 채팅을 저장하지 않습니다(채팅을 중앙 서버로 옮긴 PC만 서버에 저장합니다).
 
-- **되는 일**: 새 채팅과 이어 말하기, 봇 만들기와 설정(권한·폴더·MCP·성격·기억·예약), 그림·파일 붙이기, `/`·`@` 커맨드, 모델과 추론 강도 바꾸기, 허락 물음에 답하기, 답 멈추기, 이름 바꾸기와 지우기.
+- **되는 일**: 새 채팅과 이어 말하기, 봇 만들기와 설정(권한·폴더·MCP·성격·기억·스킬·예약), Bots 앱의 봇 목록과 스킬 보관함, 그림·파일 붙이기, `/`·`@` 커맨드, 모델과 추론 강도 바꾸기, 허락 물음에 답하기, 답 멈추기, 이름 바꾸기와 지우기.
 - **PC에서만 되는 일**: `Orca에서 열기`.
 - **휴대폰**: 자판이 올라오면 입력창이 바로 위로 따라옵니다. `Enter`는 줄을 바꾸고, 보내기 단추로 보냅니다.
 - **PC가 꺼져 있을 때**: 연결을 기다린다고 알리고, PC가 켜지면 저절로 이어집니다. 채팅을 중앙 서버에 두었으면 꺼져 있어도 지난 대화를 읽을 수 있고, 보내기는 PC가 켜진 뒤에 됩니다.
@@ -487,7 +488,13 @@ Relay 봇은 Relay 서버가 이 PC의 에이전트 CLI를 직접 띄워 쓰는 
 
 - **만들기**: 채팅 왼쪽 위의 `+`(봇 만들기)를 누르고 에이전트와 모델·추론 강도, 이름, 권한을 정합니다. 모델 목록은 그 에이전트가 지금 쓸 수 있는 것이고, 추론 강도는 고른 모델이 받는 것만 나옵니다. 에이전트는 만든 뒤에 바꿀 수 없습니다. 프로젝트 폴더는 `폴더 고르기`를 눌러 파일 탐색기에서 고릅니다(한 번 누르면 고르고 두 번 누르면 들어갑니다). 터미널에서는 `relay bot add <이름>`입니다.
 - **권한**: 기본값은 **전체 액세스**입니다. 채팅·예약·블루프린트에서 각 CLI에 설정된 도구와 스킬을 사용하고, 매번 승인을 기다리지 않고 작업합니다. 프로젝트 목록은 작업 위치를 알려 줍니다. 폴더를 등록하지 않아도 경로를 지정해 일을 맡길 수 있습니다. **플랜**을 고르면 프로젝트 파일을 읽고, **작업**을 고르면 허락한 폴더와 명령을 사용합니다. 모든 수준에서 봇 설정·예약·삭제를 포함한 전체 Relay CLI를 허용합니다. 거부된 명령은 답 아래 「이번에 거부된 것」에 보이고, `이 명령 허락`을 누르면 다음 말부터 됩니다. Claude Code 봇은 `화면에서 허락받기`를 켜면 허락하지 않은 일을 채팅에서 물어봅니다(5분 동안 답이 없으면 거절합니다). Codex 봇은 **작업** 수준에서 `화면에서 허락받기`(봇 모드의 `승인 요청`)를 켜면 샌드박스 밖에서 실행하려는 명령만 일반 채팅에서 한 번씩 묻습니다. 카드에서 명령 원문과 실행 폴더, 까닭을 보고 `한 번 허락`하거나 거절합니다. 「늘 허락」은 없고, 파일 변경·추가 권한·네트워크가 얽힌 요청은 묻지 않고 거절합니다. 예약과 블루프린트 전달로 도는 Codex 차례에는 묻지 않습니다.
-- **성격과 기억**: 봇마다 집 폴더(`<저장소>/bots/<봇 ID>`)가 있습니다. `SOUL.md`에 성격·말투·규칙을 적고, 봇은 다음 대화에서도 알아야 할 것을 `memory/`에 스스로 적습니다. 채팅이 달라도 같은 기억을 봅니다. 봇 설정 창의 `성격`·`기억` 탭에서 보고 고칩니다.
+- **Bots 앱**: Dock의 `Bots`를 열면 왼쪽에 봇 목록과 스킬 보관함이, 오른쪽에 고른 봇의 `설정`·`성격`·`기억`·`스킬`·`예약` 탭이 보입니다. `채팅`을 누르면 그 봇과의 새 채팅이 열립니다. 채팅의 봇 설정 창에서도 같은 탭을 씁니다.
+- **성격과 기억**: 봇마다 집 폴더(`<저장소>/bots/<봇 ID>`)가 있습니다. `SOUL.md`에 성격·말투·규칙을 적고, 봇은 다음 대화에서도 알아야 할 것을 `memory/`에 스스로 적습니다. 채팅이 달라도 같은 기억을 봅니다.
+  - `SOUL.md`는 두 영역으로 나뉩니다. **고정 영역**은 주인만 고치는 정체성·규칙이고, **자율 영역**은 봇이 일하며 `relay self soul`로 스스로 다듬는 일하는 방식입니다. 봇은 고정 영역을 바꿀 수 없고, 권한·폴더·연결 계정도 바꾸지 못합니다.
+  - 성격과 기억을 고칠 때마다 누가(주인·봇) 언제 바꿨는지 **변경 이력**에 남습니다(파일마다 최근 40건). `변경 이력`에서 예전 판을 읽고 `이 판으로 되돌리기`를 누릅니다. 지운 기억 파일도 이력에서 되살립니다.
+  - 화면에서 글을 고치는 사이 봇이나 다른 화면이 같은 글을 바꿨으면 저장하지 않고 알립니다. `새 글 불러오기`로 바뀐 글을 받거나 `내 글로 덮어쓰기`를 고릅니다.
+  - `SOUL.md`는 Bots 앱이나 `relay bot soul`로 고칩니다. 파일을 편집기로 직접 고치면 다음 차례에 고정 영역은 마지막으로 저장한 글로 되돌려지고, 자율 영역에 적은 것만 남습니다.
+- **스킬**: Bots 앱의 `스킬 보관함`에서 스킬(`SKILL.md`)을 만들고 고치며, 봇의 `스킬` 탭에서 그 봇에 배정합니다. 배정한 스킬은 다음 차례 전에 봇의 집 폴더에 사본으로 놓여(Claude Code는 `.claude/skills`, 그 밖은 `.agents/skills`) 그 에이전트의 스킬 목록과 채팅의 `/`에 나옵니다. 파일이 여럿인 스킬 폴더는 `relay bot skill add <폴더>`로 들입니다(파일 300개·8MB까지). 봇에게 스킬을 만들어 달라고 하면 봇이 `relay self skill add <폴더>`로 보관함에 올리고 자신에게 배정합니다. 다른 봇도 쓰는 스킬은 봇이 바꾸지 못합니다. Claude Code 2.1.347과 Codex 0.177.4에서 확인했습니다.
 - **끊기지 않음**: 답을 쓰는 프로세스는 서버와 따로 돌아서, 화면을 닫거나 `relay web --reload`로 서버를 다시 띄워도 답이 끝까지 옵니다.
 - **작업 중 질문과 지시**는 Claude Code, Codex, Antigravity의 같은 실행으로 전달됩니다. 입력창에 「하는 일에 말을 더할 수 있습니다」가 보이면 질문을 보내세요. Codex는 app-server의 `turn/steer`, Antigravity는 봇 작업 폴더의 `.agents/hooks.json`에서 모델 호출 전후에 추가 입력을 읽습니다. 이미 실행 중인 도구가 끝나야 반영될 수 있습니다. `agy acp`로 도는 Antigravity 채팅(아래)은 훅을 거치지 않고 같은 세션에 바로 넣습니다. Grok은 추가 메시지를 대기열에 저장해 작업이 정상 종료되면 순서대로 전달합니다.
 - **봇의 질문에 답하기**: Claude Code 봇이 일하다 사용자의 결정이 필요하면 채팅을 끊지 않고 질문 카드를 띄웁니다. 선택지 하나를 고르거나 `직접 입력`으로 적어 `답변 보내기`를 누르면 봇이 그 답으로 이어 가고, `건너뛰기`를 누르면 지금 아는 것으로 이어 갑니다. 권한 수준이나 `화면에서 허락받기`와 상관없이 일반 채팅에서 받으며(전체 액세스 포함), 질문에 답해도 봇의 권한은 넓어지지 않습니다. 30분 동안 답이 없으면 건너뛴 것으로 닫히고, 카드에 남은 시간이 보입니다. 한 번에 한 문항, 하나만 고르는 질문만 뜹니다. 여럿을 고르는 질문이나 여러 문항은 띄우지 않고 봇이 답에 적어 묻게 합니다. 예약과 블루프린트 전달로 도는 차례에는 질문이 뜨지 않습니다. 기다리는 동안에는 무응답 제한으로 끊기지 않고, 서버를 다시 띄워도 아직 답하지 않은 카드만 그대로 남습니다.
@@ -525,6 +532,9 @@ Codex 봇은 샌드박스 안에서 돌아 `전부`가 아니면 인터넷을 �
 | `relay bot list` · `relay bot show <봇>` · `relay bot models [에이전트]` | 봇 목록 · 설정 보기 · 쓸 수 있는 모델과 추론 강도 |
 | `relay bot add <이름>` | 만들기. `--engine claude\|codex\|antigravity\|grok`, `--description`, `--level read\|work\|full`, `--model`, `--effort`, `--project <폴더>`(여러 번), `--allow "Bash(git status *)"`(여러 번), `--mcp-file <JSON>`, `--ask`, `--disabled` |
 | `relay bot edit <봇>` | 고치기. 위의 값(`--engine` 빼고)과 `--name`, `--add-project`·`--remove-project`·`--no-projects`, `--add-allow`·`--remove-allow`·`--no-allows`, `--no-ask`, `--enable`·`--disable` |
+| `relay bot soul <봇>` | `SOUL.md`의 두 영역 보기. `--file <파일>`(전체 바꾸기. `relay:self` 줄 아래가 자율 영역), `--fixed-file <파일>`(고정 영역만), `--history`(변경 이력), `--restore <번호>`(그 판으로 되돌리기) |
+| `relay bot skill list\|add\|assign\|rm` | 스킬 보관함. `add <폴더>`(`SKILL.md`가 든 폴더 들이기, `--name`·`--replace`), `assign <봇> [이름…]`(그 봇의 스킬을 이 이름들로 바꿈, 이름이 없으면 모두 풂), `rm <이름>`(보관함과 모든 배정에서 지움) |
+| `relay self` | 봇이 자기 차례 안에서 쓰는 명령(주인은 쓰지 않습니다). `soul`(보기)·`soul set --file\|--text [--base <버전>]`·`soul add <한 줄>`·`soul history\|show\|restore`는 자율 영역만 고치고, `memory`·`memory show\|write\|rm\|history\|restore`는 기억을, `skill`·`skill add <폴더>`는 스킬을 다룹니다 |
 | `relay bot schedule list\|add\|edit\|run\|rm` | 예약. 만들 때 `--daily 09:00 --days 평일`·`--every 2h`·`--at "2026-12-24 09:00"` 가운데 하나와 `--text <시킬 말>`, `--keep`(이어 가기) |
 | `relay bot rm <봇> [--purge]` | 지우기. 성격과 기억은 남기며, `--purge`면 집 폴더까지 지웁니다 |
 
@@ -1019,7 +1029,9 @@ npm run check
 | `GET /api/v1/bots/native/engines[?engine=]` · `GET /api/v1/bots/native/usage?engine=` | 에이전트마다 쓸 수 있는 모델과 추론 강도 · 이 PC에 로그인한 구독의 사용량 |
 | `GET /api/v1/bots/native/:id/commands` · `GET …/:id/files?q=` · `POST …/:id/mcp` | 채팅의 `/`에 보일 스킬·MCP 서버·명령(이름만) · `@`에 보일 작업 폴더의 파일과 폴더 · 이 PC에 등록된 MCP 서버를 봇에 켜기(`{ name }`, Claude Code 봇) |
 | `GET·POST /api/v1/bots/native/:id/schedules` · `GET·POST …/schedules/:예약` · `POST …/schedules/:예약/run` · `/delete` | 봇의 예약 목록·만들기 · 보기·고치기 · 지금 실행 · 지우기 |
-| `GET·POST /api/v1/bots/native/:id/soul` · `GET·POST …/:id/memory[?name=]` · `POST …/:id/memory/delete` | 봇의 성격(`{ text }`) · 기억 목록·파일 읽기·쓰기(`{ name, text }`) · 기억 파일 지우기(`{ name }`) |
+| `GET·POST /api/v1/bots/native/:id/soul` · `GET …/:id/soul/history[?rev=]` · `POST …/:id/soul/restore` | 봇의 성격: 읽기(`{ fixed, own, text, version }`)·쓰기(`{ fixed?, own?, base? }` 또는 `{ text }`. `base`가 지금 버전과 다르면 409 `CONFLICT`, `details.version`에 지금 버전) · 변경 이력과 한 판의 글 · 되돌리기(`{ rev }`) |
+| `GET·POST /api/v1/bots/native/:id/memory[?name=]` · `POST …/:id/memory/delete` · `GET …/:id/memory/history?name=[&rev=]` · `POST …/:id/memory/restore` | 기억 목록·파일 읽기(버전 포함)·쓰기(`{ name, text, base? }`. 새 파일의 `base`는 `new`) · 기억 파일 지우기(`{ name, base? }`) · 파일 하나의 변경 이력 · 되돌리기(`{ name, rev }`) |
+| `GET·POST /api/v1/bots/native/skills[?name=]` · `POST …/skills/delete` · `GET·POST /api/v1/bots/native/:id/skills` | 스킬 보관함 목록·`SKILL.md` 읽기·만들기와 고치기(`{ name, text, base? }`) · 지우기(`{ name }`) · 봇에 배정된 스킬과 바꾸기(`{ names: [이름] }`) |
 | `GET /api/v1/chats/spaces` · `POST /api/v1/chats/spaces` · `POST …/spaces/:id` · `POST …/spaces/:id/delete` · `GET …/spaces/:id/targets` · `POST /api/v1/chats/:id/space` | 채팅을 PostgreSQL에 둔 PC의 스페이스: 목록(스페이스가 없는 저장소는 `supported: false`) · 만들기(`{ id?, name, workDir, bots: [봇 ID] }`) · 고치기(`{ name?, workDir?, bots?, expectedVersion? }`, 그사이 바뀌었으면 409 `STALE_SPACE`) · 지우기(안의 채팅은 미분류로) · 새 채팅에서 고를 수 있는 봇 · 채팅 옮기기(`{ spaceId \| null }`). 스페이스의 채팅은 새 채팅에 `spaceId`를, `…/turns`의 `target`에 `botId`를 함께 보낸다(없으면 409 `BOT_REQUIRED`). 쓸 수 없는 작업 디렉토리는 409 `WORKDIR_UNUSABLE` |
 | `POST /api/v1/chats/uploads` · `GET /api/v1/chats/uploads/:id` | 채팅에 붙일 그림·파일 올리기(`{ name, type, data: base64 }`, 파일당 20MB) · 보기. 첨부는 `{ kind: "note"\|"folder"\|"blueprint"\|"chat", id, name }`(메모·설계도·채팅 ID. `chat`은 서버가 대화 기록 파일을 내보내 `path`를 채운다), `{ kind: "session", id, provider, name }`(세션 ID와 회사 식별자) 또는 `{ kind: "file"\|"directory"\|"image"\|"upload", path, name }`(이 PC 절대 경로). 답의 `activity.steps`는 진행 과정의 걸음(`tool`·`note`·`error`)이다 |
 | `GET /api/v1/notifications/config?kind=desktop\|webpush&install=<설치 값>` · `POST …/endpoints` · `POST …/endpoints/remove` · `GET …/feed?install=<설치 값>&wait=<초>` · `POST …/events/:id/open` | 작업 상태 알림: 이 기기의 등록과 푸시 공개키 · 받기 켜기와 종류 고르기(`{ kind, installId, label, timeZone, prefs: { onStart, onDone, onFail, showTitle }, subscription? }`) · 끄기 · Windows 앱이 받아 가기(받아 간 알림은 다시 주지 않음) · 알림을 눌렀을 때 갈 채팅 묻기(`{ threadId, gone }`, 내 알림만) |

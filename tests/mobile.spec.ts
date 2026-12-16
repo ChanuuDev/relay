@@ -33,7 +33,7 @@ test("home: 홈의 두 줄 바로가기와 전체 앱, 메모 탐색과 검색 �
     expect(await page.locator(".mh").evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   }
   await grid.getByText("전체 앱").tap();
-  await expect(page.locator(".mh-grid button")).toHaveCount(15);
+  await expect(page.locator(".mh-grid button")).toHaveCount(16);
   await page.getByText("바로가기 편집").tap();
   await page.getByLabel("1번 바로가기", { exact: true }).selectOption("tasks");
   await page.getByText("완료", { exact: true }).tap();
@@ -144,7 +144,7 @@ test("shell: 왼쪽은 현재 앱의 메뉴와 하단 전체 앱·설정을 보�
   const foot = left(page).getByRole("navigation", { name: "앱 전환" });
   await expect(foot.getByRole("button")).toHaveText(["전체 앱", "설정"]);
   await foot.getByText("전체 앱").tap();
-  await expect(page.locator(".mh-grid button")).toHaveCount(15);
+  await expect(page.locator(".mh-grid button")).toHaveCount(16);
   await page.getByRole("button", { name: "뒤로", exact: true }).tap();
   await expect(appView(page, "chat")).toBeVisible(); await closed(page);
   await openLeft(page); await foot.getByText("설정").tap();

@@ -53,6 +53,7 @@ import iconFiles from "./public/icons/files.png" with { type: "file" };
 import iconViewer from "./public/icons/viewer.png" with { type: "file" };
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs" with { type: "file" };
 import iconCalculator from "./public/icons/calculator.png" with { type: "file" };
+import iconBots from "./public/icons/bots.png" with { type: "file" };
 import iconActivity from "./public/icons/activity.png" with { type: "file" };
 import iconTasks from "./public/icons/tasks.png" with { type: "file" };
 import iconBoard from "./public/icons/board.png" with { type: "file" };
@@ -174,6 +175,7 @@ export const assets = new Map<string, Asset>([
   // PDF 미리 보기(pdf.js)의 작업 스레드. 화면 스크립트와 같은 출처라 CSP(script-src 'self')가 허용한다.
   ["/pdf.worker.mjs", { file: pdfWorker, type: "text/javascript; charset=utf-8", cache: "public, max-age=86400" }],
   ["/icons/calculator.png", image(iconCalculator, "image/png")],
+  ["/icons/bots.png", image(iconBots, "image/png")],
   ["/icons/activity.png", image(iconActivity, "image/png")],
   ["/icons/tasks.png", image(iconTasks, "image/png")],
   ["/icons/board.png", image(iconBoard, "image/png")],

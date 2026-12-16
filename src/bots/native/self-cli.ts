@@ -1,0 +1,212 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import type { Command } from "commander";
+import {
+  MAX_NATIVE_BOT_MEMORY, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_REVISION_BY_LABELS, nativeBotBase, nativeBotMemoryName, nativeBotRevision, nativeBotSoulOwn,
+  type NativeBot, type NativeBotRevision,
+} from "@relay/core";
+import { loadConfig } from "../../config";
+import { invalid, RelayError } from "../../errors";
+import { skillHead } from "./commands";
+import { ensureHome, listMemory } from "./home";
+import { withNativeBots, type NativeBots } from "./index";
+import { dropMemory, memoryHistory, memoryRevision, memoryState, restoreMemory, restoreSoul, saveMemory, saveSoul, soulHistory, soulRevision, soulState, type Author } from "./self";
+import { assignedSkills, assignSkills, importSkill, listSkills } from "./skills";
+
+/*
+ * `relay self`: 봇이 자신의 성격(SOUL.md의 자율 영역)·기억·스킬을 스스로 다듬는다.
+ * 어느 봇인지는 실행 환경에서 읽는다(Relay가 차례를 띄울 때 넣는 RELAY_BOT_ID). 다른 봇을 가리킬 수 없고,
+ * 권한·폴더·연결 계정처럼 주인이 정하는 것은 이 명령으로 바꿀 수 없다.
+ */
+
+type Tools = { asciiJson: (value: unknown) => string };
+
+const print = (command: Command, tools: Tools, data: unknown, text: string): void =>
+  void process.stdout.write(command.optsWithGlobals().json ? `${tools.asciiJson(data)}\n` : text.replace(/\n*$/, "\n"));
+
+/** 이 차례의 봇. 봇의 차례 밖에서는 쓸 수 없다. */
+async function withSelf<T>(command: Command, action: (bots: NativeBots, bot: NativeBot, author: Author) => T | Promise<T>): Promise<T> {
+  const id = process.env.RELAY_BOT_ID?.trim();
+  if (!id) throw new RelayError("FORBIDDEN", "relay self는 Relay 봇의 차례 안에서만 씁니다(RELAY_BOT_ID가 없습니다). 주인은 Bots 앱이나 relay bot으로 고칩니다.", 2, 403);
+  const config = loadConfig(command.optsWithGlobals().dataDir);
+  return withNativeBots(config, false, (bots) => {
+    const bot = bots.store.bot(id);
+    if (!bot) throw new RelayError("NOT_FOUND", `이 차례의 봇을 찾을 수 없습니다: ${id}`, 3, 404);
+    const run = process.env.RELAY_RUN_ID?.trim(), chat = process.env.RELAY_CHAT_ID?.trim();
+    return action(bots, bot, { by: "bot", ...(run ? { runId: run } : {}), ...(chat ? { chatId: chat } : {}) });
+  });
+}
+
+/** 글은 파일이나 인자로 받는다. 긴 글과 따옴표가 섞인 글은 파일로 준다. */
+function textOf(o: { file?: string; text?: string }): string {
+  if ((o.file === undefined) === (o.text === undefined)) invalid("--file <파일>과 --text <글> 가운데 하나를 주세요.");
+  if (o.text !== undefined) return o.text;
+  try { return readFileSync(path.resolve(o.file!), "utf8").replace(/^﻿/, "").replace(/\r\n?/g, "\n"); } catch { return invalid(`파일을 읽을 수 없습니다: ${o.file}`); }
+}
+
+const two = (value: number) => String(value).padStart(2, "0");
+const when = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`; };
+const historyText = (items: NativeBotRevision[], restore: string) => (items.length
+  ? [`변경 이력 ${items.length}건 (새것이 위)`, ...items.map((item) => `- #${item.rev} · ${when(item.at)} · ${NATIVE_BOT_REVISION_BY_LABELS[item.by]}${item.removed ? " · 지움" : ""} · ${item.size.toLocaleString("en-US")}바이트 — ${item.note}`), "", `되돌리기: ${restore}`].join("\n")
+  : "변경 이력이 없습니다.");
+
+const soulText = (state: { fixed: string; own: string; version: string }) => [
+  `SOUL.md · 버전 ${state.version}`,
+  "", "── 고정 영역 (주인만 고칩니다) ──", state.fixed.trimEnd() || "(비어 있음)",
+  "", "── 자율 영역 (relay self soul set·add로 고칩니다) ──", state.own.trimEnd() || "(비어 있음)",
+].join("\n");
+
+export function selfCommands(program: Command, tools: Tools) {
+  const self = program.command("self").description("봇이 자신의 성격(SOUL.md 자율 영역)·기억·스킬을 스스로 다듬는다 (Relay 봇의 차례 안에서만)");
+
+  self.action(async (_o, c: Command) => {
+    const data = await withSelf(c, (bots, bot) => {
+      const soul = soulState(bots.botsDirectory, bot);
+      return { schemaVersion: 1 as const, bot: { id: bot.id, name: bot.name, engine: bot.engine, level: bot.level, description: bot.description }, home: ensureHome(bots.botsDirectory, bot),
+        soul: { version: soul.version, ownSize: Buffer.byteLength(soul.own, "utf8") }, memory: listMemory(bots.botsDirectory, bot).length, skills: assignedSkills(bots.botsDirectory, bot.id) };
+    });
+    print(c, tools, data, [
+      `${data.bot.name} · ${NATIVE_BOT_ENGINE_LABELS[data.bot.engine]} · ${NATIVE_BOT_LEVEL_LABELS[data.bot.level]} · ID: ${data.bot.id}`,
+      ...(data.bot.description ? [`- 맡은 일: ${data.bot.description}`] : []),
+      `- 집 폴더: ${data.home}`,
+      `- 성격: SOUL.md 버전 ${data.soul.version} · 자율 영역 ${data.soul.ownSize.toLocaleString("en-US")}바이트 (relay self soul)`,
+      `- 기억: ${data.memory}개 (relay self memory)`,
+      `- 스킬: ${data.skills.length ? data.skills.join(", ") : "없음"} (relay self skill)`,
+    ].join("\n"));
+  });
+
+  // ── 성격 ──
+  const soul = self.command("soul").description("SOUL.md 보기. 고정 영역은 주인만, 자율 영역은 봇이 고친다");
+  soul.action(async (_o, c: Command) => {
+    const data = await withSelf(c, (bots, bot) => { const state = soulState(bots.botsDirectory, bot); return { schemaVersion: 1 as const, fixed: state.fixed, own: state.own, version: state.version }; });
+    print(c, tools, data, soulText(data));
+  });
+
+  soul.command("set").description("자율 영역을 통째로 바꾼다 (고정 영역은 바뀌지 않는다)")
+    .option("--file <path>", "자율 영역에 적을 글이 든 UTF-8 파일").option("--text <text>", "자율 영역에 적을 글")
+    .option("--base <version>", "읽을 때 받은 버전. 그 사이 다른 쪽이 고쳤으면 바꾸지 않는다").option("--note <text>", "왜 바꾸는지 한 줄 (이력에 남는다)")
+    .action(async (o: { file?: string; text?: string; base?: string; note?: string }, c: Command) => {
+      const own = nativeBotSoulOwn(textOf(o));
+      const base = nativeBotBase(o.base);
+      const data = await withSelf(c, (bots, bot, author) => {
+        const state = saveSoul(bots.botsDirectory, bot, { own, ...(base ? { base } : {}) }, { ...author, ...(o.note ? { note: o.note } : {}) });
+        return { schemaVersion: 1 as const, fixed: state.fixed, own: state.own, version: state.version };
+      });
+      print(c, tools, data, `자율 영역을 바꿨습니다. 다음 차례부터 적용됩니다.\n\n${soulText(data)}`);
+    });
+
+  soul.command("add <line>").description("자율 영역 끝에 한 줄을 더한다")
+    .option("--note <text>", "왜 더하는지 한 줄 (이력에 남는다)")
+    .action(async (line: string, o: { note?: string }, c: Command) => {
+      const added = line.trim();
+      if (!added || /[\r\n]/.test(added)) invalid("더할 글을 한 줄로 주세요. 여러 줄은 relay self soul set --file을 씁니다.");
+      const data = await withSelf(c, (bots, bot, author) => {
+        const now = soulState(bots.botsDirectory, bot);
+        const own = nativeBotSoulOwn(`${now.own.trimEnd()}${now.own.trim() ? "\n" : ""}${/^[-*#>]/.test(added) ? added : `- ${added}`}`);
+        const state = saveSoul(bots.botsDirectory, bot, { own, base: now.version }, { ...author, ...(o.note ? { note: o.note } : {}) });
+        return { schemaVersion: 1 as const, fixed: state.fixed, own: state.own, version: state.version };
+      });
+      print(c, tools, data, `자율 영역에 더했습니다. 다음 차례부터 적용됩니다.\n\n${soulText(data)}`);
+    });
+
+  soul.command("history").description("SOUL.md의 변경 이력").action(async (_o, c: Command) => {
+    const data = await withSelf(c, (bots, bot) => ({ schemaVersion: 1 as const, items: soulHistory(bots.botsDirectory, bot) }));
+    print(c, tools, data, historyText(data.items, "relay self soul restore <번호> (자율 영역만 그 판으로 돌아갑니다)"));
+  });
+
+  soul.command("show <rev>").description("이력의 한 판 보기").action(async (rev: string, _o, c: Command) => {
+    const data = await withSelf(c, (bots, bot) => { const { text: _text, fixed, own, ...revision } = soulRevision(bots.botsDirectory, bot, nativeBotRevision(rev)); return { schemaVersion: 1 as const, revision, fixed, own }; });
+    print(c, tools, data, `#${data.revision.rev} · ${when(data.revision.at)} · ${NATIVE_BOT_REVISION_BY_LABELS[data.revision.by]} — ${data.revision.note}\n\n${soulText({ fixed: data.fixed, own: data.own, version: data.revision.version })}`);
+  });
+
+  soul.command("restore <rev>").description("자율 영역을 이력의 한 판으로 되돌린다 (고정 영역은 바뀌지 않는다)").action(async (rev: string, _o, c: Command) => {
+    const data = await withSelf(c, (bots, bot, author) => { const state = restoreSoul(bots.botsDirectory, bot, nativeBotRevision(rev), author); return { schemaVersion: 1 as const, fixed: state.fixed, own: state.own, version: state.version }; });
+    print(c, tools, data, `자율 영역을 #${rev}의 것으로 되돌렸습니다.\n\n${soulText(data)}`);
+  });
+
+  // ── 기억 ──
+  const memory = self.command("memory").description("기억 파일 목록. 버전을 --base로 주고 적으면 다른 세션의 글을 덮어쓰지 않는다");
+  memory.action(async (_o, c: Command) => {
+    const data = await withSelf(c, (bots, bot) => ({ schemaVersion: 1 as const, files: listMemory(bots.botsDirectory, bot) }));
+    print(c, tools, data, data.files.length
+      ? [`기억 ${data.files.length}개`, ...data.files.map((file) => `- ${file.name} · ${file.size.toLocaleString("en-US")}바이트 · 버전 ${file.version}`), "", "읽기: relay self memory show <이름.md> · 적기: relay self memory write <이름.md> --file <파일> --base <버전>"].join("\n")
+      : "아직 기억이 없습니다. relay self memory write <이름.md> --file <파일> 로 적습니다.");
+  });
+
+  memory.command("show <name>").description("기억 파일 하나와 그 버전").action(async (name: string, _o, c: Command) => {
+    const file = nativeBotMemoryName(name);
+    const data = await withSelf(c, (bots, bot) => {
+      const state = memoryState(bots.botsDirectory, bot, file);
+      if (!state) throw new RelayError("NOT_FOUND", `기억 파일이 없습니다: ${file}`, 3, 404);
+      return { schemaVersion: 1 as const, name: file, ...state };
+    });
+    print(c, tools, data, `${data.name} · 버전 ${data.version}\n\n${data.text.trimEnd()}`);
+  });
+
+  memory.command("write <name>").description("기억 파일을 적는다. 있는 파일은 읽을 때 받은 버전을 --base로 줘야 바뀐다")
+    .option("--file <path>", "적을 글이 든 UTF-8 파일").option("--text <text>", "적을 글")
+    .option("--base <version>", "읽을 때 받은 버전 (새 파일은 new)").option("--note <text>", "왜 바꾸는지 한 줄 (이력에 남는다)")
+    .action(async (name: string, o: { file?: string; text?: string; base?: string; note?: string }, c: Command) => {
+      const file = nativeBotMemoryName(name);
+      const text = textOf(o);
+      if (Array.from(text).length > MAX_NATIVE_BOT_MEMORY) invalid(`기억 파일은 ${MAX_NATIVE_BOT_MEMORY.toLocaleString("en-US")}자 이내여야 합니다.`);
+      if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) invalid("제어 문자는 쓸 수 없습니다.");
+      const base = nativeBotBase(o.base);
+      const data = await withSelf(c, (bots, bot, author) => ({ schemaVersion: 1 as const, name: file,
+        ...saveMemory(bots.botsDirectory, bot, file, text, { ...(base ? { base } : {}), need: true }, { ...author, ...(o.note ? { note: o.note } : {}) }) }));
+      print(c, tools, { schemaVersion: 1, name: data.name, version: data.version }, `기억을 적었습니다: ${data.name} · 버전 ${data.version}`);
+    });
+
+  memory.command("rm <name>").description("기억 파일을 지운다 (이력에 남아 되돌릴 수 있다)")
+    .requiredOption("--base <version>", "읽을 때 받은 버전")
+    .action(async (name: string, o: { base: string }, c: Command) => {
+      const file = nativeBotMemoryName(name);
+      const base = nativeBotBase(o.base)!;
+      const data = await withSelf(c, (bots, bot, author) => ({ schemaVersion: 1 as const, name: file, removed: dropMemory(bots.botsDirectory, bot, file, { base, need: true }, author) }));
+      print(c, tools, data, data.removed ? `기억을 지웠습니다: ${data.name} (되돌리기: relay self memory history ${data.name})` : `기억 파일이 없습니다: ${data.name}`);
+    });
+
+  memory.command("history <name>").description("기억 파일 하나의 변경 이력").action(async (name: string, _o, c: Command) => {
+    const file = nativeBotMemoryName(name);
+    const data = await withSelf(c, (bots, bot) => ({ schemaVersion: 1 as const, name: file, items: memoryHistory(bots.botsDirectory, bot, file) }));
+    print(c, tools, data, historyText(data.items, `relay self memory restore ${file} <번호>`));
+  });
+
+  memory.command("restore <name> <rev>").description("기억 파일을 이력의 한 판으로 되돌린다").action(async (name: string, rev: string, _o, c: Command) => {
+    const file = nativeBotMemoryName(name);
+    const data = await withSelf(c, (bots, bot, author) => {
+      const number = nativeBotRevision(rev);
+      memoryRevision(bots.botsDirectory, bot, file, number);
+      return { schemaVersion: 1 as const, name: file, version: restoreMemory(bots.botsDirectory, bot, file, number, author).version };
+    });
+    print(c, tools, data, `기억을 #${rev}의 글로 되돌렸습니다: ${data.name} · 버전 ${data.version}`);
+  });
+
+  // ── 스킬 ──
+  const skill = self.command("skill").description("주인이 이 봇에 배정한 스킬");
+  skill.action(async (_o, c: Command) => {
+    const data = await withSelf(c, (bots, bot) => {
+      const names = assignedSkills(bots.botsDirectory, bot.id);
+      return { schemaVersion: 1 as const, skills: listSkills(bots.botsDirectory).filter((item) => names.includes(item.name)).map(({ bots: _bots, ...item }) => item) };
+    });
+    print(c, tools, data, data.skills.length
+      ? [`배정된 스킬 ${data.skills.length}개`, ...data.skills.map((item) => `- ${item.name}${item.description ? ` — ${item.description}` : ""}`)].join("\n")
+      : "배정된 스킬이 없습니다. 주인이 Bots 앱에서 배정합니다.");
+  });
+
+  skill.command("add <folder>").description("사용자가 만들라고 한 스킬 폴더(SKILL.md가 든 폴더)를 Bots의 스킬 목록에 올리고 이 봇에 배정한다")
+    .option("--replace", "같은 이름의 스킬이 있으면 바꾼다")
+    .action(async (folder: string, o: { replace?: boolean }, c: Command) => {
+      const data = await withSelf(c, (bots, bot) => {
+        // 다른 봇도 쓰는 스킬은 봇이 바꿀 수 없다(주인이 Bots에서 고친다).
+        const head = (() => { try { return skillHead(readFileSync(path.join(path.resolve(folder), "SKILL.md"), "utf8")).name ?? path.basename(path.resolve(folder)); } catch { return path.basename(path.resolve(folder)); } })();
+        const taken = listSkills(bots.botsDirectory).find((item) => item.name === head);
+        if (taken && o.replace && taken.bots.some((id) => id !== bot.id)) throw new RelayError("FORBIDDEN", `다른 봇도 쓰는 스킬은 봇이 바꿀 수 없습니다: ${head}. 다른 이름으로 만들거나 주인에게 요청하세요.`, 2, 403);
+        const added = importSkill(bots.botsDirectory, folder, { replace: Boolean(o.replace) });
+        const names = assignSkills(bots.botsDirectory, bot.id, [...assignedSkills(bots.botsDirectory, bot.id), added.name]);
+        try { ensureHome(bots.botsDirectory, bot); } catch { /* 다음 차례 전에 다시 둔다 */ }
+        return { schemaVersion: 1 as const, skill: { name: added.name, description: added.description, files: added.files }, assigned: names };
+      });
+      print(c, tools, data, `스킬을 등록하고 이 봇에 배정했습니다: ${data.skill.name} (파일 ${data.skill.files}개). 다음 차례부터 쓸 수 있습니다.`);
+    });
+}

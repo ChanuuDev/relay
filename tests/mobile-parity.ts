@@ -57,8 +57,17 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
     { id: "chat.manage", name: "이름 바꾸기·지우기", desktop: "제목 막대", mobile: "오른쪽의 「대화 관리」", needs: "저장된 대화", ends: "지우기는 한 번 묻는다", call: ["useChat.rename", "useChat.remove"], proof: { chat: "대화 지우기" } },
     { id: "chat.elsewhere", name: "Orca에서 열기", desktop: "제목 막대", mobile: "오른쪽의 「대화 관리」", needs: "Orca의 대화이고 이 PC의 화면일 때", ends: "못 열면 까닭을 알린다", call: ["useChat.openInBot"], proof: { "chat-orca": "Orca에서 열기" } },
     { id: "chat.bot", name: "봇 만들기·고치기·지우기", desktop: "봇 설정 창", mobile: "화면을 채우는 같은 창", needs: "설치된 에이전트 하나", ends: "지우기는 한 번 묻는다", call: ["useBotDialog.open", "useBotDialog.close", "useNativeBots.create", "useNativeBots.update", "useNativeBots.remove", "useNativeBots.loadUsage"], proof: { "chat-bot": "봇 지우기" } },
-    { id: "chat.soul", name: "봇의 성격과 기억", desktop: "봇 설정 창의 탭", mobile: "같은 탭", needs: "없음", ends: "저장한 글은 다음 말부터 쓰인다", call: ["useNativeBots.readSoul", "useNativeBots.writeSoul", "useNativeBots.memory", "useNativeBots.readMemory", "useNativeBots.writeMemory", "useNativeBots.removeMemory"], proof: { "chat-bot": "SOUL.md", "chat-schedule": "기억 파일" } },
+    { id: "chat.skills", name: "봇에 스킬 배정", desktop: "봇 설정 창의 「스킬」", mobile: "같은 탭", needs: "스킬 보관함의 스킬 하나", ends: "켜고 끄면 바로 적용되고 다음 차례부터 쓰인다", call: ["useNativeBots.assignSkills"], proof: { "bots-skill": "weekly-report" } },
+    { id: "chat.soul", name: "봇의 성격과 기억", desktop: "봇 설정 창의 탭", mobile: "같은 탭", needs: "없음", ends: "저장한 글은 다음 말부터 쓰인다", call: ["useNativeBots.readSoul", "useNativeBots.writeSoul", "useNativeBots.memory", "useNativeBots.readMemory", "useNativeBots.writeMemory", "useNativeBots.removeMemory"], proof: { "chat-bot": "고정 영역", "chat-schedule": "기억 파일" } },
     { id: "chat.schedule", name: "예약", desktop: "봇 설정 창의 「예약」", mobile: "같은 탭", needs: "켜진 봇", ends: "실패하면 그 예약에 까닭이 보인다", call: ["useNativeBots.schedules", "useNativeBots.createSchedule", "useNativeBots.updateSchedule", "useNativeBots.runSchedule", "useNativeBots.removeSchedule"], proof: { "chat-bot": "새 예약", "chat-schedule": "지금 실행" } },
+  ],
+
+  bots: [
+    { id: "bots.open", name: "봇과 스킬 보관함 고르기", desktop: "왼쪽 목록", mobile: "본문의 목록과 왼쪽 패널", needs: "없음", ends: "봇이 없으면 만드는 길을 보이고, 지워진 봇이면 목록으로 돌아간다", call: ["useBotsApp.show"], proof: { bots: "스킬 보관함" } },
+    { id: "bots.edit", name: "봇 만들기·고치기·끄기·지우기", desktop: "오른쪽의 설정 탭", mobile: "본문의 같은 탭", needs: "설치된 에이전트 하나", ends: "지우기는 한 번 묻는다", proof: { bots: "봇 지우기" } },
+    { id: "bots.soul", name: "성격의 고정·자율 영역", desktop: "「성격」 탭의 두 칸", mobile: "같은 두 칸", needs: "없음", ends: "그 사이 봇이 고쳤으면 덮어쓰지 않고 알린다", proof: { bots: "자율 영역" } },
+    { id: "bots.history", name: "성격·기억의 변경 이력과 되돌리기", desktop: "「변경 이력」", mobile: "같은 단추. 판 목록이 글 위에 놓인다", needs: "고친 적이 있는 글", ends: "되돌린 것도 이력에 남는다", call: ["useNativeBots.soulHistory", "useNativeBots.soulRevision", "useNativeBots.restoreSoul", "useNativeBots.memoryHistory", "useNativeBots.memoryRevision", "useNativeBots.restoreMemory"], proof: { "bots-skill": "이 판으로 되돌리기" } },
+    { id: "bots.skill", name: "스킬 만들기·고치기·지우기", desktop: "스킬 보관함", mobile: "왼쪽 패널의 「스킬 보관함」", needs: "영문 소문자·숫자·하이픈 이름", ends: "지우면 배정한 봇에서도 빠진다", call: ["useNativeBots.loadSkills", "useNativeBots.readSkill", "useNativeBots.saveSkill", "useNativeBots.removeSkill"], proof: { "bots-skill": "스킬 만들기" } },
   ],
 
   notes: [

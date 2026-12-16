@@ -106,9 +106,9 @@ test("봇 설정 요청은 로컬 봇 API로 처리하고 MCP 설정도 보존�
   expect(((await updated.json()) as { bot: { name: string; mcp: string } }).bot).toMatchObject({ name: "원격 조수", mcp: savedMcp });
   expect(changed).toBe(1);
   const soulWrite = await executeJob(job("POST", `${NATIVE_BOTS_PATH}/${botRecord.id}/soul`, {}, { body: JSON.stringify({ text: "- 짧게 답합니다." }) }), services);
-  expect([soulWrite.status, await soulWrite.json()]).toEqual([200, { schemaVersion: 1, text: "- 짧게 답합니다." }]);
+  expect([soulWrite.status, await soulWrite.json()]).toMatchObject([200, { schemaVersion: 1, text: "- 짧게 답합니다.\n", fixed: "- 짧게 답합니다.\n", own: "" }]);
   const soulRead = await executeJob(job("GET", `${NATIVE_BOTS_PATH}/${botRecord.id}/soul`), services);
-  expect([soulRead.status, await soulRead.json()]).toEqual([200, { schemaVersion: 1, text: "- 짧게 답합니다." }]);
+  expect([soulRead.status, await soulRead.json()]).toMatchObject([200, { schemaVersion: 1, text: "- 짧게 답합니다.\n" }]);
 
   for (const [method, route] of [["POST", `${NATIVE_BOTS_PATH}/usage`], ["POST", `${NATIVE_BOTS_PATH}/engines`], ["GET", `${NATIVE_BOTS_PATH}/${botRecord.id}/delete`],
     ["GET", `${NATIVE_BOTS_PATH}/${botRecord.id}/mcp`], ["GET", `${NATIVE_BOTS_PATH}/${botRecord.id}/memory/delete`], ["POST", "/api/v1/chats/cht_1/open"], ["GET", "/api/v1/notes"]] as const) {

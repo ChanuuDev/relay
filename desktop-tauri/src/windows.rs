@@ -100,6 +100,7 @@ pub fn app_icon(id: &str) -> Option<tauri::image::Image<'static>> {
         "notes" => tauri::include_image!("../src/web/public/icons/notes.png"),
         "blueprint" => tauri::include_image!("../src/web/public/icons/blueprint.png"),
         "chat" => tauri::include_image!("../src/web/public/icons/chat.png"),
+        "bots" => tauri::include_image!("../src/web/public/icons/bots.png"),
         "tasks" => tauri::include_image!("../src/web/public/icons/tasks.png"),
         "board" => tauri::include_image!("../src/web/public/icons/board.png"),
         "calendar" => tauri::include_image!("../src/web/public/icons/calendar.png"),

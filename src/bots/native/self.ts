@@ -1,0 +1,140 @@
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import path from "node:path";
+import {
+  composeSoul, MAX_NATIVE_BOT_MEMORY, MAX_NATIVE_BOT_SOUL, NATIVE_BOT_NEW, nativeBotMemoryName, nativeBotSoulOwn, splitSoul,
+  type NativeBot, type NativeBotRevision, type NativeBotRevisionBy, type NativeBotSoul,
+} from "@relay/core";
+import { RelayError } from "../../errors";
+import { historyRoot, latest, record, revision, revisions, versionOf, writeWhole, type Revision } from "./history";
+import { ensureHome, memoryDirectory } from "./home";
+
+/**
+ * 봇의 성격(SOUL.md)과 기억을 버전과 이력을 지키며 고치는 곳. 주인(화면·`relay bot`)과 봇 자신(`relay self`)이 함께 쓴다.
+ *
+ * - 저장 전에 읽을 때 받은 버전(base)과 지금 버전을 견줘, 그 사이 다른 세션이 고친 글을 덮어쓰지 않는다.
+ * - 봇은 SOUL.md의 자율 영역만 바꾼다. 고정 영역은 주인만 바꾼다.
+ * - 바꿀 때마다 집 폴더 밖의 이력에 남기고, 이력의 어느 판으로든 되돌릴 수 있다.
+ */
+
+/** 누가, 어느 차례에서 바꿨는지. */
+export type Author = { by: Exclude<NativeBotRevisionBy, "direct">; note?: string; runId?: string; chatId?: string };
+
+const conflict = (message: string, version: string): never => { throw new RelayError("CONFLICT", message, 2, 409, { version }); };
+const stamp = (author: Author, note: string) => ({ by: author.by, note: author.note?.trim() || note, ...(author.runId ? { runId: author.runId } : {}), ...(author.chatId ? { chatId: author.chatId } : {}) });
+const readText = (file: string): string | null => { try { return readFileSync(file, "utf8"); } catch { return null; } };
+
+// ── 성격 ──
+
+export type SoulState = NativeBotSoul & { text: string };
+
+/** 지금의 SOUL.md. 파일을 직접 고친 것이 있으면 먼저 정리된다(`settleSoul`). */
+export function soulState(botsDirectory: string, bot: NativeBot): SoulState {
+  const text = readText(path.join(ensureHome(botsDirectory, bot), "SOUL.md")) ?? "";
+  return { text, ...splitSoul(text), version: versionOf(text) };
+}
+
+/**
+ * SOUL.md를 고친다. 주인은 두 영역을 모두, 봇은 자율 영역(own)만 바꾼다.
+ * base가 지금 버전과 다르면 CONFLICT다(그 사이 다른 쪽이 고쳤다).
+ */
+export function saveSoul(botsDirectory: string, bot: NativeBot, change: { fixed?: string; own?: string; base?: string }, author: Author): SoulState {
+  const now = soulState(botsDirectory, bot);
+  if (change.base !== undefined && change.base !== now.version) conflict("그 사이 다른 곳에서 SOUL.md를 고쳤습니다. 다시 읽고 고쳐 주세요.", now.version);
+  if (author.by === "bot" && change.fixed !== undefined) throw new RelayError("FORBIDDEN", "고정 영역은 주인만 고칩니다. 봇은 자율 영역만 바꿀 수 있습니다.", 2, 403);
+  const own = change.own === undefined ? now.own : author.by === "bot" ? nativeBotSoulOwn(change.own) : change.own;
+  const text = composeSoul(change.fixed ?? now.fixed, own);
+  if (Array.from(text).length > MAX_NATIVE_BOT_SOUL) throw new RelayError("INVALID_ARGUMENT", `SOUL.md는 ${MAX_NATIVE_BOT_SOUL.toLocaleString("en-US")}자 이내여야 합니다.`);
+  if (text === now.text) return now;
+  writeWhole(path.join(ensureHome(botsDirectory, bot), "SOUL.md"), text);
+  record(historyRoot(botsDirectory, bot.id), "soul", { ...stamp(author, author.by === "bot" ? "자율 영역을 고쳤습니다." : "SOUL.md를 고쳤습니다."), text });
+  return soulState(botsDirectory, bot);
+}
+
+export function soulHistory(botsDirectory: string, bot: NativeBot): NativeBotRevision[] {
+  soulState(botsDirectory, bot);
+  return revisions(historyRoot(botsDirectory, bot.id), "soul");
+}
+
+export function soulRevision(botsDirectory: string, bot: NativeBot, rev: number): Revision & { fixed: string; own: string } {
+  const found = revision(historyRoot(botsDirectory, bot.id), "soul", rev);
+  if (!found) throw new RelayError("NOT_FOUND", `이력을 찾을 수 없습니다: #${rev}`, 3, 404);
+  return { ...found, ...splitSoul(found.text) };
+}
+
+/** 이력의 한 판으로 되돌린다. 봇이 되돌리면 자율 영역만 그 판의 것으로 바뀐다. */
+export function restoreSoul(botsDirectory: string, bot: NativeBot, rev: number, author: Author): SoulState {
+  const found = soulRevision(botsDirectory, bot, rev);
+  const note = `#${rev}${author.by === "bot" ? "의 자율 영역으로" : "(으)로"} 되돌렸습니다.`;
+  return saveSoul(botsDirectory, bot, author.by === "bot" ? { own: found.own } : { fixed: found.fixed, own: found.own }, { ...author, note: author.note ?? note });
+}
+
+// ── 기억 ──
+
+const memoryKey = (name: string) => `memory/${nativeBotMemoryName(name)}`;
+const memoryFile = (botsDirectory: string, bot: NativeBot, name: string) => path.join(memoryDirectory(botsDirectory, bot), nativeBotMemoryName(name));
+
+export function memoryState(botsDirectory: string, bot: NativeBot, name: string): { text: string; version: string } | null {
+  const text = readText(memoryFile(botsDirectory, bot, name));
+  return text === null ? null : { text, version: versionOf(text) };
+}
+
+/** 이력에 없는 채 파일에 있는 글(에이전트가 직접 적은 기억)을 먼저 남겨, 덮어쓰거나 지워도 되돌릴 수 있게 한다. */
+function keepDirect(root: string, key: string, current: string | null) {
+  if (current === null) return;
+  const last = latest(root, key);
+  if (!last || last.removed || last.text !== current) record(root, key, { by: "direct", note: last ? "기억 파일을 직접 고쳤습니다." : "이력을 남기기 전의 글", text: current });
+}
+
+/**
+ * 기억 파일을 적는다. base는 읽을 때 받은 버전이고(없던 파일은 `new`), 지금 버전과 다르면 CONFLICT다.
+ * need를 주면 base 없이는 있는 파일을 덮어쓰지 않는다(봇이 쓸 때).
+ */
+export function saveMemory(botsDirectory: string, bot: NativeBot, name: string, text: string, options: { base?: string; need?: boolean }, author: Author): { text: string; version: string } {
+  const file = memoryFile(botsDirectory, bot, name);
+  if (Array.from(text).length > MAX_NATIVE_BOT_MEMORY) throw new RelayError("INVALID_ARGUMENT", `기억 파일은 ${MAX_NATIVE_BOT_MEMORY.toLocaleString("en-US")}자 이내여야 합니다.`);
+  const current = readText(file);
+  const version = current === null ? NATIVE_BOT_NEW : versionOf(current);
+  if (options.base !== undefined && options.base !== version) conflict(current === null ? "그 사이 이 기억이 지워졌습니다. 다시 확인해 주세요." : "그 사이 다른 세션이 이 기억을 고쳤습니다. 다시 읽고 고쳐 주세요.", version);
+  if (options.base === undefined && options.need && current !== null) conflict("이미 있는 기억입니다. 지금 글을 읽고 받은 버전을 --base로 주세요.", version);
+  if (current === text) return { text, version };
+  const root = historyRoot(botsDirectory, bot.id), key = memoryKey(name);
+  keepDirect(root, key, current);
+  writeWhole(file, text);
+  record(root, key, { ...stamp(author, current === null ? "새로 적었습니다." : "고쳤습니다."), text });
+  return { text, version: versionOf(text) };
+}
+
+/** 기억 파일을 지운다. 지운 글은 이력에 남아 되돌릴 수 있다. */
+export function dropMemory(botsDirectory: string, bot: NativeBot, name: string, options: { base?: string; need?: boolean }, author: Author): boolean {
+  const file = memoryFile(botsDirectory, bot, name);
+  const current = readText(file);
+  if (current === null) { if (options.base !== undefined && options.base !== NATIVE_BOT_NEW) conflict("그 사이 이 기억이 지워졌습니다.", NATIVE_BOT_NEW); return false; }
+  const version = versionOf(current);
+  if (options.base !== undefined && options.base !== version) conflict("그 사이 다른 세션이 이 기억을 고쳤습니다. 다시 읽고 확인해 주세요.", version);
+  if (options.base === undefined && options.need) conflict("지금 글을 읽고 받은 버전을 --base로 주세요.", version);
+  const root = historyRoot(botsDirectory, bot.id), key = memoryKey(name);
+  keepDirect(root, key, current);
+  rmSync(file, { force: true });
+  record(root, key, { ...stamp(author, "지웠습니다."), text: current, removed: true });
+  return true;
+}
+
+export function memoryHistory(botsDirectory: string, bot: NativeBot, name: string): NativeBotRevision[] {
+  const root = historyRoot(botsDirectory, bot.id), key = memoryKey(name);
+  // 에이전트가 직접 적은 글도 이력에서 보이게 한다.
+  const file = memoryFile(botsDirectory, bot, name);
+  if (existsSync(file)) try { keepDirect(root, key, readText(file)); } catch { /* 이력을 적지 못해도 목록은 보인다 */ }
+  return revisions(root, key);
+}
+
+export function memoryRevision(botsDirectory: string, bot: NativeBot, name: string, rev: number): Revision {
+  const found = revision(historyRoot(botsDirectory, bot.id), memoryKey(name), rev);
+  if (!found) throw new RelayError("NOT_FOUND", `이력을 찾을 수 없습니다: #${rev}`, 3, 404);
+  return found;
+}
+
+/** 이력의 한 판의 글로 되돌린다(지운 기록이면 지우기 전의 글이 돌아온다). */
+export function restoreMemory(botsDirectory: string, bot: NativeBot, name: string, rev: number, author: Author): { text: string; version: string } {
+  const found = memoryRevision(botsDirectory, bot, name, rev);
+  return saveMemory(botsDirectory, bot, name, found.text, {}, { ...author, note: author.note ?? `#${rev}(으)로 되돌렸습니다.` });
+}

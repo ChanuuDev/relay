@@ -313,8 +313,8 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     const phoneDialog = phone.locator(".planner-dialog.botset");
     await expect(phoneDialog).toBeVisible();
     await phoneDialog.getByRole("tab", { name: "성격" }).tap();
-    await expect(phoneDialog.getByLabel("SOUL.md")).toBeEnabled();
-    await phoneDialog.getByLabel("SOUL.md").fill("- 휴대폰에서 저장한 성격");
+    await expect(phoneDialog.getByLabel("고정 영역")).toBeEnabled();
+    await phoneDialog.getByLabel("고정 영역").fill("- 휴대폰에서 저장한 성격");
     await phoneDialog.getByRole("button", { name: "저장" }).tap();
     await expect(phoneDialog.locator(".botset-saved")).toContainText("저장했습니다");
     await phoneDialog.getByRole("tab", { name: "예약" }).tap();

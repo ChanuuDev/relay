@@ -5,6 +5,7 @@ import type { AgentUsageResponse, ChatCommandsResponse, ChatFilesResponse, Nativ
 import { NativeBotAdapter } from "../src/bots/native.adapter";
 import { AccountManager } from "../src/bots/native/accounts";
 import { forgetBotFiles } from "../src/bots/native/files";
+import { CLAUDE_TESTED_VERSION } from "../src/bots/native/claude.engine";
 import { ensureHome } from "../src/bots/native/home";
 import type { NativeBots } from "../src/bots/native/index";
 import { BotRunner } from "../src/bots/native/runner";
@@ -58,7 +59,7 @@ describe("내장 봇 API", () => {
     const empty = await (await call("GET", "/api/v1/bots/native")).json() as NativeBotListResponse;
     expect(empty).toMatchObject({ schemaVersion: 1, items: [], rate: null, apiKeySource: null });
     expect(empty.engines.map(({ engine, ok, version }) => [engine, ok, version])).toEqual(["claude", "codex", "antigravity", "grok"].map((engine) => [engine, true, "2.1.341"]));
-    expect(empty.engines[0]!.testedVersion).toBe("2.1.341");
+    expect(empty.engines[0]!.testedVersion).toBe(CLAUDE_TESTED_VERSION);
     // 목록을 한 번 읽어 캐시에 담아 둔다. 만든 뒤에도 옛 목록이 나오면 안 된다.
     expect((await registry.chatBots()).items).toEqual([]);
 
@@ -273,7 +274,7 @@ describe("내장 봇 API", () => {
       method: "POST", headers: { Host: new URL(origin).host, Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(body) })));
     expect((await post("/api/v1/bots/native", { name: "조수" })).status).toBe(201);
     const list = await (await Promise.resolve(handle(new Request(`${origin}/api/v1/bots/native`, { headers: { Host: new URL(origin).host } })))).json() as NativeBotListResponse;
-    expect(list.engines[0]).toEqual({ engine: "claude", ok: false, reason: "Claude Code CLI(claude)를 찾지 못했습니다.", testedVersion: "2.1.341" });
+    expect(list.engines[0]).toEqual({ engine: "claude", ok: false, reason: "Claude Code CLI(claude)를 찾지 못했습니다.", testedVersion: CLAUDE_TESTED_VERSION });
     expect(list.items.map((item) => item.name)).toEqual(["조수"]);
   });
 });

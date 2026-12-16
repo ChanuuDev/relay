@@ -98,6 +98,16 @@ describe("PC 파일 중계", () => {
       ["get", `bots/native/${bot}/schedules/${sch}`, undefined],
       ["post", `bots/native/${bot}/memory/delete`, { name: "memo.md" }],
       ["post", `bots/native/${bot}/schedules/${sch}/run`, {}],
+      // Bots: 성격·기억의 변경 이력과 되돌리기, 스킬 보관함과 배정.
+      ["get", `bots/native/${bot}/soul/history`, undefined],
+      ["post", `bots/native/${bot}/soul/restore`, { rev: 2 }],
+      ["get", `bots/native/${bot}/memory/history`, undefined],
+      ["post", `bots/native/${bot}/memory/restore`, { name: "memo.md", rev: 1 }],
+      ["get", "bots/native/skills", undefined],
+      ["post", "bots/native/skills", { name: "weekly-report", text: "---\nname: weekly-report\ndescription: d\n---\n" }],
+      ["post", "bots/native/skills/delete", { name: "weekly-report" }],
+      ["get", `bots/native/${bot}/skills`, undefined],
+      ["post", `bots/native/${bot}/skills`, { names: ["weekly-report"] }],
     ] as const) {
       const wait = poll(5, "files,chat");
       const req = start(method === "get" ? t.get(`/api/v1/pcs/${device}/${sub}`) : t.post(`/api/v1/pcs/${device}/${sub}`, body));
@@ -113,7 +123,7 @@ describe("PC 파일 중계", () => {
     const waiting = poll(2, "files,chat");
     await online();
     for (const [method, path] of [["post", "bots/native/usage"], ["post", "bots/native/engines"], ["get", "bots/native/bot_0123456789ab/delete"],
-      ["get", "bots/native/bot_0123456789ab/mcp"], ["get", "bots/native/bot_0123456789ab/memory/delete"], ["get", "bots/native/bot_0123456789ab/schedules/sch_0123456789ab/run"],
+      ["get", "bots/native/bot_0123456789ab/mcp"], ["get", "bots/native/bot_0123456789ab/memory/delete"], ["get", "bots/native/skills/delete"], ["get", "bots/native/bot_0123456789ab/soul/restore"], ["post", "bots/native/bot_0123456789ab/soul/history"], ["get", "bots/native/bot_0123456789ab/schedules/sch_0123456789ab/run"],
       ["post", "chats/cht_1/open"], ["get", "chats/cht_1/..%2f..%2fnotes"], ["get", "chats/a/b/c"], ["get", "notes"], ["get", "chats/uploads/short!"]] as const) {
       const response = await (method === "get" ? t.get(`/api/v1/pcs/${device}/${path}`) : t.post(`/api/v1/pcs/${device}/${path}`, {}));
       expect([path, response.status]).toEqual([path, 404]);

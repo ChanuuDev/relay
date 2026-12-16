@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "radix-ui";
-import { AlertTriangle, Brain, CalendarClock, Check, ChevronRight, Eye, FileText, Folder, FolderOpen, Hammer, Info, Layers, Plus, Save, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, X, Zap, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Brain, CalendarClock, Check, ChevronRight, Eye, Folder, FolderOpen, Hammer, Info, Layers, MessagesSquare, Plus, Puzzle, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, X, Zap, type LucideIcon } from "lucide-react";
 import {
   MAX_NATIVE_BOT_DESCRIPTION, MAX_NATIVE_BOT_NAME, MAX_NATIVE_BOT_PATHS, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES,
   DEFAULT_NATIVE_BOT_LEVEL, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS,
-  nativeBotCanAsk, nativeBotEngineNote, nativeBotMcpServers, relativeTime, type ChatSpace, type NativeBotEffort, type NativeBotEngine, type NativeBotLevel,
+  nativeBotCanAsk, nativeBotEngineNote, nativeBotMcpServers, type ChatSpace, type NativeBotEffort, type NativeBotEngine, type NativeBotLevel,
 } from "@relay/core";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
@@ -12,16 +12,19 @@ import { Input } from "../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
 import { providerIcon } from "../../lib/planner";
-import { EFFORT_LABELS, effortsOf, errorText, percent, rateUsage, useNativeBots, type NativeBotInput, type NativeBotMemoryFile, type NativeBotView } from "../../lib/native-bots";
+import { EFFORT_LABELS, effortsOf, errorText, percent, rateUsage, useNativeBots, type NativeBotInput, type NativeBotView } from "../../lib/native-bots";
 import { ChatError } from "../../lib/chat";
 import { useSpaces } from "../../lib/chat-spaces";
 import { setStartup, useStartup } from "../../lib/startup";
 import { SchedulePanel } from "./chat-bot-schedules";
+import { MemoryPanel, SkillsPanel, SoulPanel } from "./chat-bot-self";
 import { FolderPickerDialog } from "./folder-picker";
 
 /** 무엇을 여는지: 새 봇을 만들거나, 있는 봇을 고친다(tab은 처음 보일 탭). */
 export type BotSettingsTarget = { mode: "create" } | { mode: "edit"; id: string; tab?: BotTab };
-type BotTab = "settings" | "soul" | "memory" | "schedules";
+export type BotTab = "settings" | "soul" | "memory" | "skills" | "schedules";
+/** 창을 연 쪽이 받는 일: 봇이 생기거나 지워졌다, 예약이 연 채팅을 보인다, 스킬 보관함을 연다. */
+type BotSettingsEvents = { onChanged?: (bot: NativeBotView, what: "created" | "removed") => void; onOpenChat?: (threadId: string) => void; onSkills?: () => void };
 
 type Draft = { engine: NativeBotEngine; name: string; description: string; level: NativeBotLevel; model: string; effort: NativeBotEffort | ""; projectPaths: string[]; allowedTools: string[]; mcp: string; ask: boolean; enabled: boolean };
 const EMPTY: Draft = { engine: "claude", name: "", description: "", level: DEFAULT_NATIVE_BOT_LEVEL, model: "", effort: "", projectPaths: [], allowedTools: [], mcp: "", ask: false, enabled: true };
@@ -44,25 +47,35 @@ const LEVEL_SHORT: Record<NativeBotLevel, string> = {
 
 const TOOL_RULE = /^[A-Za-z][A-Za-z0-9_]*(\([^()"'`]+\))?$/;
 
-/** Relay 봇 만들기·설정 창. 설정(이름·권한·폴더·명령), 성격(SOUL.md), 기억을 한 창에서 다룬다. */
-export function BotSettingsDialog({ target, onClose, onChanged, onOpenChat }: { target: BotSettingsTarget | null; onClose: () => void; onChanged?: (bot: NativeBotView, what: "created" | "removed") => void; onOpenChat?: (threadId: string) => void }) {
+/** Relay 봇 만들기·설정 창. 설정(이름·권한·폴더·명령), 성격(SOUL.md), 기억, 스킬, 예약을 한 창에서 다룬다. */
+export function BotSettingsDialog({ target, onClose, ...events }: { target: BotSettingsTarget | null; onClose: () => void } & BotSettingsEvents) {
   return <Dialog.Root open={Boolean(target)} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
       <div className="confirm-overlay planner-overlay" aria-hidden="true" />
       <Dialog.Content className="planner-dialog botset material-menu" aria-describedby={undefined} onOpenAutoFocus={(event) => { if (target?.mode === "edit") event.preventDefault(); }}>
-        {target && <BotSettings key={target.mode === "edit" ? target.id : "create"} target={target} onClose={onClose} onChanged={onChanged} onOpenChat={onOpenChat} />}
+        {target && <BotSettings key={target.mode === "edit" ? target.id : "create"} target={target} onClose={onClose} {...events} />}
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
 }
 
-function BotSettings({ target, onClose, onChanged, onOpenChat }: { target: BotSettingsTarget; onClose: () => void; onChanged?: (bot: NativeBotView, what: "created" | "removed") => void; onOpenChat?: (threadId: string) => void }) {
+/** 같은 설정을 창이 아닌 자리(Bots 앱의 오른쪽)에 그린다. 닫을 것이 없으므로 「닫기」가 없고, onChat을 주면 머리에 「채팅」이 나온다. */
+export function BotSettingsPane({ target, onClose, onChat, ...events }: { target: BotSettingsTarget; onClose: () => void; onChat?: (bot: NativeBotView) => void } & BotSettingsEvents) {
+  return <div className="botset botset-pane" data-mode={target.mode}>
+    <BotSettings key={target.mode === "edit" ? target.id : "create"} target={target} onClose={onClose} pane onChat={onChat} {...events} />
+  </div>;
+}
+
+function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = false, onChat }: { target: BotSettingsTarget; onClose: () => void; pane?: boolean; onChat?: (bot: NativeBotView) => void } & BotSettingsEvents) {
   const editing = target.mode === "edit";
   const bot = useNativeBots((state) => (target.mode === "edit" ? state.items.find((item) => item.id === target.id) : undefined));
   const loaded = useNativeBots((state) => state.engines !== null);
   const [picked, setPicked] = useState<NativeBotEngine>(EMPTY.engine);
   const engine = bot?.engine ?? picked;
-  const [tab, setTab] = useState<BotTab>(target.mode === "edit" ? target.tab ?? "settings" : "settings");
+  const wanted = target.mode === "edit" ? target.tab : undefined;
+  const [tab, setTab] = useState<BotTab>(wanted ?? "settings");
+  // 다른 화면이 같은 봇의 다른 탭을 열라고 하면 따른다.
+  useEffect(() => { if (wanted) setTab(wanted); }, [wanted]);
   useEffect(() => { void useNativeBots.getState().refresh(); }, []);
   // 새 봇을 만들 때는 에이전트를 바꿔 볼 수 있으니 모두 읽어 둔다.
   const known = bot?.engine;
@@ -72,19 +85,21 @@ function BotSettings({ target, onClose, onChanged, onOpenChat }: { target: BotSe
   return <>
     <div className="planner-dialog-head botset-head">
       <img className="chat-mark" src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt={NATIVE_BOT_ENGINE_LABELS[engine]} title={NATIVE_BOT_ENGINE_LABELS[engine]} width={22} height={22} draggable={false} />
-      <Dialog.Title className="botset-title">{title}</Dialog.Title>
+      {pane ? <h2 className="botset-title">{title}</h2> : <Dialog.Title className="botset-title">{title}</Dialog.Title>}
+      {bot && !bot.enabled && <span className="botset-off">꺼짐</span>}
       {bot && bot.running > 0 && <span className="botset-running"><i aria-hidden="true" />답하는 중</span>}
-      <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>
+      {pane ? bot && onChat && <Button type="button" variant="outline" size="xs" className="botset-chat" disabled={!bot.enabled} onClick={() => onChat(bot)}><MessagesSquare aria-hidden="true" />채팅</Button>
+        : <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>}
     </div>
     {editing && <div className="botset-tabs" role="tablist" aria-label="봇 설정">
-      {([["settings", "설정", SlidersHorizontal], ["soul", "성격", Sparkles], ["memory", "기억", Brain], ["schedules", "예약", CalendarClock]] as const).map(([id, label, Icon]) =>
+      {([["settings", "설정", SlidersHorizontal], ["soul", "성격", Sparkles], ["memory", "기억", Brain], ["skills", "스킬", Puzzle], ["schedules", "예약", CalendarClock]] as const).map(([id, label, Icon]) =>
         <button key={id} type="button" role="tab" id={`botset-tab-${id}`} aria-selected={tab === id} aria-controls={`botset-panel-${id}`} tabIndex={tab === id ? 0 : -1}
           onClick={() => setTab(id)}><Icon aria-hidden="true" />{label}</button>)}
     </div>}
     <EngineNotice engine={engine} />
     {editing && !bot ? <div className="botset-body"><p className="botset-empty">{!loaded ? "불러오는 중…" : "이 봇을 찾을 수 없습니다. 지워졌을 수 있습니다."}</p></div>
-      : tab === "settings" ? <SettingsPanel bot={bot} engine={engine} onEngine={setPicked} onClose={onClose} onChanged={onChanged} />
-      : tab === "soul" ? <SoulPanel bot={bot!} /> : tab === "memory" ? <MemoryPanel bot={bot!} />
+      : tab === "settings" ? <SettingsPanel bot={bot} engine={engine} onEngine={setPicked} onClose={onClose} onChanged={onChanged} pane={pane} />
+      : tab === "soul" ? <SoulPanel bot={bot!} /> : tab === "memory" ? <MemoryPanel bot={bot!} /> : tab === "skills" ? <SkillsPanel bot={bot!} onManage={onSkills} />
       : <SchedulePanel bot={bot!} onOpenChat={onOpenChat} />}
   </>;
 }
@@ -323,7 +338,7 @@ function McpCard({ value, level, onChange }: { value: string; level: NativeBotLe
   </details>;
 }
 
-function SettingsPanel({ bot, engine, onEngine, onClose, onChanged }: { bot?: NativeBotView; engine: NativeBotEngine; onEngine: (engine: NativeBotEngine) => void; onClose: () => void; onChanged?: (bot: NativeBotView, what: "created" | "removed") => void }) {
+function SettingsPanel({ bot, engine, onEngine, onClose, onChanged, pane }: { bot?: NativeBotView; engine: NativeBotEngine; onEngine: (engine: NativeBotEngine) => void; onClose: () => void; onChanged?: (bot: NativeBotView, what: "created" | "removed") => void; pane: boolean }) {
   const initial = useMemo(() => (bot ? draftOf(bot) : EMPTY), [bot]);
   const [draft, setDraft] = useState<Draft>(initial);
   const [saving, setSaving] = useState(false);
@@ -425,7 +440,7 @@ function SettingsPanel({ bot, engine, onEngine, onClose, onChanged }: { bot?: Na
       {bot && <Button type="button" ref={deleteRef} variant="ghost" size="sm" className="planner-danger" onClick={() => { setPurge(false); setRemoving(true); }}><Trash2 aria-hidden="true" />봇 지우기</Button>}
       <span className="planner-dialog-spacer" />
       {saved && <span className="botset-saved" role="status"><Check aria-hidden="true" />저장했습니다</span>}
-      <Button type="button" variant="outline" size="sm" onClick={onClose}>{bot ? "닫기" : "취소"}</Button>
+      {!(pane && bot) && <Button type="button" variant="outline" size="sm" onClick={onClose}>{bot ? "닫기" : "취소"}</Button>}
       <Button type="submit" size="sm" disabled={!ready}>{bot ? "저장" : "봇 만들기"}</Button>
     </div>
     {bot && <ConfirmDialog open={removing} title={`「${bot.name}」 봇을 지울까요?`} confirmLabel="지우기"
@@ -435,130 +450,4 @@ function SettingsPanel({ bot, engine, onEngine, onClose, onChanged }: { bot?: Na
       </>}
       onConfirm={() => void remove()} onClose={() => setRemoving(false)} onCloseFocus={() => deleteRef.current?.focus()} />}
   </form>;
-}
-
-/** 봇의 성격과 규칙(SOUL.md). 봇은 차례마다 이 글을 지침으로 읽는다. */
-function SoulPanel({ bot }: { bot: NativeBotView }) {
-  const [text, setText] = useState<string | null>(null);
-  const [stored, setStored] = useState("");
-  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    useNativeBots.getState().readSoul(bot.id).then((value) => { if (alive) { setText(value); setStored(value); } }).catch((error) => { if (alive) { setText(""); setProblem(errorText(error)); } });
-    return () => { alive = false; };
-  }, [bot.id]);
-  useEffect(() => { if (state !== "saved") return; const timer = window.setTimeout(() => setState("idle"), 1800); return () => window.clearTimeout(timer); }, [state]);
-
-  async function save() {
-    if (text === null) return;
-    setState("saving"); setProblem(null);
-    try { const value = await useNativeBots.getState().writeSoul(bot.id, text); setText(value); setStored(value); setState("saved"); }
-    catch (error) { setProblem(errorText(error)); setState("idle"); }
-  }
-  return <div className="botset-body" id="botset-panel-soul" role="tabpanel" aria-labelledby="botset-tab-soul">
-    <div className="botset-scroll">
-    <section className="botset-card botset-editor">
-      <div className="botset-section-head"><h3>SOUL.md</h3></div>
-      <Textarea className="botset-text" value={text ?? ""} disabled={text === null} spellCheck={false} aria-label="SOUL.md" placeholder={text === null ? "불러오는 중…" : "- 한국어로 답합니다.\n- 코드를 고치기 전에 계획을 먼저 말합니다."}
-        onChange={(event) => { setText(event.target.value); setProblem(null); }} />
-    </section>
-    {problem && <p className="botset-problem" role="alert"><AlertTriangle aria-hidden="true" />{problem}</p>}
-    </div>
-    <div className="botset-foot">
-      <span className="planner-dialog-spacer" />
-      {state === "saved" && <span className="botset-saved" role="status"><Check aria-hidden="true" />저장했습니다</span>}
-      <Button type="button" size="sm" disabled={text === null || text === stored || state === "saving"} onClick={() => void save()}><Save aria-hidden="true" />저장</Button>
-    </div>
-  </div>;
-}
-
-const sizeText = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(bytes < 10_240 ? 1 : 0)} KB`);
-
-/** 봇이 스스로 적는 기억(집 폴더의 memory/). 채팅이 달라도 같은 기억을 본다. 주인이 읽고 고치고 지울 수 있다. */
-function MemoryPanel({ bot }: { bot: NativeBotView }) {
-  const [files, setFiles] = useState<NativeBotMemoryFile[] | null>(null);
-  const [name, setName] = useState<string | null>(null);
-  const [text, setText] = useState("");
-  const [stored, setStored] = useState("");
-  const [fresh, setFresh] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const removeRef = useRef<HTMLButtonElement>(null);
-  const api = useNativeBots.getState();
-
-  async function open(file: string) {
-    setProblem(null);
-    try { const value = await api.readMemory(bot.id, file); setName(file); setText(value); setStored(value); }
-    catch (error) { setProblem(errorText(error)); }
-  }
-  useEffect(() => {
-    let alive = true;
-    api.memory(bot.id).then((list) => { if (!alive) return; setFiles(list); if (list[0]) void open(list[0].name); }).catch((error) => { if (alive) { setFiles([]); setProblem(errorText(error)); } });
-    return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bot.id]);
-
-  async function save() {
-    if (!name) return;
-    setBusy(true); setProblem(null);
-    try { setFiles(await api.writeMemory(bot.id, name, text)); setStored(text.replace(/\r\n?/g, "\n")); setText((value) => value.replace(/\r\n?/g, "\n")); }
-    catch (error) { setProblem(errorText(error)); } finally { setBusy(false); }
-  }
-  async function create(event: { preventDefault(): void }) {
-    event.preventDefault();
-    const base = fresh.trim();
-    if (!base) return;
-    const file = /\.md$/i.test(base) ? base : `${base}.md`;
-    setBusy(true); setProblem(null);
-    try {
-      if (files?.some((item) => item.name === file)) { await open(file); setFresh(""); return; }
-      setFiles(await api.writeMemory(bot.id, file, ""));
-      setName(file); setText(""); setStored(""); setFresh("");
-    } catch (error) { setProblem(errorText(error)); } finally { setBusy(false); }
-  }
-  async function remove() {
-    if (!name) return;
-    try {
-      const left = await api.removeMemory(bot.id, name);
-      setFiles(left); setName(null); setText(""); setStored("");
-      if (left[0]) void open(left[0].name);
-    } catch (error) { setProblem(errorText(error)); }
-  }
-
-  return <div className="botset-body" id="botset-panel-memory" role="tabpanel" aria-labelledby="botset-tab-memory">
-    <div className="botset-scroll">
-    <section className="botset-card botset-memory" aria-label="기억">
-      <div className="botset-memory-split">
-        <div className="botset-memory-side">
-          {files === null ? <p className="botset-line-empty">불러오는 중…</p> : files.length > 0 && <ul className="botset-memory-list" aria-label="기억 파일">
-            {files.map((file) => <li key={file.name}><button type="button" aria-current={file.name === name ? "true" : undefined} onClick={() => void open(file.name)}>
-              <FileText aria-hidden="true" /><span className="botset-memory-name">{file.name}</span>
-              <span className="botset-memory-meta">{sizeText(file.size)} · {relativeTime(new Date(file.updatedAt).toISOString())}</span>
-            </button></li>)}
-          </ul>}
-          <form className="botset-line-add" data-plain="" onSubmit={(event) => void create(event)}>
-            <Input value={fresh} placeholder="새 기억 이름" aria-label="새 기억 파일 이름" maxLength={110} autoComplete="off" spellCheck={false} onChange={(event) => setFresh(event.target.value)} />
-            <Button type="submit" variant="outline" size="sm" disabled={!fresh.trim() || busy} aria-label="기억 파일 만들기"><Plus aria-hidden="true" /></Button>
-          </form>
-        </div>
-        <div className="botset-memory-main">
-          {name ? <>
-            <div className="botset-memory-head"><strong>{name}</strong>
-              <button type="button" ref={removeRef} className="chat-icon-button" aria-label={`${name} 지우기`} title="이 기억 지우기" onClick={() => setRemoving(true)}><Trash2 aria-hidden="true" /></button></div>
-            <Textarea className="botset-text" value={text} spellCheck={false} aria-label={`${name} 내용`} onChange={(event) => { setText(event.target.value); setProblem(null); }} />
-          </> : files && <p className="botset-empty">{files.length ? "왼쪽에서 기억을 고르세요" : "아직 기억이 없습니다"}</p>}
-        </div>
-      </div>
-    </section>
-    {problem && <p className="botset-problem" role="alert"><AlertTriangle aria-hidden="true" />{problem}</p>}
-    </div>
-    <div className="botset-foot">
-      <span className="planner-dialog-spacer" />
-      <Button type="button" size="sm" disabled={!name || text === stored || busy} onClick={() => void save()}><Save aria-hidden="true" />저장</Button>
-    </div>
-    {name && <ConfirmDialog open={removing} title="이 기억을 지울까요?" confirmLabel="지우기" description={<>「{name}」을 봇의 기억에서 지웁니다. 되돌릴 수 없습니다.</>}
-      onConfirm={() => void remove()} onClose={() => setRemoving(false)} onCloseFocus={() => removeRef.current?.focus()} />}
-  </div>;
 }

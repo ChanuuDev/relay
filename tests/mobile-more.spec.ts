@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { api, finished, sentCopyButton, shot, useFakeAgents } from "./chat-helpers";
 import { appView, dateKey, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
-import { clipboardText, grantClipboard } from "./web-helpers";
+import { clipboardText, env, grantClipboard } from "./web-helpers";
 
 /* 앱마다의 나머지 기능. 앱의 주된 흐름은 mobile-apps·mobile-blueprint·mobile-small에 있고, 여기서는 데스크톱에서 할 수 있는 나머지 일을
    손가락으로 해 보고 그 결과를 확인한다. 시험 이름의 머리말이 기능 대응표(tests/mobile-parity.ts)의 시험 ID다. */
@@ -42,7 +42,7 @@ test("chat-bot: 봇을 만들어 성격·기억·예약을 고치고, 끄고, �
   await expect(chat.locator(".chat-welcome")).toContainText("휴대폰 조수에게 무엇을 맡길까요?");
   await openRight(page); await row(right(page), /^봇 설정/).tap();
   await dialog.getByRole("tab", { name: "성격" }).tap();
-  await expect(dialog.getByLabel("SOUL.md")).toBeEnabled(); await dialog.getByLabel("SOUL.md").fill("- 짧게 답합니다.");
+  await expect(dialog.getByLabel("고정 영역")).toBeEnabled(); await dialog.getByLabel("고정 영역").fill("- 짧게 답합니다.");
   await dialog.getByRole("button", { name: "저장" }).tap(); await expect(dialog.locator(".botset-saved")).toContainText("저장했습니다");
   await dialog.getByRole("tab", { name: "기억" }).tap();
   await dialog.getByLabel("새 기억 파일 이름").fill("규칙"); await dialog.getByRole("button", { name: "기억 파일 만들기" }).tap();
@@ -450,5 +450,88 @@ test("settings: 글자 크기와 셸을 바꾸고, 창 배치를 초기화하고
   await part(/^연결과 저장소/); await expect(app).toContainText("RELAY v"); await expect(app).toContainText("연결됨"); await fits(page); await shot(page, "settings-connect");
   await goApp(page, "명령", "command"); await openRight(page);
   await expect(right(page).getByRole("group", { name: "명령 셸" }).getByRole("button", { name: "Bash" })).toHaveAttribute("aria-pressed", "true");
+  expect(errors).toEqual([]);
+});
+
+test("bots: 봇을 만들어 성격의 두 영역을 적고, 왼쪽 패널에서 봇과 스킬 보관함을 오간다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await openMobile(page); await goApp(page, "Bots", "bots");
+  const view = appView(page, "bots"), pane = view.locator(".botset-pane");
+  // 봇이 없으면 본문에 만드는 길이 보인다.
+  await expect(view.locator(".m-split-main")).toContainText("아직 봇이 없습니다");
+  await shot(page, "bots-empty"); await fits(page);
+  await view.locator(".m-split-main .bots-empty-side").getByRole("button", { name: "봇 만들기" }).tap();
+  await pane.locator("#botset-name").fill("휴대폰 봇");
+  await pane.getByRole("radio", { name: /작업/ }).tap();
+  await shot(page, "bots-new"); await fits(page);
+  await pane.getByRole("button", { name: "봇 만들기" }).tap();
+  await expect(pane.locator(".botset-title")).toHaveText("휴대폰 봇");
+  await expect(pane.getByRole("tab")).toHaveText(["설정", "성격", "기억", "스킬", "예약"]);
+  // 성격: 고정 영역과 자율 영역을 따로 적는다.
+  await pane.getByRole("tab", { name: "성격" }).tap();
+  await expect(pane.getByLabel("고정 영역")).toBeEnabled();
+  await pane.getByLabel("고정 영역").fill("- 한국어로 답합니다.");
+  await pane.getByLabel("자율 영역").fill("- 짧게 말합니다.");
+  await pane.getByRole("button", { name: "저장" }).tap();
+  await expect(pane.locator(".botset-saved")).toContainText("저장했습니다");
+  await shot(page, "bots-soul"); await fits(page);
+  const [bot] = (await api("/api/v1/bots/native")).items;
+  expect(await api(`/api/v1/bots/native/${bot.id}/soul`)).toMatchObject({ fixed: "- 한국어로 답합니다.\n", own: "- 짧게 말합니다." });
+  // 왼쪽 패널에서 스킬 보관함과 봇을 오간다. 고르면 패널이 닫힌다.
+  await openLeft(page);
+  await expect(left(page)).toContainText("휴대폰 봇");
+  await shot(page, "bots-left");
+  await row(left(page), /스킬 보관함/).tap(); await closed(page);
+  await expect(view.locator(".bots-skills .botset-title")).toHaveText("스킬 보관함");
+  await expect(view.locator(".bots-skills")).toContainText("아직 스킬이 없습니다"); await fits(page);
+  await openLeft(page); await row(left(page), /휴대폰 봇/).tap(); await closed(page);
+  await expect(pane.locator(".botset-title")).toHaveText("휴대폰 봇");
+  // 끄고 지운다.
+  await pane.locator(".planner-switch", { has: page.getByLabel("봇 켜기") }).tap();
+  await pane.getByRole("button", { name: "저장" }).tap();
+  await expect(pane.locator(".botset-off")).toHaveText("꺼짐");
+  await pane.getByRole("button", { name: "봇 지우기" }).tap(); await confirm(page, "지우기");
+  await expect(view.locator(".m-split-main")).toContainText("아직 봇이 없습니다");
+  expect(errors).toEqual([]);
+});
+
+test("bots-skill: 성격을 지난 판으로 되돌리고, 스킬을 만들어 봇에 배정한다", async ({ page }) => {
+  const errors = watchErrors(page);
+  const bot = (await api("/api/v1/bots/native", { name: "휴대폰 봇", level: "work", projectPaths: [env.dir] })).bot;
+  await api(`/api/v1/bots/native/${bot.id}/soul`, { fixed: "- 한국어로 답합니다.", own: "- 짧게 말합니다." });
+  await api(`/api/v1/bots/native/${bot.id}/soul`, { fixed: "- 한국어로 답합니다.", own: "- 길게 설명합니다." });
+  await openMobile(page); await goApp(page, "Bots", "bots");
+  const view = appView(page, "bots"), pane = view.locator(".botset-pane");
+  await view.locator(".m-split-main .bots-row", { hasText: "휴대폰 봇" }).tap();
+  await pane.getByRole("tab", { name: "성격" }).tap();
+  await expect(pane.getByLabel("자율 영역")).toHaveValue("- 길게 설명합니다.");
+  // 변경 이력에서 지난 판을 읽고 되돌린다.
+  await pane.getByRole("button", { name: "변경 이력" }).tap();
+  const history = pane.getByRole("list", { name: "변경 이력" });
+  await expect(history.getByRole("button").first()).toContainText("주인");
+  await history.getByRole("button").nth(1).tap();
+  await expect(pane.locator(".botset-history-text")).toContainText("짧게 말합니다.");
+  await shot(page, "bots-history"); await fits(page);
+  await pane.getByRole("button", { name: "이 판으로 되돌리기" }).tap(); await confirm(page, "되돌리기");
+  await expect(pane.getByLabel("자율 영역")).toHaveValue("- 짧게 말합니다.");
+  // 스킬 보관함에서 만들고, 봇의 「스킬」 탭에서 켠다.
+  await pane.getByRole("tab", { name: "스킬" }).tap();
+  await expect(pane).toContainText("아직 스킬이 없습니다");
+  await pane.getByRole("button", { name: "스킬 보관함 열기" }).tap();
+  const shelf = view.locator(".bots-skills");
+  await shelf.getByLabel("새 스킬 이름").fill("weekly-report");
+  await shelf.getByRole("button", { name: "스킬 만들기" }).tap();
+  await expect(shelf.getByLabel("weekly-report 지침")).toHaveValue(/name: weekly-report/);
+  await shot(page, "bots-skill"); await fits(page);
+  await openLeft(page); await row(left(page), /휴대폰 봇/).tap(); await closed(page);
+  await pane.getByRole("tab", { name: "스킬" }).tap();
+  await pane.locator('[data-skill="weekly-report"] .planner-switch').tap();
+  await expect(pane.locator('[data-skill="weekly-report"]')).toHaveAttribute("data-placed", "true");
+  await expect.poll(async () => (await api("/api/v1/bots/native")).items[0].skills).toEqual(["weekly-report"]);
+  await shot(page, "bots-skills"); await fits(page);
+  // 보관함에서 지우면 배정에서도 빠진다.
+  await openLeft(page); await row(left(page), /스킬 보관함/).tap(); await closed(page);
+  await shelf.getByRole("button", { name: "weekly-report 지우기" }).tap(); await confirm(page, "지우기");
+  await expect.poll(async () => (await api("/api/v1/bots/native")).items[0].skills ?? []).toEqual([]);
   expect(errors).toEqual([]);
 });
