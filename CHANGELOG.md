@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 2.8.1 (2026-12-16)
+
+- **매니저**: 대화방에서 지목이 없는 말을 받고 일을 나누는 봇을 「방장」 대신 「매니저(Manager)」라고 부릅니다. 화면·봇에게 주는 안내·CLI 도움말이 함께 바뀌었고, 대화방 예약의 `--room-host`는 `--room-manager`가 됐습니다(옛 이름도 받습니다).
+
 ## 2.8.0 (2026-12-16)
 
 - **일 나누기와 검토 요청**: 방장이 `relay room assign`으로 참여 봇에게 일을 맡기고, 방의 봇은 누구나 `relay room ask`로 다른 봇에게 묻거나 검토를 청합니다. 맡긴 일과 물음은 대화에 카드로 남고, 받은 봇이 답하는 중이면 줄을 서며, 끝나면 결과가 부른 봇에게 돌아갑니다. 방장은 `relay room invite`로 봇을 방에 들입니다.

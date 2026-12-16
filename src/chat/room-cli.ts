@@ -11,7 +11,7 @@ import { ChatLink } from "./chat-link";
 /*
  * `relay room`: 대화방(Messenger)에서 도는 봇이 그 방을 보고, 안건에 자료를 잇고, 안건을 닫고, 방의 다른 봇에게 일을 맡기거나 묻는다.
  * 어느 방인지는 실행 환경에서 읽는다(Relay가 차례를 띄울 때 넣는 RELAY_BOT_ID·RELAY_CHAT_ID). 다른 방은 가리킬 수 없다.
- * 방을 만들거나 봇을 빼는 일은 주인이 Messenger에서 하고, 방장은 이미 있는 봇을 방에 들일 수 있다.
+ * 방을 만들거나 봇을 빼는 일은 주인이 Messenger에서 하고, 매니저는 이미 있는 봇을 방에 들일 수 있다.
  */
 
 type Tools = { asciiJson: (value: unknown) => string };
@@ -44,14 +44,14 @@ function roomText(data: ChatRoomSelfResponse): string {
   const { room } = data;
   return [
     `대화방 「${room.name}」`,
-    `- 방장: ${room.host ?? "없음"}`,
-    `- 참여 봇: ${room.bots.map((bot) => `${bot.name}${bot.host ? "(방장)" : ""}${bot.self ? "(나)" : ""}${bot.description ? ` — ${bot.description}` : ""}`).join(" / ")}`,
+    `- 매니저: ${room.host ?? "없음"}`,
+    `- 참여 봇: ${room.bots.map((bot) => `${bot.name}${bot.host ? "(매니저)" : ""}${bot.self ? "(나)" : ""}${bot.description ? ` — ${bot.description}` : ""}`).join(" / ")}`,
     `- 스페이스: ${room.space ? `${room.space}${room.workDirName ? ` · 작업 디렉토리 ${room.workDirName}` : ""}` : "미지정(봇마다의 기본 작업 환경)"}`,
     "",
     ...(data.agendas.length ? data.agendas.flatMap((agenda) => agendaLines(agenda, agenda.id === data.agenda?.id)) : ["열린 안건이 없습니다."]),
     "",
     "지난 대화: relay room history · 자료 잇기: relay room link task|note|event <ID> · 안건 닫기: relay room agenda done --result \"<결과>\"",
-    "다른 봇에게 묻기·검토 요청: relay room ask <봇> \"<물을 것>\" · 일 맡기기(방장): relay room assign <봇> \"<맡길 일>\" · 봇 들이기(방장): relay room invite <봇>",
+    "다른 봇에게 묻기·검토 요청: relay room ask <봇> \"<물을 것>\" · 일 맡기기(매니저): relay room assign <봇> \"<맡길 일>\" · 봇 들이기(매니저): relay room invite <봇>",
   ].join("\n");
 }
 
@@ -95,7 +95,7 @@ async function callBot(command: Command, tools: Tools, kind: "assign" | "ask", b
 export function roomCommands(program: Command, tools: Tools) {
   const room = program.command("room").description("대화방(Messenger)에서 도는 봇이 그 방과 안건을 보고, 자료를 잇고, 안건을 닫고, 방의 다른 봇에게 맡기거나 묻는다 (Relay 봇의 차례 안에서만)");
 
-  room.command("assign <bot> [text...]").description("방장이 방의 다른 봇에게 새 일을 맡긴다. 그 봇이 끝내면 결과가 새 차례로 돌아온다 (봇의 이름이나 ID)")
+  room.command("assign <bot> [text...]").description("매니저가 방의 다른 봇에게 새 일을 맡긴다. 그 봇이 끝내면 결과가 새 차례로 돌아온다 (봇의 이름이나 ID)")
     .option("--file <path>", "맡길 일을 적은 UTF-8 파일").option("--wait", "끝날 때까지 기다렸다가 결과를 바로 받는다").option("--timeout <seconds>", `--wait로 기다릴 시간 (기본 ${ROOM_CALL_WAIT_SECONDS}초, 최대 ${MAX_ROOM_CALL_WAIT_SECONDS}초)`)
     .action((bot: string, words: string[], o: CallFlags, c: Command) => callBot(c, tools, "assign", bot, words, o, o.wait === true));
 
@@ -103,7 +103,7 @@ export function roomCommands(program: Command, tools: Tools) {
     .option("--file <path>", "물을 것을 적은 UTF-8 파일").option("--no-wait", "기다리지 않는다. 답은 새 차례로 돌아온다").option("--timeout <seconds>", `기다릴 시간 (기본 ${ROOM_CALL_WAIT_SECONDS}초, 최대 ${MAX_ROOM_CALL_WAIT_SECONDS}초)`)
     .action((bot: string, words: string[], o: CallFlags, c: Command) => callBot(c, tools, "ask", bot, words, o, o.wait !== false));
 
-  room.command("invite <bot>").description("방장이 이미 있는 봇을 이 방에 들인다. 스페이스를 지정한 방이면 그 스페이스에 배치된 봇만 들인다 (새 봇은 주인이 만든다)")
+  room.command("invite <bot>").description("매니저가 이미 있는 봇을 이 방에 들인다. 스페이스를 지정한 방이면 그 스페이스에 배치된 봇만 들인다 (새 봇은 주인이 만든다)")
     .action(async (bot: string, _o, c: Command) => {
       const data = await ask(c, { action: "invite", bot });
       print(c, tools, data, data.done ?? "방에 들였습니다.");
@@ -129,7 +129,7 @@ export function roomCommands(program: Command, tools: Tools) {
     const data = await ask(c, { action: "show" });
     print(c, tools, data, data.agendas.length ? data.agendas.flatMap((item) => agendaLines(item, item.id === data.agenda?.id)).join("\n") : "열린 안건이 없습니다.");
   });
-  agenda.command("done").description("안건의 일이 끝났을 때 닫는다. 번호를 주지 않으면 이 차례의 안건이다 (다른 안건은 방장만 닫는다)")
+  agenda.command("done").description("안건의 일이 끝났을 때 닫는다. 번호를 주지 않으면 이 차례의 안건이다 (다른 안건은 매니저만 닫는다)")
     .option("--result <text>", "결과 한두 문장").option("--result-file <path>", "결과를 적은 UTF-8 파일").option("--agenda <n>", "닫을 안건의 번호")
     .action(async (o: { result?: string; resultFile?: string; agenda?: string }, c: Command) => {
       if (o.result !== undefined && o.resultFile !== undefined) invalid("--result와 --result-file은 하나만 줄 수 있습니다.");

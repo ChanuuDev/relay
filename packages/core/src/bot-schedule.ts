@@ -17,7 +17,7 @@ export const MAX_BOT_SCHEDULE_TEXT = 20_000;
 export const MIN_BOT_SCHEDULE_MINUTES = 5;
 export const MAX_BOT_SCHEDULE_MINUTES = 7 * 24 * 60;
 
-/** 대화방 예약의 대상. host면 돌 때의 방장이, bot이면 이 예약의 봇이 받는다. spaceId는 예약을 저장했을 때의 방의 스페이스이고, 방의 스페이스가 달라지면 다시 저장해 확인할 때까지 돌지 않는다. */
+/** 대화방 예약의 대상. host면 돌 때의 매니저가, bot이면 이 예약의 봇이 받는다. spaceId는 예약을 저장했을 때의 방의 스페이스이고, 방의 스페이스가 달라지면 다시 저장해 확인할 때까지 돌지 않는다. */
 export type BotScheduleRoom = { id: string; name: string; target: "host" | "bot"; spaceId: string | null; workDir: string | null };
 
 export type BotSchedule = {

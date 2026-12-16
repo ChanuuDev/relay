@@ -9,7 +9,7 @@ const A = BOT, B = "bot_bbbbbbbbbbbb", C = "bot_cccccccccccc";
 let serial = 0;
 const requestId = () => `req-call-${String(serial += 1).padStart(4, "0")}`;
 
-/** 대화방의 협업: 방장의 배정, 봇끼리의 질문·검토 요청, 호출 한도, 봇 들이기, 방 예약, 확인 필요 표시, 재시작 뒤 이어 가기. */
+/** 대화방의 협업: 매니저의 배정, 봇끼리의 질문·검토 요청, 호출 한도, 봇 들이기, 방 예약, 확인 필요 표시, 재시작 뒤 이어 가기. */
 for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]] as const) describe.skipIf(open !== null && !TEST_PG_URL)(`대화방 협업 (${name})`, () => {
   let t: TestApp, pc: FakePc;
   const bots = [{ id: A, name: "기획 봇" }, { id: B, name: "개발 봇", engine: "codex" as const }, { id: C, name: "검토 봇" }];
@@ -50,7 +50,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
   const call = (plan: ExecutionPlan, kind: "assign" | "ask", to: string, text: string, extra: Record<string, unknown> = {}) => self(plan, { action: "call", kind, to, text, wait: false, requestId: requestId(), ...extra });
   const rows = async (query: ReturnType<typeof sql>): Promise<Record<string, unknown>[]> => (await t.db.execute(query) as unknown as { rows: Record<string, unknown>[] }).rows;
 
-  it("방장이 일을 맡기면 맡은 봇이 방의 차례로 받고, 끝나면 결과가 방장의 새 차례로 돌아온다. 새 일을 맡기는 것은 방장만 한다", async () => {
+  it("매니저가 일을 맡기면 맡은 봇이 방의 차례로 받고, 끝나면 결과가 매니저의 새 차례로 돌아온다. 새 일을 맡기는 것은 매니저만 한다", async () => {
     const { room } = await makeRoom();
     await said(room.id, "결제 실패를 고쳐 주세요.");
     const host = await begin();
@@ -67,12 +67,12 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
 
     const dev = await begin();
     expect(dev).toMatchObject({ botId: B, kind: "chat" });
-    expect(dev.text).toContain("방장 「기획 봇」이(가) 당신에게 맡긴 일입니다");
+    expect(dev.text).toContain("매니저 「기획 봇」이(가) 당신에게 맡긴 일입니다");
     expect(dev.text.endsWith("결제 재시도 로직을 고쳐 주세요.")).toBe(true);
     const refused = await call(dev, "assign", "검토 봇", "이것도 해 주세요.");
     expect([refused.status, refused.body.error.code]).toEqual([403, "FORBIDDEN"]);
 
-    // 맡은 봇이 먼저 끝나도 방장이 답하는 중이면 결과는 줄을 선다.
+    // 맡은 봇이 먼저 끝나도 매니저가 답하는 중이면 결과는 줄을 선다.
     await finish(dev, "재시도를 3회로 고쳤습니다.");
     expect((await pc.claim()).plan).toBeNull();
     now = await detail(room.id);
@@ -193,7 +193,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect([after.status, after.body.error.code]).toEqual([409, "ROOM_CALL_LIMIT"]);
     expect(after.body.error.message).toContain("끝났습니다");
 
-    // 이미 돌던 일은 끝까지 가지만, 끝난 안건의 결과는 방장에게 다시 돌리지 않는다.
+    // 이미 돌던 일은 끝까지 가지만, 끝난 안건의 결과는 매니저에게 다시 돌리지 않는다.
     const first = await begin();
     expect(first.botId).toBe(B);
     await finish(first, "일 1을 끝냈습니다.");
@@ -205,7 +205,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect(await rows(sql`SELECT kind, state, count(*)::int AS n FROM chat_room_calls GROUP BY kind, state ORDER BY state`)).toEqual([{ kind: "assign", state: "cancelled", n: 12 }, { kind: "assign", state: "done", n: 1 }]);
   });
 
-  it("방장은 기존 봇을 방에 들인다. 스페이스를 지정한 방에서는 그 스페이스에 배치된 봇만 들이고, 새 봇을 만들지는 못한다", async () => {
+  it("매니저는 기존 봇을 방에 들인다. 스페이스를 지정한 방에서는 그 스페이스에 배치된 봇만 들이고, 새 봇을 만들지는 못한다", async () => {
     const space = await makeSpace({ bots: [A, B] });
     const placed = (await makeRoom({ name: "배치된 방", spaceId: space.id, bots: [B] })).room;
     await said(placed.id, "검토 봇이 필요합니다.");
@@ -231,7 +231,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect((await call(host, "assign", "검토 봇", "이 방의 결제 변경을 검토해 주세요.")).body.call).toMatchObject({ state: "running", to: "검토 봇" });
   });
 
-  it("대화방 예약은 방장이나 방의 한 봇에게 방의 차례로 돌고, 스페이스나 작업 디렉토리가 바뀌면 다시 확인할 때까지 돌지 않는다", async () => {
+  it("대화방 예약은 매니저나 방의 한 봇에게 방의 차례로 돌고, 스페이스나 작업 디렉토리가 바뀌면 다시 확인할 때까지 돌지 않는다", async () => {
     const space = await makeSpace();
     const { room } = await makeRoom({ spaceId: space.id, bots: [B] });
     const PLANNED = Date.UTC(2026, 11, 17, 0, 0, 0);
@@ -253,7 +253,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect(host).toMatchObject({ botId: A, kind: "schedule", title: "결제 기능 검토", space: { id: space.id, workDir: dir() } });
     expect(host.text).toContain("정해 둔 예약 「아침 점검」이 시킨 말입니다");
     expect(host.text).toContain("안건 #1: 아침 점검");
-    // 예약이 시킨 일에서도 방장은 일을 나눈다.
+    // 예약이 시킨 일에서도 매니저는 일을 나눈다.
     expect((await call(host, "assign", "개발 봇", "실패 건을 다시 처리해 주세요.")).body.call.state).toBe("running");
     await finish(host, "개발 봇에게 맡겼습니다.");
     await finish(await begin(), "다시 처리했습니다.");
@@ -317,7 +317,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect(now.room).toMatchObject({ asking: true });
     expect(now.messages.find((item) => item.call?.id === made.body.call.id)!.call).toMatchObject({ kind: "assign", state: "running" });
 
-    // 사용자가 확인해 끝내면 그 결과(끝내지 못함)가 방장에게 돌아간다.
+    // 사용자가 확인해 끝내면 그 결과(끝내지 못함)가 매니저에게 돌아간다.
     const chat = (await t.get(`/api/v1/chats/${dev.threadId}`)).body;
     const resolved = await t.post(`/api/v1/chats/${dev.threadId}/resolve`, { turnId: dev.turnId, runId: dev.runId, action: "acknowledge", expectedRouteVersion: chat.thread.routeVersion });
     expect(resolved.status, JSON.stringify(resolved.body)).toBe(200);
@@ -348,7 +348,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
       expect(byBot.get(A)!.text).toContain("하나를 끝냈습니다.");
       expect(byBot.get(B)!.text.endsWith("일 둘")).toBe(true);
       await finish(byBot.get(B)!, "둘도 끝냈습니다.", 2, next);
-      // 방장이 첫 결과를 읽는 중이라 두 번째 결과는 줄을 선다.
+      // 매니저가 첫 결과를 읽는 중이라 두 번째 결과는 줄을 선다.
       expect((await next.claim()).plan).toBeNull();
       await finish(byBot.get(A)!, "하나를 확인했습니다.", 2, next);
       const last = await begin(next);

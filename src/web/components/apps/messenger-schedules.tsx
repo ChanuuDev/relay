@@ -10,7 +10,7 @@ import { roomSchedules, scheduleMoved, scheduleRoom } from "../../lib/room-sched
 import { BotSelect, Row } from "./chat-bot-settings";
 import { draftOf, ruleOf, ScheduleFields, scheduleStateText, type ScheduleDraft } from "./chat-bot-schedules";
 
-/* 대화방 예약: 정한 때에 이 방의 방장이나 방의 한 봇에게 말을 보낸다. 답은 방에 쌓이고, 사용자가 자리에 없어도 허락된 범위에서 일한다. */
+/* 대화방 예약: 정한 때에 이 방의 매니저나 방의 한 봇에게 말을 보낸다. 답은 방에 쌓이고, 사용자가 자리에 없어도 허락된 범위에서 일한다. */
 
 const HOST = "host";
 const canReceive = (bot: ChatRoom["bots"][number]) => !bot.missing && !bot.unplaced && bot.enabled;
@@ -57,7 +57,7 @@ function RoomSchedules({ room }: { room: ChatRoom }) {
     try { await action(); await load(); } catch (error) { setProblem(errorText(error)); } finally { setBusy(null); }
   }
   const api = useNativeBots.getState();
-  const receiver = (item: BotScheduleView) => (item.room?.target === "host" ? `방장${host ? ` ${host.name}` : ""}에게` : `${names.get(item.botId) ?? "봇"}에게`);
+  const receiver = (item: BotScheduleView) => (item.room?.target === "host" ? `매니저${host ? ` ${host.name}` : ""}에게` : `${names.get(item.botId) ?? "봇"}에게`);
 
   if (editing) return <RoomScheduleForm room={room} schedule={editing === "new" ? undefined : editing} onCancel={() => setEditing(null)} onSaved={() => { setEditing(null); void load(); }} />;
 
@@ -66,7 +66,7 @@ function RoomSchedules({ room }: { room: ChatRoom }) {
       <section className="botset-card" aria-label="대화방 예약 목록">
         {items === null ? <p className="botset-empty">불러오는 중…</p>
           : items.length === 0 ? <div className="botset-schedule-empty"><span><CalendarClock aria-hidden="true" /></span><strong>아직 예약이 없습니다</strong>
-            <span>정한 때에 방장이나 방의 한 봇에게 말을 보냅니다. 답은 이 방에 쌓입니다.</span></div>
+            <span>정한 때에 매니저나 방의 한 봇에게 말을 보냅니다. 답은 이 방에 쌓입니다.</span></div>
           : items.map((item) => { const moved = scheduleMoved(item, room);
             return <article key={item.id} className="botset-schedule" data-off={item.enabled ? undefined : ""} data-schedule={item.id} aria-label={item.title}>
               <span className="botset-schedule-icon" aria-hidden="true">{item.room?.target === "host" ? <Crown /> : <CalendarClock />}</span>
@@ -108,7 +108,7 @@ function RoomSchedules({ room }: { room: ChatRoom }) {
 function RoomScheduleForm({ room, schedule, onCancel, onSaved }: { room: ChatRoom; schedule?: BotScheduleView; onCancel: () => void; onSaved: () => void }) {
   const host = room.bots.find((bot) => bot.host) ?? null;
   const [draft, setDraft] = useState<ScheduleDraft>(() => draftOf(schedule));
-  // 받는 쪽: 방장(그때의 방장이 받는다)이거나 방의 한 봇.
+  // 받는 쪽: 매니저(그때의 매니저가 받는다)이거나 방의 한 봇.
   const [to, setTo] = useState<string>(() => (schedule ? (schedule.room?.target === "host" ? HOST : schedule.botId) : host && canReceive(host) ? HOST : room.bots.find(canReceive)?.botId ?? HOST));
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -116,8 +116,8 @@ function RoomScheduleForm({ room, schedule, onCancel, onSaved }: { room: ChatRoo
   const rule = useMemo(() => ruleOf(draft), [draft]);
   const next = rule ? nextBotScheduleTime(rule, Date.now()) : null;
   const options = [
-    ...(host ? [{ value: HOST, label: `방장 (${host.name})` }] : []),
-    ...room.bots.filter((bot) => canReceive(bot) || bot.botId === to).map((bot) => ({ value: bot.botId, label: bot.host ? `${bot.name} (방장이 바뀌어도 이 봇)` : bot.name })),
+    ...(host ? [{ value: HOST, label: `매니저 (${host.name})` }] : []),
+    ...room.bots.filter((bot) => canReceive(bot) || bot.botId === to).map((bot) => ({ value: bot.botId, label: bot.host ? `${bot.name} (매니저가 바뀌어도 이 봇)` : bot.name })),
   ];
   const botId = to === HOST ? host?.botId ?? null : to;
   const ready = Boolean(draft.text.trim() && rule && next !== null && botId && !saving);
@@ -141,7 +141,7 @@ function RoomScheduleForm({ room, schedule, onCancel, onSaved }: { room: ChatRoo
   return <form className="botset-body" onSubmit={(event) => void submit(event)}>
     <div className="botset-scroll">
       <section className="botset-card" aria-label={schedule ? "예약 고치기" : "새 예약"}>
-        <Row label="받는 봇" hint="방장은 직접 하거나 다른 봇에게 일을 나눕니다">
+        <Row label="받는 봇" hint="매니저는 직접 하거나 다른 봇에게 일을 나눕니다">
           {options.length ? <BotSelect label="받는 봇" value={to} options={options} onChange={(value) => { setTo(value); setProblem(null); }} /> : <span className="botset-empty-inline">이 방에 말을 받을 수 있는 봇이 없습니다.</span>}
         </Row>
         <ScheduleFields draft={draft} set={set} said="예: 밤사이 실패한 결제를 정리하고, 사람이 정할 것만 남겨 보고해 주세요" />

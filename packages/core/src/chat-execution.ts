@@ -94,7 +94,7 @@ export type ExecutionOpenInput = {
   keep: boolean;
   /** 예약이 제때 스스로 돈 회차. 직접 누른 「지금 실행」에는 없다(수동 실행으로 본다). */
   schedule?: { id: string; plannedAt: number } | null;
-  /** 대화방 예약. 그 방에 말을 남기고 방장(host)이나 예약의 봇(bot)이 받는다. spaceId는 예약을 확인했을 때의 방의 스페이스다(달라졌으면 돌리지 않는다). */
+  /** 대화방 예약. 그 방에 말을 남기고 매니저(host)나 예약의 봇(bot)이 받는다. spaceId는 예약을 확인했을 때의 방의 스페이스다(달라졌으면 돌리지 않는다). */
   room?: ExecutionOpenRoom | null;
 };
 /** 대화방 예약의 대상. spaceId·workDir는 예약을 저장할 때 방이 쓰던 스페이스와 작업 디렉토리이고, 달라졌으면 돌리지 않는다. */

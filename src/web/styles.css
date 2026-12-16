@@ -5468,7 +5468,7 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .msgr-room-side time { font-size: var(--fs-10); color: var(--glass-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .msgr-count { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); font-size: var(--fs-10); font-weight: 650; font-variant-numeric: tabular-nums; }
 .msgr-empty-side { flex: 1; }
-/* 봇들의 표식을 조금씩 겹쳐 놓는다. 방장이 맨 앞(왼쪽 위)이다. */
+/* 봇들의 표식을 조금씩 겹쳐 놓는다. 매니저가 맨 앞(왼쪽 위)이다. */
 .msgr-stack { --msgr-mark: 22px; display: inline-flex; align-items: center; flex-shrink: 0; min-width: calc(var(--msgr-mark) + 8px); }
 .msgr-stack > .chat-mark { box-shadow: 0 0 0 1.5px var(--msgr-ring, var(--background)); }
 .msgr-stack > .chat-mark + .chat-mark { margin-left: calc(var(--msgr-mark) * -.42); }
@@ -5530,7 +5530,7 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .msgr-agenda-result { margin: 0 0 0 25px; padding: 6px 10px; border-radius: 9px; background: var(--glass-control-fill); font-size: var(--fs-11); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .msgr-agenda-list .msgr-links { margin-left: 25px; flex-wrap: wrap; overflow: visible; }
 
-/* 방에서 일어난 일: 안건의 시작과 끝, 스페이스·방장·참여 봇의 변화, 이어 둔 자료. */
+/* 방에서 일어난 일: 안건의 시작과 끝, 스페이스·매니저·참여 봇의 변화, 이어 둔 자료. */
 .msgr-notice { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .msgr-notice > .chat-switch { align-self: stretch; }
 .msgr-notice .chat-switch-body { gap: 7px; }

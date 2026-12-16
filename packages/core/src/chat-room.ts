@@ -5,10 +5,10 @@ import type { ChatSpaceBrief } from "./chat-space.js";
 import type { NativeBotEngine } from "./native-bot.js";
 
 /*
- * 대화방(Messenger): 방장 봇과 참여 봇이 한 방에서 사용자의 안건을 처리한다.
- * 방은 스페이스 하나를 가리킬 수 있고(없으면 봇마다의 기본 작업 환경), 방장과 참여 봇은 방마다 따로 둔다.
+ * 대화방(Messenger): 매니저 봇과 참여 봇이 한 방에서 사용자의 안건을 처리한다.
+ * 방은 스페이스 하나를 가리킬 수 있고(없으면 봇마다의 기본 작업 환경), 매니저와 참여 봇은 방마다 따로 둔다.
  * 방의 봇은 저마다 이 방만의 실행 세션을 갖는다. 다른 방이나 같은 스페이스의 채팅과 대화·세션을 나누지 않는다.
- * 사용자의 말은 지목한 봇이, 지목이 없으면 방장이 받는다. 방은 계속 남고 안건에는 시작과 끝이 있다.
+ * 사용자의 말은 지목한 봇이, 지목이 없으면 매니저가 받는다. 방은 계속 남고 안건에는 시작과 끝이 있다.
  */
 
 export const MAX_ROOM_NAME = 60;
@@ -28,7 +28,7 @@ export const MAX_ROOM_AUTO_CALLS = 12;
 export const ROOM_AUTONOMY_MS = 2 * 60 * 60_000;
 /** `relay room ask --wait`가 답을 기다리는 시간의 기본값과 한도(초). */
 export const ROOM_CALL_WAIT_SECONDS = 100;
-/** 대화방의 차례에서 봇이 받는 글의 머리. 방의 사정(방장·참여 봇·안건·그사이 오간 말)이 이 아래 이어진다. */
+/** 대화방의 차례에서 봇이 받는 글의 머리. 방의 사정(매니저·참여 봇·안건·그사이 오간 말)이 이 아래 이어진다. */
 export const ROOM_PREFACE_HEAD = "[Relay Messenger · 대화방 ";
 export const MAX_ROOM_CALL_WAIT_SECONDS = 1_800;
 
@@ -42,7 +42,7 @@ export type ChatRoomBot = {
   asking?: boolean;
 };
 
-/** 봇이 방의 다른 봇을 부르는 일. assign은 방장이 일을 맡기는 것, ask는 질문·검토 요청, report는 맡은 일의 결과를 부른 봇에게 돌려주는 것이다. schedule은 방 예약이 시킨 말이다. */
+/** 봇이 방의 다른 봇을 부르는 일. assign은 매니저가 일을 맡기는 것, ask는 질문·검토 요청, report는 맡은 일의 결과를 부른 봇에게 돌려주는 것이다. schedule은 방 예약이 시킨 말이다. */
 export const ROOM_CALL_KINDS = ["assign", "ask", "report", "schedule"] as const;
 export type ChatRoomCallKind = (typeof ROOM_CALL_KINDS)[number];
 /** waiting: 받을 봇이 답하는 중이라 줄을 섰다 · running: 받은 봇이 답하는 중 · done·failed: 끝남 · cancelled: 안건이 끝나 보내지 않음 */
@@ -81,9 +81,9 @@ export type ChatRoom = {
   space: ChatSpaceBrief | null;
   hostBotId: string | null;
   bots: ChatRoomBot[];
-  /** 방장에게 지금 보낼 수 없는 까닭(방장이 빠졌거나 꺼져 있음). 지목한 봇에게는 보낼 수 있다. */
+  /** 매니저에게 지금 보낼 수 없는 까닭(매니저가 빠졌거나 꺼져 있음). 지목한 봇에게는 보낼 수 있다. */
   hostIssue?: string;
-  /** 이름·스페이스·방장·참여 봇이 바뀔 때마다 오른다. */
+  /** 이름·스페이스·매니저·참여 봇이 바뀔 때마다 오른다. */
   version: number;
   state: "idle" | "working";
   /** 답하다가 사용자의 허락이나 답을 기다리는 봇이 있다. */
@@ -141,12 +141,12 @@ export type ChatRoomsResponse = { schemaVersion: 1; revision: number; items: Cha
 export type ChatRoomDetail = { schemaVersion: 1; revision: number; room: ChatRoom; agendas: ChatRoomAgenda[]; messages: ChatRoomMessage[] };
 export type ChatRoomDeleted = { schemaVersion: 1; revision: number; deleted: boolean; orphans?: ChatAttachment[] };
 
-/** id는 응답을 잃고 다시 보내도 방이 둘 생기지 않게 보내는 쪽이 정한다. bots에 방장이 없으면 함께 넣는다. */
+/** id는 응답을 잃고 다시 보내도 방이 둘 생기지 않게 보내는 쪽이 정한다. bots에 매니저가 없으면 함께 넣는다. */
 export type ChatRoomInput = { id?: string; name: string; spaceId: string | null; hostBotId: string; bots: string[] };
-/** 준 항목만 바꾼다. spaceId에 null을 주면 스페이스를 푼다. 스페이스를 바꿀 때는 방장과 참여 봇을 새 스페이스에 맞춰 함께 보낸다. */
+/** 준 항목만 바꾼다. spaceId에 null을 주면 스페이스를 푼다. 스페이스를 바꿀 때는 매니저와 참여 봇을 새 스페이스에 맞춰 함께 보낸다. */
 export type ChatRoomPatch = { name?: string; spaceId?: string | null; hostBotId?: string; bots?: string[]; expectedVersion?: number };
 /**
- * 방에 말한다. to가 없으면 글의 `@봇 이름`을 찾고, 그것도 없으면 방장이 받는다.
+ * 방에 말한다. to가 없으면 글의 `@봇 이름`을 찾고, 그것도 없으면 매니저가 받는다.
  * agenda가 없으면 가장 최근에 열린 안건에 잇고, 열린 안건이 없으면 이 말로 새 안건을 연다.
  */
 export type ChatRoomSay = { requestId: string; text: string; attachments: ChatAttachment[]; to?: string[]; agenda?: { id: string } | { new: true; title?: string } };
@@ -163,7 +163,7 @@ export type ChatRoomSelf =
   | { chatId: string; botId: string; action: "call"; kind: "assign" | "ask"; to: string; text: string; wait: boolean; requestId: string }
   /** 부른 호출의 결과를 묻는다. detach면 더 기다리지 않겠다는 뜻이라, 아직 끝나지 않은 호출의 결과를 새 차례로 돌려받게 바꾼다. */
   | { chatId: string; botId: string; action: "call-result"; callId: string; detach: boolean }
-  /** 방장이 기존 봇을 방에 들인다. bot은 봇의 이름이나 ID다. */
+  /** 매니저가 기존 봇을 방에 들인다. bot은 봇의 이름이나 ID다. */
   | { chatId: string; botId: string; action: "invite"; bot: string };
 /** `relay room`이 받는 답. 봇이 읽을 글로 쓰기 좋게 방·안건·대화를 함께 준다. */
 export type ChatRoomSelfResponse = {
@@ -315,7 +315,7 @@ export function roomMentions(text: string, bots: readonly { botId: string; name:
 
 /** 대화방 계약의 오류. */
 export const roomStale = (version: number) => new RelayError("STALE_ROOM", "다른 곳에서 이 대화방이 먼저 바뀌었습니다. 새로 읽은 뒤 다시 해 주세요.", 4, 409, { version, retryable: true });
-/** 방장이 받을 수 없다(방장이 빠졌거나 꺼져 있음). 새 방장을 고르거나 봇을 지목해야 한다. */
+/** 매니저가 받을 수 없다(매니저가 빠졌거나 꺼져 있음). 새 매니저를 고르거나 봇을 지목해야 한다. */
 export const roomHostRequired = (message: string) => new RelayError("ROOM_HOST_REQUIRED", message, 4, 409, { retryable: false });
 /** 고른 봇이 방의 스페이스에 배치되지 않았다. details.bots에 그 봇들의 ID가 있다. */
 export const roomBotsUnplaced = (bots: string[], names: string[]) => new RelayError("ROOM_BOTS_UNPLACED", `이 스페이스에 배치하지 않은 봇이 있습니다: ${names.join(", ")}. 스페이스에 배치하거나 대화방에서 빼 주세요.`, 4, 409, { bots, retryable: false });

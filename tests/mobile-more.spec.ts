@@ -558,7 +558,7 @@ async function roomSettled(page: Page, id: string) {
   }
 }
 
-test("messenger: 대화방을 만들어 방장에게 말하고, 받을 봇을 고르고, 안건을 끝내고, 왼쪽 패널에서 방을 오간다", async ({ page }) => {
+test("messenger: 대화방을 만들어 매니저에게 말하고, 받을 봇을 고르고, 안건을 끝내고, 왼쪽 패널에서 방을 오간다", async ({ page }) => {
   const errors = watchErrors(page);
   const lead = await roomBot("기획 봇"), dev = await roomBot("개발 봇");
   await makeRoom(page, "주간 회의", lead, [dev]);
@@ -569,11 +569,11 @@ test("messenger: 대화방을 만들어 방장에게 말하고, 받을 봇을 �
   await expect(list.locator(".msgr-room")).toHaveText([/주간 회의/]);
   await shot(page, "messenger-list"); await fits(page);
 
-  // 새 대화방: 이름, 방장, 참여 봇.
+  // 새 대화방: 이름, 매니저, 참여 봇.
   await list.getByRole("button", { name: "새 대화방" }).tap();
   const form = page.locator('.msgr-room-dialog[data-state="open"]');
   await form.getByLabel("대화방 이름").fill("결제 검토");
-  await choose(page, form.getByRole("combobox", { name: "방장" }), /기획 봇/);
+  await choose(page, form.getByRole("combobox", { name: "매니저" }), /기획 봇/);
   await form.getByRole("checkbox", { name: "개발 봇" }).tap();
   await shot(page, "messenger-new"); await fits(page);
   await form.getByRole("button", { name: "대화방 만들기" }).tap();
@@ -582,7 +582,7 @@ test("messenger: 대화방을 만들어 방장에게 말하고, 받을 봇을 �
   const room = (await api<{ items: Array<{ id: string; name: string }> }>("/api/v1/chats/rooms")).items.find((item) => item.name === "결제 검토")!;
   await shot(page, "messenger-room"); await fits(page);
 
-  // 지목이 없으면 방장이 받고, 첫 말로 안건이 열린다.
+  // 지목이 없으면 매니저가 받고, 첫 말로 안건이 열린다.
   const input = view.getByLabel("방에 보낼 말"), send = view.getByRole("button", { name: "보내기", exact: true }), replies = view.locator('.chat-msg[data-role="assistant"]');
   await input.fill("결제 흐름을 정리해 줘"); await send.tap();
   await expect(replies).toHaveCount(1);
@@ -620,7 +620,7 @@ test("messenger: 대화방을 만들어 방장에게 말하고, 받을 봇을 �
   await expect(left(page).locator(".msgr-room")).toHaveText([/결제 검토/, /주간 회의/]);
   await shot(page, "messenger-left");
   await left(page).locator(".msgr-room", { hasText: "주간 회의" }).tap(); await closed(page);
-  await expect(view.locator(".msgr-welcome")).toContainText("말을 보내면 방장 기획 봇이 받습니다");
+  await expect(view.locator(".msgr-welcome")).toContainText("말을 보내면 매니저 기획 봇이 받습니다");
 
   // 안건 띠의 톱니로 설정을 열어 이름을 바꾸고 방을 지운다.
   await view.getByRole("button", { name: "대화방 설정" }).tap();
@@ -674,7 +674,7 @@ test("messenger-plans: 대화방 예약을 만들어 지금 돌리면 방에 예
   await shot(page, "messenger-plans-form"); await fits(page);
   await plans.getByRole("button", { name: "예약 만들기" }).tap();
   const plan = plans.locator(".botset-schedule");
-  await expect(plan).toContainText("방장 기획 봇에게");
+  await expect(plan).toContainText("매니저 기획 봇에게");
   await shot(page, "messenger-plans-list"); await fits(page);
   await plan.getByRole("button", { name: "지금 실행" }).tap();
   await plans.getByRole("button", { name: "닫기" }).tap();

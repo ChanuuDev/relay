@@ -44,7 +44,7 @@ const clip = (text: string, max: number) => { const chars = Array.from(text.repl
 
 /**
  * 대화방(Messenger)의 원본. 방의 봇은 저마다 이 방만의 숨은 채팅에서 돈다. 그래서 실행·세션·멈추기·허락은 채팅과 같은 길을 타고,
- * 여기서는 방·안건·방에서 오간 말의 순서와, 누가 받을지(지목한 봇, 없으면 방장)를 맡는다.
+ * 여기서는 방·안건·방에서 오간 말의 순서와, 누가 받을지(지목한 봇, 없으면 매니저)를 맡는다.
  * 봇에게는 말 앞에 방의 사정(참여 봇·안건·그사이 오간 말)을 붙여 준다. 방 밖의 대화는 건네지 않는다.
  */
 @Injectable()
@@ -93,8 +93,8 @@ export class RoomService {
   }
 
   /**
-   * 이름·스페이스·방장·참여 봇을 바꾼다. 스페이스와 참여 봇은 답하는 봇이 없을 때만 바꾼다(실행 중인 작업이 끝난 뒤 적용).
-   * 스페이스를 바꾸면 방장과 참여 봇이 모두 새 스페이스에 배치돼 있어야 하고, 다음 말부터 새 작업 위치에서 새 세션으로 시작한다. 앞서 나눈 말은 방에 남는다.
+   * 이름·스페이스·매니저·참여 봇을 바꾼다. 스페이스와 참여 봇은 답하는 봇이 없을 때만 바꾼다(실행 중인 작업이 끝난 뒤 적용).
+   * 스페이스를 바꾸면 매니저와 참여 봇이 모두 새 스페이스에 배치돼 있어야 하고, 다음 말부터 새 작업 위치에서 새 세션으로 시작한다. 앞서 나눈 말은 방에 남는다.
    */
   async update(userId: string, id: string, patch: ChatRoomPatch): Promise<ChatRoomDetail> {
     await this.db.transaction(async (tx) => {
@@ -109,7 +109,7 @@ export class RoomService {
       const hostBotId = patch.hostBotId ?? room.hostBotId;
       const bots = patch.bots ? [...patch.bots] : before;
       if (patch.bots && hostBotId && !bots.includes(hostBotId)) bots.unshift(hostBotId);
-      if (patch.hostBotId && !bots.includes(patch.hostBotId)) throw new RelayError("INVALID_ARGUMENT", "hostBotId: 방장은 이 방의 봇 가운데에서 골라야 합니다.");
+      if (patch.hostBotId && !bots.includes(patch.hostBotId)) throw new RelayError("INVALID_ARGUMENT", "hostBotId: 매니저는 이 방의 봇 가운데에서 골라야 합니다.");
       const joined = bots.filter((botId) => !before.includes(botId)), left = before.filter((botId) => !bots.includes(botId));
       if (moving || left.length) {
         const busy = await this.busy(tx, room, moving ? null : left);
@@ -158,7 +158,7 @@ export class RoomService {
   }
 
   /**
-   * 방에 말한다. 받는 봇은 고른 봇(to), 글에서 지목한 봇(`@이름`), 그것도 없으면 방장이다.
+   * 방에 말한다. 받는 봇은 고른 봇(to), 글에서 지목한 봇(`@이름`), 그것도 없으면 매니저다.
    * 받는 봇마다 그 봇의 이 방 실행 채팅에 차례를 접수하고, 답하는 중인 봇에게는 그 답에 말을 더한다. 같은 요청 번호로 다시 오면 한 번만 접수한다.
    */
   async say(userId: string, id: string, input: ChatRoomSay): Promise<ChatRoomDetail> {
@@ -225,7 +225,7 @@ export class RoomService {
         const direct = Boolean(input.to?.length) || targets.length > 1 || bot.id !== room.hostBotId;
         const sent = await this.send(tx, scene, bot, {
           requestId: `${input.requestId}-${bot.id}`.slice(0, 120), hash, kind: "chat", text: input.text, attachments: input.attachments,
-          lead: direct ? "사용자가 당신을 지목해 한 말입니다." : "사용자가 방에 한 말입니다. 방장인 당신이 받습니다.",
+          lead: direct ? "사용자가 당신을 지목해 한 말입니다." : "사용자가 방에 한 말입니다. 매니저인 당신이 받습니다.",
         });
         await put({ role: "bot", agendaId: agenda.id, botId: bot.id, botName: bot.name, threadId: sent.threadId, turnId: sent.turnId, replyId: sent.replyId });
         woken.push(sent.threadId);
@@ -309,8 +309,8 @@ export class RoomService {
         const all = await agendas();
         const found = number === undefined ? all.find((item) => item.id === turn?.agendaId) : all.find((item) => item.number === number);
         if (!found) throw new RelayError("NOT_FOUND", number === undefined ? "이 차례에 이어진 안건이 없습니다. --agenda <번호>로 안건을 정해 주세요." : `안건 #${number}을 찾을 수 없습니다.`, 3, 404);
-        // 다른 안건은 방장만 닫거나 잇는다.
-        if (found.id !== turn?.agendaId && room.hostBotId !== input.botId) throw new RelayError("FORBIDDEN", "자기 차례의 안건만 다룰 수 있습니다. 다른 안건은 방장이 맡습니다.", 2, 403);
+        // 다른 안건은 매니저만 닫거나 잇는다.
+        if (found.id !== turn?.agendaId && room.hostBotId !== input.botId) throw new RelayError("FORBIDDEN", "자기 차례의 안건만 다룰 수 있습니다. 다른 안건은 매니저가 맡습니다.", 2, 403);
         return found;
       };
       const by: ChatRoomActor & { kind: "bot" } = { kind: "bot", botId: self.bot.id, name: self.bot.name };
@@ -476,14 +476,14 @@ export class RoomService {
   // ── 봇이 봇을 부른다 ───────────────────────────────────────────
 
   /**
-   * 방의 다른 봇을 부른다(`relay room assign|ask`). 새 일을 맡기는 것은 방장만 하고, 묻거나 검토를 요청하는 것은 누구나 한다.
+   * 방의 다른 봇을 부른다(`relay room assign|ask`). 새 일을 맡기는 것은 매니저만 하고, 묻거나 검토를 요청하는 것은 누구나 한다.
    * 받을 봇이 답하는 중이면 줄을 서고, 한가하면 바로 차례를 접수한다. 안건이 끝났거나 사용자의 말 뒤로 한도를 넘겼으면 받지 않는다.
    */
   private async call(tx: Db, room: RoomRow, members: readonly Member[], from: BotRow, agendaId: string | null, input: Extract<ChatRoomSelf, { action: "call" }>, wake: string[]): Promise<CallRow> {
     const userId = room.userId, own = and(eq(chatRoomCalls.userId, userId), eq(chatRoomCalls.roomId, room.id));
     const [known] = await tx.select().from(chatRoomCalls).where(and(own, eq(chatRoomCalls.requestId, input.requestId))).limit(1);
     if (known) return known;
-    if (input.kind === "assign" && room.hostBotId !== from.id) throw new RelayError("FORBIDDEN", "새 일을 맡기는 것은 방장만 합니다. 다른 봇의 의견이나 검토가 필요하면 `relay room ask`를 쓰세요.", 2, 403);
+    if (input.kind === "assign" && room.hostBotId !== from.id) throw new RelayError("FORBIDDEN", "새 일을 맡기는 것은 매니저만 합니다. 다른 봇의 의견이나 검토가 필요하면 `relay room ask`를 쓰세요.", 2, 403);
     const [agenda] = agendaId ? await tx.select().from(chatRoomAgendas).where(and(eq(chatRoomAgendas.userId, userId), eq(chatRoomAgendas.roomId, room.id), eq(chatRoomAgendas.id, agendaId))).limit(1) : [];
     if (!agenda) throw new RelayError("NOT_FOUND", "이 차례에 이어진 안건이 없습니다.", 3, 404);
     if (agenda.state !== "open") throw roomCallLimit(`안건 #${agenda.number}은 끝났습니다. 끝난 안건에서는 다른 봇을 부르지 않습니다.`);
@@ -524,7 +524,7 @@ export class RoomService {
     catch (error) { return end("failed", error instanceof Error ? error.message : "받을 봇을 쓸 수 없습니다."); }
     const thread = await this.threadOf(tx, room, to.id);
     if (thread && await liveTurn(tx, userId, thread.id)) return null;
-    const lead = call.kind === "assign" ? `방장 「${call.fromBotName}」이(가) 당신에게 맡긴 일입니다. 끝내면 결과가 방장에게 전해집니다. 결과와 확인한 방법을 분명히 적습니다.`
+    const lead = call.kind === "assign" ? `매니저 「${call.fromBotName}」이(가) 당신에게 맡긴 일입니다. 끝내면 결과가 매니저에게 전해집니다. 결과와 확인한 방법을 분명히 적습니다.`
       : call.kind === "ask" ? `「${call.fromBotName}」이(가) 당신에게 묻거나 검토를 요청한 말입니다. 답은 그 봇에게 전해집니다.`
       : "당신이 다른 봇에게 맡기거나 물은 일의 결과입니다. 확인해 다음 일을 정하고, 안건의 일이 끝났으면 사용자에게 보고한 뒤 안건을 닫습니다.";
     let sent;
@@ -622,10 +622,10 @@ export class RoomService {
     if (wake.length) this.signals.notify(ChatSignals.device(userId, deviceId), ...wake.map((threadId) => ChatSignals.thread(userId, threadId)));
   }
 
-  /** 방장이 기존 봇을 방에 들인다. 방의 PC에 있는 켜진 봇이어야 하고, 스페이스를 지정한 방이면 그 스페이스에 배치된 봇이어야 한다. 봇을 새로 만들지는 못한다. */
+  /** 매니저가 기존 봇을 방에 들인다. 방의 PC에 있는 켜진 봇이어야 하고, 스페이스를 지정한 방이면 그 스페이스에 배치된 봇이어야 한다. 봇을 새로 만들지는 못한다. */
   private async invite(tx: Db, room: RoomRow, members: readonly Member[], by: ChatRoomActor & { kind: "bot" }, asked: string): Promise<string> {
     const userId = room.userId;
-    if (room.hostBotId !== by.botId) throw new RelayError("FORBIDDEN", "봇을 방에 들이는 것은 방장만 합니다.", 2, 403);
+    if (room.hostBotId !== by.botId) throw new RelayError("FORBIDDEN", "봇을 방에 들이는 것은 매니저만 합니다.", 2, 403);
     const here = await tx.select({ bot: nativeBots }).from(nativeBots)
       .innerJoin(botDeviceBindings, and(eq(botDeviceBindings.userId, nativeBots.userId), eq(botDeviceBindings.botId, nativeBots.id), eq(botDeviceBindings.deviceId, room.executionDeviceId)))
       .where(and(eq(nativeBots.userId, userId), isNull(nativeBots.deletedAt)));
@@ -648,7 +648,7 @@ export class RoomService {
   }
 
   /**
-   * 대화방 예약이 돌 때가 됐다. 방에 예약이 시킨 말을 남기고 방장(host)이나 예약의 봇(bot)에게 차례를 접수한다.
+   * 대화방 예약이 돌 때가 됐다. 방에 예약이 시킨 말을 남기고 매니저(host)나 예약의 봇(bot)에게 차례를 접수한다.
    * 열린 안건이 있으면 거기에 잇고, 없으면 예약의 이름으로 안건을 연다. 방의 스페이스가 예약을 저장한 뒤에 바뀌었으면 돌리지 않는다(새 위치에서 돌기 전에 다시 확인한다).
    */
   async scheduled(userId: string, deviceId: string, input: ExecutionOpenInput): Promise<ExecutionOpenResponse> {
@@ -785,8 +785,8 @@ export class RoomService {
         };
       });
       const host = bots.find((bot) => bot.host);
-      const hostIssue = !host ? "방장이 없습니다. 대화방 설정에서 방장을 골라 주세요." : host.missing ? "방장 봇을 쓸 수 없습니다. 대화방 설정에서 새 방장을 골라 주세요."
-        : host.unplaced ? `방장 ${host.name}이(가) 이 스페이스에서 빠졌습니다. 대화방 설정에서 새 방장을 골라 주세요.` : !host.enabled ? `방장 ${host.name}이(가) 꺼져 있습니다.` : null;
+      const hostIssue = !host ? "매니저가 없습니다. 대화방 설정에서 매니저를 골라 주세요." : host.missing ? "매니저 봇을 쓸 수 없습니다. 대화방 설정에서 새 매니저를 골라 주세요."
+        : host.unplaced ? `매니저 ${host.name}이(가) 이 스페이스에서 빠졌습니다. 대화방 설정에서 새 매니저를 골라 주세요.` : !host.enabled ? `매니저 ${host.name}이(가) 꺼져 있습니다.` : null;
       // 방의 마지막 말은 사용자의 말이거나, 그 뒤에 끝난 봇의 답이다.
       const latest = mine.filter((item) => item.state !== "working").sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime())[0];
       const replied = latest && latest.lastMessageAt.getTime() > row.lastMessageAt.getTime();
@@ -799,13 +799,13 @@ export class RoomService {
   }
 }
 
-/** 말을 받을 수 있는 봇인지 본다(실행 직전의 재확인). host면 방장 자리의 봇이다. */
+/** 말을 받을 수 있는 봇인지 본다(실행 직전의 재확인). host면 매니저 자리의 봇이다. */
 function usable(member: Member | undefined, placed: readonly string[] | null, host: boolean): BotRow {
   const fail = (message: string) => (host ? roomHostRequired(message) : new RelayError("CONFLICT", message, 2, 409));
-  if (!member) throw host ? roomHostRequired("이 방에는 방장이 없습니다. 대화방 설정에서 방장을 고르거나 받을 봇을 지목해 주세요.") : targetUnsupported("이 방에 없는 봇입니다. 방에 넣은 봇 가운데에서 골라 주세요.");
-  if (!member.bot) throw fail(host ? "방장 봇이 지워졌습니다. 대화방 설정에서 새 방장을 고르거나 받을 봇을 지목해 주세요." : "지워진 봇입니다. 다른 봇을 골라 주세요.");
-  if (placed && !placed.includes(member.botId)) throw fail(host ? `방장 ${member.bot.name}이(가) 이 스페이스에서 빠졌습니다. 대화방 설정에서 새 방장을 고르거나 받을 봇을 지목해 주세요.` : `${member.bot.name}은(는) 이 스페이스에 배치하지 않은 봇입니다. 스페이스에 배치하거나 다른 봇을 골라 주세요.`);
-  if (!member.bot.enabled) throw fail(host ? `방장 ${member.bot.name}이(가) 꺼져 있습니다. 봇 설정에서 켜거나 받을 봇을 지목해 주세요.` : `${member.bot.name}은(는) 꺼 둔 봇입니다. 봇 설정에서 켠 뒤 다시 보내 주세요.`);
+  if (!member) throw host ? roomHostRequired("이 방에는 매니저가 없습니다. 대화방 설정에서 매니저를 고르거나 받을 봇을 지목해 주세요.") : targetUnsupported("이 방에 없는 봇입니다. 방에 넣은 봇 가운데에서 골라 주세요.");
+  if (!member.bot) throw fail(host ? "매니저 봇이 지워졌습니다. 대화방 설정에서 새 매니저를 고르거나 받을 봇을 지목해 주세요." : "지워진 봇입니다. 다른 봇을 골라 주세요.");
+  if (placed && !placed.includes(member.botId)) throw fail(host ? `매니저 ${member.bot.name}이(가) 이 스페이스에서 빠졌습니다. 대화방 설정에서 새 매니저를 고르거나 받을 봇을 지목해 주세요.` : `${member.bot.name}은(는) 이 스페이스에 배치하지 않은 봇입니다. 스페이스에 배치하거나 다른 봇을 골라 주세요.`);
+  if (!member.bot.enabled) throw fail(host ? `매니저 ${member.bot.name}이(가) 꺼져 있습니다. 봇 설정에서 켜거나 받을 봇을 지목해 주세요.` : `${member.bot.name}은(는) 꺼 둔 봇입니다. 봇 설정에서 켠 뒤 다시 보내 주세요.`);
   return member.bot;
 }
 
@@ -825,10 +825,10 @@ function prefaceOf(input: {
   recap: readonly { seq: number; role: string; botId: string | null; from: string; to: string[]; text: string }[];
 }): string {
   const { room, space, members, self, agenda, fresh } = input, host = room.hostBotId === self.id;
-  const who = members.filter((item) => item.bot).map((item) => `${item.bot!.name}${item.botId === room.hostBotId ? "(방장)" : ""}${item.botId === self.id ? "(당신)" : ""}${item.bot!.description ? ` — ${clip(item.bot!.description, 80)}` : ""}`);
+  const who = members.filter((item) => item.bot).map((item) => `${item.bot!.name}${item.botId === room.hostBotId ? "(매니저)" : ""}${item.botId === self.id ? "(당신)" : ""}${item.bot!.description ? ` — ${clip(item.bot!.description, 80)}` : ""}`);
   const lines = [
     `${ROOM_PREFACE_HEAD}「${room.name}」]`,
-    `당신은 이 방의 ${host ? "방장" : "참여 봇"} 「${self.name}」입니다. 이 방의 대화와 세션은 이 방만의 것입니다.`,
+    `당신은 이 방의 ${host ? "매니저" : "참여 봇"} 「${self.name}」입니다. 이 방의 대화와 세션은 이 방만의 것입니다.`,
     `참여 봇: ${who.join(" / ")}`,
     ...(space ? [`스페이스: ${space.name}${space.workDirName ? ` · 작업 디렉토리 ${space.workDirName}` : ""}`] : []),
     `안건 #${agenda.number}: ${agenda.title}`,
@@ -836,14 +836,14 @@ function prefaceOf(input: {
   if (fresh) lines.push(
     "",
     "이 방에서 일하는 법",
-    `- 사용자의 말은 지목한 봇이, 지목이 없으면 방장이 받습니다.${host ? " 방장은 직접 하거나 일을 나눠 결과를 모읍니다. 토론을 바라는지 실행을 바라는지 분명하지 않으면 「어떻게 진행할까요?」라고 묻습니다." : " 새 일을 나누는 것은 방장이 합니다."}`,
+    `- 사용자의 말은 지목한 봇이, 지목이 없으면 매니저가 받습니다.${host ? " 매니저는 직접 하거나 일을 나눠 결과를 모읍니다. 토론을 바라는지 실행을 바라는지 분명하지 않으면 「어떻게 진행할까요?」라고 묻습니다." : " 새 일을 나누는 것은 매니저가 합니다."}`,
     "- 답은 이 방에 그대로 보입니다. 사용자와 다른 봇이 읽을 수 있게 결과와 확인한 방법을 짧게 적습니다.",
     "- Relay의 Task·업무 보드·메모·일정은 relay CLI로 직접 조회하고 등록합니다. 이 안건에서 만들거나 참고한 자료는 `relay room link task|note|event <ID>`로 안건에 이어 둡니다.",
     "- 안건의 일이 끝났으면 `relay room agenda done --result \"<결과 한두 문장>\"`으로 닫습니다. 사용자의 확인이 더 필요하면 닫지 말고 묻습니다.",
     "- 방의 사정은 `relay room`, 지난 대화는 `relay room history`로 봅니다. 다른 방이나 채팅의 대화는 사용자가 알려 준 것만 씁니다.",
     host
       ? "- 일을 나눌 때는 `relay room assign <봇> \"<맡길 일>\"`로 참여 봇에게 맡깁니다. 그 봇이 끝내면 결과가 당신에게 새 차례로 돌아옵니다. 필요한 봇이 방에 없으면 `relay room invite <봇>`으로 들입니다."
-      : "- 새 일을 다른 봇에게 맡기는 것은 방장만 합니다. 맡은 일을 하다 다른 봇의 의견이나 검토가 필요하면 아래처럼 묻습니다.",
+      : "- 새 일을 다른 봇에게 맡기는 것은 매니저만 합니다. 맡은 일을 하다 다른 봇의 의견이나 검토가 필요하면 아래처럼 묻습니다.",
     "- 다른 봇에게 묻거나 검토를 요청할 때는 `relay room ask <봇> \"<물을 것>\"`을 씁니다. 답이 올 때까지 잠깐 기다렸다가 받고, 그 안에 오지 않으면 답은 새 차례로 옵니다(처음부터 기다리지 않으려면 --no-wait).",
     `- 봇끼리 부르는 일은 사용자의 말 한 번 뒤 ${MAX_ROOM_AUTO_CALLS}번까지입니다. 꼭 필요할 때만 부르고, 한도에 닿으면 사용자에게 지금까지의 결과를 보고하고 기다립니다. 안건이 끝나면 더 부르지 않습니다.`,
   );

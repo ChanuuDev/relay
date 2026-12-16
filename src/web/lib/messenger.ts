@@ -4,7 +4,7 @@ import { onIntent } from "./app-intent";
 import { ChatError, chatRequest, useChat } from "./chat";
 import { holdReload } from "./hold";
 
-/* Messenger: 방장 봇과 참여 봇이 한 방에서 안건을 처리하는 대화방. 채팅과 같은 길(`/api/v1/chats/rooms`)로 봇이 있는 PC의 Relay가 맡는다.
+/* Messenger: 매니저 봇과 참여 봇이 한 방에서 안건을 처리하는 대화방. 채팅과 같은 길(`/api/v1/chats/rooms`)로 봇이 있는 PC의 Relay가 맡는다.
    방의 봇은 저마다 이 방만의 실행 채팅을 갖는다. 멈추기·허락·질문의 답은 그 채팅의 API로 보내고, 그 채팅은 채팅 앱의 목록에 보이지 않는다.
    채팅을 PostgreSQL에 두지 않는 PC(와 옛 서버)에는 대화방이 없다. */
 
@@ -15,7 +15,7 @@ const PREFS_KEY = "relay-messenger-v1";
 export type { ChatRoom, ChatRoomDetail, ChatRoomMessage };
 /** 열려 있는 창: 새 대화방, 대화방 설정. */
 export type RoomDialog = { mode: "create" } | { mode: "settings"; id: string };
-/** 방에 보낼 말. to가 비면 글의 `@이름`을, 그것도 없으면 방장이 받는다. */
+/** 방에 보낼 말. to가 비면 글의 `@이름`을, 그것도 없으면 매니저가 받는다. */
 export type RoomSend = { text: string; attachments: ChatAttachment[]; to: string[]; agenda?: ChatRoomSay["agenda"] };
 
 function readPrefs(): string | null {

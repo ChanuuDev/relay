@@ -904,7 +904,7 @@ function UnsureCard({ threadId, text }: { threadId: string; text: string | null 
 
 /**
  * 대화방의 봇 답 하나. 채팅의 답과 같은 구성(진행 과정·허락과 질문·본문·수치)으로 그린다.
- * 답한 봇의 이름과 그때의 에이전트·모델을 머리에 보이고, tag에는 방장 표시 같은 것을 둔다. 허락과 답은 ReplyVia가 정한 길로 간다.
+ * 답한 봇의 이름과 그때의 에이전트·모델을 머리에 보이고, tag에는 매니저 표시 같은 것을 둔다. 허락과 답은 ReplyVia가 정한 길로 간다.
  */
 export function RoomReply({ message, name, tag, actions, unsure, ownEngine }: { message: ChatMessage; name: string; tag?: ReactNode; /** 머리 줄 끝에 두는 단추(멈추기). */ actions?: ReactNode; /** 이 답이 어떻게 끝났는지 모른다. */ unsure: boolean; /** 그 봇의 지금 에이전트. */ ownEngine: NativeBotEngine | null }) {
   const pending = message.state === "working";

@@ -92,7 +92,7 @@ export function SchedulePanel({ bot, onOpenChat }: { bot: NativeBotView; onOpenC
               <strong title={item.title}>{item.title}</strong>
               <div className="botset-schedule-when"><b>{botScheduleRuleLabel(item.rule)}</b>
                 <span>{scheduleStateText(item)}</span>
-                {item.room && <span>대화방 「{item.room.name || "이름 없음"}」{item.room.target === "host" ? "의 방장에게" : "에서"}</span>}
+                {item.room && <span>대화방 「{item.room.name || "이름 없음"}」{item.room.target === "host" ? "의 매니저에게" : "에서"}</span>}
                 {item.lastAt !== null && !item.running && <span>마지막 {relativeTime(new Date(item.lastAt).toISOString())}</span>}
                 {item.keep && !item.room && <span>이어 가기</span>}</div>
               {item.text !== item.title && <p className="botset-schedule-said">{item.text}</p>}
