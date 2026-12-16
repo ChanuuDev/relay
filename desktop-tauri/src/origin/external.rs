@@ -36,7 +36,12 @@ pub(super) fn install(
     app: AppHandle,
     runtime: Arc<Runtime>,
     base: Url,
+    label: String,
 ) -> windows::core::Result<()> {
+    let origin = base.origin().ascii_serialization();
+    let own = move |raw: String| {
+        Url::parse(&raw).is_ok_and(|url| crate::allowed(&origin, &label, &url))
+    };
     let handler = NewWindowRequestedEventHandler::create(Box::new(move |sender, args| unsafe {
         let (Some(sender), Some(args)) = (sender, args) else {
             return Ok(());
@@ -64,11 +69,11 @@ pub(super) fn install(
         }
         let mut raw = PWSTR::null();
         frame.Source(&mut raw)?;
-        if take_pwstr(raw) != base.as_str() {
+        if !own(take_pwstr(raw)) {
             return Ok(());
         }
         sender.Source(&mut raw)?;
-        if take_pwstr(raw) != base.as_str() {
+        if !own(take_pwstr(raw)) {
             return Ok(());
         }
         args.Uri(&mut raw)?;

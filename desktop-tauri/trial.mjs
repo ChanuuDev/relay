@@ -865,6 +865,25 @@ async function check(previous, savedId) {
     native(title, "unminimize");
     await notes.locator(".relay-caption [aria-label='닫기']").click({ timeout: 3000 });
     await wait(() => notes.isClosed(), "caption close");
+    // 세션을 고르면 화면이 창의 주소를 바꾼다. 그 자리에서도, 거기서 새로 고친 뒤에도 창 조작이 먹어야 한다.
+    execFileSync(cli, ["record", "--provider", "openai", "--agent", "codex", "--session-id", "caption-trial",
+      "--session-name", "caption trial", "--summary", "trial", "--data-dir", data], { env, windowsHide: true, stdio: "ignore" });
+    assert.equal(await main.evaluate(() => window.relayPreview.open("sessions")), "opened");
+    const sessions = await wait(() => find("/?window=sessions"), "sessions");
+    const caption = (label) => sessions.locator(`.relay-caption [aria-label='${label}']`).click({ timeout: 3000 });
+    const framed = () => JSON.parse(native("세션"));
+    await sessions.getByText("caption trial").first().click({ timeout: 8000 });
+    await sessions.waitForURL((url) => url.pathname.startsWith("/sessions/"), { timeout: 4000 });
+    await caption("최대화");
+    await wait(() => framed().max, "maximize on a selected session");
+    await caption("이전 크기로 복원");
+    await wait(() => !framed().max, "restore on a selected session");
+    await sessions.reload({ timeout: 8000 });
+    assert(new URL(sessions.url()).pathname.startsWith("/sessions/"));
+    await sessions.waitForFunction(() => document.documentElement.dataset.titlebar === "tauri", undefined, { timeout: 5000 });
+    await caption("닫기");
+    await wait(() => sessions.isClosed(), "caption close on a selected session");
+    console.log("caption on a selected session, reload and close OK");
     assert.deepEqual(errors, []);
     console.log("single titlebar, menu, maximize, double click restore, minimize and close OK");
     await browser.close();

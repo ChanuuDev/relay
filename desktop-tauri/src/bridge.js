@@ -1,5 +1,8 @@
 (() => {
-  if (window !== top || location.href !== __TARGET__) return;
+  // 창의 역할은 처음 연 주소로 정한다. 세션을 고르면 화면이 주소를 바꾸므로 그 자리에서 새로 고쳐도 같은 창으로 잇는다.
+  const { origin, pathname, search, href } = new URL(__TARGET__);
+  const moved = pathname === "/" && location.origin === origin && /^\/(?:sessions\/[^/]+)?$/.test(location.pathname);
+  if (window !== top || (location.href !== href && !moved)) return;
   const invoke = (name, args) => window.__TAURI_INTERNALS__.invoke(name, args);
   const failed = () => console.error("Preview bridge request failed");
   // 이 앱은 작업 상태 알림을 Windows 알림으로 띄울 수 있다. 설정의 「알림」과 받아 오는 창이 이 표시를 본다.
@@ -8,11 +11,11 @@
   };
   if (document.documentElement) able();
   else addEventListener("DOMContentLoaded", able, { once: true });
-  if (location.pathname === "/" || location.pathname === "/dock-settings") {
+  if (pathname === "/" || pathname === "/dock-settings") {
     const mark = ({ glass }) => {
       if (glass && document.documentElement) document.documentElement.dataset.nativeGlass = "1";
     };
-    if (location.search || location.pathname === "/dock-settings") {
+    if (search || pathname === "/dock-settings") {
       invoke("appearance", {})
         .then(mark)
         .catch(() => {});
@@ -43,7 +46,7 @@
       { once: true },
     );
   }
-  if (location.pathname === "/dock" || (location.pathname === "/" && !location.search)) {
+  if (pathname === "/dock" || (pathname === "/" && !search)) {
     const mark = () => {
       document.documentElement.dataset.desktopNotify = "1";
       document.documentElement.dataset.previewInbox = "1";
@@ -68,13 +71,13 @@
       saving--;
     }
   };
-  if (location.pathname === "/dock" || location.pathname === "/dock-settings") {
+  if (pathname === "/dock" || pathname === "/dock-settings") {
     addEventListener(
       "drop",
       (event) => {
         event.preventDefault();
         const { dockDrop, panelDrop } = document.documentElement.dataset;
-        const place = location.pathname === "/dock" ? dockDrop : panelDrop;
+        const place = pathname === "/dock" ? dockDrop : panelDrop;
         if (!event.isTrusted || place === undefined || !event.dataTransfer) return;
         const [group, at] = place.split("|");
 
@@ -95,7 +98,7 @@
       true,
     );
   }
-  if (location.pathname === "/dock") {
+  if (pathname === "/dock") {
     const send = (action, data) => invoke("dock", { action, data, scale: devicePixelRatio });
     addEventListener("relay:dock-ready", ({ detail }) => {
       send("ready", detail)
@@ -128,7 +131,7 @@
       }
       applying = false;
     });
-  } else if (location.pathname === "/dock-stack") {
+  } else if (pathname === "/dock-stack") {
     let turn = 0;
     addEventListener("relay:panel-state", ({ detail }) => {
       if (detail.type === "stack") turn = detail.turn;
@@ -148,7 +151,7 @@
     addEventListener("blur", () => {
       if (!menu) invoke("stack", { data: { type: "fold", turn } }).catch(failed);
     });
-  } else if (location.pathname === "/dock-settings") {
+  } else if (pathname === "/dock-settings") {
     addEventListener("relay:panel", async ({ detail }) => {
       if (detail.type === "theme" && typeof detail.dark === "boolean") {
         invoke("appearance", { color: detail.dark ? "#1e1e20" : "#f5f5f7", dark: detail.dark }).catch(failed);
@@ -225,7 +228,7 @@
     addEventListener("relay:set-startup", ({ detail }) => {
       if (typeof detail?.on === "boolean") command("startup", detail.on);
     });
-    if (location.search === "")
+    if (search === "")
       addEventListener("keydown", (event) => {
         if (event.isTrusted && event.ctrlKey && event.shiftKey && event.code === "Comma") {
           event.preventDefault();

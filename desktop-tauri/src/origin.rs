@@ -99,12 +99,13 @@ pub fn restrict(window: &WebviewWindow, base: Url) -> tauri::Result<()> {
     let app = window.app_handle().clone();
     let main = crate::role(window) == "main";
     let dock = crate::role(window) == "dock";
-    let links = main || crate::role(window).starts_with("app-");
+    let label = crate::role(window).to_owned();
+    let links = main || label.starts_with("app-");
     window.with_webview(move |view| unsafe {
         let install = || -> windows::core::Result<()> {
             let web = view.controller().CoreWebView2()?;
             if links {
-                external::install(&web, app.clone(), runtime.clone(), base.clone())?;
+                external::install(&web, app.clone(), runtime.clone(), base.clone(), label)?;
             }
             if dock {
                 let runtime = runtime.clone();

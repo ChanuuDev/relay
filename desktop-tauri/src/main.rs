@@ -83,8 +83,31 @@ fn route(label: &str) -> Option<String> {
     }
 }
 
+// 본 창과 앱 창의 화면은 고른 세션과 목록 조건을 주소에 남긴다(src/web/lib/store.ts의 navigate).
+// 주소가 바뀌어도 같은 창이므로 서버가 앱 화면을 주는 두 경로(/, /sessions/<id>)는 window 값이 맞으면 허용한다.
 fn allowed(origin: &str, label: &str, url: &Url) -> bool {
-    route(label).is_some_and(|path| url.as_str() == format!("{origin}{path}"))
+    let Some(path) = route(label) else {
+        return false;
+    };
+    if url.as_str() == format!("{origin}{path}") {
+        return true;
+    }
+    let app = label.strip_prefix("app-");
+    if label != "main" && app.is_none() {
+        return false;
+    }
+    let screen = url.path() == "/"
+        || url
+            .path()
+            .strip_prefix("/sessions/")
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'));
+    let mut named = url.query_pairs().filter(|(key, _)| key == "window");
+    let same = named.next().map(|(_, id)| id).as_deref() == app && named.next().is_none();
+    screen
+        && same
+        && url.origin().ascii_serialization() == origin
+        && url.username().is_empty()
+        && url.password().is_none()
 }
 
 fn authorize(window: &WebviewWindow, role: &str) -> Result<(), &'static str> {
@@ -132,6 +155,7 @@ fn create_from(
         *runtime.dock_load.lock().unwrap() = Default::default();
     }
     let script = include_str!("bridge.js").replace("__TARGET__", &json!(target).to_string());
+    let (origin, screen) = (format!("http://127.0.0.1:{port}"), label.to_owned());
     let title = if trial.live {
         match label {
             "main" => "Relay".into(),
@@ -152,7 +176,7 @@ fn create_from(
             .title(title)
             .data_directory(trial.profile.clone())
             .on_navigation(move |url| {
-                if url.as_str() != target {
+                if !allowed(&origin, &screen, url) {
                     return false;
                 }
                 if let Some(runtime) = &dock_runtime {
@@ -776,5 +800,23 @@ fn bound_to_role_and_origin() {
     assert!(check("http://127.0.0.1:55001/?window=new-1"));
     assert!(!check("http://127.0.0.1:55002/?window=new-1"));
     assert!(!check("http://127.0.0.1:55001/?window=new-1&window=new-1"));
+    // 세션을 고르거나 목록을 거른 뒤의 주소도 같은 창이다.
+    assert!(check("http://127.0.0.1:55001/?q=a&window=new-1"));
+    assert!(check("http://127.0.0.1:55001/sessions/ses_1?back=%2F&window=new-1"));
+    assert!(!check("http://127.0.0.1:55001/sessions/ses_1?back=%2F"));
+    assert!(!check("http://127.0.0.1:55001/sessions/ses_1?window=other"));
+    assert!(!check("http://127.0.0.1:55001/sessions/?window=new-1"));
+    assert!(!check("http://127.0.0.1:55001/sessions/a/b?window=new-1"));
+    assert!(!check("http://127.0.0.1:55001/api/v1/notes?window=new-1"));
+    assert!(!check("http://127.0.0.1:55002/sessions/ses_1?window=new-1"));
+    assert!(!check("http://localhost:55001/sessions/ses_1?window=new-1"));
+    assert!(!check("http://a@127.0.0.1:55001/sessions/ses_1?window=new-1"));
+    let screen = |label: &str, path: &str| {
+        allowed(base, label, &Url::parse(&format!("{base}{path}")).unwrap())
+    };
+    assert!(screen("main", "/") && screen("main", "/sessions/ses_1?back=%2F"));
+    assert!(!screen("main", "/?window=new-1") && !screen("main", "/dock"));
+    assert!(screen("dock", "/dock") && !screen("dock", "/") && !screen("dock", "/dock?a=1"));
+    assert!(!screen("panel", "/sessions/ses_1") && !screen("other", "/"));
     assert!(!valid("Notes") && !valid("../x") && !valid(&"x".repeat(33)));
 }
