@@ -11,7 +11,7 @@ import { DB, lockUser, schema, type Db } from "../db/database.js";
 import { botTargetsOf, bump, liveTurn, lockThread, newId, notFound, oneThread, placedIn, revisionOf, spaceBrief, spaceOf, spaceViews, switchable, type SpaceRow } from "./chat.repository.js";
 import { ChatService } from "./chat.service.js";
 
-const { chatSpaceBots, chatSpaces, chatThreads, nativeBots } = schema;
+const { chatRooms, chatSpaceBots, chatSpaces, chatThreads, nativeBots } = schema;
 const oneSpace = (userId: string, id: string) => and(eq(chatSpaces.userId, userId), eq(chatSpaces.id, id));
 
 /**
@@ -72,13 +72,14 @@ export class SpaceService {
     });
   }
 
-  /** 스페이스를 지운다. 안에 있던 채팅은 지우지 않고 미분류로 옮긴다. */
+  /** 스페이스를 지운다. 안에 있던 채팅은 지우지 않고 미분류로 옮기고, 이 스페이스를 지정한 대화방은 미지정으로 둔다. */
   async remove(userId: string, id: string): Promise<ChatSpaceDeleted> {
     return this.db.transaction(async (tx) => {
       await this.locked(tx, userId, id);
-      const moved = await tx.update(chatThreads).set({ spaceId: null, routeVersion: sql`${chatThreads.routeVersion} + 1` }).where(and(eq(chatThreads.userId, userId), eq(chatThreads.spaceId, id))).returning({ id: chatThreads.id });
+      const moved = await tx.update(chatThreads).set({ spaceId: null, routeVersion: sql`${chatThreads.routeVersion} + 1` }).where(and(eq(chatThreads.userId, userId), eq(chatThreads.spaceId, id))).returning({ id: chatThreads.id, roomId: chatThreads.roomId });
+      await tx.update(chatRooms).set({ spaceId: null, version: sql`${chatRooms.version} + 1`, updatedAt: new Date() }).where(and(eq(chatRooms.userId, userId), eq(chatRooms.spaceId, id)));
       await tx.delete(chatSpaces).where(oneSpace(userId, id));
-      return { schemaVersion: 1 as const, revision: await bump(tx, userId), deleted: true, moved: moved.length };
+      return { schemaVersion: 1 as const, revision: await bump(tx, userId), deleted: true, moved: moved.filter((row) => !row.roomId).length };
     });
   }
 
@@ -98,7 +99,7 @@ export class SpaceService {
       const space = input.spaceId ? await this.locked(tx, userId, input.spaceId) : null;
       const thread = await lockThread(tx, userId, threadId);
       if ((thread.spaceId ?? null) === (space?.id ?? null)) return;
-      if (!switchable(thread)) throw targetUnsupported("예약·전달로 열린 채팅과 다른 앱의 봇은 스페이스로 옮길 수 없습니다.");
+      if (!switchable(thread) || thread.roomId) throw targetUnsupported("예약·전달로 열린 채팅과 다른 앱의 봇, 대화방의 채팅은 스페이스로 옮길 수 없습니다.");
       const turn = await liveTurn(tx, userId, threadId);
       if (turn) throw turnBusy(turn.id);
       if (space && space.executionDeviceId !== thread.executionDeviceId) throw targetUnsupported("다른 PC의 스페이스로는 옮길 수 없습니다. 이 채팅의 봇이 있는 PC의 스페이스를 골라 주세요.");

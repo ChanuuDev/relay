@@ -1,7 +1,7 @@
-import type { BotEngineBinding, BotScheduleRule, ChatActivity, ChatAttachment, ChatExcluded, NativeBotRate } from "@relay/core";
+import type { BotEngineBinding, BotScheduleRule, ChatActivity, ChatAttachment, ChatExcluded, ChatRoomActor, ChatRoomLink, ChatRoomNotice, NativeBotRate } from "@relay/core";
 import { bigint, boolean, customType, doublePrecision, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 
-/* 채팅·봇 실행·이관·스페이스·알림 테이블(0010~0014). 제약과 인덱스의 원본은 server/drizzle의 SQL이고 여기에는 질의에 쓰는 열만 적는다. */
+/* 채팅·봇 실행·이관·스페이스·알림·대화방 테이블(0010~0015). 제약과 인덱스의 원본은 server/drizzle의 SQL이고 여기에는 질의에 쓰는 열만 적는다. */
 
 const stamp = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const count = (name: string) => bigint(name, { mode: "number" });
@@ -19,6 +19,8 @@ export const chatThreads = pgTable("chat_threads", {
   routeVersion: count("route_version").notNull().default(0), contextEpoch: count("context_epoch").notNull().default(0), contextStartId: text("context_start_id"),
   contextPolicy: jsonb("context_policy").$type<ContextPolicy>().notNull().default({}), activeEngine: text("active_engine"), activeSessionKey: text("active_session_key"),
   nextSeq: count("next_seq").notNull().default(1), messageCount: integer("message_count").notNull().default(0), spaceId: text("space_id"),
+  /** 대화방의 봇이 그 방에서 도는 숨은 채팅이면 그 방. 채팅 목록에는 보이지 않는다. */
+  roomId: text("room_id"),
   createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(), lastMessageAt: stamp("last_message_at").notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
 
@@ -43,6 +45,8 @@ export const chatTurns = pgTable("chat_turns", {
   botId: text("bot_id"), botName: text("bot_name"), sourceBotId: text("source_bot_id"), sourceBotName: text("source_bot_name"), spaceId: text("space_id"), workDir: text("work_dir"), workScope: text("work_scope").notNull().default(""),
   /** 예약이 제때 스스로 돈 회차(예약 ID와 원래 예정 시각). 알림이 회차를 가리는 데 쓴다. */
   scheduleId: text("schedule_id"), plannedAt: stamp("planned_at"),
+  /** 대화방의 차례면 그 방과 안건, 그리고 봇에게 말 앞에 붙여 줄 방의 사정(참여 봇·안건·그사이 오간 말). */
+  roomId: text("room_id"), agendaId: text("agenda_id"), preface: text("preface"),
   state: text("state").notNull(), error: text("error"), acceptedAt: stamp("accepted_at"), createdAt: stamp("created_at").notNull().defaultNow(), endedAt: stamp("ended_at"),
 }, (t) => [primaryKey({ columns: [t.userId, t.threadId, t.id] })]);
 
@@ -54,6 +58,31 @@ export const chatMessages = pgTable("chat_messages", {
   botId: text("bot_id"), botName: text("bot_name"), switchedBot: text("switched_bot"),
   createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.userId, t.threadId, t.id] })]);
+
+/** 대화방. 방의 봇은 chatRoomBots에 두고, 그 봇의 이 방 실행 채팅은 chatThreads에서 roomId와 botId로 찾는다. */
+export const chatRooms = pgTable("chat_rooms", {
+  userId: text("user_id").notNull(), id: text("id").notNull(), name: text("name").notNull(), spaceId: text("space_id"), executionDeviceId: text("execution_device_id").notNull(), hostBotId: text("host_bot_id"),
+  version: count("version").notNull().default(1), nextSeq: count("next_seq").notNull().default(1), nextAgenda: integer("next_agenda").notNull().default(1), messageCount: integer("message_count").notNull().default(0), preview: text("preview").notNull().default(""),
+  createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(), lastMessageAt: stamp("last_message_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
+
+export const chatRoomBots = pgTable("chat_room_bots", {
+  userId: text("user_id").notNull(), roomId: text("room_id").notNull(), botId: text("bot_id").notNull(), position: integer("position").notNull().default(0), createdAt: stamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.roomId, t.botId] })]);
+
+export const chatRoomAgendas = pgTable("chat_room_agendas", {
+  userId: text("user_id").notNull(), roomId: text("room_id").notNull(), id: text("id").notNull(), number: integer("number").notNull(), title: text("title").notNull(), state: text("state").notNull().default("open"),
+  openedBy: jsonb("opened_by").$type<ChatRoomActor>().notNull().default({ kind: "user" }), closedBy: jsonb("closed_by").$type<ChatRoomActor>(), result: text("result"), links: jsonb("links").$type<ChatRoomLink[]>().notNull().default([]),
+  createdAt: stamp("created_at").notNull().defaultNow(), closedAt: stamp("closed_at"),
+}, (t) => [primaryKey({ columns: [t.userId, t.roomId, t.id] })]);
+
+/** 방에서 오간 말. 봇의 말은 그 봇의 숨은 채팅에 있는 답(threadId·replyId)을 가리킨다. */
+export const chatRoomMessages = pgTable("chat_room_messages", {
+  userId: text("user_id").notNull(), roomId: text("room_id").notNull(), id: text("id").notNull(), seq: count("seq").notNull(), role: text("role").notNull(), agendaId: text("agenda_id"),
+  body: text("body").notNull().default(""), attachments: jsonb("attachments").$type<ChatAttachment[]>().notNull().default([]), targets: jsonb("targets").$type<{ botId: string; name: string }[]>().notNull().default([]), steered: boolean("steered").notNull().default(false),
+  botId: text("bot_id"), botName: text("bot_name"), threadId: text("thread_id"), turnId: text("turn_id"), replyId: text("reply_id"), notice: jsonb("notice").$type<ChatRoomNotice>(),
+  requestId: text("request_id"), requestHash: text("request_hash"), createdAt: stamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.roomId, t.id] })]);
 
 export const chatMeta = pgTable("chat_meta", { userId: text("user_id").primaryKey(), revision: count("revision").notNull().default(0) });
 

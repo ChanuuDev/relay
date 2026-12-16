@@ -1,6 +1,7 @@
 import {
-  CHAT_UPLOAD_ID_LENGTH, isChatSteer, parseChatAnswer, parseChatEffort, parseChatModel, parseChatOpening, parseChatPin, parseChatPreview, parseChatRename, parseChatRequestId, parseChatResolve, parseChatRunRef, parseChatSend, parseChatSpaceInput,
+  CHAT_UPLOAD_ID_LENGTH, isChatSteer, parseChatRoomAgendaClose, parseChatRoomAgendaOpen, parseChatRoomInput, parseChatRoomPatch, parseChatRoomSay, parseChatRoomSelf, parseChatAnswer, parseChatEffort, parseChatModel, parseChatOpening, parseChatPin, parseChatPreview, parseChatRename, parseChatRequestId, parseChatResolve, parseChatRunRef, parseChatSend, parseChatSpaceInput,
   parseChatSpaceMove, parseChatSpacePatch, parseChatStart, parseChatSteer, parseChatTurn, parseChatUpload, targetUnsupported,
+  type ChatRoomAgendaClose, type ChatRoomAgendaOpen, type ChatRoomDeleted, type ChatRoomDetail, type ChatRoomInput, type ChatRoomPatch, type ChatRoomSay, type ChatRoomSelf, type ChatRoomSelfResponse, type ChatRoomsResponse,
   type ChatAnswerInput, type ChatBotsResponse, type ChatDetailResponse, type ChatListResponse, type ChatOpening, type ChatPinInput, type ChatPreviewInput, type ChatPreviewResponse, type ChatReceipt, type ChatResolveInput, type ChatRunRef,
   type ChatSendInput, type ChatSpaceDeleted, type ChatSpaceInput, type ChatSpaceMove, type ChatSpacePatch, type ChatSpaceResponse, type ChatSpacesResponse, type ChatStartInput, type ChatSteerInput, type ChatTargetsResponse, type ChatTurnInput, type ChatUploadInput, type ChatUploadResponse, type NativeBotEffort,
 } from "@relay/core";
@@ -42,22 +43,37 @@ export interface ChatApiService {
   spaceTargets?(id: string): Promise<ChatTargetsResponse>;
   /** 채팅을 스페이스로 옮기거나 미분류로 뺀다. */
   move?(id: string, input: ChatSpaceMove): Promise<ChatDetailResponse>;
+  /** 대화방(Messenger). 채팅을 PostgreSQL에 둘 때만 있다. */
+  rooms?(): Promise<ChatRoomsResponse>;
+  room?(id: string): Promise<ChatRoomDetail>;
+  createRoom?(input: ChatRoomInput): Promise<ChatRoomDetail>;
+  updateRoom?(id: string, patch: ChatRoomPatch): Promise<ChatRoomDetail>;
+  removeRoom?(id: string): Promise<ChatRoomDeleted>;
+  roomSay?(id: string, input: ChatRoomSay): Promise<ChatRoomDetail>;
+  openAgenda?(id: string, input: ChatRoomAgendaOpen): Promise<ChatRoomDetail>;
+  closeAgenda?(id: string, agendaId: string, input: ChatRoomAgendaClose): Promise<ChatRoomDetail>;
+  /** 봇이 자기 차례 안에서 방에 하는 일(`relay room`). */
+  roomSelf?(input: ChatRoomSelf): Promise<ChatRoomSelfResponse>;
 }
 
 export const CHATS_PATH = "/api/v1/chats";
 export const CHAT_BOTS_PATH = "/api/v1/chats/bots";
 export const CHAT_UPLOADS_PATH = "/api/v1/chats/uploads";
 export const CHAT_SPACES_PATH = "/api/v1/chats/spaces";
+export const CHAT_ROOMS_PATH = "/api/v1/chats/rooms";
 
 /** Relay Chat API의 경로. 채팅은 봇이 있는 이 PC에서 처리하므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const CHAT_API = new RegExp(`^/api/v1/chats(?:/(?:bots|uploads(?:/[0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})?|spaces/[^/]+(?:/(?:delete|targets))?|[^/]+(?:/(?:messages|answer|retry|stop|rename|model|effort|delete|open|targets|preview|turns|pin|resolve|space))?))?$`);
+export const CHAT_API = new RegExp(`^/api/v1/chats(?:/(?:bots|uploads(?:/[0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})?|spaces/[^/]+(?:/(?:delete|targets))?|rooms/[^/]+(?:/(?:delete|messages|agendas(?:/[^/]+/close)?))?|[^/]+(?:/(?:messages|answer|retry|stop|rename|model|effort|delete|open|targets|preview|turns|pin|resolve|space))?))?$`);
 
 const UPLOAD = new RegExp(`^/api/v1/chats/uploads/([0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})$`);
 /** 스페이스 하나. `spaces`는 채팅 ID로 쓰지 않으므로 채팅 경로보다 먼저 본다. */
 const SPACE = /^\/api\/v1\/chats\/spaces\/([^/]+)(?:\/(delete|targets))?$/;
+/** 대화방 하나. `rooms`도 채팅 ID로 쓰지 않으므로 채팅 경로보다 먼저 본다. */
+const ROOM = /^\/api\/v1\/chats\/rooms\/([^/]+)(?:\/(delete|messages|agendas)(?:\/([^/]+)\/close)?)?$/;
 const THREAD = /^\/api\/v1\/chats\/([^/]+)(?:\/(messages|answer|retry|stop|rename|model|effort|delete|open|targets|preview|turns|pin|resolve|space))?$/;
 
 const unsupported = () => targetUnsupported("에이전트를 바꿔 이어 쓰려면 채팅을 PostgreSQL에 저장해야 합니다. `relay storage status`로 저장 위치를 확인하세요.");
+const noRooms = () => targetUnsupported("대화방은 채팅을 PostgreSQL에 저장할 때 쓸 수 있습니다. `relay storage status`로 저장 위치를 확인하세요.");
 const noSpaces = () => targetUnsupported("스페이스는 채팅을 PostgreSQL에 저장할 때 쓸 수 있습니다. `relay storage status`로 저장 위치를 확인하세요.");
 
 /** 멈추기와 허락이 어느 실행에 하는 일인지(turnId·runId)를 본문에서 뗀다. */
@@ -160,6 +176,38 @@ export async function serveChat(
     if (space[2] === "delete") { if (!service.removeSpace) throw noSpaces(); return { status: 200, body: await service.removeSpace(spaceId) }; }
     if (!service.updateSpace) throw noSpaces();
     return { status: 200, body: await service.updateSpace(spaceId, parseChatSpacePatch(body)) };
+  }
+
+  if (pathname === CHAT_ROOMS_PATH) {
+    if (method === "GET") {
+      none(query, "대화방 목록");
+      // 대화방이 없는 저장소(SQLite)는 빈 목록으로 답해, 화면이 까닭을 보이게 한다.
+      if (!service.rooms) return { status: 200, body: { schemaVersion: 1, revision: 0, items: [], supported: false } };
+      return { status: 200, body: await service.rooms() };
+    }
+    only(method, "POST", "새 대화방");
+    none(query, "새 대화방");
+    if (!service.createRoom) throw noRooms();
+    return { status: 201, body: await service.createRoom(parseChatRoomInput(body)) };
+  }
+
+  const room = ROOM.exec(pathname);
+  if (room) {
+    const roomId = decodeURIComponent(room[1]!), action = room[2];
+    none(query, "대화방");
+    if (roomId === "self" && !action) {
+      only(method, "POST", "relay room");
+      if (!service.roomSelf) throw noRooms();
+      return { status: 200, body: await service.roomSelf(parseChatRoomSelf(body)) };
+    }
+    if (!action && method === "GET") { if (!service.room) throw noRooms(); return tagged(await service.room(roomId), ifNoneMatch); }
+    only(method, "POST", "대화방 고치기");
+    if (room[3]) { if (!service.closeAgenda) throw noRooms(); return { status: 200, body: await service.closeAgenda(roomId, decodeURIComponent(room[3]), parseChatRoomAgendaClose(body)) }; }
+    if (action === "agendas") { if (!service.openAgenda) throw noRooms(); return { status: 201, body: await service.openAgenda(roomId, parseChatRoomAgendaOpen(body)) }; }
+    if (action === "messages") { if (!service.roomSay) throw noRooms(); return { status: 201, body: await service.roomSay(roomId, parseChatRoomSay(body)) }; }
+    if (action === "delete") { if (!service.removeRoom) throw noRooms(); return { status: 200, body: await service.removeRoom(roomId) }; }
+    if (!service.updateRoom) throw noRooms();
+    return { status: 200, body: await service.updateRoom(roomId, parseChatRoomPatch(body)) };
   }
 
   const match = THREAD.exec(pathname);

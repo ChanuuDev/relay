@@ -4,6 +4,7 @@ import { botsPlace, showBotsPlace, useBotsApp } from "../../lib/bots-app";
 import { useCalendarView } from "../../lib/calendar-view";
 import { useChat } from "../../lib/chat";
 import { useFiles } from "../../lib/files";
+import { messengerPlace, showMessengerPlace, useMessenger } from "../../lib/messenger";
 import { useNotes } from "../../lib/notes";
 import { usePlanner } from "../../lib/planner";
 import { listLocation, navigate, sessionUrl, useUI } from "../../lib/store";
@@ -33,6 +34,12 @@ export const PLACES: Partial<Record<AppId, Place>> = {
       else if (chat.listRevision !== null) chat.say("보던 채팅을 찾지 못했습니다. 지워졌을 수 있습니다.");
     },
     watch: (changed) => useChat.subscribe((state, before) => { if (state.view !== before.view) changed(); }),
+  },
+  // 대화방의 ID. 지워진 방이면 Messenger가 목록으로 돌린다.
+  messenger: {
+    read: messengerPlace,
+    go: showMessengerPlace,
+    watch: (changed) => useMessenger.subscribe((state, before) => { if (state.selected !== before.selected) changed(); }),
   },
   // 봇은 `bot:ID`, 스킬 보관함은 `skills`. 지워진 봇이면 Bots가 목록으로 돌린다.
   bots: {

@@ -10,7 +10,7 @@ const PREFS_KEY = "relay-chat-spaces-v1";
 
 export type { ChatSpace };
 /** 열려 있는 스페이스 창: 새로 만들기, 이름·작업 디렉토리 고치기, 봇 배치, 채팅 옮기기. */
-export type SpaceDialog = { mode: "create" } | { mode: "edit"; id: string } | { mode: "bots"; id: string } | { mode: "move"; threadId: string };
+export type SpaceDialog = { mode: "create"; /** 만든 뒤 채팅 화면을 그 스페이스로 옮기지 않는다(Messenger의 「새 스페이스」). */ stay?: boolean } | { mode: "edit"; id: string } | { mode: "bots"; id: string } | { mode: "move"; threadId: string };
 
 type Prefs = { closed: string[] };
 function readPrefs(): Prefs {

@@ -140,7 +140,7 @@ export async function spaceViews(db: Db, userId: string, rows: readonly SpaceRow
     .where(and(eq(chatSpaceBots.userId, userId), inArray(chatSpaceBots.spaceId, ids))).orderBy(asc(chatSpaceBots.position), asc(chatSpaceBots.createdAt), asc(chatSpaceBots.botId));
   const bound = await db.select({ botId: botDeviceBindings.botId, deviceId: botDeviceBindings.deviceId }).from(botDeviceBindings).where(eq(botDeviceBindings.userId, userId));
   const on = new Set(bound.map((row) => `${row.deviceId}\n${row.botId}`));
-  const counts = await db.select({ spaceId: chatThreads.spaceId, n: sql<number>`count(*)::int` }).from(chatThreads).where(and(eq(chatThreads.userId, userId), inArray(chatThreads.spaceId, ids))).groupBy(chatThreads.spaceId);
+  const counts = await db.select({ spaceId: chatThreads.spaceId, n: sql<number>`count(*)::int` }).from(chatThreads).where(and(eq(chatThreads.userId, userId), inArray(chatThreads.spaceId, ids), isNull(chatThreads.roomId))).groupBy(chatThreads.spaceId);
   const chats = new Map(counts.map((row) => [row.spaceId, row.n]));
   return rows.map((row) => ({
     id: row.id, name: row.name, deviceId: row.executionDeviceId, workDir: row.workDir, workDirName: row.workDirName, version: row.version,
@@ -243,6 +243,8 @@ export type ReserveInput = {
   /** 이 차례를 접수할 때의 스페이스와 작업 디렉토리. */
   space?: { id: string; workDir: string | null; workScope: string } | null;
   handoff?: { mode: HandoffScope["mode"]; built: BuiltContext; policyVersion: number; digest: string; consented: boolean } | null;
+  /** 대화방의 차례면 그 방과 안건, 봇에게 말 앞에 붙여 줄 방의 사정. */
+  room?: { id: string; agendaId: string | null; preface: string } | null;
 };
 
 /** 차례 하나를 접수한다: 내 말, 빈 답, 차례, 인계 기록, 실행, 실행권을 한 트랜잭션에서 만든다. 저장 번호는 부르는 쪽이 올린다. */
@@ -259,6 +261,7 @@ export async function reserveTurn(tx: Db, thread: ThreadRow, input: ReserveInput
     botId: input.bot?.id ?? null, botName: input.bot?.name ?? null, sourceBotId: input.sourceBot?.id ?? null, sourceBotName: input.sourceBot?.name ?? null,
     spaceId: input.space?.id ?? null, workDir: input.space?.workDir ?? null, workScope: input.space?.workScope ?? "",
     scheduleId: input.occurrence?.scheduleId ?? null, plannedAt: input.occurrence?.plannedAt ?? null,
+    roomId: input.room?.id ?? null, agendaId: input.room?.agendaId ?? null, preface: input.room?.preface ?? null,
   });
   let seq = thread.nextSeq, added = 1;
   if (!input.inputs?.length) {

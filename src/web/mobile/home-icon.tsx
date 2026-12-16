@@ -1,9 +1,9 @@
-import { Activity, AudioLines, Blocks, BookOpen, Bot, Calculator, CalendarDays, Columns3, FolderClosed, LayoutGrid, ListChecks, MessageCircleMore, Network, NotebookPen, Settings, SquareTerminal, SquarePlay, type LucideIcon } from "lucide-react";
+import { Activity, AudioLines, Blocks, BookOpen, Bot, Calculator, CalendarDays, Columns3, FolderClosed, LayoutGrid, ListChecks, MessageCircleMore, MessagesSquare, Network, NotebookPen, Settings, SquareTerminal, SquarePlay, type LucideIcon } from "lucide-react";
 import type { AppId } from "../lib/app-config";
 
 /** 홈 유리 타일의 선 그림. PC 독의 컬러 아이콘과 별도로 바꿀 수 있다. */
 const symbols: Record<AppId | "all-apps", LucideIcon> = {
-  chat: MessageCircleMore, bots: Bot, notes: NotebookPen, tasks: ListChecks, blueprint: Network, calendar: CalendarDays,
+  chat: MessageCircleMore, messenger: MessagesSquare, bots: Bot, notes: NotebookPen, tasks: ListChecks, blueprint: Network, calendar: CalendarDays,
   sessions: AudioLines, files: FolderClosed, board: Columns3, office: Blocks, "all-apps": LayoutGrid,
   command: SquareTerminal, viewer: BookOpen, calculator: Calculator, activity: Activity, settings: Settings, youtube: SquarePlay,
 };

@@ -106,7 +106,7 @@ test("독바 설정: 위치·보이기·모양을 바꾸면 앱에 알리고 그
   // 앱
   await section(page, "앱");
   const apps = page.locator(".dockset-apps").getByRole("switch");
-  await expect(apps).toHaveCount(14);
+  await expect(apps).toHaveCount(15);
   await page.getByRole("switch", { name: "메모", exact: true }).click();
   await expect.poll(() => last(page, "set")).toEqual({ type: "set", change: { hidden: ["notes"] } });
   await page.waitForTimeout(300);

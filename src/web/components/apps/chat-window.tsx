@@ -1,8 +1,8 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, Copy, ExternalLink, FileText, FolderInput, Globe, Image as ImageIcon, MessageCircleQuestionMark, MonitorOff, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
 import { Popover } from "radix-ui";
-import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
+import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAnswerInput, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
@@ -28,7 +28,8 @@ import { agoOf, AskingMark, BotMark, openBotSettings, useBotDialog, useBotTroubl
 import { excludedText, HandoffPreview } from "./chat-handoff-preview";
 import { ChatComposer, useComposer, useFileDrop } from "./chat-composer";
 import { BotSettingsDialog } from "./chat-bot-settings";
-import { ChatImageMenu, ChatLightbox } from "./chat-lightbox";
+import { ChatPictures } from "./chat-lightbox";
+import { useSoleHost } from "../../lib/sole-host";
 import { UserBubble } from "./chat-text";
 import { ChatInfo, ChatList, ChatStart } from "../../mobile/screens/chat";
 import { useMobileApp } from "../../mobile/slots";
@@ -131,6 +132,8 @@ function ChatApp() {
   const loaded = useChat((state) => state.listRevision !== null || state.threads.length > 0);
   const view = useChat((state) => state.view);
   const settings = useBotDialog((state) => state.target);
+  // 봇 설정 창은 Messenger도 연다. 둘 다 열려 있으면 먼저 놓인 쪽에만 뜬다.
+  const hostsSettings = useSoleHost("bot-settings");
   const mobile = useMobileApp() !== null;
   // 좁은 창에서는 목록과 대화 가운데 하나만 보인다.
   const [pane, setPane] = useState<"list" | "main">(view.kind === "none" ? "list" : "main");
@@ -148,13 +151,12 @@ function ChatApp() {
   return <>
     <SplitView name="chat" label="봇 목록" className="chat-layout" data-pane={pane} defaultWidth={272} minWidth={220} maxWidth={420} minMain={360} mobile={{ title: "최근 대화" }}
       side={mobile ? <ChatList /> : <ChatSidebar />} main={away ? <ChatAway /> : <ChatMain onBack={() => setPane("list")} />} />
-    <BotSettingsDialog target={settings} onChanged={(bot, what) => void botChanged(bot, what)}
+    {hostsSettings && <BotSettingsDialog target={settings} onChanged={(bot, what) => void botChanged(bot, what)}
       onOpenChat={(id) => { useBotDialog.getState().close(); useChat.getState().select(id); }}
       onSkills={() => { useBotDialog.getState().close(); void openApp("bots", { act: "skills" }); }}
-      onClose={() => { useBotDialog.getState().close(); void useChat.getState().refreshBots(); }} />
+      onClose={() => { useBotDialog.getState().close(); void useChat.getState().refreshBots(); }} />}
     <SpaceDialogs />
-    <ChatLightbox />
-    {!mobile && <ChatImageMenu />}
+    <ChatPictures menu={!mobile} />
   </>;
 }
 
@@ -634,6 +636,11 @@ function Activity({ message, pending, segment }: { message: ChatMessage; pending
   </div>;
 }
 
+/** 물음의 답과 끝을 모르는 답의 확인을 보내는 길. 채팅은 제 스토어로 보내고, 대화방은 그 봇의 이 방 실행 채팅으로 보낸다(messenger-window.tsx). */
+export type ReplyActions = { answer(threadId: string, input: ChatAnswerInput): Promise<boolean>; resolve(threadId: string, action: "recheck" | "acknowledge"): Promise<boolean> };
+const CHAT_ACTIONS: ReplyActions = { answer: (id, input) => useChat.getState().answer(id, input), resolve: (id, action) => useChat.getState().resolve(id, action) };
+export const ReplyVia = createContext<ReplyActions>(CHAT_ACTIONS);
+
 const ANSWER_LABEL: Record<ChatAnswer, string> = { allow: "허락", always: "늘 허락", deny: "거절" };
 
 /** 물음이 저절로 닫히기까지 남은 시간. 닫힐 때를 모르는 물음(옛 실행)에는 보이지 않는다. */
@@ -649,12 +656,13 @@ function AskLeft({ ask }: { ask: ChatAsk }) {
 /** 봇이 허락을 묻는 도구 호출 하나. 무엇을 하려는지 보이고, 허락하거나 거절하면 봇이 이어서 한다. */
 function AskCard({ ask, threadId, engine, always }: { ask: ChatAsk; threadId: string; engine: NativeBotEngine | null; always: boolean }) {
   const [busy, setBusy] = useState<ChatAnswer | null>(null);
+  const via = useContext(ReplyVia);
   const Icon = toolIcon(ask.tool);
   // Codex의 허락은 그 명령 한 번에만 통한다. 허락하면 샌드박스 밖에서 실행되므로 그 뜻을 카드에 적는다.
   const once = engine === "codex";
   const answer = async (value: ChatAnswer) => {
     setBusy(value);
-    if (!await useChat.getState().answer(threadId, { ask: ask.id, answer: value })) setBusy(null);
+    if (!await via.answer(threadId, { ask: ask.id, answer: value })) setBusy(null);
   };
   return <li className="chat-ask" data-kind="approval">
     <div className="chat-ask-head"><ShieldQuestion aria-hidden="true" /><strong>{engine ? `${NATIVE_BOT_ENGINE_LABELS[engine]}에 허락이 필요합니다` : "허락이 필요합니다"}</strong>
@@ -680,6 +688,7 @@ function QuestionCard({ ask, threadId, engine }: { ask: ChatAsk; threadId: strin
   const [picked, setPicked] = useState<string | null>(null);
   const [other, setOther] = useState("");
   const [busy, setBusy] = useState<"send" | "skip" | null>(null);
+  const via = useContext(ReplyVia);
   if (!question) return null;
   const free = question.allowOther || !question.options.length;
   const typed = other.trim();
@@ -689,7 +698,7 @@ function QuestionCard({ ask, threadId, engine }: { ask: ChatAsk; threadId: strin
   const act = async (kind: "send" | "skip") => {
     if (kind === "send" && !chosen) return;
     setBusy(kind);
-    const sent = await useChat.getState().answer(threadId, kind === "skip" ? { ask: ask.id, kind: "question", cancelled: true } : { ask: ask.id, kind: "question", answers: { [question.id]: chosen! } });
+    const sent = await via.answer(threadId, kind === "skip" ? { ask: ask.id, kind: "question", cancelled: true } : { ask: ask.id, kind: "question", answers: { [question.id]: chosen! } });
     if (!sent) setBusy(null);
   };
   const name = `${ask.id}-${question.id}`;
@@ -883,13 +892,49 @@ function RateLimitCard({ rateLimit, thread }: { rateLimit: ChatRateLimitWait; th
 /** 답이 어떻게 끝났는지 알 수 없다. 저절로 다시 실행하지 않고, 사람이 확인해야 이어서 보낼 수 있다. */
 function UnsureCard({ threadId, text }: { threadId: string; text: string | null }) {
   const [busy, setBusy] = useState<"recheck" | "acknowledge" | null>(null);
-  const act = async (action: "recheck" | "acknowledge") => { setBusy(action); try { await useChat.getState().resolve(threadId, action); } finally { setBusy(null); } };
+  const via = useContext(ReplyVia);
+  const act = async (action: "recheck" | "acknowledge") => { setBusy(action); try { await via.resolve(threadId, action); } finally { setBusy(null); } };
   return <div className="chat-unsure" role="alert">
     <CircleHelp aria-hidden="true" />
     <div><strong>결과를 확인해 주세요</strong><p>{text || "답이 어떻게 끝났는지 알 수 없습니다. 파일이 바뀌었을 수 있습니다."}</p>
       <div className="chat-unsure-actions"><Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} title="봇이 있는 PC에 다시 물어봅니다" onClick={() => void act("recheck")}><RefreshCw aria-hidden="true" />다시 확인</Button>
         <Button type="button" size="sm" disabled={Boolean(busy)} title="바뀐 것을 확인했으면 이어서 보낼 수 있게 풉니다. 다시 실행하지는 않습니다." onClick={() => void act("acknowledge")}>확인했습니다</Button></div></div>
   </div>;
+}
+
+/**
+ * 대화방의 봇 답 하나. 채팅의 답과 같은 구성(진행 과정·허락과 질문·본문·수치)으로 그린다.
+ * 답한 봇의 이름과 그때의 에이전트·모델을 머리에 보이고, tag에는 방장 표시 같은 것을 둔다. 허락과 답은 ReplyVia가 정한 길로 간다.
+ */
+export function RoomReply({ message, name, tag, actions, unsure, ownEngine }: { message: ChatMessage; name: string; tag?: ReactNode; /** 머리 줄 끝에 두는 단추(멈추기). */ actions?: ReactNode; /** 이 답이 어떻게 끝났는지 모른다. */ unsure: boolean; /** 그 봇의 지금 에이전트. */ ownEngine: NativeBotEngine | null }) {
+  const pending = message.state === "working";
+  const engine = message.engine ?? null, askEngine = engine ?? ownEngine;
+  const halted = message.error === CHAT_HALTED_TEXT || message.error === CHAT_GAVE_UP_TEXT;
+  const threadId = message.threadId || null, relayBotId = message.botId ?? null;
+  useSeconds(pending);
+  return <article className="chat-msg" data-message-id={message.id} data-role="assistant" data-state={message.state} data-bot={relayBotId ?? undefined} aria-label={`${name}의 답`} aria-busy={pending || undefined}>
+    <div className="chat-msg-head">{askEngine ? <EngineMark engine={askEngine} size={18} /> : <BotMark size={18} />}<span className="chat-msg-name">{name}</span>
+      {tag}
+      {engine && <span className="chat-msg-model">{NATIVE_BOT_ENGINE_LABELS[engine]}</span>}
+      {engine && !pending && <span className="chat-msg-model">{message.observedModel ?? message.activity?.stats?.model ?? "기본 모델 · 확인 안 됨"}</span>}
+      {!pending && <time className="chat-msg-time" dateTime={new Date(message.updatedAt).toISOString()}>{timeOf(message.updatedAt)}</time>}
+      {!pending && message.text && <CopyMessage text={message.text} />}
+      {actions}</div>
+    <Activity message={message} pending={pending} />
+    {pending && threadId && Boolean(message.activity?.asks?.length) && <ul className="chat-asks" aria-label={message.activity!.asks!.some((ask) => ask.kind === "question") ? "답을 기다리는 물음" : "허락을 기다리는 일"}>
+      {message.activity!.asks!.map((ask) => ask.kind === "question" ? <QuestionCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} />
+        : <AskCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} always={!engine || !ownEngine || engine === ownEngine} />)}</ul>}
+    {unsure && threadId && <UnsureCard threadId={threadId} text={message.error} />}
+    {!pending && <>
+      {message.text ? <ReplyBody text={message.text} /> : message.state === "done" ? <p className="chat-silent">봇이 답을 남기지 않았습니다.</p> : null}
+      <AttachmentChips items={message.attachments} />
+      {message.state === "failed" && <div className="chat-error" role={halted ? "status" : "alert"} data-tone={halted ? "stopped" : undefined}>
+        {halted ? <CircleStop aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
+        <span>{message.error || "답을 받지 못했습니다."}</span>
+      </div>}
+      <RunFooter message={message} relayBotId={relayBotId} shown={Boolean(engine)} />
+    </>}
+  </article>;
 }
 
 function MessageView({ message, bot, last, thread, relayBotId, segment }: { segment?: ChatStep[]; message: ChatMessage; bot: Pick<ChatBot, "name" | "agent">; last: boolean; thread?: ChatThread; relayBotId: string | null }) {

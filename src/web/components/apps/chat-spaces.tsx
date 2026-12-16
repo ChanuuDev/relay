@@ -9,6 +9,7 @@ import { ChatError, useChat, type ChatThread } from "../../lib/chat";
 import { threadsOf, useSpaces } from "../../lib/chat-spaces";
 import { canSwitch } from "../../lib/chat-route";
 import { canConfigureBots, useNativeBots } from "../../lib/native-bots";
+import { useSoleHost } from "../../lib/sole-host";
 import { agoOf, AskingMark, useBotDialog } from "./chat-bots";
 import { EngineMark } from "./chat-agent-select";
 import { FolderPickerDialog } from "./folder-picker";
@@ -87,10 +88,13 @@ export function SpaceBar({ spaceId }: { spaceId: string }) {
   </div>;
 }
 
-/** 스페이스 창들. 채팅 창에 하나만 둔다. */
+/** 스페이스 창들. 채팅 창과 Messenger 창이 함께 둔다. */
 export function SpaceDialogs() {
   const dialog = useSpaces((state) => state.dialog);
+  // 채팅과 Messenger가 함께 열려 있어도 창은 한 곳에만 뜬다.
+  const mine = useSoleHost("space-dialogs");
   const close = () => useSpaces.getState().show(null);
+  if (!mine) return null;
   return <>
     <SpaceForm target={dialog?.mode === "create" || dialog?.mode === "edit" ? dialog : null} onClose={close} />
     <SpaceBots spaceId={dialog?.mode === "bots" ? dialog.id : null} onClose={close} />
@@ -99,7 +103,7 @@ export function SpaceDialogs() {
 }
 
 /** 새 스페이스와 스페이스 설정. 이름과 작업 디렉토리만 정한다(봇은 배치 창에서). */
-function SpaceForm({ target, onClose }: { target: { mode: "create" } | { mode: "edit"; id: string } | null; onClose: () => void }) {
+function SpaceForm({ target, onClose }: { target: { mode: "create"; stay?: boolean } | { mode: "edit"; id: string } | null; onClose: () => void }) {
   // 닫히는 동안에도 내용이 남아 있게 마지막 것을 들고 있는다.
   const last = useRef(target);
   if (target) last.current = target;
@@ -114,7 +118,7 @@ function SpaceForm({ target, onClose }: { target: { mode: "create" } | { mode: "
   </Dialog.Root>;
 }
 
-function SpaceFormBody({ target, onClose }: { target: { mode: "create" } | { mode: "edit"; id: string }; onClose: () => void }) {
+function SpaceFormBody({ target, onClose }: { target: { mode: "create"; stay?: boolean } | { mode: "edit"; id: string }; onClose: () => void }) {
   const space = useSpaces((state) => (target.mode === "edit" ? state.items.find((item) => item.id === target.id) : undefined));
   const count = useChat((state) => (space ? state.threads.filter((thread) => thread.spaceId === space.id).length : 0));
   const [name, setName] = useState(space?.name ?? "");
@@ -140,7 +144,7 @@ function SpaceFormBody({ target, onClose }: { target: { mode: "create" } | { mod
         const made = await useSpaces.getState().create({ id: `spc_${crypto.randomUUID()}`, name: title, workDir: path || null, workDirName: null, bots: [] });
         onClose();
         // 만든 스페이스에서 바로 시작한다. 배치한 봇이 아직 없으니 배치 창부터 연다.
-        useChat.getState().openSpace(made.id);
+        if (!target.stay) useChat.getState().openSpace(made.id);
         useSpaces.getState().show({ mode: "bots", id: made.id });
         return;
       }

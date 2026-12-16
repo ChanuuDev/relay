@@ -224,12 +224,13 @@ export function bootTaskNotify(feedHere: boolean) {
 
 // ── 알림을 눌렀을 때 ──
 
-/** 알림에 실린 값으로 갈 곳을 다시 묻고(내 알림인지는 저장소가 본다) 그 채팅을 연다. 지워졌으면 채팅 목록을 연다. */
+/** 알림에 실린 값으로 갈 곳을 다시 묻고(내 알림인지는 저장소가 본다) 그 채팅을 연다. 대화방의 일이면 그 방을 연다. 지워졌으면 채팅 목록을 연다. */
 export async function openNotice(id: string): Promise<void> {
   const { way } = notifyWay();
   let target: NotifyTargetResponse | null = null;
   try { target = await call<NotifyTargetResponse>(`events/${encodeURIComponent(id)}/open`, way === "none" ? {} : { kind: way satisfies NotifyEndpointKind, installId: installId() }); } catch { /* 오래되어 지워진 알림이다. 목록으로 간다. */ }
-  if (target?.threadId) await openApp("chat", { thread: target.threadId });
+  if (target?.roomId) await openApp("messenger", { room: target.roomId });
+  else if (target?.threadId) await openApp("chat", { thread: target.threadId });
   else await openApp("chat");
 }
 

@@ -20,7 +20,7 @@ async function openDock(page: Page, size = SIZE) {
     window.addEventListener("relay:os-notify", (event) => { event.preventDefault(); told.push({ what: "notify", detail: (event as CustomEvent).detail }); });
   });
   await page.goto(`${env.url}/dock`);
-  await expect(page.locator(".dock-item")).toHaveCount(15);
+  await expect(page.locator(".dock-item")).toHaveCount(16);
 }
 const told = (page: Page, what: string) => page.evaluate((name) => (window as unknown as { told: Told[] }).told.filter((item) => item.what === name).map((item) => item.detail), what);
 const lastShape = async (page: Page) => ((await told(page, "shape")) as Rect[][]).at(-1);
@@ -34,12 +34,12 @@ async function shot(page: Page, name: string) {
   await page.evaluate(() => { document.documentElement.style.background = ""; });
 }
 
-test("독바: 앱 14개와 Relay 단추를 놓고, 순서를 바꿔도 통합 화면에만 있는 앱은 자리를 지킨다", async ({ page }) => {
+test("독바: 앱 15개와 Relay 단추를 놓고, 순서를 바꿔도 통합 화면에만 있는 앱은 자리를 지킨다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await ready(page);
   const before = await labels(page);
-  expect(before).toHaveLength(16);
+  expect(before).toHaveLength(17);
   const hidden = ["명령", "YouTube"].filter((label) => before.includes(label));
   expect(hidden).toHaveLength(2);
 
@@ -260,7 +260,7 @@ test("독바: 정한 가장자리와 맞춤대로 붙고, 안쪽으로 커지며
 test("독바: 모양 설정을 따르고 다음에 열 때도 그 모양으로 시작한다", async ({ page }) => {
   await openDock(page);
   await setLook(page, { size: 36, magnify: 100, fill: 40, labels: false, dots: false, hidden: ["files"] }, { open: ["chat"] });
-  await expect(page.locator(".dock-item")).toHaveCount(14);
+  await expect(page.locator(".dock-item")).toHaveCount(15);
   await expect(icon(page, "파일 탐색기")).toHaveCount(0);
   await icon(page, "채팅").hover();
   await page.waitForTimeout(400);
@@ -269,7 +269,7 @@ test("독바: 모양 설정을 따르고 다음에 열 때도 그 모양으로 �
   await expect(icon(page, "채팅").locator(".dock-dot")).toBeHidden();
   await shot(page, "dock-small-clear");
   // 앱 목록은 빼 둔 앱까지 알린다(트레이의 「앱 열기」에서 열 수 있게).
-  expect(((await told(page, "ready")).at(-1) as unknown[]).length).toBe(14);
+  expect(((await told(page, "ready")).at(-1) as unknown[]).length).toBe(15);
   await page.reload();
   await expect.poll(async () => Math.round((await icon(page, "채팅").boundingBox())!.width)).toBe(36);
 });

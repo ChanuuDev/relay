@@ -143,8 +143,8 @@ export class NotifyService {
       const endpoint = await this.find(auth.userId, from.kind, from.kind === "desktop" && !auth.deviceId ? from.installId : this.installOf(auth, from.kind, from.installId));
       if (endpoint) await this.db.update(notifyDeliveries).set({ openedAt: new Date() }).where(and(eq(notifyDeliveries.userId, auth.userId), eq(notifyDeliveries.eventId, id), eq(notifyDeliveries.endpointId, endpoint.id)));
     }
-    const thread = event.threadId ? (await this.db.select({ id: chatThreads.id }).from(chatThreads).where(and(eq(chatThreads.userId, auth.userId), eq(chatThreads.id, event.threadId))).limit(1))[0] : null;
-    return { schemaVersion: 1, id: event.id, kind: event.kind as NotifyKind, threadId: thread?.id ?? null, turnId: thread ? event.turnId : null, scheduleId: event.scheduleId, botId: event.botId, gone: Boolean(event.threadId) && !thread, at: event.occurredAt.getTime() };
+    const thread = event.threadId ? (await this.db.select({ id: chatThreads.id, roomId: chatThreads.roomId }).from(chatThreads).where(and(eq(chatThreads.userId, auth.userId), eq(chatThreads.id, event.threadId))).limit(1))[0] : null;
+    return { schemaVersion: 1, id: event.id, kind: event.kind as NotifyKind, threadId: thread?.id ?? null, roomId: thread?.roomId ?? null, turnId: thread ? event.turnId : null, scheduleId: event.scheduleId, botId: event.botId, gone: Boolean(event.threadId) && !thread, at: event.occurredAt.getTime() };
   }
 
   /** 접수하기 전에 PC에서 실패로 정해진 예약 회차. 같은 회차를 다시 알려도 한 번만 남는다. */

@@ -62,6 +62,14 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
     { id: "chat.schedule", name: "예약", desktop: "봇 설정 창의 「예약」", mobile: "같은 탭", needs: "켜진 봇", ends: "실패하면 그 예약에 까닭이 보인다", call: ["useNativeBots.schedules", "useNativeBots.createSchedule", "useNativeBots.updateSchedule", "useNativeBots.runSchedule", "useNativeBots.removeSchedule"], proof: { "chat-bot": "새 예약", "chat-schedule": "지금 실행" } },
   ],
 
+  messenger: [
+    { id: "messenger.open", name: "대화방 고르기", desktop: "왼쪽 목록", mobile: "본문의 목록과 왼쪽 패널", needs: "없음", ends: "지워진 방이면 목록으로 돌아간다", call: ["useMessenger.refresh", "useMessenger.load", "useMessenger.select", "useMessenger.say"], proof: { messenger: "대화방 목록" } },
+    { id: "messenger.room", name: "대화방 만들기·설정·지우기", desktop: "목록의 +와 머리 줄의 톱니", mobile: "목록의 +와 안건 띠의 톱니", needs: "Relay 봇 하나. 스페이스를 고르면 그 스페이스에 배치된 봇", ends: "스페이스를 바꾸면 빠지는 봇을 먼저 보이고, 지우기는 한 번 묻는다", call: ["useMessenger.show", "useMessenger.create", "useMessenger.update", "useMessenger.remove"], proof: { messenger: "대화방 만들기" } },
+    { id: "messenger.say", name: "방에 말하기와 봇 지목", desktop: "입력창과 「이 말을 받을 봇」, 글의 @이름", mobile: "같은 입력창", needs: "방장이나 지목한 봇", ends: "지목이 없으면 방장이 받고, 답하는 봇에게는 말을 더한다", call: ["useMessenger.send"], proof: { messenger: "이 말을 받을 봇" } },
+    { id: "messenger.agenda", name: "안건 열기와 끝내기", desktop: "대화 위의 안건 띠", mobile: "같은 띠", needs: "없음", ends: "끝낸 안건의 결과가 대화에 남고 다음 말은 새 안건으로 열린다", call: ["useMessenger.openAgenda", "useMessenger.closeAgenda"], proof: { messenger: "안건 종료" } },
+    { id: "messenger.run", name: "답 멈추기와 허락·질문의 답", desktop: "답의 「멈추기」와 물음 카드", mobile: "같은 단추와 카드", needs: "답하는 중인 봇", ends: "멈춘 답은 지금까지 한 일을 남긴다", call: ["useMessenger.stop", "useMessenger.answer", "useMessenger.resolve"], proof: { "messenger-stop": "멈추기" } },
+  ],
+
   bots: [
     { id: "bots.open", name: "봇과 스킬 보관함 고르기", desktop: "왼쪽 목록", mobile: "본문의 목록과 왼쪽 패널", needs: "없음", ends: "봇이 없으면 만드는 길을 보이고, 지워진 봇이면 목록으로 돌아간다", call: ["useBotsApp.show"], proof: { bots: "스킬 보관함" } },
     { id: "bots.edit", name: "봇 만들기·고치기·끄기·지우기", desktop: "오른쪽의 설정 탭", mobile: "본문의 같은 탭", needs: "설치된 에이전트 하나", ends: "지우기는 한 번 묻는다", proof: { bots: "봇 지우기" } },
@@ -197,6 +205,7 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
 export const EXCLUDED: Record<string, string> = {
   "useSpaces.toggle": "모바일은 스페이스를 접지 않는다. 최근 대화에 스페이스 이름이 함께 보인다.",
   "useSpaces.forget": "채팅하는 PC가 바뀌면 앞 PC의 스페이스를 걷는 안쪽 동작",
+  "useMessenger.forget": "채팅하는 PC가 바뀌면 앞 PC의 대화방을 걷는 안쪽 동작",
   "useNotes.setExpanded": "모바일은 트리 대신 폴더 한 단계씩 연다.",
   "useNotes.collapseAll": "모바일은 메모 홈으로 이동한다.",
   "useNotes.revealItem": "모바일은 그 항목이 든 폴더를 연다.",

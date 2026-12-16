@@ -54,6 +54,7 @@ import iconViewer from "./public/icons/viewer.png" with { type: "file" };
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs" with { type: "file" };
 import iconCalculator from "./public/icons/calculator.png" with { type: "file" };
 import iconBots from "./public/icons/bots.png" with { type: "file" };
+import iconMessenger from "./public/icons/messenger.png" with { type: "file" };
 import iconActivity from "./public/icons/activity.png" with { type: "file" };
 import iconTasks from "./public/icons/tasks.png" with { type: "file" };
 import iconBoard from "./public/icons/board.png" with { type: "file" };
@@ -176,6 +177,7 @@ export const assets = new Map<string, Asset>([
   ["/pdf.worker.mjs", { file: pdfWorker, type: "text/javascript; charset=utf-8", cache: "public, max-age=86400" }],
   ["/icons/calculator.png", image(iconCalculator, "image/png")],
   ["/icons/bots.png", image(iconBots, "image/png")],
+  ["/icons/messenger.png", image(iconMessenger, "image/png")],
   ["/icons/activity.png", image(iconActivity, "image/png")],
   ["/icons/tasks.png", image(iconTasks, "image/png")],
   ["/icons/board.png", image(iconBoard, "image/png")],

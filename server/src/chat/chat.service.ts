@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { Inject, Injectable } from "@nestjs/common";
-import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import {
   CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, CHAT_ROUTING_VERSION, HANDOFF_POLICY_VERSION, NATIVE_BOT_ENGINE_LABELS, RelayError, botRequired, chatAskKind, chatPreviewOf, chatRequestText, parseChatSend, chatTitleOf, previewExpired, requestReused, reviewRequired, staleRoute, steerActivity,
   targetUnsupported, turnBusy,
@@ -61,7 +61,8 @@ export class ChatService {
 
   async list(userId: string, deviceId: string | null): Promise<ChatListResponse> {
     const revision = await this.revision(userId);
-    const rows = await this.db.select().from(chatThreads).where(and(eq(chatThreads.userId, userId), ...(deviceId ? [eq(chatThreads.executionDeviceId, deviceId)] : []))).orderBy(desc(chatThreads.lastMessageAt), desc(chatThreads.id));
+    // 대화방의 봇이 도는 숨은 채팅은 Messenger가 보인다.
+    const rows = await this.db.select().from(chatThreads).where(and(eq(chatThreads.userId, userId), isNull(chatThreads.roomId), ...(deviceId ? [eq(chatThreads.executionDeviceId, deviceId)] : []))).orderBy(desc(chatThreads.lastMessageAt), desc(chatThreads.id));
     const turns = await this.db.select({ turn: chatTurns, runId: chatDispatch.runId, asking: sql<boolean>`COALESCE(jsonb_array_length(${chatMessages.activity}->'asks'), 0) > 0` }).from(chatTurns)
       .innerJoin(chatDispatch, and(eq(chatDispatch.userId, chatTurns.userId), eq(chatDispatch.threadId, chatTurns.threadId), eq(chatDispatch.turnId, chatTurns.id)))
       .innerJoin(chatMessages, and(eq(chatMessages.userId, chatTurns.userId), eq(chatMessages.threadId, chatTurns.threadId), eq(chatMessages.id, chatTurns.replyId)))

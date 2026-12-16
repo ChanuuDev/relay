@@ -5458,6 +5458,148 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .botset-skills-empty > strong { font-size: var(--fs-13); font-weight: 600; }
 .botset-skills-empty > p { max-width: 36em; margin: 0; font-size: var(--fs-12); line-height: 1.6; color: var(--muted-foreground); word-break: keep-all; }
 
+/* ── Messenger 창: 왼쪽에 대화방, 오른쪽에 안건 띠와 대화 ─────────────────────
+   대화와 입력창은 채팅의 것을 그대로 쓴다. 좁은 창의 규칙도 같은 컨테이너 이름(chat)으로 함께 받는다. */
+.window[data-window="messenger"] .window-frame { container: chat / inline-size; }
+.msgr-rooms { flex: 1; min-height: 0; list-style: none; margin: 0; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.msgr-room { min-height: 52px; }
+.msgr-room-side { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 5px; flex-shrink: 0; min-width: 0; }
+.msgr-room-side time { font-size: var(--fs-10); color: var(--glass-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.msgr-count { display: inline-grid; place-items: center; min-width: 17px; height: 17px; padding: 0 5px; border-radius: 999px; background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); font-size: var(--fs-10); font-weight: 650; font-variant-numeric: tabular-nums; }
+.msgr-empty-side { flex: 1; }
+/* 봇들의 표식을 조금씩 겹쳐 놓는다. 방장이 맨 앞(왼쪽 위)이다. */
+.msgr-stack { --msgr-mark: 22px; display: inline-flex; align-items: center; flex-shrink: 0; min-width: calc(var(--msgr-mark) + 8px); }
+.msgr-stack > .chat-mark { box-shadow: 0 0 0 1.5px var(--msgr-ring, var(--background)); }
+.msgr-stack > .chat-mark + .chat-mark { margin-left: calc(var(--msgr-mark) * -.42); }
+.msgr-stack > .chat-mark:nth-child(1) { z-index: 3; }
+.msgr-stack > .chat-mark:nth-child(2) { z-index: 2; }
+.msgr-stack > .chat-mark:nth-child(3) { z-index: 1; }
+.msgr-sidebar .msgr-stack { --msgr-ring: transparent; min-width: 34px; }
+.msgr-stack-empty { display: inline-grid; place-items: center; width: var(--msgr-mark); height: var(--msgr-mark); border-radius: 28%; background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.msgr-stack-empty svg { width: 58%; height: 58%; }
+
+.msgr-bar { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 6px calc(var(--chat-edge) - 6px) 6px var(--chat-edge); flex-shrink: 0; border-bottom: 1px solid var(--border); font-size: var(--fs-12); }
+.msgr-agenda { display: flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; height: 30px; padding: 0 4px 0 10px; border-radius: 10px; background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.msgr-agenda[data-state="none"] { background: var(--glass-control-fill); color: var(--muted-foreground); padding-right: 10px; }
+.msgr-agenda-mark { width: 14px; height: 14px; flex-shrink: 0; color: var(--primary); }
+.msgr-agenda[data-state="none"] .msgr-agenda-mark { color: var(--status-done); }
+.msgr-agenda-no { flex-shrink: 0; font-size: var(--fs-11); font-weight: 650; color: var(--primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.msgr-agenda-title { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.msgr-agenda-idle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); }
+.msgr-agenda-close { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; height: 22px; margin-left: auto; padding: 0 9px 0 7px; border: none; border-radius: 7px; background: var(--background); color: var(--foreground);
+  font: inherit; font-size: var(--fs-11); font-weight: 550; white-space: nowrap; box-shadow: 0 0 0 1px var(--glass-control-border); transition: background-color .12s ease-out; }
+.msgr-agenda-close:hover { background: var(--accent); }
+.msgr-agenda-close svg { width: 12px; height: 12px; stroke-width: 2.4px; color: var(--status-done); }
+.msgr-links { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 0 2 auto; overflow: hidden; }
+.msgr-links > small { flex-shrink: 0; font-size: var(--fs-10); color: var(--muted-foreground); }
+.msgr-link { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 15em; height: 22px; padding: 0 9px 0 7px; border: none; border-radius: 999px; background: var(--background); color: var(--foreground);
+  font: inherit; font-size: var(--fs-11); box-shadow: 0 0 0 1px var(--glass-control-border); transition: background-color .12s ease-out; }
+.msgr-link:hover { background: var(--accent); }
+.msgr-link > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msgr-link svg { width: 12px; height: 12px; flex-shrink: 0; color: var(--primary); }
+.msgr-link[data-kind="note"] svg { color: #e0a100; }
+.msgr-link[data-kind="event"] svg { color: #e5484d; }
+.msgr-bar-button { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; height: 30px; padding: 0 8px 0 9px; border: none; border-radius: 9px; background: transparent; color: var(--muted-foreground);
+  font: inherit; font-size: var(--fs-11); font-weight: 550; white-space: nowrap; font-variant-numeric: tabular-nums; transition: background-color .12s ease-out, color .12s ease-out; }
+.msgr-bar-button:is(:hover, [data-state="open"]) { background: var(--accent); color: var(--foreground); }
+.msgr-bar-button svg { width: 13px; height: 13px; }
+.msgr-bar-button svg:last-child { width: 12px; height: 12px; opacity: .7; }
+.msgr-members { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 46%; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.msgr-members::-webkit-scrollbar { display: none; }
+.msgr-member { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; height: 26px; padding: 0 9px 0 5px; border-radius: 999px; background: var(--glass-control-fill); font-size: var(--fs-11); font-weight: 500; white-space: nowrap; }
+.msgr-member[data-host] { background: color-mix(in srgb, #f5b301 15%, transparent); }
+.msgr-member[data-off] { opacity: .5; }
+.msgr-member[data-off] > span { text-decoration: line-through; }
+.msgr-crown { width: 12px; height: 12px; flex-shrink: 0; color: #d99a00; fill: color-mix(in srgb, #f5b301 55%, transparent); }
+:is(.msgr-agenda-close, .msgr-link, .msgr-bar-button, .msgr-agenda-pick, .msgr-stop, .msgr-pick, .msgr-inline):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+.msgr-agenda-menu { width: min(400px, calc(100vw - 24px)); }
+.msgr-agenda-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.msgr-agenda-list > li { display: flex; flex-direction: column; gap: 6px; padding: 9px 10px; border-radius: 12px; }
+.msgr-agenda-list > li[data-current] { background: color-mix(in srgb, var(--primary) 9%, transparent); }
+.msgr-agenda-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.msgr-agenda-row > svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--primary); }
+.msgr-agenda-list > li[data-state="done"] .msgr-agenda-row > svg { color: var(--status-done); }
+.msgr-agenda-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.msgr-agenda-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); font-weight: 600; }
+.msgr-agenda-list > li[data-state="done"] .msgr-agenda-text strong { font-weight: 500; }
+.msgr-agenda-text small { font-size: var(--fs-11); color: var(--glass-text-muted); }
+.msgr-agenda-pick { flex-shrink: 0; height: 24px; padding: 0 10px; border: 1px solid var(--glass-control-border); border-radius: 999px; background: transparent; color: var(--foreground); font: inherit; font-size: var(--fs-11); font-weight: 500; white-space: nowrap; }
+.msgr-agenda-pick:hover { background: var(--accent); }
+.msgr-agenda-result { margin: 0 0 0 25px; padding: 6px 10px; border-radius: 9px; background: var(--glass-control-fill); font-size: var(--fs-11); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.msgr-agenda-list .msgr-links { margin-left: 25px; flex-wrap: wrap; overflow: visible; }
+
+/* 방에서 일어난 일: 안건의 시작과 끝, 스페이스·방장·참여 봇의 변화, 이어 둔 자료. */
+.msgr-notice { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.msgr-notice > .chat-switch { align-self: stretch; }
+.msgr-notice .chat-switch-body { gap: 7px; }
+.msgr-notice .chat-switch-body > small { color: var(--glass-text-muted); font-size: var(--fs-10); }
+.msgr-notice[data-kind="agenda-opened"] .chat-switch-body > svg { color: var(--primary); opacity: 1; }
+.msgr-notice[data-kind="agenda-closed"] .chat-switch-body > svg { color: var(--status-done); opacity: 1; }
+.msgr-notice[data-kind="host-changed"] .chat-switch-body > svg { color: #d99a00; opacity: 1; }
+.msgr-notice-result { max-width: min(100%, 46em); margin: 0; padding: 8px 13px; border-radius: 12px; background: var(--glass-control-fill); font-size: var(--fs-12); line-height: 1.6; color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
+.msgr-notice-link { display: flex; }
+.msgr-tag { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; height: 17px; padding: 0 7px; border-radius: 999px; background: var(--glass-control-fill); font-size: var(--fs-10); font-weight: 600; color: var(--muted-foreground); white-space: nowrap; }
+.msgr-tag[data-kind="host"] { background: color-mix(in srgb, #f5b301 17%, transparent); color: color-mix(in srgb, #b77f00 78%, var(--foreground)); }
+.msgr-tag svg { width: 10px; height: 10px; fill: currentColor; fill-opacity: .35; }
+.msgr-stop { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; height: 22px; margin-left: auto; padding: 0 9px 0 8px; border: 1px solid var(--glass-control-border); border-radius: 999px; background: transparent; color: var(--foreground);
+  font: inherit; font-size: var(--fs-11); font-weight: 500; white-space: nowrap; transition: background-color .12s ease-out; }
+.msgr-stop:hover { background: var(--accent); }
+.msgr-stop svg { width: 8px; height: 8px; fill: currentColor; }
+.msgr-sent-meta { gap: 8px; }
+.msgr-sent-to, .msgr-sent-agenda { font-size: var(--fs-11); color: var(--muted-foreground); }
+.msgr-sent-agenda { font-weight: 600; font-variant-numeric: tabular-nums; }
+.msgr-welcome .msgr-stack { --msgr-mark: 40px; }
+.msgr-welcome b { font-weight: 600; color: var(--foreground); }
+.msgr-composer-agenda { flex-shrink: 0; height: 22px; padding: 0 9px; border-radius: 999px; background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); font-size: var(--fs-11); font-weight: 600; line-height: 22px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.msgr-mention .chat-complete-row { cursor: pointer; }
+
+/* 새 대화방과 대화방 설정 */
+.msgr-room-dialog { width: min(560px, calc(100vw - 24px)); }
+.msgr-form { max-height: min(68vh, 620px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.msgr-form > .cal-form-label { display: flex; flex-direction: column; gap: 1px; padding-top: 8px; }
+.msgr-form-stack { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.msgr-form-stack > .cal-form-label { flex-direction: row; align-items: baseline; gap: 6px; padding-top: 4px; }
+.msgr-textarea { height: auto; min-height: 92px; padding: 8px 10px; line-height: 1.55; resize: vertical; }
+.msgr-field { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.msgr-field-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.msgr-field-line > .msgr-select[data-slot="select-trigger"] { flex: 1; width: auto; }
+.msgr-field-line [data-slot="button"] { flex-shrink: 0; }
+.msgr-field-line [data-slot="button"] svg { width: 13px; height: 13px; }
+.msgr-select[data-slot="select-trigger"] { flex: none; min-width: 0; width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--glass-control-border); border-radius: 9px; background: var(--background); font-size: var(--fs-13); }
+.msgr-workdir { display: flex; align-items: center; gap: 7px; min-height: 34px; margin: 0; padding: 6px 10px; border-radius: 9px; background: var(--glass-control-fill); font-size: var(--fs-12); line-height: 1.5; color: var(--muted-foreground); }
+.msgr-workdir > svg { width: 14px; height: 14px; flex-shrink: 0; }
+.msgr-workdir > span { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--foreground); }
+.msgr-workdir > span:only-child { color: var(--muted-foreground); }
+.msgr-workdir[data-tone="warn"] { background: color-mix(in srgb, var(--stale) 12%, transparent); }
+.msgr-inline { flex-shrink: 0; padding: 0; border: none; background: none; color: var(--primary); font: inherit; font-size: var(--fs-11); font-weight: 550; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--primary) 40%, transparent); text-underline-offset: 2px; }
+.msgr-inline:hover { text-decoration-color: currentColor; }
+.msgr-nobots { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--glass-control-border); font-size: var(--fs-12); line-height: 1.5; color: var(--muted-foreground); }
+.msgr-nobots > span { flex: 1; min-width: 0; }
+.msgr-nobots [data-slot="button"] { flex-shrink: 0; }
+.msgr-picks { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.msgr-pick { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 7px; border: 1px solid var(--glass-control-border); border-radius: 10px; background: var(--background); color: var(--foreground); font: inherit; font-size: var(--fs-12); font-weight: 500;
+  transition: background-color .12s ease-out, border-color .12s ease-out; }
+.msgr-pick:hover:not(:disabled) { background: var(--accent); }
+.msgr-pick[aria-checked="true"] { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 9%, var(--background)); }
+.msgr-pick[aria-checked="true"] .chat-space-check { border-color: var(--primary); background: var(--primary); }
+.msgr-pick:disabled { opacity: .5; }
+.msgr-pick small { font-size: var(--fs-10); color: var(--muted-foreground); }
+.msgr-form-error { grid-column: 1 / -1; }
+
+@container chat (max-width: 44em) {
+  .msgr-layout[data-pane="list"] #messenger-main, .msgr-layout[data-pane="main"] #messenger-side, .msgr-layout > .split-handle { display: none !important; }
+  .msgr-layout #messenger-side, .msgr-layout #messenger-main { flex: 1 1 auto !important; max-width: none !important; }
+  .msgr-bar { flex-wrap: wrap; gap: 6px; padding-inline: 12px; }
+  .msgr-agenda { flex: 1 1 100%; order: 0; }
+  .msgr-members { order: 1; flex: 1 1 0; max-width: none; }
+  .msgr-bar-button { order: 2; }
+  .msgr-bar > .chat-icon-button { order: 3; }
+  .msgr-links { display: none; }
+  .msgr-form { grid-template-columns: minmax(0, 1fr); gap: 6px; margin-inline: 12px; }
+  .msgr-form > .cal-form-label { flex-direction: row; align-items: baseline; gap: 6px; padding-top: 6px; }
+}
+
 /* ── Bots 창: 왼쪽에 봇과 스킬 보관함, 오른쪽에 고른 봇의 설정 ─────────────── */
 .window[data-window="bots"] .window-frame { container: bots / inline-size; }
 .bots-body { position: relative; }

@@ -1,0 +1,801 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Dialog, Popover } from "radix-ui";
+import { ArrowDown, ArrowLeft, ArrowUp, AtSign, CalendarDays, Check, ChevronDown, CircleCheckBig, CircleDot, Crown, FileText, FolderOpen, History, Layers, ListTodo, MessagesSquare, Plus, RefreshCw, Settings2, Square, Trash2, TriangleAlert, Upload, Users, X } from "lucide-react";
+import { MAX_ROOM_AGENDA_TITLE, MAX_ROOM_BOTS, MAX_ROOM_NAME, MAX_ROOM_RESULT, MAX_ROOM_TARGETS, NATIVE_BOT_ENGINE_LABELS, roomMentions, type ChatRoomActor, type ChatRoomAgenda, type ChatRoomBot, type ChatRoomLink, type ChatRoomNotice, type NativeBotEngine } from "@relay/core";
+import { Window } from "../desktop/window";
+import { SplitView } from "../desktop/split-view";
+import { ConfirmDialog } from "../desktop/confirm-dialog";
+import { Button } from "../ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { openApp } from "../../lib/app-intent";
+import { browserMode } from "../../lib/browser-mode";
+import { ChatError, useChat, type ChatAttachment, type ChatMessage } from "../../lib/chat";
+import { useSpaces } from "../../lib/chat-spaces";
+import { useChatStage } from "../../lib/chat-stage";
+import { withParticle } from "../../lib/format";
+import { useMessenger, type ChatRoom, type ChatRoomDetail, type ChatRoomMessage } from "../../lib/messenger";
+import { useNativeBots } from "../../lib/native-bots";
+import { useSoleHost } from "../../lib/sole-host";
+import { touchScreen } from "../../lib/touch";
+import { Heading, useMobileApp } from "../../mobile/slots";
+import { EngineMark } from "./chat-agent-select";
+import { AttachMenu, AttachmentChips, uploadFilesOf } from "./chat-attach";
+import { agoOf, useBotDialog } from "./chat-bots";
+import { BotSettingsDialog } from "./chat-bot-settings";
+import { useComposer, useFileDrop } from "./chat-composer";
+import { ChatEditor, type ChatEditorHandle, type ChatMark } from "./chat-editor";
+import { ChatPictures } from "./chat-lightbox";
+import { SpaceDialogs, workDirText } from "./chat-spaces";
+import { UserBubble } from "./chat-text";
+import { ReplyVia, RoomReply, type ReplyActions } from "./chat-window";
+
+/* Messenger: 방장 봇과 참여 봇이 한 방에서 안건을 처리한다. 왼쪽에 대화방 목록, 오른쪽에 고른 방의 안건·대화·입력창.
+   봇의 답은 채팅과 같은 구성 요소로 그린다(진행 과정·허락과 질문·본문). 사용자의 말은 고른 봇이, 고르지 않으면 글의 @이름이, 그것도 없으면 방장이 받는다. */
+
+// 원격 서버와 PC를 거치는 화면(브라우저 모드)은 조금 천천히 묻는다.
+const LIST_POLL_MS = browserMode ? 4_000 : 3_000;
+const WORKING_POLL_MS = browserMode ? 1_800 : 1_200;
+const IDLE_POLL_MS = browserMode ? 5_000 : 3_500;
+const PARTS_POLL_MS = 20_000;
+
+const NONE: ChatAttachment[] = [];
+const NO_SPACE = "none";
+const clock = new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit" });
+const timeOf = (at: number) => clock.format(new Date(at));
+const textOf = (error: unknown) => (error instanceof Error ? error.message : "요청을 처리하지 못했습니다.");
+const draftKey = (roomId: string) => `room:${roomId}`;
+/** 보내지 않은 글은 방마다 기억한다. 다른 방을 보고 와도 남는다. */
+const drafts = new Map<string, string>();
+
+/** 새 말을 받을 수 있는 봇. 지워졌거나 스페이스 배치가 풀렸거나 꺼 둔 봇은 받지 못한다. */
+const canReceive = (bot: ChatRoomBot) => !bot.missing && !bot.unplaced && bot.enabled;
+const hostOf = (room: ChatRoom) => room.bots.find((bot) => bot.host) ?? null;
+const actorName = (actor: ChatRoomActor) => (actor.kind === "user" ? "나" : actor.name);
+/** 「내가」·「기획 봇이」처럼 주어로 쓴다. */
+const actorDid = (actor: ChatRoomActor | null) => (!actor ? "누군가가" : actor.kind === "user" ? "내가" : withParticle(actor.name, "이", "가"));
+/** 방 목록의 둘째 줄: 마지막 말이 없으면 스페이스와 방장을 보인다. */
+const roomFacts = (room: ChatRoom) => [room.space?.name ?? null, hostOf(room) ? `방장 ${hostOf(room)!.name}` : "방장 없음", `봇 ${room.bots.length}`].filter(Boolean).join(" · ");
+
+const ROOM_ACTIONS: ReplyActions = { answer: (chatId, input) => useMessenger.getState().answer(chatId, input), resolve: (chatId, action) => useMessenger.getState().resolve(chatId, action) };
+
+/** 창이 열려 있는 동안 방 목록과 보고 있는 방을 주기적으로 맞춘다. 답하는 봇이 있으면 더 자주 묻는다. */
+function useMessengerPolling() {
+  const selected = useMessenger((state) => state.selected);
+  const working = useMessenger((state) => (state.selected ? (state.details[state.selected]?.room ?? state.rooms.find((room) => room.id === state.selected))?.state === "working" : false));
+  useEffect(() => {
+    const visible = () => document.visibilityState === "visible";
+    const parts = () => { if (visible()) { void useNativeBots.getState().refresh(); void useSpaces.getState().refresh(); } };
+    const list = () => { if (visible()) void useMessenger.getState().refresh(); };
+    // 봇이 있는 PC를 아직 모르면 채팅 목록으로 먼저 알아 온다.
+    void (useChat.getState().pc ? Promise.resolve() : useChat.getState().refresh()).then(() => { list(); parts(); });
+    const timers = [window.setInterval(list, LIST_POLL_MS), window.setInterval(parts, PARTS_POLL_MS)];
+    document.addEventListener("visibilitychange", list);
+    return () => { for (const timer of timers) window.clearInterval(timer); document.removeEventListener("visibilitychange", list); };
+  }, []);
+  useEffect(() => {
+    if (!selected) return;
+    const read = () => { if (document.visibilityState === "visible") void useMessenger.getState().load(selected); };
+    read();
+    const timer = window.setInterval(read, working ? WORKING_POLL_MS : IDLE_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [selected, working]);
+}
+
+export function MessengerWindow() {
+  return <Window id="messenger" bodyClassName="chat-body msgr-body">
+    <MessengerApp />
+  </Window>;
+}
+
+function MessengerApp() {
+  useMessengerPolling();
+  const supported = useMessenger((state) => state.supported);
+  const selected = useMessenger((state) => state.selected);
+  const settings = useBotDialog((state) => state.target);
+  const hostsSettings = useSoleHost("bot-settings");
+  const mobile = useMobileApp() !== null;
+  // 좁은 창에서는 목록과 대화 가운데 하나만 보인다.
+  const [pane, setPane] = useState<"list" | "main">(selected ? "main" : "list");
+  useEffect(() => { if (selected) setPane("main"); }, [selected]);
+
+  if (supported === false) return <div className="chat-empty chat-unavailable">
+    <span className="chat-empty-icon"><MessagesSquare aria-hidden="true" /></span>
+    <strong>이 저장소에서는 대화방을 쓸 수 없습니다</strong>
+    <span>대화방은 채팅 기록을 Relay 서버에 두는 구성에서 동작합니다. {browserMode ? "원격 Relay 서버와 봇이 있는 PC를 새 버전으로 올려 주세요." : <>설정에서 원격 서버에 연결하면 봇 여럿이 한 방에서 일하는 대화방을 만들 수 있습니다.</>}</span>
+  </div>;
+
+  return <>
+    <SplitView name="messenger" label="대화방 목록" className="chat-layout msgr-layout" data-pane={pane} defaultWidth={272} minWidth={220} maxWidth={420} minMain={380} mobile={{ title: "대화방" }}
+      side={<RoomSidebar />} main={mobile && !selected ? <section className="chat-main msgr-main" aria-label="대화방"><Heading title="Messenger" /><RoomSidebar lead /><RoomNotice /></section> : <RoomMain onBack={() => setPane("list")} />} />
+    <RoomDialogs />
+    <SpaceDialogs />
+    {hostsSettings && <BotSettingsDialog target={settings} onChanged={() => void useNativeBots.getState().refresh()}
+      onOpenChat={(thread) => { useBotDialog.getState().close(); void openApp("chat", { thread }); }}
+      onSkills={() => { useBotDialog.getState().close(); void openApp("bots", { act: "skills" }); }}
+      onClose={() => { useBotDialog.getState().close(); void useNativeBots.getState().refresh(); }} />}
+    <ChatPictures menu={!mobile} />
+  </>;
+}
+
+/** 방에 있는 봇들의 표식을 겹쳐 보인다. 방장이 맨 앞이다. */
+function RoomMark({ bots, size = 22 }: { bots: readonly ChatRoomBot[]; size?: number }) {
+  const shown = [...bots].sort((a, b) => Number(b.host) - Number(a.host)).slice(0, 3);
+  return <span className="msgr-stack" data-count={shown.length} style={{ "--msgr-mark": `${size}px` } as React.CSSProperties} aria-hidden="true">
+    {shown.length ? shown.map((bot) => <EngineMark key={bot.botId} engine={bot.engine} size={size} />) : <span className="msgr-stack-empty"><Users /></span>}
+  </span>;
+}
+
+/** 대화방 목록. lead는 이 목록이 화면의 본문일 때다(모바일의 첫 화면). */
+function RoomSidebar({ lead = false }: { lead?: boolean }) {
+  const rooms = useMessenger((state) => state.rooms);
+  const selected = useMessenger((state) => state.selected);
+  const loaded = useMessenger((state) => state.loaded);
+  const offline = useMessenger((state) => state.offline);
+  const [refreshing, setRefreshing] = useState(false);
+  const make = () => useMessenger.getState().show({ mode: "create" });
+  async function refresh() {
+    setRefreshing(true);
+    try { useMessenger.setState({ listTag: null }); await useMessenger.getState().refresh(); } finally { setRefreshing(false); }
+  }
+
+  return <aside className="chat-sidebar msgr-sidebar material-chrome" data-lead={lead || undefined} aria-label="대화방 목록">
+    <div className="chat-sidebar-head">
+      <span>대화방</span>
+      <div className="chat-sidebar-tools">
+        <button type="button" className="chat-icon-button" aria-label="새 대화방" title="새 대화방" onClick={make}><Plus aria-hidden="true" /></button>
+        <button type="button" className="chat-icon-button" aria-label="대화방 목록 새로 고침" title="새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
+      </div>
+    </div>
+    {rooms.length > 0 ? <ul className="msgr-rooms" aria-label="대화방">
+      {rooms.map((room) => <li key={room.id}>
+        <button type="button" className="bots-row msgr-room" data-room={room.id} aria-current={selected === room.id ? "true" : undefined} title={room.name} onClick={() => useMessenger.getState().select(room.id)}>
+          <RoomMark bots={room.bots} />
+          <span className="bots-row-text"><strong>{room.name}</strong><small>{room.preview || roomFacts(room)}</small></span>
+          <span className="msgr-room-side">
+            {room.messageCount > 0 && <time dateTime={new Date(room.lastMessageAt).toISOString()}>{agoOf(room.lastMessageAt)}</time>}
+            {room.state === "working" ? <span className="chat-dot" data-state="working" role="img" aria-label="답하는 중" />
+              : room.hostIssue ? <span className="chat-bot-tag" data-tone="warn">방장 확인</span>
+              : room.openAgendas > 0 && <span className="msgr-count" title={`열린 안건 ${room.openAgendas}개`} aria-label={`열린 안건 ${room.openAgendas}개`}>{room.openAgendas}</span>}
+          </span>
+        </button>
+      </li>)}
+    </ul> : <div className="chat-empty chat-empty-side msgr-empty-side">
+      <span className="chat-empty-icon"><MessagesSquare aria-hidden="true" /></span>
+      <strong>{loaded ? "아직 대화방이 없습니다" : "대화방을 찾는 중…"}</strong>
+      {loaded && lead && <>
+        <span>방장 봇과 참여 봇을 한 방에 모아 안건을 맡겨 보세요.</span>
+        <Button type="button" size="xs" onClick={make}><Plus aria-hidden="true" />새 대화방</Button>
+      </>}
+    </div>}
+    <div className="notes-footer chat-footer">
+      <span>대화방 {rooms.length}개{offline ? " · 연결 끊김" : ""}</span>
+      <span className="chat-footer-dot" data-state={loaded && !offline ? "ok" : "warn"} aria-hidden="true" />
+    </div>
+  </aside>;
+}
+
+function RoomNotice() {
+  const notice = useMessenger((state) => state.notice);
+  if (!notice) return null;
+  return <div className="chat-notice" role="alert"><TriangleAlert aria-hidden="true" /><span>{notice}</span>
+    <button type="button" className="chat-icon-button" aria-label="알림 닫기" onClick={() => useMessenger.getState().say(null)}><X aria-hidden="true" /></button></div>;
+}
+
+function RoomMain({ onBack }: { onBack: () => void }) {
+  const selected = useMessenger((state) => state.selected);
+  const detail = useMessenger((state) => (state.selected ? state.details[state.selected] : undefined));
+  const listed = useMessenger((state) => (state.selected ? state.rooms.find((room) => room.id === state.selected) : undefined));
+  const loaded = useMessenger((state) => state.loaded);
+  const mobile = useMobileApp() !== null;
+  const room = detail?.room ?? listed;
+  // 다음 말을 이을 안건. null이면 가장 최근에 열린 안건에 잇고, 열린 안건이 없으면 그 말로 새 안건이 열린다.
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => { setPicked(null); }, [selected]);
+  const agendas = detail?.agendas ?? [];
+  const open = agendas.filter((agenda) => agenda.state === "open");
+  const current = open.find((agenda) => agenda.id === picked) ?? open[open.length - 1] ?? null;
+  const [dropping, dropHandlers] = useFileDrop((files) => { if (selected) void useComposer.getState().upload(draftKey(selected), files); });
+
+  if (!selected || !room) return <section className="chat-main msgr-main" aria-label="대화방">
+    <div className="chat-empty">
+      <span className="chat-empty-icon"><MessagesSquare aria-hidden="true" /></span>
+      <strong>{selected && !loaded ? "대화방을 불러오는 중…" : "봇들과 한 방에서 일해 보세요"}</strong>
+      {(!selected || loaded) && <>
+        <span>대화방에는 <b>방장</b>과 참여 봇이 있습니다. 말을 보내면 방장이 받고, <b>@이름</b>으로 지목한 봇이 있으면 그 봇이 답합니다. 일은 <b>안건</b>으로 묶어 시작하고 끝냅니다.</span>
+        <Button type="button" size="xs" onClick={() => useMessenger.getState().show({ mode: "create" })}><Plus aria-hidden="true" />새 대화방</Button>
+      </>}
+      <Button type="button" variant="ghost" size="xs" className="chat-back" onClick={onBack}><ArrowLeft aria-hidden="true" />대화방 목록</Button>
+    </div>
+    <RoomNotice />
+  </section>;
+
+  return <section className="chat-main msgr-main" aria-label={`${room.name} 대화방`} data-room={room.id} data-dropping={dropping || undefined} {...dropHandlers}>
+    {mobile ? <Heading title={room.name} subtitle={roomFacts(room)} /> : <RoomHead room={room} onBack={onBack} />}
+    <RoomBar room={room} agendas={agendas} current={current} compact={mobile} onPick={setPicked} />
+    <ReplyVia.Provider value={ROOM_ACTIONS}>
+      <RoomStage key={room.id} room={room} detail={detail}>
+        <RoomNotice />
+        <RoomComposer key={room.id} room={room} detail={detail} agenda={picked && current?.id === picked ? current : null} />
+      </RoomStage>
+    </ReplyVia.Provider>
+    {dropping && <div className="chat-drop" aria-hidden="true"><span><Upload />놓으면 이 말에 붙입니다</span></div>}
+  </section>;
+}
+
+function RoomHead({ room, onBack }: { room: ChatRoom; onBack: () => void }) {
+  const folder = room.space ? room.space.workDirName ?? null : null;
+  return <header className="chat-head msgr-head">
+    <Button type="button" variant="ghost" size="icon-xs" className="chat-back" aria-label="대화방 목록으로" onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>
+    <RoomMark bots={room.bots} size={26} />
+    <div className="chat-head-text">
+      <h2 className="chat-title" title={room.name}>{room.name}</h2>
+      <p className="chat-subtitle">{[room.space ? `${room.space.name}${folder ? ` / ${folder}` : ""}` : "스페이스 미지정", hostOf(room) ? `방장 ${hostOf(room)!.name}` : "방장 없음", `참여 봇 ${room.bots.filter((bot) => !bot.host).length}`].join(" · ")}</p>
+    </div>
+    <div className="chat-head-actions">
+      <button type="button" className="chat-icon-button" aria-label="대화방 설정" title="대화방 설정: 이름·스페이스·방장·참여 봇" onClick={() => useMessenger.getState().show({ mode: "settings", id: room.id })}><Settings2 aria-hidden="true" /></button>
+    </div>
+  </header>;
+}
+
+const LINK_ICONS = { task: ListTodo, note: FileText, event: CalendarDays } as const;
+const LINK_LABELS = { task: "Task", note: "메모", event: "일정" } as const;
+function openLink(link: ChatRoomLink) {
+  if (link.kind === "task") void openApp("tasks", { id: link.id });
+  else if (link.kind === "note") void openApp("notes", { id: link.id });
+  else void openApp("calendar", { id: link.id });
+}
+function LinkChip({ link }: { link: ChatRoomLink }) {
+  const Icon = LINK_ICONS[link.kind];
+  return <button type="button" className="msgr-link" data-kind={link.kind} title={`${LINK_LABELS[link.kind]} 열기: ${link.title}`} onClick={() => openLink(link)}><Icon aria-hidden="true" /><span>{link.title || LINK_LABELS[link.kind]}</span></button>;
+}
+
+/** 대화 위의 띠: 지금 안건과 그 자료, 안건 목록, 방의 봇. compact는 머리 줄이 없는 화면(모바일)이라 설정 단추도 여기에 둔다. */
+function RoomBar({ room, agendas, current, compact, onPick }: { room: ChatRoom; agendas: readonly ChatRoomAgenda[]; current: ChatRoomAgenda | null; compact: boolean; onPick: (id: string | null) => void }) {
+  const [listing, setListing] = useState(false);
+  const [closing, setClosing] = useState<ChatRoomAgenda | null>(null);
+  const [adding, setAdding] = useState(false);
+  const open = agendas.filter((agenda) => agenda.state === "open");
+  const done = agendas.filter((agenda) => agenda.state === "done");
+  return <div className="msgr-bar" role="group" aria-label="안건과 참여 봇">
+    <div className="msgr-agenda" data-state={current ? "open" : "none"}>
+      {current ? <>
+        <CircleDot aria-hidden="true" className="msgr-agenda-mark" />
+        <span className="msgr-agenda-no">안건 #{current.number}</span>
+        <strong className="msgr-agenda-title" title={current.title}>{current.title}</strong>
+        {current.links.length > 0 && <span className="msgr-links" aria-label="이어 둔 자료">{current.links.slice(0, 3).map((link) => <LinkChip key={`${link.kind}:${link.id}`} link={link} />)}
+          {current.links.length > 3 && <small>+{current.links.length - 3}</small>}</span>}
+        <button type="button" className="msgr-agenda-close" title="이 안건을 끝냅니다. 방은 그대로 남습니다." onClick={() => setClosing(current)}><Check aria-hidden="true" />안건 종료</button>
+      </> : <>
+        <CircleCheckBig aria-hidden="true" className="msgr-agenda-mark" />
+        <span className="msgr-agenda-idle">열린 안건이 없습니다. 말을 보내면 새 안건이 열립니다.</span>
+      </>}
+    </div>
+    <Popover.Root open={listing} onOpenChange={setListing}>
+      <Popover.Trigger asChild><button type="button" className="msgr-bar-button" aria-label={`안건 목록: 열림 ${open.length}개, 끝남 ${done.length}개`} title="안건 목록"><History aria-hidden="true" /><span>안건 {agendas.length}</span><ChevronDown aria-hidden="true" /></button></Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content className="chat-agent-menu msgr-agenda-menu material-menu" side="bottom" align="end" sideOffset={8} collisionPadding={12} aria-label="안건 목록">
+          <div className="chat-agent-title"><strong>안건</strong><span>열림 {open.length} · 끝남 {done.length}</span></div>
+          {agendas.length ? <ul className="msgr-agenda-list">
+            {[...open].reverse().concat([...done].reverse()).map((agenda) => <li key={agenda.id} data-state={agenda.state} data-current={agenda.id === current?.id || undefined}>
+              <div className="msgr-agenda-row">
+                {agenda.state === "open" ? <CircleDot aria-hidden="true" /> : <CircleCheckBig aria-hidden="true" />}
+                <span className="msgr-agenda-text"><strong>#{agenda.number} {agenda.title}</strong>
+                  <small>{agenda.state === "open" ? `${actorDid(agenda.openedBy)} 엶 · ${agoOf(agenda.createdAt)}` : `${actorDid(agenda.closedBy)} 끝냄 · ${agoOf(agenda.closedAt ?? agenda.createdAt)}`}</small></span>
+                {agenda.state === "open" && (agenda.id === current?.id ? <span className="chat-bot-tag">이어 가는 중</span>
+                  : <button type="button" className="msgr-agenda-pick" onClick={() => { onPick(agenda.id); setListing(false); }}>이 안건에 잇기</button>)}
+              </div>
+              {agenda.result && <p className="msgr-agenda-result">{agenda.result}</p>}
+              {agenda.links.length > 0 && <div className="msgr-links">{agenda.links.map((link) => <LinkChip key={`${link.kind}:${link.id}`} link={link} />)}</div>}
+            </li>)}
+          </ul> : <div className="chat-agent-empty"><span>아직 안건이 없습니다. 첫 말을 보내면 그 말로 안건이 열립니다.</span></div>}
+          <div className="chat-bot-foot"><span>안건이 끝나도 방과 대화는 남습니다</span><button type="button" className="chat-bot-place" onClick={() => { setListing(false); setAdding(true); }}><Plus aria-hidden="true" />새 안건</button></div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+    <ul className="msgr-members" aria-label="방의 봇">
+      {room.bots.map((bot) => <li key={bot.botId} className="msgr-member" data-bot={bot.botId} data-host={bot.host || undefined} data-off={canReceive(bot) ? undefined : ""} data-busy={bot.busy || undefined}
+        title={[bot.host ? "방장" : "참여 봇", NATIVE_BOT_ENGINE_LABELS[bot.engine], bot.missing ? "지워졌거나 이 PC에 없는 봇" : bot.unplaced ? "스페이스 배치가 풀려 새 말을 받지 않습니다" : !bot.enabled ? "꺼 둔 봇" : bot.busy ? "답하는 중" : null, bot.description || null].filter(Boolean).join(" · ")}>
+        <EngineMark engine={bot.engine} size={16} /><span>{bot.name}</span>{bot.host && <Crown aria-label="방장" className="msgr-crown" />}{bot.busy && <span className="chat-dot" data-state="working" role="img" aria-label="답하는 중" />}
+      </li>)}
+    </ul>
+    {compact && <button type="button" className="chat-icon-button" aria-label="대화방 설정" title="대화방 설정" onClick={() => useMessenger.getState().show({ mode: "settings", id: room.id })}><Settings2 aria-hidden="true" /></button>}
+    <AgendaCloseDialog roomId={room.id} agenda={closing} onClose={() => setClosing(null)} />
+    <AgendaOpenDialog roomId={room.id} open={adding} onOpened={(id) => onPick(id)} onClose={() => setAdding(false)} />
+  </div>;
+}
+
+/** 안건을 끝낸다. 결과를 적어 두면 방에 남고 봇도 이어 읽는다. */
+function AgendaCloseDialog({ roomId, agenda, onClose }: { roomId: string; agenda: ChatRoomAgenda | null; onClose: () => void }) {
+  const last = useRef(agenda);
+  if (agenda) last.current = agenda;
+  const shown = agenda ?? last.current;
+  const [result, setResult] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (agenda) setResult(""); }, [agenda?.id]);
+  async function save() {
+    if (!shown || busy) return;
+    setBusy(true);
+    try { if (await useMessenger.getState().closeAgenda(roomId, shown.id, result.trim() || null)) onClose(); } finally { setBusy(false); }
+  }
+  return <Dialog.Root open={Boolean(agenda)} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog.Portal>
+      <div className="confirm-overlay planner-overlay" aria-hidden="true" />
+      <Dialog.Content className="planner-dialog chat-space-dialog msgr-dialog material-menu" aria-describedby="msgr-close-note">
+        <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
+          <div className="planner-dialog-head">
+            <span className="chat-space-mark" aria-hidden="true"><CircleCheckBig /></span>
+            <Dialog.Title className="properties-title">안건 종료</Dialog.Title>
+            <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>
+          </div>
+          <div className="chat-space-form msgr-form-stack planner-prop-card">
+            <p id="msgr-close-note" className="chat-space-hint">「#{shown?.number} {shown?.title}」을 끝냅니다. 방과 대화는 그대로 남고, 다음 말은 새 안건으로 열립니다.</p>
+            <label className="cal-form-label" htmlFor="msgr-close-result">결과<small>선택</small></label>
+            <textarea id="msgr-close-result" className="chat-space-input msgr-textarea" rows={4} maxLength={MAX_ROOM_RESULT} value={result} autoFocus placeholder="정한 것, 남은 일을 한두 줄로 적어 둘 수 있습니다" onChange={(event) => setResult(event.target.value)} />
+          </div>
+          <div className="planner-dialog-foot">
+            <span className="planner-dialog-spacer" />
+            <Dialog.Close asChild><Button type="button" size="sm" variant="outline">취소</Button></Dialog.Close>
+            <Button type="submit" size="sm" disabled={busy}>안건 종료</Button>
+          </div>
+        </form>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}
+
+/** 말을 보내기 전에 안건부터 연다. 열어 둔 안건에 다음 말이 이어진다. */
+function AgendaOpenDialog({ roomId, open, onOpened, onClose }: { roomId: string; open: boolean; onOpened: (id: string) => void; onClose: () => void }) {
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) setTitle(""); }, [open]);
+  async function save() {
+    const name = title.trim();
+    if (!name || busy) return;
+    setBusy(true);
+    try {
+      if (!await useMessenger.getState().openAgenda(roomId, name)) return;
+      const made = useMessenger.getState().details[roomId]?.agendas.findLast((agenda) => agenda.state === "open" && agenda.title === name);
+      if (made) onOpened(made.id);
+      onClose();
+    } finally { setBusy(false); }
+  }
+  return <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog.Portal>
+      <div className="confirm-overlay planner-overlay" aria-hidden="true" />
+      <Dialog.Content className="planner-dialog chat-space-dialog msgr-dialog material-menu" aria-describedby={undefined}>
+        <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
+          <div className="planner-dialog-head">
+            <span className="chat-space-mark" aria-hidden="true"><CircleDot /></span>
+            <Dialog.Title className="properties-title">새 안건</Dialog.Title>
+            <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>
+          </div>
+          <div className="chat-space-form planner-prop-card">
+            <label className="cal-form-label" htmlFor="msgr-agenda-title">안건</label>
+            <input id="msgr-agenda-title" className="chat-space-input" value={title} autoFocus maxLength={MAX_ROOM_AGENDA_TITLE} placeholder="예: 결제 흐름 검토" required onChange={(event) => setTitle(event.target.value)} />
+          </div>
+          <div className="planner-dialog-foot">
+            <span className="planner-dialog-spacer" />
+            <Dialog.Close asChild><Button type="button" size="sm" variant="outline">취소</Button></Dialog.Close>
+            <Button type="submit" size="sm" disabled={busy || !title.trim()}>안건 열기</Button>
+          </div>
+        </form>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}
+
+/** 방에서 일어난 일 한 줄(안건·스페이스·방장·참여 봇·자료). */
+function noticeText(notice: ChatRoomNotice): { icon: ReactNode; body: ReactNode; note?: string | null } {
+  switch (notice.kind) {
+    case "agenda-opened": return { icon: <CircleDot aria-hidden="true" />, body: <><b>안건 #{notice.number}</b><span>{notice.title}</span><small>{actorDid(notice.by)} 엶</small></> };
+    case "agenda-closed": return { icon: <CircleCheckBig aria-hidden="true" />, body: <><b>안건 #{notice.number} 종료</b><span>{notice.title}</span><small>{actorDid(notice.by)} 끝냄</small></>, note: notice.result ?? null };
+    case "space-changed": return { icon: <Layers aria-hidden="true" />, body: <><b>스페이스 변경</b><span>{notice.from ?? "미지정"} → {notice.to ?? "미지정"}</span><small>다음 말부터 새 세션으로 시작합니다</small></> };
+    case "host-changed": return { icon: <Crown aria-hidden="true" />, body: <><b>방장 변경</b><span>{notice.from ?? "없음"} → {notice.to ?? "없음"}</span></> };
+    case "bots-changed": return { icon: <Users aria-hidden="true" />, body: <><b>참여 봇 변경</b><span>{[notice.joined.length ? `들어옴: ${notice.joined.join(", ")}` : null, notice.left.length ? `나감: ${notice.left.join(", ")}` : null].filter(Boolean).join(" · ")}</span></> };
+    case "linked": return { icon: <FileText aria-hidden="true" />, body: <><b>{LINK_LABELS[notice.link.kind]} 연결</b><span>{notice.link.title}</span><small>안건 #{notice.number} · {actorName(notice.by)}</small></> };
+  }
+}
+function NoticeLine({ message }: { message: ChatRoomMessage }) {
+  if (!message.notice) return null;
+  const { icon, body, note } = noticeText(message.notice);
+  return <div className="msgr-notice" data-message-id={message.id} data-kind={message.notice.kind} role="note">
+    <div className="chat-switch"><span className="chat-switch-body">{icon}{body}</span></div>
+    {note && <p className="msgr-notice-result">{note}</p>}
+    {message.notice.kind === "linked" && <div className="msgr-notice-link"><LinkChip link={message.notice.link} /></div>}
+  </div>;
+}
+
+/** 방의 봇 답을 채팅의 답과 같은 꼴로 바꾼다. 물음과 멈추기는 그 봇의 이 방 실행 채팅(chatId)으로 간다. */
+const replyOf = (message: ChatRoomMessage): ChatMessage => ({
+  id: message.id, threadId: message.chatId ?? "", seq: message.seq, role: "assistant", state: message.state ?? "failed", text: message.text, attachments: message.attachments,
+  activity: message.activity ?? null, error: message.error ?? null, createdAt: message.createdAt, updatedAt: message.updatedAt,
+  ...(message.turnId ? { turnId: message.turnId } : {}), engine: message.engine ?? null, observedModel: message.observedModel ?? null, botId: message.botId ?? null, botName: message.botName ?? null,
+});
+
+function RoomStage({ room, detail, children }: { room: ChatRoom; detail: ChatRoomDetail | undefined; children: ReactNode }) {
+  const messages = detail?.messages ?? [];
+  const agendas = detail?.agendas ?? [];
+  const numbers = useMemo(() => new Map(agendas.map((agenda) => [agenda.id, agenda.number])), [agendas]);
+  const engines = useMemo(() => new Map(room.bots.map((bot) => [bot.botId, bot.engine])), [room.bots]);
+  const hostId = room.hostBotId;
+  const replies = messages.filter((message) => message.role === "bot");
+  const live = replies.filter((message) => message.state === "working");
+  const last = replies[replies.length - 1];
+  const view = useChatStage({
+    // 바뀐 것을 한 값으로: 말 수, 답하는 중인 답들과 마지막 답의 상태·길이·진행 과정.
+    signature: `${messages.length}:${[...live, ...(last && !live.includes(last) ? [last] : [])].map((item) => `${item.id}.${item.state}.${item.text.length}.${item.activity?.tools ?? 0}.${item.activity?.notes.length ?? 0}.${item.activity?.steps?.length ?? 0}.${item.activity?.asks?.length ?? 0}`).join("|")}`,
+    asked: messages.findLast((message) => message.role === "user")?.id,
+    mark: `${replies.filter((message) => message.state !== "working").length}:${live.reduce((sum, item) => sum + (item.activity?.asks?.length ?? 0), 0)}`,
+  });
+  const host = hostOf(room);
+  // 말마다, 바로 앞의 말과 안건이 다르면 어느 안건의 말인지 보인다(안건을 여럿 열어 번갈아 말할 때).
+  let before: string | null | undefined;
+
+  return <div className="chat-stage msgr-stage" ref={view.stage}>
+    <div className="chat-scroll" ref={view.scroller} onScroll={view.onScroll} onFocus={view.onFocus} tabIndex={-1}>
+      <div className="chat-column" role="log" aria-label="대화 내용" aria-live="polite">
+        {!detail ? <div className="chat-empty chat-empty-inline"><span>불러오는 중…</span></div>
+          : !messages.length ? <div className="chat-welcome msgr-welcome">
+            <RoomMark bots={room.bots} size={40} />
+            <strong>{room.name}</strong>
+            <span>{host ? <>말을 보내면 방장 <b>{host.name}</b>{withParticle(host.name, "이", "가").slice(host.name.length)} 받습니다. 다른 봇에게 맡기려면 <b>@이름</b>으로 지목하세요.</> : "방장이 없습니다. 대화방 설정에서 방장을 정하거나 @이름으로 봇을 지목해 주세요."}</span>
+            <ul className="chat-tips" aria-label="할 수 있는 일">
+              <li><AtSign aria-hidden="true" />봇 지목하기</li>
+              <li><Users aria-hidden="true" />여러 봇에게 한 번에</li>
+              <li><CircleDot aria-hidden="true" />안건으로 묶기</li>
+              <li><Plus aria-hidden="true" />메모·파일 붙이기</li>
+            </ul>
+          </div>
+          : messages.map((message) => {
+            if (message.role === "notice") { before = undefined; return <NoticeLine key={message.id} message={message} />; }
+            const agenda = message.agendaId !== before && before !== undefined && message.agendaId ? numbers.get(message.agendaId) : undefined;
+            before = message.agendaId;
+            if (message.role === "user") return <article key={message.id} className="chat-msg" data-message-id={message.id} data-role="user" aria-label="내가 보낸 말">
+              <AttachmentChips items={message.attachments} />
+              {message.text && <div className="chat-bubble-line"><UserBubble text={message.text} attachments={message.attachments} relayBotId={null} /></div>}
+              <div className="chat-sent-meta msgr-sent-meta">
+                {agenda !== undefined && <span className="msgr-sent-agenda">안건 #{agenda}</span>}
+                {Boolean(message.to?.length) && <span className="msgr-sent-to" data-steered={message.steered || undefined}>{message.steered ? "하던 일에 더함 · " : ""}{message.to!.map((bot) => bot.name).join(", ")}에게</span>}
+                <time className="chat-msg-time" dateTime={new Date(message.createdAt).toISOString()}>{timeOf(message.createdAt)}</time>
+              </div>
+            </article>;
+            const pending = message.state === "working";
+            return <RoomReply key={message.id} message={replyOf(message)} name={message.botName ?? "봇"} unsure={message.pending?.state === "uncertain"} ownEngine={(message.botId && engines.get(message.botId)) || null}
+              tag={<>{message.botId === hostId && <span className="msgr-tag" data-kind="host"><Crown aria-hidden="true" />방장</span>}{agenda !== undefined && <span className="msgr-tag">안건 #{agenda}</span>}</>}
+              actions={pending && message.chatId ? <button type="button" className="msgr-stop" title="이 봇의 답을 멈춥니다. 지금까지 한 일은 남습니다." onClick={() => void useMessenger.getState().stop(message)}><Square aria-hidden="true" />멈추기</button> : undefined} />;
+          })}
+      </div>
+    </div>
+    <div className="chat-fade" aria-hidden="true"><i /><i /><i /></div>
+    {(view.away || view.fresh) && <button type="button" className="chat-jump material-control" data-fresh={view.fresh || undefined} aria-label={view.fresh ? "새 답 보기" : "맨 아래로"} title="맨 아래로" onClick={view.toEnd}>{view.fresh && <span>새 답</span>}<ArrowDown aria-hidden="true" /></button>}
+    <div className="chat-dock" ref={view.dock}>{children}</div>
+  </div>;
+}
+
+/** 캐럿 앞의 `@글자`. 봇을 지목하려고 적는 중이다. */
+function mentionAt(text: string, caret: number | null): { start: number; query: string } | null {
+  if (caret === null) return null;
+  const found = /(?:^|\s)@([^\s@]{0,40})$/.exec(text.slice(0, caret));
+  return found ? { start: caret - found[1]!.length - 1, query: found[1]! } : null;
+}
+/** 글에 적힌 `@봇 이름`의 자리. 긴 이름부터 찾아, 다른 이름을 품은 이름이 잘려 표시되지 않게 한다. */
+function mentionMarks(text: string, bots: readonly ChatRoomBot[]): ChatMark[] {
+  const marks: ChatMark[] = [];
+  for (const bot of [...bots].sort((a, b) => b.name.length - a.name.length)) {
+    const mark = `@${bot.name.trim()}`;
+    if (mark.length < 2) continue;
+    for (let at = text.indexOf(mark); at >= 0; at = text.indexOf(mark, at + mark.length)) {
+      if (!marks.some((item) => at < item.end && at + mark.length > item.start)) marks.push({ start: at, end: at + mark.length, kind: "file" });
+    }
+  }
+  return marks.sort((a, b) => a.start - b.start);
+}
+
+/** 보내기를 눌러도 초점을 입력 칸에 두어, 이어 말할 때 휴대폰 키보드가 내려갔다 올라오지 않게 한다. */
+const keepKeyboard = (event: React.MouseEvent) => event.preventDefault();
+
+function RoomComposer({ room, detail, agenda }: { room: ChatRoom; detail: ChatRoomDetail | undefined; /** 골라 둔 안건. 없으면 가장 최근에 열린 안건에 잇는다. */ agenda: ChatRoomAgenda | null }) {
+  const key = draftKey(room.id);
+  const [text, setText] = useState(() => drafts.get(key) ?? "");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [caret, setCaret] = useState<number | null>(null);
+  const [dismissed, setDismissed] = useState<number | null>(null);
+  const [active, setActive] = useState(0);
+  const [choosing, setChoosing] = useState(false);
+  const editor = useRef<ChatEditorHandle>(null);
+  const attachments = useComposer((state) => state.attached[key] ?? NONE);
+  const uploading = useComposer((state) => state.uploading[key] ?? 0);
+  const posting = useMessenger((state) => state.posting);
+  const offline = useMessenger((state) => state.offline);
+  const members = useMemo(() => room.bots.filter(canReceive), [room.bots]);
+  const host = hostOf(room);
+  // 빠졌거나 받을 수 없게 된 봇은 고른 것에서 뺀다.
+  const chosen = picked.filter((id) => members.some((bot) => bot.botId === id));
+  const mentioned = useMemo(() => roomMentions(text, members), [text, members]);
+  const targets = (chosen.length ? chosen : mentioned).slice(0, MAX_ROOM_TARGETS);
+  const receivers = targets.map((id) => members.find((bot) => bot.botId === id)!).filter(Boolean);
+  const toHost = !receivers.length;
+  const blocked = toHost && Boolean(room.hostIssue || !host);
+  const working = room.state === "working";
+  // 답하는 중인 봇에게는 말을 더한다. 그 답이 아직 말을 받을 준비가 되지 않았으면(막 시작했거나 말을 더 받지 못하는 에이전트) 기다린다.
+  const busy = (receivers.length ? receivers : host ? [host] : []).filter((bot) => bot.busy);
+  const waiting = busy.some((bot) => {
+    const reply = detail?.messages.findLast((message) => message.role === "bot" && message.botId === bot.botId && message.state === "working");
+    return !reply?.activity?.open || (reply.pending != null && reply.pending.state !== "accepted");
+  });
+  const steering = busy.length > 0 && !waiting;
+  const marks = useMemo(() => mentionMarks(text, members), [text, members]);
+  const ready = !posting && !offline && !blocked && !waiting && !uploading && (text.trim().length > 0 || attachments.length > 0);
+
+  const typing = mentionAt(text, caret);
+  const trigger = typing && typing.start !== dismissed ? typing : null;
+  const options = useMemo(() => (trigger ? members.filter((bot) => bot.name.toLowerCase().includes(trigger.query.toLowerCase())) : []), [trigger?.query, trigger?.start, members]);
+  useEffect(() => { setActive(0); }, [trigger?.query, trigger?.start]);
+  useEffect(() => { if (dismissed !== null && typing?.start !== dismissed) setDismissed(null); }, [typing?.start, dismissed]);
+
+  const focusArea = () => { if (!touchScreen) editor.current?.focus(); };
+  useEffect(focusArea, []);
+  function change(value: string) {
+    setText(value);
+    if (value) drafts.set(key, value); else drafts.delete(key);
+  }
+  function mention(bot: ChatRoomBot) {
+    if (!trigger) return;
+    const end = caret ?? text.length, insert = `@${bot.name} `;
+    const next = text.slice(0, trigger.start) + insert + text.slice(end);
+    editor.current?.rewrite({ text: next, caret: trigger.start + insert.length });
+    setCaret(trigger.start + insert.length);
+  }
+  function onKey(event: globalThis.KeyboardEvent): boolean {
+    if (!trigger || !options.length || event.isComposing) return false;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setActive((index) => (index + (event.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return true; }
+    if (event.key === "Enter" || event.key === "Tab") { event.preventDefault(); mention(options[active] ?? options[0]!); return true; }
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setDismissed(trigger.start); return true; }
+    return false;
+  }
+  function toggle(item: ChatAttachment) { useComposer.getState().toggle(key, item); }
+  function onFiles(data: DataTransfer): boolean {
+    const files = uploadFilesOf(data);
+    if (files.length) void useComposer.getState().upload(key, files);
+    return files.length > 0;
+  }
+  async function submit(event?: { preventDefault(): void }) {
+    event?.preventDefault();
+    if (!ready) return;
+    const sent = { text, attachments };
+    const posted = await useMessenger.getState().send(room.id, { text: text.trim(), attachments, to: chosen.slice(0, MAX_ROOM_TARGETS), ...(agenda ? { agenda: { id: agenda.id } } : {}) });
+    if (posted) {
+      useComposer.getState().settle(key, sent.text, sent.attachments);
+      drafts.delete(key);
+      setText((value) => (value === sent.text ? "" : value));
+      setCaret(null);
+      setPicked([]);
+    }
+    focusArea();
+  }
+  function stopAll() {
+    for (const message of detail?.messages ?? []) if (message.role === "bot" && message.state === "working") void useMessenger.getState().stop(message);
+  }
+  const flip = (id: string) => setPicked((current) => (current.includes(id) ? current.filter((item) => item !== id) : current.length >= MAX_ROOM_TARGETS ? current : [...current, id]));
+
+  const label = receivers.length ? receivers.length > 1 ? `${receivers[0]!.name} 외 ${receivers.length - 1}` : receivers[0]!.name : host ? `방장 · ${host.name}` : "받을 봇 선택";
+  const placeholder = blocked ? "Pick a bot to send to..." : waiting ? "Waiting for reply..." : steering ? "Add a follow-up..." : "Message the room...";
+  return <form className="chat-composer msgr-composer" onSubmit={(event) => void submit(event)}>
+    <div className="chat-composer-top">
+      <AttachmentChips items={attachments} pending={uploading} onRemove={toggle} />
+      {room.space?.workDirName && <span className="chat-workdir" title={`${room.space.name} 스페이스의 작업 디렉토리`}><FolderOpen aria-hidden="true" /><span>{room.space.workDirName}</span></span>}
+    </div>
+    {room.hostIssue && <div className="chat-route chat-workdir-issue" role="alert">
+      <p className="chat-route-warn"><TriangleAlert aria-hidden="true" /><span>{room.hostIssue} 지목한 봇에게는 보낼 수 있습니다.</span></p>
+      <button type="button" className="chat-route-scope" onClick={() => useMessenger.getState().show({ mode: "settings", id: room.id })}>대화방 설정</button>
+    </div>}
+    <div className="chat-input">
+      {trigger && options.length > 0 && <div className="chat-complete msgr-mention material-menu" onMouseDown={(event) => event.preventDefault()}>
+        <div className="chat-complete-head"><AtSign aria-hidden="true" /><strong>봇 지목</strong><span className="chat-complete-where">지목한 봇이 이 말을 받습니다</span></div>
+        <div className="chat-complete-list" role="listbox" id="msgr-mention-list" aria-label="지목할 봇">
+          {options.map((bot, index) => <div key={bot.botId} id={`msgr-mention-${bot.botId}`} className="chat-complete-row" role="option" aria-selected={index === active} data-active={index === active || undefined}
+            onMouseEnter={() => setActive(index)} onClick={() => mention(bot)}>
+            <EngineMark engine={bot.engine} size={26} />
+            <span className="chat-complete-text"><span className="chat-complete-name">{bot.name}</span><span className="chat-complete-detail">{bot.description || NATIVE_BOT_ENGINE_LABELS[bot.engine]}</span></span>
+            {bot.host ? <span className="chat-complete-tag">방장</span> : bot.busy && <span className="chat-complete-tag">답하는 중</span>}
+          </div>)}
+        </div>
+      </div>}
+      <ChatEditor ref={editor} value={text} label="방에 보낼 말" placeholder={placeholder} marks={marks} maxLength={100_000} onChange={change} onCaret={setCaret} onKey={onKey} onSubmit={() => void submit()} onFiles={onFiles}
+        attributes={trigger && options.length ? { "aria-autocomplete": "list", "aria-controls": "msgr-mention-list", "aria-expanded": "true", "aria-activedescendant": `msgr-mention-${(options[active] ?? options[0]!).botId}` } : undefined} />
+      <div className="chat-tools">
+        <AttachMenu attachments={attachments} onToggle={toggle} onUpload={(files) => void useComposer.getState().upload(key, files)} />
+        <Popover.Root open={choosing} onOpenChange={setChoosing}>
+          <Popover.Trigger asChild><button type="button" className="chat-agent chat-bot-pick msgr-to" data-chosen={chosen.length > 0 || undefined} data-empty={blocked ? "" : undefined} aria-label={`이 말을 받을 봇: ${label}`} title="이 말을 받을 봇">
+            {receivers[0] ? <EngineMark engine={receivers[0].engine} size={17} /> : host ? <EngineMark engine={host.engine} size={17} /> : <Users aria-hidden="true" className="chat-bot-pick-icon" />}<span>{label}</span><ChevronDown aria-hidden="true" />
+          </button></Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content className="chat-agent-menu chat-bot-menu material-menu" side="top" align="start" sideOffset={10} collisionPadding={12} aria-label="이 말을 받을 봇" onCloseAutoFocus={(event) => { event.preventDefault(); focusArea(); }}>
+              <div className="chat-agent-title"><strong>이 말을 받을 봇</strong><span>최대 {MAX_ROOM_TARGETS}</span></div>
+              <div className="chat-agent-list" role="group" aria-label="방의 봇">
+                {room.bots.map((bot) => { const on = chosen.includes(bot.botId), usable = canReceive(bot);
+                  return <button key={bot.botId} type="button" role="checkbox" className="chat-agent-row" aria-checked={on} aria-disabled={!usable || undefined} data-bot={bot.botId} onClick={() => { if (usable) flip(bot.botId); }}>
+                    <EngineMark engine={bot.engine} size={26} />
+                    <span className="chat-agent-text"><strong>{bot.name}{bot.host ? " · 방장" : ""}</strong>
+                      <small data-tone={usable ? undefined : "warn"}>{bot.missing ? "지워졌거나 이 PC에 없는 봇입니다." : bot.unplaced ? "스페이스 배치가 풀려 새 말을 받지 않습니다." : !bot.enabled ? "꺼 둔 봇입니다." : [bot.busy ? "답하는 중 · 말을 더합니다" : null, bot.description || NATIVE_BOT_ENGINE_LABELS[bot.engine]].filter(Boolean).join(" · ")}</small></span>
+                    <Check className="chat-agent-check" aria-hidden="true" />
+                  </button>; })}
+              </div>
+              <div className="chat-bot-foot"><span>고르지 않으면 {host ? "방장이" : "글의 @이름이"} 받습니다</span>{chosen.length > 0 && <button type="button" className="chat-bot-place" onClick={() => setPicked([])}>고른 것 풀기</button>}</div>
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+        {agenda && <span className="msgr-composer-agenda" title="이 안건에 이어 보냅니다">안건 #{agenda.number}</span>}
+        <div className="chat-tools-end">
+          {working && ready && steering && <button type="submit" className="chat-send" aria-label="말 더하기" title="하고 있는 일에 말을 더합니다 (Enter)" onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+          {working && (!ready || steering)
+            ? <button type="button" className="chat-send" data-kind="stop" aria-label="답하는 봇 모두 멈추기" title="답하는 봇을 모두 멈춥니다 (지금까지 한 일은 남습니다)" onClick={stopAll}><Square aria-hidden="true" /></button>
+            : <button type="submit" className="chat-send" aria-label="보내기" title="보내기 (Enter)" disabled={!ready} data-busy={posting || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+        </div>
+      </div>
+    </div>
+  </form>;
+}
+
+function RoomDialogs() {
+  const dialog = useMessenger((state) => state.dialog);
+  // 닫히는 동안에도 내용이 남아 있게 마지막 것을 들고 있는다.
+  const last = useRef(dialog);
+  if (dialog) last.current = dialog;
+  const shown = dialog ?? last.current;
+  const close = () => useMessenger.getState().show(null);
+  return <Dialog.Root open={Boolean(dialog)} onOpenChange={(next) => { if (!next) close(); }}>
+    <Dialog.Portal>
+      <div className="confirm-overlay planner-overlay" aria-hidden="true" />
+      {/* 위에 스페이스 창을 띄운 동안에는 그 창을 누른 것을 바깥을 누른 것으로 보지 않는다. */}
+      <Dialog.Content className="planner-dialog chat-space-dialog msgr-dialog msgr-room-dialog material-menu" aria-describedby={undefined} onPointerDownOutside={(event) => { if (useSpaces.getState().dialog) event.preventDefault(); }}
+        onEscapeKeyDown={(event) => { if (useSpaces.getState().dialog) event.preventDefault(); }}>
+        {shown && <RoomForm key={shown.mode === "settings" ? shown.id : "create"} target={shown} onClose={close} />}
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}
+
+type Candidate = { botId: string; name: string; description: string; engine: NativeBotEngine; off: boolean };
+
+/** 새 대화방과 대화방 설정. 스페이스를 고르면 그 스페이스에 배치된 봇 가운데에서, 미지정이면 이 PC의 봇 가운데에서 방장과 참여 봇을 고른다. */
+function RoomForm({ target, onClose }: { target: { mode: "create" } | { mode: "settings"; id: string }; onClose: () => void }) {
+  const editing = target.mode === "settings";
+  const room = useMessenger((state) => (target.mode === "settings" ? state.details[target.id]?.room ?? state.rooms.find((item) => item.id === target.id) : undefined));
+  const spaces = useSpaces((state) => state.items);
+  const spacesKnown = useSpaces((state) => state.supported);
+  const owned = useNativeBots((state) => state.items);
+  const pc = useChat((state) => state.pc);
+  const [name, setName] = useState(room?.name ?? "");
+  const [spaceId, setSpaceId] = useState<string | null>(room?.space?.id ?? null);
+  const [hostId, setHostId] = useState<string | null>(room?.hostBotId ?? null);
+  const [members, setMembers] = useState<string[]>(() => room?.bots.filter((bot) => !bot.host).map((bot) => bot.botId) ?? []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const remove = useRef<HTMLButtonElement>(null);
+  useEffect(() => { void useSpaces.getState().refresh(); void useNativeBots.getState().refresh(); }, []);
+
+  // 「새 스페이스」로 만든 스페이스가 생기면 그것을 고른다.
+  const known = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!known.current) return;
+    const made = spaces.find((space) => !known.current!.has(space.id));
+    if (made) { known.current = null; setSpaceId(made.id); }
+  }, [spaces]);
+
+  const space = spaceId ? spaces.find((item) => item.id === spaceId) ?? null : null;
+  // 방에 지정된 스페이스가 목록에 아직 없을 수 있다(막 연 창). 그때는 방이 아는 이름으로 보인다.
+  const spaceName = space?.name ?? (spaceId && room?.space?.id === spaceId ? room.space.name : null);
+  const candidates: Candidate[] = useMemo(() => (spaceId
+    ? (space?.bots ?? []).filter((bot) => !bot.missing).map((bot) => ({ botId: bot.botId, name: bot.name, description: bot.description, engine: bot.engine, off: !bot.enabled }))
+    : owned.map((bot) => ({ botId: bot.id, name: bot.name, description: bot.description, engine: bot.engine, off: !bot.enabled }))), [spaceId, space, owned]);
+  const usable = (id: string) => candidates.some((bot) => bot.botId === id);
+  // 스페이스를 바꾸면 새 스페이스에 없는 봇은 빠진다. 무엇이 빠지는지 먼저 보인다.
+  const dropped = room && spaceId !== (room.space?.id ?? null) && (spaceId === null || space) ? room.bots.filter((bot) => !usable(bot.botId)) : [];
+  const host = hostId && usable(hostId) ? hostId : null;
+  const joined = members.filter((id) => id !== host && usable(id));
+  const full = joined.length + 1 >= MAX_ROOM_BOTS;
+  const folder = space ? workDirText(space) : null;
+  const moving = Boolean(room && (spaceId !== (room.space?.id ?? null)));
+  const pickSpace = (value: string) => { setSpaceId(value === NO_SPACE ? null : value); setError(null); };
+  const flip = (id: string) => setMembers((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+
+  async function save() {
+    const title = name.trim();
+    if (!title || !host || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (!editing) {
+        await useMessenger.getState().create({ id: `room_${crypto.randomUUID()}`, name: title, spaceId, hostBotId: host, bots: joined });
+        onClose();
+        return;
+      }
+      if (!room) { onClose(); return; }
+      const before = room.bots.filter((bot) => !bot.host).map((bot) => bot.botId);
+      const sameBots = before.length === joined.length && before.every((id) => joined.includes(id));
+      const patch = { ...(title !== room.name ? { name: title } : {}), ...(moving ? { spaceId } : {}), ...(host !== room.hostBotId || moving ? { hostBotId: host } : {}), ...(!sameBots || moving || host !== room.hostBotId ? { bots: joined } : {}) };
+      if (Object.keys(patch).length) await useMessenger.getState().update(room.id, { ...patch, expectedVersion: room.version });
+      onClose();
+    } catch (reason) {
+      if (reason instanceof ChatError && (reason.code === "STALE_ROOM" || reason.code === "ROOM_BOTS_UNPLACED")) { void useSpaces.getState().refresh(); if (room) void useMessenger.getState().load(room.id); }
+      setError(textOf(reason));
+    } finally { setBusy(false); }
+  }
+
+  return <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <div className="planner-dialog-head">
+      <span className="chat-space-mark" aria-hidden="true"><MessagesSquare /></span>
+      <Dialog.Title className="properties-title">{editing ? "대화방 설정" : "새 대화방"}</Dialog.Title>
+      <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>
+    </div>
+    <div className="chat-space-form msgr-form planner-prop-card">
+      <label className="cal-form-label" htmlFor="msgr-room-name">대화방 이름</label>
+      <input id="msgr-room-name" className="chat-space-input" value={name} autoFocus={!editing} maxLength={MAX_ROOM_NAME} placeholder="예: 결제 기능 검토" required onChange={(event) => setName(event.target.value)} />
+
+      <span className="cal-form-label" id="msgr-room-space-label">스페이스</span>
+      <div className="msgr-field">
+        <div className="msgr-field-line">
+          <Select value={spaceId ?? NO_SPACE} onValueChange={(value) => { if (value) pickSpace(value as string); }}>
+            <SelectTrigger className="msgr-select" aria-labelledby="msgr-room-space-label"><SelectValue>{spaceId ? spaceName ?? "지워진 스페이스" : "미지정"}</SelectValue></SelectTrigger>
+            <SelectContent position="popper" sideOffset={6} className="planner-select-content">
+              <SelectItem value={NO_SPACE}>미지정</SelectItem>
+              {spaces.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          {spacesKnown !== false && <Button type="button" size="sm" variant="outline" onClick={() => { known.current = new Set(spaces.map((item) => item.id)); useSpaces.getState().show({ mode: "create", stay: true }); }}><Plus aria-hidden="true" />새 스페이스</Button>}
+        </div>
+        {moving && <p className="chat-space-hint">스페이스를 바꾸면 앞의 대화와 결과는 방에 남고, 다음 말부터 봇마다 새 세션으로 시작합니다. 답하는 봇이 있으면 끝난 뒤에 바꿀 수 있습니다.</p>}
+      </div>
+
+      <span className="cal-form-label">작업 디렉토리</span>
+      <div className="msgr-field">
+        <p className="msgr-workdir" data-tone={space?.workDirIssue ? "warn" : undefined}>
+          {space ? <><FolderOpen aria-hidden="true" /><span>{folder ? `${space.name} / ${space.workDirName ?? folder}` : `${space.name} · 폴더 미지정 (봇마다의 기본 위치)`}</span>
+            <button type="button" className="msgr-inline" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}>스페이스 설정</button></>
+            : <span>스페이스를 지정하지 않으면 봇마다 제 기본 작업 환경에서 일합니다.</span>}
+        </p>
+        {space?.workDirIssue && <p className="chat-space-warn" role="status"><TriangleAlert aria-hidden="true" /><span>{space.workDirIssue.message}</span></p>}
+        {editing && pc && room?.deviceId === pc.id && <p className="chat-space-hint">실행 PC: {pc.name}</p>}
+      </div>
+
+      <span className="cal-form-label" id="msgr-room-host-label">방장</span>
+      <div className="msgr-field">
+        {candidates.length ? <Select value={host ?? ""} onValueChange={(value) => { if (value) { setHostId(value as string); setError(null); } }}>
+          <SelectTrigger className="msgr-select" aria-labelledby="msgr-room-host-label"><SelectValue>{host ? candidates.find((bot) => bot.botId === host)!.name : "방장을 골라 주세요"}</SelectValue></SelectTrigger>
+          <SelectContent position="popper" sideOffset={6} className="planner-select-content">
+            {candidates.map((bot) => <SelectItem key={bot.botId} value={bot.botId}>{bot.name}{bot.off ? " · 꺼 둔 봇" : ""}</SelectItem>)}
+          </SelectContent>
+        </Select> : <div className="msgr-nobots">
+          <span>{space ? "이 스페이스에 배치된 봇이 없습니다. 봇을 배치하면 방장과 참여 봇으로 고를 수 있습니다." : spaceId ? "스페이스를 확인하는 중…" : "Relay 봇이 없습니다. Bots에서 봇을 먼저 만들어 주세요."}</span>
+          {space ? <Button type="button" size="xs" onClick={() => useSpaces.getState().show({ mode: "bots", id: space.id })}><Users aria-hidden="true" />봇 배치</Button>
+            : !spaceId && <Button type="button" size="xs" onClick={() => { onClose(); void openApp("bots"); }}>Bots 열기</Button>}
+        </div>}
+        <p className="chat-space-hint">방장은 지목이 없는 말을 받아 직접 하거나 일을 나눕니다.</p>
+      </div>
+
+      <span className="cal-form-label">참여 봇<small>선택</small></span>
+      <div className="msgr-field">
+        {candidates.filter((bot) => bot.botId !== host).length ? <ul className="msgr-picks" aria-label="참여 봇">
+          {candidates.filter((bot) => bot.botId !== host).map((bot) => { const on = joined.includes(bot.botId);
+            return <li key={bot.botId}><button type="button" role="checkbox" aria-checked={on} className="msgr-pick" data-bot={bot.botId} disabled={busy || (!on && full)} title={bot.description || NATIVE_BOT_ENGINE_LABELS[bot.engine]} onClick={() => flip(bot.botId)}>
+              <span className="chat-space-check" aria-hidden="true">{on && <Check />}</span><EngineMark engine={bot.engine} size={18} /><span>{bot.name}</span>{bot.off && <small>꺼짐</small>}
+            </button></li>; })}
+        </ul> : <p className="chat-space-hint">{candidates.length ? "고를 수 있는 다른 봇이 없습니다." : "방장으로 고를 봇부터 준비해 주세요."}</p>}
+        {space && candidates.length > 0 && <p className="chat-space-hint">「{space.name}」에 배치된 봇만 고를 수 있습니다. <button type="button" className="msgr-inline" onClick={() => useSpaces.getState().show({ mode: "bots", id: space.id })}>봇 배치</button></p>}
+        {dropped.length > 0 && <p className="chat-space-warn" role="status"><TriangleAlert aria-hidden="true" /><span>{spaceName ? `「${spaceName}」에 배치되지 않아` : "지금 고를 수 없어"} 방에서 빠지는 봇: {dropped.map((bot) => bot.name).join(", ")}</span></p>}
+      </div>
+      {error && <p className="chat-space-warn chat-space-error msgr-form-error" role="alert"><TriangleAlert aria-hidden="true" /><span>{error}</span></p>}
+    </div>
+    <div className="planner-dialog-foot">
+      {editing && room && <Button ref={remove} type="button" size="sm" variant="ghost" className="planner-danger" disabled={busy} onClick={() => setConfirming(true)}><Trash2 aria-hidden="true" />대화방 지우기</Button>}
+      <span className="planner-dialog-spacer" />
+      <Dialog.Close asChild><Button type="button" size="sm" variant="outline">취소</Button></Dialog.Close>
+      <Button type="submit" size="sm" disabled={busy || !name.trim() || !host}>{editing ? "저장" : "대화방 만들기"}</Button>
+    </div>
+    {room && <ConfirmDialog open={confirming} title="이 대화방을 지울까요?" confirmLabel="지우기"
+      description={<>「{room.name}」의 대화와 안건을 Relay에서 지웁니다. 되돌릴 수 없습니다. 봇과 봇의 기억, 스페이스, 작업 디렉토리의 파일은 그대로 둡니다.</>}
+      onConfirm={() => { void useMessenger.getState().remove(room.id).then((done) => { if (done) onClose(); }); }} onClose={() => setConfirming(false)} onCloseFocus={() => remove.current?.focus()} />}
+  </form>;
+}

@@ -19,6 +19,7 @@ import { BotsWindow } from "./components/apps/bots-window";
 import { NotesWindow } from "./components/apps/notes-window";
 import { BlueprintWindow } from "./components/apps/blueprint-window";
 import { ChatWindow } from "./components/apps/chat-window";
+import { MessengerWindow } from "./components/apps/messenger-window";
 import { InboxToasts } from "./components/apps/blueprint-inbox";
 import { FilesWindow } from "./components/apps/files-window";
 import { ViewerWindow } from "./components/apps/viewer-window";
@@ -276,6 +277,7 @@ function AppView({ app, health }: { app: AppId; health: UseQueryResult<HealthDat
     case "notes": return <NotesWindow />;
     case "blueprint": return <BlueprintWindow copy={copyText} />;
     case "chat": return <ChatWindow />;
+    case "messenger": return <MessengerWindow />;
     case "bots": return <BotsWindow />;
     case "tasks": return <TasksWindow copy={copyText} />;
     case "board": return <BoardWindow copy={copyText} />;
@@ -374,6 +376,7 @@ function App() {
       <NotesWindow />
       <BlueprintWindow copy={copyText} />
       <ChatWindow />
+      <MessengerWindow />
       <BotsWindow />
       <FilesWindow />
       <ViewerWindow />

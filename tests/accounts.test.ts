@@ -326,6 +326,13 @@ describe("한도 도달 자동 대기·재시작 및 계정 전환 재개", () =
       ["POST", "/api/v1/chats/spaces/spc_1/delete", true], ["GET", "/api/v1/chats/spaces/spc_1/targets", true], ["POST", "/api/v1/chats/spaces/spc_1/targets", false],
       ["POST", "/api/v1/chats/cht_1/space", true], ["GET", "/api/v1/chats/cht_1/space", false], ["POST", "/api/v1/chats/spaces/spc_1/open", false],
     ] as const) expect([method, route, pcChatRequest(method, route)]).toEqual([method, route, allowed]);
+    // 대화방: 목록·만들기, 읽기(GET)·고치기(POST), 지우기·말하기·안건(POST). 봇의 `/self`는 그 PC의 CLI만 쓴다.
+    for (const [method, route, allowed] of [
+      ["GET", "/api/v1/chats/rooms", true], ["POST", "/api/v1/chats/rooms", true], ["GET", "/api/v1/chats/rooms/room_1", true], ["POST", "/api/v1/chats/rooms/room_1", true],
+      ["POST", "/api/v1/chats/rooms/room_1/delete", true], ["POST", "/api/v1/chats/rooms/room_1/messages", true], ["GET", "/api/v1/chats/rooms/room_1/messages", false],
+      ["POST", "/api/v1/chats/rooms/room_1/agendas", true], ["POST", "/api/v1/chats/rooms/room_1/agendas/agd_1/close", true], ["GET", "/api/v1/chats/rooms/room_1/agendas/agd_1/close", false],
+      ["POST", "/api/v1/chats/rooms/self", false], ["GET", "/api/v1/chats/rooms/self", false], ["POST", "/api/v1/chats/rooms/room_1/agendas/agd_1", false], ["POST", "/api/v1/chats/rooms/room_1/open", false],
+    ] as const) expect([method, route, pcChatRequest(method, route)]).toEqual([method, route, allowed]);
 
     const home = path.join(f.dir, "home");
     mkdirSync(path.join(home, ".claude"), { recursive: true });

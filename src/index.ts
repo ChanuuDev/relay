@@ -44,6 +44,7 @@ import { steeringSteps } from "./bots/native/antigravity-live";
 import { runShim } from "./bots/native/shim";
 import { botCommands } from "./bots/native/bot-cli";
 import { selfCommands } from "./bots/native/self-cli";
+import { roomCommands } from "./chat/room-cli";
 import { accountCommands } from "./bots/native/account-cli";
 import { version } from "../package.json";
 
@@ -297,6 +298,8 @@ loopCommands(program, { asciiJson, memoIndex });
 botCommands(program, { asciiJson });
 // 봇이 자신의 성격(SOUL.md 자율 영역)·기억·스킬을 스스로 다듬는다. 봇의 차례 안에서만 쓴다.
 selfCommands(program, { asciiJson });
+// 대화방(Messenger)에서 도는 봇이 그 방과 안건을 보고, 자료를 잇고, 안건을 닫는다. 봇의 차례 안에서만 쓴다.
+roomCommands(program, { asciiJson });
 accountCommands(program, { asciiJson });
 
 // 메모 지식 그래프를 AI 에이전트의 작업 맥락으로 읽는다. 메모 앱의 그래프 보기와 같은 계산을 쓰며, 쓰는 법은 relay-graph 스킬에 있다.

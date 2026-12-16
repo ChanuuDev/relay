@@ -47,7 +47,9 @@ export type NotifyNotice = { id: string; kind: NotifyKind; title: string; body: 
 export type NotifyFeedResponse = { schemaVersion: 1; items: NotifyNotice[] };
 
 /** 알림을 눌렀을 때 열 곳. 채팅이 지워졌으면 gone이다(목록으로 안내한다). */
-export type NotifyTargetResponse = { schemaVersion: 1; id: string; kind: NotifyKind; threadId: string | null; turnId: string | null; scheduleId: string | null; botId: string | null; gone: boolean; at: number };
+export type NotifyTargetResponse = { schemaVersion: 1; id: string; kind: NotifyKind; threadId: string | null; turnId: string | null; scheduleId: string | null; botId: string | null; gone: boolean; at: number;
+  /** 그 채팅이 대화방(Messenger)의 실행 채팅이면 그 방. 그때는 채팅이 아니라 방을 연다. */
+  roomId?: string | null };
 
 /** 접수하기도 전에 PC에서 실패로 정해진 예약 회차. PC가 보관했다가 같은 회차 키로 알린다. */
 export type NotifyOccurrenceInput = { scheduleId: string; plannedAt: number; botId: string | null; title: string; threadId: string | null; error: string | null; at: number };

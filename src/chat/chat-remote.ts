@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { CHAT_ROUTING_VERSION, DEVICE_PATH, spaceFolderName, workDirUnusable } from "@relay/core";
 import type {
+  ChatRoom, ChatRoomAgendaClose, ChatRoomAgendaOpen, ChatRoomDeleted, ChatRoomDetail, ChatRoomInput, ChatRoomPatch, ChatRoomSay, ChatRoomSelf, ChatRoomSelfResponse, ChatRoomsResponse,
   ChatAnswerInput, ChatAttachment, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatOpening, ChatPinInput, ChatPreviewInput, ChatPreviewResponse, ChatReceipt, ChatResolveInput, ChatRunRef, ChatSendInput,
   ChatSpaceDeleted, ChatSpaceInput, ChatSpaceMove, ChatSpacePatch, ChatSpaceResponse, ChatSpacesResponse, ChatStartInput, ChatSteerInput, ChatTargetsResponse, ChatTurnInput, ChatUploadInput, NativeBotEffort, WorkDirIssue,
 } from "@relay/core";
@@ -15,6 +16,8 @@ import { fitWorkDir, openWorkDir, probeWorkDir } from "./work-dir";
 
 const CHATS = "/api/v1/chats";
 const SPACES = `${CHATS}/spaces`;
+const ROOMS = `${CHATS}/rooms`;
+const roomRoute = (id: string, action?: string) => `${ROOMS}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
 const spaceRoute = (id: string, action?: string) => `${SPACES}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
 const route = (id: string, action?: string) => `${CHATS}/${encodeURIComponent(id)}${action ? `/${action}` : ""}`;
 /** 저장소는 PC의 답을 10초까지 기다린다(멈추기·허락·말 더하기). 그보다 넉넉히 둔다. */
@@ -171,6 +174,51 @@ export class RemoteChatService implements ChatApiService {
   removeSpace(id: string): Promise<ChatSpaceDeleted> { return this.link.call(spaceRoute(id, "delete"), {}); }
   async spaceTargets(id: string): Promise<ChatTargetsResponse> { return this.fitted(await this.link.call<ChatTargetsResponse>(spaceRoute(id, "targets"))); }
   move(id: string, input: ChatSpaceMove): Promise<ChatDetailResponse> { return this.post(id, "space", input); }
+
+  // ── 대화방 ──
+
+  /** 저장소가 준 방을 이 PC의 화면에 보일 꼴로: 스페이스의 작업 디렉토리와 첨부의 경로를 이 PC의 것으로 푼다. */
+  private roomed(room: ChatRoom): ChatRoom { return room.space ? { ...room, space: this.placed(room.space) } : room; }
+  private housed(detail: ChatRoomDetail): ChatRoomDetail {
+    return { ...detail, room: this.roomed(detail.room), messages: detail.messages.map((message) => (message.attachments.some((item) => item.path) ? { ...message, attachments: this.options.files.show(message.attachments) } : message)) };
+  }
+
+  async rooms(): Promise<ChatRoomsResponse> {
+    const response = await this.link.read<ChatRoomsResponse>(`${ROOMS}?device=${encodeURIComponent(this.link.deviceId)}`);
+    return { ...response, items: response.items.map((room) => this.roomed(room)) };
+  }
+
+  async room(id: string): Promise<ChatRoomDetail> { return this.housed(await this.link.read<ChatRoomDetail>(roomRoute(id))); }
+
+  /** 방의 번호를 여기서 정한다. 응답을 잃어 다시 보내도 방이 둘 생기지 않는다. */
+  async createRoom(input: ChatRoomInput): Promise<ChatRoomDetail> {
+    await this.options.sync?.().catch(() => { /* 저장소에 닿지 못하면 아래에서 알린다 */ });
+    const body = { ...input, id: input.id ?? `room_${randomUUID().replaceAll("-", "")}` };
+    return this.housed(await persist(() => this.link.call<ChatRoomDetail>(ROOMS, body)));
+  }
+
+  async updateRoom(id: string, patch: ChatRoomPatch): Promise<ChatRoomDetail> {
+    if (patch.bots?.length || patch.hostBotId) await this.options.sync?.().catch(() => { /* 위와 같다 */ });
+    return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id), patch));
+  }
+
+  async removeRoom(id: string): Promise<ChatRoomDeleted> {
+    const { orphans, ...result } = await this.link.call<ChatRoomDeleted>(roomRoute(id, "delete"), {}, { timeoutMs: 60_000 });
+    // 방은 이미 지워졌다. 이 PC에 남은 올린 파일을 치우는 일은 실패해도 알리지 않는다.
+    for (const item of this.options.files.show(orphans ?? [])) if (item.path) this.options.uploads.drop(item.path);
+    return result;
+  }
+
+  /** 답하는 중인 봇에게는 말을 더하므로 그 PC의 확인을 기다린다(멈추기·허락과 같은 시간). */
+  async roomSay(id: string, input: ChatRoomSay): Promise<ChatRoomDetail> {
+    await this.options.sync?.().catch(() => { /* 위와 같다 */ });
+    const body = this.hidden(input);
+    return this.housed(await persist(() => this.link.call<ChatRoomDetail>(roomRoute(id, "messages"), body, CONTROL)));
+  }
+
+  async openAgenda(id: string, input: ChatRoomAgendaOpen): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, "agendas"), input)); }
+  async closeAgenda(id: string, agendaId: string, input: ChatRoomAgendaClose): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, `agendas/${encodeURIComponent(agendaId)}/close`), input)); }
+  roomSelf(input: ChatRoomSelf): Promise<ChatRoomSelfResponse> { return this.link.call(`${ROOMS}/self`, input); }
 
   upload(input: ChatUploadInput) { return this.options.uploads.save(input); }
   uploaded(id: string) { return this.options.uploads.find(id); }

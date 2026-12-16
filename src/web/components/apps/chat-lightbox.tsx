@@ -3,6 +3,7 @@ import { Dialog, Popover } from "radix-ui";
 import { Download, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { downloadPicture, useImageMenu, useLightbox, type Picture } from "../../lib/chat-lightbox";
+import { useSoleHost } from "../../lib/sole-host";
 import { useMobileApp } from "../../mobile/slots";
 import { ImageView } from "./image-view";
 
@@ -41,6 +42,13 @@ export function ChatImageMenu({ inLightbox = false, container }: { inLightbox?: 
 }
 
 /** 채팅의 그림을 화면 가득 크게 본다. 휠(Ctrl+휠)·오른쪽 아래 단추·두 번 누르기로 확대하고 끌어 옮긴다. Esc나 그림 바깥을 누르면 닫힌다. */
+/** 그림 크게 보기와 그림 메뉴. 채팅과 Messenger가 함께 열려 있어도 한 곳에만 뜬다. */
+export function ChatPictures({ menu }: { /** 그림을 오른쪽으로 눌러 여는 메뉴도 둔다(넓은 화면). */ menu: boolean }) {
+  const mine = useSoleHost("chat-pictures");
+  if (!mine) return null;
+  return <><ChatLightbox />{menu && <ChatImageMenu />}</>;
+}
+
 export function ChatLightbox() {
   const picture = useLightbox((state) => state.picture);
   const mobile = useMobileApp() !== null;
