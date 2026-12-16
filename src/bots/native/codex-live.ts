@@ -1,5 +1,5 @@
 import type { Readable, Writable } from "node:stream";
-import { createInterface } from "node:readline";
+import { createInterface, type Interface } from "node:readline";
 import { MAX_CHAT_ASK_QUESTIONS } from "@relay/core";
 import { answerText, askQuestion, type AskDesk, type AskReply, type RunAsks } from "./asks";
 import { isRecord, textOf } from "./progress";
@@ -7,6 +7,13 @@ import { isRecord, textOf } from "./progress";
 type Json = Record<string, unknown>;
 /** 지킴이가 물음을 맡는 실행에서만 준다. 없으면 app-server의 요청을 모두 받지 않는다(옛 실행). */
 export type CodexAsks = { desk: AskDesk; policy: RunAsks };
+/** 답이 끝난 뒤에도 열어 둔 app-server. 다음 차례는 같은 줄 읽개와 같은 세션, 이어지는 요청 번호로 보낸다. */
+export type CodexKept = { reader: Interface; threadId: string; seq: number };
+/**
+ * 워밍 지킴이만 준다. 답이 온전히 끝나면 표준 입력을 닫지 않고 `onKeep`으로 프로세스를 넘긴다.
+ * opened가 있으면 이미 열린 세션에 다음 차례만 보낸다(초기화와 세션 열기를 다시 하지 않는다).
+ */
+export type CodexKeep = { opened?: CodexKept; onKeep: (kept: CodexKept) => void };
 
 const ASK_TEXT = 4_000;
 const NO_CARD = "(Relay 안내) 방금 연 질문은 이 화면에 띄울 수 없어 닫았습니다. 한 번에 한 문항, 하나만 고르는 질문만 띄울 수 있고 비밀 값은 받지 않습니다. 필요한 것은 답에 적어 일반 채팅으로 물어 주세요.";
@@ -35,10 +42,17 @@ function parseSteer(line: string): SteerPayload | null {
  * - `item/tool/requestUserInput`: 에이전트의 질문. 단일 선택 한 문항만 연다. 비밀 문항과 그 밖의 꼴은 열지 않고 빈 답으로 닫는다.
  * 파일 변경과 추가 권한의 승인은 거절로 답한다.
  */
-export function codexLive(stdin: Writable, stdout: Readable, first: string, emit: (event: Json) => void, seal: () => string[], asks?: CodexAsks) {
+export function codexLive(stdin: Writable, stdout: Readable, first: string, emit: (event: Json) => void, seal: () => string[], asks?: CodexAsks, keep?: CodexKeep) {
   const { thread, input, effort } = JSON.parse(first) as { thread: Json; input: unknown[]; effort?: string };
   const send = (message: Json) => stdin.write(JSON.stringify(message) + "\n");
-  let threadId = "", turnId = "", seq = 10, finished = false, sealed = false;
+  const opened = keep?.opened;
+  let threadId = opened?.threadId ?? "", turnId = "", seq = opened?.seq ?? 10, finished = false, sealed = false;
+  /** 이 차례를 시작한 요청의 번호. 열어 둔 세션에서는 앞 차례의 번호 뒤로 이어 센다. */
+  let startId = 4;
+  /** 앞 차례에 쓴 요청 번호의 끝. 그 번호로 뒤늦게 온 답은 이 차례의 것이 아니다. */
+  const floor = opened?.seq ?? 0;
+  /** 닿지 못한 말이 있었다. 그런 차례 뒤에는 프로세스를 넘기지 않는다. */
+  let missed = false;
   const waiting: SteerPayload[] = [];
   const pending = new Set<number>();
   let terminal: Json | undefined;
@@ -88,7 +102,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     const leftover = sealed ? [] : (sealed = true, seal().map(parseSteer).filter((item): item is SteerPayload => item !== null));
     const count = waiting.length + leftover.length;
     waiting.length = 0;
-    if (count > 0) emit({ type: "steer.failed", count });
+    if (count > 0) { missed = true; emit({ type: "steer.failed", count }); }
   };
   const finish = (event: Json) => {
     if (finished) return;
@@ -96,6 +110,13 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     asks?.desk.end();
     flushMissed();
     emit(event);
+    // 답이 온전히 끝났고 놓친 말도 없으면 프로세스를 닫지 않고 넘긴다. 그 밖에는 늘 닫는다.
+    if (keep && event.type === "turn.completed" && !missed && !notes.size && !stdin.destroyed && !stdin.writableEnded) {
+      reader.off("line", onLine);
+      reader.off("close", onClose);
+      keep.onKeep({ reader, threadId, seq });
+      return;
+    }
     stdin.end();
   };
   const fail = (message: string) => finish({ type: "turn.failed", error: { message } });
@@ -116,8 +137,8 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     }
   };
   const openThread = (params: Json) => send({ id: 3, method: thread.threadId ? "thread/resume" : "thread/start", params });
-  const reader = createInterface({ input: stdout });
-  reader.on("line", (line) => {
+  const reader = opened?.reader ?? createInterface({ input: stdout });
+  const onLine = (line: string) => {
     if (finished) return;
     let msg: Json;
     try { msg = JSON.parse(line); } catch { return; }
@@ -129,6 +150,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
       try { serve(id, method, params, asks); } catch { send({ id, error: { code: -32603, message: "Request failed" } }); }
       return;
     }
+    if (typeof id === "number" && id <= floor) return;
     if (typeof id === "number" && notes.delete(id)) return;
     if (method === "serverRequest/resolved") {
       // 우리가 답한 요청도 이 알림으로 온다. 아직 열려 있는 물음만 app-server가 거둔 것이다.
@@ -138,6 +160,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     }
     if (isRecord(error)) {
       if (typeof id === "number" && pending.delete(id)) {
+        missed = true;
         emit({ type: "steer.failed", count: 1 });
         if (terminal && !pending.size) finish(terminal);
       } else fail(String(error.message ?? "Codex 요청 실패"));
@@ -158,7 +181,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
       threadId = result.thread.id;
       emit({ type: "thread.started", thread_id: threadId });
       send({ id: 4, method: "turn/start", params: { threadId, input, effort } });
-    } else if (id === 4) {
+    } else if (id === startId) {
       if (!isRecord(result.turn) || typeof result.turn.id !== "string") return fail("Codex 작업을 시작하지 못했습니다.");
       turnId = result.turn.id;
       emit({ type: "turn.started" });
@@ -177,15 +200,26 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
         if (type) emit({ type: method.replace("/", "."), item: { id: item.id, type, text: item.text, command: item.command, status: item.status, exit_code: item.exitCode, server: item.server, tool: item.tool, changes: Array.isArray(item.changes) ? item.changes.filter(isRecord).map(c => ({ path: c.path, kind: isRecord(c.kind) ? c.kind.type : c.kind })) : undefined } });
       }
     }
-  });
-  reader.on("close", () => {
+  };
+  const onClose = () => {
     asks?.desk.end();
     if (!finished) {
       flushMissed();
       if (pending.size) { emit({ type: "steer.failed", count: pending.size }); pending.clear(); }
     }
-  });
-  stdin.on("error", () => reader.close());
-  send({ id: 1, method: "initialize", params: { clientInfo: { name: "relay", title: "Relay", version: "1" } } });
+  };
+  reader.on("line", onLine);
+  reader.on("close", onClose);
+  if (!opened) {
+    stdin.on("error", () => reader.close());
+    send({ id: 1, method: "initialize", params: { clientInfo: { name: "relay", title: "Relay", version: "1" } } });
+  } else if (thread.threadId !== threadId) {
+    fail("이어 갈 세션이 열어 둔 세션과 다릅니다.");
+  } else {
+    // 이미 열린 세션이다. 앞 차례와 겹치지 않는 번호로 다음 차례만 시작한다.
+    startId = ++seq;
+    emit({ type: "thread.started", thread_id: threadId });
+    send({ id: startId, method: "turn/start", params: { threadId, input, effort } });
+  }
   return forward;
 }

@@ -68,6 +68,7 @@ export function createNativeBots(config: Config, db: Database | null, options: N
     ...(native?.turnMinutes !== undefined ? { turnMs: native.turnMinutes * 60_000 } : {}),
     ...(native?.idleMinutes !== undefined ? { idleTimeoutMs: native.idleMinutes * 60_000 } : {}),
     ...(native?.journalDays !== undefined ? { journalDays: native.journalDays } : {}),
+    ...(native?.warmIdleSeconds ? { warmIdleMs: native.warmIdleSeconds * 1_000 } : {}),
   };
   const common = {
     botsDirectory, config: native, deviceId: config.remote?.deviceId ?? "local", deviceName: config.remote?.deviceName,

@@ -2,8 +2,9 @@
 // 환경 변수 FAKE_AGENT_SCENARIO: ok | missing(이어 갈 세션이 없다) | denied(허락하지 않은 일을 하려 했다)
 // `acp`로 띄우면 Antigravity의 ACP 서버를 흉내 낸다(agy 1.5.31에서 잡은 줄 모양). 그때의 FAKE_AGENT_SCENARIO:
 // noacp(acp 명령이 없는 옛 CLI) | noinit(초기화 실패) | unreadable(이어 가지 못했으나 없는 세션인지는 모른다) | nomodel(고른 모델을 내놓지 않는다)
+// FAKE_AGENT_LOG: app-server가 뜬 것(start <pid>)과 받은 차례(turn <pid> <말>)를 한 줄씩 적는 파일. 같은 말이 몇 번 실행됐는지 센다.
 export {};
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 const value = (flag: string) => { const at = args.indexOf(flag); return at >= 0 ? args[at + 1] : undefined; };
@@ -20,7 +21,10 @@ if (args[0] === "usage") {
 }
 if (args[0] === "app-server") {
   let threadId = "", sandbox = "", said = "", cwd = "";
-  const turnId = "turn-live";
+  // 한 프로세스가 여러 차례를 받을 수 있다(워밍). 차례마다 ID가 다르다.
+  let turnId = "turn-live", turns = 0, previous = "";
+  const log = (line: string) => { if (process.env.FAKE_AGENT_LOG) appendFileSync(process.env.FAKE_AGENT_LOG, `${line}\n`); };
+  log(`start ${process.pid}`);
   const item = (value: object) => emit({ method: "item/completed", params: { threadId, turnId, item: value } });
   /** 우리가 보낸 요청(승인·질문)마다 받은 답의 수와 첫 답. 한 요청에 답은 한 번만 와야 한다. */
   const replies = new Map<string, number>();
@@ -33,8 +37,12 @@ if (args[0] === "app-server") {
   });
   const finish = () => {
     const counted = said.includes("#count") ? ` [응답:${[...replies].map(([id, count]) => `${id}×${count}`).sort().join(",") || "없음"}]` : "";
-    item({ id: "item_2", type: "agentMessage", text: said.endsWith("#mode") ? sandbox : '코덱스가 받은 말: ' + said + noted + counted + (said.includes("#where") ? ` [cwd:${cwd}] [proc:${process.cwd()}]` : "") });
-    emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
+    const proc = said.includes("#proc") ? ` [pid:${process.pid}/${turns}]` : "";
+    if (said.includes("#stderr")) process.stderr.write(`오류 출력 ${turns}\n`);
+    item({ id: "item_2", type: "agentMessage", text: said.endsWith("#mode") ? sandbox : '코덱스가 받은 말: ' + said + noted + counted + proc + (said.includes("#where") ? ` [cwd:${cwd}] [proc:${process.cwd()}]` : "") });
+    emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: said.includes("#broken") ? "failed" : "completed", ...(said.includes("#broken") ? { error: { message: "model stopped" } } : {}) } } });
+    // die: 답을 끝낸 뒤 쉬는 동안 CLI가 스스로 끝난다.
+    if (said.includes("#die")) setTimeout(() => process.exit(0), 250);
   };
   for await (const line of console) {
     if (!line.trim()) continue;
@@ -60,10 +68,18 @@ if (args[0] === "app-server") {
       emit({ id, result: { thread: { id: threadId } } });
     }
     if (request.method === "turn/start") {
+      if (params.threadId !== threadId) fail("wrong thread");
+      // late: 앞 차례의 글이 다음 차례가 시작된 뒤에야 온다. 다음 차례의 답에 섞이면 안 된다.
+      const late = previous.includes("#late2") ? { method: "item/completed", params: { threadId, turnId, item: { id: "item_late", type: "agentMessage", text: "앞 차례의 늦은 글" } } } : null;
+      if (late) emit(late);
+      turns += 1; turnId = turns === 1 ? "turn-live" : `turn-live-${turns}`; noted = "";
       said = params.input[0].text.trim();
+      previous = said;
+      log(`turn ${process.pid} ${said.replace(/\s+/g, " ").slice(-60)}`);
       const marker = process.env.RELAY_USER_HOME + "/refused";
       if (said.includes("#refuse") && process.env.RELAY_USER_HOME && !existsSync(marker)) { writeFileSync(marker, "1"); fail("Error: model is not available"); } // 사용량 한도 오류는 실패가 아니라 기다렸다 다시 시작하므로(1.59.0), 받아들이기 전의 실패는 다른 오류로 낸다.
       emit({ id, result: { turn: { id: turnId } } });
+      if (late) emit(late);
       item({ id: "item_0", type: "agentMessage", text: "살펴보겠습니다." });
       item({ id: "item_1", type: "commandExecution", command: "git status", exitCode: 0, status: "completed" });
       const scene = /#(approve|input|secret|patch|perms|stray|resolved|policy)\b/.exec(said)?.[1];

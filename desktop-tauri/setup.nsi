@@ -30,6 +30,8 @@ Section
   File "..\installer\relay.exe"
   File "..\installer\install-cli.ps1"
   File "install-bundle.ps1"
+  ; A PowerShell 7 module path inherited from the launching terminal hides Get-FileHash from Windows PowerShell.
+  System::Call 'Kernel32::SetEnvironmentVariableW(w "PSModulePath", p 0)'
   nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-bundle.ps1"'
   Pop $0
   StrCmp $0 0 ready

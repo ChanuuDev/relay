@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { botDeliveryMessage, chatCommandTokens, nativeBotAsks, withContext, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotTarget, type ChatActivity, type ChatAnswerInput, type ChatAttachment, type ChatCommandsResponse, type ChatFilesResponse, type ChatRole, type NativeBot, type NativeBotEffort, type NativeBotEngine, type NativeBotTurnKind } from "@relay/core";
 import type { ChatStore } from "../chat/chat.store";
 import type { NativeBotConfig } from "../config";
@@ -394,7 +395,9 @@ export class NativeBotAdapter implements BotAdapter {
       const fresh = resume ? { id: randomUUID(), text: this.withHistory(turn.history, turn.again ?? turn.text, bot.name) } : null;
       const built = (transport?: "acp") => [attempt(0, sessionId, resume, turn.text, transport), ...(fresh ? [attempt(1, fresh.id, false, fresh.text, transport)] : [])];
       const attempts = built(acp ? "acp" : undefined);
-      return { command: cli.path, cwd: home, live: engine.live, attempts, ...(acp ? { acpFallback: built() } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}) };
+      // Codex의 일반 채팅은 워밍 대상이 될 수 있다. Codex가 세션을 열 때 읽는 지침(집 폴더의 AGENTS.md)과 이 봇이 쓰는 폴더를 알려 준다.
+      const warm = bot.engine === "codex" && turn.kind === "chat" ? { warm: { files: [path.join(home, "AGENTS.md")], paths: [home, ...bot.projectPaths] } } : {};
+      return { command: cli.path, cwd: home, live: engine.live, attempts, ...(acp ? { acpFallback: built() } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}), ...warm };
     };
     return this.runner.enqueue({
       bot, kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId ?? null, sessionId, resume,

@@ -13,8 +13,10 @@ export interface OrcaBotConfig { enabled?: boolean; acceptRemote?: boolean; cli?
  * acceptRemote: 다른 기기에서 온 전달을 받을지(기본 받지 않는다).
  * antigravityTransport: Antigravity와 말을 주고받는 방식. 기본은 stream-json이다. acp로 두면 전체 액세스의 일반 채팅만 `agy acp`로 돌려
  * 에이전트의 질문을 화면에서 받고, 도는 중에 더한 말을 같은 세션에 바로 넣는다. 그 밖의 차례는 늘 stream-json이다.
+ * warmIdleSeconds: (시험 기능) 답이 끝난 Codex 프로세스를 이 시간(초, 0~120) 동안 열어 두고 같은 채팅의 다음 말을 그 프로세스로 돌린다.
+ * 기본은 0(쓰지 않음)이다. 이 PC의 relay.db에 채팅을 두는 구성의 일반 채팅에만 듣는다.
  */
-export interface NativeBotConfig { enabled?: boolean; acceptRemote?: boolean; claudeCli?: string | null; codexCli?: string | null; antigravityCli?: string | null; grokCli?: string | null; maxRuns?: number; turnMinutes?: number; deliveryMinutes?: number; idleMinutes?: number; journalDays?: number; antigravityTransport?: "acp" | "stream-json" }
+export interface NativeBotConfig { enabled?: boolean; acceptRemote?: boolean; claudeCli?: string | null; codexCli?: string | null; antigravityCli?: string | null; grokCli?: string | null; maxRuns?: number; turnMinutes?: number; deliveryMinutes?: number; idleMinutes?: number; journalDays?: number; antigravityTransport?: "acp" | "stream-json"; warmIdleSeconds?: number }
 /** 에이전트 CLI마다 실행 파일의 경로를 적는 자리. 비우면 PATH와 기본 설치 자리에서 찾는다. */
 const NATIVE_CLI_KEYS = ["claudeCli", "codexCli", "antigravityCli", "grokCli"] as const;
 export interface BotsConfig { orca?: OrcaBotConfig; native?: NativeBotConfig }
@@ -129,7 +131,7 @@ export function loadConfig(dataDir?: string, port?: string, options: { lenient?:
     if (rawBots.native !== undefined) {
       if (!rawBots.native || Array.isArray(rawBots.native) || typeof rawBots.native !== "object") throw new RelayError("INVALID_CONFIG", "bots.native는 객체여야 합니다.");
       const n = rawBots.native as Record<string, unknown>;
-      if (Object.keys(n).some(k => !["enabled", "acceptRemote", ...NATIVE_CLI_KEYS, "maxRuns", "turnMinutes", "deliveryMinutes", "idleMinutes", "journalDays", "antigravityTransport"].includes(k))) {
+      if (Object.keys(n).some(k => !["enabled", "acceptRemote", ...NATIVE_CLI_KEYS, "maxRuns", "turnMinutes", "deliveryMinutes", "idleMinutes", "journalDays", "antigravityTransport", "warmIdleSeconds"].includes(k))) {
         throw new RelayError("INVALID_CONFIG", "bots.native에 허용하지 않는 키가 있습니다.");
       }
       if (n.enabled !== undefined && typeof n.enabled !== "boolean") throw new RelayError("INVALID_CONFIG", "bots.native.enabled는 boolean이어야 합니다.");
@@ -147,6 +149,7 @@ export function loadConfig(dataDir?: string, port?: string, options: { lenient?:
       const deliveryMinutes = n.deliveryMinutes === undefined ? undefined : integer(n.deliveryMinutes, "bots.native.deliveryMinutes", 0, 0, 1440);
       const idleMinutes = n.idleMinutes === undefined ? undefined : integer(n.idleMinutes, "bots.native.idleMinutes", 30, 0, 1440);
       const journalDays = n.journalDays === undefined ? undefined : integer(n.journalDays, "bots.native.journalDays", 7, 0, 365);
+      const warmIdleSeconds = n.warmIdleSeconds === undefined ? undefined : integer(n.warmIdleSeconds, "bots.native.warmIdleSeconds", 0, 0, 120);
       native = {
         ...(n.enabled !== undefined ? { enabled: n.enabled } : {}),
         ...(n.acceptRemote !== undefined ? { acceptRemote: n.acceptRemote } : {}),
@@ -157,6 +160,7 @@ export function loadConfig(dataDir?: string, port?: string, options: { lenient?:
         ...(idleMinutes !== undefined ? { idleMinutes } : {}),
         ...(journalDays !== undefined ? { journalDays } : {}),
         ...(n.antigravityTransport !== undefined ? { antigravityTransport: n.antigravityTransport as "acp" | "stream-json" } : {}),
+        ...(warmIdleSeconds !== undefined ? { warmIdleSeconds } : {}),
       };
     }
     bots = { ...(orca ? { orca } : {}), ...(native ? { native } : {}) };

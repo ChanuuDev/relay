@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, linkSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { evicted, evictWarm, fileIdentity, MAX_WARM_IDLE_MS, offerState, overlaps, publishOffer, readLease, sealOf, WARM_FOLDER, WARM_HANDOFF_MS, WARM_POLL_MS, warmBeatAge, warmDirectory, withdrawOffer, writeWarmPlan } from "./warm";
 import path from "node:path";
 import { chatAnswerError, NATIVE_BOT_ENGINE_LABELS, type AgentUsage, type ChatActivity, type ChatAnswerInput, type ChatRateLimitWait, type NativeBot, type NativeBotEngine } from "@relay/core";
 import { selfCommand } from "../../web/control";
@@ -39,6 +40,11 @@ export type RunPlan = {
    * 기존 방식(stream-json)의 시도를 준다.
    */
   acpFallback?: RunAttemptPlan[];
+  /**
+   * 이 차례가 워밍 대상이 될 수 있을 때 준다(이 PC에서 도는 Codex 봇의 일반 채팅). files는 CLI가 세션을 열 때 읽는 지침 파일이고,
+   * paths는 이 봇이 쓰는 폴더다. 실제로 쉬게 둘지는 실행기가 설정과 띄울 때의 사정을 보고 정한다.
+   */
+  warm?: { files: string[]; paths: string[] };
 };
 
 /** 실행 폴더가 정해진 뒤의 파일 자리. n번째 시도의 글과 설정, MCP 설정(봇의 집 폴더 밖이다). */
@@ -103,7 +109,22 @@ export type BotRunnerOptions = {
   rateLimitPollMs?: number;
   /** 한도 대기 중 구독 사용량을 신선하게 조회한다. */
   probeUsage?: (engine: NativeBotEngine) => Promise<AgentUsage | null>;
+  /**
+   * 답이 끝난 Codex 지킴이를 이만큼(ms, 길어야 2분) 쉬게 두고 같은 대화의 다음 차례를 그 프로세스로 돌린다. 0이거나 없으면 쓰지 않는다(기본).
+   * 저장소의 허가를 받아 띄우는 실행기(approve)에서는 쓰지 않는다.
+   */
+  warmIdleMs?: number;
 };
+
+/** 쉬고 있거나 차례를 도는 워밍 지킴이. 이 서버가 띄운 것만 안다(서버가 다시 뜨면 잊는다). */
+type Warmer = { id: string; dir: string; key: string; botId: string; threadId: string; paths: string[]; /** 지금 돌거나 마지막으로 돈 실행. */ runId: string };
+/** 이 차례를 워밍 대상으로 띄울 때 쓰는 것. key가 같은 쉬는 지킴이에게만 넘긴다. */
+type WarmLaunch = { key: string; paths: string[]; idleMs: number };
+/** 쉬는 지킴이가 이만큼보다 일찍 끝날 예정이면 넘기지 않는다. */
+const WARM_MARGIN_MS = 1_500;
+/** 쉬는 지킴이의 beat가 이보다 오래됐으면 넘기지 않는다(쉬는 동안 2초마다 쓴다). */
+const WARM_FRESH_MS = 6_000;
+const CHANGED = "줄 서 있는 동안 실행 폴더의 내용이 바뀌어 시작하지 않았습니다. 다시 보내 주세요.";
 
 type Live = {
   run: BotRun;
@@ -128,6 +149,8 @@ type Live = {
   idleLimitMs: number;
   /** 물음을 지킴이가 맡는 실행이다(`run.json`의 asks). 아니면 실행기가 줄 파일에 옛 꼴의 답을 직접 적고, 답할 시간도 실행기가 잰다. */
   managed: boolean;
+  /** 쉬는 지킴이에게 넘기고 답을 기다리는 중이다. 지킴이가 맡았거나 실행기가 거둔 것이 확인되면 지운다. */
+  handoff?: { warmer: Warmer; at: number; warm: WarmLaunch } | null;
 };
 
 /**
@@ -190,6 +213,8 @@ export class BotRunner {
   private readonly manualResumes = new Set<string>();
   /** 방금 끝난 차례에서 지킴이가 닫은 물음. 답을 전한 직후 차례가 끝나도 그 답이 닿았는지 알 수 있게 잠깐 둔다. */
   private readonly settledAsks = new Map<string, Map<string, ClosedAsk>>();
+  /** 이 서버가 워밍 대상으로 띄운 지킴이들. */
+  private readonly warmers = new Map<string, Warmer>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
   private lastCleanup = 0;
@@ -241,6 +266,8 @@ export class BotRunner {
     this.live.clear();
     this.rateWaits.clear();
     this.manualResumes.clear();
+    // 다시 뜬 서버는 앞서 쉬던 지킴이를 다시 쓰지 않는다. 그 지킴이들은 쉬는 시간이 지나면 스스로 끝난다.
+    this.warmers.clear();
   }
 
   /** 차례를 줄에 넣는다. 자리가 있으면 바로 띄운다. 돌려주는 실행의 상태는 `queued`나 `running`이다. */
@@ -282,6 +309,7 @@ export class BotRunner {
         }
         spec.control = controlFile(this.options.botsDirectory, created.id);
         writeFileSync(spec.control, "", "utf8");
+        if (plan.warm && spec.protocol === "codex" && !spec.fallback) spec.warm = { files: [...plan.warm.files], paths: [...plan.warm.paths] };
       }
       writeFileSync(path.join(dir, RUN_FILE), JSON.stringify(spec, null, 2), "utf8");
       writeFileSync(sealFile(this.options.botsDirectory, created.id), this.sealOf(dir), "utf8");
@@ -308,6 +336,7 @@ export class BotRunner {
       return true;
     }
     if (entry) {
+      if (entry.handoff) this.cancelHandoff(entry);
       this.kill(entry);
       this.read(entry);
       this.settle(entry, { state: "stopped", error: null });
@@ -389,12 +418,7 @@ export class BotRunner {
 
   /** 실행 폴더에 적은 것의 지문. */
   private sealOf(dir: string): string {
-    const hash = createHash("sha256");
-    for (const name of [RUN_FILE, "in.txt", "in-2.txt", "settings.json", "settings-2.json"]) {
-      hash.update(`\n${name}\n`);
-      try { hash.update(readFileSync(path.join(dir, name))); } catch { /* 없는 파일도 지문의 일부다 */ }
-    }
-    return hash.digest("hex");
+    return sealOf(dir);
   }
 
   /**
@@ -415,6 +439,7 @@ export class BotRunner {
 
   /** 그 채팅의 일지 폴더를 지운다(채팅을 지울 때). 도는 차례는 먼저 멈춘다. */
   removeThread(threadId: string): void {
+    this.evictWarmers((warmer) => warmer.threadId === threadId);
     for (const run of this.store.runsForThread(threadId)) {
       if (this.store.isLive(run)) this.stop(run.id);
       this.removeJournal(this.dir(run));
@@ -424,6 +449,8 @@ export class BotRunner {
   /** 그 봇의 도는 차례를 모두 멈춘다(봇을 지우거나 끌 때). */
   stopBot(botId: string): void {
     for (const run of this.store.liveRuns()) if (run.botId === botId) this.stop(run.id);
+    // 쉬는 지킴이의 CLI는 봇의 집 폴더에서 떠 있다. 폴더를 지울 수 있게 기다리지 않고 바로 끝낸다.
+    for (const warmer of [...this.warmers.values()]) if (warmer.botId === botId) { this.killWarmer(warmer.dir); this.dropWarmer(warmer); }
   }
 
   /** 지금 바로 한 번 읽고 줄을 민다(화면이 물을 때 최신 값을 주려고). */
@@ -467,7 +494,9 @@ export class BotRunner {
 
   private schedule() {
     if (this.closed || this.timer) return;
-    const timer = setTimeout(() => { this.timer = null; this.tick(true); }, this.live.size ? this.tickMs : this.idleMs);
+    // 넘긴 차례를 지킴이가 맡았는지는 짧은 간격으로 본다.
+    const handing = [...this.live.values()].some((entry) => entry.handoff);
+    const timer = setTimeout(() => { this.timer = null; this.tick(true); }, handing ? Math.min(this.tickMs, WARM_POLL_MS) : this.live.size ? this.tickMs : this.idleMs);
     // 타이머 때문에 CLI 프로세스가 끝나지 못하는 일이 없게 한다.
     (timer as { unref?: () => void }).unref?.();
     this.timer = timer;
@@ -630,11 +659,43 @@ export class BotRunner {
     if (!existsSync(path.join(dir, RUN_FILE))) {
       return this.refuse(run, "실행 폴더가 없어 시작하지 못했습니다.");
     }
-    if (!this.sealed(run)) return this.refuse(run, "줄 서 있는 동안 실행 폴더의 내용이 바뀌어 시작하지 않았습니다. 다시 보내 주세요.");
+    if (!this.sealed(run)) return this.refuse(run, CHANGED);
     if (!this.store.claimRun(run.id, at)) return false;
     this.manualResumes.delete(run.id);
     this.rateWaits.delete(run.id);
     const bot = this.settings(run);
+    let clearedActivity: ChatActivity | undefined;
+    if (run.activity?.rateLimit) {
+      const { rateLimit: _rl, queued: _q, waiting: _w, ...rest } = run.activity;
+      clearedActivity = rest;
+    }
+    // 여기서부터 이 실행은 이 서버의 것이다. 쉬는 지킴이에게 넘길지, 새 프로세스로 돌릴지를 한 번만 정한다.
+    const warm = this.warmLaunch(run, dir, bot);
+    const match = warm ? this.matchWarmer(run, warm) : null;
+    if (this.warmers.size) this.evictContending(run, dir, bot, warm, match);
+    if (match && warm) {
+      if (publishOffer(match.dir, { runId: run.id, seal: this.sealOf(dir), at: Date.now() })) {
+        match.runId = run.id;
+        const claimed = { ...run, state: "running" as const, startedAt: at, ...(clearedActivity ? { activity: clearedActivity } : {}) };
+        const started = (clearedActivity ? this.store.updateRun(run.id, { activity: clearedActivity }) : this.store.run(run.id)) ?? claimed;
+        this.attach(started, at).handoff = { warmer: match, at: Date.now(), warm };
+        if (clearedActivity) this.emitProgress(started);
+        return true;
+      }
+      this.dropWarmer(match);
+    }
+    const pid = this.spawnShim(run, dir, bot, warm);
+    if (!pid) {
+      return this.refuse(run, "봇 프로세스를 띄우지 못했습니다.");
+    }
+    const started = this.store.updateRun(run.id, { pid, ...(clearedActivity ? { activity: clearedActivity } : {}) }) ?? { ...run, state: "running" as const, pid, startedAt: at, ...(clearedActivity ? { activity: clearedActivity } : {}) };
+    this.attach(started, at);
+    if (clearedActivity) this.emitProgress(started);
+    return true;
+  }
+
+  /** 지킴이를 분리해 띄운다. warm이면 답이 끝난 뒤 쉬며 다음 차례를 받을 자리를 함께 준다. 띄우지 못했으면 undefined다. */
+  private spawnShim(run: BotRun, dir: string, bot: NativeBot | null, warm: WarmLaunch | null): number | undefined {
     const env = botEnvironment(this.options.env ?? process.env, {
       ...(bot && BOT_ENGINES[bot.engine].env?.(bot)),
       ...(bot && this.options.accountEnv?.(bot.engine)),
@@ -643,25 +704,154 @@ export class BotRunner {
       ...(this.options.dataDirectory ? { RELAY_DATA_DIR: this.options.dataDirectory } : {}),
     });
     const [command, ...prefix] = this.options.shimCommand ?? [...workerCommand(), "bot-run"];
+    let warmDir: string | null = null;
+    if (warm && run.threadId) {
+      try {
+        warmDir = warmDirectory(this.options.botsDirectory, run.id);
+        rmSync(warmDir, { recursive: true, force: true });
+        mkdirSync(warmDir, { recursive: true });
+        writeWarmPlan(warmDir, { idleMs: warm.idleMs });
+      } catch { warmDir = null; /* 쉬게 두지 못할 뿐이다 */ }
+    }
     let pid: number | undefined;
     try {
       // 분리해 띄운다. 서버와 파이프로 이어지지 않으므로 서버가 끝나도 지킴이와 봇은 계속 돈다.
-      const child = spawn(command!, [...prefix, dir], { detached: true, stdio: "ignore", windowsHide: true, env, cwd: dir });
+      const child = spawn(command!, [...prefix, dir, ...(warmDir ? ["--warm", warmDir] : [])], { detached: true, stdio: "ignore", windowsHide: true, env, cwd: dir });
       child.once("error", () => { /* 띄우지 못하면 beat가 생기지 않아 아래에서 끊긴 것으로 처리된다 */ });
       child.unref();
       pid = child.pid;
     } catch { pid = undefined; }
-    if (!pid) {
-      return this.refuse(run, "봇 프로세스를 띄우지 못했습니다.");
+    if (pid && warm && warmDir && run.threadId) this.warmers.set(run.id, { id: run.id, dir: warmDir, key: warm.key, botId: run.botId, threadId: run.threadId, paths: warm.paths, runId: run.id });
+    return pid;
+  }
+
+  private get warmIdleMs() { return Math.min(MAX_WARM_IDLE_MS, Math.max(0, this.options.warmIdleMs ?? 0)); }
+
+  /**
+   * 이 차례를 워밍 대상으로 띄울 수 있으면 그 열쇠를 돌려준다. 열쇠는 CLI 프로세스가 무엇으로 떠 있는지를 모두 담는다:
+   * 봇 설정, 실행 파일과 그 판, 띄운 폴더·환경·인자, 세션을 여는 값(권한·모델), 추론 강도, 물음 규칙, 로그인 계정, 지침 파일의 내용, Relay의 판.
+   * 하나라도 다르면 다른 열쇠가 되어 쉬는 지킴이에게 넘기지 않는다. 읽지 못한 것이 있으면 대상이 아니다.
+   */
+  private warmLaunch(run: BotRun, dir: string, bot: NativeBot | null): WarmLaunch | null {
+    const idleMs = this.warmIdleMs;
+    // 저장소의 허가를 받아 띄우는 실행기와 봇 사본으로 도는 차례(원격 저장소가 맡긴 것), 예약·전달은 대상이 아니다.
+    if (!idleMs || this.options.approve || run.bot || run.kind !== "chat" || !run.threadId || bot?.engine !== "codex") return null;
+    try {
+      const spec = readRunSpec(dir);
+      if (spec.protocol !== "codex" || !spec.control || !spec.warm || spec.fallback) return null;
+      const first = JSON.parse(readFileSync(path.join(dir, spec.attempts[0]!.stdin), "utf8")) as { thread?: Record<string, unknown>; effort?: unknown };
+      const { threadId: _threadId, ...thread } = first.thread ?? {};
+      const cli = fileIdentity(spec.command), self = fileIdentity(process.execPath);
+      if (!cli || !self) return null;
+      const files = spec.warm.files.map((file) => { try { return createHash("sha256").update(readFileSync(file)).digest("hex"); } catch { return null; } });
+      const key = createHash("sha256").update(JSON.stringify([
+        run.botId, run.threadId, bot, spec.command, cli, self, spec.cwd, spec.env ?? null, spec.attempts[0]!.args, thread, first.effort ?? null,
+        spec.limitMs, spec.idleLimitMs ?? null, spec.asks ?? null, this.options.accountEnv?.(bot.engine) ?? null, this.options.accountMeta?.(bot.engine)?.id ?? null, spec.warm.files, files,
+      ])).digest("hex");
+      return { key, paths: spec.warm.paths, idleMs };
+    } catch { return null; }
+  }
+
+  /**
+   * 이 차례를 넘겨받을 쉬는 지킴이. 같은 열쇠로 떠서 같은 채팅의 앞 차례를 정상으로 마쳤고, 그 CLI 세션을 이어 가는 차례일 때만이다.
+   * 앞 차례의 정산이 끝났고(DB에 done), 지킴이가 그 차례를 떠나 쉬고 있으며, 곧 끝날 예정이 아니어야 한다.
+   */
+  private matchWarmer(run: BotRun, warm: WarmLaunch): Warmer | null {
+    if (!run.resume || !run.sessionId) return null;
+    const now = Date.now();
+    for (const warmer of this.warmers.values()) {
+      if (warmer.key !== warm.key || warmer.botId !== run.botId || warmer.threadId !== run.threadId) continue;
+      const previous = this.store.run(warmer.runId), lease = readLease(warmer.dir), age = warmBeatAge(warmer.dir, now);
+      if (previous?.state === "done" && previous.sessionId === run.sessionId && lease?.state === "idle" && lease.last === warmer.runId && lease.sessionId === run.sessionId
+        && lease.idleUntil !== null && lease.idleUntil - now > WARM_MARGIN_MS && age !== null && age < WARM_FRESH_MS && !evicted(warmer.dir)) return warmer;
     }
-    let clearedActivity: ChatActivity | undefined;
-    if (run.activity?.rateLimit) {
-      const { rateLimit: _rl, queued: _q, waiting: _w, ...rest } = run.activity;
-      clearedActivity = rest;
-    }
-    const started = this.store.updateRun(run.id, { pid, ...(clearedActivity ? { activity: clearedActivity } : {}) }) ?? { ...run, state: "running" as const, pid, startedAt: at, ...(clearedActivity ? { activity: clearedActivity } : {}) };
-    this.attach(started, at);
-    if (clearedActivity) this.emitProgress(started);
+    return null;
+  }
+
+  private dropWarmer(warmer: Warmer) { this.warmers.delete(warmer.id); }
+
+  /** 맞는 지킴이에게 끝내라고 알리고 잊는다. 도는 중이던 지킴이는 그 차례가 끝난 뒤 쉬지 않고 끝난다. */
+  private evictWarmers(match: (warmer: Warmer) => boolean) {
+    for (const warmer of [...this.warmers.values()]) if (match(warmer)) { evictWarm(warmer.dir); this.dropWarmer(warmer); }
+  }
+
+  /**
+   * 새 차례가 뜰 때 자리를 비킬 지킴이를 끝낸다: 같은 봇의 다른 차례(다른 채팅이거나 설정이 달라졌다)와, 쓰는 폴더가 겹치는 다른 봇의 차례다.
+   * 쉬는 지킴이는 실행 자리를 차지하지 않으므로 새 차례는 기다리지 않고 바로 뜬다.
+   */
+  private evictContending(run: BotRun, dir: string, bot: NativeBot | null, warm: WarmLaunch | null, keep: Warmer | null) {
+    for (const warmer of [...this.warmers.values()]) if (!existsSync(warmer.dir) || readLease(warmer.dir)?.state === "closed") this.dropWarmer(warmer);
+    let paths = warm?.paths;
+    if (!paths) { try { paths = [readRunSpec(dir).cwd, ...(bot?.projectPaths ?? [])]; } catch { paths = bot?.projectPaths ?? []; } }
+    this.evictWarmers((warmer) => warmer !== keep && (warmer.botId === run.botId || overlaps(warmer.paths, paths!)));
+  }
+
+  /** 워밍 지킴이와 그 CLI를 바로 끝낸다. 살아 있다는 표시가 최근일 때만이다(PID는 다시 쓰일 수 있다). */
+  private killWarmer(dir: string) {
+    const lease = readLease(dir), age = warmBeatAge(dir, Date.now());
+    evictWarm(dir);
+    if (!lease || lease.state === "closed" || age === null || age >= this.staleMs) return;
+    if (process.platform !== "win32" && lease.child) killTree(lease.child);
+    killTree(lease.shim);
+  }
+
+  /** 넘긴 차례를 멈춘다. 거두었으면 아무도 돌리지 않고, 이미 지킴이가 맡았으면 그 지킴이를 끝낸다. */
+  private cancelHandoff(entry: Live) {
+    const { warmer } = entry.handoff!;
+    entry.handoff = null;
+    this.dropWarmer(warmer);
+    if (withdrawOffer(warmer.dir, entry.run.id)) evictWarm(warmer.dir);
+    else this.killWarmer(warmer.dir);
+  }
+
+  /**
+   * 넘긴 차례를 누가 맡았는지 정한다. 아직 모르면 false(다음에 다시 본다), 정해졌으면 true다. 실패로 마쳤을 때도 false다.
+   * - 지킴이가 맡았으면 그대로 일지를 읽는다.
+   * - 지킴이가 CLI에 보내기 전에 돌려보냈으면 새 프로세스로 돌린다. 실행 폴더가 바뀌었다는 것이면 돌리지 않는다.
+   * - 제때 맡지 않으면 거둔다. 거두기에 성공했을 때만 새 프로세스로 돌린다. 실패했으면 지킴이가 맡은 것이다.
+   * 같은 실행을 두 번 보내는 길은 없다.
+   */
+  private settleHandoff(entry: Live): boolean {
+    const { warmer, at, warm } = entry.handoff!;
+    const cold = (): boolean => {
+      entry.handoff = null;
+      this.dropWarmer(warmer);
+      const pid = this.spawnShim(entry.run, entry.dir, this.settings(entry.run), warm);
+      if (!pid) { this.settle(entry, { state: "failed", error: "봇 프로세스를 띄우지 못했습니다." }); return false; }
+      entry.spawnedAt = this.now();
+      try { entry.run = this.store.updateRun(entry.run.id, { pid }) ?? entry.run; } catch { /* 다음에 다시 적는다 */ }
+      return true;
+    };
+    const decided = (): boolean | null => {
+      // 지킴이가 이 차례를 시작했다는 표시는 실행 폴더에 남는다. 짧은 차례는 실행기가 보기도 전에 끝나 있을 수 있다.
+      if (readPids(entry.dir).warm) { entry.handoff = null; return true; }
+      const state = offerState(warmer.dir, entry.run.id);
+      if (state === "accepted") {
+        // 맡은 뒤에도 CLI에 보내기 전에는 돌려보낼 수 있다. 차례를 시작한 표시가 생겨야 지킴이의 것으로 확정한다.
+        // 맡고 나서 소식이 끊겼으면 보냈는지 알 수 없다. 다시 보내지 않고 일지와 beat로 판단하게 둔다.
+        if (Date.now() - at <= this.staleMs) return false;
+        entry.handoff = null;
+        return true;
+      }
+      if (state === "withdrawn") return cold();
+      if (typeof state === "object") {
+        if (state.refused !== "seal") return cold();
+        entry.handoff = null;
+        this.dropWarmer(warmer);
+        this.settle(entry, { state: "failed", error: CHANGED });
+        return false;
+      }
+      return null;
+    };
+    const first = decided();
+    if (first !== null) return first;
+    if (Date.now() - at < WARM_HANDOFF_MS) return false;
+    if (withdrawOffer(warmer.dir, entry.run.id)) { evictWarm(warmer.dir); return cold(); }
+    const second = decided();
+    if (second !== null) return second;
+    // 표시가 하나도 없다(자리가 지워졌다). 누가 맡았는지 알 수 없으므로 다시 보내지 않고, 일지와 beat로 판단하게 둔다.
+    entry.handoff = null;
+    this.dropWarmer(warmer);
     return true;
   }
 
@@ -743,6 +933,8 @@ export class BotRunner {
     // PID는 다른 프로세스에 다시 쓰일 수 있다. 지킴이가 살아 있다는 표시가 있을 때만 끝낸다.
     if (!fresh && !justSpawned) return;
     const pids = readPids(entry.dir);
+    // 워밍 지킴이는 이 차례가 끝난 뒤에도 살아 다음 차례를 돌린다. 아직 이 차례를 맡고 있을 때만 끝낸다.
+    if (pids.warm && readLease(pids.warm)?.run !== entry.run.id) return;
     if (process.platform !== "win32" && pids.child) killTree(pids.child);
     const shim = pids.shim ?? entry.run.pid;
     if (shim) killTree(shim);
@@ -752,6 +944,7 @@ export class BotRunner {
     const stored = this.store.run(entry.run.id);
     // 다른 프로세스가 이미 끝냈다(멈춤 등).
     if (!stored || stored.state !== "running") { this.live.delete(entry.run.id); return; }
+    if (entry.handoff && !this.settleHandoff(entry)) return;
     this.read(entry);
     const progress = entry.engine.progress;
     const at = this.now();
@@ -919,6 +1112,25 @@ export class BotRunner {
     if (settled) this.notify(settled);
   }
 
+  /**
+   * 이 서버가 띄우지 않은 워밍 지킴이를 정리한다(서버가 다시 떴다). 살아 있으면 끝내라고 알리고, 이미 끝난 자리는 치운다.
+   * 줄에 넣기만 하는 프로세스(CLI)는 서버의 지킴이를 건드리지 않는다.
+   */
+  private sweepWarm() {
+    if (this.options.launch === false) return;
+    const root = path.join(this.options.botsDirectory, WARM_FOLDER);
+    let names: string[] = [];
+    try { names = readdirSync(root); } catch { return; }
+    const handing = new Set([...this.live.values()].flatMap((entry) => (entry.handoff ? [entry.handoff.warmer.id] : [])));
+    const now = Date.now();
+    for (const name of names) {
+      if (this.warmers.has(name) || handing.has(name)) continue;
+      const dir = path.join(root, name), age = warmBeatAge(dir, now);
+      if (age !== null && age < this.staleMs && readLease(dir)?.state !== "closed") evictWarm(dir);
+      else { try { rmSync(dir, { recursive: true, force: true }); } catch { /* 다음에 지운다 */ } }
+    }
+  }
+
   private removeJournal(dir: string) {
     // 실행 폴더 꼴(`<bots>/<봇 ID>/runs/<실행 ID>`)일 때만 지운다.
     const relative = path.relative(this.options.botsDirectory, dir).split(path.sep);
@@ -937,6 +1149,7 @@ export class BotRunner {
     try {
       for (const name of readdirSync(path.join(this.options.botsDirectory, ".live"))) if (!live.has(name.split(".")[0]!)) rmSync(path.join(this.options.botsDirectory, ".live", name), { force: true });
     } catch { /* 줄 파일이 없다 */ }
+    this.sweepWarm();
     for (const botId of bots) {
       if (!NATIVE_BOT_ID.test(botId)) continue;
       let runs: string[] = [];

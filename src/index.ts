@@ -552,8 +552,9 @@ program.command("bot-steer", { hidden: true }).action(async () => {
 
 // 내장 봇의 한 차례를 지키는 프로세스. 서버(BotRunner)가 분리해 띄운다. 사람이 직접 부르는 명령이 아니다.
 program.command("bot-run <dir>", { hidden: true }).description("(내부) 내장 봇의 한 차례를 지키는 프로세스")
-  .action(async (dir: string) => {
-    process.exitCode = await runShim(path.resolve(dir));
+  .option("--warm <dir>", "(내부) 답이 끝난 뒤 잠깐 쉬며 다음 차례를 받을 자리")
+  .action(async (dir: string, o: { warm?: string }) => {
+    process.exitCode = await runShim(path.resolve(dir), o.warm ? path.resolve(o.warm) : undefined);
   });
 
 program.command("install-hooks").description("Claude/Grok/Codex 세션 훅·시작 안내 등록 및 스킬 설치")
