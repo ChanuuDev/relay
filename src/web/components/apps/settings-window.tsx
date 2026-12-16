@@ -8,6 +8,7 @@ import { Window } from "../desktop/window";
 import { ErrorNotice } from "../session-common";
 import { AccountSettings } from "./account-settings";
 import { AppearanceSettings } from "./appearance-settings";
+import { ConnectorSettings } from "./connector-settings";
 import { NotifySettings } from "./notify-settings";
 import { WriteReview } from "./write-review";
 import { onIntent } from "../../lib/app-intent";
@@ -70,12 +71,13 @@ export function SettingsWindow({ health, healthError, connection }: {
   </section>;
   const storage = browserMode ? <BrowserAccount health={health} healthError={healthError} connection={connection} />
     : <StorageInfo health={health} healthError={healthError} connection={connection} />;
-  const accounts = <AccountSettings />, notify = <NotifySettings />;
+  const accounts = <AccountSettings />, connectors = <ConnectorSettings />, notify = <NotifySettings />;
   if (mobile) return <Window id="settings"><MobileSettings health={health} connection={connection} connectionText={CONNECTION_LABEL[connection]}
-    parts={{ accounts, notify, wallpaper: <><WallpaperSettings />{windows}</>, command, storage }} /></Window>;
+    parts={{ accounts, connectors, notify, wallpaper: <><WallpaperSettings />{windows}</>, command, storage }} /></Window>;
   return <Window id="settings" bodyClassName="settings-body material-chrome">
     <AppearanceSettings />
     {accounts}
+    {connectors}
     {notify}
     <WallpaperSettings />
     {command}

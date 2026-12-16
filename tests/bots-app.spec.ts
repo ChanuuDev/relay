@@ -47,7 +47,7 @@ test("Bots: 봇을 만들고 성격의 두 영역을 고치며, 봇이 먼저 �
   const row = app.locator(".bots-row", { hasText: BOT });
   await expect(row).toHaveAttribute("aria-current", "true");
   await expect(pane(page).locator(".botset-title")).toHaveText(BOT);
-  await expect(pane(page).getByRole("tab")).toHaveText(["설정", "성격", "기억", "스킬", "예약"]);
+  await expect(pane(page).getByRole("tab")).toHaveText(["설정", "성격", "기억", "스킬", "계정", "예약"]);
   const [bot] = await listed();
   expect(bot!.name).toBe(BOT);
   await shot(page, "bots-settings");

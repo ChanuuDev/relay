@@ -1,9 +1,9 @@
 import {
   MAX_BOT_SCHEDULES, MAX_NATIVE_BOT_MEMORY, NATIVE_BOT_ENGINES, nativeBotBase, nativeBotMemoryName, nativeBotRevision, nativeBotSkillName,
   parseAccountDeleteInput, parseAccountEngine, parseAccountLoginInput, parseAccountRenameInput, parseAccountSelectInput, parseAccountSnapshotInput,
-  parseBotScheduleInput, parseNativeBotInput, parseNativeBotSkill, parseNativeBotSkillNames, parseNativeBotSoul, parseNativeBotText, parseRateLimitResumeInput,
+  parseBotScheduleInput, parseConnectorApp, parseConnectorAppDelete, parseConnectorConnect, parseConnectorDelete, parseConnectorGrants, parseConnectorRename, parseNativeBotInput, parseNativeBotSkill, parseNativeBotSkillNames, parseNativeBotSoul, parseNativeBotText, parseRateLimitResumeInput,
   type AgentAccountDeleteResponse, type AgentAccountLoginResponse, type AgentAccountSelectResponse, type AgentAccountSnapshotResponse, type AgentAccountsResponse,
-  type AgentUsageResponse, type BotSchedule, type BotScheduleInput, type BotScheduleListResponse, type BotScheduleResponse,
+  type AgentUsageResponse, type ConnectorConnectResponse, type ConnectorGrantsResponse, type ConnectorsResponse, type BotSchedule, type BotScheduleInput, type BotScheduleListResponse, type BotScheduleResponse,
   type NativeBot, type NativeBotAssignedResponse, type NativeBotEngine, type NativeBotHistoryResponse, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse,
   type NativeBotResponse, type NativeBotRevisionResponse, type NativeBotSkillResponse, type NativeBotSkillsResponse, type NativeBotSoulResponse, type NativeBotTextResponse, type NativeBotView, type RateLimitResumeResponse,
 } from "@relay/core";
@@ -17,12 +17,19 @@ import { assignedSkills, assignSkills, forgetSkills, listSkills, readSkill, remo
 export const NATIVE_BOTS_PATH = "/api/v1/bots/native";
 
 /** 내장 봇 API의 경로. 봇은 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/skills(?:\/delete)?|\/accounts(?:\/(?:select|snapshot|login(?:\/cancel)?|rename|delete))?|\/rate-limit\/resume|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|soul\/history|soul\/restore|memory|memory\/delete|memory\/history|memory\/restore|skills|schedules|commands|files|mcp)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
+export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/skills(?:\/delete)?|\/accounts(?:\/(?:select|snapshot|login(?:\/cancel)?|rename|delete))?|\/connectors(?:\/(?:app(?:\/delete)?|connect|rename|delete))?|\/rate-limit\/resume|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|soul\/history|soul\/restore|memory|memory\/delete|memory\/history|memory\/restore|skills|connectors|schedules|commands|files|mcp)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
 
 export type NativeBotApiResult = { status: number; body: unknown };
 
 /** 봇이 바뀌면(만들기·고치기·지우기) 불린다. 서버는 이때 채팅의 봇 목록을 새로 읽는다. */
-export type NativeBotApiContext = NativeBots & { changed?: () => void | Promise<unknown> };
+export type NativeBotApiContext = NativeBots & {
+  changed?: () => void | Promise<unknown>;
+  /** 계정 연결의 동의 화면이 돌아올 이 PC의 주소. 이 PC의 Relay 화면이 보낸 요청에만 있다(원격으로 건너온 요청에서는 연결을 시작하지 않는다). */
+  connectRedirect?: string;
+};
+
+/** 동의 화면에서 돌아오는 자리. 화면이 아니라 브라우저의 이동으로 오므로 웹 서버가 따로 받는다. */
+export const CONNECTOR_CALLBACK_PATH = `${NATIVE_BOTS_PATH}/connectors/callback`;
 
 const none = (query: Record<string, string>, where: string) => {
   if (Object.keys(query).length) throw new RelayError("INVALID_ARGUMENT", `${where}는 query를 받지 않습니다.`);
@@ -37,6 +44,36 @@ const record = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new RelayError("INVALID_ARGUMENT", "요청 본문이 객체여야 합니다.");
   return value as Record<string, unknown>;
 };
+
+/** 계정이 바뀌면 그 계정을 받은 봇들의 지침(연결 계정 안내)을 다시 쓴다. */
+export function refreshConnectorGuides(context: Pick<NativeBots, "store" | "botsDirectory">, botIds: readonly string[]): void {
+  for (const id of botIds) { const bot = context.store.bot(id); if (bot) { try { ensureHome(context.botsDirectory, bot); } catch { /* 다음 차례 전에 다시 쓴다 */ } } }
+}
+
+/** 설정의 「연결 계정」: OAuth 클라이언트, 계정 목록·연결·이름 바꾸기·지우기. 봇마다 주는 것은 `/<봇>/connectors`가 맡는다. */
+async function serveConnectors(context: NativeBotApiContext, method: string, pathname: string, query: Record<string, string>, body: unknown): Promise<NativeBotApiResult> {
+  none(query, "연결 계정");
+  const all = (status = 200): NativeBotApiResult => ({ status, body: context.connectors.view() satisfies ConnectorsResponse });
+  const sub = pathname.slice(`${NATIVE_BOTS_PATH}/connectors`.length).replace(/^\//, "");
+  if (!sub) { get(method, "연결 계정"); return all(); }
+  post(method, "연결 계정 관리");
+  if (sub === "app") { context.connectors.setApp(parseConnectorApp(body)); return all(); }
+  if (sub === "app/delete") { context.connectors.clearApp(parseConnectorAppDelete(body).provider); return all(); }
+  if (sub === "connect") {
+    if (!context.connectRedirect) throw new RelayError("FORBIDDEN", "계정 연결은 봇이 있는 PC의 Relay 화면에서만 시작할 수 있습니다.", 2, 403);
+    return { status: 202, body: context.connectors.begin(parseConnectorConnect(body), context.connectRedirect) satisfies ConnectorConnectResponse };
+  }
+  if (sub === "rename") {
+    const input = parseConnectorRename(body);
+    context.connectors.rename(input.account, input.label);
+    refreshConnectorGuides(context, Object.entries(context.connectors.view().grants).filter(([, grants]) => grants.some((grant) => grant.accountId === input.account)).map(([bot]) => bot));
+    return all();
+  }
+  // delete
+  const removed = await context.connectors.remove(parseConnectorDelete(body).account);
+  refreshConnectorGuides(context, removed.bots);
+  return all();
+}
 
 /** 화면과 CLI가 받는 봇 하나: 집 폴더의 자리와 지금 도는 실행 수를 붙인다. */
 export function nativeBotView(context: Pick<NativeBots, "botsDirectory">, bot: NativeBot, running = 0): NativeBotView {
@@ -111,6 +148,7 @@ export function removeNativeBot(context: NativeBots, id: string, purge: boolean)
   context.runner.stopBot(bot.id);
   const removed = context.store.remove(bot.id);
   forgetSkills(context.botsDirectory, bot.id);
+  context.connectors.forgetBot(bot.id);
   if (purge) removeHome(context.botsDirectory, bot.id); else removeRuns(context.botsDirectory, bot.id);
   return { removed, home: botHome(context.botsDirectory, bot.id), purged: purge };
 }
@@ -218,6 +256,7 @@ export async function serveNativeBots(
     return undefined;
   }
   if (pathname === `${NATIVE_BOTS_PATH}/skills` || pathname === `${NATIVE_BOTS_PATH}/skills/delete`) return serveSkills(context, method, pathname, query, body);
+  if (pathname === `${NATIVE_BOTS_PATH}/connectors` || pathname.startsWith(`${NATIVE_BOTS_PATH}/connectors/`)) return serveConnectors(context, method, pathname, query, body);
   if (pathname === `${NATIVE_BOTS_PATH}/rate-limit/resume`) {
     if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
     none(query, "한도 대기 재개");
@@ -301,6 +340,14 @@ export async function serveNativeBots(
     post(method, "되돌리기"); none(query, "되돌리기");
     const given = record(body); only(given, ["rev"]);
     return { status: 200, body: soulBody(restoreSoul(context.botsDirectory, found, nativeBotRevision(given.rev), OWNER)) };
+  }
+
+  // 이 봇에 준 외부 서비스 계정과 허용 행동.
+  if (action === "connectors") {
+    none(query, "계정 부여");
+    const grants = method === "POST" ? context.connectors.setGrants(found.id, parseConnectorGrants(body)) : context.connectors.grantsOf(found.id);
+    if (method === "POST") { try { ensureHome(context.botsDirectory, found); } catch { /* 다음 차례 전에 다시 쓴다 */ } }
+    return { status: 200, body: { schemaVersion: 1, grants, accounts: context.connectors.accounts() } satisfies ConnectorGrantsResponse };
   }
 
   // 배정한 스킬.

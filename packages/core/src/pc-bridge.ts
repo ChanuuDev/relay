@@ -14,11 +14,12 @@ const SPACES = /^\/api\/v1\/chats\/spaces\/[A-Za-z0-9_-]{1,120}(?:\/(delete|targ
  * 봇이 자기 차례 안에서 쓰는 `/chats/rooms/self`는 그 PC의 CLI만 쓰므로 넘기지 않는다.
  */
 const ROOMS = /^\/api\/v1\/chats\/rooms\/([A-Za-z0-9_-]{1,120})(?:\/(delete|messages|agendas(?:\/[A-Za-z0-9_-]{1,120}\/close)?))?$/;
-const BOTS_READ = /^\/api\/v1\/bots\/native\/(?:engines|usage|accounts|bot_[a-f0-9]{12}\/(?:commands|files|(?:soul|memory)\/history))$/;
-const BOTS_BOTH = /^\/api\/v1\/bots\/native(?:\/skills|\/bot_[a-f0-9]{12}(?:\/(?:soul|memory|skills|schedules(?:\/sch_[a-f0-9]{12})?))?)?$/;
-const BOTS_WRITE = /^\/api\/v1\/bots\/native\/(?:skills\/delete|accounts\/(?:select|snapshot|login(?:\/cancel)?|rename|delete)|rate-limit\/resume|bot_[a-f0-9]{12}\/(?:delete|mcp|(?:soul|memory)\/restore|memory\/delete|schedules\/sch_[a-f0-9]{12}\/(?:delete|run)))$/;
+const BOTS_READ = /^\/api\/v1\/bots\/native\/(?:engines|usage|accounts|connectors|bot_[a-f0-9]{12}\/(?:commands|files|(?:soul|memory)\/history))$/;
+const BOTS_BOTH = /^\/api\/v1\/bots\/native(?:\/skills|\/bot_[a-f0-9]{12}(?:\/(?:soul|memory|skills|connectors|schedules(?:\/sch_[a-f0-9]{12})?))?)?$/;
+const BOTS_WRITE = /^\/api\/v1\/bots\/native\/(?:skills\/delete|accounts\/(?:select|snapshot|login(?:\/cancel)?|rename|delete)|connectors\/(?:rename|delete)|rate-limit\/resume|bot_[a-f0-9]{12}\/(?:delete|mcp|(?:soul|memory)\/restore|memory\/delete|schedules\/sch_[a-f0-9]{12}\/(?:delete|run)))$/;
 
-/** PC에 건네도 되는 채팅·봇 요청인지. 외부 앱을 여는 `/open`을 뺀 채팅과 내장 봇 설정(권한·폴더·MCP·성격·기억·스킬·예약과 그 변경 이력)을 허용한다. */
+/** PC에 건네도 되는 채팅·봇 요청인지. 외부 앱을 여는 `/open`을 뺀 채팅과 내장 봇 설정(권한·폴더·MCP·성격·기억·스킬·예약과 그 변경 이력)을 허용한다.
+ *  연결 계정은 보기·이름 바꾸기·지우기와 봇에 주기만 넘긴다. OAuth 클라이언트 등록과 계정 연결은 그 PC의 화면에서만 한다. */
 export function pcChatRequest(method: string, pathname: string): boolean {
   const room = ROOMS.exec(pathname);
   if (room) return room[1] !== "self" && (method === "POST" || (method === "GET" && !room[2]));

@@ -46,6 +46,7 @@ import { botCommands } from "./bots/native/bot-cli";
 import { selfCommands } from "./bots/native/self-cli";
 import { roomCommands } from "./chat/room-cli";
 import { accountCommands } from "./bots/native/account-cli";
+import { connectorCommands } from "./bots/native/connector-cli";
 import { version } from "../package.json";
 
 const program = new Command().name("relay").description("로컬 AI Agent 세션 기록과 브라우저 조회")
@@ -301,6 +302,7 @@ selfCommands(program, { asciiJson });
 // 대화방(Messenger)에서 도는 봇이 그 방과 안건을 보고, 자료를 잇고, 안건을 닫는다. 봇의 차례 안에서만 쓴다.
 roomCommands(program, { asciiJson });
 accountCommands(program, { asciiJson });
+connectorCommands(program, { asciiJson });
 
 // 메모 지식 그래프를 AI 에이전트의 작업 맥락으로 읽는다. 메모 앱의 그래프 보기와 같은 계산을 쓰며, 쓰는 법은 relay-graph 스킬에 있다.
 const graph = program.command("graph").description("AI 에이전트용 메모 지식 그래프: 지도·맥락 묶음·이웃·경로·제안 연결 (relay-graph 스킬 참고)");

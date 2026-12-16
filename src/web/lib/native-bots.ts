@@ -40,7 +40,7 @@ function pcIdOf(response: Response): string | null {
   try { return id ? decodeURIComponent(id) : null; } catch { return null; }
 }
 
-async function request<T>(url: string, body?: unknown, pinPc = body !== undefined): Promise<T> {
+export async function request<T>(url: string, body?: unknown, pinPc = body !== undefined): Promise<T> {
   let response: Response;
   try {
     response = await fetch(url, {

@@ -5,6 +5,7 @@ import path from "node:path";
 import { composeSoul, MAX_NATIVE_BOT_SOUL_OWN, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, nativeBotAsks, nativeBotMemoryName, splitSoul, type NativeBot, type NativeBotEngine, type NativeBotMemoryFile, type NativeBotSkill } from "@relay/core";
 import { RelayError } from "../../errors";
 import { historyRoot, latest, record, removeHistory, versionOf, writeWhole } from "./history";
+import { connectorGuide, connectorsOfBots, type PickedAccount } from "./connectors";
 import { placeSkills, skillGuide } from "./skills";
 import { NATIVE_BOT_ID } from "./store";
 
@@ -80,9 +81,9 @@ function selfGuide(memory: boolean): string {
 
 /**
  * 지침. carry는 지침에 직접 실을 글(성격과 기억 색인)이고, 없으면 `@SOUL.md`로 끌어온다. memory가 null이면 이 채팅에서는 기억을 쓰지 않는다.
- * skills는 주인이 배정해 이 봇의 폴더에 둔 스킬이다.
+ * skills는 주인이 배정해 이 봇의 폴더에 둔 스킬이고, accounts는 주인이 이 봇에 준 외부 서비스 계정과 허용 행동이다.
  */
-export function botInstructions(bot: Described, carry?: { soul: string; memory: string | null }, skills: readonly NativeBotSkill[] = []): string {
+export function botInstructions(bot: Described, carry?: { soul: string; memory: string | null }, skills: readonly NativeBotSkill[] = [], accounts: readonly PickedAccount[] = []): string {
   const name = plain(bot.name);
   const folders = bot.projectPaths.length ? bot.projectPaths.map((folder) => `  - \`${plain(folder)}\``).join("\n") : bot.level === "full" ? "  - 지정되지 않음. 사용자가 요청한 경로에서 작업합니다." : "  - 없음 (집 폴더만 씁니다)";
   return [
@@ -121,6 +122,7 @@ export function botInstructions(bot: Described, carry?: { soul: string; memory: 
     ].join("\n")]),
     selfGuide(carry?.memory !== null),
     skillGuide(bot.engine, skills),
+    ...(accounts.length ? [connectorGuide(accounts)] : []),
     ...(carry ? [`## 성격과 규칙 (SOUL.md)\n\n${carry.soul.trim()}`, ...(carry.memory === null ? [] : [`## 기억 색인 (memory/MEMORY.md)\n\n${carry.memory.trim() || "아직 적은 기억이 없습니다."}`])] : ["@SOUL.md"]),
   ].join("\n\n") + "\n";
 }
@@ -138,6 +140,11 @@ export function defaultSoul(name: string): string {
   ].join("\n\n") + "\n";
 }
 
+/** 이 봇에 준 외부 서비스 계정. 읽지 못해도 차례를 막지 않는다(그때는 안내만 빠진다). */
+function grantedAccounts(botsDirectory: string, botId: string): PickedAccount[] {
+  try { return connectorsOfBots(botsDirectory).grantedTo(botId); } catch { return []; }
+}
+
 /** 집 폴더와 지침 파일을 갖춘다. 차례를 띄우기 전마다 부른다. 집 폴더의 절대 경로를 돌려준다. */
 export function ensureHome(botsDirectory: string, bot: NativeBot): string {
   if (!NATIVE_BOT_ID.test(bot.id)) throw new RelayError("INVALID_ARGUMENT", "봇 ID 형식이 아닙니다.");
@@ -147,8 +154,9 @@ export function ensureHome(botsDirectory: string, bot: NativeBot): string {
   if (!existsSync(soul)) writeFileSync(soul, defaultSoul(bot.name), "utf8");
   const text = settleSoul(botsDirectory, bot.id, home);
   const skills = placeSkills(botsDirectory, home, bot);
-  if (bot.engine === "claude") refresh(path.join(home, "CLAUDE.md"), botInstructions(bot, undefined, skills));
-  else writeGuides(home, bot, { soul: text, memory: memoryIndex(home) }, skills);
+  const accounts = grantedAccounts(botsDirectory, bot.id);
+  if (bot.engine === "claude") refresh(path.join(home, "CLAUDE.md"), botInstructions(bot, undefined, skills, accounts));
+  else writeGuides(home, bot, { soul: text, memory: memoryIndex(home) }, skills, accounts);
   return home;
 }
 
@@ -180,9 +188,9 @@ export function settleSoul(botsDirectory: string, botId: string, home = botHome(
 
 const memoryIndex = (home: string) => { const memory = read(path.join(home, "memory", "MEMORY.md")); return memory.length > MEMORY_INDEX_LIMIT ? `${memory.slice(0, MEMORY_INDEX_LIMIT)}\n…` : memory; };
 /** `@SOUL.md`로 끌어오는 법을 모르는 에이전트의 지침. CLAUDE.md는 집 폴더임을 알아보는 표시로만 둔다. */
-function writeGuides(home: string, bot: NativeBot, carry: { soul: string; memory: string | null }, skills: readonly NativeBotSkill[] = []) {
+function writeGuides(home: string, bot: NativeBot, carry: { soul: string; memory: string | null }, skills: readonly NativeBotSkill[] = [], accounts: readonly PickedAccount[] = []) {
   if (bot.engine === "antigravity") installSteeringHook(home);
-  refresh(path.join(home, "AGENTS.md"), botInstructions(bot, carry, skills));
+  refresh(path.join(home, "AGENTS.md"), botInstructions(bot, carry, skills, accounts));
   refresh(path.join(home, "CLAUDE.md"), `${MANAGED}\n\n이 봇의 지침은 AGENTS.md에 있습니다.\n`);
 }
 
@@ -235,8 +243,8 @@ export function ensureWorkspace(botsDirectory: string, bot: NativeBot, original:
   refresh(path.join(workspace, "SOUL.md"), soul);
   if (options.memory) borrowMemory(path.join(home, "memory"), workspace);
   const skills = placeSkills(botsDirectory, workspace, bot);
-  if (bot.engine === "claude") refresh(path.join(workspace, "CLAUDE.md"), botInstructions(bot, options.memory ? undefined : { soul, memory: null }, skills));
-  else writeGuides(workspace, bot, { soul, memory: options.memory ? memoryIndex(home) : null }, skills);
+  if (bot.engine === "claude") refresh(path.join(workspace, "CLAUDE.md"), botInstructions(bot, options.memory ? undefined : { soul, memory: null }, skills, grantedAccounts(botsDirectory, bot.id)));
+  else writeGuides(workspace, bot, { soul, memory: options.memory ? memoryIndex(home) : null }, skills, grantedAccounts(botsDirectory, bot.id));
   return workspace;
 }
 

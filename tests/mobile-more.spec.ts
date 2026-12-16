@@ -1,12 +1,14 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { api, finished, sentCopyButton, shot, useFakeAgents } from "./chat-helpers";
+import { api, finished, sentCopyButton, shot, useFakeAgents, useFakeGoogle } from "./chat-helpers";
+import { FAKE_CLIENT } from "./fixtures/fake-google";
 import { appView, dateKey, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
 import { clipboardText, env, grantClipboard } from "./web-helpers";
 
 /* 앱마다의 나머지 기능. 앱의 주된 흐름은 mobile-apps·mobile-blueprint·mobile-small에 있고, 여기서는 데스크톱에서 할 수 있는 나머지 일을
    손가락으로 해 보고 그 결과를 확인한다. 시험 이름의 머리말이 기능 대응표(tests/mobile-parity.ts)의 시험 ID다. */
 
+const google = useFakeGoogle();
 useFakeAgents();
 test.use(phone());
 
@@ -466,7 +468,7 @@ test("bots: 봇을 만들어 성격의 두 영역을 적고, 왼쪽 패널에서
   await shot(page, "bots-new"); await fits(page);
   await pane.getByRole("button", { name: "봇 만들기" }).tap();
   await expect(pane.locator(".botset-title")).toHaveText("휴대폰 봇");
-  await expect(pane.getByRole("tab")).toHaveText(["설정", "성격", "기억", "스킬", "예약"]);
+  await expect(pane.getByRole("tab")).toHaveText(["설정", "성격", "기억", "스킬", "계정", "예약"]);
   // 성격: 고정 영역과 자율 영역을 따로 적는다.
   await pane.getByRole("tab", { name: "성격" }).tap();
   await expect(pane.getByLabel("고정 영역")).toBeEnabled();
@@ -492,6 +494,50 @@ test("bots: 봇을 만들어 성격의 두 영역을 적고, 왼쪽 패널에서
   await expect(pane.locator(".botset-off")).toHaveText("꺼짐");
   await pane.getByRole("button", { name: "봇 지우기" }).tap(); await confirm(page, "지우기");
   await expect(view.locator(".m-split-main")).toContainText("아직 봇이 없습니다");
+  expect(errors).toEqual([]);
+});
+
+test("connectors: 계정을 연결해 봇에 주고 허용할 일을 고른 뒤, 이름을 바꾸고 지운다", async ({ page }) => {
+  const errors = watchErrors(page);
+  const bot = (await api("/api/v1/bots/native", { name: "휴대폰 봇", level: "work", projectPaths: [env.dir] })).bot;
+  const grants = async () => (await api(`/api/v1/bots/native/${bot.id}/connectors`)).grants.map((grant: { actions: string[] }) => grant.actions.join(","));
+  await openMobile(page); await goApp(page, "설정", "settings");
+  const group = appView(page, "settings").locator("#connector-settings"), item = group.locator(".connector-row");
+  await openLeft(page); await left(page).getByRole("list", { name: "설정 묶음" }).getByRole("button", { name: /^연결 계정/ }).tap(); await closed(page);
+  // OAuth 클라이언트를 등록한다.
+  await expect(group).toContainText("OAuth 클라이언트 없음");
+  await group.getByRole("button", { name: "클라이언트 등록" }).tap();
+  await group.getByLabel("클라이언트 ID", { exact: true }).fill(FAKE_CLIENT.id); await group.getByLabel("클라이언트 보안 비밀").fill(FAKE_CLIENT.secret);
+  await fits(page); await shot(page, "connectors-m-app");
+  await group.getByRole("button", { name: "저장" }).tap();
+  // Gmail 계정을 연결한다. 동의 화면은 새 탭에서 열리고 이 PC의 Relay로 돌아온다.
+  google().login = { email: "work@example.test" };
+  await group.getByRole("button", { name: "Gmail 연결" }).tap();
+  await group.getByLabel("계정에 붙일 이름").fill("업무");
+  const opened = page.context().waitForEvent("page");
+  await group.getByRole("button", { name: "연결 시작" }).tap();
+  const popup = await opened; await expect(popup.locator("body")).toContainText("계정을 연결했습니다"); await popup.close();
+  await expect(item).toHaveCount(1); await expect(item).toContainText("work@example.test");
+  await fits(page); await shot(page, "connectors-m-settings");
+  // Bots의 「계정」 탭에서 이 봇에 허용할 일을 고른다.
+  await goApp(page, "Bots", "bots");
+  const pane = appView(page, "bots").locator(".botset-pane");
+  await showLeft(page); await row(left(page), /휴대폰 봇/).tap(); await closed(page);
+  await pane.getByRole("tab", { name: "계정" }).tap();
+  await pane.getByRole("checkbox", { name: "업무 조회 허용" }).tap(); await pane.getByRole("checkbox", { name: "업무 초안 작성 허용" }).tap();
+  await expect(pane.getByRole("checkbox", { name: "업무 초안 작성 허용" })).toBeChecked();
+  await expect.poll(grants).toEqual(["read,draft"]);
+  await fits(page); await shot(page, "connectors-m-bot");
+  // 「연결 계정 관리」는 설정의 그 묶음을 연다. 이름을 바꾸고 지우면 봇에서도 빠진다.
+  await pane.getByRole("button", { name: "연결 계정 관리" }).tap();
+  await expect(group).toBeVisible(); await expect(item).toContainText("봇 1개가 씀");
+  await group.getByRole("button", { name: "업무 이름 바꾸기" }).tap(); await group.getByLabel("계정 이름").fill("회사"); await group.getByLabel("계정 이름").press("Enter");
+  await expect(item.locator("strong")).toHaveText("회사");
+  await group.getByRole("button", { name: "회사 지우기" }).tap(); await confirm(page, "지우기");
+  await expect(item).toHaveCount(0); expect(await grants()).toEqual([]);
+  // 계정이 없으면 등록한 클라이언트도 지울 수 있다.
+  await group.getByRole("button", { name: "클라이언트 바꾸기" }).tap(); await group.getByRole("button", { name: "등록 지우기" }).tap();
+  await expect(group).toContainText("OAuth 클라이언트 없음"); await fits(page);
   expect(errors).toEqual([]);
 });
 

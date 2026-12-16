@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { startFakeGoogle, type FakeGoogle } from "./fixtures/fake-google";
 import { env, hostedStorage, ready, root, spawnEnv, useRelayServer } from "./web-helpers";
 
 // 가짜 에이전트 CLI로 봇과 채팅을 준비하는 화면 테스트의 공용 도구.
@@ -28,6 +29,14 @@ export function useFakeAgents(options: { grok?: boolean } = {}) {
     rmSync(agents.RELAY_USER_HOME!, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   useRelayServer(hostedStorage);
+}
+
+/** 연결 계정 시험용 가짜 Google을 시험마다 띄우고 Relay가 그쪽을 보게 한다. useFakeAgents보다 먼저 부른다(서버가 뜨기 전에 환경을 넣어야 한다). */
+export function useFakeGoogle(): () => FakeGoogle {
+  let google: FakeGoogle | undefined, was: string | undefined;
+  test.beforeEach(async () => { google = await startFakeGoogle(); was = shared.RELAY_CONNECTOR_GOOGLE_BASE; shared.RELAY_CONNECTOR_GOOGLE_BASE = google.url; });
+  test.afterEach(async () => { if (was === undefined) delete shared.RELAY_CONNECTOR_GOOGLE_BASE; else shared.RELAY_CONNECTOR_GOOGLE_BASE = was; await google?.close(); google = undefined; });
+  return () => google!;
 }
 
 /** 마우스를 올리지 않아도 시각과 복사 버튼이 보이고 다음 답과 겹치지 않는다. */

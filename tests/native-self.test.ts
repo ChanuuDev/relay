@@ -8,6 +8,7 @@ import {
 } from "@relay/core";
 import { NativeBotAdapter } from "../src/bots/native.adapter";
 import { AccountManager } from "../src/bots/native/accounts";
+import { Connectors } from "../src/bots/native/connectors";
 import { NATIVE_BOT_API } from "../src/bots/native/api";
 import { historyRoot, record, revisions } from "../src/bots/native/history";
 import { botInstructions, ensureHome, ensureWorkspace } from "../src/bots/native/home";
@@ -65,7 +66,7 @@ describe("봇 원본 API: 성격 영역·기억 버전·이력·스킬", () => {
     const adapter = new NativeBotAdapter({ store, runner, botsDirectory, resolveCli: () => ({ path: "claude-for-test" }), readVersion: async () => "2.1.341", userHome: path.join(f.dir, "home"),
       readCommands: async () => [], readUsage: async () => null, readModels: async () => ({ models: [], base: { efforts: [] } }) });
     const accounts = new AccountManager({ dataDirectory: f.dir, userHome: path.join(f.dir, "home"), readAntigravityStatus: () => ({ signedIn: false }) });
-    native = { store, runner, adapter, scheduler: new BotScheduler({ store, adapter }), accounts, botsDirectory };
+    native = { store, runner, adapter, scheduler: new BotScheduler({ store, adapter }), accounts, botsDirectory, connectors: new Connectors(f.dir) };
     const handle = handler(f.service, f.config, { nativeBots: native });
     const host = `127.0.0.1:${f.config.webPort}`, origin = `http://${host}`;
     call = (method, pathname, body) => Promise.resolve(handle(new Request(`${origin}${pathname}`, {

@@ -22,7 +22,7 @@ import { DeviceFiles } from "../chat/device-files";
 import { ChatUploads } from "../chat/uploads";
 import { ChatExecutor } from "../remote/chat-executor";
 import { createNativeBots, hostsChat } from "../bots/native/index";
-import { NATIVE_BOT_API, serveNativeBots, type NativeBotApiContext } from "../bots/native/api";
+import { CONNECTOR_CALLBACK_PATH, NATIVE_BOT_API, serveNativeBots, type NativeBotApiContext } from "../bots/native/api";
 import { OrcaBotAdapter } from "../bots/orca.adapter";
 import { LocalServiceProfiles, NO_PROFILES } from "../bots/webhook-profiles";
 import { WebhookBotAdapter } from "../bots/webhook.adapter";
@@ -422,10 +422,32 @@ export function handler(service: SessionService | null, config: Config, { notes,
         const site = request.headers.get("sec-fetch-site");
         if (site !== null && site !== "same-origin" && site !== "none") throw new RelayError("FORBIDDEN", "이 화면에서 보낸 요청만 받습니다.", 2, 403);
       }
-      const result = await serveNativeBots(nativeBots, request.method, url.pathname, queryOf(url), body);
+      // 계정 연결은 이 화면에서 시작한 것만 받는다: 동의 화면이 이 PC의 이 주소로 돌아온다.
+      const result = await serveNativeBots({ ...nativeBots, connectRedirect: `http://127.0.0.1:${config.webPort}${CONNECTOR_CALLBACK_PATH}` }, request.method, url.pathname, queryOf(url), body);
       if (!result) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
       return Response.json(result.body, { status: result.status, headers });
     } catch (error) { return failed(error, "GET, POST"); }
+  };
+  /**
+   * 계정 연결의 동의 화면에서 돌아오는 자리. 브라우저의 이동이라 다른 사이트에서 온 요청으로 보이므로 Host만 보고,
+   * 요청이 진짜인지는 연결을 시작할 때 만든 한 번짜리 state로 가린다. 결과는 닫아도 되는 작은 쪽으로 보인다.
+   */
+  const connectorCallback = async (request: Request, url: URL) => {
+    const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+    const page = (ok: boolean, title: string, text: string, status: number) => new Response(
+      `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Relay · 계정 연결</title><style>html{color-scheme:light dark;font:15px/1.6 system-ui,sans-serif}body{margin:0;min-height:100vh;display:grid;place-items:center;background:Canvas;color:CanvasText}main{max-width:420px;padding:32px;text-align:center}h1{font-size:19px;margin:14px 0 6px}p{margin:0;opacity:.72;overflow-wrap:anywhere}i{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:50%;font-style:normal;font-size:22px;color:#fff;background:${ok ? "#1f9d55" : "#d64545"}}</style><main data-result="${ok ? "connected" : "failed"}"><i aria-hidden="true">${ok ? "✓" : "!"}</i><h1>${escape(title)}</h1><p>${escape(text)}</p></main></html>`,
+      { status, headers: { ...headers, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+    try {
+      if (!nativeBots) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+      if (request.method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", "GET만 허용합니다.", 2, 405);
+      checkRequest(request, config.webPort, { allowCrossSite: true });
+      const state = url.searchParams.get("state") ?? "", code = url.searchParams.get("code") ?? undefined, error = url.searchParams.get("error") ?? undefined;
+      const account = await nativeBots.connectors.finish(state, { ...(code ? { code } : {}), ...(error ? { error } : {}) });
+      return page(true, "계정을 연결했습니다", `${account.address} · 이 창을 닫고 Relay로 돌아가 주세요.`, 200);
+    } catch (error) {
+      const known = error instanceof RelayError ? error : null;
+      return page(false, "계정을 연결하지 못했습니다", known?.message ?? "알 수 없는 오류입니다. Relay의 설정에서 다시 시작해 주세요.", known?.httpStatus ?? 500);
+    }
   };
   /** 작업 상태 알림 API. 이 화면에서 보낸 요청만 받는다(받아 간 알림은 다시 주지 않으므로 다른 곳에서 가져가면 안 된다). */
   const serveNotices = async (request: Request, url: URL) => {
@@ -450,6 +472,7 @@ export function handler(service: SessionService | null, config: Config, { notes,
     if (INDEX_API.test(target.pathname)) return serveNotesIndex(request, target);
     if (blueprints?.store && BLUEPRINT_API.test(target.pathname)) return serveBlueprints(request, target);
     if (chat && CHAT_API.test(target.pathname)) return serveChats(request, target);
+    if (nativeBots && target.pathname === CONNECTOR_CALLBACK_PATH) return connectorCallback(request, target);
     if (nativeBots && NATIVE_BOT_API.test(target.pathname)) return serveNative(request, target);
     if (request.method === "POST") {
       const pathname = target.pathname;

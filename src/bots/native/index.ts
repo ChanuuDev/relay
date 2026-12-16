@@ -7,6 +7,7 @@ import { openDatabase } from "../../db/database";
 import { RelayError } from "../../errors";
 import { NativeBotAdapter, type NativeBotAdapterOptions } from "../native.adapter";
 import { AccountManager, type AccountManagerOptions } from "./accounts";
+import { Connectors } from "./connectors";
 import { DeviceBotStore } from "./device-store";
 import { HostedBotAdapter } from "./hosted.adapter";
 import { BotRunner, type LaunchVerdict } from "./runner";
@@ -15,6 +16,8 @@ import { NativeBotStore, type BotRun, type BotStorage } from "./store";
 
 export type NativeBots = {
   store: BotStorage; runner: BotRunner; adapter: NativeBotAdapter; scheduler: BotScheduler; accounts: AccountManager; botsDirectory: string;
+  /** 외부 서비스 계정(Gmail·Google Drive)과 봇마다 준 계정·허용 행동. 토큰은 이 PC에만 있다. */
+  connectors: Connectors;
   /** 채팅을 PostgreSQL에 두는 PC에만 있다. 실행기(remote/chat-executor)가 이것으로 저장소가 맡긴 차례를 돌린다. */
   hosted?: { link: ChatLink; store: DeviceBotStore; adapter: HostedBotAdapter; gate: { approve: (run: BotRun) => LaunchVerdict } };
 };
@@ -53,6 +56,7 @@ export function createNativeBots(config: Config, db: Database | null, options: N
     resolveCli: (engine) => adapterRef?.catalog.cli(engine) ?? { path: null },
     onChange: (engine) => { adapterRef?.catalog.invalidate(engine); changed?.(); },
   });
+  const connectors = new Connectors(config.dataDirectory);
   const accountEnv = (engine: Parameters<AccountManager["envFor"]>[0], accountId?: string) => accounts.envFor(engine, accountId);
   const accountMeta = (engine: Parameters<AccountManager["activeAccountLabel"]>[0], accountId?: string) => {
     if (!accountId || accountId === accounts.selectedId(engine)) return accounts.activeAccountLabel(engine);
@@ -83,11 +87,11 @@ export function createNativeBots(config: Config, db: Database | null, options: N
     const runner = new BotRunner({ ...limits, store, approve: (run) => gate.approve(run) });
     const adapter = new HostedBotAdapter({ ...common, store, runner }, link);
     adapterRef = adapter;
-    return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter, ...schedule }), accounts, botsDirectory, hosted: { link, store, adapter, gate } };
+    return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter, ...schedule }), accounts, botsDirectory, connectors, hosted: { link, store, adapter, gate } };
   }
   if (!db) throw new RelayError("INTERNAL_ERROR", "봇 저장소를 열 수 없습니다.", 5, 500);
   const store = new NativeBotStore(db), runner = new BotRunner({ ...limits, store });
   const adapter = new NativeBotAdapter({ ...common, store, runner, chats: new ChatStore(db), ...(scheduled ? { scheduled } : {}) });
   adapterRef = adapter;
-  return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter, ...schedule }), accounts, botsDirectory };
+  return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter, ...schedule }), accounts, botsDirectory, connectors };
 }

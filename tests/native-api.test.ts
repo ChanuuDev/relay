@@ -4,6 +4,7 @@ import path from "node:path";
 import type { AgentUsageResponse, ChatCommandsResponse, ChatFilesResponse, NativeBotListResponse, NativeBotMemoryResponse, NativeBotModelsResponse, NativeBotResponse, NativeBotTextResponse } from "@relay/core";
 import { NativeBotAdapter } from "../src/bots/native.adapter";
 import { AccountManager } from "../src/bots/native/accounts";
+import { Connectors } from "../src/bots/native/connectors";
 import { forgetBotFiles } from "../src/bots/native/files";
 import { CLAUDE_TESTED_VERSION } from "../src/bots/native/claude.engine";
 import { ensureHome } from "../src/bots/native/home";
@@ -25,7 +26,7 @@ function bots(f: ReturnType<typeof fixture>, cli: { path: string | null; reason?
     readUsage: async (engine) => (engine === "claude" ? { plan: "max", windows: [{ label: "5시간", ratio: 0.41 }] } : null),
     readModels: async (engine) => ({ models: [{ id: `${engine}-model`, label: engine, efforts: ["low", "high"] }], base: { efforts: ["low"] } }) });
   const accounts = new AccountManager({ dataDirectory: f.dir, userHome: path.join(f.dir, "home"), readAntigravityStatus: () => ({ signedIn: false }) });
-  return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter }), accounts, botsDirectory };
+  return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter }), accounts, botsDirectory, connectors: new Connectors(f.dir) };
 }
 
 describe("내장 봇 API", () => {

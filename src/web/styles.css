@@ -4681,6 +4681,59 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .account-row-tools { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
 .account-engine-note { margin: 0; font-size: var(--fs-11); color: var(--muted-foreground); }
 
+/* 설정 > 연결 계정: 봇이 쓸 외부 서비스 계정(Gmail·Google Drive). 에이전트 계정 묶음과 같은 뼈대에 서비스 표식만 더한다. */
+.connector-mark { display: inline-grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 28%; background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.connector-mark svg { width: 13px; height: 13px; }
+.connector-warn { border-color: color-mix(in srgb, #ff9f0a 45%, transparent); color: color-mix(in srgb, #ff9f0a 78%, var(--foreground)); }
+.connector-card .account-engine-actions { flex-wrap: wrap; justify-content: flex-end; }
+.settings-group .settings-note.connector-notice { padding-bottom: 8px; color: color-mix(in srgb, #30b158 82%, var(--foreground)); }
+.connector-app { display: flex; flex-direction: column; gap: 8px; padding: 11px 12px 10px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--background) 70%, transparent); }
+.connector-app > p { margin: 0; font-size: var(--fs-11); line-height: 1.6; color: var(--muted-foreground); word-break: keep-all; }
+.connector-app > p b { font-weight: 600; color: var(--foreground); }
+.connector-app > label { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); align-items: center; gap: 8px; font-size: var(--fs-12); }
+.connector-app > label > span { color: var(--muted-foreground); }
+.connector-app > label > input { min-width: 0; height: 28px; padding: 0 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--background); color: var(--foreground); font-size: var(--fs-12); outline: none; }
+.connector-app > label > input:focus-visible { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent); }
+.connector-app-foot { display: flex; align-items: center; gap: 6px; }
+.connector-row { min-height: 44px; gap: 10px; padding: 6px 6px 6px 8px; }
+.connector-row .account-info { flex: 1; }
+.connector-row[data-state="expired"] { border-color: color-mix(in srgb, #ff9f0a 40%, transparent); background: color-mix(in srgb, #ff9f0a 7%, transparent); }
+.connector-service { display: inline-grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: 28%; background: color-mix(in srgb, var(--service-tint, var(--primary)) 14%, transparent); color: color-mix(in srgb, var(--service-tint, var(--primary)) 82%, var(--foreground)); }
+.connector-service[data-service="gmail"] { --service-tint: #ea4335; }
+.connector-service[data-service="google-drive"] { --service-tint: #1a9f5c; }
+.connector-service svg { width: 15px; height: 15px; stroke-width: 1.8px; }
+.connector-expired { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, #ff9f0a 16%, transparent); color: color-mix(in srgb, #ff9f0a 76%, var(--foreground)); font-size: var(--fs-11); font-weight: 600; white-space: nowrap; }
+.connector-expired svg { width: 12px; height: 12px; }
+.connector-empty { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 11px 12px; border: 1px dashed var(--border); border-radius: 10px; font-size: var(--fs-12); line-height: 1.6; color: var(--muted-foreground); word-break: keep-all; }
+.connector-empty svg { width: 14px; height: 14px; flex-shrink: 0; margin-top: 3px; }
+@media (max-width: 560px) {
+  .connector-app > label { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .connector-card .account-engine-actions { flex-basis: 100%; margin-left: 0; justify-content: flex-start; }
+  .connector-row { flex-wrap: wrap; align-items: flex-start; }
+  .connector-row .account-info { flex-basis: calc(100% - 44px); padding-top: 1px; }
+  .connector-row .account-info > small { white-space: normal; }
+  .connector-row .account-row-tools { margin-left: auto; }
+  .connector-row .connector-expired { margin-left: 38px; align-self: center; }
+}
+
+/* 봇 설정 > 계정: 계정마다 허용할 일을 알약 단추로 켜고 끈다. */
+.botset-line-list > li.botset-connector { flex-wrap: wrap; row-gap: 6px; min-height: 48px; padding: 7px 8px 7px 12px; }
+.botset-line-list > li.botset-connector .botset-place-text { flex: 1 1 12em; }
+.botset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-left: auto; }
+.botset-action { position: relative; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 11px; border: 1px solid var(--border); border-radius: 999px; background: color-mix(in srgb, var(--background) 55%, transparent); color: var(--muted-foreground); font-size: var(--fs-11); font-weight: 500; white-space: nowrap; cursor: pointer; user-select: none; transition: background .16s ease, border-color .16s ease, color .16s ease; }
+.botset-action > input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: inherit; }
+.botset-action > svg { width: 12px; height: 12px; stroke-width: 2.6px; }
+.botset-action:hover { border-color: color-mix(in srgb, var(--primary) 45%, var(--border)); color: var(--foreground); }
+.botset-action[data-on] { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 15%, transparent); color: color-mix(in srgb, var(--primary) 88%, var(--foreground)); font-weight: 600; }
+.botset-action:has(> input:focus-visible) { box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 26%, transparent); }
+.botset-action[data-disabled] { cursor: progress; opacity: .7; }
+.botset-connector-expired { display: inline-flex; align-items: center; gap: 4px; color: color-mix(in srgb, #ff9f0a 76%, var(--foreground)); }
+.botset-connector-expired svg { width: 11px; height: 11px; flex-shrink: 0; }
+@media (max-width: 560px) {
+  .botset-action { height: 32px; padding: 0 13px; font-size: var(--fs-12); }
+  .botset-actions { margin-left: 26px; }
+}
+
 /* 채팅: 사용량 한도 자동 대기 및 인계 질의 카드 */
 .chat-ratelimit { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; padding: 13px 14px; border-radius: 16px; font-size: var(--fs-12); line-height: 1.55; border: 1px solid color-mix(in srgb, var(--stale) 38%, transparent); background: color-mix(in srgb, var(--stale) 9%, transparent); }
 .chat-ratelimit-head { display: flex; align-items: center; gap: 8px; }
