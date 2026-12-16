@@ -25,7 +25,7 @@ describe("Codex 엔진", () => {
   test("app-server에서 같은 세션과 첨부를 넘기고 권한을 고정한다", () => {
     const command = (level: NativeBot["level"]) => codexCommand({
       bot: bot({ level, projectPaths: ["C:/work", "C:/work"], model: "gpt-fake", effort: "xhigh" }),
-      home: "C:/bot", title: "", text: "질문", ask: false, files, sessionId: SESSION, resume: true,
+      home: "C:/bot", title: "", text: "질문", ask: false, question: false, files, sessionId: SESSION, resume: true,
       attachments: [{ kind: "image", name: "a.png", path: "C:/자료/a b.png" }],
     });
     const work = command("work");
@@ -40,8 +40,22 @@ describe("Codex 엔진", () => {
     expect(JSON.parse(work.stdin).thread.cwd).toBe("C:/bot");
   });
 
+  test("화면에서 허락받는 작업 수준의 차례만 승인을 요청하게 띄운다. 명령 인자와 thread의 값이 같다", () => {
+    const command = (level: NativeBot["level"], ask: boolean) => codexCommand({ bot: bot({ level }), home: "C:/bot", title: "", text: "질문", ask, question: true, files, sessionId: SESSION, resume: false, attachments: [] });
+    const asking = command("work", true);
+    expect(asking.args).toEqual(expect.arrayContaining(['approval_policy="on-request"', 'approvals_reviewer="user"']));
+    expect(JSON.parse(asking.stdin).thread).toMatchObject({ approvalPolicy: "on-request", approvalsReviewer: "user", sandbox: "workspace-write" });
+    // 묻지 않는 차례, 읽기 전용(플랜), 전체 액세스는 승인을 요청하지 않는다.
+    for (const quiet of [command("work", false), command("read", true), command("full", true)]) {
+      expect(quiet.args).toContain('approval_policy="never"');
+      expect(quiet.args.join(" ")).not.toContain("approvals_reviewer");
+      expect(JSON.parse(quiet.stdin).thread.approvalPolicy).toBe("never");
+      expect(JSON.parse(quiet.stdin).thread.approvalsReviewer).toBeUndefined();
+    }
+  });
+
   test("스페이스의 작업 디렉토리에서 열면 그 폴더가 세션의 자리이고, 기억을 적을 집 폴더를 쓸 수 있는 자리에 더한다", () => {
-    const apart = codexCommand({ bot: bot({ level: "work", projectPaths: ["C:/work"] }), home: "C:/bot", cwd: "C:/work/app", title: "", text: "질문", ask: false, files, sessionId: SESSION, resume: false, attachments: [] });
+    const apart = codexCommand({ bot: bot({ level: "work", projectPaths: ["C:/work"] }), home: "C:/bot", cwd: "C:/work/app", title: "", text: "질문", ask: false, question: false, files, sessionId: SESSION, resume: false, attachments: [] });
     expect(JSON.parse(apart.stdin).thread.cwd).toBe("C:/work/app");
     expect(apart.args).toContain('sandbox_workspace_write.writable_roots=["C:/work","C:/bot"]');
   });

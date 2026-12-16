@@ -119,10 +119,10 @@ export class ChatService {
     return this.snapshot(thread.id);
   }
 
-  /** 봇이 허락을 묻는 도구 호출에 답한다. */
+  /** 봇의 물음에 답한다: 허락을 묻는 도구 호출이거나 에이전트의 질문이다. 지금 도는 차례에 열려 있는 물음인지는 봇 쪽이 대조한다. */
   async answer(id: string, input: ChatAnswerInput): Promise<ChatDetailResponse> {
     const thread = this.store.need(id);
-    const result = await this.registry.chatAnswer(thread.adapterId, { threadId: id, targetName: thread.targetName, externalRef: withoutDispatch(thread.externalRef) }, input.ask, input.answer);
+    const result = await this.registry.chatAnswer(thread.adapterId, { threadId: id, targetName: thread.targetName, externalRef: withoutDispatch(thread.externalRef) }, input);
     this.syncedAt.delete(id);
     await this.sync(id);
     if (!result.ok) throw new RelayError("CONFLICT", result.error ?? "이미 끝났거나 답한 물음입니다.", 2, 409);

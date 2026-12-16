@@ -2,7 +2,7 @@ import { installSteeringHook } from "./antigravity-live";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, nativeBotMemoryName, type NativeBot, type NativeBotEngine, type NativeBotMemoryFile } from "@relay/core";
+import { NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, nativeBotAsks, nativeBotMemoryName, type NativeBot, type NativeBotEngine, type NativeBotMemoryFile } from "@relay/core";
 import { RelayError } from "../../errors";
 import { NATIVE_BOT_ID } from "./store";
 
@@ -28,14 +28,25 @@ const plain = (value: string) => value.replace(/[\r\n`<>]/g, " ").replace(/\s+/g
 
 type Described = Pick<NativeBot, "name" | "level" | "projectPaths" | "description" | "ask" | "engine" | "allowedTools">;
 
-/** 허락되지 않은 일을 하려 할 때 어떻게 되는지. 에이전트마다 다르다. */
+/**
+ * 사용자에게 질문하는 법. 화면이 질문을 받는 에이전트(Claude Code)에게만 적는다.
+ * Codex도 질문이 오면 화면에 띄우지만, 기본 채팅에서 질문 도구가 늘 열려 있지는 않아 지침으로 권하지 않는다.
+ */
+const QUESTIONS = "- 사용자의 결정이 꼭 필요하면 일반 채팅에서는 `AskUserQuestion`으로 물을 수 있습니다. 한 번에 한 문항, 하나만 고르는 질문만 화면에 뜹니다(사용자는 직접 적어 답하거나 건너뛸 수 있습니다). 그 밖의 꼴과 예약·전달로 도는 차례에는 질문이 뜨지 않으니 답에 적어 묻습니다.";
+
+/** 허락되지 않은 일을 하려 할 때 어떻게 되는지. 에이전트마다 다르다. 화면에 물을 수 있는지는 실제 실행과 같은 판정(`nativeBotAsks`)으로 적는다. */
 function limits(bot: Described): string[] {
   const refused = "막힌 일은 다른 길로 돌아가지 말고, 무엇이 왜 필요했는지 답에 적습니다.";
+  const asks = nativeBotAsks(bot, "chat");
   if (bot.level === "full") return [
     "- 일반 CLI와 같은 도구와 사용자 설정으로 맡은 일을 수행합니다. 필요한 조사·실행·검증까지 진행하고 결과를 확인합니다.",
     "- 도구가 실패하면 원인을 확인하고 작업 범위 안에서 다른 방법으로 계속합니다. 사용자의 결정이나 입력이 꼭 필요하면 채팅에 질문을 남깁니다.",
+    ...(bot.engine === "claude" && asks.question ? [QUESTIONS] : []),
   ];
-  if (bot.engine === "codex") return [`- 샌드박스 안에서 돕니다. 인터넷은 쓸 수 없고, 인터넷이 필요한 \`relay\` 명령도 실패할 수 있습니다. ${refused}`];
+  if (bot.engine === "codex") return [
+    `- 샌드박스 안에서 돕니다. 인터넷은 쓸 수 없고, 인터넷이 필요한 \`relay\` 명령도 실패할 수 있습니다. ${refused}`,
+    ...(asks.permission ? ["- 샌드박스 밖에서 돌려야 하는 명령은 까닭을 적어 승인을 요청하면 일반 채팅의 화면에서 주인에게 한 번씩 묻습니다. 거절되거나 답이 없으면 다른 길로 돌아가지 않습니다. 예약과 전달로 도는 차례에는 묻지 않고 거부됩니다."] : []),
+  ];
   if (bot.engine === "grok" || bot.engine === "antigravity") {
     const rules = bot.level === "work" ? bot.allowedTools.filter((rule) => rule.startsWith("Bash(")).map((rule) => `\`${plain(rule.slice(5, -1))}\``) : [];
     return [
@@ -43,9 +54,10 @@ function limits(bot: Described): string[] {
       "- 명령은 한 번에 하나씩 부릅니다. `;`·`|`·`&&`로 잇거나 `$(…)`를 넣지 않습니다.",
     ];
   }
-  return [bot.ask
+  return [asks.permission
     ? "- 허락되지 않은 일을 하려 하면 화면에서 주인에게 묻습니다. 거절된 일은 다른 길로 돌아가지 말고, 무엇이 왜 필요했는지 답에 적습니다. 예약으로 도는 차례에는 묻지 않고 거부됩니다."
-    : "- 화면에는 권한을 물을 창이 없습니다. 거부된 일은 다른 길로 돌아가지 말고, 무엇이 왜 필요했는지 답에 적습니다. 주인이 봇 설정에서 허락할 수 있습니다."];
+    : "- 화면에서 권한을 허락받지 않습니다. 거부된 일은 다른 길로 돌아가지 말고, 무엇이 왜 필요했는지 답에 적습니다. 주인이 봇 설정에서 허락할 수 있습니다.",
+    ...(asks.question ? [QUESTIONS] : [])];
 }
 
 /** 기억을 적을 수 있는 봇인지. Codex와 Antigravity는 읽기 수준에서 아무 파일도 쓰지 못한다. */

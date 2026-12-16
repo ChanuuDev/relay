@@ -84,6 +84,26 @@ describe("Claude 엔진: 인자와 권한", () => {
     expect(deny).toEqual(expect.arrayContaining(["Edit(//c/relay/bots/bot_1/runs/**)", "Edit(//c/relay/bots/bot_1/.claude/**)", "Edit(//c/relay/bots/bot_1/.mcp.json)", "AskUserQuestion"]));
   });
 
+  test("질문을 받는 차례: 전체 액세스에서도 표준 입력으로 묻게 띄우고, 질문 도구를 막지 않는다. 읽기 수준은 기본 방식으로 돌며 그 도구를 더한다", () => {
+    // 전체 액세스: 방식은 그대로이고, 질문 도구의 요청만 표준 입력으로 온다.
+    const full = command({ level: "full" }, { question: true });
+    expect(full.args).toEqual(expect.arrayContaining(["bypassPermissions", "--permission-prompt-tool", "stdio"]));
+    expect(full.settings.permissions).toBeUndefined();
+    // 작업 수준에서 허락을 묻지 않아도 질문은 받는다. 질문 밖의 요청은 지킴이가 그 자리에서 거절한다.
+    const work = command({}, { question: true });
+    expect(work.args).toEqual(expect.arrayContaining(["acceptEdits", "--permission-prompt-tool", "stdio"]));
+    expect(work.args).not.toContain("--permission-prompts");
+    const deny = (work.settings.permissions as { deny: string[] }).deny;
+    expect(deny).not.toContain("AskUserQuestion");
+    expect(deny).toEqual(expect.arrayContaining(["EnterPlanMode", "ExitPlanMode"]));
+    // 읽기 수준의 dontAsk는 질문 도구도 막는다. 기본 방식으로 돌고 쓸 도구에 질문 도구를 더한다.
+    const read = command({ level: "read" }, { question: true }).args;
+    expect(read.slice(read.indexOf("--permission-mode"), read.indexOf("--strict-mcp-config"))).toEqual(["--permission-mode", "default", "--permission-prompt-tool", "stdio", "--tools", "Read,Glob,Grep,Bash,Skill,Write,Edit,AskUserQuestion"]);
+    // 질문을 받지 않는 차례(예약·전달)에는 예전처럼 그 도구를 막는다.
+    expect((command().settings.permissions as { deny: string[] }).deny).toContain("AskUserQuestion");
+    expect(command({ level: "read" }).args.join(" ")).not.toContain("AskUserQuestion");
+  });
+
   test("전체 액세스에서는 사용자 MCP에 봇의 설정을 더하고, 작업 수준이면 그 도구를 허락한다. 읽기 수준에는 붙이지 않는다", () => {
     const mcp = JSON.stringify({ mcpServers: { docs: { command: "npx" }, "my-api": { type: "http", url: "https://example.com/mcp" } } });
     const mcpPath = "C:/relay/bots/.live/run_1.mcp.json";

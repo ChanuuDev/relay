@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { Dialog, Popover } from "radix-ui";
 import { Check, ChevronDown, ClipboardList, Hammer, ShieldQuestion, TriangleAlert, X, Zap } from "lucide-react";
-import { NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_LEVEL_LABELS, nativeBotEngineNote, type NativeBotLevel, type ChatTargetOption, type HandoffMode, type HandoffScope, type NativeBotEngine } from "@relay/core";
+import { nativeBotCanAsk, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_LEVEL_LABELS, nativeBotEngineNote, type NativeBotLevel, type ChatTargetOption, type HandoffMode, type HandoffScope, type NativeBotEngine } from "@relay/core";
 import { Button } from "../ui/button";
 import { useChat, type ChatMessage } from "../../lib/chat";
 import { useRoute, type RouteView } from "../../lib/chat-route";
@@ -23,15 +23,18 @@ export function ModeSelect({ bot, engine, disabled, onChange, onClose }: {
   bot: NativeBotView; engine: NativeBotEngine; disabled: boolean; onChange: (level: NativeBotLevel, ask: boolean) => void; onClose: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const canAsk = engine === bot.engine && NATIVE_BOT_ENGINE_FEATURES[engine].ask;
-  const restricted = engine !== bot.engine && bot.ask && !NATIVE_BOT_ENGINE_FEATURES[engine].ask;
+  // 물을 수 있는지는 실행과 같은 판정으로 본다. 모드는 봇의 원래 에이전트에서만 바꾸고, 넘겨받은 에이전트에는 실제로 적용되는 것만 보인다.
+  const asks = nativeBotCanAsk(engine, "work");
+  const canAsk = engine === bot.engine && asks;
+  const restricted = engine !== bot.engine && bot.ask && !nativeBotCanAsk(engine, bot.level);
   const modes = [
     { level: "full", ask: false, icon: Zap, label: NATIVE_BOT_LEVEL_LABELS.full, hint: "이 PC에서 승인 없이 모든 도구를 사용합니다." },
     { level: "work", ask: false, icon: Hammer, label: NATIVE_BOT_LEVEL_LABELS.work, hint: nativeBotEngineNote(engine, "work") ?? "허락한 폴더와 명령만 사용하고 나머지는 거절합니다." },
-    { level: "work", ask: true, icon: ShieldQuestion, label: "승인 요청", hint: "허락하지 않은 도구는 실행 전에 묻습니다. 허락, 거절, 명령별 늘 허락을 선택할 수 있습니다." },
+    { level: "work", ask: true, icon: ShieldQuestion, label: "승인 요청", hint: engine === "codex" ? "샌드박스 밖에서 실행하려는 명령은 실행 전에 묻습니다. 한 번 허락하거나 거절할 수 있습니다."
+      : "허락하지 않은 도구는 실행 전에 묻습니다. 허락, 거절, 명령별 늘 허락을 선택할 수 있습니다." },
     { level: "read", ask: false, icon: ClipboardList, label: NATIVE_BOT_LEVEL_LABELS.read, hint: "읽기 전용으로 조사하고 변경할 내용과 검증 방법을 제안합니다." },
   ] as const;
-  const current = modes.find((mode) => mode.level === (restricted && bot.level === "work" ? "read" : bot.level) && mode.ask === (bot.level === "work" && canAsk && bot.ask))!;
+  const current = modes.find((mode) => mode.level === (restricted && bot.level === "work" ? "read" : bot.level) && mode.ask === (bot.level === "work" && asks && bot.ask))!;
   return <Popover.Root open={open && !disabled} onOpenChange={setOpen}>
     <Popover.Trigger asChild>
       <button type="button" className="chat-mode" disabled={disabled} aria-label={`봇 모드: ${current.label}`} title={`${current.label} · ${current.hint}`}>
@@ -43,7 +46,7 @@ export function ModeSelect({ bot, engine, disabled, onChange, onClose }: {
         onCloseAutoFocus={(event) => { event.preventDefault(); onClose(); }}>
         <div className="chat-agent-title"><strong>봇 모드</strong><span>이 봇의 모든 채팅과 예약에 적용</span></div>
         <div className="chat-agent-list" role="radiogroup" aria-label="봇 모드" onKeyDown={roam}>
-          {modes.filter((mode) => !mode.ask || canAsk).map((mode) => <button key={mode.label} type="button" className="chat-agent-row" role="radio" aria-checked={mode === current} tabIndex={mode === current ? 0 : -1}
+          {modes.filter((mode) => !mode.ask || canAsk || mode === current).map((mode) => <button key={mode.label} type="button" className="chat-agent-row" role="radio" aria-checked={mode === current} tabIndex={mode === current ? 0 : -1}
             onClick={() => { setOpen(false); if (mode.level !== bot.level || mode.ask !== bot.ask) onChange(mode.level, mode.ask); }}>
             <mode.icon size={18} aria-hidden="true" />
             <span className="chat-agent-text"><strong>{mode.label}</strong><small>{mode.hint}</small></span>
@@ -142,7 +145,7 @@ function DraftAgentList({ bot, value, onPick }: { bot: NativeBotView; value: Nat
   if (!statuses) return <div className="chat-agent-empty"><span>에이전트를 확인하는 중…</span></div>;
   const choices: ChatTargetOption[] = statuses.map((status) => ({
     engine: status.engine, available: status.ok, ...(status.ok ? {} : { reason: status.reason ?? `${NATIVE_BOT_ENGINE_LABELS[status.engine]} CLI를 찾지 못했습니다.` }),
-    live: status.engine === "claude" || status.engine === "codex", canAsk: NATIVE_BOT_ENGINE_FEATURES[status.engine].ask, accountStatus: "unknown",
+    live: status.engine === "claude" || status.engine === "codex", canAsk: nativeBotCanAsk(status.engine, bot.level), accountStatus: "unknown",
   }));
   const shown = choices.some((item) => item.engine === value) ? value : choices[0]?.engine;
   return <div className="chat-agent-list" role="radiogroup" aria-label="에이전트" onKeyDown={roam}>

@@ -20,14 +20,31 @@ if (args[0] === "app-server") {
   let threadId = "", sandbox = "", said = "", cwd = "";
   const turnId = "turn-live";
   const item = (value: object) => emit({ method: "item/completed", params: { threadId, turnId, item: value } });
+  /** 우리가 보낸 요청(승인·질문)마다 받은 답의 수와 첫 답. 한 요청에 답은 한 번만 와야 한다. */
+  const replies = new Map<string, number>();
+  const settled = new Map<string, (result: Record<string, unknown>) => void>();
+  let policy = "", reviewer = "", noted = "";
+  /** app-server가 클라이언트에 묻는다. 답이 오면 app-server처럼 그 요청이 풀렸다고 알린다. */
+  const ask = (id: number | string, method: string, params: object) => new Promise<Record<string, unknown>>((resolve) => {
+    settled.set(JSON.stringify(id), (result) => { emit({ method: "serverRequest/resolved", params: { threadId, requestId: id } }); resolve(result); });
+    emit({ id, method, params: { threadId, turnId, itemId: "item_ask", ...params } });
+  });
   const finish = () => {
-    item({ id: "item_2", type: "agentMessage", text: said.endsWith("#mode") ? sandbox : '코덱스가 받은 말: ' + said + (said.includes("#where") ? ` [cwd:${cwd}] [proc:${process.cwd()}]` : "") });
+    const counted = said.includes("#count") ? ` [응답:${[...replies].map(([id, count]) => `${id}×${count}`).sort().join(",") || "없음"}]` : "";
+    item({ id: "item_2", type: "agentMessage", text: said.endsWith("#mode") ? sandbox : '코덱스가 받은 말: ' + said + noted + counted + (said.includes("#where") ? ` [cwd:${cwd}] [proc:${process.cwd()}]` : "") });
     emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
   };
   for await (const line of console) {
     if (!line.trim()) continue;
     const request = JSON.parse(line);
     const { id, params } = request;
+    if (!request.method && id !== undefined && settled.has(JSON.stringify(id))) {
+      // 우리가 물은 것의 답. 첫 답만 쓰고, 되풀이해 온 답은 수만 센다.
+      const key = JSON.stringify(id);
+      replies.set(key, (replies.get(key) ?? 0) + 1);
+      if (replies.get(key) === 1) settled.get(key)!(request.result ?? { error: request.error });
+      continue;
+    }
     if (request.method === "initialize") emit({ id, result: {} });
     if (request.method === "config/read") emit({ id, result: { config: { mcp_servers: { docs: { env: { KEY: "private-value" } }, offline: { enabled: false } } } } });
     if (request.method === "thread/start" || request.method === "thread/resume") {
@@ -36,6 +53,7 @@ if (args[0] === "app-server") {
       if (scenario === "missing" && params.threadId) fail("no rollout found for thread id " + params.threadId);
       threadId = params.threadId ?? process.env.FAKE_AGENT_SESSION ?? "0c0de000-0000-4000-8000-000000000001";
       sandbox = params.sandbox === "danger-full-access" ? "full" : params.sandbox;
+      policy = String(params.approvalPolicy ?? ""); reviewer = String(params.approvalsReviewer ?? "");
       cwd = params.cwd ?? "";
       emit({ id, result: { thread: { id: threadId } } });
     }
@@ -46,7 +64,20 @@ if (args[0] === "app-server") {
       emit({ id, result: { turn: { id: turnId } } });
       item({ id: "item_0", type: "agentMessage", text: "살펴보겠습니다." });
       item({ id: "item_1", type: "commandExecution", command: "git status", exitCode: 0, status: "completed" });
-      if (said.endsWith("#later")) setTimeout(finish, 5500);
+      const scene = /#(approve|input|secret|patch|perms|stray|resolved|policy)\b/.exec(said)?.[1];
+      const after = () => setTimeout(finish, Number(process.env.FAKE_AGENT_AFTER ?? 0));
+      const command = { kind: "command", reason: "샌드박스 밖에서 실행해야 합니다", command: "git push origin main", cwd, availableDecisions: ["accept", { acceptWithExecpolicyAmendment: { execpolicy_amendment: ["git", "push"] } }, "cancel"] };
+      const color = { id: "color", header: "색", question: "어느 색으로 할까요?", isOther: true, isSecret: false, options: [{ label: "파랑", description: "차분한 색" }, { label: "빨강", description: "눈에 띄는 색" }] };
+      if (scene === "policy") { noted = ` [정책:${policy}/${reviewer}]`; finish(); }
+      // approve: 샌드박스 밖에서 돌리려는 명령의 승인(요청 번호는 수 0이다) · stray: 다른 차례의 것이라며 온 승인 · resolved: 묻고 나서 app-server가 스스로 거둔다.
+      else if (scene === "approve" || scene === "stray") void ask(0, "item/commandExecution/requestApproval", { ...command, ...(scene === "stray" ? { turnId: "turn-other" } : {}) }).then((result) => { noted = ` [결정:${String(result.decision)}]`; after(); });
+      else if (scene === "resolved") { void ask(0, "item/commandExecution/requestApproval", command); setTimeout(() => { emit({ method: "serverRequest/resolved", params: { threadId, requestId: 0 } }); noted = " [결정:거둠]"; after(); }, Number(process.env.FAKE_AGENT_CANCEL ?? 400)); }
+      else if (scene === "patch") void ask("patch-1", "item/fileChange/requestApproval", { reason: "파일을 고칩니다" }).then((result) => { noted = ` [결정:${String(result.decision)}]`; after(); });
+      else if (scene === "perms") void ask("perm-1", "item/permissions/requestApproval", { cwd, reason: "권한이 더 필요합니다", permissions: { network: { enabled: true } } }).then((result) => { noted = ` [권한:${JSON.stringify(result.permissions)}/${String(result.scope)}]`; after(); });
+      // input: 에이전트의 질문(요청 번호는 글이다) · secret: 비밀 값을 묻는 질문
+      else if (scene === "input" || scene === "secret") void ask("ui-1", "item/tool/requestUserInput", { questions: [{ ...color, isSecret: scene === "secret" }], isBlocking: true, autoResolutionMs: null })
+        .then((result) => { noted = ` [답:${(result.answers as Record<string, { answers: string[] }>)?.color?.answers?.join("|") ?? "없음"}]`; after(); });
+      else if (said.endsWith("#later")) setTimeout(finish, 5500);
       else if (!said.endsWith("#steer")) finish();
     }
     if (request.method === "turn/steer") {

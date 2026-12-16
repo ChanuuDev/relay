@@ -1,7 +1,9 @@
 import { unconsumedSteeringCount } from "./antigravity-live";
+import { AskDesk, parseAnswerLine, type RunAsks } from "./asks";
+import { claudeLive } from "./claude-live";
 import { codexLive } from "./codex-live";
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync, appendFileSync, fstatSync, renameSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync, writeFileSync, writeSync, appendFileSync, fstatSync, renameSync } from "node:fs";
 import type { Writable } from "node:stream";
 import path from "node:path";
 
@@ -14,6 +16,7 @@ import path from "node:path";
  * - 2초마다 `beat`를 새로 쓴다. 서버는 이 파일이 최근일 때만 차례가 살아 있다고 본다(PID는 다른 프로세스에 다시 쓰일 수 있다).
  * - 끝나면 종료 코드와 까닭을 `exit.json`에 남긴다.
  * - 이어 가려던 세션이 없어 바로 끝났으면 준비해 둔 둘째 시도(새 세션)로 한 번 더 돌린다.
+ * - `run.json`에 `asks`가 있는 실행에서는 물음(허락과 에이전트의 질문)을 지킴이가 맡는다. 서버가 꺼져 있어도 답할 시간이 지나면 닫는다.
  *
  * 환경 변수는 파일에 적지 않는다. 서버가 정리해 넘긴 환경을 그대로 물려받아 CLI에 넘긴다.
  */
@@ -48,7 +51,13 @@ export type RunSpec = {
    * 봇이 제 물음에 스스로 답하지 못하게 봇의 작업 폴더 밖에 둔다.
    */
   control?: string;
-  protocol?: "codex" | "antigravity";
+  /** 지킴이가 CLI의 출력을 읽어 일지로 옮기는 에이전트. claude는 지킴이가 물음을 맡는 실행에만 적는다(옛 실행은 CLI가 일지에 바로 쓴다). */
+  protocol?: "codex" | "antigravity" | "claude";
+  /**
+   * 있으면 이 실행의 물음(허락과 질문)을 지킴이가 맡는다: 열고, 답을 CLI에 한 번만 전하고, 시간이 지나면 닫는다.
+   * 없는 실행은 옛 방식 그대로 끝까지 돈다(실행기가 줄 파일에 `control_response`를 적고, Codex의 요청은 받지 않는다).
+   */
+  asks?: RunAsks;
 };
 
 /** 닫힌 줄 파일의 이름. */
@@ -216,11 +225,17 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
     let lastActivityAt = Date.now();
     let lastCheckedAt = lastActivityAt;
     const touch = () => { lastActivityAt = Date.now(); };
-    // Windows 밖에서는 자식을 제 프로세스 묶음의 머리로 띄워, 멈출 때 그 묶음만 끝낼 수 있게 한다.
     const codex = spec.control && spec.protocol === "codex";
     const agy = spec.control && spec.protocol === "antigravity";
+    const claude = spec.control && spec.protocol === "claude" && spec.asks;
+    const journal = (line: string) => { try { if (output !== undefined) writeSync(output, `${line}\n`); } catch { /* 폴더가 지워졌다 */ } };
+    // 사람의 답을 기다리는 동안은 무응답이 아니다. 마지막 물음이 닫힌 때부터 다시 잰다.
+    const desk = spec.asks && (codex || claude)
+      ? new AskDesk({ emit: (event) => journal(JSON.stringify(event)), approvalMs: spec.asks.approvalMs, questionMs: spec.asks.questionMs, deadline, onClear: touch })
+      : null;
+    // Windows 밖에서는 자식을 제 프로세스 묶음의 머리로 띄워, 멈출 때 그 묶음만 끝낼 수 있게 한다.
     const child = spawn(spec.command, attempt.args, { cwd: spec.cwd, env: agy || spec.env ? { ...process.env, ...spec.env, ...(agy ? { RELAY_BOT_CONTROL: spec.control } : {}) } : process.env,
-      stdio: [spec.control && !agy ? "pipe" : input, codex ? "pipe" : output, errors], windowsHide: true, detached: process.platform !== "win32" });
+      stdio: [spec.control && !agy ? "pipe" : input, codex || claude ? "pipe" : output, errors], windowsHide: true, detached: process.platform !== "win32" });
     let timedOut: "timeout" | "idle_timeout" | null = null;
     if (deadline !== null) {
       limitTimer = setTimeout(() => {
@@ -238,6 +253,7 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
         // PC가 절전 상태였다가 깨어난 시간은 무응답 시간에 포함하지 않는다.
         if (now - lastCheckedAt > sleepGap) lastActivityAt += now - lastCheckedAt;
         lastCheckedAt = now;
+        if (desk?.size) { lastActivityAt = now; return; }
         let outSize = lastOutSize;
         let errSize = lastErrSize;
         try { if (output !== undefined) outSize = fstatSync(output).size; } catch { /* 이미 닫혔다 */ }
@@ -256,7 +272,7 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
     }
     child.once("error", (error) => finish({ code: null, timedOut, error: error.message }));
     let rpcFailed = false;
-    child.once(codex ? "close" : "exit", (code) => finish({ code: rpcFailed ? 1 : code, timedOut }));
+    child.once(codex || claude ? "close" : "exit", (code) => finish({ code: rpcFailed ? 1 : code, timedOut }));
     if (child.pid) onChild(child.pid);
     if (codex && child.stdin && child.stdout) {
       const file = spec.control!;
@@ -270,9 +286,21 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
         clearInterval(timer);
         try { renameSync(file, closedControl(file)); } catch { /* 이미 닫혔다 */ }
         return tail.read(closedControl(file));
+      }, desk && spec.asks ? { desk, policy: spec.asks } : undefined);
+      // 답(`relay_answer`)은 물음의 장부에 주고, 나머지 줄만 더한 말로 넘긴다.
+      const feed = (lines: string[]) => forward(desk ? lines.filter((line) => { const answer = parseAnswerLine(line); if (answer) desk.answer(answer); return !answer; }) : lines);
+      const timer = setInterval(() => feed(tail.read(file)), FEED_MS);
+      unfeed = () => { clearInterval(timer); desk?.end(); };
+    } else if (claude && desk && child.stdin && child.stdout) {
+      const file = spec.control!;
+      const tail = new LineTail();
+      const fed = claudeLive({
+        stdin: child.stdin, stdout: child.stdout, first: readFileSync(path.join(dir, attempt.stdin), "utf8"), write: journal, desk, asks: spec.asks!,
+        read: () => tail.read(file), seal: () => { try { renameSync(file, closedControl(file)); } catch { /* 줄 파일이 없다 */ } }, rest: () => tail.read(closedControl(file)),
+        feedMs: FEED_MS, lingerMs: LINGER_MS, onActivity: touch,
       });
-      const timer = setInterval(() => forward(tail.read(file)), FEED_MS);
-      unfeed = () => clearInterval(timer);
+      unfeed = fed.stop;
+      unconsumed = (closedFile) => fed.unconsumed(tail.read(closedFile));
     } else if (spec.control && child.stdin && !agy) {
       const fed = feedInput(child.stdin, readFileSync(path.join(dir, attempt.stdin), "utf8"), spec.control, path.join(dir, OUT_FILE), outFrom, touch);
       unfeed = fed.stop;
@@ -313,7 +341,7 @@ export async function runShim(dir: string): Promise<number> {
     const closed = closedControl(spec.control);
     const missed = spec.protocol === "antigravity"
       ? unconsumedSteeringCount(closed, `${spec.control}.cursor`)
-      : !spec.protocol && ended.unconsumed
+      : spec.protocol !== "codex" && ended.unconsumed
         ? ended.unconsumed(closed)
         : 0;
     if (missed > 0) {

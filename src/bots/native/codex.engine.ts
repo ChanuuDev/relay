@@ -1,19 +1,24 @@
 import { startsApart, type BotEngine, type EngineTurn } from "./engines";
 import { codexContext } from "./codex-session";
-import { clip, deny, endTool, isRecord, missSteer, oneLine, pushNote, pushTool, restart, textOf, type EngineState } from "./progress";
+import { clip, deny, endTool, isRecord, missSteer, oneLine, pushNote, pushTool, reduceAsk, restart, textOf, type EngineState } from "./progress";
 
 /** app-server 한 프로세스에서 세션을 열고, 같은 차례에 추가 입력을 전달한다. */
-const CODEX_TESTED_VERSION = "0.177.3";
+const CODEX_TESTED_VERSION = "0.177.4";
 
 export function codexCommand(turn: EngineTurn) {
   const { bot } = turn;
-  const args = ["app-server", "-c", "project_doc_max_bytes=400000", "-c", 'approval_policy="never"'];
+  // 화면에서 허락받는 작업 수준의 차례만 승인을 요청하게 한다. 샌드박스 안에서 되는 일은 묻지 않고 돌고, 밖에서 돌려야 하는 명령만 사람이 본다.
+  // 플랜 수준의 읽기 전용 샌드박스는 승인으로 넓히지 않는다. 명령 인자와 thread의 값은 늘 같게 둔다.
+  const review = turn.ask && bot.level === "work";
+  const approvalPolicy = review ? "on-request" : "never";
+  const args = ["app-server", "-c", "project_doc_max_bytes=400000", "-c", `approval_policy="${approvalPolicy}"`];
+  if (review) args.push("-c", 'approvals_reviewer="user"');
   if (process.platform === "win32" && bot.level !== "full") args.push("-c", 'windows.sandbox="unelevated"');
   // 작업 디렉토리에서 띄우면 집 폴더가 작업 폴더가 아니게 된다. 기억을 적을 수 있게 집 폴더를 쓸 수 있는 자리에 더한다.
   if (bot.level === "work") args.push("-c", "sandbox_workspace_write.writable_roots=" + JSON.stringify([...new Set([...bot.projectPaths, ...(startsApart(turn) ? [turn.home] : [])])]));
   if (bot.level !== "full") args.push("-c", "sandbox_workspace_write.network_access=false");
   const thread = {
-    cwd: turn.cwd ?? turn.home, approvalPolicy: "never", sandbox: bot.level === "full" ? "danger-full-access" : bot.level === "read" ? "read-only" : "workspace-write",
+    cwd: turn.cwd ?? turn.home, approvalPolicy, ...(review ? { approvalsReviewer: "user" } : {}), sandbox: bot.level === "full" ? "danger-full-access" : bot.level === "read" ? "read-only" : "workspace-write",
     ...(bot.model ? { model: bot.model } : {}), ...(turn.resume ? { threadId: turn.sessionId } : {}),
   };
   const input = [{ type: "text", text: turn.text, text_elements: [] }, ...turn.attachments.flatMap(item => item.kind === "image" && item.path ? [{ type: "localImage", path: item.path }] : [])];
@@ -63,6 +68,7 @@ export function reduceCodex(state: EngineState, line: string): void {
   if (!isRecord(event) || restart(state, event)) return;
   const progress = state.progress;
   progress.lines += 1;
+  if (reduceAsk(state, event)) return;
   const failure = (message: string) => {
     const error = clip(readable(message), 1_000);
     if (progress.errors.at(-1) !== error) progress.errors.push(error);
@@ -100,13 +106,14 @@ export function reduceCodex(state: EngineState, line: string): void {
     }
     case "turn.completed":
       progress.finished = true;
+      progress.asks = [];
       progress.failed = false;
       progress.accepted = true;
       progress.usage = isRecord(event.usage) ? event.usage : null;
       return;
     case "turn.failed": {
       const message = isRecord(event.error) ? textOf(event.error.message) : null;
-      Object.assign(progress, { finished: true, failed: true, error: failure(message ?? "에이전트가 답을 끝내지 못했습니다."), reply: "" });
+      Object.assign(progress, { finished: true, failed: true, asks: [], error: failure(message ?? "에이전트가 답을 끝내지 못했습니다."), reply: "" });
       return;
     }
     case "error": {

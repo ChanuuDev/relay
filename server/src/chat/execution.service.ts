@@ -93,7 +93,8 @@ export class ExecutionService {
       for (const row of picked) await tx.update(chatSteers).set({ state: "sent", updatedAt: new Date() }).where(and(eq(chatSteers.userId, userId), eq(chatSteers.threadId, row.threadId), eq(chatSteers.requestId, row.requestId)));
       return picked;
     });
-    return rows.map((row) => ({ threadId: row.threadId, requestId: row.requestId, turnId: row.turnId, runId: row.runId, kind: row.kind as ExecutionControl["kind"], ...row.payload }));
+    // 내용(payload)을 먼저 펼친다. 그 안의 항목이 이 일의 번호나 종류를 덮지 못한다.
+    return rows.map((row) => ({ ...row.payload, threadId: row.threadId, requestId: row.requestId, turnId: row.turnId, runId: row.runId, kind: row.kind as ExecutionControl["kind"] }));
   }
 
   /** 가장 오래 기다린 차례를 선점한다. 선점만 하고 시작하지 않은 채 시간이 지난 차례는 다시 집을 수 있다. */

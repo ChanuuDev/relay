@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type {
-  BotAdapterStatus, ChatAnswer, ChatAttachment, ChatBot, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatMessage, ChatPreviewResponse, ChatReceipt, ChatResolveInput, ChatTargetChoice, ChatTargetsResponse, ChatThread,
+  BotAdapterStatus, ChatAnswerInput, ChatAttachment, ChatBot, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatMessage, ChatPreviewResponse, ChatReceipt, ChatResolveInput, ChatTargetChoice, ChatTargetsResponse, ChatThread,
   ChatUploadResponse, HandoffScope, NativeBotEffort, NativeBotEngine,
 } from "@relay/core";
 import { onIntent } from "./app-intent";
@@ -180,7 +180,8 @@ interface ChatState {
   retry(id: string): Promise<void>;
   stop(id: string): Promise<void>;
   /** 봇이 허락을 묻는 도구 호출에 답한다. */
-  answer(id: string, ask: string, answer: ChatAnswer): Promise<boolean>;
+  /** 허락 물음이나 질문에 답한다. 닫힌 물음이었으면(만료·이미 답함) 화면을 다시 읽어 카드를 걷는다. */
+  answer(id: string, input: ChatAnswerInput): Promise<boolean>;
   rename(id: string, title: string): Promise<boolean>;
   remove(id: string): Promise<void>;
   openInBot(id: string): Promise<void>;
@@ -414,7 +415,11 @@ export const useChat = create<ChatState>((set, get) => {
 
     async retry(id) { await act(id, "retry"); },
     async stop(id) { await act(id, "stop", runOf(id)); },
-    async answer(id, ask, answer) { return Boolean(await act(id, "answer", { ask, answer, ...runOf(id) })); },
+    async answer(id, input) {
+      if (await act(id, "answer", { ...input, ...runOf(id) })) return true;
+      void get().load(id, true);
+      return false;
+    },
     async setModel(id, model) { return Boolean(await act(id, "model", { model })); },
     async setEffort(id, effort) { return Boolean(await act(id, "effort", { effort })); },
     async rename(id, title) { return Boolean(await act(id, "rename", { title })); },

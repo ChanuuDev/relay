@@ -327,12 +327,15 @@ describe("Relay 봇 어댑터", () => {
       return { id, ask: detail.messages.at(-1)!.activity!.asks![0]! };
     };
     const first = await asked("올려 줘");
-    expect(first.ask).toMatchObject({ id: "req_1", tool: "Bash", detail: "git push origin main", reason: "원격에 올리기", rule: "Bash(git push *)" });
+    expect(first.ask).toMatchObject({ kind: "approval", tool: "Bash", detail: "git push origin main", reason: "원격에 올리기", rule: "Bash(git push *)" });
+    // 화면의 물음 ID는 지킴이가 새로 지은 것이다. CLI의 요청 번호(req_1)로는 답하지 못한다.
+    expect(first.ask.id).toMatch(/^ask_[0-9a-f]{32}$/);
+    await expect(chat.answer(first.id, { ask: "req_1", answer: "allow" })).rejects.toThrow("이미 끝났거나");
     expect((await chat.list()).items.find((item) => item.id === first.id)!.asking).toBe(true);
     await expect(chat.answer(first.id, { ask: "없는 물음", answer: "allow" })).rejects.toThrow("이미 끝났거나");
-    const after = await chat.answer(first.id, { ask: "req_1", answer: "always" });
+    const after = await chat.answer(first.id, { ask: first.ask.id, answer: "always" });
     expect(after.messages.at(-1)!.activity?.asks).toBeUndefined();
-    await expect(chat.answer(first.id, { ask: "req_1", answer: "deny" })).rejects.toThrow("이미 끝났거나");
+    await expect(chat.answer(first.id, { ask: first.ask.id, answer: "deny" })).rejects.toThrow("이미 끝났거나");
     await rested(first.id);
     expect(chats.messages(first.id).at(-1)!.activity).toMatchObject({ tools: 2 });
     expect(chats.messages(first.id).at(-1)!.activity!.steps!.at(-1)).toMatchObject({ name: "Bash", state: "done" });
@@ -340,7 +343,7 @@ describe("Relay 봇 어댑터", () => {
     expect(specOf(first.id).attempts[0]!.args).toEqual(expect.arrayContaining(["--permission-prompt-tool", "stdio"]));
 
     const second = await asked("또 올려 줘");
-    await chat.answer(second.id, { ask: "req_1", answer: "deny" });
+    await chat.answer(second.id, { ask: second.ask.id, answer: "deny" });
     await rested(second.id);
     expect(chats.messages(second.id).at(-1)!.activity!.denials).toEqual([{ tool: "Bash", detail: "git push origin main", rule: "Bash(git push *)" }]);
   }, 60_000);
@@ -348,13 +351,21 @@ describe("Relay 봇 어댑터", () => {
   test("답이 없으면 거절하고, 서버가 다시 떠도 물음은 남고 답한 물음은 다시 묻지 않는다", async () => {
     store.update(bot.id, { ask: true });
     env.FAKE_AGENT_SCENARIO = "ask";
+    // 답할 시간은 차례를 띄울 때 정해져 지킴이가 잰다. 서버가 꺼졌다 다시 떠도 그 시간에 거절로 닫힌다.
+    chat.close(); runner.close();
+    build({ askMs: 3_000 });
     const id = (await start("올려 줘")).thread.id;
     await until(() => runOf(id).activity?.asks?.length);
+    const before = runOf(id).activity!.asks![0]!;
+    expect(before.expiresAt! - before.at).toBe(3_000);
     chat.close(); runner.close();
-    build({ askMs: 400 });
+    build();
     runner.start();
+    const detail = await chat.detail(id, true);
+    expect(detail.messages.at(-1)!.activity!.asks).toEqual([before]);
     await until(() => store.run(runOf(id).id)!.state === "done");
     expect(runOf(id).activity!.denials).toHaveLength(1);
+    expect(runOf(id).activity!.asks).toBeUndefined();
   }, 40_000);
 
   test("Codex·Grok·Antigravity 봇도 답하고 같은 세션을 잇는다. 세션이 없으면 새 세션으로 답한다", async () => {
@@ -419,7 +430,9 @@ describe("Relay 봇 어댑터", () => {
     env.FAKE_AGENT_SCENARIO = "ask";
     const id = (await start("올려 줘")).thread.id;
     await rested(id);
-    expect(specOf(id).attempts[0]!.args).not.toContain("--permission-prompt-tool");
+    // 질문을 받으려고 표준 입력으로 묻게 띄우지만, 허락은 화면에 묻지 않고 지킴이가 그 자리에서 거절한다.
+    expect(specOf(id).asks).toMatchObject({ permission: false, question: true, fallback: "deny" });
+    expect(readFileSync(path.join(runner.dir(runOf(id)), "out.jsonl"), "utf8")).not.toContain("relay.ask.open");
     expect(chats.messages(id).at(-1)!.activity!.denials).toHaveLength(1);
   }, 40_000);
 

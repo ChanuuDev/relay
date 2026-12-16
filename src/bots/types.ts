@@ -1,4 +1,4 @@
-import type { BotDelivery, BotDeliveryReply, BotTarget, BotTargetRef, ChatActivity, ChatAnswer, ChatAttachment, ChatRole, CompiledBlueprint, DeliveryState, DeliveryStyle, NativeBotEffort } from "@relay/core";
+import type { BotDelivery, BotDeliveryReply, BotTarget, BotTargetRef, ChatActivity, ChatAnswerInput, ChatAttachment, ChatRole, CompiledBlueprint, DeliveryState, DeliveryStyle, NativeBotEffort } from "@relay/core";
 
 export interface BotAdapterHealth {
   ok: boolean;
@@ -105,8 +105,11 @@ export interface BotAdapter {
   chatStop?(request: BotChatSyncRequest): Promise<{ stopped: boolean }>;
   /** 채팅: 봇이 답하는 중에 말을 더한다. 받지 못하면 까닭(error)을 돌려준다. 이 메서드가 없는 봇은 답이 끝난 뒤에만 말을 받는다. */
   chatSay?(request: BotChatSayRequest): Promise<{ ok: boolean; error?: string }>;
-  /** 채팅: 허락을 묻는 호출(`activity.asks`)에 답한다. 그런 물음이 없거나 이미 끝났으면 ok가 false다. */
-  chatAnswer?(request: BotChatSyncRequest, ask: string, answer: ChatAnswer): Promise<{ ok: boolean; error?: string }>;
+  /**
+   * 채팅: 물음(`activity.asks`의 허락이나 질문)에 답한다. 그런 물음이 없거나 이미 끝났으면 ok가 false다.
+   * uncertain이면 답은 보냈지만 봇이 받았는지 확인하지 못한 것이다.
+   */
+  chatAnswer?(request: BotChatSyncRequest, input: ChatAnswerInput): Promise<{ ok: boolean; error?: string; uncertain?: boolean }>;
   /**
    * 채팅: 답이 끝나면(성공·실패·멈춤) 그 채팅의 ID로 알린다. 화면이 묻지 않아도 Relay가 답을 받아 적게 한다.
    * 돌려주는 함수는 듣기를 그만둔다.

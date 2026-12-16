@@ -1,8 +1,8 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, Copy, ExternalLink, FileText, FolderInput, Globe, Image as ImageIcon, MonitorOff, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, Copy, ExternalLink, FileText, FolderInput, Globe, Image as ImageIcon, MessageCircleQuestionMark, MonitorOff, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
 import { Popover } from "radix-ui";
-import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAsk, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
+import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
@@ -613,7 +613,7 @@ function Activity({ message, pending, segment }: { message: ChatMessage; pending
   const rateLimited = pending && Boolean(activity?.rateLimit);
   const asks = pending ? activity?.asks ?? [] : [];
   const label = pending
-    ? `${rateLimited ? "사용량 한도 대기 중 · 자동 재시작 대기" : queued ? "차례를 기다리는 중" : asks.length ? "허락을 기다리는 중" : activity?.tools ? `작업 중 · 도구 ${activity.tools}회${activity.lastTool ? ` (${activity.lastTool})` : ""}` : "답을 쓰는 중"} · ${elapsed(message.createdAt)}`
+    ? `${rateLimited ? "사용량 한도 대기 중 · 자동 재시작 대기" : queued ? "차례를 기다리는 중" : asks.some((ask) => ask.kind === "question") ? "답변을 기다리는 중" : asks.length ? "허락을 기다리는 중" : activity?.tools ? `작업 중 · 도구 ${activity.tools}회${activity.lastTool ? ` (${activity.lastTool})` : ""}` : "답을 쓰는 중"} · ${elapsed(message.createdAt)}`
     : `진행 과정${activity?.tools ? ` · 도구 ${activity.tools}회` : ""}${notes.length ? ` · 중간 글 ${notes.length}개` : ""}`;
   const lastNote = pending && !open && !asks.length ? notes[notes.length - 1] : undefined;
   // 접어 둔 동안에는 지금 하는 일 한 줄을 보인다(실행 중인 명령, 읽는 파일).
@@ -635,25 +635,87 @@ function Activity({ message, pending, segment }: { message: ChatMessage; pending
 
 const ANSWER_LABEL: Record<ChatAnswer, string> = { allow: "허락", always: "늘 허락", deny: "거절" };
 
+/** 물음이 저절로 닫히기까지 남은 시간. 닫힐 때를 모르는 물음(옛 실행)에는 보이지 않는다. */
+function AskLeft({ ask }: { ask: ChatAsk }) {
+  useSeconds(ask.expiresAt !== undefined);
+  if (ask.expiresAt === undefined) return null;
+  const seconds = Math.max(0, Math.ceil((ask.expiresAt - Date.now()) / 1000));
+  const text = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  return <span className="chat-ask-left" data-soon={seconds <= 60 || undefined} title={ask.kind === "question" ? "이 시간이 지나면 답 없이 넘어갑니다." : "이 시간이 지나면 거절한 것으로 넘어갑니다."}>
+    <Clock aria-hidden="true" />{seconds > 0 ? <>남은 시간 <time>{text}</time></> : "시간이 지났습니다"}</span>;
+}
+
 /** 봇이 허락을 묻는 도구 호출 하나. 무엇을 하려는지 보이고, 허락하거나 거절하면 봇이 이어서 한다. */
 function AskCard({ ask, threadId, engine, always }: { ask: ChatAsk; threadId: string; engine: NativeBotEngine | null; always: boolean }) {
   const [busy, setBusy] = useState<ChatAnswer | null>(null);
   const Icon = toolIcon(ask.tool);
+  // Codex의 허락은 그 명령 한 번에만 통한다. 허락하면 샌드박스 밖에서 실행되므로 그 뜻을 카드에 적는다.
+  const once = engine === "codex";
   const answer = async (value: ChatAnswer) => {
     setBusy(value);
-    if (!await useChat.getState().answer(threadId, ask.id, value)) setBusy(null);
+    if (!await useChat.getState().answer(threadId, { ask: ask.id, answer: value })) setBusy(null);
   };
-  return <li className="chat-ask">
+  return <li className="chat-ask" data-kind="approval">
     <div className="chat-ask-head"><ShieldQuestion aria-hidden="true" /><strong>{engine ? `${NATIVE_BOT_ENGINE_LABELS[engine]}에 허락이 필요합니다` : "허락이 필요합니다"}</strong>
       <span className="chat-tool"><Icon aria-hidden="true" /><span className="chat-tool-name">{ask.tool}</span></span></div>
     {ask.reason && <p className="chat-ask-reason"><span>봇의 설명</span>{ask.reason}</p>}
     {ask.detail && <pre className="chat-ask-detail" tabIndex={0} aria-label="하려는 일">{ask.detail}</pre>}
+    {once && <p className="chat-ask-note">허락하면 이 명령을 샌드박스 밖에서 한 번 실행합니다. 샌드박스 안에서 할 수 있는 일은 묻지 않고 진행합니다.</p>}
     <div className="chat-ask-actions">
       {always && ask.rule && <Button type="button" variant="outline" size="sm" className="chat-ask-always" disabled={Boolean(busy)} title={`봇 설정의 허락한 명령에 ${ask.rule} 을 더합니다.`} onClick={() => void answer("always")}><span>늘 허락</span><code>{ask.rule}</code></Button>}
+      <AskLeft ask={ask} />
       <span className="chat-ask-spacer" />
       <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} onClick={() => void answer("deny")}>{ANSWER_LABEL.deny}</Button>
-      <Button type="button" size="sm" disabled={Boolean(busy)} onClick={() => void answer("allow")}>{ANSWER_LABEL.allow}</Button>
+      <Button type="button" size="sm" disabled={Boolean(busy)} onClick={() => void answer("allow")}>{once ? "한 번 허락" : ANSWER_LABEL.allow}</Button>
     </div>
+  </li>;
+}
+
+const OTHER = "other";
+
+/** 봇이 묻는 질문 하나. 선택지 하나를 고르거나 직접 적어 보내고, 답하지 않으려면 건너뛴다. 건너뛰면 봇은 지금 아는 것으로 이어 간다. */
+function QuestionCard({ ask, threadId, engine }: { ask: ChatAsk; threadId: string; engine: NativeBotEngine | null }) {
+  const question = ask.questions?.[0];
+  const [picked, setPicked] = useState<string | null>(null);
+  const [other, setOther] = useState("");
+  const [busy, setBusy] = useState<"send" | "skip" | null>(null);
+  if (!question) return null;
+  const free = question.allowOther || !question.options.length;
+  const typed = other.trim();
+  // 선택지가 없으면 적는 칸뿐이다. 따로 고르지 않아도 적은 글이 답이다.
+  const writing = free && (picked === OTHER || !question.options.length);
+  const chosen: ChatQuestionAnswer | null = writing ? (typed ? { optionIds: [], other: typed } : null) : picked ? { optionIds: [picked] } : null;
+  const act = async (kind: "send" | "skip") => {
+    if (kind === "send" && !chosen) return;
+    setBusy(kind);
+    const sent = await useChat.getState().answer(threadId, kind === "skip" ? { ask: ask.id, kind: "question", cancelled: true } : { ask: ask.id, kind: "question", answers: { [question.id]: chosen! } });
+    if (!sent) setBusy(null);
+  };
+  const name = `${ask.id}-${question.id}`;
+  return <li className="chat-ask" data-kind="question">
+    <form onSubmit={(event) => { event.preventDefault(); void act("send"); }}>
+      <div className="chat-ask-head"><MessageCircleQuestionMark aria-hidden="true" /><strong>{engine ? `${withParticle(NATIVE_BOT_ENGINE_LABELS[engine], "이", "가")} 확인을 요청했습니다` : "확인을 요청했습니다"}</strong>
+        {question.header && <span className="chat-question-tag">{question.header}</span>}</div>
+      <fieldset className="chat-question" disabled={Boolean(busy)}>
+        <legend>{question.question}</legend>
+        {question.options.map((option) => <label key={option.id} className="chat-question-option" data-picked={picked === option.id || undefined}>
+          <input type="radio" name={name} value={option.id} checked={picked === option.id} onChange={() => setPicked(option.id)} />
+          <span><b>{option.label}</b>{option.description && <small>{option.description}</small>}</span>
+        </label>)}
+        {free && question.options.length > 0 && <label className="chat-question-option" data-picked={picked === OTHER || undefined}>
+          <input type="radio" name={name} value={OTHER} checked={picked === OTHER} onChange={() => setPicked(OTHER)} />
+          <span><b>직접 입력</b></span>
+        </label>}
+        {writing && <textarea className="chat-question-other" rows={2} maxLength={MAX_CHAT_ASK_OTHER} autoFocus={question.options.length > 0} value={other} placeholder="답을 적어 주세요"
+          aria-label="직접 입력한 답" onChange={(event) => setOther(event.target.value)} />}
+      </fieldset>
+      <div className="chat-ask-actions">
+        <AskLeft ask={ask} />
+        <span className="chat-ask-spacer" />
+        <Button type="button" variant="outline" size="sm" disabled={Boolean(busy)} title="답하지 않고 넘어갑니다. 봇은 지금 아는 것으로 이어 갑니다." onClick={() => void act("skip")}>건너뛰기</Button>
+        <Button type="submit" size="sm" disabled={Boolean(busy) || !chosen}>답변 보내기</Button>
+      </div>
+    </form>
   </li>;
 }
 
@@ -834,6 +896,8 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
   // 답한 에이전트와 모델은 그때의 값이다. 채팅이나 봇의 지금 설정으로 바꿔 보이지 않는다.
   const engine = switchable ? message.engine ?? null : null;
   const ownEngine = useNativeBots((state) => state.items.find((item) => item.id === nativeBotId(thread?.targetId))?.engine);
+  // 물음 카드는 지금 도는 에이전트의 말로 적는다. 에이전트를 바꿀 수 없는 채팅은 답에 에이전트가 적히지 않으므로 봇의 에이전트를 쓴다(Codex의 허락은 한 번만 통한다).
+  const askEngine = engine ?? ownEngine ?? null;
   const unsure = message.role === "assistant" && thread?.pendingTurn?.state === "uncertain" && thread.pendingTurn.turnId === message.turnId;
   const sending = useRoute((state) => state.pending !== null);
   const pending = message.role === "assistant" && message.state === "working";
@@ -863,8 +927,9 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
       {switchable && threadId && message.state === "done" && message.text && <PinButton threadId={threadId} message={message} busy={busy} />}</div>
     <Activity message={message} pending={pending} segment={segment} />
     {pending && thread && message.activity?.rateLimit && <RateLimitCard rateLimit={message.activity.rateLimit} thread={thread} />}
-    {pending && threadId && Boolean(message.activity?.asks?.length) && <ul className="chat-asks" aria-label="허락을 기다리는 일">
-      {message.activity!.asks!.map((ask) => <AskCard key={ask.id} ask={ask} threadId={threadId} engine={engine} always={!engine || !ownEngine || engine === ownEngine} />)}</ul>}
+    {pending && threadId && Boolean(message.activity?.asks?.length) && <ul className="chat-asks" aria-label={message.activity!.asks!.some((ask) => ask.kind === "question") ? "답을 기다리는 물음" : "허락을 기다리는 일"}>
+      {message.activity!.asks!.map((ask) => ask.kind === "question" ? <QuestionCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} />
+        : <AskCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} always={!engine || !ownEngine || engine === ownEngine} />)}</ul>}
     {!pending && <>
       {message.text ? <ReplyBody text={message.text} /> : message.state === "done" ? <p className="chat-silent">봇이 답을 남기지 않았습니다.</p> : null}
       {unsure && threadId ? <UnsureCard threadId={threadId} text={message.error} /> : message.state === "failed" && <div className="chat-error" role={halted ? "status" : "alert"} data-tone={halted ? "stopped" : undefined}>

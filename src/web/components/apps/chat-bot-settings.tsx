@@ -4,7 +4,7 @@ import { AlertTriangle, Brain, CalendarClock, Check, ChevronRight, Eye, FileText
 import {
   MAX_NATIVE_BOT_DESCRIPTION, MAX_NATIVE_BOT_NAME, MAX_NATIVE_BOT_PATHS, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES,
   DEFAULT_NATIVE_BOT_LEVEL, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS,
-  nativeBotEngineNote, nativeBotMcpServers, relativeTime, type ChatSpace, type NativeBotEffort, type NativeBotEngine, type NativeBotLevel,
+  nativeBotCanAsk, nativeBotEngineNote, nativeBotMcpServers, relativeTime, type ChatSpace, type NativeBotEffort, type NativeBotEngine, type NativeBotLevel,
 } from "@relay/core";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
@@ -400,7 +400,7 @@ function SettingsPanel({ bot, engine, onEngine, onClose, onChanged }: { bot?: Na
       </div>
       {draft.level === "full" && <p className="botset-level-hint"><AlertTriangle aria-hidden="true" />이 PC에서 내가 할 수 있는 일을 모두 할 수 있습니다. 믿고 맡길 일에만 쓰세요.</p>}
       {note && <p className="botset-engine-note"><Info aria-hidden="true" />{note}</p>}
-      {draft.level !== "full" && features.ask && <Row label="화면에서 허락받기">
+      {draft.level !== "full" && nativeBotCanAsk(engine, draft.level) && <Row label="화면에서 허락받기" hint={engine === "codex" ? "샌드박스 밖에서 실행하려는 명령만 한 번씩 묻습니다" : undefined}>
         <label className="planner-switch"><input type="checkbox" role="switch" checked={draft.ask} aria-label="화면에서 허락받기" onChange={(event) => set({ ask: event.target.checked })} /><span aria-hidden="true" /></label>
       </Row>}
       <Row label="프로젝트 폴더">

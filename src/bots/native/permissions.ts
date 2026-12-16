@@ -15,6 +15,9 @@ export const RELAY_RULES = ["Bash(relay)", "Bash(relay *)", "Bash(relay.exe)", "
 /** 읽기 수준의 기본 도구. Write·Edit는 기억 폴더에 적을 때만 받아들여지고 그 밖에서는 거부된다. */
 export const READ_LEVEL_TOOLS = ["Read", "Glob", "Grep", "Bash", "Skill", "Write", "Edit"];
 
+/** 에이전트가 사용자에게 묻는 도구. 질문을 받는 차례에만 쓰게 하고, 읽기 수준에서는 기본 도구에 더한다. */
+export const QUESTION_TOOL = "AskUserQuestion";
+
 /**
  * 이 PC의 절대 경로를 권한 규칙의 경로(`//c/work/relay`)로 옮긴다.
  * 규칙의 경로는 gitignore 꼴이라 `*`·`?`·`[`·`]`가 무늬로 읽힌다. 경로에 든 그 글자는 `?`(한 글자)로 바꿔 그 파일이 그대로 맞게 한다.

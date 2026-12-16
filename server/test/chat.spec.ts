@@ -305,6 +305,69 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect((await pc.plan()).text).toBe("하나\n\n파랑으로");
   });
 
+  it("질문의 답은 통째로 PC에 가고 그 안의 kind가 맡긴 일의 종류(answer)를 덮지 않는다. 다른 종류의 답은 PC에 보내지 않는다", async () => {
+    const { thread: { id } } = await pc.start("색을 골라 줘");
+    const plan = await pc.plan();
+    await pc.go(plan);
+    await pc.event(plan, 1, pc.accepted(plan));
+    const question = { id: "ask_q", kind: "question" as const, tool: "AskUserQuestion", at: Date.now(), expiresAt: Date.now() + 60_000, questions: [{ id: "q1", question: "어느 색으로 할까요?", options: [{ id: "o1", label: "파랑" }], allowOther: true }] };
+    const approval = { id: "ask_a", kind: "approval" as const, tool: "Bash", detail: "git push origin main", at: Date.now() };
+    await pc.event(plan, 2, { kind: "progress", model: null, activity: { tools: 0, notes: [], errors: [], asks: [question, approval] } });
+    const shown = await detail(id);
+    expect(shown.messages.at(-1)!.activity!.asks).toEqual([question, approval]);
+    expect(shown.thread.asking).toBe(true);
+    const answer = (body: Record<string, unknown>, runId = plan.runId) => t.post(`/api/v1/chats/${id}/answer`, { ...body, turnId: plan.turnId, runId });
+
+    // 옛 화면은 질문도 허락 단추로 그린다. 허락의 꼴로 질문을, 질문의 꼴로 허락을 닫지 못한다. 두 꼴을 섞은 본문은 읽지도 않는다.
+    const wrong = await answer({ ask: "ask_q", answer: "allow" });
+    expect(wrong.status).toBe(409);
+    expect(wrong.body.error.message).toContain("그 꼴로 답할 수 없습니다");
+    expect((await answer({ ask: "ask_a", kind: "question", cancelled: true })).status).toBe(409);
+    expect((await answer({ ask: "ask_q", kind: "question", answer: "allow" })).status).toBe(400);
+    expect((await answer({ ask: "ask_q", kind: "question", cancelled: true, answers: { q1: { optionIds: ["o1"] } } })).status).toBe(400);
+    expect((await pc.claim()).controls).toEqual([]);
+
+    const input = { ask: "ask_q", kind: "question", answers: { q1: { optionIds: [], other: "보라색" } } };
+    const waiting = answer(input).then((response) => response);
+    const { controls } = await pc.claim(3_000);
+    expect(controls).toEqual([{ kind: "answer", threadId: id, requestId: expect.stringMatching(/^ans_/), turnId: plan.turnId, runId: plan.runId, input }]);
+    await pc.post("/api/v1/execution/control", { threadId: id, requestId: controls[0]!.requestId, state: "written", error: null });
+    expect((await waiting).status).toBe(200);
+
+    // 건너뛰기도 같은 길로 간다. 허락의 답은 예전 꼴 그대로다.
+    const skipping = answer({ ask: "ask_q", kind: "question", cancelled: true }).then((response) => response);
+    const skipped = await pc.claim(3_000);
+    expect(skipped.controls).toMatchObject([{ kind: "answer", input: { ask: "ask_q", kind: "question", cancelled: true } }]);
+    // PC가 그 물음이 이미 닫혔다고 알리면 그 까닭이 화면에 간다.
+    await pc.post("/api/v1/execution/control", { threadId: id, requestId: skipped.controls[0]!.requestId, state: "failed", error: "이미 끝났거나 답한 물음입니다." });
+    expect((await skipping).body.error).toMatchObject({ code: "CONFLICT", message: "이미 끝났거나 답한 물음입니다." });
+
+    const allowing = answer({ ask: "ask_a", answer: "allow" }).then((response) => response);
+    const allowed = await pc.claim(3_000);
+    expect(allowed.controls).toMatchObject([{ kind: "answer", ask: "ask_a", answer: "allow" }]);
+    expect(allowed.controls[0]!.input).toBeUndefined();
+    // 답을 적었지만 에이전트가 받았는지 PC가 확인하지 못했다. 됐다고 하지 않는다.
+    await pc.post("/api/v1/execution/control", { threadId: id, requestId: allowed.controls[0]!.requestId, state: "uncertain", error: "답을 전했지만 에이전트가 받았는지 확인하지 못했습니다." });
+    expect((await allowing).body.error).toMatchObject({ code: "CONTROL_UNCERTAIN", message: "답을 전했지만 에이전트가 받았는지 확인하지 못했습니다." });
+    // 지난 실행을 가리키는 답은 지금 도는 차례에 닿지 않는다.
+    expect((await answer(input, "run_old")).status).toBe(409);
+    expect((await pc.claim()).controls).toEqual([]);
+  });
+
+  it("PC가 집어 가지 않은 질문의 답은 거두면서 그 내용을 지운다", async () => {
+    const { thread: { id } } = await pc.start("색을 골라 줘");
+    const plan = await pc.plan();
+    await pc.go(plan);
+    await pc.event(plan, 1, pc.accepted(plan));
+    await pc.event(plan, 2, { kind: "progress", model: null, activity: { tools: 0, notes: [], errors: [], asks: [{ id: "ask_q", kind: "question", tool: "AskUserQuestion", at: Date.now(), questions: [{ id: "q1", question: "어느 색으로 할까요?", options: [], allowOther: true }] }] } });
+    const lost = await t.post(`/api/v1/chats/${id}/answer`, { ask: "ask_q", kind: "question", answers: { q1: { optionIds: [], other: "남기지 않을 답" } }, turnId: plan.turnId, runId: plan.runId });
+    expect(lost.body.error.code).toBe("PC_OFFLINE");
+    const { rows } = await t.db.execute("SELECT kind, state, payload FROM chat_steers") as unknown as { rows: { kind: string; state: string; payload: unknown }[] };
+    expect(rows).toEqual([{ kind: "answer", state: "failed", payload: {} }]);
+    // 거둔 답은 뒤늦게 PC에 가지 않는다.
+    expect((await pc.claim()).controls).toEqual([]);
+  }, 30_000);
+
   it("전달 확인이 안 된 스티어링은 delivered: false와 사유를 노출하고, 다시 보내 받아들이면 해소된다", async () => {
     const { thread: { id } } = await pc.start("하나");
     const plan = await pc.plan();

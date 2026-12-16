@@ -146,6 +146,34 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
     await pc.call(`/api/v1/chats/${ask.thread.id}/answer`, { ask: asked.messages.at(-1)!.activity!.asks![0]!.id, answer: "allow" });
     expect(last(await idle(ask.thread.id))).toMatchObject({ state: "done" });
 
+    // 에이전트의 질문: 허락의 꼴로는 닫지 못하고, 고른 선택지의 원문이 에이전트에 한 번 닿는다.
+    const question = await start("#question #count 색을 골라 주세요");
+    const opened = await until(() => read(question.thread.id), (detail) => Boolean(detail.messages.at(-1)?.activity?.asks?.length), "질문을 묻기");
+    const card = opened.messages.at(-1)!.activity!.asks![0]!;
+    expect(card).toMatchObject({ kind: "question", questions: [{ id: "q1", question: "어느 색으로 할까요?", allowOther: true, options: [{ id: "o1", label: "파랑" }, { id: "o2", label: "빨강" }] }] });
+    expect(card.id).toMatch(/^ask_[0-9a-f]{32}$/);
+    expect(opened.thread.asking).toBe(true);
+    const answerTo = `/api/v1/chats/${question.thread.id}/answer`, pending = opened.thread.pendingTurn!;
+    expect((await pc.raw(answerTo, { ask: card.id, answer: "allow" })).status).toBe(409);
+    expect((await pc.raw(answerTo, { ask: card.id, kind: "question", answers: { q1: { optionIds: ["o9"] } } })).status).toBe(409);
+    expect((await pc.raw(answerTo, { ask: card.id, kind: "question", answers: { q1: { optionIds: ["o2"] } }, turnId: pending.turnId, runId: "run_old" })).status).toBe(409);
+    const answered = await pc.call<ChatDetailResponse>(answerTo, { ask: card.id, kind: "question", answers: { q1: { optionIds: ["o2"] } }, turnId: pending.turnId, runId: pending.runId });
+    expect(last(answered).activity?.asks ?? []).toEqual([]);
+    expect((await pc.raw(answerTo, { ask: card.id, kind: "question", cancelled: true })).status).toBe(409);
+    const chosen = await idle(question.thread.id);
+    expect(last(chosen).text).toContain("[답:빨강]");
+    expect(last(chosen).text).toContain("[응답:req_q×1]");
+    expect(last(chosen).activity?.denials).toBeUndefined();
+
+    // 건너뛰면 답 없이 이어 가고, 거부된 것으로 세지 않는다.
+    const skipped = await start("#question 색을 골라 주세요");
+    const again = await until(() => read(skipped.thread.id), (detail) => Boolean(detail.messages.at(-1)?.activity?.asks?.length), "질문을 묻기");
+    await pc.call(`/api/v1/chats/${skipped.thread.id}/answer`, { ask: again.messages.at(-1)!.activity!.asks![0]!.id, kind: "question", cancelled: true });
+    const passed = await idle(skipped.thread.id);
+    expect(last(passed).text).toContain("[답:없음]");
+    expect(last(passed).activity?.denials).toBeUndefined();
+    expect(passed.thread.asking).toBeUndefined();
+
     const slow = await start("#slow 오래 걸리는 일");
     await until(() => read(slow.thread.id), (detail) => detail.thread.pendingTurn?.state === "accepted", "시작하기");
     await pc.call(`/api/v1/chats/${slow.thread.id}/stop`, {});

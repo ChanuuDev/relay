@@ -186,6 +186,42 @@ test("chat-route: 에이전트를 바꾸면 넘길 내용을 먼저 보이고, �
   expect(errors).toEqual([]);
 });
 
+test("chat-question: 봇의 질문에 선택지를 골라 답하고, 직접 적어 답하고, 건너뛴다", async ({ page }) => {
+  const errors = watchErrors(page);
+  const { bot } = await api("/api/v1/bots/native", { name: "Relay", level: "full", projectPaths: [] });
+  expect(bot.id).toBeTruthy();
+  await openMobile(page); await openLeft(page);
+  await row(left(page), "Relay와 새 채팅").tap(); await closed(page);
+  const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말"), send = chat.getByRole("button", { name: "보내기", exact: true });
+  const card = chat.locator('.chat-ask[data-kind="question"]'), reply = chat.locator('.chat-msg[data-role="assistant"]').last();
+  const answer = card.getByRole("button", { name: "답변 보내기" });
+  // 전체 액세스 봇도 질문은 화면에서 받는다. 선택지와 단추는 손가락으로 누를 만큼 크다.
+  await input.tap(); await input.fill("색을 정해 줘 #question"); await send.tap();
+  await expect(card.locator("legend")).toHaveText("어느 색으로 할까요?", { timeout: 20_000 });
+  const id = (await api<{ items: Array<{ id: string }> }>("/api/v1/chats")).items[0]!.id;
+  await expect(chat.locator(".chat-pending")).toContainText("답변을 기다리는 중");
+  for (const target of [...await card.locator(".chat-question-option").all(), ...await card.locator(".chat-ask-actions button").all()]) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await fits(page); await shot(page, "chat-question");
+  await expect(answer).toBeDisabled();
+  await card.locator(".chat-question-option", { hasText: "파랑" }).tap();
+  await answer.tap(); await expect(card).toHaveCount(0);
+  await expect(reply).toContainText("[답:파랑]", { timeout: 20_000 }); await finished(page, id);
+  // 직접 적어 답한다.
+  await input.fill("다시 정해 줘 #question"); await send.tap();
+  await card.locator(".chat-question-option", { hasText: "직접 입력" }).tap({ timeout: 20_000 });
+  await expect(answer).toBeDisabled();
+  await card.getByLabel("직접 입력한 답").fill("보라");
+  await fits(page);
+  await answer.tap(); await expect(card).toHaveCount(0);
+  await expect(reply).toContainText("[답:보라]", { timeout: 20_000 }); await finished(page, id);
+  // 건너뛰면 봇이 지금 아는 것으로 잇는다.
+  await input.fill("한 번 더 #question"); await send.tap();
+  await card.getByRole("button", { name: "건너뛰기" }).tap({ timeout: 20_000 }); await expect(card).toHaveCount(0);
+  await expect(reply).toContainText("[답:없음]", { timeout: 20_000 }); await finished(page, id);
+  await expect(reply.locator(".chat-denials")).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("chat-text: 명령을 골라 넣고, 그림을 크게 보고, 답을 복사한다", async ({ page }) => {
   const errors = watchErrors(page);
   await grantClipboard(page.context());

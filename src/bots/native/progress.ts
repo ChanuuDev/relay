@@ -1,4 +1,5 @@
-import type { ChatActivity, ChatAsk, ChatContext, ChatDenial, ChatStep, NativeBotRate } from "@relay/core";
+import { CHAT_ANSWERS, type ChatActivity, type ChatAnswer, type ChatAsk, type ChatAskQuestion, type ChatContext, type ChatDenial, type ChatStep, type NativeBotRate } from "@relay/core";
+import { ASK_OUTCOMES, type AskOutcome } from "./asks";
 import { denialOf } from "./permissions";
 
 /**
@@ -59,13 +60,28 @@ export type EngineProgress = {
   missedSteers: number;
 };
 
-/** 허락을 기다리는 호출과, 답할 때 돌려줄 값. */
-export type EngineAsk = ChatAsk & { toolUseId: string | null; input: unknown };
+/**
+ * 답을 기다리는 물음. toolUseId와 input은 옛 실행에서 실행기가 답할 때 돌려줄 값이다(지킴이가 물음을 맡는 실행에서는 지킴이만 안다).
+ * sent는 답을 줄 파일에 적었고 지킴이가 닫기를 기다린다는 뜻이다. 화면에는 보이지 않고, 다시 답할 수도 없다.
+ */
+export type EngineAsk = ChatAsk & { toolUseId: string | null; input: unknown; sent?: boolean };
+
+/** 지킴이가 닫은 물음의 결과. decision은 CLI에 전한 허락의 답이다. */
+export type ClosedAsk = { outcome: AskOutcome; decision?: ChatAnswer };
 
 type ToolStep = Extract<ChatStep, { kind: "tool" }>;
 
 /** 진행 상태와, 도구 호출 ID로 그 걸음을 찾는 표. */
-export type EngineState = { progress: EngineProgress; byTool: Map<string, { step: ToolStep; input: unknown }>; denied: Set<string>; answered: Set<string>; suggestRules: boolean; /** 조각으로 오는 글을 모으는 자리(Antigravity). */ drafts: Map<string, string> };
+export type EngineState = {
+  progress: EngineProgress; byTool: Map<string, { step: ToolStep; input: unknown }>; denied: Set<string>;
+  /** 이미 답을 적은 물음. 서버가 다시 떠서 일지를 처음부터 읽어도 다시 묻지 않는다. */
+  answered: Set<string>;
+  /** 지킴이가 닫았다고 일지에 적은 물음. */
+  closed: Map<string, ClosedAsk>;
+  suggestRules: boolean;
+  /** 조각으로 오는 글을 모으는 자리(Antigravity). */
+  drafts: Map<string, string>;
+};
 
 /** suggestRules: 거부된 호출에 「이 명령 허락」 규칙을 붙일지. 더 허락한 규칙을 쓰는 수준(작업)에서만 켠다. */
 export function createEngineState(options: { suggestRules?: boolean } = {}): EngineState {
@@ -79,6 +95,7 @@ export function createEngineState(options: { suggestRules?: boolean } = {}): Eng
     byTool: new Map(),
     denied: new Set(),
     answered: new Set(),
+    closed: new Map(),
     drafts: new Map(),
   };
 }
@@ -183,6 +200,63 @@ export function deny(state: EngineState, id: string | null, tool: string, input:
   if (state.progress.denials.length > DENIALS_KEPT) state.progress.denials.splice(0, state.progress.denials.length - DENIALS_KEPT);
 }
 
+const lineOf = (value: unknown, max: number): string | null => { const text = textOf(value); return text ? clip(text, max) : null; };
+
+/** 일지에 적힌 물음에서 화면에 보일 값만 고른다. 꼴이 맞지 않으면 null이다. */
+function askOf(value: unknown): ChatAsk | null {
+  if (!isRecord(value)) return null;
+  const id = textOf(value.id), at = numberOf(value.at), expiresAt = numberOf(value.expiresAt);
+  if (!id || id.length > 200 || at === null) return null;
+  const detail = textOf(value.detail), reason = lineOf(value.reason, 300), rule = lineOf(value.rule, 300);
+  const base = { id, tool: clip(textOf(value.tool) ?? "도구", 80), at, ...(expiresAt !== null ? { expiresAt } : {}) };
+  if (value.kind !== "question") return { ...base, kind: "approval", ...(detail ? { detail } : {}), ...(reason ? { reason } : {}), ...(rule ? { rule } : {}) };
+  const questions: ChatAskQuestion[] = [];
+  for (const item of Array.isArray(value.questions) ? value.questions : []) {
+    if (!isRecord(item)) return null;
+    const questionId = textOf(item.id), question = textOf(item.question), header = textOf(item.header);
+    if (!questionId || !question) return null;
+    const options = (Array.isArray(item.options) ? item.options : []).flatMap((option) => {
+      if (!isRecord(option)) return [];
+      const optionId = textOf(option.id), label = textOf(option.label), description = textOf(option.description);
+      return optionId && label ? [{ id: optionId, label, ...(description ? { description } : {}) }] : [];
+    });
+    questions.push({ id: questionId, ...(header ? { header } : {}), question, options, ...(item.allowOther === true ? { allowOther: true } : {}) });
+  }
+  return questions.length ? { ...base, kind: "question", questions } : null;
+}
+
+/**
+ * 지킴이가 일지에 적는 물음의 줄을 읽는다. 물음의 줄이었으면 true다.
+ * 열린 물음은 닫혔다는 줄이 올 때까지 남는다. 이미 답을 적은 물음(`answered`)은 닫힐 때까지 화면에 보이지 않게 둔다.
+ */
+export function reduceAsk(state: EngineState, event: Record<string, unknown>): boolean {
+  const { progress } = state;
+  if (event.type === "relay.ask.open") {
+    const ask = askOf(event.ask);
+    if (!ask || state.closed.has(ask.id) || progress.asks.some((item) => item.id === ask.id)) return true;
+    progress.accepted = true;
+    progress.asks.push({ ...ask, toolUseId: null, input: undefined, ...(state.answered.has(ask.id) ? { sent: true } : {}) });
+    return true;
+  }
+  if (event.type === "relay.ask.closed") {
+    const id = textOf(event.askId);
+    const outcome = (ASK_OUTCOMES as readonly unknown[]).includes(event.outcome) ? event.outcome as AskOutcome : "ended";
+    if (!id) return true;
+    progress.asks = progress.asks.filter((item) => item.id !== id);
+    state.closed.set(id, { outcome, ...((CHAT_ANSWERS as readonly unknown[]).includes(event.decision) ? { decision: event.decision as ChatAnswer } : {}) });
+    // 건너뛴 질문은 권한이 없어 거부된 일이 아니다. 차례가 끝날 때 CLI가 그 호출을 거부 목록에 실어도 적지 않는다.
+    const toolUseId = textOf(event.toolUseId);
+    if (toolUseId) state.denied.add(toolUseId);
+    return true;
+  }
+  if (event.type === "relay.ask.unsupported") {
+    const toolUseId = textOf(event.toolUseId);
+    if (toolUseId) state.denied.add(toolUseId);
+    return true;
+  }
+  return false;
+}
+
 /** 허락하지 않은 일을 하려다 멈춘 차례의 까닭 한 줄. 거부된 것이 없으면 null이다. */
 export function blockedText(state: EngineState): string | null {
   const last = state.progress.denials.at(-1);
@@ -247,6 +321,9 @@ export function parseRateLimitReset(error: string, nowMs = Date.now()): number |
   return undefined;
 }
 
+/** 화면에 보일 물음. 답을 적고 닫히기를 기다리는 물음은 빼고, 답할 때만 쓰는 값은 싣지 않는다. */
+const shown = (asks: readonly EngineAsk[]): ChatAsk[] => asks.filter((ask) => !ask.sent).map(({ toolUseId: _toolUseId, input: _input, sent: _sent, ...ask }) => ask);
+
 /**
  * 화면에 보일 진행 과정. final이면 차례가 끝난 것이다:
  * 마지막 글은 답이므로 걸음에서 빼고, 실행 중으로 남은 도구는 끝난 것으로(실패한 차례면 실패로) 적는다.
@@ -287,7 +364,7 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
     steps,
     ...(stepOffset ? { stepOffset } : {}),
     ...(options.queued ? { queued: true } : {}),
-    ...(!options.final && progress.asks.length ? { asks: progress.asks.map(({ toolUseId: _toolUseId, input: _input, ...ask }) => ask) } : {}),
+    ...(!options.final && shown(progress.asks).length ? { asks: shown(progress.asks) } : {}),
     ...(progress.denials.length ? { denials: progress.denials.slice(-DENIALS_KEPT) } : {}),
     ...(options.final && progress.finished && Object.keys(stats).length ? { stats } : {}),
     ...(progress.context ? { context: { ...progress.context } } : {}),

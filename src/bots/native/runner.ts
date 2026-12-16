@@ -2,11 +2,12 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, linkSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
-import { NATIVE_BOT_ENGINE_LABELS, type AgentUsage, type ChatActivity, type ChatAnswer, type ChatRateLimitWait, type NativeBot, type NativeBotEngine } from "@relay/core";
+import { chatAnswerError, NATIVE_BOT_ENGINE_LABELS, type AgentUsage, type ChatActivity, type ChatAnswerInput, type ChatRateLimitWait, type NativeBot, type NativeBotEngine } from "@relay/core";
 import { selfCommand } from "../../web/control";
+import { answerLine, APPROVAL_MS, parseAnswerLine, QUESTION_MS, type RunAsks } from "./asks";
 import { permissionLine, userLine } from "./claude.engine";
 import { BOT_ENGINES, type BotEngine } from "./engines";
-import { activityOf, botEnvironment, createEngineState, isRateLimited, parseRateLimitReset, replyOf, saysRateLimited, type EngineAsk, type EngineState } from "./progress";
+import { activityOf, botEnvironment, createEngineState, isRateLimited, parseRateLimitReset, replyOf, saysRateLimited, type ClosedAsk, type EngineAsk, type EngineState } from "./progress";
 import { BEAT_FILE, beatAge, closedControl, ERR_FILE, EXIT_FILE, killTree, OUT_FILE, PIDS_FILE, readExit, readPids, readRunSpec, RUN_FILE, tailText, type RunAttempt, type RunExit, type RunSpec } from "./shim";
 import { BOT_RUN_ID, NATIVE_BOT_ID, type BotRun, type BotRunKind, type BotRunPatch, type BotStorage } from "./store";
 
@@ -31,6 +32,8 @@ export type RunPlan = {
   live?: boolean;
   /** 이 차례에 붙일 MCP 서버 설정. `mcpPath`에 적고 차례가 끝나면 지운다. */
   mcp?: string;
+  /** 이 차례의 물음을 지킴이가 맡는다(live인 차례에서만). 주지 않으면 옛 방식대로 돈다. 답할 시간은 실행기가 채운다. */
+  asks?: Pick<RunAsks, "permission" | "question" | "fallback" | "rules">;
 };
 
 /** 실행 폴더가 정해진 뒤의 파일 자리. n번째 시도의 글과 설정, MCP 설정(봇의 집 폴더 밖이다). */
@@ -84,6 +87,8 @@ export type BotRunnerOptions = {
   beatMs?: number;
   /** 허락을 물은 뒤 이만큼 답이 없으면 거절한다. */
   askMs?: number;
+  /** 에이전트가 질문한 뒤 이만큼 답이 없으면 건너뛴 것으로 닫는다. */
+  questionMs?: number;
   /** 활성 계정의 격리 환경 변수와 표시 이름. */
   accountEnv?: (engine: NativeBotEngine) => Record<string, string>;
   accountMeta?: (engine: NativeBotEngine) => { id: string; label: string };
@@ -116,13 +121,21 @@ type Live = {
   accepted: boolean;
   /** 이 차례의 무응답 시간 제한(ms). 0이면 제한하지 않는다. */
   idleLimitMs: number;
+  /** 물음을 지킴이가 맡는 실행이다(`run.json`의 asks). 아니면 실행기가 줄 파일에 옛 꼴의 답을 직접 적고, 답할 시간도 실행기가 잰다. */
+  managed: boolean;
 };
+
+/**
+ * 물음에 답한 결과. confirm이면 답을 줄 파일에 적었을 뿐이고, 지킴이가 CLI에 전했는지는 `closedAsk`로 확인한다.
+ * error는 받지 못한 까닭이다(다른 종류의 답, 없는 선택지, 지난 물음).
+ */
+export type AnswerReceipt = { ask: EngineAsk; confirm: boolean } | { error: string };
 
 /** 따로 정하지 않았을 때 한 번에 동시에 도는 최대 봇 수. */
 export const DEFAULT_MAX_BOT_RUNS = 5;
 
 const DEFAULT_IDLE_MS = 30 * 60_000;
-const ASK_MS = 5 * 60_000;
+const ASK_MS = APPROVAL_MS;
 const RATE_LIMIT_POLL_MS = 2 * 60_000;
 const RATE_LIMIT_BUFFER_MS = 5_000;
 const UNANSWERED = "주인이 5분 안에 답하지 않아 거절했습니다. 다른 길로 돌아가지 말고, 무엇을 왜 하려 했는지 답에 적으세요.";
@@ -170,6 +183,8 @@ export class BotRunner {
   private readonly rateWaits = new Map<string, { nextProbeAt: number; probing: boolean }>();
   /** 수동 재시도·계정 전환·토큰 충전 확인으로 즉시 다시 띄울 실행 ID. */
   private readonly manualResumes = new Set<string>();
+  /** 방금 끝난 차례에서 지킴이가 닫은 물음. 답을 전한 직후 차례가 끝나도 그 답이 닿았는지 알 수 있게 잠깐 둔다. */
+  private readonly settledAsks = new Map<string, Map<string, ClosedAsk>>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
   private lastCleanup = 0;
@@ -246,6 +261,11 @@ export class BotRunner {
       const spec: RunSpec = { command: plan.command, cwd: plan.cwd, ...(plan.env && Object.keys(plan.env).length ? { env: plan.env } : {}), limitMs, ...(idleLimitMs > 0 ? { idleLimitMs } : {}), attempts, ...(this.options.beatMs ? { beatMs: this.options.beatMs } : {}) };
       if (plan.live) {
         if (input.bot.engine === "codex" || input.bot.engine === "antigravity") spec.protocol = input.bot.engine;
+        // 물음을 지킴이가 맡는 실행은 여기에 적어 둔다. 적지 않은 실행(이미 도는 옛 실행 포함)은 옛 방식대로 끝까지 돈다.
+        if (plan.asks && (input.bot.engine === "claude" || input.bot.engine === "codex")) {
+          spec.protocol = input.bot.engine;
+          spec.asks = { ...plan.asks, approvalMs: this.options.askMs ?? APPROVAL_MS, questionMs: this.options.questionMs ?? QUESTION_MS };
+        }
         spec.control = controlFile(this.options.botsDirectory, created.id);
         writeFileSync(spec.control, "", "utf8");
       }
@@ -308,16 +328,41 @@ export class BotRunner {
     return this.tell(runId, line);
   }
 
-  /** 허락을 묻는 호출에 답한다. 그런 물음이 없거나 이미 끝났으면 null이다. */
-  answer(runId: string, askId: string, answer: ChatAnswer): EngineAsk | null {
+  /**
+   * 물음(허락이나 질문)에 답한다. 그런 물음이 지금 도는 차례에 열려 있지 않으면 null이다(없는 물음, 이미 답한 물음, 끝난 차례).
+   * 열려 있어도 그 물음을 닫을 수 없는 답이면 까닭을 돌려준다.
+   */
+  answer(runId: string, input: ChatAnswerInput): AnswerReceipt | null {
     const run = this.store.run(runId);
     if (!run || run.state !== "running") return null;
     const entry = this.live.get(runId) ?? this.attach(run);
     this.read(entry);
-    return this.reply(entry, askId, answer);
+    const ask = entry.engine.progress.asks.find((item) => item.id === input.ask && !item.sent);
+    if (!ask) return null;
+    const error = chatAnswerError(ask, input, this.now());
+    if (error) return { error };
+    if (!entry.managed) return input.kind !== "question" && this.reply(entry, ask.id, input.answer) ? { ask, confirm: false } : null;
+    // 줄 파일에 적는 것은 접수다. 지킴이가 처음 온 맞는 답만 CLI에 전하고 닫는다. 그때까지 이 물음은 화면에서 숨기고 다시 답하지 못하게 한다.
+    if (!this.tell(runId, answerLine(input))) return null;
+    ask.sent = true;
+    entry.engine.answered.add(ask.id);
+    entry.dirty = true;
+    this.save(entry, true);
+    return { ask, confirm: true };
   }
 
-  private reply(entry: Live, askId: string, answer: ChatAnswer, message?: string): EngineAsk | null {
+  /** 지킴이가 그 물음을 닫았으면 그 결과. 아직이면 null이고, 그 사이 차례가 끝났으면 ended다. */
+  closedAsk(runId: string, askId: string): ClosedAsk | null {
+    const entry = this.live.get(runId);
+    if (!entry) return this.settledAsks.get(runId)?.get(askId) ?? { outcome: "ended" };
+    this.read(entry);
+    const closed = entry.engine.closed.get(askId);
+    if (closed) this.save(entry, true);
+    return closed ?? null;
+  }
+
+  /** 옛 실행에서 허락을 묻는 줄에 실행기가 직접 답한다. */
+  private reply(entry: Live, askId: string, answer: "allow" | "always" | "deny", message?: string): EngineAsk | null {
     const { progress } = entry.engine;
     const ask = progress.asks.find((item) => item.id === askId);
     if (!ask || !this.tell(entry.run.id, permissionLine(ask, answer, message))) return null;
@@ -437,16 +482,16 @@ export class BotRunner {
 
   private attach(run: BotRun, spawnedAt: number | null = null): Live {
     const dir = this.dir(run);
-    let idleLimitMs = 0;
-    try { idleLimitMs = Math.max(0, readRunSpec(dir).idleLimitMs ?? 0); } catch { /* 실행 파일이 아직 없거나 지워졌다 */ }
+    let idleLimitMs = 0, managed = false;
+    try { const spec = readRunSpec(dir); idleLimitMs = Math.max(0, spec.idleLimitMs ?? 0); managed = Boolean(spec.asks); } catch { /* 실행 파일이 아직 없거나 지워졌다 */ }
     const entry: Live = {
       run, dir, bot: this.botEngine(run), engine: this.engineFor(run), offset: 0, carry: Buffer.alloc(0), dirty: false, savedAt: 0,
-      spawnedAt, staleSince: null, finishedSince: null, contextAt: 0, accepted: run.accepted === true, idleLimitMs,
+      spawnedAt, staleSince: null, finishedSince: null, contextAt: 0, accepted: run.accepted === true, idleLimitMs, managed,
     };
-    // 서버가 다시 떠서 일지를 처음부터 읽을 때, 이미 답한 물음을 다시 묻지 않는다.
+    // 서버가 다시 떠서 일지를 처음부터 읽을 때, 이미 답한 물음을 다시 묻지 않는다. 일지의 열림·닫힘과 줄 파일의 답을 견줘, 아직 답하지 않은 물음만 남긴다.
     try {
       for (const line of readFileSync(controlFile(this.options.botsDirectory, run.id), "utf8").split("\n")) {
-        const id = /"type":"control_response".*"request_id":"([^"]+)"/.exec(line)?.[1];
+        const id = /"type":"control_response".*"request_id":"([^"]+)"/.exec(line)?.[1] ?? parseAnswerLine(line)?.ask;
         if (id) entry.engine.answered.add(id);
       }
     } catch { /* 물음이 없는 차례다 */ }
@@ -721,7 +766,8 @@ export class BotRunner {
         return;
       }
     } else entry.finishedSince = null;
-    for (const ask of progress.asks) if (at - ask.at > (this.options.askMs ?? ASK_MS)) this.reply(entry, ask.id, "deny", UNANSWERED);
+    // 지킴이가 물음을 맡는 실행은 답할 시간도 지킴이가 잰다.
+    if (!entry.managed) for (const ask of progress.asks) if (at - ask.at > (this.options.askMs ?? ASK_MS)) this.reply(entry, ask.id, "deny", UNANSWERED);
     const age = beatAge(entry.dir, at);
     const starting = age === null && at - (entry.run.startedAt ?? at) < this.staleMs;
     if ((age === null && !starting) || (age !== null && age > this.staleMs)) {
@@ -849,6 +895,10 @@ export class BotRunner {
       turns: progress.turns, costUsd: progress.costUsd, usage: progress.usage,
     };
     this.live.delete(entry.run.id);
+    if (entry.engine.closed.size) {
+      this.settledAsks.set(entry.run.id, entry.engine.closed);
+      if (this.settledAsks.size > 20) this.settledAsks.delete(this.settledAsks.keys().next().value!);
+    }
     this.dropControl(entry.run.id);
     let settled: BotRun | null = null;
     try { settled = this.store.updateRun(entry.run.id, patch); } catch { /* 저장소가 닫혔다 */ }

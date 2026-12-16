@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import {
-  NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, nativeBotMcpServers,
+  NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, nativeBotCanAsk, nativeBotMcpServers,
   type BotEngineBinding, type BotRegistration, type ChatAccountStatus, type NativeBot, type NativeBotEngine, type NativeBotEngineStatus,
 } from "@relay/core";
 import { BOT_ENGINES } from "./engines";
@@ -68,19 +68,21 @@ export function engineAccount(engine: NativeBotEngine, options?: { env?: Record<
 /**
  * 이 에이전트로 돌릴 때의 봇 설정. 원래 에이전트가 아니면 권한을 넓히지 않는다:
  * 더 허락한 규칙과 MCP 서버는 원래 에이전트에서만 쓰고, 화면에서 허락받게 한 봇을 물을 수 없는 에이전트로 부르면 읽기만 하게 한다.
+ * 물을 수 있는지는 실제 실행과 같은 판정(`nativeBotCanAsk`)으로 본다.
  */
 export function botForEngine(bot: NativeBot, engine: NativeBotEngine): NativeBot {
   if (bot.engine === engine) return bot;
-  const asks = NATIVE_BOT_ENGINE_FEATURES[engine].ask;
+  const asks = nativeBotCanAsk(engine, bot.level);
   return { ...bot, engine, model: null, effort: null, allowedTools: [], mcp: "", ask: bot.ask && asks, level: bot.level === "work" && bot.ask && !asks ? "read" : bot.level };
 }
 
 /** 원래 에이전트와 견줘 달라지는 점. 넘기기 전에 사람에게 보여 준다. */
 function differences(bot: NativeBot, engine: NativeBotEngine): string[] {
   if (bot.engine === engine) return [];
-  const to = botForEngine(bot, engine), features = NATIVE_BOT_ENGINE_FEATURES[engine], label = NATIVE_BOT_ENGINE_LABELS[engine], notes: string[] = [];
+  const to = botForEngine(bot, engine), label = NATIVE_BOT_ENGINE_LABELS[engine], notes: string[] = [];
   if (to.level !== bot.level) notes.push(`${label}에서는 화면에서 허락받을 수 없어 읽기만 합니다.`);
-  else if (bot.ask && !features.ask && bot.level !== "full") notes.push(`${label}에서는 허락을 묻지 않고 거부합니다.`);
+  else if (bot.ask && !to.ask && bot.level !== "full") notes.push(`${label}에서는 허락을 묻지 않고 거부합니다.`);
+  else if (to.ask && engine === "codex" && bot.level === "work") notes.push("Codex에서는 샌드박스 밖에서 돌리려는 명령만 한 번씩 묻습니다. 「늘 허락」은 없고, 일반 채팅에서만 묻습니다.");
   if (bot.level === "work" && bot.allowedTools.length) notes.push(`더 허락한 명령 ${bot.allowedTools.length}개는 ${NATIVE_BOT_ENGINE_LABELS[bot.engine]}에서만 씁니다.`);
   const servers = bot.level === "read" ? [] : nativeBotMcpServers(bot.mcp);
   if (NATIVE_BOT_ENGINE_FEATURES[bot.engine].mcp && servers.length) notes.push(`MCP 서버(${servers.slice(0, 4).join(", ")}${servers.length > 4 ? " 외" : ""})는 ${NATIVE_BOT_ENGINE_LABELS[bot.engine]}에서만 씁니다.`);
@@ -99,7 +101,7 @@ export function bindingOf(bot: NativeBot, engine: NativeBotEngine, status: Nativ
   // 로그인 파일이 없어도 막지 않는다. 운영체제의 암호 저장소나 환경 변수로 로그인했을 수 있다. 확인하지 못했다는 것만 알린다.
   const signed = account.status === "missing" ? [`${label}의 로그인 정보를 찾지 못했습니다. 답이 실패하면 터미널에서 로그인하세요.`] : [];
   return {
-    engine, available: status.ok, ...(status.ok ? {} : { reason: status.reason ?? `${label} CLI를 찾지 못했습니다.` }), live: BOT_ENGINES[engine].live, canAsk: NATIVE_BOT_ENGINE_FEATURES[engine].ask, accountStatus: account.status,
+    engine, available: status.ok, ...(status.ok ? {} : { reason: status.reason ?? `${label} CLI를 찾지 못했습니다.` }), live: BOT_ENGINES[engine].live, canAsk: nativeBotCanAsk(engine, bot.level), accountStatus: account.status,
     accountScope: account.scope, policyDigest: policyDigestOf(to), workspaceScope: workspaceScopeOf(to), notes: [...differences(bot, engine), ...signed],
   };
 }

@@ -1,5 +1,5 @@
 import { invalid } from "./errors.js";
-import type { ChatActivity, ChatAttachment } from "./chat.js";
+import type { ChatActivity, ChatAnswerInput, ChatAttachment } from "./chat.js";
 import { NATIVE_BOT_ENGINES, NATIVE_BOT_LEVELS, parseNativeBotEffort, parseNativeBotModel, type NativeBotEffort, type NativeBotEngine, type NativeBotLevel, type NativeBotRate } from "./native-bot.js";
 import type { BotSchedule } from "./bot-schedule.js";
 import type { ChatTargetOption } from "./chat-routing.js";
@@ -61,10 +61,13 @@ export type ExecutionPlan = {
   space?: { id: string; name: string; workDir: string | null } | null;
 };
 
-/** 도는 차례에 전할 일. steer는 말 더하기, answer는 허락, recheck는 일지를 다시 대조하라는 부탁이다. */
+/**
+ * 도는 차례에 전할 일. steer는 말 더하기, answer는 물음의 답, recheck는 일지를 다시 대조하라는 부탁이다.
+ * 허락의 답은 옛 꼴대로 ask·answer에 싣고, 질문의 답은 input에 통째로 싣는다. 질문의 답에도 kind가 있어, 풀어 실으면 이 일의 종류(kind)를 덮는다.
+ */
 export type ExecutionControl = {
   threadId: string; requestId: string; turnId: string; runId: string; kind: "steer" | "stop" | "answer" | "recheck";
-  text?: string; attachments?: ChatAttachment[]; ask?: string; answer?: "allow" | "always" | "deny";
+  text?: string; attachments?: ChatAttachment[]; ask?: string; answer?: "allow" | "always" | "deny"; input?: ChatAnswerInput;
 };
 export type ExecutionClaim = { schemaVersion: 1; plan: ExecutionPlan | null; controls: ExecutionControl[] };
 

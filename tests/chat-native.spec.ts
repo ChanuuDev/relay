@@ -143,7 +143,8 @@ test("Codex 봇은 전체 액세스로 시작하고 같은 대화에서 모드�
     if (index) {
       await mode.click();
       const menu = page.getByRole("dialog", { name: "봇 모드" });
-      await expect(menu.getByRole("radio")).toHaveCount(3);
+      // Codex는 작업 수준에서 샌드박스 밖의 명령을 한 번씩 물을 수 있어 「승인 요청」도 고를 수 있다.
+      await expect(menu.getByRole("radio")).toHaveCount(4);
       if (index === 1) await page.screenshot({ path: testInfo.outputPath("codex-mode.png") });
       await menu.getByRole("radio", { name: new RegExp(`^${label}`) }).click();
     }
@@ -152,6 +153,25 @@ test("Codex 봇은 전체 액세스로 시작하고 같은 대화에서 모드�
     await input.press("Enter");
     await expect(answers.nth(index)).toContainText(expected, { timeout: 20_000 });
   }
+
+  // 승인 요청: 샌드박스 밖에서 돌리려는 명령을 원문·실행 폴더와 함께 보고 한 번만 허락한다. Codex에는 「늘 허락」이 없다.
+  await mode.click();
+  await page.getByRole("dialog", { name: "봇 모드" }).getByRole("radio", { name: /^승인 요청/ }).click();
+  await expect(mode).toHaveText("승인 요청");
+  await input.fill("올려 주세요 #approve #count");
+  await input.press("Enter");
+  const card = chat.locator('.chat-ask[data-kind="approval"]');
+  await expect(card).toContainText("Codex에 허락이 필요합니다", { timeout: 20_000 });
+  await expect(card.locator(".chat-ask-detail")).toContainText("git push origin main");
+  await expect(card.locator(".chat-ask-detail")).toContainText("실행 폴더:");
+  await expect(card.locator(".chat-ask-note")).toContainText("샌드박스 밖에서 한 번 실행");
+  await expect(card.locator(".chat-ask-left")).toContainText("남은 시간");
+  await expect(card.getByRole("button", { name: /늘 허락/ })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("codex-approval.png") });
+  await card.getByRole("button", { name: "한 번 허락" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(answers.last()).toContainText("[결정:accept]", { timeout: 20_000 });
+  await expect(answers.last()).toContainText("[응답:0×1]");
 });
 
 test("Relay 봇: 거부된 명령을 답 아래에서 허락하고, 도는 답을 멈춘다", async ({ page }) => {
@@ -263,6 +283,59 @@ test("Relay 봇: 화면에서 허락·거절한 대로 돌고, 늘 허락한 명
   await expect(before).toContainText("살펴보겠습니다.");
   await expect(chat.locator('.chat-before-steer + [data-role="user"]')).toContainText("표로 정리해 주세요");
   await expect(answer).not.toContainText("살펴보겠습니다.");
+  expect(errors).toEqual([]);
+});
+
+test("Relay 봇: 전체 액세스에서도 에이전트의 질문이 화면에 뜨고, 선택지·직접 입력·건너뛰기로 답한다", async ({ page }, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await ready(page);
+  const { chat, group, input } = await makeBot(page);
+  const card = chat.locator('.chat-ask[data-kind="question"]');
+  const answer = chat.locator('.chat-msg[data-role="assistant"]').last();
+  const reply = answer.locator(":scope > .chat-reply .chat-prose");
+  const send = card.getByRole("button", { name: "답변 보내기" });
+
+  // 선택지 하나를 고른다. 고르기 전에는 보낼 수 없고, 답은 에이전트에 한 번만 닿는다.
+  await input.fill("색을 정해 주세요 #question #count");
+  await input.press("Enter");
+  await expect(card).toContainText("Claude Code가 확인을 요청했습니다", { timeout: 20_000 });
+  await expect(card.locator("legend")).toHaveText("어느 색으로 할까요?");
+  await expect(card.locator(".chat-question-tag")).toHaveText("색");
+  await expect(card.locator(".chat-ask-left")).toContainText("남은 시간");
+  await expect(chat.locator(".chat-pending")).toContainText("답변을 기다리는 중");
+  await expect(group.locator(".chat-thread .chat-asking")).toBeVisible({ timeout: 10_000 });
+  await expect(group.getByRole("img", { name: "허락이나 답변을 기다리는 중" }).first()).toBeVisible();
+  await expect(send).toBeDisabled();
+  // 물음이 뜨면 답하는 단추까지 화면 안에 보인다(입력창에 가리지 않는다).
+  await expect(send).toBeInViewport({ ratio: 1 });
+  await card.getByRole("radio", { name: /빨강/ }).check();
+  await page.screenshot({ path: testInfo.outputPath("question-card.png") });
+  await send.click();
+  await expect(card).toHaveCount(0);
+  await expect(reply).toContainText("[답:빨강]", { timeout: 20_000 });
+  await expect(reply).toContainText("[응답:req_q×1]");
+  await expect(answer.locator(".chat-denials")).toHaveCount(0);
+
+  // 직접 적는다. 적기 전에는 보낼 수 없다.
+  await input.fill("다시 정해 주세요 #question");
+  await input.press("Enter");
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  await card.getByRole("radio", { name: "직접 입력" }).check();
+  await expect(send).toBeDisabled();
+  await card.getByLabel("직접 입력한 답").fill("보라");
+  await send.click();
+  await expect(card).toHaveCount(0);
+  await expect(reply).toContainText("[답:보라]", { timeout: 20_000 });
+
+  // 건너뛰면 답 없이 이어 가고, 거부된 일로 적지 않는다.
+  await input.fill("한 번 더 정해 주세요 #question");
+  await input.press("Enter");
+  await expect(card).toBeVisible({ timeout: 20_000 });
+  await card.getByRole("button", { name: "건너뛰기" }).click();
+  await expect(card).toHaveCount(0);
+  await expect(reply).toContainText("[답:없음]", { timeout: 20_000 });
+  await expect(answer.locator(".chat-denials")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

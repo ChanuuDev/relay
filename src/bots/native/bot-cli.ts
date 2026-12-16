@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Command } from "commander";
 import {
   botScheduleRuleLabel, botScheduleTimeLabel, parseBotScheduleInput, WEEKDAY_LABELS, type BotSchedule, type BotScheduleInput, type BotScheduleRule, type BotScheduleView,
-  NATIVE_BOT_EFFORTS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS, nativeBotEngineNote, nativeBotMcpServers, parseNativeBotInput, type NativeBot, type NativeBotInput, type NativeBotView,
+  NATIVE_BOT_EFFORTS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS, nativeBotCanAsk, nativeBotEngineNote, nativeBotMcpServers, parseNativeBotInput, type NativeBot, type NativeBotInput, type NativeBotView,
 } from "@relay/core";
 import { loadConfig } from "../../config";
 import { invalid, RelayError } from "../../errors";
@@ -67,7 +67,7 @@ function detail(bot: NativeBotView, soul?: string): string {
     `- 프로젝트 폴더: ${bot.projectPaths.length ? "" : "없음"}`,
     ...bot.projectPaths.map((folder) => `  - ${folder}`),
     ...(bot.level === "work" && features.rules ? [`- 더 허락한 명령: ${bot.allowedTools.length ? "" : "없음"}`, ...bot.allowedTools.map((rule) => `  - ${rule}`)] : []),
-    ...(bot.level !== "full" && features.ask ? [`- 화면에서 허락받기: ${bot.ask ? "켜짐" : "꺼짐"}`] : []),
+    ...(bot.level !== "full" && nativeBotCanAsk(bot.engine, bot.level) ? [`- 화면에서 허락받기: ${bot.ask ? "켜짐" : "꺼짐"}`] : []),
     ...(features.mcp && servers.length ? [`- MCP 서버: ${servers.join(", ")}${bot.level === "read" ? " (읽기 수준에서는 붙이지 않음)" : ""}`] : []),
     `- 집 폴더: ${bot.home}`,
   ];

@@ -5116,6 +5116,30 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .chat-ask-spacer { flex: 1; }
 .chat-ask-always { min-width: 0; max-width: 100%; background: transparent; color: var(--muted-foreground); }
 .chat-ask-always > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-11); color: var(--foreground); }
+.chat-ask-note { margin: 0; line-height: 1.5; font-size: var(--fs-11); color: var(--muted-foreground); }
+.chat-ask-left { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-11); color: var(--muted-foreground); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chat-ask-left > svg { width: 12px; height: 12px; flex-shrink: 0; }
+.chat-ask-left[data-soon] { color: var(--destructive); }
+/* 에이전트의 질문: 허락 카드와 같은 자리에 놓이고, 선택지 하나를 고르거나 직접 적는다. */
+.chat-ask > form { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.chat-question-tag { margin-left: auto; flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 8px; border-radius: 999px; font-size: var(--fs-11);
+  border: 1px solid var(--border); color: var(--muted-foreground); background: var(--background); }
+.chat-question { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.chat-question > legend { padding: 0; margin-bottom: 8px; font-size: var(--fs-13); line-height: 1.55; color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-question-option { display: flex; align-items: flex-start; gap: 9px; padding: 8px 11px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--border) 80%, transparent); background: var(--background); cursor: pointer; }
+.chat-question-option:hover { border-color: color-mix(in srgb, var(--primary) 40%, var(--border)); }
+.chat-question-option[data-picked] { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--background)); }
+.chat-question-option:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 1px; }
+.chat-question-option > input { flex-shrink: 0; width: 14px; height: 14px; margin: 2px 0 0; accent-color: var(--primary); }
+.chat-question-option > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.chat-question-option b { font-weight: 600; color: var(--foreground); }
+.chat-question-option small { font-size: var(--fs-11); color: var(--muted-foreground); }
+.chat-question-other { display: block; width: 100%; min-height: 52px; max-height: 180px; resize: vertical; padding: 8px 11px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  background: var(--background); color: var(--foreground); font: inherit; font-size: var(--fs-13); line-height: 1.5; }
+.chat-question-other:focus { outline: none; border-color: var(--ring); }
+.chat-question-other::placeholder { color: var(--muted-foreground); opacity: .75; }
+.chat-question:disabled { opacity: .7; }
+.chat-question:disabled .chat-question-option { cursor: default; }
 .chat-asking { display: grid; place-items: center; flex-shrink: 0; width: 16px; height: 16px; color: var(--primary); animation: chat-pulse 1.4s ease-in-out infinite; }
 .chat-asking svg { width: 14px; height: 14px; }
 @media (prefers-reduced-motion: reduce) { .chat-ask { animation: none; } .chat-asking { animation-duration: 2.4s; } }

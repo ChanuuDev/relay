@@ -18,8 +18,10 @@ export type EngineTurn = {
   sessionId: string;
   resume: boolean;
   attachments: readonly ChatAttachment[];
-  /** 허락하지 않은 일을 하려 할 때 화면에 물어본다. 현재 Claude Code만 지원한다. */
+  /** 허락하지 않은 일을 하려 할 때 화면에 물어본다(Claude Code, 작업 수준의 Codex). */
   ask: boolean;
+  /** 에이전트의 질문을 화면에서 받아 답한다. 허락과 따로 정한다(전체 액세스에서도, 「화면에서 허락받기」를 끈 봇에서도 받는다). */
+  question: boolean;
   /** 실행기가 이 차례의 글과 설정을 적을 자리. */
   files: { text: string; settings: string; mcp: string };
 };

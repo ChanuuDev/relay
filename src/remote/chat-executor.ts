@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  CHAT_GAVE_UP_TEXT, composeChatMessage, EXECUTION_BEAT_MS, NATIVE_BOT_ENGINES,
-  type BotSchedule, type ChatActivity, type ChatAttachment, type ChatDetailResponse, type ControlResult, type ExecutionBeatResponse, type ExecutionClaim, type ExecutionControl, type ExecutionEngine, type ExecutionEvent, type ExecutionPlan,
+  CHAT_GAVE_UP_TEXT, composeChatMessage, EXECUTION_BEAT_MS, NATIVE_BOT_ENGINES, parseChatAnswer,
+  type BotSchedule, type ChatActivity, type ChatAnswerInput, type ChatAttachment, type ChatDetailResponse, type ControlResult, type ExecutionBeatResponse, type ExecutionClaim, type ExecutionControl, type ExecutionEngine, type ExecutionEvent, type ExecutionPlan,
   type ExecutionReceipt, type ExecutionRef, type ExecutionRegister, type ExecutionRunsResponse, type ExecutionStartResponse, type NativeBot, type NativeBotEngine, type SessionReport, type TurnKind,
 } from "@relay/core";
 import { DELIVERY_NOTE, deliveryFollowUp, SCHEDULE_NOTE, tuned } from "../bots/native.adapter";
@@ -98,6 +98,9 @@ const messageOf = (error: unknown, fallback: string) => (error instanceof RelayE
 const ended = (state: Settled["state"], error: string | null, more: Partial<Settled> = {}): Settled => ({
   kind: "settled", state, accepted: false, text: "", activity: null, error, model: null, session: null, attempt: 1, turns: null, costUsd: null, usage: null, cliVersion: null, apiKeySource: null, rate: null, ...more,
 });
+
+/** 답을 봇에 적었지만 닿았는지 확인하지 못했다. 저장소에는 「알 수 없음」으로 알린다. */
+class Unconfirmed extends Error {}
 
 /** 이 데이터 폴더의 실행기는 하나뿐이다. 같은 폴더로 `relay web`을 둘 띄워도 차례를 나눠 갖지 않는다. */
 class ExecutorLock {
@@ -576,11 +579,22 @@ export class ChatExecutor {
     return entry.progress ? { kind: "progress", ...entry.progress } : null;
   }
 
-  /** 밀린 일을 순서대로 알린다. 실행마다 한 번에 하나만 보낸다. */
+  /** 보내는 동안 다시 알릴 일이 생긴 실행. 보내던 것이 끝나면 한 번 더 돈다. */
+  private readonly resend = new WeakSet<Entry>();
+
+  /**
+   * 밀린 일을 순서대로 알린다. 실행마다 한 번에 하나만 보낸다.
+   * 보내는 중에 다시 불리면 그것이 끝난 뒤 한 번 더 돈다. 막 끝난 보내기에 얹히면 미뤄 둔 진행의 타이머만 지워지고 새 진행이 빠진다
+   * (물음에 답한 직후처럼 진행이 바뀌자마자 급히 알릴 때 그랬다). 돌려주는 약속은 그 한 번까지 끝난 뒤에 풀린다.
+   */
   private flush(entry: Entry, urgent = false): Promise<void> {
     if (urgent) entry.urgent = true;
     if (entry.timer) { clearTimeout(entry.timer); entry.timer = null; }
-    entry.sending ??= this.send(entry).catch(() => { /* 다음에 다시 보낸다 */ }).finally(() => { entry.sending = null; });
+    this.resend.add(entry);
+    entry.sending ??= (async () => {
+      try { while (this.resend.delete(entry)) await this.send(entry).catch(() => { /* 다음에 다시 보낸다 */ }); }
+      finally { entry.sending = null; }
+    })();
     return entry.sending;
   }
 
@@ -630,7 +644,8 @@ export class ChatExecutor {
 
   private async control(control: ExecutionControl) {
     let result: Pick<ControlResult, "state" | "error">;
-    try { const error = await this.carry(control); result = { state: error === null ? "written" : "failed", error }; } catch { result = { state: "uncertain", error: "처리하는 중에 오류가 나서 전해졌는지 알 수 없습니다." }; }
+    try { const error = await this.carry(control); result = { state: error === null ? "written" : "failed", error }; }
+    catch (error) { result = { state: "uncertain", error: error instanceof Unconfirmed ? error.message : "처리하는 중에 오류가 나서 전해졌는지 알 수 없습니다." }; }
     const body: ControlResult = { threadId: control.threadId, requestId: control.requestId, ...result };
     for (let turn = 0; turn < 6 && !this.closed; turn += 1) {
       try { await this.link.call(`${API}/control`, body); return; } catch (error) { if (!isTransient(error)) return; await this.pause(RETRY_MS[Math.min(turn, RETRY_MS.length - 1)]!); }
@@ -664,10 +679,17 @@ export class ChatExecutor {
         : await this.options.adapter.sayTo(live, { text: composed, said: text, attachments });
       return said.ok ? null : said.error ?? over;
     }
-    const answer = { ask: control.ask ?? "", answer: control.answer ?? "deny" };
-    const told = entry.external ? await this.options.registry.chatAnswer(entry.external.adapterId, this.request(entry), answer.ask, answer.answer) : await this.options.adapter.answerTo(run && isLiveRun(run) ? run : null, answer.ask, answer.answer);
+    // 질문의 답은 input에 통째로 온다. 이것을 먼저 본다: 허락의 답으로 읽으면 빠진 항목이 거절로 채워진다.
+    let answer: ChatAnswerInput;
+    if (control.input !== undefined) { try { answer = parseChatAnswer(control.input); } catch { return "답의 꼴이 맞지 않아 전하지 못했습니다."; } }
+    else answer = { ask: control.ask ?? "", answer: control.answer ?? "deny" };
+    // 다른 앱의 봇에게는 허락의 답만 전한다.
+    if (entry.external && answer.kind === "question") return "이 봇은 화면의 질문에 답을 받지 않습니다.";
+    const told = entry.external ? await this.options.registry.chatAnswer(entry.external.adapterId, this.request(entry), answer) : await this.options.adapter.answerTo(run && isLiveRun(run) ? run : null, answer);
     // 화면이 다시 읽을 때 이미 답한 물음이 남아 있지 않게 진행을 먼저 알린다.
-    if (told.ok) await this.flush(entry, true);
+    if (told.ok || told.uncertain) await this.flush(entry, true);
+    // 봇이 받았는지 확인하지 못한 답은 「알 수 없음」으로 알린다. 다시 보내지 않는다.
+    if (told.uncertain) throw new Unconfirmed(told.error);
     return told.ok ? null : told.error ?? over;
   }
 

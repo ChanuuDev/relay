@@ -73,7 +73,7 @@ export type ChatActivity = {
   waiting?: string;
   /** 도는 중에 말을 더할 수 있다(Relay 봇). */
   open?: boolean;
-  /** 화면에서 허락을 기다리는 도구 호출(「화면에서 허락받기」를 켠 봇). */
+  /** 화면의 답을 기다리는 물음: 허락을 기다리는 도구 호출(「화면에서 허락받기」를 켠 봇)과 에이전트의 질문. */
   asks?: ChatAsk[];
   /** 권한이 없어 거부된 도구 호출. rule은 봇 설정에 더하면 다음부터 허락되는 규칙이다(만들 수 있을 때만). */
   denials?: ChatDenial[];
@@ -108,11 +108,36 @@ export type ChatRateLimitWait = {
 /** 봇이 기억하는 대화의 크기(토큰)와 그 한도. 한도를 아직 모르면 window가 없다. */
 export type ChatContext = { used: number; window?: number };
 
-/** 허락을 기다리는 도구 호출 하나. detail은 실행하려는 명령이나 고치려는 파일이고, rule은 「늘 허락」할 때 봇 설정에 더할 규칙이다. */
-export type ChatAsk = { id: string; tool: string; detail?: string; reason?: string; rule?: string; at: number };
+/** 화면이 답을 기다리는 물음의 종류. approval은 도구 호출의 허락, question은 에이전트가 사용자에게 묻는 질문이다. */
+export const CHAT_ASK_KINDS = ["approval", "question"] as const;
+export type ChatAskKind = (typeof CHAT_ASK_KINDS)[number];
+
+export type ChatAskOption = { id: string; label: string; description?: string };
+/** 질문 한 문항. 선택지 가운데 하나를 고르거나, allowOther면 직접 적는다. 선택지가 없으면 직접 적는 문항이다. */
+export type ChatAskQuestion = { id: string; header?: string; question: string; options: ChatAskOption[]; allowOther?: boolean };
+
+/**
+ * 화면이 답을 기다리는 물음 하나. kind가 없으면 허락(approval)이다(옛 기록과 옛 화면이 그렇게 읽는다).
+ * 허락: detail은 실행하려는 명령이나 고치려는 파일이고, rule은 「늘 허락」할 때 봇 설정에 더할 규칙이다.
+ * 질문: questions에 문항이 있다. expiresAt이 지나면 답 없이 닫힌다.
+ */
+export type ChatAsk = { id: string; kind?: ChatAskKind; tool: string; detail?: string; reason?: string; rule?: string; questions?: ChatAskQuestion[]; at: number; expiresAt?: number };
 export const CHAT_ANSWERS = ["allow", "always", "deny"] as const;
 export type ChatAnswer = (typeof CHAT_ANSWERS)[number];
-export type ChatAnswerInput = { ask: string; answer: ChatAnswer };
+/** 한 문항의 답. 고른 선택지의 ID이거나, 선택지를 고르지 않고 직접 적은 글(other)이다. */
+export type ChatQuestionAnswer = { optionIds: string[]; other?: string };
+/** 허락의 답은 옛 꼴 그대로이고, 질문의 답은 kind로 가린다. 질문은 답하거나(answers) 건너뛴다(cancelled). */
+export type ChatAnswerInput =
+  | { ask: string; kind?: "approval"; answer: ChatAnswer }
+  | { ask: string; kind: "question"; cancelled: true }
+  | { ask: string; kind: "question"; answers: Record<string, ChatQuestionAnswer> };
+
+/** 질문 하나에 담는 문항·선택지 수와 글 길이. 물음을 열 때와 답을 받을 때 모두 이 값으로 잰다. */
+export const MAX_CHAT_ASK_QUESTIONS = 1;
+export const MAX_CHAT_ASK_OPTIONS = 20;
+export const MAX_CHAT_ASK_QUESTION = 2_000;
+export const MAX_CHAT_ASK_LABEL = 200;
+export const MAX_CHAT_ASK_OTHER = 4_000;
 
 export type ChatDenial = { tool: string; detail?: string; rule?: string };
 export type ChatRunStats = { turns?: number; costUsd?: number; durationMs?: number; model?: string };
@@ -385,12 +410,74 @@ export function parseChatRename(value: unknown): { title: string } {
   return { title: line(value.title, "title", MAX_CHAT_TITLE) };
 }
 
+/** 직접 적은 답에 둘 수 없는 글자(줄바꿈과 탭은 둔다). */
+const ANSWER_CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+
+/**
+ * 물음의 답. 허락은 `{ask, answer}`, 질문은 `{ask, kind:"question", answers}`나 `{ask, kind:"question", cancelled:true}`다.
+ * 두 꼴을 섞은 본문(질문에 answer, 건너뛰기와 답을 함께)은 받지 않는다. 그 물음이 실제로 어떤 종류인지는 `chatAnswerError`가 본다.
+ */
 export function parseChatAnswer(value: unknown): ChatAnswerInput {
   if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
-  only(value, ["ask", "answer"], "요청");
+  only(value, ["ask", "answer", "kind", "answers", "cancelled"], "요청");
   const ask = line(value.ask, "ask", 200);
-  if (!(CHAT_ANSWERS as readonly unknown[]).includes(value.answer)) invalid(`answer: ${CHAT_ANSWERS.join("·")} 가운데 하나여야 합니다.`);
-  return { ask, answer: value.answer as ChatAnswer };
+  if (value.kind !== undefined && !(CHAT_ASK_KINDS as readonly unknown[]).includes(value.kind)) invalid(`kind: ${CHAT_ASK_KINDS.join("·")} 가운데 하나여야 합니다.`);
+  if (value.kind !== "question") {
+    if (value.answers !== undefined || value.cancelled !== undefined) invalid("answers·cancelled는 질문의 답(kind: question)에만 씁니다.");
+    if (!(CHAT_ANSWERS as readonly unknown[]).includes(value.answer)) invalid(`answer: ${CHAT_ANSWERS.join("·")} 가운데 하나여야 합니다.`);
+    return { ask, answer: value.answer as ChatAnswer };
+  }
+  if (value.answer !== undefined) invalid("answer는 허락의 답에만 씁니다. 질문에는 answers나 cancelled로 답합니다.");
+  if (value.cancelled !== undefined && value.cancelled !== true) invalid("cancelled: 건너뛸 때만 true로 보냅니다.");
+  if (value.cancelled === true) {
+    if (value.answers !== undefined) invalid("건너뛰기와 답을 함께 보낼 수 없습니다.");
+    return { ask, kind: "question", cancelled: true };
+  }
+  if (!isRecord(value.answers)) invalid("answers: 문항 ID마다 답을 담은 객체여야 합니다.");
+  const entries = Object.entries(value.answers);
+  if (!entries.length || entries.length > MAX_CHAT_ASK_QUESTIONS) invalid(`answers: 문항 ${MAX_CHAT_ASK_QUESTIONS}개의 답이어야 합니다.`);
+  const answers: Record<string, ChatQuestionAnswer> = {};
+  for (const [id, item] of entries) {
+    const field = `answers.${id}`;
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id)) invalid("answers: 문항 ID 형식이 아닙니다.");
+    if (!isRecord(item)) invalid(`${field}: 객체여야 합니다.`);
+    only(item, ["optionIds", "other"], field);
+    if (!Array.isArray(item.optionIds) || item.optionIds.length > MAX_CHAT_ASK_OPTIONS || item.optionIds.some((option) => typeof option !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(option))) invalid(`${field}.optionIds: 선택지 ID의 배열이어야 합니다.`);
+    const optionIds = [...new Set(item.optionIds as string[])];
+    if (item.other === undefined) { answers[id] = { optionIds }; continue; }
+    if (typeof item.other !== "string" || !item.other.trim() || Array.from(item.other).length > MAX_CHAT_ASK_OTHER || ANSWER_CONTROL.test(item.other)) invalid(`${field}.other: 비어 있지 않은 ${MAX_CHAT_ASK_OTHER}자 이내 글이어야 합니다.`);
+    if (optionIds.length) invalid(`${field}: 직접 적은 답은 선택지를 고르지 않았을 때만 보냅니다.`);
+    answers[id] = { optionIds, other: item.other.trim() };
+  }
+  return { ask, kind: "question", answers };
+}
+
+/** 물음의 종류. kind가 없는 옛 물음은 허락이다. */
+export const chatAskKind = (ask: Pick<ChatAsk, "kind">): ChatAskKind => (ask.kind === "question" ? "question" : "approval");
+
+/**
+ * 이 답으로 그 물음을 닫을 수 있는지. 닫을 수 있으면 null, 아니면 까닭이다.
+ * 허락의 꼴로 질문을 닫지 못하고(옛 화면은 질문도 허락 단추로 그린다), 없는 선택지·규칙 없는 「늘 허락」·지난 물음도 받지 않는다.
+ */
+export function chatAnswerError(ask: ChatAsk, input: ChatAnswerInput, now = Date.now()): string | null {
+  const kind = chatAskKind(ask);
+  if (kind !== (input.kind === "question" ? "question" : "approval")) return "이 물음에는 그 꼴로 답할 수 없습니다. 화면을 새로 고친 뒤 다시 답해 주세요.";
+  if (ask.expiresAt !== undefined && now >= ask.expiresAt) return "답할 시간이 지나 닫힌 물음입니다.";
+  if (input.kind !== "question") return input.answer === "always" && !ask.rule ? "이 물음은 한 번만 허락할 수 있습니다." : null;
+  if ("cancelled" in input) return null;
+  const questions = ask.questions ?? [];
+  const ids = Object.keys(input.answers);
+  if (ids.length !== questions.length || questions.some((question) => !ids.includes(question.id))) return "문항마다 답을 하나씩 보내야 합니다.";
+  for (const question of questions) {
+    const answer = input.answers[question.id]!;
+    if (answer.other !== undefined) {
+      if (answer.optionIds.length || !(question.allowOther || !question.options.length)) return "이 문항은 선택지 가운데 하나를 골라야 합니다.";
+      continue;
+    }
+    if (answer.optionIds.length !== 1) return "선택지 하나를 고르거나 직접 적어야 합니다.";
+    if (!question.options.some((option) => option.id === answer.optionIds[0])) return "없는 선택지입니다. 화면을 새로 고친 뒤 다시 답해 주세요.";
+  }
+  return null;
 }
 
 export type ChatUploadInput = { name: string; type: string; data: string };

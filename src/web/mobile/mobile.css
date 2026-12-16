@@ -237,6 +237,11 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 .mobile .chat-ask-actions [data-slot="button"] { flex: 1 1 40%; height: 44px; border-radius: 22px; }
 .mobile .chat-ask-actions .chat-ask-always { order: 1; flex-basis: 100%; }
 .mobile .chat-ask-spacer { display: none; }
+.mobile .chat-ask-left { order: -1; flex-basis: 100%; }
+/* 질문: 선택지는 손가락으로 누를 만큼 키우고, 적는 칸은 확대되지 않게 16px로 둔다. */
+.mobile .chat-question-option { min-height: 44px; padding: 11px 13px; border-radius: 14px; }
+.mobile .chat-question-option > input { width: 18px; height: 18px; margin-top: 1px; }
+.mobile .chat-question-other { font-size: 16px; border-radius: 14px; }
 .mobile .chat-unavailable { margin: auto; padding: 24px var(--m-gap); }
 
 /* ── 손가락: 누르는 자리는 44px 이상 ──────────────────────── */

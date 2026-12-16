@@ -35,9 +35,13 @@ const commands = [
   { name: "security-review", description: "Review security", builtin: true },
   { name: "clear", description: "Start over", builtin: true },
 ];
-type Line = { type?: string; request_id?: string; request?: { subtype?: string }; message?: { content?: Array<{ text?: string }> }; response?: { request_id?: string; response?: { behavior?: string } } };
+type Reply = { behavior?: string; message?: string; updatedInput?: { answers?: Record<string, string>; questions?: unknown[] } };
+type Line = { type?: string; request_id?: string; request?: { subtype?: string }; message?: { content?: Array<{ text?: string }> }; response?: { request_id?: string; response?: Reply } };
 const words: string[] = [];
 const answers = new Map<string, string>();
+/** 요청마다 받은 답의 수와 첫 답. 진짜 CLI는 첫 답만 쓴다. 답이 두 번 오면 여기 수로 드러난다. */
+const replies = new Map<string, number>();
+const firstReply = new Map<string, Reply>();
 let ended = false;
 let wake = () => {};
 const arrived = () => new Promise<void>((resolve) => { wake = resolve; });
@@ -60,7 +64,11 @@ if (live) {
         else if (line.type === "control_request" && line.request?.subtype === "initialize") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: { models, commands } } })}\n`);
         else if (line.type === "control_request" && line.request?.subtype === "get_usage") process.stdout.write(`${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: {
           subscription_type: "max", rate_limits: { five_hour: { utilization: 41, resets_at: new Date(Date.now() + 2 * 3_600_000).toISOString() }, seven_day: { utilization: 92, resets_at: new Date(Date.now() + 3 * 86_400_000).toISOString() }, seven_day_opus: null } } } })}\n`);
-        else if (line.type === "control_response") answers.set(line.response?.request_id ?? "", line.response?.response?.behavior ?? "");
+        else if (line.type === "control_response") {
+          const id = line.response?.request_id ?? "";
+          replies.set(id, (replies.get(id) ?? 0) + 1);
+          if (!firstReply.has(id)) { firstReply.set(id, line.response?.response ?? {}); answers.set(id, line.response?.response?.behavior ?? ""); }
+        }
         wake();
       }
     }
@@ -70,8 +78,8 @@ if (live) {
   await waitFor(() => words.length > 0);
 } else words.push((await Bun.stdin.text()).trim());
 const said = words[0] ?? "";
-// 화면 테스트에서는 보낸 말로 장면을 고른다: 말에 `#slow`·`#denied`·`#crash`·`#ask`·`#more`·`#later`가 들어 있으면 그 장면이다.
-scenario = /#(slow|denied|crash|silent|ask|more|later)\b/.exec(said)?.[1] ?? scenario;
+// 화면 테스트에서는 보낸 말로 장면을 고른다: 말에 `#slow`·`#denied`·`#crash`·`#ask`·`#more`·`#later`·`#question`·`#multi`·`#both`·`#cancel`이 들어 있으면 그 장면이다.
+scenario = /#(slow|denied|crash|silent|ask|more|later|question|multi|both|cancel)\b/.exec(said)?.[1] ?? scenario;
 const emit = (event: unknown) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -115,6 +123,37 @@ if (scenario === "ask") {
   emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t3", ...(allowed ? {} : { is_error: true }), content: allowed ? "올렸습니다" : "거절되었습니다" }] }, parent_tool_use_id: null });
   if (!allowed) denials.push({ tool_name: "Bash", tool_use_id: "t3", tool_input: input });
 }
+let answered = "";
+if (scenario === "question" || scenario === "multi" || scenario === "both" || scenario === "cancel") {
+  // 에이전트가 사람에게 묻는다(AskUserQuestion). 진짜 CLI는 전체 액세스에서도 이 도구만은 허락을 구하는 줄로 묻는다.
+  // multi: 여럿을 고르는 질문 · both: 명령의 허락과 질문을 함께 연다 · cancel: 묻고 나서 CLI가 스스로 거둔다.
+  const question = "어느 색으로 할까요?";
+  const input = { questions: [{ question, header: "색", options: [{ label: "파랑", description: "차분한 색" }, { label: "빨강", description: "눈에 띄는 색" }], multiSelect: scenario === "multi" }] };
+  const command = { command: "git push origin main", description: "원격에 올리기" };
+  emit({ type: "assistant", message: { model: using, content: [{ type: "tool_use", id: "t4", name: "AskUserQuestion", input }] }, parent_tool_use_id: null });
+  if (scenario === "both") emit({ type: "assistant", message: { model: using, content: [{ type: "tool_use", id: "t3", name: "Bash", input: command }] }, parent_tool_use_id: null });
+  if (asks) {
+    emit({ type: "control_request", request_id: "req_q", request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", display_name: "AskUserQuestion", input, tool_use_id: "t4", requires_user_interaction: true } });
+    if (scenario === "both") emit({ type: "control_request", request_id: "req_1", request: { subtype: "can_use_tool", tool_name: "Bash", input: command, tool_use_id: "t3", description: "원격에 올리기" } });
+    if (scenario === "cancel") { await sleep(Number(process.env.FAKE_AGENT_CANCEL ?? 400)); emit({ type: "control_cancel_request", request_id: "req_q" }); }
+    else await waitFor(() => answers.has("req_q") && (scenario !== "both" || answers.has("req_1")));
+  } else emit({ type: "system", subtype: "permission_denied", tool_name: "AskUserQuestion", tool_use_id: "t4", session_id: session });
+  const reply = firstReply.get("req_q");
+  const chosen = reply?.behavior === "allow" ? reply.updatedInput?.answers?.[question] : undefined;
+  // 받은 답에 처음 물은 문항이 그대로 들어 있어야 진짜 CLI가 받아들인다.
+  const whole = Array.isArray(reply?.updatedInput?.questions);
+  answered = ` [답:${chosen !== undefined ? `${chosen}${whole ? "" : "(문항 빠짐)"}` : scenario === "cancel" ? "거둠" : "없음"}]`;
+  emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t4", ...(chosen !== undefined ? {} : { is_error: true }), content: chosen !== undefined ? `The user answered: ${chosen}` : reply?.message ?? "Permission denied" }] }, parent_tool_use_id: null });
+  if (chosen === undefined && scenario !== "cancel") denials.push({ tool_name: "AskUserQuestion", tool_use_id: "t4", tool_input: input });
+  if (scenario === "both") {
+    const allowed = answers.get("req_1") === "allow";
+    answered += ` [허락:${allowed ? "예" : "아니오"}]`;
+    emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t3", ...(allowed ? {} : { is_error: true }), content: allowed ? "올렸습니다" : "거절되었습니다" }] }, parent_tool_use_id: null });
+    if (!allowed) denials.push({ tool_name: "Bash", tool_use_id: "t3", tool_input: command });
+  }
+  // 답한 뒤에도 잠깐 더 일한다. 그사이 되풀이해 온 답이 있으면 아래의 수에 잡힌다.
+  await sleep(Number(process.env.FAKE_AGENT_AFTER ?? 0));
+}
 // 말을 더 받을 때까지 기다린다.
 if (scenario === "more") await waitFor(() => words.length > 1);
 // 조금 있다가 답한다. 그사이 사용자가 지난 말을 읽는 장면에 쓴다.
@@ -122,7 +161,9 @@ if (scenario === "later") await new Promise((done) => setTimeout(done, 3000));
 // `#where`: 어느 폴더에서 떴고 어떤 폴더와 설정을 받았는지 답에 적는다(스페이스의 작업 디렉토리 시험).
 const added = args.filter((_, index) => args[index - 1] === "--add-dir").join("|");
 const where = said.includes("#where") ? ` [cwd:${process.cwd()}] [add-dir:${added}] [sources:${value("--setting-sources") ?? "all"}] [md:${process.env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD ?? "0"}] [note:${value("--append-system-prompt") ? "yes" : "no"}]` : "";
-const heard = words.join(" + ") + where;
+// `#count`: 요청마다 받은 답의 수를 답에 적는다(한 요청에 답은 한 번만 와야 한다).
+const counted = said.includes("#count") ? ` [응답:${[...replies].map(([id, count]) => `${id}×${count}`).sort().join(",") || "없음"}]` : "";
+const heard = words.join(" + ") + where + answered + counted;
 // 여러 바이트 글자가 조각으로 나뉘어 와도 깨지지 않는지 보려고 한 줄을 둘로 나눠 쓴다.
 const line = `${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: `받은 말: ${heard}` }] }, parent_tool_use_id: null })}\n`;
 const bytes = Buffer.from(line, "utf8");

@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { Inject, Injectable } from "@nestjs/common";
 import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import {
-  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, CHAT_ROUTING_VERSION, HANDOFF_POLICY_VERSION, NATIVE_BOT_ENGINE_LABELS, RelayError, botRequired, chatPreviewOf, chatRequestText, parseChatSend, chatTitleOf, previewExpired, requestReused, reviewRequired, staleRoute, steerActivity,
+  CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, CHAT_ROUTING_VERSION, HANDOFF_POLICY_VERSION, NATIVE_BOT_ENGINE_LABELS, RelayError, botRequired, chatAskKind, chatPreviewOf, chatRequestText, parseChatSend, chatTitleOf, previewExpired, requestReused, reviewRequired, staleRoute, steerActivity,
   targetUnsupported, turnBusy,
   type BotEngineBinding, type BuiltContext, type ChatAnswerInput, type ChatAttachment, type ChatDetailResponse, type ChatListResponse, type ChatOpening, type ChatPinInput, type ChatPreviewInput, type ChatPreviewResponse,
   type ChatReceipt, type ChatResolveInput, type ChatRunRef, type ChatSendInput, type ChatStartInput, type ChatSteerInput, type ChatTargetsResponse, type ChatTurnInput, type HandoffScope, type NativeBotEffort, type NativeBotEngine,
@@ -198,22 +198,31 @@ export class ChatService {
     }
   }
 
+  /**
+   * 봇의 물음(허락이나 질문)에 답한다. 답마다 요청 번호를 새로 지어 PC에 한 번만 맡긴다.
+   * 허락의 답은 옛 꼴대로 싣고, 질문의 답은 input에 통째로 싣는다: 풀어 실으면 그 안의 kind가 PC에 전할 일의 종류(answer)를 덮는다.
+   */
   async answer(userId: string, id: string, input: ChatAnswerInput, ref: ChatRunRef): Promise<ChatDetailResponse> {
     const turn = await this.running(userId, id, ref);
     if (!turn) throw new RelayError("CONFLICT", "이미 끝났거나 답한 물음입니다.", 2, 409);
-    await this.control(userId, id, { requestId: newId("ans"), kind: "answer", turnId: turn.turnId, runId: turn.runId, payload: { ask: input.ask, answer: input.answer } });
+    // 옛 화면은 질문도 허락 단추로 그린다. 화면이 본 물음과 종류가 다른 답은 PC에 보내지 않는다(PC의 지킴이도 같은 것을 다시 막는다).
+    const [reply] = await this.db.select({ activity: chatMessages.activity }).from(chatMessages).where(oneMessage({ userId, threadId: id }, turn.replyId)).limit(1);
+    const ask = reply?.activity?.asks?.find((item) => item.id === input.ask);
+    if (ask && chatAskKind(ask) !== (input.kind === "question" ? "question" : "approval")) throw new RelayError("CONFLICT", "이 물음에는 그 꼴로 답할 수 없습니다. 화면을 새로 고친 뒤 다시 답해 주세요.", 2, 409);
+    const payload = input.kind === "question" ? { input } : { ask: input.ask, answer: input.answer };
+    await this.control(userId, id, { requestId: newId("ans"), kind: "answer", turnId: turn.turnId, runId: turn.runId, payload });
     return this.detail(userId, id);
   }
 
   /** 지금 도는 차례. ref가 가리키는 차례가 아니면 null이다(지난 차례에 대한 멈추기·허락이 다음 차례로 넘어가지 않는다). */
-  private async running(userId: string, id: string, ref: ChatRunRef): Promise<{ turnId: string; runId: string } | null> {
+  private async running(userId: string, id: string, ref: ChatRunRef): Promise<{ turnId: string; runId: string; replyId: string } | null> {
     const [thread] = await this.db.select({ id: chatThreads.id }).from(chatThreads).where(oneThread({ userId, id })).limit(1);
     if (!thread) throw notFound();
     const turn = await liveTurn(this.db, userId, id);
     const dispatch = turn && await dispatchOf(this.db, userId, id, turn.id);
     if (!turn || !dispatch || turn.state === "uncertain") return null;
     if ((ref.turnId && ref.turnId !== turn.id) || (ref.runId && ref.runId !== dispatch.runId)) return null;
-    return { turnId: turn.id, runId: dispatch.runId };
+    return { turnId: turn.id, runId: dispatch.runId, replyId: turn.replyId };
   }
 
   /** PC에 할 일을 하나 맡기고 그 PC가 했다고 알릴 때까지 기다린다. 같은 요청 번호로 다시 부르면 앞의 결과를 기다린다. */
@@ -243,8 +252,9 @@ export class ChatService {
       return !row ? { state: "failed", error: null } : row.state === "pending" || row.state === "sent" ? null : row;
     });
     if (!settled) {
-      // PC가 아직 집어 가지 않았으면 거둔다. 집어 갔다면 했는지 알 수 없으니 그대로 두고, PC가 알리면 그때 남는다.
-      const dropped = await this.db.update(chatSteers).set({ state: "failed", error: "PC가 답하지 않았습니다.", updatedAt: new Date() }).where(and(own, eq(chatSteers.state, "pending"))).returning({ id: chatSteers.requestId });
+      // PC가 아직 집어 가지 않았으면 거둔다. 거둔 일의 내용(더한 말, 질문의 답)은 남기지 않는다.
+      // 집어 갔다면 했는지 알 수 없으니 그대로 두고, PC가 알리면 그때 남는다. 다시 보내지 않는다.
+      const dropped = await this.db.update(chatSteers).set({ state: "failed", error: "PC가 답하지 않았습니다.", payload: {}, updatedAt: new Date() }).where(and(own, eq(chatSteers.state, "pending"))).returning({ id: chatSteers.requestId });
       throw dropped.length ? new RelayError("PC_OFFLINE", "이 봇이 있는 PC가 응답하지 않아 전하지 못했습니다.", 5, 503, { retryable: true })
         : new RelayError("CONTROL_UNCERTAIN", "PC에 전했지만 처리했는지 확인하지 못했습니다. 잠시 뒤 채팅을 새로 확인해 주세요.", 5, 504, { retryable: false });
     }

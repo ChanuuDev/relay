@@ -1,8 +1,15 @@
 import type { Readable, Writable } from "node:stream";
 import { createInterface } from "node:readline";
-import { isRecord } from "./progress";
+import { MAX_CHAT_ASK_QUESTIONS } from "@relay/core";
+import { answerText, askQuestion, type AskDesk, type AskReply, type RunAsks } from "./asks";
+import { isRecord, textOf } from "./progress";
 
 type Json = Record<string, unknown>;
+/** 지킴이가 물음을 맡는 실행에서만 준다. 없으면 app-server의 요청을 모두 받지 않는다(옛 실행). */
+export type CodexAsks = { desk: AskDesk; policy: RunAsks };
+
+const ASK_TEXT = 4_000;
+const NO_CARD = "(Relay 안내) 방금 연 질문은 이 화면에 띄울 수 없어 닫았습니다. 한 번에 한 문항, 하나만 고르는 질문만 띄울 수 있고 비밀 값은 받지 않습니다. 필요한 것은 답에 적어 일반 채팅으로 물어 주세요.";
 type SteerPayload = { text: string; images: string[] };
 
 function parseSteer(line: string): SteerPayload | null {
@@ -19,14 +26,64 @@ function parseSteer(line: string): SteerPayload | null {
   }
 }
 
-/** app-server의 같은 thread/turn에만 추가 입력을 보낸다. 원본 설정·도구 출력은 일지에 남기지 않는다. */
-export function codexLive(stdin: Writable, stdout: Readable, first: string, emit: (event: Json) => void, seal: () => string[]) {
+/**
+ * app-server의 같은 thread/turn에만 추가 입력을 보낸다. 원본 설정·도구 출력은 일지에 남기지 않는다.
+ *
+ * app-server가 보내는 요청 가운데 화면에 여는 것은 둘뿐이다(Codex 0.177.4에서 확인한 것은 명령 승인이다):
+ * - `item/commandExecution/requestApproval`: 샌드박스 밖에서 돌리려는 명령. 명령 원문·실행 폴더·까닭이 모두 있을 때만 열고, 한 번 허락하거나 거절한다.
+ *   네트워크·추가 권한이 얽힌 요청과 알 수 없는 꼴은 열지 않고 거절한다.
+ * - `item/tool/requestUserInput`: 에이전트의 질문. 단일 선택 한 문항만 연다. 비밀 문항과 그 밖의 꼴은 열지 않고 빈 답으로 닫는다.
+ * 파일 변경과 추가 권한의 승인은 거절로 답한다.
+ */
+export function codexLive(stdin: Writable, stdout: Readable, first: string, emit: (event: Json) => void, seal: () => string[], asks?: CodexAsks) {
   const { thread, input, effort } = JSON.parse(first) as { thread: Json; input: unknown[]; effort?: string };
   const send = (message: Json) => stdin.write(JSON.stringify(message) + "\n");
   let threadId = "", turnId = "", seq = 10, finished = false, sealed = false;
   const waiting: SteerPayload[] = [];
   const pending = new Set<number>();
   let terminal: Json | undefined;
+  /** app-server가 준 요청 번호(글이거나 수다)로 화면의 물음을 찾는다. app-server가 요청을 거둘 때 쓴다. */
+  const byRequest = new Map<string, string>();
+  const requestKey = (id: unknown) => `${typeof id}:${String(id)}`;
+  /** 우리가 보낸 안내의 요청 번호. 그 결과는 더한 말의 결과로 세지 않는다. */
+  const notes = new Set<number>();
+  const own = (params: Json) => Boolean(threadId) && Boolean(turnId) && params.threadId === threadId && params.turnId === turnId;
+  /** app-server의 요청 하나에 답한다. 화면에 물을 수 있는 것만 열고, 나머지는 그 자리에서 거절한다. */
+  const serve = (id: unknown, method: unknown, params: Json, { desk, policy }: CodexAsks) => {
+    const reply = (result: Json) => { if (finished || stdin.destroyed || stdin.writableEnded) return false; send({ id, result }); return true; };
+    if (method === "item/commandExecution/requestApproval") {
+      const command = textOf(params.command), cwd = textOf(params.cwd), reason = textOf(params.reason);
+      const offered = Array.isArray(params.availableDecisions) ? params.availableDecisions : null;
+      const plain = (params.kind === undefined || params.kind === null || params.kind === "command") && !params.networkApprovalContext && !params.additionalPermissions
+        && !(Array.isArray(params.proposedNetworkPolicyAmendments) && params.proposedNetworkPolicyAmendments.length);
+      if (!policy.permission || !own(params) || !plain || !command || !cwd || !reason || (offered && !offered.includes("accept"))) { reply({ decision: "decline" }); return; }
+      // 다 보이지 않는 것을 허락하게 두지 않는다. 줄였으면 줄였다고 적는다.
+      const shown = command.length > ASK_TEXT ? `${command.slice(0, ASK_TEXT)}\n… (${command.length - ASK_TEXT}자 더 있음)` : command;
+      byRequest.set(requestKey(id), desk.ask({ kind: "approval", tool: "Bash", detail: `${shown}\n\n실행 폴더: ${cwd}`, reason: reason.replace(/\s+/g, " ").trim().slice(0, 300) },
+        (answer: AskReply) => answer.kind === "approval" && reply({ decision: answer.decision === "allow" ? "accept" : "decline" })));
+      return;
+    }
+    if (method === "item/fileChange/requestApproval") { reply({ decision: "decline" }); return; }
+    if (method === "item/permissions/requestApproval") { reply({ permissions: {}, scope: "turn" }); return; }
+    if (method === "item/tool/requestUserInput") {
+      const raw = Array.isArray(params.questions) ? params.questions.filter(isRecord) : [];
+      const only = raw.length === MAX_CHAT_ASK_QUESTIONS && Array.isArray(params.questions) && params.questions.length === raw.length && raw[0]!.isSecret !== true ? raw[0]! : null;
+      const choices = only && Array.isArray(only.options) ? only.options.filter(isRecord) : [];
+      const questionId = only ? textOf(only.id) : null;
+      const question = policy.question && own(params) && only && questionId ? askQuestion({ header: only.header, question: only.question, options: choices, allowOther: only.isOther === true || !choices.length }) : null;
+      if (!question || !questionId) {
+        reply({ answers: {} });
+        // 닫은 까닭을 에이전트가 알 길이 응답에는 없다. 같은 차례에 한 줄로 일러 준다.
+        if (policy.question && own(params) && !finished && !terminal) { const note = ++seq; notes.add(note); send({ id: note, method: "turn/steer", params: { threadId, expectedTurnId: turnId, input: [{ type: "text", text: NO_CARD, text_elements: [] }] } }); }
+        return;
+      }
+      const labels = choices.map((option) => String(option.label ?? ""));
+      byRequest.set(requestKey(id), desk.ask({ kind: "question", tool: "request_user_input", questions: [question] },
+        (answer: AskReply) => reply({ answers: answer.kind === "question" && "answers" in answer ? { [questionId]: { answers: [answerText(question, labels, answer.answers[question.id]!)] } } : {} })));
+      return;
+    }
+    send({ id, error: { code: -32601, message: "Unsupported request" } });
+  };
   const flushMissed = () => {
     const leftover = sealed ? [] : (sealed = true, seal().map(parseSteer).filter((item): item is SteerPayload => item !== null));
     const count = waiting.length + leftover.length;
@@ -36,6 +93,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
   const finish = (event: Json) => {
     if (finished) return;
     finished = true;
+    asks?.desk.end();
     flushMissed();
     emit(event);
     stdin.end();
@@ -67,7 +125,15 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     const result = isRecord(msg.result) ? msg.result : {};
     const params = isRecord(msg.params) ? msg.params : {};
     if (method && id != null) {
-      send({ id, error: { code: -32601, message: "Unsupported request" } });
+      if (!asks) { send({ id, error: { code: -32601, message: "Unsupported request" } }); return; }
+      try { serve(id, method, params, asks); } catch { send({ id, error: { code: -32603, message: "Request failed" } }); }
+      return;
+    }
+    if (typeof id === "number" && notes.delete(id)) return;
+    if (method === "serverRequest/resolved") {
+      // 우리가 답한 요청도 이 알림으로 온다. 아직 열려 있는 물음만 app-server가 거둔 것이다.
+      const askId = byRequest.get(requestKey(params.requestId));
+      if (askId && params.threadId === threadId) asks?.desk.withdraw(askId);
       return;
     }
     if (isRecord(error)) {
@@ -113,6 +179,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     }
   });
   reader.on("close", () => {
+    asks?.desk.end();
     if (!finished) {
       flushMissed();
       if (pending.size) { emit({ type: "steer.failed", count: pending.size }); pending.clear(); }

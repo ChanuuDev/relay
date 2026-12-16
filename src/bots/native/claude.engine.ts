@@ -1,16 +1,16 @@
 import path from "node:path";
 import { isChatNoReply, nativeBotMcpServers, type ChatAttachment, type NativeBot, type NativeBotRateWindow } from "@relay/core";
 import type { BotEngine } from "./engines";
-import { botPermissions, rulePath, suggestRule } from "./permissions";
-import { clip, deny, isRecord, missSteer, numberOf, oneLine, pushNote, pushTool, restart, textOf, type EngineAsk, type EngineState } from "./progress";
+import { botPermissions, QUESTION_TOOL, rulePath, suggestRule } from "./permissions";
+import { clip, deny, isRecord, missSteer, numberOf, oneLine, pushNote, pushTool, reduceAsk, restart, textOf, type EngineAsk, type EngineState } from "./progress";
 
 /**
  * Claude Code 엔진: 봇의 한 차례를 `claude -p --output-format stream-json`으로 돌린다.
  * 여기에는 프로세스가 없다. 넘길 인자와 설정을 만들고, 받은 줄을 걸음·답·실패로 옮기는 일만 한다.
- * 줄 모양은 Claude Code 2.1.341에서 확인했다. 모르는 줄은 버리므로 새 종류의 줄이 생겨도 깨지지 않는다.
+ * 줄 모양은 Claude Code 2.1.341에서 확인했다(질문 도구의 왕복은 2.1.347). 모르는 줄은 버리므로 새 종류의 줄이 생겨도 깨지지 않는다.
  */
 
-export const CLAUDE_TESTED_VERSION = "2.1.341";
+export const CLAUDE_TESTED_VERSION = "2.1.347";
 
 const ASK_TEXT = 4_000;
 
@@ -31,6 +31,8 @@ export type ClaudeCommandInput = {
   attachments?: readonly ChatAttachment[];
   /** 허락하지 않은 일을 하려 할 때 화면에 물어본다(표준 입력과 출력으로 묻고 답한다). 아니면 묻지 않고 거부한다. */
   ask?: boolean;
+  /** 에이전트가 질문 도구(`AskUserQuestion`)로 사용자에게 물을 수 있다. 전체 액세스에서도 받는다. */
+  question?: boolean;
 };
 
 /** mcp: 실행기가 mcpPath에 적을 글. 전체 액세스에서는 사용자 MCP에 추가한다. */
@@ -53,16 +55,19 @@ export function sessionName(bot: string, title: string): string {
 export function claudeCommand(input: ClaudeCommandInput): ClaudeCommand {
   const permissions = botPermissions(input.bot, input.attachments ?? []);
   const ask = input.ask === true && permissions.mode !== "bypassPermissions";
-  // 읽기 수준의 `dontAsk`는 묻지 않고 거부하는 방식이라, 묻게 하려면 기본 방식으로 돈다.
-  const mode = ask && permissions.mode === "dontAsk" ? "default" : permissions.mode;
+  const question = input.question === true;
+  // 허락과 질문은 같은 길(표준 입력과 출력)로 온다. 질문만 받는 차례에는 지킴이가 질문 밖의 요청을 화면에 묻지 않고 바로 정한다.
+  const prompts = ask || question;
+  // 읽기 수준의 `dontAsk`는 묻지 않고 거부하는 방식이고 질문 도구도 허락 목록과 상관없이 막는다(2.1.347에서 확인). 묻게 하려면 기본 방식으로 돈다.
+  const mode = prompts && permissions.mode === "dontAsk" ? "default" : permissions.mode;
   const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"];
   if (input.resume) args.push("--resume", input.sessionId, "--allow-account-switch");
   else args.push("--session-id", input.sessionId);
   args.push("--name", sessionName(input.bot.name, input.title));
   args.push("--permission-mode", mode);
-  if (ask) args.push("--permission-prompt-tool", "stdio");
+  if (prompts) args.push("--permission-prompt-tool", "stdio");
   else if (mode === "acceptEdits") args.push("--permission-prompts", "none");
-  if (permissions.tools) args.push("--tools", permissions.tools.join(","));
+  if (permissions.tools) args.push("--tools", [...permissions.tools, ...(question ? [QUESTION_TOOL] : [])].join(","));
   // 작업 디렉토리에서 띄우면 집 폴더를 더해, 그 폴더의 지침(CLAUDE.md)과 기억을 그대로 읽게 한다(2.1.347에서 확인).
   const apart = Boolean(input.cwd) && input.cwd !== input.home;
   if (apart) args.push("--add-dir", input.home);
@@ -86,7 +91,7 @@ export function claudeCommand(input: ClaudeCommandInput): ClaudeCommand {
       // 기억을 사용자의 `~/.claude/projects` 아래가 아니라 봇의 집 폴더에 둔다.
       autoMemoryDirectory: path.join(input.home, "memory"),
       ...(input.bot.level === "full" ? {} : {
-        permissions: { allow, deny: [...permissions.deny, ...GUARDED.map((name) => `Edit(${rulePath(input.home)}/${name})`), ...UNASKED_TOOLS] },
+        permissions: { allow, deny: [...permissions.deny, ...GUARDED.map((name) => `Edit(${rulePath(input.home)}/${name})`), ...(question ? [] : [QUESTION_TOOL]), ...PLAN_TOOLS] },
       }),
     },
   };
@@ -95,21 +100,28 @@ export function claudeCommand(input: ClaudeCommandInput): ClaudeCommand {
 /** 봇이 고치지 못하게 막는 자리: 차례의 일지와 설정, 다음 차례의 권한이나 도구를 바꿀 수 있는 파일. */
 const GUARDED = ["runs/**", ".claude/**", ".mcp.json"];
 
-/** 화면에 창이 있어야 쓸 수 있는 도구. 봇에게는 주지 않는다(묻고 싶은 것은 답에 적는다). */
-const UNASKED_TOOLS = ["AskUserQuestion", "EnterPlanMode", "ExitPlanMode"];
+/** 화면에 창이 있어야 쓸 수 있는 플랜 도구. 봇에게는 주지 않는다. 질문 도구는 질문을 받지 않는 차례(예약·전달)에만 함께 막는다. */
+const PLAN_TOOLS = ["EnterPlanMode", "ExitPlanMode"];
 
 /** 표준 입력으로 줄 사용자 말 한 줄(`--input-format stream-json`). */
 export const userLine = (said: string): string =>
   `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: said }] }, parent_tool_use_id: null })}\n`;
 
-/** 허락을 묻는 줄에 대한 답 한 줄. always면 이번 차례가 끝날 때까지 같은 것을 다시 묻지 않게 한다. */
-export function permissionLine(ask: EngineAsk, answer: "allow" | "always" | "deny", message?: string): string {
+/** 허락을 묻는 요청에 돌려줄 답. always면 이번 차례가 끝날 때까지 같은 것을 다시 묻지 않게 한다. */
+export function permissionResponse(ask: { rule?: string; input: unknown }, answer: "allow" | "always" | "deny", message?: string): Record<string, unknown> {
   const rule = answer === "always" && ask.rule ? /^([A-Za-z][A-Za-z0-9_]*)(?:\((.*)\))?$/.exec(ask.rule) : null;
-  const response = answer === "deny"
+  return answer === "deny"
     ? { behavior: "deny", message: message ?? "주인이 이 일을 허락하지 않았습니다. 다른 길로 돌아가지 말고, 무엇을 왜 하려 했는지 답에 적으세요." }
     : { behavior: "allow", updatedInput: ask.input ?? {}, ...(rule ? { updatedPermissions: [{ type: "addRules", rules: [{ toolName: rule[1], ...(rule[2] ? { ruleContent: rule[2] } : {}) }], behavior: "allow", destination: "session" }] } : {}) };
-  return `${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: ask.id, response } })}\n`;
 }
+
+/** 요청 하나에 대한 답 한 줄(`control_response`). */
+export const controlResponse = (requestId: string, response: Record<string, unknown>): string =>
+  `${JSON.stringify({ type: "control_response", response: { subtype: "success", request_id: requestId, response } })}\n`;
+
+/** 허락을 묻는 줄에 대한 답 한 줄. 지킴이가 물음을 맡지 않는 옛 실행에서 실행기가 줄 파일에 직접 적는다. */
+export const permissionLine = (ask: EngineAsk, answer: "allow" | "always" | "deny", message?: string): string =>
+  controlResponse(ask.id, permissionResponse(ask, answer, message));
 
 function rateWindow(value: unknown): NativeBotRateWindow | undefined {
   if (!isRecord(value)) return undefined;
@@ -136,7 +148,7 @@ function noteWindow(state: EngineState, usage: unknown) {
 }
 
 /** 허락할지 정할 때 볼 글: 실행하려는 명령 전부, 고치려는 파일과 바꿀 글, 그 밖에는 넘긴 값. */
-function askDetail(input: unknown): string | undefined {
+export function askDetail(input: unknown): string | undefined {
   if (!isRecord(input)) return undefined;
   // 다 보이지 않는 것을 허락하게 두지 않는다. 줄였으면 줄였다고 적는다.
   const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max)}\n… (${value.length - max}자 더 있음)` : value);
@@ -166,12 +178,14 @@ export function reduceLine(state: EngineState, line: string): void {
   if (restart(state, event)) return;
   const progress = state.progress;
   progress.lines += 1;
+  if (reduceAsk(state, event)) return;
 
   if (type === "steer.failed") {
     missSteer(state, typeof event.count === "number" ? event.count : 1);
     return;
   }
 
+  // 지킴이가 물음을 맡는 실행에서는 아래 두 줄이 일지에 오지 않는다(열림·닫힘 줄로 바뀌어 온다). 옛 실행의 일지를 읽을 때만 쓴다.
   if (type === "control_request") {
     const request = isRecord(event.request) ? event.request : {};
     const id = textOf(event.request_id);
@@ -300,8 +314,8 @@ export const claudeEngine: BotEngine = {
   live: true,
   ownsSession: false,
   env: (bot) => bot.level === "full" && bot.projectPaths.length ? { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" } : undefined,
-  command: ({ bot, home, cwd, title, text, sessionId, resume, attachments, ask, files }) => ({
-    ...claudeCommand({ bot, home, ...(cwd ? { cwd } : {}), title, sessionId, resume, attachments, ask, settingsPath: files.settings, mcpPath: files.mcp }), stdin: userLine(text),
+  command: ({ bot, home, cwd, title, text, sessionId, resume, attachments, ask, question, files }) => ({
+    ...claudeCommand({ bot, home, ...(cwd ? { cwd } : {}), title, sessionId, resume, attachments, ask, question, settingsPath: files.settings, mcpPath: files.mcp }), stdin: userLine(text),
   }),
   reduce: reduceLine,
 };

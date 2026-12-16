@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { botDeliveryMessage, chatCommandTokens, withContext, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotTarget, type ChatActivity, type ChatAnswer, type ChatAttachment, type ChatCommandsResponse, type ChatFilesResponse, type ChatRole, type NativeBot, type NativeBotEffort, type NativeBotEngine } from "@relay/core";
+import { botDeliveryMessage, chatCommandTokens, nativeBotAsks, withContext, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotTarget, type ChatActivity, type ChatAnswerInput, type ChatAttachment, type ChatCommandsResponse, type ChatFilesResponse, type ChatRole, type NativeBot, type NativeBotEffort, type NativeBotEngine } from "@relay/core";
 import type { ChatStore } from "../chat/chat.store";
 import type { NativeBotConfig } from "../config";
 import { RelayError } from "../errors";
@@ -9,7 +9,7 @@ import { applyChatCommands, BotCommands, hasGoal, userHome, type BotCommandsOpti
 import { BOT_ENGINES, type EngineCommand } from "./native/engines";
 import { findBotFiles } from "./native/files";
 import { botHome, ensureHome, workDirLead } from "./native/home";
-import type { BotRunner, RunFiles } from "./native/runner";
+import type { BotRunner, RunFiles, RunPlan } from "./native/runner";
 import type { BotRun, BotRunKind, BotStorage } from "./native/store";
 import type {
   BotAdapter, BotAdapterHealth, BotChatReceipt, BotChatSayRequest, BotChatSendRequest, BotChatSyncRequest, BotChatUpdate, BotDeliveryReceipt, BotDeliveryRequest, BotOpenChat,
@@ -85,6 +85,24 @@ export function tuned({ bot, model, effort }: Pick<Turn, "bot" | "model" | "effo
 
 const EMPTY: ChatActivity = { tools: 0, notes: [], errors: [], steps: [] };
 
+/** 답을 줄 파일에 적은 뒤 지킴이가 CLI에 전하기를 기다리는 시간. 지킴이는 줄 파일을 0.12초마다 읽는다. */
+const CONFIRM_MS = 5_000;
+const CLOSED_TEXT: Record<"expired" | "cli_cancelled" | "send_failed" | "ended", string> = {
+  expired: "답할 시간이 지나 닫힌 물음입니다.",
+  cli_cancelled: "에이전트가 이 물음을 거뒀습니다.",
+  send_failed: "에이전트에 답을 전하지 못했습니다.",
+  ended: "답이 방금 끝났습니다.",
+};
+
+/**
+ * 이 차례의 물음을 지킴이가 어떻게 다룰지. 화면에 물을 것이 하나도 없는 차례(예약, 전체 액세스의 전달 등)는 옛 방식대로 돈다.
+ * 허락을 화면에 묻지 않는 차례에 CLI가 허락을 구하면, 전체 액세스는 그대로 받아들이고 그 밖에는 거절한다.
+ */
+export function runAsks(bot: Pick<NativeBot, "engine" | "level">, asks: { permission: boolean; question: boolean }): RunPlan["asks"] {
+  if (!asks.permission && !asks.question) return undefined;
+  return { ...asks, fallback: bot.level === "full" ? "allow" : "deny", rules: bot.level === "work" && bot.engine === "claude" };
+}
+
 export type NativeBotAdapterOptions = {
   store: BotStorage;
   runner: BotRunner;
@@ -95,6 +113,8 @@ export type NativeBotAdapterOptions = {
   deviceId?: string;
   deviceName?: string;
   now?: () => number;
+  /** 답을 적은 뒤 지킴이가 CLI에 전하기를 기다리는 시간(ms). */
+  confirmMs?: number;
   /** 예약이 제때 스스로 돌아 실행을 만들었을 때 불린다(작업 상태 알림이 회차를 가리는 데 쓴다). */
   scheduled?: (run: BotRun, schedule: BotSchedule, plannedAt: number) => void;
 } & Pick<EngineCatalogOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage" | "accountEnv" | "accountMeta"> & Pick<BotCommandsOptions, "readCommands" | "userHome" | "accountKey">;
@@ -350,12 +370,12 @@ export class NativeBotAdapter implements BotAdapter {
     try { home = ensureHome(this.options.botsDirectory, bot); } catch (error) {
       return { state: "failed", error: `봇의 집 폴더를 만들지 못했습니다: ${(error as Error).message}` };
     }
-    // 예약은 사람이 화면 앞에 없을 수 있다. 묻지 않고 거부한다.
-    const ask = bot.ask && engine.id === "claude" && turn.kind !== "schedule";
+    // 허락과 질문은 따로 정한다. 예약은 사람이 화면 앞에 없을 수 있어 둘 다 받지 않고, 전달은 허락만 받는다.
+    const asks = nativeBotAsks(bot, turn.kind);
     const prepare = (files: RunFiles) => {
       const attempt = (index: number, id: string, resumed: boolean, text: string): EngineCommand & { text: string; sessionId: string } => {
         const built = engine.command({
-          bot, home, title: turn.title, text, sessionId: id, resume: resumed, attachments: turn.attachments, ask,
+          bot, home, title: turn.title, text, sessionId: id, resume: resumed, attachments: turn.attachments, ask: asks.permission, question: asks.question,
           files: { text: files.textPath(index), settings: files.settingsPath(index), mcp: files.mcpPath },
         });
         return { ...built, args: [...(cli.prefix ?? []), ...built.args], text: built.stdin, sessionId: id };
@@ -363,7 +383,7 @@ export class NativeBotAdapter implements BotAdapter {
       const attempts = [attempt(0, sessionId, resume, turn.text)];
       // 이어 가려던 세션이 없으면(세션 기록이 지워졌거나 계정이 바뀌었다) 새 세션에 앞선 대화를 실어 한 번 더 보낸다.
       if (resume) attempts.push(attempt(1, randomUUID(), false, this.withHistory(turn.history, turn.again ?? turn.text, bot.name)));
-      return { command: cli.path, cwd: home, live: engine.live, attempts, ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}) };
+      return { command: cli.path, cwd: home, live: engine.live, attempts, ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}) };
     };
     return this.runner.enqueue({
       bot, kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId ?? null, sessionId, resume,
@@ -387,18 +407,20 @@ export class NativeBotAdapter implements BotAdapter {
     // 이어 가려던 세션이 그 사이 지워졌을 때만 새 세션으로 한 번 더 보낸다. 새로 시작한 차례는 다시 시도하지 않는다.
     const tries = turn.sessionId ? [{ sessionId: turn.sessionId, resume: true, text }, fresh()] : [fresh()];
     const limitMs = turn.deliveryId || hasGoal(turn.said) ? this.deliveryLimitMs : this.turnLimitMs;
+    // 저장소가 맡긴 차례도 같은 판정을 쓴다. 저장소가 묻지 말라고 한 차례(ask가 false)는 아무것도 묻지 않는다.
+    const allowed = nativeBotAsks(bot, turn.kind), asks = { permission: turn.ask && allowed.permission, question: turn.ask && allowed.question };
     return this.runner.enqueue({
       id: turn.runId, bot, kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId, sessionId: tries[0]!.sessionId, resume: tries[0]!.resume,
       ...(limitMs ? { limitMs } : {}),
       plan: (files) => {
         const attempts = tries.map((item, index) => {
           const built = engine.command({
-            bot, home, cwd, title: turn.title, text: item.text, sessionId: item.sessionId, resume: item.resume, attachments: turn.attachments, ask: turn.ask && bot.ask && engine.id === "claude",
+            bot, home, cwd, title: turn.title, text: item.text, sessionId: item.sessionId, resume: item.resume, attachments: turn.attachments, ask: asks.permission, question: asks.question,
             files: { text: files.textPath(index), settings: files.settingsPath(index), mcp: files.mcpPath },
           });
           return { ...built, args: [...(cli.prefix ?? []), ...built.args], text: built.stdin, sessionId: item.sessionId };
         });
-        return { command, cwd, live: engine.live, attempts, ...(attempts[0]!.env ? { env: attempts[0]!.env } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}) };
+        return { command, cwd, live: engine.live, attempts, ...(attempts[0]!.env ? { env: attempts[0]!.env } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}) };
       },
     });
   }
@@ -477,14 +499,27 @@ export class NativeBotAdapter implements BotAdapter {
     return this.runner.say(run.id, again, images) ? { ok: true } : { ok: false, error: "답이 방금 끝났습니다. 다시 보내 주세요." };
   }
 
-  async chatAnswer(request: BotChatSyncRequest, askId: string, answer: ChatAnswer): Promise<{ ok: boolean; error?: string }> {
-    return this.answerTo(this.liveRun(request), askId, answer);
+  async chatAnswer(request: BotChatSyncRequest, input: ChatAnswerInput): Promise<{ ok: boolean; error?: string }> {
+    return this.answerTo(this.liveRun(request), input);
   }
 
-  async answerTo(run: BotRun | null, askId: string, answer: ChatAnswer): Promise<{ ok: boolean; error?: string }> {
-    const ask = run ? this.runner.answer(run.id, askId, answer) : null;
-    if (!run || !ask) return { ok: false, error: "이미 끝났거나 답한 물음입니다." };
-    if (answer === "always" && ask.rule) {
+  /**
+   * 도는 차례의 물음(허락이나 질문)에 답한다. 지킴이가 물음을 맡는 실행이면 답이 CLI에 닿은 것을 확인한 뒤에 됐다고 한다.
+   * uncertain이면 답은 적었지만 닿았는지 확인하지 못한 것이다. 「늘 허락」한 규칙은 닿은 것이 확인된 뒤에만 봇 설정에 더한다.
+   */
+  async answerTo(run: BotRun | null, input: ChatAnswerInput): Promise<{ ok: boolean; error?: string; uncertain?: boolean }> {
+    const receipt = run ? this.runner.answer(run.id, input) : null;
+    if (!run || !receipt) return { ok: false, error: "이미 끝났거나 답한 물음입니다." };
+    if ("error" in receipt) return { ok: false, error: receipt.error };
+    if (receipt.confirm) {
+      const until = Date.now() + (this.options.confirmMs ?? CONFIRM_MS);
+      let closed = this.runner.closedAsk(run.id, input.ask);
+      while (!closed && Date.now() < until) { await new Promise((resolve) => setTimeout(resolve, 25)); closed = this.runner.closedAsk(run.id, input.ask); }
+      if (!closed) return { ok: false, uncertain: true, error: "답을 전했지만 에이전트가 받았는지 확인하지 못했습니다. 잠시 뒤 채팅을 확인해 주세요." };
+      if (closed.outcome !== "answered" && closed.outcome !== "cancelled") return { ok: false, error: CLOSED_TEXT[closed.outcome] };
+    }
+    const { ask } = receipt;
+    if (input.kind !== "question" && input.answer === "always" && ask.rule) {
       const bot = this.store.bot(run.botId);
       // 다른 에이전트로 부른 차례에서 「항상 허락」한 것은 봇의 규칙에 더하지 않는다. 그 차례가 끝날 때까지만 통한다.
       if (bot?.level === "work" && bot.engine === (run.bot ?? bot).engine && !bot.allowedTools.includes(ask.rule) && bot.allowedTools.length < MAX_NATIVE_BOT_TOOLS) this.store.update(bot.id, { allowedTools: [...bot.allowedTools, ask.rule] });

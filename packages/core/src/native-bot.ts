@@ -24,13 +24,40 @@ export const NATIVE_BOT_ENGINE_LABELS: Record<NativeBotEngine, string> = { claud
 export const NATIVE_BOT_ENGINE_OBJECTS: Record<NativeBotEngine, string> = { claude: "Claude Code를", codex: "Codex를", antigravity: "Antigravity를", grok: "Grok을" };
 /** 회사 식별자(아이콘과 세션 기록에 쓰는 것과 같다). */
 export const NATIVE_BOT_ENGINE_PROVIDERS = { claude: "anthropic", codex: "openai", antigravity: "google", grok: "xai" } as const satisfies Record<NativeBotEngine, string>;
-/** 그 에이전트가 할 수 있는 것. ask: 화면에서 허락받기 · rules: 허락한 명령 목록 · mcp: 봇마다 붙이는 MCP 서버. */
-export const NATIVE_BOT_ENGINE_FEATURES: Record<NativeBotEngine, { ask: boolean; rules: boolean; mcp: boolean }> = {
-  claude: { ask: true, rules: true, mcp: true },
-  codex: { ask: false, rules: false, mcp: false },
-  antigravity: { ask: false, rules: true, mcp: false },
-  grok: { ask: false, rules: true, mcp: false },
+/**
+ * 그 에이전트가 할 수 있는 것. ask: 화면에서 허락받기 · questions: 에이전트의 질문을 화면에서 받아 답하기 · rules: 허락한 명령 목록 · mcp: 봇마다 붙이는 MCP 서버.
+ * ask는 실제 CLI로 왕복을 확인한 에이전트만 켠다(Claude Code 2.1.347, Codex 0.177.4의 명령 승인).
+ * questions: Claude Code는 왕복을 확인했다. Codex는 질문 요청(item/tool/requestUserInput)이 오면 받아 답하도록 프로토콜 타입에 맞춰 두었으나,
+ * 0.177.4에서는 그 요청을 내는 기능이 꺼져 있어 실제 왕복은 확인하지 못했다. 그래서 화면과 지침은 Codex의 질문을 지원한다고 알리지 않는다.
+ */
+export const NATIVE_BOT_ENGINE_FEATURES: Record<NativeBotEngine, { ask: boolean; questions: boolean; rules: boolean; mcp: boolean }> = {
+  claude: { ask: true, questions: true, rules: true, mcp: true },
+  codex: { ask: true, questions: true, rules: false, mcp: false },
+  antigravity: { ask: false, questions: false, rules: true, mcp: false },
+  grok: { ask: false, questions: false, rules: true, mcp: false },
 };
+
+/**
+ * 그 에이전트가 그 수준에서 화면의 허락을 받을 수 있는지. 봇 설정·에이전트 전환·지침·실제 실행이 모두 이 판정을 쓴다.
+ * Codex는 작업 수준에서만 묻는다: 샌드박스 밖에서 돌리려는 명령을 한 번씩 허락받고, 플랜 수준의 읽기 전용 샌드박스는 넓히지 않는다.
+ */
+export const nativeBotCanAsk = (engine: NativeBotEngine, level: NativeBotLevel): boolean =>
+  NATIVE_BOT_ENGINE_FEATURES[engine].ask && (engine !== "codex" || level !== "read");
+
+/** 차례의 종류. chat은 사람이 화면에서 보낸 말, delivery는 블루프린트 전달, schedule은 예약이다. */
+export type NativeBotTurnKind = "chat" | "delivery" | "schedule";
+/** 이 차례에 화면이 받는 물음. permission은 도구 호출의 허락, question은 에이전트의 질문이다. 둘은 따로 정한다. */
+export type NativeBotAsks = { permission: boolean; question: boolean };
+
+/**
+ * 이 봇의 이 차례가 화면에 물을 수 있는 것.
+ * - 허락: 「화면에서 허락받기」를 켠 봇이 전체 액세스가 아닐 때. 예약은 사람이 없을 수 있어 묻지 않고, Codex는 일반 채팅에서만 묻는다.
+ * - 질문: 일반 채팅이면 권한 수준이나 「화면에서 허락받기」와 상관없이 받는다(질문은 권한을 넓히지 않는다). 예약과 전달은 받지 않는다.
+ */
+export function nativeBotAsks(bot: { engine: NativeBotEngine; level: NativeBotLevel; ask: boolean }, kind: NativeBotTurnKind): NativeBotAsks {
+  const permission = bot.ask && bot.level !== "full" && nativeBotCanAsk(bot.engine, bot.level) && kind !== "schedule" && (bot.engine !== "codex" || kind === "chat");
+  return { permission, question: kind === "chat" && NATIVE_BOT_ENGINE_FEATURES[bot.engine].questions };
+}
 /** 그 에이전트를 그 수준으로 쓸 때 알아 둘 것. 없으면 덧붙일 말이 없다. */
 export function nativeBotEngineNote(engine: NativeBotEngine, level: NativeBotLevel): string | null {
   if (level === "full") return null;

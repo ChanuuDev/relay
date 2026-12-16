@@ -52,7 +52,9 @@ export function useBotTrouble(owned: ReturnType<typeof useListedBots>["owned"], 
 }
 
 /** 봇이 화면의 허락을 기다린다는 표시. */
-export const AskingMark = () => <span className="chat-asking" role="img" aria-label="허락을 기다리는 중" title="허락을 기다리는 중"><ShieldQuestion aria-hidden="true" /></span>;
+/* 목록은 물음이 있는지만 안다. 허락인지 질문인지는 채팅을 열어야 보이므로 둘을 아우르는 말로 적는다. */
+export const ASKING_LABEL = "허락이나 답변을 기다리는 중";
+export const AskingMark = () => <span className="chat-asking" role="img" aria-label={ASKING_LABEL} title={ASKING_LABEL}><ShieldQuestion aria-hidden="true" /></span>;
 
 /** 「3분 전」처럼 지금부터의 거리. */
 export const agoOf = (at: number) => relativeTime(new Date(at).toISOString());
