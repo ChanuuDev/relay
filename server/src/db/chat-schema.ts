@@ -1,4 +1,4 @@
-import type { BotEngineBinding, BotScheduleRule, ChatActivity, ChatAttachment, ChatExcluded, ChatRoomActor, ChatRoomLink, ChatRoomNotice, NativeBotRate } from "@relay/core";
+import type { BotEngineBinding, BotScheduleRoom, BotScheduleRule, ChatActivity, ChatAttachment, ChatExcluded, ChatRoomActor, ChatRoomLink, ChatRoomNotice, NativeBotRate } from "@relay/core";
 import { bigint, boolean, customType, doublePrecision, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 
 /* 채팅·봇 실행·이관·스페이스·알림·대화방 테이블(0010~0015). 제약과 인덱스의 원본은 server/drizzle의 SQL이고 여기에는 질의에 쓰는 열만 적는다. */
@@ -81,7 +81,16 @@ export const chatRoomMessages = pgTable("chat_room_messages", {
   userId: text("user_id").notNull(), roomId: text("room_id").notNull(), id: text("id").notNull(), seq: count("seq").notNull(), role: text("role").notNull(), agendaId: text("agenda_id"),
   body: text("body").notNull().default(""), attachments: jsonb("attachments").$type<ChatAttachment[]>().notNull().default([]), targets: jsonb("targets").$type<{ botId: string; name: string }[]>().notNull().default([]), steered: boolean("steered").notNull().default(false),
   botId: text("bot_id"), botName: text("bot_name"), threadId: text("thread_id"), turnId: text("turn_id"), replyId: text("reply_id"), notice: jsonb("notice").$type<ChatRoomNotice>(),
-  requestId: text("request_id"), requestHash: text("request_hash"), createdAt: stamp("created_at").notNull().defaultNow(),
+  requestId: text("request_id"), requestHash: text("request_hash"), callId: text("call_id"), callKind: text("call_kind"), createdAt: stamp("created_at").notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.roomId, t.id] })]);
+
+/** 방의 봇이 다른 봇을 부른 일(배정·질문·결과 회신). 받을 봇이 답하는 중이면 waiting으로 줄을 서고, 그 봇이 한가해지면 차례를 접수해 running이 된다. */
+export const chatRoomCalls = pgTable("chat_room_calls", {
+  userId: text("user_id").notNull(), roomId: text("room_id").notNull(), id: text("id").notNull(), agendaId: text("agenda_id").notNull(), kind: text("kind").notNull(), state: text("state").notNull().default("waiting"),
+  fromBotId: text("from_bot_id").notNull(), fromBotName: text("from_bot_name").notNull().default(""), toBotId: text("to_bot_id").notNull(), toBotName: text("to_bot_name").notNull().default(""),
+  body: text("body").notNull(), wait: boolean("wait").notNull().default(false), parentId: text("parent_id"), requestId: text("request_id").notNull(),
+  threadId: text("thread_id"), turnId: text("turn_id"), replyId: text("reply_id"), error: text("error"),
+  createdAt: stamp("created_at").notNull().defaultNow(), startedAt: stamp("started_at"), endedAt: stamp("ended_at"), takenAt: stamp("taken_at"),
 }, (t) => [primaryKey({ columns: [t.userId, t.roomId, t.id] })]);
 
 export const chatMeta = pgTable("chat_meta", { userId: text("user_id").primaryKey(), revision: count("revision").notNull().default(0) });
@@ -111,7 +120,7 @@ export const botRuns = pgTable("bot_runs", {
 export const botSchedules = pgTable("bot_schedules", {
   userId: text("user_id").notNull(), id: text("id").notNull(), botId: text("bot_id").notNull(), deviceId: text("device_id").notNull(), title: text("title").notNull().default(""), text: text("text").notNull(),
   rule: jsonb("rule").$type<BotScheduleRule>().notNull(), keep: boolean("keep").notNull().default(false), threadId: text("thread_id"), enabled: boolean("enabled").notNull().default(true),
-  nextAt: stamp("next_at"), lastAt: stamp("last_at"), lastError: text("last_error"), createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(),
+  nextAt: stamp("next_at"), lastAt: stamp("last_at"), lastError: text("last_error"), room: jsonb("room").$type<BotScheduleRoom>(), createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
 
 export const chatAgentSessions = pgTable("chat_agent_sessions", {

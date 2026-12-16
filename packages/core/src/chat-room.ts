@@ -20,6 +20,17 @@ export const MAX_ROOM_LINKS = 40;
 export const MAX_ROOM_LINK_TITLE = 200;
 /** 한 번에 받는 봇의 수. 지목이 많아도 이만큼만 동시에 부른다. */
 export const MAX_ROOM_TARGETS = 4;
+/** 봇이 다른 봇에게 맡기거나 묻는 말의 길이. */
+export const MAX_ROOM_CALL_TEXT = 20_000;
+/** 사용자의 말 한 번 뒤에 봇끼리 이어 갈 수 있는 호출의 수(배정·질문·결과 회신을 모두 센다). 넘으면 사용자에게 보고하고 기다린다. */
+export const MAX_ROOM_AUTO_CALLS = 12;
+/** 사용자의 마지막 말 뒤 봇끼리 이어 갈 수 있는 시간. */
+export const ROOM_AUTONOMY_MS = 2 * 60 * 60_000;
+/** `relay room ask --wait`가 답을 기다리는 시간의 기본값과 한도(초). */
+export const ROOM_CALL_WAIT_SECONDS = 100;
+/** 대화방의 차례에서 봇이 받는 글의 머리. 방의 사정(방장·참여 봇·안건·그사이 오간 말)이 이 아래 이어진다. */
+export const ROOM_PREFACE_HEAD = "[Relay Messenger · 대화방 ";
+export const MAX_ROOM_CALL_WAIT_SECONDS = 1_800;
 
 /** 방에 있는 봇 하나. missing은 지워진 봇, unplaced는 방의 스페이스에서 배치가 풀린 봇이다(둘 다 새 말을 받지 못한다). */
 export type ChatRoomBot = {
@@ -27,15 +38,24 @@ export type ChatRoomBot = {
   host: boolean; missing?: boolean; unplaced?: boolean;
   /** 지금 이 방에서 답하는 중이다. */
   busy?: boolean;
+  /** 답하다가 사용자의 허락이나 답을 기다리는 중이다. */
+  asking?: boolean;
 };
+
+/** 봇이 방의 다른 봇을 부르는 일. assign은 방장이 일을 맡기는 것, ask는 질문·검토 요청, report는 맡은 일의 결과를 부른 봇에게 돌려주는 것이다. schedule은 방 예약이 시킨 말이다. */
+export const ROOM_CALL_KINDS = ["assign", "ask", "report", "schedule"] as const;
+export type ChatRoomCallKind = (typeof ROOM_CALL_KINDS)[number];
+/** waiting: 받을 봇이 답하는 중이라 줄을 섰다 · running: 받은 봇이 답하는 중 · done·failed: 끝남 · cancelled: 안건이 끝나 보내지 않음 */
+export type ChatRoomCallState = "waiting" | "running" | "done" | "failed" | "cancelled";
+export type ChatRoomCall = { id: string | null; kind: ChatRoomCallKind; state: ChatRoomCallState; error?: string | null; title?: string };
 
 export const ROOM_LINK_KINDS = ["task", "note", "event"] as const;
 export type ChatRoomLinkKind = (typeof ROOM_LINK_KINDS)[number];
 /** 안건에 이어 둔 Relay 자료(Task·메모·일정). 제목은 이을 때의 것이다. */
 export type ChatRoomLink = { kind: ChatRoomLinkKind; id: string; title: string };
 
-/** 안건을 열거나 닫은 쪽. */
-export type ChatRoomActor = { kind: "user" } | { kind: "bot"; botId: string; name: string };
+/** 안건을 열거나 닫은 쪽. schedule은 방 예약이다. */
+export type ChatRoomActor = { kind: "user" } | { kind: "bot"; botId: string; name: string } | { kind: "schedule"; title: string };
 
 export type ChatRoomAgenda = {
   id: string;
@@ -66,6 +86,10 @@ export type ChatRoom = {
   /** 이름·스페이스·방장·참여 봇이 바뀔 때마다 오른다. */
   version: number;
   state: "idle" | "working";
+  /** 답하다가 사용자의 허락이나 답을 기다리는 봇이 있다. */
+  asking?: boolean;
+  /** 줄을 선 봇 간 호출의 수. */
+  queued?: number;
   preview: string;
   openAgendas: number;
   messageCount: number;
@@ -78,14 +102,15 @@ export type ChatRoomNotice =
   | { kind: "agenda-opened" | "agenda-closed"; by: ChatRoomActor; number: number; title: string; result?: string | null }
   | { kind: "space-changed"; from: string | null; to: string | null }
   | { kind: "host-changed"; from: string | null; to: string | null }
-  | { kind: "bots-changed"; joined: string[]; left: string[] }
+  | { kind: "bots-changed"; joined: string[]; left: string[]; by?: ChatRoomActor }
+  | { kind: "calls-cancelled"; number: number; count: number }
   | { kind: "linked"; by: ChatRoomActor; link: ChatRoomLink; number: number };
 
-/** 방의 말 하나. role에 따라 실린 항목이 다르다: user는 to, bot은 botId부터 pending까지, notice는 notice. */
+/** 방의 말 하나. role에 따라 실린 항목이 다르다: user는 to, bot은 botId부터 pending까지, notice는 notice, call은 from·to·call(봇이나 예약이 봇을 부른 말). */
 export type ChatRoomMessage = {
   id: string;
   seq: number;
-  role: "user" | "bot" | "notice";
+  role: "user" | "bot" | "notice" | "call";
   agendaId: string | null;
   text: string;
   attachments: ChatAttachment[];
@@ -94,6 +119,9 @@ export type ChatRoomMessage = {
   /** 이 말을 받은 봇들. steered면 답하는 중이던 봇의 그 답에 말을 더한 것이다. */
   to?: { botId: string; name: string }[];
   steered?: boolean;
+  /** call에서 부른 봇. 예약이 시킨 말이면 없다. */
+  from?: { botId: string; name: string };
+  call?: ChatRoomCall;
   botId?: string;
   botName?: string;
   state?: ChatMessageState;
@@ -130,7 +158,13 @@ export type ChatRoomSelf =
   | { chatId: string; botId: string; action: "show" }
   | { chatId: string; botId: string; action: "history"; limit: number }
   | { chatId: string; botId: string; action: "agenda-done"; result: string | null; agenda?: number }
-  | { chatId: string; botId: string; action: "link"; link: ChatRoomLink; agenda?: number };
+  | { chatId: string; botId: string; action: "link"; link: ChatRoomLink; agenda?: number }
+  /** 방의 다른 봇을 부른다. to는 봇의 이름이나 ID다. wait면 결과를 부른 봇에게 새 차례로 돌려주지 않는다(CLI가 기다려 받는다). */
+  | { chatId: string; botId: string; action: "call"; kind: "assign" | "ask"; to: string; text: string; wait: boolean; requestId: string }
+  /** 부른 호출의 결과를 묻는다. detach면 더 기다리지 않겠다는 뜻이라, 아직 끝나지 않은 호출의 결과를 새 차례로 돌려받게 바꾼다. */
+  | { chatId: string; botId: string; action: "call-result"; callId: string; detach: boolean }
+  /** 방장이 기존 봇을 방에 들인다. bot은 봇의 이름이나 ID다. */
+  | { chatId: string; botId: string; action: "invite"; bot: string };
 /** `relay room`이 받는 답. 봇이 읽을 글로 쓰기 좋게 방·안건·대화를 함께 준다. */
 export type ChatRoomSelfResponse = {
   schemaVersion: 1;
@@ -140,8 +174,10 @@ export type ChatRoomSelfResponse = {
   agendas: ChatRoomAgenda[];
   /** history일 때의 대화(오래된 것부터). */
   messages?: { seq: number; from: string; to: string[]; agenda: number | null; text: string; at: number }[];
-  /** agenda-done·link가 한 일. */
+  /** agenda-done·link·invite가 한 일. */
   done?: string;
+  /** call·call-result의 호출. reply는 받은 봇의 답이다(끝났을 때). */
+  call?: { id: string; kind: "assign" | "ask"; state: ChatRoomCallState; to: string; reply: string | null; error: string | null };
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -243,7 +279,7 @@ function linkOf(value: unknown): ChatRoomLink {
 
 export function parseChatRoomSelf(value: unknown): ChatRoomSelf {
   const body = record(value);
-  only(body, ["chatId", "botId", "action", "limit", "result", "agenda", "link"]);
+  only(body, ["chatId", "botId", "action", "limit", "result", "agenda", "link", "kind", "to", "text", "wait", "requestId", "callId", "detach", "bot"]);
   const base = { chatId: id(body.chatId, "chatId"), botId: id(body.botId, "botId") };
   const agenda = body.agenda === undefined || body.agenda === null ? {} : { agenda: numberOf(body.agenda, "agenda", 1_000_000) };
   switch (body.action) {
@@ -251,7 +287,14 @@ export function parseChatRoomSelf(value: unknown): ChatRoomSelf {
     case "history": return { ...base, action: "history", limit: body.limit === undefined || body.limit === null ? 30 : numberOf(body.limit, "limit", 200) };
     case "agenda-done": return { ...base, action: "agenda-done", result: resultOf(body.result), ...agenda };
     case "link": return { ...base, action: "link", link: linkOf(body.link), ...agenda };
-    default: return invalid("action: show, history, agenda-done, link 가운데 하나여야 합니다.");
+    case "call": {
+      if (body.kind !== "assign" && body.kind !== "ask") invalid("kind: assign, ask 가운데 하나여야 합니다.");
+      if (typeof body.text !== "string" || !body.text.trim() || Array.from(body.text).length > MAX_ROOM_CALL_TEXT || TEXT_CONTROL.test(body.text)) invalid(`text: 비어 있지 않은 ${MAX_ROOM_CALL_TEXT.toLocaleString("en-US")}자 이내 글이어야 합니다.`);
+      return { ...base, action: "call", kind: body.kind as "assign", to: line(body.to, "to", 120), text: (body.text as string).replace(/\r\n?/g, "\n").trim(), wait: body.wait === true, requestId: id(body.requestId, "requestId") };
+    }
+    case "call-result": return { ...base, action: "call-result", callId: id(body.callId, "callId"), detach: body.detach === true };
+    case "invite": return { ...base, action: "invite", bot: line(body.bot, "bot", 120) };
+    default: return invalid("action: show, history, agenda-done, link, call, call-result, invite 가운데 하나여야 합니다.");
   }
 }
 
@@ -278,3 +321,5 @@ export const roomHostRequired = (message: string) => new RelayError("ROOM_HOST_R
 export const roomBotsUnplaced = (bots: string[], names: string[]) => new RelayError("ROOM_BOTS_UNPLACED", `이 스페이스에 배치하지 않은 봇이 있습니다: ${names.join(", ")}. 스페이스에 배치하거나 대화방에서 빼 주세요.`, 4, 409, { bots, retryable: false });
 /** 방의 봇이 답하는 중이라 지금은 할 수 없다. */
 export const roomBusy = (message: string) => new RelayError("ROOM_BUSY", message, 4, 409, { retryable: true });
+/** 봇끼리 이어 가는 호출이 한도에 닿았다. 사용자에게 보고하고 기다려야 한다. */
+export const roomCallLimit = (message: string) => new RelayError("ROOM_CALL_LIMIT", message, 4, 409, { retryable: false });

@@ -120,6 +120,8 @@ export class HostedBotAdapter extends NativeBotAdapter {
         requestId: `sch_${randomUUID()}`, kind: "schedule", botId: nativeBotIdOf(ready.bot.id), title: clip(`예약: ${schedule.title}`, MAX_CHAT_TITLE), text: schedule.text, threadId: schedule.threadId, deliveryId: null, keep: schedule.keep,
         // 제때 스스로 돈 회차만 예약 ID와 원래 예정 시각을 싣는다. 저장소가 이 값으로 회차를 가려 시작과 끝을 한 번씩 알린다.
         schedule: plannedAt === null ? null : { id: schedule.id, plannedAt },
+        // 대화방 예약은 방의 차례로 돈다. 저장할 때의 스페이스·작업 디렉토리를 함께 보내, 그사이 바뀌었으면 저장소가 돌리지 않는다.
+        ...(schedule.room ? { room: { id: schedule.room.id, target: schedule.room.target, spaceId: schedule.room.spaceId, workDir: schedule.room.workDir } } : {}),
       });
       return { threadId: opened.threadId };
     } catch (error) {

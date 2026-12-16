@@ -121,11 +121,15 @@ export function scheduleTime(rule: BotScheduleRule, enabled: boolean, at: number
   return next;
 }
 
+const noRooms = () => new RelayError("INVALID_ARGUMENT", "대화방 예약은 채팅을 서버 저장소에 두는 PC에서만 씁니다. 이 PC의 저장소에는 대화방이 없습니다.");
+
 /** 고친 예약. 언제 돌지나 켜고 끄는 것이 바뀌면 다음 시각을 새로 센다. */
 export function changedSchedule(current: BotSchedule, patch: Partial<BotScheduleInput>, at: number): BotSchedule {
   const next = { ...current, ...patch };
   const moved = next.enabled !== current.enabled || JSON.stringify(next.rule) !== JSON.stringify(current.rule);
-  return { ...next, title: next.title || botScheduleTitle(next.text), nextAt: moved ? scheduleTime(next.rule, next.enabled, at) : current.nextAt, lastError: moved ? null : current.lastError, updatedAt: at };
+  // 대화방 예약을 다시 저장한 것은 방의 지금 위치에서 돌려도 된다고 확인한 것이다.
+  const confirmed = patch.room !== undefined;
+  return { ...next, title: next.title || botScheduleTitle(next.text), nextAt: moved ? scheduleTime(next.rule, next.enabled, at) : current.nextAt, lastError: moved || confirmed ? null : current.lastError, updatedAt: at };
 }
 
 /** 봇·실행·예약을 두는 곳. SQLite(`NativeBotStore`)와, PostgreSQL에 채팅을 두는 PC의 로컬 파일(`DeviceBotStore`)이 있다. */
@@ -286,6 +290,7 @@ export class NativeBotStore {
 
   createSchedule(botId: string, input: BotScheduleInput): BotSchedule {
     return this.guard(() => {
+      if (input.room) throw noRooms();
       const id = newBotScheduleId();
       const at = this.now();
       this.db.query(`INSERT INTO bot_schedules (id, bot_id, title, text, rule_json, keep, enabled, next_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -298,6 +303,7 @@ export class NativeBotStore {
     return this.guard(() => {
       const current = this.schedule(id);
       if (!current) return null;
+      if (patch.room) throw noRooms();
       const next = changedSchedule(current, patch, this.now());
       this.db.query("UPDATE bot_schedules SET title = ?, text = ?, rule_json = ?, keep = ?, enabled = ?, next_at = ?, last_error = ?, updated_at = ? WHERE id = ?")
         .run(next.title, next.text, JSON.stringify(next.rule), next.keep ? 1 : 0, next.enabled ? 1 : 0, next.nextAt, next.lastError, next.updatedAt, id);

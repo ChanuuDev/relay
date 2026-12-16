@@ -94,7 +94,11 @@ export type ExecutionOpenInput = {
   keep: boolean;
   /** 예약이 제때 스스로 돈 회차. 직접 누른 「지금 실행」에는 없다(수동 실행으로 본다). */
   schedule?: { id: string; plannedAt: number } | null;
+  /** 대화방 예약. 그 방에 말을 남기고 방장(host)이나 예약의 봇(bot)이 받는다. spaceId는 예약을 확인했을 때의 방의 스페이스다(달라졌으면 돌리지 않는다). */
+  room?: ExecutionOpenRoom | null;
 };
+/** 대화방 예약의 대상. spaceId·workDir는 예약을 저장할 때 방이 쓰던 스페이스와 작업 디렉토리이고, 달라졌으면 돌리지 않는다. */
+export type ExecutionOpenRoom = { id: string; target: "host" | "bot"; spaceId: string | null; workDir: string | null };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;
@@ -222,7 +226,14 @@ export function parseExecutionOpen(value: unknown): ExecutionOpenInput {
     requestId: id(body.requestId, "requestId"), kind: body.kind as "delivery", adapterId: id(body.adapterId, "adapterId"), targetId: text(body.targetId, "targetId", 200), botId: id(body.botId, "botId"),
     title: text(body.title, "title", 400), text: text(body.text, "text", 400_000), threadId: optionalId(body.threadId, "threadId"), deliveryId: optionalId(body.deliveryId, "deliveryId"), keep: body.keep === true,
     ...(body.kind === "schedule" && body.schedule !== undefined && body.schedule !== null ? { schedule: parseOccurrence(body.schedule) } : {}),
+    ...(body.kind === "schedule" && body.room !== undefined && body.room !== null ? { room: parseOpenRoom(body.room) } : {}),
   };
+}
+
+function parseOpenRoom(value: unknown): ExecutionOpenRoom {
+  const body = record(value);
+  if (body.target !== "host" && body.target !== "bot") invalid("room.target: host, bot 가운데 하나여야 합니다.");
+  return { id: id(body.id, "room.id"), target: body.target as "host", spaceId: optionalId(body.spaceId, "room.spaceId"), workDir: typeof body.workDir === "string" && body.workDir.length <= 2_000 ? body.workDir : null };
 }
 
 export type ControlResult = { threadId: string; requestId: string; state: "written" | "failed" | "uncertain"; error: string | null };

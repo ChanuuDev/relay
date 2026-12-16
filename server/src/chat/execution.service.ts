@@ -13,7 +13,8 @@ import {
 } from "./chat.repository.js";
 import { ChatService } from "./chat.service.js";
 import { ChatSignals } from "./chat.signals.js";
-import { noteStarted } from "../notify/notify.repository.js";
+import { RoomService } from "./room.service.js";
+import { noteAsking, noteStarted } from "../notify/notify.repository.js";
 
 const { botDeviceBindings, botRuns, botSchedules, chatDispatch, chatExecutionEvents, chatHandoffs, chatMessages, chatSteers, chatThreads, chatTurns, nativeBots } = schema;
 
@@ -27,7 +28,7 @@ const INTERRUPTED = "실행이 중간에 끊겨 끝났는지 알 수 없습니�
  */
 @Injectable()
 export class ExecutionService {
-  constructor(@Inject(DB) private readonly db: Db, private readonly signals: ChatSignals, private readonly chats: ChatService) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly signals: ChatSignals, private readonly chats: ChatService, private readonly rooms: RoomService) {}
 
   /** 이 PC의 봇과 예약을 통째로 다시 알린다. 봇의 원본은 PC에 있고 여기에는 고르고 보여 주는 데 쓰는 값만 둔다. */
   async register(userId: string, deviceId: string, input: ExecutionRegister): Promise<{ schemaVersion: 1 }> {
@@ -56,7 +57,7 @@ export class ExecutionService {
 
   private scheduleRow(item: BotSchedule) {
     const time = (value: number | null) => (value === null ? null : new Date(value));
-    return { botId: item.botId, title: item.title, text: item.text, rule: item.rule, keep: item.keep, threadId: item.threadId, enabled: item.enabled, nextAt: time(item.nextAt), lastAt: time(item.lastAt), lastError: item.lastError, updatedAt: new Date(item.updatedAt) };
+    return { botId: item.botId, title: item.title, text: item.text, rule: item.rule, keep: item.keep, room: item.room ?? null, threadId: item.threadId, enabled: item.enabled, nextAt: time(item.nextAt), lastAt: time(item.lastAt), lastError: item.lastError, updatedAt: new Date(item.updatedAt) };
   }
 
   /** 이 PC에 알려 둔 봇과 예약. PC의 봇 파일이 사라졌을 때 이름과 설정을 되살리는 데 쓴다(권한 규칙과 폴더는 PC에만 있었다). */
@@ -68,7 +69,7 @@ export class ExecutionService {
       schemaVersion: 1 as const,
       bots: bots.map(({ bot }) => ({ id: bot.id, name: bot.name, description: bot.description, engine: bot.engine as NativeBotEngine, model: bot.model, effort: bot.effort as NativeBotEffort | null, level: bot.level, ask: bot.ask })),
       schedules: schedules.map((row): BotSchedule => ({
-        id: row.id, botId: row.botId, title: row.title, text: row.text, rule: row.rule, keep: row.keep, threadId: row.threadId, enabled: row.enabled, nextAt: row.nextAt?.getTime() ?? null, lastAt: row.lastAt?.getTime() ?? null,
+        id: row.id, botId: row.botId, title: row.title, text: row.text, rule: row.rule, keep: row.keep, ...(row.room ? { room: row.room } : {}), threadId: row.threadId, enabled: row.enabled, nextAt: row.nextAt?.getTime() ?? null, lastAt: row.lastAt?.getTime() ?? null,
         lastError: row.lastError, createdAt: row.createdAt.getTime(), updatedAt: row.updatedAt.getTime(),
       })),
     };
@@ -81,6 +82,8 @@ export class ExecutionService {
       const wake = this.signals.wait(key, Math.min(2_000, Math.max(0, end - Date.now())));
       if (!open()) return { schemaVersion: 1, plan: null, controls: [] };
       const controls = await this.takeControls(userId, deviceId);
+      // 대화방에서 봇이 봇을 부른 일을 이어 간다(끝난 답의 결과를 돌려주고, 줄을 선 호출을 시작한다). 여기서 막혀도 일을 건네는 데는 지장이 없게 한다.
+      try { await this.rooms.advance(userId, deviceId); } catch { /* 다음에 다시 훑는다 */ }
       const plan = await this.takeTurn(userId, deviceId);
       if (plan || controls.length || Date.now() >= end || this.signals.closing) return { schemaVersion: 1, plan, controls };
       await wake;
@@ -261,6 +264,7 @@ export class ExecutionService {
     // 예약 회차의 실행기가 실제로 떴다는 첫 근거: 받아들였거나, 줄 서기가 아닌 진행을 알렸다. 시작 허가(start)만으로는 알리지 않는다.
     if (event.kind === "accepted" || (event.kind === "progress" && !event.activity.queued)) await noteStarted(tx, thread, turn);
     if (event.kind === "progress") {
+      if (event.activity.asks?.length) await noteAsking(tx, thread, turn);
       await tx.update(chatMessages).set({ activity: event.activity, updatedAt: new Date(), ...(event.model ? { observedModel: event.model } : {}) }).where(oneMessage(turn, turn.replyId));
       if (event.externalRef !== undefined) await tx.update(chatThreads).set({ externalRef: event.externalRef }).where(oneThread(thread));
       return;
@@ -330,6 +334,7 @@ export class ExecutionService {
 
   /** 전달과 예약이 채팅에 차례를 만든다. 같은 요청 번호면 이미 만든 차례를 돌려준다. */
   async openTurn(userId: string, deviceId: string, input: ExecutionOpenInput): Promise<ExecutionOpenResponse> {
+    if (input.room) return this.rooms.scheduled(userId, deviceId, input);
     const hash = digestOf("open", input.kind, input.targetId, input.deliveryId, input.text);
     const result = await this.db.transaction(async (tx): Promise<ExecutionOpenResponse> => {
       await lockUser(tx, userId);

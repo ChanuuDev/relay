@@ -4234,7 +4234,8 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-sent-meta { display: flex; align-items: center; gap: 4px; margin: -3px 4px -4px 0; line-height: 1.25; }
 .chat-sent-meta .chat-msg-time { font-size: var(--fs-11); }
 .chat-msg-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.chat-msg-name { font-size: var(--fs-12); font-weight: 600; }
+.chat-msg-name { flex: 0 0 auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-12); font-weight: 600; }
+.chat-msg-head > .chat-msg-time { flex-shrink: 0; white-space: nowrap; }
 /* 답: 메모와 같은 서식(.note-prose)을 채팅 폭에 맞춘다. 메모 본문의 아래 여백과 최소 높이는 걷어 낸다. */
 .chat-reply { min-width: 0; }
 .chat-prose.note-prose { flex: none; min-height: 0; padding: 0; font-size: var(--fs-13); line-height: 1.7; overflow-wrap: anywhere; cursor: auto; }
@@ -5586,6 +5587,48 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .msgr-pick:disabled { opacity: .5; }
 .msgr-pick small { font-size: var(--fs-10); color: var(--muted-foreground); }
 .msgr-form-error { grid-column: 1 / -1; }
+
+/* 봇이 봇에게 건 말: 맡긴 일, 질문·검토 요청, 예약이 시킨 말. 사용자의 말(오른쪽 말풍선)과 봇의 답 사이에서 누가 누구에게 시켰는지 보인다. */
+.msgr-call { --call-tone: var(--primary); display: flex; flex-direction: column; gap: 7px; min-width: 0; padding: 10px 14px 12px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--call-tone) 18%, transparent); background: color-mix(in srgb, var(--call-tone) 5%, transparent); animation: chat-rise .22s ease-out; }
+.msgr-call[data-kind="ask"] { --call-tone: #8b5cf6; }
+.msgr-call[data-kind="schedule"] { --call-tone: #e89a00; }
+.msgr-call:is([data-state="cancelled"], [data-state="failed"]) { border-style: dashed; background: transparent; }
+.msgr-call:is([data-state="cancelled"], [data-state="failed"]) .msgr-call-text { color: var(--muted-foreground); }
+.msgr-call-head { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 7px; min-width: 0; font-size: var(--fs-12); }
+.msgr-call-head > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.msgr-call-head > time { margin-left: auto; }
+.msgr-call-icon { display: grid; place-items: center; width: 22px; height: 22px; flex-shrink: 0; border-radius: 7px; background: color-mix(in srgb, var(--call-tone) 15%, transparent); color: color-mix(in srgb, var(--call-tone) 82%, var(--foreground)); }
+.msgr-call-icon svg { width: 12px; height: 12px; }
+.msgr-call-arrow { width: 12px; height: 12px; flex-shrink: 0; color: var(--muted-foreground); }
+.msgr-call .msgr-tag[data-kind] { background: color-mix(in srgb, var(--call-tone) 13%, transparent); color: color-mix(in srgb, var(--call-tone) 78%, var(--foreground)); }
+.msgr-call-text { margin: 0; font-size: var(--fs-13); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msgr-call-text[data-clamped] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.msgr-call-more { align-self: flex-start; }
+.msgr-call-error { margin: 0; font-size: var(--fs-11); line-height: 1.5; color: var(--muted-foreground); }
+.msgr-tag[data-tone="wait"] { background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); }
+.msgr-tag[data-tone="warn"] { background: color-mix(in srgb, var(--stale) 16%, transparent); color: var(--stale); }
+.msgr-tag[data-tone] svg { fill: none; }
+.msgr-notice[data-kind="report"] .chat-switch-body > svg { color: var(--primary); opacity: 1; }
+.msgr-notice[data-kind="report"] .chat-switch-body > small { color: var(--stale); }
+/* 허락이나 답을 기다리는 봇, 차례를 기다리는 호출 */
+.msgr-member[data-asking] { background: color-mix(in srgb, var(--stale) 15%, transparent); }
+.msgr-ask-mark { width: 12px; height: 12px; flex-shrink: 0; color: var(--stale); animation: msgr-wave 1.6s ease-in-out infinite; transform-origin: 50% 90%; }
+@keyframes msgr-wave { 0%, 60%, 100% { transform: rotate(0); } 15% { transform: rotate(-14deg); } 30% { transform: rotate(12deg); } 45% { transform: rotate(-8deg); } }
+@media (prefers-reduced-motion: reduce) { .msgr-ask-mark { animation: none; } }
+.msgr-queued { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; height: 26px; padding: 0 9px 0 7px; border-radius: 999px; border: 1px dashed var(--glass-control-border); font-size: var(--fs-11); color: var(--muted-foreground); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.msgr-queued svg { width: 11px; height: 11px; }
+/* 대화방 예약 */
+.msgr-plans { position: relative; }
+.msgr-plans > i { position: absolute; top: 1px; right: 0; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 999px; background: var(--primary); color: var(--primary-foreground); font-size: 9px; font-style: normal; font-weight: 700; line-height: 13px; text-align: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 1.5px var(--background); }
+.msgr-plans[data-warn] > i { background: var(--stale); }
+.planner-dialog.botset.msgr-schedules { display: flex; flex-direction: column; width: min(600px, calc(100vw - 32px)); height: auto; min-height: min(380px, calc(100vh - 48px)); max-height: min(680px, calc(100vh - 48px)); }
+.msgr-schedules .properties-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.msgr-schedules .properties-title > small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-12); font-weight: 400; color: var(--muted-foreground); }
+.msgr-schedules .botset-schedule-empty > span:last-child { all: unset; max-width: 30em; }
+.msgr-schedules .botset-schedule-tools > button[data-primary] { color: var(--primary); font-weight: 600; }
+.msgr-schedules .botset-empty-inline { font-size: var(--fs-12); color: var(--muted-foreground); }
+.msgr-schedule-moved { color: color-mix(in srgb, var(--stale) 86%, var(--foreground)); }
+.msgr-schedule-note { margin: 0; padding: 0 4px; font-size: var(--fs-11); line-height: 1.6; color: var(--muted-foreground); }
 
 @container chat (max-width: 44em) {
   .msgr-layout[data-pane="list"] #messenger-main, .msgr-layout[data-pane="main"] #messenger-side, .msgr-layout > .split-handle { display: none !important; }

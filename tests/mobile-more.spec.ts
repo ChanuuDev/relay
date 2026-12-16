@@ -655,3 +655,35 @@ test("messenger-stop: 오래 걸리는 답을 그 답의 단추로 멈춘다", a
   await fits(page);
   expect(errors).toEqual([]);
 });
+
+test("messenger-plans: 대화방 예약을 만들어 지금 돌리면 방에 예약이 시킨 말과 답이 남는다", async ({ page }) => {
+  const errors = watchErrors(page);
+  const lead = await roomBot("기획 봇"), dev = await roomBot("개발 봇");
+  const room = await makeRoom(page, "운영 점검", lead, [dev]);
+  await page.addInitScript((id) => localStorage.setItem("relay-messenger-v1", JSON.stringify({ room: id })), room.id);
+  await openMobile(page); await goApp(page, "Messenger", "messenger");
+  const view = appView(page, "messenger");
+  await expect(view.locator(".msgr-member")).toHaveText(["기획 봇", "개발 봇"]);
+  await view.locator(".msgr-bar").getByRole("button", { name: "대화방 예약" }).tap();
+  const plans = page.locator(".msgr-schedules");
+  await expect(plans).toContainText("아직 예약이 없습니다");
+  await shot(page, "messenger-plans-empty"); await fits(page);
+  await plans.getByRole("button", { name: "새 예약" }).tap();
+  await plans.getByLabel("시킬 말").fill("밤사이 실패한 결제를 정리해 줘");
+  await plans.getByLabel("이름").fill("아침 점검");
+  await shot(page, "messenger-plans-form"); await fits(page);
+  await plans.getByRole("button", { name: "예약 만들기" }).tap();
+  const plan = plans.locator(".botset-schedule");
+  await expect(plan).toContainText("방장 기획 봇에게");
+  await shot(page, "messenger-plans-list"); await fits(page);
+  await plan.getByRole("button", { name: "지금 실행" }).tap();
+  await plans.getByRole("button", { name: "닫기" }).tap();
+  await expect(plans).toHaveCount(0);
+  const ordered = view.locator('.msgr-call[data-kind="schedule"]');
+  await expect(ordered.locator(".msgr-call-text")).toHaveText("밤사이 실패한 결제를 정리해 줘", { timeout: 20_000 });
+  await expect(view.locator('.chat-msg[data-role="assistant"]')).toHaveCount(1, { timeout: 20_000 });
+  expect((await roomSettled(page, room.id)).room.state).toBe("idle");
+  await ordered.scrollIntoViewIfNeeded();
+  await shot(page, "messenger-plans-ran"); await fits(page);
+  expect(errors).toEqual([]);
+});

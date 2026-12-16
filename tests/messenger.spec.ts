@@ -9,8 +9,8 @@ import { binary, env, ready, spawnEnv } from "./web-helpers";
 useFakeAgents();
 
 type Bot = { id: string; name: string };
-type RoomView = { id: string; name: string; state: string; hostBotId: string | null; space: { id: string; name: string } | null; bots: Array<{ botId: string; name: string; host: boolean }>; openAgendas: number };
-type RoomDetail = { room: RoomView; agendas: Array<{ id: string; number: number; title: string; state: string; result: string | null }>; messages: Array<{ role: string; text: string; botId?: string; chatId?: string; botName?: string; state?: string; steered?: boolean; to?: Array<{ name: string }>; notice?: { kind: string } }> };
+type RoomView = { id: string; name: string; state: string; asking?: boolean; hostBotId: string | null; space: { id: string; name: string } | null; bots: Array<{ botId: string; name: string; host: boolean }>; openAgendas: number };
+type RoomDetail = { room: RoomView; agendas: Array<{ id: string; number: number; title: string; state: string; result: string | null }>; messages: Array<{ role: string; text: string; botId?: string; chatId?: string; botName?: string; state?: string; steered?: boolean; to?: Array<{ name: string }>; notice?: { kind: string }; call?: { kind: string; state: string } }> };
 const rooms = async () => (await api<{ items: RoomView[] }>("/api/v1/chats/rooms")).items;
 const detailOf = (id: string) => api<RoomDetail>(`/api/v1/chats/rooms/${id}`);
 /** 봇이 제 차례 안에서 부르는 `relay room`. 차례를 띄울 때 Relay가 넣는 환경 변수를 그대로 준다. */
@@ -19,7 +19,7 @@ function roomCli(args: string[], inside?: { botId: string; chatId: string }) {
     env: { ...spawnEnv, ...(inside ? { RELAY_BOT_ID: inside.botId, RELAY_CHAT_ID: inside.chatId, RELAY_RUN_ID: "run-test" } : {}) } });
   return { status: result.status, data: JSON.parse(result.stdout || result.stderr) };
 }
-const makeBot = async (name: string, description = ""): Promise<Bot> => (await api("/api/v1/bots/native", { name, description, level: "work", projectPaths: [env.dir] })).bot;
+const makeBot = async (name: string, description = "", extra: Record<string, unknown> = {}): Promise<Bot> => (await api("/api/v1/bots/native", { name, description, level: "work", projectPaths: [env.dir], ...extra })).bot;
 /** 봇이 저장소에 등록될 때까지 기다렸다가 만든다. */
 async function eventually<T>(page: Page, make: () => Promise<T>): Promise<T> {
   for (const deadline = Date.now() + 20_000; ; ) {
@@ -306,5 +306,133 @@ test("봇이 relay room으로 방을 보고, 안건에 자료를 잇고, 안건�
   const again = roomCli(["agenda", "done"], inside);
   expect(again.status).not.toBe(0);
   expect((await detailOf(room.id)).agendas).toMatchObject([{ number: 1, state: "done", result: "카드 결제부터 구현합니다." }]);
+  expect(errors).toEqual([]);
+});
+
+test("방장이 일을 맡기고 봇이 검토를 요청하면 누가 누구에게 시켰는지 방에 보이고, 방장이 봇을 들인다", async ({ page }) => {
+  const lead = await makeBot("기획 봇", "일을 나누고 조율한다"), dev = await makeBot("개발 봇", "구현을 맡는다"), review = await makeBot("검토 봇", "읽고 따진다");
+  await makeBot("디자인 봇", "화면을 그린다");
+  const room = await makeRoom(page, "결제 기능 검토", null, lead, [dev, review]);
+  await page.addInitScript((id) => localStorage.setItem("relay-messenger-v1", JSON.stringify({ room: id })), room.id);
+  const { errors, app, input, send, replies } = await open(page);
+  await input.fill("결제 실패를 고쳐 줘");
+  await send.click();
+  await expect(replies).toHaveCount(1);
+  const first = (await settled(page, room.id)).messages.find((message) => message.role === "bot")!;
+  const host = { botId: lead.id, chatId: first.chatId! };
+
+  // 방장이 일을 맡긴다. 맡은 봇이 방의 차례로 받고, 끝나면 결과가 방장에게 새 차례로 돌아온다.
+  const assigned = roomCli(["assign", "개발 봇", "결제", "재시도", "로직을", "고쳐", "줘"], host);
+  expect(assigned.status, JSON.stringify(assigned.data)).toBe(0);
+  expect(assigned.data.call).toMatchObject({ kind: "assign", to: "개발 봇" });
+  const task = app.locator('.msgr-call[data-kind="assign"]');
+  await expect(task).toContainText("기획 봇");
+  await expect(task).toContainText("개발 봇");
+  await expect(task.locator(".msgr-tag").first()).toHaveText("일 맡김");
+  await expect(task.locator(".msgr-call-text")).toHaveText("결제 재시도 로직을 고쳐 줘");
+  await expect(app.locator('.msgr-notice[data-kind="report"]')).toContainText("개발 봇의 결과를 기획 봇에게 전달", { timeout: 20_000 });
+  await expect(replies).toHaveCount(3, { timeout: 20_000 });
+  const reported = await settled(page, room.id);
+  expect(reported.messages.filter((message) => message.role !== "notice").map((message) => message.role === "call" ? `${message.call!.kind}:${message.call!.state}` : message.role === "bot" ? message.botName : "user"))
+    .toEqual(["user", "기획 봇", "assign:done", "개발 봇", "report:done", "기획 봇"]);
+  // 방장은 돌아온 결과를 읽고 답한다.
+  expect(reported.messages.at(-1)!.text).toContain("맡은 일을 끝냈습니다");
+
+  // 참여 봇은 일을 맡기지 못하고, 묻거나 검토를 요청한다. 답은 기다렸다가 그 자리에서 받는다.
+  const work = reported.messages.find((message) => message.role === "bot" && message.botId === dev.id)!;
+  const member = { botId: dev.id, chatId: work.chatId! };
+  const refused = roomCli(["assign", "검토 봇", "이것도 해 줘"], member);
+  expect(refused.status).not.toBe(0);
+  expect(refused.data.error).toMatchObject({ code: "FORBIDDEN" });
+  const asked = roomCli(["ask", "검토 봇", "이 변경을 검토해 줘"], member);
+  expect(asked.status, JSON.stringify(asked.data)).toBe(0);
+  expect(asked.data.call).toMatchObject({ kind: "ask", state: "done", to: "검토 봇" });
+  expect(asked.data.call.reply).toContain("이 변경을 검토해 줘");
+  const question = app.locator('.msgr-call[data-kind="ask"]');
+  await expect(question.locator(".msgr-tag").first()).toHaveText("질문·검토 요청");
+  await expect(replies).toHaveCount(4);
+  // 기다려 받은 답은 새 차례를 만들지 않는다.
+  const after = await settled(page, room.id);
+  expect(after.messages.filter((message) => message.role === "call").map((message) => message.call!.kind)).toEqual(["assign", "report", "ask"]);
+  expect(after.messages.filter((message) => message.role === "bot")).toHaveLength(4);
+  await shot(page, "messenger-14-calls");
+  await task.scrollIntoViewIfNeeded();
+  await shot(page, "messenger-14a-assign");
+  await question.scrollIntoViewIfNeeded();
+  await shot(page, "messenger-14b-ask");
+
+  // 방장이 이미 있는 봇을 방에 들인다. 없는 봇을 만들지는 못한다.
+  expect(roomCli(["invite", "없는 봇"], host).status).not.toBe(0);
+  expect(roomCli(["invite", "디자인 봇"], member).data.error).toMatchObject({ code: "FORBIDDEN" });
+  expect(roomCli(["invite", "디자인 봇"], host).status).toBe(0);
+  await expect(app.locator(".msgr-member")).toHaveText(["기획 봇", "개발 봇", "검토 봇", "디자인 봇"]);
+  await expect(app.locator('.msgr-notice[data-kind="bots-changed"]')).toContainText("기획 봇이 들임");
+  expect(errors).toEqual([]);
+});
+
+test("허락을 기다리는 봇은 확인 필요로 보이고, 대화방 예약은 방의 차례로 돌며 스페이스가 바뀌면 다시 확인한다", async ({ page }) => {
+  const lead = await makeBot("기획 봇", "일을 나누고 조율한다", { ask: true }), dev = await makeBot("개발 봇", "구현을 맡는다");
+  const room = await makeRoom(page, "운영 점검", null, lead, [dev]);
+  await page.addInitScript((id) => localStorage.setItem("relay-messenger-v1", JSON.stringify({ room: id })), room.id);
+  const { errors, app, input, send, replies } = await open(page);
+
+  // 허락을 기다리는 동안 방 목록과 봇 표식에 보인다. 허락하면 걷힌다.
+  await input.fill("원격에 올려 줘 #ask");
+  await send.click();
+  const card = app.locator(".chat-ask");
+  await expect(card).toContainText("허락이 필요합니다", { timeout: 20_000 });
+  await expect(app.locator(".msgr-member[data-asking]")).toHaveText("기획 봇");
+  await expect(app.locator(`.msgr-room[data-room="${room.id}"] .chat-bot-tag`)).toHaveText("확인 필요");
+  await shot(page, "messenger-15-asking");
+  await card.getByRole("button", { name: "허락", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  expect((await settled(page, room.id)).room.asking).toBeUndefined();
+  await expect(app.locator(".msgr-member[data-asking]")).toHaveCount(0);
+
+  // 대화방 예약을 만든다: 받는 봇은 방장이 기본이다.
+  await app.locator(".msgr-head").getByRole("button", { name: "대화방 예약" }).click();
+  const plans = page.locator(".msgr-schedules");
+  await expect(plans).toContainText("아직 예약이 없습니다");
+  await plans.getByRole("button", { name: "새 예약" }).click();
+  await expect(plans.getByRole("combobox", { name: "받는 봇" })).toContainText("방장 (기획 봇)");
+  await plans.getByLabel("시킬 말").fill("밤사이 실패한 결제를 정리해 줘");
+  await plans.getByLabel("이름").fill("아침 점검");
+  await shot(page, "messenger-16-schedule-form");
+  await plans.getByRole("button", { name: "예약 만들기" }).click();
+  const plan = plans.locator(".botset-schedule");
+  await expect(plan).toContainText("아침 점검");
+  await expect(plan).toContainText("방장 기획 봇에게");
+  await shot(page, "messenger-17-schedules");
+
+  // 지금 돌리면 방에 예약이 시킨 말과 방장의 답이 남고, 안건이 예약의 이름으로 열린다.
+  const before = await replies.count();
+  await plan.getByRole("button", { name: "지금 실행" }).click();
+  await page.keyboard.press("Escape");
+  await expect(plans).toHaveCount(0);
+  const ordered = app.locator('.msgr-call[data-kind="schedule"]');
+  await expect(ordered).toContainText("예약 「아침 점검」", { timeout: 20_000 });
+  await expect(ordered.locator(".msgr-call-text")).toHaveText("밤사이 실패한 결제를 정리해 줘");
+  await expect(replies).toHaveCount(before + 1, { timeout: 20_000 });
+  const ran = await settled(page, room.id);
+  expect(ran.agendas.at(-1)).toMatchObject({ state: "open" });
+  await expect(app.locator(".msgr-head .msgr-plans")).toHaveAttribute("data-count", "1");
+  await shot(page, "messenger-18-scheduled");
+
+  // 방의 스페이스를 바꾸면 예약은 새 위치를 확인하기 전에는 돌지 않는다.
+  const work = path.join(env.dir, "ops");
+  mkdirSync(work, { recursive: true });
+  const space = await makeSpace(page, "운영", [lead, dev], work);
+  await api(`/api/v1/chats/rooms/${room.id}`, { spaceId: space.id });
+  await expect(app.locator(".msgr-head .chat-subtitle")).toContainText("운영");
+  await expect(app.locator(".msgr-head .msgr-plans")).toHaveAttribute("data-warn", "true");
+  await app.locator(".msgr-head .msgr-plans").click();
+  await expect(plan.locator(".msgr-schedule-moved")).toContainText("확인하기 전에는 돌지 않습니다");
+  await expect(plan.getByRole("button", { name: "지금 실행" })).toBeDisabled();
+  await shot(page, "messenger-19-schedule-moved");
+  await plan.getByRole("button", { name: "지금 위치로 확인" }).click();
+  await expect(plan.locator(".msgr-schedule-moved")).toHaveCount(0);
+  await expect(plan.getByRole("button", { name: "지금 실행" })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(app.locator(".msgr-head .msgr-plans")).not.toHaveAttribute("data-warn", "true");
   expect(errors).toEqual([]);
 });

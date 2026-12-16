@@ -17,9 +17,14 @@ export const MAX_BOT_SCHEDULE_TEXT = 20_000;
 export const MIN_BOT_SCHEDULE_MINUTES = 5;
 export const MAX_BOT_SCHEDULE_MINUTES = 7 * 24 * 60;
 
+/** 대화방 예약의 대상. host면 돌 때의 방장이, bot이면 이 예약의 봇이 받는다. spaceId는 예약을 저장했을 때의 방의 스페이스이고, 방의 스페이스가 달라지면 다시 저장해 확인할 때까지 돌지 않는다. */
+export type BotScheduleRoom = { id: string; name: string; target: "host" | "bot"; spaceId: string | null; workDir: string | null };
+
 export type BotSchedule = {
   id: string;
   botId: string;
+  /** 대화방 예약이면 그 방. 답은 채팅이 아니라 방에 쌓인다. */
+  room?: BotScheduleRoom | null;
   title: string;
   /** 봇에게 시킬 말. */
   text: string;
@@ -39,7 +44,7 @@ export type BotSchedule = {
 };
 /** 화면이 받는 예약 하나. running은 그 채팅에서 봇이 지금 답하는 중인지다. */
 export type BotScheduleView = BotSchedule & { running: boolean };
-export type BotScheduleInput = { title: string; text: string; rule: BotScheduleRule; keep: boolean; enabled: boolean };
+export type BotScheduleInput = { title: string; text: string; rule: BotScheduleRule; keep: boolean; enabled: boolean; room?: BotScheduleRoom | null };
 export type BotScheduleListResponse = { schemaVersion: 1; items: BotScheduleView[] };
 export type BotScheduleResponse = { schemaVersion: 1; schedule: BotScheduleView };
 
@@ -81,7 +86,7 @@ export function botScheduleTitle(text: string): string {
 /** 예약 만들기·고치기의 본문. partial이면 준 항목만 돌려준다(고치기). */
 export function parseBotScheduleInput(value: unknown, partial = false): Partial<BotScheduleInput> {
   if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
-  for (const key of Object.keys(value)) if (!["title", "text", "rule", "keep", "enabled"].includes(key)) invalid(`요청: 허용하지 않는 항목입니다: ${key}`);
+  for (const key of Object.keys(value)) if (!["title", "text", "rule", "keep", "enabled", "room"].includes(key)) invalid(`요청: 허용하지 않는 항목입니다: ${key}`);
   const result: Partial<BotScheduleInput> = {};
   if (!partial || value.text !== undefined) {
     if (typeof value.text !== "string" || !value.text.trim()) invalid("text: 봇에게 시킬 말을 적어 주세요.");
@@ -104,7 +109,19 @@ export function parseBotScheduleInput(value: unknown, partial = false): Partial<
     if (value[key] !== undefined && typeof value[key] !== "boolean") invalid(`${key}: boolean이어야 합니다.`);
     result[key] = value[key] === undefined ? key === "enabled" : value[key] as boolean;
   }
+  if (value.room !== undefined) result.room = parseBotScheduleRoom(value.room);
   return result;
+}
+
+const ROOM_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;
+export function parseBotScheduleRoom(value: unknown): BotScheduleRoom | null {
+  if (value === null) return null;
+  if (!isRecord(value)) invalid("room: 객체이거나 null이어야 합니다.");
+  if (typeof value.id !== "string" || !ROOM_ID.test(value.id)) invalid("room.id: ID 형식이 아닙니다.");
+  if (value.target !== "host" && value.target !== "bot") invalid("room.target: host, bot 가운데 하나여야 합니다.");
+  if (value.spaceId !== null && value.spaceId !== undefined && (typeof value.spaceId !== "string" || !ROOM_ID.test(value.spaceId))) invalid("room.spaceId: ID 형식이 아닙니다.");
+  const name = typeof value.name === "string" ? Array.from(value.name.replace(/[\x00-\x1f\x7f]+/g, " ").trim()).slice(0, 60).join("") : "";
+  return { id: value.id as string, name, target: value.target as "host", spaceId: (value.spaceId as string | null | undefined) ?? null, workDir: typeof value.workDir === "string" && value.workDir.length <= 2_000 ? value.workDir : null };
 }
 
 /**

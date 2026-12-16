@@ -6,20 +6,20 @@ import { invalid } from "./errors.js";
  * 상태를 정하는 저장소가 회차·단계마다 한 줄만 남기고, 받는 기기마다 한 번씩 보낸다.
  */
 
-/** 알림의 종류. schedule_start만 시작 단계이고 나머지는 끝 단계다. */
-export const NOTIFY_KINDS = ["schedule_start", "done", "stopped", "failed", "schedule_failed"] as const;
+/** 알림의 종류. schedule_start는 시작 단계, asking은 봇이 허락이나 답을 기다리기 시작한 때(회차마다 한 번), 나머지는 끝 단계다. */
+export const NOTIFY_KINDS = ["schedule_start", "done", "stopped", "failed", "schedule_failed", "asking"] as const;
 export type NotifyKind = (typeof NOTIFY_KINDS)[number];
-export type NotifyStage = "start" | "terminal";
-export const notifyStageOf = (kind: NotifyKind): NotifyStage => (kind === "schedule_start" ? "start" : "terminal");
+export type NotifyStage = "start" | "ask" | "terminal";
+export const notifyStageOf = (kind: NotifyKind): NotifyStage => (kind === "schedule_start" ? "start" : kind === "asking" ? "ask" : "terminal");
 
 /** 푸시 서비스가 붙잡아 둘 시간. 늦게 닿은 시작 알림은 새 소식이 아니므로 짧게 둔다. */
-export const NOTIFY_TTL_MS: Record<NotifyStage, number> = { start: 60_000, terminal: 24 * 60 * 60_000 };
+export const NOTIFY_TTL_MS: Record<NotifyStage, number> = { start: 60_000, ask: 60 * 60_000, terminal: 24 * 60 * 60_000 };
 
 /** 기기마다 고르는 것. 처음에는 세 가지를 모두 받고, 작업명은 잠금 화면에 보이지 않게 꺼 둔다. */
 export type NotifyPrefs = { onStart: boolean; onDone: boolean; onFail: boolean; showTitle: boolean };
 export const NOTIFY_DEFAULT_PREFS: NotifyPrefs = { onStart: true, onDone: true, onFail: true, showTitle: false };
 
-/** 이 종류를 이 기기가 받기로 했는지. 중단과 실패는 한 설정으로 묶는다. */
+/** 이 종류를 이 기기가 받기로 했는지. 중단·실패와, 사람의 확인을 기다리는 일은 한 설정으로 묶는다. */
 export const notifyWanted = (prefs: NotifyPrefs, kind: NotifyKind): boolean =>
   kind === "schedule_start" ? prefs.onStart : kind === "done" ? prefs.onDone : prefs.onFail;
 
@@ -55,7 +55,7 @@ export type NotifyTargetResponse = { schemaVersion: 1; id: string; kind: NotifyK
 export type NotifyOccurrenceInput = { scheduleId: string; plannedAt: number; botId: string | null; title: string; threadId: string | null; error: string | null; at: number };
 
 export const NOTIFY_TITLES: Record<NotifyKind, string> = {
-  schedule_start: "예약 작업 시작", done: "작업 완료", stopped: "작업 중단", failed: "작업 실패", schedule_failed: "예약 실행 실패",
+  schedule_start: "예약 작업 시작", done: "작업 완료", stopped: "작업 중단", failed: "작업 실패", schedule_failed: "예약 실행 실패", asking: "확인 필요",
 };
 
 export const NOTIFY_DEFAULT_ZONE = "Asia/Seoul";
@@ -100,6 +100,7 @@ export function notifyText(kind: NotifyKind, input: { name: string | null; at: n
     : kind === "done" ? (name ? `${name}작업이 끝났어요.` : "맡긴 작업이 끝났어요.")
     : kind === "stopped" ? `요청에 따라 ${name}작업을 멈췄어요.`
     : kind === "failed" ? `${name}작업을 완성하지 못했어요. 원인을 확인해 주세요.`
+    : kind === "asking" ? `${name}작업이 허락이나 답을 기다리고 있어요.`
     : `${planned}예약 ${name}작업을 시작하지 못했어요.`;
   return { title: NOTIFY_TITLES[kind], body: `${line} · ${notifyClock(input.at, input.timeZone)}` };
 }

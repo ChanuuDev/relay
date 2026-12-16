@@ -2,9 +2,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
 import {
-  botScheduleRuleLabel, botScheduleTimeLabel, parseBotScheduleInput, WEEKDAY_LABELS, type BotSchedule, type BotScheduleInput, type BotScheduleRule, type BotScheduleView,
+  botScheduleRuleLabel, botScheduleTimeLabel, parseBotScheduleInput, WEEKDAY_LABELS, type BotSchedule, type BotScheduleInput, type BotScheduleRoom, type BotScheduleRule, type BotScheduleView, type ChatRoomsResponse,
   NATIVE_BOT_EFFORTS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS, NATIVE_BOT_REVISION_BY_LABELS, nativeBotCanAsk, nativeBotEngineNote, nativeBotMcpServers, nativeBotRevision, nativeBotSkillName, parseNativeBotInput, parseNativeBotSoul, type NativeBot, type NativeBotInput, type NativeBotView,
 } from "@relay/core";
+import { ChatLink } from "../../chat/chat-link";
 import { loadConfig } from "../../config";
 import { invalid, RelayError } from "../../errors";
 import { createNativeBot, createSchedule, nativeBotList, nativeBotView, removeNativeBot, runScheduleNow, updateNativeBot } from "./api";
@@ -245,7 +246,20 @@ export function botCommands(program: Command, tools: Tools) {
     });
 }
 
-type ScheduleFlags = { title?: string; text?: string; textFile?: string; daily?: string; days?: string; every?: string; at?: string; keep?: boolean; enable?: boolean; disable?: boolean };
+type ScheduleFlags = { title?: string; text?: string; textFile?: string; daily?: string; days?: string; every?: string; at?: string; keep?: boolean; enable?: boolean; disable?: boolean; room?: string; roomHost?: boolean };
+
+/** `--room <방>`이 가리키는 대화방. 지금의 스페이스와 작업 디렉토리를 함께 적어 두어, 그 위치가 바뀌면 다시 확인하기 전에는 돌지 않게 한다. */
+async function roomOf(command: Command, o: ScheduleFlags): Promise<BotScheduleRoom | undefined> {
+  if (o.room === undefined) { if (o.roomHost) invalid("--room-host는 --room과 함께 씁니다."); return undefined; }
+  const config = loadConfig(command.optsWithGlobals().dataDir);
+  if (!config.chat) invalid("대화방 예약은 채팅을 서버 저장소에 두는 PC에서만 씁니다.");
+  const link = new ChatLink(config);
+  const { items } = await link.read<ChatRoomsResponse>(`/api/v1/chats/rooms?device=${encodeURIComponent(link.deviceId)}`);
+  const matches = items.filter((item) => item.id === o.room || item.name === o.room);
+  if (matches.length !== 1) throw new RelayError("NOT_FOUND", matches.length ? `이름이 같은 대화방이 여럿입니다. ID로 정해 주세요: ${matches.map((item) => item.id).join(", ")}` : `이 PC의 대화방을 찾을 수 없습니다: ${o.room}`, 3, 404);
+  const found = matches[0]!;
+  return { id: found.id, name: found.name, target: o.roomHost ? "host" : "bot", spaceId: found.space?.id ?? null, workDir: found.space?.workDir ?? null };
+}
 
 /** 「평일」「월,수,금」「토일」을 요일 번호로. */
 function daysOf(value: string): number[] {
@@ -294,7 +308,8 @@ function scheduleBody(o: ScheduleFlags): Record<string, unknown> {
 
 function scheduleLine(item: BotScheduleView, botName: string): string {
   const state = item.running ? "도는 중" : item.nextAt !== null ? `다음 ${botScheduleTimeLabel(item.nextAt)}` : item.rule.kind === "once" && item.lastAt !== null ? "마침" : "꺼짐";
-  return [`- ${item.title} · ${botName} · ${botScheduleRuleLabel(item.rule)} · ${state}${item.keep ? " · 이어 가기" : ""} · ID: ${item.id}`,
+  const where = item.room ? ` · 대화방 「${item.room.name || item.room.id}」${item.room.target === "host" ? "(방장에게)" : ""}` : "";
+  return [`- ${item.title} · ${botName}${where} · ${botScheduleRuleLabel(item.rule)} · ${state}${item.keep ? " · 이어 가기" : ""} · ID: ${item.id}`,
     ...(item.lastError ? [`  ! ${item.lastError}`] : [])].join("\n");
 }
 
@@ -310,7 +325,8 @@ function scheduleCommands(bot: Command, tools: Tools) {
   const timing = (command: Command) => command
     .option("--daily <HH:MM>", "정한 시각에. 요일은 --days로 고른다").option("--days <days>", "평일 | 주말 | 매일 | 월,수,금")
     .option("--every <interval>", "주기: 30m, 2h, 1d (5분부터)").option("--at <time>", "한 번: \"2026-12-24 09:00\"")
-    .option("--title <title>", "예약 이름 (비우면 시킬 말의 첫 줄)");
+    .option("--title <title>", "예약 이름 (비우면 시킬 말의 첫 줄)")
+    .option("--room <room>", "대화방 예약: 방의 이름이나 ID. 답이 그 방에 쌓인다 (고칠 때 다시 주면 방의 지금 위치를 확인한 것으로 친다)").option("--room-host", "그 방의 방장에게 보낸다 (기본은 이 봇이 방에서 받는다)");
 
   schedule.command("list [bot]").description("예약 목록 (봇을 주면 그 봇의 것만)").action(async (query: string | undefined, _o, c: Command) => {
     const data = await withBots(c, false, (bots) => {
@@ -326,7 +342,8 @@ function scheduleCommands(bot: Command, tools: Tools) {
     .action(async (query: string, o: ScheduleFlags, c: Command) => {
       const body = scheduleBody(o);
       if (!body.rule) invalid("언제 돌지 --daily·--every·--at 가운데 하나로 정해 주세요.");
-      const input = parseBotScheduleInput(body) as BotScheduleInput;
+      const room = await roomOf(c, o);
+      const input = parseBotScheduleInput(room ? { ...body, room } : body) as BotScheduleInput;
       const data = await withBots(c, true, (bots) => {
         const found = resolveBot(bots, query);
         return { schemaVersion: 1 as const, schedule: bots.adapter.scheduleView(createSchedule(bots, found, input)), botName: found.name };
@@ -338,7 +355,8 @@ function scheduleCommands(bot: Command, tools: Tools) {
     .option("--text <text>", "봇에게 시킬 말").option("--text-file <path>", "시킬 말이 든 UTF-8 파일")
     .option("--keep", "앞선 대화를 이어 간다").option("--no-keep", "매번 새로 시작한다").option("--enable", "켜기").option("--disable", "끄기")
     .action(async (id: string, o: ScheduleFlags, c: Command) => {
-      const body = scheduleBody(o);
+      const room = await roomOf(c, o);
+      const body = { ...scheduleBody(o), ...(room ? { room } : {}) };
       if (!Object.keys(body).length) invalid("바꿀 항목을 하나 이상 주세요. relay bot schedule edit --help");
       const patch = parseBotScheduleInput(body, true);
       const data = await withBots(c, true, (bots) => {

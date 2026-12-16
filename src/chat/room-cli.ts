@@ -1,16 +1,17 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
-import { ROOM_LINK_KINDS, resolveTask, type ChatRoomAgenda, type ChatRoomLinkKind, type ChatRoomSelf, type ChatRoomSelfResponse } from "@relay/core";
+import { MAX_ROOM_CALL_WAIT_SECONDS, ROOM_CALL_WAIT_SECONDS, ROOM_LINK_KINDS, resolveTask, type ChatRoomAgenda, type ChatRoomLinkKind, type ChatRoomSelf, type ChatRoomSelfResponse } from "@relay/core";
 import { loadConfig } from "../config";
 import { invalid, RelayError } from "../errors";
 import { withTasks } from "../planner/task-cli";
 import { ChatLink } from "./chat-link";
 
 /*
- * `relay room`: 대화방(Messenger)에서 도는 봇이 그 방을 보고, 안건에 자료를 잇고, 안건을 닫는다.
- * 어느 방인지는 실행 환경에서 읽는다(Relay가 차례를 띄울 때 넣는 RELAY_BOT_ID·RELAY_CHAT_ID). 다른 방은 가리킬 수 없고,
- * 방을 만들거나 봇을 넣고 빼는 일은 주인이 Messenger에서 한다.
+ * `relay room`: 대화방(Messenger)에서 도는 봇이 그 방을 보고, 안건에 자료를 잇고, 안건을 닫고, 방의 다른 봇에게 일을 맡기거나 묻는다.
+ * 어느 방인지는 실행 환경에서 읽는다(Relay가 차례를 띄울 때 넣는 RELAY_BOT_ID·RELAY_CHAT_ID). 다른 방은 가리킬 수 없다.
+ * 방을 만들거나 봇을 빼는 일은 주인이 Messenger에서 하고, 방장은 이미 있는 봇을 방에 들일 수 있다.
  */
 
 type Tools = { asciiJson: (value: unknown) => string };
@@ -50,11 +51,63 @@ function roomText(data: ChatRoomSelfResponse): string {
     ...(data.agendas.length ? data.agendas.flatMap((agenda) => agendaLines(agenda, agenda.id === data.agenda?.id)) : ["열린 안건이 없습니다."]),
     "",
     "지난 대화: relay room history · 자료 잇기: relay room link task|note|event <ID> · 안건 닫기: relay room agenda done --result \"<결과>\"",
+    "다른 봇에게 묻기·검토 요청: relay room ask <봇> \"<물을 것>\" · 일 맡기기(방장): relay room assign <봇> \"<맡길 일>\" · 봇 들이기(방장): relay room invite <봇>",
   ].join("\n");
 }
 
+type CallFlags = { file?: string; wait?: boolean; timeout?: string };
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const live = (data: ChatRoomSelfResponse) => data.call?.state === "waiting" || data.call?.state === "running";
+
+/**
+ * 방의 다른 봇을 부른다. wait면 답이 끝날 때까지 기다렸다가 답을 그대로 보이고, 시간 안에 끝나지 않으면 더 기다리지 않는다(그 뒤의 답은 새 차례로 돌아온다).
+ * 기다리는 동안 이 명령이 끊겨도 결과는 사라지지 않는다. 가져가지 못한 답은 저장소가 새 차례로 돌려준다.
+ */
+async function callBot(command: Command, tools: Tools, kind: "assign" | "ask", bot: string, words: string[], o: CallFlags, wait: boolean): Promise<void> {
+  if (o.file !== undefined && words.length) invalid("시킬 말은 인자나 --file 가운데 하나로만 줍니다.");
+  let text = words.join(" ");
+  if (o.file !== undefined) { try { text = readFileSync(path.resolve(o.file), "utf8").replace(/^\uFEFF/, ""); } catch { invalid(`파일을 읽을 수 없습니다: ${o.file}`); } }
+  if (!text.trim()) invalid(kind === "assign" ? "맡길 일을 적어 주세요: relay room assign <봇> \"<맡길 일>\"" : "물을 것을 적어 주세요: relay room ask <봇> \"<물을 것>\"");
+  const seconds = o.timeout === undefined ? ROOM_CALL_WAIT_SECONDS : Number(o.timeout);
+  if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > MAX_ROOM_CALL_WAIT_SECONDS) invalid(`--timeout은 1부터 ${MAX_ROOM_CALL_WAIT_SECONDS}까지의 초여야 합니다.`);
+  let data = await ask(command, { action: "call", kind, to: bot, text, wait, requestId: `rc_${randomUUID().replaceAll("-", "")}` });
+  if (wait && data.call && live(data)) {
+    const end = Date.now() + seconds * 1_000, callId = data.call.id;
+    // 금방 끝나는 답은 금방 받게, 처음에는 자주 묻고 차츰 뜸하게 묻는다.
+    for (let pause = 400; ; pause = Math.min(2_000, pause * 2)) {
+      await sleep(Math.max(100, Math.min(pause, end - Date.now())));
+      const late = Date.now() >= end;
+      // 잠깐의 연결 오류로는 기다리기를 그만두지 않는다. 마지막 물음까지 실패하면 그 오류를 그대로 알린다.
+      try { data = await ask(command, { action: "call-result", callId, detach: late }); } catch (error) { if (late) throw error; continue; }
+      if (late || !live(data)) break;
+    }
+  }
+  const call = data.call;
+  const text2 = !call ? data.done ?? "보냈습니다."
+    : wait && call.state === "done" ? `「${call.to}」의 답:\n\n${call.reply?.trim() || "(빈 답)"}`
+    : call.state === "failed" ? `「${call.to}」이(가) ${kind === "assign" ? "맡은 일을 끝내지 못했습니다" : "답하지 못했습니다"}: ${call.error ?? "까닭을 알 수 없습니다."}`
+    : call.state === "cancelled" ? `「${call.to}」에게 보내지 않았습니다: ${call.error ?? "안건이 끝났습니다."}`
+    : data.done ?? `「${call.to}」에게 보냈습니다.`;
+  if (call && (call.state === "failed" || call.state === "cancelled")) process.exitCode = 1;
+  print(command, tools, data, text2);
+}
+
 export function roomCommands(program: Command, tools: Tools) {
-  const room = program.command("room").description("대화방(Messenger)에서 도는 봇이 그 방과 안건을 보고, 자료를 잇고, 안건을 닫는다 (Relay 봇의 차례 안에서만)");
+  const room = program.command("room").description("대화방(Messenger)에서 도는 봇이 그 방과 안건을 보고, 자료를 잇고, 안건을 닫고, 방의 다른 봇에게 맡기거나 묻는다 (Relay 봇의 차례 안에서만)");
+
+  room.command("assign <bot> [text...]").description("방장이 방의 다른 봇에게 새 일을 맡긴다. 그 봇이 끝내면 결과가 새 차례로 돌아온다 (봇의 이름이나 ID)")
+    .option("--file <path>", "맡길 일을 적은 UTF-8 파일").option("--wait", "끝날 때까지 기다렸다가 결과를 바로 받는다").option("--timeout <seconds>", `--wait로 기다릴 시간 (기본 ${ROOM_CALL_WAIT_SECONDS}초, 최대 ${MAX_ROOM_CALL_WAIT_SECONDS}초)`)
+    .action((bot: string, words: string[], o: CallFlags, c: Command) => callBot(c, tools, "assign", bot, words, o, o.wait === true));
+
+  room.command("ask <bot> [text...]").description("방의 다른 봇에게 묻거나 검토를 요청한다. 답을 기다렸다가 받고, 시간 안에 오지 않으면 답은 새 차례로 돌아온다 (봇의 이름이나 ID)")
+    .option("--file <path>", "물을 것을 적은 UTF-8 파일").option("--no-wait", "기다리지 않는다. 답은 새 차례로 돌아온다").option("--timeout <seconds>", `기다릴 시간 (기본 ${ROOM_CALL_WAIT_SECONDS}초, 최대 ${MAX_ROOM_CALL_WAIT_SECONDS}초)`)
+    .action((bot: string, words: string[], o: CallFlags, c: Command) => callBot(c, tools, "ask", bot, words, o, o.wait !== false));
+
+  room.command("invite <bot>").description("방장이 이미 있는 봇을 이 방에 들인다. 스페이스를 지정한 방이면 그 스페이스에 배치된 봇만 들인다 (새 봇은 주인이 만든다)")
+    .action(async (bot: string, _o, c: Command) => {
+      const data = await ask(c, { action: "invite", bot });
+      print(c, tools, data, data.done ?? "방에 들였습니다.");
+    });
 
   room.action(async (_o, c: Command) => {
     const data = await ask(c, { action: "show" });

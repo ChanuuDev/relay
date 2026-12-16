@@ -68,6 +68,7 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
     { id: "messenger.say", name: "방에 말하기와 봇 지목", desktop: "입력창과 「이 말을 받을 봇」, 글의 @이름", mobile: "같은 입력창", needs: "방장이나 지목한 봇", ends: "지목이 없으면 방장이 받고, 답하는 봇에게는 말을 더한다", call: ["useMessenger.send"], proof: { messenger: "이 말을 받을 봇" } },
     { id: "messenger.agenda", name: "안건 열기와 끝내기", desktop: "대화 위의 안건 띠", mobile: "같은 띠", needs: "없음", ends: "끝낸 안건의 결과가 대화에 남고 다음 말은 새 안건으로 열린다", call: ["useMessenger.openAgenda", "useMessenger.closeAgenda"], proof: { messenger: "안건 종료" } },
     { id: "messenger.run", name: "답 멈추기와 허락·질문의 답", desktop: "답의 「멈추기」와 물음 카드", mobile: "같은 단추와 카드", needs: "답하는 중인 봇", ends: "멈춘 답은 지금까지 한 일을 남긴다", call: ["useMessenger.stop", "useMessenger.answer", "useMessenger.resolve"], proof: { "messenger-stop": "멈추기" } },
+    { id: "messenger.plans", name: "대화방 예약과 봇끼리의 호출 보기", desktop: "머리 줄의 달력 단추, 대화의 호출 줄", mobile: "안건 띠의 달력 단추, 같은 호출 줄", needs: "말을 받을 수 있는 봇이 있는 방", ends: "예약이 돌면 방에 예약이 시킨 말과 답이 남고, 방의 위치가 바뀌면 확인하기 전에는 돌지 않는다", proof: { "messenger-plans": "대화방 예약" } },
   ],
 
   bots: [

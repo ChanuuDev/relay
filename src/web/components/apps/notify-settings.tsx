@@ -7,7 +7,7 @@ import type { NotifyPrefs } from "@relay/core";
 const KINDS: { key: keyof NotifyPrefs; id: string; label: string }[] = [
   { key: "onStart", id: "notify-start", label: "예약 실행 시작" },
   { key: "onDone", id: "notify-done", label: "작업 완료" },
-  { key: "onFail", id: "notify-fail", label: "중단·실패" },
+  { key: "onFail", id: "notify-fail", label: "중단·실패·확인 필요" },
 ];
 
 /** 설정 → 알림. 이 기기에서 작업 상태 알림을 받을지와, 받는 종류를 정한다. 기기마다 따로 켠다. */

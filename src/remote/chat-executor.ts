@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  CHAT_GAVE_UP_TEXT, composeChatMessage, EXECUTION_BEAT_MS, NATIVE_BOT_ENGINES, parseChatAnswer,
+  CHAT_GAVE_UP_TEXT, composeChatMessage, EXECUTION_BEAT_MS, NATIVE_BOT_ENGINES, parseChatAnswer, ROOM_PREFACE_HEAD,
   type BotSchedule, type ChatActivity, type ChatAnswerInput, type ChatAttachment, type ChatDetailResponse, type ControlResult, type ExecutionBeatResponse, type ExecutionClaim, type ExecutionControl, type ExecutionEngine, type ExecutionEvent, type ExecutionPlan,
   type ExecutionReceipt, type ExecutionRef, type ExecutionRegister, type ExecutionRunsResponse, type ExecutionStartResponse, type NativeBot, type NativeBotEngine, type SessionReport, type TurnKind,
 } from "@relay/core";
@@ -404,7 +404,8 @@ export class ChatExecutor {
     const attachments = await Promise.all(items.map((item) => this.exported(plan.threadId, item)));
     const note = missing.length ? `\n\n(이 PC에서 열 수 없는 첨부입니다: ${missing.join(", ")})` : "";
     const text = composeChatMessage({ text: plan.text, attachments }, { first: plan.kind === "chat" && plan.first && !plan.deliveryId }) + note;
-    if (plan.kind === "schedule") return { attachments, text: `${SCHEDULE_NOTE}\n\n${text}` };
+    // 대화방 예약은 방의 사정을 적은 글이 예약이 시킨 말임과 답이 방에 남음을 이미 알린다.
+    if (plan.kind === "schedule") return { attachments, text: plan.text.startsWith(ROOM_PREFACE_HEAD) ? text : `${SCHEDULE_NOTE}\n\n${text}` };
     if (plan.kind === "delivery" && plan.deliveryId) return { attachments, text: plan.text.includes(`relay inbox reply ${plan.deliveryId}`) ? `${DELIVERY_NOTE}\n\n${text}` : deliveryFollowUp(text, plan.deliveryId) };
     return { attachments, text };
   }

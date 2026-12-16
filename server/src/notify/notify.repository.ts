@@ -57,7 +57,7 @@ export async function recordNotice(tx: Db, input: NoticeInput): Promise<string |
   // 끝이 정해졌으면 아직 보내지 못한 시작 알림은 보내지 않는다.
   if (stage === "terminal") {
     await tx.update(notifyDeliveries).set({ state: "cancelled" }).where(and(eq(notifyDeliveries.userId, userId), eq(notifyDeliveries.state, "pending"),
-      sql`${notifyDeliveries.eventId} IN (SELECT e.id FROM notify_events e WHERE e.user_id = ${userId} AND e.occurrence = ${input.occurrence} AND e.stage = 'start')`));
+      sql`${notifyDeliveries.eventId} IN (SELECT e.id FROM notify_events e WHERE e.user_id = ${userId} AND e.occurrence = ${input.occurrence} AND e.stage IN ('start', 'ask'))`));
   }
   const rows = await tx.select({ endpoint: notifyEndpoints }).from(notifyEndpoints).leftJoin(apiTokens, eq(apiTokens.id, notifyEndpoints.tokenId))
     .where(and(eq(notifyEndpoints.userId, userId), isNull(apiTokens.revokedAt)));
@@ -98,6 +98,18 @@ export async function noteStarted(tx: Db, thread: Thread, turn: Turn): Promise<v
   await recordNotice(tx, {
     userId: thread.userId, occurrence, kind: "schedule_start", name: await nameOf(tx, thread, turn), threadId: thread.id, turnId: turn.id, scheduleId: turn.scheduleId, botId: turn.botId ?? thread.botId,
     deviceId: thread.executionDeviceId, plannedAt: turn.plannedAt,
+  });
+}
+
+/**
+ * 봇이 답하다가 사용자의 허락이나 답을 기다리기 시작했다. 회차마다 한 번만 알린다(같은 차례에서 다시 물어도 더 알리지 않는다).
+ * 끝이 정해지면 아직 보내지 못한 이 알림은 보내지 않는다.
+ */
+export async function noteAsking(tx: Db, thread: Thread, turn: Turn): Promise<void> {
+  const auto = autoRun(turn);
+  await recordNotice(tx, {
+    userId: thread.userId, occurrence: auto ? scheduleOccurrence(turn.scheduleId, turn.plannedAt.getTime()) : turnOccurrence(turn.id), kind: "asking", name: await nameOf(tx, thread, turn), threadId: thread.id, turnId: turn.id,
+    scheduleId: auto ? turn.scheduleId : null, botId: turn.botId ?? thread.botId, deviceId: thread.executionDeviceId, plannedAt: auto ? turn.plannedAt : null,
   });
 }
 
