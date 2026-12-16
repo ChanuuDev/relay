@@ -48,7 +48,8 @@ export class HostedPc {
   private web: ChildProcess | null = null;
 
   /** local: 이 PC의 데이터 서비스. central: 중앙 서버(파일 경로를 보내지 않는다). legacy: 아직 relay.db를 쓰고, 옮겨 갈 두 곳은 준비돼 있다. */
-  constructor(readonly place: "local" | "central" | "legacy" = "local") {}
+  /** native: `config.json`의 `bots.native`에 적을 설정. */
+  constructor(readonly place: "local" | "central" | "legacy" = "local", private readonly native?: Record<string, unknown>) {}
 
   async open() {
     const run = async (directory: string, kind: "local" | "device") => { const started = await startService(directory, kind); this.services.push(started); return started.service; };
@@ -61,6 +62,7 @@ export class HostedPc {
     writeFileSync(path.join(this.dir, "config.json"), JSON.stringify({
       schemaVersion: 2, webPort: this.port, mode: here ? "local" : "remote", ...(here ? {} : { remote: { url, token, deviceId, deviceName: "시험 PC" } }),
       ...(this.place === "legacy" ? {} : { storage: { profileVersion: 1, general: where, chat: where, storeId: "store_test", epoch: 1, ...(here ? { localRuntime: "existing" } : {}) } }),
+      ...(this.native ? { bots: { native: this.native } } : {}),
     }));
     await this.start();
     return this;

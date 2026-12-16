@@ -1,3 +1,4 @@
+import { antigravityAcp, type AcpOutcome } from "./antigravity-acp";
 import { unconsumedSteeringCount } from "./antigravity-live";
 import { AskDesk, parseAnswerLine, type RunAsks } from "./asks";
 import { claudeLive } from "./claude-live";
@@ -52,7 +53,12 @@ export type RunSpec = {
    */
   control?: string;
   /** 지킴이가 CLI의 출력을 읽어 일지로 옮기는 에이전트. claude는 지킴이가 물음을 맡는 실행에만 적는다(옛 실행은 CLI가 일지에 바로 쓴다). */
-  protocol?: "codex" | "antigravity" | "claude";
+  protocol?: "codex" | "antigravity" | "claude" | "antigravity-acp";
+  /**
+   * `antigravity-acp`인 실행에서, 사용자의 말을 보내기 전에 `agy acp`를 열지 못했을 때 대신 돌릴 기존 방식(stream-json)의 시도.
+   * 말을 보낸 뒤의 실패에는 쓰지 않는다(같은 말을 두 번 보내지 않는다).
+   */
+  fallback?: RunAttempt[];
   /**
    * 있으면 이 실행의 물음(허락과 질문)을 지킴이가 맡는다: 열고, 답을 CLI에 한 번만 전하고, 시간이 지나면 닫는다.
    * 없는 실행은 옛 방식 그대로 끝까지 돈다(실행기가 줄 파일에 `control_response`를 적고, Codex의 요청은 받지 않는다).
@@ -193,7 +199,12 @@ function feedInput(stdin: Writable, first: string, control: string, outFile: str
 /** 이어 가려던 세션이 없다는 말(차례로 Claude Code · Codex · Grok · Antigravity). 출력에 적는 CLI도, 오류 출력에 적는 CLI도 있다. */
 const SESSION_MISSING = /resume_target_not_found|No conversation found with session ID|no rollout found for thread id|Failed to restore session|conversation \\*"[^"\\]*\\*" not found/;
 
-type Ended = { code: number | null; timedOut: "timeout" | "idle_timeout" | null; error?: string; unconsumed?: (closedFile: string) => number };
+type Ended = { code: number | null; timedOut: "timeout" | "idle_timeout" | null; error?: string; unconsumed?: (closedFile: string) => number; /** `agy acp`로 돈 시도가 어떻게 끝났는지. */ acp?: AcpOutcome };
+
+/** 기존 방식으로 돌린다고 일지에 적는 줄. 진행 상태에는 영향이 없고, 어느 길로 돌았는지 남길 뿐이다. */
+export const fallbackMarker = () => JSON.stringify({ type: "relay.transport", transport: "stream-json", reason: "acp_unavailable" });
+/** 답을 적고 표준 입력을 닫았는데도 `agy acp`가 남아 있으면 끝낼 때까지 두는 시간. */
+const ACP_EXIT_MS = 3_000;
 
 function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: number | null, idleLimitMs: number | null, onChild: (pid: number) => void): Promise<Ended> {
   return new Promise((resolve) => {
@@ -228,14 +239,19 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
     const codex = spec.control && spec.protocol === "codex";
     const agy = spec.control && spec.protocol === "antigravity";
     const claude = spec.control && spec.protocol === "claude" && spec.asks;
+    const acp = spec.control && spec.protocol === "antigravity-acp";
     const journal = (line: string) => { try { if (output !== undefined) writeSync(output, `${line}\n`); } catch { /* 폴더가 지워졌다 */ } };
     // 사람의 답을 기다리는 동안은 무응답이 아니다. 마지막 물음이 닫힌 때부터 다시 잰다.
-    const desk = spec.asks && (codex || claude)
+    const desk = spec.asks && (codex || claude || acp)
       ? new AskDesk({ emit: (event) => journal(JSON.stringify(event)), approvalMs: spec.asks.approvalMs, questionMs: spec.asks.questionMs, deadline, onClear: touch })
       : null;
     // Windows 밖에서는 자식을 제 프로세스 묶음의 머리로 띄워, 멈출 때 그 묶음만 끝낼 수 있게 한다.
-    const child = spawn(spec.command, attempt.args, { cwd: spec.cwd, env: agy || spec.env ? { ...process.env, ...spec.env, ...(agy ? { RELAY_BOT_CONTROL: spec.control } : {}) } : process.env,
-      stdio: [spec.control && !agy ? "pipe" : input, codex || claude ? "pipe" : output, errors], windowsHide: true, detached: process.platform !== "win32" });
+    // `agy acp`에는 줄 파일의 자리를 넘기지 않는다. 집 폴더에 남아 있는 말 더하기 훅이 같은 말을 한 번 더 넣지 않게 한다.
+    const env = agy || acp || spec.env ? { ...process.env, ...spec.env, ...(agy ? { RELAY_BOT_CONTROL: spec.control } : {}) } : process.env;
+    if (acp) delete env.RELAY_BOT_CONTROL;
+    const piped = codex || claude || acp;
+    const child = spawn(spec.command, attempt.args, { cwd: spec.cwd, env,
+      stdio: [spec.control && !agy ? "pipe" : input, piped ? "pipe" : output, errors], windowsHide: true, detached: process.platform !== "win32" });
     let timedOut: "timeout" | "idle_timeout" | null = null;
     if (deadline !== null) {
       limitTimer = setTimeout(() => {
@@ -272,7 +288,8 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
     }
     child.once("error", (error) => finish({ code: null, timedOut, error: error.message }));
     let rpcFailed = false;
-    child.once(codex || claude ? "close" : "exit", (code) => finish({ code: rpcFailed ? 1 : code, timedOut }));
+    let bridged: (() => AcpOutcome) | null = null;
+    child.once(piped ? "close" : "exit", (code) => { const acpOutcome = bridged?.() ?? null; finish({ code: rpcFailed || acpOutcome ? 1 : code, timedOut, ...(acpOutcome ? { acp: acpOutcome } : {}) }); });
     if (child.pid) onChild(child.pid);
     if (codex && child.stdin && child.stdout) {
       const file = spec.control!;
@@ -291,6 +308,23 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
       const feed = (lines: string[]) => forward(desk ? lines.filter((line) => { const answer = parseAnswerLine(line); if (answer) desk.answer(answer); return !answer; }) : lines);
       const timer = setInterval(() => feed(tail.read(file)), FEED_MS);
       unfeed = () => { clearInterval(timer); desk?.end(); };
+    } else if (acp && child.stdin && child.stdout) {
+      const file = spec.control!;
+      const tail = new LineTail();
+      let exitTimer: ReturnType<typeof setTimeout> | null = null;
+      const bridge = antigravityAcp({
+        stdin: child.stdin, stdout: child.stdout, first: readFileSync(path.join(dir, attempt.stdin), "utf8"),
+        emit: (event) => { touch(); journal(JSON.stringify(event)); },
+        seal: () => { clearInterval(timer); try { renameSync(file, closedControl(file)); } catch { /* 이미 닫혔다 */ } return tail.read(closedControl(file)); },
+        ...(desk && spec.asks ? { asks: { desk, policy: spec.asks } } : {}),
+        note: (text) => { try { if (errors !== undefined) writeSync(errors, `${text}\n`); } catch { /* 폴더가 지워졌다 */ } },
+        onDone: () => { exitTimer ??= setTimeout(() => { if (!done && child.pid) killTree(child.pid); }, ACP_EXIT_MS); },
+      });
+      bridged = bridge.outcome;
+      // 답(`relay_answer`)은 물음의 장부에 주고, 나머지 줄만 더한 말로 넘긴다.
+      const feed = (lines: string[]) => bridge.forward(desk ? lines.filter((line) => { const answer = parseAnswerLine(line); if (answer) desk.answer(answer); return !answer; }) : lines);
+      const timer = setInterval(() => feed(tail.read(file)), FEED_MS);
+      unfeed = () => { clearInterval(timer); if (exitTimer) clearTimeout(exitTimer); bridge.stop(); };
     } else if (claude && desk && child.stdin && child.stdout) {
       const file = spec.control!;
       const tail = new LineTail();
@@ -323,29 +357,49 @@ export async function runShim(dir: string): Promise<number> {
   const deadline = spec.limitMs > 0 ? Date.now() + Math.max(1_000, spec.limitMs) : null;
   const idleLimitMs = spec.idleLimitMs && spec.idleLimitMs > 0 ? Math.max(1_000, spec.idleLimitMs) : null;
   let ended: Ended = { code: null, timedOut: null };
-  try {
-    for (const [index, attempt] of spec.attempts.slice(0, 2).entries()) {
+  /** 시도를 차례로 돌린다. 이어 가려던 세션이 없어 바로 끝났으면 둘째 시도(새 세션)로 한 번 더 돈다. */
+  const runAll = async (ran: RunSpec): Promise<Ended> => {
+    let last: Ended = { code: null, timedOut: null };
+    for (const [index, attempt] of ran.attempts.slice(0, 2).entries()) {
       // 첫 시도가 닫아 둔 줄 파일을 다시 연다.
-      if (index > 0 && spec.control && existsSync(closedControl(spec.control))) { try { renameSync(closedControl(spec.control), spec.control); } catch { /* 줄을 더 받지 못할 뿐이다 */ } }
+      if (index > 0 && ran.control && existsSync(closedControl(ran.control))) { try { renameSync(closedControl(ran.control), ran.control); } catch { /* 줄을 더 받지 못할 뿐이다 */ } }
       if (index > 0) appendFileSync(path.join(dir, OUT_FILE), `${retryMarker(attempt.sessionId)}\n`);
-      ended = await runAttempt(dir, spec, attempt, deadline, idleLimitMs, (pid) => {
+      last = await runAttempt(dir, ran, attempt, deadline, idleLimitMs, (pid) => {
         try { writeFileSync(path.join(dir, PIDS_FILE), JSON.stringify({ shim: process.pid, child: pid })); } catch { /* 알려 주지 못해도 돈다 */ }
       });
-      const missing = !ended.timedOut && !ended.error && ended.code !== 0 && SESSION_MISSING.test(`${tailText(path.join(dir, OUT_FILE))}\n${tailText(path.join(dir, ERR_FILE))}`);
-      if (!(index === 0 && missing && spec.attempts.length > 1)) break;
+      // `agy acp`는 세션이 없다는 것을 브리지가 확정해 알려 준다. 출력의 글에서 짐작하지 않는다.
+      const missing = ran.protocol === "antigravity-acp"
+        ? last.acp === "missing"
+        : !last.timedOut && !last.error && last.code !== 0 && SESSION_MISSING.test(`${tailText(path.join(dir, OUT_FILE))}\n${tailText(path.join(dir, ERR_FILE))}`);
+      if (!(index === 0 && missing && ran.attempts.length > 1)) break;
+    }
+    return last;
+  };
+  /** 끝까지 돈 방식. `agy acp`를 열지 못해 기존 방식으로 돌았으면 antigravity다. */
+  let ran = spec;
+  try {
+    ended = await runAll(spec);
+    // 사용자의 말을 보내기 전에 `agy acp`를 열지 못했다(띄우지 못한 것도 같다). 준비해 둔 기존 방식으로 돌린다.
+    const unopened = spec.protocol === "antigravity-acp" && !ended.timedOut && (ended.acp === "unopened" || Boolean(ended.error));
+    if (unopened && spec.fallback?.length) {
+      const { asks: _asks, fallback: _fallback, ...rest } = spec;
+      ran = { ...rest, protocol: "antigravity", attempts: spec.fallback };
+      appendFileSync(path.join(dir, OUT_FILE), `${fallbackMarker()}\n`);
+      ended = await runAll(ran);
     }
   } finally { clearInterval(timer); }
   // 답 없이 끝난 차례도 줄 파일을 닫는다. 그 뒤에 더한 말이 사라지지 않고 「이미 끝났다」로 돌아가게 한다.
   if (spec.control) {
     try { renameSync(spec.control, closedControl(spec.control)); } catch { /* 이미 닫혔다 */ }
     const closed = closedControl(spec.control);
-    const missed = spec.protocol === "antigravity"
+    // Codex와 `agy acp`의 닿지 못한 말은 브리지가 이미 세어 적었다.
+    const missed = ran.protocol === "antigravity"
       ? unconsumedSteeringCount(closed, `${spec.control}.cursor`)
-      : spec.protocol !== "codex" && ended.unconsumed
+      : ran.protocol !== "codex" && ran.protocol !== "antigravity-acp" && ended.unconsumed
         ? ended.unconsumed(closed)
         : 0;
     if (missed > 0) {
-      const event = spec.protocol === "antigravity" ? { event: "steer.failed", count: missed } : { type: "steer.failed", count: missed };
+      const event = ran.protocol === "antigravity" ? { event: "steer.failed", count: missed } : { type: "steer.failed", count: missed };
       appendFileSync(path.join(dir, OUT_FILE), `${JSON.stringify(event)}\n`);
     }
   }

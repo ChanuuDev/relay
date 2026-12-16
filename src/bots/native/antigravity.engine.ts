@@ -1,8 +1,9 @@
 import { homedir } from "node:os";
 import path from "node:path";
+import { acpInput } from "./antigravity-acp";
 import type { BotEngine, EngineTurn } from "./engines";
 import { RELAY_RULES } from "./permissions";
-import { blockedText, clip, deny, endTool, isRecord, missSteer, pushNote, pushTool, restart, textOf, type EngineState } from "./progress";
+import { blockedText, clip, deny, endTool, isRecord, missSteer, numberOf, pushNote, pushTool, reduceAsk, restart, textOf, type EngineState } from "./progress";
 
 /**
  * Antigravity 엔진: 봇의 한 차례를 `agy --input-format stream-json --output-format stream-json`으로 돌린다(1.5.28에서 확인).
@@ -10,6 +11,9 @@ import { blockedText, clip, deny, endTool, isRecord, missSteer, pushNote, pushTo
  * 전체 액세스는 CLI 설정을 따르고 플랜·작업에서만 `--settings`로 덮어쓴다. `agentMode`를 비우지 않으면
  * 자동 모드가 되어 명령이 그냥 돈다. `request-review`에서는 작업 폴더(집 폴더와 `--add-dir`) 안의 읽기·쓰기는 되고,
  * 그 밖의 읽기·쓰기와 명령은 허락 목록에 있어야 한다. **허락하지 않은 명령을 부르면 답 없이 차례가 끝난다.**
+ *
+ * 설정(`bots.native.antigravityTransport: "acp"`)으로 켜면 전체 액세스의 일반 채팅만 `agy acp`로 돌린다(antigravity-acp.ts).
+ * 그 차례의 일지도 같은 꼴이라 아래 리듀서가 그대로 읽는다. 플랜·작업 수준과 예약·전달은 늘 stream-json이다.
  */
 
 const ANTIGRAVITY_TESTED_VERSION = "1.5.28";
@@ -48,6 +52,13 @@ export function antigravityArguments(turn: Pick<EngineTurn, "bot" | "sessionId" 
   // 모델을 고르지 않으면 추론 강도도 정하지 않는다. 기본 모델의 이름에 이미 강도가 들어 있다.
   if (bot.model && bot.effort) args.push("--effort", bot.effort);
   if (bot.level === "full") args.push("--dangerously-skip-permissions");
+  return args;
+}
+
+/** `agy acp`로 띄울 때의 인자. 모델과 추론 강도는 인자가 아니라 세션을 연 뒤에 정한다. 전체 액세스에서만 쓴다. */
+export function antigravityAcpArguments(turn: Pick<EngineTurn, "bot">): string[] {
+  const args = ["acp", "--dangerously-skip-permissions"];
+  for (const folder of new Set(turn.bot.projectPaths)) args.push("--add-dir", folder);
   return args;
 }
 
@@ -97,6 +108,15 @@ export function reduceAntigravity(state: EngineState, line: string): void {
 
   if (event.event === "steer.failed" || event.type === "steer.failed") {
     missSteer(state, typeof event.count === "number" ? event.count : 1);
+    return;
+  }
+
+  if (reduceAsk(state, event)) return;
+
+  // `agy acp`가 알려 준 컨텍스트 사용량. 값이 온전할 때만 적는다.
+  if (event.event === "context") {
+    const used = numberOf(event.used), size = numberOf(event.size);
+    if (used !== null && size !== null && used > 0 && size > 0 && used <= size) progress.context = { used, window: size };
     return;
   }
 
@@ -151,6 +171,8 @@ export const antigravityEngine: BotEngine = {
   testedVersion: ANTIGRAVITY_TESTED_VERSION,
   live: true,
   ownsSession: true,
-  command: (turn) => ({ args: antigravityArguments(turn), settings: antigravitySettings(turn.bot, turn.attachments), stdin: antigravityLine(turn.text) }),
+  command: (turn) => turn.transport === "acp" && turn.bot.level === "full"
+    ? { args: antigravityAcpArguments(turn), stdin: acpInput({ sessionId: turn.resume ? turn.sessionId : null, cwd: turn.cwd ?? turn.home, model: turn.bot.model, effort: turn.bot.model ? turn.bot.effort : null, text: turn.text }) }
+    : { args: antigravityArguments(turn), settings: antigravitySettings(turn.bot, turn.attachments), stdin: antigravityLine(turn.text) },
   reduce: reduceAntigravity,
 };

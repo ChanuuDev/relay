@@ -34,6 +34,11 @@ export type RunPlan = {
   mcp?: string;
   /** 이 차례의 물음을 지킴이가 맡는다(live인 차례에서만). 주지 않으면 옛 방식대로 돈다. 답할 시간은 실행기가 채운다. */
   asks?: Pick<RunAsks, "permission" | "question" | "fallback" | "rules">;
+  /**
+   * Antigravity를 `agy acp`로 돌린다. attempts는 그 방식의 시도이고, 여기에는 사용자의 말을 보내기 전에 열지 못했을 때 대신 돌릴
+   * 기존 방식(stream-json)의 시도를 준다.
+   */
+  acpFallback?: RunAttemptPlan[];
 };
 
 /** 실행 폴더가 정해진 뒤의 파일 자리. n번째 시도의 글과 설정, MCP 설정(봇의 집 폴더 밖이다). */
@@ -261,6 +266,15 @@ export class BotRunner {
       const spec: RunSpec = { command: plan.command, cwd: plan.cwd, ...(plan.env && Object.keys(plan.env).length ? { env: plan.env } : {}), limitMs, ...(idleLimitMs > 0 ? { idleLimitMs } : {}), attempts, ...(this.options.beatMs ? { beatMs: this.options.beatMs } : {}) };
       if (plan.live) {
         if (input.bot.engine === "codex" || input.bot.engine === "antigravity") spec.protocol = input.bot.engine;
+        if (plan.acpFallback?.length && input.bot.engine === "antigravity") {
+          spec.protocol = "antigravity-acp";
+          spec.fallback = plan.acpFallback.slice(0, 2).map((attempt, index) => {
+            const name = `fallback${index === 0 ? "" : `-${index + 1}`}.txt`;
+            writeFileSync(path.join(dir, name), attempt.text, "utf8");
+            return { args: attempt.args, stdin: name, sessionId: attempt.sessionId };
+          });
+          if (plan.asks) spec.asks = { ...plan.asks, approvalMs: this.options.askMs ?? APPROVAL_MS, questionMs: this.options.questionMs ?? QUESTION_MS };
+        }
         // 물음을 지킴이가 맡는 실행은 여기에 적어 둔다. 적지 않은 실행(이미 도는 옛 실행 포함)은 옛 방식대로 끝까지 돈다.
         if (plan.asks && (input.bot.engine === "claude" || input.bot.engine === "codex")) {
           spec.protocol = input.bot.engine;

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { botDeliveryMessage, chatCommandTokens, nativeBotAsks, withContext, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotTarget, type ChatActivity, type ChatAnswerInput, type ChatAttachment, type ChatCommandsResponse, type ChatFilesResponse, type ChatRole, type NativeBot, type NativeBotEffort, type NativeBotEngine } from "@relay/core";
+import { botDeliveryMessage, chatCommandTokens, nativeBotAsks, withContext, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotTarget, type ChatActivity, type ChatAnswerInput, type ChatAttachment, type ChatCommandsResponse, type ChatFilesResponse, type ChatRole, type NativeBot, type NativeBotEffort, type NativeBotEngine, type NativeBotTurnKind } from "@relay/core";
 import type { ChatStore } from "../chat/chat.store";
 import type { NativeBotConfig } from "../config";
 import { RelayError } from "../errors";
@@ -98,6 +98,13 @@ const CLOSED_TEXT: Record<"expired" | "cli_cancelled" | "send_failed" | "ended",
  * 이 차례의 물음을 지킴이가 어떻게 다룰지. 화면에 물을 것이 하나도 없는 차례(예약, 전체 액세스의 전달 등)는 옛 방식대로 돈다.
  * 허락을 화면에 묻지 않는 차례에 CLI가 허락을 구하면, 전체 액세스는 그대로 받아들이고 그 밖에는 거절한다.
  */
+/**
+ * 이 차례를 `agy acp`로 돌릴지. 설정으로 켰고, Antigravity 봇의 전체 액세스 일반 채팅일 때만이다.
+ * 플랜·작업 수준은 CLI에 넘기던 허락·금지 규칙을 `agy acp`로는 그대로 지킬 수 없어 기존 방식에 둔다. 예약과 전달도 기존 방식이다.
+ */
+export const usesAcp = (config: Pick<NativeBotConfig, "antigravityTransport"> | undefined, bot: Pick<NativeBot, "engine" | "level">, kind: NativeBotTurnKind): boolean =>
+  config?.antigravityTransport === "acp" && bot.engine === "antigravity" && bot.level === "full" && kind === "chat";
+
 export function runAsks(bot: Pick<NativeBot, "engine" | "level">, asks: { permission: boolean; question: boolean }): RunPlan["asks"] {
   if (!asks.permission && !asks.question) return undefined;
   return { ...asks, fallback: bot.level === "full" ? "allow" : "deny", rules: bot.level === "work" && bot.engine === "claude" };
@@ -371,19 +378,23 @@ export class NativeBotAdapter implements BotAdapter {
       return { state: "failed", error: `봇의 집 폴더를 만들지 못했습니다: ${(error as Error).message}` };
     }
     // 허락과 질문은 따로 정한다. 예약은 사람이 화면 앞에 없을 수 있어 둘 다 받지 않고, 전달은 허락만 받는다.
-    const asks = nativeBotAsks(bot, turn.kind);
+    // `agy acp`로 도는 차례는 에이전트의 질문을 받는다(허락은 전체 액세스라 묻지 않는다).
+    const acp = usesAcp(this.options.config, bot, turn.kind);
+    const asks = acp ? { permission: false, question: true } : nativeBotAsks(bot, turn.kind);
     const prepare = (files: RunFiles) => {
-      const attempt = (index: number, id: string, resumed: boolean, text: string): EngineCommand & { text: string; sessionId: string } => {
+      const attempt = (index: number, id: string, resumed: boolean, text: string, transport?: "acp"): EngineCommand & { text: string; sessionId: string } => {
         const built = engine.command({
           bot, home, title: turn.title, text, sessionId: id, resume: resumed, attachments: turn.attachments, ask: asks.permission, question: asks.question,
+          ...(transport ? { transport } : {}),
           files: { text: files.textPath(index), settings: files.settingsPath(index), mcp: files.mcpPath },
         });
         return { ...built, args: [...(cli.prefix ?? []), ...built.args], text: built.stdin, sessionId: id };
       };
-      const attempts = [attempt(0, sessionId, resume, turn.text)];
       // 이어 가려던 세션이 없으면(세션 기록이 지워졌거나 계정이 바뀌었다) 새 세션에 앞선 대화를 실어 한 번 더 보낸다.
-      if (resume) attempts.push(attempt(1, randomUUID(), false, this.withHistory(turn.history, turn.again ?? turn.text, bot.name)));
-      return { command: cli.path, cwd: home, live: engine.live, attempts, ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}) };
+      const fresh = resume ? { id: randomUUID(), text: this.withHistory(turn.history, turn.again ?? turn.text, bot.name) } : null;
+      const built = (transport?: "acp") => [attempt(0, sessionId, resume, turn.text, transport), ...(fresh ? [attempt(1, fresh.id, false, fresh.text, transport)] : [])];
+      const attempts = built(acp ? "acp" : undefined);
+      return { command: cli.path, cwd: home, live: engine.live, attempts, ...(acp ? { acpFallback: built() } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}) };
     };
     return this.runner.enqueue({
       bot, kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId ?? null, sessionId, resume,
@@ -408,19 +419,22 @@ export class NativeBotAdapter implements BotAdapter {
     const tries = turn.sessionId ? [{ sessionId: turn.sessionId, resume: true, text }, fresh()] : [fresh()];
     const limitMs = turn.deliveryId || hasGoal(turn.said) ? this.deliveryLimitMs : this.turnLimitMs;
     // 저장소가 맡긴 차례도 같은 판정을 쓴다. 저장소가 묻지 말라고 한 차례(ask가 false)는 아무것도 묻지 않는다.
-    const allowed = nativeBotAsks(bot, turn.kind), asks = { permission: turn.ask && allowed.permission, question: turn.ask && allowed.question };
+    const acp = usesAcp(this.options.config, bot, turn.kind);
+    const allowed = acp ? { permission: false, question: true } : nativeBotAsks(bot, turn.kind), asks = { permission: turn.ask && allowed.permission, question: turn.ask && allowed.question };
     return this.runner.enqueue({
       id: turn.runId, bot, kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId, sessionId: tries[0]!.sessionId, resume: tries[0]!.resume,
       ...(limitMs ? { limitMs } : {}),
       plan: (files) => {
-        const attempts = tries.map((item, index) => {
-          const built = engine.command({
+        const built = (transport?: "acp") => tries.map((item, index) => {
+          const made = engine.command({
             bot, home, cwd, title: turn.title, text: item.text, sessionId: item.sessionId, resume: item.resume, attachments: turn.attachments, ask: asks.permission, question: asks.question,
+            ...(transport ? { transport } : {}),
             files: { text: files.textPath(index), settings: files.settingsPath(index), mcp: files.mcpPath },
           });
-          return { ...built, args: [...(cli.prefix ?? []), ...built.args], text: built.stdin, sessionId: item.sessionId };
+          return { ...made, args: [...(cli.prefix ?? []), ...made.args], text: made.stdin, sessionId: item.sessionId };
         });
-        return { command, cwd, live: engine.live, attempts, ...(attempts[0]!.env ? { env: attempts[0]!.env } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}) };
+        const attempts = built(acp ? "acp" : undefined);
+        return { command, cwd, live: engine.live, attempts, ...(acp ? { acpFallback: built() } : {}), ...(attempts[0]!.env ? { env: attempts[0]!.env } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}) };
       },
     });
   }

@@ -22,6 +22,8 @@ export type EngineTurn = {
   ask: boolean;
   /** 에이전트의 질문을 화면에서 받아 답한다. 허락과 따로 정한다(전체 액세스에서도, 「화면에서 허락받기」를 끈 봇에서도 받는다). */
   question: boolean;
+  /** Antigravity를 `agy acp`로 돌린다(설정으로 켠 전체 액세스의 일반 채팅). 없으면 기존 stream-json이다. */
+  transport?: "acp";
   /** 실행기가 이 차례의 글과 설정을 적을 자리. */
   files: { text: string; settings: string; mcp: string };
 };

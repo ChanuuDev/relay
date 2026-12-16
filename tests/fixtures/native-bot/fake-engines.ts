@@ -1,5 +1,7 @@
 // 테스트용 가짜 에이전트 CLI. Codex·Grok·Antigravity의 줄 모양을 흉내 낸다(받은 인자로 어느 것인지 안다).
 // 환경 변수 FAKE_AGENT_SCENARIO: ok | missing(이어 갈 세션이 없다) | denied(허락하지 않은 일을 하려 했다)
+// `acp`로 띄우면 Antigravity의 ACP 서버를 흉내 낸다(agy 1.5.31에서 잡은 줄 모양). 그때의 FAKE_AGENT_SCENARIO:
+// noacp(acp 명령이 없는 옛 CLI) | noinit(초기화 실패) | unreadable(이어 가지 못했으나 없는 세션인지는 모른다) | nomodel(고른 모델을 내놓지 않는다)
 export {};
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -100,6 +102,108 @@ if (args[0] === "app-server") {
     if (request.method === "account/rateLimits/read") {
       emit({ id: request.id, result: { rateLimits: { primary: { usedPercent: 6, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3_600 }, secondary: { usedPercent: 2, windowDurationMins: 10080, resetsAt: Math.floor(Date.now() / 1000) + 400_000 }, planType: "plus" } } });
       process.exit(0);
+    }
+  }
+  process.exit(0);
+}
+if (args[0] === "acp") {
+  if (scenario === "noacp") fail("unknown command \"acp\" for \"agy\"");
+  const send = (message: Record<string, unknown>) => emit({ jsonrpc: "2.0", ...message });
+  const options = (model: string, effort: string) => [
+    { id: "model", type: "select", currentValue: model, options: (scenario === "nomodel" ? ["gemini-other"] : ["gemini-fake", "gemini-other"]).map((value) => ({ value, name: value })) },
+    { id: "thought_level", type: "select", currentValue: effort, options: ["low", "high"].map((value) => ({ value, name: value })) },
+  ];
+  let sessionId = "", model = "gemini-fake", effort = "high", said = "", noted = "";
+  /** 받은 `session/prompt`의 요청 번호. 차례가 끝날 때 마지막 것에만 사용량을 실어 답한다. */
+  const prompts: number[] = [];
+  const replies = new Map<string, number>();
+  const settled = new Map<string, (result: Record<string, unknown>) => void>();
+  const update = (value: Record<string, unknown>) => send({ method: "session/update", params: { sessionId, update: value } });
+  const ask = (id: string, method: string, params: Record<string, unknown>) => new Promise<Record<string, unknown>>((resolve) => {
+    settled.set(JSON.stringify(id), resolve);
+    send({ id, method, params: { sessionId, ...params } });
+  });
+  const usage = { inputTokens: 3, outputTokens: 5, cachedReadTokens: 0, totalTokens: 8 };
+  const finish = () => {
+    const counted = said.includes("#count") ? ` [응답:${[...replies].map(([id, count]) => `${id}×${count}`).sort().join(",") || "없음"}]` : "";
+    const where = said.includes("#where") ? ` [cwd:${process.cwd()}] [control:${process.env.RELAY_BOT_CONTROL ?? "없음"}]` : "";
+    const config = said.includes("#config") ? ` [모델:${model}/${effort}]` : "";
+    for (const part of ["안티그래비티(ACP)가 받은 말: ", said + noted + counted + where + config]) update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: part }, messageId: "step-3" });
+    update({ sessionUpdate: "usage_update", used: 20_229, size: 1_048_576 });
+    const last = prompts.pop()!;
+    // 순서 역전: 뒤에 보낸 요청의 답이 먼저 오고, 앞선 요청의 답은 그 뒤에 두 번 온다.
+    if (said.includes("#invert")) { send({ id: last, result: { stopReason: "end_turn", usage } }); for (const id of prompts) { send({ id, result: { stopReason: "end_turn" } }); send({ id, result: { stopReason: "end_turn" } }); } }
+    else { for (const id of prompts) send({ id, result: { stopReason: "end_turn" } }); send({ id: last, result: { stopReason: "end_turn", usage } }); }
+    prompts.length = 0;
+  };
+  const question = (callId: string, schema: Record<string, unknown>, known = true) => {
+    const call = { toolCallId: callId, name: "ask_question", status: "pending", kind: "other", title: "Run ask_question", rawInput: { questions: [{ question: "어느 색으로 할까요?", options: ["파랑", "빨강"] }] } };
+    if (known) update({ sessionUpdate: "tool_call", ...call, status: "in_progress" });
+    return ask("1", "elicitation/create", { toolCallId: callId, mode: "form", message: "The agent has a question.", requestedSchema: { type: "object", properties: schema } }).then((result) => {
+      if (known) update({ sessionUpdate: "tool_call_update", ...call, status: "completed" });
+      const content = result.content as Record<string, string> | undefined;
+      noted += ` [답:${result.action === "accept" && content ? Object.entries(content).map(([key, value]) => `${key}=${value}`).join(",") : String(result.action ?? "없음")}]`;
+    });
+  };
+  const color = { q1: { type: "string", title: "어느 색으로 할까요?", oneOf: [{ const: "1", title: "파랑" }, { const: "2", title: "빨강" }] }, q1_other: { type: "string", title: "Other", description: "Optional free-form answer" } };
+  for await (const line of console) {
+    if (!line.trim()) continue;
+    const request = JSON.parse(line);
+    const { id, params } = request;
+    if (!request.method && id !== undefined && settled.has(JSON.stringify(id))) {
+      const key = JSON.stringify(id);
+      replies.set(key, (replies.get(key) ?? 0) + 1);
+      if (replies.get(key) === 1) settled.get(key)!(request.result ?? { error: request.error });
+      continue;
+    }
+    if (request.method === "initialize") {
+      if (scenario === "noinit") { send({ id, error: { code: -32603, message: "Authentication required" } }); continue; }
+      send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {}, close: {}, load: {}, list: {} }, promptCapabilities: { image: true } }, agentInfo: { name: "Antigravity ACP Server", version: "9.8.7" } } });
+    }
+    if (request.method === "session/new") { sessionId = process.env.FAKE_AGENT_SESSION ?? "0acb0000-0000-4000-8000-000000000001"; send({ id, result: { sessionId, configOptions: options(model, effort) } }); }
+    if (request.method === "session/resume") {
+      if (scenario === "missing" || scenario === "unreadable") { send({ id, error: { code: -32603, message: `Failed to read session ${params.sessionId}; retry, or load it with session/load` } }); continue; }
+      sessionId = params.sessionId;
+      send({ id, result: { configOptions: options(model, effort) } });
+    }
+    if (request.method === "session/load") {
+      send({ id, error: scenario === "missing" ? { code: -32002, message: `Session not found: ${params.sessionId}` } : { code: -32603, message: "Failed to rebuild agent" } });
+    }
+    if (request.method === "session/set_config_option") {
+      if (params.configId === "model") model = params.value; else effort = params.value;
+      send({ id, result: { configOptions: options(model, effort) } });
+    }
+    if (request.method === "session/prompt") {
+      const text = String(params.prompt[0].text).trim();
+      prompts.push(id);
+      if (prompts.length > 1) {
+        // 도는 중에 더한 말. 진짜 CLI처럼 앞선 요청을 사용량 없이 곧바로 끝내고, 이 요청이 차례를 잇는다.
+        said += "\n" + text;
+        if (said.includes("#drop")) process.exit(1);
+        if (said.includes("#refuse")) { send({ id: prompts.pop()!, error: { code: -32000, message: "turn already completing" } }); finish(); continue; }
+        if (!said.includes("#invert")) send({ id: prompts.shift()!, result: { stopReason: "end_turn" } });
+        setTimeout(finish, Number(process.env.FAKE_AGENT_AFTER ?? 0));
+        continue;
+      }
+      said = text;
+      if (said.includes("#fail")) { send({ id: prompts.pop()!, error: { code: -32603, message: "⚠ agent executor error: model unavailable" } }); continue; }
+      update({ sessionUpdate: "usage_update", used: 0, size: 1_048_576 });
+      update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "생각 중" }, messageId: "step-1" });
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "살펴보겠습니다." }, messageId: "step-1" });
+      const read = { toolCallId: "call_read", name: "read_file", kind: "read", title: "Read SOUL.md", rawInput: { Path: "C:\\relay\\demo\\SOUL.md" } };
+      update({ sessionUpdate: "tool_call", ...read, status: "in_progress" });
+      update({ sessionUpdate: "tool_call_update", ...read, status: "completed" });
+      update({ sessionUpdate: "tool_call", toolCallId: "9c0de000-0000-4000-8000-00000000000a:call_inner", name: "run_command", status: "in_progress", rawInput: { CommandLine: "ls" } });
+      const scene = /#(question|multi|stray|perm|steer|invert|drop|refuse|later)\b/.exec(said)?.[1];
+      const after = () => setTimeout(finish, Number(process.env.FAKE_AGENT_AFTER ?? 0));
+      if (scene === "question") void question("call_ask", color).then(after);
+      // multi: 여럿을 고르는 양식 · stray: 본 적 없는 호출에 딸려 온 양식. 둘 다 화면에 열리지 않고 취소로 돌아온다.
+      else if (scene === "multi") void question("call_ask", { q1: { type: "array", title: "모두 고르세요", items: { enum: ["a", "b"] } } }).then(after);
+      else if (scene === "stray") void question("call_unknown", color, false).then(after);
+      else if (scene === "perm") void ask("p1", "session/request_permission", { toolCall: { toolCallId: "call_write" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }, { optionId: "deny", name: "Deny", kind: "reject_once" }] })
+        .then((result) => { noted += ` [결정:${String((result.outcome as { optionId?: string })?.optionId ?? (result.outcome as { outcome?: string })?.outcome)}]`; after(); });
+      else if (scene === "later") setTimeout(finish, 5500);
+      else if (!scene) finish();
     }
   }
   process.exit(0);
