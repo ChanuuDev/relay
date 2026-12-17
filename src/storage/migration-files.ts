@@ -16,6 +16,7 @@ import m0013 from "@relay/server/drizzle/0013_spaces.sql" with { type: "text" };
 import m0014 from "@relay/server/drizzle/0014_notifications.sql" with { type: "text" };
 import m0015 from "@relay/server/drizzle/0015_rooms.sql" with { type: "text" };
 import m0016 from "@relay/server/drizzle/0016_room_calls.sql" with { type: "text" };
+import m0017 from "@relay/server/drizzle/0017_room_rules.sql" with { type: "text" };
 
 /**
  * 데이터 서비스의 스키마 SQL. relay.exe에는 서버 폴더가 없으므로 글로 묶어 두고, 서비스를 켤 때 풀어 마이그레이터에 넘긴다.
@@ -40,4 +41,5 @@ export const MIGRATION_FILES: Record<string, string> = {
   "0014_notifications.sql": m0014,
   "0015_rooms.sql": m0015,
   "0016_room_calls.sql": m0016,
+  "0017_room_rules.sql": m0017,
 };

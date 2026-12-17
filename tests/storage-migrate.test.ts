@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { TRANSFER_ENTITIES, transferEntity, type ChatDetailResponse, type ChatTargetsResponse, type NativeBotView, type TransferEntity } from "@relay/core";
+import { TRANSFER_ENTITIES, transferEntity, type ChatDetailResponse, type ChatRoomDetail, type ChatTargetsResponse, type NativeBotView, type TransferEntity } from "@relay/core";
 import v2Schema from "../src/db/migrations/002_init.sql" with { type: "text" };
 import schema from "../src/db/migrations/020_init.sql" with { type: "text" };
 import { loadConfig } from "../src/config";
@@ -341,8 +341,16 @@ describe("저장 위치를 바꾼다: relay.db → 중앙 → 이 PC → 중앙�
   }, 120_000);
 
   test("중앙에서 이 PC로 옮겨도 내용이 같고, 새로 쓴 것이 없으면 그대로 되돌린다", async () => {
+    // 중앙에 있는 동안 만든 대화방도 안건·지침·말까지 함께 옮긴다.
+    const opened = (await until(() => pc.raw<ChatRoomDetail>("/api/v1/chats/rooms", { name: "옮기는 방", spaceId: null, hostBotId: bot.id, bots: [bot.id] }), (result) => result.status < 400, "대화방 만들기")).data.room;
+    await pc.call(`/api/v1/chats/rooms/${opened.id}/rules`, { kind: "guide", text: "한국어로 답합니다." });
+    await pc.call(`/api/v1/chats/rooms/${opened.id}/messages`, { requestId: "req-move-room-1", text: "방에서 한 말", attachments: [], to: [bot.id] });
+    const roomOf = () => pc.call<ChatRoomDetail>(`/api/v1/chats/rooms/${opened.id}`), said = await until(roomOf, (detail) => detail.room.state !== "working", "방의 답이 끝나기");
     const before = await everything({ ...pc.central, deviceId: config().remote.deviceId });
     const { id } = await move("pc-postgres");
+    const moved = await roomOf();
+    expect(moved.messages.map((item) => [item.role, item.text])).toEqual(said.messages.map((item) => [item.role, item.text]));
+    expect(moved.agendas).toEqual(said.agendas); expect(moved.agendas).toHaveLength(1);
     expect(config()).toMatchObject({ mode: "local", storage: { general: "pc-postgres", chat: "pc-postgres", epoch: 2 } });
     const after = await everything(pc.service);
     // 봇의 표시용 사본은 이 PC가 다시 켜질 때 새로 쓰고, 첨부의 경로는 저장소마다 다르다.

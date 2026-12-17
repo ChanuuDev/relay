@@ -66,6 +66,12 @@ async function fill(t: TestApp) {
   const chat = await pc.start("한글 질문 🙂\n둘째 줄"); await pc.run("첫 답"); await pc.post(`/api/v1/chats/${chat.thread.id}/messages`, { text: "이어서" }); await pc.run("둘째 답");
   // 스페이스 하나에 봇을 배치하고 그 채팅을 옮겨 둔다.
   await pc.post("/api/v1/chats/spaces", { id: "spc_1", name: "스페이스", workDir: null, bots: [] }).expect(201); await t.post(`/api/v1/chats/${chat.thread.id}/space`, { spaceId: "spc_1" }).expect(200);
+  // 대화방 하나: 안건이 열리고 봇이 답했다. 봇끼리의 요청은 한 줄만 손으로 넣는다.
+  const botId = (await query<{ id: string }>(t, sql`SELECT id FROM native_bots`))[0]!.id;
+  const { room } = (await pc.post("/api/v1/chats/rooms", { name: "대화방", hostBotId: botId, bots: [botId] }).expect(201)).body;
+  await pc.post(`/api/v1/chats/rooms/${room.id}/rules`, { kind: "guide", text: "한국어로 답합니다." }).expect(201);
+  await pc.post(`/api/v1/chats/rooms/${room.id}/messages`, { requestId: "req-room-move", text: "방에서 한 말", attachments: [] }).expect(201); await pc.run("방의 답");
+  await t.db.execute(sql`INSERT INTO chat_room_calls (user_id, room_id, id, agenda_id, kind, state, from_bot_id, to_bot_id, body, request_id) SELECT user_id, room_id, 'call_1', id, 'ask', 'done', ${botId}, ${botId}, '봐 주세요', 'req-call' FROM chat_room_agendas`);
   await t.db.execute(sql`INSERT INTO bot_schedules (user_id, id, bot_id, device_id, title, text, rule, keep, enabled) SELECT ${u}, 'sch_1', id, ${pc.deviceId}, '아침', '정리해 줘', '{"kind":"daily"}', true, false FROM native_bots`);
   await t.db.execute(sql`INSERT INTO chat_handoffs (user_id, thread_id, turn_id, mode, source_epoch, char_count, policy_version, digest) SELECT user_id, thread_id, id, 'auto', 0, 10, 1, 'd' FROM chat_turns ORDER BY created_at LIMIT 1`);
   await t.db.execute(sql`INSERT INTO sessions (id, user_id, device_id, provider, agent, provider_session_id, working_directory, summary, parent_session_id, metadata, created_at, updated_at, status, pinned) VALUES

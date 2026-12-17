@@ -114,7 +114,7 @@ export function* fromSqlite(db: Database, entity: TransferEntity, context: MapCo
         return { data: {
           id: raw.id, adapter_id: raw.adapter_id, target_id: raw.target_id, target_name: raw.target_name, bot_id: native ? String(raw.target_id).replace(/^native:/, "") : null, execution_device_id: context.deviceId, agent: raw.agent, origin: legacy!.origin(raw, ref),
           title: raw.title, state: raw.state, preview: raw.preview, external_ref: withoutSession(raw.adapter_id, ref), error: raw.error, model: filled(raw.model), effort: filled(raw.effort),
-          route_version: 0, context_epoch: 0, context_start_id: null, context_policy: {}, active_engine: engine, active_session_key: null, next_seq: size.last + 1, message_count: size.n, space_id: null,
+          route_version: 0, context_epoch: 0, context_start_id: null, context_policy: {}, active_engine: engine, active_session_key: null, next_seq: size.last + 1, message_count: size.n, space_id: null, room_id: null,
           created_at: time(raw.created_at), updated_at: time(raw.updated_at), last_message_at: time(raw.last_message_at),
         } };
       }
@@ -127,12 +127,12 @@ export function* fromSqlite(db: Database, entity: TransferEntity, context: MapCo
         generation: 0, attempt_no: 1, policy_digest: null, last_event_seq: 0, prepared_at: null, queued_at: time(raw.queued_at), started_at: timeOrNull(raw.started_at), ended_at: timeOrNull(raw.ended_at), limit_ms: raw.limit_ms, reply: raw.reply, activity: jsonOrNull(raw.activity_json),
         error: raw.error, observed_model: raw.model, turns: raw.turns, cost_usd: raw.cost_usd, usage: jsonOrNull(raw.usage_json), cli_version: raw.cli_version, api_key_source: raw.api_key_source, rate: jsonOrNull(raw.rate_json), _order: order,
       } };
-      case "bot_schedules": return { data: { ...rename(raw, { rule_json: "rule" }), device_id: context.deviceId, keep: bool(raw.keep), enabled: bool(raw.enabled), next_at: timeOrNull(raw.next_at), last_at: timeOrNull(raw.last_at), created_at: time(raw.created_at), updated_at: time(raw.updated_at) } };
+      case "bot_schedules": return { data: { ...rename(raw, { rule_json: "rule" }), room: null, device_id: context.deviceId, keep: bool(raw.keep), enabled: bool(raw.enabled), next_at: timeOrNull(raw.next_at), last_at: timeOrNull(raw.last_at), created_at: time(raw.created_at), updated_at: time(raw.updated_at) } };
       default: return copy(raw);
     }
   };
   // PostgreSQL에만 있는 표다.
-  if (["chat_spaces", "chat_space_bots", "chat_turns", "chat_agent_sessions", "chat_handoffs"].includes(entity.name)) return;
+  if (entity.name.startsWith("chat_room") || ["chat_spaces", "chat_space_bots", "chat_turns", "chat_agent_sessions", "chat_handoffs"].includes(entity.name)) return;
   const sort = entity.name === "bot_runs" ? ["queued_at", "rowid"] : entity.key;
   for (const raw of readTable(db, entity.name, sort)) {
     try { const row = convert(raw); checkValue(row.data); yield row; }
@@ -150,11 +150,11 @@ export function fromPostgres(entity: TransferEntity, row: TransferRow, context: 
   // 다른 PC의 번호는 옮겨 갈 저장소가 모른다.
   if (entity.name === "sessions") data.device_id = here(data.device_id);
   if (entity.name === "blueprint_deliveries") data.device_id = here(data.device_id) ?? (data.device_id === "server" || data.device_id === "local" ? data.device_id : OTHER_DEVICE);
-  if (entity.name === "chat_threads" || entity.name === "chat_spaces") data.execution_device_id = here(data.execution_device_id) ?? context.deviceId;
+  if (["chat_threads", "chat_spaces", "chat_rooms"].includes(entity.name)) data.execution_device_id = here(data.execution_device_id) ?? context.deviceId;
   // 작업 디렉토리도 첨부 경로처럼 저장소마다 적는 꼴이 다르다(그 PC의 경로 ↔ `relay-device://`).
   if ((entity.name === "chat_spaces" || entity.name === "chat_turns") && typeof data.work_dir === "string") data.work_dir = context.files.hidePath(context.shown.showPath(data.work_dir));
   if (["bot_runs", "bot_schedules", "chat_agent_sessions"].includes(entity.name)) data.device_id = here(data.device_id) ?? context.deviceId;
-  if (entity.name === "chat_messages") data.attachments = context.files.hide(context.shown.show(data.attachments as ChatAttachment[]));
+  if (entity.name === "chat_messages" || entity.name === "chat_room_messages") data.attachments = context.files.hide(context.shown.show(data.attachments as ChatAttachment[]));
   if (entity.name === "note_index") Object.assign(data, { lease_token: null, lease_until: 0 });
   return { key: row.id, data: entity.name === "bot_profiles" ? secretsFor(context.place, data) : data, ...(row.bytes === undefined ? {} : { bytes: Buffer.from(row.bytes, "base64") }) };
 }
