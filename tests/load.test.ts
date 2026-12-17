@@ -17,6 +17,12 @@ beforeEach(() => { dir = temporary(); process.env.RELAY_DEV_ROOT = path.join(dir
 afterEach(() => { for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name]; Object.assign(process.env, saved); cleanup(dir); });
 const script = (name: string, body: string) => { const file = path.join(dir, name); writeFileSync(file, body); return file; };
 
+test("갓 받은 소스의 첫 빌드도 감싼다: 빌드해야 생기는 패키지를 부르지 않는다", async () => {
+  const built = await Bun.build({ entrypoints: ["scripts/dev-run.ts", "scripts/full-speed.ts"].map((file) => path.join(root, file)), target: "bun", packages: "external" });
+  expect(built.outputs.length).toBe(2);
+  for (const output of built.outputs) expect(await output.text()).not.toContain("@relay/");
+});
+
 test("남은 메모리 20%, 작업 공간을 뺀 디스크 15%보다 적으면 시작하지 않는다", () => {
   const room = { memoryTotal: 64 * gb, memoryFree: 13 * gb, diskTotal: 1000 * gb, diskFree: 153 * gb };
   expect(noRoom(room, 2 * gb)).toBeNull();

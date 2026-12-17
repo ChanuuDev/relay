@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
-import { productionPaths } from "../environment";
 import { processInfo, startedAt } from "../process-info";
 
 /*
@@ -12,7 +12,8 @@ export interface Turn { id: string; pid: number; startedAt: number; label: strin
 /** 부하 때문에 멈춘 기록. 같은 작업을 되풀이하지 않게 본다. */
 export interface Strike { label: string; count: number; at: number; reason: string }
 
-export const loadRoot = () => process.env.RELAY_DEV_ROOT?.trim() || path.join(path.dirname(productionPaths().webview), "RelayDev");
+/** 차례표의 자리. 실행기는 갓 받은 소스의 첫 빌드도 감싸므로, 빌드해야 생기는 @relay/core를 부르는 모듈(environment 등)을 쓰지 않는다. */
+export const loadRoot = (local = process.env.LOCALAPPDATA || path.join(homedir(), "AppData", "Local")) => process.env.RELAY_DEV_ROOT?.trim() || path.join(local, "RelayDev");
 const DAY = 86_400_000;
 const alive = (turn: Turn) => {
   if (process.platform !== "win32") { try { process.kill(turn.pid, 0); return true; } catch { return false; } }

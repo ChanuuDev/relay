@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { readFileSync, statfsSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
-import { productionPaths } from "../environment";
 import { LIMITS, noRoom, p95, slowerThan, Watch, type Limits, type Room } from "./policy";
 import { Queue } from "./queue";
 import { Job, launch, memory } from "./windows";
@@ -31,7 +31,7 @@ const room = (): Room => { const disk = statfsSync(process.cwd()); return { ...m
 function watched(): string {
   if (process.env.RELAY_DEV_WATCH) return process.env.RELAY_DEV_WATCH;
   let port = 7474;
-  try { const value = (JSON.parse(readFileSync(path.join(productionPaths().data, "config.json"), "utf8").replace(/^﻿/, "")) as { webPort?: unknown }).webPort; if (Number.isInteger(value)) port = value as number; } catch { /* 기본 포트 */ }
+  try { const value = (JSON.parse(readFileSync(path.join(homedir(), ".relay", "config.json"), "utf8").replace(/^﻿/, "")) as { webPort?: unknown }).webPort; if (Number.isInteger(value)) port = value as number; } catch { /* 기본 포트 */ }
   return `http://127.0.0.1:${port}/api/v1/health`;
 }
 const PATIENCE = 2000;
