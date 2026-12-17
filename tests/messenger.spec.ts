@@ -187,6 +187,24 @@ test("스페이스를 고른 대화방을 만들어 매니저가 받고, 봇을 
   expect(errors).toEqual([]);
 });
 
+test("작성 도중 매니저가 바뀌면 초안을 보존하고 새 대상을 확인해야 보낸다", async ({ page }) => {
+  const lead = await makeBot("기획 봇"), dev = await makeBot("개발 봇");
+  const room = await makeRoom(page, "인계", null, lead, [dev]);
+  const { app, input, send } = await open(page);
+  await app.locator(`.msgr-room[data-room="${room.id}"]`).click();
+  await input.fill("범위를 검토해 주세요");
+  await expect(send).toBeEnabled();
+  await api(`/api/v1/chats/rooms/${room.id}`, { hostBotId: dev.id, bots: [lead.id, dev.id] });
+  await expect(app.locator(".msgr-to")).toContainText("개발 봇");
+  await expect(send).toBeDisabled();
+  await expect(input).toHaveText("범위를 검토해 주세요");
+  await app.getByRole("button", { name: "현재 대상으로 변경" }).click();
+  await send.click();
+  await expect(app.locator('.chat-msg[data-role="user"]')).toHaveCount(1);
+  const result = await settled(page, room.id);
+  expect(result.messages.find((m) => m.role === "user")?.to).toMatchObject([{ name: "개발 봇" }]);
+});
+
 test("방을 왕복해도 초안의 안건과 수신자가 유지되고, 다섯 봇을 지목하면 전송하지 않는다", async ({ page }) => {
   const host = await makeBot("매니저"), dev = await makeBot("개발");
   const crew = [dev, await makeBot("검토"), await makeBot("분석"), await makeBot("기획")];

@@ -685,7 +685,9 @@ function RoomComposer({ room, detail, agenda, failed }: { room: ChatRoom; detail
     <div className="chat-composer-top">
       <AttachmentChips items={attachments} pending={uploading} onRemove={toggle} />
     </div>
-    {problem && <div role="alert" className="botset-notice">{problem} {changed && <button type="button" onClick={() => setConfirmed(destination)}>현재 대상으로 변경</button>}</div>}
+    {problem && <div role="alert" className="chat-notice"><TriangleAlert aria-hidden="true" /><span>{problem}</span>
+      {changed && <button type="button" className="chat-route-scope" onClick={() => setConfirmed(destination)}>현재 대상으로 변경</button>}
+    </div>}
     {room.hostIssue && <div className="chat-route chat-workdir-issue" role="alert">
       <p className="chat-route-warn"><TriangleAlert aria-hidden="true" /><span>{room.hostIssue} 지목한 봇에게는 보낼 수 있습니다.</span></p>
       <button type="button" className="chat-route-scope" onClick={() => useMessenger.getState().show({ mode: "settings", id: room.id })}>대화방 설정</button>
