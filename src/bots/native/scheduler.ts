@@ -1,12 +1,13 @@
 import type { BotSchedule } from "@relay/core";
-import type { NativeBotAdapter } from "../native.adapter";
+import type { NativeBotAdapter, Started } from "../native.adapter";
+import type { ScheduleWatch } from "./schedule-watch";
 import type { BotStorage } from "./store";
-
-type Started = { threadId: string } | { error: string };
 
 export type BotSchedulerOptions = {
   store: BotStorage;
   adapter: Pick<NativeBotAdapter, "runSchedule" | "scheduleRunning">;
+  /** 정한 때가 아니라 정해 둔 일이 생겼을 때 도는 예약을 맡는다. */
+  watch?: ScheduleWatch;
   /** 다음 시각이나 결과가 바뀔 때마다 불린다. */
   changed?: () => void;
   /** 제때 스스로 돈 회차가 시작하지 못했을 때 불린다(직접 누른 「지금 실행」에는 불리지 않는다). plannedAt은 그 회차의 원래 예정 시각이다. */
@@ -36,10 +37,17 @@ export class BotScheduler {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.options.watch?.stop();
+  }
+
+  /** 이벤트 예약을 만들거나 고쳤다. 지금 모습을 바로 보아 두어, 그다음에 생긴 일부터 빠짐없이 친다. 예약을 돌리지 않는 프로세스(CLI)에서는 아무것도 하지 않는다. */
+  look(): void {
+    if (this.timer) void this.options.watch?.turn();
   }
 
   /** 돌 때가 된 예약을 모두 시작한다. 앞서 시작한 답이 끝나지 않은 예약은 다음 틱으로 미룬다. */
   tick(): void {
+    void this.options.watch?.turn();
     let due: BotSchedule[];
     try { due = this.options.store.dueSchedules(this.now()); } catch { return; /* 저장소가 잠시 잠겼거나 닫혔다 */ }
     for (const schedule of due) {

@@ -1,10 +1,12 @@
 import type { Database } from "bun:sqlite";
 import path from "node:path";
-import { ChatLink } from "../../chat/chat-link";
+import type { BotSchedule, ChatRoomAgendaFeed, ChatRoomsResponse } from "@relay/core";
+import { ChatLink, isTransient } from "../../chat/chat-link";
 import { ChatStore } from "../../chat/chat.store";
 import type { Config } from "../../config";
 import { openDatabase } from "../../db/database";
 import { RelayError } from "../../errors";
+import { PlannerSource } from "../../planner/source";
 import { NativeBotAdapter, type NativeBotAdapterOptions } from "../native.adapter";
 import { AccountManager, type AccountManagerOptions } from "./accounts";
 import { Connectors } from "./connectors";
@@ -12,6 +14,7 @@ import { DeviceBotStore } from "./device-store";
 import { HostedBotAdapter } from "./hosted.adapter";
 import { guardOf } from "./materials";
 import { BotRunner, type LaunchVerdict } from "./runner";
+import { scheduleWaiting, ScheduleWatch, type ScheduleSources } from "./schedule-watch";
 import { BotScheduler, type BotSchedulerOptions } from "./scheduler";
 import { NativeBotStore, type BotRun, type BotStorage } from "./store";
 
@@ -78,10 +81,21 @@ export function createNativeBots(config: Config, db: Database | null, options: N
   const common = {
     botsDirectory, config: native, deviceId: config.remote?.deviceId ?? "local", deviceName: config.remote?.deviceName,
     materials: (botId: string) => guardOf(config, botId),
+    waiting: (item: BotSchedule) => scheduleWaiting(config.dataDirectory, item),
     accountEnv, accountMeta, accountKey: (engine: Parameters<AccountManager["selectedId"]>[0]) => accounts.selectedId(engine),
     ...probes,
   };
   const schedule = { ...(changed ? { changed } : {}), ...(scheduleFailed ? { failed: scheduleFailed } : {}) };
+  /** 예약기. 이벤트 예약은 Task와 일정을 자료 저장소에서, 안건을 채팅 저장소에서 살핀다. */
+  const schedulerOf = (store: BotStorage, adapter: NativeBotAdapter, more: Pick<ScheduleSources, "agendas"> & { receiver?: (item: BotSchedule) => Promise<string> } = {}) => {
+    const planner = new PlannerSource(config);
+    const guards = async (item: BotSchedule) => [...new Set([item.botId, await more.receiver?.(item) ?? item.botId])].map((botId) => guardOf(config, botId));
+    const watch = new ScheduleWatch({
+      dataDirectory: config.dataDirectory, store, adapter, transient: isTransient, ...schedule,
+      sources: { tasks: () => planner.tasks(), events: () => planner.events(), ...(more.agendas ? { agendas: more.agendas } : {}), guards },
+    });
+    return new BotScheduler({ store, adapter, watch, ...schedule });
+  };
   if (hostsChat(config)) {
     const link = new ChatLink(config), store = new DeviceBotStore(config.dataDirectory);
     // 실행기가 서기 전에는 아무 차례도 띄우지 않는다.
@@ -89,11 +103,16 @@ export function createNativeBots(config: Config, db: Database | null, options: N
     const runner = new BotRunner({ ...limits, store, approve: (run) => gate.approve(run) });
     const adapter = new HostedBotAdapter({ ...common, store, runner }, link);
     adapterRef = adapter;
-    return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter, ...schedule }), accounts, botsDirectory, dataDirectory: config.dataDirectory, connectors, hosted: { link, store, adapter, gate } };
+    const scheduler = schedulerOf(store, adapter, {
+      agendas: (agoMs) => link.call<ChatRoomAgendaFeed>(`/api/v1/chats/rooms/agendas?ago=${Math.round(agoMs)}`),
+      // 매니저에게 보내는 예약은 지금의 매니저가 받는다.
+      receiver: async (item) => (item.room?.target === "host" ? (await link.read<ChatRoomsResponse>(`/api/v1/chats/rooms?device=${encodeURIComponent(link.deviceId)}`)).items.find((room) => room.id === item.room!.id)?.hostBotId ?? item.botId : item.botId),
+    });
+    return { store, runner, adapter, scheduler, accounts, botsDirectory, dataDirectory: config.dataDirectory, connectors, hosted: { link, store, adapter, gate } };
   }
   if (!db) throw new RelayError("INTERNAL_ERROR", "봇 저장소를 열 수 없습니다.", 5, 500);
   const store = new NativeBotStore(db), runner = new BotRunner({ ...limits, store });
   const adapter = new NativeBotAdapter({ ...common, store, runner, chats: new ChatStore(db), ...(scheduled ? { scheduled } : {}) });
   adapterRef = adapter;
-  return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter, ...schedule }), accounts, botsDirectory, dataDirectory: config.dataDirectory, connectors };
+  return { store, runner, adapter, scheduler: schedulerOf(store, adapter), accounts, botsDirectory, dataDirectory: config.dataDirectory, connectors };
 }

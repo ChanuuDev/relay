@@ -29,6 +29,15 @@ export class RoomController {
   @Post("self") @HttpCode(200)
   self(@Auth() auth: AuthContext, @Body() body: unknown) { return this.rooms.self(auth.userId, parseChatRoomSelf(body)); }
 
+  /** 최근에 열리거나 끝난 안건. 이벤트 예약이 살핀다. */
+  @Get("agendas")
+  agendas(@Auth() auth: AuthContext, @Query() query: Record<string, unknown>) {
+    const { ago, ...rest } = query;
+    if (Object.keys(rest).length) throw new RelayError("INVALID_ARGUMENT", "이 요청은 ago 말고는 query를 받지 않습니다.");
+    if (typeof ago !== "string" || !/^\d{1,12}$/.test(ago)) throw new RelayError("INVALID_ARGUMENT", "ago: 0 이상의 밀리초여야 합니다.");
+    return this.rooms.agendaFeed(auth.userId, Number(ago));
+  }
+
   @Get(":id")
   async detail(@Auth() auth: AuthContext, @Param("id") id: string, @Query() query: Record<string, unknown>, @Headers("if-none-match") known: string | undefined, @Res() response: Response) {
     if (Object.keys(query).length) throw new RelayError("INVALID_ARGUMENT", "이 요청은 query를 받지 않습니다.");

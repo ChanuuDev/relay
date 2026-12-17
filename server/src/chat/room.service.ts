@@ -1,9 +1,9 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import {
-  MAX_ROOMS, MAX_ROOM_AUTO_CALLS, MAX_ROOM_BOTS, MAX_ROOM_LINKS, MAX_ROOM_RULES, MAX_ROOM_RULE_HISTORY, NATIVE_BOT_ENGINE_LABELS, ROOM_AUTONOMY_MS, ROOM_PREFACE_HEAD, RelayError, chatPreviewOf, chatTitleOf, requestReused, roomBotsUnplaced, roomBusy, roomCallLimit, roomHostRequired, roomMentions,
+  MAX_AGENDA_FEED_ITEMS, MAX_AGENDA_FEED_MS, MAX_ROOMS, MAX_ROOM_AUTO_CALLS, MAX_ROOM_BOTS, MAX_ROOM_LINKS, MAX_ROOM_RULES, MAX_ROOM_RULE_HISTORY, NATIVE_BOT_ENGINE_LABELS, ROOM_AUTONOMY_MS, ROOM_PREFACE_HEAD, RelayError, chatPreviewOf, chatTitleOf, requestReused, roomBotsUnplaced, roomBusy, roomCallLimit, roomHostRequired, roomMentions,
   roomRuleStale, roomStale, targetUnsupported, turnBusy,
-  type ChatAttachment, type ChatMessageState, type ChatRoom, type ChatRoomActor, type ChatRoomAgenda, type ChatRoomAgendaClose, type ChatRoomAgendaOpen, type ChatRoomBot, type ChatRoomCallKind, type ChatRoomCallState, type ChatRoomDeleted,
+  type ChatAttachment, type ChatMessageState, type ChatRoom, type ChatRoomActor, type ChatRoomAgenda, type ChatRoomAgendaClose, type ChatRoomAgendaFeed, type ChatRoomAgendaOpen, type ChatRoomBot, type ChatRoomCallKind, type ChatRoomCallState, type ChatRoomDeleted,
   type ChatRoomDetail, type ChatRoomInput, type ChatRoomMessage, type ChatRoomNotice, type ChatRoomPatch, type ChatRoomRule, type ChatRoomRuleDrop, type ChatRoomRuleInput, type ChatRoomRuleKind, type ChatRoomRulePatch, type ChatRoomSay, type ChatRoomSelf, type ChatRoomSelfResponse, type ChatRoomsResponse, type ExecutionOpenInput,
   type ExecutionOpenResponse, type NativeBotEngine,
 } from "@relay/core";
@@ -387,7 +387,7 @@ export class RoomService {
       let members = await this.members(tx, room);
       const self = members.find((item) => item.botId === input.botId);
       if (!self?.bot) throw new RelayError("FORBIDDEN", "이 방에 있는 봇만 쓸 수 있습니다.", 2, 403);
-      const [turn] = await tx.select({ agendaId: chatTurns.agendaId }).from(chatTurns).where(and(eq(chatTurns.userId, userId), eq(chatTurns.threadId, thread.id))).orderBy(desc(chatTurns.createdAt)).limit(1);
+      const [turn] = await tx.select({ id: chatTurns.id, agendaId: chatTurns.agendaId }).from(chatTurns).where(and(eq(chatTurns.userId, userId), eq(chatTurns.threadId, thread.id))).orderBy(desc(chatTurns.createdAt)).limit(1);
       const agendas = async () => tx.select().from(chatRoomAgendas).where(and(eq(chatRoomAgendas.userId, userId), eq(chatRoomAgendas.roomId, room.id))).orderBy(asc(chatRoomAgendas.number));
       const pick = async (number: number | undefined): Promise<AgendaRow> => {
         const all = await agendas();
@@ -402,7 +402,7 @@ export class RoomService {
       if (input.action === "agenda-done") {
         const agenda = await pick(input.agenda);
         if (agenda.state !== "open") throw new RelayError("CONFLICT", `안건 #${agenda.number}은 이미 끝났습니다.`, 2, 409);
-        await this.close(tx, room, agenda, by, input.result);
+        await this.close(tx, room, agenda, { ...by, ...(turn ? { turnId: turn.id } : {}) }, input.result);
         done = `안건 #${agenda.number} 「${agenda.title}」을 닫았습니다.`;
       } else if (input.action === "link") {
         const agenda = await pick(input.agenda);
@@ -754,7 +754,12 @@ export class RoomService {
     const result = await this.db.transaction(async (tx): Promise<ExecutionOpenResponse> => {
       await lockUser(tx, userId);
       const [known] = await tx.select().from(chatTurns).where(and(eq(chatTurns.userId, userId), eq(chatTurns.requestId, input.requestId), sql`${chatTurns.kind} <> 'chat'`)).limit(1);
-      if (known) return { schemaVersion: 1, threadId: known.threadId, turnId: known.id, runId: (await dispatchOf(tx, userId, known.threadId, known.id))!.runId, replayed: true };
+      // 예약이 연 안건인지. 「지금 실행」으로 연 것도 그 예약의 것이다.
+      const ownAgenda = (agenda: Pick<AgendaRow, "id" | "openedBy">) => ({ agenda: { id: agenda.id, own: agenda.openedBy.kind === "schedule" && Boolean(input.scheduleId) && agenda.openedBy.scheduleId === input.scheduleId } });
+      if (known) {
+        const [agenda] = known.agendaId ? await tx.select().from(chatRoomAgendas).where(and(eq(chatRoomAgendas.userId, userId), eq(chatRoomAgendas.roomId, target.id), eq(chatRoomAgendas.id, known.agendaId))).limit(1) : [];
+        return { schemaVersion: 1, threadId: known.threadId, turnId: known.id, runId: (await dispatchOf(tx, userId, known.threadId, known.id))!.runId, replayed: true, ...(agenda ? ownAgenda(agenda) : {}) };
+      }
       const [found] = await tx.select({ id: chatRooms.id }).from(chatRooms).where(oneRoom(userId, target.id)).limit(1);
       if (!found) throw new RelayError("NOT_FOUND", "예약한 대화방을 찾을 수 없습니다. 지워졌을 수 있습니다.", 3, 404);
       const room = await this.locked(tx, userId, target.id);
@@ -770,7 +775,7 @@ export class RoomService {
       let [agenda] = await tx.select().from(chatRoomAgendas).where(and(eq(chatRoomAgendas.userId, userId), eq(chatRoomAgendas.roomId, room.id), eq(chatRoomAgendas.state, "open"))).orderBy(desc(chatRoomAgendas.number)).limit(1);
       let nextAgenda = room.nextAgenda;
       if (!agenda) {
-        agenda = await this.open(tx, room, nextAgenda, name, { kind: "schedule", title: name }, at);
+        agenda = await this.open(tx, room, nextAgenda, name, { kind: "schedule", title: name, ...(input.scheduleId ? { scheduleId: input.scheduleId } : {}) }, at);
         nextAgenda += 1;
         lines.push({ role: "notice", agendaId: agenda.id, notice: { kind: "agenda-opened", by: { kind: "schedule", title: name }, number: agenda.number, title: agenda.title } });
       }
@@ -783,10 +788,20 @@ export class RoomService {
       lines.push({ role: "bot", agendaId: agenda.id, botId: bot.id, botName: bot.name, threadId: sent.threadId, turnId: sent.turnId, replyId: sent.replyId });
       await this.append(tx, room, lines, { nextAgenda, preview: chatPreviewOf(input.text, []), lastMessageAt: at });
       await bump(tx, userId);
-      return { schemaVersion: 1, threadId: sent.threadId, turnId: sent.turnId, runId: sent.runId, replayed: false };
+      return { schemaVersion: 1, threadId: sent.threadId, turnId: sent.turnId, runId: sent.runId, replayed: false, ...ownAgenda(agenda) };
     });
     this.signals.notify(ChatSignals.device(userId, deviceId), ChatSignals.thread(userId, result.threadId));
     return result;
+  }
+
+  /** 지난 agoMs 동안 열리거나 끝난 안건(새것이 앞). 이벤트 예약이 살핀다. 시각은 저장소의 시계라 지금 시각을 함께 준다. */
+  async agendaFeed(userId: string, agoMs: number): Promise<ChatRoomAgendaFeed> {
+    const now = Date.now(), since = new Date(now - Math.min(agoMs, MAX_AGENDA_FEED_MS));
+    const rows = await this.db.select({ agenda: chatRoomAgendas, name: chatRooms.name }).from(chatRoomAgendas)
+      .innerJoin(chatRooms, and(eq(chatRooms.userId, chatRoomAgendas.userId), eq(chatRooms.id, chatRoomAgendas.roomId)))
+      .where(and(eq(chatRoomAgendas.userId, userId), or(gte(chatRoomAgendas.createdAt, since), gte(chatRoomAgendas.closedAt, since))))
+      .orderBy(desc(sql`coalesce(${chatRoomAgendas.closedAt}, ${chatRoomAgendas.createdAt})`), desc(chatRoomAgendas.id)).limit(MAX_AGENDA_FEED_ITEMS);
+    return { schemaVersion: 1, now, items: rows.map((row) => ({ room: { id: row.agenda.roomId, name: row.name }, agenda: agendaView(row.agenda) })) };
   }
 
   /** 그 봇이 이 방에서 마지막으로 말한 자리(없으면 0). 그 뒤에 오간 말만 「그사이」로 건넨다. */

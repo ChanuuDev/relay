@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "radix-ui";
 import { AlertTriangle, CalendarClock, Crown, LoaderCircle, MapPinCheck, Pencil, Play, Plus, Trash2, X } from "lucide-react";
-import { botScheduleRuleLabel, MAX_BOT_SCHEDULES, nextBotScheduleTime, relativeTime } from "@relay/core";
+import { botScheduleAhead, botScheduleRuleLabel, MAX_BOT_SCHEDULES, relativeTime } from "@relay/core";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
 import type { ChatRoom } from "../../lib/messenger";
@@ -66,7 +66,7 @@ function RoomSchedules({ room }: { room: ChatRoom }) {
       <section className="botset-card" aria-label="대화방 예약 목록">
         {items === null ? <p className="botset-empty">불러오는 중…</p>
           : items.length === 0 ? <div className="botset-schedule-empty"><span><CalendarClock aria-hidden="true" /></span><strong>아직 예약이 없습니다</strong>
-            <span>정한 때에 매니저나 방의 한 봇에게 말을 보냅니다. 답은 이 방에 쌓입니다.</span></div>
+            <span>정한 때나 정해 둔 일이 생겼을 때 매니저나 방의 한 봇에게 말을 보냅니다. 답은 이 방에 쌓입니다.</span></div>
           : items.map((item) => { const moved = scheduleMoved(item, room);
             return <article key={item.id} className="botset-schedule" data-off={item.enabled ? undefined : ""} data-schedule={item.id} aria-label={item.title}>
               <span className="botset-schedule-icon" aria-hidden="true">{item.room?.target === "host" ? <Crown /> : <CalendarClock />}</span>
@@ -107,20 +107,19 @@ function RoomSchedules({ room }: { room: ChatRoom }) {
 
 function RoomScheduleForm({ room, schedule, onCancel, onSaved }: { room: ChatRoom; schedule?: BotScheduleView; onCancel: () => void; onSaved: () => void }) {
   const host = room.bots.find((bot) => bot.host) ?? null;
-  const [draft, setDraft] = useState<ScheduleDraft>(() => draftOf(schedule));
+  const [draft, setDraft] = useState<ScheduleDraft>(() => draftOf(schedule, { id: room.id, name: room.name }));
   // 받는 쪽: 매니저(그때의 매니저가 받는다)이거나 방의 한 봇.
   const [to, setTo] = useState<string>(() => (schedule ? (schedule.room?.target === "host" ? HOST : schedule.botId) : host && canReceive(host) ? HOST : room.bots.find(canReceive)?.botId ?? HOST));
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const set = (patch: Partial<ScheduleDraft>) => { setDraft((current) => ({ ...current, ...patch })); setProblem(null); };
   const rule = useMemo(() => ruleOf(draft), [draft]);
-  const next = rule ? nextBotScheduleTime(rule, Date.now()) : null;
   const options = [
     ...(host ? [{ value: HOST, label: `매니저 (${host.name})` }] : []),
     ...room.bots.filter((bot) => canReceive(bot) || bot.botId === to).map((bot) => ({ value: bot.botId, label: bot.host ? `${bot.name} (매니저가 바뀌어도 이 봇)` : bot.name })),
   ];
   const botId = to === HOST ? host?.botId ?? null : to;
-  const ready = Boolean(draft.text.trim() && rule && next !== null && botId && !saving);
+  const ready = Boolean(draft.text.trim() && rule && botScheduleAhead(rule) && botId && !saving);
 
   async function submit(event: { preventDefault(): void }) {
     event.preventDefault();

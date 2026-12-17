@@ -501,7 +501,7 @@ test("허락을 기다리는 봇은 확인 필요로 보이고, 대화방 예약
   await expect(replies).toHaveCount(before + 1, { timeout: 20_000 });
   const ran = await settled(page, room.id);
   expect(ran.agendas.at(-1)).toMatchObject({ state: "open" });
-  await expect(app.locator(".msgr-head .msgr-plans")).toHaveAttribute("data-count", "1");
+  await expect(app.locator(".msgr-head").getByRole("button", { name: /^대화방 예약/ })).toHaveAttribute("data-count", "1");
   await shot(page, "messenger-18-scheduled");
 
   // 방의 스페이스를 바꾸면 예약은 새 위치를 확인하기 전에는 돌지 않는다.
@@ -510,8 +510,8 @@ test("허락을 기다리는 봇은 확인 필요로 보이고, 대화방 예약
   const space = await makeSpace(page, "운영", [lead, dev], work);
   await api(`/api/v1/chats/rooms/${room.id}`, { spaceId: space.id });
   await expect(app.locator(".msgr-head .chat-subtitle")).toContainText("운영");
-  await expect(app.locator(".msgr-head .msgr-plans")).toHaveAttribute("data-warn", "true");
-  await app.locator(".msgr-head .msgr-plans").click();
+  await expect(app.locator(".msgr-head").getByRole("button", { name: /^대화방 예약/ })).toHaveAttribute("data-warn", "true");
+  await app.locator(".msgr-head").getByRole("button", { name: /^대화방 예약/ }).click();
   await expect(plan.locator(".msgr-schedule-moved")).toContainText("확인하기 전에는 돌지 않습니다");
   await expect(plan.getByRole("button", { name: "지금 실행" })).toBeDisabled();
   await shot(page, "messenger-19-schedule-moved");
@@ -519,6 +519,67 @@ test("허락을 기다리는 봇은 확인 필요로 보이고, 대화방 예약
   await expect(plan.locator(".msgr-schedule-moved")).toHaveCount(0);
   await expect(plan.getByRole("button", { name: "지금 실행" })).toBeEnabled();
   await page.keyboard.press("Escape");
-  await expect(app.locator(".msgr-head .msgr-plans")).not.toHaveAttribute("data-warn", "true");
+  await expect(app.locator(".msgr-head").getByRole("button", { name: /^대화방 예약/ })).not.toHaveAttribute("data-warn", "true");
+  expect(errors).toEqual([]);
+});
+
+test("일이 생기면 도는 예약: 안건이 끝나면 방의 매니저가, Task가 검토 칸에 오면 봇이 스스로 시작한다", async ({ page }) => {
+  const lead = await makeBot("기획 봇", "일을 나누고 조율한다"), dev = await makeBot("개발 봇", "구현을 맡는다");
+  const room = await makeRoom(page, "출시 준비", null, lead, [dev]);
+  await page.addInitScript((id) => localStorage.setItem("relay-messenger-v1", JSON.stringify({ room: id })), room.id);
+  const { errors, app } = await open(page);
+
+  // 대화방 예약: 안건은 이 방의 것이 먼저 골라져 있다. 하나도 고르지 않으면 만들 수 없다.
+  await app.locator(".msgr-head").getByRole("button", { name: "대화방 예약" }).click();
+  const plans = page.locator(".msgr-schedules");
+  await plans.getByRole("button", { name: "새 예약" }).click();
+  await plans.getByLabel("시킬 말").fill("끝난 안건을 회의록으로 정리해 줘");
+  await plans.getByLabel("이름").fill("회의록");
+  await plans.getByRole("radio", { name: "일이 생기면" }).click();
+  const when = plans.locator(".botset-when"), make = plans.getByRole("button", { name: "예약 만들기" });
+  await expect(when.getByRole("button", { name: "검토" })).toHaveAttribute("aria-pressed", "true");
+  await when.getByRole("button", { name: "검토" }).click();
+  await expect(when.locator(".botset-when-next")).toHaveText("칸을 하나 이상 골라 주세요."); await expect(make).toBeDisabled();
+  await when.getByRole("combobox", { name: "어떤 일" }).click();
+  await page.getByRole("option", { name: "안건이 열리거나 끝나면" }).click();
+  await expect(when.getByRole("combobox", { name: "대화방" })).toContainText("출시 준비");
+  await expect(when.locator(".botset-when-next")).toContainText("대화방 「출시 준비」의 안건이 끝나면");
+  await shot(page, "messenger-events-01-form");
+  await make.click();
+  const plan = plans.locator(".botset-schedule");
+  await expect(plan).toContainText("안건이 끝나면"); await expect(plan).toContainText("기다리는 중");
+  await shot(page, "messenger-events-02-list");
+  await page.keyboard.press("Escape");
+
+  // 안건을 끝내면 아무것도 누르지 않아도 매니저가 일어난 일과 함께 시킨 말을 받는다.
+  const { agendas } = await api<RoomDetail>(`/api/v1/chats/rooms/${room.id}/agendas`, { title: "출시 범위" });
+  await api(`/api/v1/chats/rooms/${room.id}/agendas/${agendas.at(-1)!.id}/close`, { result: "로그인만 낸다" });
+  const ordered = app.locator('.msgr-call[data-kind="schedule"]');
+  await expect(ordered).toContainText("예약 「회의록」", { timeout: 40_000 });
+  await expect(ordered.locator(".msgr-call-text")).toContainText("안건 #1 「출시 범위」: 끝났습니다");
+  await settled(page, room.id);
+  await shot(page, "messenger-events-03-ran");
+
+  // 봇 설정의 예약: Task가 칸에 오면.
+  await page.locator('.dock-item[aria-label="Bots"]').click();
+  const pane = page.locator('.window[data-window="bots"] .botset-pane');
+  await page.locator(".bots-row", { hasText: "개발 봇" }).click();
+  await pane.getByRole("tab", { name: "예약" }).click();
+  await pane.getByRole("button", { name: "새 예약" }).click();
+  await pane.getByLabel("시킬 말").fill("변경을 검토하고 결과를 적어 줘");
+  await pane.getByRole("radio", { name: "일이 생기면" }).click();
+  await pane.locator(".botset-when").getByRole("button", { name: "완료" }).click();
+  await expect(pane.locator(".botset-when-next")).toContainText("Task가 검토·완료 칸으로 오면");
+  await shot(page, "messenger-events-04-bot-form");
+  await pane.locator(".botset-when").getByRole("combobox", { name: "어떤 일" }).click();
+  await page.getByRole("option", { name: "일정이 다가오면" }).click();
+  await expect(pane.locator(".botset-when-next")).toContainText("일정 10분 전");
+  await shot(page, "messenger-events-05-calendar");
+  await pane.getByRole("button", { name: "예약 만들기" }).click();
+  await expect(pane.locator(".botset-schedule")).toContainText("기다리는 중");
+  // 다시 열면 고른 것이 그대로다.
+  await pane.locator(".botset-schedule").getByRole("button", { name: "고치기" }).click();
+  await expect(pane.getByRole("radio", { name: "일이 생기면" })).toHaveAttribute("aria-checked", "true");
+  await expect(pane.getByRole("combobox", { name: "얼마 전에" })).toContainText("10분 전");
   expect(errors).toEqual([]);
 });

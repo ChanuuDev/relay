@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CalendarClock, LoaderCircle, MessageSquare, MessagesSquare, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import {
-  botScheduleRuleLabel, botScheduleTimeLabel, MAX_BOT_SCHEDULE_MINUTES, MAX_BOT_SCHEDULE_TEXT, MAX_BOT_SCHEDULE_TITLE, MAX_BOT_SCHEDULES, MIN_BOT_SCHEDULE_MINUTES, nextBotScheduleTime,
+  botScheduleAhead, botScheduleRuleLabel, botScheduleTimeLabel, MAX_EVENT_STARTS_PER_HOUR, MAX_BOT_SCHEDULE_MINUTES, MAX_BOT_SCHEDULE_TEXT, MAX_BOT_SCHEDULE_TITLE, MAX_BOT_SCHEDULES, MIN_BOT_SCHEDULE_MINUTES, nextBotScheduleTime,
   relativeTime, WEEKDAY_LABELS, type BotScheduleRule,
 } from "@relay/core";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
@@ -11,12 +11,13 @@ import { Textarea } from "../ui/textarea";
 import { openApp } from "../../lib/app-intent";
 import { errorText, useNativeBots, type BotScheduleView, type NativeBotView } from "../../lib/native-bots";
 import { BotSelect, Row } from "./chat-bot-settings";
+import { triggerDraft, TriggerFields, triggerOf, type TriggerDraft } from "./schedule-trigger";
 
 type Kind = BotScheduleRule["kind"];
 export type ScheduleDraft = Draft;
-type Draft = { title: string; text: string; kind: Kind; time: string; days: number[]; amount: string; unit: 1 | 60 | 1440; at: string; keep: boolean };
+type Draft = { title: string; text: string; kind: Kind; time: string; days: number[]; amount: string; unit: 1 | 60 | 1440; at: string; on: TriggerDraft; keep: boolean };
 
-const KINDS: ReadonlyArray<readonly [Kind, string]> = [["daily", "정한 시각"], ["every", "주기"], ["once", "한 번"]];
+const KINDS: ReadonlyArray<readonly [Kind, string]> = [["daily", "정한 시각"], ["every", "주기"], ["once", "한 번"], ["event", "일이 생기면"]];
 const UNITS = [{ value: "1", label: "분마다" }, { value: "60", label: "시간마다" }, { value: "1440", label: "일마다" }];
 /** 월요일부터 보인다. */
 const DAYS = [1, 2, 3, 4, 5, 6, 0];
@@ -24,16 +25,18 @@ const two = (value: number) => String(value).padStart(2, "0");
 /** `datetime-local` 칸의 값(이 PC의 시간대). */
 const localText = (at: number) => { const date = new Date(at); return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`; };
 
-export function draftOf(schedule?: BotScheduleView): Draft {
+/** room은 대화방 예약에서 안건을 살필 방의 기본값이다. */
+export function draftOf(schedule?: BotScheduleView, room: TriggerDraft["room"] = null): Draft {
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
   tomorrow.setHours(9, 0, 0, 0);
-  const base: Draft = { title: "", text: "", kind: "daily", time: "09:00", days: [], amount: "1", unit: 60, at: localText(tomorrow.getTime()), keep: false };
+  const base: Draft = { title: "", text: "", kind: "daily", time: "09:00", days: [], amount: "1", unit: 60, at: localText(tomorrow.getTime()), on: triggerDraft(undefined, room), keep: false };
   if (!schedule) return base;
   const { rule } = schedule;
   const said = { ...base, title: schedule.title, text: schedule.text, keep: schedule.keep, kind: rule.kind };
   if (rule.kind === "daily") return { ...said, time: rule.time, days: rule.days };
   if (rule.kind === "once") return { ...said, at: localText(rule.at) };
+  if (rule.kind === "event") return { ...said, on: triggerDraft(rule.on, room) };
   const unit = rule.minutes % 1440 === 0 ? 1440 : rule.minutes % 60 === 0 ? 60 : 1;
   return { ...said, unit, amount: String(rule.minutes / unit) };
 }
@@ -42,12 +45,15 @@ export function draftOf(schedule?: BotScheduleView): Draft {
 export function ruleOf(draft: Draft): BotScheduleRule | null {
   if (draft.kind === "daily") return /^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time) ? { kind: "daily", time: draft.time, days: [...draft.days].sort((a, b) => a - b) } : null;
   if (draft.kind === "once") { const at = new Date(draft.at).getTime(); return Number.isFinite(at) ? { kind: "once", at } : null; }
+  if (draft.kind === "event") { const on = triggerOf(draft.on); return on && { kind: "event", on }; }
   const minutes = Number(draft.amount) * draft.unit;
   return Number.isInteger(minutes) && minutes >= MIN_BOT_SCHEDULE_MINUTES && minutes <= MAX_BOT_SCHEDULE_MINUTES ? { kind: "every", minutes } : null;
 }
 
+/** 일을 기다리는 예약의 지금 상태. 한도나 실패로 쉬고 있으면 언제 다시 시작하는지도 적는다. */
+const waitingText = (item: BotScheduleView) => (!item.enabled ? "꺼짐" : !item.waiting?.count ? "기다리는 중" : `모인 일 ${item.waiting.count}건${item.waiting.resumeAt ? ` · ${botScheduleTimeLabel(item.waiting.resumeAt)}에 다시` : ""}`);
 /** 예약 한 줄의 지금 상태: 도는 중, 다음 시각, 끝남, 꺼짐. */
-export const scheduleStateText = (item: BotScheduleView) => (item.running ? "지금 답하는 중" : item.nextAt !== null ? (item.rule.kind === "once" ? "기다리는 중" : `다음 ${botScheduleTimeLabel(item.nextAt)}`) : item.rule.kind === "once" && item.lastAt !== null ? "마침" : "꺼짐");
+export const scheduleStateText = (item: BotScheduleView) => (item.running ? "지금 답하는 중" : item.rule.kind === "event" ? waitingText(item) : item.nextAt !== null ? (item.rule.kind === "once" ? "기다리는 중" : `다음 ${botScheduleTimeLabel(item.nextAt)}`) : item.rule.kind === "once" && item.lastAt !== null ? "마침" : "꺼짐");
 
 /** 봇 설정의 「예약」: 정한 때에 봇에게 말을 보낸다. 답은 예약마다 하나인 채팅에 쌓인다(대화방 예약은 그 방에 쌓인다). */
 export function SchedulePanel({ bot, onOpenChat }: { bot: NativeBotView; onOpenChat?: (threadId: string) => void }) {
@@ -129,8 +135,7 @@ function ScheduleForm({ bot, schedule, onCancel, onSaved }: { bot: NativeBotView
   const [problem, setProblem] = useState<string | null>(null);
   const set = (patch: Partial<Draft>) => { setDraft((current) => ({ ...current, ...patch })); setProblem(null); };
   const rule = useMemo(() => ruleOf(draft), [draft]);
-  const next = rule ? nextBotScheduleTime(rule, Date.now()) : null;
-  const ready = Boolean(draft.text.trim() && rule && next !== null && !saving);
+  const ready = Boolean(draft.text.trim() && rule && botScheduleAhead(rule) && !saving);
 
   async function submit(event: { preventDefault(): void }) {
     event.preventDefault();
@@ -189,10 +194,11 @@ export function ScheduleFields({ draft, set, said = "예: 업무 보드를 보�
               </> : draft.kind === "every" ? <>
                 <Input type="number" aria-label="간격" min={1} value={draft.amount} required onChange={(event) => set({ amount: event.target.value })} />
                 <BotSelect label="간격의 단위" value={String(draft.unit)} options={UNITS} onChange={(value) => set({ unit: Number(value) as Draft["unit"] })} />
-              </> : <Input type="datetime-local" aria-label="날짜와 시각" value={draft.at} required onChange={(event) => set({ at: event.target.value })} />}
+              </> : draft.kind === "event" ? <TriggerFields draft={draft.on} set={(patch) => set({ on: { ...draft.on, ...patch } })} />
+                : <Input type="datetime-local" aria-label="날짜와 시각" value={draft.at} required onChange={(event) => set({ at: event.target.value })} />}
             </div>
-            <p className="botset-when-next" data-tone={rule && next !== null ? undefined : "warn"} role="status">
-              {!rule ? (draft.kind === "every" ? `${MIN_BOT_SCHEDULE_MINUTES}분부터 7일까지로 정해 주세요.` : "때를 정해 주세요.") : next === null ? "이미 지난 시각입니다."
+            <p className="botset-when-next" data-tone={rule && botScheduleAhead(rule) ? undefined : "warn"} role="status">
+              {!rule ? (draft.kind === "event" ? (draft.on.type === "agenda" ? "열릴 때와 끝날 때 가운데 하나 이상을 골라 주세요." : "칸을 하나 이상 골라 주세요.") : draft.kind === "every" ? `${MIN_BOT_SCHEDULE_MINUTES}분부터 7일까지로 정해 주세요.` : "때를 정해 주세요.") : rule.kind === "event" ? `${botScheduleRuleLabel(rule)} · 한 시간에 ${MAX_EVENT_STARTS_PER_HOUR}번까지, 그동안 모인 일은 한 번에 보냅니다.` : next === null ? "이미 지난 시각입니다."
                 : `${rule.kind === "once" ? "" : `${botScheduleRuleLabel(rule)} · `}${rule.kind === "once" ? "" : "첫 실행 "}${botScheduleTimeLabel(next)}${rule.kind === "once" ? "에 한 번 실행" : ""}`}</p>
           </div>
         </Row>

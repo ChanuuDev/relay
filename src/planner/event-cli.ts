@@ -1,11 +1,12 @@
 import type { Command } from "commander";
-import { compareEvents, EVENT_COLORS, eventDays, filterEvents, isDate, isDateTime, parseEvent, parseEventBatch, resolveTask, type CalendarEvent, type EventAttachment, type EventBatch, type EventColor, type EventList, type PlannerApplied } from "@relay/core";
+import { compareEvents, EVENT_COLORS, filterEvents, isDate, isDateTime, parseEvent, parseEventBatch, resolveTask, type CalendarEvent, type EventAttachment, type EventBatch, type EventColor, type EventList, type PlannerApplied } from "@relay/core";
 import { turnGuard } from "../bots/native/materials";
 import { loadConfig, type Config } from "../config";
 import { openDatabase } from "../db/database";
 import { invalid, RelayError } from "../errors";
 import type { MemoIndex } from "../notes/memo";
 import { RemoteClient } from "../remote/client";
+import { eventLabel, eventWhen } from "./event-label";
 import { PlannerStore } from "./planner.store";
 import { noteId, noteTitles, print, readText, withTasks } from "./task-cli";
 
@@ -42,20 +43,10 @@ export function resolveEvent(events: readonly CalendarEvent[], raw: string): Cal
   throw new RelayError("NOT_FOUND", `일정을 찾을 수 없습니다: ${wanted}. relay event list로 확인하세요.`, 3, 404);
 }
 
-const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
 const pad = (value: number) => String(value).padStart(2, "0");
 const dayKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 const shift = (key: string, days: number) => { const [year, month, day] = key.split("-").map(Number); return dayKey(new Date(year!, month! - 1, day! + days)); };
-const dayName = (key: string) => { const [year, month, day] = key.split("-").map(Number); return `${key} (${WEEK[new Date(year!, month! - 1, day!).getDay()]})`; };
-const clock = (at: string) => at.slice(11);
-export const eventLabel = (event: Pick<CalendarEvent, "title">) => event.title.trim() || "제목 없는 일정";
-
-/** 일정의 때: 종일이면 날짜만, 아니면 시각까지. 하루를 넘으면 끝 날짜도 적는다. */
-export function eventWhen(event: Pick<CalendarEvent, "allDay" | "start" | "end">): string {
-  const { first, last } = eventDays(event);
-  if (event.allDay) return first === last ? `${dayName(first)} 종일` : `${dayName(first)} ~ ${dayName(last)} 종일`;
-  return first === last ? `${dayName(first)} ${clock(event.start)}~${clock(event.end)}` : `${dayName(first)} ${clock(event.start)} ~ ${dayName(last)} ${clock(event.end)}`;
-}
+export { eventLabel, eventWhen };
 
 function listText(items: CalendarEvent[], from: string, to: string): string {
   if (!items.length) return `${from} ~ ${to} 사이의 일정이 없습니다. 다른 기간은 relay event list --from <날짜> --to <날짜>로 봅니다.`;

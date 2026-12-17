@@ -468,7 +468,7 @@ test("bots: 봇을 만들어 성격의 두 영역을 적고, 왼쪽 패널에서
   await shot(page, "bots-new"); await fits(page);
   await pane.getByRole("button", { name: "봇 만들기" }).tap();
   await expect(pane.locator(".botset-title")).toHaveText("휴대폰 봇");
-  await expect(pane.getByRole("tab")).toHaveText(["설정", "성격", "기억", "스킬", "계정", "예약"]);
+  await expect(pane.getByRole("tab")).toHaveText(["설정", "성격", "기억", "스킬", "자료", "계정", "예약"]);
   // 성격: 고정 영역과 자율 영역을 따로 적는다.
   await pane.getByRole("tab", { name: "성격" }).tap();
   await expect(pane.getByLabel("고정 영역")).toBeEnabled();
@@ -783,6 +783,16 @@ test("messenger-plans: 대화방 예약을 만들어 지금 돌리면 방에 예
   const plan = plans.locator(".botset-schedule");
   await expect(plan).toContainText("매니저 기획 봇에게");
   await shot(page, "messenger-plans-list"); await fits(page);
+  // 시각 대신 일이 생기면 돌게 고친다.
+  await plan.getByRole("button", { name: "고치기" }).tap();
+  await plans.getByRole("radio", { name: "일이 생기면" }).tap();
+  await plans.getByRole("button", { name: "진행 중" }).tap();
+  await expect(plans.locator(".botset-when-next")).toContainText("Task가 진행 중·검토 칸으로 오면");
+  await shot(page, "messenger-plans-event"); await fits(page);
+  await choose(page, plans.getByRole("combobox", { name: "어떤 일" }), "안건이 열리거나 끝나면");
+  await expect(plans.locator(".botset-when-next")).toContainText("안건이 끝나면"); await fits(page);
+  await plans.getByRole("button", { name: "저장" }).tap();
+  await expect(plan).toContainText("기다리는 중");
   await plan.getByRole("button", { name: "지금 실행" }).tap();
   await plans.getByRole("button", { name: "닫기" }).tap();
   await expect(plans).toHaveCount(0);

@@ -153,7 +153,7 @@ function adoptBots(config: Config, job: MoveJob) {
   const db = openCopy(copyFile(config.dataDirectory, job.id));
   try {
     const store = new NativeBotStore(db), now = Date.now();
-    const schedules = store.schedules().map((item) => { const nextAt = scheduleTime(item.rule, item.enabled, now); return { ...item, nextAt, enabled: item.enabled && nextAt !== null }; });
+    const schedules = store.schedules().map((item) => { const nextAt = scheduleTime(item.rule, item.enabled, now); return { ...item, nextAt, enabled: item.enabled && (item.rule.kind === "event" || nextAt !== null) }; });
     return new DeviceBotStore(config.dataDirectory).adopt(store.bots(), schedules);
   } finally { db.close(); }
 }

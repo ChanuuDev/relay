@@ -40,7 +40,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect(guide).toMatchObject({ number: 1, kind: "guide", by: { kind: "user" }, held: false, version: 1, history: [] });
 
     const host = await turn(room.id, "결제 실패를 봐 주세요.");
-    expect(host.room).toEqual({ id: room.id, name: "결제 기능 검토" });
+    expect(host.room).toEqual({ id: room.id, name: "결제 기능 검토", agendaId: expect.stringMatching(/^agd_/) });
     expect(host.text).toContain("이 방의 공통 지침 (사용자가 정했습니다. 꼭 지킵니다)\n- #1 한국어로만 답합니다.");
     const decided = await self(host, { action: "decide", text: "재시도는 세 번까지만 합니다." });
     expect(decided.body.done).toContain("결정사항 #2");

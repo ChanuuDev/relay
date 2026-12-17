@@ -1,7 +1,7 @@
 import { invalid } from "./errors.js";
 import type { ChatActivity, ChatAnswerInput, ChatAttachment } from "./chat.js";
 import { NATIVE_BOT_ENGINES, NATIVE_BOT_LEVELS, parseNativeBotEffort, parseNativeBotModel, type NativeBotEffort, type NativeBotEngine, type NativeBotLevel, type NativeBotRate } from "./native-bot.js";
-import type { BotSchedule } from "./bot-schedule.js";
+import { parseBotScheduleRoom, type BotSchedule } from "./bot-schedule.js";
 import type { ChatTargetOption } from "./chat-routing.js";
 
 /*
@@ -60,7 +60,7 @@ export type ExecutionPlan = {
    */
   space?: { id: string; name: string; workDir: string | null } | null;
   /** 대화방의 차례면 그 방. PC는 이것으로 그 방에서 쌓은 기억을 고른다. 모르는 옛 저장소는 보내지 않는다. */
-  room?: { id: string; name: string } | null;
+  room?: { id: string; name: string; /** 이 차례가 이어진 안건. 모르는 옛 저장소는 주지 않는다. */ agendaId?: string | null } | null;
 };
 
 /**
@@ -96,6 +96,8 @@ export type ExecutionOpenInput = {
   keep: boolean;
   /** 예약이 제때 스스로 돈 회차. 직접 누른 「지금 실행」에는 없다(수동 실행으로 본다). */
   schedule?: { id: string; plannedAt: number } | null;
+  /** 이 차례를 만든 예약. 「지금 실행」에도 있다. 방에 안건을 새로 열면 누가 열었는지에 적는다. */
+  scheduleId?: string | null;
   /** 대화방 예약. 그 방에 말을 남기고 매니저(host)나 예약의 봇(bot)이 받는다. spaceId는 예약을 확인했을 때의 방의 스페이스다(달라졌으면 돌리지 않는다). */
   room?: ExecutionOpenRoom | null;
 };
@@ -170,6 +172,7 @@ export function parseExecutionRegister(value: unknown): ExecutionRegister {
       id: id(item.id, `${where}.id`), botId: id(item.botId, `${where}.botId`), title: text(item.title ?? "", `${where}.title`, 400), text: text(item.text, `${where}.text`, 100_000), rule: record(item.rule, `${where}.rule`) as unknown as BotSchedule["rule"],
       keep: item.keep === true, threadId: optionalId(item.threadId, `${where}.threadId`), enabled: item.enabled === true, nextAt: time("nextAt"), lastAt: time("lastAt"), lastError: optionalText(item.lastError, `${where}.lastError`, 2000),
       createdAt: integer(item.createdAt, `${where}.createdAt`), updatedAt: integer(item.updatedAt, `${where}.updatedAt`),
+      ...(item.room ? { room: parseBotScheduleRoom(item.room) } : {}),
     };
   });
   return { bots, schedules };
@@ -228,6 +231,7 @@ export function parseExecutionOpen(value: unknown): ExecutionOpenInput {
     requestId: id(body.requestId, "requestId"), kind: body.kind as "delivery", adapterId: id(body.adapterId, "adapterId"), targetId: text(body.targetId, "targetId", 200), botId: id(body.botId, "botId"),
     title: text(body.title, "title", 400), text: text(body.text, "text", 400_000), threadId: optionalId(body.threadId, "threadId"), deliveryId: optionalId(body.deliveryId, "deliveryId"), keep: body.keep === true,
     ...(body.kind === "schedule" && body.schedule !== undefined && body.schedule !== null ? { schedule: parseOccurrence(body.schedule) } : {}),
+    ...(body.kind === "schedule" && body.scheduleId !== undefined && body.scheduleId !== null ? { scheduleId: id(body.scheduleId, "scheduleId") } : {}),
     ...(body.kind === "schedule" && body.room !== undefined && body.room !== null ? { room: parseOpenRoom(body.room) } : {}),
   };
 }
@@ -269,5 +273,6 @@ export type ExecutionRunsResponse = { schemaVersion: 1; items: ExecutionOpenRun[
 export type ExecutionStartResponse = { schemaVersion: 1; go: boolean; reason: string | null };
 /** lost는 더는 이 PC의 것이 아닌 실행이다. 시작하지 않았으면 버린다. */
 export type ExecutionBeatResponse = { schemaVersion: 1; lost: string[] };
-export type ExecutionOpenResponse = { schemaVersion: 1; threadId: string; turnId: string; runId: string; replayed: boolean };
+/** agenda는 대화방 예약의 차례가 이어진 안건이다. own이면 그 예약이 연 안건이다. */
+export type ExecutionOpenResponse = { schemaVersion: 1; threadId: string; turnId: string; runId: string; replayed: boolean; agenda?: { id: string; own: boolean } };
 export const parseExecutionRefs = (value: unknown): ExecutionRef[] => list(record(value).runs, "runs", 200).map(parseExecutionRef);

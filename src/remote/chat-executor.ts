@@ -1,5 +1,4 @@
-import { randomUUID } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import {
   CHAT_GAVE_UP_TEXT, composeChatMessage, EXECUTION_BEAT_MS, NATIVE_BOT_ENGINES, parseChatAnswer, ROOM_PREFACE_HEAD,
@@ -22,6 +21,7 @@ import type { DeviceFiles } from "../chat/device-files";
 import type { ChatUploads } from "../chat/uploads";
 import { fitWorkDir, openWorkDir } from "../chat/work-dir";
 import { RelayError } from "../errors";
+import { FolderLock } from "../storage/folder-lock";
 import { localDirectory, writeJson } from "../storage/profile";
 
 /*
@@ -43,7 +43,6 @@ const RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 /** 끊긴 채 확인을 기다리는 장부를 두는 기간. */
 const HELD_DAYS = 14;
 const WORKSPACE_DAYS = 30;
-const LOCK_STALE_MS = 60_000;
 const CHANGED = "넘기기로 확인한 뒤에 이 PC의 로그인 계정이나 봇의 권한이 바뀌었습니다. 넘길 내용을 다시 확인한 뒤 보내 주세요.";
 const SEVERED = "보내는 중에 Relay가 다시 시작되어 봇에게 닿았는지 알 수 없습니다. 확인한 뒤 다시 보내 주세요.";
 const NO_RECORD = "이 PC에 실행 기록이 남아 있지 않아 끝났는지 알 수 없습니다. 파일이 바뀌었을 수 있으니 확인한 뒤 다시 보내 주세요.";
@@ -103,41 +102,11 @@ const ended = (state: Settled["state"], error: string | null, more: Partial<Sett
 /** 답을 봇에 적었지만 닿았는지 확인하지 못했다. 저장소에는 「알 수 없음」으로 알린다. */
 class Unconfirmed extends Error {}
 
-/** 이 데이터 폴더의 실행기는 하나뿐이다. 같은 폴더로 `relay web`을 둘 띄워도 차례를 나눠 갖지 않는다. */
-class ExecutorLock {
-  private readonly directory: string;
-  private readonly file: string;
-  private readonly token = `${process.pid}:${randomUUID()}`;
-  constructor(dataDirectory: string) { this.directory = path.join(localDirectory(dataDirectory), "executor.lock"); this.file = path.join(this.directory, "owner"); }
-
-  private owner(): string | null { try { return readFileSync(this.file, "utf8"); } catch { return null; } }
-  private held(): boolean {
-    const pid = Number(this.owner()?.split(":")[0]);
-    try { if (Date.now() - statSync(this.file).mtimeMs > LOCK_STALE_MS) return false; } catch { return false; }
-    if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-    try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM"; }
-  }
-  take(): boolean {
-    mkdirSync(path.dirname(this.directory), { recursive: true, mode: 0o700 });
-    for (let turn = 0; turn < 2; turn += 1) {
-      try { mkdirSync(this.directory); writeFileSync(this.file, this.token, { mode: 0o600 }); return true; } catch { if (this.held()) return false; }
-      rmSync(this.directory, { recursive: true, force: true });
-    }
-    return false;
-  }
-  /** 아직 내 것이면 살아 있음을 적는다. */
-  keep(): boolean {
-    if (this.owner() !== this.token) return false;
-    try { utimesSync(this.file, new Date(), new Date()); } catch { /* 다음에 다시 적는다 */ }
-    return true;
-  }
-  release() { if (this.owner() === this.token) rmSync(this.directory, { recursive: true, force: true }); }
-}
-
 export class ChatExecutor {
   private readonly entries = new Map<string, Entry>();
   private readonly directory: string;
-  private readonly lock: ExecutorLock;
+  /** 이 데이터 폴더의 실행기는 하나뿐이다. 같은 폴더로 `relay web`을 둘 띄워도 차례를 나눠 갖지 않는다. */
+  private readonly lock: FolderLock;
   private readonly abort = new AbortController();
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly unsubscribe: (() => void)[] = [];
@@ -151,7 +120,7 @@ export class ChatExecutor {
 
   constructor(private readonly options: ExecutorOptions) {
     this.directory = path.join(localDirectory(options.dataDirectory), "execution");
-    this.lock = new ExecutorLock(options.dataDirectory);
+    this.lock = new FolderLock(options.dataDirectory, "executor.lock");
     options.adapter.sync = () => this.sync();
   }
 

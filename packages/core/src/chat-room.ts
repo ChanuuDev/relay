@@ -60,7 +60,11 @@ export type ChatRoomLinkKind = (typeof ROOM_LINK_KINDS)[number];
 export type ChatRoomLink = { kind: ChatRoomLinkKind; id: string; title: string };
 
 /** 안건을 열거나 닫은 쪽. schedule은 방 예약이다. */
-export type ChatRoomActor = { kind: "user" } | { kind: "bot"; botId: string; name: string } | { kind: "schedule"; title: string };
+export type ChatRoomActor =
+  | { kind: "user" }
+  /** turnId는 그 일을 한 차례다(안건을 끝냈을 때). 이벤트 예약이 자기 차례가 만든 변화를 가려내는 데 쓴다. */
+  | { kind: "bot"; botId: string; name: string; turnId?: string }
+  | { kind: "schedule"; title: string; scheduleId?: string };
 
 export type ChatRoomAgenda = {
   id: string;
@@ -76,6 +80,12 @@ export type ChatRoomAgenda = {
   createdAt: number;
   closedAt: number | null;
 };
+
+/** 최근에 열리거나 끝난 안건. 이벤트 예약이 살핀다. now는 저장소의 시계다(묻는 PC의 시계와 다를 수 있다). */
+export type ChatRoomAgendaFeed = { schemaVersion: 1; now: number; items: { room: { id: string; name: string }; agenda: ChatRoomAgenda }[] };
+/** 이보다 오래 지난 일은 주지 않는다. */
+export const MAX_AGENDA_FEED_MS = 30 * 24 * 60 * 60_000;
+export const MAX_AGENDA_FEED_ITEMS = 200;
 
 /** guide는 사용자가 정해 방의 모든 봇이 지키는 공통 지침, decision은 방에서 정해진 결정이다(봇도 적는다). */
 export const ROOM_RULE_KINDS = ["guide", "decision"] as const;

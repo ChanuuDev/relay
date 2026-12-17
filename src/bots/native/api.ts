@@ -174,11 +174,13 @@ async function serveSchedules(context: NativeBotApiContext, method: string, bot:
   none(query, "예약");
   const all = (): NativeBotApiResult => ({ status: 200, body: { schemaVersion: 1, items: context.store.schedules(bot.id).map((item) => context.adapter.scheduleView(item)) } satisfies BotScheduleListResponse });
   const one = (schedule: BotSchedule, status = 200): NativeBotApiResult => ({ status, body: { schemaVersion: 1, schedule: context.adapter.scheduleView(schedule) } satisfies BotScheduleResponse });
-  if (!id) return method === "GET" ? all() : one(createSchedule(context, bot, parseBotScheduleInput(body) as BotScheduleInput), 201);
+  // 이벤트 예약은 만든 때의 모습을 바로 보아 둔다.
+  const seen = (schedule: BotSchedule) => { if (schedule.rule.kind === "event") context.scheduler.look(); return schedule; };
+  if (!id) return method === "GET" ? all() : one(seen(createSchedule(context, bot, parseBotScheduleInput(body) as BotScheduleInput)), 201);
 
   const schedule = context.store.schedule(id);
   if (!schedule || schedule.botId !== bot.id) throw new RelayError("NOT_FOUND", "예약을 찾을 수 없습니다.", 3, 404);
-  if (!action) return method === "GET" ? one(schedule) : one(context.store.updateSchedule(id, parseBotScheduleInput(body, true))!);
+  if (!action) return method === "GET" ? one(schedule) : one(seen(context.store.updateSchedule(id, parseBotScheduleInput(body, true))!));
   if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
   if (action === "run") return one(await runScheduleNow(context, schedule));
   context.store.removeSchedule(id);

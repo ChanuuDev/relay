@@ -9,7 +9,7 @@ export type BotRunKind = "chat" | "delivery" | "schedule";
 
 /** 봇의 한 차례. Relay가 띄운 프로세스 하나와 그 결과다. */
 /** 이 차례가 어디서 도는지. `relay self memory`가 어느 프로젝트와 대화방의 기억을 볼지 이것으로 정한다. workDir은 스페이스의 작업 디렉토리다. */
-export type BotRunScope = { memory: boolean; workDir: string | null; space: { id: string; name: string } | null; room: { id: string; name: string } | null };
+export type BotRunScope = { memory: boolean; workDir: string | null; space: { id: string; name: string } | null; room: { id: string; name: string; agendaId?: string | null } | null };
 
 export type BotRun = {
   id: string;
@@ -119,14 +119,16 @@ export const newBotId = () => `bot_${randomUUID().replaceAll("-", "").slice(0, 1
 export const newBotRunId = () => `run_${randomUUID().replaceAll("-", "")}`;
 export const newBotScheduleId = () => `sch_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
 
-/** 예약이 다음에 돌 시각. 이미 지난 시각이면 거절한다. */
+/** 예약이 다음에 돌 시각. 이미 지난 시각이면 거절한다. 때가 아니라 일을 기다리는 예약에는 시각이 없다. */
 export function scheduleTime(rule: BotScheduleRule, enabled: boolean, at: number): number | null {
-  if (!enabled) return null;
+  if (!enabled || rule.kind === "event") return null;
   const next = nextBotScheduleTime(rule, at);
   if (next === null) throw new RelayError("INVALID_ARGUMENT", "이미 지난 시각입니다. 앞으로의 시각을 정해 주세요.");
   return next;
 }
 
+/** 대화방의 일을 기다리는 규칙인지. 대화방은 채팅 저장소에만 있다. */
+const needsRooms = (input: Partial<BotScheduleInput>) => Boolean(input.room) || (input.rule?.kind === "event" && input.rule.on.type === "agenda");
 const noRooms = () => new RelayError("INVALID_ARGUMENT", "대화방 예약은 채팅을 서버 저장소에 두는 PC에서만 씁니다. 이 PC의 저장소에는 대화방이 없습니다.");
 
 /** 고친 예약. 언제 돌지나 켜고 끄는 것이 바뀌면 다음 시각을 새로 센다. */
@@ -296,7 +298,7 @@ export class NativeBotStore {
 
   createSchedule(botId: string, input: BotScheduleInput): BotSchedule {
     return this.guard(() => {
-      if (input.room) throw noRooms();
+      if (needsRooms(input)) throw noRooms();
       const id = newBotScheduleId();
       const at = this.now();
       this.db.query(`INSERT INTO bot_schedules (id, bot_id, title, text, rule_json, keep, enabled, next_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -309,7 +311,7 @@ export class NativeBotStore {
     return this.guard(() => {
       const current = this.schedule(id);
       if (!current) return null;
-      if (patch.room) throw noRooms();
+      if (needsRooms(patch)) throw noRooms();
       const next = changedSchedule(current, patch, this.now());
       this.db.query("UPDATE bot_schedules SET title = ?, text = ?, rule_json = ?, keep = ?, enabled = ?, next_at = ?, last_error = ?, updated_at = ? WHERE id = ?")
         .run(next.title, next.text, JSON.stringify(next.rule), next.keep ? 1 : 0, next.enabled ? 1 : 0, next.nextAt, next.lastError, next.updatedAt, id);

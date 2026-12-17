@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { botDeliveryMessage, MAX_CHAT_TITLE, type BotDelivery, type BotSchedule, type BotScheduleView, type ChatDetailResponse, type ExecutionOpenInput, type ExecutionOpenResponse } from "@relay/core";
-import { persist, type ChatLink } from "../../chat/chat-link";
+import { isTransient, persist, type ChatLink } from "../../chat/chat-link";
 import { RelayError } from "../../errors";
-import { NativeBotAdapter, nativeBotIdOf, nativeTargetId, type NativeBotAdapterOptions, type Started } from "../native.adapter";
+import { NativeBotAdapter, nativeBotIdOf, nativeTargetId, type NativeBotAdapterOptions, type ScheduleOccasion, type Started } from "../native.adapter";
 import type { BotDeliveryReceipt, BotDeliveryRequest, BotOpenChat } from "../types";
 import type { BotRun } from "./store";
 
@@ -111,24 +111,24 @@ export class HostedBotAdapter extends NativeBotAdapter {
   }
 
   override scheduleView(schedule: BotSchedule): BotScheduleView {
-    return { ...schedule, running: this.scheduleRunning(schedule) };
+    return { ...schedule, running: this.scheduleRunning(schedule), ...this.scheduleWaits(schedule) };
   }
 
-  override async runSchedule(schedule: BotSchedule, plannedAt: number | null = null): Promise<Started> {
+  override async runSchedule(schedule: BotSchedule, plannedAt: number | null = null, occasion?: ScheduleOccasion): Promise<Started> {
     const ready = this.ready(nativeTargetId(schedule.botId));
     if ("error" in ready) return ready;
     try {
       const opened = await this.openTurn({
-        requestId: `sch_${randomUUID()}`, kind: "schedule", botId: nativeBotIdOf(ready.bot.id), title: clip(`예약: ${schedule.title}`, MAX_CHAT_TITLE), text: schedule.text, threadId: schedule.threadId, deliveryId: null, keep: schedule.keep,
+        requestId: occasion?.requestId ?? `sch_${randomUUID()}`, kind: "schedule", botId: nativeBotIdOf(ready.bot.id), title: clip(`예약: ${schedule.title}`, MAX_CHAT_TITLE), text: occasion?.text ?? schedule.text, threadId: schedule.threadId, deliveryId: null, keep: schedule.keep,
         // 제때 스스로 돈 회차만 예약 ID와 원래 예정 시각을 싣는다. 저장소가 이 값으로 회차를 가려 시작과 끝을 한 번씩 알린다.
-        schedule: plannedAt === null ? null : { id: schedule.id, plannedAt },
+        schedule: plannedAt === null ? null : { id: schedule.id, plannedAt }, scheduleId: schedule.id,
         // 대화방 예약은 방의 차례로 돈다. 저장할 때의 스페이스·작업 디렉토리를 함께 보내, 그사이 바뀌었으면 저장소가 돌리지 않는다.
         ...(schedule.room ? { room: { id: schedule.room.id, target: schedule.room.target, spaceId: schedule.room.spaceId, workDir: schedule.room.workDir } } : {}),
       });
-      return { threadId: opened.threadId };
+      return { threadId: opened.threadId, runId: opened.runId, turnId: opened.turnId, ...(opened.agenda ? { agenda: opened.agenda } : {}) };
     } catch (error) {
-      if (error instanceof RelayError && error.code === "TURN_BUSY") return { error: "앞서 시작한 답이 아직 끝나지 않았습니다." };
-      return { error: messageOf(error, "채팅 저장소에 예약을 접수하지 못했습니다.") };
+      if (error instanceof RelayError && error.code === "TURN_BUSY") return { error: "앞서 시작한 답이 아직 끝나지 않았습니다.", busy: true };
+      return { error: messageOf(error, "채팅 저장소에 예약을 접수하지 못했습니다."), retry: isTransient(error) };
     }
   }
 }

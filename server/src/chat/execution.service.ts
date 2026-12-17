@@ -150,7 +150,7 @@ export class ExecutionService {
       // 작업 디렉토리는 접수할 때의 것을 쓴다. 그 뒤에 스페이스의 설정을 바꿔도 이미 접수한 차례는 따라가지 않는다.
       space: turn.spaceId ? { id: turn.spaceId, name: space?.name ?? "", workDir: turn.workDir } : null,
       // 방의 숨은 채팅은 방의 이름을 제목으로 쓴다(방 이름을 바꾸면 함께 바뀐다).
-      room: thread.roomId ? { id: thread.roomId, name: thread.title } : null,
+      room: thread.roomId ? { id: thread.roomId, name: thread.title, agendaId: turn.agendaId ?? null } : null,
     };
   }
 

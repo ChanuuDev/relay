@@ -1,14 +1,34 @@
 import { invalid } from "./errors.js";
+import { TASK_STATUS_LABELS, TASK_STATUSES, type TaskStatus } from "./planner.js";
 
 /**
- * 내장 봇의 예약: 정한 때에 봇에게 말을 보낸다. 시각은 모두 봇이 도는 PC의 시간대로 읽는다.
+ * 내장 봇의 예약: 정한 때나 정해 둔 일이 생겼을 때 봇에게 말을 보낸다. 시각은 모두 봇이 도는 PC의 시간대로 읽는다.
  */
 
-/** once: 한 번 · daily: 고른 요일의 정한 시각(요일이 비면 매일) · every: 몇 분마다 */
+/** 안건이 열렸는지 끝났는지. */
+export const AGENDA_STATES = ["open", "done"] as const;
+export type AgendaState = (typeof AGENDA_STATES)[number];
+
+/**
+ * 예약을 깨우는 일.
+ * task: Task가 고른 칸으로 옮겨졌다(project를 주면 그 프로젝트만) · agenda: 대화방의 안건이 열리거나 끝났다(room을 주면 그 방만) · calendar: 일정이 시작되기 before분 전이 됐다
+ */
+export type BotScheduleTrigger =
+  | { type: "task"; statuses: TaskStatus[]; project: string | null }
+  | { type: "agenda"; states: AgendaState[]; room: { id: string; name: string } | null }
+  | { type: "calendar"; before: number };
+
+/** once: 한 번 · daily: 고른 요일의 정한 시각(요일이 비면 매일) · every: 몇 분마다 · event: 정해 둔 일이 생겼을 때 */
 export type BotScheduleRule =
   | { kind: "once"; at: number }
   | { kind: "daily"; time: string; days: number[] }
-  | { kind: "every"; minutes: number };
+  | { kind: "every"; minutes: number }
+  | { kind: "event"; on: BotScheduleTrigger };
+
+/** 이벤트 예약 하나가 한 시간에 시작할 수 있는 횟수. 넘으면 그동안 모인 일을 다음에 한 번에 건넨다. */
+export const MAX_EVENT_STARTS_PER_HOUR = 6;
+/** 일정이 시작되기 얼마 전까지 정할 수 있는지(분). */
+export const MAX_EVENT_LEAD_MINUTES = 7 * 24 * 60;
 
 export const MAX_BOT_SCHEDULES = 30;
 export const MAX_BOT_SCHEDULE_TITLE = 60;
@@ -34,7 +54,7 @@ export type BotSchedule = {
   /** 답이 쌓이는 채팅. 아직 돌지 않았으면 null이다. */
   threadId: string | null;
   enabled: boolean;
-  /** 다음에 돌 때(epoch 밀리초). 꺼 두었거나 더 돌지 않으면 null이다. */
+  /** 다음에 돌 때(epoch 밀리초). 꺼 두었거나, 더 돌지 않거나, 때가 아니라 일을 기다리는 예약이면 null이다. */
   nextAt: number | null;
   lastAt: number | null;
   /** 마지막에 시작하지 못한 까닭. */
@@ -42,8 +62,10 @@ export type BotSchedule = {
   createdAt: number;
   updatedAt: number;
 };
-/** 화면이 받는 예약 하나. running은 그 채팅에서 봇이 지금 답하는 중인지다. */
-export type BotScheduleView = BotSchedule & { running: boolean };
+/** 이벤트 예약이 적어 두고 아직 건네지 않은 일의 수와, 한도나 실패로 쉬고 있으면 다시 시작할 때. */
+export type BotScheduleWaiting = { count: number; resumeAt: number | null };
+/** 화면이 받는 예약 하나. running은 그 채팅에서 봇이 지금 답하는 중인지다. waiting은 이벤트 예약에만 있다. */
+export type BotScheduleView = BotSchedule & { running: boolean; waiting?: BotScheduleWaiting };
 export type BotScheduleInput = { title: string; text: string; rule: BotScheduleRule; keep: boolean; enabled: boolean; room?: BotScheduleRoom | null };
 export type BotScheduleListResponse = { schemaVersion: 1; items: BotScheduleView[] };
 export type BotScheduleResponse = { schemaVersion: 1; schedule: BotScheduleView };
@@ -74,7 +96,46 @@ export function parseBotScheduleRule(value: unknown): BotScheduleRule {
     }
     return { kind: "every", minutes: value.minutes as number };
   }
-  return invalid("rule.kind: once·daily·every 가운데 하나여야 합니다.");
+  if (value.kind === "event") {
+    only("on");
+    return { kind: "event", on: parseBotScheduleTrigger(value.on) };
+  }
+  return invalid("rule.kind: once·daily·every·event 가운데 하나여야 합니다.");
+}
+
+const TRIGGER_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,119}$/;
+/** 한 줄로 된 짧은 글. 비었으면 null이다. */
+const line = (value: unknown, field: string, max: number): string | null => {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string" || Array.from(value).length > max || /[\x00-\x1f\x7f]/.test(value)) invalid(`${field}: ${max}자 이내 한 줄 텍스트를 입력하세요.`);
+  return (value as string).trim() || null;
+};
+const picked = <T extends string>(value: unknown, all: readonly T[], field: string, message: string): T[] => {
+  if (!Array.isArray(value) || !value.length || value.some((item) => !(all as readonly unknown[]).includes(item))) invalid(`${field}: ${message}`);
+  return all.filter((item) => (value as unknown[]).includes(item));
+};
+
+export function parseBotScheduleTrigger(value: unknown): BotScheduleTrigger {
+  if (!isRecord(value)) invalid("rule.on: 어떤 일이 생겼을 때 돌지 정해 주세요.");
+  const only = (...keys: string[]) => { for (const key of Object.keys(value)) if (key !== "type" && !keys.includes(key)) invalid(`rule.on: 허용하지 않는 항목입니다: ${key}`); };
+  if (value.type === "task") {
+    only("statuses", "project");
+    return { type: "task", statuses: picked(value.statuses, TASK_STATUSES, "rule.on.statuses", `${TASK_STATUSES.join("·")} 가운데 하나 이상을 골라 주세요.`), project: line(value.project, "rule.on.project", 200) };
+  }
+  if (value.type === "agenda") {
+    only("states", "room");
+    const states = picked(value.states, AGENDA_STATES, "rule.on.states", "open(열릴 때)·done(끝날 때) 가운데 하나 이상을 골라 주세요.");
+    if (value.room === undefined || value.room === null) return { type: "agenda", states, room: null };
+    if (!isRecord(value.room) || typeof value.room.id !== "string" || !TRIGGER_ID.test(value.room.id)) invalid("rule.on.room: 대화방의 ID가 필요합니다.");
+    const room = value.room as Record<string, unknown>;
+    return { type: "agenda", states, room: { id: room.id as string, name: Array.from(line(room.name, "rule.on.room.name", 200) ?? "").slice(0, 60).join("") } };
+  }
+  if (value.type === "calendar") {
+    only("before");
+    if (typeof value.before !== "number" || !Number.isInteger(value.before) || value.before < 0 || value.before > MAX_EVENT_LEAD_MINUTES) invalid("rule.on.before: 0분(시작할 때)부터 7일 전까지로 적어 주세요.");
+    return { type: "calendar", before: value.before as number };
+  }
+  return invalid("rule.on.type: task·agenda·calendar 가운데 하나여야 합니다.");
 }
 
 /** 이름을 적지 않은 예약의 이름: 시킬 말의 첫 줄. */
@@ -125,10 +186,11 @@ export function parseBotScheduleRoom(value: unknown): BotScheduleRoom | null {
 }
 
 /**
- * after보다 뒤의 첫 실행 시각(epoch 밀리초). 더 돌지 않으면 null이다.
+ * after보다 뒤의 첫 실행 시각(epoch 밀리초). 더 돌지 않거나 때가 아니라 일을 기다리는 예약이면 null이다.
  * 몇 분마다 도는 예약은 anchor(앞선 예정 시각)에서 간격을 세어, 조금 늦게 돌아도 시각이 밀리지 않는다.
  */
 export function nextBotScheduleTime(rule: BotScheduleRule, after: number, anchor: number = after): number | null {
+  if (rule.kind === "event") return null;
   if (rule.kind === "once") return rule.at > after ? rule.at : null;
   if (rule.kind === "every") {
     const step = rule.minutes * 60_000;
@@ -143,6 +205,9 @@ export function nextBotScheduleTime(rule: BotScheduleRule, after: number, anchor
   return null;
 }
 
+/** 지금 저장하면 앞으로 돌 수 있는 규칙인지. 지난 시각에 한 번 도는 예약만 아니다. */
+export const botScheduleAhead = (rule: BotScheduleRule, now: number = Date.now()): boolean => rule.kind === "event" || nextBotScheduleTime(rule, now) !== null;
+
 const clockText = (hour: number, minute: number) => `${hour < 12 ? "오전" : "오후"} ${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, "0")}`;
 
 /** 시각을 「오늘 오전 9:00」「내일 오후 3:00」「12월 24일 (목) 오전 9:00」으로. */
@@ -155,8 +220,23 @@ export function botScheduleTimeLabel(at: number, now: number = Date.now()): stri
   return `${day} ${clockText(date.getHours(), date.getMinutes())}`;
 }
 
-/** 언제 도는지 한 줄로: 「평일 오전 9:00」「2시간마다」「12월 24일 (목) 오전 9:00에 한 번」. */
+/** 몇 분을 「10분」「2시간」「1일」「1시간 30분」으로. */
+export function leadLabel(minutes: number): string {
+  if (minutes % 1_440 === 0) return `${minutes / 1_440}일`;
+  const hours = Math.floor(minutes / 60), rest = minutes % 60;
+  return [hours ? `${hours}시간` : "", rest ? `${rest}분` : ""].filter(Boolean).join(" ");
+}
+
+/** 어떤 일에 도는지 한 줄로: 「Task가 검토 칸으로 오면」「대화방 「기획」의 안건이 끝나면」「일정 10분 전」. */
+export function botScheduleTriggerLabel(on: BotScheduleTrigger): string {
+  if (on.type === "task") return `${on.project ? `「${on.project}」의 ` : ""}Task가 ${on.statuses.map((status) => TASK_STATUS_LABELS[status]).join("·")} 칸으로 오면`;
+  if (on.type === "agenda") return `${on.room ? `대화방 「${on.room.name || "이름 없음"}」의 ` : ""}안건이 ${on.states.length > 1 ? "열리거나 끝나면" : on.states[0] === "open" ? "열리면" : "끝나면"}`;
+  return on.before ? `일정 ${leadLabel(on.before)} 전` : "일정이 시작할 때";
+}
+
+/** 언제 도는지 한 줄로: 「평일 오전 9:00」「2시간마다」「12월 24일 (목) 오전 9:00에 한 번」「Task가 검토 칸으로 오면」. */
 export function botScheduleRuleLabel(rule: BotScheduleRule, now: number = Date.now()): string {
+  if (rule.kind === "event") return botScheduleTriggerLabel(rule.on);
   if (rule.kind === "once") return `${botScheduleTimeLabel(rule.at, now)}에 한 번`;
   if (rule.kind === "every") {
     if (rule.minutes % 1_440 === 0) return `${rule.minutes / 1_440}일마다`;

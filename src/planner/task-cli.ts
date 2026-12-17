@@ -9,6 +9,7 @@ import { openDatabase } from "../db/database";
 import { invalid, RelayError } from "../errors";
 import { loadBlueprints } from "../blueprint/blueprint-cli";
 import { turnGuard, type MaterialGuard } from "../bots/native/materials";
+import { noteTouches } from "../bots/native/touches";
 import type { MemoIndex } from "../notes/memo";
 import { RemoteClient } from "../remote/client";
 import { PlannerStore } from "./planner.store";
@@ -21,7 +22,7 @@ export type Access = { tasks: () => Promise<TaskList>; apply: (batch: TaskBatch)
 
 /** 로컬 저장소나 원격 서버의 Tasks를 열어 한 가지 일을 한다. */
 export async function withTasks<T>(config: Config, write: boolean, action: (access: Access) => Promise<T>): Promise<T> {
-  const guard = turnGuard(config), seen = (access: Access) => (guard ? guardedTasks(access, guard) : access);
+  const guard = turnGuard(config), seen = (access: Access) => (guard ? guardedTasks(access, guard, (moved) => noteTouches(config.dataDirectory, moved)) : access);
   if (config.mode === "remote") {
     const client = new RemoteClient(config, 30_000);
     // 옛 원격 서버는 설계·블루프린트·작업 기록을 모른다. 빠진 필드를 빈 값으로 채워 같은 모양으로 읽는다.
@@ -37,7 +38,7 @@ export async function withTasks<T>(config: Config, write: boolean, action: (acce
 }
 
 /** 봇의 차례에서 다루는 Task. 제외한 Task는 목록과 보드에 없고, 있는 Task의 내용·상태·자리·기록을 바꾸려면 고치기 권한이 있어야 한다. 이 명령이 만든 Task는 보드에 놓을 수 있다. */
-function guardedTasks(access: Access, guard: MaterialGuard): Access {
+function guardedTasks(access: Access, guard: MaterialGuard, moved: (tasks: { id: string; to: TaskStatus }[]) => void): Access {
   const made = new Set<string>();
   const gone = () => { throw new RelayError("NOT_FOUND", "Task를 찾을 수 없습니다.", 3, 404); };
   const board = async (action: BoardAction): Promise<BoardApplied> => {
@@ -52,6 +53,7 @@ function guardedTasks(access: Access, guard: MaterialGuard): Access {
     }
     if (guard.hidden("task", action.id)) gone();
     if (!made.has(action.id)) guard.mayEdit("업무 보드");
+    if (action.action === "place") moved([{ id: action.id, to: action.status }]);
     if (action.action !== "place" || action.index === null || !guard.hides) return access.board(action);
     // 봇이 준 자리는 보이는 Task끼리의 순서다. 실제 칸의 자리로 바꾼다.
     const all = await access.tasks(), column = (boardView(all.items, all.revision).columns.find((item) => item.status === action.status)?.items ?? []).filter((item) => item.id !== action.id);
@@ -64,6 +66,8 @@ function guardedTasks(access: Access, guard: MaterialGuard): Access {
       const before = (await access.tasks()).items, known = new Set(before.map((item) => item.id));
       // 이 명령이 방금 만든 것은 이어서 다듬을 수 있다.
       guard.batch("task", before.filter((item) => !made.has(item.id)), batch);
+      // 이벤트 예약이 자기 차례가 옮긴 Task로 다시 돌지 않게 적어 둔다. 저장보다 먼저 적어야 그사이 살펴도 가려진다.
+      moved(batch.upserts.filter((item) => { const was = before.find((one) => one.id === item.id); return !was || was.status !== item.status || (item.board && !was.board); }).map((item) => ({ id: item.id, to: item.status })));
       const applied = await access.apply(batch);
       for (const item of batch.upserts) if (!known.has(item.id)) made.add(item.id);
       return applied;

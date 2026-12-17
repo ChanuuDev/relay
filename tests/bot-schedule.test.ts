@@ -165,7 +165,7 @@ describe("예약 실행", () => {
     const first = scheduler.run(made) as { threadId: string };
     await rested(first.threadId);
     const session = store.latestForThread(first.threadId)!.sessionId;
-    expect(scheduler.run(store.schedule(made.id)!)).toEqual(first);
+    expect(scheduler.run(store.schedule(made.id)!)).toMatchObject({ threadId: first.threadId });
     await rested(first.threadId);
     expect(store.latestForThread(first.threadId)).toMatchObject({ resume: true, sessionId: session });
 
@@ -175,6 +175,22 @@ describe("예약 실행", () => {
     expect(second.threadId).not.toBe(first.threadId);
     expect(store.latestForThread(second.threadId)!.resume).toBe(false);
     await rested(second.threadId);
+  });
+
+  test("이벤트 예약의 회차는 요청 번호로 한 번만 시작하고, 일어난 일을 함께 건넨다. 대화방이 없는 저장소에서는 안건 규칙을 거절한다", async () => {
+    const made = schedule({ rule: { kind: "event", on: { type: "task", statuses: ["review"], project: null } } });
+    expect(made.nextAt).toBeNull();
+    const occasion = { requestId: `sch_${"ab".repeat(16)}`, text: "이어서 해 줘\n\n[일어난 일]\n- Task 「하나」" };
+    const first = await adapter.runSchedule(made, clock, occasion);
+    expect(first).toMatchObject({ runId: `run_${"ab".repeat(16)}` });
+    expect(await adapter.runSchedule(made, clock, occasion)).toEqual(first);
+    const { threadId } = first as { threadId: string };
+    expect(await adapter.runSchedule(store.schedule(made.id)!, clock, occasion)).toEqual(first);
+    await rested(threadId);
+    expect(await adapter.runSchedule(store.schedule(made.id)!, clock, occasion)).toEqual(first);
+    expect(chats.messages(threadId).map((item) => item.role)).toEqual(["user", "assistant"]);
+    expect(chats.messages(threadId)[1]!.text).toContain("Task 「하나」");
+    expect(() => schedule({ rule: { kind: "event", on: { type: "agenda", states: ["done"], room: null } } })).toThrow();
   });
 
   test("꺼져 있던 동안 여러 번 지났어도 한 번만 돌고, 앞선 답이 끝나지 않았으면 기다린다", async () => {

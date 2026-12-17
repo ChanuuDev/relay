@@ -5324,6 +5324,14 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .botset-days > button:hover { border-color: color-mix(in srgb, var(--foreground) 26%, transparent); color: var(--foreground); }
 .botset-days > button[aria-pressed="true"] { border-color: transparent; background: var(--primary); color: var(--primary-foreground); }
 .botset-days > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.botset-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.botset-chips > button { height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--background); color: var(--muted-foreground); font: inherit; font-size: var(--fs-12); font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background-color .15s ease-out, border-color .15s ease-out, color .15s ease-out; }
+.botset-chips > button:hover { border-color: color-mix(in srgb, var(--foreground) 26%, transparent); color: var(--foreground); }
+.botset-chips > button[aria-pressed="true"] { border-color: transparent; background: var(--primary); color: var(--primary-foreground); }
+.botset-chips > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.botset .botset-when-row .botset-trigger-type[data-slot="select-trigger"] { width: 190px; }
+.botset .botset-when-row .botset-trigger-scope[data-slot="select-trigger"] { width: 168px; }
 .botset-when-next { margin: 0; font-size: var(--fs-12); color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .botset-when-next[data-tone="warn"] { color: color-mix(in srgb, var(--stale) 82%, var(--foreground)); }
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { botDeliveryMessage, chatCommandTokens, nativeBotAsks, withContext, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotTarget, type ChatActivity, type ChatAnswerInput, type ChatAttachment, type ChatCommandsResponse, type ChatFilesResponse, type ChatRole, type NativeBot, type NativeBotEffort, type NativeBotEngine, type NativeBotTurnKind } from "@relay/core";
+import { botDeliveryMessage, chatCommandTokens, nativeBotAsks, withContext, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotScheduleWaiting, type BotTarget, type ChatActivity, type ChatAnswerInput, type ChatAttachment, type ChatCommandsResponse, type ChatFilesResponse, type ChatRole, type NativeBot, type NativeBotEffort, type NativeBotEngine, type NativeBotTurnKind } from "@relay/core";
 import type { ChatStore } from "../chat/chat.store";
 import type { NativeBotConfig } from "../config";
 import { RelayError } from "../errors";
@@ -36,6 +36,8 @@ const clip = (value: string, max: number) => { const chars = Array.from(value); 
 
 /** 봇에게 시킬 차례 하나. */
 type Turn = {
+  /** 실행 번호를 미리 정해 둔 차례(이벤트 예약). 없으면 새로 만든다. */
+  runId?: string;
   bot: NativeBot;
   cli: EngineCli & { path: string };
   kind: BotRunKind;
@@ -83,7 +85,10 @@ export type HostedTurn = {
   news?: string;
 };
 
-export type Started = { threadId: string } | { error: string };
+/** 예약이 봇의 차례를 만든 결과. busy는 앞선 답이 끝나지 않은 것이고, retry는 저장소에 닿지 못한 것처럼 다시 하면 나아질 수 있는 실패다. agenda는 대화방의 차례가 이어진 안건이다. */
+export type Started = { threadId: string; runId?: string; turnId?: string; agenda?: { id: string; own: boolean } } | { error: string; busy?: boolean; retry?: boolean };
+/** 이벤트 예약이 건넬 글과 요청 번호(`sch_` + 16진수 32자). 같은 번호로 다시 불러도 차례는 하나만 생긴다. */
+export type ScheduleOccasion = { requestId: string; text: string };
 
 /** 이 채팅에서 쓸 봇 설정. 봇과 다른 모델을 골랐으면 봇에 정해 둔 추론 강도는 쓰지 않는다(그 모델이 받지 않을 수 있다). */
 export function tuned({ bot, model, effort }: Pick<Turn, "bot" | "model" | "effort">): NativeBot {
@@ -134,6 +139,8 @@ export type NativeBotAdapterOptions = {
   materials?: (botId: string) => MaterialGuard;
   /** 예약이 제때 스스로 돌아 실행을 만들었을 때 불린다(작업 상태 알림이 회차를 가리는 데 쓴다). */
   scheduled?: (run: BotRun, schedule: BotSchedule, plannedAt: number) => void;
+  /** 이벤트 예약이 적어 두고 아직 건네지 않은 일. */
+  waiting?: (schedule: BotSchedule) => BotScheduleWaiting;
 } & Pick<EngineCatalogOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage" | "accountEnv" | "accountMeta"> & Pick<BotCommandsOptions, "readCommands" | "userHome" | "accountKey">;
 
 /**
@@ -332,21 +339,29 @@ export class NativeBotAdapter implements BotAdapter {
   }
 
   scheduleView(schedule: BotSchedule): BotScheduleView {
-    return { ...schedule, threadId: this.scheduleThread(schedule)?.id ?? null, running: this.scheduleRunning(schedule) };
+    return { ...schedule, threadId: this.scheduleThread(schedule)?.id ?? null, running: this.scheduleRunning(schedule), ...this.scheduleWaits(schedule) };
+  }
+
+  protected scheduleWaits(schedule: BotSchedule): Pick<BotScheduleView, "waiting"> {
+    return schedule.rule.kind === "event" && this.options.waiting ? { waiting: this.options.waiting(schedule) } : {};
   }
 
   /**
    * 예약한 말을 봇에게 보낸다. 예약마다 채팅 하나(「예약: 이름」)에 답이 쌓이고, 그 채팅을 지웠으면 새로 만든다.
    * 「이어 가기」를 켠 예약만 그 채팅의 세션을 잇는다. 아니면 날마다 맥락이 쌓이지 않게 매번 새 세션으로 시작한다.
    */
-  runSchedule(schedule: BotSchedule, plannedAt: number | null = null): Started | Promise<Started> {
+  runSchedule(schedule: BotSchedule, plannedAt: number | null = null, occasion?: ScheduleOccasion): Started | Promise<Started> {
     const chats = this.options.chats;
     if (!chats) return { error: "이 자리에서는 예약을 돌릴 수 없습니다." };
+    // 이벤트 예약의 회차는 요청 번호가 곧 실행 번호다. 시작한 것을 적기 전에 서버가 꺼졌어도 다시 띄우지 않는다.
+    const runId = occasion ? `run_${occasion.requestId.slice("sch_".length)}` : undefined, made = runId ? this.store.run(runId) : null;
+    if (made?.threadId) return { threadId: made.threadId, runId: made.id };
+    const said = occasion?.text ?? schedule.text;
     const ready = this.ready(nativeTargetId(schedule.botId));
     if ("error" in ready) return ready;
     const { bot, cli } = ready;
     const known = this.scheduleThread(schedule);
-    if (known?.state === "working") return { error: "앞서 시작한 답이 아직 끝나지 않았습니다." };
+    if (known?.state === "working") return { error: "앞서 시작한 답이 아직 끝나지 않았습니다.", busy: true };
     const title = clip(known?.title ?? `예약: ${schedule.title}`, MAX_CHAT_TITLE);
     const thread = known ?? chats.createThread({ adapterId: this.id, targetId: nativeTargetId(bot.id), targetName: bot.name, agent: NATIVE_BOT_ENGINE_LABELS[bot.engine], title });
     const before = schedule.keep ? textOf(thread.externalRef?.sessionId) : null;
@@ -355,7 +370,7 @@ export class NativeBotAdapter implements BotAdapter {
       : [];
     const run = this.launch({
       bot, cli, kind: "schedule", threadId: thread.id, sessionId: before && UUID.test(before) ? before : null, title,
-      text: `${SCHEDULE_NOTE}\n\n${schedule.text}`, attachments: [], history, model: thread.model, effort: thread.effort,
+      ...(runId ? { runId } : {}), text: `${SCHEDULE_NOTE}\n\n${said}`, attachments: [], history, model: thread.model, effort: thread.effort,
       ...(this.turnLimitMs ? { limitMs: this.turnLimitMs } : {}),
     });
     if (run.id === undefined || run.state === "failed") {
@@ -363,8 +378,8 @@ export class NativeBotAdapter implements BotAdapter {
       return { error: run.error ?? "봇을 시작하지 못했습니다." };
     }
     if (plannedAt !== null) { try { this.options.scheduled?.(run, schedule, plannedAt); } catch { /* 알림을 남기지 못해도 예약은 돈다 */ } }
-    chats.beginTurn(thread.id, schedule.text, this.ref(run));
-    return { threadId: thread.id };
+    chats.beginTurn(thread.id, said, this.ref(run));
+    return { threadId: thread.id, runId: run.id };
   }
 
   protected ref(run: BotRun): Record<string, unknown> {
@@ -423,7 +438,7 @@ export class NativeBotAdapter implements BotAdapter {
       return { command: cli.path, cwd: home, live: engine.live, attempts, ...(acp ? { acpFallback: built() } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}), ...warm };
     };
     return this.runner.enqueue({
-      bot, kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId ?? null, sessionId, resume,
+      ...(turn.runId ? { id: turn.runId } : {}), bot, kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId ?? null, sessionId, resume,
       ...(turn.limitMs ? { limitMs: turn.limitMs } : {}),
       plan: prepare,
     });
