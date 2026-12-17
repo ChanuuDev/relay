@@ -128,11 +128,10 @@ test("install: 기기마다 맞는 안내를 보이고 320~430px과 가로에서
     await shot(page, `brand-install-${theme}`);
   }
   await context.close();
-  // 일반 주소를 바로 홈 화면에 추가하는 iPhone에도 모바일 아이콘을 잇고, 데스크톱 화면의 링크는 그대로 둔다.
-  for (const [userAgent, href] of [[ios, "/icons/mobile/apple-touch-180.png"], [devices["Desktop Chrome"].userAgent, "/icons/apple-touch-180.png"]] as const) {
+  for (const userAgent of [ios, devices["Desktop Chrome"].userAgent]) {
     const plain = await browser.newContext({ ...phone(390, 844), userAgent }), home = await plain.newPage();
     await home.goto(env.url);
-    await expect(home.locator('link[rel="apple-touch-icon"]')).toHaveAttribute("href", href);
+    await expect(home.locator('link[rel="apple-touch-icon"]')).toHaveAttribute("href", "/icons/mobile/apple-touch-180.png");
     await plain.close();
   }
 });

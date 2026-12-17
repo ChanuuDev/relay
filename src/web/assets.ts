@@ -1,3 +1,4 @@
+import favicon from "./public/favicon.ico" with { type: "file" };
 import icon from "./public/icon.svg" with { type: "text" };
 import html from "./public/index.html" with { type: "text" };
 import themeScript from "./public/theme.js" with { type: "text" };
@@ -77,11 +78,6 @@ import officeBackdropBirch from "./public/office/backdrop-birch.webp" with { typ
 import officeBackdropOak from "./public/office/backdrop-oak.webp" with { type: "file" };
 import officeBadges from "./public/office/badges.png" with { type: "file" };
 import officePets from "./public/office/pets.png" with { type: "file" };
-import iconApp192 from "./public/icons/app-192.png" with { type: "file" };
-import iconApp512 from "./public/icons/app-512.png" with { type: "file" };
-import iconMaskable192 from "./public/icons/maskable-192.png" with { type: "file" };
-import iconMaskable512 from "./public/icons/maskable-512.png" with { type: "file" };
-import iconAppleTouch from "./public/icons/apple-touch-180.png" with { type: "file" };
 import iconOpenAI from "./public/icons/providers/openai.png" with { type: "file" };
 import iconAnthropic from "./public/icons/providers/anthropic.png" with { type: "file" };
 import iconXAI from "./public/icons/providers/xai.png" with { type: "file" };
@@ -112,7 +108,7 @@ const dockPage = (mark: string, title: string): Asset => ({ body: (dockHtml as u
 
 /** 휴대폰 설치 안내에만 잇는 매니페스트. 공통 매니페스트와 같은 앱(id·start_url·scope)이고 주소창만 숨긴 독립 창(standalone)을 쓴다.
  *  상단 상태 표시줄(시각·Wi-Fi·알림)을 유지하면서 Relay 배경 색에 맞춘 theme-color를 얹는다. 데스크톱의 제목 표시줄 설정(display_override)은 물려받지 않는다.
- *  아이콘은 공통 것을 물려받지 않고 모바일 전용(B4 Azure, /icons/mobile/)만 적는다. 공통 그림이 함께 후보가 되면 기기가 어느 쪽을 고를지 알 수 없다. */
+ */
 export function mobileManifest() {
   const { display_override: _, icons: __, ...common } = JSON.parse(manifest) as Record<string, unknown> & { display_override?: unknown; icons: unknown[] };
   return JSON.stringify({
@@ -131,6 +127,8 @@ export function stageManifest() {
 
 // Bun's ambient *.html type describes HTML bundles, but the explicit text loader returns a string.
 export const assets = new Map<string, Asset>([
+  ["/icons/b4.svg", { body: icon, type: "image/svg+xml" }],
+  ["/favicon.ico", image(favicon, "image/x-icon")],
   ["/icon.svg", { body: icon, type: "image/svg+xml" }],
   ["/", { body: (html as unknown as string).replace("%RELAY_BUILD%", buildId), type: "text/html; charset=utf-8" }],
   ["/theme.js", { body: themeScript, type: "text/javascript; charset=utf-8" }],
@@ -218,12 +216,12 @@ export const assets = new Map<string, Asset>([
   ["/office/backdrop-oak.webp", image(officeBackdropOak, "image/webp")],
   ["/office/badges.png", image(officeBadges, "image/png")],
   ["/office/pets.png", image(officePets, "image/png")],
-  ["/icons/app-192.png", image(iconApp192, "image/png")],
-  ["/icons/app-512.png", image(iconApp512, "image/png")],
-  // icon.svg의 그림을 모서리 없이 꽉 채운 것. maskable은 어떤 모양으로 잘려도 글자가 안전한 원(지름 80%) 안에 남도록 90%로 줄였다.
-  ["/icons/maskable-192.png", image(iconMaskable192, "image/png")],
-  ["/icons/maskable-512.png", image(iconMaskable512, "image/png")],
-  ["/icons/apple-touch-180.png", image(iconAppleTouch, "image/png")],
+  // 이전에 설치한 앱도 같은 B4 아이콘을 받는다.
+  ["/icons/app-192.png", image(mobileApp192, "image/png")],
+  ["/icons/app-512.png", image(mobileApp512, "image/png")],
+  ["/icons/maskable-192.png", image(mobileMaskable192, "image/png")],
+  ["/icons/maskable-512.png", image(mobileMaskable512, "image/png")],
+  ["/icons/apple-touch-180.png", image(mobileAppleTouch, "image/png")],
   ["/icons/providers/openai.png", image(iconOpenAI, "image/png")],
   ["/icons/providers/anthropic.png", image(iconAnthropic, "image/png")],
   ["/icons/providers/xai.png", image(iconXAI, "image/png")],

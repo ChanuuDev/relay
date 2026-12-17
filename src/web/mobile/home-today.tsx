@@ -41,7 +41,7 @@ export function Today({ now, add }: { now: Date; add(): void }) {
           <button className="mh-task" onClick={() => showTask(id)}>{taskLabel(task)}</button>
         </div>;
       })}
-      {!ids.length && status === "ready" && <button className="mh-line" onClick={add}><Plus />{Object.keys(tasks).length ? "모두 완료했어요 · 태스크 추가" : "태스크 추가"}</button>}
+      {!ids.length && status === "ready" && <button className="mh-line" onClick={add}><Plus /><span>{Object.keys(tasks).length ? "모두 완료했어요 · 태스크 추가" : "태스크 추가"}</span></button>}
     </div>
     {sync === "rejected" && <p role="alert">저장하지 못했어요. 상태를 확인하고 다시 선택해 주세요.</p>}
     {sync === "offline" && <button className="mh-link" onClick={() => void flush()}>연결 대기 중 · 저장 다시 시도</button>}

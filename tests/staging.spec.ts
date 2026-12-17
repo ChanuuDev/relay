@@ -20,6 +20,7 @@ test("시험 화면은 표시와 이름이 다르고, 시험 봇이 답하며, �
   page.on("request", (request) => { if (request.url().startsWith("relay:")) launched.push(request.url()); });
   await ready(page);
   await expect(page).toHaveTitle("시험 · Relay");
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/icons/stage/app-192.png");
   await expect(page.locator("html")).toHaveAttribute("data-environment", "staging");
   expect(await page.evaluate(() => getComputedStyle(document.body, "::before").content)).toBe('"시험"');
   const manifest = await page.evaluate(async () => (await fetch(document.querySelector<HTMLLinkElement>('link[rel="manifest"]')!.href)).json());

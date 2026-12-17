@@ -1,3 +1,4 @@
+import { relayIcon } from "../lib/environment";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { Eye, EyeOff, Info, LoaderCircle, LockKeyhole } from "lucide-react";
 import { Button } from "./ui/button";
@@ -46,7 +47,7 @@ export function BrowserLogin({ notice, onLogin }: { notice?: string; onLogin: (c
     <Wallpaper dark={dark} />
     <main className="login-card material-chrome" aria-labelledby="login-title">
       <div className="login-brand">
-        <img src="/icons/app-192.png" alt="" width={64} height={64} />
+        <img src={relayIcon} alt="" width={64} height={64} />
         <h1 id="login-title">Relay</h1>
         <p>발급받은 토큰으로 원격 Relay에 연결합니다.</p>
       </div>

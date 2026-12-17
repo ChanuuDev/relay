@@ -6,7 +6,7 @@ import { env, root, useRelayServer } from "./web-helpers";
 // 「독바 설정」 창(/dock-settings)과 펼친 폴더(/dock-stack)의 화면. 창을 띄우는 일은 Windows 앱이 하므로 desktop/test/dock.spec.ts가 본다.
 useRelayServer();
 
-const PICTURE = readFileSync(path.join(root, "src/web/public/icons/app-192.png")).toString("base64");
+const PICTURE = readFileSync(path.join(root, "src/web/public/icons/mobile/app-192.png")).toString("base64");
 const SETTINGS = { alwaysOnTop: true, autoHide: false, displayId: null, side: "bottom", align: "center", gap: 12, size: 48, magnify: 167, fill: 84, labels: true, dots: true, bounce: true, speed: "normal", stack: "grid", hidden: [] as string[] };
 const DISPLAYS = [{ id: 11, name: "DELL U2720Q", width: 2560, height: 1440, primary: true }, { id: 22, name: "내장 디스플레이", width: 1920, height: 1080, primary: false }];
 const PINS = [

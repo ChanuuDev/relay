@@ -132,9 +132,9 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 .m-panel { position: absolute; top: 0; bottom: 0; z-index: 21; isolation: isolate; display: flex; flex-direction: column; width: min(86vw, 360px); overflow: hidden; outline: none;
   background: var(--m-panel); backdrop-filter: blur(var(--m-panel-blur-px)) saturate(150%); visibility: hidden; transition: transform .18s cubic-bezier(.4, 0, 1, 1), visibility 0s linear .18s; }
 .m-panel::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(125deg, #ffffff17, transparent 55%); box-shadow: inset 0 1px 0 #ffffff30, inset 0 0 0 1px #ffffff09; border-radius: inherit; pointer-events: none; }
-.m-panel[data-side="left"] { left: 0; border-right: 1px solid var(--m-edge); border-radius: 0 32px 32px 0; padding: var(--m-safe-top) 0 var(--m-safe-bottom) var(--m-safe-left); transform: translateX(-102%); }
-.m-panel[data-side="right"] { right: 0; border-left: 1px solid var(--m-edge); border-radius: 32px 0 0 32px; padding: var(--m-safe-top) var(--m-safe-right) var(--m-safe-bottom) 0; transform: translateX(102%); }
-.m-panel[data-open] { transform: none; visibility: visible; box-shadow: var(--m-shadow); transition: transform .24s cubic-bezier(.2, .8, .2, 1), visibility 0s; }
+.m-panel[data-side="left"] { left: 0; border-right: 1px solid var(--m-edge); border-radius: 0 32px 32px 0; padding: var(--m-safe-top) 0 var(--m-safe-bottom) var(--m-safe-left); --panel-offset: translateX(-102%); transform: var(--panel-offset); }
+.m-panel[data-side="right"] { right: 0; border-left: 1px solid var(--m-edge); border-radius: 32px 0 0 32px; padding: var(--m-safe-top) var(--m-safe-right) var(--m-safe-bottom) 0; --panel-offset: translateX(102%); transform: var(--panel-offset); }
+.m-panel[data-open] { transform: none; visibility: visible; box-shadow: var(--m-shadow); transition: transform .32s cubic-bezier(.22, 1, .36, 1), visibility 0s; }
 .m-panel-head { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding: 14px 12px 10px var(--m-gap); }
 .m-panel-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: calc(22px * var(--font-scale)); line-height: calc(30px * var(--font-scale)); font-weight: 700; letter-spacing: -.03em; text-overflow: ellipsis; white-space: nowrap; }
 .m-close { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--foreground); }
@@ -143,11 +143,11 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 
 .m-count { min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--primary); color: var(--primary-foreground); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
 
-.m-panel-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 0 var(--m-gap) 16px; scrollbar-width: none; }
+.m-panel-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 0 var(--m-gap) 24px; scrollbar-width: none; }
 .m-panel-scroll::-webkit-scrollbar { display: none; }
 .m-panel-list { display: flex; flex-direction: column; overflow: hidden; padding-inline: 0; padding-bottom: 0; }
 .m-panel-list > .m-slot { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.m-panel-foot { display: flex; flex: none; padding: 5px var(--m-gap) 8px; border-top: 1px solid var(--m-line); }
+.m-panel-foot { display: flex; flex: none; padding: 8px var(--m-gap) 18px; border-top: 1px solid var(--m-line); }
 .m-panel-foot button { display: flex; align-items: center; justify-content: center; flex: 1; gap: 8px; min-height: 46px; padding: 0; border: 0; border-radius: 14px; background: none; color: var(--foreground); font: inherit; }
 .m-panel-foot button:active { background: var(--glass-control-hover); }
 .m-panel-foot svg { width: 19px; height: 19px; color: var(--muted-foreground); }
@@ -245,7 +245,11 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 .mobile .chat-main { background: none; }
 .mobile .chat-stage { --chat-surface: var(--m-base); --chat-edge: var(--m-gap); --chat-read: 20px; }
 .mobile .chat-stage { --float-fill: color-mix(in srgb, var(--m-glass-rgb) calc((1 - .56 * var(--m-transparency)) * 100%), transparent); --float-blur: blur(var(--m-blur-px)) saturate(140%); }
-.dark .mobile .chat-stage { --float-fill: color-mix(in srgb, var(--m-glass-rgb) calc(max(.96 - .64 * var(--m-transparency), 1 - .72 * var(--m-transparency)) * 100%), transparent); --float-edge: var(--m-edge); }
+.dark .mobile .chat-stage {
+  --composer-base: color-mix(in srgb, var(--m-glass-rgb) 10%, var(--m-base));
+  --float-fill: color-mix(in srgb, var(--composer-base) calc((1 - .24 * var(--m-transparency)) * 100%), transparent);
+  --float-edge: var(--m-edge);
+}
 .mobile .chat-welcome { padding-inline: 0; }
 .mobile .chat-welcome strong { font-size: calc(27px * var(--font-scale)); word-break: keep-all; overflow-wrap: anywhere; letter-spacing: -.04em; }
 .mobile .chat-tips { width: min(100%, 352px); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
@@ -255,6 +259,7 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 .mobile .chat-steps { border-left: none; padding: 0; margin-left: 0; }
 .mobile .chat-step-note .chat-prose.note-prose { font-size: var(--fs-13); opacity: 1; }
 .mobile :is(.chat-tool-group > summary, .chat-activity-toggle) { background: var(--m-glass); border: 1px solid var(--m-edge); }
+html[data-mobile-shell]:not([data-keyboard]) .mobile .chat-composer { padding-bottom: calc(18px + var(--m-safe-bottom)); }
 .mobile .chat-composer { padding-inline: calc(var(--m-gap) - 6px); }
 .mobile .chat-column { max-width: 720px; padding-top: 10px; }
 .mobile .chat-bubble { padding: 11px 16px; border-radius: var(--radius-bubble) var(--radius-bubble) var(--radius-bubble-end) var(--radius-bubble); background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 86%, #ffffff), color-mix(in srgb, var(--primary) 72%, #000000)); box-shadow: inset 0 1px 1px rgba(255, 255, 255, .26); color: var(--primary-foreground); }

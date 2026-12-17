@@ -1,3 +1,4 @@
+import { relayIcon } from "./environment";
 import type { InboxMessage } from "@relay/core";
 import { taskNotifyOn } from "./task-notify";
 
@@ -68,7 +69,7 @@ export function notifyFinished(message: InboxMessage, open?: () => void) {
 
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
   try {
-    const note = new Notification(title, { body, tag: `relay-inbox-${message.id}`, icon: "/icons/app-192.png" });
+    const note = new Notification(title, { body, tag: `relay-inbox-${message.id}`, icon: relayIcon });
     note.onclick = () => { window.focus(); open?.(); note.close(); };
   } catch { /* 알리지 못해도 수신함에는 남는다. */ }
 }

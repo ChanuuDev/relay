@@ -1,3 +1,4 @@
+import { relayIcon } from "./lib/environment";
 import { StrictMode, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { useMotionValue } from "framer-motion";
@@ -295,7 +296,7 @@ function DockWindow() {
       <DockItem aria-label={online ? "Relay 메뉴" : "Relay 메뉴 (서버와 연결이 끊겼습니다)"} aria-haspopup="menu" data-menu={menu === "relay" ? "" : undefined} onClick={() => openMenu("relay")}>
         <DockLabel>{online ? "Relay" : "Relay · 연결 끊김"}</DockLabel>
         <DockIcon>
-          <img className="app-icon" src="/icons/app-192.png" alt="" width={size} height={size} draggable={false} decoding="async" />
+          <img className="app-icon" src={relayIcon} alt="" width={size} height={size} draggable={false} decoding="async" />
           {!online && <span className="dock-offline" aria-hidden="true" />}
         </DockIcon>
       </DockItem>

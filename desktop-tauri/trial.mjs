@@ -979,7 +979,7 @@ async function check(previous, savedId) {
   }
   if (process.argv.includes("--icons")) {
     const file = join(dir, "sample.png");
-    await copyFile("src/web/public/icons/app-192.png", file);
+    await copyFile("src/web/public/icons/mobile/app-192.png", file);
     const dst = dock.locator('[data-dock-item="notes"]').first();
     await dst.waitFor({ state: "visible" });
     await drop(dock, await dst.boundingBox(), { items: [], files: [file] });
@@ -2327,7 +2327,7 @@ async function portChecks() {
       wizard.setDefaultTimeout(18000);
       const next = await port();
       const selected = JSON.stringify({ kind: "custom", id: "img-original" });
-      const image = (await readFile("src/web/public/icons/app-192.png")).toString("base64");
+      const image = (await readFile("src/web/public/icons/mobile/app-192.png")).toString("base64");
       await main.evaluate(
         async ({ selected, image }) => {
           localStorage.setItem("relay-wallpaper", selected);

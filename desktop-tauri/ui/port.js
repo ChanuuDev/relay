@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 // 운영 앱(windows)·자동 시험용 미리보기(trial)·시험 환경의 앱(none)에서 다른 안내만 남긴다.
 const app = window.relayApp ?? { name: "Relay Preview", startup: "trial" };
+if (app.startup === "none") document.querySelector(".logo").src = "stage.png";
 document.querySelectorAll("[data-mode]").forEach((part) => (part.hidden = !part.dataset.mode.split(" ").includes(app.startup)));
 document.querySelectorAll("[data-app-name]").forEach((part) => (part.textContent = app.name));
 const invoke = (action, enabled) => window.__TAURI_INTERNALS__.invoke("manage_server", { action, enabled });

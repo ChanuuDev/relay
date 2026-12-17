@@ -19,7 +19,7 @@ test("home-chat: 채팅 카드 조회는 실행하지 않으며 말풍선과 새
   page.on("request", (req) => { if (req.url().includes("/api/v1/chats") && req.method() === "POST") calls.push(req.method()); });
   await page.addInitScript((id) => localStorage.setItem("relay-mobile-visits", JSON.stringify([{ app: "chat", id, at: Date.now() }])), id);
   await page.goto(env.url);
-  const card = page.locator(".mh-resume");
+  const card = page.locator(".mh-resume:not([inert])");
   await expect(card.locator("p")).not.toBeEmpty();
   await card.getByText("대화 이어가기").tap();
   const chat = appView(page, "chat");
@@ -60,7 +60,7 @@ test("resume: 늦게 온 메모와 동일 ID 태스크, 열두 건, 삭제, 저�
   const pending = new Promise<void>((done) => { release = done; });
   await page.route("**/api/v1/notes", async (route) => { await pending; await route.continue(); });
   await page.goto(env.url, { waitUntil: "domcontentloaded" });
-  const card = page.locator(".mh-resume");
+  const card = page.locator(".mh-resume:not([inert])");
   await expect(card).toContainText("화면 흐름 검토");
   await expect(page.locator(".mh-step")).toHaveCount(0);
   release();
@@ -129,25 +129,39 @@ test("carousel: 터치·키보드·연결 패널은 방문을 쓰지 않고 실�
   });
   await page.goto(env.url);
   const visits = () => page.evaluate(() => localStorage.getItem("relay-mobile-visits"));
-  const before = await visits(), card = page.locator(".mh-resume"), step = page.locator(".mh-step");
+  const before = await visits(), card = page.locator(".mh-resume:not([inert])"), step = page.locator(".mh-step");
   await expect(step).toHaveText("1 / 3");
   await expect(card).toContainText("모바일 설계안");
   await expect(card).toContainText("연결 3");
+  await expect(page.getByRole("article", { name: "1 / 3" })).toHaveCount(1);
+  await expect(page.locator(".mh-track article[inert]")).toHaveCount(2);
   await shot(page, "home-filled");
+  await step.getByRole("button", { name: "다음 작업" }).tap();
+  await expect(step).toHaveText("2 / 3");
+  const content = page.locator(".mh-content");
+  await content.evaluate((el) => { el.scrollTop = 18; });
+  await page.getByRole("button", { name: "Relay 홈" }).tap();
+  await expect(step).toHaveText("1 / 3");
+  await expect(content).toHaveJSProperty("scrollTop", 0);
+  expect(await visits()).toBe(before);
   const hand = await fingers(page);
   for (const dx of [-15, -115, 110]) {
     await hand.down(1, { x: 205, y: 200 });
     await hand.to({ 1: { x: 205 + dx, y: 201 } }, 6);
+    if (dx === -115) {
+      await expect.poll(() => page.locator(".mh-track").evaluate((el) => el.getBoundingClientRect().x)).toBeLessThan(-35);
+      await shot(page, "home-drag");
+    }
     await hand.up(1);
     await expect(step).toHaveText(dx === -115 ? "2 / 3" : "1 / 3");
   }
   await step.getByRole("button", { name: "다음 작업" }).press("End");
   await expect(card).toContainText("검토 기준");
-  await card.getByText("연결 1").click();
+  await card.getByRole("button", { name: "연결 1" }).click();
   await expect(page.locator(".mh-panel")).toContainText("모바일 설계안");
   await shot(page, "home-links");
   await back(page);
-  await expect(card.getByText("연결 1")).toBeFocused();
+  await expect(card.getByRole("button", { name: "연결 1" })).toBeFocused();
   await expect(step).toHaveText("3 / 3");
   expect(await visits()).toBe(before);
   await card.getByText("메모 열기").tap();
@@ -174,16 +188,19 @@ test("home: 홈의 네 개 바로가기와 전체 앱, 메모 탐색과 검색 �
   await expect(grid.getByRole("button")).toHaveCount(5);
   await expect(grid.locator(".mh-icon svg")).toHaveCount(5);
   await expect(page.locator(".mh-tasks [role=checkbox]")).toHaveCount(2);
-  await expect(page.locator(".mh-resume")).toContainText("첫 메모를 남겨 보세요");
+  await expect(page.locator(".mh-resume:not([inert])")).toContainText("첫 메모를 남겨 보세요");
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
     const layout = await grid.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
     expect(new Set(layout).size).toBe(1);
+    expect(await grid.evaluate((el) => innerHeight - el.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(20);
     expect(layout.filter((y) => y === layout[0])).toHaveLength(5);
     expect(await page.locator(".mh").evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   }
+  await shot(page, "home-buttons");
   await grid.getByText("전체 앱").tap();
   await expect(page.locator(".mh-panel .mh-grid button")).toHaveCount(17);
+  await expect(page.locator(".mh-panel")).toHaveCSS("animation-name", "mh-enter");
   await page.getByText("바로가기 편집").tap();
   await page.getByLabel("1번 바로가기", { exact: true }).selectOption("tasks");
   await page.getByText("완료", { exact: true }).tap();
@@ -216,7 +233,7 @@ test("home: 홈의 네 개 바로가기와 전체 앱, 메모 탐색과 검색 �
   await notes.locator(".m-found-path").first().tap();
   await expect(title(page)).toHaveText("설계");
   await page.getByRole("button", { name: "Relay 홈" }).tap();
-  await page.locator(".mh-resume").getByText("메모 열기").tap();
+  await page.locator(".mh-resume:not([inert])").getByText("메모 열기").tap();
   await expect(note(page)).toHaveValue("검토 기준");
   expect(errors).toEqual([]);
 });
@@ -227,7 +244,7 @@ test("brand: 홈 제목은 B4 Azure 로고이고, 좁은 화면과 가로 화면
   const head = page.locator(".mh-head"), heading = head.getByRole("heading", { level: 1 });
   // 그림은 읽지 않고 이름만 한 번 읽는다.
   await expect(heading).toHaveAccessibleName("Relay");
-  await expect(heading).toHaveText("Relay");
+  await expect(heading.getByRole("button", { name: "Relay 홈" })).toBeVisible();
   await expect(heading.locator("svg[aria-hidden='true']")).toHaveCount(2);
   const measure = () => head.evaluate((element) => {
     const box = (target: Element | null) => { const rect = target!.getBoundingClientRect(); return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height }; };
@@ -450,7 +467,7 @@ test("settings-glass: 모바일 기본 유리는 무채색이고 유리 색상·
   });
 
   // 홈 화면 기본 유리 카드가 파란 톤 없는 무채색인지 확인한다.
-  await expect(page.locator(".mh-resume")).toBeVisible();
+  await expect(page.locator(".mh-resume:not([inert])")).toBeVisible();
   const homeGlass = await rgbOf(".mh-resume");
   expect(homeGlass.a).toBeCloseTo(23, 0);
   expect(Math.abs(homeGlass.r - homeGlass.g)).toBeLessThanOrEqual(4);

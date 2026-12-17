@@ -500,7 +500,7 @@ unsafe fn run(
     let image: &[u8] = if crate::stage::staging().is_some() {
         include_bytes!("../../src/web/public/icons/stage/app-192.png")
     } else {
-        include_bytes!("../../src/web/public/icons/app-192.png")
+        include_bytes!("../../src/web/public/icons/mobile/app-192.png")
     };
     let icon = CreateIconFromResourceEx(
         image,

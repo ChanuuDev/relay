@@ -1,5 +1,4 @@
-// 모바일 설치 아이콘을 B4 Azure 06 앱 아이콘에서 다시 출력한다: node scripts/mobile-brand-icons.mjs
-// 결과는 src/web/public/icons/mobile/ 아래의 PNG다. 같은 심볼을 주황 바탕에 그린 시험 환경 아이콘은 icons/stage/에 둔다. 데스크톱 공용 아이콘(src/web/public/icons/app-*.png 등)은 건드리지 않는다.
+// B4 Azure 06에서 웹·Windows 공용 아이콘과 주황색 시험 아이콘을 출력한다: node scripts/mobile-brand-icons.mjs
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,13 +35,38 @@ const set = (folder, ground, bottom) => [
 const files = [...set("mobile", COBALT, CYAN), ["mobile/badge-96.png", badge, 96], ...set("stage", ORANGE, SAND)];
 
 for (const folder of ["mobile", "stage"]) mkdirSync(path.join(icons, folder), { recursive: true });
-const browser = await chromium.launch();
+const browser = await chromium.launch({ headless: true });
 try {
-  for (const [name, image, size] of files) {
+  async function render(image, size) {
     const page = await browser.newPage({ viewport: { width: size, height: size }, deviceScaleFactor: 1 });
     await page.setContent(`<!doctype html><style>html,body{margin:0;background:transparent}svg{display:block;width:${size}px;height:${size}px}</style>${image}`);
-    writeFileSync(path.join(icons, name), await page.screenshot({ omitBackground: true, clip: { x: 0, y: 0, width: size, height: size } }));
+    const png = await page.screenshot({ omitBackground: true });
     await page.close();
+    return png;
+  }
+  for (const [name, image, size] of files) {
+    writeFileSync(path.join(icons, name), await render(image, size));
     console.log(`${name} ${size}x${size}`);
   }
+  const logo = app(COBALT, CYAN);
+  writeFileSync(path.join(icons, "../icon.svg"), logo + "\n");
+  // Windows 실행 파일·설치 프로그램과 /favicon.ico에서 같은 크기별 PNG를 사용한다.
+  const sizes = [256, 64, 48, 32, 24, 16];
+  const header = Buffer.alloc(6 + 16 * sizes.length);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(sizes.length, 4);
+  const frames = [];
+  let offset = header.length;
+  for (const size of sizes) {
+    const frame = await render(logo, size);
+    const entry = 6 + 16 * frames.length;
+    header[entry] = header[entry + 1] = size === 256 ? 0 : size;
+    header.writeUInt16LE(1, entry + 4);
+    header.writeUInt16LE(32, entry + 6);
+    header.writeUInt32LE(frame.length, entry + 8);
+    header.writeUInt32LE(offset, entry + 12);
+    frames.push(frame);
+    offset += frame.length;
+  }
+  writeFileSync(path.join(icons, "../favicon.ico"), Buffer.concat([header, ...frames]));
 } finally { await browser.close(); }

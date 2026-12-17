@@ -1,10 +1,11 @@
 /* Relay 서비스 워커. 설치한 앱은 서버가 꺼져 있어도 화면을 열고, 서버가 다시 뜨면 화면이 스스로 연결된다.
    항상 서버 응답을 먼저 쓰고(network-first) 응답이 없을 때만 보관본을 꺼낸다. 세션 데이터(/api/)는 보관하지 않는다. */
 const CACHE = "relay-shell-v1";
-const SHELL = ["/", "/app.js", "/style.css", "/theme.js", "/icon.svg", "/manifest.webmanifest", "/fonts/PretendardVariable.woff2",
+const SHELL = ["/", "/app.js", "/style.css", "/theme.js", "/icons/b4.svg", "/icon.svg", "/favicon.ico", "/manifest.webmanifest", "/fonts/PretendardVariable.woff2",
   "/fonts/JetBrainsMono-latin.woff2", "/fonts/JetBrainsMono-latin-italic.woff2", "/fonts/JetBrainsMono-latin-ext.woff2", "/fonts/JetBrainsMono-latin-ext-italic.woff2",
   "/mobile/install", "/install.js", "/mobile.webmanifest", "/icons/app-512.png", "/icons/apple-touch-180.png",
-  "/icons/mobile/app-192.png", "/icons/mobile/apple-touch-180.png", "/icons/mobile/badge-96.png",
+  "/stage.webmanifest", "/icons/stage/app-192.png", "/icons/stage/apple-touch-180.png",
+  "/icons/mobile/app-192.png", "/icons/mobile/app-512.png", "/icons/mobile/apple-touch-180.png", "/icons/mobile/badge-96.png",
   "/icons/mobile/activity.svg",
   "/icons/mobile/all-apps.svg",
   "/icons/mobile/blueprint.svg",

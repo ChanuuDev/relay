@@ -1,3 +1,4 @@
+import { relayIcon } from "../../lib/environment";
 import { useState, type ChangeEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, LogOut, Plus, X } from "lucide-react";
@@ -170,7 +171,7 @@ function AppSettings() {
   const standalone = useInstall((state) => state.standalone);
   const installed = useInstall((state) => state.installed);
   const install = useInstall((state) => state.install);
-  const state = (label: string) => <span className="app-install-state"><img src="/icons/app-192.png" alt="" />{label}</span>;
+  const state = (label: string) => <span className="app-install-state"><img src={relayIcon} alt="" />{label}</span>;
   return <section className="settings-group" id="app-settings">
     <h3>앱</h3>
     <div className="settings-row">

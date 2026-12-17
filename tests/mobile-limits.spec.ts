@@ -83,6 +83,34 @@ test("narrow: 320·360px에서 모든 앱과 양쪽 패널에 가로로 넘치�
 test("widths: 390·430px에서 모든 앱과 양쪽 패널에 가로로 넘치는 것이 없다", ({ page }) => measure(page, "widths", [390, 430], 13));
 test("large: 가장 큰 글자(18px)로 320·390px에서도 모든 앱과 양쪽 패널에 가로로 넘치는 것이 없다", ({ page }) => measure(page, "large", [320, 390], 18));
 
+test("composer-tone: 다크 모드 입력창은 포커스와 입력 중에도 어두운 배경을 유지한다", async ({ page }) => {
+  await page.setViewportSize({ width: 493, height: 1064 });
+  await page.addInitScript(() => localStorage.setItem("relay-theme", "dark"));
+  await seedChat(page, ["색상 확인"]);
+  await openMobile(page);
+  await openLeft(page);
+  await left(page).getByRole("button", { name: /색상 확인/ }).tap();
+  await closed(page);
+  const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말");
+  const tone = () => chat.locator(".chat-input").evaluate((el) => {
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.fillStyle = getComputedStyle(el, "::before").backgroundColor;
+    ctx.fillRect(0, 0, 1, 1);
+    return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+  });
+  await expect(input).toBeVisible();
+  await shot(page, "composer-dark");
+  const initial = await tone();
+  expect(Math.max(...initial.slice(0, 3))).toBeLessThan(95);
+  expect(initial[3]).toBeGreaterThan(160);
+  await input.tap();
+  expect(await tone()).toEqual(initial);
+  await input.fill("메시지 입력 중");
+  expect(await tone()).toEqual(initial);
+  await page.evaluate(() => { document.documentElement.classList.replace("dark", "light"); });
+  expect(Math.min(...(await tone()).slice(0, 3))).toBeGreaterThan(200);
+});
+
 test("keyboard: 화면 키보드가 떠도 입력창과 보내기가 보이고, 긴 글은 입력창 안에서 구른다", async ({ page }) => {
   const errors = watchErrors(page);
   await seedChat(page, ["키보드 확인"]); await openMobile(page);

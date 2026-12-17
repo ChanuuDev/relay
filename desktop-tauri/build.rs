@@ -18,19 +18,15 @@ fn main() {
         ("ui/port.js", "port.js"),
         ("ui/blocked.html", "blocked.html"),
         ("ui/wizard.css", "wizard.css"),
-        ("ui/icon.png", "icon.png"),
+        ("../src/web/public/icons/mobile/app-192.png", "icon.png"),
+        ("../src/web/public/icons/stage/app-192.png", "stage.png"),
     ] {
         println!("cargo:rerun-if-changed={source}");
         std::fs::copy(source, format!("gen/wizard/{name}")).unwrap();
     }
-    // 웹과 같은 PNG를 Windows 아이콘 컨테이너에 넣는다.
-    let png = include_bytes!("../src/web/public/icons/app-192.png");
-    let mut ico = vec![0, 0, 1, 0, 1, 0, 192, 192, 0, 0, 1, 0, 32, 0];
-    ico.extend((png.len() as u32).to_le_bytes());
-    ico.extend(22u32.to_le_bytes());
-    ico.extend(png);
+    println!("cargo:rerun-if-changed=../src/web/public/favicon.ico");
     std::fs::create_dir_all("icons").unwrap();
-    std::fs::write("icons/icon.ico", ico).unwrap();
+    std::fs::copy("../src/web/public/favicon.ico", "icons/icon.ico").unwrap();
     // 이 폴더의 실행 파일은 개발 산출물이다(src/stage.rs). 설치하거나 시험 환경에 둘 때는 실행 파일만 옮기므로 이 표식이 따라가지 않는다.
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     std::fs::write(

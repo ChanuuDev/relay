@@ -15,7 +15,7 @@ import { HomeIcon } from "./home-icon";
 import { ago, useRecent, type Target } from "./home-data";
 import { Carousel } from "./home-carousel";
 import { showTask, Today } from "./home-today";
-import { closePanel, openPanel, pickApp, useMobileNav } from "./nav";
+import { closePanel, openPanel, pickApp, showHome, useMobileNav } from "./nav";
 
 const defaults: AppId[] = ["chat", "notes", "tasks", "sessions", "calendar", "blueprint", "files", "board", "office"];
 const orderKey = "relay-mobile-favorites";
@@ -50,7 +50,9 @@ export function MobileHome({ names, portal }: { names: Record<AppId, string>; po
   const index = found >= 0 ? found : Math.max(0, Math.min(rows.length - 1, selection.index));
   const active = rows[index];
   const [mode, setMode] = useState<Mode>("apps");
+  const [mounted, setMounted] = useState(false);
   const [query, setQuery] = useState("");
+  const content = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const dialog = useRef<HTMLElement>(null);
   const noteReady = useNotes((s) => s.status === "ready");
@@ -78,6 +80,11 @@ export function MobileHome({ names, portal }: { names: Record<AppId, string>; po
     document.addEventListener("visibilitychange", tick);
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", tick); };
   }, []);
+  function home() {
+    showHome();
+    setSelection({ key: "", index: 0 });
+    content.current?.scrollTo({ top: 0 });
+  }
   function show(next: Mode) {
     if (!panel) trigger.current = document.activeElement as HTMLElement | null;
     setMode(next);
@@ -85,6 +92,7 @@ export function MobileHome({ names, portal }: { names: Record<AppId, string>; po
     openPanel(next === "links" ? "right" : "left");
   }
   useLayoutEffect(() => {
+    if (panel) setMounted(true);
     if (panel) dialog.current?.querySelector<HTMLElement>(mode === "search" ? "input" : ".m-close")?.focus({ preventScroll: true });
     else trigger.current?.focus({ preventScroll: true });
   }, [panel, mode, portal]);
@@ -108,34 +116,36 @@ export function MobileHome({ names, portal }: { names: Record<AppId, string>; po
     <HomeIcon id={row.app} /><span>{row.title}<small>{row.source}</small></span>
     {at ? <small>{ago(now, at)}</small> : <ChevronRight />}</button>;
   const search = new Map<string, Target>();
-  if (panel && mode === "search") for (const row of rows) for (const item of [row, ...row.links]) {
+  if ((panel || mounted) && mode === "search") for (const row of rows) for (const item of [row, ...row.links]) {
     if ((item.title + " " + item.source).toLowerCase().includes(query.trim().toLowerCase())) search.set(item.app + ":" + item.id, item);
   }
   const retry = <button className="mh-link" onClick={() => { void refreshNotes(); void refreshPlanner(); void useChat.getState().refresh(); }}>불러오지 못한 자료 다시 시도</button>;
   return <div className="mh">
-    <div className="mh-content">
+    <div className="mh-content" ref={content}>
       <header className="mh-head">
-        <h1><span className="sr-only">Relay</span><BrandHorizontal /><BrandWordmark /></h1>
+        <h1 aria-label="Relay"><button type="button" aria-label="Relay 홈" onClick={home}><BrandHorizontal /><BrandWordmark /></button></h1>
         <button aria-label="검색" onClick={() => show("search")}><Search /></button>
         <button className="mh-primary" aria-label="새로 만들기" onClick={() => show("create")}><Plus /></button>
       </header>
       <Carousel rows={rows} index={index} choose={(i) => setSelection({ key: rows[i]!.key, index: i })} showLinks={() => show("links")} open={open} now={now}>
         {loading || failed ? <h3 role="status">{loading ? "최근 작업을 불러오는 중…" : "최근 작업을 불러오지 못했어요."}</h3> : <>
           <h3>첫 메모를 남겨 보세요</h3><p>열어 본 메모와 채팅, 태스크를 여기에서 이어갈 수 있어요.</p>
-          <div className="mh-actions"><button onClick={addTask}>태스크 추가</button><button className="mh-primary" onClick={addNote}>메모 쓰기<Plus /></button></div>
+          <div className="mh-actions"><button onClick={addTask}><span>태스크 추가</span></button><button className="mh-primary" onClick={addNote}><span>메모 쓰기</span><Plus /></button></div>
         </>}
       </Carousel>
       {failed && retry}
       <Today now={now} add={addTask} />
       <section className="mh-recent">
-        <div className="mh-heading"><h2>최근 항목</h2><button className="mh-link" onClick={() => show("recent")}>모두 보기<ChevronRight /></button></div>
+        <div className="mh-heading"><h2>최근 항목</h2><button className="mh-link" onClick={() => show("recent")}><span>모두 보기</span><ChevronRight /></button></div>
         {rows.slice(1, 3).map((row) => line(row, row.at))}
         {rows.length < 2 && <small>{loading ? "불러오는 중…" : "다른 작업을 열면 여기에 표시됩니다."}</small>}
       </section>
     </div>
     <nav aria-label="홈 바로가기" className="mh-grid mh-dock">{apps.slice(0, 4).map(tile)}{tile("all-apps")}</nav>
-    {panel && portal && createPortal(<aside ref={dialog} className="m-panel mh-panel" role="dialog" aria-modal="true" aria-label={titles[mode]}
-      data-side={panel} data-open="" data-mode={mode}
+    {(panel || mounted) && portal && createPortal(<aside ref={dialog} className="m-panel mh-panel" role="dialog" aria-modal="true" aria-label={titles[mode]}
+      data-side={mode === "links" ? "right" : "left"} data-open={panel ? "" : undefined} data-mode={mode}
+      aria-hidden={!panel} inert={!panel}
+      onAnimationEnd={(event) => { if (!panel && event.target === event.currentTarget) setMounted(false); }}
       onKeyDown={(event) => {
         if (event.key !== "Tab") return;
         const targets = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:enabled, input:enabled, select:enabled"));

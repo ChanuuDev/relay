@@ -206,7 +206,7 @@ test("독바: 자동 숨김을 켜면 떠난 뒤 아래로 숨고, 아래 끝에
 const LOOK = { side: "bottom", align: "center", gap: 12, size: 48, magnify: 167, fill: 84, labels: true, dots: true, bounce: true, speed: "normal", stack: "grid", hidden: [] };
 const NONE = { open: [], minimized: [], focused: null, autoHide: false, stack: null };
 const setLook = (page: Page, look: Partial<Record<keyof typeof LOOK, unknown>>, more: object = {}) => announce(page, "windows", { ...NONE, ...more, look: { ...LOOK, ...look } });
-const PICTURE = readFileSync(path.join(root, "src/web/public/icons/app-192.png")).toString("base64");
+const PICTURE = readFileSync(path.join(root, "src/web/public/icons/mobile/app-192.png")).toString("base64");
 const PINS = [
   { id: "f1", kind: "file", name: "회의록", icon: PICTURE }, { id: "d1", kind: "folder", name: "내 문서" },
   { id: "g1", kind: "group", name: "자주 쓰는 것", items: [{ id: "a1", kind: "app", app: "youtube" }, { id: "f2", kind: "file", name: "계산기", icon: PICTURE }, { id: "a2", kind: "app", app: "calendar" }] },

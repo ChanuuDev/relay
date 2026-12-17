@@ -19,9 +19,6 @@
   if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
     var view = document.querySelector('meta[name="viewport"]');
     if (view) view.content += ", maximum-scale=1";
-    // 설치 안내를 거치지 않고 일반 주소를 바로 홈 화면에 추가해도 모바일 아이콘(B4 Azure)이 쓰이게 한다. iOS는 추가하는 순간의 이 링크를 읽는다.
-    var touch = document.querySelector('link[rel="apple-touch-icon"]');
-    if (touch) touch.href = "/icons/mobile/apple-touch-180.png";
   }
   // 시험 환경의 화면은 색과 이름이 다르다(서버가 relay-environment를 채운다). 아래에서 매니페스트를 바꾸지 않게 여기서 끝낸다.
   var environment = document.querySelector('meta[name="relay-environment"]');
