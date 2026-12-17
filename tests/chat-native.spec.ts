@@ -574,13 +574,17 @@ test("Relay 봇: 입력창에서 추론 강도를 바꾸고, 컨텍스트와 구
   const usage = chat.getByRole("button", { name: /구독 사용량/ });
   const composer = chat.locator(".chat-composer");
 
-  // 구독 사용량은 입력창 위 오른쪽에 있고, 누르면 언제 다시 차는지 보인다.
+  // 권한과 구독 사용량은 입력창 아래 한 줄에 있고, 누르면 언제 다시 차는지 보인다.
   await expect(usage).toHaveAccessibleName("Claude Code 구독 사용량: 5시간 41%, 7일 92%", { timeout: 20_000 });
   const box = async (target: Locator) => (await target.boundingBox())!;
   const field = await box(chat.locator(".chat-input"));
   const meter = await box(usage);
-  expect(meter.y + meter.height).toBeLessThanOrEqual(field.y + 1);
+  expect(meter.y).toBeGreaterThanOrEqual(field.y + field.height);
   expect(meter.x).toBeGreaterThan(field.x + field.width / 2);
+  const level = await box(chat.getByRole("button", { name: /^봇 모드/ }));
+  expect(Math.abs(level.y + level.height / 2 - (meter.y + meter.height / 2))).toBeLessThanOrEqual(1);
+  expect(level.x).toBeLessThan(field.x + 40);
+  await page.screenshot({ path: testInfo.outputPath("composer-foot.png") });
   await usage.click();
   const card = page.getByRole("dialog", { name: "Claude Code 구독 사용량" });
   await expect(card).toContainText("Max");

@@ -321,11 +321,7 @@ export function ChatComposer({ draftKey, botName: _botName, working, open, threa
   const hasRing = Boolean(relayBot && relayBot.engine !== "antigravity");
   return <form className="chat-composer" onSubmit={(event) => void submit(event)}>
     <div className="chat-composer-top">
-      {ownBot && canConfigureBots && <ModeSelect bot={ownBot} engine={chosenEngine ?? ownBot.engine} disabled={savingMode || working || posting || routing || unsure || offline} onChange={changeMode} onClose={focusArea} />}
       <AttachmentChips items={attachments} pending={uploading} onRemove={toggle} />
-      {space?.workDir && <span className="chat-workdir" data-tone={space.workDirIssue ? "warn" : undefined} title={space.workDirIssue?.message ?? `작업 디렉토리: ${space.workDir.startsWith("relay-device://") ? space.workDirName ?? "" : space.workDir}`}>
-        <FolderOpen aria-hidden="true" /><span>{space.workDirName ?? space.workDir}</span></span>}
-      <UsageMeter agent={chosenEngine ? NATIVE_BOT_ENGINE_LABELS[chosenEngine] : agent} model={tune.model ?? relayBot?.model ?? null} working={working} />
     </div>
     {space?.workDirIssue && <div className="chat-route chat-workdir-issue" role="alert">
       <p className="chat-route-warn"><TriangleAlert aria-hidden="true" /><span>{space.workDirIssue.message}</span></p>
@@ -363,6 +359,13 @@ export function ChatComposer({ draftKey, botName: _botName, working, open, threa
             : <button type="submit" className="chat-send" aria-label="보내기" title="보내기 (Enter)" disabled={!ready} data-busy={routing || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
         </div>
       </div>
+    </div>
+    {/* 이 말이 어떤 조건으로 도는지: 봇의 권한 · 작업 폴더 · 남은 한도. 쓰는 동안 눈에 걸리지 않게 입력창 아래에 둔다. */}
+    <div className="chat-composer-foot">
+      {ownBot && canConfigureBots && <ModeSelect bot={ownBot} engine={chosenEngine ?? ownBot.engine} disabled={savingMode || working || posting || routing || unsure || offline} onChange={changeMode} onClose={focusArea} />}
+      {space?.workDir && <span className="chat-workdir" data-tone={space.workDirIssue ? "warn" : undefined} title={space.workDirIssue?.message ?? `작업 디렉토리: ${space.workDir.startsWith("relay-device://") ? space.workDirName ?? "" : space.workDir}`}>
+        <FolderOpen aria-hidden="true" /><span>{space.workDirName ?? space.workDir}</span></span>}
+      <UsageMeter agent={chosenEngine ? NATIVE_BOT_ENGINE_LABELS[chosenEngine] : agent} model={tune.model ?? relayBot?.model ?? null} working={working} />
     </div>
   </form>;
 }

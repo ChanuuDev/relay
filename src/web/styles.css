@@ -4400,8 +4400,18 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-composer-top { display: flex; align-items: flex-end; gap: 12px; padding: 0 2px 2px; }
 .chat-composer-top:empty { display: none; }
 .chat-composer-top > .chat-chips { flex: 1; min-width: 0; }
-.chat-composer-top :is(.chat-chip, .chat-usage) { height: 30px; background: var(--float-fill); border: 1px solid var(--float-edge); backdrop-filter: var(--float-blur); }
-.chat-composer-top .chat-chip { border-radius: 11px; }
+.chat-composer-top .chat-chip { height: 30px; border-radius: 11px; background: var(--float-fill); border: 1px solid var(--float-edge); backdrop-filter: var(--float-blur); }
+/* 입력창 아래: 봇의 권한 · 작업 폴더 · 남은 한도. 바탕 없이 옅은 글자로 두고, 누를 수 있는 것만 올리면 알약이 된다. */
+.chat-composer-foot { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 6px; }
+.chat-composer-foot:empty { display: none; }
+.chat-composer:has(> .chat-composer-foot:not(:empty)) { padding-bottom: calc(7px + env(safe-area-inset-bottom) * var(--chat-safe, 0)); }
+.chat-composer-foot > :is(.chat-mode, .chat-workdir, .chat-usage) { height: 26px; border-color: transparent; background: transparent; backdrop-filter: none; color: var(--muted-foreground); font-size: var(--fs-11); font-weight: 500; }
+.chat-composer-foot > :is(.chat-mode, .chat-workdir) { padding: 0 10px 0 8px; }
+.chat-composer-foot > .chat-mode { flex-shrink: 0; }
+.chat-composer-foot > .chat-mode > svg:first-child { width: 13px; height: 13px; }
+.chat-composer-foot > .chat-usage { padding: 0 10px; }
+.chat-composer-foot > :is(.chat-mode, .chat-usage):is(:hover, [data-state="open"]) { background: color-mix(in srgb, var(--foreground) 8%, transparent); color: var(--foreground); }
+.chat-composer-foot > .chat-workdir[data-tone="warn"] { background: color-mix(in srgb, var(--stale) 14%, transparent); color: color-mix(in srgb, var(--stale) 78%, var(--foreground)); }
 .chat-chip { display: inline-flex; align-items: center; max-width: 260px; height: 28px; border-radius: 9px; overflow: hidden;
   background: var(--card); border: 1px solid var(--border); font-size: var(--fs-11); font-weight: 500; color: var(--foreground); }
 .dark .chat-chip { background: var(--secondary); }
@@ -4865,8 +4875,6 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 :is(.chat-agent, .chat-mode) > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-mode > svg { width: 12px; height: 12px; flex-shrink: 0; opacity: .6; transition: transform .18s ease-out; }
 .chat-agent > svg { width: 13px; height: 13px; flex-shrink: 0; opacity: .75; transition: transform .18s ease-out; }
-.chat-composer-top:has(.chat-mode) { flex-wrap: wrap; gap: 6px; }
-.chat-composer-top > .chat-mode { flex-shrink: 0; background: var(--float-fill); border-color: var(--float-edge); }
 .chat-mode > svg:first-child { width: 15px; height: 15px; opacity: 1; }
 .chat-mode:disabled { opacity: .65; cursor: default; }
 :is(.chat-agent, .chat-mode)[data-state="open"] > svg:last-child { transform: rotate(180deg); }
@@ -5119,6 +5127,8 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .chat-bubble-line > .chat-bubble { max-width: calc(100% - 44px); }
   .chat-usage-bar { display: none; }
   .chat-usage { gap: 10px; padding: 0 12px; }
+  .chat-composer-foot { padding: 0 2px; }
+  .chat-composer-foot .chat-usage-account > span { display: none; }
   /* `/`·`@` 팝오버도 좁으면 설명을 이름 아래로 내린다. */
   .chat-complete-text { flex-direction: column; align-items: stretch; gap: 1px; }
   .chat-complete-name { max-width: 100%; }
@@ -5146,7 +5156,7 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 }
 /* 낮은 화면(가로로 든 휴대폰)에서는 사용량을 걷어 대화 자리를 남긴다. */
 @media (max-height: 460px) {
-  .chat-composer-top > .chat-usage { display: none; }
+  .chat-composer-foot > .chat-usage { display: none; }
   .chat-composer { gap: 4px; padding-bottom: calc(6px + env(safe-area-inset-bottom) * var(--chat-safe, 0)); }
   .chat-field { max-height: max(calc(var(--chat-line) * 1 + 10px), min(calc(var(--chat-line) * var(--chat-lines) + 10px), calc(var(--chat-room) * .46))); }
   .chat-editor { min-height: calc(var(--chat-line) + 10px); padding: 7px 8px 3px; }

@@ -670,7 +670,6 @@ function RoomComposer({ room, detail, agenda }: { room: ChatRoom; detail: ChatRo
   return <form className="chat-composer msgr-composer" onSubmit={(event) => void submit(event)}>
     <div className="chat-composer-top">
       <AttachmentChips items={attachments} pending={uploading} onRemove={toggle} />
-      {room.space?.workDirName && <span className="chat-workdir" title={`${room.space.name} 스페이스의 작업 디렉토리`}><FolderOpen aria-hidden="true" /><span>{room.space.workDirName}</span></span>}
     </div>
     {room.hostIssue && <div className="chat-route chat-workdir-issue" role="alert">
       <p className="chat-route-warn"><TriangleAlert aria-hidden="true" /><span>{room.hostIssue} 지목한 봇에게는 보낼 수 있습니다.</span></p>
@@ -720,6 +719,9 @@ function RoomComposer({ room, detail, agenda }: { room: ChatRoom; detail: ChatRo
             : <button type="submit" className="chat-send" aria-label="보내기" title="보내기 (Enter)" disabled={!ready} data-busy={posting || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
         </div>
       </div>
+    </div>
+    <div className="chat-composer-foot">
+      {room.space?.workDirName && <span className="chat-workdir" title={`${room.space.name} 스페이스의 작업 디렉토리`}><FolderOpen aria-hidden="true" /><span>{room.space.workDirName}</span></span>}
     </div>
   </form>;
 }
