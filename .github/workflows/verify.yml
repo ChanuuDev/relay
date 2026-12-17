@@ -1,0 +1,62 @@
+# 후보를 공개하기 전에 실제 운영 자료로 확인한다. 운영 서버의 최근 백업을 서버 안 일회용 DB에 풀어 옛 API와 새 API가 같은 내용을 읽는지 견주고 지운다.
+# 자료는 서버 밖으로 나오지 않고, 운영 서비스와 DB에는 연결하지 않는다. 운영 서버에 접속하므로 production 환경의 승인이 있어야 시작한다.
+# 이 저장소의 작업 로그는 누구나 볼 수 있다. 자료의 내용도 수도 적지 않는다(deploy/verify-upgrade.sh).
+name: verify
+run-name: "실제 자료 확인 · ${{ inputs.candidate }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: "확인할 후보 ID (c-…)"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  GH_REPO: ${{ github.repository }}
+  ACTION: publish
+  CANDIDATE: ${{ inputs.candidate }}
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    environment: production
+    # 공개·철회와 같은 잠금을 쓴다. 운영을 바꾸는 동안에는 확인하지 않는다.
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    timeout-minutes: 40
+    permissions:
+      # 비공개 초안(후보)을 읽고 확인 기록을 올린다.
+      contents: write
+      packages: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bash scripts/release/fetch.sh
+      - name: 서버에서 견준다
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+        # bash를 적어야 앞 명령의 실패가 tee에 가려지지 않는다(pipefail).
+        shell: bash
+        run: |
+          bun build scripts/release/server-check.ts --target node --outfile server-check.mjs
+          if [ -f releases.json ]; then jq -r .payload releases.json | base64 -d > index.json; build=$(jq -r '.current as $now | .releases[] | select(.id == $now) | .components.api.build' index.json)
+          else build=$(jq -r .components.api.build scripts/release/baseline.json); fi
+          export EXPECT_BUILD="$build"
+          export API_IMAGE="ghcr.io/$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/relay-api@$(jq -r .components.api.digest candidate/candidate.json)"
+          bash scripts/release/server.sh verify server-check.mjs | tee result.log
+          echo "SNAPSHOT=$(sed -n 's/^· 통과했습니다. 자료 //p' result.log)" >> "$GITHUB_ENV"
+      - name: 확인 기록을 남긴다
+        run: |
+          [ -n "$SNAPSHOT" ] || { echo "통과한 자료의 이름이 없습니다."; exit 1; }
+          bun scripts/release/manage.ts record --candidate "$CANDIDATE" --name upgrade --result pass --snapshot "$SNAPSHOT" --note "운영 서버의 백업을 서버 안 일회용 DB에 풀어 옛 API와 견줌"

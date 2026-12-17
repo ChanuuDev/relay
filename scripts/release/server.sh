@@ -2,6 +2,7 @@
 # 공개 작업(release.yml)이 운영 서버에 손대는 자리는 여기뿐이다. 접속 정보는 환경 변수(비밀)로만 받고 출력하지 않는다.
 #   server.sh deploy <web.tgz|->   API_IMAGE·API_BUILD·EXPECT_BUILD·MIGRATES·WEB_BUILD를 환경 변수로 받아 서버를 바꾼다
 #   server.sh index <releases.json> 서명한 운영 목록을 브라우저 모드 화면 옆에 둔다
+#   server.sh verify <server-check.mjs> 최근 백업을 일회용 DB에 풀어 API_IMAGE를 견준다. 운영 서비스와 자료는 바꾸지 않는다
 set -euo pipefail
 action="${1:?action}" file="${2:?file}"
 : "${DEPLOY_HOST:?}" "${DEPLOY_USER:?}" "${DEPLOY_KEY:?}"
@@ -31,6 +32,10 @@ case "$action" in
   index)
     put "$file" /srv/relay/web/releases.json.next
     run 'chmod 644 /srv/relay/web/releases.json.next && mv -f /srv/relay/web/releases.json.next /srv/relay/web/releases.json'
+    ;;
+  verify)
+    put deploy/verify-upgrade.sh /srv/relay/verify-upgrade.sh
+    run bash /srv/relay/verify-upgrade.sh - "$API_IMAGE" "$EXPECT_BUILD" < "$file"
     ;;
   *) exit 2 ;;
 esac
