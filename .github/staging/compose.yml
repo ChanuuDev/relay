@@ -1,0 +1,51 @@
+# 공유 장비 전용. 외부에 포트를 열지 않는다. 프런트 망에는 기존 HTTPS 프록시만 추가로 붙인다.
+name: relay-stage
+services:
+  db:
+    image: postgres:16-alpine
+    mem_limit: 192m
+    cpus: 0.25
+    restart: unless-stopped
+    networks: [store]
+    volumes:
+      - db:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: stage
+      POSTGRES_DB: stage
+      POSTGRES_PASSWORD: ${STAGE_PASSWORD:?}
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=24", "-c", "work_mem=2MB"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stage -d stage"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    logging: &logs
+      driver: json-file
+      options: {max-size: "2m", max-file: "2"}
+
+  stage-api:
+    image: ${STAGE_IMAGE:?}
+    mem_limit: 320m
+    cpus: 0.45
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [store, front]
+    environment:
+      NODE_OPTIONS: --max-old-space-size=192
+      DATABASE_URL: postgres://stage:${STAGE_PASSWORD:?}@db:5432/stage
+      RELAY_ENVIRONMENT: staging
+      RELAY_CORS_ORIGINS: https://${STAGE_SITE:?}
+      RELAY_BOOTSTRAP_USER: stage
+      RELAY_RETENTION_DAYS: "14"
+      RELAY_FILES_ROOT: /data/files
+      LOG_LEVEL: warn
+    volumes:
+      - files:/data/files
+    logging: *logs
+networks:
+  store: {internal: true}
+  front: {internal: true}
+volumes:
+  db: {}
+  files: {}

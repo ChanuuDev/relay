@@ -1,0 +1,77 @@
+# 같은 장비에서 시험할 때만 별도 작업을 켠다. 기존 별도 서버 배포와 동시에 켜지지 않는다.
+name: shared-staging
+on:
+  workflow_run:
+    workflows: [candidate]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: 검증을 통과한 main 후보 ID
+        required: true
+      device:
+        description: 시험 기기용 로그인 토큰을 만들어 지정된 공개키로 암호화
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    if: >-
+      github.ref == 'refs/heads/main' && vars.RELAY_STAGING == 'shared' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 12
+    concurrency:
+      group: staging-server
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write # 비공개 후보 읽기
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 검증한 후보의 커밋과 화면 무결성 확인
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ inputs.candidate }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          set -eu
+          if [ -z "$CANDIDATE" ]; then
+            CANDIDATE=$(gh release list --limit 40 --json tagName | jq -er --arg run "-$RUN" '.[] | .tagName | select(startswith("c-") and endswith($run))')
+          fi
+          [[ $CANDIDATE =~ ^c-([0-9]+\.[0-9]+\.[0-9]+)-([a-f0-9]{12})-([0-9]+)$ ]]
+          version=${BASH_REMATCH[1]} build=${BASH_REMATCH[2]} id=${BASH_REMATCH[3]}
+          sha=$(gh run view "$id" --json workflowName,headBranch,headSha,conclusion | jq -er 'select(.workflowName=="candidate" and .headBranch=="main" and .conclusion=="success") | .headSha')
+          [[ "$sha" == "$build"* ]]
+          tag=$CANDIDATE
+          gh release view "$tag" >/dev/null 2>&1 || tag=v$version
+          gh release download "$tag" --pattern candidate.json --pattern web.tgz
+          jq -e --arg id "$CANDIDATE" --arg commit "$sha" '.id==$id and .commit==$commit and .kind=="regular"' candidate.json >/dev/null
+          [[ "$(sha256sum web.tgz | cut -c1-64)" = "$(jq -r '.components.web.files[0].sha256' candidate.json)" ]]
+          echo "Verified $CANDIDATE"
+      - name: 시험 전용 컨테이너와 HTTPS 가상 호스트 설치
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          STAGE_SITE: ${{ secrets.STAGING_WEB_DOMAIN }}
+          RECIPIENT: ${{ inputs.device && secrets.STAGING_DEVICE_PUBLIC_KEY || '' }}
+          DEVICE: ${{ inputs.device }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: bash .github/staging/send.sh
+      - if: inputs.device
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-device
+          path: review.enc
+          if-no-files-found: error
+          retention-days: 1
