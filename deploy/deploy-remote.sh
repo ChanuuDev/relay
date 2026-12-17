@@ -57,7 +57,7 @@ run_compose() {
 # 기존 단일 서비스 이름을 blue로 유지해 첫 전환 중에도 요청을 받는다.
 umask 077
 exec 9>.deploy.lock
-flock -n 9 || { echo "another deployment is running" >&2; exit 1; }
+flock -w 10 9 || { echo "another deployment is running" >&2; exit 1; }
 API=1
 if [ "$IMAGE" = - ]; then
   API=0
@@ -82,6 +82,8 @@ health() { docker compose exec -T "$1" wget -T 3 -qO- http://127.0.0.1:3000/api/
 if [ "$EXPECT" != - ] && ! health "$active" | grep -Eq '"build"[[:space:]]*:[[:space:]]*"('"$EXPECT"'|'"$TAG"')"'; then
   echo "production changed since the candidate was verified" >&2; exit 1
 fi
+# 실제 자료 확인(verify-upgrade.sh)이 돌고 있으면 그만두게 해 메모리를 비운다. 뒷정리는 그쪽이 한다.
+docker rm -f relay-verify-read relay-verify-api relay-verify-pg </dev/null >/dev/null 2>&1 || true
 if [ "$API" = 0 ]; then next=$active; fi
 matches_build() {
   if [ "$API" = 1 ]; then grep -Eq '"build"[[:space:]]*:[[:space:]]*"'"$TAG"'"'; else grep -q '"build"'; fi

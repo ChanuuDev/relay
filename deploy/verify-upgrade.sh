@@ -16,7 +16,13 @@ if [ "$old" = - ]; then old=$(sed -n 's/^RELAY_API_IMAGE=//p' .env | tail -n 1);
 say() { echo "· $*"; }
 
 exec 8>.verify.lock
-! command -v flock >/dev/null || flock -n 8 || { echo "다른 확인이 돌고 있습니다." >&2; exit 1; }
+# 끊긴 작업이 서버에 남긴 확인이 있으면 끝나기를 기다린다.
+! command -v flock >/dev/null || flock -w 900 8 || { echo "다른 확인이 돌고 있습니다." >&2; exit 75; }
+# 공개가 먼저다. 서버를 바꾸는 중이면 시작하지 않고, 도중에 시작되면 다음 단계로 넘어가지 않는다.
+give_way() {
+  if command -v flock >/dev/null && [ -e .deploy.lock ] && ! flock -n .deploy.lock true; then echo "서버를 바꾸는 중이라 확인을 그만둡니다. 끝난 뒤 다시 부탁하세요." >&2; exit 75; fi
+}
+give_way
 dump=$(ls -1 backups/relay-*.dump 2>/dev/null | sort | tail -n 1)
 [ -n "$dump" ] || { echo "백업이 없습니다." >&2; exit 1; }
 if grep -q '^MemAvailable' /proc/meminfo 2>/dev/null; then
@@ -33,7 +39,6 @@ cleanup() {
   quiet docker rm -f -v "$name-api" "$name-pg" "$name-read" || true
   quiet docker volume rm "$name-work" || true
   quiet docker network rm "$name" || true
-  rm -f .verify.lock
   say "일회용 DB와 컨테이너를 지웠습니다."
   exit "$status"
 }
@@ -56,6 +61,7 @@ say "백업 $(basename "$dump" .dump)을 일회용 DB에 풀었습니다."
 
 token=""
 serve() {
+  give_way
   quiet docker rm -f "$name-api" || true
   docker run -d --name "$name-api" --network "$name" --memory 420m --cpus 0.6 --tmpfs /data/files -e "DATABASE_URL=postgres://relay@$name-pg:5432/relay" -e PORT=3000 \
     -e RELAY_FILES_ROOT=/data/files -e RELAY_RETENTION_DAYS=0 -e LOG_LEVEL=error -e HOLIDAY_API_KEY= -e NODE_ENV=production "$1" </dev/null >/dev/null
@@ -71,7 +77,7 @@ serve() {
   docker logs --tail 50 "$name-api" </dev/null >>.verify.log 2>&1 || true
   echo "API가 뜨지 않았습니다." >&2; exit 1
 }
-check() { docker run --rm --name "$name-read" --network "$name" --memory 420m --cpus 0.6 --user 0 -v "$name-work:/work" -e "CHECK_URL=http://$name-api:3000" -e "CHECK_TOKEN=$token" --entrypoint node "$old" /work/check.mjs "$@" </dev/null; }
+check() { give_way; docker run --rm --name "$name-read" --network "$name" --memory 420m --cpus 0.6 --user 0 -v "$name-work:/work" -e "CHECK_URL=http://$name-api:3000" -e "CHECK_TOKEN=$token" --entrypoint node "$old" /work/check.mjs "$@" </dev/null; }
 
 say "운영 버전으로 읽습니다."; serve "$old" "$expect"; check read /work/before.json
 say "후보로 올려 다시 읽습니다."; serve "$new"; check read /work/after.json; check same /work/before.json /work/after.json

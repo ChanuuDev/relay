@@ -15,7 +15,7 @@ import { REQUIRED } from "./required";
    bun scripts/release/manage.ts pull --candidate <ID>                 후보의 파일을 dist/candidates/<ID>에 받는다(시험 설치용)
    bun scripts/release/manage.ts pull --production                     공개한 운영 파일을 installer/에 받는다
    bun scripts/release/manage.ts record --candidate <ID> --name staging --result pass [--snapshot <세대>] [--note <글>]   확인 기록을 남긴다
-   bun scripts/release/manage.ts verify --candidate <ID>                  운영 서버의 백업으로 upgrade 확인을 부탁한다(GitHub에서 승인해야 돌고, 통과하면 기록까지 남는다)
+   bun scripts/release/manage.ts verify --candidate <ID>                  upgrade·clients 확인을 다시 부탁한다(후보를 만들 때 저절로 돌며, 통과하면 기록까지 남는다)
    bun scripts/release/manage.ts publish --candidate <ID> [--reason <글>]        공개를 부탁한다(GitHub에서 승인해야 바뀐다)
    bun scripts/release/manage.ts withdraw --release <ID> --reason <글>           철회를 부탁한다(GitHub에서 승인해야 바뀐다) */
 
@@ -103,7 +103,7 @@ if (action === "list") {
   console.log(`${record.name}: ${record.passed ? "통과" : "실패"} · 기준 ${record.against ?? "없음"}`);
 } else if (action === "verify") {
   gh(["workflow", "run", "verify.yml", "--ref", "main", "-f", `candidate=${candidateId()}`]);
-  console.log("실제 자료 확인을 부탁했습니다. GitHub의 verify 작업에서 승인하면 서버 안 일회용 DB에서 돌고 운영은 바뀌지 않습니다.");
+  console.log("공개 전 확인을 다시 부탁했습니다. GitHub의 verify 작업이 끝나면 기록이 남습니다. 운영은 바뀌지 않습니다.");
 } else if (action === "publish") {
   const id = candidateId(), index = await production(), item = candidate(id);
   if (!report(item, index)) process.exit(1);

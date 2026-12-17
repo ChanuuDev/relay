@@ -74,7 +74,7 @@ jobs:
           retention-days: 3
 
   # 지금 운영 버전이 만든 자료를 이 커밋이 그대로 읽는지, 되돌린 운영 버전도 다시 읽는지 예시 자료로 본다. 여기서 깨지면 후보로 보관하지 않는다.
-  # 실제 자료로 하는 확인(upgrade)과 옛 클라이언트(clients)는 사람이 쓰는 PC에서 따로 하고 manage.ts record로 남긴다.
+  # 실제 자료로 하는 확인(upgrade)과 옛 클라이언트(clients)는 후보를 보관한 뒤 verify.yml이 한다.
   compat:
     needs: test
     runs-on: ubuntu-latest
@@ -229,6 +229,17 @@ jobs:
           gh release list --limit 200 --json tagName,isDraft,createdAt \
             --jq '[.[] | select(.isDraft and (.tagName | startswith("c-")))] | sort_by(.createdAt) | reverse | .[10:] | .[] | select((.createdAt | fromdateiso8601) < (now - 14*86400)) | .tagName' \
             | while read -r old; do gh release delete "$old" --yes; done
+
+  # 보관한 후보를 공개해도 되는지 이어서 확인하고 기록을 남긴다. 실패해도 후보는 남아 시험 환경에서 열어 볼 수 있고, 기록이 없어 공개만 막힌다.
+  verify:
+    needs: record
+    permissions:
+      contents: write
+      packages: read
+    uses: ./.github/workflows/verify.yml
+    with:
+      candidate: ${{ needs.record.outputs.candidate }}
+    secrets: inherit
 
   # 원격 스테이징 서버가 있을 때만 돈다(저장소 변수 RELAY_STAGING=true). 없으면 후보를 보관하는 데서 멈춘다.
   # 운영과 이름이 다른 비밀(STAGING_*)만 쓴다: 시험 서버를 정하지 않았을 때 운영 서버로 가는 길이 없어야 한다.
