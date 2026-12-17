@@ -234,13 +234,13 @@ Relay 봇이 일하는 모습을 아이소메트릭 도트 사무실로 보여 �
 
 ## 14. 채팅 창
 
-봇과 말을 주고받는 창(`chat-window.tsx`, 첨부는 `chat-attach.tsx`, 봇 설정은 `chat-bot-settings.tsx`). 왼쪽은 봇 목록, 오른쪽은 대화, 아래 가운데에 알약 입력창을 둔다.
+봇과 말을 주고받는 창(`chat-window.tsx`, 첨부는 `chat-attach.tsx`, 봇 설정은 `chat-bot-settings.tsx`). 왼쪽은 접고 펼치는 패널(봇 목록), 오른쪽은 대화, 아래 가운데에 알약 입력창을 둔다.
 
 ```
 section.window[data-window="chat"]
 ├─ aside.chat-sidebar.material-chrome   — 봇 줄(.chat-bot-toggle + .chat-new) 아래로 지난 채팅(.chat-threads)이 펼쳐진다
 └─ section.chat-main
-    ├─ header.chat-head                 — 제목·봇 이름, 이름 바꾸기·봇 앱에서 열기·지우기
+    ├─ header.chat-head                 — 패널 단추(.chat-panel-button)·제목·봇 이름, 이름 바꾸기·봇 앱에서 열기·지우기
     ├─ div.chat-scroll > .chat-column   — 가운데 792px 열. 내 말은 오른쪽 말풍선, 봇의 답은 말풍선 없이 본문(.note-prose)
     └─ form.chat-composer               — 첨부 칩(.chat-composer-top) + .chat-input(+ · 입력 칸 · 모델 · 추론 강도 · 컨텍스트 링 · 둥근 보내기) + 권한·작업 폴더·한도 줄(.chat-composer-foot)
 ```
@@ -257,7 +257,8 @@ section.window[data-window="chat"]
 - **봇 설정 창**(`.planner-dialog.botset`): 680px 유리 모달. 머리 → 탭(설정·성격·기억, iOS식 구획 단추) → 알림 줄 → 흰 카드 묶음(`.botset-card`)이 스크롤되고 발(`.botset-foot`)은 고정이다. 권한은 큰 라디오 카드 셋이고 고른 것만 `--primary` 테두리와 옅은 바탕이다. 사람이 읽는 글(`SOUL.md`·기억)은 본문 글꼴로 쓴다. 고정폭 글꼴에는 한글이 없어 깨져 보인다.
 - **상태**: 실패는 `--destructive` 옅은 띠와 「다시 보내기」. 사람이 멈춘 답은 오류가 아니므로 회색 띠(`data-tone="stopped"`)로 보인다. 사이드바의 파란 점은 답을 기다리는 채팅이다.
 - **스크롤**: 맨 아래를 보고 있으면 새 말·늦게 그려지는 다이어그램·첨부 칩에도 맨 아래를 유지한다. 위로 올라가 있으면 건드리지 않고 「맨 아래로」 단추를 띄운다.
-- **좁은 창**: 컨테이너 쿼리 `@container chat (max-width: 44em)`에서 목록과 대화를 한 번에 하나만 보인다(`data-pane`). 별도 창(`/?window=chat`)도 같은 규칙을 따른다.
+- **왼쪽 패널**(`lib/chat-panel.ts`): 대화를 읽을 때는 접혀 있고, 제목 왼쪽 여백의 단추(`PanelLeft`)로 펼친다. 0.26초 동안 옆으로 미끄러지며 폭은 그대로라 목록의 글줄이 출렁이지 않는다(`SplitView`의 `collapsed`). 펼친 채로 두면 다음에도 펼쳐 연다(`relay-chat-panel-v1`). 아직 대화를 고르지 않았으면 고를 수 있게 늘 펼쳐 둔다. 접혀 있는 동안 다른 채팅이 답을 기다리면 단추에 주황 점을 단다.
+- **좁은 창**: 컨테이너 쿼리 `@container chat (max-width: 44em)`에서 패널은 대화 위로 나오는 서랍(최대 304px, 뒤는 32% 어둡게)이다. 대화를 고르거나 바깥을 누르거나 Esc를 누르면 들어가고, 열었던 것은 기억하지 않는다. 대화를 고르기 전에는 목록이 창을 채운다(`data-pane`). 별도 창(`/?window=chat`)도 같은 규칙을 따른다.
 - **휴대폰**(`lib/touch.ts`): 자판이 뜨면 `<html data-keyboard>`가 붙어 Dock이 사라지고 창이 자판 위까지만 찬다. 터치 화면에서는 누르는 것을 크게 하고(`@media (pointer: coarse)`), 채팅을 열 때 저절로 초점을 주지 않으며, `Enter`는 줄을 바꾼다. 쓸모없는 「새 창으로 열기」는 보이지 않는다. 다시 열면 마지막에 보던 앱이 뜬다.
 - **PC와 끊겼을 때**(브라우저 모드): 아직 아무것도 받지 못했으면 가운데에 안내(`ChatAway`)를, 보던 채팅이 있으면 그대로 두고 입력창 위에 도는 화살표 띠(`.chat-away`)를 둔다. 이어지면 저절로 사라진다. 봇 만들기·설정처럼 PC에서만 되는 단추는 눌러서 실패하게 두지 않고 아예 보이지 않는다.
 - **앱 창의 유리**: Windows 11 앱의 별도 창(`html[data-native-glass]`, 채팅·메모 등 모두)은 바탕화면 그림을 깔지 않고 운영체제의 acrylic으로 창 뒤의 실제 화면을 비춘다. 흐림은 운영체제가 맡으므로 상단바와 사이드바는 `--native-glass-fill`만 덮고(뒤에 있는 창은 `--native-glass-dim`), 글을 읽는 본문은 불투명하게 둔다.

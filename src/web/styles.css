@@ -328,6 +328,13 @@ html[data-titlebar] .menubar button, html[data-titlebar] .menu-overlay { -webkit
   background: var(--primary); opacity: 0; transition: opacity .15s ease-out .08s; pointer-events: none; }
 .split-handle:is([data-separator="hover"], [data-separator="active"], [data-separator="focus"])::before { opacity: .85; }
 .split-handle[data-separator="active"]::before { transition-delay: 0s; }
+/* 접은 왼쪽 패널: 폭(--side-w)은 그대로 두고 왼쪽 밖으로 미끄러진다. 다 들어가면 초점도 받지 않는다. 폭을 붙드는 것은 움직이는 동안(data-moving)뿐이다. */
+.split-view[data-collapsed], .split-view[data-moving] { overflow: clip !important; }
+.split-view[data-moving] > [data-panel]:first-child { flex: 0 0 var(--side-w) !important; transition: margin-left .26s cubic-bezier(.32, .72, 0, 1), visibility 0s; }
+.split-view[data-collapsed] > [data-panel]:first-child { flex: 0 0 var(--side-w) !important; margin-left: calc(-1 * var(--side-w)) !important; visibility: hidden; }
+.split-view[data-collapsed][data-moving] > [data-panel]:first-child { transition: margin-left .26s cubic-bezier(.32, .72, 0, 1), visibility 0s .26s; }
+.split-view[data-collapsed] > .split-handle { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .split-view[data-moving] > [data-panel]:first-child { transition: none !important; } }
 
 /* 창 */
 .window { position: fixed; }
@@ -4258,6 +4265,14 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-subtitle { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); color: var(--muted-foreground); }
 .chat-head-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
 .chat-main .chat-back { display: none; }
+/* 패널 단추는 제목 왼쪽 여백에 앉는다. 봇 표식은 아래 글과 같은 세로선에 남는다. */
+.chat-panel-button { position: relative; margin: 0 -6px 0 calc(6px - var(--chat-edge)); }
+.chat-icon-button.chat-panel-button svg { width: 16px; height: 16px; }
+.chat-panel-button[aria-expanded="true"] { color: var(--foreground); }
+.chat-panel-button[data-asking]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--system-orange, #ff9f0a); box-shadow: 0 0 0 2px var(--background); }
+.chat-sidebar:focus { outline: none; }
+.chat-scrim { display: none; }
+@keyframes chat-scrim-in { from { opacity: 0; } }
 
 /* 대화는 헤더 아래부터 칸의 맨 아래까지 하나로 구르고 입력부가 그 위에 떠 있다. 높이와 스크롤바 폭, 끝까지 남은 거리는 lib/chat-stage.ts가 재서 넣는다. */
 .chat-stage { --chat-dock: 120px; --chat-gutter: 0px; --chat-room: 600px; --chat-reach: 0; --chat-rise: 88px; --chat-read: 20px; --chat-surface: var(--background);
@@ -5120,8 +5135,15 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .chat-tools :is(.chat-model, .chat-effort)[data-slot="select-trigger"] > svg { display: none; }
 }
 @container chat (max-width: 44em) {
-  .chat-layout[data-pane="list"] #chat-main, .chat-layout[data-pane="main"] #chat-side, .chat-layout > .split-handle { display: none !important; }
-  .chat-layout #chat-side, .chat-layout #chat-main { flex: 1 1 auto !important; max-width: none !important; }
+  .chat-layout { --chat-narrow: 1; position: relative; overflow: clip !important; }
+  .chat-layout[data-pane="list"] #chat-main, .chat-layout > .split-handle { display: none !important; }
+  .chat-layout[data-pane="list"] #chat-side, .chat-layout #chat-main { flex: 1 1 auto !important; max-width: none !important; }
+  /* 좁은 창의 패널은 대화 위로 미끄러져 나오는 서랍이다. 뒤의 글이 비치지 않게 불투명한 바탕을 깐다. */
+  .chat-layout[data-pane="main"] #chat-side { position: absolute; inset: 0 auto 0 0; z-index: 40; width: min(304px, calc(100% - 48px)) !important; max-width: none !important; margin: 0 !important; flex: none !important;
+    background: var(--background); transform: translateX(-100%); visibility: hidden; transition: transform .26s cubic-bezier(.32, .72, 0, 1), visibility 0s .26s; }
+  .chat-layout[data-pane="main"][data-drawer] #chat-side { transform: none; visibility: visible; box-shadow: 1px 0 0 var(--border), 18px 0 48px rgba(0, 0, 0, .28); transition: transform .26s cubic-bezier(.32, .72, 0, 1), visibility 0s; }
+  .chat-layout[data-drawer] .chat-scrim { display: block; position: absolute; inset: 0; z-index: 30; background: rgba(0, 0, 0, .32); animation: chat-scrim-in .2s ease-out; }
+  .chat-panel-button { margin-left: 0; }
   .chat-main .chat-back { display: inline-flex; }
   .chat-head { padding-left: 8px; }
   .chat-main { --chat-edge: 14px; }

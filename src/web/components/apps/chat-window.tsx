@@ -1,6 +1,6 @@
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, Copy, ExternalLink, FileText, FolderInput, Globe, Image as ImageIcon, MessageCircleQuestionMark, MonitorOff, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, Copy, ExternalLink, FileText, FolderInput, Globe, Image as ImageIcon, MessageCircleQuestionMark, MonitorOff, PanelLeft, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAnswerInput, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
@@ -30,6 +30,7 @@ import { ChatComposer, useComposer, useFileDrop } from "./chat-composer";
 import { BotSettingsDialog } from "./chat-bot-settings";
 import { ChatPictures } from "./chat-lightbox";
 import { useSoleHost } from "../../lib/sole-host";
+import { useChatPanel } from "../../lib/chat-panel";
 import { UserBubble } from "./chat-text";
 import { ChatInfo, ChatList, ChatStart } from "../../mobile/screens/chat";
 import { useMobileApp } from "../../mobile/slots";
@@ -119,7 +120,7 @@ async function botChanged(bot: NativeBotView, what: "created" | "removed") {
   await useChat.getState().refreshBots();
 }
 
-/** Relay Chat: 봇과 채팅하듯 말을 주고받는다. 왼쪽에 봇과 지난 채팅, 오른쪽에 대화와 입력창. */
+/** Relay Chat: 봇과 채팅하듯 말을 주고받는다. 왼쪽에 접고 펼치는 패널(봇과 지난 채팅), 오른쪽에 대화와 입력창. */
 export function ChatWindow() {
   return <Window id="chat" bodyClassName="chat-body">
     <ChatApp />
@@ -135,9 +136,11 @@ function ChatApp() {
   // 봇 설정 창은 Messenger도 연다. 둘 다 열려 있으면 먼저 놓인 쪽에만 뜬다.
   const hostsSettings = useSoleHost("bot-settings");
   const mobile = useMobileApp() !== null;
-  // 좁은 창에서는 목록과 대화 가운데 하나만 보인다.
-  const [pane, setPane] = useState<"list" | "main">(view.kind === "none" ? "list" : "main");
-  useEffect(() => { if (view.kind !== "none") setPane("main"); }, [view]);
+  // 아직 대화를 고르지 않았으면 고를 수 있게 늘 펼쳐 둔다. 좁은 창에서는 그때 목록이 창을 채운다.
+  const blank = view.kind === "none";
+  const { open, drawer } = useChatPanel();
+  useEffect(() => { useChatPanel.getState().tuck(); }, [view]);
+  useChatPanelWidth();
 
   if (status === "unavailable") return <div className="chat-empty chat-unavailable">
     <span className="chat-empty-icon"><MessagesSquare aria-hidden="true" /></span>
@@ -149,8 +152,8 @@ function ChatApp() {
   if (away && !mobile) return <ChatAway />;
 
   return <>
-    <SplitView name="chat" label="봇 목록" className="chat-layout" data-pane={pane} defaultWidth={272} minWidth={220} maxWidth={420} minMain={360} mobile={{ title: "최근 대화" }}
-      side={mobile ? <ChatList /> : <ChatSidebar />} main={away ? <ChatAway /> : <ChatMain onBack={() => setPane("list")} />} />
+    <SplitView name="chat" label="봇 목록" className="chat-layout" data-pane={blank ? "list" : "main"} data-drawer={drawer && !blank ? "" : undefined} collapsed={!blank && !open} defaultWidth={272} minWidth={220} maxWidth={420} minMain={360} mobile={{ title: "최근 대화" }}
+      side={mobile ? <ChatList /> : <ChatSidebar />} main={away ? <ChatAway /> : <ChatMain />} />
     {hostsSettings && <BotSettingsDialog target={settings} onChanged={(bot, what) => void botChanged(bot, what)}
       onOpenChat={(id) => { useBotDialog.getState().close(); useChat.getState().select(id); }}
       onSkills={() => { useBotDialog.getState().close(); void openApp("bots", { act: "skills" }); }}
@@ -158,6 +161,40 @@ function ChatApp() {
     <SpaceDialogs />
     <ChatPictures menu={!mobile} />
   </>;
+}
+
+/** 창이 좁아 패널이 서랍이 되는지 보고, 서랍이 나와 있는 동안 Esc로 넣게 한다. 좁은지는 styles.css의 컨테이너 쿼리(--chat-narrow)가 정한다. */
+function useChatPanelWidth() {
+  const mobile = useMobileApp() !== null;
+  const drawer = useChatPanel((state) => state.drawer);
+  useEffect(() => {
+    const layout = mobile ? null : document.getElementById("chat-side")?.parentElement;
+    if (!layout) return;
+    const watch = new ResizeObserver(() => useChatPanel.getState().measure(getComputedStyle(layout).getPropertyValue("--chat-narrow").trim() === "1"));
+    watch.observe(layout);
+    return () => watch.disconnect();
+  }, [mobile]);
+  useEffect(() => {
+    if (!drawer) return;
+    document.querySelector<HTMLElement>(".chat-sidebar")?.focus({ preventScroll: true });
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.querySelector("[role=dialog], [role=menu]")) return;
+      event.preventDefault(); event.stopPropagation();
+      useChatPanel.getState().tuck();
+      document.querySelector<HTMLElement>(".chat-panel-button")?.focus({ preventScroll: true });
+    };
+    document.addEventListener("keydown", key, true);
+    return () => document.removeEventListener("keydown", key, true);
+  }, [drawer]);
+}
+
+/** 대화 제목 왼쪽의 패널 단추. 접혀 있는 동안 다른 채팅이 답을 기다리면 점으로 알린다. */
+function PanelButton() {
+  const shown = useChatPanel((state) => (state.narrow ? state.drawer : state.open));
+  const asking = useChat((state) => state.threads.some((thread) => thread.asking && !(state.view.kind === "thread" && state.view.id === thread.id)));
+  const label = shown ? "봇 목록 접기" : "봇 목록 펼치기", waiting = asking && !shown;
+  return <button type="button" className="chat-icon-button chat-panel-button" aria-label={waiting ? `${label} · 답을 기다리는 채팅이 있습니다` : label} title={label}
+    aria-expanded={shown} aria-controls="chat-side" data-asking={waiting ? "" : undefined} onClick={() => useChatPanel.getState().toggle()}><PanelLeft aria-hidden="true" /></button>;
 }
 
 /** 봇이 있는 PC에 닿지 않는다(브라우저 모드). 몇 초마다 다시 물어, PC가 켜지면 저절로 이어진다. */
@@ -207,7 +244,7 @@ function ChatSidebar() {
     try { await Promise.all([useChat.getState().refreshBots(true), useChat.getState().refresh(), useNativeBots.getState().refresh()]); } finally { setRefreshing(false); }
   }
 
-  return <aside className="chat-sidebar material-chrome" aria-label="봇과 지난 채팅">
+  return <aside className="chat-sidebar material-chrome" aria-label="봇과 지난 채팅" tabIndex={-1}>
     {spaced && <SpaceSection activeThread={view.kind === "thread" ? view.id : null} activeSpace={view.kind === "space" ? view.id : null} />}
     <div className="chat-sidebar-head">
       <span title={spaced ? "스페이스에 넣지 않은 채팅" : undefined}>{spaced ? "미분류" : "봇"}</span>
@@ -281,7 +318,7 @@ function ChatNotice() {
     <button type="button" className="chat-icon-button" aria-label="알림 닫기" onClick={() => useChat.getState().say(null)}>×</button></div>;
 }
 
-function ChatMain({ onBack }: { onBack: () => void }) {
+function ChatMain() {
   const view = useChat((state) => state.view);
   const detail = useChat((state) => (state.view.kind === "thread" ? state.details[state.view.id] : undefined));
   const listed = useChat((state) => (state.view.kind === "thread" ? state.threads.find((thread) => thread.id === (state.view as { id: string }).id) : undefined));
@@ -300,7 +337,6 @@ function ChatMain({ onBack }: { onBack: () => void }) {
       <span className="chat-empty-icon"><MessagesSquare aria-hidden="true" /></span>
       <strong>봇과 채팅하며 일해 보세요</strong>
       <span>왼쪽에서 봇의 <b>새 채팅</b>을 누르면 대화가 시작됩니다. 봇 이름을 누르면 지난 채팅이 펼쳐집니다.</span>
-      <Button type="button" variant="ghost" size="xs" className="chat-back" onClick={onBack}><ArrowLeft aria-hidden="true" />봇 목록</Button>
     </div>
     <ChatNotice />
   </section>;
@@ -323,7 +359,7 @@ function ChatMain({ onBack }: { onBack: () => void }) {
 
   return <section className="chat-main" aria-label="대화" data-dropping={dropping || undefined} {...dropHandlers}>
     {mobile ? <ChatInfo key={`info:${key}`} thread={thread} bot={bot} messages={messages} space={space} />
-      : <ChatHead key={`head:${key}`} thread={thread} bot={bot} draft={fresh} space={space?.name} onBack={onBack} />}
+      : <ChatHead key={`head:${key}`} thread={thread} bot={bot} draft={fresh} space={space?.name} />}
     {spaceId && <SpaceBar spaceId={spaceId} />}
     <ChatStage key={`stage:${key}`} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={fresh} thread={thread} relayBotId={canConfigureBots ? relayBotId : null} space={view.kind === "space" ? space?.name ?? "스페이스" : undefined}>
       <ChatNotice />
@@ -332,11 +368,12 @@ function ChatMain({ onBack }: { onBack: () => void }) {
         agent={bot.agent} model={thread?.model ?? null} effort={thread?.effort ?? null} unsure={pending?.state === "uncertain"} context={session.findLast((message) => message.activity?.context)?.activity?.context} />
     </ChatStage>
     <HandoffPreview onClosed={() => { if (!touchScreen) document.querySelector<HTMLElement>(".chat-main .chat-editor")?.focus({ preventScroll: true }); }} />
+    {!mobile && <div className="chat-scrim" aria-hidden="true" onClick={() => useChatPanel.getState().tuck()} />}
     {dropping && <div className="chat-drop" aria-hidden="true"><span><Upload />놓으면 이 말에 붙입니다</span></div>}
   </section>;
 }
 
-function ChatHead({ thread, bot, draft, space, onBack }: { thread?: ChatThread; bot: Pick<ChatBot, "name" | "agent" | "adapterId" | "id">; draft: boolean; /** 이 채팅이 속한 스페이스의 이름. */ space?: string; onBack: () => void }) {
+function ChatHead({ thread, bot, draft, space }: { thread?: ChatThread; bot: Pick<ChatBot, "name" | "agent" | "adapterId" | "id">; draft: boolean; /** 이 채팅이 속한 스페이스의 이름. */ space?: string }) {
   const known = useNativeBots((state) => (canConfigureBots && bot.adapterId === NATIVE_ADAPTER ? state.items.some((item) => item.id === nativeBotId(bot.id)) : false));
   const movable = useSpaces((state) => canMove(thread, state.supported));
   const [editing, setEditing] = useState(false);
@@ -352,7 +389,7 @@ function ChatHead({ thread, bot, draft, space, onBack }: { thread?: ChatThread; 
   }
 
   return <header className="chat-head">
-    <Button type="button" variant="ghost" size="icon-xs" className="chat-back" aria-label="봇 목록으로" onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>
+    <PanelButton />
     <BotMark agent={bot.agent} size={26} />
     <div className="chat-head-text">
       {editing && thread ? <input className="chat-title-input" value={title} autoFocus maxLength={120} aria-label="채팅 이름"

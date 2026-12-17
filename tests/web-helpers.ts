@@ -216,6 +216,10 @@ export async function hostedStorage(): Promise<() => Promise<void>> {
   };
 }
 
+/** 채팅 왼쪽 패널은 처음에 접혀 있다. 목록을 누르는 시험은 펼쳐 둔 채 시작한다(접고 펼치기는 tests/chat-panel.spec.ts가 본다). */
+export const chatPanel = { /** 처음 쓰는 것처럼 접힌 채로 둔다 */ untouched: false };
+export const keepChatPanel = (target: BrowserContext | Page) => target.addInitScript(() => { try { if (!localStorage.getItem("relay-chat-panel-v1")) localStorage.setItem("relay-chat-panel-v1", "open"); } catch { /* 저장소가 없는 문서 */ } });
+
 /** 폭을 줄여도 바탕화면 화면을 쓴다(설정 → 보기 방식 → 데스크톱). 좁은 창의 배치를 보는 시험이 모바일 화면으로 바뀌지 않게 한다. 모바일 화면은 휴대폰 문맥(tests/mobile-helpers.ts의 phone)에서 본다. */
 export async function keepDesktop(target: BrowserContext | Page) {
   await target.addInitScript(() => { try { if (!localStorage.getItem("relay-view")) localStorage.setItem("relay-view", "desktop"); } catch { /* 저장소가 없는 문서(빈 창 등)는 건너뛴다. */ } });
@@ -226,7 +230,7 @@ export function useRelayServer(prepare?: () => Promise<() => Promise<void>>) {
   let close: (() => Promise<void>) | undefined;
   test.beforeEach(async ({ context, isMobile }) => {
     await fakeClipboard(context);
-    if (!isMobile) await keepDesktop(context);
+    if (!isMobile) { await keepDesktop(context); if (!chatPanel.untouched) await keepChatPanel(context); }
     env.dir = mkdtempSync(path.join(tmpdir(), "relay-browser-"));
     env.port = await freePort();
     env.url = `http://127.0.0.1:${env.port}`;
