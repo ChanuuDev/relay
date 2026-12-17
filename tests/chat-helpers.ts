@@ -13,12 +13,12 @@ const FAKE: Record<string, string> = {
   RELAY_CODEX_CLI: BUN, RELAY_CODEX_CLI_ARGS: fake("fake-engines.ts"),
   RELAY_ANTIGRAVITY_CLI: BUN, RELAY_ANTIGRAVITY_CLI_ARGS: fake("fake-engines.ts"),
   RELAY_GROK_CLI: path.join(root, "없는-grok.exe"),
-  FAKE_AGENT_DELAY: "60", RELAY_NO_AGENT_USAGE: "0", RELAY_AGENT_ACCOUNT: "시험 계정",
+  FAKE_AGENT_DELAY: "60", FAKE_AGENT_PLAIN: "1", RELAY_NO_AGENT_USAGE: "0", RELAY_AGENT_ACCOUNT: "시험 계정",
 };
 const shared = spawnEnv as Record<string, string | undefined>;
 const before: Record<string, string | undefined> = {};
 /** 진짜 데이터 서비스(메모리 PGlite)와 가짜 에이전트로 채팅을 준비한다. 테스트 파일의 맨 위에서 한 번 부른다. */
-export function useFakeAgents(options: { grok?: boolean } = {}) {
+export function useFakeAgents(options: { grok?: boolean; /** 서버를 띄우기 전에 더 준비할 것. 돌려준 함수는 시험이 끝난 뒤에 불린다. */ prepare?: () => Promise<() => Promise<void>> } = {}) {
   const agents = { ...FAKE, ...(options.grok ? { RELAY_GROK_CLI: BUN, RELAY_GROK_CLI_ARGS: fake("fake-engines.ts") } : {}) } as Record<string, string>;
   test.beforeEach(() => {
     agents.RELAY_USER_HOME = mkdtempSync(path.join(tmpdir(), "relay-switch-home-"));
@@ -28,7 +28,10 @@ export function useFakeAgents(options: { grok?: boolean } = {}) {
     for (const key of Object.keys(agents)) { if (before[key] === undefined) delete shared[key]; else shared[key] = before[key]; }
     rmSync(agents.RELAY_USER_HOME!, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
-  useRelayServer(hostedStorage);
+  useRelayServer(async () => {
+    const more = await options.prepare?.(), close = await hostedStorage();
+    return async () => { await close(); await more?.(); };
+  });
 }
 
 /** 연결 계정 시험용 가짜 Google을 시험마다 띄우고 Relay가 그쪽을 보게 한다. useFakeAgents보다 먼저 부른다(서버가 뜨기 전에 환경을 넣어야 한다). */

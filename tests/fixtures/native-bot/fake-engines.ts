@@ -5,6 +5,7 @@
 // FAKE_AGENT_LOG: app-server가 뜬 것(start <pid>)과 받은 차례(turn <pid> <말>)를 한 줄씩 적는 파일. 같은 말이 몇 번 실행됐는지 센다.
 export {};
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { heardOf } from "./heard";
 
 const args = process.argv.slice(2);
 const value = (flag: string) => { const at = args.indexOf(flag); return at >= 0 ? args[at + 1] : undefined; };
@@ -39,7 +40,7 @@ if (args[0] === "app-server") {
     const counted = said.includes("#count") ? ` [응답:${[...replies].map(([id, count]) => `${id}×${count}`).sort().join(",") || "없음"}]` : "";
     const proc = said.includes("#proc") ? ` [pid:${process.pid}/${turns}]` : "";
     if (said.includes("#stderr")) process.stderr.write(`오류 출력 ${turns}\n`);
-    item({ id: "item_2", type: "agentMessage", text: said.endsWith("#mode") ? sandbox : '코덱스가 받은 말: ' + said + noted + counted + proc + (said.includes("#where") ? ` [cwd:${cwd}] [proc:${process.cwd()}]` : "") });
+    item({ id: "item_2", type: "agentMessage", text: said.endsWith("#mode") ? sandbox : '코덱스가 받은 말: ' + heardOf(said) + noted + counted + proc + (said.includes("#where") ? ` [cwd:${cwd}] [proc:${process.cwd()}]` : "") });
     emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: said.includes("#broken") ? "failed" : "completed", ...(said.includes("#broken") ? { error: { message: "model stopped" } } : {}) } } });
     // die: 답을 끝낸 뒤 쉬는 동안 CLI가 스스로 끝난다.
     if (said.includes("#die")) setTimeout(() => process.exit(0), 250);
@@ -144,7 +145,7 @@ if (args[0] === "acp") {
     const counted = said.includes("#count") ? ` [응답:${[...replies].map(([id, count]) => `${id}×${count}`).sort().join(",") || "없음"}]` : "";
     const where = said.includes("#where") ? ` [cwd:${process.cwd()}] [control:${process.env.RELAY_BOT_CONTROL ?? "없음"}]` : "";
     const config = said.includes("#config") ? ` [모델:${model}/${effort}]` : "";
-    for (const part of ["안티그래비티(ACP)가 받은 말: ", said + noted + counted + where + config]) update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: part }, messageId: "step-3" });
+    for (const part of ["안티그래비티(ACP)가 받은 말: ", heardOf(said) + noted + counted + where + config]) update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: part }, messageId: "step-3" });
     update({ sessionUpdate: "usage_update", used: 20_229, size: 1_048_576 });
     const last = prompts.pop()!;
     // 순서 역전: 뒤에 보낸 요청의 답이 먼저 오고, 앞선 요청의 답은 그 뒤에 두 번 온다.
@@ -251,8 +252,8 @@ if (value("--prompt-file")) {
     process.exit(1);
   }
   const where = said.includes("#where") ? ` [cwd:${process.cwd()}]` : "";
-  emit({ type: "assistant", message: { model: "grok-fake", content: [{ type: "text", text: `그록이 받은 말: ${said}${where}` }] } });
-  emit({ type: "result", subtype: "success", is_error: false, result: `그록이 받은 말: ${said}${where}`, num_turns: 2, stop_reason: "end_turn", session_id: session });
+  emit({ type: "assistant", message: { model: "grok-fake", content: [{ type: "text", text: `그록이 받은 말: ${heardOf(said)}${where}` }] } });
+  emit({ type: "result", subtype: "success", is_error: false, result: `그록이 받은 말: ${heardOf(said)}${where}`, num_turns: 2, stop_reason: "end_turn", session_id: session });
 } else {
   // Antigravity: 글은 표준 입력의 JSON 줄로 오고, 세션 ID는 CLI가 정한다.
   let said = (JSON.parse((await Bun.stdin.text()).trim().split("\n")[0]!) as { message: { content: Array<{ text: string }> } }).message.content[0]!.text;
@@ -281,7 +282,7 @@ if (value("--prompt-file")) {
     emit({ event: "result", conversation_id: id, result: { conversation_id: id, status: "SUCCESS", response: "", denied_actions: [{ action: "command", display_name: "Bash" }] } });
     process.exit(0);
   }
-  for (const part of ["안티그래비티가 받은 말: ", said]) step({ step_index: 2, state: "ACTIVE", step_type: "agent_response", text_delta: part });
+  for (const part of ["안티그래비티가 받은 말: ", heardOf(said)]) step({ step_index: 2, state: "ACTIVE", step_type: "agent_response", text_delta: part });
   step({ step_index: 2, state: "DONE", step_type: "agent_response" });
-  emit({ event: "result", conversation_id: id, result: { conversation_id: id, status: "SUCCESS", response: `안티그래비티가 받은 말: ${said}`, usage: { input_tokens: 3 } } });
+  emit({ event: "result", conversation_id: id, result: { conversation_id: id, status: "SUCCESS", response: `안티그래비티가 받은 말: ${heardOf(said)}`, usage: { input_tokens: 3 } } });
 }

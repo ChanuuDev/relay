@@ -1,6 +1,6 @@
 // 테스트용 가짜 에이전트 CLI. Claude Code의 stream-json 줄 모양을 흉내 내 천천히 쓴다.
 // 인자: --scenario <ok|slow|pulse|crash|missing|silent> [--resume <id> | --session-id <id>] [--delay <ms>]
-export {};
+import { heardOf } from "./heard";
 
 const args = process.argv.slice(2);
 if (args[0] === "--version") { process.stdout.write("2.1.341 (Fake Code)\n"); process.exit(0); }
@@ -163,7 +163,7 @@ const added = args.filter((_, index) => args[index - 1] === "--add-dir").join("|
 const where = said.includes("#where") ? ` [cwd:${process.cwd()}] [add-dir:${added}] [sources:${value("--setting-sources") ?? "all"}] [md:${process.env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD ?? "0"}] [note:${value("--append-system-prompt") ? "yes" : "no"}]` : "";
 // `#count`: 요청마다 받은 답의 수를 답에 적는다(한 요청에 답은 한 번만 와야 한다).
 const counted = said.includes("#count") ? ` [응답:${[...replies].map(([id, count]) => `${id}×${count}`).sort().join(",") || "없음"}]` : "";
-const heard = words.join(" + ") + where + answered + counted;
+const heard = heardOf(words.join(" + ")) + where + answered + counted;
 // 여러 바이트 글자가 조각으로 나뉘어 와도 깨지지 않는지 보려고 한 줄을 둘로 나눠 쓴다.
 const line = `${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: `받은 말: ${heard}` }] }, parent_tool_use_id: null })}\n`;
 const bytes = Buffer.from(line, "utf8");

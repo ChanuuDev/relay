@@ -12,9 +12,9 @@ const LONG_MS = 30_000;
 const emit = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const clip = (text: string) => { const said = text.trim().replace(/\s+/g, " "); return said.length > 200 ? `${said.slice(0, 200)}…` : said; };
-/** 맥락을 앞에 붙인 글에서 사용자가 쓴 말은 끝에 있다. */
-const last = (text: string) => text.trim().split(/\n{2,}/).at(-1) ?? text;
-const answerOf = (text: string, more = "") => `시험 봇의 답입니다. 모델을 부르지 않았습니다.${more}\n\n받은 말(${text.trim().length}자): ${clip(last(text))}`;
+/** 맥락을 앞에 붙인 글에서 사용자가 쓴 말은 끝에 있다. Relay가 봇에게 덧붙인 안내와 첨부 목록은 사용자의 말이 아니므로 되읽지 않는다. */
+const last = (text: string) => text.trim().split(/\n{2,}/).filter((part) => !/^\(Relay [\s\S]*\)$/.test(part) && !part.startsWith("[첨부 — Relay Chat]")).at(-1) ?? "";
+const answerOf = (text: string, more = "") => `시험 봇의 답입니다. 모델을 부르지 않았습니다.${more}\n\n받은 말: ${clip(last(text))}`;
 const scene = (text: string) => /#(실패|천천히|승인|질문)(?=\s|$)/.exec(last(text))?.[1] ?? null;
 const FAILED = "시험 실패: 보낸 말의 #실패에 따라 오류로 끝냈습니다.";
 const flag = (args: string[], name: string) => { const at = args.indexOf(name); return at >= 0 ? args[at + 1] : undefined; };

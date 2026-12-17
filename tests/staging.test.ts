@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { NATIVE_BOT_ENGINES, type BotSchedule, type NativeBot } from "@relay/core";
+import { NATIVE_BOT_ENGINES, composeChatMessage, type BotSchedule, type NativeBot } from "@relay/core";
 import { createNativeBots } from "../src/bots/native";
 import { findCli } from "../src/bots/native/catalog";
 import { BotScheduler } from "../src/bots/native/scheduler";
@@ -126,6 +126,9 @@ test("시험 봇은 네 에이전트의 줄 모양으로 답하고, 실행한 �
   const { createEngineState } = await import("../src/bots/native/progress");
   const read = (engine: keyof typeof BOT_ENGINES, text: string) => { const state = createEngineState(); for (const line of text.split("\n")) BOT_ENGINES[engine].reduce(state, line); return state.progress; };
   expect(read("claude", (await ask("claude", ["--session-id", "s1"], user("안녕하세요"))).text)).toMatchObject({ finished: true, failed: false, reply: expect.stringContaining("안녕하세요") });
+  // Relay가 봇에게 덧붙인 안내와 첨부 목록은 되읽지 않는다(`/스킬`로 시작하는 첫 말에는 안내가 뒤에 붙는다).
+  const noted = read("claude", (await ask("claude", ["--session-id", "s1"], user(composeChatMessage({ text: "/정리 첫 화면", attachments: [{ kind: "file", name: "a.txt", path: "C:/a.txt" }] }, { first: true })))).text);
+  expect(noted.reply).toEndWith("받은 말: /정리 첫 화면");
   const failed = await ask("claude", ["--session-id", "s1"], user("해 봐 #실패"));
   expect(read("claude", failed.text)).toMatchObject({ failed: true }); expect(failed.code).toBe(1);
   expect(read("antigravity", (await ask("antigravity", [], user("안녕", "event"))).text)).toMatchObject({ finished: true, reply: expect.stringContaining("안녕") });
