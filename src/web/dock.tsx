@@ -9,6 +9,7 @@ import { DockSettingsPage } from "./components/dock/settings-page";
 import { DockStackPage } from "./components/dock/stack-page";
 import { DockIcon, DockItem, DockLabel } from "./components/ui/dock";
 import type { AppId } from "./lib/app-config";
+import { UPDATE_PATH, type UpdateView } from "../update/types";
 import { isOutdated, reloadFor } from "./lib/build";
 import { isUpright, readLook, SLIDE_MS, storedLook, storeLook, type DockLook } from "./lib/dock-look";
 import { groupedApps, readPins, type DockPin } from "./lib/dock-pins";
@@ -258,7 +259,12 @@ function DockWindow() {
       const response = await fetch("/api/v1/health", { cache: "no-store", signal: AbortSignal.timeout(4000) });
       const health = await response.json() as { build?: string; remote?: { reachable?: boolean } };
       setOnline(response.ok && health.remote?.reachable !== false);
-      if (isOutdated(health.build)) reloadFor(health.build!);
+      // 사용자가 설치한(공개된) 빌드로 바뀌었을 때만 새로 고친다. 업데이트 확인을 모르는 옛 서버면 그대로 따른다.
+      if (isOutdated(health.build)) {
+        const answer = await fetch(UPDATE_PATH, { cache: "no-store", signal: AbortSignal.timeout(4000) });
+        const server = answer.ok ? (await answer.json() as UpdateView).server : null;
+        if (answer.status === 404 || (server?.approved && server.build === health.build)) reloadFor(health.build!);
+      }
     } catch { setOnline(false); }
   });
 

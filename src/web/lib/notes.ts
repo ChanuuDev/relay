@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { labelOf as coreLabel, memoReference, parseNoteFile, plainLine, type NoteFile } from "@relay/core";
 import { onIntent, openApp, whenReady } from "./app-intent";
 import { say } from "./feedback";
+import { holdUpdate } from "./hold";
 import { pendingBox } from "./pending-box";
 import { popoutApp } from "./popout";
 
@@ -518,6 +519,8 @@ function readPending(): Pending {
   return result;
 }
 const hasPending = () => pending.upserts.size > 0 || pending.deletes.size > 0;
+// 거절된 변경은 이 브라우저에 남아 있고 다시 보내도 같으므로 업데이트를 막지 않는다.
+holdUpdate(() => hasPending() && useNotes.getState().sync !== "rejected" && "저장 중인 메모가 있습니다");
 const writePending = () => box.write(new Map<string, unknown>([...pending.upserts, ...[...pending.deletes.keys()].map((id) => [id, null] as const)]));
 const setSync = (sync: NotesSync) => { if (useNotes.getState().sync !== sync) useNotes.setState({ sync }); };
 const batchOf = () => ({ upserts: [...pending.upserts.values()], deletes: [...pending.deletes.entries()] });

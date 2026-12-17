@@ -2,6 +2,7 @@ import { trackedWrite } from "./write-receipts";
 import { create } from "zustand";
 import { placeOnBoard, removeFromBoard, TASK_AGENTS, TASK_LOG_LABELS, TASK_STATUS_LABELS, type CalendarEvent, type Task, type TaskLog, type TaskProvider, type TaskStatus } from "@relay/core";
 import { onIntent, openApp, whenReady } from "./app-intent";
+import { holdUpdate } from "./hold";
 import { openNote, useNotes, labelOf as noteLabel } from "./notes";
 import { pendingBox } from "./pending-box";
 import { navigate, sessionUrl } from "./store";
@@ -92,6 +93,7 @@ function adopt(entries: Iterable<readonly [string, unknown]>) {
 const writePending = () => box.write(new Map<string, unknown>([
   ...[...pending.tasks].map(([id, entry]) => [`tasks:${id}`, entry.value] as const), ...[...pending.events].map(([id, entry]) => [`events:${id}`, entry.value] as const)]));
 const hasPending = () => pending.tasks.size > 0 || pending.events.size > 0;
+holdUpdate(() => hasPending() && usePlanner.getState().sync !== "rejected" && "저장 중인 업무나 일정이 있습니다");
 const overlay = <T,>(base: Record<string, T>, changes: Map<string, Entry<T>>) => {
   const result = { ...base };
   for (const [id, entry] of changes) { if (entry.value === null) delete result[id]; else result[id] = entry.value; }

@@ -4,6 +4,8 @@ import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { RotateCw, X } from "lucide-react";
+import { UpdateNotice } from "./components/update-notice";
+import { approvedBuild, refreshUpdate, useUpdate } from "./lib/update";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { TauriCaption } from "./components/desktop/window-controls";
@@ -83,15 +85,23 @@ listenIntents();
 listenNotices();
 if (!popoutApp) bootTaskNotify(true);
 
-/** 서버가 다른 화면 빌드로 다시 떴으면(relay web --reload, 재설치) 새 화면으로 바꾼다.
+/** 사용자가 이 기기에서 업데이트해 서버가 다른 화면 빌드로 다시 떴으면 새 화면으로 바꾼다.
+ *  공개된 파일로 바뀐 것인지는 서버가 확인해 알린다(lib/update.ts). 확인되지 않았으면 스스로 새로 고치지 않고 알리기만 한다.
  *  입력 중이거나 끊기면 안 되는 일(hold.ts)이 있으면 끊지 않고 알리며(true), 일이 끝나거나 탭이 가려지면 그때 새로 고친다.
  *  메모·채팅 초안은 pagehide에서 저장되므로 가려진 탭은 입력 칸에 초점이 있어도 새로 고친다. */
 function useBuildReload(serverBuild: string | undefined) {
   const [updateReady, setUpdateReady] = useState(false);
   const shown = useRef(false);
   shown.current = updateReady;
+  const approved = useUpdate((state) => approvedBuild(state, serverBuild));
   useEffect(() => {
     if (!serverBuild || !isOutdated(serverBuild)) return;
+    if (!approved) {
+      // 서버가 방금 바뀌었으면 아직 답을 못 받은 것일 수 있다. 다시 묻고, 그래도 아니면 누를 때만 바꾼다.
+      refreshUpdate();
+      const timer = setTimeout(() => setUpdateReady(true), RECHECK_MS);
+      return () => clearTimeout(timer);
+    }
     const free = () => !held() && (document.hidden || !editing());
     if (free()) { reloadFor(serverBuild); return; }
     setUpdateReady(true);
@@ -100,7 +110,7 @@ function useBuildReload(serverBuild: string | undefined) {
     const timer = setInterval(() => { if (shown.current) later(); }, RECHECK_MS);
     document.addEventListener("visibilitychange", later);
     return () => { clearInterval(timer); document.removeEventListener("visibilitychange", later); };
-  }, [serverBuild]);
+  }, [serverBuild, approved]);
   return [updateReady, setUpdateReady] as const;
 }
 
@@ -175,6 +185,7 @@ function PopoutShell({ app }: { app: PopoutApp }) {
     <Wallpaper dark={dark} />
     <main id="desktop"><AppView app={app} health={health} /></main>
     <InboxToasts />
+    <UpdateNotice />
     <Feedback />
     {updateReady && <UpdateToast build={health.data?.build} onClose={() => setUpdateReady(false)} />}
   </div>;
@@ -316,6 +327,7 @@ function MobileRoot() {
   useEffect(() => { document.title = titled("Relay"); syncTitlebarColor(); }, [dark]);
   return <MobileShell dark={dark} connection={connection} view={(app) => <AppView app={app} health={health} />}>
     <InboxToasts />
+    <UpdateNotice />
     {updateReady && <UpdateToast build={health.data?.build} onClose={() => setUpdateReady(false)} />}
     <Feedback />
   </MobileShell>;
@@ -389,6 +401,7 @@ function App() {
     </main>
     <Dock />
     <InboxToasts />
+    <UpdateNotice />
     {updateReady && <UpdateToast build={serverBuild} onClose={() => setUpdateReady(false)} />}
     <Feedback />
   </div>;

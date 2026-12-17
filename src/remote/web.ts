@@ -19,7 +19,9 @@ export { REMOTE_PREFIX };
 
 /** 로컬 보안 검사를 유지하고 허용한 API만 서버 간 중계한다. 인증·토큰은 브라우저로 보내지 않는다. */
 /** host는 이 PC의 임베딩 서버다. bots는 이 PC의 로컬 봇(Orca 등) 레지스트리다. */
-export function remoteHandler(config: Config, fallback: (request: Request) => Response | Promise<Response>, host?: EmbedderHost, bots?: BotRegistry) {
+export function remoteHandler(config: Config, fallback: (request: Request) => Response | Promise<Response>, host?: EmbedderHost, bots?: BotRegistry, reconnected?: () => void) {
+  // 원격 서버에 다시 닿았거나 그 서버가 새 버전으로 바뀌었으면 공개 목록도 다시 볼 때다(업데이트 확인).
+  let seen: string | null = null;
   const localHeaders = { ...securityHeaders(config.webPort), ...identityHeaders() };
   const myDeviceId = config.remote?.deviceId;
   const isLocalBotDevice = (deviceId: string) => deviceId === "local" || (Boolean(myDeviceId) && deviceId === myDeviceId);
@@ -36,7 +38,12 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       if (url.pathname === "/api/v1/health" && request.method === "GET") {
         let status: Record<string, unknown> = { reachable: false };
         const started = Date.now();
-        try { const health = await new RemoteClient(config, 1500).json<{ apiVersion: number }>("/api/v1/health"); status = { reachable: true, latencyMs: Date.now() - started, apiVersion: health.apiVersion }; } catch { /* 로컬 창은 오프라인에서도 열린다. */ }
+        try {
+          const health = await new RemoteClient(config, 1500).json<{ apiVersion: number; appVersion?: string }>("/api/v1/health"), now = health.appVersion ?? "";
+          status = { reachable: true, latencyMs: Date.now() - started, apiVersion: health.apiVersion };
+          if (seen !== null && seen !== now) reconnected?.();
+          seen = now;
+        } catch { seen = "끊김"; /* 로컬 창은 오프라인에서도 열린다. */ }
         const outbox = client.list();
         return Response.json({ schemaVersion: 1, status: "ok", mode: modeOf(config), environment: environment().kind, appVersion: version, build: buildId,
           dataDirectory: config.dataDirectory, databasePath: config.storage ? null : config.databasePath, storage: config.storage ? { general: config.storage.general, chat: config.storage.chat } : null,

@@ -1,0 +1,181 @@
+import { expect, test, type Page } from "@playwright/test";
+import { withdraw } from "../src/release/manifest";
+import { useFakeAgents } from "./chat-helpers";
+import { openMobile, overflow, phone, seedChat } from "./mobile-helpers";
+import { announced, INSTALLED, key, lookAgain, notice, NOTES, release, releaseSite, site } from "./update-helpers";
+import { at, seal, testKey } from "./release-fixture";
+import { env, launch, ready, record, stop } from "./web-helpers";
+
+/* 새 운영 버전 알림과 설정의 버전 항목. 공개 목록은 시험 서버가 내주고, 깔린 버전은 환경 변수로 정한다. 설치는 여기서 다루지 않는다. */
+
+useFakeAgents({ prepare: releaseSite });
+
+const settings = (page: Page) => page.locator("#update-settings");
+const box = async (page: Page, selector: string) => (await page.locator(selector).first().boundingBox())!;
+const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+const bottomOf = (page: Page) => notice(page).evaluate((element) => window.innerHeight - element.getBoundingClientRect().bottom);
+/** 창이 가려지거나(트레이, 최소화) 다시 보인 것처럼 알린다. */
+const hide = (page: Page, hidden: boolean) => page.evaluate((hidden) => {
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  document.dispatchEvent(new Event("visibilitychange"));
+}, hidden);
+
+test("알림은 왼쪽 아래에 뜨고 한글 조합과 초점을 뺏지 않으며, 설정 열기는 버전 항목으로 보낼 뿐 설치하지 않는다", async ({ page }) => {
+  record("update-1", "업데이트 확인");
+  // 독바와 겹치지 않는 너비. 겹칠 때는 아래 시험에서 본다.
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await ready(page);
+  const search = page.locator("#search"), cdp = await page.context().newCDPSession(page);
+  await search.focus();
+  await cdp.send("Input.imeSetComposition", { text: "하", selectionStart: 1, selectionEnd: 1 });
+  release("2.12.0");
+  await lookAgain(page);
+  await announced(page, "2.12.0");
+  // 조합하던 글자는 그대로 이어지고 초점도 그대로다.
+  await expect(search).toBeFocused();
+  await cdp.send("Input.imeSetComposition", { text: "한", selectionStart: 1, selectionEnd: 1 });
+  await cdp.send("Input.insertText", { text: "한" });
+  await page.keyboard.insertText("글");
+  await expect(search).toHaveValue("한글");
+
+  await expect(notice(page)).toContainText("Relay 새 버전이 나왔습니다");
+  await expect(notice(page)).toContainText("지금은 기존 버전으로 계속 쓸 수 있어요.");
+  await expect(notice(page).getByRole("button")).toHaveText(["설정 열기", ""]);
+  await expect(page.locator("#update-announce")).toHaveText("Relay 새 버전이 나왔습니다. 2.11.1에서 2.12.0으로 바꿀 수 있습니다. 설정에서 업데이트합니다.");
+  const place = await box(page, "#update-notice");
+  expect(Math.round(place.x)).toBe(16);
+  expect(Math.round(await bottomOf(page))).toBe(16);
+  // 화면을 막지 않고, 스스로 사라지지 않는다.
+  await expect(page.locator("[role=dialog], [role=alertdialog]")).toHaveCount(0);
+  await notice(page).locator("strong").click();
+  await expect(search).toBeFocused();
+  await shot(page, "notice-dark");
+  const theme = (name: string) => page.evaluate((name) => { document.documentElement.classList.toggle("dark", name === "dark"); document.documentElement.classList.toggle("light", name === "light"); }, name);
+  await theme("light"); await page.waitForTimeout(300);
+  await shot(page, "notice-light"); await theme("dark");
+  await page.waitForTimeout(8000);
+  await expect(notice(page)).toBeVisible();
+
+  const asked: string[] = [];
+  page.on("request", (request) => { if (request.method() === "POST") asked.push(`${new URL(request.url()).pathname} ${request.postData() ?? ""}`); });
+  await notice(page).getByRole("button", { name: "설정 열기" }).click();
+  await expect(notice(page)).toHaveCount(0);
+  await expect(settings(page)).toBeFocused();
+  await expect(settings(page)).toBeInViewport();
+  await expect(settings(page).locator("#update-current")).toHaveText(`RELAY v${INSTALLED}`);
+  await expect(settings(page).locator("#update-new")).toHaveText("새 버전 2.12.0");
+  await expect(settings(page).locator("#update-state")).toHaveText("새 버전이 나왔습니다");
+  for (const note of NOTES) await expect(settings(page)).toContainText(note);
+  await shot(page, "settings-dark");
+  await theme("light"); await page.waitForTimeout(300);
+  await shot(page, "settings-light");
+  expect(asked.filter((line) => /install|apply|start/.test(line))).toEqual([]);
+});
+
+test("닫은 릴리스는 다시 켜도 알리지 않고 설정에는 남으며, 더 새 버전은 다시 알린다", async ({ page }) => {
+  release("2.12.0");
+  await ready(page); await lookAgain(page); await announced(page, "2.12.0");
+  await notice(page).getByRole("button", { name: "알림 닫기" }).click();
+  await expect(notice(page)).toHaveCount(0);
+  await stop(); await launch();
+  await page.reload();
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+  await lookAgain(page); await page.waitForTimeout(6000);
+  await expect(notice(page)).toHaveCount(0);
+  await page.locator('.dock-item[aria-label="설정"]').click();
+  await expect(settings(page).locator("#update-new")).toHaveText("새 버전 2.12.0");
+  // 긴급 패치는 더 높은 버전이므로 닫은 기록과 상관없이 까닭과 함께 알린다.
+  release("2.12.1", "저장한 메모가 사라질 수 있던 오류를 고쳤습니다.");
+  await lookAgain(page); await announced(page, "2.12.1");
+  await expect(notice(page)).toContainText("긴급 수정 버전 2.12.1이 나왔습니다");
+  await expect(notice(page)).toContainText("저장한 메모가 사라질 수 있던 오류를 고쳤습니다.");
+  await shot(page, "notice-hotfix");
+});
+
+test("시험용 목록, 서명이 틀린 목록, 철회한 버전, 이미 설치한 버전은 알리지 않고 확인 실패는 다시 눌러 볼 수 있다", async ({ page }) => {
+  await ready(page);
+  await page.locator('.dock-item[aria-label="설정"]').click();
+  const state = settings(page).locator("#update-state"), check = settings(page).locator("#update-check");
+  await expect(state).toHaveText("최신 버전입니다");
+  const same = site.index!;
+  const press = async () => { await check.click(); await expect(check).toBeEnabled(); };
+  release("2.12.0"); const next = site.index!;
+  site.raw = seal({ ...next, environment: "staging" as "production" }, key);
+  await press(); await expect(settings(page)).toContainText("운영용 목록이 아닙니다.");
+  await expect(state).toHaveText("버전을 확인할 수 없습니다");
+  site.raw = seal(next, { ...testKey(), id: key.id });
+  await press(); await expect(settings(page)).toContainText("운영 목록의 서명이 맞지 않습니다.");
+  site.raw = null; site.index = null;
+  await press(); await expect(settings(page)).toContainText("공개 목록을 받지 못했습니다.");
+  await expect(check).toHaveText("다시 확인");
+  await shot(page, "settings-problem");
+  expect(await settings(page).textContent()).not.toContain("127.0.0.1");
+  // 철회한 릴리스만 있으면 앞 릴리스가 지금 운영이고, 이미 깔려 있다.
+  site.index = withdraw(next, "r-2.12.0", "오류", at);
+  await press(); await expect(state).toHaveText("최신 버전입니다");
+  await expect(settings(page).locator("#update-new")).toHaveCount(0);
+  site.index = same;
+  await press(); await expect(settings(page)).toContainText("이미 본 것보다 오래된 운영 목록입니다.");
+  await page.waitForTimeout(6000);
+  await expect(notice(page)).toHaveCount(0);
+  // 확인이 되지 않아도 화면은 그대로 쓴다.
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+});
+
+test("여러 창에서는 하나만 보이고, 통합 창이 가려지면 가장 최근에 쓴 앱 창이 이어받는다", async ({ page, context }) => {
+  await ready(page);
+  const open = async (app: string) => { const other = await context.newPage(); await other.goto(`${env.url}/?window=${app}`); await expect(other.locator(".window")).toBeVisible(); return other; };
+  const memo = await open("notes"), tasks = await open("tasks");
+  release("2.12.0");
+  await page.bringToFront(); await lookAgain(page); await announced(page, "2.12.0");
+  const pages = [page, memo, tasks], count = async () => (await Promise.all(pages.map((one) => notice(one).count()))).reduce((sum, one) => sum + one, 0);
+  expect(await count()).toBe(1);
+  await hide(page, true); await memo.evaluate(() => window.dispatchEvent(new Event("focus"))); await tasks.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(notice(tasks)).toBeVisible({ timeout: 15_000 });
+  await expect(notice(page)).toHaveCount(0);
+  expect(await count()).toBe(1);
+  // 옮겨 온 창에서는 화면 읽기 도구에 다시 읽어 주지 않는다.
+  await expect(tasks.locator("#update-announce")).toHaveText("");
+  await hide(page, false); await announced(page, "2.12.0");
+  await expect(notice(tasks)).toHaveCount(0);
+  // 모두 가려지면 어디에도 띄우지 않고 기다린다.
+  for (const one of pages) await hide(one, true);
+  await expect.poll(count, { timeout: 15_000 }).toBe(0);
+});
+
+test("좁은 창에서는 독바 위로, 채팅을 크게 열면 입력창 위로 올라간다", async ({ page }) => {
+  release("2.12.0");
+  await page.setViewportSize({ width: 760, height: 720 });
+  await ready(page); await lookAgain(page); await announced(page, "2.12.0");
+  const clear = async (selector: string) => { const mine = await box(page, "#update-notice"), other = await box(page, selector); return mine.y + mine.height <= other.y || mine.x >= other.x + other.width || mine.x + mine.width <= other.x || mine.y >= other.y + other.height; };
+  await expect.poll(() => clear(".dock-bar")).toBe(true);
+  expect(await bottomOf(page)).toBeGreaterThan(16);
+  await shot(page, "notice-above-dock");
+  const { id } = await seedChat(page);
+  await page.evaluate((thread) => localStorage.setItem("relay-chat-v1", JSON.stringify({ expanded: [], thread })), id);
+  await page.goto(`${env.url}/?window=chat`);
+  await announced(page, "2.12.0");
+  await expect(page.locator(".chat-composer")).toBeVisible();
+  await expect.poll(() => clear(".chat-composer")).toBe(true);
+  await shot(page, "notice-above-composer");
+});
+
+test.describe("휴대폰", () => {
+  test.use(phone());
+  test("입력창과 하단 막대를 가리지 않고, 설정 열기는 연결과 저장소의 버전 항목으로 간다", async ({ page }) => {
+    release("2.12.0");
+    const { id } = await seedChat(page);
+    await page.addInitScript((thread) => { if (!localStorage.getItem("relay-chat-v1")) localStorage.setItem("relay-chat-v1", JSON.stringify({ expanded: [], thread })); }, id);
+    await openMobile(page); await lookAgain(page); await announced(page, "2.12.0");
+    const composer = async () => { const mine = await box(page, "#update-notice"), other = await box(page, ".chat-composer"); return mine.y + mine.height <= other.y; };
+    await expect.poll(composer).toBe(true);
+    expect((await box(page, "#update-notice")).x).toBeGreaterThanOrEqual(16);
+    expect(await overflow(page)).toEqual({ page: 0, body: [] });
+    await shot(page, "phone-chat");
+    await notice(page).getByRole("button", { name: "설정 열기" }).tap();
+    await expect(settings(page)).toBeInViewport();
+    await expect(settings(page).locator("#update-new")).toHaveText("새 버전 2.12.0");
+    await page.waitForTimeout(300);
+    await shot(page, "phone-settings");
+  });
+});

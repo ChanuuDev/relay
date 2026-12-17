@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { clipboardText, env, grantClipboard, ready, record, useRelayServer } from "./web-helpers";
+import { clipboardText, env, fakeBuild, grantClipboard, ready, record, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -356,19 +356,14 @@ test("Dock 밖에서 놓거나 Esc를 누르면 제자리로 돌아가고, Alt+�
   expect(errors).toEqual([]);
 });
 
-test("서버가 새 빌드로 다시 뜨면 열린 화면이 스스로 새로 고치고, 입력 중이면 끊지 않고 알린다", async ({ page }) => {
-  let build: string | null = null;
-  await page.route("**/api/v1/health", async (route) => {
-    const response = await route.fetch();
-    const body = await response.json();
-    await route.fulfill({ response, json: build ? { ...body, build } : body });
-  });
+test("업데이트한 서버가 새 빌드로 다시 뜨면 열린 화면이 스스로 새로 고치고, 입력 중이면 끊지 않고 알린다", async ({ page }) => {
+  const server = await fakeBuild(page);
   await ready(page);
   const original = await page.locator('meta[name="relay-build"]').getAttribute("content");
   expect(original).toMatch(/^[0-9a-z]+$/);
   // 입력 중에는 새로 고치지 않고 안내만 띄운다.
   await page.locator("#search").focus();
-  build = "next-build-1";
+  server.build = "next-build-1";
   const notice = page.locator("#update-status");
   await expect(notice).toContainText("새 버전으로 다시 시작됐습니다", { timeout: 10000 });
   await expect(page.locator("#search")).toBeFocused();
@@ -379,13 +374,28 @@ test("서버가 새 빌드로 다시 뜨면 열린 화면이 스스로 새로 �
   await reloaded;
   await expect(page.locator("#connection-state")).toContainText("연결됨");
   // 입력 중이 아니면 곧바로 새로 고친다. 같은 빌드로는 한 번만 새로 고친다.
-  build = "next-build-2";
+  server.build = "next-build-2";
   await page.locator("#search").blur();
   await page.waitForEvent("load", { timeout: 10000 });
   let loads = 0; page.on("load", () => { loads += 1; });
   await page.waitForTimeout(4000);
   expect(loads).toBe(0);
   await expect(page.locator("#update-status")).toHaveCount(0);
+});
+
+test("공개된 파일로 바뀐 것이 아니면 스스로 새로 고치지 않고, 누를 때만 새 화면을 받는다", async ({ page }) => {
+  const server = await fakeBuild(page);
+  server.approved = false;
+  await ready(page);
+  let loads = 0; page.on("load", () => { loads += 1; });
+  server.build = "someone-elses-build";
+  const notice = page.locator("#update-status");
+  await expect(notice).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(3500);
+  expect(loads).toBe(0);
+  const reloaded = page.waitForEvent("load");
+  await notice.getByRole("button", { name: "새로 고침" }).click();
+  await reloaded;
 });
 
 test("데스크톱 기본 배치: Dock 열일곱 앱, 세션 창만 열린다", async ({ page }) => {

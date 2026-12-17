@@ -64,6 +64,7 @@ jobs:
       - run: npm run check -w @relay/server
       - run: sh deploy/test-cli.sh
       - run: bash deploy/test-blue-green.sh
+      - run: docker run --rm -v "$PWD/deploy:/deploy:ro" nginx:stable-alpine sh /deploy/test-web-nginx.sh
       # 브라우저 모드 화면(정적 파일). 공개할 때 이 묶음을 그대로 서버에 푼다.
       - run: npm run export:web -- dist/web --no-build && tar -czf web.tgz -C dist/web .
       - uses: actions/upload-artifact@v4

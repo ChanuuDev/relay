@@ -62,10 +62,12 @@ deploy aaaaaaaaaaaa ok
 grep -qx COMPOSE_PROFILES=green .env
 grep -qx "RELAY_API_IMAGE=relay-api@$DIGEST" .env
 grep -q 'stop -t 30 relay-api$' trace
+grep -q aaaaaaaaaaaa web/builds/v/aaaaaaaaaaaa/build.json
 for fault in internal external web; do
   if deploy bbbbbbbbbbbb "$fault"; then exit 1; fi
   grep -qx COMPOSE_PROFILES=green .env
   grep -q aaaaaaaaaaaa web/current/build.json
+  grep -q aaaaaaaaaaaa web/builds/v/aaaaaaaaaaaa/build.json
   for conf in relay relay-web; do grep -q 'http://relay-api-green:3000' "nginx/conf.d/$conf.conf"; done
   if grep -q 'stop -t 30 relay-api-green' trace; then exit 1; fi
 done
@@ -89,6 +91,8 @@ deploy dddddddddddd ok "$LIVE" web
 grep -qx COMPOSE_PROFILES=blue .env
 grep -q dddddddddddd web/current/build.json
 if grep -Eq 'pull|force-recreate|stop -t 30' trace; then exit 1; fi
+# 앞 화면을 쓰는 탭은 제 빌드의 파일을 계속 받는다.
+grep -q cccccccccccc web/builds/v/cccccccccccc/build.json
 deploy eeeeeeeeeeee ok "$LIVE" api
 grep -qx COMPOSE_PROFILES=green .env
 grep -q dddddddddddd web/current/build.json
@@ -97,4 +101,9 @@ deploy cccccccccccc ok "$LIVE" kept
 grep -q cccccccccccc web/current/build.json
 if deploy 999999999999 ok "$LIVE" kept; then exit 1; fi
 grep -q cccccccccccc web/current/build.json
-echo 'Blue-Green 전환, 내부·외부·화면 검사 실패 복구, 기준이 바뀐 공개 거절, DB 백업, 일부 구성만 바꾸기, 남은 화면으로 되돌리기 통과'
+# 화면은 지금 것과 앞 둘만 남기고, 지운 화면의 자리는 함께 없앤다.
+for next in 111111111111 222222222222 333333333333; do deploy "$next" ok "$LIVE" web; done
+grep -q 111111111111 web/builds/v/111111111111/build.json
+[ ! -e web/builds/v/aaaaaaaaaaaa ] && [ ! -L web/builds/v/aaaaaaaaaaaa ]
+[ "$(find web/builds/v -xtype l | wc -l)" = 0 ]
+echo 'Blue-Green 전환, 내부·외부·화면 검사 실패 복구, 기준이 바뀐 공개 거절, DB 백업, 일부 구성만 바꾸기, 남은 화면으로 되돌리기, 빌드별 화면 자리 통과'

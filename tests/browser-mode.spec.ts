@@ -1,11 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { currentRelease, type ReleaseIndex } from "../src/release/manifest";
 import { appView, goApp, left, openLeft } from "./mobile-helpers";
-import { expectTyped, binary, freePort, root, spawnEnv } from "./web-helpers";
+import { candidate, first, released, seal, testKey } from "./release-fixture";
+import { expectTyped, binary, freePort, keepChatPanel, root, spawnEnv } from "./web-helpers";
 
 /* 브라우저 모드(원격 서버가 내려준 정적 화면)를 끝까지 확인한다. nginx(deploy/nginx/relay-web.conf)처럼 내보낸 화면을 내려주고
    /api/는 테스트용 원격 서버(NestJS + PGlite)로 넘기는 작은 서버를 띄운다. localhost는 보안 출처라 WebCrypto·서비스 워커가 그대로 돈다. */
@@ -23,7 +26,31 @@ let fixture: { url: string; token: string };
 let remote: ChildProcess | undefined;
 let web: http.Server | undefined;
 
-function serve(webRoot: string, api: string) {
+/** 서버가 내주는 화면들. 지금 화면(current)과 빌드별 자리(/v/<빌드>/), 공개 목록. */
+const key = testKey();
+const hosted = { current: "", builds: new Map<string, string>(), releases: null as ReleaseIndex | null };
+const MANIFEST = "build.json";
+type Manifest = { build: string; files: Record<string, [string, number, number?]> };
+const manifestOf = (folder: string) => JSON.parse(readFileSync(path.join(folder, MANIFEST), "utf8")) as Manifest;
+/** 내보낸 화면의 파일을 고치고 해시 목록도 맞춘다. */
+function rewrite(folder: string, route: string, edit: (text: string) => string, build?: string) {
+  const file = path.join(folder, route === "/" ? "index.html" : route), text = edit(readFileSync(file, "utf8")), manifest = manifestOf(folder);
+  writeFileSync(file, text);
+  manifest.files[route] = [createHash("sha256").update(text).digest("base64"), Buffer.byteLength(text)];
+  writeFileSync(path.join(folder, MANIFEST), JSON.stringify({ ...manifest, build: build ?? manifest.build }));
+}
+/** 지금 화면을 본떠 다른 빌드를 만들고 서버의 지금 화면으로 올린다. 배포가 끝난 것과 같다. */
+function deploy(build: string, version: string) {
+  const folder = path.join(dir, `web-${build}`);
+  cpSync(hosted.current, folder, { recursive: true });
+  rewrite(folder, "/", (text) => text.replace(/(name="relay-build" content=")[^"]+/, `$1${build}`), build);
+  hosted.current = folder; hosted.builds.set(build, folder);
+  const item = candidate(version, { web: version });
+  item.components.web.build = build;
+  hosted.releases = hosted.releases ? released(hosted.releases, item) : null;
+}
+
+function serve(api: string) {
   return http.createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://localhost");
     if (url.pathname.startsWith("/api/")) {
@@ -40,7 +67,14 @@ function serve(webRoot: string, api: string) {
       });
       return;
     }
-    const route = /^\/(?:sessions\/[^/]+)?$/.test(url.pathname) ? "/index.html" : url.pathname === "/mobile/install" ? "/mobile/install/index.html" : url.pathname;
+    if (url.pathname === "/releases.json") {
+      if (hosted.releases) response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" }).end(seal(hosted.releases, key));
+      else response.writeHead(404).end();
+      return;
+    }
+    const versioned = /^\/v\/([A-Za-z0-9]+)(\/.*)$/.exec(url.pathname), webRoot = versioned ? hosted.builds.get(versioned[1]!) : hosted.current;
+    if (!webRoot) { response.writeHead(404).end(); return; }
+    const route = versioned ? versioned[2]! : /^\/(?:sessions\/[^/]+)?$/.test(url.pathname) ? "/index.html" : url.pathname === "/mobile/install" ? "/mobile/install/index.html" : url.pathname;
     const file = path.join(webRoot, decodeURIComponent(route));
     if (!file.startsWith(webRoot) || !existsSync(file) || !statSync(file).isFile()) { response.writeHead(404).end(); return; }
     response.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Cache-Control": "no-cache",
@@ -67,7 +101,15 @@ test.beforeAll(async () => {
     remote!.once("exit", () => reject(new Error(`remote fixture exited: ${logs}`)));
   });
   fixture = JSON.parse(readFileSync(path.join(dir, "fixture.json"), "utf8"));
-  web = serve(path.join(dir, "web"), fixture.url);
+  hosted.current = path.join(dir, "web");
+  // 이 시험의 공개 목록은 시험용 키로 서명한다. 화면에 묶여 들어간 운영 공개키를 시험용으로 바꿔 둔다.
+  const production = (JSON.parse(readFileSync(path.join(root, "src", "release", "keys.json"), "utf8")) as { keys: { id: string; n: string }[] }).keys[0]!;
+  rewrite(hosted.current, "/app.js", (text) => {
+    if (!text.includes(production.n) || !text.includes(production.id)) throw new Error("화면에서 공개키를 찾지 못했습니다.");
+    return text.replaceAll(production.n, key.keys[0]!.n).replaceAll(production.id, key.id);
+  });
+  hosted.builds.set(manifestOf(hosted.current).build, hosted.current);
+  web = serve(fixture.url);
   const webPort = await freePort();
   await new Promise<void>((resolve) => web!.listen(webPort, "127.0.0.1", resolve));
   site = `http://localhost:${(web.address() as { port: number }).port}`;
@@ -144,7 +186,7 @@ test("토큰과 주소로 로그인하고, 암호화해 둔 정보로 다시 열
 test("시험 화면은 시험 서버에만 로그인하고, 저장해 둔 주소가 다른 환경이면 토큰을 보내지 않고 로그아웃한다", async ({ page, context }) => {
   let environment = "", tokens = 0;
   // 시험 화면: nginx가 채우는 자리를 시험에서 채운다. 서버가 알리는 환경은 여기서 바꿔 가며 본다.
-  await context.route((url) => url.pathname === "/", async (route) => { const response = await route.fetch(); await route.fulfill({ response, body: (await response.text()).replace('name="relay-environment" content=""', 'name="relay-environment" content="staging"') }); });
+  await context.route((url) => url.pathname === "/" || /^\/v\/[^/]+\/index\.html$/.test(url.pathname), async (route) => { const response = await route.fetch(); await route.fulfill({ response, body: (await response.text()).replace('name="relay-environment" content=""', 'name="relay-environment" content="staging"') }); });
   await context.route("**/api/v1/**", async (route) => {
     if (route.request().headers().authorization) tokens += 1;
     if (!route.request().url().endsWith("/api/v1/health")) return route.continue();
@@ -415,6 +457,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     await expect(chat.locator(".chat-msg")).toHaveCount(4, { timeout: 30_000 });
 
     // 다른 PC의 브라우저에서 같은 채팅을 본다.
+    await keepChatPanel(page);
     await login(page);
     await expect(page.locator("#connection-state")).toContainText("연결됨");
     await page.locator('.dock-item[aria-label="설정"]').click();
@@ -465,4 +508,66 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     await stopPc(pc);
     await context.close();
   }
+});
+
+test("서버에 새 화면이 올라와도 쓰던 화면을 그대로 열고, 공개 목록을 보고 새 버전을 알린다", async ({ page, context }, testInfo) => {
+  const { current, build } = { current: hosted.current, build: manifestOf(hosted.current).build };
+  try {
+    // 지금 화면이 2.11.1로 공개돼 있다.
+    hosted.releases = first("2.11.1");
+    currentRelease(hosted.releases)!.components.web.build = build;
+    await login(page);
+    await expect(page.locator("#connection-state")).toContainText("연결됨");
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    const now = (one: Page) => one.locator('meta[name="relay-build"]').getAttribute("content");
+    const shelves = () => page.evaluate(async () => (await caches.keys()).filter((name) => name.startsWith("relay-web-build-")));
+    expect(await shelves()).toEqual([`relay-web-build-${build}`]);
+    await page.locator('.dock-item[aria-label="설정"]').click();
+    const settings = page.locator("#update-settings");
+    await settings.locator("#update-check").click();
+    await expect(settings.locator("#update-state")).toHaveText("최신 버전입니다");
+    await expect(settings.locator("#update-current")).toHaveText("RELAY v2.11.1");
+
+    // 다른 기기나 관리자가 서버의 화면을 바꿨다. 새로 고치거나 새 탭을 열어도 쓰던 화면이 열린다.
+    deploy("next1", "2.12.0");
+    await page.reload();
+    await expect(page.locator("#connection-state")).toContainText("연결됨");
+    expect(await now(page)).toBe(build);
+    const other = await context.newPage();
+    await other.goto(`${site}/sessions/none`);
+    expect(await now(other)).toBe(build);
+    // 헤드리스에서는 탭을 앞으로 가져와도 초점 소식이 오지 않는다.
+    await page.bringToFront(); await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await settings.locator("#update-check").click();
+    const notice = page.locator("#update-notice");
+    await expect(notice).toContainText("2.11.1 → 2.12.0", { timeout: 15_000 });
+    await page.waitForTimeout(1500);
+    await expect(other.locator("#update-notice")).toHaveCount(0);
+    await expect(settings).toContainText("이 브라우저의 Relay 화면만 새로 엽니다.");
+    await page.screenshot({ path: testInfo.outputPath("web-notice.png") });
+    // 알림을 닫으면 이 브라우저의 모든 탭에서 다시 보이지 않는다.
+    await notice.getByRole("button", { name: "알림 닫기" }).click();
+    await page.reload(); await page.waitForTimeout(6000);
+    await expect(notice).toHaveCount(0); await expect(other.locator("#update-notice")).toHaveCount(0);
+    expect(await now(page)).toBe(build);
+
+    // 받기만 해서는 바뀌지 않고, 고른 뒤 다시 열 때 바뀐다. 다시 설치하거나 로그인하지 않는다.
+    const tell = (type: string) => page.evaluate((type) => new Promise<unknown>((resolve) => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = ({ data }) => { if (data.ok || data.error) resolve(data); };
+      navigator.serviceWorker.controller!.postMessage({ type, build: "next1" }, [port2]);
+    }), type);
+    expect(await tell("relay-web-prepare")).toEqual({ ok: true });
+    await page.reload();
+    expect(await now(page)).toBe(build);
+    expect(await tell("relay-web-use")).toEqual({ ok: true });
+    await page.reload();
+    await expect(page.locator("#connection-state")).toContainText("연결됨");
+    expect(await now(page)).toBe("next1");
+    // 제대로 떴다고 알리면 앞 화면을 치운다.
+    await expect.poll(shelves, { timeout: 10_000 }).toEqual(["relay-web-build-next1"]);
+    await page.locator('.dock-item[aria-label="설정"]').click();
+    await expect(settings.locator("#update-state")).toHaveText("최신 버전입니다");
+    await expect(settings.locator("#update-current")).toHaveText("RELAY v2.12.0");
+  } finally { hosted.current = current; hosted.releases = null; }
 });

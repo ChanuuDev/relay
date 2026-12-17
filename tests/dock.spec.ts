@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { env, ready, root, useRelayServer } from "./web-helpers";
+import { env, fakeBuild, ready, root, useRelayServer } from "./web-helpers";
 
 // 독바 창의 화면(/dock). 창을 띄우고 앱 창을 다루는 일은 Windows 앱이 하므로 desktop/test/dock.spec.ts가 본다.
 useRelayServer();
@@ -157,7 +157,12 @@ test("독바: 서버와 끊기면 Relay 단추에 표시하고, 서버가 새 �
   let loads = 0;
   page.on("load", () => { loads++; });
   await page.unroute("**/api/v1/health");
-  await page.route("**/api/v1/health", async (route) => { const real = await route.fetch(); await route.fulfill({ json: { ...await real.json(), build: "새-빌드" } }); });
+  const server = await fakeBuild(page);
+  // 사용자가 업데이트한 결과가 아니면 그대로 둔다.
+  Object.assign(server, { build: "모르는-빌드", approved: false });
+  await page.waitForTimeout(6000);
+  expect(loads).toBe(0);
+  Object.assign(server, { build: "새-빌드", approved: true });
   await expect.poll(() => loads, { timeout: 10_000 }).toBe(1);
   await expect(icon(page, "Relay 메뉴")).toBeVisible();
   await page.waitForTimeout(6000);

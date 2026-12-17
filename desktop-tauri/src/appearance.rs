@@ -137,6 +137,7 @@ pub fn appearance(
     }
     Ok(
         serde_json::json!({"glass":acrylic,"persistent":persistent(hwnd),"maximized":window.is_maximized().unwrap_or(false),
+        "shown":window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false),
         "dark":get(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE).map(|v|v!=0),
         "caption":get(hwnd,DWMWA_CAPTION_COLOR),"text":get(hwnd,DWMWA_TEXT_COLOR)}),
     )

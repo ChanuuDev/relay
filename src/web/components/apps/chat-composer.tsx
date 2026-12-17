@@ -78,7 +78,7 @@ export const useComposer = create<ComposerState>((set, get) => ({
 }));
 
 // 보내거나 올리는 중에 새로 고치면 받아들여졌는지 알 수 없게 된다.
-holdReload(() => useChat.getState().posting || useRoute.getState().pending !== null || Object.values(useComposer.getState().uploading).some((count) => count > 0));
+holdReload(() => Object.values(useComposer.getState().uploading).some((count) => count > 0) ? "올리는 중인 파일이 있습니다" : (useChat.getState().posting || useRoute.getState().pending !== null) && "보내는 중인 채팅이 있습니다");
 
 /** 파일을 끌어 올리는 동안 표시를 켜고, 놓으면 그 파일들을 넘긴다. 글이나 창 안의 다른 끌기는 건드리지 않는다. */
 export function useFileDrop(onFiles: (files: File[]) => void) {

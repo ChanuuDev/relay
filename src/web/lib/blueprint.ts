@@ -10,6 +10,7 @@ import {
 } from "@relay/core";
 import { onIntent, openApp, whenReady } from "./app-intent";
 import { finishedWatcher, notifyFinished, requestOsNotificationPermission } from "./inbox-notify";
+import { holdUpdate } from "./hold";
 import { pendingBox } from "./pending-box";
 import { popoutApp } from "./popout";
 
@@ -200,6 +201,8 @@ function refresh() {
 }
 
 const setSync = (sync: BlueprintSync) => { if (useBlueprints.getState().sync !== sync) useBlueprints.setState({ sync }); };
+
+holdUpdate(() => pending.size > 0 && useBlueprints.getState().sync !== "rejected" && "저장 중인 블루프린트가 있습니다");
 
 function queue(id: string, value: Blueprint | null) {
   pending.set(id, { value, stamp: ++stamp });

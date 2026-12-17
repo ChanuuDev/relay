@@ -154,7 +154,7 @@ function TextView({ doc, tools, say }: { doc: ViewerDoc; tools: ReactNode; say: 
   useEffect(() => {
     const guard = (proceed: () => void) => { if (!dirtyRef.current) return false; setAsk({ kind: "discard", proceed }); return true; };
     const unload = (event: BeforeUnloadEvent) => { if (dirtyRef.current) event.preventDefault(); };
-    const offLeave = guardLeave(guard), offClose = guardClose("viewer", guard), offHold = holdReload(() => dirtyRef.current);
+    const offLeave = guardLeave(guard), offClose = guardClose("viewer", guard), offHold = holdReload(() => dirtyRef.current && "저장하지 않은 파일이 있습니다");
     window.addEventListener("beforeunload", unload);
     return () => { offLeave(); offClose(); offHold(); window.removeEventListener("beforeunload", unload); };
   }, []);

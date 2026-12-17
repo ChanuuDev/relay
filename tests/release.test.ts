@@ -1,35 +1,18 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import baseline from "../scripts/release/baseline.json";
 import { fixesIn, notesFor, sourceHash } from "../scripts/release/components";
-import { approvedFile, breakingStatements, changedComponents, COMPONENTS, currentRelease, emptyIndex, judge, offerFor, openIndex, publish, sealIndex, sha256, withdraw,
-  type Candidate, type Component, type ComponentName, type ReleaseIndex, type ReleaseKey } from "../src/release/manifest";
+import { approvedFile, breakingStatements, changedComponents, COMPONENTS, currentRelease, judge, offerFor, openIndex, sealIndex, sha256, withdraw,
+  type Candidate, type ComponentName, type ReleaseIndex } from "../src/release/manifest";
 import { cleanup, root, temporary } from "./helpers";
+import { at, candidate, first, released, testKey } from "./release-fixture";
 
 let dir: string;
 beforeEach(() => { dir = temporary(); });
 afterEach(() => cleanup(dir));
 
-const pair = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const secret = pair.privateKey.export({ type: "pkcs8", format: "pem" }) as string;
-const jwk = createPublicKey(pair.publicKey.export({ type: "spki", format: "pem" }) as string).export({ format: "jwk" }) as { n: string; e: string };
-// 배포하는 공개키와 같은 꼴(보통 base64)로 둔다. PowerShell 문지기와 앱이 같은 파일을 읽는다.
-const plain = (value: string) => Buffer.from(value, "base64url").toString("base64");
-const keys: ReleaseKey[] = [{ id: "test", n: plain(jwk.n), e: plain(jwk.e) }];
-
-const at = "2026-12-17T00:00:00.000Z";
-const commit = (seed: string) => sha256(seed).slice(0, 40);
-function candidate(version: string, change: Partial<Record<ComponentName, string>> = {}, extra: Partial<Candidate> = {}): Candidate {
-  const id = extra.id ?? `c-${version}-${commit(version).slice(0, 12)}-1`;
-  const component = (name: ComponentName): Component => ({ version, build: `${name}-${change[name] ?? "base"}`, source: change[name] ?? "base", candidate: id,
-    ...(name === "api" ? { digest: `sha256:${sha256(`${version}${name}`)}` } : { files: [{ name: `${name}-${version}.bin`, sha256: sha256(`${version}${name}`), size: 100 }] }) });
-  return { schemaVersion: 1, id, kind: "regular", commit: commit(version), version, createdAt: at, components: Object.fromEntries(COMPONENTS.map((name) => [name, component(name)])) as Candidate["components"],
-    database: { migrations: ["0001.sql"], breaking: [] }, clients: { minimum: "2.10.0", upgradeFrom: "2.10.0" }, fixes: [], notes: ["바뀐 점"], touched: { server: true, client: true }, verification: [], ...extra };
-}
-const released = (index: ReleaseIndex, item: Candidate, scope: ComponentName[] = [...COMPONENTS], reason: string | null = null) => publish(index, item, { scope, at, reason });
-const first = () => released(emptyIndex(), candidate("2.12.0"));
+const { secret, keys } = testKey();
 const codes = (item: Candidate, index: ReleaseIndex, scope: ComponentName[] = [...COMPONENTS], required: string[] = [], expected = index.current) => judge(item, index, { scope, required, expected }).map((problem) => problem.code);
 
 test("운영 목록은 서명이 맞고 운영용이며 본 것보다 새것일 때만 열린다", () => {
@@ -174,7 +157,7 @@ test.skipIf(process.platform !== "win32")("설치해 쓰는 운영 파일은 서
   };
   approve("another file");
   expect(install("-Release", list).text).toContain("Production install refused");
-  const stranger = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+  const stranger = testKey().secret;
   approve("local build", stranger);
   expect(install("-Release", list).text).toContain("signature does not match");
   expect(readFileSync(target, "utf8")).toBe("published one");

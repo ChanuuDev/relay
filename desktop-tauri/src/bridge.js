@@ -225,6 +225,11 @@
     addEventListener("relay:preview-closed", () => command("close"));
     addEventListener("relay:reset-windows", ({ detail }) => command("reset", detail));
     addEventListener("relay:set-shell", ({ detail }) => command("shell", detail));
+    // WebView2는 트레이로 숨긴 창도 보이는 것으로 알린다. 업데이트 알림을 어느 창에 띄울지 정할 때 화면이 묻는다.
+    addEventListener("relay:ask-shown", (event) => {
+      event.preventDefault();
+      invoke("appearance", {}).then(({ shown }) => event.detail(shown !== false)).catch(() => event.detail(true));
+    });
     addEventListener("relay:set-startup", ({ detail }) => {
       if (typeof detail?.on === "boolean") command("startup", detail.on);
     });

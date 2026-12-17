@@ -10,6 +10,7 @@ import { AccountSettings } from "./account-settings";
 import { AppearanceSettings } from "./appearance-settings";
 import { ConnectorSettings } from "./connector-settings";
 import { NotifySettings } from "./notify-settings";
+import { UpdateSettings } from "./update-settings";
 import { WriteReview } from "./write-review";
 import { onIntent } from "../../lib/app-intent";
 import { openDockSettings, setDesktopShell, useDesktopShell } from "../../lib/desktop-shell";
@@ -73,7 +74,7 @@ export function SettingsWindow({ health, healthError, connection }: {
     : <StorageInfo health={health} healthError={healthError} connection={connection} />;
   const accounts = <AccountSettings />, connectors = <ConnectorSettings />, notify = <NotifySettings />;
   if (mobile) return <Window id="settings"><MobileSettings health={health} connection={connection} connectionText={CONNECTION_LABEL[connection]}
-    parts={{ accounts, connectors, notify, wallpaper: <><WallpaperSettings />{windows}</>, command, storage }} /></Window>;
+    parts={{ accounts, connectors, notify, wallpaper: <><WallpaperSettings />{windows}</>, command, storage: <><UpdateSettings health={health} />{storage}</> }} /></Window>;
   return <Window id="settings" bodyClassName="settings-body material-chrome">
     <AppearanceSettings />
     {accounts}
@@ -83,6 +84,7 @@ export function SettingsWindow({ health, healthError, connection }: {
     {command}
     {windows}
     <AppSettings />
+    <UpdateSettings health={health} />
     {storage}
   </Window>;
 }
@@ -94,7 +96,6 @@ function StorageInfo({ health, healthError, connection }: { health?: HealthData;
       <WriteReview />
       <ErrorNotice id="global-error" error={healthError} />
       <div className="settings-row"><span>{health?.mode === "remote" ? "원격 서버" : "데이터베이스"}</span><code>{health?.mode === "remote" ? health.remote?.url : health?.databasePath ?? "확인 중…"}</code></div>
-      <div className="settings-row"><span>버전</span><span>RELAY {health?.appVersion ? `v${health.appVersion}` : "—"}</span></div>
       <div className="settings-row"><span>연결</span><span className="settings-connection"><span className="connection-dot" data-state={connection} />{CONNECTION_LABEL[connection]}</span></div>
       <div className="settings-row"><span>모드</span><Badge variant="outline">{health?.mode === "remote" ? "원격" : "로컬"}</Badge></div>
       {health?.remote && <div className="settings-row"><span>원격 연결</span><span>{health.remote.reachable ? `연결됨 (${health.remote.latencyMs ?? 0}ms)` : "연결 끊김"} · 대기 {health.remote.outbox.pending}건 · 실패 {health.remote.outbox.failed}건</span></div>}
@@ -148,7 +149,7 @@ function BrowserAccount({ health, healthError, connection }: { health?: HealthDa
     <div className="settings-row"><span>Relay 주소</span><code>{login?.url ?? health?.remote?.url ?? "—"}</code></div>
     {login?.user && <div className="settings-row"><span>사용자</span><span>{login.user}{login.tokenName ? ` · 토큰 ${login.tokenName}` : ""}</span></div>}
     <div className="settings-row"><span>연결</span><span className="settings-connection"><span className="connection-dot" data-state={connection} />{CONNECTION_LABEL[connection]}{health?.remote?.reachable && health.remote.latencyMs !== undefined ? ` (${health.remote.latencyMs}ms)` : ""}</span></div>
-    <div className="settings-row"><span>버전</span><span>RELAY {health?.appVersion ? `v${health.appVersion}` : "—"}</span></div>
+    <div className="settings-row"><span>서버 버전</span><span>{health?.appVersion ? `v${health.appVersion}` : "—"}</span></div>
     <div className="settings-row"><span>모드</span><Badge variant="outline">브라우저</Badge></div>
     <div className="settings-row">
       <label htmlFor="settings-pc">파일과 채팅을 쓸 PC</label>

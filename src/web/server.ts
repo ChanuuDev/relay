@@ -37,11 +37,14 @@ import { parseBoardAction, parseEventBatch, parseEventFilter, parseTaskBatch, pa
 import { startHolidaySync, syncLocalHolidays } from "../planner/holidays";
 import { copyToClipboard, deleteItems, fileResponse, listDirectory, makeFolder, openPath, pasteItems, places, renameItem, saveFile, statPath, systemLauncher, systemRemover, type FileClipboardWriter, type Launcher, type Remover } from "../files/files.service";
 import { api, parseAction } from "./api";
-import { assets, mermaidFrameHtml, pageFor } from "./assets";
+import { assets, buildId, mermaidFrameHtml, pageFor } from "./assets";
 import { FULL_SCREEN_PATH, isFullScreen } from "./full-screen";
 import { identityHeaders, portFailure } from "./control";
 import { checkRequest, checkWrite, diagramHeaders, MAX_IMPORT_BYTES, playerHeaders, securityHeaders } from "./security";
 import { playerHtml, playerTarget } from "./youtube-player";
+import { parseUpdateAction, runUpdateAction } from "../update/api";
+import { UPDATE_PATH } from "../update/types";
+import { Updater } from "../update/updater";
 import { PLAYER_PATH } from "./youtube-shared";
 import { MERMAID_FRAME_PATH } from "./lib/mermaid";
 
@@ -99,11 +102,13 @@ export interface Features {
   nativeBots?: NativeBotApiContext;
   /** 작업 상태 알림. 채팅 저장소를 쓰면 그 저장소로 넘기고, 아니면 이 PC가 답한다. */
   notify?: NotifyBackend;
+  /** 이 PC의 업데이트 확인(GET·POST /api/v1/update). 원격 모드에서도 이 PC가 답한다. */
+  update?: Updater;
   hasActiveWork?: () => boolean;
 }
 
 /** 세션 조회는 service(읽기 전용 연결)로 한다. 쓰기는 features에 준 저장소로만 하며 모두 같은 출처 JSON만 받는다. 자료를 PostgreSQL에 두면 service가 없고, 그 경로는 모두 원격 처리기가 데이터 서비스로 넘긴다. */
-export function handler(service: SessionService | null, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots, notify, hasActiveWork }: Features = {}) {
+export function handler(service: SessionService | null, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots, notify, update, hasActiveWork }: Features = {}) {
   // 보안 헤더에 이 프로세스의 ID를 더한다. `relay web --close`가 이 값으로 종료할 서버를 찾는다.
   const pid = identityHeaders();
   const headers = { ...securityHeaders(config.webPort), ...pid };
@@ -468,6 +473,16 @@ export function handler(service: SessionService | null, config: Config, { notes,
       return Response.json(result.body, { status: result.status, headers });
     } catch (error) { return failed(error, "GET, POST"); }
   };
+  /** 업데이트 확인과 알림. 이 화면에서 보낸 요청만 받는다. */
+  const serveUpdate = async (request: Request, url: URL) => {
+    try {
+      if (request.method !== "GET" && request.method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "GET 조회와 POST만 허용합니다.", 2, 405);
+      if (url.search) throw new RelayError("INVALID_ARGUMENT", "업데이트는 query를 받지 않습니다.");
+      if (request.method === "GET") { checkRequest(request, config.webPort); return Response.json(update!.view(), { headers }); }
+      checkWrite(request, config.webPort);
+      return Response.json(await runUpdateAction(update!, parseUpdateAction(await readBody(request))), { headers });
+    } catch (error) { return failed(error, "GET, POST"); }
+  };
   const local = (request: Request): Response | Promise<Response> => {
     const target = new URL(request.url);
     if (notify && NOTIFY_API.test(target.pathname)) return serveNotices(request, target);
@@ -493,7 +508,8 @@ export function handler(service: SessionService | null, config: Config, { notes,
     }
     return read(request);
   };
-  const serve = config.mode === "remote" ? remoteHandler(config, local, index?.host, blueprints?.registry) : local;
+  const route = config.mode === "remote" ? remoteHandler(config, local, index?.host, blueprints?.registry, () => update?.poke()) : local;
+  const serve = update ? (request: Request) => { const url = new URL(request.url); return url.pathname === UPDATE_PATH ? serveUpdate(request, url) : route(request); } : route;
   if (!hasActiveWork) return serve;
   return (request: Request) => {
     const response = serve(request);
@@ -561,6 +577,7 @@ export function startServer(config: Config) {
     ],
     () => local?.blueprints.listProfiles() ?? profiles?.known ?? [],
   );
+  const update = new Updater({ directory: path.join(config.dataDirectory, "update"), build: buildId, mirror: config.mode === "remote" && !config.remote?.local ? config.remote?.url ?? null : null });
   const uploadsDirectory = path.join(config.dataDirectory, "chat-uploads");
   const { hosted } = nativeBots;
   const legacyChat = local ? new ChatService(new ChatStore(local.db), botRegistry, uploadsDirectory) : null;
@@ -580,7 +597,7 @@ export function startServer(config: Config) {
   try {
     server = Bun.serve({ hostname: config.webHost, port: config.webPort,
       fetch: handler(local?.service ?? null, config, { ...local?.features, files: { launch: systemLauncher }, index: { engine: () => local?.index ?? null, host }, blueprints: { store: local?.blueprints ?? null, registry: botRegistry }, chat, nativeBots: nativeBotApi,
-        notify: localNotify ?? (hosted ? new HostedNotify(hosted.link) : undefined),
+        notify: localNotify ?? (hosted ? new HostedNotify(hosted.link) : undefined), update,
         hasActiveWork: () => !!legacyChat?.busy || !!executor?.busy || nativeBots.store.liveCounts().size > 0 }),
       maxRequestBodySize: config.mode === "remote" ? 256 * 1024 * 1024 : MAX_IMPORT_BYTES, development: false, reusePort: false });
   } catch (error) {
@@ -605,6 +622,8 @@ export function startServer(config: Config) {
     // 예약한 시각에 봇에게 말을 보낸다. 꺼져 있던 동안 지난 예약은 지금 한 번 돈다.
     nativeBots.scheduler.start();
   }
+  // 새 버전 확인은 뒤에서 한다. 실패해도 화면과 저장은 그대로다.
+  update.start();
   const flush = () => { if (config.mode === "remote") void new RemoteClient(config).flush().catch(() => {}); };
   flush();
   const timer = setInterval(flush, 5 * 60_000);
@@ -621,6 +640,7 @@ export function startServer(config: Config) {
     if (stopped) return;
     stopped = true;
     clearInterval(timer);
+    update.stop();
     localNotify?.close(); outbox?.stop();
     legacyChat?.close(); executor?.close(); nativeBots.scheduler.stop(); nativeBots.runner.close(); nativeBots.accounts.close(); agent.stop(); botDispatcher?.stop(); holidays.stop(); indexer?.stop(); host?.stop();
     await server.stop(false);

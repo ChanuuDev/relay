@@ -1,7 +1,7 @@
 import { devices, expect, test, type Page } from "@playwright/test";
 import { api, finished, shot, useFakeAgents } from "./chat-helpers";
 import { appView, goApp, left, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
-import { env, launch, stop } from "./web-helpers";
+import { env, fakeBuild, launch, stop } from "./web-helpers";
 
 /* 휴대폰 홈 화면 설치와 전체화면, 앱을 떠났다 돌아왔을 때의 초안 보호(설계 6.1절). 실제 설치 창과 OS 표시줄은 헤드리스에서 볼 수 없어
    브라우저가 주는 신호(beforeinstallprompt·display-mode)를 흉내 낸다. 실기기 확인은 따로 한다. */
@@ -29,15 +29,6 @@ const reading = (page: Page, id: string) => page.addInitScript((thread) => { if 
 /** 새로 고치면 사라지는 표시. */
 const mark = (page: Page) => page.evaluate(() => { (window as unknown as { alive?: boolean }).alive = true; });
 const alive = (page: Page) => page.evaluate(() => Boolean((window as unknown as { alive?: boolean }).alive)).catch(() => false);
-/** 서버가 새 빌드로 다시 뜬 것처럼 알린다. */
-async function rebuild(page: Page) {
-  const state = { build: null as string | null };
-  await page.route("**/api/v1/health", async (route) => {
-    const response = await route.fetch(), body = await response.json();
-    await route.fulfill({ response, json: state.build ? { ...body, build: state.build } : body });
-  });
-  return state;
-}
 
 test("install: 전체화면 매니페스트는 설치 안내 페이지에만 있고, 앱은 하나다", async ({ page, context }) => {
   const errors = watchErrors(page), cdp = await context.newCDPSession(page);
@@ -212,7 +203,7 @@ test("resume: 화면이 버려졌다 다시 열려도 쓰던 글과 첨부가 �
 
 test("resume: 새 버전이 떠도 보내는 중과 쓰다 만 칸은 끊지 않고, 끝나면 스스로 새로 고친다", async ({ page }) => {
   await seed();
-  const { id } = await seedChat(page), server = await rebuild(page);
+  const { id } = await seedChat(page), server = await fakeBuild(page);
   await reading(page, id);
   await openMobile(page);
   const chat = appView(page, "chat"), mine = chat.locator('.chat-msg[data-role="user"]');

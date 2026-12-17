@@ -251,6 +251,11 @@ if sudo test -f "certbot/conf/live/$RELAY_DOMAIN/fullchain.pem"; then verify_rou
 stage="verify-web"
 if [ "$WEB_READY" = 1 ]; then verify_route "https://$RELAY_WEB_DOMAIN"; fi
 if [ "$WEB" = 1 ]; then
+  # 화면을 바꾸기 전에 이 빌드의 자리(/v/<빌드>/)를 먼저 연다. 앞 빌드의 자리는 그대로 두어 열린 화면이 제 파일을 계속 받는다.
+  mkdir -p web/builds/v
+  chmod 755 web/builds web/builds/v
+  ln -sfn "../../${release#web/}" "web/builds/v/$WEB_BUILD.next"
+  mv -Tf "web/builds/v/$WEB_BUILD.next" "web/builds/v/$WEB_BUILD"
   switched=1
   ln -sfn "${release#web/}" web/current.next
   mv -Tf web/current.next web/current
@@ -271,5 +276,5 @@ for i in $(seq 1 160); do
   break
 done
 fi
-if [ "$WEB" = 1 ]; then find web/releases -mindepth 1 -maxdepth 1 -type d ! -path "$release" -printf '%T@ %p\n' | sort -rn | tail -n +3 | cut -d' ' -f2- | xargs -r rm -rf; fi
+if [ "$WEB" = 1 ]; then find web/releases -mindepth 1 -maxdepth 1 -type d ! -path "$release" -printf '%T@ %p\n' | sort -rn | tail -n +3 | cut -d' ' -f2- | xargs -r rm -rf; find web/builds/v -xtype l -delete 2>/dev/null || true; fi
 docker image prune -af </dev/null >/dev/null 2>&1 || true

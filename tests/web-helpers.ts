@@ -107,6 +107,20 @@ export async function stop() {
   child.kill("SIGTERM"); await done;
 }
 
+/** 서버가 다른 화면 빌드로 바뀐 것처럼 답하게 한다. approved면 사용자가 이 기기에서 공개된 파일로 업데이트한 것이다. */
+export async function fakeBuild(page: Page) {
+  const state = { build: null as string | null, approved: true };
+  await page.route("**/api/v1/health", async (route) => {
+    const response = await route.fetch(), body = await response.json();
+    await route.fulfill({ response, json: state.build ? { ...body, build: state.build } : body });
+  });
+  await page.route("**/api/v1/update", async (route) => {
+    const response = await route.fetch(), body = await response.json();
+    await route.fulfill({ response, json: state.build && body.server ? { ...body, server: { build: state.build, approved: state.approved } } : body });
+  });
+  return state;
+}
+
 export async function ready(page: Page) {
   await page.goto(env.url);
   await expect(page.locator("#connection-state")).toContainText("연결됨");

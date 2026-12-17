@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { root } from "./helpers";
@@ -131,11 +131,136 @@ describe("Service worker (installed app shell)", () => {
     expect(await (await sw.request("/mobile/install", { mode: "navigate" }))!.text()).toBe("relay /mobile/install");
   });
 
-  test("both workers keep the same static assets and neither keeps an API answer", () => {
-    const list = (file: string) => JSON.parse(/const SHELL = (\[[^\]]+\])/.exec(readFileSync(path.join(root, file), "utf8"))![1]!) as string[];
-    const local = list("src/web/public/sw.js"), hosted = list("src/web/sw-web.ts");
-    expect([...hosted].sort()).toEqual([...local].sort());
-    expect(local.filter((asset) => asset.startsWith("/api/"))).toEqual([]);
+  test("the hosted screen is kept whole: nothing the local shell keeps is left for later", () => {
+    const shell = JSON.parse(/const SHELL = (\[[^\]]+\])/.exec(source)![1]!) as string[];
+    const lazy = new RegExp(/const LAZY = \/(.+)\/;/.exec(readFileSync(path.join(root, "scripts/export-web.ts"), "utf8"))![1]!);
+    expect(shell.filter((asset) => lazy.test(asset) || asset.startsWith("/api/"))).toEqual([]);
+  });
+});
+
+/** 화면 하나: 빌드마다 파일과 해시 목록. 서버는 지금 화면(/)과 빌드별 자리(/v/<빌드>/)를 함께 내준다. */
+interface Screen { build: string; files: Record<string, string> }
+const screen = (build: string, files: Record<string, string> = {}): Screen => ({ build, files: { "/": `<meta name="relay-build" content="${build}">`, "/app.js": `app ${build}`, "/font.woff2": "font", "/mobile/install": "install", ...files } });
+const digest = (value: string) => new Bun.CryptoHasher("sha256").update(value).digest("base64");
+const LAZY_FILE = "/katex.js";
+
+describe("브라우저 모드의 화면 보관", () => {
+  let code = "";
+  beforeAll(async () => {
+    const built = await Bun.build({ entrypoints: [path.join(root, "src/web/sw-web.ts")], target: "browser", format: "iife" });
+    code = await built.outputs[0]!.text();
+  });
+
+  /** sw-web.ts를 가짜 전역에 올린다. 브라우저의 보관함(stores)은 워커를 새로 띄워도 남는다. */
+  function hosted(site: { now: Screen; kept: Screen[]; online?: boolean; tamper?: string }, stores = new Map<string, Map<string, Response>>()) {
+    const handlers = new Map<string, Handler>(), fetched: string[] = [];
+    const clock = { now: 1_000_000 }, calls = { skip: 0 };
+    const caches = {
+      open: async (name: string) => {
+        const store = stores.get(name) ?? new Map<string, Response>(); stores.set(name, store);
+        return { put: async (id: string, response: Response) => { store.set(id, response); }, match: async (id: string) => store.get(id)?.clone() };
+      },
+      keys: async () => [...stores.keys()], delete: async (name: string) => stores.delete(name),
+    };
+    const fetch = async (input: string | FakeRequest, init?: { integrity?: string }) => {
+      const pathname = new URL(typeof input === "string" ? input : input.url, ORIGIN).pathname;
+      fetched.push(pathname);
+      if (site.online === false) throw new TypeError("Failed to fetch");
+      const versioned = /^\/v\/([^/]+)(\/.*)$/.exec(pathname), from = versioned ? site.kept.find((item) => item.build === versioned[1]) : site.now;
+      if (!from) return new Response("", { status: 404 });
+      const name = (versioned?.[2] ?? pathname).replace(/\/index\.html$/, "") || "/";
+      if (name === "/build.json") return Response.json({ build: from.build, files: Object.fromEntries(Object.entries(from.files).map(([file, text]) => [file, [digest(text), text.length, ...(file === LAZY_FILE ? [1] : [])]])) });
+      const body = from.files[/^\/sessions\//.test(name) ? "/" : name];
+      if (body === undefined) return new Response("", { status: 404 });
+      const sent = site.tamper === name ? `${body}!` : body;
+      if (init?.integrity && init.integrity !== `sha256-${digest(sent)}`) throw new TypeError("integrity");
+      return new Response(sent);
+    };
+    const scope = { location: new URL(`${ORIGIN}/sw-web.js`), addEventListener: (type: string, handler: Handler) => handlers.set(type, handler),
+      skipWaiting: async () => { calls.skip++; }, clients: { claim: async () => {}, get: async () => undefined, matchAll: async () => [] }, registration: {} };
+    new Function("globalThis", "caches", "fetch", "Date", code)(scope, caches, fetch, { now: () => clock.now });
+    const settle = async (send: (waitUntil: (work: Promise<unknown>) => void) => void) => { const pending: Promise<unknown>[] = []; send((work) => pending.push(work)); await Promise.all(pending); };
+    return {
+      stores, fetched, clock, calls,
+      lifecycle: (type: "install" | "activate") => settle((waitUntil) => handlers.get(type)!({ waitUntil })),
+      async open(url: string, mode = "no-cors") {
+        let responded: Promise<Response> | undefined;
+        await settle((waitUntil) => { handlers.get("fetch")!({ request: { url: new URL(url, ORIGIN).href, method: "GET", mode, headers: new Headers() }, respondWith: (work: Promise<Response>) => { responded = work; }, waitUntil }); if (responded) waitUntil(responded.catch(() => {})); });
+        return responded ? (await responded).text() : undefined;
+      },
+      async send(type: string, build = "") {
+        const said: Record<string, unknown>[] = [];
+        await settle((waitUntil) => handlers.get("message")!({ data: { type: `relay-web-${type}`, build }, ports: [{ postMessage: (value: Record<string, unknown>) => said.push(value) }], waitUntil }));
+        return said;
+      },
+    };
+  }
+  const shelves = (stores: Map<string, unknown>) => [...stores.keys()].filter((name) => name.startsWith("relay-web-build-")).sort();
+
+  test("서버에 새 화면이 올라와도 고른 화면을 열고, 업데이트를 눌러야 바뀐다", async () => {
+    const one = screen("one", { [LAZY_FILE]: "katex one" }), two = screen("two", { [LAZY_FILE]: "katex two" }), site = { now: one, kept: [one] };
+    const first = hosted(site, new Map([["relay-web-shell-v3", new Map()], ["other-app", new Map()]]));
+    await first.lifecycle("install"); await first.lifecycle("activate");
+    expect(first.calls.skip).toBe(1);
+    // 앞 버전이 남긴 보관함은 치우고 남의 것은 그대로 둔다. 큰 파일은 미리 받지 않는다.
+    expect([...first.stores.keys()].sort()).toEqual(["other-app", "relay-web-build-one", "relay-web-state"]);
+    expect(first.fetched.some((file) => file.endsWith(LAZY_FILE))).toBe(false);
+
+    site.now = two; site.kept = [one, two];
+    const worker = hosted(site, first.stores);
+    await worker.lifecycle("install");
+    // 새 워커는 열린 탭을 넘겨받지 않고 기다린다.
+    expect(worker.calls.skip).toBe(0);
+    expect(await worker.open("/", "navigate")).toContain("one");
+    expect(await worker.open("/sessions/ses_1?back=%2F", "navigate")).toContain("one");
+    expect(await worker.open("/app.js")).toBe("app one");
+    expect(await worker.open(LAZY_FILE)).toBe("katex one");
+    expect(worker.fetched).toEqual(["/v/one/katex.js"]);
+    // 다 받기 전에는 고를 수 없다. 받는 동안 보던 화면은 그대로다.
+    expect(await worker.send("use", "two")).toEqual([{ error: "새 화면을 아직 다 받지 못했습니다." }]);
+    const said = await worker.send("prepare", "two");
+    expect(said.at(-1)).toEqual({ ok: true });
+    expect(said.at(-2)).toMatchObject({ done: said.at(-2)!.total });
+    // 두 화면에서 같은 파일은 다시 받지 않는다.
+    expect(worker.fetched).toContain("/v/two/app.js");
+    expect(worker.fetched).not.toContain("/v/two/font.woff2");
+    expect(await worker.open("/", "navigate")).toContain("one");
+    expect(await worker.send("use", "two")).toEqual([{ ok: true }]);
+    expect(await worker.open("/", "navigate")).toContain("two");
+    await worker.send("ok", "two");
+    expect(shelves(worker.stores)).toEqual(["relay-web-build-two"]);
+    // 인터넷이 없어도 열린다.
+    const offline = hosted({ ...site, online: false }, worker.stores);
+    expect(await offline.open("/", "navigate")).toContain("two");
+  });
+
+  test("받은 파일이 목록과 다르거나 서버에 없는 화면은 고르지 못한다", async () => {
+    const one = screen("one"), two = screen("two"), site: Parameters<typeof hosted>[0] = { now: one, kept: [one, two] };
+    const worker = hosted(site); await worker.lifecycle("install");
+    site.tamper = "/app.js";
+    expect((await worker.send("prepare", "two")).at(-1)).toEqual({ error: "새 화면을 다 받지 못했습니다. 인터넷 연결을 확인하세요." });
+    expect(shelves(worker.stores)).toEqual(["relay-web-build-one"]);
+    expect((await worker.send("prepare", "three")).at(-1)).toEqual({ error: "이 버전의 화면이 서버에 없습니다." });
+    expect((await worker.send("prepare", "../one")).at(-1)).toHaveProperty("error");
+    expect(await worker.open("/", "navigate")).toContain("one");
+  });
+
+  test("새로 고른 화면이 뜨지 않으면 앞 화면으로 돌아가고 까닭을 남긴다", async () => {
+    const one = screen("one"), two = screen("two");
+    const worker = hosted({ now: one, kept: [one, two] }); await worker.lifecycle("install");
+    await worker.send("prepare", "two"); await worker.send("use", "two");
+    expect(await worker.open("/", "navigate")).toContain("two");
+    // 곧바로 다시 여는 것은 실패가 아니다.
+    worker.clock.now += 5_000;
+    expect(await worker.open("/", "navigate")).toContain("two");
+    worker.clock.now += 20_000;
+    expect(await worker.open("/", "navigate")).toContain("one");
+    expect(await worker.send("screen")).toEqual([{ pin: expect.objectContaining({ build: "one", confirmed: true, failed: "two" }) }]);
+  });
+
+  test("공개 목록과 화면 기록, API는 서비스 워커가 손대지 않는다", async () => {
+    const one = screen("one"), worker = hosted({ now: one, kept: [one] }); await worker.lifecycle("install");
+    for (const file of ["/releases.json", "/build.json", "/sw-web.js", "/v/one/app.js", "/api/v1/health"]) expect(await worker.open(file)).toBeUndefined();
   });
 });
 

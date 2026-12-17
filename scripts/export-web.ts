@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { buildWeb } from "./build-web";
@@ -14,7 +15,13 @@ const { assets, buildId, mermaidFrameHtml } = await import("../src/web/assets");
 const { MERMAID_FRAME_PATH } = await import("../src/web/lib/mermaid");
 
 rmSync(output, { recursive: true, force: true });
-const write = (route: string, data: string | Buffer) => {
+/** 드물게 쓰거나 커서 미리 받지 않는 파일. 처음 쓸 때 같은 빌드의 자리(/v/<빌드>/)에서 받는다. */
+const LAZY = /^\/(?:mermaid-frame\.(?:js|html)|katex\.js|pdf\.worker\.mjs|wallpapers\/|icons\/stage\/|stage\.webmanifest)/;
+const files: Record<string, [hash: string, size: number, lazy?: 1]> = {};
+/** 서비스 워커가 빌드 하나를 통째로 보관할 때 대조하는 목록 */
+const note = (route: string, data: Uint8Array) => { files[route] = [createHash("sha256").update(data).digest("base64"), data.byteLength, ...(LAZY.test(route) ? [1 as const] : [])] as [string, number, 1?]; };
+const write = (route: string, data: string | Buffer, key = route) => {
+  note(key, Buffer.from(data));
   const target = path.join(output, route === "/" ? "index.html" : route.replace(/^\//, ""));
   mkdirSync(path.dirname(target), { recursive: true });
   writeFileSync(target, data);
@@ -26,14 +33,16 @@ for (const [route, asset] of assets) {
     const target = path.join(output, route.replace(/^\//, ""));
     mkdirSync(path.dirname(target), { recursive: true });
     copyFileSync(asset.file, target);
+    note(route, readFileSync(asset.file));
   } else if (route === "/") {
     if (!asset.body.includes('<meta name="relay-build"')) throw new Error("index.html에 relay-build 메타가 없습니다.");
     write(route, asset.body.replace('<meta name="relay-build"', '<meta name="relay-web" content="1">\n  <meta name="relay-build"'));
-  } else if (route === "/mobile/install") write(`${route}/index.html`, asset.body);
+  } else if (route === "/mobile/install") write(`${route}/index.html`, asset.body, route);
   else write(route, asset.body);
 }
 write(MERMAID_FRAME_PATH, mermaidFrameHtml);
 write("/sw-web.js", readFileSync("src/web/generated/sw-web.js"));
-// 배포 확인용: 이 폴더가 어느 화면 빌드인지 남긴다.
-write("/build.json", `${JSON.stringify({ schemaVersion: 1, build: buildId })}\n`);
+delete files["/sw-web.js"]; delete files["/sw.js"];
+// 이 폴더가 어느 화면 빌드인지와 파일마다의 해시. 배포 확인과 서비스 워커가 쓴다.
+write("/build.json", `${JSON.stringify({ schemaVersion: 1, build: buildId, files: { ...files } })}\n`);
 console.log(`Exported browser-mode web to ${path.relative(process.cwd(), output) || "."} (build ${buildId})`);

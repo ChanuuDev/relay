@@ -231,7 +231,7 @@ export const useMessenger = create<MessengerState>((set, get) => {
 });
 
 // 보내는 중에 새로 고치면 받아들여졌는지 알 수 없게 된다.
-holdReload(() => useMessenger.getState().posting);
+holdReload(() => useMessenger.getState().posting && "보내는 중인 메시지가 있습니다");
 
 // 채팅하는 PC가 바뀌면 앞 PC의 대화방을 걷고 새로 읽는다.
 useChat.subscribe((state, before) => {
