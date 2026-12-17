@@ -20,6 +20,7 @@ mod shell;
 mod stage;
 mod switch;
 mod tray;
+mod update;
 mod windows;
 use serde_json::{json, Value};
 use std::{
@@ -377,6 +378,12 @@ async fn app_window(
     }
     authorize(&window, "main")?;
     match action.as_str() {
+        "update" => {
+            let release = data.as_str().ok_or("invalid")?.to_owned();
+            tauri::async_runtime::spawn_blocking(move || update::install(window, release))
+                .await
+                .map_err(|_| "update")?
+        }
         "caption-close" => window.close().map_err(|_| "closed"),
         "minimize" => window.minimize().map_err(|_| "closed"),
         "drag" => window.start_dragging().map_err(|_| "drag"),

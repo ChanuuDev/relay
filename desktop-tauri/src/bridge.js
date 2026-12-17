@@ -186,6 +186,9 @@
     });
   } else {
     const command = (action, data = null) => invoke("app_window", { action, data }).catch(failed);
+    Object.defineProperty(window, "relayInstallUpdate", {
+      value: (release) => invoke("app_window", { action: "update", data: release }),
+    });
     addEventListener("relay:caption-mounted", async () => {
       const root = document.documentElement;
       const controls = document.querySelector(".relay-caption");

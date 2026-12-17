@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.1.0 (2026-12-18)
+
+- Windows 앱 설정에서 새 버전이 보이면 ‘업데이트’를 눌러 설치하고 Relay를 다시 열 수 있습니다. 저장하지 않은 내용이나 전송 대기 중인 작업이 있으면 설치를 멈춥니다.
+
 ## 3.0.3 (2026-12-18)
 
 - Codex의 명령 셸에서 대화방을 조회하거나 다른 봇에게 질문할 때 봇과 대화 정보가 사라지던 문제를 고쳤습니다.

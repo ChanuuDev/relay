@@ -52,7 +52,7 @@ import { APPS, type AppId } from "./lib/app-config";
 import { currentShell, followViewMode, useViewMode } from "./lib/view-mode";
 import { claimBrowser } from "./lib/account";
 import { loadCredentials, saveCredentials } from "./lib/credentials";
-import { held } from "./lib/hold";
+import { held, updateReason } from "./lib/hold";
 import { watchKeyboard } from "./lib/touch";
 import { BrowserLogin } from "./components/browser-login";
 import { MobileShell } from "./mobile/shell";
@@ -74,6 +74,7 @@ watchKeyboard();
 if ("relayPreview" in window) {
   window.dispatchEvent(new CustomEvent("relay:preview-apps", { detail: POPOUT_APPS.map(popoutInfo) }));
   window.addEventListener("relay:preview-freeze", (event) => { if (held()) event.preventDefault(); });
+  window.addEventListener("relay:update-freeze", (event) => { if (updateReason()) event.preventDefault(); });
   const app = popoutApp;
   if (app) window.addEventListener("relay:preview-close", (event) => {
     event.preventDefault();

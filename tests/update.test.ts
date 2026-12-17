@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { downloadSetup, setupFor } from "../src/release/setup";
 import path from "node:path";
 import { openIndex, ReleaseError, withdraw, type ReleaseIndex } from "../src/release/manifest";
 import { parseUpdateAction, runUpdateAction } from "../src/update/api";
@@ -23,6 +25,36 @@ beforeEach(() => {
   process.env.RELAY_TEST_RELEASE_KEYS = file;
 });
 afterEach(() => { delete process.env.RELAY_TEST_RELEASE_KEYS; for (const item of updaters.splice(0)) item.stop(); cleanup(dir); });
+
+test("Windows Setup은 선택한 운영 릴리스만 받고, 철회·역행·변조·잘린 파일을 거절한다", async () => {
+  const installed = { app: "2.11.1", cli: "2.11.1" };
+  const components = index.releases[0]!.components;
+  const bytes = "signed-bytes";
+  components.setup.files = [{ name: "Relay-Setup-2.12.0.exe", sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length }];
+  components.app.files![0]!.name = "Relay-App.exe";
+  components.cli.files![0]!.name = "relay.exe";
+  const verified = openIndex(seal(index, key), key.keys);
+  const id = verified.current!;
+  expect(setupFor(verified, "r-2.12.1", installed)).toBeNull();
+  expect(setupFor(verified, id, { ...installed, cli: "2.13.0" })).toBeNull();
+  expect(setupFor(verified, id, { ...installed, app: "1.0.0" })).toBeNull();
+  expect(setupFor(withdraw(verified, id, "오류", "2026-12-17T01:00:00.000Z"), id, installed)).toBeNull();
+  const setup = setupFor(verified, id, installed)!;
+  let body = bytes;
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
+    return new URL(request.url).pathname === "/v2.12.0/Relay-Setup-2.12.0.exe" ? new Response(body) : new Response(null, { status: 404 });
+  } });
+  const target = path.join(dir, "setup.exe");
+  try {
+    for (body of [bytes.slice(1), bytes + "x", bytes.toUpperCase()]) {
+      await expect(downloadSetup(server.url.href, target, setup)).rejects.toThrow();
+      expect(existsSync(target)).toBe(false);
+    }
+    body = bytes;
+    await downloadSetup(server.url.href, target, setup);
+    expect(readFileSync(target, "utf8")).toBe(bytes);
+  } finally { server.stop(true); }
+});
 
 function updater(options: Partial<UpdaterOptions> = {}) {
   const made = new Updater({ directory: path.join(dir, "update"), build: "web-old", off: null, now: () => now, installed: async () => ({ cli: "2.11.1", app: "2.11.1" }),
