@@ -19,7 +19,18 @@ export function Carousel({ rows, index, choose, showLinks, open, now, children }
   useGSAP(() => {
     const slider = carouselMotion(track.current!, index);
     motion.current = slider;
-    return () => { slider.dispose(); motion.current = null; drag.current = null; };
+    // 가로로 밀었을 때만 브라우저 관성 스크롤을 막아 다음 탭이 스크롤 정지로 소비되지 않게 한다.
+    const viewport = track.current!.parentElement!;
+    const preventFling = (event: TouchEvent) => {
+      if (drag.current && suppressClick.current && event.touches.length === 1 && event.cancelable) event.preventDefault();
+    };
+    if (count > 1) viewport.addEventListener("touchmove", preventFling, { passive: false });
+    return () => {
+      viewport.removeEventListener("touchmove", preventFling);
+      slider.dispose();
+      motion.current = null;
+      drag.current = null;
+    };
   }, { dependencies: [order], revertOnUpdate: true });
   useLayoutEffect(() => {
     drag.current = null;

@@ -185,6 +185,14 @@ test("carousel-motion: 드래그 추종, 취소, 연속 전환과 동작 줄이�
   await hand.up(1);
   await expect(step).toHaveText("2 / 3");
   await expect.poll(active).toBeLessThan(1);
+  // 빠른 스와이프 직후 첫 탭은 관성 스크롤을 끊는 대신 실제로 이전 카드로 돌아와야 한다.
+  await hand.down(1, { x: 225, y: 200 });
+  await hand.to({ 1: { x: 105, y: 200 } }, 8);
+  await hand.up(1);
+  await expect(step).toHaveText("3 / 3");
+  await expect.poll(active).toBeLessThan(1);
+  await step.getByRole("button", { name: "이전 작업" }).tap();
+  await expect(step).toHaveText("2 / 3");
   await page.setViewportSize({ width: 320, height: 640 });
   await expect.poll(active).toBeLessThan(1);
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -194,6 +202,11 @@ test("carousel-motion: 드래그 추종, 취소, 연속 전환과 동작 줄이�
   await page.getByRole("button", { name: "Relay 홈" }).tap();
   await expect(step).toHaveText("1 / 3");
   expect(await x()).toBe(0);
+  await hand.down(1, { x: 190, y: 240 });
+  await hand.to({ 1: { x: 192, y: 120 } }, 6);
+  await hand.up(1);
+  await expect.poll(() => page.locator(".mh-content").evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(step).toHaveText("1 / 3");
 });
 
 test("carousel: 터치·키보드·연결 패널은 방문을 쓰지 않고 실제 원본만 최신이 된다", async ({ page }) => {
