@@ -221,7 +221,7 @@ export class DeviceBotStore implements BotStorage {
     const run: BotRun = {
       id, botId: input.botId, kind: input.kind ?? "chat", threadId: input.threadId ?? null, deliveryId: input.deliveryId ?? null, sessionId: input.sessionId, resume: input.resume, state: "queued", pid: null, limitMs: input.limitMs,
       queuedAt: this.now(), startedAt: null, endedAt: null, reply: null, activity: null, error: null, turns: null, costUsd: null, usage: null, model: null, cliVersion: null, rate: null, apiKeySource: null,
-      ...(input.bot ? { bot: input.bot } : {}), accepted: false,
+      ...(input.bot ? { bot: input.bot } : {}), ...(input.scope ? { scope: input.scope } : {}), accepted: false,
     };
     this.keep(run);
     this.prune();

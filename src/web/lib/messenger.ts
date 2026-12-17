@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { ChatAnswerInput, ChatAttachment, ChatDetailResponse, ChatRoom, ChatRoomDeleted, ChatRoomDetail, ChatRoomInput, ChatRoomMessage, ChatRoomPatch, ChatRoomSay, ChatRoomsResponse } from "@relay/core";
+import type { ChatAnswerInput, ChatAttachment, ChatDetailResponse, ChatRoom, ChatRoomDeleted, ChatRoomDetail, ChatRoomInput, ChatRoomMessage, ChatRoomPatch, ChatRoomRuleInput, ChatRoomRulePatch, ChatRoomSay, ChatRoomsResponse } from "@relay/core";
 import { onIntent } from "./app-intent";
 import { ChatError, chatRequest, useChat } from "./chat";
 import { holdReload } from "./hold";
@@ -51,6 +51,10 @@ interface MessengerState {
   send(id: string, input: RoomSend): Promise<boolean>;
   openAgenda(id: string, title: string): Promise<boolean>;
   closeAgenda(id: string, agendaId: string, result: string | null): Promise<boolean>;
+  /** 공통 지침·결정사항을 적고 고치고 뺀다. 실패하면 ChatError를 던진다(창이 까닭을 보인다). */
+  addRule(id: string, input: ChatRoomRuleInput): Promise<void>;
+  updateRule(id: string, ruleId: string, patch: ChatRoomRulePatch): Promise<void>;
+  removeRule(id: string, ruleId: string, expectedVersion: number): Promise<void>;
   /** 그 답을 멈춘다. 지금까지 한 일은 남는다. */
   stop(message: Pick<ChatRoomMessage, "chatId" | "pending">): Promise<void>;
   answer(chatId: string, input: ChatAnswerInput): Promise<boolean>;
@@ -181,6 +185,10 @@ export const useMessenger = create<MessengerState>((set, get) => {
 
     async openAgenda(id, title) { return Boolean(await act(roomUrl(id, "/agendas"), { title })); },
     async closeAgenda(id, agendaId, result) { return Boolean(await act(roomUrl(id, `/agendas/${encodeURIComponent(agendaId)}/close`), { result })); },
+
+    async addRule(id, input) { const { data, sent } = await chatRequest<ChatRoomDetail>(roomUrl(id, "/rules"), { body: input, pc: pcId() }); accept(data, sent); },
+    async updateRule(id, ruleId, patch) { const { data, sent } = await chatRequest<ChatRoomDetail>(roomUrl(id, `/rules/${encodeURIComponent(ruleId)}`), { body: patch, pc: pcId() }); accept(data, sent); },
+    async removeRule(id, ruleId, expectedVersion) { const { data, sent } = await chatRequest<ChatRoomDetail>(roomUrl(id, `/rules/${encodeURIComponent(ruleId)}/delete`), { body: { expectedVersion }, pc: pcId() }); accept(data, sent); },
 
     async stop(message) {
       if (!message.chatId) return;

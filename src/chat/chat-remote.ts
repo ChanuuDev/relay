@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { CHAT_ROUTING_VERSION, DEVICE_PATH, spaceFolderName, workDirUnusable } from "@relay/core";
 import type {
-  ChatRoom, ChatRoomAgendaClose, ChatRoomAgendaOpen, ChatRoomDeleted, ChatRoomDetail, ChatRoomInput, ChatRoomPatch, ChatRoomSay, ChatRoomSelf, ChatRoomSelfResponse, ChatRoomsResponse,
+  ChatRoom, ChatRoomAgendaClose, ChatRoomAgendaOpen, ChatRoomDeleted, ChatRoomDetail, ChatRoomInput, ChatRoomPatch, ChatRoomRuleDrop, ChatRoomRuleInput, ChatRoomRulePatch, ChatRoomSay, ChatRoomSelf, ChatRoomSelfResponse, ChatRoomsResponse,
   ChatAnswerInput, ChatAttachment, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatOpening, ChatPinInput, ChatPreviewInput, ChatPreviewResponse, ChatReceipt, ChatResolveInput, ChatRunRef, ChatSendInput,
   ChatSpaceDeleted, ChatSpaceInput, ChatSpaceMove, ChatSpacePatch, ChatSpaceResponse, ChatSpacesResponse, ChatStartInput, ChatSteerInput, ChatTargetsResponse, ChatTurnInput, ChatUploadInput, NativeBotEffort, WorkDirIssue,
 } from "@relay/core";
 import type { BotRegistry } from "../bots/registry";
+import { moveRoomPlaces, removeRoomPlaces } from "../bots/native/memory-place";
 import type { BotStorage } from "../bots/native/store";
 import { RelayError } from "../errors";
 import type { ChatApiService } from "./chat-api";
@@ -31,6 +32,8 @@ export type RemoteChatOptions = {
   files: DeviceFiles;
   /** 지운 채팅을 가리키던 예약을 정리하고, 봇이 스페이스의 작업 디렉토리에서 일할 수 있는지 본다. */
   store: Pick<BotStorage, "schedules" | "noteSchedule" | "bot">;
+  /** 방의 스페이스를 바꾸거나 방을 지울 때 봇들이 그 방에서 쌓은 기억의 자리를 맞춘다. */
+  botsDirectory?: string;
   /** 새 채팅을 접수하기 전에 이 PC의 봇 설정을 저장소에 알린다. */
   sync?: () => Promise<void>;
 };
@@ -199,13 +202,16 @@ export class RemoteChatService implements ChatApiService {
 
   async updateRoom(id: string, patch: ChatRoomPatch): Promise<ChatRoomDetail> {
     if (patch.bots?.length || patch.hostBotId) await this.options.sync?.().catch(() => { /* 위와 같다 */ });
-    return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id), patch));
+    const detail = await this.link.call<ChatRoomDetail>(roomRoute(id), patch);
+    if (this.options.botsDirectory && (patch.spaceId !== undefined || patch.name !== undefined)) try { moveRoomPlaces(this.options.botsDirectory, detail.room); } catch { /* 다음 차례를 띄울 때 다시 갖춘다 */ }
+    return this.housed(detail);
   }
 
   async removeRoom(id: string): Promise<ChatRoomDeleted> {
     const { orphans, ...result } = await this.link.call<ChatRoomDeleted>(roomRoute(id, "delete"), {}, { timeoutMs: 60_000 });
     // 방은 이미 지워졌다. 이 PC에 남은 올린 파일을 치우는 일은 실패해도 알리지 않는다.
     for (const item of this.options.files.show(orphans ?? [])) if (item.path) this.options.uploads.drop(item.path);
+    if (this.options.botsDirectory) removeRoomPlaces(this.options.botsDirectory, id);
     return result;
   }
 
@@ -218,6 +224,9 @@ export class RemoteChatService implements ChatApiService {
 
   async openAgenda(id: string, input: ChatRoomAgendaOpen): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, "agendas"), input)); }
   async closeAgenda(id: string, agendaId: string, input: ChatRoomAgendaClose): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, `agendas/${encodeURIComponent(agendaId)}/close`), input)); }
+  async addRule(id: string, input: ChatRoomRuleInput): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, "rules"), input)); }
+  async updateRule(id: string, ruleId: string, patch: ChatRoomRulePatch): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, `rules/${encodeURIComponent(ruleId)}`), patch)); }
+  async removeRule(id: string, ruleId: string, input: ChatRoomRuleDrop): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, `rules/${encodeURIComponent(ruleId)}/delete`), input)); }
   roomSelf(input: ChatRoomSelf): Promise<ChatRoomSelfResponse> { return this.link.call(`${ROOMS}/self`, input); }
 
   upload(input: ChatUploadInput) { return this.options.uploads.save(input); }

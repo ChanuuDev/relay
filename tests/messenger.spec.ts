@@ -309,6 +309,90 @@ test("봇이 relay room으로 방을 보고, 안건에 자료를 잇고, 안건�
   expect(errors).toEqual([]);
 });
 
+test("공통 지침과 결정사항을 적고 고치고 되돌리고, 스페이스를 바꾸면 넘긴 것만 봇이 본다", async ({ page }) => {
+  const lead = await makeBot("기획 봇", "일을 나누고 조율한다"), dev = await makeBot("개발 봇", "구현을 맡는다");
+  const before = await makeSpace(page, "결제 저장소", [lead, dev]), next = await makeSpace(page, "정산 저장소", [lead, dev]);
+  const room = await makeRoom(page, "결제 기능 검토", before.id, lead, [dev]);
+  await page.addInitScript((id) => localStorage.setItem("relay-messenger-v1", JSON.stringify({ room: id })), room.id);
+  const { errors, app, input, send, replies } = await open(page);
+  const dialog = page.locator(".msgr-rules"), guide = dialog.locator('[data-kind="guide"]'), decision = dialog.locator('[data-kind="decision"]');
+  await app.getByRole("button", { name: "공통 지침·결정사항" }).click();
+  await expect(dialog).toContainText("아직 공통 지침이 없습니다");
+  await shot(page, "messenger-rules-empty");
+  await guide.getByRole("button", { name: "공통 지침 적기" }).click();
+  await guide.getByLabel("새 공통 지침").fill("답은 한국어로 하고, 화면을 바꾸면 스크린샷으로 확인합니다");
+  await shot(page, "messenger-rules-form");
+  await guide.getByRole("button", { name: "저장" }).click();
+  await expect(guide.locator(".msgr-rule-text")).toHaveText("답은 한국어로 하고, 화면을 바꾸면 스크린샷으로 확인합니다");
+  // 고치면 앞의 글이 남고, 그 글로 되돌린다.
+  await guide.getByRole("button", { name: "고치기" }).click();
+  await guide.getByLabel("#1 고치기").fill("답은 영어로 합니다");
+  await guide.getByLabel("#1 고치기").press("Control+Enter");
+  await expect(guide.locator(".msgr-rule-text")).toHaveText("답은 영어로 합니다");
+  await guide.getByRole("button", { name: /지난 글/ }).click();
+  await shot(page, "messenger-rules-history");
+  await guide.getByRole("button", { name: "이 글로 되돌리기" }).click();
+  await expect(guide.locator(".msgr-rule-text")).toHaveText("답은 한국어로 하고, 화면을 바꾸면 스크린샷으로 확인합니다");
+  await dialog.getByRole("button", { name: "닫기" }).click();
+  await expect(app.locator('.msgr-notice[data-kind="rule"]').first()).toContainText("공통 지침 추가");
+
+  // 봇은 다음 차례의 말 앞에서 받고, 제 차례에서 결정사항을 남긴다.
+  await input.fill("결제 흐름을 정리해 줘");
+  await send.click();
+  await expect(replies).toHaveCount(1);
+  const reply = (await settled(page, room.id)).messages.find((message) => message.role === "bot")!;
+  expect(reply.text).toContain("답은 한국어로 하고");
+  expect(roomCli(["decide", "결제 재시도는 세 번까지만 합니다"], { botId: lead.id, chatId: reply.chatId! }).status).toBe(0);
+  await app.getByRole("button", { name: "공통 지침·결정사항 2개" }).click();
+  await expect(decision.locator(".msgr-rule")).toContainText("기획 봇");
+  await shot(page, "messenger-rules-list");
+  await dialog.getByRole("button", { name: "닫기" }).click();
+
+  // 스페이스를 바꾸면 봇에게 건네지 않고 앞 스페이스의 글로 남는다. 고른 것만 넘긴다.
+  await api(`/api/v1/chats/rooms/${room.id}`, { spaceId: next.id, hostBotId: lead.id, bots: [lead.id, dev.id] });
+  await app.getByRole("button", { name: /앞 스페이스에서 적은 글 2개/ }).click();
+  const held = dialog.locator('[data-kind="held"]');
+  await expect(held.locator(".msgr-rule")).toHaveCount(2);
+  await shot(page, "messenger-rules-held");
+  await held.locator(".msgr-rule", { hasText: "한국어" }).getByRole("button", { name: "이 스페이스에서도 쓰기" }).click();
+  await expect(guide.locator(".msgr-rule")).toHaveCount(1);
+  await held.getByRole("button", { name: "빼기" }).click();
+  await page.locator(".confirm-dialog").getByRole("button", { name: "빼기" }).click();
+  await expect(held).toHaveCount(0);
+  await dialog.getByRole("button", { name: "닫기" }).click();
+  await input.fill("이어서 해 줘");
+  await send.click();
+  await expect(replies).toHaveCount(2);
+  const after = (await settled(page, room.id)).messages.findLast((message) => message.role === "bot")!;
+  expect(after.text).toContain("답은 한국어로 하고"); expect(after.text).not.toContain("재시도는 세 번까지만");
+  await shot(page, "messenger-rules-notices");
+
+  // 봇이 이 방에서 쓰는 기억의 자리는 Bots의 기억 탭에서 스페이스마다 따로 보인다.
+  const scopes = (await api(`/api/v1/bots/native/${lead.id}/memory/scopes`)).scopes as Array<{ id: string; kind: string; detail: string }>;
+  expect(scopes.filter((item) => item.kind === "room").map((item) => item.detail).sort()).toEqual(["결제 저장소", "정산 저장소"]);
+  const old = scopes.find((item) => item.detail === "결제 저장소")!;
+  await api(`/api/v1/bots/native/${lead.id}/memory`, { name: "결제.md", text: "카드 결제가 먼저다", scope: old.id });
+  await page.locator('.dock-item[aria-label="Bots"]').click();
+  const bots = page.locator('.window[data-window="bots"]'), pane = bots.locator(".botset-pane");
+  await bots.locator(".bots-row", { hasText: "기획 봇" }).first().click();
+  await pane.getByRole("tab", { name: "기억" }).click();
+  await pane.getByRole("combobox", { name: "기억의 범위" }).click();
+  await shot(page, "bots-memory-scopes");
+  await page.getByRole("option", { name: /결제 저장소/ }).click();
+  await expect(pane.getByLabel("결제.md 내용")).toHaveValue("카드 결제가 먼저다");
+  await pane.getByRole("button", { name: "결제.md 다른 범위로 넘기기" }).click();
+  await pane.getByRole("combobox", { name: "넘길 범위" }).click();
+  await page.getByRole("option", { name: /정산 저장소/ }).click();
+  await shot(page, "bots-memory-move");
+  await pane.getByRole("button", { name: "넘기기", exact: true }).click();
+  await expect(pane.locator(".botset-memory-moved")).toContainText("정산 저장소");
+  await shot(page, "bots-memory-moved");
+  await pane.getByRole("combobox", { name: "기억의 범위" }).click();
+  await page.getByRole("option", { name: /정산 저장소/ }).click();
+  await expect(pane.getByLabel("결제.md 내용")).toHaveValue("카드 결제가 먼저다");
+  expect(errors).toEqual([]);
+});
+
 test("매니저가 일을 맡기고 봇이 검토를 요청하면 누가 누구에게 시켰는지 방에 보이고, 매니저가 봇을 들인다", async ({ page }) => {
   const lead = await makeBot("기획 봇", "일을 나누고 조율한다"), dev = await makeBot("개발 봇", "구현을 맡는다"), review = await makeBot("검토 봇", "읽고 따진다");
   await makeBot("디자인 봇", "화면을 그린다");

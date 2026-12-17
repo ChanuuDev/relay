@@ -164,6 +164,12 @@ export type NativeBotResponse = { schemaVersion: 1; bot: NativeBotView };
 export type NativeBotTextResponse = { schemaVersion: 1; text: string; version?: string };
 export type NativeBotMemoryFile = { name: string; size: number; updatedAt: number; version?: string };
 export type NativeBotMemoryResponse = { schemaVersion: 1; files: NativeBotMemoryFile[] };
+/**
+ * 기억의 범위. bot은 그 봇의 어느 채팅에서나 보는 기억, project는 그 프로젝트 폴더를 맡은 봇들이 함께 보는 기억, room은 그 봇이 대화방 하나(와 그 방의 스페이스)에서 쌓은 기억이다.
+ * detail은 프로젝트의 경로나 방의 스페이스 이름이다.
+ */
+export type BotMemoryScope = { id: string; kind: "bot" | "project" | "room"; title: string; detail: string; files: number; updatedAt: number | null };
+export type BotMemoryScopesResponse = { schemaVersion: 1; scopes: BotMemoryScope[] };
 
 /**
  * SOUL.md의 두 영역. fixed는 주인이 정하는 정체성·역할·필수 원칙이고 봇은 바꿀 수 없다.
@@ -308,7 +314,7 @@ export function parseNativeBotInput(value: unknown, partial = false): Partial<Na
 /** SOUL.md·기억 파일의 본문. 여러 줄 글이며 한도를 넘지 않아야 한다. */
 export function parseNativeBotText(value: unknown, max = MAX_NATIVE_BOT_SOUL): string {
   if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
-  for (const key of Object.keys(value)) if (key !== "text" && key !== "name" && key !== "base") invalid(`요청: 허용하지 않는 항목입니다: ${key}`);
+  for (const key of Object.keys(value)) if (key !== "text" && key !== "name" && key !== "base" && key !== "scope") invalid(`요청: 허용하지 않는 항목입니다: ${key}`);
   if (typeof value.text !== "string") invalid("text: 문자열이어야 합니다.");
   const body = (value.text as string).replace(/\r\n?/g, "\n");
   if (Array.from(body).length > max) invalid(`text: ${max.toLocaleString("en-US")}자 이내여야 합니다.`);
@@ -403,6 +409,13 @@ export function parseNativeBotSkill(value: unknown): { name: string; text: strin
   for (const key of Object.keys(value)) if (!["name", "text", "base"].includes(key)) invalid(`요청: 허용하지 않는 항목입니다: ${key}`);
   const base = nativeBotBase(value.base);
   return { name: nativeBotSkillName(value.name), text: body(value.text, "text", MAX_NATIVE_BOT_SKILL), ...(base ? { base } : {}) };
+}
+
+/** 기억의 범위(`project:<16자>`·`room:<16자>`). 없거나 `bot`이면 봇 기억이라 undefined다. */
+export function botMemoryScopeId(value: unknown, field = "scope"): string | undefined {
+  if (value === undefined || value === null || value === "bot") return undefined;
+  if (typeof value !== "string" || !/^(?:project|room):[a-f0-9]{16}$/.test(value)) invalid(`${field}: 기억의 범위가 올바르지 않습니다.`);
+  return value as string;
 }
 
 /** 기억 폴더 안의 파일 이름. 폴더를 벗어나지 못하게 한 층의 `.md` 이름만 받는다. */

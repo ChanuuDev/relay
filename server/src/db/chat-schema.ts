@@ -1,4 +1,4 @@
-import type { BotEngineBinding, BotScheduleRoom, BotScheduleRule, ChatActivity, ChatAttachment, ChatExcluded, ChatRoomActor, ChatRoomLink, ChatRoomNotice, NativeBotRate } from "@relay/core";
+import type { BotEngineBinding, BotScheduleRoom, BotScheduleRule, ChatActivity, ChatAttachment, ChatExcluded, ChatRoomActor, ChatRoomLink, ChatRoomNotice, ChatRoomRule, NativeBotRate } from "@relay/core";
 import { bigint, boolean, customType, doublePrecision, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 
 /* 채팅·봇 실행·이관·스페이스·알림·대화방 테이블(0010~0015). 제약과 인덱스의 원본은 server/drizzle의 SQL이고 여기에는 질의에 쓰는 열만 적는다. */
@@ -62,7 +62,7 @@ export const chatMessages = pgTable("chat_messages", {
 /** 대화방. 방의 봇은 chatRoomBots에 두고, 그 봇의 이 방 실행 채팅은 chatThreads에서 roomId와 botId로 찾는다. */
 export const chatRooms = pgTable("chat_rooms", {
   userId: text("user_id").notNull(), id: text("id").notNull(), name: text("name").notNull(), spaceId: text("space_id"), executionDeviceId: text("execution_device_id").notNull(), hostBotId: text("host_bot_id"),
-  version: count("version").notNull().default(1), nextSeq: count("next_seq").notNull().default(1), nextAgenda: integer("next_agenda").notNull().default(1), messageCount: integer("message_count").notNull().default(0), preview: text("preview").notNull().default(""),
+  version: count("version").notNull().default(1), nextSeq: count("next_seq").notNull().default(1), nextAgenda: integer("next_agenda").notNull().default(1), nextRule: integer("next_rule").notNull().default(1), messageCount: integer("message_count").notNull().default(0), preview: text("preview").notNull().default(""),
   createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(), lastMessageAt: stamp("last_message_at").notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.userId, t.id] })]);
 
@@ -91,6 +91,16 @@ export const chatRoomCalls = pgTable("chat_room_calls", {
   body: text("body").notNull(), wait: boolean("wait").notNull().default(false), parentId: text("parent_id"), requestId: text("request_id").notNull(),
   threadId: text("thread_id"), turnId: text("turn_id"), replyId: text("reply_id"), error: text("error"),
   createdAt: stamp("created_at").notNull().defaultNow(), startedAt: stamp("started_at"), endedAt: stamp("ended_at"), takenAt: stamp("taken_at"),
+}, (t) => [primaryKey({ columns: [t.userId, t.roomId, t.id] })]);
+
+/**
+ * 방의 공통 지침(guide)과 결정사항(decision). spaces는 이 글을 쓰는 스페이스의 ID 목록이다(미지정은 빈 글자). 방의 스페이스가 여기에 없으면 봇에게 건네지 않는다.
+ * seq는 마지막으로 바뀐 때의 방 순번이다. 봇이 마지막으로 말한 뒤 바뀐 것만 다시 알릴 때 쓴다.
+ */
+export const chatRoomRules = pgTable("chat_room_rules", {
+  userId: text("user_id").notNull(), roomId: text("room_id").notNull(), id: text("id").notNull(), number: integer("number").notNull(), kind: text("kind").notNull(), body: text("body").notNull(),
+  by: jsonb("by").$type<ChatRoomActor>().notNull(), agendaId: text("agenda_id"), spaces: jsonb("spaces").$type<string[]>().notNull().default([]), history: jsonb("history").$type<ChatRoomRule["history"]>().notNull().default([]),
+  version: count("version").notNull().default(1), seq: count("seq").notNull().default(0), createdAt: stamp("created_at").notNull().defaultNow(), updatedAt: stamp("updated_at").notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.userId, t.roomId, t.id] })]);
 
 export const chatMeta = pgTable("chat_meta", { userId: text("user_id").primaryKey(), revision: count("revision").notNull().default(0) });

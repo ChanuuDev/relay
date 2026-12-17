@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { NATIVE_BOT_EFFORTS, splitSoul } from "@relay/core";
 import type {
   AccountLoginSession, AgentAccount, AgentAccountDeleteResponse, AgentAccountLoginResponse, AgentAccountSelectResponse, AgentAccountSnapshotResponse, AgentAccountsResponse,
-  AgentUsage, AgentUsageResponse, BotScheduleInput, BotScheduleListResponse, BotScheduleResponse, BotScheduleView, EngineAccountsView,
+  AgentUsage, AgentUsageResponse, BotMemoryScope, BotMemoryScopesResponse, BotScheduleInput, BotScheduleListResponse, BotScheduleResponse, BotScheduleView, EngineAccountsView,
   NativeBotAssignedResponse, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotHistoryResponse, NativeBotInput, NativeBotListResponse, NativeBotMemoryFile, NativeBotMemoryResponse,
   NativeBotModels, NativeBotModelsResponse, NativeBotRate, NativeBotResponse, NativeBotRevision, NativeBotRevisionResponse, NativeBotSkill, NativeBotSkillResponse, NativeBotSkillsResponse,
   NativeBotSoul, NativeBotSoulResponse, NativeBotTextResponse, NativeBotView, RateLimitResumeResponse,
@@ -16,7 +16,7 @@ import { browserMode } from "./browser-mode";
 /** 봇을 만들고 설정할 수 있는 화면인지. 브라우저 모드에서도 연결된 PC로 중계해 설정할 수 있다. */
 export const canConfigureBots = true;
 
-export type { AccountLoginSession, AgentAccount, AgentUsage, BotScheduleInput, BotScheduleView, EngineAccountsView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotRevision, NativeBotSkill, NativeBotSoul, NativeBotView };
+export type { AccountLoginSession, AgentAccount, AgentUsage, BotMemoryScope, BotScheduleInput, BotScheduleView, EngineAccountsView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotRevision, NativeBotSkill, NativeBotSoul, NativeBotView };
 
 const API = "/api/v1/bots/native";
 export const NATIVE_ADAPTER = "native";
@@ -39,6 +39,10 @@ function pcIdOf(response: Response): string | null {
   const [id] = (response.headers.get("X-Relay-Pc") ?? "").split(" ");
   try { return id ? decodeURIComponent(id) : null; } catch { return null; }
 }
+
+/** 기억의 범위를 요청에 싣는다. 봇 전체의 기억이면 아무것도 싣지 않아 범위를 모르는 옛 PC도 그대로 받는다. */
+const scopeQuery = (scope?: string) => (scope ? `&scope=${encodeURIComponent(scope)}` : "");
+const inScope = (scope?: string) => (scope ? { scope } : {});
 
 export async function request<T>(url: string, body?: unknown, pinPc = body !== undefined): Promise<T> {
   let response: Response;
@@ -104,13 +108,17 @@ interface NativeBotsState {
   soulHistory(id: string): Promise<NativeBotRevision[]>;
   soulRevision(id: string, rev: number): Promise<{ fixed: string; own: string }>;
   restoreSoul(id: string, rev: number): Promise<NativeBotSoul>;
-  memory(id: string): Promise<NativeBotMemoryFile[]>;
-  readMemory(id: string, name: string): Promise<{ text: string; version?: string }>;
-  writeMemory(id: string, name: string, text: string, base?: string): Promise<NativeBotMemoryFile[]>;
-  removeMemory(id: string, name: string, base?: string): Promise<NativeBotMemoryFile[]>;
-  memoryHistory(id: string, name: string): Promise<NativeBotRevision[]>;
-  memoryRevision(id: string, name: string, rev: number): Promise<string>;
-  restoreMemory(id: string, name: string, rev: number): Promise<NativeBotMemoryFile[]>;
+  /** 기억의 범위(봇 전체·프로젝트·대화방). 범위를 모르는 옛 PC면 null이다. 아래 함수의 scope를 비우면 봇 전체의 기억이다. */
+  memoryScopes(id: string): Promise<BotMemoryScope[] | null>;
+  /** 한 범위의 기억 파일을 다른 범위로 복사한다. 받는 범위에 같은 이름이 있으면 거절된다. */
+  copyMemory(id: string, name: string, scope: string | undefined, to: string): Promise<BotMemoryScope[]>;
+  memory(id: string, scope?: string): Promise<NativeBotMemoryFile[]>;
+  readMemory(id: string, name: string, scope?: string): Promise<{ text: string; version?: string }>;
+  writeMemory(id: string, name: string, text: string, base?: string, scope?: string): Promise<NativeBotMemoryFile[]>;
+  removeMemory(id: string, name: string, base?: string, scope?: string): Promise<NativeBotMemoryFile[]>;
+  memoryHistory(id: string, name: string, scope?: string): Promise<NativeBotRevision[]>;
+  memoryRevision(id: string, name: string, rev: number, scope?: string): Promise<string>;
+  restoreMemory(id: string, name: string, rev: number, scope?: string): Promise<NativeBotMemoryFile[]>;
   loadSkills(): Promise<void>;
   readSkill(name: string): Promise<{ text: string; version: string }>;
   saveSkill(name: string, text: string, base?: string): Promise<{ text: string; version: string }>;
@@ -251,13 +259,18 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
     async soulHistory(id) { return (await request<NativeBotHistoryResponse>(`${one(id)}/soul/history`, undefined, true)).items; },
     async soulRevision(id, rev) { const data = await request<NativeBotRevisionResponse>(`${one(id)}/soul/history?rev=${rev}`, undefined, true); return { fixed: data.fixed ?? data.text, own: data.own ?? "" }; },
     async restoreSoul(id, rev) { return soulOf(await request<SoulAnswer>(`${one(id)}/soul/restore`, { rev })); },
-    async memory(id) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory`, undefined, true)).files; },
-    async readMemory(id, name) { const data = await request<NativeBotTextResponse>(`${one(id)}/memory?name=${encodeURIComponent(name)}`, undefined, true); return { text: data.text, ...(data.version ? { version: data.version } : {}) }; },
-    async writeMemory(id, name, text, base) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory`, { name, text, ...(base ? { base } : {}) })).files; },
-    async removeMemory(id, name, base) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory/delete`, { name, ...(base ? { base } : {}) })).files; },
-    async memoryHistory(id, name) { return (await request<NativeBotHistoryResponse>(`${one(id)}/memory/history?name=${encodeURIComponent(name)}`, undefined, true)).items; },
-    async memoryRevision(id, name, rev) { return (await request<NativeBotRevisionResponse>(`${one(id)}/memory/history?name=${encodeURIComponent(name)}&rev=${rev}`, undefined, true)).text; },
-    async restoreMemory(id, name, rev) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory/restore`, { name, rev })).files; },
+    async memoryScopes(id) {
+      // 범위를 모르는 옛 PC에는 봇 기억만 있다.
+      try { return (await request<BotMemoryScopesResponse>(`${one(id)}/memory/scopes`, undefined, true)).scopes; } catch (error) { if (isMissing(error)) return null; throw error; }
+    },
+    async copyMemory(id, name, scope, to) { return (await request<BotMemoryScopesResponse>(`${one(id)}/memory/copy`, { name, ...inScope(scope), to })).scopes; },
+    async memory(id, scope) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory${scope ? `?scope=${encodeURIComponent(scope)}` : ""}`, undefined, true)).files; },
+    async readMemory(id, name, scope) { const data = await request<NativeBotTextResponse>(`${one(id)}/memory?name=${encodeURIComponent(name)}${scopeQuery(scope)}`, undefined, true); return { text: data.text, ...(data.version ? { version: data.version } : {}) }; },
+    async writeMemory(id, name, text, base, scope) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory`, { name, text, ...(base ? { base } : {}), ...inScope(scope) })).files; },
+    async removeMemory(id, name, base, scope) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory/delete`, { name, ...(base ? { base } : {}), ...inScope(scope) })).files; },
+    async memoryHistory(id, name, scope) { return (await request<NativeBotHistoryResponse>(`${one(id)}/memory/history?name=${encodeURIComponent(name)}${scopeQuery(scope)}`, undefined, true)).items; },
+    async memoryRevision(id, name, rev, scope) { return (await request<NativeBotRevisionResponse>(`${one(id)}/memory/history?name=${encodeURIComponent(name)}&rev=${rev}${scopeQuery(scope)}`, undefined, true)).text; },
+    async restoreMemory(id, name, rev, scope) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory/restore`, { name, rev, ...inScope(scope) })).files; },
 
     async loadSkills() {
       try { set({ skills: (await request<NativeBotSkillsResponse>(`${API}/skills`)).skills }); } catch (error) {

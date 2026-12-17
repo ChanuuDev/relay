@@ -582,6 +582,28 @@ test("bots-skill: 성격을 지난 판으로 되돌리고, 스킬을 만들어 �
   expect(errors).toEqual([]);
 });
 
+test("bots-memory: 기억의 범위를 골라 읽고, 봇의 기억을 프로젝트로 넘긴다", async ({ page }) => {
+  const errors = watchErrors(page);
+  const bot = (await api("/api/v1/bots/native", { name: "휴대폰 봇", level: "work", projectPaths: [env.dir] })).bot;
+  await api(`/api/v1/bots/native/${bot.id}/memory`, { name: "빌드.md", text: "빌드는 npm run build" });
+  await openMobile(page); await goApp(page, "Bots", "bots");
+  const view = appView(page, "bots"), pane = view.locator(".botset-pane");
+  await view.locator(".m-split-main .bots-row", { hasText: "휴대폰 봇" }).tap();
+  await pane.getByRole("tab", { name: "기억" }).tap();
+  await expect(pane.getByLabel("빌드.md 내용")).toHaveValue("빌드는 npm run build");
+  await pane.getByRole("button", { name: "빌드.md 다른 범위로 넘기기" }).tap();
+  await pane.getByRole("combobox", { name: "넘길 범위" }).tap();
+  await page.getByRole("option", { name: /프로젝트/ }).tap();
+  await shot(page, "bots-memory-move"); await fits(page);
+  await pane.getByRole("button", { name: "넘기기", exact: true }).tap();
+  await expect(pane.locator(".botset-memory-moved")).toContainText("프로젝트");
+  await pane.getByRole("combobox", { name: "기억의 범위" }).tap();
+  await page.getByRole("option", { name: /프로젝트/ }).tap();
+  await expect(pane.getByLabel("빌드.md 내용")).toHaveValue("빌드는 npm run build");
+  await shot(page, "bots-memory-project"); await fits(page);
+  expect(errors).toEqual([]);
+});
+
 type RoomBot = { id: string; name: string };
 type RoomState = { room: { id: string; name: string; state: string }; agendas: Array<{ number: number; state: string; result: string | null }>; messages: Array<{ role: string; botName?: string; state?: string }> };
 const roomBot = async (name: string): Promise<RoomBot> => (await api("/api/v1/bots/native", { name, level: "work", projectPaths: [env.dir] })).bot;
@@ -731,5 +753,30 @@ test("messenger-plans: 대화방 예약을 만들어 지금 돌리면 방에 예
   expect((await roomSettled(page, room.id)).room.state).toBe("idle");
   await ordered.scrollIntoViewIfNeeded();
   await shot(page, "messenger-plans-ran"); await fits(page);
+  expect(errors).toEqual([]);
+});
+
+test("messenger-rules: 공통 지침과 결정사항을 적고 뺀다", async ({ page }) => {
+  const errors = watchErrors(page);
+  const lead = await roomBot("기획 봇"), dev = await roomBot("개발 봇");
+  const room = await makeRoom(page, "운영 점검", lead, [dev]);
+  await page.addInitScript((id) => localStorage.setItem("relay-messenger-v1", JSON.stringify({ room: id })), room.id);
+  await openMobile(page); await goApp(page, "Messenger", "messenger");
+  const view = appView(page, "messenger"), dialog = page.locator(".msgr-rules");
+  await view.locator(".msgr-bar").getByRole("button", { name: "공통 지침·결정사항" }).tap();
+  await dialog.getByRole("button", { name: "공통 지침 적기" }).tap();
+  await dialog.getByLabel("새 공통 지침").fill("답은 한국어로 합니다");
+  await shot(page, "messenger-rules-form"); await fits(page);
+  await dialog.getByRole("button", { name: "저장" }).tap();
+  await dialog.getByRole("button", { name: "결정사항 적기" }).tap();
+  await dialog.getByLabel("새 결정사항").fill("결제 재시도는 세 번까지만 합니다");
+  await dialog.getByRole("button", { name: "저장" }).tap();
+  await expect(dialog.locator(".msgr-rule")).toHaveCount(2);
+  await shot(page, "messenger-rules-list"); await fits(page);
+  await dialog.locator('[data-kind="decision"]').getByRole("button", { name: "빼기" }).tap(); await confirm(page, "빼기");
+  await expect(dialog.locator(".msgr-rule")).toHaveCount(1);
+  await dialog.getByRole("button", { name: "닫기" }).tap();
+  await expect(view.locator('.msgr-notice[data-kind="rule"]')).toHaveCount(3);
+  await shot(page, "messenger-rules-notices"); await fits(page);
   expect(errors).toEqual([]);
 });

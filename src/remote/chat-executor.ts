@@ -9,11 +9,12 @@ import {
 import { DELIVERY_NOTE, deliveryFollowUp, SCHEDULE_NOTE, tuned } from "../bots/native.adapter";
 import { botForEngine, engineAccount, policyDigestOf, registrationOf, workspaceScopeOf, type ReadAccount } from "../bots/native/binding";
 import type { DeviceBotStore } from "../bots/native/device-store";
-import { cleanWorkspaces, ensureWorkspace, returnMemory } from "../bots/native/home";
+import { cleanWorkspaces, ensureWorkspace, remembers, returnMemory } from "../bots/native/home";
 import type { HostedBotAdapter } from "../bots/native/hosted.adapter";
+import { memoryLead, memoryNews, settlePlaces } from "../bots/native/memory-place";
 import type { BotRunner, LaunchVerdict } from "../bots/native/runner";
 import type { BotScheduler } from "../bots/native/scheduler";
-import { isLiveRun, type BotRun } from "../bots/native/store";
+import { isLiveRun, type BotRun, type BotRunScope } from "../bots/native/store";
 import type { BotRegistry } from "../bots/registry";
 import type { BotChatSyncRequest } from "../bots/types";
 import { isTransient, type ChatLink } from "../chat/chat-link";
@@ -383,15 +384,19 @@ export class ChatExecutor {
     const { attachments, text } = await this.composed(plan);
     Object.assign(entry, { home, cwd });
     this.keep(entry);
+    const scope: BotRunScope = { memory: plan.memory, workDir: cwd, space: plan.space ? { id: plan.space.id, name: plan.space.name } : null, room: plan.room ?? null };
+    // 방과 작업 디렉토리의 기억을 갖추지 못해도 차례는 막지 않는다(그때는 안내만 빠진다).
+    let lead = "", news = "";
+    try { settlePlaces(options.botsDirectory, bot, scope); lead = memoryLead(options.botsDirectory, bot, scope, remembers(bot)); news = memoryNews(options.botsDirectory, bot.id, scope); } catch { /* 위와 같다 */ }
     if (entry.closed || this.closed) return;
     const run = await options.adapter.launchHosted({
       runId: plan.runId, bot, home, ...(cwd ? { cwd } : {}), kind: plan.kind, threadId: plan.threadId, deliveryId: plan.deliveryId,
       sessionId: session && session.engine === engine && session.home === home && (session.cwd ?? null) === cwd ? session.id : null, title: plan.title,
-      text, said: plan.text, context: plan.context, attachments, ask: plan.kind !== "schedule",
+      text, said: plan.text, context: plan.context, attachments, ask: plan.kind !== "schedule", scope, ...(lead ? { lead } : {}), ...(news ? { news } : {}),
     });
     if (run.id === undefined) {
       // 전달의 상태는 실행 기록으로 정한다. 시작하지 못한 차례도 기록을 남긴다.
-      const made = store.createRun({ id: plan.runId, bot, botId: bot.id, kind: plan.kind, threadId: plan.threadId, deliveryId: plan.deliveryId, sessionId: "", resume: false, limitMs: 0 });
+      const made = store.createRun({ id: plan.runId, bot, scope, botId: bot.id, kind: plan.kind, threadId: plan.threadId, deliveryId: plan.deliveryId, sessionId: "", resume: false, limitMs: 0 });
       entry.run = store.updateRun(made.id, { state: "failed", endedAt: this.now(), error: run.error });
     } else entry.run = run;
     if (entry.closed) { this.runner.stop(plan.runId); return; }

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, Check, FileText, History, Lock, Plus, Puzzle, RotateCcw, Save, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRightLeft, Check, FileText, History, Lock, Plus, Puzzle, RotateCcw, Save, Sparkles, Trash2 } from "lucide-react";
 import { MAX_NATIVE_BOT_REVISIONS, MAX_NATIVE_BOT_SKILLS, NATIVE_BOT_REVISION_BY_LABELS, relativeTime } from "@relay/core";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
-import { errorText, isConflict, isMissing, useNativeBots, type NativeBotMemoryFile, type NativeBotRevision, type NativeBotView } from "../../lib/native-bots";
+import { errorText, isConflict, isMissing, useNativeBots, type BotMemoryScope, type NativeBotMemoryFile, type NativeBotRevision, type NativeBotView } from "../../lib/native-bots";
 
 /* 봇 설정의 성격·기억·스킬 탭. 채팅의 봇 설정 창과 Bots 앱이 함께 쓴다.
    성격과 기억은 봇도 스스로 고치므로(relay self), 읽은 버전을 저장할 때 돌려줘 그 사이 고친 것을 덮어쓰지 않는다. 고친 것은 모두 변경 이력에 남아 되돌릴 수 있다. */
@@ -176,8 +177,43 @@ export function SoulPanel({ bot }: { bot: NativeBotView }) {
   </div>;
 }
 
-/** 봇이 스스로 적는 기억(집 폴더의 memory/). 채팅이 달라도 같은 기억을 본다. 주인이 읽고 고치고 지우고, 지난 판으로 되돌릴 수 있다. */
+const BOT_SCOPE = "bot";
+const SCOPE_KINDS = { bot: "봇 전체", project: "프로젝트", room: "대화방" } as const;
+const SCOPE_HINTS = {
+  bot: "이 봇의 모든 채팅에서 봅니다. 다른 봇은 보지 못합니다.",
+  project: "이 폴더에서 일하는 봇들이 함께 보고 고칩니다.",
+  room: "이 봇이 이 방에서만 봅니다. 방의 스페이스를 바꾸면 새로 쌓고, 앞의 것은 넘길 때만 이어집니다.",
+} as const;
+const scopeText = (scope: BotMemoryScope) => (scope.kind === "bot" ? SCOPE_KINDS.bot : scope.kind === "project" ? `${SCOPE_KINDS.project} · ${scope.title}` : `${SCOPE_KINDS.room} · ${scope.title} (${scope.detail})`);
+
+function ScopeSelect({ label, value, scopes, count, disabled, onChange }: { label: string; value: string; scopes: readonly BotMemoryScope[]; count?: boolean; disabled?: boolean; onChange: (id: string) => void }) {
+  return <Select value={value} disabled={disabled} onValueChange={(next) => { if (next) onChange(next); }}>
+    <SelectTrigger size="sm" aria-label={label} className="botset-scope-select"><SelectValue placeholder="범위 고르기" /></SelectTrigger>
+    <SelectContent position="popper" sideOffset={6} className="planner-select-content">
+      {scopes.map((scope) => <SelectItem key={scope.id} value={scope.id}>{scopeText(scope)}{count && scope.files > 0 ? ` · ${scope.files}개` : ""}</SelectItem>)}
+    </SelectContent>
+  </Select>;
+}
+
+/** 봇이 스스로 적는 기억. 봇 전체(집 폴더의 memory/)와 프로젝트·대화방마다 따로 있고, 주인이 범위를 골라 읽고 고치고 지우고 다른 범위로 넘긴다. */
 export function MemoryPanel({ bot }: { bot: NativeBotView }) {
+  const [scopes, setScopes] = useState<BotMemoryScope[]>([]);
+  const [picked, setPicked] = useState(BOT_SCOPE);
+  const alive = useRef(true);
+  async function load() {
+    // 범위를 모르는 옛 PC면 봇 전체의 기억만 보인다. 범위를 못 읽어도 봇의 기억은 읽게 둔다.
+    const list = await useNativeBots.getState().memoryScopes(bot.id).catch(() => null);
+    if (alive.current && list) setScopes(list);
+  }
+  useEffect(() => { alive.current = true; setPicked(BOT_SCOPE); void load(); return () => { alive.current = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bot.id]);
+  return <MemoryFiles key={`${bot.id} ${picked}`} bot={bot} scope={picked === BOT_SCOPE ? undefined : picked} scopes={scopes} onScope={setPicked} onScopes={setScopes} onChanged={() => void load()} />;
+}
+
+function MemoryFiles({ bot, scope, scopes, onScope, onScopes, onChanged }: {
+  bot: NativeBotView; scope?: string; scopes: readonly BotMemoryScope[]; onScope: (id: string) => void; onScopes: (scopes: BotMemoryScope[]) => void; onChanged: () => void;
+}) {
   const [files, setFiles] = useState<NativeBotMemoryFile[] | null>(null);
   const [name, setName] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -189,27 +225,33 @@ export function MemoryPanel({ bot }: { bot: NativeBotView }) {
   const [saved, setSaved] = useSaved();
   const [removing, setRemoving] = useState(false);
   const [history, setHistory] = useState(false);
+  /** 넘길 범위를 고르는 중이면 고른 범위(아직 안 골랐으면 빈 글). */
+  const [moving, setMoving] = useState<string | null>(null);
+  const [moved, setMoved] = useState<string | null>(null);
   const removeRef = useRef<HTMLButtonElement>(null);
+  const moveRef = useRef<HTMLButtonElement>(null);
   const api = useNativeBots.getState();
+  const here = scopes.find((item) => item.id === (scope ?? BOT_SCOPE)), others = scopes.filter((item) => item.id !== (scope ?? BOT_SCOPE));
+  const dirty = lf(text) !== stored.text;
 
   async function open(file: string) {
-    setProblem(null); setConflict(null);
-    try { const value = await api.readMemory(bot.id, file); setName(file); setText(value.text); setStored({ text: value.text, version: value.version ?? "" }); }
+    setProblem(null); setConflict(null); setMoving(null); setMoved(null);
+    try { const value = await api.readMemory(bot.id, file, scope); setName(file); setText(value.text); setStored({ text: value.text, version: value.version ?? "" }); }
     catch (error) { setProblem(errorText(error)); }
   }
-  const close = () => { setName(null); setText(""); setStored({ text: "", version: "" }); setConflict(null); };
+  const close = () => { setName(null); setText(""); setStored({ text: "", version: "" }); setConflict(null); setMoving(null); };
   useEffect(() => {
     let alive = true;
-    api.memory(bot.id).then((list) => { if (!alive) return; setFiles(list); if (list[0]) void open(list[0].name); }).catch((error) => { if (alive) { setFiles([]); setProblem(errorText(error)); } });
+    api.memory(bot.id, scope).then((list) => { if (!alive) return; setFiles(list); if (list[0]) void open(list[0].name); }).catch((error) => { if (alive) { setFiles([]); setProblem(errorText(error)); } });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bot.id]);
+  }, [bot.id, scope]);
 
   /** 그 사이 봇이 이 기억을 지웠으면 목록에서도 사라졌다. */
   async function reload() {
     if (!name) return;
     try {
-      const list = await api.memory(bot.id);
+      const list = await api.memory(bot.id, scope);
       setFiles(list);
       if (list.some((file) => file.name === name)) await open(name); else { close(); if (list[0]) await open(list[0].name); }
     } catch (error) { setProblem(errorText(error)); }
@@ -219,8 +261,8 @@ export function MemoryPanel({ bot }: { bot: NativeBotView }) {
     setBusy(true); setProblem(null);
     try {
       const body = lf(text);
-      const list = await api.writeMemory(bot.id, name, body, base || undefined);
-      setFiles(list); setText(body); setStored({ text: body, version: list.find((file) => file.name === name)?.version ?? "" }); setConflict(null); setSaved(true);
+      const list = await api.writeMemory(bot.id, name, body, base || undefined, scope);
+      setFiles(list); setText(body); setStored({ text: body, version: list.find((file) => file.name === name)?.version ?? "" }); setConflict(null); setSaved(true); onChanged();
     } catch (error) { if (isConflict(error)) { setSaved(false); setConflict(currentVersion(error) ?? ""); } else setProblem(errorText(error)); }
     finally { setBusy(false); }
   }
@@ -232,28 +274,40 @@ export function MemoryPanel({ bot }: { bot: NativeBotView }) {
     setBusy(true); setProblem(null);
     try {
       if (files?.some((item) => item.name === file)) { await open(file); setFresh(""); return; }
-      const list = await api.writeMemory(bot.id, file, "", "new");
-      setFiles(list); setName(file); setText(""); setStored({ text: "", version: list.find((item) => item.name === file)?.version ?? "" }); setFresh(""); setConflict(null);
+      const list = await api.writeMemory(bot.id, file, "", "new", scope);
+      setFiles(list); setName(file); setText(""); setStored({ text: "", version: list.find((item) => item.name === file)?.version ?? "" }); setFresh(""); setConflict(null); setMoving(null); onChanged();
     } catch (error) { setProblem(isConflict(error) ? "그 사이 같은 이름의 기억이 생겼습니다. 목록을 다시 열어 주세요." : errorText(error)); } finally { setBusy(false); }
   }
   async function remove() {
     if (!name) return;
     try {
-      const left = await api.removeMemory(bot.id, name, stored.version || undefined);
-      setFiles(left); close();
+      const left = await api.removeMemory(bot.id, name, stored.version || undefined, scope);
+      setFiles(left); close(); onChanged();
       if (left[0]) void open(left[0].name);
     } catch (error) { if (isConflict(error)) setConflict(currentVersion(error) ?? ""); else setProblem(errorText(error)); }
   }
 
+  async function move() {
+    const to = others.find((item) => item.id === moving);
+    if (!name || !to) return;
+    setBusy(true); setProblem(null);
+    try { onScopes(await api.copyMemory(bot.id, name, scope, to.id)); setMoving(null); setMoved(scopeText(to)); moveRef.current?.focus(); }
+    catch (error) { setProblem(errorText(error)); } finally { setBusy(false); }
+  }
+
   if (history && name) return <div className="botset-body" id="botset-panel-memory" role="tabpanel" aria-labelledby="botset-tab-memory">
-    <HistoryView title={name} current={stored.version} load={() => api.memoryHistory(bot.id, name)} read={async (rev) => [{ text: await api.memoryRevision(bot.id, name, rev) }]}
-      restore={async (rev) => { setFiles(await api.restoreMemory(bot.id, name, rev)); await open(name); }} onBack={() => setHistory(false)} />
+    <HistoryView title={name} current={stored.version} load={() => api.memoryHistory(bot.id, name, scope)} read={async (rev) => [{ text: await api.memoryRevision(bot.id, name, rev, scope) }]}
+      restore={async (rev) => { setFiles(await api.restoreMemory(bot.id, name, rev, scope)); await open(name); onChanged(); }} onBack={() => setHistory(false)} />
   </div>;
 
   return <div className="botset-body" id="botset-panel-memory" role="tabpanel" aria-labelledby="botset-tab-memory">
     <div className="botset-scroll">
       {conflict !== null && <Conflict onReload={() => void reload()} onForce={() => { const base = conflict; setConflict(null); void save(base); }} />}
       <section className="botset-card botset-memory" aria-label="기억">
+        {scopes.length > 1 && <div className="botset-scope">
+          <ScopeSelect label="기억의 범위" value={scope ?? BOT_SCOPE} scopes={scopes} count onChange={onScope} />
+          {here && <p title={here.kind === "project" ? here.detail : undefined}>{SCOPE_HINTS[here.kind]}</p>}
+        </div>}
         <div className="botset-memory-split">
           <div className="botset-memory-side">
             {files === null ? <p className="botset-line-empty">불러오는 중…</p> : files.length > 0 && <ul className="botset-memory-list" aria-label="기억 파일">
@@ -271,10 +325,19 @@ export function MemoryPanel({ bot }: { bot: NativeBotView }) {
             {name ? <>
               <div className="botset-memory-head"><strong>{name}</strong>
                 <span className="botset-memory-tools">
+                  {others.length > 0 && <button type="button" ref={moveRef} className="chat-icon-button" aria-expanded={moving !== null} disabled={dirty || busy} aria-label={`${name} 다른 범위로 넘기기`} title={dirty ? "고친 글을 먼저 저장하세요" : "다른 범위로 넘기기"}
+                    onClick={() => { setMoving((value) => (value === null ? "" : null)); setMoved(null); setProblem(null); }}><ArrowRightLeft aria-hidden="true" /></button>}
                   <button type="button" className="chat-icon-button" aria-label={`${name} 변경 이력`} title="변경 이력" onClick={() => setHistory(true)}><History aria-hidden="true" /></button>
                   <button type="button" ref={removeRef} className="chat-icon-button" aria-label={`${name} 지우기`} title="이 기억 지우기" onClick={() => setRemoving(true)}><Trash2 aria-hidden="true" /></button>
                 </span></div>
-              <Textarea className="botset-text" value={text} spellCheck={false} aria-label={`${name} 내용`} onChange={(event) => { setText(event.target.value); setProblem(null); }} />
+              {moving !== null && <div className="botset-memory-move" role="group" aria-label="다른 범위로 넘기기">
+                <ScopeSelect label="넘길 범위" value={moving} scopes={others} disabled={busy} onChange={setMoving} />
+                <Button type="button" size="xs" disabled={!moving || busy} onClick={() => void move()}>넘기기</Button>
+                <Button type="button" variant="ghost" size="xs" onClick={() => { setMoving(null); moveRef.current?.focus(); }}>취소</Button>
+                <small>복사해서 넘깁니다. 여기의 글은 그대로 남습니다.</small>
+              </div>}
+              {moved && <p className="botset-memory-moved" role="status"><Check aria-hidden="true" />{moved}에 넘겼습니다</p>}
+              <Textarea className="botset-text" value={text} spellCheck={false} aria-label={`${name} 내용`} onChange={(event) => { setText(event.target.value); setProblem(null); setMoved(null); if (moving !== null) setMoving(null); }} />
             </> : files && <p className="botset-empty">{files.length ? "왼쪽에서 기억을 고르세요" : "아직 기억이 없습니다"}</p>}
           </div>
         </div>
@@ -284,9 +347,9 @@ export function MemoryPanel({ bot }: { bot: NativeBotView }) {
     <div className="botset-foot">
       <span className="planner-dialog-spacer" />
       {saved && <span className="botset-saved" role="status"><Check aria-hidden="true" />저장했습니다</span>}
-      <Button type="button" size="sm" disabled={!name || lf(text) === stored.text || busy} onClick={() => void save()}><Save aria-hidden="true" />저장</Button>
+      <Button type="button" size="sm" disabled={!name || !dirty || busy} onClick={() => void save()}><Save aria-hidden="true" />저장</Button>
     </div>
-    {name && <ConfirmDialog open={removing} title="이 기억을 지울까요?" confirmLabel="지우기" description={<>「{name}」을 봇의 기억에서 지웁니다. 지운 글은 변경 이력에 남습니다.</>}
+    {name && <ConfirmDialog open={removing} title="이 기억을 지울까요?" confirmLabel="지우기" description={<>「{name}」을 {here && here.kind !== "bot" ? scopeText(here) : "봇"}의 기억에서 지웁니다.{here?.kind === "project" && " 이 폴더를 맡은 다른 봇에게서도 사라집니다."} 지운 글은 변경 이력에 남습니다.</>}
       onConfirm={() => void remove()} onClose={() => setRemoving(false)} onCloseFocus={() => removeRef.current?.focus()} />}
   </div>;
 }

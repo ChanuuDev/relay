@@ -2,14 +2,14 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
-import { MAX_ROOM_CALL_WAIT_SECONDS, ROOM_CALL_WAIT_SECONDS, ROOM_LINK_KINDS, resolveTask, type ChatRoomAgenda, type ChatRoomLinkKind, type ChatRoomSelf, type ChatRoomSelfResponse } from "@relay/core";
+import { MAX_ROOM_CALL_WAIT_SECONDS, ROOM_CALL_WAIT_SECONDS, ROOM_LINK_KINDS, resolveTask, type ChatRoomActor, type ChatRoomAgenda, type ChatRoomLinkKind, type ChatRoomRule, type ChatRoomSelf, type ChatRoomSelfResponse } from "@relay/core";
 import { loadConfig } from "../config";
 import { invalid, RelayError } from "../errors";
 import { withTasks } from "../planner/task-cli";
 import { ChatLink } from "./chat-link";
 
 /*
- * `relay room`: 대화방(Messenger)에서 도는 봇이 그 방을 보고, 안건에 자료를 잇고, 안건을 닫고, 방의 다른 봇에게 일을 맡기거나 묻는다.
+ * `relay room`: 대화방(Messenger)에서 도는 봇이 그 방을 보고, 안건에 자료를 잇고, 안건을 닫고, 방의 다른 봇에게 일을 맡기거나 묻고, 방의 결정사항을 남긴다.
  * 어느 방인지는 실행 환경에서 읽는다(Relay가 차례를 띄울 때 넣는 RELAY_BOT_ID·RELAY_CHAT_ID). 다른 방은 가리킬 수 없다.
  * 방을 만들거나 봇을 빼는 일은 주인이 Messenger에서 하고, 매니저는 이미 있는 봇을 방에 들일 수 있다.
  */
@@ -40,6 +40,12 @@ function agendaLines(agenda: ChatRoomAgenda, current: boolean): string[] {
   ];
 }
 
+const actorName = (by: ChatRoomActor) => (by.kind === "user" ? "사용자" : by.kind === "bot" ? by.name : `예약 「${by.title}」`);
+const ruleLines = (rules: readonly ChatRoomRule[]) => (["guide", "decision"] as const).flatMap((kind) => {
+  const rows = rules.filter((rule) => rule.kind === kind);
+  return rows.length ? ["", kind === "guide" ? "공통 지침 (사용자만 고칩니다)" : "결정사항", ...rows.map((rule) => `- #${rule.number} ${rule.text.replace(/\n/g, "\n  ")} · ${actorName(rule.by)}${rule.agenda ? ` · 안건 #${rule.agenda}` : ""} · 버전 ${rule.version}`)] : [];
+});
+
 function roomText(data: ChatRoomSelfResponse): string {
   const { room } = data;
   return [
@@ -49,9 +55,11 @@ function roomText(data: ChatRoomSelfResponse): string {
     `- 스페이스: ${room.space ? `${room.space}${room.workDirName ? ` · 작업 디렉토리 ${room.workDirName}` : ""}` : "미지정(봇마다의 기본 작업 환경)"}`,
     "",
     ...(data.agendas.length ? data.agendas.flatMap((agenda) => agendaLines(agenda, agenda.id === data.agenda?.id)) : ["열린 안건이 없습니다."]),
+    ...ruleLines(data.rules ?? []),
     "",
     "지난 대화: relay room history · 자료 잇기: relay room link task|note|event <ID> · 안건 닫기: relay room agenda done --result \"<결과>\"",
     "다른 봇에게 묻기·검토 요청: relay room ask <봇> \"<물을 것>\" · 일 맡기기(매니저): relay room assign <봇> \"<맡길 일>\" · 봇 들이기(매니저): relay room invite <봇>",
+    "방의 결정 남기기: relay room decide \"<결정>\" · 고치기와 빼기: relay room rules",
   ].join("\n");
 }
 
@@ -64,10 +72,7 @@ const live = (data: ChatRoomSelfResponse) => data.call?.state === "waiting" || d
  * 기다리는 동안 이 명령이 끊겨도 결과는 사라지지 않는다. 가져가지 못한 답은 저장소가 새 차례로 돌려준다.
  */
 async function callBot(command: Command, tools: Tools, kind: "assign" | "ask", bot: string, words: string[], o: CallFlags, wait: boolean): Promise<void> {
-  if (o.file !== undefined && words.length) invalid("시킬 말은 인자나 --file 가운데 하나로만 줍니다.");
-  let text = words.join(" ");
-  if (o.file !== undefined) { try { text = readFileSync(path.resolve(o.file), "utf8").replace(/^\uFEFF/, ""); } catch { invalid(`파일을 읽을 수 없습니다: ${o.file}`); } }
-  if (!text.trim()) invalid(kind === "assign" ? "맡길 일을 적어 주세요: relay room assign <봇> \"<맡길 일>\"" : "물을 것을 적어 주세요: relay room ask <봇> \"<물을 것>\"");
+  const text = wordsOf(words, o.file, kind === "assign" ? "맡길 일을 적어 주세요: relay room assign <봇> \"<맡길 일>\"" : "물을 것을 적어 주세요: relay room ask <봇> \"<물을 것>\"");
   const seconds = o.timeout === undefined ? ROOM_CALL_WAIT_SECONDS : Number(o.timeout);
   if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > MAX_ROOM_CALL_WAIT_SECONDS) invalid(`--timeout은 1부터 ${MAX_ROOM_CALL_WAIT_SECONDS}까지의 초여야 합니다.`);
   let data = await ask(command, { action: "call", kind, to: bot, text, wait, requestId: `rc_${randomUUID().replaceAll("-", "")}` });
@@ -93,7 +98,7 @@ async function callBot(command: Command, tools: Tools, kind: "assign" | "ask", b
 }
 
 export function roomCommands(program: Command, tools: Tools) {
-  const room = program.command("room").description("대화방(Messenger)에서 도는 봇이 그 방과 안건을 보고, 자료를 잇고, 안건을 닫고, 방의 다른 봇에게 맡기거나 묻는다 (Relay 봇의 차례 안에서만)");
+  const room = program.command("room").description("대화방(Messenger)에서 도는 봇이 그 방과 안건을 보고, 자료를 잇고, 안건을 닫고, 방의 다른 봇에게 맡기거나 묻고, 결정사항을 남긴다 (Relay 봇의 차례 안에서만)");
 
   room.command("assign <bot> [text...]").description("매니저가 방의 다른 봇에게 새 일을 맡긴다. 그 봇이 끝내면 결과가 새 차례로 돌아온다 (봇의 이름이나 ID)")
     .option("--file <path>", "맡길 일을 적은 UTF-8 파일").option("--wait", "끝날 때까지 기다렸다가 결과를 바로 받는다").option("--timeout <seconds>", `--wait로 기다릴 시간 (기본 ${ROOM_CALL_WAIT_SECONDS}초, 최대 ${MAX_ROOM_CALL_WAIT_SECONDS}초)`)
@@ -139,6 +144,30 @@ export function roomCommands(program: Command, tools: Tools) {
       print(c, tools, data, data.done ?? "안건을 닫았습니다.");
     });
 
+  const rules = room.command("rules").description("이 방의 모든 봇이 함께 보는 공통 지침과 결정사항. 공통 지침은 사용자만, 결정사항은 봇도 적는다");
+  rules.action(async (_o, c: Command) => {
+    const data = await ask(c, { action: "show" }), lines = ruleLines(data.rules ?? []);
+    print(c, tools, data, lines.length ? [...lines.slice(1), "", "남기기: relay room decide \"<결정>\" · 고치기: relay room rules edit <번호> --text \"<글>\" --base <버전> · 빼기: relay room rules drop <번호> --base <버전>"].join("\n") : "아직 공통 지침이나 결정사항이 없습니다. 남기기: relay room decide \"<결정>\"");
+  });
+  rules.command("edit <n>").description("결정사항을 고친다 (적은 봇과 매니저만). 읽을 때 받은 버전을 --base로 준다")
+    .option("--text <text>", "바꿀 글").option("--file <path>", "바꿀 글을 적은 UTF-8 파일").requiredOption("--base <version>", "읽을 때 받은 버전")
+    .action(async (n: string, o: { text?: string; file?: string; base: string }, c: Command) => {
+      const data = await ask(c, { action: "rule-edit", rule: whole(n, "번호"), text: wordsOf(o.text === undefined ? [] : [o.text], o.file, "바꿀 글을 --text나 --file로 주세요."), version: whole(o.base, "--base") });
+      print(c, tools, data, data.done ?? "결정사항을 고쳤습니다.");
+    });
+  rules.command("drop <n>").description("결정사항을 뺀다 (적은 봇과 매니저만)").requiredOption("--base <version>", "읽을 때 받은 버전")
+    .action(async (n: string, o: { base: string }, c: Command) => {
+      const data = await ask(c, { action: "rule-drop", rule: whole(n, "번호"), version: whole(o.base, "--base") });
+      print(c, tools, data, data.done ?? "결정사항을 뺐습니다.");
+    });
+
+  room.command("decide [text...]").description("방의 모두가 앞으로도 따라야 할 결정을 남긴다. 모든 봇이 다음 차례부터 본다")
+    .option("--file <path>", "결정을 적은 UTF-8 파일").option("--agenda <n>", "결정이 나온 안건의 번호 (비우면 이 차례의 안건)")
+    .action(async (words: string[], o: { file?: string; agenda?: string }, c: Command) => {
+      const data = await ask(c, { action: "decide", text: wordsOf(words, o.file, "남길 결정을 적어 주세요: relay room decide \"<결정>\""), ...numberOf(o.agenda) });
+      print(c, tools, data, data.done ?? "결정사항을 남겼습니다.");
+    });
+
   room.command("link <kind> <id>").description("이 안건에서 만들거나 참고한 Relay 자료를 안건에 잇는다 (kind: task · note · event)")
     .option("--title <text>", "보일 제목 (Task는 비우면 Task의 제목을 쓴다)").option("--agenda <n>", "이을 안건의 번호 (비우면 이 차례의 안건)")
     .action(async (kind: string, id: string, o: { title?: string; agenda?: string }, c: Command) => {
@@ -154,6 +183,21 @@ export function roomCommands(program: Command, tools: Tools) {
       const data = await ask(c, { action: "link", link: { kind: kind as ChatRoomLinkKind, id, title }, ...numberOf(o.agenda) });
       print(c, tools, data, data.done ?? "안건에 이었습니다.");
     });
+}
+
+function whole(value: string, name: string): number {
+  const number = Number(value.replace(/^#/, ""));
+  if (!Number.isSafeInteger(number) || number < 1) invalid(`${name}은(는) 1 이상의 정수여야 합니다.`);
+  return number;
+}
+
+/** 글을 인자나 파일 가운데 하나로 받는다. */
+function wordsOf(words: readonly string[], file: string | undefined, missing: string): string {
+  if (file !== undefined && words.length) invalid("글은 인자나 --file 가운데 하나로만 줍니다.");
+  let text = words.join(" ");
+  if (file !== undefined) { try { text = readFileSync(path.resolve(file), "utf8").replace(/^\uFEFF/, ""); } catch { invalid(`파일을 읽을 수 없습니다: ${file}`); } }
+  if (!text.trim()) invalid(missing);
+  return text;
 }
 
 function numberOf(value: string | undefined): { agenda?: number } {

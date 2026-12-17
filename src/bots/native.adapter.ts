@@ -11,7 +11,7 @@ import { BOT_ENGINES, type EngineCommand } from "./native/engines";
 import { findBotFiles } from "./native/files";
 import { botHome, ensureHome, workDirLead } from "./native/home";
 import type { BotRunner, RunFiles, RunPlan } from "./native/runner";
-import type { BotRun, BotRunKind, BotStorage } from "./native/store";
+import type { BotRun, BotRunKind, BotRunScope, BotStorage } from "./native/store";
 import type {
   BotAdapter, BotAdapterHealth, BotChatReceipt, BotChatSayRequest, BotChatSendRequest, BotChatSyncRequest, BotChatUpdate, BotDeliveryReceipt, BotDeliveryRequest, BotOpenChat,
 } from "./types";
@@ -74,6 +74,12 @@ export type HostedTurn = {
   context: string;
   attachments: readonly ChatAttachment[];
   ask: boolean;
+  /** 이 차례의 자리(방·스페이스·작업 디렉토리). 실행 기록에 남아 봇의 `relay self memory`가 읽는다. */
+  scope?: BotRunScope;
+  /** 새 세션의 말머리에 붙일 글(이 방과 작업 디렉토리의 기억). */
+  lead?: string;
+  /** 이어 가는 세션의 말 앞에 붙일 글(그사이 주인이 고친 대화방 기억). */
+  news?: string;
 };
 
 export type Started = { threadId: string } | { error: string };
@@ -415,17 +421,17 @@ export class NativeBotAdapter implements BotAdapter {
     const worded = await this.worded(bot, turn.text, turn.said, home);
     const cwd = turn.cwd && turn.cwd !== home ? turn.cwd : home;
     // 작업 디렉토리에서 시작하는 새 세션에는 두 폴더가 어디인지(와, 집 폴더의 지침을 스스로 읽지 못하는 에이전트에게는 지침 전문)를 말머리에 싣는다.
-    const lead = cwd === home ? "" : workDirLead(bot, home, cwd);
+    const lead = [cwd === home ? "" : workDirLead(bot, home, cwd), turn.lead ?? ""].filter(Boolean).join("\n\n");
     const { text } = worded, again = lead ? `${lead}\n\n${worded.again}` : worded.again;
     const fresh = () => ({ sessionId: randomUUID(), resume: false, text: turn.context ? withContext(turn.context, again) : lead ? again : text });
     // 이어 가려던 세션이 그 사이 지워졌을 때만 새 세션으로 한 번 더 보낸다. 새로 시작한 차례는 다시 시도하지 않는다.
-    const tries = turn.sessionId ? [{ sessionId: turn.sessionId, resume: true, text }, fresh()] : [fresh()];
+    const tries = turn.sessionId ? [{ sessionId: turn.sessionId, resume: true, text: turn.news ? `${turn.news}\n\n${text}` : text }, fresh()] : [fresh()];
     const limitMs = turn.deliveryId || hasGoal(turn.said) ? this.deliveryLimitMs : this.turnLimitMs;
     // 저장소가 맡긴 차례도 같은 판정을 쓴다. 저장소가 묻지 말라고 한 차례(ask가 false)는 아무것도 묻지 않는다.
     const acp = usesAcp(this.options.config, bot, turn.kind);
     const allowed = acp ? { permission: false, question: true } : nativeBotAsks(bot, turn.kind), asks = { permission: turn.ask && allowed.permission, question: turn.ask && allowed.question };
     return this.runner.enqueue({
-      id: turn.runId, bot, kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId, sessionId: tries[0]!.sessionId, resume: tries[0]!.resume,
+      id: turn.runId, bot, ...(turn.scope ? { scope: turn.scope } : {}), kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId, sessionId: tries[0]!.sessionId, resume: tries[0]!.resume,
       ...(limitMs ? { limitMs } : {}),
       plan: (files) => {
         const built = (transport?: "acp") => tries.map((item, index) => {

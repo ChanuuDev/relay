@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog, Popover } from "radix-ui";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, AtSign, CalendarClock, CalendarDays, Check, ChevronDown, CircleCheckBig, CircleDot, Crown, FileText, FolderOpen, Hand, History, Hourglass, Layers, ListTodo, MessageCircleQuestion, MessagesSquare, Plus, RefreshCw, Reply, Send, Settings2, Square, Trash2, TriangleAlert, Upload, Users, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, AtSign, CalendarClock, CalendarDays, Check, ChevronDown, CircleCheckBig, CircleDot, Crown, FileText, FolderOpen, Hand, History, Hourglass, Layers, ListTodo, MessageCircleQuestion, MessagesSquare, Plus, RefreshCw, Reply, ScrollText, Send, Settings2, Square, Trash2, TriangleAlert, Upload, Users, X } from "lucide-react";
 import { MAX_ROOM_AGENDA_TITLE, MAX_ROOM_BOTS, MAX_ROOM_NAME, MAX_ROOM_RESULT, MAX_ROOM_TARGETS, NATIVE_BOT_ENGINE_LABELS, roomMentions, type ChatRoomActor, type ChatRoomAgenda, type ChatRoomBot, type ChatRoomCallState, type ChatRoomLink, type ChatRoomNotice, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
 import { SplitView } from "../desktop/split-view";
@@ -29,6 +29,7 @@ import { ChatPictures } from "./chat-lightbox";
 import { SpaceDialogs, workDirText } from "./chat-spaces";
 import { UserBubble } from "./chat-text";
 import { ReplyVia, RoomReply, type ReplyActions } from "./chat-window";
+import { RoomRulesDialog } from "./messenger-rules";
 import { RoomSchedulesDialog } from "./messenger-schedules";
 
 /* Messenger: 매니저 봇과 참여 봇이 한 방에서 안건을 처리한다. 왼쪽에 대화방 목록, 오른쪽에 고른 방의 안건·대화·입력창.
@@ -209,6 +210,9 @@ function RoomMain({ onBack }: { onBack: () => void }) {
     void roomSchedules(selected).then((items) => { if (alive) setPlanned(items); }).catch(() => undefined);
     return () => { alive = false; };
   }, [selected, scheduling, place]);
+  // 방의 봇 모두가 함께 보는 공통 지침·결정사항. 모르는 옛 서버의 방에서는 단추를 보이지 않는다.
+  const [ruling, setRuling] = useState(false);
+  const rules = detail?.rules ? { count: detail.rules.filter((rule) => !rule.held).length, held: detail.rules.filter((rule) => rule.held).length, open: () => setRuling(true) } : null;
   const plans = { count: planned.length, warn: Boolean(room) && planned.some((item) => scheduleMoved(item, room!) || Boolean(item.lastError)), open: () => setScheduling(true) };
 
   if (!selected || !room) return <section className="chat-main msgr-main" aria-label="대화방">
@@ -225,8 +229,8 @@ function RoomMain({ onBack }: { onBack: () => void }) {
   </section>;
 
   return <section className="chat-main msgr-main" aria-label={`${room.name} 대화방`} data-room={room.id} data-dropping={dropping || undefined} {...dropHandlers}>
-    {mobile ? <Heading title={room.name} subtitle={roomFacts(room)} /> : <RoomHead room={room} plans={plans} onBack={onBack} />}
-    <RoomBar room={room} agendas={agendas} current={current} compact={mobile} plans={plans} onPick={setPicked} />
+    {mobile ? <Heading title={room.name} subtitle={roomFacts(room)} /> : <RoomHead room={room} plans={plans} rules={rules} onBack={onBack} />}
+    <RoomBar room={room} agendas={agendas} current={current} compact={mobile} plans={plans} rules={rules} onPick={setPicked} />
     <ReplyVia.Provider value={ROOM_ACTIONS}>
       <RoomStage key={room.id} room={room} detail={detail}>
         <RoomNotice />
@@ -235,6 +239,7 @@ function RoomMain({ onBack }: { onBack: () => void }) {
     </ReplyVia.Provider>
     {dropping && <div className="chat-drop" aria-hidden="true"><span><Upload />놓으면 이 말에 붙입니다</span></div>}
     <RoomSchedulesDialog room={room} open={scheduling} onClose={() => setScheduling(false)} />
+    {detail?.rules && <RoomRulesDialog room={room} rules={detail.rules} open={ruling} onClose={() => setRuling(false)} />}
   </section>;
 }
 
@@ -247,7 +252,16 @@ function PlansButton({ plans }: { plans: Plans }) {
   </button>;
 }
 
-function RoomHead({ room, plans, onBack }: { room: ChatRoom; plans: Plans; onBack: () => void }) {
+type Rules = { count: number; held: number; open: () => void };
+/** 공통 지침·결정사항을 여는 단추. 스페이스를 바꿔 봇에게 건네지 않는 글이 있으면 경고 빛을 보인다. */
+function RulesButton({ rules }: { rules: Rules }) {
+  const label = rules.held ? `공통 지침·결정사항: 앞 스페이스에서 적은 글 ${rules.held}개는 봇에게 건네지 않습니다` : rules.count ? `공통 지침·결정사항 ${rules.count}개` : "공통 지침·결정사항";
+  return <button type="button" className="chat-icon-button msgr-plans" data-count={rules.count || undefined} data-warn={rules.held > 0 || undefined} aria-label={label} title={rules.count || rules.held ? label : "공통 지침·결정사항: 방의 모든 봇이 함께 보는 글입니다"} onClick={rules.open}>
+    <ScrollText aria-hidden="true" />{rules.count + rules.held > 0 && <i aria-hidden="true">{rules.count + rules.held}</i>}
+  </button>;
+}
+
+function RoomHead({ room, plans, rules, onBack }: { room: ChatRoom; plans: Plans; rules: Rules | null; onBack: () => void }) {
   const folder = room.space ? room.space.workDirName ?? null : null;
   return <header className="chat-head msgr-head">
     <Button type="button" variant="ghost" size="icon-xs" className="chat-back" aria-label="대화방 목록으로" onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>
@@ -257,6 +271,7 @@ function RoomHead({ room, plans, onBack }: { room: ChatRoom; plans: Plans; onBac
       <p className="chat-subtitle">{[room.space ? `${room.space.name}${folder ? ` / ${folder}` : ""}` : "스페이스 미지정", hostOf(room) ? `매니저 ${hostOf(room)!.name}` : "매니저 없음", `참여 봇 ${room.bots.filter((bot) => !bot.host).length}`].join(" · ")}</p>
     </div>
     <div className="chat-head-actions">
+      {rules && <RulesButton rules={rules} />}
       <PlansButton plans={plans} />
       <button type="button" className="chat-icon-button" aria-label="대화방 설정" title="대화방 설정: 이름·스페이스·매니저·참여 봇" onClick={() => useMessenger.getState().show({ mode: "settings", id: room.id })}><Settings2 aria-hidden="true" /></button>
     </div>
@@ -276,7 +291,7 @@ function LinkChip({ link }: { link: ChatRoomLink }) {
 }
 
 /** 대화 위의 띠: 지금 안건과 그 자료, 안건 목록, 방의 봇. compact는 머리 줄이 없는 화면(모바일)이라 설정 단추도 여기에 둔다. */
-function RoomBar({ room, agendas, current, compact, plans, onPick }: { room: ChatRoom; agendas: readonly ChatRoomAgenda[]; current: ChatRoomAgenda | null; compact: boolean; plans: Plans; onPick: (id: string | null) => void }) {
+function RoomBar({ room, agendas, current, compact, plans, rules, onPick }: { room: ChatRoom; agendas: readonly ChatRoomAgenda[]; current: ChatRoomAgenda | null; compact: boolean; plans: Plans; rules: Rules | null; onPick: (id: string | null) => void }) {
   const [listing, setListing] = useState(false);
   const [closing, setClosing] = useState<ChatRoomAgenda | null>(null);
   const [adding, setAdding] = useState(false);
@@ -326,6 +341,7 @@ function RoomBar({ room, agendas, current, compact, plans, onPick }: { room: Cha
       </li>)}
       {Boolean(room.queued) && <li className="msgr-queued" title="받을 봇이 답하는 중이라 차례를 기다리는 호출입니다. 끝나는 대로 이어집니다."><Hourglass aria-hidden="true" />대기 {room.queued}</li>}
     </ul>
+    {compact && rules && <RulesButton rules={rules} />}
     {compact && <PlansButton plans={plans} />}
     {compact && <button type="button" className="chat-icon-button" aria-label="대화방 설정" title="대화방 설정" onClick={() => useMessenger.getState().show({ mode: "settings", id: room.id })}><Settings2 aria-hidden="true" /></button>}
     <AgendaCloseDialog roomId={room.id} agenda={closing} onClose={() => setClosing(null)} />
@@ -413,6 +429,8 @@ function AgendaOpenDialog({ roomId, open, onOpened, onClose }: { roomId: string;
   </Dialog.Root>;
 }
 
+const RULE_LABELS = { guide: "공통 지침", decision: "결정사항" } as const;
+const RULE_CHANGES = { added: "추가", edited: "고침", removed: "뺌", carried: "이 스페이스로 넘김" } as const;
 /** 방에서 일어난 일 한 줄(안건·스페이스·매니저·참여 봇·자료). */
 function noticeText(notice: ChatRoomNotice): { icon: ReactNode; body: ReactNode; note?: string | null } {
   switch (notice.kind) {
@@ -423,6 +441,7 @@ function noticeText(notice: ChatRoomNotice): { icon: ReactNode; body: ReactNode;
     case "bots-changed": return { icon: <Users aria-hidden="true" />, body: <><b>참여 봇 변경</b><span>{[notice.joined.length ? `들어옴: ${notice.joined.join(", ")}` : null, notice.left.length ? `나감: ${notice.left.join(", ")}` : null].filter(Boolean).join(" · ")}</span>{notice.by && <small>{actorDid(notice.by)} 들임</small>}</> };
     case "calls-cancelled": return { icon: <Hourglass aria-hidden="true" />, body: <><b>기다리던 호출 {notice.count}건 취소</b><span>안건 #{notice.number}이 끝나 보내지 않았습니다</span></> };
     case "linked": return { icon: <FileText aria-hidden="true" />, body: <><b>{LINK_LABELS[notice.link.kind]} 연결</b><span>{notice.link.title}</span><small>안건 #{notice.number} · {actorName(notice.by)}</small></> };
+    case "rule": return { icon: <ScrollText aria-hidden="true" />, body: <><b>{RULE_LABELS[notice.rule]} {RULE_CHANGES[notice.change]}</b><span>#{notice.number}</span><small>{actorName(notice.by)}</small></>, note: notice.text };
   }
 }
 function NoticeLine({ message }: { message: ChatRoomMessage }) {

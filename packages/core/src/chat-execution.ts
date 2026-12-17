@@ -59,6 +59,8 @@ export type ExecutionPlan = {
    * 그 폴더를 쓸 수 없으면 다른 곳에서 돌리지 않고 실패로 알린다. 스페이스를 모르는 옛 저장소는 이 항목을 보내지 않는다.
    */
   space?: { id: string; name: string; workDir: string | null } | null;
+  /** 대화방의 차례면 그 방. PC는 이것으로 그 방에서 쌓은 기억을 고른다. 모르는 옛 저장소는 보내지 않는다. */
+  room?: { id: string; name: string } | null;
 };
 
 /**

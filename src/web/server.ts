@@ -569,7 +569,7 @@ export function startServer(config: Config) {
     const running = new ChatExecutor({ ...hosted!, dataDirectory: config.dataDirectory, botsDirectory: nativeBots.botsDirectory, runner: nativeBots.runner, scheduler: nativeBots.scheduler, registry: botRegistry, uploads, files, account: (engine) => nativeBots.accounts.accountScope(engine), botsChanged: () => { botRegistry.invalidate(); botDispatcher?.report(); } });
     hosted!.gate.approve = (run) => running.approve(run);
     executor = running;
-    chat = new RemoteChatService({ link: hosted!.link, registry: botRegistry, uploads, files, store: hosted!.store, sync: () => running.sync() });
+    chat = new RemoteChatService({ link: hosted!.link, registry: botRegistry, uploads, files, store: hosted!.store, botsDirectory: nativeBots.botsDirectory, sync: () => running.sync() });
   }
   let server;
   // 봇을 만들거나 고치면 채팅의 봇 목록이 곧바로 따라오게 하고, 서버의 봇 목록(블루프린트 전달 대상)과 채팅 저장소에도 바로 알린다.

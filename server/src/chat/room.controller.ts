@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
-import { RelayError, parseChatRoomAgendaClose, parseChatRoomAgendaOpen, parseChatRoomInput, parseChatRoomPatch, parseChatRoomSay, parseChatRoomSelf } from "@relay/core";
+import { RelayError, parseChatRoomAgendaClose, parseChatRoomAgendaOpen, parseChatRoomInput, parseChatRoomPatch, parseChatRoomRuleDrop, parseChatRoomRuleInput, parseChatRoomRulePatch, parseChatRoomSay, parseChatRoomSelf } from "@relay/core";
 import { Auth, type AuthContext } from "../common/decorators.js";
 import { ChatService } from "./chat.service.js";
 import { RoomService } from "./room.service.js";
@@ -49,6 +49,15 @@ export class RoomController {
 
   @Post(":id/agendas/:agenda/close") @HttpCode(200)
   closeAgenda(@Auth() auth: AuthContext, @Param("id") id: string, @Param("agenda") agenda: string, @Body() body: unknown) { return this.rooms.closeAgenda(auth.userId, id, agenda, parseChatRoomAgendaClose(body)); }
+
+  @Post(":id/rules")
+  addRule(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.rooms.addRule(auth.userId, id, parseChatRoomRuleInput(body)); }
+
+  @Post(":id/rules/:rule") @HttpCode(200)
+  updateRule(@Auth() auth: AuthContext, @Param("id") id: string, @Param("rule") rule: string, @Body() body: unknown) { return this.rooms.updateRule(auth.userId, id, rule, parseChatRoomRulePatch(body)); }
+
+  @Post(":id/rules/:rule/delete") @HttpCode(200)
+  removeRule(@Auth() auth: AuthContext, @Param("id") id: string, @Param("rule") rule: string, @Body() body: unknown) { return this.rooms.removeRule(auth.userId, id, rule, parseChatRoomRuleDrop(body)); }
 
   private async tagged(auth: AuthContext, known: string | undefined, response: Response, read: () => Promise<{ revision: number }>) {
     const tag = `"${await this.chats.revision(auth.userId)}"`;

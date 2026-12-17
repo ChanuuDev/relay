@@ -10,8 +10,10 @@ import { invalid, RelayError } from "../../errors";
 import { skillHead } from "./commands";
 import { ensureHome, listMemory } from "./home";
 import { withNativeBots, type NativeBots } from "./index";
-import { dropMemory, memoryHistory, memoryRevision, memoryState, restoreMemory, restoreSoul, saveMemory, saveSoul, soulHistory, soulRevision, soulState, type Author } from "./self";
+import { allowedProject, filesIn, projectPlace, roomPlace, type MemoryPlace } from "./memory-place";
+import { botPlace, dropMemory, memoryHistory, memoryRevision, memoryState, restoreMemory, restoreSoul, saveMemory, saveSoul, soulHistory, soulRevision, soulState, type Author } from "./self";
 import { assignedSkills, assignSkills, importSkill, listSkills } from "./skills";
+import { needTurnRun, turnRun } from "./turn";
 
 /*
  * `relay self`: 봇이 자신의 성격(SOUL.md의 자율 영역)·기억·스킬을 스스로 다듬는다.
@@ -42,6 +44,39 @@ function textOf(o: { file?: string; text?: string }): string {
   if ((o.file === undefined) === (o.text === undefined)) invalid("--file <파일>과 --text <글> 가운데 하나를 주세요.");
   if (o.text !== undefined) return o.text;
   try { return readFileSync(path.resolve(o.file!), "utf8").replace(/^﻿/, "").replace(/\r\n?/g, "\n"); } catch { return invalid(`파일을 읽을 수 없습니다: ${o.file}`); }
+}
+
+type ScopeName = { kind: MemoryPlace["kind"]; title: string; detail: string };
+const scopeName = (place: MemoryPlace): ScopeName => ({ kind: place.kind, title: place.title, detail: place.detail });
+const labelOf = (scope: ScopeName) => (scope.kind === "project" ? `프로젝트 기억(${scope.detail})` : scope.kind === "room" ? `대화방 기억(${scope.title})` : "봇 기억");
+const flagOf = (scope: ScopeName) => (scope.kind === "project" ? ` --project "${scope.detail}"` : scope.kind === "room" ? " --room" : "");
+
+/**
+ * `--project`·`--room`으로 고른 기억의 자리. 없으면 봇 기억이다. 어느 방과 작업 디렉토리인지는 봇이 정하지 못하고, Relay가 이 차례의 실행에 적어 둔 것을 쓴다.
+ * 주인이 기억을 끈 채팅에서는 어느 범위도 쓰지 않는다. 여러 봇이 함께 보는 프로젝트 기억은 읽기 수준의 봇이 고치지 못한다.
+ */
+function placeFor(command: Command, bots: NativeBots, bot: NativeBot, write: boolean): MemoryPlace {
+  const { project, room } = command.optsWithGlobals() as { project?: string | true; room?: boolean };
+  if (turnRun(bots, bot.id)?.scope?.memory === false) throw new RelayError("FORBIDDEN", "주인이 이 채팅에서는 봇의 기억을 쓰지 않기로 했습니다.", 2, 403);
+  if (room && project !== undefined) invalid("--project와 --room은 하나만 줍니다.");
+  if (room) {
+    const place = roomPlace(bots.botsDirectory, bot.id, needTurnRun(bots, bot.id, "대화방 기억").scope);
+    if (!place) throw new RelayError("FORBIDDEN", "이 차례는 대화방의 차례가 아닙니다. --room은 대화방에서 도는 차례에서만 씁니다.", 2, 403);
+    return place;
+  }
+  if (project === undefined) return botPlace(bots.botsDirectory, bot);
+  if (typeof project === "string" && (/\.md$/i.test(project) || ["show", "write", "rm", "history", "restore"].includes(project))) invalid("--project는 명령의 맨 끝에 적습니다. 예: relay self memory show <이름.md> --project <폴더>");
+  const run = needTurnRun(bots, bot.id, "프로젝트 기억");
+  if (write && bot.level === "read") throw new RelayError("FORBIDDEN", "읽기 수준의 봇은 여러 봇이 함께 보는 프로젝트 기억을 고칠 수 없습니다. 바꿀 것을 답에 적어 주세요.", 2, 403);
+  return allowedProject(bots.botsDirectory, bot, run.scope?.workDir ?? null, project === true ? undefined : project);
+}
+
+/** 이 차례에서 볼 수 있는 다른 범위. */
+function othersOf(bots: NativeBots, bot: NativeBot, now: MemoryPlace): { label: string; files: number; flag: string }[] {
+  const scope = turnRun(bots, bot.id)?.scope, room = roomPlace(bots.botsDirectory, bot.id, scope);
+  const folders = [...new Set([...(scope?.workDir ? [scope.workDir] : []), ...bot.projectPaths])].map((folder) => projectPlace(bots.botsDirectory, folder));
+  const places = [botPlace(bots.botsDirectory, bot), ...new Map(folders.map((place) => [place.id, place])).values(), ...(room ? [room] : [])];
+  return places.filter((place) => place.id !== now.id).map((place) => ({ label: labelOf(scopeName(place)), files: filesIn(place.directory).length, flag: `relay self memory${flagOf(scopeName(place))}` }));
 }
 
 const two = (value: number) => String(value).padStart(2, "0");
@@ -125,59 +160,65 @@ export function selfCommands(program: Command, tools: Tools) {
   });
 
   // ── 기억 ──
-  const memory = self.command("memory").description("기억 파일 목록. 버전을 --base로 주고 적으면 다른 세션의 글을 덮어쓰지 않는다");
+  const scoped = (command: Command) => command
+    .option("--project [folder]", "프로젝트 기억. 그 폴더를 맡은 봇들이 함께 본다 (비우면 이 차례의 작업 디렉토리나 하나뿐인 프로젝트 폴더). 명령의 끝에 적는다")
+    .option("--room", "이 대화방에서 쌓은 당신의 기억 (대화방의 차례에서만)");
+  const memory = scoped(self.command("memory").description("기억 파일 목록. 기본은 봇 기억이고 --project·--room으로 범위를 고른다. 버전을 --base로 주고 적으면 다른 세션의 글을 덮어쓰지 않는다"));
   memory.action(async (_o, c: Command) => {
-    const data = await withSelf(c, (bots, bot) => ({ schemaVersion: 1 as const, files: listMemory(bots.botsDirectory, bot) }));
-    print(c, tools, data, data.files.length
-      ? [`기억 ${data.files.length}개`, ...data.files.map((file) => `- ${file.name} · ${file.size.toLocaleString("en-US")}바이트 · 버전 ${file.version}`), "", "읽기: relay self memory show <이름.md> · 적기: relay self memory write <이름.md> --file <파일> --base <버전>"].join("\n")
-      : "아직 기억이 없습니다. relay self memory write <이름.md> --file <파일> 로 적습니다.");
+    const data = await withSelf(c, (bots, bot) => { const place = placeFor(c, bots, bot, false); return { schemaVersion: 1 as const, scope: scopeName(place), files: filesIn(place.directory), others: othersOf(bots, bot, place) }; });
+    const tail = data.others.length ? ["", "다른 범위", ...data.others.map((item) => `- ${item.label} · ${item.files}개 (${item.flag})`)] : [];
+    print(c, tools, data, [...(data.files.length
+      ? [`${labelOf(data.scope)} ${data.files.length}개`, ...data.files.map((file) => `- ${file.name} · ${file.size.toLocaleString("en-US")}바이트 · 버전 ${file.version}`), "", `읽기: relay self memory show <이름.md>${flagOf(data.scope)} · 적기: relay self memory write <이름.md> --file <파일> --base <버전>${flagOf(data.scope)}`]
+      : [`아직 ${labelOf(data.scope)}이 없습니다. relay self memory write <이름.md> --file <파일>${flagOf(data.scope)} 로 적습니다.`]), ...tail].join("\n"));
   });
 
-  memory.command("show <name>").description("기억 파일 하나와 그 버전").action(async (name: string, _o, c: Command) => {
+  scoped(memory.command("show <name>").description("기억 파일 하나와 그 버전")).action(async (name: string, _o, c: Command) => {
     const file = nativeBotMemoryName(name);
     const data = await withSelf(c, (bots, bot) => {
-      const state = memoryState(bots.botsDirectory, bot, file);
-      if (!state) throw new RelayError("NOT_FOUND", `기억 파일이 없습니다: ${file}`, 3, 404);
-      return { schemaVersion: 1 as const, name: file, ...state };
+      const place = placeFor(c, bots, bot, false), state = memoryState(place, file);
+      if (!state) throw new RelayError("NOT_FOUND", `${labelOf(scopeName(place))}에 이 파일이 없습니다: ${file}`, 3, 404);
+      return { schemaVersion: 1 as const, scope: scopeName(place), name: file, ...state };
     });
     print(c, tools, data, `${data.name} · 버전 ${data.version}\n\n${data.text.trimEnd()}`);
   });
 
-  memory.command("write <name>").description("기억 파일을 적는다. 있는 파일은 읽을 때 받은 버전을 --base로 줘야 바뀐다")
+  scoped(memory.command("write <name>").description("기억 파일을 적는다. 있는 파일은 읽을 때 받은 버전을 --base로 줘야 바뀐다")
     .option("--file <path>", "적을 글이 든 UTF-8 파일").option("--text <text>", "적을 글")
-    .option("--base <version>", "읽을 때 받은 버전 (새 파일은 new)").option("--note <text>", "왜 바꾸는지 한 줄 (이력에 남는다)")
+    .option("--base <version>", "읽을 때 받은 버전 (새 파일은 new)").option("--note <text>", "왜 바꾸는지 한 줄 (이력에 남는다)"))
     .action(async (name: string, o: { file?: string; text?: string; base?: string; note?: string }, c: Command) => {
       const file = nativeBotMemoryName(name);
       const text = textOf(o);
       if (Array.from(text).length > MAX_NATIVE_BOT_MEMORY) invalid(`기억 파일은 ${MAX_NATIVE_BOT_MEMORY.toLocaleString("en-US")}자 이내여야 합니다.`);
       if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text)) invalid("제어 문자는 쓸 수 없습니다.");
       const base = nativeBotBase(o.base);
-      const data = await withSelf(c, (bots, bot, author) => ({ schemaVersion: 1 as const, name: file,
-        ...saveMemory(bots.botsDirectory, bot, file, text, { ...(base ? { base } : {}), need: true }, { ...author, ...(o.note ? { note: o.note } : {}) }) }));
-      print(c, tools, { schemaVersion: 1, name: data.name, version: data.version }, `기억을 적었습니다: ${data.name} · 버전 ${data.version}`);
+      const data = await withSelf(c, (bots, bot, author) => {
+        const place = placeFor(c, bots, bot, true);
+        return { scope: scopeName(place), ...saveMemory(place, file, text, { ...(base ? { base } : {}), need: true }, { ...author, ...(o.note ? { note: o.note } : {}) }) };
+      });
+      print(c, tools, { schemaVersion: 1, scope: data.scope, name: file, version: data.version }, `${labelOf(data.scope)}에 적었습니다: ${file} · 버전 ${data.version}`);
     });
 
-  memory.command("rm <name>").description("기억 파일을 지운다 (이력에 남아 되돌릴 수 있다)")
-    .requiredOption("--base <version>", "읽을 때 받은 버전")
+  scoped(memory.command("rm <name>").description("기억 파일을 지운다 (이력에 남아 되돌릴 수 있다)")
+    .requiredOption("--base <version>", "읽을 때 받은 버전"))
     .action(async (name: string, o: { base: string }, c: Command) => {
       const file = nativeBotMemoryName(name);
       const base = nativeBotBase(o.base)!;
-      const data = await withSelf(c, (bots, bot, author) => ({ schemaVersion: 1 as const, name: file, removed: dropMemory(bots.botsDirectory, bot, file, { base, need: true }, author) }));
-      print(c, tools, data, data.removed ? `기억을 지웠습니다: ${data.name} (되돌리기: relay self memory history ${data.name})` : `기억 파일이 없습니다: ${data.name}`);
+      const data = await withSelf(c, (bots, bot, author) => { const place = placeFor(c, bots, bot, true); return { schemaVersion: 1 as const, scope: scopeName(place), name: file, removed: dropMemory(place, file, { base, need: true }, author) }; });
+      print(c, tools, data, data.removed ? `기억을 지웠습니다: ${data.name} (되돌리기: relay self memory history ${data.name}${flagOf(data.scope)})` : `기억 파일이 없습니다: ${data.name}`);
     });
 
-  memory.command("history <name>").description("기억 파일 하나의 변경 이력").action(async (name: string, _o, c: Command) => {
+  scoped(memory.command("history <name>").description("기억 파일 하나의 변경 이력")).action(async (name: string, _o, c: Command) => {
     const file = nativeBotMemoryName(name);
-    const data = await withSelf(c, (bots, bot) => ({ schemaVersion: 1 as const, name: file, items: memoryHistory(bots.botsDirectory, bot, file) }));
-    print(c, tools, data, historyText(data.items, `relay self memory restore ${file} <번호>`));
+    const data = await withSelf(c, (bots, bot) => { const place = placeFor(c, bots, bot, false); return { schemaVersion: 1 as const, scope: scopeName(place), name: file, items: memoryHistory(place, file) }; });
+    print(c, tools, data, historyText(data.items, `relay self memory restore ${file} <번호>${flagOf(data.scope)}`));
   });
 
-  memory.command("restore <name> <rev>").description("기억 파일을 이력의 한 판으로 되돌린다").action(async (name: string, rev: string, _o, c: Command) => {
+  scoped(memory.command("restore <name> <rev>").description("기억 파일을 이력의 한 판으로 되돌린다")).action(async (name: string, rev: string, _o, c: Command) => {
     const file = nativeBotMemoryName(name);
     const data = await withSelf(c, (bots, bot, author) => {
-      const number = nativeBotRevision(rev);
-      memoryRevision(bots.botsDirectory, bot, file, number);
-      return { schemaVersion: 1 as const, name: file, version: restoreMemory(bots.botsDirectory, bot, file, number, author).version };
+      const number = nativeBotRevision(rev), place = placeFor(c, bots, bot, true);
+      memoryRevision(place, file, number);
+      return { schemaVersion: 1 as const, scope: scopeName(place), name: file, version: restoreMemory(place, file, number, author).version };
     });
     print(c, tools, data, `기억을 #${rev}의 글로 되돌렸습니다: ${data.name} · 버전 ${data.version}`);
   });

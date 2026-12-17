@@ -31,6 +31,11 @@ export const ROOM_CALL_WAIT_SECONDS = 100;
 /** 대화방의 차례에서 봇이 받는 글의 머리. 방의 사정(매니저·참여 봇·안건·그사이 오간 말)이 이 아래 이어진다. */
 export const ROOM_PREFACE_HEAD = "[Relay Messenger · 대화방 ";
 export const MAX_ROOM_CALL_WAIT_SECONDS = 1_800;
+/** 방의 공통 지침·결정사항의 수와 글 하나의 길이. */
+export const MAX_ROOM_RULES = 60;
+export const MAX_ROOM_RULE_TEXT = 2_000;
+/** 글 하나마다 남겨 두는 지난 글의 수. */
+export const MAX_ROOM_RULE_HISTORY = 10;
 
 /** 방에 있는 봇 하나. missing은 지워진 봇, unplaced는 방의 스페이스에서 배치가 풀린 봇이다(둘 다 새 말을 받지 못한다). */
 export type ChatRoomBot = {
@@ -72,6 +77,29 @@ export type ChatRoomAgenda = {
   closedAt: number | null;
 };
 
+/** guide는 사용자가 정해 방의 모든 봇이 지키는 공통 지침, decision은 방에서 정해진 결정이다(봇도 적는다). */
+export const ROOM_RULE_KINDS = ["guide", "decision"] as const;
+export type ChatRoomRuleKind = (typeof ROOM_RULE_KINDS)[number];
+/**
+ * 방의 봇 모두와 사용자가 함께 보는 글 하나. held면 방의 스페이스를 바꾸기 전에 적은 것이라 지금 봇에게는 건네지 않는다
+ * (사용자가 「이 스페이스에서도 쓰기」로 넘긴 것만 건넨다). history는 지난 글(새것이 앞)이다.
+ */
+export type ChatRoomRule = {
+  id: string;
+  /** 방 안에서의 순번. 봇은 이 번호로 고치고 뺀다. */
+  number: number;
+  kind: ChatRoomRuleKind;
+  text: string;
+  by: ChatRoomActor;
+  /** 결정을 내린 안건의 번호. */
+  agenda: number | null;
+  version: number;
+  held: boolean;
+  history: { version: number; text: string; by: ChatRoomActor; at: number }[];
+  createdAt: number;
+  updatedAt: number;
+};
+
 export type ChatRoom = {
   id: string;
   name: string;
@@ -104,7 +132,9 @@ export type ChatRoomNotice =
   | { kind: "host-changed"; from: string | null; to: string | null }
   | { kind: "bots-changed"; joined: string[]; left: string[]; by?: ChatRoomActor }
   | { kind: "calls-cancelled"; number: number; count: number }
-  | { kind: "linked"; by: ChatRoomActor; link: ChatRoomLink; number: number };
+  | { kind: "linked"; by: ChatRoomActor; link: ChatRoomLink; number: number }
+  /** 공통 지침이나 결정사항이 바뀌었다. carried는 스페이스를 바꾼 뒤 그 글을 새 스페이스로 넘긴 것이다. number는 글의 번호다. */
+  | { kind: "rule"; change: "added" | "edited" | "removed" | "carried"; rule: ChatRoomRuleKind; number: number; text: string; by: ChatRoomActor };
 
 /** 방의 말 하나. role에 따라 실린 항목이 다르다: user는 to, bot은 botId부터 pending까지, notice는 notice, call은 from·to·call(봇이나 예약이 봇을 부른 말). */
 export type ChatRoomMessage = {
@@ -138,7 +168,7 @@ export type ChatRoomMessage = {
 
 /** supported가 false면 이 저장소(SQLite)는 대화방을 두지 않는다. */
 export type ChatRoomsResponse = { schemaVersion: 1; revision: number; items: ChatRoom[]; supported?: boolean };
-export type ChatRoomDetail = { schemaVersion: 1; revision: number; room: ChatRoom; agendas: ChatRoomAgenda[]; messages: ChatRoomMessage[] };
+export type ChatRoomDetail = { schemaVersion: 1; revision: number; room: ChatRoom; agendas: ChatRoomAgenda[]; messages: ChatRoomMessage[]; /** 공통 지침·결정사항. 모르는 옛 저장소는 보내지 않는다. */ rules?: ChatRoomRule[] };
 export type ChatRoomDeleted = { schemaVersion: 1; revision: number; deleted: boolean; orphans?: ChatAttachment[] };
 
 /** id는 응답을 잃고 다시 보내도 방이 둘 생기지 않게 보내는 쪽이 정한다. bots에 매니저가 없으면 함께 넣는다. */
@@ -152,6 +182,11 @@ export type ChatRoomPatch = { name?: string; spaceId?: string | null; hostBotId?
 export type ChatRoomSay = { requestId: string; text: string; attachments: ChatAttachment[]; to?: string[]; agenda?: { id: string } | { new: true; title?: string } };
 export type ChatRoomAgendaOpen = { title: string };
 export type ChatRoomAgendaClose = { result: string | null };
+/** 사용자가 공통 지침이나 결정사항을 적는다. */
+export type ChatRoomRuleInput = { kind: ChatRoomRuleKind; text: string };
+/** text는 글을 고치고, carry는 앞 스페이스에서 적은 글을 지금 스페이스에서도 쓰게 한다. expectedVersion이 지금과 다르면 고치지 않는다. */
+export type ChatRoomRulePatch = { text?: string; carry?: true; expectedVersion?: number };
+export type ChatRoomRuleDrop = { expectedVersion?: number };
 
 /** 봇이 자기 차례 안에서 방에 하는 일(`relay room`). chatId는 그 봇의 이 방 실행 채팅이다. */
 export type ChatRoomSelf =
@@ -164,7 +199,12 @@ export type ChatRoomSelf =
   /** 부른 호출의 결과를 묻는다. detach면 더 기다리지 않겠다는 뜻이라, 아직 끝나지 않은 호출의 결과를 새 차례로 돌려받게 바꾼다. */
   | { chatId: string; botId: string; action: "call-result"; callId: string; detach: boolean }
   /** 매니저가 기존 봇을 방에 들인다. bot은 봇의 이름이나 ID다. */
-  | { chatId: string; botId: string; action: "invite"; bot: string };
+  | { chatId: string; botId: string; action: "invite"; bot: string }
+  /** 방의 결정사항을 적는다. agenda가 없으면 이 차례의 안건에서 나온 결정이다. */
+  | { chatId: string; botId: string; action: "decide"; text: string; agenda?: number }
+  /** 결정사항을 고치거나 뺀다(적은 봇과 매니저만). version은 읽을 때 받은 것이다. 공통 지침은 사용자만 고친다. */
+  | { chatId: string; botId: string; action: "rule-edit"; rule: number; text: string; version: number }
+  | { chatId: string; botId: string; action: "rule-drop"; rule: number; version: number };
 /** `relay room`이 받는 답. 봇이 읽을 글로 쓰기 좋게 방·안건·대화를 함께 준다. */
 export type ChatRoomSelfResponse = {
   schemaVersion: 1;
@@ -172,9 +212,11 @@ export type ChatRoomSelfResponse = {
   /** 이 차례의 안건. */
   agenda: ChatRoomAgenda | null;
   agendas: ChatRoomAgenda[];
+  /** 지금 스페이스에서 쓰는 공통 지침·결정사항. */
+  rules?: ChatRoomRule[];
   /** history일 때의 대화(오래된 것부터). */
   messages?: { seq: number; from: string; to: string[]; agenda: number | null; text: string; at: number }[];
-  /** agenda-done·link·invite가 한 일. */
+  /** agenda-done·link·invite·decide·rule-edit·rule-drop이 한 일. */
   done?: string;
   /** call·call-result의 호출. reply는 받은 봇의 답이다(끝났을 때). */
   call?: { id: string; kind: "assign" | "ask"; state: ChatRoomCallState; to: string; reply: string | null; error: string | null };
@@ -269,6 +311,34 @@ export function parseChatRoomAgendaClose(value: unknown): ChatRoomAgendaClose {
   return { result: resultOf(body.result) };
 }
 
+/** 공통 지침·결정사항의 글. 여러 줄을 받는다. */
+function ruleText(value: unknown): string {
+  if (typeof value !== "string" || !value.trim() || Array.from(value.trim()).length > MAX_ROOM_RULE_TEXT || TEXT_CONTROL.test(value)) invalid(`text: 비어 있지 않은 ${MAX_ROOM_RULE_TEXT.toLocaleString("en-US")}자 이내 글이어야 합니다.`);
+  return (value as string).replace(/\r\n?/g, "\n").trim();
+}
+const ruleVersion = (value: unknown) => (value === undefined || value === null ? {} : { expectedVersion: numberOf(value, "expectedVersion", Number.MAX_SAFE_INTEGER) });
+
+export function parseChatRoomRuleInput(value: unknown): ChatRoomRuleInput {
+  const body = record(value);
+  only(body, ["kind", "text"]);
+  if (!ROOM_RULE_KINDS.includes(body.kind as ChatRoomRuleKind)) invalid(`kind: ${ROOM_RULE_KINDS.join(", ")} 가운데 하나여야 합니다.`);
+  return { kind: body.kind as ChatRoomRuleKind, text: ruleText(body.text) };
+}
+
+export function parseChatRoomRulePatch(value: unknown): ChatRoomRulePatch {
+  const body = record(value);
+  only(body, ["text", "carry", "expectedVersion"]);
+  if (body.carry !== undefined && body.carry !== true) invalid("carry: true만 받습니다.");
+  if (body.text === undefined && body.carry === undefined) invalid("바꿀 내용이 없습니다.");
+  return { ...(body.text === undefined ? {} : { text: ruleText(body.text) }), ...(body.carry === true ? { carry: true as const } : {}), ...ruleVersion(body.expectedVersion) };
+}
+
+export function parseChatRoomRuleDrop(value: unknown): ChatRoomRuleDrop {
+  const body = value === undefined || value === null ? {} : record(value);
+  only(body, ["expectedVersion"]);
+  return ruleVersion(body.expectedVersion);
+}
+
 function linkOf(value: unknown): ChatRoomLink {
   const body = record(value);
   only(body, ["kind", "id", "title"], "link");
@@ -279,7 +349,7 @@ function linkOf(value: unknown): ChatRoomLink {
 
 export function parseChatRoomSelf(value: unknown): ChatRoomSelf {
   const body = record(value);
-  only(body, ["chatId", "botId", "action", "limit", "result", "agenda", "link", "kind", "to", "text", "wait", "requestId", "callId", "detach", "bot"]);
+  only(body, ["chatId", "botId", "action", "limit", "result", "agenda", "link", "kind", "to", "text", "wait", "requestId", "callId", "detach", "bot", "rule", "version"]);
   const base = { chatId: id(body.chatId, "chatId"), botId: id(body.botId, "botId") };
   const agenda = body.agenda === undefined || body.agenda === null ? {} : { agenda: numberOf(body.agenda, "agenda", 1_000_000) };
   switch (body.action) {
@@ -294,7 +364,10 @@ export function parseChatRoomSelf(value: unknown): ChatRoomSelf {
     }
     case "call-result": return { ...base, action: "call-result", callId: id(body.callId, "callId"), detach: body.detach === true };
     case "invite": return { ...base, action: "invite", bot: line(body.bot, "bot", 120) };
-    default: return invalid("action: show, history, agenda-done, link, call, call-result, invite 가운데 하나여야 합니다.");
+    case "decide": return { ...base, action: "decide", text: ruleText(body.text), ...agenda };
+    case "rule-edit": return { ...base, action: "rule-edit", rule: numberOf(body.rule, "rule", 1_000_000), text: ruleText(body.text), version: numberOf(body.version, "version", Number.MAX_SAFE_INTEGER) };
+    case "rule-drop": return { ...base, action: "rule-drop", rule: numberOf(body.rule, "rule", 1_000_000), version: numberOf(body.version, "version", Number.MAX_SAFE_INTEGER) };
+    default: return invalid("action: show, history, agenda-done, link, call, call-result, invite, decide, rule-edit, rule-drop 가운데 하나여야 합니다.");
   }
 }
 
@@ -315,6 +388,8 @@ export function roomMentions(text: string, bots: readonly { botId: string; name:
 
 /** 대화방 계약의 오류. */
 export const roomStale = (version: number) => new RelayError("STALE_ROOM", "다른 곳에서 이 대화방이 먼저 바뀌었습니다. 새로 읽은 뒤 다시 해 주세요.", 4, 409, { version, retryable: true });
+/** 공통 지침·결정사항을 읽은 뒤 다른 곳에서 먼저 고쳤다. */
+export const roomRuleStale = (version: number) => new RelayError("STALE_ROOM_RULE", "그 사이 다른 곳에서 이 글을 고쳤습니다. 새로 읽은 뒤 다시 해 주세요.", 4, 409, { version, retryable: true });
 /** 매니저가 받을 수 없다(매니저가 빠졌거나 꺼져 있음). 새 매니저를 고르거나 봇을 지목해야 한다. */
 export const roomHostRequired = (message: string) => new RelayError("ROOM_HOST_REQUIRED", message, 4, 409, { retryable: false });
 /** 고른 봇이 방의 스페이스에 배치되지 않았다. details.bots에 그 봇들의 ID가 있다. */

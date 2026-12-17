@@ -8,6 +8,9 @@ export type BotRunState = (typeof BOT_RUN_STATES)[number];
 export type BotRunKind = "chat" | "delivery" | "schedule";
 
 /** 봇의 한 차례. Relay가 띄운 프로세스 하나와 그 결과다. */
+/** 이 차례가 어디서 도는지. `relay self memory`가 어느 프로젝트와 대화방의 기억을 볼지 이것으로 정한다. workDir은 스페이스의 작업 디렉토리다. */
+export type BotRunScope = { memory: boolean; workDir: string | null; space: { id: string; name: string } | null; room: { id: string; name: string } | null };
+
 export type BotRun = {
   id: string;
   botId: string;
@@ -38,6 +41,8 @@ export type BotRun = {
   apiKeySource: string | null;
   /** 이 차례에만 쓰는 봇 설정의 사본(에이전트·권한 포함). 없으면 봇의 지금 설정을 따른다(SQLite 저장소의 실행). */
   bot?: NativeBot;
+  /** 이 차례의 자리. 저장소가 맡긴 차례에만 있다(SQLite 저장소의 실행에는 없다). */
+  scope?: BotRunScope;
   /** 에이전트가 이번 말을 처리하기 시작했다. SQLite 저장소는 적지 않는다. */
   accepted?: boolean;
 };
@@ -46,6 +51,7 @@ export type NewBotRun = {
   /** 저장소가 정해 준 실행 ID. 없으면 새로 만든다. */
   id?: string;
   bot?: NativeBot;
+  scope?: BotRunScope;
   botId: string; kind?: BotRunKind; threadId?: string | null; deliveryId?: string | null;
   sessionId: string; resume: boolean; limitMs: number;
 };

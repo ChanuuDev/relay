@@ -1,10 +1,10 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import {
-  MAX_ROOMS, MAX_ROOM_AUTO_CALLS, MAX_ROOM_BOTS, MAX_ROOM_LINKS, NATIVE_BOT_ENGINE_LABELS, ROOM_AUTONOMY_MS, ROOM_PREFACE_HEAD, RelayError, chatPreviewOf, chatTitleOf, requestReused, roomBotsUnplaced, roomBusy, roomCallLimit, roomHostRequired, roomMentions,
-  roomStale, targetUnsupported, turnBusy,
+  MAX_ROOMS, MAX_ROOM_AUTO_CALLS, MAX_ROOM_BOTS, MAX_ROOM_LINKS, MAX_ROOM_RULES, MAX_ROOM_RULE_HISTORY, NATIVE_BOT_ENGINE_LABELS, ROOM_AUTONOMY_MS, ROOM_PREFACE_HEAD, RelayError, chatPreviewOf, chatTitleOf, requestReused, roomBotsUnplaced, roomBusy, roomCallLimit, roomHostRequired, roomMentions,
+  roomRuleStale, roomStale, targetUnsupported, turnBusy,
   type ChatAttachment, type ChatMessageState, type ChatRoom, type ChatRoomActor, type ChatRoomAgenda, type ChatRoomAgendaClose, type ChatRoomAgendaOpen, type ChatRoomBot, type ChatRoomCallKind, type ChatRoomCallState, type ChatRoomDeleted,
-  type ChatRoomDetail, type ChatRoomInput, type ChatRoomMessage, type ChatRoomNotice, type ChatRoomPatch, type ChatRoomSay, type ChatRoomSelf, type ChatRoomSelfResponse, type ChatRoomsResponse, type ExecutionOpenInput,
+  type ChatRoomDetail, type ChatRoomInput, type ChatRoomMessage, type ChatRoomNotice, type ChatRoomPatch, type ChatRoomRule, type ChatRoomRuleDrop, type ChatRoomRuleInput, type ChatRoomRuleKind, type ChatRoomRulePatch, type ChatRoomSay, type ChatRoomSelf, type ChatRoomSelfResponse, type ChatRoomsResponse, type ExecutionOpenInput,
   type ExecutionOpenResponse, type NativeBotEngine,
 } from "@relay/core";
 import type { AuthContext } from "../common/decorators.js";
@@ -16,11 +16,12 @@ import {
 import { ChatService } from "./chat.service.js";
 import { ChatSignals } from "./chat.signals.js";
 
-const { botDeviceBindings, chatDispatch, chatMessages, chatRoomAgendas, chatRoomBots, chatRoomCalls, chatRoomMessages, chatRooms, chatThreads, chatTurns, nativeBots } = schema;
+const { botDeviceBindings, chatDispatch, chatMessages, chatRoomAgendas, chatRoomBots, chatRoomCalls, chatRoomMessages, chatRoomRules, chatRooms, chatThreads, chatTurns, nativeBots } = schema;
 type RoomRow = typeof chatRooms.$inferSelect;
 type AgendaRow = typeof chatRoomAgendas.$inferSelect;
 type LineRow = typeof chatRoomMessages.$inferSelect;
 type CallRow = typeof chatRoomCalls.$inferSelect;
+type RuleRow = typeof chatRoomRules.$inferSelect;
 type Recap = { seq: number; role: string; botId: string | null; from: string; to: string[]; agendaId: string | null; text: string; at: number };
 /** 차례 하나를 접수하는 데 드는 방의 사정. */
 type Scene = { room: RoomRow; space: SpaceRow | null; members: readonly Member[]; agenda: AgendaRow; at: Date; recap: readonly Recap[] };
@@ -37,6 +38,9 @@ const RECAP_CHARS = 6_000;
 const REPORT_CHARS = 6_000;
 /** 기다려 받기로 한 답이 끝난 뒤, 부른 봇의 명령이 가져갈 틈. 이만큼 지나도 가져가지 않은 답만 새 차례로 돌려준다. */
 const HAND_BACK_MS = 15_000;
+/** 말 앞에 붙이는 공통 지침·결정사항의 크기. 넘으면 나머지는 `relay room rules`로 읽게 한다. */
+const RULES_CHARS = 12_000;
+const RULE_LABELS: Record<ChatRoomRuleKind, string> = { guide: "공통 지침", decision: "결정사항" };
 const CALL_LABELS: Record<"assign" | "ask", string> = { assign: "배정", ask: "질문·검토 요청" };
 const oneRoom = (userId: string, id: string) => and(eq(chatRooms.userId, userId), eq(chatRooms.id, id));
 const inRoom = (room: Pick<RoomRow, "userId" | "id">) => and(eq(chatRoomMessages.userId, room.userId), eq(chatRoomMessages.roomId, room.id));
@@ -66,7 +70,7 @@ export class RoomService {
       if (!room) throw notFound("대화방");
       const agendas = await tx.select().from(chatRoomAgendas).where(and(eq(chatRoomAgendas.userId, userId), eq(chatRoomAgendas.roomId, id))).orderBy(asc(chatRoomAgendas.number));
       const lines = (await tx.select().from(chatRoomMessages).where(inRoom(room)).orderBy(desc(chatRoomMessages.seq)).limit(SHOWN)).reverse();
-      return { schemaVersion: 1 as const, revision: await revisionOf(tx, userId), room: (await this.views(tx, userId, [room]))[0]!, agendas: agendas.map(agendaView), messages: await this.lines(tx, room, lines) };
+      return { schemaVersion: 1 as const, revision: await revisionOf(tx, userId), room: (await this.views(tx, userId, [room]))[0]!, agendas: agendas.map(agendaView), messages: await this.lines(tx, room, lines), rules: await this.ruleViews(tx, room, agendas) };
     }, { isolationLevel: "repeatable read", accessMode: "read only" });
   }
 
@@ -253,7 +257,8 @@ export class RoomService {
     const workScope = workScopeOf(space), session = await currentSession(tx, userId, thread.id);
     const resume = Boolean(session && (session.botId ?? bot.id) === bot.id && session.workScope === workScope && session.engine === engine && session.deviceId === room.executionDeviceId && session.contextEpoch === thread.contextEpoch
       && session.verified && binding.accountScope && session.accountScope === binding.accountScope && session.workspaceScope === binding.workspaceScope);
-    const preface = prefaceOf({ room, space, members: scene.members, self: bot, agenda, fresh: !resume, lead: order.lead, recap: scene.recap, since: await this.lastSpoke(tx, room, bot.id) });
+    const since = await this.lastSpoke(tx, room, bot.id), rules = (await this.ruleRows(tx, room)).filter((row) => row.spaces.includes(room.spaceId ?? ""));
+    const preface = prefaceOf({ room, space, members: scene.members, self: bot, agenda, fresh: !resume, lead: order.lead, recap: scene.recap, since, rules, dropped: resume ? await this.droppedRules(tx, room, since, bot.id) : [] });
     const reserved = await reserveTurn(tx, thread, {
       requestId: order.requestId, requestHash: order.hash, kind: order.kind, deliveryId: null, engine, source: null, model: null, effort: null, text: order.text, attachments: order.attachments,
       epoch: thread.contextEpoch, startId: thread.contextStartId,
@@ -283,6 +288,85 @@ export class RoomService {
       if (agenda.state === "open") await this.close(tx, room, agenda, { kind: "user" }, input.result);
     });
     return this.detail(userId, id);
+  }
+
+  // ── 공통 지침·결정사항 ──
+
+  /** 사용자가 공통 지침이나 결정사항을 적는다. 봇은 다음 차례의 말 앞에서 받는다. */
+  async addRule(userId: string, id: string, input: ChatRoomRuleInput): Promise<ChatRoomDetail> {
+    await this.db.transaction(async (tx) => { const room = await this.locked(tx, userId, id); await this.writeRule(tx, room, { kind: input.kind, text: input.text, by: { kind: "user" }, agendaId: null }); await bump(tx, userId); });
+    return this.detail(userId, id);
+  }
+
+  async updateRule(userId: string, id: string, ruleId: string, patch: ChatRoomRulePatch): Promise<ChatRoomDetail> {
+    await this.db.transaction(async (tx) => {
+      const room = await this.locked(tx, userId, id), rule = await this.ruleOf(tx, room, ruleId);
+      await this.editRule(tx, room, rule, patch, { kind: "user" });
+      await bump(tx, userId);
+    });
+    return this.detail(userId, id);
+  }
+
+  async removeRule(userId: string, id: string, ruleId: string, input: ChatRoomRuleDrop): Promise<ChatRoomDetail> {
+    await this.db.transaction(async (tx) => { const room = await this.locked(tx, userId, id); await this.dropRule(tx, room, await this.ruleOf(tx, room, ruleId), input.expectedVersion, { kind: "user" }); await bump(tx, userId); });
+    return this.detail(userId, id);
+  }
+
+  private async ruleRows(tx: Db, room: Pick<RoomRow, "userId" | "id">): Promise<RuleRow[]> {
+    return tx.select().from(chatRoomRules).where(and(eq(chatRoomRules.userId, room.userId), eq(chatRoomRules.roomId, room.id))).orderBy(asc(chatRoomRules.number));
+  }
+
+  private async ruleOf(tx: Db, room: Pick<RoomRow, "userId" | "id">, ruleId: string): Promise<RuleRow> {
+    const [row] = await tx.select().from(chatRoomRules).where(and(eq(chatRoomRules.userId, room.userId), eq(chatRoomRules.roomId, room.id), eq(chatRoomRules.id, ruleId))).limit(1);
+    if (!row) throw notFound("글");
+    return row;
+  }
+
+  private async ruleViews(tx: Db, room: RoomRow, agendas: readonly AgendaRow[]): Promise<ChatRoomRule[]> {
+    const numbers = new Map(agendas.map((item) => [item.id, item.number]));
+    return (await this.ruleRows(tx, room)).map((row) => ruleView(row, room, numbers));
+  }
+
+  /** 방의 순번을 하나 써서 바뀐 것을 방에 알림 줄로 남기고, 그 순번을 돌려준다. */
+  private async noteRule(tx: Db, room: RoomRow, change: "added" | "edited" | "removed" | "carried", rule: Pick<RuleRow, "kind" | "number" | "body">, by: ChatRoomActor, extra: Partial<RoomRow> = {}): Promise<number> {
+    const [now] = await tx.select({ nextSeq: chatRooms.nextSeq }).from(chatRooms).where(oneRoom(room.userId, room.id)).limit(1);
+    await this.append(tx, room, [{ role: "notice", notice: { kind: "rule", change, rule: rule.kind as ChatRoomRuleKind, number: rule.number, text: rule.body, by } }], extra);
+    return now!.nextSeq;
+  }
+
+  private async writeRule(tx: Db, room: RoomRow, input: { kind: ChatRoomRuleKind; text: string; by: ChatRoomActor; agendaId: string | null }): Promise<RuleRow> {
+    const rows = await this.ruleRows(tx, room), space = room.spaceId ?? "";
+    const same = rows.find((row) => row.kind === input.kind && row.body === input.text && row.spaces.includes(space));
+    if (same) return same;
+    if (rows.length >= MAX_ROOM_RULES) throw new RelayError("INVALID_ARGUMENT", `공통 지침과 결정사항은 방마다 ${MAX_ROOM_RULES}개까지 둡니다. 지난 것을 합치거나 빼 주세요.`);
+    const seq = await this.noteRule(tx, room, "added", { kind: input.kind, number: room.nextRule, body: input.text }, input.by, { nextRule: room.nextRule + 1 });
+    const [row] = await tx.insert(chatRoomRules).values({ userId: room.userId, roomId: room.id, id: newId("rule"), number: room.nextRule, kind: input.kind, body: input.text, by: input.by, agendaId: input.agendaId, spaces: [space], seq }).returning();
+    return row!;
+  }
+
+  private async editRule(tx: Db, room: RoomRow, rule: RuleRow, patch: ChatRoomRulePatch, by: ChatRoomActor): Promise<RuleRow> {
+    if (patch.expectedVersion !== undefined && patch.expectedVersion !== rule.version) throw roomRuleStale(rule.version);
+    const space = room.spaceId ?? "", edited = patch.text !== undefined && patch.text !== rule.body, carried = patch.carry === true && !rule.spaces.includes(space);
+    if (!edited && !carried) return rule;
+    const body = edited ? patch.text! : rule.body, at = new Date();
+    const seq = await this.noteRule(tx, room, edited ? "edited" : "carried", { ...rule, body }, by);
+    const history = edited ? [{ version: rule.version, text: rule.body, by: rule.by, at: rule.updatedAt.getTime() }, ...rule.history].slice(0, MAX_ROOM_RULE_HISTORY) : rule.history;
+    const [row] = await tx.update(chatRoomRules).set({ body, history, ...(edited ? { by } : {}), ...(carried ? { spaces: [...rule.spaces, space] } : {}), version: rule.version + 1, seq, updatedAt: at })
+      .where(and(eq(chatRoomRules.userId, room.userId), eq(chatRoomRules.roomId, room.id), eq(chatRoomRules.id, rule.id))).returning();
+    return row!;
+  }
+
+  /** 뺀 글은 방의 알림 줄에 남아, 되살리려면 그 글을 다시 적으면 된다. */
+  private async dropRule(tx: Db, room: RoomRow, rule: RuleRow, version: number | undefined, by: ChatRoomActor): Promise<void> {
+    if (version !== undefined && version !== rule.version) throw roomRuleStale(rule.version);
+    await tx.delete(chatRoomRules).where(and(eq(chatRoomRules.userId, room.userId), eq(chatRoomRules.roomId, room.id), eq(chatRoomRules.id, rule.id)));
+    await this.noteRule(tx, room, "removed", rule, by);
+  }
+
+  /** 그 봇이 마지막으로 말한 뒤 다른 쪽이 뺀 글. 이어 가는 세션은 앞서 받은 글을 기억하므로 알려 준다. */
+  private async droppedRules(tx: Db, room: RoomRow, since: number, botId: string): Promise<{ number: number; text: string }[]> {
+    const rows = await tx.select({ notice: chatRoomMessages.notice }).from(chatRoomMessages).where(and(inRoom(room), eq(chatRoomMessages.role, "notice"), gt(chatRoomMessages.seq, since), sql`${chatRoomMessages.notice}->>'kind' = 'rule' AND ${chatRoomMessages.notice}->>'change' = 'removed'`)).orderBy(asc(chatRoomMessages.seq)).limit(MAX_ROOM_RULES);
+    return rows.flatMap(({ notice }) => (notice?.kind === "rule" && !(notice.by.kind === "bot" && notice.by.botId === botId) ? [{ number: notice.number, text: notice.text }] : []));
   }
 
   /** 봇이 자기 차례 안에서 방에 하는 일(`relay room`). 그 봇의 이 방 실행 채팅으로 방과 안건을 가린다. 다른 방은 건드리지 못한다. */
@@ -356,6 +440,19 @@ export class RoomService {
       } else if (input.action === "invite") {
         done = await this.invite(tx, room, members, by, input.bot);
         members = await this.members(tx, room);
+      } else if (input.action === "decide") {
+        const from = input.agenda === undefined ? (await agendas()).find((item) => item.id === turn?.agendaId) ?? null : await pick(input.agenda);
+        const rule = await this.writeRule(tx, room, { kind: "decision", text: input.text, by, agendaId: from?.id ?? null });
+        await bump(tx, userId);
+        done = `결정사항 #${rule.number}을 남겼습니다. 이 방의 모든 봇이 다음 차례부터 봅니다.`;
+      } else if (input.action === "rule-edit" || input.action === "rule-drop") {
+        const rule = (await this.ruleRows(tx, room)).find((item) => item.number === input.rule && item.spaces.includes(room.spaceId ?? ""));
+        if (!rule) throw new RelayError("NOT_FOUND", `이 방에 #${input.rule} 글이 없습니다. relay room rules로 번호를 확인하세요.`, 3, 404);
+        if (rule.kind === "guide") throw new RelayError("FORBIDDEN", "공통 지침은 사용자만 고칩니다. 바꿀 것이 있으면 답에 적어 주세요.", 2, 403);
+        if (room.hostBotId !== input.botId && !(rule.by.kind === "bot" && rule.by.botId === input.botId)) throw new RelayError("FORBIDDEN", "다른 쪽이 적은 결정사항은 매니저만 고치거나 뺄 수 있습니다.", 2, 403);
+        if (input.action === "rule-edit") { const row = await this.editRule(tx, room, rule, { text: input.text, expectedVersion: input.version }, by); done = `결정사항 #${row.number}을 고쳤습니다(버전 ${row.version}).`; }
+        else { await this.dropRule(tx, room, rule, input.version, by); done = `결정사항 #${rule.number}을 뺐습니다.`; }
+        await bump(tx, userId);
       }
       const all = await agendas(), space = room.spaceId ? await spaceOf(tx, userId, room.spaceId) : null;
       const response: ChatRoomSelfResponse = {
@@ -366,6 +463,7 @@ export class RoomService {
         },
         agenda: all.filter((item) => item.id === turn?.agendaId).map(agendaView)[0] ?? null,
         agendas: all.filter((item) => item.state === "open" || item.id === turn?.agendaId).map(agendaView),
+        rules: (await this.ruleViews(tx, room, all)).filter((item) => !item.held),
         ...(done ? { done } : {}), ...(called ? { call: await this.callView(tx, called) } : {}),
       };
       if (input.action === "history") {
@@ -819,10 +917,36 @@ const agendaView = (row: AgendaRow): ChatRoomAgenda => ({
   createdAt: row.createdAt.getTime(), closedAt: row.closedAt?.getTime() ?? null,
 });
 
+const ruleView = (row: RuleRow, room: Pick<RoomRow, "spaceId">, agendas: ReadonlyMap<string, number>): ChatRoomRule => ({
+  id: row.id, number: row.number, kind: row.kind as ChatRoomRuleKind, text: row.body, by: row.by, agenda: row.agendaId ? agendas.get(row.agendaId) ?? null : null, version: row.version, held: !row.spaces.includes(room.spaceId ?? ""),
+  history: row.history, createdAt: row.createdAt.getTime(), updatedAt: row.updatedAt.getTime(),
+});
+
+/** 말 앞에 붙일 공통 지침과 결정사항. 새 세션이면 모두, 이어 가는 세션이면 그 봇이 마지막으로 말한 뒤 다른 쪽이 바꾼 것만 싣는다. */
+function ruleLines(rules: readonly RuleRow[], dropped: readonly { number: number; text: string }[], self: string, fresh: boolean, since: number): string[] {
+  const lines: string[] = [];
+  let size = 0, left = 0;
+  for (const kind of ["guide", "decision"] as const) {
+    const shown = rules.filter((row) => row.kind === kind && (fresh || (row.seq > since && !(row.by.kind === "bot" && row.by.botId === self))));
+    const rows: string[] = [];
+    // 길이를 넘으면 새로 바뀐 것부터 싣는다.
+    for (const row of [...shown].sort((a, b) => b.seq - a.seq)) {
+      const text = `- #${row.number} ${row.body.replace(/\n/g, "\n  ")}`;
+      if (size + text.length > RULES_CHARS) { left += 1; continue; }
+      rows.push(text); size += text.length;
+    }
+    if (rows.length) lines.push("", fresh ? (kind === "guide" ? "이 방의 공통 지침 (사용자가 정했습니다. 꼭 지킵니다)" : "이 방의 결정사항") : `그사이 바뀐 ${RULE_LABELS[kind]}`, ...rows.sort((a, b) => Number(/#(\d+)/.exec(a)![1]) - Number(/#(\d+)/.exec(b)![1])));
+  }
+  if (dropped.length) lines.push("", "그사이 뺀 공통 지침·결정사항 (더는 따르지 않습니다)", ...dropped.map((row) => `- #${row.number} ${clip(row.text, 200)}`));
+  if (left) lines.push(`(싣지 못한 ${left}건은 \`relay room rules\`로 봅니다.)`);
+  return lines;
+}
+
 /** 봇에게 말 앞에 붙여 주는 방의 사정. 새 세션이면 방에서 일하는 법과 최근 대화를, 이어 가는 세션이면 그 봇이 마지막으로 말한 뒤에 오간 말만 싣는다. */
 function prefaceOf(input: {
   room: RoomRow; space: SpaceRow | null; members: readonly Member[]; self: BotRow; agenda: AgendaRow; fresh: boolean; lead: string; since: number;
   recap: readonly { seq: number; role: string; botId: string | null; from: string; to: string[]; text: string }[];
+  rules: readonly RuleRow[]; dropped: readonly { number: number; text: string }[];
 }): string {
   const { room, space, members, self, agenda, fresh } = input, host = room.hostBotId === self.id;
   const who = members.filter((item) => item.bot).map((item) => `${item.bot!.name}${item.botId === room.hostBotId ? "(매니저)" : ""}${item.botId === self.id ? "(당신)" : ""}${item.bot!.description ? ` — ${clip(item.bot!.description, 80)}` : ""}`);
@@ -845,8 +969,10 @@ function prefaceOf(input: {
       ? "- 일을 나눌 때는 `relay room assign <봇> \"<맡길 일>\"`로 참여 봇에게 맡깁니다. 그 봇이 끝내면 결과가 당신에게 새 차례로 돌아옵니다. 필요한 봇이 방에 없으면 `relay room invite <봇>`으로 들입니다."
       : "- 새 일을 다른 봇에게 맡기는 것은 매니저만 합니다. 맡은 일을 하다 다른 봇의 의견이나 검토가 필요하면 아래처럼 묻습니다.",
     "- 다른 봇에게 묻거나 검토를 요청할 때는 `relay room ask <봇> \"<물을 것>\"`을 씁니다. 답이 올 때까지 잠깐 기다렸다가 받고, 그 안에 오지 않으면 답은 새 차례로 옵니다(처음부터 기다리지 않으려면 --no-wait).",
+    "- 방의 모두가 앞으로도 따라야 할 결정은 `relay room decide \"<결정>\"`으로 남깁니다. 모든 봇이 다음 차례부터 봅니다. 진행 상황이나 결과는 답과 안건에 적습니다.",
     `- 봇끼리 부르는 일은 사용자의 말 한 번 뒤 ${MAX_ROOM_AUTO_CALLS}번까지입니다. 꼭 필요할 때만 부르고, 한도에 닿으면 사용자에게 지금까지의 결과를 보고하고 기다립니다. 안건이 끝나면 더 부르지 않습니다.`,
   );
+  lines.push(...ruleLines(input.rules, input.dropped, self.id, fresh, input.since));
   const talk = input.recap.filter((line) => (fresh ? true : line.seq > input.since) && line.botId !== self.id && line.text.trim()).slice(-RECAP_LINES);
   if (talk.length) {
     const rows: string[] = [];

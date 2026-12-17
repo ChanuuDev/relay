@@ -10,7 +10,7 @@ import { permissionLine, userLine } from "./claude.engine";
 import { BOT_ENGINES, type BotEngine } from "./engines";
 import { activityOf, botEnvironment, createEngineState, isRateLimited, parseRateLimitReset, replyOf, saysRateLimited, type ClosedAsk, type EngineAsk, type EngineState } from "./progress";
 import { BEAT_FILE, beatAge, closedControl, ERR_FILE, EXIT_FILE, killTree, OUT_FILE, PIDS_FILE, readExit, readPids, readRunSpec, RUN_FILE, tailText, type RunAttempt, type RunExit, type RunSpec } from "./shim";
-import { BOT_RUN_ID, NATIVE_BOT_ID, type BotRun, type BotRunKind, type BotRunPatch, type BotStorage } from "./store";
+import { BOT_RUN_ID, NATIVE_BOT_ID, type BotRun, type BotRunKind, type BotRunPatch, type BotRunScope, type BotStorage } from "./store";
 
 /**
  * 실행기: 봇의 차례를 줄 세우고, 지킴이를 띄우고, 일지(`out.jsonl`)를 이어 읽어 진행 과정과 결과를 DB에 적는다.
@@ -54,6 +54,7 @@ export type EnqueueInput = {
   /** 저장소가 정해 준 실행 ID. 주면 이 차례는 bot의 사본으로 돌고, 도는 사이 봇 설정이 바뀌어도 달라지지 않는다. */
   id?: string;
   bot: NativeBot;
+  scope?: BotRunScope;
   kind?: BotRunKind;
   threadId?: string | null;
   deliveryId?: string | null;
@@ -275,7 +276,7 @@ export class BotRunner {
     const limitMs = Math.max(0, input.limitMs ?? this.options.turnMs ?? 0);
     const idleLimitMs = Math.max(0, input.idleLimitMs ?? this.options.idleTimeoutMs ?? DEFAULT_IDLE_MS);
     const created = this.store.createRun({
-      ...(input.id ? { id: input.id, bot: input.bot } : {}), botId: input.bot.id, kind: input.kind, threadId: input.threadId, deliveryId: input.deliveryId, sessionId: input.sessionId, resume: input.resume, limitMs,
+      ...(input.id ? { id: input.id, bot: input.bot } : {}), ...(input.scope ? { scope: input.scope } : {}), botId: input.bot.id, kind: input.kind, threadId: input.threadId, deliveryId: input.deliveryId, sessionId: input.sessionId, resume: input.resume, limitMs,
     });
     const dir = this.dir(created);
     try {
