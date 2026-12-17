@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 2.11.1 (2026-12-17)
+
+- **새 봇은 동의를 받고**: 대화방에서 봇이 `relay bot add`로 만든 봇은 꺼진 채로 생기고, 사용자가 Bots에서 켜야 일합니다. 대화방의 봇은 꺼 둔 봇을 스스로 켜지 못합니다. 일반 채팅의 봇과 사용자가 부른 명령은 그대로입니다.
+
 ## 2.11.0 (2026-12-17)
 
 - **일이 생기면 시작하는 예약**: 예약의 「언제」에 정해 둔 일을 고를 수 있습니다. Task가 고른 칸으로 옮겨졌을 때, 대화방의 안건이 열리거나 끝났을 때, 일정이 시작하기 전입니다(`relay bot schedule add --on-task`·`--on-agenda`·`--before-event`). 그 예약의 차례가 스스로 만든 변화로는 다시 시작하지 않고, 한 시간에 6번까지 시작하며 모인 일은 한 번에 건넵니다.

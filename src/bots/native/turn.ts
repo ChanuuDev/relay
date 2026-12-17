@@ -26,6 +26,12 @@ export function turnRun(bots: { store: Pick<BotStorage, "run">; botsDirectory: s
   return now?.state === "running" && now.botId === botId && now.threadId === first.threadId ? now : null;
 }
 
+/** 대화방의 차례 안에서 부른 명령이면 그 방. 사람이 불렀거나 일반 채팅의 차례면 null이다. */
+export function turnRoom(bots: { store: Pick<BotStorage, "run">; botsDirectory: string }, env: Record<string, string | undefined> = process.env) {
+  const botId = turnBotId(env);
+  return botId ? turnRun(bots, botId, env)?.scope?.room ?? null : null;
+}
+
 /** 지금 도는 차례 안에서만 하는 일의 문지기. what은 거절할 때 보일 명령 이름이다. */
 export function needTurnRun(bots: { store: Pick<BotStorage, "run">; botsDirectory: string }, botId: string, what: string, env: Record<string, string | undefined> = process.env): BotRun {
   const run = turnRun(bots, botId, env);

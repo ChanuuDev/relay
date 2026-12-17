@@ -14,9 +14,11 @@ import { ensureHome, readSoul } from "./home";
 import { withNativeBots, type NativeBots } from "./index";
 import { restoreSoul, saveSoul, soulHistory, soulState } from "./self";
 import { assignSkills, assignedSkills, importSkill, listSkills, removeSkill } from "./skills";
+import { turnRoom } from "./turn";
 
 // `relay bot`: 화면 없이 Relay 내장 봇을 만들고 권한을 바꾼다.
 // 봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 저장소를 쓴다.
+// 봇도 자기 차례에서 이 명령을 쓴다. 다만 대화방에서는 봇들이 스스로 일을 이어 가므로, 거기서 만든 봇은 꺼진 채로 두고 사용자가 켜야(동의해야) 일한다.
 
 type Tools = { asciiJson: (value: unknown) => string };
 
@@ -127,8 +129,14 @@ export function botCommands(program: Command, tools: Tools) {
         name, description: o.description ?? "", engine: o.engine ?? "claude", level: o.level, model: o.model ?? null, effort: o.effort ?? null,
         projectPaths: folders(o.project), allowedTools: o.allow, mcp: mcpOf(o.mcpFile) ?? "", ask: Boolean(o.ask), enabled: !o.disabled,
       }) as NativeBotInput;
-      const data = await withBots(c, true, (bots) => ({ schemaVersion: 1 as const, bot: nativeBotView(bots, createNativeBot(bots, input)) }));
-      print(c, tools, data, `봇을 만들었습니다.\n${detail(data.bot)}\n\nRelay Chat의 봇 목록에 나옵니다. 성격과 규칙(SOUL.md)은 Bots 앱의 성격 탭이나 relay bot soul 로 고칩니다.`);
+      let waits = false;
+      const data = await withBots(c, true, (bots) => {
+        waits = turnRoom(bots) !== null;
+        return { schemaVersion: 1 as const, bot: nativeBotView(bots, createNativeBot(bots, waits ? { ...input, enabled: false } : input)), ...(waits ? { needsConsent: true } : {}) };
+      });
+      print(c, tools, data, waits
+        ? `봇을 꺼진 채로 만들었습니다. 대화방에서 만든 봇은 사용자가 Bots에서 켜야 일합니다. 왜 필요한지 적어 켜 달라고 청하고, 켜진 뒤에 \`relay room invite\`로 들이세요.\n${detail(data.bot)}`
+        : `봇을 만들었습니다.\n${detail(data.bot)}\n\nRelay Chat의 봇 목록에 나옵니다. 성격과 규칙(SOUL.md)은 Bots 앱의 성격 탭이나 relay bot soul 로 고칩니다.`);
     });
 
   bot.command("edit <bot>").description("봇 고치기 (ID나 이름). 준 항목만 바뀐다")
@@ -156,6 +164,7 @@ export function botCommands(program: Command, tools: Tools) {
       if (o.enable && o.disable) invalid("--enable과 --disable은 함께 쓸 수 없습니다.");
       const data = await withBots(c, true, (bots) => {
         const current = resolveBot(bots, query);
+        if (o.enable && !current.enabled && turnRoom(bots)) throw new RelayError("FORBIDDEN", `꺼 둔 봇은 대화방에서 켤 수 없습니다. 사용자에게 Bots에서 「${current.name}」을(를) 켜 달라고 청하세요.`, 2, 403);
         const merged = (base: string[], replace: string[], add: string[], remove: string[], clear: boolean) => {
           if (!clear && !replace.length && !add.length && !remove.length) return undefined;
           const start = clear ? [] : replace.length ? replace : base;

@@ -788,7 +788,7 @@ export class RoomService {
       .innerJoin(botDeviceBindings, and(eq(botDeviceBindings.userId, nativeBots.userId), eq(botDeviceBindings.botId, nativeBots.id), eq(botDeviceBindings.deviceId, room.executionDeviceId)))
       .where(and(eq(nativeBots.userId, userId), isNull(nativeBots.deletedAt)));
     const bot = here.find((row) => row.bot.id === asked)?.bot ?? here.find((row) => sameName(row.bot.name, asked))?.bot;
-    if (!bot) throw new RelayError("NOT_FOUND", `「${asked}」(이)라는 봇을 찾을 수 없습니다. 새 봇을 만드는 것은 주인이 합니다. 있는 봇: ${here.map((row) => row.bot.name).join(", ") || "없음"}`, 3, 404);
+    if (!bot) throw new RelayError("NOT_FOUND", `「${asked}」(이)라는 봇을 찾을 수 없습니다. 새 봇은 사용자의 동의가 필요합니다. 있는 봇: ${here.map((row) => row.bot.name).join(", ") || "없음"}`, 3, 404);
     if (members.some((item) => item.botId === bot.id)) return `${bot.name}은(는) 이미 이 방에 있습니다.`;
     if (!bot.enabled) throw new RelayError("CONFLICT", `${bot.name}은(는) 꺼 둔 봇입니다. 주인이 봇 설정에서 켜야 들일 수 있습니다.`, 2, 409);
     if (members.length >= MAX_ROOM_BOTS) throw new RelayError("INVALID_ARGUMENT", `방의 봇은 ${MAX_ROOM_BOTS}개까지입니다.`);
@@ -1048,7 +1048,7 @@ function prefaceOf(input: {
     "- 안건의 일이 끝났으면 `relay room agenda done --result \"<결과 한두 문장>\"`으로 닫습니다. 사용자의 확인이 더 필요하면 닫지 말고 묻습니다.",
     "- 방의 사정은 `relay room`, 지난 대화는 `relay room history`로 봅니다. 다른 방이나 채팅의 대화는 사용자가 알려 준 것만 씁니다.",
     host
-      ? "- 일을 나눌 때는 `relay room assign <봇> \"<맡길 일>\"`로 참여 봇에게 맡깁니다. 그 봇이 끝내면 결과가 당신에게 새 차례로 돌아옵니다. 필요한 봇이 방에 없으면 `relay room invite <봇>`으로 들입니다."
+      ? "- 일을 나눌 때는 `relay room assign <봇> \"<맡길 일>\"`로 참여 봇에게 맡깁니다. 그 봇이 끝내면 결과가 당신에게 새 차례로 돌아옵니다. 필요한 봇이 방에 없으면 `relay room invite <봇>`으로 들입니다. 알맞은 봇이 없어 새로 만들어야 하면 먼저 이름과 맡길 일을 적어 사용자의 동의를 받습니다. 여기서 만든 봇은 꺼져 있고, 사용자가 Bots에서 켜야 일합니다."
       : "- 새 일을 다른 봇에게 맡기는 것은 매니저만 합니다. 맡은 일을 하다 다른 봇의 의견이나 검토가 필요하면 아래처럼 묻습니다.",
     "- 다른 봇에게 묻거나 검토를 요청할 때는 `relay room ask <봇> \"<물을 것>\"`을 씁니다. 답이 올 때까지 잠깐 기다렸다가 받고, 그 안에 오지 않으면 답은 새 차례로 옵니다(처음부터 기다리지 않으려면 --no-wait).",
     "- 방의 모두가 앞으로도 따라야 할 결정은 `relay room decide \"<결정>\"`으로 남깁니다. 모든 봇이 다음 차례부터 봅니다. 진행 상황이나 결과는 답과 안건에 적습니다.",

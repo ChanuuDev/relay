@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { MIGRATIONS_FOLDER, migratePostgres, openPglite } from "../src/db/database.js";
 import { TEST_PG_URL, temporaryPostgres } from "./postgres.js";
 
+const migrationCount = () => readdirSync(MIGRATIONS_FOLDER).filter((name) => name.endsWith(".sql")).length;
+
 describe("마이그레이션", () => {
   it("저널과 SQL 파일이 하나씩 짝을 이루고 시각이 늘어난다", () => {
     const journal = JSON.parse(readFileSync(path.join(MIGRATIONS_FOLDER, "meta/_journal.json"), "utf8")) as { entries: { idx: number; when: number; tag: string }[] };
@@ -54,7 +56,7 @@ describe("마이그레이션", () => {
     const pg = await temporaryPostgres();
     try {
       await Promise.all([migratePostgres(pg.url), migratePostgres(pg.url), migratePostgres(pg.url)]);
-      expect((await pg.query("SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations")).rows[0].n).toBe(17);
+      expect((await pg.query("SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations")).rows[0].n).toBe(migrationCount());
       await pg.query("INSERT INTO users(id,name) VALUES ('u1','a'),('u2','b')");
       await pg.query("INSERT INTO devices(id,user_id,name) VALUES ('d1','u1','pc'),('d2','u2','pc')");
       const thread = (user: string, device: string) => pg.query("INSERT INTO chat_threads(user_id,id,adapter_id,target_id,execution_device_id) VALUES ($1,'cht_1','native','native:b',$2)", [user, device]);

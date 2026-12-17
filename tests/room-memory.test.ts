@@ -95,6 +95,19 @@ describe("기억의 범위와 방의 공통 지침", () => {
     });
   }, 90_000);
 
+  test("대화방에서 봇이 만든 봇은 꺼져 있고, 사용자가 켜야 일한다", async () => {
+    await during(room, [plan], async (asPlan) => {
+      const made = await pc.run(["bot", "add", "새 검토 봇"], asPlan);
+      expect(made.data).toMatchObject({ needsConsent: true, bot: { name: "새 검토 봇", enabled: false } });
+      expect((await pc.run(["bot", "edit", "새 검토 봇", "--enable"], asPlan)).data).toMatchObject({ error: { code: "FORBIDDEN" } });
+      // 켜는 것 말고는 지금처럼 고친다.
+      expect((await pc.run(["bot", "edit", "새 검토 봇", "--description", "문서를 검토"], asPlan)).data.bot).toMatchObject({ enabled: false, description: "문서를 검토" });
+    });
+    // 주인이 부른 명령과 일반 채팅의 봇은 그대로다.
+    expect((await pc.run(["bot", "edit", "새 검토 봇", "--enable"])).data.bot.enabled).toBe(true);
+    expect((await pc.run(["bot", "add", "채팅에서 만든 봇"], { RELAY_BOT_ID: plan.id })).data.bot.enabled).toBe(true);
+  }, 60_000);
+
   test("스페이스를 바꾸면 방의 기억은 새로 시작하고, 주인이 넘긴 것만 이어진다", async () => {
     // 이어 가는 세션에는 색인을 되풀이하지 않고, 주인이 고친 것만 한 번 알린다.
     expect(await answer(room, "지금 아는 것은", plan)).not.toContain("방-사실.md");
