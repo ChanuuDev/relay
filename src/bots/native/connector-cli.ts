@@ -11,6 +11,7 @@ import { refreshConnectorGuides } from "./api";
 import { driveRead, driveSearch, driveUpdate, driveUpload, gmailDraft, gmailRead, gmailSearch, gmailSend, parseMail, sendKey, type MailSummary } from "./connector-google";
 import type { Connectors } from "./connectors";
 import { withNativeBots, type NativeBots } from "./index";
+import { needTurnRun, turnBotId } from "./turn";
 
 /*
  * `relay connector`: 외부 서비스 계정(Gmail·Google Drive).
@@ -26,24 +27,22 @@ type Tools = { asciiJson: (value: unknown) => string };
 const print = (command: Command, tools: Tools, data: unknown, text: string): void =>
   void process.stdout.write(command.optsWithGlobals().json ? `${tools.asciiJson(data)}\n` : text.replace(/\n*$/, "\n"));
 
-const botIdOf = () => process.env.RELAY_BOT_ID?.trim() || null;
 const open = <T>(command: Command, action: (bots: NativeBots) => T | Promise<T>) => withNativeBots(loadConfig(command.optsWithGlobals().dataDir), false, action);
 
 /** 주인만 하는 일. 봇의 차례 안에서는 받지 않는다. */
 function owner<T>(command: Command, action: (bots: NativeBots) => T | Promise<T>): Promise<T> {
-  if (botIdOf()) throw new RelayError("FORBIDDEN", "봇의 차례 안에서는 연결 계정과 허용 범위를 바꿀 수 없습니다. 주인이 설정의 「연결 계정」과 Bots의 「계정」 탭에서 정합니다.", 2, 403);
+  if (turnBotId()) throw new RelayError("FORBIDDEN", "봇의 차례 안에서는 연결 계정과 허용 범위를 바꿀 수 없습니다. 주인이 설정의 「연결 계정」과 Bots의 「계정」 탭에서 정합니다.", 2, 403);
   return open(command, action);
 }
 
-/** 봇이 자기 차례 안에서 하는 일. 그 봇의 차례가 지금 돌고 있어야 한다. */
+/** 봇이 자기 차례 안에서 하는 일. 이 명령을 부른 실행이 그 봇의 지금 도는 실행이어야 한다(끝난 차례나 다른 봇의 실행에 남은 프로세스는 계정을 쓰지 못한다). */
 function turn<T>(command: Command, action: (connectors: Connectors, bot: NativeBot, runId: string) => T | Promise<T>): Promise<T> {
-  const id = botIdOf();
+  const id = turnBotId();
   if (!id) throw new RelayError("FORBIDDEN", "relay connector gmail·drive는 Relay 봇의 차례 안에서만 씁니다(RELAY_BOT_ID가 없습니다). 주인은 계정을 준 봇에게 채팅으로 시킵니다.", 2, 403);
   return open(command, (bots) => {
     const bot = bots.store.bot(id);
     if (!bot) throw new RelayError("NOT_FOUND", `이 차례의 봇을 찾을 수 없습니다: ${id}`, 3, 404);
-    if (!bots.store.liveRuns().some((run) => run.botId === bot.id)) throw new RelayError("FORBIDDEN", "이 봇의 차례가 지금 돌고 있지 않습니다. 연결 계정은 Relay가 띄운 차례 안에서만 씁니다.", 2, 403);
-    return action(bots.connectors, bot, process.env.RELAY_RUN_ID?.trim() || "run");
+    return action(bots.connectors, bot, needTurnRun(bots, bot.id, "연결 계정").id);
   });
 }
 
@@ -127,9 +126,9 @@ export function connectorCommands(program: Command, tools: Tools) {
   const connector = program.command("connector").description("외부 서비스 계정(Gmail·Google Drive): 주인은 계정을 연결해 봇마다 허용 행동을 주고, 봇은 자기 차례 안에서 받은 계정을 쓴다");
 
   connector.command("list").description("연결 계정과 봇마다 준 허용 행동 (봇의 차례 안에서는 그 봇이 쓸 수 있는 계정만)").action(async (_o, c: Command) => {
-    const mine = botIdOf();
+    const mine = turnBotId();
     if (mine) {
-      const data = await open(c, (bots) => ({ schemaVersion: 1 as const, accounts: bots.connectors.grantedTo(mine).map(({ account, actions }) => ({ ...account, actions })) }));
+      const data = await open(c, (bots) => needTurnRun(bots, mine, "연결 계정") && ({ schemaVersion: 1 as const, accounts: bots.connectors.grantedTo(mine).map(({ account, actions }) => ({ ...account, actions })) }));
       print(c, tools, data, data.accounts.length ? ["이 봇이 쓸 수 있는 계정", ...data.accounts.map((account) => `- ${accountLine(account)} — ${account.state === "expired" ? "동의가 끊김(주인이 다시 연결해야 합니다)" : actionsText(account.service, account.actions)}`), "", "여럿이면 --account <이름|주소>로 고릅니다. 사용자가 밝히지 않았으면 물어봅니다."].join("\n")
         : "이 봇에 준 계정이 없습니다. 주인이 Bots의 「계정」 탭에서 줍니다.");
       return;

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pcChatRequest, type ConnectorAccount, type ConnectorConnectResponse, type ConnectorGrantsResponse, type ConnectorsResponse, type NativeBotResponse } from "@relay/core";
 import { loadConfig } from "../src/config";
@@ -271,7 +271,10 @@ describe("relay connector: 봇이 받은 계정을 쓴다", () => {
   };
   const file = (name: string, text: string) => { const target = path.join(dir, name); writeFileSync(target, text, "utf8"); return target; };
   /** 그 봇의 차례가 돌고 있는 것으로 만든다. */
-  const live = (botId: string) => { const db = openDatabase(loadConfig(dir)); try { return new NativeBotStore(db).createRun({ botId, sessionId: "session-test", resume: false, limitMs: 60_000 }).id; } finally { db.close(); } };
+  const runs = <T,>(action: (store: NativeBotStore) => T): T => { const db = openDatabase(loadConfig(dir)); try { return action(new NativeBotStore(db)); } finally { db.close(); } };
+  const queued = (botId: string, threadId: string | null = null) => runs((store) => store.createRun({ botId, threadId, sessionId: "session-test", resume: false, limitMs: 60_000 }).id);
+  const live = (botId: string, threadId: string | null = null) => { const id = queued(botId, threadId); runs((store) => store.claimRun(id, Date.now())); return id; };
+  const end = (runId: string) => runs((store) => store.updateRun(runId, { state: "done", endedAt: Date.now() }));
 
   test("주인이 계정을 연결해 봇에 주고, 봇은 허용한 일만 하며 발신 계정이 불분명하면 보내지 않는다", async () => {
     const bot = (await relay(["bot", "add", "비서", "--engine", "codex"])).data.bot as NativeBotResponse["bot"];
@@ -293,12 +296,21 @@ describe("relay connector: 봇이 받은 계정을 쓴다", () => {
     expect(all.grants[bot.id]).toEqual([{ accountId: work.id, actions: ["read", "draft"] }, { accountId: personal.id, actions: ["read", "draft", "send"] }]);
     expect(readFileSync(path.join(bot.home, "AGENTS.md"), "utf8")).toContain("- Gmail 「개인」 me@example.test — 조회·초안 작성·발송");
 
-    // 봇의 차례 밖에서는 계정을 쓰지 못한다: 환경 변수만으로는 안 되고 그 봇의 차례가 돌고 있어야 한다.
+    // 봇의 차례 밖에서는 계정을 쓰지 못한다: 환경 변수만으로는 안 되고, 부른 실행이 그 봇의 지금 도는 실행이어야 한다.
     const inside = { RELAY_BOT_ID: bot.id, RELAY_RUN_ID: "run_test", RELAY_CHAT_ID: "chat_test" };
     expect((await relay(["connector", "gmail", "search", "견적"])).data.error).toMatchObject({ code: "FORBIDDEN" });
-    expect((await relay(["connector", "gmail", "search", "견적"], inside)).data.error.message).toContain("차례가 지금 돌고 있지 않습니다");
+    expect((await relay(["connector", "gmail", "search", "견적"], inside)).data.error.message).toContain("지금 도는 실행을 확인할 수 없습니다");
     const runId = live(bot.id);
     const turn = { ...inside, RELAY_RUN_ID: runId };
+    // 같은 봇의 다른 차례가 돌고 있어도, 끝난 실행·줄 선 실행·다른 봇의 실행·실행 ID가 없는 명령은 받지 않는다.
+    const other = (await relay(["bot", "add", "다른 봇", "--engine", "codex"])).data.bot as NativeBotResponse["bot"];
+    const ended = live(bot.id);
+    end(ended);
+    for (const wrong of [ended, queued(bot.id), live(other.id), undefined]) {
+      for (const args of [["connector", "gmail", "search", "견적", "--account", "개인"], ["connector", "list"]]) {
+        expect((await relay(args, { ...inside, RELAY_RUN_ID: wrong })).data.error).toMatchObject({ code: "FORBIDDEN" });
+      }
+    }
     // 봇은 자신에게 준 계정과 범위를 넓히지 못한다.
     for (const args of [["connector", "grant", "비서", "업무", "--actions", "read,draft,send"], ["connector", "revoke", "비서", "개인"], ["connector", "rm", "개인"], ["connector", "app", "google", "--clear"], ["connector", "add", "gmail"]]) {
       expect((await relay(args, turn)).data.error).toMatchObject({ code: "FORBIDDEN" });
@@ -393,6 +405,28 @@ describe("relay connector: 봇이 받은 계정을 쓴다", () => {
     expect((await relay(named, { ...turn, RELAY_RUN_ID: live(bot.id) })).data.replayed).toBe(true);
     expect(google.sent).toHaveLength(4);
   }, 180_000);
+
+  test("프로세스를 이어 쓰는 차례는 지킴이가 적어 둔 지금 실행으로 확인한다", async () => {
+    const bot = (await relay(["bot", "add", "이어 쓰는 봇", "--engine", "codex"])).data.bot as NativeBotResponse["bot"];
+    // 처음 띄운 실행은 끝났고, 같은 프로세스가 같은 채팅의 다음 차례를 돌린다. 환경 변수에는 처음 실행이 남아 있다.
+    const first = live(bot.id, "chat_a");
+    end(first);
+    const list = () => relay(["connector", "list"], { RELAY_BOT_ID: bot.id, RELAY_RUN_ID: first, RELAY_CHAT_ID: "chat_a" });
+    const warm = path.join(dir, "bots", ".warm", first);
+    mkdirSync(warm, { recursive: true });
+    const lease = (state: string, run: string | null) => writeFileSync(path.join(warm, "lease.json"), JSON.stringify({ state, shim: 1, child: 2, run, last: first, sessionId: "s", idleUntil: null, at: Date.now() }));
+    const next = live(bot.id, "chat_a");
+    lease("idle", null);
+    expect((await list()).data.error).toMatchObject({ code: "FORBIDDEN" });
+    lease("active", next);
+    expect((await list()).data.accounts).toEqual([]);
+    // 다른 채팅의 실행을 가리키는 임대는 받지 않는다.
+    lease("active", live(bot.id, "chat_b"));
+    expect((await list()).data.error).toMatchObject({ code: "FORBIDDEN" });
+    end(next);
+    lease("active", next);
+    expect((await list()).data.error).toMatchObject({ code: "FORBIDDEN" });
+  }, 60_000);
 
   test("Drive 계정은 조회와 올리기를 따로 허용한다", async () => {
     const bot = (await relay(["bot", "add", "자료 봇", "--engine", "codex"])).data.bot as NativeBotResponse["bot"];
