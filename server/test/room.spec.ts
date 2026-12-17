@@ -171,7 +171,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect(shown.body).toMatchObject({ room: { name: "결제 기능 검토", host: "기획 봇", space: null }, agenda: { number: 1, state: "open" } });
     expect(shown.body.room.bots).toEqual([{ name: "기획 봇", description: "", host: true, self: true }, { name: "개발 봇", description: "", host: false, self: false }]);
     const linked = await self({ action: "link", link: { kind: "task", id: "task_1234", title: "모바일 메뉴 고치기" } });
-    expect(linked.body.done).toBe("안건 #1에 이었습니다: 모바일 메뉴 고치기");
+    expect(linked.body.done).toBe("안건 #1에 이었습니다: 모바일 메뉴 고치기 (담당 기획 봇)");
     await self({ action: "link", link: { kind: "task", id: "task_1234", title: "모바일 메뉴 고치기" } });
     const history = await self({ action: "history", limit: 10 });
     expect(history.body.messages.map((item: { from: string; text: string }) => [item.from, item.text])).toEqual([["사용자", "모바일 사용성을 개선해 주세요."], ["기획 봇", "(답하는 중)"]]);

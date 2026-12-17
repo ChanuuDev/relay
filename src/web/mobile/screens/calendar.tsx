@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, FileText, ListTodo, PenLine, Plus, Trash2 } from "lucide-react";
 import { addDays, compareEvents, daysBetween, eventDays, weekdayOf } from "@relay/core";
 import { COLOR_LABELS, draftFor, draftOf, EventDialog, holidayTitle, shifted, sourceText, timeText, useHolidays, useToday, type Draft } from "../../components/apps/calendar-event";
+import { AgendaField } from "../../components/apps/agenda-links";
 import { AttachmentChip, PlannerNotice, PlannerSync, PlannerUndo } from "../../components/apps/planner-common";
 import { Button } from "../../components/ui/button";
 import { freshenCalendar, useCalendarView } from "../../lib/calendar-view";
@@ -175,6 +176,7 @@ function EventInfo({ event, onEdit }: { event: CalendarEvent; onEdit(): void }) 
       const task = tasks[item.id];
       return <InfoRow icon={ListTodo} title={task ? taskLabel(task) : "찾을 수 없는 태스크"} note={task ? `태스크 · ${TASK_STATUS_LABELS[task.status]}` : "태스크"} disabled={!task} go={Boolean(task)} onClick={() => openTask(item.id)} />;
     }} /></InfoSection>
+    <AgendaField key={event.id} target={{ kind: "event", id: event.id, title: event.title.trim() }} frame={(field) => <InfoSection title="관련 안건">{field}</InfoSection>} />
     <InfoSection title="시간"><InfoFacts items={[["시작", point(event.start)], ["끝", point(event.end)], ["종일", event.allDay ? "예" : "아니요"], ["색", <><i className="m-event-dot" data-color={event.color} aria-hidden="true" />{COLOR_LABELS[event.color]}</>]]} />
       <label className="m-field-row"><span>날짜 옮기기</span><input type="date" value={first} required onChange={(change) => { if (change.target.value) moveTo(change.target.value); }} /></label></InfoSection>
     {event.memo.trim() && <InfoSection title="메모"><p className="m-prose">{event.memo.trim()}</p></InfoSection>}

@@ -51,7 +51,7 @@ function agendaLines(agenda: ChatRoomAgenda, current: boolean): string[] {
   return [
     `- 안건 #${agenda.number} ${agenda.title} · ${agenda.state === "open" ? "진행 중" : "끝남"}${current ? " · 이 차례의 안건" : ""}`,
     ...(agenda.result ? [`  결과: ${agenda.result.replace(/\n/g, " ")}`] : []),
-    ...agenda.links.map((link) => `  이은 ${LINK_LABELS[link.kind]}: ${link.title || "(제목 없음)"} · ${link.id}`),
+    ...agenda.links.map((link) => `  이은 ${LINK_LABELS[link.kind]}: ${link.title || "(제목 없음)"} · ${link.id}${link.bot ? ` · 담당 ${link.bot.name}` : ""}`),
   ];
 }
 
@@ -72,7 +72,7 @@ function roomText(data: ChatRoomSelfResponse): string {
     ...(data.agendas.length ? data.agendas.flatMap((agenda) => agendaLines(agenda, agenda.id === data.agenda?.id)) : ["열린 안건이 없습니다."]),
     ...ruleLines(data.rules ?? []),
     "",
-    "지난 대화: relay room history · 자료 잇기: relay room link task|note|event <ID> · 안건 닫기: relay room agenda done --result \"<결과>\"",
+    "지난 대화: relay room history · 자료 잇기: relay room link task|note|event <ID> [--bot <담당 봇>] · 안건 닫기: relay room agenda done --result \"<결과>\"",
     "다른 봇에게 묻기·검토 요청: relay room ask <봇> \"<물을 것>\" · 일 맡기기(매니저): relay room assign <봇> \"<맡길 일>\" · 봇 들이기(매니저): relay room invite <봇>",
     "방의 결정 남기기: relay room decide \"<결정>\" · 고치기와 빼기: relay room rules",
   ].join("\n");
@@ -184,8 +184,8 @@ export function roomCommands(program: Command, tools: Tools) {
     });
 
   room.command("link <kind> <id>").description("이 안건에서 만들거나 참고한 Relay 자료를 안건에 잇는다 (kind: task · note · event)")
-    .option("--title <text>", "보일 제목 (비우면 그 자료의 제목을 쓴다)").option("--agenda <n>", "이을 안건의 번호 (비우면 이 차례의 안건)")
-    .action(async (kind: string, id: string, o: { title?: string; agenda?: string }, c: Command) => {
+    .option("--title <text>", "보일 제목 (비우면 그 자료의 제목을 쓴다)").option("--bot <bot>", "이 자료를 맡은 방의 봇 (이름이나 ID. 비우면 이은 봇이고, 이미 이은 자료면 담당을 그대로 둔다)").option("--agenda <n>", "이을 안건의 번호 (비우면 이 차례의 안건)")
+    .action(async (kind: string, id: string, o: { title?: string; bot?: string; agenda?: string }, c: Command) => {
       if (!ROOM_LINK_KINDS.includes(kind as ChatRoomLinkKind)) invalid(`kind는 ${ROOM_LINK_KINDS.join(", ")} 가운데 하나여야 합니다.`);
       // 앞 6자만 받아도 있는 자료를 찾아 전체 ID와 제목을 채운다. 없는 자료는 잇지 않는다.
       const config = loadConfig(c.optsWithGlobals().dataDir);
@@ -203,7 +203,7 @@ export function roomCommands(program: Command, tools: Tools) {
         id = noteId(index, id, "메모 ID");
         title ||= (await noteTitles({ ...tools, memoIndex: async () => index }, config, [id])).get(id) ?? "";
       }
-      const data = await ask(c, { action: "link", link: { kind: kind as ChatRoomLinkKind, id, title }, ...numberOf(o.agenda) });
+      const data = await ask(c, { action: "link", link: { kind: kind as ChatRoomLinkKind, id, title, ...(o.bot === undefined ? {} : { bot: o.bot }) }, ...numberOf(o.agenda) });
       print(c, tools, data, data.done ?? "안건에 이었습니다.");
     });
 }

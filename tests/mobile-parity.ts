@@ -69,6 +69,7 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
     { id: "messenger.agenda", name: "안건 열기와 끝내기", desktop: "대화 위의 안건 띠", mobile: "같은 띠", needs: "없음", ends: "끝낸 안건의 결과가 대화에 남고 다음 말은 새 안건으로 열린다", call: ["useMessenger.openAgenda", "useMessenger.closeAgenda"], proof: { messenger: "안건 종료" } },
     { id: "messenger.run", name: "답 멈추기와 허락·질문의 답", desktop: "답의 「멈추기」와 물음 카드", mobile: "같은 단추와 카드", needs: "답하는 중인 봇", ends: "멈춘 답은 지금까지 한 일을 남긴다", call: ["useMessenger.stop", "useMessenger.answer", "useMessenger.resolve"], proof: { "messenger-stop": "멈추기" } },
     { id: "messenger.rules", name: "공통 지침·결정사항", desktop: "머리 줄의 문서 단추", mobile: "안건 띠의 문서 단추와 화면을 채우는 같은 창", needs: "없음", ends: "방의 모든 봇이 다음 차례에 받는다. 스페이스를 바꾸면 넘긴 것만 건네고, 빼기는 한 번 묻는다", call: ["useMessenger.addRule", "useMessenger.updateRule", "useMessenger.removeRule"], proof: { "messenger-rules": "공통 지침 적기" } },
+    { id: "messenger.links", name: "Task·메모·일정의 관련 안건과 담당 봇", desktop: "Task 상세·일정 창의 「관련 안건」, 메모 막대의 단추", mobile: "오른쪽 패널의 「관련 안건」", needs: "대화방 하나", ends: "풀어도 자료와 다른 안건의 연결은 남고, 대화방이 없는 저장소에서는 보이지 않는다", call: ["useAgendaLinks.refresh", "useAgendaLinks.link", "useAgendaLinks.unlink"], proof: { "messenger-links": "안건에 잇기" } },
     { id: "messenger.plans", name: "대화방 예약과 봇끼리의 호출 보기", desktop: "머리 줄의 달력 단추, 대화의 호출 줄", mobile: "안건 띠의 달력 단추, 같은 호출 줄", needs: "말을 받을 수 있는 봇이 있는 방", ends: "예약이 돌면 방에 예약이 시킨 말과 답이 남고, 방의 위치가 바뀌면 확인하기 전에는 돌지 않는다", proof: { "messenger-plans": "대화방 예약" } },
   ],
 
@@ -212,6 +213,7 @@ export const EXCLUDED: Record<string, string> = {
   "useSpaces.toggle": "모바일은 스페이스를 접지 않는다. 최근 대화에 스페이스 이름이 함께 보인다.",
   "useSpaces.forget": "채팅하는 PC가 바뀌면 앞 PC의 스페이스를 걷는 안쪽 동작",
   "useMessenger.forget": "채팅하는 PC가 바뀌면 앞 PC의 대화방을 걷는 안쪽 동작",
+  "useAgendaLinks.forget": "채팅하는 PC가 바뀌면 앞 PC의 연결을 스스로 걷는다.",
   "useNotes.setExpanded": "모바일은 트리 대신 폴더 한 단계씩 연다.",
   "useNotes.collapseAll": "모바일은 메모 홈으로 이동한다.",
   "useNotes.revealItem": "모바일은 그 항목이 든 폴더를 연다.",

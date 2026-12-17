@@ -286,6 +286,18 @@
 .mobile .planner-fields > dt, .mobile .planner-section-label { display: block; padding: 18px 0 8px; color: var(--foreground); font-size: calc(15px * var(--font-scale)); line-height: calc(21px * var(--font-scale)); font-weight: 650; letter-spacing: -.02em; }
 .mobile .planner-section-block { gap: 0; padding: 0; border: 0; }
 .mobile .planner-section-log .planner-section-label { display: flex; }
+/* 관련 안건: 줄과 담당 봇을 손가락으로 누를 크기로 두고, 좁으면 담당을 아랫줄로 내린다. */
+.mobile .agenda-links, :root[data-mobile-shell] .cal-form .agenda-links { width: 100%; gap: 8px; }
+.mobile .agenda-link, :root[data-mobile-shell] .cal-form .agenda-link { flex-wrap: wrap; padding: 2px; border: 1px solid var(--m-edge); border-radius: 18px; background: var(--m-glass); }
+.mobile .agenda-link-open, :root[data-mobile-shell] .cal-form .agenda-link-open { flex: 1 1 calc(100% - 52px); min-height: 52px; padding: 6px 4px 6px 14px; gap: 12px; }
+.mobile .agenda-link-open > svg, :root[data-mobile-shell] .cal-form .agenda-link-open > svg { width: 19px; height: 19px; }
+.mobile .agenda-link-text > strong, :root[data-mobile-shell] .cal-form .agenda-link-text > strong { font-size: var(--fs-13); }
+.mobile .agenda-link-remove, :root[data-mobile-shell] .cal-form .agenda-link-remove { order: 2; width: 44px; height: 44px; border-radius: 50%; }
+.mobile .agenda-link-remove svg, :root[data-mobile-shell] .cal-form .agenda-link-remove svg { width: 17px; height: 17px; }
+.mobile .agenda-link-role, :root[data-mobile-shell] .cal-form .agenda-link-role { order: 3; padding-left: 45px; }
+.mobile .agenda-link .agenda-link-bot[data-slot="select-trigger"], :root[data-mobile-shell] .cal-form .agenda-link .agenda-link-bot[data-slot="select-trigger"] { order: 4; max-width: 14em; height: 44px; padding: 0 12px; }
+.mobile .agenda-links > .planner-attach { min-height: 44px; padding-inline: 16px; border-color: var(--m-edge); border-radius: 22px; background: var(--m-glass); font-size: var(--fs-12); }
+:root[data-mobile-shell] .cal-form > .agenda-links { grid-column: 1 / -1; }
 .mobile .planner-fields .planner-segment { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; border: 0; background: none; box-shadow: none; overflow: visible; }
 .mobile .planner-fields :is(.planner-segment, .planner-agents) > button { flex: 0 1 auto; height: auto; min-height: 44px; padding: 4px 14px; border: 1px solid var(--m-edge); border-radius: 22px; background: var(--m-glass); box-shadow: none; color: var(--muted-foreground); font-size: var(--fs-12); }
 .mobile .planner-fields :is(.planner-segment, .planner-agents) > button[aria-checked="true"] { border-color: var(--m-picked-edge); background: var(--m-picked); color: var(--m-picked-text); }
@@ -436,6 +448,9 @@ html[data-mobile-shell][data-keyboard] :is(.planner-dialog, .planner-picker) { b
 :root[data-mobile-shell] .planner-dialog-foot { position: sticky; bottom: 0; margin-top: 16px; padding: 12px 22px 16px; border-color: var(--m-line); background: var(--popover); }
 :root[data-mobile-shell] .planner-dialog-foot [data-slot="button"] { min-height: 46px; padding-inline: 18px; border-radius: 23px; font-size: var(--fs-13); }
 :root[data-mobile-shell] .planner-picker-search[data-slot="input-group"] { height: 46px; margin: 4px 20px 8px; border: 1px solid var(--m-edge); border-radius: 23px; background: var(--m-glass); }
+:root[data-mobile-shell] .agenda-picker-head { padding: 2px 20px 8px 22px; }
+:root[data-mobile-shell] .agenda-picker-head > [data-slot="button"] { width: 44px; height: 44px; margin-left: -12px; border-radius: 50%; }
+:root[data-mobile-shell] .agenda-picker-head .planner-select-trigger[data-slot="select-trigger"] { height: 44px; border-radius: 22px; }
 :root[data-mobile-shell] .planner-picker-item { min-height: 56px; padding: 8px 14px; border-radius: 18px; }
 :root[data-mobile-shell] .planner-picker-item > svg { width: 19px; height: 19px; }
 @media (hover: none) { .planner-picker-item:hover:not(:disabled):not(:focus-visible) { background: none; color: var(--foreground); } }

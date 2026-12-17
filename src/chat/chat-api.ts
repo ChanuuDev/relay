@@ -1,7 +1,7 @@
 import {
-  CHAT_UPLOAD_ID_LENGTH, isChatSteer, parseChatRoomAgendaClose, parseChatRoomAgendaOpen, parseChatRoomInput, parseChatRoomPatch, parseChatRoomRuleDrop, parseChatRoomRuleInput, parseChatRoomRulePatch, parseChatRoomSay, parseChatRoomSelf, parseChatAnswer, parseChatEffort, parseChatModel, parseChatOpening, parseChatPin, parseChatPreview, parseChatRename, parseChatRequestId, parseChatResolve, parseChatRunRef, parseChatSend, parseChatSpaceInput,
+  CHAT_UPLOAD_ID_LENGTH, isChatSteer, parseChatRoomAgendaClose, parseChatRoomAgendaOpen, parseChatRoomInput, parseChatRoomLinkInput, parseChatRoomPatch, parseChatRoomRuleDrop, parseChatRoomRuleInput, parseChatRoomRulePatch, parseChatRoomSay, parseChatRoomSelf, parseChatRoomUnlink, parseChatAnswer, parseChatEffort, parseChatModel, parseChatOpening, parseChatPin, parseChatPreview, parseChatRename, parseChatRequestId, parseChatResolve, parseChatRunRef, parseChatSend, parseChatSpaceInput,
   parseChatSpaceMove, parseChatSpacePatch, parseChatStart, parseChatSteer, parseChatTurn, parseChatUpload, targetUnsupported,
-  type ChatRoomAgendaClose, type ChatRoomAgendaOpen, type ChatRoomDeleted, type ChatRoomDetail, type ChatRoomInput, type ChatRoomPatch, type ChatRoomRuleDrop, type ChatRoomRuleInput, type ChatRoomRulePatch, type ChatRoomSay, type ChatRoomSelf, type ChatRoomSelfResponse, type ChatRoomsResponse,
+  type ChatRoomAgendaClose, type ChatRoomAgendaOpen, type ChatRoomDeleted, type ChatRoomDetail, type ChatRoomInput, type ChatRoomLinkInput, type ChatRoomLinksResponse, type ChatRoomPatch, type ChatRoomRuleDrop, type ChatRoomRuleInput, type ChatRoomRulePatch, type ChatRoomSay, type ChatRoomSelf, type ChatRoomSelfResponse, type ChatRoomUnlink, type ChatRoomsResponse,
   type ChatAnswerInput, type ChatBotsResponse, type ChatDetailResponse, type ChatListResponse, type ChatOpening, type ChatPinInput, type ChatPreviewInput, type ChatPreviewResponse, type ChatReceipt, type ChatResolveInput, type ChatRunRef,
   type ChatSendInput, type ChatSpaceDeleted, type ChatSpaceInput, type ChatSpaceMove, type ChatSpacePatch, type ChatSpaceResponse, type ChatSpacesResponse, type ChatStartInput, type ChatSteerInput, type ChatTargetsResponse, type ChatTurnInput, type ChatUploadInput, type ChatUploadResponse, type NativeBotEffort,
 } from "@relay/core";
@@ -52,6 +52,10 @@ export interface ChatApiService {
   roomSay?(id: string, input: ChatRoomSay): Promise<ChatRoomDetail>;
   openAgenda?(id: string, input: ChatRoomAgendaOpen): Promise<ChatRoomDetail>;
   closeAgenda?(id: string, agendaId: string, input: ChatRoomAgendaClose): Promise<ChatRoomDetail>;
+  /** 안건과 Task·메모·일정의 연결. 자료 쪽에서 관련 안건과 담당 봇을 보고, 안건에 잇거나 푼다. */
+  roomLinks?(of: ChatRoomUnlink | null): Promise<ChatRoomLinksResponse>;
+  addRoomLink?(id: string, agendaId: string, input: ChatRoomLinkInput): Promise<ChatRoomDetail>;
+  removeRoomLink?(id: string, agendaId: string, input: ChatRoomUnlink): Promise<ChatRoomDetail>;
   /** 방의 공통 지침·결정사항. */
   addRule?(id: string, input: ChatRoomRuleInput): Promise<ChatRoomDetail>;
   updateRule?(id: string, ruleId: string, patch: ChatRoomRulePatch): Promise<ChatRoomDetail>;
@@ -67,13 +71,16 @@ export const CHAT_SPACES_PATH = "/api/v1/chats/spaces";
 export const CHAT_ROOMS_PATH = "/api/v1/chats/rooms";
 
 /** Relay Chat API의 경로. 채팅은 봇이 있는 이 PC에서 처리하므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const CHAT_API = new RegExp(`^/api/v1/chats(?:/(?:bots|uploads(?:/[0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})?|spaces/[^/]+(?:/(?:delete|targets))?|rooms/[^/]+(?:/(?:delete|messages|agendas(?:/[^/]+/close)?|rules(?:/[^/]+(?:/delete)?)?))?|[^/]+(?:/(?:messages|answer|retry|stop|rename|model|effort|delete|open|targets|preview|turns|pin|resolve|space))?))?$`);
+export const CHAT_API = new RegExp(`^/api/v1/chats(?:/(?:bots|uploads(?:/[0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})?|spaces/[^/]+(?:/(?:delete|targets))?|rooms/[^/]+(?:/(?:delete|messages|agendas(?:/[^/]+/(?:close|links(?:/remove)?))?|rules(?:/[^/]+(?:/delete)?)?))?|[^/]+(?:/(?:messages|answer|retry|stop|rename|model|effort|delete|open|targets|preview|turns|pin|resolve|space))?))?$`);
 
 const UPLOAD = new RegExp(`^/api/v1/chats/uploads/([0-9a-f]{${CHAT_UPLOAD_ID_LENGTH}})$`);
 /** 스페이스 하나. `spaces`는 채팅 ID로 쓰지 않으므로 채팅 경로보다 먼저 본다. */
 const SPACE = /^\/api\/v1\/chats\/spaces\/([^/]+)(?:\/(delete|targets))?$/;
 /** 대화방 하나. `rooms`도 채팅 ID로 쓰지 않으므로 채팅 경로보다 먼저 본다. */
 const ROOM = /^\/api\/v1\/chats\/rooms\/([^/]+)(?:\/(delete|messages|agendas)(?:\/([^/]+)\/close)?)?$/;
+/** 자료 쪽에서 본 연결. 방 하나보다 먼저 본다. */
+const CHAT_ROOM_LINKS_PATH = "/api/v1/chats/rooms/links";
+const ROOM_LINK = /^\/api\/v1\/chats\/rooms\/([^/]+)\/agendas\/([^/]+)\/links(?:\/(remove))?$/;
 /** 방의 공통 지침·결정사항. */
 const ROOM_RULE = /^\/api\/v1\/chats\/rooms\/([^/]+)\/rules(?:\/([^/]+)(?:\/(delete))?)?$/;
 const THREAD = /^\/api\/v1\/chats\/([^/]+)(?:\/(messages|answer|retry|stop|rename|model|effort|delete|open|targets|preview|turns|pin|resolve|space))?$/;
@@ -197,6 +204,19 @@ export async function serveChat(
     return { status: 201, body: await service.createRoom(parseChatRoomInput(body)) };
   }
 
+  if (pathname === CHAT_ROOM_LINKS_PATH) {
+    only(method, "GET", "안건의 연결");
+    if (!service.roomLinks) return { status: 200, body: { schemaVersion: 1, revision: 0, items: [], supported: false } };
+    return tagged(await service.roomLinks(Object.keys(query).length ? parseChatRoomUnlink(query) : null), ifNoneMatch);
+  }
+  const link = ROOM_LINK.exec(pathname);
+  if (link) {
+    only(method, "POST", "안건의 연결");
+    none(query, "안건의 연결");
+    if (!service.addRoomLink || !service.removeRoomLink) throw noRooms();
+    const roomId = decodeURIComponent(link[1]!), agendaId = decodeURIComponent(link[2]!);
+    return { status: 200, body: link[3] ? await service.removeRoomLink(roomId, agendaId, parseChatRoomUnlink(body)) : await service.addRoomLink(roomId, agendaId, parseChatRoomLinkInput(body)) };
+  }
   const rule = ROOM_RULE.exec(pathname);
   if (rule) {
     only(method, "POST", "공통 지침·결정사항");

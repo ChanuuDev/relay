@@ -10,10 +10,10 @@ const ROUTES = /^\/api\/v1\/chats\/[A-Za-z0-9_-]{1,120}\/(targets|preview|turns|
 /** 스페이스 하나를 고치거나(POST) 지우고(POST), 그 스페이스에서 고를 봇을 읽는다(GET). 목록과 만들기(`/chats/spaces`)는 CHATS가 받는다. */
 const SPACES = /^\/api\/v1\/chats\/spaces\/[A-Za-z0-9_-]{1,120}(?:\/(delete|targets))?$/;
 /**
- * 대화방(Messenger) 하나: 읽기(GET)·고치기(POST), 지우기·말하기·안건 열기와 닫기·공통 지침과 결정사항(POST). 목록과 만들기(`/chats/rooms`)는 CHATS가 받는다.
+ * 대화방(Messenger) 하나: 읽기(GET)·고치기(POST), 지우기·말하기·안건 열기와 닫기·안건에 자료 잇기와 풀기·공통 지침과 결정사항(POST). 자료 쪽에서 본 연결(`/chats/rooms/links`)은 읽기만 한다. 목록과 만들기(`/chats/rooms`)는 CHATS가 받는다.
  * 봇이 자기 차례 안에서 쓰는 `/chats/rooms/self`는 그 PC의 CLI만 쓰므로 넘기지 않는다.
  */
-const ROOMS = /^\/api\/v1\/chats\/rooms\/([A-Za-z0-9_-]{1,120})(?:\/(delete|messages|agendas(?:\/[A-Za-z0-9_-]{1,120}\/close)?|rules(?:\/[A-Za-z0-9_-]{1,120}(?:\/delete)?)?))?$/;
+const ROOMS = /^\/api\/v1\/chats\/rooms\/([A-Za-z0-9_-]{1,120})(?:\/(delete|messages|agendas(?:\/[A-Za-z0-9_-]{1,120}\/(?:close|links(?:\/remove)?))?|rules(?:\/[A-Za-z0-9_-]{1,120}(?:\/delete)?)?))?$/;
 const BOTS_READ = /^\/api\/v1\/bots\/native\/(?:engines|usage|accounts|connectors|bot_[a-f0-9]{12}\/(?:commands|files|memory\/scopes|(?:soul|memory)\/history))$/;
 const BOTS_BOTH = /^\/api\/v1\/bots\/native(?:\/(?:skills|access)|\/bot_[a-f0-9]{12}(?:\/(?:soul|memory|skills|connectors|access|schedules(?:\/sch_[a-f0-9]{12})?))?)?$/;
 const BOTS_WRITE = /^\/api\/v1\/bots\/native\/(?:skills\/delete|accounts\/(?:select|snapshot|login(?:\/cancel)?|rename|delete)|connectors\/(?:rename|delete)|rate-limit\/resume|bot_[a-f0-9]{12}\/(?:delete|mcp|(?:soul|memory)\/restore|memory\/(?:delete|copy)|schedules\/sch_[a-f0-9]{12}\/(?:delete|run)))$/;
@@ -22,6 +22,7 @@ const BOTS_WRITE = /^\/api\/v1\/bots\/native\/(?:skills\/delete|accounts\/(?:sel
  *  연결 계정은 보기·이름 바꾸기·지우기와 봇에 주기만 넘긴다. OAuth 클라이언트 등록과 계정 연결은 그 PC의 화면에서만 한다. */
 export function pcChatRequest(method: string, pathname: string): boolean {
   const room = ROOMS.exec(pathname);
+  if (room?.[1] === "links") return method === "GET" && !room[2];
   if (room) return room[1] !== "self" && (method === "POST" || (method === "GET" && !room[2]));
   const space = SPACES.exec(pathname);
   if (space) return method === (space[1] === "targets" ? "GET" : "POST");

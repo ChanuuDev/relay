@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
 import { boardView, filterTasks, nextTask, parseTask, parseTaskBatch, parseTaskPlan, planTasks, resolveBlueprint, resolveTask, shortBlueprintRefs, stepTask, TASK_AGENTS, TASK_LOG_LABELS,
-  TASK_PROVIDERS, TASK_STATUS_LABELS, TASK_STATUSES, taskProgress, type BoardAction, type BoardApplied, type BoardView, type PlannerApplied, type Task, type TaskActor,
+  TASK_PROVIDERS, TASK_STATUS_LABELS, TASK_STATUSES, taskProgress, type BoardAction, type BoardApplied, type BoardView, type ChatRoomLinked, type PlannerApplied, type Task, type TaskActor,
   type TaskBatch, type TaskFilter, type TaskList, type TaskLogKind, type TaskProvider, type TaskStatus } from "@relay/core";
 import { loadConfig, type Config } from "../config";
 import { openDatabase } from "../db/database";
@@ -10,6 +10,7 @@ import { invalid, RelayError } from "../errors";
 import { loadBlueprints } from "../blueprint/blueprint-cli";
 import { turnGuard, type MaterialGuard } from "../bots/native/materials";
 import { noteTouches } from "../bots/native/touches";
+import { agendaLinkLines, agendasOf } from "../chat/agenda-links";
 import type { MemoIndex } from "../notes/memo";
 import { RemoteClient } from "../remote/client";
 import { PlannerStore } from "./planner.store";
@@ -182,7 +183,7 @@ export function logLine(entry: Task["log"][number]): string {
   return `- ${stamp(entry.at)} ${TASK_LOG_LABELS[entry.kind]}${who}${entry.text ? ` — ${entry.text.replace(/\s*\n\s*/g, " ")}` : ""}`;
 }
 /** Task 하나를 읽기 좋게 쓴다. titles는 메모 ID → 제목, 블루프린트 ID → 슬러그다. hint를 주면 맨 아래의 다음 명령 안내를 그 글로 바꾼다(빈 글이면 뺀다). */
-export function showText(task: Task, titles: Map<string, string>, hint?: string): string {
+export function showText(task: Task, titles: Map<string, string>, hint?: string, agendas: readonly ChatRoomLinked[] | null = null): string {
   const note = (id: string) => `${titles.get(id) ?? "메모"} · 메모 ID: ${id}`;
   const lines = [`# ${label(task)}`, "", `- ID: ${task.id}`,
     `- 상태: ${TASK_STATUS_LABELS[task.status]} · ${task.board ? `업무 보드 ${TASK_STATUS_LABELS[task.status]} 칸` : task.status === "done" ? "보드에 없음" : "인벤토리"}`,
@@ -195,6 +196,7 @@ export function showText(task: Task, titles: Map<string, string>, hint?: string)
     `- 만든 날: ${stamp(task.createdAt)}${task.completedAt ? ` · 완료: ${stamp(task.completedAt)}` : ""}`];
   if (task.memo.trim()) lines.push("", "## 내용", "", task.memo.trim());
   if (task.notes.length) lines.push("", "## 첨부 메모 (relay memo --find <ID>로 읽습니다)", "", ...task.notes.map((id) => `- ${note(id)}`));
+  lines.push(...agendaLinkLines(agendas));
   if (task.log.length) lines.push("", "## 작업 기록", "", ...task.log.map(logLine));
   const own = task.status === "todo" ? `시작: relay task start ${task.id.slice(0, 8)}`
     : task.status === "doing" ? `기록: relay task note ${task.id.slice(0, 8)} "<글>" · 끝: relay task done ${task.id.slice(0, 8)} --result "<결과>" (검토가 필요하면 review)` : "";
@@ -253,11 +255,12 @@ export function taskCommands(program: Command, tools: Tools) {
     .option("--board", "업무 보드에 있는 Task만").option("--inventory", "보드에 없는 Task만").option("--all", "완료한 Task도 함께")
     .action((o: FilterOptions & { all?: boolean }, c: Command) => listAction(o, c));
 
-  task.command("show <id>").description("Task 하나의 내용·첨부 메모·설계 메모·작업 기록")
+  task.command("show <id>").description("Task 하나의 내용·첨부 메모·설계 메모·관련 안건·작업 기록")
     .action(async (id: string, _o: unknown, c: Command) => {
       const config = loadConfig(c.optsWithGlobals().dataDir);
       const item = resolveTask((await withTasks(config, false, (access) => access.tasks())).items, id);
-      print(c, tools, { schemaVersion: 1, item }, showText(item, await namesFor(tools, config, item)));
+      const [names, agendas] = await Promise.all([namesFor(tools, config, item), agendasOf(config, "task", item.id)]);
+      print(c, tools, { schemaVersion: 1, item, ...(agendas ? { agendas } : {}) }, showText(item, names, undefined, agendas));
     });
 
   const collect = (value: string, list: string[]) => [...list, value];

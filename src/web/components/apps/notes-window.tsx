@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
+import { AgendaButton } from "./agenda-links";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { AppIcon } from "../desktop/app-icons";
@@ -1029,6 +1030,7 @@ function DesktopNoteEditor({ note, items, onBack, onGraph, onOpen, onCopyId, onM
       <BackButton onBack={onBack} onGraph={onGraph} />
       <Crumbs items={items} parentId={note.parentId} onOpen={onOpen} />
       <time className="note-time" dateTime={new Date(note.updatedAt).toISOString()}>{dateFormat.format(note.updatedAt)}</time>
+      <AgendaButton key={note.id} target={{ kind: "note", id: note.id, title: labelOf(note) }} />
       <CopyIdButton kind="note" onCopy={onCopyId} />
     </div>
     {isFileNote(note) ? <NoteFileView note={note} /> : <NoteDocument note={note} />}

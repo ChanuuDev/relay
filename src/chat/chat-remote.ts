@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { CHAT_ROUTING_VERSION, DEVICE_PATH, spaceFolderName, workDirUnusable } from "@relay/core";
 import type {
-  ChatRoom, ChatRoomAgendaClose, ChatRoomAgendaOpen, ChatRoomDeleted, ChatRoomDetail, ChatRoomInput, ChatRoomPatch, ChatRoomRuleDrop, ChatRoomRuleInput, ChatRoomRulePatch, ChatRoomSay, ChatRoomSelf, ChatRoomSelfResponse, ChatRoomsResponse,
+  ChatRoom, ChatRoomAgendaClose, ChatRoomAgendaOpen, ChatRoomDeleted, ChatRoomDetail, ChatRoomInput, ChatRoomLinkInput, ChatRoomLinksResponse, ChatRoomPatch, ChatRoomRuleDrop, ChatRoomRuleInput, ChatRoomRulePatch, ChatRoomSay, ChatRoomSelf, ChatRoomSelfResponse, ChatRoomUnlink, ChatRoomsResponse,
   ChatAnswerInput, ChatAttachment, ChatBotsResponse, ChatDetailResponse, ChatListResponse, ChatOpening, ChatPinInput, ChatPreviewInput, ChatPreviewResponse, ChatReceipt, ChatResolveInput, ChatRunRef, ChatSendInput,
   ChatSpaceDeleted, ChatSpaceInput, ChatSpaceMove, ChatSpacePatch, ChatSpaceResponse, ChatSpacesResponse, ChatStartInput, ChatSteerInput, ChatTargetsResponse, ChatTurnInput, ChatUploadInput, NativeBotEffort, WorkDirIssue,
 } from "@relay/core";
@@ -224,6 +224,10 @@ export class RemoteChatService implements ChatApiService {
 
   async openAgenda(id: string, input: ChatRoomAgendaOpen): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, "agendas"), input)); }
   async closeAgenda(id: string, agendaId: string, input: ChatRoomAgendaClose): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, `agendas/${encodeURIComponent(agendaId)}/close`), input)); }
+  /** 이 PC의 방에서 찾는다(방 목록과 같다). */
+  roomLinks(of: ChatRoomUnlink | null): Promise<ChatRoomLinksResponse> { return this.link.read(`${ROOMS}/links?${new URLSearchParams({ device: this.link.deviceId, ...(of ?? {}) })}`); }
+  async addRoomLink(id: string, agendaId: string, input: ChatRoomLinkInput): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, `agendas/${encodeURIComponent(agendaId)}/links`), input)); }
+  async removeRoomLink(id: string, agendaId: string, input: ChatRoomUnlink): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, `agendas/${encodeURIComponent(agendaId)}/links/remove`), input)); }
   async addRule(id: string, input: ChatRoomRuleInput): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, "rules"), input)); }
   async updateRule(id: string, ruleId: string, patch: ChatRoomRulePatch): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, `rules/${encodeURIComponent(ruleId)}`), patch)); }
   async removeRule(id: string, ruleId: string, input: ChatRoomRuleDrop): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, `rules/${encodeURIComponent(ruleId)}/delete`), input)); }

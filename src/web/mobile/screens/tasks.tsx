@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronRight, CircleUser, DraftingCompass, Folder, FolderX, Layers, ListTodo, Plus, Search, SquareCheckBig, Workflow, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
+import { botNamesOf, useAgendasOf } from "../../lib/agenda-links";
 import { PlannerNotice, PlannerSync, PlannerUndo, ProviderMark, TaskForm, type LabelledBundle } from "../../components/apps/planner-common";
 import { agentLabel, PROVIDER_ORDER, TASK_STATUS_LABELS, taskLabel, usePlanner, type Task } from "../../lib/planner";
 import { closePanel, openPanel } from "../nav";
@@ -145,8 +146,9 @@ export function MobileTasks({ all, visible, filters, projects, bundles, ready, o
   </div>;
 }
 
-/** 제목 아래의 짧은 설명: 시작했거나 검토 중인 것, 프로젝트. */
+/** 제목 아래의 짧은 설명: 시작했거나 검토 중인 것, 프로젝트, 안건에서 맡은 봇. */
 function TaskNote({ task, project }: { task: Task; project: boolean }) {
-  const text = [task.status === "doing" || task.status === "review" ? TASK_STATUS_LABELS[task.status] : "", project ? task.project.trim() : ""].filter(Boolean).join(" · ");
+  const bots = botNamesOf(useAgendasOf("task", task.id));
+  const text = [task.status === "doing" || task.status === "review" ? TASK_STATUS_LABELS[task.status] : "", project ? task.project.trim() : "", bots.length ? `담당 ${bots.join(", ")}` : ""].filter(Boolean).join(" · ");
   return text ? <small>{text}</small> : null;
 }

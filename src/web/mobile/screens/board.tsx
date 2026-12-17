@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Archive, Check, CircleCheck, CircleDashed, CircleDot, Ellipsis, Eye, Inbox, Paperclip, type LucideIcon } from "lucide-react";
 import { TASK_STATUSES } from "@relay/core";
 import { Button } from "../../components/ui/button";
+import { AgendaMark } from "../../components/apps/agenda-links";
 import { PlannerNotice, PlannerSync, PlannerUndo, ProviderMark, TaskForm, type LabelledBundle } from "../../components/apps/planner-common";
 import { agentLabel, lastLog, TASK_LOG_LABELS, TASK_STATUS_LABELS, taskLabel, usePlanner, type BoardScope, type Task, type TaskStatus } from "../../lib/planner";
 import { closePanel, openPanel } from "../nav";
@@ -52,6 +53,7 @@ export function MobileBoard({ tasks, columns, inventory, inventoryTotal, scope, 
             <label className="m-state" data-status={task.board ? task.status : "inventory"}><select value={task.board ? task.status : "inventory"} aria-label={`‘${taskLabel(task)}’ 상태`} onChange={(event) => movePlace(task, event.target.value as BoardPlace)}>
               {places.map((key) => <option key={key} value={key}>{nameOf(key)}</option>)}</select></label>
             {task.notes.length > 0 && <span className="m-board-flag" aria-label={`첨부 메모 ${task.notes.length}개`}><Paperclip aria-hidden="true" />{task.notes.length}</span>}
+            <AgendaMark kind="task" id={task.id} />
             <span className="m-gap" />
             {task.provider && <span title={agentLabel(task.provider)}><ProviderMark provider={task.provider} size={22} /></span>}
             <button type="button" className="m-icon" aria-label={`‘${taskLabel(task)}’ 더 보기`} aria-haspopup="menu" onClick={() => onMenu(task)}><Ellipsis aria-hidden="true" /></button>

@@ -2830,6 +2830,41 @@ form.files-path { flex: 1; min-width: 0; }
 .planner-attach { color: var(--primary); }
 .planner-attach svg { width: 13px; height: 13px; }
 
+/* 관련 안건: 이 자료를 이은 Messenger 안건마다 한 줄. 줄을 누르면 그 대화방이 열리고, 오른쪽에서 담당 봇을 고른다. */
+.agenda-links { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.agenda-links[data-busy] .agenda-link-list { opacity: .6; pointer-events: none; }
+.agenda-link-list { display: flex; flex-direction: column; gap: 4px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.agenda-link { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 2px 6px 2px 2px; border: 1px solid var(--glass-control-border); border-radius: 10px; background: var(--glass-control-fill); }
+.agenda-link-open { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 4px 8px; border-radius: 8px; color: var(--foreground); text-align: left; transition: background-color .15s ease-out; }
+.agenda-link-open:hover { background: var(--glass-control-hover); }
+.agenda-link-open > svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--primary); }
+.agenda-link[data-state="done"] .agenda-link-open > svg { color: var(--status-done); }
+.agenda-link-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.agenda-link-text > :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agenda-link-text > strong { font-size: var(--fs-12); font-weight: 600; }
+.agenda-link-text > small { font-size: var(--fs-11); color: var(--glass-text-muted); }
+.agenda-link .agenda-link-bot[data-slot="select-trigger"] { width: auto; max-width: 11em; height: 26px; flex-shrink: 0; padding-left: 8px; border-color: transparent; background: transparent; box-shadow: none; font-size: var(--fs-12); }
+.agenda-link .agenda-link-bot[data-slot="select-trigger"]:hover { background: var(--glass-control-hover); }
+.agenda-link-role { flex-shrink: 0; font-size: var(--fs-11); color: var(--glass-text-muted); }
+.agenda-link-remove { display: grid; place-items: center; width: 24px; height: 24px; flex-shrink: 0; border-radius: 6px; color: var(--glass-text-muted); transition: background-color .15s ease-out, color .15s ease-out; }
+.agenda-link-remove:hover { background: var(--glass-control-hover); color: var(--foreground); }
+.agenda-link-remove svg { width: 12px; height: 12px; }
+:is(.agenda-link-open, .agenda-link-remove):focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
+.agenda-mark { display: inline-flex; align-items: center; gap: 4px; min-width: 0; flex-shrink: 1; max-width: 11em; color: var(--primary); font-weight: 500; font-size: var(--fs-11); }
+.agenda-mark svg { width: 12px; height: 12px; flex-shrink: 0; }
+.agenda-mark > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agenda-picker-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 2px 16px 8px 20px; }
+.agenda-picker-head > strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-13); font-weight: 600; }
+.agenda-picker-head > [data-slot="button"] { margin-left: -8px; }
+.agenda-picker-head .planner-select-trigger[data-slot="select-trigger"] { width: auto; max-width: 12em; }
+.agenda-picker-head > .cal-error { flex-basis: 100%; }
+.planner-picker.agenda-dialog { height: auto; max-height: min(520px, calc(100vh - 64px)); }
+.agenda-dialog > .agenda-links { padding: 4px 16px 18px 20px; overflow-y: auto; }
+.agenda-dialog-empty { margin: 2px 20px 8px; font-size: var(--fs-12); line-height: 1.6; color: var(--glass-text-muted); word-break: keep-all; }
+.notes-agenda { flex-shrink: 1; min-width: 0; max-width: 18em; color: inherit; font-size: inherit; }
+.notes-agenda > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notes-agenda svg { width: 12px; height: 12px; }
+
 /* Task 편집기(불투명 --background 위 깔끔한 속성·메모 그룹 카드) */
 .planner-form { display: flex; flex-direction: column; gap: 14px; padding: 20px 24px 18px; max-width: 820px; width: 100%; margin: 0 auto; }
 .planner-form-title { display: flex; align-items: center; gap: 12px; padding-bottom: 4px; }
@@ -5622,6 +5657,7 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   font: inherit; font-size: var(--fs-11); box-shadow: 0 0 0 1px var(--glass-control-border); transition: background-color .12s ease-out; }
 .msgr-link:hover { background: var(--accent); }
 .msgr-link > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msgr-link > small { flex-shrink: 0; max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-10); color: var(--muted-foreground); }
 .msgr-link svg { width: 12px; height: 12px; flex-shrink: 0; color: var(--primary); }
 .msgr-link[data-kind="note"] svg { color: #e0a100; }
 .msgr-link[data-kind="event"] svg { color: #e5484d; }

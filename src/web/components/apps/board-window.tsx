@@ -10,6 +10,8 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { agentLabel, bundleKey, inBundle, lastLog, openTask, TASK_LOG_LABELS, TASK_STATUS_LABELS, taskLabel, usePlanner, type Task, type TaskStatus } from "../../lib/planner";
 import { MobileBoard } from "../../mobile/screens/board";
 import { useMobileApp } from "../../mobile/slots";
+import { useAgendasOf } from "../../lib/agenda-links";
+import { AgendaMark, AgendaWatch } from "./agenda-links";
 import { bundleOption, PlannerNotice, PlannerSelect, PlannerSync, PlannerUndo, ProviderMark, QuickAdd, StatusDot, TaskDialog, useBundles } from "./planner-common";
 
 const DRAG_TYPE = "application/x-relay-task";
@@ -33,7 +35,7 @@ function Card({ task, dragging, menuOpen, onOpen, onMenu, onKey, onDragStart, on
   onOpen: () => void; onMenu: (left: number, top: number) => void; onKey: (event: KeyboardEvent<HTMLLIElement>) => void;
   onDragStart: (event: DragEvent<HTMLLIElement>) => void; onDragEnd: () => void;
 }) {
-  const log = lastLog(task);
+  const log = lastLog(task), agendas = useAgendasOf("task", task.id);
   return <li className="board-card" data-id={task.id} data-status={task.status} draggable tabIndex={0} aria-roledescription="끌 수 있는 카드"
     aria-label={`${taskLabel(task)}${task.provider ? `, ${agentLabel(task.provider)}` : ""}`}
     title={inventory ? "끌어서 보드 칸에 놓기 · Enter로 열기" : "끌어서 옮기기 · Alt+←/→ 칸 이동 · Alt+↑/↓ 순서 · Enter로 열기"}
@@ -44,11 +46,12 @@ function Card({ task, dragging, menuOpen, onOpen, onMenu, onKey, onDragStart, on
     {!inventory && (log?.text
       ? <span className="board-card-memo board-card-log" data-kind={log.kind} title={`${TASK_LOG_LABELS[log.kind]}: ${log.text}`}><b>{TASK_LOG_LABELS[log.kind]}</b>{log.text.split("\n")[0]}</span>
       : task.memo.trim() && <span className="board-card-memo">{task.memo.trim().split("\n")[0]}</span>)}
-    {(task.project.trim() || task.notes.length > 0 || task.provider || bundle) && <span className="board-card-meta">
+    {(task.project.trim() || task.notes.length > 0 || task.provider || bundle || agendas.length > 0) && <span className="board-card-meta">
       {task.project.trim() && <span className="planner-project">{task.project.trim()}</span>}
       {bundle && <span className="planner-bundle-tag" title={`${bundle.kind === "design" ? "설계 메모" : "블루프린트"}: ${bundle.label}`}>
         {bundle.kind === "design" ? <DraftingCompass aria-hidden="true" /> : <Workflow aria-hidden="true" />}<span>{bundle.label}</span></span>}
       {task.notes.length > 0 && <span className="board-card-flag" title={`첨부 메모 ${task.notes.length}개`}><Paperclip aria-hidden="true" />{task.notes.length}</span>}
+      <AgendaMark kind="task" id={task.id} />
       {task.provider && <span className="board-card-agent" title={agentLabel(task.provider)}><ProviderMark provider={task.provider} size={16} /></span>}
     </span>}
     {inventory && <button type="button" className="board-card-place" aria-label={`${taskLabel(task)} 보드에 올리기`} title="할 일 칸에 올리기"
@@ -220,6 +223,7 @@ export function BoardWindow({ copy }: { copy: (value: string) => void }) {
   const menuView = menu && <DesktopMenu key={menu.id} items={menuItems(menu.task)} position={{ left: menu.left, top: Math.max(8, Math.min(menu.top, window.innerHeight - 320)) }}
     leaving={menuLeaving} onClose={closeMenu} onExited={menuExited} />;
   if (mobile) return <Window id="board" bodyClassName="planner-body">
+    <AgendaWatch />
     <MobileBoard tasks={{ all: everything, scoped: all }} columns={columns} inventory={inventory} inventoryTotal={inventoryTotal} scope={scope} setScope={setScope} projects={projects} bundles={bundles} bundleOf={bundleOf}
       query={query} setQuery={setQuery} ready={status === "ready"} copy={copy} onMenu={(task) => openMenu(task, 0, 0)} onClearDone={() => clearDone(columns[3]!.items)}
       onAdd={(title, place) => usePlanner.getState().createTask({ title, ...(place === "inventory" ? {} : { status: place, board: true }), ...scopeInit() })} />
@@ -238,6 +242,7 @@ export function BoardWindow({ copy }: { copy: (value: string) => void }) {
       <button type="button" role="tab" aria-selected={pane === "board"} onClick={() => setPane("board")}>보드</button>
       <button type="button" role="tab" aria-selected={pane === "inventory"} onClick={() => setPane("inventory")}>인벤토리<span className="planner-count">{inventoryTotal}</span></button>
     </div></>} />}>
+    <AgendaWatch />
     <PlannerNotice />
     <SplitView name="board" label="인벤토리" position="end" className="board-layout" data-pane={pane} defaultWidth={288} minWidth={220} maxWidth={420} minMain={420} side={
       <aside className="board-inventory material-chrome" aria-label="인벤토리" data-drop={drop?.target === "inventory" ? "" : undefined}

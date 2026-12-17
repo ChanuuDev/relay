@@ -56,8 +56,17 @@ export type ChatRoomCall = { id: string | null; kind: ChatRoomCallKind; state: C
 
 export const ROOM_LINK_KINDS = ["task", "note", "event"] as const;
 export type ChatRoomLinkKind = (typeof ROOM_LINK_KINDS)[number];
-/** 안건에 이어 둔 Relay 자료(Task·메모·일정). 제목은 이을 때의 것이다. */
-export type ChatRoomLink = { kind: ChatRoomLinkKind; id: string; title: string };
+/** 안건에 이어 둔 Relay 자료(Task·메모·일정). 제목은 이을 때의 것이다. bot은 그 자료를 맡은 봇으로, 이을 때 정하고 비우면 이은 봇이다(사용자가 이으며 비우면 없다). */
+export type ChatRoomLink = { kind: ChatRoomLinkKind; id: string; title: string; bot?: { botId: string; name: string } };
+/** 자료를 안건에 이을 때 보내는 것. bot은 방에 있는 봇의 이름이나 ID다. 이미 이은 자료를 다시 이으며 비우면 담당을 그대로 두고, null이면 담당을 비운다. */
+export type ChatRoomLinkInput = { kind: ChatRoomLinkKind; id: string; title: string; bot?: string | null };
+export type ChatRoomUnlink = { kind: ChatRoomLinkKind; id: string };
+/** 자료 쪽에서 본 연결 하나. 한 자료가 여러 안건에 이어질 수 있다. */
+export type ChatRoomLinked = { room: { id: string; name: string }; agenda: { id: string; number: number; title: string; state: "open" | "done" }; link: ChatRoomLink };
+/** 자료에 이어진 안건들. 열린 안건이 앞, 그 안에서는 새것이 앞이다. more는 실은 것 말고도 더 있다는 뜻이고, supported가 false면 이 저장소는 대화방을 두지 않는다. */
+export type ChatRoomLinksResponse = { schemaVersion: 1; revision: number; items: ChatRoomLinked[]; more?: boolean; supported?: boolean };
+/** 자료를 정하지 않고 물었을 때 한 번에 주는 연결의 수. */
+export const MAX_ROOM_LINKED = 2_000;
 
 /** 안건을 열거나 닫은 쪽. schedule은 방 예약이다. */
 export type ChatRoomActor =
@@ -142,7 +151,7 @@ export type ChatRoomNotice =
   | { kind: "host-changed"; from: string | null; to: string | null }
   | { kind: "bots-changed"; joined: string[]; left: string[]; by?: ChatRoomActor }
   | { kind: "calls-cancelled"; number: number; count: number }
-  | { kind: "linked"; by: ChatRoomActor; link: ChatRoomLink; number: number }
+  | { kind: "linked" | "unlinked"; by: ChatRoomActor; link: ChatRoomLink; number: number }
   /** 공통 지침이나 결정사항이 바뀌었다. carried는 스페이스를 바꾼 뒤 그 글을 새 스페이스로 넘긴 것이다. number는 글의 번호다. */
   | { kind: "rule"; change: "added" | "edited" | "removed" | "carried"; rule: ChatRoomRuleKind; number: number; text: string; by: ChatRoomActor };
 
@@ -203,7 +212,7 @@ export type ChatRoomSelf =
   | { chatId: string; botId: string; action: "show" }
   | { chatId: string; botId: string; action: "history"; limit: number }
   | { chatId: string; botId: string; action: "agenda-done"; result: string | null; agenda?: number }
-  | { chatId: string; botId: string; action: "link"; link: ChatRoomLink; agenda?: number }
+  | { chatId: string; botId: string; action: "link"; link: ChatRoomLinkInput; agenda?: number }
   /** 방의 다른 봇을 부른다. to는 봇의 이름이나 ID다. wait면 결과를 부른 봇에게 새 차례로 돌려주지 않는다(CLI가 기다려 받는다). */
   | { chatId: string; botId: string; action: "call"; kind: "assign" | "ask"; to: string; text: string; wait: boolean; requestId: string }
   /** 부른 호출의 결과를 묻는다. detach면 더 기다리지 않겠다는 뜻이라, 아직 끝나지 않은 호출의 결과를 새 차례로 돌려받게 바꾼다. */
@@ -349,12 +358,23 @@ export function parseChatRoomRuleDrop(value: unknown): ChatRoomRuleDrop {
   return ruleVersion(body.expectedVersion);
 }
 
-function linkOf(value: unknown): ChatRoomLink {
+/** 자료의 종류와 ID. 조회의 query(`kind`·`id`)와 풀기도 이 꼴이다. */
+export function parseChatRoomUnlink(value: unknown): ChatRoomUnlink {
   const body = record(value);
-  only(body, ["kind", "id", "title"], "link");
+  only(body, ["kind", "id"]);
+  if (!ROOM_LINK_KINDS.includes(body.kind as ChatRoomLinkKind)) invalid(`kind: ${ROOM_LINK_KINDS.join(", ")} 가운데 하나여야 합니다.`);
+  return { kind: body.kind as ChatRoomLinkKind, id: id(body.id, "id") };
+}
+
+export function parseChatRoomLinkInput(value: unknown): ChatRoomLinkInput {
+  const body = record(value);
+  only(body, ["kind", "id", "title", "bot"], "link");
   if (!ROOM_LINK_KINDS.includes(body.kind as ChatRoomLinkKind)) invalid(`link.kind: ${ROOM_LINK_KINDS.join(", ")} 가운데 하나여야 합니다.`);
   const title = typeof body.title === "string" ? body.title.replace(/[\x00-\x1f\x7f]+/g, " ").trim() : "";
-  return { kind: body.kind as ChatRoomLinkKind, id: id(body.id, "link.id"), title: Array.from(title).slice(0, MAX_ROOM_LINK_TITLE).join("") };
+  return {
+    kind: body.kind as ChatRoomLinkKind, id: id(body.id, "link.id"), title: Array.from(title).slice(0, MAX_ROOM_LINK_TITLE).join(""),
+    ...(body.bot === undefined ? {} : { bot: body.bot === null ? null : line(body.bot, "link.bot", 120) }),
+  };
 }
 
 export function parseChatRoomSelf(value: unknown): ChatRoomSelf {
@@ -366,7 +386,7 @@ export function parseChatRoomSelf(value: unknown): ChatRoomSelf {
     case "show": return { ...base, action: "show" };
     case "history": return { ...base, action: "history", limit: body.limit === undefined || body.limit === null ? 30 : numberOf(body.limit, "limit", 200) };
     case "agenda-done": return { ...base, action: "agenda-done", result: resultOf(body.result), ...agenda };
-    case "link": return { ...base, action: "link", link: linkOf(body.link), ...agenda };
+    case "link": return { ...base, action: "link", link: parseChatRoomLinkInput(body.link), ...agenda };
     case "call": {
       if (body.kind !== "assign" && body.kind !== "ask") invalid("kind: assign, ask 가운데 하나여야 합니다.");
       if (typeof body.text !== "string" || !body.text.trim() || Array.from(body.text).length > MAX_ROOM_CALL_TEXT || TEXT_CONTROL.test(body.text)) invalid(`text: 비어 있지 않은 ${MAX_ROOM_CALL_TEXT.toLocaleString("en-US")}자 이내 글이어야 합니다.`);

@@ -1,9 +1,15 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Res } from "@nestjs/common";
 import type { Response } from "express";
-import { RelayError, parseChatRoomAgendaClose, parseChatRoomAgendaOpen, parseChatRoomInput, parseChatRoomPatch, parseChatRoomRuleDrop, parseChatRoomRuleInput, parseChatRoomRulePatch, parseChatRoomSay, parseChatRoomSelf } from "@relay/core";
+import { RelayError, parseChatRoomAgendaClose, parseChatRoomAgendaOpen, parseChatRoomInput, parseChatRoomLinkInput, parseChatRoomPatch, parseChatRoomRuleDrop, parseChatRoomRuleInput, parseChatRoomRulePatch, parseChatRoomSay, parseChatRoomSelf, parseChatRoomUnlink } from "@relay/core";
 import { Auth, type AuthContext } from "../common/decorators.js";
 import { ChatService } from "./chat.service.js";
 import { RoomService } from "./room.service.js";
+
+function deviceOf(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(value)) throw new RelayError("INVALID_ARGUMENT", "device: 기기 식별자가 올바르지 않습니다.");
+  return value;
+}
 
 /**
  * 대화방(Messenger). 채팅과 같은 저장 번호(ETag)를 쓰므로 바뀌지 않았으면 304로 답한다. 봇의 답은 그 봇의 숨은 채팅에서 돌기 때문에
@@ -18,8 +24,8 @@ export class RoomController {
   async list(@Auth() auth: AuthContext, @Query() query: Record<string, unknown>, @Headers("if-none-match") known: string | undefined, @Res() response: Response) {
     const { device, ...rest } = query;
     if (Object.keys(rest).length) throw new RelayError("INVALID_ARGUMENT", "이 요청은 device 말고는 query를 받지 않습니다.");
-    if (device !== undefined && (typeof device !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(device))) throw new RelayError("INVALID_ARGUMENT", "device: 기기 식별자가 올바르지 않습니다.");
-    await this.tagged(auth, known, response, () => this.rooms.list(auth.userId, (device as string | undefined) ?? null));
+    const only = deviceOf(device);
+    await this.tagged(auth, known, response, () => this.rooms.list(auth.userId, only));
   }
 
   @Post()
@@ -36,6 +42,13 @@ export class RoomController {
     if (Object.keys(rest).length) throw new RelayError("INVALID_ARGUMENT", "이 요청은 ago 말고는 query를 받지 않습니다.");
     if (typeof ago !== "string" || !/^\d{1,12}$/.test(ago)) throw new RelayError("INVALID_ARGUMENT", "ago: 0 이상의 밀리초여야 합니다.");
     return this.rooms.agendaFeed(auth.userId, Number(ago));
+  }
+
+  /** Task·메모·일정 쪽에서 본 관련 안건과 담당 봇. kind와 id를 함께 주면 그 자료의 것만, device를 주면 그 PC의 방에서만 찾는다. */
+  @Get("links")
+  async links(@Auth() auth: AuthContext, @Query() query: Record<string, unknown>, @Headers("if-none-match") known: string | undefined, @Res() response: Response) {
+    const { device, ...rest } = query, only = deviceOf(device), of = Object.keys(rest).length ? parseChatRoomUnlink(rest) : null;
+    await this.tagged(auth, known, response, () => this.rooms.links(auth.userId, of, only));
   }
 
   @Get(":id")
@@ -58,6 +71,12 @@ export class RoomController {
 
   @Post(":id/agendas/:agenda/close") @HttpCode(200)
   closeAgenda(@Auth() auth: AuthContext, @Param("id") id: string, @Param("agenda") agenda: string, @Body() body: unknown) { return this.rooms.closeAgenda(auth.userId, id, agenda, parseChatRoomAgendaClose(body)); }
+
+  @Post(":id/agendas/:agenda/links") @HttpCode(200)
+  addLink(@Auth() auth: AuthContext, @Param("id") id: string, @Param("agenda") agenda: string, @Body() body: unknown) { return this.rooms.addLink(auth.userId, id, agenda, parseChatRoomLinkInput(body)); }
+
+  @Post(":id/agendas/:agenda/links/remove") @HttpCode(200)
+  removeLink(@Auth() auth: AuthContext, @Param("id") id: string, @Param("agenda") agenda: string, @Body() body: unknown) { return this.rooms.removeLink(auth.userId, id, agenda, parseChatRoomUnlink(body)); }
 
   @Post(":id/rules")
   addRule(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.rooms.addRule(auth.userId, id, parseChatRoomRuleInput(body)); }

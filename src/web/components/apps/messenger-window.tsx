@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog, Popover } from "radix-ui";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, AtSign, CalendarClock, CalendarDays, Check, ChevronDown, CircleCheckBig, CircleDot, Crown, FileText, FolderOpen, Hand, History, Hourglass, Layers, ListTodo, MessageCircleQuestion, MessagesSquare, Plus, RefreshCw, Reply, ScrollText, Send, Settings2, Square, Trash2, TriangleAlert, Upload, Users, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, AtSign, CalendarClock, CalendarDays, Check, ChevronDown, CircleCheckBig, CircleDot, Crown, FileText, FolderOpen, Hand, History, Hourglass, Layers, ListTodo, MessageCircleQuestion, MessagesSquare, Plus, RefreshCw, Reply, ScrollText, Send, Settings2, Square, Trash2, TriangleAlert, Unlink, Upload, Users, X } from "lucide-react";
 import { MAX_ROOM_AGENDA_TITLE, MAX_ROOM_BOTS, MAX_ROOM_NAME, MAX_ROOM_RESULT, MAX_ROOM_TARGETS, NATIVE_BOT_ENGINE_LABELS, roomMentions, type ChatRoomActor, type ChatRoomAgenda, type ChatRoomBot, type ChatRoomCallState, type ChatRoomLink, type ChatRoomNotice, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
 import { SplitView } from "../desktop/split-view";
@@ -287,7 +287,7 @@ function openLink(link: ChatRoomLink) {
 }
 function LinkChip({ link }: { link: ChatRoomLink }) {
   const Icon = LINK_ICONS[link.kind];
-  return <button type="button" className="msgr-link" data-kind={link.kind} title={`${LINK_LABELS[link.kind]} 열기: ${link.title}`} onClick={() => openLink(link)}><Icon aria-hidden="true" /><span>{link.title || LINK_LABELS[link.kind]}</span></button>;
+  return <button type="button" className="msgr-link" data-kind={link.kind} title={`${LINK_LABELS[link.kind]} 열기: ${link.title}${link.bot ? ` · 담당 ${link.bot.name}` : ""}`} onClick={() => openLink(link)}><Icon aria-hidden="true" /><span>{link.title || LINK_LABELS[link.kind]}</span>{link.bot && <small>{link.bot.name}</small>}</button>;
 }
 
 /** 대화 위의 띠: 지금 안건과 그 자료, 안건 목록, 방의 봇. compact는 머리 줄이 없는 화면(모바일)이라 설정 단추도 여기에 둔다. */
@@ -432,7 +432,7 @@ function AgendaOpenDialog({ roomId, open, onOpened, onClose }: { roomId: string;
 const RULE_LABELS = { guide: "공통 지침", decision: "결정사항" } as const;
 const RULE_CHANGES = { added: "추가", edited: "고침", removed: "뺌", carried: "이 스페이스로 넘김" } as const;
 /** 방에서 일어난 일 한 줄(안건·스페이스·매니저·참여 봇·자료). */
-function noticeText(notice: ChatRoomNotice): { icon: ReactNode; body: ReactNode; note?: string | null } {
+function noticeText(notice: ChatRoomNotice): { icon: ReactNode; body: ReactNode; note?: string | null } | null {
   switch (notice.kind) {
     case "agenda-opened": return { icon: <CircleDot aria-hidden="true" />, body: <><b>안건 #{notice.number}</b><span>{notice.title}</span><small>{actorDid(notice.by)} 엶</small></> };
     case "agenda-closed": return { icon: <CircleCheckBig aria-hidden="true" />, body: <><b>안건 #{notice.number} 종료</b><span>{notice.title}</span><small>{actorDid(notice.by)} 끝냄</small></>, note: notice.result ?? null };
@@ -441,12 +441,16 @@ function noticeText(notice: ChatRoomNotice): { icon: ReactNode; body: ReactNode;
     case "bots-changed": return { icon: <Users aria-hidden="true" />, body: <><b>참여 봇 변경</b><span>{[notice.joined.length ? `들어옴: ${notice.joined.join(", ")}` : null, notice.left.length ? `나감: ${notice.left.join(", ")}` : null].filter(Boolean).join(" · ")}</span>{notice.by && <small>{actorDid(notice.by)} 들임</small>}</> };
     case "calls-cancelled": return { icon: <Hourglass aria-hidden="true" />, body: <><b>기다리던 호출 {notice.count}건 취소</b><span>안건 #{notice.number}이 끝나 보내지 않았습니다</span></> };
     case "linked": return { icon: <FileText aria-hidden="true" />, body: <><b>{LINK_LABELS[notice.link.kind]} 연결</b><span>{notice.link.title}</span><small>안건 #{notice.number} · {actorName(notice.by)}</small></> };
+    case "unlinked": return { icon: <Unlink aria-hidden="true" />, body: <><b>{LINK_LABELS[notice.link.kind]} 연결 해제</b><span>{notice.link.title}</span><small>안건 #{notice.number} · {actorName(notice.by)}</small></> };
     case "rule": return { icon: <ScrollText aria-hidden="true" />, body: <><b>{RULE_LABELS[notice.rule]} {RULE_CHANGES[notice.change]}</b><span>#{notice.number}</span><small>{actorName(notice.by)}</small></>, note: notice.text };
+    // 더 새 저장소가 보낸 모르는 알림은 건너뛴다.
+    default: return null;
   }
 }
 function NoticeLine({ message }: { message: ChatRoomMessage }) {
-  if (!message.notice) return null;
-  const { icon, body, note } = noticeText(message.notice);
+  const told = message.notice && noticeText(message.notice);
+  if (!message.notice || !told) return null;
+  const { icon, body, note } = told;
   return <div className="msgr-notice" data-message-id={message.id} data-kind={message.notice.kind} role="note">
     <div className="chat-switch"><span className="chat-switch-body">{icon}{body}</span></div>
     {note && <p className="msgr-notice-result">{note}</p>}

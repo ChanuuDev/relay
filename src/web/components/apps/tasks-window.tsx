@@ -8,6 +8,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { agentLabel, bundleKey, inBundle, PROVIDER_ORDER, TASK_STATUS_LABELS, taskLabel, usePlanner, type Task } from "../../lib/planner";
 import { MobileTasks, type TaskView as View } from "../../mobile/screens/tasks";
 import { useMobileApp } from "../../mobile/slots";
+import { AgendaMark, AgendaWatch } from "./agenda-links";
 import { bundleOption, PlannerNotice, PlannerSelect, PlannerSync, PlannerUndo, ProviderMark, QuickAdd, StatusDot, TaskForm, useBundles } from "./planner-common";
 
 const VIEWS: Array<{ id: View; label: string }> = [{ id: "open", label: "진행 중" }, { id: "done", label: "완료" }, { id: "all", label: "전체" }];
@@ -75,6 +76,7 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
   );
 
   if (mobile) return <Window id="tasks" bodyClassName="planner-body">
+    <AgendaWatch />
     <MobileTasks all={all} visible={visible} projects={projects} bundles={bundles} ready={status === "ready"} onAdd={add} copy={copy}
       filters={{ view, setView, query, setQuery, project, setProject, agent, setAgent, bundle, setBundle }} />
   </Window>;
@@ -86,6 +88,7 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
       <span>완료 {counts.done}</span>
     </div> : undefined
   } />}>
+    <AgendaWatch />
     <PlannerNotice />
     <SplitView name="tasks" label="Task 목록" className="tasks-layout" data-pane={pane} defaultWidth={360} minWidth={280} maxWidth={560} minMain={340} side={
       <aside className="tasks-sidebar material-chrome" aria-label="Task 목록">
@@ -121,6 +124,7 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
                 {task.board && <span className="tasks-row-flag" title="업무 보드에 있음"><KanbanSquare aria-hidden="true" /></span>}
                 {task.project.trim() && <span className="planner-project">{task.project.trim()}</span>}
                 {task.notes.length > 0 && <span className="tasks-row-flag" title={`첨부 메모 ${task.notes.length}개`}><Paperclip aria-hidden="true" />{task.notes.length}</span>}
+                <AgendaMark kind="task" id={task.id} />
                 {task.design ? <span className="planner-bundle-tag" title={`설계 메모: ${bundleLabels.get(bundleKey("design", task.design)) ?? ""}`}><DraftingCompass aria-hidden="true" /><span>{bundleLabels.get(bundleKey("design", task.design))}</span></span>
                   : task.blueprint ? <span className="planner-bundle-tag" title={`블루프린트: ${bundleLabels.get(bundleKey("blueprint", task.blueprint)) ?? ""}`}><Workflow aria-hidden="true" /><span>{bundleLabels.get(bundleKey("blueprint", task.blueprint))}</span></span> : null}
               </span>

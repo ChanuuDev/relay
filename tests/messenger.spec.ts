@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { api, shot, useFakeAgents } from "./chat-helpers";
-import { binary, env, ready, spawnEnv } from "./web-helpers";
+import { binary, cli, env, ready, spawnEnv } from "./web-helpers";
 
 // Messenger: 매니저와 참여 봇이 한 방에서 안건을 처리한다. 저장소는 메모리 PGlite를 쓰는 진짜 데이터 서비스이고 에이전트 CLI만 가짜다.
 useFakeAgents();
@@ -295,7 +295,7 @@ test("봇이 relay room으로 방을 보고, 안건에 자료를 잇고, 안건�
   expect(roomCli(["link", "note", "note_pay"], inside).status).toBe(3);
   await api("/api/v1/notes", { upserts: [{ id: "note_pay", kind: "note", parentId: null, title: "결제 흐름 메모", body: "카드부터", position: null, createdAt: Date.now(), updatedAt: Date.now() }], deletes: [] });
   expect(roomCli(["link", "note", "note_pay"], inside).status).toBe(0);
-  await expect(app.locator(".msgr-agenda .msgr-link")).toHaveText("결제 흐름 메모");
+  await expect(app.locator(".msgr-agenda .msgr-link")).toHaveText("결제 흐름 메모기획 봇");
   await expect(app.locator('.msgr-notice[data-kind="linked"]')).toContainText("결제 흐름 메모");
   await shot(page, "messenger-13-linked");
 
@@ -581,5 +581,94 @@ test("일이 생기면 도는 예약: 안건이 끝나면 방의 매니저가, T
   await pane.locator(".botset-schedule").getByRole("button", { name: "고치기" }).click();
   await expect(pane.getByRole("radio", { name: "일이 생기면" })).toHaveAttribute("aria-checked", "true");
   await expect(pane.getByRole("combobox", { name: "얼마 전에" })).toContainText("10분 전");
+  expect(errors).toEqual([]);
+});
+
+test("Task·메모·일정에서 관련 안건과 담당 봇을 보고, 안건에 잇고 담당을 바꾸고 푼다", async ({ page }) => {
+  const lead = await makeBot("기획 봇", "일을 나누고 조율한다"), dev = await makeBot("개발 봇", "구현을 맡는다");
+  const now = Date.now(), day = new Date(now - new Date(now).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+  await api("/api/v1/tasks", { upserts: ["결제 재시도 넣기", "실패 기록 남기기"].map((title, index) => ({ id: `task-pay-${index}`, title, memo: "", status: "doing", project: "shop", provider: null, notes: [], createdAt: now - index, updatedAt: now, completedAt: null, board: true, order: index })), deletes: [] });
+  await api("/api/v1/notes", { upserts: [{ id: "note_pay", kind: "note", parentId: null, title: "결제 설계", body: "카드부터", position: null, createdAt: now, updatedAt: now }], deletes: [] });
+  await api("/api/v1/events", { upserts: [{ id: "event-pay", title: "결제 점검 회의", allDay: true, start: day, end: day, memo: "", color: "blue", attachments: [], createdAt: now, updatedAt: now }], deletes: [] });
+  const room = await makeRoom(page, "결제 기능 검토", null, lead, [dev]), launch = await makeRoom(page, "출시 준비", null, lead, []);
+  const fix = (await api<RoomDetail>(`/api/v1/chats/rooms/${room.id}/agendas`, { title: "결제 실패 고치기" })).agendas.at(-1)!;
+  await page.addInitScript((id) => localStorage.setItem("relay-messenger-v1", JSON.stringify({ room: id })), room.id);
+  const { errors, app, input, send, replies } = await open(page);
+
+  // 봇이 자기 차례에서 Task 둘을 한 안건에 잇는다. 하나는 개발 봇이, 하나는 이은 매니저가 맡는다.
+  await input.fill("할 일을 나눠 줘"); await send.click();
+  await expect(replies).toHaveCount(1);
+  const reply = (await settled(page, room.id)).messages.find((message) => message.role === "bot")!, inside = { botId: reply.botId!, chatId: reply.chatId! };
+  expect(roomCli(["link", "task", "task-pay-0", "--bot", "개발 봇"], inside).data.done).toContain("담당 개발 봇");
+  expect(roomCli(["link", "task", "task-pay-1"], inside).data.done).toContain("담당 기획 봇");
+  expect(roomCli(["link", "task", "task-pay-1", "--bot", "없는 봇"], inside).status).toBe(3);
+  await expect(app.locator(".msgr-agenda .msgr-link")).toHaveText(["결제 재시도 넣기개발 봇", "실패 기록 남기기기획 봇"]);
+  await shot(page, "messenger-links-01-room");
+
+  // Task 쪽: 목록에 담당 봇이, 편집기에 관련 안건이 보인다.
+  await page.locator('.dock-item[aria-label="Tasks"]').click();
+  const tasks = page.locator('.window[data-window="tasks"]');
+  await expect(tasks.locator('.tasks-row[data-id="task-pay-0"] .agenda-mark')).toHaveText("개발 봇");
+  await tasks.locator('.tasks-row[data-id="task-pay-0"]').click();
+  const field = tasks.locator(".agenda-links"), rows = field.locator(".agenda-link");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText(`#${fix.number} 결제 실패 고치기`);
+  await expect(field.getByRole("combobox", { name: /담당 봇/ })).toContainText("개발 봇");
+
+  // 같은 Task를 다른 방의 새 안건에도 잇는다.
+  await field.getByRole("button", { name: "안건에 잇기" }).click();
+  const picker = page.locator('.planner-picker[data-state="open"]');
+  await expect(picker.getByRole("option")).toHaveCount(2);
+  await shot(page, "messenger-links-02-rooms");
+  await picker.getByRole("option", { name: /출시 준비/ }).click();
+  await picker.getByRole("combobox", { name: "담당 봇" }).click();
+  await page.getByRole("option", { name: "기획 봇" }).click();
+  await shot(page, "messenger-links-03-agendas");
+  await picker.getByRole("option", { name: /새 안건을 열어 잇기/ }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(rows).toHaveCount(2);
+  await expect(tasks.locator('.tasks-row[data-id="task-pay-0"] .agenda-mark')).toHaveText(/외 1$/);
+  await shot(page, "messenger-links-04-task");
+  expect((await detailOf(launch.id)).agendas).toMatchObject([{ title: "결제 재시도 넣기", links: [{ kind: "task", id: "task-pay-0", bot: { name: "기획 봇" } }] }]);
+  const shown = cli(["task", "show", "task-pay-0"]);
+  expect(shown.agendas.map((item: { room: { name: string }; link: { bot?: { name: string } } }) => [item.room.name, item.link.bot?.name])).toEqual([["출시 준비", "기획 봇"], ["결제 기능 검토", "개발 봇"]]);
+
+  // 담당을 바꾸고, 한 안건에서 푼다. 다른 안건의 연결은 남는다.
+  const here = rows.filter({ hasText: "결제 기능 검토" });
+  await here.getByRole("combobox", { name: /담당 봇/ }).click();
+  await page.getByRole("option", { name: "없음" }).click();
+  await expect.poll(async () => (await detailOf(room.id) as any).agendas[0].links[0]).toEqual({ kind: "task", id: "task-pay-0", title: "결제 재시도 넣기" });
+  await here.getByRole("button", { name: /에서 빼기$/ }).click();
+  await expect(rows).toHaveCount(1);
+  expect((await detailOf(room.id) as any).agendas[0].links.map((link: { id: string }) => link.id)).toEqual(["task-pay-1"]);
+
+  // 업무 보드의 카드, 일정, 메모에서도 같다.
+  await page.locator('.dock-item[aria-label="업무"]').click();
+  await expect(page.locator('.board-card[data-id="task-pay-1"] .agenda-mark')).toHaveText("기획 봇");
+  await shot(page, "messenger-links-05-board");
+  await page.locator('.dock-item[aria-label="캘린더"]').click();
+  await page.locator('.window[data-window="calendar"]').getByText("결제 점검 회의").first().click();
+  const event = page.locator(".cal-dialog");
+  await event.getByRole("button", { name: "안건에 잇기" }).click();
+  await picker.getByRole("option", { name: /결제 기능 검토/ }).click();
+  await picker.getByRole("option", { name: /결제 실패 고치기/ }).click();
+  await expect(event.locator(".agenda-link")).toContainText("결제 실패 고치기");
+  await shot(page, "messenger-links-06-event");
+  await event.getByRole("button", { name: "닫기" }).first().click();
+  await page.locator('.dock-item[aria-label="메모"]').click();
+  const notes = page.locator('.window[data-window="notes"]');
+  await notes.getByText("결제 설계").first().click();
+  await notes.getByRole("button", { name: "관련 안건 0개" }).click();
+  const dialog = page.locator('.agenda-dialog[data-state="open"]');
+  await dialog.getByRole("button", { name: "안건에 잇기" }).click();
+  await page.locator(".planner-picker:not(.agenda-dialog)").getByRole("option", { name: /결제 기능 검토/ }).click();
+  await page.locator(".planner-picker:not(.agenda-dialog)").getByRole("option", { name: /결제 실패 고치기/ }).click();
+  await expect(dialog.locator(".agenda-link")).toContainText("결제 실패 고치기");
+  await shot(page, "messenger-links-07-note");
+  // 줄을 누르면 그 대화방이 열리고, 안건에 이은 것이 모두 보인다.
+  await dialog.locator(".agenda-link-open").click();
+  await expect(app.locator(".msgr-agenda .msgr-link")).toHaveText(["실패 기록 남기기기획 봇", "결제 점검 회의", "결제 설계"]);
+  await expect(app.locator('.msgr-notice[data-kind="unlinked"]')).toContainText("결제 재시도 넣기");
+  await shot(page, "messenger-links-08-room");
   expect(errors).toEqual([]);
 });

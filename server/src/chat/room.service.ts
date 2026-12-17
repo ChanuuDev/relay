@@ -1,10 +1,10 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import {
-  MAX_AGENDA_FEED_ITEMS, MAX_AGENDA_FEED_MS, MAX_ROOMS, MAX_ROOM_AUTO_CALLS, MAX_ROOM_BOTS, MAX_ROOM_LINKS, MAX_ROOM_RULES, MAX_ROOM_RULE_HISTORY, NATIVE_BOT_ENGINE_LABELS, ROOM_AUTONOMY_MS, ROOM_PREFACE_HEAD, RelayError, chatPreviewOf, chatTitleOf, requestReused, roomBotsUnplaced, roomBusy, roomCallLimit, roomHostRequired, roomMentions,
+  MAX_AGENDA_FEED_ITEMS, MAX_AGENDA_FEED_MS, MAX_ROOMS, MAX_ROOM_AUTO_CALLS, MAX_ROOM_BOTS, MAX_ROOM_LINKED, MAX_ROOM_LINKS, MAX_ROOM_RULES, MAX_ROOM_RULE_HISTORY, NATIVE_BOT_ENGINE_LABELS, ROOM_AUTONOMY_MS, ROOM_PREFACE_HEAD, RelayError, chatPreviewOf, chatTitleOf, requestReused, roomBotsUnplaced, roomBusy, roomCallLimit, roomHostRequired, roomMentions,
   roomRuleStale, roomStale, targetUnsupported, turnBusy,
   type ChatAttachment, type ChatMessageState, type ChatRoom, type ChatRoomActor, type ChatRoomAgenda, type ChatRoomAgendaClose, type ChatRoomAgendaFeed, type ChatRoomAgendaOpen, type ChatRoomBot, type ChatRoomCallKind, type ChatRoomCallState, type ChatRoomDeleted,
-  type ChatRoomDetail, type ChatRoomInput, type ChatRoomMessage, type ChatRoomNotice, type ChatRoomPatch, type ChatRoomRule, type ChatRoomRuleDrop, type ChatRoomRuleInput, type ChatRoomRuleKind, type ChatRoomRulePatch, type ChatRoomSay, type ChatRoomSelf, type ChatRoomSelfResponse, type ChatRoomsResponse, type ExecutionOpenInput,
+  type ChatRoomDetail, type ChatRoomInput, type ChatRoomLink, type ChatRoomLinkInput, type ChatRoomLinksResponse, type ChatRoomMessage, type ChatRoomNotice, type ChatRoomPatch, type ChatRoomRule, type ChatRoomRuleDrop, type ChatRoomRuleInput, type ChatRoomRuleKind, type ChatRoomRulePatch, type ChatRoomSay, type ChatRoomSelf, type ChatRoomSelfResponse, type ChatRoomUnlink, type ChatRoomsResponse, type ExecutionOpenInput,
   type ExecutionOpenResponse, type NativeBotEngine,
 } from "@relay/core";
 import type { AuthContext } from "../common/decorators.js";
@@ -70,7 +70,7 @@ export class RoomService {
       if (!room) throw notFound("대화방");
       const agendas = await tx.select().from(chatRoomAgendas).where(and(eq(chatRoomAgendas.userId, userId), eq(chatRoomAgendas.roomId, id))).orderBy(asc(chatRoomAgendas.number));
       const lines = (await tx.select().from(chatRoomMessages).where(inRoom(room)).orderBy(desc(chatRoomMessages.seq)).limit(SHOWN)).reverse();
-      return { schemaVersion: 1 as const, revision: await revisionOf(tx, userId), room: (await this.views(tx, userId, [room]))[0]!, agendas: agendas.map(agendaView), messages: await this.lines(tx, room, lines), rules: await this.ruleViews(tx, room, agendas) };
+      return { schemaVersion: 1 as const, revision: await revisionOf(tx, userId), room: (await this.views(tx, userId, [room]))[0]!, agendas: await this.agendaViews(tx, userId, agendas), messages: await this.lines(tx, room, lines), rules: await this.ruleViews(tx, room, agendas) };
     }, { isolationLevel: "repeatable read", accessMode: "read only" });
   }
 
@@ -290,6 +290,73 @@ export class RoomService {
     return this.detail(userId, id);
   }
 
+  // ── 안건과 자료(Task·메모·일정)의 연결 ──
+
+  /**
+   * 자료에 이어진 안건들. 자료를 정하지 않으면 이은 자료가 있는 안건 모두에서 모은다(화면이 Task·메모·일정 목록에 함께 보인다).
+   * 한 자료가 여러 방의 여러 안건에 이어질 수 있어, 열린 안건을 앞에 두고 새것부터 준다.
+   */
+  async links(userId: string, of: ChatRoomUnlink | null, deviceId: string | null = null): Promise<ChatRoomLinksResponse> {
+    return this.db.transaction(async (tx) => {
+      const rows = await tx.select({ agenda: chatRoomAgendas, name: chatRooms.name }).from(chatRoomAgendas)
+        .innerJoin(chatRooms, and(eq(chatRooms.userId, chatRoomAgendas.userId), eq(chatRooms.id, chatRoomAgendas.roomId)))
+        .where(and(eq(chatRoomAgendas.userId, userId), of ? sql`${chatRoomAgendas.links} @> ${JSON.stringify([{ kind: of.kind, id: of.id }])}::jsonb` : sql`jsonb_array_length(${chatRoomAgendas.links}) > 0`, ...(deviceId ? [eq(chatRooms.executionDeviceId, deviceId)] : [])))
+        .orderBy(sql`(${chatRoomAgendas.state} = 'open') desc`, desc(chatRoomAgendas.createdAt), desc(chatRoomAgendas.id)).limit(MAX_ROOM_LINKED);
+      const agendas = await this.agendaViews(tx, userId, rows.map((row) => row.agenda));
+      const items = agendas.flatMap((agenda, index) => agenda.links.filter((link) => !of || sameLink(link, of))
+        .map((link) => ({ room: { id: rows[index]!.agenda.roomId, name: rows[index]!.name }, agenda: { id: agenda.id, number: agenda.number, title: agenda.title, state: agenda.state }, link })));
+      return { schemaVersion: 1 as const, revision: await revisionOf(tx, userId), items: items.slice(0, MAX_ROOM_LINKED), ...(items.length > MAX_ROOM_LINKED || rows.length === MAX_ROOM_LINKED ? { more: true } : {}) };
+    }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  }
+
+  /** 사용자가 자료를 안건에 잇는다. 이미 이은 자료면 제목과 담당만 바꾼다. */
+  async addLink(userId: string, id: string, agendaId: string, input: ChatRoomLinkInput): Promise<ChatRoomDetail> {
+    await this.db.transaction(async (tx) => { const room = await this.locked(tx, userId, id); await this.link(tx, room, await this.members(tx, room), await this.agendaOf(tx, room, agendaId), input, { kind: "user" }); await bump(tx, userId); });
+    return this.detail(userId, id);
+  }
+
+  /** 안건에서 자료를 푼다. 자료는 그대로 남는다. 이미 풀려 있으면 아무것도 하지 않는다. */
+  async removeLink(userId: string, id: string, agendaId: string, input: ChatRoomUnlink): Promise<ChatRoomDetail> {
+    await this.db.transaction(async (tx) => {
+      const room = await this.locked(tx, userId, id), agenda = await this.agendaOf(tx, room, agendaId), link = agenda.links.find((item) => sameLink(item, input));
+      if (!link) return;
+      await tx.update(chatRoomAgendas).set({ links: agenda.links.filter((item) => item !== link) }).where(oneAgenda(room, agenda.id));
+      await this.append(tx, room, [{ role: "notice", agendaId: agenda.id, notice: { kind: "unlinked", by: { kind: "user" }, link, number: agenda.number } }]);
+      await bump(tx, userId);
+    });
+    return this.detail(userId, id);
+  }
+
+  private async agendaOf(tx: Db, room: RoomRow, agendaId: string): Promise<AgendaRow> {
+    const [row] = await tx.select().from(chatRoomAgendas).where(oneAgenda(room, agendaId)).limit(1);
+    if (!row) throw notFound("안건");
+    return row;
+  }
+
+  /** 안건에 자료를 잇고 처음 이은 것이면 방에 알림 줄을 남긴다. 담당은 방의 봇 가운데 정한 봇, 비우면 이은 봇이다. 다시 이으며 비우면 앞서 정한 담당이 남는다. */
+  private async link(tx: Db, room: RoomRow, members: readonly Member[], agenda: AgendaRow, input: ChatRoomLinkInput, by: ChatRoomActor): Promise<ChatRoomLink> {
+    const known = agenda.links.find((item) => sameLink(item, input));
+    if (!known && agenda.links.length >= MAX_ROOM_LINKS) throw new RelayError("INVALID_ARGUMENT", `안건에는 자료를 ${MAX_ROOM_LINKS}개까지 이을 수 있습니다.`);
+    let bot = known?.bot ?? (known || by.kind !== "bot" ? undefined : { botId: by.botId, name: by.name });
+    if (input.bot === null) bot = undefined;
+    else if (input.bot !== undefined) {
+      const asked = input.bot, member = members.find((item) => item.bot && item.botId === asked) ?? members.find((item) => item.bot && sameName(item.bot.name, asked));
+      if (!member) throw new RelayError("NOT_FOUND", `이 방에 「${asked}」(이)라는 봇이 없습니다. 담당은 방의 봇 가운데에서 정합니다: ${members.filter((item) => item.bot).map((item) => item.bot!.name).join(", ") || "없음"}`, 3, 404);
+      bot = { botId: member.botId, name: member.bot!.name };
+    }
+    const link: ChatRoomLink = { kind: input.kind, id: input.id, title: input.title || known?.title || "", ...(bot ? { bot } : {}) };
+    await tx.update(chatRoomAgendas).set({ links: known ? agenda.links.map((item) => (item === known ? link : item)) : [...agenda.links, link] }).where(oneAgenda(room, agenda.id));
+    if (!known) await this.append(tx, room, [{ role: "notice", agendaId: agenda.id, notice: { kind: "linked", by, link, number: agenda.number } }]);
+    return link;
+  }
+
+  /** 담당 봇은 지금의 이름으로 보인다. 지워진 봇은 이을 때의 이름이 남는다. */
+  private async agendaViews(tx: Db, userId: string, rows: readonly AgendaRow[]): Promise<ChatRoomAgenda[]> {
+    const ids = [...new Set(rows.flatMap((row) => row.links.flatMap((link) => (link.bot ? [link.bot.botId] : []))))];
+    const names = new Map((ids.length ? await tx.select({ id: nativeBots.id, name: nativeBots.name }).from(nativeBots).where(and(eq(nativeBots.userId, userId), inArray(nativeBots.id, ids))) : []).map((bot) => [bot.id, bot.name]));
+    return rows.map((row) => agendaView(row, names));
+  }
+
   // ── 공통 지침·결정사항 ──
 
   /** 사용자가 공통 지침이나 결정사항을 적는다. 봇은 다음 차례의 말 앞에서 받는다. */
@@ -405,17 +472,9 @@ export class RoomService {
         await this.close(tx, room, agenda, { ...by, ...(turn ? { turnId: turn.id } : {}) }, input.result);
         done = `안건 #${agenda.number} 「${agenda.title}」을 닫았습니다.`;
       } else if (input.action === "link") {
-        const agenda = await pick(input.agenda);
-        const links = agenda.links.filter((item) => !(item.kind === input.link.kind && item.id === input.link.id));
-        if (links.length >= MAX_ROOM_LINKS) throw new RelayError("INVALID_ARGUMENT", `안건에는 자료를 ${MAX_ROOM_LINKS}개까지 이을 수 있습니다.`);
-        await tx.update(chatRoomAgendas).set({ links: [...links, input.link] }).where(and(eq(chatRoomAgendas.userId, userId), eq(chatRoomAgendas.roomId, room.id), eq(chatRoomAgendas.id, agenda.id)));
-        const fresh = links.length === agenda.links.length, [now] = await tx.select().from(chatRooms).where(oneRoom(userId, room.id)).limit(1);
-        if (fresh) {
-          await tx.insert(chatRoomMessages).values({ userId, roomId: room.id, id: newId("rmsg"), seq: now!.nextSeq, role: "notice", agendaId: agenda.id, notice: { kind: "linked", by, link: input.link, number: agenda.number } });
-          await tx.update(chatRooms).set({ nextSeq: now!.nextSeq + 1, messageCount: now!.messageCount + 1, updatedAt: new Date() }).where(oneRoom(userId, room.id));
-        }
+        const agenda = await pick(input.agenda), link = await this.link(tx, room, members, agenda, input.link, by);
         await bump(tx, userId);
-        done = `안건 #${agenda.number}에 이었습니다: ${input.link.title || input.link.id}`;
+        done = `안건 #${agenda.number}에 이었습니다: ${link.title || link.id}${link.bot ? ` (담당 ${link.bot.name})` : ""}`;
       } else if (input.action === "call") {
         called = await this.call(tx, room, members, self.bot, turn?.agendaId ?? null, input, wake);
         // 보내지도 못하고 끝난 호출은 이 답으로 바로 알리므로, 가져간 것으로 적는다.
@@ -455,14 +514,15 @@ export class RoomService {
         await bump(tx, userId);
       }
       const all = await agendas(), space = room.spaceId ? await spaceOf(tx, userId, room.spaceId) : null;
+      const agendasNow = await this.agendaViews(tx, userId, all.filter((item) => item.state === "open" || item.id === turn?.agendaId));
       const response: ChatRoomSelfResponse = {
         schemaVersion: 1,
         room: {
           id: room.id, name: room.name, space: space?.name ?? null, workDirName: space?.workDirName ?? null, host: members.find((item) => item.botId === room.hostBotId)?.bot?.name ?? null,
           bots: members.filter((item) => item.bot).map((item) => ({ name: item.bot!.name, description: item.bot!.description, host: item.botId === room.hostBotId, self: item.botId === input.botId })),
         },
-        agenda: all.filter((item) => item.id === turn?.agendaId).map(agendaView)[0] ?? null,
-        agendas: all.filter((item) => item.state === "open" || item.id === turn?.agendaId).map(agendaView),
+        agenda: agendasNow.find((item) => item.id === turn?.agendaId) ?? null,
+        agendas: agendasNow,
         rules: (await this.ruleViews(tx, room, all)).filter((item) => !item.held),
         ...(done ? { done } : {}), ...(called ? { call: await this.callView(tx, called) } : {}),
       };
@@ -801,7 +861,8 @@ export class RoomService {
       .innerJoin(chatRooms, and(eq(chatRooms.userId, chatRoomAgendas.userId), eq(chatRooms.id, chatRoomAgendas.roomId)))
       .where(and(eq(chatRoomAgendas.userId, userId), or(gte(chatRoomAgendas.createdAt, since), gte(chatRoomAgendas.closedAt, since))))
       .orderBy(desc(sql`coalesce(${chatRoomAgendas.closedAt}, ${chatRoomAgendas.createdAt})`), desc(chatRoomAgendas.id)).limit(MAX_AGENDA_FEED_ITEMS);
-    return { schemaVersion: 1, now, items: rows.map((row) => ({ room: { id: row.agenda.roomId, name: row.name }, agenda: agendaView(row.agenda) })) };
+    const agendas = await this.agendaViews(this.db, userId, rows.map((row) => row.agenda));
+    return { schemaVersion: 1, now, items: rows.map((row, index) => ({ room: { id: row.agenda.roomId, name: row.name }, agenda: agendas[index]! })) };
   }
 
   /** 그 봇이 이 방에서 마지막으로 말한 자리(없으면 0). 그 뒤에 오간 말만 「그사이」로 건넨다. */
@@ -927,8 +988,12 @@ const sameName = (name: string, asked: string) => name.trim().toLowerCase() === 
 /** 줄바꿈을 살린 채 자른다. */
 const cut = (text: string, max: number) => { const chars = Array.from(text.trim()); return chars.length > max ? `${chars.slice(0, max).join("")}\n…(이어지는 내용은 \`relay room history\`로 봅니다)` : chars.join(""); };
 
-const agendaView = (row: AgendaRow): ChatRoomAgenda => ({
-  id: row.id, number: row.number, title: row.title, state: row.state as "open" | "done", openedBy: row.openedBy, closedBy: row.closedBy ?? null, result: row.result ?? null, links: row.links,
+const sameLink = (a: ChatRoomUnlink, b: ChatRoomUnlink) => a.kind === b.kind && a.id === b.id;
+const oneAgenda = (room: Pick<RoomRow, "userId" | "id">, id: string) => and(eq(chatRoomAgendas.userId, room.userId), eq(chatRoomAgendas.roomId, room.id), eq(chatRoomAgendas.id, id));
+
+const agendaView = (row: AgendaRow, names: ReadonlyMap<string, string>): ChatRoomAgenda => ({
+  id: row.id, number: row.number, title: row.title, state: row.state as "open" | "done", openedBy: row.openedBy, closedBy: row.closedBy ?? null, result: row.result ?? null,
+  links: row.links.map((link) => (link.bot ? { ...link, bot: { botId: link.bot.botId, name: names.get(link.bot.botId) ?? link.bot.name } } : link)),
   createdAt: row.createdAt.getTime(), closedAt: row.closedAt?.getTime() ?? null,
 });
 
@@ -963,7 +1028,7 @@ function prefaceOf(input: {
   recap: readonly { seq: number; role: string; botId: string | null; from: string; to: string[]; text: string }[];
   rules: readonly RuleRow[]; dropped: readonly { number: number; text: string }[];
 }): string {
-  const { room, space, members, self, agenda, fresh } = input, host = room.hostBotId === self.id;
+  const { room, space, members, self, agenda, fresh } = input, host = room.hostBotId === self.id, mine = agenda.links.filter((link) => link.bot?.botId === self.id).length;
   const who = members.filter((item) => item.bot).map((item) => `${item.bot!.name}${item.botId === room.hostBotId ? "(매니저)" : ""}${item.botId === self.id ? "(당신)" : ""}${item.bot!.description ? ` — ${clip(item.bot!.description, 80)}` : ""}`);
   const lines = [
     `${ROOM_PREFACE_HEAD}「${room.name}」]`,
@@ -971,13 +1036,15 @@ function prefaceOf(input: {
     `참여 봇: ${who.join(" / ")}`,
     ...(space ? [`스페이스: ${space.name}${space.workDirName ? ` · 작업 디렉토리 ${space.workDirName}` : ""}`] : []),
     `안건 #${agenda.number}: ${agenda.title}`,
+    // 봇에게서 제외한 자료가 있을 수 있어 이름은 싣지 않는다. 제외는 그 PC의 `relay room`이 가린다.
+    ...(agenda.links.length ? [`이 안건에 이은 자료 ${agenda.links.length}개${mine ? `(당신이 담당 ${mine}개)` : ""}는 \`relay room\`으로 봅니다.`] : []),
   ];
   if (fresh) lines.push(
     "",
     "이 방에서 일하는 법",
     `- 사용자의 말은 지목한 봇이, 지목이 없으면 매니저가 받습니다.${host ? " 매니저는 직접 하거나 일을 나눠 결과를 모읍니다. 토론을 바라는지 실행을 바라는지 분명하지 않으면 「어떻게 진행할까요?」라고 묻습니다." : " 새 일을 나누는 것은 매니저가 합니다."}`,
     "- 답은 이 방에 그대로 보입니다. 사용자와 다른 봇이 읽을 수 있게 결과와 확인한 방법을 짧게 적습니다.",
-    "- Relay의 Task·업무 보드·메모·일정은 relay CLI로 직접 조회하고 등록합니다. 이 안건에서 만들거나 참고한 자료는 `relay room link task|note|event <ID>`로 안건에 이어 둡니다.",
+    "- Relay의 Task·업무 보드·메모·일정은 relay CLI로 직접 조회하고 등록합니다. 이 안건에서 만들거나 참고한 자료는 `relay room link task|note|event <ID>`로 안건에 이어 둡니다. 다른 봇이 맡을 자료면 `--bot <봇>`을 붙입니다(빼면 당신이 담당입니다).",
     "- 안건의 일이 끝났으면 `relay room agenda done --result \"<결과 한두 문장>\"`으로 닫습니다. 사용자의 확인이 더 필요하면 닫지 말고 묻습니다.",
     "- 방의 사정은 `relay room`, 지난 대화는 `relay room history`로 봅니다. 다른 방이나 채팅의 대화는 사용자가 알려 준 것만 씁니다.",
     host
