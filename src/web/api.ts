@@ -1,5 +1,6 @@
 import type { Config } from "../config";
 import { checkVersion } from "../db/database";
+import { environment } from "../environment";
 import { invalid, RelayError, storageError } from "../errors";
 import type { SessionService } from "../session/session.service";
 import type { SessionAction } from "../session/session.types";
@@ -51,7 +52,7 @@ export function api(url: URL, service: SessionService, config: Config): unknown 
     params(url, []);
     try { checkVersion(service.repo.db); service.repo.db.query("SELECT id FROM sessions LIMIT 1").get(); }
     catch (error) { throw storageError(error); }
-    return { schemaVersion: 1, status: "ok", appVersion: version, build: buildId,
+    return { schemaVersion: 1, status: "ok", environment: environment().kind, appVersion: version, build: buildId,
       dataDirectory: config.dataDirectory, databasePath: config.databasePath };
   }
   // 법정 공휴일·대체공휴일·선거일·임시공휴일: 공공 API로 받아 둔 해는 그 자료, 나머지는 계산

@@ -20,9 +20,16 @@ if ! printf '%s\n' "$domain" | grep -Eq '^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z
   printf '%s\n' 'RELAY_WEB_DOMAIN에 화면 도메인만 지정하세요.' >&2
   exit 2
 fi
+# 시험 서버(.env의 RELAY_ENVIRONMENT=staging)의 화면에만 시험 표시를 남긴다. 모르는 값은 운영으로 여기지 않고 멈춘다.
+environment=$(sed -n 's/^RELAY_ENVIRONMENT=//p' "$env_file" | tail -n 1)
+case "$environment" in
+  ''|production) mark= ;;
+  staging) mark=staging ;;
+  *) printf '%s\n' 'RELAY_ENVIRONMENT는 production 또는 staging입니다.' >&2; exit 2 ;;
+esac
 awk '$0 !~ /^(RELAY_WEB_DOMAIN|RELAY_CORS_ORIGINS)=/' "$env_file" > "$env_file.next"
 printf 'RELAY_WEB_DOMAIN=%s\nRELAY_CORS_ORIGINS=https://%s\n' "$domain" "$domain" >> "$env_file.next"
 chmod 600 "$env_file.next"
 mv -f "$env_file.next" "$env_file"
-sed "s/__RELAY_WEB_DOMAIN__/$domain/g" "$source_file" > "$target_file.next"
+sed -e "s/__RELAY_WEB_DOMAIN__/$domain/g" -e "s/__RELAY_ENVIRONMENT__/$mark/g" "$source_file" > "$target_file.next"
 mv -f "$target_file.next" "$target_file"

@@ -1,6 +1,7 @@
 import type { WhoAmI } from "@relay/core";
 import { forgetPlaces } from "./account";
 import { clearCredentials } from "./credentials";
+import { pageEnvironment, serverConflict } from "./environment";
 import { errorResponse, forward, isApi, normalizeRelayUrl, TOKEN_PATTERN, type Credentials } from "./remote-api";
 
 /* 브라우저 모드: 원격 서버가 내려준 정적 화면(`relay-web` 메타가 있는 index.html)을 일반 브라우저로 연 경우다.
@@ -48,7 +49,7 @@ function remoteFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   // 로그인 전에는 서버에 묻지 않고 바로 답한다. 화면 모듈(메모·계산기)은 불러올 때 첫 목록을 요청하고 실패하면 몇 초 뒤 다시 시도한다.
   if (!current) return Promise.resolve(errorResponse(401, "UNAUTHORIZED", "로그인이 필요합니다."));
   const method = init?.method ?? request?.method ?? "GET";
-  const options = { send: original, build: pageBuild(), onUnauthorized: unauthorized, onChatPc: keepChatPc, signal: init?.signal ?? request?.signal ?? null,
+  const options = { send: original, build: pageBuild(), conflict: serverConflict, onConflict: (reason: string) => { activateCredentials(null); void signOut(reason); }, onUnauthorized: unauthorized, onChatPc: keepChatPc, signal: init?.signal ?? request?.signal ?? null,
     keepalive: init?.keepalive ?? false, ...(init?.cache ? { cache: init.cache } : {}) };
   const credentials: Credentials = chatPc ? { ...current, chatPc } : current;
   if (request && init?.body === undefined && !["GET", "HEAD"].includes(method.toUpperCase())) {
@@ -108,6 +109,18 @@ export class LoginError extends Error {
   constructor(message: string, readonly field: "url" | "token" | "form") { super(message); this.name = "LoginError"; }
 }
 
+/**
+ * 저장해 둔 로그인 정보를 다시 쓰기 전에, 시험 화면이면 그 주소가 아직 시험 서버인지 인증 없이 확인한다. 쓸 수 없으면 까닭을 돌려준다.
+ * 운영 화면은 로그인할 때 이미 확인했고, 서버에 닿지 않아도 화면을 열어야 하므로 묻지 않는다.
+ */
+export async function savedConflict(credentials: Credentials): Promise<string | null> {
+  if (pageEnvironment !== "staging") return null;
+  try {
+    const response = await original(`${credentials.url}/api/v1/health`, { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(8000) });
+    return serverConflict(await response.json());
+  } catch { return "시험 서버인지 확인하지 못해 로그인하지 않았습니다. 잠시 뒤 다시 로그인하세요."; }
+}
+
 /** 로그인 칸의 주소와 토큰을 확인한다. 원격 Relay인지 health로 보고, 토큰은 whoami로 확인한다. 저장은 하지 않는다. */
 export async function verifyLogin(urlInput: string, tokenInput: string): Promise<Credentials> {
   let url: string;
@@ -122,6 +135,9 @@ export async function verifyLogin(urlInput: string, tokenInput: string): Promise
   const health = await request("/api/v1/health");
   const info = health.ok ? await health.json().catch(() => null) as { kind?: string } | null : null;
   if (info?.kind !== "relay-remote") throw new LoginError("이 주소는 Relay 원격 서버가 아닙니다.", "url");
+  // 환경이 다르면 토큰을 보내기 전에 멈춘다.
+  const conflict = serverConflict(info);
+  if (conflict) throw new LoginError(conflict, "url");
   const response = await request("/api/v1/auth/whoami", { Authorization: `Bearer ${token}` });
   if (response.status === 401) throw new LoginError("토큰이 올바르지 않거나 폐기되었습니다.", "token");
   if (!response.ok) throw new LoginError(`로그인을 확인하지 못했습니다(HTTP ${response.status}).`, "form");

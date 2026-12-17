@@ -7,7 +7,8 @@ import { deliverHere } from "../bots/deliver-here";
 import type { BotRegistry } from "../bots/registry";
 import type { EmbedderHost } from "../notes/embed";
 import { checkRequest, checkWrite, MAX_IMPORT_BYTES, securityHeaders } from "../web/security";
-import { PID_HEADER } from "../web/control";
+import { identityHeaders } from "../web/control";
+import { environment } from "../environment";
 import { places } from "../files/files.service";
 import { version } from "../../package.json";
 import { buildId } from "../web/assets";
@@ -19,7 +20,7 @@ export { REMOTE_PREFIX };
 /** 로컬 보안 검사를 유지하고 허용한 API만 서버 간 중계한다. 인증·토큰은 브라우저로 보내지 않는다. */
 /** host는 이 PC의 임베딩 서버다. bots는 이 PC의 로컬 봇(Orca 등) 레지스트리다. */
 export function remoteHandler(config: Config, fallback: (request: Request) => Response | Promise<Response>, host?: EmbedderHost, bots?: BotRegistry) {
-  const localHeaders = { ...securityHeaders(config.webPort), [PID_HEADER]: String(process.pid) };
+  const localHeaders = { ...securityHeaders(config.webPort), ...identityHeaders() };
   const myDeviceId = config.remote?.deviceId;
   const isLocalBotDevice = (deviceId: string) => deviceId === "local" || (Boolean(myDeviceId) && deviceId === myDeviceId);
   return async (request: Request): Promise<Response> => {
@@ -37,7 +38,7 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
         const started = Date.now();
         try { const health = await new RemoteClient(config, 1500).json<{ apiVersion: number }>("/api/v1/health"); status = { reachable: true, latencyMs: Date.now() - started, apiVersion: health.apiVersion }; } catch { /* 로컬 창은 오프라인에서도 열린다. */ }
         const outbox = client.list();
-        return Response.json({ schemaVersion: 1, status: "ok", mode: modeOf(config), appVersion: version, build: buildId,
+        return Response.json({ schemaVersion: 1, status: "ok", mode: modeOf(config), environment: environment().kind, appVersion: version, build: buildId,
           dataDirectory: config.dataDirectory, databasePath: config.storage ? null : config.databasePath, storage: config.storage ? { general: config.storage.general, chat: config.storage.chat } : null,
           // 이 PC의 데이터 서비스는 원격 서버가 아니다. 화면이 로컬 모드로 그리도록 따로 알린다.
           ...(config.remote!.local ? { dataService: { ...status, outbox: { pending: outbox.pending.length, failed: outbox.failed.length } } }

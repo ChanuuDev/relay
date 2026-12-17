@@ -5,6 +5,7 @@ import path from "node:path";
 import { summaryAdvice, testRemoteConnection } from "@relay/core";
 import { hostname } from "node:os";
 import { loadConfig, modeOf, remoteUrl, type Config } from "./config";
+import { environment, isStaging } from "./environment";
 import { noLocalAutostart, RemoteClient } from "./remote/client";
 import { RemoteSessions, type SessionAccess } from "./remote/sessions";
 import { migrate } from "./remote/migrate";
@@ -41,7 +42,7 @@ import { installSkills } from "./skills/install";
 import { directory } from "./validation";
 import { handoffMarkdown } from "./web/lib/handoff";
 import { sessionCommand } from "./web/lib/session-context";
-import { freePort, parseLaunchUrl, reservedPortRange, runningDataDirectory, startDetached, stopServer } from "./web/control";
+import { checkSameEnvironment, freePort, parseLaunchUrl, probe, reservedPortRange, runningDataDirectory, startDetached, stopServer } from "./web/control";
 import { buildId } from "./web/assets";
 import { startServer } from "./web/server";
 import { steeringSteps } from "./bots/native/antigravity-live";
@@ -522,7 +523,7 @@ remote.command("test").option("--url <url>", "서버 주소").option("--token <t
       if (!config.remote) invalid("원격 서버 주소와 토큰을 먼저 설정하세요.");
       connection = { ...config.remote, deviceName: config.remote.deviceName ?? hostname() };
     }
-    const result = await testRemoteConnection(connection, { allowHttp: process.env.RELAY_ALLOW_HTTP === "1", platform: process.platform });
+    const result = await testRemoteConnection(connection, { allowHttp: process.env.RELAY_ALLOW_HTTP === "1", platform: process.platform, environment: environment().kind });
     process.stdout.write(JSON.stringify(result) + "\n");
     if (!result.ok) process.exitCode = 7;
   });
@@ -615,6 +616,7 @@ program.command("web").description("127.0.0.1 조회 서버 실행 (Ctrl+C 또�
     }
     if (o.reload) {
       // 저장소를 따로 주지 않았으면 실행 중인 서버의 저장소를 이어받는다. 다시 띄우는 실행 파일은 지금 부른 relay다.
+      checkSameEnvironment(await probe(url), config.webPort);
       const running = c.optsWithGlobals().dataDir === undefined ? await runningDataDirectory(url) : null;
       const target = running && running !== config.dataDirectory ? loadConfig(running, String(config.webPort)) : config;
       const stopped = await stopServer(url, config.webPort, 5000, true);
@@ -652,6 +654,8 @@ program.command("web").description("127.0.0.1 조회 서버 실행 (Ctrl+C 또�
 program.command("open-url <url>").description("브라우저가 연 relay:// 링크 처리 (설치 시 Windows에 등록). relay://web?port=7474 → 그 포트에 백그라운드 서버를 켬")
   .action(async (raw: string, _o, c: Command) => {
     if (c.optsWithGlobals().json) invalid("open-url은 --json을 지원하지 않습니다.");
+    // 이 링크는 설치해 쓰는 Relay의 것이다. 시험 화면이 꺼졌을 때 이 길로 다시 켜지 않는다.
+    if (isStaging()) throw new RelayError("ENVIRONMENT_MISMATCH", "시험 환경은 relay:// 링크로 켜지 않습니다. 시험 실행기(relay stage open)로 여세요.", 2, 409);
     const { port } = parseLaunchUrl(raw);
     const config = loadConfig(c.optsWithGlobals().dataDir, String(port));
     const url = `http://${config.webHost}:${config.webPort}`;

@@ -1,4 +1,4 @@
-import { RelayError, integer, parseEmbeddingConfig, type EmbeddingConfig } from "@relay/core";
+import { RelayError, integer, parseEmbeddingConfig, type EmbeddingConfig, type RelayEnvironment } from "@relay/core";
 
 export interface ServerConfig {
   /** PostgreSQL 연결 문자열. 테스트는 비워 두고 PGlite를 쓴다. */
@@ -23,6 +23,8 @@ export interface ServerConfig {
   embedding?: EmbeddingConfig | null;
   /** Web Push를 보낼 때 푸시 서비스에 밝히는 연락처(RELAY_PUSH_SUBJECT, `mailto:` 또는 `https:`). 비우면 중립적인 기본값을 쓴다. */
   pushSubject?: string | null;
+  /** 이 서버의 환경(RELAY_ENVIRONMENT: production | staging). 비우면 운영이다. health로 알리고, 스키마를 바꾸기 전에 DB의 표식과 대조한다. */
+  environment?: RelayEnvironment;
   /** 이 PC만 쓰는 데이터 서비스(local-main.ts). 서버 파일과 PC 중계 경로를 열지 않는다. */
   local?: boolean;
 }
@@ -55,11 +57,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   catch { throw new RelayError("INVALID_CONFIG", "PORT는 1~65535 정수여야 합니다."); }
   try { retentionDays = integer(env.RELAY_RETENTION_DAYS, "RELAY_RETENTION_DAYS", 30, 0, 3650); }
   catch { throw new RelayError("INVALID_CONFIG", "RELAY_RETENTION_DAYS는 0~3650 정수여야 합니다. 0은 자동 삭제를 하지 않습니다."); }
+  // 잘못 적은 환경을 운영으로 여기지 않는다.
+  const environment = env.RELAY_ENVIRONMENT?.trim() || "production";
+  if (environment !== "production" && environment !== "staging") throw new RelayError("INVALID_CONFIG", "RELAY_ENVIRONMENT는 production 또는 staging입니다.");
   const level = env.LOG_LEVEL ?? "info";
   if (!["debug", "info", "warn", "error"].includes(level)) throw new RelayError("INVALID_CONFIG", "LOG_LEVEL은 debug|info|warn|error 중 하나입니다.");
   return {
     databaseUrl: env.DATABASE_URL?.trim() || null,
-    port, retentionDays,
+    port, retentionDays, environment,
     filesRoot: env.RELAY_FILES_ROOT?.trim() || null,
     build: (env.RELAY_BUILD?.trim() || "dev").replace(/[^0-9A-Za-z._-]/g, "").slice(0, 40) || "dev",
     bootstrapUser: env.RELAY_BOOTSTRAP_USER?.trim() || "relay",

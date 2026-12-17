@@ -105,6 +105,15 @@ export const forgetEnvironment = () => { cached = undefined; };
 export const isStaging = () => environment().kind === "staging";
 /** 설치해 쓰는 운영 실행 파일이 아니다(개발 산출물이나 소스 실행). 시험용 환경 변수는 이때만 듣는다. */
 export const isBuild = () => environment().kind === "build";
+/** 서버가 응답 머리글로 알리는 환경 이름. 시험 환경은 이름표까지 견줘, 다른 시험 환경의 서버도 건드리지 않는다. */
+export const environmentLabel = () => { const { kind, mark } = environment(); return kind === "staging" ? `staging:${mark!.id}` : kind; };
+/** 사람이 읽는 환경 이름 */
+export const environmentName = (label: string) => label === "production" ? "운영 Relay" : label === "build" ? "개발 중인 빌드" : label.startsWith("staging") ? "시험 환경" : "알 수 없는 환경";
+/** 이 PC에 설치해 쓰는 운영 Relay가 있는가 */
+export function productionInstalled(): boolean {
+  const { bin, app } = productionPaths();
+  return existsSync(path.join(bin, windows ? "relay.exe" : "relay")) || existsSync(app);
+}
 
 export function readDataMark(dataDirectory: string): DataMark | null {
   const raw = readMark(path.join(dataDirectory, MARK_FILE));
@@ -123,18 +132,28 @@ export function checkStagingRoot(mark: InstallMark) {
   if (linked) refuse("시험 환경의 자리에 링크나 정션이 있습니다.");
 }
 
-/** 운영이 쓰는 포트(기본 포트와 운영 설정의 화면 포트) */
+/** 운영이 쓰는 포트: 기본 포트와 운영 설정의 화면 포트, 이 PC의 데이터 서비스와 PostgreSQL 포트. 비밀이 든 파일은 읽지 않는다. */
 export function productionPorts(): number[] {
-  const ports = new Set(PRODUCTION_PORTS);
-  try {
-    const value = (JSON.parse(readFileSync(path.join(productionPaths().data, "config.json"), "utf8")) as { webPort?: unknown }).webPort;
-    if (typeof value === "number" && Number.isInteger(value)) ports.add(value);
-  } catch { /* 설정이 없으면 기본 포트만 본다. */ }
+  const ports = new Set(PRODUCTION_PORTS), { data } = productionPaths();
+  const add = (value: unknown) => { if (typeof value === "number" && Number.isInteger(value)) ports.add(value); };
+  const json = (file: string) => { try { return JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as Record<string, unknown>; } catch { return {}; } };
+  add(json(path.join(data, "config.json")).webPort);
+  add(json(path.join(data, "local", "service.json")).port);
+  try { add(Number(/^port = (\d+)$/m.exec(readFileSync(path.join(data, "postgres", "data", "postgresql.auto.conf"), "utf8"))?.[1] ?? NaN)); } catch { /* 이 PC의 PostgreSQL을 쓰지 않는다. */ }
   return [...ports];
 }
 /** 시험 환경이 운영 포트로 서버를 띄우거나 끄려 하면 멈춘다. */
 export function checkPort(port: number) {
   if (isStaging() && productionPorts().includes(port)) refuse(`포트 ${port}는 운영 Relay가 쓰는 포트입니다. 시험 환경은 이 포트를 쓰지 않습니다.`);
+}
+/** 서버를 띄우기 전에 본다. 개발 중인 빌드도 설치해 쓰는 Relay의 포트를 먼저 차지하지 않는다. */
+export function checkServe(port: number) {
+  checkPort(port);
+  if (isBuild() && productionInstalled() && productionPorts().includes(port)) refuse(`포트 ${port}는 설치해 쓰는 Relay의 자리입니다. 개발 중인 빌드는 --port로 다른 포트를 주세요(예: ${STAGING_PORT}).`);
+}
+/** 이 PC 전체에 남는 일(포트 예약 풀기, 기본 링크 처리)은 설치해 쓰는 Relay만 한다. */
+export function checkMachineWide(what: string) {
+  if (isStaging() || (isBuild() && productionInstalled())) refuse(`${what}은(는) 설치해 쓰는 Relay에서만 합니다. 시험 환경과 개발 중인 빌드는 이 PC의 설정을 바꾸지 않습니다.`);
 }
 
 /**
@@ -158,9 +177,7 @@ export function checkDataDirectory(dataDirectory: string, explicit: boolean): Da
   if (data) refuse("시험 환경의 저장소입니다. 시험 실행기(relay stage open)로 여세요.");
   // 개발 산출물이 이 PC에 설치해 쓰는 운영 자료를 여는 일을 막는다. 설치본이 없으면 소스 실행이 곧 이 PC의 Relay다.
   if (kind === "build") {
-    const production = productionPaths();
-    const installed = existsSync(path.join(production.bin, windows ? "relay.exe" : "relay")) || existsSync(production.app);
-    if (installed && contains(production.data, dataDirectory)) refuse("개발 중인 빌드는 설치해 쓰는 Relay의 자료를 열지 않습니다. --data-dir로 시험 폴더를 주거나 relay stage open을 쓰세요.");
+    if (productionInstalled() && contains(productionPaths().data, dataDirectory)) refuse("개발 중인 빌드는 설치해 쓰는 Relay의 자료를 열지 않습니다. --data-dir로 시험 폴더를 주거나 relay stage open을 쓰세요.");
   }
   return null;
 }

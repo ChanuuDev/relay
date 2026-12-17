@@ -20,6 +20,6 @@ export class HealthController {
     try { await this.db.execute(sql`SELECT 1`); }
     catch { throw new RelayError("STORAGE_ERROR", "저장소에 접근할 수 없습니다.", 5, 503); }
     return { schemaVersion: 1, status: "ok", kind: "relay-remote", appVersion: APP_VERSION, apiVersion: API_VERSION,
-      build: this.config.build, db: "ok", time: new Date().toISOString(), files: this.files.enabled };
+      build: this.config.build, db: "ok", time: new Date().toISOString(), files: this.files.enabled, environment: this.config.environment ?? "production" };
   }
 }

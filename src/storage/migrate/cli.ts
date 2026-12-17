@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Command } from "commander";
 import { testRemoteConnection } from "@relay/core";
 import { loadConfig, type Config } from "../../config";
+import { environment } from "../../environment";
 import { invalid, RelayError } from "../../errors";
 import { fromEnv, PLACE } from "../cli";
 import { STORAGE_PLACES, writeJson, type StoragePlace } from "../profile";
@@ -79,7 +80,7 @@ async function connectCentral(config: Config, urlName?: string, tokenName?: stri
   if (!url || !token) invalid("중앙 서버의 주소와 토큰이 필요합니다. 각각을 담은 환경 변수의 이름을 --server-url-env와 --server-token-env로 주세요.");
   if (known?.deviceId && known.url === url && known.token === token) return;
   if (config.mode === "remote" && !config.remote?.local) invalid("이미 다른 중앙 서버를 쓰고 있습니다. 앱의 설정에서 서버를 바꾼 뒤 다시 하세요.");
-  const deviceName = known?.deviceName || hostname() || "PC", report = await testRemoteConnection({ url: url!, token: token!, deviceName, register: true }, { allowHttp: process.env.RELAY_ALLOW_HTTP === "1", platform: process.platform });
+  const deviceName = known?.deviceName || hostname() || "PC", report = await testRemoteConnection({ url: url!, token: token!, deviceName, register: true }, { allowHttp: process.env.RELAY_ALLOW_HTTP === "1", platform: process.platform, environment: environment().kind });
   const deviceId = report.device?.id;
   if (!report.ok || !deviceId) throw new RelayError("REMOTE_UNREACHABLE", `중앙 서버에 연결하지 못했습니다: ${report.steps.filter((step) => step.state === "fail").map((step) => `${step.label} — ${step.detail}`).join(" · ")}`, 7, 502);
   const file = path.join(config.dataDirectory, "config.json"), raw = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown> : { schemaVersion: 2, webHost: "127.0.0.1" };

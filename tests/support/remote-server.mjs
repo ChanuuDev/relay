@@ -13,7 +13,7 @@ const files = path.join(directory, "remote-files");
 mkdirSync(files, { recursive: true });
 writeFileSync(path.join(files, "remote-note.txt"), "원격 파일 내용");
 const { db, close } = await openPglite();
-const app = await createApp(db, { databaseUrl: null, port: 0, retentionDays: 30, filesRoot: files, build: place === "local" ? build : "fixture", bootstrapUser: "tester", logLevel: "error", ...(place === "local" ? { local: true, filesRoot: null } : {}) }, { schedule: false, log: false, ...(place === "local" ? { setup: (server) => server.use((request, response, next) => { response.setHeader("Relay-Pid", String(process.pid)); next(); }) } : {}) });
+const app = await createApp(db, { databaseUrl: null, port: 0, retentionDays: 30, filesRoot: files, build: place === "local" ? build : "fixture", bootstrapUser: "tester", logLevel: "error", ...(place === "local" ? { local: true, filesRoot: null } : {}) }, { schedule: false, log: false, ...(place === "local" ? { setup: (server) => server.use((request, response, next) => { response.setHeader("Relay-Pid", String(process.pid)); response.setHeader("Relay-Environment", process.env.RELAY_FIXTURE_ENVIRONMENT || "build"); next(); }) } : {}) });
 const auth = app.get(AuthService);
 const user = await auth.bootstrap("tester");
 const { token } = await auth.createToken(user.id, "fixture");

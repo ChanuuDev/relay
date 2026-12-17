@@ -4403,7 +4403,8 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-composer-top .chat-chip { height: 30px; border-radius: 11px; background: var(--float-fill); border: 1px solid var(--float-edge); backdrop-filter: var(--float-blur); }
 /* 입력창 아래: 봇의 권한 · 작업 폴더 · 남은 한도. 바탕 없이 옅은 글자로 두고, 누를 수 있는 것만 올리면 알약이 된다. */
 .chat-composer-foot { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 0 6px; }
-.chat-composer-foot:empty { display: none; }
+/* 휴대폰 자판이 뜨면 보내기가 자판 바로 위에 오도록 걷는다. */
+.chat-composer-foot:empty, html[data-keyboard] .chat-composer-foot { display: none; }
 .chat-composer:has(> .chat-composer-foot:not(:empty)) { padding-bottom: calc(7px + env(safe-area-inset-bottom) * var(--chat-safe, 0)); }
 .chat-composer-foot > :is(.chat-mode, .chat-workdir, .chat-usage) { height: 26px; border-color: transparent; background: transparent; backdrop-filter: none; color: var(--muted-foreground); font-size: var(--fs-11); font-weight: 500; }
 .chat-composer-foot > :is(.chat-mode, .chat-workdir) { padding: 0 10px 0 8px; }

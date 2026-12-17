@@ -1,5 +1,5 @@
 // 브라우저 모드의 fetch 감싸기를 다른 화면 모듈보다 먼저 설치한다(메모·계산기 모듈은 불러올 때 첫 요청을 보낸다).
-import { activateCredentials, browserMode, signOut, takeNotice, UNAUTHORIZED_EVENT } from "./lib/browser-mode";
+import { activateCredentials, browserMode, savedConflict, signOut, takeNotice, UNAUTHORIZED_EVENT } from "./lib/browser-mode";
 import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from "@tanstack/react-query";
@@ -399,8 +399,10 @@ function BrowserGate() {
   const [notice] = useState(takeNotice);
   useEffect(() => {
     let cancelled = false;
-    void loadCredentials().then((saved) => {
+    void loadCredentials().then(async (saved) => {
+      const conflict = saved && await savedConflict(saved);
       if (cancelled) return;
+      if (conflict) { void signOut(conflict); return; }
       if (saved) activateCredentials(saved);
       setPhase(saved ? "ready" : "login");
     });

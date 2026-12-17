@@ -107,6 +107,17 @@ test "$(grep -c '^RELAY_CORS_ORIGINS=' "$RELAY_SERVER_DIR/.env")" -eq 1
 code=0
 RELAY_WEB_DOMAIN='bad domain' sh "$script_dir/render-web-nginx.sh" "$script_dir/nginx/relay-web.conf" web.conf > result 2>&1 || code=$?
 test "$code" -eq 2
+# 시험 서버의 화면에만 시험 표시가 들어간다. 모르는 환경이면 화면 설정을 만들지 않는다.
+sh "$script_dir/render-web-nginx.sh" "$script_dir/nginx/relay-web.conf" web.conf > result
+grep -Fq "sub_filter 'name=\"relay-environment\" content=\"\"' 'name=\"relay-environment\" content=\"\"';" web.conf
+echo RELAY_ENVIRONMENT=staging >> "$RELAY_SERVER_DIR/.env"
+sh "$script_dir/render-web-nginx.sh" "$script_dir/nginx/relay-web.conf" web.conf > result
+grep -Fq "'name=\"relay-environment\" content=\"staging\"';" web.conf
+echo RELAY_ENVIRONMENT=stagin >> "$RELAY_SERVER_DIR/.env"
+code=0
+sh "$script_dir/render-web-nginx.sh" "$script_dir/nginx/relay-web.conf" web.conf > result 2>&1 || code=$?
+test "$code" -eq 2
+sed -i '/^RELAY_ENVIRONMENT=/d' "$RELAY_SERVER_DIR/.env"
 echo COMPOSE_PROFILES=green >> "$RELAY_SERVER_DIR/.env"
 relay create-token --name test > result
 grep -Fxq relay-api-green "$RELAY_CLI_TEST_CAPTURE"

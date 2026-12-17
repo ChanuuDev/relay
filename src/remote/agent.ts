@@ -3,6 +3,7 @@ import { NATIVE_BOTS_PATH, serveNativeBots, type NativeBotApiContext } from "../
 import { serveChat, type ChatApiService } from "../chat/chat-api";
 import type { Config } from "../config";
 import { errorBody, RelayError } from "../errors";
+import { guardRemote } from "./guard";
 import { deleteItems, fileResponse, listDirectory, makeFolder, pasteItems, places, renameItem, saveFile, statPath, systemRemover, type Remover } from "../files/files.service";
 
 /*
@@ -139,6 +140,7 @@ export function startAgent(config: Config, { workers = WORKERS, send = fetch, ch
       const controller = new AbortController();
       controllers.add(controller);
       try {
+        await guardRemote(remote!.url, controller.signal);
         const response = await send(`${remote!.url}/api/v1/agent/next?wait=${WAIT_SECONDS}`, { headers: { ...auth, [PC_FEATURES_HEADER]: features.join(",") },
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout((WAIT_SECONDS + 15) * 1000)]) });
         if (response.status === 204) { backoff = 1000; continue; }

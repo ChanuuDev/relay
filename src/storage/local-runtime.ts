@@ -5,7 +5,9 @@ import path from "node:path";
 import type { StorageInfo } from "@relay/core";
 import { version } from "../../package.json";
 import { RelayError } from "../errors";
-import { probe, startDetached, stopServer } from "../web/control";
+import { checkPort, environment, environmentLabel, isBuild, isStaging, productionInstalled, productionPorts } from "../environment";
+import { checkSameEnvironment, ENVIRONMENT_HEADER, probe, STARTED_HEADER, startDetached, stopServer } from "../web/control";
+import { startedAt } from "../process-info";
 import { installManaged, initManaged, managedAdmin, managedExists, managedSupported, startManaged, stopManaged } from "./managed-postgres";
 import { MIGRATION_FILES } from "./migration-files";
 import { localDirectory, readLocalService, writeJson, type LocalRuntime, type LocalService } from "./profile";
@@ -25,12 +27,29 @@ function readAccess(dataDirectory: string): DatabaseAccess {
   try {
     const value = JSON.parse(readFileSync(files(dataDirectory).database, "utf8")) as DatabaseAccess;
     if (value.schemaVersion !== 1 || !value.databaseUrl || !value.migratorUrl) throw new Error();
+    checkDatabase(value.databaseUrl, value.migratorUrl);
     return value;
-  } catch { throw new RelayError("INVALID_CONFIG", "이 PC의 DB 접속 정보(local/database.json)를 읽을 수 없습니다. relay storage setup을 다시 실행하세요."); }
+  } catch (error) {
+    if (error instanceof RelayError) throw error;
+    throw new RelayError("INVALID_CONFIG", "이 PC의 DB 접속 정보(local/database.json)를 읽을 수 없습니다. relay storage setup을 다시 실행하세요.");
+  }
+}
+/** 시험 환경은 이 PC에서 따로 띄운 PostgreSQL에만 닿는다. 운영 DB의 주소가 적혀 있으면 연결하기 전에 멈춘다. */
+function checkDatabase(...addresses: string[]) {
+  if (!isStaging()) return;
+  for (const address of addresses) {
+    const { hostname: host, port } = new URL(address);
+    if (host !== "127.0.0.1") throw new RelayError("ENVIRONMENT_MISMATCH", "시험 환경의 DB는 이 PC에서 따로 띄운 것이어야 합니다. 연결하지 않았습니다.", 2, 409);
+    checkPort(Number(port || 5432));
+  }
 }
 
+const STAGING_SHIFT = 10_000;
 /** 비어 있는 루프백 포트. 고정해 두고 계속 쓰므로 OS가 주는 임시 포트 대신 아는 자리부터 찾는다. */
 function availablePort(first: number, avoid: number[] = []): number {
+  // 시험 환경과 개발 중인 빌드는 설치해 쓰는 Relay의 자리를 비워 둔다. 지금 꺼져 있어 비어 보여도 쓰지 않는다.
+  const apart = isStaging() || (isBuild() && productionInstalled());
+  if (apart) { first += STAGING_SHIFT; avoid = [...avoid, ...productionPorts()]; }
   for (let port = first; port < first + 200; port++) {
     if (avoid.includes(port)) continue;
     try { Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } }).stop(true); return port; } catch { /* 쓰는 중이거나 예약된 포트 */ }
@@ -50,7 +69,8 @@ function migrationsFolder(dataDirectory: string): string {
 }
 
 const server = () => import("@relay/server/local");
-const serviceOptions = (access: DatabaseAccess, port: number, retentionDays: number, holidayApiKey?: string) => ({ databaseUrl: access.databaseUrl, port, build: buildName(), retentionDays, holidayApiKey: holidayApiKey ?? null });
+const serviceOptions = (access: DatabaseAccess, port: number, retentionDays: number, holidayApiKey?: string) => ({ databaseUrl: access.databaseUrl, port, build: buildName(), retentionDays, holidayApiKey: holidayApiKey ?? null,
+  environment: environment().kind, headers: { [ENVIRONMENT_HEADER]: environmentLabel(), [STARTED_HEADER]: String(startedAt) } });
 
 export interface SetupInput { runtime: LocalRuntime; databaseUrl?: string; migratorUrl?: string; archive?: string; retentionDays?: number; log?: (line: string) => void }
 
@@ -80,6 +100,7 @@ export async function setupLocal(dataDirectory: string, input: SetupInput): Prom
     await startManaged(dataDirectory);
     await local.createLocalDatabase(address(managedAdmin, adminPassword, "postgres"), { database: "relay", migrator: "relay_migrator", app: "relay_app", migratorPassword, appPassword });
   } else {
+    if (isStaging()) throw new RelayError("ENVIRONMENT_MISMATCH", "시험 환경은 따로 띄우는 관리형 PostgreSQL만 씁니다. 다른 DB의 주소는 받지 않습니다.", 2, 409);
     const databaseUrl = input.databaseUrl ?? before?.databaseUrl, migratorUrl = input.migratorUrl ?? (input.databaseUrl ? undefined : before?.migratorUrl) ?? databaseUrl;
     if (!databaseUrl || !migratorUrl) throw new RelayError("INVALID_ARGUMENT", "PostgreSQL 주소가 필요합니다. 주소를 담은 환경 변수의 이름을 --database-url-env로 주세요.");
     let state: Awaited<ReturnType<typeof local.inspectDatabase>>, app: URL, owner: URL;
@@ -97,7 +118,7 @@ export async function setupLocal(dataDirectory: string, input: SetupInput): Prom
   const known = existsSync(service) ? readLocalService(dataDirectory) : null;
   const port = known?.port ?? availablePort(7475, access.databasePort ? [access.databasePort] : []);
   // 앞서 낸 토큰을 폐기하므로, 그 토큰으로 떠 있는 서비스가 있으면 먼저 내린다(새로 켤 때 같은 DB를 이어 쓴다).
-  if (known) await stopServer(`http://127.0.0.1:${known.port}`, known.port).catch(() => null);
+  if (known) await stopServer(`http://127.0.0.1:${known.port}`, known.port).catch((error) => { if ((error as RelayError).code === "ENVIRONMENT_MISMATCH") throw error; });
   const deviceName = known?.deviceName || hostname() || "PC";
   const identity = await local.identifyLocal({ ...serviceOptions(access, port, input.retentionDays ?? 30), deviceName, platform: process.platform, ...(known ? { deviceId: known.deviceId } : {}) });
   const result: LocalService = { schemaVersion: 1, port, ...identity, deviceName, runtime: access.runtime };
@@ -114,9 +135,11 @@ function safeReason(error: unknown): string {
 async function migrateAccess(dataDirectory: string, access: DatabaseAccess) {
   const local = await server();
   try {
+    // 스키마를 바꾸기 전에 이 DB가 같은 환경의 것인지 본다.
+    await local.claimDatabase(access.migratorUrl, environment().kind, environment().mark?.id);
     await local.migrateLocal(access.migratorUrl, migrationsFolder(dataDirectory));
     if (access.role) await local.grantLocal(access.migratorUrl, access.role);
-  } catch (error) { throw new RelayError("SCHEMA_MISMATCH", `PostgreSQL의 스키마를 준비하지 못했습니다: ${safeReason((error as { cause?: unknown }).cause ?? error)}`, 5, 503); }
+  } catch (error) { if (error instanceof RelayError) throw error; throw new RelayError("SCHEMA_MISMATCH", `PostgreSQL의 스키마를 준비하지 못했습니다: ${safeReason((error as { cause?: unknown }).cause ?? error)}`, 5, 503); }
 }
 
 /** `relay storage serve`: 이 프로세스가 데이터 서비스가 된다. 끝날 때까지 돌아오지 않는다. */
@@ -155,6 +178,8 @@ export async function ensureLocal(dataDirectory: string, options: { upgrade?: bo
   const service = readLocalService(dataDirectory);
   if (!service) throw new RelayError("INVALID_CONFIG", "이 PC의 데이터 서비스를 아직 준비하지 않았습니다. relay storage setup을 실행하세요.");
   let found = await probe(address(service), 3_000);
+  // 다른 환경의 서비스면 토큰을 보내기도, 끄기도 전에 멈춘다.
+  checkSameEnvironment(found, service.port);
   if (found.kind === "relay" && options.upgrade && (await runningBuild(service).catch(() => "")) !== `${version}+${buildName()}`) {
     await stopServer(address(service), service.port);
     found = { kind: "none" };
@@ -166,7 +191,9 @@ export async function ensureLocal(dataDirectory: string, options: { upgrade?: bo
       // 동시에 켠 다른 프로세스가 먼저 포트를 잡았으면 그것을 쓴다.
       const deadline = Date.now() + 15_000;
       for (;;) {
-        if ((await probe(address(service), 1_000)).kind === "relay") break;
+        const other = await probe(address(service), 1_000);
+        checkSameEnvironment(other, service.port);
+        if (other.kind === "relay") break;
         if (Date.now() > deadline) throw new RelayError("STORAGE_ERROR", `데이터 서비스를 켜지 못했습니다. ${(error as Error).message.includes("예약") ? (error as Error).message : "relay storage serve를 직접 실행해 까닭을 확인하세요."}`, 5, 503);
         await Bun.sleep(300);
       }
@@ -188,6 +215,6 @@ export async function localStatus(dataDirectory: string) {
   if (!service) return null;
   const found = await probe(address(service), 3_000);
   let info: StorageInfo | null = null, problem: string | null = null;
-  if (found.kind === "relay") try { info = await identify(service); } catch (error) { problem = (error as Error).message; }
+  if (found.kind === "relay") try { checkSameEnvironment(found, service.port); info = await identify(service); } catch (error) { problem = (error as Error).message; }
   return { port: service.port, runtime: service.runtime, running: found.kind === "relay", backendId: service.backendId, build: found.kind === "relay" ? await runningBuild(service).catch(() => null) : null, migrations: info?.migrations ?? null, bindings: info?.bindings ?? [], problem };
 }

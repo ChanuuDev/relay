@@ -141,6 +141,37 @@ test("토큰과 주소로 로그인하고, 암호화해 둔 정보로 다시 열
   expect(result.open).toBe(403);
 });
 
+test("시험 화면은 시험 서버에만 로그인하고, 저장해 둔 주소가 다른 환경이면 토큰을 보내지 않고 로그아웃한다", async ({ page, context }) => {
+  let environment = "", tokens = 0;
+  // 시험 화면: nginx가 채우는 자리를 시험에서 채운다. 서버가 알리는 환경은 여기서 바꿔 가며 본다.
+  await context.route((url) => url.pathname === "/", async (route) => { const response = await route.fetch(); await route.fulfill({ response, body: (await response.text()).replace('name="relay-environment" content=""', 'name="relay-environment" content="staging"') }); });
+  await context.route("**/api/v1/**", async (route) => {
+    if (route.request().headers().authorization) tokens += 1;
+    if (!route.request().url().endsWith("/api/v1/health")) return route.continue();
+    const response = await route.fetch(), body = await response.json() as Record<string, unknown>;
+    await route.fulfill({ json: { ...body, environment } });
+  });
+  for (environment of ["production", ""]) {
+    await login(page);
+    await expect(page.getByRole("alert")).toContainText("시험 서버에만 연결합니다");
+  }
+  expect(tokens).toBe(0);
+  environment = "staging";
+  await page.getByRole("button", { name: "연결" }).click();
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+  expect(tokens).toBeGreaterThan(0);
+  // 주소는 그대로인데 운영 서버로 바뀐 경우.
+  environment = "production";
+  await page.waitForLoadState("networkidle").catch(() => {});
+  await page.goto("about:blank");
+  tokens = 0;
+  await page.goto(site);
+  await expect(page.getByRole("heading", { name: "Relay" })).toBeVisible();
+  await expect(page.getByText("시험 서버에만 연결합니다")).toBeVisible();
+  expect(tokens).toBe(0);
+  expect(await page.evaluate(() => localStorage.getItem("relay-web-credentials"))).toBeNull();
+});
+
 test("설정에서 로그아웃하면 암호문과 키를 지우고 로그인 화면으로 돌아간다", async ({ page }) => {
   await login(page);
   await expect(page.locator("#connection-state")).toContainText("연결됨");

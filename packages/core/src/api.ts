@@ -1,3 +1,4 @@
+import type { RelayEnvironment } from "./environment.js";
 import type { GitClue, SessionAction, SessionStatus } from "./session.types.js";
 
 /** 원격 API의 계약 버전. 화면·CLI는 health의 apiVersion이 이 값 이상인 서버만 쓴다. */
@@ -18,6 +19,8 @@ export interface RemoteHealth {
   time: string;
   /** 원격 파일 폴더를 쓸 수 있는지 */
   files: boolean;
+  /** 이 서버의 환경. 없으면 운영이다(environment.ts). 클라이언트는 인증값을 보내기 전에 이 값을 본다. */
+  environment?: RelayEnvironment;
 }
 
 /** `POST /api/v1/sessions` — `relay record`와 훅 첫 기록. */

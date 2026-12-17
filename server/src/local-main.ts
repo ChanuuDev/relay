@@ -5,6 +5,8 @@ import type { NextFunction, Request, Response } from "express";
 import { createApp } from "./app.js";
 import { AuthService } from "./auth/auth.service.js";
 import { connectPostgres, migratePostgres, schema, type Db } from "./db/database.js";
+import type { RelayEnvironment } from "@relay/core";
+export { claimDatabase } from "./db/environment.js";
 import { DevicesService } from "./devices/devices.service.js";
 import { StorageService } from "./storage/storage.service.js";
 
@@ -21,6 +23,10 @@ export interface LocalServiceOptions {
   retentionDays: number;
   holidayApiKey?: string | null;
   log?: boolean;
+  /** 이 서비스를 띄운 relay의 환경 */
+  environment?: RelayEnvironment;
+  /** 모든 응답에 실을 정체(환경·시작 시각). 이 서비스를 끄거나 이어받기 전에 대조한다. */
+  headers?: Record<string, string>;
 }
 
 export interface LocalIdentity { token: string; deviceId: string; backendId: string }
@@ -29,7 +35,7 @@ export interface LocalIdentity { token: string; deviceId: string; backendId: str
 export const migrateLocal = (migratorUrl: string, folder: string) => migratePostgres(migratorUrl, folder);
 
 const serverConfig = (options: LocalServiceOptions) => ({ databaseUrl: null, port: options.port, retentionDays: options.retentionDays, filesRoot: null, build: options.build, bootstrapUser: "relay", logLevel: "warn" as const,
-  holidayApiKey: options.holidayApiKey ?? null, local: true });
+  holidayApiKey: options.holidayApiKey ?? null, local: true, environment: options.environment ?? ("production" as const) });
 
 /**
  * 처음 준비할 때 이 PC의 사용자·기기·토큰을 만든다. 이미 있는 DB에 다시 부르면 사용자와 같은 이름의 기기를 이어 쓰고 토큰만 새로 낸다
@@ -63,6 +69,7 @@ export async function startLocalService(options: LocalServiceOptions): Promise<{
     const pid = String(process.pid);
     server.use((request: Request, response: Response, next: NextFunction) => {
       response.setHeader("Relay-Pid", pid);
+      for (const [name, value] of Object.entries(options.headers ?? {})) response.setHeader(name, value);
       // 루프백에 묶어도 DNS 리바인딩으로 브라우저가 닿을 수 있다. 이 PC의 이름이 아닌 Host는 받지 않는다.
       const host = (request.headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
       if (!["127.0.0.1", "localhost", "[::1]"].includes(host) || request.headers.origin) { response.status(403).json({ schemaVersion: 1, error: { code: "FORBIDDEN", message: "이 PC의 Relay만 쓸 수 있습니다." } }); return; }

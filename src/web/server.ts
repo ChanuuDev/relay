@@ -3,6 +3,7 @@ import { startAgent } from "../remote/agent";
 import { remoteHandler } from "../remote/web";
 import type { Config } from "../config";
 import { openDatabase } from "../db/database";
+import { checkServe, environment } from "../environment";
 import { errorBody, RelayError } from "../errors";
 import { SessionRepository } from "../session/session.repository";
 import { SessionService } from "../session/session.service";
@@ -35,9 +36,9 @@ import { parseBoardAction, parseEventBatch, parseEventFilter, parseTaskBatch, pa
 import { startHolidaySync, syncLocalHolidays } from "../planner/holidays";
 import { copyToClipboard, deleteItems, fileResponse, listDirectory, makeFolder, openPath, pasteItems, places, renameItem, saveFile, statPath, systemLauncher, systemRemover, type FileClipboardWriter, type Launcher, type Remover } from "../files/files.service";
 import { api, parseAction } from "./api";
-import { assets, mermaidFrameHtml } from "./assets";
+import { assets, mermaidFrameHtml, pageFor } from "./assets";
 import { FULL_SCREEN_PATH, isFullScreen } from "./full-screen";
-import { PID_HEADER, portFailure } from "./control";
+import { identityHeaders, portFailure } from "./control";
 import { checkRequest, checkWrite, diagramHeaders, MAX_IMPORT_BYTES, playerHeaders, securityHeaders } from "./security";
 import { playerHtml, playerTarget } from "./youtube-player";
 import { PLAYER_PATH } from "./youtube-shared";
@@ -103,7 +104,7 @@ export interface Features {
 /** 세션 조회는 service(읽기 전용 연결)로 한다. 쓰기는 features에 준 저장소로만 하며 모두 같은 출처 JSON만 받는다. 자료를 PostgreSQL에 두면 service가 없고, 그 경로는 모두 원격 처리기가 데이터 서비스로 넘긴다. */
 export function handler(service: SessionService | null, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots, notify, hasActiveWork }: Features = {}) {
   // 보안 헤더에 이 프로세스의 ID를 더한다. `relay web --close`가 이 값으로 종료할 서버를 찾는다.
-  const pid = { [PID_HEADER]: String(process.pid) };
+  const pid = identityHeaders();
   const headers = { ...securityHeaders(config.webPort), ...pid };
   const failed = (error: unknown, allow?: string) => {
     const failure = error instanceof RelayError ? error : new RelayError("INTERNAL_ERROR", "요청 처리 중 오류가 발생했습니다.", 5, 500);
@@ -349,7 +350,7 @@ export function handler(service: SessionService | null, config: Config, { notes,
       const asset = assets.get(/^\/sessions\/[^/]+$/.test(url.pathname) ? "/" : url.pathname);
       if (!asset) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
       if ("file" in asset) return new Response(Bun.file(asset.file), { headers: { ...headers, "Content-Type": asset.type, "Cache-Control": asset.cache } });
-      return new Response(asset.body, { headers: { ...headers, "Content-Type": asset.type } });
+      return new Response(asset.type.startsWith("text/html") ? pageFor(asset.body, environment().kind) : asset.body, { headers: { ...headers, "Content-Type": asset.type } });
     } catch (error) { return failed(error, allow); }
   };
   /** 블루프린트·봇·전달 API. 로컬 SQLite 저장소와 다중 봇 레지스트리로 처리한다. */
@@ -525,6 +526,7 @@ function openLocal(config: Config, host?: EmbedderHost) {
 }
 
 export function startServer(config: Config) {
+  checkServe(config.webPort);
   // 임베딩 설정(embedding.json)이 있으면 이 PC가 임베딩을 맡는다: 검색 질의를 벡터로 바꾸고, 떠 있는 동안 색인 워커를 돌린다. 설정이 잘못됐어도 화면은 연다.
   let host: EmbedderHost | undefined;
   try { const embedding = loadEmbedding(config.dataDirectory); if (embedding) host = new EmbedderHost(embedding); } catch { /* relay embed status가 알린다. */ }

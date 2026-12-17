@@ -1,3 +1,5 @@
+import { environmentConflict, type RelayEnvironment } from "./environment.js";
+
 export interface TestStep { id: "reach" | "identity" | "auth" | "device" | "clock"; label: string; state: "ok" | "fail" | "skip" | "warn"; detail: string }
 export interface ConnectionReport {
   ok: boolean; url: string; steps: TestStep[]; latencyMs: number | null;
@@ -38,7 +40,7 @@ function describeFailure(error: unknown): string {
  * 연결 확인 테스트. 단계별 결과를 돌려주며 어느 단계에서 막혔는지 보여 준다.
  * 1) DNS·TCP·TLS와 health 2) 서버 정체(kind·apiVersion) 3) 토큰(whoami) 4) 기기 등록 5) 시각 차이
  */
-export async function testRemoteConnection(input: { url: string; token: string; deviceName: string; register?: boolean }, options: { allowHttp?: boolean; platform?: string } = {}): Promise<ConnectionReport> {
+export async function testRemoteConnection(input: { url: string; token: string; deviceName: string; register?: boolean }, options: { allowHttp?: boolean; platform?: string; /** 이 클라이언트의 환경. 서버와 다르면 토큰을 보내지 않고 멈춘다. */ environment?: RelayEnvironment } = {}): Promise<ConnectionReport> {
   const steps: TestStep[] = [];
   const push = (step: TestStep) => { steps.push(step); return step; };
   let url: string;
@@ -63,6 +65,8 @@ export async function testRemoteConnection(input: { url: string; token: string; 
   if (!body || body.schemaVersion !== 1 || body.kind !== "relay-remote") { push({ id: "identity", label: "Relay 서버 확인", state: "fail", detail: "Relay 원격 서버의 응답이 아닙니다. 주소를 확인하세요." }); return report; }
   const apiVersion = typeof body.apiVersion === "number" ? body.apiVersion : 0;
   if (apiVersion < MIN_API_VERSION) { push({ id: "identity", label: "Relay 서버 확인", state: "fail", detail: `서버 API ${apiVersion}은(는) 너무 낮습니다(필요 ${MIN_API_VERSION}).` }); return report; }
+  const conflict = environmentConflict(options.environment ?? "production", body);
+  if (conflict) { push({ id: "identity", label: "Relay 서버 확인", state: "fail", detail: conflict }); return report; }
   report.server = { appVersion: String(body.appVersion ?? "?"), apiVersion, build: String(body.build ?? "?"), files: body.files === true, time: String(body.time ?? "") };
   push({ id: "identity", label: "Relay 서버 확인", state: "ok", detail: `Relay ${report.server.appVersion} (build ${report.server.build})${report.server.files ? " · 원격 파일 사용 가능" : ""}` });
 

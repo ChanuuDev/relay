@@ -4,12 +4,15 @@ import { createApp } from "./app.js";
 import { AuthService } from "./auth/auth.service.js";
 import { loadConfig } from "./config.js";
 import { openPostgres } from "./db/database.js";
+import { claimDatabase } from "./db/environment.js";
 import { APP_VERSION } from "./version.js";
 
 const logger = new Logger("relay");
 const config = loadConfig();
 if (!config.databaseUrl) { logger.error("DATABASE_URL이 없습니다."); process.exit(2); }
 
+// 스키마를 바꾸기 전에 이 DB가 같은 환경의 것인지 본다. 운영 서버는 확인만 하고 아무것도 쓰지 않는다.
+await claimDatabase(config.databaseUrl, config.environment ?? "production");
 const { db, close } = await openPostgres(config.databaseUrl);
 const app = await createApp(db, config);
 // 첫 실행: 기본 사용자가 없으면 만든다. 토큰은 CLI(`node dist/cli.js token create`)로 만든다.

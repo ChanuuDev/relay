@@ -5,6 +5,7 @@ import { errorFromBody, STORE_HEADER, storeRefText } from "@relay/core";
 import type { Config, RemoteConfig } from "../config";
 import { RelayError } from "../errors";
 import { ensureLocal } from "../storage/local-runtime";
+import { guardRemote } from "./guard";
 
 /** 훅처럼 짧은 시간 안에 끝나야 하는 명령은 데이터 서비스를 켜느라 기다리지 않는다(이미 떠 있을 때만 쓴다). */
 let autostart = true;
@@ -29,8 +30,9 @@ export class RemoteClient {
     if (this.remote.deviceId) headers.set("X-Relay-Device", this.remote.deviceId);
     if (key) headers.set("Idempotency-Key", key);
     if (this.config.storage) headers.set(STORE_HEADER, storeRefText(this.config.storage));
-    const send = () => {
+    const send = async () => {
       const limit = AbortSignal.timeout(Math.max(1, this.deadline - Date.now()));
+      await guardRemote(this.remote.url, limit);
       return fetch(this.remote.url + route, { ...init, headers, redirect: "manual", signal: init.signal ? AbortSignal.any([init.signal, limit]) : limit });
     };
     try {

@@ -14,6 +14,9 @@ export interface ForwardOptions {
   send: (url: string, init: RequestInit) => Promise<Response>;
   /** 화면 빌드. health가 이 값을 build로 돌려, 화면이 원격 서버 빌드와 비교해 되풀이해 새로 고치지 않는다. */
   build: string;
+  /** 그 서버의 health가 이 화면의 환경과 어긋나는 까닭(lib/environment.ts). 어긋나면 onConflict로 알려 로그아웃한다. */
+  conflict?: (health: unknown) => string | null;
+  onConflict?: (reason: string) => void;
   /** 토큰이 거절됐을 때(401). 화면은 로그인으로 돌아간다. */
   onUnauthorized?: () => void;
   /** 채팅할 PC를 정했을 때. 화면은 다음 요청도(서비스 워커의 그림 요청까지) 같은 PC로 보낸다. */
@@ -45,7 +48,10 @@ async function health(credentials: Credentials, options: ForwardOptions): Promis
   try {
     const response = await options.send(`${credentials.url}/api/v1/health`, { cache: "no-store", credentials: "omit", ...(options.signal ? { signal: options.signal } : {}) });
     const data = response.ok ? await response.json() as { kind?: string; appVersion?: string; apiVersion?: number } : null;
-    if (data?.kind === "relay-remote") {
+    // 주소는 그대로인데 다른 환경의 서버로 바뀌었으면 더 쓰지 않는다.
+    const conflict = data?.kind === "relay-remote" ? options.conflict?.(data) : null;
+    if (conflict) options.onConflict?.(conflict);
+    else if (data?.kind === "relay-remote") {
       appVersion = data.appVersion ?? "";
       remote = { ...remote, reachable: true, latencyMs: Date.now() - started, apiVersion: data.apiVersion };
     }

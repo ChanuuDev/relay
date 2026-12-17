@@ -1,15 +1,22 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { checkMachineWide, checkServe, contains, environment, environmentLabel, environmentName } from "../environment";
 import { RelayError } from "../errors";
+import { canVerifyProcess, processInfo, startedAt } from "../process-info";
 
 /** 모든 응답에 실리는 서버 프로세스 ID 헤더. `relay web --close`는 이 값으로 종료할 프로세스를 정한다. */
 export const PID_HEADER = "Relay-Pid";
+/** 그 서버의 환경(production | staging:<이름표> | build)과 시작한 시각. 종료하거나 이어받기 전에 대조한다. 없으면 이 값을 모르던 운영 서버다. */
+export const ENVIRONMENT_HEADER = "Relay-Environment";
+export const STARTED_HEADER = "Relay-Started";
+/** 이 프로세스가 서버로서 알리는 정체 */
+export const identityHeaders = () => ({ [PID_HEADER]: String(process.pid), [ENVIRONMENT_HEADER]: environmentLabel(), [STARTED_HEADER]: String(startedAt) });
 
 export type Probe =
   | { kind: "none" }                 // 아무것도 듣지 않는다
   | { kind: "foreign" }              // Relay가 아닌 것이 듣거나, 응답하지 않는다
   | { kind: "legacy" }               // PID 헤더가 없는 이전 버전 Relay
-  | { kind: "relay"; pid: number };
+  | { kind: "relay"; pid: number; environment: string; startedAt: number | null };
 
 /** 그 주소에서 무엇이 듣고 있는지 본다. 세션 데이터는 읽지 않는다. */
 export async function probe(url: string, timeoutMs = 1500, requireIdle = false): Promise<Probe> {
@@ -24,11 +31,41 @@ export async function probe(url: string, timeoutMs = 1500, requireIdle = false):
   if (requireIdle && activity !== null && activity !== "idle") {
     throw new RelayError("SERVER_STOP_FAILED", "봇 작업이 끝났는지 확인한 뒤 다시 시도하세요.", 6, 503);
   }
-  if (Number.isSafeInteger(pid) && pid > 0) return { kind: "relay", pid };
+  if (Number.isSafeInteger(pid) && pid > 0) {
+    const started = Number(response.headers.get(STARTED_HEADER));
+    return { kind: "relay", pid, environment: response.headers.get(ENVIRONMENT_HEADER) || "production", startedAt: Number.isSafeInteger(started) && started > 0 ? started : null };
+  }
   let body: unknown;
   try { body = await response.json(); } catch { return { kind: "foreign" }; }
   const relay = typeof body === "object" && body !== null && (body as { schemaVersion?: unknown }).schemaVersion === 1;
   return { kind: relay ? "legacy" : "foreign" };
+}
+
+/**
+ * 듣고 있는 Relay가 이 실행 파일과 같은 환경인지 본다. 다르면 끄지도 이어받지도 않는다.
+ * 시험과 개발 빌드는 운영 서버를, 운영은 시험 서버를 건드리지 못한다. 환경을 알리지 않는 서버는 운영으로 본다.
+ */
+export function checkSameEnvironment(found: Probe, port: number) {
+  if (found.kind !== "relay" && found.kind !== "legacy") return;
+  const mine = environmentLabel(), theirs = found.kind === "relay" ? found.environment : "production";
+  if (mine !== theirs) throw new RelayError("ENVIRONMENT_MISMATCH", `포트 ${port}에서는 ${environmentName(theirs)}의 서버가 돌고 있습니다. 지금 부른 것은 ${environmentName(mine)}라 건드리지 않았습니다.`, 2, 409);
+}
+
+/** 시작 시각은 프로세스가 생긴 뒤 실행 환경이 뜰 때까지의 차이가 있다. */
+const START_TOLERANCE_MS = 15_000;
+/** 종료하기 직전에, 응답이 알려 준 PID가 정말 그 서버인지 운영체제에 확인한다. 다른 프로세스면 손대지 않는다. */
+function checkProcess(found: Extract<Probe, { kind: "relay" }>) {
+  const actual = processInfo(found.pid);
+  if (!actual) {
+    if (canVerifyProcess()) throw new RelayError("SERVER_FOREIGN", `응답한 서버의 프로세스(PID ${found.pid})를 이 PC에서 확인할 수 없어 종료하지 않았습니다. 다른 PC로 이어진 주소일 수 있습니다.`, 6, 500);
+    return;
+  }
+  const program = actual.path.split(/[\\/]/).pop() ?? "";
+  const { kind, mark } = environment();
+  const same = found.startedAt === null ? /^relay/i.test(program) : actual.startedAt === 0 || Math.abs(actual.startedAt - found.startedAt) <= START_TOLERANCE_MS;
+  if (!same || (kind === "staging" && /^relay/i.test(program) && !contains(mark!.root, actual.path))) {
+    throw new RelayError("SERVER_FOREIGN", `응답한 서버와 프로세스(PID ${found.pid})가 서로 맞지 않아 종료하지 않았습니다.`, 6, 500);
+  }
 }
 
 /** 실행 중인 Relay 서버가 쓰는 저장소 경로. Relay가 아니거나 응답이 없거나 알려 주지 않으면 null. */
@@ -72,6 +109,7 @@ export function portFailure(port: number, code: string, message: string): RelayE
 
 /** 관리자 권한(UAC 창)으로 WinNAT를 다시 시작해 동적 예약을 풀고, 이 포트를 관리 제외로 고정해 다시 예약되지 않게 한다. */
 export function freePort(port: number): { range: ExcludedRange | null } {
+  checkMachineWide("포트 예약 풀기");
   if (process.platform !== "win32") throw new RelayError("INVALID_ARGUMENT", "--free-port는 Windows에서만 쓸 수 있습니다.");
   const script = `net stop winnat; netsh int ipv4 add excludedportrange protocol=tcp startport=${port} numberofports=1; net start winnat`;
   const launch = `$p = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-Command','${script}' -Verb RunAs -Wait -PassThru; exit $p.ExitCode`;
@@ -105,7 +143,10 @@ export function parseLaunchUrl(raw: string): { port: number } {
 /** 터미널과 분리된 서버를 띄우고 응답할 때까지 기다린다. 이미 Relay가 듣고 있으면 그대로 둔다.
  *  자식은 부모 콘솔에 붙지 않고 표준 입출력도 끊으므로, 터미널을 닫아도 계속 돈다. */
 export async function startDetached(url: string, args: string[], timeoutMs = 10000): Promise<Started> {
+  const at = new URL(url).port ? Number(new URL(url).port) : 80;
+  checkServe(at);
   const before = await probe(url);
+  checkSameEnvironment(before, at);
   if (before.kind === "relay") return { pid: before.pid, already: true };
   if (before.kind === "legacy") throw new RelayError("PORT_IN_USE", "이전 버전의 Relay 서버가 이미 실행 중입니다. 해당 터미널에서 Ctrl+C로 종료하세요.", 6, 500);
   if (before.kind === "foreign") throw new RelayError("PORT_IN_USE", "포트가 사용 중입니다. 기존 서버를 확인하거나 --port를 지정하세요.", 6, 500);
@@ -123,7 +164,7 @@ export async function startDetached(url: string, args: string[], timeoutMs = 100
     await Bun.sleep(100);
   }
   if (!ended) { try { child.kill(); } catch { /* 이미 끝났다 */ } }
-  throw portFailure(new URL(url).port ? Number(new URL(url).port) : 80, "SERVER_START_FAILED", "백그라운드 서버를 시작할 수 없습니다. 포트와 권한을 확인하세요.");
+  throw portFailure(at, "SERVER_START_FAILED", "백그라운드 서버를 시작할 수 없습니다. 포트와 권한을 확인하세요.");
 }
 
 /** PID 헤더가 없는 이전 버전 Relay는 Windows에서 포트를 가진 프로세스를 찾되, 프로세스 이름이 relay일 때만 돌려준다. */
@@ -142,11 +183,13 @@ export async function stopServer(url: string, port: number, timeoutMs = 5000, re
   const found = await probe(url, 1500, requireIdle || expected !== undefined);
   if (found.kind === "none") return null;
   if (found.kind === "foreign") throw new RelayError("SERVER_FOREIGN", "이 포트의 서버는 Relay가 아니므로 종료하지 않습니다.", 6, 500);
+  checkSameEnvironment(found, port);
   const pid = found.kind === "relay" ? found.pid : legacyPid(port);
   if (expected !== undefined && (found.kind !== "relay" || String(pid) !== expected)) {
     throw new RelayError("SERVER_FOREIGN", "종료 대상 서버가 바뀌었습니다.", 6, 500);
   }
   if (!pid) throw new RelayError("SERVER_LEGACY", "이전 버전의 Relay 서버는 --close로 종료할 수 없습니다. 해당 터미널에서 Ctrl+C로 종료하세요.", 6, 500);
+  if (found.kind === "relay") checkProcess(found);
   try { process.kill(pid); }
   catch (error) {
     if ((error as { code?: string }).code !== "ESRCH") throw new RelayError("SERVER_STOP_FAILED", `서버 프로세스(PID ${pid})를 종료할 수 없습니다. 권한을 확인하세요.`, 6, 500);
