@@ -187,6 +187,43 @@ test("스페이스를 고른 대화방을 만들어 매니저가 받고, 봇을 
   expect(errors).toEqual([]);
 });
 
+test("방을 왕복해도 초안의 안건과 수신자가 유지되고, 다섯 봇을 지목하면 전송하지 않는다", async ({ page }) => {
+  const host = await makeBot("매니저"), dev = await makeBot("개발");
+  const crew = [dev, await makeBot("검토"), await makeBot("분석"), await makeBot("기획")];
+  const room = await makeRoom(page, "기존 방", null, host, crew);
+  const other = await makeRoom(page, "다른 방", null, host, []);
+  const { app, input, send } = await open(page);
+  const pick = (id: string) => app.locator(`.msgr-room[data-room="${id}"]`).click();
+  await pick(room.id);
+  for (const name of ["첫 안건", "둘째 안건"]) {
+    await app.getByRole("button", { name: /안건 목록/ }).click();
+    await page.locator(".msgr-agenda-menu").getByRole("button", { name: "새 안건" }).click();
+    const dialog = page.locator('.msgr-dialog[data-state="open"]');
+    await dialog.getByLabel("안건").fill(name);
+    await dialog.getByRole("button", { name: "안건 열기" }).click();
+    await expect(dialog).toHaveCount(0);
+  }
+  await app.getByRole("button", { name: /안건 목록/ }).click();
+  await page.getByRole("button", { name: "이 안건에 잇기" }).click();
+  await app.locator(".msgr-to").click();
+  await page.locator(".chat-bot-menu").getByRole("checkbox", { name: /개발/ }).click();
+  await page.keyboard.press("Escape");
+  await input.fill("첫 지시");
+  await pick(other.id);
+  await expect(input).toHaveText("");
+  await pick(room.id);
+  await expect(input).toHaveText("첫 지시");
+  await expect(app.locator(".msgr-to")).toContainText("개발");
+  await expect(app.locator(".msgr-agenda-title")).toHaveText("첫 안건");
+  await send.click();
+  await expect(app.locator('.chat-msg[data-role="user"]')).toHaveCount(1);
+  const data = await settled(page, room.id);
+  expect(data.messages.find((message) => message.role === "user")).toMatchObject({ agendaId: data.agendas[0]!.id, to: [{ name: "개발" }] });
+  await input.fill("@매니저 @개발 @검토 @분석 @기획 다섯 명");
+  await expect(app.getByRole("alert")).toContainText("한 번에 4개");
+  await expect(send).toBeDisabled();
+});
+
 test("대화방 설정에서 스페이스를 바꾸면 빠지는 봇을 먼저 보이고, 방을 지운다", async ({ page }) => {
   const lead = await makeBot("기획 봇"), dev = await makeBot("개발 봇"), design = await makeBot("디자인 봇");
   const shop = await makeSpace(page, "쇼핑몰", [lead, dev]);

@@ -310,6 +310,10 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     const plan = await pc.plan();
     expect(await pc.go(plan)).toBe(true);
     await pc.event(plan, 1, pc.accepted(plan));
+    // 실행 중인 안건과 다른 새 안건을 가리키면 실행기에 전달하기 전에 거절한다.
+    const crossAgenda = await say(room.id, "독립된 검토", { agenda: { new: true } });
+    expect(crossAgenda.status).toBe(409);
+    expect(crossAgenda.body.error.code).toBe("ROOM_BUSY");
     const waiting = say(room.id, "@기획 봇 @개발 봇 파랑으로 해 주세요.").then((response) => response);
     // 매니저에게는 도는 답에 말을 더하라고 전한다.
     let controls = (await pc.claim(2_000)).controls;

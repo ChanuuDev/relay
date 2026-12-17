@@ -67,6 +67,10 @@ function BotsApp() {
   // 지워진 봇을 보고 있었으면 메인으로 돌아간다.
   useEffect(() => { if (loaded && view.kind === "bot" && !items.some((bot) => bot.id === view.id)) show({ kind: "none" }, true); }, [loaded, items, view, show]);
 
+  const retry = <button type="button" onClick={() => void useNativeBots.getState().refresh()}>다시 시도</button>;
+  if (listError && (!loaded || available === false)) return <div className="chat-empty chat-unavailable" role="alert">
+    <strong>{available === false ? listError : "봇 목록을 불러오지 못했어요."}</strong>{retry}
+  </div>;
   if (available === false) return <div className="chat-empty chat-unavailable">
     <span className="chat-empty-icon"><Bot aria-hidden="true" /></span>
     <strong>이 화면에서는 봇을 관리할 수 없습니다</strong>
@@ -77,11 +81,12 @@ function BotsApp() {
   const main = view.kind === "none" ? <section className="bots-main" aria-label="모든 봇"><BotsHome scroll={scroll} /></section> : <BotsMain />;
   const split = <SplitView name="bots" label="봇과 스킬" className="bots-layout" defaultWidth={252} minWidth={204} maxWidth={380} minMain={440} mobile={{ title: "봇" }}
     data-drawer={drawer ? "" : undefined} side={<BotsSidebar />} main={main} />;
-  if (mobile) return split;
+  const warning = listError && <div className="botset-notice" role="alert">봇 목록을 갱신하지 못했어요. {retry}</div>;
+  if (mobile) return <>{warning}{split}</>;
   return <BotDraftBoundary pane>
     <button ref={toggle} type="button" className="bots-drawer-toggle bots-row" aria-expanded={drawer} aria-controls="bots-side" onClick={() => setDrawer(!drawer)}><Menu aria-hidden="true" />봇 목록</button>
     {drawer && <button type="button" className="bots-scrim" aria-label="목록 닫기" onClick={() => { setDrawer(false); toggle.current?.focus(); }} />}
-    {listError && <div className="botset-notice" role="alert">봇 목록을 갱신하지 못했어요. <button type="button" onClick={() => void useNativeBots.getState().refresh()}>다시 시도</button></div>}
+    {warning}
     {split}
   </BotDraftBoundary>;
 }

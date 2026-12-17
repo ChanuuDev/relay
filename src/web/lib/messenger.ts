@@ -35,6 +35,7 @@ interface MessengerState {
   rooms: ChatRoom[];
   listTag: string | null;
   details: Record<string, ChatRoomDetail>;
+  failedRoom: string | null;
   selected: string | null;
   dialog: RoomDialog | null;
   posting: boolean;
@@ -102,7 +103,7 @@ export const useMessenger = create<MessengerState>((set, get) => {
   });
 
   return {
-    supported: null, loaded: false, offline: false, rooms: [], listTag: null, details: {}, selected: readPrefs(), dialog: null, posting: false, notice: null,
+    supported: null, loaded: false, offline: false, rooms: [], listTag: null, details: {}, failedRoom: null, selected: readPrefs(), dialog: null, posting: false, notice: null,
 
     async refresh() {
       const pc = pcId();
@@ -127,12 +128,16 @@ export const useMessenger = create<MessengerState>((set, get) => {
     },
 
     async load(id) {
-      const held = get().details[id];
+      const held = get().details[id], pc = pcId();
       try {
-        const answer = await chatRequest<ChatRoomDetail>(roomUrl(id), { etag: held ? `"${held.revision}"` : null, pc: pcId() });
+        const answer = await chatRequest<ChatRoomDetail>(roomUrl(id), { etag: held ? `"${held.revision}"` : null, pc });
+        if (pc !== pcId()) return;
         accept(answer.data, answer.sent);
+        if (get().failedRoom === id) set({ failedRoom: null });
       } catch (error) {
+        if (pc !== pcId()) return;
         if (error instanceof ChatError && error.status === 404) drop(id);
+        else if (get().selected === id) set({ failedRoom: id });
       }
     },
 
@@ -226,7 +231,7 @@ export const useMessenger = create<MessengerState>((set, get) => {
       } catch (error) { fail(error); if (room) void get().load(room); return false; }
     },
 
-    forget() { received.clear(); lostSends.clear(); set({ supported: null, loaded: false, offline: false, rooms: [], listTag: null, details: {}, dialog: null, notice: null }); },
+    forget() { received.clear(); lostSends.clear(); set({ supported: null, loaded: false, offline: false, rooms: [], listTag: null, details: {}, failedRoom: null, dialog: null, notice: null }); },
   };
 });
 

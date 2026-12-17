@@ -136,7 +136,18 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
       send({ id, method: "turn/steer", params: { threadId, expectedTurnId: turnId, input: steerInput } });
     }
   };
-  const openThread = (params: Json) => send({ id: 3, method: thread.threadId ? "thread/resume" : "thread/start", params });
+  // inherit=core에서도 이 지킴이의 Relay 명령만 현재 봇·차례·저장소를 찾게 한다.
+  // 전역 설정이나 부모 환경 전체를 넘기지 않는다. 워밍 재사용 시 실행 ID는 turnRun이 lease로 확인한다.
+  const openThread = (params: Json) => {
+    const config: Json = isRecord(params.config) ? { ...params.config } : {};
+    if (process.env.RELAY_BOT_ID && process.env.RELAY_RUN_ID) {
+      for (const key of ["RELAY_BOT_ID", "RELAY_RUN_ID", "RELAY_CHAT_ID", "RELAY_DATA_DIR", "RELAY_SKIP_HOOK_INSTALL"]) {
+        const value = process.env[key];
+        if (value) config[`shell_environment_policy.set.${key}`] = value;
+      }
+    }
+    send({ id: 3, method: thread.threadId ? "thread/resume" : "thread/start", params: Object.keys(config).length ? { ...params, config } : params });
+  };
   const reader = opened?.reader ?? createInterface({ input: stdout });
   const onLine = (line: string) => {
     if (finished) return;

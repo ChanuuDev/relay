@@ -164,7 +164,7 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
         set({ generation, listError: undefined, available: true, items: data.items, engines: data.engines, rate: data.rate, apiKeySource: data.apiKeySource });
       } catch (error) {
         if (seq !== refreshId) return;
-        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) set({ available: false, items: [] });
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) set({ available: false, items: [], listError: error.status === 401 ? "로그인이 필요합니다." : error.status === 403 ? "이 PC의 봇 목록에 접근할 권한이 없습니다." : undefined });
         else set({ listError: errorText(error) });
       }
     },

@@ -1,7 +1,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import {
-  MAX_AGENDA_FEED_ITEMS, MAX_AGENDA_FEED_MS, MAX_ROOMS, MAX_ROOM_AUTO_CALLS, MAX_ROOM_BOTS, MAX_ROOM_LINKED, MAX_ROOM_LINKS, MAX_ROOM_RULES, MAX_ROOM_RULE_HISTORY, NATIVE_BOT_ENGINE_LABELS, ROOM_AUTONOMY_MS, ROOM_PREFACE_HEAD, RelayError, chatPreviewOf, chatTitleOf, requestReused, roomBotsUnplaced, roomBusy, roomCallLimit, roomHostRequired, roomMentions,
+  MAX_AGENDA_FEED_ITEMS, MAX_AGENDA_FEED_MS, MAX_ROOMS, MAX_ROOM_AUTO_CALLS, MAX_ROOM_BOTS, MAX_ROOM_LINKED, MAX_ROOM_LINKS, MAX_ROOM_RULES, MAX_ROOM_RULE_HISTORY, MAX_ROOM_TARGETS, NATIVE_BOT_ENGINE_LABELS, ROOM_AUTONOMY_MS, ROOM_PREFACE_HEAD, RelayError, chatPreviewOf, chatTitleOf, requestReused, roomBotsUnplaced, roomBusy, roomCallLimit, roomHostRequired, roomMentions,
   roomRuleStale, roomStale, targetUnsupported, turnBusy,
   type ChatAttachment, type ChatMessageState, type ChatRoom, type ChatRoomActor, type ChatRoomAgenda, type ChatRoomAgendaClose, type ChatRoomAgendaFeed, type ChatRoomAgendaOpen, type ChatRoomBot, type ChatRoomCallKind, type ChatRoomCallState, type ChatRoomDeleted,
   type ChatRoomDetail, type ChatRoomInput, type ChatRoomLink, type ChatRoomLinkInput, type ChatRoomLinksResponse, type ChatRoomMessage, type ChatRoomNotice, type ChatRoomPatch, type ChatRoomRule, type ChatRoomRuleDrop, type ChatRoomRuleInput, type ChatRoomRuleKind, type ChatRoomRulePatch, type ChatRoomSay, type ChatRoomSelf, type ChatRoomSelfResponse, type ChatRoomUnlink, type ChatRoomsResponse, type ExecutionOpenInput,
@@ -175,13 +175,23 @@ export class RoomService {
       if (await this.replayed(tx, room, input.requestId, hash)) return null;
       const members = await this.members(tx, room);
       const targets = await this.targets(tx, room, members, input);
-      const live: { botId: string; threadId: string; turnId: string; runId: string }[] = [];
+      const live: { botId: string; threadId: string; turnId: string; runId: string; agendaId: string }[] = [];
       for (const bot of targets) {
         const thread = await this.threadOf(tx, room, bot.id);
         const turn = thread && await liveTurn(tx, userId, thread.id);
         if (turn?.state === "uncertain") throw roomBusy(`${bot.name}의 앞선 답이 어떻게 끝났는지 알 수 없습니다. 그 답에서 실행 여부를 확인한 뒤 보내 주세요.`);
         const dispatch = turn && await dispatchOf(tx, userId, thread!.id, turn.id);
-        if (turn && dispatch) live.push({ botId: bot.id, threadId: thread!.id, turnId: turn.id, runId: dispatch.runId });
+        if (!turn || !dispatch) continue;
+        // 방의 실행 채팅은 봇 단위로 공유한다. 안건을 확인하기 전에 steer하면 다른 업무에 들어간다.
+        const [reply] = await tx.select({ agendaId: chatRoomMessages.agendaId }).from(chatRoomMessages)
+          .where(and(inRoom(room), eq(chatRoomMessages.turnId, turn.id), eq(chatRoomMessages.botId, bot.id))).limit(1);
+        const [target] = await tx.select({ id: chatRoomAgendas.id }).from(chatRoomAgendas)
+          .where(and(eq(chatRoomAgendas.userId, userId), eq(chatRoomAgendas.roomId, id), eq(chatRoomAgendas.state, "open"),
+            input.agenda && "id" in input.agenda ? eq(chatRoomAgendas.id, input.agenda.id) : undefined))
+          .orderBy(desc(chatRoomAgendas.number)).limit(1);
+        if (!target || reply?.agendaId !== target.id || (input.agenda && "new" in input.agenda))
+          throw roomBusy(`${bot.name}이 다른 안건에 답하고 있습니다. 답이 끝난 뒤 보내 주세요.`);
+        live.push({ botId: bot.id, threadId: thread!.id, turnId: turn.id, runId: dispatch.runId, agendaId: target.id });
       }
       return live;
     }, { isolationLevel: "repeatable read", accessMode: "read only" });
@@ -207,8 +217,9 @@ export class RoomService {
 
       // 안건: 고른 안건, 새 안건, 아니면 가장 최근에 열린 안건. 열린 안건이 없으면 이 말로 연다.
       let agenda: AgendaRow | null = null;
-      if (input.agenda && "id" in input.agenda) {
-        agenda = (await tx.select().from(chatRoomAgendas).where(and(eq(chatRoomAgendas.userId, userId), eq(chatRoomAgendas.roomId, id), eq(chatRoomAgendas.id, input.agenda.id))).limit(1))[0] ?? null;
+      const chosenId = input.agenda && "id" in input.agenda ? input.agenda.id : first[0]?.agendaId;
+      if (chosenId) {
+        agenda = (await tx.select().from(chatRoomAgendas).where(and(eq(chatRoomAgendas.userId, userId), eq(chatRoomAgendas.roomId, id), eq(chatRoomAgendas.id, chosenId))).limit(1))[0] ?? null;
         if (!agenda) throw notFound("안건");
         if (agenda.state !== "open") throw new RelayError("CONFLICT", "이미 끝난 안건입니다. 새 안건으로 보내 주세요.", 2, 409);
       } else if (!input.agenda) {
@@ -574,6 +585,7 @@ export class RoomService {
   private async targets(tx: Db, room: RoomRow, members: readonly Member[], input: ChatRoomSay): Promise<BotRow[]> {
     const alive = members.filter((item) => item.bot).map((item) => ({ botId: item.botId, name: item.bot!.name }));
     const named = input.to?.length ? input.to : roomMentions(input.text, alive);
+    if (named.length > MAX_ROOM_TARGETS) throw new RelayError("INVALID_ARGUMENT", `한 번에 ${MAX_ROOM_TARGETS}개 봇까지 부를 수 있습니다.`);
     const placed = room.spaceId ? await placedIn(tx, room.userId, room.spaceId) : null;
     if (named.length) return named.map((botId) => usable(members.find((item) => item.botId === botId), placed, false));
     return [usable(room.hostBotId ? members.find((item) => item.botId === room.hostBotId) : undefined, placed, true)];

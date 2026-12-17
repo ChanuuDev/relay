@@ -3,6 +3,9 @@ import { AlertTriangle, Bot, CalendarClock, Folder, MessagesSquare, Plus, Puzzle
 import { botScheduleRuleLabel, botScheduleTimeLabel, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_LEVEL_LABELS, type NativeBotEngine, type NativeBotEngineStatus } from "@relay/core";
 import { Button } from "../ui/button";
 import { openApp } from "../../lib/app-intent";
+import { useQuery } from "@tanstack/react-query";
+import type { ChatRoomsResponse } from "@relay/core";
+import { resource } from "../../lib/queries";
 import { useBotsApp } from "../../lib/bots-app";
 import { mainRows, percent, usageRows, useNativeBots, type BotScheduleView, type NativeBotView } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
@@ -79,7 +82,13 @@ export function BotsHome({ scroll }: { scroll: RefObject<number> }) {
   const names = useMemo(() => new Map(items.map((bot) => [bot.id, bot])), [items]);
   const ahead = useMemo(() => coming((schedules ?? []).filter((item) => names.has(item.botId))), [schedules, names]);
   const nextOf = useMemo(() => { const map = new Map<string, BotScheduleView>(); for (const item of ahead) if (!map.has(item.botId)) map.set(item.botId, item); return map; }, [ahead]);
-  const running = items.filter((bot) => bot.running > 0).length, off = items.filter((bot) => !bot.enabled).length;
+  const active = items.some((bot) => bot.running > 0);
+  const rooms = useQuery({ ...resource<ChatRoomsResponse>("/api/v1/chats/rooms", active), refetchInterval: 4000 });
+  const asking = new Map<string, string>();
+  if (active && !rooms.isError) for (const room of rooms.data?.items ?? []) for (const bot of room.bots) {
+    if (bot.asking && !asking.has(bot.botId)) asking.set(bot.botId, room.id);
+  }
+  const running = items.filter((bot) => bot.running > 0 && !asking.has(bot.id)).length, off = items.filter((bot) => !bot.enabled).length;
 
   const empty = <div className="bots-home-empty bots-empty-side">
     <span className="chat-empty-icon"><Bot aria-hidden="true" /></span>
@@ -99,7 +108,7 @@ export function BotsHome({ scroll }: { scroll: RefObject<number> }) {
       <header className="bots-home-head">
         <div>
           <h2>{mobile ? "모든 봇" : "전체 현황"}</h2>
-          <p>{!loaded ? "봇을 찾는 중…" : [`봇 ${items.length}개`, running ? `${running}개가 답하는 중` : null, off ? `${off}개 꺼짐` : null].filter(Boolean).join(" · ")}</p>
+          <p>{!loaded ? "봇을 찾는 중…" : [`봇 ${items.length}개`, asking.size ? `확인 필요 ${asking.size}개` : null, running ? `${running}개가 답하는 중` : null, off ? `${off}개 꺼짐` : null].filter(Boolean).join(" · ")}</p>
         </div>
         <button type="button" className="chat-icon-button" aria-label="새로 고침" title="새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
         <Button type="button" size="sm" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" />봇 만들기</Button>
@@ -108,7 +117,7 @@ export function BotsHome({ scroll }: { scroll: RefObject<number> }) {
       {!items.length ? empty : <div className="bots-table">
       {!mobile && <div className="bots-columns" aria-hidden="true"><span>봇</span><span>맡은 일</span><span>권한</span><span>상태</span></div>}
       <ul className="bots-cards" aria-label="봇" ref={list}>
-        {items.map((bot) => <BotCard key={bot.id} mobile={mobile} bot={bot} broken={broken.has(bot.engine)} next={nextOf.get(bot.id)} onOpen={() => show({ kind: "bot", id: bot.id })} />)}
+        {items.map((bot) => <BotCard key={bot.id} mobile={mobile} bot={bot} waitingRoom={asking.get(bot.id)} broken={broken.has(bot.engine)} next={nextOf.get(bot.id)} onOpen={() => show({ kind: "bot", id: bot.id })} />)}
       </ul></div>}
 
       <div className="bots-home-more">
@@ -152,7 +161,7 @@ export function BotsHome({ scroll }: { scroll: RefObject<number> }) {
 
 const folderName = (value: string) => value.split(/[\\/]/).filter(Boolean).at(-1) ?? value;
 
-function BotCard({ bot, broken, next, onOpen, mobile }: { mobile: boolean; bot: NativeBotView; broken: boolean; next: BotScheduleView | undefined; onOpen: () => void }) {
+function BotCard({ bot, broken, next, onOpen, mobile, waitingRoom }: { waitingRoom: string | undefined; mobile: boolean; bot: NativeBotView; broken: boolean; next: BotScheduleView | undefined; onOpen: () => void }) {
   return <li className="bots-card" data-off={bot.enabled ? undefined : ""}>
     <button type="button" className="bots-card-open" title={[bot.name, bot.description, ...bot.projectPaths].filter(Boolean).join("\n")} data-bot={bot.id} aria-label={`${bot.name} 설정`} onClick={onOpen} />
     <div className="bots-card-head">
@@ -163,7 +172,8 @@ function BotCard({ bot, broken, next, onOpen, mobile }: { mobile: boolean; bot: 
     <p className="bots-card-about" data-empty={bot.description ? undefined : ""}>{bot.description || "맡은 일을 적지 않았습니다"}</p>
     {!mobile && <span className="bots-permission">{NATIVE_BOT_LEVEL_LABELS[bot.level]}</span>}
     <div className="bots-card-foot">
-      {bot.running > 0 ? <span className="bots-card-state" data-state="working"><i aria-hidden="true" />답하는 중</span>
+      {waitingRoom ? <button type="button" className="bots-card-state bots-review" data-state="warn" onClick={() => void openApp("messenger", { room: waitingRoom })}><AlertTriangle aria-hidden="true" />확인 필요</button>
+        : bot.running > 0 ? <span className="bots-card-state" data-state="working"><i aria-hidden="true" />답하는 중</span>
         : !bot.enabled ? <span className="bots-card-state" data-state="off">꺼짐</span>
         : broken ? <span className="bots-card-state" data-state="warn"><AlertTriangle aria-hidden="true" />쓸 수 없음</span>
         : !mobile && <span className="bots-card-state" data-state="idle"><i aria-hidden="true" />대기 중</span>}

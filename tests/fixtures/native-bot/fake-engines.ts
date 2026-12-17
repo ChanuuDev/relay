@@ -59,7 +59,10 @@ if (args[0] === "app-server") {
     if (request.method === "initialize") emit({ id, result: {} });
     if (request.method === "config/read") emit({ id, result: { config: { mcp_servers: { docs: { env: { KEY: "private-value" } }, offline: { enabled: false } } } } });
     if (request.method === "thread/start" || request.method === "thread/resume") {
-      if (params.sandbox === "danger-full-access" && params.config) fail("unexpected configuration override");
+      const relayKeys = ["RELAY_BOT_ID", "RELAY_RUN_ID", "RELAY_CHAT_ID", "RELAY_DATA_DIR", "RELAY_SKIP_HOOK_INSTALL"];
+      const expected = process.env.RELAY_BOT_ID && process.env.RELAY_RUN_ID ? relayKeys.filter((key) => process.env[key]) : [];
+      for (const key of expected) if (params.config?.["shell_environment_policy.set." + key] !== process.env[key]) fail("missing relay shell context");
+      if (params.sandbox === "danger-full-access" && Object.keys(params.config ?? {}).some((key) => !expected.some((name) => key === "shell_environment_policy.set." + name))) fail("unexpected configuration override");
       if (params.sandbox !== "danger-full-access" && params.config?.["mcp_servers.docs.enabled"] !== false) fail("expected restricted configuration");
       if (scenario === "missing" && params.threadId) fail("no rollout found for thread id " + params.threadId);
       threadId = params.threadId ?? process.env.FAKE_AGENT_SESSION ?? "0c0de000-0000-4000-8000-000000000001";
