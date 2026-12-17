@@ -1,9 +1,9 @@
 import {
   MAX_BOT_SCHEDULES, MAX_NATIVE_BOT_MEMORY, NATIVE_BOT_ENGINES, botMemoryScopeId, nativeBotBase, nativeBotMemoryName, nativeBotRevision, nativeBotSkillName,
   parseAccountDeleteInput, parseAccountEngine, parseAccountLoginInput, parseAccountRenameInput, parseAccountSelectInput, parseAccountSnapshotInput,
-  parseBotScheduleInput, parseConnectorApp, parseConnectorAppDelete, parseConnectorConnect, parseConnectorDelete, parseConnectorGrants, parseConnectorRename, parseNativeBotInput, parseNativeBotSkill, parseNativeBotSkillNames, parseNativeBotSoul, parseNativeBotText, parseRateLimitResumeInput,
+  parseBotScheduleInput, parseConnectorApp, parseConnectorAppDelete, parseConnectorConnect, parseConnectorDelete, parseConnectorGrants, parseConnectorRename, parseMaterialRulePatch, parseNativeBotInput, parseNativeBotSkill, parseNativeBotSkillNames, parseNativeBotSoul, parseNativeBotText, parseRateLimitResumeInput,
   type AgentAccountDeleteResponse, type AgentAccountLoginResponse, type AgentAccountSelectResponse, type AgentAccountSnapshotResponse, type AgentAccountsResponse,
-  type AgentUsageResponse, type BotMemoryScopesResponse, type ConnectorConnectResponse, type ConnectorGrantsResponse, type ConnectorsResponse, type BotSchedule, type BotScheduleInput, type BotScheduleListResponse, type BotScheduleResponse,
+  type AgentUsageResponse, type BotMemoryScopesResponse, type ConnectorConnectResponse, type ConnectorGrantsResponse, type ConnectorsResponse, type MaterialAccessResponse, type BotSchedule, type BotScheduleInput, type BotScheduleListResponse, type BotScheduleResponse,
   type NativeBot, type NativeBotAssignedResponse, type NativeBotEngine, type NativeBotHistoryResponse, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse,
   type NativeBotResponse, type NativeBotRevisionResponse, type NativeBotSkillResponse, type NativeBotSkillsResponse, type NativeBotSoulResponse, type NativeBotTextResponse, type NativeBotView, type RateLimitResumeResponse,
 } from "@relay/core";
@@ -11,6 +11,7 @@ import { RelayError } from "../../errors";
 import { enableClaudeMcp } from "./commands";
 import { botHome, ensureHome, removeHome, removeRuns } from "./home";
 import type { NativeBots } from "./index";
+import { allMaterials, botMaterials, forgetMaterials, setMaterials } from "./materials";
 import { filesIn, noteRoomChange, placesOf, scopeOf, type MemoryPlace } from "./memory-place";
 import { botPlace, copyMemory, dropMemory, memoryHistory, memoryRevision, memoryState, restoreMemory, restoreSoul, saveMemory, saveSoul, soulHistory, soulRevision, soulState, type Author, type SoulState } from "./self";
 import { assignedSkills, assignSkills, forgetSkills, listSkills, readSkill, removeSkill, writeSkill } from "./skills";
@@ -18,7 +19,7 @@ import { assignedSkills, assignSkills, forgetSkills, listSkills, readSkill, remo
 export const NATIVE_BOTS_PATH = "/api/v1/bots/native";
 
 /** 내장 봇 API의 경로. 봇은 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/skills(?:\/delete)?|\/accounts(?:\/(?:select|snapshot|login(?:\/cancel)?|rename|delete))?|\/connectors(?:\/(?:app(?:\/delete)?|connect|rename|delete))?|\/rate-limit\/resume|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|soul\/history|soul\/restore|memory|memory\/delete|memory\/history|memory\/restore|memory\/scopes|memory\/copy|skills|connectors|schedules|commands|files|mcp)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
+export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/skills(?:\/delete)?|\/accounts(?:\/(?:select|snapshot|login(?:\/cancel)?|rename|delete))?|\/connectors(?:\/(?:app(?:\/delete)?|connect|rename|delete))?|\/access|\/rate-limit\/resume|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|soul\/history|soul\/restore|memory|memory\/delete|memory\/history|memory\/restore|memory\/scopes|memory\/copy|skills|connectors|access|schedules|commands|files|mcp)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
 
 export type NativeBotApiResult = { status: number; body: unknown };
 
@@ -150,6 +151,8 @@ export function removeNativeBot(context: NativeBots, id: string, purge: boolean)
   const removed = context.store.remove(bot.id);
   forgetSkills(context.botsDirectory, bot.id);
   context.connectors.forgetBot(bot.id);
+  // 정함이 깨져 읽지 못해도 봇은 지운다. 남은 정함은 없는 봇의 것이라 쓰이지 않는다.
+  try { forgetMaterials(context.dataDirectory, bot.id); } catch { /* 위와 같다 */ }
   if (purge) removeHome(context.botsDirectory, bot.id); else removeRuns(context.botsDirectory, bot.id);
   return { removed, home: botHome(context.botsDirectory, bot.id), purged: purge };
 }
@@ -258,6 +261,11 @@ export async function serveNativeBots(
   }
   if (pathname === `${NATIVE_BOTS_PATH}/skills` || pathname === `${NATIVE_BOTS_PATH}/skills/delete`) return serveSkills(context, method, pathname, query, body);
   if (pathname === `${NATIVE_BOTS_PATH}/connectors` || pathname.startsWith(`${NATIVE_BOTS_PATH}/connectors/`)) return serveConnectors(context, method, pathname, query, body);
+  if (pathname === `${NATIVE_BOTS_PATH}/access`) {
+    none(query, "자료 접근");
+    if (method === "POST") setMaterials(context.dataDirectory, null, parseMaterialRulePatch(body));
+    return { status: 200, body: { schemaVersion: 1, all: allMaterials(context.dataDirectory) } satisfies MaterialAccessResponse };
+  }
   if (pathname === `${NATIVE_BOTS_PATH}/rate-limit/resume`) {
     if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "POST만 허용합니다.", 2, 405);
     none(query, "한도 대기 재개");
@@ -348,6 +356,13 @@ export async function serveNativeBots(
     const grants = method === "POST" ? context.connectors.setGrants(found.id, parseConnectorGrants(body)) : context.connectors.grantsOf(found.id);
     if (method === "POST") { try { ensureHome(context.botsDirectory, found); } catch { /* 다음 차례 전에 다시 쓴다 */ } }
     return { status: 200, body: { schemaVersion: 1, grants, accounts: context.connectors.accounts() } satisfies ConnectorGrantsResponse };
+  }
+
+  // 볼 수 있는 Relay 자료와 고치기·지우기 권한. 모든 봇의 정함을 함께 돌려준다(화면이 겹쳐 보인다).
+  if (action === "access") {
+    none(query, "자료 접근");
+    if (method === "POST") setMaterials(context.dataDirectory, found.id, parseMaterialRulePatch(body));
+    return { status: 200, body: { schemaVersion: 1, all: allMaterials(context.dataDirectory), bot: botMaterials(context.dataDirectory, found.id) } satisfies MaterialAccessResponse };
   }
 
   // 배정한 스킬.

@@ -47,10 +47,26 @@ test("Bots: 봇을 만들고 성격의 두 영역을 고치며, 봇이 먼저 �
   const row = app.locator(".bots-row", { hasText: BOT });
   await expect(row).toHaveAttribute("aria-current", "true");
   await expect(pane(page).locator(".botset-title")).toHaveText(BOT);
-  await expect(pane(page).getByRole("tab")).toHaveText(["설정", "성격", "기억", "스킬", "계정", "예약"]);
+  await expect(pane(page).getByRole("tab")).toHaveText(["설정", "성격", "기억", "스킬", "자료", "계정", "예약"]);
   const [bot] = await listed();
   expect(bot!.name).toBe(BOT);
   await shot(page, "bots-settings");
+
+  // 자료: 제외할 것을 고르면 봇의 relay에서 바로 사라진다.
+  const asBot = (args: string[]) => spawnSync(binary, [...args, "--data-dir", env.dir, "--json"], { cwd: env.dir, encoding: "utf8", timeout: 20_000, env: { ...spawnEnv, RELAY_BOT_ID: bot!.id } });
+  await api("/api/v1/notes", { upserts: [{ id: "note_private", kind: "note", parentId: null, title: "주인만 보는 메모", body: "비공개", position: null, createdAt: Date.now(), updatedAt: Date.now() }], deletes: [] });
+  expect(asBot(["memo", "--find", "note_private"]).status).toBe(0);
+  await pane(page).getByRole("tab", { name: "자료" }).click();
+  await pane(page).getByRole("button", { name: "자료 제외" }).click();
+  const picker = page.locator(".planner-picker");
+  await picker.getByRole("radio", { name: "메모" }).click();
+  await picker.getByRole("option", { name: /주인만 보는 메모/ }).click();
+  await expect(picker.getByRole("option", { name: /주인만 보는 메모/ })).toBeDisabled();
+  await shot(page, "bots-materials-pick");
+  await page.keyboard.press("Escape");
+  await expect(pane(page).getByRole("list", { name: "제외한 자료" })).toContainText("주인만 보는 메모");
+  await shot(page, "bots-materials");
+  expect(asBot(["memo", "--find", "note_private"]).status).toBe(3);
 
   // 성격: 고정 영역과 자율 영역을 따로 적는다.
   await pane(page).getByRole("tab", { name: "성격" }).click();

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "radix-ui";
-import { AlertTriangle, Brain, CalendarClock, Check, ChevronRight, Eye, Folder, FolderOpen, Hammer, Info, Layers, MessagesSquare, Plug, Plus, Puzzle, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, X, Zap, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Brain, CalendarClock, Check, ChevronRight, Eye, EyeOff, Folder, FolderOpen, Hammer, Info, Layers, MessagesSquare, Plug, Plus, Puzzle, SlidersHorizontal, Sparkles, SquareTerminal, Trash2, X, Zap, type LucideIcon } from "lucide-react";
 import {
   MAX_NATIVE_BOT_DESCRIPTION, MAX_NATIVE_BOT_NAME, MAX_NATIVE_BOT_PATHS, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_FEATURES, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES,
   DEFAULT_NATIVE_BOT_LEVEL, NATIVE_BOT_LEVEL_HINTS, NATIVE_BOT_LEVEL_LABELS, NATIVE_BOT_LEVELS,
@@ -17,13 +17,14 @@ import { ChatError } from "../../lib/chat";
 import { useSpaces } from "../../lib/chat-spaces";
 import { setStartup, useStartup } from "../../lib/startup";
 import { ConnectorsPanel } from "./chat-bot-connectors";
+import { MaterialsPanel } from "./chat-bot-materials";
 import { SchedulePanel } from "./chat-bot-schedules";
 import { MemoryPanel, SkillsPanel, SoulPanel } from "./chat-bot-self";
 import { FolderPickerDialog } from "./folder-picker";
 
 /** 무엇을 여는지: 새 봇을 만들거나, 있는 봇을 고친다(tab은 처음 보일 탭). */
 export type BotSettingsTarget = { mode: "create" } | { mode: "edit"; id: string; tab?: BotTab };
-export type BotTab = "settings" | "soul" | "memory" | "skills" | "connectors" | "schedules";
+export type BotTab = "settings" | "soul" | "memory" | "skills" | "materials" | "connectors" | "schedules";
 /** 창을 연 쪽이 받는 일: 봇이 생기거나 지워졌다, 예약이 연 채팅을 보인다, 스킬 보관함을 연다. */
 type BotSettingsEvents = { onChanged?: (bot: NativeBotView, what: "created" | "removed") => void; onOpenChat?: (threadId: string) => void; onSkills?: () => void };
 
@@ -93,7 +94,7 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
         : <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>}
     </div>
     {editing && <div className="botset-tabs" role="tablist" aria-label="봇 설정">
-      {([["settings", "설정", SlidersHorizontal], ["soul", "성격", Sparkles], ["memory", "기억", Brain], ["skills", "스킬", Puzzle], ["connectors", "계정", Plug], ["schedules", "예약", CalendarClock]] as const).map(([id, label, Icon]) =>
+      {([["settings", "설정", SlidersHorizontal], ["soul", "성격", Sparkles], ["memory", "기억", Brain], ["skills", "스킬", Puzzle], ["materials", "자료", EyeOff], ["connectors", "계정", Plug], ["schedules", "예약", CalendarClock]] as const).map(([id, label, Icon]) =>
         <button key={id} type="button" role="tab" id={`botset-tab-${id}`} aria-selected={tab === id} aria-controls={`botset-panel-${id}`} tabIndex={tab === id ? 0 : -1}
           onClick={() => setTab(id)}><Icon aria-hidden="true" />{label}</button>)}
     </div>}
@@ -101,6 +102,7 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
     {editing && !bot ? <div className="botset-body"><p className="botset-empty">{!loaded ? "불러오는 중…" : "이 봇을 찾을 수 없습니다. 지워졌을 수 있습니다."}</p></div>
       : tab === "settings" ? <SettingsPanel bot={bot} engine={engine} onEngine={setPicked} onClose={onClose} onChanged={onChanged} pane={pane} />
       : tab === "soul" ? <SoulPanel bot={bot!} /> : tab === "memory" ? <MemoryPanel bot={bot!} /> : tab === "skills" ? <SkillsPanel bot={bot!} onManage={onSkills} />
+      : tab === "materials" ? <MaterialsPanel bot={bot!} />
       : tab === "connectors" ? <ConnectorsPanel bot={bot!} />
       : <SchedulePanel bot={bot!} onOpenChat={onOpenChat} />}
   </>;

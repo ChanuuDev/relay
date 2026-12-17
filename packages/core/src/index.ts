@@ -37,6 +37,7 @@ export * from "./chat-execution.js";
 export * from "./native-bot.js";
 export * from "./accounts.js";
 export * from "./connector.js";
+export * from "./materials.js";
 export * from "./bot-schedule.js";
 export * from "./notify.js";
 export * from "./pc-bridge.js";

@@ -132,8 +132,8 @@ export function useBundles(): LabelledBundle[] {
 export const bundleOption = (bundle: LabelledBundle) => ({ value: bundle.key, label: `${bundle.kind === "design" ? "설계" : "블루프린트"} · ${bundle.label} (${bundle.done}/${bundle.total})` });
 
 /** 고르기 창의 틀: 제목·검색·목록. 항목을 누르면 고르고, Esc·바깥 클릭은 닫기다. */
-function PickerDialog({ open, title, placeholder, onClose, children, query, setQuery }: {
-  open: boolean; title: string; placeholder: string; onClose: () => void; children: ReactNode; query: string; setQuery: (value: string) => void;
+export function PickerDialog({ open, title, placeholder, onClose, children, query, setQuery, head }: {
+  open: boolean; title: string; placeholder: string; onClose: () => void; children: ReactNode; query: string; setQuery: (value: string) => void; /** 검색과 목록 사이에 둘 것(종류 고르기 등). */ head?: ReactNode;
 }) {
   return <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
@@ -147,6 +147,7 @@ function PickerDialog({ open, title, placeholder, onClose, children, query, setQ
           <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
           <InputGroupInput autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={placeholder} aria-label={placeholder} autoComplete="off" spellCheck={false} />
         </InputGroup>
+        {head}
         <div className="planner-picker-list" role="listbox" aria-label={title}>{children}</div>
       </Dialog.Content>
     </Dialog.Portal>

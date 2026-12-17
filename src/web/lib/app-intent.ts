@@ -19,7 +19,7 @@ export type Intents = {
   chat: { thread: string } | { bot: string; name: string; agent: string };
   /** room: 그 대화방을 연다. */
   messenger: { room: string };
-  bots: { act: "bot"; id: string; tab?: "settings" | "soul" | "memory" | "skills" | "connectors" | "schedules" } | { act: "skills"; name?: string };
+  bots: { act: "bot"; id: string; tab?: "settings" | "soul" | "memory" | "skills" | "materials" | "connectors" | "schedules" } | { act: "skills"; name?: string };
   files: { path: string; select?: string };
   viewer: { entry: FileEntry; around: FileEntry[] };
   settings: { anchor: string };

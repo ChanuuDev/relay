@@ -107,9 +107,10 @@ export class ChatService {
     const before = this.store.pending(thread.id);
     if (!before || this.sending.has(thread.id) || this.stopping.has(thread.id)) throw busy();
     const attachments = this.exportChats(thread.id, input.attachments);
+    const visible = await this.registry.visible(thread.adapterId, thread.targetId, attachments);
     const result = await this.registry.chatSay(thread.adapterId, {
       threadId: thread.id, targetName: thread.targetName, externalRef: withoutDispatch(thread.externalRef),
-      text: composeChatMessage({ text: input.text, attachments }), said: input.text, attachments,
+      text: composeChatMessage({ text: input.text, attachments: visible.attachments }) + visible.note, said: input.text, attachments: visible.attachments,
     });
     if (!result.ok) throw new RelayError("CONFLICT", result.error ?? busy().message, 2, 409);
     const message = { role: "user" as const, state: "done" as const, text: input.text, attachments };
@@ -268,15 +269,20 @@ export class ChatService {
         // 전달(블루프린트)로 시작한 채팅의 첫 말에는 회신하는 길이 이미 적혀 있다. 채팅의 첫 안내를 덧붙이지 않는다.
         const first = !before.some((message) => message.role === "user") && !ref?.deliveryId;
         const spoken = said.map((message) => message.text).filter((item) => item.trim()).join("\n\n");
-        const text = composeChatMessage({ text: spoken, attachments }, { first });
-        const history = before
-          .filter((message) => message.state === "done" && (message.text.trim() || message.attachments.length))
-          .map((message) => ({ role: message.role, text: message.role === "user" ? composeChatMessage({ text: message.text, attachments: message.attachments }) : message.text }));
+        // 주인이 이 봇에게서 제외한 자료는 사용자가 붙였어도 건네지 않는다.
+        const shown = (items: readonly ChatAttachment[]) => this.registry.visible(thread.adapterId, thread.targetId, items);
+        const visible = await shown(attachments);
+        const text = composeChatMessage({ text: spoken, attachments: visible.attachments }, { first }) + visible.note;
+        const history: { role: ChatMessage["role"]; text: string }[] = [];
+        for (const message of before) {
+          if (message.state !== "done" || !(message.text.trim() || message.attachments.length)) continue;
+          history.push({ role: message.role, text: message.role === "user" ? composeChatMessage({ text: message.text, attachments: (await shown(message.attachments)).attachments }) : message.text });
+        }
         // 보내는 중임을 저장해 둔다. 이 표시가 남은 채 서버가 꺼졌다면 닿았는지 알 수 없는 말이다.
         this.store.updateThread(threadId, { externalRef: { ...(ref ?? {}), dispatching: user.id } });
         const receipt = await this.registry.chatSend(thread.adapterId, {
           threadId, messageId: user.id, target: { targetId: thread.targetId, label: thread.targetName }, title: thread.title, text, said: spoken, externalRef: ref, history,
-          spill: (long) => this.uploads.spill(threadId, user.id, long), attachments, ...(thread.model ? { model: thread.model } : {}), ...(thread.effort ? { effort: thread.effort } : {}),
+          spill: (long) => this.uploads.spill(threadId, user.id, long), attachments: visible.attachments, ...(thread.model ? { model: thread.model } : {}), ...(thread.effort ? { effort: thread.effort } : {}),
         });
         const nextRef = receipt.externalRef === undefined ? ref : receipt.externalRef;
         if (!this.store.thread(threadId)) {

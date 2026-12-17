@@ -1,7 +1,7 @@
 import type { Command } from "commander";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { DOC_STATUSES, DOC_STATUS_NAME, DOC_TYPES, DOC_TYPE_NAME, EMBEDDING_PROMPTS, diagnoseEmbedder, parseCards, parseEmbeddingConfig, parseSearch,
+import { DOC_STATUSES, DOC_STATUS_NAME, DOC_TYPES, DOC_TYPE_NAME, EMBEDDING_PROMPTS, diagnoseEmbedder, MAX_SEARCH_LIMIT, parseCards, parseEmbeddingConfig, parseSearch,
   type DocStatus, type DocType, type EmbeddingConfig, type LinkItem, type NoteMeta, type SearchRequest, type SearchResponse } from "@relay/core";
 import { loadConfig, type Config } from "../config";
 import { runningDataDirectory } from "../web/control";
@@ -11,15 +11,64 @@ import type { ContextHit } from "../web/lib/graph-context";
 import { EmbedderHost, RemoteIndex, calibrateFloor, cardShownText, cardsText, diagnosisText, evalText, loadEmbedding, localIndex, runWorker, saveEmbedding, searchText, statusText, workerText,
   type EvalReport, type IndexApi } from "./embed";
 import type { MemoIndex } from "./memo";
+import { turnGuard, type MaterialGuard } from "../bots/native/materials";
 
 // `relay embed …`, `relay memo --search`(순위 검색), `relay memo register`·`meta`. 계산은 @relay/core, 이 PC의 프로세스·파일은 ./embed가 맡고
 // 여기에는 명령줄 옵션을 읽어 그 둘을 부르고 결과를 글로 쓰는 일만 둔다.
 
 /** 색인 저장소를 열어 한 가지 일을 하고 닫는다. 원격 모드면 원격 서버의 API를 부른다. */
 export async function withIndex<T>(config: Config, action: (api: IndexApi) => Promise<T>): Promise<T> {
-  if (config.mode === "remote") return action(new RemoteIndex(config));
+  const guard = turnGuard(config), seen = (api: IndexApi) => (guard ? guarded(api, guard) : api);
+  if (config.mode === "remote") return action(seen(new RemoteIndex(config)));
   const db = openDatabase(config);
-  try { return await action(localIndex(db)); } finally { db.close(); }
+  try { return await action(seen(localIndex(db))); } finally { db.close(); }
+}
+
+/** 봇의 차례에서 부른 색인. 제외한 메모는 없는 것으로 답하고, 문서 정보 고치기는 고치기 권한을 본다. 색인을 만드는 일(lease·commit 등)은 글을 보이지 않으므로 그대로 둔다. */
+function guarded(api: IndexApi, guard: MaterialGuard): IndexApi {
+  const seen = async (id: string | null | undefined) => { if (id && (await guard.noteIds()).has(id)) throw new RelayError("NOTE_NOT_FOUND", `메모를 찾을 수 없습니다: ${id}`, 3, 404); };
+  return {
+    lease: (request) => api.lease(request), commit: (request) => api.commit(request), fail: (request) => api.fail(request), probe: (request) => api.probe(request), activate: (key) => api.activate(key),
+    async status(noteId) {
+      await seen(noteId);
+      const status = await api.status(noteId);
+      if (!status.items || !guard.hides) return status;
+      const hidden = await guard.noteIds();
+      return { ...status, items: status.items.filter((item) => !hidden.has(item.noteId)) };
+    },
+    async search(request) { return visibleSearch(await api.search(widened(request, guard)), request, guard); },
+    async reindex(request) { await seen(request.noteId); return api.reindex(request); },
+    async links() { const all = await api.links(); if (!guard.hides) return all; const hidden = await guard.noteIds(); return { ...all, items: all.items.filter((item) => !hidden.has(item.a) && !hidden.has(item.b)) }; },
+    async suggestions(noteId) { await seen(noteId); const all = await api.suggestions(noteId); if (!guard.hides) return all; const hidden = await guard.noteIds(); return { ...all, items: all.items.filter((item) => !hidden.has(item.targetNoteId)) }; },
+    async dismiss(a, b) { await seen(a); await seen(b); return api.dismiss(a, b); },
+    async card(noteId) { await seen(noteId); return api.card(noteId); },
+    async cardsPending(limit) {
+      if (!guard.hides) return api.cardsPending(limit);
+      const all = await api.cardsPending(100), hidden = await guard.noteIds(), items = all.items.filter((item) => !hidden.has(item.noteId));
+      return { ...all, total: Math.max(items.length, all.total - (all.items.length - items.length)), items: items.slice(0, limit) };
+    },
+    async cardsSave(author, cards) { for (const card of cards) await seen(card.noteId); return api.cardsSave(author, cards); },
+    async register(request) {
+      await seen(request.noteId); await seen(request.folderId); await seen(request.supersedes);
+      // 같은 출처로 등록한 문서가 있으면 새로 만들지 않고 그 메모를 고친다.
+      if (!guard.rule.edit || guard.hides) {
+        const existing = request.noteId ?? (request.sourceRepo ? (await api.metaList()).items.find((item) => item.sourceRepo === request.sourceRepo && item.sourcePath === request.sourcePath)?.noteId : undefined);
+        if (existing && (await guard.noteIds()).has(existing)) throw new RelayError("FORBIDDEN", "이 출처로 등록한 문서는 이 봇이 다룰 수 없습니다.", 2, 403);
+        if (existing || request.supersedes) guard.mayEdit("등록한 문서");
+      }
+      return api.register(request);
+    },
+    async setMeta(request) { await seen(request.noteId); await seen(request.supersededBy); guard.mayEdit("문서 정보"); return api.setMeta(request); },
+    async metaList() { const all = await api.metaList(); if (!guard.hides) return all; const hidden = await guard.noteIds(); return { ...all, items: all.items.filter((item) => !hidden.has(item.noteId)) }; },
+  };
+}
+
+/** 제외한 메모를 뺀 뒤에도 달라는 수를 채우도록 넉넉히 찾는다. */
+const widened = (request: SearchRequest, guard: MaterialGuard | null): SearchRequest => (guard?.hides ? { ...request, limit: MAX_SEARCH_LIMIT } : request);
+async function visibleSearch(result: SearchResponse, request: SearchRequest, guard: MaterialGuard | null): Promise<SearchResponse> {
+  if (!guard?.hides || !Array.isArray(result?.items)) return result;
+  const hidden = await guard.noteIds(), items = result.items.filter((item) => !hidden.has(item.noteId));
+  return { ...result, total: Math.max(0, result.total - (result.items.length - items.length)), items: items.slice(0, request.limit) };
 }
 
 /** 서버가 이 API를 아직 모른다(옛 원격 서버). */
@@ -41,6 +90,7 @@ export async function searchNotes(config: Config, request: SearchRequest, waitMs
 }
 
 async function searchOnce(config: Config, request: SearchRequest, waitMs: number): Promise<SearchResponse> {
+  const guard = turnGuard(config);
   const origin = `http://${config.webHost}:${config.webPort}`;
   try {
     // 같은 저장소를 쓰는 서버일 때만 맡긴다(다른 저장소를 --data-dir로 가리킨 명령이 엉뚱한 서버의 메모를 찾지 않게).
@@ -48,8 +98,8 @@ async function searchOnce(config: Config, request: SearchRequest, waitMs: number
     if (same(await runningDataDirectory(origin, 400))) {
       // wait는 이 PC의 서버만 읽는다: 임베딩 서버가 꺼져 있으면 그만큼 기다렸다가 찾는다(옛 서버는 모르는 query라 거절하고, 그러면 아래에서 직접 찾는다).
       const response = await fetch(`${origin}/api/v1/notes/search${waitMs > 0 && request.mode !== "keyword" ? `?wait=${waitMs}` : ""}`, { method: "POST", signal: AbortSignal.timeout(12_000 + waitMs),
-        headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(request) });
-      if (response.ok) return await response.json() as SearchResponse;
+        headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(widened(request, guard)) });
+      if (response.ok) return await visibleSearch(await response.json() as SearchResponse, request, guard);
       await response.body?.cancel().catch(() => {});
     }
   } catch { /* 서버가 없거나 답하지 않는다: 직접 찾는다. */ }

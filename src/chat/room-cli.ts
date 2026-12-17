@@ -3,9 +3,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
 import { MAX_ROOM_CALL_WAIT_SECONDS, ROOM_CALL_WAIT_SECONDS, ROOM_LINK_KINDS, resolveTask, type ChatRoomActor, type ChatRoomAgenda, type ChatRoomLinkKind, type ChatRoomRule, type ChatRoomSelf, type ChatRoomSelfResponse } from "@relay/core";
-import { loadConfig } from "../config";
+import { turnGuard } from "../bots/native/materials";
+import { loadConfig, type Config } from "../config";
 import { invalid, RelayError } from "../errors";
-import { withTasks } from "../planner/task-cli";
+import type { MemoIndex } from "../notes/memo";
+import { resolveEvent, withEvents } from "../planner/event-cli";
+import { noteId, noteTitles, withTasks } from "../planner/task-cli";
 import { ChatLink } from "./chat-link";
 
 /*
@@ -14,7 +17,7 @@ import { ChatLink } from "./chat-link";
  * 방을 만들거나 봇을 빼는 일은 주인이 Messenger에서 하고, 매니저는 이미 있는 봇을 방에 들일 수 있다.
  */
 
-type Tools = { asciiJson: (value: unknown) => string };
+type Tools = { asciiJson: (value: unknown) => string; memoIndex: (config: Config) => Promise<MemoIndex> };
 type Action = ChatRoomSelf extends infer T ? T extends { chatId: string; botId: string } ? Omit<T, "chatId" | "botId"> : never : never;
 
 const print = (command: Command, tools: Tools, data: unknown, text: string): void =>
@@ -25,7 +28,19 @@ async function ask(command: Command, action: Action): Promise<ChatRoomSelfRespon
   if (!botId || !chatId) throw new RelayError("FORBIDDEN", "relay room은 대화방에서 도는 Relay 봇의 차례 안에서만 씁니다(RELAY_BOT_ID·RELAY_CHAT_ID가 없습니다). 주인은 Messenger에서 방을 다룹니다.", 2, 403);
   const config = loadConfig(command.optsWithGlobals().dataDir);
   if (!config.chat) throw new RelayError("FORBIDDEN", "이 차례는 대화방의 차례가 아닙니다(채팅 저장소가 대화방을 두지 않습니다).", 2, 403);
-  return new ChatLink(config).call<ChatRoomSelfResponse>("/api/v1/chats/rooms/self", { chatId, botId, ...action });
+  return seen(config, await new ChatLink(config).call<ChatRoomSelfResponse>("/api/v1/chats/rooms/self", { chatId, botId, ...action }));
+}
+
+/** 안건에 이은 자료 가운데 이 봇에게서 제외한 것은 보이지 않는다. */
+async function seen(config: Config, data: ChatRoomSelfResponse): Promise<ChatRoomSelfResponse> {
+  const guard = turnGuard(config);
+  if (!guard?.hides) return data;
+  const clean = async (agenda: ChatRoomAgenda): Promise<ChatRoomAgenda> => {
+    const links = [];
+    for (const link of agenda.links) if (await guard.sees(link)) links.push(link);
+    return { ...agenda, links };
+  };
+  return { ...data, agenda: data.agenda ? await clean(data.agenda) : null, agendas: await Promise.all(data.agendas.map(clean)) };
 }
 
 const two = (value: number) => String(value).padStart(2, "0");
@@ -169,16 +184,24 @@ export function roomCommands(program: Command, tools: Tools) {
     });
 
   room.command("link <kind> <id>").description("이 안건에서 만들거나 참고한 Relay 자료를 안건에 잇는다 (kind: task · note · event)")
-    .option("--title <text>", "보일 제목 (Task는 비우면 Task의 제목을 쓴다)").option("--agenda <n>", "이을 안건의 번호 (비우면 이 차례의 안건)")
+    .option("--title <text>", "보일 제목 (비우면 그 자료의 제목을 쓴다)").option("--agenda <n>", "이을 안건의 번호 (비우면 이 차례의 안건)")
     .action(async (kind: string, id: string, o: { title?: string; agenda?: string }, c: Command) => {
       if (!ROOM_LINK_KINDS.includes(kind as ChatRoomLinkKind)) invalid(`kind는 ${ROOM_LINK_KINDS.join(", ")} 가운데 하나여야 합니다.`);
+      // 앞 6자만 받아도 있는 자료를 찾아 전체 ID와 제목을 채운다. 없는 자료는 잇지 않는다.
+      const config = loadConfig(c.optsWithGlobals().dataDir);
       let title = o.title ?? "";
-      // Task는 앞 6자만 받아도 찾아 전체 ID와 제목을 채운다.
       if (kind === "task") {
-        const config = loadConfig(c.optsWithGlobals().dataDir);
         const found = resolveTask((await withTasks(config, false, (access) => access.tasks())).items, id);
         id = found.id;
         title ||= found.title;
+      } else if (kind === "event") {
+        const found = resolveEvent((await withEvents(config, false, (access) => access.events())).items, id);
+        id = found.id;
+        title ||= found.title;
+      } else {
+        const index = await tools.memoIndex(config);
+        id = noteId(index, id, "메모 ID");
+        title ||= (await noteTitles({ ...tools, memoIndex: async () => index }, config, [id])).get(id) ?? "";
       }
       const data = await ask(c, { action: "link", link: { kind: kind as ChatRoomLinkKind, id, title }, ...numberOf(o.agenda) });
       print(c, tools, data, data.done ?? "안건에 이었습니다.");

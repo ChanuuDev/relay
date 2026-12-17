@@ -26,7 +26,7 @@ function bots(f: ReturnType<typeof fixture>, cli: { path: string | null; reason?
     readUsage: async (engine) => (engine === "claude" ? { plan: "max", windows: [{ label: "5시간", ratio: 0.41 }] } : null),
     readModels: async (engine) => ({ models: [{ id: `${engine}-model`, label: engine, efforts: ["low", "high"] }], base: { efforts: ["low"] } }) });
   const accounts = new AccountManager({ dataDirectory: f.dir, userHome: path.join(f.dir, "home"), readAntigravityStatus: () => ({ signedIn: false }) });
-  return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter }), accounts, botsDirectory, connectors: new Connectors(f.dir) };
+  return { store, runner, adapter, scheduler: new BotScheduler({ store, adapter }), accounts, botsDirectory, dataDirectory: f.dir, connectors: new Connectors(f.dir) };
 }
 
 describe("내장 봇 API", () => {

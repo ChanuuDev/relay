@@ -16,10 +16,13 @@ import { autoInstallHostHooks, installHostHooks } from "./hooks/install";
 import { transcriptModels } from "./hooks/transcript";
 import { EXPORT_FORMAT, NoteStore, parseExport, parseExportImages, type NoteItem } from "./notes/notes.store";
 import { findText, listText, MemoIndex, searchText } from "./notes/memo";
+import { readNotes } from "./notes/source";
 import { embedCommands, memoDocCommands, rankedSearch, repoName, searchNotes, semanticLinks, toHits, withIndex } from "./notes/embed-cli";
 import { blueprintCommands, inboxCommands } from "./blueprint/blueprint-cli";
 import { memoWriteCommands } from "./notes/memo-write";
+import { turnGuard } from "./bots/native/materials";
 import { taskCommands } from "./planner/task-cli";
+import { eventCommands } from "./planner/event-cli";
 import { loopCommands } from "./planner/loop-cli";
 import { storageCommands } from "./storage/cli";
 import { ensureLocal } from "./storage/local-runtime";
@@ -275,13 +278,8 @@ const asciiJson = (value: unknown) => JSON.stringify(value).replace(/[\u007f-\uf
 
 /** 메모 목록 하나로 찾기·검색을 한다. 원격 모드면 원격 서버의 메모를 읽는다. api는 쓰기에 쓸 이 PC의 Relay 웹 서버 주소다. */
 async function memoIndex(config: ReturnType<typeof loadConfig>): Promise<MemoIndex> {
-  const api = `http://${config.webHost}:${config.webPort}`;
-  if (config.mode === "remote") {
-    const data = await new RemoteClient(config).json<NoteList>("/api/v1/notes");
-    return new MemoIndex(data.items, data.revision, api);
-  }
-  const db = openDatabase(config, true);
-  try { const data = new NoteStore(db).list(); return new MemoIndex(data.items, data.revision, api); } finally { db.close(); }
+  const data = await readNotes(config), guard = turnGuard(config);
+  return new MemoIndex(guard ? await guard.noteItems(data.items) : data.items, data.revision, `http://${config.webHost}:${config.webPort}`);
 }
 
 memoDocCommands(memo, { asciiJson, memoIndex });
@@ -295,12 +293,13 @@ inboxCommands(program, { asciiJson });
 // 설계를 Task로 쪼개 등록하고 업무 보드에서 하나씩 진행한다. 쓰는 법은 relay-task 스킬에 있다.
 taskCommands(program, { asciiJson, memoIndex });
 loopCommands(program, { asciiJson, memoIndex });
+eventCommands(program, { asciiJson, memoIndex });
 // Relay 내장 봇(Relay가 에이전트 CLI를 직접 띄우는 봇)을 만들고 권한을 바꾼다. 봇 자신은 쓸 수 없다.
 botCommands(program, { asciiJson });
 // 봇이 자신의 성격(SOUL.md 자율 영역)·기억·스킬을 스스로 다듬는다. 봇의 차례 안에서만 쓴다.
 selfCommands(program, { asciiJson });
 // 대화방(Messenger)에서 도는 봇이 그 방과 안건을 보고, 자료를 잇고, 안건을 닫는다. 봇의 차례 안에서만 쓴다.
-roomCommands(program, { asciiJson });
+roomCommands(program, { asciiJson, memoIndex });
 accountCommands(program, { asciiJson });
 connectorCommands(program, { asciiJson });
 
@@ -377,10 +376,11 @@ function sessionScope(value: string | undefined): SessionScope {
 const GRAPH_SESSIONS = 400;
 /** 메모와 세션 기록을 한 번에 읽는다. 원격 모드면 원격 서버에서 받는다. */
 async function graphSource(config: ReturnType<typeof loadConfig>, sessions: boolean): Promise<GraphSource> {
-  const api = `http://${config.webHost}:${config.webPort}`;
+  const api = `http://${config.webHost}:${config.webPort}`, guard = turnGuard(config);
   if (config.mode === "remote") {
     const client = new RemoteClient(config);
     const notes = await client.json<NoteList>("/api/v1/notes");
+    if (guard) notes.items = await guard.noteItems(notes.items);
     const list: Session[] = [];
     for (let offset = 0; sessions && offset < GRAPH_SESSIONS; offset += 100) {
       const page = await new RemoteSessions(client).list({ limit: 100, offset });
@@ -392,6 +392,7 @@ async function graphSource(config: ReturnType<typeof loadConfig>, sessions: bool
   const db = openDatabase(config, true);
   try {
     const notes = new NoteStore(db).list();
+    if (guard) notes.items = await guard.noteItems(notes.items);
     const source = { items: notes.items, revision: notes.revision, api, sessions: sessions ? new SessionRepository(db).rows("", [], GRAPH_SESSIONS, 0) : [] };
     db.close();
     return { ...source, links: await semanticLinks(config) };
@@ -408,7 +409,10 @@ async function graphRead(command: Command, scope: string | undefined, action: (t
 /** 메모 저장소를 열어 한 가지 일을 하고 닫는다. --json이면 결과 객체를, 아니면 한 줄 안내를 stdout에 쓴다. */
 type ExportedImages = ReturnType<typeof parseExportImages>;
 async function withNotes(command: Command, write: boolean, action: (store: Pick<NoteStore, "exportAll" | "merge"> | { exportAll: () => Promise<ReturnType<NoteStore["exportAll"]>>; merge: (items: NoteItem[], images?: ExportedImages) => Promise<ReturnType<NoteStore["merge"]>> }) => Promise<[unknown, string]>) {
-  const config = loadConfig(command.optsWithGlobals().dataDir);
+  const config = loadConfig(command.optsWithGlobals().dataDir), guard = turnGuard(config);
+  // 통째로 옮기는 일은 거를 수 없다. 제외한 자료가 있거나 고치기를 끈 봇에게는 열지 않는다.
+  if (guard?.hides) throw new RelayError("FORBIDDEN", "주인이 이 봇에게서 제외한 자료가 있어 메모를 통째로 내보내거나 가져올 수 없습니다. relay memo로 하나씩 다뤄 주세요.", 2, 403);
+  if (write) guard?.mayEdit("메모 가져오기");
   const db = config.mode === "remote" ? null : openDatabase(config, !write);
   const client = new RemoteClient(config);
   let output: [unknown, string];

@@ -291,8 +291,10 @@ test("봇이 relay room으로 방을 보고, 안건에 자료를 잇고, 안건�
   const history = roomCli(["history", "--limit", "5"], inside);
   expect(history.data.messages.map((item: { from: string }) => item.from)).toEqual(["사용자", "기획 봇"]);
 
-  // 자료를 이으면 안건 띠와 대화에 보인다.
-  expect(roomCli(["link", "note", "note_pay", "--title", "결제 흐름 메모"], inside).status).toBe(0);
+  // 자료를 이으면 안건 띠와 대화에 보인다. 제목은 그 자료에서 읽고, 없는 자료는 잇지 않는다.
+  expect(roomCli(["link", "note", "note_pay"], inside).status).toBe(3);
+  await api("/api/v1/notes", { upserts: [{ id: "note_pay", kind: "note", parentId: null, title: "결제 흐름 메모", body: "카드부터", position: null, createdAt: Date.now(), updatedAt: Date.now() }], deletes: [] });
+  expect(roomCli(["link", "note", "note_pay"], inside).status).toBe(0);
   await expect(app.locator(".msgr-agenda .msgr-link")).toHaveText("결제 흐름 메모");
   await expect(app.locator('.msgr-notice[data-kind="linked"]')).toContainText("결제 흐름 메모");
   await shot(page, "messenger-13-linked");

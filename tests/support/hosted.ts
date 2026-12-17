@@ -19,7 +19,18 @@ export const FAKE_AGENTS: Record<string, string> = {
 
 type Service = { url: string; token: string; port: number; deviceId: string; backendId: string };
 
-const freePort = () => { const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } }); const { port } = listener; listener.stop(true); return port; };
+/** 비어 있는 포트 하나. fetch는 10080 이하의 몇 포트를 막으므로(WHATWG fetch의 bad port) 그보다 위에서 고른다. */
+const freePort = () => {
+  for (let tries = 0; tries < 2_000; tries += 1) {
+    const listener = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } }), { port } = listener;
+    listener.stop(true);
+    if (port > 10_080) return port;
+    // OS가 낮은 구간을 차례로 내주는 PC에서는 높은 구간에서 직접 찾는다.
+    const picked = 20_000 + Math.floor(Math.random() * 20_000);
+    try { Bun.listen({ hostname: "127.0.0.1", port: picked, socket: { data() {} } }).stop(true); return picked; } catch { /* 쓰는 중이면 다시 고른다 */ }
+  }
+  throw new Error("빈 포트를 찾지 못했습니다.");
+};
 
 /** 메모리 DB를 쓰는 진짜 데이터 서비스. local은 이 PC의 것, device는 기기를 등록해 둔 중앙 서버다. */
 export async function startService(directory: string, kind: "local" | "device"): Promise<{ service: Service; stop(): Promise<void> }> {

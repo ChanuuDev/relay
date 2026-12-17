@@ -95,6 +95,8 @@ export interface BotAdapter {
   checkDelivery?(delivery: BotDelivery): Promise<BotDeliveryReceipt | null>;
   /** 전달이 이어지는 채팅을 연다. 다른 앱의 채팅이면 그 앱에서 바로 열고(예: Orca 채팅 탭 포커스), Relay Chat이면 그 채팅의 ID를 돌려준다. */
   openChat?(delivery: BotDelivery): Promise<BotOpenChat>;
+  /** 채팅: 사용자가 붙인 자료 가운데 이 봇에게 건넬 것만 남긴다. note는 뺀 것이 있을 때 봇에게 보일 글이다. 없으면 모두 건넨다. */
+  visible?(targetId: string, attachments: readonly ChatAttachment[]): Promise<{ attachments: ChatAttachment[]; note: string }>;
   /** 채팅: 말 한 번을 보낸다. 이 메서드가 있는 어댑터의 봇만 Relay Chat 목록에 나온다. */
   chatSend?(request: BotChatSendRequest): Promise<BotChatReceipt>;
   /** 채팅: 기다리는 답을 한 번 확인한다. 알 수 없으면(연결 실패 등) null이다. */

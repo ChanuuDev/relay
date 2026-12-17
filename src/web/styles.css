@@ -5513,6 +5513,17 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .botset-scope { display: flex; align-items: center; gap: 12px; flex-shrink: 0; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
 .botset-scope > p { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-11); line-height: 1.5; color: var(--muted-foreground); word-break: keep-all; }
 .botset-scope-select { max-width: min(21em, 60%); min-width: 11em; border-radius: 9px; background: var(--background); box-shadow: none; font-size: var(--fs-12); font-weight: 500; }
+.botset-material-scope > .planner-segment { flex-shrink: 0; }
+.botset-material-scope { margin-bottom: 0; }
+.botset-material-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.botset-material-head > h3 { flex: 1; min-width: 0; }
+.botset-place-text > strong > button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: inherit; font: inherit; text-align: left; }
+.botset-place-text > strong > button:hover { text-decoration: underline; text-underline-offset: 2px; }
+.botset-place-text > strong > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; border-radius: 4px; }
+.botset-line-list > li.botset-material[data-kind="folder"] > svg { color: var(--folder-blue); }
+.botset-line-list > li.botset-material[data-missing] .botset-place-text > strong { color: var(--muted-foreground); font-weight: 500; }
+.botset-material-tag { flex-shrink: 0; padding: 2px 8px; border-radius: 999px; background: var(--glass-control-fill); font-size: var(--fs-10); color: var(--muted-foreground); }
+.botset-material-kinds { align-self: flex-start; max-width: calc(100% - 32px); margin: 0 16px 8px; overflow-x: auto; }
 .botset-memory-move { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; border-radius: 10px; background: var(--glass-control-fill); }
 .botset-memory-move .botset-scope-select { flex: 1; max-width: none; }
 .botset-memory-move [data-slot="button"] { border-radius: 8px; }
@@ -5831,6 +5842,9 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 }
 
 @media (max-width: 620px) {
+  /* 탭이 일곱이라 좁은 화면에서는 그림을 빼고 이름만 둔다. */
+  .botset-tabs > button svg { display: none; }
+  .botset-material-scope > .planner-segment { align-self: flex-start; }
   .botset-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .botset-row-label { padding-top: 0; }
   .botset-levels, .botset-grid { grid-template-columns: minmax(0, 1fr); }

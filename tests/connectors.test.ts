@@ -174,7 +174,7 @@ describe("연결 계정 API", () => {
     const adapter = new NativeBotAdapter({ store, runner, botsDirectory, resolveCli: () => ({ path: "claude-for-test" }), readVersion: async () => "2.1.341", userHome: path.join(f.dir, "home"),
       readCommands: async () => [], readUsage: async () => null, readModels: async () => ({ models: [], base: { efforts: [] } }) });
     const accounts = new AccountManager({ dataDirectory: f.dir, userHome: path.join(f.dir, "home"), readAntigravityStatus: () => ({ signedIn: false }) });
-    handle = handler(f.service, f.config, { nativeBots: { store, runner, adapter, scheduler: new BotScheduler({ store, adapter }), accounts, botsDirectory, connectors: new Connectors(f.dir, { env: { RELAY_CONNECTOR_GOOGLE_BASE: google.url } }) } });
+    handle = handler(f.service, f.config, { nativeBots: { store, runner, adapter, scheduler: new BotScheduler({ store, adapter }), accounts, botsDirectory, dataDirectory: f.dir, connectors: new Connectors(f.dir, { env: { RELAY_CONNECTOR_GOOGLE_BASE: google.url } }) } });
     botId = store.create({ engine: "codex", name: "비서", description: "", level: "work", model: null, effort: null, projectPaths: [], allowedTools: [], mcp: "", ask: false, enabled: true }).id;
   });
   afterEach(() => f.close());

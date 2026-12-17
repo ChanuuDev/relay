@@ -13,6 +13,7 @@ import { openDatabase } from "../db/database";
 import { invalid, RelayError } from "../errors";
 import type { MemoIndex } from "../notes/memo";
 import { NoteStore } from "../notes/notes.store";
+import { readNotes } from "../notes/source";
 import { semanticLinks } from "../notes/embed-cli";
 import { RemoteClient } from "../remote/client";
 import { RemoteSessions } from "../remote/sessions";
@@ -24,6 +25,7 @@ import { WebhookBotAdapter } from "../bots/webhook.adapter";
 import { deliverHere } from "../bots/deliver-here";
 import { NATIVE_ADAPTER_ID } from "../bots/native.adapter";
 import { createNativeBots, withNativeBots, type NativeBots } from "../bots/native/index";
+import { turnGuard, type MaterialGuard } from "../bots/native/materials";
 import { runningDataDirectory } from "../web/control";
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -42,7 +44,7 @@ function makeRegistry(config: ReturnType<typeof loadConfig>, store?: BlueprintSt
   return new BotRegistry(adapters, () => store?.listProfiles() ?? []);
 }
 
-export async function loadBlueprints(config: ReturnType<typeof loadConfig>): Promise<{ items: Blueprint[]; revision: number }> {
+async function readBlueprints(config: ReturnType<typeof loadConfig>): Promise<{ items: Blueprint[]; revision: number }> {
   if (config.mode === "remote") {
     const res = await new RemoteClient(config).json<BlueprintList>("/api/v1/blueprints");
     return { items: res.items, revision: res.revision };
@@ -54,8 +56,20 @@ export async function loadBlueprints(config: ReturnType<typeof loadConfig>): Pro
   } finally { db.close(); }
 }
 
+/** 블루프린트 목록. 봇의 차례에서는 그 봇에게서 제외한 것이 빠진다. */
+export async function loadBlueprints(config: ReturnType<typeof loadConfig>): Promise<{ items: Blueprint[]; revision: number }> {
+  const all = await readBlueprints(config), guard = turnGuard(config);
+  return guard ? { ...all, items: guard.only("blueprint", all.items) } : all;
+}
+
+/** 제외한 블루프린트의 전달과 회신도 그 봇에게 보이지 않는다. */
+const aboutSeen = <T extends { blueprintId?: string | null }>(guard: MaterialGuard | null, items: T[]): T[] => (guard?.hides ? items.filter((item) => !item.blueprintId || !guard.hidden("blueprint", item.blueprintId)) : items);
+
 /** 전달 기록. 블루프린트·상태로 좁힌다(최근 것이 먼저). */
 export async function loadDeliveries(config: ReturnType<typeof loadConfig>, filter: { blueprintId?: string; states?: DeliveryState[]; limit?: number } = {}): Promise<BotDelivery[]> {
+  return aboutSeen(turnGuard(config), await readDeliveries(config, filter));
+}
+async function readDeliveries(config: ReturnType<typeof loadConfig>, filter: { blueprintId?: string; states?: DeliveryState[]; limit?: number } = {}): Promise<BotDelivery[]> {
   if (config.mode === "remote") {
     const qs = new URLSearchParams();
     if (filter.blueprintId) qs.set("blueprintId", filter.blueprintId);
@@ -69,6 +83,10 @@ export async function loadDeliveries(config: ReturnType<typeof loadConfig>, filt
 
 /** 수신함 메시지. 블루프린트·전달로 좁힌다. */
 export async function loadInbox(config: ReturnType<typeof loadConfig>, filter: { blueprintId?: string; deliveryId?: string; unreadOnly?: boolean; limit?: number } = {}): Promise<InboxListResponse> {
+  const all = await readInbox(config, filter), items = aboutSeen(turnGuard(config), all.items);
+  return items.length === all.items.length ? all : { ...all, items };
+}
+async function readInbox(config: ReturnType<typeof loadConfig>, filter: { blueprintId?: string; deliveryId?: string; unreadOnly?: boolean; limit?: number } = {}): Promise<InboxListResponse> {
   if (config.mode === "remote") {
     const qs = new URLSearchParams();
     if (filter.unreadOnly) qs.set("unread", "1");
@@ -82,6 +100,20 @@ export async function loadInbox(config: ReturnType<typeof loadConfig>, filter: {
 }
 
 async function loadCompileSources(config: ReturnType<typeof loadConfig>): Promise<CompileSources> {
+  const all = await readCompileSources(config), guard = turnGuard(config);
+  return guard ? { ...all, notes: await guard.noteItems(all.notes) } : all;
+}
+
+/** 봇이 블루프린트를 다른 봇에게 넘길 때: 자기에게 보이지 않는 메모가 든 것은 넘기지 못한다(그 내용이 컴파일한 글로 새기 때문이다). */
+async function checkSendable(config: ReturnType<typeof loadConfig>, query: string): Promise<void> {
+  const guard = turnGuard(config);
+  if (!guard?.hides) return;
+  const found = resolveBlueprint((await loadBlueprints(config)).items, query), hidden = await guard.noteIds();
+  const { manifest } = compileBlueprint(found, { notes: (await readNotes(config)).items, sessions: [] }, { contentMode: "full" });
+  if (manifest.notes.some((note) => hidden.has(note.id))) throw new RelayError("FORBIDDEN", "주인이 이 봇에게서 제외한 메모가 든 블루프린트라 전달할 수 없습니다. 사용자에게 알려 주세요.", 2, 403);
+}
+
+async function readCompileSources(config: ReturnType<typeof loadConfig>): Promise<CompileSources> {
   if (config.mode === "remote") {
     const client = new RemoteClient(config);
     const notes = await client.json<NoteList>("/api/v1/notes");
@@ -407,6 +439,8 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
       const budget = o.budget !== undefined ? Number(o.budget) : undefined;
       if (budget !== undefined && (!Number.isInteger(budget) || budget < 600 || budget > 32000)) invalid("--budget: 600~32000 사이의 정수를 입력하세요.");
 
+      await checkSendable(config, id);
+
       // 작업 절차 덮어쓰기는 전달 기록에도 남긴다(다른 기기가 같은 설정으로 다시 컴파일한다).
       const options: Record<string, unknown> = { ...(o.chat ? { chat: o.chat } : {}), ...(o.type ? { type: o.type } : {}), ...(workflow ? { workflow } : {}) };
 
@@ -496,7 +530,8 @@ export function blueprintCommands(program: Command, deps: { asciiJson: (value: u
     .action(async (file: string, _o, c: Command) => {
       const config = loadConfig(c.optsWithGlobals().dataDir);
       const raw = JSON.parse(readFileSync(path.resolve(file), "utf8")) as unknown;
-      const incoming = parseBlueprintExport(raw);
+      const incoming = parseBlueprintExport(raw), guard = turnGuard(config);
+      if (guard) guard.batch("blueprint", (await readBlueprints(config)).items, { upserts: incoming, deletes: [] });
       if (config.mode === "remote") {
         const res = await new RemoteClient(config).json<{ revision: number }>("/api/v1/blueprints", { upserts: incoming, deletes: [] });
         const result = { schemaVersion: 1 as const, revision: res.revision, imported: incoming.length };
@@ -637,6 +672,7 @@ export function inboxCommands(program: Command, deps: { asciiJson: (value: unkno
           }
         } finally { db.close(); }
       }
+      if (!aboutSeen(turnGuard(config), [item]).length) throw new RelayError("NOT_FOUND", `수신함 메시지를 찾을 수 없습니다: ${id}`, 3, 404);
       process.stdout.write(c.optsWithGlobals().json ? `${deps.asciiJson({ schemaVersion: 1, item })}\n` : inboxDetailText(item));
     });
 

@@ -405,10 +405,12 @@ export class ChatExecutor {
 
   /** 봇이 읽을 글. 저장소에는 사람이 쓴 말만 있고, 안내와 첨부 줄은 여기서 붙인다. */
   private async composed(plan: ExecutionPlan): Promise<{ text: string; attachments: ChatAttachment[] }> {
-    const { items, missing } = this.options.files.open(plan.attachments);
+    // 주인이 이 봇에게서 제외한 자료는 사용자가 붙였어도 건네지 않는다.
+    const visible = plan.botId ? await this.options.adapter.visible(plan.botId, plan.attachments) : { attachments: plan.attachments, note: "" };
+    const { items, missing } = this.options.files.open(visible.attachments);
     const attachments = await Promise.all(items.map((item) => this.exported(plan.threadId, item)));
     const note = missing.length ? `\n\n(이 PC에서 열 수 없는 첨부입니다: ${missing.join(", ")})` : "";
-    const text = composeChatMessage({ text: plan.text, attachments }, { first: plan.kind === "chat" && plan.first && !plan.deliveryId }) + note;
+    const text = composeChatMessage({ text: plan.text, attachments }, { first: plan.kind === "chat" && plan.first && !plan.deliveryId }) + note + visible.note;
     // 대화방 예약은 방의 사정을 적은 글이 예약이 시킨 말임과 답이 방에 남음을 이미 알린다.
     if (plan.kind === "schedule") return { attachments, text: plan.text.startsWith(ROOM_PREFACE_HEAD) ? text : `${SCHEDULE_NOTE}\n\n${text}` };
     if (plan.kind === "delivery" && plan.deliveryId) return { attachments, text: plan.text.includes(`relay inbox reply ${plan.deliveryId}`) ? `${DELIVERY_NOTE}\n\n${text}` : deliveryFollowUp(text, plan.deliveryId) };
@@ -673,13 +675,14 @@ export class ChatExecutor {
     if (control.kind === "steer") {
       const live = run && isLiveRun(run) ? run : null;
       if (!entry.external && !live) return over;
-      const { items, missing } = this.options.files.open(control.attachments ?? []);
+      const visible = live ? await this.options.adapter.visible(live.botId, control.attachments ?? []) : { attachments: control.attachments ?? [], note: "" };
+      const { items, missing } = this.options.files.open(visible.attachments);
       const bot = live ? this.runner.settings(live) : null;
       const skipExport = !entry.external && bot !== null && bot.level !== "full" && items.some((item) => item.path || item.kind === "chat");
       const attachments = skipExport ? items : await Promise.all(items.map((item) => this.exported(control.threadId, item)));
       const note = missing.length ? `\n\n(이 PC에서 열 수 없는 첨부입니다: ${missing.join(", ")})` : "";
       const text = control.text ?? "";
-      const composed = composeChatMessage({ text, attachments }) + note;
+      const composed = composeChatMessage({ text, attachments }) + note + visible.note;
       const said = entry.external
         ? await this.options.registry.chatSay(entry.external.adapterId, { ...this.request(entry), text: composed, said: text, attachments })
         : await this.options.adapter.sayTo(live, { text: composed, said: text, attachments });

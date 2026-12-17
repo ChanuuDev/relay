@@ -256,7 +256,7 @@ describe("예약 실행", () => {
 
   test("API: 만들고 고치고 지금 돌리고 지운다. 다른 봇의 예약은 건드리지 못한다", async () => {
     const accounts = new AccountManager({ dataDirectory: f.dir, userHome: path.join(f.dir, "home"), readAntigravityStatus: () => ({ signedIn: false }) });
-    const handle = handler(f.service, f.config, { nativeBots: { store, runner, adapter, scheduler, accounts, botsDirectory: path.join(f.dir, "bots"), connectors: new Connectors(f.dir) } });
+    const handle = handler(f.service, f.config, { nativeBots: { store, runner, adapter, scheduler, accounts, botsDirectory: path.join(f.dir, "bots"), dataDirectory: f.dir, connectors: new Connectors(f.dir) } });
     const origin = `http://127.0.0.1:${f.config.webPort}`;
     const call = async (method: string, pathname: string, body?: unknown) => await handle(new Request(`${origin}/api/v1/bots/native/${pathname}`, {
       method, headers: { Host: origin.slice(7), Origin: origin, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) }, body: body !== undefined ? JSON.stringify(body) : undefined,

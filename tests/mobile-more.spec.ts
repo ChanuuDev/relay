@@ -582,6 +582,45 @@ test("bots-skill: 성격을 지난 판으로 되돌리고, 스킬을 만들어 �
   expect(errors).toEqual([]);
 });
 
+test("bots-materials: 봇에게서 폴더와 Task를 제외하고, 고치기를 끄고, 모든 봇의 정함으로 바꿔 본다", async ({ page }) => {
+  const errors = watchErrors(page), now = Date.now();
+  const bot = (await api("/api/v1/bots/native", { name: "휴대폰 봇", level: "work", projectPaths: [env.dir] })).bot;
+  await api("/api/v1/notes", { upserts: [{ id: "folder_hr", kind: "folder", parentId: null, name: "인사", position: null, createdAt: now, updatedAt: now },
+    { id: "note_pay", kind: "note", parentId: "folder_hr", title: "연봉 협상", body: "비공개", position: null, createdAt: now, updatedAt: now }], deletes: [] });
+  await api("/api/v1/tasks", { upserts: [{ id: "task_pay", title: "급여 정리", project: "인사", memo: "", provider: null, status: "todo", board: false, position: null, notes: [], design: null, blueprint: null, log: [], createdAt: now, updatedAt: now, completedAt: null }], deletes: [] });
+  const access = () => api(`/api/v1/bots/native/${bot.id}/access`);
+  await openMobile(page); await goApp(page, "Bots", "bots");
+  const view = appView(page, "bots"), pane = view.locator(".botset-pane"), picker = page.locator(".planner-picker"), list = pane.getByRole("list", { name: "제외한 자료" });
+  await view.locator(".m-split-main .bots-row", { hasText: "휴대폰 봇" }).tap();
+  await pane.getByRole("tab", { name: "자료" }).tap();
+  await expect(pane).toContainText("제외한 자료가 없습니다");
+  await pane.getByRole("button", { name: "자료 제외" }).tap();
+  await picker.getByRole("option", { name: /인사/ }).tap();
+  await expect(picker.getByRole("option", { name: /인사/ })).toBeDisabled();
+  // 제외한 폴더 안의 메모는 이미 제외된 것으로 보인다.
+  await picker.getByRole("radio", { name: "메모" }).tap();
+  await expect(picker.getByRole("option", { name: /연봉 협상/ })).toContainText("제외한 폴더 안에 있음");
+  await picker.getByRole("radio", { name: "Task" }).tap();
+  await picker.getByRole("option", { name: /급여 정리/ }).tap();
+  await expect(picker.getByRole("option", { name: /급여 정리/ })).toBeDisabled();
+  await shot(page, "bots-materials-pick"); await fits(page);
+  await picker.getByRole("button", { name: "닫기" }).tap();
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await pane.locator('[data-right="edit"] .planner-switch').tap();
+  await expect.poll(async () => (await access()).bot).toEqual({ excluded: [{ kind: "folder", id: "folder_hr" }, { kind: "task", id: "task_pay" }], edit: false, remove: true });
+  await shot(page, "bots-materials"); await fits(page);
+  // 모든 봇의 정함은 봇마다의 화면에 함께 보이고, 거기서는 풀 수 없다.
+  await pane.getByRole("button", { name: "급여 정리 다시 보이기" }).tap();
+  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await pane.getByRole("radio", { name: "모든 봇" }).tap();
+  await pane.locator('[data-right="remove"] .planner-switch').tap();
+  await expect.poll(async () => (await access()).all.remove).toBe(false);
+  await pane.getByRole("radio", { name: "이 봇만" }).tap();
+  await expect(pane.getByRole("switch", { name: "있는 자료 지우기" })).toBeDisabled();
+  await expect(pane).toContainText("모든 봇에서 꺼 두었습니다");
+  expect(errors).toEqual([]);
+});
+
 test("bots-memory: 기억의 범위를 골라 읽고, 봇의 기억을 프로젝트로 넘긴다", async ({ page }) => {
   const errors = watchErrors(page);
   const bot = (await api("/api/v1/bots/native", { name: "휴대폰 봇", level: "work", projectPaths: [env.dir] })).bot;

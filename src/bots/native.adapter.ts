@@ -10,6 +10,7 @@ import { applyChatCommands, BotCommands, hasGoal, userHome, type BotCommandsOpti
 import { BOT_ENGINES, type EngineCommand } from "./native/engines";
 import { findBotFiles } from "./native/files";
 import { botHome, ensureHome, workDirLead } from "./native/home";
+import { deliveryIssue, visibleAttachments, type MaterialGuard } from "./native/materials";
 import type { BotRunner, RunFiles, RunPlan } from "./native/runner";
 import type { BotRun, BotRunKind, BotRunScope, BotStorage } from "./native/store";
 import type {
@@ -129,6 +130,8 @@ export type NativeBotAdapterOptions = {
   now?: () => number;
   /** 답을 적은 뒤 지킴이가 CLI에 전하기를 기다리는 시간(ms). */
   confirmMs?: number;
+  /** 그 봇에게 보일 자료의 문지기. 없으면 모든 자료가 열려 있다. */
+  materials?: (botId: string) => MaterialGuard;
   /** 예약이 제때 스스로 돌아 실행을 만들었을 때 불린다(작업 상태 알림이 회차를 가리는 데 쓴다). */
   scheduled?: (run: BotRun, schedule: BotSchedule, plannedAt: number) => void;
 } & Pick<EngineCatalogOptions, "resolveCli" | "readVersion" | "readModels" | "readUsage" | "accountEnv" | "accountMeta"> & Pick<BotCommandsOptions, "readCommands" | "userHome" | "accountKey">;
@@ -197,6 +200,18 @@ export class NativeBotAdapter implements BotAdapter {
     return { bot, cli: { ...cli, path: cli.path } };
   }
 
+  async visible(targetId: string, attachments: readonly ChatAttachment[]): Promise<{ attachments: ChatAttachment[]; note: string }> {
+    const guard = this.options.materials?.(nativeBotIdOf(targetId));
+    return guard ? visibleAttachments(guard, attachments) : { attachments: [...attachments], note: "" };
+  }
+
+  /** 이 봇에게서 제외한 자료가 든 전달이면 그 까닭. */
+  protected async withheld(botId: string, request: BotDeliveryRequest): Promise<string | null> {
+    const guard = this.options.materials?.(botId);
+    if (!guard) return null;
+    try { return await deliveryIssue(guard, request); } catch (error) { return error instanceof RelayError ? error.message : "이 봇의 자료 접근 설정을 확인하지 못했습니다."; }
+  }
+
   /**
    * 블루프린트를 받는다. 전달마다 채팅을 하나 만들어(「전달: 제목」) 그 채팅에서 일하므로, 진행을 채팅 화면에서 그대로 보고
    * 끝난 뒤에 이어 물을 수 있다. 봇은 다 하면 `relay inbox reply <전달 ID>`로 회신한다.
@@ -207,6 +222,8 @@ export class NativeBotAdapter implements BotAdapter {
     const ready = this.ready(request.target.targetId);
     if ("error" in ready) return { state: "failed", error: ready.error };
     const { bot, cli } = ready;
+    const issue = await this.withheld(bot.id, request);
+    if (issue) return { state: "failed", error: issue };
     const message = botDeliveryMessage(request.compiled, request.deliveryStyle, request.extraNote, { deliveryId: request.deliveryId, orca: false });
     const title = clip(`전달: ${(request.subject || request.blueprintTitle || "블루프린트").replace(/\s+/g, " ").trim()}`, MAX_CHAT_TITLE);
     const thread = chats.createThread({ adapterId: this.id, targetId: nativeTargetId(bot.id), targetName: bot.name, agent: NATIVE_BOT_ENGINE_LABELS[bot.engine], title });

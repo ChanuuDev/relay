@@ -4,7 +4,7 @@ import { onIntent } from "./app-intent";
 /* Bots 앱이 지금 보이는 것. 봇 하나의 설정, 새 봇 만들기, 스킬 보관함 가운데 하나다.
    봇과 스킬 자체는 native-bots.ts가 읽고 쓰고, 여기에는 무엇을 골랐는지만 둔다. */
 
-export type BotsTab = "settings" | "soul" | "memory" | "skills" | "connectors" | "schedules";
+export type BotsTab = "settings" | "soul" | "memory" | "skills" | "materials" | "connectors" | "schedules";
 export type BotsView = { kind: "none" } | { kind: "bot"; id: string; tab?: BotsTab } | { kind: "create" } | { kind: "skills"; name?: string };
 
 interface BotsAppState {

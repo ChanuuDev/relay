@@ -8,6 +8,7 @@ import {
 import { ChatLink } from "../../chat/chat-link";
 import { loadConfig } from "../../config";
 import { invalid, RelayError } from "../../errors";
+import { accessCommands } from "./access-cli";
 import { createNativeBot, createSchedule, nativeBotList, nativeBotView, removeNativeBot, runScheduleNow, updateNativeBot } from "./api";
 import { ensureHome, readSoul } from "./home";
 import { withNativeBots, type NativeBots } from "./index";
@@ -206,6 +207,8 @@ export function botCommands(program: Command, tools: Tools) {
         ? [`${data.name}의 SOUL.md 변경 이력 ${data.items.length}건`, ...data.items.map((item) => `- #${item.rev} · ${new Date(item.at).toLocaleString("ko-KR")} · ${NATIVE_BOT_REVISION_BY_LABELS[item.by]} — ${item.note}`)].join("\n") : "변경 이력이 없습니다.");
       print(c, tools, data, [`${data.name} · SOUL.md 버전 ${data.version}`, "", "── 고정 영역 ──", data.fixed.trimEnd() || "(비어 있음)", "", "── 자율 영역 (봇이 relay self soul로 다듬습니다) ──", data.own.trimEnd() || "(비어 있음)"].join("\n"));
     });
+
+  accessCommands(bot, { asciiJson: tools.asciiJson, resolveBot });
 
   const skill = bot.command("skill").description("Bots의 스킬: 보관함에 들이고 봇에 배정한다");
   skill.command("list").description("스킬 목록과 배정된 봇").action(async (_o, c: Command) => {

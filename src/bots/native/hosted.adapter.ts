@@ -37,6 +37,8 @@ export class HostedBotAdapter extends NativeBotAdapter {
     const ready = this.ready(request.target.targetId);
     if ("error" in ready) return { state: "failed", error: ready.error };
     const { bot } = ready;
+    const issue = await this.withheld(bot.id, request);
+    if (issue) return { state: "failed", error: issue };
     const title = clip(`전달: ${(request.subject || request.blueprintTitle || "블루프린트").replace(/\s+/g, " ").trim()}`, MAX_CHAT_TITLE);
     let opened: ExecutionOpenResponse;
     try {

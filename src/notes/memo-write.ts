@@ -6,6 +6,7 @@ import { loadConfig, type Config } from "../config";
 import { openDatabase } from "../db/database";
 import { invalid, RelayError } from "../errors";
 import { RemoteClient } from "../remote/client";
+import { turnGuard } from "../bots/native/materials";
 import { withIndex } from "./embed-cli";
 import type { MemoIndex } from "./memo";
 import { NoteStore, parseBatch } from "./notes.store";
@@ -19,13 +20,20 @@ type Note = Extract<NoteItem, { kind: "note" }>;
 type Batch = { upserts: NoteItem[]; deletes: string[] };
 
 /** 메모 목록을 읽고 저장 묶음을 보낸다. 원격 모드면 원격 서버에 쓴다. */
-async function withNotes<T>(config: Config, action: (access: { list: () => Promise<NoteList>; apply: (batch: Batch) => Promise<{ revision: number }> }) => Promise<T>): Promise<T> {
+type NoteAccess = { list: () => Promise<NoteList>; apply: (batch: Batch) => Promise<{ revision: number }> };
+async function withNotes<T>(config: Config, action: (access: NoteAccess) => Promise<T>): Promise<T> {
+  const guard = turnGuard(config);
+  // 봇의 차례면 제외한 메모와 폴더를 빼고 보이고, 저장하기 전에 다뤄도 되는 자료인지 본다.
+  const seen = (access: NoteAccess): NoteAccess => (guard ? {
+    list: async () => { const all = await access.list(); return { ...all, items: await guard.noteItems(all.items) }; },
+    apply: async (batch) => { await guard.noteBatch((await access.list()).items, batch); return access.apply(batch); },
+  } : access);
   if (config.mode === "remote") {
     const client = new RemoteClient(config, 30_000);
-    return action({ list: () => client.json<NoteList>("/api/v1/notes"), apply: (batch) => client.json<{ revision: number }>("/api/v1/notes", batch) });
+    return action(seen({ list: () => client.json<NoteList>("/api/v1/notes"), apply: (batch) => client.json<{ revision: number }>("/api/v1/notes", batch) }));
   }
   const db = openDatabase(config);
-  try { const store = new NoteStore(db); return await action({ list: async () => store.list(), apply: async (batch) => store.apply(parseBatch(batch)) }); } finally { db.close(); }
+  try { const store = new NoteStore(db); return await action(seen({ list: async () => store.list(), apply: async (batch) => store.apply(parseBatch(batch)) })); } finally { db.close(); }
 }
 
 const same = (a: string, b: string) => a.trim().toLocaleLowerCase("ko") === b.trim().toLocaleLowerCase("ko");

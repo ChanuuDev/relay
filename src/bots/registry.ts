@@ -1,4 +1,4 @@
-import type { BotAdapterStatus, BotDelivery, BotListResponse, BotProfile, BotTarget, ChatAnswerInput, ChatBot, ChatBotsResponse } from "@relay/core";
+import type { BotAdapterStatus, BotDelivery, BotListResponse, BotProfile, BotTarget, ChatAnswerInput, ChatAttachment, ChatBot, ChatBotsResponse } from "@relay/core";
 import { RelayError } from "../errors";
 import type { BotAdapter, BotChatReceipt, BotChatSayRequest, BotChatSendRequest, BotChatSyncRequest, BotChatUpdate, BotDeliveryReceipt, BotDeliveryRequest, BotOpenChat } from "./types";
 
@@ -162,6 +162,12 @@ export class BotRegistry {
       status: bot.status,
     }));
     return { schemaVersion: 1, adapters: list.adapters.filter((adapter) => capable(adapter.id)), items, refreshedAt: list.refreshedAt };
+  }
+
+  /** 사용자가 붙인 자료에서 그 봇에게서 제외한 것을 뺀다. */
+  async visible(adapterId: string, targetId: string, attachments: readonly ChatAttachment[]): Promise<{ attachments: ChatAttachment[]; note: string }> {
+    const adapter = this.adapters.get(adapterId);
+    return attachments.length && adapter?.visible ? adapter.visible(targetId, attachments) : { attachments: [...attachments], note: "" };
   }
 
   async chatSend(adapterId: string, request: BotChatSendRequest): Promise<BotChatReceipt> {

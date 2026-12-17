@@ -8,6 +8,7 @@ import { loadConfig, type Config } from "../config";
 import { openDatabase } from "../db/database";
 import { invalid, RelayError } from "../errors";
 import { loadBlueprints } from "../blueprint/blueprint-cli";
+import { turnGuard, type MaterialGuard } from "../bots/native/materials";
 import type { MemoIndex } from "../notes/memo";
 import { RemoteClient } from "../remote/client";
 import { PlannerStore } from "./planner.store";
@@ -20,18 +21,55 @@ export type Access = { tasks: () => Promise<TaskList>; apply: (batch: TaskBatch)
 
 /** 로컬 저장소나 원격 서버의 Tasks를 열어 한 가지 일을 한다. */
 export async function withTasks<T>(config: Config, write: boolean, action: (access: Access) => Promise<T>): Promise<T> {
+  const guard = turnGuard(config), seen = (access: Access) => (guard ? guardedTasks(access, guard) : access);
   if (config.mode === "remote") {
     const client = new RemoteClient(config, 30_000);
     // 옛 원격 서버는 설계·블루프린트·작업 기록을 모른다. 빠진 필드를 빈 값으로 채워 같은 모양으로 읽는다.
     const tasks = async () => { const list = await client.json<TaskList>("/api/v1/tasks"); return { ...list, items: list.items.map((item, index) => parseTask(item, `items[${index}]`, Date.now())) }; };
-    return action({ tasks, apply: (batch) => client.json<PlannerApplied>("/api/v1/tasks", batch),
-      board: (act) => client.json<BoardApplied>("/api/v1/board", act) });
+    return action(seen({ tasks, apply: (batch) => client.json<PlannerApplied>("/api/v1/tasks", batch),
+      board: (act) => client.json<BoardApplied>("/api/v1/board", act) }));
   }
   const db = openDatabase(config, !write);
   try {
     const store = new PlannerStore(db);
-    return await action({ tasks: async () => store.tasks(), apply: async (batch) => store.applyTasks(parseTaskBatch(batch)), board: async (act) => store.applyBoard(act) });
+    return await action(seen({ tasks: async () => store.tasks(), apply: async (batch) => store.applyTasks(parseTaskBatch(batch)), board: async (act) => store.applyBoard(act) }));
   } finally { db.close(); }
+}
+
+/** 봇의 차례에서 다루는 Task. 제외한 Task는 목록과 보드에 없고, 있는 Task의 내용·상태·자리·기록을 바꾸려면 고치기 권한이 있어야 한다. 이 명령이 만든 Task는 보드에 놓을 수 있다. */
+function guardedTasks(access: Access, guard: MaterialGuard): Access {
+  const made = new Set<string>();
+  const gone = () => { throw new RelayError("NOT_FOUND", "Task를 찾을 수 없습니다.", 3, 404); };
+  const board = async (action: BoardAction): Promise<BoardApplied> => {
+    if (action.action === "clear-done") {
+      guard.mayEdit("업무 보드");
+      if (!guard.hides) return access.board(action);
+      // 보이지 않는 Task는 그대로 둔다. 보이는 것만 하나씩 내린다.
+      const all = await access.tasks(), view = boardView(all.items, all.revision), done = guard.only("task", view.columns.find((column) => column.status === "done")?.items ?? []);
+      let last: BoardApplied = { schemaVersion: 1, revision: view.revision, changed: 0 };
+      for (const task of done) last = await access.board({ action: "remove", id: task.id });
+      return { ...last, changed: done.length };
+    }
+    if (guard.hidden("task", action.id)) gone();
+    if (!made.has(action.id)) guard.mayEdit("업무 보드");
+    if (action.action !== "place" || action.index === null || !guard.hides) return access.board(action);
+    // 봇이 준 자리는 보이는 Task끼리의 순서다. 실제 칸의 자리로 바꾼다.
+    const all = await access.tasks(), column = (boardView(all.items, all.revision).columns.find((item) => item.status === action.status)?.items ?? []).filter((item) => item.id !== action.id);
+    const next = guard.only("task", column)[action.index];
+    return access.board({ ...action, index: next ? column.indexOf(next) : column.length });
+  };
+  return {
+    tasks: async () => { const all = await access.tasks(); return { ...all, items: guard.only("task", all.items) }; },
+    apply: async (batch) => {
+      const before = (await access.tasks()).items, known = new Set(before.map((item) => item.id));
+      // 이 명령이 방금 만든 것은 이어서 다듬을 수 있다.
+      guard.batch("task", before.filter((item) => !made.has(item.id)), batch);
+      const applied = await access.apply(batch);
+      for (const item of batch.upserts) if (!known.has(item.id)) made.add(item.id);
+      return applied;
+    },
+    board,
+  };
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
