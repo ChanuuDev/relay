@@ -1,7 +1,11 @@
 param(
     [ValidateSet('debug','release')][string]$Profile = 'release',
     [switch]$Launch,
-    [switch]$Hidden
+    [switch]$Hidden,
+    # Signed production release list. Replacing an installed app needs it.
+    [string]$Release,
+    [string]$ReleaseKeys,
+    [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs\RelayTauri')
 )
 $ErrorActionPreference = 'Stop'
 
@@ -18,9 +22,15 @@ if ((Get-Item -LiteralPath $srcExe).VersionInfo.ProductVersion -ne $version) {
     throw "Tauri binary version does not match package.json ($version). Rebuild first."
 }
 
-$installDir = Join-Path $env:LOCALAPPDATA 'Programs\RelayTauri'
+$installDir = $InstallDirectory
 $targetExe = Join-Path $installDir 'Relay.exe'
 $targetDll = Join-Path $installDir 'WebView2Loader.dll'
+
+# The installed app belongs to production. Check the release before touching the running app.
+if (Test-Path -LiteralPath $targetExe) {
+    . (Join-Path $repo 'scripts\release-gate.ps1')
+    Write-Output "Published release: $(Assert-RelayProductionFile $srcExe 'app' $Release $ReleaseKeys)"
+}
 
 # Stop any running Tauri Relay.exe from the target install directory only (never touch CLI relay.exe).
 $running = Get-CimInstance Win32_Process -Filter "Name='Relay.exe'" -ErrorAction SilentlyContinue |

@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { checkDataDirectory, checkPort, type DataMark } from "./environment";
 import { RelayError, storageError } from "./errors";
 import { parseStorage, readLocalService, readMarker, usesPc, type StorageProfile } from "./storage/profile";
 import { directory, integer } from "./validation";
@@ -27,6 +28,8 @@ export interface RemoteConfig { url: string; token: string; deviceId?: string | 
  *  holidayApiUrl은 시험용으로 RELAY_HOLIDAY_API_URL에서만 읽는다. */
 export interface Config { dataDirectory: string; databasePath: string; webHost: "127.0.0.1"; webPort: number; retentionDays: number; mode?: "local" | "remote"; remote?: RemoteConfig;
   holidayApiKey?: string; holidayApiUrl?: string; bots?: BotsConfig;
+  /** 시험 환경의 저장소면 그 표식. 운영에는 없다. */
+  staging?: DataMark;
   /** 저장 프로필. 없으면 이관 전 방식이다(채팅과 봇은 relay.db). 있으면 mode와 remote는 **일반 자료에 닿는 방법**으로 풀어 둔 값이라,
    *  이 PC의 PostgreSQL에 두는 설정도 mode는 remote이고 remote.local이 참이다. 사용자가 고른 모드는 modeOf로 읽는다. */
   storage?: StorageProfile;
@@ -51,7 +54,10 @@ export const DEFAULT_RETENTION_DAYS = 30;
 
 /** lenient: 저장 위치를 고치는 명령(relay storage)이 쓴다. 데이터 서비스 설정이 없거나 표시와 어긋나도 읽는다. */
 export function loadConfig(dataDir?: string, port?: string, options: { lenient?: boolean } = {}): Config {
-  const dataDirectory = directory(dataDir ?? process.env.RELAY_DATA_DIR ?? path.join(homedir(), ".relay"), false);
+  const given = dataDir ?? (process.env.RELAY_DATA_DIR?.trim() || undefined);
+  const dataDirectory = directory(given ?? path.join(homedir(), ".relay"), false);
+  // 설정을 읽기 전에 실행 파일과 저장소의 환경이 맞는지 본다. 어긋나면 DB를 열지 않는다.
+  const staging = checkDataDirectory(dataDirectory, given !== undefined);
   // UNC/network databases are not supported. Mapped/synced drives remain an operator constraint.
   if (dataDirectory.startsWith("//")) throw new RelayError("INVALID_CONFIG", "저장소는 로컬 디스크를 사용하세요.");
   let raw: Record<string, unknown> = {};
@@ -165,8 +171,10 @@ export function loadConfig(dataDir?: string, port?: string, options: { lenient?:
     }
     bots = { ...(orca ? { orca } : {}), ...(native ? { native } : {}) };
   }
+  const webPort = integer(port, "port", configPort, 1, 65535);
+  checkPort(webPort);
   return { dataDirectory, databasePath: path.join(dataDirectory, "relay.db"),
-    webHost: "127.0.0.1", webPort: integer(port, "port", configPort, 1, 65535), retentionDays,
+    webHost: "127.0.0.1", webPort, retentionDays, ...(staging ? { staging } : {}),
     ...(mode ? { mode } : {}), ...(remote ? { remote } : {}), ...(storage ? { storage } : {}), ...(chat ? { chat } : {}),
     ...(typeof holidayKey === "string" && holidayKey.trim() ? { holidayApiKey: holidayKey.trim() } : {}),
     ...(holidayUrl ? { holidayApiUrl: holidayUrl } : {}),

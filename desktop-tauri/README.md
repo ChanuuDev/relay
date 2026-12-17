@@ -4,7 +4,7 @@ Windows 앱은 Rust/Tauri와 WebView2를 사용합니다. 제품 버전은 루�
 
 ## Windows 독립 시험 패키지
 
-`installer/Relay-Preview-<버전>-win-x64.zip`을 쓰기 가능한 새 폴더에 풀고 `start-preview.cmd`를 실행합니다. Windows x64와 WebView2가 필요합니다. 최초 실행 시 임시 폴더에 동봉된 CLI를 설치하고 로컬 서버 설정을 엽니다. 기본 실행은 본 창과 독바만 준비합니다. 다섯 창을 동시에 여는 개발 시험은 실행기가 `RELAY_TRIAL_FIVE_WINDOWS`를 지정합니다.
+`package-preview.ps1`이 만든 `dist/preview/Relay-Preview-<버전>-win-x64.zip`을 쓰기 가능한 새 폴더에 풀고 `start-preview.cmd`를 실행합니다. Windows x64와 WebView2가 필요합니다. 최초 실행 시 임시 폴더에 동봉된 CLI를 설치하고 로컬 서버 설정을 엽니다. 기본 실행은 본 창과 독바만 준비합니다. 다섯 창을 동시에 여는 개발 시험은 실행기가 `RELAY_TRIAL_FIVE_WINDOWS`를 지정합니다.
 
 같은 압축 해제 폴더에서 다시 실행하면 `trial-id.txt`가 가리키는 임시 폴더의 설정과 WebView2 프로필을 재사용합니다. 임시 파일 정리로 삭제될 수 있으므로 시험 자료만 사용하세요. 기존 Relay의 데이터, 로그인 등록, 프로토콜을 인계하지 않습니다.
 
@@ -25,13 +25,13 @@ node_modules/.bin/bun.cmd scripts/full-speed.ts node desktop-tauri/trial.mjs --s
 
 ## Windows 설치·제거 시험
 
-릴리스 설치 파일을 만든 뒤 저장소 루트에서 별도 PowerShell 프로세스로 실행합니다. NSIS 3가 필요합니다. 선택 인자 `-PreviousCli`에 이전 버전의 CLI를 지정하면 파일 잠금 중에 CLI가 교체되지 않는지도 비교합니다.
+`npm run dist -w @relay/desktop`으로 설치 파일을 만든 뒤 저장소 루트에서 별도 PowerShell 프로세스로 실행합니다. NSIS 3가 필요합니다. 선택 인자 `-PreviousCli`에 이전 버전의 CLI를 지정하면 파일 잠금 중에 CLI가 교체되지 않는지도 비교합니다.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File desktop-tauri/trial-setup.ps1 -PreviousCli .local/previous-relay.exe
 ```
 
-시험은 설치 경로, 시작 메뉴 링크, 레지스트리와 사용자 홈을 임시 위치로 바꿔 Setup을 다시 컴파일합니다. PATH와 프로토콜 등록은 생략합니다. 실제 배포 EXE를 사용자 계정에 설치하는 시험은 별도입니다.
+시험은 설치 경로, 시작 메뉴 링크, 레지스트리와 사용자 홈을 임시 위치로 바꾸고 그 자리에서 만든 시험 키를 넣어 Setup을 다시 컴파일합니다. 서명된 목록이 없거나 목록에 없는 파일이면 설치된 것을 바꾸지 않는지도 봅니다. PATH와 프로토콜 등록은 생략합니다. 실제 배포 EXE를 사용자 계정에 설치하는 시험은 별도입니다.
 
 ## 서버 교체 시험
 

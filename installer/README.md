@@ -1,18 +1,29 @@
 # 설치 파일
 
-Rust Windows 빌드 환경과 NSIS 3가 필요합니다. makensis.exe를 PATH에 추가하거나 MAKENSIS 환경 변수에 실행 파일 경로를 지정하세요. 저장소 루트에서 `npm run build` 후 `npm run dist -w @relay/desktop`을 실행하면 설치 배포물을 이 폴더에 모읍니다.
+이 폴더에는 **공개한 운영 버전**의 파일만 둡니다. 저장소 루트에서 아래 명령을 실행하면 지금 운영 버전의 파일을 받아 서명된 목록의 해시와 대조합니다. GitHub CLI(`gh`)에 로그인되어 있어야 합니다.
 
-- `Relay-Setup-<버전>.exe`: Windows용 Tauri 앱 설치 파일입니다.
+```powershell
+node_modules/.bin/bun.cmd scripts/release/manage.ts pull --production
+```
+
+- `Relay-Setup-<버전>.exe`: Windows용 Tauri 앱 설치 파일입니다. CLI도 함께 설치합니다.
 - `relay.exe`: CLI와 로컬 웹 서버가 들어 있는 단독 실행 파일입니다.
 - `install.cmd`: 같은 폴더의 CLI를 설치합니다. 훅·스킬·Windows 프로토콜도 등록합니다.
-- `install-cli.ps1`: PowerShell에서 설치 옵션을 지정할 때 사용합니다.
+- `install-cli.ps1`·`release-gate.ps1`·`release-keys.json`: `install.cmd`가 쓰는 스크립트와 공개키입니다. `relay.exe`와 같은 폴더에 두세요.
 
-작업을 저장하고 기존 Relay 앱을 트레이에서 종료한 뒤 Setup EXE를 실행하세요. 앱 제거 시 CLI와 데이터는 보존합니다. CLI만 쓰려면 이 폴더의 `install.cmd`를 실행하세요. `relay.exe`와 설치 스크립트는 같은 폴더에 두세요.
+작업을 저장하고 기존 Relay 앱을 트레이에서 종료한 뒤 Setup EXE를 실행하세요. 앱을 제거해도 CLI와 데이터는 남습니다. 실행 파일과 설치 스크립트는 Git에 넣지 않습니다.
 
-실행 파일과 생성된 설치 스크립트는 Git에 넣지 않습니다. 개발·검증용 중간 산출물은 `dist/`에 남습니다.
+## 이미 설치된 Relay를 바꿀 때
 
-## 실행 중인 Relay 갱신
+Setup EXE는 자기 안의 파일이 공개된 운영 버전인지 서명된 목록으로 확인한 뒤에만 설치된 Relay를 바꿉니다. 목록을 받을 수 없거나 공개하지 않은 빌드면 아무것도 바꾸지 않고 끝납니다. 처음 설치하는 PC에서는 이 확인을 하지 않습니다. CLI만 바꿀 때는 목록을 함께 줍니다.
 
-기존 설치에 `install.cmd -Force`를 실행하면 독립 PowerShell 프로세스가 새 CLI를 준비하고 기존 웹 서버의 포트와 저장소를 확인합니다. 서비스 교체 후 버전·빌드·저장소 확인이 실패하면 이전 실행 파일로 되돌립니다. 도중에 PC가 꺼졌다면 데스크톱을 다시 열거나 같은 설치 명령을 다시 실행하세요. 복구가 끝나면 새 버전을 다시 설치할 수 있습니다. 설치 폴더의 `relay-update.json`에 마지막 상태가 남습니다. 실행 파일 복구는 데이터베이스 변경을 되돌리지 않습니다.
+```powershell
+.\relay.exe release fetch --out releases.json
+.\install-cli.ps1 -Force -Release .\releases.json
+```
 
-저장소에서 Windows 앱까지 갱신할 때는 CLI 설치 후 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/update-desktop.ps1 -Installer installer/Relay-Setup-<버전>.exe -Port <포트>`를 실행합니다. 내장 봇에서 실행하면 별도 프로세스가 인계받고 즉시 반환합니다. 진행 중인 봇이 모두 끝난 뒤 앱을 바꾸고 서버 상태를 확인합니다. 인계 후 설치 파일을 유지하고 설치 폴더의 `relay-desktop-update.json`에서 completed를 확인하세요.
+설치는 독립 PowerShell 프로세스가 맡아 새 CLI를 준비하고 기존 웹 서버의 포트와 저장소를 확인합니다. 교체 뒤 버전·빌드·저장소 확인이 실패하면 이전 실행 파일로 되돌립니다. 도중에 PC가 꺼졌다면 같은 설치 명령을 다시 실행하세요. 설치 폴더의 `relay-update.json`에 마지막 상태가 남습니다. 실행 파일 복구는 데이터베이스 변경을 되돌리지 않습니다.
+
+## 설치 파일 만들기
+
+배포할 파일은 CI의 `candidate` 작업이 만듭니다. 이 PC에서 만들어 보려면 Rust Windows 빌드 환경과 NSIS 3(`makensis.exe`를 PATH에 두거나 `MAKENSIS`로 지정)를 준비하고, 루트에서 `npm run build` 후 `npm run dist -w @relay/desktop`을 실행합니다. 결과는 빌드마다 따로 `dist/candidates/<버전>-<커밋>/`에 모이며 이 폴더를 바꾸지 않습니다.

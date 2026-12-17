@@ -16,7 +16,11 @@ $bin = Join-Path $homeDir '.local\bin'
 $cli = Join-Path $bin 'relay.exe'
 $shortcut = Join-Path $root 'Relay.lnk'
 $release = Join-Path $PSScriptRoot 'target\release'
-$bundle = Join-Path (Split-Path $PSScriptRoot) 'installer\relay.exe'
+$repo = Split-Path $PSScriptRoot
+$package = Join-Path $repo "dist\candidates\$version-$((git -C $repo rev-parse HEAD).Substring(0, 12))"
+$bundle = Join-Path $package 'relay.exe'
+$payload = Join-Path $root 'package'
+$list = Join-Path $root 'releases.json'
 function Assert-Trial($ok, $message) { if (!$ok) { throw $message } }
 function Invoke-SetupTrial([string]$file, [bool]$success) {
     $p = Start-Process -FilePath $file -ArgumentList '/S' -WindowStyle Hidden -PassThru -Wait
@@ -43,19 +47,26 @@ Push-Location $PSScriptRoot
 try {
     # Redirect shell integration to unique test-only destinations before compiling.
     $source = Get-Content -Raw setup.nsi
-    $source = $source.Replace('..\installer\Relay-Setup-${VERSION}.exe', $setup).
+    $source = $source.Replace('${OUT}\Relay-Setup-${VERSION}.exe', $setup).
         Replace('$LOCALAPPDATA\Programs\RelayTauri', $app).
         Replace('$SMPROGRAMS\Relay.lnk', $shortcut).
         Replace('Software\Microsoft\Windows\CurrentVersion\Uninstall\RelayTauri', "$registry\App").
         Replace('Software\Microsoft\Windows\CurrentVersion\Run', "$registry\Run").
         Replace('File "install-bundle.ps1"', "File `"$root\install-bundle.ps1`"")
-    Assert-Trial ($source -notmatch 'LOCALAPPDATA|SMPROGRAMS|CurrentVersion|File "install-bundle.ps1"|\.\.\\installer\\Relay-Setup') 'Unisolated NSIS destination'
+    Assert-Trial ($source -notmatch 'LOCALAPPDATA|SMPROGRAMS|CurrentVersion|File "install-bundle.ps1"|\$\{OUT\}\\Relay-Setup') 'Unisolated NSIS destination'
     $helper = (Get-Content -Raw install-bundle.ps1).Replace('$HOME ', '$env:RELAY_USER_HOME ').
-        Replace("'install-cli.ps1') -Force", "'install-cli.ps1') -Force -NoPath -NoProtocol -InstallDirectory (Split-Path -Parent " + '$installed)')
-    Assert-Trial ($helper.Contains('-NoPath -NoProtocol -InstallDirectory') -and !$helper.Contains('$HOME')) 'Unisolated CLI'
+        Replace('(Join-Path $env:LOCALAPPDATA ''Programs\RelayTauri\Relay.exe'')', "'$exe'").
+        Replace('Join-Path $env:LOCALAPPDATA ''Programs\RelayTauri\Relay.exe''', "'$exe'").
+        Replace("'install-cli.ps1') -Force", "'install-cli.ps1') -Force -NoPath -NoProtocol -InstallDirectory (Split-Path -Parent " + '$installed) -ProductionDirectory (Split-Path -Parent $installed)')
+    Assert-Trial ($helper.Contains('-NoPath -NoProtocol -InstallDirectory') -and !$helper.Contains('$HOME') -and !$helper.Contains('LOCALAPPDATA')) 'Unisolated CLI'
     Set-Content -LiteralPath "$root\install-bundle.ps1" -Value $helper -Encoding UTF8
     Set-Content -LiteralPath "$root\trial.nsi" -Value $source -Encoding UTF8
-    & $compiler /V2 /NOCD "/DVERSION=$version" "$root\trial.nsi"
+    # The trial signs its own list with a throwaway key, so it never needs the real one.
+    [void][IO.Directory]::CreateDirectory($payload)
+    Copy-Item -Path "$package\*" -Destination $payload
+    & node (Join-Path $PSScriptRoot 'trial-release.mjs') $list "$payload\release-keys.json" $version $bundle "$release\relay-preview.exe"
+    Assert-Trial ($LASTEXITCODE -eq 0) 'Trial release list failed'
+    & $compiler /V2 /NOCD "/DVERSION=$version" "/DSOURCE=$payload" "/DOUT=$root" "$root\trial.nsi"
     Assert-Trial ($LASTEXITCODE -eq 0) 'NSIS build failed'
     Invoke-SetupTrial $setup $true
     Assert-SameFile $exe "$release\relay-preview.exe"
@@ -84,6 +95,15 @@ try {
         Assert-SameFile $exe "$release\relay-preview.exe"
         Assert-SameFile "$app\WebView2Loader.dll" "$release\WebView2Loader.dll"
     }
+    if ($PreviousCli) {
+        # Without a signed list, or with a list that does not name this file, the installed copy stays.
+        Invoke-SetupTrial $setup $false
+        $env:RELAY_RELEASE_FILE = "$list.other"
+        Invoke-SetupTrial $setup $false
+        Assert-Trial ((Get-FileHash $cli).Hash -eq $before) 'Unpublished setup changed the CLI'
+        Write-Output 'Unpublished setup refused OK'
+    }
+    $env:RELAY_RELEASE_FILE = $list
     Invoke-SetupTrial $setup $true
     Assert-SameFile $cli $bundle
     Assert-SameFile $exe "$release\relay-preview.exe"

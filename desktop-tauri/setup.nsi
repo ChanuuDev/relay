@@ -1,7 +1,14 @@
 Unicode true
 RequestExecutionLevel user
 Name "Relay"
-OutFile "..\installer\Relay-Setup-${VERSION}.exe"
+; SOURCE holds relay.exe and the install scripts of one build, OUT receives the setup. Both are separate for every candidate.
+!ifndef SOURCE
+  !error "SOURCE is required"
+!endif
+!ifndef OUT
+  !error "OUT is required"
+!endif
+OutFile "${OUT}\Relay-Setup-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\RelayTauri"
 Icon "icons\icon.ico"
 VIProductVersion "${VERSION}.0"
@@ -27,15 +34,19 @@ Section
   !insertmacro CheckWritable "Uninstall.exe"
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
-  File "..\installer\relay.exe"
-  File "..\installer\install-cli.ps1"
+  File "${SOURCE}\relay.exe"
+  File "${SOURCE}\install-cli.ps1"
+  File "${SOURCE}\release-gate.ps1"
+  File "${SOURCE}\release-keys.json"
   File "install-bundle.ps1"
+  ; The bundle script checks the app against the published release before it replaces an installed one.
+  File /oname=Relay.app.exe "target\release\relay-preview.exe"
   ; A PowerShell 7 module path inherited from the launching terminal hides Get-FileHash from Windows PowerShell.
   System::Call 'Kernel32::SetEnvironmentVariableW(w "PSModulePath", p 0)'
   nsExec::Exec '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\install-bundle.ps1"'
   Pop $0
   StrCmp $0 0 ready
-  MessageBox MB_OK|MB_ICONSTOP "Could not install the Relay CLI. Check for a newer installed version or an active update." /SD IDOK
+  MessageBox MB_OK|MB_ICONSTOP "Relay was not changed. This setup is not a published release, a newer version is installed, or an update is in progress." /SD IDOK
   Abort
 busy:
   MessageBox MB_OK|MB_ICONSTOP "Exit Relay before updating." /SD IDOK

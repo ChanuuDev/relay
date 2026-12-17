@@ -24,6 +24,7 @@ import { turnGuard } from "./bots/native/materials";
 import { taskCommands } from "./planner/task-cli";
 import { eventCommands } from "./planner/event-cli";
 import { loopCommands } from "./planner/loop-cli";
+import { registerRelease } from "./release/cli";
 import { storageCommands } from "./storage/cli";
 import { ensureLocal } from "./storage/local-runtime";
 import { graphml, GraphTool, linkedText, mapText, mermaid, neighborsText, pathResultText, suggestText, type GraphSource, type SessionScope } from "./notes/graph";
@@ -547,6 +548,8 @@ program.command("migrate").requiredOption("--to-remote", "로컬 데이터를 �
     const result = await migrate(loadConfig(command.optsWithGlobals().dataDir), Boolean(options.dryRun));
     process.stdout.write(JSON.stringify(result) + "\n");
   });
+
+registerRelease(program);
 
 program.command("version").description("실행 파일의 버전·커밋·빌드 시각. 설치형 앱은 이 값으로 동봉한 relay.exe가 더 새것일 때만 설치를 바꾼다")
   .option("--capabilities", "JSON에 데스크톱 앱이 사용할 수 있는 서버·연결 기능 포함")

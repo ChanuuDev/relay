@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# 서버에서 Actions가 부른다: 첫 줄로 GHCR 토큰을, 둘째 줄로 브라우저 모드 화면 도메인(없으면 빈 줄)을, 셋째 줄로 공휴일 API 인증키(없으면 빈 줄)를
-# stdin에서 읽고, 이미지를 받아 다시 띄운다.
-#   printf '%s\n%s\n%s\n' "$TOKEN" "$WEB_DOMAIN" "$HOLIDAY_KEY" | bash /srv/relay/deploy-remote.sh ghcr.io/<owner>/relay-api:<tag> <github actor>
+# 서버에서 공개 작업(release.yml)이 부른다: 첫 줄로 GHCR 토큰을, 둘째 줄로 브라우저 모드 화면 도메인(없으면 빈 줄)을, 셋째 줄로 공휴일 API 인증키(없으면 빈 줄)를
+# stdin에서 읽고, 승인한 후보의 이미지와 화면으로 바꾼다.
+#   printf '%s\n%s\n%s\n' "$TOKEN" "$WEB_DOMAIN" "$HOLIDAY_KEY" | bash /srv/relay/deploy-remote.sh <이미지@sha256:…|-> <github actor> <API 빌드|-> <지금 운영이어야 하는 API 빌드|-> <새 DB 변경 true|false> <화면 빌드|->
+# 이미지가 -이면 API는 그대로 두고 화면만, 화면 빌드가 -이면 화면은 그대로 두고 API만 바꾼다.
+# 화면은 올려 둔 web.tgz를 쓰고, 없으면 앞서 공개해 서버에 남아 있는 같은 빌드로 되돌린다.
+# 이미지는 digest로만 받는다: 확인한 그 이미지가 아닌 것은 띄우지 않는다. 지금 운영이 기대한 것과 다르면 아무것도 바꾸지 않는다.
 # docker 명령은 stdin을 /dev/null로 돌려 스크립트 입력을 삼키지 않게 한다. 도메인은 로그에 적지 않는다.
 set -euo pipefail
 IMAGE="${1:?image}"
 ACTOR="${2:?actor}"
+TAG="${3:?build}"
+EXPECT="${4:?expected build}"
+MIGRATES="${5:-false}"
+WEB_BUILD="${6:--}"
 IFS= read -r TOKEN
 IFS= read -r WEB_DOMAIN || WEB_DOMAIN=""
 IFS= read -r HOLIDAY_KEY || HOLIDAY_KEY=""
@@ -50,9 +57,18 @@ run_compose() {
 # 기존 단일 서비스 이름을 blue로 유지해 첫 전환 중에도 요청을 받는다.
 umask 077
 exec 9>.deploy.lock
-flock -n 9 || exit 1
-TAG="${IMAGE##*:}"
-[[ "$TAG" =~ ^[a-f0-9]{12}$ ]] || exit 1
+flock -n 9 || { echo "another deployment is running" >&2; exit 1; }
+API=1
+if [ "$IMAGE" = - ]; then
+  API=0
+elif ! [[ "$IMAGE" =~ @sha256:[a-f0-9]{64}$ && "$TAG" =~ ^[a-f0-9]{12}$ ]]; then
+  echo "image digest and build are required" >&2; exit 1
+fi
+WEB=0
+if [ "$WEB_BUILD" != - ]; then WEB=1; else rm -f web.tgz; fi
+[[ "$WEB_BUILD" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "web build is invalid" >&2; exit 1; }
+web_matches() { grep -Fq "\"$WEB_BUILD\"" "$1/build.json" 2>/dev/null; }
+[ "$API" = 1 ] || [ "$WEB" = 1 ] || { echo "nothing to deploy" >&2; exit 1; }
 active=relay-api
 next=relay-api-green
 profile=green
@@ -61,6 +77,15 @@ if grep -qs 'http://relay-api-green:3000' nginx/conf.d/relay.conf nginx/conf.d/r
   next=relay-api
   profile=blue
 fi
+health() { docker compose exec -T "$1" wget -T 3 -qO- http://127.0.0.1:3000/api/v1/health </dev/null 2>/dev/null; }
+# 후보를 확인할 때 기준으로 삼은 운영이 그대로인지 먼저 본다. 이미 새 빌드면 앞선 시도가 서버까지 끝낸 것이라 이어서 한다.
+if [ "$EXPECT" != - ] && ! health "$active" | grep -Eq '"build"[[:space:]]*:[[:space:]]*"('"$EXPECT"'|'"$TAG"')"'; then
+  echo "production changed since the candidate was verified" >&2; exit 1
+fi
+if [ "$API" = 0 ]; then next=$active; fi
+matches_build() {
+  if [ "$API" = 1 ]; then grep -Eq '"build"[[:space:]]*:[[:space:]]*"'"$TAG"'"'; else grep -q '"build"'; fi
+}
 backup=$(mktemp -d .deploy.XXXXXX)
 cp .env "$backup/env"
 for conf in relay.conf relay-web.conf; do
@@ -71,6 +96,7 @@ candidate=0
 switched=0
 nginx_changed=0
 release=""
+kept_web=0
 stage="init"
 rollback() {
   local status=$?
@@ -89,7 +115,7 @@ rollback() {
       reload_nginx || echo "nginx rollback failed" >&2
     fi
     if [ "$candidate" = 1 ]; then docker compose --profile blue --profile green stop -t 30 "$next" </dev/null >/dev/null 2>&1 || true; fi
-    if [ -n "$release" ] && [ "$switched" != 1 ]; then rm -rf "$release"; fi
+    if [ -n "$release" ] && [ "$kept_web" = 0 ] && [ "$switched" != 1 ]; then rm -rf "$release"; fi
     echo "deployment rolled back" >&2
   fi
   rm -rf "$backup"
@@ -107,13 +133,22 @@ else
   rm -f nginx/relay.conf.new nginx/relay.conf.rendered
 fi
 
-# 같은 커밋 재배포도 서비스 중인 화면 폴더와 분리한다.
-mkdir -p web/releases
-release=$(mktemp -d "web/releases/$TAG.XXXXXX")
-tar -xzf web.tgz -C "$release"
-chmod 755 web web/releases "$release"
-chmod -R a+rX "$release"
-rm -f web.tgz
+# 같은 화면을 다시 올려도 서비스 중인 폴더와 분리한다.
+if [ "$WEB" = 1 ]; then
+  mkdir -p web/releases
+  if [ ! -f web.tgz ]; then
+    stage="web-kept"
+    for kept in web/releases/*/; do if web_matches "${kept%/}"; then release="${kept%/}"; kept_web=1; fi; done
+    [ -n "$release" ] || { echo "that web build is not kept on this server" >&2; exit 1; }
+  else
+    release=$(mktemp -d "web/releases/web.XXXXXX")
+    tar -xzf web.tgz -C "$release"
+    chmod 755 web web/releases "$release"
+    chmod -R a+rX "$release"
+    rm -f web.tgz
+    web_matches "$release" || { echo "web archive is not the approved build" >&2; exit 1; }
+  fi
+fi
 # 화면 도메인은 Actions 비밀(둘째 줄)이나 비공개 환경 파일에서 읽는다. 없으면(3) 브라우저 모드를 쓰지 않는 서버다.
 # 인증서가 없으면 ACME만 받는 1단계 설정으로 먼저 발급받고 2단계 설정으로 바꾼다. relay-api의 CORS 허용 목록도 같은 출처로 맞춘다.
 rm -f nginx/relay-web.conf.rendered
@@ -142,9 +177,10 @@ elif [ "$web_code" -ne 3 ]; then
 fi
 rm -f nginx/relay-web.conf.new nginx/relay-web.http.conf.new
 
+if [ "$API" = 1 ]; then
 printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
 unset TOKEN
-# 고른 이미지 태그를 .env에 남겨 두어 나중에 compose up을 다시 해도 같은 이미지를 쓴다.
+# 고른 이미지 digest를 .env에 남겨 두어 나중에 compose up을 다시 해도 같은 이미지를 쓴다.
 awk '!/^(RELAY_API_IMAGE|COMPOSE_PROFILES)=/' .env > .env.next
 echo "COMPOSE_PROFILES=$profile" >> .env.next
 echo "RELAY_API_IMAGE=${IMAGE}" >> .env.next
@@ -163,6 +199,16 @@ docker image prune -af </dev/null >/dev/null 2>&1 || true
 stage="pull"
 run_compose pull "$next"
 docker logout ghcr.io </dev/null >/dev/null
+# 되돌릴 자리를 남기기 전에는 DB를 바꾸지 않는다. 새 컨테이너가 뜨면서 DB 변경을 적용하므로 그 앞에서 받는다.
+if [ "$MIGRATES" = true ]; then
+  stage="backup"
+  mkdir -p backups
+  dump="backups/relay-before-$TAG.dump"
+  docker compose exec -T postgres pg_dump -Fc -U relay relay </dev/null > "$dump.tmp"
+  docker compose exec -T postgres pg_restore -l < "$dump.tmp" >/dev/null
+  mv -f "$dump.tmp" "$dump"
+  echo "database backup ready"
+fi
 stage="up-base"
 run_compose up -d --no-recreate postgres nginx certbot
 candidate=1
@@ -170,15 +216,15 @@ stage="up-next"
 run_compose up -d --no-deps --force-recreate "$next"
 
 stage="candidate-health"
-matches_build() { grep -Eq '"build"[[:space:]]*:[[:space:]]*"'"$TAG"'"'; }
 ready=0
 for i in $(seq 1 45); do
-  if docker compose exec -T "$next" wget -T 3 -qO- http://127.0.0.1:3000/api/v1/health </dev/null 2>/dev/null | matches_build; then
+  if health "$next" | matches_build; then
     ready=1; break
   fi
   sleep 2
 done
 [ "$ready" = 1 ] || { echo "candidate health failed" >&2; exit 1; }
+fi
 
 # 두 출처를 한 번의 reload로 바꾼다. 기존 worker는 진행 중인 요청을 마친다.
 stage="nginx-switch"
@@ -204,16 +250,19 @@ stage="verify-api"
 if sudo test -f "certbot/conf/live/$RELAY_DOMAIN/fullchain.pem"; then verify_route "https://$RELAY_DOMAIN"; fi
 stage="verify-web"
 if [ "$WEB_READY" = 1 ]; then verify_route "https://$RELAY_WEB_DOMAIN"; fi
-switched=1
-ln -sfn "${release#web/}" web/current.next
-mv -Tf web/current.next web/current
-stage="verify-build"
-if [ "$WEB_READY" = 1 ]; then
-  curl -fsS --max-time 10 "https://$RELAY_WEB_DOMAIN/build.json" 2>/dev/null | cmp -s - "$release/build.json"
+if [ "$WEB" = 1 ]; then
+  switched=1
+  ln -sfn "${release#web/}" web/current.next
+  mv -Tf web/current.next web/current
+  stage="verify-build"
+  if [ "$WEB_READY" = 1 ]; then
+    curl -fsS --max-time 10 "https://$RELAY_WEB_DOMAIN/build.json" 2>/dev/null | cmp -s - "$release/build.json"
+  fi
 fi
 trap - EXIT HUP INT TERM
 rm -rf "$backup"
 echo "relay-api healthy"
+if [ "$API" = 1 ]; then
 # nginx가 구 worker를 정리한 뒤에만 이전 컨테이너를 내린다.
 for i in $(seq 1 160); do
   sleep 2
@@ -221,5 +270,6 @@ for i in $(seq 1 160); do
   docker compose --profile blue --profile green stop -t 30 "$active" </dev/null >/dev/null 2>&1
   break
 done
-find web/releases -mindepth 1 -maxdepth 1 -type d ! -path "$release" -printf '%T@ %p\n' | sort -rn | tail -n +3 | cut -d' ' -f2- | xargs -r rm -rf
+fi
+if [ "$WEB" = 1 ]; then find web/releases -mindepth 1 -maxdepth 1 -type d ! -path "$release" -printf '%T@ %p\n' | sort -rn | tail -n +3 | cut -d' ' -f2- | xargs -r rm -rf; fi
 docker image prune -af </dev/null >/dev/null 2>&1 || true

@@ -1,7 +1,8 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { storageError } from "../errors";
+import { checkHomeWrite, environment } from "../environment";
+import { RelayError, storageError } from "../errors";
 import { GROK_RULE_MARKER, GROK_SESSION_RULE } from "./context";
 
 export type HookChange = "added" | "updated" | "unchanged" | "skipped";
@@ -275,6 +276,7 @@ export function installHostHooks(options: HookInstallOptions = {}): HookInstallR
     const bin = binDirectory(options, home);
     const executable = executablePath(options, bin);
     const grok = grokHome(options, home);
+    checkHomeWrite(home, bin, grok, ...codexHomes(options, home));
     mkdirSync(bin, { recursive: true, mode: 0o700 });
     const wrappers: HookInstallEntry[] = [];
     if (process.platform === "win32") {
@@ -301,11 +303,11 @@ export function installHostHooks(options: HookInstallOptions = {}): HookInstallR
     ];
     return { schemaVersion: 1, binDirectory: bin, executable, wrappers, hosts, instructions: [installGrokInstructions(grok)] };
   } catch (error) {
-    throw storageError(error);
+    throw error instanceof RelayError ? error : storageError(error);
   }
 }
 
 export function autoInstallHostHooks() {
   if (!shouldAutoInstallHooks()) return;
-  try { installHostHooks(); } catch { /* 훅 등록 실패가 본 명령을 막지 않는다 */ }
+  try { if (environment().kind === "production") installHostHooks(); } catch { /* 훅 등록 실패가 본 명령을 막지 않는다 */ }
 }

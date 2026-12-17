@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { version } from "../package.json";
 import { buildWeb } from "./build-web";
 
@@ -12,6 +12,10 @@ const result = await Bun.build({ entrypoints: ["src/index.ts"], compile: { outfi
   // 빌드 시각은 설치형 앱이 동봉한 relay.exe와 설치된 것 중 어느 쪽이 새것인지 가릴 때 쓴다(relay version --json).
   define: { "process.env.RELAY_BUILD_REVISION": JSON.stringify(revision.exitCode === 0 ? revision.stdout.toString().trim() : ""),
     "process.env.RELAY_APP_VERSION": JSON.stringify(version),
+    // 공개한 운영 목록의 주소. 저장소에는 적지 않고 CI가 준다. 없으면 업데이트를 확인하지 못하는 빌드다.
+    "process.env.RELAY_RELEASE_BASE": JSON.stringify(process.env.RELAY_RELEASE_BASE ?? ""),
     "process.env.RELAY_BUILT_AT": JSON.stringify(new Date().toISOString()) } });
 if (!result.success) { for (const log of result.logs) console.error(log); process.exit(1); }
+// 개발 산출물이라는 표식(src/environment.ts). 이 폴더에서 바로 띄운 relay는 설치해 쓰는 운영 자료와 훅을 건드리지 못한다.
+writeFileSync("dist/relay-environment.json", `${JSON.stringify({ schemaVersion: 1, environment: "build" })}\n`);
 console.log(`Built ${outfile}`);

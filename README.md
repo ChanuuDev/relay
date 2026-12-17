@@ -14,11 +14,11 @@ Relay는 **AI Agent 세션, 메모, 파일 탐색기, 뷰어, 계산기 등 업�
 
 Windows 10/11 x64와 WebView2 런타임이 필요합니다. 설치한 앱을 실행할 때는 Node.js·Bun·관리자 권한이 필요 없습니다.
 
-1. 배포받은 `installer/Relay-Setup-<버전>.exe`를 실행합니다. 업데이트 전에 작업을 저장하고 트레이에서 Relay를 종료하세요.
+1. 배포받은 `Relay-Setup-<버전>.exe`를 실행합니다. 업데이트 전에 작업을 저장하고 트레이에서 Relay를 종료하세요.
 2. 설치가 끝나면 Relay를 엽니다. 설치 중 CLI·Agent 훅·`relay-session`·`relay-memo`·`relay-graph`·`relay-embedding`·`relay-blueprint`·`relay-task` 스킬도 함께 구성됩니다.
 3. 아래 안내에 따라 **로컬 서버** 또는 **원격 서버**를 고릅니다.
 
-설치 파일은 [installer 폴더 안내](installer/README.md)를 참고하세요. 소스에서 설치 EXE를 만들려면 [Windows 앱과 원격 서버](#windows-앱과-원격-서버)의 빌드 절차를 따릅니다. CLI만 설치하려면 같은 폴더의 `relay.exe`·`install-cli.ps1`·`install.cmd`를 함께 두고 `install.cmd`를 실행하세요.
+설치 파일은 [installer 폴더 안내](installer/README.md)를 참고하세요. 소스에서 설치 EXE를 만들려면 [Windows 앱과 원격 서버](#windows-앱과-원격-서버)의 빌드 절차를 따릅니다. CLI만 설치하려면 배포받은 `relay.exe`·`install.cmd`·`install-cli.ps1`·`release-gate.ps1`·`release-keys.json`을 한 폴더에 두고 `install.cmd`를 실행하세요.
 
 ### 로컬 저장으로 시작
 
@@ -55,7 +55,7 @@ Windows 10/11 x64와 WebView2 런타임이 필요합니다. 설치한 앱을 실
 | [독바 분리 모드](#독바-분리-모드) | Windows 앱의 **설정 → 창** |
 | [독바의 위치·자동 숨기기·모양, 바로 가기와 폴더](#독바-설정) | 트레이 아이콘 오른쪽 단추 → **독바 설정…** |
 
-Windows 앱은 최신 **Setup EXE**로 업데이트합니다. 설치된 CLI가 더 최신이면 설치를 중단합니다. CLI만 업데이트할 때는 installer/install.cmd를 사용합니다.
+이미 설치된 Relay는 공개된 운영 버전으로만 바뀝니다. 공개하지 않은 빌드나 더 오래된 버전의 **Setup EXE**는 설치를 중단합니다. 자세한 내용은 [업데이트와 제거](#업데이트와-제거)에 있습니다.
 
 Agent 연동은 설치 뒤 각 도구를 다시 시작해 확인하세요. Codex는 `/hooks`에서 시작·종료 훅을 각각 신뢰해야 실행됩니다. 자세한 절차는 [Agent 연동](#agent-연동)에 있습니다.
 
@@ -139,7 +139,7 @@ Chrome·Edge에서 주소 표시줄의 앱 설치 아이콘이나 Relay의 **설
 
 ## Windows 앱과 원격 서버
 
-Windows용 Rust 빌드 환경과 NSIS 3를 준비하세요. makensis.exe를 PATH에 추가하거나 MAKENSIS 환경 변수에 실행 파일 경로를 지정합니다. Tauri 설치 파일은 `npm run dist -w @relay/desktop`으로 만듭니다. 먼저 루트에서 `npm run build`를 실행하면 동봉할 `dist/relay.exe`가 생성됩니다. 결과는 루트의 `installer/`에 모입니다. Tauri 설치 파일 `Relay-Setup-<버전>.exe`, 단독 CLI `relay.exe`, 설치 스크립트 `install-cli.ps1`·`install.cmd`를 함께 제공합니다.
+Windows용 Rust 빌드 환경과 NSIS 3를 준비하세요. makensis.exe를 PATH에 추가하거나 MAKENSIS 환경 변수에 실행 파일 경로를 지정합니다. Tauri 설치 파일은 `npm run dist -w @relay/desktop`으로 만듭니다. 먼저 루트에서 `npm run build`를 실행하면 동봉할 `dist/relay.exe`가 생성됩니다. 결과는 빌드마다 따로 `dist/candidates/<버전>-<커밋>/`에 모입니다. 설치 파일 `Relay-Setup-<버전>.exe`, 단독 CLI `relay.exe`, 설치 스크립트가 들어 있습니다. 루트의 `installer/`에는 공개한 운영 버전만 받아 둡니다.
 
 앱을 처음 열면 로컬 또는 원격 저장을 고릅니다. 원격은 미리 구축한 서버의 HTTPS 주소, 기기별 API 토큰, 이 PC의 이름을 입력합니다. 연결·서버 버전·인증·기기 등록 결과를 확인하고, 기존 로컬 데이터의 건수를 본 뒤 이전 여부를 고릅니다. 서버 구축은 [구축 문서](deploy/서버-구축.md)를 참고하세요.
 
@@ -956,7 +956,7 @@ relay storage cutover --job <작업 ID> --expected-epoch 0    # 쓰기를 멈추
 
 캘린더 공휴일은 [공공데이터포털](https://www.data.go.kr)의 「한국천문연구원_특일 정보」를 씁니다. 공공데이터포털에서 활용 신청을 하면 받는 일반 인증키(Encoding·Decoding 어느 쪽이든)를 넣습니다. 인증키가 없어도 캘린더는 규정으로 계산한 공휴일을 보입니다.
 
-- **원격 서버**: 서버 환경 변수 `HOLIDAY_API_KEY`. GitHub 저장소 비밀 `HOLIDAY_API_KEY`를 두면 배포 때 서버 `.env`에 넣습니다(`gh secret set HOLIDAY_API_KEY` 뒤 `deploy-server` 워크플로 실행). 서버는 매일 서울 00:00과 켤 때(자료가 하루 넘게 지났으면) 올해·내년을 받아 PostgreSQL에 둡니다.
+- **원격 서버**: 서버 환경 변수 `HOLIDAY_API_KEY`. GitHub 저장소 비밀 `HOLIDAY_API_KEY`를 두면 배포 때 서버 `.env`에 넣습니다(`gh secret set HOLIDAY_API_KEY --env production` 뒤 `release` 작업에서 `match-server` 실행). 서버는 매일 서울 00:00과 켤 때(자료가 하루 넘게 지났으면) 올해·내년을 받아 PostgreSQL에 둡니다.
 - **로컬 모드 PC**: `config.json`의 `"holidayApiKey"`(또는 환경 변수 `RELAY_HOLIDAY_API_KEY`). `relay web`이 매일 서울 00:00에 받아 저장소 폴더의 `holidays.json`에 둡니다. 원격 모드 PC는 원격 서버의 자료를 씁니다.
 
 인증키가 든 `config.json`·`.env`는 공유하거나 Git에 올리지 마세요.
@@ -971,18 +971,18 @@ DB는 로컬 디스크에 둡니다. 네트워크 드라이브나 클라우드 �
 
 ## 업데이트와 제거
 
-다시 빌드하고 설치합니다. 실행 중인 서버를 미리 종료할 필요는 없습니다.
+이미 설치된 Relay는 **공개된 운영 버전**으로만 바뀝니다. 설치 파일은 자기 안의 파일이 서명된 운영 목록에 있는지 확인한 뒤에만 설치된 것을 바꾸고, 개발 중인 빌드는 거절합니다. 공개된 설치 파일을 받아 쓰는 방법은 [installer 폴더 안내](installer/README.md)에 있습니다.
+
+소스에서 직접 빌드한 CLI를 계속 바꿔 가며 쓰려면 다른 폴더에 설치하세요. 이때는 공개 여부를 확인하지 않습니다.
 
 ```powershell
 npm run build
-.\scripts\install-cli.ps1 -Force
+.\scripts\install-cli.ps1 -Force -InstallDirectory <절대경로>
 ```
 
-설치 스크립트는 사용 중인 실행 파일을 옆으로 옮겨 교체하고, 웹 서버를 **같은 포트·저장소**로 다시 시작합니다. 열린 화면은 새 빌드를 확인하면 스스로 새로 고칩니다. 다시 시작에 실패하면 직접 실행하세요.
+설치 스크립트는 사용 중인 실행 파일을 옆으로 옮겨 교체하고, 웹 서버를 **같은 포트·저장소**로 다시 시작합니다. 실행 중인 서버를 미리 종료할 필요는 없습니다. 다시 시작에 실패하면 `relay web --reload`를 직접 실행하세요.
 
-```powershell
-relay web --reload
-```
+`dist/relay.exe`나 소스로 바로 띄운 Relay는 개발 중인 빌드로 봅니다. 설치해 쓰는 Relay의 자료 폴더(`~/.relay`)와 도구의 훅·스킬을 건드리지 않으므로 `--data-dir`로 다른 폴더를 주어야 합니다.
 
 | 서버 명령 | 동작 |
 | --- | --- |

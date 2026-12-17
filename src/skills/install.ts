@@ -1,6 +1,7 @@
 import { lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { storageError } from "../errors";
+import { checkHomeWrite } from "../environment";
+import { RelayError, storageError } from "../errors";
 import { codexHomes, grokHome, homeDirectory, type HookChange } from "../hooks/install";
 import sessionSource from "../../skills/relay-session/SKILL.md" with { type: "text" };
 import sessionOpenai from "../../skills/relay-session/agents/openai.yaml" with { type: "text" };
@@ -189,10 +190,11 @@ export function installSkills(options: SkillInstallOptions = {}): SkillInstallRe
   try {
     const force = options.force === true;
     const roots = skillRoots(options);
+    checkHomeWrite(...roots.map(({ root }) => root));
     return { schemaVersion: 1, skills: [...SKILL_NAMES],
       targets: SKILL_NAMES.flatMap(skill => roots.map(({ host, root }) => installTarget(skill, host, root, force))),
       stale: staleProjectCopies(options.projectDirectory ?? process.cwd(), roots.map(({ root }) => root)) };
   } catch (error) {
-    throw storageError(error);
+    throw error instanceof RelayError ? error : storageError(error);
   }
 }

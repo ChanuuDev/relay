@@ -5,7 +5,11 @@ param(
     [switch]$NoProtocol,
     [string]$ProtocolKey = 'HKCU:\Software\Classes\relay',
     [switch]$Force,
-    [switch]$Supervisor
+    [switch]$Supervisor,
+    # Signed production release list. Replacing the copy in the production directory needs it.
+    [string]$Release,
+    [string]$ReleaseKeys,
+    [string]$ProductionDirectory = (Join-Path ([Environment]::GetFolderPath('UserProfile')) '.local\bin')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -102,11 +106,22 @@ if (Test-Path -LiteralPath $journal) {
     $prior = [IO.File]::ReadAllText($journal) | ConvertFrom-Json
     $pending = $prior.phase -in 'switching','verifying','rollback','failed'
 }
+# An interrupted update may always roll back. Everything else that changes the production copy must be a published file.
+if (!$pending -and $copyNeeded -and (Test-Path -LiteralPath $target) -and ($installRoot -ieq [IO.Path]::GetFullPath($ProductionDirectory))) {
+    $gate = Join-Path $PSScriptRoot 'release-gate.ps1'
+    if (-not (Test-Path -LiteralPath $gate -PathType Leaf)) { throw 'Production install refused: release-gate.ps1 is missing.' }
+    . $gate
+    Write-Output "Published release: $(Assert-RelayProductionFile $source 'cli' $Release $ReleaseKeys)"
+}
 if (!$Supervisor -and ($pending -or ($copyNeeded -and (Test-Path -LiteralPath $target)))) {
     # The child owns the deployment. Its lifetime and output do not depend on the calling agent.
     $options = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$PSCommandPath,'-InstallDirectory',$installRoot,'-ExecutablePath',$source,'-Force','-Supervisor','-ProtocolKey',$ProtocolKey)
     if ($NoPath) { $options += '-NoPath' }
     if ($NoProtocol) { $options += '-NoProtocol' }
+    # The child checks the same release again right before it replaces the file.
+    if ($Release) { $options += @('-Release', (Resolve-Path -LiteralPath $Release).Path) }
+    if ($ReleaseKeys) { $options += @('-ReleaseKeys', (Resolve-Path -LiteralPath $ReleaseKeys).Path) }
+    $options += @('-ProductionDirectory', $ProductionDirectory)
     $line = ($options | ForEach-Object { Format-Argument $_ }) -join ' '
     $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $line -WindowStyle Hidden -PassThru
     $null = $process.Handle

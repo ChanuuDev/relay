@@ -21,7 +21,14 @@ cat > tools/docker <<'EOF'
 echo "$*" >> trace
 case "$*" in
   login*) cat >/dev/null ;;
-  *wget*) if [ "$FAULT" = internal ]; then exit 1; fi; echo "{\"build\":\"$TAG\"}" ;;
+  *wget*)
+    # 지금 서비스 중인 쪽은 앞서 배포한 빌드를, 새로 띄운 쪽은 이번 빌드를 답한다.
+    if grep -q "up -d --no-deps --force-recreate" trace; then
+      if [ "$FAULT" = internal ]; then exit 1; fi
+      echo "{\"build\":\"$TAG\"}"
+    else echo "{\"build\":\"$LIVE\"}"; fi ;;
+  *pg_dump*) if [ "$FAULT" = backup ]; then exit 1; fi; echo dump ;;
+  *pg_restore*) cat >/dev/null ;;
   *'nginx -s reload'*) grep -h 'set $relay_api ' nginx/conf.d/*.conf >> trace ;;
   *'orker process'*) exit 1 ;;
 esac
@@ -34,27 +41,60 @@ case "$*" in
 esac
 EOF
 chmod +x tools/{docker,curl}
+DIGEST=sha256:$(printf '%064d' 1)
+export LIVE=000000000000
+# deploy <새 빌드> <고장> [기대한 운영 빌드] [바꿀 것: both|api|web|kept(서버에 남은 화면)] [DB 변경]
 deploy() {
   export TAG=$1 FAULT=$2
+  local expect=${3:-$LIVE} what=${4:-both} migrates=${5:-false} image="relay-api@$DIGEST" build=$1
   : > trace
   cp "$src/nginx/relay.conf" nginx/relay.conf.new
   cp "$src/nginx/relay-web.conf" nginx/relay-web.conf.new
-  echo "$TAG" > build.json
-  tar -czf web.tgz build.json
-  printf '\nweb.example.invalid\n\n' | bash "$src/deploy-remote.sh" "relay-api:$TAG" test
+  rm -f web.tgz
+  local web=-
+  if [ "$what" != api ]; then web=$TAG; fi
+  if [ "$what" = both ] || [ "$what" = web ]; then echo "\"$TAG\"" > build.json; tar -czf web.tgz build.json; fi
+  if [ "$what" = web ] || [ "$what" = kept ]; then image=-; build=-; fi
+  printf '\nweb.example.invalid\n\n' | bash "$src/deploy-remote.sh" "$image" test "$build" "$expect" "$migrates" "$web" || return 1
+  if [ "$image" != - ]; then LIVE=$TAG; fi
 }
 deploy aaaaaaaaaaaa ok
 grep -qx COMPOSE_PROFILES=green .env
+grep -qx "RELAY_API_IMAGE=relay-api@$DIGEST" .env
 grep -q 'stop -t 30 relay-api$' trace
 for fault in internal external web; do
   if deploy bbbbbbbbbbbb "$fault"; then exit 1; fi
   grep -qx COMPOSE_PROFILES=green .env
-  grep -qx aaaaaaaaaaaa web/current/build.json
+  grep -q aaaaaaaaaaaa web/current/build.json
   for conf in relay relay-web; do grep -q 'http://relay-api-green:3000' "nginx/conf.d/$conf.conf"; done
   if grep -q 'stop -t 30 relay-api-green' trace; then exit 1; fi
 done
-deploy cccccccccccc ok
+# 후보를 확인한 뒤 운영이 바뀌었거나 digest가 없으면 아무것도 바꾸지 않는다.
+if deploy bbbbbbbbbbbb ok 999999999999; then exit 1; fi
+if grep -Eq 'pull|up -d|reload' trace; then exit 1; fi
+: > trace; rm -f web.tgz
+if printf '\n\n\n' | bash "$src/deploy-remote.sh" relay-api:latest test bbbbbbbbbbbb - false; then exit 1; fi
+[ ! -s trace ]
+# 새 DB 변경이 있으면 백업을 받은 뒤에만 새 컨테이너를 띄운다.
+if deploy bbbbbbbbbbbb backup "$LIVE" both true; then exit 1; fi
+if grep -q 'force-recreate' trace; then exit 1; fi
+deploy cccccccccccc ok "$LIVE" both true
+[ "$(grep -n pg_dump trace | cut -d: -f1 | head -1)" -lt "$(grep -n force-recreate trace | cut -d: -f1 | head -1)" ]
+[ -s backups/relay-before-cccccccccccc.dump ]
 grep -qx COMPOSE_PROFILES=blue .env
-grep -qx cccccccccccc web/current/build.json
+grep -q cccccccccccc web/current/build.json
 grep -q 'stop -t 30 relay-api-green' trace
-echo 'Blue-Green 전환 및 내부·외부·화면 검사 실패 복구 통과'
+# 화면만 바꾸는 공개는 API 컨테이너를, API만 바꾸는 긴급 패치는 화면을 건드리지 않는다.
+deploy dddddddddddd ok "$LIVE" web
+grep -qx COMPOSE_PROFILES=blue .env
+grep -q dddddddddddd web/current/build.json
+if grep -Eq 'pull|force-recreate|stop -t 30' trace; then exit 1; fi
+deploy eeeeeeeeeeee ok "$LIVE" api
+grep -qx COMPOSE_PROFILES=green .env
+grep -q dddddddddddd web/current/build.json
+# 철회하면 서버에 남아 있는 앞 화면으로 돌아간다. 남아 있지 않은 화면이면 아무것도 바꾸지 않는다.
+deploy cccccccccccc ok "$LIVE" kept
+grep -q cccccccccccc web/current/build.json
+if deploy 999999999999 ok "$LIVE" kept; then exit 1; fi
+grep -q cccccccccccc web/current/build.json
+echo 'Blue-Green 전환, 내부·외부·화면 검사 실패 복구, 기준이 바뀐 공개 거절, DB 백업, 일부 구성만 바꾸기, 남은 화면으로 되돌리기 통과'

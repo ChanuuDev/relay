@@ -1,0 +1,122 @@
+# 확인을 마친 후보 하나를 운영에 공개한다. 사람이 GitHub에서 직접 시작하고(workflow_dispatch), production 환경의 승인이 있어야 서버와 목록이 바뀐다.
+# main의 최신 커밋이나 latest로 대상을 다시 정하지 않는다. 후보를 만들 때 적은 해시와 digest 그대로 올리며 다시 빌드하지 않는다.
+#   publish        후보를 공개한다: 서버(바뀐 API·화면만) → 파일 → 서명한 운영 목록. 기기에는 알림만 뜨고 설치는 각자 설정에서 한다.
+#   withdraw       공개한 릴리스를 철회한다: 목록에서 먼저 내려 새 설치를 막고, 서버를 직전 운영으로 되돌린다.
+#   match-server   서버를 지금 운영 목록에 맞춘다(중간에 끊긴 공개를 이어 할 때).
+name: release
+run-name: "${{ inputs.action }} · ${{ inputs.candidate || inputs.release || '운영 목록' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "할 일"
+        type: choice
+        options: [publish, withdraw, match-server]
+        required: true
+      candidate:
+        description: "publish: 공개할 후보 ID (c-…)"
+        type: string
+      expected:
+        description: "publish: 후보를 확인할 때의 운영 릴리스 ID (r-…). 그 사이 운영이 바뀌었으면 멈춘다"
+        type: string
+      scope:
+        description: "publish: 바꿀 구성. auto는 운영과 견줘 정한다"
+        type: string
+        default: auto
+      release:
+        description: "withdraw: 철회할 릴리스 ID (r-…)"
+        type: string
+      reason:
+        description: "긴급 패치의 까닭 한 줄(알림에 보임) 또는 철회한 까닭"
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  GH_REPO: ${{ github.repository }}
+  ACTION: ${{ inputs.action }}
+  CANDIDATE: ${{ inputs.candidate }}
+  EXPECTED: ${{ inputs.expected }}
+  SCOPE: ${{ inputs.scope }}
+  RELEASE: ${{ inputs.release }}
+  REASON: ${{ inputs.reason }}
+
+jobs:
+  # 승인을 부탁하기 전에 판정한다. 운영 비밀이 없는 자리라 아무것도 바꾸지 못한다.
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      # 비공개 초안(후보)을 읽으려면 쓰기 권한이 있어야 한다.
+      contents: write
+      actions: write
+      packages: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bash scripts/release/fetch.sh
+      - name: 판정
+        run: |
+          case "$ACTION" in
+            publish) bun scripts/release/promote.ts plan --candidate candidate --index releases.json --expected "$EXPECTED" --scope "$SCOPE" --reason "$REASON" | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            withdraw) [ -n "$RELEASE" ] && [ -n "$REASON" ] || { echo "철회할 릴리스와 까닭을 적어 주세요."; exit 1; } ;;
+          esac
+      - name: 긴급 패치를 먼저 보낸다
+        if: inputs.action != 'match-server'
+        run: |
+          # 승인을 기다리는 일반 공개는 거둔다. 긴급 패치가 나가면 기준이 달라져 어차피 다시 확인해야 한다. 이미 바꾸고 있는 공개는 건드리지 않는다.
+          urgent=$([ "$ACTION" = withdraw ] && echo true || jq -r '.kind == "hotfix"' candidate/candidate.json)
+          gh run list --workflow release.yml --json databaseId,status,displayTitle --jq '.[] | select(.status == "waiting" or .status == "pending" or .status == "queued") | "\(.databaseId) \(.displayTitle)"' | while read -r run title; do
+            [ "$run" != "$GITHUB_RUN_ID" ] || continue
+            other="${title#publish · }"
+            [ "$other" != "$title" ] || continue
+            kind=$(gh release download "$other" --pattern candidate.json --output - 2>/dev/null | jq -r .kind || echo regular)
+            if [ "$urgent" = true ] && [ "$kind" != hotfix ]; then gh run cancel "$run" && echo "기다리던 일반 공개($other)를 거뒀습니다." | tee -a "$GITHUB_STEP_SUMMARY"
+            elif [ "$urgent" != true ] && [ "$kind" = hotfix ]; then echo "긴급 패치($other)가 먼저입니다. 끝난 뒤 새 운영을 기준으로 다시 확인하세요."; exit 1; fi
+          done
+
+  apply:
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: production
+    # 운영 전환은 한 번에 하나다. 일반 공개·긴급 패치·철회가 이 잠금 하나를 함께 쓴다. 시작한 전환은 끊지 않는다.
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      packages: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+      DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+      RELAY_WEB_DOMAIN: ${{ secrets.RELAY_WEB_DOMAIN }}
+      HOLIDAY_API_KEY: ${{ secrets.HOLIDAY_API_KEY }}
+      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ACTOR: ${{ github.actor }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      # 승인을 기다리는 동안 운영이 바뀌었을 수 있으므로 목록을 다시 받아 처음부터 다시 판정한다.
+      - run: bash scripts/release/fetch.sh files
+      - name: 공개
+        if: inputs.action == 'publish'
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: bash scripts/release/apply.sh publish
+      - name: 철회
+        if: inputs.action == 'withdraw'
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: bash scripts/release/apply.sh withdraw
+      - name: 서버를 운영 목록에 맞춤
+        if: inputs.action == 'match-server'
+        run: bash scripts/release/apply.sh match

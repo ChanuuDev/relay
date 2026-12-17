@@ -1,0 +1,114 @@
+{
+  "id": "r-2.11.1",
+  "version": "2.11.1",
+  "kind": "regular",
+  "candidate": "c-2.11.1-b7d12cf799d1",
+  "commit": "b7d12cf799d1007583c31ac1c65bb3e91da958a5",
+  "publishedAt": "2026-12-17T03:02:00.000Z",
+  "notes": [
+    "업데이트 기능이 생기기 전의 마지막 운영 버전입니다."
+  ],
+  "reason": null,
+  "withdrawn": null,
+  "changed": [
+    "api",
+    "web",
+    "cli",
+    "app",
+    "setup"
+  ],
+  "components": {
+    "api": {
+      "version": "2.11.1",
+      "candidate": "c-2.11.1-b7d12cf799d1",
+      "build": "b7d12cf799d1",
+      "source": "5a4912f121c891849dc6bc4a38fd2772",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "web": {
+      "version": "2.11.1",
+      "candidate": "c-2.11.1-b7d12cf799d1",
+      "build": "1pu31ax1o5vac",
+      "source": "1pu31ax1o5vac",
+      "files": [
+        {
+          "name": "web.tgz",
+          "sha256": "d1a2fbaf5f9274949b3186ce21c7d57c0eb8da70158c8db0978b3dd2614ea8e4",
+          "size": 11345825
+        }
+      ]
+    },
+    "cli": {
+      "version": "2.11.1",
+      "candidate": "c-2.11.1-b7d12cf799d1",
+      "build": "1abzild13baod",
+      "source": "a49b747ff5b5df0b0447b972971ba526",
+      "files": [
+        {
+          "name": "relay.exe",
+          "sha256": "52bc0b4138cf82225bc7c1fd3cb6ee0d4ea16371b61ef5edabd0ef1463c44ba2",
+          "size": 120814592
+        }
+      ]
+    },
+    "app": {
+      "version": "2.11.1",
+      "candidate": "c-2.11.1-b7d12cf799d1",
+      "build": "",
+      "source": "42cd6932027e1679dbf9ae4c83490840",
+      "files": [
+        {
+          "name": "Relay-App.exe",
+          "sha256": "de6cd354f404341bb141b11eb2d45db1322401a2727bfbb912b89b617dbb21bd",
+          "size": 25673068
+        },
+        {
+          "name": "WebView2Loader.dll",
+          "sha256": "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5",
+          "size": 160880
+        }
+      ]
+    },
+    "setup": {
+      "version": "2.11.1",
+      "candidate": "c-2.11.1-b7d12cf799d1",
+      "build": "",
+      "source": "7bf82d25f6bb2bb6b7bcb59f13609ecc",
+      "files": [
+        {
+          "name": "Relay-Setup-2.11.1.exe",
+          "sha256": "9e5fe538cac31335028aec04b1d9685ffb369e9fbcccd40ac1464b7e1f393e8c",
+          "size": 61385731
+        }
+      ]
+    }
+  },
+  "database": {
+    "migrations": [
+      "0000_init.sql",
+      "0001_note_images.sql",
+      "0002_planner.sql",
+      "0003_holiday_years.sql",
+      "0004_tasks_provider_google.sql",
+      "0005_note_index.sql",
+      "0006_blueprints.sql",
+      "0007_inbox.sql",
+      "0008_note_files.sql",
+      "0009_task_plan.sql",
+      "0010_chat.sql",
+      "0011_runtime.sql",
+      "0012_transfer.sql",
+      "0013_spaces.sql",
+      "0014_notifications.sql",
+      "0015_rooms.sql",
+      "0016_room_calls.sql",
+      "0017_room_rules.sql"
+    ]
+  },
+  "clients": {
+    "minimum": "2.10.0",
+    "upgradeFrom": "2.10.0"
+  },
+  "fixes": [],
+  "previous": null
+}

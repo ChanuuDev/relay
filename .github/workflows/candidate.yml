@@ -1,0 +1,230 @@
+# main이나 긴급 패치 브랜치에 제품 코드가 바뀐 커밋이 올라오면 그 커밋의 후보를 만들어 보관한다.
+#   1) 서버 시험·화면 내보내기 → 2) API 이미지(커밋 태그와 digest) → 3) Windows 파일(relay.exe·앱·설치 파일)
+#   4) 파일 해시와 확인 기록을 candidate.json에 적어 비공개 초안 릴리스로 둔다.
+# 운영 서버·운영 목록·설치본은 건드리지 않는다. 운영에 올리는 일은 보호된 release.yml에서 후보 하나를 골라 승인해야만 돈다.
+# 여기서 만든 파일이 그대로 운영에 올라가므로 공개할 때 다시 빌드하지 않는다.
+name: candidate
+run-name: "후보 · ${{ github.ref_name }} · ${{ github.sha }}"
+
+on:
+  push:
+    branches: [main, "hotfix/**"]
+    paths:
+      - "src/**"
+      - "packages/core/**"
+      - "server/**"
+      - "desktop-tauri/**"
+      - "deploy/**"
+      - "scripts/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/candidate.yml"
+      - "!**/*.md"
+      - "!server/test/**"
+      # 스킬 문서는 relay.exe에 담겨 나가는 제품 파일이다.
+      - "skills/**"
+  workflow_dispatch:
+
+# 같은 브랜치에 더 새 커밋이 올라오면 앞 후보는 만들다 멈춘다. 이미 만든 후보는 그대로 남는다.
+concurrency:
+  group: candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # 잠금·동시성 시험은 진짜 PostgreSQL에서 돈다. 주소가 없으면 그 시험을 건너뛰므로 여기서는 늘 띄운다.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: relay
+          POSTGRES_DB: relay
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U relay" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      RELAY_TEST_PG_URL: postgres://relay@127.0.0.1:5432/relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node node_modules/bun/install.js
+      - run: npm run build -w @relay/core
+      - run: npm run build:web
+      - run: npm run check -w @relay/server
+      - run: sh deploy/test-cli.sh
+      - run: bash deploy/test-blue-green.sh
+      # 브라우저 모드 화면(정적 파일). 공개할 때 이 묶음을 그대로 서버에 푼다.
+      - run: npm run export:web -- dist/web --no-build && tar -czf web.tgz -C dist/web .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay-web
+          path: web.tgz
+          retention-days: 3
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: |
+          echo "image=ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/relay-api" >> "$GITHUB_OUTPUT"
+          echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # latest 태그를 붙이지 않는다: 무엇이 운영인지는 서명한 목록의 digest만 정한다.
+      - id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          push: true
+          provenance: false
+          build-args: RELAY_BUILD=${{ steps.meta.outputs.tag }}
+          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      # 운영 목록과 공개한 파일이 놓이는 자리. 실행 파일은 이 주소의 목록을 서명으로 확인한다.
+      RELAY_RELEASE_BASE: ${{ github.server_url }}/${{ github.repository }}/releases/download/
+      RUSTUP_TOOLCHAIN: 1.95.0-x86_64-pc-windows-gnu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop-tauri/target
+          key: tauri-gnu-${{ hashFiles('desktop-tauri/Cargo.lock', 'desktop-tauri/src/**', 'desktop-tauri/build.rs') }}
+          restore-keys: tauri-gnu-
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node node_modules/bun/install.js
+      - run: npm run build
+      - name: Windows 앱과 설치 파일
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --no-self-update
+          $gcc = (Get-Command gcc.exe -ErrorAction SilentlyContinue)?.Source
+          if (-not $gcc) { choco install mingw -y --no-progress; $env:Path = "C:\ProgramData\mingw64\mingw64\bin;$env:Path" }
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { choco install nsis -y --no-progress }
+          $env:MAKENSIS = $nsis
+          $env:RELAY_PACKAGE_DIR = "$PWD\out"
+          npm run dist -w @relay/desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:RELAY_SKIP_HOOK_INSTALL = "1"
+          & .\dist\relay.exe version --json | Set-Content -NoNewline -Encoding utf8NoBOM out\build.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay-windows
+          path: out
+          retention-days: 3
+
+  record:
+    needs: [image, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    outputs:
+      candidate: ${{ steps.keep.outputs.candidate }}
+    steps:
+      # 긴급 수정 이름(Relay-Fix 줄)과 운영과의 차이를 읽으려면 지난 커밋이 모두 있어야 한다.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/download-artifact@v4
+        with:
+          name: relay-web
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: relay-windows
+          path: out
+      - id: keep
+        name: 후보 목록을 적고 비공개 초안으로 보관
+        run: |
+          gh release download production --pattern releases.json --output releases.json 2>/dev/null || rm -f releases.json
+          bun scripts/release/candidate.ts --digest '${{ needs.image.outputs.digest }}' --web out/web.tgz --windows out --run '${{ github.run_id }}' --index releases.json --out out/candidate.json
+          rm -f out/build.json
+          id=$(jq -r .id out/candidate.json)
+          echo "candidate=$id" >> "$GITHUB_OUTPUT"
+          jq -r '"버전 " + .version + " · " + .commit, "", (.notes[] | "- " + .)' out/candidate.json > notes.md
+          gh release create "$id" --draft --target "$GITHUB_SHA" --title "후보 $id" --notes-file notes.md out/*
+          { echo "### 후보 $id"; cat notes.md; echo; echo "운영에는 아직 아무것도 올리지 않았습니다."; } >> "$GITHUB_STEP_SUMMARY"
+      - name: 오래된 후보 정리
+        run: |
+          # 공개하지 않은 초안만 지운다. 최근 것 10개와 14일 안의 것은 남긴다.
+          gh release list --limit 200 --json tagName,isDraft,createdAt \
+            --jq '[.[] | select(.isDraft and (.tagName | startswith("c-")))] | sort_by(.createdAt) | reverse | .[10:] | .[] | select((.createdAt | fromdateiso8601) < (now - 14*86400)) | .tagName' \
+            | while read -r old; do gh release delete "$old" --yes; done
+
+  # 원격 스테이징 서버가 있을 때만 돈다(저장소 변수 RELAY_STAGING=true). 없으면 후보를 보관하는 데서 멈춘다.
+  # 운영과 이름이 다른 비밀(STAGING_*)만 쓴다: 시험 서버를 정하지 않았을 때 운영 서버로 가는 길이 없어야 한다.
+  staging:
+    needs: [image, record]
+    if: vars.RELAY_STAGING == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: staging-server
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: relay-web
+      - env:
+          DEPLOY_HOST: ${{ secrets.STAGING_HOST }}
+          DEPLOY_USER: ${{ secrets.STAGING_USER }}
+          DEPLOY_KEY: ${{ secrets.STAGING_KEY }}
+          RELAY_WEB_DOMAIN: ${{ secrets.STAGING_WEB_DOMAIN }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          EXPECT_BUILD: "-"
+          MIGRATES: "false"
+        run: |
+          export API_IMAGE="ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/relay-api@${{ needs.image.outputs.digest }}"
+          export API_BUILD="${GITHUB_SHA::12}"
+          export WEB_BUILD=$(tar -xzOf web.tgz ./build.json | jq -r .build)
+          bash scripts/release/server.sh deploy web.tgz

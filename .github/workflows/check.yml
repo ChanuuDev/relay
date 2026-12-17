@@ -1,14 +1,12 @@
 # 공용 코어와 원격 서버의 검증. 루트(relay.exe·Playwright)는 Windows 전용이라 로컬 `npm run check`로 돈다.
+# main에 제품 코드가 올라오면 candidate.yml이 같은 시험을 하므로, 여기서는 PR과 시험만 바뀐 커밋을 본다.
 name: check
 
 on:
   push:
     branches: [main]
     paths:
-      - "server/**"
-      - "packages/core/**"
-      - "package.json"
-      - "package-lock.json"
+      - "server/test/**"
       - ".github/workflows/check.yml"
   pull_request:
     paths:
