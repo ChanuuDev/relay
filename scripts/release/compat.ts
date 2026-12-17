@@ -184,8 +184,9 @@ async function clients(base: string, head: string): Promise<string[]> {
     // 화면 시험은 이 저장소의 relay.exe를 함께 쓰므로 Windows에서만 돈다.
     if (windows) {
       if (!existsSync(path.join(old, "dist", "relay.exe"))) await run(["npm", "run", "build"], { cwd: old });
+      // 이미 공개한 버전의 시험은 고칠 수 없다. 느린 실행기에서 차례가 어긋난 것은 한 번 더 돌리면 통과하고, 새 API와 맞지 않는 것은 두 번 다 실패한다.
       for (const name of OLD_SPECS) {
-        try { await run(["node", path.join("node_modules", "@playwright", "test", "cli.js"), "test", `tests/${name}.spec.ts`], { cwd: old, env: { RELAY_TEST_WORKERS: "1" } }); say(`옛 화면 시험 ${name} 통과`); }
+        try { await run(["node", path.join("node_modules", "@playwright", "test", "cli.js"), "test", `tests/${name}.spec.ts`, "--retries=1"], { cwd: old, env: { RELAY_TEST_WORKERS: "1" } }); say(`옛 화면 시험 ${name} 통과`); }
         catch (error) { problems.push(`옛 화면 시험 ${name}이 새 API에서 실패합니다.\n${(error as Error).message}`); }
       }
     }

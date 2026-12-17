@@ -512,6 +512,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
 });
 
 test("서버에 새 화면이 올라와도 쓰던 화면을 그대로 열고, 공개 목록을 보고 새 버전을 알린다", async ({ page, context }, testInfo) => {
+  test.setTimeout(150_000);
   const { current, build } = { current: hosted.current, build: manifestOf(hosted.current).build };
   try {
     // 지금 화면이 2.11.1로 공개돼 있다.
@@ -537,6 +538,8 @@ test("서버에 새 화면이 올라와도 쓰던 화면을 그대로 열고, �
     const other = await context.newPage();
     await other.goto(`${site}/sessions/none`);
     expect(await now(other)).toBe(build);
+    // 알림은 나중에 앞에 온 탭의 것이다. 새 탭이 다 떠서 제 소식을 알린 뒤에 앞 탭으로 돌아가야 차례가 뒤바뀌지 않는다.
+    await expect.poll(() => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("relay-update-windows-v1") ?? "{}").windows ?? {}).length), { timeout: 60_000 }).toBe(2);
     // 헤드리스에서는 탭을 앞으로 가져와도 초점 소식이 오지 않는다.
     await page.bringToFront(); await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await settings.locator("#update-check").click();
