@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>시험 서버 설정</title>
+  <title>서버 설정</title>
   <link rel="stylesheet" href="wizard.css">
 </head>
 <body>
   <main class="sheet" id="advanced-settings">
     <header class="head">
       <img src="icon.png" class="logo" alt="" width="40" height="40">
-      <div><h1>시험 서버 설정</h1><p id="current" class="sub"></p></div>
+      <div><h1>서버 설정</h1><p id="current" class="sub"></p></div>
       <span id="health" class="chip">확인 중</span>
     </header>
     <p id="mode" class="lead"></p>
@@ -25,13 +25,13 @@
     <details id="storage" hidden>
       <summary>저장 모드와 자료 이관</summary>
       <form id="remote-form" hidden>
-        <p class="note">실행 시 지정한 시험 서버에 기기를 등록합니다. 기존 자료는 자동으로 전송되지 않습니다.</p>
-        <label class="field">기기 이름<input id="device" required maxlength="100" value="Preview PC"></label>
-        <label class="field">시험 토큰<input id="token" required type="password" autocomplete="off" maxlength="4096"></label>
+        <p class="note">지정한 서버에 기기를 등록합니다. 기존 자료는 자동으로 전송되지 않습니다.</p>
+        <label class="field">기기 이름<input id="device" required maxlength="100" value="내 PC"></label>
+        <label class="field">토큰<input id="token" required type="password" autocomplete="off" maxlength="4096"></label>
         <button>등록하고 원격 저장으로 전환</button>
       </form>
       <div id="remote-tools" hidden>
-        <p class="note">이 PC의 자료를 시험 서버에 복사합니다. 원본은 유지됩니다.</p>
+        <p class="note">이 PC의 자료를 원격 서버에 복사합니다. 원본은 유지됩니다.</p>
         <div class="actions">
           <button data-action="preview">이관 미리 보기</button>
           <button data-action="local">이 PC에 저장하도록 전환</button>
@@ -49,20 +49,20 @@
         <button id="change">포트 변경</button>
       </div>
     </form>
-    <p class="note">시험 폴더에만 설치합니다. 훅을 설치하면 스킬도 함께 설치됩니다.</p>
+    <p class="note"><span data-mode="trial none">시험 폴더에만 설치합니다. </span>훅을 설치하면 스킬도 함께 설치됩니다.</p>
     <div class="actions">
       <button data-action="hooks">훅 다시 설치</button>
       <button data-action="skills">스킬 다시 설치</button>
     </div>
-    <div class="actions"><label class="sub"><input type="checkbox" id="startup"> 시험 로그인 때 트레이에서 시작</label></div>
-    <p class="note">이 설정은 실제 Windows 로그인에는 적용되지 않습니다.</p>
+    <div class="actions" data-mode="windows trial"><label class="sub"><input type="checkbox" id="startup"> <span data-mode="windows">PC를 켤 때 트레이에서 시작</span><span data-mode="trial">시험 로그인 때 트레이에서 시작</span></label></div>
+    <p class="note" data-mode="trial">이 설정은 실제 Windows 로그인에는 적용되지 않습니다.</p>
     <div class="actions"><label class="sub"><input type="checkbox" id="tray"> 통합 화면을 닫으면 트레이로 보내기</label></div>
-    <div class="actions"><label class="sub"><input type="checkbox" id="keepServerRunning"> Preview를 종료해도 직접 시작한 서버 유지</label></div>
+    <div class="actions"><label class="sub"><input type="checkbox" id="keepServerRunning"> 앱을 종료해도 직접 시작한 서버 유지</label></div>
     <p class="note">외부 서버는 항상 유지됩니다. 남겨 둔 서버는 다음 실행부터 외부 서버로 연결됩니다.</p>
     <div class="actions">
       <button data-action="data">데이터 폴더</button>
       <button data-action="logs">로그 폴더</button>
-      <button data-action="quit">Preview 종료</button>
+      <button data-action="quit"><span data-app-name>Relay</span> 종료</button>
       <span class="spacer"></span>
       <button data-action="main" class="primary">Relay 열기</button>
     </div>

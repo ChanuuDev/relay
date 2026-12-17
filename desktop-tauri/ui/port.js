@@ -1,4 +1,8 @@
 const $ = (id) => document.getElementById(id);
+// 운영 앱(windows)·자동 시험용 미리보기(trial)·시험 환경의 앱(none)에서 다른 안내만 남긴다.
+const app = window.relayApp ?? { name: "Relay Preview", startup: "trial" };
+document.querySelectorAll("[data-mode]").forEach((part) => (part.hidden = !part.dataset.mode.split(" ").includes(app.startup)));
+document.querySelectorAll("[data-app-name]").forEach((part) => (part.textContent = app.name));
 const invoke = (action, enabled) => window.__TAURI_INTERNALS__.invoke("manage_server", { action, enabled });
 let before = window.initialPort;
 let busy = false,
@@ -23,7 +27,7 @@ function display(state) {
   $("health").textContent = offline ? "원격 연결 끊김" : "연결됨";
   $("mode").textContent =
     (state.remote ? "원격 저장" : "이 PC에 저장") +
-    (state.owned ? " · Preview가 시작한 서버" : " · 외부에서 시작한 서버") +
+    (state.owned ? " · 이 앱이 시작한 서버" : " · 외부에서 시작한 서버") +
     (state.owned && !state.idle ? " · 봇 작업 확인 전까지 서버 변경 보류" : "");
   $("restart").textContent = state.owned ? "서버 다시 시작" : "외부 서버 다시 연결";
   $("queue").hidden = !state.remote;
@@ -114,7 +118,7 @@ async function run(action) {
       tray: "닫기 동작을 저장했습니다.",
       keepServerRunning: "종료 시 서버 설정을 저장했습니다.",
       quit: "종료를 요청했습니다.",
-      startup: "시험 로그인 설정을 저장했습니다.",
+      startup: "시작 설정을 저장했습니다.",
       status: "상태를 갱신했습니다.",
       flush: state?.pending
         ? "전송 대기 항목이 남았습니다. 연결 상태를 확인하세요."

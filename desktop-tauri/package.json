@@ -5,6 +5,7 @@
   "scripts": {
     "build": "cargo build --locked --release",
     "test": "cargo test --locked && cargo build --locked && cd .. && bun scripts/full-speed.ts node desktop-tauri/trial.mjs --live",
+    "test:stage": "cd .. && bun scripts/full-speed.ts node desktop-tauri/stage-trial.mjs",
     "check": "npm test",
     "dist": "npm run build && node package.cjs"
   }

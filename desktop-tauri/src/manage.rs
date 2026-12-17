@@ -4,7 +4,7 @@ use std::{fs, io::Write, os::windows::fs::MetadataExt};
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 const BUSY: &str = "다른 작업이 진행 중입니다. 잠시 후 다시 시도하세요.";
-const DENIED: &str = "시험 서버 설정 창에서만 사용할 수 있습니다.";
+const DENIED: &str = "서버 설정 창에서만 사용할 수 있습니다.";
 const UNAVAILABLE: &str = "서버 상태를 확인할 수 없습니다. 다시 연결해 주세요.";
 pub const WORKING: &str = "봇 작업이 끝났는지 확인한 뒤 다시 시도하세요.";
 
@@ -114,7 +114,7 @@ pub async fn manage_server(
     match action.as_str() {
         "status" => {}
         "startup" => crate::shell::startup(app, enabled.ok_or(DENIED)?)
-            .map_err(|_| "시험 로그인 설정을 저장하지 못했습니다.")?,
+            .map_err(|_| "시작 설정을 저장하지 못했습니다.")?,
         "preview" | "migrate" => {
             let _guard = trial.opening.try_lock().map_err(|_| BUSY)?;
             let result = trial.runtime().migrate(&trial, action == "preview");

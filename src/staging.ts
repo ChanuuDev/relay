@@ -73,9 +73,15 @@ export function checkTrialPath(target: string) {
 }
 
 /** 넘겨받은 환경 변수 가운데 시험 프로세스가 그대로 쓰는 것. 나머지 도구 설정과 자격은 지운다. */
-const KEEP = /^RELAY_(DATA_DIR|USER_HOME|SKIP_HOOK_INSTALL|HOOK_IGNORE|TAURI_PROFILE|CLI_PATH|TEST_INSTALL_MARK|BOT_[A-Z_]+|RUN_ID|CHAT_ID|NO_[A-Z_]+|AGENT_ACCOUNT)$/;
+const KEEP = /^RELAY_(HIDDEN_DESKTOP|DATA_DIR|USER_HOME|SKIP_HOOK_INSTALL|HOOK_IGNORE|TAURI_PROFILE|CLI_PATH|TEST_INSTALL_MARK|BOT_[A-Z_]+|RUN_ID|CHAT_ID|NO_[A-Z_]+|AGENT_ACCOUNT)$/;
 const FOREIGN = /^(RELAY|CLAUDE|CLAUDECODE|CODEX|GROK|XAI|GEMINI|ANTIGRAVITY|GOOGLE|ANTHROPIC|OPENAI|CURSOR|ORCA|GH|GITHUB|AWS|AZURE|DATABASE|PG|SSH|NPM|BUN)(_|$)/;
 const SECRET = /(API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/;
+const foreign = (name: string) => FOREIGN.test(name.toUpperCase()) || SECRET.test(name.toUpperCase());
+/** 전용 실행기가 시험 프로세스에 줄 환경 변수. 실행기를 부른 셸의 도구 설정과 자격은 넘기지 않는다. */
+export function launchEnv(values: Record<string, string>, env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const kept = Object.entries(env).filter((item): item is [string, string] => item[1] !== undefined && (!foreign(item[0]) || item[0] === "RELAY_HIDDEN_DESKTOP"));
+  return { ...Object.fromEntries(kept), ...values };
+}
 
 /**
  * 이 프로세스와 그 자식이 시험 홈만 보게 환경을 바꾼다. 실행 파일이 시작하자마자 부르므로, 실행기를 거치지 않고 직접 띄운 자식도 같은 길을 지난다.
@@ -91,8 +97,7 @@ export function enterStaging(env: NodeJS.ProcessEnv = process.env) {
   const folders = (env[pathKey] ?? "").split(path.delimiter).filter((item) => item && path.isAbsolute(item) && (!contains(real, item) || contains(mark!.root, item)));
   const own = [path.dirname(process.execPath), path.join(home, ".local", "bin")];
   for (const key of Object.keys(env)) {
-    const name = key.toUpperCase();
-    if (!KEEP.test(name) && (FOREIGN.test(name) || SECRET.test(name))) delete env[key];
+    if (!KEEP.test(key.toUpperCase()) && foreign(key)) delete env[key];
   }
   const roaming = path.join(home, "AppData", "Roaming"), local = path.join(home, "AppData", "Local");
   for (const folder of [home, ...(process.platform === "win32" ? [roaming, local] : [])]) { try { mkdirSync(folder, { recursive: true }); } catch { /* 만들지 못하면 쓰는 쪽이 알린다 */ } }

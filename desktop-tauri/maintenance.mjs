@@ -119,7 +119,7 @@ try {
   const old = await hash(prior),
     next = await hash(bundle);
   assert(old !== next);
-  await notice(/시험용 CLI가 없습니다/);
+  await notice(/Relay CLI를 찾지 못했습니다/);
   await assert.rejects(readFile(target), { code: "ENOENT" });
   await run("verified-isolated");
   assert((await hash(target)) === next);

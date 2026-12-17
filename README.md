@@ -1031,6 +1031,23 @@ npm run build
 npm run check
 ```
 
+### 시험 환경
+
+개발 중인 후보는 설치해 쓰는 Relay와 **따로 설치해 함께 띄워** 봅니다. 시험 환경은 `%LOCALAPPDATA%\RelayStage` 한 폴더에만 놓이고, 실행 파일·자료·화면 저장소·포트·창 묶음·알림이 모두 나뉩니다. 설치본의 자료와 도구 훅, `relay://` 링크, 자동 실행은 바뀌지 않습니다.
+
+```powershell
+relay stage install <후보 폴더> --use   # manage.ts pull이 받은 폴더나 dist/candidates/<빌드>
+relay stage open                        # 시험 앱 열기 (--web은 서버만, --browser는 브라우저로)
+relay stage status                      # 쓰는 후보·자료 세대·켠 기능
+relay stage close
+relay stage remove --all                # 시험 환경 전체 지우기
+```
+
+- 시험 앱은 아이콘에 주황 점이 붙고 창 제목과 작업 표시줄, 트레이에 「시험」이 보입니다. 시작 메뉴의 「Relay Staging」으로도 엽니다. 처음 열면 자료가 비어 있습니다.
+- 봇 실행, 예약, 미전송 재처리, 기기 사이 전달, 공유, 푸시, 바깥 호출은 꺼진 채로 시작합니다. 필요한 것만 `relay stage allow schedules bots=fake`처럼 켜고 `--off`로 끕니다. 시험 봇이 여는 폴더도 `--folder`로 허락한 곳뿐입니다.
+- 자료는 세대로 나뉩니다. `relay stage data new`가 빈 세대를 만들고 `use <세대>`·`back`으로 오갑니다. 후보와 세대를 바꾸거나 지우려면 먼저 닫아야 합니다.
+- 실행에 필요한 값이 하나라도 빠지거나 시험 자리 밖을 가리키면 창을 열지 않고 멈춥니다. 설치본의 자료로 대신 열지 않습니다.
+
 ### 로컬 API
 
 서버는 `127.0.0.1`에 바인딩하며 Host·Origin 검사와 CSP를 적용합니다. 세션의 진행 기록은 CLI로 남기고, 화면은 세션 정리와 각 업무 도구의 API를 사용합니다. 쓰기 요청은 같은 출처의 JSON POST로 제한하며(`Origin`이 서버 주소와 같아야 합니다. curl 같은 도구는 `Origin: http://127.0.0.1:<포트>`를 붙여 보냅니다), 파일 조회도 다른 출처의 요청을 제한합니다.

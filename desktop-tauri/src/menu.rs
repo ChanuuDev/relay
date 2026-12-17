@@ -293,10 +293,10 @@ pub fn show(w: &WebviewWindow, data: &Value) -> Result<Value, &'static str> {
             ),
             (
                 21,
-                if trial.live {
-                    "Relay 종료"
-                } else {
-                    "Relay Preview 종료"
+                match (trial.live, crate::stage::staging().is_some()) {
+                    (false, _) => "Relay Preview 종료",
+                    (true, false) => "Relay 종료",
+                    (true, true) => "Relay 시험 종료",
                 },
                 crate::tray::available(app),
                 false,

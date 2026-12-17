@@ -168,7 +168,7 @@ export function BotSelect({ id, label, value, options, disabled, className, onCh
 function StartupCard() {
   const on = useStartup();
   if (on === null) return null;
-  const label = "relayPreview" in window ? "시험 로그인 때 Relay 켜기" : "PC를 켤 때 Relay 켜기";
+  const label = "PC를 켤 때 Relay 켜기";
   return <section className="botset-card">
     <Row label={label}>
       <label className="planner-switch"><input type="checkbox" role="switch" checked={on} aria-label={label} onChange={(event) => setStartup(event.target.checked)} /><span aria-hidden="true" /></label>

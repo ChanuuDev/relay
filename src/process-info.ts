@@ -42,5 +42,17 @@ export function processInfo(pid: number): ProcessInfo | null {
   }
   try { return reader?.(pid) ?? null; } catch { return null; }
 }
+/** 실행 파일이 그 폴더 안에 있는 프로세스. 시험 환경의 프로세스만 골라 보거나 끝낼 때 쓴다(Windows만). */
+export function processesIn(folder: string): { pid: number; path: string }[] {
+  if (process.platform !== "win32") return [];
+  const { dlopen, FFIType, ptr } = require("bun:ffi") as typeof import("bun:ffi");
+  const { symbols, close } = dlopen("kernel32.dll", { K32EnumProcesses: { args: [FFIType.ptr, FFIType.u32, FFIType.ptr], returns: FFIType.i32 } });
+  try {
+    const ids = new Uint32Array(8192), used = new Uint32Array(1);
+    if (!symbols.K32EnumProcesses(ptr(ids), ids.byteLength, ptr(used))) return [];
+    const inside = `${folder.replace(/[\\/]+$/, "")}\\`.toLowerCase();
+    return Array.from(ids.subarray(0, used[0]! / 4)).flatMap((pid) => { const found = pid ? processInfo(pid) : null; return found?.path.toLowerCase().startsWith(inside) ? [{ pid, path: found.path }] : []; });
+  } finally { close(); }
+}
 /** 이 컴퓨터에서 프로세스의 시작 시각까지 대조할 수 있는가 */
 export const canVerifyProcess = () => process.platform === "win32" && processInfo(process.pid) !== null;

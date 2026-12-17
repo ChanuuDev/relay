@@ -82,7 +82,12 @@ pub fn set_app_id(w: &WebviewWindow, id: &str) {
         pid: 5,
     };
     let Ok(handle) = w.hwnd() else { return };
-    let value = format!("dev.relay.desktop.{id}");
+    let group = if crate::stage::staging().is_some() {
+        "stage"
+    } else {
+        "desktop"
+    };
+    let value = format!("dev.relay.{group}.{id}");
     unsafe {
         if let Ok(store) = SHGetPropertyStoreForWindow::<IPropertyStore>(HWND(handle.0)) {
             let prop = PROPVARIANT::from(value.as_str());
@@ -93,7 +98,7 @@ pub fn set_app_id(w: &WebviewWindow, id: &str) {
 }
 
 pub fn app_icon(id: &str) -> Option<tauri::image::Image<'static>> {
-    Some(match id {
+    let icon = match id {
         "sessions" => tauri::include_image!("../src/web/public/icons/sessions.png"),
         "activity" => tauri::include_image!("../src/web/public/icons/activity.png"),
         "office" => tauri::include_image!("../src/web/public/icons/office.png"),
@@ -110,6 +115,11 @@ pub fn app_icon(id: &str) -> Option<tauri::image::Image<'static>> {
         "calculator" => tauri::include_image!("../src/web/public/icons/calculator.png"),
         "settings" => tauri::include_image!("../src/web/public/icons/settings.png"),
         _ => return None,
+    };
+    Some(if crate::stage::staging().is_some() {
+        crate::stage::mark_icon(icon)
+    } else {
+        icon
     })
 }
 
@@ -128,11 +138,7 @@ impl Windows {
     }
     pub fn title(&self, w: &WebviewWindow, id: &str) {
         let hint = self.hints.lock().unwrap().get(id).cloned();
-        let suffix = if w.state::<Trial>().live {
-            "Relay"
-        } else {
-            "Relay Preview"
-        };
+        let suffix = crate::stage::name(w.state::<Trial>().live);
         if let Some(h) = hint {
             let _ = w.set_title(&format!("{} · {suffix}", h.title));
         }
@@ -287,11 +293,7 @@ impl Windows {
         let mut width = 1000.;
         let mut height = 720.;
         if let Some(h) = hint {
-            let suffix = if w.state::<Trial>().live {
-                "Relay"
-            } else {
-                "Relay Preview"
-            };
+            let suffix = crate::stage::name(w.state::<Trial>().live);
             let _ = w.set_title(&format!("{} · {suffix}", h.title));
             width = h.width.clamp(200., 8000.);
             height = h.height.clamp(150., 8000.);

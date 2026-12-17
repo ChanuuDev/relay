@@ -31,6 +31,13 @@ fn main() {
     ico.extend(png);
     std::fs::create_dir_all("icons").unwrap();
     std::fs::write("icons/icon.ico", ico).unwrap();
+    // 이 폴더의 실행 파일은 개발 산출물이다(src/stage.rs). 설치하거나 시험 환경에 둘 때는 실행 파일만 옮기므로 이 표식이 따라가지 않는다.
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    std::fs::write(
+        out.ancestors().nth(3).unwrap().join("relay-environment.json"),
+        "{\"schemaVersion\":1,\"environment\":\"build\"}\n",
+    )
+    .unwrap();
     println!("cargo:rerun-if-changed=../package.json");
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[

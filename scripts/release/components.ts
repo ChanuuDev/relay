@@ -13,7 +13,7 @@ const SERVER = ["server/src", "server/drizzle", "server/package.json"];
 const SOURCES = {
   api: [...SERVER, ...CORE, "server/Dockerfile"],
   cli: ["src", "skills", "scripts/build.ts", "scripts/build-web.ts", "package.json", ...SERVER, ...CORE],
-  app: ["desktop-tauri", "src/web/public/icons/app-192.png"],
+  app: ["desktop-tauri", "src/web/public/icons"],
   installer: ["scripts/install-cli.ps1", "scripts/release-gate.ps1", "src/release/keys.json"],
 } as const;
 const SKIP = /^desktop-tauri\/(?:.*\.md|trial.*|.*\.ts|maintenance\.mjs|package-preview\.ps1|start-preview\..*)$/;

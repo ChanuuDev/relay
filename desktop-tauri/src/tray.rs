@@ -176,6 +176,13 @@ pub fn request_quit(app: &AppHandle) -> bool {
         }
 }
 
+/// 다른 프로세스가 부탁한 종료(instance.rs). 트레이가 없으면 여기서 같은 확인을 거쳐 끝낸다.
+pub fn quit(app: &AppHandle) {
+    if !request_quit(app) && perform(app, 7, &[]) == Err("quit") {
+        app.exit(0);
+    }
+}
+
 pub fn wake(app: &AppHandle) {
     let hwnd = app.state::<Tray>().hwnd.load(Ordering::Acquire);
     if hwnd != 0 {
@@ -324,10 +331,10 @@ fn select(app: &AppHandle, hwnd: HWND) -> Result<(), &'static str> {
     let mut items = vec![
         (
             1,
-            if live {
-                "Relay 열기"
-            } else {
-                "Relay Preview 열기"
+            match (live, crate::stage::staging().is_some()) {
+                (false, _) => "Relay Preview 열기",
+                (true, false) => "Relay 열기",
+                (true, true) => "Relay 시험 열기",
             },
             true,
             false,
@@ -490,8 +497,13 @@ unsafe fn run(
         Some(instance),
         None,
     )?;
+    let image: &[u8] = if crate::stage::staging().is_some() {
+        include_bytes!("../../src/web/public/icons/stage/app-192.png")
+    } else {
+        include_bytes!("../../src/web/public/icons/app-192.png")
+    };
     let icon = CreateIconFromResourceEx(
-        include_bytes!("../../src/web/public/icons/app-192.png"),
+        image,
         true,
         0x30000,
         32,
@@ -506,14 +518,9 @@ unsafe fn run(
         uCallbackMessage: EVENT,
         ..Default::default()
     };
-    copy(
-        if app.state::<Trial>().live {
-            "Relay"
-        } else {
-            "Relay Preview"
-        },
-        &mut data.szTip,
-    );
+    let title = crate::stage::name(app.state::<Trial>().live);
+    copy(title, &mut data.szTip);
+    let title = ::windows::core::HSTRING::from(title);
     let state = app.state::<Tray>();
     let mut msg = MSG::default();
     let mut quit = false;
@@ -541,7 +548,7 @@ unsafe fn run(
                     let _ = MessageBoxW(
                         Some(hwnd),
                         w!("편집 중인 내용을 저장하거나 닫은 뒤 다시 종료하세요."),
-                        w!("Relay Preview"),
+                        &title,
                         MB_OK,
                     );
                 }
@@ -549,7 +556,7 @@ unsafe fn run(
                     let _ = MessageBoxW(
                         Some(hwnd),
                         w!("봇 작업이 끝난 뒤 다시 종료하세요."),
-                        w!("Relay Preview"),
+                        &title,
                         MB_OK,
                     );
                 }
@@ -557,7 +564,7 @@ unsafe fn run(
                     let _ = MessageBoxW(
                         Some(hwnd),
                         w!("서버 상태를 확인할 수 없어 종료를 취소했습니다."),
-                        w!("Relay Preview"),
+                        &title,
                         MB_OK,
                     );
                 }
@@ -618,7 +625,7 @@ unsafe fn run(
                                 let _ = MessageBoxW(
                                     Some(hwnd),
                                     w!("봇 작업이 끝난 뒤 다시 시도하세요."),
-                                    w!("Relay Preview"),
+                                    &title,
                                     MB_OK,
                                 );
                             }
@@ -631,7 +638,7 @@ unsafe fn run(
                                     let _ = MessageBoxW(
                                         Some(hwnd),
                                         w!("독바를 띄우지 못했습니다. 서버 연결과 Relay 버전을 확인해 주세요."),
-                                        w!("Relay"),
+                                        &title,
                                         MB_OK,
                                     );
                                 }
@@ -640,12 +647,12 @@ unsafe fn run(
                                 let _ = MessageBoxW(
                                     Some(hwnd),
                                     w!("편집 중인 내용을 저장하거나 닫은 뒤 다시 종료하세요."),
-                                    w!("Relay Preview"),
+                                    &title,
                                     MB_OK,
                                 );
                             }
                             Err(_) => {
-                                let _=MessageBoxW(Some(hwnd),w!("요청을 처리하지 못했습니다. 시험 서버와 창 상태를 확인하세요."),w!("Relay Preview"),MB_OK);
+                                let _=MessageBoxW(Some(hwnd),w!("요청을 처리하지 못했습니다. 서버와 창 상태를 확인하세요."),&title,MB_OK);
                             }
                             _ => {}
                         }

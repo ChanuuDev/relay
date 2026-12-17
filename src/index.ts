@@ -28,6 +28,7 @@ import { taskCommands } from "./planner/task-cli";
 import { eventCommands } from "./planner/event-cli";
 import { loopCommands } from "./planner/loop-cli";
 import { registerRelease } from "./release/cli";
+import { registerStage } from "./stage/cli";
 import { storageCommands } from "./storage/cli";
 import { ensureLocal } from "./storage/local-runtime";
 import { graphml, GraphTool, linkedText, mapText, mermaid, neighborsText, pathResultText, suggestText, type GraphSource, type SessionScope } from "./notes/graph";
@@ -553,12 +554,13 @@ program.command("migrate").requiredOption("--to-remote", "로컬 데이터를 �
   });
 
 registerRelease(program);
+registerStage(program);
 
 program.command("version").description("실행 파일의 버전·커밋·빌드 시각. 설치형 앱은 이 값으로 동봉한 relay.exe가 더 새것일 때만 설치를 바꾼다")
   .option("--capabilities", "JSON에 데스크톱 앱이 사용할 수 있는 서버·연결 기능 포함")
   .action((options, c: Command) => {
     const info = { schemaVersion: 1, version, build: buildId, revision: process.env.RELAY_BUILD_REVISION || null, builtAt: process.env.RELAY_BUILT_AT || null,
-      ...(options.capabilities ? { capabilities: { health: 1, previewBridge: 1, remoteTestStdin: 1 } } : {}) };
+      ...(options.capabilities ? { capabilities: { health: 1, previewBridge: 1, remoteTestStdin: 1, staging: 1 } } : {}) };
     process.stdout.write(c.optsWithGlobals().json ? `${JSON.stringify(info)}\n`
       : `Relay ${version}${info.revision ? ` · 커밋 ${info.revision.slice(0, 7)}` : ""}${info.builtAt ? ` · 빌드 ${info.builtAt}` : " · 소스 실행"}\n`);
   });

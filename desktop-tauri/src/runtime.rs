@@ -456,6 +456,13 @@ impl Runtime {
             .get("Relay-Pid")
             .and_then(|h| h.to_str().ok())
             .and_then(|s| s.parse::<u32>().ok());
+        // 환경을 알리지 않는 서버는 이 값을 모르던 운영 서버다. 시험 앱은 자기 시험 서버에만, 다른 앱은 시험 서버에 붙지 않는다.
+        let environment = response
+            .headers()
+            .get("Relay-Environment")
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or("production")
+            .to_owned();
         let idle = response
             .headers()
             .get("Relay-Activity")
@@ -486,7 +493,10 @@ impl Runtime {
                 == if remote.is_some() { "remote" } else { "local" }
                 && health.remote.as_ref().and_then(|r| r["url"].as_str()) == remote
         };
+        let mixed = (environment.starts_with("staging") || crate::stage::staging().is_some())
+            && environment != crate::stage::label();
         if header != Some(pid)
+            || mixed
             || !remote_matches
             || pid == 0
             || health.app_version != expected.0

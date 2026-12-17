@@ -17,6 +17,7 @@ mod remote;
 mod runtime;
 mod setup;
 mod shell;
+mod stage;
 mod switch;
 mod tray;
 mod windows;
@@ -158,9 +159,9 @@ fn create_from(
     let (origin, screen) = (format!("http://127.0.0.1:{port}"), label.to_owned());
     let title = if trial.live {
         match label {
-            "main" => "Relay".into(),
-            "panel" => "Relay · 독바 설정".into(),
-            _ => format!("Relay · {label}"),
+            "main" => stage::name(true).into(),
+            "panel" => format!("{} · 독바 설정", stage::name(true)),
+            _ => format!("{} · {label}", stage::name(true)),
         }
     } else {
         format!("Relay Preview · {label}")
@@ -196,6 +197,9 @@ fn create_from(
             .background_color(tauri::window::Color(0, 0, 0, 0));
     }
     if let Some(icon) = label.strip_prefix("app-").and_then(windows::app_icon) {
+        builder = builder.icon(icon).map_err(|_| "icon")?;
+    } else if stage::staging().is_some() {
+        let icon = tauri::include_image!("../src/web/public/icons/stage/app-192.png");
         builder = builder.icon(icon).map_err(|_| "icon")?;
     }
     if label == "dock" {
@@ -268,6 +272,10 @@ fn create_from(
         windows::observe(&window);
     }
     if label == "main" {
+        // 운영 창과 작업 표시줄에서 한 묶음으로 겹치지 않게 시험 앱의 본 창에도 이름표를 붙인다.
+        if stage::staging().is_some() {
+            windows::set_app_id(&window, label);
+        }
         let handle = app.clone();
         let key = window.label().to_owned();
         window.on_window_event(move |event| {
@@ -504,7 +512,7 @@ fn main() {
         Err(reason @ (runtime::Failure::UpdatePending | runtime::Failure::ManualRecovery))
             if !maintenance && !transfer =>
         {
-            return setup::blocked(context, profile, reason);
+            return setup::blocked(context, profile, reason, false);
         }
         Err(reason) => reject(reason),
     };
@@ -529,7 +537,7 @@ fn main() {
         Err(reason) if transfer => reject(reason),
         Err(reason) => {
             drop(locks);
-            return setup::blocked(context, profile, reason);
+            return setup::blocked(context, profile, reason, false);
         }
     };
     let setup = env::var_os("RELAY_TRIAL_SETUP").is_some();
@@ -600,6 +608,39 @@ fn reject<T>(reason: runtime::Failure) -> T {
     std::process::exit(3)
 }
 
+/// 이 실행 파일이 열 자리. 열면 안 되는 경우에는 안내 창에 적을 글을 돌려준다.
+fn places() -> Result<stage::Paths, (PathBuf, String)> {
+    let aside = || env::temp_dir().join("relay-blocked");
+    match stage::kind() {
+        stage::Kind::Staging(mine) => mine.paths().map_err(|message| {
+            mine.report(message);
+            (mine.blocked_profile(), message.to_owned())
+        }),
+        stage::Kind::Unknown => Err((
+            aside(),
+            "이 실행 파일이 어느 환경의 것인지 확인할 수 없어 자료를 열지 않았습니다.".into(),
+        )),
+        stage::Kind::Build
+            if !env::var_os("USERPROFILE")
+                .is_some_and(|home| stage::build_allowed(&PathBuf::from(home))) =>
+        {
+            Err((
+                aside(),
+                "개발 중인 빌드입니다. 설치해 쓰는 Relay의 자료는 열지 않습니다. relay stage install로 시험 환경에 두고 여세요.".into(),
+            ))
+        }
+        _ => {
+            let (data, profile, logs, cli) = live_paths().unwrap_or_else(reject);
+            Ok(stage::Paths {
+                data,
+                profile,
+                logs,
+                cli,
+            })
+        }
+    }
+}
+
 fn live_paths() -> Result<(PathBuf, PathBuf, PathBuf, PathBuf), runtime::Failure> {
     use std::fs;
     let home = env::var_os("USERPROFILE")
@@ -639,14 +680,36 @@ fn live_paths() -> Result<(PathBuf, PathBuf, PathBuf, PathBuf), runtime::Failure
 }
 
 fn run_live(context: tauri::Context<tauri::Wry>, version: String) {
-    let (data, profile, logs, cli) = live_paths().unwrap_or_else(reject);
+    // --quit은 떠 있는 앱에 종료를 부탁하고 끝난다. 업데이트와 시험 실행기가 쓴다.
+    let quit = env::args_os().any(|a| a == "--quit");
+    if let Some(mine) = stage::staging().filter(|_| !quit && !stage::launched()) {
+        return match mine.hand_over() {
+            Ok(()) => {}
+            Err(message) => setup::notice(context, mine.blocked_profile(), &message, true),
+        };
+    }
+    let stage::Paths {
+        data,
+        profile,
+        logs,
+        cli,
+    } = match places() {
+        Ok(paths) => paths,
+        Err(_) if quit => return,
+        Err((profile, message)) => return setup::notice(context, profile, &message, true),
+    };
     let hidden = env::args_os().any(|a| a == "--hidden");
     let locks = match install::guard_live(&data) {
+        Ok(_) if quit => return,
         Ok(locks) => locks,
+        Err(runtime::Failure::Busy) if quit => {
+            instance::ask_quit(&data);
+            return;
+        }
         Err(runtime::Failure::Busy) if instance::notify(&data, hidden) => return,
         Err(reason) => {
             eprintln!("live guard blocked: {reason:?}");
-            return setup::blocked(context, profile, reason);
+            return setup::blocked(context, profile, reason, true);
         }
     };
     let activation = instance::listen(&data).unwrap_or_else(reject);
@@ -656,7 +719,7 @@ fn run_live(context: tauri::Context<tauri::Wry>, version: String) {
         Err(reason) => {
             eprintln!("live prepare blocked: {reason:?}");
             drop(locks);
-            return setup::blocked(context, profile, reason);
+            return setup::blocked(context, profile, reason, true);
         }
     };
     let server = match prepared.start() {
@@ -664,7 +727,7 @@ fn run_live(context: tauri::Context<tauri::Wry>, version: String) {
         Err(reason) => {
             eprintln!("live start blocked: {reason:?}");
             drop(locks);
-            return setup::blocked(context, profile, reason);
+            return setup::blocked(context, profile, reason, true);
         }
     };
     let shelf = pins::Shelf::load(data.clone()).unwrap_or_else(reject);

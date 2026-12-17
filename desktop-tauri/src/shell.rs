@@ -89,6 +89,10 @@ fn set_live_autostart(on: bool) -> Result<(), &'static str> {
 }
 
 pub fn startup(app: &AppHandle, on: bool) -> Result<(), &'static str> {
+    // 시험 앱은 Windows를 켤 때 저절로 뜨지 않는다.
+    if on && crate::stage::staging().is_some() {
+        return Err("staging");
+    }
     let trial = app.state::<Trial>();
     let _guard = trial.opening.try_lock().map_err(|_| "busy")?;
     if trial.live && std::env::var_os("RELAY_HIDDEN_DESKTOP").is_none() {

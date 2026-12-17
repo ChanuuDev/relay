@@ -40,11 +40,18 @@ pub fn settings(app: &AppHandle) -> Result<()> {
     let trial = app.state::<Trial>();
     let port = trial.runtime().port;
     WebviewWindowBuilder::new(app, "port", WebviewUrl::App("port.html".into()))
-        .title("Relay Preview · 시험 서버 설정")
+        .title(format!("{} · 서버 설정", crate::stage::name(trial.live)))
         .inner_size(610., 720.)
         .min_inner_size(400., 370.)
         .data_directory(trial.profile.clone())
-        .initialization_script(format!("window.initialPort={port}"))
+        .initialization_script(format!(
+            "window.initialPort={port};window.relayApp={}",
+            serde_json::json!({"name":crate::stage::name(trial.live),"startup":match (trial.live, crate::stage::staging().is_some()) {
+                (false, _) => "trial",
+                (true, false) => "windows",
+                (true, true) => "none",
+            }})
+        ))
         .on_navigation(|url| url.as_str() == "http://tauri.localhost/port.html")
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .build()
