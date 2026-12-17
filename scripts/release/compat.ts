@@ -172,7 +172,10 @@ async function clients(base: string, head: string): Promise<string[]> {
 
   const swapped = path.join(old, "tests", "support", "remote-server.mjs"), original = readFileSync(swapped);
   const place = `file:///${path.join(next, "server").replace(/\\/g, "/").replace(/^\//, "")}/`;
-  writeFileSync(swapped, readFileSync(path.join(next, "tests", "support", "remote-server.mjs"), "utf8").replaceAll("../../server/", place));
+  // local은 그 PC의 relay.exe에 든 데이터 서비스다. 옛 화면 서버는 자기와 다른 버전이 떠 있으면 바꿔 켜므로, 새 코드로 띄우되 옛 버전이라고 답하게 한다.
+  const { version: was } = JSON.parse(readFileSync(path.join(old, "package.json"), "utf8")) as { version: string };
+  const pretend = `import ${JSON.stringify(`data:text/javascript,if(process.argv[4]==="local")process.env.RELAY_APP_VERSION=${JSON.stringify(was)}`)};\n`;
+  writeFileSync(swapped, pretend + readFileSync(path.join(next, "tests", "support", "remote-server.mjs"), "utf8").replaceAll("../../server/", place));
   try {
     for (const name of OLD_TESTS) {
       try { await run([process.execPath, "test", "--timeout", "90000", `./tests/${name}.test.ts`], { cwd: old }); say(`옛 시험 ${name} 통과`); }
