@@ -73,7 +73,7 @@ Relay의 버전은 SemVer(`MAJOR.MINOR.PATCH`, `X.Y.Z`)를 따르며, 루트 `pa
 
 공개는 사용자가 시킬 때만 한다. 개발을 마쳤다는 이유로 공개를 제안하거나 시작하지 않는다.
 
-- 확인 기록이 있어야 공개할 수 있다. 일반 후보는 `upgrade`(운영 자료에서 올리기)·`clients`(옛 클라이언트)·`staging`(시험 앱에서 사람이 확인), 긴급 패치는 `staging` 대신 `reproduce`(고친 문제가 재현되지 않음)다. 확인하지 않은 것을 통과로 적지 않는다. `staging`은 사용자가 시험 앱에서 본 뒤에만 남긴다.
+- 확인 기록이 있어야 공개할 수 있다. 일반 후보는 `upgrade`(운영 자료에서 올리기)·`clients`(옛 클라이언트)·`staging`(시험 앱에서 사람이 확인), 긴급 패치는 `staging` 대신 `reproduce`(고친 문제가 재현되지 않음)다. 확인하지 않은 것을 통과로 적지 않는다. `upgrade`는 `bun scripts/full-speed.ts bun scripts/release/compat.ts upgrade --dump <정제본>`, `clients`는 같은 명령의 `compat.ts clients`로 돌리고(운영 커밋과 후보 커밋을 따로 받아 일회용 DB에서 견준다), 통과하면 `manage.ts record`로 남긴다. 예시 자료만 쓴 `upgrade`는 CI가 이미 돌리며(`sample`) 실제 자료 확인을 대신하지 않는다. `staging`은 사용자가 시험 앱에서 본 뒤에만 남긴다.
 - `bun scripts/release/manage.ts show --candidate <ID>`로 판정을 보고, `manage.ts publish --candidate <ID>`로 공개를 부탁한다. GitHub의 `release` 작업이 다시 판정하고, 사용자가 `production` 환경에서 승인하면 서버(바뀐 구성만) → 파일 → 서명한 운영 목록 순서로 바뀐다. 후보 파일을 다시 빌드하지 않는다.
 - 잘못 나간 릴리스는 `manage.ts withdraw --release <ID> --reason <까닭>`으로 철회한다. 철회한 번호는 다시 쓰지 않는다.
 - 설치 파일 폴더 `installer/`는 `manage.ts pull --production`으로 공개한 파일만 받아 둔다. Git에서 제외한 배포물이라 커밋하지 않는다.

@@ -72,6 +72,39 @@ jobs:
           path: web.tgz
           retention-days: 3
 
+  # 지금 운영 버전이 만든 자료를 이 커밋이 그대로 읽는지, 되돌린 운영 버전도 다시 읽는지 예시 자료로 본다. 여기서 깨지면 후보로 보관하지 않는다.
+  # 실제 자료로 하는 확인(upgrade)과 옛 클라이언트(clients)는 사람이 쓰는 PC에서 따로 하고 manage.ts record로 남긴다.
+  compat:
+    needs: test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: relay
+          POSTGRES_DB: relay
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U relay" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      RELAY_TEST_PG_URL: postgres://relay@127.0.0.1:5432/relay
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: gh release download production --pattern releases.json --output releases.json 2>/dev/null || rm -f releases.json
+      - run: bun scripts/release/compat.ts upgrade --index releases.json
+
   image:
     needs: test
     runs-on: ubuntu-latest
@@ -153,7 +186,7 @@ jobs:
           retention-days: 3
 
   record:
-    needs: [image, windows]
+    needs: [image, windows, compat]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -182,7 +215,7 @@ jobs:
         name: 후보 목록을 적고 비공개 초안으로 보관
         run: |
           gh release download production --pattern releases.json --output releases.json 2>/dev/null || rm -f releases.json
-          bun scripts/release/candidate.ts --digest '${{ needs.image.outputs.digest }}' --web out/web.tgz --windows out --run '${{ github.run_id }}' --index releases.json --out out/candidate.json
+          bun scripts/release/candidate.ts --digest '${{ needs.image.outputs.digest }}' --web out/web.tgz --windows out --run '${{ github.run_id }}' --index releases.json --checked 'sample:예시 자료로 올리고 되돌려 읽음(CI)' --out out/candidate.json
           rm -f out/build.json
           id=$(jq -r .id out/candidate.json)
           echo "candidate=$id" >> "$GITHUB_OUTPUT"

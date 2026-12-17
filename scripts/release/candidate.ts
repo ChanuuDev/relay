@@ -9,7 +9,9 @@ import { loadIndex } from "./index-file";
 /* 한 커밋에서 만든 파일들의 목록을 적는다. CI의 candidate 작업이 부르고, 파일과 함께 보관한다. 여기 적힌 해시가 그대로 운영에 올라간다.
    bun scripts/release/candidate.ts --digest sha256:… --web web.tgz --windows <폴더> --run <실행 번호> [--index <운영 목록>] --out candidate.json */
 
-const { values } = parseArgs({ options: { digest: { type: "string" }, web: { type: "string" }, windows: { type: "string" }, run: { type: "string", default: "0" }, index: { type: "string" }, out: { type: "string" }, kind: { type: "string" } } });
+const { values } = parseArgs({ options: { digest: { type: "string" }, web: { type: "string" }, windows: { type: "string" }, run: { type: "string", default: "0" }, index: { type: "string" }, out: { type: "string" }, kind: { type: "string" },
+  // 파일을 만들며 함께 본 확인(이름:설명). 공개에 꼭 있어야 하는 확인은 아니고, 후보 화면에 근거로 보인다.
+  checked: { type: "string", multiple: true } } });
 const need = (name: "digest" | "web" | "windows" | "out") => values[name] ?? (() => { throw new Error(`--${name}이 필요합니다.`); })();
 
 const commit = git(["rev-parse", "HEAD"]).trim();
@@ -43,7 +45,8 @@ const candidate: Candidate = {
   database: { migrations, breaking: breakingStatements(Object.fromEntries(migrations.filter((file) => !known.has(file)).map((file) => [file, readFileSync(`server/drizzle/${file}`, "utf8")]))) },
   clients: { minimum: support.minimum, upgradeFrom: support.upgradeFrom },
   fixes: fixesIn(), notes: notesFor(version, readFileSync("CHANGELOG.md", "utf8")),
-  touched: current ? touchedSince(current.commit) : null, verification: [],
+  touched: current ? touchedSince(current.commit) : null,
+  verification: (values.checked ?? []).map((item) => { const [name, ...note] = item.split(":"); return { name: name!, passed: true, against: index.current, at: new Date().toISOString(), ...(note.length ? { note: note.join(":") } : {}) }; }),
 };
 writeFileSync(need("out"), `${JSON.stringify(candidate, null, 2)}\n`);
 console.log(`후보 ${id} · ${candidate.kind === "hotfix" ? "긴급 패치" : "일반"} · 운영 ${current?.version ?? "없음"} 기준 · 새 DB 변경 ${migrations.filter((file) => !known.has(file)).length}건`);

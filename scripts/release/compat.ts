@@ -1,0 +1,202 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { currentRelease } from "../../src/release/manifest";
+import { git } from "./components";
+import { loadIndex } from "./index-file";
+import { Api, compare, crawl, fill } from "./sample";
+
+/* 후보를 공개하기 전에 지금 운영과 함께 쓸 수 있는지 본다. 운영 커밋과 후보 커밋을 저마다 따로 받아 빌드하고, 일회용 PostgreSQL과 임시 폴더에서만 돈다.
+   bun scripts/full-speed.ts bun scripts/release/compat.ts upgrade [--dump <정제본>]   옛 API가 만든 자료를 새 API가 그대로 읽고, 되돌린 옛 API도 다시 읽는다
+   bun scripts/full-speed.ts bun scripts/release/compat.ts clients                      옛 CLI와 옛 화면이 새 API에서 그대로 돈다
+   --base <커밋>은 운영 커밋, --head <커밋>은 후보 커밋(기본 HEAD). RELAY_TEST_PG_URL이 있으면 그 PostgreSQL을, 없으면 Docker로 하나 띄워 쓴다. */
+
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { base: { type: "string" }, head: { type: "string", default: "HEAD" }, dump: { type: "string" }, index: { type: "string" } } });
+const root = path.resolve(import.meta.dir, "../.."), windows = process.platform === "win32";
+const say = (text: string) => console.log(`· ${text}`);
+
+async function run(command: string[], options: { cwd: string; env?: Record<string, string | undefined> }) {
+  const child = spawn(command[0]!, command.slice(1), { cwd: options.cwd, env: { ...process.env, ...options.env }, shell: windows && command[0] === "npm", stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+  let out = "", errors = "";
+  child.stdout.on("data", (chunk) => { out += chunk; }); child.stderr.on("data", (chunk) => { errors += chunk; });
+  const code = await new Promise<number>((resolve, reject) => { child.on("error", reject); child.on("close", (value) => resolve(value ?? 1)); });
+  if (code !== 0) throw new Error(`${command.slice(0, 4).join(" ")} 실패(${code})\n${(out + errors).slice(-2500)}`);
+  return out;
+}
+
+/** 한 커밋의 소스를 따로 풀어 의존성을 깔고 빌드한다. 개발 중인 작업 폴더의 파일과 섞이지 않는다. 같은 커밋이면 다시 만들지 않는다. */
+async function checkout(commit: string): Promise<string> {
+  const folder = path.join(root, ".local", "compat", commit.slice(0, 12)), ready = path.join(folder, ".ready");
+  if (existsSync(ready)) return folder;
+  say(`${commit.slice(0, 12)}을 따로 받아 빌드합니다.`);
+  rmSync(folder, { recursive: true, force: true }); mkdirSync(folder, { recursive: true });
+  const archive = `${folder}.tar`;
+  try { git(["archive", "--format=tar", `--output=${archive}`, commit]); await run(["tar", "-xf", path.basename(archive), "-C", path.basename(folder)], { cwd: path.dirname(folder) }); } finally { rmSync(archive, { force: true }); }
+  await run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: folder });
+  await run(["node", path.join("node_modules", "bun", "install.js")], { cwd: folder });
+  for (const script of [["run", "build", "-w", "@relay/core"], ["run", "build", "-w", "@relay/server"], ["run", "build:web"]]) await run(["npm", ...script], { cwd: folder });
+  writeFileSync(ready, "");
+  return folder;
+}
+
+const freePort = async () => {
+  for (;;) {
+    const port = await new Promise<number>((resolve) => { const server = createServer(); server.listen(0, "127.0.0.1", () => { const at = (server.address() as { port: number }).port; server.close(() => resolve(at)); }); });
+    if (port > 10_080) return port;
+  }
+};
+const cleanup: (() => Promise<unknown> | unknown)[] = [];
+const temporary = (name: string) => { const folder = mkdtempSync(path.join(tmpdir(), `relay-compat-${name}-`)); cleanup.push(() => rmSync(folder, { recursive: true, force: true })); return folder; };
+
+/** 일회용 PostgreSQL. 운영 DB의 주소는 받지 않는다. */
+async function postgres(): Promise<{ url: string; restore(file: string): Promise<unknown> }> {
+  const given = process.env.RELAY_TEST_PG_URL;
+  if (given) {
+    const name = `relay_compat_${Date.now()}`, at = new URL(given);
+    if (!["127.0.0.1", "localhost"].includes(at.hostname)) throw new Error("RELAY_TEST_PG_URL은 이 컴퓨터의 시험 PostgreSQL이어야 합니다.");
+    const { default: pg } = await import("pg"), admin = new pg.Client({ connectionString: given });
+    await admin.connect(); await admin.query(`CREATE DATABASE ${name}`);
+    cleanup.push(async () => { await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`); await admin.end(); });
+    at.pathname = `/${name}`;
+    return { url: at.href, restore: (file) => run(["pg_restore", "--no-owner", "--no-acl", "-d", at.href, file], { cwd: root }) };
+  }
+  const port = await freePort(), name = `relay-compat-${port}`, inside = ["docker", "exec", name];
+  await run(["docker", "run", "-d", "--rm", "--name", name, "--cpus", "2", "--memory", "1g", "-e", "POSTGRES_PASSWORD=test", "-p", `127.0.0.1:${port}:5432`, "postgres:16-alpine"], { cwd: root });
+  cleanup.push(() => run(["docker", "stop", "-t", "1", name], { cwd: root }));
+  for (let left = 120; ; left--) { try { await run([...inside, "psql", "-U", "postgres", "-h", "127.0.0.1", "-c", "select 1"], { cwd: root }); break; } catch (error) { if (!left) throw error; await Bun.sleep(500); } }
+  return { url: `postgres://postgres:test@127.0.0.1:${port}/postgres`,
+    restore: async (file) => { await run(["docker", "cp", file, `${name}:/tmp/data.dump`], { cwd: root }); await run([...inside, "pg_restore", "-U", "postgres", "-d", "postgres", "--no-owner", "--no-acl", "/tmp/data.dump"], { cwd: root }); } };
+}
+
+interface Running { api: Api; url: string; stop(): Promise<void> }
+/** 그 커밋의 API 서버 하나. 바깥으로 나가는 호출은 없다(공휴일 키와 푸시 구독이 없다). */
+async function serve(folder: string, database: string, commit: string, files: string): Promise<Running> {
+  const port = await freePort(), build = commit.slice(0, 12), cwd = path.join(folder, "server");
+  const env = { ...process.env, DATABASE_URL: database, PORT: String(port), RELAY_FILES_ROOT: files, RELAY_RETENTION_DAYS: "0", RELAY_BUILD: build, LOG_LEVEL: "error", HOLIDAY_API_KEY: "", NODE_ENV: "production" };
+  const child: ChildProcess = spawn("node", ["dist/main.js"], { cwd, env, stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
+  let errors = ""; child.stderr!.on("data", (chunk) => { errors += chunk; });
+  const gone = new Promise<void>((resolve) => child.once("exit", () => resolve())), stop = async () => { child.kill(); await gone; };
+  cleanup.push(stop);
+  const url = `http://127.0.0.1:${port}`;
+  for (let left = 240; ; left--) {
+    if (child.exitCode !== null || !left) throw new Error(`API(${build})가 뜨지 않았습니다.\n${errors.slice(-1500)}`);
+    try { if ((await fetch(`${url}/api/v1/health`)).ok) break; } catch { /* 뜨는 중 */ }
+    await Bun.sleep(250);
+  }
+  const made = await run(["node", "dist/cli.js", "token", "create", "--name", `compat-${build}`, "--json"], { cwd, env });
+  return { api: new Api(url, (JSON.parse(made.trim().split("\n").at(-1)!) as { token: string }).token), url, stop };
+}
+
+async function upgrade(base: string, head: string): Promise<string[]> {
+  const old = await checkout(base), next = await checkout(head), db = await postgres(), files = temporary("files");
+  if (values.dump) { await db.restore(path.resolve(values.dump)); say("정제본을 복원했습니다."); }
+  let server = await serve(old, db.url, base, files);
+  if (!values.dump) await fill(server.api);
+  const before = await crawl(server.api);
+  say(`운영 버전으로 ${before.size}곳을 읽었습니다.`);
+  await server.stop();
+
+  server = await serve(next, db.url, head, files);
+  const moved = compare(before, await crawl(server.api));
+  say(`후보로 올려 다시 읽었습니다. 달라진 곳 ${moved.length}건`);
+  // 올린 뒤에 새로 저장한 자료가 있어도 되돌린 옛 버전이 읽어야 한다.
+  await fill(server.api, 2);
+  const written = await crawl(server.api);
+  await server.stop();
+
+  server = await serve(old, db.url, base, files);
+  // 새 버전만 아는 필드는 옛 버전이 보이지 않아도 된다. 옛 버전이 보여 준 값은 새 버전이 보여 준 값과 같아야 한다.
+  const back = await crawl(server.api), returned = compare(back, written).concat([...written.keys()].filter((route) => !back.has(route)).map((route) => `${route} · 읽지 못했습니다`));
+  say(`되돌린 운영 버전으로 ${back.size}곳을 읽었습니다. 달라진 곳 ${returned.length}건`);
+  await fill(server.api, 3);
+  say("되돌린 뒤에도 새로 저장됩니다.");
+  await server.stop();
+  return [...moved.map((text) => `올린 뒤 ${text}`), ...returned.map((text) => `되돌린 뒤 ${text}`)];
+}
+
+/** 옛 CLI를 원격 모드로 돌려 본 결과. 만들 때마다 다른 값(ID·시각)은 나온 차례로 바꿔 적는다. */
+async function transcript(client: string, server: Running, commit: string): Promise<string[]> {
+  const home = temporary("cli"), data = path.join(home, "data"), names = new Map<string, string>(), lines: string[] = [];
+  mkdirSync(data, { recursive: true });
+  writeFileSync(path.join(data, "config.json"), JSON.stringify({ schemaVersion: 2, mode: "remote", remote: { url: server.url, token: server.api.token } }));
+  writeFileSync(path.join(home, "plan.json"), JSON.stringify({ project: "relay", tasks: [{ title: "첫 일", memo: "완료 조건: 통과" }, { title: "둘째 일", memo: "" }] }));
+  writeFileSync(path.join(home, "memo.md"), "# 설계\n\n본문 「따옴표」\n");
+  const places = [server.url, home.replace(/\\/g, "\\\\"), home.replace(/\\/g, "/"), home.replace(/[^A-Za-z0-9]/g, "-"), home];
+  const plain = (text: string) => places.reduce((out, place) => out.replaceAll(place, "<자리>"), text)
+    .replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?Z?)?/g, "<시각>").replace(/\d{4}\. \d+\. \d+\. \d\d:\d\d/g, "<시각>").replace(/\b1[789]\d{11}\b/g, "<시각>")
+    .replaceAll(commit.slice(0, 12), "<빌드>").replace(/Relay \d+\.\d+\.\d+|"appVersion":"[^"]+"/g, "<버전>").replace(/\d+ms|"latencyMs":\d+|차이 \d+초/g, "<지연>")
+    .replace(/\b(?:[a-z]+_)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\b[0-9a-f]{8}\b/g, (id) => { if (!names.has(id)) names.set(id, `<ID ${names.size + 1}>`); return names.get(id)!; });
+  const env = { ...process.env, RELAY_ALLOW_HTTP: "1", RELAY_DATA_DIR: data, RELAY_USER_HOME: home, RELAY_SKIP_HOOK_INSTALL: "1", RELAY_NO_GIT: "1", USERPROFILE: home, HOME: home, LOCALAPPDATA: path.join(home, "local"), APPDATA: path.join(home, "roaming") };
+  const call = async (...args: string[]) => {
+    const child = Bun.spawn([process.execPath, path.join(client, "src", "index.ts"), ...args, "--json"], { cwd: home, env, stdout: "pipe", stderr: "pipe", windowsHide: true });
+    const [out, errors, code] = [await new Response(child.stdout).text(), await new Response(child.stderr).text(), await child.exited];
+    lines.push(plain(`$ relay ${args.join(" ")}\n[${code}] ${out.trim()}${code ? `\n${errors.trim()}` : ""}`));
+    try { return JSON.parse(out); } catch { return null; }
+  };
+  await call("remote", "test");
+  await call("record", "--provider", "openai", "--agent", "codex", "--session-id", "old-cli", "--session-name", "옛 CLI", "--summary", "첫 기록", "--cwd", home);
+  await call("update", "--session-id", "old-cli", "--summary", "갱신했다.\n\n- 변경: a.ts\n- 검증: 통과\n- 남은 일: 없음", "--status", "working");
+  await call("show", "old-cli", "--provider", "openai", "--history");
+  await call("continue", "old-cli", "--parent-provider", "openai", "--provider", "anthropic", "--agent", "claude-code", "--session-id", "old-cli-child", "--summary", "이어서", "--cwd", home);
+  for (const args of [["chain", "old-cli-child", "--provider", "anthropic"], ["handoff", "old-cli-child", "--provider", "anthropic"], ["latest", "claude"], ["pin", "old-cli"], ["list"]]) await call(...args);
+  const memo = await call("memo", "write", "--path", "프로젝트/설계", "--title", "설계 글", "--type", "design", "--file", path.join(home, "memo.md"));
+  const design = (memo?.noteId ?? "") as string;
+  await call("memo", "--list"); await call("memo", "--find", design); await call("memo", "--search", "설계");
+  const plan = await call("task", "plan", path.join(home, "plan.json"), "--design", design), first = (plan?.created?.[0] ?? "") as string;
+  await call("task", "start", first); await call("task", "note", first, "중간 기록"); await call("task", "done", first, "--result", "끝냈다");
+  for (const args of [["task", "list", "--all"], ["task", "next", "--design", design], ["board"], ["loop", "--design", design], ["outbox", "list"]]) await call(...args);
+  return lines;
+}
+
+/** 옛 봇 실행기와 옛 화면이 쓰는 시험. 데이터 서비스만 새것으로 바꿔 그대로 돌린다. */
+const OLD_TESTS = ["chat-hosted", "materials", "native-acp", "room-memory", "schedule-events-hosted"], OLD_SPECS = ["browser-mode"];
+async function clients(base: string, head: string): Promise<string[]> {
+  const old = await checkout(base), next = await checkout(head), problems: string[] = [], outcomes: string[][] = [];
+  for (const [folder, commit] of [[old, base], [next, head]] as const) {
+    const server = await serve(folder, (await postgres()).url, commit, temporary("files"));
+    outcomes.push(await transcript(old, server, commit)); await server.stop();
+  }
+  const [expected, actual] = outcomes as [string[], string[]];
+  const failed = expected.filter((line) => !line.includes("\n[0]")).map((line) => line.split("\n").slice(0, 3).join(" "));
+  if (failed.length) throw new Error(`견줄 시나리오가 옛 서버에서도 실패합니다.\n${failed.join("\n")}`);
+  for (const [index, line] of expected.entries()) {
+    const other = actual[index] ?? "";
+    if (line === other) continue;
+    const at = [...line].findIndex((char, place) => char !== other[place]), from = Math.max(0, at - 60);
+    problems.push(`옛 CLI의 결과가 다릅니다: ${line.split("\n")[0]}\n  옛 서버 …${line.slice(from, at + 120)}\n  새 서버 …${other.slice(from, at + 120)}`);
+  }
+  say(`옛 CLI 명령 ${expected.length}개를 두 서버에서 견줬습니다. 달라진 것 ${problems.length}건`);
+
+  const swapped = path.join(old, "tests", "support", "remote-server.mjs"), original = readFileSync(swapped);
+  const place = `file:///${path.join(next, "server").replace(/\\/g, "/").replace(/^\//, "")}/`;
+  writeFileSync(swapped, readFileSync(path.join(next, "tests", "support", "remote-server.mjs"), "utf8").replaceAll("../../server/", place));
+  try {
+    for (const name of OLD_TESTS) {
+      try { await run([process.execPath, "test", "--timeout", "90000", `./tests/${name}.test.ts`], { cwd: old }); say(`옛 시험 ${name} 통과`); }
+      catch (error) { problems.push(`옛 시험 ${name}이 새 API에서 실패합니다.\n${(error as Error).message}`); }
+    }
+    // 화면 시험은 이 저장소의 relay.exe를 함께 쓰므로 Windows에서만 돈다.
+    if (windows) {
+      if (!existsSync(path.join(old, "dist", "relay.exe"))) await run(["npm", "run", "build"], { cwd: old });
+      for (const name of OLD_SPECS) {
+        try { await run(["node", path.join("node_modules", "@playwright", "test", "cli.js"), "test", `tests/${name}.spec.ts`], { cwd: old, env: { RELAY_TEST_WORKERS: "1" } }); say(`옛 화면 시험 ${name} 통과`); }
+        catch (error) { problems.push(`옛 화면 시험 ${name}이 새 API에서 실패합니다.\n${(error as Error).message}`); }
+      }
+    }
+  } finally { writeFileSync(swapped, original); }
+  return problems;
+}
+
+const action = positionals[0];
+if (action !== "upgrade" && action !== "clients") { console.error("upgrade 또는 clients를 주세요."); process.exit(2); }
+const commitOf = (ref: string) => git(["rev-parse", "--verify", `${ref}^{commit}`]).trim();
+const base = commitOf(values.base ?? currentRelease(await loadIndex(values.index))?.commit ?? "운영-릴리스-없음"), head = commitOf(values.head);
+let problems: string[];
+try { say(`운영 ${base.slice(0, 12)} · 후보 ${head.slice(0, 12)}`); problems = action === "upgrade" ? await upgrade(base, head) : await clients(base, head); }
+finally { for (const step of cleanup.reverse()) try { await step(); } catch { /* 이미 정리했다 */ } }
+for (const problem of problems) console.error(`✗ ${problem}`);
+console.log(problems.length ? `통과하지 못했습니다(${problems.length}건).` : `통과했습니다. 남기기: bun scripts/release/manage.ts record --candidate <ID> --name ${action} --result pass`);
+process.exit(problems.length ? 1 : 0);

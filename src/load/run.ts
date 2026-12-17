@@ -21,7 +21,7 @@ export interface Kind { weight: number; resumable: boolean; need: number }
 /** 명령으로 짐작한 작업의 성격. 시험은 제한 시간이 있어 세워 두면 실패하므로 CPU만 낮춘다. */
 export function kindOf(command: string[]): Kind {
   const line = command.join(" ");
-  if (/playwright|test:web|trial|\bcheck\b|check:/.test(line)) return { weight: 3, resumable: false, need: 2 * 2 ** 30 };
+  if (/playwright|test:web|trial|compat|\bcheck\b|check:/.test(line)) return { weight: 3, resumable: false, need: 2 * 2 ** 30 };
   if (/\btest\b|vitest/.test(line)) return { weight: 2, resumable: false, need: 2 ** 30 };
   return { weight: 1, resumable: true, need: 3 * 2 ** 30 };
 }
