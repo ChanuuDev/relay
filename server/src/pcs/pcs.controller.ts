@@ -42,6 +42,7 @@ export class PcsController {
 
   @Get([
     ":deviceId/chats", ":deviceId/chats/:a", ":deviceId/chats/:a/:b",
+    ":deviceId/chats/spaces/:spaceId/targets",
     ":deviceId/bots/native", ":deviceId/bots/native/:a", ":deviceId/bots/native/:a/:b", ":deviceId/bots/native/:a/:b/:c",
   ])
   readChat(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.chat(auth, id, "GET", request, response); }

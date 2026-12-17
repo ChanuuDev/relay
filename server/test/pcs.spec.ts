@@ -62,6 +62,29 @@ describe("PC 파일 중계", () => {
     expect(response.body.error.code).toBe("CONFLICT");
   });
 
+  test("스페이스 새 채팅에서 배치된 봇을 지정한 PC에 조회한다", async () => {
+    const path = "/chats/spaces/spc_1/targets";
+    const url = `/api/v1/pcs/${device}${path}`;
+    const waiting = poll(5, "files,chat");
+    await online();
+    const reading = start(t.get(url));
+    const job = (await waiting).body.job as { id: string };
+    expect(job).toMatchObject({ method: "GET", path: `/api/v1${path}`, body: null });
+    const targets = { schemaVersion: 1, bots: [{ id: "bot_1" }] };
+    await reply(job.id, 200, { "content-type": "application/json" }, JSON.stringify(targets)).expect(204);
+    expect((await reading).body).toEqual(targets);
+    await t.post(url, {}).expect(404);
+
+    const next = poll(5, "files,chat");
+    const first = { spaceId: "spc_1", target: { adapterId: "native", targetId: targets.bots[0]!.id }, text: "안녕", attachments: [] };
+    const sending = start(t.post(`/api/v1/pcs/${device}/chats`, first));
+    const create = (await next).body.job as { id: string; body: string };
+    expect(create).toMatchObject({ method: "POST", path: "/api/v1/chats" });
+    expect(JSON.parse(create.body)).toEqual(first);
+    await reply(create.id, 201, { "content-type": "application/json" }, "{}").expect(204);
+    expect((await sending).status).toBe(201);
+  });
+
   test("채팅을 나누는 PC에는 채팅 요청을 건네고, 바뀌지 않았다는 답(304)도 그대로 돌려준다", async () => {
     const reading = poll(5, "files, chat");
     await online();
