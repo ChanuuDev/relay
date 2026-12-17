@@ -5,12 +5,12 @@ gsap.registerPlugin(Flip);
 
 /** 타이밍 토큰(초). 근거는 `.tasks/motion-design.md` §2. 여기 밖에서 값을 하드코딩하지 않는다. */
 export const MOTION = {
-  micro: 0.12, fast: 0.16, base: 0.22, window: 0.26,
+  micro: 0.12, fast: 0.16, base: 0.22, window: 0.26, slide: 0.42,
   stagger: 0.03, staggerMax: 0.3, tight: 0.02, bounce: 0.13, pulse: 0.6,
 } as const;
 
 export const EASE = {
-  enter: "power3.out", exit: "power2.in", move: "power3.inOut",
+  enter: "power3.out", exit: "power2.in", move: "power3.inOut", slide: "sine.inOut",
   pop: "back.out(1.4)", bounce: "power1.inOut", decay: "power2.out",
 } as const;
 
@@ -323,6 +323,47 @@ export function shiftOf(item: Element) {
 export function everyFrame(callback: () => void) {
   gsap.ticker.add(callback);
   return () => gsap.ticker.remove(callback);
+}
+
+/** 홈 카드의 위치는 트랙 한 곳에서만 바꾼다. 이동 중에는 레이아웃을 읽지 않는다. */
+export function carouselMotion(track: HTMLElement, initial: number) {
+  let target = initial, stride = 0;
+  let tween: gsap.core.Tween | undefined;
+  const media = matchMedia("(prefers-reduced-motion: reduce)");
+  const setX = gsap.quickSetter(track, "x", "px");
+  const position = () => Number(gsap.getProperty(track, "x"));
+  const stop = () => { tween?.kill(); tween = undefined; };
+  const align = () => { stop(); setX(-target * stride); };
+  const measure = () => {
+    const next = track.getBoundingClientRect().width + parseFloat(getComputedStyle(track).columnGap);
+    if (next !== stride) { stride = next; align(); }
+  };
+  measure();
+  const observer = new ResizeObserver(measure);
+  observer.observe(track);
+  media.addEventListener("change", align);
+  return {
+    grab() { stop(); return position(); },
+    drag(x: number) {
+      const last = -(track.childElementCount - 1) * stride;
+      const edge = Math.min(0, Math.max(last, x));
+      setX(edge + (x - edge) * .22);
+    },
+    snap(index: number, release = false) {
+      target = index;
+      const x = -index * stride;
+      const distance = Math.abs(position() - x);
+      if (media.matches || distance < 1) { align(); return; }
+      const interrupted = tween?.isActive();
+      stop();
+      const fraction = Math.min(1, distance / stride);
+      tween = gsap.to(track, {
+        x, duration: MOTION.fast + (MOTION.slide - MOTION.fast) * fraction,
+        ease: release || interrupted ? EASE.decay : EASE.slide, force3D: true,
+      });
+    },
+    dispose() { stop(); observer.disconnect(); media.removeEventListener("change", align); },
+  };
 }
 
 /** Dock 밖에서는 아이콘을 흐리게 해, 놓으면 제자리로 돌아간다는 걸 보인다. */

@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.0.2 (2026-12-17)
+
+- 모바일 홈의 ‘이어서 하기’ 카드가 손가락을 바로 따라오고, 손을 떼거나 방향을 바꿀 때 현재 위치에서 부드럽게 이어집니다.
+
 ## 3.0.1 (2026-12-17)
 
 - 브라우저 탭과 홈 화면, Windows 앱과 설치 파일에 새 말풍선 로고를 적용했습니다. 시험용 아이콘은 주황색으로 구분합니다.

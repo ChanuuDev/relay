@@ -116,6 +116,86 @@ test("palette: 모바일 36가지 조합은 두 테마에서 채움과 링크를
   expect(mismatches).toEqual([]);
 });
 
+test("carousel-motion: 드래그 추종, 취소, 연속 전환과 동작 줄이기", async ({ page }) => {
+  await seed();
+  await page.addInitScript(() => localStorage.setItem("relay-mobile-visits", JSON.stringify(
+    ["n-design", "n-rule", "n-weekly"].map((id, i) => ({ app: "notes", id, at: Date.now() - i })),
+  )));
+  await page.goto(env.url);
+  const track = page.locator(".mh-track"), step = page.locator(".mh-step");
+  await expect(step).toHaveText("1 / 3");
+  const x = () => track.evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).m41);
+  const active = () => page.locator(".mh-resume:not([inert])").evaluate((el) =>
+    Math.abs(el.getBoundingClientRect().left - el.closest(".mh-viewport")!.getBoundingClientRect().left));
+  const sample = () => track.evaluate(async (el) => {
+    const next = document.querySelector<HTMLButtonElement>('[aria-label="다음 작업"]')!;
+    const frames: number[] = [];
+    next.click();
+    const start = performance.now();
+    do {
+      await new Promise(requestAnimationFrame);
+      frames.push(new DOMMatrixReadOnly(getComputedStyle(el).transform).m41);
+    } while (performance.now() - start < 850);
+    const end = frames.at(-1)!;
+    return { moving: new Set(frames).size, first: frames.findIndex((v) => v === end), end,
+      reversed: frames.some((v, i) => i > 0 && v > frames[i - 1]! + .5) };
+  });
+  const motion = await sample();
+  await expect(step).toHaveText("2 / 3");
+  const hand = await fingers(page);
+  // CDP 입력 전송은 브라우저의 pointermove보다 먼저 끝날 수 있다. 같은 이벤트의 끝에서 실제 위치를 읽는다.
+  const probe = await track.evaluateHandle((el, start) => {
+    const samples: number[] = [];
+    const sample = (event: PointerEvent) => {
+      const offset = new DOMMatrixReadOnly(getComputedStyle(el).transform).m41 - start;
+      samples.push(Math.abs(offset - (event.clientX - 235)));
+    };
+    window.addEventListener("pointermove", sample);
+    window.addEventListener("pointercancel", () => window.removeEventListener("pointermove", sample), { once: true });
+    return samples;
+  }, motion.end);
+  await hand.down(1, { x: 235, y: 200 });
+  await hand.to({ 1: { x: 115, y: 200 } }, 8);
+  await hand.cancel();
+  const samples = await probe.jsonValue();
+  expect(samples.length).toBeGreaterThan(0);
+  const lag = Math.max(...samples);
+  if (process.env.RELAY_SHOTS) console.log("carousel sample", motion, "drag lag px", lag);
+  await expect(step).toHaveText("2 / 3");
+  await expect.poll(active).toBeLessThan(1);
+  expect(motion.moving).toBeGreaterThan(3);
+  expect(motion.reversed).toBe(false);
+  expect(lag).toBeLessThan(2);
+  await step.getByRole("button", { name: "다음 작업" }).tap();
+  await step.getByRole("button", { name: "이전 작업" }).tap();
+  await expect(step).toHaveText("2 / 3");
+  await expect.poll(active).toBeLessThan(1);
+  // 카드의 실행 단추에서 밀어도 메모를 열지 않는다. 이동 도중 다시 잡아 반대로 밀 수 있다.
+  const button = page.locator(".mh-resume:not([inert]) .mh-primary");
+  const point = await button.evaluate((el) => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return { x: x + width / 2, y: y + height / 2 };
+  });
+  await hand.down(1, point);
+  await hand.to({ 1: { x: point.x - 100, y: point.y } }, 5);
+  await hand.up(1);
+  await expect(step).toHaveText("3 / 3");
+  await hand.down(1, { x: 110, y: 200 });
+  await hand.to({ 1: { x: 205, y: 200 } }, 5);
+  await hand.up(1);
+  await expect(step).toHaveText("2 / 3");
+  await expect.poll(active).toBeLessThan(1);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect.poll(active).toBeLessThan(1);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await step.getByRole("button", { name: "다음 작업" }).press("End");
+  await expect(step).toHaveText("3 / 3");
+  expect(await active()).toBeLessThan(1);
+  await page.getByRole("button", { name: "Relay 홈" }).tap();
+  await expect(step).toHaveText("1 / 3");
+  expect(await x()).toBe(0);
+});
+
 test("carousel: 터치·키보드·연결 패널은 방문을 쓰지 않고 실제 원본만 최신이 된다", async ({ page }) => {
   const errors = watchErrors(page);
   await seed();

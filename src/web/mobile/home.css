@@ -38,8 +38,11 @@ html[data-environment="staging"] .b4 .b4-bottom, [data-environment="staging"] .b
 .mh-step svg, .mh-link svg, .mh-line > svg:last-child, .mh-recent-row > svg { width: var(--icon-sm); height: var(--icon-sm); }
 .mh-box, .mh-dock { border-radius: var(--radius-card); border: 1px solid #ffffffd9; background: var(--m-glass); backdrop-filter: blur(var(--m-blur-px)); box-shadow: 0 6px 14px -6px #14234030; }
 .dark :is(.mh-box, .mh-dock) { border-color: #e6f2ff38; }
-.mh-viewport { overflow: clip; overflow-clip-margin: 10px; }
-.mh-track { display: flex; gap: 24px; }
+.mh-viewport { position: relative; overflow: clip; overflow-clip-margin: 10px; }
+/* 움직이는 카드마다 배경을 다시 흐리지 않고 고정된 한 면에서 처리한다. */
+.mh-viewport[data-slide]::before { content: ""; position: absolute; inset: 0; border-radius: var(--radius-card); backdrop-filter: blur(var(--m-blur-px)); }
+.mh-viewport[data-slide] .mh-resume { backdrop-filter: none; }
+.mh-track { display: flex; gap: 24px; transition-property: none; }
 .mh-viewport[data-slide] { touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none; }
 .mh-resume { position: relative; min-height: 222px; padding: var(--pad-card); flex: 0 0 100%; min-width: 0; display: flex; flex-direction: column; }
 .mh-watermark { position: absolute; top: 16px; right: 20px; width: 56px; height: 64px; overflow: hidden; opacity: .2; pointer-events: none; }
@@ -92,8 +95,6 @@ html[data-environment="staging"] .b4 .b4-bottom, [data-environment="staging"] .b
 [data-panel] .mh-primary { opacity: .32; }
 [data-keyboard] .mh-dock { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .mh-resume { transition: opacity .22s ease, scale .3s cubic-bezier(.22, 1, .36, 1); }
-  .mh-resume[inert] { opacity: .68; scale: .97; }
   :is(.mh, .mh-panel) button:enabled:active { transform: scale(.975); }
 }
 :is(.mh, .mh-panel) :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
