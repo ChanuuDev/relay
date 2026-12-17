@@ -62,6 +62,22 @@ describe("PC 파일 중계", () => {
     expect(response.body.error.code).toBe("CONFLICT");
   });
 
+  test("원격 메신저에서 메시지와 안건, 규칙을 중계하고 봇 전용 경로는 막는다", async () => {
+    const base = `/api/v1/pcs/${device}/chats/rooms`;
+    for (const action of ["messages", "agendas", "agendas/a/close", "agendas/a/links", "agendas/a/links/remove", "rules", "rules/r", "rules/r/delete"]) {
+      const waiting = poll(5, "files,chat");
+      await online();
+      const sending = start(t.post(`${base}/room_1/${action}`, { text: "누가 할래?" }));
+      const job = (await waiting).body.job as { id: string; body: string };
+      expect(job).toMatchObject({ method: "POST", path: `/api/v1/chats/rooms/room_1/${action}` });
+      expect(JSON.parse(job.body)).toEqual({ text: "누가 할래?" });
+      await reply(job.id, 201, { "content-type": "application/json" }, "{}").expect(204);
+      expect((await sending).status).toBe(201);
+    }
+    await t.post(`${base}/self`, {}).expect(404);
+    await t.post(`${base}/room_1/unknown`, {}).expect(404);
+  });
+
   test("스페이스 새 채팅에서 배치된 봇을 지정한 PC에 조회한다", async () => {
     const path = "/chats/spaces/spc_1/targets";
     const url = `/api/v1/pcs/${device}${path}`;

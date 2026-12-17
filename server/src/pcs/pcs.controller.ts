@@ -48,6 +48,11 @@ export class PcsController {
   readChat(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.chat(auth, id, "GET", request, response); }
   @Post([
     ":deviceId/chats", ":deviceId/chats/:a", ":deviceId/chats/:a/:b",
+    ":deviceId/chats/rooms/:roomId/:action",
+    ":deviceId/chats/rooms/:roomId/rules/:rule",
+    ":deviceId/chats/rooms/:roomId/rules/:rule/delete",
+    ":deviceId/chats/rooms/:roomId/agendas/:agenda/:action",
+    ":deviceId/chats/rooms/:roomId/agendas/:agenda/links/remove",
     ":deviceId/bots/native", ":deviceId/bots/native/:a", ":deviceId/bots/native/:a/:b", ":deviceId/bots/native/:a/:b/:c", ":deviceId/bots/native/:a/:b/:c/:d",
   ])
   writeChat(@Auth() auth: AuthContext, @Param("deviceId") id: string, @Req() request: Request, @Res() response: Response) { return this.chat(auth, id, "POST", request, response); }

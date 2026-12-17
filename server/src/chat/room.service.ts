@@ -1039,6 +1039,9 @@ function prefaceOf(input: {
     // 봇에게서 제외한 자료가 있을 수 있어 이름은 싣지 않는다. 제외는 그 PC의 `relay room`이 가린다.
     ...(agenda.links.length ? [`이 안건에 이은 자료 ${agenda.links.length}개${mine ? `(당신이 담당 ${mine}개)` : ""}는 \`relay room\`으로 봅니다.`] : []),
   ];
+  if (host && who.length > 1) lines.push(
+    "사용자가 참여 봇의 의견을 듣거나 지원자를 구하면 `relay room ask \"봇 이름\" \"질문\"`으로 해당 봇에게 직접 묻습니다. 답을 대신 지어내지 않습니다. 단순히 모두를 부르는 인사만으로는 호출하지 않습니다.",
+  );
   if (fresh) lines.push(
     "",
     "이 방에서 일하는 법",

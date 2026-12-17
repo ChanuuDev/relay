@@ -55,6 +55,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     await said(room.id, "결제 실패를 고쳐 주세요.");
     const host = await begin();
     expect(host.text).toContain("relay room assign");
+    expect(host.text).toContain("지원자를 구하면 `relay room ask");
     const order = { action: "call", kind: "assign", to: "개발 봇", text: "결제 재시도 로직을 고쳐 주세요.", wait: false, requestId: "call-req-0001" };
     const made = await self(host, order);
     expect(made.status, JSON.stringify(made.body)).toBe(200);
