@@ -7,6 +7,7 @@ import {
   AGENT_ACCOUNT_ID, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, SYSTEM_ACCOUNT_ID,
   type AccountLoginSession, type AgentAccount, type EngineAccountsView, type NativeBotEngine,
 } from "@relay/core";
+import { isStaging } from "../../environment";
 import { RelayError } from "../../errors";
 import { localDirectory, writeJson } from "../../storage/profile";
 import { engineAccount, type EngineAccount } from "./binding";
@@ -212,6 +213,8 @@ public class RelayWinCred {
 `;
 
 export function createOsCredentialStore(): OsCredentialStore {
+  // Windows 자격 증명은 홈 폴더와 상관없이 하나다. 시험 환경이 평소 쓰는 로그인을 읽거나 바꾸지 않는다.
+  if (isStaging()) return { snapshotAntigravity: () => false, restoreAntigravity: () => { throw new RelayError("TRIAL_BLOCKED", "시험 환경에서는 Antigravity 계정을 바꾸지 않습니다.", 2, 409); } };
   return {
     snapshotAntigravity(file: string): boolean {
       mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });

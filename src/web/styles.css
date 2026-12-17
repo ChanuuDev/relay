@@ -269,6 +269,11 @@
   border-bottom: 1px solid var(--glass-bar-border); color: var(--foreground); user-select: none; font-size: 13px; }
 /* 설치한 앱의 제목 표시줄 통합(Window Controls Overlay): 메뉴바가 제목 표시줄 자리에 올라가 앱 창을 옮기는 손잡이가 되고,
    운영체제 창 조작 버튼 자리(--titlebar-left·right)는 비운다. 값은 lib/pwa.ts가 넣는다. 메뉴가 열려 있으면 바깥 클릭이 메뉴를 닫도록 손잡이를 끈다. */
+/* 시험 환경의 꼬리표. 화면마다 늘 보이고, 누를 수 없으며 배치를 밀지 않는다. 독바 창은 창이 작아 테두리로만 알린다. */
+html[data-environment="staging"] body::before { content: "시험"; position: fixed; z-index: 2147483646; top: env(safe-area-inset-top); left: 50%; transform: translateX(-50%); padding: 0 10px 1px;
+  border-radius: 0 0 7px 7px; background: #ea580c; color: #fff; font-size: 11px; font-weight: 700; line-height: 15px; letter-spacing: .02em; pointer-events: none; }
+html[data-environment="staging"][data-dock-window] body::before, html[data-environment="staging"][data-dock-settings] body::before, html[data-environment="staging"][data-dock-stack] body::before { content: none; }
+html[data-environment="staging"][data-dock-window] .material-dock { border-color: #ea580c; }
 .relay-caption { position: fixed; top: 0; right: 0; display: flex; z-index: 2147483647; color: var(--foreground); }
 .relay-caption button { width: 46px; height: 32px; display: grid; place-items: center; background: transparent; color: inherit; border: 0; }
 body:has([data-popout-titlebar]) .relay-caption button { height: 52px; }

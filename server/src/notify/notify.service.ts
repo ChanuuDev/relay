@@ -9,7 +9,7 @@ import {
 import { CONFIG } from "../app.tokens.js";
 import { ChatSignals } from "../chat/chat.signals.js";
 import type { AuthContext } from "../common/decorators.js";
-import type { ServerConfig } from "../config.js";
+import { allowsOutbound, type ServerConfig } from "../config.js";
 import { DB, schema, type Db } from "../db/database.js";
 import { prefsOf, recordNotice, type EndpointRow, type EventRow } from "./notify.repository.js";
 import { createVapidKeys, pushHostAllowed, pushTopic, sendPush, type PushTransport, type VapidKeys } from "./web-push.js";
@@ -168,6 +168,12 @@ export class NotifyService {
   private async flush(): Promise<number> {
     const now = new Date();
     await this.db.update(notifyDeliveries).set({ state: "expired" }).where(and(eq(notifyDeliveries.state, "pending"), lte(notifyDeliveries.expiresAt, now)));
+    if (!allowsOutbound(this.config, "push")) {
+      // 시험 서버는 만든 알림을 발송 없이 닫는다. 나중에 켜도 그동안 쌓인 것이 한꺼번에 나가지 않는다.
+      await this.db.update(notifyDeliveries).set({ state: "cancelled", error: "시험 서버에서는 푸시를 보내지 않습니다." })
+        .where(and(eq(notifyDeliveries.state, "pending"), inArray(notifyDeliveries.endpointId, this.db.select({ id: notifyEndpoints.id }).from(notifyEndpoints).where(eq(notifyEndpoints.kind, "webpush")))));
+      return 0;
+    }
     const due = await this.db.select({ delivery: notifyDeliveries, endpoint: notifyEndpoints, event: notifyEvents }).from(notifyDeliveries)
       .innerJoin(notifyEndpoints, and(eq(notifyEndpoints.userId, notifyDeliveries.userId), eq(notifyEndpoints.id, notifyDeliveries.endpointId)))
       .innerJoin(notifyEvents, and(eq(notifyEvents.userId, notifyDeliveries.userId), eq(notifyEvents.id, notifyDeliveries.eventId)))

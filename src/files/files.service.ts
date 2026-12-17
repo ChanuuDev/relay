@@ -6,6 +6,7 @@ import { attachmentName, byteRange, copyName as pickCopyName, itemName, MAX_ENTR
   type ClipboardResult, type Crumb, type DeleteResult, type Failure, type FileEntry, type FileInfo, type FolderResult, type Listing, type OpenAction,
   type PasteResult, type Place, type PlaceId, type Places, type RenameResult, type SaveResult, type Drive, type DriveType } from "@relay/core";
 import { RelayError } from "../errors";
+import { checkTrialPath, trialFolders } from "../staging";
 import { systemFileClipboard, type FileClipboardWriter } from "./windows-clipboard";
 export type { FileClipboardWriter } from "./windows-clipboard";
 
@@ -36,6 +37,12 @@ function fsError(error: unknown): RelayError {
 
 /** 화면이 보낸 경로를 로컬 절대 경로로 바꾼다. 네트워크(UNC)·장치 경로와 NTFS 대체 스트림(`a.txt:stream`)은 받지 않는다. */
 export function localPath(raw: unknown): string {
+  const target = parsePath(raw);
+  // 시험 환경은 자료에 적힌 경로로 운영 파일을 열지 않는다.
+  checkTrialPath(target);
+  return target;
+}
+function parsePath(raw: unknown): string {
   if (typeof raw !== "string" || !raw || raw.length > MAX_PATH_LENGTH || raw.includes("\0")) throw new RelayError("INVALID_ARGUMENT", "경로가 올바르지 않습니다.");
   if (windows) {
     const value = raw.replaceAll("/", "\\");
@@ -207,6 +214,12 @@ function drives(): Drive[] {
 }
 
 export function places(): Places {
+  const trial = trialFolders();
+  if (trial) {
+    mkdirSync(trial[0]!, { recursive: true });
+    return { schemaVersion: 1, platform: process.platform, separator: path.sep, home: trial[0]!, places: [{ id: "home", label: "시험 파일", path: trial[0]! }],
+      drives: trial.slice(1).filter(isDirectory).map((folder) => ({ path: folder, label: path.basename(folder), type: "fixed", ...space(folder) })) };
+  }
   const home = os.homedir();
   return { schemaVersion: 1, platform: process.platform, separator: path.sep, home, places: userPlaces(home), drives: drives() };
 }

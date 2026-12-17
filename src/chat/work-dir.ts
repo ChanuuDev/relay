@@ -1,6 +1,7 @@
 import { opendirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { spaceFolderName, type NativeBot, type NativeBotEngine, type WorkDirProblem } from "@relay/core";
+import { checkTrialPath } from "../staging";
 import type { DeviceFiles } from "./device-files";
 
 /*
@@ -35,6 +36,7 @@ export function probeWorkDir(target: string): WorkDirCheck {
     if (code === "ENOENT" || code === "ENOTDIR") return bad("missing", `작업 디렉토리 「${name}」를 찾을 수 없습니다. 지워졌거나 옮겨졌습니다. 폴더를 되돌리거나 스페이스 설정에서 다시 골라 주세요. ${NOT_ELSEWHERE}`);
     return bad("denied", `작업 디렉토리 「${name}」를 열 권한이 없습니다. 폴더의 권한을 확인하거나 스페이스 설정에서 다른 폴더를 골라 주세요. ${NOT_ELSEWHERE}`);
   }
+  try { checkTrialPath(real); } catch (error) { return bad("denied", `${(error as Error).message} ${NOT_ELSEWHERE}`); }
   return { ok: true, path: real };
 }
 

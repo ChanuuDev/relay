@@ -140,6 +140,7 @@ React Query의 structural sharing 덕에 내용이 같은 폴링에서는 아무
 
 Chrome·Edge에서 앱으로 설치하면 브라우저 탭 없이 별도 창으로 열립니다. `127.0.0.1`과 `localhost`는 보안 출처로 취급되므로 HTTPS 없이 설치되며, 앱은 설치한 주소(포트까지)마다 따로 등록됩니다.
 
+- **시험 환경**: 서버가 `relay-environment`를 `staging`으로 채운 화면은 위쪽 가운데에 주황 「시험」 꼬리표를 늘 달고, 창 제목 앞에 「시험 · 」을 붙이며, 주황 바탕 아이콘(`icons/stage/`)과 따로 둔 매니페스트(`/stage.webmanifest`)를 쓴다. 꼬리표는 누를 수 없고 아래 단추를 가리지 않는다. 시험 화면은 `relay://`를 부르지 않는다.
 - **매니페스트**(`public/manifest.webmanifest`): `id`·`start_url`·`scope`는 `/`, `display: standalone`에 `display_override: ["window-controls-overlay"]`, `launch_handler`는 이미 열린 창을 앞으로 가져옵니다(`focus-existing`). 아이콘은 192·512px PNG입니다.
 - **앱 아이콘**(`public/icons/app-*.png`): 메뉴바의 Relay 마크(R)를 코드로 그린 밑그림에 Grok Imagine `image_edit`로 재질과 입체감만 입히고, Dock 아이콘과 같은 squircle(n=5 superellipse, 캔버스의 89%)로 잘랐습니다. 파비콘과 메뉴바 마크는 그대로 인라인 SVG입니다.
 - **서비스 워커**(`public/sw.js`): 항상 서버 응답을 먼저 쓰고(network-first) 응답이 없을 때만 보관본을 꺼냅니다. 설치할 때 화면 셸(HTML·JS·CSS·서체·기본 바탕화면·아이콘)을 담고, 그 뒤로는 받아 온 정적 자산을 갱신해 둡니다. 세션 데이터(`/api/`)는 담지 않으며 Static Routing API를 지원하는 브라우저에서는 서비스 워커를 거치지도 않습니다. 같은 포트에 다른 서버가 떠도 그 응답은 담지 않도록 `Relay-Pid` 헤더가 있는 200 응답만 보관합니다. 서버가 꺼진 채 앱을 열면 보관한 셸이 뜨고 메뉴바는 `연결 끊김 · 재시도 중`, 목록에는 서버를 켜는 명령이 나오며, 서버가 다시 뜨면 3초 폴링으로 저절로 연결됩니다.

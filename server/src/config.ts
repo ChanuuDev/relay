@@ -25,9 +25,17 @@ export interface ServerConfig {
   pushSubject?: string | null;
   /** 이 서버의 환경(RELAY_ENVIRONMENT: production | staging). 비우면 운영이다. health로 알리고, 스키마를 바꾸기 전에 DB의 표식과 대조한다. */
   environment?: RelayEnvironment;
+  /** 시험 서버에서 켠 바깥 호출(RELAY_STAGING_ALLOW, 쉼표로 구분). 시험 서버는 적은 것만 바깥으로 보낸다. 운영에는 뜻이 없다. */
+  stagingAllow?: Outbound[];
   /** 이 PC만 쓰는 데이터 서비스(local-main.ts). 서버 파일과 PC 중계 경로를 열지 않는다. */
   local?: boolean;
 }
+
+/** push: 푸시 알림 발송 · external: Webhook과 공휴일 API */
+export type Outbound = "push" | "external";
+const OUTBOUND: readonly Outbound[] = ["push", "external"];
+/** 이 서버가 그 바깥 호출을 해도 되는가. 시험 서버는 켜 준 것만 한다. 가져온 운영 자료의 구독이나 주소로 실제 사람에게 닿지 않게 한다. */
+export const allowsOutbound = (config: Pick<ServerConfig, "environment" | "stagingAllow">, name: Outbound): boolean => config.environment !== "staging" || config.stagingAllow?.includes(name) === true;
 
 /** RELAY_CORS_ORIGINS(쉼표로 구분). 출처 형식만 받고, http는 이 컴퓨터만 허용한다. */
 export function parseCorsOrigins(value: string | undefined): string[] {
@@ -60,11 +68,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   // 잘못 적은 환경을 운영으로 여기지 않는다.
   const environment = env.RELAY_ENVIRONMENT?.trim() || "production";
   if (environment !== "production" && environment !== "staging") throw new RelayError("INVALID_CONFIG", "RELAY_ENVIRONMENT는 production 또는 staging입니다.");
+  const allow = (env.RELAY_STAGING_ALLOW ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+  if (allow.some((item) => !OUTBOUND.includes(item as Outbound))) throw new RelayError("INVALID_CONFIG", `RELAY_STAGING_ALLOW에는 ${OUTBOUND.join("·")}만 쉼표로 적습니다.`);
   const level = env.LOG_LEVEL ?? "info";
   if (!["debug", "info", "warn", "error"].includes(level)) throw new RelayError("INVALID_CONFIG", "LOG_LEVEL은 debug|info|warn|error 중 하나입니다.");
   return {
     databaseUrl: env.DATABASE_URL?.trim() || null,
-    port, retentionDays, environment,
+    port, retentionDays, environment, ...(allow.length ? { stagingAllow: allow as Outbound[] } : {}),
     filesRoot: env.RELAY_FILES_ROOT?.trim() || null,
     build: (env.RELAY_BUILD?.trim() || "dev").replace(/[^0-9A-Za-z._-]/g, "").slice(0, 40) || "dev",
     bootstrapUser: env.RELAY_BOOTSTRAP_USER?.trim() || "relay",

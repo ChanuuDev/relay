@@ -23,6 +23,15 @@
     var touch = document.querySelector('link[rel="apple-touch-icon"]');
     if (touch) touch.href = "/icons/mobile/apple-touch-180.png";
   }
+  // 시험 환경의 화면은 색과 이름이 다르다(서버가 relay-environment를 채운다). 아래에서 매니페스트를 바꾸지 않게 여기서 끝낸다.
+  var environment = document.querySelector('meta[name="relay-environment"]');
+  if (environment && environment.content === "staging") {
+    root.dataset.environment = "staging";
+    var links = { icon: "/icons/stage/app-192.png", "apple-touch-icon": "/icons/stage/apple-touch-180.png", manifest: "/stage.webmanifest" };
+    for (var rel in links) { var found = document.querySelector('link[rel="' + rel + '"]'); if (found) { found.removeAttribute("type"); found.href = links[rel]; } }
+    document.querySelectorAll('meta[name="apple-mobile-web-app-title"], meta[name="application-name"]').forEach(function (meta) { meta.content = "Relay 시험"; });
+    return;
+  }
   // 휴대폰 홈 화면에서 시작한 앱에는 설치할 때 쓴 매니페스트를 이어 준다(기존 전체화면 설치도 독립 창으로 갱신되도록).
   if ((matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches) && matchMedia("(pointer: coarse)").matches) {
     var link = document.querySelector('link[rel="manifest"]');

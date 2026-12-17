@@ -1,5 +1,6 @@
 import type { BotSchedule } from "@relay/core";
 import type { NativeBotAdapter, Started } from "../native.adapter";
+import { trialAllows } from "../../staging";
 import type { ScheduleWatch } from "./schedule-watch";
 import type { BotStorage } from "./store";
 
@@ -42,11 +43,13 @@ export class BotScheduler {
 
   /** 이벤트 예약을 만들거나 고쳤다. 지금 모습을 바로 보아 두어, 그다음에 생긴 일부터 빠짐없이 친다. 예약을 돌리지 않는 프로세스(CLI)에서는 아무것도 하지 않는다. */
   look(): void {
-    if (this.timer) void this.options.watch?.turn();
+    if (this.timer && trialAllows("schedules")) void this.options.watch?.turn();
   }
 
   /** 돌 때가 된 예약을 모두 시작한다. 앞서 시작한 답이 끝나지 않은 예약은 다음 틱으로 미룬다. */
   tick(): void {
+    // 시험 환경은 켜기 전에는 가져온 예약과 이벤트를 살피지 않는다.
+    if (!trialAllows("schedules")) return;
     void this.options.watch?.turn();
     let due: BotSchedule[];
     try { due = this.options.store.dueSchedules(this.now()); } catch { return; /* 저장소가 잠시 잠겼거나 닫혔다 */ }

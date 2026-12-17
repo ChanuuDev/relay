@@ -5,6 +5,7 @@ import { evicted, evictWarm, fileIdentity, MAX_WARM_IDLE_MS, offerState, overlap
 import path from "node:path";
 import { chatAnswerError, NATIVE_BOT_ENGINE_LABELS, type AgentUsage, type ChatActivity, type ChatAnswerInput, type ChatRateLimitWait, type NativeBot, type NativeBotEngine } from "@relay/core";
 import { selfCommand } from "../../web/control";
+import { trialRefusal } from "../../staging";
 import { answerLine, APPROVAL_MS, parseAnswerLine, QUESTION_MS, type RunAsks } from "./asks";
 import { permissionLine, userLine } from "./claude.engine";
 import { BOT_ENGINES, type BotEngine } from "./engines";
@@ -661,6 +662,8 @@ export class BotRunner {
       return this.refuse(run, "실행 폴더가 없어 시작하지 못했습니다.");
     }
     if (!this.sealed(run)) return this.refuse(run, CHANGED);
+    const kept = trialRefusal(this.settings(run));
+    if (kept) return this.refuse(run, kept);
     if (!this.store.claimRun(run.id, at)) return false;
     this.manualResumes.delete(run.id);
     this.rateWaits.delete(run.id);

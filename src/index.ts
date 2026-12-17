@@ -6,6 +6,8 @@ import { summaryAdvice, testRemoteConnection } from "@relay/core";
 import { hostname } from "node:os";
 import { loadConfig, modeOf, remoteUrl, type Config } from "./config";
 import { environment, isStaging } from "./environment";
+import { enterStaging } from "./staging";
+import { runTrialAgent } from "./staging-agent";
 import { noLocalAutostart, RemoteClient } from "./remote/client";
 import { RemoteSessions, type SessionAccess } from "./remote/sessions";
 import { migrate } from "./remote/migrate";
@@ -676,8 +678,11 @@ async function openBrowser(url: string) {
 }
 
 try {
+  enterStaging();
   autoInstallHostHooks();
   if (process.argv.length <= 2) program.outputHelp();
+  // (내부) 시험 환경의 기본 봇. 에이전트 CLI의 인자를 그대로 받으므로 명령 해석기를 거치지 않는다.
+  else if (process.argv[2] === "trial-agent" && isStaging()) process.exitCode = await runTrialAgent(process.argv[3] ?? "", process.argv.slice(4));
   else await program.parseAsync(process.argv);
 } catch (error) {
   if (error instanceof CommanderError && error.exitCode === 0) process.exitCode = 0;

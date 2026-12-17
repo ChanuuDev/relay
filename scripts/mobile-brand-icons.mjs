@@ -1,12 +1,12 @@
 // 모바일 설치 아이콘을 B4 Azure 06 앱 아이콘에서 다시 출력한다: node scripts/mobile-brand-icons.mjs
-// 결과는 src/web/public/icons/mobile/ 아래의 PNG다. 데스크톱 공용 아이콘(src/web/public/icons/app-*.png 등)은 건드리지 않는다.
+// 결과는 src/web/public/icons/mobile/ 아래의 PNG다. 같은 심볼을 주황 바탕에 그린 시험 환경 아이콘은 icons/stage/에 둔다. 데스크톱 공용 아이콘(src/web/public/icons/app-*.png 등)은 건드리지 않는다.
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
-const out = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "web", "public", "icons", "mobile");
-const COBALT = "#143ED7", WHITE = "#FFFFFF", CYAN = "#66D9FF";
+const icons = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "web", "public", "icons");
+const COBALT = "#143ED7", WHITE = "#FFFFFF", CYAN = "#66D9FF", ORANGE = "#EA580C", SAND = "#FFD9A8";
 // 두 말풍선 심볼. 260 × 292 기준 윤곽선(05-symbol.svg와 같다).
 const TOP = "M38 165 C13 150 0 127 0 99 C0 57 38 11 72 1 C74.6 0.3 76.8 0 78.6 0 C83.7 0 85.5 2.8 84 8 L79 26 C77 33 80 35 87 35 H190 C219 35 239 53 239 77 C239 99 224 114 200 120 C169 128 108 139 66 152 C54 155.5 46 160 38 165 Z";
 const BOTTOM = "M226 127 C249 143 260 164 260 189 C260 229 225 274 190 289 C184.9 291.1 180.7 292 177.5 292 C171.3 292 168.7 288.6 170 284 L176 261 C177.5 255 175 251 168 251 H74 C46 251 28 235 28 212 C28 190 44 175 72 168 C107 159 167 147 199 138 C211 134.5 220 131 226 127 Z";
@@ -20,27 +20,28 @@ const symbol = (height, top, bottom) => {
 const svg = (inner) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1" width="100%" height="100%">${inner}</svg>`;
 
 // 06 앱 아이콘: 184 기준 모서리 반경 42, 심볼 높이 136.
-const app = svg(`<rect width="1" height="1" rx="${42 / 184}" fill="${COBALT}"/>${symbol(136 / 184, WHITE, CYAN)}`);
+const app = (ground, bottom) => svg(`<rect width="1" height="1" rx="${42 / 184}" fill="${ground}"/>${symbol(136 / 184, WHITE, bottom)}`);
 // 마스크용: 바탕을 모서리까지 채우고, 심볼의 바깥 상자가 가운데 지름 80% 원 안에 들게 줄인다. 기기가 어떤 모양으로 잘라도 꼬리가 잘리지 않는다.
-const maskable = svg(`<rect width="1" height="1" fill="${COBALT}"/>${symbol(0.8 * H / Math.hypot(W, H), WHITE, CYAN)}`);
+const maskable = (ground, bottom) => svg(`<rect width="1" height="1" fill="${ground}"/>${symbol(0.8 * H / Math.hypot(W, H), WHITE, bottom)}`);
 // Apple 터치용: iOS가 스스로 모서리를 깎고 투명한 곳을 검게 칠하므로 바탕을 끝까지 채운다.
-const apple = svg(`<rect width="1" height="1" fill="${COBALT}"/>${symbol(136 / 184, WHITE, CYAN)}`);
+const apple = (ground, bottom) => svg(`<rect width="1" height="1" fill="${ground}"/>${symbol(136 / 184, WHITE, bottom)}`);
 // 알림 배지: Android는 불투명한 곳만 단색으로 쓴다. 심볼만 흰색으로 둔다.
 const badge = svg(symbol(0.88, WHITE, WHITE));
 
-const files = [
-  ["app-192.png", app, 192], ["app-512.png", app, 512],
-  ["maskable-192.png", maskable, 192], ["maskable-512.png", maskable, 512],
-  ["apple-touch-180.png", apple, 180], ["badge-96.png", badge, 96],
+const set = (folder, ground, bottom) => [
+  [`${folder}/app-192.png`, app(ground, bottom), 192], [`${folder}/app-512.png`, app(ground, bottom), 512],
+  [`${folder}/maskable-192.png`, maskable(ground, bottom), 192], [`${folder}/maskable-512.png`, maskable(ground, bottom), 512],
+  [`${folder}/apple-touch-180.png`, apple(ground, bottom), 180],
 ];
+const files = [...set("mobile", COBALT, CYAN), ["mobile/badge-96.png", badge, 96], ...set("stage", ORANGE, SAND)];
 
-mkdirSync(out, { recursive: true });
+for (const folder of ["mobile", "stage"]) mkdirSync(path.join(icons, folder), { recursive: true });
 const browser = await chromium.launch();
 try {
   for (const [name, image, size] of files) {
     const page = await browser.newPage({ viewport: { width: size, height: size }, deviceScaleFactor: 1 });
     await page.setContent(`<!doctype html><style>html,body{margin:0;background:transparent}svg{display:block;width:${size}px;height:${size}px}</style>${image}`);
-    writeFileSync(path.join(out, name), await page.screenshot({ omitBackground: true, clip: { x: 0, y: 0, width: size, height: size } }));
+    writeFileSync(path.join(icons, name), await page.screenshot({ omitBackground: true, clip: { x: 0, y: 0, width: size, height: size } }));
     await page.close();
     console.log(`${name} ${size}x${size}`);
   }

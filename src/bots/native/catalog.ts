@@ -6,7 +6,10 @@ import {
   type AgentUsage, type NativeBotEffort, type NativeBotEngine, type NativeBotEngineStatus, type NativeBotModel, type NativeBotModels,
 } from "@relay/core";
 import type { NativeBotConfig } from "../../config";
+import { NO_TRIAL_ACCOUNT, trial, trialCli } from "../../staging";
+import { selfCommand } from "../../web/control";
 import { ask, CLAUDE_ASK, isRecord, jsonLine, type EngineCli } from "./ask";
+import { engineAccount } from "./binding";
 import { BOT_ENGINES } from "./engines";
 import { readUsage, type UsageRead } from "./usage";
 
@@ -61,6 +64,8 @@ export function findCli(engine: NativeBotEngine, config?: NativeBotConfig): Engi
   const label = NATIVE_BOT_ENGINE_LABELS[engine];
   const command = COMMANDS[engine];
   const key = CONFIG_KEYS[engine];
+  const trying = trialCli(engine, label, command, selfCommand);
+  if (trying) return trying;
   const variable = `RELAY_${engine.toUpperCase()}_CLI`;
   const named = [process.env[variable], config?.[key]].find((candidate) => candidate && candidate.trim())?.trim();
   const found = named ?? Bun.which(windows ? `${command}.exe` : command) ?? installed(engine).find((candidate) => existsSync(candidate)) ?? Bun.which(command);
@@ -242,6 +247,7 @@ export class EngineCatalog {
     if (!cli.path) return { engine, ok: false, reason: cli.reason ?? `${NATIVE_BOT_ENGINE_LABELS[engine]} CLI를 찾지 못했습니다.`, testedVersion };
     const version = await this.cached(this.versions, engine, cli, VERSION_TTL_MS, () => (this.options.readVersion ? this.options.readVersion(cli, engine) : readVersion(cli)));
     if (!version) return { engine, ok: false, reason: `${NATIVE_BOT_ENGINE_LABELS[engine]} CLI가 실행되지 않습니다. \`${COMMANDS[engine]} --version\`을 터미널에서 확인해 주세요.`, testedVersion };
+    if (trial()?.bots === "real" && engineAccount(engine, { env: this.options.accountEnv?.(engine) }).status === "missing") return { engine, ok: false, reason: NO_TRIAL_ACCOUNT, testedVersion };
     return { engine, ok: true, version, testedVersion };
   }
 
@@ -253,6 +259,7 @@ export class EngineCatalog {
   async models(engine: NativeBotEngine): Promise<NativeBotModels> {
     const status = await this.status(engine);
     if (!status.ok) return { engine, models: [], base: { efforts: [] }, error: status.reason };
+    if (trial()?.bots === "fake") return { engine, models: [], base: { efforts: [] } };
     const cli = this.cli(engine);
     const env = this.options.accountEnv?.(engine);
     const meta = this.options.accountMeta?.(engine);
@@ -267,6 +274,7 @@ export class EngineCatalog {
     const accountTag = meta ? { accountId: meta.id, accountLabel: meta.label } : {};
     const none = (reason: string): AgentUsage => ({ engine, windows: [], at: this.now(), reason, ...accountTag });
     if (engine === "grok") return none(`${label}은 구독 사용량을 알려 주지 않습니다.`);
+    if (trial()?.bots === "fake") return none("시험 봇은 구독을 쓰지 않습니다.");
     // 시험에서는 이 PC에 로그인한 계정을 건드리지 않는다.
     if (process.env.RELAY_NO_AGENT_USAGE === "1" && !this.options.readUsage) return none("구독 사용량 읽기가 꺼져 있습니다.");
     const status = await this.status(engine);

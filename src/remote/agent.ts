@@ -3,6 +3,8 @@ import { NATIVE_BOTS_PATH, serveNativeBots, type NativeBotApiContext } from "../
 import { serveChat, type ChatApiService } from "../chat/chat-api";
 import type { Config } from "../config";
 import { errorBody, RelayError } from "../errors";
+import { isStaging } from "../environment";
+import { trialAllows } from "../staging";
 import { guardRemote } from "./guard";
 import { deleteItems, fileResponse, listDirectory, makeFolder, pasteItems, places, renameItem, saveFile, statPath, systemRemover, type Remover } from "../files/files.service";
 
@@ -110,6 +112,8 @@ export function sharedFeatures(config: Config): PcFeature[] {
   const { remote } = config;
   // 이 PC의 데이터 서비스에 저장하는 설정이면 중계할 중앙 서버가 없다.
   if (config.mode !== "remote" || !remote?.deviceId || remote.local) return [];
+  // 시험 환경은 스위치를 켜고 설정에 분명히 적은 것만 나눈다. 빠뜨린 설정이 켜짐으로 읽히지 않는다.
+  if (isStaging()) return trialAllows("share") ? [...(remote.shareFiles === true ? ["files" as const] : []), ...(remote.shareChat === true ? ["chat" as const] : [])] : [];
   const files = remote.shareFiles !== false;
   return [...(files ? ["files" as const] : []), ...(remote.shareChat ?? files ? ["chat" as const] : [])];
 }

@@ -4,7 +4,7 @@ import { inArray } from "drizzle-orm";
 import { fetchHolidayYear, HOLIDAY_API_URL, holidaySyncYears, holidaysStale, mergedHolidayList, parseHolidayYear, RelayError, type HolidaySyncResult,
   type HolidaySyncState, type HolidayYear } from "@relay/core";
 import { CONFIG } from "../app.tokens.js";
-import type { ServerConfig } from "../config.js";
+import { allowsOutbound, type ServerConfig } from "../config.js";
 import { DB, schema, type Db } from "../db/database.js";
 
 const { holidayYears } = schema;
@@ -23,7 +23,7 @@ export class HolidaysService implements OnModuleInit {
 
   /** 켤 때 올해 자료가 없거나 하루 넘게 지났으면 곧바로 한 번 받는다(기동을 막지 않는다). */
   onModuleInit() {
-    if (!this.config.holidayApiKey) return;
+    if (!this.config.holidayApiKey || !allowsOutbound(this.config, "external")) return;
     void this.stored().then((years) => {
       if (holidaysStale((year) => years.get(year) ?? null)) return this.sync("startup");
     }).catch((error: Error) => this.logger.warn(`공휴일 동기화 실패(startup): ${error.message}`));
@@ -32,7 +32,7 @@ export class HolidaysService implements OnModuleInit {
   /** 매일 서울 00:00 */
   @Cron("0 0 0 * * *", { timeZone: "Asia/Seoul", name: "holiday-sync" })
   async nightly() {
-    if (!this.config.holidayApiKey) return;
+    if (!this.config.holidayApiKey || !allowsOutbound(this.config, "external")) return;
     try { await this.sync("nightly"); } catch (error) { this.logger.warn(`공휴일 동기화 실패(nightly): ${(error as Error).message}`); }
   }
 
@@ -55,6 +55,7 @@ export class HolidaysService implements OnModuleInit {
 
   /** 지금 받아 온다. 동시에 부르면 하던 것을 기다린다. 받은 해가 비어 있으면(아직 발표 전) 있던 자료를 지우지 않는다. */
   sync(reason = "manual"): Promise<HolidaySyncResult> {
+    if (!allowsOutbound(this.config, "external")) return Promise.reject(new RelayError("TRIAL_BLOCKED", "시험 서버에서는 공휴일 API를 부르지 않습니다.", 2, 409));
     if (!this.config.holidayApiKey) {
       return Promise.reject(new RelayError("HOLIDAY_API_KEY_MISSING", "공휴일 API 인증키가 없습니다. 서버 환경 변수 HOLIDAY_API_KEY에 공공데이터포털 인증키를 넣으세요.", 2, 409));
     }

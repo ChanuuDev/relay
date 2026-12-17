@@ -1,7 +1,8 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { checkDataDirectory, checkPort, type DataMark } from "./environment";
+import { checkDataDirectory, checkPort, isStaging, type DataMark } from "./environment";
+import { openTrial } from "./staging";
 import { RelayError, storageError } from "./errors";
 import { parseStorage, readLocalService, readMarker, usesPc, type StorageProfile } from "./storage/profile";
 import { directory, integer } from "./validation";
@@ -44,7 +45,7 @@ export function remoteUrl(input: unknown): string {
   let url: URL;
   try { url = new URL(/^[a-z]+:\/\//i.test(input.trim()) ? input.trim() : `https://${input.trim()}`); }
   catch { throw new RelayError("INVALID_CONFIG", "원격 서버 주소 형식을 확인하세요."); }
-  if ((url.protocol !== "https:" && !(process.env.RELAY_ALLOW_HTTP === "1" && url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))) || url.username || url.password || url.search || url.hash) {
+  if ((url.protocol !== "https:" && !((process.env.RELAY_ALLOW_HTTP === "1" || isStaging()) && url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname))) || url.username || url.password || url.search || url.hash) {
     throw new RelayError("INVALID_CONFIG", "원격 서버는 인증 정보·query가 없는 HTTPS 주소여야 합니다.");
   }
   return url.origin + url.pathname.replace(/\/+$/, "");
@@ -58,6 +59,7 @@ export function loadConfig(dataDir?: string, port?: string, options: { lenient?:
   const dataDirectory = directory(given ?? path.join(homedir(), ".relay"), false);
   // 설정을 읽기 전에 실행 파일과 저장소의 환경이 맞는지 본다. 어긋나면 DB를 열지 않는다.
   const staging = checkDataDirectory(dataDirectory, given !== undefined);
+  if (staging) openTrial(dataDirectory);
   // UNC/network databases are not supported. Mapped/synced drives remain an operator constraint.
   if (dataDirectory.startsWith("//")) throw new RelayError("INVALID_CONFIG", "저장소는 로컬 디스크를 사용하세요.");
   let raw: Record<string, unknown> = {};

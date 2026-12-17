@@ -9,6 +9,8 @@ import {
   type DeliveryState, type DeliveryStyle, type InboxListResponse, type InboxMessage, type InboxMessageInput,
   type InboxReadInput, type InboxSenderKind, type InboxState,
 } from "@relay/core";
+import { CONFIG } from "../app.tokens.js";
+import { allowsOutbound, type ServerConfig } from "../config.js";
 import { DB, lockUser, schema, type Db } from "../db/database.js";
 import { NotesService } from "../notes/notes.service.js";
 import { SessionsService } from "../sessions/sessions.service.js";
@@ -85,6 +87,7 @@ const toProfile = (row: ProfileRow): BotProfile => {
 export class BlueprintsService {
   constructor(
     @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: ServerConfig,
     private readonly notes: NotesService,
     private readonly sessions: SessionsService,
   ) {}
@@ -349,6 +352,8 @@ export class BlueprintsService {
       const [row] = await this.db.select().from(botProfiles).where(and(eq(botProfiles.userId, userId), eq(botProfiles.id, profileId))).limit(1);
       if (!row || !row.enabled) {
         await this.updateDeliveryRow(userId, id, { state: "failed", error: !row ? "등록된 Webhook 봇을 찾을 수 없습니다." : "비활성화된 Webhook 봇입니다." });
+      } else if (!allowsOutbound(this.config, "external")) {
+        await this.updateDeliveryRow(userId, id, { state: "failed", error: "시험 서버에서는 Webhook을 부르지 않습니다." });
       } else {
         const secret = (row.secretJson ?? {}) as ProfileSecret;
         const headers: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", ...(secret.extraHeaders ?? {}) };
@@ -494,7 +499,7 @@ export class BlueprintsService {
       const profileId = row.targetId.startsWith("webhook:") ? row.targetId.slice("webhook:".length) : row.targetId;
       const [profile] = await this.db.select().from(botProfiles).where(and(eq(botProfiles.userId, userId), eq(botProfiles.id, profileId))).limit(1);
       const secret = (profile?.secretJson ?? {}) as ProfileSecret;
-      if (secret.url) {
+      if (secret.url && allowsOutbound(this.config, "external")) {
         const headers: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", ...(secret.extraHeaders ?? {}) };
         if (secret.authHeader && secret.authToken) headers[secret.authHeader] = secret.authToken;
         else if (secret.authToken) headers.Authorization = secret.authToken.startsWith("Bearer ") ? secret.authToken : `Bearer ${secret.authToken}`;

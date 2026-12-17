@@ -31,6 +31,7 @@ import { CalendarWindow } from "./components/apps/calendar-window";
 import { ActivityWindow } from "./components/apps/activity-window";
 import { ConnectionError, resource, type BriefSession, type ChainData, type DetailData, type HealthData, type HistoryData, type ListData } from "./lib/queries";
 import { isOutdated, reloadFor } from "./lib/build";
+import { titled } from "./lib/environment";
 import { AUTO_LAUNCH_INTERVAL, autoLaunchServer } from "./lib/launch";
 import { listLocation, navigate, useUI } from "./lib/store";
 import { isMobileWidth, useDesktop } from "./lib/desktop-store";
@@ -154,7 +155,7 @@ function PopoutShell({ app }: { app: PopoutApp }) {
   const [updateReady, setUpdateReady] = useBuildReload(health.data?.build);
   useSharedAppearance();
   // 창 제목(작업 표시줄 이름)은 앱 이름이다. 고른 메모 제목을 붙이면 작업 표시줄에서 무슨 창인지 알아보기 어렵다.
-  useEffect(() => { document.title = APPS[app].title; }, [app]);
+  useEffect(() => { document.title = titled(APPS[app].title); }, [app]);
   useEffect(() => {
     let settle: ReturnType<typeof setTimeout> | undefined;
     // 초점이 창 안 iframe(다이어그램 등)으로 옮겨 가도 blur가 오므로, 한 박자 뒤 문서 전체의 초점으로 판단한다.
@@ -312,7 +313,7 @@ function MobileRoot() {
   const connection = connectionOf([health], health);
   useSharedAppearance();
   useServerLaunch(connection === "offline", health.error);
-  useEffect(() => { document.title = "Relay"; syncTitlebarColor(); }, [dark]);
+  useEffect(() => { document.title = titled("Relay"); syncTitlebarColor(); }, [dark]);
   return <MobileShell dark={dark} connection={connection} view={(app) => <AppView app={app} health={health} />}>
     <InboxToasts />
     {updateReady && <UpdateToast build={health.data?.build} onClose={() => setUpdateReady(false)} />}
@@ -359,7 +360,7 @@ function App() {
   useEffect(() => {
     // 설치한 앱 창은 운영체제 제목에 앱 이름을 앞에 붙이므로 세션 이름만 둔다.
     const name = detail.data?.session.sessionName ?? "세션 상세";
-    document.title = detail.data?.session && id ? (standalone ? name : `${name} · Relay`) : "Relay";
+    document.title = titled(detail.data?.session && id ? (standalone ? name : `${name} · Relay`) : "Relay");
   }, [id, detail.data?.session.sessionName, standalone]);
   useServerLaunch(connection === "offline", health.error);
 

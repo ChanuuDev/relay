@@ -3,6 +3,7 @@ import path from "node:path";
 import { fetchHolidayYear, HOLIDAY_API_URL, holidaySyncYears, holidaysStale, mergedHolidayList, msUntilSeoulMidnight, parseHolidayQuery, parseHolidayYear, RelayError,
   type HolidaySyncResult, type HolidaySyncState, type HolidayYear } from "@relay/core";
 import { ensureDataDirectory, type Config } from "../config";
+import { outward, trialAllows } from "../staging";
 
 // 로컬 모드의 공휴일 동기화. 공공데이터포털 인증키(config.json의 holidayApiKey)가 있으면 매일 서울 00:00에 올해·내년 공휴일을 받아
 // 데이터 폴더의 holidays.json에 둔다. 원격 모드는 원격 서버가 같은 일을 하므로 여기서는 하지 않는다.
@@ -40,7 +41,7 @@ export function localHolidays(config: Config, query: Record<string, string>) {
 }
 
 /** 지금 받아 온다. 받은 해가 비어 있으면(아직 발표 전) 있던 자료를 지우지 않는다. 실패해도 이유를 남기고 다시 던진다. */
-export async function syncLocalHolidays(config: Config, now = Date.now(), send: typeof fetch = fetch): Promise<HolidaySyncResult> {
+export async function syncLocalHolidays(config: Config, now = Date.now(), send: typeof fetch = outward): Promise<HolidaySyncResult> {
   const key = config.holidayApiKey;
   if (!key) throw new RelayError("HOLIDAY_API_KEY_MISSING", "공휴일 API 인증키가 없습니다. config.json의 holidayApiKey에 공공데이터포털 인증키를 넣으세요.", 2, 409);
   const cache = readHolidayCache(config);
@@ -66,7 +67,7 @@ export async function syncLocalHolidays(config: Config, now = Date.now(), send: 
 
 /** 매일 서울 00:00에 동기화한다. 켤 때 자료가 없거나 하루 넘게 지났으면 곧바로 한 번 받는다. 인증키가 없거나 원격 모드면 아무것도 하지 않는다. */
 export function startHolidaySync(config: Config, options: { send?: typeof fetch; now?: () => number; startDelayMs?: number } = {}) {
-  if (config.mode === "remote" || !config.holidayApiKey) return { stop() {} };
+  if (config.mode === "remote" || !config.holidayApiKey || !trialAllows("external")) return { stop() {} };
   const now = options.now ?? Date.now;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;

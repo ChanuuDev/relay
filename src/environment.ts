@@ -22,7 +22,9 @@ export interface InstallMark {
   /** %LOCALAPPDATA%\RelayStage */
   root: string;
   candidate: string;
-  /** 설치할 때 본 운영 자리. 시험 환경이 이 안이나 바깥으로 겹치면 열지 않는다. */
+  /** 설치할 때 본 이 PC 사용자의 홈과 앱 자료 폴더. 시험 프로세스는 자기 홈만 보므로 운영 자리를 여기서 안다. */
+  production: { home: string; local: string };
+  /** 그 밖에 겹치면 안 되는 자리. 시험 환경이 이 안이나 바깥으로 겹치면 열지 않는다. */
   avoid: string[];
 }
 /** 시험 저장소 표식. 세대마다 하나다. */
@@ -61,7 +63,9 @@ export function linkedPart(root: string, target: string): string | null {
 }
 
 export interface ProductionPaths { data: string; bin: string; app: string; webview: string }
-export function productionPaths(home = homedir(), local = process.env.LOCALAPPDATA || path.join(home, "AppData", "Local")): ProductionPaths {
+export function productionPaths(): ProductionPaths {
+  const { mark } = environment();
+  const home = mark?.production.home ?? homedir(), local = mark?.production.local ?? (process.env.LOCALAPPDATA || path.join(home, "AppData", "Local"));
   return { data: path.join(home, ".relay"), bin: path.join(home, ".local", "bin"), app: path.join(local, "Programs", "RelayTauri"), webview: path.join(local, "RelayTauri") };
 }
 
@@ -83,6 +87,7 @@ function readMark(file: string): Record<string, unknown> | null {
 }
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{2,79}$/;
+const places = (value: unknown): value is InstallMark["production"] => ["home", "local"].every((key) => { const item = (value as Record<string, unknown> | null)?.[key]; return typeof item === "string" && path.isAbsolute(item); });
 const name = (value: unknown): value is string => typeof value === "string" && ID.test(value);
 
 let cached: { kind: EnvironmentKind; mark: InstallMark | null } | undefined;
@@ -97,7 +102,7 @@ export function environment(): { kind: EnvironmentKind; mark: InstallMark | null
   if (raw.schemaVersion !== 1) return refuse("모르는 형식의 환경 표식입니다. 자료를 열지 않았습니다.");
   if (raw.environment === "build") return (cached = { kind: "build", mark: null });
   if (raw.environment !== "staging" || !name(raw.id) || !name(raw.candidate) || typeof raw.root !== "string" || !path.isAbsolute(raw.root) ||
-    !Array.isArray(raw.avoid) || !raw.avoid.every((item) => typeof item === "string" && path.isAbsolute(item))) return refuse("모르는 환경 표식입니다. 자료를 열지 않았습니다.");
+    !Array.isArray(raw.avoid) || !raw.avoid.every((item) => typeof item === "string" && path.isAbsolute(item)) || !places(raw.production)) return refuse("모르는 환경 표식입니다. 자료를 열지 않았습니다.");
   return (cached = { kind: "staging", mark: raw as unknown as InstallMark });
 }
 /** 시험이 표식을 바꿔 가며 볼 때만 쓴다. */

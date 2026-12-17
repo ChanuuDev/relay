@@ -41,6 +41,11 @@ import mobileApp512 from "./public/icons/mobile/app-512.png" with { type: "file"
 import mobileMaskable192 from "./public/icons/mobile/maskable-192.png" with { type: "file" };
 import mobileMaskable512 from "./public/icons/mobile/maskable-512.png" with { type: "file" };
 import mobileAppleTouch from "./public/icons/mobile/apple-touch-180.png" with { type: "file" };
+import stage192 from "./public/icons/stage/app-192.png" with { type: "file" };
+import stage512 from "./public/icons/stage/app-512.png" with { type: "file" };
+import stageMaskable192 from "./public/icons/stage/maskable-192.png" with { type: "file" };
+import stageMaskable512 from "./public/icons/stage/maskable-512.png" with { type: "file" };
+import stageAppleTouch from "./public/icons/stage/apple-touch-180.png" with { type: "file" };
 import mobileBadge from "./public/icons/mobile/badge-96.png" with { type: "file" };
 import iconSessions from "./public/icons/sessions.png" with { type: "file" };
 import iconCommand from "./public/icons/command.png" with { type: "file" };
@@ -116,6 +121,14 @@ export function mobileManifest() {
   }, null, 2);
 }
 
+/** 시험 화면의 매니페스트(theme.js가 바꿔 단다). 이름·ID·아이콘이 달라 설치한 운영 앱과 나란히 있어도 헷갈리지 않는다. */
+export function stageManifest() {
+  return JSON.stringify({
+    ...JSON.parse(manifest) as Record<string, unknown>, id: "/?relay=staging", name: "Relay 시험", short_name: "Relay 시험", description: "Relay의 시험 환경. 운영 자료와 이어지지 않습니다.", theme_color: "#EA580C",
+    icons: (["any", "maskable"] as const).flatMap((purpose) => [192, 512].map((size) => ({ src: `/icons/stage/${purpose === "any" ? "app" : "maskable"}-${size}.png`, sizes: `${size}x${size}`, type: "image/png", purpose }))),
+  }, null, 2);
+}
+
 // Bun's ambient *.html type describes HTML bundles, but the explicit text loader returns a string.
 export const assets = new Map<string, Asset>([
   ["/icon.svg", { body: icon, type: "image/svg+xml" }],
@@ -127,6 +140,7 @@ export const assets = new Map<string, Asset>([
   ["/mobile/install", { body: installHtml as unknown as string, type: "text/html; charset=utf-8" }],
   ["/install.js", { body: installJs, type: "text/javascript; charset=utf-8" }],
   ["/mobile.webmanifest", { body: mobileManifest(), type: "application/manifest+json; charset=utf-8" }],
+  ["/stage.webmanifest", { body: stageManifest(), type: "application/manifest+json; charset=utf-8" }],
   ["/sw.js", { body: serviceWorker, type: "text/javascript; charset=utf-8" }],
   // 독바 창(Windows 앱의 독바 분리 모드)과 그에 딸린 「독바 설정」·펼친 폴더 창.
   ["/dock", dockPage("data-dock-window", "Relay 독바")],
@@ -167,6 +181,11 @@ export const assets = new Map<string, Asset>([
   ["/icons/mobile/maskable-512.png", image(mobileMaskable512, "image/png")],
   ["/icons/mobile/apple-touch-180.png", image(mobileAppleTouch, "image/png")],
   ["/icons/mobile/badge-96.png", image(mobileBadge, "image/png")],
+  ["/icons/stage/app-192.png", image(stage192, "image/png")],
+  ["/icons/stage/app-512.png", image(stage512, "image/png")],
+  ["/icons/stage/maskable-192.png", image(stageMaskable192, "image/png")],
+  ["/icons/stage/maskable-512.png", image(stageMaskable512, "image/png")],
+  ["/icons/stage/apple-touch-180.png", image(stageAppleTouch, "image/png")],
   ["/icons/sessions.png", image(iconSessions, "image/png")],
   ["/icons/command.png", image(iconCommand, "image/png")],
   ["/icons/settings.png", image(iconSettings, "image/png")],

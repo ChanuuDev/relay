@@ -6,6 +6,7 @@ import { createApp } from "./app.js";
 import { AuthService } from "./auth/auth.service.js";
 import { connectPostgres, migratePostgres, schema, type Db } from "./db/database.js";
 import type { RelayEnvironment } from "@relay/core";
+import type { Outbound } from "./config.js";
 export { claimDatabase } from "./db/environment.js";
 import { DevicesService } from "./devices/devices.service.js";
 import { StorageService } from "./storage/storage.service.js";
@@ -27,6 +28,8 @@ export interface LocalServiceOptions {
   environment?: RelayEnvironment;
   /** 모든 응답에 실을 정체(환경·시작 시각). 이 서비스를 끄거나 이어받기 전에 대조한다. */
   headers?: Record<string, string>;
+  /** 시험 환경에서 켠 바깥 호출 */
+  stagingAllow?: Outbound[];
 }
 
 export interface LocalIdentity { token: string; deviceId: string; backendId: string }
@@ -35,7 +38,7 @@ export interface LocalIdentity { token: string; deviceId: string; backendId: str
 export const migrateLocal = (migratorUrl: string, folder: string) => migratePostgres(migratorUrl, folder);
 
 const serverConfig = (options: LocalServiceOptions) => ({ databaseUrl: null, port: options.port, retentionDays: options.retentionDays, filesRoot: null, build: options.build, bootstrapUser: "relay", logLevel: "warn" as const,
-  holidayApiKey: options.holidayApiKey ?? null, local: true, environment: options.environment ?? ("production" as const) });
+  holidayApiKey: options.holidayApiKey ?? null, local: true, environment: options.environment ?? ("production" as const), stagingAllow: options.stagingAllow ?? [] });
 
 /**
  * 처음 준비할 때 이 PC의 사용자·기기·토큰을 만든다. 이미 있는 DB에 다시 부르면 사용자와 같은 이름의 기기를 이어 쓰고 토큰만 새로 낸다

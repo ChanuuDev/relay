@@ -1,5 +1,6 @@
 import { botDeliveryMessage, type BotDelivery, type BotProfile, type BotTarget } from "@relay/core";
 import type { StoredBotProfileSecret } from "../blueprint/blueprint.store";
+import { outward } from "../staging";
 import type { BotAdapter, BotAdapterHealth, BotChatReceipt, BotChatSendRequest, BotDeliveryReceipt, BotDeliveryRequest } from "./types";
 
 type Soon<T> = T | Promise<T>;
@@ -29,7 +30,7 @@ export class WebhookBotAdapter implements BotAdapter {
 
   constructor(
     private readonly store: WebhookProfileProvider,
-    private readonly send: typeof fetch = fetch,
+    private readonly send: typeof fetch = outward,
   ) {}
 
   async health(): Promise<BotAdapterHealth> {

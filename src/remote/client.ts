@@ -4,6 +4,7 @@ import path from "node:path";
 import { errorFromBody, STORE_HEADER, storeRefText } from "@relay/core";
 import type { Config, RemoteConfig } from "../config";
 import { RelayError } from "../errors";
+import { trialAllows } from "../staging";
 import { ensureLocal } from "../storage/local-runtime";
 import { guardRemote } from "./guard";
 
@@ -80,6 +81,9 @@ export class RemoteClient {
   }
   /** 프로세스 간 단일 소비자. 중단된 프로세스의 잠금만 회수한다. */
   async flush(wanted?: string): Promise<{ delivered?: boolean; value?: unknown; error?: RelayError; sent: number }> {
+    // 시험 환경은 방금 쓴 것만 보내고, 남아 있던 대기열은 켜기 전에는 다시 보내지 않는다.
+    const held = !trialAllows("retry");
+    if (held && !wanted) return { sent: 0 };
     const lock = path.join(this.directory, ".lock");
     mkdirSync(this.directory, { recursive: true, mode: 0o700 });
     try { mkdirSync(lock); writeFileSync(path.join(lock, "pid"), String(process.pid)); }
@@ -95,6 +99,7 @@ export class RemoteClient {
     const result: { delivered?: boolean; value?: unknown; error?: RelayError; sent: number } = { sent: 0 };
     try {
       for (const name of this.list().pending) {
+        if (held && name !== wanted) continue;
         if (Date.now() >= this.deadline) break;
         const file = path.join(this.directory, name);
         let item: Pending;

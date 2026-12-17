@@ -5,6 +5,7 @@ import path from "node:path";
 import type { StorageInfo } from "@relay/core";
 import { version } from "../../package.json";
 import { RelayError } from "../errors";
+import { trial } from "../staging";
 import { checkPort, environment, environmentLabel, isBuild, isStaging, productionInstalled, productionPorts } from "../environment";
 import { checkSameEnvironment, ENVIRONMENT_HEADER, probe, STARTED_HEADER, startDetached, stopServer } from "../web/control";
 import { startedAt } from "../process-info";
@@ -70,7 +71,8 @@ function migrationsFolder(dataDirectory: string): string {
 
 const server = () => import("@relay/server/local");
 const serviceOptions = (access: DatabaseAccess, port: number, retentionDays: number, holidayApiKey?: string) => ({ databaseUrl: access.databaseUrl, port, build: buildName(), retentionDays, holidayApiKey: holidayApiKey ?? null,
-  environment: environment().kind, headers: { [ENVIRONMENT_HEADER]: environmentLabel(), [STARTED_HEADER]: String(startedAt) } });
+  environment: environment().kind, headers: { [ENVIRONMENT_HEADER]: environmentLabel(), [STARTED_HEADER]: String(startedAt) },
+  stagingAllow: (["push", "external"] as const).filter((name) => trial()?.on.includes(name)) });
 
 export interface SetupInput { runtime: LocalRuntime; databaseUrl?: string; migratorUrl?: string; archive?: string; retentionDays?: number; log?: (line: string) => void }
 

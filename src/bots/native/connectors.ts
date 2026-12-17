@@ -8,6 +8,7 @@ import {
   type ConnectorService, type ConnectorsResponse,
 } from "@relay/core";
 import { RelayError } from "../../errors";
+import { outward, requireTrial } from "../../staging";
 import { localDirectory, writeJson } from "../../storage/profile";
 
 /**
@@ -103,7 +104,7 @@ export class Connectors {
   constructor(dataDirectory: string, options: ConnectorOptions = {}) {
     this.root = connectorsRoot(dataDirectory);
     this.file = path.join(this.root, "registry.json");
-    this.fetcher = options.fetch ?? fetch;
+    this.fetcher = options.fetch ?? outward;
     this.env = options.env ?? process.env;
     this.now = options.now ?? Date.now;
   }
@@ -290,6 +291,7 @@ export class Connectors {
   /** 동의 화면의 주소를 만든다. redirectUri는 이 PC의 루프백 주소여야 한다. */
   begin(input: ConnectorConnectInput, redirectUri: string): ConnectorConnectResponse {
     if (!/^http:\/\/127\.0\.0\.1:\d{2,5}\//.test(redirectUri)) throw new RelayError("INVALID_ARGUMENT", "계정 연결은 이 PC의 Relay 화면에서만 할 수 있습니다.");
+    requireTrial("external");
     const app = this.app(input.service), data = this.read(), now = this.now();
     const again = input.account ? data.accounts.find((account) => account.id === input.account) : undefined;
     if (input.account && (!again || again.service !== input.service)) throw new RelayError("NOT_FOUND", "다시 연결할 계정을 찾을 수 없습니다.", 3, 404);

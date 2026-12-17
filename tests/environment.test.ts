@@ -28,7 +28,7 @@ afterEach(() => {
 });
 const installMark = (change: Record<string, unknown> = {}) => {
   const file = path.join(dir, "mark.json");
-  writeFileSync(file, JSON.stringify({ schemaVersion: 1, environment: "staging", id: "trial-one", root: stage, candidate: "c-2.12.0-000000000000-1", avoid: [], ...change }));
+  writeFileSync(file, JSON.stringify({ schemaVersion: 1, environment: "staging", id: "trial-one", root: stage, candidate: "c-2.12.0-000000000000-1", production: { home, local: path.join(home, "local") }, avoid: [], ...change }));
   Object.assign(process.env, { RELAY_TEST_INSTALL_MARK: file, RELAY_USER_HOME: path.join(stage, "home"), RELAY_SKIP_HOOK_INSTALL: "1" });
   forgetEnvironment();
 };

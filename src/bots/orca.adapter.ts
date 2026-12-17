@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { botDeliveryMessage, isChatNoReply, type BotChat, type BotDelivery, type BotTarget, type ChatActivity, type ChatStep, type ChatStepState } from "@relay/core";
 import type { OrcaBotConfig } from "../config";
+import { isStaging } from "../environment";
 import type { BotAdapter, BotAdapterHealth, BotChatReceipt, BotChatSendRequest, BotChatSyncRequest, BotChatUpdate, BotDeliveryReceipt, BotDeliveryRequest } from "./types";
 
 const STRIP_ORCA_ENV = [
@@ -57,6 +58,8 @@ export async function defaultRunner(executable: string, args: string[], options:
 }
 
 export function resolveOrcaExecutable(configured?: string | null): string | null {
+  // Orca는 사용자가 평소 쓰는 앱이다. 시험 환경이 그 앱의 봇에게 말을 걸지 않는다.
+  if (isStaging()) return null;
   const candidates: Array<string | undefined | null> = [
     process.env.RELAY_ORCA_CLI,
     configured,

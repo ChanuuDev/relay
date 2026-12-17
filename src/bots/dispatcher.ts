@@ -2,6 +2,7 @@ import { compileBlueprint, deliveryWorkflow, type Blueprint, type BotDelivery, t
 import type { Config } from "../config";
 import { RemoteClient } from "../remote/client";
 import { RemoteSessions } from "../remote/sessions";
+import { trialAllows } from "../staging";
 import type { BotRegistry } from "./registry";
 
 const REPORT_INTERVAL_MS = 60_000;
@@ -16,6 +17,7 @@ export const REMOTE_REFUSED = "이 PC의 Relay 봇은 다른 기기에서 온 �
  * 그 밖의 어댑터는 Orca와 같다.
  */
 function acceptsRemote(config: Config, adapterId: string): boolean {
+  if (!trialAllows("deliveries")) return false;
   return adapterId === "native" ? config.bots?.native?.acceptRemote === true : config.bots?.orca?.acceptRemote !== false;
 }
 

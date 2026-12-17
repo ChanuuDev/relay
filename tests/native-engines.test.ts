@@ -266,7 +266,8 @@ describe("봇의 지침", () => {
     for (const engine of ["claude", "codex", "antigravity", "grok"] as const) {
       const full = botInstructions(bot({ engine, level: "full" }), carry);
       expect(full).not.toContain("집 폴더만");
-      expect(full).not.toContain("다른 길로 돌아가지 말고");
+      // 작업 권한으로 막힌다는 안내는 없다(감춘 Relay 자료에 대한 한 줄은 어느 수준에서나 싣는다).
+      expect(full).not.toMatch(/(막힌|거부된|거절된) 일은 다른 길로/);
       expect(full).toContain("사용자가 요청한 경로");
       const plan = botInstructions(bot({ engine, level: "read" }), carry);
       expect(plan).toContain("플랜");

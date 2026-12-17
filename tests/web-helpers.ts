@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,6 +15,24 @@ export const spawnEnv = { ...process.env, RELAY_BOT_ID: undefined, RELAY_RUN_ID:
 /** 테스트마다 새 저장소·포트·서버를 쓴다. 값은 beforeEach에서 채운다. */
 export const env = { dir: "", port: 0, url: "" };
 let server: ChildProcess | undefined;
+/** 시험 표식을 단 사본으로 서버를 띄울 때의 실행 파일·저장소·환경 변수. null이면 dist의 빌드를 그대로 쓴다. */
+let trial: { binary: string; data: string; env: Record<string, string> } | null = null;
+
+/**
+ * useRelayServer에 넘기면 시험 환경(스테이징)의 실행 파일과 저장소로 서버를 띄운다. 전용 실행기가 만드는 자리와 같은 모양이다.
+ * 운영 홈 노릇을 하는 빈 폴더를 함께 만들어, 시험 서버가 그 폴더를 건드렸는지 볼 수 있다.
+ */
+export async function trialInstall(): Promise<() => Promise<void>> {
+  const stage = path.join(env.dir, "stage"), cli = path.join(stage, "releases", "c-trial", "cli"), data = path.join(stage, "data", "gen-1"), home = path.join(stage, "home"), everyday = path.join(env.dir, "everyday");
+  for (const folder of [cli, data, home, path.join(everyday, ".relay"), path.join(stage, "files")]) mkdirSync(folder, { recursive: true });
+  const file = path.join(cli, path.basename(binary));
+  copyFileSync(binary, file);
+  const mark = { schemaVersion: 1, environment: "staging", id: "trial-one" };
+  writeFileSync(path.join(cli, "relay-environment.json"), JSON.stringify({ ...mark, root: stage, candidate: "c-trial", production: { home: everyday, local: path.join(everyday, "AppData", "Local") }, avoid: [] }));
+  writeFileSync(path.join(data, "relay-environment.json"), JSON.stringify({ ...mark, generation: "gen-1" }));
+  trial = { binary: file, data, env: { RELAY_USER_HOME: home } };
+  return async () => { trial = null; };
+}
 
 export function cli(args: string[]) {
   const result = spawnSync(binary, [...args, "--data-dir", env.dir, "--json"], { cwd: env.dir, encoding: "utf8", timeout: 10000, env: spawnEnv });
@@ -60,7 +78,7 @@ export async function freePort(): Promise<number> {
 
 /** 서버를 띄우고 health가 200이 될 때까지 wait밀리초 기다린다. 그 안에 뜨지 않으면 false. */
 async function start(wait: number): Promise<boolean> {
-  const child = spawn(binary, ["web", "--data-dir", env.dir, "--port", String(env.port)], { cwd: env.dir, windowsHide: true, stdio: "pipe", env: spawnEnv });
+  const child = spawn(trial?.binary ?? binary, ["web", "--data-dir", trial?.data ?? env.dir, "--port", String(env.port)], { cwd: env.dir, windowsHide: true, stdio: "pipe", env: { ...spawnEnv, ...trial?.env } });
   server = child;
   let logs = ""; child.stderr?.on("data", chunk => { logs += chunk; });
   for (const deadline = Date.now() + wait; Date.now() < deadline;) {

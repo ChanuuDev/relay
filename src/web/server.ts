@@ -5,6 +5,7 @@ import type { Config } from "../config";
 import { openDatabase } from "../db/database";
 import { checkServe, environment } from "../environment";
 import { errorBody, RelayError } from "../errors";
+import { trialAllows } from "../staging";
 import { SessionRepository } from "../session/session.repository";
 import { SessionService } from "../session/session.service";
 import { exportFileName, MAX_FILE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_BYTES, NOTE_FILES_PATH, NOTE_IMAGES_PATH, NoteStore, noteFileInfo, parseBatch, parseExport, parseExportImages, parseFileUpload, parseImageUpload } from "../notes/notes.store";
@@ -597,7 +598,7 @@ export function startServer(config: Config) {
       if (receipt) local.blueprints.updateDelivery(id, receipt);
     })().catch(() => { /* 화면이 다시 물을 때 적는다. */ });
   });
-  if (executor) { executor.start(); void outbox?.flush().catch(() => {}); }
+  if (executor) { executor.start(); if (trialAllows("retry")) void outbox?.flush().catch(() => {}); }
   else {
     // 서버가 꺼진 사이에 끝났거나 아직 도는 봇의 차례에 다시 붙고, 줄 서 있던 차례를 잇는다.
     try { nativeBots.runner.start(); } catch { /* 봇 실행기가 서지 못해도 화면은 연다. */ }
