@@ -3,10 +3,12 @@
   "version": "2.11.1",
   "private": true,
   "scripts": {
-    "build": "cargo build --locked --release",
-    "test": "cargo test --locked && cargo build --locked && cd .. && bun scripts/full-speed.ts node desktop-tauri/trial.mjs --live",
+    "build": "cd .. && bun scripts/dev-run.ts cargo build --locked --release --manifest-path desktop-tauri/Cargo.toml",
+    "test": "cd .. && bun scripts/full-speed.ts npm run test:steps -w @relay/desktop",
+    "test:steps": "cargo test --locked && cargo build --locked && cd .. && node desktop-tauri/trial.mjs --live",
     "test:stage": "cd .. && bun scripts/full-speed.ts node desktop-tauri/stage-trial.mjs",
     "check": "npm test",
-    "dist": "npm run build && node package.cjs"
+    "dist": "cd .. && bun scripts/dev-run.ts npm run dist:steps -w @relay/desktop",
+    "dist:steps": "npm run build && node package.cjs"
   }
 }

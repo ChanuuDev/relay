@@ -1,6 +1,6 @@
-import { spawn } from "node:child_process";
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { runHidden } from "./hidden-desktop";
+import { guarded, kindOf, runGuarded, runPlain } from "../src/load/run";
+import { launch } from "../src/load/windows";
 
 // 검증 명령을 제 속도로 돌린다: bun scripts/full-speed.ts <명령> [인자…]
 //
@@ -70,16 +70,15 @@ if (!command) {
   console.error("usage: bun scripts/full-speed.ts <command> [args...]");
   process.exit(2);
 }
-// 시험이 띄우는 창이 사용자 화면에 뜨지 않게, 이 스크립트를 보이지 않는 데스크톱에서 다시 띄워 거기서 돌린다.
-const hidden = await runHidden([process.execPath, import.meta.path, command, ...args]);
-if (hidden !== null) process.exit(hidden);
+// 시험이 띄우는 창(데스크톱 앱 시험의 Tauri 창, 콘솔 창)이 사용자 화면에 뜨거나 초점을 가져가지 않게, 이 스크립트를 보이지 않는 Windows 데스크톱에서
+// 다시 띄워 거기서 돌린다. 그 아래에 생기는 프로세스는 같은 데스크톱을 물려받는다. 부하의 상한도 이때 함께 건다(src/load): 전원 조절을 꺼도 상한은 남는다.
+const HIDDEN = "RELAY_HIDDEN_DESKTOP";
+if (process.platform === "win32" && !process.env[HIDDEN]) {
+  const again = [process.execPath, import.meta.path, command, ...args], options = { desktop: "RelayTest", env: { [HIDDEN]: "1" } };
+  process.exit(guarded() ? await runGuarded(again, { ...options, ...kindOf([command, ...args]), label: [command, ...args].join(" ").slice(0, 80) })
+    : await launch(again, { desktop: options.desktop, env: { ...process.env, ...options.env } }).exited);
+}
 const stop = release();
-const env = { ...process.env, [NESTED]: "1" };
-// Windows의 npm·playwright는 .cmd라 셸을 거쳐야 한다. 빈칸이나 한글이 든 인자(-g "메모 그래프")는 따옴표로 묶어 넘긴다.
-const quote = (value: string) => (/^[\w@%+=:,./\\-]+$/.test(value) ? value : `"${value.replace(/"/g, '\\"')}"`);
-// cmd는 명령 이름의 /를 옵션으로 읽으므로(node_modules/bun/bin/bun.exe) 실행 파일 경로만 \로 바꾼다.
-const child = process.platform === "win32"
-  ? spawn([command.replace(/\//g, "\\"), ...args].map(quote).join(" "), { stdio: "inherit", shell: true, env })
-  : spawn(command, args, { stdio: "inherit", env });
-child.on("error", (error) => { stop(); console.error(String(error)); process.exit(1); });
-child.on("exit", (code, signal) => { stop(); process.exit(code ?? (signal ? 1 : 0)); });
+const code = await runPlain([command, ...args], { ...process.env, [NESTED]: "1" });
+stop();
+process.exit(code);

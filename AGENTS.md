@@ -52,6 +52,7 @@ Relay의 버전은 SemVer(`MAJOR.MINOR.PATCH`, `X.Y.Z`)를 따르며, 루트 `pa
 
 - **Playwright 테스트는 무조건 헤드리스 모드로, 백그라운드에서 돌린다.** 사용자 화면에 창이 뜨거나 깜빡이거나 초점을 빼앗으면 안 된다. `--headed`·`--ui`·`--debug`·`PWDEBUG`·`headless: false`를 쓰지 않는다. 화면 확인용 스크린샷을 찍을 때도 같다.
 - **Tauri(데스크톱 앱) 시험**은 헤드리스 모드가 없으므로 사용자에게 보이지 않는 Windows 데스크톱에서 돌린다. `npm run check`와 `npm test -w @relay/desktop`이 `scripts/full-speed.ts`를 거쳐 그렇게 띄운다. 이 명령을 거치지 않고 electron이나 데스크톱 시험을 직접 띄우지 않는다.
+- **무거운 명령은 개발용 실행기를 거친다.** `npm run build`·`npm test`·`npm run test:web`·`npm run check`와 데스크톱 명령은 이미 거친다. `cargo`·`bun test` 파일 지정·자료 복원처럼 따로 부르는 것은 `bun scripts/dev-run.ts <명령>`(창을 띄우는 시험은 `bun scripts/full-speed.ts <명령>`)으로 부른다. 사용자가 같은 PC에서 Relay를 쓰고 있으므로 CPU 25%·메모리 35% 상한을 끄거나 올리지 않는다. 부하 때문에 멈췄다는 안내(종료 코드 75)가 나오면 되풀이하지 말고 사용자에게 알린다.
 
 ## 작업 마무리 지침
 

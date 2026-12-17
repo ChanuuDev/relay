@@ -4,6 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { assetUrl, fetchIndex } from "../../src/release/source";
 import { changedComponents, currentRelease, judge, type Candidate, type ReleaseIndex, type Verification } from "../../src/release/manifest";
+import { pour, POUR } from "../../src/load/pour";
 import { fileRecord } from "./components";
 import { loadIndex } from "./index-file";
 import { REQUIRED } from "./required";
@@ -71,8 +72,7 @@ if (action === "list") {
     const response = await fetch(assetUrl(process.env.RELAY_RELEASE_BASE!, component.version, file.name));
     if (!response.ok) throw new Error(`${file.name}을 받지 못했습니다(HTTP ${response.status}).`);
     const target = path.join(out, file.name), part = `${target}.part`;
-    writeFileSync(part, new Uint8Array(await response.arrayBuffer()));
-    if (fileRecord(part).sha256 !== file.sha256) { rmSync(part); throw new Error(`운영 목록과 다른 파일입니다: ${file.name}`); }
+    if ((await pour(response.body!, part, { perSecond: POUR.download })).sha256 !== file.sha256) { rmSync(part); throw new Error(`운영 목록과 다른 파일입니다: ${file.name}`); }
     rmSync(target, { force: true });
     writeFileSync(target, readFileSync(part)); rmSync(part);
   }
@@ -82,7 +82,13 @@ if (action === "list") {
 } else if (action === "pull") {
   const id = candidateId(), out = path.join(root, "dist", "candidates", id);
   mkdirSync(out, { recursive: true });
-  gh(["release", "download", id, "--dir", out, "--clobber"]);
+  // 초안의 파일은 로그인이 있어야 받는다. gh의 출력을 조금씩 읽어, 쓰고 있는 Relay의 회선과 디스크를 차지하지 않게 한다.
+  for (const asset of (JSON.parse(gh(["release", "view", id, "--json", "assets"])) as { assets: { name: string; apiUrl: string }[] }).assets) {
+    if (path.basename(asset.name) !== asset.name) throw new Error(`받을 수 없는 파일 이름입니다: ${asset.name}`);
+    const child = Bun.spawn(["gh", "api", "-H", "Accept: application/octet-stream", asset.apiUrl], { cwd: root, stdout: "pipe", stderr: "ignore", windowsHide: true });
+    await pour(child.stdout, path.join(out, asset.name), { perSecond: POUR.download });
+    if (await child.exited !== 0) throw new Error(`${asset.name}을 받지 못했습니다.`);
+  }
   const item = JSON.parse(readFileSync(path.join(out, "candidate.json"), "utf8")) as Candidate;
   for (const component of Object.values(item.components)) for (const file of component.files ?? []) if (fileRecord(path.join(out, file.name)).sha256 !== file.sha256) throw new Error(`후보를 만들 때와 다른 파일입니다: ${file.name}`);
   console.log(`후보 파일을 받았습니다: ${path.relative(root, out)}`);

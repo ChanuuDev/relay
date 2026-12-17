@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { checkStagingRoot, contains, environment, linkedPart, MARK_FILE, readDataMark, STAGING_PORT, type DataMark, type InstallMark } from "../environment";
 import { RelayError } from "../errors";
+import { pour, POUR } from "../load/pour";
 import { hashFile } from "../release/cli";
 import type { Candidate, FileRecord } from "../release/manifest";
 import { readTrial } from "../staging";
@@ -141,7 +142,7 @@ export class Stage {
     removeTree(part);
     const item: StagedCandidate = { id, version: info.version, commit: info.revision, kind: listed ? "candidate" : "build", desktop: parts.length > 1, installedAt: new Date().toISOString(), files: hashes };
     try {
-      for (const file of parts) { const to = path.join(part, file.to); mkdirSync(path.dirname(to), { recursive: true }); copyFileSync(file.from, to); }
+      for (const file of parts) await pour(file.from, path.join(part, file.to), { perSecond: POUR.copy });
       for (const [index, file] of parts.entries()) if (await hashFile(path.join(part, file.to)) !== hashes[index]!.sha256) refuse(`옮기는 동안 파일이 달라졌습니다: ${hashes[index]!.name}`);
       for (const folder of new Set(parts.map((file) => path.dirname(file.to)))) writeJson(path.join(part, folder, MARK_FILE), this.mark(state, id));
       if (listed) writeJson(path.join(part, "candidate.json"), listed);

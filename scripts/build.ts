@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { version } from "../package.json";
 import { buildWeb } from "./build-web";
 
@@ -18,4 +18,6 @@ const result = await Bun.build({ entrypoints: ["src/index.ts"], compile: { outfi
 if (!result.success) { for (const log of result.logs) console.error(log); process.exit(1); }
 // 개발 산출물이라는 표식(src/environment.ts). 이 폴더에서 바로 띄운 relay는 설치해 쓰는 운영 자료와 훅을 건드리지 못한다.
 writeFileSync("dist/relay-environment.json", `${JSON.stringify({ schemaVersion: 1, environment: "build" })}\n`);
+// 앞선 빌드로 봇을 시험하며 생긴 실행 파일 사본(src/bots/native/runner.ts). 도는 중이면 지워지지 않고, 다음 빌드 때 다시 본다.
+for (const name of readdirSync("dist")) if (/^relay-worker-\d+(\.exe)?$/.test(name)) try { unlinkSync(`dist/${name}`); } catch { /* 아직 쓰는 중이다 */ }
 console.log(`Built ${outfile}`);

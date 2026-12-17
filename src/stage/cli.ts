@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Command } from "commander";
 import { realPath } from "../environment";
 import { invalid, RelayError } from "../errors";
+import { Queue } from "../load/queue";
 import { isTrialSwitch, launchEnv, TRIAL_SWITCHES, writeTrial, type TrialSettings } from "../staging";
 import { placeShortcut, removeShortcut } from "./shortcut";
 import { closeStage, needClosed, openStage, running } from "./run";
@@ -51,16 +52,21 @@ export function registerStage(program: Command) {
     .action(async (o: { force?: boolean }, c: Command) => { const { closed } = await closeStage(new Stage(), o); say(c, { closed }, closed ? "시험 환경을 닫았습니다." : "돌고 있는 시험 환경이 없습니다."); });
   stage.command("status").description("시험 환경의 후보·자료·켠 기능").action(async (_o, c: Command) => {
     const at = new Stage(), state = at.state();
-    if (!state) return say(c, { root: at.root, installed: false }, `시험 환경이 없습니다.\n자리: ${at.root}\n만들기: relay stage install <후보 폴더>`);
+    // 개발 작업이 쉬거나 멈춘 까닭은 쓰고 있는 Relay가 아니라 여기에만 보인다.
+    const queue = new Queue(), turns = queue.list(), stopped = queue.stopped(); queue.close();
+    const load = { turns: turns.map(({ label, running, since }) => ({ label, running: !!running, since })), stopped };
+    const work = [...(turns.length ? ["개발 작업", ...turns.map((turn) => `  ${turn.running ? "도는 중" : "기다림"}: ${turn.label}`)] : []), ...(stopped.length ? ["부하 때문에 멈춘 작업", ...stopped.map((item) => `  ${item.label} · ${item.count}번 · ${item.reason}`)] : [])];
+    if (!state) return say(c, { root: at.root, installed: false, load }, [`시험 환경이 없습니다.\n자리: ${at.root}\n만들기: relay stage install <후보 폴더>`, ...work].join("\n"));
     const now = await running(at, state), candidates = at.candidates(), generations = at.generations();
     const trial = state.generation ? at.trial(state.generation) : null, port = state.generation ? at.port(state.generation) : null;
     const on = now.server !== null || now.desktop.length > 0;
-    say(c, { installed: true, root: at.root, id: state.id, candidate: state.candidate, generation: state.generation, previous: state.previous, port, running: now, trial, candidates, generations }, [
+    say(c, { installed: true, root: at.root, id: state.id, candidate: state.candidate, generation: state.generation, previous: state.previous, port, running: now, trial, candidates, generations, load }, [
       `시험 환경 ${on ? `열림 · ${now.desktop.length ? "앱" : "서버만"}${now.version ? ` · Relay ${now.version}` : ""}${port ? ` · http://127.0.0.1:${port}` : ""}` : "닫힘"}`,
       `자리: ${at.root}`, "",
       "후보", ...(candidates.length ? candidates.map((item) => `${item.id === state.candidate ? "* " : "  "}${item.id} · Relay ${item.version} · ${when(item.installedAt)}${item.kind === "build" ? " · 임시 빌드" : ""}`) : ["  없음"]),
       "자료", ...(generations.length ? generations.map((item) => `${item.active ? "* " : "  "}${item.generation}${item.snapshot ? ` · 운영 자료 ${when(item.takenAt)} 기준` : " · 빈 자료로 시작"}${item.generation === state.previous ? " · 앞의 세대" : ""}`) : ["  없음(처음 열 때 만듭니다)"]),
       ...(trial ? ["켠 기능", `  봇: ${BOTS[trial.bots]}`, ...(trial.on.length ? trial.on.map((name) => `  ${TRIAL_SWITCHES[name]}`) : ["  그 밖에 켠 것이 없습니다"]), ...trial.folders.map((folder) => `  폴더 ${folder}`)] : []),
+      ...work,
     ].join("\n"));
   });
   stage.command("data [action] [generation]").description("시험 자료 세대: new(빈 세대) · use <세대> · back(앞의 세대로) · remove <세대>")

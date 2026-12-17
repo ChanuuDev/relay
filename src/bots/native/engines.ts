@@ -31,9 +31,6 @@ export type EngineTurn = {
 /** 실행기가 할 일: args로 띄우고, stdin을 표준 입력에 주고, settings·mcp를 파일로 적는다. */
 export type EngineCommand = { args: string[]; stdin: string; settings?: Record<string, unknown>; mcp?: string; /** 이 차례에만 더 줄 환경 변수. */ env?: Record<string, string> };
 
-/** 집 폴더가 아닌 곳(스페이스의 작업 디렉토리)에서 띄우는 차례인지. */
-export const startsApart = (turn: Pick<EngineTurn, "home" | "cwd">): boolean => Boolean(turn.cwd) && turn.cwd !== turn.home;
-
 /** 에이전트 CLI 하나를 봇으로 돌리는 법. */
 export type BotEngine = {
   id: NativeBotEngine;
