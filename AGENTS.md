@@ -73,6 +73,10 @@ Relay의 버전은 SemVer(`MAJOR.MINOR.PATCH`, `X.Y.Z`)를 따르며, 루트 `pa
 
 공개는 사용자가 시킬 때만 한다. 개발을 마쳤다는 이유로 공개를 제안하거나 시작하지 않는다.
 
+**배포를 위임한 경우** 이 PC에 개인 스킬 `relay-deploy`가 설정되어 있고 사용자가 이번 작업에서 “배포까지 해줘”처럼 운영 배포를 명시적으로 맡기면 해당 스킬을 사용한다. 이 경우에 한해 위 개발 단계의 제한에서 이번 일반 후보의 공개 요청, 해당 실행의 `production` 승인, 이 PC의 Relay 정상 종료·공개 Setup 설치·재실행을 허용한다. 서버만 요청했으면 PC 설치를 제외한다. 일반 개발·푸시·스테이징 요청에는 적용하지 않는다.
+
+사용자가 해당 후보를 직접 확인한 경우에만 `staging`을 기록한다. GitHub 보호 규칙은 유지하며 스킬이 직접 요청한 실행만 현재 계정의 권한으로 승인한다. 운영 목록 서명과 설치 파일 해시를 확인하고, 작업 중이거나 전송 대기가 있으면 앱을 종료하지 않는다. 권한이 없거나 설치가 거절되면 그 단계에서 멈추고 사유를 알린다.
+
 - 확인 기록이 있어야 공개할 수 있다. 일반 후보는 `upgrade`(운영 자료에서 올리기)·`clients`(옛 클라이언트)·`staging`(시험 앱에서 사람이 확인), 긴급 패치는 `staging` 대신 `reproduce`(고친 문제가 재현되지 않음)다. 확인하지 않은 것을 통과로 적지 않는다. `upgrade`와 `clients`는 후보가 만들어지면 GitHub의 `verify` 작업이 승인 없이 돌리고 기록까지 남긴다. `upgrade`는 운영 서버의 최근 백업을 서버 안 일회용 DB에 풀어 견주며, 자료는 서버 밖으로 나오지 않고 로그에는 달라진 자리만 적는다. 실패했거나 그 사이 운영이 바뀌었으면 까닭을 고친 뒤 `manage.ts verify --candidate <ID>`로 다시 부탁한다. `clients`를 이 PC에서 볼 때는 `bun scripts/full-speed.ts bun scripts/release/compat.ts clients`를 쓴다. 사용자가 GitHub에서 승인하는 것은 운영 공개 한 번뿐이다. 예시 자료만 쓴 `upgrade`는 CI가 이미 돌리며(`sample`) 실제 자료 확인을 대신하지 않는다. `staging`은 사용자가 시험 앱에서 본 뒤에만 남긴다.
 - `bun scripts/release/manage.ts show --candidate <ID>`로 판정을 보고, `manage.ts publish --candidate <ID>`로 공개를 부탁한다. GitHub의 `release` 작업이 다시 판정하고, 사용자가 `production` 환경에서 승인하면 서버(바뀐 구성만) → 파일 → 서명한 운영 목록 순서로 바뀐다. 후보 파일을 다시 빌드하지 않는다.
 - 잘못 나간 릴리스는 `manage.ts withdraw --release <ID> --reason <까닭>`으로 철회한다. 철회한 번호는 다시 쓰지 않는다.
