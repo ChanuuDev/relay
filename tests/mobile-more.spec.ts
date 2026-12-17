@@ -548,7 +548,7 @@ test("bots-skill: 성격을 지난 판으로 되돌리고, 스킬을 만들어 �
   await api(`/api/v1/bots/native/${bot.id}/soul`, { fixed: "- 한국어로 답합니다.", own: "- 길게 설명합니다." });
   await openMobile(page); await goApp(page, "Bots", "bots");
   const view = appView(page, "bots"), pane = view.locator(".botset-pane");
-  await view.locator(".m-split-main .bots-row", { hasText: "휴대폰 봇" }).tap();
+  await view.getByRole("button", { name: "휴대폰 봇 설정" }).tap();
   await pane.getByRole("tab", { name: "성격" }).tap();
   await expect(pane.getByLabel("자율 영역")).toHaveValue("- 길게 설명합니다.");
   // 변경 이력에서 지난 판을 읽고 되돌린다.
@@ -591,7 +591,7 @@ test("bots-materials: 봇에게서 폴더와 Task를 제외하고, 고치기를 
   const access = () => api(`/api/v1/bots/native/${bot.id}/access`);
   await openMobile(page); await goApp(page, "Bots", "bots");
   const view = appView(page, "bots"), pane = view.locator(".botset-pane"), picker = page.locator(".planner-picker"), list = pane.getByRole("list", { name: "제외한 자료" });
-  await view.locator(".m-split-main .bots-row", { hasText: "휴대폰 봇" }).tap();
+  await view.getByRole("button", { name: "휴대폰 봇 설정" }).tap();
   await pane.getByRole("tab", { name: "자료" }).tap();
   await expect(pane).toContainText("제외한 자료가 없습니다");
   await pane.getByRole("button", { name: "자료 제외" }).tap();
@@ -627,7 +627,7 @@ test("bots-memory: 기억의 범위를 골라 읽고, 봇의 기억을 프로젝
   await api(`/api/v1/bots/native/${bot.id}/memory`, { name: "빌드.md", text: "빌드는 npm run build" });
   await openMobile(page); await goApp(page, "Bots", "bots");
   const view = appView(page, "bots"), pane = view.locator(".botset-pane");
-  await view.locator(".m-split-main .bots-row", { hasText: "휴대폰 봇" }).tap();
+  await view.getByRole("button", { name: "휴대폰 봇 설정" }).tap();
   await pane.getByRole("tab", { name: "기억" }).tap();
   await expect(pane.getByLabel("빌드.md 내용")).toHaveValue("빌드는 npm run build");
   await pane.getByRole("button", { name: "빌드.md 다른 범위로 넘기기" }).tap();

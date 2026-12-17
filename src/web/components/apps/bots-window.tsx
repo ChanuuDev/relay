@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Bot, Check, Plus, Puzzle, RefreshCw, Save, Trash2 } from "lucide-react";
+import { AlertTriangle, Bot, Check, ChevronLeft, Plus, Puzzle, RefreshCw, Save, Trash2 } from "lucide-react";
 import { NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_LEVEL_LABELS, nativeBotSkillName, relativeTime } from "@relay/core";
 import { Window } from "../desktop/window";
 import { SplitView } from "../desktop/split-view";
@@ -14,9 +14,10 @@ import { errorText, isConflict, useNativeBots, type NativeBotSkill, type NativeB
 import { providerIcon } from "../../lib/planner";
 import { Heading, useMobileApp } from "../../mobile/slots";
 import { BotSettingsPane } from "./chat-bot-settings";
+import { BotsHome, openBotChat } from "./bots-home";
 import { sizeText } from "./chat-bot-self";
 
-/* Bots: 봇의 원본을 관리한다. 왼쪽에 봇과 스킬 보관함, 오른쪽에 고른 봇의 설정·성격·기억·스킬·예약.
+/* Bots: 봇의 원본을 관리한다. 처음에는 봇 전부를 보이는 메인(bots-home.tsx)이 열리고, 봇을 고르면 왼쪽에 봇과 스킬 보관함, 오른쪽에 그 봇의 설정·성격·기억·스킬·예약이 나온다.
    채팅의 봇 설정 창과 같은 구성 요소를 그리므로 어느 쪽에서 고쳐도 같은 봇이 바뀐다. */
 
 const REFRESH_EVERY = 8_000;
@@ -42,12 +43,14 @@ function BotsApp() {
     const timer = window.setInterval(read, REFRESH_EVERY);
     return () => window.clearInterval(timer);
   }, []);
-  // 넓은 화면에서는 빈 화면 대신 첫 봇을 보인다. 지워진 봇을 보고 있었으면 목록으로 돌아간다.
+  // 창을 닫았다 다시 열면 메인부터 보인다. 휴대폰은 뒤로 가기가 보던 자리로 돌아오므로 그대로 둔다.
+  const alive = useRef(false);
   useEffect(() => {
-    if (!loaded) return;
-    if (view.kind === "bot" && !items.some((bot) => bot.id === view.id)) show(!mobile && items[0] ? { kind: "bot", id: items[0].id } : { kind: "none" });
-    else if (view.kind === "none" && !mobile && items[0]) show({ kind: "bot", id: items[0].id });
-  }, [loaded, items, view, mobile, show]);
+    alive.current = true;
+    return () => { alive.current = false; if (!mobile) queueMicrotask(() => { if (!alive.current) show({ kind: "none" }); }); };
+  }, [mobile, show]);
+  // 지워진 봇을 보고 있었으면 메인으로 돌아간다.
+  useEffect(() => { if (loaded && view.kind === "bot" && !items.some((bot) => bot.id === view.id)) show({ kind: "none" }); }, [loaded, items, view, show]);
 
   if (available === false) return <div className="chat-empty chat-unavailable">
     <span className="chat-empty-icon"><Bot aria-hidden="true" /></span>
@@ -56,15 +59,17 @@ function BotsApp() {
       : <>봇은 봇이 있는 PC의 Relay가 맡습니다. 그 PC에서 Relay 앱이나 <code>relay web</code>으로 연 화면에서 써 주세요.</>}</span>
   </div>;
 
-  const main = view.kind === "none" && mobile ? <BotsSidebar lead /> : <BotsMain />;
+  // 메인에는 봇이 모두 나와 있으므로 왼쪽 목록을 두지 않는다. 휴대폰에서는 왼쪽 패널로 늘 열 수 있다.
+  if (view.kind === "none" && !mobile) return <section className="bots-main" aria-label="모든 봇"><BotsHome /></section>;
+  const main = view.kind === "none" ? <section className="bots-main" aria-label="모든 봇"><BotsHome /></section> : <BotsMain />;
   return <SplitView name="bots" label="봇과 스킬" className="bots-layout" defaultWidth={252} minWidth={204} maxWidth={380} minMain={440} mobile={{ title: "봇" }}
     side={<BotsSidebar />} main={main} />;
 }
 
 const levelLine = (bot: NativeBotView) => [NATIVE_BOT_ENGINE_LABELS[bot.engine], NATIVE_BOT_LEVEL_LABELS[bot.level]].join(" · ");
 
-/** 봇 목록과 스킬 보관함으로 가는 줄. lead는 이 목록이 화면의 본문일 때다(모바일의 첫 화면). 그때는 봇이 없으면 만드는 단추를 여기에 둔다. */
-function BotsSidebar({ lead = false }: { lead?: boolean }) {
+/** 봇 사이를 오가는 왼쪽 목록과 스킬 보관함으로 가는 줄. */
+function BotsSidebar() {
   const items = useNativeBots((state) => state.items);
   const skills = useNativeBots((state) => state.skills);
   const loaded = useNativeBots((state) => state.engines !== null);
@@ -81,7 +86,7 @@ function BotsSidebar({ lead = false }: { lead?: boolean }) {
 
   return <aside className="chat-sidebar bots-sidebar material-chrome" aria-label="봇과 스킬">
     <div className="chat-sidebar-head">
-      <span>봇</span>
+      <button type="button" className="bots-back" aria-current={view.kind === "none" ? "true" : undefined} title="모든 봇이 보이는 메인으로" onClick={() => show({ kind: "none" })}><ChevronLeft aria-hidden="true" />모든 봇</button>
       <div className="chat-sidebar-tools">
         <button type="button" className="chat-icon-button" aria-label="봇 만들기" title="Relay 봇 만들기" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" /></button>
         <button type="button" className="chat-icon-button" aria-label="봇 목록 새로 고침" title="새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
@@ -101,10 +106,6 @@ function BotsSidebar({ lead = false }: { lead?: boolean }) {
     </ul> : <div className="chat-empty chat-empty-side bots-empty-side">
       <span className="chat-empty-icon"><Bot aria-hidden="true" /></span>
       <strong>{loaded ? "아직 봇이 없습니다" : "봇을 찾는 중…"}</strong>
-      {loaded && lead && <>
-        <span>봇을 만들면 채팅과 스페이스에서 바로 부를 수 있습니다.</span>
-        <Button type="button" size="xs" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" />봇 만들기</Button>
-      </>}
     </div>}
     <div className="chat-sidebar-head bots-shelf-head"><span>보관함</span></div>
     <ul className="bots-list bots-shelf" aria-label="보관함">
@@ -124,14 +125,12 @@ function BotsMain() {
   const view = useBotsApp((state) => state.view);
   const show = useBotsApp((state) => state.show);
   const items = useNativeBots((state) => state.items);
-  const loaded = useNativeBots((state) => state.engines !== null);
   const bot = view.kind === "bot" ? items.find((item) => item.id === view.id) : undefined;
 
-  /** 만들기를 그만두거나 봇을 지웠으면 다른 봇을 보인다. */
-  const leave = (gone?: string) => { const next = useNativeBots.getState().items.find((item) => item.id !== gone); useBotsApp.getState().show(next ? { kind: "bot", id: next.id } : { kind: "none" }); };
-  const chat = (target: NativeBotView) => void openApp("chat", { bot: target.id, name: target.name, agent: NATIVE_BOT_ENGINE_LABELS[target.engine] });
+  /** 만들기를 그만두거나 봇을 지웠으면 메인으로 돌아간다. */
+  const leave = () => show({ kind: "none" });
   const events = {
-    onChanged: (changed: NativeBotView, what: "created" | "removed") => { if (what === "created") show({ kind: "bot", id: changed.id }); else leave(changed.id); },
+    onChanged: (changed: NativeBotView, what: "created" | "removed") => { if (what === "created") show({ kind: "bot", id: changed.id }); else leave(); },
     onOpenChat: (thread: string) => void openApp("chat", { thread }),
     onSkills: () => show({ kind: "skills" }),
   };
@@ -141,18 +140,9 @@ function BotsMain() {
     <BotSettingsPane target={{ mode: "create" }} {...events} onClose={() => { if (useBotsApp.getState().view.kind === "create") leave(); }} />
   </section>;
   if (view.kind === "bot") return <section className="bots-main" aria-label={bot ? `${bot.name} 설정` : "봇 설정"}>{bot && <Heading title={bot.name} subtitle="Bots" />}
-    <BotSettingsPane target={{ mode: "edit", id: view.id, ...(view.tab ? { tab: view.tab } : {}) }} {...events} onChat={chat} onClose={() => undefined} />
+    <BotSettingsPane target={{ mode: "edit", id: view.id, ...(view.tab ? { tab: view.tab } : {}) }} {...events} onChat={openBotChat} onClose={() => undefined} />
   </section>;
-  return <section className="bots-main" aria-label="Bots">
-    <div className="chat-empty">
-      <span className="chat-empty-icon"><Bot aria-hidden="true" /></span>
-      <strong>{loaded ? "봇을 고르거나 새로 만드세요" : "봇을 찾는 중…"}</strong>
-      {loaded && <>
-        <span>봇마다 성격(SOUL.md)과 기억, 권한, 스킬, 예약을 따로 둡니다. 여기서 만든 봇을 채팅과 스페이스에서 부릅니다.</span>
-        <Button type="button" size="xs" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" />봇 만들기</Button>
-      </>}
-    </div>
-  </section>;
+  return null;
 }
 
 const skillDraft = (name: string) => `---\nname: ${name}\ndescription: 언제 이 스킬을 쓰는지 한 문장으로 적습니다.\n---\n\n# ${name}\n\n봇이 따를 절차를 적습니다.\n`;

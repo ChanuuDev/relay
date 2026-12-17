@@ -376,7 +376,7 @@ test("공통 지침과 결정사항을 적고 고치고 되돌리고, 스페이�
   await api(`/api/v1/bots/native/${lead.id}/memory`, { name: "결제.md", text: "카드 결제가 먼저다", scope: old.id });
   await page.locator('.dock-item[aria-label="Bots"]').click();
   const bots = page.locator('.window[data-window="bots"]'), pane = bots.locator(".botset-pane");
-  await bots.locator(".bots-row", { hasText: "기획 봇" }).first().click();
+  await bots.getByRole("button", { name: "기획 봇 설정" }).click();
   await pane.getByRole("tab", { name: "기억" }).click();
   await pane.getByRole("combobox", { name: "기억의 범위" }).click();
   await shot(page, "bots-memory-scopes");
@@ -563,7 +563,7 @@ test("일이 생기면 도는 예약: 안건이 끝나면 방의 매니저가, T
   // 봇 설정의 예약: Task가 칸에 오면.
   await page.locator('.dock-item[aria-label="Bots"]').click();
   const pane = page.locator('.window[data-window="bots"] .botset-pane');
-  await page.locator(".bots-row", { hasText: "개발 봇" }).click();
+  await page.getByRole("button", { name: "개발 봇 설정" }).click();
   await pane.getByRole("tab", { name: "예약" }).click();
   await pane.getByRole("button", { name: "새 예약" }).click();
   await pane.getByLabel("시킬 말").fill("변경을 검토하고 결과를 적어 줘");

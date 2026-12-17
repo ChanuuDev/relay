@@ -63,7 +63,7 @@ test("연결 계정: 같은 서비스의 계정 둘을 연결해 봇마다 허�
 
   // Bots → 봇 → 「계정」 탭: 아무것도 주지 않은 채 시작하고, 고르면 바로 저장한다.
   await page.locator('.dock-item[aria-label="Bots"]').click();
-  await page.locator('.window[data-window="bots"] .bots-row', { hasText: "메일 봇" }).click();
+  await page.locator('.window[data-window="bots"]').getByRole("button", { name: "메일 봇 설정" }).click();
   await pane(page).getByRole("tab", { name: "계정" }).click();
   const panel = pane(page).locator("#botset-panel-connectors");
   await expect(panel.locator("h3")).toHaveText("이 봇이 쓰는 계정 0/3");
@@ -109,7 +109,7 @@ test("연결 계정: 동의하지 않으면 계정이 생기지 않고, 연결�
   await api("/api/v1/bots/native/connectors/app", { provider: "google", clientId: FAKE_CLIENT.id, clientSecret: FAKE_CLIENT.secret });
   await ready(page);
   await page.locator('.dock-item[aria-label="Bots"]').click();
-  await page.locator('.window[data-window="bots"] .bots-row', { hasText: "메일 봇" }).click();
+  await page.locator('.window[data-window="bots"]').getByRole("button", { name: "메일 봇 설정" }).click();
   await pane(page).getByRole("tab", { name: "계정" }).click();
   await expect(pane(page)).toContainText("연결한 계정이 없습니다");
   await shot(page, "connectors-bot-empty");

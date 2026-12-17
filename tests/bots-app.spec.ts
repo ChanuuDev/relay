@@ -26,6 +26,79 @@ async function openBots(page: Page) {
   return bots(page);
 }
 
+test("Bots: 열면 봇 전부와 예약·스킬·에이전트가 보이는 메인이 나오고, 봇을 고르면 상세로 갔다가 돌아온다", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const make = async (name: string, extra: Record<string, unknown> = {}) => (await api("/api/v1/bots/native", { name, level: "work", projectPaths: [env.dir], ...extra })).bot as Bot;
+  const crew = [
+    await make("키오스크 개발", { description: "키오스크 프로젝트를 개발하고 관리한다", level: "full" }),
+    await make("날씨 알림", { engine: "antigravity", description: "아침마다 오늘 날씨와 옷차림을 알려 준다" }),
+    await make("오늘의 뉴스", { engine: "codex", description: "IT 소식을 모아 다섯 줄로 간추리고, 원문 주소를 함께 적어 하루에 한 번 보낸다. 같은 소식은 다시 보내지 않는다" }),
+    await make("Relay 개발", { description: "Relay 저장소의 코드를 읽고 고친다", level: "full" }),
+    await make("영상 분석", { engine: "antigravity" }),
+    await make("일상 질문", { engine: "antigravity", level: "read" }),
+    await make("코드 검토", { engine: "codex", description: "바뀐 코드를 읽고 위험한 곳을 짚는다", level: "read" }),
+    await make("야간 정리", { description: "밤마다 받은 파일을 정리한다", enabled: false }),
+    await make("문서 다듬기", { engine: "codex", description: "설계 문서의 문장을 다듬는다" }),
+  ];
+  const [kiosk, weather, news] = crew as [Bot, Bot, Bot];
+  const schedule = (bot: Bot, title: string, rule: Record<string, unknown>) => api(`/api/v1/bots/native/${bot.id}/schedules`, { title, text: `${title}을 해 줘`, rule, enabled: true });
+  await schedule(news, "아침 뉴스", { kind: "daily", time: "08:30", days: [1, 2, 3, 4, 5] });
+  await schedule(weather, "오늘 날씨", { kind: "every", minutes: 120 });
+  await api("/api/v1/bots/native/skills", { name: "weekly-report", text: "---\nname: weekly-report\ndescription: 주간 보고서를 쓸 때 쓴다.\n---\n\n# 주간 보고\n", base: "new" });
+  await api(`/api/v1/bots/native/${kiosk.id}/skills`, { names: ["weekly-report"] });
+  await ready(page);
+  const app = await openBots(page), home = app.locator(".bots-home"), cards = home.locator(".bots-card");
+
+  // 봇이 있어도 저절로 고르지 않는다. 왼쪽 목록은 상세에서만 나온다.
+  await expect(cards).toHaveCount(9);
+  await expect(app.locator(".bots-sidebar")).toHaveCount(0);
+  await expect(home.locator(".bots-home-head")).toContainText("봇 9개 · 1개 꺼짐");
+  await expect(cards.filter({ hasText: "야간 정리" })).toContainText("꺼짐");
+  await expect(cards.filter({ hasText: "영상 분석" })).toContainText("맡은 일을 적지 않았습니다");
+  await expect(cards.filter({ hasText: "날씨 알림" }).locator(".bots-card-next")).toBeVisible();
+  // 먼저 올 예약이 위에 온다.
+  await expect(home.locator(".bots-home-row[data-schedule]")).toHaveCount(2);
+  await expect(home.locator('[data-skill="weekly-report"]')).toContainText("봇 1개");
+  await expect(home.locator('.bots-home-agent[data-engine="grok"]')).toHaveAttribute("data-off", "");
+  await shot(page, "bots-home");
+  // 본문은 다른 앱처럼 뒤를 옅게 비추는 유리다.
+  expect(await app.locator(".bots-main").evaluate((element) => getComputedStyle(element).backdropFilter)).toContain("blur");
+
+  // 카드 → 상세 → 메인. 돌아오면 보던 카드에 초점이 있다.
+  await cards.filter({ hasText: "오늘의 뉴스" }).getByRole("button", { name: "오늘의 뉴스 설정" }).click();
+  await expect(pane(page).locator(".botset-title")).toHaveText("오늘의 뉴스");
+  await expect(app.locator(".bots-sidebar .bots-row", { hasText: "오늘의 뉴스" })).toHaveAttribute("aria-current", "true");
+  await shot(page, "bots-detail");
+  await app.getByRole("button", { name: "모든 봇" }).click();
+  await expect(cards).toHaveCount(9);
+  await expect(home.getByRole("button", { name: "오늘의 뉴스 설정" })).toBeFocused();
+
+  // 예약과 스킬은 그 자리로 바로 간다.
+  await home.locator(".bots-home-row", { hasText: "오늘 날씨" }).click();
+  await expect(pane(page).locator(".botset-title")).toHaveText("날씨 알림");
+  await expect(pane(page).getByRole("tab", { name: "예약" })).toHaveAttribute("aria-selected", "true");
+  await app.getByRole("button", { name: "모든 봇" }).click();
+  await home.locator('[data-skill="weekly-report"]').click();
+  await expect(app.getByLabel("weekly-report 지침")).toHaveValue(/주간 보고/);
+
+  // 봇을 지우거나 창을 닫았다 열어도 메인으로 돌아온다.
+  await app.locator(".bots-row", { hasText: "문서 다듬기" }).click();
+  await pane(page).getByRole("button", { name: "봇 지우기" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "지우기" }).click();
+  await expect(cards).toHaveCount(8);
+  await home.getByRole("button", { name: "코드 검토 설정" }).click();
+  await app.locator('[data-window-action="close"]').click();
+  await expect(app).toHaveCount(0);
+  await openBots(page);
+  await expect(cards).toHaveCount(8);
+
+  // 카드의 「채팅」은 상세를 거치지 않고 그 봇과 새 채팅을 연다.
+  await cards.filter({ hasText: "키오스크 개발" }).getByRole("button", { name: "키오스크 개발 채팅" }).click();
+  await expect(page.locator('.window[data-window="chat"] .chat-welcome')).toContainText("키오스크 개발에게 무엇을 맡길까요?");
+  expect(errors).toEqual([]);
+});
+
 test("Bots: 봇을 만들고 성격의 두 영역을 고치며, 봇이 먼저 고친 글은 덮어쓰지 않고 지난 판으로 되돌린다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -33,9 +106,12 @@ test("Bots: 봇을 만들고 성격의 두 영역을 고치며, 봇이 먼저 �
   const app = await openBots(page);
 
   // 봇이 없으면 만드는 길을 보인다.
-  await expect(app.locator(".bots-sidebar")).toContainText("아직 봇이 없습니다");
+  await expect(app.locator(".bots-home-empty")).toContainText("아직 봇이 없습니다");
   await shot(page, "bots-empty");
-  await app.locator(".bots-sidebar").getByRole("button", { name: "봇 만들기" }).first().click();
+  // 만들기를 그만두면 메인으로 돌아온다.
+  await app.getByRole("button", { name: "봇 만들기" }).click();
+  await pane(page).getByRole("button", { name: "취소" }).click();
+  await app.locator(".bots-home-empty").getByRole("button", { name: "봇 만들기" }).click();
   const create = pane(page).getByRole("button", { name: "봇 만들기" });
   await expect(create).toBeDisabled();
   await pane(page).locator("#botset-name").fill(BOT);
@@ -131,6 +207,11 @@ test("Bots: 기억의 지난 판을 되돌리고, 스킬 보관함에서 만든 
   const made = (await api("/api/v1/bots/native", { name: BOT, level: "work", projectPaths: [env.dir] })).bot as Bot;
   await ready(page);
   const app = await openBots(page);
+  // 봇이 하나뿐이어도 저절로 고르지 않고 메인을 보인다.
+  await expect(app.locator(".bots-card")).toHaveCount(1);
+  await expect(pane(page)).toHaveCount(0);
+  await shot(page, "bots-home-one");
+  await app.getByRole("button", { name: `${BOT} 설정` }).click();
   await expect(app.locator(".bots-row", { hasText: BOT })).toHaveAttribute("aria-current", "true");
 
   // 기억: 만들고 고친 뒤, 봇이 고친 판에서 주인의 판으로 되돌린다.

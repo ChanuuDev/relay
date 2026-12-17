@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { onIntent } from "./app-intent";
 
-/* Bots 앱이 지금 보이는 것. 봇 하나의 설정, 새 봇 만들기, 스킬 보관함 가운데 하나다.
+/* Bots 앱이 지금 보이는 것. 봇 전부가 보이는 메인(none), 봇 하나의 설정, 새 봇 만들기, 스킬 보관함 가운데 하나다.
    봇과 스킬 자체는 native-bots.ts가 읽고 쓰고, 여기에는 무엇을 골랐는지만 둔다. */
 
 export type BotsTab = "settings" | "soul" | "memory" | "skills" | "materials" | "connectors" | "schedules";
@@ -9,12 +9,14 @@ export type BotsView = { kind: "none" } | { kind: "bot"; id: string; tab?: BotsT
 
 interface BotsAppState {
   view: BotsView;
+  /** 마지막으로 연 봇. 메인으로 돌아오면 그 카드로 초점을 돌려준다. */
+  last: string | null;
   show(view: BotsView): void;
 }
 
 export const useBotsApp = create<BotsAppState>((set) => ({
-  view: { kind: "none" },
-  show(view) { set({ view }); },
+  view: { kind: "none" }, last: null,
+  show(view) { set(view.kind === "bot" ? { view, last: view.id } : { view }); },
 }));
 
 /** 뒤로 가기가 돌아올 자리의 이름. */

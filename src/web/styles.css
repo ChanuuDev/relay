@@ -337,7 +337,7 @@ html[data-titlebar] .menubar button, html[data-titlebar] .menu-overlay { -webkit
 @supports (backdrop-filter: blur(1px)) {
   @media not (prefers-reduced-transparency: reduce) {
     html:not([data-solid]) .window:not(.m-window) :is(.chat-main, .notes-content, .files-main, .viewer-stage, .detail-panel,
-      .detail-placeholder, .tasks-detail, .board-columns, .cal-month, .calc-main, .bp-inbox-reader, .bp-bots-view) {
+      .detail-placeholder, .tasks-detail, .board-columns, .cal-month, .calc-main, .bp-inbox-reader, .bp-bots-view, .bots-main) {
       background: linear-gradient(135deg, #ffffff06, transparent 52%), color-mix(in srgb, var(--background) 88%, transparent);
       backdrop-filter: blur(36px) saturate(125%);
     }
@@ -5833,7 +5833,7 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .msgr-form > .cal-form-label { flex-direction: row; align-items: baseline; gap: 6px; padding-top: 6px; }
 }
 
-/* ── Bots 창: 왼쪽에 봇과 스킬 보관함, 오른쪽에 고른 봇의 설정 ─────────────── */
+/* ── Bots 창: 봇 전부가 보이는 메인, 봇을 고르면 왼쪽에 봇과 스킬 보관함·오른쪽에 그 봇의 설정 ─────────────── */
 .window[data-window="bots"] .window-frame { container: bots / inline-size; }
 .bots-body { position: relative; }
 .bots-body .split-pane { overflow: clip !important; }
@@ -5858,18 +5858,107 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .botset-head > .bots-row-icon svg { width: 13px; height: 13px; }
 .bots-empty-side { flex: 1; }
 .bots-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--background); }
-.botset-pane { --planner-glass-card: color-mix(in srgb, var(--foreground) 3.2%, var(--background)); flex: 1; min-height: 0; display: flex; flex-direction: column; padding-inline: max(0px, calc((100% - 860px) / 2)); color: var(--foreground); }
-.dark .botset-pane { --planner-glass-card: color-mix(in srgb, var(--foreground) 5%, var(--background)); }
+/* 카드는 본문의 유리 위에 얹으므로 불투명한 바탕색을 섞지 않는다. */
+.bots-main { --planner-glass-card: color-mix(in srgb, var(--foreground) 3.4%, transparent); }
+.dark .bots-main { --planner-glass-card: color-mix(in srgb, var(--foreground) 5%, transparent); }
+.botset-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-inline: max(0px, calc((100% - 860px) / 2)); color: var(--foreground); }
 .botset-pane .botset-head { padding-top: 18px; }
 .botset-pane .botset-title { font-size: calc(16px * var(--font-scale)); }
 .botset-pane .botset-tabs { align-self: flex-start; min-width: min(100% - 36px, 30em); }
 .botset-chat { flex-shrink: 0; border-radius: 8px; }
+
+/* 메인으로 돌아가는 단추. 왼쪽 목록의 머리 글자 자리를 쓴다. */
+.bots-back { display: inline-flex; align-items: center; gap: 3px; min-width: 0; height: 26px; margin-left: -8px; padding: 0 9px 0 4px; border: none; border-radius: 8px; background: transparent; color: var(--foreground); font: inherit; font-size: var(--fs-12);
+  letter-spacing: 0; transition: background-color .15s ease-out; }
+.bots-back svg { width: 15px; height: 15px; color: var(--glass-text-muted); }
+.bots-back:hover { background: var(--glass-control-hover); }
+.bots-back:focus-visible { outline: 2px solid var(--ring); outline-offset: -1px; }
+
+.bots-home { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; animation: bots-in .2s ease-out; }
+.bots-main > .botset-pane { animation: bots-in .2s ease-out; }
+@keyframes bots-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .bots-home, .bots-main > .botset-pane { animation: none; } }
+.bots-home-inner { max-width: 1120px; margin: 0 auto; padding: 26px 28px 32px; }
+.bots-home-head { display: flex; align-items: center; gap: 8px; margin-bottom: 18px; }
+.bots-home-head > div { flex: 1; min-width: 0; }
+.bots-home-head h2 { margin: 0; font-size: calc(20px * var(--font-scale)); font-weight: 680; letter-spacing: -.018em; line-height: 1.3; }
+.bots-home-head p { margin: 3px 0 0; font-size: var(--fs-12); color: var(--glass-text-muted); }
+.bots-home-head [data-slot="button"] { border-radius: 9px; }
+
+.bots-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 244px), 1fr)); gap: 12px; }
+.bots-card { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 14px 14px 12px; border-radius: 14px; background: var(--planner-glass-card); border: 1px solid var(--border);
+  transition: background-color .18s ease-out, border-color .18s ease-out, transform .18s ease-out; }
+/* 카드 어디를 눌러도 봇이 열린다. 「채팅」만 그 위에 따로 얹는다. */
+.bots-card-open { position: absolute; inset: 0; border: none; border-radius: inherit; background: transparent; cursor: pointer; }
+.bots-card-open:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.bots-card:hover { background: color-mix(in srgb, var(--foreground) 7.5%, transparent); border-color: color-mix(in srgb, var(--foreground) 16%, transparent); }
+.bots-card:active { transform: scale(.992); }
+.bots-card-head { display: flex; align-items: center; gap: 11px; }
+.bots-card-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bots-card-name > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-14); font-weight: 650; letter-spacing: -.01em; }
+.bots-card-name > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); color: var(--glass-text-muted); }
+.bots-card-chat { position: relative; align-self: flex-start; width: 30px; height: 30px; margin: -3px -4px 0 0; }
+.bots-card-chat:disabled { opacity: .35; pointer-events: none; }
+.bots-card-about { flex: 1; min-height: calc(2 * 1.5em); margin: 11px 0 12px; font-size: var(--fs-12); line-height: 1.5; color: color-mix(in srgb, var(--foreground) 84%, transparent); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.bots-card-about[data-empty] { color: var(--glass-text-muted); }
+.bots-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; min-height: 1.5em; font-size: var(--fs-11); color: var(--glass-text-muted); }
+.bots-card-state { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.bots-card-state[data-state="working"] { color: var(--status-working); font-weight: 600; }
+.bots-card-state[data-state="working"] > i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: botset-pulse 1.4s ease-in-out infinite; }
+.bots-card-state[data-state="warn"] { color: var(--status-handoff); font-weight: 600; }
+.bots-card-folder { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.bots-card-folder > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bots-card-foot svg { width: 12px; height: 12px; flex-shrink: 0; }
+.bots-card-next { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bots-card[data-off] :is(.chat-mark, .bots-card-name, .bots-card-about) { opacity: .5; }
+
+.bots-home-more { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 30px; margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--border); }
+.bots-home-title { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-height: 22px; margin-bottom: 8px; }
+.bots-home-title h3 { margin: 0; font-size: var(--fs-13); font-weight: 650; letter-spacing: -.005em; }
+.bots-home-title small { font-size: var(--fs-11); color: var(--glass-text-muted); white-space: nowrap; }
+.bots-home-title > button { flex-shrink: 0; margin-right: -6px; padding: 2px 6px; border: none; border-radius: 6px; background: transparent; color: var(--primary); font: inherit; font-size: var(--fs-11); font-weight: 500; transition: background-color .15s ease-out; }
+.bots-home-title > button:hover { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.bots-home-title > button:focus-visible { outline: 2px solid var(--ring); }
+.bots-home-none { margin: 0; font-size: var(--fs-12); line-height: 1.6; color: var(--glass-text-muted); word-break: keep-all; overflow-wrap: anywhere; }
+.bots-home-list { list-style: none; margin: 0 -8px; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.bots-home-row, .bots-home-agent { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 5px 8px; border-radius: 10px; }
+.bots-home-row { border: none; background: transparent; color: var(--foreground); font: inherit; text-align: left; transition: background-color .15s ease-out; }
+.bots-home-row:hover { background: var(--glass-control-fill); }
+.bots-home-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.bots-home-mark { display: inline-grid; place-items: center; width: 28px; height: 28px; flex-shrink: 0; border-radius: 28%; background: var(--glass-control-fill); color: var(--glass-text-muted); }
+.bots-home-mark[data-tone="warn"] { background: color-mix(in srgb, var(--status-handoff) 15%, transparent); color: var(--status-handoff); }
+.bots-home-mark svg { width: 14px; height: 14px; }
+.bots-home-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.bots-home-text > :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bots-home-text > strong { font-size: var(--fs-12); font-weight: 600; }
+.bots-home-text > small { font-size: var(--fs-11); color: var(--glass-text-muted); }
+.bots-home-when { flex-shrink: 0; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); color: var(--glass-text-muted); font-variant-numeric: tabular-nums; }
+.bots-home-when[data-running] { color: var(--status-working); font-weight: 600; }
+.bots-home-agent[data-off] :is(.chat-mark, strong) { opacity: .5; }
+.bots-home-usage { flex: 0 1 45%; min-width: 0; display: grid; gap: 4px; }
+.bots-home-usage > span { display: grid; grid-template-columns: 3em minmax(20px, 1fr) 3em; align-items: center; gap: 6px; font-size: var(--fs-11); font-variant-numeric: tabular-nums; }
+.bots-home-usage small { font-size: var(--fs-10); color: var(--glass-text-muted); white-space: nowrap; text-align: right; }
+.bots-home-usage b { font-weight: 600; text-align: right; }
+.bots-home-usage [role="meter"] { height: 5px; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 11%, transparent); overflow: hidden; }
+.bots-home-usage i { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
+.bots-home-usage [data-tone="warm"] i { background: #ff9f0a; }
+.bots-home-usage [data-tone="high"] i { background: var(--destructive); }
+
+.bots-home-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 32px 24px; text-align: center; font-size: var(--fs-13); line-height: 1.6; color: var(--glass-text-muted); }
+.bots-home-empty strong { font-size: calc(17px * var(--font-scale)); font-weight: 650; letter-spacing: -.01em; color: var(--foreground); }
+.bots-home-empty > span:not(.chat-empty-icon) { max-width: 30em; word-break: keep-all; }
+.bots-home-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.bots-home-empty-actions [data-slot="button"] { border-radius: 9px; }
+
 .bots-skills .botset-memory-split { grid-template-columns: minmax(0, 15.5em) minmax(0, 1fr); }
 .botset [data-slot="textarea"].botset-text.bots-skill-text { font-family: var(--font-mono); font-size: var(--fs-11); line-height: 1.65; }
 .bots-skill-users { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 0; font-size: var(--fs-11); color: var(--muted-foreground); }
 .bots-skill-users > button { height: 22px; padding: 0 9px; border: none; border-radius: 999px; background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); font: inherit; font-size: var(--fs-11); font-weight: 500; transition: background-color .15s ease-out; }
 .bots-skill-users > button:hover { background: color-mix(in srgb, var(--primary) 20%, transparent); }
 .bots-skill-users > button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+@container bots (max-width: 980px) {
+  .bots-home-more { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @container bots (max-width: 860px) {
   .botset-pane .botset-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .botset-pane .botset-row-label { padding-top: 0; }
@@ -5883,6 +5972,22 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .botset-pane .botset-area-head > span, .botset-pane .botset-foot-note { display: none; }
   .botset-pane .botset-tabs { align-self: stretch; }
   .botset-pane .botset-tabs > button { gap: 4px; padding: 0 4px; }
+}
+@container bots (max-width: 680px) {
+  .bots-home-inner { padding: 20px 18px 26px; }
+  .bots-home-more { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+}
+@media (max-width: 620px) {
+  .bots-home-inner { padding: 16px 16px 28px; }
+  .bots-home-more { grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 24px; }
+  /* 한 줄에 하나씩 놓이면 높이를 맞출 이웃이 없으므로 빈 자리를 두지 않는다. */
+  .bots-cards { gap: 10px; }
+  .bots-card-about { min-height: 0; margin-bottom: 0; }
+  .bots-card-foot { margin-top: 10px; }
+  .bots-card-foot:empty { display: none; }
+  .bots-card-chat { width: 36px; height: 36px; }
+  .bots-home-row, .bots-home-agent { min-height: 50px; }
+  .bots-back { height: 36px; font-size: var(--fs-13); }
 }
 
 @media (max-width: 620px) {

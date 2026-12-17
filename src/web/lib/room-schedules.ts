@@ -15,11 +15,15 @@ export function scheduleMoved(schedule: BotScheduleView, room: Pick<ChatRoom, "s
   return Boolean(schedule.room) && ((schedule.room!.spaceId ?? null) !== place.spaceId || (schedule.room!.workDir ?? null) !== place.workDir);
 }
 
-/** 이 방의 예약. 예약은 봇마다 따로 있으므로 이 PC의 봇을 모두 훑는다(매니저가 바뀌어도 앞 매니저의 예약이 빠지지 않게). 읽지 못한 봇의 것은 건너뛴다. */
-export async function roomSchedules(roomId: string): Promise<BotScheduleView[]> {
+/** 이 PC에 있는 모든 봇의 예약. 예약은 봇마다 따로 있다. 읽지 못한 봇의 것은 건너뛴다. */
+export async function everySchedule(): Promise<BotScheduleView[]> {
   const api = useNativeBots.getState();
-  const lists = await Promise.all(api.items.map((bot) => api.schedules(bot.id).catch(() => [] as BotScheduleView[])));
-  return lists.flat().filter((item) => item.room?.id === roomId).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
+  return (await Promise.all(api.items.map((bot) => api.schedules(bot.id).catch(() => [] as BotScheduleView[])))).flat();
+}
+
+/** 이 방의 예약. 이 PC의 봇을 모두 훑는다(매니저가 바뀌어도 앞 매니저의 예약이 빠지지 않게). */
+export async function roomSchedules(roomId: string): Promise<BotScheduleView[]> {
+  return (await everySchedule()).filter((item) => item.room?.id === roomId).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1));
 }
 
 /** 방을 지운 뒤에 그 방의 예약을 걷는다. 걷지 못한 예약은 돌 때 「방을 찾을 수 없다」로 멈춘다. */
