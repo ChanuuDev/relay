@@ -356,6 +356,41 @@ describe("relay bot CLI와 훅", () => {
     expect(json(["bot", "list"]).data.items).toMatchObject([{ name: "조수", level: "read" }]);
   });
 
+  test("봇은 자기에게 준 권한과 고정 영역을 스스로 넓히지 못한다", () => {
+    const folder = path.join(dir, "work"), rules = path.join(dir, "rules.md"), mcp = path.join(dir, "mcp.json");
+    mkdirSync(path.join(folder, "docs"), { recursive: true });
+    writeFileSync(rules, "# 주인이 정한 규칙\n- 짧게 답한다\n");
+    writeFileSync(mcp, JSON.stringify({ mcpServers: { mine: { command: "mine" }, more: { command: "more" } } }));
+    const add = (name: string, ...args: string[]) => json(["bot", "add", name, "--level", "work", ...args]).data.bot.id as string;
+    const me = add("조수", "--project", folder, "--allow", "Bash(git status *)", "--mcp-file", mcp);
+    add("동료");
+    json(["bot", "soul", "조수", "--fixed-file", rules]);
+    const inside = { RELAY_BOT_ID: me };
+    const refused = (...args: string[]) => { const result = json(["bot", ...args], inside); expect(result.code).toBe(2); expect(result.data.error.code).toBe("FORBIDDEN"); };
+    const allowed = (...args: string[]) => expect(json(["bot", ...args], inside).code).toBe(0);
+
+    refused("edit", "조수", "--level", "full");
+    refused("edit", me, "--add-project", dir);
+    refused("edit", "조수", "--add-allow", "Bash(rm *)");
+    writeFileSync(mcp, JSON.stringify({ mcpServers: { mine: { command: "other" } } }));
+    refused("edit", "조수", "--mcp-file", mcp);
+    writeFileSync(rules, "# 봇이 바꾼 규칙\n");
+    refused("soul", "조수", "--fixed-file", rules);
+    expect(json(["bot", "show", "조수"]).data).toMatchObject({ bot: { level: "work", projectPaths: [folder], allowedTools: ["Bash(git status *)"] } });
+    expect(json(["bot", "soul", "조수"]).data.fixed).toContain("주인이 정한 규칙");
+
+    // 줄이거나 빼는 일과 다른 봇의 일은 지금처럼 된다.
+    allowed("edit", "조수", "--project", path.join(folder, "docs"), "--no-allows", "--description", "문서 담당");
+    writeFileSync(mcp, JSON.stringify({ mcpServers: { more: { command: "more" } } }));
+    allowed("edit", "조수", "--mcp-file", mcp);
+    allowed("edit", "동료", "--level", "full", "--add-project", dir);
+    allowed("soul", "동료", "--fixed-file", rules);
+    expect(json(["bot", "soul", "동료"]).data.fixed).toContain("봇이 바꾼 규칙");
+    expect(json(["bot", "soul", "동료", "--history"]).data.items[0]).toMatchObject({ by: "bot", note: "「조수」 봇이 고쳤습니다." });
+    // 사람이 부르면 막지 않는다.
+    expect(json(["bot", "edit", "조수", "--level", "full"]).code).toBe(0);
+  });
+
   test("봇의 세션 훅은 일반 세션처럼 동작하고 내부 조회만 제외한다", () => {
     const bot = json(["bot", "add", "조수"]).data.bot as NativeBotResponse["bot"];
     const hook = (payload: Record<string, unknown>, env: Record<string, string | undefined> = {}, ...flags: string[]) =>

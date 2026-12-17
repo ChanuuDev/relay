@@ -18,8 +18,10 @@ import type { MemoryPlace } from "./memory-place";
  * - 바꿀 때마다 집 폴더 밖의 이력에 남기고, 이력의 어느 판으로든 되돌릴 수 있다.
  */
 
-/** 누가, 어느 차례에서 바꿨는지. */
-export type Author = { by: Exclude<NativeBotRevisionBy, "direct">; note?: string; runId?: string; chatId?: string };
+/** 누가, 어느 차례에서 바꿨는지. fixed는 다른 봇의 성격을 고치는 봇이라 고정 영역까지 바꿀 수 있다는 뜻이다. */
+export type Author = { by: Exclude<NativeBotRevisionBy, "direct">; note?: string; runId?: string; chatId?: string; fixed?: boolean };
+/** 봇이 자기 성격을 고치는 것인가. 이때는 자율 영역만 바뀐다. */
+const ownOnly = (author: Author) => author.by === "bot" && !author.fixed;
 
 const conflict = (message: string, version: string): never => { throw new RelayError("CONFLICT", message, 2, 409, { version }); };
 const stamp = (author: Author, note: string) => ({ by: author.by, note: author.note?.trim() || note, ...(author.runId ? { runId: author.runId } : {}), ...(author.chatId ? { chatId: author.chatId } : {}) });
@@ -42,13 +44,13 @@ export function soulState(botsDirectory: string, bot: NativeBot): SoulState {
 export function saveSoul(botsDirectory: string, bot: NativeBot, change: { fixed?: string; own?: string; base?: string }, author: Author): SoulState {
   const now = soulState(botsDirectory, bot);
   if (change.base !== undefined && change.base !== now.version) conflict("그 사이 다른 곳에서 SOUL.md를 고쳤습니다. 다시 읽고 고쳐 주세요.", now.version);
-  if (author.by === "bot" && change.fixed !== undefined) throw new RelayError("FORBIDDEN", "고정 영역은 주인만 고칩니다. 봇은 자율 영역만 바꿀 수 있습니다.", 2, 403);
-  const own = change.own === undefined ? now.own : author.by === "bot" ? nativeBotSoulOwn(change.own) : change.own;
+  if (ownOnly(author) && change.fixed !== undefined && change.fixed !== now.fixed) throw new RelayError("FORBIDDEN", "고정 영역은 주인만 고칩니다. 봇은 자율 영역만 바꿀 수 있습니다.", 2, 403);
+  const own = change.own === undefined ? now.own : ownOnly(author) ? nativeBotSoulOwn(change.own) : change.own;
   const text = composeSoul(change.fixed ?? now.fixed, own);
   if (Array.from(text).length > MAX_NATIVE_BOT_SOUL) throw new RelayError("INVALID_ARGUMENT", `SOUL.md는 ${MAX_NATIVE_BOT_SOUL.toLocaleString("en-US")}자 이내여야 합니다.`);
   if (text === now.text) return now;
   writeWhole(path.join(ensureHome(botsDirectory, bot), "SOUL.md"), text);
-  record(historyRoot(botsDirectory, bot.id), "soul", { ...stamp(author, author.by === "bot" ? "자율 영역을 고쳤습니다." : "SOUL.md를 고쳤습니다."), text });
+  record(historyRoot(botsDirectory, bot.id), "soul", { ...stamp(author, ownOnly(author) ? "자율 영역을 고쳤습니다." : "SOUL.md를 고쳤습니다."), text });
   return soulState(botsDirectory, bot);
 }
 
@@ -66,8 +68,8 @@ export function soulRevision(botsDirectory: string, bot: NativeBot, rev: number)
 /** 이력의 한 판으로 되돌린다. 봇이 되돌리면 자율 영역만 그 판의 것으로 바뀐다. */
 export function restoreSoul(botsDirectory: string, bot: NativeBot, rev: number, author: Author): SoulState {
   const found = soulRevision(botsDirectory, bot, rev);
-  const note = `#${rev}${author.by === "bot" ? "의 자율 영역으로" : "(으)로"} 되돌렸습니다.`;
-  return saveSoul(botsDirectory, bot, author.by === "bot" ? { own: found.own } : { fixed: found.fixed, own: found.own }, { ...author, note: author.note ?? note });
+  const note = `#${rev}${ownOnly(author) ? "의 자율 영역으로" : "(으)로"} 되돌렸습니다.`;
+  return saveSoul(botsDirectory, bot, ownOnly(author) ? { own: found.own } : { fixed: found.fixed, own: found.own }, { ...author, note: author.note ?? note });
 }
 
 // ── 기억 ──

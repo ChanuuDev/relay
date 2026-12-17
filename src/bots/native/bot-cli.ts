@@ -12,6 +12,7 @@ import { accessCommands } from "./access-cli";
 import { createNativeBot, createSchedule, nativeBotList, nativeBotView, removeNativeBot, runScheduleNow, updateNativeBot } from "./api";
 import { ensureHome, readSoul } from "./home";
 import { withNativeBots, type NativeBots } from "./index";
+import { checkOwnReach, soulAuthor } from "./own-reach";
 import { restoreSoul, saveSoul, soulHistory, soulState } from "./self";
 import { assignSkills, assignedSkills, importSkill, listSkills, removeSkill } from "./skills";
 import { turnRoom } from "./turn";
@@ -19,6 +20,7 @@ import { turnRoom } from "./turn";
 // `relay bot`: 화면 없이 Relay 내장 봇을 만들고 권한을 바꾼다.
 // 봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 저장소를 쓴다.
 // 봇도 자기 차례에서 이 명령을 쓴다. 다만 대화방에서는 봇들이 스스로 일을 이어 가므로, 거기서 만든 봇은 꺼진 채로 두고 사용자가 켜야(동의해야) 일한다.
+// 자기 자신에게 준 권한과 고정 영역은 어디서 부르든 넓히거나 바꾸지 못한다(own-reach).
 
 type Tools = { asciiJson: (value: unknown) => string };
 
@@ -187,7 +189,9 @@ export function botCommands(program: Command, tools: Tools) {
         };
         if (!Object.keys(raw).length) invalid("바꿀 항목을 하나 이상 주세요. relay bot edit --help");
         // null은 「비움」이다. 검사 함수는 undefined만 「주지 않음」으로 본다.
-        const updated = updateNativeBot(bots, current.id, parseNativeBotInput(raw, true));
+        const patch = parseNativeBotInput(raw, true);
+        checkOwnReach(current, patch);
+        const updated = updateNativeBot(bots, current.id, patch);
         return { schemaVersion: 1 as const, bot: nativeBotView(bots, updated, bots.store.liveCounts().get(updated.id) ?? 0) };
       });
       print(c, tools, data, `봇을 고쳤습니다. 다음 차례부터 적용됩니다.\n${detail(data.bot)}`);
@@ -205,7 +209,7 @@ export function botCommands(program: Command, tools: Tools) {
       const data = await withBots(c, false, (bots) => {
         const found = resolveBot(bots, query);
         if (o.history) return { schemaVersion: 1 as const, id: found.id, name: found.name, items: soulHistory(bots.botsDirectory, found), version: null };
-        const author = { by: "owner" as const };
+        const author = soulAuthor(bots, found);
         const state = o.restore !== undefined ? restoreSoul(bots.botsDirectory, found, nativeBotRevision(o.restore), author)
           : o.file !== undefined ? saveSoul(bots.botsDirectory, found, parseNativeBotSoul({ text: fileText(o.file) }), author)
           : o.fixedFile !== undefined ? saveSoul(bots.botsDirectory, found, { fixed: parseNativeBotSoul({ fixed: fileText(o.fixedFile), own: "" }).fixed }, author)
