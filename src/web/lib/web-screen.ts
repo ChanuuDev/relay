@@ -5,11 +5,13 @@ import { pageBuild } from "./build";
 
 interface Answer { ok?: true; error?: string; done?: number; total?: number; pin?: { build: string; confirmed: boolean; failed?: string } | null }
 const worker = () => navigator.serviceWorker?.controller ?? null;
+/** 강제로 새로 고친 탭은 워커가 맡지 않지만, 다음에 열 화면은 워커가 정한다. 그래서 설치된 워커를 찾아 시킨다. */
+const anyWorker = async () => worker() ?? (await navigator.serviceWorker?.getRegistration())?.active ?? null;
 
 /** 워커에 일을 시키고 답을 기다린다. 소식(progress)이 이어지는 동안은 계속 기다리고, 30초 동안 아무 말이 없으면 그만둔다. */
-function ask(message: { type: string; build?: string }, progress?: (done: number, total: number) => void): Promise<Answer> {
-  const target = worker();
-  if (!target) return Promise.reject(new Error("이 브라우저가 화면을 보관하지 못합니다."));
+async function ask(message: { type: string; build?: string }, progress?: (done: number, total: number) => void): Promise<Answer> {
+  const target = await anyWorker();
+  if (!target) throw new Error("이 브라우저가 화면을 보관하지 못합니다.");
   return new Promise((resolve, reject) => {
     const { port1, port2 } = new MessageChannel();
     let timer: ReturnType<typeof setTimeout>;
@@ -34,7 +36,10 @@ export async function useScreen(build: string) {
   await ask({ type: "relay-web-use", build });
   (await navigator.serviceWorker.getRegistration())?.waiting?.postMessage({ type: "relay-web-takeover" });
 }
-export const canKeepScreens = () => worker() !== null;
+/** 받던 화면을 그만 받는다. */
+export const cancelScreen = () => void anyWorker().then((target) => target?.postMessage({ type: "relay-web-cancel" }));
+/** 이 브라우저가 고른 화면을 보관하고 여는가. 아니면 늘 서버의 지금 화면을 연다. */
+export const keepsScreens = async () => await anyWorker() !== null;
 
 /** 화면이 뜬 뒤 한 번: 새로 고른 화면이 제대로 열렸다고 알린다. 이 소식이 없으면 워커가 앞 화면으로 되돌린다. */
 export function confirmScreen() {

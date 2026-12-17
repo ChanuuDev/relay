@@ -26,7 +26,7 @@ export function UpdateNotice() {
   useEffect(() => { startUpdates(); }, []);
   return <>
     {/* 읽어 줄 자리는 미리 있어야 하고, 릴리스마다 한 번만 채운다. 창을 옮겨 보여도 다시 읽지 않는다. */}
-    <div id="update-announce" className="sr-only" role="status">{offer && announced === offer.release ? `${noticeTitle(offer)}. ${offer.from}에서 ${toward(offer.version)} 바꿀 수 있습니다. 설정에서 업데이트합니다.` : ""}</div>
+    <div id="update-announce" className="sr-only" role="status">{offer && announced === offer.release ? `${noticeTitle(offer)}. ${offer.from}에서 ${toward(offer.version)} 바꿀 수 있습니다. 자세한 내용은 설정에 있습니다.` : ""}</div>
     {offer && <Notice key={offer.release} offer={offer} />}
   </>;
 }

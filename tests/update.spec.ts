@@ -41,7 +41,7 @@ test("알림은 왼쪽 아래에 뜨고 한글 조합과 초점을 뺏지 않으
   await expect(notice(page)).toContainText("Relay 새 버전이 나왔습니다");
   await expect(notice(page)).toContainText("지금은 기존 버전으로 계속 쓸 수 있어요.");
   await expect(notice(page).getByRole("button")).toHaveText(["설정 열기", ""]);
-  await expect(page.locator("#update-announce")).toHaveText("Relay 새 버전이 나왔습니다. 2.11.1에서 2.12.0으로 바꿀 수 있습니다. 설정에서 업데이트합니다.");
+  await expect(page.locator("#update-announce")).toHaveText("Relay 새 버전이 나왔습니다. 2.11.1에서 2.12.0으로 바꿀 수 있습니다. 자세한 내용은 설정에 있습니다.");
   const place = await box(page, "#update-notice");
   expect(Math.round(place.x)).toBe(16);
   expect(Math.round(await bottomOf(page))).toBe(16);

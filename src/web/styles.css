@@ -826,6 +826,14 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 .update-detail { border-top: 1px solid var(--border); padding: 12px 0 6px; }
 .update-detail ul { margin: 0; padding: 0 16px 4px 32px; list-style: disc; font-size: var(--fs-12); line-height: 1.65; text-wrap: pretty; }
 .update-detail .update-reason { margin: 0; padding: 0 16px 8px; font-size: var(--fs-12); font-weight: 600; line-height: 1.6; }
+.update-action { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 4px 16px 8px; }
+.update-action > p { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-12); line-height: 1.6; color: var(--muted-foreground); word-break: keep-all; text-wrap: pretty; }
+.update-action > p.settings-alert { color: var(--destructive); }
+.update-action > [data-slot="button"] { flex-shrink: 0; }
+.update-progress { flex: 1; min-width: 0; display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; font-size: var(--fs-12); }
+.update-bytes { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.update-bar { grid-column: 1 / -1; height: 5px; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 12%, transparent); overflow: hidden; }
+.update-bar i { display: block; height: 100%; border-radius: inherit; background: var(--primary); transform-origin: left; transition: transform .2s ease-out; }
 /* 새 운영 버전 알림: 화면 왼쪽 아래. 겹치는 것이 있으면 화면이 bottom을 올린다(components/update-notice.tsx). */
 .update-notice { z-index: 80; position: fixed; left: calc(16px + var(--m-safe-left, 0px)); bottom: calc(16px + var(--m-safe-bottom, 0px)); scroll-margin-bottom: var(--m-safe-bottom, 0px); width: min(316px, calc(100vw - 32px));
   display: flex; align-items: flex-start; gap: 10px; padding: 14px 10px 14px 14px; border-radius: 16px; color: var(--foreground); animation: update-rise .26s cubic-bezier(.2, .8, .2, 1); transition: bottom .22s cubic-bezier(.2, .8, .2, 1); }

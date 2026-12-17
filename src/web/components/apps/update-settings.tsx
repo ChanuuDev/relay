@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { Offer } from "../../../release/offer";
 import type { UpdateView } from "../../../update/types";
 import type { HealthData } from "../../lib/queries";
-import { checkNow, startUpdates, UPDATE_ANCHOR, useUpdate } from "../../lib/update";
+import { checkNow, installBlocked, installUpdate, startUpdates, UPDATE_ANCHOR, useUpdate } from "../../lib/update";
+import { cancelInstall, recallFailure, useScreenInstall } from "../../lib/web-install";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 
@@ -18,7 +20,28 @@ function current(view: UpdateView | null, health: HealthData | undefined) {
 }
 /** 무엇이 다시 시작되나 */
 const scope = (view: UpdateView) => (view.scope === "web" ? "이 브라우저의 Relay 화면만 새로 엽니다. PC와 다른 기기는 그대로입니다."
-  : view.installed.app ? "Relay 앱과 이 PC의 서버가 잠깐 다시 시작됩니다. 열려 있던 창은 다시 열립니다." : "이 PC의 Relay 서버가 잠깐 다시 시작됩니다.");
+  : view.installed.app ? "Relay 앱과 이 PC의 서버가 잠깐 다시 시작됩니다." : "이 PC의 Relay 서버가 잠깐 다시 시작됩니다.");
+
+/** 「업데이트」 단추와 진행. 하던 일이 있으면 까닭을 보이고 단추만 잠근다. 일이 끝나도 스스로 설치하지 않는다. */
+function Install({ offer }: { offer: Offer }) {
+  const { phase, done, total, ...last } = useScreenInstall(), problem = last.release === offer.release ? last.problem : null;
+  const [busy, setBusy] = useState(installBlocked);
+  useEffect(() => { void recallFailure(offer.release); }, [offer.release]);
+  useEffect(() => { const timer = setInterval(() => setBusy(installBlocked()), 1000); return () => clearInterval(timer); }, []);
+  if (phase) return <div className="update-action" data-phase={phase}>
+    <div className="update-progress">
+      <span id="update-step" role="status">{phase === "check" ? "업데이트해도 되는지 확인하는 중입니다…" : phase === "switch" ? "새 화면으로 바꾸는 중입니다…" : "새 화면을 받는 중입니다"}</span>
+      {phase === "download" && total > 0 && <span className="update-bytes">{megabytes(done)} / {megabytes(total)}</span>}
+      <div className="update-bar" role="progressbar" aria-label="내려받기" aria-valuemin={0} aria-valuemax={100} {...(total > 0 ? { "aria-valuenow": Math.round(done / total * 100) } : {})}>
+        <i style={{ transform: `scaleX(${phase === "switch" ? 1 : total > 0 ? done / total : 0})` }} /></div>
+    </div>
+    <Button id="update-cancel" size="sm" variant="outline" disabled={phase === "switch"} onClick={cancelInstall}>취소</Button>
+  </div>;
+  return <div className="update-action">
+    <p id="update-why" className={problem && !busy ? "settings-alert" : undefined} role="status">{busy ? `${busy}. 끝나면 업데이트할 수 있습니다.` : problem ?? "누르기 전까지는 지금 화면을 그대로 씁니다."}</p>
+    <Button id="update-install" size="sm" disabled={busy !== null} onClick={() => void installUpdate(offer.release)}>{problem ? "다시 시도" : "업데이트"}</Button>
+  </div>;
+}
 
 /** 설정의 버전 항목. 지금 버전과 공개된 새 버전을 보인다. 확인만으로는 아무것도 설치하지 않는다. */
 export function UpdateSettings({ health }: { health?: HealthData }) {
@@ -40,10 +63,11 @@ export function UpdateSettings({ health }: { health?: HealthData }) {
       {offer.reason && <p className="update-reason">{offer.reason}</p>}
       <ul>{offer.notes.map((note) => <li key={note}>{note}</li>)}</ul>
       <p className="settings-note">{offer.from} → {offer.version} · 내려받기 {megabytes(offer.size)}. {scope(view)}</p>
-      {offer.blocked && <p className="settings-note settings-alert">{offer.blocked}</p>}
+      {offer.blocked ? <p className="settings-note settings-alert">{offer.blocked}</p>
+        : view.scope === "web" ? <Install offer={offer} /> : <p className="settings-note">이 PC의 Relay는 아직 설치 파일로 업데이트합니다. 이 화면에는 새 버전의 내용만 보입니다.</p>}
     </div>}
     {view && (view.scope === "off" ? <p className="settings-note">{view.problem}</p>
       : view.problem && !busy ? <p className="settings-note">{view.problem}{view.checkedAt ? ` 마지막으로 확인한 때: ${when(view.checkedAt)}` : ""}</p>
-      : !offer && view.checkedAt ? <p className="settings-note">{when(view.checkedAt)}에 확인했습니다. 켜져 있는 동안 30분마다 다시 봅니다. 새 버전은 이 화면에서 누를 때만 설치합니다.</p> : null)}
+      : !offer && view.checkedAt ? <p className="settings-note">{when(view.checkedAt)}에 확인했습니다. 켜져 있는 동안 30분마다 다시 봅니다. 새 버전이 나와도 스스로 설치하지 않습니다.</p> : null)}
   </section>;
 }

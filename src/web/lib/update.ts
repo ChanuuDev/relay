@@ -7,6 +7,7 @@ import { useDesktop } from "./desktop-store";
 import { updateReason } from "./hold";
 import { popoutApp } from "./popout";
 import { confirmScreen } from "./web-screen";
+import { busyReason, installScreen, listenInstalls } from "./web-install";
 import { webAction } from "./web-update";
 
 /*
@@ -81,7 +82,7 @@ export function startUpdates() {
   window.addEventListener("pageshow", (event) => { if (event.persisted) void beat(); });
   setInterval(() => void beat(), BEAT_MS);
   void beat();
-  confirmScreen();
+  if (browserMode) { listenInstalls(() => void beat()); confirmScreen(); }
 }
 
 async function act(action: UpdateAction) { const view = await send(action); useUpdate.setState({ view }); return view; }
@@ -95,6 +96,14 @@ export function closeNotice(release: string) {
   useUpdate.setState({ notice: false });
   void act({ action: "close", release }).catch(() => { /* 저장하지 못했으면 다음에 다시 보인다. */ });
 }
+/** 설정의 「업데이트」. 화면에 보인 그 릴리스만 설치하고, 끝날 때까지의 일은 useScreenInstall이 보인다. 지금은 브라우저 모드의 화면만 바꾼다. */
+export async function installUpdate(release: string) {
+  await installScreen(release, id);
+  // 멈췄으면 그사이 새로 받은 목록으로 다시 보인다.
+  void beat();
+}
+/** 지금 업데이트하면 안 되는 까닭. 일이 끝나면 null이 된다. */
+export const installBlocked = () => busyReason(id);
 export const UPDATE_ANCHOR = "update-settings";
 /** 「설정 열기」: 알림을 접고 설정의 버전 항목으로 간다. 설치는 시작하지 않는다. */
 export function openUpdateSettings(release: string) {

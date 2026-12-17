@@ -479,6 +479,8 @@ html[data-mobile-shell][data-keyboard] :is(.planner-dialog, .planner-picker) { b
 .m-settings .update-detail { border-color: var(--m-line); }
 .m-settings .update-detail ul { padding: 0 0 8px 18px; font-size: var(--fs-13); }
 .m-settings .update-detail .update-reason { padding-inline: 0; font-size: var(--fs-13); }
+.m-settings .update-action { padding: 8px 0; }
+.m-settings .update-action > [data-slot="button"] { min-width: 88px; min-height: 44px; padding-inline: 18px; border-radius: 22px; font-size: var(--fs-13); }
 .m-settings .settings-note { margin: 4px 0 0; padding: 0; color: var(--muted-foreground); font-size: var(--fs-11); line-height: 1.65; }
 .m-settings .settings-row [data-slot="button"] { min-height: 44px; padding-inline: 18px; border-radius: 22px; font-size: var(--fs-12); }
 .m-settings :is(.settings-row select, [data-slot="select-trigger"]) { min-height: 44px; height: auto; border-radius: 22px; padding-left: 16px; border-color: var(--m-edge); background-color: var(--m-glass); font-size: max(16px, var(--fs-13)); }

@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from 
 import { RotateCw, X } from "lucide-react";
 import { UpdateNotice } from "./components/update-notice";
 import { approvedBuild, refreshUpdate, useUpdate } from "./lib/update";
+import { useScreenInstall } from "./lib/web-install";
 import { Button } from "./components/ui/button";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { TauriCaption } from "./components/desktop/window-controls";
@@ -89,11 +90,13 @@ if (!popoutApp) bootTaskNotify(true);
  *  공개된 파일로 바뀐 것인지는 서버가 확인해 알린다(lib/update.ts). 확인되지 않았으면 스스로 새로 고치지 않고 알리기만 한다.
  *  입력 중이거나 끊기면 안 되는 일(hold.ts)이 있으면 끊지 않고 알리며(true), 일이 끝나거나 탭이 가려지면 그때 새로 고친다.
  *  메모·채팅 초안은 pagehide에서 저장되므로 가려진 탭은 입력 칸에 초점이 있어도 새로 고친다. */
-function useBuildReload(serverBuild: string | undefined) {
+function useBuildReload(healthBuild: string | undefined) {
   const [updateReady, setUpdateReady] = useState(false);
+  // 브라우저 모드에서는 다른 탭에서 「업데이트」를 눌러 고른 화면이 이 탭의 다음 화면이다.
+  const switched = useScreenInstall((state) => state.switched), serverBuild = switched ?? healthBuild;
   const shown = useRef(false);
   shown.current = updateReady;
-  const approved = useUpdate((state) => approvedBuild(state, serverBuild));
+  const approved = useUpdate((state) => approvedBuild(state, serverBuild)) || switched !== null;
   useEffect(() => {
     if (!serverBuild || !isOutdated(serverBuild)) return;
     if (!approved) {
@@ -114,9 +117,10 @@ function useBuildReload(serverBuild: string | undefined) {
   return [updateReady, setUpdateReady] as const;
 }
 
-function UpdateToast({ build, onClose }: { build: string | undefined; onClose: () => void }) {
+function UpdateToast({ build: healthBuild, onClose }: { build: string | undefined; onClose: () => void }) {
+  const switched = useScreenInstall((state) => state.switched), build = switched ?? healthBuild;
   return <div id="update-status" className="update-toast material-toast" role="status">
-    <RotateCw aria-hidden="true" /><span>Relay가 새 버전으로 다시 시작됐습니다.</span>
+    <RotateCw aria-hidden="true" /><span>{switched ? "다른 탭에서 새 버전으로 바꿨습니다." : "Relay가 새 버전으로 다시 시작됐습니다."}</span>
     <Button type="button" size="xs" onClick={() => { if (build) reloadFor(build, true); }}>새로 고침</Button>
     <Button type="button" variant="ghost" size="icon-xs" aria-label="안내 닫기" onClick={onClose}><X aria-hidden="true" /></Button>
   </div>;

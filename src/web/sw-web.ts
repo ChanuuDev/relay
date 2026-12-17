@@ -55,17 +55,18 @@ const manifestAt = async (path: string): Promise<Manifest | null> => {
 /** 빌드 폴더 안의 파일 이름. 화면과 설치 안내는 폴더의 index.html이다. */
 const fileOf = (key: string) => (key === "/" ? "/index.html" : key === INSTALL_PAGE ? `${key}/index.html` : key);
 
-let preparing: { build: string; work: Promise<void>; report: Set<(done: number, total: number) => void> } | null = null;
+let preparing: { build: string; work: Promise<void>; stop: AbortController; report: Set<(done: number, total: number) => void> } | null = null;
 /** 한 빌드의 화면을 통째로 받아 보관한다. 모든 파일의 해시가 맞아야 끝난다. 앞 화면과 같은 파일은 다시 받지 않는다. 여는 화면은 바꾸지 않는다. */
 function prepare(build: string, report?: (done: number, total: number) => void): Promise<void> {
   if (preparing?.build !== build) {
-    const listeners = new Set<(done: number, total: number) => void>();
-    preparing = { build, report: listeners, work: fill(build, (done, total) => listeners.forEach((tell) => tell(done, total))).finally(() => { preparing = null; }) };
+    const listeners = new Set<(done: number, total: number) => void>(), stop = new AbortController();
+    const mine = { build, report: listeners, stop, work: fill(build, stop.signal, (done, total) => listeners.forEach((tell) => tell(done, total))).finally(() => { if (preparing === mine) preparing = null; }) };
+    preparing = mine;
   }
   if (report) preparing.report.add(report);
   return preparing.work;
 }
-async function fill(build: string, tell: (done: number, total: number) => void) {
+async function fill(build: string, signal: AbortSignal, tell: (done: number, total: number) => void) {
   // 서버의 지금 화면이 그사이 바뀌었어도 고른 빌드를 받을 수 있게 빌드별 자리를 먼저 본다.
   let base = `/v/${build}`, info = await manifestAt(`${base}/build.json`);
   if (info?.build !== build) { base = ""; info = await manifestAt("/build.json"); }
@@ -79,7 +80,7 @@ async function fill(build: string, tell: (done: number, total: number) => void) 
     if (same) await shelf.put(key, same);
     else {
       const page = key === "/" || key === INSTALL_PAGE;
-      const response = await fetch(base ? base + fileOf(key) : key, { cache: "no-store", ...(page ? {} : { integrity: `sha256-${hash}` }) });
+      const response = await fetch(base ? base + fileOf(key) : key, { cache: "no-store", signal, ...(page ? {} : { integrity: `sha256-${hash}` }) });
       if (!response.ok) throw new Error("새 화면을 다 받지 못했습니다.");
       // 시험 서버는 화면(HTML)에 환경을 적어 내려주므로 해시 대신 빌드를 본다.
       if (key === "/" && !(await response.clone().text()).includes(`content="${build}"`)) throw new Error("받은 화면이 고른 버전이 아닙니다.");
@@ -88,7 +89,7 @@ async function fill(build: string, tell: (done: number, total: number) => void) 
     done += size; tell(done, total);
   };
   const queue = wanted.slice();
-  await Promise.all(Array.from({ length: 6 }, async () => { for (let next = queue.shift(); next && !stop; next = queue.shift()) try { await one(next); } catch (error) { stop = error; } }));
+  await Promise.all(Array.from({ length: 6 }, async () => { for (let next = queue.shift(); next && !stop; next = queue.shift()) try { signal.throwIfAborted(); await one(next); } catch (error) { stop = error; } }));
   if (stop) {
     if ((await readPin())?.build !== build) await caches.delete(SHELF + build);
     throw stop instanceof Error && !(stop instanceof TypeError) ? stop : new Error("새 화면을 다 받지 못했습니다. 인터넷 연결을 확인하세요.");
@@ -190,13 +191,14 @@ scope.addEventListener("activate", (event) => {
   })());
 });
 
-/** 화면이 시키는 일. 업데이트는 화면이 확인을 마친 뒤 prepare(받기) → use(고르기) → 새로 고침 → ok(떴다) 차례로 한다. */
+/** 화면이 시키는 일. 업데이트는 화면이 확인을 마친 뒤 prepare(받기, 그만두려면 cancel) → use(고르기) → 새로 고침 → ok(떴다) 차례로 한다. */
 async function command(data: { type?: string; build?: unknown }, port: MessagePort | undefined) {
   const build = typeof data.build === "string" && /^[A-Za-z0-9]{1,32}$/.test(data.build) ? data.build : "";
   const answer = (value: object) => port?.postMessage(value);
   try {
     if (data.type === "relay-web-screen") answer({ pin: await readPin() });
     if (data.type === "relay-web-prepare") { await prepare(build, (done, total) => answer({ done, total })); answer({ ok: true }); }
+    if (data.type === "relay-web-cancel") preparing?.stop.abort(new Error("화면 받기를 그만두었습니다."));
     if (data.type === "relay-web-use") {
       const now = await readPin();
       if (!await complete(build)) throw new Error("새 화면을 아직 다 받지 못했습니다.");
@@ -222,7 +224,7 @@ scope.addEventListener("message", (event) => {
   if (data?.type === "relay-web-logout") credentials = null;
   if (data?.type === "relay-web-claim") void scope.clients.claim();
   if (data?.type === "relay-web-takeover") void scope.skipWaiting();
-  if (data?.type && /^relay-web-(screen|prepare|use|ok)$/.test(data.type)) event.waitUntil(command(data, event.ports[0]));
+  if (data?.type && /^relay-web-(screen|prepare|cancel|use|ok)$/.test(data.type)) event.waitUntil(command(data, event.ports[0]));
 });
 
 /* 작업 상태 알림. 서버가 보낸 글을 그대로 띄운다. 화면이 닫혀 있어도 되고 로그인 정보도 쓰지 않는다.

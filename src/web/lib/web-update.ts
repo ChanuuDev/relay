@@ -28,6 +28,11 @@ async function indexOf(kept: Kept): Promise<ReleaseIndex | null> {
   try { opened = { envelope: kept.envelope, index: await openSigned(kept.envelope, kept.sequence) }; return opened.index; } catch { return null; }
 }
 
+/** 받아 둔 목록 그대로 */
+export const knownIndex = () => indexOf(read(STATE, empty()));
+/** 이 브라우저의 탭들이 알린 상태 */
+export const windowsNow = () => read<Windows>(WINDOWS, noWindows());
+
 let running: Promise<void> | null = null;
 /** 목록을 받는다. 다른 탭이 방금 보았으면(force가 아니면) 그 결과를 쓴다. */
 function look(force: boolean): Promise<void> {
@@ -51,6 +56,16 @@ function look(force: boolean): Promise<void> {
   }).finally(() => { running = null; });
 }
 
+/** 지금 공개된 목록을 새로 받아 돌려준다. 받지 못하면 던진다. 업데이트를 누른 뒤와 화면을 바꾸기 직전에 쓴다. */
+export async function freshIndex(): Promise<ReleaseIndex> {
+  // 앞서 시작한 확인은 누르기 전의 목록일 수 있으므로 끝나기를 기다렸다가 새로 본다.
+  await running;
+  await look(true);
+  const kept = read(STATE, empty()), index = await knownIndex();
+  if (off || kept.problem || !index) throw new Error(off ?? kept.problem ?? "공개 목록을 받지 못했습니다. 인터넷 연결을 확인하세요.");
+  return index;
+}
+
 /** 지금 열린 화면의 버전. 원격 서버의 버전이 아니라 이 화면의 빌드를 공개 목록에서 찾는다. */
 const versionOf = (index: ReleaseIndex | null) => index?.releases.findLast((release) => release.components.web.build === pageBuild)?.components.web.version ?? null;
 
@@ -68,7 +83,8 @@ export async function webAction(action: UpdateAction): Promise<UpdateView> {
   if (action.action === "check") await look(true);
   else if (action.action === "online") await look(false);
   else if (action.action === "close") { const kept = read(STATE, empty()); if (!kept.closed.includes(action.release)) write(STATE, { ...kept, closed: [...kept.closed.slice(-20), action.release] }); }
-  else if (action.action === "leave") await locked("relay-update-windows", () => { const state = read<Windows>(WINDOWS, noWindows()); leave(state, action.id); write(WINDOWS, state); });
+  // 닫히는 탭은 잠금을 기다려 주지 않으므로 바로 적는다.
+  else if (action.action === "leave") { const state = windowsNow(); leave(state, action.id); write(WINDOWS, state); }
   else if (action.action === "fold") await locked("relay-update-windows", () => { const state = read<Windows>(WINDOWS, noWindows()); state.folded = { release: action.release, at: Date.now() }; write(WINDOWS, state); });
   else {
     // 정기 확인. 절전에서 돌아오면 정한 때가 지나 있으므로 여기서 함께 본다.

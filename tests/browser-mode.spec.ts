@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statS
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { currentRelease, type ReleaseIndex } from "../src/release/manifest";
+import { currentRelease, withdraw, type ReleaseIndex } from "../src/release/manifest";
 import { appView, goApp, left, openLeft } from "./mobile-helpers";
 import { candidate, first, released, seal, testKey } from "./release-fixture";
 import { expectTyped, binary, freePort, keepChatPanel, root, spawnEnv } from "./web-helpers";
@@ -28,7 +28,7 @@ let web: http.Server | undefined;
 
 /** 서버가 내주는 화면들. 지금 화면(current)과 빌드별 자리(/v/<빌드>/), 공개 목록. */
 const key = testKey();
-const hosted = { current: "", builds: new Map<string, string>(), releases: null as ReleaseIndex | null };
+const hosted = { current: "", builds: new Map<string, string>(), releases: null as ReleaseIndex | null, /** 빌드별 자리의 파일을 늦추거나 망가뜨린다 */ slow: 0, broken: "" };
 const MANIFEST = "build.json";
 type Manifest = { build: string; files: Record<string, [string, number, number?]> };
 const manifestOf = (folder: string) => JSON.parse(readFileSync(path.join(folder, MANIFEST), "utf8")) as Manifest;
@@ -77,8 +77,9 @@ function serve(api: string) {
     const route = versioned ? versioned[2]! : /^\/(?:sessions\/[^/]+)?$/.test(url.pathname) ? "/index.html" : url.pathname === "/mobile/install" ? "/mobile/install/index.html" : url.pathname;
     const file = path.join(webRoot, decodeURIComponent(route));
     if (!file.startsWith(webRoot) || !existsSync(file) || !statSync(file).isFile()) { response.writeHead(404).end(); return; }
-    response.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Cache-Control": "no-cache",
-      ...(route.endsWith(".html") ? { "Content-Security-Policy": CSP } : {}) }).end(readFileSync(file));
+    const send = () => response.writeHead(200, { "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream", "Cache-Control": "no-cache",
+      ...(route.endsWith(".html") ? { "Content-Security-Policy": CSP } : {}) }).end(versioned && route === hosted.broken ? "망가진 파일" : readFileSync(file));
+    if (versioned && hosted.slow && route !== "/build.json") setTimeout(send, hosted.slow); else send();
   });
 }
 
@@ -570,4 +571,84 @@ test("서버에 새 화면이 올라와도 쓰던 화면을 그대로 열고, �
     await expect(settings.locator("#update-state")).toHaveText("최신 버전입니다");
     await expect(settings.locator("#update-current")).toHaveText("RELAY v2.12.0");
   } finally { hosted.current = current; hosted.releases = null; }
+});
+
+test("설정에서 업데이트를 누르면 이 브라우저의 화면만 바꾸고, 바쁘거나 취소했거나 파일이 다르면 쓰던 화면에 머문다", async ({ page, context }, testInfo) => {
+  test.setTimeout(150_000);
+  const { current, build } = { current: hosted.current, build: manifestOf(hosted.current).build };
+  try {
+    hosted.releases = first("2.11.1");
+    currentRelease(hosted.releases)!.components.web.build = build;
+    await login(page);
+    await expect(page.locator("#connection-state")).toContainText("연결됨");
+    await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+    const now = (one: Page) => one.locator('meta[name="relay-build"]').getAttribute("content");
+    const settings = page.locator("#update-settings"), install = settings.locator("#update-install"), why = settings.locator("#update-why"), step = settings.locator("#update-step");
+    const other = await context.newPage();
+    await other.goto(site);
+    await expect(other.locator("#connection-state")).toContainText("연결됨");
+    await page.bringToFront();
+    deploy("press1", "2.12.0");
+    // 앞 화면과 같은 파일은 다시 받지 않으므로, 받는 동안을 보려고 하나를 바꿔 둔다.
+    rewrite(hosted.current, "/app.js", (text) => `${text}\n/* 2.12.0 */`);
+    await page.locator('.dock-item[aria-label="설정"]').click();
+    await settings.locator("#update-check").click();
+    await expect(install).toHaveText("업데이트");
+
+    // 다른 탭에 쓰던 글이 있으면 받지 않고 까닭을 보인다.
+    await other.evaluate(() => { const field = document.createElement("textarea"); field.id = "draft"; document.body.append(field); field.value = "쓰던 글"; field.focus(); });
+    await expect(why).toContainText("다른 탭: 입력 칸에 쓰던 글이 있습니다", { timeout: 15_000 });
+    await expect(install).toBeDisabled();
+    await page.screenshot({ path: testInfo.outputPath("install-busy.png") });
+    // 끝나면 단추만 다시 열리고 스스로 설치하지 않는다.
+    await other.evaluate(() => document.querySelector("#draft")!.remove());
+    await expect(install).toBeEnabled({ timeout: 15_000 });
+    await page.waitForTimeout(2000);
+    expect(await now(page)).toBe(build);
+
+    // 받는 동안 취소하면 쓰던 화면 그대로다.
+    hosted.slow = 2500;
+    await install.click();
+    await expect(step).toHaveText("새 화면을 받는 중입니다", { timeout: 10_000 });
+    await page.screenshot({ path: testInfo.outputPath("install-download.png") });
+    await settings.locator("#update-cancel").click();
+    await expect(install).toHaveText("업데이트");
+    await page.reload();
+    expect(await now(page)).toBe(build);
+    const open = async () => { if (!await settings.isVisible()) await page.locator('.dock-item[aria-label="설정"]').click(); await expect(install).toBeVisible(); };
+
+    // 받은 파일이 목록의 해시와 다르면 쓰지 않는다.
+    hosted.slow = 0; hosted.broken = "/app.js";
+    await open(); await install.click();
+    await expect(why).toContainText("새 화면을 다 받지 못했습니다", { timeout: 15_000 });
+    await expect(install).toHaveText("다시 시도");
+    await page.screenshot({ path: testInfo.outputPath("install-failed.png") });
+    expect(await now(page)).toBe(build);
+    hosted.broken = "";
+
+    // 받는 사이에 철회되면 바꾸지 않는다.
+    const open2120 = hosted.releases!;
+    hosted.slow = 2500;
+    await install.click();
+    await expect(step).toHaveText("새 화면을 받는 중입니다", { timeout: 10_000 });
+    hosted.releases = withdraw(open2120, currentRelease(open2120)!.id, "오류", "2026-12-17T01:00:00.000Z");
+    await expect(settings.locator("#update-state")).toHaveText("최신 버전입니다", { timeout: 20_000 });
+    await expect(install).toHaveCount(0);
+    expect(await now(page)).toBe(build);
+    hosted.slow = 0;
+
+    // 다음 버전이 나왔다. 누른 탭이 바뀌면 다른 탭도 하던 일이 없으므로 새 화면이 된다.
+    deploy("press2", "2.12.1");
+    await settings.locator("#update-check").click();
+    await expect(settings.locator("#update-new")).toHaveText("새 버전 2.12.1");
+    await install.click();
+    await expect.poll(() => now(page).catch(() => null), { timeout: 20_000 }).toBe("press2");
+    await expect(page.locator("#connection-state")).toContainText("연결됨");
+    await expect.poll(() => now(other).catch(() => null), { timeout: 20_000 }).toBe("press2");
+    await expect(other.locator("#connection-state")).toContainText("연결됨");
+    if (!await settings.isVisible()) await page.locator('.dock-item[aria-label="설정"]').click();
+    await expect(settings.locator("#update-current")).toHaveText("RELAY v2.12.1");
+    await expect(settings.locator("#update-state")).toHaveText("최신 버전입니다");
+    await expect(page.locator("#update-notice")).toHaveCount(0);
+  } finally { Object.assign(hosted, { current, releases: null, slow: 0, broken: "" }); }
 });
