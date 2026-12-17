@@ -156,6 +156,7 @@ Invoke-RestMethod -Method Post -Uri "$api/api/v1/notes" -Headers @{ Origin = $ap
 | 상황 | 대처 |
 |---|---|
 | `NOTE_NOT_FOUND`(종료 코드 3) | ID를 다시 확인하고 `relay memo --search`나 `--list`로 찾는다 |
+| Relay 봇의 차례에서 `FORBIDDEN`(종료 코드 2) | 주인이 그 봇의 자료 접근에서 고치기나 지우기를 껐다. 제외한 메모와 폴더는 목록·검색에 나오지 않고 `NOTE_NOT_FOUND`로 답한다. 다른 길로 열거나 고치지 말고 사용자에게 알린다 |
 | ID가 여럿과 겹침(종료 코드 2) | `error.details.matches`의 전체 ID로 다시 부른다 |
 | API 403 `FORBIDDEN` | `Origin` 헤더가 `<api>`와 같은지, 주소가 `127.0.0.1`인지 본다 |
 | API 415 | `Content-Type: application/json`을 붙인다 |

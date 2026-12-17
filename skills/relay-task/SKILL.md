@@ -145,7 +145,7 @@ relay task list --design <설계 메모 ID> --all
 | `relay memo write --note <ID> --file <파일> [--append]` | 있는 메모의 본문 바꾸기 · 덧붙이기 |
 | `relay memo mkdir "<폴더/하위>"` | 폴더 경로를 없으면 만들고 ID를 보임 |
 | `relay task list` | 완료가 아닌 Task. `--status`, `--project`, `--design`, `--blueprint`, `--provider`, `--board`·`--inventory`, `--all` |
-| `relay task show <ID>` | 내용·설계 메모·첨부 메모·작업 기록 |
+| `relay task show <ID>` | 내용·설계 메모·첨부 메모·관련 안건(Messenger)과 담당 봇·작업 기록 |
 | `relay task add <제목>` | Task 하나. `--memo`·`--memo-file`, `--project`, `--provider`, `--note <메모 ID>`(여러 번), `--design`, `--blueprint`, `--board [칸]` |
 | `relay task plan <파일\|->` | 설계 하나의 Task 여러 개를 등록하고 「할 일」 칸에 순서대로 놓음 |
 | `relay task update <ID>` | `--title`, `--memo`·`--memo-file`, `--project`, `--provider`, `--design`, `--blueprint`, `--add-note`·`--remove-note <메모 ID>` |
@@ -157,6 +157,8 @@ relay task list --design <설계 메모 ID> --all
 | `relay board` | 칸마다 Task와 인벤토리 |
 | `relay board place <ID> [--status <칸>] [--index <N>]` | 칸·자리에 놓기 |
 | `relay board remove <ID>` / `relay board clear-done` | 보드에서 내리기 / 완료 칸 비우기(Task는 Tasks에 남음) |
+| `relay event list [--from <날짜>] [--to <날짜>] [--days <n>]` / `relay event show <ID>` | 캘린더 일정. 기본은 오늘부터 30일 |
+| `relay event add <제목> --start <때> [--end <때>]` / `relay event update <ID>` / `relay event delete <ID>` | 일정 만들기·고치기·지우기(지우기는 사용자가 분명히 요청할 때만). 때는 종일이면 `2026-01-31`, 시각이 있으면 `2026-01-31T14:30`. 첨부는 `--note`·`--task`(고칠 때는 `--add-note`·`--remove-note` 등) |
 | `relay blueprint create --title <제목> --goal <지시>` | 다른 에이전트·봇에 넘길 설계도 만들기. `--must <메모 ID>`, `--context <메모·폴더 ID>`, `--session <ID>`, `--project`, `--slug`, `--workflow plan\|direct` |
 
 모든 명령에 `--json`을 붙이면 JSON(`schemaVersion: 1`, 한글은 `\uXXXX`)을 낸다. 저장소를 따로 쓰면 `--data-dir <절대경로>`를 붙인다. 원격 모드로 설정된 PC에서는 원격 서버의 Task와 메모를 읽고 쓴다.
@@ -171,6 +173,7 @@ relay task list --design <설계 메모 ID> --all
 | 상황 | 대처 |
 |---|---|
 | `NOT_FOUND`·`NOTE_NOT_FOUND`(종료 코드 3) | `relay task list --all`이나 `relay memo --search`로 ID를 다시 확인한다 |
+| Relay 봇의 차례에서 자료가 보이지 않거나 고치기·지우기가 거절됨 | 주인이 그 봇의 자료 접근(`relay bot access`)에서 제외했거나 권한을 껐다. 다른 길로 열지 말고 사용자에게 알린다 |
 | ID가 여럿과 겹침(종료 코드 2) | `error.details.matches`의 전체 ID로 다시 부른다 |
 | `relay task`가 없는 명령이라고 함 | 설치된 `relay`가 옛 판이다. 사용자에게 Relay를 새로 설치하라고 한 줄로 알리고 원래 일을 계속한다 |
 | `relay loop`가 없는 명령이라고 함 | `relay task`만 있는 판이다. `relay memo write` → `relay task plan` → `relay task start` → `relay task done`으로 같은 일을 하고, 새로 설치하라고 한 줄로 알린다 |
