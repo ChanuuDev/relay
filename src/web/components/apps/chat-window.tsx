@@ -18,7 +18,7 @@ import { AttachmentChips } from "./chat-attach";
 import { progressSegments } from "../../lib/chat-progress";
 import { draftKeyOf, groupThreads, useChat, type ChatBot, type ChatGroup, type ChatMessage, type ChatThread } from "../../lib/chat";
 import { useSpaces } from "../../lib/chat-spaces";
-import { canMove, SpaceBar, SpaceDialogs, SpaceSection } from "./chat-spaces";
+import { canMove, SpaceDialogs, SpaceSection } from "./chat-spaces";
 import { canConfigureBots, costText, durationText, errorText, NATIVE_ADAPTER, nativeBotId, useNativeBots, type NativeBotView } from "../../lib/native-bots";
 import { useChatStage } from "../../lib/chat-stage";
 import { canSwitch, useRoute } from "../../lib/chat-route";
@@ -360,7 +360,6 @@ function ChatMain() {
   return <section className="chat-main" aria-label="대화" data-dropping={dropping || undefined} {...dropHandlers}>
     {mobile ? <ChatInfo key={`info:${key}`} thread={thread} bot={bot} messages={messages} space={space} />
       : <ChatHead key={`head:${key}`} thread={thread} bot={bot} draft={fresh} space={space?.name} />}
-    {spaceId && <SpaceBar spaceId={spaceId} />}
     <ChatStage key={`stage:${key}`} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={fresh} thread={thread} relayBotId={canConfigureBots ? relayBotId : null} space={view.kind === "space" ? space?.name ?? "스페이스" : undefined}>
       <ChatNotice />
       <ChatAwayBar />

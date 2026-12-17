@@ -89,7 +89,7 @@ test("chat-space: 스페이스를 만들어 봇을 배치하고, 질문마다 �
   expect((await spaces())[0]!.bots.map((bot) => bot.name)).toEqual(["개발 봇", "검토 봇"]);
   // 봇을 고르기 전에는 보낼 수 없다. 시트에서 고르고, 고르기만 해서는 보내지 않는다.
   const chat = appView(page, "chat"), input = chat.getByLabel("보낼 말"), send = chat.getByRole("button", { name: "보내기", exact: true }), picker = chat.locator(".chat-bot-pick");
-  await expect(chat.locator(".chat-space-bar")).toContainText("휴대폰 작업");
+  await expect(chat.locator(".chat-main")).not.toContainText("배치된 봇");
   await input.tap(); await input.fill("설계부터 해 줘");
   await expect(send).toBeDisabled();
   await picker.tap();
@@ -126,7 +126,6 @@ test("chat-space: 스페이스를 만들어 봇을 배치하고, 질문마다 �
   await within(form);
   await form.getByRole("radio", { name: /미분류/ }).tap(); await expect(form).toHaveCount(0);
   await expect.poll(async () => (await list())[0]!.spaceId).toBeUndefined();
-  await expect(chat.locator(".chat-space-bar")).toHaveCount(0);
   // 왼쪽: 스페이스를 지운다. 대화는 남는다.
   await showLeft(page);
   await row(left(page), "휴대폰 작업 스페이스 설정").tap();

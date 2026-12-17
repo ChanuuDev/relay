@@ -14,7 +14,7 @@ import { agoOf, AskingMark, useBotDialog } from "./chat-bots";
 import { EngineMark } from "./chat-agent-select";
 import { FolderPickerDialog } from "./folder-picker";
 
-/* 스페이스: 채팅을 묶는 자리. 왼쪽 목록의 스페이스 묶음, 대화 위의 스페이스 띠, 그리고 새 스페이스·봇 배치·채팅 옮기기 창. */
+/* 스페이스: 채팅을 묶는 자리. 왼쪽 목록의 스페이스 묶음, 그리고 새 스페이스·봇 배치·채팅 옮기기 창. */
 
 const textOf = (error: unknown) => (error instanceof Error ? error.message : "요청을 처리하지 못했습니다.");
 /** 작업 디렉토리를 화면에 보일 글. 다른 기기에서는 경로를 모르므로 폴더 이름만 보인다. */
@@ -70,22 +70,6 @@ function SpaceGroup({ space, threads, open, activeThread, drafting }: { space: C
       </li>) : <li className="chat-threads-empty">아직 채팅이 없습니다</li>}
     </ul>}
   </li>;
-}
-
-/** 대화 위의 스페이스 띠: 어느 스페이스인지, 어느 폴더에서 일하는지, 누가 배치돼 있는지. */
-export function SpaceBar({ spaceId }: { spaceId: string }) {
-  const space = useSpaces((state) => state.items.find((item) => item.id === spaceId));
-  if (!space) return null;
-  const folder = workDirText(space), placed = space.bots.filter((bot) => !bot.missing);
-  return <div className="chat-space-bar" role="group" aria-label={`${space.name} 스페이스`}>
-    <span className="chat-space-mark" aria-hidden="true"><Layers /></span>
-    <strong className="chat-space-name">{space.name}</strong>
-    {folder && <span className="chat-space-folder" data-tone={space.workDirIssue ? "warn" : undefined} title={space.workDirIssue?.message ?? `작업 디렉토리: ${folder}`}>
-      {space.workDirIssue ? <TriangleAlert aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}<span>{space.workDirName ?? folder}</span></span>}
-    <span className="chat-space-bots" title={placed.map((bot) => bot.name).join(", ")}><small>배치된 봇</small>{placed.length ? placed.map((bot) => bot.name).join(" · ") : "없음"}</span>
-    <button type="button" className="chat-space-place" onClick={() => useSpaces.getState().show({ mode: "bots", id: space.id })}><Users aria-hidden="true" />봇 배치</button>
-    <button type="button" className="chat-icon-button" aria-label="스페이스 설정" title="스페이스 설정: 이름·작업 디렉토리" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}><Settings2 aria-hidden="true" /></button>
-  </div>;
 }
 
 /** 스페이스 창들. 채팅 창과 Messenger 창이 함께 둔다. */

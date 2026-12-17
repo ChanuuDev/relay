@@ -5076,24 +5076,17 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .chat-sheet .chat-scope-row { align-items: center; }
 .chat-sheet .chat-scope-row > i { margin-top: 0; }
 
-/* 스페이스: 왼쪽 목록의 스페이스 묶음, 대화 위의 스페이스 띠, 입력창의 봇 선택과 작업 디렉토리, 스페이스 창. */
+/* 스페이스: 왼쪽 목록의 스페이스 묶음, 입력창의 봇 선택과 작업 디렉토리, 스페이스 창. */
 .chat-spaces { flex: 0 1 auto; max-height: 58%; padding-bottom: 6px; }
 .chat-spaces-empty { margin: 0; padding: 2px 16px 10px; flex-shrink: 0; font-size: var(--fs-11); line-height: 1.55; color: var(--glass-text-muted); }
 .chat-space-mark { display: inline-grid; place-items: center; width: 22px; height: 22px; flex-shrink: 0; border-radius: 28%; background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
 .chat-space-mark svg { width: 13px; height: 13px; }
-.chat-space-bar { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 5px calc(var(--chat-edge) - 6px) 5px var(--chat-edge); flex-shrink: 0; border-bottom: 1px solid var(--border); font-size: var(--fs-12); }
-.chat-space-name { flex-shrink: 0; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.chat-space-folder { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 26%; height: 22px; padding: 0 9px; flex-shrink: 1; border-radius: 999px; background: var(--glass-control-fill); font-size: var(--fs-11); color: var(--muted-foreground); }
-.chat-space-folder > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-space-folder svg { width: 12px; height: 12px; flex-shrink: 0; }
-.chat-space-folder[data-tone="warn"], .chat-workdir[data-tone="warn"] { background: color-mix(in srgb, var(--stale) 14%, transparent); color: color-mix(in srgb, var(--stale) 78%, var(--foreground)); }
-.chat-space-bots { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-space-bots small { margin-right: 7px; font-size: var(--fs-11); color: var(--muted-foreground); }
-.chat-space-place, .chat-bot-place { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px 0 9px; flex-shrink: 0; border: 1px solid var(--glass-control-border); border-radius: 999px; background: transparent; color: var(--foreground);
+.chat-workdir[data-tone="warn"] { background: color-mix(in srgb, var(--stale) 14%, transparent); color: color-mix(in srgb, var(--stale) 78%, var(--foreground)); }
+.chat-bot-place { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px 0 9px; flex-shrink: 0; border: 1px solid var(--glass-control-border); border-radius: 999px; background: transparent; color: var(--foreground);
   font: inherit; font-size: var(--fs-11); font-weight: 500; white-space: nowrap; transition: background-color .12s ease-out; }
-:is(.chat-space-place, .chat-bot-place):hover { background: var(--accent); }
-:is(.chat-space-place, .chat-bot-place) svg { width: 12px; height: 12px; }
-:is(.chat-space-place, .chat-bot-place, .chat-bot-restore, .chat-space-input):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.chat-bot-place:hover { background: var(--accent); }
+.chat-bot-place svg { width: 12px; height: 12px; }
+:is(.chat-bot-place, .chat-bot-restore, .chat-space-input):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 
 .chat-workdir { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 220px; height: 30px; padding: 0 12px 0 10px; flex-shrink: 1; border: 1px solid var(--float-edge); border-radius: 999px; background: var(--float-fill); backdrop-filter: var(--float-blur);
   font-size: var(--fs-11); color: var(--muted-foreground); pointer-events: auto; }
@@ -5145,9 +5138,6 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 [aria-checked="true"] > .chat-space-check { border-color: var(--primary); background: var(--primary); }
 .chat-space-check svg { width: 12px; height: 12px; stroke-width: 3px; }
 @media (max-width: 640px) {
-  .chat-space-bar { gap: 8px; padding-inline: 12px; }
-  .chat-space-bots small { display: none; }
-  .chat-space-folder { display: none; }
   .chat-space-form { grid-template-columns: minmax(0, 1fr); gap: 6px; margin-inline: 12px; }
   .chat-space-form > .cal-form-label { flex-direction: row; align-items: baseline; gap: 6px; padding-top: 6px; }
   .chat-workdir { max-width: 150px; }

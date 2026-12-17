@@ -55,12 +55,11 @@ test("스페이스를 만들고 봇을 배치한 뒤, 질문마다 봇을 골라
   expect(space).toMatchObject({ name: "웹 개편", workDir: work, workDirName: "웹 개편" });
   expect(space!.bots.map((bot) => bot.name)).toEqual(["개발 봇", "검토 봇", "바깥 봇"]);
 
-  // 왼쪽 목록과 대화 위의 띠.
+  // 왼쪽 목록. 대화 위에는 제목 한 줄만 두고, 스페이스 이름은 제목 아래에 적는다.
   const group = chat.locator(".chat-space").filter({ hasText: "웹 개편" });
   await expect(group).toBeVisible();
-  const bar = chat.locator(".chat-space-bar");
-  await expect(bar).toContainText("웹 개편");
-  await expect(bar.locator(".chat-space-bots")).toContainText("개발 봇 · 검토 봇 · 바깥 봇");
+  await expect(chat.locator(".chat-subtitle")).toContainText("웹 개편");
+  await expect(chat.locator(".chat-main")).not.toContainText("배치된 봇");
   await expect(chat.locator(".chat-welcome")).toContainText("웹 개편에서 무엇을 할까요?");
   await expect(chat.locator(".chat-workdir")).toContainText("웹 개편");
 
@@ -70,6 +69,7 @@ test("스페이스를 만들고 봇을 배치한 뒤, 질문마다 봇을 골라
   await expect(chat.getByRole("button", { name: "보내기", exact: true })).toBeDisabled();
   await picker.click();
   await expect(menu).toContainText("웹 개편에 배치된 봇");
+  await expect(menu.getByRole("button", { name: "봇 배치" })).toBeVisible();
   await expect(menu.getByRole("radio")).toHaveCount(3);
   // 프로젝트 폴더 밖에서 일할 수 없는 봇은 까닭과 함께 보이고, 눌러도 골라지지 않는다.
   const outside = menu.getByRole("radio", { name: /바깥 봇/ });
@@ -162,7 +162,7 @@ test("스페이스를 만들고 봇을 배치한 뒤, 질문마다 봇을 골라
   await expect(form.getByRole("radio", { name: /웹 개편/ })).toHaveAttribute("aria-checked", "true");
   await form.getByRole("radio", { name: /미분류/ }).click();
   await expect(form).toHaveCount(0);
-  await expect(chat.locator(".chat-space-bar")).toHaveCount(0);
+  await expect(chat.locator(".chat-subtitle")).not.toContainText("웹 개편");
   await expect(group.locator(".chat-thread")).toHaveCount(0);
   expect((await threads())[0]!.spaceId).toBeUndefined();
   await expect(chat.locator(".chat-agent:not(.chat-bot-pick)")).toBeVisible();
