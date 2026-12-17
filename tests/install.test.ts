@@ -152,8 +152,9 @@ test.skipIf(process.platform !== "win32")("CLI installation preserves an existin
 }, 15000);
 
 // 설치한 relay.exe로 떠 있는 웹 서버가 실행 파일을 잠가도, 옛 파일을 옆으로 옮겨 교체하고 그 서버를 새 파일로 다시 띄운다.
+// Setup EXE는 32비트라 그 안에서 부르는 PowerShell도 32비트다. 거기서는 64비트 프로세스의 정보를 다 읽지 못하므로 둘 다 본다.
 const built = path.join(root, "dist", "relay.exe");
-test.skipIf(process.platform !== "win32" || !existsSync(built))("CLI installation replaces a running executable and reloads its web server", async () => {
+for (const [bits, folder] of [[64, "System32"], [32, "SysWOW64"]] as const) test.skipIf(process.platform !== "win32" || !existsSync(built))(`CLI installation replaces a running executable and reloads its web server (${bits}-bit PowerShell)`, async () => {
   const destination = path.join(dir, "local bin"); const target = path.join(destination, "relay.exe");
   const data = path.join(dir, "data");
   mkdirSync(destination);
@@ -170,7 +171,8 @@ test.skipIf(process.platform !== "win32" || !existsSync(built))("CLI installatio
   const before = await pidOf();
   expect(before).toBeGreaterThan(0);
   try {
-    const result = Bun.spawnSync(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+    const shell = path.join(process.env.SystemRoot ?? "C:\\Windows", folder, "WindowsPowerShell", "v1.0", "powershell.exe");
+    const result = Bun.spawnSync([shell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
       path.join(root, "scripts/install-cli.ps1"), "-ExecutablePath", built, "-InstallDirectory", destination, "-NoPath", "-NoProtocol", "-Force"],
       { env, stdout: "pipe", stderr: "pipe", timeout: 60000 });
     const output = result.stdout.toString();

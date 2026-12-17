@@ -93,8 +93,9 @@ function Restart-Servers($expected) {
         if ($process.ExitCode -ne 0) { throw 'Web server restart failed.' }
         $response = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$($server.port)/api/v1/health" -TimeoutSec 8 -MaximumRedirection 0
         $health = [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray()) | ConvertFrom-Json
-        $owner = Get-Process -Id ([int]$response.Headers['Relay-Pid'])
-        if ($owner.Path -ine $target -or $health.status -ne 'ok' -or $health.dataDirectory -ine $server.directory -or
+        # The setup file is 32-bit and so is its PowerShell, where Get-Process cannot read the path of the 64-bit server.
+        $owner = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$response.Headers['Relay-Pid'])"
+        if ($owner.ExecutablePath -ine $target -or $health.status -ne 'ok' -or $health.dataDirectory -ine $server.directory -or
             ($expected -and ($health.appVersion -ne $expected.version -or ($expected.build -and $health.build -ne $expected.build)))) {
             throw 'Unexpected web server identity or build.'
         }
