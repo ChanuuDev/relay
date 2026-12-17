@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pcChatRequest } from "@relay/core";
 import type { AgentUsageResponse, ChatCommandsResponse, ChatFilesResponse, NativeBotListResponse, NativeBotMemoryResponse, NativeBotModelsResponse, NativeBotResponse, NativeBotTextResponse } from "@relay/core";
 import { NativeBotAdapter } from "../src/bots/native.adapter";
 import { AccountManager } from "../src/bots/native/accounts";
@@ -13,6 +14,8 @@ import { BotRunner } from "../src/bots/native/runner";
 import { BotScheduler } from "../src/bots/native/scheduler";
 import { NativeBotStore } from "../src/bots/native/store";
 import { BotRegistry } from "../src/bots/registry";
+import type { ChatApiService } from "../src/chat/chat-api";
+import { executeJob, type AgentJob } from "../src/remote/agent";
 import { handler } from "../src/web/server";
 import { cleanup, fixture, root, temporary } from "./helpers";
 
@@ -55,6 +58,58 @@ describe("내장 봇 API", () => {
     expect(response.status).toBe(201);
     return (await response.json() as NativeBotResponse).bot;
   };
+
+  test("프로필은 같은 엔진의 봇끼리 분리하고 구버전 설정·충돌·삭제를 처리한다", async () => {
+    const a = await create(), b = await create({ name: "검토" });
+    const bot = "/api/v1/bots/native/" + a.id, url = bot + "/profile", second = "/api/v1/bots/native/" + b.id + "/profile";
+    const data = readFileSync(path.join(root, "src/web/public/icons/providers/openai.png"), "base64");
+    expect(pcChatRequest("GET", url)).toBe(true);
+    expect(pcChatRequest("POST", url)).toBe(true);
+    expect(pcChatRequest("POST", url + "/extra")).toBe(false);
+    expect((await call("GET", url)).status).toBe(404);
+    const upload = await call("POST", url, { base: null, data, patch: { name: "디자인" } });
+    expect(upload.status).toBe(200);
+    const { bot: updated } = await upload.json() as NativeBotResponse;
+    expect(updated.name).toBe("디자인");
+    expect(updated.profile).toBeTruthy();
+    expect((await call("GET", second)).status).toBe(404);
+    const photo = await (await call("GET", url)).json() as { data: string; version: string };
+    expect(photo.version).toBe(updated.profile!);
+    const reading: AgentJob = { id: crypto.randomUUID(), method: "GET", path: url, query: "", headers: {}, body: null };
+    const remote = await executeJob(reading, { nativeBots: native, chat: {} as ChatApiService });
+    expect(remote.headers.get("Cache-Control")).toBe("no-store");
+    expect(await remote.json()).toEqual(photo);
+    expect((await executeJob(reading, { nativeBots: native })).status).toBe(503);
+    expect((await new Bun.Image(Buffer.from(photo.data, "base64")).metadata()).format).toBe("webp");
+    expect((await call("GET", url, undefined, { "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
+    expect((await call("POST", url, { base: null, data: null, patch: { name: "덮어쓰기" } })).status).toBe(409);
+    expect(native.store.bot(a.id)?.name).toBe("디자인");
+    for (const bad of ["https://example.invalid", Buffer.from("<svg/>").toString("base64"), data.slice(0, 40), "A".repeat(2_100_000)]) {
+      expect((await call("POST", url, { base: updated.profile, data: bad })).status).toBe(400);
+    }
+    expect((await call("POST", bot, { name: "새 이름" })).status).toBe(200);
+    expect(await (await call("GET", url)).json()).toEqual(photo);
+    expect((await call("POST", second, { base: null, data })).status).toBe(200);
+    const listing = await (await call("GET", "/api/v1/bots/native")).text();
+    expect(listing).not.toContain(photo.data);
+    expect((await call("POST", url, { base: updated.profile, data: null })).status).toBe(200);
+    expect((await call("GET", url)).status).toBe(404);
+    expect((await call("GET", second)).status).toBe(200);
+    await call("POST", "/api/v1/bots/native/" + b.id + "/delete", {});
+    expect((await call("GET", second)).status).toBe(404);
+    expect(existsSync(path.join(native.botsDirectory, ".profiles", b.id + ".webp"))).toBe(false);
+  });
+
+  test("봇 목록이 갱신되기 전에 저장해도 이전 설정으로 새 값과 사진을 덮지 않는다", async () => {
+    const a = await create();
+    const path = "/api/v1/bots/native/" + a.id;
+    const patch = { name: "새 설정", expectedUpdatedAt: a.updatedAt };
+    expect((await call("POST", path, patch)).status).toBe(200);
+    expect((await call("POST", path, { ...patch, name: "지난 설정" })).status).toBe(409);
+    expect((await call("POST", path + "/profile", { base: null, data: null, patch })).status).toBe(409);
+    expect((await call("POST", path, { ...patch, expectedUpdatedAt: "어제" })).status).toBe(400);
+    expect(native.store.bot(a.id)?.name).toBe("새 설정");
+  });
 
   test("봇을 만들면 집 폴더가 생기고 채팅의 봇 목록에 곧바로 나온다", async () => {
     const empty = await (await call("GET", "/api/v1/bots/native")).json() as NativeBotListResponse;

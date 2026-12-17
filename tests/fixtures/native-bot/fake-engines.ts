@@ -40,7 +40,7 @@ if (args[0] === "app-server") {
     const counted = said.includes("#count") ? ` [응답:${[...replies].map(([id, count]) => `${id}×${count}`).sort().join(",") || "없음"}]` : "";
     const proc = said.includes("#proc") ? ` [pid:${process.pid}/${turns}]` : "";
     if (said.includes("#stderr")) process.stderr.write(`오류 출력 ${turns}\n`);
-    item({ id: "item_2", type: "agentMessage", text: said.endsWith("#mode") ? sandbox : '코덱스가 받은 말: ' + heardOf(said) + noted + counted + proc + (said.includes("#where") ? ` [cwd:${cwd}] [proc:${process.cwd()}]` : "") });
+    item({ id: "item_2", type: "agentMessage", text: heardOf(said).endsWith("#mode") ? sandbox : '코덱스가 받은 말: ' + heardOf(said) + noted + counted + proc + (said.includes("#where") ? ` [cwd:${cwd}] [proc:${process.cwd()}]` : "") });
     emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: said.includes("#broken") ? "failed" : "completed", ...(said.includes("#broken") ? { error: { message: "model stopped" } } : {}) } } });
     // die: 답을 끝낸 뒤 쉬는 동안 CLI가 스스로 끝난다.
     if (said.includes("#die")) setTimeout(() => process.exit(0), 250);
@@ -96,12 +96,12 @@ if (args[0] === "app-server") {
       // input: 에이전트의 질문(요청 번호는 글이다) · secret: 비밀 값을 묻는 질문
       else if (scene === "input" || scene === "secret") void ask("ui-1", "item/tool/requestUserInput", { questions: [{ ...color, isSecret: scene === "secret" }], isBlocking: true, autoResolutionMs: null })
         .then((result) => { noted = ` [답:${(result.answers as Record<string, { answers: string[] }>)?.color?.answers?.join("|") ?? "없음"}]`; after(); });
-      else if (said.endsWith("#later")) setTimeout(finish, 5500);
-      else if (!said.endsWith("#steer")) finish();
+      else if (heardOf(said).endsWith("#later")) setTimeout(finish, 5500);
+      else if (!heardOf(said).endsWith("#steer")) finish();
     }
     if (request.method === "turn/steer") {
       if (params.threadId !== threadId || params.expectedTurnId !== turnId) fail("wrong turn");
-      const waiting = said.endsWith("#steer");
+      const waiting = heardOf(said).endsWith("#steer");
       const images = params.input
         .filter((item: { type?: string; path?: string }) => item.type === "localImage" && item.path)
         .map((item: { path: string }) => `[localImage:${item.path}]`);
@@ -238,7 +238,7 @@ if (args[0] === "inspect") {
 if (value("--prompt-file")) {
   // Grok: 글은 파일로 오고, 세션 ID는 Relay가 정한다. 줄 모양은 Claude Code와 같다.
   const said = readFileSync(value("--prompt-file")!, "utf8").trim();
-  if (said.endsWith("#later")) await Bun.sleep(5500);
+  if (heardOf(said).endsWith("#later")) await Bun.sleep(5500);
   const resumed = value("-r");
   if (scenario === "missing" && resumed) fail("Error: Failed to restore session from remote: session not found");
   const session = resumed ?? value("-s");
@@ -269,7 +269,7 @@ if (value("--prompt-file")) {
   const tool = { tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "C:\\relay\\demo\\SOUL.md" } } };
   step({ step_index: 1, state: "ACTIVE", step_type: "tool", ...tool });
   step({ step_index: 1, state: "DONE", step_type: "tool", ...tool });
-  if (said.endsWith("#steer")) {
+  if (heardOf(said).endsWith("#steer")) {
     const hook = JSON.parse(readFileSync(".agents/hooks.json", "utf8"))["relay-steer"].PreInvocation[0].command;
     const command = [...hook.matchAll(/"([^"]+)"|(\S+)/g)].map(m => m[1] ?? m[2]!);
     while (!readFileSync(process.env.RELAY_BOT_CONTROL!, "utf8").includes("\n")) await Bun.sleep(50);

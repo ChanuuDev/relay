@@ -1,4 +1,5 @@
 import { applyTheme, readTheme, THEME_KEY } from "./theme";
+import { say } from "./feedback";
 
 /* 주색과 강조색(설정 → 모양). 데스크톱 화면·앱 창·독바·모바일 화면이 같은 두 값을 쓴다.
    여기서는 <html>에 이름만 적고(data-primary·data-highlight), 모드별 명도와 전경색은 styles.css의 --tint-* 토큰이 정한다.
@@ -29,7 +30,7 @@ export const readPalette = (): Palette => ({ primary: readTint("primary"), highl
 export function applyPalette(palette: Palette, persist = true) {
   for (const { role } of TINT_ROLES) {
     document.documentElement.dataset[role] = palette[role];
-    if (persist) try { localStorage.setItem(PALETTE_KEYS[role], palette[role]); } catch { /* 저장 실패는 화면 동작에 영향이 없다. */ }
+    if (persist) try { localStorage.setItem(PALETTE_KEYS[role], palette[role]); } catch { say("색상을 저장하지 못했어요. 이번 화면에만 적용됩니다."); }
   }
 }
 

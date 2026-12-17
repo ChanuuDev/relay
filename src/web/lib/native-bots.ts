@@ -19,6 +19,7 @@ export const canConfigureBots = true;
 export type { AccountLoginSession, AgentAccount, AgentUsage, BotMemoryScope, BotScheduleInput, BotScheduleView, EngineAccountsView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotRevision, NativeBotSkill, NativeBotSoul, NativeBotView };
 
 const API = "/api/v1/bots/native";
+export type ProfileDraft = { base: string | null; data: string | null };
 export const NATIVE_ADAPTER = "native";
 /** 채팅 봇 목록의 대상 ID(`native:<봇 ID>`)에서 봇 ID를 꺼낸다. 내장 봇이 아니면 null. */
 export const nativeBotId = (targetId: string | null | undefined) => (targetId?.startsWith(`${NATIVE_ADAPTER}:`) ? targetId.slice(NATIVE_ADAPTER.length + 1) : null);
@@ -44,7 +45,7 @@ function pcIdOf(response: Response): string | null {
 const scopeQuery = (scope?: string) => (scope ? `&scope=${encodeURIComponent(scope)}` : "");
 const inScope = (scope?: string) => (scope ? { scope } : {});
 
-export async function request<T>(url: string, body?: unknown, pinPc = body !== undefined): Promise<T> {
+export async function request<T>(url: string, body?: unknown, pinPc = body !== undefined, receivedFrom?: (pc: string) => void): Promise<T> {
   let response: Response;
   try {
     response = await fetch(url, {
@@ -54,13 +55,13 @@ export async function request<T>(url: string, body?: unknown, pinPc = body !== u
     });
   } catch { throw new ApiError("Relay 서버에 연결할 수 없습니다.", 0); }
   const pc = pcIdOf(response);
-  if (pc && !pinPc) activePc = pc;
   let data: unknown = null;
   try { data = await response.json(); } catch { /* 본문 없는 오류 */ }
   if (!response.ok) {
     const error = (data as { error?: { message?: string; code?: string; details?: Record<string, unknown> } } | null)?.error;
     throw new ApiError(error?.message ?? `요청을 처리하지 못했습니다 (HTTP ${response.status}).`, response.status, error?.code, error?.details);
   }
+  if (pc) receivedFrom?.(pc);
   return data as T;
 }
 
@@ -69,6 +70,11 @@ export const errorText = (error: unknown) => (error instanceof Error ? error.mes
 interface NativeBotsState {
   /** null: 아직 모름 · true: 이 서버에서 봇을 만들 수 있음 · false: 이 서버에는 내장 봇이 없음 */
   available: boolean | null;
+  /** 같은 봇 ID가 있는 다른 PC의 이미지와 편집 상태를 재사용하지 않는다. */
+  generation: number;
+  listError?: string;
+  skillsError?: string;
+  usageErrors?: Partial<Record<NativeBotEngine, boolean>>;
   items: NativeBotView[];
   /** 에이전트 CLI들의 상태. 아직 모르면 null이다. */
   engines: NativeBotEngineStatus[] | null;
@@ -97,8 +103,8 @@ interface NativeBotsState {
   renameAccount(engine: NativeBotEngine, account: string, label: string): Promise<void>;
   deleteAccount(engine: NativeBotEngine, account: string): Promise<void>;
   resumeRateLimit(input: { threadId?: string; runId?: string; engine?: NativeBotEngine }): Promise<number>;
-  create(input: Partial<NativeBotInput> & { name: string }): Promise<NativeBotView>;
-  update(id: string, patch: Partial<NativeBotInput>): Promise<NativeBotView>;
+  create(input: Partial<NativeBotInput> & { name: string; profile?: ProfileDraft }): Promise<NativeBotView & { profileError?: string }>;
+  update(id: string, patch: Partial<NativeBotInput> & { profile?: ProfileDraft; expectedUpdatedAt?: number }): Promise<NativeBotView>;
   remove(id: string, purge: boolean): Promise<void>;
   /** 거부된 명령의 규칙을 그 봇의 허락 목록에 더한다. 이미 있으면 그대로 둔다. */
   allow(id: string, rule: string): Promise<NativeBotView>;
@@ -133,24 +139,37 @@ interface NativeBotsState {
 }
 
 export const useNativeBots = create<NativeBotsState>((set, get) => {
+  let generation = 0, refreshId = 0;
+  const checkGeneration = (started: number) => {
+    if (started !== generation) throw new Error("봇이 있는 PC가 바뀌었습니다. 다시 확인해 주세요.");
+  };
   const put = (bot: NativeBotView) => set((state) => ({
     items: state.items.some((item) => item.id === bot.id) ? state.items.map((item) => (item.id === bot.id ? bot : item)) : [...state.items, bot],
   }));
   const one = (id: string) => `${API}/${encodeURIComponent(id)}`;
 
   return {
-    available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, skills: null, usage: {}, accounts: {}, accountsLoaded: false,
+    generation, available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, skills: null, usage: {}, accounts: {}, accountsLoaded: false,
 
     async refresh() {
+      const seq = ++refreshId;
       try {
-        const data = await request<NativeBotListResponse>(API);
-        set({ available: true, items: data.items, engines: data.engines, rate: data.rate, apiKeySource: data.apiKeySource });
+        const data = await request<NativeBotListResponse>(API, undefined, false, (pc) => {
+          // 늦게 온 다른 PC의 목록이나 사용량 조회가 프로필의 읽기·쓰기 위치를 바꾸지 않는다.
+          if (seq !== refreshId) return;
+          if (activePc && activePc !== pc) generation++;
+          activePc = pc;
+        });
+        if (seq !== refreshId) return;
+        set({ generation, listError: undefined, available: true, items: data.items, engines: data.engines, rate: data.rate, apiKeySource: data.apiKeySource });
       } catch (error) {
-        if (error instanceof ApiError && error.status === 404) set({ available: false, items: [] });
+        if (seq !== refreshId) return;
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) set({ available: false, items: [] });
+        else set({ listError: errorText(error) });
       }
     },
 
-    forget() { activePc = null; set({ available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, skills: null, usage: {}, accounts: {}, accountsLoaded: false }); },
+    forget() { generation++; refreshId++; activePc = null; set({ generation, listError: undefined, skillsError: undefined, usageErrors: {}, available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, skills: null, usage: {}, accounts: {}, accountsLoaded: false }); },
 
     async loadModels(engine) {
       let listed: NativeBotModels | undefined;
@@ -167,8 +186,8 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
         if (options?.accountId) params.set("account", options.accountId);
         if (options?.fresh) params.set("fresh", "1");
         const { usage } = await request<AgentUsageResponse>(`${API}/usage?${params.toString()}`);
-        set((state) => ({ usage: { ...state.usage, [engine]: usage } }));
-      } catch { /* 옛 서버거나 잠깐 닿지 않는다. 앞서 읽은 값을 그대로 보인다. */ }
+        set((state) => ({ usage: { ...state.usage, [engine]: usage }, usageErrors: { ...state.usageErrors, [engine]: false } }));
+      } catch { set((state) => ({ usageErrors: { ...state.usageErrors, [engine]: true } })); }
     },
 
     async loadAccounts(engine) {
@@ -224,20 +243,42 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
       return data.resumed;
     },
 
-    async create(input) {
+    async create({ profile, ...input }) {
+      const started = generation;
       const { bot } = await request<NativeBotResponse>(API, input);
+      checkGeneration(started);
+      refreshId++;
       put(bot);
+      if (profile?.data) {
+        try { return await get().update(bot.id, { profile }); }
+        catch { checkGeneration(started); return { ...bot, profileError: "봇을 만들었지만 이미지를 저장하지 못했어요. 봇 설정에서 다시 시도해 주세요." }; }
+      }
       return bot;
     },
 
-    async update(id, patch) {
-      const { bot } = await request<NativeBotResponse>(one(id), patch);
-      put(bot);
-      return bot;
+    async update(id, { profile, ...patch }) {
+      const started = generation;
+      try {
+        const { bot } = profile
+          ? await request<NativeBotResponse>(one(id) + "/profile", { ...profile, patch: Object.keys(patch).length ? patch : undefined })
+          : await request<NativeBotResponse>(one(id), patch);
+        checkGeneration(started);
+        refreshId++;
+        put(bot);
+        return bot;
+      } catch (error) {
+        if (started !== generation) throw error;
+        if (isConflict(error)) { void get().refresh(); throw error; }
+        if (!profile) throw error;
+        throw new Error("이미지를 저장하지 못했어요. 다시 시도해 주세요.");
+      }
     },
 
     async remove(id, purge) {
+      const started = generation;
       await request(`${one(id)}/delete`, { purge });
+      checkGeneration(started);
+      refreshId++;
       set((state) => ({ items: state.items.filter((item) => item.id !== id) }));
     },
 
@@ -273,8 +314,8 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
     async restoreMemory(id, name, rev, scope) { return (await request<NativeBotMemoryResponse>(`${one(id)}/memory/restore`, { name, rev, ...inScope(scope) })).files; },
 
     async loadSkills() {
-      try { set({ skills: (await request<NativeBotSkillsResponse>(`${API}/skills`)).skills }); } catch (error) {
-        if (isMissing(error)) set({ skills: [] });
+      try { set({ skillsError: undefined, skills: (await request<NativeBotSkillsResponse>(`${API}/skills`)).skills }); } catch (error) {
+        set({ skillsError: errorText(error), ...(isMissing(error) ? { skills: [] } : {}) });
       }
     },
     async readSkill(name) { const data = await request<NativeBotSkillResponse & { version: string }>(`${API}/skills?name=${encodeURIComponent(name)}`, undefined, true); return { text: data.text, version: data.version }; },

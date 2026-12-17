@@ -98,32 +98,16 @@ function mobileStatusColor(mobile: HTMLElement): string | null {
   const bgAlpha = Number.isFinite(bg) ? bg : 0.5;
   const darkSetting = parseFloat(root.getPropertyValue("--m-darkness"));
   const brightness = 1.28 - (Number.isFinite(darkSetting) ? darkSetting : 0.35) * 0.8;
-  const wallOpacity = Math.min(1, bgAlpha * 2);
-  const veilOpacity = clampChannel(2 - bgAlpha * 2, 0, 1);
-
-  const dark = document.documentElement.classList.contains("dark");
-  const isHome = mobile.dataset.app === "home";
+  const wallOpacity = bgAlpha * .36;
   const wallpaper = mobile.querySelector<HTMLElement>(":scope > .wallpaper");
   const photo = wallpaper ? Array.from(wallpaper.querySelectorAll<HTMLImageElement>(".wallpaper-image[data-active]")).at(-1) : undefined;
-  const dynamicHome = isHome && Boolean(wallpaper?.querySelector("[data-layer][data-active]"));
 
-  let behind: Rgba = (photo?.complete ? photoTone(photo, 0, window.innerWidth, 48) : null)
+  const behind: Rgba = (photo?.complete ? photoTone(photo, 0, window.innerWidth, 48) : null)
     ?? (wallpaper ? rgba(getComputedStyle(wallpaper).getPropertyValue("--wallpaper-top")) : null)
     ?? base;
-  if (dynamicHome) {
-    const curveTop: Rgba = dark ? [35, 50, 74, 1] : [220, 230, 238, 1];
-    behind = blendColor(curveTop, behind, 0.92 * veilOpacity);
-  }
-  const lit: Rgba = [clampChannel(behind[0] * brightness, 0, 255), clampChannel(behind[1] * brightness, 0, 255), clampChannel(behind[2] * brightness, 0, 255), 1];
-  let surface = blendColor(lit, base, wallOpacity);
-
-  // .mobile::after의 상단 반투명 베일을 겹쳐 상태 표시줄과 본문 경계가 튀지 않게 한다.
-  const veil: Rgba = dynamicHome
-    ? (dark ? [0, 0, 0, 0.14] : [255, 255, 255, 0.07])
-    : dark
-      ? (isHome ? [12, 12, 12, 0.22] : [12, 12, 12, 0.34])
-      : [248, 248, 248, 0.72];
-  surface = blendColor(veil, surface, veil[3] * veilOpacity);
+  const [r, g, b] = saturate(behind, .55);
+  const lit: Rgba = [clampChannel(r! * brightness, 0, 255), clampChannel(g! * brightness, 0, 255), clampChannel(b! * brightness, 0, 255), 1];
+  const surface = blendColor(lit, base, wallOpacity);
   return `rgb(${surface.slice(0, 3).map(Math.round).join(", ")})`;
 }
 

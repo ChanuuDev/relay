@@ -66,7 +66,7 @@ export class ChatService {
 
   async list(sync = false): Promise<ChatListResponse> {
     if (sync) await Promise.all(this.store.threads().filter((thread) => thread.state === "working").map((thread) => this.sync(thread.id)));
-    return { schemaVersion: 1, revision: this.store.revision(), items: this.store.threads() };
+    return { schemaVersion: 1, revision: this.store.revision(), items: this.store.threads(), memoPrompt: true };
   }
 
   async detail(id: string, sync = false): Promise<ChatDetailResponse> {
@@ -110,7 +110,7 @@ export class ChatService {
     const visible = await this.registry.visible(thread.adapterId, thread.targetId, attachments);
     const result = await this.registry.chatSay(thread.adapterId, {
       threadId: thread.id, targetName: thread.targetName, externalRef: withoutDispatch(thread.externalRef),
-      text: composeChatMessage({ text: input.text, attachments: visible.attachments }) + visible.note, said: input.text, attachments: visible.attachments,
+      text: composeChatMessage({ ...input, attachments: visible.attachments }) + visible.note, said: input.text, attachments: visible.attachments,
     });
     if (!result.ok) throw new RelayError("CONFLICT", result.error ?? busy().message, 2, 409);
     const message = { role: "user" as const, state: "done" as const, text: input.text, attachments };
@@ -153,7 +153,7 @@ export class ChatService {
     const user = this.store.addMessage(threadId, { role: "user", state: "done", text: input.text, attachments: this.exportChats(threadId, input.attachments) });
     const pending = this.store.addMessage(threadId, { role: "assistant", state: "working", text: "" });
     this.store.updateThread(threadId, { state: "working", error: null });
-    this.dispatch(threadId, [user], pending.id);
+    this.dispatch(threadId, [user], pending.id, input.memoLinks);
   }
 
   /** 실패한 마지막 답을 다시 받는다: 그 앞의 내 말을 봇에게 다시 보낸다. */
@@ -256,7 +256,7 @@ export class ChatService {
   }
 
   /** 내 말을 봇에게 보낸다(답하는 중에 더한 말이 있으면 함께). 응답을 기다리게 하지 않고 뒤에서 하며, 결과는 기다리는 답(pending)에 적는다. */
-  private dispatch(threadId: string, said: readonly ChatMessage[], pendingId: string) {
+  private dispatch(threadId: string, said: readonly ChatMessage[], pendingId: string, memoLinks?: true) {
     const user = said[0]!;
     const attachments = said.flatMap((message) => message.attachments);
     this.sending.add(threadId);
@@ -272,7 +272,7 @@ export class ChatService {
         // 주인이 이 봇에게서 제외한 자료는 사용자가 붙였어도 건네지 않는다.
         const shown = (items: readonly ChatAttachment[]) => this.registry.visible(thread.adapterId, thread.targetId, items);
         const visible = await shown(attachments);
-        const text = composeChatMessage({ text: spoken, attachments: visible.attachments }, { first }) + visible.note;
+        const text = composeChatMessage({ text: spoken, attachments: visible.attachments, memoLinks }, { first }) + visible.note;
         const history: { role: ChatMessage["role"]; text: string }[] = [];
         for (const message of before) {
           if (message.state !== "done" || !(message.text.trim() || message.attachments.length)) continue;

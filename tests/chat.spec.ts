@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
+import { CHAT_MEMO_LINKS } from "@relay/core";
 import { sentCopyButton, shot } from "./chat-helpers";
 import { clipboardText, expectTyped, cli, grantClipboard, ready, record, useRelayServer } from "./web-helpers";
 
@@ -52,7 +53,7 @@ async function openChat(page: Page) {
 test("채팅: 봇의 새 채팅으로 말을 주고받고, 지난 채팅을 펼쳐 골라 본다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const bot = await startBot((payload, count) => ({ reply: `답 ${count}: 「${payload.text.split("\n\n").pop()}」을 받았습니다.`, delay: 400 }));
+  const bot = await startBot((payload, count) => ({ reply: `답 ${count}: 「${payload.text.replace("\n\n" + CHAT_MEMO_LINKS, "").split("\n\n").pop()}」을 받았습니다.`, delay: 400 }));
   try {
     await ready(page);
     await registerBot(page, bot.url);
@@ -106,7 +107,7 @@ test("채팅: 봇의 새 채팅으로 말을 주고받고, 지난 채팅을 펼�
     await send.click();
     await expect(messages).toHaveCount(4);
     await expect(messages.nth(3)).toContainText("답 2: 「고맙습니다」을 받았습니다.");
-    expect(bot.payloads[1]!.text).toBe("고맙습니다");
+    expect(bot.payloads[1]!.text).toBe("고맙습니다\n\n" + CHAT_MEMO_LINKS);
     expect(bot.payloads[1]!.chatId).toBe(bot.payloads[0]!.chatId);
     expect(bot.payloads[1]!.history.map((entry) => entry.role)).toEqual(["user", "assistant"]);
 
@@ -153,7 +154,7 @@ test("채팅: 실패한 답은 다시 보낼 수 있고, 이름을 바꾸거나 
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   let broken = true;
-  const bot = await startBot((payload) => (broken ? { status: 502 } : { reply: `받았습니다: ${payload.text.split("\n\n").pop()}` }));
+  const bot = await startBot((payload) => (broken ? { status: 502 } : { reply: `받았습니다: ${payload.text.replace("\n\n" + CHAT_MEMO_LINKS, "").split("\n\n").pop()}` }));
   try {
     await ready(page);
     await registerBot(page, bot.url);

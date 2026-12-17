@@ -277,7 +277,7 @@ test("settings-wallpaper: 바탕화면을 고르고 사진을 더하고 지우�
   await picker.getByRole("radio", { name: "오로라" }).tap();
   await expect(page.locator(".wallpaper-photo[data-active]")).toHaveAttribute("src", "/wallpapers/aurora.jpg");
   await page.getByRole("button", { name: "Relay 홈" }).tap();
-  await page.getByRole("button", { name: "홈 옵션" }).tap();
+  await page.getByRole("button", { name: "전체 앱" }).tap();
   await page.getByRole("button", { name: "배경화면 변경", exact: true }).tap();
   await expect(picker.getByRole("radio", { name: "오로라" })).toHaveAttribute("aria-checked", "true");
   await picker.getByRole("radio", { name: "낮과 밤" }).tap(); await expect(picker.getByRole("radio", { name: "낮과 밤" })).toHaveAttribute("aria-checked", "true");
@@ -401,7 +401,7 @@ test("blueprint-chat: Relay 봇에 전달하고 그 채팅을 열며, 도착한 
   await openMobile(page); await goApp(page, "블루프린트", "blueprint");
   await expect(appView(page, "blueprint").locator(".bp-node")).toHaveCount(5);
   await openRight(page); await right(page).getByRole("tab", { name: /봇 전달/ }).or(right(page).getByRole("button", { name: /봇 전달/ })).first().tap();
-  await right(page).getByLabel("전달할 대상 봇").tap(); await page.getByRole("option", { name: /Relay/ }).first().tap();
+  await right(page).getByLabel("전달할 대상 봇").tap(); await page.getByRole("option", { name: /\] Relay \(/ }).tap();
   await right(page).getByRole("button", { name: "Relay에게 전달" }).tap();
   await page.getByRole("alertdialog").getByRole("button", { name: "전달", exact: true }).tap();
   await expect(right(page).locator(".bp-alert-ok")).toContainText("Relay에게 전달했습니다", { timeout: 20_000 });

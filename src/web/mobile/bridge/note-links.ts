@@ -7,8 +7,16 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 const key = (name: string) => name.normalize("NFC").replace(/\s+/g, " ").trim().toLocaleLowerCase("ko-KR");
 
 export function linkedNotes(items: Items, id: string): { to: Item[]; from: Item[] } {
-  const all = Object.values(items), self = items[id];
-  if (!self) return { to: [], from: [] };
+  const links = noteLinksFor(items, [id]).get(id);
+  return links ?? { to: [], from: [] };
+}
+
+/** 홈 카드가 여러 장이어도 전체 본문과 역링크는 한 번만 읽는다. */
+export function noteLinksFor(items: Items, ids: string[]) {
+  const links = new Map<string, { to: Item[]; from: Item[] }>();
+  for (const id of ids) if (items[id]) links.set(id, { to: [], from: [] });
+  if (!links.size) return links;
+  const all = Object.values(items);
   const names = new Map<string, string>();
   for (const kind of ["note", "folder"] as const) for (const item of all) {
     if (item.kind !== kind) continue;
@@ -22,6 +30,15 @@ export function linkedNotes(items: Items, id: string): { to: Item[]; from: Item[
     found.delete(item.id);
     return found;
   };
-  const to = [...targets(self)].flatMap((at) => items[at] ?? []);
-  return { to, from: all.filter((item) => item.id !== id && targets(item).has(id) && !to.some((other) => other.id === item.id)) };
+  for (const item of all) {
+    for (const target of targets(item)) {
+      if (items[target]) links.get(item.id)?.to.push(items[target]!);
+      links.get(target)?.from.push(item);
+    }
+  }
+  for (const link of links.values()) {
+    const outgoing = new Set(link.to.map((item) => item.id));
+    link.from = link.from.filter((item) => !outgoing.has(item.id));
+  }
+  return links;
 }

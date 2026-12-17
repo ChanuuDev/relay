@@ -379,7 +379,7 @@ export class ChatExecutor {
     const { items, missing } = this.options.files.open(visible.attachments);
     const attachments = await Promise.all(items.map((item) => this.exported(plan.threadId, item)));
     const note = missing.length ? `\n\n(이 PC에서 열 수 없는 첨부입니다: ${missing.join(", ")})` : "";
-    const text = composeChatMessage({ text: plan.text, attachments }, { first: plan.kind === "chat" && plan.first && !plan.deliveryId }) + note + visible.note;
+    const text = composeChatMessage({ text: plan.text, attachments, memoLinks: plan.memoLinks }, { first: plan.kind === "chat" && plan.first && !plan.deliveryId }) + note + visible.note;
     // 대화방 예약은 방의 사정을 적은 글이 예약이 시킨 말임과 답이 방에 남음을 이미 알린다.
     if (plan.kind === "schedule") return { attachments, text: plan.text.startsWith(ROOM_PREFACE_HEAD) ? text : `${SCHEDULE_NOTE}\n\n${text}` };
     if (plan.kind === "delivery" && plan.deliveryId) return { attachments, text: plan.text.includes(`relay inbox reply ${plan.deliveryId}`) ? `${DELIVERY_NOTE}\n\n${text}` : deliveryFollowUp(text, plan.deliveryId) };
@@ -651,7 +651,7 @@ export class ChatExecutor {
       const attachments = skipExport ? items : await Promise.all(items.map((item) => this.exported(control.threadId, item)));
       const note = missing.length ? `\n\n(이 PC에서 열 수 없는 첨부입니다: ${missing.join(", ")})` : "";
       const text = control.text ?? "";
-      const composed = composeChatMessage({ text, attachments }) + note + visible.note;
+      const composed = composeChatMessage({ text, attachments, memoLinks: control.memoLinks }) + note + visible.note;
       const said = entry.external
         ? await this.options.registry.chatSay(entry.external.adapterId, { ...this.request(entry), text: composed, said: text, attachments })
         : await this.options.adapter.sayTo(live, { text: composed, said: text, attachments });

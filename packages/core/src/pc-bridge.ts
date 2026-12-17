@@ -15,7 +15,7 @@ const SPACES = /^\/api\/v1\/chats\/spaces\/[A-Za-z0-9_-]{1,120}(?:\/(delete|targ
  */
 const ROOMS = /^\/api\/v1\/chats\/rooms\/([A-Za-z0-9_-]{1,120})(?:\/(delete|messages|agendas(?:\/[A-Za-z0-9_-]{1,120}\/(?:close|links(?:\/remove)?))?|rules(?:\/[A-Za-z0-9_-]{1,120}(?:\/delete)?)?))?$/;
 const BOTS_READ = /^\/api\/v1\/bots\/native\/(?:engines|usage|accounts|connectors|bot_[a-f0-9]{12}\/(?:commands|files|memory\/scopes|(?:soul|memory)\/history))$/;
-const BOTS_BOTH = /^\/api\/v1\/bots\/native(?:\/(?:skills|access)|\/bot_[a-f0-9]{12}(?:\/(?:soul|memory|skills|connectors|access|schedules(?:\/sch_[a-f0-9]{12})?))?)?$/;
+const BOTS_BOTH = /^\/api\/v1\/bots\/native(?:\/(?:skills|access)|\/bot_[a-f0-9]{12}(?:\/(?:profile|soul|memory|skills|connectors|access|schedules(?:\/sch_[a-f0-9]{12})?))?)?$/;
 const BOTS_WRITE = /^\/api\/v1\/bots\/native\/(?:skills\/delete|accounts\/(?:select|snapshot|login(?:\/cancel)?|rename|delete)|connectors\/(?:rename|delete)|rate-limit\/resume|bot_[a-f0-9]{12}\/(?:delete|mcp|(?:soul|memory)\/restore|memory\/(?:delete|copy)|schedules\/sch_[a-f0-9]{12}\/(?:delete|run)))$/;
 
 /** PC에 건네도 되는 채팅·봇 요청인지. 외부 앱을 여는 `/open`을 뺀 채팅과 내장 봇 설정(권한·폴더·MCP·성격·기억·스킬·자료 접근·예약과 그 변경 이력)을 허용한다.

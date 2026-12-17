@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Bot, Check, ChevronLeft, Plus, Puzzle, RefreshCw, Save, Trash2 } from "lucide-react";
-import { NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_LEVEL_LABELS, nativeBotSkillName, relativeTime } from "@relay/core";
+import { AlertTriangle, Bot, Check, ChevronLeft, CircleUserRound, LayoutDashboard, Menu, Search, Plus, Puzzle, RefreshCw, Save, Trash2 } from "lucide-react";
+import { NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_LEVEL_LABELS, nativeBotSkillName, relativeTime } from "@relay/core";
 import { Window } from "../desktop/window";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
@@ -11,13 +11,14 @@ import { openApp } from "../../lib/app-intent";
 import { useBotsApp } from "../../lib/bots-app";
 import { browserMode } from "../../lib/browser-mode";
 import { errorText, isConflict, useNativeBots, type NativeBotSkill, type NativeBotView } from "../../lib/native-bots";
-import { providerIcon } from "../../lib/planner";
+import { BotProfile } from "./bot-profile";
+import { BotDraftBoundary, useBotDraft, useLeaveBot } from "./bot-draft";
 import { Heading, useMobileApp } from "../../mobile/slots";
 import { BotSettingsPane } from "./chat-bot-settings";
 import { BotsHome, openBotChat } from "./bots-home";
 import { sizeText } from "./chat-bot-self";
 
-/* Bots: 봇의 원본을 관리한다. 처음에는 봇 전부를 보이는 메인(bots-home.tsx)이 열리고, 봇을 고르면 왼쪽에 봇과 스킬 보관함, 오른쪽에 그 봇의 설정·성격·기억·스킬·예약이 나온다.
+/* Bots: 봇의 원본을 관리한다. 왼쪽 목록을 유지하고 오른쪽에 전체 현황이나 선택한 봇의 설정을 표시한다.
    채팅의 봇 설정 창과 같은 구성 요소를 그리므로 어느 쪽에서 고쳐도 같은 봇이 바뀐다. */
 
 const REFRESH_EVERY = 8_000;
@@ -35,6 +36,20 @@ function BotsApp() {
   const view = useBotsApp((state) => state.view);
   const show = useBotsApp((state) => state.show);
   const mobile = useMobileApp() !== null;
+  const [drawer, setDrawer] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const scroll = useRef(0);
+  const listError = useNativeBots((state) => state.listError);
+  useEffect(() => { setDrawer(false); }, [view]);
+  useEffect(() => {
+    if (!drawer) return;
+    toggle.current?.closest(".bots-body")?.querySelector<HTMLInputElement>(".bots-search input")?.focus();
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) { setDrawer(false); toggle.current?.focus(); }
+    };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [drawer]);
 
   // 봇이 답하는 중인지와 봇이 스스로 등록한 스킬이 뒤따라 보이게 가끔 다시 읽는다.
   useEffect(() => {
@@ -50,7 +65,7 @@ function BotsApp() {
     return () => { alive.current = false; if (!mobile) queueMicrotask(() => { if (!alive.current) show({ kind: "none" }); }); };
   }, [mobile, show]);
   // 지워진 봇을 보고 있었으면 메인으로 돌아간다.
-  useEffect(() => { if (loaded && view.kind === "bot" && !items.some((bot) => bot.id === view.id)) show({ kind: "none" }); }, [loaded, items, view, show]);
+  useEffect(() => { if (loaded && view.kind === "bot" && !items.some((bot) => bot.id === view.id)) show({ kind: "none" }, true); }, [loaded, items, view, show]);
 
   if (available === false) return <div className="chat-empty chat-unavailable">
     <span className="chat-empty-icon"><Bot aria-hidden="true" /></span>
@@ -59,11 +74,16 @@ function BotsApp() {
       : <>봇은 봇이 있는 PC의 Relay가 맡습니다. 그 PC에서 Relay 앱이나 <code>relay web</code>으로 연 화면에서 써 주세요.</>}</span>
   </div>;
 
-  // 메인에는 봇이 모두 나와 있으므로 왼쪽 목록을 두지 않는다. 휴대폰에서는 왼쪽 패널로 늘 열 수 있다.
-  if (view.kind === "none" && !mobile) return <section className="bots-main" aria-label="모든 봇"><BotsHome /></section>;
-  const main = view.kind === "none" ? <section className="bots-main" aria-label="모든 봇"><BotsHome /></section> : <BotsMain />;
-  return <SplitView name="bots" label="봇과 스킬" className="bots-layout" defaultWidth={252} minWidth={204} maxWidth={380} minMain={440} mobile={{ title: "봇" }}
-    side={<BotsSidebar />} main={main} />;
+  const main = view.kind === "none" ? <section className="bots-main" aria-label="모든 봇"><BotsHome scroll={scroll} /></section> : <BotsMain />;
+  const split = <SplitView name="bots" label="봇과 스킬" className="bots-layout" defaultWidth={252} minWidth={204} maxWidth={380} minMain={440} mobile={{ title: "봇" }}
+    data-drawer={drawer ? "" : undefined} side={<BotsSidebar />} main={main} />;
+  if (mobile) return split;
+  return <BotDraftBoundary pane>
+    <button ref={toggle} type="button" className="bots-drawer-toggle bots-row" aria-expanded={drawer} aria-controls="bots-side" onClick={() => setDrawer(!drawer)}><Menu aria-hidden="true" />봇 목록</button>
+    {drawer && <button type="button" className="bots-scrim" aria-label="목록 닫기" onClick={() => { setDrawer(false); toggle.current?.focus(); }} />}
+    {listError && <div className="botset-notice" role="alert">봇 목록을 갱신하지 못했어요. <button type="button" onClick={() => void useNativeBots.getState().refresh()}>다시 시도</button></div>}
+    {split}
+  </BotDraftBoundary>;
 }
 
 const levelLine = (bot: NativeBotView) => [NATIVE_BOT_ENGINE_LABELS[bot.engine], NATIVE_BOT_LEVEL_LABELS[bot.level]].join(" · ");
@@ -76,6 +96,9 @@ function BotsSidebar() {
   const engines = useNativeBots((state) => state.engines);
   const view = useBotsApp((state) => state.view);
   const show = useBotsApp((state) => state.show);
+  const mobile = useMobileApp() !== null;
+  const [query, setQuery] = useState("");
+  const filtered = items.filter((bot) => [bot.name, NATIVE_BOT_ENGINE_LABELS[bot.engine], bot.description].join(" ").toLowerCase().includes(query.trim().toLowerCase()));
   const [refreshing, setRefreshing] = useState(false);
   const broken = useMemo(() => new Set((engines ?? []).filter((item) => !item.ok).map((item) => item.engine)), [engines]);
 
@@ -85,19 +108,24 @@ function BotsSidebar() {
   }
 
   return <aside className="chat-sidebar bots-sidebar material-chrome" aria-label="봇과 스킬">
+    {!mobile && <>
+      <label className="bots-search"><Search aria-hidden="true" /><Input type="search" aria-label="봇 검색" placeholder="봇 검색" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <button type="button" className="bots-row bots-all" aria-current={view.kind === "none" ? "true" : undefined} onClick={() => show({ kind: "none" })}><LayoutDashboard aria-hidden="true" />전체 현황</button>
+    </>}
     <div className="chat-sidebar-head">
-      <button type="button" className="bots-back" aria-current={view.kind === "none" ? "true" : undefined} title="모든 봇이 보이는 메인으로" onClick={() => show({ kind: "none" })}><ChevronLeft aria-hidden="true" />모든 봇</button>
+      {mobile ? <button type="button" className="bots-back" aria-current={view.kind === "none" ? "true" : undefined} title="모든 봇이 보이는 메인으로" onClick={() => show({ kind: "none" })}><ChevronLeft aria-hidden="true" />모든 봇</button> : <span>내 봇{loaded && ` · ${items.length}`}</span>}
       <div className="chat-sidebar-tools">
-        <button type="button" className="chat-icon-button" aria-label="봇 만들기" title="Relay 봇 만들기" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" /></button>
-        <button type="button" className="chat-icon-button" aria-label="봇 목록 새로 고침" title="새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
+        <button type="button" className="chat-icon-button" aria-label={mobile ? "봇 만들기" : "내 봇 추가"} title="Relay 봇 만들기" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" /></button>
+        {(mobile || view.kind !== "none") && <button type="button" className="chat-icon-button" aria-label="봇 목록 새로 고침" title="새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>}
       </div>
     </div>
     {items.length > 0 ? <ul className="bots-list" aria-label="봇">
-      {items.map((bot) => <li key={bot.id}>
+      {!filtered.length && <li className="bots-home-none">검색 결과가 없습니다.</li>}
+      {filtered.map((bot) => <li key={bot.id}>
         <button type="button" className="bots-row" data-bot={bot.id} aria-current={view.kind === "bot" && view.id === bot.id ? "true" : undefined} data-off={bot.enabled ? undefined : ""}
-          title={bot.description || bot.name} onClick={() => show({ kind: "bot", id: bot.id })}>
-          <img className="chat-mark" src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[bot.engine])} alt="" width={28} height={28} draggable={false} decoding="async" />
-          <span className="bots-row-text"><strong>{bot.name}</strong><small>{levelLine(bot)}</small></span>
+          title={[bot.name, bot.description].filter(Boolean).join(" · ")} onClick={() => show({ kind: "bot", id: bot.id })}>
+          <BotProfile id={bot.id} engine={bot.engine} size={mobile ? 28 : 34} />
+          <span className="bots-row-text"><strong>{bot.name}</strong><small>{mobile ? levelLine(bot) : NATIVE_BOT_ENGINE_LABELS[bot.engine]}</small></span>
           {bot.running > 0 ? <span className="chat-dot" data-state="working" role="img" aria-label="답하는 중" />
             : !bot.enabled ? <span className="chat-bot-tag">꺼짐</span>
             : broken.has(bot.engine) && <span className="chat-bot-tag" data-tone="warn">쓸 수 없음</span>}
@@ -107,17 +135,19 @@ function BotsSidebar() {
       <span className="chat-empty-icon"><Bot aria-hidden="true" /></span>
       <strong>{loaded ? "아직 봇이 없습니다" : "봇을 찾는 중…"}</strong>
     </div>}
-    <div className="chat-sidebar-head bots-shelf-head"><span>보관함</span></div>
+    {mobile && <div className="chat-sidebar-head bots-shelf-head"><span>보관함</span></div>}
     <ul className="bots-list bots-shelf" aria-label="보관함">
       <li><button type="button" className="bots-row" data-shelf="skills" aria-current={view.kind === "skills" ? "true" : undefined} onClick={() => show({ kind: "skills" })}>
         <span className="bots-row-icon" aria-hidden="true"><Puzzle /></span>
-        <span className="bots-row-text"><strong>스킬 보관함</strong><small>{skills === null ? "불러오는 중…" : skills.length ? `스킬 ${skills.length}개` : "아직 스킬이 없습니다"}</small></span>
+        <span className="bots-row-text"><strong>스킬 보관함</strong>{mobile && <small>{skills === null ? "불러오는 중…" : skills.length ? `스킬 ${skills.length}개` : "아직 스킬이 없습니다"}</small>}</span>
       </button></li>
+      {!mobile && <li><button type="button" className="bots-row" onClick={() => void openApp("settings", { anchor: "agent-accounts" })}>
+        <span className="bots-row-icon" aria-hidden="true"><CircleUserRound /></span>계정 관리</button></li>}
     </ul>
-    <div className="notes-footer chat-footer">
+    {mobile && <div className="notes-footer chat-footer">
       <span>봇 {items.length}개 · 스킬 {skills?.length ?? 0}개</span>
       <span className="chat-footer-dot" data-state={loaded ? "ok" : "warn"} aria-hidden="true" />
-    </div>
+    </div>}
   </aside>;
 }
 
@@ -128,9 +158,9 @@ function BotsMain() {
   const bot = view.kind === "bot" ? items.find((item) => item.id === view.id) : undefined;
 
   /** 만들기를 그만두거나 봇을 지웠으면 메인으로 돌아간다. */
-  const leave = () => show({ kind: "none" });
+  const leave = () => show({ kind: "none" }, true);
   const events = {
-    onChanged: (changed: NativeBotView, what: "created" | "removed") => { if (what === "created") show({ kind: "bot", id: changed.id }); else leave(); },
+    onChanged: (changed: NativeBotView, what: "created" | "removed") => { if (what === "created") show({ kind: "bot", id: changed.id }, true); else leave(); },
     onOpenChat: (thread: string) => void openApp("chat", { thread }),
     onSkills: () => show({ kind: "skills" }),
   };
@@ -185,6 +215,8 @@ function SkillLibrary({ picked }: { picked?: string }) {
   const current = skills?.find((skill) => skill.name === name);
   const users = current ? bots.filter((bot) => current.bots.includes(bot.id)) : [];
   const dirty = name !== null && lf(text) !== stored.text;
+  useBotDraft(dirty, busy);
+  const leave = useLeaveBot();
 
   async function save(force = false) {
     if (!name) return;
@@ -193,8 +225,7 @@ function SkillLibrary({ picked }: { picked?: string }) {
     catch (error) { if (isConflict(error)) { setSaved(false); setConflict(true); } else setProblem(errorText(error)); }
     finally { setBusy(false); }
   }
-  async function create(event: { preventDefault(): void }) {
-    event.preventDefault();
+  async function create() {
     const wanted = fresh.trim().toLowerCase();
     if (!wanted) return;
     let skill: string;
@@ -233,12 +264,12 @@ function SkillLibrary({ picked }: { picked?: string }) {
           <div className="botset-memory-split">
             <div className="botset-memory-side">
               {skills === null ? <p className="botset-line-empty">불러오는 중…</p> : skills.length > 0 && <ul className="botset-memory-list" aria-label="스킬 목록">
-                {skills.map((skill) => <li key={skill.name}><button type="button" data-skill={skill.name} aria-current={skill.name === name ? "true" : undefined} title={skill.description} onClick={() => void open(skill.name)}>
+                {skills.map((skill) => <li key={skill.name}><button type="button" data-skill={skill.name} aria-current={skill.name === name ? "true" : undefined} title={skill.description} onClick={() => leave(() => void open(skill.name))}>
                   <Puzzle aria-hidden="true" /><span className="botset-memory-name">{skill.name}</span>
                   <span className="botset-memory-meta">{skillLine(skill)}</span>
                 </button></li>)}
               </ul>}
-              <form className="botset-line-add" data-plain="" onSubmit={(event) => void create(event)}>
+              <form className="botset-line-add" data-plain="" onSubmit={(event) => { event.preventDefault(); leave(() => void create()); }}>
                 <Input value={fresh} placeholder="새 스킬 이름" title="영문 소문자·숫자·하이픈 (예: weekly-report)" aria-label="새 스킬 이름" maxLength={63} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(event) => { setFresh(event.target.value); setProblem(null); }} />
                 <Button type="submit" variant="outline" size="sm" disabled={!fresh.trim() || busy} aria-label="스킬 만들기"><Plus aria-hidden="true" /></Button>
               </form>

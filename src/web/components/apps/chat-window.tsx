@@ -11,7 +11,8 @@ import { openApp } from "../../lib/app-intent";
 import { browserMode } from "../../lib/browser-mode";
 import { touchScreen } from "../../lib/touch";
 import { openLocalFile } from "../../lib/chat-open";
-import { localPathOfUrl, resolveLocalPaths } from "../../lib/chat-markdown";
+import { localPathOfUrl, memoLinkOf, reservedMemoLink, resolveLocalPaths } from "../../lib/chat-markdown";
+import { checkNoteLink, openNote } from "../../lib/notes";
 import { pictureName, useImageMenu, useLightbox } from "../../lib/chat-lightbox";
 import { markdownExtensions } from "./markdown";
 import { AttachmentChips } from "./chat-attach";
@@ -284,7 +285,7 @@ function BotGroup({ group, open, activeThread, drafting }: { group: ChatGroup; o
     <div className="chat-bot-row" data-active={drafting ? "" : undefined}>
       <button type="button" className="chat-bot-toggle" aria-expanded={open} aria-controls={listId} onClick={() => useChat.getState().toggle(bot.id)}
         title={missing ? "봇 목록에 없는 봇입니다. 지난 채팅은 볼 수 있습니다." : bot.description || bot.name}>
-        <BotMark agent={bot.agent} size={22} />
+        <BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={22} />
         <span className="chat-bot-name">{bot.name}</span>
         {asking ? <AskingMark /> : working && <span className="chat-dot" data-state="working" aria-label="답을 쓰는 중" />}
         {bot.status === "paused" && <span className="chat-bot-tag">{relayBot ? "꺼짐" : "일시 중지"}</span>}
@@ -389,7 +390,7 @@ function ChatHead({ thread, bot, draft, space }: { thread?: ChatThread; bot: Pic
 
   return <header className="chat-head">
     <PanelButton />
-    <BotMark agent={bot.agent} size={26} />
+    <BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={26} />
     <div className="chat-head-text">
       {editing && thread ? <input className="chat-title-input" value={title} autoFocus maxLength={120} aria-label="채팅 이름"
         onChange={(event) => setTitle(event.target.value)} onBlur={() => void save()}
@@ -459,7 +460,7 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, c
       <div className="chat-column" role="log" aria-label="대화 내용" aria-live="polite">
         {loading ? <div className="chat-empty chat-empty-inline"><span>불러오는 중…</span></div>
           : draft ? <div className="chat-welcome">
-            <BotMark agent={bot.agent} size={44} />
+            <BotMark id={relayBotId} agent={bot.agent} size={44} />
             <strong>{bot.name ? `${bot.name}에게 무엇을 맡길까요?` : `${space ?? "스페이스"}에서 무엇을 할까요?`}</strong>
             <span>{space && !bot.name ? "아래에서 보낼 봇을 고른 뒤 할 말을 적어 보내면 새 채팅이 시작됩니다." : space ? `${space} 스페이스의 새 채팅입니다. 아래에 할 말을 적어 보내면 시작됩니다.` : "아래에 할 말을 적어 보내면 새 채팅이 시작됩니다."}</span>
             <ul className="chat-tips" aria-label="할 수 있는 일">
@@ -476,8 +477,9 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, c
             return <Fragment key={message.id}>
               {line && <SwitchLine item={line} reply={messages.find((item) => item.id === line.replyId)} />}
               {segment && message.role === "user" && <div className="chat-activity chat-before-steer">
-                <div className="chat-msg-head">{segment.reply.engine ? <EngineMark engine={segment.reply.engine} size={18} /> : <BotMark agent={bot.agent} size={18} />}
-                  <span className="chat-msg-name">{(thread?.spaceId && segment.reply.botName) || (segment.reply.engine ? NATIVE_BOT_ENGINE_LABELS[segment.reply.engine] : bot.name)}</span>
+                <div className="chat-msg-head"><BotMark id={replyBotId(thread, segment.reply)} engine={segment.reply.engine} agent={bot.agent} size={30} />
+                  <span className="chat-msg-name">{segment.reply.botName ?? (thread?.spaceId ? "봇" : bot.name)}</span>
+                  {segment.reply.engine && <span className="chat-msg-engine">{NATIVE_BOT_ENGINE_LABELS[segment.reply.engine]}</span>}
                 </div>
                 <ActivitySteps steps={segment.steps} />
               </div>}
@@ -493,24 +495,52 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, c
   </div>;
 }
 
-/** 봇의 답 본문. 지금은 글 그대로 보인다. */
-/** 답 안의 링크를 누르면: 이 PC의 파일은 뷰어 창으로 열고, 그 밖의 상대 주소는 가리키는 곳을 알 수 없으므로 열지 않는다. */
+/** 내부 주소는 답변 본문에서 처리한다. 이 PC의 파일만 뷰어로 넘긴다. */
 function openReplyLink(url: string) {
+  if (reservedMemoLink(url)) return;
   const filePath = localPathOfUrl(url);
   if (filePath) openLocalFile(filePath);
 }
 
 // 답은 메모 창과 같은 서식으로 그린다(표·코드 강조·mermaid·수식·알림 상자·그림). 상대 주소의 그림은 어디를 가리키는지 알 수 없어 그리지 않는다.
-const replyExtensions = markdownExtensions({ resolve: (url, kind) => (kind === "link" ? url : null), openLink: openReplyLink }, "");
+const replyExtensions = markdownExtensions({
+  resolve: (url, kind) => (kind === "link" ? url : null), openLink: openReplyLink,
+  internalLink: (url) => reservedMemoLink(url) ? (memoLinkOf(url)?.kind === "folder" ? "폴더 열기" : "메모 열기") : null,
+}, "");
 
 /** 봇의 답 한 편. 글이 같으면 다시 그리지 않는다(목록이 1초마다 새로 그려져도 그림과 펼친 접기가 유지된다). */
 const ReplyBody = memo(function ReplyBody({ text }: { text: string }) {
   const content = useMemo(() => resolveLocalPaths(text), [text]);
+  const [failure, setFailure] = useState<{ url: string; retry: boolean } | null>(null);
+  const pending = useRef<{ url: string } | null>(null);
+  useEffect(() => () => { pending.current = null; }, [content]);
   const editor = useEditor({
     extensions: replyExtensions, content, contentType: "markdown", editable: false, injectCSS: false, immediatelyRender: true, shouldRerenderOnTransaction: false,
     editorProps: { attributes: { class: "note-prose chat-prose" } },
   }, [content]);
-  return <EditorContent editor={editor} className="chat-reply" onClick={enlarge} onContextMenu={openImageMenu} />;
+  async function follow(url: string) {
+    if (pending.current?.url === url) return;
+    const request = pending.current = { url };
+    const view = useChat.getState().view;
+    setFailure(null);
+    const target = memoLinkOf(url);
+    const result = target ? await checkNoteLink(target.id, target.kind) : "missing";
+    if (pending.current !== request) return;
+    pending.current = null;
+    if (view !== useChat.getState().view || !editor || editor.isDestroyed || !editor.view.dom.getClientRects().length) return;
+    if (target && result === "ok") openNote(target.id);
+    else setFailure({ url, retry: result === "offline" });
+  }
+  return <>
+    <EditorContent editor={editor} className="chat-reply" onClick={enlarge} onContextMenu={openImageMenu}
+      onClickCapture={(event) => {
+        const url = (event.target as Element).closest<HTMLAnchorElement>("a[data-internal-link]")?.dataset.internalLink;
+        if (url) { event.preventDefault(); event.stopPropagation(); void follow(url); }
+      }} />
+    {failure && <div className="chat-link-failure" role="status">
+      {failure.retry ? <>연결을 확인한 뒤 다시 시도해 주세요.<button type="button" onClick={() => void follow(failure.url)}>다시 시도</button></> : "이 메모를 열 수 없어요."}
+    </div>}
+  </>;
 });
 
 /** 답 속의 그림을 누르면 크게 본다. 링크를 건 그림은 링크를 따라가고, 읽지 못한 그림은 그대로 둔다. */
@@ -949,7 +979,7 @@ export function RoomReply({ message, name, tag, actions, unsure, ownEngine }: { 
   const threadId = message.threadId || null, relayBotId = message.botId ?? null;
   useSeconds(pending);
   return <article className="chat-msg" data-message-id={message.id} data-role="assistant" data-state={message.state} data-bot={relayBotId ?? undefined} aria-label={`${name}의 답`} aria-busy={pending || undefined}>
-    <div className="chat-msg-head">{askEngine ? <EngineMark engine={askEngine} size={18} /> : <BotMark size={18} />}<span className="chat-msg-name">{name}</span>
+    <div className="chat-msg-head"><BotMark id={relayBotId} engine={askEngine} size={30} /><span className="chat-msg-name">{name}</span>
       {tag}
       {engine && <span className="chat-msg-model">{NATIVE_BOT_ENGINE_LABELS[engine]}</span>}
       {engine && !pending && <span className="chat-msg-model">{message.observedModel ?? message.activity?.stats?.model ?? "기본 모델 · 확인 안 됨"}</span>}
@@ -971,6 +1001,12 @@ export function RoomReply({ message, name, tag, actions, unsure, ownEngine }: { 
       <RunFooter message={message} relayBotId={relayBotId} shown={Boolean(engine)} />
     </>}
   </article>;
+}
+
+// 스페이스를 옮긴 후에도 답에 적힌 봇을 우선한다. 발화자가 모호하면 에이전트만 표시한다.
+function replyBotId(thread: ChatThread | undefined, reply: ChatMessage) {
+  if (thread?.adapterId !== NATIVE_ADAPTER) return null;
+  return reply.botId ?? (thread.spaceId ? null : nativeBotId(thread.targetId));
 }
 
 function MessageView({ message, bot, last, thread, relayBotId, segment }: { segment?: ChatStep[]; message: ChatMessage; bot: Pick<ChatBot, "name" | "agent">; last: boolean; thread?: ChatThread; relayBotId: string | null }) {
@@ -999,10 +1035,10 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
   </article>;
 
   // 스페이스의 채팅은 답마다 봇이 다를 수 있다. 그때 답한 봇의 이름을 앞에, 에이전트는 그 뒤에 보인다.
-  const spoke = thread?.spaceId ? message.botName ?? null : null;
-  return <article className="chat-msg" data-message-id={message.id} data-role="assistant" data-state={message.state} aria-label={`${spoke ?? bot.name}의 답`} aria-busy={pending || undefined}>
-    <div className="chat-msg-head">{engine ? <EngineMark engine={engine} size={18} /> : <BotMark agent={bot.agent} size={18} />}<span className="chat-msg-name">{spoke ?? (engine ? NATIVE_BOT_ENGINE_LABELS[engine] : bot.name)}</span>
-      {spoke && engine && <span className="chat-msg-model">{NATIVE_BOT_ENGINE_LABELS[engine]}</span>}
+  const spoke = message.botName ?? (thread?.spaceId ? "봇" : bot.name);
+  return <article className="chat-msg" data-message-id={message.id} data-role="assistant" data-state={message.state} aria-label={`${spoke}의 답`} aria-busy={pending || undefined}>
+    <div className="chat-msg-head"><BotMark id={replyBotId(thread, message)} engine={engine} agent={bot.agent} size={30} /><span className="chat-msg-name">{spoke}</span>
+      {engine && <span className="chat-msg-engine">{NATIVE_BOT_ENGINE_LABELS[engine]}</span>}
       {engine && !pending && <span className="chat-msg-model">{message.observedModel ?? message.activity?.stats?.model ?? "기본 모델 · 확인 안 됨"}</span>}
       {!pending && <time className="chat-msg-time" dateTime={new Date(message.updatedAt).toISOString()}>{timeOf(message.updatedAt)}</time>}
       {!pending && message.text && <CopyMessage text={message.text} />}

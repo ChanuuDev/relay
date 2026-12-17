@@ -7,6 +7,7 @@ import { useChat, type ChatMessage } from "../../lib/chat";
 import { useRoute, type RouteView } from "../../lib/chat-route";
 import { mainRows, percent, usageRows, useNativeBots, type NativeBotView } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
+import { BotProfile } from "./bot-profile";
 
 /* 다음 말을 받을 에이전트와 넘길 앞 대화의 범위를 고른다. 고르기만 해서는 채팅도 세션도 바뀌지 않는다. */
 
@@ -250,7 +251,7 @@ export function RouteStrip({ threadId, route, waiting, missing, botName, onClose
   const pickScope = (scope: HandoffScope) => { useRoute.getState().choose(threadId, { scope }); if (scope.mode !== "from") setOpen(false); };
   return <div className="chat-route" role="group" aria-label={route.changing ? "다음 말을 받을 봇" : "다음 말을 받을 에이전트"}>
     <div className="chat-route-line">
-      <EngineMark engine={route.target.engine} size={18} />
+      {route.changing ? <BotProfile id={route.botId} engine={route.target.engine} size={18} /> : <EngineMark engine={route.target.engine} size={18} />}
       <span className="chat-route-text" role="status">{waiting ? <>답이 끝나면 <b>{label}</b>에게 보낼 수 있습니다</> : route.switching ? <>다음 말은 <b>{label}</b>에게 보냅니다</> : <><b>{label}</b>에서 새로 이어 갑니다</>}</span>
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger asChild><button type="button" className="chat-route-scope" aria-label={`넘길 앞 대화: ${SCOPE_LABELS[route.scope.mode]}`} title="넘길 앞 대화의 범위"><span>앞 대화</span>{SCOPE_LABELS[route.scope.mode]}<ChevronDown aria-hidden="true" /></button></Popover.Trigger>

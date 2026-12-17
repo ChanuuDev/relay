@@ -167,7 +167,11 @@ test("polling preserves unsaved filter text, focus and scroll; hidden tabs pause
   await expect(search).toHaveValue("아직 검색하지 않은 입력"); await expect(search).toBeFocused();
   // Exercise the page's visibility lifecycle deterministically in headless Chromium.
   await page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, value: true }); document.dispatchEvent(new Event("visibilitychange")); });
-  let requests = 0; page.on("request", request => { if (request.url().includes("/api/")) requests++; });
+  // 창의 표시 여부를 보내는 업데이트 알림의 heartbeat는 자료 새로 고침과 별개다.
+  let requests = 0; page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/") && path !== "/api/v1/update") requests++;
+  });
   await page.waitForTimeout(3400); expect(requests).toBe(0);
   cli(["update", "--session-id", "a", "--summary", "다시 보이면 즉시 조회"]);
   await page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, value: false }); document.dispatchEvent(new Event("visibilitychange")); });

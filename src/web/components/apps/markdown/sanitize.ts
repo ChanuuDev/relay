@@ -4,6 +4,8 @@
 
 /** 문서 해석 맥락. resolve는 상대 주소를 실제 주소로 바꾼다(파일 뷰어는 그 파일 옆의 파일을 가리키게 한다). */
 export type MarkdownContext = {
+  /** 현재 화면에서 직접 여는 링크의 목적지. 브라우저에 상대 경로를 넘기지 않는다. */
+  internalLink?: (url: string) => string | null;
   resolve?: (url: string, kind: "image" | "link") => string | null;
   /** 상대 주소 링크를 누르면 부른다(파일 뷰어는 그 파일을 연다). 없으면 새 창으로 연다. */
   openLink?: (url: string) => void;

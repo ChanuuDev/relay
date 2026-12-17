@@ -7,6 +7,7 @@ import { useChat } from "../../lib/chat";
 import { activeEngineOf, useRoute, type RouteReview } from "../../lib/chat-route";
 import { nativeBotId, useNativeBots } from "../../lib/native-bots";
 import { EngineMark, SCOPE_LABELS, ScopePicker } from "./chat-agent-select";
+import { BotProfile } from "./bot-profile";
 
 /* 앞 대화를 새 에이전트(회사·계정)에 넘기기 전에 무엇이 넘어가는지 보여 주고 확인받는 창. 닫거나 취소하면 아무것도 보내지 않고 쓰던 글도 그대로 둔다. */
 
@@ -54,7 +55,9 @@ function PreviewBody({ review, onClosed }: { review: RouteReview; onClosed: () =
   return <Dialog.Content className="chat-handoff material-menu" aria-describedby="chat-handoff-summary" aria-busy={busy ? true : undefined}
     onOpenAutoFocus={(event) => { event.preventDefault(); send.current?.focus(); }} onCloseAutoFocus={(event) => { event.preventDefault(); onClosed(); }}>
     <div className="chat-handoff-head">
-      <div className="chat-handoff-marks" aria-hidden="true">{switching && <><EngineMark engine={from} size={34} /><ArrowRight /></>}<EngineMark engine={to} size={34} /></div>
+      <div className="chat-handoff-marks" aria-hidden="true">{changing
+        ? <><BotProfile id={bot?.id} engine={from} size={34} /><ArrowRight /><BotProfile id={nextId} engine={to} size={34} /></>
+        : <>{switching && <><EngineMark engine={from} size={34} /><ArrowRight /></>}<EngineMark engine={to} size={34} /></>}</div>
       <Dialog.Title className="chat-handoff-title">{switching ? `${label}에게 이어서 맡길까요?` : "앞 대화를 다시 넘길까요?"}</Dialog.Title>
       <p id="chat-handoff-summary" className="chat-handoff-summary" role="status">{preview ? summaryOf(preview, label) : busy ? "넘길 내용을 고르는 중입니다…" : "넘길 내용을 만들지 못했습니다."}</p>
     </div>

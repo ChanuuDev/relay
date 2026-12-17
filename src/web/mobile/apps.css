@@ -17,8 +17,15 @@
 /* 메뉴는 누른 자리가 아니라 엄지가 닿는 아래쪽에서 올라온다. 항목과 동작은 데스크톱 메뉴와 같다. */
 :root[data-mobile-shell] .menu-overlay { background: var(--m-scrim); }
 :root[data-mobile-shell] .lightbox-head { padding: calc(14px + var(--m-safe-top)) max(16px, var(--m-safe-right)) 0 max(18px, var(--m-safe-left)); }
-:root[data-mobile-shell] .lightbox-close[data-slot="button"] { width: 40px; height: 40px; }
-:root[data-mobile-shell] .lightbox-download[data-slot="button"] { height: 40px; padding: 0 15px; }
+/* 채팅·메신저의 그림은 .mobile 밖의 포털에 열린다. 확대 입력은 그림 영역에서만 직접 받는다. */
+:root[data-mobile-shell] .lightbox .viewer-canvas { touch-action: none; scrollbar-width: none; }
+:root[data-mobile-shell] .lightbox button { touch-action: manipulation; }
+:root[data-mobile-shell] .lightbox-close[data-slot="button"],
+:root[data-mobile-shell] .lightbox-zoom [data-slot="button"] { width: 44px; height: 44px; }
+:root[data-mobile-shell] .lightbox-download[data-slot="button"] { height: 44px; padding: 0 15px; }
+:root[data-mobile-shell] .lightbox-zoom { bottom: calc(12px + var(--m-safe-bottom)); right: max(12px, var(--m-safe-right)); }
+:root[data-mobile-shell] .lightbox-zoom .viewer-zoom { height: 44px; }
+:root[data-mobile-shell] .lightbox .viewer-status { left: max(12px, var(--m-safe-left)); bottom: calc(20px + var(--m-safe-bottom)); max-width: calc(100% - 200px); overflow: hidden; white-space: nowrap; }
 :root[data-mobile-shell] .desktop-menu { left: max(10px, var(--m-safe-left)) !important; right: max(10px, var(--m-safe-right)); top: auto !important; bottom: calc(10px + var(--m-safe-bottom)); min-width: 0; max-width: 520px; max-height: min(72vh, 620px); max-height: min(72dvh, 620px); margin-inline: auto;
   padding: 10px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--m-edge); border-radius: 28px; background: var(--popover); box-shadow: var(--m-shadow); scrollbar-width: none; }
 :root[data-mobile-shell] :is(.desktop-menu, .format-menu) .menu-item { min-height: 48px; height: auto; padding: 10px 14px; border-radius: 18px; font-size: var(--fs-13); line-height: calc(24px * var(--font-scale)); }
@@ -505,7 +512,17 @@ html[data-mobile-shell][data-keyboard] :is(.planner-dialog, .planner-picker) { b
 .m-settings .tint-swatch { width: 50px; height: 50px; }
 .m-settings .tint-swatch > span { width: 38px; height: 38px; }
 .m-settings .tint-swatch svg { width: 18px; height: 18px; stroke-width: 2.4px; }
-.m-settings .tint-swatch input:checked + span { box-shadow: 0 0 0 3px var(--m-base), 0 0 0 4.5px var(--foreground); }
+.m-settings .tint-swatch input:checked + span { box-shadow: none; }
+.m-settings .tint-name { font-weight: 700; }
+.dark .mobile .m-switch > button:is([aria-selected="true"], [aria-checked="true"]),
+.dark .mobile :is(.m-add, .chat-send, [data-slot="button"][data-variant="default"]) {
+  color: var(--on-action); background: var(--action); border-color: transparent; box-shadow: none;
+}
+.dark .mobile :is(.m-round, .m-nav-pair, .m-close, .m-switch, .m-icon, .m-pill, .m-glass-reset, [data-slot="button"][data-variant="outline"]) {
+  border-color: transparent; box-shadow: none; background: rgb(173 202 255 / 13%);
+}
+.dark .mobile .planner-switch input:checked + span::after { background: white; }
+.dark .mobile :is(.m-glass-swatch input:checked + span, .m-glass-custom[data-picked] > span) { box-shadow: none; }
 .m-settings-card { margin-block: 10px 14px; padding: 4px 18px; border-radius: 26px; }
 .m-settings-card > * + * { border-top: 1px solid var(--m-line) !important; }
 .m-settings #settings-font-size { min-width: 0; }

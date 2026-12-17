@@ -23,7 +23,8 @@ test("채팅을 시작하기 전에도 에이전트와 모델을 바꿔 바로 �
   await expect(page.locator(".chat-handoff")).toHaveCount(0);
   const reply = chat.locator('.chat-msg[data-role="assistant"]').first();
   await expect(reply).toContainText("코덱스가 받은 말", { timeout: 20_000 });
-  await expect(reply.locator(".chat-msg-name")).toHaveText("Codex");
+  await expect(reply.locator(".chat-msg-name")).toHaveText("개발 봇");
+  await expect(reply.locator(".chat-msg-engine")).toHaveText("Codex");
   await expect(chat.locator(".chat-switch")).toHaveCount(0);
   await expect(chat.locator(".chat-subtitle")).toContainText("Codex");
   expect(errors).toEqual([]);
@@ -32,7 +33,7 @@ test("채팅을 시작하기 전에도 에이전트와 모델을 바꿔 바로 �
 test("고르기만 해서는 아무것도 바뀌지 않고, 확인하고 보내면 같은 채팅이 다른 에이전트로 이어진다", async ({ page }) => {
   const { errors, chat, id, input, agent, dialog } = await prepare(page);
   await expect(agent).toContainText("Claude Code");
-  await expect(chat.locator(".chat-msg-name").first()).toHaveText("Claude Code");
+  await expect(chat.locator(".chat-msg-engine").first()).toHaveText("Claude Code");
   await expect(chat.locator(".chat-msg-model").first()).toHaveText("fake-model");
   await shot(page, "01-before");
 
@@ -91,7 +92,7 @@ test("고르기만 해서는 아무것도 바뀌지 않고, 확인하고 보내�
   await expectTyped(input, "");
   const last = chat.locator('.chat-msg[data-role="assistant"]').last();
   await expect(last).toContainText("코덱스가 받은 말", { timeout: 20_000 });
-  await expect(last.locator(".chat-msg-name")).toHaveText("Codex");
+  await expect(last.locator(".chat-msg-engine")).toHaveText("Codex");
   await expect(last.locator(".chat-msg-model")).toHaveText("기본 모델 · 확인 안 됨");
   await expect(chat.locator(".chat-subtitle")).toContainText("Codex");
   await expect(strip).toHaveCount(0);
@@ -99,7 +100,7 @@ test("고르기만 해서는 아무것도 바뀌지 않고, 확인하고 보내�
   // 전환선은 새 에이전트에게 처음 한 말 앞에 한 번만 그린다. 앞의 답은 그때의 에이전트로 남는다.
   await expect(chat.locator(".chat-switch")).toHaveCount(1);
   expect(await chat.locator(".chat-column > *").evaluateAll((items) => items.map((item) => item.className.includes("chat-switch") ? "line" : (item as HTMLElement).dataset.role))).toEqual(["user", "assistant", "line", "user", "assistant"]);
-  await expect(chat.locator(".chat-msg-name").first()).toHaveText("Claude Code");
+  await expect(chat.locator(".chat-msg-engine").first()).toHaveText("Claude Code");
   await chat.getByRole("button", { name: "전달 내역" }).click();
   await expect(page.locator(".chat-switch-note")).toContainText("앞 대화의 말 2개를 넘겼습니다");
   await shot(page, "06-switched");

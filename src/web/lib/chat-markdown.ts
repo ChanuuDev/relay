@@ -2,7 +2,22 @@
    봇은 만든 그림과 파일을 `![결과](C:\작업\out.png)`처럼 경로로 알려 준다. 그대로는 브라우저가 읽지 못하므로
    파일 내용 API(`/api/v1/files/content?path=…`)의 주소로 바꾸고, 링크는 누르면 뷰어 창으로 연다. */
 
+import { noteId } from "@relay/core";
+
 const CONTENT_PATH = "/api/v1/files/content";
+
+/** 브라우저가 절대 주소로 바꾸기 전의 마크다운 목적지만 받는다. 제목·부분 ID 조회는 하지 않는다. */
+export function memoLinkOf(url: string) {
+  const match = /^relay\/(memo|folder)\/(.*)$/.exec(url);
+  if (!match) return null;
+  try {
+    const kind = match[1] === "memo" ? "note" as const : "folder" as const;
+    return { kind, id: noteId(match[2], "id") };
+  } catch { return null; }
+}
+
+/** 잘못된 내부 주소도 절대 경로나 외부 주소로 다시 해석하지 않는다. */
+export const reservedMemoLink = (url: string) => /^\/*relay\/(?:memo|folder)(?:[/?#]|$)/i.test(url);
 
 /** Markdown 주소 자리에 그대로 넣을 수 있게 괄호까지 바꾼다. */
 const encode = (value: string) => encodeURIComponent(value).replace(/\(/g, "%28").replace(/\)/g, "%29");
@@ -23,7 +38,7 @@ export function localPathOf(target: string): string | null {
     try { value = decodeURIComponent(value); } catch { /* 글자 그대로 쓴 % */ }
   }
   if (/^[a-z]:[\\/]/i.test(value) || /^\\\\[^\\]/.test(value)) return value;
-  if (value.startsWith("/") && !value.startsWith("//") && !value.startsWith("/api/")) return value;
+  if (value.startsWith("/") && !value.startsWith("//") && !value.startsWith("/api/") && !reservedMemoLink(value)) return value;
   return null;
 }
 

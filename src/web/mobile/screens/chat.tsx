@@ -38,7 +38,7 @@ function BotRow({ bot, missing }: { bot: ChatBot; missing?: boolean }) {
   const state = missing ? "목록에 없는 봇" : bot.status === "paused" ? (relayBot ? "꺼짐" : "일시 중지") : relayBot && bot.status === "offline" ? "쓸 수 없음" : bot.agent ?? "봇";
   return <li className="m-bot" data-status={bot.status}>
     <button type="button" className="m-row" disabled={missing} aria-label={`${withParticle(bot.name, "과", "와")} 새 채팅`} onClick={() => useChat.getState().draft(bot)}>
-      <BotMark agent={bot.agent} size={26} /><span>{bot.name}<small>{state}</small></span>{!missing && <SquarePen className="m-row-go" aria-hidden="true" />}
+      <BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={26} /><span>{bot.name}<small>{state}</small></span>{!missing && <SquarePen className="m-row-go" aria-hidden="true" />}
     </button>
     {relayBot && canConfigureBots && <button type="button" className="m-icon" aria-label={`${bot.name} 설정`} onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
   </li>;
@@ -106,7 +106,7 @@ export function ChatList() {
       {recent.length ? <ul className="m-rows m-threads" aria-label="최근 대화">{recent.map((thread) => {
         const picked = view.kind === "thread" && view.id === thread.id;
         return <li key={thread.id}><button type="button" className="m-row" aria-current={picked ? "true" : undefined} data-state={thread.state} onClick={() => { if (picked) closePanel(); else void useChat.getState().select(thread.id); }}>
-          <BotMark agent={thread.agent ?? agents.get(thread.targetId)} size={26} /><span>{thread.title}<small>{[thread.spaceId ? spaceNames.get(thread.spaceId) : null, thread.targetName, agoOf(thread.lastMessageAt)].filter(Boolean).join(" · ")}</small></span>
+          <BotMark id={thread.adapterId === NATIVE_ADAPTER ? nativeBotId(thread.targetId) : null} agent={thread.agent ?? agents.get(thread.targetId)} size={26} /><span>{thread.title}<small>{[thread.spaceId ? spaceNames.get(thread.spaceId) : null, thread.targetName, agoOf(thread.lastMessageAt)].filter(Boolean).join(" · ")}</small></span>
           {thread.asking ? <AskingMark /> : thread.state !== "idle" && <span className="chat-dot" data-state={thread.state} role="img" aria-label={thread.state === "working" ? "답을 쓰는 중" : "실패"} />}
         </button></li>;
       })}</ul> : <p className="m-info-empty">{query ? "찾는 대화가 없습니다." : status === "loading" ? "대화를 불러오는 중입니다." : "아직 나눈 대화가 없습니다. 아래에서 봇을 골라 시작하세요."}</p>}
@@ -175,7 +175,7 @@ export function ChatInfo({ thread, bot, messages, space }: { thread?: ChatThread
   return <>
     <Heading title={name} subtitle={[space?.name, bot.name].filter(Boolean).join(" · ") || "채팅"} />
     <PanelSlot side="right" title="대화 정보">
-      <InfoHead icon={<BotMark agent={bot.agent} size={26} />} title={name}>{bot.name}{bot.agent ? ` · ${bot.agent}` : ""}</InfoHead>
+      <InfoHead icon={<BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={26} />} title={name}>{bot.name}{bot.agent ? ` · ${bot.agent}` : ""}</InfoHead>
       <InfoSection title="연결된 항목"><InfoList items={rows} empty="이 대화에 붙인 메모나 파일이 없습니다." render={(row) => row()} /></InfoSection>
       {pinned.length > 0 && <InfoSection title="고정한 말"><InfoList items={pinned} render={(message) => <InfoRow icon={Pin} title={message.text.slice(0, 80) || "첨부"} note={message.role === "user" ? "내가 보낸 말" : "봇의 답"} onClick={() => show(message.id)} />} /></InfoSection>}
       {space && <InfoSection title="스페이스"><InfoFacts items={[

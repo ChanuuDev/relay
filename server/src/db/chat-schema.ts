@@ -8,7 +8,7 @@ const count = (name: string) => bigint(name, { mode: "number" });
 const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });
 
 /** 이 채팅에서 봇에게 넘겨도 되는 범위. memory가 false면 봇의 기억도 쓰지 않는다(「이전 대화 없이」). alone은 차례에만 있는 값으로, 앞 대화를 싣지 않고 새 세션에서 도는 예약·전달이다. */
-export type ContextPolicy = { memory?: boolean; alone?: boolean };
+export type ContextPolicy = { memory?: boolean; alone?: boolean; memoLinks?: true };
 
 export const chatThreads = pgTable("chat_threads", {
   userId: text("user_id").notNull(), id: text("id").notNull(),

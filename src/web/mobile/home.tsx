@@ -1,122 +1,72 @@
-import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Bell, CalendarDays, ChevronLeft, ChevronRight, Ellipsis, Flame, Image, Menu, MoonStar, Settings, Sun } from "lucide-react";
-import { activityStreaks, addDays, weekdayOf, type ActivityResult } from "@relay/core";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Bell, ChevronRight, Image, Plus, Search, X } from "lucide-react";
 import { APP_IDS, type AppId } from "../lib/app-config";
 import { useBlueprints } from "../lib/blueprint";
-import { openEvent, useCalendarView } from "../lib/calendar-view";
+import { openEvent } from "../lib/calendar-view";
 import { useChat } from "../lib/chat";
-import { labelOf, openNote, pathOf, useNotes } from "../lib/notes";
+import { say } from "../lib/feedback";
+import { openNote, refreshNotes, useNotes } from "../lib/notes";
 import { useNoteGraph } from "../lib/note-graph-prefs";
-import { dateKey, eventLabel, openTask, taskLabel, timeZone, usePlanner } from "../lib/planner";
+import { refreshPlanner, usePlanner } from "../lib/planner";
 import { showSettings } from "./screens/settings";
 import { BrandHorizontal, BrandWordmark } from "./brand";
 import { HomeIcon } from "./home-icon";
-import { pickApp, showHome, useMobileNav } from "./nav";
+import { ago, useRecent, type Target } from "./home-data";
+import { Carousel } from "./home-carousel";
+import { showTask, Today } from "./home-today";
+import { closePanel, openPanel, pickApp, useMobileNav } from "./nav";
 
-const defaults: AppId[] = ["chat", "notes", "tasks", "blueprint", "calendar", "sessions", "files", "board", "office"];
+const defaults: AppId[] = ["chat", "notes", "tasks", "sessions", "calendar", "blueprint", "files", "board", "office"];
 const orderKey = "relay-mobile-favorites";
 function loadApps(): AppId[] {
   try {
     const saved = JSON.parse(localStorage.getItem(orderKey) ?? "null");
     if (Array.isArray(saved) && saved.length === defaults.length && new Set(saved).size === saved.length && saved.every((id) => APP_IDS.includes(id))) return saved;
-  } catch { /* 저장 공간을 쓸 수 없으면 기본 순서로 시작한다. */ }
+  } catch { /* 이번 화면에서만 적용한다. */ }
   return defaults;
 }
-const weekday = new Intl.DateTimeFormat("ko-KR", { weekday: "long" });
-const two = (value: number) => String(value).padStart(2, "0");
 
-function Clock({ now }: { now: Date }) {
-  const events = usePlanner((state) => state.events);
-  const today = dateKey(now), hour = now.getHours(), minute = two(now.getMinutes());
-  const stamp = today + "T" + two(hour) + ":" + minute;
-  const next = useMemo(() => Object.values(events).filter((event) => event.allDay ? event.start.slice(0, 10) >= today : event.start >= stamp)
-    .sort((a, b) => a.start.localeCompare(b.start))[0], [events, stamp, today]);
-  const date = next?.start.slice(0, 10);
-  const when = !date || date === today ? "" : date === addDays(today, 1) ? "내일 " : Number(date.slice(5, 7)) + "월 " + Number(date.slice(8)) + "일 ";
-  const Light = hour >= 6 && hour < 18 ? Sun : MoonStar;
-  return <button type="button" className="mh-clock"
-    onClick={() => { if (next) openEvent(next.id); else { useCalendarView.getState().go(today); pickApp("calendar"); } }}>
-    <strong><Light aria-hidden="true" />{hour % 12 || 12}:{minute}<small>{hour < 12 ? "오전" : "오후"}</small></strong>
-    <span className="mh-date">{weekday.format(now)}<b>{now.getDate()}</b>{now.getMonth() + 1}월</span>
-    <span className="mh-next"><CalendarDays aria-hidden="true" /><span>{next ? when + (next.allDay ? "종일" : next.start.slice(11, 16)) + "　" + eventLabel(next) : "오늘 일정 보기"}</span></span>
-  </button>;
+function open({ app, id }: Pick<Target, "app" | "id">) {
+  if (app === "notes" && useNotes.getState().items[id]?.kind === "note") { useNoteGraph.getState().setOpen(false); openNote(id); }
+  else if (app === "tasks" && usePlanner.getState().tasks[id]) showTask(id);
+  else if (app === "calendar" && usePlanner.getState().events[id]) openEvent(id);
+  else if (app === "chat" && useChat.getState().threads.some((t) => t.id === id)) { useChat.getState().select(id); pickApp("chat"); }
+  else say("이 항목을 열 수 없어요.");
 }
+const addNote = () => open({ app: "notes", id: useNotes.getState().createNote(null) });
+const addTask = () => showTask(usePlanner.getState().createTask());
+const titles = { search: "검색", recent: "최근 항목", links: "연결 자료", apps: "전체 앱", edit: "바로가기 편집", create: "새로 만들기" };
+type Mode = keyof typeof titles;
 
-function TaskOverview() {
-  const tasks = usePlanner((state) => state.tasks);
-  const all = Object.values(tasks);
-  const active = all.filter((task) => task.status !== "done").sort((a, b) => b.updatedAt - a.updatedAt);
-  const done = all.length - active.length;
-  const percent = all.length ? Math.round(100 * done / all.length) : 0;
-  return <div className="mh-overview">
-    <section className="mh-tasks">
-      <button type="button" onClick={() => pickApp("tasks")}>할 일<ChevronRight aria-hidden="true" /></button>
-      {active.length ? active.slice(0, 3).map((task) => <button type="button" key={task.id} onClick={() => openTask(task.id)}>{taskLabel(task)}</button>)
-        : <button type="button" onClick={() => pickApp("tasks")}>{all.length ? "모두 완료했습니다" : "태스크 추가하기"}</button>}
-    </section>
-    <button type="button" className="mh-progress" onClick={() => pickApp("tasks")} aria-label={`태스크 완료율 ${percent}%, 전체 ${all.length}개 중 ${done}개 완료`}>
-      <span><svg viewBox="0 0 80 80" aria-hidden="true">
-        <circle cx="40" cy="40" r="36" />
-        {percent > 0 && <circle cx="40" cy="40" r="36" pathLength="100" strokeDasharray={`${percent} 100`} />}
-      </svg>{all.length ? percent + "%" : "—"}</span>
-      완료율
-    </button>
-  </div>;
-}
-
-function Grass({ today }: { today: string }) {
-  const tz = timeZone(), sunday = addDays(today, -weekdayOf(today)), start = addDays(sunday, -52 * 7);
-  const activity = useQuery({ queryKey: ["relay", "activity", start, today, tz, ""], refetchInterval: 30_000, retry: false,
-    queryFn: async () => {
-      const response = await fetch("/api/v1/activity?from=" + start + "&to=" + today + "&tz=" + encodeURIComponent(tz), { cache: "no-store" });
-      if (!response.ok) throw new Error(String(response.status));
-      return await response.json() as ActivityResult;
-    } });
-  const days = activity.data?.days ?? [];
-  const counts = new Map(days.map((day) => [day.date, day.count]));
-  const max = Math.max(1, ...counts.values());
-  const first = addDays(sunday, -21 * 7);
-  return <button type="button" className="mh-grass" onClick={() => pickApp("activity")}>
-    <span className="mh-row"><strong>세션 잔디</strong>{activity.data && <span><Flame aria-hidden="true" />{activityStreaks(days, today).current}일 연속</span>}<ChevronRight aria-hidden="true" /></span>
-    {activity.data ? <span className="mh-weeks" aria-hidden="true">{Array.from({ length: 22 }, (_, i) => {
-      const date = addDays(first, i * 7);
-      const mark = !i || (i > 1 && i < 20 && Number(date.slice(8)) <= 7);
-      return <span key={date}><small>{mark ? Number(date.slice(5, 7)) + "월" : ""}</small>
-        {Array.from({ length: 7 }, (_, j) => {
-          const key = addDays(date, j);
-          return key > today ? null : <i key={key} data-today={key === today ? "" : undefined} data-level={Math.ceil((counts.get(key) ?? 0) * 4 / max)} />;
-        })}</span>;
-    })}</span> : <small>{activity.isError ? "기록을 불러오지 못했습니다. 잔디 열기" : "기록을 불러오는 중…"}</small>}
-  </button>;
-}
-
-function Recent({ now }: { now: Date }) {
-  const [more, setMore] = useState(false);
-  const visits = useMobileNav((state) => state.visits);
-  const items = useNotes((state) => state.items);
-  const threads = useChat((state) => state.threads);
-  const tasks = usePlanner((state) => state.tasks);
-  const rows = visits.map(({ app, id, at }) => {
-    const item = items[id], task = tasks[id], thread = threads.find((t) => t.id === id);
-    const row = app === "notes" && item?.kind === "note" ? { title: labelOf(item), context: "메모 · " + (pathOf(items, item.parentId).map((folder) => folder.name).join(" / ") || "메모 홈"), open: () => { useNoteGraph.getState().setOpen(false); openNote(id); } }
-      : app === "tasks" && task ? { title: taskLabel(task), context: ["태스크", task.project].filter(Boolean).join(" · "), open: () => openTask(id) }
-      : app === "chat" && thread ? { title: thread.title, context: "채팅 · " + thread.targetName, open: () => { void useChat.getState().select(id); pickApp("chat"); } } : null;
-    if (!row) return null;
-    const minutes = Math.floor((now.getTime() - at) / 60000);
-    return <button key={app + id} type="button" onClick={row.open} className="mh-recent-row"><HomeIcon id={app} />
-      <span>{row.title}<small>{row.context}</small></span>
-      <small>{minutes < 1 ? "방금" : minutes < 60 ? minutes + "분 전" : minutes < 1440 ? Math.floor(minutes / 60) + "시간 전" : Math.floor(minutes / 1440) + "일 전"}</small></button>;
-  }).filter(Boolean);
-  return <section className="mh-recent"><div className="mh-row"><h2>이어서 보기</h2>{rows.length > 2 && <button type="button" onClick={() => setMore(!more)} aria-expanded={more}>{more ? "접기" : "더 보기"}</button>}</div>
-    {rows.length ? rows.slice(0, more ? rows.length : 2) : <p>열어 본 메모, 채팅, 태스크가 여기에 표시됩니다.</p>}</section>;
-}
-
-export function MobileHome({ names }: { names: Record<AppId, string> }) {
+export function MobileHome({ names, portal }: { names: Record<AppId, string>; portal: HTMLElement | null }) {
   const [now, setNow] = useState(() => new Date());
   const [apps, setApps] = useState(loadApps);
-  const page = useMobileNav((state) => state.page);
-  const unread = useBlueprints((state) => state.inboxUnread);
+  const panel = useMobileNav((s) => s.panel);
+  const unread = useBlueprints((s) => s.inboxUnread);
+  const { rows, loading, failed } = useRecent();
+  const [selection, setSelection] = useState({ key: "", index: 0 });
+  const found = rows.findIndex((row) => row.key === selection.key);
+  const index = found >= 0 ? found : Math.max(0, Math.min(rows.length - 1, selection.index));
+  const active = rows[index];
+  const [mode, setMode] = useState<Mode>("apps");
+  const [query, setQuery] = useState("");
+  const trigger = useRef<HTMLElement | null>(null);
+  const dialog = useRef<HTMLElement>(null);
+  const noteReady = useNotes((s) => s.status === "ready");
+  const taskReady = usePlanner((s) => s.status === "ready");
+  const pc = useChat((s) => s.pc?.id);
+  const previousPc = useRef(pc);
+  useLayoutEffect(() => {
+    // 처음 도착한 PC 목록은 이미 고른 메모나 태스크를 밀어내지 않는다.
+    if (previousPc.current !== undefined && previousPc.current !== pc) {
+      setSelection({ key: "", index: 0 });
+      setQuery("");
+    } else if (active && (selection.key !== active.key || selection.index !== index)) {
+      setSelection({ key: active.key, index });
+    }
+    previousPc.current = pc;
+  }, [pc, active, index, selection]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const tick = () => {
@@ -128,42 +78,101 @@ export function MobileHome({ names }: { names: Record<AppId, string> }) {
     document.addEventListener("visibilitychange", tick);
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", tick); };
   }, []);
+  function show(next: Mode) {
+    if (!panel) trigger.current = document.activeElement as HTMLElement | null;
+    setMode(next);
+    setQuery("");
+    openPanel(next === "links" ? "right" : "left");
+  }
+  useLayoutEffect(() => {
+    if (panel) dialog.current?.querySelector<HTMLElement>(mode === "search" ? "input" : ".m-close")?.focus({ preventScroll: true });
+    else trigger.current?.focus({ preventScroll: true });
+  }, [panel, mode, portal]);
+
   function replace(index: number, id: AppId) {
     const next = [...apps], old = next.indexOf(id);
     if (old >= 0) next[old] = apps[index]!;
     next[index] = id;
     setApps(next);
-    try { localStorage.setItem(orderKey, JSON.stringify(next)); } catch { /* 이번 화면에서만 적용한다. */ }
+    try { localStorage.setItem(orderKey, JSON.stringify(next)); } catch { say("바로가기는 이번 화면에만 적용됩니다."); }
   }
-  const tile = (id: AppId | "all-apps") => <button type="button" key={id} onClick={() => id === "all-apps" ? showHome("apps") : pickApp(id)}>
-    <HomeIcon id={id} /><span>{id === "all-apps" ? "전체 앱" : names[id]}</span>
-    {id === "blueprint" && unread > 0 && <span className="m-count">{unread}</span>}</button>;
-  return <div className="mh" key={page}>
-    {page === "home" ? <>
+  const tile = (id: AppId | "all-apps") => {
+    const badge = unread > 0 && (id === "blueprint" || (id === "all-apps" && !apps.slice(0, 4).includes("blueprint")));
+    return <button type="button" key={id} onClick={() => id === "all-apps" ? show("apps") : pickApp(id)}
+      aria-description={badge ? `블루프린트 읽지 않은 알림 ${unread}개` : undefined}>
+      <HomeIcon id={id} /><span>{id === "all-apps" ? "전체 앱" : names[id]}</span>
+      {badge && <span className="m-count" aria-hidden="true">{unread}</span>}
+    </button>;
+  };
+  const line = (row: Target, at?: number) => <button key={row.app + ":" + row.id} onClick={() => open(row)} className="mh-recent-row">
+    <HomeIcon id={row.app} /><span>{row.title}<small>{row.source}</small></span>
+    {at ? <small>{ago(now, at)}</small> : <ChevronRight />}</button>;
+  const search = new Map<string, Target>();
+  if (panel && mode === "search") for (const row of rows) for (const item of [row, ...row.links]) {
+    if ((item.title + " " + item.source).toLowerCase().includes(query.trim().toLowerCase())) search.set(item.app + ":" + item.id, item);
+  }
+  const retry = <button className="mh-link" onClick={() => { void refreshNotes(); void refreshPlanner(); void useChat.getState().refresh(); }}>불러오지 못한 자료 다시 시도</button>;
+  return <div className="mh">
+    <div className="mh-content">
       <header className="mh-head">
-        <button type="button" aria-label="앱 메뉴" onClick={() => showHome("apps")}><Menu /></button>
         <h1><span className="sr-only">Relay</span><BrandHorizontal /><BrandWordmark /></h1>
-        <button type="button" aria-label="홈 옵션" popoverTarget="mh-options"><Ellipsis />{unread > 0 && <span className="m-dot" />}</button>
-        <div id="mh-options" popover="auto">
-          <button type="button" aria-label={"블루프린트 수신함, 새 회신 " + unread + "건"} onClick={() => { useBlueprints.getState().setView("inbox"); pickApp("blueprint"); }}><Bell />수신함 {unread || ""}</button>
-          <button type="button" onClick={() => { showSettings("wallpaper-settings"); pickApp("settings"); }}><Image />배경화면 변경</button>
-          <button type="button" aria-label="설정" onClick={() => pickApp("settings")}><Settings />설정</button>
-        </div>
+        <button aria-label="검색" onClick={() => show("search")}><Search /></button>
+        <button className="mh-primary" aria-label="새로 만들기" onClick={() => show("create")}><Plus /></button>
       </header>
-      <Clock now={now} />
-      <TaskOverview />
-      <nav aria-label="홈 바로가기" className="mh-grid">{apps.map(tile)}{tile("all-apps")}</nav>
-      <Grass today={dateKey(now)} />
-      <Recent now={now} />
-    </> : <>
-      <header><button type="button" aria-label="뒤로" onClick={() => history.back()}><ChevronLeft /></button><h1>{page === "apps" ? "전체 앱" : "바로가기 편집"}</h1>
-        <button type="button" className="m-text" onClick={() => page === "apps" ? showHome("edit") : history.back()}>{page === "apps" ? "바로가기 편집" : "완료"}</button></header>
-      {page === "apps" ? <nav className="mh-grid">{APP_IDS.map(tile)}</nav> : <>
-        <p>이미 배치한 앱을 고르면 두 앱의 자리가 바뀝니다.</p>
-        {apps.map((id, i) => <label className="mh-edit" key={i}>{i + 1}<HomeIcon id={id} />
-          <select aria-label={String(i + 1) + "번 바로가기"} value={id} onChange={(event) => replace(i, event.target.value as AppId)}>
-            {APP_IDS.map((app) => <option key={app} value={app}>{names[app]}</option>)}</select></label>)}
-      </>}
-    </>}
+      <Carousel rows={rows} index={index} choose={(i) => setSelection({ key: rows[i]!.key, index: i })} showLinks={() => show("links")} open={open} now={now}>
+        {loading || failed ? <h3 role="status">{loading ? "최근 작업을 불러오는 중…" : "최근 작업을 불러오지 못했어요."}</h3> : <>
+          <h3>첫 메모를 남겨 보세요</h3><p>열어 본 메모와 채팅, 태스크를 여기에서 이어갈 수 있어요.</p>
+          <div className="mh-actions"><button onClick={addTask}>태스크 추가</button><button className="mh-primary" onClick={addNote}>메모 쓰기<Plus /></button></div>
+        </>}
+      </Carousel>
+      {failed && retry}
+      <Today now={now} add={addTask} />
+      <section className="mh-recent">
+        <div className="mh-heading"><h2>최근 항목</h2><button className="mh-link" onClick={() => show("recent")}>모두 보기<ChevronRight /></button></div>
+        {rows.slice(1, 3).map((row) => line(row, row.at))}
+        {rows.length < 2 && <small>{loading ? "불러오는 중…" : "다른 작업을 열면 여기에 표시됩니다."}</small>}
+      </section>
+    </div>
+    <nav aria-label="홈 바로가기" className="mh-grid mh-dock">{apps.slice(0, 4).map(tile)}{tile("all-apps")}</nav>
+    {panel && portal && createPortal(<aside ref={dialog} className="m-panel mh-panel" role="dialog" aria-modal="true" aria-label={titles[mode]}
+      data-side={panel} data-open="" data-mode={mode}
+      onKeyDown={(event) => {
+        if (event.key !== "Tab") return;
+        const targets = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:enabled, input:enabled, select:enabled"));
+        const end = event.shiftKey ? targets[0] : targets.at(-1);
+        if (document.activeElement === end) { event.preventDefault(); (event.shiftKey ? targets.at(-1) : targets[0])?.focus(); }
+      }}>
+      <div className="m-panel-head"><h2>{titles[mode]}</h2>
+        {mode === "apps" && <button className="mh-link" onClick={() => show("edit")}>바로가기 편집</button>}
+        {mode === "edit" && <button className="mh-link" onClick={() => show("apps")}>완료</button>}
+        <button className="m-close" aria-label="패널 닫기" onClick={closePanel}><X /></button>
+      </div>
+      <div key={mode} className="m-panel-scroll">
+        {mode === "apps" && <>
+          <nav className="mh-grid">{APP_IDS.map(tile)}</nav>
+          <button className="mh-line" onClick={() => { useBlueprints.getState().setView("inbox"); pickApp("blueprint"); }}><Bell />블루프린트 수신함 {unread || ""}</button>
+          <button className="mh-line" onClick={() => { showSettings("wallpaper-settings"); pickApp("settings"); }}><Image />배경화면 변경</button>
+        </>}
+        {mode === "edit" && <>
+          <p>앞의 네 개가 홈에 표시됩니다. 이미 배치한 앱을 고르면 두 앱의 자리가 바뀝니다.</p>
+          {apps.map((id, i) => <label className="mh-edit" key={i}>{i + 1}<HomeIcon id={id} />
+            <select aria-label={String(i + 1) + "번 바로가기"} value={id} onChange={(event) => replace(i, event.target.value as AppId)}>
+              {APP_IDS.map((app) => <option key={app} value={app}>{names[app]}</option>)}</select></label>)}
+        </>}
+        {mode === "search" && <>
+          <label className="mh-search"><Search /><input type="search" aria-label="최근 항목과 연결 자료 검색" placeholder="최근 항목과 연결 자료" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+          {[...search.values()].map((item) => line(item))}
+          {!search.size && !failed && <p role="status">{loading ? "불러오는 중…" : "검색 결과가 없어요."}</p>}
+          {failed && retry}
+        </>}
+        {mode === "recent" && <>{rows.map((row) => line(row, row.at))}{!rows.length && !failed && <p>{loading ? "불러오는 중…" : "최근 항목이 없어요."}</p>}{failed && retry}</>}
+        {mode === "links" && <><h3>{active?.title}</h3>{active?.links.map((item) => line(item))}{!active?.links.length && <p role="status">이 항목을 열 수 없어요.</p>}</>}
+        {mode === "create" && <>
+          <button className="mh-line" disabled={!noteReady} onClick={addNote}><HomeIcon id="notes" />새 메모</button>
+          <button className="mh-line" onClick={() => { useChat.setState({ view: { kind: "none" } }); pickApp("chat"); }}><HomeIcon id="chat" />새 채팅</button>
+          <button className="mh-line" disabled={!taskReady} onClick={addTask}><HomeIcon id="tasks" />새 태스크</button>
+        </>}
+      </div>
+    </aside>, portal)}
   </div>;
 }

@@ -6,7 +6,8 @@ import { Button } from "../ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { useChat } from "../../lib/chat";
 import { useSpaces } from "../../lib/chat-spaces";
-import { EngineMark, focusChecked, roam, useNarrow } from "./chat-agent-select";
+import { BotProfile } from "./bot-profile";
+import { focusChecked, roam, useNarrow } from "./chat-agent-select";
 
 /* 스페이스의 채팅에서 다음 말을 받을 봇을 고른다. 고른 봇의 줄이 펼쳐져 프로바이더·모델·Effort를 이 채팅에서만 바꿀 수 있다.
    고르기만 해서는 아무것도 보내지 않는다. 넓은 화면에서는 입력창 위로 뜨고, 좁은 화면에서는 아래에서 올라오는 시트다. */
@@ -58,7 +59,7 @@ function BotList({ props, bots, error, reload, close }: { props: BotSelectProps;
         return [
           <button key={bot.botId} type="button" role="radio" className="chat-agent-row" aria-checked={checked} aria-disabled={!bot.available || undefined} tabIndex={bot.botId === focusable ? 0 : -1}
             data-bot={bot.botId} onClick={() => { if (bot.available && !checked) onPick(bot); }}>
-            <EngineMark engine={shown} size={26} />
+            <BotProfile id={bot.botId} engine={shown} size={26} />
             <span className="chat-agent-text"><strong>{bot.name}</strong>{facts && <small data-tone={bot.available ? undefined : "off"}>{facts}</small>}</span>
             <Check className="chat-agent-check" aria-hidden="true" />
           </button>,
@@ -99,7 +100,7 @@ export function BotSelect(props: BotSelectProps) {
   const panel = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
   const trigger = <button type="button" className="chat-agent chat-bot-pick" data-chosen={chosen || undefined} data-empty={label ? undefined : ""} aria-label={label ? `다음 말을 받을 봇: ${label}` : "보낼 봇 고르기"} title="다음 말을 받을 봇">
-    {engine && label ? <EngineMark engine={engine} size={17} /> : <Users aria-hidden="true" className="chat-bot-pick-icon" />}<span>{label ?? "봇 선택"}</span><ChevronDown aria-hidden="true" />
+    {engine && label ? <BotProfile id={botId} engine={engine} size={17} /> : <Users aria-hidden="true" className="chat-bot-pick-icon" />}<span>{label ?? "봇 선택"}</span><ChevronDown aria-hidden="true" />
   </button>;
   const list = <div ref={panel}><BotList props={props} bots={bots} error={error} reload={reload} close={close} /></div>;
   if (narrow) return <Dialog.Root open={open} onOpenChange={setOpen}>

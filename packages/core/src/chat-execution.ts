@@ -41,6 +41,7 @@ export type ExecutionPlan = {
   title: string; messageId: string; text: string; attachments: ChatAttachment[];
   /** 이 에이전트에게는 첫 말이다(채팅의 첫 안내를 붙인다). */
   first: boolean;
+  memoLinks?: true;
   /** 쓸 세션. resume이면 PC가 key로 앞 세션을 찾아 잇고, 아니면 새 세션을 열어 이 key로 기억해 둔다. 다른 앱의 봇이면 null이다. */
   session: { key: string; resume: boolean } | null;
   /** 새 세션에 함께 보낼 앞 대화의 발췌. 이어 가는 세션이면 그 세션이 사라졌을 때만 쓴다. */
@@ -68,6 +69,7 @@ export type ExecutionPlan = {
  * 허락의 답은 옛 꼴대로 ask·answer에 싣고, 질문의 답은 input에 통째로 싣는다. 질문의 답에도 kind가 있어, 풀어 실으면 이 일의 종류(kind)를 덮는다.
  */
 export type ExecutionControl = {
+  memoLinks?: true;
   threadId: string; requestId: string; turnId: string; runId: string; kind: "steer" | "stop" | "answer" | "recheck";
   text?: string; attachments?: ChatAttachment[]; ask?: string; answer?: "allow" | "always" | "deny"; input?: ChatAnswerInput;
 };

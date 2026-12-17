@@ -94,8 +94,11 @@ export async function goApp(page: Page, name: string, id: string) {
   if (!await page.locator(".mh").isVisible()) await page.getByRole("button", { name: "Relay 홈" }).click();
   const home = page.locator(".mh");
   const button = home.locator(".mh-grid").getByRole("button").filter({ has: page.getByText(name, { exact: true }) });
-  if (!await button.isVisible()) await home.getByRole("button", { name: "전체 앱", exact: true }).click();
-  await button.click();
+  if (await button.isVisible()) await button.click();
+  else {
+    await home.getByRole("button", { name: "전체 앱", exact: true }).click();
+    await page.locator(".mh-panel .mh-grid").getByRole("button", { name, exact: true }).click();
+  }
   await expect(appView(page, id)).toBeVisible();
   await expect(left(page)).not.toHaveAttribute("data-open", "");
 }

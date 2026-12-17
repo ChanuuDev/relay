@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 import { create } from "zustand";
-import { Bot, ShieldQuestion } from "lucide-react";
+import { ShieldQuestion } from "lucide-react";
 import { NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_OBJECTS, relativeTime } from "@relay/core";
-import { agentProvider, useChat, type ChatBot } from "../../lib/chat";
+import { useChat, type ChatBot } from "../../lib/chat";
 import { NATIVE_ADAPTER, nativeBotId, useNativeBots } from "../../lib/native-bots";
-import { providerIcon } from "../../lib/planner";
+export { BotProfile as BotMark } from "./bot-profile";
 import type { BotSettingsTarget } from "./chat-bot-settings";
 
 /* 데스크톱 채팅 창과 모바일 채팅 화면이 함께 쓰는 봇 목록의 부품. */
@@ -16,14 +16,6 @@ export const useBotDialog = create<{ target: BotSettingsTarget | null; open(targ
   close() { set({ target: null }); },
 }));
 export const openBotSettings = (targetId: string) => { const id = nativeBotId(targetId); if (id) useBotDialog.getState().open({ mode: "edit", id }); };
-
-/** 봇의 얼굴: 봇을 돌리는 에이전트의 표식. 모르는 에이전트는 봇 그림이다. */
-export function BotMark({ agent, size = 20 }: { agent?: string | null; size?: number }) {
-  const provider = agentProvider(agent);
-  return provider
-    ? <img className="chat-mark" src={providerIcon(provider)} alt="" width={size} height={size} draggable={false} decoding="async" />
-    : <span className="chat-mark chat-mark-plain" style={{ width: size, height: size }} aria-hidden="true"><Bot /></span>;
-}
 
 /** 목록에 보일 봇. 에이전트 CLI를 쓸 수 없으면 서버가 Relay 봇을 채팅 목록에서 빼고, 다른 앱의 봇을 찾는 동안에는 목록이 늦게 온다.
  *  설정을 고치고 바로 채팅할 수 있게 여기서 다시 보인다. */

@@ -1,7 +1,7 @@
 import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { api, finished, shot, useFakeAgents } from "./chat-helpers";
+import { api, finished, seedBotProfile, shot, useFakeAgents } from "./chat-helpers";
 import { env, ready } from "./web-helpers";
 
 // 스페이스: 채팅을 묶고, 봇을 배치하고, 질문마다 봇을 골라 보낸다. 저장소는 메모리 PGlite를 쓰는 진짜 데이터 서비스이고 에이전트 CLI만 가짜다.
@@ -25,6 +25,7 @@ test("스페이스를 만들고 봇을 배치한 뒤, 질문마다 봇을 골라
   const work = path.join(env.dir, "웹 개편");
   mkdirSync(work, { recursive: true });
   const dev = (await api("/api/v1/bots/native", { name: "개발 봇", description: "구현을 맡는다", level: "work", projectPaths: [env.dir] })).bot;
+  await seedBotProfile(dev.id);
   await api("/api/v1/bots/native", { name: "검토 봇", description: "읽고 따진다", level: "work", projectPaths: [env.dir] });
   await api("/api/v1/bots/native", { name: "바깥 봇", level: "work", projectPaths: [] });
   const { errors, chat, input, picker, menu } = await open(page);
@@ -71,6 +72,7 @@ test("스페이스를 만들고 봇을 배치한 뒤, 질문마다 봇을 골라
   await expect(menu).toContainText("웹 개편에 배치된 봇");
   await expect(menu.getByRole("button", { name: "봇 배치" })).toBeVisible();
   await expect(menu.getByRole("radio")).toHaveCount(3);
+  await expect(menu.getByRole("radio", { name: /개발 봇/ }).locator("img[data-profile]")).toBeVisible();
   // 프로젝트 폴더 밖에서 일할 수 없는 봇은 까닭과 함께 보이고, 눌러도 골라지지 않는다.
   const outside = menu.getByRole("radio", { name: /바깥 봇/ });
   await expect(outside).toHaveAttribute("aria-disabled", "true");
@@ -94,6 +96,7 @@ test("스페이스를 만들고 봇을 배치한 뒤, 질문마다 봇을 골라
   await expect(replies.first()).toContainText(`[cwd:${realpathSync(work)}]`, { timeout: 25_000 });
   await expect(replies.first()).toContainText(`[add-dir:${path.join(env.dir, "bots")}`);
   await expect(replies.first().locator(".chat-msg-name")).toHaveText("개발 봇");
+  await expect(replies.first().locator("img[data-profile]")).toBeVisible();
   const [thread] = await threads();
   expect(thread).toMatchObject({ spaceId: space!.id, targetName: "개발 봇" });
   await finished(page, thread!.id);
@@ -122,6 +125,8 @@ test("스페이스를 만들고 봇을 배치한 뒤, 질문마다 봇을 골라
   await finished(page, thread!.id);
   await expect(replies.nth(1)).toContainText(`[cwd:${realpathSync(work)}]`);
   await expect(replies.nth(1).locator(".chat-msg-name")).toHaveText("검토 봇");
+  await expect(replies.nth(1).locator("img[data-profile]")).toHaveCount(0);
+  await expect(replies.first().locator("img[data-profile]")).toBeVisible();
   const line = chat.locator('.chat-switch[data-kind="bot"]');
   await expect(line).toContainText("개발 봇");
   await expect(line).toContainText("검토 봇");

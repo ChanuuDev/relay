@@ -50,9 +50,17 @@ test("Bots: 열면 봇 전부와 예약·스킬·에이전트가 보이는 메�
   await ready(page);
   const app = await openBots(page), home = app.locator(".bots-home"), cards = home.locator(".bots-card");
 
-  // 봇이 있어도 저절로 고르지 않는다. 왼쪽 목록은 상세에서만 나온다.
+  // 봇이 있어도 저절로 고르지 않는다. 왼쪽 목록은 첫 화면에서도 유지한다.
   await expect(cards).toHaveCount(9);
-  await expect(app.locator(".bots-sidebar")).toHaveCount(0);
+  await expect(app.locator(".bots-sidebar")).toBeVisible();
+  const side = app.locator(".bots-sidebar");
+  const width = await side.evaluate((el) => el.clientWidth);
+  const search = side.getByRole("searchbox", { name: "봇 검색" });
+  await search.fill("날씨");
+  await expect(side.locator("[data-bot]")).toHaveCount(1);
+  await expect(cards).toHaveCount(9);
+  await search.clear();
+  await expect(cards.filter({ hasText: "야간 정리" }).locator(".bots-card-chat")).toBeDisabled();
   await expect(home.locator(".bots-home-head")).toContainText("봇 9개 · 1개 꺼짐");
   await expect(cards.filter({ hasText: "야간 정리" })).toContainText("꺼짐");
   await expect(cards.filter({ hasText: "영상 분석" })).toContainText("맡은 일을 적지 않았습니다");
@@ -70,7 +78,20 @@ test("Bots: 열면 봇 전부와 예약·스킬·에이전트가 보이는 메�
   await expect(pane(page).locator(".botset-title")).toHaveText("오늘의 뉴스");
   await expect(app.locator(".bots-sidebar .bots-row", { hasText: "오늘의 뉴스" })).toHaveAttribute("aria-current", "true");
   await shot(page, "bots-detail");
-  await app.getByRole("button", { name: "모든 봇" }).click();
+  expect(await side.evaluate((el) => el.clientWidth)).toEqual(width);
+  await search.fill("날씨");
+  await expect(pane(page).locator(".botset-title")).toHaveText("오늘의 뉴스");
+  await search.clear();
+  const name = pane(page).getByLabel("이름", { exact: true });
+  await name.fill("임시 이름");
+  await side.getByRole("button", { name: "전체 현황" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "취소" }).click();
+  await expect(name).toHaveValue("임시 이름");
+  await pane(page).getByRole("button", { name: "취소" }).click();
+  await expect(name).toHaveValue("오늘의 뉴스");
+  await pane(page).getByRole("tab", { name: "설정" }).press("End");
+  await expect(pane(page).getByRole("tab", { name: "예약" })).toHaveAttribute("aria-selected", "true");
+  await app.getByRole("button", { name: "전체 현황" }).click();
   await expect(cards).toHaveCount(9);
   await expect(home.getByRole("button", { name: "오늘의 뉴스 설정" })).toBeFocused();
 
@@ -78,7 +99,7 @@ test("Bots: 열면 봇 전부와 예약·스킬·에이전트가 보이는 메�
   await home.locator(".bots-home-row", { hasText: "오늘 날씨" }).click();
   await expect(pane(page).locator(".botset-title")).toHaveText("날씨 알림");
   await expect(pane(page).getByRole("tab", { name: "예약" })).toHaveAttribute("aria-selected", "true");
-  await app.getByRole("button", { name: "모든 봇" }).click();
+  await app.getByRole("button", { name: "전체 현황" }).click();
   await home.locator('[data-skill="weekly-report"]').click();
   await expect(app.getByLabel("weekly-report 지침")).toHaveValue(/주간 보고/);
 
@@ -109,7 +130,7 @@ test("Bots: 봇을 만들고 성격의 두 영역을 고치며, 봇이 먼저 �
   await expect(app.locator(".bots-home-empty")).toContainText("아직 봇이 없습니다");
   await shot(page, "bots-empty");
   // 만들기를 그만두면 메인으로 돌아온다.
-  await app.getByRole("button", { name: "봇 만들기" }).click();
+  await app.getByRole("button", { name: "봇 만들기", exact: true }).click();
   await pane(page).getByRole("button", { name: "취소" }).click();
   await app.locator(".bots-home-empty").getByRole("button", { name: "봇 만들기" }).click();
   const create = pane(page).getByRole("button", { name: "봇 만들기" });
@@ -297,4 +318,96 @@ test("Bots: 기억의 지난 판을 되돌리고, 스킬 보관함에서 만든 
   await expect(shelf.getByRole("list", { name: "스킬 목록" }).getByRole("button")).toHaveText([/daily-note/]);
   await expect.poll(async () => (await listed())[0]?.skills ?? []).toEqual(["daily-note"]);
   expect(errors).toEqual([]);
+});
+
+test("Bots: 좁은 창의 목록과 전체 현황·설정의 양 끝을 유지하고 다른 창의 변경을 확인한다", async ({ page }) => {
+  const long = "상세한 이름의 검토 봇 ".repeat(4).trim();
+  const bot = (await api("/api/v1/bots/native", { name: long, description: "한 줄이 넘는 긴 설명 ".repeat(12), level: "work", projectPaths: [env.dir] })).bot as Bot;
+  await ready(page);
+  const app = await openBots(page);
+  const detail = pane(page);
+  const side = app.locator(".bots-sidebar");
+  const toggle = app.getByRole("button", { name: "봇 목록", exact: true });
+  const layout = async (selector: string) => app.locator(selector).evaluate((el) => {
+    const frame = el.closest(".bots-main")!;
+    const box = el.getBoundingClientRect();
+    return { left: Math.round(box.left), right: Math.round(box.right), extra: Math.max(frame.scrollWidth - frame.clientWidth, el.scrollWidth - el.clientWidth) };
+  });
+  for (const width of [600, 720, 800, 960, 1120, 1440]) {
+    await app.evaluate((el, w) => { el.style.width = w + "px"; el.style.transform = "translate(0, 40px)"; }, width);
+    await expect(side).toBeVisible({ visible: width > 720 });
+    if (width <= 720) {
+      await toggle.click();
+      await expect(side.getByRole("searchbox")).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(side).toBeHidden();
+    }
+    await app.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+    const table = await layout(".bots-table");
+    expect(table.extra, String(width)).toBe(0);
+    await app.locator(".bots-card-open").click();
+    await expect(detail.getByRole("tablist")).toBeVisible();
+    const head = await layout(".botset-head");
+    if (width === 1440) await shot(page, "bots-wide");
+    expect(Math.abs(head.left - table.left), String(width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(head.right - table.right), String(width)).toBeLessThanOrEqual(1);
+    expect(head.extra, String(width)).toBe(0);
+    expect((await layout(".botset-config")).extra, String(width)).toBe(0);
+    if (width <= 720) await toggle.click();
+    await side.getByRole("button", { name: "전체 현황" }).click();
+  }
+  const handle = app.getByRole("separator");
+  const originalWidth = await side.evaluate((el) => el.clientWidth);
+  await handle.press("ArrowRight");
+  await expect.poll(() => side.evaluate((el) => el.clientWidth)).toBeGreaterThan(originalWidth);
+  await app.locator(".bots-card-open").click();
+  const name = detail.getByLabel("이름", { exact: true });
+  await name.fill("이 창의 초안");
+  await api(`/api/v1/bots/native/${bot.id}`, { name: "다른 창의 변경" });
+  await side.getByRole("button", { name: "봇 목록 새로 고침" }).click();
+  await expect(detail.getByRole("alert")).toContainText("다른 화면에서 설정이 바뀌었습니다");
+  await expect(name).toHaveValue("이 창의 초안");
+  await expect(detail.getByRole("button", { name: "저장", exact: true })).toBeDisabled();
+  await detail.getByRole("button", { name: /최신 설정/ }).click();
+  await expect(name).toHaveValue("다른 창의 변경");
+  await name.fill("저장하지 않은 변경");
+  await app.locator('[data-window-action="close"]').click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "변경 버리기" }).click();
+  await expect(app).toHaveCount(0);
+});
+
+test("Bots: 같은 엔진의 두 봇 중 한 봇의 사진만 저장하고, 지우기 초안은 취소한다", async ({ page }) => {
+  const created = (await api("/api/v1/bots/native", { name: "설계 봇", level: "read" })).bot as Bot;
+  await api("/api/v1/bots/native", { name: "구현 봇", level: "work" });
+  await page.addInitScript(() => localStorage.setItem("relay-theme", "light"));
+  await ready(page);
+  const app = await openBots(page);
+  await app.getByRole("button", { name: "설계 봇 설정" }).click();
+  const edit = pane(page);
+  const side = app.locator(".bots-sidebar");
+  await edit.locator('.bot-profile-editor input[type="file"]').setInputFiles(path.resolve("src/web/public/icons/providers/openai.png"));
+  await page.locator(".bot-profile-dialog").getByRole("button", { name: "적용" }).click();
+  await expect(edit.locator("[data-profile]")).toHaveCount(1);
+  await expect(side.locator("[data-profile]")).toHaveCount(0);
+  await edit.getByLabel("이름", { exact: true }).fill("기획 설계 봇");
+  await edit.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(side.locator("[data-profile]")).toHaveCount(1);
+  await expect(side.locator(`[data-bot="${created.id}"]`)).toContainText("기획 설계 봇");
+  await edit.getByRole("button", { name: "기본 아이콘", exact: true }).click();
+  await page.locator(".bot-profile-dialog").getByRole("button", { name: "기본값으로 변경" }).click();
+  await expect(edit.locator("[data-profile]")).toHaveCount(0);
+  await edit.getByRole("button", { name: "취소", exact: true }).click();
+  await expect(edit.locator("[data-profile]")).toHaveCount(1);
+  await side.getByRole("button", { name: "전체 현황" }).click();
+  await expect(app.locator(".bots-card [data-profile]")).toHaveCount(1);
+  await expect(app.locator(".bots-home-agent [data-profile]")).toHaveCount(0);
+  await expect(app.locator('.bots-home-agent[data-engine="codex"] [role="meter"]').first()).toBeVisible({ timeout: 20000 });
+  await shot(page, "bots-profile-light");
+  await page.route("**/api/v1/bots/native", (route) => route.abort());
+  await app.getByRole("button", { name: "새로 고침", exact: true }).click();
+  await expect(app.getByRole("alert")).toContainText("목록을 갱신하지 못했어요");
+  await expect(app.locator(".bots-card")).toHaveCount(2);
+  await page.unroute("**/api/v1/bots/native");
+  await app.getByRole("alert").getByRole("button", { name: "다시 시도" }).click();
+  await expect(app.getByRole("alert")).toHaveCount(0);
 });

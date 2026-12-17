@@ -11,7 +11,7 @@ import { canSwitch } from "../../lib/chat-route";
 import { canConfigureBots, useNativeBots } from "../../lib/native-bots";
 import { useSoleHost } from "../../lib/sole-host";
 import { agoOf, AskingMark, useBotDialog } from "./chat-bots";
-import { EngineMark } from "./chat-agent-select";
+import { BotProfile } from "./bot-profile";
 import { FolderPickerDialog } from "./folder-picker";
 
 /* 스페이스: 채팅을 묶는 자리. 왼쪽 목록의 스페이스 묶음, 그리고 새 스페이스·봇 배치·채팅 옮기기 창. */
@@ -240,7 +240,7 @@ function SpaceBotsBody({ spaceId, onClose }: { spaceId: string; onClose: () => v
       {rows.length ? <ul className="chat-space-botlist" aria-label="배치할 봇">
         {rows.map((bot) => { const on = picked.includes(bot.id);
           return <li key={bot.id}><button type="button" role="checkbox" aria-checked={on} className="chat-agent-row" data-bot={bot.id} disabled={busy || (bot.gone && !on)} onClick={() => flip(bot.id)}>
-            <EngineMark engine={bot.engine} size={26} />
+            <BotProfile id={bot.id} engine={bot.engine} size={26} />
             <span className="chat-agent-text"><strong>{bot.name}</strong>
               <small data-tone={bot.gone || bot.off ? "warn" : undefined}>{bot.gone ? "지워졌거나 이 PC에 없는 봇입니다. 빼면 다시 넣을 수 없습니다." : [bot.off ? "꺼 둔 봇" : null, NATIVE_BOT_ENGINE_LABELS[bot.engine], bot.note || null].filter(Boolean).join(" · ")}</small></span>
             <span className="chat-space-check" aria-hidden="true">{on && <Check />}</span>

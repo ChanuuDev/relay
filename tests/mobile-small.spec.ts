@@ -199,8 +199,8 @@ test("files: 한 번 눌러 폴더에 들어가고 파일은 오른쪽에서 보
 async function visitCalculator(page: Page) {
   await goApp(page, "계산기", "calculator");
   await page.goBack();
-  await expect(page.getByRole("heading", { name: "전체 앱" })).toBeVisible();
-  await page.goBack();
+  // 전체 앱은 임시 패널이므로 앱에서 돌아왔을 때 다시 열리지 않는다.
+  await expect(page.locator(".mh-panel")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "홈 바로가기" })).toBeVisible();
   await page.goBack();
   await expect(page.locator(".mh")).toBeHidden();

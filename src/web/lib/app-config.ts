@@ -34,7 +34,7 @@ export const APPS: Record<AppId, AppDef> = {
   messenger: { id: "messenger", title: "Messenger", min: { w: 560, h: 440 },
     box: (W, H) => { const w = Math.min(1120, W - 80); return { x: Math.round((W - w) / 2) + 16, y: 60, w, h: Math.min(760, free(H) - 20) }; } },
   bots: { id: "bots", title: "Bots", min: { w: 560, h: 440 },
-    box: (W, H) => { const w = Math.min(1040, W - 80); return { x: Math.round((W - w) / 2), y: 60, w, h: Math.min(740, free(H) - 20) }; } },
+    box: (W, H) => { const w = Math.min(1360, W - 80); return { x: Math.round((W - w) / 2), y: 48, w, h: Math.min(920, free(H) - 20) }; } },
   tasks: { id: "tasks", title: "Tasks", min: { w: 560, h: 400 },
     box: (W, H) => { const w = Math.min(1000, W - 80); return { x: Math.round((W - w) / 2), y: 64, w, h: Math.min(660, free(H) - 24) }; } },
   board: { id: "board", title: "업무", min: { w: 680, h: 440 },

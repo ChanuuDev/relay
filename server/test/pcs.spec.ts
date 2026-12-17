@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type supertest from "supertest";
+import { sql } from "drizzle-orm";
+import { AuthService } from "../src/auth/auth.service.js";
 import { BOT, FakePc } from "./chat-kit.js";
 import { testApp, type TestApp } from "./helpers.js";
 
@@ -99,6 +101,32 @@ describe("PC 파일 중계", () => {
     expect(JSON.parse(create.body)).toEqual(first);
     await reply(create.id, 201, { "content-type": "application/json" }, "{}").expect(204);
     expect((await sending).status).toBe(201);
+  });
+
+  test("프로필은 봇 PC의 소유자만 읽고 교체한다", async () => {
+    const route = `/api/v1/pcs/${device}/bots/native/bot_0123456789ab/profile`;
+    await t.db.execute(sql`INSERT INTO users (id, name) VALUES ('other', 'other')`);
+    const other = await t.app.get(AuthService).createToken("other", "other-device");
+    await t.raw.get(route).expect(401);
+    await t.raw.get(route).set("Authorization", `Bearer ${other.token}`).expect(404);
+    await t.raw.post(route).set("Authorization", `Bearer ${other.token}`).send({ base: null, data: null }).expect(404);
+    const pending = poll(5, "chat");
+    await online();
+    const loading = start(t.get(route));
+    const job = (await pending).body.job;
+    expect(job).toMatchObject({ method: "GET", path: "/api/v1/bots/native/bot_0123456789ab/profile" });
+    const photo = { version: "v1", data: "test" };
+    await reply(job.id, 200, { "content-type": "application/json", "cache-control": "no-store" }, JSON.stringify(photo)).expect(204);
+    const response = await loading;
+    expect(response.body).toEqual(photo);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    const next = poll(5, "chat");
+    const saving = start(t.post(route, { base: "v1", data: null }));
+    const change = (await next).body.job;
+    expect(change).toMatchObject({ method: "POST", path: job.path });
+    expect(JSON.parse(change.body)).toEqual({ base: "v1", data: null });
+    await reply(change.id, 409, {}, "").expect(204);
+    expect((await saving).status).toBe(409);
   });
 
   test("채팅을 나누는 PC에는 채팅 요청을 건네고, 바뀌지 않았다는 답(304)도 그대로 돌려준다", async () => {

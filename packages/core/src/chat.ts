@@ -58,6 +58,8 @@ export type ChatStep =
  * steps는 같은 내용을 일어난 순서대로 늘어놓은 것으로, 화면이 진행 과정을 펼쳐 보일 때 쓴다(옛 기록에는 없다).
  */
 export type ChatActivity = {
+  /** 대기 중인 말에만 보관하고 실행을 시작할 때 차례에 옮긴다. */
+  memoLinks?: true;
   tools: number;
   lastTool?: string;
   notes: string[];
@@ -256,7 +258,8 @@ export type ChatBot = {
 /** routingVersion은 채팅을 PostgreSQL에 두는 PC에만 있다. 있으면 화면이 요청 번호를 붙여, 응답을 잃어도 같은 말이 두 번 실행되지 않는다. */
 export type ChatBotsResponse = { schemaVersion: 1; adapters: BotAdapterStatus[]; items: ChatBot[]; refreshedAt: number; routingVersion?: number };
 /** offline은 봇이 있는 PC가 꺼져 있어 중앙 서버의 기록만 보인다는 뜻이다(읽기만 된다). */
-export type ChatListResponse = { schemaVersion: 1; revision: number; items: ChatThread[]; offline?: boolean };
+/** 저장소가 메모 링크 안내를 받을 수 있고(memoPrompt), 중계 PC도 새 요청을 읽을 때만 화면에 memoLinks를 알린다. */
+export type ChatListResponse = { schemaVersion: 1; revision: number; items: ChatThread[]; offline?: boolean; memoPrompt?: true; memoLinks?: true };
 export type ChatDetailResponse = { schemaVersion: 1; revision: number; thread: ChatThread; messages: ChatMessage[] };
 export type ChatUploadResponse = { schemaVersion: 1; id: string; name: string; path: string; size: number; type: string; image: boolean };
 
@@ -341,7 +344,7 @@ function parseAttachments(value: unknown): ChatAttachment[] {
 }
 
 /** 말 한 번의 글과 첨부. 글이 비어 있어도 첨부가 있으면 보낼 수 있다. */
-export type ChatSendInput = { text: string; attachments: ChatAttachment[] };
+export type ChatSendInput = { text: string; attachments: ChatAttachment[]; memoLinks?: true };
 
 function parseBody(value: Record<string, unknown>): ChatSendInput {
   const raw = value.text ?? "";
@@ -351,12 +354,13 @@ function parseBody(value: Record<string, unknown>): ChatSendInput {
   if (CONTROL.test(text)) invalid("text: 제어 문자는 쓸 수 없습니다.");
   const attachments = parseAttachments(value.attachments);
   if (!text && !attachments.length) invalid("보낼 글이나 첨부가 있어야 합니다.");
-  return { text, attachments };
+  if (value.memoLinks !== undefined && value.memoLinks !== true) invalid("memoLinks: 지원하는 화면만 true를 보냅니다.");
+  return { text, attachments, ...(value.memoLinks ? { memoLinks: true } : {}) };
 }
 
 export function parseChatSend(value: unknown): ChatSendInput {
   if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
-  only(value, ["text", "attachments"], "요청");
+  only(value, ["text", "attachments", "memoLinks"], "요청");
   return parseBody(value);
 }
 
@@ -365,7 +369,7 @@ export type ChatStartInput = ChatSendInput & { target: { adapterId: string; targ
 
 export function parseChatStart(value: unknown): ChatStartInput {
   if (!isRecord(value)) invalid("요청 본문이 객체여야 합니다.");
-  only(value, ["target", "text", "attachments", "engine", "model", "effort", "spaceId"], "요청");
+  only(value, ["target", "text", "attachments", "engine", "model", "effort", "spaceId", "memoLinks"], "요청");
   if (!isRecord(value.target)) invalid("target: 채팅할 봇을 정해야 합니다.");
   only(value.target, ["adapterId", "targetId"], "target");
   let engine: NativeBotEngine | undefined;
@@ -587,6 +591,9 @@ export const CHAT_FIRST_NOTE = [
   "`orca orchestration reply`나 `relay inbox reply`로 따로 회신하지 않습니다.)",
 ].join(" ");
 
+/** 이전 대화에 안내가 남아도 이번 요청을 보낸 화면의 지원 여부만 따른다. */
+export const CHAT_MEMO_LINKS = "(Relay Chat · 이번 요청은 메모 링크 지원. 메모 저장 결과는 relay-memo 스킬에 따라 확인된 전체 ID로 [제목](relay/memo/ID), [폴더명](relay/folder/ID)를 씁니다.)";
+
 /** 봇에게 가는 글: 사용자의 말 뒤에 첨부 목록을 붙인다. first면 머리말을 앞에 둔다(`/스킬`로 시작하는 말이면 뒤에 둔다. 에이전트는 글 맨 앞의 것만 알아본다). */
 export function composeChatMessage(input: ChatSendInput, options: { first?: boolean } = {}): string {
   const parts: string[] = [];
@@ -595,6 +602,7 @@ export function composeChatMessage(input: ChatSendInput, options: { first?: bool
   if (input.text) parts.push(input.text);
   else if (input.attachments.length) parts.push("첨부한 자료를 확인해 주세요.");
   if (options.first && command) parts.push(CHAT_FIRST_NOTE);
+  if (input.memoLinks) parts.push(CHAT_MEMO_LINKS);
   if (input.attachments.length) parts.push(["[첨부 — Relay Chat]", ...input.attachments.map(chatAttachmentLine)].join("\n"));
   return parts.join("\n\n");
 }

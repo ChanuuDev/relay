@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { say } from "./feedback";
 import { MOBILE_MAX_WIDTH } from "./app-config";
 import { nativeDesktop, popoutApp } from "./popout";
 
@@ -85,7 +86,7 @@ export function readViewMode(): ViewMode {
   try { return VIEW_MODES.find((mode) => mode.value === localStorage.getItem(VIEW_KEY))?.value ?? "auto"; } catch { return "auto"; }
 }
 export function readSolid() { try { return localStorage.getItem(SOLID_KEY) === "on"; } catch { return false; } }
-const keep = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* 저장하지 못하면 이번에만 바뀐다. */ } };
+const keep = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { say("설정을 저장하지 못했어요. 이번 화면에만 적용됩니다."); } };
 
 /** 설정에서 고른 보기 방식과 투명도. 화면을 바꾸는 일은 공통 진입점이 이 값을 보고 한다. */
 export const useViewMode = create<{ mode: ViewMode; solid: boolean; glass: Glass; setGlass(glass: Glass): void; setMode(mode: ViewMode): void; setSolid(solid: boolean): void }>((set) => ({

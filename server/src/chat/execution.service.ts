@@ -145,6 +145,7 @@ export class ExecutionService {
       targetId: !external && turn.botId ? `${NATIVE_ADAPTER}:${turn.botId}` : thread.targetId, targetName: (!external && turn.botName) || thread.targetName, botId,
       engine: turn.targetEngine as ExecutionEngine, model: turn.requestedModel, effort: turn.effort as NativeBotEffort | null, title: thread.title, messageId: inputs[0]!.id,
       text: [turn.preface ?? "", ...inputs.map((row) => row.body)].filter((item) => item.trim()).join("\n\n"), attachments: inputs.flatMap((row) => row.attachments), first: external ? !earlier : !run.resume,
+      ...(turn.contextPolicy.memoLinks ? { memoLinks: true as const } : {}),
       session: run.sessionKey ? { key: run.sessionKey, resume: run.resume } : null, context: built?.text ?? "", history: external ? await this.historyOf(tx, thread, inputs[0]!.seq) : [], memory: turn.contextPolicy.memory !== false,
       consented, accountScope: binding?.accountScope ?? null, policyDigest: run.policyDigest, workspaceScope: binding?.workspaceScope ?? null, externalRef: thread.externalRef,
       // 작업 디렉토리는 접수할 때의 것을 쓴다. 그 뒤에 스페이스의 설정을 바꿔도 이미 접수한 차례는 따라가지 않는다.

@@ -358,8 +358,8 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
   await expect(phone.locator(".mobile")).toBeVisible();
   await expect(phone.locator(".menubar, .dock")).toHaveCount(0);
   // 로그인하면 홈에서 시작한다.
-  await phone.getByRole("button", { name: "홈 옵션" }).tap();
-  await phone.locator(".mh").getByRole("button", { name: "설정", exact: true }).tap();
+  await phone.getByRole("button", { name: "전체 앱" }).tap();
+  await phone.locator(".mh-panel").getByRole("button", { name: "설정", exact: true }).tap();
   await expect(appView(phone, "settings")).toBeVisible();
   await openLeft(phone);
   await left(phone).getByRole("button", { name: /^연결과 저장소/ }).tap();
@@ -538,6 +538,8 @@ test("서버에 새 화면이 올라와도 쓰던 화면을 그대로 열고, �
     const other = await context.newPage();
     await other.goto(`${site}/sessions/none`);
     expect(await now(other)).toBe(build);
+    // 존재하지 않는 세션 링크여도 새 탭의 첫 응답이 끝난 뒤에 초점을 전환한다.
+    await expect(other.locator("#connection-state")).toContainText(/연결됨|연결 끊김/);
     // 알림은 나중에 앞에 온 탭의 것이다. 새 탭이 다 떠서 제 소식을 알린 뒤에 앞 탭으로 돌아가야 차례가 뒤바뀌지 않는다.
     await expect.poll(() => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("relay-update-windows-v1") ?? "{}").windows ?? {}).length), { timeout: 60_000 }).toBe(2);
     // 헤드리스에서는 탭을 앞으로 가져와도 초점 소식이 오지 않는다.

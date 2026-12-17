@@ -11,12 +11,17 @@ interface BotsAppState {
   view: BotsView;
   /** 마지막으로 연 봇. 메인으로 돌아오면 그 카드로 초점을 돌려준다. */
   last: string | null;
-  show(view: BotsView): void;
+  guard?: (proceed: () => void) => boolean;
+  show(view: BotsView, force?: boolean): void;
 }
 
-export const useBotsApp = create<BotsAppState>((set) => ({
+export const useBotsApp = create<BotsAppState>((set, get) => ({
   view: { kind: "none" }, last: null,
-  show(view) { set(view.kind === "bot" ? { view, last: view.id } : { view }); },
+  show(view, force = false) {
+    const proceed = () => set(view.kind === "bot" ? { view, last: view.id } : { view });
+    if (!force && get().guard?.(proceed)) return;
+    proceed();
+  },
 }));
 
 /** 뒤로 가기가 돌아올 자리의 이름. */

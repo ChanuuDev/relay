@@ -26,6 +26,17 @@ function remote(items: PcInfo[], credentials: Partial<Credentials> = {}) {
 }
 
 describe("브라우저 모드의 채팅 PC", () => {
+  test("프로필을 봇 목록을 받은 PC로만 중계한다", async () => {
+    const { sent, call } = remote([pc("desk"), pc("other")], { chatPc: "other" });
+    const path = "/api/v1/bots/native/bot_0123456789ab/profile";
+    const reading = await call(path, "desk");
+    expect(reading.headers.get("X-Relay-Pc")).toContain("desk ");
+    expect(reading.headers.get("Cache-Control")).toBe("no-store");
+    expect((await call(path, "desk", "POST", JSON.stringify({ base: null, data: null }))).status).toBe(200);
+    expect((await call(path, "gone")).status).toBe(503);
+    expect(sent).toEqual(Array(2).fill("/api/v1/pcs/desk/bots/native/bot_0123456789ab/profile"));
+  });
+
   test("열어 둔 채팅의 요청은 그 채팅이 있는 PC로만 가고, 꺼져 있어도 다른 PC로 넘기지 않는다", async () => {
     const { sent, call } = remote([pc("desk"), pc("laptop", { online: false })], { chatPc: "desk" });
     const response = await call("/api/v1/chats/thr_1", "laptop");

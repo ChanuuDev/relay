@@ -5,6 +5,8 @@ import { Button } from "../ui/button";
 const ZOOM_MIN = 0.05;
 const ZOOM_MAX = 32;
 const ZOOM_STEP = 1.25;
+type Point = { x: number; y: number };
+const origin = (content: number, viewport: number) => Math.max(0, (viewport - content) / 2);
 type ImageState = { fit: boolean; scale: number; turn: number };
 
 /** 그림 한 장을 창에 맞춤·확대·축소·실제 크기·회전으로 본다. 뷰어 창(디스크의 파일)과 메모 창(메모에 올린 그림), 채팅의 크게 보기가 같이 쓴다.
@@ -20,47 +22,56 @@ export function ImageView({ src, name, toolbar, meta, side, broken, focusable, s
   const [view, setView] = useState<ImageState>({ fit: true, scale: 1, turn: 0 });
   const [box, setBox] = useState({ w: 0, h: 0 });
   const scrollRef = useRef<HTMLDivElement>(null);
-  const pending = useRef<{ x: number; y: number; ratio: number; from: number } | null>(null);
-  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
-  /** 닿아 있는 손가락들. 둘이면 벌리고 오므려 확대하고, 가운데를 따라 옮긴다. */
-  const fingers = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ gap: number; scale: number; x: number; y: number } | null>(null);
-  const spread = () => {
-    const [a, b] = Array.from(fingers.current.values());
-    return a && b ? { gap: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null;
-  };
+  const pending = useRef<{ anchor: Point; screen: Point } | null>(null);
+  const drag = useRef<{ id: number; x: number; y: number; left: number; top: number } | null>(null);
+  const pressed = useRef<Point | null>(null);
+  const fingers = useRef(new Map<number, Point>());
+  const pinch = useRef<{ gap: number; scale: number; anchor: Point } | null>(null);
   useEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
-    const observer = new ResizeObserver(([entry]) => setBox({ w: Math.round(entry!.contentRect.width), h: Math.round(entry!.contentRect.height) }));
+    const reset = () => {
+      for (const id of fingers.current.keys()) if (element.hasPointerCapture(id)) element.releasePointerCapture(id);
+      if (drag.current && element.hasPointerCapture(drag.current.id)) element.releasePointerCapture(drag.current.id);
+      fingers.current.clear();
+      pressed.current = drag.current = pinch.current = pending.current = null;
+    };
+    const observer = new ResizeObserver(([entry]) => {
+      reset();
+      setBox({ w: Math.round(entry!.contentRect.width), h: Math.round(entry!.contentRect.height) });
+    });
     observer.observe(element);
-    return () => observer.disconnect();
+    window.addEventListener("blur", reset);
+    document.addEventListener("visibilitychange", reset);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("blur", reset);
+      document.removeEventListener("visibilitychange", reset);
+      reset();
+    };
   }, []);
   const rotated = view.turn % 2 === 1;
   const shown = natural ? (rotated ? { w: natural.h, h: natural.w } : natural) : null;
   // 맞춤 배율: 창에 들어가도록 줄이되, 작은 그림은 키우지 않는다.
   const fitScale = shown && box.w && box.h ? Math.min(1, Math.max(ZOOM_MIN, (box.w - gap) / shown.w), Math.max(ZOOM_MIN, (box.h - gap) / shown.h)) : 1;
   const scale = view.fit ? fitScale : view.scale;
-  const origin = (content: number, viewport: number) => Math.max(0, (viewport - content) / 2);
-  // 배율을 바꾼 뒤 가리키던 점이 같은 자리에 있도록 스크롤을 맞춘다.
+  // 확대 시작 때의 이미지 좌표를 저장한다. 가장자리에서 스크롤이 잘려도 다음 이동의 기준은 변하지 않는다.
+  const anchorAt = (element: HTMLDivElement, screen: Point) => ({
+    x: (screen.x + element.scrollLeft - origin((shown?.w ?? 0) * scale, box.w)) / scale,
+    y: (screen.y + element.scrollTop - origin((shown?.h ?? 0) * scale, box.h)) / scale,
+  });
   useLayoutEffect(() => {
-    const element = scrollRef.current;
-    const change = pending.current;
-    if (!element || !change || !shown) return;
+    const element = scrollRef.current, change = pending.current;
     pending.current = null;
-    const width = shown.w * scale, height = shown.h * scale;
-    const oldWidth = width / change.ratio, oldHeight = height / change.ratio;
-    const contentX = change.x + element.scrollLeft - origin(oldWidth, box.w);
-    const contentY = change.y + element.scrollTop - origin(oldHeight, box.h);
-    element.scrollLeft = contentX * change.ratio + origin(width, box.w) - change.x;
-    element.scrollTop = contentY * change.ratio + origin(height, box.h) - change.y;
-  }, [scale]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!element || !change || !shown || view.fit) return;
+    element.scrollLeft = change.anchor.x * scale + origin(shown.w * scale, box.w) - change.screen.x;
+    element.scrollTop = change.anchor.y * scale + origin(shown.h * scale, box.h) - change.screen.y;
+  }, [view, scale, box, shown]);
 
-  const zoomTo = (next: number, x?: number, y?: number) => {
+  const zoomTo = (next: number, x = box.w / 2, y = box.h / 2, anchor?: Point) => {
     const target = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
     const element = scrollRef.current;
-    if (element && x !== undefined && y !== undefined) pending.current = { x, y, ratio: target / scale, from: scale };
-    else if (element) pending.current = { x: box.w / 2, y: box.h / 2, ratio: target / scale, from: scale };
+    if (element) pending.current = { screen: { x, y }, anchor: anchor ?? anchorAt(element, { x, y }) };
     setView((now) => ({ ...now, fit: false, scale: target }));
   };
   // 휠(Ctrl을 누른 것 포함)은 가리킨 곳을 중심으로 확대한다. React가 거는 휠 처리는 기본 동작을 막지 못해 화면 전체가 확대되므로 직접 건다.
@@ -83,39 +94,53 @@ export function ImageView({ src, name, toolbar, meta, side, broken, focusable, s
     return () => element.removeEventListener("wheel", onWheel);
   }, []);
   // 바깥에서 눌러 바깥에서 뗀 것만 바깥을 누른 것이다(그림을 끌다가 바깥에서 놓은 것은 아니다).
-  const pressed = useRef(false);
+  const spread = (element: HTMLDivElement) => {
+    const [a, b] = fingers.current.values();
+    if (!a || !b || !shown) return null;
+    const gap = Math.hypot(a.x - b.x, a.y - b.y);
+    if (gap < 1) return null;
+    const rect = element.getBoundingClientRect();
+    return { gap, x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top };
+  };
+  const rebase = (element: HTMLDivElement) => {
+    const first = fingers.current.entries().next().value;
+    const now = spread(element);
+    pinch.current = now && { gap: now.gap, anchor: anchorAt(element, now), scale };
+    drag.current = first && fingers.current.size === 1 ? { id: first[0], ...first[1], left: element.scrollLeft, top: element.scrollTop } : null;
+  };
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const element = scrollRef.current;
-    pressed.current = event.target === element;
-    if (element && event.pointerType === "touch") {
-      fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      const now = natural ? spread() : null;
-      if (now) { drag.current = null; pressed.current = false; pinch.current = { ...now, scale }; element.setPointerCapture(event.pointerId); return; }
+    const element = event.currentTarget;
+    const point = { x: event.clientX, y: event.clientY };
+    pressed.current = event.target === element && !fingers.current.size ? point : null;
+    if (event.pointerType === "touch" && natural) {
+      element.setPointerCapture(event.pointerId);
+      fingers.current.set(event.pointerId, point);
+      if (fingers.current.size <= 2) rebase(element);
+    } else if (overflow && event.button === 0) {
+      drag.current = { id: event.pointerId, ...point, left: element.scrollLeft, top: element.scrollTop };
+      element.setPointerCapture(event.pointerId);
     }
-    if (!element || !overflow || event.button !== 0) return;
-    drag.current = { x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop };
-    element.setPointerCapture(event.pointerId);
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const element = scrollRef.current;
-    if (fingers.current.has(event.pointerId)) fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    const from = pinch.current, now = from && spread();
-    if (element && from && now) {
-      const rect = element.getBoundingClientRect();
-      element.scrollLeft -= now.x - from.x; element.scrollTop -= now.y - from.y;
-      pinch.current = { ...from, x: now.x, y: now.y };
-      zoomTo(from.scale * (now.gap / from.gap), now.x - rect.left, now.y - rect.top);
-      return;
+    const element = event.currentTarget, start = pressed.current;
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6) pressed.current = null;
+    if (fingers.current.has(event.pointerId)) {
+      fingers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (fingers.current.size >= 2) {
+        const from = pinch.current, now = spread(element);
+        if (!from) rebase(element);
+        else if (now) zoomTo(from.scale * now.gap / from.gap, now.x, now.y, from.anchor);
+        return;
+      }
     }
-    if (!element || !drag.current) return;
+    if (drag.current?.id !== event.pointerId) return;
     element.scrollLeft = drag.current.left - (event.clientX - drag.current.x);
     element.scrollTop = drag.current.top - (event.clientY - drag.current.y);
   };
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    drag.current = null;
-    fingers.current.delete(event.pointerId);
-    pinch.current = null;
-    try { scrollRef.current?.releasePointerCapture(event.pointerId); } catch { /* 이미 풀렸을 수 있다. */ }
+    if (event.type === "pointercancel") pressed.current = null;
+    if (fingers.current.delete(event.pointerId)) rebase(event.currentTarget);
+    else if (drag.current?.id === event.pointerId) drag.current = null;
   };
   function onKey(event: KeyboardEvent<HTMLDivElement>) {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -141,6 +166,7 @@ export function ImageView({ src, name, toolbar, meta, side, broken, focusable, s
     <div ref={scrollRef} className="viewer-canvas" data-drag={overflow ? "" : undefined} onKeyDown={onKey} tabIndex={focusable ? 0 : undefined} aria-label={focusable ? `${name} 그림` : undefined}
       onClick={onBackdrop && ((event) => { if (pressed.current && event.target === event.currentTarget) onBackdrop(); })}
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+      onLostPointerCapture={(event) => { if (event.target === event.currentTarget) onPointerUp(event); }}
       onDoubleClick={(event) => { if (!natural) return; const rect = event.currentTarget.getBoundingClientRect(); if (view.fit || scale !== 1) zoomTo(1, event.clientX - rect.left, event.clientY - rect.top); else setView((now) => ({ ...now, fit: true })); }}>
       {failed
         ? <div className="viewer-empty" role="alert"><FileWarning aria-hidden="true" /><strong>그림을 읽을 수 없습니다</strong><span>파일이 손상됐거나 브라우저가 지원하지 않는 형식입니다.</span>{broken}</div>

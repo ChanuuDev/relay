@@ -1,6 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import { downloadFileName, downloadPicture } from "../src/web/lib/chat-lightbox";
-import { localFileUrl, localPathOf, localPathOfUrl, resolveLocalPaths } from "../src/web/lib/chat-markdown";
+import { localFileUrl, localPathOf, localPathOfUrl, memoLinkOf, resolveLocalPaths } from "../src/web/lib/chat-markdown";
+import { CHAT_MEMO_LINKS, composeChatMessage, parseChatSend } from "@relay/core";
+
+test("채팅 메모와 폴더는 전체 ID 한 칸만 허용하고 파일 경로와 구분한다", () => {
+  expect(memoLinkOf("relay/memo/a_B-1")).toEqual({ kind: "note", id: "a_B-1" });
+  expect(memoLinkOf("relay/folder/" + "x".repeat(100))).toEqual({ kind: "folder", id: "x".repeat(100) });
+  for (const path of ["relay/memo/", "relay/memo/a/b", "relay/memo/%23", "relay/folder/a?x", "relay/memo/한글", "relay/memo/a#h", "relay/memo/" + "a".repeat(101), "/relay/memo/a", "//relay/folder/b"]) {
+    expect(memoLinkOf(path)).toBeNull();
+    expect(localPathOfUrl(path)).toBeNull();
+    expect(resolveLocalPaths(`[제목](${path})`)).toBe(`[제목](${path})`);
+  }
+});
+
+test("이번 요청에서 지원을 알린 화면에만 메모 바로가기 안내를 붙인다", () => {
+  const text = "/relay-memo 저장";
+  expect(composeChatMessage(parseChatSend({ text }))).toBe(text);
+  expect(composeChatMessage(parseChatSend({ text, memoLinks: true }))).toBe(text + "\n\n" + CHAT_MEMO_LINKS);
+  expect(() => parseChatSend({ text, memoLinks: "false" })).toThrow("memoLinks");
+});
 
 const url = (filePath: string) => `/api/v1/files/content?path=${encodeURIComponent(filePath).replace(/\(/g, "%28").replace(/\)/g, "%29")}`;
 

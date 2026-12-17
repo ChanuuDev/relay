@@ -14,7 +14,7 @@ const FAKE: Record<string, string> = {
   RELAY_CODEX_CLI: BUN, RELAY_CODEX_CLI_ARGS: fake("fake-engines.ts"),
   RELAY_ANTIGRAVITY_CLI: BUN, RELAY_ANTIGRAVITY_CLI_ARGS: fake("fake-engines.ts"),
   RELAY_GROK_CLI: BUN, RELAY_GROK_CLI_ARGS: fake("fake-engines.ts"),
-  FAKE_AGENT_DELAY: "250", RELAY_NO_AGENT_USAGE: "0",
+  FAKE_AGENT_DELAY: "250", FAKE_AGENT_PLAIN: "1", RELAY_NO_AGENT_USAGE: "0",
 };
 const shared = spawnEnv as Record<string, string | undefined>;
 const before: Record<string, string | undefined> = {};

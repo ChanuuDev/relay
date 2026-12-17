@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -74,6 +74,11 @@ export async function api<T = any>(route: string, body?: unknown): Promise<T> {
   if (!response.ok) throw new Error(`${route} ${response.status}: ${JSON.stringify(data)}`);
   return data as T;
 }
+export async function seedBotProfile(id: string) {
+  const data = readFileSync(path.join(root, "src/web/public/icons/providers/openai.png"), "base64");
+  await api(`/api/v1/bots/native/${id}/profile`, { base: null, data });
+}
+
 type CrewBot = { id: string; name: string };
 /**
  * 사무실 시험의 봇들. 「개발 봇」은 대화방 「운영 점검」과 채팅에서 함께 일하고(한 캐릭터, 두 곳), 「기획 봇」은 그 방의 매니저이며

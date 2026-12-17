@@ -142,6 +142,7 @@ interface ChatState {
   offline: boolean;
   /** 채팅을 PostgreSQL에 둔다. 요청마다 번호를 붙일 수 있다. */
   hosted: boolean;
+  memoLinks: boolean;
   targets: Record<string, ChatTargets>;
   details: Record<string, ChatDetailResponse>;
   view: ChatView;
@@ -151,7 +152,7 @@ interface ChatState {
   posting: boolean;
   notice: string | null;
 
-  refresh(): Promise<void>;
+  refresh(readOnly?: boolean): Promise<void>;
   refreshBots(force?: boolean): Promise<void>;
   load(id: string, sync?: boolean): Promise<void>;
   select(id: string): void;
@@ -192,7 +193,7 @@ interface ChatState {
 }
 
 /** PC가 바뀌면 걷어 내는 것. 저장 번호가 우연히 같아도 앞 PC의 채팅과 섞이지 않는다. */
-const BLANK = { bots: [], adapters: [], botsLoaded: false, threads: [], listRevision: null, listTag: null, offline: false, hosted: false, targets: {}, details: {} };
+const BLANK = { bots: [], adapters: [], botsLoaded: false, threads: [], listRevision: null, listTag: null, offline: false, hosted: false, memoLinks: false, targets: {}, details: {} };
 /** 채팅마다 지금 들고 있는 상세를 언제 보낸 요청으로 받았는지. */
 const received = new Map<string, number>();
 const TARGETS_FRESH_MS = 20_000;
@@ -230,6 +231,7 @@ export const useChat = create<ChatState>((set, get) => {
     } catch (error) { fail(error); return null; }
   };
   const threadOf = (id: string) => get().details[id]?.thread ?? get().threads.find((thread) => thread.id === id);
+  const replyOptions = () => get().memoLinks ? { memoLinks: true as const } : {};
   /** 멈추기와 허락은 지금 도는 실행에만 한다. 지난 실행의 단추가 다음 실행에 닿지 않는다. */
   const runOf = (id: string) => { const turn = threadOf(id)?.pendingTurn; return turn ? { turnId: turn.turnId, runId: turn.runId } : {}; };
   const routed = (id: string, input: ChatTurnRequest) => {
@@ -243,16 +245,16 @@ export const useChat = create<ChatState>((set, get) => {
     expanded: Object.fromEntries(initial.expanded.map((id) => [id, true])),
     posting: false, notice: null,
 
-    async refresh() {
+    async refresh(readOnly = false) {
       const state = get();
-      const working = state.threads.some((thread) => thread.state === "working");
+      const working = !readOnly && state.threads.some((thread) => thread.state === "working");
       try {
         const { data, pc, etag, sent } = await request<ChatListResponse>(`${API}${working ? "?sync=1" : ""}`, { etag: state.listRevision === null ? null : state.listTag });
         if (pc && pc.id !== state.pc?.id) {
           const moved = state.pc !== null;
           if (moved) { received.clear(); lostRequests.clear(); useNativeBots.getState().forget(); }
           set({ pc, ...(moved ? BLANK : {}) });
-          if (moved && !data) return await get().refresh();
+          if (moved && !data) return await get().refresh(readOnly);
         }
         if (data) {
           set((current) => {
@@ -261,6 +263,7 @@ export const useChat = create<ChatState>((set, get) => {
             // 고른 채팅이 사라졌으면(다른 창에서 지움) 빈 화면으로 돌아간다.
             const gone = current.view.kind === "thread" && current.status !== "loading" && !data.items.some((thread) => thread.id === (current.view as { id: string }).id);
             const next = {
+              memoLinks: data.memoLinks === true,
               threads: data.items, listRevision: data.revision, listTag: etag ?? `"${data.revision}"`, offline: data.offline === true, hosted: current.hosted || data.items.some((thread) => thread.routeVersion !== undefined),
               ...(data.offline ? { status: "away" as const, away: "봇이 있는 PC가 꺼져 있어 저장된 기록만 보입니다." } : { status: "ready" as const }), ...(gone ? { view: { kind: "none" } as ChatView } : {}) };
             if (gone) writePrefs({ expanded: current.expanded, view: { kind: "none" } });
@@ -347,7 +350,7 @@ export const useChat = create<ChatState>((set, get) => {
         if (view.kind === "draft" || view.kind === "space") {
           const bot = view.bot!;
           const body = {
-            target: { adapterId: bot.adapterId, targetId: bot.id }, text, attachments,
+            target: { adapterId: bot.adapterId, targetId: bot.id }, text, attachments, ...replyOptions(),
             ...(tune?.engine ? { engine: tune.engine } : {}), ...(tune?.model ? { model: tune.model } : {}), ...(tune?.effort ? { effort: tune.effort } : {}),
             ...(view.kind === "space" ? { spaceId: view.id } : {}),
           };
@@ -355,7 +358,7 @@ export const useChat = create<ChatState>((set, get) => {
         } else {
           const { id } = view, thread = threadOf(id), url = `${API}/${encodeURIComponent(id)}/messages`;
           // 답하는 중에 더하는 말은 지금 도는 실행을 짚는다. 그사이 끝났으면 다음 차례로 넘어가지 않고 실패한다.
-          const body = { text, attachments, ...(thread?.state === "working" && thread.pendingTurn ? { intent, ...runOf(id) } : {}) };
+          const body = { text, attachments, ...replyOptions(), ...(thread?.state === "working" && thread.pendingTurn ? { intent, ...runOf(id) } : {}) };
           answer = thread?.routeVersion !== undefined ? await once(`send:${id}`, JSON.stringify(body), url, ({ requestId }) => ({ ...body, requestId }), { pc: pcId() }) : await plain(url, body);
         }
         const { data } = answer;
@@ -394,7 +397,7 @@ export const useChat = create<ChatState>((set, get) => {
     },
 
     async submit(id, input, previewId) {
-      const body = routed(id, input);
+      const body = { ...routed(id, input), ...replyOptions() };
       const answer = await once<ChatReceipt>(`send:${id}`, JSON.stringify([input.text, input.attachments, input.target, input.scope, input.retryOf ?? null]), `${API}/${encodeURIComponent(id)}/turns`,
         ({ requestId }) => ({ ...body, requestId, handoff: { ...body.handoff, ...(previewId ? { previewId } : {}) } }), { pc: pcId() });
       if (!answer.data) throw new ChatError(UNSURE, answer.status);

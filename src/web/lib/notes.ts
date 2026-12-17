@@ -5,6 +5,7 @@ import { onIntent, openApp, whenReady } from "./app-intent";
 import { say } from "./feedback";
 import { holdUpdate } from "./hold";
 import { pendingBox } from "./pending-box";
+import { useNoteGraph } from "./note-graph-prefs";
 import { popoutApp } from "./popout";
 
 /** 폴더와 메모는 parentId로 트리를 이룬다. null은 최상위다. 메모 본문(body)은 Markdown 원문이다.
@@ -596,6 +597,7 @@ function applyRemote(list: unknown[]) {
 }
 
 /** 저장 번호가 바뀌었을 때만 목록을 다시 받는다. 보내는 중이면 건너뛴다(보낸 뒤 번호를 맞춘다). */
+export const refreshNotes = () => poll(true);
 async function poll(force = false) {
   if (polling && force) repoll = true;
   if (polling || flushing || (!force && document.hidden)) return;
@@ -729,7 +731,12 @@ onIntent("notes", ({ id }) => {
   const here = (state: NotesState) => Boolean(state.items[id]);
   // 다른 창에서 막 만든 메모면 목록에 아직 없다.
   if (!here(useNotes.getState()) && useNotes.getState().status === "ready") void poll(true);
-  whenReady(useNotes, here, () => useNotes.getState().select(id), () => say("메모를 찾지 못했습니다. 지워졌을 수 있습니다."));
+  whenReady(useNotes, here, () => {
+    const notes = useNotes.getState();
+    useNoteGraph.getState().setOpen(false);
+    notes.select(id);
+    if (notes.items[id]?.kind === "folder") notes.setExpanded(id, true);
+  }, () => say("메모를 찾지 못했습니다. 지워졌을 수 있습니다."));
 });
 // 창을 닫거나 가릴 때: 보내지 못한 변경을 브라우저에 남기고, 작으면 바로 보낸다(keepalive는 64KB까지).
 function leaveNow() {
@@ -761,4 +768,29 @@ channel?.addEventListener("message", (event: MessageEvent<{ revision?: unknown }
   const saved = event.data?.revision;
   if (typeof saved === "number" && saved > revision && useNotes.getState().status === "ready") void poll(true);
 });
-void start();
+const initial = start();
+
+/** 링크를 누른 시점에 현재 저장소에서 접근할 수 있는지 확인한다. 목록이 그대로면 본문을 다시 받지 않는다. */
+export async function checkNoteLink(id: string, kind: Item["kind"]): Promise<"ok" | "missing" | "offline"> {
+  try {
+    await initial;
+    const known = useNotes.getState().items[id];
+    const response = await fetch(API, {
+      cache: "no-store", signal: AbortSignal.timeout(10000),
+      headers: known && !pending.upserts.has(id) && revision >= 0 ? { "If-None-Match": `"${revision}"` } : {},
+    });
+    if (response.status !== 304) {
+      if ([401, 403, 404].includes(response.status)) return "missing";
+      if (!response.ok) return "offline";
+      const data = await response.json() as { revision: number; items: Item[] };
+      const allowed = data.items.some((item) => item.id === id && item.kind === kind);
+      if (data.revision >= revision && !flushing) {
+        revision = data.revision;
+        applyRemote(data.items);
+      }
+      if (!allowed) return "missing";
+    }
+    const item = useNotes.getState().items[id];
+    return item?.kind === kind && item.id === id ? "ok" : "missing";
+  } catch { return "offline"; }
+}

@@ -1,3 +1,4 @@
+import { useBotDraft, useLeaveBot } from "./bot-draft";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeft, ArrowRightLeft, Check, FileText, History, Lock, Plus, Puzzle, RotateCcw, Save, Sparkles, Trash2 } from "lucide-react";
 import { MAX_NATIVE_BOT_REVISIONS, MAX_NATIVE_BOT_SKILLS, NATIVE_BOT_REVISION_BY_LABELS, relativeTime } from "@relay/core";
@@ -139,6 +140,7 @@ export function SoulPanel({ bot }: { bot: NativeBotView }) {
   }, [bot.id]);
 
   const dirty = fixed !== null && (lf(fixed) !== stored.fixed || lf(own) !== stored.own);
+  useBotDraft(dirty, busy);
   async function save(base = stored.version) {
     if (fixed === null) return;
     setBusy(true); setProblem(null);
@@ -233,6 +235,8 @@ function MemoryFiles({ bot, scope, scopes, onScope, onScopes, onChanged }: {
   const api = useNativeBots.getState();
   const here = scopes.find((item) => item.id === (scope ?? BOT_SCOPE)), others = scopes.filter((item) => item.id !== (scope ?? BOT_SCOPE));
   const dirty = lf(text) !== stored.text;
+  const leave = useLeaveBot();
+  useBotDraft(dirty, busy);
 
   async function open(file: string) {
     setProblem(null); setConflict(null); setMoving(null); setMoved(null);
@@ -266,8 +270,7 @@ function MemoryFiles({ bot, scope, scopes, onScope, onScopes, onChanged }: {
     } catch (error) { if (isConflict(error)) { setSaved(false); setConflict(currentVersion(error) ?? ""); } else setProblem(errorText(error)); }
     finally { setBusy(false); }
   }
-  async function create(event: { preventDefault(): void }) {
-    event.preventDefault();
+  async function create() {
     const base = fresh.trim();
     if (!base) return;
     const file = /\.md$/i.test(base) ? base : `${base}.md`;
@@ -305,18 +308,18 @@ function MemoryFiles({ bot, scope, scopes, onScope, onScopes, onChanged }: {
       {conflict !== null && <Conflict onReload={() => void reload()} onForce={() => { const base = conflict; setConflict(null); void save(base); }} />}
       <section className="botset-card botset-memory" aria-label="기억">
         {scopes.length > 1 && <div className="botset-scope">
-          <ScopeSelect label="기억의 범위" value={scope ?? BOT_SCOPE} scopes={scopes} count onChange={onScope} />
+          <ScopeSelect label="기억의 범위" value={scope ?? BOT_SCOPE} scopes={scopes} count onChange={(next) => leave(() => onScope(next))} />
           {here && <p title={here.kind === "project" ? here.detail : undefined}>{SCOPE_HINTS[here.kind]}</p>}
         </div>}
         <div className="botset-memory-split">
           <div className="botset-memory-side">
             {files === null ? <p className="botset-line-empty">불러오는 중…</p> : files.length > 0 && <ul className="botset-memory-list" aria-label="기억 파일">
-              {files.map((file) => <li key={file.name}><button type="button" aria-current={file.name === name ? "true" : undefined} onClick={() => void open(file.name)}>
+              {files.map((file) => <li key={file.name}><button type="button" aria-current={file.name === name ? "true" : undefined} onClick={() => leave(() => void open(file.name))}>
                 <FileText aria-hidden="true" /><span className="botset-memory-name">{file.name}</span>
                 <span className="botset-memory-meta">{sizeText(file.size)} · {agoOf(file.updatedAt)}</span>
               </button></li>)}
             </ul>}
-            <form className="botset-line-add" data-plain="" onSubmit={(event) => void create(event)}>
+            <form className="botset-line-add" data-plain="" onSubmit={(event) => { event.preventDefault(); leave(() => void create()); }}>
               <Input value={fresh} placeholder="새 기억 이름" aria-label="새 기억 파일 이름" maxLength={110} autoComplete="off" spellCheck={false} onChange={(event) => setFresh(event.target.value)} />
               <Button type="submit" variant="outline" size="sm" disabled={!fresh.trim() || busy} aria-label="기억 파일 만들기"><Plus aria-hidden="true" /></Button>
             </form>

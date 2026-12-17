@@ -12,6 +12,7 @@ import { resumeCommand } from "../../lib/resume-command";
 import { sessionCommand, sessionContext } from "../../lib/session-context";
 import { navigate, sessionUrl, useUI } from "../../lib/store";
 import { takeToChat } from "../bridge/to-chat";
+import { pickApp } from "../nav";
 import { InfoFacts, InfoHead, InfoRow, InfoSection } from "../panel";
 import { Heading, PanelSlot } from "../slots";
 
@@ -35,6 +36,7 @@ export function SessionsStart({ list }: { list: QueryResult<ListData> }) {
   return <div className="m-page">
     <Heading title="세션" subtitle={list.data ? `기록 ${list.data.page.total.toLocaleString("ko-KR")}건` : "기록을 불러오는 중"} />
     <ErrorNotice id="m-sessions-error" error={list.error} />
+    <button type="button" className="m-pill" onClick={() => pickApp("activity")}>세션 활동 보기</button>
     {list.isPending ? <Loading /> : items.length ? <><h2 className="m-page-title">최근 세션</h2>
       <ul className="m-cards">{items.map((session) => <li key={session.id}><button type="button" className="m-card m-session" onClick={() => navigate(sessionUrl(session.id))}>
         <span className="m-session-top"><ProviderAvatar provider={session.provider} agent={session.agent} /><strong>{nameOf(session)}</strong><StatusBadge status={session.status} /></span>

@@ -185,6 +185,7 @@ function applyRemote(tasks: Task[], events: CalendarEvent[]) {
 }
 
 /** 저장 번호가 바뀌었을 때만 목록을 다시 받는다. Task와 일정은 같은 번호를 쓴다. */
+export const refreshPlanner = () => poll(true);
 async function poll(force = false) {
   if (polling || flushing || (!force && document.hidden)) return;
   polling = true;

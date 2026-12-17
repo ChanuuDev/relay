@@ -128,9 +128,9 @@ function parseScope(value: unknown, withPreview: boolean): HandoffScope & { prev
   return { mode, ...(previewId ? { previewId } : {}) };
 }
 
-const BODY = ["text", "attachments"] as const;
+const BODY = ["text", "attachments", "memoLinks"] as const;
 const ROUTE = [...BODY, "expectedRouteVersion", "target", "handoff", "retryOf"] as const;
-const bodyOf = (value: Record<string, unknown>): ChatSendInput => parseChatSend({ text: value.text, attachments: value.attachments });
+const bodyOf = (value: Record<string, unknown>): ChatSendInput => parseChatSend({ text: value.text, attachments: value.attachments, memoLinks: value.memoLinks });
 /** 다시 보내기는 원래 말을 가리키기만 해도 된다. */
 const routedBody = (value: Record<string, unknown>): ChatSendInput => (value.retryOf !== undefined && !value.text && !(Array.isArray(value.attachments) && value.attachments.length) ? { text: "", attachments: [] } : bodyOf(value));
 

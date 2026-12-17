@@ -1,3 +1,4 @@
+import { useBotDraft } from "./bot-draft";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CalendarClock, LoaderCircle, MessageSquare, MessagesSquare, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import {
@@ -132,6 +133,8 @@ export function SchedulePanel({ bot, onOpenChat }: { bot: NativeBotView; onOpenC
 function ScheduleForm({ bot, schedule, onCancel, onSaved }: { bot: NativeBotView; schedule?: BotScheduleView; onCancel: () => void; onSaved: (schedule: BotScheduleView) => void }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(schedule));
   const [saving, setSaving] = useState(false);
+  const initial = useRef(draft);
+  useBotDraft(draft !== initial.current, saving);
   const [problem, setProblem] = useState<string | null>(null);
   const set = (patch: Partial<Draft>) => { setDraft((current) => ({ ...current, ...patch })); setProblem(null); };
   const rule = useMemo(() => ruleOf(draft), [draft]);

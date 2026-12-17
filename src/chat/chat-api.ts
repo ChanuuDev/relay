@@ -139,7 +139,11 @@ export async function serveChat(
   }
 
   if (pathname === CHATS_PATH) {
-    if (method === "GET") return tagged(await service.list(flag(query, "sync", "채팅 목록")), ifNoneMatch);
+    if (method === "GET") {
+      const { memoPrompt, ...list } = await service.list(flag(query, "sync", "채팅 목록"));
+      if (memoPrompt) list.memoLinks = true;
+      return tagged(list, ifNoneMatch);
+    }
     none(query, "새 채팅");
     const { opening, rest } = parseChatOpening(body);
     return { status: 201, body: await service.start(parseChatStart(rest), opening) };

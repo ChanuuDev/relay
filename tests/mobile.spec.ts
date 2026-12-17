@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { api, finished, shot, useFakeAgents } from "./chat-helpers";
-import { appView, goApp, left, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
+import { appView, fingers, goApp, left, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
 import { env, ready } from "./web-helpers";
 
 /* 모바일 화면(src/web/mobile)의 껍데기: 양쪽 패널, 앱 전환과 뒤로 가기, 앱을 오가는 동선, 설정. 앱마다의 동작은 mobile-apps.spec.ts에 있다. */
@@ -13,31 +13,181 @@ const note = (page: Page) => appView(page, "notes").locator(".note-title");
 const back = (page: Page) => page.evaluate(() => history.back());
 const closed = (page: Page) => expect(page.locator(".m-panel[data-open]")).toHaveCount(0);
 
-test("home: 홈의 두 줄 바로가기와 전체 앱, 메모 탐색과 검색 복귀", async ({ page }) => {
+test("home-chat: 채팅 카드 조회는 실행하지 않으며 말풍선과 새 채팅 시작을 구분한다", async ({ page }) => {
+  const { id } = await seedChat(page, ["한 줄", "여러 줄\n확인", "긴 문장입니다.\n".repeat(50)]);
+  const calls: string[] = [];
+  page.on("request", (req) => { if (req.url().includes("/api/v1/chats") && req.method() === "POST") calls.push(req.method()); });
+  await page.addInitScript((id) => localStorage.setItem("relay-mobile-visits", JSON.stringify([{ app: "chat", id, at: Date.now() }])), id);
+  await page.goto(env.url);
+  const card = page.locator(".mh-resume");
+  await expect(card.locator("p")).not.toBeEmpty();
+  await card.getByText("대화 이어가기").tap();
+  const chat = appView(page, "chat");
+  const bubbles = chat.locator(".chat-msg[data-role=user] .chat-bubble");
+  await expect(bubbles).toHaveCount(3);
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({ width, height: 740 });
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((theme) => {
+        document.documentElement.classList.toggle("dark", theme === "dark");
+        document.documentElement.classList.toggle("light", theme === "light");
+      }, theme);
+      await chat.locator(".chat-bubble-more").tap();
+      expect(await bubbles.evaluateAll((els) => els.map((el) => getComputedStyle(el).borderRadius))).toEqual(Array(3).fill("22px 22px 0px"));
+    }
+  }
+  await page.getByRole("button", { name: "Relay 홈" }).tap();
+  await page.getByRole("button", { name: "새로 만들기" }).tap();
+  await page.locator(".mh-panel").getByText("새 채팅").tap();
+  await expect(chat.getByText("무엇을 맡길까요?")).toBeVisible();
+  expect(calls).toEqual([]);
+});
+
+test("resume: 늦게 온 메모와 동일 ID 태스크, 열두 건, 삭제, 저장 거부와 재시도", async ({ page }) => {
+  await seed();
+  const now = Date.now();
+  const notes = Array.from({ length: 11 }, (_, i) => ({
+    id: i ? "extra-" + i : "t-flow", kind: "note", title: "메모 " + i + " 긴 글".repeat(47), body: "본문".repeat(500),
+    parentId: null, position: null, createdAt: now, updatedAt: now,
+  }));
+  await api("/api/v1/notes", { deletes: [], upserts: notes });
+  await page.addInitScript((ids) => {
+    const visits = ids.map((id, i) => ({ id, app: "notes", at: Date.now() - i }));
+    visits.splice(1, 0, { id: "t-flow", app: "tasks", at: Date.now() - 100 });
+    localStorage.setItem("relay-mobile-visits", JSON.stringify(visits));
+  }, notes.map((n) => n.id));
+  let release!: () => void;
+  const pending = new Promise<void>((done) => { release = done; });
+  await page.route("**/api/v1/notes", async (route) => { await pending; await route.continue(); });
+  await page.goto(env.url, { waitUntil: "domcontentloaded" });
+  const card = page.locator(".mh-resume");
+  await expect(card).toContainText("화면 흐름 검토");
+  await expect(page.locator(".mh-step")).toHaveCount(0);
+  release();
+  await expect(page.locator(".mh-step")).toHaveText("12 / 12");
+  await page.locator(".mh-step button").first().press("Home");
+  await expect(card).toContainText("메모 0");
+  for (const width of [320, 390, 430]) {
+    await page.setViewportSize({ width, height: 680 });
+    expect(await page.locator(".mh-content").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  }
+  await api("/api/v1/notes", { deletes: ["t-flow"], upserts: [] });
+  await expect(card).toContainText("메모 1");
+  await expect(page.locator(".mh-step")).toHaveText("1 / 11");
+  const check = page.locator(".mh-check").first();
+  await page.route("**/api/v1/tasks", (route) => route.request().method() === "POST" ? route.fulfill({ status: 409, json: {} }) : route.continue());
+  await check.click();
+  await expect(page.locator(".mh-tasks [role=alert]")).toBeVisible();
+  await expect(check).not.toBeChecked();
+  await page.unroute("**/api/v1/tasks");
+  await check.click();
+  await expect(check).toBeChecked();
+  await expect.poll(async () => (await api("/api/v1/tasks")).items.filter((t: { status: string }) => t.status === "done").length).toBe(4);
+  await check.click();
+  await expect(check).not.toBeChecked();
+});
+
+test("palette: 모바일 36가지 조합은 두 테마에서 채움과 링크를 구분한다", async ({ page }) => {
+  await seed();
+  await page.addInitScript(() => localStorage.setItem("relay-mobile-visits", JSON.stringify([{ app: "notes", id: "n-design", at: 1 }])));
+  await page.goto(env.url);
+  await expect(page.locator(".mh-connect")).toBeVisible();
+  const mismatches = await page.evaluate(() => {
+    const colors = {
+      blue: ["#143ed7", "#2348d1", "#a5c1ff"], cyan: ["#005c80", "#006184", "#7bdbff"], rose: ["#a3204c", "#ac2553", "#ffabbf"],
+      lilac: ["#7138af", "#6b3fba", "#d3b4ff"], mint: ["#00604c", "#006452", "#80e6cd"], peach: ["#884500", "#924708", "#ffc68d"],
+    };
+    const root = document.documentElement, ctx = document.createElement("canvas").getContext("2d")!;
+    const hex = (color: string) => { ctx.fillStyle = color; return ctx.fillStyle; };
+    const mismatches: string[] = [];
+    for (const dark of [false, true]) for (const [primary, action] of Object.entries(colors)) for (const [highlight, link] of Object.entries(colors)) {
+      root.classList.toggle("dark", dark); root.classList.toggle("light", !dark);
+      Object.assign(root.dataset, { primary, highlight });
+      const button = getComputedStyle(document.querySelector(".mh-actions .mh-primary")!);
+      const source = getComputedStyle(document.querySelector(".mh-connect")!);
+      const more = getComputedStyle(document.querySelector(".mh-link")!);
+      if (hex(button.backgroundColor) !== action[dark ? 1 : 0] || hex(button.color) !== "#ffffff" ||
+        hex(source.color) !== link[dark ? 2 : 0] || hex(more.color) !== action[dark ? 2 : 0] || button.borderTopWidth !== "0px") {
+        mismatches.push([dark, primary, highlight, button.backgroundColor, source.color, more.color].join(" "));
+      }
+    }
+    return mismatches;
+  });
+  expect(mismatches).toEqual([]);
+});
+
+test("carousel: 터치·키보드·연결 패널은 방문을 쓰지 않고 실제 원본만 최신이 된다", async ({ page }) => {
+  const errors = watchErrors(page);
+  await seed();
+  await page.addInitScript(() => {
+    const now = Date.now();
+    localStorage.setItem("relay-mobile-visits", JSON.stringify([
+      { app: "notes", id: "n-rule", at: now - 2 }, { app: "notes", id: "n-design", at: now },
+      { app: "notes", id: "n-design", at: now - 4 }, { app: "tasks", id: "t-flow", at: now - 1 },
+      { app: "notes", id: "f-relay", at: now }, { app: "chat", id: "draft:1", at: now },
+    ]));
+  });
+  await page.goto(env.url);
+  const visits = () => page.evaluate(() => localStorage.getItem("relay-mobile-visits"));
+  const before = await visits(), card = page.locator(".mh-resume"), step = page.locator(".mh-step");
+  await expect(step).toHaveText("1 / 3");
+  await expect(card).toContainText("모바일 설계안");
+  await expect(card).toContainText("연결 3");
+  await shot(page, "home-filled");
+  const hand = await fingers(page);
+  for (const dx of [-15, -115, 110]) {
+    await hand.down(1, { x: 205, y: 200 });
+    await hand.to({ 1: { x: 205 + dx, y: 201 } }, 6);
+    await hand.up(1);
+    await expect(step).toHaveText(dx === -115 ? "2 / 3" : "1 / 3");
+  }
+  await step.getByRole("button", { name: "다음 작업" }).press("End");
+  await expect(card).toContainText("검토 기준");
+  await card.getByText("연결 1").click();
+  await expect(page.locator(".mh-panel")).toContainText("모바일 설계안");
+  await shot(page, "home-links");
+  await back(page);
+  await expect(card.getByText("연결 1")).toBeFocused();
+  await expect(step).toHaveText("3 / 3");
+  expect(await visits()).toBe(before);
+  await card.getByText("메모 열기").tap();
+  await expect(note(page)).toHaveValue("검토 기준");
+  expect(JSON.parse((await visits())!)[0].id).toBe("n-rule");
+  await back(page);
+  await expect(card).toContainText("검토 기준");
+  await page.getByRole("button", { name: "검색", exact: true }).tap();
+  await page.getByRole("searchbox").fill("화면 흐름");
+  await page.locator(".mh-panel").getByText("화면 흐름 검토").tap();
+  await expect(right(page)).toHaveAttribute("data-open", "");
+  await back(page);
+  await closed(page);
+  await back(page);
+  await expect(card).toContainText("화면 흐름 검토");
+  expect(errors).toEqual([]);
+});
+
+test("home: 홈의 네 개 바로가기와 전체 앱, 메모 탐색과 검색 복귀", async ({ page }) => {
   const errors = watchErrors(page);
   await seed();
   await page.goto(env.url);
   const grid = page.getByRole("navigation", { name: "홈 바로가기" });
-  await expect(grid.getByRole("button")).toHaveCount(10);
-  await expect(grid.locator(".mh-icon svg")).toHaveCount(10);
-  await expect(page.locator(".mh-progress")).toHaveAccessibleName("태스크 완료율 50%, 전체 6개 중 3개 완료");
-  await expect(page.locator(".mh-tasks")).toContainText("화면 흐름 검토");
-  await expect(page.locator(".mh-weeks > span")).toHaveCount(22);
-  const sundays = await page.locator(".mh-weeks i:first-of-type").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().top));
-  expect(new Set(sundays).size).toBe(1);
+  await expect(grid.getByRole("button")).toHaveCount(5);
+  await expect(grid.locator(".mh-icon svg")).toHaveCount(5);
+  await expect(page.locator(".mh-tasks [role=checkbox]")).toHaveCount(2);
+  await expect(page.locator(".mh-resume")).toContainText("첫 메모를 남겨 보세요");
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
     const layout = await grid.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().top));
-    expect(new Set(layout).size).toBe(2);
+    expect(new Set(layout).size).toBe(1);
     expect(layout.filter((y) => y === layout[0])).toHaveLength(5);
     expect(await page.locator(".mh").evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   }
   await grid.getByText("전체 앱").tap();
-  await expect(page.locator(".mh-grid button")).toHaveCount(17);
+  await expect(page.locator(".mh-panel .mh-grid button")).toHaveCount(17);
   await page.getByText("바로가기 편집").tap();
   await page.getByLabel("1번 바로가기", { exact: true }).selectOption("tasks");
   await page.getByText("완료", { exact: true }).tap();
-  await page.getByRole("button", { name: "뒤로", exact: true }).tap();
+  await page.getByRole("button", { name: "패널 닫기", exact: true }).tap();
   await expect(grid.getByRole("button").first()).toContainText("태스크");
   await page.reload();
   await expect(grid.getByRole("button").first()).toContainText("태스크");
@@ -66,7 +216,7 @@ test("home: 홈의 두 줄 바로가기와 전체 앱, 메모 탐색과 검색 �
   await notes.locator(".m-found-path").first().tap();
   await expect(title(page)).toHaveText("설계");
   await page.getByRole("button", { name: "Relay 홈" }).tap();
-  await page.locator(".mh-recent").getByText("검토 기준").tap();
+  await page.locator(".mh-resume").getByText("메모 열기").tap();
   await expect(note(page)).toHaveValue("검토 기준");
   expect(errors).toEqual([]);
 });
@@ -82,19 +232,19 @@ test("brand: 홈 제목은 B4 Azure 로고이고, 좁은 화면과 가로 화면
   const measure = () => head.evaluate((element) => {
     const box = (target: Element | null) => { const rect = target!.getBoundingClientRect(); return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height }; };
     const logo = Array.from(element.querySelectorAll("h1 svg")).find((svg) => getComputedStyle(svg).display !== "none")!;
-    return { menu: box(element.querySelector('button[aria-label="앱 메뉴"]')), title: box(element.querySelector("h1")), options: box(element.querySelector('button[aria-label="홈 옵션"]')), logo: box(logo), kind: logo.getAttribute("class"), view: innerWidth };
+    return { menu: box(element.querySelector('button[aria-label="검색"]')), title: box(element.querySelector("h1")), options: box(element.querySelector('button[aria-label="새로 만들기"]')), logo: box(logo), kind: logo.getAttribute("class"), view: innerWidth };
   });
   for (const [width, height] of [[320, 640], [375, 812], [430, 932], [844, 390]] as const) {
     await page.setViewportSize({ width, height });
     await expect(head.locator(".b4-horizontal")).toBeVisible();
     const found = await measure();
     expect(found.kind).toContain("b4-horizontal");
-    // 03 가로형은 높이 28px에서 원본 비율(596 × 196) 그대로다.
-    expect(found.logo.height).toBeCloseTo(28, 0);
+    // 03 가로형은 높이 32px에서 원본 비율(596 × 196) 그대로다.
+    expect(found.logo.height).toBeCloseTo(32, 0);
     expect(found.logo.width / found.logo.height).toBeCloseTo(596 / 196, 1);
-    // 앱 메뉴 · 로고 · 홈 옵션이 서로 겹치지 않고 화면 안에 있다.
-    expect(found.menu.right).toBeLessThanOrEqual(found.title.left);
-    expect(found.title.right).toBeLessThanOrEqual(found.options.left);
+    // 로고 · 검색 · 새로 만들기이 서로 겹치지 않고 화면 안에 있다.
+    expect(found.title.right).toBeLessThanOrEqual(found.menu.left);
+    expect(found.menu.right).toBeLessThanOrEqual(found.options.left);
     expect(found.menu.left).toBeGreaterThanOrEqual(0); expect(found.options.right).toBeLessThanOrEqual(found.view);
     expect(found.logo.left).toBeGreaterThanOrEqual(found.title.left); expect(found.logo.right).toBeLessThanOrEqual(found.title.right);
     expect(await overflow(page)).toEqual({ body: [], page: 0 });
@@ -106,17 +256,17 @@ test("brand: 홈 제목은 B4 Azure 로고이고, 좁은 화면과 가로 화면
   await expect(head.locator(".b4-horizontal")).toBeHidden();
   const narrow = await measure();
   expect(narrow.logo.height).toBeCloseTo(24, 0);
-  expect(narrow.menu.right).toBeLessThanOrEqual(narrow.title.left); expect(narrow.title.right).toBeLessThanOrEqual(narrow.options.left);
+  expect(narrow.title.right).toBeLessThanOrEqual(narrow.menu.left); expect(narrow.menu.right).toBeLessThanOrEqual(narrow.options.left);
   await page.setViewportSize({ width: 390, height: 844 });
-  // 밝은 화면은 흰 바탕에 코발트·하늘색·검정, 어두운 화면은 짙은 네이비에 밝은 블루·시안·흰색이다. 배경화면이 무엇이든 로고 뒤는 단색이다.
+  // 별도 바탕 없이 테마별 로고 색을 표시한다.
   const colors = () => head.evaluate((element) => {
     const fill = (name: string) => getComputedStyle(element.querySelector(`.b4-horizontal .${name}`)!).fill;
     const title = getComputedStyle(element.querySelector("h1")!);
     return [title.backgroundColor, fill("b4-top"), fill("b4-bottom"), fill("b4-word"), title.boxShadow, title.borderTopWidth];
   });
   for (const [theme, expected] of [
-    ["light", ["rgb(255, 255, 255)", "rgb(20, 62, 215)", "rgb(56, 184, 255)", "rgb(0, 0, 0)", "none", "0px"]],
-    ["dark", ["rgb(8, 21, 47)", "rgb(102, 140, 255)", "rgb(102, 217, 255)", "rgb(255, 255, 255)", "none", "0px"]],
+    ["light", ["rgba(0, 0, 0, 0)", "rgb(20, 62, 215)", "rgb(56, 184, 255)", "rgb(6, 14, 27)", "none", "0px"]],
+    ["dark", ["rgba(0, 0, 0, 0)", "rgb(102, 140, 255)", "rgb(102, 217, 255)", "rgb(255, 255, 255)", "none", "0px"]],
   ] as const) {
     await page.evaluate((value) => localStorage.setItem("relay-theme", value), theme);
     await page.reload();
@@ -144,8 +294,8 @@ test("shell: 왼쪽은 현재 앱의 메뉴와 하단 전체 앱·설정을 보�
   const foot = left(page).getByRole("navigation", { name: "앱 전환" });
   await expect(foot.getByRole("button")).toHaveText(["전체 앱", "설정"]);
   await foot.getByText("전체 앱").tap();
-  await expect(page.locator(".mh-grid button")).toHaveCount(17);
-  await page.getByRole("button", { name: "뒤로", exact: true }).tap();
+  await expect(page.locator(".mh-panel .mh-grid button")).toHaveCount(17);
+  await page.getByRole("button", { name: "패널 닫기", exact: true }).tap();
   await expect(appView(page, "chat")).toBeVisible(); await closed(page);
   await openLeft(page); await foot.getByText("설정").tap();
   await expect(appView(page, "settings")).toBeVisible(); await closed(page);
@@ -287,6 +437,7 @@ test("hold: 길게 누르면 원래의 우클릭 메뉴가 열리고, 손을 떼
 });
 
 test("settings-glass: 모바일 기본 유리는 무채색이고 유리 색상·농도·투명도·흐림·배경 조절이 반영·유지된다", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("relay-theme", "light"));
   await page.goto(env.url);
   const rgbOf = (selector: string) => page.locator(selector).first().evaluate((el) => {
     const raw = getComputedStyle(el).backgroundColor;
@@ -299,9 +450,9 @@ test("settings-glass: 모바일 기본 유리는 무채색이고 유리 색상·
   });
 
   // 홈 화면 기본 유리 카드가 파란 톤 없는 무채색인지 확인한다.
-  await expect(page.locator(".mh-clock")).toBeVisible();
-  const homeGlass = await rgbOf(".mh-clock");
-  expect(homeGlass.a).toBeGreaterThan(0);
+  await expect(page.locator(".mh-resume")).toBeVisible();
+  const homeGlass = await rgbOf(".mh-resume");
+  expect(homeGlass.a).toBeCloseTo(23, 0);
   expect(Math.abs(homeGlass.r - homeGlass.g)).toBeLessThanOrEqual(4);
   expect(Math.abs(homeGlass.g - homeGlass.b)).toBeLessThanOrEqual(4);
 
@@ -317,7 +468,6 @@ test("settings-glass: 모바일 기본 유리는 무채색이고 유리 색상·
   const customTint = settings.getByLabel("유리 색상 직접 고르기");
   const color = () => settings.locator(".m-glass-controls").evaluate((el) => getComputedStyle(el).backgroundColor);
   const backdrop = () => settings.locator(".m-glass-controls").evaluate((el) => getComputedStyle(el).backdropFilter);
-  const veil = () => page.locator(".mobile").evaluate((el) => Number(getComputedStyle(el, "::after").opacity));
   const wallOpacity = () => page.locator(".mobile > .wallpaper").evaluate((el) => Number(getComputedStyle(el).opacity));
   const filter = () => page.locator(".mobile > .wallpaper").evaluate((el) => getComputedStyle(el).filter);
   const statusBar = () => page.locator('meta[name="theme-color"]').getAttribute("content");
@@ -329,7 +479,7 @@ test("settings-glass: 모바일 기본 유리는 무채색이고 유리 색상·
   expect(Math.abs(neutralCard.r - neutralCard.g)).toBeLessThanOrEqual(4);
   expect(Math.abs(neutralCard.g - neutralCard.b)).toBeLessThanOrEqual(4);
 
-  const before = await color(), initialBackdrop = await backdrop(), initialVeil = await veil(), initialWall = await wallOpacity(), initial = await filter();
+  const before = await color(), initialBackdrop = await backdrop(), initialWall = await wallOpacity(), initial = await filter();
   await expect.poll(statusBar).toMatch(/^rgb\(/);
   const initialStatus = await statusBar();
 
@@ -357,7 +507,7 @@ test("settings-glass: 모바일 기본 유리는 무채색이고 유리 색상·
   await glass.fill("75");
   await expect.poll(color).not.toBe(tintedBefore);
   const changed = await color();
-  expect(await veil()).toBe(initialVeil);
+  expect(await wallOpacity()).toBe(initialWall);
   expect(await filter()).toBe(initial);
 
   await blur.fill("80");
@@ -365,14 +515,14 @@ test("settings-glass: 모바일 기본 유리는 무채색이고 유리 색상·
   const changedBackdrop = await backdrop();
 
   await bg.fill("80");
-  await expect.poll(veil).toBeLessThan(initialVeil);
-  const changedVeil = await veil();
+  await expect.poll(wallOpacity).toBeGreaterThan(initialWall);
+  const changedWall = await wallOpacity();
   expect(await color()).toBe(changed);
   expect(await filter()).toBe(initial);
   await bg.fill("20");
   await expect.poll(wallOpacity).toBeLessThan(initialWall);
   await bg.fill("80");
-  await expect.poll(veil).toBeCloseTo(changedVeil, 2);
+  await expect.poll(wallOpacity).toBeCloseTo(changedWall, 2);
 
   await dim.fill("70");
   await expect.poll(filter).not.toBe(initial);
@@ -388,14 +538,13 @@ test("settings-glass: 모바일 기본 유리는 무채색이고 유리 색상·
   await expect(dim).toHaveValue("70");
   await expect.poll(color).toBe(changed);
   await expect.poll(backdrop).toBe(changedBackdrop);
-  await expect.poll(veil).toBeCloseTo(changedVeil, 2);
+  await expect.poll(wallOpacity).toBeCloseTo(changedWall, 2);
 
   await settings.getByRole("button", { name: "유리 효과 기본값 복원" }).tap();
   await expect(tintGroup.getByRole("radio", { name: "없음" })).toBeChecked();
   await expect(tintStrength).toBeDisabled();
   await expect.poll(color).toBe(before);
   await expect.poll(backdrop).toBe(initialBackdrop);
-  await expect.poll(veil).toBeCloseTo(initialVeil, 2);
   await expect.poll(wallOpacity).toBeCloseTo(initialWall, 2);
   await expect.poll(filter).toBe(initial);
 

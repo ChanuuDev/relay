@@ -40,7 +40,7 @@ type Route = {
   review: boolean; consent: boolean; notes: string[]; digest: string;
   inputs: MessageRow[]; messageId: string;
 };
-type Spoken = { requestId: string; hash: string; text: string; attachments: ChatAttachment[] };
+type Spoken = ChatSendInput & { requestId: string; hash: string };
 
 /**
  * 채팅의 원본을 맡는다. 말과 차례를 접수해 실행할 PC에 맡기고, 그 PC가 알린 결과(ExecutionService)를 화면에 보인다.
@@ -68,7 +68,7 @@ export class ChatService {
       .innerJoin(chatMessages, and(eq(chatMessages.userId, chatTurns.userId), eq(chatMessages.threadId, chatTurns.threadId), eq(chatMessages.id, chatTurns.replyId)))
       .where(and(eq(chatTurns.userId, userId), inArray(chatTurns.state, ["preparing", "queued", "starting", "accepted", "uncertain"])));
     const live = new Map(turns.map((item) => [item.turn.threadId, item]));
-    return { schemaVersion: 1, revision, items: rows.map((row) => {
+    return { schemaVersion: 1, revision, memoPrompt: true, items: rows.map((row) => {
       const item = live.get(row.id);
       return threadView(row, item ? { pending: pendingOf(item.turn, item.runId), asking: item.asking && row.state === "working" } : {});
     }) };
@@ -118,7 +118,7 @@ export class ChatService {
       }).onConflictDoNothing().returning({ id: chatThreads.id });
       const thread = await lockThread(tx, userId, id);
       if (!created.length) { if (!(await this.replayed(tx, userId, id, requestId, hash))) throw requestReused(); return null; }
-      await this.say(tx, thread, { requestId, hash, text: input.text, attachments: input.attachments });
+      await this.say(tx, thread, { ...input, requestId, hash });
       await bump(tx, userId);
       return device;
     });
@@ -140,7 +140,7 @@ export class ChatService {
       // 스페이스의 채팅은 질문마다 봇을 정해 보낸다(/turns). 봇을 모르는 옛 화면의 새 말은 받지 않는다.
       if (thread.spaceId) throw botRequired();
       await this.checkChats(tx, userId, input.attachments, id);
-      await this.say(tx, thread, { requestId, hash, text: input.text, attachments: input.attachments });
+      await this.say(tx, thread, { ...input, requestId, hash });
       await bump(tx, userId);
       return { device: thread.executionDeviceId };
     });
@@ -152,7 +152,7 @@ export class ChatService {
   /** 도는 차례에 말을 더한다. PC가 봇에게 적어 넣은 것을 확인한 뒤에만 채팅에 남는다. */
   async steer(userId: string, id: string, input: ChatSteerInput): Promise<ChatDetailResponse> {
     if (input.intent === "queue") return this.enqueue(userId, id, input);
-    await this.control(userId, id, { requestId: input.requestId, kind: "steer", turnId: input.turnId, runId: input.runId, payload: { text: input.text, attachments: input.attachments } });
+    await this.control(userId, id, { requestId: input.requestId, kind: "steer", turnId: input.turnId, runId: input.runId, payload: { text: input.text, attachments: input.attachments, memoLinks: input.memoLinks } });
     return this.detail(userId, id);
   }
 
@@ -176,7 +176,7 @@ export class ChatService {
       if (waiting.length) parseChatSend({ text: [textOf(waiting), input.text].filter(Boolean).join("\n\n"), attachments: [...waiting.flatMap((row) => row.attachments), ...input.attachments] });
       const at = new Date();
       await tx.insert(chatMessages).values({ userId, threadId: id, id: messageId, turnId: turn.id, seq: thread.nextSeq, role: "user", state: "working", delivered: false,
-        body: input.text, attachments: input.attachments, createdAt: at, updatedAt: at });
+        body: input.text, attachments: input.attachments, activity: input.memoLinks ? { tools: 0, notes: [], errors: [], memoLinks: true } : null, createdAt: at, updatedAt: at });
       await tx.update(chatThreads).set({ nextSeq: thread.nextSeq + 1, messageCount: thread.messageCount + 1, updatedAt: at, lastMessageAt: at, preview: chatPreviewOf(input.text, input.attachments) }).where(oneThread(thread));
       await bump(tx, userId);
     });
@@ -190,8 +190,9 @@ export class ChatService {
     const text = textOf(inputs), attachments = inputs.flatMap((row) => row.attachments);
     try {
       await this.checkChats(tx, thread.userId, attachments, thread.id);
-      const next = await this.say(tx, thread, { requestId: newId("req"), hash: digestOf("send", text, attachments), text, attachments }, { inputs });
-      await tx.update(chatMessages).set({ turnId: next.turnId, state: "done", updatedAt: new Date() }).where(waitingMessages(turn));
+      const memoLinks = inputs.every((row) => row.activity?.memoLinks) ? true : undefined;
+      const next = await this.say(tx, thread, { requestId: newId("req"), hash: digestOf("send", text, attachments), text, attachments, memoLinks }, { inputs });
+      await tx.update(chatMessages).set({ turnId: next.turnId, state: "done", activity: null, updatedAt: new Date() }).where(waitingMessages(turn));
     } catch (error) {
       // 계정 변경 등으로 다시 확인해야 하면, 앞선 답을 보존하고 전송하지 않은 이유를 표시한다.
       if (!(error instanceof RelayError)) throw error;
@@ -411,7 +412,7 @@ export class ChatService {
         const preview = this.previews.get(previewId);
         if (!preview || preview.expiresAt <= Date.now() || preview.digest !== route.digest) throw previewExpired();
       }
-      const reserved = await this.reserve(tx, thread, route, { requestId: input.requestId, hash, text: input.text, attachments: input.attachments },
+      const reserved = await this.reserve(tx, thread, route, { ...input, hash },
         { model: input.target.model, effort: input.target.effort, retryOf: input.retryOf ?? null, mode: input.handoff.mode, consented: Boolean(previewId) });
       await bump(tx, userId);
       return { turnId: reserved.turnId, replyId: reserved.replyId, replayed: false, device: thread.executionDeviceId };
@@ -492,7 +493,7 @@ export class ChatService {
   private async say(tx: Db, thread: ThreadRow, spoken: Spoken, again?: { inputs: MessageRow[]; failed?: TurnRow }) {
     if (thread.adapterId !== NATIVE_ADAPTER) return reserveTurn(tx, thread, {
       requestId: spoken.requestId, requestHash: spoken.hash, kind: "chat", deliveryId: null, engine: "external", source: null, model: null, effort: null, text: spoken.text, attachments: spoken.attachments, inputs: again?.inputs, retryOf: again?.failed?.id,
-      epoch: thread.contextEpoch, startId: thread.contextStartId, policy: thread.contextPolicy, session: null, policyDigest: null,
+      epoch: thread.contextEpoch, startId: thread.contextStartId, policy: { ...thread.contextPolicy, memoLinks: spoken.memoLinks }, session: null, policyDigest: null,
     });
     const bot = await this.usable(tx, thread.userId, thread.botId);
     const engine = (thread.activeEngine ?? bot.engine) as NativeBotEngine;
@@ -516,7 +517,7 @@ export class ChatService {
     const handed = !route.session.resume && (route.built.text || how.consented);
     return reserveTurn(tx, thread, {
       requestId: spoken.requestId, requestHash: spoken.hash, kind: "chat", deliveryId: await this.deliveryOf(tx, thread), engine: route.engine, source: route.source, model: how.model, effort: how.effort, text: spoken.text, attachments: spoken.attachments,
-      messageId: route.messageId, inputs: route.inputs, retryOf: how.retryOf, epoch: route.epoch, startId: route.startId, policy: route.policy, session: route.session, policyDigest: route.binding.policyDigest,
+      messageId: route.messageId, inputs: route.inputs, retryOf: how.retryOf, epoch: route.epoch, startId: route.startId, policy: { ...route.policy, memoLinks: spoken.memoLinks }, session: route.session, policyDigest: route.binding.policyDigest,
       bot: { id: route.bot.id, name: route.bot.name }, sourceBot: route.changing && thread.botId ? { id: thread.botId, name: thread.targetName } : null,
       space: route.space ? { id: route.space.id, workDir: route.space.workDir, workScope: route.workScope } : null,
       handoff: handed ? { mode: how.mode, built: route.built, policyVersion: HANDOFF_POLICY_VERSION, digest: digestOf(route.built.text), consented: how.consented } : null,

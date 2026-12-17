@@ -13,12 +13,21 @@ export type Side = "left" | "right";
 type Entry = { relay: 1; root?: true; app: AppId | null; page?: HomePage; query?: string; item: string | null; panel?: Side; under?: string | null };
 
 type HomePage = "home" | "apps" | "edit";
-type Visit = { app: "chat" | "notes" | "tasks"; id: string; at: number };
+export type Visit = { app: "chat" | "notes" | "tasks"; id: string; at: number };
 const visitKey = "relay-mobile-visits";
 function loadVisits(): Visit[] {
   try {
     const rows = JSON.parse(localStorage.getItem(visitKey) ?? "[]");
-    return rows.filter((row: Visit) => row && ["chat", "notes", "tasks"].includes(row.app) && typeof row.id === "string" && Number.isFinite(row.at)).slice(0, 12);
+    const seen = new Set<string>();
+    return rows.filter((row: Visit) => row && ["chat", "notes", "tasks"].includes(row.app) && typeof row.id === "string" && row.id &&
+      !(row.app === "chat" && /^(draft|space):/.test(row.id)) && Number.isFinite(row.at))
+      .sort((a: Visit, b: Visit) => b.at - a.at)
+      .filter(({ app, id }: Visit) => {
+        const key = app + ":" + id;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).slice(0, 12);
   } catch { return []; }
 }
 interface NavState {
@@ -31,7 +40,7 @@ export const useMobileNav = create<NavState>(() => ({ visits: loadVisits(), page
 
 /** 기기에는 열어 본 항목의 참조만 남기고 제목·경로는 현재 목록에서 읽는다. */
 function remember({ app, item }: Entry) {
-  if (!item || (app !== "chat" && app !== "notes" && app !== "tasks") || (app === "chat" && item.startsWith("draft:")) ||
+  if (!item || (app !== "chat" && app !== "notes" && app !== "tasks") || (app === "chat" && /^(draft|space):/.test(item)) ||
     (app === "notes" && useNotes.getState().items[item]?.kind !== "note")) return;
   const visits: Visit[] = [{ app, id: item, at: Date.now() }, ...useMobileNav.getState().visits.filter((row) => row.app !== app || row.id !== item).slice(0, 11)];
   useMobileNav.setState({ visits });
@@ -49,6 +58,10 @@ export function showHome(page: HomePage = "home") {
   useMobileNav.setState({ page, panel: null });
   if (current()) useDesktop.setState({ focused: null });
   else record(null);
+  if (page === "apps") {
+    useMobileNav.setState({ panel: "left" });
+    history.replaceState({ ...here(), panel: "left" }, "");
+  }
 }
 
 export function setNoteQuery(query: string) {
@@ -91,7 +104,7 @@ function record(app: AppId | null) {
   const at = entryOf(history.state);
   if (app === "notes" && (at?.app !== app || at.item !== readItem(app))) useMobileNav.setState({ query: "" });
   const next = here();
-  remember(next);
+  if (!staying && (at?.app !== app || at.item !== next.item)) remember(next);
   // 고른 것을 놓기만 한 것(목록 걸러 보기 등)은 목적지가 아니므로 패널도 그대로 둔다.
   if (at?.panel && (staying || !pressed() || (next.item === null && at.app === next.app))) { history.replaceState({ ...next, panel: at.panel, under: at.under }, ""); return; }
   if (at?.panel) {
@@ -120,6 +133,7 @@ export function openPanel(panel: Side) {
 }
 export function closePanel() {
   if (!useMobileNav.getState().panel) return;
+  if (!current() && useMobileNav.getState().page === "apps") { history.back(); return; }
   useMobileNav.setState({ panel: null });
   settled(() => {
     const at = entryOf(history.state);

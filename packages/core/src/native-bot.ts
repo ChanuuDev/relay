@@ -135,7 +135,13 @@ export type NativeBot = {
 };
 
 /** 봇 설정 화면이 받는 봇 하나. home은 집 폴더의 절대 경로, running은 지금 도는(줄 선 것 포함) 실행 수다. */
-export type NativeBotView = NativeBot & { home: string; running: number; /** 배정한 스킬의 이름. 옛 서버는 주지 않는다. */ skills?: string[] };
+export type NativeBotView = NativeBot & {
+  home: string; running: number;
+  /** 배정한 스킬의 이름. 옛 서버는 주지 않는다. */
+  skills?: string[];
+  /** 선택한 프로필의 버전. null이면 기본 아이콘, 옛 서버에서는 생략한다. */
+  profile?: string | null;
+};
 
 /** 한도 정보의 한 구간(5시간·7일). utilization은 0–1, resetsAt은 epoch 초다. */
 export type NativeBotRateWindow = { utilization?: number; resetsAt?: number; status?: string };

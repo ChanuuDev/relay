@@ -13,13 +13,14 @@ import { botHome, ensureHome, removeHome, removeRuns } from "./home";
 import type { NativeBots } from "./index";
 import { allMaterials, botMaterials, forgetMaterials, setMaterials } from "./materials";
 import { filesIn, noteRoomChange, placesOf, scopeOf, type MemoryPlace } from "./memory-place";
+import { decodeProfile, profileVersion, readProfile, removeProfile, saveProfile } from "./profile";
 import { botPlace, copyMemory, dropMemory, memoryHistory, memoryRevision, memoryState, restoreMemory, restoreSoul, saveMemory, saveSoul, soulHistory, soulRevision, soulState, type Author, type SoulState } from "./self";
 import { assignedSkills, assignSkills, forgetSkills, listSkills, readSkill, removeSkill, writeSkill } from "./skills";
 
 export const NATIVE_BOTS_PATH = "/api/v1/bots/native";
 
 /** 내장 봇 API의 경로. 봇은 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/skills(?:\/delete)?|\/accounts(?:\/(?:select|snapshot|login(?:\/cancel)?|rename|delete))?|\/connectors(?:\/(?:app(?:\/delete)?|connect|rename|delete))?|\/access|\/rate-limit\/resume|\/(bot_[a-f0-9]{12})(?:\/(delete|soul|soul\/history|soul\/restore|memory|memory\/delete|memory\/history|memory\/restore|memory\/scopes|memory\/copy|skills|connectors|access|schedules|commands|files|mcp)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
+export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/skills(?:\/delete)?|\/accounts(?:\/(?:select|snapshot|login(?:\/cancel)?|rename|delete))?|\/connectors(?:\/(?:app(?:\/delete)?|connect|rename|delete))?|\/access|\/rate-limit\/resume|\/(bot_[a-f0-9]{12})(?:\/(delete|profile|soul|soul\/history|soul\/restore|memory|memory\/delete|memory\/history|memory\/restore|memory\/scopes|memory\/copy|skills|connectors|access|schedules|commands|files|mcp)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
 
 export type NativeBotApiResult = { status: number; body: unknown };
 
@@ -79,7 +80,7 @@ async function serveConnectors(context: NativeBotApiContext, method: string, pat
 
 /** 화면과 CLI가 받는 봇 하나: 집 폴더의 자리와 지금 도는 실행 수를 붙인다. */
 export function nativeBotView(context: Pick<NativeBots, "botsDirectory">, bot: NativeBot, running = 0): NativeBotView {
-  return { ...bot, home: botHome(context.botsDirectory, bot.id), running, skills: assignedSkills(context.botsDirectory, bot.id) };
+  return { ...bot, home: botHome(context.botsDirectory, bot.id), running, skills: assignedSkills(context.botsDirectory, bot.id), profile: profileVersion(context.botsDirectory, bot.id) };
 }
 
 /** 화면에서 고치는 사람은 주인이다. */
@@ -132,8 +133,8 @@ export function createNativeBot(context: NativeBots, input: NativeBotInput): Nat
 }
 
 /** 봇을 고친다. 껐으면 도는 차례를 멈춘다. 지침 파일은 다음 차례 전에 새 설정대로 다시 쓰인다. */
-export function updateNativeBot(context: NativeBots, id: string, patch: Partial<NativeBotInput>): NativeBot {
-  const bot = context.store.update(id, patch);
+export function updateNativeBot(context: NativeBots, id: string, patch: Partial<NativeBotInput>, expectedUpdatedAt?: number): NativeBot {
+  const bot = context.store.update(id, patch, expectedUpdatedAt);
   if (!bot) throw new RelayError("NOT_FOUND", `봇을 찾을 수 없습니다: ${id}`, 3, 404);
   if (!bot.enabled) context.runner.stopBot(bot.id);
   try { ensureHome(context.botsDirectory, bot); } catch { /* 다음 차례 전에 다시 쓴다 */ }
@@ -149,6 +150,7 @@ export function removeNativeBot(context: NativeBots, id: string, purge: boolean)
   if (!bot) throw new RelayError("NOT_FOUND", `봇을 찾을 수 없습니다: ${id}`, 3, 404);
   context.runner.stopBot(bot.id);
   const removed = context.store.remove(bot.id);
+  if (removed) removeProfile(context.botsDirectory, bot.id);
   forgetSkills(context.botsDirectory, bot.id);
   context.connectors.forgetBot(bot.id);
   // 정함이 깨져 읽지 못해도 봇은 지운다. 남은 정함은 없는 봇의 것이라 쓰이지 않는다.
@@ -290,10 +292,34 @@ export async function serveNativeBots(
   const found = context.store.bot(id);
   if (!found) throw new RelayError("NOT_FOUND", `봇을 찾을 수 없습니다: ${id}`, 3, 404);
 
+  const settingsChange = (value: unknown) => {
+    const { expectedUpdatedAt, ...input } = record(value);
+    if (expectedUpdatedAt !== undefined && (typeof expectedUpdatedAt !== "number" || !Number.isSafeInteger(expectedUpdatedAt))) {
+      throw new RelayError("INVALID_ARGUMENT", "expectedUpdatedAt: 정수여야 합니다.");
+    }
+    const patch = parseNativeBotInput(input, true);
+    return () => updateNativeBot(context, id, patch, expectedUpdatedAt);
+  };
+
   if (!action) {
     none(query, "봇");
     if (method === "GET") return { status: 200, body: one(found) };
-    const bot = updateNativeBot(context, id, parseNativeBotInput(body, true));
+    const bot = settingsChange(body)();
+    await context.changed?.();
+    return { status: 200, body: one(bot) };
+  }
+
+  if (action === "profile") {
+    none(query, "봇 프로필");
+    if (method === "GET") return { status: 200, body: { schemaVersion: 1, ...readProfile(context.botsDirectory, id) } };
+    post(method, "봇 프로필");
+    const given = record(body);
+    only(given, ["base", "data", "patch"]);
+    const update = given.patch === undefined ? null : settingsChange(given.patch);
+    const image = await decodeProfile(given.data);
+    const current = context.store.bot(id);
+    if (!current) throw new RelayError("NOT_FOUND", "봇을 찾을 수 없습니다.", 3, 404);
+    const bot = saveProfile(context.botsDirectory, id, given.base, image, update ?? (() => current));
     await context.changed?.();
     return { status: 200, body: one(bot) };
   }

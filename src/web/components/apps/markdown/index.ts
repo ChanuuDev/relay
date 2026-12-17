@@ -26,6 +26,14 @@ export { ALERTS, type AlertKind } from "./nodes";
  * 한 줄 바꿈도 줄바꿈으로 읽어(breaks) 예전 평문 메모의 줄이 합쳐지지 않는다.
  */
 export function markdownExtensions(context: MarkdownContext = noteContext, placeholder = "내용을 입력하세요") {
+  const link = context.internalLink ? NoteLink.extend({
+    renderHTML(props) {
+      const url = String(props.HTMLAttributes.href ?? "");
+      const label = context.internalLink?.(url);
+      if (!label) return this.parent!(props);
+      return ["a", { href: "#", "data-internal-link": url, "aria-description": label }, 0];
+    },
+  }) : NoteLink;
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3, 4, 5, 6] },
@@ -36,7 +44,7 @@ export function markdownExtensions(context: MarkdownContext = noteContext, place
       blockquote: false,
       link: false,
     }),
-    NoteLink.configure({ openOnClick: false, autolink: true, linkOnPaste: true, defaultProtocol: "https", HTMLAttributes: { rel: "noopener noreferrer nofollow", target: "_blank" } }),
+    link.configure({ openOnClick: false, autolink: true, linkOnPaste: true, defaultProtocol: "https", HTMLAttributes: { rel: "noopener noreferrer nofollow", target: "_blank" } }),
     NoteParagraph,
     NoteBlockquote,
     Alert,

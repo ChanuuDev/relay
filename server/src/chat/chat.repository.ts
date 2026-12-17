@@ -323,7 +323,8 @@ export async function acceptTurn(tx: Db, thread: ThreadRow, turn: TurnRow, devic
   const moved = Boolean(turn.botId && turn.sourceBotId && turn.sourceBotId !== turn.botId);
   await tx.update(chatMessages).set({ switchedFrom: switched, observedModel: report.model, ...(moved ? { switchedBot: turn.sourceBotName ?? "" } : {}) }).where(oneMessage(turn, turn.replyId));
   await tx.update(chatHandoffs).set({ consumedAt: new Date() }).where(and(eq(chatHandoffs.userId, userId), eq(chatHandoffs.threadId, threadId), eq(chatHandoffs.turnId, turn.id)));
-  const { alone: _alone, ...policy } = turn.contextPolicy;
+  // 요청을 보낸 화면의 기능은 이 차례에서만 유효하다.
+  const { alone: _alone, memoLinks: _memoLinks, ...policy } = turn.contextPolicy;
   const next = {
     contextEpoch: turn.contextEpoch, contextStartId: turn.contextStartId, contextPolicy: policy,
     ...(native ? { activeEngine: native, agent: NATIVE_BOT_ENGINE_LABELS[native], model: turn.requestedModel, effort: turn.effort } : {}),

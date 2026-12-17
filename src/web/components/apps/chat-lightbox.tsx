@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { Dialog, Popover } from "radix-ui";
 import { Download, X } from "lucide-react";
 import { Button } from "../ui/button";
@@ -53,6 +53,19 @@ export function ChatLightbox() {
   const picture = useLightbox((state) => state.picture);
   const mobile = useMobileApp() !== null;
   const [contentEl, setContentEl] = useState<HTMLDivElement | null>(null);
+  // 이미 확대한 페이지에서도 도구가 보이는 화면 안에 남도록 한다. 페이지 배율은 바꾸지 않는다.
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    if (!mobile || !contentEl || !viewport) return;
+    const sync = () => Object.assign(contentEl.style, {
+      left: viewport.offsetLeft + "px", top: viewport.offsetTop + "px",
+      width: viewport.width + "px", height: viewport.height + "px",
+    });
+    sync();
+    viewport.addEventListener("resize", sync);
+    viewport.addEventListener("scroll", sync);
+    return () => { viewport.removeEventListener("resize", sync); viewport.removeEventListener("scroll", sync); };
+  }, [mobile, contentEl]);
   // 사라지는 동안에도 마지막 그림을 보인다.
   const last = useRef<Picture | null>(null);
   if (picture) last.current = picture;
@@ -74,7 +87,7 @@ export function ChatLightbox() {
       <Dialog.Content ref={setContentEl} className="lightbox dark" aria-describedby={undefined}
         onContextMenu={onContextMenu}
         onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).querySelector<HTMLElement>(".viewer-canvas")?.focus({ preventScroll: true }); }}
-        onCloseAutoFocus={(event) => { event.preventDefault(); document.querySelector<HTMLElement>(".chat-editor")?.focus({ preventScroll: true }); }}>
+        onCloseAutoFocus={(event) => { event.preventDefault(); if (!mobile) document.querySelector<HTMLElement>(".chat-editor")?.focus({ preventScroll: true }); }}>
         {shown && <>
           <ImageView key={shown.src} src={shown.src} name={shown.name} simple focusable gap={GAP} onBackdrop={close}
             toolbar={(buttons) => <div className="lightbox-zoom" role="group" aria-label="배율">{buttons}</div>} />

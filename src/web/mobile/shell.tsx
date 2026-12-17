@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, Grid2x2, Menu, PanelRight, Settings, X } from "lucide-react";
 import { APPS, APP_IDS, type AppId } from "../lib/app-config";
 import { useBlueprints } from "../lib/blueprint";
@@ -22,6 +22,7 @@ export function MobileShell({ view, connection, children, dark }: { dark: boolea
   const app = useDesktop((state) => state.focused);
   const windows = useDesktop((state) => state.windows);
   const panel = useMobileNav((state) => state.panel);
+  const [homePanel, setHomePanel] = useState<HTMLDivElement | null>(null);
   const alive = APP_IDS.filter((id) => windows[id].open);
 
   // 루트에서 계산하는 유리 색·흐림을 메뉴와 패널에도 공유한다. 드래그할 때 앱 전체를 다시 그리지 않는다.
@@ -64,13 +65,14 @@ export function MobileShell({ view, connection, children, dark }: { dark: boolea
       {app && <TopBar app={app} />}
       {connection === "offline" && <p className="m-offline" role="status">연결이 끊겨 다시 잇는 중입니다. 적던 내용은 그대로 남아 있습니다.</p>}
       <main id="workspace" className="m-main" tabIndex={-1}>
-        {!app && <MobileHome names={APP_NAMES} />}
+        {!app && <MobileHome names={APP_NAMES} portal={homePanel} />}
         {alive.map((id) => <div key={id} className="m-app" data-app={id} hidden={id !== app}><MobileApp.Provider value={id}>{view(id)}</MobileApp.Provider></div>)}
       </main>
     </div>
     <div className="m-scrim" data-open={panel ? "" : undefined} onClick={closePanel} aria-hidden="true" />
-    <Panel side="left" open={panel === "left"} app={app ?? "chat"} alive={alive} />
-    <Panel side="right" open={panel === "right"} app={app ?? "chat"} alive={alive} />
+    <div ref={setHomePanel} />
+    <Panel side="left" open={!!app && panel === "left"} app={app ?? "chat"} alive={alive} />
+    <Panel side="right" open={!!app && panel === "right"} app={app ?? "chat"} alive={alive} />
     <div id="m-toasts" />
     {children}
   </div>;
@@ -108,7 +110,7 @@ function Panel({ side, open, app, alive }: { side: Side; open: boolean; app: App
     // 다른 패널이나 항목으로 넘어갔으면 초점을 되돌리지 않는다.
     if (!useMobileNav.getState().panel && (ref.current?.contains(document.activeElement) || document.activeElement === document.body)) document.getElementById(`m-open-${side}`)?.focus({ preventScroll: true });
   }, [open, side]);
-  return <aside ref={ref} className="m-panel" data-side={side} data-open={open ? "" : undefined} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} inert={!open}>
+  return <aside ref={ref} className="m-panel" data-side={side} data-open={open ? "" : undefined} role="dialog" aria-modal="true" aria-label={label} aria-hidden={!open} tabIndex={-1} inert={!open}>
     <div className="m-panel-head">
       <h2>{label}</h2>
       <button type="button" className="m-close" aria-label="패널 닫기" onClick={closePanel}><X aria-hidden="true" /></button>

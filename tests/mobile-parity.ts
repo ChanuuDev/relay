@@ -23,7 +23,9 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
     { id: "shell.menu", name: "우클릭 메뉴", desktop: "마우스 오른쪽 단추", mobile: "길게 누르기(0.56초)와 「더 보기」", needs: "없음", ends: "같은 항목이 나오고, 손을 떼도 그 줄이 눌리지 않는다", proof: { hold: "touchEnd", "menus notes-window": "toEqual", "menus files-window": "toEqual", "menus blueprint-canvas": "toEqual" } },
     { id: "shell.about", name: "Relay 정보", desktop: "메뉴 막대의 Relay 메뉴", mobile: "설정의 「연결과 저장소」", needs: "없음", ends: "버전과 연결 상태가 보인다", menu: ["menu-bar:about"], proof: { settings: "RELAY v" } },
     { id: "shell.settings", name: "설정 열기", desktop: "메뉴 막대·독", mobile: "홈 오른쪽 위나 왼쪽 패널 하단의 「설정」", needs: "없음", ends: "설정 화면", menu: ["menu-bar:settings"], proof: { shell: "설정" } },
-    { id: "shell.brand", name: "Relay 로고", desktop: "메뉴 막대의 Relay 표시", mobile: "홈 제목의 B4 Azure 로고", needs: "없음", ends: "좁으면 워드마크로 바뀌고 앱 메뉴·홈 옵션과 겹치지 않는다. 화면 읽기 도구는 Relay로 한 번만 읽는다", proof: { brand: "b4-horizontal" } },
+    { id: "shell.recent", name: "최근 작업과 연결 자료", desktop: "각 앱 목록에서 원본 열기", mobile: "홈의 이어서 하기와 검색", needs: "열어 본 원본", ends: "원본을 열 때만 방문 기록을 갱신한다", proof: { carousel: "연결 1", resume: "12 / 12", "home-chat": "대화 이어가기" } },
+    { id: "shell.palette", name: "두 테마의 색상", desktop: "모양 설정", mobile: "설정의 주색과 강조색", needs: "없음", ends: "버튼은 흰 글자, 링크는 테마별 주색을 쓴다", proof: { palette: "backgroundColor" } },
+    { id: "shell.brand", name: "Relay 로고", desktop: "메뉴 막대의 Relay 표시", mobile: "홈 제목의 B4 Azure 로고", needs: "없음", ends: "좁으면 워드마크로 바뀌고 검색·새로 만들기과 겹치지 않는다. 화면 읽기 도구는 Relay로 한 번만 읽는다", proof: { brand: "b4-horizontal" } },
     { id: "shell.install", name: "앱으로 설치", desktop: "메뉴 막대", mobile: "설정의 「앱 설치 및 표시」", needs: "설치할 수 있는 브라우저. 안 되면 손으로 하는 길을 안내한다", ends: "취소해도 하던 일로 돌아간다. 설치했으면 실행 상태를 보인다", call: ["useInstall.install"], menu: ["menu-bar:install"], proof: { install: "설치" } },
     { id: "shell.view", name: "보기 방식", desktop: "설정의 「보기 방식」", mobile: "설정의 「앱 설치 및 표시」", needs: "없음", ends: "데스크톱의 창 배치는 바뀌지 않는다", call: ["useViewMode.setMode"], proof: { mode: "settings-view", turn: "screenOrientation" } },
     { id: "shell.full", name: "전체화면", desktop: "브라우저의 F11", mobile: "설정과 블루프린트의 「전체화면 보기」", needs: "전체화면을 여는 브라우저", ends: "못 켜면 까닭을 알린다", proof: { fullscreen: "전체화면" } },
@@ -41,6 +43,8 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
     { id: "chat.stop", name: "멈추기와 다시 보내기", desktop: "입력창의 ■, 오류 줄", mobile: "같은 단추", needs: "답하는 중", ends: "멈춘 답은 차분한 줄로 남고 다시 보낼 수 있다", call: ["useChat.stop", "useChat.retry"], proof: { "chat-work": "답 멈추기", "chat-route": "다시 보내기" } },
     { id: "chat.format", name: "서식과 줄바꿈", desktop: "`코드`·-·1.·>를 치면 바로 보인다", mobile: "같다. 「도구 더 보기」에 서식 단추가 있다", needs: "없음", ends: "보낸 글은 Markdown 원문이다", proof: { chat: ".cf-code" } },
     { id: "chat.command", name: "명령·스킬·MCP·파일 넣기", desktop: "/ 와 @", mobile: "/ 와 @, 입력창의 단추", needs: "봇의 작업 폴더", ends: "꺼진 MCP 서버는 켜고 쓴다", call: ["useChatCommands.load", "useChatCommands.enable", "useComposer.toggle"], proof: { "chat-text": "/goal", "chat-mcp": "켜고 쓰기" } },
+    { id: "chat.memo", name: "답변의 메모 링크", desktop: "제목 클릭 또는 Enter", mobile: "제목 탭", needs: "접근 가능한 메모나 폴더", ends: "원본을 열고 채팅으로 돌아가면 초안이 남는다", proof: { "reply-links": "답장 초안", "reply-keyboard": "입력한 말" } },
+    { id: "chat.pinch", name: "이미지 확대", desktop: "뷰어 확대 도구", mobile: "사진 안에서 두 손가락으로 확대", needs: "열 수 있는 사진", ends: "사진만 커지고 화면 배율이 유지된다", proof: { "chat-pinch": "zoom(page", "viewer-pinch": "zoom(page" } },
     { id: "chat.attach", name: "파일·메모·태스크 첨부", desktop: "＋, 끌어 놓기, 붙여넣기", mobile: "＋와 「도구 더 보기」", needs: "없음", ends: "올리는 중과 실패가 칩에 보이고 하나씩 뺄 수 있다", call: ["useChat.upload", "useComposer.add", "useComposer.upload"], proof: { "chat-work": "메모 찾기", "chat-text": "빼기" } },
     { id: "chat.image", name: "그림 크게 보기와 다운로드", desktop: "그림을 누르면 크게 보고, 오른쪽 클릭 팝오버로 다운로드한다", mobile: "그림을 눌러 크게 보고, 상세화면의 다운로드 단추로 저장한다", needs: "없음", ends: "닫기·뒤로 가기로 닫고, 다운로드로 기기에 저장한다", call: ["useLightbox.show", "useLightbox.close", "useImageMenu.open", "useImageMenu.close"], proof: { "chat-text": "다운로드" } },
     { id: "chat.copy", name: "답 복사", desktop: "답의 복사 단추", mobile: "같은 단추", needs: "없음", ends: "Markdown 원문이 복사된다", proof: { "chat-text": "답 복사" } },
@@ -74,7 +78,7 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
   ],
 
   bots: [
-    { id: "bots.open", name: "봇과 스킬 보관함 고르기", desktop: "왼쪽 목록", mobile: "본문의 목록과 왼쪽 패널", needs: "없음", ends: "봇이 없으면 만드는 길을 보이고, 지워진 봇이면 목록으로 돌아간다", call: ["useBotsApp.show"], proof: { bots: "스킬 보관함" } },
+    { id: "bots.open", name: "봇과 스킬 보관함 고르기", desktop: "왼쪽 목록", mobile: "본문의 목록과 왼쪽 패널", needs: "없음", ends: "봇이 없으면 만드는 길을 보이고, 지워진 봇이면 목록으로 돌아간다", call: ["useBotsApp.show", "useBotsApp.guard"], proof: { bots: "스킬 보관함" } },
     { id: "bots.edit", name: "봇 만들기·고치기·끄기·지우기", desktop: "오른쪽의 설정 탭", mobile: "본문의 같은 탭", needs: "설치된 에이전트 하나", ends: "지우기는 한 번 묻는다", proof: { bots: "봇 지우기" } },
     { id: "bots.soul", name: "성격의 고정·자율 영역", desktop: "「성격」 탭의 두 칸", mobile: "같은 두 칸", needs: "없음", ends: "그 사이 봇이 고쳤으면 덮어쓰지 않고 알린다", proof: { bots: "자율 영역" } },
     { id: "bots.memory", name: "기억의 범위와 넘기기", desktop: "기억 탭의 「기억의 범위」", mobile: "같은 칸과 단추", needs: "프로젝트 폴더를 정했거나 대화방에서 일한 봇", ends: "복사해서 넘기므로 앞 범위의 글은 남는다. 같은 이름의 다른 글이 있으면 덮어쓰지 않는다", call: ["useNativeBots.memoryScopes", "useNativeBots.copyMemory"], proof: { "bots-memory": "넘길 범위" } },
@@ -201,7 +205,7 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
     { id: "settings.look", name: "테마·글자 크기·색상·투명도", desktop: "설정의 「모양」", mobile: "설정의 「모양」", needs: "없음", ends: "바로 보이고 같은 브라우저의 다른 화면도 따라온다", call: ["useUI.setTheme", "useUI.setFontSize", "useUI.setPalette", "useViewMode.setSolid", "useViewMode.setGlass"], proof: { settings: "theme-light", color: "색상 기본값 복원", "settings-glass": "유리 투명도" } },
     { id: "settings.accounts", name: "에이전트 다중 계정과 한도 대기 재개", desktop: "설정의 「에이전트 계정」, 채팅 사용량·한도 카드", mobile: "설정의 「에이전트 계정」, 같은 채팅 카드", needs: "설치된 에이전트 하나", ends: "선택한 전역 활성 계정이 다음 차례부터 쓰인다", call: ["useNativeBots.loadAccounts", "useNativeBots.selectAccount", "useNativeBots.snapshotAccount", "useNativeBots.startAccountLogin", "useNativeBots.cancelAccountLogin", "useNativeBots.renameAccount", "useNativeBots.deleteAccount", "useNativeBots.resumeRateLimit"], proof: { settings: "에이전트 계정" } },
     { id: "settings.connectors", name: "연결 계정(Gmail·Google Drive) 등록", desktop: "설정의 「연결 계정」", mobile: "설정의 「연결 계정」", needs: "Google OAuth 클라이언트(데스크톱 앱 유형), 봇이 있는 PC의 Relay 화면", ends: "동의하지 않으면 계정이 생기지 않고, 지우면 그 계정을 받은 봇에서도 빠진다", call: ["useConnectors.load", "useConnectors.saveApp", "useConnectors.clearApp", "useConnectors.connect", "useConnectors.rename", "useConnectors.remove"], proof: { connectors: "등록 지우기" } },
-    { id: "settings.wallpaper", name: "바탕화면", desktop: "설정의 「바탕화면」", mobile: "홈 옵션 또는 설정의 「배경화면 변경」", needs: "없음", ends: "열 수 없는 사진이면 까닭을 알린다", call: ["useUI.setWallpaper", "useUI.addCustomImage", "useUI.removeCustomImage"], menu: ["menu-bar:wallpaper"], proof: { "settings-wallpaper": "wallpaper-file" } },
+    { id: "settings.wallpaper", name: "바탕화면", desktop: "설정의 「바탕화면」", mobile: "전체 앱 또는 설정의 「배경화면 변경」", needs: "없음", ends: "열 수 없는 사진이면 까닭을 알린다", call: ["useUI.setWallpaper", "useUI.addCustomImage", "useUI.removeCustomImage"], menu: ["menu-bar:wallpaper"], proof: { "settings-wallpaper": "wallpaper-file" } },
     { id: "settings.windows", name: "창 배치 초기화", desktop: "메뉴 막대, 설정", mobile: "설정의 「배경화면과 창」", needs: "없음", ends: "데스크톱 화면의 창이 기본 자리로 돌아간다", call: ["useDesktop.resetLayout"], menu: ["menu-bar:reset"], proof: { settings: "배경화면과 창" } },
     { id: "settings.notify", name: "이 기기에서 작업 알림 받기", desktop: "설정의 「알림」", mobile: "설정의 「알림」", needs: "Windows 앱이거나 홈 화면에 추가한 앱, 기기의 알림 권한", ends: "예약 실행 시작과 맡긴 일의 결과를 이 기기에 알린다. 브라우저 탭이나 권한을 받지 못한 기기에서는 까닭과 실행 기록으로 가는 길을 보인다", call: ["useTaskNotify.refresh", "useTaskNotify.enable", "useTaskNotify.disable", "useTaskNotify.setPrefs"], proof: { settings: "이 기기에서 작업 알림 받기" } },
     { id: "settings.connection", name: "연결과 저장소 보기", desktop: "메뉴 막대의 연결 표시, 설정", mobile: "설정의 「연결과 저장소」", needs: "없음", ends: "끊기면 화면 위에 알린다", proof: { settings: "연결됨" } },
@@ -210,6 +214,9 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
 
 /** 모바일에 길이 없어도 되는 것과 그 까닭. 사람이 하는 일이 아니거나, 휴대폰에 그 대상이 없다. */
 export const EXCLUDED: Record<string, string> = {
+  "useChatPanel.measure": "데스크톱 채팅 창의 너비 측정이며 모바일은 공통 패널을 쓴다.",
+  "useChatPanel.toggle": "데스크톱 전용 채팅 목록 전환이다. 모바일에서는 왼쪽 메뉴를 연다.",
+  "useChatPanel.tuck": "데스크톱 좁은 창의 목록 닫기다. 모바일은 공통 패널 닫기와 뒤로 가기를 쓴다.",
   "useSpaces.toggle": "모바일은 스페이스를 접지 않는다. 최근 대화에 스페이스 이름이 함께 보인다.",
   "useSpaces.forget": "채팅하는 PC가 바뀌면 앞 PC의 스페이스를 걷는 안쪽 동작",
   "useMessenger.forget": "채팅하는 PC가 바뀌면 앞 PC의 대화방을 걷는 안쪽 동작",

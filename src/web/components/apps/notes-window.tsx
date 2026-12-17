@@ -441,7 +441,7 @@ export function NotesWindow() {
       </>}
       <Button type="button" variant="ghost" size="icon-sm" id="notes-graph-toggle" className="notes-graph-toggle" aria-label="그래프 보기" aria-pressed={graphOpen && !graphLeaving}
         title={graphOpen ? "그래프 닫기: 편집기로 돌아갑니다" : "그래프 보기: 메모 사이의 연결을 지식 그래프로 봅니다"} onClick={toggleGraph}><Waypoints aria-hidden="true" /></Button>
-      <Button type="button" variant="ghost" size="icon-sm" id="notes-more" aria-label="내보내기·가져오기" title="내보내기·가져오기" aria-haspopup="menu"
+      <Button type="button" variant="ghost" size="icon-sm" id="notes-more" aria-label="내보내기·가져오기" title={mobile ? undefined : "내보내기·가져오기"} aria-haspopup="menu"
         aria-expanded={menu?.kind === "tools" && !menuLeaving} onClick={(event) => {
           // 창 오른쪽 끝의 단추라 메뉴(최소 폭 200px)의 오른쪽 끝을 단추에 맞춰 창 안쪽으로 연다.
           const rect = event.currentTarget.getBoundingClientRect();

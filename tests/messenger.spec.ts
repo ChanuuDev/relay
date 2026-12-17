@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { api, shot, useFakeAgents } from "./chat-helpers";
+import { api, seedBotProfile, shot, useFakeAgents } from "./chat-helpers";
 import { binary, cli, env, ready, spawnEnv } from "./web-helpers";
 
 // Messenger: 매니저와 참여 봇이 한 방에서 안건을 처리한다. 저장소는 메모리 PGlite를 쓰는 진짜 데이터 서비스이고 에이전트 CLI만 가짜다.
@@ -65,6 +65,7 @@ test("스페이스를 고른 대화방을 만들어 매니저가 받고, 봇을 
   const work = path.join(env.dir, "checkout");
   mkdirSync(work, { recursive: true });
   const lead = await makeBot("기획 봇", "일을 나누고 조율한다"), dev = await makeBot("개발 봇", "구현을 맡는다"), review = await makeBot("검토 봇", "읽고 따진다");
+  await seedBotProfile(lead.id);
   await makeBot("디자인 봇", "화면을 그린다");
   await makeSpace(page, "쇼핑몰", [lead, dev, review], work);
   const { errors, app, input, send, replies } = await open(page);
@@ -96,6 +97,7 @@ test("스페이스를 고른 대화방을 만들어 매니저가 받고, 봇을 
   await expect(app.locator(".msgr-head .chat-subtitle")).toContainText("쇼핑몰 / checkout · 매니저 기획 봇 · 참여 봇 2");
   await expect(app.locator(".msgr-member")).toHaveText(["기획 봇", "개발 봇", "검토 봇"]);
   await expect(app.locator(".msgr-member[data-host]")).toHaveText("기획 봇");
+  await expect(app.locator(".msgr-member[data-host] img[data-profile]")).toBeVisible();
   await expect(app.locator(".msgr-agenda")).toContainText("열린 안건이 없습니다");
   await expect(app.locator(".msgr-welcome")).toContainText("말을 보내면 매니저 기획 봇이 받습니다");
   await shot(page, "messenger-03-room");
@@ -107,6 +109,7 @@ test("스페이스를 고른 대화방을 만들어 매니저가 받고, 봇을 
   await expect(replies).toHaveCount(1);
   await settled(page, room!.id);
   await expect(replies.first().locator(".chat-msg-name")).toHaveText("기획 봇");
+  await expect(replies.first().locator("img[data-profile]")).toBeVisible();
   await expect(replies.first().locator('.msgr-tag[data-kind="host"]')).toHaveText("매니저");
   await expect(replies.first()).toContainText("결제 흐름을 정리해 줘");
   await expect(app.locator(".msgr-agenda")).toContainText("안건 #1");
@@ -127,6 +130,7 @@ test("스페이스를 고른 대화방을 만들어 매니저가 받고, 봇을 
   await expect(replies).toHaveCount(2);
   await settled(page, room!.id);
   await expect(replies.nth(1).locator(".chat-msg-name")).toHaveText("개발 봇");
+  await expect(replies.nth(1).locator("img[data-profile]")).toHaveCount(0);
   await expect(replies.nth(1).locator('.msgr-tag[data-kind="host"]')).toHaveCount(0);
   await expect(app.locator('.chat-msg[data-role="user"]').nth(1).locator(".msgr-sent-to")).toHaveText("개발 봇에게");
 
