@@ -1,4 +1,4 @@
-import { relayIcon } from "../../lib/environment";
+import { nativeDesktop, relayIcon } from "../../lib/environment";
 import { useState, type ChangeEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, LogOut, Plus, X } from "lucide-react";
@@ -16,7 +16,7 @@ import { WriteReview } from "./write-review";
 import { onIntent } from "../../lib/app-intent";
 import { openDockSettings, setDesktopShell, useDesktopShell } from "../../lib/desktop-shell";
 import { useDesktop } from "../../lib/desktop-store";
-import { useInstall } from "../../lib/install";
+import { runningIn, useInstall } from "../../lib/install";
 import { activateCredentials, browserMode, currentCredentials, signOut } from "../../lib/browser-mode";
 import { saveCredentials } from "../../lib/credentials";
 import { useChat } from "../../lib/chat";
@@ -165,25 +165,24 @@ function BrowserAccount({ health, healthError, connection }: { health?: HealthDa
   </section>;
 }
 
-/** 설치형 앱(PWA). 브라우저가 설치를 제안할 수 있을 때만 설치 버튼을 보이고, 그 밖에는 지금 상태와 설치 방법을 알려 준다. */
+/** 지금 열려 있는 창과 브라우저의 웹앱 설치 여부는 별개다. */
 function AppSettings() {
   const prompt = useInstall((state) => state.prompt);
-  const standalone = useInstall((state) => state.standalone);
+  const mode = useInstall((state) => state.mode);
   const installed = useInstall((state) => state.installed);
   const install = useInstall((state) => state.install);
-  const state = (label: string) => <span className="app-install-state"><img src={relayIcon} alt="" />{label}</span>;
+  const desktop = nativeDesktop();
   return <section className="settings-group" id="app-settings">
     <h3>앱</h3>
     <div className="settings-row">
-      <span>데스크톱 앱</span>
-      {standalone ? state("앱 창에서 실행 중") : installed ? state("설치했습니다")
-        : prompt ? <Button size="sm" variant="outline" onClick={() => void install()}><Download />앱으로 설치</Button>
-        : state("브라우저 탭에서 보는 중")}
+      <span>실행 환경</span>
+      <span className="app-install-state"><img src={relayIcon} alt="" />{runningIn(mode)}</span>
+      {!desktop && mode === "browser" && !installed && prompt && <Button size="sm" variant="outline" onClick={() => void install()}><Download />앱으로 설치</Button>}
     </div>
-    <p className="settings-note">{standalone ? `작업 표시줄과 시작 메뉴에서 바로 엽니다. ${browserMode ? "원격 Relay에 잠시 닿지 않아도 창은 열리고, 다시 닿으면 저절로 이어집니다." : "서버가 꺼져 있어도 창은 열리고, relay web --headless로 서버를 켜면 저절로 다시 연결됩니다."}`
-      : installed ? "시작 메뉴나 작업 표시줄에서 Relay를 여세요. 이 탭은 닫아도 됩니다."
+    {!desktop && <p className="settings-note">{mode !== "browser" ? `작업 표시줄과 시작 메뉴에서 바로 엽니다. ${browserMode ? "원격 Relay에 잠시 닿지 않아도 창은 열리고, 다시 닿으면 저절로 이어집니다." : "서버가 꺼져 있어도 창은 열리고, relay web --headless로 서버를 켜면 저절로 다시 연결됩니다."}`
+      : installed ? "웹앱을 설치했습니다. 시작 메뉴나 작업 표시줄에서 Relay를 여세요. 이 탭은 닫아도 됩니다."
       : prompt ? `브라우저 탭 없이 별도 창으로 열고, 작업 표시줄과 시작 메뉴에서 바로 실행합니다. ${browserMode ? "원격 Relay에 잠시 닿지 않아도 창은 열립니다." : "서버가 꺼져 있어도 창은 열리고 서버를 켜면 다시 연결됩니다."}`
-      : "Chrome·Edge 주소 표시줄의 앱 설치 아이콘이나 브라우저 메뉴의 ‘앱 설치’로 설치합니다. 이미 설치했다면 같은 자리의 ‘앱에서 열기’를 누릅니다."}</p>
+      : "Chrome·Edge 주소 표시줄의 앱 설치 아이콘이나 브라우저 메뉴의 ‘앱 설치’로 설치합니다. 이미 설치했다면 같은 자리의 ‘앱에서 열기’를 누릅니다."}</p>}
   </section>;
 }
 

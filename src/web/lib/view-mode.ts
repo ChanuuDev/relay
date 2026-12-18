@@ -1,7 +1,8 @@
 import { create } from "zustand";
 import { say } from "./feedback";
 import { MOBILE_MAX_WIDTH } from "./app-config";
-import { nativeDesktop, popoutApp } from "./popout";
+import { nativeDesktop } from "./environment";
+import { popoutApp } from "./popout";
 
 /* 데스크톱 화면과 모바일 화면 가운데 무엇을 그릴지. 공통 진입점(client.tsx)이 이 값으로 둘 중 하나만 띄운다. */
 export type ViewMode = "auto" | "mobile" | "desktop";

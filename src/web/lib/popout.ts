@@ -109,5 +109,3 @@ export async function openPopout(app: PopoutApp): Promise<PopoutResult> {
 
 /** 아직 아무것도 열지 않은 창인가. 다른 사이트로 가 버려 볼 수 없는 창도 다시 쓴다. */
 function isBlank(child: Window) { try { return child.location.href === "about:blank"; } catch { return true; } }
-
-export const nativeDesktop = () => "relayPreview" in window;

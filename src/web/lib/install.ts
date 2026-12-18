@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { nativeDesktop, pageEnvironment } from "./environment";
 
 /* 설치형 앱(PWA)의 세 가지 사실을 따로 본다: 지금 설치를 제안할 수 있는지, 이 화면이 어떤 창에서 열렸는지, 잠깐 전체화면을 켰는지.
    탭에서 전체화면을 켠 것은 설치한 것이 아니고, 설치했는지 모르는 탭은 그냥 브라우저다(설계 6.1절).
@@ -77,6 +78,7 @@ export async function toggleFullscreen() {
 export function followInstall() {
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
+    if (nativeDesktop()) return;
     useInstall.setState({ prompt: event as InstallPromptEvent });
   });
   window.addEventListener("appinstalled", () => useInstall.setState({ prompt: null, installed: true, dismissed: false }));
@@ -105,3 +107,9 @@ export const currentPlace = () => installPlace({ ua: navigator.userAgent, platfo
 
 /** 지금 실행 상태를 한 줄로. */
 export const modeLabel = (mode: DisplayMode) => (mode === "fullscreen" ? "전체화면으로 실행 중" : mode === "standalone" ? "독립 창에서 실행 중" : "브라우저에서 실행 중");
+
+/** WebView2의 display-mode도 browser일 수 있으므로 Windows 앱을 먼저 구분한다. */
+export function runningIn(mode: DisplayMode) {
+  if (nativeDesktop()) return pageEnvironment === "staging" ? "Windows 데스크톱 앱 · 스테이징" : "Windows 데스크톱 앱";
+  return mode === "browser" ? "브라우저 탭에서 보는 중" : "설치형 웹앱(PWA)";
+}

@@ -4,7 +4,8 @@ import { ArrowUpRight, Bell, Check, ChevronRight, Download, FileText, Image, Lay
 import { FontSizeField, ThemeField, TintRow } from "../../components/apps/appearance-settings";
 import type { Connection } from "../../components/desktop/menu-bar";
 import { useDesktop } from "../../lib/desktop-store";
-import { INSTALL_PAGE, modeLabel, useInstall } from "../../lib/install";
+import { INSTALL_PAGE, modeLabel, runningIn, useInstall } from "../../lib/install";
+import { nativeDesktop } from "../../lib/environment";
 import { DEFAULT_PALETTE, TINT_ROLES } from "../../lib/palette";
 import type { HealthData } from "../../lib/queries";
 import { displayedWallpaper, wallpaperLabel } from "../../lib/wallpaper";
@@ -21,7 +22,7 @@ const PARTS: { id: SettingsPart; label: string; note: string; icon: LucideIcon }
   { id: "accounts", label: "에이전트 계정", note: "4종 에이전트 로그인 · 활성 계정 전환", icon: Users },
   { id: "connectors", label: "연결 계정", note: "Gmail · Google Drive 계정 · 봇에 줄 계정", icon: Plug },
   { id: "notify", label: "알림", note: "예약 실행 시작 · 작업 완료 · 중단과 실패", icon: Bell },
-  { id: "app", label: "앱 설치 및 표시", note: "홈 화면에 추가 · 전체화면 · 보기 방식", icon: MonitorSmartphone },
+  { id: "app", label: "앱 설치 및 표시", note: "실행 환경 · 전체화면 · 보기 방식", icon: MonitorSmartphone },
   { id: "storage", label: "연결과 저장소", note: "버전과 업데이트 · 파일과 채팅을 쓸 PC", icon: Server },
   { id: "wallpaper", label: "배경화면과 창", note: "사진 · 색상 · 데스크톱 창 배치", icon: Image },
   { id: "command", label: "명령", note: "명령 앱의 셸 종류", icon: SquareTerminal },
@@ -153,16 +154,17 @@ function Look() {
 function Display() {
   const mode = useViewMode((state) => state.mode), setMode = useViewMode((state) => state.setMode);
   const run = useInstall((state) => state.mode);
+  const desktop = nativeDesktop();
   return <>
     <section className="settings-group" id="app-settings">
       <h3>앱</h3>
-      <InfoFacts items={[["지금", modeLabel(run)]]} />
+      <InfoFacts items={[["실행 환경", runningIn(run)]]} />
       <ul className="m-rows">
         {/* 설치는 안내 페이지에서 한다. 휴대폰용 매니페스트가 그 페이지에만 있어서 여기서 바로 설치하지 않는다. */}
-        {run === "browser" && <li><InfoRow icon={Download} title="앱 설치" note="홈 화면에서 주소창 없이 엽니다" onClick={() => location.assign(INSTALL_PAGE)} /></li>}
+        {!desktop && run === "browser" && <li><InfoRow icon={Download} title="앱 설치" note="홈 화면에서 주소창 없이 엽니다" onClick={() => location.assign(INSTALL_PAGE)} /></li>}
         <FullscreenRow />
       </ul>
-      {run !== "browser" && <p className="settings-note">홈 화면의 Relay 아이콘으로 엽니다. 연결이 끊겨도 앱은 열리고, 다시 닿으면 저절로 이어집니다.</p>}
+      {!desktop && run !== "browser" && <p className="settings-note">{modeLabel(run)}입니다. 홈 화면의 Relay 아이콘으로 다시 열 수 있습니다.</p>}
     </section>
     <section className="settings-group">
       <h3 id="view-mode-label">보기 방식</h3>

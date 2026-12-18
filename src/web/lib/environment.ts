@@ -5,6 +5,9 @@ export const pageEnvironment: RelayEnvironment = typeof document !== "undefined"
 
 export const relayIcon = pageEnvironment === "staging" ? "/icons/stage/app-192.png" : "/icons/mobile/app-192.png";
 
+/** 통합 창과 독바의 앱 창에 Windows 앱이 주입하는 브리지. */
+export const nativeDesktop = () => typeof window !== "undefined" && "relayPreview" in window;
+
 /** 창 제목. 시험 화면은 작업 표시줄과 탭에서도 바로 가려진다. */
 export const titled = (title: string) => (pageEnvironment === "staging" ? `시험 · ${title}` : title);
 

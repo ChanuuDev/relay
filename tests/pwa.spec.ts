@@ -131,6 +131,16 @@ test("브라우저가 설치를 제안하면 설정 창과 Relay 메뉴에서 �
   await expect(app).toContainText("시작 메뉴나 작업 표시줄에서 Relay를 여세요");
 });
 
+test("Windows 설정 창은 브라우저의 설치 제안이 와도 데스크톱 앱으로 표시한다", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, "relayPreview", { value: { version: 1 } }));
+  await page.goto(`${env.url}/?window=settings`);
+  const app = page.locator("#app-settings");
+  await expect(app).toContainText("Windows 데스크톱 앱");
+  await offerInstall(page, "accepted");
+  await expect(app).not.toContainText(/브라우저|Chrome|Edge|PWA/);
+  await expect(app.getByRole("button")).toHaveCount(0);
+});
+
 test("설치한 앱 창 안에서는 설치 안내 대신 실행 중임을 알린다", async ({ page }) => {
   await page.addInitScript(() => {
     const original = window.matchMedia.bind(window);
@@ -142,7 +152,7 @@ test("설치한 앱 창 안에서는 설치 안내 대신 실행 중임을 알�
   await offerInstall(page, "accepted");
   await page.locator(dock("설정")).click();
   const app = page.locator("#app-settings");
-  await expect(app).toContainText("앱 창에서 실행 중");
+  await expect(app).toContainText("설치형 웹앱(PWA)");
   await expect(app.getByRole("button", { name: "앱으로 설치" })).toHaveCount(0);
   await page.locator(".menubar-mark").click();
   await expect(page.getByRole("menu")).toContainText("설정…");

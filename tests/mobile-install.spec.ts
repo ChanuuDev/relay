@@ -69,7 +69,7 @@ test("install: 설정에서 들어가 단추를 누를 때만 설치 창을 띄�
   await openMobile(page);
   await openDisplay(page);
   const app = appView(page, "settings").locator("#app-settings");
-  await expect(app).toContainText("브라우저에서 실행 중");
+  await expect(app).toContainText("브라우저 탭에서 보는 중");
   await app.getByRole("button", { name: /^앱 설치/ }).tap();
   await expect(page).toHaveURL(/\/mobile\/install$/);
   // 제안이 오기 전에는 브라우저 메뉴로 설치하는 길을 보인다.
@@ -159,7 +159,7 @@ test("fullscreen: 설정과 설계도 도구에서 켜고 끄며, 켰다고 설�
   const app = appView(page, "settings").locator("#app-settings"), full = () => page.evaluate(() => document.fullscreenElement === document.documentElement);
   await app.getByRole("button", { name: /^전체화면 보기/ }).tap();
   await expect.poll(full).toBe(true);
-  await expect(app).toContainText("브라우저에서 실행 중");
+  await expect(app).toContainText("브라우저 탭에서 보는 중");
   await expect(app.getByRole("button", { name: /^앱 설치/ })).toBeVisible();
   // 문서 전체를 키우므로 패널도 그 안에서 열린다. 앱을 옮겨도 풀리지 않는다.
   await goApp(page, "블루프린트", "blueprint");
