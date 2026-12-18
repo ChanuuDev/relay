@@ -426,11 +426,11 @@ test("chat-status: 좁은 화면에서도 작업 상태 점과 허락 대기 아
   await openMobile(page);
   await openLeft(page);
   const rows = left(page).getByRole("list", { name: "최근 대화" });
-  await expect(rows.getByRole("img", { name: "답을 쓰는 중" })).toBeVisible();
+  await expect(rows.getByRole("img", { name: "생각 중..." })).toBeVisible();
   await shot(page, "mobile-chat-status");
   for (const width of [320, 390, 430]) {
     await page.setViewportSize({ width, height: 720 });
-    for (const [name, size] of [["답을 쓰는 중", 7], ["실패", 7], ["허락이나 답변을 기다리는 중", 16]] as const) {
+    for (const [name, size] of [["생각 중...", 7], ["실패", 7], ["허락이나 답변을 기다리는 중", 16]] as const) {
       const icon = rows.getByRole("img", { name, exact: true });
       expect(await icon.evaluate((mark) => [mark.clientWidth, mark.clientHeight])).toEqual([size, size]);
     }

@@ -287,7 +287,7 @@ function BotGroup({ group, open, activeThread, drafting }: { group: ChatGroup; o
         title={missing ? "봇 목록에 없는 봇입니다. 지난 채팅은 볼 수 있습니다." : bot.description || bot.name}>
         <BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={22} />
         <span className="chat-bot-name">{bot.name}</span>
-        {asking ? <AskingMark /> : working && <span className="chat-dot" data-state="working" aria-label="답을 쓰는 중" />}
+        {asking ? <AskingMark /> : working && <span className="chat-dot" data-state="working" aria-label="생각 중..." />}
         {bot.status === "paused" && <span className="chat-bot-tag">{relayBot ? "꺼짐" : "일시 중지"}</span>}
         {relayBot && bot.status === "offline" && <span className="chat-bot-tag" data-tone="warn">쓸 수 없음</span>}
         <ChevronDown className="chat-bot-chevron" aria-hidden="true" />
@@ -304,7 +304,7 @@ function BotGroup({ group, open, activeThread, drafting }: { group: ChatGroup; o
           <span className="chat-thread-title">{thread.title}</span>
           {thread.state === "idle" ? <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>
             : thread.asking ? <AskingMark />
-            : <span className="chat-dot" data-state={thread.state} aria-label={thread.state === "working" ? "답을 쓰는 중" : "실패"} />}
+            : <span className="chat-dot" data-state={thread.state} aria-label={thread.state === "working" ? "생각 중..." : "실패"} />}
         </button>
       </li>) : <li className="chat-threads-empty">아직 채팅이 없습니다</li>}
     </ul>}
@@ -652,6 +652,10 @@ function ToolSteps({ items }: { items: ToolRun[] }) {
   </details>;
 }
 
+function Thinking() {
+  return <span>생각 중<span className="chat-typing"><i>.</i><i>.</i><i>.</i></span></span>;
+}
+
 const ACTIVITY_PREF = "relay.chat.activity-open";
 /** 기다리는 동안 진행 과정을 펼쳐 둘지. 한 번 펼치면 다음 답을 기다릴 때도 펼쳐 둔다. */
 function readActivityPref(): boolean {
@@ -682,7 +686,7 @@ function Activity({ message, pending, segment }: { message: ChatMessage; pending
   const rateLimited = pending && Boolean(activity?.rateLimit);
   const asks = pending ? activity?.asks ?? [] : [];
   const label = pending
-    ? `${rateLimited ? "사용량 한도 대기 중 · 자동 재시작 대기" : queued ? "차례를 기다리는 중" : asks.some((ask) => ask.kind === "question") ? "답변을 기다리는 중" : asks.length ? "허락을 기다리는 중" : activity?.tools ? `작업 중 · 도구 ${activity.tools}회${activity.lastTool ? ` (${activity.lastTool})` : ""}` : "답을 쓰는 중"} · ${elapsed(message.createdAt)}`
+    ? rateLimited ? "사용량 한도 대기 중 · 자동 재시작 대기" : queued ? "차례를 기다리는 중" : asks.some((ask) => ask.kind === "question") ? "답변을 기다리는 중" : asks.length ? "허락을 기다리는 중" : activity?.tools ? `작업 중 · 도구 ${activity.tools}회${activity.lastTool ? ` (${activity.lastTool})` : ""}` : <Thinking />
     : `진행 과정${activity?.tools ? ` · 도구 ${activity.tools}회` : ""}${notes.length ? ` · 중간 글 ${notes.length}개` : ""}`;
   const lastNote = pending && !open && !asks.length ? notes[notes.length - 1] : undefined;
   // 접어 둔 동안에는 지금 하는 일 한 줄을 보인다(실행 중인 명령, 읽는 파일).
@@ -692,8 +696,7 @@ function Activity({ message, pending, segment }: { message: ChatMessage; pending
   return <div className={pending ? "chat-activity chat-pending" : "chat-activity"} data-open={open || undefined} data-queued={queued || undefined}>
     <button type="button" className="chat-activity-toggle" aria-expanded={steps.length ? open : undefined} disabled={!steps.length}
       title={steps.length ? (open ? "진행 과정 접기" : "진행 과정 펼치기") : undefined} onClick={toggle}>
-      {pending && <span className="chat-typing" aria-hidden="true"><i /><i /><i /></span>}
-      <span className="chat-activity-label">{label}</span>
+      <span className="chat-activity-label">{label}{pending && ` · ${elapsed(message.createdAt)}`}</span>
       {steps.length > 0 && <ChevronDown className="chat-activity-caret" aria-hidden="true" />}
     </button>
     {queued && activity?.waiting ? <p className="chat-pending-note">{activity.waiting}</p> : doing ? <p className="chat-pending-note chat-pending-doing"><b>{doing.name}</b><code>{doing.detail}</code></p>
@@ -807,6 +810,15 @@ function AllowRule({ botId, rule }: { botId: string; rule: string }) {
   return <Button type="button" variant="outline" size="xs" disabled={busy} title={`봇 설정의 허락한 명령에 ${rule} 을 더합니다. 다음 말부터 적용됩니다.`} onClick={() => void allow()}>이 명령 허락</Button>;
 }
 
+function MissedSteers({ message }: { message: ChatMessage }) {
+  const missed = message.activity?.missedSteers ?? 0;
+  if (!missed) return null;
+  return <div className="chat-error" role="alert" data-tone="warn">
+    <AlertTriangle aria-hidden="true" />
+    <span>{missed > 1 ? `추가 메시지 ${missed}건을` : "추가 메시지를"} 전달하지 못했습니다. 작업이 끝났거나 입력이 거절되었으니 다시 보내 주세요.</span>
+  </div>;
+}
+
 /** 끝난 답 아래: 권한이 없어 거부된 것(바로 허락할 수 있다)과 그 차례의 수치. */
 function RunFooter({ message, relayBotId, shown }: { message: ChatMessage; relayBotId: string | null; shown: boolean }) {
   // 봇 설정의 허락한 명령은 봇의 원래 에이전트에서만 쓴다. 다른 에이전트가 거부당한 것을 거기에 더하지 않는다.
@@ -817,14 +829,9 @@ function RunFooter({ message, relayBotId, shown }: { message: ChatMessage; relay
     return (message.activity?.denials ?? []).filter((item) => { const key = `${item.tool}\n${item.detail ?? ""}\n${item.rule ?? ""}`; if (seen.has(key)) return false; seen.add(key); return true; });
   }, [message.activity?.denials]);
   const cost = costText(stats?.costUsd);
-  const missed = message.activity?.missedSteers ?? 0;
   const facts = stats ? [stats.turns ? `차례 ${stats.turns}회` : null, cost ? `추정 ${cost}` : null, durationText(stats.durationMs), shown ? null : stats.model ?? null].filter(Boolean) : [];
-  if (!denials.length && !facts.length && !missed) return null;
+  if (!denials.length && !facts.length) return null;
   return <>
-    {missed > 0 && <div className="chat-error" role="alert" data-tone="warn">
-      <AlertTriangle aria-hidden="true" />
-      <span>{missed > 1 ? `추가 메시지 ${missed}건을` : "추가 메시지를"} 전달하지 못했습니다. 작업이 끝났거나 입력이 거절되었으니 다시 보내 주세요.</span>
-    </div>}
     {denials.length > 0 && <div className="chat-denials" role="group" aria-label="이번에 거부된 것">
       <div className="chat-denials-head"><ShieldAlert aria-hidden="true" /><strong>이번에 거부된 것</strong><span>허락되지 않아 하지 못했습니다.</span>
         {relayBotId && <button type="button" className="chat-denials-link" onClick={() => useBotDialog.getState().open({ mode: "edit", id: relayBotId })}>봇 설정</button>}</div>
@@ -968,37 +975,55 @@ function UnsureCard({ threadId, text }: { threadId: string; text: string | null 
   </div>;
 }
 
+/** 채팅의 자동 펼침 설정과 무관하게 각 구간을 처음에는 접는다. */
+function RoomActivity({ message, steps, pending, history }: { message: ChatMessage; steps: ChatStep[]; pending: boolean; history: boolean }) {
+  const [open, setOpen] = useState(false);
+  const activity = message.activity;
+  const footer = !pending && !history && Boolean(activity?.stats || activity?.denials?.length);
+  const expandable = steps.length > 0 || footer;
+  if (!pending && !expandable) return null;
+  return <div className={pending ? "chat-activity chat-pending" : "chat-activity"} data-open={open || undefined}>
+    <button type="button" className="chat-activity-toggle" aria-expanded={open} disabled={!expandable} onClick={() => setOpen(!open)}>
+      {pending ? activity?.rateLimit ? "사용량 한도 대기 중" : <Thinking /> : "진행 과정"}
+      <ChevronDown className="chat-activity-caret" aria-hidden="true" />
+    </button>
+    {open && steps.length > 0 && <ActivitySteps steps={steps} />}
+    {open && footer && <RunFooter message={message} relayBotId={message.botId ?? null} shown={Boolean(message.engine)} />}
+  </div>;
+}
+
 /**
- * 대화방의 봇 답 하나. 채팅의 답과 같은 구성(진행 과정·허락과 질문·본문·수치)으로 그린다.
+ * 대화방의 봇 답 또는 다른 말 앞에서 나뉜 진행 기록. 멈추기와 물음은 실제 답에만 둔다.
  * 답한 봇의 이름과 그때의 에이전트·모델을 머리에 보이고, tag에는 매니저 표시 같은 것을 둔다. 허락과 답은 ReplyVia가 정한 길로 간다.
  */
-export function RoomReply({ message, name, tag, actions, unsure, ownEngine }: { message: ChatMessage; name: string; tag?: ReactNode; /** 머리 줄 끝에 두는 단추(멈추기). */ actions?: ReactNode; /** 이 답이 어떻게 끝났는지 모른다. */ unsure: boolean; /** 그 봇의 지금 에이전트. */ ownEngine: NativeBotEngine | null }) {
-  const pending = message.state === "working";
+export function RoomReply({ message, steps, historyAt, name, tag, actions, unsure, ownEngine }: { steps: ChatStep[]; historyAt?: number; message: ChatMessage; name: string; tag?: ReactNode; /** 머리 줄 끝에 두는 단추(멈추기). */ actions?: ReactNode; /** 이 답이 어떻게 끝났는지 모른다. */ unsure: boolean; /** 그 봇의 지금 에이전트. */ ownEngine: NativeBotEngine | null }) {
+  const history = historyAt !== undefined;
+  const pending = !history && message.state === "working";
   const engine = message.engine ?? null, askEngine = engine ?? ownEngine;
   const halted = message.error === CHAT_HALTED_TEXT || message.error === CHAT_GAVE_UP_TEXT;
   const threadId = message.threadId || null, relayBotId = message.botId ?? null;
-  useSeconds(pending);
-  return <article className="chat-msg" data-message-id={message.id} data-role="assistant" data-state={message.state} data-bot={relayBotId ?? undefined} aria-label={`${name}의 답`} aria-busy={pending || undefined}>
+  const at = historyAt ?? message.updatedAt;
+  return <article className="chat-msg" data-message-id={history ? undefined : message.id} data-role={history ? "progress" : "assistant"} data-state={message.state} data-bot={relayBotId ?? undefined} aria-label={`${name}의 ${history ? "진행 과정" : "답"}`} aria-busy={pending || undefined}>
     <div className="chat-msg-head"><BotMark id={relayBotId} engine={askEngine} size={30} /><span className="chat-msg-name">{name}</span>
       {tag}
       {engine && <span className="chat-msg-model">{NATIVE_BOT_ENGINE_LABELS[engine]}</span>}
-      {engine && !pending && <span className="chat-msg-model">{message.observedModel ?? message.activity?.stats?.model ?? "기본 모델 · 확인 안 됨"}</span>}
-      {!pending && <time className="chat-msg-time" dateTime={new Date(message.updatedAt).toISOString()}>{timeOf(message.updatedAt)}</time>}
-      {!pending && message.text && <CopyMessage text={message.text} />}
+      {engine && !pending && !history && <span className="chat-msg-model">{message.observedModel ?? message.activity?.stats?.model ?? "기본 모델 · 확인 안 됨"}</span>}
+      {!pending && <time className="chat-msg-time" dateTime={new Date(at).toISOString()}>{timeOf(at)}</time>}
+      {!history && !pending && message.text && <CopyMessage text={message.text} />}
       {actions}</div>
-    <Activity message={message} pending={pending} />
+    <RoomActivity key={pending ? "live" : "after"} message={message} steps={steps} pending={pending} history={history} />
     {pending && threadId && Boolean(message.activity?.asks?.length) && <ul className="chat-asks" aria-label={message.activity!.asks!.some((ask) => ask.kind === "question") ? "답을 기다리는 물음" : "허락을 기다리는 일"}>
       {message.activity!.asks!.map((ask) => ask.kind === "question" ? <QuestionCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} />
         : <AskCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} always={!engine || !ownEngine || engine === ownEngine} />)}</ul>}
-    {unsure && threadId && <UnsureCard threadId={threadId} text={message.error} />}
-    {!pending && <>
+    {!history && unsure && threadId && <UnsureCard threadId={threadId} text={message.error} />}
+    {!history && !pending && <>
       {message.text ? <ReplyBody text={message.text} /> : message.state === "done" ? <p className="chat-silent">봇이 답을 남기지 않았습니다.</p> : null}
       <AttachmentChips items={message.attachments} />
       {message.state === "failed" && <div className="chat-error" role={halted ? "status" : "alert"} data-tone={halted ? "stopped" : undefined}>
         {halted ? <CircleStop aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
         <span>{message.error || "답을 받지 못했습니다."}</span>
       </div>}
-      <RunFooter message={message} relayBotId={relayBotId} shown={Boolean(engine)} />
+      <MissedSteers message={message} />
     </>}
   </article>;
 }
@@ -1055,6 +1080,7 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
         <span>{message.error || "답을 받지 못했습니다."}</span>
         {last && threadId && <Button type="button" variant="outline" size="xs" disabled={sending} onClick={() => void (switchable ? useRoute.getState().retry(threadId, message) : useChat.getState().retry(threadId))}><RotateCcw aria-hidden="true" />다시 보내기</Button>}
       </div>}
+      <MissedSteers message={message} />
       <RunFooter message={message} relayBotId={relayBotId} shown={Boolean(engine)} />
     </>}
   </article>;

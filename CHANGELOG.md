@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.3.1 (2026-12-18)
+
+- Messenger에서 봇의 답을 말풍선으로 보고, 대화 사이에 오간 질문과 진행 과정을 시간순으로 펼쳐 볼 수 있습니다.
+- 채팅과 Messenger의 응답 준비 문구를 ‘생각 중...’으로 바꾸고, Messenger에서는 PC 수신 대기 안내와 도구 내역을 기본 화면에서 숨겼습니다.
+
 ## 3.3.0 (2026-12-18)
 
 - Messenger에서 대기 중인 봇들과 함께 이야기하거나 이름을 불러 바로 대화할 수 있습니다. 같은 안건에서 한 봇과 이어 말하다가 ‘다들’로 다시 함께 이야기할 수 있습니다.

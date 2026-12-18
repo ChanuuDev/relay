@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { openApp } from "../../lib/app-intent";
 import { browserMode } from "../../lib/browser-mode";
 import { ChatError, useChat, type ChatAttachment, type ChatMessage } from "../../lib/chat";
+import { roomTimeline } from "../../lib/chat-progress";
 import { useSpaces } from "../../lib/chat-spaces";
 import { useChatStage } from "../../lib/chat-stage";
 import { withParticle } from "../../lib/format";
@@ -520,7 +521,7 @@ const CALL_KINDS = {
 } as const;
 const CALL_STATES: Partial<Record<ChatRoomCallState, string>> = { waiting: "차례를 기다리는 중", cancelled: "보내지 않음", failed: "끝내지 못함" };
 
-/** 봇이 봇에게 건 말(맡긴 일, 질문·검토 요청)과 예약이 시킨 말. 사용자의 말과 구분해 보인다. 돌려준 결과는 바로 위의 답이라 한 줄로만 남긴다. */
+/** 봇이 봇에게 건 말(맡긴 일, 질문·검토 요청)과 예약이 시킨 말. 사용자의 말과 구분해 보인다. 돌려준 결과는 답과 중복되므로 한 줄로만 남긴다. */
 function CallLine({ message, agenda }: { message: ChatRoomMessage; agenda?: number }) {
   const [open, setOpen] = useState(false);
   const call = message.call;
@@ -532,19 +533,20 @@ function CallLine({ message, agenda }: { message: ChatRoomMessage; agenda?: numb
   if (call.kind === "report") return <div className="msgr-notice" data-message-id={message.id} data-kind="report" data-state={call.state} role="note">
     <div className="chat-switch"><span className="chat-switch-body"><Icon aria-hidden="true" /><b>{from}</b><span>의 결과를 {to}에게 전달</span>{state && <small>{state}</small>}</span></div>
   </div>;
-  const long = message.text.length > 320 || message.text.split("\n").length > 6;
   return <article className="msgr-call" data-message-id={message.id} data-kind={call.kind} data-state={call.state} aria-label={`${from} → ${to}: ${label}`}>
-    <header className="msgr-call-head">
+    <button type="button" className="msgr-call-head" aria-expanded={open} onClick={() => setOpen(!open)}>
       <span className="msgr-call-icon" aria-hidden="true"><Icon /></span>
       <b>{from}</b><ArrowRight aria-hidden="true" className="msgr-call-arrow" /><b>{to}</b>
       <span className="msgr-tag" data-kind={call.kind}>{label}</span>
       {agenda !== undefined && <span className="msgr-tag">안건 #{agenda}</span>}
       {state && <span className="msgr-tag" data-tone={call.state === "waiting" ? "wait" : "warn"}>{call.state === "waiting" && <Hourglass aria-hidden="true" />}{state}</span>}
       <time className="chat-msg-time" dateTime={new Date(message.createdAt).toISOString()}>{timeOf(message.createdAt)}</time>
-    </header>
-    <p className="msgr-call-text" data-clamped={(long && !open) || undefined}>{message.text}</p>
-    {long && <button type="button" className="msgr-inline msgr-call-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "접기" : "모두 보기"}</button>}
-    {call.error && (call.state === "failed" || call.state === "cancelled") && <p className="msgr-call-error">{call.error}</p>}
+      <ChevronDown className="chat-activity-caret" aria-hidden="true" />
+    </button>
+    {open && <>
+      <p className="msgr-call-text">{message.text}</p>
+      {call.error && (call.state === "failed" || call.state === "cancelled") && <p className="msgr-call-error">{call.error}</p>}
+    </>}
   </article>;
 }
 
@@ -557,6 +559,7 @@ const replyOf = (message: ChatRoomMessage): ChatMessage => ({
 
 function RoomStage({ room, detail, children }: { room: ChatRoom; detail: ChatRoomDetail | undefined; children: ReactNode }) {
   const messages = detail?.messages ?? [];
+  const timeline = useMemo(() => roomTimeline(messages), [messages]);
   const agendas = detail?.agendas ?? [];
   const numbers = useMemo(() => new Map(agendas.map((agenda) => [agenda.id, agenda.number])), [agendas]);
   const engines = useMemo(() => new Map(room.bots.map((bot) => [bot.botId, bot.engine])), [room.bots]);
@@ -589,7 +592,7 @@ function RoomStage({ room, detail, children }: { room: ChatRoom; detail: ChatRoo
               <li><Plus aria-hidden="true" />메모·파일 붙이기</li>
             </ul>
           </div>
-          : messages.map((message) => {
+          : timeline.map(({ message, steps, history, key, at }) => {
             if (message.role === "notice") {
               before = undefined;
               if (message.notice?.kind === "poll" && message.agendaId) return <PollLine key={message.id} room={room} id={message.id} agendaId={message.agendaId} poll={message.notice} latest={message === latestPoll} />;
@@ -607,8 +610,8 @@ function RoomStage({ room, detail, children }: { room: ChatRoom; detail: ChatRoo
                 <time className="chat-msg-time" dateTime={new Date(message.createdAt).toISOString()}>{timeOf(message.createdAt)}</time>
               </div>
             </article>;
-            const pending = message.state === "working";
-            return <RoomReply key={message.id} message={replyOf(message)} name={message.botName ?? "봇"} unsure={message.pending?.state === "uncertain"} ownEngine={(message.botId && engines.get(message.botId)) || null}
+            const pending = !history && message.state === "working";
+            return <RoomReply key={key} steps={steps} historyAt={history ? at : undefined} message={replyOf(message)} name={message.botName ?? "봇"} unsure={message.pending?.state === "uncertain"} ownEngine={(message.botId && engines.get(message.botId)) || null}
               tag={<>{message.botId === hostId && <span className="msgr-tag" data-kind="host"><Crown aria-hidden="true" />매니저</span>}{agenda !== undefined && <span className="msgr-tag">안건 #{agenda}</span>}</>}
               actions={pending && message.chatId ? <button type="button" className="msgr-stop" title="이 봇의 답을 멈춥니다. 지금까지 한 일은 남습니다." onClick={() => void useMessenger.getState().stop(message)}><Square aria-hidden="true" />멈추기</button> : undefined} />;
           })}

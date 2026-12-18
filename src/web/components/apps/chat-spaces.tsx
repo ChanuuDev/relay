@@ -49,7 +49,7 @@ function SpaceGroup({ space, threads, open, activeThread, drafting }: { space: C
         title={[space.name, folder ? `작업 디렉토리: ${folder}` : null, space.bots.length ? `배치된 봇: ${space.bots.map((bot) => bot.name).join(", ")}` : "배치된 봇 없음"].filter(Boolean).join("\n")}>
         <span className="chat-space-mark" aria-hidden="true"><Layers /></span>
         <span className="chat-bot-name">{space.name}</span>
-        {asking ? <AskingMark /> : working && <span className="chat-dot" data-state="working" aria-label="답을 쓰는 중" />}
+        {asking ? <AskingMark /> : working && <span className="chat-dot" data-state="working" aria-label="생각 중..." />}
         {space.workDirIssue && <span className="chat-bot-tag" data-tone="warn" title={space.workDirIssue.message}>폴더 확인</span>}
         <ChevronDown className="chat-bot-chevron" aria-hidden="true" />
       </button>
@@ -65,7 +65,7 @@ function SpaceGroup({ space, threads, open, activeThread, drafting }: { space: C
           <span className="chat-thread-title">{thread.title}</span>
           {thread.state === "idle" ? <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>
             : thread.asking ? <AskingMark />
-            : <span className="chat-dot" data-state={thread.state} aria-label={thread.state === "working" ? "답을 쓰는 중" : "실패"} />}
+            : <span className="chat-dot" data-state={thread.state} aria-label={thread.state === "working" ? "생각 중..." : "실패"} />}
         </button>
       </li>) : <li className="chat-threads-empty">아직 채팅이 없습니다</li>}
     </ul>}

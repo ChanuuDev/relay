@@ -48,10 +48,11 @@ export type ChatStepState = (typeof CHAT_STEP_STATES)[number];
  * 진행 과정의 한 걸음(일어난 순서). tool은 도구 호출 하나, note는 답 앞의 중간 글, error는 오류 줄이다.
  * detail은 그 도구가 한 일의 한 줄(실행한 명령, 읽은 파일)이며, 도구에 넘긴 값을 아는 봇(Relay 봇)만 싣는다.
  */
-export type ChatStep =
+export type ChatStep = { /** 대화방에서 다른 봇의 말과 섞어 보일 시각(epoch ms). */ at?: number } & (
   | { kind: "tool"; name: string; state?: ChatStepState; detail?: string }
   | { kind: "note"; text: string }
-  | { kind: "error"; text: string };
+  | { kind: "error"; text: string }
+);
 
 /**
  * 봇이 답을 만드는 동안 한 일. 답의 마지막 글을 뺀 중간 글(notes)과 도구 호출 수, 방금 쓴 도구, 오류 줄이다.

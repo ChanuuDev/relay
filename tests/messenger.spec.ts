@@ -350,13 +350,28 @@ test("답하는 봇에게 말을 더하고, 오래 걸리는 답을 멈춘다", 
   await send.click();
   await expect(replies.first()).toHaveAttribute("data-state", "working");
   await expect(app.locator(".msgr-member[data-busy]")).toHaveText("기획 봇");
+  const thinking = replies.first().locator(".chat-activity-toggle");
+  await expect(thinking).toBeEnabled({ timeout: 15_000 });
+  await expect(thinking).toHaveText("생각 중...");
+  await expect(thinking).toHaveAttribute("aria-expanded", "false");
+  await expect(replies.first().locator(".chat-steps, .chat-pending-note")).toHaveCount(0);
+  await shot(page, "messenger-thinking");
+  await thinking.click();
+  await expect(replies.first().locator(".chat-steps")).toContainText("살펴보겠습니다.");
+  await expect(replies.first().locator(".chat-tool-group")).toBeVisible();
+  await thinking.click();
   await input.fill("이것도 같이 봐 줘");
   await app.getByRole("button", { name: "말 더하기" }).click();
   await expect(app.locator('.chat-msg[data-role="user"]').nth(1).locator(".msgr-sent-to")).toHaveText("하던 일에 더함 · 기획 봇에게");
   const steered = await settled(page, room.id);
   expect(steered.messages.filter((message) => message.role === "bot")).toHaveLength(1);
   expect(steered.messages.filter((message) => message.role === "user").map((message) => Boolean(message.steered))).toEqual([false, true]);
-  await expect(replies.first()).toContainText("이것도 같이 봐 줘");
+  await expect(replies.first().locator(".chat-reply")).toContainText("이것도 같이 봐 줘");
+  await expect(app.locator(".msgr-stage .chat-msg")).toHaveCount(4);
+  expect(await app.locator(".msgr-stage .chat-msg").evaluateAll((items) => items.map((item) => item.getAttribute("data-role"))))
+    .toEqual(["user", "progress", "user", "assistant"]);
+  await expect(app.locator(".msgr-stage .chat-steps")).toHaveCount(0);
+  await shot(page, "messenger-steer-order");
 
   // 오래 걸리는 답은 그 답의 「멈추기」로 멈춘다. 다른 봇은 그대로다.
   await input.fill("@개발 봇 #slow 오래 걸리는 일");
@@ -527,6 +542,8 @@ test("매니저가 일을 맡기고 봇이 검토를 요청하면 누가 누구�
   await expect(task).toContainText("기획 봇");
   await expect(task).toContainText("개발 봇");
   await expect(task.locator(".msgr-tag").first()).toHaveText("일 맡김");
+  await expect(task.locator(".msgr-call-text")).toHaveCount(0);
+  await task.getByRole("button").click();
   await expect(task.locator(".msgr-call-text")).toHaveText("결제 재시도 로직을 고쳐 줘");
   await expect(app.locator('.msgr-notice[data-kind="report"]')).toContainText("개발 봇의 결과를 기획 봇에게 전달", { timeout: 20_000 });
   await expect(replies).toHaveCount(3, { timeout: 20_000 });
@@ -548,6 +565,12 @@ test("매니저가 일을 맡기고 봇이 검토를 요청하면 누가 누구�
   expect(asked.data.call.reply).toContain("이 변경을 검토해 줘");
   const question = app.locator('.msgr-call[data-kind="ask"]');
   await expect(question.locator(".msgr-tag").first()).toHaveText("질문·검토 요청");
+  await expect(question.getByRole("button")).toHaveAttribute("aria-expanded", "false");
+  await expect(question.locator(".msgr-call-text")).toHaveCount(0);
+  await question.getByRole("button").click();
+  await expect(question.locator(".msgr-call-text")).toHaveText("이 변경을 검토해 줘");
+  await question.getByRole("button").click();
+  await expect(question.locator(".msgr-call-text")).toHaveCount(0);
   await expect(replies).toHaveCount(4);
   // 기다려 받은 답은 새 차례를 만들지 않는다.
   const after = await settled(page, room.id);
@@ -610,6 +633,7 @@ test("허락을 기다리는 봇은 확인 필요로 보이고, 대화방 예약
   await expect(plans).toHaveCount(0);
   const ordered = app.locator('.msgr-call[data-kind="schedule"]');
   await expect(ordered).toContainText("예약 「아침 점검」", { timeout: 20_000 });
+  await ordered.getByRole("button").click();
   await expect(ordered.locator(".msgr-call-text")).toHaveText("밤사이 실패한 결제를 정리해 줘");
   await expect(replies).toHaveCount(before + 1, { timeout: 20_000 });
   const ran = await settled(page, room.id);
@@ -669,6 +693,7 @@ test("일이 생기면 도는 예약: 안건이 끝나면 방의 매니저가, T
   await api(`/api/v1/chats/rooms/${room.id}/agendas/${agendas.at(-1)!.id}/close`, { result: "로그인만 낸다" });
   const ordered = app.locator('.msgr-call[data-kind="schedule"]');
   await expect(ordered).toContainText("예약 「회의록」", { timeout: 40_000 });
+  await ordered.getByRole("button").click();
   await expect(ordered.locator(".msgr-call-text")).toContainText("안건 #1 「출시 범위」: 끝났습니다");
   await settled(page, room.id);
   await shot(page, "messenger-events-03-ran");

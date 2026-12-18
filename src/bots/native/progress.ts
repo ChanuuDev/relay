@@ -79,13 +79,15 @@ export type EngineState = {
   /** 지킴이가 닫았다고 일지에 적은 물음. */
   closed: Map<string, ClosedAsk>;
   suggestRules: boolean;
+  timestampSteps: boolean;
   /** 조각으로 오는 글을 모으는 자리(Antigravity). */
   drafts: Map<string, string>;
 };
 
 /** suggestRules: 거부된 호출에 「이 명령 허락」 규칙을 붙일지. 더 허락한 규칙을 쓰는 수준(작업)에서만 켠다. */
-export function createEngineState(options: { suggestRules?: boolean } = {}): EngineState {
+export function createEngineState(options: { suggestRules?: boolean; timestampSteps?: boolean } = {}): EngineState {
   return {
+    timestampSteps: Boolean(options.timestampSteps),
     suggestRules: options.suggestRules !== false,
     progress: {
       steps: [], stepOffset: 0, tools: 0, lastTool: null, notes: [], errors: [], denials: [], asks: [], answers: [], finished: false, failed: false, reply: "", error: null,
@@ -135,6 +137,7 @@ export function toolDetail(name: string, input: unknown): string | undefined {
 }
 
 export function pushStep(state: EngineState, step: ChatStep) {
+  if (state.timestampSteps) step.at = Date.now();
   state.progress.steps.push(step);
   // 표에 든 걸음은 객체로 이어져 있어, 앞을 잘라 내도 뒤에 오는 결과가 제 걸음을 찾는다.
   if (state.progress.steps.length > STEPS_KEPT * 2) {

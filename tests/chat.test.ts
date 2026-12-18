@@ -1,13 +1,26 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   CHAT_FIRST_NOTE, chatPreviewOf, chatStepsOf, chatTitleOf, chatTranscript, chatUploadName, composeChatMessage, isChatNoReply,
-  parseChatRename, parseChatSend, parseChatStart, parseChatUpload, steerActivity, type ChatMessage,
+  parseChatRename, parseChatSend, parseChatStart, parseChatUpload, steerActivity, type ChatMessage, type ChatRoomMessage,
 } from "@relay/core";
-import { progressSegments } from "../src/web/lib/chat-progress";
+import { progressSegments, roomTimeline } from "../src/web/lib/chat-progress";
 import { ChatStore } from "../src/chat/chat.store";
 import { fixture } from "./helpers";
 
 describe("채팅 코어", () => {
+  test("메신저는 동시에 시작한 두 봇의 진행과 호출, 늦게 도착한 답을 시간순으로 한 번씩 보인다", () => {
+    const reply: ChatRoomMessage = {
+      id: "a", seq: 1, role: "bot", agendaId: null, text: "A", state: "done", attachments: [], createdAt: 10, updatedAt: 80,
+      activity: { tools: 1, notes: [], errors: [], steps: [{ kind: "tool", name: "Read", at: 20 }, { kind: "note", text: "검토", at: 60 }] },
+    };
+    const other: ChatRoomMessage = { ...reply, seq: 2, id: "b", text: "B", updatedAt: 50, activity: { tools: 0, notes: ["옛 기록"], errors: [] } };
+    const call: ChatRoomMessage = { ...reply, seq: 3, role: "call", id: "ask", createdAt: 30, updatedAt: 30, activity: null };
+    const lines = roomTimeline([reply, other, call]);
+    expect(lines.map((line) => [line.message.id, line.history, line.steps.map((step) => step.kind)])).toEqual([
+      ["a", true, ["tool"]], ["ask", false, []], ["b", false, ["note"]], ["a", false, ["note"]],
+    ]);
+  });
+
   test("여러 번 말을 더하고 오래된 진행 글이 밀려나도 남은 글을 시간순으로 한 번씩만 보인다", () => {
     const reply: ChatMessage = {
       id: "answer", threadId: "thread", seq: 5, role: "assistant", state: "done", text: "완료", attachments: [],

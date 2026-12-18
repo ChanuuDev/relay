@@ -38,7 +38,7 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
 
   chat: [
     { id: "chat.new", name: "새 채팅", desktop: "봇 줄의 「새 채팅」", mobile: "왼쪽의 봇 줄", needs: "봇 하나. 없으면 만드는 길을 보인다", ends: "첫 말을 보내면 대화가 저장된다", call: ["useChat.draft"], proof: { chat: "Relay와 새 채팅" } },
-    { id: "chat.open", name: "대화 고르기·검색·봇 접기", desktop: "왼쪽 목록", mobile: "왼쪽 패널의 「대화 검색」과 목록", needs: "없음", ends: "찾는 대화가 없으면 그렇게 알린다", call: ["useChat.select", "useChat.toggle", "useChat.loadTargets"], proof: { chat: "대화 검색", "chat-status": "답을 쓰는 중", keep: "읽던 자리" } },
+    { id: "chat.open", name: "대화 고르기·검색·봇 접기", desktop: "왼쪽 목록", mobile: "왼쪽 패널의 「대화 검색」과 목록", needs: "없음", ends: "찾는 대화가 없으면 그렇게 알린다", call: ["useChat.select", "useChat.toggle", "useChat.loadTargets"], proof: { chat: "대화 검색", "chat-status": "생각 중...", keep: "읽던 자리" } },
     { id: "chat.send", name: "말 보내기와 답하는 중에 더하기", desktop: "Enter", mobile: "보내기 단추(자판의 줄바꿈은 줄을 바꾼다)", needs: "보낼 말이나 첨부", ends: "실패하면 쓰던 글이 남는다", call: ["useChat.send", "useChat.failed", "useComposer.settle"], proof: { chat: "보낼 말", "chat-work": "말 더하기", "chat-queue": "대기열에 보내기", "chat-steer": "말 더하기" } },
     { id: "chat.stop", name: "멈추기와 다시 보내기", desktop: "입력창의 ■, 오류 줄", mobile: "같은 단추", needs: "답하는 중", ends: "멈춘 답은 차분한 줄로 남고 다시 보낼 수 있다", call: ["useChat.stop", "useChat.retry"], proof: { "chat-work": "답 멈추기", "chat-route": "다시 보내기" } },
     { id: "chat.format", name: "서식과 줄바꿈", desktop: "`코드`·-·1.·>를 치면 바로 보인다", mobile: "같다. 「도구 더 보기」에 서식 단추가 있다", needs: "없음", ends: "보낸 글은 Markdown 원문이다", proof: { chat: ".cf-code" } },

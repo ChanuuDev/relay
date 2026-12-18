@@ -549,7 +549,7 @@ export class BotRunner {
   }
 
   private engineFor(run: BotRun): EngineState {
-    return createEngineState({ suggestRules: this.settings(run)?.level === "work" });
+    return createEngineState({ timestampSteps: Boolean(run.scope?.room), suggestRules: this.settings(run)?.level === "work" });
   }
 
   /**
