@@ -5,6 +5,7 @@ Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)�
 ## 3.1.0 (2026-12-18)
 
 - Windows 앱 설정에서 새 버전이 보이면 ‘업데이트’를 눌러 설치하고 Relay를 다시 열 수 있습니다. 저장하지 않은 내용이나 전송 대기 중인 작업이 있으면 설치를 멈춥니다.
+- Ubuntu 서버에서 `relay create-token --staging --name mobile-review`로 웹 스테이징 전용 토큰을 만들 수 있습니다.
 
 ## 3.0.3 (2026-12-18)
 

@@ -36,7 +36,7 @@ Windows 10/11 x64와 WebView2 런타임이 필요합니다. 설치한 앱을 실
    relay create-token --name office-pc
    ```
 
-   토큰 원문은 생성할 때 한 번만 표시됩니다. Docker 권한 오류가 나면 `sudo relay create-token --name office-pc`로 실행하세요.
+   공유 서버의 웹 스테이징에 접속하려면 위 명령 대신 `relay create-token --staging --name mobile-review`를 실행하세요. 토큰 원문은 생성할 때 한 번만 표시됩니다. Docker 권한 오류가 나면 선택한 명령 앞에 `sudo`를 붙이세요.
 
 2. Windows 앱에서 **원격 서버 · 도메인 입력**을 선택하고 **서버 주소**(예: `https://relay.example.com`), **API 토큰**, **이 PC 이름**을 입력합니다.
 3. **연결 확인**을 눌러 서버·인증·기기 등록 결과를 확인한 뒤 **다음**을 누릅니다.

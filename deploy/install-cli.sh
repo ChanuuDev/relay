@@ -10,4 +10,4 @@ if [ -L "$target" ] || { [ -e "$target" ] && ! grep -Fxq '# Relay Ubuntu server 
 fi
 mkdir -p -- "$bin_dir"
 install -m 0755 "$script_dir/relay.sh" "$target"
-printf '%s\n' 'Ubuntu relay 명령 설치 완료: relay create-token --name <기기명>'
+printf '%s\n' 'Ubuntu relay 명령 설치 완료: relay create-token --name <기기명> [--staging]'

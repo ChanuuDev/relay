@@ -15,6 +15,10 @@ touch "$test_dir/server dir/compose.yml"
 cat > "$test_dir/tools/docker" <<'EOF'
 #!/usr/bin/env sh
 printf '%s\n' "$@" > "$RELAY_CLI_TEST_CAPTURE"
+if [ "${6:-}" = -p ]; then
+  shift 12
+  exec "$@"
+fi
 printf '%s\n' '{"token":"test-only"}'
 exit "${RELAY_CLI_TEST_EXIT:-0}"
 EOF
@@ -121,5 +125,37 @@ sed -i '/^RELAY_ENVIRONMENT=/d' "$RELAY_SERVER_DIR/.env"
 echo COMPOSE_PROFILES=green >> "$RELAY_SERVER_DIR/.env"
 relay create-token --name test > result
 grep -Fxq relay-api-green "$RELAY_CLI_TEST_CAPTURE"
+# 공유 서버의 시험 토큰은 운영의 활성 색상과 무관하다. 컨테이너에서 실행할 셸도 그대로 시험한다.
+export RELAY_STAGING_DIR="$test_dir/stage dir"
+mkdir "$RELAY_STAGING_DIR"
+touch "$RELAY_STAGING_DIR/compose.yml"
+rm "$RELAY_CLI_TEST_CAPTURE"
+if relay create-token --staging --name mobile > result 2>&1; then exit 1; fi
+test ! -e "$RELAY_CLI_TEST_CAPTURE"
+if relay create-token --name --staging > result 2>&1; then exit 1; fi
+test ! -e "$RELAY_CLI_TEST_CAPTURE"
+touch "$RELAY_STAGING_DIR/.env"
+cat > "$test_dir/tools/node" <<'EOF'
+#!/usr/bin/env sh
+printf '%s\n' "$@" > "$RELAY_CLI_TEST_CAPTURE.node"
+printf '%s\n' '{"token":"stage-test-only"}'
+exit "${RELAY_CLI_TEST_EXIT:-0}"
+EOF
+chmod +x "$test_dir/tools/node"
+if RELAY_ENVIRONMENT=production relay create-token --name mobile --staging > result 2>&1; then exit 1; fi
+test ! -e "$RELAY_CLI_TEST_CAPTURE.node"
+RELAY_ENVIRONMENT=staging relay create-token --staging --name "$name" --json > result
+printf '%s\n' compose --project-directory "$RELAY_STAGING_DIR" -f "$RELAY_STAGING_DIR/compose.yml" \
+  -p relay-stage --env-file "$RELAY_STAGING_DIR/.env" exec -T stage-api sh -c > expected
+head -n 14 "$RELAY_CLI_TEST_CAPTURE" | cmp expected -
+printf '%s\n' dist/cli.js token create --name "$name" --json > expected
+cmp expected "$RELAY_CLI_TEST_CAPTURE.node"
+test "$(cat result)" = '{"token":"stage-test-only"}'
+test ! -e injected
+code=0
+RELAY_CLI_TEST_EXIT=7 RELAY_ENVIRONMENT=staging relay create-token --name mobile --staging > result 2>&1 || code=$?
+test "$code" -eq 7
+printf '%s\n' dist/cli.js token create --name mobile > expected
+cmp expected "$RELAY_CLI_TEST_CAPTURE.node"
 sh -n "$script_dir/relay.sh" "$script_dir/install-cli.sh" "$script_dir/deploy-remote.sh" "$script_dir/render-web-nginx.sh"
 printf '%s\n' 'Ubuntu CLI: 설치·재설치·인자 보존·입력 검사·실패 전파·기존 명령 보존 통과'
