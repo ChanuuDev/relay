@@ -754,6 +754,10 @@ test("messenger-stop: 오래 걸리는 답을 그 답의 단추로 멈춘다", a
   await view.getByRole("button", { name: "보내기", exact: true }).tap();
   await expect(replies.first()).toHaveAttribute("data-state", "working");
   await expect(view.locator(".msgr-member[data-busy]")).toHaveText("기획 봇");
+  const thinking = replies.first().locator(".chat-activity-toggle");
+  await expect(thinking).toHaveText("생각 중...");
+  await expect(thinking).toHaveAttribute("aria-expanded", "false");
+  await expect(replies.first().locator(".chat-steps, .chat-pending-note")).toHaveCount(0);
   await shot(page, "messenger-working"); await fits(page);
   await replies.first().getByRole("button", { name: "멈추기" }).tap();
   await expect(replies.first()).toHaveAttribute("data-state", "failed");
@@ -796,6 +800,9 @@ test("messenger-plans: 대화방 예약을 만들어 지금 돌리면 방에 예
   await plans.getByRole("button", { name: "닫기" }).tap();
   await expect(plans).toHaveCount(0);
   const ordered = view.locator('.msgr-call[data-kind="schedule"]');
+  await expect(ordered.getByRole("button")).toHaveAttribute("aria-expanded", "false", { timeout: 20_000 });
+  await expect(ordered.locator(".msgr-call-text")).toHaveCount(0);
+  await ordered.getByRole("button").tap();
   await expect(ordered.locator(".msgr-call-text")).toHaveText("밤사이 실패한 결제를 정리해 줘", { timeout: 20_000 });
   await expect(view.locator('.chat-msg[data-role="assistant"]')).toHaveCount(1, { timeout: 20_000 });
   expect((await roomSettled(page, room.id)).room.state).toBe("idle");
