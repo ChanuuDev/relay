@@ -1,3 +1,4 @@
+import { stageStatus } from "../stage/status";
 import { modeOf, type Config } from "../config";
 import { errorBody, RelayError } from "../errors";
 import { RemoteClient } from "./client";
@@ -45,7 +46,7 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
           seen = now;
         } catch { seen = "끊김"; /* 로컬 창은 오프라인에서도 열린다. */ }
         const outbox = client.list();
-        return Response.json({ schemaVersion: 1, status: "ok", mode: modeOf(config), environment: environment().kind, appVersion: version, build: buildId,
+        return Response.json({ schemaVersion: 1, status: "ok", mode: modeOf(config), environment: environment().kind, ...stageStatus(config.dataDirectory), appVersion: version, build: buildId,
           dataDirectory: config.dataDirectory, databasePath: config.storage ? null : config.databasePath, storage: config.storage ? { general: config.storage.general, chat: config.storage.chat } : null,
           // 이 PC의 데이터 서비스는 원격 서버가 아니다. 화면이 로컬 모드로 그리도록 따로 알린다.
           ...(config.remote!.local ? { dataService: { ...status, outbox: { pending: outbox.pending.length, failed: outbox.failed.length } } }

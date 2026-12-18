@@ -15,14 +15,14 @@ export function setupFor(index: ReleaseIndex, release: string, installed: Instal
   return file && appHash && cliHash ? { file, version: setup.version, appHash, cliHash } : null;
 }
 
-export async function downloadSetup(base: string, target: string, setup: NonNullable<ReturnType<typeof setupFor>>) {
+export async function downloadSetup(base: string, target: string, setup: NonNullable<ReturnType<typeof setupFor>>, progress?: (percent: number) => void) {
   const { file, version } = setup;
   const response = await fetch(assetUrl(base, version, file.name), { signal: AbortSignal.timeout(180_000) });
   if (!response.ok || !response.body) throw new Error("download");
   const hash = createHash("sha256");
   const output = await open(target, "wx");
   const reader = response.body.getReader();
-  let size = 0;
+  let size = 0, reported = -1;
   try {
     while (true) {
       const { done, value: chunk } = await reader.read();
@@ -31,6 +31,8 @@ export async function downloadSetup(base: string, target: string, setup: NonNull
       if (size > file.size) throw new Error("size");
       hash.update(chunk);
       await output.writeFile(chunk);
+      const percent = Math.floor(size * 100 / file.size);
+      if (percent !== reported) { progress?.(percent); reported = percent; }
     }
     if (size !== file.size || hash.digest("hex") !== file.sha256) throw new Error("digest");
   } catch (error) {

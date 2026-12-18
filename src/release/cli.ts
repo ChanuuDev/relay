@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, createReadStream, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
 import { RelayError } from "../errors";
@@ -21,8 +21,8 @@ const failed = (error: unknown): never => { throw new RelayError("RELEASE_UNVERI
 export function registerRelease(program: Command) {
   const release = program.command("release").description("공개된 운영 버전 확인 (설치 파일이 쓴다)");
   release.command("prepare").description("Windows 앱이 고른 공개 설치 파일을 검증해 저장합니다")
-    .requiredOption("--release <id>").requiredOption("--out <file>")
-    .action(async (o: { release: string; out: string }) => {
+    .requiredOption("--release <id>").requiredOption("--out <file>").option("--progress", "다운로드 진행률을 한 줄씩 표시")
+    .action(async (o: { release: string; out: string; progress?: boolean }) => {
       const base = releaseBase();
       if (environment().kind !== "production" || process.platform !== "win32" || !base?.startsWith("https://")) {
         throw new RelayError("RELEASE_UNVERIFIED", "운영 Windows 앱에서만 업데이트할 수 있습니다.");
@@ -34,7 +34,10 @@ export function registerRelease(program: Command) {
         const { index } = await fetchIndex({ atLeast: sequence });
         const setup = setupFor(index, o.release, await deviceInstalled());
         if (!setup) throw new Error("offer");
-        await downloadSetup(base, o.out, setup);
+        await downloadSetup(base, o.out, setup, o.progress ? percent => {
+          if (process.env.RELAY_UPDATE_CANCEL && existsSync(process.env.RELAY_UPDATE_CANCEL)) throw new Error("cancelled");
+          process.stdout.write(`progress ${percent}\n`);
+        } : undefined);
         const latest = await fetchIndex({ atLeast: index.sequence });
         const confirmed = setupFor(latest.index, o.release, await deviceInstalled());
         if (!confirmed || confirmed.file.sha256 !== setup.file.sha256) throw new Error("changed");

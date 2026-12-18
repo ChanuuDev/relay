@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Offer } from "../../../release/offer";
 import type { UpdateView } from "../../../update/types";
 import type { HealthData } from "../../lib/queries";
+import { pageEnvironment } from "../../lib/environment";
 import { updateReason } from "../../lib/hold";
 import { checkNow, installBlocked, installUpdate, startUpdates, UPDATE_ANCHOR, useUpdate } from "../../lib/update";
 import { cancelInstall, recallFailure, useScreenInstall } from "../../lib/web-install";
@@ -12,7 +13,7 @@ const megabytes = (bytes: number) => `${bytes < 10 * 1024 * 1024 ? (bytes / 1024
 const when = (iso: string) => new Date(iso).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 declare global {
-  interface Window { relayInstallUpdate?: (release: string) => Promise<void> }
+  interface Window { relayCancelUpdate?: () => Promise<void>; relayInstallUpdate?: (release: string) => Promise<void> }
 }
 
 const installErrors: Record<string, string> = {
@@ -58,10 +59,33 @@ function Install({ offer }: { offer: Offer }) {
 }
 
 /** 설정의 버전 항목. 지금 버전과 공개된 새 버전을 보인다. 확인만으로는 아무것도 설치하지 않는다. */
+function TrialInfo({ health }: { health?: HealthData }) {
+  if (pageEnvironment !== "staging") return null;
+  const stage = health?.stage;
+  const shared = document.querySelector<HTMLMetaElement>('meta[name="relay-candidate"]')?.content;
+  return <div className="settings-note" id="stage-info" style={{ overflowWrap: "anywhere" }}>
+    <strong>시험 후보</strong> {stage?.candidate ?? shared ?? health?.build ?? "확인 중"}
+    <div>시험 자료 · {stage ? stage.takenAt ? when(stage.takenAt) + " 기준" + (Date.now() - Date.parse(stage.takenAt) > 86400000 ? " (24시간 경과)" : "") : "빈 자료로 시작" : "공유 시험 서버"} {stage?.generation}</div>
+    <div>검증 · {stage?.checks.length ? stage.checks.map(c => c.name + (c.passed ? " 통과" : " 실패") + (c.against ? " (" + c.against + ")" : "")).join(" · ") : shared ? "후보 빌드 및 화면 무결성 확인" : "기록 없음"}</div>
+  </div>;
+}
+
 export function UpdateSettings({ health }: { health?: HealthData }) {
   const view = useUpdate((state) => state.view);
   const [asking, setAsking] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const [percent, setPercent] = useState(0);
+  const [cancelling, setCancelling] = useState(false);
+  useEffect(() => {
+    const progress = (event: Event) => setPercent((event as CustomEvent<number>).detail);
+    window.addEventListener("relay:update-progress", progress);
+    return () => window.removeEventListener("relay:update-progress", progress);
+  }, []);
+  async function cancel() {
+    setCancelling(true);
+    try { await window.relayCancelUpdate?.(); }
+    catch { setCancelling(false); }
+  }
   const [failure, setFailure] = useState<{ release: string; message: string } | null>(null);
   const offer = view?.offer ?? null, busy = asking || view?.checking === true;
   const device = view?.scope === "device" && view.installed.app && window.relayInstallUpdate;
@@ -73,11 +97,13 @@ export function UpdateSettings({ health }: { health?: HealthData }) {
     const release = offer.release, held = updateReason();
     if (held) return setFailure({ release, message: held });
     setFailure(null);
+    setPercent(0);
+    setCancelling(false);
     setInstalling(true);
     try {
       await device(release);
     } catch (error) {
-      setFailure({ release, message: installErrors[String(error)] ?? "업데이트를 시작하지 못했습니다. 다시 시도하세요." });
+      if (error !== "cancelled") setFailure({ release, message: installErrors[String(error)] ?? "업데이트를 시작하지 못했습니다. 다시 시도하세요." });
       setInstalling(false);
       if (error === "download") await check();
     }
@@ -86,10 +112,12 @@ export function UpdateSettings({ health }: { health?: HealthData }) {
     <h3>버전과 업데이트{offer && <span className="update-dot" aria-hidden="true" />}</h3>
     <div className="settings-row"><span>버전</span><span id="update-current">{current(view, health)}</span>
       {offer && <Badge id="update-new">새 버전 {offer.version}</Badge>}</div>
+    <TrialInfo health={health} />
     {view && view.scope !== "off" && <div className="settings-row"><span>상태</span>
-      <span id="update-state" role="status">{installing ? "설치 파일을 받고 확인하는 중입니다…" : busy ? "확인하는 중입니다…"
+      <span id="update-state" role="status">{installing ? cancelling ? "취소하는 중입니다…" : percent === 100 ? "설치 파일을 확인하는 중입니다…" : `설치 파일 다운로드 ${percent}%` : busy ? "확인하는 중입니다…"
         : offer ? `${offer.kind === "hotfix" ? "긴급 수정 버전이" : "새 버전이"} 나왔습니다`
         : view.problem ? "버전을 확인할 수 없습니다" : view.checkedAt ? "최신 버전입니다" : "아직 확인하지 않았습니다"}</span>
+      {installing && window.relayCancelUpdate && <Button id="update-cancel" size="sm" variant="outline" disabled={cancelling} onClick={() => void cancel()}>취소</Button>}
       {device && offer && !offer.blocked
         ? <Button id="update-install" size="sm" disabled={busy || installing} onClick={() => void install()}>{installing ? "준비 중…" : problem ? "다시 시도" : "업데이트"}</Button>
         : <Button id="update-check" size="sm" variant="outline" disabled={busy} onClick={() => void check()}>{view.problem ? "다시 확인" : "지금 확인"}</Button>}</div>}

@@ -16,6 +16,8 @@ read -r site
 read -r image
 read -r build
 read -r screen
+read -r candidate
+[[ "$candidate" =~ ^c-[0-9]+\.[0-9]+\.[0-9]+-[a-f0-9]{12}-[0-9]+$ ]]
 read -r actor
 read -r password
 [[ "$site" =~ ^[a-z0-9-]+-staging[.][a-z0-9.-]+$ && "$image" =~ ^ghcr.io/[a-z0-9_-]+/relay-api@sha256:[0-9a-f]{64}$ ]]
@@ -89,7 +91,7 @@ if ! sudo test -f "$live/certbot/conf/live/$site/fullchain.pem"; then
     --register-unsafely-without-email --agree-tos --no-eff-email --non-interactive
 fi
 step=https
-sed -e "s/__RELAY_WEB_DOMAIN__/$site/g" -e 's/__RELAY_ENVIRONMENT__/staging/g' \
+sed -e "s/__RELAY_WEB_DOMAIN__/$site/g" -e "s|__RELAY_ENVIRONMENT__\"|staging\"><meta name=\"relay-candidate\" content=\"$candidate\"|g" \
   -e 's|/srv/relay-web/|/srv/relay-web/staging/|g' -e 's|http://relay-api:3000|http://stage-api:3000|g' \
   "$work/relay-web.conf" > "$work/https"
 grep -q 'http://stage-api:3000' "$work/https"
@@ -98,7 +100,8 @@ step=verify
 for i in {1..20}; do
   if curl -fsS --max-time 4 "https://$site/api/v1/health" | grep -q '"environment":"staging"' &&
      curl -fsS --max-time 4 "https://$site/" > "$work/index" &&
-     grep -q 'name="relay-environment" content="staging"' "$work/index"; then break; fi
+     grep -q 'name="relay-environment" content="staging"' "$work/index" &&
+     grep -Fq "name=\"relay-candidate\" content=\"$candidate\"" "$work/index"; then break; fi
   [ "$i" -lt 20 ] || exit 1
   sleep 2
 done

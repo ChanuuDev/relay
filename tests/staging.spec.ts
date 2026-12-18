@@ -15,6 +15,15 @@ const shot = async (page: import("@playwright/test").Page, name: string) => {
   await page.screenshot({ path: path.join(folder, `${name}.png`) });
 };
 
+test("설정에 시험 후보와 자료 세대, 검증 상태가 보인다", async ({ page }) => {
+  await ready(page);
+  await page.locator('.dock-item[aria-label="설정"]').click();
+  const info = page.locator("#stage-info");
+  await expect(info).toContainText("시험 후보");
+  await expect(info).toContainText("빈 자료로 시작");
+  await expect(info).toContainText("검증");
+});
+
 test("시험 화면은 표시와 이름이 다르고, 시험 봇이 답하며, 서버를 꺼도 운영 Relay를 부르지 않는다", async ({ page }) => {
   const launched: string[] = [];
   page.on("request", (request) => { if (request.url().startsWith("relay:")) launched.push(request.url()); });

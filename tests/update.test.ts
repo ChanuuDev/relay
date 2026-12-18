@@ -51,7 +51,11 @@ test("Windows Setup은 선택한 운영 릴리스만 받고, 철회·역행·변
       expect(existsSync(target)).toBe(false);
     }
     body = bytes;
-    await downloadSetup(server.url.href, target, setup);
+    await expect(downloadSetup(server.url.href, target, setup, () => { throw Error("cancelled"); })).rejects.toThrow("cancelled");
+    expect(existsSync(target)).toBe(false);
+    const progress: number[] = [];
+    await downloadSetup(server.url.href, target, setup, value => progress.push(value));
+    expect(progress.at(-1)).toBe(100);
     expect(readFileSync(target, "utf8")).toBe(bytes);
   } finally { server.stop(true); }
 });

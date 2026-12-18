@@ -7,6 +7,8 @@ import { RelayError } from "../errors";
 import { pour, POUR } from "../load/pour";
 import { hashFile } from "../release/cli";
 import type { Candidate, FileRecord } from "../release/manifest";
+import { checksIn, type Checks } from "./status";
+import { checkDate } from "./snapshot";
 import { readTrial } from "../staging";
 
 /*
@@ -36,6 +38,7 @@ export interface StagedCandidate {
   desktop: boolean;
   installedAt: string;
   files: FileRecord[];
+  checks?: Checks;
 }
 export interface Generation extends DataMark { active: boolean }
 
@@ -132,15 +135,20 @@ export class Stage {
     const id = listed?.id ?? `b-${info.version}-${(info.revision ?? "source").slice(0, 12)}-${hashes[0]!.sha256.slice(0, 8)}`;
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,79}$/.test(id)) refuse("후보 ID의 꼴이 올바르지 않습니다.");
     const state = this.create(), target = this.at("releases", id);
+    const checks = listed ? checksIn(source, listed) : [];
     const existing = this.candidates().find((item) => item.id === id);
     if (existing) {
       if (JSON.stringify(existing.files) !== JSON.stringify(hashes)) refuse(`같은 이름의 다른 후보가 이미 있습니다: ${id}`);
+      if (listed) {
+        existing.checks = checks;
+        writeJson(path.join(target, SUMMARY), existing);
+      }
       return existing;
     }
     if (linkedPart(this.root, target)) refuse("시험 환경의 자리에 링크나 정션이 있습니다.");
     const part = `${target}.part`;
     removeTree(part);
-    const item: StagedCandidate = { id, version: info.version, commit: info.revision, kind: listed ? "candidate" : "build", desktop: parts.length > 1, installedAt: new Date().toISOString(), files: hashes };
+    const item: StagedCandidate = { id, version: info.version, commit: info.revision, kind: listed ? "candidate" : "build", desktop: parts.length > 1, installedAt: new Date().toISOString(), files: hashes, checks };
     try {
       for (const file of parts) await pour(file.from, path.join(part, file.to), { perSecond: POUR.copy });
       for (const [index, file] of parts.entries()) if (await hashFile(path.join(part, file.to)) !== hashes[index]!.sha256) refuse(`옮기는 동안 파일이 달라졌습니다: ${hashes[index]!.name}`);
@@ -165,7 +173,7 @@ export class Stage {
   data(generation: string) { return this.at("data", generation); }
   profile(generation: string) { return this.at("webview", generation); }
   /** 빈 세대를 만든다. 활성으로 바꾸는 일은 따로다. */
-  createGeneration(name = `g-${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}`, change: Partial<DataMark> = {}): DataMark {
+  createGeneration(name = `g-${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}`, change: Partial<DataMark> = {}, pending = false): DataMark {
     const state = this.need(), folder = this.data(name);
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,59}$/.test(name) || /\.part$/.test(name)) refuse("세대 이름은 영문·숫자로 시작하는 3~60자입니다.");
     if (existsSync(folder)) refuse(`이미 있는 자료 세대입니다: ${name}`);
@@ -173,15 +181,18 @@ export class Stage {
     const mark: DataMark = { snapshot: null, takenAt: null, createdAt: new Date().toISOString(), ...change, schemaVersion: 1, environment: "staging", id: state.id, generation: name };
     const part = `${folder}.part`;
     removeTree(part);
+    if (pending) mark.generation = name + ".part";
     writeJson(path.join(part, MARK_FILE), mark);
     writeJson(path.join(part, "config.json"), { schemaVersion: 2, webPort: STAGING_PORT, mode: "local" });
-    renameSync(part, folder);
+    if (!pending) renameSync(part, folder);
     return mark;
   }
   /** 활성 세대를 바꾼다. 상태 파일 하나를 바꿔 끝나므로 도중에 꺼져도 앞이나 뒤의 세대 하나가 온전히 열린다. */
   activate(generation: string): StageState {
     const state = this.need();
-    if (!this.generations().some((item) => item.generation === generation)) refuse(`없는 자료 세대입니다: ${generation}`);
+    const selected = this.generations().find(item => item.generation === generation);
+    if (selected?.snapshot) checkDate(selected.takenAt ?? "");
+    if (!selected) refuse(`없는 자료 세대입니다: ${generation}`);
     const next = { ...state, generation, previous: state.generation && state.generation !== generation ? state.generation : state.previous };
     this.save(next);
     return next;

@@ -11,7 +11,11 @@ $lock = $null
 $null = New-Item -ItemType Directory -Path $folder
 try {
     $env:RELAY_SKIP_HOOK_INSTALL = '1'
-    $expected = & $cli release prepare --release $env:RELAY_UPDATE_RELEASE --out $file | ConvertFrom-Json
+    $expected = & $cli release prepare --release $env:RELAY_UPDATE_RELEASE --out $file --progress | ForEach-Object {
+        if ($_ -match '^progress [0-9]+$') {
+            [Console]::WriteLine($_)
+        } else { $_ }
+    } | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or !$expected.app -or !$expected.cli) { exit 1 }
     $lock = [IO.File]::Open($file, 'Open', 'Read', 'Read')
     if ((Get-FileHash -InputStream $lock -Algorithm SHA256).Hash -ne $expected.hash) { exit 1 }
@@ -19,7 +23,7 @@ try {
     if ([Console]::ReadLine() -cne 'install') { exit 0 }
     if (!$parent.WaitForExit(30000)) { exit 1 }
     $restart = $true
-    Remove-Item Env:RELAY_SKIP_HOOK_INSTALL,Env:RELAY_UPDATE_RELEASE,Env:RELAY_UPDATE_PARENT -ErrorAction SilentlyContinue
+    Remove-Item Env:RELAY_SKIP_HOOK_INSTALL,Env:RELAY_UPDATE_RELEASE,Env:RELAY_UPDATE_PARENT,Env:RELAY_UPDATE_CANCEL -ErrorAction SilentlyContinue
     # Setup starts a persistent web server. Wait only for Setup itself.
     $setup = Start-Process -FilePath $file -ArgumentList '/S' -WindowStyle Hidden -PassThru
     $setup.WaitForExit()

@@ -378,6 +378,7 @@ async fn app_window(
     }
     authorize(&window, "main")?;
     match action.as_str() {
+        "update-cancel" => update::cancel(&window),
         "update" => {
             let release = data.as_str().ok_or("invalid")?.to_owned();
             tauri::async_runtime::spawn_blocking(move || update::install(window, release))

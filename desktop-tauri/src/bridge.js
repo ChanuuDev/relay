@@ -186,6 +186,9 @@
     });
   } else {
     const command = (action, data = null) => invoke("app_window", { action, data }).catch(failed);
+    Object.defineProperty(window, "relayCancelUpdate", {
+      value: () => invoke("app_window", { action: "update-cancel" }),
+    });
     Object.defineProperty(window, "relayInstallUpdate", {
       value: (release) => invoke("app_window", { action: "update", data: release }),
     });

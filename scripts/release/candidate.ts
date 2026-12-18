@@ -3,7 +3,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { version } from "../../package.json";
 import { breakingStatements, currentRelease, type Candidate, type Components } from "../../src/release/manifest";
-import { combine, fileRecord, fixesIn, git, notesFor, sourceHash, touchedSince } from "./components";
+import { checkHotfix, combine, fileRecord, fixesIn, git, notesFor, sourceHash, touchedSince } from "./components";
 import { loadIndex } from "./index-file";
 
 /* 한 커밋에서 만든 파일들의 목록을 적는다. CI의 candidate 작업이 부르고, 파일과 함께 보관한다. 여기 적힌 해시가 그대로 운영에 올라간다.
@@ -39,6 +39,7 @@ const components: Components = {
 const migrations = readdirSync("server/drizzle").filter((file) => file.endsWith(".sql")).sort();
 const known = new Set(current?.database.migrations ?? []);
 const branch = values.kind ?? process.env.GITHUB_REF_NAME ?? git(["rev-parse", "--abbrev-ref", "HEAD"]).trim();
+if (branch === "hotfix" || branch.startsWith("hotfix/")) checkHotfix(current?.commit ?? "", commit);
 const support = JSON.parse(readFileSync("deploy/compatibility.json", "utf8")) as Candidate["clients"];
 const candidate: Candidate = {
   schemaVersion: 1, id, kind: branch === "hotfix" || branch.startsWith("hotfix/") ? "hotfix" : "regular", commit, version, createdAt: new Date().toISOString(), components,

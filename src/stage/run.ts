@@ -6,6 +6,7 @@ import { portFailure, probe, reservedPortRange } from "../web/control";
 import { processesIn, processInfo } from "../process-info";
 import { launchEnv } from "../staging";
 import { RelayError } from "../errors";
+import { checkDate } from "./snapshot";
 import { Stage, stageError, type StagedCandidate, type StageState } from "./store";
 
 /* 시험 환경을 열고 닫는다. 시험 프로세스에만 환경 변수를 주고, 운영의 PATH·전역 변수·프로세스는 건드리지 않는다. */
@@ -52,7 +53,12 @@ export async function running(stage: Stage, state: StageState): Promise<Running>
 
 /** 이 세대가 쓸 포트. 비어 있지 않으면 그다음을 쓴다. 이미 이 세대의 서버가 떠 있으면 그 포트다. */
 async function choosePort(stage: Stage, state: StageState, generation: string): Promise<{ port: number; already: boolean }> {
-  const first = stage.port(generation), taken = productionPorts();
+  const first = stage.port(generation), taken = [...productionPorts()];
+  // 서비스와 DB는 화면보다 늦게 뜬다. 아직 비어 있어도 이 세대에 배정한 포트는 비워 둔다.
+  for (const [file, key] of [["service.json", "port"], ["database.json", "databasePort"]]) {
+    const location = path.join(stage.data(generation), "local", file);
+    if (existsSync(location)) taken.push(JSON.parse(readFileSync(location, "utf8"))[key]);
+  }
   for (let port = first; port < Math.min(first + 40, 65536); port += 1) {
     if (taken.includes(port)) continue;
     const found = await probe(url(port), 800);
@@ -79,6 +85,8 @@ export async function openStage(stage: Stage, options: { web?: boolean } = {}): 
   if (!state.candidate) return refuse("고른 후보가 없습니다. relay stage use <후보ID>로 고르세요.");
   const candidate = stage.candidate(state.candidate);
   const generation = state.generation ?? stage.activate(stage.createGeneration().generation).generation!;
+  const data = stage.generations().find(item => item.generation === generation);
+  if (data?.snapshot) checkDate(data.takenAt ?? "");
   const now = await running(stage, state);
   if (now.server !== null && now.generation !== generation) refuse("다른 자료 세대의 시험 서버가 돌고 있습니다. relay stage close로 닫은 뒤 여세요.");
   const { port, already } = await choosePort(stage, state, generation);
@@ -130,6 +138,9 @@ export async function closeStage(stage: Stage, options: { force?: boolean } = {}
   }
   if (now.server !== null && now.generation && state.candidate) {
     try { await cli(stage, state.candidate, now.generation, ["web", "--close", "--port", String(stage.port(now.generation))]); } catch (error) { if (!options.force) throw error; }
+  }
+  if (generation && state.candidate && stage.generations().some(item => item.generation === generation && item.snapshot)) {
+    await cli(stage, state.candidate, generation, ["storage", "stop", "--database"]);
   }
   if (options.force) for (const item of processesIn(stage.at("releases"))) {
     if (item.pid === process.pid) continue;

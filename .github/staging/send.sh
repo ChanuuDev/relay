@@ -20,7 +20,7 @@ trap 'ssh "${args[@]}" "$to" "rm -rf -- $dir" >/dev/null 2>&1 || true; rm -rf "$
 scp -q "${args[@]}" "${files[@]}" "$to:$dir/" >/dev/null 2>&1
 image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/relay-api@$(jq -r .components.api.digest candidate.json)"
 printf '%s\n' "$STAGE_SITE" "$image" "$(jq -r .components.api.build candidate.json)" \
-  "$(jq -r .components.web.build candidate.json)" "$GITHUB_ACTOR" "$REGISTRY_TOKEN" |
+  "$(jq -r .components.web.build candidate.json)" "$(jq -r .id candidate.json)" "$GITHUB_ACTOR" "$REGISTRY_TOKEN" |
   ssh "${args[@]}" "$to" "cd '$dir' && bash install.sh" >review.enc 2>"$temp/status" || rc=$?
 grep -E '^(Available memory [0-9]+MB, disk [0-9]+MB|staging failed at [a-z]+|Staging API, database, HTTPS and web environment verified)$' "$temp/status" || true
 exit "${rc:-0}"

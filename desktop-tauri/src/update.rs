@@ -15,6 +15,29 @@ use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 static INSTALL: Mutex<()> = Mutex::new(());
 type Result<T> = std::result::Result<T, &'static str>;
 
+// Only the requesting window can cancel, and only until the helper is ready.
+static PREPARING: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
+
+pub fn cancel(window: &WebviewWindow) -> Result<()> {
+    let state = PREPARING.lock().map_err(|_| "helper")?;
+    let (owner, marker) = state.as_ref().ok_or("late")?;
+    if owner != window.label() {
+        return Err("denied");
+    }
+    std::fs::File::create_new(marker).map_err(|_| "helper")?;
+    Ok(())
+}
+
+struct Download(PathBuf);
+impl Drop for Download {
+    fn drop(&mut self) {
+        if let Ok(mut state) = PREPARING.lock() {
+            state.take();
+        }
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 fn idle(status: &Value) -> Result<()> {
     if status["idle"] != true {
         return Err("busy");
@@ -57,11 +80,20 @@ pub fn install(window: WebviewWindow, release: String) -> Result<()> {
         .collect();
     let shell = PathBuf::from(env::var_os("SystemRoot").ok_or("denied")?)
         .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "helper")?
+        .as_nanos();
+    let download =
+        Download(env::temp_dir().join(format!("relay-cancel-{}-{stamp}", std::process::id())));
+    *PREPARING.lock().map_err(|_| "helper")? =
+        Some((window.label().to_owned(), download.0.clone()));
     let mut child = Command::new(shell)
         .args(["-NoProfile", "-NonInteractive", "-EncodedCommand"])
         .arg(STANDARD.encode(script))
         .env("RELAY_UPDATE_PARENT", std::process::id().to_string())
         .env("RELAY_UPDATE_RELEASE", release)
+        .env("RELAY_UPDATE_CANCEL", &download.0)
         .env("RELAY_DATA_DIR", &trial.data)
         .env_remove("RELAY_RELEASE_FILE")
         .env_remove("PSModulePath")
@@ -71,11 +103,28 @@ pub fn install(window: WebviewWindow, release: String) -> Result<()> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "helper")?;
-    let mut line = String::new();
-    BufReader::new(child.stdout.take().ok_or("helper")?)
-        .read_line(&mut line)
-        .map_err(|_| "helper")?;
-    if line.trim() != "ready" {
+    let reader = BufReader::new(child.stdout.take().ok_or("helper")?);
+    let mut ready = false;
+    for line in reader.lines() {
+        let line = line.map_err(|_| "helper")?;
+        if line.trim() == "ready" {
+            ready = true;
+            break;
+        }
+        if let Some(percent) = line
+            .strip_prefix("progress ")
+            .and_then(|n| n.trim().parse::<u8>().ok())
+        {
+            let _ = window.eval(&format!(
+                "dispatchEvent(new CustomEvent('relay:update-progress',{{detail:{percent}}}))"
+            ));
+        }
+    }
+    PREPARING.lock().map_err(|_| "helper")?.take();
+    if download.0.exists() {
+        return Err("cancelled");
+    }
+    if !ready {
         return Err("download");
     }
     let _opening = trial.opening.try_lock().map_err(|_| "busy")?;

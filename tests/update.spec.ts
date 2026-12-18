@@ -13,6 +13,9 @@ useFakeAgents({ prepare: releaseSite });
 const settings = (page: Page) => page.locator("#update-settings");
 test("Windows 설정에서 확인은 설치하지 않고 업데이트를 누른 릴리스만 재시도한다", async ({ page }) => {
   const calls: string[] = [];
+  await page.addInitScript(() => {
+    window.relayCancelUpdate = async () => { window.dispatchEvent(new Event("test-cancel")); };
+  });
   await page.exposeFunction("relayInstallUpdate", (release: string) => {
     calls.push(release);
     if (calls.length === 1) throw new Error("busy");
@@ -33,6 +36,10 @@ test("Windows 설정에서 확인은 설치하지 않고 업데이트를 누른 
   await button.click();
   await expect(button).toBeDisabled();
   await expect(panel.locator("#update-state")).toContainText("설치 파일");
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("relay:update-progress", { detail: 52 })));
+  await expect(panel.locator("#update-state")).toContainText("52%");
+  await panel.locator("#update-cancel").click();
+  await expect(panel.locator("#update-state")).toContainText("취소");
   expect(calls).toEqual(["r-2.12.0", "r-2.12.0"]);
 });
 const box = async (page: Page, selector: string) => (await page.locator(selector).first().boundingBox())!;

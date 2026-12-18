@@ -53,8 +53,14 @@ busy:
   Abort
 ready:
   SetOutPath "$INSTDIR"
-  File /oname=Relay.exe "target\release\relay-preview.exe"
-  File "target\release\WebView2Loader.dll"
+  ; Never truncate the running version's files if extraction is interrupted.
+  SetOverwrite on
+  File /oname=Relay.next.exe "target\release\relay-preview.exe"
+  File /oname=WebView2Loader.next.dll "target\release\WebView2Loader.dll"
+  System::Call 'Kernel32::MoveFileExW(w "$INSTDIR\WebView2Loader.next.dll", w "$INSTDIR\WebView2Loader.dll", i 9) i.r0'
+  StrCmp $0 0 busy
+  System::Call 'Kernel32::MoveFileExW(w "$INSTDIR\Relay.next.exe", w "$INSTDIR\Relay.exe", i 9) i.r0'
+  StrCmp $0 0 busy
   CreateShortcut "$SMPROGRAMS\Relay.lnk" "$INSTDIR\Relay.exe"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${ARP}" "DisplayName" "Relay"
@@ -76,6 +82,8 @@ busy:
   MessageBox MB_OK|MB_ICONSTOP "Exit Relay before uninstalling." /SD IDOK
   Abort
 cleanup:
+  Delete "$INSTDIR\Relay.next.exe"
+  Delete "$INSTDIR\WebView2Loader.next.dll"
   Delete "$SMPROGRAMS\Relay.lnk"
   ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Relay"
   StrCmp $0 '"$INSTDIR\Relay.exe" --hidden' 0 +2
