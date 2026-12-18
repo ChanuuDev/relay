@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { PGlite } from "@electric-sql/pglite";
 import { checkSchema, restoreRows, sanitize, seal, tables, unseal, type Rows } from "../src/stage/snapshot";
 import columns from "../src/stage/columns.json";
@@ -56,6 +57,50 @@ test("활성 실행·예약과 운영 기기·경로를 제거한다", () => {
   expect(item.rows.bot_runs[0].state).toBe("interrupted");
   expect(item.rows.bot_schedules[0].enabled).toBe(false);
 });
+test("파일 참조의 원본 크기와 형식을 대조하고 복원 전에 바이트를 다시 검증한다", () => {
+  const rows = sample();
+  const data = readFileSync("src/web/public/icons/stage/app-192.png"), id = createHash("sha256").update(data).digest("hex");
+  rows.note_images.push({ id, type: "image/png", size: data.length, data: "\\x" + data.toString("hex") });
+  rows.notes[0].file = { format: "image", type: "image/png", size: 99, blob: id };
+  expect(() => sanitize(structuredClone(rows), now, data)).toThrow();
+  rows.notes[0].file = { format: "image", type: "image/png", size: data.length, blob: id };
+  const item = sanitize(rows, now, data);
+  expect(item.rows.notes[0].file).toMatchObject({ blob: item.rows.note_images[0].id, size: item.rows.note_images[0].size });
+  item.rows.note_images[0].size = 999;
+  expect(() => unseal(seal(item, key), key)).toThrow();
+});
+
+test("담당 봇이 있는 안건 연결과 이벤트 예약의 참조를 보존한다", () => {
+  const rows = sample();
+  rows.native_bots.push({ id: "bot", enabled: true });
+  rows.chat_rooms.push({ id: "room", host_bot_id: "bot" });
+  rows.chat_room_agendas.push({ room_id: "room", links: [{ kind: "note", id: "old", title: "private", bot: { botId: "bot", name: "private" } }] });
+  rows.bot_schedules.push({ bot_id: "bot", enabled: true, rule: { kind: "event", on: { type: "task", statuses: ["doing"], project: null } } });
+  const copy = unseal(seal(sanitize(rows, now, Buffer.alloc(0)), key), key).rows;
+  expect(copy.chat_room_agendas[0].links).toMatchObject([{ id: copy.notes[0].id, bot: { botId: copy.native_bots[0].id } }]);
+  expect(copy.bot_schedules[0].enabled).toBe(false);
+  expect(copy.bot_schedules[0].rule).toMatchObject({ on: { statuses: ["doing"] } });
+});
+
+test("누락된 업무 참조와 정제본의 미등록 표·열·JSON·실행 자격을 거절한다", () => {
+  const rows = sample();
+  rows.tasks.push({ id: "task", notes: ["missing"] });
+  expect(() => sanitize(rows, now, Buffer.alloc(0))).toThrow();
+  for (const change of [
+    (copy: Rows) => Object.assign(copy, { api_tokens: [] }),
+    (copy: Rows) => { copy.notes[0].extra = true; },
+    (copy: Rows) => { copy.notes[0].file = { format: "text", extra: true }; },
+    (copy: Rows) => { copy.bot_profiles.push({ secret_json: { token: "private" } }); },
+    (copy: Rows) => { copy.chat_threads.push({ state: "working" }); },
+    (copy: Rows) => { copy.chat_messages.push({ attachments: [{ kind: "note", id: "missing" }] }); },
+  ]) {
+    const item = sanitize(sample(), now, Buffer.alloc(0));
+    change(item.rows);
+    for (const table of tables) item.report[table] = item.rows[table].length;
+    expect(() => unseal(seal(item, key), key)).toThrow();
+  }
+});
+
 test("현재 PostgreSQL 스키마에 정제본을 넣고 새 소유자와 메모 참조를 검증한다", async () => {
   const db = new PGlite();
   try {

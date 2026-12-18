@@ -71,6 +71,34 @@ test("후보를 시험 자리에 두고 열고 바꾸고 지워도 운영 홈은
   expect(everyday()).toEqual(before);
 }, 90_000);
 
+test("같은 포트에 새 세대를 열어도 이전 탭이 보낸 쓰기를 거절한다", async () => {
+  const stage = new Stage(), item = await stage.install(from), port = await freePort();
+  stage.use(item.id);
+  async function start(name: string) {
+    stage.activate(stage.createGeneration(name).generation);
+    stage.setPort(name, port);
+    const opened = await openStage(stage, { web: true });
+    expect(opened.port).toBe(port);
+    const html = await (await fetch(opened.url)).text();
+    return { url: opened.url, tag: html.match(/data-generation="([a-z0-9]+)"/)?.[1] };
+  }
+  try {
+    const previous = await start("gen-a");
+    await closeStage(stage);
+    const current = await start("gen-b");
+    const post = (tag?: string) => fetch(current.url + "/api/v1/update", {
+      method: "POST", headers: { Origin: current.url, "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin",
+        ...(tag ? { "Relay-Generation": tag } : {}) }, body: "{}",
+    });
+    expect((await post(previous.tag)).status).toBe(409);
+    expect((await post()).status).toBe(409);
+    expect(previous.tag).toBeTruthy();
+    expect(current.tag).not.toBe(previous.tag);
+    // 현재 화면의 요청은 본문 검사까지 도달한다.
+    expect((await post(current.tag)).status).toBe(400);
+  } finally { await closeStage(stage); }
+}, 90_000);
+
 test("운영 포트나 남의 서버가 쓰는 포트는 비우지 않고 다음 포트를 쓴다", async () => {
   const stage = new Stage(), item = await stage.install(from);
   stage.use(item.id); stage.activate(stage.createGeneration("gen-a").generation);

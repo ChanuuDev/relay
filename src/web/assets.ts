@@ -101,7 +101,10 @@ export const buildId = Bun.hash(`${html as unknown as string}\0${dockHtml as unk
 export const mermaidFrameHtml = mermaidFrame as unknown as string;
 
 /** HTML의 환경 자리(`relay-environment`)를 채운다. 화면은 이 값으로 시험 환경인지 안다(lib/environment.ts). 호스팅한 시험 화면은 nginx가 같은 자리를 채운다. */
-export const pageFor = (body: string, environment: string) => (environment === "staging" ? body.replace('name="relay-environment" content=""', 'name="relay-environment" content="staging"') : body);
+export const pageFor = (body: string, environment: string, generation?: string) => {
+  const tag = generation ? ` data-generation="${generation}"` : "";
+  return environment === "staging" ? body.replace('name="relay-environment" content=""', 'name="relay-environment" content="staging"' + tag) : body;
+};
 
 /** 독바 화면 하나. 무슨 창인지는 <html>에 적는다(styles.css의 html[data-dock-…]). */
 const dockPage = (mark: string, title: string): Asset => ({ body: (dockHtml as unknown as string).replace("%RELAY_BUILD%", buildId).replace("data-dock-window", mark).replace("Relay 독바", title), type: "text/html; charset=utf-8" });

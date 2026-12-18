@@ -20,7 +20,9 @@ try {
     $lock = [IO.File]::Open($file, 'Open', 'Read', 'Read')
     if ((Get-FileHash -InputStream $lock -Algorithm SHA256).Hash -ne $expected.hash) { exit 1 }
     [Console]::WriteLine('ready')
-    if ([Console]::ReadLine() -cne 'install') { exit 0 }
+    if ([Console]::ReadLine() -cnotmatch '^install (visible|hidden) ([a-z0-9,-]*)$') { exit 0 }
+    $restartArgs = @("--restore-apps=$($Matches[2])")
+    if ($Matches[1] -eq 'hidden') { $restartArgs += '--hidden' }
     if (!$parent.WaitForExit(30000)) { exit 1 }
     $restart = $true
     Remove-Item Env:RELAY_SKIP_HOOK_INSTALL,Env:RELAY_UPDATE_RELEASE,Env:RELAY_UPDATE_PARENT,Env:RELAY_UPDATE_CANCEL -ErrorAction SilentlyContinue
@@ -34,7 +36,7 @@ try {
     Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
     try { [IO.Directory]::Delete($folder, $false) } catch { }
     if ($restart) {
-        if (Test-Path -LiteralPath $app) { Start-Process -FilePath $app }
+        if (Test-Path -LiteralPath $app) { Start-Process -FilePath $app -ArgumentList $restartArgs }
         if (!$installed) {
             Add-Type -AssemblyName System.Windows.Forms
             [void][Windows.Forms.MessageBox]::Show('업데이트를 완료하지 못했습니다. Relay 설정에서 버전을 다시 확인하세요.', 'Relay')

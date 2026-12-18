@@ -3,7 +3,7 @@ import { startAgent } from "../remote/agent";
 import { remoteHandler } from "../remote/web";
 import type { Config } from "../config";
 import { openDatabase } from "../db/database";
-import { checkServe, environment } from "../environment";
+import { checkServe, environment, readDataMark } from "../environment";
 import { errorBody, RelayError } from "../errors";
 import { trialAllows } from "../staging";
 import { SessionRepository } from "../session/session.repository";
@@ -111,6 +111,8 @@ export interface Features {
 export function handler(service: SessionService | null, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots, notify, update, hasActiveWork }: Features = {}) {
   // 보안 헤더에 이 프로세스의 ID를 더한다. `relay web --close`가 이 값으로 종료할 서버를 찾는다.
   const pid = identityHeaders();
+  const data = environment().mark && readDataMark(config.dataDirectory);
+  const generation = data ? Bun.hash(JSON.stringify([data.id, data.generation, data.createdAt])).toString(36) : undefined;
   const headers = { ...securityHeaders(config.webPort), ...pid };
   const failed = (error: unknown, allow?: string) => {
     const failure = error instanceof RelayError ? error : new RelayError("INTERNAL_ERROR", "요청 처리 중 오류가 발생했습니다.", 5, 500);
@@ -356,7 +358,7 @@ export function handler(service: SessionService | null, config: Config, { notes,
       const asset = assets.get(/^\/sessions\/[^/]+$/.test(url.pathname) ? "/" : url.pathname);
       if (!asset) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
       if ("file" in asset) return new Response(Bun.file(asset.file), { headers: { ...headers, "Content-Type": asset.type, "Cache-Control": asset.cache } });
-      return new Response(asset.type.startsWith("text/html") ? pageFor(asset.body, environment().kind) : asset.body, { headers: { ...headers, "Content-Type": asset.type } });
+      return new Response(asset.type.startsWith("text/html") ? pageFor(asset.body, environment().kind, generation) : asset.body, { headers: { ...headers, "Content-Type": asset.type } });
     } catch (error) { return failed(error, allow); }
   };
   /** 블루프린트·봇·전달 API. 로컬 SQLite 저장소와 다중 봇 레지스트리로 처리한다. */
@@ -510,10 +512,16 @@ export function handler(service: SessionService | null, config: Config, { notes,
   };
   const route = config.mode === "remote" ? remoteHandler(config, local, index?.host, blueprints?.registry, () => update?.poke()) : local;
   const serve = update ? (request: Request) => { const url = new URL(request.url); return url.pathname === UPDATE_PATH ? serveUpdate(request, url) : route(request); } : route;
-  if (!hasActiveWork) return serve;
+  if (!hasActiveWork && !generation) return serve;
   return (request: Request) => {
+    // 같은 포트로 돌아온 이전 탭의 저장은 로컬·원격 처리기에 넘기기 전에 막는다.
+    if (generation && !["GET", "HEAD"].includes(request.method) &&
+        (request.headers.has("sec-fetch-site") || request.headers.has("Relay-Generation")) &&
+        request.headers.get("Relay-Generation") !== generation) {
+      return failed(new RelayError("ENVIRONMENT_MISMATCH", "시험 자료가 바뀌었습니다. 작성한 내용을 복사한 뒤 새로고침하세요.", 2, 409));
+    }
     const response = serve(request);
-    if (request.method !== "GET" || !request.url.endsWith("/api/v1/health")) return response;
+    if (!hasActiveWork || request.method !== "GET" || !request.url.endsWith("/api/v1/health")) return response;
     return Promise.resolve(response).then(result => {
       if (result.ok) {
         let activity = "unknown";

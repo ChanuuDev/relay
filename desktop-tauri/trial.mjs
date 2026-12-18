@@ -2665,7 +2665,8 @@ async function liveCheck() {
   );
   const debug = await port();
   const endpoint = "http://127.0.0.1:" + debug;
-  const app = launch("desktop-tauri/target/debug/relay-preview.exe", [], {
+  const args = upgrade ? ["--restore-apps=notes"] : [];
+  const app = launch("desktop-tauri/target/debug/relay-preview.exe", args, {
     RELAY_DATA_DIR: data,
     RELAY_TAURI_PROFILE: liveProfile,
     RELAY_CLI_PATH: cli,
@@ -2700,7 +2701,8 @@ async function liveCheck() {
   const afterHealth = await fetch(base + "/api/v1/health", { redirect: "manual" });
   assert.equal(Number(afterHealth.headers.get("Relay-Pid")), serverPid);
   // 팝아웃 창과 서버 설정(manage_server) 동작 확인
-  assert.equal(await main.evaluate(() => window.relayPreview.open("notes")), "opened");
+  if (upgrade) await wait(() => find("/?window=notes"), "restored notes");
+  assert.equal(await main.evaluate(() => window.relayPreview.open("notes")), upgrade ? "focused" : "opened");
   const notes = await wait(() => find("/?window=notes"), "live notes");
   await notes.locator('[data-shell="popout"]').waitFor({ timeout: 7000 });
   await main.evaluate(() => window.__TAURI_INTERNALS__.invoke("show_port", {}));

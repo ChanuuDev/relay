@@ -19,9 +19,13 @@ type Result<T> = std::result::Result<T, &'static str>;
 static PREPARING: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
 
 pub fn cancel(window: &WebviewWindow) -> Result<()> {
+    cancel_for(window.label())
+}
+
+fn cancel_for(label: &str) -> Result<()> {
     let state = PREPARING.lock().map_err(|_| "helper")?;
     let (owner, marker) = state.as_ref().ok_or("late")?;
-    if owner != window.label() {
+    if owner != label {
         return Err("denied");
     }
     std::fs::File::create_new(marker).map_err(|_| "helper")?;
@@ -48,8 +52,12 @@ fn idle(status: &Value) -> Result<()> {
     Ok(())
 }
 
+fn install_guard() -> Result<std::sync::MutexGuard<'static, ()>> {
+    INSTALL.try_lock().map_err(|_| "busy")
+}
+
 pub fn install(window: WebviewWindow, release: String) -> Result<()> {
-    let _install = INSTALL.try_lock().map_err(|_| "busy")?;
+    let _install = install_guard()?;
     let app = window.app_handle();
     let trial = app.state::<Trial>();
     let path = PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("denied")?)
@@ -152,6 +160,20 @@ pub fn install(window: WebviewWindow, release: String) -> Result<()> {
             }
         }
         idle(&runtime.status().map_err(|_| "server")?)?;
+        // Pass only window roles to the one restart, never URLs or document contents.
+        let visible = frozen
+            .iter()
+            .any(|page| role(page) == "main" && page.is_visible().unwrap_or(true));
+        let apps = frozen
+            .iter()
+            .filter_map(|page| role(page).strip_prefix("app-"))
+            .filter(|id| crate::valid(id))
+            .collect::<Vec<_>>()
+            .join(",");
+        let install = format!(
+            "install {} {apps}\r\n",
+            if visible { "visible" } else { "hidden" }
+        );
         app.state::<Windows>().save_open(app);
         // 설치 파일이 기존 서버의 포트와 자료 폴더를 보존해 재시작한다.
         runtime.on_quit(true).map_err(|_| "server")?;
@@ -159,7 +181,7 @@ pub fn install(window: WebviewWindow, release: String) -> Result<()> {
             .stdin
             .take()
             .ok_or("helper")?
-            .write_all(b"install\r\n")
+            .write_all(install.as_bytes())
             .map_err(|_| "helper")?;
         app.exit(0);
         Ok(())
@@ -170,6 +192,27 @@ pub fn install(window: WebviewWindow, release: String) -> Result<()> {
         }
     }
     result
+}
+
+#[test]
+fn concurrent_window_update_and_cancel() {
+    let first = install_guard().unwrap();
+    let download =
+        Download(env::temp_dir().join(format!("relay-test-cancel-{}", std::process::id())));
+    *PREPARING.lock().unwrap() = Some(("p1-main".into(), download.0.clone()));
+    std::thread::spawn(|| {
+        assert_eq!(install_guard().unwrap_err(), "busy");
+        assert_eq!(cancel_for("p1-app-settings"), Err("denied"));
+    })
+    .join()
+    .unwrap();
+    assert!(!download.0.exists());
+    cancel_for("p1-main").unwrap();
+    assert!(download.0.exists());
+    drop(download);
+    assert_eq!(cancel_for("p1-main"), Err("late"));
+    drop(first);
+    assert!(install_guard().is_ok());
 }
 
 #[test]

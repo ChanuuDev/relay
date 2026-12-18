@@ -1,5 +1,5 @@
 # Run in a separate PowerShell process. Build the release and installer files first.
-param([string]$PreviousCli)
+param([string]$PreviousCli, [string]$PreviousApp)
 $ErrorActionPreference = 'Stop'
 $compiler = if ($env:MAKENSIS) { $env:MAKENSIS } else { 'makensis.exe' }
 $version = (Get-Content -Raw (Join-Path $PSScriptRoot 'package.json') | ConvertFrom-Json).version
@@ -30,6 +30,7 @@ function Assert-SameFile($first, $second) {
     Assert-Trial ((Get-FileHash -LiteralPath $first).Hash -eq (Get-FileHash -LiteralPath $second).Hash) "File mismatch: $first"
 }
 Assert-Trial (!(Test-Path -LiteralPath $key) -and !(Test-Path -LiteralPath $root)) 'Trial collision'
+if ($PreviousApp) { $PreviousApp = (Resolve-Path -LiteralPath $PreviousApp).Path }
 if ($PreviousCli) { $PreviousCli = (Resolve-Path -LiteralPath $PreviousCli).Path }
 [void][IO.Directory]::CreateDirectory($homeDir)
 $env:RELAY_USER_HOME = $homeDir
@@ -54,6 +55,15 @@ try {
         Replace('Software\Microsoft\Windows\CurrentVersion\Run', "$registry\Run").
         Replace('File "install-bundle.ps1"', "File `"$root\install-bundle.ps1`"")
     Assert-Trial ($source -notmatch 'LOCALAPPDATA|SMPROGRAMS|CurrentVersion|File "install-bundle.ps1"|\$\{OUT\}\\Relay-Setup') 'Unisolated NSIS destination'
+    if ($PreviousApp) {
+        # Pause only the isolated trial installer between the DLL and app swaps.
+        $swap = '  System::Call ''Kernel32::MoveFileExW(w "$INSTDIR\Relay.next.exe"'
+        Assert-Trial ($source.Contains($swap)) 'App swap not found'
+        $gate = @('  IfFileExists "$INSTDIR\pause-update" 0 resume_trial',
+            '  FileOpen $0 "$INSTDIR\before-swap" w', '  FileClose $0',
+            '  Sleep 60000', 'resume_trial:', '') -join [Environment]::NewLine
+        $source = $source.Replace($swap, $gate + $swap)
+    }
     $helper = (Get-Content -Raw install-bundle.ps1).Replace('$HOME ', '$env:RELAY_USER_HOME ').
         Replace('(Join-Path $env:LOCALAPPDATA ''Programs\RelayTauri\Relay.exe'')', "'$exe'").
         Replace('Join-Path $env:LOCALAPPDATA ''Programs\RelayTauri\Relay.exe''', "'$exe'").
@@ -104,9 +114,32 @@ try {
         Write-Output 'Unpublished setup refused OK'
     }
     $env:RELAY_RELEASE_FILE = $list
+    if ($PreviousApp) {
+        Assert-Trial ((Get-FileHash $PreviousApp).Hash -ne (Get-FileHash $exe).Hash) 'Expected a different previous app'
+        Copy-Item -LiteralPath $PreviousApp -Destination $exe -Force
+        [void](New-Item -ItemType File -Path "$app\pause-update")
+        $trial = Start-Process -FilePath $setup -ArgumentList '/S' -WindowStyle Hidden -PassThru
+        try {
+            for ($i = 0; $i -lt 600 -and !$trial.HasExited; $i++) {
+                if (Test-Path -LiteralPath "$app\before-swap") { break }
+                Start-Sleep -Milliseconds 100
+            }
+            Assert-Trial (!$trial.HasExited -and (Test-Path -LiteralPath "$app\before-swap")) 'Did not reach app swap'
+        } finally {
+            if (!$trial.HasExited) { $trial.Kill() }
+            $trial.WaitForExit()
+        }
+        Assert-SameFile $exe $PreviousApp
+        Assert-SameFile "$app\Relay.next.exe" "$release\relay-preview.exe"
+        Assert-Trial ((Get-FileHash $marker).Hash -eq $original) 'Interruption changed user data'
+        Remove-Item -LiteralPath "$app\pause-update", "$app\before-swap"
+        Write-Output 'Interrupted before app swap, previous app and profile retained OK'
+    }
     Invoke-SetupTrial $setup $true
     Assert-SameFile $cli $bundle
     Assert-SameFile $exe "$release\relay-preview.exe"
+    Assert-SameFile "$app\WebView2Loader.dll" "$release\WebView2Loader.dll"
+    Assert-Trial (!(Test-Path -LiteralPath "$app\Relay.next.exe")) 'Incomplete app swap'
     Write-Output 'Locked update refused before CLI replacement, retry OK'
 
     [void](New-Item -Path "$key\Run" -Force)

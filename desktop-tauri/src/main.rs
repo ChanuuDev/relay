@@ -808,14 +808,20 @@ fn open_shell(
     grant(app, port)?;
     pins::icons::start(app);
     let hidden = env::args_os().any(|a| a == "--hidden" || a == "--trial-login");
+    let restore = env::args_os().find_map(|arg| {
+        arg.to_str()?
+            .strip_prefix("--restore-apps=")
+            .map(str::to_owned)
+    });
     let ready = tray::start(app);
     let background = hidden
         && ready
             .recv_timeout(std::time::Duration::from_secs(2))
             .unwrap_or(false);
-    app.state::<Trial>()
-        .hidden
-        .store(background || dock_mode, Ordering::Release);
+    app.state::<Trial>().hidden.store(
+        background || (dock_mode && restore.is_none()),
+        Ordering::Release,
+    );
     let labels: &[&str] = if hidden || env::var_os("RELAY_TRIAL_FIVE_WINDOWS").is_none() {
         &["main", "dock"]
     } else {
@@ -823,6 +829,11 @@ fn open_shell(
     };
     for label in labels {
         create(app, label).map_err(std::io::Error::other)?;
+    }
+    if let Some(apps) = restore {
+        for id in apps.split(',').filter(|id| valid(id)).take(32) {
+            let _ = open(app, id);
+        }
     }
     shell::watch_edge(app);
     Ok(())
