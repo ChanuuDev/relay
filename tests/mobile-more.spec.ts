@@ -688,10 +688,10 @@ test("messenger: 대화방을 만들어 매니저에게 말하고, 받을 봇을
   const room = (await api<{ items: Array<{ id: string; name: string }> }>("/api/v1/chats/rooms")).items.find((item) => item.name === "결제 검토")!;
   await shot(page, "messenger-room"); await fits(page);
 
-  // 지목이 없으면 매니저가 받고, 첫 말로 안건이 열린다.
+  // 첫 말은 대기 중인 봇들이 받고, 안건이 열린다.
   const input = view.getByLabel("방에 보낼 말"), send = view.getByRole("button", { name: "보내기", exact: true }), replies = view.locator('.chat-msg[data-role="assistant"]');
   await input.fill("결제 흐름을 정리해 줘"); await send.tap();
-  await expect(replies).toHaveCount(1);
+  await expect(replies).toHaveCount(2);
   await roomSettled(page, room.id);
   await expect(replies.first().locator(".chat-msg-name")).toHaveText("기획 봇");
   await expect(view.locator(".msgr-agenda")).toContainText("안건 #1");
@@ -705,9 +705,9 @@ test("messenger: 대화방을 만들어 매니저에게 말하고, 받을 봇을
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await input.fill("구현 범위는?"); await send.tap();
-  await expect(replies).toHaveCount(2);
+  await expect(replies).toHaveCount(3);
   await roomSettled(page, room.id);
-  await expect(replies.nth(1).locator(".chat-msg-name")).toHaveText("개발 봇");
+  await expect(replies.nth(2).locator(".chat-msg-name")).toHaveText("개발 봇");
   await shot(page, "messenger-talk"); await fits(page);
 
   // 안건 종료: 결과가 대화에 남는다.
@@ -726,7 +726,7 @@ test("messenger: 대화방을 만들어 매니저에게 말하고, 받을 봇을
   await expect(left(page).locator(".msgr-room")).toHaveText([/결제 검토/, /주간 회의/]);
   await shot(page, "messenger-left");
   await left(page).locator(".msgr-room", { hasText: "주간 회의" }).tap(); await closed(page);
-  await expect(view.locator(".msgr-welcome")).toContainText("말을 보내면 매니저 기획 봇이 받습니다");
+  await expect(view.locator(".msgr-welcome")).toContainText("첫 메시지는 대기 중인 봇들이 받습니다");
 
   // 안건 띠의 톱니로 설정을 열어 이름을 바꾸고 방을 지운다.
   await view.getByRole("button", { name: "대화방 설정" }).tap();
@@ -750,7 +750,7 @@ test("messenger-stop: 오래 걸리는 답을 그 답의 단추로 멈춘다", a
   await openMobile(page); await goApp(page, "Messenger", "messenger");
   const view = appView(page, "messenger"), replies = view.locator('.chat-msg[data-role="assistant"]');
   await expect(view.locator(".msgr-member")).toHaveText(["기획 봇", "개발 봇"]);
-  await view.getByLabel("방에 보낼 말").fill("#slow 오래 걸리는 일");
+  await view.getByLabel("방에 보낼 말").fill("기획봇 #slow 오래 걸리는 일");
   await view.getByRole("button", { name: "보내기", exact: true }).tap();
   await expect(replies.first()).toHaveAttribute("data-state", "working");
   await expect(view.locator(".msgr-member[data-busy]")).toHaveText("기획 봇");

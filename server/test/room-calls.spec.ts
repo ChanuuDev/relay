@@ -50,12 +50,50 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
   const call = (plan: ExecutionPlan, kind: "assign" | "ask", to: string, text: string, extra: Record<string, unknown> = {}) => self(plan, { action: "call", kind, to, text, wait: false, requestId: requestId(), ...extra });
   const rows = async (query: ReturnType<typeof sql>): Promise<Record<string, unknown>[]> => (await t.db.execute(query) as unknown as { rows: Record<string, unknown>[] }).rows;
 
+  it("자연어 호명과 참여 봇 간 질문은 매니저를 거치지 않고, 의결 요청만 매니저가 열어 한 번 받는다", async () => {
+    const { room } = await makeRoom();
+    const first = await said(room.id, "개발봇 인사해");
+    expect(first.messages[1]?.to?.map((bot) => bot.botId)).toEqual([B]);
+    const dev = await begin();
+    expect(dev.text).toContain("매니저를 거치지 않고");
+    const poll = { action: "poll", question: "어느 쪽으로 할까요?", options: ["유지", "교체"] };
+    expect((await self(dev, poll)).status).toBe(403);
+    expect((await call(dev, "ask", C, "검토해 주세요", { wait: true })).status).toBe(200);
+    const review = await begin();
+    expect(review.botId).toBe(C);
+    await finish(review, "유지");
+    await finish(dev, "검토 완료");
+    await said(room.id, "기획 봇, 의결 부탁해");
+    const host = await begin();
+    expect(host.botId).toBe(A);
+    expect(host.text).toContain("relay room poll");
+    expect((await self(host, poll)).status).toBe(200);
+    expect((await self(host, poll)).status).toBe(409);
+    await finish(host, "결정을 기다립니다.");
+    const now = await detail(room.id);
+    expect(now.room.asking).toBe(true);
+    const question = now.messages.find((item) => item.notice?.kind === "poll")!;
+    const answer = { pollId: question.id, agenda: { id: question.agendaId }, to: [A], text: "유지", attachments: [] };
+    const post = (text: string) => t.post(`/api/v1/chats/rooms/${room.id}/messages`, { ...answer, text, requestId: requestId() });
+    const results = await Promise.all([post("유지"), post("교체")]);
+    expect(results.map((res) => res.status).sort()).toEqual([201, 409]);
+    const received = await begin();
+    expect(received.botId).toBe(A);
+    expect(received.text).toContain("사용자 답변: " + (results[0]!.status === 201 ? "유지" : "교체"));
+    expect((await detail(room.id)).room.asking).toBeUndefined();
+    expect((await self(received, poll)).status).toBe(200);
+    expect((await self(received, { action: "agenda-done" })).status).toBe(200);
+    const closed = await detail(room.id);
+    expect(closed.messages.filter((item) => item.notice?.kind === "poll").at(-1)?.notice).toMatchObject({ cancelled: true });
+    expect(closed.room.asking).toBeUndefined();
+  });
+
   it("매니저가 일을 맡기면 맡은 봇이 방의 차례로 받고, 끝나면 결과가 매니저의 새 차례로 돌아온다. 새 일을 맡기는 것은 매니저만 한다", async () => {
     const { room } = await makeRoom();
     await said(room.id, "결제 실패를 고쳐 주세요.");
     const host = await begin();
     expect(host.text).toContain("relay room assign");
-    expect(host.text).toContain("지원자를 구하면 `relay room ask");
+    expect(host.text).toContain("매니저를 거치지 않고 `relay room ask");
     const order = { action: "call", kind: "assign", to: "개발 봇", text: "결제 재시도 로직을 고쳐 주세요.", wait: false, requestId: "call-req-0001" };
     const made = await self(host, order);
     expect(made.status, JSON.stringify(made.body)).toBe(200);

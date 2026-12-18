@@ -28,6 +28,7 @@ type Scene = { room: RoomRow; space: SpaceRow | null; members: readonly Member[]
 type Order = { requestId: string; hash: string; kind: "chat" | "schedule"; text: string; attachments: ChatAttachment[]; lead: string; occurrence?: { scheduleId: string; plannedAt: Date } | null };
 type Member = { botId: string; position: number; bot: BotRow | null };
 
+const pendingPoll = () => and(eq(chatRoomMessages.role, "notice"), sql`${chatRoomMessages.notice}->>'kind' = 'poll' AND ${chatRoomMessages.notice}->>'answer' IS NULL AND ${chatRoomMessages.notice}->>'cancelled' IS NULL`);
 const LIVE = ["preparing", "queued", "starting", "accepted", "uncertain"];
 /** 화면에 한 번에 보이는 말의 수와, 봇에게 건네는 「그사이 오간 말」의 크기. */
 const SHOWN = 500;
@@ -70,6 +71,11 @@ export class RoomService {
       if (!room) throw notFound("대화방");
       const agendas = await tx.select().from(chatRoomAgendas).where(and(eq(chatRoomAgendas.userId, userId), eq(chatRoomAgendas.roomId, id))).orderBy(asc(chatRoomAgendas.number));
       const lines = (await tx.select().from(chatRoomMessages).where(inRoom(room)).orderBy(desc(chatRoomMessages.seq)).limit(SHOWN)).reverse();
+      // 긴 논의에서도 미결 질문은 다시 열 수 있어야 한다.
+      if (lines.length === SHOWN) {
+        const prior = await tx.select().from(chatRoomMessages).where(and(inRoom(room), pendingPoll(), sql`${chatRoomMessages.seq} < ${lines[0]!.seq}`)).orderBy(asc(chatRoomMessages.seq));
+        lines.unshift(...prior);
+      }
       return { schemaVersion: 1 as const, revision: await revisionOf(tx, userId), room: (await this.views(tx, userId, [room]))[0]!, agendas: await this.agendaViews(tx, userId, agendas), messages: await this.lines(tx, room, lines), rules: await this.ruleViews(tx, room, agendas) };
     }, { isolationLevel: "repeatable read", accessMode: "read only" });
   }
@@ -137,6 +143,7 @@ export class RoomService {
         await tx.insert(chatRoomBots).values(bots.map((botId, position) => ({ userId, roomId: id, botId, position })));
       }
       if (patch.hostBotId && patch.hostBotId !== room.hostBotId) notices.push({ kind: "host-changed", from: room.hostBotId ? names.get(room.hostBotId) ?? null : null, to: names.get(patch.hostBotId) ?? null });
+      if (moving || notices.some((notice) => notice.kind === "host-changed")) await this.cancelPolls(tx, room);
       let seq = room.nextSeq;
       const at = new Date();
       for (const notice of notices) { await tx.insert(chatRoomMessages).values({ userId, roomId: id, id: newId("rmsg"), seq, role: "notice", notice, createdAt: at }); seq += 1; }
@@ -166,7 +173,7 @@ export class RoomService {
    * 받는 봇마다 그 봇의 이 방 실행 채팅에 차례를 접수하고, 답하는 중인 봇에게는 그 답에 말을 더한다. 같은 요청 번호로 다시 오면 한 번만 접수한다.
    */
   async say(userId: string, id: string, input: ChatRoomSay): Promise<ChatRoomDetail> {
-    const hash = digestOf("room-say", input.text, input.attachments, input.to ?? null, input.agenda ?? null);
+    const hash = digestOf(input.pollId ? `room-poll-${input.pollId}` : input.floor ? "room-floor" : "room-say", input.text, input.attachments, input.to ?? null, input.agenda ?? null);
     // 답하는 중인 봇에게는 먼저 말을 더한다(PC의 확인을 기다리므로 잠금 밖에서 한다). 그사이 답이 끝났으면 아래에서 새 차례로 보낸다.
     const steered = new Set<string>();
     const first = await this.db.transaction(async (tx) => {
@@ -175,6 +182,8 @@ export class RoomService {
       if (await this.replayed(tx, room, input.requestId, hash)) return null;
       const members = await this.members(tx, room);
       const targets = await this.targets(tx, room, members, input);
+      // 의결과 열린 대화는 실행 중인 차례에 끼워 넣지 않는다. 잠금 안에서 다시 확인한다.
+      if (input.pollId || input.floor) return [];
       const live: { botId: string; threadId: string; turnId: string; runId: string; agendaId: string }[] = [];
       for (const bot of targets) {
         const thread = await this.threadOf(tx, room, bot.id);
@@ -232,15 +241,29 @@ export class RoomService {
         await put({ role: "notice", agendaId: agenda.id, notice: { kind: "agenda-opened", by: { kind: "user" }, number: agenda.number, title: agenda.title } });
       }
 
+      let text = input.text;
+      if (input.pollId) {
+        const where = and(inRoom(room), eq(chatRoomMessages.id, input.pollId), eq(chatRoomMessages.agendaId, agenda.id), pendingPoll());
+        const [row] = await tx.select({ notice: chatRoomMessages.notice }).from(chatRoomMessages).where(where).limit(1);
+        const poll = row?.notice;
+        if (poll?.kind !== "poll" || poll.by.botId !== room.hostBotId || targets[0]?.id !== room.hostBotId)
+          throw new RelayError("CONFLICT", "이미 답했거나 지금은 유효하지 않은 질문입니다.", 2, 409);
+        await tx.update(chatRoomMessages).set({ notice: { ...poll, answer: text } }).where(where);
+        text = `의결 요청: ${poll.question}\n사용자 답변: ${text}`;
+      }
+      if ((input.floor || input.pollId) && (await this.busy(tx, room, targets.map((bot) => bot.id))).length)
+        throw roomBusy("받을 봇이 답하는 중입니다. 답이 끝나면 다시 보내 주세요.");
       const scene: Scene = { room, space, members, agenda, at, recap: await this.recap(tx, room) };
-      await put({ role: "user", agendaId: agenda.id, body: input.text, attachments: input.attachments, targets: targets.map((bot) => ({ botId: bot.id, name: bot.name })), steered: targets.every((bot) => steered.has(bot.id)), requestId: input.requestId, requestHash: hash });
+      await put({ role: "user", agendaId: agenda.id, body: text, attachments: input.attachments, targets: targets.map((bot) => ({ botId: bot.id, name: bot.name })), steered: targets.every((bot) => steered.has(bot.id)), requestId: input.requestId, requestHash: hash });
       const woken: string[] = [];
       for (const bot of targets) {
         if (steered.has(bot.id)) continue;
         const direct = Boolean(input.to?.length) || targets.length > 1 || bot.id !== room.hostBotId;
         const sent = await this.send(tx, scene, bot, {
-          requestId: `${input.requestId}-${bot.id}`.slice(0, 120), hash, kind: "chat", text: input.text, attachments: input.attachments,
-          lead: direct ? "사용자가 당신을 지목해 한 말입니다." : "사용자가 방에 한 말입니다. 매니저인 당신이 받습니다.",
+          requestId: `${input.requestId}-${bot.id}`.slice(0, 120), hash, kind: "chat", text, attachments: input.attachments,
+          lead: input.pollId ? "사용자가 의결에 답했습니다. 답변 범위 안에서만 진행하고, 계속 적용할 결정이면 방에 기록하세요."
+            : targets.length > 1 ? `같은 말을 받은 봇: ${targets.map((target) => target.name).join(", ")}. 같은 요청을 중복 전달하지 말고 각자 관점에서 직접 답하세요. 담당이 따로 정해지지 않은 변경·실행은 ${targets[0]!.name}만 맡고 나머지는 의견만 냅니다. 다른 봇의 답이나 의결이 남아 있으면 안건을 닫지 마세요.`
+            : direct ? "사용자가 당신을 지목해 한 말입니다." : "사용자가 방에 한 말입니다. 매니저인 당신이 받습니다.",
         });
         await put({ role: "bot", agendaId: agenda.id, botId: bot.id, botName: bot.name, threadId: sent.threadId, turnId: sent.turnId, replyId: sent.replyId });
         woken.push(sent.threadId);
@@ -510,6 +533,16 @@ export class RoomService {
       } else if (input.action === "invite") {
         done = await this.invite(tx, room, members, by, input.bot);
         members = await this.members(tx, room);
+      } else if (input.action === "poll") {
+        if (room.hostBotId !== input.botId) throw new RelayError("FORBIDDEN", "의결 요청은 매니저만 할 수 있습니다.", 2, 403);
+        const agenda = await pick(undefined);
+        if (agenda.state !== "open") throw new RelayError("CONFLICT", "이미 끝난 안건입니다.", 2, 409);
+        const [pending] = await tx.select({ id: chatRoomMessages.id }).from(chatRoomMessages)
+          .where(and(inRoom(room), eq(chatRoomMessages.agendaId, agenda.id), pendingPoll())).limit(1);
+        if (pending) throw new RelayError("CONFLICT", "이 안건에 아직 답을 기다리는 의결이 있습니다.", 2, 409);
+        await this.append(tx, room, [{ role: "notice", agendaId: agenda.id, notice: { kind: "poll", by, number: agenda.number, question: input.question, options: input.options } }]);
+        await bump(tx, userId);
+        done = "사용자에게 의결을 요청했습니다. 안건을 열어 둔 채 이번 답을 마치세요. 사용자 답변은 새 차례로 옵니다.";
       } else if (input.action === "decide") {
         const from = input.agenda === undefined ? (await agendas()).find((item) => item.id === turn?.agendaId) ?? null : await pick(input.agenda);
         const rule = await this.writeRule(tx, room, { kind: "decision", text: input.text, by, agendaId: from?.id ?? null });
@@ -585,6 +618,7 @@ export class RoomService {
   private async targets(tx: Db, room: RoomRow, members: readonly Member[], input: ChatRoomSay): Promise<BotRow[]> {
     const alive = members.filter((item) => item.bot).map((item) => ({ botId: item.botId, name: item.bot!.name }));
     const named = input.to?.length ? input.to : roomMentions(input.text, alive);
+    if (!input.to?.length && named.length > 1 && !input.text.includes("@")) throw new RelayError("INVALID_ARGUMENT", "이름이 겹칩니다. 받을 봇을 직접 골라 주세요.");
     if (named.length > MAX_ROOM_TARGETS) throw new RelayError("INVALID_ARGUMENT", `한 번에 ${MAX_ROOM_TARGETS}개 봇까지 부를 수 있습니다.`);
     const placed = room.spaceId ? await placedIn(tx, room.userId, room.spaceId) : null;
     if (named.length) return named.map((botId) => usable(members.find((item) => item.botId === botId), placed, false));
@@ -621,8 +655,14 @@ export class RoomService {
     return row!;
   }
 
+  private async cancelPolls(tx: Db, room: RoomRow, agendaId?: string) {
+    await tx.update(chatRoomMessages).set({ notice: sql`${chatRoomMessages.notice} || '{"cancelled":true}'::jsonb` })
+      .where(and(inRoom(room), pendingPoll(), agendaId ? eq(chatRoomMessages.agendaId, agendaId) : undefined));
+  }
+
   private async close(tx: Db, room: RoomRow, agenda: AgendaRow, by: ChatRoomActor, result: string | null) {
     const at = new Date();
+    await this.cancelPolls(tx, room, agenda.id);
     await tx.update(chatRoomAgendas).set({ state: "done", closedBy: by, result, closedAt: at }).where(and(eq(chatRoomAgendas.userId, room.userId), eq(chatRoomAgendas.roomId, room.id), eq(chatRoomAgendas.id, agenda.id)));
     const [now] = await tx.select().from(chatRooms).where(oneRoom(room.userId, room.id)).limit(1);
     await tx.insert(chatRoomMessages).values({ userId: room.userId, roomId: room.id, id: newId("rmsg"), seq: now!.nextSeq, role: "notice", agendaId: agenda.id, notice: { kind: "agenda-closed", by, number: agenda.number, title: agenda.title, result }, createdAt: at });
@@ -958,6 +998,9 @@ export class RoomService {
       .innerJoin(chatMessages, and(eq(chatMessages.userId, chatTurns.userId), eq(chatMessages.threadId, chatTurns.threadId), eq(chatMessages.id, chatTurns.replyId)))
       .where(and(eq(chatTurns.userId, userId), inArray(chatThreads.roomId, ids), inArray(chatTurns.state, LIVE), sql`(${chatTurns.state} = 'uncertain' OR COALESCE(jsonb_array_length(${chatMessages.activity}->'asks'), 0) > 0)`));
     const asking = new Set(asks.map((row) => `${row.roomId}\n${row.botId}`));
+    const polls = await tx.select({ roomId: chatRoomMessages.roomId, notice: chatRoomMessages.notice }).from(chatRoomMessages)
+      .where(and(eq(chatRoomMessages.userId, userId), inArray(chatRoomMessages.roomId, ids), pendingPoll()));
+    for (const { roomId, notice } of polls) if (notice?.kind === "poll") asking.add(`${roomId}\n${notice.by.botId}`);
     const queued = new Map((await tx.select({ roomId: chatRoomCalls.roomId, n: sql<number>`count(*)::int` }).from(chatRoomCalls).where(and(eq(chatRoomCalls.userId, userId), inArray(chatRoomCalls.roomId, ids), eq(chatRoomCalls.state, "waiting"))).groupBy(chatRoomCalls.roomId)).map((row) => [row.roomId, row.n]));
     const open = new Map((await tx.select({ roomId: chatRoomAgendas.roomId, n: sql<number>`count(*)::int` }).from(chatRoomAgendas).where(and(eq(chatRoomAgendas.userId, userId), inArray(chatRoomAgendas.roomId, ids), eq(chatRoomAgendas.state, "open"))).groupBy(chatRoomAgendas.roomId)).map((row) => [row.roomId, row.n]));
     return rows.map((row) => {
@@ -1051,13 +1094,16 @@ function prefaceOf(input: {
     // 봇에게서 제외한 자료가 있을 수 있어 이름은 싣지 않는다. 제외는 그 PC의 `relay room`이 가린다.
     ...(agenda.links.length ? [`이 안건에 이은 자료 ${agenda.links.length}개${mine ? `(당신이 담당 ${mine}개)` : ""}는 \`relay room\`으로 봅니다.`] : []),
   ];
-  if (host && who.length > 1) lines.push(
-    "사용자가 참여 봇의 의견을 듣거나 지원자를 구하면 `relay room ask \"봇 이름\" \"질문\"`으로 해당 봇에게 직접 묻습니다. 답을 대신 지어내지 않습니다. 단순히 모두를 부르는 인사만으로는 호출하지 않습니다.",
+  lines.push(
+    "사용자는 이름만 불러도 직접 대화할 수 있습니다. @는 선택 사항입니다. 다른 봇의 답을 대신 쓰지 말고, 필요하면 매니저를 거치지 않고 `relay room ask \"봇 이름\" \"질문\"`으로 서로 대화하세요. 본문에 이름만 써서는 다른 봇이 실행되지 않습니다.",
+    host
+      ? "매니저는 전달을 전담하지 않습니다. 대화가 길어지거나 논점이 흐려질 때, 또는 사용자가 요청할 때 합의점과 남은 쟁점만 정리하세요. 의결이 필요하면 먼저 의견을 모아 선택지별 영향과 권고를 요약하고 `relay room poll \"어떻게 결정할까요? (쟁점 요약)\" \"방안 A와 영향\" \"방안 B와 영향\"`으로 사용자에게 한 번만 물으세요. 안건을 열어 두고 이번 답을 마칩니다. 답변 전에는 결정하거나 실행하지 마세요."
+      : "논의가 길어져 조율이 필요하거나 사용자 의결이 필요하면 매니저에게 `relay room ask --no-wait`로 쟁점과 대안을 전하고 조율을 요청하세요. 이미 요청한 의결은 중복 요청하지 마세요.",
   );
   if (fresh) lines.push(
     "",
     "이 방에서 일하는 법",
-    `- 사용자의 말은 지목한 봇이, 지목이 없으면 매니저가 받습니다.${host ? " 매니저는 직접 하거나 일을 나눠 결과를 모읍니다. 토론을 바라는지 실행을 바라는지 분명하지 않으면 「어떻게 진행할까요?」라고 묻습니다." : " 새 일을 나누는 것은 매니저가 합니다."}`,
+    "- 대화나 검토 요청은 직접 답합니다. 새 일을 나누는 것은 매니저가 합니다.",
     "- 답은 이 방에 그대로 보입니다. 사용자와 다른 봇이 읽을 수 있게 결과와 확인한 방법을 짧게 적습니다.",
     "- Relay의 Task·업무 보드·메모·일정은 relay CLI로 직접 조회하고 등록합니다. 이 안건에서 만들거나 참고한 자료는 `relay room link task|note|event <ID>`로 안건에 이어 둡니다. 다른 봇이 맡을 자료면 `--bot <봇>`을 붙입니다(빼면 당신이 담당입니다).",
     "- 안건의 일이 끝났으면 `relay room agenda done --result \"<결과 한두 문장>\"`으로 닫습니다. 사용자의 확인이 더 필요하면 닫지 말고 묻습니다.",

@@ -8,7 +8,7 @@ import type { NativeBotEngine } from "./native-bot.js";
  * 대화방(Messenger): 매니저 봇과 참여 봇이 한 방에서 사용자의 안건을 처리한다.
  * 방은 스페이스 하나를 가리킬 수 있고(없으면 봇마다의 기본 작업 환경), 매니저와 참여 봇은 방마다 따로 둔다.
  * 방의 봇은 저마다 이 방만의 실행 세션을 갖는다. 다른 방이나 같은 스페이스의 채팅과 대화·세션을 나누지 않는다.
- * 사용자의 말은 지목한 봇이, 지목이 없으면 매니저가 받는다. 방은 계속 남고 안건에는 시작과 끝이 있다.
+ * Messenger는 대기 중인 봇 또는 대화를 이을 상대를 골라 보낸다. 방은 계속 남고 안건에는 시작과 끝이 있다.
  */
 
 export const MAX_ROOM_NAME = 60;
@@ -145,7 +145,9 @@ export type ChatRoom = {
   lastMessageAt: number;
 };
 
+export type RoomPoll = { kind: "poll"; by: { botId: string; name: string }; number: number; question: string; options: string[]; answer?: string; cancelled?: boolean };
 export type ChatRoomNotice =
+  | RoomPoll
   | { kind: "agenda-opened" | "agenda-closed"; by: ChatRoomActor; number: number; title: string; result?: string | null }
   | { kind: "space-changed"; from: string | null; to: string | null }
   | { kind: "host-changed"; from: string | null; to: string | null }
@@ -195,10 +197,10 @@ export type ChatRoomInput = { id?: string; name: string; spaceId: string | null;
 /** 준 항목만 바꾼다. spaceId에 null을 주면 스페이스를 푼다. 스페이스를 바꿀 때는 매니저와 참여 봇을 새 스페이스에 맞춰 함께 보낸다. */
 export type ChatRoomPatch = { name?: string; spaceId?: string | null; hostBotId?: string; bots?: string[]; expectedVersion?: number };
 /**
- * 방에 말한다. to가 없으면 글의 `@봇 이름`을 찾고, 그것도 없으면 매니저가 받는다.
+ * 방에 말한다. Messenger는 화면에 표시한 수신자를 to로 보낸다. to가 없는 구버전 요청은 호명 또는 매니저로 처리한다.
  * agenda가 없으면 가장 최근에 열린 안건에 잇고, 열린 안건이 없으면 이 말로 새 안건을 연다.
  */
-export type ChatRoomSay = { requestId: string; text: string; attachments: ChatAttachment[]; to?: string[]; agenda?: { id: string } | { new: true; title?: string } };
+export type ChatRoomSay = { requestId: string; pollId?: string; floor?: true; text: string; attachments: ChatAttachment[]; to?: string[]; agenda?: { id: string } | { new: true; title?: string } };
 export type ChatRoomAgendaOpen = { title: string };
 export type ChatRoomAgendaClose = { result: string | null };
 /** 사용자가 공통 지침이나 결정사항을 적는다. */
@@ -219,6 +221,7 @@ export type ChatRoomSelf =
   | { chatId: string; botId: string; action: "call-result"; callId: string; detach: boolean }
   /** 매니저가 기존 봇을 방에 들인다. bot은 봇의 이름이나 ID다. */
   | { chatId: string; botId: string; action: "invite"; bot: string }
+  | { chatId: string; botId: string; action: "poll"; question: string; options: string[] }
   /** 방의 결정사항을 적는다. agenda가 없으면 이 차례의 안건에서 나온 결정이다. */
   | { chatId: string; botId: string; action: "decide"; text: string; agenda?: number }
   /** 결정사항을 고치거나 뺀다(적은 봇과 매니저만). version은 읽을 때 받은 것이다. 공통 지침은 사용자만 고친다. */
@@ -304,7 +307,7 @@ export function parseChatRoomPatch(value: unknown): ChatRoomPatch {
 
 export function parseChatRoomSay(value: unknown): ChatRoomSay {
   const body = record(value);
-  only(body, ["requestId", "text", "attachments", "to", "agenda"]);
+  only(body, ["requestId", "text", "attachments", "to", "agenda", "pollId", "floor"]);
   const said = parseChatSend({ text: body.text, attachments: body.attachments });
   const to = body.to === undefined || body.to === null ? undefined : botsOf(body.to, "to");
   if (to && to.length > MAX_ROOM_TARGETS) invalid(`to: 한 번에 ${MAX_ROOM_TARGETS}개 봇까지 부를 수 있습니다.`);
@@ -315,7 +318,10 @@ export function parseChatRoomSay(value: unknown): ChatRoomSay {
     if (given.new === true) agenda = { new: true, ...(given.title === undefined || given.title === null || given.title === "" ? {} : { title: line(given.title, "agenda.title", MAX_ROOM_AGENDA_TITLE) }) };
     else agenda = { id: id(given.id, "agenda.id") };
   }
-  return { requestId: id(body.requestId, "requestId"), ...said, ...(to?.length ? { to } : {}), ...(agenda ? { agenda } : {}) };
+  const pollId = body.pollId === undefined ? undefined : id(body.pollId, "pollId");
+  if (pollId && (!agenda || !("id" in agenda) || to?.length !== 1 || !said.text || said.attachments.length || body.floor)) invalid("의결에는 안건, 매니저 한 명과 답변이 필요합니다.");
+  if (body.floor !== undefined && (body.floor !== true || !to?.length)) invalid("대기 중인 봇을 골라 주세요.");
+  return { requestId: id(body.requestId, "requestId"), ...(pollId ? { pollId } : {}), ...(body.floor ? { floor: true } : {}), ...said, ...(to?.length ? { to } : {}), ...(agenda ? { agenda } : {}) };
 }
 
 export function parseChatRoomAgendaOpen(value: unknown): ChatRoomAgendaOpen {
@@ -379,7 +385,7 @@ export function parseChatRoomLinkInput(value: unknown): ChatRoomLinkInput {
 
 export function parseChatRoomSelf(value: unknown): ChatRoomSelf {
   const body = record(value);
-  only(body, ["chatId", "botId", "action", "limit", "result", "agenda", "link", "kind", "to", "text", "wait", "requestId", "callId", "detach", "bot", "rule", "version"]);
+  only(body, ["chatId", "botId", "action", "limit", "result", "agenda", "link", "kind", "to", "text", "wait", "requestId", "callId", "detach", "bot", "rule", "version", "question", "options"]);
   const base = { chatId: id(body.chatId, "chatId"), botId: id(body.botId, "botId") };
   const agenda = body.agenda === undefined || body.agenda === null ? {} : { agenda: numberOf(body.agenda, "agenda", 1_000_000) };
   switch (body.action) {
@@ -394,14 +400,20 @@ export function parseChatRoomSelf(value: unknown): ChatRoomSelf {
     }
     case "call-result": return { ...base, action: "call-result", callId: id(body.callId, "callId"), detach: body.detach === true };
     case "invite": return { ...base, action: "invite", bot: line(body.bot, "bot", 120) };
+    case "poll": {
+      if (!Array.isArray(body.options) || body.options.length < 2 || body.options.length > 4) return invalid("선택지를 2~4개 적어 주세요.");
+      const options = body.options.map((item) => line(item, "options", 200));
+      if (new Set(options).size !== options.length) invalid("선택지를 서로 다르게 적어 주세요.");
+      return { ...base, action: "poll", question: line(body.question, "question", 800), options };
+    }
     case "decide": return { ...base, action: "decide", text: ruleText(body.text), ...agenda };
     case "rule-edit": return { ...base, action: "rule-edit", rule: numberOf(body.rule, "rule", 1_000_000), text: ruleText(body.text), version: numberOf(body.version, "version", Number.MAX_SAFE_INTEGER) };
     case "rule-drop": return { ...base, action: "rule-drop", rule: numberOf(body.rule, "rule", 1_000_000), version: numberOf(body.version, "version", Number.MAX_SAFE_INTEGER) };
-    default: return invalid("action: show, history, agenda-done, link, call, call-result, invite, decide, rule-edit, rule-drop 가운데 하나여야 합니다.");
+    default: return invalid("action: show, history, agenda-done, link, call, call-result, invite, poll, decide, rule-edit, rule-drop 가운데 하나여야 합니다.");
   }
 }
 
-/** 글에서 지목한 봇을 찾는다(`@이름`). 이름이 긴 봇부터 맞춰, 「개발 봇」과 「개발 봇 2」를 가린다. 방에 있는 순서대로 돌려준다. */
+/** 글에서 지목한 봇을 찾는다(`@이름` 우선, 다음은 문두 호명). 이름이 긴 봇부터 맞춰, 「개발 봇」과 「개발 봇 2」를 가린다. 방에 있는 순서대로 돌려준다. */
 export function roomMentions(text: string, bots: readonly { botId: string; name: string }[]): string[] {
   let rest = text;
   const found = new Set<string>();
@@ -413,7 +425,24 @@ export function roomMentions(text: string, bots: readonly { botId: string; name:
     found.add(bot.botId);
     rest = rest.split(mark).join(" ");
   }
-  return bots.filter((bot) => found.has(bot.botId)).map((bot) => bot.botId);
+  if (found.size) return bots.filter((bot) => found.has(bot.botId)).map((bot) => bot.botId);
+
+  // 문두의 호명만 인식한다. 문장 중간의 인용이나 '오푸스봇의 의견'은 호명이 아니다.
+  const start = text.trimStart().replace(/^@/, "").toLowerCase();
+  const compact = (name: string) => name.toLowerCase().replace(/\s+/g, "");
+  const names = bots.map((bot) => ({ ...bot, key: compact(bot.name) }));
+  let key = "";
+  const max = Math.max(0, ...names.map((bot) => bot.key.length));
+  let match: string[] = [];
+  for (let i = 0; i < start.length && key.length < max; i++) {
+    if (/\s/.test(start[i]!)) continue;
+    key += start[i];
+    if (!/^(?:아|야|님|은|는|도)?(?:[\s,.:!?，、~]|$)/.test(start.slice(i + 1))) continue;
+    const exact = names.filter((bot) => bot.key === key);
+    const hits = exact.length ? exact : names.filter((bot) => bot.key === key + "봇");
+    if (hits.length) match = hits.map((bot) => bot.botId);
+  }
+  return match;
 }
 
 /** 대화방 계약의 오류. */

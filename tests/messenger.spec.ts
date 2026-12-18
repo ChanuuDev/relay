@@ -61,6 +61,50 @@ const choose = async (page: Page, name: string, option: string | RegExp) => {
   await expect(page.getByRole("listbox")).toHaveCount(0);
 };
 
+async function pickManager(page: Page) {
+  await page.locator(".msgr-to").click();
+  await page.locator(".chat-bot-menu").getByRole("checkbox", { name: /· 매니저/ }).click();
+  await page.keyboard.press("Escape");
+}
+
+test("자연어로 오푸스봇을 부르고 이어 말한 뒤 다 같이 대화하고 의결을 받는다", async ({ page }) => {
+  const manager = await makeBot("기획 설계 봇"), opus = await makeBot("오푸스 봇"), review = await makeBot("검토 봇");
+  const room = await makeRoom(page, "개발 논의", null, manager, [opus, review]);
+  await page.addInitScript((id) => localStorage.setItem("relay-messenger-v1", JSON.stringify({ room: id })), room.id);
+  const { errors, app, input, send, replies } = await open(page);
+  await expect(app.locator(".msgr-to")).toHaveText("대기 봇 3명");
+  for (const text of ["오푸스봇 인사해", "한 번 더 해 봐", "오푸스 봇, 의견은?", "오푸스야 안녕"]) {
+    await input.fill(text);
+    await expect(app.locator(".msgr-to")).toHaveText("오푸스 봇");
+    await send.click();
+    const result = await settled(page, room.id);
+    expect(result.messages.findLast((item) => item.role === "user")?.to).toMatchObject([{ name: "오푸스 봇" }]);
+  }
+  await expect(replies.locator(".chat-msg-name")).toHaveText(Array(4).fill("오푸스 봇"));
+  await input.fill("다들 의견을 들려줘");
+  await expect(app.locator(".msgr-to")).toHaveText("대기 봇 3명");
+  await send.click();
+  await expect(replies).toHaveCount(7);
+  const result = await settled(page, room.id);
+  expect(result.messages.some((item) => item.role === "call")).toBe(false);
+  const host = result.messages.find((item) => item.botId === manager.id)!;
+  const poll = roomCli(["poll", "처리 속도와 안정성 중 무엇을 우선할까요?", "속도", "안정성"], { botId: manager.id, chatId: host.chatId! });
+  expect(poll.status, JSON.stringify(poll.data)).toBe(0);
+  const dialog = page.getByRole("dialog", { name: "어떻게 결정할까요?" });
+  await expect(dialog).toContainText("안건 #1");
+  await dialog.getByRole("button", { name: "나중에" }).click();
+  await app.getByRole("button", { name: "의결 요청 보기" }).click();
+  await dialog.getByRole("radio", { name: "안정성" }).check();
+  await shot(page, "messenger-poll");
+  await dialog.getByRole("button", { name: "답변 보내기" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(replies).toHaveCount(8);
+  const answered = await settled(page, room.id);
+  expect(answered.messages.findLast((item) => item.role === "user")).toMatchObject({ text: expect.stringContaining("사용자 답변: 안정성"), to: [{ name: manager.name }] });
+  await expect(app.getByRole("button", { name: "의결 요청 보기" })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("스페이스를 고른 대화방을 만들어 매니저가 받고, 봇을 지목하고, 안건을 끝내고 새로 연다", async ({ page }) => {
   const work = path.join(env.dir, "checkout");
   mkdirSync(work, { recursive: true });
@@ -99,11 +143,12 @@ test("스페이스를 고른 대화방을 만들어 매니저가 받고, 봇을 
   await expect(app.locator(".msgr-member[data-host]")).toHaveText("기획 봇");
   await expect(app.locator(".msgr-member[data-host] img[data-profile]")).toBeVisible();
   await expect(app.locator(".msgr-agenda")).toContainText("열린 안건이 없습니다");
-  await expect(app.locator(".msgr-welcome")).toContainText("말을 보내면 매니저 기획 봇이 받습니다");
+  await expect(app.locator(".msgr-welcome")).toContainText("첫 메시지는 대기 중인 봇들이 받습니다");
   await shot(page, "messenger-03-room");
 
-  // 지목이 없으면 매니저가 받는다. 첫 말로 안건이 열린다.
-  await expect(app.locator(".msgr-to")).toContainText("매니저 · 기획 봇");
+  // 한 명에게 보내려면 직접 고를 수 있다.
+  await expect(app.locator(".msgr-to")).toContainText("대기 봇 3명");
+  await pickManager(page);
   await input.fill("결제 흐름을 정리해 줘");
   await send.click();
   await expect(replies).toHaveCount(1);
@@ -148,8 +193,8 @@ test("스페이스를 고른 대화방을 만들어 매니저가 받고, 봇을 
   const said = await settled(page, room!.id);
   expect(said.messages.filter((message) => message.role === "bot").map((message) => message.botName)).toEqual(["기획 봇", "개발 봇", "개발 봇", "검토 봇"]);
   expect(said.messages.findLast((message) => message.role === "user")!.to!.map((bot) => bot.name)).toEqual(["개발 봇", "검토 봇"]);
-  // 보낸 뒤에는 고른 것이 풀려 다시 매니저가 받는다.
-  await expect(app.locator(".msgr-to")).toContainText("매니저 · 기획 봇");
+  // 여럿에게 보낸 뒤에는 대기 중인 봇들에게 열린다.
+  await expect(app.locator(".msgr-to")).toContainText("대기 봇 3명");
   await shot(page, "messenger-05-talk");
 
   // 안건 종료: 결과를 남기면 대화에 남는다. 방은 그대로다.
@@ -192,12 +237,14 @@ test("작성 도중 매니저가 바뀌면 초안을 보존하고 새 대상을 
   const room = await makeRoom(page, "인계", null, lead, [dev]);
   const { app, input, send } = await open(page);
   await app.locator(`.msgr-room[data-room="${room.id}"]`).click();
-  await input.fill("범위를 검토해 주세요");
+  await input.fill("매니저, 범위를 검토해 주세요");
   await expect(send).toBeEnabled();
   await api(`/api/v1/chats/rooms/${room.id}`, { hostBotId: dev.id, bots: [lead.id, dev.id] });
   await expect(app.locator(".msgr-to")).toContainText("개발 봇");
   await expect(send).toBeDisabled();
-  await expect(input).toHaveText("범위를 검토해 주세요");
+  await expect(input).toHaveText("매니저, 범위를 검토해 주세요");
+  await input.fill("매니저, 범위를 다시 검토해 주세요");
+  await expect(send).toBeDisabled();
   await app.getByRole("button", { name: "현재 대상으로 변경" }).click();
   await send.click();
   await expect(app.locator('.chat-msg[data-role="user"]')).toHaveCount(1);
@@ -250,6 +297,7 @@ test("대화방 설정에서 스페이스를 바꾸면 빠지는 봇을 먼저 �
   await page.addInitScript((id) => localStorage.setItem("relay-messenger-v1", JSON.stringify({ room: id })), room.id);
   const { errors, app, input, send, replies } = await open(page);
   await expect(app.locator(".msgr-member")).toHaveText(["기획 봇", "개발 봇"]);
+  await pickManager(page);
   await input.fill("PAY 연동을 시작합니다");
   await send.click();
   await expect(replies).toHaveCount(1);
@@ -297,6 +345,7 @@ test("답하는 봇에게 말을 더하고, 오래 걸리는 답을 멈춘다", 
   await expect(app.locator(".msgr-head .chat-subtitle")).toContainText("스페이스 미지정");
 
   // 답하는 중인 매니저에게 보내면 새 차례가 아니라 하던 일에 더해진다.
+  await pickManager(page);
   await input.fill("#more 먼저 시작해 줘");
   await send.click();
   await expect(replies.first()).toHaveAttribute("data-state", "working");
@@ -328,6 +377,7 @@ test("봇이 relay room으로 방을 보고, 안건에 자료를 잇고, 안건�
   const room = await makeRoom(page, "결제 기능 검토", null, lead, [dev]);
   await page.addInitScript((id) => localStorage.setItem("relay-messenger-v1", JSON.stringify({ room: id })), room.id);
   const { errors, app, input, send, replies } = await open(page);
+  await pickManager(page);
   await input.fill("결제 흐름을 정리해 줘");
   await send.click();
   await expect(replies).toHaveCount(1);
@@ -398,6 +448,7 @@ test("공통 지침과 결정사항을 적고 고치고 되돌리고, 스페이�
   await expect(app.locator('.msgr-notice[data-kind="rule"]').first()).toContainText("공통 지침 추가");
 
   // 봇은 다음 차례의 말 앞에서 받고, 제 차례에서 결정사항을 남긴다.
+  await pickManager(page);
   await input.fill("결제 흐름을 정리해 줘");
   await send.click();
   await expect(replies).toHaveCount(1);
@@ -421,6 +472,7 @@ test("공통 지침과 결정사항을 적고 고치고 되돌리고, 스페이�
   await page.locator(".confirm-dialog").getByRole("button", { name: "빼기" }).click();
   await expect(held).toHaveCount(0);
   await dialog.getByRole("button", { name: "닫기" }).click();
+  await pickManager(page);
   await input.fill("이어서 해 줘");
   await send.click();
   await expect(replies).toHaveCount(2);
@@ -460,6 +512,7 @@ test("매니저가 일을 맡기고 봇이 검토를 요청하면 누가 누구�
   const room = await makeRoom(page, "결제 기능 검토", null, lead, [dev, review]);
   await page.addInitScript((id) => localStorage.setItem("relay-messenger-v1", JSON.stringify({ room: id })), room.id);
   const { errors, app, input, send, replies } = await open(page);
+  await pickManager(page);
   await input.fill("결제 실패를 고쳐 줘");
   await send.click();
   await expect(replies).toHaveCount(1);
@@ -522,6 +575,7 @@ test("허락을 기다리는 봇은 확인 필요로 보이고, 대화방 예약
   const { errors, app, input, send, replies } = await open(page);
 
   // 허락을 기다리는 동안 방 목록과 봇 표식에 보인다. 허락하면 걷힌다.
+  await pickManager(page);
   await input.fill("원격에 올려 줘 #ask");
   await send.click();
   const card = app.locator(".chat-ask");
@@ -655,6 +709,7 @@ test("Task·메모·일정에서 관련 안건과 담당 봇을 보고, 안건�
   const { errors, app, input, send, replies } = await open(page);
 
   // 봇이 자기 차례에서 Task 둘을 한 안건에 잇는다. 하나는 개발 봇이, 하나는 이은 매니저가 맡는다.
+  await pickManager(page);
   await input.fill("할 일을 나눠 줘"); await send.click();
   await expect(replies).toHaveCount(1);
   const reply = (await settled(page, room.id)).messages.find((message) => message.role === "bot")!, inside = { botId: reply.botId!, chatId: reply.chatId! };

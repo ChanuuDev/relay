@@ -176,6 +176,12 @@ export function roomCommands(program: Command, tools: Tools) {
       print(c, tools, data, data.done ?? "결정사항을 뺐습니다.");
     });
 
+  room.command("poll <question> <options...>").description("매니저가 현재 안건에서 사용자에게 의결을 요청한다. 질문 한 문장과 선택지 2~4개를 각각 따옴표로 묶는다")
+    .action(async (question: string, options: string[], _o: unknown, c: Command) => {
+      const data = await ask(c, { action: "poll", question, options });
+      print(c, tools, data, data.done ?? "의결을 요청했습니다.");
+    });
+
   room.command("decide [text...]").description("방의 모두가 앞으로도 따라야 할 결정을 남긴다. 모든 봇이 다음 차례부터 본다")
     .option("--file <path>", "결정을 적은 UTF-8 파일").option("--agenda <n>", "결정이 나온 안건의 번호 (비우면 이 차례의 안건)")
     .action(async (words: string[], o: { file?: string; agenda?: string }, c: Command) => {

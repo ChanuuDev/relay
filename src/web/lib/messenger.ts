@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { ChatAnswerInput, ChatAttachment, ChatDetailResponse, ChatRoom, ChatRoomDeleted, ChatRoomDetail, ChatRoomInput, ChatRoomMessage, ChatRoomPatch, ChatRoomRuleInput, ChatRoomRulePatch, ChatRoomSay, ChatRoomsResponse } from "@relay/core";
+import type { ChatAnswerInput, ChatDetailResponse, ChatRoom, ChatRoomDeleted, ChatRoomDetail, ChatRoomInput, ChatRoomMessage, ChatRoomPatch, ChatRoomRuleInput, ChatRoomRulePatch, ChatRoomSay, ChatRoomsResponse } from "@relay/core";
 import { onIntent } from "./app-intent";
 import { ChatError, chatRequest, useChat } from "./chat";
 import { holdReload } from "./hold";
@@ -15,8 +15,8 @@ const PREFS_KEY = "relay-messenger-v1";
 export type { ChatRoom, ChatRoomDetail, ChatRoomMessage };
 /** 열려 있는 창: 새 대화방, 대화방 설정. */
 export type RoomDialog = { mode: "create" } | { mode: "settings"; id: string };
-/** 방에 보낼 말. to가 비면 글의 `@이름`을, 그것도 없으면 매니저가 받는다. */
-export type RoomSend = { text: string; attachments: ChatAttachment[]; to: string[]; agenda?: ChatRoomSay["agenda"] };
+/** 화면에서 확인한 수신자와 안건을 그대로 보낸다. */
+export type RoomSend = Omit<ChatRoomSay, "requestId"> & { to: string[] };
 
 function readPrefs(): string | null {
   try { const value = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "null") as { room?: unknown } | null; return typeof value?.room === "string" ? value.room : null; } catch { return null; }
@@ -172,7 +172,7 @@ export const useMessenger = create<MessengerState>((set, get) => {
 
     async send(id, input) {
       if (get().posting) return false;
-      const body = { text: input.text, attachments: input.attachments, ...(input.to.length ? { to: input.to } : {}), ...(input.agenda ? { agenda: input.agenda } : {}) };
+      const body = input;
       const key = JSON.stringify(body), lost = lostSends.get(id);
       const requestId = lost?.body === key ? lost.requestId : `rsay_${crypto.randomUUID().replaceAll("-", "")}`;
       set({ posting: true, notice: null });
