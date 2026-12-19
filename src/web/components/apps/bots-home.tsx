@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { AlertTriangle, Bot, CalendarClock, ChevronDown, Folder, MessagesSquare, Plus, Puzzle, RefreshCw } from "lucide-react";
 import { botScheduleRuleLabel, botScheduleTimeLabel, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_LEVEL_LABELS, type NativeBotEngine, type NativeBotEngineStatus } from "@relay/core";
+import { AppIcon } from "../desktop/app-icons";
 import { Button } from "../ui/button";
 import { openApp } from "../../lib/app-intent";
 import { WorkList, type BotsActivity } from "./bots-activity";
@@ -106,36 +107,52 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
   const summary = questions.size ? `답변을 기다리는 대화가 ${questions.size}개 있습니다.`
     : [`봇 ${items.length}개`, writing.size ? `${writing.size}개가 답하는 중` : null, off ? `${off}개 꺼짐` : null].filter(Boolean).join(" · ");
 
-  const empty = <div className="bots-home-empty bots-empty-side">
+  const emptyActions = <>
+    <Button type="button" size="sm" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" />봇 만들기</Button>
+    <Button type="button" size="sm" variant="outline" onClick={() => void openApp("inventory")}><Puzzle aria-hidden="true" />Inventory</Button>
+  </>;
+  const empty = !mobile ? (
+    <div className="bots-home-empty">
+      <div className="start-hero">
+        <AppIcon app="bots" size={72} />
+        <h3>{loaded ? "아직 봇이 없습니다" : "봇을 찾는 중…"}</h3>
+        {loaded && <>
+          <p>봇마다 성격과 기억, 권한, 도구를 설정하고 채팅과 Messenger에서 불러 보세요.</p>
+          <div className="start-actions">{emptyActions}</div>
+        </>}
+      </div>
+    </div>
+  ) : <div className="bots-home-empty bots-empty-side">
     <span className="chat-empty-icon"><Bot aria-hidden="true" /></span>
     <strong>{loaded ? "아직 봇이 없습니다" : "봇을 찾는 중…"}</strong>
     {loaded && <>
       <span>봇마다 성격과 기억, 권한, 스킬, 예약을 따로 둡니다. 만든 봇은 채팅과 Messenger에서 바로 부를 수 있습니다.</span>
-      <span className="bots-home-empty-actions">
-        <Button type="button" size="sm" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" />{mobile ? "봇 만들기" : "첫 봇 만들기"}</Button>
-        {mobile && <Button type="button" size="sm" variant="outline" onClick={() => void openApp("inventory")}><Puzzle aria-hidden="true" />Inventory</Button>}
-      </span>
+      <span className="bots-home-empty-actions">{emptyActions}</span>
     </>}
   </div>;
 
   if (mobile && !items.length) return empty;
+  const statusFilter = (
+    <div className={mobile ? "bots-filters" : "planner-segment"} role="group" aria-label="봇 상태">
+      {(Object.keys(filters) as (keyof typeof filters)[]).map((key) => <button key={key} type="button" ref={filter === key ? selected : null}
+        aria-pressed={filter === key} onClick={() => select(key)}>{filters[key]} {key === "all" ? items.length : activity[key].size}</button>)}
+    </div>
+  );
   return <div className="bots-home" ref={home}>
     <div className="bots-home-inner">
       <header className="bots-home-head">
-        <div>
-          <h2>전체 현황</h2>
-          <p>{loaded ? summary : "봇을 찾는 중…"}</p>
+        {!mobile && items.length > 0 && statusFilter}
+        <div className="bots-summary">
+          {mobile && <h2>전체 현황</h2>}
+          {items.length > 0 && <p>{summary}</p>}
         </div>
         <button type="button" className="chat-icon-button" aria-label="새로 고침" title="새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
-        <Button type="button" size="sm" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" />봇 만들기</Button>
+        {items.length > 0 && <Button type="button" size="sm" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" />봇 만들기</Button>}
       </header>
 
       {!items.length ? empty : <>
       {mobile && <Button type="button" variant="outline" className="w-full min-h-11 mb-3" onClick={() => void openApp("inventory")}><Puzzle aria-hidden="true" />Inventory · 스킬 · MCP · CLI</Button>}
-      <div className="bots-filters" role="group" aria-label="봇 상태">
-        {(Object.keys(filters) as (keyof typeof filters)[]).map((key) => <button key={key} type="button" ref={filter === key ? selected : null}
-          aria-pressed={filter === key} onClick={() => select(key)}>{filters[key]} {key === "all" ? items.length : activity[key].size}</button>)}
-      </div>
+      {mobile && statusFilter}
       {failed && <p role="alert" className="bots-home-none">일부 대화를 불러오지 못했습니다. <button type="button" onClick={() => void activity.retry()}>다시 시도</button></p>}
       {!visible.length ? <p className="bots-home-none" role="status">이 상태의 봇이 없습니다.</p> : <div className="bots-table">
       {!mobile && <div className="bots-columns" aria-hidden="true"><span>봇</span><span>맡은 일</span><span>권한</span><span>상태</span></div>}
@@ -204,9 +221,9 @@ function BotCard({ bot, broken, next, onOpen, mobile, activity }: { activity: Bo
   return <li className="bots-card" data-expanded={open || undefined} data-off={bot.enabled ? undefined : ""}>
     <button type="button" className="bots-card-open" title={[bot.name, bot.description, ...bot.projectPaths].filter(Boolean).join("\n")} data-bot={bot.id} aria-label={`${bot.name} 설정`} onClick={onOpen} />
     <div className="bots-card-head">
-      <BotProfile id={bot.id} engine={bot.engine} size={mobile ? 34 : 40} />
+      <BotProfile id={bot.id} engine={bot.engine} size={mobile ? 34 : 32} />
       <span className="bots-card-name"><strong title={bot.name}>{bot.name}</strong><small>{NATIVE_BOT_ENGINE_LABELS[bot.engine]}<span className="bots-level"> · {NATIVE_BOT_LEVEL_LABELS[bot.level]}</span></small></span>
-      <button type="button" className="chat-icon-button bots-card-chat" aria-label={`${bot.name} 채팅`} title={!bot.enabled ? "꺼진 봇입니다" : broken ? "에이전트를 사용할 수 없습니다" : "채팅"} disabled={!bot.enabled || broken} onClick={() => openBotChat(bot)}><MessagesSquare aria-hidden="true" />채팅</button>
+      <Button type="button" size="sm" variant="outline" className="bots-card-chat" aria-label={`${bot.name} 채팅`} title={!bot.enabled ? "꺼진 봇입니다" : broken ? "에이전트를 사용할 수 없습니다" : "채팅"} disabled={!bot.enabled || broken} onClick={() => openBotChat(bot)}><MessagesSquare aria-hidden="true" />채팅</Button>
     </div>
     <p className="bots-card-about" data-empty={bot.description ? undefined : ""}>{bot.description || "맡은 일을 적지 않았습니다"}</p>
     {!mobile && <span className="bots-permission">{NATIVE_BOT_LEVEL_LABELS[bot.level]}</span>}

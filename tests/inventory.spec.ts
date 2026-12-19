@@ -146,9 +146,24 @@ for (const mobile of [false, true])
       }
       const area = page.locator('[data-window="inventory"] .inventory');
       await expect(area).toBeVisible();
-      await expect(area.getByRole("heading",{name:mobile ? /^보관한 도구/ : "Inventory"})).toBeVisible();
+      await expect(area.getByRole("heading",{name:mobile ? /^보관한 도구/ : "아직 보관한 도구가 없습니다"})).toBeVisible();
       if (mobile) await expect(area).toHaveClass(/m-inventory/);
-      else expect(await area.evaluate(e=>getComputedStyle(e).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+      else {
+        await expect(area.getByRole("heading", { name: "Inventory" })).toHaveCount(0);
+        await expect(area.locator(".iv-label, nav")).toHaveCount(0);
+        const body = page.locator(".inventory-body");
+        await expect(body).toHaveCSS("backdrop-filter", /blur/);
+        await expect(area).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        const center = await area.locator(".start-hero").evaluate((el) => {
+          const a = el.getBoundingClientRect(), b = el.closest(".inventory")!.getBoundingClientRect();
+          return Math.max(Math.abs(a.left + a.width / 2 - b.left - b.width / 2), Math.abs(a.top + a.height / 2 - b.top - b.height / 2));
+        });
+        expect(center).toBeLessThan(2);
+        await page.locator("html").evaluate(el => el.setAttribute("data-solid", ""));
+        await expect(body).toHaveCSS("backdrop-filter", "none");
+        await expect(body).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await page.locator("html").evaluate(el => el.removeAttribute("data-solid"));
+      }
       await shot(page, mobile ? "inventory-empty-mobile" : "inventory-empty");
       await area.getByRole("button", { name: "가져오기", exact: true }).click();
       const dialog = page.locator(".iv-modal").last();
@@ -184,6 +199,19 @@ for (const mobile of [false, true])
       await expect(row).toContainText("1개");
       expect(await area.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThan(3);
       await shot(page, mobile ? "inventory-mobile" : "inventory-desktop");
+      if (!mobile) {
+        const win = page.locator('[data-window="inventory"]');
+        const width = await win.evaluate(el => el.style.width);
+        await win.evaluate(el => { el.style.width = "480px"; });
+        await expect(area.getByRole("button", { name: "가져오기", exact: true })).toBeInViewport();
+        expect(await area.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+        await shot(page, "inventory-small");
+        await win.evaluate((el, value) => { el.style.width = value; }, width);
+        await area.getByLabel("이름 검색").fill("not-in-catalog");
+        await expect(area.locator(".iv-label")).toHaveCount(0);
+        await area.getByRole("button", { name: "필터 초기화" }).click();
+        await expect(row).toBeVisible();
+      }
       await row.click();
       for (const [action,state] of [["끄기","꺼짐"],["켜기","켜짐"]] as const) {
         await area.locator(".iv-control").getByRole("button", {name:action,exact:true}).click();

@@ -5,6 +5,7 @@ import { Window } from "../desktop/window";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { openApp } from "../../lib/app-intent";
@@ -117,7 +118,12 @@ function BotsSidebar({ activity }: { activity: BotsActivity }) {
 
   return <aside className="chat-sidebar bots-sidebar material-chrome" aria-label="봇과 스킬">
     {!mobile && <>
-      <label className="bots-search"><Search aria-hidden="true" /><Input type="search" aria-label="봇 검색" placeholder="봇 검색" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+      <div className="notes-search bots-search">
+        <InputGroup>
+          <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
+          <InputGroupInput type="search" aria-label="봇 검색" placeholder="봇 검색" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </InputGroup>
+      </div>
       <button type="button" className="bots-row bots-all" aria-current={view.kind === "none" ? "true" : undefined} onClick={() => show({ kind: "none" })}><LayoutDashboard aria-hidden="true" />전체 현황</button>
     </>}
     <div className="chat-sidebar-head">
@@ -140,7 +146,7 @@ function BotsSidebar({ activity }: { activity: BotsActivity }) {
             : broken.has(bot.engine) && <span className="chat-bot-tag" data-tone="warn">쓸 수 없음</span>}
         </button>
       </li>)}
-    </ul> : <div className="chat-empty chat-empty-side bots-empty-side">
+    </ul> : !mobile && view.kind === "none" ? <div className="bots-empty-side" /> : <div className="chat-empty chat-empty-side bots-empty-side">
       <span className="chat-empty-icon"><Bot aria-hidden="true" /></span>
       <strong>{loaded ? "아직 봇이 없습니다" : "봇을 찾는 중…"}</strong>
     </div>}
@@ -259,7 +265,8 @@ function SkillLibrary({ picked }: { picked?: string }) {
   return <div className="botset botset-pane bots-skills">
     <div className="planner-dialog-head botset-head">
       <span className="bots-row-icon" aria-hidden="true"><Puzzle /></span>
-      <h2 className="botset-title">스킬 보관함</h2><button onClick={()=>useBotsApp.getState().show({kind:"skills"})}>Inventory</button>
+      <h2 className="botset-title">스킬 보관함</h2>
+      <Button type="button" variant="outline" size="sm" onClick={() => useBotsApp.getState().show({ kind: "skills" })}>Inventory</Button>
     </div>
     <div className="botset-body">
       <div className="botset-scroll">

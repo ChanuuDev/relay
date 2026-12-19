@@ -126,6 +126,12 @@ test("Bots: 열면 봇 전부와 예약·스킬·에이전트가 보이는 메�
   await expect(home.locator(".bots-home-row[data-schedule]")).toHaveCount(2);
   await expect(home.locator('[data-skill="weekly-report"]')).toContainText("봇 1개");
   await expect(home.locator('.bots-home-agent[data-engine="grok"]')).toHaveAttribute("data-off", "");
+  const control = await home.getByRole("button", { name: "봇 만들기" }).evaluate(el => {
+    const style = getComputedStyle(el);
+    return { height: style.height, radius: style.getPropertyValue("--radius-control").trim() };
+  });
+  await expect(cards.first().locator(".bots-card-chat")).toHaveCSS("border-radius", control.radius);
+  await expect(home.getByRole("button", { name: "봇 만들기" })).toHaveCSS("border-radius", control.radius);
   await shot(page, "bots-home");
   // 본문은 다른 앱처럼 뒤를 옅게 비추는 유리다.
   expect(await app.locator(".bots-main").evaluate((element) => getComputedStyle(element).backdropFilter)).toContain("blur");
@@ -134,6 +140,8 @@ test("Bots: 열면 봇 전부와 예약·스킬·에이전트가 보이는 메�
   await cards.filter({ hasText: "오늘의 뉴스" }).getByRole("button", { name: "오늘의 뉴스 설정" }).click();
   await expect(pane(page).locator(".botset-title")).toHaveText("오늘의 뉴스");
   await expect(app.locator(".bots-sidebar .bots-row", { hasText: "오늘의 뉴스" })).toHaveAttribute("aria-current", "true");
+  await expect(pane(page).locator("#botset-name")).toHaveCSS("height", control.height);
+  await expect(pane(page).getByRole("tablist")).toHaveCSS("border-radius", control.radius);
   await shot(page, "bots-detail");
   expect(await side.evaluate((el) => el.clientWidth)).toEqual(width);
   await search.fill("날씨");

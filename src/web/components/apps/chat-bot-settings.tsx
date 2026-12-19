@@ -121,10 +121,10 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
         {bot && (bot.running > 0 ? <span className="botset-running"><i aria-hidden="true" />답하는 중</span> :
           <span className="botset-off">{!bot.enabled ? "꺼짐" : broken ? "사용 불가" : "대기 중"}</span>)}
       </div></div>
-      {pane ? bot && onChat && <Button type="button" variant="outline" size="xs" className="botset-chat" disabled={!bot.enabled || broken} title={!bot.enabled ? "꺼진 봇입니다" : broken ? "에이전트를 사용할 수 없습니다" : "채팅"} onClick={() => onChat(bot)}><MessagesSquare aria-hidden="true" />채팅</Button>
+      {pane ? bot && onChat && <Button type="button" variant="outline" size={desktop ? "sm" : "xs"} className="botset-chat" disabled={!bot.enabled || broken} title={!bot.enabled ? "꺼진 봇입니다" : broken ? "에이전트를 사용할 수 없습니다" : "채팅"} onClick={() => onChat(bot)}><MessagesSquare aria-hidden="true" />채팅</Button>
         : <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>}
     </div>
-    {editing && <div className="botset-tabs" role="tablist" aria-label="봇 설정" onKeyDown={(event) => {
+    {editing && <div className={desktop ? "planner-segment bots-tabs" : "botset-tabs"} role="tablist" aria-label="봇 설정" onKeyDown={(event) => {
       const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
       const index = tabs.indexOf(event.target as HTMLButtonElement);
       const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : event.key === "ArrowRight" ? (index + 1) % tabs.length : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length : -1;

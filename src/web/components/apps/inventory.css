@@ -1,44 +1,62 @@
 .inventory {
   display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; container:iv / inline-size;
-  background:var(--background); font-size:var(--fs-13); color:var(--foreground); --iv-pad:clamp(12px,2vw,28px);
-  --iv-blue:color-mix(in srgb,var(--primary) 11%,var(--background));
+  font-size:var(--fs-13); color:var(--foreground); --iv-pad:20px;
+  --iv-blue:var(--selected);
 }
 .inventory :is(header,nav,footer), .iv-modal label { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .inventory :is(header,nav,footer) { padding:12px var(--iv-pad); }
-.inventory > header { padding-top:22px; }
-.inventory :is(header,footer)>:first-child { margin-right:auto; }
-.inventory h2 { margin:0; font-size:1.6em; font-weight:680; letter-spacing:-.035em; }
-.inventory h3 { margin:0 0 8px; font-size:1.07em; font-weight:620; }
-.inventory small { font-size:.94em; display:block; color:var(--muted-foreground); line-height:1.6; overflow-wrap:anywhere; }
+.window:not(.m-window) .inventory-body { background:var(--background); }
+.inventory .iv-toolbar { justify-content:flex-end; }
+.inventory .iv-toolbar:has(nav) { border-bottom:1px solid var(--border); }
+.inventory .iv-toolbar nav { padding:0; border:0; margin-right:auto; }
+.inventory .iv-toolbar nav input[type=search] { width:clamp(128px,16cqw,190px); }
+.inventory .iv-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.inventory .iv-toolbar .iv-actions { justify-content:flex-end; }
+.inventory .iv-actions button { overflow:hidden; text-overflow:ellipsis; }
+.inventory .iv-foot small { margin-left:auto; }
+.inventory > .iv-grid > .iv-scroll:has(> .start-hero) { display:flex; flex-direction:column; }
+.inventory .start-hero { margin:auto; padding:16px 0; }
+.bots-main .inventory[role=tabpanel] { --iv-pad:0px; }
+.bots-main .inventory[role=tabpanel] > header { padding-top:0; }
+.inventory :is(header,footer) svg { width:14px; height:14px; }
+.inventory .iv-toolbar [data-size=icon-sm] { width:calc(1em + 15px); height:calc(1em + 15px); font-size:var(--fs-13); }
+.inventory > header:not(.iv-toolbar) > div { min-width:0; flex:1 1 14em; }
+.inventory :is(header:not(.iv-toolbar),footer:not(.iv-foot))>:first-child { margin-right:auto; }
+.inventory h2 { margin:0; font-size:var(--fs-14); font-weight:600; letter-spacing:-.01em; }
+.inventory section h3 { margin:0 0 8px; font-size:var(--fs-13); font-weight:600; }
+.inventory small { font-size:var(--fs-12); display:block; color:var(--glass-text-muted); line-height:1.5; overflow-wrap:anywhere; }
 .inventory :is(nav,footer) { border-block-end:1px solid var(--border); }
 .inventory footer { border-block-start:1px solid var(--border); border-block-end:0; }
 .inventory :is([data-slot="button"],[data-slot="select-trigger"],[data-slot="input"]) { max-width:100%; min-width:0; }
 .inventory [data-slot="select-value"] { overflow:hidden; text-overflow:ellipsis; }
-.inventory button:is([aria-pressed=true],[aria-current=true]) { color:var(--m-picked-text,color-mix(in srgb,var(--primary) 70%,var(--foreground))); background:var(--iv-blue); }
+.inventory button[data-slot=button]:is([aria-pressed=true],[aria-current=true]) { color:var(--m-picked-text,var(--link)); background:var(--iv-blue); }
 .inventory input[type=search] { width:190px; margin-left:auto; }
 .iv-grid { display:flex; min-height:0; flex:1; }
 .iv-scroll { min-height:0; min-width:0; flex:1; overflow:auto; overscroll-behavior:contain; padding:8px var(--iv-pad); }
-.iv-grid aside { flex:0 0 29%; background:color-mix(in srgb,var(--muted) 55%,var(--background)); border-left:1px solid var(--border); overflow-wrap:anywhere; }
+.iv-grid aside { flex:0 0 max(30%,270px); background:var(--glass-control-fill); border-left:1px solid var(--border); overflow-wrap:anywhere; }
 .iv-grid aside header { padding-inline:0; }
-.iv-grid aside .iv-name { font-size:1.2em; }
-.iv-grid aside button { margin:4px 4px 4px 0; }
+.iv-grid aside .iv-name { font-size:var(--fs-14); }
+.inventory aside > section { display:flex; flex-direction:column; align-items:flex-start; gap:8px; }
+.inventory aside > section > h3 { margin:0; }
+.iv-grid aside > button { margin:8px 4px 8px 0; }
 .iv-grid aside [data-variant="default"] { width:100%; }
 .inventory section { border-block-start:1px solid var(--border); margin:14px 0; padding-top:14px; overflow-wrap:anywhere; }
 .inventory .iv-row {
   white-space:normal; width:100%; display:grid; grid-template-columns:minmax(0,2fr) minmax(90px,1fr) minmax(78px,.85fr) 64px; align-items:center; gap:10px; text-align:left;
-  font-weight:400; border:1px solid transparent; border-bottom-color:var(--border); padding:10px 12px; min-height:62px; overflow-wrap:anywhere;
+  font-weight:400; border:1px solid transparent; border-bottom-color:var(--border); padding:8px 12px; min-height:56px; overflow-wrap:anywhere;
 }
 .inventory .iv-rule { grid-template-columns:minmax(0,1.6fr) 1fr minmax(126px,auto) 1fr; }
-.inventory .iv-label { min-height:36px; font-size:.94em; color:var(--muted-foreground); }
-.iv-name,.iv-source { display:flex; gap:9px; align-items:center; overflow-wrap:anywhere; min-width:0; }
-.iv-name i { flex:none; display:grid; place-items:center; width:34px; height:34px; border-radius:var(--radius); color:var(--m-picked-text,color-mix(in srgb,var(--primary) 70%,var(--foreground))); background:var(--iv-blue); }
+.inventory .iv-label { min-height:36px; font-size:var(--fs-12); color:var(--muted-foreground); }
+.iv-name,.iv-source { display:flex; gap:8px; align-items:center; overflow-wrap:anywhere; min-width:0; }
+.iv-name i { flex:none; display:grid; place-items:center; width:32px; height:32px; border-radius:var(--radius); color:var(--m-picked-text,var(--link)); background:var(--iv-blue); }
 .iv-name i svg { width:1.25em; height:1.25em; }
 .iv-source img { width:17px; height:17px; }
+.inventory > :is([role=status],[role=alert]) { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:var(--fs-12); }
 .inventory [role=alert],.inventory [role=status] { padding:8px var(--iv-pad); overflow-wrap:anywhere; }
 .inventory [role=alert],.inventory [data-state="차단"],.inventory [data-state="제외"] { color:var(--destructive); }
 .inventory [data-state="보류"],.inventory [data-state="검토 필요"] { color:var(--muted-foreground); }
-.inventory [data-state="추가"],.inventory [data-state="사본 고정"] { color:var(--m-picked-text,color-mix(in srgb,var(--primary) 70%,var(--foreground))); }
-.inventory.iv-modal { padding:16px; width:min(650px,95vw); gap:8px; overflow-wrap:anywhere; }
+.inventory [data-state="추가"],.inventory [data-state="사본 고정"] { color:var(--m-picked-text,var(--link)); }
+.inventory.iv-modal { padding:14px 18px 16px; width:min(650px,calc(100vw - 32px)); gap:8px; overflow-wrap:anywhere; }
 .inventory.iv-modal > header { display:flex; padding-top:0; }
 .inventory.iv-modal > header > button { flex:none; }
 .inventory.iv-modal > nav { gap:4px; }
@@ -55,10 +73,10 @@
 .iv-modal label > span:first-child { flex:none; }
 .iv-modal > p { max-height:16dvh; overflow:auto; }
 .iv-modal textarea { min-height:110px; resize:vertical; }
-.iv-modal form,.iv-control { display:flex; gap:6px; flex-wrap:wrap; }
+.iv-modal form,.iv-control { display:flex; gap:8px; flex-wrap:wrap; }
 .iv-modal form input { flex:1; }
 .inventory.iv-modal .iv-package { height:auto; padding-block:8px; white-space:normal; width:100%; justify-content:space-between; overflow-wrap:anywhere; margin-bottom:6px; }
-.iv-control { margin-top:10px; }
+.iv-control { width:100%; }
 .iv-control small { width:100%; }
 .inventory button.iv-dismiss { display:none; }
 @container iv (max-width: 820px) {
@@ -68,31 +86,29 @@
   .inventory .iv-grid aside header { position:sticky; top:-8px; z-index:1; background:var(--background); }
 }
 @container iv (max-width: 610px) {
-  .inventory :is(header,nav,footer) { padding:8px 12px; gap:5px; }
-  .inventory header > div { width:100%; }
-  .inventory h2 { font-size:1.36em; }
+  .inventory :is(header,nav,footer) { padding:8px min(12px,var(--iv-pad)); }
+  .inventory:not(.iv-modal) nav .planner-segment { flex:1 0 100%; }
+  .inventory:not(.iv-modal) nav .planner-segment button { flex:1; }
+  .inventory .iv-toolbar nav { width:100%; }
   .inventory .iv-row { grid-template-columns:minmax(0,1fr) minmax(94px,.65fr); padding:9px 6px; gap:6px; }
-  .inventory .iv-scroll { padding:8px 12px; }
+  .inventory .iv-scroll { padding:8px min(12px,var(--iv-pad)); }
   .inventory .iv-label { display:none; }
   .inventory input[type=search] { flex:1; min-width:min(148px,100%); }
-  .inventory :is(button,input:not([type=checkbox])) { min-height:44px; padding:6px 8px; }
-  .inventory footer small { width:100%; }
-  .inventory > header button { flex:1 0 auto; white-space:nowrap; }
-  .inventory.iv-modal header button { width:44px; }
-  .inventory header button[aria-label="새로고침"] { flex:0 0 44px; }
-  .inventory header > div small { display:none; }
+  .mobile .inventory :is(button,input:not([type=checkbox])) { min-height:44px; padding:6px 8px; }
+  .inventory footer:not(.iv-foot) small { width:100%; }
+  .inventory > .iv-foot small { text-align:center; }
   .inventory > footer { padding-block:6px; }
-  .inventory > footer small { font-size:.9em; }
   .inventory > [role=status] { padding-block:2px; }
   .inventory .iv-rule > span:last-child { overflow-wrap:anywhere; }
+  .inventory:not(.m-inventory) .iv-grid button.iv-row { grid-template-columns:minmax(0,1fr) auto auto; gap:2px 8px; padding:8px 12px; }
   .inventory .iv-grid .iv-row[aria-current=true] { color:inherit; }
+  .inventory:not(.m-inventory) .iv-grid .iv-name { grid-row:span 2; }
+  .inventory:not(.m-inventory) .iv-grid .iv-source { grid-column:2 / -1; }
+  .inventory:not(.m-inventory) .iv-grid .iv-row > span:not(.iv-name) { font-size:var(--fs-12); }
 
   .inventory.iv-modal :is(header,nav,footer) { padding:4px 0; }
   .inventory.iv-modal .iv-scroll { padding:4px 0; min-height:80px; }
   .inventory.iv-modal footer small { width:auto; }
-  .inventory:not(.iv-modal):not(#botset-panel-skills) > header { display:grid; grid-template-columns:44px repeat(2,minmax(0,1fr)); }
-  .inventory:not(.iv-modal):not(#botset-panel-skills) > header > div { grid-column:1 / -1; }
-  .inventory:not(.iv-modal):not(#botset-panel-skills) > header > button:nth-last-child(2) { grid-column:span 2; }
 }
 
 .inventory button.iv-row { border-radius:var(--radius); height:auto; justify-content:stretch; }

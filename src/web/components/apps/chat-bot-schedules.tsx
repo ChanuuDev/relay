@@ -110,12 +110,12 @@ export function SchedulePanel({ bot, onOpenChat }: { bot: NativeBotView; onOpenC
                 onChange={(event) => { const enabled = event.target.checked; void act(item.id, () => api.updateSchedule(bot.id, item.id, { enabled })); }} /><span aria-hidden="true" /></label>
             </div>
             <div className="botset-schedule-tools">
-              <button type="button" disabled={busy === item.id || item.running || !bot.enabled} onClick={() => void act(item.id, () => api.runSchedule(bot.id, item.id))}>
-                {item.running ? <LoaderCircle className="botset-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}지금 실행</button>
-              {item.room ? <button type="button" onClick={() => void openApp("messenger", { room: item.room!.id })}><MessagesSquare aria-hidden="true" />대화방 보기</button>
-                : item.threadId && onOpenChat && <button type="button" onClick={() => onOpenChat(item.threadId!)}><MessageSquare aria-hidden="true" />채팅 보기</button>}
-              <button type="button" onClick={() => setEditing(item)}><Pencil aria-hidden="true" />고치기</button>
-              <button type="button" data-danger="" onClick={() => setRemoving(item)}><Trash2 aria-hidden="true" />지우기</button>
+              <Button type="button" size="xs" variant="ghost" disabled={busy === item.id || item.running || !bot.enabled} onClick={() => void act(item.id, () => api.runSchedule(bot.id, item.id))}>
+                {item.running ? <LoaderCircle className="botset-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}지금 실행</Button>
+              {item.room ? <Button type="button" size="xs" variant="ghost" onClick={() => void openApp("messenger", { room: item.room!.id })}><MessagesSquare aria-hidden="true" />대화방 보기</Button>
+                : item.threadId && onOpenChat && <Button type="button" size="xs" variant="ghost" onClick={() => onOpenChat(item.threadId!)}><MessageSquare aria-hidden="true" />채팅 보기</Button>}
+              <Button type="button" size="xs" variant="ghost" onClick={() => setEditing(item)}><Pencil aria-hidden="true" />고치기</Button>
+              <Button type="button" size="xs" variant="ghost" data-danger="" onClick={() => setRemoving(item)}><Trash2 aria-hidden="true" />지우기</Button>
             </div>
           </article>)}
       </section>
@@ -184,7 +184,7 @@ export function ScheduleFields({ draft, set, said = "예: 업무 보드를 보�
         </Row>
         <Row label="언제">
           <div className="botset-when">
-            <div className="botset-segment" role="radiogroup" aria-label="언제">
+            <div className="planner-segment planner-segment-fill" role="radiogroup" aria-label="언제">
               {KINDS.map(([kind, label]) => <button key={kind} type="button" role="radio" aria-checked={draft.kind === kind} onClick={() => set({ kind })}>{label}</button>)}
             </div>
             <div className="botset-when-row">

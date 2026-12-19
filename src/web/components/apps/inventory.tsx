@@ -32,12 +32,13 @@ import { request, errorText, useNativeBots, type NativeBotView } from "../../lib
 import { providerIcon } from "../../lib/planner";
 import { openApp } from "../../lib/app-intent";
 import { prefillInventory } from "./chat-composer";
+import { AppIcon } from "../desktop/app-icons";
 import { Window } from "../desktop/window";
 import type { ExternalInput, Listing } from "../../../bots/native/inventory-external";
 
 export function InventoryWindow() {
   return (
-    <Window id="inventory">
+    <Window id="inventory" bodyClassName="inventory-body">
       <StandaloneInventory />
     </Window>
   );
@@ -167,7 +168,7 @@ function Overlay({ title, close, children }: { title: string; close: () => void;
       <Dialog.Portal>
         <Dialog.Overlay className="confirm-overlay planner-overlay" />
         <Dialog.Content className="planner-dialog material-menu inventory iv-modal" aria-describedby={undefined}>
-          <header className={mobile ? "m-panel-head" : undefined}>
+          <header className={mobile ? "m-panel-head" : "planner-dialog-head"}>
             <Dialog.Title>{title}</Dialog.Title>
             <Dialog.Close asChild>
               <Button className={mobile ? "m-close" : undefined} variant="ghost" size="icon-sm" aria-label="닫기">
@@ -460,11 +461,13 @@ export function BotTools({ bot, manage, legacy }: { bot: NativeBotView; manage?:
         </Button>
       </header>
       <nav>
-        {["전체", "직접 바꾼 항목", "확인 필요"].map((x) => (
-          <Button size="sm" variant="ghost" key={x} aria-pressed={filter === x} onClick={() => setFilter(x)}>
-            {x}
-          </Button>
-        ))}
+        <div className="planner-segment" role="group" aria-label="도구 상태">
+          {["전체", "직접 바꾼 항목", "확인 필요"].map((x) => (
+            <button type="button" key={x} aria-pressed={filter === x} onClick={() => setFilter(x)}>
+              {x}
+            </button>
+          ))}
+        </div>
         <Input className="material-control" type="search" placeholder="이름 검색" value={q} onChange={(e) => setQ(e.target.value)} />
       </nav>
       {lib.panel(() => setEdits({}))}
@@ -836,6 +839,29 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
   );
   const kinds = ["", "skill", "mcp", "cli"] as const;
   const showList = mobile && !current;
+  const empty = !tools.length;
+  const installButton = (
+    <Button size="sm" variant="outline" onClick={() => setInstall(true)}>
+      <Plus />설치
+    </Button>
+  );
+  const importButton = (
+    <Button size="sm" onClick={startImport}>
+      <Download />가져오기
+    </Button>
+  );
+  const aiButton = (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() => {
+        if (!prompt && current) setPrompt(current.name + " ");
+        setMode("AI로 구성");
+      }}
+    >
+      <Sparkles />AI로 구성
+    </Button>
+  );
   return (
     <div
       className={mobile ? "inventory m-inventory m-doc" : "inventory"}
@@ -861,56 +887,38 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
         </div>
       )}
       {!mobile && (
-        <>
-          <header>
-            <div>
-              <h2>Inventory</h2>
-              <small>여러 에이전트의 도구를 모아 봇마다 다르게 배정합니다.</small>
-            </div>
+        <header className="iv-toolbar">
+          {!empty && (
+            <nav aria-label="도구 필터">
+              <div className="planner-segment" role="group" aria-label="도구 종류">
+                {kinds.map((k) => (
+                  <button type="button" key={k} aria-pressed={k === kind} onClick={() => setKind(k)}>
+                    {k ? kindNames[k] : "전체"} {tools.filter((t) => !k || t.kind === k).length}
+                  </button>
+                ))}
+              </div>
+              <Input
+                className="material-control"
+                type="search"
+                aria-label="이름 검색"
+                placeholder="이름 검색"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+              {sourceSelect}
+            </nav>
+          )}
+          <div className="iv-actions">
             <Button size="icon-sm" variant="ghost" aria-label="새로고침" onClick={lib.load}>
               <RefreshCw />
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setInstall(true)}>
-              <Plus />
-              설치
             </Button>
             <Button size="sm" variant="outline" onClick={() => setMode("변경 이력")}>
               <History />
               이력{data.pending.length ? " · 검토 " + data.pending.length : ""}
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                if (!prompt && current) setPrompt(current.name + " ");
-                setMode("AI로 구성");
-              }}
-            >
-              <Sparkles />
-              AI로 구성
-            </Button>
-            <Button size="sm" onClick={startImport}>
-              <Download />
-              가져오기
-            </Button>
-          </header>
-          <nav>
-            {kinds.map((k) => (
-              <Button size="sm" variant="ghost" key={k} aria-pressed={k === kind} onClick={() => setKind(k)}>
-                {k ? kindNames[k] : "전체"} {tools.filter((t) => !k || t.kind === k).length}
-              </Button>
-            ))}
-            <Input
-              className="material-control"
-              type="search"
-              aria-label="이름 검색"
-              placeholder="이름 검색"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-            />
-            {sourceSelect}
-          </nav>
-        </>
+            {!empty && <>{installButton}{aiButton}{importButton}</>}
+          </div>
+        </header>
       )}
       {lib.panel(() => {
         close();
@@ -934,13 +942,13 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
               </div>
             </>
           )}
-          <div className="iv-row iv-label">
+          {!mobile && !!filtered.length && <div className="iv-row iv-label">
             <span>도구 이름</span>
             <span>가져온 곳</span>
             <span>상태</span>
             <span>배정된 봇</span>
-          </div>
-          <div className={mobile && filtered.length ? "m-card mi-items" : undefined}>
+          </div>}
+          {!!filtered.length && <div className={mobile ? "m-card mi-items" : undefined}>
             {filtered.map((t) => {
               const count = users(t).length;
               const status = state(t);
@@ -973,41 +981,40 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                     <>
                       <Source tool={t} />
                       <span data-state={status}>{status}</span>
-                      <span>{count}개</span>
+                      <span>봇 {count}개</span>
                     </>
                   )}
                 </Button>
               );
             })}
-          </div>
+          </div>}
           {!filtered.length && (
-            <section className={mobile ? "m-blank" : undefined}>
-              {mobile && (
-                <span className="m-start-mark">
-                  <PackageOpen aria-hidden="true" />
-                </span>
-              )}
-              <h3>{tools.length ? "검색 결과가 없습니다" : mobile ? "첫 도구 추가" : "아직 보관한 도구가 없습니다"}</h3>
-              {tools.length ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setQ("");
-                    setSource("");
-                    setKind("");
-                  }}
-                >
-                  필터 초기화
-                </Button>
-              ) : mobile ? (
-                <p>에이전트에서 도구를 가져오거나 새 스킬, MCP, CLI를 설치하세요.</p>
+            <div className={mobile ? "m-blank" : "start-hero"}>
+              {mobile ? (
+                <span className="m-start-mark"><PackageOpen aria-hidden="true" /></span>
+              ) : empty && <AppIcon app="inventory" size={72} />}
+              <h3>{empty ? (mobile ? "첫 도구 추가" : "아직 보관한 도구가 없습니다") : "검색 결과가 없습니다"}</h3>
+              {empty ? (
+                <>
+                  <p>에이전트에서 도구를 가져오거나 새 스킬, MCP, CLI를 설치하세요.</p>
+                  {!mobile && <div className="start-actions">{importButton}{installButton}{aiButton}</div>}
+                </>
               ) : (
-                <Button size="sm" variant="outline" onClick={startImport}>
-                  에이전트에서 가져오기
-                </Button>
+                <div className={mobile ? undefined : "start-actions"}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setQ("");
+                      setSource("");
+                      setKind("");
+                    }}
+                  >
+                    필터 초기화
+                  </Button>
+                </div>
               )}
-            </section>
+            </div>
           )}
         </div>
         {tool && (
@@ -1060,16 +1067,18 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
             </section>
             <section>
               <h3>배정된 봇 {users(tool).length}</h3>
-              {users(tool).map((b) => (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  key={b.id}
-                  onClick={() => void openApp("bots", { act: "bot", id: b.id, tab: "skills" })}
-                >
-                  {b.name} · {engineNames[b.engine]}
-                </Button>
-              ))}
+              <div className="iv-actions">
+                {users(tool).map((b) => (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    key={b.id}
+                    onClick={() => void openApp("bots", { act: "bot", id: b.id, tab: "skills" })}
+                  >
+                    {b.name} · {engineNames[b.engine]}
+                  </Button>
+                ))}
+              </div>
               {assigned(tool).map((r) => {
                 const on = r.action === "pin";
                 const bot = bots.find((b) => b.id === r.botId);
@@ -1151,7 +1160,7 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
         </div>
       )}
       {!mobile && (
-        <footer>
+        <footer className="iv-foot">
           <Button size="sm" variant="outline" onClick={() => edit()}>
             스킬 보관함 열기
           </Button>
