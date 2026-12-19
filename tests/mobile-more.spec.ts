@@ -483,7 +483,8 @@ test("bots: 봇을 만들어 성격의 두 영역을 적고, 왼쪽 패널에서
   await expect(left(page)).toContainText("휴대폰 봇");
   await shot(page, "bots-left");
   await row(left(page), /Inventory/).tap(); await closed(page);
-  await view.locator(".inventory").getByText("스킬 보관함 열기").tap();
+  await view.getByRole("button", {name: "도구 관리"}).tap();
+  await page.getByRole("dialog").getByText("스킬 보관함 열기").tap();
   await expect(view.locator(".bots-skills .botset-title")).toHaveText("스킬 보관함");
   await expect(view.locator(".bots-skills")).toContainText("아직 스킬이 없습니다"); await fits(page);
   await openLeft(page); await row(left(page), /휴대폰 봇/).tap(); await closed(page);
@@ -565,7 +566,8 @@ test("bots-skill: 성격을 지난 판으로 되돌리고, 스킬을 만들어 �
   await pane.getByRole("button", { name: /기존 스킬 배정 관리/ }).tap();
   await expect(pane).toContainText("아직 스킬이 없습니다");
   await pane.getByRole("button", { name: "스킬 보관함 열기" }).tap();
-  await view.locator(".inventory").getByText("스킬 보관함 열기").tap();
+  await view.getByRole("button", {name: "도구 관리"}).tap();
+  await page.getByRole("dialog").getByText("스킬 보관함 열기").tap();
   const shelf = view.locator(".bots-skills");
   await shelf.getByLabel("새 스킬 이름").fill("weekly-report");
   await shelf.getByRole("button", { name: "스킬 만들기" }).tap();
@@ -580,7 +582,8 @@ test("bots-skill: 성격을 지난 판으로 되돌리고, 스킬을 만들어 �
   await shot(page, "bots-skills"); await fits(page);
   // 보관함에서 지우면 배정에서도 빠진다.
   await openLeft(page); await row(left(page), /Inventory/).tap(); await closed(page);
-  await view.locator(".inventory").getByText("스킬 보관함 열기").tap();
+  await view.getByRole("button", {name: "도구 관리"}).tap();
+  await page.getByRole("dialog").getByText("스킬 보관함 열기").tap();
   await shelf.getByRole("button", { name: "weekly-report 지우기" }).tap(); await confirm(page, "지우기");
   await expect.poll(async () => (await api("/api/v1/bots/native")).items[0].skills ?? []).toEqual([]);
   expect(errors).toEqual([]);

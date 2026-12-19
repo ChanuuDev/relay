@@ -36,6 +36,22 @@ test.describe("mobile shortcuts", () => {
       await expect(row).toBeVisible();
     }
     await shot(page, "inventory-installed");
+    await page.setViewportSize({ width: 320, height: 568 });
+    expect(await area.locator(".mi-items").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+    await shot(page, "inventory-compact");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await area.getByRole("button", { name: "도구 관리" }).tap();
+    await shot(page, "inventory-menu");
+    await page.getByRole("dialog").getByRole("button", { name: "닫기" }).tap();
+    await area.getByRole("tab", {name: "CLI"}).tap();
+    await expect(area.locator("button.iv-row")).toHaveCount(1);
+    await area.getByRole("tab", {name:"전체"}).tap();
+    await area.getByLabel("이름 검색").fill("prettier");
+    await expect(area.locator("button.iv-row")).toHaveCount(1);
+    await area.getByLabel("검색어 지우기").tap();
+    await page.evaluate(() => { document.documentElement.classList.replace("dark","light"); });
+    await shot(page, "inventory-light");
+    await page.evaluate(() => { document.documentElement.classList.replace("light","dark"); });
     await page.getByRole("combobox", { name: "출처" }).click();
     await page.getByRole("option", { name: "npm" }).click();
     await expect(area.locator("button.iv-row")).toHaveCount(2);
@@ -58,7 +74,7 @@ test.describe("mobile shortcuts", () => {
     await openMobile(page);
     await goApp(page, "Bots", "bots");
     await page.getByRole("button", { name: /Inventory · 스킬/ }).tap();
-    await expect(page.locator('[data-window="inventory"] .inventory h2')).toHaveText("Inventory");
+    await expect(page.locator('[data-window="inventory"] .inventory h2')).toContainText("보관한 도구");
   });
 });
 
@@ -90,8 +106,9 @@ for (const mobile of [false, true])
       }
       const area = page.locator('[data-window="inventory"] .inventory');
       await expect(area).toBeVisible();
-      await expect(area.getByRole("heading",{name:"Inventory"})).toBeVisible();
-      expect(await area.evaluate(e=>getComputedStyle(e).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+      await expect(area.getByRole("heading",{name:mobile ? /^보관한 도구/ : "Inventory"})).toBeVisible();
+      if (mobile) await expect(area).toHaveClass(/m-inventory/);
+      else expect(await area.evaluate(e=>getComputedStyle(e).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
       await shot(page, mobile ? "inventory-empty-mobile" : "inventory-empty");
       await area.getByRole("button", { name: "가져오기", exact: true }).click();
       const dialog = page.locator(".iv-modal").last();

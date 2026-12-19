@@ -27,7 +27,7 @@ test("inventory: 홈 고정, 이전 PC 안내와 재연결 후 도구 저장", a
   const area = page.locator(".inventory");
   await expect(area.getByRole("alert")).toContainText("업데이트");
   await area.getByText("다시 시도").tap();
-  await expect(area.getByRole("heading", { name: "Inventory" })).toBeVisible();
+  await expect(area.getByRole("heading", { name: /^보관한 도구/ })).toBeVisible();
   await area.getByRole("button", { name: "가져오기", exact: true }).tap();
   const dialog = page.locator(".iv-modal");
   await dialog.getByRole("combobox", { name: "가져올 출처" }).tap();

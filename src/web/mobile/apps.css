@@ -1178,3 +1178,62 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .mobile .bp-stage { background-color: color-mix(in srgb, var(--m-glass) 60%, transparent); }
 .mobile .m-canvas-bar { border-top: none; }
 .mobile .m-canvas-eye { color: var(--foreground); background-color: var(--m-glass); border: 1px solid var(--m-edge); }
+
+/* Inventory — 모바일 목록, 도구 상세와 하단 시트 */
+.mobile .m-inventory { background: transparent; font: var(--font-body); }
+.m-inventory .mi-head, .mi-find, .mi-actions { display: flex; align-items: center; gap: var(--gap-inline); }
+.m-inventory .mi-head { padding: var(--gap-item) var(--m-gap) 0; }
+.m-inventory .mi-head h2 { margin-right: auto; font: var(--font-heading); }
+.mi-head h2 span { color: var(--muted-foreground); font: var(--font-meta); margin-left: 4px; }
+.m-inventory .mi-head button { position: relative; width: var(--touch); height: var(--touch); border-radius: var(--radius-pill); }
+.m-inventory .mi-head svg, .m-inventory .mi-actions svg { width: var(--icon); height: var(--icon); }
+.mi-count { position: absolute; top: 0; right: 0; background: var(--action); color: var(--on-action); padding-inline: 4px; border-radius: var(--radius-pill); font: var(--font-caption); }
+.m-inventory .iv-grid .m-page { padding: var(--gap-item) var(--m-gap) calc(2 * var(--control) + var(--m-safe-bottom)); }
+.m-inventory .iv-grid[data-detail=false] > aside, .m-inventory .iv-grid[data-detail=true] > div, .m-inventory .iv-label { display: none; }
+.m-inventory .mi-find { margin-bottom: var(--gap-item); }
+.m-inventory .mi-find .m-search input { width: 0; min-width: 0; padding: 0; }
+.m-inventory .mi-find [data-slot="select-trigger"] { max-width: 44%; min-height: var(--touch); border-radius: var(--radius-pill); border-color: var(--m-edge); background: var(--m-glass); font: var(--font-meta); }
+.m-inventory .mi-items { padding: 0 var(--pad-row-x); }
+.m-inventory .mi-items .iv-row { position: relative; grid-template-columns: var(--touch) minmax(0,1fr) auto var(--icon-sm); grid-template-rows: auto auto; gap: 2px var(--gap-inline); padding: var(--gap-item) 0; border: none; border-radius: 0; font: var(--font-title); }
+.mi-items .iv-row + .iv-row::before { content: ""; position: absolute; inset: 0 0 auto calc(var(--touch) + var(--gap-inline)); border-top: 1px solid var(--m-line); }
+.mi-items .iv-name { display: contents; }
+.mi-items .iv-name small { display: none; }
+.mi-items .iv-name > span { grid-area: 1 / 2; }
+.mi-items .iv-name i { grid-area: 1 / 1 / 3; }
+:root[data-mobile-shell] :is(.m-inventory,.iv-modal) .iv-name i { width: var(--touch); height: var(--touch); border-radius: var(--radius-item); background: var(--tint-blue); color: var(--on-action); }
+:root[data-mobile-shell] :is(.m-inventory,.iv-modal) .iv-name i[data-kind=mcp] { background: var(--tint-mint); }
+:root[data-mobile-shell] :is(.m-inventory,.iv-modal) .iv-name i[data-kind=cli] { background: var(--tint-lilac); }
+.mi-items .mi-source { grid-area: 2 / 2; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; color: var(--muted-foreground); font: var(--font-meta); }
+.mi-items .iv-source { gap: 4px; }
+.mi-status { display: grid; justify-items: end; grid-area: 1 / 3 / 3; font: var(--font-caption); color: var(--muted-foreground); }
+.mi-items .m-row-go { grid-area: 1 / 4 / 3; }
+.m-inventory .m-blank { border: none; padding-top: clamp(var(--margin-section), 13dvh, 140px); }
+.m-inventory .m-blank h3 { margin: var(--gap-stack) auto var(--gap-inline); font: var(--font-title); }
+.mi-actions { max-width: 720px; margin: auto; }
+.mobile .mi-actions [data-slot="button"] { flex: 1; height: var(--control); border-radius: var(--radius-pill); font: var(--font-action); }
+.mobile .mi-actions [data-variant="outline"] { border: 1px solid var(--m-edge); background: var(--m-glass-strong); backdrop-filter: blur(var(--m-blur-px)); }
+.m-inventory .iv-grid aside { flex: 1; padding: 0 var(--m-gap) calc(var(--margin-section) + var(--m-safe-bottom)); border: 0; background: none; }
+.mobile .m-inventory .iv-grid aside header { position: static; padding: var(--gap-stack) 0; background: none; flex-wrap: nowrap; }
+.m-inventory aside .iv-name b { font: var(--font-heading); }
+.m-inventory aside button.iv-dismiss { display: flex; width: var(--touch); height: var(--touch); flex: none; }
+.m-inventory aside section { margin-block: var(--gap-item); padding: var(--pad-row-x); border-radius: var(--radius-card); border: 1px solid var(--m-edge); background: var(--m-glass); }
+.m-inventory aside section h3 { font: var(--font-title); }
+.m-inventory aside small { font: var(--font-meta); }
+.mobile .m-inventory > [role=status] { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--gap-inline); padding: 0 var(--m-gap); font: var(--font-meta); }
+.mobile .m-inventory > [role=status] [data-slot="button"] { padding-inline: var(--gap-item); color: var(--foreground); font: var(--font-meta); }
+.m-inventory aside [data-slot="button"] { min-height: var(--touch); height: auto; white-space: normal; overflow-wrap: anywhere; }
+.m-inventory aside .iv-control { padding-top: var(--gap-item); border-top: 1px solid var(--m-line); }
+:root[data-mobile-shell] .inventory.iv-modal { padding: var(--gap-item) var(--m-gap) calc(var(--gap-item) + var(--m-safe-bottom)); border-radius: var(--radius-panel) var(--radius-panel) 0 0; background: var(--m-panel-solid); font: var(--font-body); gap: var(--gap-inline); }
+:root[data-mobile-shell] .iv-modal h2 { font: var(--font-heading); }
+:root[data-mobile-shell] .iv-modal small { font: var(--font-meta); }
+:root[data-mobile-shell] .iv-modal [data-slot="button"], :root[data-mobile-shell] .iv-modal [data-slot="select-trigger"] { min-height: var(--touch); }
+:root[data-mobile-shell] .iv-modal label { border-color: var(--m-line); }
+:root[data-mobile-shell] .iv-modal nav:has([aria-label="범위"]) [data-slot="select-trigger"] { flex: 1; }
+:root[data-mobile-shell] .iv-modal label.iv-all { min-height: var(--touch); }
+:root[data-mobile-shell] .iv-modal .mi-menu { display: grid; gap: var(--gap-inline); }
+:root[data-mobile-shell] .mi-menu [data-slot="button"] { justify-content: flex-start; gap: var(--gap-item); font: var(--font-action); }
+:root[data-mobile-shell] .mi-menu small { border-top: 1px solid var(--m-line); padding: var(--gap-item); }
+@media (max-height: 640px) {
+  :root[data-mobile-shell] .inventory.iv-modal { gap: 2px; padding-block: 4px calc(4px + var(--m-safe-bottom)); }
+  .m-inventory .m-blank { padding-top: var(--margin-section); }
+}

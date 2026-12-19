@@ -1,3 +1,5 @@
+import { useMobileApp } from "../../mobile/slots";
+import { FindField } from "../../mobile/screens/tasks";
 import { Dialog } from "radix-ui";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -5,7 +7,22 @@ import { Textarea } from "../ui/textarea";
 import { Checkbox } from "../ui/checkbox";
 import { OptionSelect } from "../ui/select";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Boxes, Cable, Download, History, Plus, Puzzle, RefreshCw, Sparkles, SquareTerminal, X } from "lucide-react";
+import {
+  Boxes,
+  Cable,
+  ChevronRight,
+  Download,
+  Ellipsis,
+  Layers,
+  PackageOpen,
+  History,
+  Plus,
+  Puzzle,
+  RefreshCw,
+  Sparkles,
+  SquareTerminal,
+  X,
+} from "lucide-react";
 import { NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_LEVEL_LABELS, type NativeBotEngine } from "@relay/core";
 import type { Catalog, Op, Proposal } from "../../../bots/native/inventory";
 import type { Effective } from "../../../bots/native/inventory-run";
@@ -657,7 +674,8 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
   const lib = useLibrary(),
     { data } = lib,
     bots = useNativeBots((s) => s.items);
-  const [mode, setMode] = useState<"가져오기" | "봇에 배정" | "AI로 구성" | "변경 이력" | "묶음 관리">();
+  const mobile = useMobileApp();
+  const [mode, setMode] = useState<"도구 관리" | "가져오기" | "봇에 배정" | "AI로 구성" | "변경 이력" | "묶음 관리">();
   const [install, setInstall] = useState(false);
   const [kind, setKind] = useState<Kind | "">(""),
     [q, setQ] = useState(""),
@@ -739,10 +757,13 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
     setVersion("");
     trigger.current?.focus();
   };
-  const origins = [...sources.map((value) => {
-    const count = picked.filter((t) => t.engine === value).length;
-    return { value, label: engineNames[value] + (count ? " " + count : "") };
-  }), { value: "manual", label: "직접 등록" }];
+  const origins = [
+    ...sources.map((value) => {
+      const count = picked.filter((t) => t.engine === value).length;
+      return { value, label: engineNames[value] + (count ? " " + count : "") };
+    }),
+    { value: "manual", label: "직접 등록" },
+  ];
   const pickOrigin = (value: string) => {
     if (value === "manual") return setManual("skill");
     setAccount("");
@@ -793,9 +814,30 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
       }
     void lib.plan(ops);
   };
+  const startImport = () => {
+    setPicked([]);
+    setManual("");
+    setSearch("");
+    setMode("가져오기");
+  };
+  const sourceSelect = (
+    <OptionSelect
+      label="출처"
+      value={source}
+      onChange={setSource}
+      options={[
+        { value: "", label: "모든 출처" },
+        { value: "GitHub", label: "GitHub" },
+        { value: "npm", label: "npm" },
+        ...sources.map((s) => ({ value: s, label: engineNames[s] })),
+      ]}
+    />
+  );
+  const kinds = ["", "skill", "mcp", "cli"] as const;
+  const showList = mobile && !current;
   return (
     <div
-      className="inventory"
+      className={mobile ? "inventory m-inventory m-doc" : "inventory"}
       onKeyDown={(e) => {
         if (e.key === "Escape" && current && !mode && !lib.busy) {
           e.stopPropagation();
@@ -803,105 +845,147 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
         }
       }}
     >
-      <header>
-        <div>
-          <h2>Inventory</h2>
-          <small>여러 에이전트의 도구를 모아 봇마다 다르게 배정합니다.</small>
-        </div>
-        <Button size="icon-sm" variant="ghost" aria-label="새로고침" onClick={lib.load}>
-          <RefreshCw />
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => setInstall(true)}>
-          <Plus />
-          설치
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => setMode("변경 이력")}>
-          <History />
-          이력{data.pending.length ? " · 검토 " + data.pending.length : ""}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            if (!prompt && current) setPrompt(current.name + " ");
-            setMode("AI로 구성");
-          }}
-        >
-          <Sparkles />
-          AI로 구성
-        </Button>
-        <Button
-          size="sm"
-          onClick={() => {
-            setPicked([]);
-            setManual("");
-            setMode("가져오기");
-          }}
-        >
-          <Download />
-          가져오기
-        </Button>
-      </header>
-      <nav>
-        {(["", "skill", "mcp", "cli"] as const).map((k) => (
-          <Button size="sm" variant="ghost" key={k} aria-pressed={k === kind} onClick={() => setKind(k)}>
-            {k ? kindNames[k] : "전체"} {tools.filter((t) => !k || t.kind === k).length}
+      {showList && (
+        <div className="mi-head">
+          <h2>
+            보관한 도구 <span>{filtered.length}개</span>
+          </h2>
+          <Button variant="ghost" size="icon" aria-label="새로고침" onClick={lib.load}>
+            <RefreshCw />
           </Button>
-        ))}
-        <Input
-          className="material-control"
-          type="search"
-          aria-label="이름 검색"
-          placeholder="이름 검색"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        <OptionSelect
-          label="출처"
-          value={source}
-          onChange={setSource}
-          options={[
-            { value: "", label: "모든 출처" },
-            { value: "GitHub", label: "GitHub" },
-            { value: "npm", label: "npm" },
-            ...sources.map((s) => ({ value: s, label: engineNames[s] })),
-          ]}
-        />
-      </nav>
+          <Button variant="outline" size="icon" aria-label="도구 관리" onClick={() => setMode("도구 관리")}>
+            <Ellipsis />
+            {data.pending.length > 0 && <span className="mi-count">{data.pending.length}</span>}
+          </Button>
+        </div>
+      )}
+      {!mobile && (
+        <>
+          <header>
+            <div>
+              <h2>Inventory</h2>
+              <small>여러 에이전트의 도구를 모아 봇마다 다르게 배정합니다.</small>
+            </div>
+            <Button size="icon-sm" variant="ghost" aria-label="새로고침" onClick={lib.load}>
+              <RefreshCw />
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setInstall(true)}>
+              <Plus />
+              설치
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setMode("변경 이력")}>
+              <History />
+              이력{data.pending.length ? " · 검토 " + data.pending.length : ""}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (!prompt && current) setPrompt(current.name + " ");
+                setMode("AI로 구성");
+              }}
+            >
+              <Sparkles />
+              AI로 구성
+            </Button>
+            <Button size="sm" onClick={startImport}>
+              <Download />
+              가져오기
+            </Button>
+          </header>
+          <nav>
+            {kinds.map((k) => (
+              <Button size="sm" variant="ghost" key={k} aria-pressed={k === kind} onClick={() => setKind(k)}>
+                {k ? kindNames[k] : "전체"} {tools.filter((t) => !k || t.kind === k).length}
+              </Button>
+            ))}
+            <Input
+              className="material-control"
+              type="search"
+              aria-label="이름 검색"
+              placeholder="이름 검색"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+            {sourceSelect}
+          </nav>
+        </>
+      )}
       {lib.panel(() => {
         close();
         setPicked([]);
         setVersion("");
       })}
       <div className="iv-grid" data-detail={!!current}>
-        <div className="iv-scroll">
+        <div className={mobile ? "iv-scroll m-page" : "iv-scroll"}>
+          {mobile && tools.length > 0 && (
+            <>
+              <div className="mi-find">
+                <FindField value={q} label="이름 검색" onChange={setQ} />
+                {sourceSelect}
+              </div>
+              <div className="m-switch" role="tablist" aria-label="도구 종류">
+                {kinds.map((k) => (
+                  <button type="button" role="tab" key={k} aria-selected={kind === k} onClick={() => setKind(k)}>
+                    {k ? kindNames[k] : "전체"}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           <div className="iv-row iv-label">
             <span>도구 이름</span>
             <span>가져온 곳</span>
             <span>상태</span>
             <span>배정된 봇</span>
           </div>
-          {filtered.map((t) => (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="iv-row"
-              key={t.id}
-              aria-current={detail === t}
-              onClick={(e) => {
-                trigger.current = e.currentTarget;
-                setSelected(t.id);
-                setVersion("");
-              }}
-            >
-              <Name tool={t} />
-              <Source tool={t} />
-              <span data-state={state(t)}>{state(t)}</span>
-              <span>{users(t).length}개</span>
-            </Button>
-          ))}
+          <div className={mobile && filtered.length ? "m-card mi-items" : undefined}>
+            {filtered.map((t) => {
+              const count = users(t).length;
+              const status = state(t);
+              return (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="iv-row"
+                  key={t.id}
+                  aria-current={mobile ? undefined : detail === t}
+                  onClick={(e) => {
+                    trigger.current = e.currentTarget;
+                    setSelected(t.id);
+                    setVersion("");
+                  }}
+                >
+                  <Name tool={t} />
+                  {mobile ? (
+                    <>
+                      <span className="mi-source">
+                        <Source tool={t} /> · {kindNames[t.kind]}
+                      </span>
+                      <span className="mi-status" data-state={status}>
+                        {(!count || status !== "보관됨") && <span>{status}</span>}
+                        {count > 0 && <span>봇 {count}개</span>}
+                      </span>
+                      <ChevronRight className="m-row-go" aria-hidden="true" />
+                    </>
+                  ) : (
+                    <>
+                      <Source tool={t} />
+                      <span data-state={status}>{status}</span>
+                      <span>{count}개</span>
+                    </>
+                  )}
+                </Button>
+              );
+            })}
+          </div>
           {!filtered.length && (
-            <section>
+            <section className={mobile ? "m-blank" : undefined}>
+              {mobile && (
+                <span className="m-start-mark">
+                  <PackageOpen aria-hidden="true" />
+                </span>
+              )}
               <h3>{tools.length ? "검색 결과가 없습니다" : "아직 보관한 도구가 없습니다"}</h3>
               {tools.length ? (
                 <Button
@@ -915,8 +999,13 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                 >
                   필터 초기화
                 </Button>
+              ) : mobile ? (
+                <p>
+                  에이전트에서 도구를 가져오거나
+                  <br />새 스킬, MCP, CLI를 설치하세요.
+                </p>
               ) : (
-                <Button size="sm" variant="outline" onClick={() => setMode("가져오기")}>
+                <Button size="sm" variant="outline" onClick={startImport}>
                   에이전트에서 가져오기
                 </Button>
               )}
@@ -991,7 +1080,10 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                 return (
                   <div key={r.botId + r.scope} className="iv-control">
                     <small>
-                      {bot?.name ?? "삭제된 봇"} · {r.scope === "all" ? "공통" : engineNames[r.scope]} · {on ? "켜짐" : "꺼짐"}
+                      {mobile && on && bot && assigned(tool).length === 1 && users(tool).length === 1
+                        ? ""
+                        : (bot?.name ?? "삭제된 봇") + " · "}
+                      {r.scope === "all" ? "공통" : engineNames[r.scope]} · {on ? "켜짐" : "꺼짐"}
                     </small>
                     <Button
                       size="sm"
@@ -1048,22 +1140,38 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
           </aside>
         )}
       </div>
-      <footer>
-        <Button size="sm" variant="outline" onClick={() => edit()}>
-          스킬 보관함 열기
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            setPicked([]);
-            setMode("묶음 관리");
-          }}
-        >
-          묶음 관리
-        </Button>
-        <small>{data.device} · 직접 배정 기준</small>
-      </footer>
+      {showList && (
+        <div className="m-cta">
+          <div className="mi-actions">
+            <Button variant="outline" onClick={() => setInstall(true)}>
+              <Plus />
+              설치
+            </Button>
+            <Button onClick={startImport}>
+              <Download />
+              가져오기
+            </Button>
+          </div>
+        </div>
+      )}
+      {!mobile && (
+        <footer>
+          <Button size="sm" variant="outline" onClick={() => edit()}>
+            스킬 보관함 열기
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              setPicked([]);
+              setMode("묶음 관리");
+            }}
+          >
+            묶음 관리
+          </Button>
+          <small>{data.device} · 직접 배정 기준</small>
+        </footer>
+      )}
       {install && (
         <Install
           data={data}
@@ -1080,13 +1188,51 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
       )}
       {mode && (
         <Overlay title={mode} close={close}>
+          {mode === "도구 관리" && (
+            <div className="mi-menu">
+              <Button variant="ghost" onClick={() => setMode("변경 이력")}>
+                <History />
+                변경 이력{data.pending.length ? " · 검토 " + data.pending.length : ""}
+              </Button>
+              <Button variant="ghost" onClick={() => setMode("AI로 구성")}>
+                <Sparkles />
+                AI로 구성
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setPicked([]);
+                  setMode("묶음 관리");
+                }}
+              >
+                <Layers />
+                묶음 관리
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  close();
+                  edit();
+                }}
+              >
+                <Puzzle />
+                스킬 보관함 열기
+              </Button>
+              <small>{data.device} · 직접 배정 기준</small>
+            </div>
+          )}
           {mode === "가져오기" && (
             <>
               <nav className="iv-origins">
                 <OptionSelect label="가져올 출처" value={manual ? "manual" : engine} options={origins} onChange={pickOrigin} />
                 {origins.map(({ value, label }) => (
-                  <Button size="sm" variant="ghost" key={value} aria-pressed={manual ? value === "manual" : value === engine}
-                    onClick={() => pickOrigin(value)}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    key={value}
+                    aria-pressed={manual ? value === "manual" : value === engine}
+                    onClick={() => pickOrigin(value)}
+                  >
                     {label}
                   </Button>
                 ))}
