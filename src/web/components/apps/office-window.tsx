@@ -537,7 +537,7 @@ export function OfficeWindow() {
     if (element) nameRefs.current.set(id, element); else nameRefs.current.delete(id);
   };
 
-  return <Window id="office" bodyClassName="office-body" header={<WindowTitleBar id="office" right={legend} />}>
+  return <Window id="office" bodyClassName="office-body" header={<WindowTitleBar id="office" compact={legend} />}>
     <MobileOnly><OfficePanels crew={crew ?? []} picked={pickedBot} active={active} onPick={(id) => setPicked(id)}
       zones={TALLIES.map((tally) => [BOT_STATE_LABELS[tally], `${counts[tally].total}개`])} /></MobileOnly>
     <div ref={stageRef} className="office-stage" data-building={building} data-ready={ready ? "" : undefined} data-hovering={hovered || petHovered ? "" : undefined} data-dragging={dragging ? "" : undefined}

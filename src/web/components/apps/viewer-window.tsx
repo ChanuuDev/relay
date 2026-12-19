@@ -75,7 +75,7 @@ export function ViewerWindow() {
   }
 
   return <Window id="viewer" bodyClassName="viewer-body" header={
-    <WindowTitleBar id="viewer" title={doc ? doc.name : undefined} right={<div className="viewer-tools" role="group" aria-label="보기 도구" id="viewer-tools" />}>
+    <WindowTitleBar id="viewer" icons={systemTools} title={doc ? doc.name : undefined} right={<div className="viewer-tools" role="group" aria-label="보기 도구" id="viewer-tools" />}>
       {nav}
     </WindowTitleBar>}>
     <MobileOnly><ViewerPanels doc={doc} siblings={siblings} onSystem={(action) => doc && void system(doc.path, action)}
@@ -86,8 +86,8 @@ export function ViewerWindow() {
         ? <div className="viewer-empty"><Images aria-hidden="true" /><strong>열린 파일이 없습니다</strong><span>파일 탐색기에서 그림·글·소스 코드 파일을 {mobile ? "누르면" : "두 번 누르면"} 여기에 열립니다.</span>
           {mobile && <Button type="button" onClick={() => useDesktop.getState().open("files")}><FolderOpen aria-hidden="true" />파일 탐색기 열기</Button>}</div>
         : doc.kind === "image"
-          ? <ImageFile key={doc.path} doc={doc} tools={systemTools} say={say} />
-          : <TextView key={doc.path} doc={doc} tools={systemTools} say={say} />}
+          ? <ImageFile key={doc.path} doc={doc} say={say} />
+          : <TextView key={doc.path} doc={doc} say={say} />}
     </div>
     {notice && <Floating><div className="files-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}><span>{notice.text}</span>
       <Button type="button" variant="ghost" size="icon-xs" aria-label="알림 닫기" onClick={() => setNotice(null)}><X aria-hidden="true" /></Button></div></Floating>}
@@ -102,10 +102,10 @@ function Tools({ children }: { children: ReactNode }) {
 }
 
 /** 디스크의 그림 한 장. 확대·회전은 메모 창과 같이 쓰는 ImageView가 맡고, 여기서는 도구 자리와 파일 정보만 잇는다. */
-function ImageFile({ doc, tools, say }: { doc: ViewerDoc; tools: ReactNode; say: (text: string, tone?: "info" | "error") => void }) {
+function ImageFile({ doc, say }: { doc: ViewerDoc; say: (text: string, tone?: "info" | "error") => void }) {
   return <ImageView src={contentUrl(doc.path)} name={doc.name} side={doc.path}
     meta={[doc.size !== null ? formatSize(doc.size) : "", doc.modified ? formatDate(doc.modified) : ""].filter(Boolean).join(" · ")}
-    toolbar={(buttons) => <Tools>{buttons}<span className="viewer-tools-gap" aria-hidden="true" />{tools}</Tools>}
+    toolbar={(buttons) => <Tools>{buttons}</Tools>}
     broken={systemLinked(doc.path) && <Button type="button" size="sm" variant="secondary" onClick={() => void openOnSystem(doc.path, "open").then(() => say("기본 앱으로 엽니다.")).catch(() => say("열지 못했습니다.", "error"))}><SquareArrowOutUpRight aria-hidden="true" />기본 앱으로 열기</Button>} />;
 }
 
@@ -116,7 +116,7 @@ type TextState = {
 type TextMode = "rich" | "source";
 type Ask = { kind: "discard"; proceed: () => void } | { kind: "conflict" } | null;
 
-function TextView({ doc, tools, say }: { doc: ViewerDoc; tools: ReactNode; say: (text: string, tone?: "info" | "error") => void }) {
+function TextView({ doc, say }: { doc: ViewerDoc; say: (text: string, tone?: "info" | "error") => void }) {
   const mobile = useMobileApp() !== null;
   const markdown = extensionOf(doc.name) === "md" || extensionOf(doc.name) === "markdown";
   const language = codeLanguage(doc.name);
@@ -206,7 +206,6 @@ function TextView({ doc, tools, say }: { doc: ViewerDoc; tools: ReactNode; say: 
       <Button type="button" variant="ghost" size="icon-sm" aria-label="편집" title={editTitle} aria-pressed={editing} disabled={!editable} onClick={() => (editing ? stopEditing() : startEditing())}><Pencil aria-hidden="true" /></Button>
       {editing && <Button type="button" variant="ghost" size="icon-sm" className="viewer-save" aria-label="저장" title="저장 (Ctrl+S)" disabled={!dirty || saving} data-dirty={dirty ? "" : undefined}
         onClick={() => void save()}>{saving ? <LoaderCircle aria-hidden="true" className="viewer-spin" /> : <Save aria-hidden="true" />}</Button>}
-      {tools}
     </Tools>
     {mobile && <PanelSlot side="right"><TextTools wrap={wrap} wrappable={effective !== "rich"} onWrap={() => setWrap((now) => !now)} smaller={fontAt > 0} larger={fontAt < FONT_STEPS.length - 1}
       onSize={(step) => setFontAt((now) => Math.min(FONT_STEPS.length - 1, Math.max(0, now + step)))} onCopy={state.status === "ready" ? () => void copyAll() : undefined} /></PanelSlot>}

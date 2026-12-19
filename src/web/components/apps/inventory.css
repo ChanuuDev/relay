@@ -6,23 +6,17 @@
 .inventory :is(header,nav,footer), .iv-modal label { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .inventory :is(header,nav,footer) { padding:12px var(--iv-pad); }
 .window:not(.m-window) .inventory-body { background:var(--background); }
-.inventory .iv-toolbar { justify-content:flex-end; }
-.inventory .iv-toolbar:has(nav) { border-bottom:1px solid var(--border); }
-.inventory .iv-toolbar nav { padding:0; border:0; margin-right:auto; }
-.inventory .iv-toolbar nav input[type=search] { width:clamp(128px,16cqw,190px); }
+.inventory .iv-filters input[type=search] { width:clamp(128px,16cqw,190px); }
 .inventory .iv-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-.inventory .iv-toolbar .iv-actions { justify-content:flex-end; }
 .inventory .iv-actions button { overflow:hidden; text-overflow:ellipsis; }
 .inventory .iv-foot { padding-block:8px; gap:4px; }
 .inventory .iv-foot small { margin-left:auto; font-size:var(--fs-11); }
-.inventory .iv-toolbar:not(:has(nav)) { padding-block:6px; }
 .inventory .iv-scroll:has(> [data-slot=empty]) { display:flex; flex-direction:column; }
 .bots-main .inventory[role=tabpanel] { --iv-pad:0px; }
 .bots-main .inventory[role=tabpanel] > header { padding-top:0; }
 .inventory :is(header,footer) svg { width:14px; height:14px; }
-.inventory .iv-toolbar [data-size=icon-sm] { width:calc(1em + 15px); height:calc(1em + 15px); font-size:var(--fs-13); }
-.inventory > header:not(.iv-toolbar) > div { min-width:0; flex:1 1 14em; }
-.inventory :is(header:not(.iv-toolbar),footer:not(.iv-foot))>:first-child { margin-right:auto; }
+.inventory > header > div { min-width:0; flex:1 1 14em; }
+.inventory :is(header,footer:not(.iv-foot))>:first-child { margin-right:auto; }
 .inventory h2 { margin:0; font-size:var(--fs-14); font-weight:600; letter-spacing:-.01em; }
 .inventory section h3 { margin:0 0 8px; font-size:var(--fs-13); font-weight:600; }
 .inventory small { font-size:var(--fs-12); display:block; color:var(--glass-text-muted); line-height:1.5; overflow-wrap:anywhere; }
@@ -90,7 +84,6 @@
   .inventory :is(header,nav,footer) { padding:8px min(12px,var(--iv-pad)); }
   .inventory:not(.iv-modal) nav .planner-segment { flex:1 0 100%; }
   .inventory:not(.iv-modal) nav .planner-segment button { flex:1; }
-  .inventory .iv-toolbar nav { width:100%; }
   .inventory .iv-row { grid-template-columns:minmax(0,1fr) minmax(94px,.65fr); padding:9px 6px; gap:6px; }
   .inventory .iv-scroll { padding:8px min(12px,var(--iv-pad)); }
   .inventory .iv-label { display:none; }

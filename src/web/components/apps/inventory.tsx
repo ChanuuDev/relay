@@ -35,6 +35,7 @@ import { providerIcon } from "../../lib/planner";
 import { openApp } from "../../lib/app-intent";
 import { prefillInventory } from "./chat-composer";
 import { Window } from "../desktop/window";
+import { WindowIcons } from "../desktop/window-title-bar";
 import type { ExternalInput, Listing } from "../../../bots/native/inventory-external";
 
 export function InventoryWindow() {
@@ -675,7 +676,7 @@ function Install({ data, close, done }: { data: Data; close: () => void; done: (
   );
 }
 
-export function Inventory({ edit }: { edit: (name?: string) => void }) {
+export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" | "inventory"; edit: (name?: string) => void }) {
   const lib = useLibrary(),
     { data } = lib,
     bots = useNativeBots((s) => s.items);
@@ -864,18 +865,7 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
       <Download />가져오기
     </Button>
   );
-  const aiButton = (
-    <Button
-      size="sm"
-      variant="outline"
-      onClick={() => {
-        if (!prompt && current) setPrompt(current.name + " ");
-        setMode("AI로 구성");
-      }}
-    >
-      <Sparkles />AI로 구성
-    </Button>
-  );
+  const historyLabel = data.pending.length ? `변경 이력 · 검토 ${data.pending.length}개` : "변경 이력";
   return (
     <div
       className={mobile ? "inventory m-inventory m-doc" : "inventory"}
@@ -901,40 +891,44 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
         </div>
       )}
       {!mobile && (
-        <header className="iv-toolbar">
-          {!empty && (
-            <nav aria-label="도구 필터">
-              <div className="planner-segment" role="group" aria-label="도구 종류">
-                {kinds.map((k) => (
-                  <button type="button" key={k} aria-pressed={k === kind} onClick={() => setKind(k)}>
-                    {k ? kindNames[k] : "전체"} {tools.filter((t) => !k || t.kind === k).length}
-                  </button>
-                ))}
-              </div>
-              <Input
-                className="material-control"
-                type="search"
-                aria-label="이름 검색"
-                placeholder="이름 검색"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
-              {sourceSelect}
-            </nav>
-          )}
-          <div className="iv-actions">
-            <Button size="icon-sm" variant="ghost" aria-label="새로고침" onClick={lib.load}>
-              <RefreshCw />
-            </Button>
-            <Button size="sm" variant="outline" onClick={() => setMode("변경 이력")}>
-              <History />
-              이력{data.pending.length ? " · 검토 " + data.pending.length : ""}
-            </Button>
-            {!empty && installButton}
-            {aiButton}
-            {!empty && importButton}
+        <WindowIcons id={windowId}>
+          <Button size="icon-sm" variant="ghost" aria-label="새로고침" title="새로고침" onClick={lib.load}>
+            <RefreshCw />
+          </Button>
+          <Button size="icon-sm" variant="ghost" aria-label={historyLabel} title={historyLabel} onClick={() => setMode("변경 이력")}>
+            <History />
+          </Button>
+          <Button size="icon-sm" variant="ghost" aria-label="AI로 구성" title="AI로 구성" onClick={() => {
+            if (!prompt && current) setPrompt(current.name + " ");
+            setMode("AI로 구성");
+          }}>
+            <Sparkles />
+          </Button>
+          {!empty && <>
+            <Button size="icon-sm" variant="ghost" aria-label="설치" title="설치" onClick={() => setInstall(true)}><Plus /></Button>
+            <Button size="icon-sm" variant="ghost" aria-label="가져오기" title="가져오기" onClick={startImport}><Download /></Button>
+          </>}
+        </WindowIcons>
+      )}
+      {!mobile && !empty && (
+        <nav className="iv-filters" aria-label="도구 필터">
+          <div className="planner-segment" role="group" aria-label="도구 종류">
+            {kinds.map((k) => (
+              <button type="button" key={k} aria-pressed={k === kind} onClick={() => setKind(k)}>
+                {k ? kindNames[k] : "전체"} {tools.filter((t) => !k || t.kind === k).length}
+              </button>
+            ))}
           </div>
-        </header>
+          <Input
+            className="material-control"
+            type="search"
+            aria-label="이름 검색"
+            placeholder="이름 검색"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          {sourceSelect}
+        </nav>
       )}
       {lib.panel(() => {
         close();
@@ -1186,6 +1180,7 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
           >
             묶음 관리
           </Button>
+          {data.pending.length > 0 && <Button size="xs" variant="ghost" onClick={() => setMode("변경 이력")}>검토 대기 {data.pending.length}개</Button>}
           <small>{data.device} · 직접 배정 기준</small>
         </footer>
       )}
@@ -1235,7 +1230,8 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                 <Puzzle />
                 스킬 보관함 열기
               </Button>
-              <small>{data.device} · 직접 배정 기준</small>
+              {data.pending.length > 0 && <Button size="xs" variant="ghost" onClick={() => setMode("변경 이력")}>검토 대기 {data.pending.length}개</Button>}
+          <small>{data.device} · 직접 배정 기준</small>
             </div>
           )}
           {mode === "가져오기" && (

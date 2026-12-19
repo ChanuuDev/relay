@@ -475,8 +475,17 @@ export function FilesWindow() {
   const pickedSize = sizeOf(picked);
   const errorMessage = location !== null && listing.isError && !data ? listing.error.message : null;
 
+  const viewButtons = <>
+    <div className="files-segment" role="radiogroup" aria-label="보기">
+      <button type="button" role="radio" aria-checked={view === "list"} aria-label="목록 보기" data-tooltip="목록 보기" onClick={() => setView("list")}><List aria-hidden="true" /></button>
+      <button type="button" role="radio" aria-checked={view === "grid"} aria-label="아이콘 보기" data-tooltip="아이콘 보기" onClick={() => setView("grid")}><LayoutGrid aria-hidden="true" /></button>
+    </div>
+    <Button type="button" variant="ghost" size="icon-sm" aria-label="숨김 항목 보기" title={showHidden ? "숨김 항목 감추기" : "숨김 항목 보기"} aria-pressed={showHidden} onClick={toggleHidden}>
+      {showHidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}</Button>
+    <Button type="button" variant="ghost" size="icon-sm" className="files-preview-toggle" aria-label="미리 보기 창" title="미리 보기 창" aria-pressed={showPreview} onClick={togglePreview}><PanelRight aria-hidden="true" /></Button>
+  </>;
   return <Window id="files" bodyClassName="files-body" header={
-    <WindowTitleBar id="files" right={<div className="files-tools" role="group" aria-label="보기 도구">
+    <WindowTitleBar id="files" icons={mobile ? undefined : viewButtons} right={<div className="files-tools" role="group" aria-label="보기 도구">
       <InputGroup className="files-filter">
         <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
         <InputGroupInput id="files-filter" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="이 폴더에서 찾기" aria-label="이 폴더에서 찾기"
@@ -489,13 +498,7 @@ export function FilesWindow() {
           <InputGroupButton size="icon-xs" aria-label="찾기 지우기" onClick={() => { setQuery(""); document.getElementById("files-filter")?.focus(); }}><X aria-hidden="true" /></InputGroupButton>
         </InputGroupAddon>}
       </InputGroup>
-      <div className="files-segment" role="radiogroup" aria-label="보기">
-        <button type="button" role="radio" aria-checked={view === "list"} aria-label="목록 보기" data-tooltip="목록 보기" onClick={() => setView("list")}><List aria-hidden="true" /></button>
-        <button type="button" role="radio" aria-checked={view === "grid"} aria-label="아이콘 보기" data-tooltip="아이콘 보기" onClick={() => setView("grid")}><LayoutGrid aria-hidden="true" /></button>
-      </div>
-      <Button type="button" variant="ghost" size="icon-sm" aria-label="숨김 항목 보기" title={showHidden ? "숨김 항목 감추기" : "숨김 항목 보기"} aria-pressed={showHidden} onClick={toggleHidden}>
-        {showHidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}</Button>
-      <Button type="button" variant="ghost" size="icon-sm" className="files-preview-toggle" aria-label="미리 보기 창" title="미리 보기 창" aria-pressed={showPreview} onClick={togglePreview}><PanelRight aria-hidden="true" /></Button>
+      {mobile && viewButtons}
     </div>}>
       <div className="files-chrome">
         <div className="browser-nav" role="group" aria-label="탐색">

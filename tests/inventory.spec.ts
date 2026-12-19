@@ -155,7 +155,7 @@ for (const mobile of [false, true])
         await expect(body).toHaveCSS("backdrop-filter", /blur/);
         await expect(area).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
         const center = await area.locator('[data-slot="empty"]').evaluate((el) => {
-          const a = el.getBoundingClientRect(), b = el.closest(".inventory")!.getBoundingClientRect();
+          const a = el.getBoundingClientRect(), b = el.closest(".iv-grid")!.getBoundingClientRect();
           return Math.max(Math.abs(a.left + a.width / 2 - b.left - b.width / 2), Math.abs(a.top + a.height / 2 - b.top - b.height / 2));
         });
         expect(center).toBeLessThan(2);
@@ -218,7 +218,7 @@ for (const mobile of [false, true])
         const win = page.locator('[data-window="inventory"]');
         const width = await win.evaluate(el => el.style.width);
         await win.evaluate(el => { el.style.width = "480px"; });
-        await expect(area.getByRole("button", { name: "가져오기", exact: true })).toBeInViewport();
+        await expect(win.locator(".titlebar").getByRole("button", { name: "가져오기", exact: true })).toBeInViewport();
         expect(await area.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
         await shot(page, "inventory-small");
         await win.evaluate((el, value) => { el.style.width = value; }, width);
@@ -314,7 +314,7 @@ test("Inventory AI proposal, Chat draft and bot engine switch", async ({ page })
   await page.locator(".iv-modal").getByRole("button", { name: /AI 제안/ }).click();
   await page.locator(".iv-modal").getByText("변경안 적용", { exact: true }).click();
   await expect(win.locator("button.iv-row")).toContainText("1개");
-  await win.getByText("AI로 구성", { exact: true }).click();
+  await win.locator(".titlebar").getByRole("button", { name: "AI로 구성", exact: true }).click();
   await page.getByRole("combobox", { name: "변경안을 작성할 봇" }).click();
   await page.getByRole("option", { name: /도구 관리 봇/ }).click();
   await page.locator(".iv-modal textarea").fill("기획 도구를 검토해 줘");

@@ -109,17 +109,17 @@ function DesktopCalendar() {
   );
 
   return <Window id="calendar" bodyClassName="planner-body" header={
-    <WindowTitleBar id="calendar" right={<div className="cal-tools" role="group" aria-label="달력 이동">
+    <WindowTitleBar id="calendar" compact={<div className="cal-tools" role="group" aria-label="달력 이동">
       <div className="planner-segment planner-pane-toggle" role="tablist" aria-label="보기">
         <button type="button" role="tab" aria-selected={pane === "month"} onClick={() => setPane("month")}>달력</button>
         <button type="button" role="tab" aria-selected={pane === "agenda"} onClick={() => setPane("agenda")}>일정</button>
       </div>
       <div className="cal-nav-pill">
         <Button type="button" variant="ghost" size="icon-sm" aria-label="이전 달" title="이전 달" onClick={() => shiftMonth(-1)}><ChevronLeft aria-hidden="true" /></Button>
-        <Button type="button" variant="ghost" size="sm" className="cal-today" onClick={() => go(today, true)}>오늘</Button>
+        <Button type="button" variant="ghost" size="sm" className="cal-today" title="오늘로 이동" onClick={() => go(today, true)}>오늘</Button>
         <Button type="button" variant="ghost" size="icon-sm" aria-label="다음 달" title="다음 달" onClick={() => shiftMonth(1)}><ChevronRight aria-hidden="true" /></Button>
       </div>
-      <Button type="button" variant="outline" size="icon-sm" className="cal-add-btn" aria-label="새 일정" title="새 일정" onClick={() => setDraft(draftFor(selected, false))}><CalendarPlus aria-hidden="true" /></Button>
+      <Button type="button" variant="ghost" size="icon-sm" className="cal-add-btn" aria-label="새 일정" title="새 일정" onClick={() => setDraft(draftFor(selected, false))}><CalendarPlus aria-hidden="true" /></Button>
     </div>} />}>
     <PlannerNotice />
     <SplitView name="calendar" label="고른 날 일정" position="end" className="cal-layout" data-pane={pane} defaultWidth={292} minWidth={232} maxWidth={420} minMain={420} side={

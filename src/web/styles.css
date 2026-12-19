@@ -416,6 +416,7 @@ html[data-titlebar] [data-shell="popout"] :is(.desktop-menu, .material-menu, [ro
 .titlebar-actions { margin-left: auto; display: flex; align-items: center; gap: var(--titlebar-gap); flex-shrink: 0; }
 .titlebar-right { display: flex; align-items: center; gap: 8px; }
 .window-controls { display: flex; align-items: center; gap: var(--titlebar-icon-gap); padding-left: var(--titlebar-gap); border-left: 1px solid var(--glass-control-border); }
+.titlebar-icons:empty { display: none; }
 .titlebar-icons, .titlebar-icons > [role="group"] { display: flex; align-items: center; gap: var(--titlebar-icon-gap); }
 .window-popout[data-slot="button"] { margin-right: calc(var(--titlebar-gap) / -2); }
 .titlebar-icons [data-slot="button"], .window-popout[data-slot="button"] { width: var(--titlebar-button-size); height: var(--titlebar-button-size); border-radius: var(--radius-control); color: inherit; }
@@ -2084,8 +2085,11 @@ canvas.md-stl:active { cursor: grabbing; }
 .files-tools { display: flex; align-items: center; gap: 4px; }
 .files-tools > [data-slot="button"] { width: 28px; height: 28px; border-radius: var(--radius-control); color: inherit; }
 .files-tools > [data-slot="button"] svg { width: 15px; height: 15px; }
-.files-tools > [data-slot="button"][aria-pressed="true"] { background: var(--glass-control-fill); }
-.window:not([data-focused]) .files-tools > [data-slot="button"] { color: var(--glass-text-muted); }
+.window[data-window="files"] .titlebar-icons [data-slot="button"][aria-pressed="true"] { background: var(--glass-control-fill); }
+.titlebar-icons .files-segment { padding: 0; border: 0; background: none; gap: var(--titlebar-icon-gap); }
+.titlebar-icons .files-segment button { width: var(--titlebar-button-size); height: var(--titlebar-button-size); }
+.titlebar-icons .files-segment button[aria-checked="true"] { background: var(--glass-control-fill); box-shadow: none; }
+.titlebar-icons .files-segment svg { width: var(--titlebar-icon-size); height: var(--titlebar-icon-size); }
 .files-filter { width: 164px; height: calc(1em + 15px); border-radius: var(--radius-control); background: var(--glass-control-fill); border-color: var(--glass-control-border); }
 .files-filter:hover { background: var(--glass-control-hover); }
 .files-filter:has([data-slot="input-group-control"]:focus-visible) { background: var(--background); }
@@ -2478,11 +2482,6 @@ form.files-path { flex: 1; min-width: 0; }
 @keyframes confirm-pop { from { opacity: 0; transform: scale(.94); } }
 @keyframes confirm-drop { to { opacity: 0; transform: scale(.97); } }
 
-/* 창 너비: 64em(13px에서 832px) 이하면 경로 줄이 보기 도구 아래로 내려가 겹치지 않고, 46em(598px) 이하면 탐색 창을 숨긴다. 34em 이하면 찾기 칸도 숨긴다. */
-@container files (max-width: 64em) {
-  .window[data-window="files"] .window-tools { flex-wrap: wrap; }
-  .window[data-window="files"] .window-toolbar { order: 3; flex-basis: 100%; }
-}
 @container files (max-width: 46em) {
   #files-side, .files-layout > .split-handle { display: none !important; }
   #files-main { flex: 1 1 auto !important; max-width: none !important; }
@@ -2587,12 +2586,12 @@ form.files-path { flex: 1; min-width: 0; }
 .office-stage[data-hovering] { cursor: grab; }
 .office-stage[data-dragging] { cursor: grabbing; }
 .office-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.office-legend { display: flex; align-items: center; gap: 12px; font-size: var(--fs-12); color: var(--glass-text-muted); white-space: nowrap; }
+.office-legend { display: flex; align-items: center; gap: var(--titlebar-gap); font-size: var(--fs-12); color: var(--glass-text-muted); white-space: nowrap; }
 .office-legend-item { display: inline-flex; align-items: center; gap: 5px; }
 .office-legend-item i { width: 8px; height: 8px; border-radius: 2px; }
 .office-legend-item b { font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
-@container office (max-width: 720px) { .office-legend-label { display: none; } .office-legend { gap: 9px; } }
-@container office (max-width: 520px) { .window-tools { display: none; } }
+@container office (max-width: 64em) { .office-legend-label { display: none; } .office-legend { gap: 9px; } }
+@container office (max-width: 34em) { .office-legend { gap: var(--titlebar-title-gap); } }
 
 /* 말풍선: 컨셉 그림처럼 흰 종이에 굵은 남색 테두리, 아래로 꼬리. 위치는 매 프레임 transform으로 캐릭터 머리를 따라간다. */
 .office-bubble { position: absolute; left: 0; top: 0; z-index: 2; width: max-content; min-width: 188px; max-width: 272px; padding: 8px 11px 9px;
@@ -3150,17 +3149,18 @@ form.files-path { flex: 1; min-width: 0; }
 @media (hover: none) { .board-card-place { display: grid; } }
 
 /* ── 캘린더 (세션 창 조합: 좌 불투명 달력 + 우 유리 고른 날 일정) ── */
-.cal-tools { display: flex; align-items: center; gap: 6px; }
+.cal-tools { display: flex; align-items: center; gap: var(--titlebar-title-gap); }
 .cal-tools [data-slot="button"] { color: inherit; }
-.cal-tools [data-slot="button"] svg { width: 15px; height: 15px; }
+.cal-tools [data-slot="button"] svg { width: var(--titlebar-icon-size); height: var(--titlebar-icon-size); }
 .cal-nav-pill { display: inline-flex; align-items: center; gap: 1px; padding: 2px; border-radius: var(--radius-control);
   background: var(--glass-control-fill); border: 1px solid var(--glass-control-border); }
 .cal-nav-pill [data-slot="button"] { height: 24px; min-height: 24px; }
 .cal-nav-pill [data-size="icon-sm"] { width: 26px; padding: 0; }
 .cal-today { padding: 0 11px; font-size: var(--fs-12); font-weight: 600; }
-.cal-add-btn { width: 28px; height: 28px; padding: 0; color: inherit;
-  background: var(--glass-control-fill); border-color: var(--glass-control-border); }
-.cal-add-btn:hover { background: var(--glass-control-hover); }
+.titlebar-actions .cal-nav-pill { gap: var(--titlebar-icon-gap); border: 0; background: none; padding: 0; }
+.titlebar-actions .cal-tools [data-slot="button"] { height: var(--titlebar-button-size); }
+.titlebar-actions .cal-tools [data-size="icon-sm"] { width: var(--titlebar-button-size); padding: 0; }
+.titlebar-actions .activity-period { min-width: 5em; white-space: nowrap; }
 .cal-layout { flex: 1; min-height: 0; display: flex; }
 .cal-month { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 14px 16px 16px;
   background: var(--background); container: calmonth / inline-size; }
@@ -3420,27 +3420,18 @@ form.files-path { flex: 1; min-width: 0; }
 :is(.window[data-window="blueprint"], .m-slot[data-app="blueprint"]) { --notes-accent: #0f9478; }
 .dark :is(.window[data-window="blueprint"], .m-slot[data-app="blueprint"]) { --notes-accent: #3dd0aa; }
 .window[data-window="blueprint"] .window-frame { container: blueprint / inline-size; }
-.window[data-window="blueprint"] .window-tools { position: relative; container: bp-toolbar / inline-size; }
+.window[data-window="blueprint"] .window-tools { container: bp-toolbar / inline-size; }
 .window[data-window="blueprint"] .window-toolbar { justify-content: center; }
 .bp-window-body { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.bp-title-tools { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+.bp-progress-tools { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
 .bp-mode-tabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--radius-control); background: var(--glass-control-fill); box-shadow: inset 0 0 0 1px var(--glass-control-border); flex-shrink: 0; }
-@container bp-toolbar (min-width: 1620px) {
-  .window[data-window="blueprint"] .bp-mode-tabs[data-view="canvas"] { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+/* 전환 탭과 분량 정보는 제목과 분리한다. 좁은 창에서는 오른쪽 패널에도 있는 분량부터 접는다. */
+@container bp-toolbar (max-width: 52em) {
+  .bp-progress-tools .bp-token-pill:not(.bp-task-pill) { display: none; }
 }
-/* 도구 줄의 폭이 좁아지면 덜 중요한 것부터 접는다: 단추 글자 → 분량(오른쪽 패널에도 있다) → 탭 그림과 Task 글자. */
-@container bp-toolbar (max-width: 1130px) {
-  .bp-tool-label { display: none; }
-}
-@container bp-toolbar (max-width: 900px) {
-  .bp-title-tools .bp-token-pill:not(.bp-task-pill) { display: none; }
-}
-@container bp-toolbar (max-width: 680px) {
+@container bp-toolbar (max-width: 38em) {
   .bp-mode-tab > svg { display: none; }
-  .bp-title-tools { gap: 0; }
-}
-@container bp-toolbar (max-width: 600px) {
-  .bp-title-tools .bp-task-pill { display: none; }
+  .bp-progress-tools { display: none; }
 }
 .bp-mode-tab { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: var(--radius-control); font-size: var(--fs-11); font-weight: 600; color: var(--glass-text-muted); transition: background-color .14s ease, color .14s ease, box-shadow .14s ease; }
 .bp-mode-tab svg { width: 13px; height: 13px; }

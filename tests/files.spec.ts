@@ -1053,7 +1053,7 @@ test("파일 탐색기: 창 크기를 줄이면 미리 보기 패널·경계가 
   await expect(sidePanel).toBeVisible();
   expect(await checkLayout()).toMatchObject({ gapRight: 0, overlap: false, closeClipped: false });
 
-  // 상단바 줄바꿈 구간(64em 이하)·중간 폭에서도 경로 줄과 찾기 칸이 겹치지 않고 빈 틈이 없다.
+  // 창을 중간 폭으로 줄여도 경로 줄과 찾기 칸이 겹치지 않고 빈 틈이 없다.
   await resizeBy(-200);
   await expect(previewPanel).toBeHidden();
   await expect(sidePanel).toBeVisible();

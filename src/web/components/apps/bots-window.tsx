@@ -180,7 +180,7 @@ function BotsMain() {
     onSkills: () => show({ kind: "skills" }),
   };
 
-  if (view.kind === "skills" && view.name === undefined) return <section className="bots-main" aria-label="Inventory"><Heading title="Inventory" subtitle="Bots" /><Inventory edit={name=>show({kind:"skills",name:name??""})} /></section>;
+  if (view.kind === "skills" && view.name === undefined) return <section className="bots-main" aria-label="Inventory"><Heading title="Inventory" subtitle="Bots" /><Inventory windowId="bots" edit={name=>show({kind:"skills",name:name??""})} /></section>;
   if (view.kind === "skills") return <section className="bots-main" aria-label="스킬 보관함"><Heading title="스킬 보관함" subtitle="Bots" /><SkillLibrary picked={view.name} /></section>;
   if (view.kind === "create") return <section className="bots-main" aria-label="새 봇"><Heading title="새 Relay 봇" subtitle="Bots" />
     <BotSettingsPane target={{ mode: "create" }} {...events} onClose={() => { if (useBotsApp.getState().view.kind === "create") leave(); }} />

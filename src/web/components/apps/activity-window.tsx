@@ -81,7 +81,7 @@ export function ActivityWindow() {
   const streak = back === 0 ? streaks.current : activityStreaks(activity.data?.days ?? [], end).current;
 
   return <Window id="activity" bodyClassName="planner-body activity-body material-chrome" header={
-    <WindowTitleBar id="activity" right={<div className="cal-tools" role="group" aria-label="기간">
+    <WindowTitleBar id="activity" compact={<div className="cal-tools" role="group" aria-label="기간">
       <div className="cal-nav-pill activity-nav-pill">
         <Button type="button" variant="ghost" size="icon-sm" aria-label="이전 1년" title="이전 1년" onClick={() => { setBack(back + 1); setSelected(addDays(end, -364)); }}><ChevronLeft aria-hidden="true" /></Button>
         <span className="activity-period" aria-live="polite">{periodLabel}</span>

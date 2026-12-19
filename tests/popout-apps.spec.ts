@@ -62,7 +62,7 @@ const overlayTitlebar = (page: Page) => page.evaluate(() => {
 /** 상단바에 놓인 것끼리 겹치거나 창 조작 버튼 자리로 들어간 곳. 없어야 한다. */
 const collisions = (page: Page) => page.locator(".titlebar").evaluate((bar) => {
   const limit = bar.getBoundingClientRect().right - 138;
-  const parts = Array.from(bar.closest(".window-frame")!.querySelectorAll<HTMLElement>(".window-title, .titlebar-icons > *, .window-toolbar > *, .titlebar-right > *")).map((element) => ({ name: element.className || element.tagName, box: element.getBoundingClientRect() }))
+  const parts = Array.from(bar.closest(".window-frame")!.querySelectorAll<HTMLElement>(".window-title, .titlebar-actions > *, .window-toolbar > *, .titlebar-right > *")).map((element) => ({ name: element.className || element.tagName, box: element.getBoundingClientRect() }))
     .filter((part) => part.box.width > 0 && part.box.height > 0);
   const found: string[] = [];
   parts.forEach((a, index) => {

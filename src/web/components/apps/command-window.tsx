@@ -21,7 +21,7 @@ export function CommandWindow({ detail, health, copy }: {
   const resume = session ? resumeCommand(session, shell) : null;
   const prompt = <span className="term-prompt">relay@local ~ %</span>;
   return <Window id="command" bodyClassName="terminal-body" header={
-    <WindowTitleBar id="command" right={<div className="shell-picker">
+    <WindowTitleBar id="command" compact={<div className="shell-picker">
       <label htmlFor="command-shell-kind">셸 종류</label>
       <NativeSelect id="command-shell-kind" size="sm" value={shell} onChange={(event) => setShell(event.target.value as typeof shell)}>
         <NativeSelectOption value="powershell">PowerShell</NativeSelectOption><NativeSelectOption value="bash">Bash</NativeSelectOption>
