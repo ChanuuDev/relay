@@ -1,6 +1,12 @@
 # 설치 파일
 
-이 폴더에는 **공개한 운영 버전**의 파일만 둡니다. 저장소 루트에서 아래 명령을 실행하면 지금 운영 버전의 파일을 받아 서명된 목록의 해시와 대조합니다. GitHub CLI(`gh`)에 로그인되어 있어야 합니다.
+**[Windows x64용 Relay 3.8.7 다운로드 · Relay-Setup-3.8.7.exe](../../../releases/download/v3.8.7/Relay-Setup-3.8.7.exe)**
+
+Windows 10/11 x64에 WebView2 런타임이 있으면 위 파일 하나로 앱과 CLI를 설치할 수 있습니다. 업데이트할 때는 작업을 저장하고 트레이에서 Relay를 종료한 뒤 실행하세요. 앱을 제거해도 CLI와 데이터는 남습니다.
+
+## 운영 배포 파일 받기
+
+설치 파일은 GitHub Releases에 보관합니다. CLI 단독 설치에 필요한 파일까지 이 폴더에 받으려면 GitHub CLI(`gh`)에 로그인한 뒤 저장소 루트에서 아래 명령을 실행하세요. 서명된 운영 목록과 각 파일의 해시를 대조합니다.
 
 ```powershell
 node_modules/.bin/bun.cmd scripts/release/manage.ts pull --production
@@ -10,8 +16,6 @@ node_modules/.bin/bun.cmd scripts/release/manage.ts pull --production
 - `relay.exe`: CLI와 로컬 웹 서버가 들어 있는 단독 실행 파일입니다.
 - `install.cmd`: 같은 폴더의 CLI를 설치합니다. 훅·스킬·Windows 프로토콜도 등록합니다.
 - `install-cli.ps1`·`release-gate.ps1`·`release-keys.json`: `install.cmd`가 쓰는 스크립트와 공개키입니다. `relay.exe`와 같은 폴더에 두세요.
-
-작업을 저장하고 기존 Relay 앱을 트레이에서 종료한 뒤 Setup EXE를 실행하세요. 앱을 제거해도 CLI와 데이터는 남습니다. 실행 파일과 설치 스크립트는 Git에 넣지 않습니다.
 
 ## 이미 설치된 Relay를 바꿀 때
 

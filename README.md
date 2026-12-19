@@ -1,5 +1,7 @@
 # Relay
 
+**[Windows x64용 Relay 3.8.7 설치 파일 다운로드](../../releases/download/v3.8.7/Relay-Setup-3.8.7.exe)** · [설치 안내](#windows-앱-설치)
+
 > **도구를 한곳에, 업무를 하나의 흐름으로.**
 
 Relay는 **AI Agent 세션, 메모, 파일 탐색기, 뷰어, 계산기 등 업무에 필요한 도구를 한 화면에 모으는 Windows용 로컬 업무 플랫폼**입니다.
@@ -12,9 +14,9 @@ Relay는 **AI Agent 세션, 메모, 파일 탐색기, 뷰어, 계산기 등 업�
 
 ### Windows 앱 설치
 
-Windows 10/11 x64와 WebView2 런타임이 필요합니다. 설치한 앱을 실행할 때는 Node.js·Bun·관리자 권한이 필요 없습니다.
+Windows 10/11 x64에 WebView2 런타임이 있으면 위의 **Setup EXE 하나**로 앱과 CLI를 함께 설치할 수 있습니다. 설치한 앱을 실행할 때는 Node.js·Bun·관리자 권한이 필요 없습니다.
 
-1. 배포받은 `Relay-Setup-<버전>.exe`를 실행합니다. 업데이트 전에 작업을 저장하고 트레이에서 Relay를 종료하세요.
+1. 업데이트라면 작업을 저장하고 트레이에서 Relay를 종료하세요. 내려받은 `Relay-Setup-<버전>.exe`를 실행합니다.
 2. 설치가 끝나면 Relay를 엽니다. 설치 중 CLI·Agent 훅·`relay-session`·`relay-memo`·`relay-graph`·`relay-embedding`·`relay-blueprint`·`relay-task` 스킬도 함께 구성됩니다.
 3. 아래 안내에 따라 **로컬 서버** 또는 **원격 서버**를 고릅니다.
 
