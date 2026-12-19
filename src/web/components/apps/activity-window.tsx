@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Flame, Sprout, TriangleAlert } from "lucide-react";
 import { activityStreaks, addDays, weekdayOf, type ActivityDayResult, type ActivityResult } from "@relay/core";
 import { Window } from "../desktop/window";
+import { AppAi } from "./app-ai";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { Button } from "../ui/button";
 import { openSession, parseDate, PROVIDER_ORDER, TASK_AGENTS, timeZone, todayKey } from "../../lib/planner";
@@ -80,6 +81,13 @@ export function ActivityWindow() {
   const sessions = day.data?.sessions ?? [];
   const streak = back === 0 ? streaks.current : activityStreaks(activity.data?.days ?? [], end).current;
 
+  const stats = activity.isPlaceholderData ? undefined : activity.data;
+  const monthly = new Map<string, number>();
+  for (const day of stats?.days ?? []) {
+    const month = day.date.slice(0, 7);
+    monthly.set(month, (monthly.get(month) ?? 0) + day.count);
+  }
+
   return <Window id="activity" bodyClassName="planner-body activity-body material-chrome" header={
     <WindowTitleBar id="activity" compact={<div className="cal-tools" role="group" aria-label="기간">
       <div className="cal-nav-pill activity-nav-pill">
@@ -89,6 +97,13 @@ export function ActivityWindow() {
           onClick={() => { const next = Math.max(0, back - 1); setBack(next); setSelected(next === 0 ? today : addDays(today, -364 * next)); }}><ChevronRight aria-hidden="true" /></Button>
       </div>
     </div>} />}>
+    <AppAi app="activity" context={{
+      label: `기간 · ${start} ~ ${end} · ${provider || "전체"} · 선택일 ${selected}`,
+      info: [`${start} ~ ${end} (${tz}, ${provider || "전체"}), 선택일 ${selected}`,
+        stats && `기록 ${stats.total}회, 활동 ${stats.activeDays}일, 세션 ${stats.sessions}개, 최장 연속 ${streaks.longest}일`,
+        stats && `월별 기록 횟수 ${[...monthly].map(([month, count]) => month + " " + count).join(", ")}`,
+      ].filter(Boolean).join("\n"),
+    }} />
     <MobileOnly><ActivityPanels period={periodLabel} days={activity.data?.days ?? []} selected={selected} sessions={sessions} onSelect={setSelected} facts={[
       ["총 기록", `${number.format(activity.data?.total ?? 0)}회`], ["기록한 날", `${number.format(activity.data?.activeDays ?? 0)}일`], ["세션", `${number.format(activity.data?.sessions ?? 0)}개`],
       [back === 0 ? "현재 연속" : "기간 끝 연속", `${streak}일`], ["최장 연속", `${streaks.longest}일`]]} /></MobileOnly>

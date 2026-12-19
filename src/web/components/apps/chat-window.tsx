@@ -7,7 +7,7 @@ import { Window } from "../desktop/window";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
-import { openApp } from "../../lib/app-intent";
+import { onIntent, openApp } from "../../lib/app-intent";
 import { browserMode } from "../../lib/browser-mode";
 import { touchScreen } from "../../lib/touch";
 import { openLocalFile } from "../../lib/chat-open";
@@ -27,7 +27,7 @@ import { EngineMark, SCOPE_LABELS } from "./chat-agent-select";
 import { withParticle } from "../../lib/format";
 import { agoOf, AskingMark, BotMark, openBotSettings, useBotDialog, useBotTrouble, useListedBots } from "./chat-bots";
 import { excludedText, HandoffPreview } from "./chat-handoff-preview";
-import { ChatComposer, useComposer, useFileDrop } from "./chat-composer";
+import { ChatComposer, prefillRequest, useComposer, useFileDrop } from "./chat-composer";
 import { BotSettingsDialog } from "./chat-bot-settings";
 import { ChatPictures } from "./chat-lightbox";
 import { useSoleHost } from "../../lib/sole-host";
@@ -113,6 +113,19 @@ function elapsed(since: number) {
   const seconds = Math.max(0, Math.round((Date.now() - since) / 1000));
   return seconds < 60 ? `${seconds}초` : `${Math.floor(seconds / 60)}분 ${seconds % 60}초`;
 }
+
+// 다른 앱이 막 시작한 채팅이면 목록에 아직 없다. 목록을 받고 고른다.
+onIntent("chat", async (intent) => {
+  // 별도 창에서도 초안은 채팅을 받는 창에 넣는다.
+  if ("bot" in intent) {
+    if (intent.request) prefillRequest(intent.bot, intent.request);
+    useChat.getState().draft({ id: `native:${intent.bot}`, adapterId: "native", name: intent.name, agent: intent.agent, status: "online" });
+    void useChat.getState().refreshBots();
+    return;
+  }
+  await useChat.getState().refresh();
+  useChat.getState().select(intent.thread);
+});
 
 /** 봇을 만들었으면 그 봇과 새 채팅을 열고, 지웠으면 목록에서 뺀다. */
 async function botChanged(bot: NativeBotView, what: "created" | "removed") {

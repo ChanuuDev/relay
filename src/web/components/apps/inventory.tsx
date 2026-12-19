@@ -1,6 +1,6 @@
 import { useMobileApp } from "../../mobile/slots";
 import { FindField } from "../../mobile/screens/tasks";
-import { Dialog } from "radix-ui";
+import { Overlay } from "./tool-dialog";
 import { Button } from "../ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Input } from "../ui/input";
@@ -33,7 +33,6 @@ import type { InventoryRequest } from "../../../bots/native/inventory-api";
 import { request, errorText, useNativeBots, type NativeBotView } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
 import { openApp } from "../../lib/app-intent";
-import { prefillInventory } from "./chat-composer";
 import { Window } from "../desktop/window";
 import { WindowIcons } from "../desktop/window-title-bar";
 import type { ExternalInput, Listing } from "../../../bots/native/inventory-external";
@@ -155,33 +154,6 @@ function Source({ tool: t }: { tool: Tool }) {
       {t.engine !== "pc" && t.engine !== "relay" && <img src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[t.engine])} alt="" />}
       {t.origin.startsWith("GitHub ·") ? "GitHub" : t.origin.startsWith("npm ·") ? "npm" : engineNames[t.engine]}
     </span>
-  );
-}
-
-function Overlay({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
-  const mobile = useMobileApp();
-  return (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay className="confirm-overlay planner-overlay" />
-        <Dialog.Content className="planner-dialog material-menu inventory iv-modal" aria-describedby={undefined}>
-          <header className={mobile ? "m-panel-head" : "planner-dialog-head"}>
-            <Dialog.Title>{title}</Dialog.Title>
-            <Dialog.Close asChild>
-              <Button className={mobile ? "m-close" : undefined} variant="ghost" size="icon-sm" aria-label="닫기">
-                <X />
-              </Button>
-            </Dialog.Close>
-          </header>
-          {children}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
   );
 }
 
@@ -794,11 +766,10 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
   const send = () => {
     const bot = bots.find((b) => b.id === assistant);
     if (!bot) return;
-    prefillInventory(
-      bot.id,
-      `Inventory 변경안을 작성해 주세요. ${prompt}\nrelay inventory list --json 및 scan --engine <codex|claude|antigravity|pc|relay> --json으로 확인하고 relay inventory plan --file <JSON 경로> --json으로 제안만 등록하세요. JSON 형식은 { "baseRevision": 목록의 revision, "operations": [{ "op": "import", "targetId": "후보 id" }, { "op": "pin", "targetId": "후보 id", "botId": "대상 id" }] } 입니다. 기본 제외는 exclude, 예외 해제는 inherit입니다. 명시한 출처와 대상만 사용하고 불명확하면 먼저 질문하세요. 설치, 실행, 인증, 승인은 하지 마세요.`
-    );
-    void openApp("chat", { bot: bot.id, name: bot.name, agent: engineNames[bot.engine] });
+    void openApp("chat", {
+      bot: bot.id, name: bot.name, agent: engineNames[bot.engine],
+      request: `Inventory 변경안을 작성해 주세요. ${prompt}\nrelay inventory list --json 및 scan --engine <codex|claude|antigravity|pc|relay> --json으로 확인하고 relay inventory plan --file <JSON 경로> --json으로 제안만 등록하세요. JSON 형식은 { "baseRevision": 목록의 revision, "operations": [{ "op": "import", "targetId": "후보 id" }, { "op": "pin", "targetId": "후보 id", "botId": "대상 id" }] } 입니다. 기본 제외는 exclude, 예외 해제는 inherit입니다. 명시한 출처와 대상만 사용하고 불명확하면 먼저 질문하세요. 설치, 실행, 인증, 승인은 하지 마세요.`
+    });
     close();
   };
   const submitImport = (assign: boolean) => {

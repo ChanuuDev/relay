@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEven
 import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Paperclip, Plus } from "lucide-react";
 import { addDays, compareEvents, daysBetween, eventDays, holidaysBetween, weekdayOf, type Holiday } from "@relay/core";
 import { Window } from "../desktop/window";
+import { AppAi } from "./app-ai";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { SplitView } from "../desktop/split-view";
 import { Button } from "../ui/button";
@@ -25,7 +26,13 @@ const shortName = (item: Holiday) => (item.kind === "substitute" ? "대체휴일
 const holidayShort = (items: Holiday[]) => [...new Set(items.map(shortName))].join("·");
 
 /** 캘린더: 월 달력과 고른 날의 일정. 일정은 종일·시간 단위이며 메모와 Task를 첨부한다. */
-export function CalendarWindow() { return useMobileApp() ? <Window id="calendar" bodyClassName="planner-body"><MobileCalendar /></Window> : <DesktopCalendar />; }
+function CalendarAi() {
+  const selected = useCalendarView((s) => s.selected);
+  const month = useCalendarView((s) => s.month);
+  return <AppAi app="calendar" context={{ label: "선택일 · " + selected, info: `선택일 ${selected}, 표시 월 ${month}` }} />;
+}
+
+export function CalendarWindow() { return useMobileApp() ? <Window id="calendar" bodyClassName="planner-body"><CalendarAi /><MobileCalendar /></Window> : <DesktopCalendar />; }
 
 function DesktopCalendar() {
   const events = usePlanner((state) => state.events);
@@ -121,6 +128,7 @@ function DesktopCalendar() {
       </div>
       <Button type="button" variant="ghost" size="icon-sm" className="cal-add-btn" aria-label="새 일정" title="새 일정" onClick={() => setDraft(draftFor(selected, false))}><CalendarPlus aria-hidden="true" /></Button>
     </div>} />}>
+    <CalendarAi />
     <PlannerNotice />
     <SplitView name="calendar" label="고른 날 일정" position="end" className="cal-layout" data-pane={pane} defaultWidth={292} minWidth={232} maxWidth={420} minMain={420} side={
       <aside className="cal-agenda material-chrome" aria-label="고른 날 일정">

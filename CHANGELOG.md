@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.9.0 (2026-12-20)
+
+- 세션·잔디·메모·블루프린트·Messenger·Bots·Tasks·일정 상단에 ‘AI로 구성’을 추가했습니다. 메뉴별 예시를 고르거나 직접 요청을 적고, 선택한 항목과 함께 봇 채팅에서 확인한 뒤 보낼 수 있습니다.
+
 ## 3.8.7 (2026-12-19)
 
 - 잔디·캘린더의 기간 이동, 사무실 상태와 Inventory·블루프린트 등의 작은 도구를 제목 표시줄로 옮겼습니다. 검색창과 긴 탭은 아래에 유지해 창을 끌 공간을 확보했습니다.

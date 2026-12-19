@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bot, Check, ChevronLeft, CircleUserRound, LayoutDashboard, Menu, Search, Plus, Puzzle, RefreshCw, Save, Trash2 } from "lucide-react";
 import { NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_LEVEL_LABELS, nativeBotSkillName, relativeTime } from "@relay/core";
 import { Window } from "../desktop/window";
+import { AppAi } from "./app-ai";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
@@ -27,7 +28,11 @@ import { sizeText } from "./chat-bot-self";
 const REFRESH_EVERY = 8_000;
 
 export function BotsWindow() {
+  const view = useBotsApp((s) => s.view);
+  const bot = useNativeBots((s) => view.kind === "bot" ? s.items.find((b) => b.id === view.id) : undefined);
+  const inventory = view.kind === "skills" && view.name === undefined;
   return <Window id="bots" bodyClassName="bots-body">
+    {!inventory && <AppAi app="bots" context={bot && { label: "대상 봇 · " + bot.name, info: "설정 대상 봇 ID " + bot.id }} />}
     <BotsApp />
   </Window>;
 }

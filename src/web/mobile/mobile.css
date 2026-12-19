@@ -115,7 +115,7 @@ html[data-keyboard] .mobile { top: var(--keyboard-top, 0px); bottom: var(--keybo
 .m-round svg { width: 21px; height: 21px; }
 .m-round:active { background: color-mix(in srgb, var(--foreground) 12%, transparent); }
 .m-dot { position: absolute; top: 1px; right: 1px; width: 11px; height: 11px; border: 2px solid var(--m-base); border-radius: 50%; background: var(--primary); }
-.m-top > .m-round { justify-self: end; }
+.m-top-actions { display: flex; justify-content: flex-end; }
 .m-nav-pair { display: flex; align-items: center; justify-content: center; border-radius: 24px; border: 1px solid var(--m-edge); background: var(--m-glass); }
 .m-nav-pair button { flex: none; width: 44px; height: 44px; display: grid; place-items: center; background: none; border: 0; padding: 0; color: inherit; }
 .m-nav-pair svg { width: 23px; height: 23px; stroke-width: 1.85; }

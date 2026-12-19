@@ -1157,7 +1157,7 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 @media (orientation: landscape) and (max-height: 480px) { .mobile .browser-viewport { aspect-ratio: auto; flex: 1; } }
 
 /* 공통 유리 표면. 긴 목록에는 행마다 필터를 만들지 않는다. */
-.mobile :is(.m-nav-pair, .m-top > .m-round, .m-switch, .m-week, .m-canvas-zoom, .m-canvas-eye) {
+.mobile :is(.m-nav-pair, .m-top-actions .m-round, .m-switch, .m-week, .m-canvas-zoom, .m-canvas-eye) {
   background-image: linear-gradient(125deg, #ffffff14, transparent 58%, #ffffff05);
   box-shadow: inset 0 1px 0 #ffffff2e, inset 1px 0 1px #ffffff0d, 0 9px 22px -8px rgba(0, 0, 0, .24);
   backdrop-filter: blur(var(--m-blur-px)) saturate(135%);

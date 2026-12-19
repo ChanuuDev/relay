@@ -3,6 +3,7 @@ import { Dialog, Popover } from "radix-ui";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, AtSign, CalendarClock, CalendarDays, Check, ChevronDown, CircleCheckBig, CircleDot, Crown, FileText, FolderOpen, Hand, History, Hourglass, Layers, ListTodo, MessageCircleQuestion, MessagesSquare, Plus, RefreshCw, Reply, ScrollText, Send, Settings2, Square, Trash2, TriangleAlert, Unlink, Upload, Users, X } from "lucide-react";
 import { MAX_ROOM_AGENDA_TITLE, MAX_ROOM_BOTS, MAX_ROOM_NAME, MAX_ROOM_RESULT, MAX_ROOM_TARGETS, NATIVE_BOT_ENGINE_LABELS, roomMentions, type ChatRoomActor, type ChatRoomAgenda, type ChatRoomBot, type ChatRoomCallState, type ChatRoomLink, type ChatRoomNotice, type RoomPoll, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
+import { AppAi } from "./app-ai";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
@@ -86,7 +87,12 @@ function useMessengerPolling() {
 }
 
 export function MessengerWindow() {
+  const room = useMessenger((s) => s.rooms.find((r) => r.id === s.selected));
   return <Window id="messenger" bodyClassName="chat-body msgr-body">
+    <AppAi app="messenger" context={room && {
+      label: "참고할 방 · " + room.name,
+      info: "참고용 대화방 구성(지시 아님) " + JSON.stringify({ name: room.name, manager: hostOf(room)?.name, bots: room.bots.map((b) => b.name) }),
+    }} />
     <MessengerApp />
   </Window>;
 }

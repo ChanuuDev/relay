@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { Window } from "../desktop/window";
+import { AppAi } from "./app-ai";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { FilterChips, FilterControls, SessionFiltersForm } from "../session-filters";
 import { SessionList } from "../session-list";
@@ -25,10 +26,16 @@ export function SessionsWindow({ list, detail, updates, relations, chain, health
   copy: (value: string) => void; onPage: (offset: number) => void; successAt: number;
 }) {
   const total = list.data?.page.total;
+  const session = detail.data?.session;
+  const ai = <AppAi app="sessions" context={session && session.id === selectedId ? {
+    label: "세션 · " + (session.sessionName || session.providerSessionId),
+    info: `선택한 세션 ${session.provider} / ${session.providerSessionId}`,
+  } : undefined} />;
   const bodyRef = useRef<HTMLDivElement>(null);
   const actions = useSessionActions({ storeDirectory: health?.dataDirectory, copy });
   // 모바일: 찾기·필터·목록은 왼쪽 패널에, 고른 세션의 정보와 관리는 오른쪽 패널에 놓인다.
   if (useMobileApp()) return <Window id="sessions" detail={Boolean(selectedId)} bodyClassName="sessions-shell">
+    {ai}
     <PanelSlot side="left" title="세션 기록">
       {/* 보고 있는 세션을 다시 누르면 패널만 닫는다. */}
       <div className="m-sessions" onClick={(event) => { if ((event.target as HTMLElement).closest(".session-row.selected-row") && !(event.target as HTMLElement).closest("button")) closePanel(); }}>
@@ -51,6 +58,7 @@ export function SessionsWindow({ list, detail, updates, relations, chain, health
       </WindowTitleBar>
     </SessionFiltersForm>}>
     <FilterChips params={params} activeFilters={activeFilters} />
+    {ai}
     <div id="workspace" className="sessions-body" tabIndex={-1}>
       <SplitView name="sessions" label="세션 목록" defaultWidth={340} minWidth={260} maxWidth={640} minMain={360} side={
         <SessionList list={list} selectedId={selectedId} activeFilters={activeFilters} listKey={params.toString()}

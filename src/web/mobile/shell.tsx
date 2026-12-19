@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, Grid2x2, Menu, PanelRight, Settings, X } from "lucide-react";
 import { APPS, APP_IDS, type AppId } from "../lib/app-config";
 import { useBlueprints } from "../lib/blueprint";
@@ -82,6 +82,7 @@ function TopBar({ app }: { app: AppId }) {
   const heading = useHeading((state) => state[app]);
   const unread = useBlueprints((state) => state.inboxUnread);
   const name = APP_NAMES[app];
+  const tools = useCallback((node: HTMLDivElement | null) => setPlace(app, "top", node), [app]);
   return <header className="m-top">
     <div className="m-nav-pair">
       <button type="button" id="m-open-left" aria-label="메뉴 열기" aria-haspopup="dialog" onClick={() => openPanel("left")}><Menu aria-hidden="true" /></button>
@@ -92,7 +93,10 @@ function TopBar({ app }: { app: AppId }) {
       <button type="button" aria-label="Relay 홈" data-tooltip={heading?.title || name} onClick={() => showHome()}>{name}
         {unread > 0 && <span className="m-dot" role="img" aria-label={`새 회신 ${unread}건`} />}</button>
     </div>
-    <button type="button" id="m-open-right" className="m-round" aria-label="상세 열기" aria-haspopup="dialog" onClick={() => openPanel("right")}><PanelRight aria-hidden="true" /></button>
+    <div className="m-top-actions">
+      <div ref={tools} />
+      <button type="button" id="m-open-right" className="m-round" aria-label="상세 열기" aria-haspopup="dialog" onClick={() => openPanel("right")}><PanelRight aria-hidden="true" /></button>
+    </div>
   </header>;
 }
 

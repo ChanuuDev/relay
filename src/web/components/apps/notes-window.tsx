@@ -10,6 +10,7 @@ import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
 import { AgendaButton } from "./agenda-links";
 import { Window } from "../desktop/window";
+import { AppAi } from "./app-ai";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { AppIcon } from "../desktop/app-icons";
 import { DesktopMenu, type MenuEntry } from "../desktop/menu";
@@ -450,6 +451,10 @@ export function NotesWindow() {
     </div>;
 
   return <Window id="notes" bodyClassName="notes-body" header={mobile ? null : <WindowTitleBar id="notes" icons={tools} />}>
+    <AppAi app="notes" context={current && {
+      label: (current.kind === "folder" ? "폴더 · " : "메모 · ") + labelOf(current),
+      info: (current.kind === "folder" ? "선택한 폴더 ID " : "선택한 메모 ID ") + current.id,
+    }} />
     <input ref={fileRef} id="notes-import-file" type="file" accept=".json,application/json" hidden onChange={importFile} />
     <input ref={uploadRef} id="notes-upload-file" type="file" multiple hidden onChange={uploadPicked} />
     {mobile && <NoteInfo items={items} current={current} entries={actions} graph={graphOpen} onOpen={(id) => { closeGraph(true); open(id); }} />}

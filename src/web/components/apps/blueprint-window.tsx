@@ -13,6 +13,7 @@ import {
   type ContentMode, type DeliveryStyle, type GroupPriority, type NoteItem, type PromptKind, type Session,
 } from "@relay/core";
 import { Window } from "../desktop/window";
+import { AppAi } from "./app-ai";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { SplitView } from "../desktop/split-view";
 import { Button } from "../ui/button";
@@ -604,6 +605,9 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
         </WindowTitleBar>
       }
     >
+      <AppAi app="blueprint" context={view === "canvas" && active ? {
+        label: "설계도 · " + blueprintLabel(active), info: "선택한 블루프린트 ID " + active.id,
+      } : undefined} />
       {mobile && <>
         <Heading title={view === "inbox" ? "수신함" : view === "bots" ? "봇 목록" : "블루프린트"} subtitle={view === "canvas" ? (active ? blueprintLabel(active) : "설계도 없음") : "블루프린트"} />
         <PanelSlot side="left"><BlueprintViews view={view} unread={inboxUnread} onView={(next) => {

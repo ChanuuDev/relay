@@ -16,7 +16,7 @@ export type Intents = {
   calendar: { id: string };
   blueprint: { act: "select"; id: string } | { act: "inbox"; id: string } | { act: "add"; item: { kind: "note" | "folder"; id: string; label?: string } };
   /** thread: 그 채팅을 연다. bot: 그 Relay 봇과 새 채팅을 연다. */
-  chat: { thread: string } | { bot: string; name: string; agent: string };
+  chat: { thread: string } | { bot: string; name: string; agent: string; request?: string };
   /** room: 그 대화방을 연다. */
   messenger: { room: string };
   bots: { act: "bot"; id: string; tab?: "settings" | "soul" | "memory" | "skills" | "materials" | "connectors" | "schedules" } | { act: "skills"; name?: string };

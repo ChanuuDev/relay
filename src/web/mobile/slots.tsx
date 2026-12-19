@@ -13,12 +13,12 @@ export const useMobileApp = () => useContext(MobileApp);
 
 /** 앱마다 패널 안에 하나씩 둔 자리(DOM). shell.tsx가 채운다. */
 export const useSlots = create<{ places: Record<string, HTMLElement | null>; titles: Record<string, string> }>(() => ({ places: {}, titles: {} }));
-const slotKey = (app: AppId, side: Side) => `${app}:${side}`;
-export const setPlace = (app: AppId, side: Side, element: HTMLElement | null) =>
+const slotKey = (app: AppId, side: Side | "top") => `${app}:${side}`;
+export const setPlace = (app: AppId, side: Side | "top", element: HTMLElement | null) =>
   useSlots.setState((state) => (state.places[slotKey(app, side)] === element ? state : { places: { ...state.places, [slotKey(app, side)]: element } }));
 
 /** 곁 칸을 패널에 그린다. 패널이 닫혀 있어도 붙어 있으므로 검색어와 스크롤이 그대로 남는다. title은 패널의 머리말이다. */
-export function PanelSlot({ side, title, children }: { side: Side; title?: string; children: ReactNode }) {
+export function PanelSlot({ side, title, children }: { side: Side | "top"; title?: string; children: ReactNode }) {
   const app = useMobileApp();
   const key = app ? slotKey(app, side) : "";
   const place = useSlots((state) => state.places[key]);

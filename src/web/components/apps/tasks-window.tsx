@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, Check, DraftingCompass, KanbanSquare, ListTodo, Paperclip, Search, Workflow, X } from "lucide-react";
 import { Window } from "../desktop/window";
+import { AppAi } from "./app-ai";
 import { SplitView } from "../desktop/split-view";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
@@ -74,12 +75,17 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
     [],
   );
 
+  const ai = <AppAi app="tasks" context={current && visible.includes(current)
+    ? { label: "태스크 · " + current.title, info: "선택한 태스크 ID " + current.id }
+    : project ? { label: "프로젝트 · " + project, info: "프로젝트 이름 " + JSON.stringify(project) } : undefined} />;
   if (mobile) return <Window id="tasks" bodyClassName="planner-body">
+    {ai}
     <AgendaWatch />
     <MobileTasks all={all} visible={visible} projects={projects} bundles={bundles} ready={status === "ready"} onAdd={add} copy={copy}
       filters={{ view, setView, query, setQuery, project, setProject, agent, setAgent, bundle, setBundle }} />
   </Window>;
   return <Window id="tasks" bodyClassName="planner-body">
+    {ai}
     <AgendaWatch />
     <PlannerNotice />
     <SplitView name="tasks" label="Task 목록" className="tasks-layout" data-pane={pane} defaultWidth={360} minWidth={280} maxWidth={560} minMain={340} side={
