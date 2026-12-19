@@ -161,7 +161,10 @@ function useLibrary(bot?: NativeBotView) {
         setError("");
       }
     } catch (e) {
-      if (seq.current === id) setError(errorText(e));
+      if (seq.current === id) {
+        const status = (e as { status?: number }).status;
+        setError(status === 404 || status === 405 ? "연결된 PC에서 Inventory를 찾지 못했습니다. 그 PC의 Relay를 3.7.0 이상으로 업데이트한 뒤 다시 시도하세요." : errorText(e));
+      }
     }
   }
   useEffect(() => {

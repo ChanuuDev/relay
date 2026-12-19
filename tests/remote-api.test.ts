@@ -26,6 +26,15 @@ function remote(items: PcInfo[], credentials: Partial<Credentials> = {}) {
 }
 
 describe("브라우저 모드의 채팅 PC", () => {
+  test("Inventory 요청은 봇을 읽은 PC에만 전달한다", async () => {
+    const { sent, call } = remote([pc("desk"), pc("other")], { chatPc: "other" });
+    for (const action of ["list", "scan", "plan", "apply", "effective", "rollback"]) {
+      const response = await call("/api/v1/bots/native/inventory", "desk", "POST", JSON.stringify({ action }));
+      expect(response.headers.get("X-Relay-Pc")).toContain("desk ");
+    }
+    expect((await call("/api/v1/bots/native/inventory", "gone", "POST", "{}")).status).toBe(503);
+    expect(sent).toEqual(Array(6).fill("/api/v1/pcs/desk/bots/native/inventory"));
+  });
   test("프로필을 봇 목록을 받은 PC로만 중계한다", async () => {
     const { sent, call } = remote([pc("desk"), pc("other")], { chatPc: "other" });
     const path = "/api/v1/bots/native/bot_0123456789ab/profile";

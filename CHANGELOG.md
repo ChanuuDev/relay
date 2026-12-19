@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.7.3 (2026-12-19)
+
+- 모바일 전체 앱과 Bots 첫 화면에서 Inventory를 바로 열고, 홈 바로가기에 고정할 수 있습니다. 연결된 PC에 업데이트가 필요하면 안내합니다.
+
 ## 3.7.2 (2026-12-19)
 
 - Codex에서 제외한 MCP가 비활성 상태로 목록에 남아도 도구가 비어 있으면 대화를 시작할 수 있습니다.

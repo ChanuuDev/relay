@@ -3,11 +3,48 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { api, shot, useFakeAgents } from "./chat-helpers";
-import { goApp, left, openLeft, openMobile, phone } from "./mobile-helpers";
+import { goApp, openMobile, phone } from "./mobile-helpers";
 import { binary, env, ready, spawnEnv } from "./web-helpers";
 
 useFakeAgents();
 const endpoint = "/api/v1/bots/native";
+test.describe("mobile shortcuts", () => {
+  test.use(phone());
+  test("Inventory from Bots overview", async ({ page }) => {
+    await api(endpoint, { name: "시험 봇", engine: "codex", level: "full", projectPaths: [] });
+    await openMobile(page);
+    await goApp(page, "Bots", "bots");
+    await page.getByRole("button", { name: /Inventory · 스킬/ }).tap();
+    await expect(page.locator(".inventory h2")).toHaveText("Inventory");
+  });
+  test("Inventory pinned shortcut, old PC and reconnect", async ({ page }) => {
+    page.setDefaultTimeout(8000);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(env.url);
+    await page.getByRole("button", { name: "전체 앱", exact: true }).tap();
+    const panel = page.locator(".mh-panel");
+    await panel.getByText("바로가기 편집").tap();
+    await panel.getByLabel("1번 바로가기", { exact: true }).selectOption("inventory");
+    await page.reload();
+    await page.route("**/bots/native/inventory", route => route.fulfill({ status: 404, json: {} }), { times: 1 });
+    await page.locator(".mh-dock").getByRole("button", { name: "Inventory" }).tap();
+    const area = page.locator(".inventory");
+    await expect(area.getByRole("alert")).toContainText("업데이트");
+    await area.getByText("다시 시도").tap();
+    await expect(area.getByRole("heading", { name: "Inventory" })).toBeVisible();
+    await area.getByRole("button", { name: "가져오기", exact: true }).tap();
+    const dialog = area.locator("dialog[open]");
+    await dialog.getByRole("button", { name: "이 PC" }).tap();
+    await expect(dialog.locator("label").first()).toBeVisible();
+    expect(await dialog.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThan(3);
+    await dialog.locator("label").first().tap();
+    await expect(dialog.getByText("보관만")).toBeInViewport({ ratio: 1 });
+    await shot(page, "inventory-small");
+    await dialog.getByText("보관만").tap();
+    await area.getByText("변경안 적용", { exact: true }).tap();
+    await expect(area.getByRole("status")).toContainText("저장했습니다");
+  });
+});
 for (const mobile of [false, true])
   test.describe(mobile ? "mobile" : "desktop", () => {
     if (mobile) test.use(phone());
@@ -23,12 +60,10 @@ for (const mobile of [false, true])
       writeFileSync(path.join(home, ".codex", "config.toml"), '[mcp_servers.docs]\ncommand="node"');
       const bot = (await api(endpoint, { name: "기획 설계 봇", engine: "codex", level: "full", projectPaths: [] })).bot;
       if (mobile) {
-        await openMobile(page);
-        await goApp(page, "Bots", "bots");
-        await openLeft(page);
-        await left(page)
-          .getByRole("button", { name: /Inventory/ })
-          .tap();
+        await page.goto(env.url);
+        await page.getByRole("button", { name: "전체 앱", exact: true }).tap();
+        await shot(page, "inventory-apps");
+        await page.locator(".mh-panel").getByRole("button", { name: "Inventory", exact: true }).tap();
       } else {
         await ready(page);
         await page.locator('.dock-item[aria-label="Bots"]').click();

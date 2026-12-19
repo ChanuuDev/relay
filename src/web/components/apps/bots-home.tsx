@@ -131,6 +131,7 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
       </header>
 
       {!items.length ? empty : <>
+      {mobile && <Button type="button" variant="outline" className="w-full min-h-11 mb-3" onClick={() => show({ kind: "skills" })}><Puzzle aria-hidden="true" />Inventory · 스킬 · MCP · CLI</Button>}
       <div className="bots-filters" role="group" aria-label="봇 상태">
         {(Object.keys(filters) as (keyof typeof filters)[]).map((key) => <button key={key} type="button" ref={filter === key ? selected : null}
           aria-pressed={filter === key} onClick={() => select(key)}>{filters[key]} {key === "all" ? items.length : activity[key].size}</button>)}

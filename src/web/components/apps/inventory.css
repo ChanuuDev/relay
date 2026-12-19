@@ -75,7 +75,8 @@
   .inventory input[type=search] { flex:1; min-width:min(148px,100%); }
   .inventory :is(button,select,input:not([type=checkbox])) { min-height:44px; padding:6px 8px; }
   .inventory footer small { width:100%; }
-  .inventory header button { flex:1 0 auto; white-space:nowrap; }
+  .inventory > header button { flex:1 0 auto; white-space:nowrap; }
+  .inventory .iv-modal header button { width:44px; }
   .inventory header button[aria-label="새로고침"] { flex:0 0 44px; }
   .inventory header > div small { display:none; }
   .inventory > footer { padding-block:6px; }
@@ -83,6 +84,8 @@
   .inventory > [role=status] { padding-block:2px; }
   .inventory .iv-rule > span:last-child { overflow-wrap:anywhere; }
   .inventory .iv-grid .iv-row[aria-current=true] { color:inherit; }
-  .inventory .iv-modal { padding:12px; }
-  .iv-modal .iv-scroll { min-height:130px; }
+  .inventory .iv-modal { padding:12px; max-height:94dvh; gap:6px; }
+  .inventory .iv-modal :is(header,nav,footer) { padding:4px 0; }
+  .inventory .iv-modal .iv-scroll { padding:4px 0; min-height:80px; }
+  .inventory .iv-modal footer small { width:auto; }
 }
