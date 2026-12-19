@@ -72,6 +72,11 @@ button.ghost { background: transparent; }
 #advanced-settings summary { cursor: pointer; color: var(--muted); }
 #advanced-settings .actions { flex-wrap: wrap; }
 #storage { margin-top: 16px; border-block: 1px solid var(--line); padding: 14px 0; }
+#mode-picker { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; font-weight: 600; }
+#mode-picker [role="group"] { display: flex; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 3px; }
+#mode-picker button { padding: 7px 0; min-width: 76px; background: transparent; border-color: transparent; color: var(--muted); }
+#mode-picker button:hover { background: var(--panel-strong); color: var(--text); }
+#mode-picker button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 650; }
 #advanced-settings #storage summary { color: var(--text); font-size: 14px; font-weight: 600; }
 #storage summary::marker { color: var(--accent); }
 #storage summary:focus-visible, #storage button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

@@ -25,7 +25,7 @@ pub async fn show_port(window: WebviewWindow) -> Result<()> {
 
 pub fn open_port(window: &WebviewWindow) -> Result<()> {
     authorize(&window, "main")?;
-    if role(&window) != "main" {
+    if !matches!(role(&window), "main" | "app-settings") {
         return Err(EXTERNAL);
     }
     let app = window.app_handle();

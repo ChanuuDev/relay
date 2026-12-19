@@ -2666,6 +2666,11 @@ async function liveCheck() {
   const debug = await port();
   const endpoint = "http://127.0.0.1:" + debug;
   const args = upgrade ? ["--restore-apps=notes"] : [];
+  const external = process.argv.includes("--external");
+  if (external) {
+    launch(cli, ["web", "--port", String(local), "--data-dir", data]);
+    await wait(() => fetch(base + "/api/v1/health").catch(() => null), "external Relay");
+  }
   const app = launch("desktop-tauri/target/debug/relay-preview.exe", args, {
     RELAY_DATA_DIR: data,
     RELAY_TAURI_PROFILE: liveProfile,
@@ -2705,20 +2710,26 @@ async function liveCheck() {
   assert.equal(await main.evaluate(() => window.relayPreview.open("notes")), upgrade ? "focused" : "opened");
   const notes = await wait(() => find("/?window=notes"), "live notes");
   await notes.locator('[data-shell="popout"]').waitFor({ timeout: 7000 });
-  await main.evaluate(() => window.__TAURI_INTERNALS__.invoke("show_port", {}));
+  if (external) {
+    await main.evaluate(() => window.relayPreview.open("settings"));
+    const settings = await wait(() => find("/?window=settings"), "settings window");
+    await settings.getByRole("button", { name: "서버 설정", exact: true }).click({ timeout: 8000 });
+  } else await main.evaluate(() => window.__TAURI_INTERNALS__.invoke("show_port", {}));
   const portPage = await wait(
     () => pages().find((p) => p.url() === "http://tauri.localhost/port.html"),
     "live port settings",
   );
   const status = await portPage.evaluate(() => window.__TAURI_INTERNALS__.invoke("manage_server", { action: "status" }));
   assert.equal(status.port, local);
-  assert.equal(status.owned, true);
+  assert.equal(status.owned, !external);
   assert.equal(status.remote, false);
   if (!upgrade) {
     assert.equal(status.canRegister, true);
     assert.equal("token" in status.connection, false);
     const original = await readFile(join(data, "config.json"), "utf8");
-    await portPage.locator("#storage summary").click();
+    await portPage.locator('#pick-local[aria-pressed="true"]').waitFor({ timeout: 8000 });
+    assert(await portPage.locator("#url").isHidden());
+    await portPage.locator("#pick-remote").click();
     await portPage.locator("#url").fill("http://relay.example.com");
     await portPage.locator("#device").fill("Test PC");
     await portPage.locator("#token").fill("invalid");

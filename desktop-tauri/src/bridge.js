@@ -250,6 +250,7 @@
       value: Object.freeze({
         version: 1,
         open: (id) => invoke("open_app", { id }),
+        serverSettings: () => invoke("show_port", {}).catch(failed),
         caption: (action) => {
           if (["minimize", "maximize", "caption-close"].includes(action)) command(action);
         },

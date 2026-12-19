@@ -10,6 +10,7 @@ let busy = false,
   generation = 0,
   timer;
 let last;
+let remoteSelected = false;
 
 function connection(state) {
   const saved = state.connection;
@@ -17,26 +18,46 @@ function connection(state) {
   const changed = last?.remote !== state.remote || last?.connection?.url !== saved?.url ||
     last?.connection?.deviceName !== saved?.deviceName;
   if (changed) {
+    remoteSelected = state.remote;
     $("url").value = saved?.url || "";
     $("device").value = saved?.deviceName || "내 PC";
     $("token").value = "";
   }
   $("storage").hidden = !state.canRegister || (!saved && !state.owned);
+  if (saved) $("storage").open = true;
+  $("pick-local").setAttribute("aria-pressed", String(!remoteSelected));
+  $("pick-remote").setAttribute("aria-pressed", String(remoteSelected));
   $("address").hidden = !saved;
   $("url").required = Boolean(saved);
   $("url").readOnly = $("device").readOnly = Boolean(locked);
-  $("remote-form").hidden = !state.owned || (state.remote ? !saved : locked);
-  $("remote-tools").hidden = !state.owned || !state.remote || locked;
+  $("remote-form").hidden = saved ? !remoteSelected || (locked && !state.remote) : state.remote;
+  $("remote-tools").hidden = !state.remote || (saved && (remoteSelected || locked));
   $("connect").textContent = locked ? "토큰 확인 후 저장" : "연결 확인 후 저장";
-  $("connection-note").textContent = !state.owned
-    ? "외부에서 시작한 서버를 사용 중입니다. 해당 서버를 종료한 뒤 Relay 앱을 다시 열어 주세요."
-    : locked
-      ? state.remote
-        ? "현재 기기의 새 토큰으로 연결을 갱신합니다. PostgreSQL 저장 위치는 유지됩니다."
-        : "이 PC의 PostgreSQL을 사용 중입니다. 원격 저장으로 바꾸려면 relay storage plan으로 자료 이관을 먼저 준비하세요."
-      : state.remote
-        ? "연결 정보를 변경하려면 토큰을 다시 입력하세요. 저장하면 열린 창이 새로고침됩니다."
-        : "서버에 이 기기를 등록하고 원격 저장으로 전환합니다. 이 PC의 기존 자료는 전송하지 않습니다.";
+  let note = "이 PC에 자료를 저장합니다. 서버 주소와 토큰을 입력하려면 원격을 선택하세요.";
+  if (locked && remoteSelected !== state.remote) {
+    note = "PostgreSQL 저장 위치를 바꾸려면 relay storage plan으로 자료 이관을 먼저 준비하세요.";
+  } else if (remoteSelected || !saved) {
+    note = locked ? "기기와 저장 위치를 유지하고 API 토큰을 갱신합니다."
+      : state.remote ? "연결 정보를 바꾸려면 토큰을 다시 입력하세요."
+      : "이 기기를 등록하고 원격 저장을 시작합니다. 기존 로컬 자료는 전송하지 않습니다.";
+  } else if (state.remote) {
+    note = "원격 연결 정보를 지우고 이 PC에 저장된 자료를 엽니다. 서버에 있는 자료는 그대로 유지됩니다.";
+  }
+  if (!state.owned && (!$("remote-form").hidden || !$("remote-tools").hidden)) {
+    note += " 적용하면 외부에서 시작한 이 PC의 Relay 서버가 다시 시작됩니다.";
+  }
+  $("connection-note").textContent = note;
+}
+
+for (const remote of [false, true]) {
+  $(remote ? "pick-remote" : "pick-local").addEventListener("click", () => {
+    if (busy || !last || remoteSelected === remote) return;
+    remoteSelected = remote;
+    $("token").value = "";
+    $("storage-result").textContent = "";
+    connection(last);
+    if (remote && !$("remote-form").hidden) $("url").focus();
+  });
 }
 
 function display(state) {

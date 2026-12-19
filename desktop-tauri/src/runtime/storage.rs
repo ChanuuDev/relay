@@ -108,7 +108,7 @@ impl Runtime {
     }
 
     fn storage_check(&self, remote: bool) -> Result<()> {
-        if !self.owned()
+        if (!self.live && !self.owned())
             || self.validate_config().map_err(|_| INVALID)?.is_some() != remote
             || self.status().map_err(|_| INVALID)?["remote"] != remote
         {
@@ -128,6 +128,62 @@ impl Runtime {
         {
             return Err(INVALID);
         }
+        Ok(())
+    }
+
+    // 앱 밖에서 시작된 서버는 저장을 요청한 경우에만 같은 PID·경로·빌드를 다시 확인하고 교체한다.
+    fn pause_for_settings(&self) -> Result<(String, bool)> {
+        if !self.live || self.owned() {
+            return self
+                .suspend()
+                .map(|build| (build, false))
+                .map_err(|e| crate::manage::change_error(e, INVALID));
+        }
+        let mut slot = self.server.write().unwrap();
+        let server = slot
+            .as_ref()
+            .filter(|s| s.owned.is_none() && s.process.alive())
+            .ok_or(INVALID)?;
+        self.check_idle(server)
+            .map_err(|e| crate::manage::change_error(e, INVALID))?;
+        let mut command = Command::new(&self.cli)
+            .args([
+                "web",
+                "--close",
+                "--port",
+                &self.port.to_string(),
+                "--data-dir",
+            ])
+            .arg(&self.data)
+            .env("RELAY_CLOSE_EXPECTED_PID", server.pid.to_string())
+            .env("RELAY_SKIP_HOOK_INSTALL", "1")
+            .env("RELAY_DATA_DIR", &self.data)
+            .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| INVALID)?;
+        let _ = Self::wait_for_maintenance(&mut command, 10);
+        if server.process.alive()
+            || crate::process::listener(self.port)
+                .map_err(|_| INVALID)?
+                .is_some()
+        {
+            return Err("외부 서버를 다시 시작할 수 없습니다. 실행 중인 작업과 포트를 확인하세요.");
+        }
+        Ok((slot.take().ok_or(INVALID)?.build, true))
+    }
+
+    fn resume_for_settings(&self, build: &str, external: bool) -> Result<()> {
+        if !external {
+            return self.resume(build).map_err(|_| INVALID);
+        }
+        // 외부 서버는 앱 종료 후에도 계속 실행되는 기존 동작을 유지한다.
+        let mut server = self.reconnect_server(build, true).map_err(|_| INVALID)?;
+        let child = server.owned.take().ok_or(INVALID)?;
+        child.keep_alive().map_err(|_| INVALID)?;
+        self.set(server);
         Ok(())
     }
 
@@ -232,15 +288,14 @@ impl Runtime {
                     return Err("전송 대기 또는 실패한 항목을 먼저 확인하세요.");
                 }
             }
-            let build = self
-                .suspend()
-                .map_err(|e| crate::manage::change_error(e, INVALID))?;
+            let (build, external) = self.pause_for_settings()?;
+            let resume = || self.resume_for_settings(&build, external);
             let restore = "이전 서버를 복구하지 못했습니다. 설정 파일과 포트를 확인하세요.";
             if replace(&path, original.as_deref(), &next).is_err() {
-                self.resume(&build).map_err(|_| restore)?;
+                resume().map_err(|_| restore)?;
                 return Err(INVALID);
             }
-            if self.resume(&build).is_err() {
+            if resume().is_err() {
                 if let Some(original) = &original {
                     replace(&path, Some(&next), original).map_err(|_| restore)?;
                 } else if fs::read(&path).ok().as_ref() == Some(&next) {
@@ -248,7 +303,7 @@ impl Runtime {
                 } else {
                     return Err(restore);
                 }
-                self.resume(&build).map_err(|_| restore)?;
+                resume().map_err(|_| restore)?;
                 return Err("서버 시작에 실패해 이전 설정으로 복원했습니다.");
             }
             Ok(())

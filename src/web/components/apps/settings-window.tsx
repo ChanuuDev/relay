@@ -92,15 +92,18 @@ export function SettingsWindow({ health, healthError, connection }: {
 
 /** 이 PC의 저장소(로컬 모드) 또는 이 PC가 이어진 원격 서버. */
 function StorageInfo({ health, healthError, connection }: { health?: HealthData; healthError: Error | null; connection: Connection }) {
+  const openServer = (window as Window & { relayPreview?: { serverSettings?: () => void } }).relayPreview?.serverSettings;
   return <section className="settings-group" id="storage-info">
       <h3>저장소</h3>
       <WriteReview />
       <ErrorNotice id="global-error" error={healthError} />
       <div className="settings-row"><span>{health?.mode === "remote" ? "원격 서버" : "데이터베이스"}</span><code>{health?.mode === "remote" ? health.remote?.url : health?.databasePath ?? "확인 중…"}</code></div>
       <div className="settings-row"><span>연결</span><span className="settings-connection"><span className="connection-dot" data-state={connection} />{CONNECTION_LABEL[connection]}</span></div>
-      <div className="settings-row"><span>모드</span><Badge variant="outline">{health?.mode === "remote" ? "원격" : "로컬"}</Badge></div>
+      <div className="settings-row"><span>모드</span><Badge variant="outline">{health?.mode === "remote" ? "원격" : "로컬"}</Badge>
+        {openServer && <Button size="sm" variant="outline" onClick={openServer}>서버 설정</Button>}
+      </div>
       {health?.remote && <div className="settings-row"><span>원격 연결</span><span>{health.remote.reachable ? `연결됨 (${health.remote.latencyMs ?? 0}ms)` : "연결 끊김"} · 대기 {health.remote.outbox.pending}건 · 실패 {health.remote.outbox.failed}건</span></div>}
-      <p className="settings-note">모드 전환은 Windows 앱의 트레이 메뉴 ‘서버 설정’에서 합니다. 화면은 127.0.0.1에서만 열리는 로컬 서버입니다. 세션 기록은 Agent가 CLI로 남기고, 이 화면은 목록 정리(작업 상태·고정·종료·삭제)와 메모 저장·가져오기만 합니다. 쓰기는 같은 화면에서 보낸 JSON만 받습니다.</p>
+      <p className="settings-note">서버 설정에서 로컬 또는 원격을 선택하세요. 원격으로 연결하려면 서버 주소와 API 토큰이 필요합니다. Windows 트레이의 Relay 메뉴에서도 서버 설정을 열 수 있습니다.</p>
     </section>;
 }
 
