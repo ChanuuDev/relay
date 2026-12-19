@@ -116,6 +116,9 @@ pub async fn manage_server(
         "startup" => crate::shell::startup(app, enabled.ok_or(DENIED)?)
             .map_err(|_| "시작 설정을 저장하지 못했습니다.")?,
         "preview" | "migrate" => {
+            if trial.live {
+                return Err(DENIED);
+            }
             let _guard = trial.opening.try_lock().map_err(|_| BUSY)?;
             let result = trial.runtime().migrate(&trial, action == "preview");
             record(app, &action, result.is_ok());
@@ -190,6 +193,9 @@ pub async fn manage_server(
     status["tray"] = Value::Bool(!prefs.quit_on_close);
     status["keepServerRunning"] = Value::Bool(prefs.keep_server_running);
     status["startup"] = Value::Bool(prefs.auto_launch);
-    status["canRegister"] = Value::Bool(crate::remote::endpoint().is_some());
+    status["canRegister"] = Value::Bool(trial.live || crate::remote::endpoint().is_some());
+    if trial.live {
+        status["connection"] = trial.runtime().connection_settings()?;
+    }
     Ok(status)
 }

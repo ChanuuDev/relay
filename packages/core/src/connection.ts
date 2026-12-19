@@ -40,7 +40,7 @@ function describeFailure(error: unknown): string {
  * 연결 확인 테스트. 단계별 결과를 돌려주며 어느 단계에서 막혔는지 보여 준다.
  * 1) DNS·TCP·TLS와 health 2) 서버 정체(kind·apiVersion) 3) 토큰(whoami) 4) 기기 등록 5) 시각 차이
  */
-export async function testRemoteConnection(input: { url: string; token: string; deviceName: string; register?: boolean }, options: { allowHttp?: boolean; platform?: string; /** 이 클라이언트의 환경. 서버와 다르면 토큰을 보내지 않고 멈춘다. */ environment?: RelayEnvironment } = {}): Promise<ConnectionReport> {
+export async function testRemoteConnection(input: { url: string; token: string; deviceName: string; existingDeviceId?: string; register?: boolean }, options: { allowHttp?: boolean; platform?: string; /** 이 클라이언트의 환경. 서버와 다르면 토큰을 보내지 않고 멈춘다. */ environment?: RelayEnvironment } = {}): Promise<ConnectionReport> {
   const steps: TestStep[] = [];
   const push = (step: TestStep) => { steps.push(step); return step; };
   let url: string;
@@ -92,6 +92,21 @@ export async function testRemoteConnection(input: { url: string; token: string; 
 
   // 4) 기기 등록
   if (input.register === false) push({ id: "device", label: "기기 등록", state: "skip", detail: "확인만 합니다." });
+  else if (input.existingDeviceId) {
+    // 토큰이 달라지면 register가 새 기기를 만든다. 같은 계정에 속한 기존 기기만 재사용한다.
+    try {
+      const response = await fetch(`${url}/api/v1/devices`, { headers, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (!response.ok) throw new Error();
+      const devices = await response.json() as { items: { id: string; name: string }[] };
+      const device = devices.items.find(item => item.id === input.existingDeviceId && item.name === input.deviceName.trim());
+      if (!device) throw new Error();
+      report.device = { id: device.id, name: device.name, created: false };
+      push({ id: "device", label: "기기 확인", state: "ok", detail: "등록된 기기입니다." });
+    } catch {
+      push({ id: "device", label: "기기 확인", state: "fail", detail: "이 계정에서 기존 기기를 확인하지 못했습니다." });
+      return report;
+    }
+  }
   else {
     try {
       const registered = await fetch(`${url}/api/v1/devices/register`, { method: "POST", signal: AbortSignal.timeout(TIMEOUT_MS), headers, redirect: "manual",

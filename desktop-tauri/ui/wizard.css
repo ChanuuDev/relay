@@ -71,4 +71,21 @@ button.ghost { background: transparent; }
 #advanced-settings { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
 #advanced-settings summary { cursor: pointer; color: var(--muted); }
 #advanced-settings .actions { flex-wrap: wrap; }
+#storage { margin-top: 16px; border-block: 1px solid var(--line); padding: 14px 0; }
+#advanced-settings #storage summary { color: var(--text); font-size: 14px; font-weight: 600; }
+#storage summary::marker { color: var(--accent); }
+#storage summary:focus-visible, #storage button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#storage .note { margin-top: 10px; }
+#storage .note:empty { display: none; }
+#remote-form { margin-top: 14px; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; align-items: end; }
+#remote-form .field { margin: 0; min-width: 0; grid-template-columns: minmax(0,1fr); }
+#remote-form .field:not(:last-of-type) { grid-column: 1 / -1; }
+#remote-form input:read-only { color: var(--muted); }
+#remote-form button { min-height: 40px; }
+#storage-result[data-state="fail"] { color: var(--fail); }
+#storage-result[data-state="ok"] { color: var(--ok); }
+@media (max-width: 480px) {
+  #advanced-settings { min-width: 0; padding-inline: 16px; }
+  #remote-form { grid-template-columns: minmax(0,1fr); }
+}
 .report li[data-state="warn"] .mark { color: var(--warn); }

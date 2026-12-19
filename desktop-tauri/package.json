@@ -1,6 +1,6 @@
 {
   "name": "@relay/desktop",
-  "version": "3.9.0",
+  "version": "3.10.0",
   "private": true,
   "scripts": {
     "build": "cd .. && bun scripts/dev-run.ts cargo build --locked --release --manifest-path desktop-tauri/Cargo.toml",

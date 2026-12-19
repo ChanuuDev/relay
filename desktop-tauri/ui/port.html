@@ -23,17 +23,22 @@
       <div class="actions"><button data-action="flush" id="flush">대기 중인 항목 전송</button></div>
     </section>
     <details id="storage" hidden>
-      <summary>저장 모드와 자료 이관</summary>
-      <form id="remote-form" hidden>
-        <p class="note">지정한 서버에 기기를 등록합니다. 기존 자료는 자동으로 전송되지 않습니다.</p>
-        <label class="field">기기 이름<input id="device" required maxlength="100" value="내 PC"></label>
-        <label class="field">토큰<input id="token" required type="password" autocomplete="off" maxlength="4096"></label>
-        <button>등록하고 원격 저장으로 전환</button>
+      <summary><span data-mode="windows none">원격 서버 연결</span><span data-mode="trial">저장 모드와 자료 이관</span></summary>
+      <p class="note" id="connection-note"></p>
+      <form id="remote-form" autocomplete="off" hidden>
+        <label class="field" id="address" hidden><span>서버 주소</span>
+          <input id="url" type="text" inputmode="url" placeholder="https://relay.example.com" spellcheck="false">
+        </label>
+        <label class="field"><span>API 토큰</span>
+          <input id="token" required type="password" autocomplete="new-password" maxlength="4096" placeholder="발급받은 토큰 붙여넣기">
+        </label>
+        <label class="field"><span>기기 이름</span><input id="device" required maxlength="100" type="text" value="내 PC"></label>
+        <button class="primary" id="connect">연결 확인 후 저장</button>
       </form>
       <div id="remote-tools" hidden>
-        <p class="note">이 PC의 자료를 원격 서버에 복사합니다. 원본은 유지됩니다.</p>
+        <p class="note" data-mode="trial">이 PC의 자료를 원격 서버에 복사합니다. 원본은 유지됩니다.</p>
         <div class="actions">
-          <button data-action="preview">이관 미리 보기</button>
+          <button data-action="preview" data-mode="trial">이관 미리 보기</button>
           <button data-action="local">이 PC에 저장하도록 전환</button>
         </div>
         <p class="note" id="summary"></p>

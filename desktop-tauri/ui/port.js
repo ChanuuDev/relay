@@ -11,14 +11,40 @@ let busy = false,
   timer;
 let last;
 
+function connection(state) {
+  const saved = state.connection;
+  const locked = saved?.profile;
+  const changed = last?.remote !== state.remote || last?.connection?.url !== saved?.url ||
+    last?.connection?.deviceName !== saved?.deviceName;
+  if (changed) {
+    $("url").value = saved?.url || "";
+    $("device").value = saved?.deviceName || "내 PC";
+    $("token").value = "";
+  }
+  $("storage").hidden = !state.canRegister || (!saved && !state.owned);
+  $("address").hidden = !saved;
+  $("url").required = Boolean(saved);
+  $("url").readOnly = $("device").readOnly = Boolean(locked);
+  $("remote-form").hidden = !state.owned || (state.remote ? !saved : locked);
+  $("remote-tools").hidden = !state.owned || !state.remote || locked;
+  $("connect").textContent = locked ? "토큰 확인 후 저장" : "연결 확인 후 저장";
+  $("connection-note").textContent = !state.owned
+    ? "외부에서 시작한 서버를 사용 중입니다. 해당 서버를 종료한 뒤 Relay 앱을 다시 열어 주세요."
+    : locked
+      ? state.remote
+        ? "현재 기기의 새 토큰으로 연결을 갱신합니다. PostgreSQL 저장 위치는 유지됩니다."
+        : "이 PC의 PostgreSQL을 사용 중입니다. 원격 저장으로 바꾸려면 relay storage plan으로 자료 이관을 먼저 준비하세요."
+      : state.remote
+        ? "연결 정보를 변경하려면 토큰을 다시 입력하세요. 저장하면 열린 창이 새로고침됩니다."
+        : "서버에 이 기기를 등록하고 원격 저장으로 전환합니다. 이 PC의 기존 자료는 전송하지 않습니다.";
+}
+
 function display(state) {
   if (last?.remote !== state.remote) {
     $("summary").textContent = "";
     $("migrate").hidden = true;
   }
-  $("storage").hidden = !state.owned || !state.canRegister;
-  $("remote-form").hidden = state.remote;
-  $("remote-tools").hidden = !state.remote;
+  connection(state);
   last = state;
   if (before !== state.port || !$("port").value) $("port").value = state.port;
   before = state.port;
@@ -71,7 +97,9 @@ async function run(action) {
   controls.forEach((c) => (c.disabled = true));
   const storage = ["remote", "local", "preview", "migrate"].includes(action);
   const result = storage ? $("storage-result") : $("result");
-  result.textContent = action === "port" ? "새 서버와 창을 확인하고 있습니다." : "처리 중입니다.";
+  result.dataset.state = "";
+  result.textContent = action === "remote" ? "처리 중입니다. 서버 연결과 기기 등록을 확인하고 있습니다."
+    : action === "port" ? "새 서버와 창을 확인하고 있습니다." : "처리 중입니다.";
   if (storage) $("migrate").hidden = true;
   let state;
   try {
@@ -107,12 +135,13 @@ async function run(action) {
       before = next;
       $("current").textContent = "현재 포트 " + before;
     } else if (action === "remote") {
-      const input = { deviceName: $("device").value, token: $("token").value };
+      const input = { deviceName: $("device").value.trim(), token: $("token").value.trim() };
+      if (last.connection) input.url = $("url").value.trim();
       $("token").value = "";
       state = await window.__TAURI_INTERNALS__.invoke("manage_server", { action, input });
     } else state = await invoke(action, $(action)?.checked);
     const messages = {
-      remote: "원격 저장으로 전환했습니다.",
+      remote: last?.remote ? "원격 연결 정보를 저장했습니다." : "원격 저장으로 전환했습니다.",
       local: "이 PC에 저장하도록 전환했습니다.",
       port: "포트를 변경했습니다.",
       restart: state?.owned ? "서버를 다시 시작했습니다." : "외부 서버에 다시 연결했습니다.",
@@ -128,7 +157,9 @@ async function run(action) {
           : "전송 대기열이 비었습니다.",
     };
     result.textContent = messages[action] ?? "";
+    result.dataset.state = "ok";
   } catch (error) {
+    result.dataset.state = "fail";
     result.textContent = typeof error === "string" ? error : "작업을 완료하지 못했습니다.";
     if (last && ["tray", "startup", "keepServerRunning"].includes(action)) $(action).checked = last[action];
   } finally {
@@ -141,6 +172,10 @@ async function run(action) {
   }
 }
 $("port").value = before;
+$("remote-form").addEventListener("input", () => { $("storage-result").textContent = ""; });
+$("storage").addEventListener("toggle", () => {
+  if (!$("storage").open) $("token").value = "";
+});
 $("remote-form").addEventListener("submit", (event) => {
   event.preventDefault();
   void run("remote");

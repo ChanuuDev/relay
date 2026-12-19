@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.10.0 (2026-12-20)
+
+- Windows 트레이의 ‘서버 설정 → 원격 서버 연결’에서 주소·API 토큰·기기 이름을 입력해 원격 저장을 시작하거나 기존 기기의 토큰을 갱신할 수 있습니다.
+
 ## 3.9.0 (2026-12-20)
 
 - 세션·잔디·메모·블루프린트·Messenger·Bots·Tasks·일정 상단에 ‘AI로 구성’을 추가했습니다. 메뉴별 예시를 고르거나 직접 요청을 적고, 선택한 항목과 함께 봇 채팅에서 확인한 뒤 보낼 수 있습니다.

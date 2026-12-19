@@ -2714,6 +2714,19 @@ async function liveCheck() {
   assert.equal(status.port, local);
   assert.equal(status.owned, true);
   assert.equal(status.remote, false);
+  if (!upgrade) {
+    assert.equal(status.canRegister, true);
+    assert.equal("token" in status.connection, false);
+    const original = await readFile(join(data, "config.json"), "utf8");
+    await portPage.locator("#storage summary").click();
+    await portPage.locator("#url").fill("http://relay.example.com");
+    await portPage.locator("#device").fill("Test PC");
+    await portPage.locator("#token").fill("invalid");
+    await portPage.locator("#connect").click();
+    await portPage.locator("#storage-result").filter({ hasText: "HTTPS" }).waitFor({ timeout: 8000 });
+    assert.equal(await portPage.locator("#token").inputValue(), "");
+    assert.equal(await readFile(join(data, "config.json"), "utf8"), original);
+  }
   if (upgrade) {
     const run = (action, pid) => execFileSync(cli, ["web", action, "--port", String(local), "--data-dir", data], {
       env: { ...env, RELAY_CLOSE_EXPECTED_PID: String(pid) }, windowsHide: true, stdio: "ignore", timeout: 30000,

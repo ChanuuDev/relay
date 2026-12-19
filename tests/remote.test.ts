@@ -40,6 +40,7 @@ beforeEach(() => {
       let result: unknown;
       if (route === "/api/v1/health") result = { schemaVersion: 1, status: "ok", kind: "relay-remote", apiVersion: 1, appVersion: "test", build: "test", time: new Date(Date.now() + clockSkew).toISOString(), files: true };
       else if (route === "/api/v1/auth/whoami") result = { user: { name: "tester" }, token: { name: "test-token" } };
+      else if (route === "/api/v1/devices") result = { items: [{ id: "dev-test", name: "test-device" }] };
       else if (route === "/api/v1/devices/register") result = { device: { id: "dev-test", name: "test-device" }, created: true };
       else if (route === "/api/v1/sessions") result = request.method === "POST" ? f.service.record(body) : f.service.list(Object.fromEntries(url.searchParams));
       else if (route === "/api/v1/sessions/continue") result = f.service.record(body, body.parent.providerSessionId, body.parent.provider);
@@ -220,6 +221,13 @@ test("연결 검사에서 인증과 기기 등록 요청은 다른 경로로 따
     expect(result.ok).toBe(false);
     expect(received.at(-1)?.route).toBe(route);
   }
+});
+
+test("원격 토큰 갱신은 같은 계정의 기기만 재사용하고 새 기기를 등록하지 않는다", async () => {
+  const check = (existingDeviceId: string) => testRemoteConnection({ url: config().remote.url, token: "test-token", deviceName: "test-device", existingDeviceId }, { allowHttp: true });
+  expect((await check("dev-test")).device).toEqual({ id: "dev-test", name: "test-device", created: false });
+  expect((await check("dev-other")).ok).toBe(false);
+  expect(received.some(row => row.route === "/api/v1/devices/register")).toBe(false);
 });
 
 test("PC 시각 차이는 연결을 차단하지 않고 경고한다", async () => {

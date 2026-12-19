@@ -514,14 +514,15 @@ const remote = program.command("remote").description("원격 서버 연결 확�
 remote.command("test").option("--url <url>", "서버 주소").option("--token <token>", "API 토큰")
   .option("--stdin", "저장된 설정 대신 표준 입력 JSON의 url, token, deviceName으로 확인하고 기기 등록")
   .action(async (options, command: Command) => {
-    let connection: { url: string; token: string; deviceName: string };
+    let connection: { url: string; token: string; deviceName: string; existingDeviceId?: string };
     if (options.stdin) {
       if (options.url !== undefined || options.token !== undefined || process.stdin.isTTY) invalid("--stdin에는 연결 정보 JSON만 입력하세요.");
       let input;
       try { input = JSON.parse(await Bun.stdin.text()); } catch { invalid("연결 정보 JSON을 확인하세요."); }
       if (typeof input?.url !== "string" || typeof input.token !== "string" || typeof input.deviceName !== "string" ||
         !input.deviceName.trim() || input.deviceName.trim().length > 100 || /[\r\n]/.test(input.token)) invalid("서버 주소, 토큰, 기기 이름을 확인하세요.");
-      connection = { url: input.url, token: input.token, deviceName: input.deviceName };
+      if (input.existingDeviceId !== undefined && (typeof input.existingDeviceId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(input.existingDeviceId))) invalid("기기 식별자를 확인하세요.");
+      connection = { url: input.url, token: input.token, deviceName: input.deviceName, existingDeviceId: input.existingDeviceId };
     } else {
       const config = loadConfig(command.optsWithGlobals().dataDir);
       if (options.url || options.token) config.remote = { url: remoteUrl(options.url ?? config.remote?.url), token: options.token ?? config.remote?.token ?? "" };

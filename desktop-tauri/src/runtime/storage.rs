@@ -14,25 +14,52 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 type Result<T> = std::result::Result<T, &'static str>;
-const INVALID: &str = "시험 서버의 설정이나 저장소가 변경됐습니다. 설정을 다시 확인하세요.";
+const INVALID: &str = "서버 설정이나 저장소가 변경됐습니다. 설정을 다시 확인하세요.";
+const PROFILE: &str = "PostgreSQL 저장 위치는 자료 이관 절차로 변경하세요.";
 const BUSY: &str = "저장이나 편집을 마친 뒤 다시 시도하세요.";
 const FAILED: &str =
     "이관 결과를 확인하지 못했습니다. 원격 자료를 확인하기 전에는 다시 전송하지 마세요.";
 const LOCKED: &str = "이전 이관 결과가 불확실합니다. 중복 전송을 막기 위해 실행을 차단했습니다.";
 
-fn replace(path: &Path, expected: &[u8], bytes: &[u8]) -> Result<()> {
+fn read_config(path: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(INVALID),
+    }
+}
+
+fn parse_config(bytes: Option<&[u8]>) -> Result<Value> {
+    let Some(bytes) = bytes else {
+        return Ok(json!({"schemaVersion":2,"mode":"local"}));
+    };
+    let config: Value = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
+    if !config.is_object() {
+        return Err(INVALID);
+    }
+    Ok(config)
+}
+
+fn replace(path: &Path, expected: Option<&[u8]>, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension("mode.tmp");
     let mut file = fs::File::create_new(&tmp).map_err(|_| INVALID)?;
     let saved = file.write_all(bytes).and_then(|_| file.sync_all());
     drop(file);
-    if saved.is_err()
-        || fs::read(path).ok().as_deref() != Some(expected)
-        || fs::rename(&tmp, path).is_err()
-    {
-        let _ = fs::remove_file(tmp);
-        return Err(INVALID);
+    let result = (|| {
+        saved.map_err(|_| INVALID)?;
+        if read_config(path)?.as_deref() != expected {
+            return Err(INVALID);
+        }
+        if expected.is_none() {
+            fs::hard_link(&tmp, path).map_err(|_| INVALID)
+        } else {
+            fs::rename(&tmp, path).map_err(|_| INVALID)
+        }
+    })();
+    if result.is_err() || expected.is_none() {
+        let _ = fs::remove_file(&tmp);
     }
-    Ok(())
+    result
 }
 
 impl Runtime {
@@ -69,14 +96,35 @@ impl Runtime {
         }))
     }
 
+    pub fn connection_settings(&self) -> Result<Value> {
+        let bytes = read_config(&self.data.join("config.json"))?;
+        let config = parse_config(bytes.as_deref())?;
+        let remote = &config["remote"];
+        Ok(json!({
+            "profile":config.get("storage").is_some() || self.data.join("storage.json").try_exists().map_err(|_| INVALID)?,
+            "url":remote["url"].as_str(),
+            "deviceName":remote["deviceName"].as_str()
+        }))
+    }
+
     fn storage_check(&self, remote: bool) -> Result<()> {
         if !self.owned()
             || self.validate_config().map_err(|_| INVALID)?.is_some() != remote
             || self.status().map_err(|_| INVALID)?["remote"] != remote
-            || crate::install::installed(self.data.parent().ok_or(INVALID)?, &self.version)
-                .map_err(|_| INVALID)?
-                .build
-                != self.expected_build
+        {
+            return Err(INVALID);
+        }
+        if self.live {
+            let cli = crate::cli::inspect(&self.cli, true).ok_or(INVALID)?;
+            if !self.matches_connected_cli(&cli) {
+                return Err(INVALID);
+            }
+            self.require_idle()
+                .map_err(|e| crate::manage::change_error(e, INVALID))?;
+        } else if crate::install::installed(self.data.parent().ok_or(INVALID)?, &self.version)
+            .map_err(|_| INVALID)?
+            .build
+            != self.expected_build
         {
             return Err(INVALID);
         }
@@ -86,14 +134,50 @@ impl Runtime {
     pub fn change_mode(&self, app: &AppHandle, input: Option<Input>) -> Result<()> {
         let trial = app.state::<Trial>();
         let to_remote = input.is_some();
-        self.storage_check(!to_remote)?;
+        let was_remote = self.validate_config().map_err(|_| INVALID)?.is_some();
+        if !to_remote && !was_remote || !self.live && to_remote == was_remote {
+            return Err(INVALID);
+        }
+        self.storage_check(was_remote)?;
         let path = self.data.join("config.json");
-        let original = fs::read(&path).map_err(|_| INVALID)?;
-        let mut config: Value = serde_json::from_slice(&original).map_err(|_| INVALID)?;
-        if let Some(input) = input {
-            let (id, _) = input.verify(self.data.parent().ok_or(INVALID)?)?;
+        let original = read_config(&path)?;
+        let mut config = parse_config(original.as_deref())?;
+        let profile = config.get("storage").is_some();
+        if profile && !(was_remote && to_remote)
+            || !profile
+                && self
+                    .data
+                    .join("storage.json")
+                    .try_exists()
+                    .map_err(|_| INVALID)?
+        {
+            return Err(PROFILE);
+        }
+        let mut renew = false;
+        if let Some(mut input) = input {
+            let id = if self.live {
+                input.prepare()?;
+                let existing = if was_remote && input.matches(&config["remote"]) {
+                    config["remote"]["deviceId"].as_str()
+                } else {
+                    None
+                };
+                renew = existing.is_some();
+                if profile && !renew {
+                    return Err(PROFILE);
+                }
+                input.verify_live(&self.cli, existing)?
+            } else {
+                input.verify(self.data.parent().ok_or(INVALID)?)?.0
+            };
             config["mode"] = json!("remote");
-            config["remote"] = input.settings(&id);
+            let mut settings = input.settings(&id);
+            for key in ["shareChat", "shareFiles"] {
+                if let Some(value) = config["remote"].get(key) {
+                    settings[key] = value.clone();
+                }
+            }
+            config["remote"] = settings;
         } else {
             config["mode"] = json!("local");
             config.as_object_mut().ok_or(INVALID)?.remove("remote");
@@ -132,8 +216,17 @@ impl Runtime {
                     return Err(BUSY);
                 }
             }
-            self.storage_check(!to_remote)?;
-            if !to_remote {
+            self.storage_check(was_remote)?;
+            if !profile
+                && self
+                    .data
+                    .join("storage.json")
+                    .try_exists()
+                    .map_err(|_| INVALID)?
+            {
+                return Err(PROFILE);
+            }
+            if was_remote && !renew {
                 let state = self.status().map_err(|_| INVALID)?;
                 if state["pending"] != 0 || state["failed"] != 0 {
                     return Err("전송 대기 또는 실패한 항목을 먼저 확인하세요.");
@@ -143,12 +236,18 @@ impl Runtime {
                 .suspend()
                 .map_err(|e| crate::manage::change_error(e, INVALID))?;
             let restore = "이전 서버를 복구하지 못했습니다. 설정 파일과 포트를 확인하세요.";
-            if replace(&path, &original, &next).is_err() {
+            if replace(&path, original.as_deref(), &next).is_err() {
                 self.resume(&build).map_err(|_| restore)?;
                 return Err(INVALID);
             }
             if self.resume(&build).is_err() {
-                replace(&path, &next, &original).map_err(|_| restore)?;
+                if let Some(original) = &original {
+                    replace(&path, Some(&next), original).map_err(|_| restore)?;
+                } else if fs::read(&path).ok().as_ref() == Some(&next) {
+                    fs::remove_file(&path).map_err(|_| restore)?;
+                } else {
+                    return Err(restore);
+                }
                 self.resume(&build).map_err(|_| restore)?;
                 return Err("서버 시작에 실패해 이전 설정으로 복원했습니다.");
             }
