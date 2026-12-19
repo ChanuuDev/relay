@@ -244,7 +244,10 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
       const name = toVerify.shift()!;
       if (!Array.isArray(result.data) || result.nextCursor) return fail("Inventory · MCP 목록이 불완전합니다.");
       const actual = result.data.filter(isRecord).find(server => server.name === name);
-      if (inventory.off.includes(name) ? !!actual : !actual || !isRecord(actual.tools) || !Object.keys(actual.tools).length)
+      // Codex may keep a disabled server in the status list with an empty tool map.
+      const count = actual && isRecord(actual.tools) ? Object.keys(actual.tools).length : undefined;
+      const excluded = !actual || (actual.runtimeStatus === "disabled" && count === 0);
+      if (inventory.off.includes(name) ? !excluded : actual?.runtimeStatus === "disabled" || !count)
         return fail("Inventory · " + name + " MCP의 실제 도구 목록이 계획과 다릅니다.");
       verifyOrStart();
     } else if (id === startId) {

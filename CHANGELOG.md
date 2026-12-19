@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.7.2 (2026-12-19)
+
+- Codex에서 제외한 MCP가 비활성 상태로 목록에 남아도 도구가 비어 있으면 대화를 시작할 수 있습니다.
+
 ## 3.7.1 (2026-12-19)
 
 - Inventory에서 연결이 끊기면 배정·제외 초안을 이 탭에 남겨 재검토할 수 있습니다. 스킬 업데이트 시 바뀐 파일을 표시하고 참조한 스크립트가 없으면 사용을 보류합니다.

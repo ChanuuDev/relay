@@ -186,7 +186,12 @@ test("bot proposal via CLI service needs owner review via API", async () => {
 
 import { PassThrough } from "node:stream";
 import { codexLive } from "../src/bots/native/codex-live";
-test("Codex actual server mismatch aborts before forwarding prompt", async () => {
+for (const [runtimeStatus, tools, accepted] of [
+  ["disabled", {}, true],
+  ["disabled", { echo: {} }, false],
+  ["ready", {}, false],
+  ["ready", { echo: {} }, false],
+] as const) test(`Codex actual server exclusion: ${runtimeStatus} with ${Object.keys(tools).length} tools`, async () => {
   const stdin = new PassThrough(),
     stdout = new PassThrough(),
     sent: string[] = [],
@@ -203,12 +208,12 @@ test("Codex actual server mismatch aborts before forwarding prompt", async () =>
     [1, {}],
     [5, { config: { mcp_servers: { docs: { enabled: false } } } }],
     [3, { thread: { id: "example" } }],
-    [7, { data: [{ name: "docs", tools: { echo: {} } }] }],
+    [7, { data: [{ name: "docs", runtimeStatus, tools }] }],
   ])
     stdout.write(JSON.stringify({ id, result }) + "\n");
   await Bun.sleep(10);
   expect(sent).toContain("mcpServerStatus/list");
-  expect(sent).not.toContain("turn/start");
-  expect(events).toContain("turn.failed");
+  expect(sent.includes("turn/start")).toBe(accepted);
+  expect(events.includes("turn.failed")).toBe(!accepted);
   stdout.end();
 });
