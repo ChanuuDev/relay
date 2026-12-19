@@ -25,6 +25,11 @@ export const noWindows = (): Windows => ({ windows: {}, shown: null, announced: 
 type Seen = WindowReport & { at: number };
 const fresh = (item: Seen, now: number) => now - item.at < (item.visible ? LEASE_MS : HIDDEN_MS);
 
+/** 닫히기 직전의 숨김 보고가 leave보다 늦게 닿을 수 있다. 다운로드 전에는 보이는 창과 같은 시간만 기다린다.
+ *  실제 종료는 Windows 설치기가 열려 있는 모든 창에서 다시 허락을 받아야 한다. */
+export const windowsReady = (state: Windows, now: number) =>
+  !Object.values(state.windows).some((item) => item.held && now - item.at < LEASE_MS);
+
 /** 알림을 보일 창. 보이는 창이 없으면 null이다(트레이에만 있으면 창을 띄우지 않고 기다린다). */
 export function ownerOf(state: Windows, now: number): string | null {
   const seen = Object.values(state.windows).filter((item) => item.visible && fresh(item, now));

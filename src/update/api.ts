@@ -27,7 +27,9 @@ export function parseUpdateAction(value: unknown): UpdateAction {
 
 export async function runUpdateAction(updater: Updater, action: UpdateAction): Promise<unknown> {
   switch (action.action) {
-    case "beat": return updater.beat(action.window);
+    case "beat":
+      await updater.refreshInstalled();
+      return updater.beat(action.window);
     case "leave": updater.leave(action.id); break;
     case "check": await updater.check(); break;
     case "online": updater.poke(); break;

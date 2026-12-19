@@ -5,7 +5,7 @@ import { hashFile } from "../release/cli";
 import { approvedFile, offerFor, openIndex, ReleaseError, type Offer, type ReleaseIndex } from "../release/manifest";
 import { fetchIndex, releaseBase, releaseKeys, type Fetched } from "../release/source";
 import { deviceInstalled, type DeviceInstall } from "./installed";
-import { beat, leave, noWindows, type Windows } from "./notice";
+import { BEAT_MS, beat, leave, noWindows, windowsReady, type Windows } from "./notice";
 import { dueAt, justTried, TICK_MS, woke, type Checks } from "./schedule";
 import type { BeatAnswer, UpdateView, WindowReport } from "./types";
 
@@ -42,6 +42,7 @@ export class Updater {
   private timer: ReturnType<typeof setInterval> | undefined;
   private abort = new AbortController();
   private lastTick = 0;
+  private lastProbe = -Infinity;
   private self: string | null = null;
   /** 지금 도는 서버가 공개된 파일인가. 공개된 것으로 바뀌었을 때만 열린 화면이 스스로 새로 고친다. */
   approved: boolean;
@@ -135,9 +136,24 @@ export class Updater {
 
   close(release: string) { if (this.offer?.release === release && !this.closed.includes(release)) { this.closed.push(release); this.save(); } }
   fold(release: string) { this.windows.folded = { release, at: this.now() }; }
+  /** Setup은 CLI 서버를 먼저 재시작한 뒤 앱을 교체한다. 새 창에서 이전 앱을 다시 설치하라고
+   *  권하지 않도록 버전이 엇갈린 동안만 설치 파일을 다시 읽는다. 공개 목록은 다시 받지 않는다. */
+  async refreshInstalled() {
+    const { cli, app } = this.installed, now = this.now();
+    if (this.off || this.running || !cli || !app || cli === app || now - this.lastProbe < BEAT_MS) return;
+    this.lastProbe = now;
+    try {
+      const found = await (this.options.installed ?? deviceInstalled)();
+      if (this.running || !found.cli || !found.app || (found.cli === cli && found.app === app)) return;
+      this.installed = found;
+      await this.settle();
+    } catch { /* 교체 중이면 다음 보고에서 다시 읽는다. */ }
+  }
+
   beat(report: WindowReport): BeatAnswer {
-    const view = this.view();
-    return { ...view, ...beat(this.windows, report, view.offer && !view.closed ? view.offer.release : null, this.now()) };
+    const view = this.view(), now = this.now();
+    const answer = beat(this.windows, report, view.offer && !view.closed ? view.offer.release : null, now);
+    return { ...view, ...answer, windowsReady: windowsReady(this.windows, now) };
   }
   leave(id: string) { leave(this.windows, id); }
 

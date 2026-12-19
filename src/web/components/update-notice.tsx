@@ -3,6 +3,7 @@ import { ArrowUpCircle, ShieldAlert, X } from "lucide-react";
 import type { Offer } from "../../release/offer";
 import { EDGE, noticeBottom } from "../lib/update-place";
 import { closeNotice, openUpdateSettings, startUpdates, useUpdate } from "../lib/update";
+import { useDeviceInstall } from "../lib/device-install";
 import { Button } from "./ui/button";
 
 /** 버전의 끝 숫자를 읽는 소리에 맞춘 조사: 2.11.1이 · 2.11.2가, 2.11.1로 · 2.11.3으로 */
@@ -19,7 +20,7 @@ function obstacles() {
   return found.map((element) => element.getBoundingClientRect());
 }
 
-/** 새 운영 버전을 알리는 작은 알림. 화면 왼쪽 아래에 머물며 초점과 마우스를 뺏지 않고, 스스로 사라지지 않는다. 설치는 설정에서만 시작한다. */
+/** 새 운영 버전을 알리는 작은 알림. 화면 왼쪽 아래에 머물며 초점과 마우스를 뺏지 않고, 스스로 사라지지 않는다. 자동 설치가 켜져 있으면 대기 상태도 알린다. */
 export function UpdateNotice() {
   const { view, notice, announced } = useUpdate();
   const offer = notice ? view?.offer ?? null : null;
@@ -56,6 +57,8 @@ function Notice({ offer }: { offer: Offer }) {
     return () => { watch.disconnect(); clearInterval(timer); window.removeEventListener("resize", place); window.visualViewport?.removeEventListener("resize", place); document.removeEventListener("focusin", place); };
   }, []);
   const urgent = offer.kind === "hotfix";
+  const { automatic, queued, installing, waiting, paused } = useDeviceInstall();
+  const auto = window.relayInstallUpdate && !offer.blocked && (installing || queued === offer.release || (automatic && paused !== offer.release));
   // 쓰던 칸의 초점을 뺏지 않는다. 단추는 그대로 눌리고, 키보드로는 Tab으로 올 수 있다.
   return <section ref={box} id="update-notice" className="update-notice material-toast" aria-label="업데이트 알림" data-kind={offer.kind}
     style={bottom === null ? undefined : { bottom }} onMouseDown={(event) => event.preventDefault()}>
@@ -63,7 +66,9 @@ function Notice({ offer }: { offer: Offer }) {
     <div>
       <strong>{noticeTitle(offer)}</strong>
       <span className="update-versions">{offer.from} → {offer.version}</span>
-      <p>{urgent && offer.reason ? offer.reason : "지금은 기존 버전으로 계속 쓸 수 있어요."}</p>
+      {urgent && offer.reason && <p>{offer.reason}</p>}
+      {auto ? <p>{installing ? "업데이트 준비 중입니다. 설치 후 Relay가 다시 시작됩니다." : waiting ?? "작업이 끝나면 자동으로 업데이트합니다."}</p>
+        : !(urgent && offer.reason) && <p>지금은 기존 버전으로 계속 쓸 수 있어요.</p>}
       <Button type="button" size="xs" onClick={() => openUpdateSettings(offer.release)}>설정 열기</Button>
     </div>
     <Button type="button" variant="ghost" size="icon-xs" aria-label="알림 닫기" onClick={() => closeNotice(offer.release)}><X aria-hidden="true" /></Button>

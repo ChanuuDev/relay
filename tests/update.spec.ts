@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { withdraw } from "../src/release/manifest";
-import { useFakeAgents } from "./chat-helpers";
+import { api, finished, prepare, useFakeAgents } from "./chat-helpers";
 import { openMobile, overflow, phone, seedChat } from "./mobile-helpers";
 import { announced, INSTALLED, key, lookAgain, notice, NOTES, release, releaseSite, site } from "./update-helpers";
 import { at, seal, testKey } from "./release-fixture";
@@ -32,7 +32,10 @@ test("Windows 설정에서 확인은 설치하지 않고 업데이트를 누른 
   expect(calls).toEqual([]);
   await panel.screenshot({ path: test.info().outputPath("windows-update.png") });
   await button.click();
-  await expect(button).toHaveText("다시 시도");
+  await expect(panel.locator("#update-state")).toHaveText("업데이트 대기 중");
+  await expect(panel.locator("#update-auto")).not.toBeChecked();
+  await panel.getByRole("button", { name: "대기 취소" }).click();
+  await expect(button).toHaveText("업데이트");
   await button.click();
   await expect(button).toBeDisabled();
   await expect(panel.locator("#update-state")).toContainText("설치 파일");
@@ -42,6 +45,75 @@ test("Windows 설정에서 확인은 설치하지 않고 업데이트를 누른 
   await expect(panel.locator("#update-state")).toContainText("취소");
   expect(calls).toEqual(["r-2.12.0", "r-2.12.0"]);
 });
+test("Windows 자동 업데이트는 봇이 멈추고 전송이 끝난 뒤에만 실행하고 취소한 버전을 다시 받지 않는다", async ({ page }) => {
+  test.setTimeout(100_000);
+  const calls: string[] = [];
+  await page.exposeFunction("relayInstallUpdate", (release: string) => {
+    calls.push(release);
+    throw new Error("cancelled");
+  });
+  const { id, chat, input } = await prepare(page);
+  await input.fill("오래 걸리는 일 #slow");
+  await input.press("Enter");
+  await expect(chat.locator(".chat-pending")).toContainText("Read", { timeout: 20_000 });
+  await page.locator('.dock-item[aria-label="설정"]').click();
+  const panel = settings(page), toggle = panel.getByRole("switch", { name: "이 PC에서 자동 업데이트" });
+  await expect(toggle).not.toBeChecked();
+  await panel.locator('label[for="update-auto"]').click();
+  await expect(toggle).toBeChecked();
+  release("2.12.0");
+  await panel.locator("#update-check").click();
+  const state = panel.locator("#update-auto-note");
+  await expect(state).toContainText("봇이 작업을 마칠 때까지", { timeout: 12_000 });
+  await panel.screenshot({ path: test.info().outputPath("automatic.png") });
+  let pending = 1;
+  await page.route("**/api/v1/health", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), remote: { reachable: true, outbox: { pending, failed: 0 } } } });
+  });
+  await api("/api/v1/chats/" + id + "/stop", {});
+  await finished(page, id);
+  await expect(state).toContainText("전송이 끝나면", { timeout: 15_000 });
+  expect(calls).toEqual([]);
+  pending = 0;
+  await expect(state).toContainText("15초", { timeout: 12_000 });
+  await expect(state).toContainText("이번 버전", { timeout: 28_000 });
+  await page.reload();
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+  if (!await panel.isVisible()) await page.locator('.dock-item[aria-label="설정"]').click();
+  await expect(toggle).toBeChecked();
+  await expect(state).toContainText("이번 버전");
+  expect(calls).toEqual(["r-2.12.0"]);
+});
+
+test("Windows 자동 업데이트는 별도 설정 창을 닫아도 계속하고 설치 직전 새 작업이 시작되면 다시 기다린다", async ({ page, context }) => {
+  test.setTimeout(100_000);
+  const calls: string[] = [];
+  await page.exposeFunction("relayInstallUpdate", (release: string) => {
+    calls.push(release);
+    if (calls.length === 1) throw new Error("busy");
+    return new Promise<void>(() => {});
+  });
+  await ready(page);
+  const other = await context.newPage();
+  await other.exposeFunction("relayInstallUpdate", () => { calls.push("unexpected popout install"); });
+  await other.goto(env.url + "/?window=settings");
+  const panel = settings(other);
+  await panel.locator('label[for="update-auto"]').click();
+  release("2.12.0");
+  await lookAgain(page);
+  // 별도 창에서 저장하지 않은 입력을 보호한다. 열린 대화상자는 초점이 빠져도 유지된다.
+  await other.evaluate(() => document.body.insertAdjacentHTML("beforeend", '<div role="dialog"><textarea>작성 중</textarea></div>'));
+  await expect(panel.locator("#update-auto-note")).toContainText("열린 창", { timeout: 16_000 });
+  expect(calls).toEqual([]);
+  await other.close();
+  await expect.poll(() => calls.length, { timeout: 48_000 }).toBe(1);
+  await expect.poll(() => calls.length, { timeout: 32_000 }).toBe(2);
+  await page.locator('.dock-item[aria-label="설정"]').click();
+  await expect(settings(page).locator("#update-install")).toBeDisabled();
+  expect(calls).toEqual(["r-2.12.0", "r-2.12.0"]);
+});
+
 const box = async (page: Page, selector: string) => (await page.locator(selector).first().boundingBox())!;
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 const bottomOf = (page: Page) => notice(page).evaluate((element) => window.innerHeight - element.getBoundingClientRect().bottom);

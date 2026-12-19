@@ -69,6 +69,17 @@ function updater(options: Partial<UpdaterOptions> = {}) {
 const at = (id: string, more: Partial<WindowReport> = {}): WindowReport => ({ id, shell: "desktop", app: null, visible: true, focusedAt: 1, held: null, ...more });
 
 describe("업데이트 확인", () => {
+  test("Setup이 CLI부터 재시작해도 앱 교체 후 첫 창 보고에서 설치 제안을 지운다", async () => {
+    let app = "2.11.1";
+    const one = updater({ installed: async () => ({ cli: "2.12.0", app }) });
+    await one.check();
+    expect(one.view().offer?.version).toBe("2.12.0");
+    app = "2.12.0";
+    const answer = await runUpdateAction(one, { action: "beat", window: at("after-setup") });
+    expect(answer).toMatchObject({ installed: { app, cli: app }, offer: null, notice: false });
+    expect(asked).toBe(1);
+  });
+
   test("확인은 권하기만 하고, 닫은 릴리스와 받아 둔 목록은 다시 켜도 남는다", async () => {
     const one = updater();
     expect(one.view()).toMatchObject({ scope: "device", offer: null, checkedAt: null });
@@ -138,7 +149,11 @@ describe("업데이트 확인", () => {
       headers: { Host: "127.0.0.1:7474", Origin: "http://127.0.0.1:7474", "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin", ...headers } }));
     const answer = await call({ action: "beat", window: at("window-1") });
     expect(answer.status).toBe(200);
-    expect(await answer.json()).toMatchObject({ notice: true, offer: { version: "2.12.0" } });
+    expect(await answer.json()).toMatchObject({ notice: true, offer: { version: "2.12.0" }, windowsReady: true });
+    one.beat(at("window-2", { shell: "popout", app: "notes", visible: false, held: "저장 중" }));
+    expect(one.beat(at("window-1")).windowsReady).toBe(false);
+    now += LEASE_MS; // 별도 창이 leave를 보내지 못하고 닫힌 경우
+    expect(one.beat(at("window-1")).windowsReady).toBe(true);
     expect((await call({ action: "beat", window: at("window-1") }, { Origin: "https://elsewhere.example" })).status).toBe(403);
     expect((await call({ action: "install" })).status).toBe(400);
     for (const bad of [null, { action: "beat", window: { id: "x" } }, { action: "close", release: "../" }, { action: "leave", id: 3 }]) expect(() => parseUpdateAction(bad)).toThrow();

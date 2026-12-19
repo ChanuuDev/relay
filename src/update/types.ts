@@ -36,6 +36,8 @@ export interface UpdateView {
 }
 /** 상태를 알린 창이 받는 답. notice면 이 창이 알림을 보일 차례다. */
 export interface BeatAnswer extends UpdateView {
+  /** 자동 설치 전에 이 PC의 다른 창에도 미저장 작업이 없는지 확인한다. */
+  windowsReady?: boolean;
   notice: boolean;
   /** 이 릴리스를 처음 보이는 것이라 화면 읽기 도구에도 알린다 */
   announce: boolean;

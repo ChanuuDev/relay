@@ -4,6 +4,7 @@ import { UPDATE_PATH, type BeatAnswer, type UpdateAction, type UpdateView, type 
 import { openApp } from "./app-intent";
 import { browserMode } from "./browser-mode";
 import { useDesktop } from "./desktop-store";
+import { autoUpdate, listenDeviceInstall } from "./device-install";
 import { updateReason } from "./hold";
 import { popoutApp } from "./popout";
 import { confirmScreen } from "./web-screen";
@@ -12,7 +13,7 @@ import { webAction } from "./web-update";
 
 /*
  * 업데이트 확인의 화면 쪽. 이 PC의 서버(브라우저 모드면 이 브라우저)에 창의 상태를 알리고, 알림을 보일 차례인지 답을 받는다.
- * 알림과 설정은 이 상태만 그린다. 확인도 알림도 설치를 시작하지 않는다.
+ * Windows 앱은 자동 업데이트를 켠 경우에만 새 버전과 작업 상태를 함께 확인한다.
  */
 
 interface UpdateStore {
@@ -55,8 +56,9 @@ async function beat() {
   if (beating) return;
   beating = true;
   try {
-    const { notice, announce, wait, ...view } = await send({ action: "beat", window: report(await shown()) }) as BeatAnswer;
+    const { notice, announce, wait, windowsReady, ...view } = await send({ action: "beat", window: report(await shown()) }) as BeatAnswer;
     useUpdate.setState((state) => ({ view, notice, unknown: false, announced: announce && view.offer ? view.offer.release : state.announced }));
+    if (!browserMode) void autoUpdate(windowsReady === true, () => useUpdate.getState().view, checkNow);
     // 앞 창이 알림을 내릴 때까지 잠깐 기다린다. 두 창에 함께 보이지 않게 한다.
     if (wait) soon(700);
   } catch (error) { if (error instanceof Unknown) useUpdate.setState({ unknown: true, notice: false }); }
@@ -71,6 +73,7 @@ let started = false;
 export function startUpdates() {
   if (started) return;
   started = true;
+  if (!browserMode) listenDeviceInstall();
   focusedAt = document.hasFocus() ? Date.now() : 0;
   const focus = () => { focusedAt = Date.now(); soon(150); };
   window.addEventListener("focus", focus);
