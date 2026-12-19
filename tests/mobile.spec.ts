@@ -29,15 +29,16 @@ test("inventory: 홈 고정, 이전 PC 안내와 재연결 후 도구 저장", a
   await area.getByText("다시 시도").tap();
   await expect(area.getByRole("heading", { name: "Inventory" })).toBeVisible();
   await area.getByRole("button", { name: "가져오기", exact: true }).tap();
-  const dialog = area.locator("dialog[open]");
-  await dialog.getByRole("button", { name: "이 PC" }).tap();
-  await expect(dialog.locator("label").first()).toBeVisible();
+  const dialog = page.locator(".iv-modal");
+  await dialog.getByRole("combobox", { name: "가져올 출처" }).tap();
+  await page.getByRole("option", { name: "이 PC" }).tap();
+  await expect(dialog.locator(".iv-scroll label").first()).toBeVisible();
   expect(await dialog.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThan(3);
-  await dialog.locator("label").first().tap();
+  await dialog.locator(".iv-scroll label").first().tap();
   await expect(dialog.getByText("보관만")).toBeInViewport({ ratio: 1 });
   await shot(page, "inventory-small");
   await dialog.getByText("보관만").tap();
-  await area.getByText("변경안 적용", { exact: true }).tap();
+  await page.locator(".iv-modal").getByText("변경안 적용", { exact: true }).tap();
   await expect(area.getByRole("status")).toContainText("저장했습니다");
 });
 

@@ -1,3 +1,9 @@
+import { Dialog } from "radix-ui";
+import { Button } from "../ui/button";
+import { Input } from "../ui/input";
+import { Textarea } from "../ui/textarea";
+import { Checkbox } from "../ui/checkbox";
+import { OptionSelect } from "../ui/select";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Boxes, Cable, Download, History, Plus, Puzzle, RefreshCw, Sparkles, SquareTerminal, X } from "lucide-react";
 import { NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_LEVEL_LABELS, type NativeBotEngine } from "@relay/core";
@@ -32,7 +38,7 @@ function StandaloneInventory() {
   return ready ? (
     <Inventory key={generation} edit={(name) => void openApp("bots", { act: "skills", name: name ?? "" })} />
   ) : (
-    <p>실행 PC 확인 중…</p>
+    <p className="inventory">실행 PC 확인 중…</p>
   );
 }
 
@@ -133,30 +139,46 @@ function Source({ tool: t }: { tool: Tool }) {
 }
 
 function Overlay({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current!;
-    d.showModal();
-    return () => d.close();
-  }, []);
   return (
-    <dialog
-      className="iv-modal"
-      ref={ref}
-      aria-label={title}
-      onCancel={(e) => {
-        e.preventDefault();
-        close();
+    <Dialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
       }}
     >
-      <header>
-        <h2>{title}</h2>
-        <button onClick={close} aria-label="닫기">
-          <X />
-        </button>
-      </header>
-      {children}
-    </dialog>
+      <Dialog.Portal>
+        <Dialog.Overlay className="confirm-overlay planner-overlay" />
+        <Dialog.Content className="planner-dialog material-menu inventory iv-modal" aria-describedby={undefined}>
+          <header>
+            <Dialog.Title>{title}</Dialog.Title>
+            <Dialog.Close asChild>
+              <Button variant="ghost" size="icon-sm" aria-label="닫기">
+                <X />
+              </Button>
+            </Dialog.Close>
+          </header>
+          {children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function SelectAll({ ids, selected, change }: { ids: string[]; selected: Set<string>; change: (on: boolean) => void }) {
+  const count = ids.filter((id) => selected.has(id)).length;
+  return (
+    <label className="iv-all">
+      <Checkbox
+        disabled={!ids.length}
+        checked={count > 0 && count === ids.length}
+        mixed={count > 0 && count < ids.length}
+        onChange={(e) => change(e.target.checked)}
+      />
+      전체 선택{" "}
+      <small>
+        {count} / {ids.length}
+      </small>
+    </label>
   );
 }
 
@@ -189,7 +211,11 @@ function useLibrary(bot?: NativeBotView) {
     } catch (e) {
       if (seq.current === id) {
         const status = (e as { status?: number }).status;
-        setError(status === 404 || status === 405 ? "연결된 PC에서 Inventory를 찾지 못했습니다. 그 PC의 Relay를 3.7.0 이상으로 업데이트한 뒤 다시 시도하세요." : errorText(e));
+        setError(
+          status === 404 || status === 405
+            ? "연결된 PC에서 Inventory를 찾지 못했습니다. 그 PC의 Relay를 3.7.0 이상으로 업데이트한 뒤 다시 시도하세요."
+            : errorText(e)
+        );
       }
     }
   }
@@ -254,22 +280,30 @@ function useLibrary(bot?: NativeBotView) {
           <div role="status">
             오프라인 초안 {draft.operations.length}건 · 마지막 확인 {new Date(draft.checked).toLocaleString()}
             {draft.revision !== data?.revision && " · 설정이 바뀌었습니다. 현재 설정으로 다시 검토하세요."}
-            <button disabled={busy} onClick={() => plan(draft.operations, true)}>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => plan(draft.operations, true)}>
               다시 검토
-            </button>
-            <button disabled={busy} onClick={clearDraft}>
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={clearDraft}>
               초안 삭제
-            </button>
+            </Button>
           </div>
         )}
         {error && !review && (
           <div role="alert">
-            {error} <button onClick={load}>다시 시도</button>
+            {error}{" "}
+            <Button size="sm" variant="outline" onClick={load}>
+              다시 시도
+            </Button>
           </div>
         )}
         {notice && (
           <div role="status">
-            {notice} {data?.history[0] && <button onClick={() => undo(data.history[0]!.id)}>이번 변경 되돌리기</button>}
+            {notice}{" "}
+            {data?.history[0] && (
+              <Button size="sm" variant="outline" onClick={() => undo(data.history[0]!.id)}>
+                이번 변경 되돌리기
+              </Button>
+            )}
           </div>
         )}
         {review && (
@@ -291,9 +325,8 @@ function useLibrary(bot?: NativeBotView) {
                   {line}
                   {review.actor !== "owner" && review.operations.length === review.lines.length && (
                     <div>
-                      <input
+                      <Checkbox
                         aria-label={line + " 포함"}
-                        type="checkbox"
                         checked={!!(editing ?? review.operations)[i]}
                         onChange={(e) => {
                           const ops = (editing ?? review.operations).slice();
@@ -303,22 +336,17 @@ function useLibrary(bot?: NativeBotView) {
                         }}
                       />
                       {review.operations[i]?.botId && (
-                        <select
-                          aria-label="대상 봇"
-                          value={(editing ?? review.operations)[i]?.botId}
-                          disabled={!(editing ?? review.operations)[i]}
-                          onChange={(e) => {
+                        <OptionSelect
+                          label="대상 봇"
+                          value={(editing ?? review.operations)[i]?.botId ?? review.operations[i]?.botId ?? ""}
+                          onChange={(botId) => {
                             const ops = (editing ?? review.operations).slice();
-                            ops[i] = { ...ops[i]!, botId: e.target.value };
+                            ops[i] = { ...ops[i]!, botId };
                             setEditing(ops);
                           }}
-                        >
-                          {data?.bots.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.name}
-                            </option>
-                          ))}
-                        </select>
+                          options={(data?.bots ?? []).map((b) => ({ value: b.id, label: b.name }))}
+                          disabled={!(editing ?? review.operations)[i]}
+                        />
                       )}
                     </div>
                   )}
@@ -331,7 +359,9 @@ function useLibrary(bot?: NativeBotView) {
             <small>실행 중인 작업에는 이전 설정이 유지됩니다. 인증이나 설치가 필요한 도구는 보류됩니다.</small>
             {error && <p role="alert">{error}</p>}
             <footer>
-              <button
+              <Button
+                size="sm"
+                variant="outline"
                 disabled={busy}
                 onClick={() =>
                   work(async () => {
@@ -343,14 +373,14 @@ function useLibrary(bot?: NativeBotView) {
                 }
               >
                 변경안 폐기
-              </button>
+              </Button>
               {editing ? (
-                <button className="iv-primary" disabled={busy} onClick={() => plan(editing.filter(Boolean))}>
+                <Button size="sm" disabled={busy} onClick={() => plan(editing.filter(Boolean))}>
                   수정안 다시 검토
-                </button>
+                </Button>
               ) : (
-                <button
-                  className="iv-primary"
+                <Button
+                  size="sm"
                   disabled={busy}
                   onClick={() =>
                     work(async () => {
@@ -363,7 +393,7 @@ function useLibrary(bot?: NativeBotView) {
                   }
                 >
                   변경안 적용
-                </button>
+                </Button>
               )}
             </footer>
           </Overlay>
@@ -384,9 +414,9 @@ export function BotTools({ bot, manage, legacy }: { bot: NativeBotView; manage?:
   if (old)
     return (
       <>
-        <button className="iv-back" onClick={() => setOld(false)}>
+        <Button size="sm" variant="outline" className="iv-back" onClick={() => setOld(false)}>
           ← 이 봇의 도구
-        </button>
+        </Button>
         {legacy}
       </>
     );
@@ -406,18 +436,18 @@ export function BotTools({ bot, manage, legacy }: { bot: NativeBotView; manage?:
             {engineNames[bot.engine]} · {bot.model || "기본 모델"} · {NATIVE_BOT_LEVEL_LABELS[bot.level]} · {data?.device ?? "실행 PC"}
           </small>
         </div>
-        <button onClick={manage}>
+        <Button size="sm" variant="outline" onClick={manage}>
           <Boxes />
           Inventory 열기
-        </button>
+        </Button>
       </header>
       <nav>
         {["전체", "직접 바꾼 항목", "확인 필요"].map((x) => (
-          <button key={x} aria-pressed={filter === x} onClick={() => setFilter(x)}>
+          <Button size="sm" variant="ghost" key={x} aria-pressed={filter === x} onClick={() => setFilter(x)}>
             {x}
-          </button>
+          </Button>
         ))}
-        <input type="search" placeholder="이름 검색" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Input className="material-control" type="search" placeholder="이름 검색" value={q} onChange={(e) => setQ(e.target.value)} />
       </nav>
       {lib.panel(() => setEdits({}))}
       <div className="iv-scroll">
@@ -426,7 +456,9 @@ export function BotTools({ bot, manage, legacy }: { bot: NativeBotView; manage?:
             {w}
           </p>
         ))}
-        <button onClick={() => setOld(true)}>기존 스킬 배정 관리 ({bot.skills?.length ?? 0})</button>
+        <Button size="sm" variant="outline" onClick={() => setOld(true)}>
+          기존 스킬 배정 관리 ({bot.skills?.length ?? 0})
+        </Button>
         {view && !shown.length && <p>표시할 도구가 없습니다.</p>}
         {!view && !lib.error && <p>도구 확인 중…</p>}
         {shown.map(({ tool: t, rule, status, reason }) => {
@@ -436,24 +468,27 @@ export function BotTools({ bot, manage, legacy }: { bot: NativeBotView; manage?:
             <div className="iv-row iv-rule" key={t.id}>
               <Name tool={t} />
               <Source tool={t} />
-              <select
-                aria-label={t.name + " 선택"}
+              <OptionSelect
+                label={t.name + " 선택"}
                 value={value}
-                data-choice={value}
-                onChange={(e) => {
-                  const op = e.target.value as Op["op"],
+                onChange={(choice) => {
+                  const op = choice as Op["op"],
                     next = { ...edits };
                   if (op === (rule?.action ?? "inherit")) delete next[t.id];
                   else next[t.id] = { op, botId: bot.id, targetId: t.id, scope: rule?.scope ?? "all" };
                   setEdits(next);
                 }}
-              >
-                <option value="inherit">기본 따르기</option>
-                <option value="pin" disabled={item?.archived}>
-                  {!item ? "보관 후 고정" : status === "기본" || status === "사본 고정" ? "사본 고정" : "추가"}
-                </option>
-                <option value="exclude">제외</option>
-              </select>
+                options={[
+                  { value: "inherit", label: "기본 따르기" },
+                  {
+                    value: "pin",
+                    disabled: item?.archived,
+                    label: !item ? "보관 후 고정" : status === "기본" || status === "사본 고정" ? "사본 고정" : "추가",
+                  },
+                  { value: "exclude", label: "제외" },
+                ]}
+                className={value === "exclude" ? "text-destructive" : undefined}
+              />
               <span data-state={status}>
                 {edits[t.id] ? "변경 예정" : status}
                 <small>{reason}</small>
@@ -464,13 +499,15 @@ export function BotTools({ bot, manage, legacy }: { bot: NativeBotView; manage?:
       </div>
       <footer>
         <small>
-          {["기본", "추가", "사본 고정", "제외", "보류", "차단"].map((x) => x + " " + rows.filter((r) => r.status === x).length).join(" · ")}
+          {["기본", "추가", "사본 고정", "제외", "보류", "차단"]
+            .map((x) => x + " " + rows.filter((r) => r.status === x).length)
+            .join(" · ")}
         </small>
-        <button disabled={!changed.length} onClick={() => setEdits({})}>
+        <Button size="sm" variant="outline" disabled={!changed.length} onClick={() => setEdits({})}>
           되돌리기
-        </button>
-        <button
-          className="iv-primary"
+        </Button>
+        <Button
+          size="sm"
           disabled={!changed.length || lib.busy}
           onClick={() =>
             lib.plan(
@@ -483,7 +520,7 @@ export function BotTools({ bot, manage, legacy }: { bot: NativeBotView; manage?:
           }
         >
           변경 저장
-        </button>
+        </Button>
       </footer>
     </div>
   );
@@ -532,19 +569,21 @@ function Install({ data, close, done }: { data: Data; close: () => void; done: (
               : "설치 스크립트는 실행하지 않습니다. 배정 후에는 실행 PC에서 패키지 코드가 실행될 수 있습니다. Node.js와 npm이 필요합니다."}
           </small>
           <footer>
-            <button disabled={busy} onClick={() => setChoice(undefined)}>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setChoice(undefined)}>
               뒤로
-            </button>
-            <button className="iv-primary" disabled={busy} onClick={() => submit({ kind, query, choice, baseRevision: data.revision })}>
+            </Button>
+            <Button size="sm" disabled={busy} onClick={() => submit({ kind, query, choice, baseRevision: data.revision })}>
               {busy ? "설치 중…" : "이 PC에 설치"}
-            </button>
+            </Button>
           </footer>
         </>
       ) : (
         <>
           <nav>
             {(["skill", "mcp", "cli"] as const).map((k) => (
-              <button
+              <Button
+                size="sm"
+                variant="ghost"
                 key={k}
                 disabled={busy}
                 aria-pressed={kind === k}
@@ -556,7 +595,7 @@ function Install({ data, close, done }: { data: Data; close: () => void; done: (
                 }}
               >
                 {kindNames[k]}
-              </button>
+              </Button>
             ))}
           </nav>
           <small>
@@ -568,7 +607,8 @@ function Install({ data, close, done }: { data: Data; close: () => void; done: (
               void submit({ kind, query });
             }}
           >
-            <input
+            <Input
+              className="material-control"
               type="search"
               aria-label="검색어 또는 주소"
               placeholder="검색어 또는 주소"
@@ -579,12 +619,16 @@ function Install({ data, close, done }: { data: Data; close: () => void; done: (
                 setResults(undefined);
               }}
             />
-            <button disabled={busy || !query.trim()}>{busy ? "검색 중…" : "검색"}</button>
+            <Button size="sm" variant="outline" disabled={busy || !query.trim()}>
+              {busy ? "검색 중…" : "검색"}
+            </Button>
           </form>
           <div className="iv-scroll">
             {results?.length === 0 && <p>설치 가능한 항목을 찾지 못했습니다.</p>}
             {results?.map((r) => (
-              <button
+              <Button
+                size="sm"
+                variant="outline"
                 className="iv-package"
                 key={r.source + "/" + r.folder}
                 disabled={busy}
@@ -599,7 +643,7 @@ function Install({ data, close, done }: { data: Data; close: () => void; done: (
               >
                 <b>{r.name}</b>
                 <small>{r.folder || (r.version ? r.version.slice(0, 12) : "스킬 목록 보기")}</small>
-              </button>
+              </Button>
             ))}
           </div>
         </>
@@ -614,7 +658,7 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
     { data } = lib,
     bots = useNativeBots((s) => s.items);
   const [mode, setMode] = useState<"가져오기" | "봇에 배정" | "AI로 구성" | "변경 이력" | "묶음 관리">();
-  const [install,setInstall]=useState(false);
+  const [install, setInstall] = useState(false);
   const [kind, setKind] = useState<Kind | "">(""),
     [q, setQ] = useState(""),
     [source, setSource] = useState(""),
@@ -669,30 +713,55 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
     );
   const { items, rules, groups } = data.state;
   const tools = [...items.map((i) => i.versions.at(-1)!), ...data.legacy.filter((t) => !items.some((i) => i.id === t.id))];
-  const filtered = tools.filter((t) => (!kind || kind === t.kind) && (!source || source === t.engine || t.origin.startsWith(source+" ·")) && includes(t, q));
+  const filtered = tools.filter(
+    (t) => (!kind || kind === t.kind) && (!source || source === t.engine || t.origin.startsWith(source + " ·")) && includes(t, q)
+  );
   const itemFor = (id: string) => items.find((i) => i.id === id);
   const current = filtered.find((t) => t.id === selected),
     detail = current ?? filtered[0],
     item = detail && itemFor(detail.id);
   const tool = item?.versions.find((v) => v.digest === version) ?? detail;
-  const assigned = (t: Tool) => rules.filter(r=>r.tool.id===t.id);
-  const users = (t: Tool) =>
-    bots.filter((b) => t.bots?.includes(b.id) || assigned(t).some((r) => r.botId === b.id && r.action === "pin"));
+  const assigned = (t: Tool) => rules.filter((r) => r.tool.id === t.id);
+  const users = (t: Tool) => bots.filter((b) => t.bots?.includes(b.id) || assigned(t).some((r) => r.botId === b.id && r.action === "pin"));
   const state = (t: Tool) =>
     itemFor(t.id)?.archived
       ? "보관 중지"
       : t.reason
-        ? "검토 필요"
-        : t.kind === "mcp"
-          ? "연결 확인"
-          : t.engine === "relay"
-            ? "기존 설정"
-            : "보관됨";
+      ? "검토 필요"
+      : t.kind === "mcp"
+      ? "연결 확인"
+      : t.engine === "relay"
+      ? "기존 설정"
+      : "보관됨";
   const profile = data.accounts.find((a) => a.engine === engine);
   const closeDetail = () => {
     setSelected("");
     setVersion("");
     trigger.current?.focus();
+  };
+  const origins = [...sources.map((value) => {
+    const count = picked.filter((t) => t.engine === value).length;
+    return { value, label: engineNames[value] + (count ? " " + count : "") };
+  }), { value: "manual", label: "직접 등록" }];
+  const pickOrigin = (value: string) => {
+    if (value === "manual") return setManual("skill");
+    setAccount("");
+    setEngine(value as Origin);
+    setManual("");
+  };
+  const visible = scan?.candidates.filter((t) => includes(t, search)) ?? [];
+  const available = items.filter((i) => !i.archived).map((i) => i.versions.at(-1)!);
+  const selectedIds = new Set(picked.map((t) => t.id));
+  const selectTools = (list: Tool[]) => {
+    const ids = list.map((t) => t.id);
+    const shown = new Set(ids);
+    return (
+      <SelectAll
+        ids={ids}
+        selected={selectedIds}
+        change={(on) => setPicked((all) => [...all.filter((t) => !shown.has(t.id)), ...(on ? list : [])])}
+      />
+    );
   };
   const toggle = (t: Tool) => setPicked((all) => (all.some((x) => x.id === t.id) ? all.filter((x) => x.id !== t.id) : [...all, t]));
   const send = () => {
@@ -739,15 +808,20 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
           <h2>Inventory</h2>
           <small>여러 에이전트의 도구를 모아 봇마다 다르게 배정합니다.</small>
         </div>
-        <button aria-label="새로고침" onClick={lib.load}>
+        <Button size="icon-sm" variant="ghost" aria-label="새로고침" onClick={lib.load}>
           <RefreshCw />
-        </button>
-        <button onClick={()=>setInstall(true)}><Plus/>설치</button>
-        <button onClick={() => setMode("변경 이력")}>
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setInstall(true)}>
+          <Plus />
+          설치
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setMode("변경 이력")}>
           <History />
           이력{data.pending.length ? " · 검토 " + data.pending.length : ""}
-        </button>
-        <button
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
           onClick={() => {
             if (!prompt && current) setPrompt(current.name + " ");
             setMode("AI로 구성");
@@ -755,9 +829,9 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
         >
           <Sparkles />
           AI로 구성
-        </button>
-        <button
-          className="iv-primary"
+        </Button>
+        <Button
+          size="sm"
           onClick={() => {
             setPicked([]);
             setManual("");
@@ -766,25 +840,33 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
         >
           <Download />
           가져오기
-        </button>
+        </Button>
       </header>
       <nav>
         {(["", "skill", "mcp", "cli"] as const).map((k) => (
-          <button key={k} aria-pressed={k === kind} onClick={() => setKind(k)}>
+          <Button size="sm" variant="ghost" key={k} aria-pressed={k === kind} onClick={() => setKind(k)}>
             {k ? kindNames[k] : "전체"} {tools.filter((t) => !k || t.kind === k).length}
-          </button>
+          </Button>
         ))}
-        <input type="search" aria-label="이름 검색" placeholder="이름 검색" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select aria-label="출처" value={source} onChange={(e) => setSource(e.target.value)}>
-          <option value="">모든 출처</option>
-          <option value="GitHub">GitHub</option>
-          <option value="npm">npm</option>
-          {sources.map((s) => (
-            <option key={s} value={s}>
-              {engineNames[s]}
-            </option>
-          ))}
-        </select>
+        <Input
+          className="material-control"
+          type="search"
+          aria-label="이름 검색"
+          placeholder="이름 검색"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <OptionSelect
+          label="출처"
+          value={source}
+          onChange={setSource}
+          options={[
+            { value: "", label: "모든 출처" },
+            { value: "GitHub", label: "GitHub" },
+            { value: "npm", label: "npm" },
+            ...sources.map((s) => ({ value: s, label: engineNames[s] })),
+          ]}
+        />
       </nav>
       {lib.panel(() => {
         close();
@@ -800,7 +882,9 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
             <span>배정된 봇</span>
           </div>
           {filtered.map((t) => (
-            <button
+            <Button
+              size="sm"
+              variant="ghost"
               className="iv-row"
               key={t.id}
               aria-current={detail === t}
@@ -814,13 +898,15 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
               <Source tool={t} />
               <span data-state={state(t)}>{state(t)}</span>
               <span>{users(t).length}개</span>
-            </button>
+            </Button>
           ))}
           {!filtered.length && (
             <section>
               <h3>{tools.length ? "검색 결과가 없습니다" : "아직 보관한 도구가 없습니다"}</h3>
               {tools.length ? (
-                <button
+                <Button
+                  size="sm"
+                  variant="outline"
                   onClick={() => {
                     setQ("");
                     setSource("");
@@ -828,9 +914,11 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                   }}
                 >
                   필터 초기화
-                </button>
+                </Button>
               ) : (
-                <button onClick={() => setMode("가져오기")}>에이전트에서 가져오기</button>
+                <Button size="sm" variant="outline" onClick={() => setMode("가져오기")}>
+                  에이전트에서 가져오기
+                </Button>
               )}
             </section>
           )}
@@ -839,9 +927,9 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
           <aside className="iv-scroll">
             <header>
               <Name tool={tool} />
-              <button onClick={closeDetail} className="iv-dismiss" aria-label="상세 닫기">
+              <Button size="icon-sm" variant="ghost" onClick={closeDetail} className="iv-dismiss" aria-label="상세 닫기">
                 <X />
-              </button>
+              </Button>
             </header>
             <p>{tool.description || "설명이 없습니다."}</p>
             <Source tool={tool} />
@@ -850,7 +938,9 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
             </small>
             {tool.reason && <p role="alert">{tool.reason} · 원본에서 연결을 확인하고 다시 가져오세요.</p>}
             {item && !tool.origin.startsWith("npm ·") && !tool.origin.startsWith("GitHub ·") && (
-              <button
+              <Button
+                size="sm"
+                variant="outline"
                 onClick={() => {
                   setPicked([]);
                   setSearch(tool.name);
@@ -863,17 +953,16 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                 }}
               >
                 {tool.origin === "직접 등록" ? "다시 연결" : "원본 다시 확인"}
-              </button>
+              </Button>
             )}
             <section>
               {item ? (
-                <select value={tool.digest} aria-label="보관 버전" onChange={(e) => setVersion(e.target.value)}>
-                  {item.versions.map((v, i) => (
-                    <option key={v.digest} value={v.digest}>
-                      v{i + 1} · {v.digest.slice(0, 8)}
-                    </option>
-                  ))}
-                </select>
+                <OptionSelect
+                  label="보관 버전"
+                  value={tool.digest}
+                  onChange={setVersion}
+                  options={item.versions.map((v, i) => ({ value: v.digest, label: "v" + (i + 1) + " · " + v.digest.slice(0, 8) }))}
+                />
               ) : (
                 "기존 자료"
               )}
@@ -885,23 +974,42 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
             <section>
               <h3>배정된 봇 {users(tool).length}</h3>
               {users(tool).map((b) => (
-                <button key={b.id} onClick={() => void openApp("bots", { act: "bot", id: b.id, tab: "skills" })}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  key={b.id}
+                  onClick={() => void openApp("bots", { act: "bot", id: b.id, tab: "skills" })}
+                >
                   {b.name} · {engineNames[b.engine]}
-                </button>
+                </Button>
               ))}
-              {assigned(tool).map(r=>{
-                const on = r.action==="pin";
-                const bot = bots.find(b=>b.id===r.botId);
-                const change = (op: "pin"|"inherit"|"exclude") => lib.plan([{op,botId:r.botId,targetId:tool.id,scope:r.scope,digest:r.tool.digest,required:r.required}]);
-                return <div key={r.botId+r.scope} className="iv-control">
-                  <small>{bot?.name ?? "삭제된 봇"} · {r.scope==="all"?"공통":engineNames[r.scope]} · {on?"켜짐":"꺼짐"}</small>
-                  <button disabled={lib.busy || (!on && item?.archived)} onClick={()=>change(on?"exclude":item?.versions.some(v=>v.digest===r.tool.digest)?"pin":"inherit")}>{on?"끄기":"켜기"}</button>
-                  <button disabled={lib.busy} onClick={()=>change("inherit")}>배정 해제</button>
-                </div>
+              {assigned(tool).map((r) => {
+                const on = r.action === "pin";
+                const bot = bots.find((b) => b.id === r.botId);
+                const change = (op: "pin" | "inherit" | "exclude") =>
+                  lib.plan([{ op, botId: r.botId, targetId: tool.id, scope: r.scope, digest: r.tool.digest, required: r.required }]);
+                return (
+                  <div key={r.botId + r.scope} className="iv-control">
+                    <small>
+                      {bot?.name ?? "삭제된 봇"} · {r.scope === "all" ? "공통" : engineNames[r.scope]} · {on ? "켜짐" : "꺼짐"}
+                    </small>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={lib.busy || (!on && item?.archived)}
+                      onClick={() => change(on ? "exclude" : item?.versions.some((v) => v.digest === r.tool.digest) ? "pin" : "inherit")}
+                    >
+                      {on ? "끄기" : "켜기"}
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={lib.busy} onClick={() => change("inherit")}>
+                      배정 해제
+                    </Button>
+                  </div>
+                );
               })}
             </section>
-            <button
-              className="iv-primary"
+            <Button
+              size="sm"
               disabled={item?.archived}
               onClick={() => {
                 setPicked([tool]);
@@ -910,120 +1018,156 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
             >
               <Plus />
               봇에 배정
-            </button>
-            {tool.engine === "relay" && tool.kind === "skill" && <button onClick={() => edit(tool.name)}>원본 편집</button>}
+            </Button>
+            {tool.engine === "relay" && tool.kind === "skill" && (
+              <Button size="sm" variant="outline" onClick={() => edit(tool.name)}>
+                원본 편집
+              </Button>
+            )}
             {item && (
               <>
-                <button onClick={() => lib.plan([{ op: item.archived ? "restore" : "archive", targetId: item.id }])}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => lib.plan([{ op: item.archived ? "restore" : "archive", targetId: item.id }])}
+                >
                   {item.archived ? "보관 재개" : "보관 중지"}
-                </button>
-                <button disabled={assigned(tool).length > 0} onClick={() => lib.plan([{ op: "delete", targetId: item.id }])}>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={assigned(tool).length > 0}
+                  onClick={() => lib.plan([{ op: "delete", targetId: item.id }])}
+                >
                   삭제
-                </button>
+                </Button>
                 <small>목록에서 삭제해도 원본과 복구용 사본은 유지됩니다.</small>
-                {assigned(tool).length>0 && <small>삭제하려면 먼저 봇별 배정을 해제하세요.</small>}
+                {assigned(tool).length > 0 && <small>삭제하려면 먼저 봇별 배정을 해제하세요.</small>}
               </>
             )}
           </aside>
         )}
       </div>
       <footer>
-        <button onClick={() => edit()}>스킬 보관함 열기</button>
-        <button
+        <Button size="sm" variant="outline" onClick={() => edit()}>
+          스킬 보관함 열기
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
           onClick={() => {
             setPicked([]);
             setMode("묶음 관리");
           }}
         >
           묶음 관리
-        </button>
+        </Button>
         <small>{data.device} · 직접 배정 기준</small>
       </footer>
-      {install&&<Install data={data} close={()=>setInstall(false)} done={async()=>{setInstall(false);setSource("");setKind("");setQ("");setSelected("");await lib.load();}}/>}
+      {install && (
+        <Install
+          data={data}
+          close={() => setInstall(false)}
+          done={async () => {
+            setInstall(false);
+            setSource("");
+            setKind("");
+            setQ("");
+            setSelected("");
+            await lib.load();
+          }}
+        />
+      )}
       {mode && (
         <Overlay title={mode} close={close}>
           {mode === "가져오기" && (
             <>
-              <nav>
-                {sources.map((s) => (
-                  <button
-                    key={s}
-                    aria-pressed={!manual && s === engine}
-                    onClick={() => {
-                      setAccount("");
-                      setEngine(s);
-                      setManual("");
-                    }}
-                  >
-                    {engineNames[s]} {picked.filter((t) => t.engine === s).length || ""}
-                  </button>
+              <nav className="iv-origins">
+                <OptionSelect label="가져올 출처" value={manual ? "manual" : engine} options={origins} onChange={pickOrigin} />
+                {origins.map(({ value, label }) => (
+                  <Button size="sm" variant="ghost" key={value} aria-pressed={manual ? value === "manual" : value === engine}
+                    onClick={() => pickOrigin(value)}>
+                    {label}
+                  </Button>
                 ))}
-                <button onClick={() => setManual("skill")} aria-pressed={!!manual}>
-                  직접 등록
-                </button>
               </nav>
               {manual ? (
                 <>
-                  <select
-                    aria-label="종류"
+                  <OptionSelect
+                    label="종류"
                     value={manual}
-                    onChange={(e) => {
-                      setManual(e.target.value as Kind);
+                    onChange={(v) => {
+                      setManual(v as Kind);
                       setValue("");
                     }}
-                  >
-                    <option value="skill">스킬 폴더</option>
-                    <option value="mcp">MCP</option>
-                    <option value="cli">CLI</option>
-                  </select>
-                  <input aria-label="이름" placeholder="이름" value={name} onChange={(e) => setName(e.target.value)} />
-                  <textarea
+                    options={[
+                      { value: "skill", label: "스킬 폴더" },
+                      { value: "mcp", label: "MCP" },
+                      { value: "cli", label: "CLI" },
+                    ]}
+                  />
+                  <Input
+                    className="material-control"
+                    aria-label="이름"
+                    placeholder="이름"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                  <Textarea
                     aria-label="정의"
                     placeholder={
                       manual === "mcp"
                         ? '인증값을 뺀 서버 JSON  {"command":"node","args":["server.js"]}'
                         : manual === "skill"
-                          ? "SKILL.md가 있는 폴더의 절대 경로"
-                          : "실행 파일 경로 또는 명령"
+                        ? "SKILL.md가 있는 폴더의 절대 경로"
+                        : "실행 파일 경로 또는 명령"
                     }
                     value={value}
                     onChange={(e) => setValue(e.target.value)}
                   />
                   <footer>
-                    {manual === "skill" && <button onClick={() => edit()}>SKILL.md 작성</button>}
-                    <button
-                      className="iv-primary"
+                    {manual === "skill" && (
+                      <Button size="sm" variant="outline" onClick={() => edit()}>
+                        SKILL.md 작성
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
                       disabled={!name || !value || lib.busy}
                       onClick={() => lib.plan([{ op: "manual", kind: manual, name, value }])}
                     >
                       등록 검토
-                    </button>
+                    </Button>
                   </footer>
                 </>
               ) : (
                 <>
                   <nav>
                     <small>{data.device}</small>
-                    <select aria-label="범위" value={project} onChange={(e) => setProject(e.target.value)}>
-                      <option value="">개인 설정</option>
-                      {data.projects.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
+                    <OptionSelect
+                      label="범위"
+                      value={project}
+                      onChange={setProject}
+                      options={[{ value: "", label: "개인 설정" }, ...data.projects.map((p) => ({ value: p.id, label: p.name }))]}
+                    />
                     {profile && (
-                      <select aria-label="계정" value={account} onChange={(e) => setAccount(e.target.value)}>
-                        <option value="">활성 계정</option>
-                        {profile.choices.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.label}
-                          </option>
-                        ))}
-                      </select>
+                      <OptionSelect
+                        label="계정"
+                        value={account}
+                        onChange={setAccount}
+                        options={[{ value: "", label: "활성 계정" }, ...profile.choices.map((a) => ({ value: a.id, label: a.label }))]}
+                      />
                     )}
-                    <input type="search" placeholder="도구 검색" value={search} onChange={(e) => setSearch(e.target.value)} />
+                    <Input
+                      className="material-control"
+                      type="search"
+                      aria-label="도구 검색"
+                      placeholder="도구 검색"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                    />
                   </nav>
+                  {scan && selectTools(visible)}
                   <div className="iv-scroll">
                     {scan?.at && <small>마지막 확인 {new Date(scan.at).toLocaleString()}</small>}
                     {scan?.missing?.map((m, i) => (
@@ -1037,38 +1181,38 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                     {!scan
                       ? "확인 중…"
                       : !scan.candidates.length
-                        ? "도구가 없습니다. 설치 위치와 계정을 확인하세요."
-                        : scan.candidates
-                            .filter((t) => includes(t, search))
-                            .map((t) => {
-                              const known = itemFor(t.id),
-                                same = known?.versions.some((v) => v.digest === t.digest);
-                              return (
-                                <label key={t.id}>
-                                  <input type="checkbox" checked={picked.some((x) => x.id === t.id)} onChange={() => toggle(t)} />
-                                  <Name tool={t} />
-                                  <small>
-                                    {t.origin} ·{" "}
-                                    {same
-                                      ? "이미 보관"
-                                      : known
-                                        ? "새 버전"
-                                        : tools.some((x) => x.name === t.name && x.kind === t.kind)
-                                          ? "동명 · 별도 보관"
-                                          : (t.reason ?? "새 항목")}
-                                  </small>
-                                </label>
-                              );
-                            })}
+                      ? "도구가 없습니다. 설치 위치와 계정을 확인하세요."
+                      : !visible.length
+                      ? "검색 결과가 없습니다."
+                      : visible.map((t) => {
+                          const known = itemFor(t.id),
+                            same = known?.versions.some((v) => v.digest === t.digest);
+                          return (
+                            <label key={t.id}>
+                              <Checkbox checked={selectedIds.has(t.id)} onChange={() => toggle(t)} />
+                              <Name tool={t} />
+                              <small>
+                                {t.origin} ·{" "}
+                                {same
+                                  ? "이미 보관"
+                                  : known
+                                  ? "새 버전"
+                                  : tools.some((x) => x.name === t.name && x.kind === t.kind)
+                                  ? "동명 · 별도 보관"
+                                  : t.reason ?? "새 항목"}
+                              </small>
+                            </label>
+                          );
+                        })}
                   </div>
                   <footer>
                     <small>{picked.length}개 선택</small>
-                    <button disabled={!picked.length} onClick={() => submitImport(true)}>
+                    <Button size="sm" variant="outline" disabled={!picked.length} onClick={() => submitImport(true)}>
                       보관 후 봇 선택
-                    </button>
-                    <button className="iv-primary" disabled={!picked.length || lib.busy} onClick={() => submitImport(false)}>
+                    </Button>
+                    <Button size="sm" disabled={!picked.length || lib.busy} onClick={() => submitImport(false)}>
                       보관만
-                    </button>
+                    </Button>
                   </footer>
                 </>
               )}
@@ -1077,25 +1221,30 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
           {mode === "봇에 배정" && (
             <>
               <p>{group || picked.map((t) => t.name).join(", ")}</p>
-              <select aria-label="배정 범위" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
-                <option value="all">모든 에이전트</option>
-                {Object.entries(NATIVE_BOT_ENGINE_LABELS).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
+              <OptionSelect
+                label="배정 범위"
+                value={scope}
+                onChange={(v) => setScope(v as typeof scope)}
+                options={[
+                  { value: "all", label: "모든 에이전트" },
+                  ...Object.entries(NATIVE_BOT_ENGINE_LABELS).map(([value, label]) => ({ value, label })),
+                ]}
+              />
               {!group && (
                 <label>
-                  <input type="checkbox" checked={required} onChange={(e) => setRequired(e.target.checked)} />
+                  <Checkbox checked={required} onChange={(e) => setRequired(e.target.checked)} />
                   필수 도구로 지정 · 사용할 수 없으면 실행 중단
                 </label>
               )}
+              <SelectAll
+                ids={bots.map((b) => b.id)}
+                selected={new Set(targets)}
+                change={(on) => setTargets(on ? bots.map((b) => b.id) : [])}
+              />
               <div className="iv-scroll">
                 {bots.map((b) => (
                   <label key={b.id}>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       checked={targets.includes(b.id)}
                       onChange={(e) => setTargets(e.target.checked ? [...targets, b.id] : targets.filter((id) => id !== b.id))}
                     />
@@ -1108,9 +1257,9 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                 ))}
               </div>
               <footer>
-                <button className="iv-primary" disabled={!targets.length || lib.busy} onClick={assign}>
+                <Button size="sm" disabled={!targets.length || lib.busy} onClick={assign}>
                   배정 검토
-                </button>
+                </Button>
               </footer>
             </>
           )}
@@ -1118,7 +1267,9 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
             <>
               <nav>
                 {groups.map((g) => (
-                  <button
+                  <Button
+                    size="sm"
+                    variant="outline"
                     key={g.name}
                     onClick={() => {
                       setGroup(g.name);
@@ -1126,42 +1277,54 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                     }}
                   >
                     {g.name} 배정
-                  </button>
+                  </Button>
                 ))}
               </nav>
-              <input placeholder="새 묶음 이름 또는 바꿀 묶음 이름" value={name} onChange={(e) => setName(e.target.value)} />
+              <Input
+                className="material-control"
+                placeholder="새 묶음 이름 또는 바꿀 묶음 이름"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+              />
+              {selectTools(available)}
               <div className="iv-scroll">
-                {items
-                  .filter((i) => !i.archived)
-                  .map((i) => (
-                    <label key={i.id}>
-                      <input type="checkbox" checked={picked.some((t) => t.id === i.id)} onChange={() => toggle(i.versions.at(-1)!)} />
-                      <Name tool={i.versions.at(-1)!} />
-                    </label>
-                  ))}
+                {available.map((t) => (
+                  <label key={t.id}>
+                    <Checkbox checked={selectedIds.has(t.id)} onChange={() => toggle(t)} />
+                    <Name tool={t} />
+                  </label>
+                ))}
               </div>
-              <button disabled={!name || !picked.length} onClick={() => lib.plan([{ op: "group", name, ids: picked.map((t) => t.id) }])}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!name || !picked.length}
+                onClick={() => lib.plan([{ op: "group", name, ids: picked.map((t) => t.id) }])}
+              >
                 묶음 저장
-              </button>
+              </Button>
             </>
           )}
           {mode === "AI로 구성" && (
             <>
-              <select aria-label="변경안을 작성할 봇" value={assistant} onChange={(e) => setAssistant(e.target.value)}>
-                <option value="">변경안을 작성할 봇 선택</option>
-                {bots
-                  .filter((b) => b.enabled)
-                  .map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name} · {engineNames[b.engine]}
-                    </option>
-                  ))}
-              </select>
-              <textarea value={prompt} placeholder="Claude의 디자인 스킬을 기획 봇에 추가해 줘." onChange={(e) => setPrompt(e.target.value)} />
+              <OptionSelect
+                label="변경안을 작성할 봇"
+                value={assistant}
+                onChange={setAssistant}
+                options={[
+                  { value: "", label: "변경안을 작성할 봇 선택" },
+                  ...bots.filter((b) => b.enabled).map((b) => ({ value: b.id, label: b.name + " · " + engineNames[b.engine] })),
+                ]}
+              />
+              <Textarea
+                value={prompt}
+                placeholder="Claude의 디자인 스킬을 기획 봇에 추가해 줘."
+                onChange={(e) => setPrompt(e.target.value)}
+              />
               <p>Chat에서 요청을 확인하고 보내세요. 봇이 작성한 변경안은 Inventory의 이력에서 검토할 수 있습니다. 비밀값은 적지 마세요.</p>
-              <button className="iv-primary" disabled={!assistant || !prompt.trim()} onClick={send}>
+              <Button size="sm" disabled={!assistant || !prompt.trim()} onClick={send}>
                 Chat에서 요청 확인
-              </button>
+              </Button>
             </>
           )}
           {mode === "변경 이력" && (
@@ -1169,9 +1332,9 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
               <h3>검토 대기 {data.pending.length}</h3>
               {data.pending.map((p) => (
                 <section key={p.id}>
-                  <button onClick={() => lib.setReview(p)}>
+                  <Button size="sm" variant="outline" onClick={() => lib.setReview(p)}>
                     {p.actor === "owner" ? "직접 요청" : "AI 제안"} · {p.lines.length}건 검토
-                  </button>
+                  </Button>
                   <small>{p.lines[0]}</small>
                 </section>
               ))}
@@ -1182,9 +1345,13 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                     <p key={j}>{l}</p>
                   ))}
                   {!i && (
-                    <button onClick={() => lib.work(async () => lib.setReview(await call<Proposal>({ action: "rollback", id: h.id })))}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => lib.work(async () => lib.setReview(await call<Proposal>({ action: "rollback", id: h.id })))}
+                    >
                       되돌리기
-                    </button>
+                    </Button>
                   )}
                 </section>
               ))}

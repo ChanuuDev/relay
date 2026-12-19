@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.8.1 (2026-12-19)
+
+- Inventory 창에서 바탕화면이 비치던 문제를 고치고 공통 드롭다운과 입력 요소를 적용했습니다. 가져오기 검색 결과와 배정할 봇, 묶음 도구를 한 번에 선택하거나 해제할 수 있습니다.
+
 ## 3.8.0 (2026-12-19)
 
 - PC 독과 모바일 전체 앱에서 Inventory를 독립적으로 열고, 목록에서 봇별 배정과 켜기·끄기·해제, 삭제를 관리할 수 있습니다.

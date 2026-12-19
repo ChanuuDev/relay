@@ -9,7 +9,8 @@ import {
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { OptionSelect as BotSelect } from "../ui/select";
+export { BotSelect };
 import { Textarea } from "../ui/textarea";
 import { providerIcon } from "../../lib/planner";
 import { EFFORT_LABELS, effortsOf, errorText, percent, rateUsage, useNativeBots, type NativeBotInput, type NativeBotView } from "../../lib/native-bots";
@@ -181,22 +182,6 @@ export function Row({ label, hint, htmlFor, children }: { label: string; hint?: 
     <div className="botset-row-label">{htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}{hint && <small>{hint}</small>}</div>
     <div className="botset-row-field">{children}</div>
   </div>;
-}
-
-/** 공통 Select는 빈 값을 받지 않는다. 「기본」처럼 빈 값인 선택지는 이 값으로 바꿔 넘긴다. */
-const BLANK = "\u0000blank";
-
-/** 창 안의 선택 칸. 프로젝트의 공통 드롭다운(shadcn Select)을 쓴다. */
-export function BotSelect({ id, label, value, options, disabled, className, onChange }: {
-  id?: string; label?: string; value: string; options: ReadonlyArray<{ value: string; label: string }>; disabled?: boolean; className?: string; onChange: (value: string) => void;
-}) {
-  // 목록이 바뀌는 사이에 Radix가 빈 값을 알려 올 때가 있다. 사람이 고른 것이 아니므로 버린다.
-  return <Select value={value || BLANK} disabled={disabled} onValueChange={(next) => { if (next) onChange(next === BLANK ? "" : next); }}>
-    <SelectTrigger id={id} aria-label={label} className={className}><SelectValue /></SelectTrigger>
-    <SelectContent position="popper" sideOffset={6} className="planner-select-content">
-      {options.map((option) => <SelectItem key={option.value || BLANK} value={option.value || BLANK}>{option.label}</SelectItem>)}
-    </SelectContent>
-  </Select>;
 }
 
 /** 봇은 Relay가 켜져 있어야 일한다. 앱에서 열었으면 PC를 켤 때 함께 켜지게 할 수 있다(모든 봇에 같이 적용되고 저장을 누르지 않아도 된다). 브라우저에서는 켜고 끌 수 없으므로 보이지 않는다. */

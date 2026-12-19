@@ -187,3 +187,19 @@ export {
   SelectTrigger,
   SelectValue,
 }
+
+/** 공통 Select는 빈 값을 받지 않는다. 「기본」처럼 빈 값인 선택지는 이 값으로 바꿔 넘긴다. */
+const BLANK = "\u0000blank";
+
+/** 창 안의 선택 칸. 프로젝트의 공통 드롭다운(shadcn Select)을 쓴다. */
+export function OptionSelect({ id, label, value, options, disabled, className, onChange }: {
+  id?: string; label?: string; value: string; options: ReadonlyArray<{ value: string; label: string; disabled?: boolean }>; disabled?: boolean; className?: string; onChange: (value: string) => void;
+}) {
+  // 목록이 바뀌는 사이에 Radix가 빈 값을 알려 올 때가 있다. 사람이 고른 것이 아니므로 버린다.
+  return <Select value={value || BLANK} disabled={disabled} onValueChange={(next) => { if (next) onChange(next === BLANK ? "" : next); }}>
+    <SelectTrigger id={id} aria-label={label} className={className}><SelectValue /></SelectTrigger>
+    <SelectContent position="popper" sideOffset={6} className="planner-select-content">
+      {options.map((option) => <SelectItem disabled={option.disabled} key={option.value || BLANK} value={option.value || BLANK}>{option.label}</SelectItem>)}
+    </SelectContent>
+  </Select>;
+}
