@@ -51,7 +51,7 @@ export function NoteFileView({ note }: { note: FileNote }) {
       onChange={(event) => update(note.id, { title: event.target.value })}
       onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); document.getElementById("note-body")?.focus(); } }} />
     <span className="note-file-kind">{fileLabel(note)}</span>
-    {readonly && <span className="note-file-lock" title="그림과 PDF는 읽기만 합니다. 이름은 바꿀 수 있습니다."><Lock aria-hidden="true" />읽기 전용</span>}
+    {readonly && <span className="note-file-lock" data-tooltip="그림과 PDF는 읽기만 합니다. 이름은 바꿀 수 있습니다."><Lock aria-hidden="true" />읽기 전용</span>}
     <div className="viewer-tools note-file-tools" role="group" aria-label="파일 도구">
       {tools}
       <span className="viewer-tools-gap" aria-hidden="true" />
@@ -240,7 +240,7 @@ function PdfFile({ name, file, bar }: { name: string; file: BlobFile; bar: (tool
   return <>
     {bar(<>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="축소" title="축소 (-)" disabled={!ready || scale <= PDF_ZOOM_MIN} onClick={() => zoomTo(scale / PDF_ZOOM_STEP)}><ZoomOut aria-hidden="true" /></Button>
-      <button type="button" className="viewer-zoom" aria-label="배율. 누르면 폭에 맞춤" title="폭에 맞춤 (0)" disabled={!ready} onClick={() => zoomTo(null)}>{Math.round(scale * 100)}%</button>
+      <button type="button" className="viewer-zoom" aria-label="배율. 누르면 폭에 맞춤" data-tooltip="폭에 맞춤 (0)" disabled={!ready} onClick={() => zoomTo(null)}>{Math.round(scale * 100)}%</button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="확대" title="확대 (+)" disabled={!ready || scale >= PDF_ZOOM_MAX} onClick={() => zoomTo(scale * PDF_ZOOM_STEP)}><ZoomIn aria-hidden="true" /></Button>
     </>)}
     <div ref={(element) => { scrollRef.current = element; setRoot(element); }} className="note-pdf" tabIndex={0} aria-label={`${name} 내용`} aria-busy={state.status === "loading"} onScroll={track} onKeyDown={onKey}>

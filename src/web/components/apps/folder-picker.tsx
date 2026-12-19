@@ -117,13 +117,13 @@ function FolderPicker({ title, taken, onPick }: { title: string; taken: string[]
       <nav className="folder-picker-side" aria-label="위치">
         {spots.map((group) => <div key={group.id} role="group" aria-label={group.label}>
           <h3 aria-hidden="true">{group.label}</h3>
-          {group.items.map(({ path, label, Icon, tone }) => <button key={path} type="button" title={path} aria-current={folder !== null && samePath(folder, path) ? "true" : undefined} onClick={() => go(path)}>
+          {group.items.map(({ path, label, Icon, tone }) => <button key={path} type="button" data-tooltip={path} aria-current={folder !== null && samePath(folder, path) ? "true" : undefined} onClick={() => go(path)}>
             <Icon aria-hidden="true" data-tone={tone} /><span>{label}</span></button>)}
         </div>)}
       </nav>
       <div className="folder-picker-main">
         <div className="folder-picker-bar">
-          <button type="button" className="chat-icon-button" aria-label="위 폴더로" title="위 폴더로" disabled={!listing.data?.parent} onClick={() => { if (listing.data?.parent) go(listing.data.parent); }}><ArrowUp aria-hidden="true" /></button>
+          <button type="button" className="chat-icon-button" aria-label="위 폴더로" data-tooltip="위 폴더로" disabled={!listing.data?.parent} onClick={() => { if (listing.data?.parent) go(listing.data.parent); }}><ArrowUp aria-hidden="true" /></button>
           <nav ref={crumbsRef} className="folder-picker-crumbs" aria-label="지금 폴더">
             {(listing.data?.crumbs ?? []).map((crumb, index, all) => <span key={crumb.path}>
               {index > 0 && <ChevronRight aria-hidden="true" />}
@@ -140,16 +140,16 @@ function FolderPicker({ title, taken, onPick }: { title: string; taken: string[]
             : folders.length === 0 && <p className="folder-picker-empty">{needle ? "찾는 폴더가 없습니다." : "안에 폴더가 없습니다. 이 폴더를 그대로 고를 수 있습니다."}</p>}
           {!error && folders.map((entry) => <div key={entry.path} id={rowId(entry.path)} className="folder-picker-row" role="option" aria-selected={entry.path === picked}
             onClick={() => setPicked(entry.path)} onDoubleClick={() => go(entry.path)}>
-            <Folder aria-hidden="true" /><span title={entry.name}>{entry.name}</span>
+            <Folder aria-hidden="true" /><span data-tooltip={entry.name}>{entry.name}</span>
             {isTaken(entry.path) && <small><Check aria-hidden="true" />고름</small>}
-            <button type="button" tabIndex={-1} aria-label={`${entry.name} 열기`} title="열기" onClick={(event) => { event.stopPropagation(); go(entry.path); }}><ChevronRight aria-hidden="true" /></button>
+            <button type="button" tabIndex={-1} aria-label={`${entry.name} 열기`} data-tooltip="열기" onClick={(event) => { event.stopPropagation(); go(entry.path); }}><ChevronRight aria-hidden="true" /></button>
           </div>)}
           {listing.data?.truncated && !error && <p className="folder-picker-empty">항목이 많아 앞부분만 보입니다.</p>}
         </div>
       </div>
     </div>
     <div className="planner-dialog-foot folder-picker-foot">
-      <span className="folder-picker-target" aria-live="polite">{target && <><FolderOpen aria-hidden="true" /><code title={target.path}>{target.path}</code></>}</span>
+      <span className="folder-picker-target" aria-live="polite">{target && <><FolderOpen aria-hidden="true" /><code data-tooltip={target.path}>{target.path}</code></>}</span>
       <Dialog.Close asChild><Button type="button" variant="outline" size="sm">취소</Button></Dialog.Close>
       <Button type="button" size="sm" disabled={blocked} onClick={() => { if (target) onPick(target.path); }}>{target && isTaken(target.path) ? "이미 고른 폴더" : "이 폴더 고르기"}</Button>
     </div>

@@ -62,10 +62,11 @@ const overlayTitlebar = (page: Page) => page.evaluate(() => {
 /** 상단바에 놓인 것끼리 겹치거나 창 조작 버튼 자리로 들어간 곳. 없어야 한다. */
 const collisions = (page: Page) => page.locator(".titlebar").evaluate((bar) => {
   const limit = bar.getBoundingClientRect().right - 138;
-  const parts = Array.from(bar.querySelectorAll<HTMLElement>(".window-title, .window-toolbar > *, .titlebar-right > *")).map((element) => ({ name: element.className || element.tagName, box: element.getBoundingClientRect() }))
+  const parts = Array.from(bar.closest(".window-frame")!.querySelectorAll<HTMLElement>(".window-title, .titlebar-icons > *, .window-toolbar > *, .titlebar-right > *")).map((element) => ({ name: element.className || element.tagName, box: element.getBoundingClientRect() }))
     .filter((part) => part.box.width > 0 && part.box.height > 0);
   const found: string[] = [];
   parts.forEach((a, index) => {
+    if (a.box.left < -1 || a.box.right > window.innerWidth + 1) found.push(`${a.name}: 창 밖으로 넘침`);
     if (a.box.right > limit + 1 && a.box.top < bar.getBoundingClientRect().top + 48) found.push(`${a.name}: 창 조작 버튼과 겹침`);
     for (const b of parts.slice(index + 1)) {
       if (a.box.left < b.box.right - 1 && b.box.left < a.box.right - 1 && a.box.top < b.box.bottom - 1 && b.box.top < a.box.bottom - 1) found.push(`${a.name} ↔ ${b.name}`);
@@ -75,7 +76,7 @@ const collisions = (page: Page) => page.locator(".titlebar").evaluate((bar) => {
   return found;
 });
 
-test("앱 창: 13개 앱이 저마다 창 하나를 채우고, 가장 작은 크기에서도 상단바가 넘치지 않는다", async ({ page }) => {
+test("앱 창: 16개 앱이 저마다 창 하나를 채우고, 가장 작은 크기에서도 상단바가 넘치지 않는다", async ({ page }) => {
   test.setTimeout(180_000);
   record("s-1", "앱 창 시험 세션");
   const troubles = watch(page);

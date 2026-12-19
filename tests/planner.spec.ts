@@ -246,7 +246,7 @@ test("캘린더: 공공 API로 받아 둔 공휴일(임시공휴일 포함)을 �
   const row = calendar.locator(".cal-agenda-holiday");
   await expect(row).toHaveText("휴일임시공휴일");
   await expect(row).toHaveAttribute("data-source", "kasi");
-  await expect(row).toHaveAttribute("title", /한국천문연구원 특일 정보/);
+  await expect(row).toHaveAttribute("data-tooltip", /한국천문연구원 특일 정보/);
 });
 
 test("캘린더: 서버가 옛 판이라 공휴일 응답에 출처가 없거나 형식이 달라도 화면이 멈추지 않는다", async ({ page }) => {

@@ -38,7 +38,7 @@ export function ModeSelect({ bot, engine, disabled, onChange, onClose }: {
   const current = modes.find((mode) => mode.level === (restricted && bot.level === "work" ? "read" : bot.level) && mode.ask === (bot.level === "work" && asks && bot.ask))!;
   return <Popover.Root open={open && !disabled} onOpenChange={setOpen}>
     <Popover.Trigger asChild>
-      <button type="button" className="chat-mode" disabled={disabled} aria-label={`봇 모드: ${current.label}`} title={`${current.label} · ${current.hint}`}>
+      <button type="button" className="chat-mode" disabled={disabled} aria-label={`봇 모드: ${current.label}`} data-tooltip={`${current.label} · ${current.hint}`}>
         <current.icon aria-hidden="true" /><span>{current.label}</span><ChevronDown aria-hidden="true" />
       </button>
     </Popover.Trigger>
@@ -85,7 +85,7 @@ function AgentRow({ option, bot, active, checked, draft, onPick }: { option: Cha
   return <button type="button" role="radio" className="chat-agent-row" aria-checked={checked} aria-disabled={!option.available || undefined} tabIndex={checked ? 0 : -1} onClick={() => { if (option.available) onPick(); }}>
     <EngineMark engine={option.engine} size={26} />
     <span className="chat-agent-text"><strong>{NATIVE_BOT_ENGINE_LABELS[option.engine]}</strong>{facts && <small data-tone={!option.available ? "off" : limit || (!draft && option.accountStatus === "missing") ? "warn" : undefined}>{facts}</small>}</span>
-    {option.available && main && <span className="chat-agent-usage" data-tone={main.ratio >= 0.9 ? "high" : main.ratio >= 0.7 ? "warm" : undefined} title="구독 사용량">{main.label} {percent(main.ratio)}</span>}
+    {option.available && main && <span className="chat-agent-usage" data-tone={main.ratio >= 0.9 ? "high" : main.ratio >= 0.7 ? "warm" : undefined} data-tooltip="구독 사용량">{main.label} {percent(main.ratio)}</span>}
     <Check className="chat-agent-check" aria-hidden="true" />
   </button>;
 }
@@ -164,7 +164,7 @@ export function DraftAgentSelect({ bot, engine, onPick, onClose }: { bot: Native
   useEffect(() => { if (open) setPicked(engine); }, [open, engine]);
   const label = NATIVE_BOT_ENGINE_LABELS[engine];
   const choose = async (next: NativeBotEngine) => { if(!await reviewSwitch(bot,engine,next,"이 대화만")) return; onPick(next); setOpen(false); };
-  const trigger = <button type="button" className="chat-agent" data-chosen={engine !== bot.engine || undefined} aria-label={`시작할 에이전트: ${label}`} title="이 채팅을 시작할 에이전트">
+  const trigger = <button type="button" className="chat-agent" data-chosen={engine !== bot.engine || undefined} aria-label={`시작할 에이전트: ${label}`} data-tooltip="이 채팅을 시작할 에이전트">
     <EngineMark engine={engine} size={17} /><span>{label}</span><ChevronDown aria-hidden="true" />
   </button>;
   if (narrow) return <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -199,7 +199,7 @@ export function AgentSelect({ threadId, bot, route, onClose }: { threadId: strin
   useEffect(() => { void useChat.getState().loadTargets(threadId); }, [threadId, route.active]);
   useEffect(() => { if (open) void useChat.getState().loadTargets(threadId); }, [open, threadId]);
   const pick = async (next: NativeBotEngine) => { if(!await reviewSwitch(bot,engine,next,"이 대화만")) return; useRoute.getState().choose(threadId, { target: targetOf(threadId, next, route) }); setOpen(false); };
-  const trigger = <button type="button" className="chat-agent" data-chosen={route.chosen || undefined} aria-label={`다음 말을 받을 에이전트: ${label}`} title="다음 말을 받을 에이전트">
+  const trigger = <button type="button" className="chat-agent" data-chosen={route.chosen || undefined} aria-label={`다음 말을 받을 에이전트: ${label}`} data-tooltip="다음 말을 받을 에이전트">
     <EngineMark engine={engine} size={17} /><span>{label}</span><ChevronDown aria-hidden="true" />
   </button>;
   if (narrow) return <AgentSheet open={open} onOpenChange={setOpen} trigger={trigger} threadId={threadId} bot={bot} route={route} onClose={onClose} />;
@@ -256,7 +256,7 @@ export function RouteStrip({ threadId, route, waiting, missing, botName, onClose
       {route.changing ? <BotProfile id={route.botId} engine={route.target.engine} size={18} /> : <EngineMark engine={route.target.engine} size={18} />}
       <span className="chat-route-text" role="status">{waiting ? <>답이 끝나면 <b>{label}</b>에게 보낼 수 있습니다</> : route.switching ? <>다음 말은 <b>{label}</b>에게 보냅니다</> : <><b>{label}</b>에서 새로 이어 갑니다</>}</span>
       <Popover.Root open={open} onOpenChange={setOpen}>
-        <Popover.Trigger asChild><button type="button" className="chat-route-scope" aria-label={`넘길 앞 대화: ${SCOPE_LABELS[route.scope.mode]}`} title="넘길 앞 대화의 범위"><span>앞 대화</span>{SCOPE_LABELS[route.scope.mode]}<ChevronDown aria-hidden="true" /></button></Popover.Trigger>
+        <Popover.Trigger asChild><button type="button" className="chat-route-scope" aria-label={`넘길 앞 대화: ${SCOPE_LABELS[route.scope.mode]}`} data-tooltip="넘길 앞 대화의 범위"><span>앞 대화</span>{SCOPE_LABELS[route.scope.mode]}<ChevronDown aria-hidden="true" /></button></Popover.Trigger>
         <Popover.Portal>
           <Popover.Content className="chat-agent-menu chat-scope-menu material-menu" side="top" align="end" sideOffset={10} collisionPadding={12} aria-label="넘길 앞 대화" onOpenAutoFocus={focusChecked}
             onCloseAutoFocus={(event) => { event.preventDefault(); if (!closing.current) onClose(); }}>
@@ -265,7 +265,7 @@ export function RouteStrip({ threadId, route, waiting, missing, botName, onClose
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
-      <button type="button" className="chat-icon-button" aria-label="선택 취소" title={route.changing ? "선택 취소: 쓰던 봇에게 보냅니다" : "선택 취소: 쓰던 에이전트에게 보냅니다"} onClick={() => { closing.current = true; useRoute.getState().reset(threadId); onClose(); }}><X aria-hidden="true" /></button>
+      <button type="button" className="chat-icon-button" aria-label="선택 취소" data-tooltip={route.changing ? "선택 취소: 쓰던 봇에게 보냅니다" : "선택 취소: 쓰던 에이전트에게 보냅니다"} onClick={() => { closing.current = true; useRoute.getState().reset(threadId); onClose(); }}><X aria-hidden="true" /></button>
     </div>
     {missing.length > 0 && <p className="chat-route-warn" role="status"><TriangleAlert aria-hidden="true" /><span>{NATIVE_BOT_ENGINE_LABELS[route.target.engine]}에는 없는 명령입니다: {missing.map((name) => `/${name}`).join(", ")}. 그대로 보내면 글자로만 전해집니다.</span></p>}
   </div>;

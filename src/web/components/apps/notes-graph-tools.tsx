@@ -26,13 +26,13 @@ export function ToolRail({ tool, onTool, replaying, onReplay, badge }: {
 }) {
   return <nav className="graph-rail" aria-label="그래프 도구">
     {TOOLS.map(({ id, label, icon: Icon, hint, key }) => <button key={id} type="button" className="graph-rail-button" data-tool={id} aria-pressed={tool === id}
-      aria-label={label} title={`${label} (${key}): ${hint}`} onClick={() => onTool(tool === id ? null : id)}>
+      aria-label={label} data-tooltip={`${label} (${key}): ${hint}`} onClick={() => onTool(tool === id ? null : id)}>
       <Icon aria-hidden="true" />
       {id === "insight" && badge > 0 && tool !== "insight" && <span className="graph-rail-badge" aria-hidden="true">{badge > 9 ? "9+" : badge}</span>}
     </button>)}
     <span className="graph-rail-sep" aria-hidden="true" />
     <button type="button" className="graph-rail-button" data-tool="replay" aria-pressed={replaying} aria-label="시간 흐름 재생"
-      title="시간 흐름 재생 (R): 만든 순서대로 메모가 하나씩 나타납니다" onClick={onReplay} disabled={replaying}>
+      data-tooltip="시간 흐름 재생 (R): 만든 순서대로 메모가 하나씩 나타납니다" onClick={onReplay} disabled={replaying}>
       <History aria-hidden="true" />
     </button>
   </nav>;
@@ -86,7 +86,7 @@ function IndexLine({ status }: { status: IndexStatus }) {
 
 function Gauge({ value, label, text, hint }: { value: number; label: string; text?: string; hint: string }) {
   const share = Math.max(0, Math.min(1, value));
-  return <div className="graph-gauge" title={hint}>
+  return <div className="graph-gauge" data-tooltip={hint}>
     <span className="graph-gauge-ring" style={{ "--v": share } as CSSProperties} aria-hidden="true"><span>{text ?? `${Math.round(share * 100)}`}</span></span>
     <span className="graph-gauge-label">{label}</span>
   </div>;
@@ -135,9 +135,9 @@ export function InsightPanel({ graph, insight, suggestions, colorOf, onPick, onS
         {shown.map((entry, index) => <li key={`${entry.from}-${entry.to}`} style={{ "--i": index } as CSSProperties}
           onPointerEnter={() => onSpot([entry.from, entry.to])} onPointerLeave={() => onSpot(null)}>
           <div className="graph-suggest-pair">
-            <button type="button" onClick={() => onPick(entry.from)} title={`${label(entry.from)}로 가기`}><Dot node={graph.byId.get(entry.from)} colorOf={colorOf} /><span>{label(entry.from)}</span></button>
+            <button type="button" onClick={() => onPick(entry.from)} data-tooltip={`${label(entry.from)}로 가기`}><Dot node={graph.byId.get(entry.from)} colorOf={colorOf} /><span>{label(entry.from)}</span></button>
             <span className="graph-suggest-arrow" aria-hidden="true">→</span>
-            <button type="button" onClick={() => onPick(entry.to)} title={`${label(entry.to)}로 가기`}><Dot node={graph.byId.get(entry.to)} colorOf={colorOf} /><span>{label(entry.to)}</span></button>
+            <button type="button" onClick={() => onPick(entry.to)} data-tooltip={`${label(entry.to)}로 가기`}><Dot node={graph.byId.get(entry.to)} colorOf={colorOf} /><span>{label(entry.to)}</span></button>
           </div>
           <p>{entry.reasons[0]!.text}{entry.reasons.length > 1 ? ` 외 ${entry.reasons.length - 1}가지` : ""}</p>
           <div className="graph-suggest-actions">
@@ -221,7 +221,7 @@ export function ContextPanel({ graph, colorOf, onPick, onSpot, onClose, active, 
           {copied === "text" ? <Check aria-hidden="true" /> : <FileText aria-hidden="true" />}내용</Button>
       </div>
       <button type="button" className="graph-context-hub" disabled={!ready} onClick={onSaveHub}
-        title="고른 메모와 세션으로 가는 링크를 모은 메모를 만듭니다. 그 메모를 중심으로 주면 같은 묶음이 다시 따라옵니다">
+        data-tooltip="고른 메모와 세션으로 가는 링크를 모은 메모를 만듭니다. 그 메모를 중심으로 주면 같은 묶음이 다시 따라옵니다">
         <BookmarkPlus aria-hidden="true" />허브 메모로 저장</button>
       <p className="graph-context-status" role="status" aria-live="polite">
         {copied === "failed" ? "복사하지 못했습니다. 브라우저의 클립보드 권한을 확인하세요."
@@ -296,7 +296,7 @@ export function PathPanel({ graph, colorOf, onPick, onSpot, onClose, from, to, p
     return <div className="graph-path-slot" data-picking={picking === which ? "" : undefined} data-filled={node ? "" : undefined}>
       <span className="graph-path-slot-name">{name}</span>
       <button type="button" className="graph-path-slot-pick" aria-pressed={picking === which} onClick={() => onPicking(picking === which ? null : which)}
-        title="누른 뒤 그래프에서 점을 고릅니다">
+        data-tooltip="누른 뒤 그래프에서 점을 고릅니다">
         {node ? <><Dot node={node} colorOf={colorOf} /><span>{node.label}</span></> : <span className="graph-path-slot-empty">{picking === which ? "그래프에서 점을 누르세요" : "점 고르기"}</span>}
       </button>
       {node && <button type="button" className="graph-seed-remove" aria-label={`${name} 지우기`} onClick={() => onClear(which)}><X aria-hidden="true" /></button>}

@@ -77,7 +77,7 @@ function DesktopSplit({ name, label, side, main, defaultWidth, minWidth, maxWidt
   }, [collapsed, initial]);
   const sidePanel = <ResizablePanel key="side" id={`${name}-side`} panelRef={panel} defaultSize={initial} minSize={minWidth} maxSize={maxWidth}
     groupResizeBehavior="preserve-pixel-size" className="split-pane" style={PANE}>{side}</ResizablePanel>;
-  const handle = <ResizableHandle key="handle" className="split-handle" aria-label={`${label} 너비 조절`} title="끌어서 너비 조절 · 두 번 눌러 기본 너비"
+  const handle = <ResizableHandle key="handle" className="split-handle" aria-label={`${label} 너비 조절`} data-tooltip="끌어서 너비 조절 · 두 번 눌러 기본 너비"
     disableDoubleClick onDoubleClick={() => { panel.current?.resize(defaultWidth); saveWidth(name, defaultWidth); keepWidth(defaultWidth); }} />;
   const mainPanel = <ResizablePanel key="main" id={`${name}-main`} minSize={minMain} className="split-pane" style={PANE}>{main}</ResizablePanel>;
   return <ResizablePanelGroup orientation="horizontal" className={cn("split-view", className)} data-side={position} data-collapsed={collapsed ? "" : undefined} {...rest}

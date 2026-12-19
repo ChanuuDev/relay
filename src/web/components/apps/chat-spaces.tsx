@@ -30,7 +30,7 @@ export function SpaceSection({ activeThread, activeSpace }: { activeThread: stri
     <div className="chat-sidebar-head">
       <span>스페이스</span>
       <div className="chat-sidebar-tools">
-        <button type="button" className="chat-icon-button" aria-label="새 스페이스" title="새 스페이스" disabled={offline} onClick={() => useSpaces.getState().show({ mode: "create" })}><Plus aria-hidden="true" /></button>
+        <button type="button" className="chat-icon-button" aria-label="새 스페이스" data-tooltip="새 스페이스" disabled={offline} onClick={() => useSpaces.getState().show({ mode: "create" })}><Plus aria-hidden="true" /></button>
       </div>
     </div>
     {items.length ? <ul className="chat-bots chat-spaces" aria-label="스페이스">
@@ -46,22 +46,22 @@ function SpaceGroup({ space, threads, open, activeThread, drafting }: { space: C
   return <li className="chat-bot chat-space" data-open={open ? "" : undefined} data-space={space.id}>
     <div className="chat-bot-row" data-active={drafting ? "" : undefined}>
       <button type="button" className="chat-bot-toggle" aria-expanded={open} aria-controls={listId} onClick={() => useSpaces.getState().toggle(space.id)}
-        title={[space.name, folder ? `작업 디렉토리: ${folder}` : null, space.bots.length ? `배치된 봇: ${space.bots.map((bot) => bot.name).join(", ")}` : "배치된 봇 없음"].filter(Boolean).join("\n")}>
+        data-tooltip={[space.name, folder ? `작업 디렉토리: ${folder}` : null, space.bots.length ? `배치된 봇: ${space.bots.map((bot) => bot.name).join(", ")}` : "배치된 봇 없음"].filter(Boolean).join("\n")}>
         <span className="chat-space-mark" aria-hidden="true"><Layers /></span>
         <span className="chat-bot-name">{space.name}</span>
         {asking ? <AskingMark /> : working && <span className="chat-dot" data-state="working" aria-label="생각 중..." />}
-        {space.workDirIssue && <span className="chat-bot-tag" data-tone="warn" title={space.workDirIssue.message}>폴더 확인</span>}
+        {space.workDirIssue && <span className="chat-bot-tag" data-tone="warn" data-tooltip={space.workDirIssue.message}>폴더 확인</span>}
         <ChevronDown className="chat-bot-chevron" aria-hidden="true" />
       </button>
-      <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${space.name} 스페이스 설정`} title="스페이스 설정: 이름·작업 디렉토리" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}><Settings2 aria-hidden="true" /></button>
-      <button type="button" className="chat-new" aria-label={`${space.name} 스페이스에서 새 채팅`} title="새 채팅" onClick={() => useChat.getState().openSpace(space.id)}>
+      <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${space.name} 스페이스 설정`} data-tooltip="스페이스 설정: 이름·작업 디렉토리" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}><Settings2 aria-hidden="true" /></button>
+      <button type="button" className="chat-new" aria-label={`${space.name} 스페이스에서 새 채팅`} data-tooltip="새 채팅" onClick={() => useChat.getState().openSpace(space.id)}>
         <SquarePen aria-hidden="true" /><span>새 채팅</span>
       </button>
     </div>
     {open && <ul className="chat-threads" id={listId} aria-label={`${space.name} 스페이스의 채팅`}>
       {threads.length ? threads.map((thread) => <li key={thread.id}>
         <button type="button" className="chat-thread" aria-current={thread.id === activeThread ? "true" : undefined} data-state={thread.state}
-          onClick={() => useChat.getState().select(thread.id)} title={`${thread.preview || thread.title}\n${thread.targetName}`}>
+          onClick={() => useChat.getState().select(thread.id)} data-tooltip={`${thread.preview || thread.title}\n${thread.targetName}`}>
           <span className="chat-thread-title">{thread.title}</span>
           {thread.state === "idle" ? <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>
             : thread.asking ? <AskingMark />

@@ -185,7 +185,7 @@ export function BlueprintInboxView({
                 <button
                   type="button"
                   className="bp-inbox-icon-btn"
-                  title="Windows 알림 켜기"
+                  data-tooltip="Windows 알림 켜기"
                   aria-label="Windows 알림 켜기"
                   onClick={() => void handleEnableNotifications()}
                 >
@@ -196,7 +196,7 @@ export function BlueprintInboxView({
                 <button
                   type="button"
                   className="bp-inbox-icon-btn"
-                  title="모두 읽음 처리"
+                  data-tooltip="모두 읽음 처리"
                   aria-label="모두 읽음 처리"
                   onClick={() => void markInboxRead("all", true)}
                 >
@@ -206,7 +206,7 @@ export function BlueprintInboxView({
               <button
                 type="button"
                 className="bp-inbox-icon-btn"
-                title="수신함 새로 고침"
+                data-tooltip="수신함 새로 고침"
                 aria-label="수신함 새로 고침"
                 disabled={inboxLoading}
                 onClick={() => { void fetchDeliveries(undefined, true); void fetchInbox(); }}

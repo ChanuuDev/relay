@@ -99,7 +99,7 @@ export function AttachmentChips({ items, onRemove, pending = 0 }: { items: ChatA
         {picture ? <img className="chat-chip-thumb" src={picture} alt="" loading="lazy" /> : <Icon aria-hidden="true" />}
         <span className="chat-chip-name">{item.name}</span>
       </>;
-      return <li key={attachmentKey(item)} className="chat-chip" data-kind={item.kind} title={`${ATTACHMENT_LABELS[item.kind]} · ${detail}`}>
+      return <li key={attachmentKey(item)} className="chat-chip" data-kind={item.kind} data-tooltip={`${ATTACHMENT_LABELS[item.kind]} · ${detail}`}>
         <button type="button" className="chat-chip-open" aria-label={`${ATTACHMENT_LABELS[item.kind]} ${item.name} ${picture ? "크게 보기" : "열기"}`}
           onClick={() => openAttachment(item)}
           onContextMenu={picture ? (event) => {
@@ -119,7 +119,7 @@ type PickerProps = { has: (item: ChatAttachment) => boolean; toggle: (item: Chat
 
 /** 고른 표시가 붙는 줄 끝 단추. */
 function Mark({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
-  return <button type="button" className="chat-pick-mark" data-on={on || undefined} aria-pressed={on} aria-label={label} title={label}
+  return <button type="button" className="chat-pick-mark" data-on={on || undefined} aria-pressed={on} aria-label={label} data-tooltip={label}
     onClick={(event) => { event.stopPropagation(); onClick(); }}>{on ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}</button>;
 }
 
@@ -247,9 +247,9 @@ function FilePicker({ has, toggle }: PickerProps) {
   const here: ChatAttachment | null = current ? attachmentOf({ name: current.name, path: current.path, kind: "directory", size: null }) : null;
   return <>
     <div className="chat-pick-path">
-      <button type="button" className="chat-pick-up" aria-label={current?.parent ? "위 폴더로" : "위치 목록으로"} title={current?.parent ? "위 폴더로" : "위치 목록으로"}
+      <button type="button" className="chat-pick-up" aria-label={current?.parent ? "위 폴더로" : "위치 목록으로"} data-tooltip={current?.parent ? "위 폴더로" : "위치 목록으로"}
         onClick={() => setLocation(current?.parent && onThisPc(current.parent) ? current.parent : null)}><ArrowLeft aria-hidden="true" /></button>
-      <span className="chat-pick-here" title={current?.path ?? location}>{current?.name || location}</span>
+      <span className="chat-pick-here" data-tooltip={current?.path ?? location}>{current?.name || location}</span>
       {here && <button type="button" className="chat-pick-this" data-on={has(here) || undefined} aria-pressed={has(here)} onClick={() => toggle(here)}>
         {has(here) ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}이 폴더</button>}
     </div>
@@ -350,7 +350,7 @@ function SessionPicker({ has, toggle }: PickerProps) {
         const attachment: ChatAttachment = { kind: "session", name: clip(name), id: session.providerSessionId, provider: session.provider };
         const on = has(attachment);
         const where = [session.agent, session.status ? STATUS_LABELS[session.status] : "", relativeTime(session.updatedAt)].filter(Boolean).join(" · ");
-        return <div key={session.id} className="chat-pick-row" data-kind="session" data-on={on || undefined} title={session.summary.split("\n")[0]}>
+        return <div key={session.id} className="chat-pick-row" data-kind="session" data-on={on || undefined} data-tooltip={session.summary.split("\n")[0]}>
           <button type="button" className="chat-pick-main" role="option" aria-selected={on} onClick={() => toggle(attachment)}>
             <History aria-hidden="true" /><span className="chat-pick-name">{name}</span>
             <span className="chat-pick-where">{where}</span>
@@ -380,7 +380,7 @@ function ChatPicker({ has, toggle, current }: PickerProps & { current?: string }
       {rows.map((thread) => {
         const attachment: ChatAttachment = { kind: "chat", name: clip(thread.title), id: thread.id };
         const on = has(attachment);
-        return <div key={thread.id} className="chat-pick-row" data-kind="chat" data-on={on || undefined} title={thread.preview}>
+        return <div key={thread.id} className="chat-pick-row" data-kind="chat" data-on={on || undefined} data-tooltip={thread.preview}>
           <button type="button" className="chat-pick-main" role="option" aria-selected={on} onClick={() => toggle(attachment)}>
             <MessagesSquare aria-hidden="true" /><span className="chat-pick-name">{thread.title}</span>
             <span className="chat-pick-where">{thread.targetName} · {relativeTime(new Date(thread.lastMessageAt).toISOString())}</span>
@@ -422,7 +422,7 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId
 
   return <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (next) setView("menu"); }}>
     <Popover.Trigger asChild>
-      <button type="button" className="chat-plus" data-open={open || undefined} aria-label="첨부" title="메모·블루프린트·세션·채팅·파일 붙이기" disabled={disabled}><Plus aria-hidden="true" /></button>
+      <button type="button" className="chat-plus" data-open={open || undefined} aria-label="첨부" data-tooltip="메모·블루프린트·세션·채팅·파일 붙이기" disabled={disabled}><Plus aria-hidden="true" /></button>
     </Popover.Trigger>
     <input ref={picker} type="file" multiple hidden tabIndex={-1} aria-hidden="true"
       onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length) onUpload(files); }} />
@@ -443,7 +443,7 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId
           </button>
         </div> : <div className="chat-attach-panel">
           <div className="chat-attach-head">
-            <button type="button" className="chat-pick-up" aria-label="붙일 것 고르기로 돌아가기" title="뒤로" onClick={() => setView("menu")}><ArrowLeft aria-hidden="true" /></button>
+            <button type="button" className="chat-pick-up" aria-label="붙일 것 고르기로 돌아가기" data-tooltip="뒤로" onClick={() => setView("menu")}><ArrowLeft aria-hidden="true" /></button>
             <strong>{TITLES[view]}</strong>
             <span className="chat-attach-count">{attachments.length ? `${attachments.length}개 붙임` : ""}</span>
             <button type="button" className="chat-attach-done" onClick={() => setOpen(false)}>완료</button>

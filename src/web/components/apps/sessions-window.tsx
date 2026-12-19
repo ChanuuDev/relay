@@ -1,5 +1,4 @@
 import { useRef } from "react";
-import { Badge } from "../ui/badge";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { FilterChips, FilterControls, SessionFiltersForm } from "../session-filters";
@@ -46,7 +45,7 @@ export function SessionsWindow({ list, detail, updates, relations, chain, health
   return <Window id="sessions" detail={Boolean(selectedId)} bodyClassName="sessions-shell" header={
     <SessionFiltersForm>
       <WindowTitleBar id="sessions" title={<>
-        <span className="title-list">세션 기록 <Badge variant="secondary">{total?.toLocaleString() ?? "—"}</Badge></span>
+        <span className="title-list">세션 기록</span>
         <span className="title-detail">세션 상세</span></>}>
         <FilterControls />
       </WindowTitleBar>
@@ -66,7 +65,7 @@ export function SessionsWindow({ list, detail, updates, relations, chain, health
     </div>
     <footer className="statusbar material-chrome">
       <span>총 {total?.toLocaleString() ?? "—"}건 · 최근 갱신순</span>
-      <span id="database-path" title={health?.mode === "remote" ? health.remote?.url : health?.databasePath}>{health?.mode === "remote" ? health.remote?.url : health?.databasePath ?? "저장소 확인 중…"}</span>
+      <span id="database-path" data-tooltip={health?.mode === "remote" ? health.remote?.url : health?.databasePath}>{health?.mode === "remote" ? health.remote?.url : health?.databasePath ?? "저장소 확인 중…"}</span>
       <span className="statusbar-end"><span className="version">RELAY {health?.appVersion ? `v${health.appVersion}` : ""}</span>
         <span>{successAt ? `마지막 성공 조회 ${new Date(successAt).toLocaleTimeString("ko-KR")}` : "마지막 조회 —"} · 3초마다 자동 조회</span></span>
     </footer>

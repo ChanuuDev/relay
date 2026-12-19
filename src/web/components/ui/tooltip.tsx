@@ -6,6 +6,7 @@ import { Tooltip as TooltipPrimitive } from "radix-ui"
 
 function TooltipProvider({
   delayDuration = 0,
+  children,
   ...props
 }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
   return (
@@ -13,8 +14,92 @@ function TooltipProvider({
       data-slot="tooltip-provider"
       delayDuration={delayDuration}
       {...props}
-    />
+    >
+      {children}
+      <DelegatedTooltip delay={delayDuration} />
+    </TooltipPrimitive.Provider>
   )
+}
+
+/** 목록의 각 행과 에디터 DOM에 별도 React 트리를 만들지 않고 활성 요소 하나에만 공통 툴팁을 연결한다. */
+function DelegatedTooltip({ delay }: { delay: number }) {
+  const [target, setTarget] = React.useState<Element | null>(null)
+  const id = React.useId()
+
+  React.useEffect(() => {
+    let active: Element | null = null
+    let timer: number | undefined
+    const hide = () => {
+      window.clearTimeout(timer)
+      if (active) setTarget(null)
+      active = null
+    }
+    const show = (node: Element | null, wait: number) => {
+      if (active === node) return
+      hide()
+      if (!node?.getAttribute("data-tooltip")) return
+      active = node
+      timer = window.setTimeout(() => {
+        if (node.isConnected) setTarget(node)
+      }, wait)
+    }
+    const find = (el: EventTarget | null) => el instanceof Element ? el.closest("[data-tooltip]") : null
+    const enter = (e: PointerEvent) => {
+      if (e.pointerType !== "touch" && !e.buttons) show(find(e.target), delay)
+    }
+    const leave = (e: PointerEvent) => {
+      if (find(e.relatedTarget) !== active) hide()
+    }
+    const focus = (e: FocusEvent) => {
+      if (e.target instanceof Element && e.target.matches(":focus-visible")) show(find(e.target), 0)
+    }
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") hide() }
+    const controller = new AbortController()
+    const options = { capture: true, signal: controller.signal }
+    document.addEventListener("pointerover", enter, options)
+    document.addEventListener("pointerout", leave, options)
+    document.addEventListener("focusin", focus, options)
+    document.addEventListener("focusout", hide, options)
+    document.addEventListener("keydown", key, options)
+    document.addEventListener("pointerdown", hide, options)
+    document.addEventListener("scroll", hide, options)
+    window.addEventListener("resize", hide, options)
+    window.addEventListener("blur", hide, options)
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [delay])
+
+  React.useLayoutEffect(() => {
+    if (!target) return
+    const label = target.getAttribute("data-tooltip")
+    const previous = target.getAttribute("aria-describedby")
+    const description = previous ? previous + " " + id : id
+    target.setAttribute("aria-describedby", description)
+    const observer = new MutationObserver(() => {
+      if (!target.isConnected || target.getAttribute("data-tooltip") !== label) setTarget(null)
+    })
+    for (let parent = target.parentElement; parent; parent = parent.parentElement) {
+      observer.observe(parent, { childList: true })
+    }
+    observer.observe(target, { attributes: true, attributeFilter: ["data-tooltip"] })
+    return () => {
+      observer.disconnect()
+      if (target.getAttribute("aria-describedby") !== description) return
+      if (previous) target.setAttribute("aria-describedby", previous)
+      else target.removeAttribute("aria-describedby")
+    }
+  }, [target, id])
+
+  if (!target) return null
+  // DOM을 감싸거나 이동하면 행 선택과 에디터가 깨지므로 Radix의 위치 기준만 대상에 맞춘다.
+  const { left, top, width, height } = target.getBoundingClientRect()
+  return <Tooltip open onOpenChange={open => { if (!open) setTarget(null) }}>
+    <TooltipTrigger asChild>
+      <span aria-hidden="true" style={{ position: "fixed", pointerEvents: "none", left, top, width, height }} />
+    </TooltipTrigger>
+    <TooltipContent id={id} side="bottom" collisionPadding={6} className="button-tooltip pointer-events-none">
+      {target.getAttribute("data-tooltip")}
+    </TooltipContent>
+  </Tooltip>
 }
 
 function Tooltip({

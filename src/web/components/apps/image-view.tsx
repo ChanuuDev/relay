@@ -158,7 +158,7 @@ export function ImageView({ src, name, toolbar, meta, side, broken, focusable, s
   return <>
     {toolbar(<>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="축소" title="축소 (-)" disabled={!natural || scale <= ZOOM_MIN} onClick={() => zoomTo(scale / ZOOM_STEP)}><Out aria-hidden="true" /></Button>
-      <button type="button" className="viewer-zoom" aria-label="배율. 누르면 창에 맞춤" title="창에 맞춤 (0)" disabled={!natural} onClick={() => setView((now) => ({ ...now, fit: true }))}>{Math.round(scale * 100)}%</button>
+      <button type="button" className="viewer-zoom" aria-label="배율. 누르면 창에 맞춤" data-tooltip="창에 맞춤 (0)" disabled={!natural} onClick={() => setView((now) => ({ ...now, fit: true }))}>{Math.round(scale * 100)}%</button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="확대" title="확대 (+)" disabled={!natural || scale >= ZOOM_MAX} onClick={() => zoomTo(scale * ZOOM_STEP)}><In aria-hidden="true" /></Button>
       {!simple && <><Button type="button" variant="ghost" size="icon-sm" aria-label="실제 크기" title="실제 크기 (1)" aria-pressed={!view.fit && scale === 1} disabled={!natural} onClick={() => zoomTo(1)}><Maximize aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="오른쪽으로 회전" title="오른쪽으로 회전 (R)" disabled={!natural} onClick={() => setView((now) => ({ ...now, turn: (now.turn + 1) % 4 }))}><RotateCw aria-hidden="true" /></Button></>}
@@ -179,7 +179,7 @@ export function ImageView({ src, name, toolbar, meta, side, broken, focusable, s
     </div>
     <footer className="viewer-status" aria-live="polite">
       <span>{natural ? `${natural.w.toLocaleString("ko-KR")} × ${natural.h.toLocaleString("ko-KR")}` : failed ? "읽을 수 없음" : "불러오는 중…"}{meta ? ` · ${meta}` : ""}</span>
-      {side && <span className="viewer-status-side" title={side}>{side}</span>}
+      {side && <span className="viewer-status-side" data-tooltip={side}>{side}</span>}
     </footer>
   </>;
 }

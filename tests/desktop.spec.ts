@@ -462,7 +462,7 @@ test("상단바 드래그로 창을 옮기면 위치가 저장되고, 입력에�
   const reloaded = await box(page, win("sessions"));
   expect(Math.round(reloaded.x)).toBe(Math.round(moved.x));
   expect(Math.round(reloaded.y)).toBe(Math.round(moved.y));
-  // 상단바 안의 검색 입력에서 끌면 창은 그대로다.
+  // 도구 줄의 검색 입력에서 끌면 창은 그대로다.
   const search = await box(page, "#search");
   await page.mouse.move(search.x + 20, search.y + search.height / 2);
   await page.mouse.down();
@@ -719,7 +719,7 @@ test("설정의 글자 크기는 창 안의 글자·줄 높이·줄바꿈 기준
     const style = getComputedStyle(element);
     return { size: parseFloat(style.fontSize), line: parseFloat(style.lineHeight), height: element.getBoundingClientRect().height };
   });
-  const toolbarWrap = () => page.locator(`${win("sessions")} .titlebar`).evaluate((element) => getComputedStyle(element).flexWrap);
+  const toolbarWrap = () => page.locator(`${win("sessions")} .window-tools`).evaluate((element) => getComputedStyle(element).flexWrap);
   // 창 배치 저장은 200ms 뒤에 이뤄지므로, 새로고침 뒤에는 메뉴로 설정 창을 다시 연다.
   const openSettings = async () => {
     await page.locator(".menubar-mark").click();

@@ -71,7 +71,7 @@ function RoomSchedules({ room }: { room: ChatRoom }) {
             return <article key={item.id} className="botset-schedule" data-off={item.enabled ? undefined : ""} data-schedule={item.id} aria-label={item.title}>
               <span className="botset-schedule-icon" aria-hidden="true">{item.room?.target === "host" ? <Crown /> : <CalendarClock />}</span>
               <div className="botset-schedule-main">
-                <strong title={item.title}>{item.title}</strong>
+                <strong data-tooltip={item.title}>{item.title}</strong>
                 <div className="botset-schedule-when"><b>{botScheduleRuleLabel(item.rule)}</b>
                   <span>{receiver(item)}</span>
                   <span>{scheduleStateText(item)}</span>

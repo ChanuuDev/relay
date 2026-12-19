@@ -34,7 +34,7 @@ export function ModelSelect({ bot, value, onChange, onClose }: { bot: NativeBotV
   const base = bot.model ? nameOf(bot.model) : listed?.base.label ?? null;
   const label = value ? nameOf(value) : base ?? "기본 모델";
   return <Select value={value ?? BASE} onValueChange={(next) => { if (next) onChange(next === BASE ? null : next); }}>
-    <SelectTrigger className="chat-model" aria-label={`모델: ${label}`} title="모델: 이 채팅에서 다음 말부터 적용됩니다"><SelectValue>{label}</SelectValue></SelectTrigger>
+    <SelectTrigger className="chat-model" aria-label={`모델: ${label}`} data-tooltip="모델: 이 채팅에서 다음 말부터 적용됩니다"><SelectValue>{label}</SelectValue></SelectTrigger>
     <SelectContent position="popper" side="top" align="end" sideOffset={8} className="planner-select-content chat-effort-list" onCloseAutoFocus={(event) => { event.preventDefault(); onClose(); }}>
       <SelectItem value={BASE}>{!base ? "기본 모델" : `${bot.model ? "봇 설정" : "기본"} (${base})`}</SelectItem>
       {[...models.map((item) => item.id), ...(value && !models.some((item) => item.id === value) ? [value] : [])].map((id) => <SelectItem key={id} value={id}>{nameOf(id)}</SelectItem>)}
@@ -52,7 +52,7 @@ export function EffortSelect({ bot, model, value, onChange, onClose }: { bot: Na
   const shown = value ?? base;
   const label = shown ? EFFORT_LABELS[shown] : "기본";
   return <Select value={value ?? BASE} onValueChange={(next) => { if (next) onChange(next === BASE ? null : next as NativeBotEffort); }}>
-    <SelectTrigger className="chat-effort" aria-label={`추론 강도: ${label}`} title="추론 강도: 이 채팅에서 다음 말부터 적용됩니다"><SelectValue>{label}</SelectValue></SelectTrigger>
+    <SelectTrigger className="chat-effort" aria-label={`추론 강도: ${label}`} data-tooltip="추론 강도: 이 채팅에서 다음 말부터 적용됩니다"><SelectValue>{label}</SelectValue></SelectTrigger>
     <SelectContent position="popper" side="top" align="end" sideOffset={8} className="planner-select-content chat-effort-list" onCloseAutoFocus={(event) => { event.preventDefault(); onClose(); }}>
       <SelectItem value={BASE}>{base ? `봇 설정 (${EFFORT_LABELS[base]})` : "기본"}</SelectItem>
       {[...efforts, ...(value && !efforts.includes(value) ? [value] : [])].map((item) => <SelectItem key={item} value={item}>{EFFORT_LABELS[item]}</SelectItem>)}
@@ -81,7 +81,7 @@ export function ContextRing({ context }: { context?: ChatContext }) {
   const text = !context ? "첫 답이 오면 보입니다" : ratio === null ? `${count(context.used)}토큰` : `${percent(ratio)} 사용 (${count(context.used)} / ${count(context.window!)}토큰)`;
   return <Popover.Root>
     <Popover.Trigger asChild>
-      <button type="button" className="chat-ring" data-tone={ratio === null ? undefined : toneOf(ratio)} data-unknown={ratio === null || undefined} aria-label={`컨텍스트 윈도우: ${text}`} title={`컨텍스트 윈도우: ${text}`}>
+      <button type="button" className="chat-ring" data-tone={ratio === null ? undefined : toneOf(ratio)} data-unknown={ratio === null || undefined} aria-label={`컨텍스트 윈도우: ${text}`} data-tooltip={`컨텍스트 윈도우: ${text}`}>
         <svg viewBox="0 0 20 20" aria-hidden="true">
           <circle cx="10" cy="10" r="7.5" />
           {ratio !== null && ratio > 0 && <circle className="chat-ring-value" cx="10" cy="10" r="7.5" pathLength="100" strokeDasharray={`${Math.max(1, ratio * 100)} 100`} />}
@@ -113,12 +113,12 @@ export function ComposerMore({ bot, model, effort, onEffort, context, onFormat }
   const [open, setOpen] = useState(false);
   const formatting = useRef(false);
   return <Popover.Root open={open} onOpenChange={setOpen}>
-    <Popover.Trigger asChild><button type="button" className="chat-more" aria-label="도구 더 보기" title="도구 더 보기: 서식과 설정" onMouseDown={(event) => event.preventDefault()}><Ellipsis aria-hidden="true" /></button></Popover.Trigger>
+    <Popover.Trigger asChild><button type="button" className="chat-more" aria-label="도구 더 보기" data-tooltip="도구 더 보기: 서식과 설정" onMouseDown={(event) => event.preventDefault()}><Ellipsis aria-hidden="true" /></button></Popover.Trigger>
     <Popover.Portal>
       <Popover.Content className="chat-meter chat-more-card material-menu" side="top" align="end" sideOffset={10} collisionPadding={12} aria-label="도구 더 보기"
         onOpenAutoFocus={(event) => event.preventDefault()} onCloseAutoFocus={(event) => { if (formatting.current) event.preventDefault(); formatting.current = false; }}>
         <div className="chat-more-formats" role="group" aria-label="서식">
-          {FORMATS.map(([kind, label, Icon]) => <button key={kind} type="button" aria-label={label} title={label} onMouseDown={(event) => event.preventDefault()} onClick={() => { formatting.current = true; setOpen(false); onFormat(kind); }}><Icon aria-hidden="true" /></button>)}
+          {FORMATS.map(([kind, label, Icon]) => <button key={kind} type="button" aria-label={label} data-tooltip={label} onMouseDown={(event) => event.preventDefault()} onClick={() => { formatting.current = true; setOpen(false); onFormat(kind); }}><Icon aria-hidden="true" /></button>)}
         </div>
         {bot && <EffortRow bot={bot} model={model} value={effort} onChange={onEffort} />}
         {context && <ContextRow context={context.value} />}
@@ -223,7 +223,7 @@ export function UsageMeter({ agent, model, working }: { agent?: string; model: s
     if (supportsUsage) void useNativeBots.getState().loadUsage(engine);
   }}>
     <Popover.Trigger asChild>
-      <button type="button" className="chat-usage" aria-label={main.length ? `${name} 구독 사용량: ${main.map((row) => `${row.label} ${percent(row.ratio)}`).join(", ")}${accountBadge ? ` · 계정 ${accountBadge}` : ""}` : `${name} 계정: ${activeAccount?.label ?? "시스템 기본"}`} title={main.length ? `${name} 구독 사용량 및 계정 전환` : `${name} 계정 전환`}>
+      <button type="button" className="chat-usage" aria-label={main.length ? `${name} 구독 사용량: ${main.map((row) => `${row.label} ${percent(row.ratio)}`).join(", ")}${accountBadge ? ` · 계정 ${accountBadge}` : ""}` : `${name} 계정: ${activeAccount?.label ?? "시스템 기본"}`} data-tooltip={main.length ? `${name} 구독 사용량 및 계정 전환` : `${name} 계정 전환`}>
         {(accountBadge || !main.length) && <span className="chat-usage-account"><User aria-hidden="true" /><span>{activeAccount?.label ?? "시스템 기본"}</span></span>}
         {main.map((row) => <span key={row.label} className="chat-usage-item" data-tone={toneOf(row.ratio)}>
           <span>{row.label}</span><span className="chat-usage-bar" aria-hidden="true"><i style={{ width: `${Math.round(row.ratio * 100)}%` }} /></span><b>{percent(row.ratio)}</b>

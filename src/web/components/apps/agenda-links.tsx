@@ -36,7 +36,7 @@ export function AgendaField({ target, frame }: { target: Target; frame?: (field:
   const field = <div className="agenda-links" data-busy={busy || undefined}>
     {some && <ul className="agenda-link-list" aria-label="관련 주제">
       {linked.map((item) => <li key={item.agenda.id} className="agenda-link" data-state={item.agenda.state}>
-        <button type="button" className="agenda-link-open" title={`Messenger에서 「${item.room.name}」 열기`} onClick={() => void openApp("messenger", { room: item.room.id })}>
+        <button type="button" className="agenda-link-open" data-tooltip={`Messenger에서 「${item.room.name}」 열기`} onClick={() => void openApp("messenger", { room: item.room.id })}>
           {item.agenda.state === "open" ? <CircleDot aria-hidden="true" /> : <CircleCheckBig aria-hidden="true" />}
           <span className="agenda-link-text"><strong>#{item.agenda.number} {item.agenda.title}</strong><small>{item.room.name}{item.agenda.state === "done" ? " · 끝남" : ""}</small></span>
         </button>
@@ -44,7 +44,7 @@ export function AgendaField({ target, frame }: { target: Target; frame?: (field:
         <PlannerSelect className="agenda-link-bot" ariaLabel={`주제 #${item.agenda.number}에서 이 자료의 담당 봇`} allLabel={NO_BOT} value={item.link.bot?.botId ?? ""}
           options={botOptions(rooms.find((room) => room.id === item.room.id), item.link.bot)}
           onValueChange={(bot) => void act(() => useAgendaLinks.getState().link(item.room.id, item.agenda.id, { ...target, bot: bot || null }))} />
-        <button type="button" className="agenda-link-remove" aria-label={`주제 #${item.agenda.number} ${item.agenda.title}에서 빼기`} title="이 주제에서 빼기" disabled={busy}
+        <button type="button" className="agenda-link-remove" aria-label={`주제 #${item.agenda.number} ${item.agenda.title}에서 빼기`} data-tooltip="이 주제에서 빼기" disabled={busy}
           onClick={() => void act(() => useAgendaLinks.getState().unlink(item.room.id, item.agenda.id, { kind: target.kind, id: target.id }))}><X aria-hidden="true" /></button>
       </li>)}
     </ul>}
@@ -84,7 +84,7 @@ function AgendaPicker({ open, target, linked, onClose }: { open: boolean; target
   const shown = rooms.filter((item) => hit(`${item.name} ${item.space?.name ?? ""}`));
   return <PickerDialog open={open} title="주제에 잇기" placeholder={id ? "주제 검색" : "대화방 검색"} onClose={onClose} query={query} setQuery={setQuery} head={id && room ? <div className="agenda-picker-head">
     {rooms.length > 1 && <Button type="button" variant="ghost" size="icon-xs" aria-label="다른 대화방 고르기" onClick={() => { setPicked(null); setQuery(""); setBot(""); }}><ArrowLeft aria-hidden="true" /></Button>}
-    <strong title={room.name}>{room.name}</strong>
+    <strong data-tooltip={room.name}>{room.name}</strong>
     <span className="agenda-link-role" aria-hidden="true">담당</span>
     <PlannerSelect ariaLabel="담당 봇" allLabel={NO_BOT} value={bot} options={botOptions(room)} onValueChange={setBot} />
     {issue && <p className="cal-error" role="alert">{issue}</p>}
@@ -118,7 +118,7 @@ export function AgendaMark({ kind, id }: { kind: ChatRoomLinkKind; id: string })
   const linked = useAgendasOf(kind, id);
   if (!linked.length) return null;
   const names = botNamesOf(linked), Icon = names.length ? Bot : MessagesSquare;
-  return <span className="agenda-mark" title={linked.map((item) => `${item.room.name} 주제 #${item.agenda.number} ${item.agenda.title}${item.link.bot ? ` · 담당 ${item.link.bot.name}` : ""}`).join("\n")}>
+  return <span className="agenda-mark" data-tooltip={linked.map((item) => `${item.room.name} 주제 #${item.agenda.number} ${item.agenda.title}${item.link.bot ? ` · 담당 ${item.link.bot.name}` : ""}`).join("\n")}>
     <Icon aria-hidden="true" /><span>{names.length ? `${names[0]}${names.length > 1 ? ` 외 ${names.length - 1}` : ""}` : `주제 ${linked.length}`}</span></span>;
 }
 

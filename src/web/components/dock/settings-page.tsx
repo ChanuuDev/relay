@@ -257,11 +257,11 @@ function PinRow({ pin, pins, editing, over, drop }: { pin: DockPin; pins: DockPi
       <PinIcon pin={pin} className="dockset-icon" />
       <NameInput key={name} inputRef={input} name={name} save={(value) => tellApp({ type: "rename", id: pin.id, name: value })} />
       <small>{KINDS[pin.kind]}{pin.kind === "group" ? ` · ${pin.items.length}개` : ""}</small>
-      <button type="button" className="dockset-tool" aria-label={`${name} 빼기`} title="독바에서 빼기" onClick={() => tellApp({ type: "remove", id: pin.id })}><X aria-hidden="true" /></button>
+      <button type="button" className="dockset-tool" aria-label={`${name} 빼기`} data-tooltip="독바에서 빼기" onClick={() => tellApp({ type: "remove", id: pin.id })}><X aria-hidden="true" /></button>
     </div>
     {pin.kind === "group" && <div className="dockset-inside">
       {pin.items.map((leaf) => <span key={leaf.id} className="dockset-chip"><PinIcon pin={leaf} className="dockset-icon" />{pinName(leaf)}
-        <button type="button" aria-label={`${pinName(leaf)} 꺼내기`} title="폴더에서 꺼내기" onClick={() => tellApp({ type: "put", id: leaf.id, into: null })}><X aria-hidden="true" /></button></span>)}
+        <button type="button" aria-label={`${pinName(leaf)} 꺼내기`} data-tooltip="폴더에서 꺼내기" onClick={() => tellApp({ type: "put", id: leaf.id, into: null })}><X aria-hidden="true" /></button></span>)}
       {free.length > 0 && <Select value="" onValueChange={(app) => tellApp({ type: "app", app, into: pin.id })}>
         <SelectTrigger size="sm" className="dockset-put" aria-label={`${name}에 앱 넣기`}><SelectValue placeholder="＋ 앱 넣기" /></SelectTrigger>
         <SelectContent>{free.map((id) => <SelectItem key={id} value={id}>{APPS[id].title}</SelectItem>)}</SelectContent>

@@ -62,7 +62,7 @@ export function TintRow({ role, label }: { role: TintRole; label: string }) {
   return <div className="settings-row tint-row">
     <span id={`tint-${role}-label`}>{label}</span>
     <div className="tint-field" role="radiogroup" aria-labelledby={`tint-${role}-label`}>
-      <div className="tint-swatches">{TINTS.map((tint) => <label key={tint.id} className="tint-swatch" data-tint={tint.id} title={tint.label}>
+      <div className="tint-swatches">{TINTS.map((tint) => <label key={tint.id} className="tint-swatch" data-tint={tint.id} data-tooltip={tint.label}>
         <input type="radio" name={`tint-${role}`} value={tint.id} aria-label={tint.label} checked={value === tint.id} onChange={() => setPalette({ [role]: tint.id })} />
         <span aria-hidden="true"><Check /></span>
       </label>)}</div>

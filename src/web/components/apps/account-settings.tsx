@@ -209,8 +209,8 @@ function EngineAccountCard({ engine, view, onError }: { engine: NativeBotEngine;
           </span>
         </button>
         {!account.system && <div className="account-row-tools">
-          <button type="button" className="chat-icon-button" aria-label={`${account.label} 이름 바꾸기`} title="이름 바꾸기" disabled={busy} onClick={() => { setEditingId(account.id); setEditingLabel(account.label); }}><Pencil aria-hidden="true" /></button>
-          <button type="button" className="chat-icon-button" aria-label={`${account.label} 삭제`} title={account.currentOs ? "현재 OS 활성 계정은 삭제할 수 없습니다" : "계정 삭제"} disabled={busy || Boolean(account.currentOs)} onClick={() => void remove(account)}><Trash2 aria-hidden="true" /></button>
+          <button type="button" className="chat-icon-button" aria-label={`${account.label} 이름 바꾸기`} data-tooltip="이름 바꾸기" disabled={busy} onClick={() => { setEditingId(account.id); setEditingLabel(account.label); }}><Pencil aria-hidden="true" /></button>
+          <button type="button" className="chat-icon-button" aria-label={`${account.label} 삭제`} data-tooltip={account.currentOs ? "현재 OS 활성 계정은 삭제할 수 없습니다" : "계정 삭제"} disabled={busy || Boolean(account.currentOs)} onClick={() => void remove(account)}><Trash2 aria-hidden="true" /></button>
         </div>}
       </div>)}
     </div>

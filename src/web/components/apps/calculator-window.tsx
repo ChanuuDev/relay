@@ -244,7 +244,7 @@ export function CalculatorWindow({ copy }: { copy: (value: string) => void }) {
     : sync === "saving" ? "저장 중…" : sync === "offline" ? "저장 대기 · 다시 시도 중" : sync === "rejected" ? "저장 실패" : "Relay DB에 저장됨";
 
   return <Window id="calculator" bodyClassName="calculator-body" header={
-    <WindowTitleBar id="calculator" right={mobile ? undefined :
+    <WindowTitleBar id="calculator" icons={mobile ? undefined :
       <Button type="button" variant="ghost" size="icon-sm" className="calc-history-toggle" aria-label="기록" title="기록 보기" aria-pressed={showSide}
         onClick={() => { if (narrow) setPane(pane === "pad" ? "history" : "pad"); else setView((current) => ({ ...current, history: !current.history })); }}>
         <History aria-hidden="true" /></Button>} />}>
@@ -263,7 +263,7 @@ export function CalculatorWindow({ copy }: { copy: (value: string) => void }) {
           {groups.length ? groups.map((group) => <section key={group.label} className="calc-day" aria-label={group.label}>
             <h3>{group.label}</h3>
             {group.items.map((item) => <button key={item.id} type="button" className="calc-entry" data-id={item.id}
-              title={`${timeFormat.format(item.createdAt)} · 눌러서 결과 넣기`}
+              data-tooltip={`${timeFormat.format(item.createdAt)} · 눌러서 결과 넣기`}
               onClick={() => putResult(item)} onKeyDown={(event) => onEntryKey(event, item)}
               onContextMenu={(event) => { event.preventDefault(); openMenu(item, event.clientX, event.clientY); }}
               data-menu={menu?.item.id === item.id && !menuLeaving ? "" : undefined}>

@@ -194,8 +194,8 @@ function TextView({ doc, tools, say }: { doc: ViewerDoc; tools: ReactNode; say: 
   return <>
     <Tools>
       {markdown && <div className="files-segment" role="radiogroup" aria-label="보기 방식">
-        <button type="button" role="radio" aria-checked={effective === "rich"} disabled={!richAllowed} title={editing ? "편집 중에는 원문으로 봅니다" : richAllowed ? "서식 보기" : "파일이 너무 커서 원문으로만 봅니다"} onClick={() => setMode("rich")}>서식</button>
-        <button type="button" role="radio" aria-checked={effective === "source"} title="원문 보기" onClick={() => setMode("source")}>원문</button>
+        <button type="button" role="radio" aria-checked={effective === "rich"} disabled={!richAllowed} data-tooltip={editing ? "편집 중에는 원문으로 봅니다" : richAllowed ? "서식 보기" : "파일이 너무 커서 원문으로만 봅니다"} onClick={() => setMode("rich")}>서식</button>
+        <button type="button" role="radio" aria-checked={effective === "source"} data-tooltip="원문 보기" onClick={() => setMode("source")}>원문</button>
       </div>}
       {!mobile && <>
         <Button type="button" variant="ghost" size="icon-sm" aria-label="줄 바꿈" title="줄 바꿈" aria-pressed={wrap} disabled={effective === "rich"} onClick={() => setWrap((now) => !now)}><WrapText aria-hidden="true" /></Button>
@@ -222,7 +222,7 @@ function TextView({ doc, tools, say }: { doc: ViewerDoc; tools: ReactNode; say: 
     </div>
     <footer className="viewer-status" aria-live="polite">
       <span>{editing && <span className="viewer-editing" data-dirty={dirty ? "" : undefined}>{dirty ? "수정됨" : "편집 중"}</span>}{language ? `${language.label} · ` : ""}{stats ? `줄 ${stats.lines.toLocaleString("ko-KR")} · 글자 ${stats.chars.toLocaleString("ko-KR")}` : state.status === "loading" ? "불러오는 중…" : "읽을 수 없음"}{editing && state.encoding ? ` · ${ENCODING_LABELS[state.encoding]} · ${eol === "\r\n" ? "CRLF" : "LF"}` : ""}{size !== null ? ` · ${formatSize(size)}` : ""}{modified ? ` · ${formatDate(modified)}` : ""}</span>
-      <span className="viewer-status-side" title={doc.path}>{doc.path}</span>
+      <span className="viewer-status-side" data-tooltip={doc.path}>{doc.path}</span>
     </footer>
     <ConfirmDialog open={ask !== null} icon={<FilePen />}
       title={ask?.kind === "conflict" ? "다른 곳에서 파일이 바뀌었습니다" : "저장하지 않은 변경 사항이 있습니다"}

@@ -89,7 +89,7 @@ function TopBar({ app }: { app: AppId }) {
     </div>
     <div className="m-title">
       <h1 className="sr-only">{heading?.title || name}</h1>
-      <button type="button" aria-label="Relay 홈" title={heading?.title || name} onClick={() => showHome()}>{name}
+      <button type="button" aria-label="Relay 홈" data-tooltip={heading?.title || name} onClick={() => showHome()}>{name}
         {unread > 0 && <span className="m-dot" role="img" aria-label={`새 회신 ${unread}건`} />}</button>
     </div>
     <button type="button" id="m-open-right" className="m-round" aria-label="상세 열기" aria-haspopup="dialog" onClick={() => openPanel("right")}><PanelRight aria-hidden="true" /></button>

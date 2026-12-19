@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowLeft, Check, DraftingCompass, KanbanSquare, ListTodo, Paperclip, Search, Workflow, X } from "lucide-react";
 import { Window } from "../desktop/window";
-import { WindowTitleBar } from "../desktop/window-title-bar";
 import { SplitView } from "../desktop/split-view";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
@@ -80,14 +79,7 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
     <MobileTasks all={all} visible={visible} projects={projects} bundles={bundles} ready={status === "ready"} onAdd={add} copy={copy}
       filters={{ view, setView, query, setQuery, project, setProject, agent, setAgent, bundle, setBundle }} />
   </Window>;
-  return <Window id="tasks" bodyClassName="planner-body" header={<WindowTitleBar id="tasks" right={
-    all.length > 0 ? <div className="planner-title-summary" aria-hidden="true">
-      <span className="planner-summary-dot" data-status="doing" />
-      <span>진행 중 {counts.open}</span>
-      <span className="planner-summary-sep">·</span>
-      <span>완료 {counts.done}</span>
-    </div> : undefined
-  } />}>
+  return <Window id="tasks" bodyClassName="planner-body">
     <AgendaWatch />
     <PlannerNotice />
     <SplitView name="tasks" label="Task 목록" className="tasks-layout" data-pane={pane} defaultWidth={360} minWidth={280} maxWidth={560} minMain={340} side={
@@ -121,15 +113,15 @@ export function TasksWindow({ copy }: { copy: (value: string) => void }) {
               <span className="tasks-row-title" data-empty={task.title.trim() ? undefined : ""}>{taskLabel(task)}</span>
               <span className="tasks-row-meta">
                 <span className="planner-status-tag" data-status={task.status}><StatusDot status={task.status} />{TASK_STATUS_LABELS[task.status]}</span>
-                {task.board && <span className="tasks-row-flag" title="업무 보드에 있음"><KanbanSquare aria-hidden="true" /></span>}
+                {task.board && <span className="tasks-row-flag" data-tooltip="업무 보드에 있음"><KanbanSquare aria-hidden="true" /></span>}
                 {task.project.trim() && <span className="planner-project">{task.project.trim()}</span>}
-                {task.notes.length > 0 && <span className="tasks-row-flag" title={`첨부 메모 ${task.notes.length}개`}><Paperclip aria-hidden="true" />{task.notes.length}</span>}
+                {task.notes.length > 0 && <span className="tasks-row-flag" data-tooltip={`첨부 메모 ${task.notes.length}개`}><Paperclip aria-hidden="true" />{task.notes.length}</span>}
                 <AgendaMark kind="task" id={task.id} />
-                {task.design ? <span className="planner-bundle-tag" title={`설계 메모: ${bundleLabels.get(bundleKey("design", task.design)) ?? ""}`}><DraftingCompass aria-hidden="true" /><span>{bundleLabels.get(bundleKey("design", task.design))}</span></span>
-                  : task.blueprint ? <span className="planner-bundle-tag" title={`블루프린트: ${bundleLabels.get(bundleKey("blueprint", task.blueprint)) ?? ""}`}><Workflow aria-hidden="true" /><span>{bundleLabels.get(bundleKey("blueprint", task.blueprint))}</span></span> : null}
+                {task.design ? <span className="planner-bundle-tag" data-tooltip={`설계 메모: ${bundleLabels.get(bundleKey("design", task.design)) ?? ""}`}><DraftingCompass aria-hidden="true" /><span>{bundleLabels.get(bundleKey("design", task.design))}</span></span>
+                  : task.blueprint ? <span className="planner-bundle-tag" data-tooltip={`블루프린트: ${bundleLabels.get(bundleKey("blueprint", task.blueprint)) ?? ""}`}><Workflow aria-hidden="true" /><span>{bundleLabels.get(bundleKey("blueprint", task.blueprint))}</span></span> : null}
               </span>
             </span>
-            {task.provider && <span className="tasks-row-agent" title={agentLabel(task.provider)}><ProviderMark provider={task.provider} size={18} /></span>}
+            {task.provider && <span className="tasks-row-agent" data-tooltip={agentLabel(task.provider)}><ProviderMark provider={task.provider} size={18} /></span>}
           </li>)}
         </ul> : <div className="planner-empty">
           <span className="planner-empty-icon"><ListTodo aria-hidden="true" /></span>

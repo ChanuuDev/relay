@@ -88,7 +88,7 @@ export function ConnectorSettings() {
       <div className="account-engine-head">
         <span className="connector-mark" aria-hidden="true"><KeyRound /></span>
         <strong>Google</strong>
-        {app?.configured ? <Badge variant="outline" title="등록한 OAuth 클라이언트 ID의 끝자리">클라이언트 {app.hint}</Badge> : <Badge variant="outline" className="connector-warn">OAuth 클라이언트 없음</Badge>}
+        {app?.configured ? <Badge variant="outline" data-tooltip="등록한 OAuth 클라이언트 ID의 끝자리">클라이언트 {app.hint}</Badge> : <Badge variant="outline" className="connector-warn">OAuth 클라이언트 없음</Badge>}
         {!browserMode && <div className="account-engine-actions">
           {app?.configured && CONNECTOR_SERVICES.map((service) => {
             const Icon = SERVICE_ICONS[service];
@@ -141,9 +141,9 @@ export function ConnectorSettings() {
             </span>
             {account.state === "expired" && <span className="connector-expired"><AlertTriangle aria-hidden="true" />다시 연결 필요</span>}
             <div className="account-row-tools">
-              <button type="button" className="chat-icon-button" aria-label={`${account.label} 이름 바꾸기`} title="이름 바꾸기" disabled={busy} onClick={() => setEditing({ id: account.id, label: account.label })}><Pencil aria-hidden="true" /></button>
-              {!browserMode && <button type="button" className="chat-icon-button" aria-label={`${account.label} 다시 연결`} title="동의를 다시 받습니다" disabled={busy || Boolean(pending) || !app?.configured} onClick={() => void start(account.service, account)}><RotateCw aria-hidden="true" /></button>}
-              <button type="button" className="chat-icon-button" aria-label={`${account.label} 지우기`} title="계정 지우기" disabled={busy} onClick={(event) => { removeRef.current = event.currentTarget; setRemoving(account); }}><Trash2 aria-hidden="true" /></button>
+              <button type="button" className="chat-icon-button" aria-label={`${account.label} 이름 바꾸기`} data-tooltip="이름 바꾸기" disabled={busy} onClick={() => setEditing({ id: account.id, label: account.label })}><Pencil aria-hidden="true" /></button>
+              {!browserMode && <button type="button" className="chat-icon-button" aria-label={`${account.label} 다시 연결`} data-tooltip="동의를 다시 받습니다" disabled={busy || Boolean(pending) || !app?.configured} onClick={() => void start(account.service, account)}><RotateCw aria-hidden="true" /></button>}
+              <button type="button" className="chat-icon-button" aria-label={`${account.label} 지우기`} data-tooltip="계정 지우기" disabled={busy} onClick={(event) => { removeRef.current = event.currentTarget; setRemoving(account); }}><Trash2 aria-hidden="true" /></button>
             </div>
           </li>;
         })}

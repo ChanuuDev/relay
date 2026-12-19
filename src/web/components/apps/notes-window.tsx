@@ -449,7 +449,7 @@ export function NotesWindow() {
         }}><Ellipsis aria-hidden="true" /></Button>
     </div>;
 
-  return <Window id="notes" bodyClassName="notes-body" header={mobile ? null : <WindowTitleBar id="notes" right={tools} />}>
+  return <Window id="notes" bodyClassName="notes-body" header={mobile ? null : <WindowTitleBar id="notes" icons={tools} />}>
     <input ref={fileRef} id="notes-import-file" type="file" accept=".json,application/json" hidden onChange={importFile} />
     <input ref={uploadRef} id="notes-upload-file" type="file" multiple hidden onChange={uploadPicked} />
     {mobile && <NoteInfo items={items} current={current} entries={actions} graph={graphOpen} onOpen={(id) => { closeGraph(true); open(id); }} />}
@@ -595,7 +595,7 @@ function NoteTabs({ items, tabs, selected, onOpen, onClose, onMove, onMenu }: {
       const active = id === selected;
       const path = [...pathOf(items, note.parentId).map((folder) => folder.name), label].join(" › ");
       return <div key={id} className="notes-tab" data-active={active ? "" : undefined} data-dragging={dragging === id ? "" : undefined}
-        data-drop={dropAt === index ? "before" : dropAt === index + 1 && index === shown.length - 1 ? "after" : undefined} title={path} draggable
+        data-drop={dropAt === index ? "before" : dropAt === index + 1 && index === shown.length - 1 ? "after" : undefined} data-tooltip={path} draggable
         onDragStart={(event) => { event.dataTransfer.setData(TAB_DRAG, id); event.dataTransfer.setData("text/plain", label); event.dataTransfer.effectAllowed = "move"; setDragging(id); }}
         onDragEnd={() => { setDragging(null); setDropAt(null); }} onDragOver={(event) => placeOver(event, index)} onDrop={drop}
         // 가운데 단추로 닫는다(누르는 순간의 자동 스크롤은 막는다).
@@ -604,7 +604,7 @@ function NoteTabs({ items, tabs, selected, onOpen, onClose, onMove, onMenu }: {
         onContextMenu={(event) => { event.preventDefault(); onMenu(id, event.clientX, event.clientY); }}>
         <button type="button" role="tab" id={tabId(id)} className="notes-tab-open" aria-selected={active} tabIndex={id === focusable ? 0 : -1}
           onClick={() => onOpen(id)}><span className="notes-tab-label">{label}</span></button>
-        <button type="button" className="notes-tab-close" aria-label={`‘${label}’ 탭 닫기`} title="탭 닫기" tabIndex={-1}
+        <button type="button" className="notes-tab-close" aria-label={`‘${label}’ 탭 닫기`} data-tooltip="탭 닫기" tabIndex={-1}
           onClick={() => onClose([id])}><X aria-hidden="true" /></button>
       </div>;
     })}
@@ -618,7 +618,7 @@ function SyncStatus({ status, sync }: { status: NotesStatus; sync: NotesSync }) 
     : sync === "offline" ? "서버에 저장하지 못했습니다. 변경은 이 브라우저에 남겨 두었다가 연결되면 다시 저장합니다."
     : sync === "rejected" ? "서버가 마지막 변경을 받지 않았습니다. 다시 고치면 다시 저장을 시도합니다." : null;
   if (!text) return null;
-  return <div className="notes-status" role="alert" title={text}><TriangleAlert aria-hidden="true" /><span>{text}</span></div>;
+  return <div className="notes-status" role="alert" data-tooltip={text}><TriangleAlert aria-hidden="true" /><span>{text}</span></div>;
 }
 
 /** 끌어 놓을 자리. zone은 행의 위쪽(before)·아래쪽(after) 가장자리 또는 폴더 가운데(inside)이고, parentId·index가 실제로 들어갈 곳이다. */
@@ -836,7 +836,7 @@ function NotesTree({ items, map, counts, expanded, selected, onOpen, onMenu, onD
             : <Icon className="tree-icon" aria-hidden="true" />}
           {renaming === item.id ? <RenameField item={item} /> : <span className="tree-label">{labelOf(item)}</span>}
           {item.kind === "folder" && renaming !== item.id && <span className="tree-count" aria-hidden="true">{counts.get(item.id) || ""}</span>}
-          {renaming !== item.id && <span className="tree-more" aria-hidden="true" title="더 보기"
+          {renaming !== item.id && <span className="tree-more" aria-hidden="true" data-tooltip="더 보기"
             onClick={(event) => { event.stopPropagation(); select(item.id); const rect = event.currentTarget.getBoundingClientRect(); onMenu(item.id, rect.left, rect.bottom + 4); }}><Ellipsis /></span>}
         </div>
       </li>;
@@ -951,7 +951,7 @@ function RelatedHandle({ label, list, pane, height, onResize }: {
   };
   return <div className="notes-related-handle" role="separator" tabIndex={0} aria-orientation="horizontal" aria-controls={RELATED_ID} aria-label={`${label} 높이 조절`}
     aria-valuemin={RELATED_MIN} aria-valuemax={shown.max} aria-valuenow={shown.now} aria-valuetext={height === null ? "내용에 맞춤" : `${shown.now}px`}
-    title="끌어서 높이 조절 · 두 번 눌러 내용에 맞춤" data-dragging={dragging ? "" : undefined}
+    data-tooltip="끌어서 높이 조절 · 두 번 눌러 내용에 맞춤" data-dragging={dragging ? "" : undefined}
     onPointerDown={(event) => {
       if (event.button !== 0) return;
       const { now, max } = measure();

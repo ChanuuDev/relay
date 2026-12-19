@@ -49,7 +49,7 @@ export function ConnectorsPanel({ bot }: { bot: NativeBotView }) {
                 <span className="botset-actions" role="group" aria-label={`${account.label}에서 허용할 일`}>
                   {account.actions.map((action) => {
                     const checked = on.includes(action), name = connectorActionLabel(account.service, action);
-                    return <label key={action} className="botset-action" data-on={checked || undefined} data-disabled={busy || undefined} title={CONNECTOR_ACTION_HINTS[account.service][action]}>
+                    return <label key={action} className="botset-action" data-on={checked || undefined} data-disabled={busy || undefined} data-tooltip={CONNECTOR_ACTION_HINTS[account.service][action]}>
                       <input type="checkbox" checked={checked} disabled={busy} aria-label={`${account.label} ${name} 허용`} onChange={() => void flip(account, action)} />
                       {checked && <Check aria-hidden="true" />}{name}
                     </label>;

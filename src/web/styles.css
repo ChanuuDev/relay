@@ -66,6 +66,10 @@
   --selected: color-mix(in srgb, var(--primary) 16%, transparent); --selected-inactive: rgba(0, 0, 0, .07);
   --system-green: #28c840; --system-yellow: #febc2e; --system-red: #ff5f57;
   --status-working: #0a7cff; --status-blocked: #d70015; --status-handoff: #b25e00; --status-done: #1a8a3c; --stale: #b25e00;
+  /* 채팅·메모와 같은 데스크톱 창 제목 표시줄 */
+  --titlebar-height: 52px; --titlebar-gap: 12px; --titlebar-inset-start: 16px; --titlebar-inset-end: 12px;
+  --titlebar-app-size: 20px; --titlebar-title-gap: 6px; --titlebar-icon-gap: 2px;
+  --titlebar-button-size: 28px; --titlebar-icon-size: 15px; --titlebar-control-width: 30px; --titlebar-control-icon: 14px;
   --titlebar: #f5f5f7; --sidebar: #f7f7f9;
   --terminal-bg: #1c1c1e; --terminal-fg: #e5e5ea; --terminal-prompt: #30d158;
   --wp-sky-1: #a8d3ff; --wp-sky-2: #e6f0ff; --wp-glow: #ffd2a8;
@@ -277,7 +281,7 @@ html[data-environment="staging"][data-dock-window] body::before, html[data-envir
 html[data-environment="staging"][data-dock-window] .material-dock { border-color: #ea580c; }
 .relay-caption { position: fixed; top: 0; right: 0; display: flex; z-index: 2147483647; color: var(--foreground); }
 .relay-caption button { width: 46px; height: 32px; display: grid; place-items: center; background: transparent; color: inherit; border: 0; }
-body:has([data-popout-titlebar]) .relay-caption button { height: 52px; }
+body:has([data-popout-titlebar]) .relay-caption button { height: var(--titlebar-height); }
 .relay-caption button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 .relay-caption button:last-child:hover { background: #c42b1c; color: white; }
 .relay-caption button:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
@@ -377,7 +381,7 @@ body[data-window-dragging] .window-frame { transition: none; }
 .window[data-popout] { inset: 0; }
 .window[data-popout] .window-frame { border: 0; border-radius: 0; box-shadow: none; }
 /* 제목 표시줄을 숨긴 창(Windows 앱·설치한 앱)에서는 상단바가 제목 표시줄이다. 창 조작 버튼 자리를 비우고, 빈 곳을 잡아 창을 옮긴다. */
-html[data-titlebar] .titlebar[data-popout-titlebar] { min-height: max(52px, var(--menubar-height)); padding-left: calc(var(--titlebar-left) + 16px); padding-right: calc(var(--titlebar-right) + 10px);
+html[data-titlebar] .titlebar[data-popout-titlebar] { min-height: max(var(--titlebar-height), var(--menubar-height)); padding-left: calc(var(--titlebar-left) + var(--titlebar-inset-start)); padding-right: calc(var(--titlebar-right) + var(--titlebar-inset-end));
   -webkit-app-region: drag; app-region: drag; }
 html[data-titlebar] .titlebar[data-popout-titlebar] :is(button, input, select, textarea, label, a, [role="button"], [role="group"], [role="radiogroup"], [role="tablist"], [role="combobox"]),
 html[data-titlebar] [data-shell="popout"] :is(.desktop-menu, .material-menu, [role="menu"], [role="dialog"]) { -webkit-app-region: no-drag; app-region: no-drag; }
@@ -395,8 +399,13 @@ html[data-titlebar] [data-shell="popout"] :is(.desktop-menu, .material-menu, [ro
 }
 
 /* 창 상단바와 조작 버튼 */
-.titlebar { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--border); user-select: none; }
-.window-title { display: flex; align-items: center; gap: 6px; font-size: var(--fs-13); font-weight: 600; line-height: var(--lh-20); white-space: nowrap; }
+.titlebar { display: flex; align-items: center; flex: none; gap: var(--titlebar-gap); min-height: var(--titlebar-height); padding: 0 var(--titlebar-inset-end) 0 var(--titlebar-inset-start); border-bottom: 1px solid var(--border); user-select: none; }
+.window-title { display: flex; align-items: center; min-width: 0; gap: var(--titlebar-title-gap); font-size: var(--fs-13); font-weight: 600; line-height: var(--lh-20); white-space: nowrap; }
+.window-title .app-icon { flex: none; width: var(--titlebar-app-size); height: var(--titlebar-app-size); }
+.window-caption { overflow: hidden; text-overflow: ellipsis; }
+.window-tools { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px var(--titlebar-inset-start); border-bottom: 1px solid var(--border); }
+.window-tools > .titlebar-right { margin-left: auto; min-width: 0; }
+.window-tools:not(:has(.window-toolbar)):has(.viewer-tools:empty) { display: none; }
 .window-toolbar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .window-toolbar [data-slot="button"][data-variant="default"] { background: color-mix(in srgb, var(--foreground) 12%, transparent); color: var(--foreground); font-weight: 600; border: 1px solid var(--glass-control-border); }
 /* 상단바에서 켜 둔 단추(상세 필터를 연 상태)는 불투명 회색 대신 시스템 블루 틴트의 유리 알약으로 보인다. */
@@ -404,14 +413,16 @@ html[data-titlebar] [data-shell="popout"] :is(.desktop-menu, .material-menu, [ro
   border: 1px solid color-mix(in srgb, var(--primary) 32%, transparent); }
 .window-toolbar [data-slot="button"][data-variant="secondary"]:hover { background: color-mix(in srgb, var(--primary) 24%, transparent); }
 .window-toolbar [data-slot="button"][data-variant="default"]:hover { background: color-mix(in srgb, var(--foreground) 18%, transparent); }
-.titlebar-actions { margin-left: auto; display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.titlebar-actions { margin-left: auto; display: flex; align-items: center; gap: var(--titlebar-gap); flex-shrink: 0; }
 .titlebar-right { display: flex; align-items: center; gap: 8px; }
-.window-controls { display: flex; align-items: center; gap: 2px; padding-left: 12px; border-left: 1px solid var(--glass-control-border); }
-.window-popout[data-slot="button"] { width: 28px; height: 28px; margin-right: -6px; border-radius: var(--radius-control); color: inherit; }
-.window-popout[data-slot="button"] svg { width: 15px; height: 15px; }
-.window:not([data-focused]) .window-popout[data-slot="button"] { color: var(--glass-text-muted); }
-.window-control { display: grid; place-items: center; width: 30px; height: 28px; border: 1px solid transparent; border-radius: var(--radius-control); color: inherit; cursor: pointer; transition: background-color .12s ease-out, color .12s ease-out; }
-.window-control svg { width: 14px; height: 14px; }
+.window-controls { display: flex; align-items: center; gap: var(--titlebar-icon-gap); padding-left: var(--titlebar-gap); border-left: 1px solid var(--glass-control-border); }
+.titlebar-icons, .titlebar-icons > [role="group"] { display: flex; align-items: center; gap: var(--titlebar-icon-gap); }
+.window-popout[data-slot="button"] { margin-right: calc(var(--titlebar-gap) / -2); }
+.titlebar-icons [data-slot="button"], .window-popout[data-slot="button"] { width: var(--titlebar-button-size); height: var(--titlebar-button-size); border-radius: var(--radius-control); color: inherit; }
+.titlebar-icons [data-slot="button"] svg, .window-popout[data-slot="button"] svg { width: var(--titlebar-icon-size); height: var(--titlebar-icon-size); }
+.window:not([data-focused]) .titlebar-icons [data-slot="button"], .window:not([data-focused]) .window-popout[data-slot="button"] { color: var(--glass-text-muted); }
+.window-control { display: grid; place-items: center; width: var(--titlebar-control-width); height: var(--titlebar-button-size); border: 1px solid transparent; border-radius: var(--radius-control); color: inherit; cursor: pointer; transition: background-color .12s ease-out, color .12s ease-out; }
+.window-control svg { width: var(--titlebar-control-icon); height: var(--titlebar-control-icon); }
 .window-control:hover:not(:disabled) { background: var(--glass-control-hover); }
 .window-control:active:not(:disabled) { background: var(--glass-control-fill); }
 .window-control[data-window-action="close"]:is(:hover, :active) { background: var(--destructive); color: #fff; }
@@ -884,7 +895,7 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 /* ── 컨테이너 쿼리: 창 너비에 따른 세션 창 배치 ─────────────── */
 @container sessions (max-width: 899px) {
   .window[data-detail] .list-panel { display: none; }
-  .window[data-detail] .window-toolbar, .window[data-detail] .advanced-filters, .window[data-detail] .filter-chips { display: none; }
+  .window[data-detail] .window-tools, .window[data-detail] .advanced-filters, .window[data-detail] .filter-chips { display: none; }
   .window[data-detail] .title-list { display: none; }
   .window[data-detail] .title-detail { display: inline; }
   /* 좁은 창은 목록과 상세 중 하나만 보이므로 경계도 숨긴다. 패널 자체(#sessions-side·#sessions-main)를 감춰야 남은 쪽이 폭을 다 쓴다.
@@ -899,9 +910,9 @@ img.agent-avatar { background: transparent; object-fit: contain; }
   .window:not([data-detail]) .source-column, .window:not([data-detail]) .time-column { display: none; }
   .window:not([data-detail]) .compact-meta { display: flex; }
 }
-/* 상단바 툴바·필터의 줄바꿈과 여백 축소는 글자 크기 설정을 따르도록 em으로 잰다(13px에서 719px·519px까지). 목록·상세 배치는 px 그대로다. */
+/* 도구 줄·필터의 줄바꿈과 여백 축소는 글자 크기 설정을 따르도록 em으로 잰다(13px에서 719px·519px까지). 목록·상세 배치는 px 그대로다. */
 @container sessions (max-width: 55.31em) {
-  .titlebar { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
+  .window-tools { flex-wrap: wrap; }
   .window-toolbar { order: 3; flex-basis: 100%; }
   .advanced-filters { flex-wrap: wrap; }
   .advanced-filters > [data-slot="field"], .advanced-filters > .path-filter, .advanced-filters > .limit-filter { width: 100%; flex-basis: 100%; }
@@ -998,11 +1009,10 @@ html[data-keyboard] .window[data-popout] { top: var(--keyboard-top, 0px); bottom
 
 /* ── YouTube 창: 크롬처럼 안에서 여는 브라우저 창 ─────────────── */
 .window[data-window="youtube"] .window-frame { container: youtube / inline-size; }
-.window[data-window="youtube"] .titlebar { gap: 10px; }
 .browser-chrome { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .browser-nav { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
-.browser-nav [data-slot="button"], .browser-external { width: 28px; height: 28px; border-radius: var(--radius-control); color: inherit; }
-.browser-nav [data-slot="button"] svg, .browser-external svg { width: 15px; height: 15px; }
+.browser-nav [data-slot="button"] { width: 28px; height: 28px; border-radius: var(--radius-control); color: inherit; }
+.browser-nav [data-slot="button"] svg { width: 15px; height: 15px; }
 .browser-nav [data-slot="button"]:disabled, .browser-external:disabled { opacity: .3; }
 .window:not([data-focused]) .browser-nav [data-slot="button"], .window:not([data-focused]) .browser-external { color: var(--glass-text-muted); }
 /* 주소창은 크롬의 옴니박스처럼 알약 모양이고, 초점을 받으면 유리에서 불투명한 바탕으로 바뀐다. */
@@ -1059,10 +1069,7 @@ body[data-window-dragging] .browser-frame { pointer-events: none; }
 .recent-tile:hover .recent-remove, .recent-tile:focus-within .recent-remove { opacity: 1; }
 .recent-remove:hover { background: var(--destructive); border-color: transparent; color: #ffffff; transform: scale(1.08); }
 @media (hover: none) { .recent-remove { opacity: 1; width: 24px; height: 24px; top: -8px; right: -8px; } }
-/* 좁은 창에서는 주소창 줄이 제목 아래로 내려간다(13px에서 572px). */
 @container youtube (max-width: 44em) {
-  .window[data-window="youtube"] .titlebar { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
-  .window[data-window="youtube"] .window-toolbar { order: 3; flex-basis: 100%; }
   .start-page { padding: 32px 16px 24px; }
 }
 
@@ -1072,11 +1079,7 @@ body[data-window-dragging] .browser-frame { pointer-events: none; }
 .dark :is(.window[data-window="notes"], .m-slot[data-app="notes"], .graph-filters, .format-popover) { --notes-accent: #3dd0aa; }
 /* 창 바탕은 비워 두어 사이드바·상단바 유리 너머로 바탕화면이 비친다. 내용 쪽만 불투명하다. */
 .window[data-window="notes"] .window-frame { container: notes / inline-size; }
-.notes-tools { display: flex; align-items: center; gap: 2px; }
-.notes-tools [data-slot="button"] { width: 28px; height: 28px; border-radius: var(--radius-control); color: inherit; }
-.notes-tools [data-slot="button"] svg { width: 15px; height: 15px; }
 .notes-tools [data-slot="button"]:disabled { opacity: .3; }
-.window:not([data-focused]) .notes-tools [data-slot="button"] { color: var(--glass-text-muted); }
 .notes-body { position: relative; }
 .notes-layout { flex: 1; min-height: 0; display: flex; }
 
@@ -1372,7 +1375,7 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .note-diagram.is-editing, .ProseMirror-focused .note-diagram.ProseMirror-selectednode { box-shadow: 0 0 0 1.5px var(--notes-accent), 0 0 0 4.5px color-mix(in srgb, var(--notes-accent) 15%, transparent); }
 .note-diagram-preview { display: flex; flex-direction: column; align-items: center; gap: 12px; min-height: 76px; padding: 22px 20px; overflow-x: auto; justify-content: center;
   scrollbar-width: thin; }
-.note-diagram-preview[title] { cursor: pointer; }
+.note-diagram-preview[data-tooltip] { cursor: pointer; }
 .note-diagram-preview img { display: block; flex-shrink: 0; max-width: 100%; height: auto; border-radius: 0; transition: opacity .15s ease-out; }
 .note-diagram-message { margin: 0; font-size: var(--fs-12); line-height: 1.6; color: var(--muted-foreground); text-align: center; }
 .note-diagram[data-state="loading"] .note-diagram-message::before { content: ""; display: inline-block; width: 11px; height: 11px; margin: 0 8px -1px 0; border-radius: 50%;
@@ -1450,7 +1453,7 @@ canvas.md-stl:active { cursor: grabbing; }
 .dark .md-alert[data-alert="warning"] { --alert: #d29922; }
 .dark .md-alert[data-alert="caution"] { --alert: #f85149; }
 .md-alert-title { display: flex; align-items: center; gap: 7px; width: fit-content; font-size: var(--fs-13); font-weight: 650; line-height: 1.8; color: var(--alert); user-select: none; }
-.md-alert-title[title] { cursor: pointer; }
+.md-alert-title[data-tooltip] { cursor: pointer; }
 .md-alert-title svg { width: 15px; height: 15px; flex-shrink: 0; }
 .md-alert-body > :first-child { margin-top: 0; }
 .md-alert-body > * + * { margin-top: .5em; }
@@ -2075,7 +2078,6 @@ canvas.md-stl:active { cursor: grabbing; }
   --tone-image: #f472b6; --tone-video: #a78bfa; --tone-audio: #fb7c5c; --tone-archive: #d6a24a; --tone-sheet: #4ade80; --tone-slide: #fb923c; --tone-doc: #60a5fa; --tone-code: #94a3b8; }
 /* 창 바탕은 비워 두어 사이드바·상단바 유리 너머로 바탕화면이 비친다. 목록·미리 보기 쪽만 불투명하다. */
 .window[data-window="files"] .window-frame { container: files / inline-size; }
-.window[data-window="files"] .titlebar { gap: 10px; }
 .files-body { position: relative; }
 .files-chrome { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .files-chrome .browser-nav svg[data-spinning] { animation: browser-spin 1s linear infinite; }
@@ -2476,9 +2478,9 @@ form.files-path { flex: 1; min-width: 0; }
 @keyframes confirm-pop { from { opacity: 0; transform: scale(.94); } }
 @keyframes confirm-drop { to { opacity: 0; transform: scale(.97); } }
 
-/* 창 너비: 64em(13px에서 832px) 이하면 경로 줄이 제목 아래로 내려가 겹치지 않고, 46em(598px) 이하면 탐색 창을 숨긴다. 34em 이하면 찾기 칸도 숨긴다. */
+/* 창 너비: 64em(13px에서 832px) 이하면 경로 줄이 보기 도구 아래로 내려가 겹치지 않고, 46em(598px) 이하면 탐색 창을 숨긴다. 34em 이하면 찾기 칸도 숨긴다. */
 @container files (max-width: 64em) {
-  .window[data-window="files"] .titlebar { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
+  .window[data-window="files"] .window-tools { flex-wrap: wrap; }
   .window[data-window="files"] .window-toolbar { order: 3; flex-basis: 100%; }
 }
 @container files (max-width: 46em) {
@@ -2518,9 +2520,7 @@ form.files-path { flex: 1; min-width: 0; }
 .calc-layout[data-side="hidden"] #calculator-side, .calc-layout[data-main="hidden"] #calculator-main,
 .calc-layout:is([data-side="hidden"], [data-main="hidden"]) > .split-handle { display: none !important; }
 .calc-layout[data-main="hidden"] #calculator-side { flex: 1 1 auto !important; max-width: none !important; }
-.calc-history-toggle { width: 28px; height: 28px; border-radius: var(--radius-control); color: inherit; }
-.calc-history-toggle svg { width: 15px; height: 15px; }
-.calc-history-toggle[aria-pressed="true"] { background: var(--glass-control-fill); color: var(--primary); }
+.titlebar-icons .calc-history-toggle[aria-pressed="true"] { background: var(--glass-control-fill); color: var(--primary); }
 
 /* 기록: 날짜별 묶음, 표시창처럼 오른쪽 맞춤의 식(흐리게)과 결과(굵게) */
 .calc-history { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -2592,7 +2592,7 @@ form.files-path { flex: 1; min-width: 0; }
 .office-legend-item i { width: 8px; height: 8px; border-radius: 2px; }
 .office-legend-item b { font-weight: 600; color: var(--foreground); font-variant-numeric: tabular-nums; }
 @container office (max-width: 720px) { .office-legend-label { display: none; } .office-legend { gap: 9px; } }
-@container office (max-width: 520px) { .office-legend { display: none; } }
+@container office (max-width: 520px) { .window-tools { display: none; } }
 
 /* 말풍선: 컨셉 그림처럼 흰 종이에 굵은 남색 테두리, 아래로 꼬리. 위치는 매 프레임 transform으로 캐릭터 머리를 따라간다. */
 .office-bubble { position: absolute; left: 0; top: 0; z-index: 2; width: max-content; min-width: 188px; max-width: 272px; padding: 8px 11px 9px;
@@ -2768,8 +2768,6 @@ form.files-path { flex: 1; min-width: 0; }
 .planner-title-summary { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px; border-radius: var(--radius-control);
   background: var(--glass-control-fill); border: 1px solid var(--glass-control-border);
   font-size: var(--fs-11); font-weight: 500; color: var(--glass-text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.planner-summary-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--task-doing); }
-.planner-summary-sep { opacity: .45; }
 .planner-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 28px 20px; text-align: center;
   font-size: var(--fs-12); line-height: 1.6; color: var(--glass-text-muted); word-break: keep-all; text-wrap: pretty; }
 .planner-empty > svg { width: 30px; height: 30px; margin-bottom: 6px; opacity: .55; stroke-width: 1.5px; }
@@ -3049,9 +3047,6 @@ form.files-path { flex: 1; min-width: 0; }
   .planner-fields > dt { padding-top: 6px; }
   .planner-status-pill { display: none; }
 }
-@container tasks (max-width: 30em) {
-  .window[data-window="tasks"] .planner-title-summary { display: none; }
-}
 
 /* ── 업무(칸반) (세션 창 조합: 좌 불투명 보드 + 우 유리 인벤토리) ── */
 .board-layout { flex: 1; min-height: 0; display: flex; }
@@ -3143,6 +3138,7 @@ form.files-path { flex: 1; min-width: 0; }
 @container board (max-width: 60em) {
   .board-scope .planner-select-trigger[data-slot="select-trigger"] { max-width: 9em; }
 }
+@container board (width > 44em) { .window-tools:has(.planner-pane-toggle:only-child) { display: none; } }
 @container board (max-width: 44em) {
   .planner-pane-toggle { display: inline-flex; }
   .board-title-summary { display: none; }
@@ -3424,31 +3420,27 @@ form.files-path { flex: 1; min-width: 0; }
 :is(.window[data-window="blueprint"], .m-slot[data-app="blueprint"]) { --notes-accent: #0f9478; }
 .dark :is(.window[data-window="blueprint"], .m-slot[data-app="blueprint"]) { --notes-accent: #3dd0aa; }
 .window[data-window="blueprint"] .window-frame { container: blueprint / inline-size; }
-.window[data-window="blueprint"] .titlebar { position: relative; container: bp-titlebar / inline-size; }
+.window[data-window="blueprint"] .window-tools { position: relative; container: bp-toolbar / inline-size; }
 .window[data-window="blueprint"] .window-toolbar { justify-content: center; }
 .bp-window-body { position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .bp-title-tools { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
 .bp-mode-tabs { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--radius-control); background: var(--glass-control-fill); box-shadow: inset 0 0 0 1px var(--glass-control-border); flex-shrink: 0; }
-.window[data-window="blueprint"] .bp-mode-tabs:not([data-view="canvas"]) { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-@container bp-titlebar (min-width: 1620px) {
-  .window[data-window="blueprint"] .bp-mode-tabs { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+@container bp-toolbar (min-width: 1620px) {
+  .window[data-window="blueprint"] .bp-mode-tabs[data-view="canvas"] { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 }
-/* 상단바에서 창 조작 버튼 자리를 뺀 폭이 좁아지면 덜 중요한 것부터 접는다: 단추 글자 → 분량(오른쪽 패널에도 있다) → 탭 그림과 Task 글자. */
-@container bp-titlebar (max-width: 1130px) {
+/* 도구 줄의 폭이 좁아지면 덜 중요한 것부터 접는다: 단추 글자 → 분량(오른쪽 패널에도 있다) → 탭 그림과 Task 글자. */
+@container bp-toolbar (max-width: 1130px) {
   .bp-tool-label { display: none; }
 }
-@container bp-titlebar (max-width: 900px) {
+@container bp-toolbar (max-width: 900px) {
   .bp-title-tools .bp-token-pill:not(.bp-task-pill) { display: none; }
 }
-@container bp-titlebar (max-width: 680px) {
+@container bp-toolbar (max-width: 680px) {
   .bp-mode-tab > svg { display: none; }
   .bp-title-tools { gap: 0; }
 }
-@container bp-titlebar (max-width: 600px) {
+@container bp-toolbar (max-width: 600px) {
   .bp-title-tools .bp-task-pill { display: none; }
-}
-@container blueprint (max-width: 560px) {
-  .window[data-window="blueprint"] .bp-mode-tabs:not([data-view="canvas"]) { position: static; transform: none; }
 }
 .bp-mode-tab { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 10px; border-radius: var(--radius-control); font-size: var(--fs-11); font-weight: 600; color: var(--glass-text-muted); transition: background-color .14s ease, color .14s ease, box-shadow .14s ease; }
 .bp-mode-tab svg { width: 13px; height: 13px; }

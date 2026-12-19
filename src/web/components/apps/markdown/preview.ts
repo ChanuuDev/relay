@@ -141,12 +141,12 @@ class PreviewView implements NodeView {
       const edit = document.createElement("button");
       edit.type = "button";
       edit.className = "note-diagram-edit";
-      edit.title = `${this.renderer.label} 원문 고치기`;
-      edit.setAttribute("aria-label", edit.title);
+      edit.dataset.tooltip = `${this.renderer.label} 원문 고치기`;
+      edit.setAttribute("aria-label", edit.dataset.tooltip);
       edit.innerHTML = PENCIL;
       edit.addEventListener("mousedown", (event) => { event.stopPropagation(); this.edit(event); });
       this.preview.append(edit);
-      this.preview.title = "눌러서 원문 고치기";
+      this.preview.dataset.tooltip = "눌러서 원문 고치기";
       this.preview.addEventListener("mousedown", (event) => {
         // 3D 보기처럼 끌어서 다루는 그림은 그 위를 눌러도 원문을 열지 않는다(연필 단추로 연다).
         if (this.output?.interactive && this.output.element.contains(event.target as globalThis.Node)) return;

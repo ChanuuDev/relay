@@ -36,13 +36,13 @@ export function PropertiesDialog({ path, onClose, onCopy }: { path: string | nul
         {state.status === "error" && <p className="properties-note" role="alert">{state.message}</p>}
         {info && type && <dl className="properties-grid">
           <dt>종류</dt><dd>{type.label}</dd>
-          <dt>위치</dt><dd title={location}>{location}</dd>
+          <dt>위치</dt><dd data-tooltip={location}>{location}</dd>
           {info.kind === "file" && <><dt>크기</dt><dd>{formatSize(info.size)}{info.size !== null && info.size >= 1024 ? ` (${info.size.toLocaleString("ko-KR")} 바이트)` : ""}</dd></>}
           {info.contents && <>
             <dt>크기</dt><dd>{formatSize(info.contents.bytes)}{info.contents.bytes >= 1024 ? ` (${info.contents.bytes.toLocaleString("ko-KR")} 바이트)` : ""}{info.contents.partial ? " 이상" : ""}</dd>
             <dt>내용</dt><dd>파일 {info.contents.files.toLocaleString("ko-KR")}개, 폴더 {info.contents.folders.toLocaleString("ko-KR")}개{info.contents.partial ? " 이상(너무 많아 일부만 셌습니다)" : ""}</dd>
           </>}
-          {info.link && info.target && <><dt>대상</dt><dd title={info.target}>{info.target}</dd></>}
+          {info.link && info.target && <><dt>대상</dt><dd data-tooltip={info.target}>{info.target}</dd></>}
           <dt>만든 날짜</dt><dd>{formatDate(info.created) || "알 수 없음"}</dd>
           <dt>수정한 날짜</dt><dd>{formatDate(info.modified) || "알 수 없음"}</dd>
           <dt>액세스한 날짜</dt><dd>{formatDate(info.accessed) || "알 수 없음"}</dd>

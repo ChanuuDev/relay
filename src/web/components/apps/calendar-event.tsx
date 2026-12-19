@@ -111,7 +111,7 @@ export function EventDialog({ draft, onClose }: { draft: Draft | null; onClose: 
             <span className="cal-form-label">색</span>
             <div className="cal-colors" role="radiogroup" aria-label="색">
               {EVENT_COLORS.map((color) => <button key={color} type="button" role="radio" aria-checked={value.color === color} aria-label={COLOR_LABELS[color]}
-                title={COLOR_LABELS[color]} data-color={color} onClick={() => set({ color })} />)}
+                data-tooltip={COLOR_LABELS[color]} data-color={color} onClick={() => set({ color })} />)}
             </div>
             <label className="cal-form-label" htmlFor="cal-memo">메모</label>
             <Textarea id="cal-memo" className="planner-memo" value={value.memo} onChange={(event) => set({ memo: event.target.value })} placeholder="장소, 준비물, 참고 사항" maxLength={20000} />

@@ -780,7 +780,7 @@ export function BlueprintCanvas({
             <button
               type="button"
               className="bp-edge-act"
-              title="이 연결 사이에 빈 그룹 끼워 넣기"
+              data-tooltip="이 연결 사이에 빈 그룹 끼워 넣기"
               onClick={() => insertNodeOnEdge(blueprint.id, selectedEdgeGeom.edge.id, "group")}
             >
               <Plus aria-hidden="true" />그룹
@@ -788,7 +788,7 @@ export function BlueprintCanvas({
             <button
               type="button"
               className="bp-edge-act"
-              title="이 연결 사이에 중간 지시문 끼워 넣기"
+              data-tooltip="이 연결 사이에 중간 지시문 끼워 넣기"
               onClick={() => insertNodeOnEdge(blueprint.id, selectedEdgeGeom.edge.id, "prompt")}
             >
               <Plus aria-hidden="true" />지시문
@@ -796,7 +796,7 @@ export function BlueprintCanvas({
             <button
               type="button"
               className="bp-edge-act"
-              title="이 연결 사이에 메모 노드 끼워 넣기"
+              data-tooltip="이 연결 사이에 메모 노드 끼워 넣기"
               onClick={() => insertNodeOnEdge(blueprint.id, selectedEdgeGeom.edge.id, "note")}
             >
               <Plus aria-hidden="true" />메모
@@ -805,7 +805,7 @@ export function BlueprintCanvas({
               type="button"
               className="bp-edge-act bp-edge-act-del"
               aria-label="연결 끊기"
-              title="연결 끊기 (Delete)"
+              data-tooltip="연결 끊기 (Delete)"
               onClick={() => removeEdge(blueprint.id, selectedEdgeGeom.edge.id)}
             >
               <X aria-hidden="true" />
@@ -897,12 +897,12 @@ export function BlueprintCanvas({
               <header className="bp-node-head">
                 <span className="bp-node-icon">{isContextMemo ? <StickyNote aria-hidden="true" /> : <NodeIcon type={node.type} />}</span>
                 <span className="bp-node-kind">{headShort}</span>
-                {refShort && <span className="bp-node-badge" title={`Relay ID: ${refShort}`}>{refShort}</span>}
+                {refShort && <span className="bp-node-badge" data-tooltip={`Relay ID: ${refShort}`}>{refShort}</span>}
                 {!isOutput && (node.type === "group" || childCount > 0) && (
-                  <span className="bp-node-badge" title={`하위 연결 ${childCount}개`}>하위 {childCount}</span>
+                  <span className="bp-node-badge" data-tooltip={`하위 연결 ${childCount}개`}>하위 {childCount}</span>
                 )}
                 {warnings.length > 0 && (
-                  <span className="bp-node-warn" title={warnings.map((w) => w.message).join("\n")}>
+                  <span className="bp-node-warn" data-tooltip={warnings.map((w) => w.message).join("\n")}>
                     <AlertTriangle aria-hidden="true" />
                   </span>
                 )}
@@ -911,7 +911,7 @@ export function BlueprintCanvas({
                     type="button"
                     className="bp-node-del"
                     aria-label={`${meta.label} 노드 삭제`}
-                    title="노드 삭제"
+                    data-tooltip="노드 삭제"
                     onClick={(e) => { e.stopPropagation(); removeNode(blueprint.id, node.id); }}
                   >
                     <Trash2 aria-hidden="true" />
@@ -937,7 +937,7 @@ export function BlueprintCanvas({
                         data-bp-port-id={port.id}
                         data-compatible={compatible ? "" : undefined}
                         data-active={active ? "" : undefined}
-                        title={`${port.label} 입력 (${port.type})`}
+                        data-tooltip={`${port.label} 입력 (${port.type})`}
                         onPointerDown={touch ? undefined : (e) => {
                           e.stopPropagation();
                           if (wire && wire.fromSide === "out") { finishWire("in", node.id, port.id); return; }
@@ -954,7 +954,7 @@ export function BlueprintCanvas({
                           className="bp-port-pick-btn"
                           style={{ top }}
                           aria-label={`${port.label} 선택`}
-                          title={`목록에서 ${port.label} 항목 선택해 연결`}
+                          data-tooltip={`목록에서 ${port.label} 항목 선택해 연결`}
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -984,7 +984,7 @@ export function BlueprintCanvas({
                       data-bp-port-id={port.id}
                       data-compatible={compatible ? "" : undefined}
                       data-active={active ? "" : undefined}
-                      title={`${outLabel} 출력 (${port.type})`}
+                      data-tooltip={`${outLabel} 출력 (${port.type})`}
                       onPointerDown={touch ? undefined : (e) => {
                         e.stopPropagation();
                         if (wire && wire.fromSide === "in") { finishWire("out", node.id, port.id); return; }
@@ -1025,8 +1025,8 @@ export function BlueprintCanvas({
                   </>
                 ) : node.type === "session" ? (
                   <>
-                    <div className="bp-node-title" title={info.title}>{info.title}</div>
-                    <div className="bp-node-detail" title={info.detail}>{info.detail}</div>
+                    <div className="bp-node-title" data-tooltip={info.title}>{info.title}</div>
+                    <div className="bp-node-detail" data-tooltip={info.detail}>{info.detail}</div>
                     <button
                       type="button"
                       className="bp-card-pick-btn"
@@ -1041,8 +1041,8 @@ export function BlueprintCanvas({
                   </>
                 ) : node.type === "note" ? (
                   <>
-                    <div className="bp-node-title" title={info.title}>{info.title}</div>
-                    <div className="bp-node-detail" title={info.detail}>{info.detail}</div>
+                    <div className="bp-node-title" data-tooltip={info.title}>{info.title}</div>
+                    <div className="bp-node-detail" data-tooltip={info.detail}>{info.detail}</div>
                     <input
                       type="text"
                       className="bp-inline-input bp-inline-note"
@@ -1094,8 +1094,8 @@ export function BlueprintCanvas({
                   </>
                 ) : (
                   <>
-                    <div className="bp-node-title" title={info.title}>{info.title}</div>
-                    <div className="bp-node-detail" title={info.detail}>{info.detail}</div>
+                    <div className="bp-node-title" data-tooltip={info.title}>{info.title}</div>
+                    <div className="bp-node-detail" data-tooltip={info.detail}>{info.detail}</div>
                   </>
                 )}
               </div>

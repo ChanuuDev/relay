@@ -96,7 +96,7 @@ export function SchedulePanel({ bot, onOpenChat }: { bot: NativeBotView; onOpenC
           : items.map((item) => <article key={item.id} className="botset-schedule" data-off={item.enabled ? undefined : ""} aria-label={item.title}>
             <span className="botset-schedule-icon" aria-hidden="true"><CalendarClock /></span>
             <div className="botset-schedule-main">
-              <strong title={item.title}>{item.title}</strong>
+              <strong data-tooltip={item.title}>{item.title}</strong>
               <div className="botset-schedule-when"><b>{botScheduleRuleLabel(item.rule)}</b>
                 <span>{scheduleStateText(item)}</span>
                 {item.room && <span>대화방 「{item.room.name || "이름 없음"}」{item.room.target === "host" ? "의 매니저에게" : "에서"}</span>}

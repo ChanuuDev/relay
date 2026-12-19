@@ -523,7 +523,7 @@ export function OfficeWindow() {
 
   const legend = <div className="office-legend" aria-label="상태별 봇 수">
     {TALLIES.map((tally) => <span key={tally} className="office-legend-item" data-tally={tally}
-      title={counts[tally].total > counts[tally].shown && tally !== "home" ? `${BOT_STATE_HINTS[tally]} · ${counts[tally].shown}개만 자리에 있습니다` : BOT_STATE_HINTS[tally]}>
+      data-tooltip={counts[tally].total > counts[tally].shown && tally !== "home" ? `${BOT_STATE_HINTS[tally]} · ${counts[tally].shown}개만 자리에 있습니다` : BOT_STATE_HINTS[tally]}>
       <i style={{ background: ZONE_COLORS[tally], boxShadow: tally === "home" ? "none" : `0 0 6px ${ZONE_COLORS[tally]}` }} aria-hidden="true" />
       <span className="office-legend-label">{BOT_STATE_LABELS[tally]}</span><b>{counts[tally].total}</b>
     </span>)}
@@ -588,7 +588,7 @@ export function OfficeWindow() {
           const Icon = BUILDING_ICONS[entry.id];
           const checked = entry.id === building;
           return <button key={entry.id} type="button" role="radio" aria-checked={checked} tabIndex={checked ? 0 : -1} data-building={entry.id}
-            title={entry.hint} onClick={() => chooseBuilding(entry.id)} onKeyDown={buildingKey}>
+            data-tooltip={entry.hint} onClick={() => chooseBuilding(entry.id)} onKeyDown={buildingKey}>
             <Icon aria-hidden="true" /><span>{entry.name}</span>
           </button>;
         })}

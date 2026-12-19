@@ -92,7 +92,7 @@ export function ChatLightbox() {
           <ImageView key={shown.src} src={shown.src} name={shown.name} simple focusable gap={GAP} onBackdrop={close}
             toolbar={(buttons) => <div className="lightbox-zoom" role="group" aria-label="배율">{buttons}</div>} />
           <div className="lightbox-head">
-            <Dialog.Title className="lightbox-name" title={shown.name}>{shown.name}</Dialog.Title>
+            <Dialog.Title className="lightbox-name" data-tooltip={shown.name}>{shown.name}</Dialog.Title>
             <div className="lightbox-actions">
               {mobile && <Button type="button" variant="ghost" size="sm" className="lightbox-download" aria-label="다운로드" title="다운로드"
                 onClick={() => void downloadPicture(shown)}><Download aria-hidden="true" /><span>다운로드</span></Button>}

@@ -163,7 +163,22 @@ test("스페이스를 만들고 봇을 배치한 뒤, 질문마다 봇을 골라
   await expect(chat.getByRole("button", { name: "보내기", exact: true })).toBeEnabled();
 
   // 채팅을 미분류로 옮기면 그 봇의 채팅으로 돌아간다.
-  await chat.getByRole("button", { name: "스페이스로 옮기기" }).click();
+  const moveButton = chat.getByRole("button", { name: "스페이스로 옮기기" });
+  const hint = page.getByRole("tooltip");
+  await expect(moveButton).not.toHaveAttribute("title");
+  await moveButton.hover();
+  await expect(hint).toHaveText("다른 스페이스나 미분류로 옮기기");
+  await shot(page, "space-move-tooltip");
+  await page.keyboard.press("Escape");
+  await expect(hint).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await chat.getByRole("button", { name: "이름 바꾸기", exact: true }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(moveButton).toBeFocused();
+  await expect(moveButton).toHaveAccessibleDescription("다른 스페이스나 미분류로 옮기기");
+  await expect(hint).toBeVisible();
+  await moveButton.click();
+  await expect(hint).toHaveCount(0);
   await expect(form.getByRole("radio", { name: /웹 개편/ })).toHaveAttribute("aria-checked", "true");
   await form.getByRole("radio", { name: /미분류/ }).click();
   await expect(form).toHaveCount(0);

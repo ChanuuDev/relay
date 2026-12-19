@@ -179,7 +179,7 @@ function Node({ shared, nodeKey, tabKey, level, label, Icon, tone, target, child
     aria-expanded={leaf ? undefined : open} aria-selected={current} aria-label={label} tabIndex={tabKey === nodeKey ? 0 : -1}
     onFocus={(event) => { if (event.target === event.currentTarget) onFocusKey(nodeKey); }}
     onKeyDown={(event) => { if (event.target === event.currentTarget && event.key === "F2") { event.preventDefault(); event.stopPropagation(); startRename(); } }}>
-    <div className="tree-row" style={{ ["--depth" as string]: level - 1 }} title={target.path ?? label} onClick={activate} onContextMenu={menu}>
+    <div className="tree-row" style={{ ["--depth" as string]: level - 1 }} data-tooltip={target.path ?? label} onClick={activate} onContextMenu={menu}>
       <span className="tree-chevron" data-hidden={leaf ? "" : undefined} aria-hidden="true"
         onClick={(event) => { event.stopPropagation(); onFocusKey(nodeKey); if (!leaf) onToggle(nodeKey, !open); }}><ChevronRight /></span>
       <Icon className="tree-icon files-tree-icon" data-tone={tone} aria-hidden="true" />

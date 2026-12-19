@@ -490,8 +490,8 @@ export function FilesWindow() {
         </InputGroupAddon>}
       </InputGroup>
       <div className="files-segment" role="radiogroup" aria-label="보기">
-        <button type="button" role="radio" aria-checked={view === "list"} aria-label="목록 보기" title="목록 보기" onClick={() => setView("list")}><List aria-hidden="true" /></button>
-        <button type="button" role="radio" aria-checked={view === "grid"} aria-label="아이콘 보기" title="아이콘 보기" onClick={() => setView("grid")}><LayoutGrid aria-hidden="true" /></button>
+        <button type="button" role="radio" aria-checked={view === "list"} aria-label="목록 보기" data-tooltip="목록 보기" onClick={() => setView("list")}><List aria-hidden="true" /></button>
+        <button type="button" role="radio" aria-checked={view === "grid"} aria-label="아이콘 보기" data-tooltip="아이콘 보기" onClick={() => setView("grid")}><LayoutGrid aria-hidden="true" /></button>
       </div>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="숨김 항목 보기" title={showHidden ? "숨김 항목 감추기" : "숨김 항목 보기"} aria-pressed={showHidden} onClick={toggleHidden}>
         {showHidden ? <Eye aria-hidden="true" /> : <EyeOff aria-hidden="true" />}</Button>
@@ -526,13 +526,13 @@ export function FilesWindow() {
                 {data.truncated && <div className="browser-notice" role="status"><TriangleAlert aria-hidden="true" /><span>항목이 너무 많아 이름 순으로 앞 {data.entries.length.toLocaleString("ko-KR")}개만 보입니다(전체 {data.total.toLocaleString("ko-KR")}개).</span></div>}
                 {view === "list" && <div className="files-columns" role="row">
                   <span className="files-cell-check" role="columnheader">
-                    <button type="button" className="files-check" role="checkbox" aria-checked={allPicked ? true : "mixed"} aria-label="모두 선택" title={allPicked ? "선택 해제" : "모두 선택 (Ctrl+A)"}
+                    <button type="button" className="files-check" role="checkbox" aria-checked={allPicked ? true : "mixed"} aria-label="모두 선택" data-tooltip={allPicked ? "선택 해제" : "모두 선택 (Ctrl+A)"}
                       onClick={pickAll}>{allPicked ? <Check aria-hidden="true" /> : <Minus aria-hidden="true" />}</button>
                   </span>
                   {COLUMNS.map((column) => <button key={column.key} type="button" role="columnheader" data-column={column.key}
                     aria-sort={sort.key === column.key ? (sort.desc ? "descending" : "ascending") : undefined} onClick={() => sortBy(column.key)}>
                     <span>{column.label}</span>{sort.key === column.key && <ChevronUp aria-hidden="true" data-desc={sort.desc ? "" : undefined} />}
-                    {column.key !== "name" && <span className="files-col-resize" aria-hidden="true" title="끌어서 열 너비 조절 · 두 번 눌러 기본 너비"
+                    {column.key !== "name" && <span className="files-col-resize" aria-hidden="true" data-tooltip="끌어서 열 너비 조절 · 두 번 눌러 기본 너비"
                       onPointerDown={(event) => resizeColumn(event, column.key as ColumnKey)} onClick={(event) => { event.preventDefault(); event.stopPropagation(); }}
                       onDoubleClick={(event) => { event.stopPropagation(); useFiles.getState().setColumns({}); }} />}
                   </button>)}
@@ -638,19 +638,19 @@ function PathBar({ location, listing, drives, onGo }: { location: Location; list
   };
   const hidden = crumbs.slice(0, folded);
   return <nav ref={navRef} className="files-path address-field" aria-label="위치" data-tight={folded > 0 && folded >= crumbs.length - 1 ? "" : undefined} onClick={(event) => { if (event.target === event.currentTarget) start(); }}>
-    <button type="button" className="files-crumb" data-root="" aria-label="이 PC" title="이 PC" aria-current={location === null ? "location" : undefined} onClick={() => onGo(null)}>
+    <button type="button" className="files-crumb" data-root="" aria-label="이 PC" data-tooltip="이 PC" aria-current={location === null ? "location" : undefined} onClick={() => onGo(null)}>
       <Monitor aria-hidden="true" />{location === null && <span>이 PC</span>}</button>
     {folded > 0 && <span className="files-crumb-wrap" data-folded="">
       <ChevronRight aria-hidden="true" />
       <button type="button" className="files-crumb" aria-label={`접힌 경로: ${hidden.map((crumb, index) => label(crumb.name, index)).join(" › ")}`}
-        title={hidden.map((crumb, index) => label(crumb.name, index)).join(" › ")} onClick={() => onGo(hidden.at(-1)!.path)}><span>…</span></button>
+        data-tooltip={hidden.map((crumb, index) => label(crumb.name, index)).join(" › ")} onClick={() => onGo(hidden.at(-1)!.path)}><span>…</span></button>
     </span>}
     {crumbs.map((crumb, index) => index < folded ? null : <span key={crumb.path} className="files-crumb-wrap">
       <ChevronRight aria-hidden="true" />
       <button type="button" className="files-crumb" aria-current={index === crumbs.length - 1 ? "location" : undefined} onClick={() => onGo(crumb.path)}>
         <span>{label(crumb.name, index)}</span></button>
     </span>)}
-    <button type="button" className="files-path-edit" aria-label="경로 직접 입력 (Ctrl+L)" title="경로 직접 입력 (Ctrl+L)" onClick={start} />
+    <button type="button" className="files-path-edit" aria-label="경로 직접 입력 (Ctrl+L)" data-tooltip="경로 직접 입력 (Ctrl+L)" onClick={start} />
   </nav>;
 }
 
@@ -663,7 +663,7 @@ function ThisPC({ places, favorites, loading, onGo }: { places: Places | undefin
       <ul className="files-place-grid">
         {favorites.map((favorite) => {
           const Icon = favorite.place ? PLACE_ICONS[favorite.place] : Folder;
-          return <li key={favorite.path}><button type="button" className="files-place" onClick={() => onGo(favorite.path)} title={favorite.path}>
+          return <li key={favorite.path}><button type="button" className="files-place" onClick={() => onGo(favorite.path)} data-tooltip={favorite.path}>
             <span className="files-place-icon" data-place={favorite.place ?? "folder"}><Icon aria-hidden="true" /></span>
             <span className="files-place-text"><strong>{favorite.label}</strong><small>{favorite.path}</small></span>
           </button></li>;
@@ -758,7 +758,7 @@ function ListRow(props: ItemProps) {
   const type = fileType(entry);
   const Icon = type.icon;
   return <div id={optionId(index)} role="option" aria-selected={selected} className="files-row" data-hidden={entry.hidden ? "" : undefined} data-cut={cut ? "" : undefined}
-    {...pointerProps(props)} title={entry.name}>
+    {...pointerProps(props)} data-tooltip={entry.name}>
     <span className="files-cell-check"><CheckBox checked={selected} /></span>
     <span className="files-cell-name"><Icon aria-hidden="true" className="files-icon" data-tone={type.tone} />{renameField ?? <span>{entry.name}</span>}
       {entry.link && <SquareArrowOutUpRight aria-label="바로 가기" className="files-link-badge" />}</span>
@@ -775,7 +775,7 @@ function GridTile(props: ItemProps) {
   const [broken, setBroken] = useState(false);
   const thumb = type.preview === "image" && !broken && (entry.size ?? 0) <= THUMB_MAX_BYTES;
   return <div id={optionId(index)} role="option" aria-selected={selected} className="files-tile" data-hidden={entry.hidden ? "" : undefined} data-cut={cut ? "" : undefined}
-    {...pointerProps(props)} title={entry.name}>
+    {...pointerProps(props)} data-tooltip={entry.name}>
     <span className="files-tile-art" data-tone={type.tone}>
       <CheckBox checked={selected} />
       {thumb ? <img src={contentUrl(entry.path)} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setBroken(true)} />
@@ -871,7 +871,7 @@ function PreviewPane({ entry, many, folder, onOpen, onClear, onSystem, onDownloa
     {type.preview === "text" && (entry.size ?? 0) > TEXT_PREVIEW_BYTES && <p className="files-preview-note">앞 256KB만 미리 봅니다.</p>}
     <dl className="files-preview-info">
       <dt>수정한 날짜</dt><dd>{formatDate(entry.modified) || "알 수 없음"}</dd>
-      <dt>위치</dt><dd title={entry.path}>{entry.path}</dd>
+      <dt>위치</dt><dd data-tooltip={entry.path}>{entry.path}</dd>
     </dl>
     <div className="files-preview-actions">
       <Button type="button" size="sm" onClick={() => onOpen(entry)}>{entry.kind === "directory" ? <><FolderOpen aria-hidden="true" />열기</> : viewer ? <><Eye aria-hidden="true" />뷰어로 열기</> : systemLinked(entry.path) ? <><SquareArrowOutUpRight aria-hidden="true" />기본 앱으로 열기</> : <><Download aria-hidden="true" />내려받기</>}</Button>

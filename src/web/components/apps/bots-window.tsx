@@ -127,17 +127,17 @@ function BotsSidebar({ activity }: { activity: BotsActivity }) {
       <button type="button" className="bots-row bots-all" aria-current={view.kind === "none" ? "true" : undefined} onClick={() => show({ kind: "none" })}><LayoutDashboard aria-hidden="true" />전체 현황</button>
     </>}
     <div className="chat-sidebar-head">
-      {mobile ? <button type="button" className="bots-back" aria-current={view.kind === "none" ? "true" : undefined} title="모든 봇이 보이는 메인으로" onClick={() => show({ kind: "none" })}><ChevronLeft aria-hidden="true" />모든 봇</button> : <span>내 봇{loaded && ` · ${items.length}`}</span>}
+      {mobile ? <button type="button" className="bots-back" aria-current={view.kind === "none" ? "true" : undefined} data-tooltip="모든 봇이 보이는 메인으로" onClick={() => show({ kind: "none" })}><ChevronLeft aria-hidden="true" />모든 봇</button> : <span>내 봇{loaded && ` · ${items.length}`}</span>}
       <div className="chat-sidebar-tools">
-        <button type="button" className="chat-icon-button" aria-label={mobile ? "봇 만들기" : "내 봇 추가"} title="Relay 봇 만들기" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" /></button>
-        {(mobile || view.kind !== "none") && <button type="button" className="chat-icon-button" aria-label="봇 목록 새로 고침" title="새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>}
+        <button type="button" className="chat-icon-button" aria-label={mobile ? "봇 만들기" : "내 봇 추가"} data-tooltip="Relay 봇 만들기" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" /></button>
+        {(mobile || view.kind !== "none") && <button type="button" className="chat-icon-button" aria-label="봇 목록 새로 고침" data-tooltip="새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>}
       </div>
     </div>
     {items.length > 0 ? <ul className="bots-list" aria-label="봇">
       {!filtered.length && <li className="bots-home-none">검색 결과가 없습니다.</li>}
       {filtered.map((bot) => <li key={bot.id}>
         <button type="button" className="bots-row" data-bot={bot.id} aria-current={view.kind === "bot" && view.id === bot.id ? "true" : undefined} data-off={bot.enabled ? undefined : ""}
-          title={[bot.name, bot.description].filter(Boolean).join(" · ")} onClick={() => show({ kind: "bot", id: bot.id })}>
+          data-tooltip={[bot.name, bot.description].filter(Boolean).join(" · ")} onClick={() => show({ kind: "bot", id: bot.id })}>
           <BotProfile id={bot.id} engine={bot.engine} size={mobile ? 28 : 34} />
           <span className="bots-row-text"><strong>{bot.name}</strong><small>{mobile ? levelLine(bot) : NATIVE_BOT_ENGINE_LABELS[bot.engine]}</small></span>
           {activity.asking.has(bot.id) ? <span className="chat-dot" data-state="asking" role="img" aria-label="확인 필요" />
@@ -281,20 +281,20 @@ function SkillLibrary({ picked }: { picked?: string }) {
           <div className="botset-memory-split">
             <div className="botset-memory-side">
               {skills === null ? <p className="botset-line-empty">불러오는 중…</p> : skills.length > 0 && <ul className="botset-memory-list" aria-label="스킬 목록">
-                {skills.map((skill) => <li key={skill.name}><button type="button" data-skill={skill.name} aria-current={skill.name === name ? "true" : undefined} title={skill.description} onClick={() => leave(() => void open(skill.name))}>
+                {skills.map((skill) => <li key={skill.name}><button type="button" data-skill={skill.name} aria-current={skill.name === name ? "true" : undefined} data-tooltip={skill.description} onClick={() => leave(() => void open(skill.name))}>
                   <Puzzle aria-hidden="true" /><span className="botset-memory-name">{skill.name}</span>
                   <span className="botset-memory-meta">{skillLine(skill)}</span>
                 </button></li>)}
               </ul>}
               <form className="botset-line-add" data-plain="" onSubmit={(event) => { event.preventDefault(); leave(() => void create()); }}>
-                <Input value={fresh} placeholder="새 스킬 이름" title="영문 소문자·숫자·하이픈 (예: weekly-report)" aria-label="새 스킬 이름" maxLength={63} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(event) => { setFresh(event.target.value); setProblem(null); }} />
+                <Input value={fresh} placeholder="새 스킬 이름" data-tooltip="영문 소문자·숫자·하이픈 (예: weekly-report)" aria-label="새 스킬 이름" maxLength={63} autoComplete="off" autoCapitalize="none" spellCheck={false} onChange={(event) => { setFresh(event.target.value); setProblem(null); }} />
                 <Button type="submit" variant="outline" size="sm" disabled={!fresh.trim() || busy} aria-label="스킬 만들기"><Plus aria-hidden="true" /></Button>
               </form>
             </div>
             <div className="botset-memory-main">
               {name ? <>
                 <div className="botset-memory-head"><strong>{name}/SKILL.md</strong>
-                  <button type="button" ref={removeRef} className="chat-icon-button" aria-label={`${name} 지우기`} title="이 스킬 지우기" onClick={() => setRemoving(true)}><Trash2 aria-hidden="true" /></button></div>
+                  <button type="button" ref={removeRef} className="chat-icon-button" aria-label={`${name} 지우기`} data-tooltip="이 스킬 지우기" onClick={() => setRemoving(true)}><Trash2 aria-hidden="true" /></button></div>
                 <Textarea className="botset-text bots-skill-text" value={text} spellCheck={false} aria-label={`${name} 지침`} onChange={(event) => { setText(event.target.value); setProblem(null); }} />
                 <p className="bots-skill-users">{users.length ? <>쓰는 봇 {users.map((bot) => <button key={bot.id} type="button" onClick={() => useBotsApp.getState().show({ kind: "bot", id: bot.id, tab: "skills" })}>{bot.name}</button>)}</>
                   : "아직 이 스킬을 쓰는 봇이 없습니다. 봇의 「스킬」 탭에서 켜 주세요."}</p>

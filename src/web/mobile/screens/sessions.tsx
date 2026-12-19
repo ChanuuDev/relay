@@ -64,7 +64,7 @@ export function MobileSessionDetail({ detail, updates, children, chain, storeDir
       <ErrorNotice id="detail-error" error={detail.error} />
       {(s.status || s.pinned || s.endedAt) && <p className="m-chips">{s.status && <span className="m-chip" data-status={s.status}>{statusLabel(s.status)}</span>}<StaleBadge session={s} />{s.endedAt && <span className="m-chip">종료됨</span>}<PinMark pinned={s.pinned} /></p>}
       <h2 className="m-page-title">{nameOf(s)}</h2>
-      <p className="m-by"><ProviderAvatar provider={s.provider} agent={s.agent} /><span>{s.agent}</span><time dateTime={s.updatedAt} title={timestamp(s.updatedAt)}>{clock(s.updatedAt)}</time></p>
+      <p className="m-by"><ProviderAvatar provider={s.provider} agent={s.agent} /><span>{s.agent}</span><time dateTime={s.updatedAt} data-tooltip={timestamp(s.updatedAt)}>{clock(s.updatedAt)}</time></p>
       {next && <section className="m-card m-next" aria-label="다음 작업"><h3>다음 작업</h3><p>{next}</p></section>}
       <section className="m-part" aria-label="최근 작업 요약"><h3>요약</h3><div className="summary-text" data-testid="session-summary"><SummaryText text={s.summary} /></div></section>
       <section className="m-part" aria-label="진행 기록"><h3>진행 기록</h3>

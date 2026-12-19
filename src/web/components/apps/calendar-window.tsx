@@ -96,7 +96,7 @@ function DesktopCalendar() {
   }
 
   const chip = (event: CalendarEvent, day: string) => <li key={event.id} className="cal-chip" data-color={event.color} data-all-day={event.allDay ? "" : undefined}
-    data-id={event.id} draggable title={`${eventLabel(event)} · ${timeText(event, day)}`}
+    data-id={event.id} draggable data-tooltip={`${eventLabel(event)} · ${timeText(event, day)}`}
     onDragStart={(drag) => { drag.dataTransfer.setData(DRAG_TYPE, event.id); drag.dataTransfer.effectAllowed = "move"; drag.stopPropagation(); }}
     onClick={(click) => { click.stopPropagation(); setSelected(day); setDraft(draftOf(event)); }}>
     {!event.allDay && <span className="cal-chip-time">{eventDays(event).first === day ? event.start.slice(11, 16) : ""}</span>}
@@ -130,7 +130,7 @@ function DesktopCalendar() {
         </header>
         {agenda.length || selectedHolidays.length ? <ol className="cal-agenda-list">
           {selectedHolidays.map((item) => <li key={`${item.kind}:${item.name}`} className="cal-agenda-holiday" data-kind={item.kind}
-            data-source={selectedSource?.source ?? "computed"} title={sourceText(selectedSource)}>
+            data-source={selectedSource?.source ?? "computed"} data-tooltip={sourceText(selectedSource)}>
             <span className="cal-agenda-time">휴일</span>
             <span className="cal-agenda-title">{holidayTitle(item)}</span>
           </li>)}
@@ -141,7 +141,7 @@ function DesktopCalendar() {
                 <span className="cal-agenda-title">{eventLabel(event)}</span>
                 {event.memo.trim() && <span className="cal-agenda-memo">{event.memo.trim().split("\n")[0]}</span>}
               </span>
-              {event.attachments.length > 0 && <span className="board-card-flag" title={`첨부 ${event.attachments.length}개`}><Paperclip aria-hidden="true" />{event.attachments.length}</span>}
+              {event.attachments.length > 0 && <span className="board-card-flag" data-tooltip={`첨부 ${event.attachments.length}개`}><Paperclip aria-hidden="true" />{event.attachments.length}</span>}
             </button>
             {event.attachments.length > 0 && <div className="cal-agenda-attachments">
               {event.attachments.map((item) => <AttachmentChip key={`${item.kind}:${item.id}`} kind={item.kind} id={item.id} />)}
@@ -175,7 +175,7 @@ function DesktopCalendar() {
                 onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null) && dropDay === day) setDropDay(null); }}
                 onDrop={(event) => onDrop(event, day)}>
                 <div className="cal-day-head">
-                  {off && <span className="cal-holiday" title={off.map(holidayTitle).join(" · ")}>
+                  {off && <span className="cal-holiday" data-tooltip={off.map(holidayTitle).join(" · ")}>
                     <span className="cal-holiday-full">{holidayLabel(off)}</span><span className="cal-holiday-short" aria-hidden="true">{holidayShort(off)}</span>
                   </span>}
                   <span className="cal-day-num">{Number(day.slice(8, 10))}</span>

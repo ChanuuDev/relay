@@ -68,7 +68,7 @@ function BotList({ props, bots, error, reload, close }: { props: BotSelectProps;
               <Select value={shown} onValueChange={(next) => { if (next && next !== shown) onEngine(next as NativeBotEngine, bot); }}>
                 <SelectTrigger className="chat-model" aria-label={`프로바이더: ${NATIVE_BOT_ENGINE_LABELS[shown]}`}><SelectValue>{NATIVE_BOT_ENGINE_LABELS[shown]}</SelectValue></SelectTrigger>
                 <SelectContent position="popper" side="top" align="end" sideOffset={8} className="planner-select-content chat-effort-list">
-                  {bot.choices.map((option) => <SelectItem key={option.engine} value={option.engine} disabled={!option.available} title={option.available ? undefined : option.reason}>
+                  {bot.choices.map((option) => <SelectItem key={option.engine} value={option.engine} disabled={!option.available} data-tooltip={option.available ? undefined : option.reason}>
                     {NATIVE_BOT_ENGINE_LABELS[option.engine]}{option.engine === bot.defaults.engine ? " (봇 기본)" : ""}{option.available ? "" : " · 쓸 수 없음"}</SelectItem>)}
                 </SelectContent>
               </Select>
@@ -99,7 +99,7 @@ export function BotSelect(props: BotSelectProps) {
   const title = `${space?.name ?? "스페이스"}에 배치된 봇`;
   const panel = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
-  const trigger = <button type="button" className="chat-agent chat-bot-pick" data-chosen={chosen || undefined} data-empty={label ? undefined : ""} aria-label={label ? `다음 말을 받을 봇: ${label}` : "보낼 봇 고르기"} title="다음 말을 받을 봇">
+  const trigger = <button type="button" className="chat-agent chat-bot-pick" data-chosen={chosen || undefined} data-empty={label ? undefined : ""} aria-label={label ? `다음 말을 받을 봇: ${label}` : "보낼 봇 고르기"} data-tooltip="다음 말을 받을 봇">
     {engine && label ? <BotProfile id={botId} engine={engine} size={17} /> : <Users aria-hidden="true" className="chat-bot-pick-icon" />}<span>{label ?? "봇 선택"}</span><ChevronDown aria-hidden="true" />
   </button>;
   const list = <div ref={panel}><BotList props={props} bots={bots} error={error} reload={reload} close={close} /></div>;

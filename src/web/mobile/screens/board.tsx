@@ -55,7 +55,7 @@ export function MobileBoard({ tasks, columns, inventory, inventoryTotal, scope, 
             {task.notes.length > 0 && <span className="m-board-flag" aria-label={`첨부 메모 ${task.notes.length}개`}><Paperclip aria-hidden="true" />{task.notes.length}</span>}
             <AgendaMark kind="task" id={task.id} />
             <span className="m-gap" />
-            {task.provider && <span title={agentLabel(task.provider)}><ProviderMark provider={task.provider} size={22} /></span>}
+            {task.provider && <span data-tooltip={agentLabel(task.provider)}><ProviderMark provider={task.provider} size={22} /></span>}
             <button type="button" className="m-icon" aria-label={`‘${taskLabel(task)}’ 더 보기`} aria-haspopup="menu" onClick={() => onMenu(task)}><Ellipsis aria-hidden="true" /></button>
           </div></li>;
       })}</ol> : <div className="m-blank" data-small=""><p>{!ready ? "불러오는 중입니다." : place === "inventory" ? query.trim() ? "찾는 태스크가 없습니다." : "보드에 올리지 않은 태스크가 없습니다." : `${nameOf(place)} 칸이 비어 있습니다.`}</p>

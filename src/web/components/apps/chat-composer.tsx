@@ -364,18 +364,18 @@ export function ChatComposer({ draftKey, botName: _botName, working, open, threa
             {hasRing && <ContextRing context={measured} />}
           </>}
           <ComposerMore bot={relayBot} model={tune.model} effort={tune.effort} onEffort={(next) => void pickTune({ ...tune, effort: next })} context={hasRing ? { value: measured } : undefined} onFormat={(kind) => editor.current?.format(kind)} />
-          {working && ready && <button type="submit" className="chat-send" aria-label={queue ? "대기열에 보내기" : "말 더하기"} title={queue ? "현재 작업이 끝난 뒤 전달합니다 (Enter)" : "하고 있는 일에 말을 더합니다 (Enter)"} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+          {working && ready && <button type="submit" className="chat-send" aria-label={queue ? "대기열에 보내기" : "말 더하기"} data-tooltip={queue ? "현재 작업이 끝난 뒤 전달합니다 (Enter)" : "하고 있는 일에 말을 더합니다 (Enter)"} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
           {working && threadId
             ? <button type="button" className="chat-send" data-kind="stop" aria-label={stoppable ? "답 멈추기" : "기다리기 그만두기"}
-              title={stoppable ? "답 멈추기 (지금까지 한 일은 남고, 다시 보내면 같은 대화에서 이어집니다)" : "기다리기 그만두기 (봇은 멈추지 않습니다)"} onClick={() => void useChat.getState().stop(threadId)}><Square aria-hidden="true" /></button>
-            : <button type="submit" className="chat-send" aria-label="보내기" title="보내기 (Enter)" disabled={!ready} data-busy={routing || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+              data-tooltip={stoppable ? "답 멈추기 (지금까지 한 일은 남고, 다시 보내면 같은 대화에서 이어집니다)" : "기다리기 그만두기 (봇은 멈추지 않습니다)"} onClick={() => void useChat.getState().stop(threadId)}><Square aria-hidden="true" /></button>
+            : <button type="submit" className="chat-send" aria-label="보내기" data-tooltip="보내기 (Enter)" disabled={!ready} data-busy={routing || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
         </div>
       </div>
     </div>
     {/* 이 말이 어떤 조건으로 도는지: 봇의 권한 · 작업 폴더 · 남은 한도. 쓰는 동안 눈에 걸리지 않게 입력창 아래에 둔다. */}
     <div className="chat-composer-foot">
       {ownBot && canConfigureBots && <ModeSelect bot={ownBot} engine={chosenEngine ?? ownBot.engine} disabled={savingMode || working || posting || routing || unsure || offline} onChange={changeMode} onClose={focusArea} />}
-      {space?.workDir && <span className="chat-workdir" data-tone={space.workDirIssue ? "warn" : undefined} title={space.workDirIssue?.message ?? `작업 디렉토리: ${space.workDir.startsWith("relay-device://") ? space.workDirName ?? "" : space.workDir}`}>
+      {space?.workDir && <span className="chat-workdir" data-tone={space.workDirIssue ? "warn" : undefined} data-tooltip={space.workDirIssue?.message ?? `작업 디렉토리: ${space.workDir.startsWith("relay-device://") ? space.workDirName ?? "" : space.workDir}`}>
         <FolderOpen aria-hidden="true" /><span>{space.workDirName ?? space.workDir}</span></span>}
       <UsageMeter agent={chosenEngine ? NATIVE_BOT_ENGINE_LABELS[chosenEngine] : agent} model={tune.model ?? relayBot?.model ?? null} working={working} />
     </div>

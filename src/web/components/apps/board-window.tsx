@@ -38,23 +38,23 @@ function Card({ task, dragging, menuOpen, onOpen, onMenu, onKey, onDragStart, on
   const log = lastLog(task), agendas = useAgendasOf("task", task.id);
   return <li className="board-card" data-id={task.id} data-status={task.status} draggable tabIndex={0} aria-roledescription="끌 수 있는 카드"
     aria-label={`${taskLabel(task)}${task.provider ? `, ${agentLabel(task.provider)}` : ""}`}
-    title={inventory ? "끌어서 보드 칸에 놓기 · Enter로 열기" : "끌어서 옮기기 · Alt+←/→ 칸 이동 · Alt+↑/↓ 순서 · Enter로 열기"}
+    data-tooltip={inventory ? "끌어서 보드 칸에 놓기 · Enter로 열기" : "끌어서 옮기기 · Alt+←/→ 칸 이동 · Alt+↑/↓ 순서 · Enter로 열기"}
     data-dragging={dragging ? "" : undefined} data-menu={menuOpen ? "" : undefined}
     onClick={onOpen} onKeyDown={onKey} onDragStart={onDragStart} onDragEnd={onDragEnd}
     onContextMenu={(event) => { event.preventDefault(); onMenu(event.clientX, event.clientY); }}>
     <span className="board-card-title" data-empty={task.title.trim() ? undefined : ""}>{taskLabel(task)}</span>
     {!inventory && (log?.text
-      ? <span className="board-card-memo board-card-log" data-kind={log.kind} title={`${TASK_LOG_LABELS[log.kind]}: ${log.text}`}><b>{TASK_LOG_LABELS[log.kind]}</b>{log.text.split("\n")[0]}</span>
+      ? <span className="board-card-memo board-card-log" data-kind={log.kind} data-tooltip={`${TASK_LOG_LABELS[log.kind]}: ${log.text}`}><b>{TASK_LOG_LABELS[log.kind]}</b>{log.text.split("\n")[0]}</span>
       : task.memo.trim() && <span className="board-card-memo">{task.memo.trim().split("\n")[0]}</span>)}
     {(task.project.trim() || task.notes.length > 0 || task.provider || bundle || agendas.length > 0) && <span className="board-card-meta">
       {task.project.trim() && <span className="planner-project">{task.project.trim()}</span>}
-      {bundle && <span className="planner-bundle-tag" title={`${bundle.kind === "design" ? "설계 메모" : "블루프린트"}: ${bundle.label}`}>
+      {bundle && <span className="planner-bundle-tag" data-tooltip={`${bundle.kind === "design" ? "설계 메모" : "블루프린트"}: ${bundle.label}`}>
         {bundle.kind === "design" ? <DraftingCompass aria-hidden="true" /> : <Workflow aria-hidden="true" />}<span>{bundle.label}</span></span>}
-      {task.notes.length > 0 && <span className="board-card-flag" title={`첨부 메모 ${task.notes.length}개`}><Paperclip aria-hidden="true" />{task.notes.length}</span>}
+      {task.notes.length > 0 && <span className="board-card-flag" data-tooltip={`첨부 메모 ${task.notes.length}개`}><Paperclip aria-hidden="true" />{task.notes.length}</span>}
       <AgendaMark kind="task" id={task.id} />
-      {task.provider && <span className="board-card-agent" title={agentLabel(task.provider)}><ProviderMark provider={task.provider} size={16} /></span>}
+      {task.provider && <span className="board-card-agent" data-tooltip={agentLabel(task.provider)}><ProviderMark provider={task.provider} size={16} /></span>}
     </span>}
-    {inventory && <button type="button" className="board-card-place" aria-label={`${taskLabel(task)} 보드에 올리기`} title="할 일 칸에 올리기"
+    {inventory && <button type="button" className="board-card-place" aria-label={`${taskLabel(task)} 보드에 올리기`} data-tooltip="할 일 칸에 올리기"
       onClick={(event) => { event.stopPropagation(); usePlanner.getState().placeTask(task.id, task.status === "done" ? "todo" : task.status, null); }}>
       <ArrowLeftToLine aria-hidden="true" /></button>}
   </li>;

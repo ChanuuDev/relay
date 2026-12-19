@@ -29,8 +29,8 @@ const PROVIDER_ICONS = new Map([
 
 export function ProviderAvatar({ provider, agent }: Pick<Session, "provider" | "agent">) {
   const icon = PROVIDER_ICONS.get(provider);
-  return icon ? <img className="agent-avatar" data-provider={provider} src={icon} alt="" width={28} height={28} title={provider} draggable={false} decoding="async" />
-    : <span className="agent-avatar" data-provider={provider} title={provider}>{agent.slice(0, 1).toUpperCase()}</span>;
+  return icon ? <img className="agent-avatar" data-provider={provider} src={icon} alt="" width={28} height={28} data-tooltip={provider} draggable={false} decoding="async" />
+    : <span className="agent-avatar" data-provider={provider} data-tooltip={provider}>{agent.slice(0, 1).toUpperCase()}</span>;
 }
 
 export function SessionList({ list, selectedId, activeFilters, storeDirectory, copy, onPage, listKey, menuId, onMenu }: {
@@ -99,12 +99,12 @@ export function SessionList({ list, selectedId, activeFilters, storeDirectory, c
             <span className="row-accent" aria-hidden="true" />
             <ProviderAvatar provider={session.provider} agent={session.agent} />
             <div className="row-main">
-              <div className="session-title-line"><SessionLink session={session} /><PinMark pinned={session.pinned} /><StatusBadge status={session.status} /><StaleBadge session={session} />{session.endedAt && <Badge variant="outline" className="ended-badge" title={`세션 종료 ${endLabel(session)}`}>종료</Badge>}</div>
+              <div className="session-title-line"><SessionLink session={session} /><PinMark pinned={session.pinned} /><StatusBadge status={session.status} /><StaleBadge session={session} />{session.endedAt && <Badge variant="outline" className="ended-badge" data-tooltip={`세션 종료 ${endLabel(session)}`}>종료</Badge>}</div>
               <p className="row-summary">{summaryLine(session.summary)}</p>
               <div className="compact-meta"><span>{session.agent}</span><span>·</span><span>{projectName(session.workingDirectory)}</span><span>·</span><span>{relativeTime(session.updatedAt)}</span></div>
             </div>
-            <div className="source-column"><strong>{session.agent}</strong><span title={session.model ?? undefined}>{session.model ?? session.provider}</span><span className="project-label" title={session.workingDirectory}><Folder />{projectName(session.workingDirectory)}</span></div>
-            <div className="time-column"><time title={`${timestamp(session.updatedAt)} · ${session.updatedAt}`}>{relativeTime(session.updatedAt)}</time><span>{new Date(session.updatedAt).toLocaleDateString("ko-KR")}</span></div>
+            <div className="source-column"><strong>{session.agent}</strong><span data-tooltip={session.model ?? undefined}>{session.model ?? session.provider}</span><span className="project-label" data-tooltip={session.workingDirectory}><Folder />{projectName(session.workingDirectory)}</span></div>
+            <div className="time-column"><time data-tooltip={`${timestamp(session.updatedAt)} · ${session.updatedAt}`}>{relativeTime(session.updatedAt)}</time><span>{new Date(session.updatedAt).toLocaleDateString("ko-KR")}</span></div>
             <div className="row-action"><CopyButton value={() => sessionContext(session, { shell: useUI.getState().shell, storeDirectory })} copy={copy} label="세션 컨텍스트 복사" /></div>
           </li>)}</FlipList>
           <Pager page={list.data.page} onPage={onPage} />

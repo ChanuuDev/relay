@@ -140,7 +140,7 @@ export function ActivityWindow() {
         {sessions.length ? <ul className="activity-sessions">
           {sessions.map((session) => <li key={session.id}>
             <button type="button" className="activity-session" disabled={session.deleted} data-id={session.id}
-              title={session.deleted ? "보관 기간이 지나 지워진 세션입니다" : "세션 창에서 열기"} onClick={() => openSession(session.id)}>
+              data-tooltip={session.deleted ? "보관 기간이 지나 지워진 세션입니다" : "세션 창에서 열기"} onClick={() => openSession(session.id)}>
               <ProviderMark provider={(PROVIDER_ORDER as string[]).includes(session.provider) ? session.provider as never : null} size={22} />
               <span className="activity-session-text">
                 <span className="activity-session-name">{session.deleted ? "지워진 세션" : session.sessionName ?? "이름 없는 세션"}</span>

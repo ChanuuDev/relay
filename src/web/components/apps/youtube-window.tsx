@@ -78,7 +78,7 @@ export function YouTubeWindow() {
   const external = page.kind === "home" ? null : canonicalUrl(page);
 
   return <Window id="youtube" bodyClassName="browser-body" header={
-    <WindowTitleBar id="youtube" right={
+    <WindowTitleBar id="youtube" icons={
       <Button type="button" variant="ghost" size="icon-sm" className="browser-external" aria-label="YouTube에서 열기" title="YouTube에서 열기"
         disabled={!external} onClick={() => external && openExternal(external)}><ExternalLink aria-hidden="true" /></Button>}>
       <form className="browser-chrome" onSubmit={submit}>
@@ -133,7 +133,7 @@ function StartPage({ recent, onOpen, onRemove, onClear }: {
       <div className="recent-head"><h4 id="recent-heading">최근 본 항목</h4><Button type="button" variant="ghost" size="xs" onClick={onClear}>모두 지우기</Button></div>
       <ul className="recent-grid">
         {recent.map((entry) => <li key={keyOf(entry.target)} className="recent-tile">
-          <button type="button" className="recent-open" title={label(entry)} onClick={() => onOpen(entry.target)}>
+          <button type="button" className="recent-open" data-tooltip={label(entry)} onClick={() => onOpen(entry.target)}>
             {entry.target.kind === "video"
               ? <img className="recent-thumb" src={thumbnailUrl(entry.target.id)} alt="" loading="lazy" decoding="async" draggable={false} />
               : <span className="recent-thumb recent-playlist" aria-hidden="true"><ListVideo /></span>}

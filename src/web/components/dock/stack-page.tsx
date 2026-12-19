@@ -96,14 +96,14 @@ export function DockStackPage() {
       <header className="stack-head">
         {stack.back && <button type="button" className="stack-tool" aria-label="뒤로" onClick={() => tellApp({ type: "back" })}><ChevronLeft aria-hidden="true" /></button>}
         {stack.group ? <Title key={stack.title} title={stack.title} /> : <h1>{stack.title}</h1>}
-        {!stack.group && <button type="button" className="stack-tool" aria-label="탐색기에서 열기" title="탐색기에서 열기" onClick={() => tellApp({ type: "explore" })}><ExternalLink aria-hidden="true" /></button>}
+        {!stack.group && <button type="button" className="stack-tool" aria-label="탐색기에서 열기" data-tooltip="탐색기에서 열기" onClick={() => tellApp({ type: "explore" })}><ExternalLink aria-hidden="true" /></button>}
       </header>
       {stack.entries.length === 0 ? <div className="stack-empty"><FolderOpen aria-hidden="true" /><p>{stack.group ? <>비어 있습니다.<br />독바의 아이콘이나 파일을 이 폴더 위에 놓아 보세요.</> : "비어 있는 폴더입니다."}</p></div>
         : <div className="stack-items" data-layout={stack.layout}>
           {stack.entries.map((entry, index) => {
             const name = entry.app ? pinName({ id: "", kind: "app", app: entry.app }) : entry.name, icon = icons[index];
             const url = entry.app ? appIconOf(entry.app) : icon ? iconUrl(icon) : null;
-            return <button type="button" key={index} className="stack-item" title={name} onClick={() => tellApp({ type: "open", index })}
+            return <button type="button" key={index} className="stack-item" data-tooltip={name} onClick={() => tellApp({ type: "open", index })}
               onContextMenu={(event) => { event.preventDefault(); tellApp({ type: "menu", index }); }}>
               <span className="stack-icon">{url ? <img src={url} alt="" draggable={false} /> : entry.kind === "folder" ? <Folder aria-hidden="true" /> : <File aria-hidden="true" />}</span>
               <span className="stack-name">{name}</span>

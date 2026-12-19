@@ -446,14 +446,14 @@ export function NotesGraph({ items, selected, leaving, resume, onSelect, onOpen,
       <span className="graph-stats">메모 {counts.notes} · 연결 {counts.edges}</span>
       {prefs.colorBy === "topic" && topicLegend.map((topic, index) => <button type="button" key={topic.id} className="graph-chip" data-kind="topic"
         style={{ "--dot": scene?.topicColor(topic.index), "--i": index + 1 } as CSSProperties}
-        title={`주제 ‘${topic.label}’: 메모 ${topic.members.length}개 · 누르면 이 주제로 갑니다`}
+        data-tooltip={`주제 ‘${topic.label}’: 메모 ${topic.members.length}개 · 누르면 이 주제로 갑니다`}
         onPointerEnter={() => spot(topic.members)} onPointerLeave={() => spot(null)} onFocus={() => spot(topic.members)} onBlur={() => spot(null)}
         onClick={() => scene?.fit(800, false, topic.members)}>
         <span className="graph-chip-dot" aria-hidden="true" /><span className="graph-chip-label">{topic.label}</span><span className="graph-chip-count">{topic.members.length}</span>
       </button>)}
       {prefs.colorBy !== "topic" && legend.map((group, index) => <button type="button" key={group.id} className="graph-chip" style={{ "--dot": scene?.groupColor(group.id), "--i": index + 1 } as CSSProperties}
         data-kind={group.id === TAG_GROUP ? "tag" : group.id === ROOT_GROUP ? "root" : group.id === SESSION_GROUP ? "session" : "folder"}
-        title={`${group.label}: 점 ${group.count}개 · 누르면 이 묶음으로 갑니다`}
+        data-tooltip={`${group.label}: 점 ${group.count}개 · 누르면 이 묶음으로 갑니다`}
         onPointerEnter={() => scene?.setGroupLit(group.id)} onPointerLeave={() => scene?.setGroupLit(null)}
         onFocus={() => scene?.setGroupLit(group.id)} onBlur={() => scene?.setGroupLit(null)}
         onClick={() => scene?.fit(800, false, data.nodes.filter((node) => node.group === group.id).map((node) => node.id))}>
@@ -506,7 +506,7 @@ function ViewSwitch({ view, onChange }: { view: GraphView; onChange: (view: Grap
     {GRAPH_VIEWS.map((key, index) => {
       const { label, icon: Icon, hint } = VIEWS[key];
       return <button key={key} type="button" role="radio" aria-checked={key === view} tabIndex={key === view ? 0 : -1} data-view={key}
-        title={`${label} (${index + 1}): ${hint}`} onClick={() => onChange(key)}>
+        data-tooltip={`${label} (${index + 1}): ${hint}`} onClick={() => onChange(key)}>
         <Icon aria-hidden="true" /><span>{label}</span>
       </button>;
     })}
@@ -617,10 +617,10 @@ function NodeCard({ node, items, data, view, colorOf, session, canOpenSession, o
       {view !== "focus" && <Button type="button" size="xs" variant="outline" onClick={onFocusView}><Crosshair aria-hidden="true" />집중 보기</Button>}
     </div>
     <div className="graph-card-tools" role="group" aria-label="이 점으로 할 일">
-      {node.kind !== "project" && <button type="button" onClick={() => onContext(node.id)} title="이 점을 중심으로 AI 에이전트에 건넬 맥락 묶음을 만듭니다"><Sparkles aria-hidden="true" />맥락에 담기</button>}
-      {(node.kind === "note" || node.kind === "folder") && <button type="button" onClick={() => addToBlueprint({ kind: node.kind === "folder" ? "folder" : "note", id: node.id, label: node.label })} title="블루프린트 캔버스에 노드로 추가합니다"><Share2 aria-hidden="true" />블루프린트에 추가</button>}
-      <button type="button" onClick={() => onPath(node.id)} title="이 점에서 다른 점까지 어떻게 이어지는지 찾습니다"><Route aria-hidden="true" />경로 찾기</button>
-      {node.kind === "note" && <button type="button" onClick={() => onLink(node.id)} title="다른 메모·세션을 눌러 이 메모 본문에 링크를 적습니다 (L)"><Link2 aria-hidden="true" />연결 만들기</button>}
+      {node.kind !== "project" && <button type="button" onClick={() => onContext(node.id)} data-tooltip="이 점을 중심으로 AI 에이전트에 건넬 맥락 묶음을 만듭니다"><Sparkles aria-hidden="true" />맥락에 담기</button>}
+      {(node.kind === "note" || node.kind === "folder") && <button type="button" onClick={() => addToBlueprint({ kind: node.kind === "folder" ? "folder" : "note", id: node.id, label: node.label })} data-tooltip="블루프린트 캔버스에 노드로 추가합니다"><Share2 aria-hidden="true" />블루프린트에 추가</button>}
+      <button type="button" onClick={() => onPath(node.id)} data-tooltip="이 점에서 다른 점까지 어떻게 이어지는지 찾습니다"><Route aria-hidden="true" />경로 찾기</button>
+      {node.kind === "note" && <button type="button" onClick={() => onLink(node.id)} data-tooltip="다른 메모·세션을 눌러 이 메모 본문에 링크를 적습니다 (L)"><Link2 aria-hidden="true" />연결 만들기</button>}
     </div>
     <div className="graph-card-links">
       <h4>연결 {total}개</h4>
@@ -629,7 +629,7 @@ function NodeCard({ node, items, data, view, colorOf, session, canOpenSession, o
         <h5><LineKind kind={kind} />{KIND_LABEL[kind]}<span>{list.length}</span></h5>
         <ul>
           {list.slice(0, 12).map(({ other, incoming }, index) => <li key={`${other.id}-${incoming}`} style={{ "--i": index } as CSSProperties}>
-            <button type="button" onClick={() => onPick(other.id)} title={`${other.label}로 가기`}>
+            <button type="button" onClick={() => onPick(other.id)} data-tooltip={`${other.label}로 가기`}>
               <span className="graph-card-dot" style={{ "--dot": colorOf(other) } as CSSProperties} data-kind={other.kind} aria-hidden="true" />
               <span className="graph-card-link-label">{other.label}</span>
               {kind === "link" && <span className="graph-card-dir">{incoming ? "가리킴 받음" : "가리킴"}</span>}

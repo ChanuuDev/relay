@@ -309,7 +309,7 @@ function MemoryFiles({ bot, scope, scopes, onScope, onScopes, onChanged }: {
       <section className="botset-card botset-memory" aria-label="기억">
         {scopes.length > 1 && <div className="botset-scope">
           <ScopeSelect label="기억의 범위" value={scope ?? BOT_SCOPE} scopes={scopes} count onChange={(next) => leave(() => onScope(next))} />
-          {here && <p title={here.kind === "project" ? here.detail : undefined}>{SCOPE_HINTS[here.kind]}</p>}
+          {here && <p data-tooltip={here.kind === "project" ? here.detail : undefined}>{SCOPE_HINTS[here.kind]}</p>}
         </div>}
         <div className="botset-memory-split">
           <div className="botset-memory-side">
@@ -328,10 +328,10 @@ function MemoryFiles({ bot, scope, scopes, onScope, onScopes, onChanged }: {
             {name ? <>
               <div className="botset-memory-head"><strong>{name}</strong>
                 <span className="botset-memory-tools">
-                  {others.length > 0 && <button type="button" ref={moveRef} className="chat-icon-button" aria-expanded={moving !== null} disabled={dirty || busy} aria-label={`${name} 다른 범위로 넘기기`} title={dirty ? "고친 글을 먼저 저장하세요" : "다른 범위로 넘기기"}
+                  {others.length > 0 && <button type="button" ref={moveRef} className="chat-icon-button" aria-expanded={moving !== null} disabled={dirty || busy} aria-label={`${name} 다른 범위로 넘기기`} data-tooltip={dirty ? "고친 글을 먼저 저장하세요" : "다른 범위로 넘기기"}
                     onClick={() => { setMoving((value) => (value === null ? "" : null)); setMoved(null); setProblem(null); }}><ArrowRightLeft aria-hidden="true" /></button>}
-                  <button type="button" className="chat-icon-button" aria-label={`${name} 변경 이력`} title="변경 이력" onClick={() => setHistory(true)}><History aria-hidden="true" /></button>
-                  <button type="button" ref={removeRef} className="chat-icon-button" aria-label={`${name} 지우기`} title="이 기억 지우기" onClick={() => setRemoving(true)}><Trash2 aria-hidden="true" /></button>
+                  <button type="button" className="chat-icon-button" aria-label={`${name} 변경 이력`} data-tooltip="변경 이력" onClick={() => setHistory(true)}><History aria-hidden="true" /></button>
+                  <button type="button" ref={removeRef} className="chat-icon-button" aria-label={`${name} 지우기`} data-tooltip="이 기억 지우기" onClick={() => setRemoving(true)}><Trash2 aria-hidden="true" /></button>
                 </span></div>
               {moving !== null && <div className="botset-memory-move" role="group" aria-label="다른 범위로 넘기기">
                 <ScopeSelect label="넘길 범위" value={moving} scopes={others} disabled={busy} onChange={setMoving} />
@@ -383,7 +383,7 @@ export function SkillsPanel({ bot, onManage }: { bot: NativeBotView; onManage?: 
             const on = assigned.includes(skill.name);
             return <li key={skill.name} className="botset-place" data-skill={skill.name} data-placed={on || undefined}>
               <Puzzle aria-hidden="true" />
-              <span className="botset-place-text"><strong>{skill.name}</strong><small title={skill.description}>{skill.description || "설명이 없습니다"}</small></span>
+              <span className="botset-place-text"><strong>{skill.name}</strong><small data-tooltip={skill.description}>{skill.description || "설명이 없습니다"}</small></span>
               <label className="planner-switch"><input type="checkbox" role="switch" checked={on} disabled={busy !== null || (!on && full)} aria-label={`${skill.name} 배정`} onChange={() => void flip(skill.name)} /><span aria-hidden="true" /></label>
             </li>;
           })}

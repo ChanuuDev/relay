@@ -51,10 +51,8 @@ function Button({
   }) {
   const Comp = asChild ? Slot.Root : "button"
 
-  const hint = size?.startsWith("icon") && !asChild ? title : undefined
   const button = (
     <Comp
-      title={hint ? undefined : title}
       data-slot="button"
       data-variant={variant}
       data-size={size}
@@ -62,7 +60,7 @@ function Button({
       {...props}
     />
   )
-  return hint ? <ButtonTooltip label={hint}>{button}</ButtonTooltip> : button
+  return title ? <ButtonTooltip label={title}>{button}</ButtonTooltip> : button
 }
 
 export { Button, buttonVariants }

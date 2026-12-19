@@ -211,7 +211,7 @@ export function AttachmentChip({ kind, id, onRemove }: { kind: "note" | "task"; 
   const label = kind === "note" ? (notes[id]?.kind === "note" ? noteLabel(notes[id] as Note) : null) : task ? taskLabel(task) : null;
   const Icon = kind === "note" ? FileText : ListTodo;
   return <span className="planner-chip" data-kind={kind} data-missing={label === null ? "" : undefined}>
-    <button type="button" className="planner-chip-open" disabled={label === null} title={label === null ? undefined : kind === "note" ? "메모 앱에서 열기" : "Tasks에서 열기"}
+    <button type="button" className="planner-chip-open" disabled={label === null} data-tooltip={label === null ? undefined : kind === "note" ? "메모 앱에서 열기" : "Tasks에서 열기"}
       onClick={() => (kind === "note" ? openNote(id) : openTask(id))}>
       <Icon aria-hidden="true" /><span>{label ?? (kind === "note" ? "찾을 수 없는 메모" : "찾을 수 없는 Task")}</span>
     </button>
@@ -231,7 +231,7 @@ export function StatusPicker({ value, onChange, id }: { value: Task["status"]; o
 export function ProviderPicker({ value, onChange }: { value: TaskProvider | null; onChange: (provider: TaskProvider | null) => void }) {
   return <div className="planner-agents" role="radiogroup" aria-label="에이전트">
     <button type="button" role="radio" aria-checked={value === null} onClick={() => onChange(null)}><Ban aria-hidden="true" />없음</button>
-    {PROVIDER_ORDER.map((provider) => <button key={provider} type="button" role="radio" aria-checked={value === provider} title={`${TASK_AGENTS[provider].label} · ${TASK_AGENTS[provider].company}`}
+    {PROVIDER_ORDER.map((provider) => <button key={provider} type="button" role="radio" aria-checked={value === provider} data-tooltip={`${TASK_AGENTS[provider].label} · ${TASK_AGENTS[provider].company}`}
       onClick={() => onChange(provider)}><ProviderMark provider={provider} size={14} />{TASK_AGENTS[provider].label}</button>)}
   </div>;
 }
@@ -245,7 +245,7 @@ function BlueprintChip({ id, onRemove }: { id: string; onRemove?: () => void }) 
   const blueprint = useBlueprints((state) => state.blueprints[id]);
   const label = blueprint ? blueprintLabel(blueprint) : null;
   return <span className="planner-chip" data-kind="blueprint" data-missing={label === null ? "" : undefined}>
-    <button type="button" className="planner-chip-open" disabled={label === null} title={label === null ? undefined : "블루프린트 앱에서 열기"} onClick={() => openBlueprint(id)}>
+    <button type="button" className="planner-chip-open" disabled={label === null} data-tooltip={label === null ? undefined : "블루프린트 앱에서 열기"} onClick={() => openBlueprint(id)}>
       <Workflow aria-hidden="true" /><span>{label ?? "찾을 수 없는 블루프린트"}</span>
     </button>
     {onRemove && <button type="button" className="planner-chip-remove" aria-label={`${label ?? "블루프린트"} 빼기`} onClick={onRemove}><X aria-hidden="true" /></button>}
@@ -265,7 +265,7 @@ function TaskLogList({ task }: { task: Task }) {
           <span className="planner-log-meta">
             {isProvider(entry.provider) && <ProviderMark provider={entry.provider} size={13} />}
             <time dateTime={new Date(entry.at).toISOString()}>{logTime.format(entry.at)}</time>
-            {entry.sessionId && <span className="planner-log-session" title={`세션 ${entry.sessionId}`}>세션 {entry.sessionId.slice(0, 8)}</span>}
+            {entry.sessionId && <span className="planner-log-session" data-tooltip={`세션 ${entry.sessionId}`}>세션 {entry.sessionId.slice(0, 8)}</span>}
           </span>
         </span>
       </li>)}

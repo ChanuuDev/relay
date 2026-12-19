@@ -134,7 +134,7 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
           {mobile && <h2>전체 현황</h2>}
           {items.length > 0 && <p>{summary}</p>}
         </div>
-        <button type="button" className="chat-icon-button" aria-label="새로 고침" title="새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
+        <button type="button" className="chat-icon-button" aria-label="새로 고침" data-tooltip="새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
         {items.length > 0 && <Button type="button" size="sm" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" />봇 만들기</Button>}
       </header>
 
@@ -160,7 +160,7 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
           {scheduleError && <p className="bots-home-none" role="alert">일부 예약을 읽지 못했어요. <button type="button" onClick={() => void load()}>다시 시도</button></p>}
           {schedules === null ? <p className="bots-home-none">불러오는 중…</p> : ahead.length ? <ul className="bots-home-list">
             {ahead.slice(0, SHOWN_SCHEDULES).map((item) => { const bot = names.get(item.botId); return <li key={`${item.botId}:${item.id}`}>
-              <button type="button" className="bots-home-row" data-schedule={item.id} title={item.lastError ? `지난번에 실패했습니다: ${item.lastError}` : item.title} onClick={() => show({ kind: "bot", id: item.botId, tab: "schedules" })}>
+              <button type="button" className="bots-home-row" data-schedule={item.id} data-tooltip={item.lastError ? `지난번에 실패했습니다: ${item.lastError}` : item.title} onClick={() => show({ kind: "bot", id: item.botId, tab: "schedules" })}>
                 <span className="bots-home-mark" data-tone={item.lastError ? "warn" : undefined} aria-hidden="true">{item.lastError ? <AlertTriangle /> : <CalendarClock />}</span>
                 <span className="bots-home-text"><strong>{item.title}</strong><small>{[bot?.name, item.room ? `대화방 ${item.room.name}` : null, item.lastError ? "지난번에 실패" : null].filter(Boolean).join(" · ")}</small></span>
                 <time className="bots-home-when" data-running={item.running ? "" : undefined}>{scheduleTime(item)}</time>
@@ -177,7 +177,7 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
           {catalog && <p className="bots-home-none">보관한 도구 {entries.length}개 · 검토 필요 {entries.filter(t => t.reason).length}개 · 직접 배정 {catalog.rules.filter(r=>r.action==="pin").length}건</p>}
           {skillsError && <p className="bots-home-none" role="alert">스킬을 읽지 못했어요. <button type="button" onClick={() => void useNativeBots.getState().loadSkills()}>다시 시도</button></p>}
           {skills === null ? skillsError ? null : <p className="bots-home-none">불러오는 중…</p> : skills.length ? <ul className="bots-home-list">
-            {skills.slice(0, SHOWN_SKILLS).map((skill) => <li key={skill.name}><button type="button" className="bots-home-row" data-skill={skill.name} title={skill.description} onClick={() => show({ kind: "skills", name: skill.name })}>
+            {skills.slice(0, SHOWN_SKILLS).map((skill) => <li key={skill.name}><button type="button" className="bots-home-row" data-skill={skill.name} data-tooltip={skill.description} onClick={() => show({ kind: "skills", name: skill.name })}>
               <span className="bots-home-mark" aria-hidden="true"><Puzzle /></span>
               <span className="bots-home-text"><strong>{skill.name}</strong><small>{skill.description}</small></span>
               <span className="bots-home-when">{skill.bots.length ? `봇 ${skill.bots.length}개` : "안 씀"}</span>
@@ -207,10 +207,10 @@ function BotCard({ bot, broken, next, onOpen, mobile, activity }: { activity: Bo
     requestAnimationFrame(() => first.current?.querySelector<HTMLButtonElement>('[data-state="asking"]')?.focus());
   }
   return <li className="bots-card" data-expanded={open || undefined} data-off={bot.enabled ? undefined : ""}>
-    <button type="button" className="bots-card-open" title={[bot.name, bot.description, ...bot.projectPaths].filter(Boolean).join("\n")} data-bot={bot.id} aria-label={`${bot.name} 설정`} onClick={onOpen} />
+    <button type="button" className="bots-card-open" data-tooltip={[bot.name, bot.description, ...bot.projectPaths].filter(Boolean).join("\n")} data-bot={bot.id} aria-label={`${bot.name} 설정`} onClick={onOpen} />
     <div className="bots-card-head">
       <BotProfile id={bot.id} engine={bot.engine} size={mobile ? 34 : 32} />
-      <span className="bots-card-name"><strong title={bot.name}>{bot.name}</strong><small>{NATIVE_BOT_ENGINE_LABELS[bot.engine]}<span className="bots-level"> · {NATIVE_BOT_LEVEL_LABELS[bot.level]}</span></small></span>
+      <span className="bots-card-name"><strong data-tooltip={bot.name}>{bot.name}</strong><small>{NATIVE_BOT_ENGINE_LABELS[bot.engine]}<span className="bots-level"> · {NATIVE_BOT_LEVEL_LABELS[bot.level]}</span></small></span>
       <Button type="button" size="sm" variant="outline" className="bots-card-chat" aria-label={`${bot.name} 채팅`} title={!bot.enabled ? "꺼진 봇입니다" : broken ? "에이전트를 사용할 수 없습니다" : "채팅"} disabled={!bot.enabled || broken} onClick={() => openBotChat(bot)}><MessagesSquare aria-hidden="true" />채팅</Button>
     </div>
     <p className="bots-card-about" data-empty={bot.description ? undefined : ""}>{bot.description || "맡은 일을 적지 않았습니다"}</p>
@@ -224,8 +224,8 @@ function BotCard({ bot, broken, next, onOpen, mobile, activity }: { activity: Bo
         : <span className="bots-card-state" data-state="idle"><i aria-hidden="true" />대기 중</span>}
       {works.length > 0 && <button type="button" className="bots-toggle" aria-expanded={open} aria-controls={id}
         onClick={(event) => { activity.expand(open ? null : bot.id); event.currentTarget.focus(); }}>진행 중 {works.length}곳<ChevronDown aria-hidden="true" /></button>}
-      {bot.projectPaths.length > 0 && <span className="bots-card-folder" title={bot.projectPaths.join("\n")}><Folder aria-hidden="true" /><span>{folderName(bot.projectPaths[0]!)}{bot.projectPaths.length > 1 && ` 외 ${bot.projectPaths.length - 1}`}</span></span>}
-      {next && bot.enabled && <span className="bots-card-next" title={`${next.title} · ${scheduleTime(next)}`}><CalendarClock aria-hidden="true" />{scheduleTime(next)}</span>}
+      {bot.projectPaths.length > 0 && <span className="bots-card-folder" data-tooltip={bot.projectPaths.join("\n")}><Folder aria-hidden="true" /><span>{folderName(bot.projectPaths[0]!)}{bot.projectPaths.length > 1 && ` 외 ${bot.projectPaths.length - 1}`}</span></span>}
+      {next && bot.enabled && <span className="bots-card-next" data-tooltip={`${next.title} · ${scheduleTime(next)}`}><CalendarClock aria-hidden="true" />{scheduleTime(next)}</span>}
     </div>
     <div className="bots-work-panel" hidden={!open} ref={first} id={id}>
       {open && <WorkList works={works} titles={activity.titles} />}
@@ -241,12 +241,12 @@ function AgentLine({ engine, bots }: { engine: NativeBotEngineStatus; bots: numb
   const failed = useNativeBots((state) => state.usageErrors?.[engine.engine]);
   return <li className="bots-home-agent" data-engine={engine.engine} data-off={engine.ok ? undefined : ""}>
     <img className="chat-mark" src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine.engine])} alt="" width={28} height={28} draggable={false} decoding="async" />
-    <span className="bots-home-text"><strong>{NATIVE_BOT_ENGINE_LABELS[engine.engine]}</strong><small title={engine.ok ? undefined : engine.reason}>{[engine.ok ? engine.version : engine.reason ?? "쓸 수 없습니다", bots ? `봇 ${bots}개` : "봇 없음"].filter(Boolean).join(" · ")}</small></span>
+    <span className="bots-home-text"><strong>{NATIVE_BOT_ENGINE_LABELS[engine.engine]}</strong><small data-tooltip={engine.ok ? undefined : engine.reason}>{[engine.ok ? engine.version : engine.reason ?? "쓸 수 없습니다", bots ? `봇 ${bots}개` : "봇 없음"].filter(Boolean).join(" · ")}</small></span>
     {failed && <button type="button" className="bots-action" onClick={() => void useNativeBots.getState().loadUsage(engine.engine, { fresh: true })}>다시 시도</button>}
-    {rows.length > 0 ? <span className="bots-home-usage">{rows.map((row) => <span key={row.label} data-tone={row.ratio >= 0.9 ? "high" : row.ratio >= 0.7 ? "warm" : undefined} title={row.resetsAt ? `${row.resetsAt}에 다시 시작` : undefined}>
+    {rows.length > 0 ? <span className="bots-home-usage">{rows.map((row) => <span key={row.label} data-tone={row.ratio >= 0.9 ? "high" : row.ratio >= 0.7 ? "warm" : undefined} data-tooltip={row.resetsAt ? `${row.resetsAt}에 다시 시작` : undefined}>
       <small>{row.label}</small>
       <span role="meter" aria-label={`${NATIVE_BOT_ENGINE_LABELS[engine.engine]} ${row.label} 한도`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(row.ratio * 100)}><i style={{ width: `${Math.max(0, Math.min(100, row.ratio * 100))}%` }} /></span>
       <b>{percent(row.ratio)}</b>
-    </span>)}</span> : <span className="bots-home-missing" title={usage?.reason}>{failed ? "갱신 실패" : loading ? "조회 중…" : "— 미제공"}</span>}
+    </span>)}</span> : <span className="bots-home-missing" data-tooltip={usage?.reason}>{failed ? "갱신 실패" : loading ? "조회 중…" : "— 미제공"}</span>}
   </li>;
 }

@@ -114,7 +114,7 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
         <ProfileEditor bot={bot} engine={engine} name={title} value={profile} onChange={setProfile} size={60} disabled={saving} /> :
         bot ? <BotProfile id={bot.id} engine={engine} size={desktop ? 60 : 28} /> : null}
       <div className="botset-identity">
-      {pane ? <h2 className="botset-title" title={title}>{title}</h2> : <Dialog.Title className="botset-title">{title}</Dialog.Title>}
+      {pane ? <h2 className="botset-title" data-tooltip={title}>{title}</h2> : <Dialog.Title className="botset-title">{title}</Dialog.Title>}
       <div className="botset-byline">
         {!desktop && <img src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt={NATIVE_BOT_ENGINE_LABELS[engine]} width={14} height={14} />}
         {NATIVE_BOT_ENGINE_LABELS[engine]}
@@ -213,8 +213,8 @@ function LineList({ id, items, onChange, placeholder, addLabel, max, check, icon
   }
   return <div className="botset-lines">
     {items.length > 0 && <ul className="botset-line-list" aria-label={addLabel}>
-      {items.map((item) => <li key={item}><Icon aria-hidden="true" /><code title={item}>{item}</code>
-        <button type="button" className="chat-icon-button" aria-label={`${item} 빼기`} title="빼기" onClick={() => onChange(items.filter((entry) => entry !== item))}><X aria-hidden="true" /></button></li>)}
+      {items.map((item) => <li key={item}><Icon aria-hidden="true" /><code data-tooltip={item}>{item}</code>
+        <button type="button" className="chat-icon-button" aria-label={`${item} 빼기`} data-tooltip="빼기" onClick={() => onChange(items.filter((entry) => entry !== item))}><X aria-hidden="true" /></button></li>)}
     </ul>}
     <div className="botset-line-add">
       <Input id={id} value={value} placeholder={placeholder} spellCheck={false} autoComplete="off" aria-invalid={problem ? true : undefined}
@@ -233,8 +233,8 @@ function FolderList({ id, items, onChange }: { id: string; items: string[]; onCh
   const full = items.length >= MAX_NATIVE_BOT_PATHS;
   return <div className="botset-lines">
     {items.length > 0 && <ul className="botset-line-list" aria-label="프로젝트 폴더">
-      {items.map((item) => <li key={item} className="botset-folder" title={item}><Folder aria-hidden="true" /><span><strong>{item.split(/[\\/]/).filter(Boolean).at(-1) ?? item}</strong><small>{item}</small></span>
-        <button type="button" className="chat-icon-button" aria-label={`${item} 빼기`} title="빼기" onClick={() => onChange(items.filter((entry) => entry !== item))}><X aria-hidden="true" /></button></li>)}
+      {items.map((item) => <li key={item} className="botset-folder" data-tooltip={item}><Folder aria-hidden="true" /><span><strong>{item.split(/[\\/]/).filter(Boolean).at(-1) ?? item}</strong><small>{item}</small></span>
+        <button type="button" className="chat-icon-button" aria-label={`${item} 빼기`} data-tooltip="빼기" onClick={() => onChange(items.filter((entry) => entry !== item))}><X aria-hidden="true" /></button></li>)}
     </ul>}
     <div className="botset-line-add">
       <Button ref={buttonRef} id={id} type="button" variant="outline" size="sm" disabled={full} onClick={() => setPicking(true)}><FolderOpen aria-hidden="true" />{items.length ? "폴더 더 고르기" : "폴더 고르기"}</Button>
@@ -292,7 +292,7 @@ function EngineCards({ value, onChange, children }: { value: NativeBotEngine; on
       {NATIVE_BOT_ENGINES.map((engine) => {
         const status = engines?.find((item) => item.engine === engine);
         const missing = status?.ok === false;
-        return <button key={engine} type="button" role="radio" aria-checked={value === engine} disabled={missing} title={missing ? status.reason : NATIVE_BOT_ENGINE_LABELS[engine]} onClick={() => onChange(engine)}>
+        return <button key={engine} type="button" role="radio" aria-checked={value === engine} disabled={missing} data-tooltip={missing ? status.reason : NATIVE_BOT_ENGINE_LABELS[engine]} onClick={() => onChange(engine)}>
           <img src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt="" width={30} height={30} draggable={false} />
           <strong>{NATIVE_BOT_ENGINE_LABELS[engine]}</strong>
           <span>{missing ? "쓸 수 없음" : status?.version ?? "확인하는 중…"}</span>
@@ -323,7 +323,7 @@ function ModelFields({ engine, model, effort, onChange }: { engine: NativeBotEng
     <div className="botset-grid">
       <div className="botset-field"><label htmlFor="botset-model">모델</label>
         {free ? <span className="botset-typed"><Input id="botset-model" value={model} placeholder="기본" maxLength={80} spellCheck={false} autoComplete="off" autoFocus={typing} onChange={(event) => pick(event.target.value)} />
-            {models.length > 0 && <button type="button" className="chat-icon-button" aria-label="목록에서 고르기" title="목록에서 고르기" onClick={() => { setTyping(false); if (model && !known) pick(""); }}><X aria-hidden="true" /></button>}</span>
+            {models.length > 0 && <button type="button" className="chat-icon-button" aria-label="목록에서 고르기" data-tooltip="목록에서 고르기" onClick={() => { setTyping(false); if (model && !known) pick(""); }}><X aria-hidden="true" /></button>}</span>
           : <BotSelect id="botset-model" value={model} disabled={loading && !model} onChange={(value) => { if (value === CUSTOM) setTyping(true); else pick(value); }} options={[
               { value: "", label: loading ? "불러오는 중…" : listed?.base.label ? `기본 (${listed.base.label})` : "기본" },
               ...models.map((item) => ({ value: item.id, label: item.label })),
@@ -453,7 +453,7 @@ function SettingsPanel({ bot, engine: initialEngine, onEngine, onClose, onChange
       <div className="botset-levels" role="radiogroup" aria-labelledby="botset-level-label">
         {NATIVE_BOT_LEVELS.map((level) => {
           const Icon = LEVEL_ICONS[level];
-          return <button key={level} type="button" role="radio" aria-checked={draft.level === level} data-level={level} title={NATIVE_BOT_LEVEL_HINTS[level]} onClick={() => set({ level })}>
+          return <button key={level} type="button" role="radio" aria-checked={draft.level === level} data-level={level} data-tooltip={NATIVE_BOT_LEVEL_HINTS[level]} onClick={() => set({ level })}>
             <Icon aria-hidden="true" /><strong>{NATIVE_BOT_LEVEL_LABELS[level]}</strong><span>{LEVEL_SHORT[level]}</span>
           </button>;
         })}
@@ -478,7 +478,7 @@ function SettingsPanel({ bot, engine: initialEngine, onEngine, onClose, onChange
     {bot && <PlacementCard bot={bot} />}
 
     <StartupCard />
-    {bot && <p className="botset-home" title={bot.home}><FolderOpen aria-hidden="true" /><span>집 폴더</span><code>{bot.home}</code></p>}
+    {bot && <p className="botset-home" data-tooltip={bot.home}><FolderOpen aria-hidden="true" /><span>집 폴더</span><code>{bot.home}</code></p>}
     </div>
     {bot && desktop && <BotAgentSummary bot={bot} pick={pick} />}
     </div>

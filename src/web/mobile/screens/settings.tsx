@@ -95,12 +95,12 @@ export function GlassControls() {
       <div className="m-glass-swatches" role="radiogroup" aria-labelledby={`${id}-tint`}>
         {GLASS_TINTS.map((item) => {
           const checked = glass.tint === item.id;
-          return <label key={item.id} className="m-glass-swatch" data-glass-tint={item.id} title={item.label}>
+          return <label key={item.id} className="m-glass-swatch" data-glass-tint={item.id} data-tooltip={item.label}>
             <input type="radio" name={`${id}-glass-tint`} value={item.id} aria-label={item.label} checked={checked} disabled={solid} onChange={() => pickTint(item.id)} />
             <span aria-hidden="true" style={item.color ? { "--swatch": item.color } as CSSProperties : undefined}>{checked && <Check />}</span>
           </label>;
         })}
-        <label className="m-glass-swatch m-glass-custom" data-picked={isCustom ? "" : undefined} title="직접 고르기">
+        <label className="m-glass-swatch m-glass-custom" data-picked={isCustom ? "" : undefined} data-tooltip="직접 고르기">
           <input type="color" aria-label="유리 색상 직접 고르기" value={customHex} disabled={solid}
             onChange={(event) => pickTint(event.currentTarget.value.toLowerCase() as GlassTint)} />
           <span aria-hidden="true" style={isCustom ? { "--swatch": customHex } as CSSProperties : undefined}>{isCustom ? <Check /> : <Pipette />}</span>

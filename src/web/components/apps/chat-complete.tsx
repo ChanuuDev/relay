@@ -180,7 +180,7 @@ export const ChatComplete = forwardRef<CompleteHandle, {
       {command && kinds.length > 2 && <div className="chat-complete-tabs" role="group" aria-label="종류">
         {kinds.map(({ kind, count }) => <button key={kind ?? "all"} type="button" aria-pressed={shownFilter === kind} tabIndex={-1} onClick={() => setFilter(kind)}>{kind ? COMMAND_LABELS[kind] : "전체"}<span>{count}</span></button>)}
       </div>}
-      {!command && bot && <span className="chat-complete-where" title={bot.projectPaths.join("\n") || bot.home}>{bot.projectPaths.length === 1 ? bot.projectPaths[0] : bot.projectPaths.length ? `작업 폴더 ${bot.projectPaths.length}곳` : "봇의 집 폴더"}</span>}
+      {!command && bot && <span className="chat-complete-where" data-tooltip={bot.projectPaths.join("\n") || bot.home}>{bot.projectPaths.length === 1 ? bot.projectPaths[0] : bot.projectPaths.length ? `작업 폴더 ${bot.projectPaths.length}곳` : "봇의 집 폴더"}</span>}
     </div>
     <div ref={list} className="chat-complete-list" role="listbox" id={listId} aria-label={command ? "스킬과 명령" : "파일과 폴더"} aria-busy={loading || undefined}>
       {rows.map((row) => [
@@ -188,9 +188,9 @@ export const ChatComplete = forwardRef<CompleteHandle, {
         <div key={row.id} id={optionId(row)} className="chat-complete-row" role="option" aria-selected={row === active} data-active={row === active || undefined} data-off={row.off || undefined}
           onMouseMove={() => { const index = rows.indexOf(row); if (index !== at) setAt(index); }} onClick={() => pick(row)}>
           {row.icon}
-          <span className="chat-complete-text"><span className="chat-complete-name">{row.name}</span>{row.detail && <span className="chat-complete-detail" title={row.detail}>{row.detail}</span>}</span>
+          <span className="chat-complete-text"><span className="chat-complete-name">{row.name}</span>{row.detail && <span className="chat-complete-detail" data-tooltip={row.detail}>{row.detail}</span>}</span>
           {row.off ? <span className="chat-complete-on">켜고 쓰기</span> : row.tag && <span className="chat-complete-tag">{row.tag}</span>}
-          {row.folder && row.pick.kind === "file" && !row.pick.into && <button type="button" className="chat-complete-into" tabIndex={-1} aria-label={`${row.pick.hit.name} 안 보기`} title="폴더 안 보기 (Tab)"
+          {row.folder && row.pick.kind === "file" && !row.pick.into && <button type="button" className="chat-complete-into" tabIndex={-1} aria-label={`${row.pick.hit.name} 안 보기`} data-tooltip="폴더 안 보기 (Tab)"
             onClick={(event) => { event.stopPropagation(); enter(row); }}><ChevronRight aria-hidden="true" /></button>}
           {row.pick.kind === "file" && row.pick.into && <ChevronRight className="chat-complete-go" aria-hidden="true" />}
         </div>,

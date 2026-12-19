@@ -533,7 +533,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                     type="button"
                     className="bp-token-pill bp-task-pill"
                     data-done={taskProgress.done === taskProgress.total ? "" : undefined}
-                    title={`이 설계도에서 나온 Task ${taskProgress.total}개 — 업무 보드에서 보기`}
+                    data-tooltip={`이 설계도에서 나온 Task ${taskProgress.total}개 — 업무 보드에서 보기`}
                     onClick={() => openBoard({ bundle: bundleKey("blueprint", active.id) })}
                   >
                     <KanbanSquare aria-hidden="true" />
@@ -546,7 +546,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                     type="button"
                     className="bp-token-pill"
                     data-warn={compiled.warnings.length ? "" : undefined}
-                    title="조립 미리 보기 및 봇 전달 열기"
+                    data-tooltip="조립 미리 보기 및 봇 전달 열기"
                     onClick={() => setInspectorTab("deliver")}
                   >
                     <span>약 {compiled.tokens.toLocaleString()} / {compiled.budget.toLocaleString()} tok</span>
@@ -579,7 +579,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
               onClick={() => { setView("bots"); void fetchBots(); }}
             >
               <Bot aria-hidden="true" />봇 목록
-              <span className="bp-count-pill" title={`전체 ${botItems.length}개 · 온라인 ${onlineBotsCount}개`}>{botItems.length}</span>
+              <span className="bp-count-pill" data-tooltip={`전체 ${botItems.length}개 · 온라인 ${onlineBotsCount}개`}>{botItems.length}</span>
             </button>
             <button
               type="button"
@@ -591,8 +591,8 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
             >
               <Inbox aria-hidden="true" />수신함
               {inboxUnread > 0
-                ? <span className="bp-count-pill bp-count-pill-unread" title={`안 읽은 응답 ${inboxUnread}건`}>{inboxUnread}</span>
-                : inbox.length > 0 && <span className="bp-count-pill" title={`전체 응답 ${inbox.length}건`}>{inbox.length}</span>}
+                ? <span className="bp-count-pill bp-count-pill-unread" data-tooltip={`안 읽은 응답 ${inboxUnread}건`}>{inboxUnread}</span>
+                : inbox.length > 0 && <span className="bp-count-pill" data-tooltip={`전체 응답 ${inbox.length}건`}>{inbox.length}</span>}
             </button>
           </div>
         </WindowTitleBar>
@@ -676,7 +676,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                               onCancel={() => setRenamingBpId(null)}
                             />
                           ) : (
-                            <span className="bp-bp-row-title" title="더블 클릭하여 이름 변경">{blueprintLabel(bp)}</span>
+                            <span className="bp-bp-row-title" data-tooltip="더블 클릭하여 이름 변경">{blueprintLabel(bp)}</span>
                           )}
                           <span className="bp-bp-row-sub">노드 {bp.graph.nodes.length} · 선 {bp.graph.edges.length}{bp.slug ? ` · ${bp.slug}` : ""}</span>
                         </div>
@@ -685,7 +685,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                             type="button"
                             className="bp-row-del"
                             aria-label={`${blueprintLabel(bp)} 삭제`}
-                            title="설계도 삭제"
+                            data-tooltip="설계도 삭제"
                             onClick={(e) => { e.stopPropagation(); removeBlueprint(bp.id); }}
                           >
                             <Trash2 aria-hidden="true" />
@@ -747,7 +747,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                               type="button"
                               className="bp-palette-btn"
                               style={{ ["--node-accent" as string]: meta.color }}
-                              title={`${meta.hint} (클릭 또는 드래그)`}
+                              data-tooltip={`${meta.hint} (클릭 또는 드래그)`}
                               draggable
                               onDragStart={(e) => startDragPayload(e, { kind: "node", type })}
                               onClick={() => addNode(active.id, type, { autoWireToOutput: false })}
@@ -781,7 +781,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                             <button
                               type="button"
                               className="bp-chat-live-text bp-chat-live-open"
-                              title="수신함에서 전체 응답 보기"
+                              data-tooltip="수신함에서 전체 응답 보기"
                               onClick={() => void openInboxMessage(latestInbox.id)}
                             >
                               <strong>{latest.targetName}</strong>
@@ -789,7 +789,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                               {previewText}
                             </button>
                           ) : (
-                            <span className="bp-chat-live-text" title={previewText}>
+                            <span className="bp-chat-live-text" data-tooltip={previewText}>
                               <strong>{latest.targetName}</strong>
                               {" · "}
                               {previewText}
@@ -800,14 +800,14 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                               <button
                                 type="button"
                                 className="bp-chat-live-link bp-chat-live-inbox"
-                                title="수신함에서 전문 보기"
+                                data-tooltip="수신함에서 전문 보기"
                                 onClick={() => void openInboxMessage(latestInbox.id)}
                               >
                                 <Inbox aria-hidden="true" />수신함
                               </button>
                             )}
                             {deliveryChatLabel(latest) && (
-                              <button type="button" className="bp-chat-live-link" title={latest.adapterId === "native" ? "이 전달의 채팅 열기" : "Orca에서 이 봇 채팅 열기"} onClick={() => void handleOpenDelivery(latest)}>
+                              <button type="button" className="bp-chat-live-link" data-tooltip={latest.adapterId === "native" ? "이 전달의 채팅 열기" : "Orca에서 이 봇 채팅 열기"} onClick={() => void handleOpenDelivery(latest)}>
                                 {latest.adapterId === "native" ? <MessagesSquare aria-hidden="true" /> : <ExternalLink aria-hidden="true" />}{latest.adapterId === "native" ? "채팅" : "Orca"}
                               </button>
                             )}
@@ -815,7 +815,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                               type="button"
                               className="bp-chat-sync-btn"
                               aria-label="전달 상태 새로고침"
-                              title="전달 상태·응답 확인"
+                              data-tooltip="전달 상태·응답 확인"
                               disabled={deliveriesLoading}
                               onClick={() => { void fetchDeliveries(undefined, true); void fetchInbox(); }}
                             >
@@ -877,7 +877,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                               type="button"
                               className="bp-attach-chip bp-attach-chip-main"
                               data-open={showAttachPreview ? "" : undefined}
-                              title="클릭하여 첨부될 컴파일 설계도 미리 보기"
+                              data-tooltip="클릭하여 첨부될 컴파일 설계도 미리 보기"
                               onClick={() => setShowAttachPreview((v) => !v)}
                             >
                               <Paperclip aria-hidden="true" />
@@ -890,7 +890,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                                 type="button"
                                 className="bp-attach-chip"
                                 data-kind="directive"
-                                title={d.text}
+                                data-tooltip={d.text}
                                 onClick={() => setShowAttachPreview((v) => !v)}
                               >
                                 <MessageSquareText aria-hidden="true" />
@@ -903,7 +903,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                                 type="button"
                                 className="bp-attach-chip"
                                 data-kind="note"
-                                title={`${n.title} (${n.id})`}
+                                data-tooltip={`${n.title} (${n.id})`}
                                 onClick={() => setShowAttachPreview((v) => !v)}
                               >
                                 <FileText aria-hidden="true" />
@@ -914,7 +914,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                               const total = compiled.directives.length + compiled.manifest.notes.length + compiled.manifest.sessions.length;
                               const shown = Math.min(1, compiled.directives.length) + Math.min(1, compiled.manifest.notes.length);
                               return total > shown ? (
-                                <button type="button" className="bp-attach-chip" title="첨부 항목 전체 미리 보기" onClick={() => setShowAttachPreview((v) => !v)}>
+                                <button type="button" className="bp-attach-chip" data-tooltip="첨부 항목 전체 미리 보기" onClick={() => setShowAttachPreview((v) => !v)}>
                                   +{total - shown}
                                 </button>
                               ) : null;
@@ -937,7 +937,7 @@ export function BlueprintWindow({ copy }: { copy: (value: string) => void | Prom
                               type="submit"
                               className="bp-chat-send-btn"
                               aria-label="설계도와 메시지 전송"
-                              title={selectedBot ? `${selectedBot.name}에게 설계도와 메시지 전송 (Enter)` : "전달할 봇을 선택하세요"}
+                              data-tooltip={selectedBot ? `${selectedBot.name}에게 설계도와 메시지 전송 (Enter)` : "전달할 봇을 선택하세요"}
                               disabled={!selectedBot || sending}
                             >
                               <Send aria-hidden="true" />
@@ -1406,13 +1406,13 @@ function BlueprintMemoTree({
               {item.kind === "folder"
                 ? (open ? <FolderOpen className="tree-icon" aria-hidden="true" /> : <FolderIcon className="tree-icon" aria-hidden="true" />)
                 : <FileText className="tree-icon" aria-hidden="true" />}
-              <span className="tree-label" title={name}>{name}</span>
+              <span className="tree-label" data-tooltip={name}>{name}</span>
               {item.kind === "folder" && count > 0 && <span className="tree-count bp-tree-count" aria-hidden="true">{count}</span>}
               <button
                 type="button"
                 className="bp-memo-add"
                 aria-label={`${name} 노드로 추가`}
-                title={item.kind === "folder" ? "폴더 전체를 노드로 추가 (드래그 가능)" : "이 메모를 노드로 추가 (드래그 가능)"}
+                data-tooltip={item.kind === "folder" ? "폴더 전체를 노드로 추가 (드래그 가능)" : "이 메모를 노드로 추가 (드래그 가능)"}
                 onClick={(e) => { e.stopPropagation(); onAdd(item); }}
               >
                 <Plus aria-hidden="true" />
@@ -1459,14 +1459,14 @@ function BlueprintMemoSearch({
               ? <FolderIcon className="tree-icon" data-kind="folder" aria-hidden="true" />
               : <FileText className="tree-icon" aria-hidden="true" />}
             <div className="bp-search-row-text">
-              <span className="bp-search-row-title" title={name}>{name}</span>
-              {crumb && <span className="bp-search-row-path" title={crumb}>{crumb}</span>}
+              <span className="bp-search-row-title" data-tooltip={name}>{name}</span>
+              {crumb && <span className="bp-search-row-path" data-tooltip={crumb}>{crumb}</span>}
             </div>
             <button
               type="button"
               className="bp-memo-add"
               aria-label={`${name} 노드로 추가`}
-              title={item.kind === "folder" ? "폴더 전체를 노드로 추가" : "이 메모를 노드로 추가"}
+              data-tooltip={item.kind === "folder" ? "폴더 전체를 노드로 추가" : "이 메모를 노드로 추가"}
               onClick={(e) => { e.stopPropagation(); onAdd(item); }}
             >
               <Plus aria-hidden="true" />
@@ -1964,7 +1964,7 @@ function NodeInspector({
                         → {edgeTargetLabel(edge)}
                       </button>
                       <div className="bp-incoming-btns">
-                        <button type="button" aria-label="상위 연결 끊기" title="연결 끊기" onClick={() => onRemoveEdge(edge.id)}><Unlink aria-hidden="true" /></button>
+                        <button type="button" aria-label="상위 연결 끊기" data-tooltip="연결 끊기" onClick={() => onRemoveEdge(edge.id)}><Unlink aria-hidden="true" /></button>
                       </div>
                     </li>
                   ))}
@@ -1983,9 +1983,9 @@ function NodeInspector({
                       {edgeSourceLabel(edge)}
                     </button>
                     <div className="bp-incoming-btns">
-                      <button type="button" aria-label="위로 이동" title="위로" onClick={() => onReorderEdge(edge.id, -1)}><ArrowUp aria-hidden="true" /></button>
-                      <button type="button" aria-label="아래로 이동" title="아래로" onClick={() => onReorderEdge(edge.id, 1)}><ArrowDown aria-hidden="true" /></button>
-                      <button type="button" aria-label="연결 끊기" title="연결 끊기" onClick={() => onRemoveEdge(edge.id)}><Unlink aria-hidden="true" /></button>
+                      <button type="button" aria-label="위로 이동" data-tooltip="위로" onClick={() => onReorderEdge(edge.id, -1)}><ArrowUp aria-hidden="true" /></button>
+                      <button type="button" aria-label="아래로 이동" data-tooltip="아래로" onClick={() => onReorderEdge(edge.id, 1)}><ArrowDown aria-hidden="true" /></button>
+                      <button type="button" aria-label="연결 끊기" data-tooltip="연결 끊기" onClick={() => onRemoveEdge(edge.id)}><Unlink aria-hidden="true" /></button>
                     </div>
                   </li>
                 ))}

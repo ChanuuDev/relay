@@ -37,7 +37,7 @@ export function PinMark({ pinned }: { pinned: boolean }) {
 
 /** A session that neither closed nor finished and has not been updated for hours. */
 export function StaleBadge({ session }: { session: Pick<Session, "endedAt" | "status" | "updatedAt"> }) {
-  return isStale(session) ? <Badge variant="outline" className="stale-badge" title={`${STALE_HOURS}시간 넘게 갱신이 없고 종료 기록도 없습니다. 종료 훅 없이 닫혔을 수 있습니다.`}>응답 없음</Badge> : null;
+  return isStale(session) ? <Badge variant="outline" className="stale-badge" data-tooltip={`${STALE_HOURS}시간 넘게 갱신이 없고 종료 기록도 없습니다. 종료 훅 없이 닫혔을 수 있습니다.`}>응답 없음</Badge> : null;
 }
 
 export interface SessionDetailProps {
@@ -134,7 +134,7 @@ export function SessionDetail({ detail, updates, children, chain, storeDirectory
           <p className="hint">작업을 이어가기 전, 실제 프로젝트 파일도 확인하세요.</p></div><Separator /><SessionMetadata session={s} copy={copy} resume={resume} /></TabsContent>
         <TabsContent value="history"><div className="detail-section"><div className="section-title"><h3>기록 이력</h3><span className="muted">최신 기록부터</span></div>
           <ErrorNotice id="updates-error" error={updates.error} /><div id="updates-content">{updates.isPending ? <Loading /> : updates.data ? <>
-            <FlipList className="timeline" items={updates.data.items} listKey={String(updates.data.page.offset)}>{updates.data.items.map((update) => <li key={update.id} data-flip-id={update.id} data-testid="history-entry"><span className="timeline-dot" /><div className="timeline-meta"><span>#{update.sequence}</span><StatusBadge status={update.status} /><time title={update.createdAt}>{timestamp(update.createdAt)}</time></div><div className="summary-text"><SummaryText text={update.summary} /></div></li>)}</FlipList>
+            <FlipList className="timeline" items={updates.data.items} listKey={String(updates.data.page.offset)}>{updates.data.items.map((update) => <li key={update.id} data-flip-id={update.id} data-testid="history-entry"><span className="timeline-dot" /><div className="timeline-meta"><span>#{update.sequence}</span><StatusBadge status={update.status} /><time data-tooltip={update.createdAt}>{timestamp(update.createdAt)}</time></div><div className="summary-text"><SummaryText text={update.summary} /></div></li>)}</FlipList>
             {!updates.data.items.length && <p className="muted">현재 페이지에 이력이 없습니다.</p>}<Pager page={updates.data.page} queryKey="historyOffset" /></> : null}</div></div></TabsContent>
         <TabsContent value="connections"><div className="detail-section"><h3><GitBranch />작업의 연결</h3><p className="hint">이전 맥락에서 다음 작업까지, 세션의 흐름을 확인하세요.</p>
           <div className="relation-section"><span className="eyebrow">세션 흐름</span><ErrorNotice id="chain-error" error={chain.error} /><div id="chain-content">{chain.isPending ? <Loading /> : chain.data ? <Chain items={chain.data.items} truncated={chain.data.truncated} /> : null}</div></div>
@@ -157,7 +157,7 @@ export function Chain({ items, truncated }: { items: ChainNode[]; truncated: boo
       <span className="chain-dot" aria-hidden="true" />
       <div className="chain-head">{node.current ? <strong>{node.sessionName ?? "이름 없는 세션"}</strong> : <SessionLink session={node} />}
         <span className="muted">{node.agent}</span><PinMark pinned={node.pinned} /><StatusBadge status={node.status} />{node.current && <span className="chain-here">현재</span>}
-        <time title={node.updatedAt}>{timestamp(node.updatedAt)}</time></div>
+        <time data-tooltip={node.updatedAt}>{timestamp(node.updatedAt)}</time></div>
       <p>{summaryLine(node.summary)}</p></li>)}</ol>
     {truncated && <p className="muted">흐름이 길어 일부만 표시합니다.</p>}
   </>;
@@ -174,10 +174,10 @@ function SessionMetadata({ session: s, copy, resume }: { session: Session; copy:
   };
   return <div className="detail-section"><h3>세션 정보</h3><div className="identity-grid"><div><span>Provider / Agent</span><strong>{s.provider} / {s.agent}</strong></div><div><span>모델</span><strong>{s.model ?? "미기록"}</strong></div>
     <div><span>작업 상태</span><strong data-testid="session-status">{statusLabel(s.status)}{s.pinned ? " · 고정" : ""}</strong></div>
-    <div><span><GitCommitHorizontal />Git</span><strong data-testid="session-git" title={s.git ? `읽은 시각 ${timestamp(s.git.at)}` : undefined}>{gitLabel(s.git)}</strong></div>
-    <div><span>컨텍스트 압축</span><strong data-testid="session-compaction" title={s.compaction ? "압축 전 대화의 세부는 기록에 없을 수 있습니다." : undefined}>{compactionLabel(s.compaction)}</strong></div></div>
+    <div><span><GitCommitHorizontal />Git</span><strong data-testid="session-git" data-tooltip={s.git ? `읽은 시각 ${timestamp(s.git.at)}` : undefined}>{gitLabel(s.git)}</strong></div>
+    <div><span>컨텍스트 압축</span><strong data-testid="session-compaction" data-tooltip={s.compaction ? "압축 전 대화의 세부는 기록에 없을 수 있습니다." : undefined}>{compactionLabel(s.compaction)}</strong></div></div>
     <div className="path-block"><span><Folder />작업 경로</span><code>{s.workingDirectory}</code></div>
-    <div className="time-grid"><div><CalendarDays /><span>최초 기록</span><time title={s.createdAt}>{timestamp(s.createdAt)}</time></div><div><Clock3 /><span>마지막 갱신</span><time title={s.updatedAt}>{timestamp(s.updatedAt)}</time></div><div><LogOut /><span>세션 종료</span><time title={s.endedAt ?? "종료 기록 없음"} data-testid="session-end">{endLabel(s)}</time></div></div>
+    <div className="time-grid"><div><CalendarDays /><span>최초 기록</span><time data-tooltip={s.createdAt}>{timestamp(s.createdAt)}</time></div><div><Clock3 /><span>마지막 갱신</span><time data-tooltip={s.updatedAt}>{timestamp(s.updatedAt)}</time></div><div><LogOut /><span>세션 종료</span><time data-tooltip={s.endedAt ?? "종료 기록 없음"} data-testid="session-end">{endLabel(s)}</time></div></div>
     {resume && <div className="path-block resume-block"><span><RotateCcw />원본 세션 재개</span><code data-testid="resume-command">{resume}</code></div>}
     <details className="technical-details" onToggle={reveal}><summary><Hash />세션 식별자</summary><dl><dt>Agent Session ID</dt><dd>{s.providerSessionId}</dd></dl><CopyButton value={s.providerSessionId} copy={copy} label="Agent Session ID만 복사" /><dl><dt>Relay 내부 ID</dt><dd>{s.id}</dd></dl></details></div>;
 }

@@ -63,7 +63,7 @@ class AlertView implements NodeView {
     this.contentDOM.className = "md-alert-body";
     this.dom.append(this.title, this.contentDOM);
     if (editable) {
-      this.title.title = "눌러서 알림 종류 바꾸기";
+      this.title.dataset.tooltip = "눌러서 알림 종류 바꾸기";
       this.title.addEventListener("mousedown", (event) => {
         event.preventDefault();
         const at = ALERT_KINDS.indexOf(this.node.attrs.kind as AlertKind);
@@ -113,7 +113,7 @@ export const FootnoteReference = TiptapNode.create({
   selectable: true,
   addAttributes() { return { label: { default: "1", parseHTML: (element) => element.getAttribute("data-footnote") ?? "1" } }; },
   parseHTML() { return [{ tag: "sup[data-footnote]" }]; },
-  renderHTML({ node }) { return ["sup", { class: "md-fnref", "data-footnote": node.attrs.label, contenteditable: "false", title: `각주 ${node.attrs.label}` }]; },
+  renderHTML({ node }) { return ["sup", { class: "md-fnref", "data-footnote": node.attrs.label, contenteditable: "false", "data-tooltip": `각주 ${node.attrs.label}` }]; },
   renderText: ({ node }) => `[^${node.attrs.label}]`,
   renderMarkdown: (node) => `[^${node.attrs?.label ?? "1"}]`,
   markdownTokenizer: {
@@ -183,7 +183,7 @@ export const Emoji = TiptapNode.create({
   selectable: false,
   addAttributes() { return { name: { default: "smile", parseHTML: (element) => element.getAttribute("data-emoji") ?? "smile" } }; },
   parseHTML() { return [{ tag: "span[data-emoji]" }]; },
-  renderHTML({ node }) { return ["span", { class: "md-emoji", "data-emoji": node.attrs.name, title: `:${node.attrs.name}:`, contenteditable: "false" }, emojiOf(node.attrs.name) ?? `:${node.attrs.name}:`]; },
+  renderHTML({ node }) { return ["span", { class: "md-emoji", "data-emoji": node.attrs.name, "data-tooltip": `:${node.attrs.name}:`, contenteditable: "false" }, emojiOf(node.attrs.name) ?? `:${node.attrs.name}:`]; },
   renderText: ({ node }) => emojiOf(node.attrs.name) ?? `:${node.attrs.name}:`,
   renderMarkdown: (node) => `:${node.attrs?.name ?? "smile"}:`,
   markdownTokenizer: {
@@ -221,14 +221,14 @@ class MathView implements NodeView {
   }
   private paint() {
     const latex = String(this.node.attrs.latex ?? "");
-    this.dom.title = latex;
+    this.dom.dataset.tooltip = latex;
     this.dom.removeAttribute("data-error");
     const now = renderMathNow(latex, false);
     if (now !== null) { this.dom.innerHTML = now; return; }
     this.dom.textContent = latex;
     this.dom.dataset.loading = "";
     renderMath(latex, false).then((html) => { if (this.node.attrs.latex === latex && !this.input) { this.dom.innerHTML = html; delete this.dom.dataset.loading; } },
-      (error: unknown) => { if (this.node.attrs.latex === latex && !this.input) { delete this.dom.dataset.loading; this.dom.dataset.error = ""; this.dom.title = mathError(error); } });
+      (error: unknown) => { if (this.node.attrs.latex === latex && !this.input) { delete this.dom.dataset.loading; this.dom.dataset.error = ""; this.dom.dataset.tooltip = mathError(error); } });
   }
   /** 원문 칸을 열어 고친다. Enter·초점 이동은 적용, Esc는 취소, 비우면 지운다. */
   open() {
@@ -523,7 +523,7 @@ class HtmlInlineView implements NodeView {
   }
   private paint() {
     const html = String(this.node.attrs.html ?? "");
-    this.dom.title = this.editable ? html : "";
+    this.dom.dataset.tooltip = this.editable ? html : "";
     if (/^<!--/.test(html) || /^<\//.test(html)) { this.dom.replaceChildren(); this.dom.dataset.empty = ""; if (this.editable) this.dom.textContent = /^<!--/.test(html) ? "<!-- -->" : html; return; }
     delete this.dom.dataset.empty;
     this.dom.replaceChildren(renderSafeHtml(html, this.context));

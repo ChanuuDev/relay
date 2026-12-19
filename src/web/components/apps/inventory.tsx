@@ -137,7 +137,7 @@ export async function reviewSwitch(bot: NativeBotView | undefined, from: NativeB
 function Name({ tool }: { tool: Tool }) {
   const Icon = { skill: Puzzle, mcp: Cable, cli: SquareTerminal }[tool.kind];
   return (
-    <span className="iv-name" title={tool.name}>
+    <span className="iv-name" data-tooltip={tool.name}>
       <i data-kind={tool.kind}>
         <Icon />
       </i>

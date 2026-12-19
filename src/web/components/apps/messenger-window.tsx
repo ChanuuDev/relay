@@ -146,21 +146,21 @@ function RoomSidebar({ lead = false }: { lead?: boolean }) {
     <div className="chat-sidebar-head">
       <span>대화방</span>
       <div className="chat-sidebar-tools">
-        <button type="button" className="chat-icon-button" aria-label="새 대화방" title="새 대화방" onClick={make}><Plus aria-hidden="true" /></button>
-        <button type="button" className="chat-icon-button" aria-label="대화방 목록 새로 고침" title="새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
+        <button type="button" className="chat-icon-button" aria-label="새 대화방" data-tooltip="새 대화방" onClick={make}><Plus aria-hidden="true" /></button>
+        <button type="button" className="chat-icon-button" aria-label="대화방 목록 새로 고침" data-tooltip="새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
       </div>
     </div>
     {rooms.length > 0 ? <ul className="msgr-rooms" aria-label="대화방">
       {rooms.map((room) => <li key={room.id}>
-        <button type="button" className="bots-row msgr-room" data-room={room.id} aria-current={selected === room.id ? "true" : undefined} title={room.name} onClick={() => useMessenger.getState().select(room.id)}>
+        <button type="button" className="bots-row msgr-room" data-room={room.id} aria-current={selected === room.id ? "true" : undefined} data-tooltip={room.name} onClick={() => useMessenger.getState().select(room.id)}>
           <RoomMark bots={room.bots} />
           <span className="bots-row-text"><strong>{room.name}</strong><small>{room.preview || roomFacts(room)}</small></span>
           <span className="msgr-room-side">
             {room.messageCount > 0 && <time dateTime={new Date(room.lastMessageAt).toISOString()}>{agoOf(room.lastMessageAt)}</time>}
-            {room.asking ? <span className="chat-bot-tag" data-tone="warn" title="허락이나 답을 기다리는 봇이 있습니다">확인 필요</span>
+            {room.asking ? <span className="chat-bot-tag" data-tone="warn" data-tooltip="허락이나 답을 기다리는 봇이 있습니다">확인 필요</span>
               : room.state === "working" ? <span className="chat-dot" data-state="working" role="img" aria-label="답하는 중" />
               : room.hostIssue ? <span className="chat-bot-tag" data-tone="warn">매니저 확인</span>
-              : room.openAgendas > 0 && <span className="msgr-count" title={`열린 주제 ${room.openAgendas}개`} aria-label={`열린 주제 ${room.openAgendas}개`}>{room.openAgendas}</span>}
+              : room.openAgendas > 0 && <span className="msgr-count" data-tooltip={`열린 주제 ${room.openAgendas}개`} aria-label={`열린 주제 ${room.openAgendas}개`}>{room.openAgendas}</span>}
           </span>
         </button>
       </li>)}
@@ -255,7 +255,7 @@ type Plans = { count: number; warn: boolean; open: () => void };
 /** 대화방 예약을 여는 단추. 예약이 있으면 수를, 확인이 필요한 예약이 있으면 경고 빛을 보인다. */
 function PlansButton({ plans }: { plans: Plans }) {
   const label = plans.warn ? "대화방 예약: 확인이 필요한 예약이 있습니다" : plans.count ? `대화방 예약 ${plans.count}개` : "대화방 예약";
-  return <button type="button" className="chat-icon-button msgr-plans" data-count={plans.count || undefined} data-warn={plans.warn || undefined} aria-label={label} title={plans.count ? label : "대화방 예약: 정한 때에 매니저나 방의 봇에게 말을 보냅니다"} onClick={plans.open}>
+  return <button type="button" className="chat-icon-button msgr-plans" data-count={plans.count || undefined} data-warn={plans.warn || undefined} aria-label={label} data-tooltip={plans.count ? label : "대화방 예약: 정한 때에 매니저나 방의 봇에게 말을 보냅니다"} onClick={plans.open}>
     <CalendarClock aria-hidden="true" />{plans.count > 0 && <i aria-hidden="true">{plans.count}</i>}
   </button>;
 }
@@ -264,7 +264,7 @@ type Rules = { count: number; held: number; open: () => void };
 /** 공통 지침·결정사항을 여는 단추. 스페이스를 바꿔 봇에게 건네지 않는 글이 있으면 경고 빛을 보인다. */
 function RulesButton({ rules }: { rules: Rules }) {
   const label = rules.held ? `공통 지침·결정사항: 앞 스페이스에서 적은 글 ${rules.held}개는 봇에게 건네지 않습니다` : rules.count ? `공통 지침·결정사항 ${rules.count}개` : "공통 지침·결정사항";
-  return <button type="button" className="chat-icon-button msgr-plans" data-count={rules.count || undefined} data-warn={rules.held > 0 || undefined} aria-label={label} title={rules.count || rules.held ? label : "공통 지침·결정사항: 방의 모든 봇이 함께 보는 글입니다"} onClick={rules.open}>
+  return <button type="button" className="chat-icon-button msgr-plans" data-count={rules.count || undefined} data-warn={rules.held > 0 || undefined} aria-label={label} data-tooltip={rules.count || rules.held ? label : "공통 지침·결정사항: 방의 모든 봇이 함께 보는 글입니다"} onClick={rules.open}>
     <ScrollText aria-hidden="true" />{rules.count + rules.held > 0 && <i aria-hidden="true">{rules.count + rules.held}</i>}
   </button>;
 }
@@ -275,13 +275,13 @@ function RoomHead({ room, plans, rules, onBack }: { room: ChatRoom; plans: Plans
     <Button type="button" variant="ghost" size="icon-xs" className="chat-back" aria-label="대화방 목록으로" onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>
     <RoomMark bots={room.bots} size={26} />
     <div className="chat-head-text">
-      <h2 className="chat-title" title={room.name}>{room.name}</h2>
+      <h2 className="chat-title" data-tooltip={room.name}>{room.name}</h2>
       <p className="chat-subtitle">{[room.space ? `${room.space.name}${folder ? ` / ${folder}` : ""}` : "스페이스 미지정", hostOf(room) ? `매니저 ${hostOf(room)!.name}` : "매니저 없음", `참여 봇 ${room.bots.filter((bot) => !bot.host).length}`].join(" · ")}</p>
     </div>
     <div className="chat-head-actions">
       {rules && <RulesButton rules={rules} />}
       <PlansButton plans={plans} />
-      <button type="button" className="chat-icon-button" aria-label="대화방 설정" title="대화방 설정: 이름·스페이스·매니저·참여 봇" onClick={() => useMessenger.getState().show({ mode: "settings", id: room.id })}><Settings2 aria-hidden="true" /></button>
+      <button type="button" className="chat-icon-button" aria-label="대화방 설정" data-tooltip="대화방 설정: 이름·스페이스·매니저·참여 봇" onClick={() => useMessenger.getState().show({ mode: "settings", id: room.id })}><Settings2 aria-hidden="true" /></button>
     </div>
   </header>;
 }
@@ -295,7 +295,7 @@ function openLink(link: ChatRoomLink) {
 }
 function LinkChip({ link }: { link: ChatRoomLink }) {
   const Icon = LINK_ICONS[link.kind];
-  return <button type="button" className="msgr-link" data-kind={link.kind} title={`${LINK_LABELS[link.kind]} 열기: ${link.title}${link.bot ? ` · 담당 ${link.bot.name}` : ""}`} onClick={() => openLink(link)}><Icon aria-hidden="true" /><span>{link.title || LINK_LABELS[link.kind]}</span>{link.bot && <small>{link.bot.name}</small>}</button>;
+  return <button type="button" className="msgr-link" data-kind={link.kind} data-tooltip={`${LINK_LABELS[link.kind]} 열기: ${link.title}${link.bot ? ` · 담당 ${link.bot.name}` : ""}`} onClick={() => openLink(link)}><Icon aria-hidden="true" /><span>{link.title || LINK_LABELS[link.kind]}</span>{link.bot && <small>{link.bot.name}</small>}</button>;
 }
 
 /** 대화 위의 띠: 지금 안건과 그 자료, 안건 목록, 방의 봇. compact는 머리 줄이 없는 화면(모바일)이라 설정 단추도 여기에 둔다. */
@@ -310,17 +310,17 @@ function RoomBar({ room, agendas, current, compact, plans, rules, topic, onView,
       {current ? <>
         <CircleDot aria-hidden="true" className="msgr-agenda-mark" />
         <span className="msgr-agenda-no">주제 #{current.number}</span>
-        <strong className="msgr-agenda-title" title={current.title}>{current.title}</strong>
+        <strong className="msgr-agenda-title" data-tooltip={current.title}>{current.title}</strong>
         {current.links.length > 0 && <span className="msgr-links" aria-label="이어 둔 자료">{current.links.slice(0, 3).map((link) => <LinkChip key={`${link.kind}:${link.id}`} link={link} />)}
           {current.links.length > 3 && <small>+{current.links.length - 3}</small>}</span>}
-        {current.state === "open" && <button type="button" className="msgr-agenda-close" title="이 주제를 끝냅니다. 방은 그대로 남습니다." onClick={() => setClosing(current)}><Check aria-hidden="true" />주제 종료</button>}
+        {current.state === "open" && <button type="button" className="msgr-agenda-close" data-tooltip="이 주제를 끝냅니다. 방은 그대로 남습니다." onClick={() => setClosing(current)}><Check aria-hidden="true" />주제 종료</button>}
       </> : <>
         <CircleCheckBig aria-hidden="true" className="msgr-agenda-mark" />
         <span className="msgr-agenda-idle">열린 주제가 없습니다. 말을 보내면 새 주제가 열립니다.</span>
       </>}
     </div>
     <Popover.Root open={listing} onOpenChange={setListing}>
-      <Popover.Trigger asChild><button type="button" className="msgr-bar-button" aria-label={`주제 목록: 열림 ${open.length}개, 끝남 ${done.length}개`} title="주제 목록"><History aria-hidden="true" /><span>주제 {agendas.length}</span><ChevronDown aria-hidden="true" /></button></Popover.Trigger>
+      <Popover.Trigger asChild><button type="button" className="msgr-bar-button" aria-label={`주제 목록: 열림 ${open.length}개, 끝남 ${done.length}개`} data-tooltip="주제 목록"><History aria-hidden="true" /><span>주제 {agendas.length}</span><ChevronDown aria-hidden="true" /></button></Popover.Trigger>
       <Popover.Portal>
         <Popover.Content className="chat-agent-menu msgr-agenda-menu material-menu" side="bottom" align="end" sideOffset={8} collisionPadding={12} aria-label="주제 목록">
           <div className="chat-agent-title"><strong>주제</strong><span>열림 {open.length} · 끝남 {done.length}</span></div>
@@ -347,15 +347,15 @@ function RoomBar({ room, agendas, current, compact, plans, rules, topic, onView,
     </Popover.Root>
     <ul className="msgr-members" aria-label="방의 봇">
       {room.bots.map((bot) => <li key={bot.botId} className="msgr-member" data-bot={bot.botId} data-host={bot.host || undefined} data-off={canReceive(bot) ? undefined : ""} data-busy={bot.busy || undefined} data-asking={bot.asking || undefined}
-        title={[bot.host ? "매니저" : "참여 봇", NATIVE_BOT_ENGINE_LABELS[bot.engine], bot.missing ? "지워졌거나 이 PC에 없는 봇" : bot.unplaced ? "스페이스 배치가 풀려 새 말을 받지 않습니다" : !bot.enabled ? "꺼 둔 봇" : bot.asking ? "허락이나 답을 기다리는 중" : bot.busy ? "답하는 중" : null, bot.description || null].filter(Boolean).join(" · ")}>
+        data-tooltip={[bot.host ? "매니저" : "참여 봇", NATIVE_BOT_ENGINE_LABELS[bot.engine], bot.missing ? "지워졌거나 이 PC에 없는 봇" : bot.unplaced ? "스페이스 배치가 풀려 새 말을 받지 않습니다" : !bot.enabled ? "꺼 둔 봇" : bot.asking ? "허락이나 답을 기다리는 중" : bot.busy ? "답하는 중" : null, bot.description || null].filter(Boolean).join(" · ")}>
         <BotProfile id={bot.botId} engine={bot.engine} size={16} /><span>{bot.name}</span>{bot.host && <Crown aria-label="매니저" className="msgr-crown" />}
         {bot.asking ? <Hand role="img" aria-label="확인 필요" className="msgr-ask-mark" /> : bot.busy && <span className="chat-dot" data-state="working" role="img" aria-label="답하는 중" />}
       </li>)}
-      {Boolean(room.queued) && <li className="msgr-queued" title="받을 봇이 답하는 중이라 차례를 기다리는 호출입니다. 끝나는 대로 이어집니다."><Hourglass aria-hidden="true" />대기 {room.queued}</li>}
+      {Boolean(room.queued) && <li className="msgr-queued" data-tooltip="받을 봇이 답하는 중이라 차례를 기다리는 호출입니다. 끝나는 대로 이어집니다."><Hourglass aria-hidden="true" />대기 {room.queued}</li>}
     </ul>
     {compact && rules && <RulesButton rules={rules} />}
     {compact && <PlansButton plans={plans} />}
-    {compact && <button type="button" className="chat-icon-button" aria-label="대화방 설정" title="대화방 설정" onClick={() => useMessenger.getState().show({ mode: "settings", id: room.id })}><Settings2 aria-hidden="true" /></button>}
+    {compact && <button type="button" className="chat-icon-button" aria-label="대화방 설정" data-tooltip="대화방 설정" onClick={() => useMessenger.getState().show({ mode: "settings", id: room.id })}><Settings2 aria-hidden="true" /></button>}
     <AgendaCloseDialog roomId={room.id} next={open.findLast((item) => item.id !== closing?.id)} agenda={closing} onClose={() => setClosing(null)} />
     <AgendaOpenDialog roomId={room.id} open={adding} onOpened={(id) => onPick(id)} onClose={() => setAdding(false)} />
   </div>;
@@ -627,12 +627,12 @@ function RoomStage({ room, detail, topic, children }: { topic?: ChatRoomAgenda; 
             const pending = !history && message.state === "working";
             return <RoomReply key={key} steps={steps} historyAt={history ? at : undefined} message={replyOf(message)} name={message.botName ?? "봇"} unsure={message.pending?.state === "uncertain"} ownEngine={(message.botId && engines.get(message.botId)) || null}
               tag={<>{message.botId === hostId && <span className="msgr-tag" data-kind="host"><Crown aria-hidden="true" />매니저</span>}{agenda !== undefined && <span className="msgr-tag">주제 #{agenda}</span>}</>}
-              actions={pending && message.chatId ? <button type="button" className="msgr-stop" title="이 봇의 답을 멈춥니다. 지금까지 한 일은 남습니다." onClick={() => void useMessenger.getState().stop(message)}><Square aria-hidden="true" />멈추기</button> : undefined} />;
+              actions={pending && message.chatId ? <button type="button" className="msgr-stop" data-tooltip="이 봇의 답을 멈춥니다. 지금까지 한 일은 남습니다." onClick={() => void useMessenger.getState().stop(message)}><Square aria-hidden="true" />멈추기</button> : undefined} />;
           })}
       </div>
     </div>
     <div className="chat-fade" aria-hidden="true"><i /><i /><i /></div>
-    {(view.away || view.fresh) && <button type="button" className="chat-jump material-control" data-fresh={view.fresh || undefined} aria-label={view.fresh ? "새 답 보기" : "맨 아래로"} title="맨 아래로" onClick={view.toEnd}>{view.fresh && <span>새 답</span>}<ArrowDown aria-hidden="true" /></button>}
+    {(view.away || view.fresh) && <button type="button" className="chat-jump material-control" data-fresh={view.fresh || undefined} aria-label={view.fresh ? "새 답 보기" : "맨 아래로"} data-tooltip="맨 아래로" onClick={view.toEnd}>{view.fresh && <span>새 답</span>}<ArrowDown aria-hidden="true" /></button>}
     <div className="chat-dock" ref={view.dock}>{children}</div>
   </div>;
 }
@@ -797,7 +797,7 @@ function RoomComposer({ room, detail, agenda, failed }: { room: ChatRoom; detail
       <div className="chat-tools">
         <AttachMenu attachments={attachments} onToggle={toggle} onUpload={(files) => void useComposer.getState().upload(key, files)} />
         <Popover.Root open={choosing} onOpenChange={setChoosing}>
-          <Popover.Trigger asChild><button type="button" className="chat-agent chat-bot-pick msgr-to" data-chosen={chosen.length > 0 || undefined} data-empty={blocked ? "" : undefined} aria-label={`이 말을 받을 봇: ${label}`} title={receivers.map((bot) => bot.name).join(", ") || "이 말을 받을 봇"}>
+          <Popover.Trigger asChild><button type="button" className="chat-agent chat-bot-pick msgr-to" data-chosen={chosen.length > 0 || undefined} data-empty={blocked ? "" : undefined} aria-label={`이 말을 받을 봇: ${label}`} data-tooltip={receivers.map((bot) => bot.name).join(", ") || "이 말을 받을 봇"}>
             {receivers.length === 1 ? <BotProfile id={receivers[0]!.botId} engine={receivers[0]!.engine} size={17} /> : <Users aria-hidden="true" className="chat-bot-pick-icon" />}<span>{label}</span><ChevronDown aria-hidden="true" />
           </button></Popover.Trigger>
           <Popover.Portal>
@@ -816,17 +816,17 @@ function RoomComposer({ room, detail, agenda, failed }: { room: ChatRoom; detail
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root>
-        {agenda && <span className="msgr-composer-agenda" title="이 주제에 이어 보냅니다">주제 #{agenda.number}</span>}
+        {agenda && <span className="msgr-composer-agenda" data-tooltip="이 주제에 이어 보냅니다">주제 #{agenda.number}</span>}
         <div className="chat-tools-end">
-          {working && ready && steering && <button type="submit" className="chat-send" aria-label="말 더하기" title="하고 있는 일에 말을 더합니다 (Enter)" onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+          {working && ready && steering && <button type="submit" className="chat-send" aria-label="말 더하기" data-tooltip="하고 있는 일에 말을 더합니다 (Enter)" onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
           {working && !problem && (!ready || steering)
-            ? <button type="button" className="chat-send" data-kind="stop" aria-label="답하는 봇 모두 멈추기" title="답하는 봇을 모두 멈춥니다 (지금까지 한 일은 남습니다)" onClick={stopAll}><Square aria-hidden="true" /></button>
-            : <button type="submit" className="chat-send" aria-label="보내기" title="보내기 (Enter)" disabled={!ready} data-busy={posting || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
+            ? <button type="button" className="chat-send" data-kind="stop" aria-label="답하는 봇 모두 멈추기" data-tooltip="답하는 봇을 모두 멈춥니다 (지금까지 한 일은 남습니다)" onClick={stopAll}><Square aria-hidden="true" /></button>
+            : <button type="submit" className="chat-send" aria-label="보내기" data-tooltip="보내기 (Enter)" disabled={!ready} data-busy={posting || undefined} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
         </div>
       </div>
     </div>
     <div className="chat-composer-foot">
-      {room.space?.workDirName && <span className="chat-workdir" title={`${room.space.name} 스페이스의 작업 디렉토리`}><FolderOpen aria-hidden="true" /><span>{room.space.workDirName}</span></span>}
+      {room.space?.workDirName && <span className="chat-workdir" data-tooltip={`${room.space.name} 스페이스의 작업 디렉토리`}><FolderOpen aria-hidden="true" /><span>{room.space.workDirName}</span></span>}
     </div>
   </form>;
 }
@@ -979,7 +979,7 @@ function RoomForm({ target, onClose }: { target: { mode: "create" } | { mode: "s
       <div className="msgr-field">
         {candidates.filter((bot) => bot.botId !== host).length ? <ul className="msgr-picks" aria-label="참여 봇">
           {candidates.filter((bot) => bot.botId !== host).map((bot) => { const on = joined.includes(bot.botId);
-            return <li key={bot.botId}><button type="button" role="checkbox" aria-checked={on} className="msgr-pick" data-bot={bot.botId} disabled={busy || (!on && full)} title={bot.description || NATIVE_BOT_ENGINE_LABELS[bot.engine]} onClick={() => flip(bot.botId)}>
+            return <li key={bot.botId}><button type="button" role="checkbox" aria-checked={on} className="msgr-pick" data-bot={bot.botId} disabled={busy || (!on && full)} data-tooltip={bot.description || NATIVE_BOT_ENGINE_LABELS[bot.engine]} onClick={() => flip(bot.botId)}>
               <span className="chat-space-check" aria-hidden="true">{on && <Check />}</span><BotProfile id={bot.botId} engine={bot.engine} size={18} /><span>{bot.name}</span>{bot.off && <small>꺼짐</small>}
             </button></li>; })}
         </ul> : <p className="chat-space-hint">{candidates.length ? "고를 수 있는 다른 봇이 없습니다." : "매니저로 고를 봇부터 준비해 주세요."}</p>}
