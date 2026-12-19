@@ -121,7 +121,7 @@ export function NoteInfo({ items, current, entries, graph, onOpen }: { items: It
         <InfoList items={[...linked.map(({ item, note }) => () => row(item, note)), ...used.map((task) => () => <InfoRow icon={ListTodo} title={taskLabel(task)} note={`태스크 · ${TASK_STATUS_LABELS[task.status]}`} onClick={() => openTask(task.id)} />)]}
           render={(draw) => draw()} empty="이어진 메모나 태스크가 없습니다." />
       </InfoSection>}
-      {current.kind === "note" && open && <AgendaField key={current.id} target={{ kind: "note", id: current.id, title: labelOf(current) }} frame={(field) => <InfoSection title="관련 안건">{field}</InfoSection>} />}
+      {current.kind === "note" && open && <AgendaField key={current.id} target={{ kind: "note", id: current.id, title: labelOf(current) }} frame={(field) => <InfoSection title="관련 주제">{field}</InfoSection>} />}
       <InfoSection title="정보"><InfoFacts items={[
         ["위치", where],
         current.kind === "note" && ["형식", isFileNote(current) ? fileLabel(current) : "Markdown 메모"],

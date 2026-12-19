@@ -33,8 +33,8 @@ describe("이벤트 규칙", () => {
     const label = (on: BotScheduleTrigger) => botScheduleRuleLabel({ kind: "event", on });
     expect(label({ type: "task", statuses: ["review", "done"], project: null })).toBe("Task가 검토·완료 칸으로 오면");
     expect(label({ type: "task", statuses: ["doing"], project: "relay" })).toBe("「relay」의 Task가 진행 중 칸으로 오면");
-    expect(label({ type: "agenda", states: ["open", "done"], room: null })).toBe("안건이 열리거나 끝나면");
-    expect(label({ type: "agenda", states: ["done"], room: { id: "room_1", name: "기획" } })).toBe("대화방 「기획」의 안건이 끝나면");
+    expect(label({ type: "agenda", states: ["open", "done"], room: null })).toBe("주제가 열리거나 끝나면");
+    expect(label({ type: "agenda", states: ["done"], room: { id: "room_1", name: "기획" } })).toBe("대화방 「기획」의 주제가 끝나면");
     expect(label({ type: "calendar", before: 90 })).toBe("일정 1시간 30분 전");
     expect(label({ type: "calendar", before: 1_440 })).toBe("일정 1일 전");
     expect(label({ type: "calendar", before: 0 })).toBe("일정이 시작할 때");
@@ -106,7 +106,7 @@ class Bench {
     this.tasks = this.tasks.map((task) => changed.find((item) => item.id === task.id) ?? task);
   }
   agenda(n: number, openedBy: ChatRoomActor = { kind: "user" }, room = { id: "room_1", name: "기획" }) {
-    this.agendas.push({ room, agenda: { id: `agd_${n}`, number: n, title: `안건 ${n}`, state: "open", openedBy, closedBy: null, result: null, links: [], createdAt: this.now + this.skew, closedAt: null } });
+    this.agendas.push({ room, agenda: { id: `agd_${n}`, number: n, title: `주제 ${n}`, state: "open", openedBy, closedBy: null, result: null, links: [], createdAt: this.now + this.skew, closedAt: null } });
   }
   close(n: number, closedBy: ChatRoomActor = { kind: "user" }) { Object.assign(this.agendas.find(({ agenda }) => agenda.number === n)!.agenda, { state: "done", closedBy, result: "정리했다", closedAt: this.now + this.skew }); }
   event(id: string, start: number, more: Partial<CalendarEvent> = {}) {
@@ -171,7 +171,7 @@ describe("Task의 칸 이동", () => {
     expect(bench.texts[0]).toContain("task_after"); expect(bench.texts[0]).not.toContain("task_before");
   });
 
-  test("자기 차례가 만든 변화로는 다시 돌지 않는다: 명령이 적어 둔 것, 세션 ID, 이 예약이 연 안건의 다른 봇", async () => {
+  test("자기 차례가 만든 변화로는 다시 돌지 않는다: 명령이 적어 둔 것, 세션 ID, 이 예약이 연 주제의 다른 봇", async () => {
     for (const id of ["task_a", "task_b", "task_c", "task_d"]) bench.task(id, "doing");
     bench.add({ type: "task", statuses: ["review", "done"], project: null });
     await bench.tick();
@@ -206,21 +206,21 @@ describe("Task의 칸 이동", () => {
   });
 });
 
-describe("안건과 일정", () => {
-  test("안건이 열리고 끝날 때. 방을 정하면 그 방만, 저장소의 시계가 달라도 빠짐없이 한 번씩", async () => {
+describe("주제와 일정", () => {
+  test("주제가 열리고 끝날 때. 방을 정하면 그 방만, 저장소의 시계가 달라도 빠짐없이 한 번씩", async () => {
     bench.agenda(1);
     bench.now += 1_000;
     bench.add({ type: "agenda", states: ["open", "done"], room: { id: "room_1", name: "기획" } });
     bench.now += 500; bench.agenda(2); bench.agenda(9, { kind: "user" }, { id: "room_2", name: "잡담" });
     await bench.tick();
     expect(bench.texts).toHaveLength(1);
-    expect(bench.texts[0]).toContain("안건 #2 「안건 2」: 열렸습니다 · 대화방 「기획」"); expect(bench.texts[0]).not.toContain("#1"); expect(bench.texts[0]).not.toContain("#9");
+    expect(bench.texts[0]).toContain("주제 #2 「주제 2」: 열렸습니다 · 대화방 「기획」"); expect(bench.texts[0]).not.toContain("#1"); expect(bench.texts[0]).not.toContain("#9");
     bench.close(1); await bench.tick(); await bench.tick(); await bench.tick(5 * MINUTE);
     expect(bench.texts).toHaveLength(2);
-    expect(bench.texts[1]).toContain("안건 #1 「안건 1」: 끝났습니다 · 대화방 「기획」 · 결과: 정리했다");
+    expect(bench.texts[1]).toContain("주제 #1 「주제 1」: 끝났습니다 · 대화방 「기획」 · 결과: 정리했다");
   });
 
-  test("이 예약이 연 안건과 이 예약의 차례가 끝낸 안건은 치지 않는다", async () => {
+  test("이 예약이 연 주제와 이 예약의 차례가 끝낸 주제는 치지 않는다", async () => {
     const schedule = bench.add({ type: "agenda", states: ["done", "open"], room: null });
     await bench.tick();
     bench.agenda(1); await bench.tick();

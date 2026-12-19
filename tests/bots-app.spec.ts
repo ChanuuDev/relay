@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { goApp, openMobile, phone } from "./mobile-helpers";
 import { api, shot, useFakeAgents } from "./chat-helpers";
 import { binary, env, ready, spawnEnv } from "./web-helpers";
 
@@ -25,6 +26,62 @@ async function openBots(page: Page) {
   await expect(bots(page)).toBeVisible();
   return bots(page);
 }
+
+for (const mobile of [false, true]) test.describe(mobile ? "휴대폰" : "데스크톱", () => {
+  if (mobile) test.use(phone());
+  test("Bots: 진행 대화와 고유 질문 수, 필터, 주제, 펼침과 초점", async ({ page }, info) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const make = async (name: string) => (await api("/api/v1/bots/native", { name, level: "full", projectPaths: [] })).bot as Bot;
+    const a = await make("기획 설계 봇"), b = await make("개발 봇"), idle = await make("영상 분석");
+    const member = (bot: Bot, asking: boolean, busy = true) => ({ botId: bot.id, asking, busy });
+    let pending = true, failed = false;
+    const rooms = () => [
+      { id: "shared", name: "프로젝트 방", lastMessageAt: 1, openAgendas: 2, bots: [member(a, pending), member(b, pending), member(idle, false, false)] },
+      { id: "other", name: "모바일 개선", lastMessageAt: 2, openAgendas: 1, bots: [member(a, pending)] },
+    ];
+    await page.route("**/api/v1/chats/rooms", (route) => route.fulfill({ json: { schemaVersion: 1, items: rooms() } }));
+    await page.route("**/api/v1/chats/rooms/*", (route) => route.fulfill({ json: { schemaVersion: 1,
+      messages: [{ role: "bot", botId: a.id, state: "working", agendaId: route.request().url().endsWith("shared") ? "linked" : null }],
+      agendas: [{ id: "linked", number: 4, title: "봇 목록 표시 항목", state: "open" }, { id: "other", number: 5, title: "관련 없는 주제", state: "open" }],
+    } }));
+    await page.route("**/api/v1/chats", (route) => route.fulfill({ status: failed ? 503 : 200, json: { schemaVersion: 1, items: [
+      { adapterId: "native", targetId: "native:" + a.id, targetName: a.name, agent: "codex", preview: "", messageCount: 1, createdAt: 1, updatedAt: 3, id: "shared", title: "긴제목".repeat(18), state: "working", lastMessageAt: 3 },
+    ] } }));
+    await page.addInitScript(() => localStorage.setItem("relay-font-size", "18"));
+    if (mobile) { await openMobile(page); await goApp(page, "Bots", "bots"); }
+    else { await ready(page); await openBots(page); }
+    const home = page.locator(".bots-home"), card = home.locator(".bots-card").filter({ hasText: a.name });
+    await expect(home.locator(".bots-home-head")).toContainText("대화가 2개");
+    await expect(home.locator(".bots-card").filter({ hasText: idle.name })).toContainText("대기 중");
+    const filter = home.getByRole("button", { name: "확인 필요 2" });
+    await filter.click();
+    await expect(home.locator(".bots-card")).toHaveCount(2);
+    await card.locator(".bots-review").click();
+    await expect(card.locator("[data-work]").first()).toBeFocused();
+    await expect(card.locator("[data-work]")).toHaveCount(3);
+    await expect(card).toContainText("#4 봇 목록 표시 항목");
+    await expect(card).not.toContainText("관련 없는 주제");
+    await expect(card.locator(".bots-toggle")).toHaveAttribute("aria-expanded", "true");
+    await card.screenshot({ path: info.outputPath("bots-activity.png") });
+    expect(await card.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    if (mobile) expect((await card.locator(".bots-toggle").boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    else expect(await card.locator(".bots-card-name strong").evaluate((node) => getComputedStyle(node).fontSize)).toBe("18px");
+    await page.keyboard.press("Escape");
+    await expect(card.locator(".bots-toggle")).toBeFocused();
+    await card.locator(".bots-toggle").click();
+    failed = true;
+    await home.getByRole("button", { name: "새로 고침" }).click();
+    await expect(home).toContainText("일부 대화를 불러오지 못했습니다");
+    await expect(card.locator("[data-work]")).toHaveCount(2);
+    pending = failed = false;
+    await home.locator('[role="alert"]').getByRole("button").click();
+    await expect(home).toContainText("이 상태의 봇이 없습니다");
+    await home.getByRole("button", { name: "답하는 중 2" }).click();
+    await expect(card.locator(".bots-toggle")).toHaveText("진행 중 3곳");
+    expect(errors).toEqual([]);
+  });
+});
 
 test("Bots: 열면 봇 전부와 예약·스킬·에이전트가 보이는 메인이 나오고, 봇을 고르면 상세로 갔다가 돌아온다", async ({ page }) => {
   const errors: string[] = [];

@@ -122,7 +122,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     const back = await begin();
     expect(back.botId).toBe(A);
     expect(back.text).toContain("당신이 다른 봇에게 맡기거나 물은 일의 결과입니다");
-    expect(back.text).toContain("「개발 봇」이(가) 맡은 일을 끝냈습니다 (배정 · 안건 #1).");
+    expect(back.text).toContain("「개발 봇」이(가) 맡은 일을 끝냈습니다 (배정 · 주제 #1).");
     expect(back.text).toContain("맡긴 일: 결제 재시도 로직을 고쳐 주세요.");
     expect(back.text).toContain("재시도를 3회로 고쳤습니다.");
     await finish(back, "결제 재시도를 고쳤습니다. 확인해 주세요.");
@@ -176,7 +176,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     await finish(await begin(), "두 번째도 좋습니다.");
     const report = await begin();
     expect(report.botId).toBe(B);
-    expect(report.text).toContain("「검토 봇」이(가) 답했습니다 (질문·검토 요청 · 안건 #1).");
+    expect(report.text).toContain("「검토 봇」이(가) 답했습니다 (질문·검토 요청 · 주제 #1).");
     expect(report.text).toContain("두 번째도 좋습니다.");
     await finish(report, "두 번째 검토도 받았습니다.");
 
@@ -200,7 +200,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect((await pc.claim()).plan).toBeNull();
   });
 
-  it("받을 봇이 답하는 중이면 줄을 서고, 사용자의 말 한 번 뒤로 부를 횟수와 시간에 한도가 있으며, 안건이 끝나면 줄 선 호출도 멈춘다", async () => {
+  it("받을 봇이 답하는 중이면 줄을 서고, 사용자의 말 한 번 뒤로 부를 횟수와 시간에 한도가 있으며, 주제가 끝나면 줄 선 호출도 멈춘다", async () => {
     const { room } = await makeRoom();
     await said(room.id, "결제를 손봐 주세요.");
     const host = await begin();
@@ -291,7 +291,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     const host = await begin();
     expect(host).toMatchObject({ botId: A, kind: "schedule", title: "결제 기능 검토", space: { id: space.id, workDir: dir() } });
     expect(host.text).toContain("정해 둔 예약 「아침 점검」이 시킨 말입니다");
-    expect(host.text).toContain("안건 #1: 아침 점검");
+    expect(host.text).toContain("주제 #1: 아침 점검");
     // 예약이 시킨 일에서도 매니저는 일을 나눈다.
     expect((await call(host, "assign", "개발 봇", "실패 건을 다시 처리해 주세요.")).body.call.state).toBe("running");
     await finish(host, "개발 봇에게 맡겼습니다.");
@@ -362,7 +362,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect(resolved.status, JSON.stringify(resolved.body)).toBe(200);
     const back = await begin();
     expect(back.botId).toBe(A);
-    expect(back.text).toContain("「개발 봇」이(가) 맡은 일을 끝내지 못했습니다 (배정 · 안건 #1).");
+    expect(back.text).toContain("「개발 봇」이(가) 맡은 일을 끝내지 못했습니다 (배정 · 주제 #1).");
     expect((await detail(room.id)).room.asking).toBeUndefined();
   });
 

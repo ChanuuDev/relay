@@ -136,6 +136,31 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
       send({ id, method: "turn/steer", params: { threadId, expectedTurnId: turnId, input: steerInput } });
     }
   };
+  // 비동기 질문은 서버 요청이 아니라 완료된 메시지다. 답은 같은 차례의 추가 입력으로 보낸다.
+  const askedItems = new Set<string>();
+  const askAsync = (item: Json) => {
+    const id = textOf(item.id);
+    if (!asks?.policy.question || !id || !Array.isArray(item.questions) || !item.questions.length || terminal) return false;
+    if (askedItems.has(id)) return true;
+    let shown = 0;
+    askedItems.add(id);
+    for (const raw of item.questions) {
+      if (!isRecord(raw) || raw.isSecret === true || (raw.options != null && !Array.isArray(raw.options))) continue;
+      const labels: unknown[] = Array.isArray(raw.options) ? raw.options : [];
+      const question = askQuestion({ question: raw.title, options: labels.map((label) => ({ label })), allowOther: true });
+      if (!question) continue;
+      shown++;
+      asks.desk.ask({ kind: "question", tool: "request_user_input_async", questions: [question] }, (answer) => {
+        if (finished || terminal || stdin.destroyed || stdin.writableEnded || answer.kind !== "question") return false;
+        const text = "answers" in answer ? answerText(question, question.options.map((option) => option.label), answer.answers[question.id]!)
+          : answer.expired ? "응답 시간 만료 (선택하지 않음)" : "건너뜀 (선택하지 않음)";
+        waiting.push({ text: `(Relay 질문에 대한 답변)\n질문: ${question.question}\n답변: ${text}`, images: [] });
+        forward([]);
+        return true;
+      });
+    }
+    return shown === item.questions.length;
+  };
   // inherit=core에서도 이 지킴이의 Relay 명령만 현재 봇·차례·저장소를 찾게 한다.
   // 전역 설정이나 부모 환경 전체를 넘기지 않는다. 워밍 재사용 시 실행 ID는 turnRun이 lease로 확인한다.
   const openThread = (params: Json) => {
@@ -206,6 +231,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
         if (!pending.size) finish(terminal);
       } else if (params.turnId === turnId && (method === "item/started" || method === "item/completed") && isRecord(params.item)) {
         const item = params.item;
+        if (method === "item/completed" && item.type === "agentMessage" && item.delivery === "async" && askAsync(item)) return;
         const types: Record<string, string> = { agentMessage: "agent_message", commandExecution: "command_execution", fileChange: "file_change", mcpToolCall: "mcp_tool_call", webSearch: "web_search" };
         const type = types[String(item.type)];
         if (type) emit({ type: method.replace("/", "."), item: { id: item.id, type, text: item.text, command: item.command, status: item.status, exit_code: item.exitCode, server: item.server, tool: item.tool, changes: Array.isArray(item.changes) ? item.changes.filter(isRecord).map(c => ({ path: c.path, kind: isRecord(c.kind) ? c.kind.type : c.kind })) : undefined } });

@@ -11,7 +11,7 @@ const ROOMS = "/api/v1/chats/rooms";
 let serial = 0;
 
 /** 안건과 자료(Task·메모·일정)의 연결: 한 안건에 여러 Task, 한 Task에 여러 안건을 이어 양쪽에서 본다. 담당 봇은 이을 때 정하고 비우면 이은 봇이다. */
-for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]] as const) describe.skipIf(open !== null && !TEST_PG_URL)(`안건과 업무의 연결 (${name})`, () => {
+for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]] as const) describe.skipIf(open !== null && !TEST_PG_URL)(`주제와 업무의 연결 (${name})`, () => {
   let t: TestApp, pc: FakePc;
   beforeEach(async () => { t = await testApp({}, open ? await open() : undefined); pc = await new FakePc(t).connect(); await pc.registerBots([{ id: A, name: "기획 봇" }, { id: B, name: "개발 봇", engine: "codex" }, { id: C, name: "검토 봇" }]); });
   afterEach(async () => { await t.close(); });
@@ -30,7 +30,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
   };
   const self = (plan: ExecutionPlan, body: Record<string, unknown>) => pc.post(`${ROOMS}/self`, { chatId: plan.threadId, botId: plan.botId, ...body });
 
-  it("한 안건에 여러 Task를, 한 Task에 여러 안건을 이어 양쪽에서 본다", async () => {
+  it("한 주제에 여러 Task를, 한 Task에 여러 주제를 이어 양쪽에서 본다", async () => {
     const one = (await makeRoom("결제 기능")).room, two = (await makeRoom("출시 준비", [C])).room;
     const fix = await openAgenda(one.id, "결제 실패 고치기"), later = await openAgenda(one.id, "환불 흐름"), ship = await openAgenda(two.id, "2.11 출시");
     expect((await link(one.id, fix.id, { kind: "task", id: "task-a", title: "재시도 넣기", bot: "개발 봇" })).status).toBe(200);
@@ -63,7 +63,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     const { room } = await makeRoom("결제 기능");
     const host = await turn(room.id, "일을 나눠 주세요.");
     expect(host.text).toContain("--bot <봇>");
-    expect((await self(host, { action: "link", link: { kind: "task", id: "task-a", title: "재시도 넣기" } })).body).toMatchObject({ done: "안건 #1에 이었습니다: 재시도 넣기 (담당 기획 봇)", agenda: { links: [{ id: "task-a", bot: { botId: A } }] } });
+    expect((await self(host, { action: "link", link: { kind: "task", id: "task-a", title: "재시도 넣기" } })).body).toMatchObject({ done: "주제 #1에 이었습니다: 재시도 넣기 (담당 기획 봇)", agenda: { links: [{ id: "task-a", bot: { botId: A } }] } });
     expect((await self(host, { action: "link", link: { kind: "task", id: "task-b", title: "기록 남기기", bot: "개발 봇" } })).body.agenda.links).toMatchObject([{ id: "task-a" }, { id: "task-b", bot: { botId: B, name: "개발 봇" } }]);
     // 다시 이으며 비우면 앞서 정한 담당이 남는다.
     await self(host, { action: "link", link: { kind: "task", id: "task-b", title: "실패 기록 남기기" } });
@@ -78,7 +78,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     // 다음 차례의 봇은 이은 자료와 자기가 맡은 것이 몇 개인지 듣는다. 제외한 자료일 수 있어 이름은 싣지 않는다.
     await pc.event(host, 2, pc.settled(host, "나눴습니다."));
     const dev = await turn(room.id, "이어서 해 주세요.", [B]);
-    expect(dev.text).toContain("이 안건에 이은 자료 2개(당신이 담당 2개)는 `relay room`으로 봅니다.");
+    expect(dev.text).toContain("이 주제에 이은 자료 2개(당신이 담당 2개)는 `relay room`으로 봅니다.");
     expect(dev.text).not.toContain("재시도 넣기");
 
     // 이름을 바꾸면 이어 둔 담당도 지금 이름으로 보인다.
@@ -87,7 +87,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect((await detail(room.id)).agendas[0]!.links[0]!.bot).toEqual({ botId: B, name: "백엔드 봇" });
   });
 
-  it("사용자가 담당을 바꾸거나 비우고, 풀면 그 안건에서만 빠진다", async () => {
+  it("사용자가 담당을 바꾸거나 비우고, 풀면 그 주제에서만 빠진다", async () => {
     const { room } = await makeRoom("결제 기능"), one = await openAgenda(room.id, "하나"), two = await openAgenda(room.id, "둘");
     for (const agenda of [one, two]) await link(room.id, agenda.id, { kind: "event", id: "event-a", title: "배포 회의", bot: B });
     expect(((await link(room.id, one.id, { kind: "event", id: "event-a", title: "", bot: null })).body as ChatRoomDetail).agendas[0]!.links).toEqual([{ kind: "event", id: "event-a", title: "배포 회의" }]);

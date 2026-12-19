@@ -34,21 +34,21 @@ export function AgendaField({ target, frame }: { target: Target; frame?: (field:
   if (!supported) return null;
   const act = async (work: () => Promise<void>) => { setBusy(true); setIssue(null); try { await work(); } catch (error) { setIssue(why(error)); } finally { setBusy(false); } };
   const field = <div className="agenda-links" data-busy={busy || undefined}>
-    {some && <ul className="agenda-link-list" aria-label="관련 안건">
+    {some && <ul className="agenda-link-list" aria-label="관련 주제">
       {linked.map((item) => <li key={item.agenda.id} className="agenda-link" data-state={item.agenda.state}>
         <button type="button" className="agenda-link-open" title={`Messenger에서 「${item.room.name}」 열기`} onClick={() => void openApp("messenger", { room: item.room.id })}>
           {item.agenda.state === "open" ? <CircleDot aria-hidden="true" /> : <CircleCheckBig aria-hidden="true" />}
           <span className="agenda-link-text"><strong>#{item.agenda.number} {item.agenda.title}</strong><small>{item.room.name}{item.agenda.state === "done" ? " · 끝남" : ""}</small></span>
         </button>
         <span className="agenda-link-role" aria-hidden="true">담당</span>
-        <PlannerSelect className="agenda-link-bot" ariaLabel={`안건 #${item.agenda.number}에서 이 자료의 담당 봇`} allLabel={NO_BOT} value={item.link.bot?.botId ?? ""}
+        <PlannerSelect className="agenda-link-bot" ariaLabel={`주제 #${item.agenda.number}에서 이 자료의 담당 봇`} allLabel={NO_BOT} value={item.link.bot?.botId ?? ""}
           options={botOptions(rooms.find((room) => room.id === item.room.id), item.link.bot)}
           onValueChange={(bot) => void act(() => useAgendaLinks.getState().link(item.room.id, item.agenda.id, { ...target, bot: bot || null }))} />
-        <button type="button" className="agenda-link-remove" aria-label={`안건 #${item.agenda.number} ${item.agenda.title}에서 빼기`} title="이 안건에서 빼기" disabled={busy}
+        <button type="button" className="agenda-link-remove" aria-label={`주제 #${item.agenda.number} ${item.agenda.title}에서 빼기`} title="이 주제에서 빼기" disabled={busy}
           onClick={() => void act(() => useAgendaLinks.getState().unlink(item.room.id, item.agenda.id, { kind: target.kind, id: target.id }))}><X aria-hidden="true" /></button>
       </li>)}
     </ul>}
-    <Button type="button" size="xs" variant="outline" className="planner-attach" onClick={() => { setIssue(null); setPicking(true); }}><MessagesSquare aria-hidden="true" />안건에 잇기</Button>
+    <Button type="button" size="xs" variant="outline" className="planner-attach" onClick={() => { setIssue(null); setPicking(true); }}><MessagesSquare aria-hidden="true" />주제에 잇기</Button>
     {issue && <p className="cal-error" role="alert">{issue}</p>}
     <AgendaPicker open={picking} target={target} linked={linked} onClose={() => setPicking(false)} />
   </div>;
@@ -72,17 +72,17 @@ function AgendaPicker({ open, target, linked, onClose }: { open: boolean; target
   const tie = async (agenda: string) => useAgendaLinks.getState().link(id!, agenda, { ...target, bot: bot || null });
   const run = async (work: () => Promise<void>) => { setBusy(true); setIssue(null); try { await work(); onClose(); } catch (error) { setIssue(why(error)); } finally { setBusy(false); } };
   const start = async () => {
-    const title = Array.from(target.title.replace(/\s+/g, " ").trim()).slice(0, 120).join("") || "새 안건";
+    const title = Array.from(target.title.replace(/\s+/g, " ").trim()).slice(0, 120).join("") || "새 주제";
     if (!await useMessenger.getState().openAgenda(id!, title)) {
       const reason = useMessenger.getState().notice;
       useMessenger.getState().say(null);
-      throw new Error(reason ?? "안건을 열지 못했습니다.");
+      throw new Error(reason ?? "주제를 열지 못했습니다.");
     }
     await tie(useMessenger.getState().details[id!]!.agendas.at(-1)!.id);
   };
   const agendas = [...(detail?.agendas ?? [])].sort((a, b) => Number(a.state === "done") - Number(b.state === "done") || b.number - a.number).filter((agenda) => hit(`#${agenda.number} ${agenda.title}`));
   const shown = rooms.filter((item) => hit(`${item.name} ${item.space?.name ?? ""}`));
-  return <PickerDialog open={open} title="안건에 잇기" placeholder={id ? "안건 검색" : "대화방 검색"} onClose={onClose} query={query} setQuery={setQuery} head={id && room ? <div className="agenda-picker-head">
+  return <PickerDialog open={open} title="주제에 잇기" placeholder={id ? "주제 검색" : "대화방 검색"} onClose={onClose} query={query} setQuery={setQuery} head={id && room ? <div className="agenda-picker-head">
     {rooms.length > 1 && <Button type="button" variant="ghost" size="icon-xs" aria-label="다른 대화방 고르기" onClick={() => { setPicked(null); setQuery(""); setBot(""); }}><ArrowLeft aria-hidden="true" /></Button>}
     <strong title={room.name}>{room.name}</strong>
     <span className="agenda-link-role" aria-hidden="true">담당</span>
@@ -91,11 +91,11 @@ function AgendaPicker({ open, target, linked, onClose }: { open: boolean; target
   </div> : undefined}>
     {!id ? shown.length ? shown.map((item) => <button key={item.id} type="button" role="option" aria-selected={false} className="planner-picker-item" data-id={item.id} onClick={() => { setPicked(item.id); setQuery(""); }}>
       <MessagesSquare aria-hidden="true" />
-      <span className="planner-picker-text"><span className="planner-picker-label">{item.name}</span><span className="planner-picker-meta">{[item.space?.name, `열린 안건 ${item.openAgendas}개`].filter(Boolean).join(" · ")}</span></span>
+      <span className="planner-picker-text"><span className="planner-picker-label">{item.name}</span><span className="planner-picker-meta">{[item.space?.name, `열린 주제 ${item.openAgendas}개`].filter(Boolean).join(" · ")}</span></span>
     </button>) : <p className="planner-picker-empty">{rooms.length ? "찾는 대화방이 없습니다." : "대화방이 없습니다. Messenger에서 먼저 만드세요."}</p>
     : <>
       {!words.length && <button type="button" role="option" aria-selected={false} className="planner-picker-item" disabled={busy || !detail} onClick={() => void run(start)}>
-        <Plus aria-hidden="true" /><span className="planner-picker-text"><span className="planner-picker-label">새 안건을 열어 잇기</span><span className="planner-picker-meta">{target.title.trim() || "새 안건"}</span></span>
+        <Plus aria-hidden="true" /><span className="planner-picker-text"><span className="planner-picker-label">새 주제를 열어 잇기</span><span className="planner-picker-meta">{target.title.trim() || "새 주제"}</span></span>
       </button>}
       {agendas.map((agenda) => {
         const already = linked.some((item) => item.agenda.id === agenda.id);
@@ -105,7 +105,7 @@ function AgendaPicker({ open, target, linked, onClose }: { open: boolean; target
           {already && <Check aria-hidden="true" className="planner-picker-check" />}
         </button>;
       })}
-      {words.length > 0 && !agendas.length && <p className="planner-picker-empty">찾는 안건이 없습니다.</p>}
+      {words.length > 0 && !agendas.length && <p className="planner-picker-empty">찾는 주제가 없습니다.</p>}
     </>}
   </PickerDialog>;
 }
@@ -118,8 +118,8 @@ export function AgendaMark({ kind, id }: { kind: ChatRoomLinkKind; id: string })
   const linked = useAgendasOf(kind, id);
   if (!linked.length) return null;
   const names = botNamesOf(linked), Icon = names.length ? Bot : MessagesSquare;
-  return <span className="agenda-mark" title={linked.map((item) => `${item.room.name} 안건 #${item.agenda.number} ${item.agenda.title}${item.link.bot ? ` · 담당 ${item.link.bot.name}` : ""}`).join("\n")}>
-    <Icon aria-hidden="true" /><span>{names.length ? `${names[0]}${names.length > 1 ? ` 외 ${names.length - 1}` : ""}` : `안건 ${linked.length}`}</span></span>;
+  return <span className="agenda-mark" title={linked.map((item) => `${item.room.name} 주제 #${item.agenda.number} ${item.agenda.title}${item.link.bot ? ` · 담당 ${item.link.bot.name}` : ""}`).join("\n")}>
+    <Icon aria-hidden="true" /><span>{names.length ? `${names[0]}${names.length > 1 ? ` 외 ${names.length - 1}` : ""}` : `주제 ${linked.length}`}</span></span>;
 }
 
 /** 메모 막대의 단추. 누르면 관련 안건을 작은 창으로 연다. */
@@ -131,17 +131,17 @@ export function AgendaButton({ target }: { target: Target }) {
   if (!supported) return null;
   const names = botNamesOf(linked);
   return <Dialog.Root open={open} onOpenChange={setOpen}>
-    <Dialog.Trigger asChild><Button type="button" variant="ghost" size="xs" className="notes-agenda" aria-label={`관련 안건 ${linked.length}개`} title="이 메모를 이은 Messenger 안건과 담당 봇">
-      <MessagesSquare aria-hidden="true" /><span>{linked.length ? `안건 ${linked.length}${names.length ? ` · ${names.join(", ")}` : ""}` : "관련 안건"}</span>
+    <Dialog.Trigger asChild><Button type="button" variant="ghost" size="xs" className="notes-agenda" aria-label={`관련 주제 ${linked.length}개`} title="이 메모를 이은 Messenger 주제와 담당 봇">
+      <MessagesSquare aria-hidden="true" /><span>{linked.length ? `주제 ${linked.length}${names.length ? ` · ${names.join(", ")}` : ""}` : "관련 주제"}</span>
     </Button></Dialog.Trigger>
     <Dialog.Portal>
       <div className="confirm-overlay planner-picker-overlay" aria-hidden="true" />
       <Dialog.Content className="planner-picker agenda-dialog material-menu" aria-describedby={undefined}>
         <div className="planner-picker-head">
-          <Dialog.Title className="properties-title">관련 안건</Dialog.Title>
+          <Dialog.Title className="properties-title">관련 주제</Dialog.Title>
           <Dialog.Close asChild><Button type="button" variant="ghost" size="icon-xs" aria-label="닫기"><X aria-hidden="true" /></Button></Dialog.Close>
         </div>
-        {!linked.length && <p className="agenda-dialog-empty">이 메모를 이은 안건이 없습니다. 안건에 이으면 그 방의 봇이 이 메모를 함께 봅니다.</p>}
+        {!linked.length && <p className="agenda-dialog-empty">이 메모를 이은 주제가 없습니다. 주제에 이으면 그 방의 봇이 이 메모를 함께 봅니다.</p>}
         <AgendaField target={target} />
       </Dialog.Content>
     </Dialog.Portal>

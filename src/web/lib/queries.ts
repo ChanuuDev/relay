@@ -48,7 +48,7 @@ export function resource<T>(url: string, enabled = true) {
         throw error;
       }
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error?.message ?? `HTTP ${response.status}`);
+      if (!response.ok) throw new Error(data.error?.message ?? `HTTP ${response.status}`, { cause: response.status });
       if (data.schemaVersion !== 1) throw new Error("지원하지 않는 API 버전입니다.");
       return data;
     },

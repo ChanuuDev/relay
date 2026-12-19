@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { AlertTriangle, Bot, CalendarClock, Folder, MessagesSquare, Plus, Puzzle, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { AlertTriangle, Bot, CalendarClock, ChevronDown, Folder, MessagesSquare, Plus, Puzzle, RefreshCw } from "lucide-react";
 import { botScheduleRuleLabel, botScheduleTimeLabel, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_LEVEL_LABELS, type NativeBotEngine, type NativeBotEngineStatus } from "@relay/core";
 import { Button } from "../ui/button";
 import { openApp } from "../../lib/app-intent";
-import { useQuery } from "@tanstack/react-query";
-import type { ChatRoomsResponse } from "@relay/core";
-import { resource } from "../../lib/queries";
+import { WorkList, type BotsActivity } from "./bots-activity";
+import { openWork } from "./office-bot-card";
 import { useBotsApp } from "../../lib/bots-app";
 import { mainRows, percent, usageRows, useNativeBots, type BotScheduleView, type NativeBotView } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
@@ -26,7 +25,7 @@ const coming = (items: BotScheduleView[]) => items.filter((item) => item.enabled
   .sort((a, b) => Number(b.running) - Number(a.running) || (a.nextAt ?? Infinity) - (b.nextAt ?? Infinity) || a.createdAt - b.createdAt);
 const scheduleTime = (item: BotScheduleView) => (item.running ? "지금 도는 중" : item.nextAt !== null ? botScheduleTimeLabel(item.nextAt) : botScheduleRuleLabel(item.rule));
 
-export function BotsHome({ scroll }: { scroll: RefObject<number> }) {
+export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; activity: BotsActivity }) {
   const mobile = useMobileApp() !== null;
   const skillsError = useNativeBots((state) => state.skillsError);
   const [scheduleError, setScheduleError] = useState(false);
@@ -63,7 +62,7 @@ export function BotsHome({ scroll }: { scroll: RefObject<number> }) {
   async function refresh() {
     setRefreshing(true);
     const api = useNativeBots.getState();
-    try { await Promise.all([api.refresh(), api.loadSkills(), load(), ...used.filter((engine) => engine !== "grok").map((engine) => api.loadUsage(engine, { fresh: true }))]); } finally { setRefreshing(false); }
+    try { await Promise.all([api.refresh(), api.loadSkills(), activity.retry(), load(), ...used.filter((engine) => engine !== "grok").map((engine) => api.loadUsage(engine, { fresh: true }))]); } finally { setRefreshing(false); }
   }
 
   const list = useRef<HTMLUListElement>(null);
@@ -82,13 +81,22 @@ export function BotsHome({ scroll }: { scroll: RefObject<number> }) {
   const names = useMemo(() => new Map(items.map((bot) => [bot.id, bot])), [items]);
   const ahead = useMemo(() => coming((schedules ?? []).filter((item) => names.has(item.botId))), [schedules, names]);
   const nextOf = useMemo(() => { const map = new Map<string, BotScheduleView>(); for (const item of ahead) if (!map.has(item.botId)) map.set(item.botId, item); return map; }, [ahead]);
-  const active = items.some((bot) => bot.running > 0);
-  const rooms = useQuery({ ...resource<ChatRoomsResponse>("/api/v1/chats/rooms", active), refetchInterval: 4000 });
-  const asking = new Map<string, string>();
-  if (active && !rooms.isError) for (const room of rooms.data?.items ?? []) for (const bot of room.bots) {
-    if (bot.asking && !asking.has(bot.botId)) asking.set(bot.botId, room.id);
-  }
-  const running = items.filter((bot) => bot.running > 0 && !asking.has(bot.id)).length, off = items.filter((bot) => !bot.enabled).length;
+  const { writing, questions, expanded, expand, works, failed } = activity;
+  const filters = { all: "전체", asking: "확인 필요", writing: "답하는 중" };
+  const [filter, select] = useState<keyof typeof filters>("all");
+  const selected = useRef<HTMLButtonElement>(null);
+  const focused = useRef<HTMLElement | null>(null);
+  const visible = items.filter((bot) => filter === "all" || activity[filter].has(bot.id));
+  const off = items.filter((bot) => !bot.enabled).length;
+  useLayoutEffect(() => {
+    if (expanded && (!visible.some((bot) => bot.id === expanded) || !works.get(expanded)?.length)) expand(null);
+    if (focused.current && !focused.current.isConnected) {
+      if (document.activeElement === document.body) selected.current?.focus();
+      focused.current = null;
+    }
+  });
+  const summary = questions.size ? `답변을 기다리는 대화가 ${questions.size}개 있습니다.`
+    : [`봇 ${items.length}개`, writing.size ? `${writing.size}개가 답하는 중` : null, off ? `${off}개 꺼짐` : null].filter(Boolean).join(" · ");
 
   const empty = <div className="bots-home-empty bots-empty-side">
     <span className="chat-empty-icon"><Bot aria-hidden="true" /></span>
@@ -107,18 +115,30 @@ export function BotsHome({ scroll }: { scroll: RefObject<number> }) {
     <div className="bots-home-inner">
       <header className="bots-home-head">
         <div>
-          <h2>{mobile ? "모든 봇" : "전체 현황"}</h2>
-          <p>{!loaded ? "봇을 찾는 중…" : [`봇 ${items.length}개`, asking.size ? `확인 필요 ${asking.size}개` : null, running ? `${running}개가 답하는 중` : null, off ? `${off}개 꺼짐` : null].filter(Boolean).join(" · ")}</p>
+          <h2>전체 현황</h2>
+          <p>{loaded ? summary : "봇을 찾는 중…"}</p>
         </div>
         <button type="button" className="chat-icon-button" aria-label="새로 고침" title="새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
         <Button type="button" size="sm" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" />봇 만들기</Button>
       </header>
 
-      {!items.length ? empty : <div className="bots-table">
+      {!items.length ? empty : <>
+      <div className="bots-filters" role="group" aria-label="봇 상태">
+        {(Object.keys(filters) as (keyof typeof filters)[]).map((key) => <button key={key} type="button" ref={filter === key ? selected : null}
+          aria-pressed={filter === key} onClick={() => select(key)}>{filters[key]} {key === "all" ? items.length : activity[key].size}</button>)}
+      </div>
+      {failed && <p role="alert" className="bots-home-none">일부 대화를 불러오지 못했습니다. <button type="button" onClick={() => void activity.retry()}>다시 시도</button></p>}
+      {!visible.length ? <p className="bots-home-none" role="status">이 상태의 봇이 없습니다.</p> : <div className="bots-table">
       {!mobile && <div className="bots-columns" aria-hidden="true"><span>봇</span><span>맡은 일</span><span>권한</span><span>상태</span></div>}
-      <ul className="bots-cards" aria-label="봇" ref={list}>
-        {items.map((bot) => <BotCard key={bot.id} mobile={mobile} bot={bot} waitingRoom={asking.get(bot.id)} broken={broken.has(bot.engine)} next={nextOf.get(bot.id)} onOpen={() => show({ kind: "bot", id: bot.id })} />)}
-      </ul></div>}
+      <ul className="bots-cards" aria-label="봇" ref={list} onFocus={(event) => { focused.current = event.target; }}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !expanded) return;
+          event.preventDefault();
+          expand(null);
+          list.current?.querySelector<HTMLButtonElement>('.bots-toggle[aria-expanded="true"]')?.focus();
+        }}>
+        {visible.map((bot) => <BotCard key={bot.id} mobile={mobile} bot={bot} activity={activity} broken={broken.has(bot.engine)} next={nextOf.get(bot.id)} onOpen={() => show({ kind: "bot", id: bot.id })} />)}
+      </ul></div>}</>}
 
       <div className="bots-home-more">
         <section aria-labelledby="bots-home-schedules">
@@ -161,24 +181,39 @@ export function BotsHome({ scroll }: { scroll: RefObject<number> }) {
 
 const folderName = (value: string) => value.split(/[\\/]/).filter(Boolean).at(-1) ?? value;
 
-function BotCard({ bot, broken, next, onOpen, mobile, waitingRoom }: { waitingRoom: string | undefined; mobile: boolean; bot: NativeBotView; broken: boolean; next: BotScheduleView | undefined; onOpen: () => void }) {
-  return <li className="bots-card" data-off={bot.enabled ? undefined : ""}>
+function BotCard({ bot, broken, next, onOpen, mobile, activity }: { activity: BotsActivity; mobile: boolean; bot: NativeBotView; broken: boolean; next: BotScheduleView | undefined; onOpen: () => void }) {
+  const id = useId(), first = useRef<HTMLDivElement>(null);
+  const works = activity.works.get(bot.id) ?? [];
+  const pending = works.filter((work) => work.state === "asking");
+  const open = activity.expanded === bot.id && works.length > 0;
+  function review() {
+    if (pending.length === 1) return void openWork(pending[0]!);
+    activity.expand(bot.id);
+    requestAnimationFrame(() => first.current?.querySelector<HTMLButtonElement>('[data-state="asking"]')?.focus());
+  }
+  return <li className="bots-card" data-expanded={open || undefined} data-off={bot.enabled ? undefined : ""}>
     <button type="button" className="bots-card-open" title={[bot.name, bot.description, ...bot.projectPaths].filter(Boolean).join("\n")} data-bot={bot.id} aria-label={`${bot.name} 설정`} onClick={onOpen} />
     <div className="bots-card-head">
       <BotProfile id={bot.id} engine={bot.engine} size={mobile ? 34 : 40} />
-      <span className="bots-card-name"><strong title={bot.name}>{bot.name}</strong><small>{NATIVE_BOT_ENGINE_LABELS[bot.engine]}{mobile && " · " + NATIVE_BOT_LEVEL_LABELS[bot.level]}</small></span>
-      <button type="button" className="chat-icon-button bots-card-chat" aria-label={`${bot.name} 채팅`} title={!bot.enabled ? "꺼진 봇입니다" : broken ? "에이전트를 사용할 수 없습니다" : "채팅"} disabled={!bot.enabled || broken} onClick={() => openBotChat(bot)}><MessagesSquare aria-hidden="true" />{!mobile && "채팅"}</button>
+      <span className="bots-card-name"><strong title={bot.name}>{bot.name}</strong><small>{NATIVE_BOT_ENGINE_LABELS[bot.engine]}<span className="bots-level"> · {NATIVE_BOT_LEVEL_LABELS[bot.level]}</span></small></span>
+      <button type="button" className="chat-icon-button bots-card-chat" aria-label={`${bot.name} 채팅`} title={!bot.enabled ? "꺼진 봇입니다" : broken ? "에이전트를 사용할 수 없습니다" : "채팅"} disabled={!bot.enabled || broken} onClick={() => openBotChat(bot)}><MessagesSquare aria-hidden="true" />채팅</button>
     </div>
     <p className="bots-card-about" data-empty={bot.description ? undefined : ""}>{bot.description || "맡은 일을 적지 않았습니다"}</p>
     {!mobile && <span className="bots-permission">{NATIVE_BOT_LEVEL_LABELS[bot.level]}</span>}
     <div className="bots-card-foot">
-      {waitingRoom ? <button type="button" className="bots-card-state bots-review" data-state="warn" onClick={() => void openApp("messenger", { room: waitingRoom })}><AlertTriangle aria-hidden="true" />확인 필요</button>
-        : bot.running > 0 ? <span className="bots-card-state" data-state="working"><i aria-hidden="true" />답하는 중</span>
+      {pending.length ? <button type="button" className="bots-card-state bots-review" data-state="warn" onClick={review}><AlertTriangle aria-hidden="true" />확인 필요</button>
+        : works.length ? <span className="bots-card-state" data-state="working"><i aria-hidden="true" />답하는 중</span>
+        : bot.running > 0 ? <span className="bots-card-state">진행 위치 확인 중</span>
         : !bot.enabled ? <span className="bots-card-state" data-state="off">꺼짐</span>
         : broken ? <span className="bots-card-state" data-state="warn"><AlertTriangle aria-hidden="true" />쓸 수 없음</span>
-        : !mobile && <span className="bots-card-state" data-state="idle"><i aria-hidden="true" />대기 중</span>}
+        : <span className="bots-card-state" data-state="idle"><i aria-hidden="true" />대기 중</span>}
+      {works.length > 0 && <button type="button" className="bots-toggle" aria-expanded={open} aria-controls={id}
+        onClick={(event) => { activity.expand(open ? null : bot.id); event.currentTarget.focus(); }}>진행 중 {works.length}곳<ChevronDown aria-hidden="true" /></button>}
       {bot.projectPaths.length > 0 && <span className="bots-card-folder" title={bot.projectPaths.join("\n")}><Folder aria-hidden="true" /><span>{folderName(bot.projectPaths[0]!)}{bot.projectPaths.length > 1 && ` 외 ${bot.projectPaths.length - 1}`}</span></span>}
       {next && bot.enabled && <span className="bots-card-next" title={`${next.title} · ${scheduleTime(next)}`}><CalendarClock aria-hidden="true" />{scheduleTime(next)}</span>}
+    </div>
+    <div className="bots-work-panel" hidden={!open} ref={first} id={id}>
+      {open && <WorkList works={works} titles={activity.titles} />}
     </div>
   </li>;
 }

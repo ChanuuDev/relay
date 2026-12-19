@@ -145,7 +145,7 @@ function RoomScheduleForm({ room, schedule, onCancel, onSaved }: { room: ChatRoo
         </Row>
         <ScheduleFields draft={draft} set={set} said="예: 밤사이 실패한 결제를 정리하고, 사람이 정할 것만 남겨 보고해 주세요" />
       </section>
-      <p className="msgr-schedule-note">답은 「{room.name}」에 쌓입니다. 열린 안건이 있으면 그 안건에 잇고, 없으면 예약의 이름으로 안건을 엽니다. 스페이스나 작업 디렉토리를 바꾸면 다시 확인할 때까지 돌지 않습니다.</p>
+      <p className="msgr-schedule-note">답은 「{room.name}」에 쌓입니다. 열린 주제가 있으면 그 주제에 잇고, 없으면 예약의 이름으로 주제를 엽니다. 스페이스나 작업 디렉토리를 바꾸면 다시 확인할 때까지 돌지 않습니다.</p>
       {problem && <p className="botset-problem" role="alert"><AlertTriangle aria-hidden="true" />{problem}</p>}
     </div>
     <div className="botset-foot">

@@ -667,6 +667,16 @@ describe("Codex: 명령 한 번 허락과 질문", () => {
     expect(settledAsks(id)).toEqual(["cli_cancelled"]);
   }, 60_000);
 
+  test("전체 액세스의 비동기 질문은 중복 없이 열리고 답을 같은 차례에 더한다", async () => {
+    const bot = newBot({ name: "전체 코덱스", engine: "codex", level: "full" });
+    const picked = await asked("색을 골라 줘 #asyncinput #steer", 1, bot);
+    expect(picked.asks[0]).toMatchObject({ kind: "question", questions: [{ question: "어느 색으로 할까요?", allowOther: true }] });
+    await chat.answer(picked.id, pick(picked.asks[0]!, "o2"));
+    await rested(picked.id);
+    expect(reply(picked.id).text).toContain("빨강");
+    expect(settledAsks(picked.id)).toEqual(["answered"]);
+  }, 45_000);
+
   test("app-server가 보낸 질문에 문항 ID로 답하고, 건너뛰면 빈 답을 보낸다. 비밀 값을 묻는 질문은 열지 않는다", async () => {
     env.FAKE_AGENT_AFTER = "300";
     const picked = await asked("색을 골라 줘 #input #count", 1, owned);

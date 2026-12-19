@@ -134,6 +134,34 @@ test("Relay 봇: 화면에서 봇을 만들어 채팅하고, 걸음과 비용을
   expect(errors).toEqual([]);
 });
 
+test("전체 액세스 Codex 비동기 질문에 선택하거나 직접 입력해 같은 차례에 답한다", async ({ page }, testInfo) => {
+  await ready(page);
+  const { chat, input } = await makeBot(page, (dialog) => dialog.getByRole("radio", { name: /Codex/ }).click());
+  for (const text of ["빨강", "초록으로 해 주세요"]) {
+    await input.fill("색을 골라 주세요 #asyncinput #steer");
+    await input.press("Enter");
+    const card = chat.locator('.chat-ask[data-kind="question"]');
+    await expect(card).toHaveCount(1, { timeout: 20_000 });
+    await expect(card.locator("legend")).toHaveText("어느 색으로 할까요?");
+    await expect(chat.getByText("어느 색으로 할까요?", { exact: true })).toHaveCount(1);
+    if (text === "빨강") {
+      await page.locator('.dock-item[aria-label="Bots"]').click();
+      const row = page.locator(".bots-card").filter({ hasText: BOT });
+      await expect(row.locator(".bots-toggle")).toHaveText("진행 중 1곳");
+      await row.locator(".bots-review").click();
+      await expect(row.locator(".bots-toggle")).toHaveAttribute("aria-expanded", "false");
+    }
+    await card.locator(".chat-question-option", { hasText: text === "빨강" ? text : "직접 입력" }).click();
+    if (text !== "빨강") await card.locator("textarea").fill(text);
+    const send = card.getByRole("button", { name: "답변 보내기" });
+    await expect(send).toBeInViewport();
+    if (text === "빨강") await page.screenshot({ path: testInfo.outputPath("codex-async.png") });
+    await send.click();
+    await expect(card).toHaveCount(0);
+    await expect(chat.locator('.chat-msg[data-role="assistant"]').last().locator(":scope > .chat-reply .chat-prose")).toContainText("답변: " + text, { timeout: 20_000 });
+  }
+});
+
 test("Codex 봇은 전체 액세스로 시작하고 같은 대화에서 모드를 바꾸면 다음 실행에 적용한다", async ({ page }, testInfo) => {
   await ready(page);
   const { chat, input } = await makeBot(page, (dialog) => dialog.getByRole("radio", { name: /Codex/ }).click());

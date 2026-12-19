@@ -366,7 +366,7 @@ function scheduleCommands(bot: Command, tools: Tools) {
     .option("--daily <HH:MM>", "정한 시각에. 요일은 --days로 고른다").option("--days <days>", "평일 | 주말 | 매일 | 월,수,금")
     .option("--every <interval>", "주기: 30m, 2h, 1d (5분부터)").option("--at <time>", "한 번: \"2026-12-24 09:00\"")
     .option("--on-task <columns>", "Task가 이 칸으로 옮겨지면: todo,doing,review,done").option("--project <project>", "--on-task에서 이 프로젝트의 Task만")
-    .option("--on-agenda <states>", "대화방의 안건이 열리면(open) · 끝나면(done)").option("--agenda-room <room>", "--on-agenda에서 이 방의 안건만 (이름이나 ID)")
+    .option("--on-agenda <states>", "대화방의 주제가 열리면(open) · 끝나면(done)").option("--agenda-room <room>", "--on-agenda에서 이 방의 주제만 (이름이나 ID)")
     .option("--before-event <lead>", "캘린더 일정이 시작되기 전: 10m, 1h, 1d (0m은 시작할 때)")
     .option("--title <title>", "예약 이름 (비우면 시킬 말의 첫 줄)")
     .option("--room <room>", "대화방 예약: 방의 이름이나 ID. 답이 그 방에 쌓인다 (고칠 때 다시 주면 방의 지금 위치를 확인한 것으로 친다)").option("--room-manager", "그 방의 매니저에게 보낸다 (기본은 이 봇이 방에서 받는다)").addOption(new Option("--room-host").hideHelp());

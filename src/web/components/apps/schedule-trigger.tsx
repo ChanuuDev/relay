@@ -38,7 +38,7 @@ function Chips<T extends string>({ label, items, picked, text, onToggle }: { lab
 export function TriggerFields({ draft, set }: { draft: TriggerDraft; set: (patch: Partial<TriggerDraft>) => void }) {
   const rooms = useMessenger((state) => state.rooms), supported = useMessenger((state) => state.supported), projects = useProjects();
   useEffect(() => { void useMessenger.getState().refresh(); }, []);
-  const types = [{ value: "task", label: "Task가 옮겨지면" }, ...(supported || draft.type === "agenda" ? [{ value: "agenda", label: "안건이 열리거나 끝나면" }] : []), { value: "calendar", label: "일정이 다가오면" }];
+  const types = [{ value: "task", label: "Task가 옮겨지면" }, ...(supported || draft.type === "agenda" ? [{ value: "agenda", label: "주제가 열리거나 끝나면" }] : []), { value: "calendar", label: "일정이 다가오면" }];
   const projectOptions = [{ value: "", label: "모든 프로젝트" }, ...[...new Set([...projects, ...(draft.project ? [draft.project] : [])])].map((name) => ({ value: name, label: name }))];
   const roomOptions = [{ value: "", label: "모든 대화방" }, ...rooms.map((room) => ({ value: room.id, label: room.name })), ...(draft.room && !rooms.some((room) => room.id === draft.room!.id) ? [{ value: draft.room.id, label: draft.room.name || "이름 없음" }] : [])];
   const leads = [...new Set([...LEADS, draft.before])].sort((a, b) => a - b).map((minutes) => ({ value: String(minutes), label: leadText(minutes) }));
@@ -48,7 +48,7 @@ export function TriggerFields({ draft, set }: { draft: TriggerDraft; set: (patch
       <Chips label="옮겨진 칸" items={TASK_STATUSES} picked={draft.statuses} text={TASK_STATUS_LABELS} onToggle={(status) => set({ statuses: toggled(draft.statuses, status) })} />
       <BotSelect label="프로젝트" className="botset-trigger-scope" value={draft.project ?? ""} options={projectOptions} onChange={(value) => set({ project: value || null })} />
     </> : draft.type === "agenda" ? <>
-      <Chips label="안건" items={AGENDA_STATES} picked={draft.states} text={STATE_LABELS} onToggle={(state) => set({ states: toggled(draft.states, state) })} />
+      <Chips label="주제" items={AGENDA_STATES} picked={draft.states} text={STATE_LABELS} onToggle={(state) => set({ states: toggled(draft.states, state) })} />
       <BotSelect label="대화방" className="botset-trigger-scope" value={draft.room?.id ?? ""} options={roomOptions}
         onChange={(value) => set({ room: value ? { id: value, name: roomOptions.find((item) => item.value === value)?.label ?? "" } : null })} />
     </> : <BotSelect label="얼마 전에" className="botset-trigger-scope" value={String(draft.before)} options={leads} onChange={(value) => set({ before: Number(value) })} />}

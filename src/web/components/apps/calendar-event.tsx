@@ -122,7 +122,7 @@ export function EventDialog({ draft, onClose }: { draft: Draft | null; onClose: 
               <Button type="button" size="xs" variant="outline" className="planner-attach" onClick={() => setPicking("note")}><FileText aria-hidden="true" />메모 첨부</Button>
               <Button type="button" size="xs" variant="outline" className="planner-attach" onClick={() => setPicking("task")}><ListTodo aria-hidden="true" />Task 첨부</Button>
             </div>
-            {value.id && <AgendaField key={value.id} target={{ kind: "event", id: value.id, title: value.title.trim() }} frame={(field) => <><span className="cal-form-label">관련 안건</span>{field}</>} />}
+            {value.id && <AgendaField key={value.id} target={{ kind: "event", id: value.id, title: value.title.trim() }} frame={(field) => <><span className="cal-form-label">관련 주제</span>{field}</>} />}
           </div>
           <div className="planner-dialog-foot">
             {value.id && <Button type="button" size="sm" variant="ghost" className="planner-danger" onClick={() => { usePlanner.getState().removeEvent(value.id!); onClose(); }}>

@@ -68,7 +68,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect((await t.post("/api/v1/chats/rooms", { name: "PC 없음", spaceId: null, hostBotId: A, bots: [] })).status).toBe(400);
   });
 
-  it("지목이 없으면 매니저가 스페이스의 작업 디렉토리에서 받고, 첫 말로 안건이 열린다", async () => {
+  it("지목이 없으면 매니저가 스페이스의 작업 디렉토리에서 받고, 첫 말로 주제가 열린다", async () => {
     const space = await makeSpace();
     const { room } = await makeRoom({ spaceId: space.id, bots: [B, C] });
     const sent = await said(room.id, "결제 실패 원인을 찾아 주세요.");
@@ -84,7 +84,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect(plan.text).toContain("당신은 이 방의 매니저 「기획 봇」입니다");
     expect(plan.text).toContain("참여 봇: 기획 봇(매니저)(당신) / 개발 봇 / 검토 봇");
     expect(plan.text).toContain("스페이스: 쇼핑몰 · 작업 디렉토리 checkout");
-    expect(plan.text).toContain("안건 #1: 결제 실패 원인을 찾아 주세요.");
+    expect(plan.text).toContain("주제 #1: 결제 실패 원인을 찾아 주세요.");
     expect(plan.text).toContain("relay room agenda done");
     expect(plan.text.endsWith("사용자가 방에 한 말입니다. 매니저인 당신이 받습니다.\n\n결제 실패 원인을 찾아 주세요.")).toBe(true);
     expect(await pc.go(plan)).toBe(true);
@@ -101,7 +101,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     const next = await pc.plan();
     expect(next.session).toEqual({ key: plan.session!.key, resume: true });
     expect(next.text).not.toContain("이 방에서 일하는 법");
-    expect(next.text).toContain("안건 #1");
+    expect(next.text).toContain("주제 #1");
     expect((await detail(room.id)).agendas).toHaveLength(1);
     // 방의 숨은 채팅은 채팅 목록에 보이지 않고, 스페이스의 채팅 수에도 들지 않는다.
     expect((await t.get("/api/v1/chats")).body.items).toEqual([]);
@@ -138,7 +138,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect([outsider.status, outsider.body.error.code]).toEqual([422, "TARGET_UNSUPPORTED"]);
   });
 
-  it("같은 스페이스의 두 방은 매니저가 달라도 대화·안건·세션이 섞이지 않는다", async () => {
+  it("같은 스페이스의 두 방은 매니저가 달라도 대화·주제·세션이 섞이지 않는다", async () => {
     const space = await makeSpace();
     const { room: pay } = await makeRoom({ spaceId: space.id, name: "결제 기능 검토", hostBotId: A, bots: [B] });
     const { room: design } = await makeRoom({ spaceId: space.id, name: "디자인 검토", hostBotId: B, bots: [A] });
@@ -158,7 +158,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect((await detail(design.id)).agendas.map((item) => item.title)).toEqual(["색을 정해 주세요."]);
   });
 
-  it("안건은 사용자가 새로 열고 닫으며, 봇도 자기 차례의 안건을 닫고 자료를 잇는다", async () => {
+  it("주제는 사용자가 새로 열고 닫으며, 봇도 자기 차례의 주제를 닫고 자료를 잇는다", async () => {
     const { room } = await makeRoom({ bots: [B] });
     const first = await said(room.id, "모바일 사용성을 개선해 주세요.");
     const plan = await pc.plan();
@@ -171,14 +171,14 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect(shown.body).toMatchObject({ room: { name: "결제 기능 검토", host: "기획 봇", space: null }, agenda: { number: 1, state: "open" } });
     expect(shown.body.room.bots).toEqual([{ name: "기획 봇", description: "", host: true, self: true }, { name: "개발 봇", description: "", host: false, self: false }]);
     const linked = await self({ action: "link", link: { kind: "task", id: "task_1234", title: "모바일 메뉴 고치기" } });
-    expect(linked.body.done).toBe("안건 #1에 이었습니다: 모바일 메뉴 고치기 (담당 기획 봇)");
+    expect(linked.body.done).toBe("주제 #1에 이었습니다: 모바일 메뉴 고치기 (담당 기획 봇)");
     await self({ action: "link", link: { kind: "task", id: "task_1234", title: "모바일 메뉴 고치기" } });
     const history = await self({ action: "history", limit: 10 });
     expect(history.body.messages.map((item: { from: string; text: string }) => [item.from, item.text])).toEqual([["사용자", "모바일 사용성을 개선해 주세요."], ["기획 봇", "(답하는 중)"]]);
     // 다른 봇의 이름으로는 쓸 수 없다.
     expect((await pc.post("/api/v1/chats/rooms/self", { chatId: plan.threadId, botId: B, action: "show" })).status).toBe(403);
     const closed = await self({ action: "agenda-done", result: "메뉴를 고치고 Task를 이었습니다." });
-    expect(closed.body.done).toBe("안건 #1 「모바일 사용성을 개선해 주세요.」을 닫았습니다.");
+    expect(closed.body.done).toBe("주제 #1 「모바일 사용성을 개선해 주세요.」을 닫았습니다.");
     expect((await self({ action: "agenda-done", result: null })).status).toBe(409);
     await pc.event(plan, 2, pc.settled(plan, "끝냈습니다."));
 
@@ -199,7 +199,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     const titled = await said(room.id, "다음 주 금요일로 잡아 주세요.", { agenda: { id: release.id }, to: [B] });
     expect(titled.messages.at(-1)!.agendaId).toBe(release.id);
     const named = await runAll({ [B]: "잡았습니다." });
-    expect(named[B]!.text).toContain("안건 #3: 릴리스 일정");
+    expect(named[B]!.text).toContain("주제 #3: 릴리스 일정");
     const fresh = await said(room.id, "회고를 준비해 주세요.", { agenda: { new: true, title: "회고" } });
     await runAll({ [A]: "준비하겠습니다." });
     expect(fresh.agendas.map((item) => [item.number, item.title, item.state])).toEqual([[1, "모바일 사용성을 개선해 주세요.", "done"], [2, "결제 화면도 봐 주세요.", "open"], [3, "릴리스 일정", "open"], [4, "회고", "open"]]);
@@ -286,7 +286,7 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect([off.status, off.body.error.code]).toEqual([409, "ROOM_HOST_REQUIRED"]);
   });
 
-  it("같은 요청 번호로 다시 보내면 한 번만 접수하고, 방을 지우면 방의 채팅과 안건이 함께 사라진다", async () => {
+  it("같은 요청 번호로 다시 보내면 한 번만 접수하고, 방을 지우면 방의 채팅과 주제가 함께 사라진다", async () => {
     const { room } = await makeRoom({ bots: [B] });
     const body = { requestId: "req-room-same", text: "한 번만 받아 주세요.", attachments: [] };
     expect((await t.post(`/api/v1/chats/rooms/${room.id}/messages`, body)).status).toBe(201);

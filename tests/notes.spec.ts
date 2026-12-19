@@ -442,7 +442,7 @@ test("메모 창: 트리에 끌어 놓은 txt·md 파일은 그 자리에 메모
   // txt는 파일 이름이 제목이고, md가 제목 1로 시작하면 그 줄이 제목이 된다. 첫 메모가 열린다.
   const files: DropFile[] = [
     { name: "할 일.txt", text: "﻿출시 전 점검\r\n- 아이콘 확인\r\n", type: "text/plain" },
-    { name: "agenda.md", text: "# 3분기 회의\n\n- 안건 **정리**\n" },
+    { name: "agenda.md", text: "# 3분기 회의\n\n- 주제 **정리**\n" },
   ];
   await dropFiles(item(page, "회의"), files, {}, "over");
   await expect(item(page, "회의")).toHaveAttribute("data-drop", "");
@@ -452,7 +452,7 @@ test("메모 창: 트리에 끌어 놓은 txt·md 파일은 그 자리에 메모
   await expect(page.getByLabel("제목", { exact: true })).toHaveValue("할 일");
   await expect(notes.locator(".notes-undo")).toContainText("메모 2개를 만들었습니다");
   await expect.poll(async () => await stored("할 일")).toMatchObject({ parentId: "f-meet", body: "출시 전 점검\n- 아이콘 확인" });
-  await expect.poll(async () => await stored("3분기 회의")).toMatchObject({ parentId: "f-meet", body: "- 안건 **정리**" });
+  await expect.poll(async () => await stored("3분기 회의")).toMatchObject({ parentId: "f-meet", body: "- 주제 **정리**" });
 
   // 메모 행의 아래쪽 가장자리에 놓으면 그 뒤에 끼운다. BOM 없는 CP949(Windows 메모장) 파일도 읽고, 깨진 그림은 까닭을 알리고 나머지만 넣는다.
   await dropFiles(item(page, "장보기"), [
@@ -513,12 +513,12 @@ test("메모 창: 탐색기에서 복사한 txt·md 파일을 트리에서 붙�
   await expect(item(page, "회의")).toBeFocused();
   await pasteFiles(item(page, "회의"), [
     { name: "점검.txt", text: "출시 전 점검\r\n- 아이콘\r\n", type: "text/plain" },
-    { name: "agenda.md", text: "# 3분기 회의\n\n- 안건\n" },
+    { name: "agenda.md", text: "# 3분기 회의\n\n- 주제\n" },
   ]);
   await expect.poll(order).toEqual(["1:아이디어", "2:메모 앱 아이콘 아이디어", "1:업무", "2:회의", "3:점검", "3:3분기 회의", "3:주간 회의", "3:회고", "2:분기 계획", "1:장보기"]);
   await expect(page.getByLabel("제목", { exact: true })).toHaveValue("점검");
   await expect.poll(async () => await stored("점검")).toMatchObject({ parentId: "f-meet", body: "출시 전 점검\n- 아이콘" });
-  await expect.poll(async () => await stored("3분기 회의")).toMatchObject({ parentId: "f-meet", body: "- 안건" });
+  await expect.poll(async () => await stored("3분기 회의")).toMatchObject({ parentId: "f-meet", body: "- 주제" });
 
   // 메모를 누르고 붙여 넣으면 그 메모 바로 다음에 생긴다. 올릴 수 없는 파일은 안내만 한다.
   await item(page, "분기 계획").click();

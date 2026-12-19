@@ -86,7 +86,7 @@ if (args[0] === "app-server") {
       if (late) emit(late);
       item({ id: "item_0", type: "agentMessage", text: "살펴보겠습니다." });
       item({ id: "item_1", type: "commandExecution", command: "git status", exitCode: 0, status: "completed" });
-      const scene = /#(approve|input|secret|patch|perms|stray|resolved|policy)\b/.exec(said)?.[1];
+      const scene = /#(approve|input|asyncinput|secret|patch|perms|stray|resolved|policy)\b/.exec(said)?.[1];
       const after = () => setTimeout(finish, Number(process.env.FAKE_AGENT_AFTER ?? 0));
       const command = { kind: "command", reason: "샌드박스 밖에서 실행해야 합니다", command: "git push origin main", cwd, availableDecisions: ["accept", { acceptWithExecpolicyAmendment: { execpolicy_amendment: ["git", "push"] } }, "cancel"] };
       const color = { id: "color", header: "색", question: "어느 색으로 할까요?", isOther: true, isSecret: false, options: [{ label: "파랑", description: "차분한 색" }, { label: "빨강", description: "눈에 띄는 색" }] };
@@ -97,6 +97,11 @@ if (args[0] === "app-server") {
       else if (scene === "patch") void ask("patch-1", "item/fileChange/requestApproval", { reason: "파일을 고칩니다" }).then((result) => { noted = ` [결정:${String(result.decision)}]`; after(); });
       else if (scene === "perms") void ask("perm-1", "item/permissions/requestApproval", { cwd, reason: "권한이 더 필요합니다", permissions: { network: { enabled: true } } }).then((result) => { noted = ` [권한:${JSON.stringify(result.permissions)}/${String(result.scope)}]`; after(); });
       // input: 에이전트의 질문(요청 번호는 글이다) · secret: 비밀 값을 묻는 질문
+      else if (scene === "asyncinput") {
+        const question = { id: "item_question", type: "agentMessage", delivery: "async", text: "어느 색으로 할까요?", questions: [{ title: "어느 색으로 할까요?", options: ["파랑", "빨강"] }] };
+        item(question);
+        item(question);
+      }
       else if (scene === "input" || scene === "secret") void ask("ui-1", "item/tool/requestUserInput", { questions: [{ ...color, isSecret: scene === "secret" }], isBlocking: true, autoResolutionMs: null })
         .then((result) => { noted = ` [답:${(result.answers as Record<string, { answers: string[] }>)?.color?.answers?.join("|") ?? "없음"}]`; after(); });
       else if (heardOf(said).endsWith("#later")) setTimeout(finish, 5500);

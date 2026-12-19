@@ -255,7 +255,7 @@ export function taskCommands(program: Command, tools: Tools) {
     .option("--board", "업무 보드에 있는 Task만").option("--inventory", "보드에 없는 Task만").option("--all", "완료한 Task도 함께")
     .action((o: FilterOptions & { all?: boolean }, c: Command) => listAction(o, c));
 
-  task.command("show <id>").description("Task 하나의 내용·첨부 메모·설계 메모·관련 안건·작업 기록")
+  task.command("show <id>").description("Task 하나의 내용·첨부 메모·설계 메모·관련 주제·작업 기록")
     .action(async (id: string, _o: unknown, c: Command) => {
       const config = loadConfig(c.optsWithGlobals().dataDir);
       const item = resolveTask((await withTasks(config, false, (access) => access.tasks())).items, id);

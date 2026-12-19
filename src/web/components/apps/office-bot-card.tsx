@@ -12,7 +12,7 @@ import { BOT_STATE_LABELS, workStateLabel, type BotRoom, type BotWork, type Offi
    줄을 누르면 그 대화방이나 채팅이 열린다. 세션 기록과 세션 조작은 여기에 없다(Sessions 앱이 맡는다). */
 
 const WORK_ICONS: Record<BotWork["kind"], LucideIcon> = { room: MessagesSquare, chat: MessageSquare, schedule: CalendarClock, delivery: Send };
-const openWork = (work: Pick<BotWork, "kind" | "id">) => (work.kind === "room" ? openApp("messenger", { room: work.id }) : openApp("chat", { thread: work.id }));
+export const openWork = (work: Pick<BotWork, "kind" | "id">) => (work.kind === "room" ? openApp("messenger", { room: work.id }) : openApp("chat", { thread: work.id }));
 const iso = (at: number) => new Date(at).toISOString();
 
 /** 대화방에서 이 봇이 지금 어디까지 했는지: 열린 안건과, 답하는 중인 말의 진행(쓴 도구·기다리는 까닭). */
@@ -38,7 +38,7 @@ export function BotWorkList({ bot, active }: { bot: OfficeBot; active: boolean }
   const details = useQueries({ queries: roomWorks.map((work) => resource<ChatRoomDetail>(`/api/v1/chats/rooms/${encodeURIComponent(work.id)}`, active)) });
   const progressOf = (work: BotWork) => { const index = roomWorks.indexOf(work); return index < 0 ? null : roomProgress(details[index]?.data, bot.id); };
   const idle = bot.rooms.filter((room) => room.state === "idle");
-  const roomNote = (room: BotRoom) => [room.manager ? "매니저" : "참여", room.openAgendas ? `열린 안건 ${room.openAgendas}개` : "열린 안건 없음", relativeTime(iso(room.at))].join(" · ");
+  const roomNote = (room: BotRoom) => [room.manager ? "매니저" : "참여", room.openAgendas ? `열린 주제 ${room.openAgendas}개` : "열린 주제 없음", relativeTime(iso(room.at))].join(" · ");
   return <>
     <section className="office-card-section" aria-label="지금 하는 일">
       <h4>지금 하는 일{bot.works.length > 0 ? ` ${bot.works.length}곳` : ""}</h4>

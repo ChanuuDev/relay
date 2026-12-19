@@ -318,7 +318,7 @@ export function TaskForm({ task, copy, onDeleted, autoFocusTitle }: { task: Task
           <span className="planner-board-state">이 Task를 쪼갠 설계</span></>}</dd>
       {task.blueprint && <><dt>블루프린트</dt>
         <dd className="planner-board-field" data-field="blueprint"><BlueprintChip id={task.blueprint} onRemove={() => update(task.id, { blueprint: null })} /></dd></>}
-      <AgendaField target={{ kind: "task", id: task.id, title: task.title }} frame={(field) => <><dt>관련 안건</dt><dd data-field="agenda">{field}</dd></>} />
+      <AgendaField target={{ kind: "task", id: task.id, title: task.title }} frame={(field) => <><dt>관련 주제</dt><dd data-field="agenda">{field}</dd></>} />
     </dl>
     <div className="planner-section-card">
       <div className="planner-section-block">

@@ -58,7 +58,7 @@ function RoomRules({ room, rules }: { room: ChatRoom; rules: readonly ChatRoomRu
     ? <li key={rule.id} className="msgr-rule" data-rule={rule.number}><RuleEditor label={`#${rule.number} 고치기`} value={rule.text} busy={busy} onSave={(text) => void save(text)} onCancel={() => setEditing(null)} /></li>
     : <li key={rule.id} className="msgr-rule" data-rule={rule.number} data-held={rule.held || undefined}>
       <p className="msgr-rule-text">{rule.text}</p>
-      <p className="msgr-rule-meta"><span>#{rule.number}</span><span>{whoOf(rule.by)}</span>{rule.agenda !== null && <span>안건 #{rule.agenda}</span>}<span>{agoOf(rule.updatedAt)}{rule.history.length > 0 ? " 고침" : ""}</span></p>
+      <p className="msgr-rule-meta"><span>#{rule.number}</span><span>{whoOf(rule.by)}</span>{rule.agenda !== null && <span>주제 #{rule.agenda}</span>}<span>{agoOf(rule.updatedAt)}{rule.history.length > 0 ? " 고침" : ""}</span></p>
       <div className="botset-schedule-tools">
         {rule.held && <button type="button" data-primary="" disabled={busy} onClick={() => void act(() => api.updateRule(room.id, rule.id, { carry: true, expectedVersion: rule.version }))}><ArrowRightLeft aria-hidden="true" />이 스페이스에서도 쓰기</button>}
         <button type="button" disabled={busy} onClick={() => { setEditing({ id: rule.id, kind: rule.kind, version: rule.version }); setProblem(null); }}><Pencil aria-hidden="true" />고치기</button>

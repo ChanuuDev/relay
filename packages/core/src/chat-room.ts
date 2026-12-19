@@ -319,7 +319,7 @@ export function parseChatRoomSay(value: unknown): ChatRoomSay {
     else agenda = { id: id(given.id, "agenda.id") };
   }
   const pollId = body.pollId === undefined ? undefined : id(body.pollId, "pollId");
-  if (pollId && (!agenda || !("id" in agenda) || to?.length !== 1 || !said.text || said.attachments.length || body.floor)) invalid("의결에는 안건, 매니저 한 명과 답변이 필요합니다.");
+  if (pollId && (!agenda || !("id" in agenda) || to?.length !== 1 || !said.text || said.attachments.length || body.floor)) invalid("의결에는 주제, 매니저 한 명과 답변이 필요합니다.");
   if (body.floor !== undefined && (body.floor !== true || !to?.length)) invalid("대기 중인 봇을 골라 주세요.");
   return { requestId: id(body.requestId, "requestId"), ...(pollId ? { pollId } : {}), ...(body.floor ? { floor: true } : {}), ...said, ...(to?.length ? { to } : {}), ...(agenda ? { agenda } : {}) };
 }

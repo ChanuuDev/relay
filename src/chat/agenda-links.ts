@@ -13,5 +13,5 @@ export async function agendasOf(config: Config, kind: ChatRoomLinkKind, id: stri
   catch { return null; }
 }
 
-export const agendaLinkLines = (linked: readonly ChatRoomLinked[] | null): string[] => (linked?.length ? ["", "## 관련 안건 (Messenger)", "",
-  ...linked.map(({ room, agenda, link }) => `- 「${room.name}」 안건 #${agenda.number} ${agenda.title} · ${agenda.state === "open" ? "진행 중" : "끝남"}${link.bot ? ` · 담당 봇 ${link.bot.name}` : ""}`)] : []);
+export const agendaLinkLines = (linked: readonly ChatRoomLinked[] | null): string[] => (linked?.length ? ["", "## 관련 주제 (Messenger)", "",
+  ...linked.map(({ room, agenda, link }) => `- 「${room.name}」 주제 #${agenda.number} ${agenda.title} · ${agenda.state === "open" ? "진행 중" : "끝남"}${link.bot ? ` · 담당 봇 ${link.bot.name}` : ""}`)] : []);

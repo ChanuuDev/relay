@@ -133,7 +133,7 @@ test("캘린더: 종일·시간 일정을 만들고 메모와 Task를 첨부하�
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await ready(page);
-  await seedNote(page, "memo-meeting", "회의 안건");
+  await seedNote(page, "memo-meeting", "회의 주제");
   await page.evaluate(async (origin) => {
     const now = Date.now();
     await fetch("/api/v1/tasks", { method: "POST", headers: { "Content-Type": "application/json", Origin: origin },
@@ -170,7 +170,7 @@ test("캘린더: 종일·시간 일정을 만들고 메모와 Task를 첨부하�
   await dialog.getByRole("button", { name: "Task 첨부" }).click();
   await page.locator('.planner-picker [data-id="task-review"]').click();
   await page.keyboard.press("Escape");
-  await expect(dialog.locator(".planner-chip")).toHaveText(["회의 안건", "코드 리뷰"]);
+  await expect(dialog.locator(".planner-chip")).toHaveText(["회의 주제", "코드 리뷰"]);
   await dialog.getByRole("button", { name: "저장" }).click();
   await expect.poll(async () => (await events(page)).map((event) => ({ title: event.title, allDay: event.allDay, start: event.start, end: event.end, attachments: event.attachments })))
     .toEqual([

@@ -15,6 +15,7 @@ import { BotProfile } from "./bot-profile";
 import { BotDraftBoundary, useBotDraft, useLeaveBot } from "./bot-draft";
 import { Heading, useMobileApp } from "../../mobile/slots";
 import { BotSettingsPane } from "./chat-bot-settings";
+import { useBotsActivity, type BotsActivity } from "./bots-activity";
 import { BotsHome, openBotChat } from "./bots-home";
 import { sizeText } from "./chat-bot-self";
 
@@ -36,6 +37,7 @@ function BotsApp() {
   const view = useBotsApp((state) => state.view);
   const show = useBotsApp((state) => state.show);
   const mobile = useMobileApp() !== null;
+  const activity = useBotsActivity(items, view.kind === "none", mobile);
   const [drawer, setDrawer] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const scroll = useRef(0);
@@ -78,9 +80,9 @@ function BotsApp() {
       : <>봇은 봇이 있는 PC의 Relay가 맡습니다. 그 PC에서 Relay 앱이나 <code>relay web</code>으로 연 화면에서 써 주세요.</>}</span>
   </div>;
 
-  const main = view.kind === "none" ? <section className="bots-main" aria-label="모든 봇"><BotsHome scroll={scroll} /></section> : <BotsMain />;
+  const main = view.kind === "none" ? <section className="bots-main" aria-label="모든 봇"><BotsHome key={activity.generation} scroll={scroll} activity={activity} /></section> : <BotsMain />;
   const split = <SplitView name="bots" label="봇과 스킬" className="bots-layout" defaultWidth={252} minWidth={204} maxWidth={380} minMain={440} mobile={{ title: "봇" }}
-    data-drawer={drawer ? "" : undefined} side={<BotsSidebar />} main={main} />;
+    data-drawer={drawer ? "" : undefined} side={<BotsSidebar activity={activity} />} main={main} />;
   const warning = listError && <div className="botset-notice" role="alert">봇 목록을 갱신하지 못했어요. {retry}</div>;
   if (mobile) return <>{warning}{split}</>;
   return <BotDraftBoundary pane>
@@ -94,7 +96,7 @@ function BotsApp() {
 const levelLine = (bot: NativeBotView) => [NATIVE_BOT_ENGINE_LABELS[bot.engine], NATIVE_BOT_LEVEL_LABELS[bot.level]].join(" · ");
 
 /** 봇 사이를 오가는 왼쪽 목록과 스킬 보관함으로 가는 줄. */
-function BotsSidebar() {
+function BotsSidebar({ activity }: { activity: BotsActivity }) {
   const items = useNativeBots((state) => state.items);
   const skills = useNativeBots((state) => state.skills);
   const loaded = useNativeBots((state) => state.engines !== null);
@@ -131,7 +133,8 @@ function BotsSidebar() {
           title={[bot.name, bot.description].filter(Boolean).join(" · ")} onClick={() => show({ kind: "bot", id: bot.id })}>
           <BotProfile id={bot.id} engine={bot.engine} size={mobile ? 28 : 34} />
           <span className="bots-row-text"><strong>{bot.name}</strong><small>{mobile ? levelLine(bot) : NATIVE_BOT_ENGINE_LABELS[bot.engine]}</small></span>
-          {bot.running > 0 ? <span className="chat-dot" data-state="working" role="img" aria-label="답하는 중" />
+          {activity.asking.has(bot.id) ? <span className="chat-dot" data-state="asking" role="img" aria-label="확인 필요" />
+            : activity.writing.has(bot.id) || bot.running > 0 ? <span className="chat-dot" data-state="working" role="img" aria-label="답하는 중" />
             : !bot.enabled ? <span className="chat-bot-tag">꺼짐</span>
             : broken.has(bot.engine) && <span className="chat-bot-tag" data-tone="warn">쓸 수 없음</span>}
         </button>

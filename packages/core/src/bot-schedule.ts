@@ -230,7 +230,7 @@ export function leadLabel(minutes: number): string {
 /** 어떤 일에 도는지 한 줄로: 「Task가 검토 칸으로 오면」「대화방 「기획」의 안건이 끝나면」「일정 10분 전」. */
 export function botScheduleTriggerLabel(on: BotScheduleTrigger): string {
   if (on.type === "task") return `${on.project ? `「${on.project}」의 ` : ""}Task가 ${on.statuses.map((status) => TASK_STATUS_LABELS[status]).join("·")} 칸으로 오면`;
-  if (on.type === "agenda") return `${on.room ? `대화방 「${on.room.name || "이름 없음"}」의 ` : ""}안건이 ${on.states.length > 1 ? "열리거나 끝나면" : on.states[0] === "open" ? "열리면" : "끝나면"}`;
+  if (on.type === "agenda") return `${on.room ? `대화방 「${on.room.name || "이름 없음"}」의 ` : ""}주제가 ${on.states.length > 1 ? "열리거나 끝나면" : on.states[0] === "open" ? "열리면" : "끝나면"}`;
   return on.before ? `일정 ${leadLabel(on.before)} 전` : "일정이 시작할 때";
 }
 

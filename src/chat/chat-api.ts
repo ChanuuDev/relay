@@ -209,14 +209,14 @@ export async function serveChat(
   }
 
   if (pathname === CHAT_ROOM_LINKS_PATH) {
-    only(method, "GET", "안건의 연결");
+    only(method, "GET", "주제의 연결");
     if (!service.roomLinks) return { status: 200, body: { schemaVersion: 1, revision: 0, items: [], supported: false } };
     return tagged(await service.roomLinks(Object.keys(query).length ? parseChatRoomUnlink(query) : null), ifNoneMatch);
   }
   const link = ROOM_LINK.exec(pathname);
   if (link) {
-    only(method, "POST", "안건의 연결");
-    none(query, "안건의 연결");
+    only(method, "POST", "주제의 연결");
+    none(query, "주제의 연결");
     if (!service.addRoomLink || !service.removeRoomLink) throw noRooms();
     const roomId = decodeURIComponent(link[1]!), agendaId = decodeURIComponent(link[2]!);
     return { status: 200, body: link[3] ? await service.removeRoomLink(roomId, agendaId, parseChatRoomUnlink(body)) : await service.addRoomLink(roomId, agendaId, parseChatRoomLinkInput(body)) };

@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.4.0 (2026-12-19)
+
+- Bots에서 답변이 필요한 봇과 진행 중인 대화를 확인하고, Messenger에서 주제별로 대화를 모아 볼 수 있습니다. Bots의 글자 크기와 색도 공통 설정을 따릅니다.
+- 전체 액세스에서도 Codex의 비동기 질문에 선택지나 직접 입력으로 답할 수 있습니다.
+
 ## 3.3.1 (2026-12-18)
 
 - Messenger에서 봇의 답을 말풍선으로 보고, 대화 사이에 오간 질문과 진행 과정을 시간순으로 펼쳐 볼 수 있습니다.

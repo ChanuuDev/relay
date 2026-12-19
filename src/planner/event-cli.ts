@@ -129,7 +129,7 @@ export function eventCommands(program: Command, tools: Tools) {
     return [...notes.map((raw) => ({ kind: "note" as const, id: noteId(index!, raw, "--note") })), ...tasks.map((raw) => ({ kind: "task" as const, id: resolveTask(all, raw).id }))];
   }
 
-  event.command("show <id>").description("일정 하나의 때·메모·첨부·관련 안건")
+  event.command("show <id>").description("일정 하나의 때·메모·첨부·관련 주제")
     .action(async (id: string, _o: unknown, c: Command) => {
       const config = loadConfig(c.optsWithGlobals().dataDir);
       const item = resolveEvent((await withEvents(config, false, (access) => access.events())).items, id);

@@ -20,7 +20,7 @@ const AREA = { general: "일반 자료", chat: "채팅·봇" } as const;
 const LABEL: Record<string, string> = {
   sessions: "세션", session_updates: "세션 이력", activity_log: "활동", notes: "메모·폴더", note_images: "그림·파일", note_meta: "메모 속성", note_cards: "의미 카드", embedding_models: "검색 모델", note_index: "검색 색인", note_chunks: "색인 조각",
   note_semantic_links: "의미 연결", note_link_dismissals: "숨긴 제안", calculations: "계산 기록", tasks: "업무", calendar_events: "일정", blueprints: "블루프린트", blueprint_deliveries: "전달", bot_profiles: "Webhook 봇", inbox_messages: "수신함",
-  chat_spaces: "스페이스", chat_space_bots: "스페이스의 봇", chat_rooms: "대화방", chat_room_bots: "대화방의 봇", chat_room_agendas: "안건", chat_room_rules: "지침·결정사항", chat_room_messages: "대화방의 말", chat_room_calls: "봇끼리의 요청",
+  chat_spaces: "스페이스", chat_space_bots: "스페이스의 봇", chat_rooms: "대화방", chat_room_bots: "대화방의 봇", chat_room_agendas: "주제", chat_room_rules: "지침·결정사항", chat_room_messages: "대화방의 말", chat_room_calls: "봇끼리의 요청",
   native_bots: "내장 봇", chat_threads: "대화", chat_turns: "차례", chat_messages: "말", bot_runs: "실행 이력", chat_agent_sessions: "에이전트 세션", chat_handoffs: "인계", bot_schedules: "예약",
 };
 const HELD: Record<string, string> = { parent: "함께 있어야 할 기록을 옮길 수 없음", content: "파일 내용이 ID·크기와 다름", json: "JSON이 깨짐", time: "시각이 올바르지 않음", nul: "저장할 수 없는 문자(NUL)", unicode: "깨진 문자", number: "숫자가 범위를 벗어남" };

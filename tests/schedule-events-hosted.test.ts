@@ -45,7 +45,7 @@ describe("이벤트 예약 (서버 저장소)", () => {
   }, 60_000);
 
   let onTask: BotScheduleView, onAgenda: BotScheduleView, onEvent: BotScheduleView;
-  test("Task가 검토 칸으로 오거나, 방의 안건이 끝나거나, 일정이 다가오면 그 내용과 함께 봇을 시작한다", async () => {
+  test("Task가 검토 칸으로 오거나, 방의 주제가 끝나거나, 일정이 다가오면 그 내용과 함께 봇을 시작한다", async () => {
     const before = await task("먼저 와 있던 일", "review");
     onTask = await add(["--on-task", "검토", "--project", "relay", "--text", "검토해 줘"]);
     onAgenda = await add(["--on-agenda", "done", "--agenda-room", "기획방", "--text", "회의록을 써 줘"]);
@@ -66,7 +66,7 @@ describe("이벤트 예약 (서버 저장소)", () => {
     const [first] = await said(onTask.id);
     expect(first).toContain("검토해 줘"); expect(first).toContain(`Task 「로그인 고치기」: 검토 칸으로 옮겨졌습니다 · 프로젝트 relay · ID ${moved}`);
     expect(first).not.toContain(before); expect(first).not.toContain(elsewhere);
-    expect((await said(onAgenda.id))[0]).toContain(`안건 #${agenda.number} 「출시 범위」: 끝났습니다 · 대화방 「기획방」 · 결과: 로그인만 낸다`);
+    expect((await said(onAgenda.id))[0]).toContain(`주제 #${agenda.number} 「출시 범위」: 끝났습니다 · 대화방 「기획방」 · 결과: 로그인만 낸다`);
     expect((await said(onEvent.id))[0]).toMatch(/일정 「출시 회의」: .* · 시작 \d분 전입니다/);
     await Bun.sleep(TICK);
     expect(runs().map((run) => [run.kind, run.state])).toEqual([["schedule", "done"], ["schedule", "done"], ["schedule", "done"]]);
@@ -102,14 +102,14 @@ describe("이벤트 예약 (서버 저장소)", () => {
     await pc.cli(["bot", "schedule", "edit", onTask.id, "--disable"]);
   }, 180_000);
 
-  test("대화방에서 도는 예약은 답을 방에 쌓고, 자기가 연 안건으로는 다시 시작하지 않는다", async () => {
+  test("대화방에서 도는 예약은 답을 방에 쌓고, 자기가 연 주제로는 다시 시작하지 않는다", async () => {
     const opened = await add(["--on-agenda", "open", "--room", "기획방", "--text", "자료를 모아 줘"]);
     await watched(opened.id);
     const count = runs().length;
     const { agendas } = await pc.call<ChatRoomDetail>(`/api/v1/chats/rooms/${room}/agendas`, { title: "요금제" }), agenda = agendas.at(-1)!;
     const read = () => pc.call<ChatRoomDetail>(`/api/v1/chats/rooms/${room}`);
     const detail = await until(read, (value) => value.messages.some((item) => item.role === "bot" && item.state === "done"), "방의 답", TURN);
-    expect(JSON.stringify(detail.messages)).toContain(`안건 #${agenda.number} 「요금제」: 열렸습니다`);
+    expect(JSON.stringify(detail.messages)).toContain(`주제 #${agenda.number} 「요금제」: 열렸습니다`);
     await Bun.sleep(TICK * 2);
     expect(runs()).toHaveLength(count + 1);
     expect((await read()).agendas.length).toBeLessThanOrEqual(agendas.length + 1);

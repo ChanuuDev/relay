@@ -74,7 +74,7 @@ export function officeBots(bots: readonly NativeBotView[], threads: readonly Cha
     push(member, bot.botId, { id: room.id, name: room.name, manager: bot.host, state, openAgendas: room.openAgendas, queued: room.queued ?? 0, preview: room.preview, at: room.lastMessageAt });
     if (state === "idle") continue;
     seen(bot.botId, room.lastMessageAt);
-    push(works, bot.botId, { key: `room:${room.id}`, kind: "room", id: room.id, place: room.name, title: room.openAgendas ? `열린 안건 ${room.openAgendas}개` : "대화 중", note: room.preview, state, at: room.lastMessageAt });
+    push(works, bot.botId, { key: `room:${room.id}`, kind: "room", id: room.id, place: room.name, title: room.openAgendas ? `열린 주제 ${room.openAgendas}개` : "대화 중", note: room.preview, state, at: room.lastMessageAt });
   }
   return [...bots].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).map((bot): OfficeBot => {
     const mine = (works.get(bot.id) ?? []).sort((a, b) => Number(b.state === "asking") - Number(a.state === "asking") || b.at - a.at);

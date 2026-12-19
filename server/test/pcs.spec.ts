@@ -64,7 +64,7 @@ describe("PC 파일 중계", () => {
     expect(response.body.error.code).toBe("CONFLICT");
   });
 
-  test("원격 메신저에서 메시지와 안건, 규칙을 중계하고 봇 전용 경로는 막는다", async () => {
+  test("원격 메신저에서 메시지와 주제, 규칙을 중계하고 봇 전용 경로는 막는다", async () => {
     const base = `/api/v1/pcs/${device}/chats/rooms`;
     for (const action of ["messages", "agendas", "agendas/a/close", "agendas/a/links", "agendas/a/links/remove", "rules", "rules/r", "rules/r/delete"]) {
       const waiting = poll(5, "files,chat");

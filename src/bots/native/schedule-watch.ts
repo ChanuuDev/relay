@@ -305,7 +305,7 @@ export class ScheduleWatch {
         // 이 예약이 연 안건과, 이 예약의 차례가 끝낸 안건은 치지 않는다.
         if (opened || (state === "done" && by?.kind === "bot" && by.turnId && watch.turns.some((turn) => turn.turnId === by.turnId))) continue;
         const result = state === "done" && agenda.result ? ` · 결과: ${clip(agenda.result, 500)}` : "";
-        found.push({ kind: "agenda", id: agenda.id, at, text: `안건 #${agenda.number} 「${clip(agenda.title, 120)}」: ${state === "open" ? "열렸습니다" : "끝났습니다"} · 대화방 「${clip(room.name, 60)}」${result}` });
+        found.push({ kind: "agenda", id: agenda.id, at, text: `주제 #${agenda.number} 「${clip(agenda.title, 120)}」: ${state === "open" ? "열렸습니다" : "끝났습니다"} · 대화방 「${clip(room.name, 60)}」${result}` });
       }
     }
     // 다시 볼 일이 없는 것은 덜어 낸다.

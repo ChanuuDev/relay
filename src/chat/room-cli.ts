@@ -49,7 +49,7 @@ const LINK_LABELS: Record<ChatRoomLinkKind, string> = { task: "Task", note: "메
 
 function agendaLines(agenda: ChatRoomAgenda, current: boolean): string[] {
   return [
-    `- 안건 #${agenda.number} ${agenda.title} · ${agenda.state === "open" ? "진행 중" : "끝남"}${current ? " · 이 차례의 안건" : ""}`,
+    `- 주제 #${agenda.number} ${agenda.title} · ${agenda.state === "open" ? "진행 중" : "끝남"}${current ? " · 이 차례의 주제" : ""}`,
     ...(agenda.result ? [`  결과: ${agenda.result.replace(/\n/g, " ")}`] : []),
     ...agenda.links.map((link) => `  이은 ${LINK_LABELS[link.kind]}: ${link.title || "(제목 없음)"} · ${link.id}${link.bot ? ` · 담당 ${link.bot.name}` : ""}`),
   ];
@@ -58,7 +58,7 @@ function agendaLines(agenda: ChatRoomAgenda, current: boolean): string[] {
 const actorName = (by: ChatRoomActor) => (by.kind === "user" ? "사용자" : by.kind === "bot" ? by.name : `예약 「${by.title}」`);
 const ruleLines = (rules: readonly ChatRoomRule[]) => (["guide", "decision"] as const).flatMap((kind) => {
   const rows = rules.filter((rule) => rule.kind === kind);
-  return rows.length ? ["", kind === "guide" ? "공통 지침 (사용자만 고칩니다)" : "결정사항", ...rows.map((rule) => `- #${rule.number} ${rule.text.replace(/\n/g, "\n  ")} · ${actorName(rule.by)}${rule.agenda ? ` · 안건 #${rule.agenda}` : ""} · 버전 ${rule.version}`)] : [];
+  return rows.length ? ["", kind === "guide" ? "공통 지침 (사용자만 고칩니다)" : "결정사항", ...rows.map((rule) => `- #${rule.number} ${rule.text.replace(/\n/g, "\n  ")} · ${actorName(rule.by)}${rule.agenda ? ` · 주제 #${rule.agenda}` : ""} · 버전 ${rule.version}`)] : [];
 });
 
 function roomText(data: ChatRoomSelfResponse): string {
@@ -69,10 +69,10 @@ function roomText(data: ChatRoomSelfResponse): string {
     `- 참여 봇: ${room.bots.map((bot) => `${bot.name}${bot.host ? "(매니저)" : ""}${bot.self ? "(나)" : ""}${bot.description ? ` — ${bot.description}` : ""}`).join(" / ")}`,
     `- 스페이스: ${room.space ? `${room.space}${room.workDirName ? ` · 작업 디렉토리 ${room.workDirName}` : ""}` : "미지정(봇마다의 기본 작업 환경)"}`,
     "",
-    ...(data.agendas.length ? data.agendas.flatMap((agenda) => agendaLines(agenda, agenda.id === data.agenda?.id)) : ["열린 안건이 없습니다."]),
+    ...(data.agendas.length ? data.agendas.flatMap((agenda) => agendaLines(agenda, agenda.id === data.agenda?.id)) : ["열린 주제가 없습니다."]),
     ...ruleLines(data.rules ?? []),
     "",
-    "지난 대화: relay room history · 자료 잇기: relay room link task|note|event <ID> [--bot <담당 봇>] · 안건 닫기: relay room agenda done --result \"<결과>\"",
+    "지난 대화: relay room history · 자료 잇기: relay room link task|note|event <ID> [--bot <담당 봇>] · 주제 닫기: relay room topic done --result \"<결과>\"",
     "다른 봇에게 묻기·검토 요청: relay room ask <봇> \"<물을 것>\" · 일 맡기기(매니저): relay room assign <봇> \"<맡길 일>\" · 봇 들이기(매니저): relay room invite <봇>",
     "방의 결정 남기기: relay room decide \"<결정>\" · 고치기와 빼기: relay room rules",
   ].join("\n");
@@ -106,14 +106,14 @@ async function callBot(command: Command, tools: Tools, kind: "assign" | "ask", b
   const text2 = !call ? data.done ?? "보냈습니다."
     : wait && call.state === "done" ? `「${call.to}」의 답:\n\n${call.reply?.trim() || "(빈 답)"}`
     : call.state === "failed" ? `「${call.to}」이(가) ${kind === "assign" ? "맡은 일을 끝내지 못했습니다" : "답하지 못했습니다"}: ${call.error ?? "까닭을 알 수 없습니다."}`
-    : call.state === "cancelled" ? `「${call.to}」에게 보내지 않았습니다: ${call.error ?? "안건이 끝났습니다."}`
+    : call.state === "cancelled" ? `「${call.to}」에게 보내지 않았습니다: ${call.error ?? "주제가 끝났습니다."}`
     : data.done ?? `「${call.to}」에게 보냈습니다.`;
   if (call && (call.state === "failed" || call.state === "cancelled")) process.exitCode = 1;
   print(command, tools, data, text2);
 }
 
 export function roomCommands(program: Command, tools: Tools) {
-  const room = program.command("room").description("대화방(Messenger)에서 도는 봇이 그 방과 안건을 보고, 자료를 잇고, 안건을 닫고, 방의 다른 봇에게 맡기거나 묻고, 결정사항을 남긴다 (Relay 봇의 차례 안에서만)");
+  const room = program.command("room").description("대화방(Messenger)에서 도는 봇이 그 방과 주제를 보고, 자료를 잇고, 주제를 닫고, 방의 다른 봇에게 맡기거나 묻고, 결정사항을 남긴다 (Relay 봇의 차례 안에서만)");
 
   room.command("assign <bot> [text...]").description("매니저가 방의 다른 봇에게 새 일을 맡긴다. 그 봇이 끝내면 결과가 새 차례로 돌아온다 (봇의 이름이나 ID)")
     .option("--file <path>", "맡길 일을 적은 UTF-8 파일").option("--wait", "끝날 때까지 기다렸다가 결과를 바로 받는다").option("--timeout <seconds>", `--wait로 기다릴 시간 (기본 ${ROOM_CALL_WAIT_SECONDS}초, 최대 ${MAX_ROOM_CALL_WAIT_SECONDS}초)`)
@@ -140,23 +140,23 @@ export function roomCommands(program: Command, tools: Tools) {
       const limit = o.limit === undefined ? 30 : Number(o.limit);
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) invalid("--limit은 1부터 200까지의 정수여야 합니다.");
       const data = await ask(c, { action: "history", limit });
-      const lines = (data.messages ?? []).map((item) => `[${when(item.at)}${item.agenda ? ` · 안건 #${item.agenda}` : ""}] ${item.from}${item.to.length ? ` → ${item.to.join(", ")}` : ""}: ${item.text}`);
+      const lines = (data.messages ?? []).map((item) => `[${when(item.at)}${item.agenda ? ` · 주제 #${item.agenda}` : ""}] ${item.from}${item.to.length ? ` → ${item.to.join(", ")}` : ""}: ${item.text}`);
       print(c, tools, data, lines.length ? [`대화방 「${data.room.name}」의 최근 말 ${lines.length}건`, "", ...lines].join("\n") : "아직 오간 말이 없습니다.");
     });
 
-  const agenda = room.command("agenda").description("이 방의 안건");
+  const agenda = room.command("topic").alias("agenda").description("이 방의 주제");
   agenda.action(async (_o, c: Command) => {
     const data = await ask(c, { action: "show" });
-    print(c, tools, data, data.agendas.length ? data.agendas.flatMap((item) => agendaLines(item, item.id === data.agenda?.id)).join("\n") : "열린 안건이 없습니다.");
+    print(c, tools, data, data.agendas.length ? data.agendas.flatMap((item) => agendaLines(item, item.id === data.agenda?.id)).join("\n") : "열린 주제가 없습니다.");
   });
-  agenda.command("done").description("안건의 일이 끝났을 때 닫는다. 번호를 주지 않으면 이 차례의 안건이다 (다른 안건은 매니저만 닫는다)")
-    .option("--result <text>", "결과 한두 문장").option("--result-file <path>", "결과를 적은 UTF-8 파일").option("--agenda <n>", "닫을 안건의 번호")
+  agenda.command("done").description("주제를 마치면 닫는다. 번호를 생략하면 현재 주제를 닫는다 (다른 주제는 매니저만 닫는다)")
+    .option("--result <text>", "결과 한두 문장").option("--result-file <path>", "결과를 적은 UTF-8 파일").option("--agenda <n>", "닫을 주제의 번호")
     .action(async (o: { result?: string; resultFile?: string; agenda?: string }, c: Command) => {
       if (o.result !== undefined && o.resultFile !== undefined) invalid("--result와 --result-file은 하나만 줄 수 있습니다.");
       let result = o.result ?? null;
       if (o.resultFile !== undefined) { try { result = readFileSync(path.resolve(o.resultFile), "utf8").replace(/^﻿/, ""); } catch { invalid(`파일을 읽을 수 없습니다: ${o.resultFile}`); } }
       const data = await ask(c, { action: "agenda-done", result, ...numberOf(o.agenda) });
-      print(c, tools, data, data.done ?? "안건을 닫았습니다.");
+      print(c, tools, data, data.done ?? "주제를 닫았습니다.");
     });
 
   const rules = room.command("rules").description("이 방의 모든 봇이 함께 보는 공통 지침과 결정사항. 공통 지침은 사용자만, 결정사항은 봇도 적는다");
@@ -176,21 +176,21 @@ export function roomCommands(program: Command, tools: Tools) {
       print(c, tools, data, data.done ?? "결정사항을 뺐습니다.");
     });
 
-  room.command("poll <question> <options...>").description("매니저가 현재 안건에서 사용자에게 의결을 요청한다. 질문 한 문장과 선택지 2~4개를 각각 따옴표로 묶는다")
+  room.command("poll <question> <options...>").description("매니저가 현재 주제에서 사용자에게 의결을 요청한다. 질문 한 문장과 선택지 2~4개를 각각 따옴표로 묶는다")
     .action(async (question: string, options: string[], _o: unknown, c: Command) => {
       const data = await ask(c, { action: "poll", question, options });
       print(c, tools, data, data.done ?? "의결을 요청했습니다.");
     });
 
   room.command("decide [text...]").description("방의 모두가 앞으로도 따라야 할 결정을 남긴다. 모든 봇이 다음 차례부터 본다")
-    .option("--file <path>", "결정을 적은 UTF-8 파일").option("--agenda <n>", "결정이 나온 안건의 번호 (비우면 이 차례의 안건)")
+    .option("--file <path>", "결정을 적은 UTF-8 파일").option("--agenda <n>", "결정이 나온 주제의 번호 (비우면 이 차례의 주제)")
     .action(async (words: string[], o: { file?: string; agenda?: string }, c: Command) => {
       const data = await ask(c, { action: "decide", text: wordsOf(words, o.file, "남길 결정을 적어 주세요: relay room decide \"<결정>\""), ...numberOf(o.agenda) });
       print(c, tools, data, data.done ?? "결정사항을 남겼습니다.");
     });
 
-  room.command("link <kind> <id>").description("이 안건에서 만들거나 참고한 Relay 자료를 안건에 잇는다 (kind: task · note · event)")
-    .option("--title <text>", "보일 제목 (비우면 그 자료의 제목을 쓴다)").option("--bot <bot>", "이 자료를 맡은 방의 봇 (이름이나 ID. 비우면 이은 봇이고, 이미 이은 자료면 담당을 그대로 둔다)").option("--agenda <n>", "이을 안건의 번호 (비우면 이 차례의 안건)")
+  room.command("link <kind> <id>").description("이 주제에서 만들거나 참고한 Relay 자료를 주제에 잇는다 (kind: task · note · event)")
+    .option("--title <text>", "보일 제목 (비우면 그 자료의 제목을 쓴다)").option("--bot <bot>", "이 자료를 맡은 방의 봇 (이름이나 ID. 비우면 이은 봇이고, 이미 이은 자료면 담당을 그대로 둔다)").option("--agenda <n>", "이을 주제의 번호 (비우면 이 차례의 주제)")
     .action(async (kind: string, id: string, o: { title?: string; bot?: string; agenda?: string }, c: Command) => {
       if (!ROOM_LINK_KINDS.includes(kind as ChatRoomLinkKind)) invalid(`kind는 ${ROOM_LINK_KINDS.join(", ")} 가운데 하나여야 합니다.`);
       // 앞 6자만 받아도 있는 자료를 찾아 전체 ID와 제목을 채운다. 없는 자료는 잇지 않는다.
@@ -210,7 +210,7 @@ export function roomCommands(program: Command, tools: Tools) {
         title ||= (await noteTitles({ ...tools, memoIndex: async () => index }, config, [id])).get(id) ?? "";
       }
       const data = await ask(c, { action: "link", link: { kind: kind as ChatRoomLinkKind, id, title, ...(o.bot === undefined ? {} : { bot: o.bot }) }, ...numberOf(o.agenda) });
-      print(c, tools, data, data.done ?? "안건에 이었습니다.");
+      print(c, tools, data, data.done ?? "주제에 이었습니다.");
     });
 }
 
@@ -232,6 +232,6 @@ function wordsOf(words: readonly string[], file: string | undefined, missing: st
 function numberOf(value: string | undefined): { agenda?: number } {
   if (value === undefined) return {};
   const number = Number(value.replace(/^#/, ""));
-  if (!Number.isSafeInteger(number) || number < 1) invalid("--agenda는 안건의 번호여야 합니다.");
+  if (!Number.isSafeInteger(number) || number < 1) invalid("--agenda는 주제의 번호여야 합니다.");
   return { agenda: number };
 }

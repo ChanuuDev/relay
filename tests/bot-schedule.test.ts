@@ -177,7 +177,7 @@ describe("예약 실행", () => {
     await rested(second.threadId);
   });
 
-  test("이벤트 예약의 회차는 요청 번호로 한 번만 시작하고, 일어난 일을 함께 건넨다. 대화방이 없는 저장소에서는 안건 규칙을 거절한다", async () => {
+  test("이벤트 예약의 회차는 요청 번호로 한 번만 시작하고, 일어난 일을 함께 건넨다. 대화방이 없는 저장소에서는 주제 규칙을 거절한다", async () => {
     const made = schedule({ rule: { kind: "event", on: { type: "task", statuses: ["review"], project: null } } });
     expect(made.nextAt).toBeNull();
     const occasion = { requestId: `sch_${"ab".repeat(16)}`, text: "이어서 해 줘\n\n[일어난 일]\n- Task 「하나」" };

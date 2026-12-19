@@ -664,7 +664,7 @@ async function roomSettled(page: Page, id: string) {
   }
 }
 
-test("messenger: 대화방을 만들어 매니저에게 말하고, 받을 봇을 고르고, 안건을 끝내고, 왼쪽 패널에서 방을 오간다", async ({ page }) => {
+test("messenger: 대화방을 만들어 매니저에게 말하고, 받을 봇을 고르고, 주제를 끝내고, 왼쪽 패널에서 방을 오간다", async ({ page }) => {
   const errors = watchErrors(page);
   const lead = await roomBot("기획 봇"), dev = await roomBot("개발 봇");
   await makeRoom(page, "주간 회의", lead, [dev]);
@@ -694,7 +694,7 @@ test("messenger: 대화방을 만들어 매니저에게 말하고, 받을 봇을
   await expect(replies).toHaveCount(2);
   await roomSettled(page, room.id);
   await expect(replies.first().locator(".chat-msg-name")).toHaveText("기획 봇");
-  await expect(view.locator(".msgr-agenda")).toContainText("안건 #1");
+  await expect(view.locator(".msgr-agenda")).toContainText("주제 #1");
 
   // 받을 봇을 골라 보낸다.
   await view.locator(".msgr-to").tap();
@@ -711,13 +711,13 @@ test("messenger: 대화방을 만들어 매니저에게 말하고, 받을 봇을
   await shot(page, "messenger-talk"); await fits(page);
 
   // 안건 종료: 결과가 대화에 남는다.
-  await view.getByRole("button", { name: "안건 종료" }).tap();
+  await view.getByRole("button", { name: "주제 종료" }).tap();
   const closing = page.locator('.msgr-dialog[data-state="open"]');
   await closing.getByLabel(/결과/).fill("카드 결제부터 구현한다");
-  await closing.getByRole("button", { name: "안건 종료" }).tap();
+  await closing.getByRole("button", { name: "주제 종료" }).tap();
   await expect(closing).toHaveCount(0);
   await expect(view.locator('.msgr-notice[data-kind="agenda-closed"] .msgr-notice-result')).toHaveText("카드 결제부터 구현한다");
-  await expect(view.locator(".msgr-agenda")).toContainText("열린 안건이 없습니다");
+  await expect(view.locator(".msgr-agenda")).toContainText("열린 주제가 없습니다");
   expect((await roomOf(room.id)).agendas).toMatchObject([{ number: 1, state: "done", result: "카드 결제부터 구현한다" }]);
   await shot(page, "messenger-closed"); await fits(page);
 
@@ -792,8 +792,8 @@ test("messenger-plans: 대화방 예약을 만들어 지금 돌리면 방에 예
   await plans.getByRole("button", { name: "진행 중" }).tap();
   await expect(plans.locator(".botset-when-next")).toContainText("Task가 진행 중·검토 칸으로 오면");
   await shot(page, "messenger-plans-event"); await fits(page);
-  await choose(page, plans.getByRole("combobox", { name: "어떤 일" }), "안건이 열리거나 끝나면");
-  await expect(plans.locator(".botset-when-next")).toContainText("안건이 끝나면"); await fits(page);
+  await choose(page, plans.getByRole("combobox", { name: "어떤 일" }), "주제가 열리거나 끝나면");
+  await expect(plans.locator(".botset-when-next")).toContainText("주제가 끝나면"); await fits(page);
   await plans.getByRole("button", { name: "저장" }).tap();
   await expect(plan).toContainText("기다리는 중");
   await plan.getByRole("button", { name: "지금 실행" }).tap();
@@ -836,7 +836,7 @@ test("messenger-rules: 공통 지침과 결정사항을 적고 뺀다", async ({
   expect(errors).toEqual([]);
 });
 
-test("messenger-links: 태스크·일정·메모의 오른쪽 패널에서 관련 안건과 담당 봇을 보고, 안건에 잇고 푼다", async ({ page }) => {
+test("messenger-links: 태스크·일정·메모의 오른쪽 패널에서 관련 주제와 담당 봇을 보고, 주제에 잇고 푼다", async ({ page }) => {
   const errors = watchErrors(page);
   await seed();
   const lead = await roomBot("기획 봇"), dev = await roomBot("개발 봇");
@@ -846,7 +846,7 @@ test("messenger-links: 태스크·일정·메모의 오른쪽 패널에서 관�
   const field = right(page).locator(".agenda-links").filter({ visible: true }), picker = page.locator('.planner-picker[data-state="open"]');
   await openMobile(page); await goApp(page, "태스크", "tasks");
   await appView(page, "tasks").locator('.m-task[data-id="t-flow"] .m-task-open').tap();
-  await field.getByRole("button", { name: "안건에 잇기" }).tap();
+  await field.getByRole("button", { name: "주제에 잇기" }).tap();
   // 방이 하나뿐이면 바로 그 방의 안건부터 보인다.
   await expect(picker.getByRole("option", { name: /패널 전환 다듬기/ })).toBeVisible();
   // 고르기 창의 목록도 listbox라, 드롭다운은 고른 값이 단추에 보이는 것으로 닫힘을 확인한다.
@@ -868,7 +868,7 @@ test("messenger-links: 태스크·일정·메모의 오른쪽 패널에서 관�
 
   await goApp(page, "일정", "calendar");
   await appView(page, "calendar").getByText("화면 검토").first().tap();
-  await field.getByRole("button", { name: "안건에 잇기" }).tap();
+  await field.getByRole("button", { name: "주제에 잇기" }).tap();
   await picker.getByRole("option", { name: /패널 전환 다듬기/ }).tap();
   await expect(field.locator(".agenda-link")).toHaveCount(1);
   await choose(page, field.getByRole("combobox", { name: /담당 봇/ }), "기획 봇");
@@ -881,7 +881,7 @@ test("messenger-links: 태스크·일정·메모의 오른쪽 패널에서 관�
   await goApp(page, "메모", "notes");
   await appView(page, "notes").getByText("주간 회의").first().tap();
   await openRight(page);
-  await field.getByRole("button", { name: "안건에 잇기" }).tap();
+  await field.getByRole("button", { name: "주제에 잇기" }).tap();
   await picker.getByRole("option", { name: /패널 전환 다듬기/ }).tap();
   await expect(field.locator(".agenda-link")).toContainText("운영 점검");
   await shot(page, "links-note"); await fits(page);

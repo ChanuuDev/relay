@@ -27,8 +27,7 @@ export const NATIVE_BOT_ENGINE_PROVIDERS = { claude: "anthropic", codex: "openai
 /**
  * 그 에이전트가 할 수 있는 것. ask: 화면에서 허락받기 · questions: 에이전트의 질문을 화면에서 받아 답하기 · rules: 허락한 명령 목록 · mcp: 봇마다 붙이는 MCP 서버.
  * ask는 실제 CLI로 왕복을 확인한 에이전트만 켠다(Claude Code 2.1.347, Codex 0.177.4의 명령 승인).
- * questions: Claude Code는 왕복을 확인했다. Codex는 질문 요청(item/tool/requestUserInput)이 오면 받아 답하도록 프로토콜 타입에 맞춰 두었으나,
- * 0.177.4에서는 그 요청을 내는 기능이 꺼져 있어 실제 왕복은 확인하지 못했다. 그래서 화면과 지침은 Codex의 질문을 지원한다고 알리지 않는다.
+ * Codex의 질문은 동기 요청(item/tool/requestUserInput)과 비동기 메시지(agentMessage.questions)로 들어온다.
  */
 export const NATIVE_BOT_ENGINE_FEATURES: Record<NativeBotEngine, { ask: boolean; questions: boolean; rules: boolean; mcp: boolean }> = {
   claude: { ask: true, questions: true, rules: true, mcp: true },
