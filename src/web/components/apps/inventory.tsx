@@ -2,6 +2,7 @@ import { useMobileApp } from "../../mobile/slots";
 import { FindField } from "../../mobile/screens/tasks";
 import { Dialog } from "radix-ui";
 import { Button } from "../ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { Checkbox } from "../ui/checkbox";
@@ -19,6 +20,7 @@ import {
   Plus,
   Puzzle,
   RefreshCw,
+  SearchX,
   Sparkles,
   SquareTerminal,
   X,
@@ -32,7 +34,6 @@ import { request, errorText, useNativeBots, type NativeBotView } from "../../lib
 import { providerIcon } from "../../lib/planner";
 import { openApp } from "../../lib/app-intent";
 import { prefillInventory } from "./chat-composer";
-import { AppIcon } from "../desktop/app-icons";
 import { Window } from "../desktop/window";
 import type { ExternalInput, Listing } from "../../../bots/native/inventory-external";
 
@@ -840,6 +841,19 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
   const kinds = ["", "skill", "mcp", "cli"] as const;
   const showList = mobile && !current;
   const empty = !tools.length;
+  const resetFilters = (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() => {
+        setQ("");
+        setSource("");
+        setKind("");
+      }}
+    >
+      필터 초기화
+    </Button>
+  );
   const installButton = (
     <Button size="sm" variant="outline" onClick={() => setInstall(true)}>
       <Plus />설치
@@ -916,7 +930,9 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
               <History />
               이력{data.pending.length ? " · 검토 " + data.pending.length : ""}
             </Button>
-            {!empty && <>{installButton}{aiButton}{importButton}</>}
+            {!empty && installButton}
+            {aiButton}
+            {!empty && importButton}
           </div>
         </header>
       )}
@@ -988,34 +1004,30 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
               );
             })}
           </div>}
-          {!filtered.length && (
-            <div className={mobile ? "m-blank" : "start-hero"}>
-              {mobile ? (
-                <span className="m-start-mark"><PackageOpen aria-hidden="true" /></span>
-              ) : empty && <AppIcon app="inventory" size={72} />}
-              <h3>{empty ? (mobile ? "첫 도구 추가" : "아직 보관한 도구가 없습니다") : "검색 결과가 없습니다"}</h3>
-              {empty ? (
-                <>
-                  <p>에이전트에서 도구를 가져오거나 새 스킬, MCP, CLI를 설치하세요.</p>
-                  {!mobile && <div className="start-actions">{importButton}{installButton}{aiButton}</div>}
-                </>
-              ) : (
-                <div className={mobile ? undefined : "start-actions"}>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setQ("");
-                      setSource("");
-                      setKind("");
-                    }}
-                  >
-                    필터 초기화
-                  </Button>
-                </div>
-              )}
+          {!filtered.length && (mobile ? (
+            <div className="m-blank">
+              <span className="m-start-mark"><PackageOpen aria-hidden="true" /></span>
+              <h3>{empty ? "첫 도구 추가" : "검색 결과가 없습니다"}</h3>
+              {empty ? <p>에이전트에서 도구를 가져오거나 새 스킬, MCP, CLI를 설치하세요.</p> : resetFilters}
             </div>
-          )}
+          ) : (
+            <Empty className="m-auto flex-none p-4 md:p-4">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  {empty ? <PackageOpen aria-hidden="true" /> : <SearchX aria-hidden="true" />}
+                </EmptyMedia>
+                <EmptyTitle role="heading" aria-level={2}>
+                  {empty ? "아직 보관한 도구가 없습니다." : "검색 결과가 없습니다."}
+                </EmptyTitle>
+                <EmptyDescription>
+                  {empty ? "에이전트에서 도구를 가져오거나 새 도구를 설치하세요." : "이름이나 필터를 바꿔 다시 찾아보세요."}
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+                {empty ? <>{importButton}{installButton}</> : resetFilters}
+              </EmptyContent>
+            </Empty>
+          ))}
         </div>
         {tool && (
           <aside className="iv-scroll">
@@ -1161,12 +1173,12 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
       )}
       {!mobile && (
         <footer className="iv-foot">
-          <Button size="sm" variant="outline" onClick={() => edit()}>
+          <Button size="xs" variant="ghost" onClick={() => edit()}>
             스킬 보관함 열기
           </Button>
           <Button
-            size="sm"
-            variant="outline"
+            size="xs"
+            variant="ghost"
             onClick={() => {
               setPicked([]);
               setMode("묶음 관리");

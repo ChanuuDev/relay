@@ -154,11 +154,26 @@ for (const mobile of [false, true])
         const body = page.locator(".inventory-body");
         await expect(body).toHaveCSS("backdrop-filter", /blur/);
         await expect(area).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-        const center = await area.locator(".start-hero").evaluate((el) => {
+        const center = await area.locator('[data-slot="empty"]').evaluate((el) => {
           const a = el.getBoundingClientRect(), b = el.closest(".inventory")!.getBoundingClientRect();
           return Math.max(Math.abs(a.left + a.width / 2 - b.left - b.width / 2), Math.abs(a.top + a.height / 2 - b.top - b.height / 2));
         });
         expect(center).toBeLessThan(2);
+        const reference = page.locator('[data-window="sessions"] [data-slot="empty"]').first();
+        for (const slot of ["empty-icon", "empty-title", "empty-description", "empty-header"]) {
+          const selector = '[data-slot="' + slot + '"]';
+          const expected = await reference.locator(selector).evaluate(el => {
+            const style = getComputedStyle(el);
+            return { height: style.height, fontSize: style.fontSize, fontWeight: style.fontWeight, gap: style.gap };
+          });
+          const part = area.locator(selector);
+          if (slot === "empty-icon") await expect(part).toHaveCSS("height", expected.height);
+          else if (slot === "empty-header") await expect(part).toHaveCSS("gap", expected.gap);
+          else {
+            await expect(part).toHaveCSS("font-size", expected.fontSize);
+            await expect(part).toHaveCSS("font-weight", expected.fontWeight);
+          }
+        }
         await page.locator("html").evaluate(el => el.setAttribute("data-solid", ""));
         await expect(body).toHaveCSS("backdrop-filter", "none");
         await expect(body).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

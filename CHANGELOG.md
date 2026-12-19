@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.8.5 (2026-12-19)
+
+- 데스크톱 Inventory와 Bots의 빈 화면에서 큰 앱 아이콘을 없애고 안내 문구를 세션 기록과 채팅에 맞췄습니다. Inventory는 가져오기와 설치를 가운데 두고 AI 구성은 상단에서 열 수 있습니다.
+
 ## 3.8.4 (2026-12-19)
 
 - 데스크톱 Bots와 Inventory의 검색창, 탭, 버튼과 목록 간격을 채팅·메모에 맞췄습니다. Inventory는 창 제목을 반복하지 않고, 보관한 도구가 없으면 가져오기와 설치를 화면 가운데 표시합니다.

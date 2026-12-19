@@ -13,9 +13,10 @@
 .inventory .iv-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .inventory .iv-toolbar .iv-actions { justify-content:flex-end; }
 .inventory .iv-actions button { overflow:hidden; text-overflow:ellipsis; }
-.inventory .iv-foot small { margin-left:auto; }
-.inventory > .iv-grid > .iv-scroll:has(> .start-hero) { display:flex; flex-direction:column; }
-.inventory .start-hero { margin:auto; padding:16px 0; }
+.inventory .iv-foot { padding-block:8px; gap:4px; }
+.inventory .iv-foot small { margin-left:auto; font-size:var(--fs-11); }
+.inventory .iv-toolbar:not(:has(nav)) { padding-block:6px; }
+.inventory .iv-scroll:has(> [data-slot=empty]) { display:flex; flex-direction:column; }
 .bots-main .inventory[role=tabpanel] { --iv-pad:0px; }
 .bots-main .inventory[role=tabpanel] > header { padding-top:0; }
 .inventory :is(header,footer) svg { width:14px; height:14px; }
@@ -97,7 +98,7 @@
   .mobile .inventory :is(button,input:not([type=checkbox])) { min-height:44px; padding:6px 8px; }
   .inventory footer:not(.iv-foot) small { width:100%; }
   .inventory > .iv-foot small { text-align:center; }
-  .inventory > footer { padding-block:6px; }
+  .inventory > footer:not(.iv-foot) { padding-block:6px; }
   .inventory > [role=status] { padding-block:2px; }
   .inventory .iv-rule > span:last-child { overflow-wrap:anywhere; }
   .inventory:not(.m-inventory) .iv-grid button.iv-row { grid-template-columns:minmax(0,1fr) auto auto; gap:2px 8px; padding:8px 12px; }

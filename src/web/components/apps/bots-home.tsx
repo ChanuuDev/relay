@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { AlertTriangle, Bot, CalendarClock, ChevronDown, Folder, MessagesSquare, Plus, Puzzle, RefreshCw } from "lucide-react";
 import { botScheduleRuleLabel, botScheduleTimeLabel, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_LEVEL_LABELS, type NativeBotEngine, type NativeBotEngineStatus } from "@relay/core";
-import { AppIcon } from "../desktop/app-icons";
 import { Button } from "../ui/button";
 import { openApp } from "../../lib/app-intent";
 import { WorkList, type BotsActivity } from "./bots-activity";
@@ -111,23 +110,12 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
     <Button type="button" size="sm" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" />봇 만들기</Button>
     <Button type="button" size="sm" variant="outline" onClick={() => void openApp("inventory")}><Puzzle aria-hidden="true" />Inventory</Button>
   </>;
-  const empty = !mobile ? (
-    <div className="bots-home-empty">
-      <div className="start-hero">
-        <AppIcon app="bots" size={72} />
-        <h3>{loaded ? "아직 봇이 없습니다" : "봇을 찾는 중…"}</h3>
-        {loaded && <>
-          <p>봇마다 성격과 기억, 권한, 도구를 설정하고 채팅과 Messenger에서 불러 보세요.</p>
-          <div className="start-actions">{emptyActions}</div>
-        </>}
-      </div>
-    </div>
-  ) : <div className="bots-home-empty bots-empty-side">
+  const empty = <div className={mobile ? "bots-home-empty bots-empty-side" : "bots-home-empty chat-empty"}>
     <span className="chat-empty-icon"><Bot aria-hidden="true" /></span>
     <strong>{loaded ? "아직 봇이 없습니다" : "봇을 찾는 중…"}</strong>
     {loaded && <>
       <span>봇마다 성격과 기억, 권한, 스킬, 예약을 따로 둡니다. 만든 봇은 채팅과 Messenger에서 바로 부를 수 있습니다.</span>
-      <span className="bots-home-empty-actions">{emptyActions}</span>
+      <div className="bots-home-empty-actions">{emptyActions}</div>
     </>}
   </div>;
 

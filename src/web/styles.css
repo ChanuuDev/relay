@@ -1585,8 +1585,8 @@ canvas.md-stl:active { cursor: grabbing; }
 /* 아직 아무것도 없을 때: 아이콘·안내·두 단추 */
 .notes-empty { flex: 1; min-height: 0; overflow-y: auto; display: flex; align-items: center; justify-content: center; padding: 32px 24px;
   background: radial-gradient(60% 45% at 50% 0%, color-mix(in srgb, var(--notes-accent) 16%, transparent), transparent 70%), var(--background); }
-.notes-empty-actions, .start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 20px; }
-.notes-empty-actions svg, .start-actions svg { width: 14px; height: 14px; }
+.notes-empty-actions { display: flex; justify-content: center; gap: 8px; margin-top: 20px; }
+.notes-empty-actions svg { width: 14px; height: 14px; }
 
 /* 불러오기·저장이 막힌 상태: 내용 아래쪽 띠. 높이는 왼쪽 목록 아래 상태 줄(.notes-footer)과 같아 창 아래에 한 줄로 이어진다. */
 .notes-status { display: flex; align-items: center; gap: 8px; min-height: calc(1em + 17px); padding: 0 14px; flex-shrink: 0; font-size: var(--fs-11); line-height: var(--lh-14);
@@ -6026,10 +6026,11 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .bots-home-usage [data-tone="warm"] i { background: var(--stale); }
 .bots-home-usage [data-tone="high"] i { background: var(--destructive); }
 
-.bots-home-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 32px 24px; text-align: center; font-size: var(--fs-13); line-height: 1.6; color: var(--glass-text-muted); }
-.bots-home-empty strong { font-size: calc(17px * var(--font-scale)); font-weight: 650; letter-spacing: -.01em; color: var(--foreground); }
+.mobile .bots-home-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 32px 24px; text-align: center; font-size: var(--fs-13); line-height: 1.6; color: var(--glass-text-muted); }
+.mobile .bots-home-empty strong { font-size: calc(17px * var(--font-scale)); font-weight: 650; letter-spacing: -.01em; color: var(--foreground); }
 .bots-home-empty > span:not(.chat-empty-icon) { max-width: 30em; word-break: keep-all; }
-.bots-home-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.bots-home-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.mobile .bots-home-empty-actions { margin-top: 12px; }
 
 .bots-skills .botset-memory-split { grid-template-columns: minmax(0, 15.5em) minmax(0, 1fr); }
 .botset [data-slot="textarea"].botset-text.bots-skill-text { font-family: var(--font-mono); font-size: var(--fs-11); line-height: 1.65; }
@@ -6066,7 +6067,6 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .bots-body :is(.bots-home-inner, .botset-pane) { width: 100%; max-width: 1176px; margin: 0 auto; padding: 12px 20px 20px; }
 .bots-body .botset-pane { padding-bottom: 0; }
 .bots-body :is(.bots-table, .bots-home-more section) { border-radius: 12px; border: 1px solid var(--border); background: var(--planner-glass-card); }
-.bots-home-empty .start-hero { color: var(--foreground); }
 .bots-tabs { flex-shrink: 0; align-self: start; margin-bottom: 12px; }
 .bots-tabs > button svg { width: 13px; height: 13px; flex-shrink: 0; }
 .bots-body .bots-table { overflow: clip; --cols: minmax(0, 1.45fr) minmax(0, 2fr) minmax(0, .85fr) minmax(7em, .95fr) max(74px, 5.2em); }
