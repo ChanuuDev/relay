@@ -201,7 +201,7 @@ test("Bots: 봇을 만들고 성격의 두 영역을 고치며, 봇이 먼저 �
   const row = app.locator(".bots-row", { hasText: BOT });
   await expect(row).toHaveAttribute("aria-current", "true");
   await expect(pane(page).locator(".botset-title")).toHaveText(BOT);
-  await expect(pane(page).getByRole("tab")).toHaveText(["설정", "성격", "기억", "스킬", "자료", "계정", "예약"]);
+  await expect(pane(page).getByRole("tab")).toHaveText(["설정", "성격", "기억", "도구", "자료", "계정", "예약"]);
   const [bot] = await listed();
   expect(bot!.name).toBe(BOT);
   await shot(page, "bots-settings");
@@ -322,10 +322,12 @@ test("Bots: 기억의 지난 판을 되돌리고, 스킬 보관함에서 만든 
   await shot(page, "bots-memory");
 
   // 스킬: 아직 없으면 보관함으로 가는 길을 보인다.
-  await pane(page).getByRole("tab", { name: "스킬" }).click();
+  await pane(page).getByRole("tab", { name: "도구" }).click();
+  await pane(page).getByRole("button", { name: /기존 스킬 배정 관리/ }).click();
   await expect(pane(page)).toContainText("아직 스킬이 없습니다");
   await shot(page, "bots-skills-empty");
   await pane(page).getByRole("button", { name: "스킬 보관함 열기" }).click();
+  await app.locator(".inventory").getByText("스킬 보관함 열기").click();
   const shelf = app.locator(".bots-skills");
   await expect(shelf.locator(".botset-title")).toHaveText("스킬 보관함");
   await expect(app.locator('.bots-row[data-shelf="skills"]')).toHaveAttribute("aria-current", "true");
@@ -346,7 +348,8 @@ test("Bots: 기억의 지난 판을 되돌리고, 스킬 보관함에서 만든 
 
   // 봇의 「스킬」 탭에서 켜면 그 봇에 배정되고, 보관함에 쓰는 봇이 보인다.
   await app.locator(".bots-row", { hasText: BOT }).click();
-  await pane(page).getByRole("tab", { name: "스킬" }).click();
+  await pane(page).getByRole("tab", { name: "도구" }).click();
+  await pane(page).getByRole("button", { name: /기존 스킬 배정 관리/ }).click();
   const item = pane(page).locator('[data-skill="weekly-report"]');
   await expect(item).toContainText("주간 보고서를 쓸 때 쓴다.");
   await item.locator(".planner-switch").click();
@@ -354,8 +357,10 @@ test("Bots: 기억의 지난 판을 되돌리고, 스킬 보관함에서 만든 
   await expect.poll(async () => (await listed())[0]?.skills).toEqual(["weekly-report"]);
   await shot(page, "bots-skills");
   await app.locator('.bots-row[data-shelf="skills"]').click();
+  await app.locator(".inventory").getByText("스킬 보관함 열기").click();
   await shelf.locator(".bots-skill-users").getByRole("button", { name: BOT }).click();
-  await expect(pane(page).getByRole("tab", { name: "스킬" })).toHaveAttribute("aria-selected", "true");
+  await expect(pane(page).getByRole("tab", { name: "도구" })).toHaveAttribute("aria-selected", "true");
+  await pane(page).getByRole("button", { name: /기존 스킬 배정 관리/ }).click();
 
   // 봇이 만든 스킬 폴더는 `relay self skill add`로 보관함에 들어오고 그 봇에 배정된다.
   const folder = path.join(env.dir, "daily-note");
@@ -367,6 +372,7 @@ test("Bots: 기억의 지난 판을 되돌리고, 스킬 보관함에서 만든 
 
   // 보관함에서 지우면 봇의 배정에서도 빠진다.
   await app.locator('.bots-row[data-shelf="skills"]').click();
+  await app.locator(".inventory").getByText("스킬 보관함 열기").click();
   await expect(shelf.getByRole("list", { name: "스킬 목록" }).getByRole("button")).toHaveText([/daily-note/, /weekly-report/]);
   await shelf.locator('[data-skill="weekly-report"]').click();
   await shelf.getByRole("button", { name: "weekly-report 지우기" }).click();

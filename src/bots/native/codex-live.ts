@@ -43,12 +43,17 @@ function parseSteer(line: string): SteerPayload | null {
  * 파일 변경과 추가 권한의 승인은 거절로 답한다.
  */
 export function codexLive(stdin: Writable, stdout: Readable, first: string, emit: (event: Json) => void, seal: () => string[], asks?: CodexAsks, keep?: CodexKeep) {
-  const { thread, input, effort } = JSON.parse(first) as { thread: Json; input: unknown[]; effort?: string };
+  const { thread, input, effort, inventory } = JSON.parse(first) as { thread: Json; input: unknown[]; effort?: string; inventory?: import("./inventory-run").Checks };
   const send = (message: Json) => stdin.write(JSON.stringify(message) + "\n");
   const opened = keep?.opened;
   let threadId = opened?.threadId ?? "", turnId = "", seq = opened?.seq ?? 10, finished = false, sealed = false;
   /** 이 차례를 시작한 요청의 번호. 열어 둔 세션에서는 앞 차례의 번호 뒤로 이어 센다. */
   let startId = 4;
+  const toVerify = [...(inventory?.off ?? []), ...(inventory?.on ?? [])];
+  const verifyOrStart = () => {
+    if (toVerify.length) send({ id: 7, method: "mcpServerStatus/list", params: { threadId, serverName: toVerify[0] } });
+    else send({ id: 4, method: "turn/start", params: { threadId, input, effort } });
+  };
   /** 앞 차례에 쓴 요청 번호의 끝. 그 번호로 뒤늦게 온 답은 이 차례의 것이 아니다. */
   const floor = opened?.seq ?? 0;
   /** 닿지 못한 말이 있었다. 그런 차례 뒤에는 프로세스를 넘기지 않는다. */
@@ -205,6 +210,24 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     if (id === 1) {
       send({ method: "initialized" });
       // 전체 액세스에서는 CLI가 읽은 사용자 설정과 MCP·플러그인·하위 에이전트를 그대로 사용한다.
+      if (inventory) send({ id: 5, method: "config/read", params: { cwd: thread.cwd, includeLayers: false } });
+      else if (thread.sandbox === "danger-full-access") openThread(thread);
+      else send({ id: 2, method: "config/read", params: { cwd: thread.cwd, includeLayers: false } });
+    } else if (id === 5 && inventory) {
+      const config = isRecord(result.config) ? result.config : {};
+      const servers = isRecord(config.mcp_servers) ? config.mcp_servers : {};
+      const enabled = (name: string) => { const s = servers[name]; return isRecord(s) && s.enabled !== false; };
+      if (((inventory.off.length || inventory.on.length) && !isRecord(config.mcp_servers)) || inventory.off.some(enabled) || inventory.on.some(name => !enabled(name)))
+        return fail("Inventory · MCP 설정이 계획과 달라 요청을 중단했습니다.");
+      if (inventory.skills.length) send({ id: 6, method: "skills/list", params: { cwds: [thread.cwd] } });
+      else openThread(thread);
+    } else if (id === 6 && inventory) {
+      const groups = Array.isArray(result.data) ? result.data.filter(isRecord) : [];
+      const normalize = (file: string) => process.platform === "win32" ? file.replaceAll("\\","/").toLowerCase() : file;
+      const listed = groups.flatMap(g => Array.isArray(g.skills) ? g.skills.filter(isRecord) : []);
+      if (!groups.length || groups.some(g => !Array.isArray(g.skills) || (Array.isArray(g.errors) && g.errors.length)) ||
+          listed.some(s => s.enabled !== false && inventory.skills.some(file => normalize(file) === normalize(String(s.path)))))
+        return fail("Inventory · 스킬 제외를 확인하지 못해 요청을 중단했습니다.");
       if (thread.sandbox === "danger-full-access") openThread(thread);
       else send({ id: 2, method: "config/read", params: { cwd: thread.cwd, includeLayers: false } });
     } else if (id === 2) {
@@ -216,7 +239,14 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
       if (!isRecord(result.thread) || typeof result.thread.id !== "string") return fail("Codex 세션을 열지 못했습니다.");
       threadId = result.thread.id;
       emit({ type: "thread.started", thread_id: threadId });
-      send({ id: 4, method: "turn/start", params: { threadId, input, effort } });
+      verifyOrStart();
+    } else if (id === 7 && inventory && toVerify.length) {
+      const name = toVerify.shift()!;
+      if (!Array.isArray(result.data) || result.nextCursor) return fail("Inventory · MCP 목록이 불완전합니다.");
+      const actual = result.data.filter(isRecord).find(server => server.name === name);
+      if (inventory.off.includes(name) ? !!actual : !actual || !isRecord(actual.tools) || !Object.keys(actual.tools).length)
+        return fail("Inventory · " + name + " MCP의 실제 도구 목록이 계획과 다릅니다.");
+      verifyOrStart();
     } else if (id === startId) {
       if (!isRecord(result.turn) || typeof result.turn.id !== "string") return fail("Codex 작업을 시작하지 못했습니다.");
       turnId = result.turn.id;
@@ -249,7 +279,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
   reader.on("close", onClose);
   if (!opened) {
     stdin.on("error", () => reader.close());
-    send({ id: 1, method: "initialize", params: { clientInfo: { name: "relay", title: "Relay", version: "1" } } });
+    send({ id: 1, method: "initialize", params: { clientInfo: { name: "relay", title: "Relay", version: "1" }, ...(inventory ? { capabilities: { experimentalApi: true } } : {}) } });
   } else if (thread.threadId !== threadId) {
     fail("이어 갈 세션이 열어 둔 세션과 다릅니다.");
   } else {

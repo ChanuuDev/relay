@@ -58,6 +58,20 @@ export function sealOf(dir: string): string {
     hash.update(`\n${name}\n`);
     try { hash.update(readFileSync(path.join(dir, name))); } catch { /* 없는 파일도 지문의 일부다 */ }
   }
+  const manifest = path.join(dir, "inventory.json");
+  if (existsSync(manifest)) {
+    hash.update(readFileSync(manifest));
+    const visit = (folder: string) => {
+      for (const entry of readdirSync(folder, { withFileTypes: true }).sort((a,b) => a.name.localeCompare(b.name))) {
+        const file = path.join(folder,entry.name);
+        if (entry.isDirectory()) visit(file);
+        else if (entry.isFile()) hash.update(JSON.stringify(path.relative(dir,file))).update(readFileSync(file));
+        else throw new Error("Inventory 파일을 확인할 수 없습니다.");
+      }
+    };
+    const folder = path.join(dir, "inventory");
+    if (existsSync(folder)) visit(folder);
+  }
   return hash.digest("hex");
 }
 

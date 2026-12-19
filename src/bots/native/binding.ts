@@ -94,7 +94,7 @@ function differences(bot: NativeBot, engine: NativeBotEngine): string[] {
 /** 세션을 이어도 되는지 가르는 값: 권한 수준과 폴더가 달라지면 새 세션으로 시작한다. */
 export const workspaceScopeOf = (bot: NativeBot) => digest("relay-workspace", bot.engine, bot.level, [...bot.projectPaths].sort());
 /** 권한 규칙 전체의 요약값. 사람이 확인한 뒤에 규칙이 달라졌는지 본다. */
-export const policyDigestOf = (bot: NativeBot) => digest("relay-policy", bot.engine, bot.level, bot.ask, [...bot.projectPaths].sort(), [...bot.allowedTools].sort(), bot.mcp);
+export const policyDigestOf = (bot: NativeBot, tools = "") => digest("relay-policy", bot.engine, bot.level, bot.ask, [...bot.projectPaths].sort(), [...bot.allowedTools].sort(), bot.mcp, ...(tools ? [tools] : []));
 
 export function bindingOf(bot: NativeBot, engine: NativeBotEngine, status: NativeBotEngineStatus, account: EngineAccount): BotEngineBinding {
   const to = botForEngine(bot, engine), label = NATIVE_BOT_ENGINE_LABELS[engine];
@@ -106,10 +106,14 @@ export function bindingOf(bot: NativeBot, engine: NativeBotEngine, status: Nativ
   };
 }
 
-export function registrationOf(bot: NativeBot, statuses: ReadonlyMap<NativeBotEngine, NativeBotEngineStatus>, read: ReadAccount): BotRegistration {
+export function registrationOf(bot: NativeBot, statuses: ReadonlyMap<NativeBotEngine, NativeBotEngineStatus>, read: ReadAccount, tools = ""): BotRegistration {
   return {
     id: bot.id, name: bot.name, description: bot.description, engine: bot.engine, model: bot.model, effort: bot.effort, level: bot.level, ask: bot.ask, enabled: bot.enabled,
-    engines: NATIVE_BOT_ENGINES.map((engine) => bindingOf(bot, engine, statuses.get(engine) ?? { engine, ok: false, testedVersion: "" }, read(engine))),
+    engines: NATIVE_BOT_ENGINES.map((engine) => {
+      const binding = bindingOf(bot, engine, statuses.get(engine) ?? { engine, ok: false, testedVersion: "" }, read(engine));
+      if (tools) binding.policyDigest = policyDigestOf(botForEngine(bot, engine), tools);
+      return binding;
+    }),
     projects: bot.projectPaths.slice(0, 40).map((folder) => path.basename(folder) || "폴더"),
   };
 }

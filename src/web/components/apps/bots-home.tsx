@@ -6,7 +6,8 @@ import { openApp } from "../../lib/app-intent";
 import { WorkList, type BotsActivity } from "./bots-activity";
 import { openWork } from "./office-bot-card";
 import { useBotsApp } from "../../lib/bots-app";
-import { mainRows, percent, usageRows, useNativeBots, type BotScheduleView, type NativeBotView } from "../../lib/native-bots";
+import type { Catalog } from "../../../bots/native/inventory";
+import { request, mainRows, percent, usageRows, useNativeBots, type BotScheduleView, type NativeBotView } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
 import { BotProfile } from "./bot-profile";
 import { useMobileApp } from "../../mobile/slots";
@@ -33,6 +34,13 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
   const items = useNativeBots((state) => state.items);
   const engines = useNativeBots((state) => state.engines);
   const skills = useNativeBots((state) => state.skills);
+  const [catalog, setCatalog] = useState<Catalog>();
+  useEffect(() => {
+    let active = true;
+    void request<{ state: Catalog }>("/api/v1/bots/native/inventory", { action: "list" }).then(data => { if (active) setCatalog(data.state); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  const entries = catalog?.items.filter(i => !i.archived).map(i => i.versions.at(-1)!) ?? [];
   const loaded = engines !== null;
   const show = useBotsApp((state) => state.show);
   const [schedules, setSchedules] = useState<BotScheduleView[] | null>(null);
@@ -105,7 +113,7 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
       <span>봇마다 성격과 기억, 권한, 스킬, 예약을 따로 둡니다. 만든 봇은 채팅과 Messenger에서 바로 부를 수 있습니다.</span>
       <span className="bots-home-empty-actions">
         <Button type="button" size="sm" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" />{mobile ? "봇 만들기" : "첫 봇 만들기"}</Button>
-        {mobile && <Button type="button" size="sm" variant="outline" onClick={() => show({ kind: "skills" })}><Puzzle aria-hidden="true" />스킬 보관함</Button>}
+        {mobile && <Button type="button" size="sm" variant="outline" onClick={() => show({ kind: "skills" })}><Puzzle aria-hidden="true" />Inventory</Button>}
       </span>
     </>}
   </div>;
@@ -159,7 +167,8 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
         </section>
 
         <section aria-labelledby="bots-home-skills">
-          <div className="bots-home-title"><h3 id="bots-home-skills"><Puzzle aria-hidden="true" />스킬 보관함</h3><button type="button" onClick={() => show({ kind: "skills" })}>{skills?.length ? `${skills.length}개 모두 보기` : "열기"}</button></div>
+          <div className="bots-home-title"><h3 id="bots-home-skills"><Puzzle aria-hidden="true" />Inventory</h3><button type="button" onClick={() => show({ kind: "skills" })}>{"모두 보기"}</button></div>
+          {catalog && <p className="bots-home-none">보관한 도구 {entries.length}개 · 검토 필요 {entries.filter(t => t.reason).length}개 · 직접 배정 {catalog.rules.filter(r=>r.action==="pin").length}건</p>}
           {skillsError && <p className="bots-home-none" role="alert">스킬을 읽지 못했어요. <button type="button" onClick={() => void useNativeBots.getState().loadSkills()}>다시 시도</button></p>}
           {skills === null ? skillsError ? null : <p className="bots-home-none">불러오는 중…</p> : skills.length ? <ul className="bots-home-list">
             {skills.slice(0, SHOWN_SKILLS).map((skill) => <li key={skill.name}><button type="button" className="bots-home-row" data-skill={skill.name} title={skill.description} onClick={() => show({ kind: "skills", name: skill.name })}>
@@ -167,7 +176,7 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
               <span className="bots-home-text"><strong>{skill.name}</strong><small>{skill.description}</small></span>
               <span className="bots-home-when">{skill.bots.length ? `봇 ${skill.bots.length}개` : "안 씀"}</span>
             </button></li>)}
-          </ul> : !skillsError && <p className="bots-home-none">등록된 스킬이 없습니다.</p>}
+          </ul> : !skillsError && <p className="bots-home-none">기존 스킬 보관함이 비어 있습니다.</p>}
         </section>
 
         {engines && <section aria-labelledby="bots-home-agents">

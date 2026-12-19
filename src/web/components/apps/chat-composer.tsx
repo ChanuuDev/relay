@@ -29,6 +29,13 @@ const mentions = new Map(left.flatMap(([key, { links }]) => (links.length ? [[ke
 const keep = (key: string) => touchDraft(key, () => ({ text: drafts.get(key) ?? "", files: useComposer.getState().attached[key] ?? [], links: [...(mentions.get(key) ?? [])] }));
 
 const NONE: ChatAttachment[] = [];
+export function prefillInventory(bot: string, request: string) {
+  const key = "draft:native:" + bot;
+  drafts.set(key, [drafts.get(key), request].filter(Boolean).join("\n\n"));
+  keep(key);
+  window.dispatchEvent(new CustomEvent("relay-inventory-draft", { detail: key }));
+}
+
 type ComposerState = {
   /** 채팅마다 아직 보내지 않은 첨부. */
   attached: Record<string, ChatAttachment[]>;
@@ -194,6 +201,11 @@ export function ChatComposer({ draftKey, botName: _botName, working, open, threa
 
   const focusArea = () => { if (!touchScreen) editor.current?.focus(); };
   useEffect(focusArea, []);
+  useEffect(() => {
+    const load = (event: Event) => { if ((event as CustomEvent).detail === draftKey) setText(drafts.get(draftKey) ?? ""); };
+    window.addEventListener("relay-inventory-draft", load);
+    return () => window.removeEventListener("relay-inventory-draft", load);
+  }, [draftKey]);
 
   function change(value: string) {
     setText(value);

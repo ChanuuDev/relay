@@ -155,13 +155,15 @@ function DraftAgentList({ bot, value, onPick }: { bot: NativeBotView; value: Nat
 }
 
 /** 새 채팅을 시작하기 전에 에이전트를 고르는 선택기. 봇 설정의 에이전트가 기본이고, 다른 에이전트로 바로 시작할 수 있다. */
+import { reviewSwitch } from "./inventory";
+
 export function DraftAgentSelect({ bot, engine, onPick, onClose }: { bot: NativeBotView; engine: NativeBotEngine; onPick: (engine: NativeBotEngine) => void; onClose: () => void }) {
   const narrow = useNarrow();
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState(engine);
   useEffect(() => { if (open) setPicked(engine); }, [open, engine]);
   const label = NATIVE_BOT_ENGINE_LABELS[engine];
-  const choose = (next: NativeBotEngine) => { onPick(next); setOpen(false); };
+  const choose = async (next: NativeBotEngine) => { if(!await reviewSwitch(bot,engine,next,"이 대화만")) return; onPick(next); setOpen(false); };
   const trigger = <button type="button" className="chat-agent" data-chosen={engine !== bot.engine || undefined} aria-label={`시작할 에이전트: ${label}`} title="이 채팅을 시작할 에이전트">
     <EngineMark engine={engine} size={17} /><span>{label}</span><ChevronDown aria-hidden="true" />
   </button>;
@@ -196,7 +198,7 @@ export function AgentSelect({ threadId, bot, route, onClose }: { threadId: strin
   const { engine } = route.target, label = NATIVE_BOT_ENGINE_LABELS[engine];
   useEffect(() => { void useChat.getState().loadTargets(threadId); }, [threadId, route.active]);
   useEffect(() => { if (open) void useChat.getState().loadTargets(threadId); }, [open, threadId]);
-  const pick = (next: NativeBotEngine) => { useRoute.getState().choose(threadId, { target: targetOf(threadId, next, route) }); setOpen(false); };
+  const pick = async (next: NativeBotEngine) => { if(!await reviewSwitch(bot,engine,next,"이 대화만")) return; useRoute.getState().choose(threadId, { target: targetOf(threadId, next, route) }); setOpen(false); };
   const trigger = <button type="button" className="chat-agent" data-chosen={route.chosen || undefined} aria-label={`다음 말을 받을 에이전트: ${label}`} title="다음 말을 받을 에이전트">
     <EngineMark engine={engine} size={17} /><span>{label}</span><ChevronDown aria-hidden="true" />
   </button>;
@@ -224,7 +226,7 @@ function AgentSheet({ open, onOpenChange, trigger, threadId, bot, route, onClose
   const [engine, setEngine] = useState(route.target.engine);
   const [scope, setScope] = useState(route.scope);
   useEffect(() => { if (open) { setEngine(route.target.engine); setScope(route.scope); } }, [open]);
-  const done = () => { useRoute.getState().choose(threadId, { target: targetOf(threadId, engine, route), scope }); onOpenChange(false); };
+  const done = async () => { if(!await reviewSwitch(bot,route.target.engine,engine,"이 대화만")) return; useRoute.getState().choose(threadId, { target: targetOf(threadId, engine, route), scope }); onOpenChange(false); };
   return <Dialog.Root open={open} onOpenChange={onOpenChange}>
     <Dialog.Trigger asChild>{trigger}</Dialog.Trigger>
     <Dialog.Portal>

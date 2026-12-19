@@ -435,6 +435,18 @@ export class AccountManager {
     return { id, label: found?.label ?? found?.email ?? id };
   }
 
+  /** Inventory 탐색은 계정 폴더·링크·설정 사본을 만들지 않는다. */
+  inventoryProfile(engine: NativeBotEngine, account?: string) {
+    const id = account ?? this.selectedId(engine);
+    const env: Record<string,string> = {};
+    if (id !== SYSTEM_ACCOUNT_ID && engine !== "antigravity") {
+      if (!this.readRegistry().accounts.some(a => a.engine === engine && a.id === id)) throw new RelayError("INVALID_ARGUMENT", "연결 계정을 확인하세요.");
+      const key = engine === "claude" ? "CLAUDE_CONFIG_DIR" : engine === "codex" ? "CODEX_HOME" : "GROK_HOME";
+      env[key] = this.accountDir(engine, id);
+    }
+    return { id, env };
+  }
+
   /** 실행 시 에이전트 CLI에 넘길 계정 격리 환경 변수. `accountId`를 생략하면 전역 활성 계정을 쓴다. */
   envFor(engine: NativeBotEngine, accountId?: string): Record<string, string> {
     const id = accountId ?? this.selectedId(engine);

@@ -16,6 +16,7 @@ import { BotDraftBoundary, useBotDraft, useLeaveBot } from "./bot-draft";
 import { Heading, useMobileApp } from "../../mobile/slots";
 import { BotSettingsPane } from "./chat-bot-settings";
 import { useBotsActivity, type BotsActivity } from "./bots-activity";
+import { Inventory } from "./inventory";
 import { BotsHome, openBotChat } from "./bots-home";
 import { sizeText } from "./chat-bot-self";
 
@@ -147,7 +148,7 @@ function BotsSidebar({ activity }: { activity: BotsActivity }) {
     <ul className="bots-list bots-shelf" aria-label="보관함">
       <li><button type="button" className="bots-row" data-shelf="skills" aria-current={view.kind === "skills" ? "true" : undefined} onClick={() => show({ kind: "skills" })}>
         <span className="bots-row-icon" aria-hidden="true"><Puzzle /></span>
-        <span className="bots-row-text"><strong>스킬 보관함</strong>{mobile && <small>{skills === null ? "불러오는 중…" : skills.length ? `스킬 ${skills.length}개` : "아직 스킬이 없습니다"}</small>}</span>
+        <span className="bots-row-text"><strong>Inventory</strong>{mobile && <small>스킬 · MCP · CLI</small>}</span>
       </button></li>
       {!mobile && <li><button type="button" className="bots-row" onClick={() => void openApp("settings", { anchor: "agent-accounts" })}>
         <span className="bots-row-icon" aria-hidden="true"><CircleUserRound /></span>계정 관리</button></li>}
@@ -173,6 +174,7 @@ function BotsMain() {
     onSkills: () => show({ kind: "skills" }),
   };
 
+  if (view.kind === "skills" && view.name === undefined) return <section className="bots-main" aria-label="Inventory"><Heading title="Inventory" subtitle="Bots" /><Inventory edit={name=>show({kind:"skills",name:name??""})} /></section>;
   if (view.kind === "skills") return <section className="bots-main" aria-label="스킬 보관함"><Heading title="스킬 보관함" subtitle="Bots" /><SkillLibrary picked={view.name} /></section>;
   if (view.kind === "create") return <section className="bots-main" aria-label="새 봇"><Heading title="새 Relay 봇" subtitle="Bots" />
     <BotSettingsPane target={{ mode: "create" }} {...events} onClose={() => { if (useBotsApp.getState().view.kind === "create") leave(); }} />
@@ -257,7 +259,7 @@ function SkillLibrary({ picked }: { picked?: string }) {
   return <div className="botset botset-pane bots-skills">
     <div className="planner-dialog-head botset-head">
       <span className="bots-row-icon" aria-hidden="true"><Puzzle /></span>
-      <h2 className="botset-title">스킬 보관함</h2>
+      <h2 className="botset-title">스킬 보관함</h2><button onClick={()=>useBotsApp.getState().show({kind:"skills"})}>Inventory</button>
     </div>
     <div className="botset-body">
       <div className="botset-scroll">

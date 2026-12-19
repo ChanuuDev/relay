@@ -4,6 +4,7 @@ import { Bell, ChevronRight, Image, Plus, Search, X } from "lucide-react";
 import { APP_IDS, type AppId } from "../lib/app-config";
 import { useBlueprints } from "../lib/blueprint";
 import { openEvent } from "../lib/calendar-view";
+import { useBotsApp } from "../lib/bots-app";
 import { useChat } from "../lib/chat";
 import { say } from "../lib/feedback";
 import { openNote, refreshNotes, useNotes } from "../lib/notes";
@@ -171,8 +172,9 @@ export function MobileHome({ names, portal }: { names: Record<AppId, string>; po
         </>}
         {mode === "search" && <>
           <label className="mh-search"><Search /><input type="search" aria-label="최근 항목과 연결 자료 검색" placeholder="최근 항목과 연결 자료" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+          {query.trim() && "inventory 인벤토리".includes(query.trim().toLowerCase()) && <button className="mh-recent-row" onClick={()=>{useBotsApp.getState().show({kind:"skills"});pickApp("bots");}}><HomeIcon id="bots"/>Inventory<ChevronRight/></button>}
           {[...search.values()].map((item) => line(item))}
-          {!search.size && !failed && <p role="status">{loading ? "불러오는 중…" : "검색 결과가 없어요."}</p>}
+          {!search.size && !(query.trim() && "inventory 인벤토리".includes(query.trim().toLowerCase())) && !failed && <p role="status">{loading ? "불러오는 중…" : "검색 결과가 없어요."}</p>}
           {failed && retry}
         </>}
         {mode === "recent" && <>{rows.map((row) => line(row, row.at))}{!rows.length && !failed && <p>{loading ? "불러오는 중…" : "최근 항목이 없어요."}</p>}{failed && retry}</>}

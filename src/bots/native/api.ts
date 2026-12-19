@@ -17,10 +17,13 @@ import { decodeProfile, profileVersion, readProfile, removeProfile, saveProfile 
 import { botPlace, copyMemory, dropMemory, memoryHistory, memoryRevision, memoryState, restoreMemory, restoreSoul, saveMemory, saveSoul, soulHistory, soulRevision, soulState, type Author, type SoulState } from "./self";
 import { assignedSkills, assignSkills, forgetSkills, listSkills, readSkill, removeSkill, writeSkill } from "./skills";
 
+import { inventoryAction, type InventoryRequest } from "./inventory-api";
+import { previewFor } from "./inventory-run";
+
 export const NATIVE_BOTS_PATH = "/api/v1/bots/native";
 
 /** 내장 봇 API의 경로. 봇은 이 PC에서 돌므로 원격 모드에서도 원격 서버로 넘기지 않는다. */
-export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/engines|\/usage|\/skills(?:\/delete)?|\/accounts(?:\/(?:select|snapshot|login(?:\/cancel)?|rename|delete))?|\/connectors(?:\/(?:app(?:\/delete)?|connect|rename|delete))?|\/access|\/rate-limit\/resume|\/(bot_[a-f0-9]{12})(?:\/(delete|profile|soul|soul\/history|soul\/restore|memory|memory\/delete|memory\/history|memory\/restore|memory\/scopes|memory\/copy|skills|connectors|access|schedules|commands|files|mcp)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
+export const NATIVE_BOT_API = /^\/api\/v1\/bots\/native(?:\/inventory|\/engines|\/usage|\/skills(?:\/delete)?|\/accounts(?:\/(?:select|snapshot|login(?:\/cancel)?|rename|delete))?|\/connectors(?:\/(?:app(?:\/delete)?|connect|rename|delete))?|\/access|\/rate-limit\/resume|\/(bot_[a-f0-9]{12})(?:\/(delete|profile|soul|soul\/history|soul\/restore|memory|memory\/delete|memory\/history|memory\/restore|memory\/scopes|memory\/copy|skills|connectors|access|schedules|commands|files|mcp)(?:\/(sch_[a-f0-9]{12})(?:\/(delete|run))?)?)?)?$/;
 
 export type NativeBotApiResult = { status: number; body: unknown };
 
@@ -195,6 +198,13 @@ export async function serveNativeBots(
 ): Promise<NativeBotApiResult | undefined> {
   const match = NATIVE_BOT_API.exec(pathname);
   if (!match) return undefined;
+  if (pathname === `${NATIVE_BOTS_PATH}/inventory`) {
+    post(method, "Inventory");
+    const input = record(body) as InventoryRequest;
+    const result = inventoryAction(context,input);
+    if (input.action === "apply") await context.changed?.();
+    return { status: 200, body: result };
+  }
   if (pathname === `${NATIVE_BOTS_PATH}/engines`) {
     if (method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", "GET만 허용합니다.", 2, 405);
     // 목록을 읽는 데 걸리는 시간이 에이전트마다 달라, 화면은 하나씩(`?engine=grok`) 따로 묻는다.
@@ -297,7 +307,17 @@ export async function serveNativeBots(
     if (expectedUpdatedAt !== undefined && (typeof expectedUpdatedAt !== "number" || !Number.isSafeInteger(expectedUpdatedAt))) {
       throw new RelayError("INVALID_ARGUMENT", "expectedUpdatedAt: 정수여야 합니다.");
     }
-    const patch = parseNativeBotInput(input, true);
+    const { switchEngine, ...fields } = input;
+    const patch = parseNativeBotInput(fields, true);
+    if (switchEngine !== undefined) {
+      const engine = engineOf(String(switchEngine));
+      if (engine !== found.engine) {
+        const blocked = previewFor(context.adapter.inventoryEnvironment(), { ...found, ...patch }, engine).blocked;
+        if (blocked.length) throw new RelayError("INVALID_ARGUMENT", blocked.join("\n"));
+        patch.engine = engine;
+        patch.allowedTools = [];
+      }
+    }
     return () => updateNativeBot(context, id, patch, expectedUpdatedAt);
   };
 

@@ -15,7 +15,7 @@ import { withNativeBots, type NativeBots } from "./index";
 import { checkOwnReach, soulAuthor } from "./own-reach";
 import { restoreSoul, saveSoul, soulHistory, soulState } from "./self";
 import { assignSkills, assignedSkills, importSkill, listSkills, removeSkill } from "./skills";
-import { turnRoom } from "./turn";
+import { turnBotId, turnRoom } from "./turn";
 
 // `relay bot`: 화면 없이 Relay 내장 봇을 만들고 권한을 바꾼다.
 // 봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 저장소를 쓴다.
@@ -233,6 +233,7 @@ export function botCommands(program: Command, tools: Tools) {
   skill.command("add <folder>").description("스킬 폴더(SKILL.md가 든 폴더)를 보관함에 들인다")
     .option("--name <name>", "스킬 이름 (비우면 머리말의 name, 없으면 폴더 이름)").option("--replace", "같은 이름의 스킬이 있으면 바꾼다")
     .action(async (folder: string, o: { name?: string; replace?: boolean }, c: Command) => {
+      if (o.replace && turnBotId()) invalid("공유 스킬 교체는 사용자가 직접 검토해야 합니다.");
       const data = await withBots(c, false, (bots) => ({ schemaVersion: 1 as const, skill: importSkill(bots.botsDirectory, folder, { ...(o.name ? { name: o.name } : {}), replace: Boolean(o.replace) }) }));
       print(c, tools, data, `스킬을 들였습니다: ${data.skill.name} (파일 ${data.skill.files}개). relay bot skill assign <봇> ${data.skill.name} 으로 배정합니다.`);
     });
@@ -240,6 +241,7 @@ export function botCommands(program: Command, tools: Tools) {
     .action(async (query: string, names: string[], _o, c: Command) => {
       const data = await withBots(c, false, (bots) => {
         const found = resolveBot(bots, query);
+        if (turnBotId()) invalid("스킬 배정은 relay inventory plan으로 검토를 요청하세요.");
         const assigned = assignSkills(bots.botsDirectory, found.id, names.map((name) => nativeBotSkillName(name)));
         try { ensureHome(bots.botsDirectory, found); } catch { /* 다음 차례 전에 다시 둔다 */ }
         return { schemaVersion: 1 as const, id: found.id, name: found.name, skills: assigned };
@@ -247,6 +249,7 @@ export function botCommands(program: Command, tools: Tools) {
       print(c, tools, data, `${data.name}에 배정한 스킬: ${data.skills.length ? data.skills.join(", ") : "없음"}. 다음 차례부터 적용됩니다.`);
     });
   skill.command("rm <name>").description("스킬을 보관함에서 지우고 모든 봇의 배정에서 뺀다").action(async (name: string, _o, c: Command) => {
+    if (turnBotId()) invalid("공유 스킬 삭제는 사용자가 직접 검토해야 합니다.");
     const data = await withBots(c, false, (bots) => ({ schemaVersion: 1 as const, name, removed: removeSkill(bots.botsDirectory, nativeBotSkillName(name)), left: bots.store.bots().map((item) => item.id).filter((id) => assignedSkills(bots.botsDirectory, id).length).length }));
     print(c, tools, data, data.removed ? `스킬을 지웠습니다: ${data.name}` : `스킬을 찾을 수 없습니다: ${data.name}`);
   });

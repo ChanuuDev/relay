@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
+import { inventoryRun } from "./native/inventory-run";
+import type { Environment } from "./native/inventory-scan";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { botDeliveryMessage, chatCommandTokens, nativeBotAsks, withContext, MAX_CHAT_TITLE, MAX_NATIVE_BOT_TOOLS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type BotDelivery, type BotSchedule, type BotScheduleView, type BotScheduleWaiting, type BotTarget, type ChatActivity, type ChatAnswerInput, type ChatAttachment, type ChatCommandsResponse, type ChatFilesResponse, type ChatRole, type NativeBot, type NativeBotEffort, type NativeBotEngine, type NativeBotTurnKind } from "@relay/core";
@@ -132,6 +135,7 @@ export type NativeBotAdapterOptions = {
   config?: NativeBotConfig;
   deviceId?: string;
   deviceName?: string;
+  inventoryProfile?: Environment["profile"];
   now?: () => number;
   /** 답을 적은 뒤 지킴이가 CLI에 전하기를 기다리는 시간(ms). */
   confirmMs?: number;
@@ -160,6 +164,20 @@ export class NativeBotAdapter implements BotAdapter {
   }
 
   /** 에이전트들의 설정이 있는 사용자 폴더. */
+  inventoryEnvironment(cwd?: string): Environment {
+    return { device:this.options.deviceName || "이 PC", root: this.options.botsDirectory, home: this.userHome, bots: this.store.bots(), cwd,
+      profile: this.options.inventoryProfile ?? (engine => ({ id: this.options.accountKey?.(engine) ?? "system", env: this.options.accountEnv?.(engine) ?? {} })) };
+  }
+
+  private reuse(thread: string | null, session: string | null, digest: string) {
+    if (!thread || !session) return !digest;
+    const run = this.store.runsForThread(thread).findLast(r => r.sessionId === session);
+    if (!run) return !digest;
+    const file = path.join(this.runner.dir(run), "inventory.json");
+    if (!existsSync(file)) return !digest;
+    try { return digest === JSON.parse(readFileSync(file, "utf8")).digest; } catch { return false; }
+  }
+
   get userHome(): string { return this.options.userHome ?? userHome(); }
 
   protected get store() { return this.options.store; }
@@ -410,6 +428,10 @@ export class NativeBotAdapter implements BotAdapter {
     const { cli } = turn;
     const bot = tuned(turn);
     const engine = BOT_ENGINES[bot.engine];
+    const inventory = inventoryRun(this.inventoryEnvironment(), bot);
+    if (turn.sessionId && !this.reuse(turn.threadId, turn.sessionId, inventory.effective.digest)) {
+      turn = { ...turn, sessionId: null, text: this.withHistory(turn.history, turn.again ?? turn.text, bot.name) };
+    }
     const resume = Boolean(turn.sessionId);
     const sessionId = turn.sessionId ?? randomUUID();
     let home: string;
@@ -421,8 +443,9 @@ export class NativeBotAdapter implements BotAdapter {
     const acp = usesAcp(this.options.config, bot, turn.kind);
     const asks = acp ? { permission: false, question: true } : nativeBotAsks(bot, turn.kind);
     const prepare = (files: RunFiles) => {
+      const commandFor = inventory.prepare(files.dir);
       const attempt = (index: number, id: string, resumed: boolean, text: string, transport?: "acp"): EngineCommand & { text: string; sessionId: string } => {
-        const built = engine.command({
+        const built = commandFor(engine.command, {
           bot, home, title: turn.title, text, sessionId: id, resume: resumed, attachments: turn.attachments, ask: asks.permission, question: asks.question,
           ...(transport ? { transport } : {}),
           files: { text: files.textPath(index), settings: files.settingsPath(index), mcp: files.mcpPath },
@@ -434,7 +457,7 @@ export class NativeBotAdapter implements BotAdapter {
       const built = (transport?: "acp") => [attempt(0, sessionId, resume, turn.text, transport), ...(fresh ? [attempt(1, fresh.id, false, fresh.text, transport)] : [])];
       const attempts = built(acp ? "acp" : undefined);
       // Codex의 일반 채팅은 워밍 대상이 될 수 있다. Codex가 세션을 열 때 읽는 지침(집 폴더의 AGENTS.md)과 이 봇이 쓰는 폴더를 알려 준다.
-      const warm = bot.engine === "codex" && turn.kind === "chat" ? { warm: { files: [path.join(home, "AGENTS.md")], paths: [home, ...bot.projectPaths] } } : {};
+      const warm = !inventory.effective.digest && bot.engine === "codex" && turn.kind === "chat" ? { warm: { files: [path.join(home, "AGENTS.md")], paths: [home, ...bot.projectPaths] } } : {};
       return { command: cli.path, cwd: home, live: engine.live, attempts, ...(acp ? { acpFallback: built() } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}), ...warm };
     };
     return this.runner.enqueue({
@@ -457,7 +480,8 @@ export class NativeBotAdapter implements BotAdapter {
     const { text } = worded, again = lead ? `${lead}\n\n${worded.again}` : worded.again;
     const fresh = () => ({ sessionId: randomUUID(), resume: false, text: turn.context ? withContext(turn.context, again) : lead ? again : text });
     // 이어 가려던 세션이 그 사이 지워졌을 때만 새 세션으로 한 번 더 보낸다. 새로 시작한 차례는 다시 시도하지 않는다.
-    const tries = turn.sessionId ? [{ sessionId: turn.sessionId, resume: true, text: turn.news ? `${turn.news}\n\n${text}` : text }, fresh()] : [fresh()];
+    const inventory = inventoryRun(this.inventoryEnvironment(turn.cwd), bot);
+    const tries = turn.sessionId && this.reuse(turn.threadId, turn.sessionId, inventory.effective.digest) ? [{ sessionId: turn.sessionId, resume: true, text: turn.news ? `${turn.news}\n\n${text}` : text }, fresh()] : [fresh()];
     const limitMs = turn.deliveryId || hasGoal(turn.said) ? this.deliveryLimitMs : this.turnLimitMs;
     // 저장소가 맡긴 차례도 같은 판정을 쓴다. 저장소가 묻지 말라고 한 차례(ask가 false)는 아무것도 묻지 않는다.
     const acp = usesAcp(this.options.config, bot, turn.kind);
@@ -466,8 +490,9 @@ export class NativeBotAdapter implements BotAdapter {
       id: turn.runId, bot, ...(turn.scope ? { scope: turn.scope } : {}), kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId, sessionId: tries[0]!.sessionId, resume: tries[0]!.resume,
       ...(limitMs ? { limitMs } : {}),
       plan: (files) => {
+        const commandFor = inventory.prepare(files.dir);
         const built = (transport?: "acp") => tries.map((item, index) => {
-          const made = engine.command({
+          const made = commandFor(engine.command, {
             bot, home, cwd, title: turn.title, text: item.text, sessionId: item.sessionId, resume: item.resume, attachments: turn.attachments, ask: asks.permission, question: asks.question,
             ...(transport ? { transport } : {}),
             files: { text: files.textPath(index), settings: files.settingsPath(index), mcp: files.mcpPath },
@@ -484,7 +509,7 @@ export class NativeBotAdapter implements BotAdapter {
   async botCommands(bot: NativeBot, engine: NativeBotEngine = bot.engine): Promise<ChatCommandsResponse> {
     const to = botForEngine(bot, engine), view = await this.commands.view(to, this.catalog.cli(engine), this.homeOf(bot));
     // 원래 에이전트가 아니면 MCP 서버를 쓰지 않으므로 켤 수 있다고 보이지 않는다.
-    return engine === bot.engine ? view : { ...view, items: view.items.filter((item) => !item.off) };
+    return { ...view, items: inventoryRun(this.inventoryEnvironment(), to).commands(engine === bot.engine ? view.items : view.items.filter(item => !item.off)) };
   }
 
   /** 이 봇의 작업 폴더에서 `@`로 찾은 파일과 폴더. */
@@ -496,7 +521,7 @@ export class NativeBotAdapter implements BotAdapter {
   private async worded(bot: NativeBot, composed: string, said: string | undefined, home?: string): Promise<CommandText> {
     const plain = { text: composed, again: composed };
     if (!said || !chatCommandTokens(said).length) return plain;
-    try { return applyChatCommands(bot.engine, composed, said, await this.commands.list(bot, this.catalog.cli(bot.engine), home ?? this.homeOf(bot))); } catch { return plain; }
+    try { return applyChatCommands(bot.engine, composed, said, inventoryRun(this.inventoryEnvironment(), bot).commands(await this.commands.list(bot, this.catalog.cli(bot.engine), home ?? this.homeOf(bot)))); } catch { return plain; }
   }
 
   async chatSend(request: BotChatSendRequest): Promise<BotChatReceipt> {

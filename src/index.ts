@@ -50,6 +50,7 @@ import { buildId } from "./web/assets";
 import { startServer } from "./web/server";
 import { steeringSteps } from "./bots/native/antigravity-live";
 import { runShim } from "./bots/native/shim";
+import { inventoryCommands } from "./bots/native/inventory-cli";
 import { botCommands } from "./bots/native/bot-cli";
 import { selfCommands } from "./bots/native/self-cli";
 import { roomCommands } from "./chat/room-cli";
@@ -301,6 +302,7 @@ loopCommands(program, { asciiJson, memoIndex });
 eventCommands(program, { asciiJson, memoIndex });
 // Relay 내장 봇(Relay가 에이전트 CLI를 직접 띄우는 봇)을 만들고 권한을 바꾼다. 봇 자신은 쓸 수 없다.
 botCommands(program, { asciiJson });
+inventoryCommands(program, asciiJson);
 // 봇이 자신의 성격(SOUL.md 자율 영역)·기억·스킬을 스스로 다듬는다. 봇의 차례 안에서만 쓴다.
 selfCommands(program, { asciiJson });
 // 대화방(Messenger)에서 도는 봇이 그 방과 안건을 보고, 자료를 잇고, 안건을 닫는다. 봇의 차례 안에서만 쓴다.

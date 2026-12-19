@@ -71,6 +71,7 @@ export type EnqueueInput = {
 export type LaunchVerdict = "go" | "wait" | { refuse: string };
 
 export type BotRunnerOptions = {
+  inventoryDigest?: (bot: NativeBot, cwd?: string) => string;
   store: BotStorage;
   /** 줄 선 차례를 띄우기 직전에 묻는다. 채팅을 PostgreSQL에 두는 PC는 여기서 저장소의 시작 허가를 받는다. 없으면 바로 띄운다. */
   approve?: (run: BotRun) => LaunchVerdict;
@@ -431,7 +432,7 @@ export class BotRunner {
     let seal: string;
     // 사본으로 도는 차례는 늘 지문을 남긴다. 없으면 지워진 것이다.
     try { seal = readFileSync(sealFile(this.options.botsDirectory, run.id), "utf8"); } catch { return !run.bot; }
-    return seal === this.sealOf(this.dir(run));
+    try { return seal === this.sealOf(this.dir(run)); } catch { return false; }
   }
 
   private dropControl(runId: string) {
@@ -662,6 +663,16 @@ export class BotRunner {
       return this.refuse(run, "실행 폴더가 없어 시작하지 못했습니다.");
     }
     if (!this.sealed(run)) return this.refuse(run, CHANGED);
+    const queued = this.settings(run);
+    if (queued && this.options.inventoryDigest) {
+      try {
+        const file = path.join(dir, "inventory.json");
+        const saved = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
+        const current = run.bot || !saved ? queued : { ...queued, model: saved.model };
+        if ((saved?.digest ?? "") !== this.options.inventoryDigest(current, run.scope?.workDir ?? undefined))
+          return this.refuse(run, "대기 중 Inventory 설정이 바뀌었습니다. 도구를 확인하고 다시 보내세요.");
+      } catch { return this.refuse(run, "실행 전에 Inventory 설정을 확인하지 못했습니다."); }
+    }
     const kept = trialRefusal(this.settings(run));
     if (kept) return this.refuse(run, kept);
     if (!this.store.claimRun(run.id, at)) return false;

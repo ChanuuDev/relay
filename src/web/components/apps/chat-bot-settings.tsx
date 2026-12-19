@@ -30,6 +30,8 @@ import { FolderPickerDialog } from "./folder-picker";
 
 /** 무엇을 여는지: 새 봇을 만들거나, 있는 봇을 고친다(tab은 처음 보일 탭). */
 export type BotSettingsTarget = { mode: "create" } | { mode: "edit"; id: string; tab?: BotTab };
+import { BotTools, reviewSwitch } from "./inventory";
+
 export type BotTab = "settings" | "soul" | "memory" | "skills" | "materials" | "connectors" | "schedules";
 /** 창을 연 쪽이 받는 일: 봇이 생기거나 지워졌다, 예약이 연 채팅을 보인다, 스킬 보관함을 연다. */
 type BotSettingsEvents = { onChanged?: (bot: NativeBotView, what: "created" | "removed") => void; onOpenChat?: (threadId: string) => void; onSkills?: () => void };
@@ -44,7 +46,7 @@ const inputOf = (draft: Draft): Omit<NativeBotInput, "engine"> => ({
   name: draft.name.trim(), description: draft.description.trim(), level: draft.level, model: draft.model.trim() || null, effort: draft.effort || null,
   projectPaths: draft.projectPaths, allowedTools: draft.allowedTools, mcp: draft.mcp.trim(), ask: draft.ask, enabled: draft.enabled,
 });
-const same = (a: Draft, b: Draft) => JSON.stringify(inputOf(a)) === JSON.stringify(inputOf(b));
+const same = (a: Draft, b: Draft) => a.engine === b.engine && JSON.stringify(inputOf(a)) === JSON.stringify(inputOf(b));
 
 const LEVEL_ICONS: Record<NativeBotLevel, LucideIcon> = { read: Eye, work: Hammer, full: Zap };
 const LEVEL_SHORT: Record<NativeBotLevel, string> = {
@@ -127,14 +129,14 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
       const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : event.key === "ArrowRight" ? (index + 1) % tabs.length : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length : -1;
       if (next >= 0) { event.preventDefault(); tabs[next]?.focus(); tabs[next]?.click(); }
     }}>
-      {([["settings", "설정", SlidersHorizontal], ["soul", "성격", Sparkles], ["memory", "기억", Brain], ["skills", "스킬", Puzzle], ["materials", "자료", EyeOff], ["connectors", "계정", Plug], ["schedules", "예약", CalendarClock]] as const).map(([id, label, Icon]) =>
+      {([["settings", "설정", SlidersHorizontal], ["soul", "성격", Sparkles], ["memory", "기억", Brain], ["skills", "도구", Puzzle], ["materials", "자료", EyeOff], ["connectors", "계정", Plug], ["schedules", "예약", CalendarClock]] as const).map(([id, label, Icon]) =>
         <button key={id} type="button" role="tab" id={`botset-tab-${id}`} aria-selected={tab === id} aria-controls={`botset-panel-${id}`} tabIndex={tab === id ? 0 : -1}
           onClick={() => pick(id)}><Icon aria-hidden="true" />{label}</button>)}
     </div>}
     <EngineNotice engine={engine} compact={desktop && editing && tab === "settings"} />
     {editing && !bot ? <div className="botset-body"><p className="botset-empty">{!loaded ? "불러오는 중…" : "이 봇을 찾을 수 없습니다. 지워졌을 수 있습니다."}</p></div>
       : tab === "settings" ? <SettingsPanel bot={bot} engine={engine} onEngine={setPicked} onClose={onClose} onChanged={onChanged} pane={pane} desktop={desktop} profile={profile} setProfile={setProfile} saving={saving} setSaving={setSaving} pick={pick} />
-      : tab === "soul" ? <SoulPanel bot={bot!} /> : tab === "memory" ? <MemoryPanel bot={bot!} /> : tab === "skills" ? <SkillsPanel bot={bot!} onManage={onSkills} />
+      : tab === "soul" ? <SoulPanel bot={bot!} /> : tab === "memory" ? <MemoryPanel bot={bot!} /> : tab === "skills" ? <BotTools bot={bot!} manage={onSkills} legacy={<SkillsPanel bot={bot!} onManage={onSkills} />} />
       : tab === "materials" ? <MaterialsPanel bot={bot!} />
       : tab === "connectors" ? <ConnectorsPanel bot={bot!} />
       : <SchedulePanel bot={bot!} onOpenChat={onOpenChat} />}
@@ -375,11 +377,12 @@ function McpCard({ value, level, onChange }: { value: string; level: NativeBotLe
   </details>;
 }
 
-function SettingsPanel({ bot, engine, onEngine, onClose, onChanged, pane, desktop, profile, setProfile, saving, setSaving, pick }: {
+function SettingsPanel({ bot, engine: initialEngine, onEngine, onClose, onChanged, pane, desktop, profile, setProfile, saving, setSaving, pick }: {
   desktop: boolean; profile?: ProfileDraft; setProfile(value?: ProfileDraft): void; saving: boolean; setSaving(value: boolean): void; pick(tab: BotTab): void;
   bot?: NativeBotView; engine: NativeBotEngine; onEngine: (engine: NativeBotEngine) => void; onClose: () => void; onChanged?: (bot: NativeBotView, what: "created" | "removed") => void; pane: boolean }) {
   const initial = useMemo(() => (bot ? draftOf(bot) : EMPTY), [bot]);
   const [draft, setDraft] = useState<Draft>(initial);
+  const engine = bot ? draft.engine : initialEngine;
   const [base, setBase] = useState(initial);
   const [problem, setProblem] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -404,10 +407,12 @@ function SettingsPanel({ bot, engine, onEngine, onClose, onChanged, pane, deskto
   const features = NATIVE_BOT_ENGINE_FEATURES[engine];
   const note = nativeBotEngineNote(engine, draft.level);
   // 모델과 추론 강도는 에이전트마다 다르다. 에이전트를 바꾸면 기본값으로 돌린다.
-  const pickEngine = (next: NativeBotEngine) => {
+  const pickEngine = async (next: NativeBotEngine) => {
     if (next === engine) return;
+    if (bot && !await reviewSwitch(bot,engine,next,"봇 기본 설정")) return;
+    void useNativeBots.getState().loadModels(next);
     onEngine(next);
-    set({ engine: next, model: "", effort: "", ...(NATIVE_BOT_ENGINE_FEATURES[next].ask ? {} : { ask: false }), ...(NATIVE_BOT_ENGINE_FEATURES[next].mcp ? {} : { mcp: "" }) });
+    set({ engine: next, model: "", effort: "", ...(NATIVE_BOT_ENGINE_FEATURES[next].ask ? {} : { ask: false }), ...(bot ? { allowedTools: [] } : {}) });
   };
   // 처음 고른 에이전트를 이 PC에서 쓸 수 없으면 쓸 수 있는 것으로 시작한다.
   useEffect(() => { if (!bot && status?.ok === false && firstUsable) pickEngine(firstUsable); });
@@ -419,7 +424,7 @@ function SettingsPanel({ bot, engine, onEngine, onClose, onChanged, pane, deskto
     try {
       if (bot) {
         // 프로필 필드가 없는 옛 PC에는 기존 설정 형식만 보낸다.
-        const patch = same(draft, initial) ? {} : { ...inputOf(draft), expectedUpdatedAt: bot.profile === undefined ? undefined : bot.updatedAt };
+        const patch = same(draft, initial) ? {} : { ...inputOf(draft), ...(engine !== bot.engine ? { switchEngine: engine } : {}), expectedUpdatedAt: bot.profile === undefined ? undefined : bot.updatedAt };
         const stored = await useNativeBots.getState().update(bot.id, { ...patch, profile });
         const next = draftOf(stored);
         setBase(next); setDraft(next); setProfile(undefined); setSaved(true);
@@ -440,7 +445,7 @@ function SettingsPanel({ bot, engine, onEngine, onClose, onChanged, pane, deskto
   return <form className="botset-body" id="botset-panel-settings" role={bot ? "tabpanel" : undefined} aria-labelledby={bot ? "botset-tab-settings" : undefined} onSubmit={(event) => void submit(event)}>
     <div className="botset-scroll botset-config" inert={saving}>
     <div className="botset-fields">
-    {!bot && <EngineCards value={engine} onChange={pickEngine}>{models}</EngineCards>}
+    <EngineCards value={engine} onChange={pickEngine}>{models}</EngineCards>
     <section className="botset-card botset-basic">
       {desktop && <div className="botset-section-head"><h3>기본 정보</h3>
         {bot && <span className="bots-switch">{draft.enabled ? "사용 중" : "꺼짐"}<label className="planner-switch"><input type="checkbox" role="switch" checked={draft.enabled} aria-label="봇 켜기" onChange={(event) => set({ enabled: event.target.checked })} /><span aria-hidden="true" /></label></span>}
@@ -455,7 +460,7 @@ function SettingsPanel({ bot, engine, onEngine, onClose, onChanged, pane, deskto
       {bot && !desktop && <Row label="켜기">
         <label className="planner-switch"><input type="checkbox" role="switch" checked={draft.enabled} aria-label="봇 켜기" onChange={(event) => set({ enabled: event.target.checked })} /><span aria-hidden="true" /></label>
       </Row>}
-      {bot && models}
+
     </section>
 
     <section className="botset-card" aria-labelledby="botset-level-label">

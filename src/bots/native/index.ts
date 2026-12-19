@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import path from "node:path";
-import type { BotSchedule, ChatRoomAgendaFeed, ChatRoomsResponse } from "@relay/core";
+import type { NativeBot, BotSchedule, ChatRoomAgendaFeed, ChatRoomsResponse } from "@relay/core";
 import { ChatLink, isTransient } from "../../chat/chat-link";
 import { ChatStore } from "../../chat/chat.store";
 import type { Config } from "../../config";
@@ -10,6 +10,7 @@ import { PlannerSource } from "../../planner/source";
 import { NativeBotAdapter, type NativeBotAdapterOptions } from "../native.adapter";
 import { AccountManager, type AccountManagerOptions } from "./accounts";
 import { Connectors } from "./connectors";
+import { inventoryRun } from "./inventory-run";
 import { DeviceBotStore } from "./device-store";
 import { HostedBotAdapter } from "./hosted.adapter";
 import { guardOf } from "./materials";
@@ -69,6 +70,7 @@ export function createNativeBots(config: Config, db: Database | null, options: N
   };
   const limits = {
     botsDirectory, dataDirectory: config.dataDirectory, launch,
+    inventoryDigest: (bot: NativeBot, cwd?: string) => inventoryRun(adapterRef!.inventoryEnvironment(cwd),bot).effective.digest,
     accountEnv: (engine: Parameters<AccountManager["envFor"]>[0]) => accounts.envFor(engine),
     accountMeta: (engine: Parameters<AccountManager["activeAccountLabel"]>[0]) => accounts.activeAccountLabel(engine),
     probeUsage: async (engine: Parameters<AccountManager["envFor"]>[0]) => adapterRef ? adapterRef.catalog.usage(engine, { fresh: true }) : null,
@@ -82,6 +84,7 @@ export function createNativeBots(config: Config, db: Database | null, options: N
     botsDirectory, config: native, deviceId: config.remote?.deviceId ?? "local", deviceName: config.remote?.deviceName,
     materials: (botId: string) => guardOf(config, botId),
     waiting: (item: BotSchedule) => scheduleWaiting(config.dataDirectory, item),
+    inventoryProfile: accounts.inventoryProfile.bind(accounts),
     accountEnv, accountMeta, accountKey: (engine: Parameters<AccountManager["selectedId"]>[0]) => accounts.selectedId(engine),
     ...probes,
   };

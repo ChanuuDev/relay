@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.7.0 (2026-12-19)
+
+- Bots의 Inventory에서 에이전트별 스킬·MCP와 이 PC의 CLI를 모아 봇마다 배정하거나 제외할 수 있습니다. AI가 제안한 변경을 검토하고 마지막 변경을 되돌릴 수 있습니다.
+- 봇과 대화의 에이전트를 바꾸기 전에 도구 변화를 확인합니다. 기본 도구 제외를 보장할 수 없는 경우 실행을 중단하고 이유를 표시합니다.
+
 ## 3.6.0 (2026-12-19)
 
 - Windows 앱의 설정에서 이 PC의 자동 업데이트를 켤 수 있습니다. 봇 작업과 저장·전송이 끝나면 새 버전을 설치하고 Relay를 다시 시작합니다.

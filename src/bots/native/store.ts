@@ -188,9 +188,9 @@ export class NativeBotStore {
       if (!current) return null;
       const next = { ...current, ...patch };
       // 같은 밀리초에 두 번 저장해도 앞선 편집 화면에서 두 번째 값을 덮을 수 없게 한다.
-      const result = this.db.query(`UPDATE native_bots SET name = ?, description = ?, model = ?, effort = ?, level = ?, project_paths_json = ?,
+      const result = this.db.query(`UPDATE native_bots SET name = ?, description = ?, engine = ?, model = ?, effort = ?, level = ?, project_paths_json = ?,
         allowed_tools_json = ?, mcp_json = ?, ask = ?, enabled = ?, updated_at = ? WHERE id = ? AND updated_at = ?`)
-        .run(next.name, next.description, next.model ?? "", next.effort ?? "", next.level, JSON.stringify(next.projectPaths),
+        .run(next.name, next.description, next.engine, next.model ?? "", next.effort ?? "", next.level, JSON.stringify(next.projectPaths),
           JSON.stringify(next.allowedTools), next.mcp, next.ask ? 1 : 0, next.enabled ? 1 : 0, Math.max(this.now(), current.updatedAt + 1), id, expectedUpdatedAt ?? current.updatedAt);
       if (!result.changes) throw new RelayError("CONFLICT", "다른 화면에서 설정이 바뀌었습니다. 최신 설정을 확인해 주세요.", 2, 409);
       return this.bot(id);

@@ -6,6 +6,7 @@ import {
   type ExecutionReceipt, type ExecutionRef, type ExecutionRegister, type ExecutionRunsResponse, type ExecutionStartResponse, type NativeBot, type NativeBotEngine, type SessionReport, type TurnKind,
 } from "@relay/core";
 import { DELIVERY_NOTE, deliveryFollowUp, SCHEDULE_NOTE, tuned } from "../bots/native.adapter";
+import { inventoryStamp } from "../bots/native/inventory";
 import { botForEngine, engineAccount, policyDigestOf, registrationOf, workspaceScopeOf, type ReadAccount } from "../bots/native/binding";
 import type { DeviceBotStore } from "../bots/native/device-store";
 import { cleanWorkspaces, ensureWorkspace, remembers, returnMemory } from "../bots/native/home";
@@ -234,7 +235,7 @@ export class ChatExecutor {
     const statuses = new Map(await Promise.all(NATIVE_BOT_ENGINES.map(async (engine) => [engine, await this.options.adapter.catalog.status(engine)] as const)));
     const read = this.account();
     const stamp = this.store.stamp();
-    const body: ExecutionRegister = { bots: this.store.bots().map((bot) => registrationOf(bot, statuses, read)), schedules: this.store.schedules() };
+    const body: ExecutionRegister = { bots: this.store.bots().map((bot) => registrationOf(bot, statuses, read, inventoryStamp(this.options.botsDirectory, bot.id))), schedules: this.store.schedules() };
     this.seenBots = stamp;
     this.registeredAt = this.now();
     const text = JSON.stringify(body);
@@ -337,7 +338,7 @@ export class ChatExecutor {
     const account = (options.account ?? engineAccount)(engine).scope;
     // 저장소가 이 차례를 접수할 때 본 계정·권한과 지금이 다르면, 사람이 확인하지 않은 곳으로 앞 대화를 넘기게 된다.
     const moved = account !== plan.accountScope && (plan.consented || Boolean(plan.context) || plan.session?.resume === true);
-    if (moved || (plan.consented && policyDigestOf(base) !== plan.policyDigest)) { await this.sync(true).catch(() => { /* 다음 tick이 알린다 */ }); return this.fail(entry, CHANGED); }
+    if (moved || (plan.consented && policyDigestOf(base, inventoryStamp(options.botsDirectory, bot.id)) !== plan.policyDigest)) { await this.sync(true).catch(() => { /* 다음 tick이 알린다 */ }); return this.fail(entry, CHANGED); }
     Object.assign(entry, { accountScope: account, workspaceScope: workspaceScopeOf(base) });
     // 스페이스에 작업 디렉토리를 정했으면 그 폴더에서만 띄운다. 쓸 수 없으면 까닭을 알리고 끝낸다(다른 폴더로 돌리지 않는다).
     let cwd: string | null = null;

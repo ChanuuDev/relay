@@ -29,7 +29,7 @@ const read = (file: string): string | null => { try { return readFileSync(file, 
 
 type Entry = { relative: string; size: number; mtime: number };
 /** 스킬 폴더 안의 파일들. 링크와 숨은 폴더(.git 등)는 넘기지 않는다. */
-function filesIn(folder: string): Entry[] {
+export function filesIn(folder: string): Entry[] {
   const found: Entry[] = [];
   let bytes = 0;
   const walk = (relative: string) => {
