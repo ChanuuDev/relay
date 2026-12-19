@@ -126,7 +126,7 @@ class Inventory {
     })();
     return brief(data);
   }
-  plan(baseRevision: number, ops: Op[], actor = "owner") {
+  plan(baseRevision: number, ops: Op[], actor = "owner", installed?: Definition) {
     const { revision, state: next } = this.current();
     if (baseRevision !== revision) conflict();
     if (!Array.isArray(ops) || !ops.length || ops.length > 300) refuse("변경 항목을 1~300개 선택하세요.");
@@ -159,7 +159,7 @@ class Inventory {
       }
       if (op.op === "import" || op.op === "manual") {
         if (op.op === "manual" && actor !== "owner") refuse("직접 등록은 사용자만 할 수 있습니다.");
-        const def = op.op === "manual" ? manual(op.kind!, op.name!, op.value!) : found.find((d) => d.tool.id === id);
+        const def = op.op === "manual" ? installed ?? manual(op.kind!, op.name!, op.value!) : found.find((d) => d.tool.id === id);
         if (!def) refuse("출처를 다시 확인하세요.");
         const t = def.tool;
         if (
@@ -192,7 +192,6 @@ class Inventory {
             t.description,
             t.reason,
             same ? "" : differences(previous, t),
-            t.kind === "mcp" && !previous ? t.description : "",
             t.dependencies?.length ? "스크립트 " + t.dependencies.length + "개" : "",
           ]
             .filter(Boolean)
@@ -204,8 +203,12 @@ class Inventory {
       if (op.op === "archive" || op.op === "restore" || op.op === "delete") {
         if (!item) refuse("보관 항목이 없습니다.");
         if (op.op === "delete") {
-          if (next.rules.some((r) => r.tool.id === id) || next.groups.some((g) => g.ids.includes(item.id)))
-            refuse("배정과 묶음을 먼저 해제하세요.");
+          if (next.rules.some((r) => r.tool.id === id)) refuse("봇 규칙을 먼저 해제하세요.");
+          for (const group of next.groups.filter(g=>g.ids.includes(item.id))) {
+            group.ids = group.ids.filter(x=>x!==item.id);
+            lines.push("묶음에서 제거 · " + group.name);
+          }
+          next.groups=next.groups.filter(g=>g.ids.length);
           next.items.splice(next.items.indexOf(item), 1);
         } else item.archived = op.op === "archive";
         lines.push({ archive: "보관 중지", restore: "보관 재개", delete: "삭제" }[op.op] + " · " + item.versions[0]!.name);
@@ -220,7 +223,7 @@ class Inventory {
       const old = next.rules.find((r) => matches(r) && r.scope === scope);
       const from = found.find((d) => d.tool.id === id)?.tool;
       const version = op.digest ? item?.versions.find((v) => v.digest === op.digest) : item?.versions.at(-1);
-      const tool = op.op === "inherit" ? old?.tool : op.op === "pin" ? version : (from ?? version ?? old?.tool);
+      const tool = op.op === "inherit" ? old?.tool : op.op === "pin" ? version : (old?.tool ?? from ?? version);
       if (!tool || (op.op === "pin" && item?.archived)) refuse("도구와 선택한 버전을 확인하세요.");
       if (bulk && next.rules.some((r) => matches(r) && r.action === "exclude")) {
         lines.push("제외 유지 · " + tool.name);

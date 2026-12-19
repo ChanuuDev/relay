@@ -113,7 +113,7 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
       <span>봇마다 성격과 기억, 권한, 스킬, 예약을 따로 둡니다. 만든 봇은 채팅과 Messenger에서 바로 부를 수 있습니다.</span>
       <span className="bots-home-empty-actions">
         <Button type="button" size="sm" onClick={() => show({ kind: "create" })}><Plus aria-hidden="true" />{mobile ? "봇 만들기" : "첫 봇 만들기"}</Button>
-        {mobile && <Button type="button" size="sm" variant="outline" onClick={() => show({ kind: "skills" })}><Puzzle aria-hidden="true" />Inventory</Button>}
+        {mobile && <Button type="button" size="sm" variant="outline" onClick={() => void openApp("inventory")}><Puzzle aria-hidden="true" />Inventory</Button>}
       </span>
     </>}
   </div>;
@@ -131,7 +131,7 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
       </header>
 
       {!items.length ? empty : <>
-      {mobile && <Button type="button" variant="outline" className="w-full min-h-11 mb-3" onClick={() => show({ kind: "skills" })}><Puzzle aria-hidden="true" />Inventory · 스킬 · MCP · CLI</Button>}
+      {mobile && <Button type="button" variant="outline" className="w-full min-h-11 mb-3" onClick={() => void openApp("inventory")}><Puzzle aria-hidden="true" />Inventory · 스킬 · MCP · CLI</Button>}
       <div className="bots-filters" role="group" aria-label="봇 상태">
         {(Object.keys(filters) as (keyof typeof filters)[]).map((key) => <button key={key} type="button" ref={filter === key ? selected : null}
           aria-pressed={filter === key} onClick={() => select(key)}>{filters[key]} {key === "all" ? items.length : activity[key].size}</button>)}
@@ -168,7 +168,7 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
         </section>
 
         <section aria-labelledby="bots-home-skills">
-          <div className="bots-home-title"><h3 id="bots-home-skills"><Puzzle aria-hidden="true" />Inventory</h3><button type="button" onClick={() => show({ kind: "skills" })}>{"모두 보기"}</button></div>
+          <div className="bots-home-title"><h3 id="bots-home-skills"><Puzzle aria-hidden="true" />Inventory</h3><button type="button" onClick={() => void openApp("inventory")}>{"모두 보기"}</button></div>
           {catalog && <p className="bots-home-none">보관한 도구 {entries.length}개 · 검토 필요 {entries.filter(t => t.reason).length}개 · 직접 배정 {catalog.rules.filter(r=>r.action==="pin").length}건</p>}
           {skillsError && <p className="bots-home-none" role="alert">스킬을 읽지 못했어요. <button type="button" onClick={() => void useNativeBots.getState().loadSkills()}>다시 시도</button></p>}
           {skills === null ? skillsError ? null : <p className="bots-home-none">불러오는 중…</p> : skills.length ? <ul className="bots-home-list">

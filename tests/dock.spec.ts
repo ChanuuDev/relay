@@ -20,7 +20,7 @@ async function openDock(page: Page, size = SIZE) {
     window.addEventListener("relay:os-notify", (event) => { event.preventDefault(); told.push({ what: "notify", detail: (event as CustomEvent).detail }); });
   });
   await page.goto(`${env.url}/dock`);
-  await expect(page.locator(".dock-item")).toHaveCount(16);
+  await expect(page.locator(".dock-item")).toHaveCount(17);
 }
 const told = (page: Page, what: string) => page.evaluate((name) => (window as unknown as { told: Told[] }).told.filter((item) => item.what === name).map((item) => item.detail), what);
 const lastShape = async (page: Page) => ((await told(page, "shape")) as Rect[][]).at(-1);
@@ -34,12 +34,12 @@ async function shot(page: Page, name: string) {
   await page.evaluate(() => { document.documentElement.style.background = ""; });
 }
 
-test("독바: 앱 15개와 Relay 단추를 놓고, 순서를 바꿔도 통합 화면에만 있는 앱은 자리를 지킨다", async ({ page }) => {
+test("독바: 앱 16개와 Relay 단추를 놓고, 순서를 바꿔도 통합 화면에만 있는 앱은 자리를 지킨다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await ready(page);
   const before = await labels(page);
-  expect(before).toHaveLength(17);
+  expect(before).toHaveLength(18);
   const hidden = ["명령", "YouTube"].filter((label) => before.includes(label));
   expect(hidden).toHaveLength(2);
 

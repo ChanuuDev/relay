@@ -18,6 +18,7 @@ import { SessionsWindow } from "./components/apps/sessions-window";
 import { CommandWindow } from "./components/apps/command-window";
 import { SettingsWindow } from "./components/apps/settings-window";
 import { YouTubeWindow } from "./components/apps/youtube-window";
+import { InventoryWindow } from "./components/apps/inventory";
 import { BotsWindow } from "./components/apps/bots-window";
 import { NotesWindow } from "./components/apps/notes-window";
 import { BlueprintWindow } from "./components/apps/blueprint-window";
@@ -296,6 +297,7 @@ function AppView({ app, health }: { app: AppId; health: UseQueryResult<HealthDat
     case "chat": return <ChatWindow />;
     case "messenger": return <MessengerWindow />;
     case "bots": return <BotsWindow />;
+    case "inventory": return <InventoryWindow />;
     case "tasks": return <TasksWindow copy={copyText} />;
     case "board": return <BoardWindow copy={copyText} />;
     case "calendar": return <CalendarWindow />;
@@ -396,6 +398,7 @@ function App() {
       <ChatWindow />
       <MessengerWindow />
       <BotsWindow />
+      <InventoryWindow />
       <FilesWindow />
       <ViewerWindow />
       <CalculatorWindow copy={copyText} />

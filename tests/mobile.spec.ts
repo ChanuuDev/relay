@@ -13,6 +13,34 @@ const note = (page: Page) => appView(page, "notes").locator(".note-title");
 const back = (page: Page) => page.evaluate(() => history.back());
 const closed = (page: Page) => expect(page.locator(".m-panel[data-open]")).toHaveCount(0);
 
+test("inventory: 홈 고정, 이전 PC 안내와 재연결 후 도구 저장", async ({ page }) => {
+  page.setDefaultTimeout(8000);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(env.url);
+  await page.getByRole("button", { name: "전체 앱", exact: true }).tap();
+  const panel = page.locator(".mh-panel");
+  await panel.getByText("바로가기 편집").tap();
+  await panel.getByLabel("1번 바로가기", { exact: true }).selectOption("inventory");
+  await page.reload();
+  await page.route("**/bots/native/inventory", route => route.fulfill({ status: 404, json: {} }), { times: 1 });
+  await page.locator(".mh-dock").getByRole("button", { name: "Inventory" }).tap();
+  const area = page.locator(".inventory");
+  await expect(area.getByRole("alert")).toContainText("업데이트");
+  await area.getByText("다시 시도").tap();
+  await expect(area.getByRole("heading", { name: "Inventory" })).toBeVisible();
+  await area.getByRole("button", { name: "가져오기", exact: true }).tap();
+  const dialog = area.locator("dialog[open]");
+  await dialog.getByRole("button", { name: "이 PC" }).tap();
+  await expect(dialog.locator("label").first()).toBeVisible();
+  expect(await dialog.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThan(3);
+  await dialog.locator("label").first().tap();
+  await expect(dialog.getByText("보관만")).toBeInViewport({ ratio: 1 });
+  await shot(page, "inventory-small");
+  await dialog.getByText("보관만").tap();
+  await area.getByText("변경안 적용", { exact: true }).tap();
+  await expect(area.getByRole("status")).toContainText("저장했습니다");
+});
+
 test("home-chat: 채팅 카드 조회는 실행하지 않으며 말풍선과 새 채팅 시작을 구분한다", async ({ page }) => {
   const { id } = await seedChat(page, ["한 줄", "여러 줄\n확인", "긴 문장입니다.\n".repeat(50)]);
   const calls: string[] = [];

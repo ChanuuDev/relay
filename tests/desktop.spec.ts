@@ -150,9 +150,9 @@ test("동작 줄이기 설정을 켜면 확대 중인 Dock도 즉시 고정 크�
   await page.locator(dock("설정")).click();
   await expect(page.locator(win("settings"))).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(() => page.locator(".dock-item img").evaluateAll(images => images.map(image => image.getBoundingClientRect().width))).toEqual(Array(17).fill(32));
+  await expect.poll(() => page.locator(".dock-item img").evaluateAll(images => images.map(image => image.getBoundingClientRect().width))).toEqual(Array(18).fill(32));
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await expect.poll(() => page.locator(".dock-item img").evaluateAll(images => images.map(image => image.getBoundingClientRect().width))).toEqual(Array(17).fill(48));
+  await expect.poll(() => page.locator(".dock-item img").evaluateAll(images => images.map(image => image.getBoundingClientRect().width))).toEqual(Array(18).fill(48));
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(page.locator(".dock-row")).not.toHaveAttribute("data-static", "");
   const restored = await box(page, dock("명령"));
@@ -160,7 +160,7 @@ test("동작 줄이기 설정을 켜면 확대 중인 Dock도 즉시 고정 크�
   await expect.poll(async () => (await box(page, dock("명령"))).width).toBeGreaterThan(76);
 });
 
-const DOCK_NAMES = ["세션", "잔디", "사무실", "명령", "메모", "블루프린트", "채팅", "Messenger", "Bots", "Tasks", "업무", "캘린더", "파일 탐색기", "뷰어", "계산기", "설정", "YouTube"];
+const DOCK_NAMES = ["세션", "잔디", "사무실", "명령", "메모", "블루프린트", "채팅", "Messenger", "Bots", "Inventory", "Tasks", "업무", "캘린더", "파일 탐색기", "뷰어", "계산기", "설정", "YouTube"];
 const dockNames = (page: Page) => page.locator(".dock-item").evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")));
 const storedDock = async (page: Page) => JSON.parse(await page.evaluate(() => localStorage.getItem("relay-dock-order") ?? "null")) as string[] | null;
 const centerOf = async (page: Page, selector: string) => {
@@ -241,14 +241,14 @@ test("Dock 아이콘을 끌면 이웃이 비켜 서고, 놓은 순서가 새로 
   await expect.poll(() => dockAtRest(page)).toBe(true);
   await expect(page.locator(win("settings"))).toHaveCount(0);
   expect(await dockNames(page)).toEqual(moved);
-  expect(await storedDock(page)).toEqual(["settings", "sessions", "activity", "office", "command", "notes", "blueprint", "chat", "messenger", "bots", "tasks", "board", "calendar", "files", "viewer", "calculator", "youtube"]);
+  expect(await storedDock(page)).toEqual(["settings", "sessions", "activity", "office", "command", "notes", "blueprint", "chat", "messenger", "bots", "inventory", "tasks", "board", "calendar", "files", "viewer", "calculator", "youtube"]);
   await page.screenshot({ path: test.info().outputPath("dock-reorder-dropped-zoom.png"), clip });
   // 다음 포인터 움직임에 라벨이 다시 붙는다.
   const first = await centerOf(page, dock("설정"));
   await page.mouse.move(first.x, first.y);
   await expect(page.locator(".dock-tip")).toHaveText("설정");
   await page.reload();
-  await expect(page.locator(".dock-item")).toHaveCount(17);
+  await expect(page.locator(".dock-item")).toHaveCount(18);
   expect(await dockNames(page)).toEqual(moved);
   expect(errors).toEqual([]);
 });
@@ -326,21 +326,21 @@ test("Dock 밖에서 놓거나 Esc를 누르면 제자리로 돌아가고, Alt+�
   const url = page.url();
   await page.locator(dock("계산기")).focus();
   await page.keyboard.press("Alt+ArrowLeft");
-  await expect.poll(() => dockNames(page)).toEqual(["세션", "잔디", "사무실", "명령", "메모", "블루프린트", "채팅", "Messenger", "Bots", "Tasks", "업무", "캘린더", "파일 탐색기", "계산기", "뷰어", "설정", "YouTube"]);
+  await expect.poll(() => dockNames(page)).toEqual(["세션", "잔디", "사무실", "명령", "메모", "블루프린트", "채팅", "Messenger", "Bots", "Inventory", "Tasks", "업무", "캘린더", "파일 탐색기", "계산기", "뷰어", "설정", "YouTube"]);
   await expect(page.locator(dock("계산기"))).toBeFocused();
   await page.keyboard.press("Alt+ArrowRight");
   await page.keyboard.press("Alt+ArrowRight");
-  await expect.poll(() => dockNames(page)).toEqual(["세션", "잔디", "사무실", "명령", "메모", "블루프린트", "채팅", "Messenger", "Bots", "Tasks", "업무", "캘린더", "파일 탐색기", "뷰어", "설정", "계산기", "YouTube"]);
+  await expect.poll(() => dockNames(page)).toEqual(["세션", "잔디", "사무실", "명령", "메모", "블루프린트", "채팅", "Messenger", "Bots", "Inventory", "Tasks", "업무", "캘린더", "파일 탐색기", "뷰어", "설정", "계산기", "YouTube"]);
   await expect(page.locator(dock("계산기"))).toBeFocused();
   expect(page.url()).toBe(url);
   await expect.poll(() => dockAtRest(page)).toBe(true);
-  expect(await storedDock(page)).toEqual(["sessions", "activity", "office", "command", "notes", "blueprint", "chat", "messenger", "bots", "tasks", "board", "calendar", "files", "viewer", "settings", "calculator", "youtube"]);
+  expect(await storedDock(page)).toEqual(["sessions", "activity", "office", "command", "notes", "blueprint", "chat", "messenger", "bots", "inventory", "tasks", "board", "calendar", "files", "viewer", "settings", "calculator", "youtube"]);
 
   // 없어진 앱·중복·이상한 값은 버리고, 저장에 없던 앱은 기본 순서의 바로 앞 앱 뒤에 끼운다.
   await page.evaluate(() => localStorage.setItem("relay-dock-order", JSON.stringify(["youtube", "bogus", "calculator", "youtube", 7])));
   await page.reload();
-  await expect(page.locator(".dock-item")).toHaveCount(17);
-  expect(await dockNames(page)).toEqual(["세션", "잔디", "사무실", "명령", "메모", "블루프린트", "채팅", "Messenger", "Bots", "Tasks", "업무", "캘린더", "파일 탐색기", "뷰어", "YouTube", "계산기", "설정"]);
+  await expect(page.locator(".dock-item")).toHaveCount(18);
+  expect(await dockNames(page)).toEqual(["세션", "잔디", "사무실", "명령", "메모", "블루프린트", "채팅", "Messenger", "Bots", "Inventory", "Tasks", "업무", "캘린더", "파일 탐색기", "뷰어", "YouTube", "계산기", "설정"]);
 
   // 동작 줄이기에서도 끌기는 그대로 되고, 놓으면 남는 이동 없이 곧바로 자리 잡는다.
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -351,7 +351,7 @@ test("Dock 밖에서 놓거나 Esc를 누르면 제자리로 돌아가고, Alt+�
   await expect(page.locator(".dock-item[data-dragging]")).toHaveAttribute("aria-label", "YouTube");
   await page.mouse.up();
   await expect.poll(() => dockAtRest(page)).toBe(true);
-  expect(await dockNames(page)).toEqual(["YouTube", "세션", "잔디", "사무실", "명령", "메모", "블루프린트", "채팅", "Messenger", "Bots", "Tasks", "업무", "캘린더", "파일 탐색기", "뷰어", "계산기", "설정"]);
+  expect(await dockNames(page)).toEqual(["YouTube", "세션", "잔디", "사무실", "명령", "메모", "블루프린트", "채팅", "Messenger", "Bots", "Inventory", "Tasks", "업무", "캘린더", "파일 탐색기", "뷰어", "계산기", "설정"]);
   await expect(page.locator(win("youtube"))).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -401,8 +401,8 @@ test("공개된 파일로 바뀐 것이 아니면 스스로 새로 고치지 않
 test("데스크톱 기본 배치: Dock 열일곱 앱, 세션 창만 열린다", async ({ page }) => {
   record("layout", "기본 배치");
   await ready(page);
-  await expect(page.locator(".dock-item")).toHaveCount(17);
-  for (const name of ["세션", "잔디", "사무실", "명령", "메모", "블루프린트", "채팅", "Messenger", "Bots", "Tasks", "업무", "캘린더", "파일 탐색기", "뷰어", "계산기", "설정", "YouTube"]) await expect(page.locator(dock(name))).toBeVisible();
+  await expect(page.locator(".dock-item")).toHaveCount(18);
+  for (const name of ["세션", "잔디", "사무실", "명령", "메모", "블루프린트", "채팅", "Messenger", "Bots", "Inventory", "Tasks", "업무", "캘린더", "파일 탐색기", "뷰어", "계산기", "설정", "YouTube"]) await expect(page.locator(dock(name))).toBeVisible();
   await expect(page.locator(win("sessions"))).toBeVisible();
   await expect(page.locator(win("sessions"))).toHaveAttribute("data-focused", "");
   await expect(page.locator(".menubar-app")).toHaveText("세션");
@@ -618,8 +618,8 @@ test("모바일에서는 창이 하나씩 최대화되고 Dock이 탭바가 된�
   expect(Math.round(sessions.y)).toBe(28);
   expect(Math.round(sessions.y + sessions.height)).toBe(844 - 64);
   await expect(page.locator("#connection-state")).toContainText("연결됨");
-  await expect(page.locator(".dock-label")).toHaveCount(17);
-  expect(await page.locator(".dock-item img").evaluateAll(images => images.map(image => image.getBoundingClientRect().width))).toEqual(Array(17).fill(32));
+  await expect(page.locator(".dock-label")).toHaveCount(18);
+  expect(await page.locator(".dock-item img").evaluateAll(images => images.map(image => image.getBoundingClientRect().width))).toEqual(Array(18).fill(32));
   await page.locator(dock("설정")).click();
   await expect(page.locator(win("settings"))).toBeVisible();
   await expect(page.locator(win("sessions"))).toBeHidden();
@@ -629,9 +629,9 @@ test("모바일에서는 창이 하나씩 최대화되고 Dock이 탭바가 된�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   // Resizing an already mounted dock must update its icon size in both directions.
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await expect.poll(() => page.locator(".dock-item img").evaluateAll(images => images.map(image => image.getBoundingClientRect().width))).toEqual(Array(17).fill(48));
+  await expect.poll(() => page.locator(".dock-item img").evaluateAll(images => images.map(image => image.getBoundingClientRect().width))).toEqual(Array(18).fill(48));
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(() => page.locator(".dock-item img").evaluateAll(images => images.map(image => image.getBoundingClientRect().width))).toEqual(Array(17).fill(32));
+  await expect.poll(() => page.locator(".dock-item img").evaluateAll(images => images.map(image => image.getBoundingClientRect().width))).toEqual(Array(18).fill(32));
 });
 
 test("감사용 스크린샷: 다크·라이트·상세·모바일", async ({ page }) => {

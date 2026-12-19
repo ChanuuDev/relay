@@ -77,6 +77,9 @@ export const PARITY: Record<AppId | "shell", Parity[]> = {
     { id: "messenger.plans", name: "대화방 예약과 봇끼리의 호출 보기", desktop: "머리 줄의 달력 단추, 대화의 호출 줄", mobile: "주제 띠의 달력 단추, 같은 호출 줄", needs: "말을 받을 수 있는 봇이 있는 방", ends: "예약이 돌면 방에 예약이 시킨 말과 답이 남고, 방의 위치가 바뀌면 확인하기 전에는 돌지 않는다", proof: { "messenger-plans": "대화방 예약" } },
   ],
 
+  inventory: [
+    { id: "inventory.manage", name: "Inventory 도구 관리", desktop: "독의 Inventory 창", mobile: "전체 앱 또는 홈 바로가기", needs: "Inventory를 지원하는 연결 PC", ends: "선택한 도구를 검토한 후 PC에 보관한다", proof: { inventory: "변경안 적용" } },
+  ],
   bots: [
     { id: "bots.open", name: "봇과 스킬 보관함 고르기", desktop: "왼쪽 목록", mobile: "본문의 목록과 왼쪽 패널", needs: "없음", ends: "봇이 없으면 만드는 길을 보이고, 지워진 봇이면 목록으로 돌아간다", call: ["useBotsApp.show", "useBotsApp.guard"], proof: { bots: "스킬 보관함" } },
     { id: "bots.edit", name: "봇 만들기·고치기·끄기·지우기", desktop: "오른쪽의 설정 탭", mobile: "본문의 같은 탭", needs: "설치된 에이전트 하나", ends: "지우기는 한 번 묻는다", proof: { bots: "봇 지우기" } },

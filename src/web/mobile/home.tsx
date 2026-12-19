@@ -4,7 +4,6 @@ import { Bell, ChevronRight, Image, Plus, Search, X } from "lucide-react";
 import { APP_IDS, type AppId } from "../lib/app-config";
 import { useBlueprints } from "../lib/blueprint";
 import { openEvent } from "../lib/calendar-view";
-import { useBotsApp } from "../lib/bots-app";
 import { useChat } from "../lib/chat";
 import { say } from "../lib/feedback";
 import { openNote, refreshNotes, useNotes } from "../lib/notes";
@@ -18,15 +17,12 @@ import { Carousel } from "./home-carousel";
 import { showTask, Today } from "./home-today";
 import { closePanel, openPanel, pickApp, showHome, useMobileNav } from "./nav";
 
-type Shortcut = AppId | "inventory";
-const shortcuts: Shortcut[] = [...APP_IDS];
-shortcuts.splice(shortcuts.indexOf("bots") + 1, 0, "inventory");
-const defaults: Shortcut[] = ["chat", "notes", "tasks", "sessions", "calendar", "blueprint", "files", "board", "office"];
+const defaults: AppId[] = ["chat", "notes", "tasks", "sessions", "calendar", "blueprint", "files", "board", "office"];
 const orderKey = "relay-mobile-favorites";
-function loadApps(): Shortcut[] {
+function loadApps(): AppId[] {
   try {
     const saved = JSON.parse(localStorage.getItem(orderKey) ?? "null");
-    if (Array.isArray(saved) && saved.length === defaults.length && new Set(saved).size === saved.length && saved.every((id) => shortcuts.includes(id))) return saved;
+    if (Array.isArray(saved) && saved.length === defaults.length && new Set(saved).size === saved.length && saved.every((id) => APP_IDS.includes(id))) return saved;
   } catch { /* 이번 화면에서만 적용한다. */ }
   return defaults;
 }
@@ -101,20 +97,18 @@ export function MobileHome({ names, portal }: { names: Record<AppId, string>; po
     else trigger.current?.focus({ preventScroll: true });
   }, [panel, mode, portal]);
 
-  function replace(index: number, id: Shortcut) {
+  function replace(index: number, id: AppId) {
     const next = [...apps], old = next.indexOf(id);
     if (old >= 0) next[old] = apps[index]!;
     next[index] = id;
     setApps(next);
     try { localStorage.setItem(orderKey, JSON.stringify(next)); } catch { say("바로가기는 이번 화면에만 적용됩니다."); }
   }
-  const openInventory = () => { useBotsApp.getState().show({ kind: "skills" }); pickApp("bots"); };
-  const label = (id: Shortcut) => id === "inventory" ? "Inventory" : names[id];
-  const tile = (id: Shortcut | "all-apps") => {
+  const tile = (id: AppId | "all-apps") => {
     const badge = unread > 0 && (id === "blueprint" || (id === "all-apps" && !apps.slice(0, 4).includes("blueprint")));
-    return <button type="button" key={id} onClick={() => id === "all-apps" ? show("apps") : id === "inventory" ? openInventory() : pickApp(id)}
+    return <button type="button" key={id} onClick={() => id === "all-apps" ? show("apps") : pickApp(id)}
       aria-description={badge ? `블루프린트 읽지 않은 알림 ${unread}개` : undefined}>
-      <HomeIcon id={id} /><span>{id === "all-apps" ? "전체 앱" : label(id)}</span>
+      <HomeIcon id={id} /><span>{id === "all-apps" ? "전체 앱" : names[id]}</span>
       {badge && <span className="m-count" aria-hidden="true">{unread}</span>}
     </button>;
   };
@@ -165,19 +159,19 @@ export function MobileHome({ names, portal }: { names: Record<AppId, string>; po
       </div>
       <div key={mode} className="m-panel-scroll">
         {mode === "apps" && <>
-          <nav className="mh-grid">{shortcuts.map(tile)}</nav>
+          <nav className="mh-grid">{APP_IDS.map(tile)}</nav>
           <button className="mh-line" onClick={() => { useBlueprints.getState().setView("inbox"); pickApp("blueprint"); }}><Bell />블루프린트 수신함 {unread || ""}</button>
           <button className="mh-line" onClick={() => { showSettings("wallpaper-settings"); pickApp("settings"); }}><Image />배경화면 변경</button>
         </>}
         {mode === "edit" && <>
           <p>앞의 네 개가 홈에 표시됩니다. 이미 배치한 앱을 고르면 두 앱의 자리가 바뀝니다.</p>
           {apps.map((id, i) => <label className="mh-edit" key={i}>{i + 1}<HomeIcon id={id} />
-            <select aria-label={String(i + 1) + "번 바로가기"} value={id} onChange={(event) => replace(i, event.target.value as Shortcut)}>
-              {shortcuts.map((app) => <option key={app} value={app}>{label(app)}</option>)}</select></label>)}
+            <select aria-label={String(i + 1) + "번 바로가기"} value={id} onChange={(event) => replace(i, event.target.value as AppId)}>
+              {APP_IDS.map((app) => <option key={app} value={app}>{names[app]}</option>)}</select></label>)}
         </>}
         {mode === "search" && <>
           <label className="mh-search"><Search /><input type="search" aria-label="최근 항목과 연결 자료 검색" placeholder="최근 항목과 연결 자료" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-          {query.trim() && "inventory 인벤토리".includes(query.trim().toLowerCase()) && <button className="mh-recent-row" onClick={openInventory}><HomeIcon id="inventory"/>Inventory<ChevronRight/></button>}
+          {query.trim() && "inventory 인벤토리".includes(query.trim().toLowerCase()) && <button className="mh-recent-row" onClick={() => pickApp("inventory")}><HomeIcon id="inventory"/>Inventory<ChevronRight/></button>}
           {[...search.values()].map((item) => line(item))}
           {!search.size && !(query.trim() && "inventory 인벤토리".includes(query.trim().toLowerCase())) && !failed && <p role="status">{loading ? "불러오는 중…" : "검색 결과가 없어요."}</p>}
           {failed && retry}

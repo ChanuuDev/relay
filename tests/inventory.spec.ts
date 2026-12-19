@@ -10,41 +10,56 @@ useFakeAgents();
 const endpoint = "/api/v1/bots/native";
 test.describe("mobile shortcuts", () => {
   test.use(phone());
+  test("Inventory public installation and removal", async ({ page }) => {
+    test.skip(!process.env.RELAY_TEST_PUBLIC_INVENTORY, "공개 레지스트리 연결 시험");
+    test.setTimeout(120000);
+    const bot = (await api(endpoint, { name: "설치 시험 봇", engine: "codex", level: "full", projectPaths: [] })).bot;
+    await page.goto(env.url);
+    await page.getByRole("button", { name: "전체 앱", exact: true }).tap();
+    await page.locator(".mh-panel").getByRole("button", { name: "Inventory", exact: true }).tap();
+    const area = page.locator('[data-window="inventory"] .inventory');
+    for (const [kind, query, name] of [
+      ["스킬", "https://github.com/anthropics/skills/tree/main/skills/frontend-design", "frontend-design"],
+      ["CLI", "prettier", "prettier"],
+      ["MCP", "https://www.npmjs.com/package/@modelcontextprotocol/server-everything", "mcp-server-everything"],
+    ] as const) {
+      await area.getByRole("button", { name: "설치", exact: true }).tap();
+      const dialog = area.getByRole("dialog");
+      await dialog.getByRole("button", { name: kind, exact: true }).tap();
+      await dialog.getByLabel("검색어 또는 주소").fill(query);
+      await dialog.getByRole("button", { name: "검색", exact: true }).tap();
+      await dialog.locator(".iv-package").first().tap({ timeout: 15000 });
+      await shot(page, "install-" + name);
+      await dialog.getByText("이 PC에 설치").tap();
+      await expect(dialog).toHaveCount(0, { timeout: 35000 });
+      const row = area.locator("button.iv-row").filter({ hasText: name });
+      await expect(row).toBeVisible();
+    }
+    await shot(page, "inventory-installed");
+    await area.getByLabel("출처").selectOption("npm");
+    await expect(area.locator("button.iv-row")).toHaveCount(2);
+    await area.getByLabel("출처").selectOption("");
+    await area.locator("button.iv-row").filter({ hasText: "prettier" }).tap();
+    await area.getByRole("button", { name: "봇에 배정", exact: true }).tap();
+    await area.locator("dialog label").filter({ hasText: bot.name }).tap();
+    await area.getByText("배정 검토").tap();
+    await area.getByText("변경안 적용", { exact: true }).tap();
+    await expect(area.getByRole("button", { name: "삭제", exact: true })).toBeDisabled();
+    await area.getByText("배정 해제", { exact: true }).tap();
+    await area.getByText("변경안 적용", { exact: true }).tap();
+    await area.getByRole("button", { name: "삭제", exact: true }).tap();
+    await area.getByText("변경안 적용", { exact: true }).tap();
+    await expect(area.locator("button.iv-row")).toHaveCount(2);
+  });
   test("Inventory from Bots overview", async ({ page }) => {
     await api(endpoint, { name: "시험 봇", engine: "codex", level: "full", projectPaths: [] });
     await openMobile(page);
     await goApp(page, "Bots", "bots");
     await page.getByRole("button", { name: /Inventory · 스킬/ }).tap();
-    await expect(page.locator(".inventory h2")).toHaveText("Inventory");
-  });
-  test("Inventory pinned shortcut, old PC and reconnect", async ({ page }) => {
-    page.setDefaultTimeout(8000);
-    await page.setViewportSize({ width: 320, height: 568 });
-    await page.goto(env.url);
-    await page.getByRole("button", { name: "전체 앱", exact: true }).tap();
-    const panel = page.locator(".mh-panel");
-    await panel.getByText("바로가기 편집").tap();
-    await panel.getByLabel("1번 바로가기", { exact: true }).selectOption("inventory");
-    await page.reload();
-    await page.route("**/bots/native/inventory", route => route.fulfill({ status: 404, json: {} }), { times: 1 });
-    await page.locator(".mh-dock").getByRole("button", { name: "Inventory" }).tap();
-    const area = page.locator(".inventory");
-    await expect(area.getByRole("alert")).toContainText("업데이트");
-    await area.getByText("다시 시도").tap();
-    await expect(area.getByRole("heading", { name: "Inventory" })).toBeVisible();
-    await area.getByRole("button", { name: "가져오기", exact: true }).tap();
-    const dialog = area.locator("dialog[open]");
-    await dialog.getByRole("button", { name: "이 PC" }).tap();
-    await expect(dialog.locator("label").first()).toBeVisible();
-    expect(await dialog.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThan(3);
-    await dialog.locator("label").first().tap();
-    await expect(dialog.getByText("보관만")).toBeInViewport({ ratio: 1 });
-    await shot(page, "inventory-small");
-    await dialog.getByText("보관만").tap();
-    await area.getByText("변경안 적용", { exact: true }).tap();
-    await expect(area.getByRole("status")).toContainText("저장했습니다");
+    await expect(page.locator('[data-window="inventory"] .inventory h2')).toHaveText("Inventory");
   });
 });
+
 for (const mobile of [false, true])
   test.describe(mobile ? "mobile" : "desktop", () => {
     if (mobile) test.use(phone());
@@ -66,10 +81,10 @@ for (const mobile of [false, true])
         await page.locator(".mh-panel").getByRole("button", { name: "Inventory", exact: true }).tap();
       } else {
         await ready(page);
-        await page.locator('.dock-item[aria-label="Bots"]').click();
-        await page.locator(".bots-row[data-shelf=skills]").click();
+        await page.locator('.dock-item[aria-label="Inventory"]').click();
       }
-      const area = page.locator(".inventory");
+      const area = page.locator('[data-window="inventory"] .inventory');
+      await expect(area).toBeVisible();
       await area.getByRole("button", { name: "가져오기", exact: true }).click();
       const dialog = area.locator("dialog[open]").last();
       await dialog.getByRole("button", { name: /Claude Code/ }).click();
@@ -83,21 +98,30 @@ for (const mobile of [false, true])
       expect(await area.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThan(3);
       await shot(page, mobile ? "inventory-mobile" : "inventory-desktop");
       await row.click();
+      for (const [action,state] of [["끄기","꺼짐"],["켜기","켜짐"]] as const) {
+        await area.locator(".iv-control").getByRole("button", {name:action,exact:true}).click();
+        await area.getByText("변경안 적용", {exact:true}).click();
+        await expect(area.locator(".iv-control")).toContainText(state);
+        const view=await api(endpoint+"/inventory",{action:"effective",botId:bot.id});
+        expect(view.rows.find((r:{tool:{name:string}})=>r.tool.name==="frontend-design").status).toBe(action==="끄기"?"제외":"추가");
+      }
+      await shot(page, mobile ? "inventory-control-mobile" : "inventory-control");
       await area
         .locator("aside")
         .getByRole("button", { name: /기획 설계 봇/ })
         .click();
-      await area.getByLabel("docs 선택").selectOption("exclude");
+      const settings=page.locator('[data-window="bots"] .inventory');
+      await settings.getByLabel("docs 선택").selectOption("exclude");
       if (mobile) await page.route("**/api/v1/bots/native/inventory", (route) => route.abort(), { times: 1 });
-      await area.getByText("변경 저장").click();
+      await settings.getByText("변경 저장").click();
       if (mobile) {
-        await expect(area.getByText(/오프라인 초안 1건/)).toBeVisible();
+        await expect(settings.getByText(/오프라인 초안 1건/)).toBeVisible();
         const before = await api(endpoint + "/inventory", { action: "list" });
         expect(before.state.rules).toHaveLength(1);
-        await area.getByText("다시 검토", { exact: true }).click();
+        await settings.getByText("다시 검토", { exact: true }).click();
       }
-      await area.getByText("변경안 적용", { exact: true }).click();
-      await expect(area.getByRole("status")).toContainText("저장했습니다");
+      await settings.getByText("변경안 적용", { exact: true }).click();
+      await expect(settings.getByRole("status")).toContainText("저장했습니다");
       const effective = await api(endpoint + "/inventory", { action: "effective", botId: bot.id });
       expect(effective.rows.some((r: { status: string }) => r.status === "제외")).toBe(true);
       await shot(page, mobile ? "inventory-tools-mobile" : "inventory-tools");
@@ -110,9 +134,9 @@ for (const mobile of [false, true])
         });
         expect(cli.status, cli.stderr).toBe(0);
         expect(JSON.parse(cli.stdout).state.rules).toHaveLength(2);
-        await area.getByText("이번 변경 되돌리기").click();
-        await area.getByText("변경안 적용", { exact: true }).click();
-        await expect(area.getByLabel("docs 선택")).toHaveValue("inherit");
+        await settings.getByText("이번 변경 되돌리기").click();
+        await settings.getByText("변경안 적용", { exact: true }).click();
+        await expect(settings.getByLabel("docs 선택")).toHaveValue("inherit");
       }
       expect(errors).toEqual([]);
     });

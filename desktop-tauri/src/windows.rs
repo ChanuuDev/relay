@@ -106,6 +106,7 @@ pub fn app_icon(id: &str) -> Option<tauri::image::Image<'static>> {
         "blueprint" => tauri::include_image!("../src/web/public/icons/blueprint.png"),
         "chat" => tauri::include_image!("../src/web/public/icons/chat.png"),
         "messenger" => tauri::include_image!("../src/web/public/icons/messenger.png"),
+        "inventory" => tauri::include_image!("../src/web/public/icons/inventory.png"),
         "bots" => tauri::include_image!("../src/web/public/icons/bots.png"),
         "tasks" => tauri::include_image!("../src/web/public/icons/tasks.png"),
         "board" => tauri::include_image!("../src/web/public/icons/board.png"),

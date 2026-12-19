@@ -9,6 +9,32 @@ import { request, errorText, useNativeBots, type NativeBotView } from "../../lib
 import { providerIcon } from "../../lib/planner";
 import { openApp } from "../../lib/app-intent";
 import { prefillInventory } from "./chat-composer";
+import { Window } from "../desktop/window";
+import type { ExternalInput, Listing } from "../../../bots/native/inventory-external";
+
+export function InventoryWindow() {
+  return (
+    <Window id="inventory">
+      <StandaloneInventory />
+    </Window>
+  );
+}
+
+function StandaloneInventory() {
+  const generation = useNativeBots((s) => s.generation);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    void useNativeBots
+      .getState()
+      .refresh()
+      .finally(() => setReady(true));
+  }, []);
+  return ready ? (
+    <Inventory key={generation} edit={(name) => void openApp("bots", { act: "skills", name: name ?? "" })} />
+  ) : (
+    <p>실행 PC 확인 중…</p>
+  );
+}
 
 const call = <T,>(input: InventoryRequest) => request<T>("/api/v1/bots/native/inventory", input);
 const engineNames = { ...NATIVE_BOT_ENGINE_LABELS, pc: "이 PC", relay: "Relay" };
@@ -101,7 +127,7 @@ function Source({ tool: t }: { tool: Tool }) {
   return (
     <span className="iv-source">
       {t.engine !== "pc" && t.engine !== "relay" && <img src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[t.engine])} alt="" />}
-      {engineNames[t.engine]}
+      {t.origin.startsWith("GitHub ·") ? "GitHub" : t.origin.startsWith("npm ·") ? "npm" : engineNames[t.engine]}
     </span>
   );
 }
@@ -462,11 +488,133 @@ export function BotTools({ bot, manage, legacy }: { bot: NativeBotView; manage?:
     </div>
   );
 }
+function Install({ data, close, done }: { data: Data; close: () => void; done: () => Promise<void> }) {
+  const [kind, setKind] = useState<Kind>("skill"),
+    [query, setQuery] = useState(""),
+    [results, setResults] = useState<Listing[]>(),
+    [choice, setChoice] = useState<Listing>(),
+    [error, setError] = useState(""),
+    [busy, setBusy] = useState(false);
+  const submit = async (input: ExternalInput) => {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const reply = await request<{ results?: Listing[] }>("/api/v1/bots/native/inventory", { action: "external", external: input });
+      if (input.choice) await done();
+      else setResults(reply.results);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Overlay
+      title="외부 도구 설치"
+      close={() => {
+        if (!busy) close();
+      }}
+    >
+      {choice ? (
+        <>
+          <h3>{choice.name}</h3>
+          <p>
+            {kindNames[kind]} · {kind === "skill" ? "GitHub" : "npm"} · {choice.source}
+            {choice.folder ? "/" + choice.folder : ""}
+            <br />
+            {choice.version}
+          </p>
+          <p>{data.device}의 Inventory에 설치합니다. 봇에는 따로 배정하세요. 신뢰하는 출처인지 확인하세요.</p>
+          <small>
+            {kind === "skill"
+              ? "스킬에 포함된 스크립트는 배정 후 실행될 수 있습니다."
+              : "설치 스크립트는 실행하지 않습니다. 배정 후에는 실행 PC에서 패키지 코드가 실행될 수 있습니다. Node.js와 npm이 필요합니다."}
+          </small>
+          <footer>
+            <button disabled={busy} onClick={() => setChoice(undefined)}>
+              뒤로
+            </button>
+            <button className="iv-primary" disabled={busy} onClick={() => submit({ kind, query, choice, baseRevision: data.revision })}>
+              {busy ? "설치 중…" : "이 PC에 설치"}
+            </button>
+          </footer>
+        </>
+      ) : (
+        <>
+          <nav>
+            {(["skill", "mcp", "cli"] as const).map((k) => (
+              <button
+                key={k}
+                disabled={busy}
+                aria-pressed={kind === k}
+                onClick={() => {
+                  setKind(k);
+                  setQuery("");
+                  setResults(undefined);
+                  setError("");
+                }}
+              >
+                {kindNames[k]}
+              </button>
+            ))}
+          </nav>
+          <small>
+            {kind === "skill" ? "GitHub 공개 저장소 이름 또는 SKILL.md가 있는 폴더 주소" : "npm 패키지 이름 또는 npmjs.com 주소"}
+          </small>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit({ kind, query });
+            }}
+          >
+            <input
+              type="search"
+              aria-label="검색어 또는 주소"
+              placeholder="검색어 또는 주소"
+              disabled={busy}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setResults(undefined);
+              }}
+            />
+            <button disabled={busy || !query.trim()}>{busy ? "검색 중…" : "검색"}</button>
+          </form>
+          <div className="iv-scroll">
+            {results?.length === 0 && <p>설치 가능한 항목을 찾지 못했습니다.</p>}
+            {results?.map((r) => (
+              <button
+                className="iv-package"
+                key={r.source + "/" + r.folder}
+                disabled={busy}
+                onClick={() => {
+                  setError("");
+                  if (r.version) setChoice(r);
+                  else {
+                    setQuery(r.source);
+                    void submit({ kind, query: r.source });
+                  }
+                }}
+              >
+                <b>{r.name}</b>
+                <small>{r.folder || (r.version ? r.version.slice(0, 12) : "스킬 목록 보기")}</small>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </Overlay>
+  );
+}
+
 export function Inventory({ edit }: { edit: (name?: string) => void }) {
   const lib = useLibrary(),
     { data } = lib,
     bots = useNativeBots((s) => s.items);
   const [mode, setMode] = useState<"가져오기" | "봇에 배정" | "AI로 구성" | "변경 이력" | "묶음 관리">();
+  const [install,setInstall]=useState(false);
   const [kind, setKind] = useState<Kind | "">(""),
     [q, setQ] = useState(""),
     [source, setSource] = useState(""),
@@ -521,14 +669,15 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
     );
   const { items, rules, groups } = data.state;
   const tools = [...items.map((i) => i.versions.at(-1)!), ...data.legacy.filter((t) => !items.some((i) => i.id === t.id))];
-  const filtered = tools.filter((t) => (!kind || kind === t.kind) && (!source || source === t.engine) && includes(t, q));
+  const filtered = tools.filter((t) => (!kind || kind === t.kind) && (!source || source === t.engine || t.origin.startsWith(source+" ·")) && includes(t, q));
   const itemFor = (id: string) => items.find((i) => i.id === id);
   const current = filtered.find((t) => t.id === selected),
     detail = current ?? filtered[0],
     item = detail && itemFor(detail.id);
   const tool = item?.versions.find((v) => v.digest === version) ?? detail;
+  const assigned = (t: Tool) => rules.filter(r=>r.tool.id===t.id);
   const users = (t: Tool) =>
-    bots.filter((b) => t.bots?.includes(b.id) || rules.some((r) => r.botId === b.id && r.tool.id === t.id && r.action === "pin"));
+    bots.filter((b) => t.bots?.includes(b.id) || assigned(t).some((r) => r.botId === b.id && r.action === "pin"));
   const state = (t: Tool) =>
     itemFor(t.id)?.archived
       ? "보관 중지"
@@ -593,6 +742,7 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
         <button aria-label="새로고침" onClick={lib.load}>
           <RefreshCw />
         </button>
+        <button onClick={()=>setInstall(true)}><Plus/>설치</button>
         <button onClick={() => setMode("변경 이력")}>
           <History />
           이력{data.pending.length ? " · 검토 " + data.pending.length : ""}
@@ -627,6 +777,8 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
         <input type="search" aria-label="이름 검색" placeholder="이름 검색" value={q} onChange={(e) => setQ(e.target.value)} />
         <select aria-label="출처" value={source} onChange={(e) => setSource(e.target.value)}>
           <option value="">모든 출처</option>
+          <option value="GitHub">GitHub</option>
+          <option value="npm">npm</option>
           {sources.map((s) => (
             <option key={s} value={s}>
               {engineNames[s]}
@@ -697,7 +849,7 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
               {tool.origin} · {state(tool)}
             </small>
             {tool.reason && <p role="alert">{tool.reason} · 원본에서 연결을 확인하고 다시 가져오세요.</p>}
-            {item && (
+            {item && !tool.origin.startsWith("npm ·") && !tool.origin.startsWith("GitHub ·") && (
               <button
                 onClick={() => {
                   setPicked([]);
@@ -737,6 +889,16 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                   {b.name} · {engineNames[b.engine]}
                 </button>
               ))}
+              {assigned(tool).map(r=>{
+                const on = r.action==="pin";
+                const bot = bots.find(b=>b.id===r.botId);
+                const change = (op: "pin"|"inherit"|"exclude") => lib.plan([{op,botId:r.botId,targetId:tool.id,scope:r.scope,digest:r.tool.digest,required:r.required}]);
+                return <div key={r.botId+r.scope} className="iv-control">
+                  <small>{bot?.name ?? "삭제된 봇"} · {r.scope==="all"?"공통":engineNames[r.scope]} · {on?"켜짐":"꺼짐"}</small>
+                  <button disabled={lib.busy || (!on && item?.archived)} onClick={()=>change(on?"exclude":item?.versions.some(v=>v.digest===r.tool.digest)?"pin":"inherit")}>{on?"끄기":"켜기"}</button>
+                  <button disabled={lib.busy} onClick={()=>change("inherit")}>배정 해제</button>
+                </div>
+              })}
             </section>
             <button
               className="iv-primary"
@@ -755,9 +917,11 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                 <button onClick={() => lib.plan([{ op: item.archived ? "restore" : "archive", targetId: item.id }])}>
                   {item.archived ? "보관 재개" : "보관 중지"}
                 </button>
-                <button disabled={users(tool).length > 0} onClick={() => lib.plan([{ op: "delete", targetId: item.id }])}>
+                <button disabled={assigned(tool).length > 0} onClick={() => lib.plan([{ op: "delete", targetId: item.id }])}>
                   삭제
                 </button>
+                <small>목록에서 삭제해도 원본과 복구용 사본은 유지됩니다.</small>
+                {assigned(tool).length>0 && <small>삭제하려면 먼저 봇별 배정을 해제하세요.</small>}
               </>
             )}
           </aside>
@@ -775,6 +939,7 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
         </button>
         <small>{data.device} · 직접 배정 기준</small>
       </footer>
+      {install&&<Install data={data} close={()=>setInstall(false)} done={async()=>{setInstall(false);setSource("");setKind("");setQ("");setSelected("");await lib.load();}}/>}
       {mode && (
         <Overlay title={mode} close={close}>
           {mode === "가져오기" && (

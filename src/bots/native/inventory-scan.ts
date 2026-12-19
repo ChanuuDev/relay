@@ -25,7 +25,7 @@ export type Tool = {
   account?: string;
   project?: string;
 };
-export type Definition = { tool: Tool; location?: string; server?: Record<string, unknown>; content?: Record<string, string> };
+export type Definition = { tool: Tool; location?: string; entry?: string; server?: Record<string, unknown>; content?: Record<string, string> };
 export type Environment = {
   device?: string;
   root: string;
@@ -81,20 +81,24 @@ export function snapshot(folder: string) {
   const content: Record<string, string> = Object.create(null);
   for (const { relative } of filesIn(folder)) {
     const bytes = readFileSync(path.join(folder, relative));
-    if (
-      /\.(pem|pfx|key|exe|dll|com|msi|so|dylib)$/i.test(relative) ||
-      /^(credentials|auth)\.json$/i.test(path.basename(relative)) ||
-      secret.test(relative) ||
-      secret.test(bytes.toString())
-    )
-      refuse("민감 정보 또는 실행 파일이 있습니다. 원본을 검토하세요.");
-    content[relative] = bytes.toString("base64");
+    content[relative] = checkedFile(relative, bytes);
   }
   if (!content["SKILL.md"]) refuse("SKILL.md가 없습니다.");
   return content;
 }
 
-function filesOf(content: Record<string, string>) {
+export function checkedFile(relative: string, bytes: Buffer) {
+  if (
+    /\.(pem|pfx|key|exe|dll|com|msi|so|dylib)$/i.test(relative) ||
+    /^(credentials|auth)\.json$/i.test(path.basename(relative)) ||
+    secret.test(relative) ||
+    secret.test(bytes.toString())
+  )
+    refuse("민감 정보 또는 실행 파일이 있습니다. 원본을 검토하세요.");
+  return bytes.toString("base64");
+}
+
+export function filesOf(content: Record<string, string>) {
   const manifest = Object.fromEntries(Object.entries(content).map(([file, bytes]) => [file.replaceAll("\\", "/"), hash(bytes)]));
   const dependencies = Object.keys(manifest).filter((f) => /\.(py|sh|ps1|c?js|mjs|ts|bat)$/i.test(f));
   const guide = Buffer.from(content["SKILL.md"]!, "base64").toString();

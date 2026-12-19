@@ -72,6 +72,10 @@ export function inventoryRun(env: Environment, bot: NativeBot, preview = false, 
         pending(t.reason ?? "사본 없음");
         continue;
       }
+      if (def.entry && !existsSync(def.entry)) {
+        pending("설치 파일이 없습니다. Inventory에서 다시 설치하세요.");
+        continue;
+      }
       if (t.kind === "skill" && !def.content) {
         pending("스킬 사본이 없습니다.");
         continue;
@@ -219,7 +223,7 @@ export function inventoryRun(env: Environment, bot: NativeBot, preview = false, 
         }
         guide.push("- " + d.tool.name + " · " + d.tool.description + " · 필요할 때 읽을 지침 " + path.join(folder, "SKILL.md"));
       }
-      if (d.tool.kind === "cli") guide.push("- CLI " + d.tool.name + " · " + d.location + " (기존 실행 권한 적용)");
+      if (d.tool.kind === "cli") guide.push("- CLI " + d.tool.name + " · " + (d.entry ? JSON.stringify([d.location,d.entry]) : d.location) + " (기존 실행 권한 적용)");
     }
     if (active)
       writeFileSync(

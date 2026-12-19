@@ -18,6 +18,7 @@ import { botPlace, copyMemory, dropMemory, memoryHistory, memoryRevision, memory
 import { assignedSkills, assignSkills, forgetSkills, listSkills, readSkill, removeSkill, writeSkill } from "./skills";
 
 import { inventoryAction, type InventoryRequest } from "./inventory-api";
+import { external, type ExternalInput } from "./inventory-external";
 import { previewFor } from "./inventory-run";
 
 export const NATIVE_BOTS_PATH = "/api/v1/bots/native";
@@ -201,8 +202,10 @@ export async function serveNativeBots(
   if (pathname === `${NATIVE_BOTS_PATH}/inventory`) {
     post(method, "Inventory");
     const input = record(body) as InventoryRequest;
-    const result = inventoryAction(context,input);
-    if (input.action === "apply") await context.changed?.();
+    const result = input.action==="external"
+      ? await external(context.adapter.inventoryEnvironment(), (input as InventoryRequest & {external: ExternalInput}).external)
+      : inventoryAction(context,input);
+    if (input.action === "apply" || (input.action==="external" && "revision" in result)) await context.changed?.();
     return { status: 200, body: result };
   }
   if (pathname === `${NATIVE_BOTS_PATH}/engines`) {
