@@ -10,6 +10,46 @@ useFakeAgents();
 const endpoint = "/api/v1/bots/native";
 test.describe("mobile shortcuts", () => {
   test.use(phone());
+  test("Inventory mobile spacing for long import lists", async ({ page }) => {
+    const home = (spawnEnv as Record<string, string | undefined>).RELAY_USER_HOME!;
+    const names = ["accessibility-review", "api-docs", "browser-tests", "build-tools", "design-system", "frontend-design", "git-workflow"];
+    for (let i = 0; i < 153; i++) {
+      const name = names[i] ?? `tool-${i}`;
+      const dir = path.join(home, ".codex", "skills", name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "SKILL.md"), `---\nname: ${name}\ndescription: UI 검증\n---\n` + (i === 0 ? "scripts/check.py" : ""));
+    }
+    await page.setViewportSize({ width: 412, height: 854 });
+    await openMobile(page);
+    await goApp(page, "Inventory", "inventory");
+    await page.evaluate(() => document.documentElement.classList.replace("dark", "light"));
+    const area = page.locator(".m-inventory");
+    await expect(area.getByText("첫 도구 추가")).toBeVisible();
+    await shot(page, "empty-light");
+    await area.getByRole("button", { name: "가져오기", exact: true }).tap();
+    const sheet = page.getByRole("dialog", { name: "가져오기" });
+    const rows = sheet.locator(".iv-candidates label");
+    await expect(rows).toHaveCount(153);
+    await shot(page, "import-light");
+    await sheet.getByRole("checkbox", { name: /전체 선택/ }).check();
+    await expect(sheet.getByText("153개 선택")).toBeVisible();
+    for (const width of [412, 320]) {
+      if (width === 320) await page.setViewportSize({ width, height: 568 });
+      const origin = await sheet.getByRole("combobox", { name: "가져올 출처" }).boundingBox();
+      const scope = await sheet.getByRole("combobox", { name: "범위" }).boundingBox();
+      const gap = await sheet.evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue("--gap-inline")));
+      expect(scope!.y - origin!.y - origin!.height).toBeCloseTo(gap, 0);
+      const title = await rows.first().locator("b").boundingBox();
+      const meta = await rows.first().locator(":scope > small").boundingBox();
+      expect(meta!.x).toBeCloseTo(title!.x, 0);
+      expect(await sheet.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+      await expect(sheet.getByText("보관만")).toBeInViewport({ ratio: 1 });
+      await shot(page, "import-selected-" + width);
+    }
+    await rows.last().scrollIntoViewIfNeeded();
+    await expect(rows.last()).toBeInViewport({ ratio: 1 });
+  });
+
   test("Inventory public installation and removal", async ({ page }) => {
     test.skip(!process.env.RELAY_TEST_PUBLIC_INVENTORY, "공개 레지스트리 연결 시험");
     test.setTimeout(120000);

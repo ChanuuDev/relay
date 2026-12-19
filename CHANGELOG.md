@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.8.3 (2026-12-19)
+
+- 모바일 Inventory의 글자 크기와 여백을 태스크·메모·채팅에 맞췄습니다. 가져오기에서 도구 이름 아래에 설명을 정렬하고 검색창을 별도 줄로 분리했습니다.
+
 ## 3.8.2 (2026-12-19)
 
 - 모바일 Inventory에서 다른 앱과 같은 검색창과 분류 탭으로 도구를 찾고, 화면 아래에서 바로 설치하거나 가져올 수 있습니다. 변경 이력과 묶음 관리는 더보기에서 열 수 있습니다.

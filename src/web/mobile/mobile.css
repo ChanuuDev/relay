@@ -8,7 +8,7 @@
   --pad-card: 20px; --pad-row-x: 16px; --pad-row-y: 8px; --pad-control: 16px; --pad-dock: 8px;
   --radius-mark: 8px; --radius-item: 16px; --radius-bubble: 22px; --radius-bubble-end: 0px;
   --radius-card: 24px; --radius-panel: 32px; --radius-pill: 999px; --radius-avatar: 30%;
-  --touch: 44px; --control: 48px; --row: 48px; --icon-sm: 16px; --icon: 20px; --icon-lg: 24px;
+  --touch: 44px; --control: 48px; --row: 48px; --icon-sm: 16px; --icon: 20px; --icon-lg: 24px; --icon-tile: 32px;
   --font-display: 800 calc(24px * var(--font-scale))/1.333 "NanumSquareRound", "Pretendard Variable", system-ui, sans-serif;
   --font-heading: 800 calc(20px * var(--font-scale))/1.4 "NanumSquareRound", "Pretendard Variable", system-ui, sans-serif;
   --font-title: 700 calc(16px * var(--font-scale))/1.5 "Pretendard Variable", system-ui, sans-serif;

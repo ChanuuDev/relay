@@ -156,6 +156,7 @@ function Source({ tool: t }: { tool: Tool }) {
 }
 
 function Overlay({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+  const mobile = useMobileApp();
   return (
     <Dialog.Root
       open
@@ -166,10 +167,10 @@ function Overlay({ title, close, children }: { title: string; close: () => void;
       <Dialog.Portal>
         <Dialog.Overlay className="confirm-overlay planner-overlay" />
         <Dialog.Content className="planner-dialog material-menu inventory iv-modal" aria-describedby={undefined}>
-          <header>
+          <header className={mobile ? "m-panel-head" : undefined}>
             <Dialog.Title>{title}</Dialog.Title>
             <Dialog.Close asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="닫기">
+              <Button className={mobile ? "m-close" : undefined} variant="ghost" size="icon-sm" aria-label="닫기">
                 <X />
               </Button>
             </Dialog.Close>
@@ -986,7 +987,7 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                   <PackageOpen aria-hidden="true" />
                 </span>
               )}
-              <h3>{tools.length ? "검색 결과가 없습니다" : "아직 보관한 도구가 없습니다"}</h3>
+              <h3>{tools.length ? "검색 결과가 없습니다" : mobile ? "첫 도구 추가" : "아직 보관한 도구가 없습니다"}</h3>
               {tools.length ? (
                 <Button
                   size="sm"
@@ -1000,10 +1001,7 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                   필터 초기화
                 </Button>
               ) : mobile ? (
-                <p>
-                  에이전트에서 도구를 가져오거나
-                  <br />새 스킬, MCP, CLI를 설치하세요.
-                </p>
+                <p>에이전트에서 도구를 가져오거나 새 스킬, MCP, CLI를 설치하세요.</p>
               ) : (
                 <Button size="sm" variant="outline" onClick={startImport}>
                   에이전트에서 가져오기
@@ -1141,17 +1139,15 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
         )}
       </div>
       {showList && (
-        <div className="m-cta">
-          <div className="mi-actions">
-            <Button variant="outline" onClick={() => setInstall(true)}>
-              <Plus />
-              설치
-            </Button>
-            <Button onClick={startImport}>
-              <Download />
-              가져오기
-            </Button>
-          </div>
+        <div className="m-note-actions">
+          <Button variant="outline" onClick={() => setInstall(true)}>
+            <Plus />
+            설치
+          </Button>
+          <Button onClick={startImport}>
+            <Download />
+            가져오기
+          </Button>
         </div>
       )}
       {!mobile && (
@@ -1288,8 +1284,8 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                 </>
               ) : (
                 <>
-                  <nav>
-                    <small>{data.device}</small>
+                  <nav className="iv-filters">
+                    {!mobile && <small>{data.device}</small>}
                     <OptionSelect
                       label="범위"
                       value={project}
@@ -1304,18 +1300,25 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                         options={[{ value: "", label: "활성 계정" }, ...profile.choices.map((a) => ({ value: a.id, label: a.label }))]}
                       />
                     )}
-                    <Input
-                      className="material-control"
-                      type="search"
-                      aria-label="도구 검색"
-                      placeholder="도구 검색"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
+                    {mobile ? (
+                      <FindField label="도구 검색" value={search} onChange={setSearch} />
+                    ) : (
+                      <Input
+                        className="material-control"
+                        type="search"
+                        aria-label="도구 검색"
+                        placeholder="도구 검색"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                      />
+                    )}
                   </nav>
                   {scan && selectTools(visible)}
-                  <div className="iv-scroll">
-                    {scan?.at && <small>마지막 확인 {new Date(scan.at).toLocaleString()}</small>}
+                  <div className="iv-scroll iv-candidates">
+                    <div className="iv-checked">
+                      {mobile && <small>{data.device}</small>}
+                      {scan?.at && <small>마지막 확인 {new Date(scan.at).toLocaleString()}</small>}
+                    </div>
                     {scan?.missing?.map((m, i) => (
                       <p key={i}>{m} · 보관한 버전 유지</p>
                     ))}
@@ -1338,6 +1341,7 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                               <Checkbox checked={selectedIds.has(t.id)} onChange={() => toggle(t)} />
                               <Name tool={t} />
                               <small>
+                                {mobile && kindNames[t.kind] + " · "}
                                 {t.origin} ·{" "}
                                 {same
                                   ? "이미 보관"
@@ -1351,7 +1355,7 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                           );
                         })}
                   </div>
-                  <footer>
+                  <footer className="iv-import-actions">
                     <small>{picked.length}개 선택</small>
                     <Button size="sm" variant="outline" disabled={!picked.length} onClick={() => submitImport(true)}>
                       보관 후 봇 선택
