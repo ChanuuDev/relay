@@ -21,6 +21,7 @@ export type Tool = {
   bots?: string[];
   files?: number;
   dependencies?: string[];
+  manifest?: Record<string, string>;
   account?: string;
   project?: string;
 };
@@ -83,6 +84,7 @@ export function snapshot(folder: string) {
     if (
       /\.(pem|pfx|key|exe|dll|com|msi|so|dylib)$/i.test(relative) ||
       /^(credentials|auth)\.json$/i.test(path.basename(relative)) ||
+      secret.test(relative) ||
       secret.test(bytes.toString())
     )
       refuse("민감 정보 또는 실행 파일이 있습니다. 원본을 검토하세요.");
@@ -90,6 +92,20 @@ export function snapshot(folder: string) {
   }
   if (!content["SKILL.md"]) refuse("SKILL.md가 없습니다.");
   return content;
+}
+
+function filesOf(content: Record<string, string>) {
+  const manifest = Object.fromEntries(Object.entries(content).map(([file, bytes]) => [file.replaceAll("\\", "/"), hash(bytes)]));
+  const dependencies = Object.keys(manifest).filter((f) => /\.(py|sh|ps1|c?js|mjs|ts|bat)$/i.test(f));
+  const guide = Buffer.from(content["SKILL.md"]!, "base64").toString();
+  const refs = guide.matchAll(/(?:^|[\s("'\x60])(?:\.\/)?(scripts\/[\w./-]+\.(?:py|sh|ps1|c?js|mjs|ts|bat))(?=$|[\s)"'\x60])/gim);
+  const missing = [...refs].some((m) => !Object.hasOwn(manifest, m[1]!));
+  return {
+    files: Object.keys(manifest).length,
+    dependencies,
+    manifest,
+    ...(missing ? { reason: "참조한 스크립트 누락 · 원본을 확인하세요." } : {}),
+  };
 }
 
 export function manual(kind: Kind, name: string, value: string): Definition {
@@ -100,7 +116,7 @@ export function manual(kind: Kind, name: string, value: string): Definition {
     nativeBotSkillName(name);
     const content = snapshot(value);
     if (skillHead(Buffer.from(content["SKILL.md"]!, "base64").toString()).name !== name) refuse("SKILL.md 이름을 확인하세요.");
-    return { tool: { ...tool, digest: hash(content), files: Object.keys(content).length }, content };
+    return { tool: { ...tool, digest: hash(content), ...filesOf(content) }, content };
   }
   if (kind === "cli") {
     const location = executable(value);
@@ -198,7 +214,6 @@ export function discover(env: Environment, engines: Origin[], projects: string[]
               reason = "파일·이름·민감 정보 검토 필요";
             }
           }
-          const dependencies = content ? Object.keys(content).filter((f) => /\.(py|sh|ps1|js|ts|bat)$/i.test(f)) : [];
           found.push({
             location,
             content,
@@ -214,8 +229,7 @@ export function discover(env: Environment, engines: Origin[], projects: string[]
               description: summary(head.description ?? ""),
               digest: hash(content ?? text),
               bots: bots?.get(path.basename(location)),
-              dependencies,
-              files: content && Object.keys(content).length,
+              ...(content ? filesOf(content) : {}),
             },
           });
         } catch {

@@ -59,6 +59,23 @@ const sign = (env: Environment, sources: string[], found: Definition[]) =>
     found.filter((d) => sources.includes(d.tool.id)).map((d) => [d.tool.id, d.tool.digest, d.tool.bots, d.tool.disabled])
   );
 export const keyOf = (tool: Tool) => hash(tool.id, tool.digest);
+function differences(before: Tool | undefined, after: Tool) {
+  if (!before) return "";
+  if (after.kind !== "skill") return [before.description, after.description].join(" → ");
+  const a = before.manifest ?? {},
+    b = after.manifest ?? {};
+  const changes = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((f) => a[f] !== b[f]);
+  if (!changes.length) return "";
+  return (
+    "파일 변경 " +
+    changes.length +
+    "개 · " +
+    changes
+      .slice(0, 8)
+      .map((f) => (a[f] ? (b[f] ? "수정 " : "삭제 ") : "추가 ") + f)
+      .join(", ")
+  );
+}
 export function catalog<T>(env: Environment, action: (store: Inventory) => T): T {
   mkdirSync(path.dirname(files(env)), { recursive: true });
   const db = new Database(files(env), { create: true, strict: true });
@@ -145,12 +162,19 @@ class Inventory {
         const def = op.op === "manual" ? manual(op.kind!, op.name!, op.value!) : found.find((d) => d.tool.id === id);
         if (!def) refuse("출처를 다시 확인하세요.");
         const t = def.tool;
+        if (
+          actor !== "owner" &&
+          t.project &&
+          !this.env.bots.find((b) => b.id === actor.replace(/^bot:/, ""))?.projectPaths.some((p) => hash(path.resolve(p)) === t.project)
+        )
+          refuse("이 봇이 읽을 수 있는 프로젝트만 가져올 수 있습니다.");
         if (op.digest && op.digest !== t.digest) conflict();
         if (op.op === "import") sources.push(t.id);
         if (op.as) aliases.set(op.as, t.id);
         const existing = next.items.find((i) => i.id === t.id);
         if (existing?.archived) refuse("먼저 보관을 재개하세요.");
         const same = existing?.versions.find((x) => x.digest === t.digest);
+        const previous = existing?.versions.at(-1);
         const collision = next.items.find((i) => i.id !== t.id && i.versions.some((x) => x.kind === t.kind && x.name === t.name));
         if (!same) {
           if (existing) existing.versions.push(t);
@@ -167,6 +191,8 @@ class Inventory {
             t.digest.slice(0, 8),
             t.description,
             t.reason,
+            same ? "" : differences(previous, t),
+            t.kind === "mcp" && !previous ? t.description : "",
             t.dependencies?.length ? "스크립트 " + t.dependencies.length + "개" : "",
           ]
             .filter(Boolean)

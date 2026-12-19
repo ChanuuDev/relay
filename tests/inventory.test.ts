@@ -97,6 +97,19 @@ test("bulk assignment respects exclusions and contradictory plans leave no chang
 
 import { inventoryRun, previewFor } from "../src/bots/native/inventory-run";
 import { codexCommand } from "../src/bots/native/codex.engine";
+test("missing linked scripts hold a skill until reviewed repair, with a file comparison", () => {
+  put(".claude/skills/draw/SKILL.md", skill + "[run](scripts/draw.py)");
+  catalog(env, (db) => db.apply(db.plan(0, draw()).id));
+  const drawRow = () => previewFor(env, env.bots[0]!).rows.find((r) => r.tool.name === "draw");
+  expect(drawRow()?.status).toBe("보류");
+  put(".claude/skills/draw/scripts/draw.py", "print(1)");
+  catalog(env, (db) => {
+    const p = db.plan(1, draw());
+    expect(p.lines[0]).toContain("추가 scripts/draw.py");
+    db.apply(p.id);
+  });
+  expect(drawRow()?.status).toBe("추가");
+});
 test("only A loses default MCP and skill; distinct run folders and restored exclusions", () => {
   const file = put(".codex/skills/demo/SKILL.md", skill.replace("draw", "demo"));
   const defaults = discover(env, ["codex"]).found;

@@ -53,7 +53,14 @@ for (const mobile of [false, true])
         .getByRole("button", { name: /기획 설계 봇/ })
         .click();
       await area.getByLabel("docs 선택").selectOption("exclude");
+      if (mobile) await page.route("**/api/v1/bots/native/inventory", (route) => route.abort(), { times: 1 });
       await area.getByText("변경 저장").click();
+      if (mobile) {
+        await expect(area.getByText(/오프라인 초안 1건/)).toBeVisible();
+        const before = await api(endpoint + "/inventory", { action: "list" });
+        expect(before.state.rules).toHaveLength(1);
+        await area.getByText("다시 검토", { exact: true }).click();
+      }
       await area.getByText("변경안 적용", { exact: true }).click();
       await expect(area.getByRole("status")).toContainText("저장했습니다");
       const effective = await api(endpoint + "/inventory", { action: "effective", botId: bot.id });

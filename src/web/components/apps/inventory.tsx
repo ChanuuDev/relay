@@ -16,6 +16,7 @@ const sources: Origin[] = ["codex", "claude", "antigravity", "pc", "relay", "gro
 const kindNames = { skill: "스킬", mcp: "MCP", cli: "CLI" };
 type Data = {
   device?: string;
+  deviceKey: string;
   bots: { id: string; name: string }[];
   revision: number;
   state: Catalog;
@@ -26,7 +27,11 @@ type Data = {
   projects: { id: string; name: string }[];
   accounts: { engine: NativeBotEngine; active: string; choices: { id: string; label: string }[] }[];
 };
-type Scan = { candidates: Tool[]; warnings: string[] };
+type Scan = { candidates: Tool[]; warnings: string[]; missing?: string[]; at?: number };
+type Draft = { checked: number; revision: number; operations: Op[] };
+function draftFor(data: Data, bot?: NativeBotView) {
+  return ["relay.inventory", data.deviceKey, bot?.id ?? "all"].join(".");
+}
 const includes = (t: Tool, text: string) =>
   [t.name, t.description, t.origin, engineNames[t.engine]].join(" ").toLowerCase().includes(text.trim().toLowerCase());
 const effective = (botId: string, engine: NativeBotEngine) => call<Effective>({ action: "effective", botId, engine });
@@ -137,6 +142,8 @@ function useLibrary(bot?: NativeBotView) {
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const [editing, setEditing] = useState<Op[]>();
+  const [draft, setDraft] = useState<Draft>();
+  const checked = useRef(0);
   const seq = useRef(0);
   async function load() {
     const id = ++seq.current;
@@ -145,6 +152,12 @@ function useLibrary(bot?: NativeBotView) {
       if (seq.current === id) {
         setData(result);
         setView(plan);
+        checked.current = Date.now();
+        try {
+          setDraft(JSON.parse(sessionStorage.getItem(draftFor(result, bot)) ?? "null") ?? undefined);
+        } catch {
+          setDraft(undefined);
+        }
         setError("");
       }
     } catch (e) {
@@ -153,6 +166,8 @@ function useLibrary(bot?: NativeBotView) {
   }
   useEffect(() => {
     void load();
+    window.addEventListener("online", load);
+    return () => window.removeEventListener("online", load);
   }, [bot?.id, bot?.updatedAt]);
   async function work(fn: () => Promise<void>) {
     if (busy) return;
@@ -167,16 +182,57 @@ function useLibrary(bot?: NativeBotView) {
       setBusy(false);
     }
   }
-  const plan = (operations: Op[]) =>
+  function clearDraft() {
+    if (data)
+      try {
+        sessionStorage.removeItem(draftFor(data, bot));
+      } catch {
+        /* 메모리만 사용 */
+      }
+    setDraft(undefined);
+  }
+  const plan = (operations: Op[], retry = false) =>
     work(async () => {
-      const p = await call<Proposal>({ action: "plan", baseRevision: data?.revision, operations });
-      setEditing(undefined);
-      setReview(p);
+      try {
+        const p = await call<Proposal>({ action: "plan", baseRevision: data?.revision, operations });
+        if (retry) clearDraft();
+        setEditing(undefined);
+        setReview(p);
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        if (
+          !data ||
+          (status !== 0 && ![502, 503, 504].includes(status ?? -1)) ||
+          operations.some((op) => !["pin", "exclude", "inherit", "import"].includes(op.op) || op.value) ||
+          (draft && !retry)
+        )
+          throw e;
+        const saved = { checked: checked.current, revision: data.revision, operations };
+        setDraft(saved);
+        try {
+          sessionStorage.setItem(draftFor(data, bot), JSON.stringify(saved));
+        } catch {
+          /* 메모리만 사용 */
+        }
+        throw new Error("실행 PC에 연결하지 못했습니다. 이 화면에 초안을 남겼습니다.");
+      }
     });
   function panel(done: () => void) {
     const undo = (id: string) => work(async () => setReview(await call<Proposal>({ action: "rollback", id })));
     return (
       <>
+        {draft && !review && (
+          <div role="status">
+            오프라인 초안 {draft.operations.length}건 · 마지막 확인 {new Date(draft.checked).toLocaleString()}
+            {draft.revision !== data?.revision && " · 설정이 바뀌었습니다. 현재 설정으로 다시 검토하세요."}
+            <button disabled={busy} onClick={() => plan(draft.operations, true)}>
+              다시 검토
+            </button>
+            <button disabled={busy} onClick={clearDraft}>
+              초안 삭제
+            </button>
+          </div>
+        )}
         {error && !review && (
           <div role="alert">
             {error} <button onClick={load}>다시 시도</button>
@@ -638,6 +694,22 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
               {tool.origin} · {state(tool)}
             </small>
             {tool.reason && <p role="alert">{tool.reason} · 원본에서 연결을 확인하고 다시 가져오세요.</p>}
+            {item && (
+              <button
+                onClick={() => {
+                  setPicked([]);
+                  setSearch(tool.name);
+                  setEngine(tool.engine);
+                  setAccount(tool.account ?? "");
+                  setProject(tool.project ?? "");
+                  setManual(tool.origin === "직접 등록" ? tool.kind : "");
+                  setName(tool.name);
+                  setMode("가져오기");
+                }}
+              >
+                {tool.origin === "직접 등록" ? "다시 연결" : "원본 다시 확인"}
+              </button>
+            )}
             <section>
               {item ? (
                 <select value={tool.digest} aria-label="보관 버전" onChange={(e) => setVersion(e.target.value)}>
@@ -785,6 +857,10 @@ export function Inventory({ edit }: { edit: (name?: string) => void }) {
                     <input type="search" placeholder="도구 검색" value={search} onChange={(e) => setSearch(e.target.value)} />
                   </nav>
                   <div className="iv-scroll">
+                    {scan?.at && <small>마지막 확인 {new Date(scan.at).toLocaleString()}</small>}
+                    {scan?.missing?.map((m, i) => (
+                      <p key={i}>{m} · 보관한 버전 유지</p>
+                    ))}
                     {scan?.warnings.map((w) => (
                       <p key={w} role="alert">
                         {w}

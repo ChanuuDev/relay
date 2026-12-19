@@ -1,4 +1,5 @@
 import { NATIVE_BOT_ENGINES } from "@relay/core";
+import path from "node:path";
 import { RelayError } from "../../errors";
 import type { NativeBots } from "./index";
 import { catalog, origins, projectsOf, type Op } from "./inventory";
@@ -18,7 +19,7 @@ export type InventoryRequest = {
 export function inventoryAction(ctx: NativeBots, input: InventoryRequest, actor = "owner") {
   const env = ctx.adapter.inventoryEnvironment();
   const { action, engine, id, botId } = input;
-  const projects = projectsOf(env).map((folder) => ({ folder, id: hash(folder) }));
+  const projects = projectsOf(env).map((folder) => ({ folder, id: hash(path.resolve(folder)) }));
   const owner = actor === "owner";
   if (!owner && input.operations?.some((o) => !["pin", "exclude", "import", "inherit", "bundle"].includes(o.op)))
     refuse("봇은 가져오기와 배정 변경만 제안할 수 있습니다.");
@@ -37,7 +38,23 @@ export function inventoryAction(ctx: NativeBots, input: InventoryRequest, actor 
     }
     const { found, warnings } = discover(env, [engine], project ? [project] : [], true);
     const candidates = found.map((d) => d.tool);
-    return { candidates, warnings, scanId: hash(candidates), at: Date.now() };
+    const account = engine === "pc" || engine === "relay" ? undefined : env.profile?.(engine).id;
+    const missing = catalog(env, (db) =>
+      db.current().state.items.flatMap((item) => {
+        const t = item.versions.at(-1)!;
+        if (
+          item.archived ||
+          t.engine !== engine ||
+          t.account !== account ||
+          t.origin === "직접 등록" ||
+          (t.project && t.project !== input.project) ||
+          candidates.some((c) => c.id === t.id)
+        )
+          return [];
+        return [t.name + (warnings.length ? " · 출처 확인 불가" : " · 현재 출처에 없음")];
+      })
+    );
+    return { candidates, warnings, missing, scanId: hash(candidates), at: Date.now() };
   }
   if (action === "effective") {
     const bot = env.bots.find((b) => b.id === botId);
@@ -52,6 +69,7 @@ export function inventoryAction(ctx: NativeBots, input: InventoryRequest, actor 
       return {
         ...list,
         device: env.device,
+        deviceKey: hash(env.root, env.device),
         ...(!owner ? { history: [], pending: [] } : {}),
         legacy: found.map((d) => d.tool),
         warnings,
