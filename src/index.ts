@@ -239,7 +239,7 @@ notes.command("import <file>").description("내보낸 JSON 파일의 메모를 �
   });
 
 // AI 에이전트가 메모를 컨텍스트로 읽는다. 쓰기와 고치기는 메모 API(POST /api/v1/notes)로 하며, 방법은 relay-memo 스킬에 있다.
-const memo = program.command("memo").description("AI 에이전트용 메모: 목록·찾기·검색, 쓰기·고치기(write·mkdir) (relay-memo 스킬 참고)")
+const memo = program.command("memo").description("AI 에이전트용 메모: 목록·찾기·검색, 쓰기·고치기(write·mkdir), 그림·파일·링크 첨부(attach) (relay-memo 스킬 참고)")
   .option("--list", "폴더 트리와 메모 ID 목록 (본문 없음)")
   .option("--folder <id>", "--list를 이 폴더 아래로 좁힘")
   .option("--find <id>", "메모 ID로 제목·위치·본문 읽기. 폴더 ID면 그 아래 모든 메모를 함께 보임 (ID 앞 6자 이상도 받음)")

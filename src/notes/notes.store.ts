@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { EXPORT_FORMAT, checkImage, checkNoteFile, fileBlobOf, imageIdsIn, mergeDecision, noteFileUrl, noteImageUrl, parseNoteFile, type NoteBatch, type NoteBlob, type NoteBlobType,
+import { EXPORT_FORMAT, checkImage, checkNoteFile, checkNoteRevision, fileBlobOf, imageIdsIn, mergeDecision, noteFileUrl, noteImageUrl, parseNoteFile, type NoteBatch, type NoteBlob, type NoteBlobType,
   type NoteExport, type NoteFile, type NoteImage, type NoteImageExport, type NoteImportResult, type NoteItem } from "@relay/core";
 import { storageError } from "../errors";
 
@@ -51,6 +51,7 @@ export class NoteStore {
     try {
       return this.db.transaction(() => {
         const revision = (this.db.query("UPDATE notes_meta SET value = value + 1 WHERE key = 'revision' RETURNING value").get() as { value: number }).value;
+        checkNoteRevision(batch, revision - 1);
         const remove = this.db.query(`WITH RECURSIVE tree(id) AS (SELECT ? UNION ALL SELECT notes.id FROM notes JOIN tree ON notes.parent_id = tree.id)
           DELETE FROM notes WHERE id IN (SELECT id FROM tree)`);
         for (const target of batch.deletes) remove.run(target);

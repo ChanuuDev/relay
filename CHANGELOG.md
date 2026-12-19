@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.5.0 (2026-12-19)
+
+- 봇과 CLI에서 `relay memo attach`로 메모 본문에 그림과 다른 메모 링크를 넣고, 폴더에 그림·PDF·글 파일을 올릴 수 있습니다. 같은 첨부는 한 번만 저장하고 이름이 같은 다른 파일은 덮어쓰지 않습니다.
+
 ## 3.4.0 (2026-12-19)
 
 - Bots에서 답변이 필요한 봇과 진행 중인 대화를 확인하고, Messenger에서 주제별로 대화를 모아 볼 수 있습니다. Bots의 글자 크기와 색도 공통 설정을 따릅니다.

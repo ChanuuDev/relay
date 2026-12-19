@@ -63,6 +63,31 @@ describe("봇에게서 제외한 자료", () => {
   }, 90_000);
   afterAll(() => pc.close(), 30_000);
 
+  test("봇의 메모 첨부가 데이터 서비스를 거쳐 본문과 파일에 같은 그림을 저장한다", async () => {
+    const png = path.join(pc.dir, "preview.png");
+    writeFileSync(png, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64"));
+    const note = (await as(asked, "memo", "write", "--title", "그림", "--body", "시안", "--path", "첨부")).data;
+    const image = (await as(asked, "memo", "attach", "--note", note.noteId, "--image", png)).data;
+    expect(image.action).toBe("appended");
+    const file = (await as(asked, "memo", "attach", "--folder", image.folderId, "--file", png)).data;
+    expect(file).toMatchObject({ action: "created", sha256: image.sha256 });
+    expect((await as(asked, "memo", "--find", note.noteId)).data.item.body).toContain("/api/v1/notes/images/" + image.sha256);
+    expect((await as(asked, "memo", "--find", file.noteId)).data.item.file.blob).toBe(image.sha256);
+  }, 60_000);
+
+  test("메모 첨부 시 숨긴 대상과 수정 권한을 파일 읽기 전에 검사한다", async () => {
+    const attach = (...args: string[]) => as(asked, "memo", "attach", ...args);
+    for (const args of [["--note", secretNote, "--image", "missing.png"], ["--folder", secretFolder, "--file", "missing.pdf"], ["--note", openNote, "--link", secretNote]]) {
+      expect((await attach(...args)).data.error.code).toBe("NOTE_NOT_FOUND");
+    }
+    const folder = (await as(asked, "memo", "--find", openNote)).data.item.parentId;
+    await access(asked.name, "--edit", "off");
+    try {
+      expect((await attach("--folder", folder, "--file", "missing.pdf")).data.error.code).toBe("FORBIDDEN");
+      expect((await attach("--note", openNote, "--image", "missing.png")).data.error.code).toBe("FORBIDDEN");
+    } finally { await access(asked.name, "--edit", "on"); }
+  }, 60_000);
+
   test("메모·검색·그래프에 나오지 않고, 정한 봇이 아니면 그대로 보인다", async () => {
     for (const args of [["memo", "--list"], ["memo", "--search", "회의 기록"], ["memo", "--search", "제타비밀"], ["graph", "context", "회의 기록 협상"], ["graph", "map"], ["graph", "export"], ["embed", "cards", "--limit", "100"]]) {
       const result = await as(asked, ...args);

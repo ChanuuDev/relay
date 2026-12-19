@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
-import { DOC_STATUSES, DOC_TYPES, headingOf, MAX_BODY, MAX_NAME, type DocStatus, type DocType, type NoteItem, type NoteList } from "@relay/core";
+import { DOC_STATUSES, DOC_TYPES, headingOf, MAX_BODY, MAX_NAME, type DocStatus, type DocType, NOTE_FILES_PATH, NOTE_IMAGES_PATH, type NoteBatch, type NoteBlob, type NoteItem, type NoteList } from "@relay/core";
 import { loadConfig, type Config } from "../config";
 import { openDatabase } from "../db/database";
 import { invalid, RelayError } from "../errors";
 import { RemoteClient } from "../remote/client";
 import { turnGuard } from "../bots/native/materials";
 import { withIndex } from "./embed-cli";
+import { prepareAttachment, type Upload } from "./memo-attach";
 import type { MemoIndex } from "./memo";
 import { NoteStore, parseBatch } from "./notes.store";
 
@@ -17,23 +18,43 @@ import { NoteStore, parseBatch } from "./notes.store";
 type Tools = { asciiJson: (value: unknown) => string; memoIndex: (config: Config) => Promise<MemoIndex> };
 type Folder = Extract<NoteItem, { kind: "folder" }>;
 type Note = Extract<NoteItem, { kind: "note" }>;
-type Batch = { upserts: NoteItem[]; deletes: string[] };
 
 /** 메모 목록을 읽고 저장 묶음을 보낸다. 원격 모드면 원격 서버에 쓴다. */
-type NoteAccess = { list: () => Promise<NoteList>; apply: (batch: Batch) => Promise<{ revision: number }> };
+type NoteAccess = { list: () => Promise<NoteList>; apply: (batch: NoteBatch, upload?: Upload) => Promise<{ revision: number }> };
 async function withNotes<T>(config: Config, action: (access: NoteAccess) => Promise<T>): Promise<T> {
   const guard = turnGuard(config);
   // 봇의 차례면 제외한 메모와 폴더를 빼고 보이고, 저장하기 전에 다뤄도 되는 자료인지 본다.
   const seen = (access: NoteAccess): NoteAccess => (guard ? {
     list: async () => { const all = await access.list(); return { ...all, items: await guard.noteItems(all.items) }; },
-    apply: async (batch) => { await guard.noteBatch((await access.list()).items, batch); return access.apply(batch); },
+    apply: async (batch, upload) => { await guard.noteBatch((await access.list()).items, batch); return access.apply(batch, upload); },
   } : access);
   if (config.mode === "remote") {
     const client = new RemoteClient(config, 30_000);
-    return action(seen({ list: () => client.json<NoteList>("/api/v1/notes"), apply: (batch) => client.json<{ revision: number }>("/api/v1/notes", batch) }));
+    return action(seen({
+      list: () => client.json<NoteList>("/api/v1/notes"),
+      apply: async (batch, upload) => {
+        if (upload) {
+          const blob = await client.json<NoteBlob>(upload.inline ? NOTE_IMAGES_PATH : NOTE_FILES_PATH, { data: upload.bytes.toString("base64") });
+          if (blob.id !== upload.sha256) throw new RelayError("STORAGE_ERROR", "저장된 첨부 파일의 해시가 다릅니다.", 5, 502);
+        }
+        return client.json<{ revision: number }>("/api/v1/notes", batch);
+      },
+    }));
   }
   const db = openDatabase(config);
-  try { const store = new NoteStore(db); return await action(seen({ list: async () => store.list(), apply: async (batch) => store.apply(parseBatch(batch)) })); } finally { db.close(); }
+  try {
+    const store = new NoteStore(db);
+    return await action(seen({
+      list: async () => store.list(),
+      apply: async (batch, upload) => db.transaction(() => {
+        if (upload) {
+          if (upload.inline) store.saveImage(upload.bytes);
+          else store.saveFile(upload.bytes);
+        }
+        return store.apply(parseBatch(batch));
+      })(),
+    }));
+  } finally { db.close(); }
 }
 
 const same = (a: string, b: string) => a.trim().toLocaleLowerCase("ko") === b.trim().toLocaleLowerCase("ko");
@@ -99,6 +120,28 @@ function readBody(o: { file?: string; stdin?: boolean; body?: string }): string 
 export function memoWriteCommands(memo: Command, tools: Tools) {
   const print = (command: Command, data: unknown, text: string): void =>
     void process.stdout.write(command.optsWithGlobals().json ? `${tools.asciiJson(data)}\n` : text.replace(/\n*$/, "\n"));
+
+  memo.command("attach").description("일반 메모에 그림·다른 메모 링크를 덧붙이거나 폴더에 파일을 올림. 같은 첨부는 한 번만 저장하며 같은 이름의 다른 파일은 거절")
+    .option("--note <id>", "그림 또는 링크를 덧붙일 메모 ID")
+    .option("--image <path>", "본문 그림 (PNG·JPEG·GIF·WebP·AVIF, 10MB까지)")
+    .option("--alt <text>", "그림 설명 (생략하면 파일 이름)")
+    .option("--link <id>", "연결할 다른 메모 ID")
+    .option("--folder <id>", "파일을 올릴 폴더 ID")
+    .option("--file <path>", "파일 메모로 올릴 그림·PDF(20MB까지) 또는 UTF-8 글 파일(20만 자까지)")
+    .action(async (_, c: Command) => {
+      const o = c.optsWithGlobals();
+      const config = loadConfig(o.dataDir);
+      turnGuard(config)?.mayEdit("메모 첨부");
+      await withNotes(config, async (access) => {
+        const list = await access.list();
+        const { item, upload, action, sha256, linkedId } = prepareAttachment(list, o);
+        const revision = action === "unchanged" ? list.revision
+          : (await access.apply(parseBatch({ upserts: [item], baseRevision: list.revision }), upload)).revision;
+        const result = { schemaVersion: 1, action, noteId: item.id, folderId: item.parentId, linkedId, sha256, revision };
+        const label = { created: "파일 등록", appended: "본문에 추가", unchanged: "이미 첨부됨" }[action];
+        print(c, result, [label, "메모 ID: " + item.id, linkedId ? "연결한 메모 ID: " + linkedId : "SHA-256: " + sha256].join("\n"));
+      });
+    });
 
   memo.command("write").description("메모를 새로 쓰거나(--title·--path) 있는 메모의 본문을 바꿈(--note). 본문은 --file·--stdin·--body 중 하나. 폴더 경로의 없는 폴더는 만듦")
     .option("--note <id>", "고칠 메모 ID (없으면 새 메모를 씀)")

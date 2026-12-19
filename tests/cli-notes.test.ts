@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { cleanup, cli, root, temporary } from "./helpers";
 import { loadConfig } from "../src/config";
@@ -12,6 +14,53 @@ describe("CLI notes for agents", () => {
   let dir: string;
   beforeEach(() => { dir = temporary(); });
   afterEach(() => cleanup(dir));
+
+  test("memo attach keeps image bytes, appends graph links and adds files without overwriting", () => {
+    const db = openDatabase(loadConfig(dir));
+    const store = new NoteStore(db);
+    const note = { id: "preview", kind: "note" as const, parentId: "folder", title: "시안", body: "원문", position: null, createdAt: 10, updatedAt: 10 };
+    store.apply({ upserts: [
+      { id: "folder", kind: "folder", parentId: null, name: "설계", position: null, createdAt: 1, updatedAt: 1 },
+      note, { ...note, id: "target", title: "참고 자료" },
+    ], deletes: [] });
+    expect(() => store.apply({ upserts: [{ ...note, body: "stale" }], deletes: [], baseRevision: 0 })).toThrow("변경");
+    expect(store.revision()).toBe(1);
+    db.close();
+    const attach = (...args: string[]) => cli(dir, ["memo", "attach", ...args]);
+    const read = (id: string) => cli(dir, ["memo", "--find", id]).data.item;
+    const png = path.join(dir, "시안 1.png"), pdf = path.join(dir, "원본.pdf"), html = path.join(dir, "시안.html");
+    const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    writeFileSync(png, bytes);
+    writeFileSync(pdf, "%PDF-1.7\n%%EOF");
+    writeFileSync(html, "<p>그림</p>\r\n");
+    const image = ["--note", "preview", "--image", png, "--alt", "좁은 창"];
+    expect(attach(...image).data).toMatchObject({ action: "appended", noteId: "preview", sha256, revision: 2 });
+    expect(attach(...image).data).toMatchObject({ action: "unchanged", revision: 2 });
+    const link = ["--note", "preview", "--link", "target"];
+    expect(attach(...link).data).toMatchObject({ action: "appended", linkedId: "target" });
+    expect(attach(...link).data.action).toBe("unchanged");
+    expect(read("preview").body).toBe("원문\n\n![좁은 창](/api/v1/notes/images/" + sha256 + ")\n\n- [[참고 자료]]\n");
+    const file = (name: string) => attach("--folder", "folder", "--file", name).data;
+    const saved = file(png);
+    expect(saved).toMatchObject({ folderId: "folder", action: "created", sha256 });
+    expect(file(png)).toMatchObject({ noteId: saved.noteId, action: "unchanged" });
+    expect(read(saved.noteId).file).toMatchObject({ format: "image", blob: sha256 });
+    expect(read(file(pdf).noteId).file.format).toBe("pdf");
+    expect(read(file(html).noteId)).toMatchObject({ title: "시안.html", body: "<p>그림</p>\r\n", file: { format: "text" } });
+    writeFileSync(html, "다른 파일");
+    expect(file(html).error.code).toBe("INVALID_ARGUMENT");
+    expect(attach("--note", saved.noteId, "--image", png).code).toBe(2);
+    expect(attach("--note", "preview", "--image", pdf).data.error.code).toBe("UNSUPPORTED_MEDIA_TYPE");
+    expect(attach("--note", "preview", "--image", png, "--link", "target").code).toBe(2);
+    writeFileSync(png, Buffer.alloc(10 * 1024 * 1024 + 1));
+    expect(attach(...image).data.error.message).toContain("10MB");
+    const after = openDatabase(loadConfig(dir));
+    const result = new NoteStore(after);
+    expect(Buffer.from(result.image(sha256)!.data)).toEqual(bytes);
+    expect(result.revision()).toBe(6);
+    after.close();
+  }, 60_000);
 
   test("graph gives an AI agent a map, a context pack, neighbours, a path and suggested links over the notes graph, and link writes one line into a note", () => {
     const db = openDatabase(loadConfig(dir));

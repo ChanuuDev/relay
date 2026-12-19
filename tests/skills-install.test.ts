@@ -55,7 +55,7 @@ test("install-skills also installs relay-memo, which tells an agent how to read 
   install();
   const source = readFileSync(path.join(root, "skills/relay-memo/SKILL.md"), "utf8");
   const claude = readFileSync(path.join(skillDir(".claude", "relay-memo"), "SKILL.md"), "utf8");
-  expect(claude).toBe(source.replace(/^---\n/, "---\nargument-hint: <memo-id|folder-id|query>\n"));
+  expect(claude).toBe(source.replace(/^---(\r?\n)/, "---$1argument-hint: <memo-id|folder-id|query>$1"));
   expect(claude).toBe(skillFiles("claude", "relay-memo")["SKILL.md"]);
   expect(readFileSync(path.join(skillDir(".grok", "relay-memo"), "SKILL.md"), "utf8")).toBe(claude);
   expect(readFileSync(path.join(skillDir(".gemini", "relay-memo"), "SKILL.md"), "utf8")).toBe(claude);
@@ -65,7 +65,7 @@ test("install-skills also installs relay-memo, which tells an agent how to read 
   expect(existsSync(path.join(skillDir(".claude", "relay-memo"), "agents"))).toBe(false);
   // The skill answers the line the notes app copies, and names the commands and the API it relies on.
   for (const text of ["name: relay-memo", "Relay 메모를 참조해 주세요. 메모 ID: <ID>", "Relay 메모 폴더를 참조해 주세요. 폴더 ID: <ID>",
-    "relay memo --find <ID>", "relay memo --list", "relay memo --search", "POST <api>/api/v1/notes", "Origin: <api>", "upserts", "deletes",
+    "relay memo --find <ID>", "relay memo attach --note", "relay memo attach --folder", "--link <다른메모ID>", "relay memo --list", "relay memo --search", "POST <api>/api/v1/notes", "Origin: <api>", "upserts", "deletes",
     "/api/v1/notes/images", "relay web --headless"]) expect(source).toContain(text);
   // One skill's edited copy never blocks the other.
   writeFileSync(path.join(skillDir(".claude", "relay-memo"), "SKILL.md"), "edited");

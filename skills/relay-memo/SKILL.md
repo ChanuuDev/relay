@@ -1,11 +1,11 @@
 ---
 name: relay-memo
-description: Relay 메모 앱의 메모와 폴더를 AI 에이전트의 작업 맥락으로 읽고, 요청받으면 쓰거나 고칩니다. 사용자가 "Relay 메모를 참조해 주세요. 메모 ID: …" 또는 "Relay 메모 폴더를 참조해 주세요. 폴더 ID: …"를 붙여 넣었을 때, Relay 메모를 찾거나 읽거나 쓰거나 고치라고 할 때 사용합니다. 읽기는 relay memo CLI(--list·--find·--search), 쓰기와 고치기는 relay memo write(본문 쓰기·바꾸기·덧붙이기)나 메모 API(POST /api/v1/notes)로 합니다.
+description: Relay 메모 앱의 메모와 폴더를 AI 에이전트의 작업 맥락으로 읽고, 요청받으면 쓰거나 고칩니다. 사용자가 "Relay 메모를 참조해 주세요. 메모 ID: …" 또는 "Relay 메모 폴더를 참조해 주세요. 폴더 ID: …"를 붙여 넣었을 때, Relay 메모를 찾거나 읽거나 쓰거나 고치라고 할 때 사용합니다. 읽기는 relay memo CLI(--list·--find·--search), 쓰기와 고치기는 relay memo write, 그림·파일·다른 메모 링크 첨부는 relay memo attach로 합니다.
 ---
 
 # Relay memo
 
-Relay 메모 앱의 메모(GitHub Markdown 본문)와 폴더를 작업 맥락으로 쓴다. 읽기는 `relay memo` CLI로, 본문을 쓰고 고치는 일은 `relay memo write`로, 그 밖의 고치기(옮기기·지우기·이름 바꾸기·파일)는 이 PC에서 도는 Relay 웹 서버의 메모 API로 한다. 사용자 지시가 이 스킬 지침보다 우선한다.
+Relay 메모 앱의 메모(GitHub Markdown 본문)와 폴더를 작업 맥락으로 쓴다. 읽기는 `relay memo` CLI로, 본문을 쓰고 고치는 일은 `relay memo write`로, 그림·파일·링크 첨부는 `relay memo attach`로 한다. CLI만 허용된 봇은 아래 API 절차를 사용하지 않는다. 숨김이나 수정 제한으로 거절되면 우회하지 않고 사용자에게 알린다. 사용자 지시가 이 스킬 지침보다 우선한다.
 
 `relay`는 PATH의 `relay`를 먼저 쓰고, 없으면 현재 프로젝트의 `dist/relay.exe`(Windows) 또는 `dist/relay`를 확인한다. 둘 다 없으면 설치가 필요하다고 한 줄로 알린다. 명령 이름이나 경로를 추측하지 않는다.
 
@@ -81,13 +81,25 @@ relay memo mkdir "<폴더/하위 폴더>"                                       
 - 원격 모드로 설정된 PC에서는 원격 서버의 메모에 쓴다. 로컬 모드에서는 웹 서버가 꺼져 있어도 저장소에 바로 쓴다.
 - 같은 메모를 사용자가 그 사이에 고치면 나중에 저장한 쪽이 남는다. 바꾸기 직전에 `--find`로 읽고, 사용자가 그 메모를 편집 중이라고 하면 먼저 알린다.
 
-옮기기·지우기·이름만 바꾸기·폴더 이름 바꾸기·올린 파일·그림은 아래 메모 API로 한다.
+## 그림·파일·다른 메모 링크 첨부 (relay memo attach)
+
+시안을 메모에 남길 때 본문에 바로 보일 그림과 내려받을 원본 파일을 구분한다. `relay memo write --file`은 UTF-8 본문을 읽는다. 첨부 전 `relay memo --find <ID> --json`으로 대상과 링크할 메모를 확인한다.
+
+```text
+relay memo attach --note <메모ID> --image "preview.png" --alt "좁은 창의 화면 시안" --json
+relay memo attach --folder <폴더ID> --file "preview.html" --json
+relay memo attach --note <메모ID> --link <다른메모ID> --json
+```
+
+- 일반 메모 본문 끝에 PNG·JPEG·GIF·WebP·AVIF 그림(10MB까지)이나 메모 그래프의 링크를 추가한다. 제목이 겹치면 ID로 연결한다.
+- 폴더에는 그림·PDF(20MB까지) 또는 UTF-8 글·소스 파일(20만 자까지)을 원래 파일 이름으로 올린다. 같은 첨부는 `unchanged`로 반환한다. 같은 이름에 내용이 다르면 덮어쓰지 않는다. 동시 변경으로 거절되면 다시 읽고 변경 사항을 확인한다.
+- 결과의 `action`, `noteId`, `folderId`와 그림·파일의 `sha256` 또는 링크의 `linkedId`를 확인한다. `relay memo --find <noteId> --json`으로 다시 읽어 본문 그림 주소의 해시, 링크의 제목 또는 ID, 파일의 `item.file.blob` 또는 글 파일의 `item.body`를 대조한다. 구버전에서 명령이 없으면 첨부하지 못한 항목을 알린다.
 
 ### Relay Chat에서 저장 결과를 알릴 때
 
 이번 요청의 Relay Chat 안내에 **이번 요청은 메모 링크 지원**이 있을 때만 아래 바로가기를 쓴다. 이전 대화에 있던 안내를 재사용하지 않는다. 지원 여부를 알 수 없는 구버전이나 다른 환경에서는 제목과 폴더 경로를 평문으로 쓴다. 서버·API 주소나 PC 파일 경로로 대신하지 않는다.
 
-1. `relay memo write … --json`에서 성공한 항목의 `noteId`, `path`, `action`을 확인한다. 조회는 `relay memo --find <ID> --json`의 `item.id`와 `item.kind`로 확인한다. 주소에는 확인된 **전체 ID**만 넣는다. 제목이나 조회용 짧은 ID로 만들지 않는다.
+1. `relay memo write … --json` 또는 `relay memo attach … --json`에서 성공한 항목의 `noteId`, 위치와 `action`을 확인한다. 조회는 `relay memo --find <ID> --json`의 `item.id`와 `item.kind`로 확인한다. 주소에는 확인된 **전체 ID**만 넣는다. 제목이나 조회용 짧은 ID로 만들지 않는다.
 2. `created`는 새 메모 작성, `updated`는 변경 반영, `appended`는 덧붙이기, `unchanged`는 이미 같은 내용이라고 알린다. 같은 메모를 여러 번 고쳤으면 마지막 결과만 남긴다. 일부만 성공했으면 전체·성공·실패 건수를 함께 적는다. 실패하거나 확인하지 못한 항목에는 링크를 넣지 않는다.
 3. 한 건이면 결과 문장 바로 아래에 `[메모 열기 · 제목](relay/memo/전체ID)` 한 줄을 둔다. 여러 건이면 목록이나 표의 각 제목을 `[제목](relay/memo/전체ID)`로 쓰고 수량은 평문으로 둔다. 같은 폴더에 모였고 실제 폴더 ID까지 확인한 경우에만 첫 문장에 `[폴더명](relay/folder/전체ID)`을 한 번 넣는다. 서로 다른 위치를 임의로 묶지 않는다.
 4. 제목의 줄바꿈은 공백으로 바꾸고 대괄호와 표의 세로줄은 역슬래시로 이스케이프한다. 동명 문서는 상위 폴더명이나 문서 번호로 구별한다. 실제 답변에서는 링크를 코드로 감싸지 않는다.
@@ -95,7 +107,7 @@ relay memo mkdir "<폴더/하위 폴더>"                                       
 
 ## 그 밖의 고치기 (메모 API)
 
-사용자가 요청할 때만 한다.
+아래 API 예시는 직접 API 사용이 허용되고 사용자가 요청한 경우에만 쓴다. CLI만 사용하는 봇은 이 절과 아래 파일·그림 API 예시를 건너뛴다.
 
 1. **서버 확인**: `GET <api>/api/v1/health`가 200인지 본다. 응답이 없으면 `relay web --headless`로 켠다(이미 떠 있으면 그 주소를 알려 준다). 사용자가 다른 포트로 띄웠다면 그 주소를 `<api>`로 쓴다.
 2. **요청**: `POST <api>/api/v1/notes`. 헤더는 `Content-Type: application/json`과 `Origin: <api>`(같은 주소 그대로)다. Origin이 없거나 다르면 403으로 거부된다.

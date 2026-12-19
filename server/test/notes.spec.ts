@@ -11,6 +11,16 @@ describe("원격 메모 API", () => {
   beforeEach(async () => { t = await testApp(); });
   afterEach(async () => { await t.close(); });
 
+  test("첨부 도중 메모가 바뀌면 저장과 revision 증가를 함께 취소한다", async () => {
+    const save = (baseRevision: number, body: string) => t.post("/api/v1/notes", { upserts: [note("n1", null, { body })], baseRevision });
+    await save(0, "새 내용").expect(200);
+    await save(0, "오래된 내용").expect(409);
+    await save(-1, "잘못된 값").expect(400);
+    const list = (await t.get("/api/v1/notes").expect(200)).body;
+    expect(list.revision).toBe(1);
+    expect(list.items[0].body).toBe("새 내용");
+  });
+
   test("저장 묶음마다 revision이 오르고, ETag가 같으면 304", async () => {
     const empty = await t.get("/api/v1/notes").expect(200);
     expect(empty.body).toEqual({ schemaVersion: 1, revision: 0, items: [] });

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
 import { and, asc, eq, inArray, isNotNull, lt, notInArray, sql } from "drizzle-orm";
-import { EXPORT_FORMAT, checkImage, checkNoteFile, fileBlobOf, imageIdsIn, mergeDecision, noteFileUrl, noteImageUrl, parseNoteFile, type NoteApplied, type NoteBatch, type NoteBlob,
+import { EXPORT_FORMAT, checkImage, checkNoteFile, checkNoteRevision, fileBlobOf, imageIdsIn, mergeDecision, noteFileUrl, noteImageUrl, parseNoteFile, type NoteApplied, type NoteBatch, type NoteBlob,
   type NoteBlobType, type NoteExport, type NoteFile, type NoteImage, type NoteImageExport, type NoteImportResult, type NoteItem, type NoteList } from "@relay/core";
 import { DB, lockUser, schema, type Db } from "../db/database.js";
 
@@ -49,6 +49,7 @@ export class NotesService {
     return this.db.transaction(async (tx) => {
       await lockUser(tx, userId);
       const revision = await this.bump(userId, tx);
+      checkNoteRevision(batch, revision - 1);
       for (const target of batch.deletes) {
         await tx.execute(sql`WITH RECURSIVE tree(id) AS (
             SELECT ${target}::text UNION ALL SELECT n.id FROM notes n JOIN tree ON n.parent_id = tree.id WHERE n.user_id = ${userId})

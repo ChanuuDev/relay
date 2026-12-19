@@ -8,7 +8,13 @@ export type NoteItem =
 /** 메모에 올린 파일. 파일 이름은 메모 제목이다. 없으면(키가 없으면) Markdown 메모다.
  *  글·소스 코드(text)는 내용이 body에 있어 고칠 수 있고, 그림·PDF는 내용이 blob(내용의 sha256)에 있어 읽기만 한다. */
 export type NoteFile = { format: "text" } | { format: "image" | "pdf"; blob: string; type: NoteBlobType; size: number };
-export type NoteBatch = { upserts: NoteItem[]; deletes: string[] };
+export type NoteBatch = { upserts: NoteItem[]; deletes: string[]; baseRevision?: number };
+
+/** 읽은 목록으로 본문이나 중복 여부를 결정한 경우, 그 사이 다른 쓰기가 있었으면 묶음을 되돌린다. */
+export function checkNoteRevision(batch: NoteBatch, current: number) {
+  if (batch.baseRevision !== undefined && batch.baseRevision !== current)
+    throw new RelayError("STALE_STORE", "저장 중 메모 목록이 변경되었습니다. 내용을 확인한 뒤 다시 시도하세요.", 4, 409);
+}
 /** 다른 환경으로 옮기는 파일. format은 Relay 메모 파일인지 알아보는 표지다. images는 메모가 가리키는 그림이며, 그림이 없으면 키를 넣지 않는다. */
 export type NoteExport = { format: typeof EXPORT_FORMAT; schemaVersion: 1; exportedAt: string; items: NoteItem[]; images?: NoteImageExport[] };
 /** 가져오기 결과. kept는 같거나 이 환경 쪽이 더 최근이라 그대로 둔 항목 수다. */
@@ -46,11 +52,13 @@ export const noteId = (value: unknown, field: string) => {
 /** 브라우저가 보낸 저장 묶음을 검사해 모양을 고정한다. 틀리면 아무것도 쓰지 않고 거부한다. */
 export function parseBatch(raw: unknown, now = Date.now()): NoteBatch {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new RelayError("INVALID_ARGUMENT", "저장 묶음은 객체여야 합니다.");
-  const { upserts = [], deletes = [] } = raw as { upserts?: unknown; deletes?: unknown };
+  const { upserts = [], deletes = [], baseRevision } = raw as { upserts?: unknown; deletes?: unknown; baseRevision?: unknown };
+  if (baseRevision !== undefined && (typeof baseRevision !== "number" || !Number.isSafeInteger(baseRevision) || baseRevision < 0))
+    throw new RelayError("INVALID_ARGUMENT", "baseRevision은 0 이상의 정수여야 합니다.");
   if (!Array.isArray(upserts) || !Array.isArray(deletes)) throw new RelayError("INVALID_ARGUMENT", "upserts와 deletes는 배열이어야 합니다.");
   if (upserts.length + deletes.length > MAX_NOTE_BATCH) throw new RelayError("INVALID_ARGUMENT", `한 번에 ${MAX_NOTE_BATCH}개까지 저장합니다.`);
   const items = upserts.map((value, index) => parseNoteItem(value, `upserts[${index}]`, now));
-  return { upserts: items, deletes: deletes.map((value, index) => noteId(value, `deletes[${index}]`)) };
+  return { upserts: items, deletes: deletes.map((value, index) => noteId(value, `deletes[${index}]`)), ...(baseRevision !== undefined ? { baseRevision } : {}) };
 }
 
 /** 항목 하나의 모양을 고정한다. field는 오류에 보일 위치다. */
