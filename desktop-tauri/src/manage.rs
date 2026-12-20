@@ -124,6 +124,15 @@ pub async fn manage_server(
             record(app, &action, result.is_ok());
             return result;
         }
+        "centralChat" => {
+            if !trial.live || input.is_some() {
+                return Err(DENIED);
+            }
+            let _guard = trial.opening.try_lock().map_err(|_| BUSY)?;
+            let result = trial.runtime().enable_central_chat(app);
+            record(app, &action, result.is_ok());
+            result?;
+        }
         "local" | "remote" => {
             let _guard = trial.opening.try_lock().map_err(|_| BUSY)?;
             if (action == "remote") != input.is_some() {

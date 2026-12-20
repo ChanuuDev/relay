@@ -2643,7 +2643,23 @@ async function windowChecks({ main, dock, panel, pages, find, base, checkErase }
   });
   console.log("dock side, limits, desktop mode and reset OK");
 }
-async function liveCheck() {
+async function centralChatCheck() {
+  const server = httpServer((req, res) => {
+    res.setHeader("content-type", "application/json");
+    if (req.url === "/api/v1/health") return res.end(JSON.stringify({ kind: "relay-remote", apiVersion: 1 }));
+    res.writeHead(404).end("{}");
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const remote = { url: "http://127.0.0.1:" + server.address().port, token: crypto.randomUUID(), deviceId: crypto.randomUUID(), deviceName: "PC2" };
+    await liveCheck(remote);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+}
+
+async function liveCheck(remote) {
   const local = await port();
   const base = "http://127.0.0.1:" + local;
   const upgrade = process.argv.includes("--live-update");
@@ -2655,7 +2671,8 @@ async function liveCheck() {
     join(data, "config.json"),
     JSON.stringify({
       schemaVersion: 2,
-      mode: "local",
+      mode: remote ? "remote" : "local",
+      remote,
       webHost: "127.0.0.1",
       webPort: local,
       retentionDays: 30,
@@ -2672,6 +2689,7 @@ async function liveCheck() {
     await wait(() => fetch(base + "/api/v1/health").catch(() => null), "external Relay");
   }
   const app = launch("desktop-tauri/target/debug/relay-preview.exe", args, {
+    ...(remote ? { RELAY_ALLOW_HTTP: "1" } : {}),
     RELAY_DATA_DIR: data,
     RELAY_TAURI_PROFILE: liveProfile,
     RELAY_CLI_PATH: cli,
@@ -2695,6 +2713,47 @@ async function liveCheck() {
     undefined,
     { timeout: 8000 },
   );
+  if (remote) {
+    const config = async () => JSON.parse(await readFile(join(data, "config.json"), "utf8"));
+    const original = await config();
+    await main.evaluate(() => window.relayPreview.open("settings"));
+    const settings = await wait(() => find("/?window=settings"), "chat settings");
+    await settings.getByRole("button", { name: "채팅 저장소 설정" }).click({ timeout: 10000 });
+    const wizard = await wait(() => pages().find((p) => p.url() === "http://tauri.localhost/port.html"), "chat storage");
+    wizard.setDefaultTimeout(15000);
+    await wizard.locator("#chat-location").filter({ hasText: "이 PC" }).waitFor();
+    const button = wizard.locator("#chat-enable");
+    const legacy = process.argv.includes("--local-chat");
+    if (legacy) {
+      const { DatabaseSync } = await import("node:sqlite");
+      const db = new DatabaseSync(join(data, "relay.db"));
+      db.exec("INSERT INTO chat_threads(id,adapter_id,target_id,created_at,updated_at,last_message_at) VALUES('fixture','native','fixture',1,1,1)");
+      db.close();
+    } else if (process.argv.includes("--saved-chat")) {
+      execFileSync(cli, ["storage", "activate", "--chat", "central-postgres", "--data-dir", data], {
+        env: { ...env, RELAY_ALLOW_HTTP: "1" }, windowsHide: true, stdio: "ignore",
+      });
+      await wizard.locator('[data-action="status"]').click();
+      await button.filter({ hasText: "다시 시작해 적용" }).waitFor();
+    }
+    await button.click();
+    await wizard.locator("#chat-result[data-state]").filter({ hasText: legacy ? "이관" : "적용했습니다" }).waitFor();
+    const after = await config();
+    assert.deepEqual(after.remote, original.remote);
+    const running = await (await fetch(base + "/api/v1/health")).json();
+    if (legacy) {
+      assert.deepEqual(after, original);
+      assert.equal(running.storage, null);
+    } else {
+      assert.deepEqual(running.storage, { general: "central-postgres", chat: "central-postgres" });
+      assert.equal(after.storage.chat, "central-postgres");
+      assert.equal(await button.isHidden(), true);
+      await settings.locator("#storage-info .settings-row").filter({ hasText: "채팅 저장소" }).filter({ hasText: "중앙 서버" }).waitFor({ timeout: 10000 });
+    }
+    await browser.close();
+    console.log("Central chat settings OK", legacy ? "local data protected" : "active");
+    return;
+  }
   // 두 번째 운영 실행은 잠금을 감지하고 기존 인스턴스를 깨운 뒤 종료해야 한다.
   const second = spawn(resolve("desktop-tauri/target/debug/relay-preview.exe"), [], {
     env: { ...env, RELAY_DATA_DIR: data, RELAY_TAURI_PROFILE: liveProfile, RELAY_CLI_PATH: cli },
@@ -2784,7 +2843,9 @@ const deadline = setTimeout(async () => {
   await stopChildren();
 }, 180_000);
 try {
-  if (process.argv.includes("--live") || process.argv.includes("--live-update")) {
+  if (process.argv.includes("--live-chat")) {
+    await centralChatCheck();
+  } else if (process.argv.includes("--live") || process.argv.includes("--live-update")) {
     await liveCheck();
   } else if (process.argv.includes("--runtime")) {
     await mkdir(data, { recursive: true });

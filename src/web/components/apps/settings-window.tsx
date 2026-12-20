@@ -103,6 +103,11 @@ function StorageInfo({ health, healthError, connection }: { health?: HealthData;
         {openServer && <Button size="sm" variant="outline" onClick={openServer}>서버 설정</Button>}
       </div>
       {health?.remote && <div className="settings-row"><span>원격 연결</span><span>{health.remote.reachable ? `연결됨 (${health.remote.latencyMs ?? 0}ms)` : "연결 끊김"} · 대기 {health.remote.outbox.pending}건 · 실패 {health.remote.outbox.failed}건</span></div>}
+      {health?.mode === "remote" && <div className="settings-row">
+        <span>채팅 저장소</span>
+        <Badge variant="outline">{health.storage?.chat === "central-postgres" ? "중앙 서버" : "이 PC"}</Badge>
+        {openServer && health.storage?.chat !== "central-postgres" && <Button size="sm" variant="outline" onClick={openServer}>채팅 저장소 설정</Button>}
+      </div>}
       <p className="settings-note">서버 설정에서 로컬 또는 원격을 선택하세요. 원격으로 연결하려면 서버 주소와 API 토큰이 필요합니다. Windows 트레이의 Relay 메뉴에서도 서버 설정을 열 수 있습니다.</p>
     </section>;
 }

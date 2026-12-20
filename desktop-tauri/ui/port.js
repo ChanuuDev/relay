@@ -12,6 +12,27 @@ let busy = false,
 let last;
 let remoteSelected = false;
 
+function chatStorage(state) {
+  const saved = state.connection;
+  $("chat-storage").hidden = !saved || !state.remote || !remoteSelected;
+  if ($("chat-storage").hidden) return;
+  const central = state.chatStorage === "central-postgres";
+  const restart = saved.chat === "central-postgres" && !state.chatStorage;
+  const locked = saved.profile && !restart;
+  const reason = !state.reachable ? "원격 서버에 다시 연결한 뒤 적용하세요."
+    : !state.idle ? "봇 작업이 끝나면 적용할 수 있습니다."
+    : state.pending !== 0 || state.failed !== 0 ? "전송 대기와 실패 항목을 먼저 확인하세요." : "";
+  $("chat-location").textContent = central ? "중앙 서버" : restart ? "재시작 필요" : "이 PC";
+  $("chat-location").dataset.state = central ? "ok" : "";
+  $("chat-enable").hidden = central || locked;
+  $("chat-enable").disabled = Boolean(reason);
+  $("chat-enable").textContent = restart ? "다시 시작해 적용" : "중앙 채팅 사용";
+  $("chat-note").textContent = central ? "중앙 서버에 채팅을 저장합니다. 채팅 공유를 켠 다른 PC의 봇도 사용할 수 있습니다."
+    : locked ? "저장 위치를 바꾸려면 이 PC의 채팅과 봇을 먼저 이관하세요."
+    : reason || (restart ? "중앙 채팅 설정이 저장됐습니다. 이 PC의 Relay 서버를 다시 시작하면 적용됩니다."
+    : "다른 PC와 채팅을 공유하려면 중앙 채팅을 켜세요. 이 PC에 채팅이나 봇이 있으면 먼저 이관해야 합니다. 적용 시 이 PC의 Relay 서버가 다시 시작됩니다.");
+}
+
 function connection(state) {
   const saved = state.connection;
   const locked = saved?.profile;
@@ -27,6 +48,7 @@ function connection(state) {
   if (saved) $("storage").open = true;
   $("pick-local").setAttribute("aria-pressed", String(!remoteSelected));
   $("pick-remote").setAttribute("aria-pressed", String(remoteSelected));
+  chatStorage(state);
   $("address").hidden = !saved;
   $("url").required = Boolean(saved);
   $("url").readOnly = $("device").readOnly = Boolean(locked);
@@ -117,9 +139,11 @@ async function run(action) {
   const controls = document.querySelectorAll("button,input");
   controls.forEach((c) => (c.disabled = true));
   const storage = ["remote", "local", "preview", "migrate"].includes(action);
-  const result = storage ? $("storage-result") : $("result");
+  const result = action === "centralChat" ? $("chat-result") : storage ? $("storage-result") : $("result");
+  if (storage) $("chat-result").textContent = "";
   result.dataset.state = "";
   result.textContent = action === "remote" ? "처리 중입니다. 서버 연결과 기기 등록을 확인하고 있습니다."
+    : action === "centralChat" ? "채팅 저장소를 확인하고 이 PC의 Relay 서버를 다시 시작합니다."
     : action === "port" ? "새 서버와 창을 확인하고 있습니다." : "처리 중입니다.";
   if (storage) $("migrate").hidden = true;
   let state;
@@ -162,6 +186,7 @@ async function run(action) {
       state = await window.__TAURI_INTERNALS__.invoke("manage_server", { action, input });
     } else state = await invoke(action, $(action)?.checked);
     const messages = {
+      centralChat: "중앙 채팅을 적용했습니다.",
       remote: last?.remote ? "원격 연결 정보를 저장했습니다." : "원격 저장으로 전환했습니다.",
       local: "이 PC에 저장하도록 전환했습니다.",
       port: "포트를 변경했습니다.",

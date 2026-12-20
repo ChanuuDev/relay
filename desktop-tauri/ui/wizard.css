@@ -82,6 +82,11 @@ button.ghost { background: transparent; }
 #storage summary:focus-visible, #storage button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #storage .note { margin-top: 10px; }
 #storage .note:empty { display: none; }
+#chat-storage { margin-top: 14px; padding: 12px; border-radius: var(--radius); background: var(--panel); font-size: 14px; }
+#chat-storage .actions { margin: 0; }
+#chat-enable { margin-top: 10px; }
+#chat-result[data-state="fail"] { color: var(--fail); }
+#chat-result[data-state="ok"] { color: var(--ok); }
 #remote-form { margin-top: 14px; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; align-items: end; }
 #remote-form .field { margin: 0; min-width: 0; grid-template-columns: minmax(0,1fr); }
 #remote-form .field:not(:last-of-type) { grid-column: 1 / -1; }

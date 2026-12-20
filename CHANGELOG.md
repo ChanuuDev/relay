@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.11.1 (2026-12-20)
+
+- Windows 앱의 설정 → 저장소에서 채팅 저장 위치를 확인하고 중앙 채팅을 켤 수 있습니다. 기존 채팅이나 봇이 있는 PC에서는 자료를 이관하기 전까지 전환하지 않습니다.
+
 ## 3.11.0 (2026-12-20)
 
 - 중앙 채팅을 쓰는 PC에서 다른 PC의 Relay 봇도 Bots와 채팅에 함께 표시합니다. 봇을 선택하면 해당 PC에서 작업을 실행합니다.

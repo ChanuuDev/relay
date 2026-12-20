@@ -102,6 +102,7 @@ impl Runtime {
         let remote = &config["remote"];
         Ok(json!({
             "profile":config.get("storage").is_some() || self.data.join("storage.json").try_exists().map_err(|_| INVALID)?,
+            "chat":config["storage"]["chat"].as_str(),
             "url":remote["url"].as_str(),
             "deviceName":remote["deviceName"].as_str()
         }))
@@ -187,8 +188,85 @@ impl Runtime {
         Ok(())
     }
 
+    // 기존 CLI가 로컬 채팅·봇을 검사하고 설정과 저장 위치 표시를 함께 기록한다.
+    fn activate_chat(&self) -> Result<()> {
+        let mut command = Command::new(&self.cli)
+            .args([
+                "storage",
+                "activate",
+                "--chat",
+                "central-postgres",
+                "--data-dir",
+            ])
+            .arg(&self.data)
+            .env("RELAY_SKIP_HOOK_INSTALL", "1")
+            .env("RELAY_DATA_DIR", &self.data)
+            .creation_flags(windows::Win32::System::Threading::CREATE_NO_WINDOW.0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| INVALID)?;
+        Self::wait_for_maintenance(&mut command, 30).map_err(|_| {
+            "중앙 채팅을 설정하지 못했습니다. 이 PC에 채팅이나 봇이 있으면 먼저 자료를 이관하세요."
+        })
+    }
+
+    pub fn enable_central_chat(&self, app: &AppHandle) -> Result<()> {
+        self.storage_check(true)?;
+        let path = self.data.join("config.json");
+        let original = read_config(&path)?.ok_or(INVALID)?;
+        let config = parse_config(Some(&original))?;
+        let saved = config["storage"]["chat"] == "central-postgres";
+        if !saved && self.connection_settings()?["profile"] == true {
+            return Err(PROFILE);
+        }
+        self.with_frozen_pages(app, || {
+            self.storage_check(true)?;
+            let state = self.status().map_err(|_| INVALID)?;
+            if state["reachable"] != true || state["pending"] != 0 || state["failed"] != 0 {
+                return Err("원격 연결과 전송 대기·실패 항목을 먼저 확인하세요.");
+            }
+            if !state["chatStorage"].is_null() {
+                return Err(INVALID);
+            }
+            let (build, external) = self.pause_for_settings()?;
+            let result = (|| {
+                if read_config(&path)?.as_ref() != Some(&original)
+                    || self
+                        .data
+                        .join("storage.freeze.json")
+                        .try_exists()
+                        .map_err(|_| INVALID)?
+                {
+                    return Err(INVALID);
+                }
+                // CLI에서 이미 설정한 경우 실행 중이던 서버만 다시 시작한다.
+                if !saved {
+                    if self
+                        .data
+                        .join("storage.json")
+                        .try_exists()
+                        .map_err(|_| INVALID)?
+                    {
+                        return Err(PROFILE);
+                    }
+                    self.activate_chat()?;
+                }
+                Ok(())
+            })();
+            self.resume_for_settings(&build, external).map_err(|_| {
+                "서버를 다시 시작하지 못했습니다. Relay를 다시 열어 저장 위치를 확인하세요."
+            })?;
+            result?;
+            if self.status().map_err(|_| INVALID)?["chatStorage"] != "central-postgres" {
+                return Err("중앙 채팅 적용 여부를 확인하지 못했습니다. 새로고침해 주세요.");
+            }
+            Ok(())
+        })
+    }
+
     pub fn change_mode(&self, app: &AppHandle, input: Option<Input>) -> Result<()> {
-        let trial = app.state::<Trial>();
         let to_remote = input.is_some();
         let was_remote = self.validate_config().map_err(|_| INVALID)?.is_some();
         if !to_remote && !was_remote || !self.live && to_remote == was_remote {
@@ -240,38 +318,7 @@ impl Runtime {
         }
         config["webPort"] = json!(self.port);
         let next = serde_json::to_vec_pretty(&config).map_err(|_| INVALID)?;
-        let pages: Vec<_> = app
-            .webview_windows()
-            .into_values()
-            .filter(|w| role(w) == "main" || role(w).starts_with("app-"))
-            .collect();
-        let mut frozen = Vec::new();
-        trial.switching.store(true, Ordering::Release);
-        let result = (|| {
-            for page in &pages {
-                let freeze = r#"(() => {
-                    const root = document.documentElement;
-                    if (root.inert || window.__previewSaving !== false ||
-                        Object.keys(localStorage).some(key => key.includes("pending")) ||
-                        !dispatchEvent(new Event('relay:preview-freeze', {cancelable: true}))) return false;
-                    root.inert = true;
-                    return true;
-                })()"#;
-                if switch::eval(page, freeze)? != true {
-                    return Err(BUSY);
-                }
-                frozen.push(page);
-            }
-            thread::sleep(Duration::from_millis(500));
-            for page in &pages {
-                if switch::eval(
-                    page,
-                    "document.documentElement.inert && window.__previewSaving===false && !Object.keys(localStorage).some(key=>key.includes('pending'))",
-                )? != true
-                {
-                    return Err(BUSY);
-                }
-            }
+        self.with_frozen_pages(app, || {
             self.storage_check(was_remote)?;
             if !profile
                 && self
@@ -307,6 +354,44 @@ impl Runtime {
                 return Err("서버 시작에 실패해 이전 설정으로 복원했습니다.");
             }
             Ok(())
+        })
+    }
+
+    fn with_frozen_pages(&self, app: &AppHandle, apply: impl FnOnce() -> Result<()>) -> Result<()> {
+        let trial = app.state::<Trial>();
+        let pages: Vec<_> = app
+            .webview_windows()
+            .into_values()
+            .filter(|w| role(w) == "main" || role(w).starts_with("app-"))
+            .collect();
+        let mut frozen = Vec::new();
+        trial.switching.store(true, Ordering::Release);
+        let result = (|| {
+            for page in &pages {
+                let freeze = r#"(() => {
+                    const root = document.documentElement;
+                    if (root.inert || window.__previewSaving !== false ||
+                        Object.keys(localStorage).some(key => key.includes("pending")) ||
+                        !dispatchEvent(new Event('relay:preview-freeze', {cancelable: true}))) return false;
+                    root.inert = true;
+                    return true;
+                })()"#;
+                if switch::eval(page, freeze)? != true {
+                    return Err(BUSY);
+                }
+                frozen.push(page);
+            }
+            thread::sleep(Duration::from_millis(500));
+            for page in &pages {
+                if switch::eval(
+                    page,
+                    "document.documentElement.inert && window.__previewSaving===false && !Object.keys(localStorage).some(key=>key.includes('pending'))",
+                )? != true
+                {
+                    return Err(BUSY);
+                }
+            }
+            apply()
         })();
         trial.switching.store(false, Ordering::Release);
         for page in frozen {

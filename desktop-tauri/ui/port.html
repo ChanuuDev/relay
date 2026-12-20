@@ -31,6 +31,15 @@
           <button id="pick-remote" aria-pressed="false">원격</button>
         </div>
       </div>
+      <section id="chat-storage" aria-label="채팅 저장소" hidden>
+        <div class="actions">
+          <strong>채팅 저장소</strong>
+          <span class="chip" id="chat-location"></span>
+        </div>
+        <p class="note" id="chat-note"></p>
+        <button id="chat-enable" data-action="centralChat" aria-describedby="chat-note">중앙 채팅 사용</button>
+        <p class="note" id="chat-result" role="status"></p>
+      </section>
       <p class="note" id="connection-note"></p>
       <form id="remote-form" autocomplete="off" hidden>
         <label class="field" id="address" hidden><span>원격 서버 주소</span>

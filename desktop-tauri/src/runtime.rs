@@ -37,6 +37,7 @@ struct Health {
     data_directory: PathBuf,
     mode: Option<String>,
     remote: Option<serde_json::Value>,
+    storage: Option<serde_json::Value>,
 }
 
 struct Server {
@@ -554,6 +555,7 @@ impl Runtime {
         Ok(serde_json::json!({
             "port":self.port,"version":current.version,"owned":current.owned.is_some(),"idle":health.idle,
             "remote":remote.is_some(),"reachable":details["reachable"].as_bool(),
+            "chatStorage":health.storage.as_ref().and_then(|s| s["chat"].as_str()),
             "pending":details["outbox"]["pending"].as_u64(),"failed":details["outbox"]["failed"].as_u64()
         }))
     }
