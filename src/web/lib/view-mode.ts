@@ -1,3 +1,4 @@
+import { useEffect, useLayoutEffect } from "react";
 import { create } from "zustand";
 import { say } from "./feedback";
 import { MOBILE_MAX_WIDTH } from "./app-config";
@@ -10,9 +11,26 @@ export type Shell = "desktop" | "mobile";
 export const VIEW_MODES: { value: ViewMode; label: string }[] = [{ value: "auto", label: "자동" }, { value: "mobile", label: "모바일" }, { value: "desktop", label: "데스크톱" }];
 export const VIEW_KEY = "relay-view";
 
-/** 모바일 화면의 투명도 줄이기. 색상과 달리 모바일에서만 쓰고, 색상 기본값 복원으로 바뀌지 않는다. */
 const APP_GLASS = "relay-app-glass";
-function readAppGlass() { try { return localStorage.getItem(APP_GLASS) === "on"; } catch { return false; } }
+type AppGlass = "default" | "system" | "wallpaper";
+function readAppGlass(): AppGlass {
+  try {
+    const value = localStorage.getItem(APP_GLASS);
+    return value === "on" ? "wallpaper" : value === "system" ? "system" : "default";
+  } catch { return "default"; }
+}
+
+export function useAppGlass() {
+  const mode = useViewMode((state) => state.appGlass);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.toggleAttribute("data-app-glass", mode === "wallpaper");
+    root.toggleAttribute("data-system-glass", mode === "system");
+  }, [mode]);
+  useEffect(() => { window.addEventListener("storage", followViewMode); return () => window.removeEventListener("storage", followViewMode); }, []);
+}
+
+/** 모바일 화면의 투명도 줄이기. 색상과 달리 모바일에서만 쓰고, 색상 기본값 복원으로 바뀌지 않는다. */
 export const SOLID_KEY = "relay-solid";
 
 const GLASS_KEY = "relay-mobile-glass";
@@ -92,9 +110,9 @@ export function readSolid() { try { return localStorage.getItem(SOLID_KEY) === "
 const keep = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { say("설정을 저장하지 못했어요. 이번 화면에만 적용됩니다."); } };
 
 /** 설정에서 고른 보기 방식과 투명도. 화면을 바꾸는 일은 공통 진입점이 이 값을 보고 한다. */
-export const useViewMode = create<{ appGlass: boolean; setAppGlass(value: boolean): void; mode: ViewMode; solid: boolean; glass: Glass; setGlass(glass: Glass): void; setMode(mode: ViewMode): void; setSolid(solid: boolean): void }>((set) => ({
+export const useViewMode = create<{ appGlass: AppGlass; setAppGlass(value: AppGlass): void; mode: ViewMode; solid: boolean; glass: Glass; setGlass(glass: Glass): void; setMode(mode: ViewMode): void; setSolid(solid: boolean): void }>((set) => ({
   appGlass: readAppGlass(),
-  setAppGlass: (appGlass) => { keep(APP_GLASS, appGlass ? "on" : "off"); set({ appGlass }); },
+  setAppGlass: (appGlass) => { keep(APP_GLASS, appGlass === "wallpaper" ? "on" : appGlass === "system" ? "system" : "off"); set({ appGlass }); },
   mode: readViewMode(), solid: readSolid(), glass: readGlass(),
   setGlass: (glass) => { keep(GLASS_KEY, JSON.stringify(glass)); set({ glass }); },
   setMode: (mode) => { keep(VIEW_KEY, mode); set({ mode }); },

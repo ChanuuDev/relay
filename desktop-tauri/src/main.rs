@@ -365,7 +365,9 @@ async fn app_window(
     let state = app.state::<windows::Windows>();
     if action == "caption-ready" {
         check_origin(&window, "main")?;
-        return window.set_decorations(false).map_err(|_| "caption");
+        window.set_decorations(false).map_err(|_| "caption")?;
+        appearance::initialize(&window);
+        return Ok(());
     }
     if action == "ready" {
         check_origin(&window, "main")?;

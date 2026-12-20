@@ -12,8 +12,12 @@
   if (document.documentElement) able();
   else addEventListener("DOMContentLoaded", able, { once: true });
   if (pathname === "/" || pathname === "/dock-settings") {
-    const mark = ({ glass }) => {
-      if (glass && document.documentElement) document.documentElement.dataset.nativeGlass = "1";
+    const mark = ({ glass, persistent }) => {
+      const root = document.documentElement;
+      if (!root) return;
+      if (glass) root.dataset.nativeGlass = "1";
+      else delete root.dataset.nativeGlass;
+      root.toggleAttribute("data-system-active", glass && !persistent);
     };
     if (search || pathname === "/dock-settings") {
       invoke("appearance", {})
@@ -36,11 +40,12 @@
                 .map((n) => Math.min(255, Number(n)).toString(16).padStart(2, "0"))
                 .join("")
             : raw;
-          if (/^#[\da-f]{6}$/i.test(color)) invoke("appearance", { color, dark }).then(mark).catch(failed);
+          const system = root.hasAttribute("data-system-glass");
+          if (/^#[\da-f]{6}$/i.test(color)) invoke("appearance", { color, dark, system }).then(mark).catch(failed);
         };
         const observer = new MutationObserver(sync);
         if (meta) observer.observe(meta, { attributeFilter: ["content"] });
-        observer.observe(root, { attributeFilter: ["class"] });
+        observer.observe(root, { attributeFilter: ["class", "data-system-glass", "data-titlebar"] });
         sync();
       },
       { once: true },
@@ -154,7 +159,8 @@
   } else if (pathname === "/dock-settings") {
     addEventListener("relay:panel", async ({ detail }) => {
       if (detail.type === "theme" && typeof detail.dark === "boolean") {
-        invoke("appearance", { color: detail.dark ? "#1e1e20" : "#f5f5f7", dark: detail.dark }).catch(failed);
+        invoke("appearance", { color: detail.dark ? "#1e1e20" : "#f5f5f7", dark: detail.dark,
+          system: document.documentElement.hasAttribute("data-system-glass") }).catch(failed);
         return;
       }
       if (

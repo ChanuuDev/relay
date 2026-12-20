@@ -50,7 +50,7 @@ import { useInstall } from "./lib/install";
 import { setupPwa, syncTitlebarColor } from "./lib/pwa";
 import { popoutApp, rememberBounds, type PopoutApp, POPOUT_APPS, popoutInfo } from "./lib/popout";
 import { APPS, type AppId } from "./lib/app-config";
-import { currentShell, followViewMode, useViewMode } from "./lib/view-mode";
+import { currentShell, useAppGlass, useViewMode } from "./lib/view-mode";
 import { claimBrowser } from "./lib/account";
 import { loadCredentials, saveCredentials } from "./lib/credentials";
 import { held, updateReason } from "./lib/hold";
@@ -444,9 +444,7 @@ function BrowserGate() {
 
 /** 주소가 별도 창이면 그 앱만, 아니면 바탕화면 전체를 그린다. */
 function Screen() {
-  const appGlass = useViewMode((state) => state.appGlass);
-  useLayoutEffect(() => { document.documentElement.toggleAttribute("data-app-glass", appGlass); }, [appGlass]);
-  useEffect(() => { window.addEventListener("storage", followViewMode); return () => window.removeEventListener("storage", followViewMode); }, []);
+  useAppGlass();
   return popoutApp ? <PopoutShell app={popoutApp} /> : <Main />;
 }
 

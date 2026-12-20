@@ -6,7 +6,7 @@ use windows::{
     Win32::{
         Foundation::HANDLE,
         System::LibraryLoader::{GetModuleHandleW, GetProcAddress},
-        UI::WindowsAndMessaging::{GetPropW, SetPropW},
+        UI::WindowsAndMessaging::{GetPropW, RemovePropW, SetPropW},
     },
 };
 
@@ -29,8 +29,12 @@ fn get(hwnd: HWND, key: DWMWINDOWATTRIBUTE) -> Option<u32> {
 
 // 시스템의 transient 배경은 창이 비활성화되면 단색이 된다. 창 자체에 아크릴을
 // 설정하면 포커스를 조작하지 않고도 뒤쪽 창의 흐림을 유지할 수 있다.
-fn accent(hwnd: HWND, dark: bool) -> bool {
-    let theme = if dark { 1usize } else { 2usize };
+fn accent(hwnd: HWND, dark: Option<bool>) -> bool {
+    let theme = match dark {
+        Some(true) => 1usize,
+        Some(false) => 2,
+        None => 0,
+    };
     if unsafe { GetPropW(hwnd, w!("Relay.PersistentGlass")).0 as usize } == theme {
         return true;
     }
@@ -43,8 +47,12 @@ fn accent(hwnd: HWND, dark: bool) -> bool {
     type Apply = unsafe extern "system" fn(HWND, *mut Attribute) -> BOOL;
     const WCA_ACCENT_POLICY: u32 = 19;
     const ACRYLIC_BLUR_BEHIND: u32 = 4;
-    let tint = if dark { 0x701a1616 } else { 0x70ffffff };
-    let mut policy = [ACRYLIC_BLUR_BEHIND, 0, tint, 0];
+    let tint = if theme == 1 { 0x701a1616 } else { 0x70ffffff };
+    let mut policy = if theme == 0 {
+        [0; 4]
+    } else {
+        [ACRYLIC_BLUR_BEHIND, 0, tint, 0]
+    };
     let mut attr = Attribute {
         kind: WCA_ACCENT_POLICY,
         data: policy.as_mut_ptr(),
@@ -58,8 +66,14 @@ fn accent(hwnd: HWND, dark: bool) -> bool {
             return false;
         };
         let apply: Apply = std::mem::transmute(proc);
-        apply(hwnd, &mut attr).as_bool()
-            && SetPropW(hwnd, w!("Relay.PersistentGlass"), Some(HANDLE(theme as _))).is_ok()
+        if !apply(hwnd, &mut attr).as_bool() {
+            return false;
+        }
+        if theme == 0 {
+            RemovePropW(hwnd, w!("Relay.PersistentGlass")).is_ok()
+        } else {
+            SetPropW(hwnd, w!("Relay.PersistentGlass"), Some(HANDLE(theme as _))).is_ok()
+        }
     }
 }
 
@@ -78,23 +92,46 @@ pub fn initialize(window: &WebviewWindow) {
     }
     let Ok(handle) = window.hwnd() else { return };
     let hwnd = HWND(handle.0);
-    // 구형 Windows에서도 시스템 배경 속성과 별개로 아크릴을 적용할 수 있다.
-    let backdrop = set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE.0 as u32);
+    // 웹 제목 표시줄로 전환하면서 창 스타일이 바뀌면, 이전에 적용한 테마가
+    // 같더라도 새 프레임에 효과를 다시 설정한다.
+    let system = !persistent(hwnd) && glass(hwnd);
+    let dark = get(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE).map_or(true, |v| v != 0);
+    if persistent(hwnd) {
+        let _ = unsafe { RemovePropW(hwnd, w!("Relay.PersistentGlass")) };
+    }
+    set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE.0 as u32);
     let margins = MARGINS {
         cxLeftWidth: -1,
         cxRightWidth: -1,
         cyTopHeight: -1,
         cyBottomHeight: -1,
     };
-    let extended = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) }.is_ok();
-    if accent(hwnd, true) || !backdrop || !extended {
-        return;
+    let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
+    switch_glass(hwnd, dark, system);
+}
+
+// 기존 효과가 성공을 반환해도 실제 화면은 단색일 수 있다. 호환 모드는
+// 두 효과를 겹치지 않고 Windows가 직접 그리는 배경으로 전환한다.
+fn switch_glass(hwnd: HWND, dark: bool, system: bool) {
+    let transient = DWMSBT_TRANSIENTWINDOW.0 as u32;
+    let current = get(hwnd, DWMWA_SYSTEMBACKDROP_TYPE);
+    if system && current.is_some() {
+        if !persistent(hwnd) && current == Some(transient) {
+            return;
+        }
+        if accent(hwnd, None)
+            && set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, transient)
+            && get(hwnd, DWMWA_SYSTEMBACKDROP_TYPE) == Some(transient)
+        {
+            return;
+        }
     }
-    set(
-        hwnd,
-        DWMWA_SYSTEMBACKDROP_TYPE,
-        DWMSBT_TRANSIENTWINDOW.0 as u32,
-    );
+    if current == Some(transient) {
+        set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE.0 as u32);
+    }
+    if !accent(hwnd, Some(dark)) && current.is_some() {
+        set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, transient);
+    }
 }
 
 #[tauri::command]
@@ -102,11 +139,12 @@ pub fn appearance(
     window: WebviewWindow,
     color: Option<String>,
     dark: Option<bool>,
+    system: Option<bool>,
 ) -> Result<serde_json::Value, &'static str> {
     let panel = role(&window) == "panel";
     check_origin(&window, if panel { "panel" } else { "main" })?;
     let hwnd = HWND(window.hwnd().map_err(|_| "closed")?.0);
-    let acrylic = eligible(role(&window)) && glass(hwnd);
+    let eligible = eligible(role(&window));
     match (color, dark) {
         (Some(color), Some(dark)) => {
             let hex = color
@@ -114,12 +152,12 @@ pub fn appearance(
                 .filter(|v| v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit()))
                 .ok_or("color")?;
             let rgb = u32::from_str_radix(hex, 16).map_err(|_| "color")?;
-            if acrylic && persistent(hwnd) {
-                accent(hwnd, dark);
-            }
             set(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(dark));
+            if eligible {
+                switch_glass(hwnd, dark, system.unwrap_or(false));
+            }
             // COLORREF는 0x00BBGGRR 순서다. 아크릴 창은 제목 표시줄까지 배경을 이어 쓴다.
-            if !acrylic {
+            if !eligible || !glass(hwnd) {
                 set(hwnd, DWMWA_CAPTION_COLOR, rgb.swap_bytes() >> 8);
             }
             set(
@@ -132,7 +170,7 @@ pub fn appearance(
         _ => return Err("appearance"),
     }
     Ok(
-        serde_json::json!({"glass":acrylic,"persistent":persistent(hwnd),"maximized":window.is_maximized().unwrap_or(false),
+        serde_json::json!({"glass":eligible && glass(hwnd),"persistent":persistent(hwnd),"maximized":window.is_maximized().unwrap_or(false),
         "shown":window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false),
         "dark":get(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE).map(|v|v!=0),
         "caption":get(hwnd,DWMWA_CAPTION_COLOR),"text":get(hwnd,DWMWA_TEXT_COLOR)}),

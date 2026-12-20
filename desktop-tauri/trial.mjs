@@ -849,6 +849,22 @@ async function check(previous, savedId) {
     const calc = await wait(() => find("/?window=calculator"), "calculator tooltip");
     await hint(calc, '.calc-history-toggle', "기록 보기");
     await hint(calc, '.relay-caption [aria-label="닫기"]', "닫기");
+    for (const page of [main, calc]) {
+      const title = page.locator(".menubar, [data-popout-titlebar]").first();
+      assert.equal(await title.evaluate(el => getComputedStyle(el).getPropertyValue("app-region")), "no-drag");
+      for (const label of ["최소화", "최대화", "닫기"]) {
+        const button = page.locator(`.relay-caption [aria-label="${label}"]`);
+        await button.hover({ timeout: 4000 });
+        await delay(220);
+        assert(await button.evaluate(el => {
+          const style = getComputedStyle(el);
+          return el.matches(":hover") && style.getPropertyValue("app-region") === "no-drag"
+            && style.backgroundColor !== "rgba(0, 0, 0, 0)"
+            && (matchMedia("(prefers-reduced-motion: reduce)").matches || parseFloat(style.transitionDuration) > 0);
+        }));
+        if (label === "닫기") assert.equal(await button.evaluate(el => getComputedStyle(el).backgroundColor), "rgb(196, 43, 28)");
+      }
+    }
     console.log("notes and calculator shadcn tooltips, viewport bounds and Escape OK");
     await main.bringToFront();
     await main.locator(".menubar-mark").click({ timeout: 4000 });
@@ -886,6 +902,32 @@ async function check(previous, savedId) {
     console.log("caption on a selected session, reload and close OK");
     assert.deepEqual(errors, []);
     console.log("single titlebar, menu, maximize, double click restore, minimize and close OK");
+    await browser.close();
+    return;
+  }
+  if (process.argv.includes("--glass-modes")) {
+    const read = page => page.evaluate(() => window.__TAURI_INTERNALS__.invoke("appearance", {}));
+    await main.evaluate(() => window.relayPreview.open("settings"));
+    const settings = await wait(() => find("/?window=settings"), "glass settings");
+    await settings.locator("#glass-system").check({ timeout: 6000 });
+    for (const page of [settings, chat, notes, panel]) {
+      await page.waitForFunction(() => document.documentElement.hasAttribute("data-system-glass"), undefined, { timeout: 5000 });
+      const state = await read(page);
+      assert(state.glass && !state.persistent || await page.evaluate(() => {
+        const bg = document.querySelector(".wallpaper") ?? document.body;
+        return getComputedStyle(bg).backgroundImage.includes("wallpaper-") && getComputedStyle(bg).visibility === "visible";
+      }), "system backdrop or visible fallback");
+    }
+    await settings.locator("#glass-wallpaper").check();
+    for (const page of [settings, chat, notes, panel]) {
+      await page.waitForFunction(() => document.documentElement.hasAttribute("data-app-glass"), undefined, { timeout: 5000 });
+    }
+    await chat.waitForFunction(() => getComputedStyle(document.querySelector(".wallpaper")).visibility === "visible");
+    assert(await chat.locator(".chat-main").evaluate(el => getComputedStyle(el).backdropFilter.includes("blur")));
+    await settings.locator("#glass-default").check();
+    await notes.waitForFunction(() => getComputedStyle(document.querySelector(".wallpaper")).visibility === "hidden", undefined, { timeout: 5000 });
+    assert.equal((await read(notes)).persistent, true);
+    console.log("Windows backdrop, Relay wallpaper and original acrylic restored OK");
     await browser.close();
     return;
   }
@@ -2880,6 +2922,7 @@ try {
     process.argv.includes("--dock-frame") ||
     process.argv.includes("--recover-dock") ||
     process.argv.includes("--windows") ||
+    process.argv.includes("--glass-modes") ||
     process.argv.includes("--appearance") ||
     process.argv.includes("--caption") ||
     process.argv.includes("--viewer-close") ||

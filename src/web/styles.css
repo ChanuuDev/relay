@@ -280,10 +280,17 @@ html[data-environment="staging"] body::before { content: "시험"; position: fix
 html[data-environment="staging"][data-dock-window] body::before, html[data-environment="staging"][data-dock-settings] body::before, html[data-environment="staging"][data-dock-stack] body::before { content: none; }
 html[data-environment="staging"][data-dock-window] .material-dock { border-color: #ea580c; }
 .relay-caption { position: fixed; top: 0; right: 0; display: flex; z-index: 2147483647; color: var(--foreground); }
-.relay-caption button { width: 46px; height: 32px; display: grid; place-items: center; background: transparent; color: inherit; border: 0; }
+/* Tauri는 bridge.js가 빈 제목 영역에서만 드래그를 시작한다. WebView2가 뒤쪽
+   제목 영역을 창 이동으로 먼저 처리하면 앞쪽 버튼이 마우스 이동을 받지 못한다. */
+html[data-titlebar="tauri"] body :is(.menubar, .titlebar[data-popout-titlebar], .relay-caption, .relay-caption button) {
+  -webkit-app-region: no-drag; app-region: no-drag;
+}
+.relay-caption button { width: 46px; height: 32px; display: grid; place-items: center; background: transparent; color: inherit; border: 0;
+  transition: background-color .14s ease-out, color .14s ease-out; }
+.relay-caption button svg { pointer-events: none; }
 body:has([data-popout-titlebar]) .relay-caption button { height: var(--titlebar-height); }
-.relay-caption button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
-.relay-caption button:last-child:hover { background: #c42b1c; color: white; }
+.relay-caption button:hover { background-color: color-mix(in srgb, currentColor 16%, transparent); }
+.relay-caption button:last-child:hover { background-color: #c42b1c; color: white; }
 .relay-caption button:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
 html[data-titlebar] .menubar { padding-left: calc(var(--titlebar-left) + 16px); padding-right: calc(var(--titlebar-right) + 12px); -webkit-app-region: drag; app-region: drag; }
 html[data-titlebar] .menubar button, html[data-titlebar] .menu-overlay { -webkit-app-region: no-drag; app-region: no-drag; }
@@ -758,6 +765,7 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 .app-install-state { display: inline-flex; align-items: center; gap: 8px; }
 .app-install-state img { width: 20px; height: 20px; flex-shrink: 0; }
 .theme-field { display: flex; align-items: center; gap: 16px; width: 100%; }
+.settings-row > .glass-field:first-child { width: 100%; flex-wrap: wrap; row-gap: 10px; }
 .theme-field legend { float: left; width: calc(120px * var(--font-scale)); font-size: var(--fs-13); }
 .theme-option { display: inline-flex; align-items: center; gap: 6px; }
 .theme-option input { accent-color: var(--primary); margin: 0; }
@@ -1003,18 +1011,31 @@ html[data-keyboard] .window[data-popout] { top: var(--keyboard-top, 0px); bottom
   .chat-fade > i { display: none; }
   html[data-dock-window] .material-dock, .dock-stack { background: var(--background); }
 }
-/* Windows 투명 효과를 쓸 수 없을 때 사용자가 직접 선택하는 앱 내 배경. */
-html[data-app-glass] .desktop > .wallpaper { visibility: visible; opacity: 1; }
-html[data-app-glass] .window .window-frame { background: transparent; }
-html[data-app-glass] .desktop .window[data-popout] .material-chrome,
-html[data-app-glass] .desktop .window .material-chrome {
-  background: color-mix(in srgb, var(--background) 54%, transparent);
-  backdrop-filter: blur(36px) saturate(155%);
+/* 호환 모드는 Windows 배경을 그대로 비춘다. 지원되지 않으면 앱 배경으로 전환한다. */
+html:is([data-app-glass], [data-system-glass]:not([data-system-active])) {
+  & .desktop > .wallpaper { visibility: visible; opacity: 1; }
+  /* 기본 그래파이트는 유리 너머로 명암 차이가 거의 없어 별도 창에서는 내장 사진을 쓴다. */
+  & .desktop[data-shell="popout"] > .wallpaper[data-color="graphite"], &[data-dock-settings] body {
+    background: center / cover url("/wallpaper-light.jpg");
+  }
+  &.dark .desktop[data-shell="popout"] > .wallpaper[data-color="graphite"], &.dark[data-dock-settings] body {
+    background-image: url("/wallpaper-dark.jpg");
+  }
+  & .window .window-frame { background: transparent; }
+  & .desktop .window .material-chrome, &[data-dock-settings] .dockset {
+    background: color-mix(in srgb, var(--background) 46%, transparent);
+    backdrop-filter: blur(28px) saturate(135%);
+  }
 }
-html[data-app-glass] .desktop .window:not(.m-window) :is(.chat-main, .notes-content, .files-main, .viewer-stage, .detail-panel,
-  .detail-placeholder, .tasks-detail, .board-columns, .cal-month, .calc-main, .bp-inbox-reader, .bp-bots-view, .bots-main, .inventory-body) {
-  background: color-mix(in srgb, var(--background) 84%, transparent);
-  backdrop-filter: blur(36px) saturate(125%);
+html:is([data-app-glass], [data-system-glass]) {
+  & .window .settings-group, &[data-dock-settings] .dockset-main {
+    background: color-mix(in srgb, var(--background) 32%, transparent);
+  }
+  & .desktop .window:not(.m-window) :is(.chat-main, .notes-content, .files-main, .viewer-stage, .detail-panel,
+    .detail-placeholder, .tasks-detail, .board-columns, .cal-month, .calc-main, .bp-inbox-reader, .bp-bots-view, .bots-main, .inventory-body) {
+    background: color-mix(in srgb, var(--background) 62%, transparent);
+    backdrop-filter: blur(28px) saturate(125%);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }

@@ -19,11 +19,18 @@ export function AppearanceSettings() {
     <h3>모양</h3>
     <ThemeField />
     {nativeDesktop() && <>
-      <div className="settings-row settings-toggle">
-        <label htmlFor="app-glass">앱 배경으로 유리 효과 내기</label>
-        <input type="checkbox" id="app-glass" checked={appGlass} onChange={(event) => useViewMode.getState().setAppGlass(event.target.checked)} />
+      <div className="settings-row">
+        <fieldset className="theme-field glass-field"><legend>투명 효과</legend>
+          {([["default", "기본"], ["system", "Windows 호환"], ["wallpaper", "Relay 배경"]] as const).map(([value, label]) =>
+            <span key={value} className="theme-option">
+              <input type="radio" id={`glass-${value}`} name="app-glass" checked={appGlass === value} onChange={() => useViewMode.getState().setAppGlass(value)} />
+              <label htmlFor={`glass-${value}`}>{label}</label>
+            </span>)}
+        </fieldset>
       </div>
-      <p className="settings-note">Windows에서 투명 효과가 보이지 않을 때 켜세요. 모든 앱 창에서 Relay 배경을 흐리게 비춥니다.</p>
+      <p className="settings-note">{appGlass === "wallpaper" ? "Relay 배경 그림을 흐리게 표시합니다. 창 뒤의 다른 앱은 비치지 않습니다."
+        : appGlass === "system" ? "Windows가 활성 창 뒤를 흐리게 표시합니다. 지원하지 않는 환경에서는 Relay 배경을 사용합니다."
+        : "앱 창 뒤가 비치지 않으면 Windows 호환을 선택하세요."}</p>
     </>}
     {TINT_ROLES.map(({ role, label }) => <TintRow key={role} role={role} label={label} />)}
     <div className="settings-row tint-sample-row">

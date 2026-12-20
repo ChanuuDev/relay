@@ -7,6 +7,7 @@ import { DEFAULT_LOOK, isUpright, readLook, type DockAlign, type DockLook, type 
 import { groupedApps, readPins, type DockPin } from "../../lib/dock-pins";
 import { POPOUT_APPS } from "../../lib/popout";
 import { readTheme } from "../../lib/theme";
+import { useAppGlass } from "../../lib/view-mode";
 import { acceptDrop, isOutside, tellApp, usePanel, useTheme } from "./panel";
 import { PinIcon, pinName } from "./pins";
 
@@ -31,6 +32,7 @@ const alignLabel = (side: DockSide, align: DockAlign) => (align === "center" ? "
 const sideLabel = (side: DockSide) => SIDES.find(({ value }) => value === side)!.label;
 
 export function DockSettingsPage() {
+  useAppGlass();
   const [state, setState] = useState<State | null>(null);
   const [section, setSection] = useState<Section>("place");
   /** 이름을 고칠 항목 */
