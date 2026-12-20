@@ -1011,8 +1011,8 @@ html[data-keyboard] .window[data-popout] { top: var(--keyboard-top, 0px); bottom
   .chat-fade > i { display: none; }
   html[data-dock-window] .material-dock, .dock-stack { background: var(--background); }
 }
-/* 호환 모드는 Windows 배경을 그대로 비춘다. 지원되지 않으면 앱 배경으로 전환한다. */
-html:is([data-app-glass], [data-system-glass]:not([data-system-active])) {
+/* 직접 선택한 경우에만 앱 배경을 덮는다. Windows 호환 모드는 기본과 같은 농도를 쓴다. */
+html[data-app-glass] {
   & .desktop > .wallpaper { visibility: visible; opacity: 1; }
   /* 기본 그래파이트는 유리 너머로 명암 차이가 거의 없어 별도 창에서는 내장 사진을 쓴다. */
   & .desktop[data-shell="popout"] > .wallpaper[data-color="graphite"], &[data-dock-settings] body {
@@ -1026,8 +1026,6 @@ html:is([data-app-glass], [data-system-glass]:not([data-system-active])) {
     background: color-mix(in srgb, var(--background) 46%, transparent);
     backdrop-filter: blur(28px) saturate(135%);
   }
-}
-html:is([data-app-glass], [data-system-glass]) {
   & .window .settings-group, &[data-dock-settings] .dockset-main {
     background: color-mix(in srgb, var(--background) 32%, transparent);
   }

@@ -511,7 +511,7 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, c
                   <span className="chat-msg-name">{segment.reply.botName ?? (thread?.spaceId ? "봇" : bot.name)}</span>
                   {segment.reply.engine && <span className="chat-msg-engine">{NATIVE_BOT_ENGINE_LABELS[segment.reply.engine]}</span>}
                 </div>
-                <ActivitySteps steps={segment.steps} />
+                <ActivitySteps steps={segment.steps} deviceId={segment.reply.deviceId ?? thread?.deviceId} />
               </div>}
               <MessageView segment={segment?.steps} message={message} bot={bot} last={message === last} thread={thread} relayBotId={relayBotId} />
             </Fragment>;
@@ -640,18 +640,18 @@ function runsOf(steps: readonly ChatStep[]): StepRun[] {
 const TOOL_STATE: Record<ChatStepState, string> = { running: "실행 중", done: "끝남", failed: "실패" };
 
 /** 진행 과정의 중간 글. 답과 같은 Markdown으로 그린다. */
-const StepNote = memo(function StepNote({ text }: { text: string }) {
-  return <div className="chat-step-note"><ReplyBody text={text} /></div>;
+const StepNote = memo(function StepNote({ text, deviceId }: { text: string; deviceId?: string }) {
+  return <div className="chat-step-note"><ReplyBody text={text} deviceId={deviceId} /></div>;
 });
 
 /** 펼친 진행 과정: 도구 호출과 중간 글을 일어난 순서대로 보인다. */
-function ActivitySteps({ steps }: { steps: readonly ChatStep[] }) {
+function ActivitySteps({ steps, deviceId }: { steps: readonly ChatStep[]; deviceId: string | undefined }) {
   const runs = useMemo(() => runsOf(steps), [steps]);
   return <ol className="chat-steps" aria-label="진행 과정">
     {runs.map((run, index) => run.kind === "tools"
       ? <li key={index} className="chat-step" data-kind="tools"><ToolSteps items={run.items} /></li>
       : run.kind === "note"
-        ? <li key={index} className="chat-step" data-kind="note"><StepNote text={run.text} /></li>
+        ? <li key={index} className="chat-step" data-kind="note"><StepNote text={run.text} deviceId={deviceId} /></li>
         : <li key={index} className="chat-step" data-kind="error">{run.text}</li>)}
   </ol>;
 }
@@ -699,12 +699,12 @@ function writeActivityPref(open: boolean) {
  * 봇이 답을 만들며 한 일. 기다리는 동안에는 중간 글을 보여 주고 도구만 접어 둔다.
  * 누르면 도구 호출과 중간 글이 순서대로 펼쳐진다. 기다리는 동안 펼친 것은 다음에도 펼쳐 두고, 답이 오면 접는다.
  */
-function Activity({ message, pending, segment }: { message: ChatMessage; pending: boolean; segment?: ChatStep[] }) {
+function Activity({ message, pending, segment, deviceId }: { message: ChatMessage; pending: boolean; segment?: ChatStep[]; deviceId: string | undefined }) {
   const activity = message.activity;
   const steps = useMemo(() => segment ?? chatStepsOf(activity), [activity, segment]);
   const [live, setLive] = useState(readActivityPref);
   const [after, setAfter] = useState(false);
-  if (!pending && segment) return segment.length ? <div className="chat-activity"><ActivitySteps steps={segment} /></div> : null;
+  if (!pending && segment) return segment.length ? <div className="chat-activity"><ActivitySteps steps={segment} deviceId={deviceId} /></div> : null;
   if (!pending && !(activity && (steps.length > 0 || activity.tools > 0))) return null;
 
   const open = (pending ? live : after) && steps.length > 0;
@@ -731,7 +731,7 @@ function Activity({ message, pending, segment }: { message: ChatMessage; pending
     </button>
     {queued && activity?.waiting ? <p className="chat-pending-note">{activity.waiting}</p> : doing ? <p className="chat-pending-note chat-pending-doing"><b>{doing.name}</b><code>{doing.detail}</code></p>
       : lastNote?.kind === "note" && <p className="chat-pending-note">{lastNote.text}</p>}
-    {open && <ActivitySteps steps={steps} />}
+    {open && <ActivitySteps steps={steps} deviceId={deviceId} />}
   </div>;
 }
 
@@ -1017,7 +1017,7 @@ function RoomActivity({ message, steps, pending, history }: { message: ChatMessa
       {pending ? activity?.rateLimit ? "사용량 한도 대기 중" : <Thinking /> : "진행 과정"}
       <ChevronDown className="chat-activity-caret" aria-hidden="true" />
     </button>
-    {open && steps.length > 0 && <ActivitySteps steps={steps} />}
+    {open && steps.length > 0 && <ActivitySteps steps={steps} deviceId={message.deviceId} />}
     {open && footer && <RunFooter message={message} relayBotId={message.botId ?? null} shown={Boolean(message.engine)} />}
   </div>;
 }
@@ -1098,7 +1098,7 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
       {!pending && <time className="chat-msg-time" dateTime={new Date(message.updatedAt).toISOString()}>{timeOf(message.updatedAt)}</time>}
       {!pending && message.text && <CopyMessage text={message.text} />}
       {switchable && threadId && message.state === "done" && message.text && <PinButton threadId={threadId} message={message} busy={busy} />}</div>
-    <Activity message={message} pending={pending} segment={segment} />
+    <Activity message={message} pending={pending} segment={segment} deviceId={message.deviceId ?? thread?.deviceId} />
     {pending && thread && message.activity?.rateLimit && <RateLimitCard rateLimit={message.activity.rateLimit} thread={thread} />}
     {pending && threadId && Boolean(message.activity?.asks?.length) && <ul className="chat-asks" aria-label={message.activity!.asks!.some((ask) => ask.kind === "question") ? "답을 기다리는 물음" : "허락을 기다리는 일"}>
       {message.activity!.asks!.map((ask) => ask.kind === "question" ? <QuestionCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} />

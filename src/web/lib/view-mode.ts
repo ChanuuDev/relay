@@ -16,7 +16,8 @@ type AppGlass = "default" | "system" | "wallpaper";
 function readAppGlass(): AppGlass {
   try {
     const value = localStorage.getItem(APP_GLASS);
-    return value === "on" ? "wallpaper" : value === "system" ? "system" : "default";
+    // 3.12.0의 '켬'은 이 PC의 실제 창 뒤가 비치는 호환 모드로 이어 간다.
+    return value === "on" || value === "system" ? "system" : value === "wallpaper" ? "wallpaper" : "default";
   } catch { return "default"; }
 }
 
@@ -112,7 +113,7 @@ const keep = (key: string, value: string) => { try { localStorage.setItem(key, v
 /** 설정에서 고른 보기 방식과 투명도. 화면을 바꾸는 일은 공통 진입점이 이 값을 보고 한다. */
 export const useViewMode = create<{ appGlass: AppGlass; setAppGlass(value: AppGlass): void; mode: ViewMode; solid: boolean; glass: Glass; setGlass(glass: Glass): void; setMode(mode: ViewMode): void; setSolid(solid: boolean): void }>((set) => ({
   appGlass: readAppGlass(),
-  setAppGlass: (appGlass) => { keep(APP_GLASS, appGlass === "wallpaper" ? "on" : appGlass === "system" ? "system" : "off"); set({ appGlass }); },
+  setAppGlass: (appGlass) => { keep(APP_GLASS, appGlass); set({ appGlass }); },
   mode: readViewMode(), solid: readSolid(), glass: readGlass(),
   setGlass: (glass) => { keep(GLASS_KEY, JSON.stringify(glass)); set({ glass }); },
   setMode: (mode) => { keep(VIEW_KEY, mode); set({ mode }); },

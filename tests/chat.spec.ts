@@ -532,19 +532,22 @@ test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중�
     { kind: "tool", name: "Read", state: "done" },
     { kind: "tool", name: "Bash", state: "done" },
     { kind: "tool", name: "Bash", state: "done" },
-    { kind: "note", text: "요청서를 읽었습니다. **장표 한 장**으로 옮기겠습니다." },
+    { kind: "note", text: "요청서를 읽었습니다. **장표 한 장**으로 옮기겠습니다.\n\n![중간 캡처](C:/work/shot.png)" },
     { kind: "tool", name: "Grep", state: "failed" },
     { kind: "tool", name: "Write", state: "running" },
   ];
+  await page.route("**/api/v1/files/content?path=*&device=pc_source", route =>
+    route.fulfill({ path: "src/web/public/icons/mobile/app-192.png", contentType: "image/png" }));
   await page.route(/\/api\/v1\/chats\/cht_[^/?]+(\?.*)?$/, async (route) => {
     if (route.request().method() !== "GET") return route.continue();
     const headers = { ...route.request().headers() };
     delete headers["if-none-match"];
     const response = await route.fetch({ headers });
     if (response.status() !== 200) return route.fulfill({ response });
-    const body = await response.json() as { messages: Array<{ role: string; state: string; activity: unknown }> };
+    const body = await response.json() as { messages: Array<{ role: string; state: string; activity: unknown; deviceId?: string }> };
     const last = body.messages[body.messages.length - 1];
     if (last?.role === "assistant") {
+      last.deviceId = "pc_source";
       const working = last.state === "working";
       last.activity = { tools: 5, lastTool: "Write", notes: [], errors: [], steps: working ? steps : steps.map((step) => (step.state === "running" ? { ...step, state: "done" } : step)) };
     }
@@ -568,6 +571,7 @@ test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중�
     const groups = pending.locator(".chat-tool-group");
     await expect(groups.locator("summary")).toHaveText(["도구 3회", "도구 2회실패 1회"]);
     await expect(pending.locator("strong")).toHaveText("장표 한 장");
+    await expect(pending.getByAltText("중간 캡처")).toHaveJSProperty("naturalWidth", 192);
     await expect(pending.locator(".chat-tool:visible")).toHaveCount(0);
     await groups.first().locator("summary").click();
     await expect(groups.first().locator(".chat-tool").first()).toBeVisible();
@@ -598,6 +602,7 @@ test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중�
     const after = chat.getByRole("button", { name: "진행 과정 · 도구 5회 · 중간 글 1개" });
     await expect(after).toHaveAttribute("aria-expanded", "false");
     await after.click();
+    await expect(list.getByAltText("중간 캡처")).toHaveJSProperty("naturalWidth", 192);
     await expect(list.locator(".chat-tool")).toHaveText(["Read", "Bash×2", "Grep실패", "Write"]);
     await expect(list.getByRole("img", { name: "실행 중" })).toHaveCount(0);
     await after.click();

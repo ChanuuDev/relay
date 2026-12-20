@@ -907,16 +907,19 @@ async function check(previous, savedId) {
   }
   if (process.argv.includes("--glass-modes")) {
     const read = page => page.evaluate(() => window.__TAURI_INTERNALS__.invoke("appearance", {}));
+    await main.evaluate(() => localStorage.setItem("relay-app-glass", "on"));
     await main.evaluate(() => window.relayPreview.open("settings"));
     const settings = await wait(() => find("/?window=settings"), "glass settings");
+    assert(await settings.locator("#glass-system").isChecked({ timeout: 6000 }));
+    await settings.locator("#glass-default").check();
     await settings.locator("#glass-system").check({ timeout: 6000 });
     for (const page of [settings, chat, notes, panel]) {
       await page.waitForFunction(() => document.documentElement.hasAttribute("data-system-glass"), undefined, { timeout: 5000 });
       const state = await read(page);
-      assert(state.glass && !state.persistent || await page.evaluate(() => {
-        const bg = document.querySelector(".wallpaper") ?? document.body;
-        return getComputedStyle(bg).backgroundImage.includes("wallpaper-") && getComputedStyle(bg).visibility === "visible";
-      }), "system backdrop or visible fallback");
+      assert(state.glass);
+      await page.waitForFunction(() => !document.documentElement.hasAttribute("data-app-glass")
+        && (!document.querySelector(".wallpaper") || getComputedStyle(document.querySelector(".wallpaper")).visibility === "hidden"),
+        undefined, { timeout: 5000 });
     }
     await settings.locator("#glass-wallpaper").check();
     for (const page of [settings, chat, notes, panel]) {
