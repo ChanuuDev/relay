@@ -1,6 +1,6 @@
 # 설치 파일
 
-**[Windows x64용 Relay 3.13.1 다운로드 · Relay-Setup-3.13.1.exe](../../../releases/download/v3.13.1/Relay-Setup-3.13.1.exe)**
+**[Windows x64용 Relay 3.14.0 다운로드 · Relay-Setup-3.14.0.exe](../../../releases/download/v3.14.0/Relay-Setup-3.14.0.exe)**
 
 Windows 10/11 x64에 WebView2 런타임이 있으면 위 파일 하나로 앱과 CLI를 설치할 수 있습니다. 업데이트할 때는 작업을 저장하고 트레이에서 Relay를 종료한 뒤 실행하세요. 앱을 제거해도 CLI와 데이터는 남습니다.
 
