@@ -1,5 +1,8 @@
 import { Inject, Injectable, Logger, type OnModuleInit } from "@nestjs/common";
 import { Cron } from "@nestjs/schedule";
+import { CONFIG } from "../app.tokens.js";
+import { expireChats } from "../chat/chat-retention.js";
+import type { ServerConfig } from "../config.js";
 import { IdempotencyInterceptor } from "../common/idempotency.interceptor.js";
 import { DB, type Db } from "../db/database.js";
 import { FilesService } from "../files/files.service.js";
@@ -13,12 +16,23 @@ import { SessionsService } from "../sessions/sessions.service.js";
 export class MaintenanceService implements OnModuleInit {
   private readonly logger = new Logger("maintenance");
   constructor(@Inject(DB) private readonly db: Db, private readonly sessions: SessionsService, private readonly files: FilesService,
-    private readonly notes: NotesService, private readonly transfers: StorageImportService, private readonly notify: NotifyService) {}
+    private readonly notes: NotesService, private readonly transfers: StorageImportService, private readonly notify: NotifyService,
+    @Inject(CONFIG) private readonly config: ServerConfig) {}
 
   onModuleInit() { void this.run("startup"); }
 
   @Cron("0 30 3 * * *", { timeZone: "Asia/Seoul" })
-  nightly() { return this.run("nightly"); }
+  async nightly() {
+    await this.run("nightly");
+    // 배포·복원 직후 기동 때는 대화를 지우지 않는다. 원격 서버의 야간 작업에서만 정리한다.
+    if (this.config.local) return;
+    try {
+      const { threads, rooms } = await expireChats(this.db);
+      this.logger.log(`nightly: 90일 지난 채팅 ${threads}건, 대화방 ${rooms}개 정리`);
+    } catch (error) {
+      this.logger.warn(`nightly: 채팅 정리 실패: ${(error as Error).message}`);
+    }
+  }
 
   async run(reason: string) {
     try {

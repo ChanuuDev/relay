@@ -72,6 +72,15 @@ export async function lockThread(tx: Db, userId: string, id: string): Promise<Th
   return row;
 }
 
+/** 잠근 채팅과 그 실행 기록을 지운다. 전달 기록에서 가리키는 실행은 답과 진행 과정만 비운다. */
+export async function deleteThreads(tx: Db, userId: string, ids: string[]) {
+  if (!ids.length) return;
+  await tx.delete(chatThreads).where(and(eq(chatThreads.userId, userId), inArray(chatThreads.id, ids)));
+  const runs = and(eq(botRuns.userId, userId), inArray(botRuns.threadId, ids));
+  await tx.delete(botRuns).where(and(runs, isNull(botRuns.deliveryId)));
+  await tx.update(botRuns).set({ reply: null, activity: null }).where(runs);
+}
+
 export async function revisionOf(db: Db, userId: string): Promise<number> {
   const [row] = await db.select({ revision: chatMeta.revision }).from(chatMeta).where(eq(chatMeta.userId, userId)).limit(1);
   return row?.revision ?? 0;

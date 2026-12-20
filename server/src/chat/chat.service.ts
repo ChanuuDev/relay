@@ -12,7 +12,7 @@ import { PcBroker } from "../pcs/pc-broker.service.js";
 import { DB, schema, type Db } from "../db/database.js";
 import type { ContextPolicy } from "../db/chat-schema.js";
 import {
-  NATIVE_ADAPTER, bindingsOf, botDevice, botOf, botTargetsOf, bump, currentSession, digestOf, dispatchOf, finishTurn, handoffsOf, liveTurn, lockThread, messageView, messagesById, messagesOf, nativeBotId, newId, notFound, oneMessage, oneThread,
+  NATIVE_ADAPTER, bindingsOf, botDevice, botOf, botTargetsOf, bump, currentSession, deleteThreads, digestOf, dispatchOf, finishTurn, handoffsOf, liveTurn, lockThread, messageView, messagesById, messagesOf, nativeBotId, newId, notFound, oneMessage, oneThread,
   pendingOf, placedIn, readContext, reserveTurn, revisionOf, spaceBrief, spaceOf, switchable, threadView, waitingMessages, workScopeOf, type BotRow, type MessageRow, type SpaceRow, type ThreadRow, type TurnRow,
 } from "./chat.repository.js";
 import { ChatSignals } from "./chat.signals.js";
@@ -355,14 +355,11 @@ export class ChatService {
   async remove(userId: string, id: string): Promise<{ schemaVersion: 1; revision: number; deleted: boolean; orphans: ChatAttachment[] }> {
     if (await this.running(userId, id, {})) await this.stop(userId, id, {});
     const result = await this.db.transaction(async (tx) => {
-      const thread = await lockThread(tx, userId, id);
+      await lockThread(tx, userId, id);
       const turn = await liveTurn(tx, userId, id);
       if (turn && turn.state !== "uncertain") throw new RelayError("CONFLICT", "도는 답이 아직 멈추지 않아 지울 수 없습니다. 잠시 뒤 다시 해 주세요.", 2, 409, { retryable: true });
       const uploads = (await messagesOf(tx, userId, id)).flatMap((row) => row.attachments).filter((item) => (item.kind === "image" || item.kind === "upload") && item.path);
-      await tx.delete(chatThreads).where(oneThread(thread));
-      // 전달에 이어진 실행은 전달 기록이 가리키므로 남기되 답과 진행 과정은 지운다.
-      await tx.delete(botRuns).where(and(eq(botRuns.userId, userId), eq(botRuns.threadId, id), sql`${botRuns.deliveryId} IS NULL`));
-      await tx.update(botRuns).set({ reply: null, activity: null }).where(and(eq(botRuns.userId, userId), eq(botRuns.threadId, id)));
+      await deleteThreads(tx, userId, [id]);
       const orphans: ChatAttachment[] = [];
       for (const item of new Map(uploads.map((entry) => [entry.path!, entry])).values()) {
         const [used] = await tx.select({ id: chatMessages.id }).from(chatMessages).where(and(eq(chatMessages.userId, userId), sql`${chatMessages.attachments} @> ${JSON.stringify([{ path: item.path }])}::jsonb`)).limit(1);
