@@ -768,7 +768,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
     if (!bot) return;
     void openApp("chat", {
       bot: bot.id, name: bot.name, agent: engineNames[bot.engine],
-      request: `Inventory 변경안을 작성해 주세요. ${prompt}\nrelay inventory list --json 및 scan --engine <codex|claude|antigravity|pc|relay> --json으로 확인하고 relay inventory plan --file <JSON 경로> --json으로 제안만 등록하세요. JSON 형식은 { "baseRevision": 목록의 revision, "operations": [{ "op": "import", "targetId": "후보 id" }, { "op": "pin", "targetId": "후보 id", "botId": "대상 id" }] } 입니다. 기본 제외는 exclude, 예외 해제는 inherit입니다. 명시한 출처와 대상만 사용하고 불명확하면 먼저 질문하세요. 설치, 실행, 인증, 승인은 하지 마세요.`
+      request: "인벤토리에 " + prompt.trim()
     });
     close();
   };
@@ -1459,7 +1459,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                 placeholder="Claude의 디자인 스킬을 기획 봇에 추가해 줘."
                 onChange={(e) => setPrompt(e.target.value)}
               />
-              <p>Chat에서 요청을 확인하고 보내세요. 봇이 작성한 변경안은 Inventory의 이력에서 검토할 수 있습니다. 비밀값은 적지 마세요.</p>
+              <p>전체 액세스 봇과의 채팅에서 등록을 확인하세요. “알아서 설치해줘”라고 맡기면 도구 한 건을 바로 등록합니다. 비밀값은 적지 마세요.</p>
               <Button size="sm" disabled={!assistant || !prompt.trim()} onClick={send}>
                 Chat에서 요청 확인
               </Button>
@@ -1478,7 +1478,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
               ))}
               {data.history.map((h, i) => (
                 <section key={h.id}>
-                  <h3>{new Date(h.at).toLocaleString()}</h3>
+                  <h3>{new Date(h.at).toLocaleString()}{h.approval === "chat" ? " · 채팅 승인" : h.approval === "delegated" ? " · 위임 등록" : ""}</h3>
                   {h.lines.map((l, j) => (
                     <p key={j}>{l}</p>
                   ))}

@@ -8,7 +8,7 @@ import { checkedFile, executable, filesOf, hash, refuse, type Definition, type K
 import { catalog } from "./inventory";
 import { RelayError } from "../../errors";
 
-export type Listing = { name: string; source: string; version: string; kind: Kind; folder?: string; integrity?: string };
+export type Listing = { name: string; source: string; version: string; kind: Kind; folder?: string; bin?: string; integrity?: string };
 export type ExternalInput = { kind: Kind; query: string; choice?: Listing; baseRevision?: number };
 const registry = "https://registry.npmjs.org/";
 const github = "https://api.github.com/";
@@ -193,8 +193,9 @@ async function packageDefinition(env: Environment, p: Listing): Promise<Definiti
   if (pkg.name !== p.source || pkg.version !== p.version || !pkg.dist?.integrity?.startsWith("sha512-"))
     refuse("공개된 버전을 확인할 수 없습니다.");
   const names = typeof pkg.bin === "string" ? { [p.source.split("/").at(-1)!]: pkg.bin } : pkg.bin;
-  const name = Object.keys(names ?? {}).find((x) => x === p.source.split("/").at(-1)) ?? Object.keys(names ?? {})[0];
-  if (!name || !/^[\w-]{1,40}$/.test(name)) refuse("실행 명령이 있는 npm 패키지를 선택하세요.");
+  const keys = Object.keys(names ?? {});
+  const name = p.bin ?? keys.find(x => x === p.source.split("/").at(-1)) ?? keys[0];
+  if (!name || !keys.includes(name) || !/^[\w-]{1,40}$/.test(name)) refuse("실행 명령이 있는 npm 패키지를 선택하세요.");
   const entry = String(names[name]).replace(/^\.\//, "");
   if (!safePath(entry)) refuse("실행 파일 경로를 확인하세요.");
   const node = executable("node");
@@ -206,7 +207,7 @@ async function packageDefinition(env: Environment, p: Listing): Promise<Definiti
     "/usr/share/nodejs/npm/bin/npm-cli.js",
   ].find((f) => existsSync(f));
   if (!npm) refuse("실행 PC에서 npm을 찾지 못했습니다.");
-  const id = hash("npm", p.kind, p.source);
+  const id = p.bin ? hash("npm", p.kind, p.source, p.bin) : hash("npm", p.kind, p.source);
   const origin = "npm · " + p.source + "@" + p.version;
   const prior = catalog(env, (db) => {
     const item = db.current().state.items.find((i) => i.id === id);
@@ -251,7 +252,7 @@ async function packageDefinition(env: Environment, p: Listing): Promise<Definiti
     throw e;
   }
 }
-export async function external(env: Environment, input: ExternalInput) {
+export async function external(env: Environment, input: ExternalInput, chat?: { bot: string; approval: "chat" | "delegated"; active: () => boolean }) {
   try {
     if (!input || !["skill", "mcp", "cli"].includes(input.kind)) refuse("종류를 확인하세요.");
     if (!input.choice) return { results: await find(input.kind, input.query.trim()) };
@@ -265,7 +266,8 @@ export async function external(env: Environment, input: ExternalInput) {
       refuse("설치 대상을 확인하세요.");
     if (catalog(env, (db) => db.current().revision) !== input.baseRevision) refuse("목록이 변경되었습니다. 다시 확인하세요.");
     const def = p.kind === "skill" ? await skillDefinition(p) : await packageDefinition(env, p);
-    return catalog(env, (db) => db.apply(db.plan(input.baseRevision!, [{ op: "manual", kind: p.kind }], "owner", def).id));
+    if (chat && !chat.active()) refuse("대화가 끝나 등록하지 않았습니다.");
+    return catalog(env, (db) => db.apply(db.plan(input.baseRevision!, [{ op: "manual", kind: p.kind }], chat ? "bot:" + chat.bot : "owner", def).id, "owner", chat?.approval));
   } catch (e) {
     if (e instanceof RelayError) throw e;
     return refuse("검색 또는 설치에 실패했습니다. 공개 주소와 실행 PC의 네트워크, Node.js 및 npm을 확인하세요.");

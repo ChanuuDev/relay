@@ -26,9 +26,9 @@ export type Op = {
   value?: string;
   ids?: string[];
 };
-export type Proposal = { id: string; baseRevision: number; at: number; actor: string; lines: string[]; operations: Op[]; outcomes?: string[] };
+export type Proposal = { id: string; baseRevision: number; at: number; actor: string; approval?: "chat" | "delegated"; lines: string[]; operations: Op[]; outcomes?: string[] };
 type Change = Proposal & { revision: number };
-type Plan = Proposal & { next: Catalog; check: string; sources: string[] };
+type Plan = Proposal & { chatRun?: string; next: Catalog; check: string; sources: string[] };
 export const origins: Origin[] = ["codex", "claude", "antigravity", "grok", "pc", "relay"];
 const conflict = (): never => {
   throw new RelayError("REVISION_CONFLICT", "그동안 설정이나 원본이 바뀌었습니다. 변경 내용을 다시 확인하세요.", 2, 409);
@@ -109,7 +109,7 @@ class Inventory {
       .all()
       .map((row) => JSON.parse(row.result) as Change);
     const pending = this.db
-      .query<{ data: string }, []>("SELECT data FROM plans ORDER BY rowid DESC LIMIT 20")
+      .query<{ data: string }, []>("SELECT data FROM plans WHERE json_extract(data, '$.chatRun') IS NULL ORDER BY rowid DESC LIMIT 20")
       .all()
       .map((row) => brief(JSON.parse(row.data)));
     return { ...this.current(), pending, history };
@@ -126,12 +126,25 @@ class Inventory {
     })();
     return brief(data);
   }
-  plan(baseRevision: number, ops: Op[], actor = "owner", installed?: Definition) {
+  chatPlan(id: string, run: string, bot: string) {
+    const row = this.db.query<{ data: string }, [string]>("SELECT data FROM plans WHERE id=?").get(id);
+    if (!row) return conflict();
+    const plan: Plan = JSON.parse(row.data);
+    if (plan.chatRun !== run || plan.actor !== "bot:" + bot || plan.baseRevision !== this.current().revision) return conflict();
+    const op = plan.operations[0];
+    const name = plan.operations.length === 1 && op?.op === "import"
+      ? plan.next.items.find(i => i.id === op.targetId)?.versions.find(v => v.digest === op.digest)?.name
+      : undefined;
+    return { lines: plan.lines, name };
+  }
+  plan(baseRevision: number, ops: Op[], actor = "owner", installed?: Definition, chatRun?: string) {
     const { revision, state: next } = this.current();
     if (baseRevision !== revision) conflict();
     if (!Array.isArray(ops) || !ops.length || ops.length > 300) refuse("변경 항목을 1~300개 선택하세요.");
     if (ops.some((o) => !o || typeof o !== "object" || (o.account !== undefined && typeof o.account !== "string")))
       refuse("변경 내용을 확인하세요.");
+    if (chatRun && ops.some(o => o.account !== undefined || !["manual", "import", "pin", "exclude", "inherit", "bundle"].includes(o.op)))
+      refuse("채팅에서는 등록과 배정만 요청할 수 있습니다.");
     const found = sourcesFor(this.env, ops, new Set(ops.map((o) => o.targetId ?? o.candidateId ?? "")));
     const lines: string[] = [],
       sources: string[] = [],
@@ -158,7 +171,7 @@ class Inventory {
         return;
       }
       if (op.op === "import" || op.op === "manual") {
-        if (op.op === "manual" && actor !== "owner") refuse("직접 등록은 사용자만 할 수 있습니다.");
+        if (op.op === "manual" && actor !== "owner" && !chatRun && !installed) refuse("직접 등록은 사용자만 할 수 있습니다.");
         const def = op.op === "manual" ? installed ?? manual(op.kind!, op.name!, op.value!) : found.find((d) => d.tool.id === id);
         if (!def) refuse("출처를 다시 확인하세요.");
         const t = def.tool;
@@ -263,7 +276,7 @@ class Inventory {
       operations.push({ op: op.op, targetId: id, botId: bot.id, scope, digest: tool.digest, required: op.required === true });
     };
     for (const op of ops) apply(op);
-    return this.save({ baseRevision, next, lines, operations, actor, sources, check: sign(this.env, sources, found) }, payloads);
+    return this.save({ baseRevision, next, lines, operations, actor, ...(chatRun ? { chatRun } : {}), sources, check: sign(this.env, sources, found) }, payloads);
   }
   rollback(id: string) {
     const { revision } = this.current();
@@ -288,18 +301,19 @@ class Inventory {
   cancel(id: string) {
     this.db.query("DELETE FROM plans WHERE id=?").run(id);
   }
-  apply(id: string, actor = "owner"): Change {
+  apply(id: string, actor = "owner", approval?: "chat" | "delegated", chatRun?: string): Change {
     if (actor !== "owner") throw new RelayError("FORBIDDEN", "사용자 검토가 필요합니다.", 2, 403);
     const previous = this.db.query<{ result: string }, [string]>("SELECT result FROM log WHERE id=?").get(id);
     if (previous) return JSON.parse(previous.result);
     const row = this.db.query<{ data: string }, [string]>("SELECT data FROM plans WHERE id=?").get(id);
     if (!row) return conflict();
     const plan: Plan = JSON.parse(row.data);
+    if (plan.chatRun !== chatRun || (plan.chatRun && !approval)) refuse("이 채팅에서 등록 여부를 결정하세요.");
     const found = plan.sources.length ? sourcesFor(this.env, plan.operations, new Set(plan.sources)) : [];
     if (sign(this.env, plan.sources, found) !== plan.check) conflict();
     return this.db.transaction(() => {
       if (this.db.query("DELETE FROM plans WHERE id=?").run(id).changes !== 1 || this.current().revision !== plan.baseRevision) conflict();
-      const result = { ...brief(plan), revision: plan.baseRevision + 1 };
+      const result = { ...brief(plan), ...(approval ? { approval } : {}), revision: plan.baseRevision + 1 };
       this.db.query("INSERT INTO log VALUES (?,?,?,?)").run(result.revision, id, JSON.stringify(plan.next), JSON.stringify(result));
       return result;
     })();

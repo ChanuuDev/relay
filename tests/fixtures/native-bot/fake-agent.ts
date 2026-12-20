@@ -124,6 +124,14 @@ if (scenario === "ask") {
   if (!allowed) denials.push({ tool_name: "Bash", tool_use_id: "t3", tool_input: input });
 }
 let answered = "";
+if (said.includes("#inventory") || said.includes("chat-draw 알아서 설치해줘")) {
+  const path = await import("node:path");
+  const file = path.join(process.env.RELAY_DATA_DIR!, "chat-install.json");
+  const relay = path.resolve(import.meta.dir, "../../../dist", process.platform === "win32" ? "relay.exe" : "relay");
+  const proc = Bun.spawn([relay, "inventory", "install", "--file", file, "--delegated", "--json"], { stdout: "pipe", stderr: "pipe" });
+  const output = await new Response(proc.stdout).text();
+  answered = (await proc.exited) === 0 ? " inventory-" + JSON.parse(output).status : " inventory-error " + await new Response(proc.stderr).text();
+}
 if (scenario === "question" || scenario === "multi" || scenario === "both" || scenario === "cancel") {
   // 에이전트가 사람에게 묻는다(AskUserQuestion). 진짜 CLI는 전체 액세스에서도 이 도구만은 허락을 구하는 줄로 묻는다.
   // multi: 여럿을 고르는 질문 · both: 명령의 허락과 질문을 함께 연다 · cancel: 묻고 나서 CLI가 스스로 거둔다.

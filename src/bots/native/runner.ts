@@ -7,6 +7,8 @@ import { chatAnswerError, NATIVE_BOT_ENGINE_LABELS, type AgentUsage, type ChatAc
 import { selfCommand } from "../../web/control";
 import { trialRefusal } from "../../staging";
 import { answerLine, APPROVAL_MS, parseAnswerLine, QUESTION_MS, type RunAsks } from "./asks";
+import { InventoryChat } from "./inventory-chat";
+import type { Environment } from "./inventory-scan";
 import { permissionLine, userLine } from "./claude.engine";
 import { BOT_ENGINES, type BotEngine } from "./engines";
 import { activityOf, botEnvironment, createEngineState, isRateLimited, parseRateLimitReset, replyOf, saysRateLimited, type ClosedAsk, type EngineAsk, type EngineState } from "./progress";
@@ -52,6 +54,7 @@ export type RunPlan = {
 export type RunFiles = { dir: string; textPath: (attempt: number) => string; settingsPath: (attempt: number) => string; mcpPath: string };
 
 export type EnqueueInput = {
+  inventorySaid?: string;
   /** 저장소가 정해 준 실행 ID. 주면 이 차례는 bot의 사본으로 돌고, 도는 사이 봇 설정이 바뀌어도 달라지지 않는다. */
   id?: string;
   bot: NativeBot;
@@ -71,6 +74,7 @@ export type EnqueueInput = {
 export type LaunchVerdict = "go" | "wait" | { refuse: string };
 
 export type BotRunnerOptions = {
+  inventoryEnvironment?: () => Environment;
   inventoryDigest?: (bot: NativeBot, cwd?: string) => string;
   store: BotStorage;
   /** 줄 선 차례를 띄우기 직전에 묻는다. 채팅을 PostgreSQL에 두는 PC는 여기서 저장소의 시작 허가를 받는다. 없으면 바로 띄운다. */
@@ -214,6 +218,7 @@ export class BotRunner {
   private readonly rateWaits = new Map<string, { nextProbeAt: number; probing: boolean }>();
   /** 수동 재시도·계정 전환·토큰 충전 확인으로 즉시 다시 띄울 실행 ID. */
   private readonly manualResumes = new Set<string>();
+  private readonly inventoryChats = new Map<string, InventoryChat>();
   /** 방금 끝난 차례에서 지킴이가 닫은 물음. 답을 전한 직후 차례가 끝나도 그 답이 닿았는지 알 수 있게 잠깐 둔다. */
   private readonly settledAsks = new Map<string, Map<string, ClosedAsk>>();
   /** 이 서버가 워밍 대상으로 띄운 지킴이들. */
@@ -267,6 +272,8 @@ export class BotRunner {
     this.timer = null;
     for (const entry of this.live.values()) this.save(entry, true);
     this.live.clear();
+    for (const chat of this.inventoryChats.values()) chat.close();
+    this.inventoryChats.clear();
     this.rateWaits.clear();
     this.manualResumes.clear();
     // 다시 뜬 서버는 앞서 쉬던 지킴이를 다시 쓰지 않는다. 그 지킴이들은 쉬는 시간이 지나면 스스로 끝난다.
@@ -320,6 +327,10 @@ export class BotRunner {
       const failed = this.store.updateRun(created.id, { state: "failed", endedAt: this.now(), error: `실행을 준비하지 못했습니다: ${(error as Error).message}` })!;
       return failed;
     }
+    if (input.inventorySaid !== undefined && this.options.inventoryEnvironment && created.kind === "chat" && created.threadId &&
+        !created.deliveryId && !created.scope?.room && input.bot.level === "full") {
+      this.inventoryChats.set(created.id, new InventoryChat(dir, created.id, created.botId, this.options.inventoryEnvironment, input.inventorySaid));
+    }
     this.pump();
     return this.store.run(created.id) ?? created;
   }
@@ -365,13 +376,15 @@ export class BotRunner {
   }
 
   /** 도는 차례에 말을 더한다. 봇은 지금 하는 걸음이 끝나면 읽는다. 이미 끝났으면 false다. */
-  say(runId: string, text: string, images: readonly string[] = []): boolean {
+  say(runId: string, text: string, images: readonly string[] = [], said?: string): boolean {
     const run = this.store.run(runId);
     if (!run || !this.store.isLive(run)) return false;
     const line = images.length && this.settings(run)?.engine === "codex"
       ? `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] }, images: [...images], parent_tool_use_id: null })}\n`
       : userLine(text);
-    return this.tell(runId, line);
+    const sent = this.tell(runId, line);
+    if (sent) this.inventoryChats.get(runId)?.steer(said ?? "");
+    return sent;
   }
 
   /**
@@ -387,6 +400,11 @@ export class BotRunner {
     if (!ask) return null;
     const error = chatAnswerError(ask, input, this.now());
     if (error) return { error };
+    if (this.inventoryChats.get(runId)?.answer(entry.engine.progress.asks, input, this.now())) {
+      entry.dirty = true;
+      this.save(entry, true);
+      return { ask, confirm: false };
+    }
     if (!entry.managed) return input.kind !== "question" && this.reply(entry, ask.id, input.answer) ? { ask, confirm: false } : null;
     // 줄 파일에 적는 것은 접수다. 지킴이가 처음 온 맞는 답만 CLI에 전하고 닫는다. 그때까지 이 물음은 화면에서 숨기고 다시 답하지 못하게 한다.
     if (!this.tell(runId, answerLine(input))) return null;
@@ -436,6 +454,8 @@ export class BotRunner {
   }
 
   private dropControl(runId: string) {
+    this.inventoryChats.get(runId)?.close();
+    this.inventoryChats.delete(runId);
     const file = controlFile(this.options.botsDirectory, runId);
     for (const target of [file, file + ".cursor", closedControl(file), mcpFile(this.options.botsDirectory, runId), sealFile(this.options.botsDirectory, runId)]) { try { rmSync(target, { force: true }); } catch { /* 다음에 지운다 */ } }
   }
@@ -958,7 +978,12 @@ export class BotRunner {
   private advance(entry: Live) {
     const stored = this.store.run(entry.run.id);
     // 다른 프로세스가 이미 끝냈다(멈춤 등).
-    if (!stored || stored.state !== "running") { this.live.delete(entry.run.id); return; }
+    if (!stored || stored.state !== "running") {
+      this.live.delete(entry.run.id);
+      this.inventoryChats.get(entry.run.id)?.close();
+      this.inventoryChats.delete(entry.run.id);
+      return;
+    }
     if (entry.handoff && !this.settleHandoff(entry)) return;
     this.read(entry);
     const progress = entry.engine.progress;
@@ -989,7 +1014,11 @@ export class BotRunner {
       }
     } else entry.finishedSince = null;
     // 지킴이가 물음을 맡는 실행은 답할 시간도 지킴이가 잰다.
-    if (!entry.managed) for (const ask of progress.asks) if (at - ask.at > (this.options.askMs ?? ASK_MS)) this.reply(entry, ask.id, "deny", UNANSWERED);
+    if (!progress.finished && this.inventoryChats.get(entry.run.id)?.poll(progress.asks, at)) {
+      entry.dirty = true;
+      this.save(entry, true);
+    }
+    if (!entry.managed) for (const ask of progress.asks) if (ask.kind !== "question" && at - ask.at > (this.options.askMs ?? ASK_MS)) this.reply(entry, ask.id, "deny", UNANSWERED);
     const age = beatAge(entry.dir, at);
     const starting = age === null && at - (entry.run.startedAt ?? at) < this.staleMs;
     if ((age === null && !starting) || (age !== null && age > this.staleMs)) {

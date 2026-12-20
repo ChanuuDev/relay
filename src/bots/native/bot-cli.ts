@@ -241,7 +241,7 @@ export function botCommands(program: Command, tools: Tools) {
     .action(async (query: string, names: string[], _o, c: Command) => {
       const data = await withBots(c, false, (bots) => {
         const found = resolveBot(bots, query);
-        if (turnBotId()) invalid("스킬 배정은 relay inventory plan으로 검토를 요청하세요.");
+        if (turnBotId()) invalid("스킬 배정은 relay inventory install --file로 채팅에서 요청하거나 plan으로 제안하세요.");
         const assigned = assignSkills(bots.botsDirectory, found.id, names.map((name) => nativeBotSkillName(name)));
         try { ensureHome(bots.botsDirectory, found); } catch { /* 다음 차례 전에 다시 둔다 */ }
         return { schemaVersion: 1 as const, id: found.id, name: found.name, skills: assigned };

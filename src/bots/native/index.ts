@@ -70,6 +70,7 @@ export function createNativeBots(config: Config, db: Database | null, options: N
   };
   const limits = {
     botsDirectory, dataDirectory: config.dataDirectory, launch,
+    inventoryEnvironment: () => adapterRef!.inventoryEnvironment(),
     inventoryDigest: (bot: NativeBot, cwd?: string) => inventoryRun(adapterRef!.inventoryEnvironment(cwd),bot).effective.digest,
     accountEnv: (engine: Parameters<AccountManager["envFor"]>[0]) => accounts.envFor(engine),
     accountMeta: (engine: Parameters<AccountManager["activeAccountLabel"]>[0]) => accounts.activeAccountLabel(engine),

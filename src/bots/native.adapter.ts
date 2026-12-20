@@ -52,6 +52,7 @@ type Turn = {
   text: string;
   /** 앞선 대화를 앞에 붙여 다시 보낼 때의 글(맨 앞의 `/스킬`이 통하지 않는다). 없으면 text다. */
   again?: string;
+  said?: string;
   attachments: readonly ChatAttachment[];
   history: ReadonlyArray<{ role: ChatRole; text: string }>;
   limitMs?: number;
@@ -463,6 +464,7 @@ export class NativeBotAdapter implements BotAdapter {
     return this.runner.enqueue({
       ...(turn.runId ? { id: turn.runId } : {}), bot, kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId ?? null, sessionId, resume,
       ...(turn.limitMs ? { limitMs: turn.limitMs } : {}),
+      inventorySaid: turn.said,
       plan: prepare,
     });
   }
@@ -487,6 +489,7 @@ export class NativeBotAdapter implements BotAdapter {
     const acp = usesAcp(this.options.config, bot, turn.kind);
     const allowed = acp ? { permission: false, question: true } : nativeBotAsks(bot, turn.kind), asks = { permission: turn.ask && allowed.permission, question: turn.ask && allowed.question };
     return this.runner.enqueue({
+      inventorySaid: turn.ask ? turn.said : undefined,
       id: turn.runId, bot, ...(turn.scope ? { scope: turn.scope } : {}), kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId, sessionId: tries[0]!.sessionId, resume: tries[0]!.resume,
       ...(limitMs ? { limitMs } : {}),
       plan: (files) => {
@@ -534,7 +537,7 @@ export class NativeBotAdapter implements BotAdapter {
     const limitMs = deliveryId || hasGoal(request.said) ? this.deliveryLimitMs : this.turnLimitMs;
     const run = this.launch({
       ...ready, kind: "chat", threadId: request.threadId, deliveryId, sessionId: known && UUID.test(known) ? known : null, title: request.title,
-      text, again, attachments: request.attachments ?? [], history: request.history, model: request.model, effort: request.effort, ...(limitMs ? { limitMs } : {}),
+      text, again, said: request.said, attachments: request.attachments ?? [], history: request.history, model: request.model, effort: request.effort, ...(limitMs ? { limitMs } : {}),
     });
     if (run.id === undefined || run.state === "failed") return { state: "failed", error: run.error ?? "봇을 시작하지 못했습니다." };
     return { state: "working", externalRef: this.ref(run) };
@@ -576,7 +579,7 @@ export class NativeBotAdapter implements BotAdapter {
     if (bot.level !== "full" && request.attachments.some((item) => item.path || item.kind === "chat")) return { ok: false, error: "답하는 중에는 파일·그림·폴더·채팅을 붙일 수 없습니다. 답이 끝난 뒤에 보내 주세요." };
     const { again } = await this.worded(bot, request.text, request.said, run.bot ? this.store.bot(run.botId) ? botHome(this.options.botsDirectory, run.botId) : undefined : undefined);
     const images = request.attachments.flatMap((item) => (item.kind === "image" && item.path ? [item.path] : []));
-    return this.runner.say(run.id, again, images) ? { ok: true } : { ok: false, error: "답이 방금 끝났습니다. 다시 보내 주세요." };
+    return this.runner.say(run.id, again, images, request.said) ? { ok: true } : { ok: false, error: "답이 방금 끝났습니다. 다시 보내 주세요." };
   }
 
   async chatAnswer(request: BotChatSyncRequest, input: ChatAnswerInput): Promise<{ ok: boolean; error?: string }> {

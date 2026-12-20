@@ -1,0 +1,6 @@
+interface:
+  display_name: "Relay Inventory"
+  short_description: "채팅에서 스킬, MCP, CLI를 등록하고 봇에 배정합니다."
+  default_prompt: "$relay-inventory로 요청한 도구를 확인하고 채팅에서 등록해 주세요."
+policy:
+  allow_implicit_invocation: true

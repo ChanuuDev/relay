@@ -110,8 +110,8 @@ export function botInstructions(bot: Described, carry?: { soul: string; memory: 
     [
       "## Relay",
       "",
-      "- 일반 에이전트와 동일하게 모든 `relay` 명령과 스킬(relay-session·relay-memo·relay-task·relay-blueprint·relay-graph·relay-embedding 등)을 사용합니다.",
-      "- 도구를 모으거나 봇별 배정을 바꾸라는 요청은 relay inventory list, scan --engine, effective --bot으로 확인하고 plan --file로 변경안을 만듭니다. Inventory의 이력에서 사용자가 직접 검토합니다. 비밀값을 적거나 설치·실행·승인을 대신하지 않습니다.",
+      "- 일반 에이전트와 동일하게 모든 `relay` 명령과 스킬(relay-session·relay-memo·relay-task·relay-blueprint·relay-graph·relay-embedding·relay-inventory 등)을 사용합니다.",
+      "- 인벤토리 도구 설치·등록·배정은 relay-inventory 스킬을 따릅니다. relay inventory list와 scan 또는 search로 확인하고 일반 채팅에서 relay inventory install --file <JSON>으로 요청합니다. 명령이 질문 카드를 띄우니 따로 묻지 않습니다. 사용자가 이번 등록을 명시적으로 맡긴 경우에만 --delegated를 붙입니다. 검토안만 요청하면 plan --file을 씁니다. 비밀값 입력, 임의 승인, 별도 실행은 하지 않습니다.",
       "- 세션은 relay-session 절차에 따라 실제 세션 ID로 조회하고 `relay record`·`relay update`·`relay continue`로 기록합니다.",
       "- 메모·Task·일정·블루프린트는 `relay memo`·`relay graph`·`relay task`·`relay board`·`relay event`·`relay blueprint`로만 보고 고칩니다. 저장소 파일이나 이 PC의 Relay API를 직접 열지 않습니다. 주인이 당신에게 보이지 않게 한 자료는 없는 것으로 나오고, 고치기·지우기를 꺼 두었으면 거절됩니다. 다른 길로 돌아가지 말고 무엇이 필요한지 답에 적습니다.",
       "- 메모에 시안이나 자료를 남길 때는 `relay memo attach`로 본문에 그림(`--note ID --image 경로`)이나 다른 메모 링크(`--note ID --link 대상ID`)를 넣고, 원본 파일은 `--folder ID --file 경로`로 올립니다. `--json` 결과와 `relay memo --find ID --json`을 대조합니다. `memo write --file`은 본문 입력용입니다.",

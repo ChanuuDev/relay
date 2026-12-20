@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { expectTyped, env, launch, ready, root, spawnEnv, stop, useRelayServer } from "./web-helpers";
+import { expectTyped, env, cli, launch, ready, root, spawnEnv, stop, useRelayServer } from "./web-helpers";
 
 // Relay 내장 봇의 화면. 진짜 Claude Code 대신 가짜 에이전트(tests/fixtures/native-bot/fake-agent.ts)를 돌린다.
 // 보낸 말에 #slow·#denied·#crash·#ask·#more가 있으면 그 장면을 흉내 낸다.
@@ -132,6 +132,41 @@ test("Relay 봇: 화면에서 봇을 만들어 채팅하고, 걸음과 비용을
   await expect(again.locator(".chat-msg")).toHaveCount(4);
   await expect(again.locator(".chat-bot-name", { hasText: BOT })).toBeVisible({ timeout: 20_000 });
   expect(errors).toEqual([]);
+});
+
+test("모바일 인벤토리 질문으로 취소·등록하고 명시한 다음 도구는 바로 위임한다", async ({ page }) => {
+  await ready(page);
+  const { chat, input } = await makeBot(page);
+  await page.setViewportSize({ width: 390, height: 780 });
+  const card = chat.locator('.chat-ask[data-kind="question"]');
+  const list = () => cli(["inventory", "list"]);
+  const submit = async (name: string, text: string) => {
+    const folder = path.join(env.dir, name);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, "SKILL.md"), "---\nname: " + name + "\ndescription: Test\n---\n");
+    writeFileSync(path.join(env.dir, "chat-install.json"), JSON.stringify({
+      baseRevision: list().revision, operations: [{ op: "manual", kind: "skill", name, value: folder }],
+    }));
+    await input.fill(text);
+    await chat.getByRole("button", { name: "보내기", exact: true }).click();
+  };
+  for (const accept of [false, true]) {
+    await submit("chat-tool", "등록해 줘 #inventory");
+    await expect(card.locator("legend")).toContainText("chat-tool", { timeout: 15000 });
+    expect(list().revision).toBe(0);
+    const send = card.getByRole("button", { name: "답변 보내기" });
+    await expect(send).toBeInViewport();
+    await card.getByRole("radio", { name: accept ? "등록하기" : "취소" }).check();
+    await send.click();
+    await expect(chat.locator('.chat-msg[data-role="assistant"]').last()).toContainText(accept ? "inventory-applied" : "inventory-cancelled");
+    await expect(card).toHaveCount(0);
+    expect(list().revision).toBe(accept ? 1 : 0);
+  }
+  expect(list().history[0].approval).toBe("chat");
+  await submit("chat-draw", "chat-draw 알아서 설치해줘");
+  await expect.poll(() => list().revision, { timeout: 12000 }).toBe(2);
+  expect(list().history[0].approval).toBe("delegated");
+  await expect(card).toHaveCount(0);
 });
 
 test("전체 액세스 Codex 비동기 질문에 선택하거나 직접 입력해 같은 차례에 답한다", async ({ page }, testInfo) => {
