@@ -352,7 +352,6 @@ function Main() {
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
   }, [mode]);
-  useEffect(() => { window.addEventListener("storage", followViewMode); return () => window.removeEventListener("storage", followViewMode); }, []);
   return shell === "mobile" ? <MobileRoot /> : <App />;
 }
 
@@ -444,6 +443,11 @@ function BrowserGate() {
 }
 
 /** 주소가 별도 창이면 그 앱만, 아니면 바탕화면 전체를 그린다. */
-const Screen = () => (popoutApp ? <PopoutShell app={popoutApp} /> : <Main />);
+function Screen() {
+  const appGlass = useViewMode((state) => state.appGlass);
+  useLayoutEffect(() => { document.documentElement.toggleAttribute("data-app-glass", appGlass); }, [appGlass]);
+  useEffect(() => { window.addEventListener("storage", followViewMode); return () => window.removeEventListener("storage", followViewMode); }, []);
+  return popoutApp ? <PopoutShell app={popoutApp} /> : <Main />;
+}
 
 createRoot(document.getElementById("root")!).render(<StrictMode><QueryClientProvider client={queryClient}><TooltipProvider delayDuration={250}>{browserMode ? <BrowserGate /> : <Screen />}<TauriCaption /></TooltipProvider></QueryClientProvider></StrictMode>);

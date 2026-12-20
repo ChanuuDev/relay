@@ -60,7 +60,8 @@ export class RemoteChatService implements ChatApiService {
 
   async bots(refresh = false): Promise<ChatBotsResponse> {
     const [data, peers] = await Promise.all([this.options.registry.chatBots(refresh), peerBots(this.link)]);
-    const items = [...data.items, ...peers.filter((bot) => !this.options.store.bot(bot.id)).map(peerTarget)];
+    const own = this.link.deviceName ? data.items.map(bot => ({ ...bot, deviceName: this.link.deviceName })) : data.items;
+    const items = [...own, ...peers.filter((bot) => !this.options.store.bot(bot.id)).map(peerTarget)];
     return { ...data, items, routingVersion: CHAT_ROUTING_VERSION };
   }
 

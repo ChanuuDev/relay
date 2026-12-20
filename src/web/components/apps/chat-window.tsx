@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowDown, ArrowRight, AtSign, Bot, Check, ChevronDown, 
 import { Popover } from "radix-ui";
 import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAnswerInput, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
+import { ChatSections } from "./chat-sections";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
@@ -25,7 +26,7 @@ import { useChatStage } from "../../lib/chat-stage";
 import { canSwitch, useRoute } from "../../lib/chat-route";
 import { EngineMark, SCOPE_LABELS } from "./chat-agent-select";
 import { withParticle } from "../../lib/format";
-import { agoOf, AskingMark, BotMark, openBotSettings, useBotDialog, useBotTrouble, useListedBots } from "./chat-bots";
+import { agoOf, AskingMark, BotMark, openBotSettings, useBotDialog, useListedBots } from "./chat-bots";
 import { excludedText, HandoffPreview } from "./chat-handoff-preview";
 import { ChatComposer, prefillRequest, useComposer, useFileDrop } from "./chat-composer";
 import { BotSettingsDialog } from "./chat-bot-settings";
@@ -244,14 +245,14 @@ function ChatSidebar() {
   const offline = useChat((state) => state.offline);
   const [refreshing, setRefreshing] = useState(false);
   const canMake = useNativeBots((state) => canConfigureBots && state.available === true && !offline);
-  const { listed, owned, engines } = useListedBots();
+  const { listed } = useListedBots();
   // 스페이스가 있는 저장소에서는 스페이스에 넣지 않은 채팅만 봇별로 보인다(미분류).
   const spaced = useSpaces((state) => state.supported === true);
   const loose = useMemo(() => (spaced ? threads.filter((thread) => !thread.spaceId) : threads), [threads, spaced]);
   const groups = useMemo(() => groupThreads(listed, loose, botsLoaded), [listed, loose, botsLoaded]);
-  const broken = useBotTrouble(owned, engines);
+  const recent = useMemo(() => [...threads].sort((a, b) => b.lastMessageAt - a.lastMessageAt).slice(0, 30), [threads]);
   const make = () => useBotDialog.getState().open({ mode: "create" });
-  const troubled = status === "offline" || status === "away" || broken.length > 0;
+  const troubled = status === "offline" || status === "away";
 
   async function refresh() {
     setRefreshing(true);
@@ -259,9 +260,10 @@ function ChatSidebar() {
   }
 
   return <aside className="chat-sidebar material-chrome" aria-label="봇과 지난 채팅" tabIndex={-1}>
-    {spaced && <SpaceSection activeThread={view.kind === "thread" ? view.id : null} activeSpace={view.kind === "space" ? view.id : null} />}
+    <ChatSections spaces={spaced && <SpaceSection activeThread={view.kind === "thread" ? view.id : null} activeSpace={view.kind === "space" ? view.id : null} />}
+    bots={<>
     <div className="chat-sidebar-head">
-      <span data-tooltip={spaced ? "스페이스에 넣지 않은 채팅" : undefined}>{spaced ? "미분류" : "봇"}</span>
+      <span>봇 목록</span>
       <div className="chat-sidebar-tools">
         {canMake && <button type="button" className="chat-icon-button" aria-label="봇 만들기" data-tooltip="Relay 봇 만들기" onClick={make}><Plus aria-hidden="true" /></button>}
         <button type="button" className="chat-icon-button" aria-label="봇 목록 새로 고침" data-tooltip="봇 목록 새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
@@ -281,8 +283,23 @@ function ChatSidebar() {
         <Button type="button" variant="outline" size="xs" onClick={() => openApp("blueprint")}>블루프린트 열기</Button>
       </>)}
     </div>}
+    </>}
+    recent={<>
+      <div className="chat-sidebar-head"><span>최근 대화</span></div>
+      <ul className="chat-recent" aria-label="최근 대화">
+        {recent.map((thread) => <li key={thread.id}>
+          <button type="button" className="chat-thread" aria-current={view.kind === "thread" && thread.id === view.id ? "true" : undefined}
+            data-tooltip={thread.targetName + "\n" + (thread.preview || thread.title)} onClick={() => useChat.getState().select(thread.id)}>
+            <span className="chat-thread-title">{thread.title || thread.targetName}</span>
+            {thread.asking ? <AskingMark /> : thread.state !== "idle" ? <span className="chat-dot" data-state={thread.state} aria-label={thread.state === "working" ? "생각 중" : "실패"} />
+              : <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>}
+          </button>
+        </li>)}
+        {!recent.length && <li className="chat-threads-empty">아직 대화가 없습니다</li>}
+      </ul>
+    </>} />
     <div className="notes-footer chat-footer">
-      <span data-tooltip={broken[0]}>{status === "offline" ? "서버 연결 대기" : status === "away" ? "PC 연결 대기" : broken.length ? broken[0] : `${pc ? `${pc.name} · ` : ""}봇 ${listed.length}개 · 채팅 ${threads.length}개`}</span>
+      <span>{status === "offline" ? "서버 연결 대기" : status === "away" ? "PC 연결 대기" : `${pc ? `${pc.name} · ` : ""}봇 ${listed.length}개 · 채팅 ${threads.length}개`}</span>
       <span className="chat-footer-dot" data-state={troubled ? "warn" : "ok"} aria-hidden="true" />
     </div>
   </aside>;
@@ -299,10 +316,10 @@ function BotGroup({ group, open, activeThread, drafting }: { group: ChatGroup; o
       <button type="button" className="chat-bot-toggle" aria-expanded={open} aria-controls={listId} onClick={() => useChat.getState().toggle(bot.id)}
         data-tooltip={missing ? "봇 목록에 없는 봇입니다. 지난 채팅은 볼 수 있습니다." : bot.description || bot.name}>
         <BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={22} />
-        <span className="chat-bot-name">{bot.name}{bot.deviceName && ` · ${bot.deviceName}`}</span>
+        <span className="chat-bot-name">{bot.name}{bot.deviceName && <small className="chat-device" title={bot.deviceName}>{bot.deviceName}</small>}</span>
         {asking ? <AskingMark /> : working && <span className="chat-dot" data-state="working" aria-label="생각 중..." />}
         {bot.status === "paused" && <span className="chat-bot-tag">{relayBot ? "꺼짐" : "일시 중지"}</span>}
-        {relayBot && bot.status === "offline" && <span className="chat-bot-tag" data-tone="warn">쓸 수 없음</span>}
+        {(missing || bot.status === "offline") && <span className="chat-dot" data-state="warn" role="img" aria-label="에이전트 연결 확인" data-tooltip={missing ? "봇을 찾을 수 없습니다" : `${bot.agent || bot.name} 실행 상태를 확인하세요`} />}
         <ChevronDown className="chat-bot-chevron" aria-hidden="true" />
       </button>
       {relayBot && canConfigureBots && <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${bot.name} 설정`} data-tooltip="봇 설정: 권한·폴더·성격·기억·예약" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
@@ -522,8 +539,8 @@ const replyExtensions = markdownExtensions({
 }, "");
 
 /** 봇의 답 한 편. 글이 같으면 다시 그리지 않는다(목록이 1초마다 새로 그려져도 그림과 펼친 접기가 유지된다). */
-const ReplyBody = memo(function ReplyBody({ text }: { text: string }) {
-  const content = useMemo(() => resolveLocalPaths(text), [text]);
+const ReplyBody = memo(function ReplyBody({ text, deviceId }: { text: string; deviceId?: string }) {
+  const content = useMemo(() => resolveLocalPaths(text, deviceId), [text, deviceId]);
   const [failure, setFailure] = useState<{ url: string; retry: boolean } | null>(null);
   const pending = useRef<{ url: string } | null>(null);
   useEffect(() => () => { pending.current = null; }, [content]);
@@ -1030,7 +1047,7 @@ export function RoomReply({ message, steps, historyAt, name, tag, actions, unsur
         : <AskCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} always={!engine || !ownEngine || engine === ownEngine} />)}</ul>}
     {!history && unsure && threadId && <UnsureCard threadId={threadId} text={message.error} />}
     {!history && !pending && <>
-      {message.text ? <ReplyBody text={message.text} /> : message.state === "done" ? <p className="chat-silent">봇이 답을 남기지 않았습니다.</p> : null}
+      {message.text ? <ReplyBody text={message.text} deviceId={message.deviceId} /> : message.state === "done" ? <p className="chat-silent">봇이 답을 남기지 않았습니다.</p> : null}
       <AttachmentChips items={message.attachments} />
       {message.state === "failed" && <div className="chat-error" role={halted ? "status" : "alert"} data-tone={halted ? "stopped" : undefined}>
         {halted ? <CircleStop aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
@@ -1087,7 +1104,7 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
       {message.activity!.asks!.map((ask) => ask.kind === "question" ? <QuestionCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} />
         : <AskCard key={ask.id} ask={ask} threadId={threadId} engine={askEngine} always={!engine || !ownEngine || engine === ownEngine} />)}</ul>}
     {!pending && <>
-      {message.text ? <ReplyBody text={message.text} /> : message.state === "done" ? <p className="chat-silent">봇이 답을 남기지 않았습니다.</p> : null}
+      {message.text ? <ReplyBody text={message.text} deviceId={message.deviceId ?? thread?.deviceId} /> : message.state === "done" ? <p className="chat-silent">봇이 답을 남기지 않았습니다.</p> : null}
       {unsure && threadId ? <UnsureCard threadId={threadId} text={message.error} /> : message.state === "failed" && <div className="chat-error" role={halted ? "status" : "alert"} data-tone={halted ? "stopped" : undefined}>
         {halted ? <CircleStop aria-hidden="true" /> : <AlertTriangle aria-hidden="true" />}
         <span>{message.error || "답을 받지 못했습니다."}</span>

@@ -29,6 +29,24 @@ export class DevicesService {
     return { schemaVersion: 1, device: DevicesService.toInfo(row), created: true };
   }
 
+  async rename(userId: string, deviceId: string | null, body: unknown) {
+    if (!deviceId) throw new RelayError("FORBIDDEN", "등록된 PC에서만 이름을 바꿀 수 있습니다.", 2, 403);
+    if (!body || typeof body !== "object" || Object.keys(body).length !== 1 || !("name" in body)) {
+      throw new RelayError("INVALID_ARGUMENT", "장치 이름만 입력하세요.");
+    }
+    const name = text(body.name, "name", 100).trim();
+    if (!name || /[\r\n]/.test(name)) throw new RelayError("INVALID_ARGUMENT", "장치 이름을 한 줄로 입력하세요.");
+    return this.db.transaction(async (tx) => {
+      const matching = await tx.select({ id: schema.devices.id }).from(schema.devices)
+        .where(and(eq(schema.devices.userId, userId), eq(schema.devices.name, name)));
+      if (matching.some(row => row.id !== deviceId)) throw new RelayError("INVALID_ARGUMENT", "다른 장치에서 이미 쓰는 이름입니다.", 2, 409);
+      const [row] = await tx.update(schema.devices).set({ name })
+        .where(and(eq(schema.devices.userId, userId), eq(schema.devices.id, deviceId))).returning();
+      if (!row) throw new RelayError("NOT_FOUND", "장치를 찾을 수 없습니다.", 3, 404);
+      return { schemaVersion: 1, device: DevicesService.toInfo(row) };
+    });
+  }
+
   async list(userId: string): Promise<DeviceList> {
     const rows = await this.db.select().from(schema.devices).where(eq(schema.devices.userId, userId)).orderBy(desc(schema.devices.createdAt));
     return { schemaVersion: 1, items: rows.map(DevicesService.toInfo) };

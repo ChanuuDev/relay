@@ -9,7 +9,7 @@ export type ListData<T = Session> = { schemaVersion: number; items: T[]; page: P
 export type DetailData = { schemaVersion: number; session: Session; parentSession: BriefSession | null; childrenPage: Page };
 export type ChainData = { schemaVersion: number; sessionId: string; items: ChainNode[]; truncated: boolean };
 /** mode가 browser면 원격 서버가 내려준 화면을 브라우저로 직접 연 것이다(lib/browser-mode.ts). */
-export type HealthData = { stage?: { candidate: string; generation?: string; takenAt?: string | null; checks: import("../../stage/status").Checks }; schemaVersion: number; dataDirectory: string; databasePath: string; appVersion: string; build?: string; mode?: "local" | "remote" | "browser"; storage?: { general: string; chat: string } | null; remote?: { url: string; reachable: boolean; latencyMs?: number; outbox: { pending: number; failed: number } } };
+export type HealthData = { stage?: { candidate: string; generation?: string; takenAt?: string | null; checks: import("../../stage/status").Checks }; schemaVersion: number; dataDirectory: string; databasePath: string; appVersion: string; build?: string; mode?: "local" | "remote" | "browser"; storage?: { general: string; chat: string } | null; remote?: { url: string; deviceName?: string; deviceId?: string; reachable: boolean; latencyMs?: number; outbox: { pending: number; failed: number } } };
 export type HistoryData = ListData<SessionUpdate>;
 
 focusManager.setEventListener((handleFocus) => {

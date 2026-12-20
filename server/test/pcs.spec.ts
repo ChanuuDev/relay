@@ -18,6 +18,18 @@ describe("PC 파일 중계", () => {
   });
   afterEach(async () => { await t.close(); });
 
+  test("장치 이름만 변경하고 기기 ID와 다른 장치의 이름을 유지한다", async () => {
+    const other = (await t.post("/api/v1/devices/register", { name: "second" }).expect(200)).body.device.id;
+    const rename = (name: string) => t.post("/api/v1/devices/rename", { name }).set("X-Relay-Device", device);
+    await t.post("/api/v1/devices/rename", { name: "new" }).expect(403);
+    await rename("second").expect(409);
+    await rename(" ").expect(400);
+    expect((await rename(" 작업실 ").expect(200)).body.device).toMatchObject({ id: device, name: "작업실" });
+    expect((await t.get("/api/v1/pcs").expect(200)).body.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: device, name: "작업실" }), expect.objectContaining({ id: other, name: "second" }),
+    ]));
+  });
+
   const poll = (wait = 5, features?: string) => {
     const request = t.get(`/api/v1/agent/next?wait=${wait}`).set("X-Relay-Device", device);
     return start(features === undefined ? request : request.set("X-Relay-Features", features));

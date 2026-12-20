@@ -373,11 +373,26 @@ export class ChatExecutor {
     void this.flush(entry);
   }
 
+  private async openAttachments(input: readonly ChatAttachment[]) {
+    const shown = this.options.files.show(input).map(item => ({ ...item }));
+    for (const item of shown) {
+      if (item.kind !== "image" || !item.path?.startsWith("relay-device://")) continue;
+      try {
+        const bytes = await this.link.readImage(item);
+        if (bytes) {
+          const saved = this.options.uploads.save({ name: item.name, type: item.type ?? "", data: bytes.toString("base64") });
+          Object.assign(item, { path: saved.path, type: saved.type, size: saved.size });
+        }
+      } catch { /* 원본 PC에 닿지 않으면 아래에서 열 수 없는 첨부로 표시한다. */ }
+    }
+    return this.options.files.open(shown);
+  }
+
   /** 봇이 읽을 글. 저장소에는 사람이 쓴 말만 있고, 안내와 첨부 줄은 여기서 붙인다. */
   private async composed(plan: ExecutionPlan): Promise<{ text: string; attachments: ChatAttachment[] }> {
     // 주인이 이 봇에게서 제외한 자료는 사용자가 붙였어도 건네지 않는다.
     const visible = plan.botId ? await this.options.adapter.visible(plan.botId, plan.attachments) : { attachments: plan.attachments, note: "" };
-    const { items, missing } = this.options.files.open(visible.attachments);
+    const { items, missing } = await this.openAttachments(visible.attachments);
     const attachments = await Promise.all(items.map((item) => this.exported(plan.threadId, item)));
     const note = missing.length ? `\n\n(이 PC에서 열 수 없는 첨부입니다: ${missing.join(", ")})` : "";
     const text = composeChatMessage({ text: plan.text, attachments, memoLinks: plan.memoLinks }, { first: plan.kind === "chat" && plan.first && !plan.deliveryId }) + note + visible.note;
@@ -646,7 +661,7 @@ export class ChatExecutor {
       const live = run && isLiveRun(run) ? run : null;
       if (!entry.external && !live) return over;
       const visible = live ? await this.options.adapter.visible(live.botId, control.attachments ?? []) : { attachments: control.attachments ?? [], note: "" };
-      const { items, missing } = this.options.files.open(visible.attachments);
+      const { items, missing } = await this.openAttachments(visible.attachments);
       const bot = live ? this.runner.settings(live) : null;
       const skipExport = !entry.external && bot !== null && bot.level !== "full" && items.some((item) => item.path || item.kind === "chat");
       const attachments = skipExport ? items : await Promise.all(items.map((item) => this.exported(control.threadId, item)));

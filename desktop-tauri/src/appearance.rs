@@ -78,20 +78,16 @@ pub fn initialize(window: &WebviewWindow) {
     }
     let Ok(handle) = window.hwnd() else { return };
     let hwnd = HWND(handle.0);
-    // Windows 11 22H2 이전에는 이 속성을 지원하지 않는다. 실패 시 웹 배경을 유지한다.
-    if !set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE.0 as u32) {
-        return;
-    }
+    // 구형 Windows에서도 시스템 배경 속성과 별개로 아크릴을 적용할 수 있다.
+    let backdrop = set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE.0 as u32);
     let margins = MARGINS {
         cxLeftWidth: -1,
         cxRightWidth: -1,
         cyTopHeight: -1,
         cyBottomHeight: -1,
     };
-    if unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) }.is_err() {
-        return;
-    }
-    if accent(hwnd, true) {
+    let extended = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) }.is_ok();
+    if accent(hwnd, true) || !backdrop || !extended {
         return;
     }
     set(

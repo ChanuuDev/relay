@@ -45,6 +45,11 @@ describe("채팅 답의 이 PC 경로", () => {
     expect(resolveLocalPaths('<img src="C:\\work\\a.png" width="200">')).toBe(`<img src="${url("C:\\work\\a.png")}" width="200">`);
   });
 
+  test("다른 PC에서 만든 답변의 그림만 원본 장치로 연결한다", () => {
+    const file = "C:/docs/test.png";
+    expect(resolveLocalPaths(`![그림](${file}) [파일](${file})`, "dev_test"))
+      .toBe(`![그림](${localFileUrl(file)}&device=dev_test) [파일](${localFileUrl(file)})`);
+  });
   test("웹 주소·상대 주소·코드 안의 경로는 그대로 둔다", () => {
     const untouched = [
       "![a](https://example.com/a.png) [b](./docs/b.md) [c](#top)",

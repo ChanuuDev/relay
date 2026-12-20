@@ -55,22 +55,23 @@ const IMAGE = new RegExp(String.raw`!\[([^\]\n]*)\]\(\s*${TARGET}${TITLE}\s*\)`,
 const LINK = new RegExp(String.raw`(?<!!)\[([^\]\n]+)\]\(\s*${TARGET}${TITLE}\s*\)`, "g");
 const HTML_IMAGE = /(<img\b[^>]*?\bsrc\s*=\s*)(["'])(.*?)\2/gi;
 
-function rewrite(part: string): string {
+function rewrite(part: string, deviceId?: string): string {
+  const imageUrl = (file: string) => localFileUrl(file) + (deviceId ? `&device=${encode(deviceId)}` : "");
   const swap = (bang: string) => (whole: string, label: string, target: string, title?: string) => {
     const filePath = localPathOf(target);
-    return filePath ? `${bang}[${label}](${localFileUrl(filePath)}${title ?? ""})` : whole;
+    return filePath ? `${bang}[${label}](${bang ? imageUrl(filePath) : localFileUrl(filePath)}${title ?? ""})` : whole;
   };
   return part
     .replace(IMAGE, swap("!"))
     .replace(LINK, swap(""))
     .replace(HTML_IMAGE, (whole, head: string, quote: string, source: string) => {
       const filePath = localPathOf(source);
-      return filePath ? `${head}${quote}${localFileUrl(filePath)}${quote}` : whole;
+      return filePath ? `${head}${quote}${imageUrl(filePath)}${quote}` : whole;
     });
 }
 
 /** 답의 Markdown에서 이 PC 절대 경로의 그림·링크를 파일 내용 주소로 바꾼다. 코드 블록과 `코드` 안은 건드리지 않는다. */
-export function resolveLocalPaths(markdown: string): string {
+export function resolveLocalPaths(markdown: string, deviceId?: string): string {
   if (!/[\\/]/.test(markdown)) return markdown;
   let fence: string | null = null;
   return markdown.split("\n").map((line) => {
@@ -82,6 +83,6 @@ export function resolveLocalPaths(markdown: string): string {
     if (mark) { fence = mark; return line; }
     if (!line.includes("](") && !/<img\b/i.test(line)) return line;
     // 홀수 번째 조각이 `코드`다.
-    return line.split(/(`+[^`]*`+)/).map((part, index) => (index % 2 ? part : rewrite(part))).join("");
+    return line.split(/(`+[^`]*`+)/).map((part, index) => (index % 2 ? part : rewrite(part, deviceId))).join("");
   }).join("\n");
 }

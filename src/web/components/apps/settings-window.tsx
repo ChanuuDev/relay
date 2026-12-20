@@ -2,6 +2,7 @@ import { nativeDesktop, relayIcon } from "../../lib/environment";
 import { useState, type ChangeEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, LogOut, Plus, X } from "lucide-react";
+import { Input } from "../ui/input";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { NativeSelect, NativeSelectOption } from "../ui/native-select";
@@ -90,6 +91,34 @@ export function SettingsWindow({ health, healthError, connection }: {
   </Window>;
 }
 
+function DeviceName({ name }: { name: string }) {
+  const [draft, setDraft] = useState(name);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const client = useQueryClient();
+  async function save() {
+    if (saving || !draft.trim() || draft.trim() === name) return;
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch("/api/v1/devices/rename", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: draft.trim() }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error?.message ?? "장치 이름을 변경하지 못했습니다.");
+      await client.invalidateQueries({ queryKey: ["relay", "/api/v1/health"] });
+      void useChat.getState().refreshBots(true);
+    } catch (err) { setError(err instanceof Error ? err.message : "저장하지 못했습니다."); }
+    finally { setSaving(false); }
+  }
+  return <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
+    <div className="settings-row">
+      <label htmlFor="device-name">내 장치명</label>
+      <Input className="min-w-0 flex-1" id="device-name" maxLength={100} value={draft} disabled={saving} onChange={(event) => setDraft(event.target.value)} />
+      <Button type="submit" size="sm" disabled={saving || !draft.trim() || draft.trim() === name}>{saving ? "저장 중…" : "저장"}</Button>
+    </div>
+    {error && <p role="alert" className="settings-alert">{error}</p>}
+  </form>;
+}
+
 /** 이 PC의 저장소(로컬 모드) 또는 이 PC가 이어진 원격 서버. */
 function StorageInfo({ health, healthError, connection }: { health?: HealthData; healthError: Error | null; connection: Connection }) {
   const openServer = (window as Window & { relayPreview?: { serverSettings?: () => void } }).relayPreview?.serverSettings;
@@ -102,6 +131,7 @@ function StorageInfo({ health, healthError, connection }: { health?: HealthData;
       <div className="settings-row"><span>모드</span><Badge variant="outline">{health?.mode === "remote" ? "원격" : "로컬"}</Badge>
         {openServer && <Button size="sm" variant="outline" onClick={openServer}>서버 설정</Button>}
       </div>
+      {health?.mode === "remote" && health.remote?.deviceId && <DeviceName key={health.remote.deviceName} name={health.remote.deviceName ?? ""} />}
       {health?.remote && <div className="settings-row"><span>원격 연결</span><span>{health.remote.reachable ? `연결됨 (${health.remote.latencyMs ?? 0}ms)` : "연결 끊김"} · 대기 {health.remote.outbox.pending}건 · 실패 {health.remote.outbox.failed}건</span></div>}
       {health?.mode === "remote" && <div className="settings-row">
         <span>채팅 저장소</span>

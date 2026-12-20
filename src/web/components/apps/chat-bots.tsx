@@ -36,8 +36,7 @@ export function useListedBots() {
 
 /** 봇을 쓸 수 없는 까닭들. 없으면 빈 배열이다. */
 export function useBotTrouble(owned: ReturnType<typeof useListedBots>["owned"], engines: ReturnType<typeof useListedBots>["engines"]) {
-  const adapters = useChat((state) => state.adapters);
-  const broken = adapters.filter((adapter) => !adapter.ok && adapter.reason && adapter.id === "orca").map((adapter) => adapter.reason!);
+  const broken: string[] = [];
   const idle = (engines ?? []).find((item) => !item.ok && owned.some((bot) => !bot.peer && bot.engine === item.engine && bot.enabled));
   if (idle) broken.unshift(idle.reason ?? `${NATIVE_BOT_ENGINE_OBJECTS[idle.engine]} 쓸 수 없습니다.`);
   return broken;

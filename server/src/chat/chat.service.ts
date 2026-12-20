@@ -88,11 +88,13 @@ export class ChatService {
       const [thread] = await tx.select().from(chatThreads).where(oneThread({ userId, id })).limit(1);
       if (!thread) throw notFound();
       const messages = await messagesOf(tx, userId, id);
+      const devices = new Map((await tx.select({ turn: chatDispatch.turnId, device: chatDispatch.deviceId }).from(chatDispatch)
+        .where(and(eq(chatDispatch.userId, userId), eq(chatDispatch.threadId, id)))).map(row => [row.turn, row.device]));
       const handoffs = await handoffsOf(tx, userId, id);
       const turn = await liveTurn(tx, userId, id);
       const dispatch = turn && await dispatchOf(tx, userId, id, turn.id);
       const asking = thread.state === "working" && messages.some((row) => row.state === "working" && row.activity?.asks?.length);
-      return { schemaVersion: 1 as const, revision, thread: threadView(thread, { pending: turn && dispatch ? pendingOf(turn, dispatch.runId) : null, asking }), messages: messages.map((row) => messageView(row, row.turnId ? handoffs.get(row.turnId) : undefined)) };
+      return { schemaVersion: 1 as const, revision, thread: threadView(thread, { pending: turn && dispatch ? pendingOf(turn, dispatch.runId) : null, asking }), messages: messages.map((row) => ({ ...messageView(row, row.turnId ? handoffs.get(row.turnId) : undefined), ...(row.role === "assistant" && row.turnId && devices.has(row.turnId) ? { deviceId: devices.get(row.turnId)! } : {}) })) };
     }, { isolationLevel: "repeatable read", accessMode: "read only" });
   }
 

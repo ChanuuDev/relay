@@ -3,6 +3,8 @@ import { Button } from "../ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { DEFAULT_FONT_SIZE, FONT_SIZES, type FontSize } from "../../lib/font-size";
 import { DEFAULT_PALETTE, TINT_ROLES, TINTS, tintLabel, type TintRole } from "../../lib/palette";
+import { nativeDesktop } from "../../lib/environment";
+import { useViewMode } from "../../lib/view-mode";
 import { useUI } from "../../lib/store";
 import type { Theme } from "../../lib/theme";
 
@@ -11,10 +13,18 @@ const THEMES: { value: Theme; label: string }[] = [{ value: "dark", label: "다�
 /** 설정 → 모양. 차례: 테마 → 주색 → 강조색 → 색상 기본값 복원 → 글자 크기. 고르는 부분은 모바일 설정(mobile/screens/settings.tsx)도 같은 것을 쓴다. */
 export function AppearanceSettings() {
   const palette = useUI((state) => state.palette), setPalette = useUI((state) => state.setPalette);
+  const appGlass = useViewMode((state) => state.appGlass);
   const plain = palette.primary === DEFAULT_PALETTE.primary && palette.highlight === DEFAULT_PALETTE.highlight;
   return <section className="settings-group" id="appearance-settings">
     <h3>모양</h3>
     <ThemeField />
+    {nativeDesktop() && <>
+      <div className="settings-row settings-toggle">
+        <label htmlFor="app-glass">앱 배경으로 유리 효과 내기</label>
+        <input type="checkbox" id="app-glass" checked={appGlass} onChange={(event) => useViewMode.getState().setAppGlass(event.target.checked)} />
+      </div>
+      <p className="settings-note">Windows에서 투명 효과가 보이지 않을 때 켜세요. 모든 앱 창에서 Relay 배경을 흐리게 비춥니다.</p>
+    </>}
     {TINT_ROLES.map(({ role, label }) => <TintRow key={role} role={role} label={label} />)}
     <div className="settings-row tint-sample-row">
       <span>미리보기</span>

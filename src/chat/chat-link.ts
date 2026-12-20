@@ -1,4 +1,5 @@
-import { errorFromBody } from "@relay/core";
+import { createHash } from "node:crypto";
+import { errorFromBody, imageTypeOf, MAX_CHAT_UPLOAD_BYTES, sharedChatImage, type ChatAttachment } from "@relay/core";
 import type { Config } from "../config";
 import { RelayError } from "../errors";
 import { RemoteClient } from "../remote/client";
@@ -18,6 +19,28 @@ export class ChatLink {
     if (!chat.deviceId) throw new RelayError("INVALID_CONFIG", "이 PC가 채팅 저장소에 등록되지 않았습니다. `relay remote`로 이 기기를 등록하세요.");
     this.deviceId = chat.deviceId;
     this.local = chat.local === true;
+  }
+
+  get deviceName() { return this.config.chat?.deviceName; }
+
+  /** 원본 PC에서 공유한 채팅 그림만 읽는다. 파일 경로는 요청으로 보내지 않는다. */
+  async readImage(item: ChatAttachment): Promise<Buffer | null> {
+    const ref = item.kind === "image" && sharedChatImage(item.path);
+    if (!ref || this.local || ref.device === this.deviceId) return null;
+    const response = await this.client(15000).fetch(`/api/v1/pcs/${ref.device}/chats/uploads/${ref.id}`);
+    if (response.status !== 200 || !response.body || Number(response.headers.get("content-length")) > MAX_CHAT_UPLOAD_BYTES) {
+      await response.body?.cancel();
+      return null;
+    }
+    const parts: Uint8Array[] = [];
+    let total = 0;
+    for await (const part of response.body) {
+      total += part.byteLength;
+      if (total > MAX_CHAT_UPLOAD_BYTES) return null;
+      parts.push(part);
+    }
+    const bytes = Buffer.concat(parts);
+    return imageTypeOf(bytes) && createHash("sha256").update(bytes).digest("hex").slice(0, 32) === ref.id ? bytes : null;
   }
 
   private client(timeoutMs: number) { return new RemoteClient(this.config, timeoutMs, this.config.chat); }

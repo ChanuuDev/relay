@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { writeJson } from "../storage/profile";
 import { stageStatus } from "../stage/status";
 import { modeOf, type Config } from "../config";
 import { errorBody, RelayError } from "../errors";
@@ -50,7 +53,7 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
           dataDirectory: config.dataDirectory, databasePath: config.storage ? null : config.databasePath, storage: config.storage ? { general: config.storage.general, chat: config.storage.chat } : null,
           // 이 PC의 데이터 서비스는 원격 서버가 아니다. 화면이 로컬 모드로 그리도록 따로 알린다.
           ...(config.remote!.local ? { dataService: { ...status, outbox: { pending: outbox.pending.length, failed: outbox.failed.length } } }
-            : { remote: { ...status, url: config.remote!.url, outbox: { pending: outbox.pending.length, failed: outbox.failed.length } } }) }, { headers: localHeaders });
+            : { remote: { ...status, url: config.remote!.url, deviceName: config.remote!.deviceName, deviceId: config.remote!.deviceId, outbox: { pending: outbox.pending.length, failed: outbox.failed.length } } }) }, { headers: localHeaders });
       }
       if (url.pathname === "/api/v1/files/places" && request.method === "GET" && !config.remote!.local) {
         const local = places();
@@ -71,9 +74,11 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       const blueprintApi = BLUEPRINT_API.test(url.pathname);
       // 서버 파일은 중앙 서버에만 있다.
       if (config.remote!.local && (explicitFiles || url.pathname === "/api/v1/files/transfer")) throw new RelayError("NOT_FOUND", "원격 서버를 쓰지 않습니다.", 3, 404);
-      const dataApi = indexApi || blueprintApi || /^\/api\/v1\/(sessions(?:\/[^/]+(?:\/(?:updates|children|chain|actions))?)?|notes(?:\/export|\/import|\/(?:images|files)(?:\/[0-9a-f]{64})?)?|calculator\/history|tasks|board|events|holidays(?:\/sync)?|activity(?:\/day)?)$/.test(url.pathname);
+      const rename = url.pathname === "/api/v1/devices/rename" && request.method === "POST";
+      const dataApi = rename || indexApi || blueprintApi || /^\/api\/v1\/(sessions(?:\/[^/]+(?:\/(?:updates|children|chain|actions))?)?|notes(?:\/export|\/import|\/(?:images|files)(?:\/[0-9a-f]{64})?)?|calculator\/history|tasks|board|events|holidays(?:\/sync)?|activity(?:\/day)?)$/.test(url.pathname);
       if (!["GET", "POST", "PUT"].includes(request.method)) throw new RelayError("METHOD_NOT_ALLOWED", "지원하지 않는 HTTP 메서드입니다.", 2, 405);
-      if ((fileApi || explicitFiles || image) && request.method === "GET") {
+      const chatImage = /^\/api\/v1\/chats\/uploads\/[a-f0-9]{32}$/.test(url.pathname);
+      if ((fileApi || explicitFiles || image || chatImage) && request.method === "GET") {
         const site = request.headers.get("sec-fetch-site");
         if (site !== null && site !== "same-origin" && site !== "none") throw new RelayError("FORBIDDEN", "이 화면에서 보낸 파일 조회만 받습니다.", 2, 403);
       }
@@ -95,9 +100,33 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
         }
         try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw new RelayError("INVALID_ARGUMENT", "JSON 본문을 읽을 수 없습니다."); }
       }
+      if (rename) {
+        const remote = config.remote!;
+        if (remote.local || !remote.deviceId) throw new RelayError("INVALID_CONFIG", "원격 서버에 이 PC를 먼저 등록하세요.");
+        const result = await client.json<{ device: { id: string; name: string } }>("/api/v1/devices/rename", body);
+        if (result.device?.id !== remote.deviceId || typeof result.device.name !== "string") throw new RelayError("INVALID_CONFIG", "장치 정보를 다시 확인하세요.");
+        const file = path.join(config.dataDirectory, "config.json");
+        const current = JSON.parse(readFileSync(file, "utf8"));
+        if (current.mode !== "remote" || current.remote?.deviceId !== remote.deviceId || current.remote.token !== remote.token) {
+          throw new RelayError("INVALID_CONFIG", "연결 설정이 바뀌었습니다. 다시 연결한 후 장치 이름을 확인하세요.");
+        }
+        current.remote.deviceName = result.device.name;
+        writeJson(file, current);
+        remote.deviceName = result.device.name;
+        return Response.json({ name: remote.deviceName }, { headers: localHeaders });
+      }
       // 검색: 이 PC에서 질의를 임베딩해 벡터를 싣는다. 임베딩하지 못하면 그대로 보내고, 서버가 낱말 검색으로 답한다.
       if (host && search) body = await host.attach(parseSearch(body), wait);
-      if (fileApi && !explicitFiles) {
+      const imageDevice = request.method === "GET" && (url.pathname === "/api/v1/files/content" || chatImage) ? url.searchParams.get("device") : null;
+      if (imageDevice) {
+        if (!/^[A-Za-z0-9_-]{1,100}$/.test(imageDevice)) throw new RelayError("INVALID_ARGUMENT", "장치 정보를 확인하세요.");
+        url.searchParams.delete("device");
+        if (config.chat?.local || !config.chat || imageDevice === config.chat.deviceId) {
+          return fallback(new Request(url, { headers: request.headers }));
+        }
+        // 원본 PC가 오프라인이면 같은 경로의 다른 PC 파일로 대체하지 않는다.
+        route = `/api/v1/pcs/${imageDevice}${url.pathname.slice("/api/v1".length)}${url.search}`;
+      } else if (fileApi && !explicitFiles) {
         const value = body as { path?: string; paths?: string[]; parent?: string; destination?: string; sources?: string[] } | undefined;
         if (url.pathname === "/api/v1/files/transfer" || (url.pathname.endsWith("/paste") && value?.sources?.some(source => remotePath(source) !== remotePath(value.destination)))) {
           return Response.json(await transfer(client, body), { headers: localHeaders });
@@ -134,6 +163,10 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
         ...(request.method === "POST" ? { body: JSON.stringify(body) } : request.method === "PUT" ? { body: request.body } : {}) },
         // 색인 API·읽기 전용 블루프린트 미리보기/컴파일/새로고침·수신함 상태 변경은 멱등 키를 붙이지 않는다.
         request.method === "POST" && !indexApi && !/\/(preview|compile|refresh|report|claim|open|read|delete)$/.test(url.pathname) && url.pathname !== "/api/v1/inbox" ? crypto.randomUUID() : undefined);
+      if (imageDevice && response.ok && !response.headers.get("content-type")?.startsWith("image/")) {
+        await response.body?.cancel();
+        throw new RelayError("NOT_FOUND", "그림을 찾을 수 없습니다.", 3, 404);
+      }
       const outgoing = new Headers(localHeaders);
       for (const name of ["content-type", "content-length", "content-range", "accept-ranges", "etag", "content-disposition", "x-file-modified", "retry-after"]) {
         const value = response.headers.get(name); if (value) outgoing.set(name, value);
@@ -196,7 +229,7 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       // 파일 HTML/SVG 같은 활성 콘텐츠에는 로컬 fileResponse와 같은 격리를 건다.
       if (url.pathname.endsWith("/content")) outgoing.set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
       // 메모 그림은 내용이 바뀌지 않으므로 원격 서버가 정한 보관 기간을 따르고, 문서로 열어도 아무것도 실행하지 않게 한다.
-      if (image && request.method === "GET") {
+      if ((image || chatImage) && request.method === "GET") {
         const cache = response.headers.get("cache-control");
         if (cache) outgoing.set("Cache-Control", cache);
         outgoing.set("Content-Security-Policy", "default-src 'none'; sandbox");

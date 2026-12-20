@@ -197,6 +197,8 @@ export type ChatThread = {
 };
 
 export type ChatMessage = {
+  /** 이 답변을 작성한 PC. 다른 PC에서 연 채팅의 이미지 경로를 해석할 때 쓴다. */
+  deviceId?: string;
   id: string;
   threadId: string;
   seq: number;
@@ -513,6 +515,12 @@ export function chatUploadIdOf(filePath: string | undefined): string | null {
   return match ? match[1]! : null;
 }
 
+/** 중앙 채팅에는 붙인 그림의 원본 경로 대신 소유 기기와 내용 ID를 둔다. */
+export function sharedChatImage(path?: string) {
+  const match = /^relay-device:\/\/([a-zA-Z0-9_-]{1,100})\/([a-f0-9]{32})-[a-f0-9]{24}$/.exec(path ?? "");
+  return match ? { device: match[1]!, id: match[2]! } : null;
+}
+
 const squeeze = (value: string) => value.replace(/\s+/g, " ").trim();
 const clip = (value: string, max: number) => { const chars = Array.from(value); return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : value; };
 
@@ -538,7 +546,7 @@ export function chatAttachmentLine(item: ChatAttachment): string {
     case "folder": return `- Relay 메모 폴더 「${item.name}」 · 폴더 ID: ${item.id} (\`relay memo --find ${item.id}\`로 그 아래 메모를 모두 읽습니다. /relay-memo 스킬)`;
     case "file": return `- 파일: ${item.path}`;
     case "directory": return `- 폴더: ${item.path}`;
-    case "image": return `- 그림: ${item.path} (붙여 넣은 그림입니다. 파일을 직접 열어 봅니다)`;
+    case "image": return !item.path ? `- 그림: ${item.name} (이 PC에서 열 수 없음)` : `- 그림: ${item.path} (붙여 넣은 그림입니다. 파일을 직접 열어 봅니다)`;
     case "upload": return `- 올린 파일: ${item.path}`;
     case "blueprint": return `- Relay 블루프린트 「${item.name}」 · Blueprint ID: ${item.id} (\`relay blueprint ${item.id}\`로 설계도를 읽습니다. /relay-blueprint 스킬)`;
     case "session": return `- Relay 세션 「${item.name}」 · Session ID: ${item.id} (\`relay show ${item.id} --provider ${item.provider} --history\`로 요약과 이력을 읽습니다. /relay-session 스킬)`;

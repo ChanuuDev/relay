@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { DEVICE_PATH, type ChatAttachment } from "@relay/core";
+import { chatUploadIdOf, DEVICE_PATH, type ChatAttachment } from "@relay/core";
 import { localDirectory, writeJson } from "../storage/profile";
 
 /**
@@ -18,13 +18,20 @@ export class DeviceFiles {
     return this.known;
   }
 
+  private uploadedImage(file: string) {
+    const id = chatUploadIdOf(file);
+    const root = path.resolve(path.dirname(this.file), "..", "chat-uploads");
+    return id && path.dirname(file) === path.join(root, id.slice(0, 2)) ? id : null;
+  }
+
   /** 저장소로 보낼 첨부. */
   hide(items: readonly ChatAttachment[]): ChatAttachment[] {
     if (this.plain) return [...items];
     let added = false;
     const hidden = items.map((item) => {
       if (!item.path || item.path.startsWith(DEVICE_PATH)) return item;
-      const key = createHash("sha256").update(item.path).digest("hex").slice(0, 24), paths = this.paths();
+      const image = item.kind === "image" && this.uploadedImage(item.path);
+      const key = (image ? image + "-" : "") + createHash("sha256").update(item.path).digest("hex").slice(0, 24), paths = this.paths();
       if (paths[key] !== item.path) { paths[key] = item.path; added = true; }
       return { ...item, path: `${DEVICE_PATH}${this.deviceId}/${key}` };
     });

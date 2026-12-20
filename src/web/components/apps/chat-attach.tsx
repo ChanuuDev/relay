@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Popover } from "radix-ui";
 import { ArrowLeft, Check, ChevronRight, File as FileIcon, FileText, Folder, FolderOpen, HardDrive, History, Image as ImageIcon, MessagesSquare, Paperclip, Plus, Search, Upload, Workflow, X, type LucideIcon } from "lucide-react";
-import { chatUploadIdOf, MAX_CHAT_ATTACHMENTS, MAX_CHAT_UPLOAD_BYTES, relativeTime, STATUS_LABELS, type Session } from "@relay/core";
+import { sharedChatImage, chatUploadIdOf, MAX_CHAT_ATTACHMENTS, MAX_CHAT_UPLOAD_BYTES, relativeTime, STATUS_LABELS, type Session } from "@relay/core";
 import { useBlueprints } from "../../lib/blueprint";
 import type { ListData } from "../../lib/queries";
 import { getJson, listUrl, type FileEntry, type Listing, type Places } from "../../lib/files";
@@ -57,7 +57,8 @@ export async function uploadAttachments(files: File[]): Promise<ChatAttachment[]
 /** 채팅에 올린 그림의 주소. 다른 곳의 그림이면 null이다. */
 function uploadUrl(item: ChatAttachment): string | null {
   const id = item.kind === "image" && item.path ? chatUploadIdOf(item.path) : null;
-  return id ? `/api/v1/chats/uploads/${id}` : null;
+  const ref = sharedChatImage(item.path);
+  return id ? `/api/v1/chats/uploads/${id}${ref ? "?device=" + ref.device : ""}` : null;
 }
 
 /** 첨부를 누르면: 올린 그림은 그 자리에서 크게, 메모는 메모 창에서, 파일은 뷰어 창에서, 블루프린트·세션은 그 창에서, 다른 채팅은 이 창에서 연다. */

@@ -11,6 +11,8 @@ export const VIEW_MODES: { value: ViewMode; label: string }[] = [{ value: "auto"
 export const VIEW_KEY = "relay-view";
 
 /** 모바일 화면의 투명도 줄이기. 색상과 달리 모바일에서만 쓰고, 색상 기본값 복원으로 바뀌지 않는다. */
+const APP_GLASS = "relay-app-glass";
+function readAppGlass() { try { return localStorage.getItem(APP_GLASS) === "on"; } catch { return false; } }
 export const SOLID_KEY = "relay-solid";
 
 const GLASS_KEY = "relay-mobile-glass";
@@ -90,7 +92,9 @@ export function readSolid() { try { return localStorage.getItem(SOLID_KEY) === "
 const keep = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { say("설정을 저장하지 못했어요. 이번 화면에만 적용됩니다."); } };
 
 /** 설정에서 고른 보기 방식과 투명도. 화면을 바꾸는 일은 공통 진입점이 이 값을 보고 한다. */
-export const useViewMode = create<{ mode: ViewMode; solid: boolean; glass: Glass; setGlass(glass: Glass): void; setMode(mode: ViewMode): void; setSolid(solid: boolean): void }>((set) => ({
+export const useViewMode = create<{ appGlass: boolean; setAppGlass(value: boolean): void; mode: ViewMode; solid: boolean; glass: Glass; setGlass(glass: Glass): void; setMode(mode: ViewMode): void; setSolid(solid: boolean): void }>((set) => ({
+  appGlass: readAppGlass(),
+  setAppGlass: (appGlass) => { keep(APP_GLASS, appGlass ? "on" : "off"); set({ appGlass }); },
   mode: readViewMode(), solid: readSolid(), glass: readGlass(),
   setGlass: (glass) => { keep(GLASS_KEY, JSON.stringify(glass)); set({ glass }); },
   setMode: (mode) => { keep(VIEW_KEY, mode); set({ mode }); },
@@ -98,7 +102,8 @@ export const useViewMode = create<{ mode: ViewMode; solid: boolean; glass: Glass
 }));
 /** 다른 탭에서 바꾼 것을 따라간다. */
 export function followViewMode(event: StorageEvent) {
-  if (event.key === VIEW_KEY) useViewMode.setState({ mode: readViewMode() });
+  if (event.key === APP_GLASS) useViewMode.setState({ appGlass: readAppGlass() });
+  else if (event.key === VIEW_KEY) useViewMode.setState({ mode: readViewMode() });
   else if (event.key === GLASS_KEY) useViewMode.setState({ glass: readGlass() });
   else if (event.key === SOLID_KEY) useViewMode.setState({ solid: readSolid() });
 }

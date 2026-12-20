@@ -168,7 +168,9 @@ async function files(credentials: Credentials, target: URL, verb: string, header
     const payload = parsed === null ? body : JSON.stringify(paths(parsed, false));
     return relay(credentials, pathname, search, verb, headers, payload, options, { encode: true, ...(csp ? { csp } : {}) });
   }
-  const pc = await choosePc(credentials, options, "files");
+  const device = verb === "GET" && pathname === "/api/v1/files/content" ? search.get("device") : null;
+  if (device) search.delete("device");
+  const pc = await choosePc(credentials, options, "files", device);
   if (!pc) return errorResponse(503, "PC_OFFLINE", "연결된 PC가 없습니다. 파일을 볼 PC에서 Relay를 원격 모드로 켜 두세요.");
   return relay(credentials, `/api/v1/pcs/${encodeURIComponent(pc.id)}${pathname.slice("/api/v1".length)}`, search, verb, headers, body, options, { encode: false, ...(csp ? { csp } : {}) });
 }
@@ -181,9 +183,12 @@ async function chats(credentials: Credentials, target: URL, verb: string, header
   const { pathname } = target;
   if (!pcChatRequest(verb, pathname)) return errorResponse(403, "FORBIDDEN", "외부 봇 앱을 여는 일은 봇이 있는 PC의 Relay에서만 됩니다.");
   // 이미 열어 둔 채팅의 요청은 그 채팅이 있는 PC로만 보낸다. 그사이 다른 PC가 골라졌어도 말이 엉뚱한 PC로 가지 않는다.
-  const pc = await choosePc(credentials, options, "chat", headers.get("x-relay-pc-only"));
+  const search = new URLSearchParams(target.search);
+  const owner = verb === "GET" && pathname.startsWith("/api/v1/chats/uploads/") ? search.get("device") : null;
+  if (owner) search.delete("device");
+  const pc = await choosePc(credentials, options, "chat", owner ?? headers.get("x-relay-pc-only"));
   if (!pc) return errorResponse(503, "PC_OFFLINE", credentials.pc ? "고른 PC를 찾을 수 없습니다. 설정에서 다른 PC를 골라 주세요." : "연결된 PC가 없습니다. 봇이 있는 PC에서 Relay를 원격 모드로 켜 두세요.");
-  const response = await relay(credentials, `/api/v1/pcs/${encodeURIComponent(pc.id)}${pathname.slice("/api/v1".length)}`, new URLSearchParams(target.search), verb, headers, body, options,
+  const response = await relay(credentials, `/api/v1/pcs/${encodeURIComponent(pc.id)}${pathname.slice("/api/v1".length)}`, search, verb, headers, body, options,
     { encode: false, ...(pathname.startsWith("/api/v1/chats/uploads/") ? { csp: IMAGE_CSP } : {}) });
   response.headers.set("X-Relay-Pc", `${encodeURIComponent(pc.id)} ${encodeURIComponent(pc.name)}`);
   return response;
