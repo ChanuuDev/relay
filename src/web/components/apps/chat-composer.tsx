@@ -377,7 +377,7 @@ export function ChatComposer({ draftKey, botName: _botName, working, open, threa
       {ownBot && canConfigureBots && <ModeSelect bot={ownBot} engine={chosenEngine ?? ownBot.engine} disabled={savingMode || working || posting || routing || unsure || offline} onChange={changeMode} onClose={focusArea} />}
       {space?.workDir && <span className="chat-workdir" data-tone={space.workDirIssue ? "warn" : undefined} data-tooltip={space.workDirIssue?.message ?? `작업 디렉토리: ${space.workDir.startsWith("relay-device://") ? space.workDirName ?? "" : space.workDir}`}>
         <FolderOpen aria-hidden="true" /><span>{space.workDirName ?? space.workDir}</span></span>}
-      <UsageMeter agent={chosenEngine ? NATIVE_BOT_ENGINE_LABELS[chosenEngine] : agent} model={tune.model ?? relayBot?.model ?? null} working={working} />
+      {(!botId || ownBot) && <UsageMeter bot={ownBot} agent={chosenEngine ? NATIVE_BOT_ENGINE_LABELS[chosenEngine] : agent} model={tune.model ?? relayBot?.model ?? null} working={working} />}
     </div>
   </form>;
 }

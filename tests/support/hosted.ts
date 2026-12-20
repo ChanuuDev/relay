@@ -60,7 +60,7 @@ export class HostedPc {
 
   /** local: 이 PC의 데이터 서비스. central: 중앙 서버(파일 경로를 보내지 않는다). legacy: 아직 relay.db를 쓰고, 옮겨 갈 두 곳은 준비돼 있다. */
   /** native: `config.json`의 `bots.native`에 적을 설정. */
-  constructor(readonly place: "local" | "central" | "legacy" = "local", private readonly native?: Record<string, unknown>) {}
+  constructor(readonly place: "local" | "central" | "legacy" = "local", private readonly native?: Record<string, unknown>, private readonly fakeUsage = false) {}
 
   async open(shared?: HostedPc) {
     const run = async (directory: string, kind: "local" | "device") => { const started = await startService(directory, kind); this.services.push(started); return started.service; };
@@ -84,7 +84,7 @@ export class HostedPc {
 
   /** 진짜와 같이 `relay web`을 따로 띄운다(봇의 지킴이는 이 프로그램을 다시 부른다). */
   async start() {
-    const web = spawn(process.execPath, ["run", path.join(root, "src", "index.ts"), "web", "--data-dir", this.dir, "--port", String(this.port)], { cwd: root, stdio: ["ignore", "ignore", "pipe"], windowsHide: true, env: { ...process.env, ...FAKE_AGENTS, RELAY_USER_HOME: path.join(this.dir, "home"), RELAY_SKIP_HOOK_INSTALL: "1" } });
+    const web = spawn(process.execPath, ["run", path.join(root, "src", "index.ts"), "web", "--data-dir", this.dir, "--port", String(this.port)], { cwd: root, stdio: ["ignore", "ignore", "pipe"], windowsHide: true, env: { ...process.env, ...FAKE_AGENTS, ...(this.fakeUsage ? { RELAY_NO_AGENT_USAGE: "0" } : {}), RELAY_USER_HOME: path.join(this.dir, "home"), RELAY_SKIP_HOOK_INSTALL: "1" } });
     this.web = web;
     let errors = "";
     web.stderr!.on("data", (chunk) => { errors += String(chunk); });

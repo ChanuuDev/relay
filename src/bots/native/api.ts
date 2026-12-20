@@ -219,9 +219,24 @@ export async function serveNativeBots(
   }
   if (pathname === `${NATIVE_BOTS_PATH}/usage`) {
     if (method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", "GET만 허용합니다.", 2, 405);
-    const { engine, account, fresh, ...rest } = query;
+    const { engine, account, fresh, botId, owner, ...rest } = query;
     none(rest, "구독 사용량");
     const target = engineOf(engine);
+    if (botId !== undefined || owner !== undefined) {
+      if (!botId || !owner || account !== undefined || fresh !== undefined)
+        throw new RelayError("INVALID_ARGUMENT", "봇과 실행 PC의 활성 계정 사용량만 조회할 수 있습니다.");
+      const link = context.hosted?.link;
+      if (!link || link.local) throw new RelayError("NOT_FOUND", "봇이 있는 PC에 연결할 수 없습니다.", 3, 404);
+      if (link.deviceId === owner) {
+        if (!context.store.bot(botId)) throw new RelayError("NOT_FOUND", "이 PC에 해당 봇이 없습니다.", 3, 404);
+      } else {
+        // 활성 계정 조회만 한 번 중계한다. 대상 PC에는 기존 사용량 API 그대로 요청한다.
+        const peer = (await peerBots(link)).find(bot => bot.id === botId && bot.peer.id === owner);
+        if (!peer || context.store.bot(botId)) throw new RelayError("NOT_FOUND", "봇의 실행 PC와 채팅 공유 설정을 확인하세요.", 3, 404);
+        const path = `/api/v1/pcs/${encodeURIComponent(peer.peer.id)}/bots/native/usage?engine=${target}`;
+        return { status: 200, body: await link.call<AgentUsageResponse>(path, undefined, { timeoutMs: 20000 }) };
+      }
+    }
     return {
       status: 200,
       body: {

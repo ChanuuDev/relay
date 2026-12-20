@@ -3,6 +3,7 @@ import { Dialog, Popover } from "radix-ui";
 import { Check, ChevronDown, ClipboardList, Hammer, ShieldQuestion, TriangleAlert, X, Zap } from "lucide-react";
 import { nativeBotCanAsk, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_LEVEL_LABELS, nativeBotEngineNote, type NativeBotLevel, type ChatTargetOption, type HandoffMode, type HandoffScope, type NativeBotEngine } from "@relay/core";
 import { Button } from "../ui/button";
+import { useChatUsage } from "../../lib/chat-usage";
 import { useChat, type ChatMessage } from "../../lib/chat";
 import { useRoute, type RouteView } from "../../lib/chat-route";
 import { mainRows, percent, usageRows, useNativeBots, type NativeBotView } from "../../lib/native-bots";
@@ -79,7 +80,7 @@ function limitOf(option: ChatTargetOption, bot: NativeBotView | undefined): stri
 }
 
 function AgentRow({ option, bot, active, checked, draft, onPick }: { option: ChatTargetOption; bot: NativeBotView | undefined; active: boolean; checked: boolean; draft?: boolean; onPick: () => void }) {
-  const usage = useNativeBots((state) => state.usage[option.engine]);
+  const { usage } = useChatUsage(bot, option.available && bot ? option.engine : null);
   const main = mainRows(usageRows(usage), null)[0], limit = limitOf(option, bot);
   const facts = option.available ? [active ? (draft ? "봇 기본" : "지금 쓰는 중") : null, draft ? null : ACCOUNT[option.accountStatus], limit].filter(Boolean).join(" · ") : option.reason ?? "지금은 쓸 수 없습니다.";
   return <button type="button" role="radio" className="chat-agent-row" aria-checked={checked} aria-disabled={!option.available || undefined} tabIndex={checked ? 0 : -1} onClick={() => { if (option.available) onPick(); }}>
@@ -93,9 +94,6 @@ function AgentRow({ option, bot, active, checked, draft, onPick }: { option: Cha
 /** 고를 수 있는 에이전트 목록. 쓸 수 없는 것도 까닭과 함께 보인다. */
 function AgentList({ threadId, bot, active, value, onPick }: { threadId: string; bot: NativeBotView | undefined; active: NativeBotEngine; value: NativeBotEngine; onPick: (engine: NativeBotEngine) => void }) {
   const targets = useChat((state) => state.targets[threadId]);
-  const engines = targets?.data?.choices.filter((item) => item.available).map((item) => item.engine).join(",") ?? "";
-  // Grok은 사용량을 알려 주지 않는다.
-  useEffect(() => { for (const engine of engines.split(",")) if (engine && engine !== "grok") void useNativeBots.getState().loadUsage(engine as NativeBotEngine); }, [engines]);
   if (!targets?.data) return <div className="chat-agent-empty">{targets?.error
     ? <><span>{targets.error}</span><Button type="button" variant="outline" size="xs" onClick={() => void useChat.getState().loadTargets(threadId, true)}>다시 읽기</Button></>
     : <span>에이전트를 확인하는 중…</span>}</div>;
@@ -140,9 +138,7 @@ export function ScopePicker({ threadId, value, onChange }: { threadId: string; v
 /** 새 채팅을 시작할 에이전트 목록. 아직 스레드가 없어 PC에 설치된 에이전트 상태를 그대로 보여 준다. */
 function DraftAgentList({ bot, value, onPick }: { bot: NativeBotView; value: NativeBotEngine; onPick: (engine: NativeBotEngine) => void }) {
   const statuses = useNativeBots((state) => state.engines);
-  const engines = statuses?.filter((item) => item.ok).map((item) => item.engine).join(",") ?? "";
   useEffect(() => { if (!statuses) void useNativeBots.getState().refresh(); }, [statuses]);
-  useEffect(() => { for (const engine of engines.split(",")) if (engine && engine !== "grok") void useNativeBots.getState().loadUsage(engine as NativeBotEngine); }, [engines]);
   if (!statuses) return <div className="chat-agent-empty"><span>에이전트를 확인하는 중…</span></div>;
   const choices: ChatTargetOption[] = statuses.map((status) => ({
     engine: status.engine, available: status.ok, ...(status.ok ? {} : { reason: status.reason ?? `${NATIVE_BOT_ENGINE_LABELS[status.engine]} CLI를 찾지 못했습니다.` }),

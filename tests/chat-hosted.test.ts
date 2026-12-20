@@ -334,6 +334,24 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
   }, 60_000);
 });
 
+test("다른 PC 봇의 구독 사용량은 실행 PC에서만 읽는다", async () => {
+  const viewer = new HostedPc("central"), owner = new HostedPc("central", undefined, true);
+  try {
+    await viewer.open();
+    await owner.open(viewer);
+    const native = "/api/v1/bots/native";
+    const { bot } = await owner.call(native, { name: "원격 조수", engine: "codex" });
+    await until(() => viewer.call(native), data => data.items.some((b: NativeBotView) => b.id === bot.id && b.peer?.id === owner.service.deviceId), "원격 봇 연결");
+    const local = native + "/usage?engine=codex";
+    const remote = local + "&botId=" + bot.id + "&owner=" + owner.service.deviceId;
+    expect((await viewer.call(local)).usage.windows).toEqual([]);
+    expect((await viewer.call(remote)).usage.windows.map((w: { ratio: number }) => w.ratio)).toEqual([0.06, 0.02]);
+    expect((await viewer.raw(remote.replace(owner.service.deviceId, viewer.service.deviceId))).status).toBeGreaterThanOrEqual(400);
+    expect((await viewer.raw(remote + "&account=other")).status).toBe(400);
+    expect((await viewer.call(local)).usage.windows).toEqual([]);
+  } finally { await owner.close(); await viewer.close(); }
+}, 60000);
+
 test("기기 통합: 두 Relay에서 목록·설정·채팅과 Messenger 실행을 공유한다", async () => {
   const a = new HostedPc("central"), b = new HostedPc("central");
   try {
