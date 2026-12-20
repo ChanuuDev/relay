@@ -48,7 +48,8 @@ export const useChatCommands = create<CommandsState>((set, get) => {
     },
     async enable(botId, name) {
       const pc = browserMode ? useChat.getState().pc?.id : undefined;
-      const response = await fetch(`${botUrl(botId)}/mcp`, {
+      const owner = useNativeBots.getState().items.find((item) => item.id === botId)?.peer?.id;
+      const response = await fetch(`${botUrl(botId)}/mcp${owner ? `?owner=${encodeURIComponent(owner)}` : ""}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(pc ? { "X-Relay-Pc-Only": pc } : {}) },
         body: JSON.stringify({ name }),

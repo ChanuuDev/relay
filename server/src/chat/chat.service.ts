@@ -8,15 +8,16 @@ import {
   type ChatReceipt, type ChatResolveInput, type ChatRunRef, type ChatSendInput, type ChatStartInput, type ChatSteerInput, type ChatTargetsResponse, type ChatTurnInput, type HandoffScope, type NativeBotEffort, type NativeBotEngine,
 } from "@relay/core";
 import type { AuthContext } from "../common/decorators.js";
+import { PcBroker } from "../pcs/pc-broker.service.js";
 import { DB, schema, type Db } from "../db/database.js";
 import type { ContextPolicy } from "../db/chat-schema.js";
 import {
-  NATIVE_ADAPTER, bindingsOf, botOf, botTargetsOf, bump, currentSession, digestOf, dispatchOf, finishTurn, handoffsOf, liveTurn, lockThread, messageView, messagesById, messagesOf, nativeBotId, newId, notFound, oneMessage, oneThread,
+  NATIVE_ADAPTER, bindingsOf, botDevice, botOf, botTargetsOf, bump, currentSession, digestOf, dispatchOf, finishTurn, handoffsOf, liveTurn, lockThread, messageView, messagesById, messagesOf, nativeBotId, newId, notFound, oneMessage, oneThread,
   pendingOf, placedIn, readContext, reserveTurn, revisionOf, spaceBrief, spaceOf, switchable, threadView, waitingMessages, workScopeOf, type BotRow, type MessageRow, type SpaceRow, type ThreadRow, type TurnRow,
 } from "./chat.repository.js";
 import { ChatSignals } from "./chat.signals.js";
 
-const { botDeviceBindings, botRuns, chatAgentSessions, chatDispatch, chatHandoffs, chatMessages, chatSteers, chatThreads, chatTurns } = schema;
+const { botRuns, chatAgentSessions, chatDispatch, chatHandoffs, chatMessages, chatSteers, chatThreads, chatTurns } = schema;
 
 /** 확인한 인계 자료를 이 시간 안에 보내야 한다. */
 export const PREVIEW_MS = 5 * 60_000;
@@ -32,6 +33,7 @@ const unsure = (turnId: string) => new RelayError("TURN_UNCERTAIN", "앞의 답�
 
 /** 어느 에이전트에게 어떤 세션으로 무엇을 넘길지 정한 결과. 미리보기와 접수가 같은 계산을 한다. */
 type Route = {
+  deviceId: string;
   engine: NativeBotEngine; source: NativeBotEngine | null; binding: BotEngineBinding;
   /** 말을 받을 봇. changing이면 채팅의 지금 봇과 다른 봇이다(늘 새 세션으로 시작한다). */
   bot: BotRow; changing: boolean; space: SpaceRow | null; workScope: string;
@@ -49,7 +51,13 @@ type Spoken = ChatSendInput & { requestId: string; hash: string };
 @Injectable()
 export class ChatService {
   private readonly previews = new Map<string, { digest: string; expiresAt: number }>();
-  constructor(@Inject(DB) private readonly db: Db, private readonly signals: ChatSignals) {}
+  constructor(@Inject(DB) private readonly db: Db, private readonly signals: ChatSignals, private readonly pcs: PcBroker) {}
+
+  /** PC 간 전달은 실행 PC가 채팅 공유를 켜고 연결 중일 때만 허용한다. */
+  checkPeer(source: string | null, target: string) {
+    if (source && source !== target && !this.pcs.sharesChat(target))
+      throw targetUnsupported("실행 PC가 연결되지 않았거나 채팅 공유가 꺼져 있습니다. 해당 PC에서 Relay를 확인해 주세요.");
+  }
 
   revision(userId: string) { return revisionOf(this.db, userId); }
 
@@ -105,8 +113,9 @@ export class ChatService {
       if (input.spaceId && !space) throw notFound("스페이스");
       if (space && !native) throw targetUnsupported("스페이스에는 Relay 봇만 배치할 수 있습니다.");
       if (space && !(await placedIn(tx, userId, space.id)).includes(botId!)) throw targetUnsupported(UNPLACED);
-      // 스페이스의 채팅은 그 스페이스의 PC에서 돈다.
-      const device = space ? space.executionDeviceId : await this.deviceFor(tx, auth, botId);
+      const device = botId ? await botDevice(tx, userId, botId, space?.executionDeviceId ?? auth.deviceId) : auth.deviceId;
+      if (!device) throw targetUnsupported("봇이 있는 PC에서 채팅을 시작해 주세요.");
+      if (space?.workDir && device !== space.executionDeviceId) throw targetUnsupported("다른 PC의 작업 폴더를 사용할 수 없습니다.");
       const engine = (native ? (input.engine ?? bot!.engine) : null) as NativeBotEngine | null;
       const at = new Date();
       const created = await tx.insert(chatThreads).values({
@@ -118,6 +127,7 @@ export class ChatService {
       }).onConflictDoNothing().returning({ id: chatThreads.id });
       const thread = await lockThread(tx, userId, id);
       if (!created.length) { if (!(await this.replayed(tx, userId, id, requestId, hash))) throw requestReused(); return null; }
+      this.checkPeer(auth.deviceId, device);
       await this.say(tx, thread, { ...input, requestId, hash });
       await bump(tx, userId);
       return device;
@@ -127,7 +137,7 @@ export class ChatService {
   }
 
   /** 이어 말한다. 답하는 중이면 그 차례에 말을 더하고, 아니면 지금 에이전트에게 새 차례로 보낸다. */
-  async send(userId: string, id: string, input: ChatSendInput, requestId = newId("req")): Promise<ChatDetailResponse> {
+  async send(userId: string, id: string, input: ChatSendInput, requestId = newId("req"), source: string | null = null): Promise<ChatDetailResponse> {
     const hash = digestOf("send", input.text, input.attachments);
     const result = await this.db.transaction(async (tx) => {
       const thread = await lockThread(tx, userId, id);
@@ -139,6 +149,7 @@ export class ChatService {
       if (turn) return { steer: { turnId: turn.id, runId: (await dispatchOf(tx, userId, id, turn.id))!.runId } };
       // 스페이스의 채팅은 질문마다 봇을 정해 보낸다(/turns). 봇을 모르는 옛 화면의 새 말은 받지 않는다.
       if (thread.spaceId) throw botRequired();
+      this.checkPeer(source, thread.executionDeviceId);
       await this.checkChats(tx, userId, input.attachments, id);
       await this.say(tx, thread, { ...input, requestId, hash });
       await bump(tx, userId);
@@ -308,7 +319,7 @@ export class ChatService {
   }
 
   /** 실패한 마지막 답을 다시 받는다. 원래 말을 가리키는 새 차례이며, 실패한 답은 그대로 남는다. */
-  async retry(userId: string, id: string): Promise<ChatDetailResponse> {
+  async retry(userId: string, id: string, source: string | null = null): Promise<ChatDetailResponse> {
     const device = await this.db.transaction(async (tx) => {
       const thread = await lockThread(tx, userId, id);
       const busy = await liveTurn(tx, userId, id);
@@ -317,6 +328,7 @@ export class ChatService {
       const failed = last?.state === "failed" && last.turnId ? await this.turnOf(tx, userId, id, last.turnId) : null;
       const inputs = failed ? await messagesById(tx, userId, id, failed.inputIds) : [];
       if (!failed || !inputs.length) throw new RelayError("INVALID_ARGUMENT", "다시 보낼 실패한 말이 없습니다.");
+      this.checkPeer(source, thread.executionDeviceId);
       await this.say(tx, thread, { requestId: newId("req"), hash: digestOf("retry", failed.id), text: textOf(inputs), attachments: inputs.flatMap((row) => row.attachments) }, { inputs, failed });
       await bump(tx, userId);
       return thread.executionDeviceId;
@@ -394,7 +406,7 @@ export class ChatService {
   }
 
   /** 대상과 범위를 정해 한 차례를 접수한다. 같은 요청 번호로 다시 오면 처음 접수한 결과를 돌려준다. */
-  async turn(userId: string, id: string, input: ChatTurnInput): Promise<ChatReceipt> {
+  async turn(userId: string, id: string, input: ChatTurnInput, source: string | null = null): Promise<ChatReceipt> {
     const hash = digestOf("turn", chatRequestText(input));
     const result = await this.db.transaction(async (tx) => {
       const thread = await lockThread(tx, userId, id);
@@ -406,6 +418,7 @@ export class ChatService {
       if (thread.spaceId && !input.target.botId) throw botRequired();
       await this.checkChats(tx, userId, input.attachments, id);
       const route = await this.route(tx, thread, input);
+      this.checkPeer(source ?? thread.executionDeviceId, route.deviceId);
       const { previewId } = input.handoff;
       if (route.review && !previewId) throw reviewRequired();
       if (previewId) {
@@ -415,7 +428,7 @@ export class ChatService {
       const reserved = await this.reserve(tx, thread, route, { ...input, hash },
         { model: input.target.model, effort: input.target.effort, retryOf: input.retryOf ?? null, mode: input.handoff.mode, consented: Boolean(previewId) });
       await bump(tx, userId);
-      return { turnId: reserved.turnId, replyId: reserved.replyId, replayed: false, device: thread.executionDeviceId };
+      return { turnId: reserved.turnId, replyId: reserved.replyId, replayed: false, device: route.deviceId };
     });
     if (input.handoff.previewId) this.previews.delete(input.handoff.previewId);
     if (result.device) this.wake(userId, result.device, id);
@@ -472,13 +485,6 @@ export class ChatService {
     return turn ?? null;
   }
 
-  private async deviceFor(tx: Db, auth: AuthContext, botId: string | null): Promise<string> {
-    const bound = botId ? (await tx.select({ id: botDeviceBindings.deviceId }).from(botDeviceBindings).where(and(eq(botDeviceBindings.userId, auth.userId), eq(botDeviceBindings.botId, botId)))).map((row) => row.id) : null;
-    if (auth.deviceId && (!bound || bound.includes(auth.deviceId))) return auth.deviceId;
-    if (bound?.length) return bound[0]!;
-    throw new RelayError("INVALID_ARGUMENT", "이 채팅의 봇이 있는 PC를 알 수 없습니다. 봇이 있는 PC에서 Relay를 켜 주세요.");
-  }
-
   /** 붙인 다른 채팅이 있는 채팅인지 본다. 보내는 채팅 자신은 붙일 수 없다. */
   private async checkChats(tx: Db, userId: string, attachments: readonly ChatAttachment[], threadId: string | null) {
     for (const item of attachments) {
@@ -515,7 +521,7 @@ export class ChatService {
 
   private async reserve(tx: Db, thread: ThreadRow, route: Route, spoken: Spoken, how: { model: string | null; effort: NativeBotEffort | null; retryOf: string | null; mode: HandoffScope["mode"]; consented: boolean }) {
     const handed = !route.session.resume && (route.built.text || how.consented);
-    return reserveTurn(tx, thread, {
+    return reserveTurn(tx, { ...thread, executionDeviceId: route.deviceId }, {
       requestId: spoken.requestId, requestHash: spoken.hash, kind: "chat", deliveryId: await this.deliveryOf(tx, thread), engine: route.engine, source: route.source, model: how.model, effort: how.effort, text: spoken.text, attachments: spoken.attachments,
       messageId: route.messageId, inputs: route.inputs, retryOf: how.retryOf, epoch: route.epoch, startId: route.startId, policy: { ...route.policy, memoLinks: spoken.memoLinks }, session: route.session, policyDigest: route.binding.policyDigest,
       bot: { id: route.bot.id, name: route.bot.name }, sourceBot: route.changing && thread.botId ? { id: thread.botId, name: thread.targetName } : null,
@@ -546,7 +552,9 @@ export class ChatService {
     const switching = changing || engine !== (source ?? bot.engine);
     const workScope = workScopeOf(space);
     if ((switching || scope.mode !== "auto") && !switchable(thread)) throw targetUnsupported(ONLY_MANUAL);
-    const binding = (await bindingsOf(tx, userId, bot.id, thread.executionDeviceId)).find((item) => item.engine === engine);
+    const deviceId = changing ? await botDevice(tx, userId, bot.id, space!.executionDeviceId) : thread.executionDeviceId;
+    if (space?.workDir && deviceId !== space.executionDeviceId) throw targetUnsupported("다른 PC의 작업 폴더를 사용할 수 없습니다.");
+    const binding = (await bindingsOf(tx, userId, bot.id, deviceId)).find((item) => item.engine === engine);
     const label = NATIVE_BOT_ENGINE_LABELS[engine];
     if (!binding) throw targetUnsupported(`이 봇이 있는 PC가 ${label}의 준비 상태를 알리지 않았습니다. 그 PC에서 Relay를 켠 뒤 다시 보내 주세요.`);
     if (!binding.available) throw targetUnsupported(binding.reason ?? `지금은 ${label} 에이전트를 쓸 수 없습니다.`);
@@ -560,7 +568,7 @@ export class ChatService {
     const sameAccount = session?.accountScope === binding.accountScope;
     // 세션은 봇 하나의 것이다. 스페이스의 채팅은 봇을 적어 둔 세션만 잇고, 스페이스나 작업 디렉토리가 바뀌면 잇지 않는다.
     const sameBot = Boolean(session) && !changing && (space ? session!.botId === bot.id : (session!.botId ?? bot.id) === bot.id) && session!.workScope === workScope;
-    const resume = Boolean(session && scope.mode === "auto" && sameBot && session.engine === engine && session.deviceId === thread.executionDeviceId && session.contextEpoch === thread.contextEpoch
+    const resume = Boolean(session && scope.mode === "auto" && sameBot && session.engine === engine && session.deviceId === deviceId && session.contextEpoch === thread.contextEpoch
       && session.verified && binding.accountScope && sameAccount && session.workspaceScope === binding.workspaceScope);
     const moved = Boolean(session) && session!.engine === engine && !sameAccount;
     // 범위를 새로 정하면 그 앞은 이 채팅에서 다시 넘기지 않는다. 봇의 기억에도 그 앞의 일이 남아 있을 수 있어 함께 닫는다.
@@ -573,10 +581,10 @@ export class ChatService {
     const unbound = Boolean(failed && failed.contextEpoch > thread.contextEpoch);
     const review = switching || moved || bounded || unbound;
     return {
-      engine, source, binding, bot, changing, space, workScope, built, session: resume ? { key: session!.id, resume: true } : { key: newId("ses"), resume: false }, epoch: thread.contextEpoch + (bounded ? 1 : 0), startId, policy, review, inputs, messageId,
+      deviceId, engine, source, binding, bot, changing, space, workScope, built, session: resume ? { key: session!.id, resume: true } : { key: newId("ses"), resume: false }, epoch: thread.contextEpoch + (bounded ? 1 : 0), startId, policy, review, inputs, messageId,
       consent: review && (bounded || unbound || !(await this.agreed(tx, thread, engine, binding, space ? bot.id : null, workScope))),
       notes: [...(unbound ? ["처음에 넘길 범위를 따로 정해 보낸 말입니다. 범위가 맞는지 다시 확인하세요."] : []), ...(switching ? binding.notes : []), ...(policy.memory === false ? ["이 채팅에서는 봇의 기억 파일을 쓰지 않습니다."] : [])],
-      digest: digestOf(HANDOFF_POLICY_VERSION, userId, thread.id, thread.routeVersion, thread.contextEpoch, thread.executionDeviceId, binding.accountScope, binding.policyDigest, chatRequestText(input), built.text, resume, bot.id, workScope),
+      digest: digestOf(HANDOFF_POLICY_VERSION, userId, thread.id, thread.routeVersion, thread.contextEpoch, deviceId, binding.accountScope, binding.policyDigest, chatRequestText(input), built.text, resume, bot.id, workScope),
     };
   }
 

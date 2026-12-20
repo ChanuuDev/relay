@@ -144,11 +144,11 @@ function BotsSidebar({ activity }: { activity: BotsActivity }) {
         <button type="button" className="bots-row" data-bot={bot.id} aria-current={view.kind === "bot" && view.id === bot.id ? "true" : undefined} data-off={bot.enabled ? undefined : ""}
           data-tooltip={[bot.name, bot.description].filter(Boolean).join(" · ")} onClick={() => show({ kind: "bot", id: bot.id })}>
           <BotProfile id={bot.id} engine={bot.engine} size={mobile ? 28 : 34} />
-          <span className="bots-row-text"><strong>{bot.name}</strong><small>{mobile ? levelLine(bot) : NATIVE_BOT_ENGINE_LABELS[bot.engine]}</small></span>
+          <span className="bots-row-text"><strong>{bot.name}</strong><small>{mobile ? levelLine(bot) : NATIVE_BOT_ENGINE_LABELS[bot.engine]}{bot.peer && ` · ${bot.peer.name}`}</small></span>
           {activity.asking.has(bot.id) ? <span className="chat-dot" data-state="asking" role="img" aria-label="확인 필요" />
             : activity.writing.has(bot.id) || bot.running > 0 ? <span className="chat-dot" data-state="working" role="img" aria-label="답하는 중" />
             : !bot.enabled ? <span className="chat-bot-tag">꺼짐</span>
-            : broken.has(bot.engine) && <span className="chat-bot-tag" data-tone="warn">쓸 수 없음</span>}
+            : (bot.peer ? !bot.peer.ready : broken.has(bot.engine)) && <span className="chat-bot-tag" data-tone="warn">쓸 수 없음</span>}
         </button>
       </li>)}
     </ul> : !mobile && view.kind === "none" ? <div className="bots-empty-side" /> : <div className="chat-empty chat-empty-side bots-empty-side">

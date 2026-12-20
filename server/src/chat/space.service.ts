@@ -102,7 +102,7 @@ export class SpaceService {
       if (!switchable(thread) || thread.roomId) throw targetUnsupported("예약·전달로 열린 채팅과 다른 앱의 봇, 대화방의 채팅은 스페이스로 옮길 수 없습니다.");
       const turn = await liveTurn(tx, userId, threadId);
       if (turn) throw turnBusy(turn.id);
-      if (space && space.executionDeviceId !== thread.executionDeviceId) throw targetUnsupported("다른 PC의 스페이스로는 옮길 수 없습니다. 이 채팅의 봇이 있는 PC의 스페이스를 골라 주세요.");
+      if (space?.workDir && space.executionDeviceId !== thread.executionDeviceId) throw targetUnsupported("다른 PC의 스페이스로는 옮길 수 없습니다. 이 채팅의 봇이 있는 PC의 스페이스를 골라 주세요.");
       if (space && thread.botId) {
         const placed = await placedIn(tx, userId, space.id);
         if (!placed.includes(thread.botId)) {

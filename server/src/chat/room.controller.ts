@@ -64,7 +64,7 @@ export class RoomController {
   remove(@Auth() auth: AuthContext, @Param("id") id: string) { return this.rooms.remove(auth.userId, id); }
 
   @Post(":id/messages")
-  say(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.rooms.say(auth.userId, id, parseChatRoomSay(body)); }
+  say(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.rooms.say(auth.userId, id, parseChatRoomSay(body), auth.deviceId); }
 
   @Post(":id/agendas")
   openAgenda(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.rooms.openAgenda(auth.userId, id, parseChatRoomAgendaOpen(body)); }

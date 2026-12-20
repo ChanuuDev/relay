@@ -46,6 +46,9 @@ const scopeQuery = (scope?: string) => (scope ? `&scope=${encodeURIComponent(sco
 const inScope = (scope?: string) => (scope ? { scope } : {});
 
 export async function request<T>(url: string, body?: unknown, pinPc = body !== undefined, receivedFrom?: (pc: string) => void): Promise<T> {
+  const id = /^\/api\/v1\/bots\/native\/(bot_[a-f0-9]{12})(?:[/?]|$)/.exec(url)?.[1];
+  const peer = id && useNativeBots.getState().items.find((item) => item.id === id)?.peer;
+  if (peer) url += `${url.includes("?") ? "&" : "?"}owner=${encodeURIComponent(peer.id)}`;
   let response: Response;
   try {
     response = await fetch(url, {

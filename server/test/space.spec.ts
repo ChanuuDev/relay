@@ -36,6 +36,22 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     const sent = await t.post(`/api/v1/chats/${id}/turns`, request);
     return { preview: preview.body as ChatPreviewResponse, previewStatus: preview.status, sent, request };
   };
+  it("기기 통합: 폴더가 없는 스페이스의 봇 교체는 실행 PC도 바꾼다", async () => {
+    const other = await new FakePc(t, "집").connect();
+    await other.registerBots([bots[1]!]);
+    await pc.registerBots([bots[0]!]);
+    for (const via of [pc, other]) await via.get("/api/v1/agent/next?wait=0").set("X-Relay-Features", "chat").expect(204);
+    const space = await makeSpace({ workDir: null, workDirName: null });
+    const { thread } = await startIn(space, A, "기획");
+    await pc.run("기획 완료");
+    const next = await turn(thread.id, "개발", B, "codex");
+    expect(next.sent.status, JSON.stringify(next.sent.body)).toBe(201);
+    expect((await other.run("수정")).botId).toBe(B);
+    expect((await detail(thread.id)).thread.deviceId).toBe(other.deviceId);
+    await turn(thread.id, "확인", A, "claude");
+    expect((await pc.run("확인")).botId).toBe(A);
+  });
+
   const sessions = async () => ((await t.db.execute("SELECT engine, bot_id, work_scope, retired_at IS NULL AS current FROM chat_agent_sessions ORDER BY created_at")) as unknown as { rows: { engine: string; bot_id: string | null; work_scope: string; current: boolean }[] }).rows;
 
   it("스페이스를 만들고 봇을 배치하면 목록과 새 채팅의 봇 선택지에 보인다", async () => {

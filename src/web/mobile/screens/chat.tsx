@@ -38,7 +38,7 @@ function BotRow({ bot, missing }: { bot: ChatBot; missing?: boolean }) {
   const state = missing ? "목록에 없는 봇" : bot.status === "paused" ? (relayBot ? "꺼짐" : "일시 중지") : relayBot && bot.status === "offline" ? "쓸 수 없음" : bot.agent ?? "봇";
   return <li className="m-bot" data-status={bot.status}>
     <button type="button" className="m-row" disabled={missing} aria-label={`${withParticle(bot.name, "과", "와")} 새 채팅`} onClick={() => useChat.getState().draft(bot)}>
-      <BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={26} /><span>{bot.name}<small>{state}</small></span>{!missing && <SquarePen className="m-row-go" aria-hidden="true" />}
+      <BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={26} /><span>{bot.name}<small>{state}{bot.deviceName && ` · ${bot.deviceName}`}</small></span>{!missing && <SquarePen className="m-row-go" aria-hidden="true" />}
     </button>
     {relayBot && canConfigureBots && <button type="button" className="m-icon" aria-label={`${bot.name} 설정`} onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
   </li>;

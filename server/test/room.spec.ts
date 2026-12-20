@@ -33,6 +33,36 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect(response.status, JSON.stringify(response.body)).toBe(201);
     return response.body;
   };
+  it("기기 통합: 다른 PC의 봇으로 시작하고 같은 방에서 두 PC가 각각 자기 작업만 받는다", async () => {
+    const home = await new FakePc(t, "집").connect();
+    await home.registerBots([bots[1]!]);
+    await pc.registerBots([bots[0]!, bots[2]!]);
+    const target = { adapterId: "native", targetId: `native:${B}` };
+    const denied = await pc.post("/api/v1/chats", { target, text: "공유 꺼짐" });
+    expect(denied.status).toBeGreaterThanOrEqual(400);
+    await home.get("/api/v1/agent/next?wait=0").set("X-Relay-Features", "chat").expect(204);
+    const thread = await pc.start("시작", { target });
+    expect(thread.thread.deviceId).toBe(home.deviceId);
+    expect((await pc.claim()).plan).toBeFalsy();
+    expect((await home.run("완료")).botId).toBe(B);
+
+    const { room } = await makeRoom();
+    expect(room.bots.every((item) => !item.missing)).toBe(true);
+    await said(room.id, "같이 확인", { to: [A, B] });
+    expect((await pc.run("사무실 응답")).botId).toBe(A);
+    expect((await home.run("집 응답")).botId).toBe(B);
+    const replies = (await detail(room.id)).messages.map((message) => message.text);
+    expect(replies).toEqual(expect.arrayContaining(["사무실 응답", "집 응답"]));
+
+    const space = await makeSpace({ workDir: null, workDirName: null });
+    await pc.start("공유", { target, spaceId: space.id });
+    expect((await home.run("공유 응답")).botId).toBe(B);
+    const fixed = await makeSpace({ name: "로컬 전용" });
+    const blocked = await pc.post("/api/v1/chats", { target, text: "제한", spaceId: fixed.id });
+    expect(blocked.status).toBeGreaterThanOrEqual(400);
+    expect((await home.claim()).plan).toBeFalsy();
+  });
+
   const shape = (messages: ChatRoomMessage[]) => messages.map((item) => item.role === "notice" ? `알림:${item.notice!.kind}` : item.role === "user" ? `사용자→${item.to!.map((bot) => bot.name).join(",")}:${item.text}` : `${item.botName}:${item.state === "working" ? "…" : item.text}`);
   /** 기다리는 차례를 모두 집어, 봇마다 준 답으로 끝낸다. */
   const runAll = async (answers: Record<string, string>): Promise<Record<string, ExecutionPlan>> => {

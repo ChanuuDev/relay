@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
-  CHAT_LIVE_TURN_STATES, CHAT_ROUTING_VERSION, HANDOFF_WINDOW_BYTES, HANDOFF_WINDOW_ROWS, NATIVE_BOT_ENGINE_LABELS, RelayError, buildContext, chatPreviewOf,
+  CHAT_LIVE_TURN_STATES, CHAT_ROUTING_VERSION, HANDOFF_WINDOW_BYTES, HANDOFF_WINDOW_ROWS, NATIVE_BOT_ENGINE_LABELS, RelayError, targetUnsupported, buildContext, chatPreviewOf,
   type BotEngineBinding, type BuiltContext, type ChatAttachment, type ChatBotSetting, type ChatBotTarget, type ChatHandoffNote, type ChatMessage, type ChatOrigin, type ChatPendingTurn, type ChatSpace, type ChatSpaceBrief, type ChatThread, type ContextMessage,
   type ExecutionEngine, type HandoffMode, type HandoffScope, type NativeBotEffort, type NativeBotEngine, type SessionReport, type TurnKind,
 } from "@relay/core";
@@ -107,6 +107,15 @@ export async function botOf(db: Db, userId: string, botId: string): Promise<BotR
   return row ?? null;
 }
 
+/** 여러 PC에 중복 등록된 봇은 기존 실행 위치를 우선하고, 불분명하면 임의로 고르지 않는다. */
+export async function botDevice(db: Db, userId: string, botId: string, preferred: string | null): Promise<string> {
+  const rows = await db.select({ id: botDeviceBindings.deviceId }).from(botDeviceBindings)
+    .where(and(eq(botDeviceBindings.userId, userId), eq(botDeviceBindings.botId, botId)));
+  if (preferred && rows.some((row) => row.id === preferred)) return preferred;
+  if (rows.length === 1) return rows[0]!.id;
+  throw targetUnsupported(rows.length ? "같은 봇이 여러 PC에 등록되어 실행 위치를 확인할 수 없습니다." : "봇이 등록된 PC를 찾을 수 없습니다.");
+}
+
 export async function bindingsOf(db: Db, userId: string, botId: string, deviceId: string): Promise<BotEngineBinding[]> {
   const [row] = await db.select({ engines: botDeviceBindings.engines }).from(botDeviceBindings)
     .where(and(eq(botDeviceBindings.userId, userId), eq(botDeviceBindings.botId, botId), eq(botDeviceBindings.deviceId, deviceId))).limit(1);
@@ -139,13 +148,14 @@ export async function spaceViews(db: Db, userId: string, rows: readonly SpaceRow
     .leftJoin(nativeBots, and(eq(nativeBots.userId, chatSpaceBots.userId), eq(nativeBots.id, chatSpaceBots.botId)))
     .where(and(eq(chatSpaceBots.userId, userId), inArray(chatSpaceBots.spaceId, ids))).orderBy(asc(chatSpaceBots.position), asc(chatSpaceBots.createdAt), asc(chatSpaceBots.botId));
   const bound = await db.select({ botId: botDeviceBindings.botId, deviceId: botDeviceBindings.deviceId }).from(botDeviceBindings).where(eq(botDeviceBindings.userId, userId));
+  const registered = new Set(bound.map((row) => row.botId));
   const on = new Set(bound.map((row) => `${row.deviceId}\n${row.botId}`));
   const counts = await db.select({ spaceId: chatThreads.spaceId, n: sql<number>`count(*)::int` }).from(chatThreads).where(and(eq(chatThreads.userId, userId), inArray(chatThreads.spaceId, ids), isNull(chatThreads.roomId))).groupBy(chatThreads.spaceId);
   const chats = new Map(counts.map((row) => [row.spaceId, row.n]));
   return rows.map((row) => ({
     id: row.id, name: row.name, deviceId: row.executionDeviceId, workDir: row.workDir, workDirName: row.workDirName, version: row.version,
     bots: placed.filter((item) => item.spaceId === row.id).map(({ botId, bot }) => {
-      const missing = !bot || Boolean(bot.deletedAt) || !on.has(`${row.executionDeviceId}\n${botId}`);
+      const missing = !bot || Boolean(bot.deletedAt) || !(row.workDir ? on.has(`${row.executionDeviceId}\n${botId}`) : registered.has(botId));
       return { botId, name: bot?.name ?? "지워진 봇", description: bot?.description ?? "", engine: (bot?.engine ?? "claude") as NativeBotEngine, enabled: bot?.enabled ?? false, ...(missing ? { missing: true } : {}) };
     }),
     chats: chats.get(row.id) ?? 0, createdAt: row.createdAt.getTime(), updatedAt: row.updatedAt.getTime(),
@@ -160,7 +170,14 @@ export async function botTargetsOf(db: Db, userId: string, space: SpaceRow, thre
   const ids = await placedIn(db, userId, space.id);
   if (!ids.length) return [];
   const bots = new Map((await db.select().from(nativeBots).where(and(eq(nativeBots.userId, userId), inArray(nativeBots.id, ids)))).map((row) => [row.id, row]));
-  const bindings = new Map((await db.select().from(botDeviceBindings).where(and(eq(botDeviceBindings.userId, userId), eq(botDeviceBindings.deviceId, space.executionDeviceId), inArray(botDeviceBindings.botId, ids)))).map((row) => [row.botId, row.engines]));
+  const rows = await db.select().from(botDeviceBindings).where(and(
+    eq(botDeviceBindings.userId, userId), inArray(botDeviceBindings.botId, ids),
+    space.workDir ? eq(botDeviceBindings.deviceId, space.executionDeviceId) : undefined,
+  ));
+  const bindings = new Map<string, BotEngineBinding[]>();
+  for (const row of rows) {
+    if (!bindings.has(row.botId) || row.deviceId === space.executionDeviceId) bindings.set(row.botId, row.engines);
+  }
   const last = new Map<string, ChatBotSetting>();
   if (threadId) {
     const turns = await db.select({ botId: chatTurns.botId, engine: chatTurns.targetEngine, model: chatTurns.requestedModel, effort: chatTurns.effort }).from(chatTurns)
@@ -329,7 +346,7 @@ export async function acceptTurn(tx: Db, thread: ThreadRow, turn: TurnRow, devic
     contextEpoch: turn.contextEpoch, contextStartId: turn.contextStartId, contextPolicy: policy,
     ...(native ? { activeEngine: native, agent: NATIVE_BOT_ENGINE_LABELS[native], model: turn.requestedModel, effort: turn.effort } : {}),
     ...(report.session ? { activeSessionKey: report.session.key } : {}),
-    ...(native && turn.botId && turn.botId !== thread.botId ? { botId: turn.botId, targetId: `${NATIVE_ADAPTER}:${turn.botId}`, targetName: turn.botName ?? thread.targetName } : {}),
+    ...(native && turn.botId && turn.botId !== thread.botId ? { executionDeviceId: deviceId, botId: turn.botId, targetId: `${NATIVE_ADAPTER}:${turn.botId}`, targetName: turn.botName ?? thread.targetName } : {}),
   };
   await tx.update(chatThreads).set(next).where(oneThread(thread));
   Object.assign(thread, next);

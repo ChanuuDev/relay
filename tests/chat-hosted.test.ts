@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { ChatDetailResponse, ChatMessage, ChatPreviewResponse, ChatReceipt, ChatSpaceResponse, ChatSpacesResponse, ChatTargetsResponse, NativeBotEngine, NativeBotView } from "@relay/core";
+import type { ChatDetailResponse, ChatRoomDetail, ChatMessage, ChatPreviewResponse, ChatReceipt, ChatSpaceResponse, ChatSpacesResponse, ChatTargetsResponse, NativeBotEngine, NativeBotView } from "@relay/core";
 import { HostedPc, until } from "./support/hosted";
 
 let serial = 0;
@@ -333,3 +333,42 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
     expect(existsSync(attachment.path)).toBe(false);
   }, 60_000);
 });
+
+test("기기 통합: 두 Relay에서 목록·설정·채팅과 Messenger 실행을 공유한다", async () => {
+  const a = new HostedPc("central"), b = new HostedPc("central");
+  try {
+    await a.open();
+    await b.open(a);
+    const native = "/api/v1/bots/native", chats = "/api/v1/chats";
+    const first = (await a.call(native, { name: "기획" })).bot as NativeBotView;
+    const other = (await b.call(native, { name: "개발" })).bot as NativeBotView;
+    const list = () => a.call<{ items: NativeBotView[] }>(native);
+    const { items } = await until(list, (data) => data.items.length === 2, "다른 PC의 봇 등록");
+    expect(items.find((item) => item.id === other.id)?.peer?.id).toBe(b.service.deviceId);
+    const owner = `${native}/${other.id}?owner=${b.service.deviceId}`;
+    expect((await a.raw(`${native}/${other.id}`, { name: "PC 미지정" })).status).toBe(404);
+    await a.call(owner, { name: "개발 담당" });
+    expect((await b.call(`${native}/${other.id}`)).bot.name).toBe("개발 담당");
+    expect((await a.raw(`${native}/${first.id}?owner=${b.service.deviceId}`, { name: "잘못된 PC" })).status).toBe(409);
+    const target = { adapterId: "native", targetId: `native:${other.id}` };
+    const browser = await a.direct(`/api/v1/pcs/${a.service.deviceId}/chats/bots`);
+    expect(browser.data.items.some((bot: { id: string }) => bot.id === target.targetId)).toBe(true);
+    const { thread } = await a.call(chats, { target, text: "다른 PC에서 처리" });
+    const reply = await until(() => a.call<ChatDetailResponse>(`${chats}/${thread.id}`), (d) => d.thread.state !== "working", "원격 봇 응답");
+    expect(reply.thread.deviceId).toBe(b.service.deviceId);
+    expect(reply.messages.at(-1)?.state).toBe("done");
+    expect((await a.call(chats)).items[0].id).toBe(thread.id);
+
+    const { room } = await a.call(`${chats}/rooms`, { name: "협업", spaceId: null, hostBotId: first.id, bots: [other.id] });
+    const path = `${chats}/rooms/${room.id}`;
+    await b.call(`${path}/messages`, { requestId: requestId(), text: "각자 답변", attachments: [], to: [first.id, other.id] });
+    const replies = await until(async () => (await a.call<ChatRoomDetail>(path)).messages.filter((m) => m.role === "bot"), (rows) => rows.length === 2 && rows.every((m) => m.state === "done"), "두 PC의 응답");
+    expect(new Set(replies.map((m) => m.botId))).toEqual(new Set([first.id, other.id]));
+    await b.stop();
+    expect((await list()).items.map((item) => item.id)).toEqual([first.id]);
+    expect((await a.call(`${chats}/${thread.id}`)).messages.at(-1)?.state).toBe("done");
+  } finally {
+    await b.close();
+    await a.close();
+  }
+}, 90000);

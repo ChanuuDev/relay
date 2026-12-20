@@ -13,6 +13,7 @@ import type { ChatApiService } from "./chat-api";
 import { persist, type ChatLink } from "./chat-link";
 import type { DeviceFiles } from "./device-files";
 import type { ChatUploads } from "./uploads";
+import { peerBots, peerTarget } from "./peer-bots";
 import { fitWorkDir, openWorkDir, probeWorkDir } from "./work-dir";
 
 const CHATS = "/api/v1/chats";
@@ -57,15 +58,20 @@ export class RemoteChatService implements ChatApiService {
     return this.shown(await this.link.call<ChatDetailResponse>(route(id, action), body, options));
   }
 
-  async bots(refresh = false): Promise<ChatBotsResponse> { return { ...(await this.options.registry.chatBots(refresh)), routingVersion: CHAT_ROUTING_VERSION }; }
+  async bots(refresh = false): Promise<ChatBotsResponse> {
+    const [data, peers] = await Promise.all([this.options.registry.chatBots(refresh), peerBots(this.link)]);
+    const items = [...data.items, ...peers.filter((bot) => !this.options.store.bot(bot.id)).map(peerTarget)];
+    return { ...data, items, routingVersion: CHAT_ROUTING_VERSION };
+  }
 
-  list(): Promise<ChatListResponse> { return this.link.read<ChatListResponse>(`${CHATS}?device=${encodeURIComponent(this.link.deviceId)}`); }
+  list(): Promise<ChatListResponse> { return this.link.read<ChatListResponse>(CHATS); }
 
   async detail(id: string): Promise<ChatDetailResponse> { return this.shown(await this.link.read<ChatDetailResponse>(route(id))); }
 
   /** 채팅과 요청의 번호를 여기서 정한다. 응답을 잃어 다시 보내도 채팅이 둘 생기지 않는다. */
   async start(input: ChatStartInput, opening?: ChatOpening): Promise<ChatDetailResponse> {
-    const bot = await this.options.registry.chatBot(input.target.adapterId, input.target.targetId);
+    const bot = await this.options.registry.chatBot(input.target.adapterId, input.target.targetId)
+      ?? (input.target.adapterId === "native" ? (await peerBots(this.link)).map(peerTarget).find((item) => item.id === input.target.targetId) : null);
     if (!bot) throw new RelayError("NOT_FOUND", "채팅할 봇을 찾을 수 없습니다. 봇 목록을 새로 고쳐 주세요.", 3, 404);
     await this.options.sync?.().catch(() => { /* 저장소에 닿지 못하면 아래에서 알린다 */ });
     const body = { ...this.hidden(input), id: opening?.id ?? `cht_${randomUUID().replaceAll("-", "")}`, requestId: opening?.requestId ?? newRequestId(), bot: { name: bot.name, agent: bot.agent ?? null } };
@@ -114,8 +120,10 @@ export class RemoteChatService implements ChatApiService {
   // ── 스페이스 ──
 
   /** 저장소가 준 스페이스를 이 PC의 화면에 보일 꼴로: 작업 디렉토리를 이 PC의 경로로 풀고, 지금 쓸 수 있는지 살펴 붙인다. */
+  private otherFolder(path: string) { return path.startsWith(DEVICE_PATH) && !path.startsWith(`${DEVICE_PATH}${this.link.deviceId}/`); }
+
   private placed<T extends { workDir: string | null; workDirIssue?: WorkDirIssue }>(space: T): T {
-    if (!space.workDir) return space;
+    if (!space.workDir || this.otherFolder(space.workDir)) return space;
     const check = openWorkDir(this.options.files, space.workDir), workDir = this.options.files.showPath(space.workDir);
     return check.ok ? { ...space, workDir } : { ...space, workDir, workDirIssue: { kind: check.kind, message: check.message } };
   }
@@ -135,7 +143,7 @@ export class RemoteChatService implements ChatApiService {
   /** 스페이스의 봇 목록에 이 PC만 아는 사정을 더한다: 작업 디렉토리를 쓸 수 없거나, 그 폴더에서 일할 수 없는 봇·에이전트는 고를 수 없게 한다. */
   private fitted(response: ChatTargetsResponse): ChatTargetsResponse {
     const { space, bots } = response;
-    if (!space?.workDir) return response;
+    if (!space?.workDir || this.otherFolder(space.workDir)) return response;
     const check = openWorkDir(this.options.files, space.workDir);
     return {
       ...response, space: this.placed(space),
@@ -157,7 +165,7 @@ export class RemoteChatService implements ChatApiService {
   }
 
   async spaces(): Promise<ChatSpacesResponse> {
-    const response = await this.link.read<ChatSpacesResponse>(`${SPACES}?device=${encodeURIComponent(this.link.deviceId)}`);
+    const response = await this.link.read<ChatSpacesResponse>(SPACES);
     return { ...response, items: response.items.map((space) => this.placed(space)) };
   }
 
@@ -187,7 +195,7 @@ export class RemoteChatService implements ChatApiService {
   }
 
   async rooms(): Promise<ChatRoomsResponse> {
-    const response = await this.link.read<ChatRoomsResponse>(`${ROOMS}?device=${encodeURIComponent(this.link.deviceId)}`);
+    const response = await this.link.read<ChatRoomsResponse>(ROOMS);
     return { ...response, items: response.items.map((room) => this.roomed(room)) };
   }
 
@@ -225,7 +233,7 @@ export class RemoteChatService implements ChatApiService {
   async openAgenda(id: string, input: ChatRoomAgendaOpen): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, "agendas"), input)); }
   async closeAgenda(id: string, agendaId: string, input: ChatRoomAgendaClose): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, `agendas/${encodeURIComponent(agendaId)}/close`), input)); }
   /** 이 PC의 방에서 찾는다(방 목록과 같다). */
-  roomLinks(of: ChatRoomUnlink | null): Promise<ChatRoomLinksResponse> { return this.link.read(`${ROOMS}/links?${new URLSearchParams({ device: this.link.deviceId, ...(of ?? {}) })}`); }
+  roomLinks(of: ChatRoomUnlink | null): Promise<ChatRoomLinksResponse> { return this.link.read(`${ROOMS}/links${of ? `?${new URLSearchParams({ ...of })}` : ""}`); }
   async addRoomLink(id: string, agendaId: string, input: ChatRoomLinkInput): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, `agendas/${encodeURIComponent(agendaId)}/links`), input)); }
   async removeRoomLink(id: string, agendaId: string, input: ChatRoomUnlink): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, `agendas/${encodeURIComponent(agendaId)}/links/remove`), input)); }
   async addRule(id: string, input: ChatRoomRuleInput): Promise<ChatRoomDetail> { return this.housed(await this.link.call<ChatRoomDetail>(roomRoute(id, "rules"), input)); }

@@ -248,6 +248,7 @@ export const DEVICE_PATH = "relay-device://";
 
 /** 채팅할 수 있는 봇 하나. id는 봇 목록의 대상 ID(`orca:<봇 ID>`, `webhook:<프로필 ID>`)다. */
 export type ChatBot = {
+  deviceName?: string;
   id: string;
   adapterId: string;
   name: string;

@@ -62,9 +62,12 @@ export class HostedPc {
   /** native: `config.json`의 `bots.native`에 적을 설정. */
   constructor(readonly place: "local" | "central" | "legacy" = "local", private readonly native?: Record<string, unknown>) {}
 
-  async open() {
+  async open(shared?: HostedPc) {
     const run = async (directory: string, kind: "local" | "device") => { const started = await startService(directory, kind); this.services.push(started); return started.service; };
-    this.service = await run(this.dir, this.place === "central" ? "device" : "local");
+    if (shared) {
+      const { data } = await shared.direct("/api/v1/devices/register", { name: "두 번째 PC", platform: "win32" });
+      this.service = { ...shared.service, deviceId: data.device.id };
+    } else this.service = await run(this.dir, this.place === "central" ? "device" : "local");
     if (this.place === "legacy") this.central = await run(path.join(this.dir, "central"), "device");
     const { url, token, port, deviceId, backendId } = this.service, here = this.place !== "central";
     const where = here ? "pc-postgres" : "central-postgres";

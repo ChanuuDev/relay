@@ -7,6 +7,7 @@ import {
   type NativeBot, type NativeBotAssignedResponse, type NativeBotEngine, type NativeBotHistoryResponse, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse,
   type NativeBotResponse, type NativeBotRevisionResponse, type NativeBotSkillResponse, type NativeBotSkillsResponse, type NativeBotSoulResponse, type NativeBotTextResponse, type NativeBotView, type RateLimitResumeResponse,
 } from "@relay/core";
+import { peerBots, peerRequest } from "../../chat/peer-bots";
 import { RelayError } from "../../errors";
 import { enableClaudeMcp } from "./commands";
 import { botHome, ensureHome, removeHome, removeRuns } from "./home";
@@ -291,12 +292,26 @@ export async function serveNativeBots(
     return { status: 200, body: { schemaVersion: 1, resumed } satisfies RateLimitResumeResponse };
   }
   const [, id, action, scheduleId, scheduleAction] = match;
+  const link = context.hosted?.link, localOnly = query.localOnly === "1";
+  const { localOnly: _localOnly, owner, ...params } = query;
+  if (localOnly && (!link || link.local)) throw new RelayError("NOT_FOUND", "중앙 채팅을 사용하는 PC가 아닙니다.", 3, 404);
+  if (id && !localOnly && link && !link.local && (method === "GET" || owner) && !context.store.bot(id)) {
+    return peerRequest(link, id, pathname, query, body);
+  }
+  if (owner && owner !== link?.deviceId) throw new RelayError("CONFLICT", "봇의 실행 PC가 바뀌었습니다. 목록을 다시 확인해 주세요.", 2, 409);
+  query = params;
   if (scheduleId && action !== "schedules") return undefined;
   const one = (bot: NativeBot): NativeBotResponse => ({ schemaVersion: 1, bot: nativeBotView(context, bot, context.store.liveCounts().get(bot.id) ?? 0) });
 
   if (!id) {
     none(query, "봇 목록");
-    if (method === "GET") return { status: 200, body: await nativeBotList(context) };
+    if (method === "GET") {
+      const data = await nativeBotList(context);
+      if (localOnly) return { status: 200, body: { ...data, deviceId: link!.deviceId } };
+      const peers = await peerBots(link);
+      data.items.push(...peers.filter((bot) => !context.store.bot(bot.id)));
+      return { status: 200, body: data };
+    }
     const bot = createNativeBot(context, parseNativeBotInput(body) as NativeBotInput);
     await context.changed?.();
     return { status: 201, body: one(bot) };

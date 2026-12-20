@@ -48,6 +48,25 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
   /** 봇이 자기 차례 안에서 부르는 `relay room`. */
   const self = (plan: ExecutionPlan, body: Record<string, unknown>, via: FakePc = pc) => via.post("/api/v1/chats/rooms/self", { chatId: plan.threadId, botId: plan.botId, ...body });
   const call = (plan: ExecutionPlan, kind: "assign" | "ask", to: string, text: string, extra: Record<string, unknown> = {}) => self(plan, { action: "call", kind, to, text, wait: false, requestId: requestId(), ...extra });
+  it("기기 통합: 매니저가 다른 PC에 배정하고 결과가 원래 PC로 돌아온다", async () => {
+    const home = await new FakePc(t, "집").connect();
+    await home.registerBots([bots[1]!]);
+    await pc.registerBots([bots[0]!, bots[2]!]);
+    for (const via of [pc, home]) await via.get("/api/v1/agent/next?wait=0").set("X-Relay-Features", "chat").expect(204);
+    const { room } = await makeRoom();
+    await said(room.id, "시작");
+    const host = await begin();
+    expect((await call(host, "assign", B, "코드 검토")).status).toBe(200);
+    await finish(host, "배정 완료");
+    const worker = await begin(home);
+    expect(worker.botId).toBe(B);
+    await finish(worker, "검토 결과", 2, home);
+    const report = await begin();
+    expect(report.botId).toBe(A);
+    expect(report.text).toContain("검토 결과");
+    await finish(report, "확인");
+  });
+
   const rows = async (query: ReturnType<typeof sql>): Promise<Record<string, unknown>[]> => (await t.db.execute(query) as unknown as { rows: Record<string, unknown>[] }).rows;
 
   it("자연어 호명과 참여 봇 간 질문은 매니저를 거치지 않고, 의결 요청만 매니저가 열어 한 번 받는다", async () => {

@@ -353,7 +353,7 @@ function RoomBar({ room, agendas, current, compact, plans, rules, topic, onView,
     </Popover.Root>
     <ul className="msgr-members" aria-label="방의 봇">
       {room.bots.map((bot) => <li key={bot.botId} className="msgr-member" data-bot={bot.botId} data-host={bot.host || undefined} data-off={canReceive(bot) ? undefined : ""} data-busy={bot.busy || undefined} data-asking={bot.asking || undefined}
-        data-tooltip={[bot.host ? "매니저" : "참여 봇", NATIVE_BOT_ENGINE_LABELS[bot.engine], bot.missing ? "지워졌거나 이 PC에 없는 봇" : bot.unplaced ? "스페이스 배치가 풀려 새 말을 받지 않습니다" : !bot.enabled ? "꺼 둔 봇" : bot.asking ? "허락이나 답을 기다리는 중" : bot.busy ? "답하는 중" : null, bot.description || null].filter(Boolean).join(" · ")}>
+        data-tooltip={[bot.host ? "매니저" : "참여 봇", NATIVE_BOT_ENGINE_LABELS[bot.engine], bot.missing ? "실행 위치를 확인할 수 없는 봇" : bot.unplaced ? "스페이스 배치가 풀려 새 말을 받지 않습니다" : !bot.enabled ? "꺼 둔 봇" : bot.asking ? "허락이나 답을 기다리는 중" : bot.busy ? "답하는 중" : null, bot.description || null].filter(Boolean).join(" · ")}>
         <BotProfile id={bot.botId} engine={bot.engine} size={16} /><span>{bot.name}</span>{bot.host && <Crown aria-label="매니저" className="msgr-crown" />}
         {bot.asking ? <Hand role="img" aria-label="확인 필요" className="msgr-ask-mark" /> : bot.busy && <span className="chat-dot" data-state="working" role="img" aria-label="답하는 중" />}
       </li>)}
@@ -814,7 +814,7 @@ function RoomComposer({ room, detail, agenda, failed }: { room: ChatRoom; detail
                   return <button key={bot.botId} type="button" role="checkbox" className="chat-agent-row" aria-checked={on} aria-disabled={!usable || undefined} data-bot={bot.botId} onClick={() => { if (usable) flip(bot.botId); }}>
                     <BotProfile id={bot.botId} engine={bot.engine} size={26} />
                     <span className="chat-agent-text"><strong>{bot.name}{bot.host ? " · 매니저" : ""}</strong>
-                      <small data-tone={usable ? undefined : "warn"}>{bot.missing ? "지워졌거나 이 PC에 없는 봇입니다." : bot.unplaced ? "스페이스 배치가 풀려 새 말을 받지 않습니다." : !bot.enabled ? "꺼 둔 봇입니다." : [targets.includes(bot.botId) ? "수신 예정" : null, bot.busy ? "답하는 중 · 말을 더합니다" : null, bot.description || NATIVE_BOT_ENGINE_LABELS[bot.engine]].filter(Boolean).join(" · ")}</small></span>
+                      <small data-tone={usable ? undefined : "warn"}>{bot.missing ? "실행 위치를 확인할 수 없는 봇입니다." : bot.unplaced ? "스페이스 배치가 풀려 새 말을 받지 않습니다." : !bot.enabled ? "꺼 둔 봇입니다." : [targets.includes(bot.botId) ? "수신 예정" : null, bot.busy ? "답하는 중 · 말을 더합니다" : null, bot.description || NATIVE_BOT_ENGINE_LABELS[bot.engine]].filter(Boolean).join(" · ")}</small></span>
                     <Check className="chat-agent-check" aria-hidden="true" />
                   </button>; })}
               </div>
@@ -893,7 +893,7 @@ function RoomForm({ target, onClose }: { target: { mode: "create" } | { mode: "s
   const spaceName = space?.name ?? (spaceId && room?.space?.id === spaceId ? room.space.name : null);
   const candidates: Candidate[] = useMemo(() => (spaceId
     ? (space?.bots ?? []).filter((bot) => !bot.missing).map((bot) => ({ botId: bot.botId, name: bot.name, description: bot.description, engine: bot.engine, off: !bot.enabled }))
-    : owned.map((bot) => ({ botId: bot.id, name: bot.name, description: bot.description, engine: bot.engine, off: !bot.enabled }))), [spaceId, space, owned]);
+    : owned.map((bot) => ({ botId: bot.id, name: bot.name, description: [bot.peer?.name, bot.description].filter(Boolean).join(" · "), engine: bot.engine, off: !bot.enabled }))), [spaceId, space, owned]);
   const usable = (id: string) => candidates.some((bot) => bot.botId === id);
   // 스페이스를 바꾸면 새 스페이스에 없는 봇은 빠진다. 무엇이 빠지는지 먼저 보인다.
   const dropped = room && spaceId !== (room.space?.id ?? null) && (spaceId === null || space) ? room.bots.filter((bot) => !usable(bot.botId)) : [];
@@ -963,7 +963,7 @@ function RoomForm({ target, onClose }: { target: { mode: "create" } | { mode: "s
             : <span>스페이스를 지정하지 않으면 봇마다 제 기본 작업 환경에서 일합니다.</span>}
         </p>
         {space?.workDirIssue && <p className="chat-space-warn" role="status"><TriangleAlert aria-hidden="true" /><span>{space.workDirIssue.message}</span></p>}
-        {editing && pc && room?.deviceId === pc.id && <p className="chat-space-hint">실행 PC: {pc.name}</p>}
+        {editing && space?.workDir && pc && room?.deviceId === pc.id && <p className="chat-space-hint">실행 PC: {pc.name}</p>}
       </div>
 
       <span className="cal-form-label" id="msgr-room-host-label">매니저</span>

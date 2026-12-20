@@ -151,7 +151,7 @@ export function BotsHome({ scroll, activity }: { scroll: RefObject<number>; acti
           expand(null);
           list.current?.querySelector<HTMLButtonElement>('.bots-toggle[aria-expanded="true"]')?.focus();
         }}>
-        {visible.map((bot) => <BotCard key={bot.id} mobile={mobile} bot={bot} activity={activity} broken={broken.has(bot.engine)} next={nextOf.get(bot.id)} onOpen={() => show({ kind: "bot", id: bot.id })} />)}
+        {visible.map((bot) => <BotCard key={bot.id} mobile={mobile} bot={bot} activity={activity} broken={bot.peer ? !bot.peer.ready : broken.has(bot.engine)} next={nextOf.get(bot.id)} onOpen={() => show({ kind: "bot", id: bot.id })} />)}
       </ul></div>}</>}
 
       <div className="bots-home-more">
@@ -210,7 +210,7 @@ function BotCard({ bot, broken, next, onOpen, mobile, activity }: { activity: Bo
     <button type="button" className="bots-card-open" data-tooltip={[bot.name, bot.description, ...bot.projectPaths].filter(Boolean).join("\n")} data-bot={bot.id} aria-label={`${bot.name} 설정`} onClick={onOpen} />
     <div className="bots-card-head">
       <BotProfile id={bot.id} engine={bot.engine} size={mobile ? 34 : 32} />
-      <span className="bots-card-name"><strong data-tooltip={bot.name}>{bot.name}</strong><small>{NATIVE_BOT_ENGINE_LABELS[bot.engine]}<span className="bots-level"> · {NATIVE_BOT_LEVEL_LABELS[bot.level]}</span></small></span>
+      <span className="bots-card-name"><strong data-tooltip={bot.name}>{bot.name}</strong><small>{NATIVE_BOT_ENGINE_LABELS[bot.engine]}{bot.peer && ` · ${bot.peer.name}`}<span className="bots-level"> · {NATIVE_BOT_LEVEL_LABELS[bot.level]}</span></small></span>
       <Button type="button" size="sm" variant="outline" className="bots-card-chat" aria-label={`${bot.name} 채팅`} title={!bot.enabled ? "꺼진 봇입니다" : broken ? "에이전트를 사용할 수 없습니다" : "채팅"} disabled={!bot.enabled || broken} onClick={() => openBotChat(bot)}><MessagesSquare aria-hidden="true" />채팅</Button>
     </div>
     <p className="bots-card-about" data-empty={bot.description ? undefined : ""}>{bot.description || "맡은 일을 적지 않았습니다"}</p>

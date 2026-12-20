@@ -109,7 +109,7 @@ export function createNativeBots(config: Config, db: Database | null, options: N
     const scheduler = schedulerOf(store, adapter, {
       agendas: (agoMs) => link.call<ChatRoomAgendaFeed>(`/api/v1/chats/rooms/agendas?ago=${Math.round(agoMs)}`),
       // 매니저에게 보내는 예약은 지금의 매니저가 받는다.
-      receiver: async (item) => (item.room?.target === "host" ? (await link.read<ChatRoomsResponse>(`/api/v1/chats/rooms?device=${encodeURIComponent(link.deviceId)}`)).items.find((room) => room.id === item.room!.id)?.hostBotId ?? item.botId : item.botId),
+      receiver: async (item) => (item.room?.target === "host" ? (await link.read<ChatRoomsResponse>("/api/v1/chats/rooms")).items.find((room) => room.id === item.room!.id)?.hostBotId ?? item.botId : item.botId),
     });
     return { store, runner, adapter, scheduler, accounts, botsDirectory, dataDirectory: config.dataDirectory, connectors, hosted: { link, store, adapter, gate } };
   }

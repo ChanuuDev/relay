@@ -10,7 +10,7 @@ import {
 import type { AuthContext } from "../common/decorators.js";
 import { DB, lockUser, schema, type Db } from "../db/database.js";
 import {
-  NATIVE_ADAPTER, bindingsOf, bump, currentSession, digestOf, dispatchOf, liveTurn, lockThread, newId, notFound, oneThread, pendingOf, placedIn, reserveTurn, revisionOf, spaceBrief, spaceOf, workScopeOf,
+  NATIVE_ADAPTER, bindingsOf, botDevice, bump, currentSession, digestOf, dispatchOf, liveTurn, lockThread, newId, notFound, oneThread, pendingOf, placedIn, reserveTurn, revisionOf, spaceBrief, spaceOf, workScopeOf,
   type BotRow, type SpaceRow, type ThreadRow,
 } from "./chat.repository.js";
 import { ChatService } from "./chat.service.js";
@@ -24,8 +24,9 @@ type CallRow = typeof chatRoomCalls.$inferSelect;
 type RuleRow = typeof chatRoomRules.$inferSelect;
 type Recap = { seq: number; role: string; botId: string | null; from: string; to: string[]; agendaId: string | null; text: string; at: number };
 /** 차례 하나를 접수하는 데 드는 방의 사정. */
+type Wake = { threadId: string; deviceId: string };
 type Scene = { room: RoomRow; space: SpaceRow | null; members: readonly Member[]; agenda: AgendaRow; at: Date; recap: readonly Recap[] };
-type Order = { requestId: string; hash: string; kind: "chat" | "schedule"; text: string; attachments: ChatAttachment[]; lead: string; occurrence?: { scheduleId: string; plannedAt: Date } | null };
+type Order = { source: string; requestId: string; hash: string; kind: "chat" | "schedule"; text: string; attachments: ChatAttachment[]; lead: string; occurrence?: { scheduleId: string; plannedAt: Date } | null };
 type Member = { botId: string; position: number; bot: BotRow | null };
 
 const pendingPoll = () => and(eq(chatRoomMessages.role, "notice"), sql`${chatRoomMessages.notice}->>'kind' = 'poll' AND ${chatRoomMessages.notice}->>'answer' IS NULL AND ${chatRoomMessages.notice}->>'cancelled' IS NULL`);
@@ -80,7 +81,7 @@ export class RoomService {
     }, { isolationLevel: "repeatable read", accessMode: "read only" });
   }
 
-  /** 방을 만든다. 스페이스를 지정하면 그 스페이스의 PC가, 아니면 요청한 PC가 실행 PC다. 같은 ID로 다시 부르면 만들어 둔 방을 돌려준다. */
+  /** 방을 만든다. 방의 기본 PC를 정하고 실제 실행은 각 봇의 채팅에 맡긴다. 같은 ID로 다시 부르면 만들어 둔 방을 돌려준다. */
   async create(auth: AuthContext, input: ChatRoomInput): Promise<ChatRoomDetail> {
     const { userId } = auth, id = input.id ?? newId("room");
     await this.db.transaction(async (tx) => {
@@ -115,7 +116,7 @@ export class RoomService {
       const moving = patch.spaceId !== undefined && (patch.spaceId ?? null) !== (room.spaceId ?? null);
       const space = moving ? (patch.spaceId ? await spaceOf(tx, userId, patch.spaceId) : null) : room.spaceId ? await spaceOf(tx, userId, room.spaceId) : null;
       if (moving && patch.spaceId && !space) throw notFound("스페이스");
-      if (moving && space && space.executionDeviceId !== room.executionDeviceId) throw targetUnsupported("다른 PC의 스페이스로는 바꿀 수 없습니다. 이 방의 봇이 있는 PC의 스페이스를 골라 주세요.");
+      if (moving && space?.workDir && space.executionDeviceId !== room.executionDeviceId) throw targetUnsupported("다른 PC의 스페이스로는 바꿀 수 없습니다. 이 방의 봇이 있는 PC의 스페이스를 골라 주세요.");
       const hostBotId = patch.hostBotId ?? room.hostBotId;
       const bots = patch.bots ? [...patch.bots] : before;
       if (patch.bots && hostBotId && !bots.includes(hostBotId)) bots.unshift(hostBotId);
@@ -172,7 +173,7 @@ export class RoomService {
    * 방에 말한다. 받는 봇은 고른 봇(to), 글에서 지목한 봇(`@이름`), 그것도 없으면 매니저다.
    * 받는 봇마다 그 봇의 이 방 실행 채팅에 차례를 접수하고, 답하는 중인 봇에게는 그 답에 말을 더한다. 같은 요청 번호로 다시 오면 한 번만 접수한다.
    */
-  async say(userId: string, id: string, input: ChatRoomSay): Promise<ChatRoomDetail> {
+  async say(userId: string, id: string, input: ChatRoomSay, source: string | null = null): Promise<ChatRoomDetail> {
     const hash = digestOf(input.pollId ? `room-poll-${input.pollId}` : input.floor ? "room-floor" : "room-say", input.text, input.attachments, input.to ?? null, input.agenda ?? null);
     // 답하는 중인 봇에게는 먼저 말을 더한다(PC의 확인을 기다리므로 잠금 밖에서 한다). 그사이 답이 끝났으면 아래에서 새 차례로 보낸다.
     const steered = new Set<string>();
@@ -255,22 +256,22 @@ export class RoomService {
         throw roomBusy("받을 봇이 답하는 중입니다. 답이 끝나면 다시 보내 주세요.");
       const scene: Scene = { room, space, members, agenda, at, recap: await this.recap(tx, room) };
       await put({ role: "user", agendaId: agenda.id, body: text, attachments: input.attachments, targets: targets.map((bot) => ({ botId: bot.id, name: bot.name })), steered: targets.every((bot) => steered.has(bot.id)), requestId: input.requestId, requestHash: hash });
-      const woken: string[] = [];
+      const woken: Wake[] = [];
       for (const bot of targets) {
         if (steered.has(bot.id)) continue;
         const direct = Boolean(input.to?.length) || targets.length > 1 || bot.id !== room.hostBotId;
         const sent = await this.send(tx, scene, bot, {
-          requestId: `${input.requestId}-${bot.id}`.slice(0, 120), hash, kind: "chat", text, attachments: input.attachments,
+          source: source ?? room.executionDeviceId, requestId: `${input.requestId}-${bot.id}`.slice(0, 120), hash, kind: "chat", text, attachments: input.attachments,
           lead: input.pollId ? "사용자가 의결에 답했습니다. 답변 범위 안에서만 진행하고, 계속 적용할 결정이면 방에 기록하세요."
             : targets.length > 1 ? `같은 말을 받은 봇: ${targets.map((target) => target.name).join(", ")}. 같은 요청을 중복 전달하지 말고 각자 관점에서 직접 답하세요. 담당이 따로 정해지지 않은 변경·실행은 ${targets[0]!.name}만 맡고 나머지는 의견만 냅니다. 다른 봇의 답이나 의결이 남아 있으면 주제를 닫지 마세요.`
             : direct ? "사용자가 당신을 지목해 한 말입니다." : "사용자가 방에 한 말입니다. 매니저인 당신이 받습니다.",
         });
         await put({ role: "bot", agendaId: agenda.id, botId: bot.id, botName: bot.name, threadId: sent.threadId, turnId: sent.turnId, replyId: sent.replyId });
-        woken.push(sent.threadId);
+        woken.push(sent);
       }
       await tx.update(chatRooms).set({ nextSeq: seq, nextAgenda, messageCount: room.messageCount + added, preview: chatPreviewOf(input.text, input.attachments), updatedAt: at, lastMessageAt: at }).where(oneRoom(userId, id));
       await bump(tx, userId);
-      return woken.map((threadId) => ({ threadId, deviceId: room.executionDeviceId }));
+      return woken;
     });
     for (const item of wake) this.signals.notify(ChatSignals.device(userId, item.deviceId), ChatSignals.thread(userId, item.threadId));
     return this.detail(userId, id);
@@ -280,16 +281,18 @@ export class RoomService {
    * 방의 봇 하나에게 차례를 접수한다. 그 봇이 답하는 중이면 ROOM_BUSY다. 방의 맥락은 말 앞에 붙여 주고, 숨은 채팅의 앞 대화는 따로 넘기지 않는다.
    * 방에 남길 줄(봇의 답)은 부르는 쪽이 적는다.
    */
-  private async send(tx: Db, scene: Scene, bot: BotRow, order: Order): Promise<{ threadId: string; turnId: string; replyId: string; runId: string }> {
+  private async send(tx: Db, scene: Scene, bot: BotRow, order: Order): Promise<Wake & { turnId: string; replyId: string; runId: string }> {
     const { room, space, agenda } = scene, userId = room.userId;
     const thread = await this.threadFor(tx, room, bot, scene.at);
+    this.chats.checkPeer(order.source, thread.executionDeviceId);
+    if (space?.workDir && thread.executionDeviceId !== space.executionDeviceId) throw targetUnsupported("다른 PC의 작업 폴더를 사용할 수 없습니다.");
     if (await liveTurn(tx, userId, thread.id)) throw roomBusy(`${bot.name}이(가) 방금 답을 시작했습니다. 잠시 뒤 다시 보내 주세요.`);
     const engine = bot.engine as NativeBotEngine, label = NATIVE_BOT_ENGINE_LABELS[engine];
-    const binding = (await bindingsOf(tx, userId, bot.id, room.executionDeviceId)).find((item) => item.engine === engine);
+    const binding = (await bindingsOf(tx, userId, bot.id, thread.executionDeviceId)).find((item) => item.engine === engine);
     if (!binding) throw targetUnsupported(`${bot.name}이(가) 있는 PC가 ${label}의 준비 상태를 알리지 않았습니다. 그 PC에서 Relay를 켠 뒤 다시 보내 주세요.`);
     if (!binding.available) throw targetUnsupported(binding.reason ?? `지금은 ${bot.name}의 ${label} 에이전트를 쓸 수 없습니다.`);
     const workScope = workScopeOf(space), session = await currentSession(tx, userId, thread.id);
-    const resume = Boolean(session && (session.botId ?? bot.id) === bot.id && session.workScope === workScope && session.engine === engine && session.deviceId === room.executionDeviceId && session.contextEpoch === thread.contextEpoch
+    const resume = Boolean(session && (session.botId ?? bot.id) === bot.id && session.workScope === workScope && session.engine === engine && session.deviceId === thread.executionDeviceId && session.contextEpoch === thread.contextEpoch
       && session.verified && binding.accountScope && session.accountScope === binding.accountScope && session.workspaceScope === binding.workspaceScope);
     const since = await this.lastSpoke(tx, room, bot.id), rules = (await this.ruleRows(tx, room)).filter((row) => row.spaces.includes(room.spaceId ?? ""));
     const preface = prefaceOf({ room, space, members: scene.members, self: bot, agenda, fresh: !resume, lead: order.lead, recap: scene.recap, since, rules, dropped: resume ? await this.droppedRules(tx, room, since, bot.id) : [] });
@@ -299,7 +302,7 @@ export class RoomService {
       policy: { ...thread.contextPolicy, alone: true }, session: resume ? { key: session!.id, resume: true } : { key: newId("ses"), resume: false }, policyDigest: binding.policyDigest,
       bot: { id: bot.id, name: bot.name }, space: space ? { id: space.id, workDir: space.workDir, workScope } : null, room: { id: room.id, agendaId: agenda.id, preface }, occurrence: order.occurrence ?? null,
     });
-    return { threadId: thread.id, turnId: reserved.turnId, replyId: reserved.replyId, runId: reserved.runId };
+    return { threadId: thread.id, deviceId: thread.executionDeviceId, turnId: reserved.turnId, replyId: reserved.replyId, runId: reserved.runId };
   }
 
   async openAgenda(userId: string, id: string, input: ChatRoomAgendaOpen): Promise<ChatRoomDetail> {
@@ -472,19 +475,17 @@ export class RoomService {
 
   /** 봇이 자기 차례 안에서 방에 하는 일(`relay room`). 그 봇의 이 방 실행 채팅으로 방과 안건을 가린다. 다른 방은 건드리지 못한다. */
   async self(userId: string, input: ChatRoomSelf): Promise<ChatRoomSelfResponse> {
-    const wake: string[] = [];
-    let deviceId = "";
-    const response = await this.selfIn(userId, input, wake, (id) => { deviceId = id; });
-    if (wake.length) this.signals.notify(ChatSignals.device(userId, deviceId), ...wake.map((threadId) => ChatSignals.thread(userId, threadId)));
+    const wake: Wake[] = [];
+    const response = await this.selfIn(userId, input, wake);
+    for (const item of wake) this.signals.notify(ChatSignals.device(userId, item.deviceId), ChatSignals.thread(userId, item.threadId));
     return response;
   }
 
-  private async selfIn(userId: string, input: ChatRoomSelf, wake: string[], on: (deviceId: string) => void): Promise<ChatRoomSelfResponse> {
+  private async selfIn(userId: string, input: ChatRoomSelf, wake: Wake[]): Promise<ChatRoomSelfResponse> {
     return this.db.transaction(async (tx) => {
       const [thread] = await tx.select().from(chatThreads).where(oneThread({ userId, id: input.chatId })).limit(1);
       if (!thread?.roomId || thread.botId !== input.botId) throw new RelayError("FORBIDDEN", "relay room은 대화방에서 도는 봇의 차례 안에서만 씁니다.", 2, 403);
       const room = await this.locked(tx, userId, thread.roomId);
-      on(room.executionDeviceId);
       let members = await this.members(tx, room);
       const self = members.find((item) => item.botId === input.botId);
       if (!self?.bot) throw new RelayError("FORBIDDEN", "이 방에 있는 봇만 쓸 수 있습니다.", 2, 403);
@@ -607,8 +608,8 @@ export class RoomService {
     if (!ids.length) return;
     const found = await tx.select({ id: nativeBots.id, name: nativeBots.name }).from(nativeBots).where(and(eq(nativeBots.userId, userId), inArray(nativeBots.id, ids), isNull(nativeBots.deletedAt)));
     if (found.length !== ids.length) throw new RelayError("NOT_FOUND", "넣을 봇을 찾을 수 없습니다. 봇 목록을 새로 고친 뒤 다시 해 주세요.", 3, 404);
-    const bound = await tx.select({ botId: botDeviceBindings.botId }).from(botDeviceBindings).where(and(eq(botDeviceBindings.userId, userId), eq(botDeviceBindings.deviceId, deviceId), inArray(botDeviceBindings.botId, ids)));
-    if (bound.length !== ids.length) throw targetUnsupported("이 방의 PC에 없는 봇은 넣을 수 없습니다. 그 PC의 봇 가운데에서 골라 주세요.");
+    const bound = await tx.select({ botId: botDeviceBindings.botId }).from(botDeviceBindings).where(and(eq(botDeviceBindings.userId, userId), space?.workDir ? eq(botDeviceBindings.deviceId, deviceId) : undefined, inArray(botDeviceBindings.botId, ids)));
+    if (new Set(bound.map((row) => row.botId)).size !== ids.length) throw targetUnsupported("실행 PC를 확인할 수 없거나 이 스페이스의 작업 폴더를 쓸 수 없는 봇입니다.");
     if (!space) return;
     const placed = await placedIn(tx, userId, space.id), out = found.filter((bot) => !placed.includes(bot.id));
     if (out.length) throw roomBotsUnplaced(out.map((bot) => bot.id), out.map((bot) => bot.name));
@@ -636,7 +637,7 @@ export class RoomService {
     if (known) return lockThread(tx, room.userId, known.id);
     const id = newId("cht");
     await tx.insert(chatThreads).values({
-      userId: room.userId, id, adapterId: NATIVE_ADAPTER, targetId: `${NATIVE_ADAPTER}:${bot.id}`, targetName: bot.name, botId: bot.id, executionDeviceId: room.executionDeviceId, agent: NATIVE_BOT_ENGINE_LABELS[bot.engine as NativeBotEngine],
+      userId: room.userId, id, adapterId: NATIVE_ADAPTER, targetId: `${NATIVE_ADAPTER}:${bot.id}`, targetName: bot.name, botId: bot.id, executionDeviceId: await botDevice(tx, room.userId, bot.id, room.executionDeviceId), agent: NATIVE_BOT_ENGINE_LABELS[bot.engine as NativeBotEngine],
       origin: "manual", title: room.name, spaceId: room.spaceId, roomId: room.id, createdAt: at, updatedAt: at, lastMessageAt: at,
     });
     return lockThread(tx, room.userId, id);
@@ -689,7 +690,7 @@ export class RoomService {
    * 방의 다른 봇을 부른다(`relay room assign|ask`). 새 일을 맡기는 것은 매니저만 하고, 묻거나 검토를 요청하는 것은 누구나 한다.
    * 받을 봇이 답하는 중이면 줄을 서고, 한가하면 바로 차례를 접수한다. 안건이 끝났거나 사용자의 말 뒤로 한도를 넘겼으면 받지 않는다.
    */
-  private async call(tx: Db, room: RoomRow, members: readonly Member[], from: BotRow, agendaId: string | null, input: Extract<ChatRoomSelf, { action: "call" }>, wake: string[]): Promise<CallRow> {
+  private async call(tx: Db, room: RoomRow, members: readonly Member[], from: BotRow, agendaId: string | null, input: Extract<ChatRoomSelf, { action: "call" }>, wake: Wake[]): Promise<CallRow> {
     const userId = room.userId, own = and(eq(chatRoomCalls.userId, userId), eq(chatRoomCalls.roomId, room.id));
     const [known] = await tx.select().from(chatRoomCalls).where(and(own, eq(chatRoomCalls.requestId, input.requestId))).limit(1);
     if (known) return known;
@@ -722,7 +723,7 @@ export class RoomService {
   }
 
   /** 줄을 선 호출을 시작한다. 받을 봇이 아직 답하는 중이면 그대로 둔다(null). 안건이 끝났거나 받을 수 없는 봇이면 그 까닭으로 끝낸다. */
-  private async startCall(tx: Db, room: RoomRow, call: CallRow, wake: string[]): Promise<CallRow | null> {
+  private async startCall(tx: Db, room: RoomRow, call: CallRow, wake: Wake[]): Promise<CallRow | null> {
     const userId = room.userId, one = and(eq(chatRoomCalls.userId, userId), eq(chatRoomCalls.roomId, room.id), eq(chatRoomCalls.id, call.id));
     const end = async (state: "failed" | "cancelled", error: string) => (await tx.update(chatRoomCalls).set({ state, error, endedAt: new Date() }).where(one).returning())[0]!;
     const [agenda] = await tx.select().from(chatRoomAgendas).where(and(eq(chatRoomAgendas.userId, userId), eq(chatRoomAgendas.roomId, room.id), eq(chatRoomAgendas.id, call.agendaId))).limit(1);
@@ -739,14 +740,15 @@ export class RoomService {
       : "당신이 다른 봇에게 맡기거나 물은 일의 결과입니다. 확인해 다음 일을 정하고, 주제의 일이 끝났으면 사용자에게 보고한 뒤 주제를 닫습니다.";
     let sent;
     try {
-      sent = await this.send(tx, { room, space, members, agenda, at: new Date(), recap: await this.recap(tx, room) }, to, { requestId: `call-${call.id}`.slice(0, 120), hash: digestOf("room-call", call.id), kind: "chat", text: call.body, attachments: [], lead });
+      const source = (await this.threadOf(tx, room, call.fromBotId))?.executionDeviceId ?? room.executionDeviceId;
+      sent = await this.send(tx, { room, space, members, agenda, at: new Date(), recap: await this.recap(tx, room) }, to, { source, requestId: `call-${call.id}`.slice(0, 120), hash: digestOf("room-call", call.id), kind: "chat", text: call.body, attachments: [], lead });
     } catch (error) {
       if (!(error instanceof RelayError)) throw error;
       if (error.code === "ROOM_BUSY") return null;
       return end("failed", error.message);
     }
     await this.append(tx, room, [{ role: "bot", agendaId: agenda.id, botId: to.id, botName: to.name, threadId: sent.threadId, turnId: sent.turnId, replyId: sent.replyId, callId: call.id }], { lastMessageAt: new Date() });
-    wake.push(sent.threadId);
+    wake.push(sent);
     return (await tx.update(chatRoomCalls).set({ state: "running", threadId: sent.threadId, turnId: sent.turnId, replyId: sent.replyId, startedAt: new Date() }).where(one).returning())[0]!;
   }
 
@@ -754,7 +756,7 @@ export class RoomService {
    * 받은 봇의 답이 끝난 호출을 마감하고, 결과를 부른 봇에게 돌려준다(report).
    * 기다려 받는 호출(wait)은 부른 봇이 가져갈 때까지 둔다. 끝을 모르는 답(확인 필요)은 사용자가 가릴 때까지 그대로 둔다.
    */
-  private async settle(tx: Db, room: RoomRow, call: CallRow, wake: string[]): Promise<CallRow> {
+  private async settle(tx: Db, room: RoomRow, call: CallRow, wake: Wake[]): Promise<CallRow> {
     const userId = room.userId;
     const [turn] = call.threadId && call.turnId ? await tx.select({ state: chatTurns.state, error: chatTurns.error }).from(chatTurns).where(and(eq(chatTurns.userId, userId), eq(chatTurns.threadId, call.threadId), eq(chatTurns.id, call.turnId))).limit(1) : [];
     if (turn && LIVE.includes(turn.state)) return call;
@@ -765,7 +767,7 @@ export class RoomService {
   }
 
   /** 끝난 호출의 결과를 부른 봇에게 새 차례로 돌려준다. 사용자가 멈춘 답과 끝난 안건의 결과는 돌려주지 않는다. */
-  private async report(tx: Db, room: RoomRow, call: CallRow, wake: string[]): Promise<void> {
+  private async report(tx: Db, room: RoomRow, call: CallRow, wake: Wake[]): Promise<void> {
     const userId = room.userId, done = call.state === "done", error = call.error;
     const [turn] = call.threadId && call.turnId ? await tx.select({ state: chatTurns.state }).from(chatTurns).where(and(eq(chatTurns.userId, userId), eq(chatTurns.threadId, call.threadId), eq(chatTurns.id, call.turnId))).limit(1) : [];
     if (turn?.state === "stopped") return;
@@ -791,7 +793,7 @@ export class RoomService {
    * 기다려 받기로 한 호출이 끝났는데 부른 봇이 결과를 가져가지 않고 차례를 끝냈으면 새 차례로 돌려준다
    * (기다리던 명령이 에이전트 도구의 시간 제한에 끊겼을 때 결과를 잃지 않게 한다). 부른 봇이 아직 답하는 중이거나 답이 막 끝났으면 그대로 둔다.
    */
-  private async handBack(tx: Db, room: RoomRow, call: CallRow, wake: string[]): Promise<boolean> {
+  private async handBack(tx: Db, room: RoomRow, call: CallRow, wake: Wake[]): Promise<boolean> {
     if (call.endedAt && Date.now() - call.endedAt.getTime() < HAND_BACK_MS) return false;
     const thread = await this.threadOf(tx, room, call.fromBotId);
     if (thread && await liveTurn(tx, room.userId, thread.id)) return false;
@@ -801,15 +803,14 @@ export class RoomService {
   }
 
   /**
-   * 이 PC의 방에서 이어 갈 호출을 훑는다: 답이 끝난 호출을 마감해 결과를 돌려주고, 줄을 선 호출 가운데 받을 봇이 한가해진 것을 시작한다.
+   * 사용자의 방에서 이어 갈 호출을 훑는다: 답이 끝난 호출을 마감해 결과를 돌려주고, 줄을 선 호출 가운데 받을 봇이 한가해진 것을 시작한다.
    * 호출의 상태는 모두 저장소에 있으므로 서버나 PC가 다시 떠도 여기서 이어진다. 실행기가 일을 가지러 올 때마다 불린다.
    */
-  async advance(userId: string, deviceId: string): Promise<void> {
+  async advance(userId: string, _deviceId: string): Promise<void> {
     const live = await this.db.select({ roomId: chatRoomCalls.roomId }).from(chatRoomCalls)
-      .innerJoin(chatRooms, and(eq(chatRooms.userId, chatRoomCalls.userId), eq(chatRooms.id, chatRoomCalls.roomId)))
-      .where(and(eq(chatRoomCalls.userId, userId), eq(chatRooms.executionDeviceId, deviceId), sql`(${chatRoomCalls.state} IN ('waiting', 'running') OR (${chatRoomCalls.wait} AND ${chatRoomCalls.takenAt} IS NULL))`)).orderBy(asc(chatRoomCalls.createdAt)).limit(60);
+      .where(and(eq(chatRoomCalls.userId, userId), sql`(${chatRoomCalls.state} IN ('waiting', 'running') OR (${chatRoomCalls.wait} AND ${chatRoomCalls.takenAt} IS NULL))`)).orderBy(asc(chatRoomCalls.createdAt)).limit(60);
     if (!live.length) return;
-    const wake: string[] = [];
+    const wake: Wake[] = [];
     for (const roomId of new Set(live.map((row) => row.roomId))) {
       await this.db.transaction(async (tx) => {
         const [found] = await tx.select({ id: chatRooms.id }).from(chatRooms).where(oneRoom(userId, roomId)).limit(1);
@@ -829,15 +830,15 @@ export class RoomService {
         if (changed) await bump(tx, userId);
       });
     }
-    if (wake.length) this.signals.notify(ChatSignals.device(userId, deviceId), ...wake.map((threadId) => ChatSignals.thread(userId, threadId)));
+    for (const item of wake) this.signals.notify(ChatSignals.device(userId, item.deviceId), ChatSignals.thread(userId, item.threadId));
   }
 
-  /** 매니저가 기존 봇을 방에 들인다. 방의 PC에 있는 켜진 봇이어야 하고, 스페이스를 지정한 방이면 그 스페이스에 배치된 봇이어야 한다. 봇을 새로 만들지는 못한다. */
+  /** 매니저가 기존 봇을 방에 들인다. 실행 PC가 등록된 켜진 봇이어야 하고, 스페이스를 지정한 방이면 그 스페이스에 배치된 봇이어야 한다. 봇을 새로 만들지는 못한다. */
   private async invite(tx: Db, room: RoomRow, members: readonly Member[], by: ChatRoomActor & { kind: "bot" }, asked: string): Promise<string> {
     const userId = room.userId;
     if (room.hostBotId !== by.botId) throw new RelayError("FORBIDDEN", "봇을 방에 들이는 것은 매니저만 합니다.", 2, 403);
-    const here = await tx.select({ bot: nativeBots }).from(nativeBots)
-      .innerJoin(botDeviceBindings, and(eq(botDeviceBindings.userId, nativeBots.userId), eq(botDeviceBindings.botId, nativeBots.id), eq(botDeviceBindings.deviceId, room.executionDeviceId)))
+    const here = await tx.selectDistinct({ bot: nativeBots }).from(nativeBots)
+      .innerJoin(botDeviceBindings, and(eq(botDeviceBindings.userId, nativeBots.userId), eq(botDeviceBindings.botId, nativeBots.id)))
       .where(and(eq(nativeBots.userId, userId), isNull(nativeBots.deletedAt)));
     const bot = here.find((row) => row.bot.id === asked)?.bot ?? here.find((row) => sameName(row.bot.name, asked))?.bot;
     if (!bot) throw new RelayError("NOT_FOUND", `「${asked}」(이)라는 봇을 찾을 수 없습니다. 새 봇은 사용자의 동의가 필요합니다. 있는 봇: ${here.map((row) => row.bot.name).join(", ") || "없음"}`, 3, 404);
@@ -875,11 +876,11 @@ export class RoomService {
       const [found] = await tx.select({ id: chatRooms.id }).from(chatRooms).where(oneRoom(userId, target.id)).limit(1);
       if (!found) throw new RelayError("NOT_FOUND", "예약한 대화방을 찾을 수 없습니다. 지워졌을 수 있습니다.", 3, 404);
       const room = await this.locked(tx, userId, target.id);
-      if (room.executionDeviceId !== deviceId) throw targetUnsupported("이 대화방은 다른 PC의 방입니다.");
       const space = room.spaceId ? await spaceOf(tx, userId, room.spaceId) : null;
       if ((room.spaceId ?? null) !== (target.spaceId ?? null) || (space?.workDir ?? null) !== (target.workDir ?? null)) throw new RelayError("CONFLICT", "대화방의 스페이스나 작업 디렉토리가 예약을 저장한 뒤에 바뀌었습니다. 대화방 설정의 예약에서 확인하고 다시 저장해 주세요.", 2, 409);
       const members = await this.members(tx, room), placed = room.spaceId ? await placedIn(tx, userId, room.spaceId) : null;
       const bot = target.target === "host" ? usable(room.hostBotId ? members.find((item) => item.botId === room.hostBotId) : undefined, placed, true) : usable(members.find((item) => item.botId === input.botId), placed, false);
+      if (await botDevice(tx, userId, bot.id, room.executionDeviceId) !== deviceId) throw targetUnsupported("예약한 봇의 실행 PC가 다릅니다.");
       const thread = await this.threadOf(tx, room, bot.id), busy = thread && await liveTurn(tx, userId, thread.id);
       if (busy) throw turnBusy(busy.id);
       const at = new Date(), name = clip(input.title.replace(/^예약:\s*/, ""), 60) || "예약";
@@ -892,7 +893,7 @@ export class RoomService {
         lines.push({ role: "notice", agendaId: agenda.id, notice: { kind: "agenda-opened", by: { kind: "schedule", title: name }, number: agenda.number, title: agenda.title } });
       }
       const sent = await this.send(tx, { room, space, members, agenda, at, recap: await this.recap(tx, room) }, bot, {
-        requestId: input.requestId, hash, kind: "schedule", text: input.text, attachments: [],
+        source: deviceId, requestId: input.requestId, hash, kind: "schedule", text: input.text, attachments: [],
         lead: `정해 둔 예약 「${name}」이 시킨 말입니다. 사용자는 자리에 없을 수 있습니다. 허락된 범위에서 일하고, 사용자의 판단이 필요한 것만 남겨 결과를 방에 적습니다.`,
         occurrence: input.schedule ? { scheduleId: input.schedule.id, plannedAt: new Date(input.schedule.plannedAt) } : null,
       });
@@ -985,7 +986,9 @@ export class RoomService {
     const members = await tx.select({ roomId: chatRoomBots.roomId, botId: chatRoomBots.botId, bot: nativeBots }).from(chatRoomBots)
       .leftJoin(nativeBots, and(eq(nativeBots.userId, chatRoomBots.userId), eq(nativeBots.id, chatRoomBots.botId)))
       .where(and(eq(chatRoomBots.userId, userId), inArray(chatRoomBots.roomId, ids))).orderBy(asc(chatRoomBots.position), asc(chatRoomBots.botId));
-    const bound = new Set((await tx.select({ botId: botDeviceBindings.botId, deviceId: botDeviceBindings.deviceId }).from(botDeviceBindings).where(eq(botDeviceBindings.userId, userId))).map((row) => `${row.deviceId}\n${row.botId}`));
+    const bindings = await tx.select({ botId: botDeviceBindings.botId, deviceId: botDeviceBindings.deviceId }).from(botDeviceBindings).where(eq(botDeviceBindings.userId, userId));
+    const bound = new Set(bindings.map((row) => `${row.deviceId}\n${row.botId}`));
+    const registered = new Set(bindings.map((row) => row.botId));
     const threads = await tx.select({ roomId: chatThreads.roomId, botId: chatThreads.botId, state: chatThreads.state, preview: chatThreads.preview, lastMessageAt: chatThreads.lastMessageAt }).from(chatThreads).where(and(eq(chatThreads.userId, userId), inArray(chatThreads.roomId, ids)));
     const spaceIds = [...new Set(rows.map((row) => row.spaceId).filter((item): item is string => Boolean(item)))];
     const spaces = new Map<string, SpaceRow>();
@@ -1007,7 +1010,7 @@ export class RoomService {
       const space = row.spaceId ? spaces.get(row.spaceId) ?? null : null, inSpace = space ? placed.get(space.id)! : null;
       const mine = threads.filter((item) => item.roomId === row.id), working = new Set(mine.filter((item) => item.state === "working").map((item) => item.botId));
       const bots: ChatRoomBot[] = members.filter((item) => item.roomId === row.id).map(({ botId, bot }) => {
-        const missing = !bot || Boolean(bot.deletedAt) || !bound.has(`${row.executionDeviceId}\n${botId}`), unplaced = Boolean(inSpace) && !inSpace!.includes(botId);
+        const missing = !bot || Boolean(bot.deletedAt) || !(space?.workDir ? bound.has(`${space.executionDeviceId}\n${botId}`) : registered.has(botId)), unplaced = Boolean(inSpace) && !inSpace!.includes(botId);
         return {
           botId, name: bot?.name ?? "지워진 봇", description: bot?.description ?? "", engine: (bot?.engine ?? "claude") as NativeBotEngine, enabled: bot?.enabled ?? false, host: botId === row.hostBotId,
           ...(missing ? { missing: true } : {}), ...(unplaced ? { unplaced: true } : {}), ...(working.has(botId) ? { busy: true } : {}), ...(asking.has(`${row.id}\n${botId}`) ? { asking: true } : {}),

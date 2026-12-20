@@ -27,7 +27,7 @@ export function useListedBots() {
     const unusable = new Set((engines ?? []).filter((item) => !item.ok).map((item) => item.engine));
     const known = new Set(bots.filter((bot) => bot.adapterId === NATIVE_ADAPTER).map((bot) => bot.id));
     const hidden = owned.filter((bot) => !known.has(`${NATIVE_ADAPTER}:${bot.id}`)).map((bot): ChatBot => ({
-      id: `${NATIVE_ADAPTER}:${bot.id}`, adapterId: NATIVE_ADAPTER, name: bot.name, agent: NATIVE_BOT_ENGINE_LABELS[bot.engine], ...(bot.description ? { description: bot.description } : {}), status: !bot.enabled ? "paused" : unusable.has(bot.engine) ? "offline" : "online",
+      id: `${NATIVE_ADAPTER}:${bot.id}`, adapterId: NATIVE_ADAPTER, name: bot.name, agent: NATIVE_BOT_ENGINE_LABELS[bot.engine], ...(bot.description ? { description: bot.description } : {}), ...(bot.peer ? { deviceName: bot.peer.name } : {}), status: !bot.enabled ? "paused" : (bot.peer ? !bot.peer.ready : unusable.has(bot.engine)) ? "offline" : "online",
     }));
     return hidden.length ? [...hidden, ...bots] : bots;
   }, [bots, owned, engines]);
@@ -38,7 +38,7 @@ export function useListedBots() {
 export function useBotTrouble(owned: ReturnType<typeof useListedBots>["owned"], engines: ReturnType<typeof useListedBots>["engines"]) {
   const adapters = useChat((state) => state.adapters);
   const broken = adapters.filter((adapter) => !adapter.ok && adapter.reason && adapter.id === "orca").map((adapter) => adapter.reason!);
-  const idle = (engines ?? []).find((item) => !item.ok && owned.some((bot) => bot.engine === item.engine && bot.enabled));
+  const idle = (engines ?? []).find((item) => !item.ok && owned.some((bot) => !bot.peer && bot.engine === item.engine && bot.enabled));
   if (idle) broken.unshift(idle.reason ?? `${NATIVE_BOT_ENGINE_OBJECTS[idle.engine]} 쓸 수 없습니다.`);
   return broken;
 }

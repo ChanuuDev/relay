@@ -53,7 +53,7 @@ export class ChatController {
   send(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) {
     if (isChatSteer(body)) return this.chats.steer(auth.userId, id, parseChatSteer(body));
     const { requestId, rest } = parseChatRequestId(body);
-    return this.chats.send(auth.userId, id, parseChatSend(rest), requestId ?? undefined);
+    return this.chats.send(auth.userId, id, parseChatSend(rest), requestId ?? undefined, auth.deviceId);
   }
 
   @Post(":id/answer") @HttpCode(200)
@@ -63,7 +63,7 @@ export class ChatController {
   stop(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.chats.stop(auth.userId, id, refOf(body).ref); }
 
   @Post(":id/retry") @HttpCode(200)
-  retry(@Auth() auth: AuthContext, @Param("id") id: string) { return this.chats.retry(auth.userId, id); }
+  retry(@Auth() auth: AuthContext, @Param("id") id: string) { return this.chats.retry(auth.userId, id, auth.deviceId); }
 
   @Post(":id/rename") @HttpCode(200)
   rename(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.chats.update(auth.userId, id, parseChatRename(body)); }
@@ -84,7 +84,7 @@ export class ChatController {
   preview(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.chats.preview(auth.userId, id, parseChatPreview(body)); }
 
   @Post(":id/turns")
-  turn(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.chats.turn(auth.userId, id, parseChatTurn(body)); }
+  turn(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.chats.turn(auth.userId, id, parseChatTurn(body), auth.deviceId); }
 
   @Post(":id/pin") @HttpCode(200)
   pin(@Auth() auth: AuthContext, @Param("id") id: string, @Body() body: unknown) { return this.chats.pin(auth.userId, id, parseChatPin(body)); }

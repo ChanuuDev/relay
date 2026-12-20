@@ -94,7 +94,7 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
   const loaded = useNativeBots((state) => state.engines !== null);
   const [picked, setPicked] = useState<NativeBotEngine>(EMPTY.engine);
   const engine = bot?.engine ?? picked;
-  const broken = useNativeBots((state) => state.engines?.find((item) => item.engine === engine)?.ok === false);
+  const broken = useNativeBots((state) => bot?.peer ? !bot.peer.ready : state.engines?.find((item) => item.engine === engine)?.ok === false);
   const wanted = target.mode === "edit" ? target.tab : undefined;
   const [tab, setTab] = useState<BotTab>(wanted ?? "settings");
   function pick(tabId: BotTab) {
@@ -117,7 +117,7 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
       {pane ? <h2 className="botset-title" data-tooltip={title}>{title}</h2> : <Dialog.Title className="botset-title">{title}</Dialog.Title>}
       <div className="botset-byline">
         {!desktop && <img src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt={NATIVE_BOT_ENGINE_LABELS[engine]} width={14} height={14} />}
-        {NATIVE_BOT_ENGINE_LABELS[engine]}
+        {NATIVE_BOT_ENGINE_LABELS[engine]}{bot?.peer && ` · ${bot.peer.name}`}
         {bot && (bot.running > 0 ? <span className="botset-running"><i aria-hidden="true" />답하는 중</span> :
           <span className="botset-off">{!bot.enabled ? "꺼짐" : broken ? "사용 불가" : "대기 중"}</span>)}
       </div></div>
@@ -134,8 +134,9 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
         <button key={id} type="button" role="tab" id={`botset-tab-${id}`} aria-selected={tab === id} aria-controls={`botset-panel-${id}`} tabIndex={tab === id ? 0 : -1}
           onClick={() => pick(id)}><Icon aria-hidden="true" />{label}</button>)}
     </div>}
-    <EngineNotice engine={engine} compact={desktop && editing && tab === "settings"} />
+    {!bot?.peer && <EngineNotice engine={engine} compact={desktop && editing && tab === "settings"} />}
     {editing && !bot ? <div className="botset-body"><p className="botset-empty">{!loaded ? "불러오는 중…" : "이 봇을 찾을 수 없습니다. 지워졌을 수 있습니다."}</p></div>
+      : bot?.peer && (tab === "skills" || tab === "connectors") ? <div className="botset-body"><p className="botset-empty">{bot.peer.name}에서 사용하는 {tab === "skills" ? "도구는" : "계정은"} 해당 PC의 Bots에서 관리하세요.</p></div>
       : tab === "settings" ? <SettingsPanel bot={bot} engine={engine} onEngine={setPicked} onClose={onClose} onChanged={onChanged} pane={pane} desktop={desktop} profile={profile} setProfile={setProfile} saving={saving} setSaving={setSaving} pick={pick} />
       : tab === "soul" ? <SoulPanel bot={bot!} /> : tab === "memory" ? <MemoryPanel bot={bot!} /> : tab === "skills" ? <BotTools bot={bot!} manage={onSkills} legacy={<SkillsPanel bot={bot!} onManage={onSkills} />} />
       : tab === "materials" ? <MaterialsPanel bot={bot!} />
@@ -430,7 +431,8 @@ function SettingsPanel({ bot, engine: initialEngine, onEngine, onClose, onChange
   return <form className="botset-body" id="botset-panel-settings" role={bot ? "tabpanel" : undefined} aria-labelledby={bot ? "botset-tab-settings" : undefined} onSubmit={(event) => void submit(event)}>
     <div className="botset-scroll botset-config" inert={saving}>
     <div className="botset-fields">
-    <EngineCards value={engine} onChange={pickEngine}>{models}</EngineCards>
+    {bot?.peer ? <p className="botset-engine-note">{bot.peer.name}에서 {NATIVE_BOT_ENGINE_LABELS[engine]}{bot.model ? ` · ${bot.model}` : ""} 사용 중입니다. 기본 엔진과 모델은 해당 PC에서 변경하세요.</p>
+      : <EngineCards value={engine} onChange={pickEngine}>{models}</EngineCards>}
     <section className="botset-card botset-basic">
       {desktop && <div className="botset-section-head"><h3>기본 정보</h3>
         {bot && <span className="bots-switch">{draft.enabled ? "사용 중" : "꺼짐"}<label className="planner-switch"><input type="checkbox" role="switch" checked={draft.enabled} aria-label="봇 켜기" onChange={(event) => set({ enabled: event.target.checked })} /><span aria-hidden="true" /></label></span>}
@@ -459,13 +461,14 @@ function SettingsPanel({ bot, engine: initialEngine, onEngine, onClose, onChange
         })}
       </div>
       {desktop && <p className="botset-level-hint">{LEVEL_SHORT[draft.level]}</p>}
-      {draft.level === "full" && <p className="botset-level-hint"><AlertTriangle aria-hidden="true" />이 PC에서 내가 할 수 있는 일을 모두 할 수 있습니다. 믿고 맡길 일에만 쓰세요.</p>}
+      {draft.level === "full" && <p className="botset-level-hint"><AlertTriangle aria-hidden="true" />{bot?.peer?.name ?? "이 PC"}에서 내가 할 수 있는 일을 모두 할 수 있습니다. 믿고 맡길 일에만 쓰세요.</p>}
       {note && <p className="botset-engine-note"><Info aria-hidden="true" />{note}</p>}
       {draft.level !== "full" && nativeBotCanAsk(engine, draft.level) && <Row label="화면에서 허락받기" hint={engine === "codex" ? "샌드박스 밖에서 실행하려는 명령만 한 번씩 묻습니다" : undefined}>
         <label className="planner-switch"><input type="checkbox" role="switch" checked={draft.ask} aria-label="화면에서 허락받기" onChange={(event) => set({ ask: event.target.checked })} /><span aria-hidden="true" /></label>
       </Row>}
       <Row label="프로젝트 폴더">
-        <FolderList id="botset-folders" items={draft.projectPaths} onChange={(projectPaths) => set({ projectPaths })} />
+        {bot?.peer ? <span className="botset-engine-note">{draft.projectPaths.join(" · ") || "등록된 폴더 없음"} · 폴더 변경은 {bot.peer.name}에서 할 수 있습니다.</span>
+          : <FolderList id="botset-folders" items={draft.projectPaths} onChange={(projectPaths) => set({ projectPaths })} />}
       </Row>
       {draft.level === "work" && features.rules && <Row label="허락한 명령" hint="curl·powershell을 허락하면 「전체 액세스」와 같습니다" htmlFor="botset-tools">
         <LineList id="botset-tools" items={draft.allowedTools} onChange={(allowedTools) => set({ allowedTools })} placeholder="Bash(git status *)" addLabel="허락한 명령" max={MAX_NATIVE_BOT_TOOLS} icon={SquareTerminal}
@@ -477,10 +480,10 @@ function SettingsPanel({ bot, engine: initialEngine, onEngine, onClose, onChange
 
     {bot && <PlacementCard bot={bot} />}
 
-    <StartupCard />
+    {!bot?.peer && <StartupCard />}
     {bot && <p className="botset-home" data-tooltip={bot.home}><FolderOpen aria-hidden="true" /><span>집 폴더</span><code>{bot.home}</code></p>}
     </div>
-    {bot && desktop && <BotAgentSummary bot={bot} pick={pick} />}
+    {bot && !bot.peer && desktop && <BotAgentSummary bot={bot} pick={pick} />}
     </div>
     {conflict && <div role="alert" className="botset-notice">다른 화면에서 설정이 바뀌었습니다. <button type="button" onClick={reset}>변경을 버리고 최신 설정 불러오기</button></div>}
     {problem && <p className="botset-problem" role="alert"><AlertTriangle aria-hidden="true" />{problem}</p>}

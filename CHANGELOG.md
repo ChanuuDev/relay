@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.11.0 (2026-12-20)
+
+- 중앙 채팅을 쓰는 PC에서 다른 PC의 Relay 봇도 Bots와 채팅에 함께 표시합니다. 봇을 선택하면 해당 PC에서 작업을 실행합니다.
+- Messenger에서 여러 PC의 봇을 한 방에 초대해 함께 일할 수 있습니다. 특정 PC의 작업 폴더를 지정한 스페이스는 그 PC의 봇만 사용합니다.
+
 ## 3.10.1 (2026-12-20)
 
 - 앱 설정의 ‘저장소’에서 서버 설정을 열고 로컬·원격 모드를 선택할 수 있습니다. 앱 밖에서 이 PC의 Relay 서버를 시작한 경우에도 원격 주소와 토큰을 입력할 수 있습니다.
