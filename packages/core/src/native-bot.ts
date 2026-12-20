@@ -182,7 +182,7 @@ export type BotMemoryScopesResponse = { schemaVersion: 1; scopes: BotMemoryScope
  * SOUL.md의 두 영역. fixed는 주인이 정하는 정체성·역할·필수 원칙이고 봇은 바꿀 수 없다.
  * own은 봇이 피드백과 경험으로 다듬는 말투와 일하는 방식이다(`relay self soul`). 파일에서는 SOUL_SELF_MARK 줄이 둘을 가른다.
  */
-export type NativeBotSoul = { fixed: string; own: string; version: string };
+export type NativeBotSoul = { fixed: string; own: string; version: string; baseSkill?: { body: string; revision: string; saved: boolean } };
 export type NativeBotSoulResponse = { schemaVersion: 1; text: string } & NativeBotSoul;
 
 /** 누가 바꿨는지. owner: 주인(화면·CLI) · bot: 봇이 `relay self`로 · direct: 파일을 직접 고친 것을 Relay가 알아챔 */

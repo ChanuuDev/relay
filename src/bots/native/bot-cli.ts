@@ -10,12 +10,12 @@ import { loadConfig } from "../../config";
 import { invalid, RelayError } from "../../errors";
 import { accessCommands } from "./access-cli";
 import { createNativeBot, createSchedule, nativeBotList, nativeBotView, removeNativeBot, runScheduleNow, updateNativeBot } from "./api";
-import { ensureHome, readSoul } from "./home";
+import { ensureHome, readSoul, remembers } from "./home";
 import { withNativeBots, type NativeBots } from "./index";
 import { checkOwnReach, soulAuthor } from "./own-reach";
 import { restoreSoul, saveSoul, soulHistory, soulState } from "./self";
 import { assignSkills, assignedSkills, importSkill, listSkills, removeSkill } from "./skills";
-import { turnBotId, turnRoom } from "./turn";
+import { memoryRun, turnBotId, turnRoom } from "./turn";
 
 // `relay bot`: 화면 없이 Relay 내장 봇을 만들고 권한을 바꾼다.
 // 봇은 이 PC에서 돌므로 원격 모드에서도 이 PC의 저장소를 쓴다.
@@ -208,6 +208,11 @@ export function botCommands(program: Command, tools: Tools) {
       const fileText = (file: string) => { try { return readFileSync(path.resolve(file), "utf8").replace(/^\uFEFF/, ""); } catch { return invalid(`파일을 읽을 수 없습니다: ${file}`); } };
       const data = await withBots(c, false, (bots) => {
         const found = resolveBot(bots, query);
+        const caller = turnBotId();
+        if (caller) {
+          const run = memoryRun(bots, caller);
+          if (!remembers(run.bot ?? bots.store.bot(caller)!)) throw new RelayError("FORBIDDEN", "이 차례의 자율 지침은 읽기 전용입니다.", 2, 403);
+        }
         if (o.history) return { schemaVersion: 1 as const, id: found.id, name: found.name, items: soulHistory(bots.botsDirectory, found), version: null };
         const author = soulAuthor(bots, found);
         const state = o.restore !== undefined ? restoreSoul(bots.botsDirectory, found, nativeBotRevision(o.restore), author)
@@ -427,5 +432,5 @@ function scheduleCommands(bot: Command, tools: Tools) {
 }
 
 function readSoulQuietly(bots: NativeBots, bot: NativeBot): string {
-  try { return readSoul(bots.botsDirectory, bot); } catch { return ""; }
+  try { const caller = turnBotId(); if (caller) memoryRun(bots, caller); return readSoul(bots.botsDirectory, bot); } catch { return ""; }
 }

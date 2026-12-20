@@ -28,7 +28,7 @@ describe("Claude 엔진: 인자와 권한", () => {
       "--strict-mcp-config", "--settings", "C:/relay/bots/bot_1/runs/run_1/settings.json", "--model", "claude-sonnet-5-5", "--effort", "high",
     ]);
     const permissions = (settings.permissions as { allow: string[]; deny: string[] });
-    expect(settings.autoMemoryDirectory).toBe(path.join("C:/relay/bots/bot_1", "memory"));
+    expect(settings.autoMemoryDirectory).toBe(path.join("C:/relay/bots/bot_1/runs/run_1", "engine-memory"));
     expect(permissions.allow).toContain("Bash(git status *)");
     expect(permissions.allow).toContain("Bash(relay)");
     expect(permissions.allow).toContain("Bash(relay *)");
@@ -40,8 +40,8 @@ describe("Claude 엔진: 인자와 권한", () => {
     const work = command({ projectPaths: ["C:/work/relay"] }, { cwd: "C:/work/relay" });
     expect(work.args.join(" ")).toContain("--add-dir C:/relay/bots/bot_1 --add-dir C:/work/relay --setting-sources user --append-system-prompt Relay 안내:");
     expect(work.env).toEqual({ CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" });
-    // 기억은 어디서 띄우든 집 폴더에 둔다.
-    expect(work.settings.autoMemoryDirectory).toBe(path.join("C:/relay/bots/bot_1", "memory"));
+    expect(work.settings.autoMemoryEnabled).toBe(false);
+    expect(work.settings.autoMemoryDirectory).toBe(path.join("C:/relay/bots/bot_1/runs/run_1", "engine-memory"));
     const full = command({ level: "full" }, { cwd: "C:/work/relay" });
     expect(full.args).toContain("--add-dir");
     expect(full.args).not.toContain("--setting-sources");
@@ -68,7 +68,7 @@ describe("Claude 엔진: 인자와 권한", () => {
     expect(args).not.toContain("--tools");
     expect(args).not.toContain("--strict-mcp-config");
     expect(settings.permissions).toBeUndefined();
-    expect(settings.autoMemoryDirectory).toBe(path.join("C:/relay/bots/bot_1", "memory"));
+    expect(settings.autoMemoryDirectory).toBe(path.join("C:/relay/bots/bot_1/runs/run_1", "engine-memory"));
   });
 
   test("화면에서 허락받기: 작업 수준은 그대로, 읽기 수준은 기본 방식으로 돌며 표준 입력으로 묻는다. 전부 수준은 물을 것이 없다", () => {

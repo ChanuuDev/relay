@@ -58,6 +58,12 @@ export function sealOf(dir: string): string {
     hash.update(`\n${name}\n`);
     try { hash.update(readFileSync(path.join(dir, name))); } catch { /* 없는 파일도 지문의 일부다 */ }
   }
+  if (existsSync(path.join(dir, "guide.json"))) {
+    for (const file of ["guide.json", "fallback.txt", "fallback-2.txt"]) {
+      hash.update(`\n${file}\n`);
+      if (existsSync(path.join(dir, file))) hash.update(readFileSync(path.join(dir, file)));
+    }
+  }
   const manifest = path.join(dir, "inventory.json");
   if (existsSync(manifest)) {
     hash.update(readFileSync(manifest));

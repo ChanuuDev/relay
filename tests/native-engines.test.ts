@@ -255,31 +255,28 @@ describe("Antigravity 엔진", () => {
 });
 
 describe("봇의 지침", () => {
-  test("Claude Code가 아닌 봇의 지침에는 성격과 기억 색인을 그대로 싣고, 그 에이전트의 한계를 적는다", () => {
-    const carry = { soul: "# 조수\n\n- 반말로 답한다", memory: "- [취향](취향.md) — 짧게" };
-    const codex = botInstructions(bot({ engine: "codex" }), carry);
-    expect(codex).toContain("반말로 답한다");
-    expect(codex).toContain("[취향](취향.md)");
+  test("실행 조건에는 엔진별 한계를 적고 성격·기억은 중복하지 않는다", () => {
+    const codex = botInstructions(bot({ engine: "codex" }));
+    expect(codex).not.toContain("memory/MEMORY.md");
     expect(codex).toContain("샌드박스");
     expect(codex).not.toContain("@SOUL.md");
     expect(codex).toContain("relay-session");
     for (const engine of ["claude", "codex", "antigravity", "grok"] as const) {
-      const full = botInstructions(bot({ engine, level: "full" }), carry);
+      const full = botInstructions(bot({ engine, level: "full" }));
       expect(full).not.toContain("집 폴더만");
       // 작업 권한으로 막힌다는 안내는 없다(감춘 Relay 자료에 대한 한 줄은 어느 수준에서나 싣는다).
       expect(full).not.toMatch(/(막힌|거부된|거절된) 일은 다른 길로/);
       expect(full).toContain("사용자가 요청한 경로");
-      const plan = botInstructions(bot({ engine, level: "read" }), carry);
+      const plan = botInstructions(bot({ engine, level: "read" }));
       expect(plan).toContain("플랜");
       expect(plan).toContain("모든 `relay` 명령");
       expect(plan).toContain("`relay continue`로 기록합니다");
       expect(plan).toContain("구현하지 않고");
     }
-    const grok = botInstructions(bot({ engine: "grok", allowedTools: ["Bash(git status *)"] }), carry);
+    const grok = botInstructions(bot({ engine: "grok", allowedTools: ["Bash(git status *)"] }));
     expect(grok).toContain("차례가 그 자리에서 끝나");
     expect(grok).toContain("`git status *`");
-    expect(botInstructions(bot({ engine: "antigravity", level: "read" }), carry)).toContain("기억을 적을 수 없습니다");
-    expect(botInstructions(bot({ engine: "claude" }))).toContain("@SOUL.md");
+    expect(botInstructions(bot({ engine: "claude" }))).not.toContain("@SOUL.md");
     expect(BOT_ENGINES.claude.env?.(bot({ engine: "claude", level: "full", projectPaths: ["C:/project"] }))).toEqual({ CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" });
   });
 });

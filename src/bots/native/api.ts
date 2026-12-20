@@ -13,7 +13,7 @@ import { enableClaudeMcp } from "./commands";
 import { botHome, ensureHome, removeHome, removeRuns } from "./home";
 import type { NativeBots } from "./index";
 import { allMaterials, botMaterials, forgetMaterials, setMaterials } from "./materials";
-import { filesIn, noteRoomChange, placesOf, scopeOf, type MemoryPlace } from "./memory-place";
+import { filesIn, placesOf, scopeOf, type MemoryPlace } from "./memory-place";
 import { decodeProfile, profileVersion, readProfile, removeProfile, saveProfile } from "./profile";
 import { botPlace, copyMemory, dropMemory, memoryHistory, memoryRevision, memoryState, restoreMemory, restoreSoul, saveMemory, saveSoul, soulHistory, soulRevision, soulState, type Author, type SoulState } from "./self";
 import { assignedSkills, assignSkills, forgetSkills, listSkills, readSkill, removeSkill, writeSkill } from "./skills";
@@ -90,7 +90,7 @@ export function nativeBotView(context: Pick<NativeBots, "botsDirectory">, bot: N
 
 /** 화면에서 고치는 사람은 주인이다. */
 const OWNER: Author = { by: "owner" };
-const soulBody = (state: SoulState): NativeBotSoulResponse => ({ schemaVersion: 1, text: state.text, fixed: state.fixed, own: state.own, version: state.version });
+const soulBody = (state: SoulState): NativeBotSoulResponse => ({ schemaVersion: 1, text: state.text, baseSkill: state.baseSkill, fixed: state.fixed, own: state.own, version: state.version });
 const only = (given: Record<string, unknown>, keys: readonly string[]) => { for (const key of Object.keys(given)) if (!keys.includes(key)) throw new RelayError("INVALID_ARGUMENT", `요청: 허용하지 않는 항목입니다: ${key}`); };
 const post = (method: string, what: string) => { if (method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", `${what}는 POST만 허용합니다.`, 2, 405); };
 const get = (method: string, what: string) => { if (method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", `${what}는 GET만 허용합니다.`, 2, 405); };
@@ -470,7 +470,6 @@ export async function serveNativeBots(
     const from = placeFor(given.scope), to = placeFor(given.to, "to");
     if (from.id === to.id) throw new RelayError("INVALID_ARGUMENT", "to: 다른 범위를 골라 주세요.");
     copyMemory(from, to, nativeBotMemoryName(given.name), OWNER);
-    noteRoomChange(to, nativeBotMemoryName(given.name));
     return { status: 200, body: scopes() };
   }
   if (action === "memory") {
@@ -486,7 +485,6 @@ export async function serveNativeBots(
     const given = record(body);
     const base = nativeBotBase(given.base), place = placeFor(given.scope);
     saveMemory(place, nativeBotMemoryName(given.name), parseNativeBotText(body, MAX_NATIVE_BOT_MEMORY), base ? { base } : {}, OWNER);
-    noteRoomChange(place, nativeBotMemoryName(given.name));
     return { status: 200, body: files(place) };
   }
   if (action === "memory/history") {
@@ -501,7 +499,6 @@ export async function serveNativeBots(
     const given = record(body); only(given, ["name", "rev", "scope"]);
     const place = placeFor(given.scope);
     restoreMemory(place, nativeBotMemoryName(given.name), nativeBotRevision(given.rev), OWNER);
-    noteRoomChange(place, nativeBotMemoryName(given.name));
     return { status: 200, body: files(place) };
   }
 
@@ -510,6 +507,6 @@ export async function serveNativeBots(
   none(query, "기억 지우기");
   const given = record(body); only(given, ["name", "base", "scope"]);
   const base = nativeBotBase(given.base), place = placeFor(given.scope);
-  if (dropMemory(place, nativeBotMemoryName(given.name), base ? { base } : {}, OWNER)) noteRoomChange(place, nativeBotMemoryName(given.name));
+  dropMemory(place, nativeBotMemoryName(given.name), base ? { base } : {}, OWNER);
   return { status: 200, body: files(place) };
 }

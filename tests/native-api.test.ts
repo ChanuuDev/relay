@@ -1,3 +1,4 @@
+import { botInstructions } from "../src/bots/native/home";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -126,8 +127,9 @@ describe("내장 봇 API", () => {
     expect(bot.id).toMatch(/^bot_[a-f0-9]{12}$/);
     const instructions = readFileSync(path.join(bot.home, "CLAUDE.md"), "utf8");
     expect(instructions).toContain("# 조수 — Relay 봇");
-    expect(instructions).toContain("권한 수준: **플랜**");
-    expect(instructions).toContain(project);
+    expect(instructions).not.toContain(project);
+    expect(botInstructions(bot)).toContain("권한 수준: **플랜**");
+    expect(botInstructions(bot)).toContain(project);
     expect(readFileSync(path.join(bot.home, "SOUL.md"), "utf8")).toContain("# 조수");
     expect(existsSync(path.join(bot.home, "memory"))).toBe(true);
 
@@ -226,7 +228,7 @@ describe("내장 봇 API", () => {
     const edited = await call("POST", `/api/v1/bots/native/${bot.id}`, { level: "work", allowedTools: ["Bash(git status *)", "Bash(git status *)"], mcp: '{"mcpServers":{"docs":{"command":"npx"}}}', effort: "high" });
     expect(edited.status).toBe(200);
     expect((await edited.json() as NativeBotResponse).bot).toMatchObject({ name: "조수", level: "work", allowedTools: ["Bash(git status *)"], mcp: expect.stringContaining("docs"), effort: "high", enabled: true });
-    expect(readFileSync(path.join(bot.home, "CLAUDE.md"), "utf8")).toContain("권한 수준: **작업**");
+    expect(botInstructions(native.store.bot(bot.id)!)).toContain("권한 수준: **작업**");
 
     const run = native.store.createRun({ botId: bot.id, threadId: "cht_1", sessionId: "11111111-1111-4111-8111-111111111111", resume: false, limitMs: 60_000 });
     expect(((await (await call("GET", "/api/v1/bots/native")).json()) as NativeBotListResponse).items[0]!.running).toBe(1);

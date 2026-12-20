@@ -1,3 +1,4 @@
+import { acceptedGuide } from "../bots/native/turn-guide";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import {
@@ -9,9 +10,9 @@ import { DELIVERY_NOTE, deliveryFollowUp, SCHEDULE_NOTE, tuned } from "../bots/n
 import { inventoryStamp } from "../bots/native/inventory";
 import { botForEngine, engineAccount, policyDigestOf, registrationOf, workspaceScopeOf, type ReadAccount } from "../bots/native/binding";
 import type { DeviceBotStore } from "../bots/native/device-store";
-import { cleanWorkspaces, ensureWorkspace, remembers, returnMemory } from "../bots/native/home";
+import { cleanWorkspaces, ensureWorkspace } from "../bots/native/home";
 import type { HostedBotAdapter } from "../bots/native/hosted.adapter";
-import { memoryLead, memoryNews, settlePlaces } from "../bots/native/memory-place";
+import { settlePlaces } from "../bots/native/memory-place";
 import type { BotRunner, LaunchVerdict } from "../bots/native/runner";
 import type { BotScheduler } from "../bots/native/scheduler";
 import { isLiveRun, type BotRun, type BotRunScope } from "../bots/native/store";
@@ -356,13 +357,12 @@ export class ChatExecutor {
     this.keep(entry);
     const scope: BotRunScope = { memory: plan.memory, workDir: cwd, space: plan.space ? { id: plan.space.id, name: plan.space.name } : null, room: plan.room ?? null };
     // 방과 작업 디렉토리의 기억을 갖추지 못해도 차례는 막지 않는다(그때는 안내만 빠진다).
-    let lead = "", news = "";
-    try { settlePlaces(options.botsDirectory, bot, scope); lead = memoryLead(options.botsDirectory, bot, scope, remembers(bot)); news = memoryNews(options.botsDirectory, bot.id, scope); } catch { /* 위와 같다 */ }
+    try { settlePlaces(options.botsDirectory, bot, scope); } catch { /* 참고 기억의 오류는 입력에서 구분한다. */ }
     if (entry.closed || this.closed) return;
     const run = await options.adapter.launchHosted({
       runId: plan.runId, bot, home, ...(cwd ? { cwd } : {}), kind: plan.kind, threadId: plan.threadId, deliveryId: plan.deliveryId,
       sessionId: session && session.engine === engine && session.home === home && (session.cwd ?? null) === cwd ? session.id : null, title: plan.title,
-      text, said: plan.text, context: plan.context, attachments, ask: plan.kind !== "schedule", scope, ...(lead ? { lead } : {}), ...(news ? { news } : {}),
+      text, said: plan.text, context: plan.context, attachments, ask: plan.kind !== "schedule", scope, guide: session?.guide,
     });
     if (run.id === undefined) {
       // 전달의 상태는 실행 기록으로 정한다. 시작하지 못한 차례도 기록을 남긴다.
@@ -470,14 +470,13 @@ export class ChatExecutor {
     }
     Object.assign(entry, { run, settled: false, progress: null });
     if (run.accepted || run.state === "done") this.remember(entry, run);
-    if (entry.home && entry.botId) returnMemory(this.options.botsDirectory, entry.botId, entry.home);
     void this.flush(entry);
   }
 
   /** 다음 말이 이 세션을 이을 수 있게 저장소가 아는 이름과 CLI의 세션을 잇는다. */
   private remember(entry: Entry, run: BotRun) {
     if (!entry.session || !entry.home || !run.sessionId) return;
-    try { this.store.linkSession(entry.session.key, { id: run.sessionId, engine: entry.engine, home: entry.home, ...(entry.cwd ? { cwd: entry.cwd } : {}) }); } catch { /* 잇지 못하면 다음 말은 새 세션에 앞 대화를 실어 보낸다 */ }
+    try { this.store.linkSession(entry.session.key, { guide: acceptedGuide(this.runner.dir(run), run), id: run.sessionId, engine: entry.engine, home: entry.home, ...(entry.cwd ? { cwd: entry.cwd } : {}) }); } catch { /* 잇지 못하면 다음 말은 새 세션에 앞 대화를 실어 보낸다 */ }
   }
 
   // ── 다른 앱의 봇 ──

@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -91,4 +92,34 @@ export function writeWhole(file: string, text: string): void {
   const temp = `${file}.${process.pid}.${Date.now().toString(36)}.tmp`;
   writeFileSync(temp, text, "utf8");
   try { renameSync(temp, file); } catch (error) { rmSync(temp, { force: true }); throw error; }
+}
+
+/** 프로세스가 사라져도 풀리는 파일별 잠금. 원본을 바꾸기 전에 이력 복구에 필요한 정보만 남긴다. */
+export function editMemory<T>(root: string, key: string, file: string, action: (commit: (input: RevisionInput) => void) => T): T {
+  const folder = folderOf(root, key);
+  mkdirSync(folder, { recursive: true });
+  const lock = new Database(path.join(folder, "write.lock"), { create: true });
+  const pending = path.join(folder, "pending.json");
+  function recover() {
+    let input: RevisionInput;
+    try { input = JSON.parse(readFileSync(pending, "utf8")); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+    let current: string | null;
+    try { current = readFileSync(file, "utf8"); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; current = null; }
+    if (current === (input.removed ? null : input.text)) record(root, key, input);
+    rmSync(pending, { force: true });
+  }
+  try {
+    lock.exec("PRAGMA busy_timeout = 3000; BEGIN IMMEDIATE");
+    recover();
+    return action(input => {
+      writeWhole(pending, JSON.stringify(input));
+      if (input.removed) rmSync(file);
+      else writeWhole(file, input.text);
+      try { recover(); } catch {
+        try { recover(); } catch { throw new Error("기억 원본은 변경됐습니다. 이력은 다음 조회 때 복구합니다."); }
+      }
+    });
+  } finally { lock.close(); }
 }

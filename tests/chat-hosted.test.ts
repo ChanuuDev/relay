@@ -30,10 +30,13 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
     const first = await idle(id);
     expect(last(first)).toMatchObject({ role: "assistant", state: "done", engine: "claude", observedModel: "fake-model" });
     expect(last(first).text).toContain("빨간 단추는 쓰지 마세요");
+    expect(last(first).activity?.guide).toMatchObject({ memory: true, bot: 0, room: 0, project: 0 });
     expect(first.thread).toMatchObject({ origin: "manual", activeEngine: "claude", routingVersion: 1, pendingTurn: null, deviceId: pc.service.deviceId });
 
     await send(id, "초록으로 바꿔 주세요");
-    expect(last(await idle(id)).text).toBe("받은 말: 초록으로 바꿔 주세요");
+    const resumed = last(await idle(id)).text;
+    expect(resumed).toEndWith("[현재 요청]\n초록으로 바꿔 주세요");
+    expect(resumed).not.toContain("빨간 단추는 쓰지 마세요");
 
     const targets = await pc.call<ChatTargetsResponse>(`/api/v1/chats/${id}/targets`);
     expect(targets.choices.filter((item) => item.available).map((item) => item.engine).sort()).toEqual(["antigravity", "claude", "codex", "grok"]);
@@ -86,12 +89,12 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
     const first = await idle(id);
     expect(first.thread.spaceId).toBe(space.id);
     expect(last(first)).toMatchObject({ state: "done", engine: "claude", botId: dev.id, botName: "개발 봇" });
-    // Claude Code는 작업 디렉토리에서 뜨고, 집 폴더를 더해 그 지침을 읽는다. 사용자의 말에는 아무것도 붙이지 않는다.
+    // Claude Code는 작업 디렉토리에서 뜨고, 집 폴더를 더해 그 지침을 읽는다. 작업 위치를 입력에 중복하지 않는다.
     expect(last(first).text).toContain(`[cwd:${real}]`);
     expect(last(first).text).toContain(`[add-dir:${home}]`);
     expect(last(first).text).toContain("[md:1] [note:yes]");
     expect(last(first).text).toContain("#where 어디인가요 [cwd:");
-    expect(last(first).text).not.toContain("Relay가 붙인 안내입니다");
+    expect(last(first).text).not.toContain("지금 작업 폴더");
     expect(readFileSync(path.join(home, "CLAUDE.md"), "utf8")).toContain("개발 봇");
 
     // 같은 봇을 Codex로 부르면 작업 디렉토리에서 열고, 집 폴더의 지침을 말머리에 실어 보낸다.
@@ -99,8 +102,8 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
     const second = await idle(id);
     expect(last(second)).toMatchObject({ state: "done", engine: "codex", botId: dev.id });
     expect(last(second).text).toContain(`[cwd:${real}]`);
-    expect(last(second).text).toContain("Relay가 붙인 안내입니다");
-    expect(last(second).text).toContain("# 개발 봇 — Relay 봇");
+    expect(last(second).text).toContain("지금 작업 폴더");
+    expect(last(second).text).toContain("내장 봇 「개발 봇」");
     // 작업 디렉토리의 지침 파일은 그대로다. 봇의 지침 파일을 거기에 만들지 않는다.
     expect(readFileSync(path.join(work, "AGENTS.md"), "utf8")).toBe("프로젝트 지침\n");
     expect(existsSync(path.join(work, "CLAUDE.md"))).toBe(false);

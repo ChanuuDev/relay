@@ -59,6 +59,8 @@ export type ChatStep = { /** 대화방에서 다른 봇의 말과 섞어 보일 
  * steps는 같은 내용을 일어난 순서대로 늘어놓은 것으로, 화면이 진행 과정을 펼쳐 보일 때 쓴다(옛 기록에는 없다).
  */
 export type ChatActivity = {
+  /** 수락된 실행의 기본 스킬 전달 정보. 지침과 기억 원문은 전송하지 않는다. */
+  guide?: { memory: boolean; bot: number; project: number; room: number; incomplete: boolean };
   /** 대기 중인 말에만 보관하고 실행을 시작할 때 차례에 옮긴다. */
   memoLinks?: true;
   tools: number;

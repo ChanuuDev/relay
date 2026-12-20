@@ -324,7 +324,7 @@ describe("워밍 지킴이", () => {
     const id = await begin(bot, "첫 말 #proc");
     const one = procOf(last(id).text);
     await idleLease(id);
-    // 성격(SOUL.md)의 자율 영역(가르는 줄 아래)을 고치면 다음 차례에 지침(AGENTS.md)이 달라진다. 고정 영역은 파일에서 고쳐도 되돌아간다.
+    // 성격(SOUL.md)의 자율 영역(가르는 줄 아래)을 고치면 다음 차례에 작업 선호와 재사용 조건이 달라진다. 고정 영역은 파일에서 고쳐도 되돌아간다.
     appendFileSync(path.join(botsDirectory, bot.id, "SOUL.md"), `\n${SOUL_SELF_MARK}\n\n새 성격: 짧게 답한다.\n`, "utf8");
     await say(id, "둘째 말 #proc");
     const two = procOf(last(id).text);

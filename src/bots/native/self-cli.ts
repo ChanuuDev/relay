@@ -8,12 +8,13 @@ import {
 import { loadConfig } from "../../config";
 import { invalid, RelayError } from "../../errors";
 import { skillHead } from "./commands";
-import { ensureHome, listMemory } from "./home";
+import { ensureHome, listMemory, remembers } from "./home";
 import { withNativeBots, type NativeBots } from "./index";
 import { allowedProject, filesIn, projectPlace, roomPlace, type MemoryPlace } from "./memory-place";
 import { botPlace, dropMemory, memoryHistory, memoryRevision, memoryState, restoreMemory, restoreSoul, saveMemory, saveSoul, soulHistory, soulRevision, soulState, type Author } from "./self";
 import { assignedSkills, assignSkills, importSkill, listSkills } from "./skills";
-import { needTurnRun, turnRun } from "./turn";
+import { noteRead } from "./turn-guide";
+import { memoryRun, needTurnRun, turnRun } from "./turn";
 
 /*
  * `relay self`: 봇이 자신의 성격(SOUL.md의 자율 영역)·기억·스킬을 스스로 다듬는다.
@@ -34,7 +35,12 @@ async function withSelf<T>(command: Command, action: (bots: NativeBots, bot: Nat
   return withNativeBots(config, false, (bots) => {
     const bot = bots.store.bot(id);
     if (!bot) throw new RelayError("NOT_FOUND", `이 차례의 봇을 찾을 수 없습니다: ${id}`, 3, 404);
-    const run = process.env.RELAY_RUN_ID?.trim(), chat = process.env.RELAY_CHAT_ID?.trim();
+    const skill = command.name() === "skill" || command.parent?.name() === "skill";
+    const active = skill ? turnRun(bots, id) : memoryRun(bots, id);
+    const run = active?.id, chat = active?.threadId;
+    const effective = active?.bot ?? bot;
+    if (!skill && !remembers(effective) && ["add", "set", "restore", "write", "rm"].includes(command.name()))
+      throw new RelayError("FORBIDDEN", "이 차례의 기억과 자율 지침은 읽기 전용입니다.", 2, 403);
     return action(bots, bot, { by: "bot", ...(run ? { runId: run } : {}), ...(chat ? { chatId: chat } : {}) });
   });
 }
@@ -57,7 +63,6 @@ const flagOf = (scope: ScopeName) => (scope.kind === "project" ? ` --project "${
  */
 function placeFor(command: Command, bots: NativeBots, bot: NativeBot, write: boolean): MemoryPlace {
   const { project, room } = command.optsWithGlobals() as { project?: string | true; room?: boolean };
-  if (turnRun(bots, bot.id)?.scope?.memory === false) throw new RelayError("FORBIDDEN", "주인이 이 채팅에서는 봇의 기억을 쓰지 않기로 했습니다.", 2, 403);
   if (room && project !== undefined) invalid("--project와 --room은 하나만 줍니다.");
   if (room) {
     const place = roomPlace(bots.botsDirectory, bot.id, needTurnRun(bots, bot.id, "대화방 기억").scope);
@@ -67,15 +72,20 @@ function placeFor(command: Command, bots: NativeBots, bot: NativeBot, write: boo
   if (project === undefined) return botPlace(bots.botsDirectory, bot);
   if (typeof project === "string" && (/\.md$/i.test(project) || ["show", "write", "rm", "history", "restore"].includes(project))) invalid("--project는 명령의 맨 끝에 적습니다. 예: relay self memory show <이름.md> --project <폴더>");
   const run = needTurnRun(bots, bot.id, "프로젝트 기억");
-  if (write && bot.level === "read") throw new RelayError("FORBIDDEN", "읽기 수준의 봇은 여러 봇이 함께 보는 프로젝트 기억을 고칠 수 없습니다. 바꿀 것을 답에 적어 주세요.", 2, 403);
-  return allowedProject(bots.botsDirectory, bot, run.scope?.workDir ?? null, project === true ? undefined : project);
+  if (write && (run.bot ?? bot).level === "read") throw new RelayError("FORBIDDEN", "읽기 수준의 봇은 여러 봇이 함께 보는 프로젝트 기억을 고칠 수 없습니다. 바꿀 것을 답에 적어 주세요.", 2, 403);
+  return allowedProject(bots.botsDirectory, run.bot ?? bot, run.scope?.workDir ?? null, project === true ? undefined : project);
+}
+
+function othersProject(bots: NativeBots, bot: NativeBot) {
+  const folder = turnRun(bots, bot.id)?.scope?.workDir ?? (bot.projectPaths.length === 1 ? bot.projectPaths[0] : null);
+  return folder ? projectPlace(bots.botsDirectory, folder) : null;
 }
 
 /** 이 차례에서 볼 수 있는 다른 범위. */
 function othersOf(bots: NativeBots, bot: NativeBot, now: MemoryPlace): { label: string; files: number; flag: string }[] {
   const scope = turnRun(bots, bot.id)?.scope, room = roomPlace(bots.botsDirectory, bot.id, scope);
-  const folders = [...new Set([...(scope?.workDir ? [scope.workDir] : []), ...bot.projectPaths])].map((folder) => projectPlace(bots.botsDirectory, folder));
-  const places = [botPlace(bots.botsDirectory, bot), ...new Map(folders.map((place) => [place.id, place])).values(), ...(room ? [room] : [])];
+  const project = othersProject(bots, bot);
+  const places = [botPlace(bots.botsDirectory, bot), ...(project ? [project] : []), ...(room ? [room] : [])];
   return places.filter((place) => place.id !== now.id).map((place) => ({ label: labelOf(scopeName(place)), files: filesIn(place.directory).length, flag: `relay self memory${flagOf(scopeName(place))}` }));
 }
 
@@ -177,6 +187,10 @@ export function selfCommands(program: Command, tools: Tools) {
     const data = await withSelf(c, (bots, bot) => {
       const place = placeFor(c, bots, bot, false), state = memoryState(place, file);
       if (!state) throw new RelayError("NOT_FOUND", `${labelOf(scopeName(place))}에 이 파일이 없습니다: ${file}`, 3, 404);
+      const run = memoryRun(bots, bot.id);
+      if (place.kind !== "project" || place.id === othersProject(bots, bot)?.id) {
+        noteRead(path.join(bots.botsDirectory, bot.id, "runs", run.id), place.id, file, state.version);
+      }
       return { schemaVersion: 1 as const, scope: scopeName(place), name: file, ...state };
     });
     print(c, tools, data, `${data.name} · 버전 ${data.version}\n\n${data.text.trimEnd()}`);

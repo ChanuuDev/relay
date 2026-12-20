@@ -131,7 +131,7 @@ export function ScopePicker({ threadId, value, onChange }: { threadId: string; v
         {asked.map((message, index) => { const on = value.mode === "from" && value.fromMessageId === message.id;
           return <button key={message.id} type="button" role="radio" aria-checked={on} tabIndex={on || (value.mode !== "from" && index === 0) ? 0 : -1} onClick={() => onChange({ mode: "from", fromMessageId: message.id })}>{headOf(message)}</button>; })}
       </div></div>}
-    {mode !== "auto" && <p className="chat-scope-foot">고르지 않은 앞 대화는 이 채팅에서 다시 넘기지 않으며, 봇의 기억 파일도 쓰지 않습니다.</p>}
+    {mode !== "auto" && <p className="chat-scope-foot">선택한 앞 대화만 전달합니다. 이 채팅에서는 봇의 기억과 자율 지침을 읽거나 바꾸지 않습니다.</p>}
   </div>;
 }
 

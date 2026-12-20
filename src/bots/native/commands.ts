@@ -362,7 +362,7 @@ function noteLine(engine: NativeBotEngine, item: BotCommand): string | null {
 }
 
 /** 봇에게 보낼 글. again은 글 앞에 다른 것이 붙을 때(새 세션에 앞선 대화를 실을 때, 도는 중에 말을 더할 때) 쓸 글이다. */
-export type CommandText = { text: string; again: string };
+export type CommandText = { text: string; again: string; control?: boolean };
 
 /**
  * 사용자의 말(said)에 든 `/스킬`을 그 에이전트가 알아듣는 글로 바꾼다. composed는 말에 머리말과 첨부 줄을 붙인 글이다.
@@ -387,9 +387,9 @@ export function applyChatCommands(engine: NativeBotEngine, composed: string, sai
   const first = used[0]!;
   // `/pdf로`처럼 조사가 붙었으면 CLI가 이름을 알아보지 못한다. 가운데에 적은 것처럼 안내한다.
   const heads = first.start === 0 && first.item.kind !== "mcp" && /^(?:\s|$)/.test(said.slice(first.end)) && composed.startsWith(said);
-  if (heads && first.item.kind === "command" && BARE.has(first.item.name)) return { text: said, again: composed };
+  if (heads && first.item.kind === "command" && BARE.has(first.item.name)) return { text: said, again: composed, control: true };
   const goal = first.item.kind === "command" && first.item.name === GOAL.name;
-  if (heads && goal && engine === "claude" && GOAL_BARE.test(said.slice(first.end).trim())) return { text: said, again: composed };
+  if (heads && goal && engine === "claude" && GOAL_BARE.test(said.slice(first.end).trim())) return { text: said, again: composed, control: true };
   // 목표는 글 전체가 조건이 된다. 너무 길면 CLI가 받지 않으므로 안내로 보낸다. `/goal`을 모르는 에이전트에도 안내로 보낸다.
   const direct = heads && !(goal && (engine !== "claude" || composed.length > GOAL_LIMIT));
   const noted = (list: typeof used) => {

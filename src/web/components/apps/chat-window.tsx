@@ -731,6 +731,12 @@ function Activity({ message, pending, segment, deviceId }: { message: ChatMessag
     </button>
     {queued && activity?.waiting ? <p className="chat-pending-note">{activity.waiting}</p> : doing ? <p className="chat-pending-note chat-pending-doing"><b>{doing.name}</b><code>{doing.detail}</code></p>
       : lastNote?.kind === "note" && <p className="chat-pending-note">{lastNote.text}</p>}
+    {open && activity?.guide && <p className="chat-pending-note">
+      기본 스킬 전달 · {activity.guide.memory
+        ? `봇 기억 ${activity.guide.bot}건 · 프로젝트 ${activity.guide.project}건 · 대화방 ${activity.guide.room}건`
+        : "기억 끔"}
+      {activity.guide.incomplete && " · 일부 기억을 읽지 못했습니다"}
+    </p>}
     {open && <ActivitySteps steps={steps} deviceId={deviceId} />}
   </div>;
 }

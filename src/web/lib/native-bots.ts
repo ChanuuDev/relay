@@ -347,7 +347,7 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
 /** 옛 서버는 글만 준다. 그때는 가르는 줄로 영역을 나눠 읽고, 버전이 없으니 견주지 않고 저장한다. */
 type SoulAnswer = NativeBotTextResponse & Partial<NativeBotSoulResponse>;
 const soulOf = (data: SoulAnswer): NativeBotSoul => (data.fixed !== undefined && data.version !== undefined
-  ? { fixed: data.fixed, own: data.own ?? "", version: data.version } : { ...splitSoul(data.text), version: "" });
+  ? { fixed: data.fixed, own: data.own ?? "", version: data.version, baseSkill: data.baseSkill } : { ...splitSoul(data.text), version: "" });
 
 export const EFFORT_LABELS: Record<NativeBotEffort, string> = { none: "없음", minimal: "최소", low: "낮음", medium: "보통", high: "높음", xhigh: "매우 높음", max: "최대", ultra: "울트라" };
 

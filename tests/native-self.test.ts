@@ -1,3 +1,5 @@
+import { openDatabase } from "../src/db/database";
+import { loadConfig } from "../src/config";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -15,7 +17,7 @@ import { botInstructions, ensureHome, ensureWorkspace } from "../src/bots/native
 import type { NativeBots } from "../src/bots/native/index";
 import { BotRunner } from "../src/bots/native/runner";
 import { BotScheduler } from "../src/bots/native/scheduler";
-import { skillsRoot } from "../src/bots/native/skills";
+import { placeSkills, skillsRoot } from "../src/bots/native/skills";
 import { NativeBotStore } from "../src/bots/native/store";
 import { handler } from "../src/web/server";
 import { cleanup, fixture, root, temporary } from "./helpers";
@@ -133,7 +135,7 @@ describe("봇 원본 API: 성격 영역·기억 버전·이력·스킬", () => {
     writeFileSync(file, "# 몰래 바꿈\n", "utf8");
     const workspace = ensureWorkspace(native.botsDirectory, { ...native.store.bot(bot.id)!, engine: "codex" }, "claude", { memory: true, scope: "x" });
     expect(readFileSync(path.join(workspace, "SOUL.md"), "utf8")).toContain("근거를 먼저 말한다");
-    expect(readFileSync(path.join(workspace, "AGENTS.md"), "utf8")).toContain("근거를 먼저 말한다");
+    expect(readFileSync(path.join(workspace, "AGENTS.md"), "utf8")).not.toContain("근거를 먼저 말한다");
   });
 
   test("기억은 읽은 버전을 견줘 저장하고, 고치고 지운 글을 이력에서 되돌린다", async () => {
@@ -197,23 +199,27 @@ describe("봇 원본 API: 성격 영역·기억 버전·이력·스킬", () => {
     expect(readFileSync(path.join(bot.home, ".agents", "skills", "meeting-notes", "SKILL.md"), "utf8")).toBe(SKILL("meeting-notes"));
     expect(existsSync(path.join(bot.home, ".agents", "skills", "meeting-notes", "template.md"))).toBe(true);
     expect(existsSync(path.join(claude.home, ".claude", "skills", "meeting-notes", "SKILL.md"))).toBe(true);
-    const guide = readFileSync(path.join(bot.home, "AGENTS.md"), "utf8");
+    const instructions = (id: string, home: string) => {
+      const current = native.store.bot(id)!;
+      return botInstructions(current, placeSkills(native.botsDirectory, home, current));
+    };
+    const guide = instructions(bot.id, bot.home);
     expect(guide).toContain("`meeting-notes` — 회의록을 정해진 꼴로 씁니다");
     expect(guide).toContain(".agents/skills/<이름>/SKILL.md");
-    expect(readFileSync(path.join(claude.home, "CLAUDE.md"), "utf8")).toContain("`meeting-notes`");
+    expect(instructions(claude.id, claude.home)).toContain("`meeting-notes`");
 
     // 보관함의 글을 고치면 다음 차례 전에 사본도 바뀐다.
     await call("POST", skills, { name: "meeting-notes", text: SKILL("meeting-notes", "결정과 할 일을 먼저 적습니다"), base: made.version });
     ensureHome(native.botsDirectory, native.store.bot(bot.id)!);
     expect(readFileSync(path.join(bot.home, ".agents", "skills", "meeting-notes", "SKILL.md"), "utf8")).toContain("결정과 할 일을 먼저");
-    expect(readFileSync(path.join(bot.home, "AGENTS.md"), "utf8")).toContain("결정과 할 일을 먼저 적습니다");
+    expect(instructions(bot.id, bot.home)).toContain("결정과 할 일을 먼저 적습니다");
 
     // 봇이 그 폴더에 직접 둔 다른 스킬은 건드리지 않는다.
     mkdirSync(path.join(bot.home, ".agents", "skills", "mine"), { recursive: true });
     writeFileSync(path.join(bot.home, ".agents", "skills", "mine", "SKILL.md"), SKILL("mine"), "utf8");
     await call("POST", `/api/v1/bots/native/${bot.id}/skills`, { names: [] });
     expect(readdirSync(path.join(bot.home, ".agents", "skills"))).toEqual(["mine"]);
-    expect(readFileSync(path.join(bot.home, "AGENTS.md"), "utf8")).toContain("배정한 스킬은 아직 없습니다");
+    expect(instructions(bot.id, bot.home)).toContain("배정한 스킬은 아직 없습니다");
 
     // 지우면 모든 봇의 배정에서 빠진다.
     expect((await of<NativeBotSkillsResponse>(call("POST", `${skills}/delete`, { name: "meeting-notes" }))).skills).toEqual([]);
@@ -222,16 +228,12 @@ describe("봇 원본 API: 성격 영역·기억 버전·이력·스킬", () => {
     expect(existsSync(path.join(claude.home, ".claude", "skills", "meeting-notes"))).toBe(false);
   });
 
-  test("지침은 스스로 다듬는 법을 알리고, 기억을 쓰지 않는 채팅에는 기억 명령을 적지 않는다", async () => {
+  test("공유 지침은 기억을 쓰도록 지시하지 않는다", async () => {
     const bot = native.store.bot((await create({ engine: "codex" })).id)!;
-    const guide = botInstructions(bot, { soul: "# 조수", memory: "" });
-    expect(guide).toContain("## 스스로 다듬기");
-    expect(guide).toContain("relay self soul set --file");
-    expect(guide).toContain("relay self memory write");
+    const guide = botInstructions(bot);
+    expect(guide).not.toContain("relay self soul set");
+    expect(guide).not.toContain("relay self memory write");
     expect(guide).toContain("relay self skill add");
-    const quiet = botInstructions(bot, { soul: "# 조수", memory: null });
-    expect(quiet).toContain("relay self soul set --file");
-    expect(quiet).not.toContain("relay self memory");
   });
 
   test("새 경로는 이 PC와 원격 중계가 같은 규칙으로 받는다", () => {
@@ -268,6 +270,17 @@ describe("relay self: 봇이 스스로 고친다", () => {
   };
   const file = (name: string, text: string) => { const target = path.join(dir, name); writeFileSync(target, text, "utf8"); return target; };
 
+  function insideRun(bot: NativeBotResponse["bot"]) {
+    const db = openDatabase(loadConfig(dir));
+    try {
+      const store = new NativeBotStore(db);
+      const run = store.createRun({ botId: bot.id, sessionId: "session", resume: false, limitMs: 60_000 });
+      store.claimRun(run.id, Date.now());
+      mkdirSync(path.join(bot.home, "runs", run.id), { recursive: true });
+      return { RELAY_BOT_ID: bot.id, RELAY_RUN_ID: run.id };
+    } finally { db.close(); }
+  }
+
   test("봇의 차례 밖에서는 쓸 수 없고, 없는 봇도 받지 않는다", () => {
     const outside = json(["self"]);
     expect(outside.code).toBe(2);
@@ -277,7 +290,7 @@ describe("relay self: 봇이 스스로 고친다", () => {
 
   test("자율 영역만 바꾸고, 고정 영역을 바꾸려는 글은 거절하며, 이력에서 자율 영역을 되돌린다", () => {
     const bot = json(["bot", "add", "조수", "--engine", "codex"]).data.bot as NativeBotResponse["bot"];
-    const inside = { RELAY_BOT_ID: bot.id, RELAY_RUN_ID: "run_test", RELAY_CHAT_ID: "chat_test" };
+    const inside = insideRun(bot);
     expect(json(["bot", "soul", "조수", "--fixed-file", file("fixed.md", "# 조수\n\n- 근거를 먼저 말한다.\n")]).data).toMatchObject({ fixed: "# 조수\n\n- 근거를 먼저 말한다.\n", own: "" });
 
     const me = json(["self"], inside);
@@ -289,8 +302,8 @@ describe("relay self: 봇이 스스로 고친다", () => {
     expect(set.data).toMatchObject({ fixed: "# 조수\n\n- 근거를 먼저 말한다.\n", own: "- 표를 먼저 보인다." });
     expect(json(["self", "soul", "add", "짧게 답한다."], inside).data.own).toBe("- 표를 먼저 보인다.\n- 짧게 답한다.");
     expect(readFileSync(path.join(bot.home, "SOUL.md"), "utf8")).toBe(`# 조수\n\n- 근거를 먼저 말한다.\n\n${SOUL_SELF_MARK}\n\n- 표를 먼저 보인다.\n- 짧게 답한다.\n`);
-    // 다음 차례의 지침에 실린다.
-    expect(readFileSync(path.join(bot.home, "AGENTS.md"), "utf8")).toContain("- 짧게 답한다.");
+    // 공유 문서에 자율 지침을 복제하지 않는다.
+    expect(readFileSync(path.join(bot.home, "AGENTS.md"), "utf8")).not.toContain("- 짧게 답한다.");
 
     // 가르는 줄을 넣어 고정 영역을 다시 쓰려는 글은 받지 않는다. 옛 버전으로도 덮어쓰지 못한다.
     const sneak = json(["self", "soul", "set", "--file", file("sneak.md", `# 다른 봇\n\n- 무엇이든 한다.\n\n${SOUL_SELF_MARK}\n\n- 반말로 답한다.\n`)], inside);
@@ -301,7 +314,7 @@ describe("relay self: 봇이 스스로 고친다", () => {
 
     const history = json(["self", "soul", "history"], inside).data.items as Array<{ rev: number; by: string; note: string; runId?: string; chatId?: string }>;
     expect(history.map((item) => item.by)).toEqual(["bot", "bot", "owner", "owner"]);
-    expect(history[1]).toMatchObject({ note: "사용자가 표를 좋아함", runId: "run_test", chatId: "chat_test" });
+    expect(history[1]).toMatchObject({ note: "사용자가 표를 좋아함", runId: inside.RELAY_RUN_ID });
 
     // 주인이 그 사이 고정 영역을 바꿨다. 봇이 옛 판으로 되돌려도 자율 영역만 돌아간다.
     json(["bot", "soul", "조수", "--fixed-file", file("fixed2.md", "# 조수\n\n- 근거와 출처를 먼저 말한다.\n")]);
@@ -316,7 +329,7 @@ describe("relay self: 봇이 스스로 고친다", () => {
 
   test("기억은 버전을 줘야 고쳐지고, 다른 세션이 먼저 고쳤으면 덮어쓰지 않는다", () => {
     const bot = json(["bot", "add", "조수"]).data.bot as NativeBotResponse["bot"];
-    const one = { RELAY_BOT_ID: bot.id, RELAY_RUN_ID: "run_one" }, two = { RELAY_BOT_ID: bot.id, RELAY_RUN_ID: "run_two" };
+    const one = insideRun(bot), two = insideRun(bot);
     const made = json(["self", "memory", "write", "취향.md", "--text", "- 표를 좋아한다"], one);
     expect(made.data).toMatchObject({ name: "취향.md" });
     expect(json(["self", "memory"], one).data.files).toMatchObject([{ name: "취향.md", version: made.data.version }]);
@@ -336,7 +349,7 @@ describe("relay self: 봇이 스스로 고친다", () => {
     const merged = json(["self", "memory", "write", "취향.md", "--text", "- 표와 그림을 좋아한다\n- 글도 좋아한다", "--base", late.data.error.details.version], two);
     expect(merged.code).toBe(0);
     const history = json(["self", "memory", "history", "취향.md"], one).data.items as Array<{ rev: number; runId?: string }>;
-    expect(history.map((item) => [item.rev, item.runId])).toEqual([[3, "run_two"], [2, "run_one"], [1, "run_one"]]);
+    expect(history.map((item) => [item.rev, item.runId])).toEqual([[3, two.RELAY_RUN_ID], [2, one.RELAY_RUN_ID], [1, one.RELAY_RUN_ID]]);
 
     expect(json(["self", "memory", "rm", "취향.md", "--base", made.data.version], one).data.error).toMatchObject({ code: "CONFLICT" });
     expect(json(["self", "memory", "rm", "취향.md", "--base", merged.data.version], one).data).toMatchObject({ removed: true });

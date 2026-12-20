@@ -1,11 +1,12 @@
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { syncBaseSkill } from "./base-skill";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   composeSoul, MAX_NATIVE_BOT_MEMORY, MAX_NATIVE_BOT_SOUL, NATIVE_BOT_NEW, nativeBotMemoryName, nativeBotSoulOwn, splitSoul,
   type NativeBot, type NativeBotRevision, type NativeBotRevisionBy, type NativeBotSoul,
 } from "@relay/core";
 import { RelayError } from "../../errors";
-import { historyRoot, latest, record, revision, revisions, versionOf, writeWhole, type Revision } from "./history";
+import { editMemory, historyRoot, latest, record, revision, revisions, versionOf, writeWhole, type Revision } from "./history";
 import { ensureHome, memoryDirectory } from "./home";
 import type { MemoryPlace } from "./memory-place";
 
@@ -25,7 +26,7 @@ const ownOnly = (author: Author) => author.by === "bot" && !author.fixed;
 
 const conflict = (message: string, version: string): never => { throw new RelayError("CONFLICT", message, 2, 409, { version }); };
 const stamp = (author: Author, note: string) => ({ by: author.by, note: author.note?.trim() || note, ...(author.runId ? { runId: author.runId } : {}), ...(author.chatId ? { chatId: author.chatId } : {}) });
-const readText = (file: string): string | null => { try { return readFileSync(file, "utf8"); } catch { return null; } };
+const readText = (file: string): string | null => { try { return readFileSync(file, "utf8"); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; } };
 
 // ── 성격 ──
 
@@ -33,8 +34,10 @@ export type SoulState = NativeBotSoul & { text: string };
 
 /** 지금의 SOUL.md. 파일을 직접 고친 것이 있으면 먼저 정리된다(`settleSoul`). */
 export function soulState(botsDirectory: string, bot: NativeBot): SoulState {
-  const text = readText(path.join(ensureHome(botsDirectory, bot), "SOUL.md")) ?? "";
-  return { text, ...splitSoul(text), version: versionOf(text) };
+  const home = ensureHome(botsDirectory, bot);
+  const text = readFileSync(path.join(home, "SOUL.md"), "utf8");
+  const parts = splitSoul(text);
+  return { text, ...parts, version: versionOf(text), baseSkill: syncBaseSkill(home, bot, parts.fixed) };
 }
 
 /**
@@ -101,39 +104,41 @@ function keepDirect(root: string, key: string, current: string | null) {
 export function saveMemory(place: MemoryPlace, name: string, text: string, options: { base?: string; need?: boolean }, author: Author): { text: string; version: string } {
   const file = memoryFile(place, name);
   if (Array.from(text).length > MAX_NATIVE_BOT_MEMORY) throw new RelayError("INVALID_ARGUMENT", `기억 파일은 ${MAX_NATIVE_BOT_MEMORY.toLocaleString("en-US")}자 이내여야 합니다.`);
-  const current = readText(file);
-  const version = current === null ? NATIVE_BOT_NEW : versionOf(current);
-  if (options.base !== undefined && options.base !== version) conflict(current === null ? "그 사이 이 기억이 지워졌습니다. 다시 확인해 주세요." : "그 사이 다른 세션이 이 기억을 고쳤습니다. 다시 읽고 고쳐 주세요.", version);
-  if (options.base === undefined && options.need && current !== null) conflict("이미 있는 기억입니다. 지금 글을 읽고 받은 버전을 --base로 주세요.", version);
-  if (current === text) return { text, version };
   const key = memoryKey(name);
-  place.prepare();
-  keepDirect(place.root, key, current);
-  writeWhole(file, text);
-  record(place.root, key, { ...stamp(author, current === null ? "새로 적었습니다." : "고쳤습니다."), text });
-  return { text, version: versionOf(text) };
+  return editMemory(place.root, key, file, commit => {
+    const current = readText(file);
+    const version = current === null ? NATIVE_BOT_NEW : versionOf(current);
+    if (options.base !== undefined && options.base !== version) conflict(current === null ? "그 사이 이 기억이 지워졌습니다. 다시 확인해 주세요." : "그 사이 다른 세션이 이 기억을 고쳤습니다. 다시 읽고 고쳐 주세요.", version);
+    if (options.base === undefined && options.need && current !== null) conflict("이미 있는 기억입니다. 지금 글을 읽고 받은 버전을 --base로 주세요.", version);
+    if (current === text) return { text, version };
+    place.prepare();
+    keepDirect(place.root, key, current);
+    commit({ ...stamp(author, current === null ? "새로 적었습니다." : "고쳤습니다."), text });
+    return { text, version: versionOf(text) };
+  });
 }
 
 /** 기억 파일을 지운다. 지운 글은 이력에 남아 되돌릴 수 있다. */
 export function dropMemory(place: MemoryPlace, name: string, options: { base?: string; need?: boolean }, author: Author): boolean {
   const file = memoryFile(place, name);
-  const current = readText(file);
-  if (current === null) { if (options.base !== undefined && options.base !== NATIVE_BOT_NEW) conflict("그 사이 이 기억이 지워졌습니다.", NATIVE_BOT_NEW); return false; }
-  const version = versionOf(current);
-  if (options.base !== undefined && options.base !== version) conflict("그 사이 다른 세션이 이 기억을 고쳤습니다. 다시 읽고 확인해 주세요.", version);
-  if (options.base === undefined && options.need) conflict("지금 글을 읽고 받은 버전을 --base로 주세요.", version);
   const key = memoryKey(name);
-  keepDirect(place.root, key, current);
-  rmSync(file, { force: true });
-  record(place.root, key, { ...stamp(author, "지웠습니다."), text: current, removed: true });
-  return true;
+  return editMemory(place.root, key, file, commit => {
+    const current = readText(file);
+    if (current === null) { if (options.base !== undefined && options.base !== NATIVE_BOT_NEW) conflict("그 사이 이 기억이 지워졌습니다.", NATIVE_BOT_NEW); return false; }
+    const version = versionOf(current);
+    if (options.base !== undefined && options.base !== version) conflict("그 사이 다른 세션이 이 기억을 고쳤습니다. 다시 읽고 확인해 주세요.", version);
+    if (options.base === undefined && options.need) conflict("지금 글을 읽고 받은 버전을 --base로 주세요.", version);
+    keepDirect(place.root, key, current);
+    commit({ ...stamp(author, "지웠습니다."), text: current, removed: true });
+    return true;
+  });
 }
 
 export function memoryHistory(place: MemoryPlace, name: string): NativeBotRevision[] {
   const key = memoryKey(name);
   // 에이전트가 직접 적은 글도 이력에서 보이게 한다.
   const file = memoryFile(place, name);
-  if (existsSync(file)) try { keepDirect(place.root, key, readText(file)); } catch { /* 이력을 적지 못해도 목록은 보인다 */ }
+  if (existsSync(file) || existsSync(path.join(place.root, key))) editMemory(place.root, key, file, () => keepDirect(place.root, key, readText(file)));
   return revisions(place.root, key);
 }
 
@@ -145,8 +150,9 @@ export function memoryRevision(place: MemoryPlace, name: string, rev: number): R
 
 /** 이력의 한 판의 글로 되돌린다(지운 기록이면 지우기 전의 글이 돌아온다). */
 export function restoreMemory(place: MemoryPlace, name: string, rev: number, author: Author): { text: string; version: string } {
+  const base = memoryState(place, name)?.version ?? NATIVE_BOT_NEW;
   const found = memoryRevision(place, name, rev);
-  return saveMemory(place, name, found.text, {}, { ...author, note: author.note ?? `#${rev}(으)로 되돌렸습니다.` });
+  return saveMemory(place, name, found.text, { base }, { ...author, note: author.note ?? `#${rev}(으)로 되돌렸습니다.` });
 }
 
 /** 한 범위의 기억을 다른 범위에도 둔다(스페이스를 바꾼 방에 앞 기억을 넘기는 일 등). 같은 이름의 다른 글이 있으면 덮어쓰지 않는다. */
@@ -155,5 +161,5 @@ export function copyMemory(from: MemoryPlace, to: MemoryPlace, name: string, aut
   if (!found) throw new RelayError("NOT_FOUND", `기억 파일이 없습니다: ${nativeBotMemoryName(name)}`, 3, 404);
   const there = memoryState(to, name);
   if (there && there.text !== found.text) conflict(`「${to.title}」에 같은 이름의 다른 기억이 있습니다. 이름을 바꾸거나 그 글을 직접 고쳐 주세요.`, there.version);
-  return saveMemory(to, name, found.text, {}, { ...author, note: author.note ?? `「${from.title}」의 기억을 가져왔습니다.` });
+  return saveMemory(to, name, found.text, { base: there?.version ?? NATIVE_BOT_NEW }, { ...author, note: author.note ?? `「${from.title}」의 기억을 가져왔습니다.` });
 }

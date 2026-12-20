@@ -475,6 +475,11 @@ test("bots: 봇을 만들어 성격의 두 영역을 적고, 왼쪽 패널에서
   await pane.getByLabel("자율 영역").fill("- 짧게 말합니다.");
   await pane.getByRole("button", { name: "저장" }).tap();
   await expect(pane.locator(".botset-saved")).toContainText("저장했습니다");
+  await pane.getByText("기본 스킬 보기").tap();
+  const preview = pane.locator(".botset-base-skill pre");
+  await expect(preview).toContainText("한국어로 답합니다.");
+  await expect(preview).not.toContainText("짧게 말합니다.");
+  expect(await preview.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await shot(page, "bots-soul"); await fits(page);
   const [bot] = (await api("/api/v1/bots/native")).items;
   expect(await api(`/api/v1/bots/native/${bot.id}/soul`)).toMatchObject({ fixed: "- 한국어로 답합니다.\n", own: "- 짧게 말합니다." });

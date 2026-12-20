@@ -40,7 +40,7 @@ export type ClaudeCommand = { args: string[]; settings: Record<string, unknown>;
 
 /** 작업 디렉토리에서 띄운 차례에 붙이는 한 줄 안내. 인자로 넘기므로 줄을 바꾸지 않는다. */
 export const workDirNote = (home: string, cwd: string) =>
-  `Relay 안내: 지금 작업 폴더는 스페이스에서 정한 작업 디렉토리(${cwd})이고, 당신의 집 폴더(성격·규칙·기억)는 ${home} 입니다. 집 폴더의 지침을 그대로 따르고, 작업 디렉토리의 지침 파일은 그 프로젝트의 규칙이므로 요청이 없으면 고치지 않습니다.`;
+  `Relay 안내: 지금 작업 폴더는 스페이스에서 정한 작업 디렉토리(${cwd})이고, 당신의 집 폴더는 ${home} 입니다. 집 폴더의 지침을 그대로 따르고, 작업 디렉토리의 지침 파일은 그 프로젝트의 규칙이므로 요청이 없으면 고치지 않습니다.`;
 
 /** 세션 이름. 인자가 옵션으로 읽히지 않게 앞의 `-`를 떼고 한 줄로 줄인다. */
 export function sessionName(bot: string, title: string): string {
@@ -68,7 +68,7 @@ export function claudeCommand(input: ClaudeCommandInput): ClaudeCommand {
   if (prompts) args.push("--permission-prompt-tool", "stdio");
   else if (mode === "acceptEdits") args.push("--permission-prompts", "none");
   if (permissions.tools) args.push("--tools", [...permissions.tools, ...(question ? [QUESTION_TOOL] : [])].join(","));
-  // 작업 디렉토리에서 띄우면 집 폴더를 더해, 그 폴더의 지침(CLAUDE.md)과 기억을 그대로 읽게 한다(2.1.347에서 확인).
+  // 작업 디렉토리에서 띄우면 집 폴더를 더해, 그 폴더의 지침(CLAUDE.md)을 읽게 한다(2.1.347에서 확인).
   const apart = Boolean(input.cwd) && input.cwd !== input.home;
   if (apart) args.push("--add-dir", input.home);
   for (const directory of permissions.directories) args.push("--add-dir", directory);
@@ -88,8 +88,9 @@ export function claudeCommand(input: ClaudeCommandInput): ClaudeCommand {
     ...(servers.length ? { mcp: input.bot.mcp } : {}),
     ...(apart ? { env: { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" } } : {}),
     settings: {
-      // 기억을 사용자의 `~/.claude/projects` 아래가 아니라 봇의 집 폴더에 둔다.
-      autoMemoryDirectory: path.join(input.home, "memory"),
+      // 자동 기억이 켜진 구버전에서도 봇의 원본과 다른 차례를 읽지 않게 한다.
+      autoMemoryEnabled: false,
+      autoMemoryDirectory: path.join(path.dirname(input.settingsPath), "engine-memory"),
       ...(input.bot.level === "full" ? {} : {
         permissions: { allow, deny: [...permissions.deny, ...GUARDED.map((name) => `Edit(${rulePath(input.home)}/${name})`), ...(question ? [] : [QUESTION_TOOL]), ...PLAN_TOOLS] },
       }),

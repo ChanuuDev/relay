@@ -1,3 +1,4 @@
+import { botPlace, saveMemory, saveSoul } from "../src/bots/native/self";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -5,7 +6,6 @@ import { CHAT_FIRST_NOTE, compileBlueprint, createDefaultGraph, type Blueprint, 
 import { BlueprintStore } from "../src/blueprint/blueprint.store";
 import { loadConfig } from "../src/config";
 import { NativeBotAdapter, nativeTargetId, type NativeBotAdapterOptions } from "../src/bots/native.adapter";
-import { botInstructions } from "../src/bots/native/home";
 import { BotRunner, controlFile, type BotRunnerOptions } from "../src/bots/native/runner";
 import { killTree, readPids, type RunSpec } from "../src/bots/native/shim";
 import { NativeBotStore, type BotRun } from "../src/bots/native/store";
@@ -125,15 +125,15 @@ describe("Relay 봇 어댑터", () => {
     expect(idle.state).toBe("idle");
     const messages = chats.messages(id);
     expect(messages[1]).toMatchObject({ role: "assistant", state: "done", error: null });
-    expect(messages[1]!.text.startsWith(`받은 말: ${CHAT_FIRST_NOTE}`)).toBe(true);
+    expect(messages[1]!.text).toContain(CHAT_FIRST_NOTE);
     expect(messages[1]!.text).toContain("배포 절차를 정리해 줘");
     expect(messages[1]!.text).toContain(`- 파일: ${attachment}`);
     expect(messages[1]!.activity).toMatchObject({ tools: 1, lastTool: "Read", stats: { turns: 2, costUsd: 0.0012 } });
     expect(messages[1]!.activity!.steps).toEqual([{ kind: "note", text: "살펴보겠습니다." }, { kind: "tool", name: "Read", state: "done", detail: "C:/relay/demo/SOUL.md" }]);
 
     const home = path.join(botsDirectory, bot.id);
-    expect(readFileSync(path.join(home, "CLAUDE.md"), "utf8")).toBe(botInstructions(bot));
-    expect(readFileSync(path.join(home, "CLAUDE.md"), "utf8")).toContain("@SOUL.md");
+    expect(saidIn(run)).toContain("## 주인이 정한 지침");
+    expect(readFileSync(path.join(home, "CLAUDE.md"), "utf8")).not.toContain("@SOUL.md");
     expect(existsSync(path.join(home, "SOUL.md"))).toBe(true);
     expect(existsSync(path.join(home, "memory"))).toBe(true);
     expect(existsSync(path.join(home, "AGENTS.md"))).toBe(false);
@@ -148,7 +148,7 @@ describe("Relay 봇 어댑터", () => {
     const settingsFile = args[args.indexOf("--settings") + 1]!;
     expect(settingsFile).toBe(path.join(runner.dir(run), "settings.json"));
     const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as { autoMemoryDirectory: string; permissions: { allow: string[]; deny: string[] } };
-    expect(settings.autoMemoryDirectory).toBe(path.join(home, "memory"));
+    expect(settings.autoMemoryDirectory).toBe(path.join(runner.dir(run), "engine-memory"));
     expect(settings.permissions.allow.some((rule) => rule.startsWith("Read(//") && rule.endsWith("/자료/메모.txt)"))).toBe(true);
     expect(settings.permissions.allow).toContain("Bash(relay *)");
     expect(settings.permissions.deny.join()).not.toContain("Bash(relay");
@@ -169,7 +169,8 @@ describe("Relay 봇 어댑터", () => {
     expect(spec.attempts[0]!.args.slice(7, 10)).toEqual(["--resume", first.sessionId, "--allow-account-switch"]);
     expect(spec.attempts[1]!.args.slice(7, 9)).toEqual(["--session-id", spec.attempts[1]!.sessionId]);
     expect(spec.attempts[1]!.sessionId).not.toBe(first.sessionId);
-    expect(saidIn(second)).toBe("둘째 말");
+    expect(saidIn(second)).toEndWith("[현재 요청]\n둘째 말");
+    expect(saidIn(second)).not.toContain("첫 말");
     const fresh = saidIn(second, "in-2.txt");
     expect(fresh).toContain("이 채팅을 이어 갈 세션을 찾지 못해 새로 시작합니다");
     expect(fresh).toContain("[사용자]");
@@ -385,7 +386,7 @@ describe("Relay 봇 어댑터", () => {
       // 세션 ID를 CLI가 정하는 봇은 그 값을 적어 두었다가 잇는다.
       if (engine !== "grok") expect(first.sessionId).toMatch(/-4000-8000-000000000001$/);
       expect(chats.thread(id)!.externalRef).toEqual({ engine, sessionId: first.sessionId, runId: first.id });
-      expect(readFileSync(path.join(home, "AGENTS.md"), "utf8")).toContain("성격과 규칙 (SOUL.md)");
+      expect(readFileSync(path.join(home, "AGENTS.md"), "utf8")).toContain("실행 조건을 함께 전달");
       expect(Boolean(specOf(id).control)).toBe(engine !== "grok");
 
       await chat.send(id, { text: "둘째 말", attachments: [] });
@@ -435,6 +436,30 @@ describe("Relay 봇 어댑터", () => {
     expect(readFileSync(path.join(runner.dir(runOf(id)), "out.jsonl"), "utf8")).not.toContain("relay.ask.open");
     expect(chats.messages(id).at(-1)!.activity!.denials).toHaveLength(1);
   }, 40_000);
+
+  test("대기 중 바뀐 지침과 기억은 시작 직전에 다시 조립한다", async () => {
+    let ready = false;
+    runner.close();
+    chat.close();
+    build({ approve: () => ready ? "go" : "wait" });
+    const place = botPlace(botsDirectory, bot);
+    const version = saveMemory(place, "화면.md", "사용량 구표식", {}, { by: "owner" }).version;
+    const id = (await start("사용량 조사")).thread.id;
+    const queued = runOf(id);
+    expect(queued.state).toBe("queued");
+    expect(saidIn(queued)).toContain("구표식");
+    saveMemory(place, "화면.md", "사용량 새표식", { base: version }, { by: "owner" });
+    saveSoul(botsDirectory, bot, { fixed: "새 역할" }, { by: "owner" });
+    ready = true;
+    runner.wake();
+    await rested(id);
+    const done = runOf(id);
+    expect(done.state).toBe("done");
+    expect(done.activity?.guide?.bot).toBe(1);
+    expect(saidIn(done)).toContain("새 역할");
+    expect(saidIn(done)).toContain("새표식");
+    expect(saidIn(done)).not.toContain("구표식");
+  });
 
   test("자리가 없으면 차례를 기다린다고 알리고, 앞의 차례가 끝나면 이어서 답한다", async () => {
     await chat.settled(); chat.close(); runner.close();
@@ -535,7 +560,7 @@ describe("블루프린트 전달", () => {
 
     // 봇이 받은 글: 지시문과 추가 지시, Relay로 회신하는 길. Orca 이야기는 나오지 않는다.
     const said = saidIn(run);
-    expect(said.startsWith("(Relay 블루프린트 전달입니다.")).toBe(true);
+    expect(said).toContain("[현재 요청]\n(Relay 블루프린트 전달입니다.");
     expect(said).toContain("배포 절차를 정리한다");
     expect(said).toContain("## 추가 지시\n짧게");
     expect(said).toContain(`relay inbox reply ${sent.id} --stdin`);

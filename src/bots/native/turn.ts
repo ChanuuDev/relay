@@ -38,3 +38,10 @@ export function needTurnRun(bots: { store: Pick<BotStorage, "run">; botsDirector
   if (!run) throw new RelayError("FORBIDDEN", `${what}은(는) Relay가 띄운 차례가 도는 동안에만 씁니다. 이 봇의 지금 도는 실행을 확인할 수 없습니다(RELAY_RUN_ID).`, 2, 403);
   return run;
 }
+
+/** 실행을 확인할 수 없는 봇은 개인 기억과 자율 지침에 접근하지 않는다. */
+export function memoryRun(bots: Parameters<typeof needTurnRun>[0], id: string) {
+  const run = needTurnRun(bots, id, "기억과 자율 지침");
+  if (run.scope?.memory === false) throw new RelayError("FORBIDDEN", "이 채팅에서는 기억과 자율 지침을 사용하지 않습니다.", 2, 403);
+  return run;
+}

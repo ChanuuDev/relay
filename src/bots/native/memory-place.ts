@@ -36,9 +36,6 @@ type RoomAbout = { roomId: string; roomName: string; spaceId: string | null; spa
 
 const INDEX = "MEMORY.md";
 const KEY = /^[a-f0-9]{16}$/;
-/** 지침과 말머리에 싣는 색인의 길이. 더 긴 색인은 명령으로 읽는다. */
-const INDEX_CHARS = 8_000;
-
 const keyOf = (...parts: string[]) => createHash("sha256").update(parts.join("\n"), "utf8").digest("hex").slice(0, 16);
 const memoriesOf = (botsDirectory: string) => path.join(path.dirname(botsDirectory), "bot-memory");
 const projectsOf = (botsDirectory: string) => path.join(memoriesOf(botsDirectory), "projects");
@@ -134,72 +131,12 @@ export function scopeOf(place: MemoryPlace): BotMemoryScope {
   return { id: place.id, kind: place.kind, title: place.title, detail: place.detail, files: files.length, updatedAt: files.length ? Math.max(...files.map((file) => file.updatedAt)) : null };
 }
 
-/** 봇에게 보일 색인. `MEMORY.md`의 글과, 거기에 적히지 않은 파일의 이름이다. 적은 것이 없으면 빈 글이다. */
-export function indexOf(place: MemoryPlace): string {
-  const names = list(place.directory).filter((name) => name.toLowerCase().endsWith(".md"));
-  const text = (read(path.join(place.directory, INDEX)) ?? "").trim();
-  const missed = names.filter((name) => name !== INDEX && !text.includes(name)).sort((a, b) => a.localeCompare(b, "ko"));
-  const full = [text, ...(missed.length ? [missed.map((name) => `- ${name}`).join("\n")] : [])].filter(Boolean).join("\n");
-  return full.length > INDEX_CHARS ? `${full.slice(0, INDEX_CHARS)}\n…` : full;
-}
-
-/** 봇의 지침에 실을 프로젝트 기억의 색인. 적은 것이 있는 프로젝트만 싣는다. */
-export function projectIndexes(botsDirectory: string, folders: readonly string[]): { path: string; index: string }[] {
-  return folders.flatMap((folder) => { const index = indexOf(projectPlace(botsDirectory, folder)); return index ? [{ path: folder, index }] : []; });
-}
-
-/**
- * 새 세션의 말머리에 싣는, 이 차례에만 해당하는 기억. 대화방의 차례면 그 방의 기억을, 봇에 정해 둔 폴더가 아닌 작업 디렉토리에서 돌면 그 프로젝트의 기억을 싣는다.
- * writes는 이 봇이 기억을 적을 수 있는지다.
- */
-export function memoryLead(botsDirectory: string, bot: Pick<NativeBot, "id" | "level" | "projectPaths">, scope: BotRunScope, writes: boolean): string {
-  if (!scope.memory) return "";
-  const parts: string[] = [], room = roomPlace(botsDirectory, bot.id, scope);
-  if (room) {
-    const index = indexOf(room);
-    if (writes || index) parts.push([
-      "(Relay가 붙인 안내입니다. 이 대화방에서 쌓은 당신의 기억입니다. 다른 방과 다른 봇에게는 보이지 않습니다.",
-      ...(writes ? ["- 이 방에서만 맞는 사실은 `relay self memory write <이름.md> --file <파일> --room`으로 적습니다(있는 파일은 --base <버전>도 줍니다). 어느 채팅에서나 쓸 것은 봇 기억에, 방의 모두가 알아야 할 결정은 `relay room decide`로 남깁니다."] : []),
-      `- 목록은 \`relay self memory --room\`, 읽기는 \`relay self memory show <이름.md> --room\`입니다.${index ? " 지금의 색인:" : " 아직 적은 것이 없습니다."})`,
-      ...(index ? ["", index] : []),
-    ].join("\n"));
-  }
-  if (scope.workDir && !bot.projectPaths.some((folder) => sameForm(folder) === sameForm(scope.workDir!))) {
-    const index = indexOf(projectPlace(botsDirectory, scope.workDir));
-    if (index) parts.push([
-      "(Relay가 붙인 안내입니다. 이 작업 디렉토리의 프로젝트 기억입니다. 이 프로젝트를 맡은 봇들이 함께 봅니다.",
-      "- 읽기는 `relay self memory show <이름.md> --project`입니다. 지금의 색인:)",
-      "", index,
-    ].join("\n"));
-  }
-  return parts.join("\n\n");
-}
-
-/** 차례를 띄우기 전에, 이 차례에서 쓰는 자리를 Bots 화면에서 보이게 갖춘다. 방의 자리는 빈 채로도 만들어 주인이 앞 기억을 넘길 수 있게 한다. */
 export function settlePlaces(botsDirectory: string, bot: Pick<NativeBot, "id">, scope: BotRunScope): void {
   if (!scope.memory) return;
   roomPlace(botsDirectory, bot.id, scope)?.prepare();
   if (!scope.workDir) return;
   const project = projectPlace(botsDirectory, scope.workDir, bot.id);
-  if (filesIn(project.directory).length) project.prepare();
-}
-
-const changesOf = (place: MemoryPlace) => path.join(path.dirname(place.directory), "changed.json");
-const changed = (place: MemoryPlace): string[] => { try { const names: unknown = JSON.parse(readFileSync(changesOf(place), "utf8")); return Array.isArray(names) ? names.filter((name): name is string => typeof name === "string") : []; } catch { return []; } };
-
-/** 주인이 대화방 기억을 고치거나 넘겼다. 이어 가는 세션은 색인을 다시 받지 않으므로, 다음 차례에 무엇이 바뀌었는지 알리도록 적어 둔다. */
-export function noteRoomChange(place: MemoryPlace, name: string): void {
-  if (place.kind !== "room") return;
-  try { writeWhole(changesOf(place), JSON.stringify([...new Set([...changed(place), name])])); } catch { /* 알리지 못해도 글은 저장됐다 */ }
-}
-
-/** 이어 가는 세션에 알릴, 주인이 고친 대화방 기억. 한 번 알린 것은 지운다(새 세션은 말머리에서 색인을 통째로 받는다). */
-export function memoryNews(botsDirectory: string, botId: string, scope: BotRunScope): string {
-  const room = scope.memory ? roomPlace(botsDirectory, botId, scope) : null, names = room ? changed(room) : [];
-  if (!room || !names.length) return "";
-  rmSync(changesOf(room), { force: true });
-  const here = new Set(filesIn(room.directory).map((file) => file.name)), gone = names.filter((name) => !here.has(name)), kept = names.filter((name) => here.has(name));
-  return `(Relay가 붙인 안내입니다. 주인이 이 대화방에서 쌓은 당신의 기억을 고쳤습니다.${kept.length ? ` 바뀐 것: ${kept.join(", ")} (읽기: \`relay self memory show <이름.md> --room\`).` : ""}${gone.length ? ` 지운 것: ${gone.join(", ")}.` : ""})`;
+  if (list(project.directory).some(name => /\.md$/i.test(name))) project.prepare();
 }
 
 /**

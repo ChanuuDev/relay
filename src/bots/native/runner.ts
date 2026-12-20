@@ -1,3 +1,4 @@
+import { acceptedGuide, guideCurrent, readGuide } from "./turn-guide";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, linkSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
@@ -109,6 +110,7 @@ export type BotRunnerOptions = {
   questionMs?: number;
   /** 활성 계정의 격리 환경 변수와 표시 이름. */
   accountEnv?: (engine: NativeBotEngine) => Record<string, string>;
+  accountKey?: (engine: NativeBotEngine) => string;
   accountMeta?: (engine: NativeBotEngine) => { id: string; label: string };
   /** 사용량 한도 도달 시 토큰 충전까지 자동 대기 후 재시작할지(기본 true). */
   rateLimitAutoWait?: boolean;
@@ -211,6 +213,7 @@ function workerCommand() {
 }
 
 export class BotRunner {
+  private readonly refreshGuide = new Map<string, () => void>();
   private readonly live = new Map<string, Live>();
   private readonly listeners = new Set<(run: BotRun) => void>();
   private readonly watchers = new Set<(run: BotRun) => void>();
@@ -272,6 +275,7 @@ export class BotRunner {
     this.timer = null;
     for (const entry of this.live.values()) this.save(entry, true);
     this.live.clear();
+    this.refreshGuide.clear();
     for (const chat of this.inventoryChats.values()) chat.close();
     this.inventoryChats.clear();
     this.rateWaits.clear();
@@ -293,36 +297,40 @@ export class BotRunner {
       mkdirSync(path.join(this.options.botsDirectory, ".live"), { recursive: true });
       const named = (name: string, extension: string) => (attempt: number) => path.join(dir, `${name}${attempt === 0 ? "" : `-${attempt + 1}`}.${extension}`);
       const files: RunFiles = { dir, textPath: named("in", "txt"), settingsPath: named("settings", "json"), mcpPath: mcpFile(this.options.botsDirectory, created.id) };
-      const plan = input.plan(files);
-      const attempts: RunAttempt[] = plan.attempts.slice(0, 2).map((attempt, index) => {
-        writeFileSync(files.textPath(index), attempt.text, "utf8");
-        if (attempt.settings) writeFileSync(files.settingsPath(index), JSON.stringify(attempt.settings, null, 2), "utf8");
-        return { args: attempt.args, stdin: path.basename(files.textPath(index)), sessionId: attempt.sessionId };
-      });
-      if (plan.mcp) writeFileSync(files.mcpPath, plan.mcp, { encoding: "utf8", mode: 0o600 });
-      const spec: RunSpec = { command: plan.command, cwd: plan.cwd, ...(plan.env && Object.keys(plan.env).length ? { env: plan.env } : {}), limitMs, ...(idleLimitMs > 0 ? { idleLimitMs } : {}), attempts, ...(this.options.beatMs ? { beatMs: this.options.beatMs } : {}) };
-      if (plan.live) {
-        if (input.bot.engine === "codex" || input.bot.engine === "antigravity") spec.protocol = input.bot.engine;
-        if (plan.acpFallback?.length && input.bot.engine === "antigravity") {
-          spec.protocol = "antigravity-acp";
-          spec.fallback = plan.acpFallback.slice(0, 2).map((attempt, index) => {
-            const name = `fallback${index === 0 ? "" : `-${index + 1}`}.txt`;
-            writeFileSync(path.join(dir, name), attempt.text, "utf8");
-            return { args: attempt.args, stdin: name, sessionId: attempt.sessionId };
-          });
-          if (plan.asks) spec.asks = { ...plan.asks, approvalMs: this.options.askMs ?? APPROVAL_MS, questionMs: this.options.questionMs ?? QUESTION_MS };
+      const savePlan = () => {
+        const plan = input.plan(files);
+        const attempts: RunAttempt[] = plan.attempts.slice(0, 2).map((attempt, index) => {
+          writeFileSync(files.textPath(index), attempt.text, "utf8");
+          if (attempt.settings) writeFileSync(files.settingsPath(index), JSON.stringify(attempt.settings, null, 2), "utf8");
+          return { args: attempt.args, stdin: path.basename(files.textPath(index)), sessionId: attempt.sessionId };
+        });
+        if (plan.mcp) writeFileSync(files.mcpPath, plan.mcp, { encoding: "utf8", mode: 0o600 });
+        const spec: RunSpec = { command: plan.command, cwd: plan.cwd, ...(plan.env && Object.keys(plan.env).length ? { env: plan.env } : {}), limitMs, ...(idleLimitMs > 0 ? { idleLimitMs } : {}), attempts, ...(this.options.beatMs ? { beatMs: this.options.beatMs } : {}) };
+        if (plan.live) {
+          if (input.bot.engine === "codex" || input.bot.engine === "antigravity") spec.protocol = input.bot.engine;
+          if (plan.acpFallback?.length && input.bot.engine === "antigravity") {
+            spec.protocol = "antigravity-acp";
+            spec.fallback = plan.acpFallback.slice(0, 2).map((attempt, index) => {
+              const name = `fallback${index === 0 ? "" : `-${index + 1}`}.txt`;
+              writeFileSync(path.join(dir, name), attempt.text, "utf8");
+              return { args: attempt.args, stdin: name, sessionId: attempt.sessionId };
+            });
+            if (plan.asks) spec.asks = { ...plan.asks, approvalMs: this.options.askMs ?? APPROVAL_MS, questionMs: this.options.questionMs ?? QUESTION_MS };
+          }
+          // 물음을 지킴이가 맡는 실행은 여기에 적어 둔다. 적지 않은 실행(이미 도는 옛 실행 포함)은 옛 방식대로 끝까지 돈다.
+          if (plan.asks && (input.bot.engine === "claude" || input.bot.engine === "codex")) {
+            spec.protocol = input.bot.engine;
+            spec.asks = { ...plan.asks, approvalMs: this.options.askMs ?? APPROVAL_MS, questionMs: this.options.questionMs ?? QUESTION_MS };
+          }
+          spec.control = controlFile(this.options.botsDirectory, created.id);
+          writeFileSync(spec.control, "", "utf8");
+          if (plan.warm && spec.protocol === "codex" && !spec.fallback) spec.warm = { files: [...plan.warm.files], paths: [...plan.warm.paths] };
         }
-        // 물음을 지킴이가 맡는 실행은 여기에 적어 둔다. 적지 않은 실행(이미 도는 옛 실행 포함)은 옛 방식대로 끝까지 돈다.
-        if (plan.asks && (input.bot.engine === "claude" || input.bot.engine === "codex")) {
-          spec.protocol = input.bot.engine;
-          spec.asks = { ...plan.asks, approvalMs: this.options.askMs ?? APPROVAL_MS, questionMs: this.options.questionMs ?? QUESTION_MS };
-        }
-        spec.control = controlFile(this.options.botsDirectory, created.id);
-        writeFileSync(spec.control, "", "utf8");
-        if (plan.warm && spec.protocol === "codex" && !spec.fallback) spec.warm = { files: [...plan.warm.files], paths: [...plan.warm.paths] };
-      }
-      writeFileSync(path.join(dir, RUN_FILE), JSON.stringify(spec, null, 2), "utf8");
-      writeFileSync(sealFile(this.options.botsDirectory, created.id), this.sealOf(dir), "utf8");
+        writeFileSync(path.join(dir, RUN_FILE), JSON.stringify(spec, null, 2), "utf8");
+        writeFileSync(sealFile(this.options.botsDirectory, created.id), this.sealOf(dir), "utf8");
+      };
+      savePlan();
+      if (this.options.launch !== false && existsSync(path.join(dir, "guide.json"))) this.refreshGuide.set(created.id, savePlan);
     } catch (error) {
       const failed = this.store.updateRun(created.id, { state: "failed", endedAt: this.now(), error: `실행을 준비하지 못했습니다: ${(error as Error).message}` })!;
       return failed;
@@ -454,6 +462,7 @@ export class BotRunner {
   }
 
   private dropControl(runId: string) {
+    this.refreshGuide.delete(runId);
     this.inventoryChats.get(runId)?.close();
     this.inventoryChats.delete(runId);
     const file = controlFile(this.options.botsDirectory, runId);
@@ -693,6 +702,20 @@ export class BotRunner {
           return this.refuse(run, "대기 중 Inventory 설정이 바뀌었습니다. 도구를 확인하고 다시 보내세요.");
       } catch { return this.refuse(run, "실행 전에 Inventory 설정을 확인하지 못했습니다."); }
     }
+    const rebuild = this.refreshGuide.get(run.id);
+    this.refreshGuide.delete(run.id);
+    if (existsSync(path.join(dir, "guide.json"))) {
+      const current = this.store.bot(run.botId);
+      const stale = "대기 중 지침이나 기억이 바뀌어 실행을 중단했습니다. 다시 보내세요.";
+      try {
+        if (!current?.enabled) return this.refuse(run, stale);
+        if (!guideCurrent(this.options.botsDirectory, dir, run, current, this.options.accountKey?.((run.bot ?? current).engine))) {
+          if (!rebuild || !this.sealed(run)) return this.refuse(run, stale);
+          rebuild();
+          if (!this.sealed(run) || !guideCurrent(this.options.botsDirectory, dir, run, current, this.options.accountKey?.((run.bot ?? current).engine))) return this.refuse(run, stale);
+        }
+      } catch { return this.refuse(run, stale); }
+    }
     const kept = trialRefusal(this.settings(run));
     if (kept) return this.refuse(run, kept);
     if (!this.store.claimRun(run.id, at)) return false;
@@ -780,7 +803,7 @@ export class BotRunner {
       if (!cli || !self) return null;
       const files = spec.warm.files.map((file) => { try { return createHash("sha256").update(readFileSync(file)).digest("hex"); } catch { return null; } });
       const key = createHash("sha256").update(JSON.stringify([
-        run.botId, run.threadId, bot, spec.command, cli, self, spec.cwd, spec.env ?? null, spec.attempts[0]!.args, thread, first.effort ?? null,
+        run.botId, run.threadId, bot, readGuide(dir)?.warm, spec.command, cli, self, spec.cwd, spec.env ?? null, spec.attempts[0]!.args, thread, first.effort ?? null,
         spec.limitMs, spec.idleLimitMs ?? null, spec.asks ?? null, this.options.accountEnv?.(bot.engine) ?? null, this.options.accountMeta?.(bot.engine)?.id ?? null, spec.warm.files, files,
       ])).digest("hex");
       return { key, paths: spec.warm.paths, idleMs };
@@ -1138,11 +1161,13 @@ export class BotRunner {
     const progress = entry.engine.progress;
     const ok = outcome.state === "done";
     try { this.noteContext(entry, true); } catch { /* 저장소가 닫혔다 */ }
+    const accepted = this.patchOf(entry);
+    const guide = acceptedGuide(entry.dir, { ...entry.run, ...accepted, state: outcome.state })?.summary;
     const patch: BotRunPatch = {
-      ...this.patchOf(entry),
+      ...accepted,
       state: outcome.state, endedAt: this.now(), error: outcome.error,
       reply: ok ? replyOf(progress) : null,
-      activity: activityOf(progress, { final: true, failed: !ok }),
+      activity: { ...activityOf(progress, { final: true, failed: !ok }), ...(guide ? { guide } : {}) },
       turns: progress.turns, costUsd: progress.costUsd, usage: progress.usage,
     };
     this.live.delete(entry.run.id);

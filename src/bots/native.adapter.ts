@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { acceptedGuide, guideScope, prepareTurnGuide, type GuideState } from "./native/turn-guide";
 import { inventoryRun } from "./native/inventory-run";
 import type { Environment } from "./native/inventory-scan";
 import { randomUUID } from "node:crypto";
@@ -10,11 +10,11 @@ import { RelayError } from "../errors";
 import { botForEngine } from "./native/binding";
 import { EngineCatalog, type EngineCatalogOptions, type EngineCli } from "./native/catalog";
 import { applyChatCommands, BotCommands, hasGoal, userHome, type BotCommandsOptions, type CommandText } from "./native/commands";
-import { BOT_ENGINES, type EngineCommand } from "./native/engines";
+import { BOT_ENGINES } from "./native/engines";
 import { findBotFiles } from "./native/files";
-import { botHome, ensureHome, workDirLead } from "./native/home";
+import { botHome, ensureHome } from "./native/home";
 import { deliveryIssue, visibleAttachments, type MaterialGuard } from "./native/materials";
-import type { BotRunner, RunFiles, RunPlan } from "./native/runner";
+import type { BotRunner, RunPlan } from "./native/runner";
 import type { BotRun, BotRunKind, BotRunScope, BotStorage } from "./native/store";
 import type {
   BotAdapter, BotAdapterHealth, BotChatReceipt, BotChatSayRequest, BotChatSendRequest, BotChatSyncRequest, BotChatUpdate, BotDeliveryReceipt, BotDeliveryRequest, BotOpenChat,
@@ -52,6 +52,8 @@ type Turn = {
   text: string;
   /** 앞선 대화를 앞에 붙여 다시 보낼 때의 글(맨 앞의 `/스킬`이 통하지 않는다). 없으면 text다. */
   again?: string;
+  control?: boolean;
+  inventory?: ReturnType<typeof inventoryRun>;
   said?: string;
   attachments: readonly ChatAttachment[];
   history: ReadonlyArray<{ role: ChatRole; text: string }>;
@@ -83,10 +85,7 @@ export type HostedTurn = {
   ask: boolean;
   /** 이 차례의 자리(방·스페이스·작업 디렉토리). 실행 기록에 남아 봇의 `relay self memory`가 읽는다. */
   scope?: BotRunScope;
-  /** 새 세션의 말머리에 붙일 글(이 방과 작업 디렉토리의 기억). */
-  lead?: string;
-  /** 이어 가는 세션의 말 앞에 붙일 글(그사이 주인이 고친 대화방 기억). */
-  news?: string;
+  guide?: GuideState;
 };
 
 /** 예약이 봇의 차례를 만든 결과. busy는 앞선 답이 끝나지 않은 것이고, retry는 저장소에 닿지 못한 것처럼 다시 하면 나아질 수 있는 실패다. agenda는 대화방의 차례가 이어진 안건이다. */
@@ -170,13 +169,9 @@ export class NativeBotAdapter implements BotAdapter {
       profile: this.options.inventoryProfile ?? (engine => ({ id: this.options.accountKey?.(engine) ?? "system", env: this.options.accountEnv?.(engine) ?? {} })) };
   }
 
-  private reuse(thread: string | null, session: string | null, digest: string) {
-    if (!thread || !session) return !digest;
-    const run = this.store.runsForThread(thread).findLast(r => r.sessionId === session);
-    if (!run) return !digest;
-    const file = path.join(this.runner.dir(run), "inventory.json");
-    if (!existsSync(file)) return !digest;
-    try { return digest === JSON.parse(readFileSync(file, "utf8")).digest; } catch { return false; }
+  private previous(thread: string, session: string) {
+    const run = this.store.runsForThread(thread).findLast(r => r.sessionId === session && (r.accepted || r.state === "done"));
+    return run && acceptedGuide(this.runner.dir(run), run);
   }
 
   get userHome(): string { return this.options.userHome ?? userHome(); }
@@ -428,82 +423,77 @@ export class NativeBotAdapter implements BotAdapter {
   private launch(turn: Turn): BotRun | { id?: undefined; state: "failed"; error: string } {
     const { cli } = turn;
     const bot = tuned(turn);
-    const engine = BOT_ENGINES[bot.engine];
-    const inventory = inventoryRun(this.inventoryEnvironment(), bot);
-    if (turn.sessionId && !this.reuse(turn.threadId, turn.sessionId, inventory.effective.digest)) {
-      turn = { ...turn, sessionId: null, text: this.withHistory(turn.history, turn.again ?? turn.text, bot.name) };
-    }
-    const resume = Boolean(turn.sessionId);
-    const sessionId = turn.sessionId ?? randomUUID();
     let home: string;
     try { home = ensureHome(this.options.botsDirectory, bot); } catch (error) {
       return { state: "failed", error: `봇의 집 폴더를 만들지 못했습니다: ${(error as Error).message}` };
     }
-    // 허락과 질문은 따로 정한다. 예약은 사람이 화면 앞에 없을 수 있어 둘 다 받지 않고, 전달은 허락만 받는다.
-    // `agy acp`로 도는 차례는 에이전트의 질문을 받는다(허락은 전체 액세스라 묻지 않는다).
-    const acp = usesAcp(this.options.config, bot, turn.kind);
-    const asks = acp ? { permission: false, question: true } : nativeBotAsks(bot, turn.kind);
-    const prepare = (files: RunFiles) => {
-      const commandFor = inventory.prepare(files.dir);
-      const attempt = (index: number, id: string, resumed: boolean, text: string, transport?: "acp"): EngineCommand & { text: string; sessionId: string } => {
-        const built = commandFor(engine.command, {
-          bot, home, title: turn.title, text, sessionId: id, resume: resumed, attachments: turn.attachments, ask: asks.permission, question: asks.question,
-          ...(transport ? { transport } : {}),
-          files: { text: files.textPath(index), settings: files.settingsPath(index), mcp: files.mcpPath },
-        });
-        return { ...built, args: [...(cli.prefix ?? []), ...built.args], text: built.stdin, sessionId: id };
-      };
-      // 이어 가려던 세션이 없으면(세션 기록이 지워졌거나 계정이 바뀌었다) 새 세션에 앞선 대화를 실어 한 번 더 보낸다.
-      const fresh = resume ? { id: randomUUID(), text: this.withHistory(turn.history, turn.again ?? turn.text, bot.name) } : null;
-      const built = (transport?: "acp") => [attempt(0, sessionId, resume, turn.text, transport), ...(fresh ? [attempt(1, fresh.id, false, fresh.text, transport)] : [])];
-      const attempts = built(acp ? "acp" : undefined);
-      // Codex의 일반 채팅은 워밍 대상이 될 수 있다. Codex가 세션을 열 때 읽는 지침(집 폴더의 AGENTS.md)과 이 봇이 쓰는 폴더를 알려 준다.
-      const warm = !inventory.effective.digest && bot.engine === "codex" && turn.kind === "chat" ? { warm: { files: [path.join(home, "AGENTS.md")], paths: [home, ...bot.projectPaths] } } : {};
-      return { command: cli.path, cwd: home, live: engine.live, attempts, ...(acp ? { acpFallback: built() } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}), ...warm };
-    };
-    return this.runner.enqueue({
-      ...(turn.runId ? { id: turn.runId } : {}), bot, kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId ?? null, sessionId, resume,
-      ...(turn.limitMs ? { limitMs: turn.limitMs } : {}),
-      inventorySaid: turn.said,
-      plan: prepare,
+    const inventory = turn.inventory ?? inventoryRun(this.inventoryEnvironment(), bot);
+    const guide = turn.sessionId ? this.previous(turn.threadId, turn.sessionId) : undefined;
+    const text = turn.control ? turn.text : turn.again ?? turn.text;
+    return this.enqueueTurn({
+      ...turn, bot, home, inventory, guide, ask: turn.kind === "chat", text, cli,
+      fresh: this.withHistory(turn.history, text, bot.name),
+      recent: turn.history.filter(h => h.role === "user").slice(-2).map(h => h.text).join("\n"),
     });
   }
 
-  /** 저장소가 맡긴 차례를 줄에 넣는다. 준비하지 못했으면 까닭을 돌려준다. */
+  /** 저장소가 허용한 앞 대화는 새 세션에서만 쓴다. */
   async launchHosted(turn: HostedTurn): Promise<BotRun | { id?: undefined; state: "failed"; error: string }> {
     const { bot, home } = turn;
     const cli = this.catalog.cli(bot.engine);
     if (!cli.path) return { state: "failed", error: cli.reason ?? `${NATIVE_BOT_ENGINE_LABELS[bot.engine]} CLI를 찾지 못했습니다.` };
-    const command = cli.path, engine = BOT_ENGINES[bot.engine];
-    const worded = await this.worded(bot, turn.text, turn.said, home);
-    const cwd = turn.cwd && turn.cwd !== home ? turn.cwd : home;
-    // 작업 디렉토리에서 시작하는 새 세션에는 두 폴더가 어디인지(와, 집 폴더의 지침을 스스로 읽지 못하는 에이전트에게는 지침 전문)를 말머리에 싣는다.
-    const lead = [cwd === home ? "" : workDirLead(bot, home, cwd), turn.lead ?? ""].filter(Boolean).join("\n\n");
-    const { text } = worded, again = lead ? `${lead}\n\n${worded.again}` : worded.again;
-    const fresh = () => ({ sessionId: randomUUID(), resume: false, text: turn.context ? withContext(turn.context, again) : lead ? again : text });
-    // 이어 가려던 세션이 그 사이 지워졌을 때만 새 세션으로 한 번 더 보낸다. 새로 시작한 차례는 다시 시도하지 않는다.
     const inventory = inventoryRun(this.inventoryEnvironment(turn.cwd), bot);
-    const tries = turn.sessionId && this.reuse(turn.threadId, turn.sessionId, inventory.effective.digest) ? [{ sessionId: turn.sessionId, resume: true, text: turn.news ? `${turn.news}\n\n${text}` : text }, fresh()] : [fresh()];
+    const worded = await this.worded(bot, turn.text, turn.said, home, inventory);
     const limitMs = turn.deliveryId || hasGoal(turn.said) ? this.deliveryLimitMs : this.turnLimitMs;
-    // 저장소가 맡긴 차례도 같은 판정을 쓴다. 저장소가 묻지 말라고 한 차례(ask가 false)는 아무것도 묻지 않는다.
+    return this.enqueueTurn({
+      ...turn, cli: { ...cli, path: cli.path }, inventory, limitMs, control: worded.control,
+      text: worded.control ? worded.text : worded.again, fresh: withContext(turn.context, worded.again), recent: turn.context,
+    });
+  }
+
+  private enqueueTurn(turn: Omit<Turn, "history" | "inventory"> & {
+    home: string; cwd?: string; scope?: BotRunScope; guide?: GuideState; inventory: ReturnType<typeof inventoryRun>;
+    fresh: string; recent: string; ask: boolean;
+  }): BotRun | { id?: undefined; state: "failed"; error: string } {
+    const { bot, home, inventory, cli, control } = turn;
+    const hosted = !!turn.scope;
+    const cwd = turn.cwd ?? home;
+    const engine = BOT_ENGINES[bot.engine];
+    const identity = () => guideScope(bot, turn.scope, inventory.effective.digest, this.options.accountKey?.(bot.engine) ?? "");
+    const scopeKey = identity();
+    const prior = turn.sessionId && turn.guide?.scope === scopeKey ? turn.guide : undefined;
+    if (control && !prior) return { state: "failed", error: "이어 갈 세션이 없습니다. 일반 메시지로 대화를 시작해 주세요." };
+    const resume = !!prior;
+    const sessionId = resume ? turn.sessionId! : randomUUID();
+    const tries = [{ sessionId, resume, text: resume ? turn.text : turn.fresh }];
+    if (resume && !control) tries.push({ sessionId: randomUUID(), resume: false, text: turn.fresh });
     const acp = usesAcp(this.options.config, bot, turn.kind);
-    const allowed = acp ? { permission: false, question: true } : nativeBotAsks(bot, turn.kind), asks = { permission: turn.ask && allowed.permission, question: turn.ask && allowed.question };
+    const allowed = acp ? { permission: false, question: true } : nativeBotAsks(bot, turn.kind);
+    const asks = { permission: (!hosted || turn.ask) && allowed.permission, question: turn.ask && allowed.question };
     return this.runner.enqueue({
-      inventorySaid: turn.ask ? turn.said : undefined,
-      id: turn.runId, bot, ...(turn.scope ? { scope: turn.scope } : {}), kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId, sessionId: tries[0]!.sessionId, resume: tries[0]!.resume,
-      ...(limitMs ? { limitMs } : {}),
+      ...(turn.runId ? { id: turn.runId } : {}), bot, ...(turn.scope ? { scope: turn.scope } : {}),
+      kind: turn.kind, threadId: turn.threadId, deliveryId: turn.deliveryId ?? null, sessionId, resume,
+      ...(turn.limitMs ? { limitMs: turn.limitMs } : {}), inventorySaid: turn.ask && !control ? turn.said : undefined,
       plan: (files) => {
-        const commandFor = inventory.prepare(files.dir);
+        if (scopeKey !== identity()) throw new Error("대기 중 실행 계정이 바뀌었습니다. 다시 보내세요.");
+        const render = prepareTurnGuide({
+          dir: files.dir, root: this.options.botsDirectory, bot, home, scope: turn.scope, kind: turn.kind, ask: turn.ask,
+          inventory: inventory.effective, account: this.options.accountKey?.(bot.engine), scopeKey, prior, control, request: turn.said ?? turn.text, recent: turn.recent,
+        });
+        const commandFor = inventory.prepare(files.dir, control);
         const built = (transport?: "acp") => tries.map((item, index) => {
           const made = commandFor(engine.command, {
-            bot, home, cwd, title: turn.title, text: item.text, sessionId: item.sessionId, resume: item.resume, attachments: turn.attachments, ask: asks.permission, question: asks.question,
+            bot, home, cwd, title: turn.title, text: render(item.text, item.resume, !item.resume && turn.fresh !== turn.text),
+            sessionId: item.sessionId, resume: item.resume, attachments: turn.attachments, ask: asks.permission, question: asks.question,
             ...(transport ? { transport } : {}),
             files: { text: files.textPath(index), settings: files.settingsPath(index), mcp: files.mcpPath },
           });
           return { ...made, args: [...(cli.prefix ?? []), ...made.args], text: made.stdin, sessionId: item.sessionId };
         });
         const attempts = built(acp ? "acp" : undefined);
-        return { command, cwd, live: engine.live, attempts, ...(acp ? { acpFallback: built() } : {}), ...(attempts[0]!.env ? { env: attempts[0]!.env } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}) };
+        const warm = !hosted && !control && !inventory.effective.digest && bot.engine === "codex" && turn.kind === "chat"
+          ? { warm: { files: [path.join(home, "AGENTS.md")], paths: [home, ...bot.projectPaths] } } : {};
+        return { command: cli.path, cwd, live: engine.live, attempts, ...(acp ? { acpFallback: built() } : {}), ...(attempts[0]!.env ? { env: attempts[0]!.env } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}), ...warm };
       },
     });
   }
@@ -521,23 +511,24 @@ export class NativeBotAdapter implements BotAdapter {
   }
 
   /** 말에 든 `/스킬`을 그 에이전트가 알아듣는 글로 바꾼다. */
-  private async worded(bot: NativeBot, composed: string, said: string | undefined, home?: string): Promise<CommandText> {
+  private async worded(bot: NativeBot, composed: string, said: string | undefined, home?: string, inventory?: ReturnType<typeof inventoryRun>): Promise<CommandText> {
     const plain = { text: composed, again: composed };
     if (!said || !chatCommandTokens(said).length) return plain;
-    try { return applyChatCommands(bot.engine, composed, said, inventoryRun(this.inventoryEnvironment(), bot).commands(await this.commands.list(bot, this.catalog.cli(bot.engine), home ?? this.homeOf(bot)))); } catch { return plain; }
+    try { return applyChatCommands(bot.engine, composed, said, (inventory ?? inventoryRun(this.inventoryEnvironment(), bot)).commands(await this.commands.list(bot, this.catalog.cli(bot.engine), home ?? this.homeOf(bot)))); } catch { return plain; }
   }
 
   async chatSend(request: BotChatSendRequest): Promise<BotChatReceipt> {
     const ready = this.ready(request.target.targetId);
     if ("error" in ready) return { state: "failed", error: ready.error };
-    const { text, again } = await this.worded(ready.bot, request.text, request.said);
+    const inventory = inventoryRun(this.inventoryEnvironment(), tuned({ ...ready, model: request.model, effort: request.effort }));
+    const { text, again, control } = await this.worded(ready.bot, request.text, request.said, undefined, inventory);
     const known = textOf(request.externalRef?.sessionId);
     // 전달로 시작한 채팅에서 이어 말하면 그 전달의 일이다. 끝나면 전달의 상태도 따라온다.
     const deliveryId = textOf(request.externalRef?.deliveryId);
     const limitMs = deliveryId || hasGoal(request.said) ? this.deliveryLimitMs : this.turnLimitMs;
     const run = this.launch({
       ...ready, kind: "chat", threadId: request.threadId, deliveryId, sessionId: known && UUID.test(known) ? known : null, title: request.title,
-      text, again, said: request.said, attachments: request.attachments ?? [], history: request.history, model: request.model, effort: request.effort, ...(limitMs ? { limitMs } : {}),
+      text, again, control, inventory, said: request.said, attachments: request.attachments ?? [], history: request.history, model: request.model, effort: request.effort, ...(limitMs ? { limitMs } : {}),
     });
     if (run.id === undefined || run.state === "failed") return { state: "failed", error: run.error ?? "봇을 시작하지 못했습니다." };
     return { state: "working", externalRef: this.ref(run) };

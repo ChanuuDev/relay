@@ -209,7 +209,7 @@ export function inventoryRun(env: Environment, bot: NativeBot, preview = false, 
       )
     : "";
   const effective: Effective = { rows, warnings, blocked, digest };
-  function prepare(dir: string) {
+  function prepare(dir: string, control = false) {
     if (blocked.length) refuse(blocked.join("\n"));
     const guide: string[] = [];
     for (const d of additions) {
@@ -233,7 +233,7 @@ export function inventoryRun(env: Environment, bot: NativeBot, preview = false, 
     const lead = guide.length ? "[Relay Inventory · 이번 실행의 추가 도구]\n" + guide.join("\n") + "\n\n" : "";
     return (make: (turn: EngineTurn) => EngineCommand, turn: EngineTurn) => {
       const target = active && engine === "claude" ? { ...turn.bot, mcp: JSON.stringify({ mcpServers: servers }) } : turn.bot;
-      const made = make({ ...turn, bot: target, text: lead + turn.text });
+      const made = make({ ...turn, bot: target, text: control ? turn.text : lead + turn.text });
       if (strict && !made.args.includes("--strict-mcp-config")) made.args.push("--strict-mcp-config");
       if (args.length) {
         made.args.push(...args);

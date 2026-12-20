@@ -8,7 +8,7 @@ import { NativeBotAdapter } from "../src/bots/native.adapter";
 import { AccountManager } from "../src/bots/native/accounts";
 import { CONNECTOR_CALLBACK_PATH, NATIVE_BOT_API } from "../src/bots/native/api";
 import { connectorGuide, Connectors } from "../src/bots/native/connectors";
-import { botHome } from "../src/bots/native/home";
+import { grantedAccounts } from "../src/bots/native/home";
 import { BotRunner } from "../src/bots/native/runner";
 import { BotScheduler } from "../src/bots/native/scheduler";
 import { NativeBotStore } from "../src/bots/native/store";
@@ -212,16 +212,16 @@ describe("연결 계정 API", () => {
     // 봇에 주기: 통째로 바꾼다. 지침에 연결 계정 안내가 실린다.
     const granted = await call("POST", `/api/v1/bots/native/${botId}/connectors`, { grants: [{ accountId: account.id, actions: ["read", "draft"] }] });
     expect(await granted.json() as ConnectorGrantsResponse).toMatchObject({ grants: [{ accountId: account.id, actions: ["read", "draft"] }], accounts: [{ id: account.id }] });
-    expect(readFileSync(path.join(botHome(botsDirectory, botId), "AGENTS.md"), "utf8")).toContain("- Gmail 「업무」 work@example.test — 조회·초안 작성");
+    expect(connectorGuide(grantedAccounts(botsDirectory, botId))).toContain("- Gmail 「업무」 work@example.test — 조회·초안 작성");
     expect((await call("POST", `/api/v1/bots/native/${botId}/connectors`, { grants: [{ accountId: account.id, actions: ["write"] }] })).status).toBe(400);
     expect((await (await call("GET", `/api/v1/bots/native/${botId}/connectors`)).json() as ConnectorGrantsResponse).grants).toHaveLength(1);
 
     // 이름을 바꾸면 그 계정을 받은 봇의 지침도 바뀐다.
     expect((await (await call("POST", "/api/v1/bots/native/connectors/rename", { account: account.id, label: "회사" })).json() as ConnectorsResponse).accounts[0]!.label).toBe("회사");
-    expect(readFileSync(path.join(botHome(botsDirectory, botId), "AGENTS.md"), "utf8")).toContain("- Gmail 「회사」 work@example.test");
+    expect(connectorGuide(grantedAccounts(botsDirectory, botId))).toContain("- Gmail 「회사」 work@example.test");
     // 계정을 지우면 봇에 준 것과 지침의 안내가 함께 사라진다.
     expect(await (await call("POST", "/api/v1/bots/native/connectors/delete", { account: account.id })).json()).toMatchObject({ accounts: [], grants: {} });
-    expect(readFileSync(path.join(botHome(botsDirectory, botId), "AGENTS.md"), "utf8")).not.toContain("## 연결 계정");
+    expect(grantedAccounts(botsDirectory, botId)).toEqual([]);
     expect((await (await call("POST", "/api/v1/bots/native/connectors/app/delete", { provider: "google" })).json() as ConnectorsResponse).apps.google.configured).toBe(false);
   });
 
@@ -294,7 +294,7 @@ describe("relay connector: 봇이 받은 계정을 쓴다", () => {
     expect((await relay(["connector", "grant", "비서", "업무", "--actions", "write"])).code).toBe(2);
     const all = (await relay(["connector", "list"])).data as ConnectorsResponse;
     expect(all.grants[bot.id]).toEqual([{ accountId: work.id, actions: ["read", "draft"] }, { accountId: personal.id, actions: ["read", "draft", "send"] }]);
-    expect(readFileSync(path.join(bot.home, "AGENTS.md"), "utf8")).toContain("- Gmail 「개인」 me@example.test — 조회·초안 작성·발송");
+    expect(connectorGuide(grantedAccounts(path.dirname(bot.home), bot.id))).toContain("- Gmail 「개인」 me@example.test — 조회·초안 작성·발송");
 
     // 봇의 차례 밖에서는 계정을 쓰지 못한다: 환경 변수만으로는 안 되고, 부른 실행이 그 봇의 지금 도는 실행이어야 한다.
     const inside = { RELAY_BOT_ID: bot.id, RELAY_RUN_ID: "run_test", RELAY_CHAT_ID: "chat_test" };

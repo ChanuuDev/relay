@@ -543,7 +543,7 @@ describe("agy acp로 도는 채팅", () => {
     expect(JSON.parse(readFileSync(path.join(runner.dir(runOf(id)), "in.txt"), "utf8"))).toMatchObject({ sessionId: session, text: expect.stringContaining("이어서") });
     expect(specOf(id).attempts).toHaveLength(2);
     expect(specOf(id).fallback).toHaveLength(2);
-    expect(reply(id).text).toContain("안티그래비티(ACP)가 받은 말: 이어서");
+    expect(reply(id).text).toContain("[현재 요청]\n이어서 #config");
   }, 90_000);
 
   test("도는 중에 더한 말은 같은 세션에 닿아 한 답으로 끝나고, 순서가 뒤바뀐 답에도 결과는 하나다", async () => {
