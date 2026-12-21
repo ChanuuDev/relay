@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.15.1 (2026-12-21)
+
+- Bots와 Chat의 봇 설정에서 기본 스킬과 MCP 서버를 같은 모양의 화살표 버튼으로 펼치고 접을 수 있습니다.
+
 ## 3.15.0 (2026-12-21)
 
 - Relay 봇이 채팅마다 역할과 고정 지침을 기본 스킬로 적용합니다. Bots와 Chat의 성격 탭에서 저장한 본문을 미리 볼 수 있습니다.

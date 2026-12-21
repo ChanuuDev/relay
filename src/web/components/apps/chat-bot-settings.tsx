@@ -8,6 +8,7 @@ import {
 } from "@relay/core";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
 import { OptionSelect as BotSelect } from "../ui/select";
 export { BotSelect };
@@ -356,11 +357,13 @@ const MCP_EXAMPLE = `{
 /** 봇이 쓸 MCP 서버. 접어 두고, 적은 것이 있으면 이름을 보인다. */
 function McpCard({ value, level, onChange }: { value: string; level: NativeBotLevel; onChange: (value: string) => void }) {
   const servers = nativeBotMcpServers(value);
-  return <details className="botset-card botset-mcp">
-    <summary><ChevronRight aria-hidden="true" /><strong>MCP 서버</strong><span>{servers.length ? servers.join(", ") : value.trim() ? "형식을 확인해 주세요" : level === "full" ? "Claude Code 설정 사용" : "없음"}</span></summary>
-    <p>토큰 같은 비밀값은 환경 변수로 두고 <code>{"${DOCS_TOKEN}"}</code>처럼 적으세요.{level === "read" && " 읽기 권한에서는 붙이지 않습니다."}</p>
-    <Textarea className="botset-text" value={value} spellCheck={false} aria-label="MCP 서버 설정(JSON)" placeholder={MCP_EXAMPLE} onChange={(event) => onChange(event.target.value)} />
-  </details>;
+  return <Collapsible className="botset-card botset-mcp">
+    <CollapsibleTrigger><ChevronRight aria-hidden="true" /><strong>MCP 서버</strong><span>{servers.length ? servers.join(", ") : value.trim() ? "형식을 확인해 주세요" : level === "full" ? "Claude Code 설정 사용" : "없음"}</span></CollapsibleTrigger>
+    <CollapsibleContent>
+      <p>토큰 같은 비밀값은 환경 변수로 두고 <code>{"${DOCS_TOKEN}"}</code>처럼 적으세요.{level === "read" && " 읽기 권한에서는 붙이지 않습니다."}</p>
+      <Textarea className="botset-text" value={value} spellCheck={false} aria-label="MCP 서버 설정(JSON)" placeholder={MCP_EXAMPLE} onChange={(event) => onChange(event.target.value)} />
+    </CollapsibleContent>
+  </Collapsible>;
 }
 
 function SettingsPanel({ bot, engine: initialEngine, onEngine, onClose, onChanged, pane, desktop, profile, setProfile, saving, setSaving, pick }: {

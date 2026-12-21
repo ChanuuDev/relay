@@ -5546,17 +5546,17 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .botset-engine-note > svg, .botset-model-note > svg { width: 13px; height: 13px; flex-shrink: 0; margin-top: 3px; }
 .botset-engine-note + .botset-row { border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
 .botset-model-note { display: flex; align-items: flex-start; gap: 6px; margin: -2px 0 13px; font-size: var(--fs-11); line-height: 1.5; color: var(--muted-foreground); }
-.botset-mcp { padding: 0 16px; }
-.botset-mcp > summary { display: flex; align-items: center; gap: 8px; margin: 0 -16px; padding: 12px 16px; border-radius: 12px; list-style: none; cursor: pointer; }
-.botset-mcp > summary::-webkit-details-marker { display: none; }
-.botset-mcp > summary > svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--muted-foreground); transition: rotate .15s ease-out; }
-.botset-mcp[open] > summary > svg { rotate: 90deg; }
-.botset-mcp > summary > strong { flex-shrink: 0; font-size: var(--fs-13); font-weight: 600; }
-.botset-mcp > summary > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--fs-12); color: var(--muted-foreground); }
-.botset-mcp > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-.botset-mcp > p { margin: 0 0 9px; font-size: var(--fs-12); line-height: 1.55; color: var(--muted-foreground); }
-.botset-mcp > p code { font-size: var(--fs-11); }
-.botset .botset-mcp > [data-slot="textarea"].botset-text { width: 100%; min-height: 190px; margin-bottom: 14px; font-family: var(--font-mono); font-size: var(--fs-11); line-height: 1.6; resize: vertical; }
+.botset-card[data-slot="collapsible"] { padding: 0; }
+.botset-card > [data-slot="collapsible-trigger"] { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px 16px; border-radius: inherit; cursor: pointer; }
+.botset-card > [data-slot="collapsible-content"] { padding-inline: 16px; }
+.botset-card > [data-slot="collapsible-trigger"] > svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--muted-foreground); transition: rotate .15s ease-out; }
+.botset-card > [data-slot="collapsible-trigger"][data-state="open"] > svg { rotate: 90deg; }
+.botset-card > [data-slot="collapsible-trigger"] > strong { flex-shrink: 0; font-size: var(--fs-13); font-weight: 600; }
+.botset-card > [data-slot="collapsible-trigger"] > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--fs-12); color: var(--muted-foreground); }
+.botset-card > [data-slot="collapsible-trigger"]:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.botset-card > [data-slot="collapsible-content"] > p { margin: 0 0 9px; font-size: var(--fs-12); line-height: 1.55; color: var(--muted-foreground); }
+.botset-card > [data-slot="collapsible-content"] > p code { font-size: var(--fs-11); }
+.botset .botset-mcp [data-slot="textarea"].botset-text { width: 100%; min-height: 190px; margin-bottom: 14px; font-family: var(--font-mono); font-size: var(--fs-11); line-height: 1.6; resize: vertical; }
 /* 폴더 고르기 창: 왼쪽 위치 · 오른쪽 폴더 목록 · 아래에 고를 폴더. 파일 탐색기 창과 같은 색과 순서다. */
 .botset, .folder-picker { --folder-blue: #2f95ee; }
 .dark :is(.botset, .folder-picker) { --folder-blue: #5aaeff; }
@@ -5706,10 +5706,8 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .botset-history-text:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .botset-history-text > div + div { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); }
 .botset-history-text h4 { margin: 0 0 6px; font-size: var(--fs-11); font-weight: 600; color: var(--muted-foreground); }
-.botset-base-skill > summary { cursor: pointer; padding-block: 10px; font-size: var(--fs-12); font-weight: 600; }
-.botset-base-skill > p { margin: 0 0 8px; font-size: var(--fs-12); color: var(--muted-foreground); }
-.botset-base-skill > pre { max-height: 34vh; overflow: auto; padding-bottom: 12px; }
-.botset-base-skill > pre, .botset-history-text pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: var(--fs-12); line-height: 1.7; }
+.botset-base-skill pre { max-height: 34vh; overflow: auto; padding-bottom: 12px; }
+.botset-base-skill pre, .botset-history-text pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: var(--fs-12); line-height: 1.7; }
 .botset-history-text .botset-line-empty { padding: 0; }
 .botset-foot-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); color: var(--muted-foreground); }
 .botset-foot-note code { padding: 1px 5px; border-radius: 5px; background: var(--glass-control-fill); font-size: .95em; }

@@ -185,6 +185,35 @@ test("Bots: 열면 봇 전부와 예약·스킬·에이전트가 보이는 메�
   expect(errors).toEqual([]);
 });
 
+test("Bots: 기본 스킬과 MCP 서버를 키보드로 펼치고 접어도 입력이 유지된다", async ({ page }) => {
+  await api("/api/v1/bots/native", { name: BOT, engine: "claude", level: "full", projectPaths: [] });
+  await ready(page);
+  const app = await openBots(page);
+  await app.locator(".bots-row", { hasText: BOT }).click();
+  const panel = pane(page);
+  const skill = panel.getByRole("button", { name: "기본 스킬 보기" });
+  await panel.getByRole("tab", { name: "성격" }).click();
+  await expect(skill).toHaveAttribute("aria-expanded", "false");
+  await skill.press("Enter");
+  await expect(panel.locator(".botset-base-skill pre")).toBeVisible();
+  await shot(page, "bots-skill-open");
+  await skill.press("Space");
+  await expect(panel.locator(".botset-base-skill pre")).toBeHidden();
+  await expect(skill).toBeFocused();
+
+  await panel.getByRole("tab", { name: "설정" }).click();
+  const mcp = panel.getByRole("button", { name: /^MCP 서버/ });
+  const input = panel.getByLabel("MCP 서버 설정(JSON)");
+  await mcp.click();
+  const draft = '{"mcpServers":{"docs":{"command":"example"}}}';
+  await input.fill(draft);
+  await mcp.press("Space");
+  await expect(input).toBeHidden();
+  await expect(mcp).toContainText("docs");
+  await mcp.press("Enter");
+  await expect(input).toHaveValue(draft);
+});
+
 test("Bots: 봇을 만들고 성격의 두 영역을 고치며, 봇이 먼저 고친 글은 덮어쓰지 않고 지난 판으로 되돌린다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

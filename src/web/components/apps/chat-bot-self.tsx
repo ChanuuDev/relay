@@ -1,9 +1,10 @@
 import { useBotDraft, useLeaveBot } from "./bot-draft";
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, ArrowRightLeft, Check, FileText, History, Lock, Plus, Puzzle, RotateCcw, Save, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRightLeft, Check, ChevronRight, FileText, History, Lock, Plus, Puzzle, RotateCcw, Save, Sparkles, Trash2 } from "lucide-react";
 import { MAX_NATIVE_BOT_REVISIONS, MAX_NATIVE_BOT_SKILLS, NATIVE_BOT_REVISION_BY_LABELS, relativeTime, type NativeBotSoul } from "@relay/core";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Textarea } from "../ui/textarea";
@@ -158,12 +159,14 @@ export function SoulPanel({ bot }: { bot: NativeBotView }) {
   return <div className="botset-body" id="botset-panel-soul" role="tabpanel" aria-labelledby="botset-tab-soul">
     <div className="botset-scroll">
       {conflict !== null && <Conflict onReload={() => void load()} onForce={() => { const base = conflict; setConflict(null); void save(base); }} />}
-      {stored.baseSkill && <details className="botset-card botset-base-skill">
-        <summary>기본 스킬 보기</summary>
-        <p>저장된 고정 영역으로 만든 본문입니다. 작업 선호와 참고 기억은 실행할 때 따로 선택합니다.</p>
-        {!stored.baseSkill.saved && <p className="botset-problem" role="alert">스킬 파일을 저장하지 못해 아래 본문을 직접 사용합니다.</p>}
-        <pre>{stored.baseSkill.body}</pre>
-      </details>}
+      {stored.baseSkill && <Collapsible className="botset-card botset-base-skill">
+        <CollapsibleTrigger><ChevronRight aria-hidden="true" /><strong>기본 스킬 보기</strong></CollapsibleTrigger>
+        <CollapsibleContent>
+          <p>저장된 고정 영역으로 만든 본문입니다. 작업 선호와 참고 기억은 실행할 때 따로 선택합니다.</p>
+          {!stored.baseSkill.saved && <p className="botset-problem" role="alert">스킬 파일을 저장하지 못해 아래 본문을 직접 사용합니다.</p>}
+          <pre>{stored.baseSkill.body}</pre>
+        </CollapsibleContent>
+      </Collapsible>}
       <section className="botset-card botset-editor botset-soul" data-area="fixed">
         <div className="botset-section-head botset-area-head"><Lock aria-hidden="true" /><h3>고정 영역</h3><span>주인만 고칩니다. 봇의 역할과 꼭 지킬 규칙을 적습니다.</span></div>
         <Textarea className="botset-text" value={fixed ?? ""} disabled={fixed === null} spellCheck={false} aria-label="고정 영역" placeholder={fixed === null ? "불러오는 중…" : "- 한국어로 답합니다.\n- 코드를 고치기 전에 계획을 먼저 말합니다."}
