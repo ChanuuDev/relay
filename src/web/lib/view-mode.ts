@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { say } from "./feedback";
 import { MOBILE_MAX_WIDTH } from "./app-config";
@@ -30,6 +30,10 @@ export function useAppGlass() {
   }, [mode]);
   useEffect(() => { window.addEventListener("storage", followViewMode); return () => window.removeEventListener("storage", followViewMode); }, []);
 }
+
+const followDesktopGlass = (change: () => void) => { window.addEventListener("relay:desktop-glass", change); return () => window.removeEventListener("relay:desktop-glass", change); };
+/** Windows가 창 뒤를 흐려 주지 않아 이 PC의 바탕화면을 대신 비추고 있는가(desktop-tauri/src/bridge.js). */
+export const useDesktopGlass = () => useSyncExternalStore(followDesktopGlass, () => document.documentElement.hasAttribute("data-desktop-glass"));
 
 /** 모바일 화면의 투명도 줄이기. 색상과 달리 모바일에서만 쓰고, 색상 기본값 복원으로 바뀌지 않는다. */
 export const SOLID_KEY = "relay-solid";

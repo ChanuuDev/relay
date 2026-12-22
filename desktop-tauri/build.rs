@@ -41,6 +41,7 @@ fn main() {
             "open_app",
             "app_window",
             "appearance",
+            "backdrop",
             "dock",
             "panel",
             "inbox",

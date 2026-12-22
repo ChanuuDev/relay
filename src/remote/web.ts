@@ -17,7 +17,7 @@ import { places } from "../files/files.service";
 import { version } from "../../package.json";
 import { buildId } from "../web/assets";
 import { transfer } from "./transfer";
-import { paths, REMOTE_PREFIX, remotePath } from "./paths";
+import { barePath, barePaths, paths, PEER_LINKED, PEER_MIXED, peerOf, peerPaths, REMOTE_PREFIX, remotePath } from "./paths";
 
 export { REMOTE_PREFIX };
 
@@ -28,6 +28,8 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
   let seen: string | null = null;
   const localHeaders = { ...securityHeaders(config.webPort), ...identityHeaders() };
   const myDeviceId = config.remote?.deviceId;
+  // 다른 PC에 닿는 길. 채팅이나 일반 자료를 중앙 서버에 둘 때만 있고, 스페이스가 그 PC를 가리키는 채팅 저장소를 먼저 쓴다.
+  const hub = [config.chat, config.remote].find((target) => target && !target.local);
   const isLocalBotDevice = (deviceId: string) => deviceId === "local" || (Boolean(myDeviceId) && deviceId === myDeviceId);
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
@@ -66,7 +68,8 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       const syncDeliveries = request.method === "GET" && url.pathname === "/api/v1/deliveries" && url.searchParams.get("sync") === "1";
       if (syncDeliveries) url.searchParams.delete("sync");
       let route = url.pathname + url.search;
-      let encode = false;
+      let encode: ((data: unknown) => unknown) | null = null;
+      let through = client;
       let body: unknown;
       const fileApi = url.pathname === "/api/v1/files" || url.pathname.startsWith("/api/v1/files/");
       const explicitFiles = url.pathname === "/api/v1/remote/files" || url.pathname.startsWith("/api/v1/remote/files/");
@@ -75,10 +78,12 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       // 서버 파일은 중앙 서버에만 있다.
       if (config.remote!.local && (explicitFiles || url.pathname === "/api/v1/files/transfer")) throw new RelayError("NOT_FOUND", "원격 서버를 쓰지 않습니다.", 3, 404);
       const rename = url.pathname === "/api/v1/devices/rename" && request.method === "POST";
+      // 연결된 PC의 목록과, 그 PC만 아는 스페이스의 실제 작업 폴더.
+      const pcsApi = /^\/api\/v1\/pcs(?:\/[A-Za-z0-9_-]{1,100}\/chats\/spaces)?$/.test(url.pathname) && request.method === "GET";
       const dataApi = rename || indexApi || blueprintApi || /^\/api\/v1\/(sessions(?:\/[^/]+(?:\/(?:updates|children|chain|actions))?)?|notes(?:\/export|\/import|\/(?:images|files)(?:\/[0-9a-f]{64})?)?|calculator\/history|tasks|board|events|holidays(?:\/sync)?|activity(?:\/day)?)$/.test(url.pathname);
       if (!["GET", "POST", "PUT"].includes(request.method)) throw new RelayError("METHOD_NOT_ALLOWED", "지원하지 않는 HTTP 메서드입니다.", 2, 405);
       const chatImage = /^\/api\/v1\/chats\/uploads\/[a-f0-9]{32}$/.test(url.pathname);
-      if ((fileApi || explicitFiles || image || chatImage) && request.method === "GET") {
+      if ((fileApi || explicitFiles || image || chatImage || pcsApi) && request.method === "GET") {
         const site = request.headers.get("sec-fetch-site");
         if (site !== null && site !== "same-origin" && site !== "none") throw new RelayError("FORBIDDEN", "이 화면에서 보낸 파일 조회만 받습니다.", 2, 403);
       }
@@ -117,6 +122,7 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       }
       // 검색: 이 PC에서 질의를 임베딩해 벡터를 싣는다. 임베딩하지 못하면 그대로 보내고, 서버가 낱말 검색으로 답한다.
       if (host && search) body = await host.attach(parseSearch(body), wait);
+      const peer = fileApi ? peerOf(url.searchParams.get("path"), body) : null;
       const imageDevice = request.method === "GET" && (url.pathname === "/api/v1/files/content" || chatImage) ? url.searchParams.get("device") : null;
       if (imageDevice) {
         if (!/^[A-Za-z0-9_-]{1,100}$/.test(imageDevice)) throw new RelayError("INVALID_ARGUMENT", "장치 정보를 확인하세요.");
@@ -126,18 +132,30 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
         }
         // 원본 PC가 오프라인이면 같은 경로의 다른 PC 파일로 대체하지 않는다.
         route = `/api/v1/pcs/${imageDevice}${url.pathname.slice("/api/v1".length)}${url.search}`;
+      } else if (pcsApi || peer) {
+        if (peer === "mixed") throw new RelayError("FORBIDDEN", PEER_MIXED, 2, 403);
+        if (["/api/v1/files/open", "/api/v1/files/clipboard", "/api/v1/files/transfer"].includes(url.pathname)) throw new RelayError("FORBIDDEN", PEER_LINKED, 2, 403);
+        if (!hub) throw new RelayError("NOT_FOUND", "원격 서버를 쓰지 않아 다른 PC에 연결할 수 없습니다.", 3, 404);
+        through = new RemoteClient(config, peer ? 120_000 : 20_000, hub);
+        if (peer) {
+          if (url.searchParams.has("path")) url.searchParams.set("path", barePath(url.searchParams.get("path")!));
+          route = `/api/v1/pcs/${peer.device}${url.pathname.slice("/api/v1".length)}${url.search}`;
+          body = barePaths(body);
+          encode = (data) => peerPaths(data, peer.device);
+        }
       } else if (fileApi && !explicitFiles) {
         const value = body as { path?: string; paths?: string[]; parent?: string; destination?: string; sources?: string[] } | undefined;
         if (url.pathname === "/api/v1/files/transfer" || (url.pathname.endsWith("/paste") && value?.sources?.some(source => remotePath(source) !== remotePath(value.destination)))) {
           return Response.json(await transfer(client, body), { headers: localHeaders });
         }
-        encode = remotePath(url.searchParams.get("path")) || remotePath(value?.path) || remotePath(value?.parent) || remotePath(value?.destination) || Boolean(value?.paths?.some(remotePath));
-        if (!encode) return fallback(request.method === "POST" ? new Request(request.url, { method: "POST", headers: request.headers, body: JSON.stringify(body) }) : request);
+        const central = remotePath(url.searchParams.get("path")) || remotePath(value?.path) || remotePath(value?.parent) || remotePath(value?.destination) || Boolean(value?.paths?.some(remotePath));
+        if (!central) return fallback(request.method === "POST" ? new Request(request.url, { method: "POST", headers: request.headers, body: JSON.stringify(body) }) : request);
         if (value?.paths && !value.paths.every(remotePath)) throw new RelayError("INVALID_ARGUMENT", "서로 다른 출처는 따로 삭제하세요.");
         if (["/api/v1/files/open", "/api/v1/files/clipboard"].includes(url.pathname)) throw new RelayError("FORBIDDEN", "원격 파일에는 Windows 연동을 사용할 수 없습니다.", 2, 403);
         if (url.searchParams.has("path")) url.searchParams.set("path", url.searchParams.get("path")!.slice(REMOTE_PREFIX.length));
         route = url.pathname + url.search;
         body = paths(body, false);
+        encode = (data) => paths(data, true);
       } else if (explicitFiles) route = url.pathname.replace("/remote/files", "/files") + url.search;
       else if (!dataApi) return fallback(request);
       if (request.method === "PUT") {
@@ -159,10 +177,10 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       }
       const headers = new Headers();
       for (const name of ["content-type", "range", "if-none-match"]) { const value = request.headers.get(name); if (value) headers.set(name, value); }
-      const response = await client.fetch(route, { method: request.method, headers,
+      const response = await through.fetch(route, { method: request.method, headers,
         ...(request.method === "POST" ? { body: JSON.stringify(body) } : request.method === "PUT" ? { body: request.body } : {}) },
-        // 색인 API·읽기 전용 블루프린트 미리보기/컴파일/새로고침·수신함 상태 변경은 멱등 키를 붙이지 않는다.
-        request.method === "POST" && !indexApi && !/\/(preview|compile|refresh|report|claim|open|read|delete)$/.test(url.pathname) && url.pathname !== "/api/v1/inbox" ? crypto.randomUUID() : undefined);
+        // 다른 PC로 가는 파일 작업·색인 API·읽기 전용 블루프린트 미리보기/컴파일/새로고침·수신함 상태 변경은 멱등 키를 붙이지 않는다.
+        request.method === "POST" && !peer && !indexApi && !/\/(preview|compile|refresh|report|claim|open|read|delete)$/.test(url.pathname) && url.pathname !== "/api/v1/inbox" ? crypto.randomUUID() : undefined);
       if (imageDevice && response.ok && !response.headers.get("content-type")?.startsWith("image/")) {
         await response.body?.cancel();
         throw new RelayError("NOT_FOUND", "그림을 찾을 수 없습니다.", 3, 404);
@@ -224,7 +242,7 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       }
       if (encode && response.headers.get("content-type")?.includes("application/json")) {
         outgoing.delete("content-length");
-        return Response.json(paths(await response.json(), true), { status: response.status, headers: outgoing });
+        return Response.json(encode(await response.json()), { status: response.status, headers: outgoing });
       }
       // 파일 HTML/SVG 같은 활성 콘텐츠에는 로컬 fileResponse와 같은 격리를 건다.
       if (url.pathname.endsWith("/content")) outgoing.set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");

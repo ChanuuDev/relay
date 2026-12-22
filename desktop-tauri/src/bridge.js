@@ -12,12 +12,91 @@
   if (document.documentElement) able();
   else addEventListener("DOMContentLoaded", able, { once: true });
   if (pathname === "/" || pathname === "/dock-settings") {
+    // Windows가 창 뒤를 흐려 주지 않고 단색으로 칠하는 PC에서는, 이 PC의 바탕화면을 창 자리에 맞춰 흐리게 깐다(src/backdrop.rs).
+    let layer = null,
+      key = null,
+      place = null,
+      asking = false,
+      asked = -Infinity;
+    // 그림은 화면의 물리 좌표에 두고, 판만 창 위치만큼 거꾸로 옮긴다.
+    const settle = () => {
+      if (!layer || !place) return;
+      const scale = 1 / devicePixelRatio;
+      layer.firstChild.style.transform = `translate(${-place[0] * scale}px, ${-place[1] * scale}px) scale(${scale})`;
+    };
+    const retire = (old) => {
+      if (!old) return;
+      old.dataset.leaving = "";
+      setTimeout(() => old.remove(), 400);
+    };
+    const tell = (on) => {
+      const root = document.documentElement;
+      if (root.hasAttribute("data-desktop-glass") === on) return;
+      root.toggleAttribute("data-desktop-glass", on);
+      dispatchEvent(new Event("relay:desktop-glass"));
+    };
+    async function paint(screens) {
+      const next = document.createElement("div");
+      next.className = "desktop-glass";
+      next.setAttribute("aria-hidden", "true");
+      const plane = next.appendChild(document.createElement("div"));
+      await Promise.all(
+        screens.map(async ({ x, y, width, height, image }) => {
+          const url = URL.createObjectURL(
+            new Blob([Uint8Array.from(atob(image), (c) => c.charCodeAt(0))], { type: "image/png" }),
+          );
+          const img = new Image();
+          Object.assign(img.style, { left: x + "px", top: y + "px", width: width + "px", height: height + "px" });
+          img.src = url;
+          await img.decode().finally(() => URL.revokeObjectURL(url));
+          plane.append(img);
+        }),
+      );
+      const old = layer;
+      layer = next;
+      settle();
+      document.documentElement.append(next);
+      retire(old);
+    }
+    async function backdrop() {
+      if (asking || performance.now() - asked < 2000 || document.readyState === "loading") return;
+      if (!document.documentElement.dataset.nativeGlass) return;
+      if (matchMedia("(prefers-reduced-transparency: reduce), (forced-colors: active)").matches) return;
+      asking = true;
+      try {
+        const state = await invoke("backdrop", { key });
+        if (state.refused) {
+          if (state.x !== null) place = [state.x, state.y];
+          if (state.screens) await paint(state.screens);
+          else settle();
+          key = state.key;
+          tell(true);
+        } else {
+          retire(layer);
+          layer = key = null;
+          tell(false);
+        }
+      } catch {
+        // 바탕화면을 읽지 못하면 Windows가 칠한 단색을 그대로 둔다.
+      } finally {
+        asking = false;
+        asked = performance.now();
+      }
+    }
+    addEventListener("relay:backdrop-move", ({ detail }) => {
+      place = detail;
+      settle();
+    });
+    addEventListener("resize", settle);
+    addEventListener("focus", () => void backdrop());
+    addEventListener("DOMContentLoaded", () => void backdrop(), { once: true });
     const mark = ({ glass, persistent }) => {
       const root = document.documentElement;
       if (!root) return;
       if (glass) root.dataset.nativeGlass = "1";
       else delete root.dataset.nativeGlass;
       root.toggleAttribute("data-system-active", glass && !persistent);
+      if (glass && !layer) void backdrop();
     };
     if (search || pathname === "/dock-settings") {
       invoke("appearance", {})

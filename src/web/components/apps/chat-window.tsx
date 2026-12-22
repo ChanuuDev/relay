@@ -14,6 +14,7 @@ import { onIntent, openApp } from "../../lib/app-intent";
 import { browserMode } from "../../lib/browser-mode";
 import { touchScreen } from "../../lib/touch";
 import { openLocalFile } from "../../lib/chat-open";
+import { barePath, peerPath } from "../../lib/files";
 import { localPathOfUrl, memoLinkOf, reservedMemoLink, resolveLocalPaths } from "../../lib/chat-markdown";
 import { checkNoteLink, openNote } from "../../lib/notes";
 import { pictureName, useImageMenu, useLightbox } from "../../lib/chat-lightbox";
@@ -414,8 +415,9 @@ function ChatMain() {
   const spaceId = view.kind === "space" ? view.id : space?.id ?? null;
   function dropEntry(entry: TreeEntry) {
     setTreeDrag(null);
-    if (entry.kind === "directory") {
-      if (!editor.current?.insertPath(entry.path)) useChat.getState().say("입력 길이를 초과해 폴더 경로를 넣지 못했습니다.");
+    // 다른 PC의 파일은 이 PC에서 읽어 붙일 수 없다. 그 PC의 봇이 바로 여는 경로를 넣는다.
+    if (entry.kind === "directory" || peerPath(entry.path)) {
+      if (!editor.current?.insertPath(barePath(entry.path))) useChat.getState().say("입력 길이를 초과해 경로를 넣지 못했습니다.");
     } else {
       useComposer.getState().add(key, [fileAttachment(entry)]);
       editor.current?.focus();
@@ -583,7 +585,7 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, t
     <div className="chat-fade" aria-hidden="true"><i /><i /><i /></div>
     {(view.away || view.fresh) && <button type="button" className="chat-jump material-control" data-fresh={view.fresh || undefined} aria-label={view.fresh ? "새 답 보기" : "맨 아래로"} data-tooltip="맨 아래로" onClick={view.toEnd}>{view.fresh && <span>새 답</span>}<ArrowDown aria-hidden="true" /></button>}
     <div className="chat-dock" ref={view.dock}>{children}</div>
-    {treeDrag && <div className="chat-drop chat-tree-drop" aria-hidden="true"><span><Upload />{treeDrag.kind === "directory" ? "폴더 경로 넣기" : "파일 첨부하기"}</span></div>}
+    {treeDrag && <div className="chat-drop chat-tree-drop" aria-hidden="true"><span><Upload />{treeDrag.kind === "directory" ? "폴더 경로 넣기" : peerPath(treeDrag.path) ? "파일 경로 넣기" : "파일 첨부하기"}</span></div>}
   </div>;
 }
 

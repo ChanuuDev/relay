@@ -50,6 +50,9 @@ beforeEach(() => {
       else if (route === "/api/v1/files") result = { schemaVersion: 1, path: url.searchParams.get("path"), name: "root", parent: null, crumbs: [{ name: "서버", path: "/" }], entries: [{ name: "a.txt", path: "/a.txt", kind: "file", size: 6 }], truncated: false };
       else if (route === "/api/v1/files/stat") result = { kind: "file", size: 6, link: false };
       else if (route === "/api/v1/files/content") return new Response("abc", { status: request.headers.has("Range") ? 206 : 200, headers: { "Content-Type": "text/plain", "Content-Range": "bytes 0-2/6" } });
+      else if (route === "/api/v1/pcs/dev-other/files") { const at = url.searchParams.get("path")!; result = { schemaVersion: 1, path: at, name: "work", parent: "C:\\", crumbs: [{ name: "C:", path: "C:\\" }, { name: "work", path: at }], entries: [{ name: "a.txt", path: at + "\\a.txt", kind: "file", size: 6 }], truncated: false }; }
+      else if (route === "/api/v1/pcs/dev-other/files/content") return new Response("abc", { status: 206, headers: { "Content-Type": "text/html", "Content-Range": "bytes 0-2/6" } });
+      else if (route === "/api/v1/pcs/dev-other/files/paste") result = { schemaVersion: 1, done: [{ from: body.sources[0], to: body.destination + "\\a.txt" }], failed: [] };
       else if (route === "/api/v1/import") result = { schemaVersion: 1 };
       else if (route === "/api/v1/notes" && request.method === "GET") result = { schemaVersion: 1, revision: 7, items: [
         { id: "remote-folder", kind: "folder", parentId: null, name: "원격 폴더", position: null, createdAt: 1, updatedAt: 1 },
@@ -161,6 +164,40 @@ test("웹은 출처 검사를 유지하며 원격 파일 경로·Range·로컬 h
   expect(response.headers.get("Content-Security-Policy")).toContain("sandbox");
   const health = await (await request("/api/v1/health")).text();
   expect(health).toContain('"mode":"remote"'); expect(health).not.toContain("test-token");
+});
+test("다른 PC의 파일은 그 PC로 중계하고 경로에 출처를 남긴다", async () => {
+  const handler = remoteHandler(config(), () => Response.json({ local: true }));
+  const request = (route: string, body?: unknown, headers: Record<string, string> = {}) => handler(new Request("http://127.0.0.1:7474" + route, body === undefined ? { headers: { host: "127.0.0.1:7474", ...headers } }
+    : { method: "POST", headers: { host: "127.0.0.1:7474", origin: "http://127.0.0.1:7474", "Content-Type": "application/json" }, body: JSON.stringify(body) }));
+  const at = (target: string) => "peer:dev-other/" + target;
+  const listing = await (await request("/api/v1/files?path=" + encodeURIComponent(at("C:\\work")))).json();
+  expect(listing).toMatchObject({ path: at("C:\\work"), parent: at("C:\\"), entries: [{ name: "a.txt", path: at("C:\\work\\a.txt") }] });
+  expect(listing.crumbs[0].path).toBe(at("C:\\"));
+  // 활성 콘텐츠는 이 화면의 출처에서 실행되지 않게 격리한다.
+  const content = await request("/api/v1/files/content?path=" + encodeURIComponent(at("C:\\work\\a.html")), undefined, { Range: "bytes=0-2" });
+  expect(content.status).toBe(206); expect(content.headers.get("Content-Security-Policy")).toContain("sandbox");
+  const pasted = await (await request("/api/v1/files/paste", { sources: [at("C:\\work\\a.txt")], destination: at("C:\\out"), mode: "copy" })).json();
+  expect(received.at(-1)).toEqual({ route: "/api/v1/pcs/dev-other/files/paste", key: null, body: { sources: ["C:\\work\\a.txt"], destination: "C:\\out", mode: "copy" } });
+  expect(pasted.done).toEqual([{ from: at("C:\\work\\a.txt"), to: at("C:\\out\\a.txt") }]);
+  const sent = received.length;
+  // 이 PC·원격 서버·또 다른 PC와 섞인 붙여넣기와 Windows 연동은 어디로도 보내지 않는다.
+  for (const destination of ["C:\\out", "remote:/out", "peer:dev-third/C:\\out"]) expect((await request("/api/v1/files/paste", { sources: [at("C:\\work\\a.txt")], destination, mode: "copy" })).status).toBe(403);
+  expect((await request("/api/v1/files/open", { path: at("C:\\work\\a.txt"), action: "open" })).status).toBe(403);
+  expect(received.length).toBe(sent);
+  // 그 PC의 이름과 실제 작업 폴더. 다른 사이트에서 부르면 막고, 그 밖의 PC 채팅 경로는 중계하지 않는다.
+  expect((await request("/api/v1/pcs")).status).toBe(200);
+  expect((await request("/api/v1/pcs/dev-other/chats/spaces")).status).toBe(200);
+  expect(received.slice(sent).map((item) => item.route)).toEqual(["/api/v1/pcs", "/api/v1/pcs/dev-other/chats/spaces"]);
+  expect((await request("/api/v1/pcs", undefined, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+  expect(await (await request("/api/v1/pcs/dev-other/chats")).json()).toEqual({ local: true });
+});
+test("일반 자료를 이 PC에 두어도 다른 PC에는 채팅의 중앙 서버로 닿는다", async () => {
+  const central = config().remote;
+  const local = { ...central, url: "http://127.0.0.1:1", local: true };
+  const handler = (chat?: typeof central) => remoteHandler({ ...config(), remote: local, ...(chat ? { chat } : {}) }, () => Response.json({ local: true }));
+  const request = new Request("http://127.0.0.1:7474/api/v1/pcs", { headers: { host: "127.0.0.1:7474" } });
+  expect((await handler(central)(request.clone())).status).toBe(200);
+  expect((await handler(local)(request.clone())).status).toBe(404);
 });
 test("웹은 메모 그림 올리기·보기를 원격 서버로 중계하고 보관·격리 헤더를 지킨다", async () => {
   const handler = remoteHandler(config(), () => Response.json({ local: true }));

@@ -13,7 +13,7 @@ import { markdownExtensions } from "./markdown";
 import { joinPath } from "./markdown/sanitize";
 import { guardClose, useDesktop } from "../../lib/desktop-store";
 import {
-  codeLanguage, contentUrl, systemLinked, encodeText, ENCODING_LABELS, extensionOf, formatDate, formatSize, openOnSystem, readTextFile, SaveError, saveTextFile, type FileEntry, type TextEncoding,
+  barePath, codeLanguage, contentUrl, systemLinked, encodeText, ENCODING_LABELS, extensionOf, formatDate, formatSize, openOnSystem, readTextFile, SaveError, saveTextFile, type FileEntry, type TextEncoding,
 } from "../../lib/files";
 import { renderCode } from "../../lib/highlight";
 import { holdReload } from "../../lib/hold";
@@ -103,7 +103,7 @@ function Tools({ children }: { children: ReactNode }) {
 
 /** 디스크의 그림 한 장. 확대·회전은 메모 창과 같이 쓰는 ImageView가 맡고, 여기서는 도구 자리와 파일 정보만 잇는다. */
 function ImageFile({ doc, say }: { doc: ViewerDoc; say: (text: string, tone?: "info" | "error") => void }) {
-  return <ImageView src={contentUrl(doc.path)} name={doc.name} side={doc.path}
+  return <ImageView src={contentUrl(doc.path)} name={doc.name} side={barePath(doc.path)}
     meta={[doc.size !== null ? formatSize(doc.size) : "", doc.modified ? formatDate(doc.modified) : ""].filter(Boolean).join(" · ")}
     toolbar={(buttons) => <Tools>{buttons}</Tools>}
     broken={systemLinked(doc.path) && <Button type="button" size="sm" variant="secondary" onClick={() => void openOnSystem(doc.path, "open").then(() => say("기본 앱으로 엽니다.")).catch(() => say("열지 못했습니다.", "error"))}><SquareArrowOutUpRight aria-hidden="true" />기본 앱으로 열기</Button>} />;
@@ -221,7 +221,7 @@ function TextView({ doc, say }: { doc: ViewerDoc; say: (text: string, tone?: "in
     </div>
     <footer className="viewer-status" aria-live="polite">
       <span>{editing && <span className="viewer-editing" data-dirty={dirty ? "" : undefined}>{dirty ? "수정됨" : "편집 중"}</span>}{language ? `${language.label} · ` : ""}{stats ? `줄 ${stats.lines.toLocaleString("ko-KR")} · 글자 ${stats.chars.toLocaleString("ko-KR")}` : state.status === "loading" ? "불러오는 중…" : "읽을 수 없음"}{editing && state.encoding ? ` · ${ENCODING_LABELS[state.encoding]} · ${eol === "\r\n" ? "CRLF" : "LF"}` : ""}{size !== null ? ` · ${formatSize(size)}` : ""}{modified ? ` · ${formatDate(modified)}` : ""}</span>
-      <span className="viewer-status-side" data-tooltip={doc.path}>{doc.path}</span>
+      <span className="viewer-status-side" data-tooltip={barePath(doc.path)}>{barePath(doc.path)}</span>
     </footer>
     <ConfirmDialog open={ask !== null} icon={<FilePen />}
       title={ask?.kind === "conflict" ? "다른 곳에서 파일이 바뀌었습니다" : "저장하지 않은 변경 사항이 있습니다"}

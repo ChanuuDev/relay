@@ -1,5 +1,5 @@
 import { pcChatRequest } from "@relay/core";
-import { paths, REMOTE_PREFIX, remotePath } from "../../remote/paths";
+import { barePath, barePaths, paths, PEER_MIXED, peerOf, peerPaths, REMOTE_PREFIX, remotePath, requestPaths } from "../../remote/paths";
 
 /* 브라우저 모드(원격 Relay를 브라우저로 직접 여는 화면)의 API 변환. 화면은 로컬 relay.exe가 내려줄 때와 같은 같은 출처 `/api/v1/*`를 부르고,
    이 모듈이 그 요청을 로그인한 원격 서버로 보낸다. relay.exe 원격 모드의 중계(src/remote/web.ts)와 같은 규칙을 따른다:
@@ -101,20 +101,13 @@ async function choosePc(credentials: Credentials, options: ForwardOptions, need:
 
 /** 파일 요청이 어느 쪽 것인지: `remote:/`는 원격 서버, 그 밖의 경로는 연결된 PC. 둘이 섞이면 mixed. */
 function sourceOf(query: string | null, body: unknown): "remote" | "pc" | "mixed" {
-  const found = new Set<"remote" | "pc">();
-  const look = (value: unknown) => { if (typeof value === "string" && value) found.add(remotePath(value) ? "remote" : "pc"); };
-  look(query);
-  if (body && typeof body === "object") {
-    const value = body as Record<string, unknown>;
-    for (const key of ["path", "parent", "destination"]) look(value[key]);
-    for (const key of ["paths", "sources"]) if (Array.isArray(value[key])) (value[key] as unknown[]).forEach(look);
-  }
+  const found = new Set(requestPaths(query, body).map((path) => remotePath(path) ? "remote" : "pc"));
   return found.size > 1 ? "mixed" : found.has("pc") ? "pc" : "remote";
 }
 
-/** 서버로 보내고 응답을 화면에 맞게 다듬는다. encode면 JSON 속 원격 경로를 `remote:/`로 바꾼다. */
+/** 서버로 보내고 응답을 화면에 맞게 다듬는다. encode는 JSON 속 경로를 화면 표기로 바꾼다. */
 function relay(credentials: Credentials, route: string, search: URLSearchParams, verb: string, headers: Headers, payload: BodyInit | null | undefined,
-  options: ForwardOptions, shape: { encode: boolean; csp?: string }): Promise<Response> {
+  options: ForwardOptions, shape: { encode?: (data: unknown) => unknown; csp?: string }): Promise<Response> {
   const query = search.toString();
   const sent = options.send(`${credentials.url}${route}${query ? `?${query}` : ""}`, {
     method: verb, headers: authorized(credentials, headers), credentials: "omit", redirect: "follow",
@@ -127,7 +120,7 @@ function relay(credentials: Credentials, route: string, search: URLSearchParams,
     for (const name of RESPONSE_HEADERS) { const value = response.headers.get(name); if (value) passed.set(name, value); }
     if (shape.encode && response.headers.get("content-type")?.includes("application/json")) {
       passed.delete("content-length");
-      return new Response(JSON.stringify(paths(await response.json(), true)), { status: response.status, statusText: response.statusText, headers: passed });
+      return new Response(JSON.stringify(shape.encode(await response.json())), { status: response.status, statusText: response.statusText, headers: passed });
     }
     if (shape.csp) passed.set("Content-Security-Policy", shape.csp);
     return new Response(NULL_BODY.has(response.status) ? null : response.body, { status: response.status, statusText: response.statusText, headers: passed });
@@ -159,20 +152,27 @@ async function files(credentials: Credentials, target: URL, verb: string, header
   const search = new URLSearchParams(target.search);
   let parsed: unknown = null;
   if (verb === "POST" && typeof body === "string") { try { parsed = JSON.parse(body); } catch { /* 서버가 JSON 오류를 알린다. */ } }
-  const source = sourceOf(search.get("path"), parsed);
   const csp = pathname.endsWith("/content") ? FILE_CSP : undefined;
+  const peer = peerOf(search.get("path"), parsed);
+  if (peer === "mixed") return errorResponse(403, "FORBIDDEN", PEER_MIXED);
+  if (peer) {
+    if (search.has("path")) search.set("path", barePath(search.get("path")!));
+    return relay(credentials, `/api/v1/pcs/${peer.device}${pathname.slice("/api/v1".length)}`, search, verb, headers, parsed === null ? body : JSON.stringify(barePaths(parsed)), options,
+      { encode: (data) => peerPaths(data, peer.device), ...(csp ? { csp } : {}) });
+  }
+  const source = sourceOf(search.get("path"), parsed);
   if (source === "mixed") return errorResponse(403, "FORBIDDEN", "PC와 원격 서버 사이에서는 바로 복사·이동할 수 없습니다. 내려받은 뒤 원격 서버에 올려 주세요.");
   if (source === "remote") {
     const path = search.get("path");
     if (path !== null && remotePath(path)) search.set("path", path.slice(REMOTE_PREFIX.length));
     const payload = parsed === null ? body : JSON.stringify(paths(parsed, false));
-    return relay(credentials, pathname, search, verb, headers, payload, options, { encode: true, ...(csp ? { csp } : {}) });
+    return relay(credentials, pathname, search, verb, headers, payload, options, { encode: (data) => paths(data, true), ...(csp ? { csp } : {}) });
   }
   const device = verb === "GET" && pathname === "/api/v1/files/content" ? search.get("device") : null;
   if (device) search.delete("device");
   const pc = await choosePc(credentials, options, "files", device);
   if (!pc) return errorResponse(503, "PC_OFFLINE", "연결된 PC가 없습니다. 파일을 볼 PC에서 Relay를 원격 모드로 켜 두세요.");
-  return relay(credentials, `/api/v1/pcs/${encodeURIComponent(pc.id)}${pathname.slice("/api/v1".length)}`, search, verb, headers, body, options, { encode: false, ...(csp ? { csp } : {}) });
+  return relay(credentials, `/api/v1/pcs/${encodeURIComponent(pc.id)}${pathname.slice("/api/v1".length)}`, search, verb, headers, body, options, csp ? { csp } : {});
 }
 
 const within = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
@@ -189,7 +189,7 @@ async function chats(credentials: Credentials, target: URL, verb: string, header
   const pc = await choosePc(credentials, options, "chat", owner ?? headers.get("x-relay-pc-only"));
   if (!pc) return errorResponse(503, "PC_OFFLINE", credentials.pc ? "고른 PC를 찾을 수 없습니다. 설정에서 다른 PC를 골라 주세요." : "연결된 PC가 없습니다. 봇이 있는 PC에서 Relay를 원격 모드로 켜 두세요.");
   const response = await relay(credentials, `/api/v1/pcs/${encodeURIComponent(pc.id)}${pathname.slice("/api/v1".length)}`, search, verb, headers, body, options,
-    { encode: false, ...(pathname.startsWith("/api/v1/chats/uploads/") ? { csp: IMAGE_CSP } : {}) });
+    pathname.startsWith("/api/v1/chats/uploads/") ? { csp: IMAGE_CSP } : {});
   response.headers.set("X-Relay-Pc", `${encodeURIComponent(pc.id)} ${encodeURIComponent(pc.name)}`);
   return response;
 }
@@ -212,7 +212,7 @@ export function forward(credentials: Credentials, target: URL, method: string, h
   const route = explicit ? pathname.replace("/api/v1/remote/files", "/api/v1/files") : pathname;
   const image = pathname.startsWith("/api/v1/notes/images/");
   return relay(credentials, route, new URLSearchParams(target.search), verb, headers, body, options,
-    { encode: false, ...(explicit && pathname.endsWith("/content") ? { csp: FILE_CSP } : image ? { csp: IMAGE_CSP } : {}) });
+    explicit && pathname.endsWith("/content") ? { csp: FILE_CSP } : image ? { csp: IMAGE_CSP } : {});
 }
 
 /** 로그인 칸에 넣은 주소를 출처로 맞춘다. 스킴이 없으면 https로 보고, http는 이 컴퓨터(localhost·127.0.0.1)만 허용한다. */

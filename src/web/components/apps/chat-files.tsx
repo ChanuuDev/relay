@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Ellipsis, FolderOpen, LoaderCircle, RefreshCw, Search, X } from "lucide-react";
+import { ChevronRight, Ellipsis, FolderOpen, LoaderCircle, Monitor, RefreshCw, Search, X } from "lucide-react";
 import { useSpaces, type ChatSpace } from "../../lib/chat-spaces";
 import { openLocalFolder } from "../../lib/chat-open";
+import { useSpaceFolder } from "../../lib/pcs";
 import {
-  createFolder, fileType, getJson, listUrl, parentOf, sortEntries, systemLinked, useFiles, viewerKind,
+  barePath, createFolder, fileType, getJson, listUrl, parentOf, sortEntries, systemLinked, useFiles, viewerKind,
   type FileEntry, type Listing, type Places,
 } from "../../lib/files";
 import { DesktopMenu, type MenuEntry } from "../desktop/menu";
@@ -72,7 +73,7 @@ function FilePanel({ open, available, overlay, children }: PanelProps & { childr
 type DragProps = { onTreeDrag: (item: TreeEntry | null) => void };
 
 export function ChatFiles({ space, open, onClose, available, overlay, onTreeDrag }: PanelProps & DragProps & { space: ChatSpace; onClose: () => void }) {
-  const root = space.workDir;
+  const { pc, root, loading, message, retry } = useSpaceFolder(space);
   return <FilePanel open={open} available={available} overlay={overlay}>
     <CollapsibleContent asChild>
       <aside id="chat-files" className="chat-files" aria-label="스페이스 파일" inert={!open}>
@@ -84,14 +85,16 @@ export function ChatFiles({ space, open, onClose, available, overlay, onTreeDrag
           }
         }}>
           <header><strong>파일</strong>
-            {root && !space.workDirIssue && !root.startsWith("relay-device://") &&
+            {pc?.name && <span className="chat-files-pc" data-offline={!pc.online || undefined} data-tooltip={pc.online ? `${pc.name}의 파일` : `${pc.name} · 연결되지 않음`}><Monitor aria-hidden="true" /><span>{pc.name}</span></span>}
+            {root &&
               <button type="button" className="chat-icon-button" aria-label="Relay 파일 탐색기로 열기" data-tooltip="Relay 파일 탐색기로 열기" onClick={() => openLocalFolder(root)}><FolderOpen /></button>}
             <button type="button" className="chat-icon-button" aria-label="파일 트리 닫기" data-tooltip="파일 트리 닫기" onClick={onClose}><X /></button>
           </header>
-          {!root || space.workDirIssue || root.startsWith("relay-device://")
-            ? <div className="chat-files-message">{space.workDirIssue?.message ?? (root ? "다른 PC에 있는 작업 폴더입니다." : "스페이스에 작업 폴더를 지정하세요.")}
-              <button type="button" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}>스페이스 설정</button></div>
-            : <WorkspaceTree root={root} onTreeDrag={onTreeDrag} />}
+          {root ? <WorkspaceTree key={root} root={root} onTreeDrag={onTreeDrag} />
+            : loading ? <Loading text={pc?.name ? `${pc.name}에서 불러오는 중…` : "불러오는 중…"} />
+            : <div className="chat-files-message" role={pc ? "status" : undefined}>{message}
+              {retry ? <button type="button" onClick={retry}>다시 시도</button>
+                : <button type="button" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}>스페이스 설정</button>}</div>}
         </div>
       </aside>
     </CollapsibleContent>
@@ -239,7 +242,7 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
       return true;
     }} />;
     const branch = folder && !hit && !entry.link;
-    const button = <button type="button" key={path} className="chat-file-row" {...dragProps(entry)} aria-label={name} data-tooltip={path}
+    const button = <button type="button" key={path} className="chat-file-row" {...dragProps(entry)} aria-label={name} data-tooltip={barePath(path)}
       data-selected={selected === path || undefined} data-cut={clipboard?.mode === "cut" && clipboard.paths.includes(path) || undefined}
       onContextMenu={(event) => showMenu(event, entry)} onClick={() => {
         setSelected(path);
@@ -269,7 +272,7 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
     </InputGroup>
     <div className="chat-files-tree" ref={tree} tabIndex={-1} onContextMenu={(event) => showMenu(event, null)}>
       <div className="chat-files-root">
-        <button type="button" className="chat-file-row" {...(!search && dragProps({ kind: "directory", path: root, name: root, size: null }))} data-tooltip={root} aria-expanded={search ? undefined : expanded.has(root)}
+        <button type="button" className="chat-file-row" {...(!search && dragProps({ kind: "directory", path: root, name: root, size: null }))} data-tooltip={barePath(root)} aria-expanded={search ? undefined : expanded.has(root)}
           onClick={() => search ? setText("") : toggle(root)}>
           {!search && <ChevronRight className="chat-file-chevron" />}<span className="chat-file-name">{search ? "검색 결과" : root.split(/[\\/]/).filter(Boolean).pop() || root}</span>
         </button>

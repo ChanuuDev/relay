@@ -8,7 +8,7 @@ import { PropertiesDialog } from "./files-properties";
 import type { RenameEntry } from "./files-rename-field";
 import { forgetFiles, useViewer } from "../../lib/viewer";
 import {
-  BATCH_MAX, copyToSystemClipboard, deleteItems, downloadPath, openOnSystem, parentOf, pasteItems, renameItem,
+  barePath, BATCH_MAX, copyToSystemClipboard, deleteItems, downloadPath, openOnSystem, parentOf, pasteItems, peerPath, renameItem,
   systemLinked, useFiles, viewerKind, type Clipboard, type FileEntry, type PasteMode, type Places,
 } from "../../lib/files";
 
@@ -24,8 +24,9 @@ export function useFileActions(platform: Places["platform"] | undefined, restore
   const [removing, setRemoving] = useState<FileEntry[] | null>(null);
   const [properties, setProperties] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // 서버가 Windows면 삭제는 휴지통으로 옮기기다. 서버 정보가 아직 없으면 브라우저 플랫폼으로 짐작한다.
-  const RECYCLE = platform ? platform === "win32" : /Win/.test(navigator.platform);
+  // 서버가 Windows면 삭제는 휴지통으로 옮기기다. 서버 정보가 아직 없으면 브라우저 플랫폼으로 짐작한다. 다른 PC의 파일은 그 PC가 지우므로 경로의 꼴로 안다.
+  const away = peerPath(removing?.[0]?.path);
+  const RECYCLE = away ? /^(?:[a-z]:|\\\\)/i.test(away.path) : platform ? platform === "win32" : /Win/.test(navigator.platform);
   useEffect(() => {
     if (!notice || notice.pending) return;
     const timer = setTimeout(() => setNotice((now) => (now?.id === notice.id ? null : now)), 3200);
@@ -117,7 +118,7 @@ export function useFileActions(platform: Places["platform"] | undefined, restore
     } catch (error) { say(error instanceof Error ? error.message : "이름을 바꾸지 못했습니다.", "error"); return null; }
   }
   async function copyPath(target: string) {
-    try { await navigator.clipboard.writeText(target); say("경로를 복사했습니다."); }
+    try { await navigator.clipboard.writeText(barePath(target)); say("경로를 복사했습니다."); }
     catch { say("클립보드에 복사하지 못했습니다.", "error"); }
   }
   async function download(target: string) {

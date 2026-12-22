@@ -4,7 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { DEFAULT_FONT_SIZE, FONT_SIZES, type FontSize } from "../../lib/font-size";
 import { DEFAULT_PALETTE, TINT_ROLES, TINTS, tintLabel, type TintRole } from "../../lib/palette";
 import { nativeDesktop } from "../../lib/environment";
-import { useViewMode } from "../../lib/view-mode";
+import { useDesktopGlass, useViewMode } from "../../lib/view-mode";
 import { useUI } from "../../lib/store";
 import type { Theme } from "../../lib/theme";
 
@@ -14,6 +14,7 @@ const THEMES: { value: Theme; label: string }[] = [{ value: "dark", label: "다�
 export function AppearanceSettings() {
   const palette = useUI((state) => state.palette), setPalette = useUI((state) => state.setPalette);
   const appGlass = useViewMode((state) => state.appGlass);
+  const desktopGlass = useDesktopGlass();
   const plain = palette.primary === DEFAULT_PALETTE.primary && palette.highlight === DEFAULT_PALETTE.highlight;
   return <section className="settings-group" id="appearance-settings">
     <h3>모양</h3>
@@ -29,6 +30,7 @@ export function AppearanceSettings() {
         </fieldset>
       </div>
       <p className="settings-note">{appGlass === "wallpaper" ? "Relay 배경 그림을 흐리게 표시합니다. 창 뒤의 다른 앱은 비치지 않습니다."
+        : desktopGlass ? "Windows가 창 뒤를 흐리게 그리지 않아 이 PC의 바탕화면을 대신 비춥니다. 창 뒤의 다른 앱은 비치지 않습니다."
         : appGlass === "system" ? "이 PC의 바탕화면과 뒤쪽 창을 흐리게 비춥니다. Windows 호환을 지원하지 않으면 기본 방식을 사용합니다."
         : "앱 창 뒤가 비치지 않으면 Windows 호환을 선택하세요."}</p>
     </>}

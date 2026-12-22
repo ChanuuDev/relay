@@ -38,6 +38,21 @@ fn accent(hwnd: HWND, dark: Option<bool>) -> bool {
     if unsafe { GetPropW(hwnd, w!("Relay.PersistentGlass")).0 as usize } == theme {
         return true;
     }
+    let tint = if theme == 1 { 0x701a1616 } else { 0x70ffffff };
+    if !acrylic(hwnd, (theme != 0).then_some(tint)) {
+        return false;
+    }
+    unsafe {
+        if theme == 0 {
+            RemovePropW(hwnd, w!("Relay.PersistentGlass")).is_ok()
+        } else {
+            SetPropW(hwnd, w!("Relay.PersistentGlass"), Some(HANDLE(theme as _))).is_ok()
+        }
+    }
+}
+
+/// 물들임 색(0xAABBGGRR)의 아크릴을 창에 걸거나, None이면 걷는다.
+fn acrylic(hwnd: HWND, tint: Option<u32>) -> bool {
     #[repr(C)]
     struct Attribute {
         kind: u32,
@@ -47,12 +62,7 @@ fn accent(hwnd: HWND, dark: Option<bool>) -> bool {
     type Apply = unsafe extern "system" fn(HWND, *mut Attribute) -> BOOL;
     const WCA_ACCENT_POLICY: u32 = 19;
     const ACRYLIC_BLUR_BEHIND: u32 = 4;
-    let tint = if theme == 1 { 0x701a1616 } else { 0x70ffffff };
-    let mut policy = if theme == 0 {
-        [0; 4]
-    } else {
-        [ACRYLIC_BLUR_BEHIND, 0, tint, 0]
-    };
+    let mut policy = tint.map_or([0; 4], |tint| [ACRYLIC_BLUR_BEHIND, 0, tint, 0]);
     let mut attr = Attribute {
         kind: WCA_ACCENT_POLICY,
         data: policy.as_mut_ptr(),
@@ -66,15 +76,25 @@ fn accent(hwnd: HWND, dark: Option<bool>) -> bool {
             return false;
         };
         let apply: Apply = std::mem::transmute(proc);
-        if !apply(hwnd, &mut attr).as_bool() {
-            return false;
-        }
-        if theme == 0 {
-            RemovePropW(hwnd, w!("Relay.PersistentGlass")).is_ok()
-        } else {
-            SetPropW(hwnd, w!("Relay.PersistentGlass"), Some(HANDLE(theme as _))).is_ok()
-        }
+        apply(hwnd, &mut attr).as_bool()
     }
+}
+
+/// 앱 창과 같은 효과를 정한 색으로 건다. 이 PC가 뒤 배경을 실제로 그리는지 볼 때 쓴다(backdrop.rs).
+pub fn tint(hwnd: HWND, [r, g, b]: [u8; 3]) -> bool {
+    extend(hwnd);
+    acrylic(hwnd, Some(u32::from_le_bytes([r, g, b, 0x70])))
+}
+
+/// 효과를 창 안쪽 전체로 넓힌다.
+fn extend(hwnd: HWND) {
+    let margins = MARGINS {
+        cxLeftWidth: -1,
+        cxRightWidth: -1,
+        cyTopHeight: -1,
+        cyBottomHeight: -1,
+    };
+    let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
 }
 
 fn persistent(hwnd: HWND) -> bool {
@@ -100,13 +120,7 @@ pub fn initialize(window: &WebviewWindow) {
         let _ = unsafe { RemovePropW(hwnd, w!("Relay.PersistentGlass")) };
     }
     set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE.0 as u32);
-    let margins = MARGINS {
-        cxLeftWidth: -1,
-        cxRightWidth: -1,
-        cyTopHeight: -1,
-        cyBottomHeight: -1,
-    };
-    let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
+    extend(hwnd);
     switch_glass(hwnd, dark, system);
 }
 

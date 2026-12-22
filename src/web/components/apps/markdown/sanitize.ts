@@ -1,3 +1,5 @@
+import { peerPath, peerRef } from "../../../../remote/paths";
+
 /* Markdown 안의 원문 HTML을 GitHub처럼 허용한 태그·속성만 남겨 다시 만든다.
    문자열을 innerHTML로 넣지 않고, 떼어 둔 문서(DOMParser)에서 읽은 뒤 허용한 것만 새 요소로 옮긴다.
    style·class·on* 속성과 스크립트·틀·양식은 버리고, 주소는 http(s)·mailto·#·상대 주소만 받는다. */
@@ -133,8 +135,10 @@ export function htmlText(html: string) {
   return new DOMParser().parseFromString(`<!doctype html><body>${html}`, "text/html").body.textContent?.replace(/\s+/g, " ").trim() ?? "";
 }
 
-/** 문서의 상대 주소를 기준 파일 경로에 맞춰 푼다. Windows 경로(\)와 원격 경로(remote:/…)를 모두 받는다. */
+/** 문서의 상대 주소를 기준 파일 경로에 맞춰 푼다. Windows 경로(\)와 원격 경로(remote:/…), 다른 PC의 경로(peer:…)를 모두 받는다. */
 export function joinPath(file: string, relative: string): string | null {
+  const peer = peerPath(file);
+  if (peer) { const target = joinPath(peer.path, relative); return target && peerRef(peer.device, target); }
   const clean = relative.split(/[?#]/)[0]!;
   let decoded: string;
   try { decoded = decodeURIComponent(clean); } catch { decoded = clean; }

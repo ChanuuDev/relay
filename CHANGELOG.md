@@ -2,6 +2,11 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.21.0 (2026-12-22)
+
+- 다른 PC의 스페이스에서도 채팅 오른쪽 파일 패널에 그 PC의 이름과 파일이 보입니다. 폴더를 펼치고 검색하거나 파일을 열고 고칠 수 있으며, 그 PC가 꺼져 있으면 까닭을 알려 줍니다.
+- Windows가 창 뒤를 흐리게 그리지 않는 PC에서는 앱 창이 단색으로 보이는 대신 그 PC의 바탕화면을 흐리게 비춥니다. 창을 옮기면 비치는 자리도 함께 따라갑니다.
+
 ## 3.20.0 (2026-12-22)
 
 - Antigravity(agy) 채팅에서도 컨텍스트 윈도우의 ‘컨텍스트 정리’ 버튼이나 `/compact`로 현재 대화를 요약할 수 있습니다.

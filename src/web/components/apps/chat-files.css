@@ -9,7 +9,11 @@
 .chat-files-inner { display: flex; flex-direction: column; height: 100%; width: var(--tree-width); border-left: 1px solid var(--border); font-size: var(--fs-13); background: color-mix(in srgb, var(--card) 32%, transparent); }
 .chat-files-inner > header, .chat-files-root { display: flex; align-items: center; gap: 2px; }
 .chat-files-inner > header { padding: 9px 10px 8px 16px; }
-.chat-files-inner > header strong { flex: 1; font-size: var(--fs-14); }
+.chat-files-inner > header strong { flex: none; margin-right: auto; font-size: var(--fs-14); }
+.chat-files-pc { display: flex; align-items: center; min-width: 0; gap: 5px; margin: 0 4px 0 10px; padding: 3px 9px 3px 7px; border-radius: 999px; font-size: var(--fs-12); font-weight: 600; line-height: 1.4; color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent); transition: color .2s ease, background-color .2s ease; }
+.chat-files-pc > svg { flex: none; width: 13px; height: 13px; }
+.chat-files-pc > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-files-pc[data-offline] { color: var(--muted-foreground); background: color-mix(in srgb, var(--muted-foreground) 14%, transparent); }
 .chat-files-inner .chat-files-search { width: auto; margin: 0 12px 8px; height: 32px; flex: none; }
 .chat-files-search input { min-width: 0; font-size: var(--fs-13); }
 .chat-files-tree { min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; padding: 0 8px 14px; }
@@ -38,6 +42,7 @@
 @keyframes chat-files-in { from { width: 0; opacity: 0; } to { width: var(--tree-width); opacity: 1; } }
 @keyframes chat-files-out { from { width: var(--tree-width); opacity: 1; } to { width: 0; opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) {
+  .chat-files-pc { animation: chat-scrim-in .2s ease-out; }
   .chat-tree-drop { animation: chat-scrim-in .16s ease-out; }
   .chat-files-panel[data-overlay] { transition: opacity .14s ease-out; }
   .chat-files-panel .chat-files[data-state="open"] { animation: chat-files-in .2s ease-out; }
@@ -45,5 +50,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-files-spin { animation: none; }
-  .chat-file-chevron, .chat-file-row, .chat-files-handle::before { transition: none; }
+  .chat-file-chevron, .chat-file-row, .chat-files-handle::before, .chat-files-pc { transition: none; }
 }

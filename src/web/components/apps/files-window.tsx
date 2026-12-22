@@ -19,10 +19,11 @@ import { RenameField, type RenameEntry } from "./files-rename-field";
 import { FilesTree, favoritesOf, PLACE_ICONS, type Favorite, type TreeTarget } from "./files-tree";
 import { useDesktop } from "../../lib/desktop-store";
 import {
-  COLUMN_MIN, contentUrl, systemLinked, createFolder, driveName, fileType, formatDate, formatSize, getJson, listUrl, parentOf, readTextPreview, sortEntries,
+  barePath, COLUMN_MIN, contentUrl, systemLinked, createFolder, driveName, fileType, formatDate, formatSize, getJson, listUrl, parentOf, peerPath, peerRef, readTextPreview, sortEntries,
   TEXT_PREVIEW_BYTES, useFiles, viewerKind, type Drive, type FileEntry, type Listing, type Location, type PasteMode, type Places, type SortKey, type ColumnKey, type ColumnWidths,
 } from "../../lib/files";
 import { browserMode } from "../../lib/browser-mode";
+import { usePcs } from "../../lib/pcs";
 import { openPanel } from "../../mobile/nav";
 import { FilesInfo, folderTitle } from "../../mobile/screens/small-apps";
 import { MobileOnly, useMobileApp } from "../../mobile/slots";
@@ -101,7 +102,7 @@ export function FilesWindow() {
 
   // 왼쪽 트리는 Windows 탐색기처럼 지금 폴더까지 `이 PC` 아래를 펼친다.
   useEffect(() => {
-    if (data) useFiles.getState().expandAll(["pc:", ...data.crumbs.slice(0, -1).map((crumb) => `pc:${crumb.path}`)]);
+    if (data && !peerPath(data.path)) useFiles.getState().expandAll(["pc:", ...data.crumbs.slice(0, -1).map((crumb) => `pc:${crumb.path}`)]);
   }, [data?.path]); // eslint-disable-line react-hooks/exhaustive-deps
   // 위치가 바뀌면 거르기를 지우고, 앞에 있는 창이면 목록에 초점을 둔다.
   useEffect(() => { setQuery(""); setRenaming(null); }, [location]);
@@ -469,6 +470,9 @@ function PathBar({ location, listing, drives, onGo }: { location: Location; list
     return () => window.removeEventListener("keydown", onKey);
   });
   useEffect(() => { if (editing) requestAnimationFrame(() => { inputRef.current?.focus(); inputRef.current?.select(); }); }, [editing]);
+  // 다른 PC의 폴더면 첫 칸에 그 PC의 이름을 함께 적고, 직접 치는 경로도 그 PC의 것으로 본다.
+  const peer = peerPath(location);
+  const pcs = usePcs(peer !== null, 60_000);
   const crumbs = location === null ? [] : listing?.crumbs ?? [{ name: location, path: location }];
   // 경로가 칸을 넘치면 앞쪽 폴더부터 `…` 하나로 접는다. 칸 너비나 위치가 바뀌면 다시 잰다.
   const navRef = useRef<HTMLElement>(null);
@@ -486,10 +490,11 @@ function PathBar({ location, listing, drives, onGo }: { location: Location; list
     const nav = navRef.current;
     if (nav && nav.scrollWidth > nav.clientWidth + 1 && folded < crumbs.length - 1) setFolded(folded + 1);
   });
-  function start() { setValue(location ?? ""); setEditing(true); }
+  function start() { setValue(barePath(location ?? "")); setEditing(true); }
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    const target = value.trim().replace(/^"(.*)"$/, "$1");
+    const typed = value.trim().replace(/^"(.*)"$/, "$1");
+    const target = peer && /^(?:[a-z]:[\\/]|[\\/])/i.test(typed) ? peerRef(peer.device, typed) : typed;
     setEditing(false);
     if (target && target !== location) onGo(target);
   }
@@ -503,6 +508,7 @@ function PathBar({ location, listing, drives, onGo }: { location: Location; list
   </form>;
   const label = (name: string, index: number) => {
     if (index !== 0) return name;
+    if (peer) return `${pcs.data?.find((item) => item.id === peer.device)?.name ?? "다른 PC"} (${name.replace(/\\$/, "")})`;
     const drive = drives.find((item) => item.path.replace(/\\$/, "") === name || item.path === name);
     return drive ? driveName(drive) : name;
   };
@@ -533,9 +539,9 @@ function ThisPC({ places, favorites, loading, onGo }: { places: Places | undefin
       <ul className="files-place-grid">
         {favorites.map((favorite) => {
           const Icon = favorite.place ? PLACE_ICONS[favorite.place] : Folder;
-          return <li key={favorite.path}><button type="button" className="files-place" onClick={() => onGo(favorite.path)} data-tooltip={favorite.path}>
+          return <li key={favorite.path}><button type="button" className="files-place" onClick={() => onGo(favorite.path)} data-tooltip={barePath(favorite.path)}>
             <span className="files-place-icon" data-place={favorite.place ?? "folder"}><Icon aria-hidden="true" /></span>
-            <span className="files-place-text"><strong>{favorite.label}</strong><small>{favorite.path}</small></span>
+            <span className="files-place-text"><strong>{favorite.label}</strong><small>{barePath(favorite.path)}</small></span>
           </button></li>;
         })}
       </ul>
@@ -741,7 +747,7 @@ function PreviewPane({ entry, many, folder, onOpen, onClear, onSystem, onDownloa
     {type.preview === "text" && (entry.size ?? 0) > TEXT_PREVIEW_BYTES && <p className="files-preview-note">앞 256KB만 미리 봅니다.</p>}
     <dl className="files-preview-info">
       <dt>수정한 날짜</dt><dd>{formatDate(entry.modified) || "알 수 없음"}</dd>
-      <dt>위치</dt><dd data-tooltip={entry.path}>{entry.path}</dd>
+      <dt>위치</dt><dd data-tooltip={barePath(entry.path)}>{barePath(entry.path)}</dd>
     </dl>
     <div className="files-preview-actions">
       <Button type="button" size="sm" onClick={() => onOpen(entry)}>{entry.kind === "directory" ? <><FolderOpen aria-hidden="true" />열기</> : viewer ? <><Eye aria-hidden="true" />뷰어로 열기</> : systemLinked(entry.path) ? <><SquareArrowOutUpRight aria-hidden="true" />기본 앱으로 열기</> : <><Download aria-hidden="true" />내려받기</>}</Button>

@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { api, finished, seedBotProfile, shot, useFakeAgents } from "./chat-helpers";
 import { env, ready } from "./web-helpers";
+import { barePath, barePaths, peerPath, peerPaths } from "../src/remote/paths";
 
 // 스페이스: 채팅을 묶고, 봇을 배치하고, 질문마다 봇을 골라 보낸다. 저장소는 메모리 PGlite를 쓰는 진짜 데이터 서비스이고 에이전트 CLI만 가짜다.
 useFakeAgents();
@@ -179,6 +180,73 @@ test("채팅 파일 트리는 스페이스 안에서 검색하고 복사·이름
   await page.keyboard.press("Escape");
   await row("파일 트리 닫기").click();
   await expect(panel).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test("다른 PC의 스페이스는 PC 이름과 파일을 그대로 보이고, 꺼져 있으면 까닭을 알린다", async ({ page }) => {
+  const root = path.join(env.dir, "다른 PC 작업");
+  mkdirSync(path.join(root, "문서"), { recursive: true });
+  writeFileSync(path.join(root, "문서", "기획안.md"), "# 다른 PC의 초안");
+  writeFileSync(path.join(root, "README.md"), "# 안내");
+  await api("/api/v1/chats/spaces", { name: "먼 작업", workDir: root, workDirName: null, bots: [] });
+  // 다른 PC와 중앙 서버 대신, 이 서버의 스페이스와 파일을 다른 PC의 것처럼 돌려준다(중계 자체는 remote.test.ts가 본다).
+  const device = "dev-desk";
+  let online = false;
+  const away = (data: { items: Array<{ deviceId: string; workDir: string }> }, workDir: string) => ({ ...data, items: data.items.map((item) => ({ ...item, deviceId: device, workDir })) });
+  await page.route("**/api/v1/chats/spaces", async (route) => route.fulfill({ json: away(await (await route.fetch()).json(), `relay-device://${device}/key`) }));
+  await page.route("**/api/v1/pcs", (route) => route.fulfill({ json: { schemaVersion: 1, items: [{ id: device, name: "작업실 PC", platform: "win32", lastSeenAt: null, online, chat: true }] } }));
+  await page.route(`**/api/v1/pcs/${device}/chats/spaces`, async (route) => route.fulfill({ json: away(await api("/api/v1/chats/spaces"), root) }));
+  await page.route((url) => /^\/api\/v1\/files(\/(stat|rename|content))?$/.test(url.pathname), async (route) => {
+    const request = route.request(), url = new URL(request.url());
+    const body = request.method() === "POST" ? request.postDataJSON() : null;
+    const asked = url.searchParams.get("path") ?? body?.path;
+    expect(peerPath(asked)?.device).toBe(device);
+    if (url.searchParams.has("path")) url.searchParams.set("path", barePath(asked));
+    const response = await route.fetch({ url: url.href, ...(body ? { postData: JSON.stringify(barePaths(body)) } : {}) });
+    if (!response.headers()["content-type"]?.includes("json")) return route.fulfill({ response });
+    return route.fulfill({ response, json: peerPaths(await response.json(), device) });
+  });
+  await page.setViewportSize({ width: 1380, height: 840 });
+  const { chat, errors, input } = await open(page);
+  const maximize = chat.getByRole("button", { name: /최대화/ }).first();
+  if (await maximize.isVisible()) await maximize.click();
+  await chat.getByRole("button", { name: "먼 작업 스페이스에서 새 채팅" }).click();
+  const panel = chat.getByRole("complementary", { name: "스페이스 파일" });
+  const row = (name: string) => panel.getByRole("button", { name, exact: true });
+  await expect(panel.locator(".chat-files-pc")).toHaveText("작업실 PC");
+  await expect(panel).toContainText("작업실 PC에 연결할 수 없습니다.");
+  await shot(page, "chat-files-away-offline");
+  online = true;
+  await row("다시 시도").click();
+  await row("문서").click();
+  await expect(row("기획안.md")).toBeVisible();
+  await expect(row("기획안.md")).toHaveAttribute("data-tooltip", path.join(root, "문서", "기획안.md"));
+  await shot(page, "chat-files-away");
+  // 다른 PC의 파일에는 이 PC의 Windows 연동이 없다.
+  await row("기획안.md").click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "내려받기" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "탐색기에서 보기" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "이름 바꾸기", exact: true }).click();
+  const edit = panel.getByRole("textbox", { name: /새 이름/ });
+  await edit.fill("최종.md");
+  await edit.press("Enter");
+  await expect(row("최종.md")).toBeVisible();
+  expect(existsSync(path.join(root, "문서", "최종.md"))).toBe(true);
+  // 이 PC에서 읽어 붙일 수 없으므로 파일도 그 PC의 봇이 여는 경로로 들어간다.
+  await row("최종.md").dragTo(input);
+  await expect(input).toHaveText(path.join(root, "문서", "최종.md"));
+  await expect(chat.locator(".chat-composer .chat-chip")).toHaveCount(0);
+  await row("최종.md").click();
+  const viewer = page.locator('.window[data-window="viewer"]');
+  await expect(viewer).toContainText("다른 PC의 초안");
+  await expect(viewer.locator(".viewer-status-side")).toHaveText(path.join(root, "문서", "최종.md"));
+  await shot(page, "chat-files-away-viewer");
+  await page.locator('.window[data-window="viewer"] .window-control[aria-label*="닫기"], .window[data-window="viewer"] [aria-label="닫기"]').first().click();
+  await row("Relay 파일 탐색기로 열기").click();
+  const files = page.locator('.window[data-window="files"]');
+  await expect(files.locator(".files-path")).toContainText("작업실 PC");
+  await expect(files.getByText("README.md").first()).toBeVisible();
+  await shot(page, "files-away");
   expect(errors).toEqual([]);
 });
 

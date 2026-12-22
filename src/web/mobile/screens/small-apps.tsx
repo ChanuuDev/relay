@@ -11,7 +11,7 @@ import { ProviderMark } from "../../components/apps/planner-common";
 import type { MenuEntry } from "../../components/desktop/menu";
 import { useDesktop } from "../../lib/desktop-store";
 import { BOT_STATE_LABELS, workLine, type OfficeBot } from "../../lib/office/bots";
-import { systemLinked, useFiles, type FileEntry, type Listing, type SortKey } from "../../lib/files";
+import { barePath, systemLinked, useFiles, type FileEntry, type Listing, type SortKey } from "../../lib/files";
 import { projectName, relativeTime } from "../../lib/format";
 import { openSession, parseDate, PROVIDER_ORDER } from "../../lib/planner";
 import { resource, type ListData } from "../../lib/queries";
@@ -158,7 +158,7 @@ export function ViewerPanels({ doc, siblings, facts, onSystem, onCopy }: { doc: 
       <Pick icon={FolderOpen} title="파일 탐색기 열기" onClick={() => useDesktop.getState().open("files")} />
     </Rows></PanelSlot>
     <PanelSlot side="right" title="파일 정보">{doc ? <>
-      <InfoHead icon={doc.kind === "image" ? <FileImage /> : <FileText />} title={doc.name}>{doc.path}</InfoHead>
+      <InfoHead icon={doc.kind === "image" ? <FileImage /> : <FileText />} title={doc.name}>{barePath(doc.path)}</InfoHead>
       <InfoSection title="정보"><InfoFacts items={facts} /></InfoSection>
       <InfoSection title="할 수 있는 일"><ul className="m-rows">
         <li><InfoRow icon={MessageCircle} title="채팅에 첨부" note="이 파일의 경로를 전합니다" onClick={() => void takeToChat({ kind: "file", name: doc.name, path: doc.path })} /></li>

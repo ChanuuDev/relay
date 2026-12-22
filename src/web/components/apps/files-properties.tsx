@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Dialog } from "radix-ui";
 import { Copy, LoaderCircle, X } from "lucide-react";
 import { Button } from "../ui/button";
-import { fileType, formatDate, formatSize, statPath, type FileInfo } from "../../lib/files";
+import { barePath, fileType, formatDate, formatSize, statPath, type FileInfo } from "../../lib/files";
 
 type State = { status: "loading" | "ready" | "error"; info?: FileInfo; message?: string };
 
@@ -21,7 +21,8 @@ export function PropertiesDialog({ path, onClose, onCopy }: { path: string | nul
   const info = state.info;
   const type = info ? fileType({ name: info.name, kind: info.kind }) : null;
   const Icon = type?.icon;
-  const location = info ? info.path.slice(0, Math.max(0, info.path.length - info.name.length)).replace(/[\\/]$/, "") || info.path : "";
+  const full = info ? barePath(info.path) : "";
+  const location = info ? full.slice(0, Math.max(0, full.length - info.name.length)).replace(/[\\/]$/, "") || full : "";
   const attributes = info ? [info.readonly ? "읽기 전용" : null, info.hidden ? "숨김" : null, info.link ? "바로 가기" : null].filter(Boolean).join(", ") || "없음" : "";
   return <Dialog.Root open={path !== null} onOpenChange={(next) => { if (!next) onClose(); }}>
     <Dialog.Portal>
@@ -42,7 +43,7 @@ export function PropertiesDialog({ path, onClose, onCopy }: { path: string | nul
             <dt>크기</dt><dd>{formatSize(info.contents.bytes)}{info.contents.bytes >= 1024 ? ` (${info.contents.bytes.toLocaleString("ko-KR")} 바이트)` : ""}{info.contents.partial ? " 이상" : ""}</dd>
             <dt>내용</dt><dd>파일 {info.contents.files.toLocaleString("ko-KR")}개, 폴더 {info.contents.folders.toLocaleString("ko-KR")}개{info.contents.partial ? " 이상(너무 많아 일부만 셌습니다)" : ""}</dd>
           </>}
-          {info.link && info.target && <><dt>대상</dt><dd data-tooltip={info.target}>{info.target}</dd></>}
+          {info.link && info.target && <><dt>대상</dt><dd data-tooltip={barePath(info.target)}>{barePath(info.target)}</dd></>}
           <dt>만든 날짜</dt><dd>{formatDate(info.created) || "알 수 없음"}</dd>
           <dt>수정한 날짜</dt><dd>{formatDate(info.modified) || "알 수 없음"}</dd>
           <dt>액세스한 날짜</dt><dd>{formatDate(info.accessed) || "알 수 없음"}</dd>

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod appearance;
+mod backdrop;
 mod cli;
 mod digest;
 mod dock;
@@ -258,6 +259,7 @@ fn create_from(
         dock::install_frame(&window)?;
     }
     appearance::initialize(&window);
+    backdrop::follow(&window);
     #[cfg(debug_assertions)]
     if !trial.live && env::var_os("RELAY_TRIAL_ERASE").is_some() {
         appearance::probe_erase(&window);
@@ -570,6 +572,7 @@ fn main() {
             open_app,
             app_window,
             appearance::appearance,
+            backdrop::backdrop,
             dock,
             panel,
             tray::inbox,
@@ -750,6 +753,7 @@ fn run_live(context: tauri::Context<tauri::Wry>, version: String) {
             open_app,
             app_window,
             appearance::appearance,
+            backdrop::backdrop,
             dock,
             panel,
             tray::inbox,
@@ -862,7 +866,7 @@ fn grant(app: &AppHandle, port: u16) -> tauri::Result<()> {
             permissions.extend(["allow-receive-drop", "allow-commit-drop"]);
         }
         if matches!(id, "apps" | "panel") {
-            permissions.push("allow-appearance");
+            permissions.extend(["allow-appearance", "allow-backdrop"]);
         }
         let windows: Vec<_> = windows
             .into_iter()

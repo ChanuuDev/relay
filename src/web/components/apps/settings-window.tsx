@@ -1,6 +1,6 @@
 import { nativeDesktop, relayIcon } from "../../lib/environment";
 import { useState, type ChangeEvent, type ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Download, LogOut, Plus, X } from "lucide-react";
 import { Input } from "../ui/input";
 import { Badge } from "../ui/badge";
@@ -21,7 +21,7 @@ import { runningIn, useInstall } from "../../lib/install";
 import { activateCredentials, browserMode, currentCredentials, signOut } from "../../lib/browser-mode";
 import { saveCredentials } from "../../lib/credentials";
 import { useChat } from "../../lib/chat";
-import type { PcInfo } from "../../lib/remote-api";
+import { usePcs } from "../../lib/pcs";
 import { useUI } from "../../lib/store";
 import { COLORS, DEFAULT_WALLPAPER, displayedWallpaper, MAX_CUSTOM_IMAGES, PRESETS, deleteCustomImage, imageLabel, prepareImage, presetUrl, sameChoice, storeCustomImage, type WallpaperChoice } from "../../lib/wallpaper";
 import type { Connection } from "../desktop/menu-bar";
@@ -167,11 +167,7 @@ function BrowserAccount({ health, healthError, connection }: { health?: HealthDa
   const [pc, setPc] = useState(login?.pc ?? "");
   const client = useQueryClient();
   // 파일 탐색기의 `이 PC` 자리에 보이고 채팅을 맡을 PC. 그 PC에서 Relay가 원격 모드로 켜져 있어야 한다.
-  const pcs = useQuery({ queryKey: ["relay", "/api/v1/pcs"], refetchInterval: 10_000, retry: false, queryFn: async ({ signal }) => {
-    const response = await fetch("/api/v1/pcs", { cache: "no-store", signal });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return (await response.json() as { items: PcInfo[] }).items;
-  } });
+  const pcs = usePcs(true, 10_000);
   async function choosePc(value: string) {
     if (!login) return;
     setPc(value);

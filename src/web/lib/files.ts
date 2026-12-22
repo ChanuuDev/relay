@@ -1,3 +1,4 @@
+import { barePath, peerPath, peerRef } from "../../remote/paths";
 import { browserMode } from "./browser-mode";
 import { create } from "zustand";
 import {
@@ -6,6 +7,7 @@ import {
 import type { ClipboardResult, DeleteResult, Drive, FileEntry, FileInfo, FolderResult, Listing, PasteMode, PasteResult, Place, Places, RenameResult, SaveResult } from "../../files/files.service";
 
 export type { ClipboardResult, DeleteResult, Drive, FileEntry, FileInfo, FolderResult, Listing, PasteMode, PasteResult, Place, Places, RenameResult, SaveResult };
+export { barePath, peerPath, peerRef };
 
 /** 복사·잘라내기한 항목. Relay 안의 붙여넣기 상태로, 새로 고치면 비워진다. Windows 복사는 시스템 클립보드에도 게시한다. */
 export type Clipboard = { paths: string[]; mode: PasteMode };
@@ -175,8 +177,8 @@ export const useFiles = create<State>((set, get) => {
   };
 });
 
-/** 이 화면 앞의 PC에서 기본 앱으로 열기·탐색기에서 보기·시스템 클립보드를 쓸 수 있는 경로. 원격 서버 파일과 브라우저 모드(다른 곳의 PC를 중계로 봄)는 내려받기만 한다. */
-export const systemLinked = (target: string) => !browserMode && !target.startsWith("remote:/");
+/** 이 화면 앞의 PC에서 기본 앱으로 열기·탐색기에서 보기·시스템 클립보드를 쓸 수 있는 경로. 원격 서버·다른 PC의 파일과 브라우저 모드(다른 곳의 PC를 중계로 봄)는 내려받기만 한다. */
+export const systemLinked = (target: string) => !browserMode && !target.startsWith("remote:/") && !peerPath(target);
 export const listUrl = (target: string) => `/api/v1/files?path=${encodeURIComponent(target)}`;
 export const contentUrl = (target: string, download = false) => `/api/v1/files/content?path=${encodeURIComponent(target)}${download ? "&download=1" : ""}`;
 
@@ -469,6 +471,8 @@ export const renameItem = (target: string, name: string) => postJson<RenameResul
 
 /** 경로 글자만으로 찾은 상위 폴더. 드라이브 루트(C:\)나 /의 상위는 null(`이 PC`)이다. */
 export function parentOf(target: string): string | null {
+  const peer = peerPath(target);
+  if (peer) { const up = parentOf(peer.path); return up === null ? null : peerRef(peer.device, up); }
   if (target === "remote:/") return null;
   if (target.startsWith("remote:/") && target.lastIndexOf("/") === 7) return "remote:/";
   const trimmed = target.replace(/[\\/]+$/, "");

@@ -35,6 +35,15 @@ describe("브라우저 모드의 채팅 PC", () => {
     expect((await call("/api/v1/bots/native/inventory", "gone", "POST", "{}")).status).toBe(503);
     expect(sent).toEqual(Array(6).fill("/api/v1/pcs/desk/bots/native/inventory"));
   });
+  test("다른 PC의 파일은 고른 PC와 상관없이 그 PC로 가고 섞인 붙여넣기는 막는다", async () => {
+    const { sent, call } = remote([pc("desk"), pc("other")], { pc: "desk" });
+    const file = "peer:other/C:\\work\\a.md";
+    expect((await call("/api/v1/files/stat?path=" + encodeURIComponent(file))).status).toBe(200);
+    expect(sent.at(-1)).toBe("/api/v1/pcs/other/files/stat?" + new URLSearchParams({ path: "C:\\work\\a.md" }));
+    expect((await call("/api/v1/files/paste", undefined, "POST", JSON.stringify({ sources: [file], destination: "C:\\out", mode: "copy" }))).status).toBe(403);
+    await call("/api/v1/pcs/other/chats/spaces");
+    expect(sent.slice(1)).toEqual(["/api/v1/pcs/other/chats/spaces"]);
+  });
   test("프로필을 봇 목록을 받은 PC로만 중계한다", async () => {
     const { sent, call } = remote([pc("desk"), pc("other")], { chatPc: "other" });
     const path = "/api/v1/bots/native/bot_0123456789ab/profile";

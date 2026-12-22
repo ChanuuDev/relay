@@ -1,6 +1,6 @@
 import { onIntent, openApp } from "./app-intent";
 import { openBlueprint } from "./blueprint";
-import { getJson, useFiles, viewerKind } from "./files";
+import { getJson, parentOf, useFiles, viewerKind } from "./files";
 import { openNote, useNotes } from "./notes";
 import { openSession as openSessionWindow } from "./planner";
 import type { ListData } from "./queries";
@@ -25,8 +25,7 @@ export async function openSession(provider: string, providerSessionId: string): 
 export function openLocalFile(filePath: string, name = filePath.split(/[\\/]/).pop() ?? filePath, size: number | null = null) {
   const entry = { name, path: filePath, kind: "file" as const, size, modified: null, hidden: false, link: false };
   if (viewerKind(entry)) { useViewer.getState().open(entry); return; }
-  const parent = filePath.replace(/[\\/][^\\/]*$/, "");
-  openApp("files", { path: /^[a-z]:$/i.test(parent) ? `${parent}\\` : parent || "/", select: filePath });
+  openApp("files", { path: parentOf(filePath) ?? "/", select: filePath });
 }
 
 /** 이 PC의 폴더를 파일 탐색기에서 연다. */

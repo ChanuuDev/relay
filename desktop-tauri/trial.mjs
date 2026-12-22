@@ -122,6 +122,7 @@ async function check(previous, savedId) {
     ...(probeErase ? { RELAY_TRIAL_ERASE: "1" } : {}),
     ...(hidden || displays || process.argv.includes("--inbox") || process.argv.includes("--dock-frame") || process.argv.includes("--panels") ? { RELAY_TRIAL_BALLOON: "1" } : {}),
     ...(displays ? { RELAY_TRIAL_DISPLAYS: "1" } : {}),
+    ...(process.argv.includes("--desktop-glass") ? { RELAY_TRIAL_NO_GLASS: "1" } : {}),
     RELAY_TRIAL_PORT: String(http),
     RELAY_TRIAL_PROFILE: join(dir, "profile-" + http),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + debug,
@@ -902,6 +903,58 @@ async function check(previous, savedId) {
     console.log("caption on a selected session, reload and close OK");
     assert.deepEqual(errors, []);
     console.log("single titlebar, menu, maximize, double click restore, minimize and close OK");
+    await browser.close();
+    return;
+  }
+  // Windows가 창 뒤를 단색으로 칠하는 PC를 흉내 낸다. 진짜 바탕화면이 창 자리에 맞춰 깔리는지 본다.
+  if (process.argv.includes("--desktop-glass")) {
+    const move = (x, y) => execFileSync(resolve("node_modules/bun/bin/bun.exe"),
+      ["desktop-tauri/close-window.ts", String(preview.pid), "메모", "move", String(x), String(y)], { windowsHide: true });
+    const layer = (page) => page.evaluate(() => {
+      const [one, ...rest] = document.querySelectorAll(".desktop-glass:not([data-leaving])");
+      const images = [...(one?.querySelectorAll("img") ?? [])];
+      const box = images[0]?.getBoundingClientRect();
+      return { layers: (one ? 1 : 0) + rest.length, shown: !!one && getComputedStyle(one).display === "block",
+        images: images.map((img) => [img.naturalWidth, parseFloat(img.style.left), parseFloat(img.style.top)]),
+        at: box && [box.x, box.y].map((v) => Math.round(v * devicePixelRatio)) };
+    });
+    for (const page of [notes, chat, panel]) {
+      await page.waitForFunction(() => document.documentElement.hasAttribute("data-desktop-glass"), undefined, { timeout: 8000 });
+      const state = await layer(page);
+      assert.equal(state.layers, 1);
+      assert(state.shown && state.images.length > 0 && state.images.every(([width]) => width === 256));
+    }
+    assert.equal((await layer(main)).layers, 0);
+    await assert.rejects(dock.evaluate(() => window.__TAURI_INTERNALS__.invoke("backdrop", {})));
+    // 창을 옮겨도 배경은 화면에 붙어 있다.
+    move(120, 90);
+    await delay(300);
+    const before = await layer(notes);
+    move(330, 210);
+    await wait(async () => {
+      const { at } = await layer(notes);
+      return at[0] === before.at[0] - 210 && at[1] === before.at[1] - 120;
+    }, "backdrop follows the window");
+    // 같은 바탕화면이면 그림을 다시 받지 않는다.
+    const again = await notes.evaluate(async () => {
+      const first = await window.__TAURI_INTERNALS__.invoke("backdrop", {});
+      return (await window.__TAURI_INTERNALS__.invoke("backdrop", { key: first.key })).screens;
+    });
+    assert.equal(again, null);
+    if (process.env.RELAY_TRIAL_SHOTS) {
+      await mkdir(process.env.RELAY_TRIAL_SHOTS, { recursive: true });
+      for (const [name, page] of Object.entries({ notes, chat, panel }))
+        await page.screenshot({ path: join(process.env.RELAY_TRIAL_SHOTS, "glass-" + name + ".png") });
+    }
+    await main.evaluate(() => window.relayPreview.open("settings"));
+    const settings = await wait(() => find("/?window=settings"), "glass settings");
+    await settings.getByText("이 PC의 바탕화면을 대신 비춥니다").waitFor({ timeout: 8000 });
+    await settings.locator("#glass-wallpaper").check();
+    await notes.waitForFunction(() => getComputedStyle(document.querySelector(".desktop-glass")).display === "none", undefined, { timeout: 5000 });
+    await settings.locator("#glass-default").check();
+    await notes.waitForFunction(() => getComputedStyle(document.querySelector(".desktop-glass")).display === "block", undefined, { timeout: 5000 });
+    assert.deepEqual(errors, []);
+    console.log("desktop wallpaper backdrop, window tracking, cache and settings OK");
     await browser.close();
     return;
   }
@@ -2926,6 +2979,7 @@ try {
     process.argv.includes("--recover-dock") ||
     process.argv.includes("--windows") ||
     process.argv.includes("--glass-modes") ||
+    process.argv.includes("--desktop-glass") ||
     process.argv.includes("--appearance") ||
     process.argv.includes("--caption") ||
     process.argv.includes("--viewer-close") ||
