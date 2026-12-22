@@ -1,6 +1,6 @@
 # Relay
 
-**[Windows x64용 Relay 3.16.0 설치 파일 다운로드](../../releases/download/v3.16.0/Relay-Setup-3.16.0.exe)** · [설치 안내](#windows-앱-설치)
+**[Windows x64용 Relay 3.17.0 설치 파일 다운로드](../../releases/download/v3.17.0/Relay-Setup-3.17.0.exe)** · [설치 안내](#windows-앱-설치)
 
 > **도구를 한곳에, 업무를 하나의 흐름으로.**
 
