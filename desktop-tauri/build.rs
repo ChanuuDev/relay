@@ -18,6 +18,7 @@ fn main() {
         ("ui/port.js", "port.js"),
         ("ui/blocked.html", "blocked.html"),
         ("ui/wizard.css", "wizard.css"),
+        ("../src/web/scrollbar.css", "scrollbar.css"),
         ("../src/web/public/icons/mobile/app-192.png", "icon.png"),
         ("../src/web/public/icons/stage/app-192.png", "stage.png"),
     ] {

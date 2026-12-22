@@ -1,0 +1,17 @@
+/* WebView2와 브라우저의 목록·본문·가로 스크롤에 같은 손잡이를 쓴다. */
+:root {
+  --scrollbar-size: 10px;
+  --scrollbar-thumb: color-mix(in srgb, var(--foreground) 26%, transparent);
+  --scrollbar-hover: color-mix(in srgb, var(--foreground) 44%, transparent);
+}
+@supports selector(::-webkit-scrollbar) {
+  ::-webkit-scrollbar { width: var(--scrollbar-size); height: var(--scrollbar-size); }
+  ::-webkit-scrollbar-button { display: none; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: var(--scrollbar-thumb) padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-hover); }
+  ::-webkit-scrollbar-thumb:active { background-color: color-mix(in srgb, var(--foreground) 64%, transparent); }
+}
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
+}
