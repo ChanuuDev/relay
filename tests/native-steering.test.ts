@@ -14,8 +14,15 @@ import { cleanup, temporary } from "./helpers";
 const steerLine = (text: string, images?: string[]) =>
   JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text }] }, ...(images?.length ? { images } : {}), parent_tool_use_id: null });
 
+test("Claude 수동 컨텍스트 정리는 본문이 없는 성공 응답에도 결과를 남긴다", () => {
+  const state = createEngineState();
+  reduceLine(state, JSON.stringify({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "manual" } }));
+  reduceLine(state, JSON.stringify({ type: "result", subtype: "success", result: "" }));
+  expect(state.progress.reply).toBe("컨텍스트를 정리했습니다.");
+});
+
 describe("Codex 실시간 스티어링 (codexLive)", () => {
-  function harness(sealLines: string[] = []) {
+  function harness(sealLines: string[] = [], compact = false) {
     const stdin = new PassThrough();
     const stdout = new PassThrough();
     const sent: Array<Record<string, unknown>> = [];
@@ -29,7 +36,8 @@ describe("Codex 실시간 스티어링 (codexLive)", () => {
       for (const part of parts) if (part.trim()) sent.push(JSON.parse(part) as Record<string, unknown>);
     });
     const first = JSON.stringify({
-      thread: { cwd: "C:/bot", approvalPolicy: "never", sandbox: "danger-full-access" },
+      thread: { cwd: "C:/bot", approvalPolicy: "never", sandbox: "danger-full-access", ...(compact ? { threadId: "thr_1" } : {}) },
+      compact,
       input: [{ type: "text", text: "첫 질문", text_elements: [] }],
     });
     const forward = codexLive(stdin, stdout, first, (event) => emitted.push(event), () => {
@@ -46,6 +54,21 @@ describe("Codex 실시간 스티어링 (codexLive)", () => {
     };
     return { stdin, stdout, sent, emitted, forward, reply, tick, startTurn, sealCalls: () => sealCalls };
   }
+
+  test("컨텍스트 정리는 빈 응답이나 다른 차례의 완료만으로 성공하지 않는다", async () => {
+    const h = harness([], true);
+    h.reply({ id: 1, result: {} });
+    h.reply({ id: 3, result: { thread: { id: "thr_1" } } });
+    h.reply({ id: 4, result: {} });
+    await h.tick();
+    expect(h.sent.at(-1)).toEqual({ id: 4, method: "thread/compact/start", params: { threadId: "thr_1" } });
+    expect(h.emitted.map(e => e.type)).toEqual(["thread.started"]);
+    h.reply({ method: "turn/started", params: { threadId: "thr_1", turn: { id: "current" } } });
+    h.reply({ method: "item/completed", params: { threadId: "thr_1", turnId: "other", item: { type: "contextCompaction" } } });
+    h.reply({ method: "turn/completed", params: { threadId: "thr_1", turn: { id: "current", status: "completed" } } });
+    await h.tick();
+    expect(h.emitted.at(-1)?.type).toBe("turn.failed");
+  });
 
   test("turnId 전 입력을 버퍼링했다가 localImage와 함께 turn/steer로 전달하고 잘못된 줄은 건너뛴다", async () => {
     const h = harness();

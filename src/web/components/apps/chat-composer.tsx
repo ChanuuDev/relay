@@ -330,6 +330,15 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
   const placeholder = spaceId && !botId ? "Pick a bot, then ask anything..." : unsure ? "Check result above" : steering ? "Add a follow-up..." : queue ? "Queue next message..." : working && liveEngine && !elsewhere ? "Starting up..." : working ? "Waiting for reply..." : "Ask anything...";
   const measured = route && (route.switching || route.scope.mode !== "auto") ? undefined : context;
   const hasRing = Boolean(relayBot && relayBot.engine !== "antigravity");
+  // 정리는 현재 세션에만 보낸다. 쓰던 글과 첨부는 전송하거나 비우지 않는다.
+  const canCompact = threadId && !working && !pending && !savingMode && !posting && !routing && !unsure && !offline && !blocked && !route?.switching && (!route || route.scope.mode === "auto");
+  const meter = hasRing ? {
+    context: measured,
+    onCompact: chosenEngine !== "codex" && chosenEngine !== "claude" ? undefined : !canCompact ? null : () => {
+      if (route) void useRoute.getState().start(threadId, { text: "/compact", attachments: [] });
+      else void useChat.getState().send("/compact", []);
+    },
+  } : undefined;
   return <form className="chat-composer" onSubmit={(event) => void submit(event)}>
     <div className="chat-composer-top">
       <AttachmentChips items={attachments} pending={uploading} onRemove={toggle} />
@@ -360,9 +369,9 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
               <ModelSelect bot={relayBot} value={tune.model} onChange={pickModel} onClose={focusArea} />
               <EffortSelect bot={relayBot} model={tune.model} value={tune.effort} onChange={(next) => void pickTune({ ...tune, effort: next })} onClose={focusArea} />
             </>}
-            {hasRing && <ContextRing context={measured} />}
+            {meter && <ContextRing {...meter} />}
           </>}
-          <ComposerMore bot={relayBot} model={tune.model} effort={tune.effort} onEffort={(next) => void pickTune({ ...tune, effort: next })} context={hasRing ? { value: measured } : undefined} onFormat={(kind) => editor.current?.format(kind)} />
+          <ComposerMore bot={relayBot} model={tune.model} effort={tune.effort} onEffort={(next) => void pickTune({ ...tune, effort: next })} context={meter} onFormat={(kind) => editor.current?.format(kind)} />
           {working && ready && <button type="submit" className="chat-send" aria-label={queue ? "대기열에 보내기" : "말 더하기"} data-tooltip={queue ? "현재 작업이 끝난 뒤 전달합니다 (Enter)" : "하고 있는 일에 말을 더합니다 (Enter)"} onMouseDown={keepKeyboard}><ArrowUp aria-hidden="true" /></button>}
           {working && threadId
             ? <button type="button" className="chat-send" data-kind="stop" aria-label={stoppable ? "답 멈추기" : "기다리기 그만두기"}

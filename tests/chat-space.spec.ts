@@ -182,6 +182,50 @@ test("채팅 파일 트리는 스페이스 안에서 검색하고 복사·이름
   expect(errors).toEqual([]);
 });
 
+test("스페이스의 컨텍스트 정리는 초안을 남기고 같은 대화를 잇는다", async ({ page }) => {
+  const work = path.join(env.dir, "문서");
+  mkdirSync(work);
+  for (let i = 1; i <= 40; i++) writeFileSync(path.join(work, `기획안-${i}.md`), "");
+  const bot = (await api("/api/v1/bots/native", { name: "개발 봇", engine: "codex", level: "full", projectPaths: [work] })).bot;
+  await api("/api/v1/chats/spaces", { name: "문서", workDir: work, workDirName: null, bots: [bot.id] });
+  const { chat, input, picker, menu, errors } = await open(page);
+  const maximize = chat.getByRole("button", { name: /최대화/ }).first();
+  if (await maximize.isVisible()) await maximize.click();
+  await chat.getByRole("button", { name: "문서 스페이스에서 새 채팅" }).click();
+  await picker.click();
+  await menu.getByRole("radio", { name: /개발 봇/ }).click();
+  await page.keyboard.press("Escape");
+  const ring = chat.getByRole("button", { name: /컨텍스트 윈도우/ });
+  const compact = page.getByRole("button", { name: "컨텍스트 정리" });
+  await ring.click();
+  await expect(compact).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await input.fill("기획안을 확인해 주세요");
+  await input.press("Enter");
+  const replies = chat.locator('.chat-msg[data-role="assistant"]');
+  await expect(replies.first()).toContainText("코덱스가 받은 말", { timeout: 25_000 });
+  const [thread] = await threads();
+  await input.fill("이어 쓸 내용");
+  await ring.click();
+  await expect(compact).toBeEnabled();
+  await shot(page, "context-compact");
+  await compact.click();
+  await expect(replies.nth(1)).toContainText("컨텍스트를 정리했습니다.", { timeout: 25_000 });
+  await expect(input).toContainText("이어 쓸 내용");
+  await input.press("Enter");
+  await expect(replies.nth(2)).toContainText("이어 쓸 내용", { timeout: 25_000 });
+  expect((await threads()).map((row) => row.id)).toEqual([thread!.id]);
+  const bars = chat.locator(".chat-space .chat-threads, .chat-recent, .chat-scroll, .chat-files-tree");
+  await expect(bars).toHaveCount(4);
+  const styles = await bars.evaluateAll((els) => els.map((el) => {
+    const thumb = getComputedStyle(el, "::-webkit-scrollbar-thumb");
+    return [getComputedStyle(el).scrollbarWidth, getComputedStyle(el, "::-webkit-scrollbar").width, thumb.borderRadius, thumb.backgroundColor];
+  }));
+  expect(styles[0]!.slice(0, 3)).toEqual(["auto", "10px", "999px"]);
+  expect(new Set(styles.map((style) => style.join())).size).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 test("채팅 영역은 양방향으로 움직이고 접힌 제목과 도구가 가운데 정렬된다", async ({ page }) => {
   const { chat, errors } = await open(page);
   const sections = chat.locator(".chat-sections");

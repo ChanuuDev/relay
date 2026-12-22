@@ -679,7 +679,8 @@ test("Relay 봇: 입력창에서 추론 강도를 바꾸고, 컨텍스트와 구
   await expect(context).toContainText("200,000토큰 중 75,000토큰");
   await settled(context);
   await page.screenshot({ path: testInfo.outputPath("context.png") });
-  await page.keyboard.press("Escape");
+  await context.getByRole("button", { name: "컨텍스트 정리" }).click();
+  await expect(answer.nth(1).locator(":scope > .chat-reply .chat-prose")).toHaveText("받은 말: /compact", { timeout: 20_000 });
 
   // 이미 있는 채팅에서도 바꾸고, 봇 설정으로 되돌린다. 새로 고쳐도 남는다.
   await effort.click();

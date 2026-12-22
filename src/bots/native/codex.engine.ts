@@ -21,6 +21,7 @@ export function codexCommand(turn: EngineTurn) {
     cwd: turn.cwd ?? turn.home, approvalPolicy, ...(review ? { approvalsReviewer: "user" } : {}), sandbox: bot.level === "full" ? "danger-full-access" : bot.level === "read" ? "read-only" : "workspace-write",
     ...(bot.model ? { model: bot.model } : {}), ...(turn.resume ? { threadId: turn.sessionId } : {}),
   };
+  if (turn.resume && turn.text === "/compact") return { args, stdin: JSON.stringify({ thread, compact: true }) };
   const input = [{ type: "text", text: turn.text, text_elements: [] }, ...turn.attachments.flatMap(item => item.kind === "image" && item.path ? [{ type: "localImage", path: item.path }] : [])];
   return { args, stdin: JSON.stringify({ thread, input, effort: bot.effort ?? undefined }) };
 }

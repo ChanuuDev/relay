@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Popover } from "radix-ui";
-import { Bold, Check, Code, Ellipsis, Gauge, List, ListOrdered, SquareCode, Strikethrough, TextQuote, User, type LucideIcon } from "lucide-react";
+import { Bold, Check, Code, Ellipsis, Gauge, List, ListOrdered, Minimize2, SquareCode, Strikethrough, TextQuote, User, type LucideIcon } from "lucide-react";
+import { Button } from "../ui/button";
 import { NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES, SYSTEM_ACCOUNT_ID, type ChatContext } from "@relay/core";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { openApp } from "../../lib/app-intent";
@@ -76,8 +77,10 @@ function Bar({ ratio, label }: { ratio: number; label: string }) {
 
 const count = (value: number) => value.toLocaleString("ko-KR");
 
+type ContextMeter = { context?: ChatContext; onCompact?: (() => void) | null };
+
 /** 컨텍스트 윈도우를 얼마나 썼는지 보이는 링. 아직 답이 없어 모르면 빈 링이다. */
-export function ContextRing({ context }: { context?: ChatContext }) {
+export function ContextRing({ context, onCompact }: ContextMeter) {
   const ratio = context?.window ? Math.min(1, context.used / context.window) : null;
   const text = !context ? "첫 답이 오면 보입니다" : ratio === null ? `${count(context.used)}토큰` : `${percent(ratio)} 사용 (${count(context.used)} / ${count(context.window!)}토큰)`;
   return <Popover.Root>
@@ -89,16 +92,21 @@ export function ContextRing({ context }: { context?: ChatContext }) {
         </svg>
       </button>
     </Popover.Trigger>
-    <MeterCard label="컨텍스트 윈도우" className="chat-meter-context"><ContextRow context={context} /></MeterCard>
+    <MeterCard label="컨텍스트 윈도우" className="chat-meter-context"><ContextRow context={context} onCompact={onCompact} /></MeterCard>
   </Popover.Root>;
 }
 
-function ContextRow({ context }: { context?: ChatContext }) {
+function ContextRow({ context, onCompact }: ContextMeter) {
   const ratio = context?.window ? Math.min(1, context.used / context.window) : null;
   return <div className="chat-meter-row" data-tone={ratio === null ? undefined : toneOf(ratio)}>
     <span className="chat-meter-line"><strong>컨텍스트 윈도우</strong>{ratio !== null && <b>{percent(ratio)}</b>}</span>
     {ratio !== null && <Bar ratio={ratio} label="컨텍스트 윈도우" />}
     <small>{!context ? "첫 답이 오면 이 대화가 얼마나 찼는지 보입니다." : ratio === null ? `${count(context.used)}토큰을 썼습니다.` : `${count(context.window!)}토큰 중 ${count(context.used)}토큰`}</small>
+    {onCompact !== undefined && <Popover.Close asChild>
+      <Button type="button" variant="outline" size="sm" className="chat-compact" disabled={!onCompact} onClick={onCompact ?? undefined}>
+        <Minimize2 aria-hidden="true" />컨텍스트 정리
+      </Button>
+    </Popover.Close>}
   </div>;
 }
 
@@ -108,7 +116,7 @@ const FORMATS: ReadonlyArray<[ChatFormatKind, string, LucideIcon]> = [["bold", "
 export function ComposerMore({ bot, model, effort, onEffort, context, onFormat }: {
   bot?: NativeBotView; model: string | null; effort: NativeBotEffort | null; onEffort: (value: NativeBotEffort | null) => void;
   /** 컨텍스트를 알려 주는 에이전트면 그 값(아직 답이 없으면 value가 없다). */
-  context?: { value?: ChatContext };
+  context?: ContextMeter;
   onFormat: (kind: ChatFormatKind) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -122,7 +130,7 @@ export function ComposerMore({ bot, model, effort, onEffort, context, onFormat }
           {FORMATS.map(([kind, label, Icon]) => <button key={kind} type="button" aria-label={label} data-tooltip={label} onMouseDown={(event) => event.preventDefault()} onClick={() => { formatting.current = true; setOpen(false); onFormat(kind); }}><Icon aria-hidden="true" /></button>)}
         </div>
         {bot && <EffortRow bot={bot} model={model} value={effort} onChange={onEffort} />}
-        {context && <ContextRow context={context.value} />}
+        {context && <ContextRow {...context} />}
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>;

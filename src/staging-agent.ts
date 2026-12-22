@@ -58,7 +58,13 @@ async function codex() {
   let threadId = "", turnId = "", turns = 0;
   for await (const { id, method, params } of lines()) {
     if (method === "thread/start" || method === "thread/resume") { threadId = params?.threadId ?? crypto.randomUUID(); emit({ id, result: { thread: { id: threadId } } }); }
-    else if (method === "turn/start") {
+    else if (method === "thread/compact/start") {
+      turnId = `trial-${turns += 1}`;
+      emit({ id, result: {} });
+      emit({ method: "turn/started", params: { threadId, turn: { id: turnId } } });
+      emit({ method: "item/completed", params: { threadId, turnId, item: { type: "contextCompaction" } } });
+      emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
+    } else if (method === "turn/start") {
       const said = String(params?.input?.[0]?.text ?? ""), what = scene(said);
       turnId = `trial-${turns += 1}`;
       emit({ id, result: { turn: { id: turnId } } });

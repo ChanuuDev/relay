@@ -219,6 +219,9 @@ export function reduceLine(state: EngineState, line: string): void {
       progress.model = textOf(event.model) ?? progress.model;
       progress.cliVersion = textOf(event.claude_code_version) ?? progress.cliVersion;
       progress.apiKeySource = textOf(event.apiKeySource) ?? progress.apiKeySource;
+    } else if (event.subtype === "compact_boundary" && isRecord(event.compact_metadata) && event.compact_metadata.trigger === "manual") {
+      // 정리만 한 차례는 result에 본문이 없을 수 있다.
+      progress.reply = "컨텍스트를 정리했습니다.";
     } else if (event.subtype === "permission_denied") {
       deny(state, textOf(event.tool_use_id), textOf(event.tool_name) ?? "도구", undefined);
     }

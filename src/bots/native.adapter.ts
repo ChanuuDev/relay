@@ -513,6 +513,8 @@ export class NativeBotAdapter implements BotAdapter {
   /** 말에 든 `/스킬`을 그 에이전트가 알아듣는 글로 바꾼다. */
   private async worded(bot: NativeBot, composed: string, said: string | undefined, home?: string, inventory?: ReturnType<typeof inventoryRun>): Promise<CommandText> {
     const plain = { text: composed, again: composed };
+    // 목록을 읽지 못해도 정리 요청을 일반 프롬프트로 보내거나 새 세션으로 재시도하지 않는다.
+    if (said?.trim() === "/compact" && (bot.engine === "codex" || bot.engine === "claude")) return { text: "/compact", again: composed, control: true };
     if (!said || !chatCommandTokens(said).length) return plain;
     try { return applyChatCommands(bot.engine, composed, said, (inventory ?? inventoryRun(this.inventoryEnvironment(), bot)).commands(await this.commands.list(bot, this.catalog.cli(bot.engine), home ?? this.homeOf(bot)))); } catch { return plain; }
   }

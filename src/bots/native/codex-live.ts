@@ -43,16 +43,18 @@ function parseSteer(line: string): SteerPayload | null {
  * 파일 변경과 추가 권한의 승인은 거절로 답한다.
  */
 export function codexLive(stdin: Writable, stdout: Readable, first: string, emit: (event: Json) => void, seal: () => string[], asks?: CodexAsks, keep?: CodexKeep) {
-  const { thread, input, effort, inventory } = JSON.parse(first) as { thread: Json; input: unknown[]; effort?: string; inventory?: import("./inventory-run").Checks };
+  const { thread, input, effort, inventory, compact } = JSON.parse(first) as { thread: Json; input: unknown[]; effort?: string; inventory?: import("./inventory-run").Checks; compact?: boolean };
   const send = (message: Json) => stdin.write(JSON.stringify(message) + "\n");
   const opened = keep?.opened;
   let threadId = opened?.threadId ?? "", turnId = "", seq = opened?.seq ?? 10, finished = false, sealed = false;
   /** 이 차례를 시작한 요청의 번호. 열어 둔 세션에서는 앞 차례의 번호 뒤로 이어 센다. */
   let startId = 4;
+  let compacted = false;
   const toVerify = [...(inventory?.off ?? []), ...(inventory?.on ?? [])];
   const verifyOrStart = () => {
     if (toVerify.length) send({ id: 7, method: "mcpServerStatus/list", params: { threadId, serverName: toVerify[0] } });
-    else send({ id: 4, method: "turn/start", params: { threadId, input, effort } });
+    else if (compact) send({ id: startId, method: "thread/compact/start", params: { threadId } });
+    else send({ id: startId, method: "turn/start", params: { threadId, input, effort } });
   };
   /** 앞 차례에 쓴 요청 번호의 끝. 그 번호로 뒤늦게 온 답은 이 차례의 것이 아니다. */
   const floor = opened?.seq ?? 0;
@@ -130,7 +132,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
       const parsed = parseSteer(line);
       if (parsed) waiting.push(parsed);
     }
-    while (turnId && waiting.length && !finished && !terminal) {
+    while (!compact && turnId && waiting.length && !finished && !terminal) {
       const next = waiting.shift()!;
       const id = ++seq;
       pending.add(id);
@@ -237,7 +239,9 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
       openThread({ ...thread, config: overrides });
     } else if (id === 3) {
       if (!isRecord(result.thread) || typeof result.thread.id !== "string") return fail("Codex 세션을 열지 못했습니다.");
+      if (compact && result.thread.id !== thread.threadId) return fail("정리할 세션이 일치하지 않습니다.");
       threadId = result.thread.id;
+      if (compact) flushMissed(); // 정리 차례에는 추가 입력을 받지 않는다.
       emit({ type: "thread.started", thread_id: threadId });
       verifyOrStart();
     } else if (id === 7 && inventory && toVerify.length) {
@@ -251,19 +255,28 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
         return fail("Inventory · " + name + " MCP의 실제 도구 목록이 계획과 다릅니다.");
       verifyOrStart();
     } else if (id === startId) {
+      if (compact) return; // 정리 요청은 빈 응답 뒤 turn/started 알림에서 작업 번호를 받는다.
       if (!isRecord(result.turn) || typeof result.turn.id !== "string") return fail("Codex 작업을 시작하지 못했습니다.");
       turnId = result.turn.id;
       emit({ type: "turn.started" });
       forward([]);
     } else if (typeof id === "number" && pending.delete(id)) {
       if (terminal && !pending.size) finish(terminal);
+    } else if (compact && threadId && params.threadId === threadId && !turnId && method === "turn/started" && isRecord(params.turn) && typeof params.turn.id === "string") {
+      turnId = params.turn.id;
+      emit({ type: "turn.started" });
     } else if (threadId && params.threadId === threadId && turnId) {
       if (method === "turn/completed" && isRecord(params.turn) && params.turn.id === turnId) {
+        if (compact && params.turn.status === "completed") {
+          if (!compacted) return fail("컨텍스트 정리 완료를 확인하지 못했습니다.");
+          emit({ type: "item.completed", item: { type: "agent_message", text: "컨텍스트를 정리했습니다." } });
+        }
         flushMissed();
         terminal = params.turn.status === "completed" ? { type: "turn.completed" } : { type: "turn.failed", error: params.turn.error };
         if (!pending.size) finish(terminal);
       } else if (params.turnId === turnId && (method === "item/started" || method === "item/completed") && isRecord(params.item)) {
         const item = params.item;
+        if (compact && method === "item/completed" && item.type === "contextCompaction") compacted = true;
         if (method === "item/completed" && item.type === "agentMessage" && item.delivery === "async" && askAsync(item)) return;
         const types: Record<string, string> = { agentMessage: "agent_message", commandExecution: "command_execution", fileChange: "file_change", mcpToolCall: "mcp_tool_call", webSearch: "web_search" };
         const type = types[String(item.type)];
@@ -289,7 +302,7 @@ export function codexLive(stdin: Writable, stdout: Readable, first: string, emit
     // 이미 열린 세션이다. 앞 차례와 겹치지 않는 번호로 다음 차례만 시작한다.
     startId = ++seq;
     emit({ type: "thread.started", thread_id: threadId });
-    send({ id: startId, method: "turn/start", params: { threadId, input, effort } });
+    verifyOrStart();
   }
   return forward;
 }

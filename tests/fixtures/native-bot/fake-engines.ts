@@ -71,6 +71,13 @@ if (args[0] === "app-server") {
       cwd = params.cwd ?? "";
       emit({ id, result: { thread: { id: threadId } } });
     }
+    if (request.method === "thread/compact/start") {
+      if (!threadId || params.threadId !== threadId || params.input) fail("wrong compact request");
+      emit({ id, result: {} });
+      emit({ method: "turn/started", params: { threadId, turn: { id: turnId } } });
+      item({ id: "compact", type: "contextCompaction" });
+      emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
+    }
     if (request.method === "turn/start") {
       if (params.threadId !== threadId) fail("wrong thread");
       // late: 앞 차례의 글이 다음 차례가 시작된 뒤에야 온다. 다음 차례의 답에 섞이면 안 된다.
