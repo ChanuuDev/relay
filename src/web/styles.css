@@ -411,18 +411,9 @@ html[data-titlebar] [data-shell="popout"] :is(.desktop-menu, .material-menu, [ro
   html[data-native-glass] .window[data-popout] .material-chrome { background: var(--native-glass-fill); backdrop-filter: none; transition: background-color .2s ease-out; }
   html[data-native-glass]:not([data-titlebar="tauri"]) .window[data-popout]:not([data-focused]) .material-chrome { background: var(--native-glass-dim); }
 }
-/* Windows가 창 뒤를 흐려 주지 않는 PC(data-desktop-glass, desktop-tauri/src/bridge.js): 이 PC의 바탕화면을 창 자리에 맞춰 깐다.
-   그림은 이미 흐려져 있고, 물들임은 운영체제의 아크릴과 같은 농도다. */
-.desktop-glass { display: none; position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; animation: desktop-glass-in .3s ease-out; }
-.desktop-glass[data-leaving] { z-index: -2; opacity: 0; transition: opacity .3s ease-in; }
-.desktop-glass > div { position: absolute; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
-.desktop-glass img { position: absolute; max-width: none; }
-.desktop-glass::after { content: ""; position: absolute; inset: 0; background: rgba(255, 255, 255, .44); }
-.dark .desktop-glass::after { background: rgba(22, 22, 26, .44); }
-@keyframes desktop-glass-in { from { opacity: 0; } }
-@media not (prefers-reduced-transparency: reduce) {
-  html[data-native-glass]:not([data-app-glass]) > .desktop-glass { display: block; }
-}
+/* 흐림이 없는 창에서는 뒤쪽 글자와 겹쳐도 읽을 수 있게 물들임만 진하게 한다. */
+html[data-clear-glass] { --native-glass-fill: rgba(255, 255, 255, .72); --native-glass-dim: rgba(255, 255, 255, .8); }
+html.dark[data-clear-glass] { --native-glass-fill: rgba(22, 22, 26, .72); --native-glass-dim: rgba(22, 22, 26, .8); }
 
 /* 창 상단바와 조작 버튼 */
 .titlebar { display: flex; align-items: center; flex: none; gap: var(--titlebar-gap); min-height: var(--titlebar-height); padding: 0 var(--titlebar-inset-end) 0 var(--titlebar-inset-start); border-bottom: 1px solid var(--border); user-select: none; }

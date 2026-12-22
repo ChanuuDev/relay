@@ -69,10 +69,7 @@ if (action === "dismiss") {
   assert(symbols.GetWindowRect(hwnd, ptr(rect)));
   console.log(JSON.stringify([rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]]));
 } else if (action === "visible") console.log(Number(!!symbols.IsWindowVisible(hwnd)));
-else if (action === "move") {
-  // 크기·차례·초점은 두고 자리만 옮긴다.
-  assert(symbols.SetWindowPos(hwnd, 0, Number(process.argv[5]), Number(process.argv[6]), 0, 0, 0x15));
-} else if (action === "move-max-close") {
+else if (action === "move-max-close") {
   assert(symbols.SetWindowPos(hwnd, 0, 90, 85, 760, 580, 4));
   symbols.ShowWindow(hwnd, 3);
   assert(symbols.IsZoomed(hwnd));

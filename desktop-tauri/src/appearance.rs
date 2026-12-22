@@ -1,4 +1,4 @@
-use crate::{check_origin, role};
+use crate::{backdrop, check_origin, role};
 use tauri::WebviewWindow;
 use windows::Win32::{Foundation::HWND, Graphics::Dwm::*, UI::Controls::MARGINS};
 use windows::{
@@ -116,9 +116,8 @@ pub fn initialize(window: &WebviewWindow) {
     // 같더라도 새 프레임에 효과를 다시 설정한다.
     let system = !persistent(hwnd) && glass(hwnd);
     let dark = get(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE).map_or(true, |v| v != 0);
-    if persistent(hwnd) {
-        let _ = unsafe { RemovePropW(hwnd, w!("Relay.PersistentGlass")) };
-    }
+    // 프레임을 바꿀 때 단색 아크릴이 남지 않도록 속성을 지우기 전에 효과도 걷는다.
+    accent(hwnd, None);
     set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE.0 as u32);
     extend(hwnd);
     switch_glass(hwnd, dark, system);
@@ -129,6 +128,15 @@ pub fn initialize(window: &WebviewWindow) {
 fn switch_glass(hwnd: HWND, dark: bool, system: bool) {
     let transient = DWMSBT_TRANSIENTWINDOW.0 as u32;
     let current = get(hwnd, DWMWA_SYSTEMBACKDROP_TYPE);
+    // Tauri가 이미 투명하게 만든 창이다. 단색을 그리는 두 배경을 모두 끄면
+    // Windows가 WebView의 반투명 영역을 바로 뒤에 있는 창과 합성한다.
+    if backdrop::unavailable() {
+        accent(hwnd, None);
+        if current == Some(transient) {
+            set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE.0 as u32);
+        }
+        return;
+    }
     if system && current.is_some() {
         if !persistent(hwnd) && current == Some(transient) {
             return;
@@ -183,8 +191,9 @@ pub fn appearance(
         (None, None) => {}
         _ => return Err("appearance"),
     }
+    let blurred = eligible && glass(hwnd);
     Ok(
-        serde_json::json!({"glass":eligible && glass(hwnd),"persistent":persistent(hwnd),"maximized":window.is_maximized().unwrap_or(false),
+        serde_json::json!({"glass":blurred,"clear":eligible && !blurred,"persistent":persistent(hwnd),"maximized":window.is_maximized().unwrap_or(false),
         "shown":window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false),
         "dark":get(hwnd,DWMWA_USE_IMMERSIVE_DARK_MODE).map(|v|v!=0),
         "caption":get(hwnd,DWMWA_CAPTION_COLOR),"text":get(hwnd,DWMWA_TEXT_COLOR)}),

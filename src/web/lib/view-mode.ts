@@ -31,9 +31,9 @@ export function useAppGlass() {
   useEffect(() => { window.addEventListener("storage", followViewMode); return () => window.removeEventListener("storage", followViewMode); }, []);
 }
 
-const followDesktopGlass = (change: () => void) => { window.addEventListener("relay:desktop-glass", change); return () => window.removeEventListener("relay:desktop-glass", change); };
-/** Windows가 창 뒤를 흐려 주지 않아 이 PC의 바탕화면을 대신 비추고 있는가(desktop-tauri/src/bridge.js). */
-export const useDesktopGlass = () => useSyncExternalStore(followDesktopGlass, () => document.documentElement.hasAttribute("data-desktop-glass"));
+const followClearGlass = (change: () => void) => { window.addEventListener("relay:clear-glass", change); return () => window.removeEventListener("relay:clear-glass", change); };
+/** Windows 아크릴을 쓸 수 없어 실제 창 뒤를 흐림 없이 비추는 상태. */
+export const useClearGlass = () => useSyncExternalStore(followClearGlass, () => document.documentElement.hasAttribute("data-clear-glass"));
 
 /** 모바일 화면의 투명도 줄이기. 색상과 달리 모바일에서만 쓰고, 색상 기본값 복원으로 바뀌지 않는다. */
 export const SOLID_KEY = "relay-solid";

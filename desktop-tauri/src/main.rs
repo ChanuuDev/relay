@@ -259,7 +259,6 @@ fn create_from(
         dock::install_frame(&window)?;
     }
     appearance::initialize(&window);
-    backdrop::follow(&window);
     #[cfg(debug_assertions)]
     if !trial.live && env::var_os("RELAY_TRIAL_ERASE").is_some() {
         appearance::probe_erase(&window);
