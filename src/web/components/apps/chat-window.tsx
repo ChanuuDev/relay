@@ -8,6 +8,7 @@ import { ChatSections, useChatOrder, type ChatDrag } from "./chat-sections";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible";
 import { onIntent, openApp } from "../../lib/app-intent";
 import { browserMode } from "../../lib/browser-mode";
 import { touchScreen } from "../../lib/touch";
@@ -309,35 +310,38 @@ function BotGroup({ group, open, activeThread, drafting, drag }: { group: ChatGr
   const working = threads.some((thread) => thread.state === "working");
   const asking = threads.some((thread) => thread.asking);
   const relayBot = bot.adapterId === NATIVE_ADAPTER && !missing;
-  const listId = `chat-threads-${bot.adapterId}-${bot.id}`.replace(/[^A-Za-z0-9_-]/g, "_");
-  return <li className="chat-bot" data-open={open ? "" : undefined} data-missing={missing ? "" : undefined} data-status={bot.status}>
-    <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row}>
-      <button type="button" className="chat-bot-toggle" {...drag.handle} aria-expanded={open} aria-controls={listId} onClick={() => useChat.getState().toggle(bot.id)}
-        data-tooltip={missing ? "봇 목록에 없는 봇입니다. 지난 채팅은 볼 수 있습니다." : bot.description || bot.name}>
-        <BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={22} />
-        <span className="chat-bot-name">{bot.name}{bot.deviceName && <small className="chat-device" title={bot.deviceName}>{bot.deviceName}</small>}</span>
-        {asking ? <AskingMark /> : working && <span className="chat-dot" data-state="working" aria-label="생각 중..." />}
-        {bot.status === "paused" && <span className="chat-bot-tag">{relayBot ? "꺼짐" : "일시 중지"}</span>}
-        {(missing || bot.status === "offline") && <span className="chat-dot" data-state="warn" role="img" aria-label="에이전트 연결 확인" data-tooltip={missing ? "봇을 찾을 수 없습니다" : `${bot.agent || bot.name} 실행 상태를 확인하세요`} />}
-        <ChevronDown className="chat-bot-chevron" aria-hidden="true" />
-      </button>
-      {relayBot && canConfigureBots && <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${bot.name} 설정`} data-tooltip="봇 설정: 권한·폴더·성격·기억·예약" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
-      {!missing && <button type="button" className="chat-new" aria-label={`${withParticle(bot.name, "과", "와")} 새 채팅`} data-tooltip="새 채팅" onClick={() => useChat.getState().draft(bot)}>
-        <SquarePen aria-hidden="true" /><span>새 채팅</span>
-      </button>}
-    </div>
-    {open && <ul className="chat-threads" id={listId} aria-label={`${withParticle(bot.name, "과", "와")}의 지난 채팅`}>
-      {threads.length ? threads.map((thread) => <li key={thread.id}>
-        <button type="button" className="chat-thread" aria-current={thread.id === activeThread ? "true" : undefined} data-state={thread.state}
-          onClick={() => useChat.getState().select(thread.id)} data-tooltip={thread.preview || thread.title}>
-          <span className="chat-thread-title">{thread.title}</span>
-          {thread.state === "idle" ? <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>
-            : thread.asking ? <AskingMark />
-            : <span className="chat-dot" data-state={thread.state} aria-label={thread.state === "working" ? "생각 중..." : "실패"} />}
-        </button>
-      </li>) : <li className="chat-threads-empty">아직 채팅이 없습니다</li>}
-    </ul>}
-  </li>;
+  return <Collapsible asChild open={open} onOpenChange={() => useChat.getState().toggle(bot.id)}>
+    <li className="chat-bot" data-missing={missing ? "" : undefined} data-status={bot.status}>
+      <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row}>
+        <CollapsibleTrigger className="chat-bot-toggle" {...drag.handle}
+          data-tooltip={missing ? "봇 목록에 없는 봇입니다. 지난 채팅은 볼 수 있습니다." : bot.description || bot.name}>
+          <BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={22} />
+          <span className="chat-bot-name">{bot.name}{bot.deviceName && <small className="chat-device" title={bot.deviceName}>{bot.deviceName}</small>}</span>
+          {asking ? <AskingMark /> : working && <span className="chat-dot" data-state="working" aria-label="생각 중..." />}
+          {bot.status === "paused" && <span className="chat-bot-tag">{relayBot ? "꺼짐" : "일시 중지"}</span>}
+          {(missing || bot.status === "offline") && <span className="chat-dot" data-state="warn" role="img" aria-label="에이전트 연결 확인" data-tooltip={missing ? "봇을 찾을 수 없습니다" : `${bot.agent || bot.name} 실행 상태를 확인하세요`} />}
+          <ChevronDown className="chat-bot-chevron" aria-hidden="true" />
+        </CollapsibleTrigger>
+        {relayBot && canConfigureBots && <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${bot.name} 설정`} data-tooltip="봇 설정: 권한·폴더·성격·기억·예약" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
+        {!missing && <button type="button" className="chat-new" aria-label={`${withParticle(bot.name, "과", "와")} 새 채팅`} data-tooltip="새 채팅" onClick={() => useChat.getState().draft(bot)}>
+          <SquarePen aria-hidden="true" /><span>새 채팅</span>
+        </button>}
+      </div>
+      <CollapsibleContent>
+        <ul className="chat-threads" aria-label={`${withParticle(bot.name, "과", "와")}의 지난 채팅`}>
+          {threads.length ? threads.map((thread) => <li key={thread.id}>
+            <button type="button" className="chat-thread" aria-current={thread.id === activeThread ? "true" : undefined} data-state={thread.state}
+              onClick={() => useChat.getState().select(thread.id)} data-tooltip={thread.preview || thread.title}>
+              <span className="chat-thread-title">{thread.title}</span>
+              {thread.state === "idle" ? <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>
+                : thread.asking ? <AskingMark />
+                : <span className="chat-dot" data-state={thread.state} aria-label={thread.state === "working" ? "생각 중..." : "실패"} />}
+            </button>
+          </li>) : <li className="chat-threads-empty">아직 채팅이 없습니다</li>}
+        </ul>
+      </CollapsibleContent>
+    </li>
+  </Collapsible>;
 }
 
 /** 하려던 일이 되지 않은 까닭. 채팅을 고르지 않았을 때도 보인다. */

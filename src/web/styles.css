@@ -246,6 +246,15 @@ html:not([data-mobile-shell]) :is(.inventory, .botset-pane) [data-slot="select-t
 [data-slot="alert"] { margin: 12px; width: auto; background: var(--background); }
 [data-slot="badge"] { height: calc(1em + 9px); padding: 0 8px; line-height: 1; font-size: var(--fs-11); font-weight: 500; }
 
+/* Collapsible은 내용의 실제 높이로 접고 펼친다. 닫기 애니메이션이 끝나면 Radix가 내용을 제거한다. */
+[data-slot="collapsible-content"] { overflow: hidden; }
+@keyframes relay-expand { from { height: 0; opacity: 0; } to { height: var(--radix-collapsible-content-height); opacity: 1; } }
+@keyframes relay-collapse { from { height: var(--radix-collapsible-content-height); opacity: 1; } to { height: 0; opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="collapsible-content"][data-state="open"] { animation: relay-expand .2s ease-out; }
+  [data-slot="collapsible-content"][data-state="closed"] { animation: relay-collapse .2s ease-in-out; }
+}
+
 /* ── 데스크톱 셸 ─────────────────────────────────────────── */
 .desktop { position: fixed; inset: 0; overflow: hidden; }
 .wallpaper { position: absolute; inset: 0; z-index: 0; pointer-events: none; background: linear-gradient(180deg, var(--wp-sky-1) 0%, var(--wp-sky-2) 55%, var(--wp-glow) 100%);
@@ -4232,7 +4241,8 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-sidebar { --chat-thread-height: calc(var(--fs-12) + 17px); flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .chat-sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 10px 4px 16px; flex-shrink: 0;
   font-size: var(--fs-11); font-weight: 600; letter-spacing: .02em; color: var(--glass-text-muted); }
-.chat-sidebar-head > [data-slot="collapsible-trigger"] { display: flex; align-items: center; align-self: stretch; flex: 1; min-height: 26px; gap: 6px; cursor: pointer; }
+.chat-sections .chat-sidebar-head { height: var(--chat-head-height); padding: 0 10px 0 14px; }
+.chat-sidebar-head > [data-slot="collapsible-trigger"] { display: flex; align-items: center; align-self: stretch; flex: 1; min-height: 26px; gap: 6px; cursor: pointer; transition: color .15s ease-out; }
 .chat-sidebar-head > button:is(:hover, :focus-visible) { color: var(--foreground); }
 .chat-sidebar-head > button > svg { width: 14px; height: 14px; transition: rotate .15s ease-out; }
 .chat-sidebar-head > button[data-state="open"] > svg { rotate: 90deg; }
@@ -4258,7 +4268,7 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-bot[data-missing] .chat-bot-name, .chat-bot[data-status="paused"] .chat-bot-name { color: var(--glass-text-muted); }
 .chat-bot-tag { flex-shrink: 0; padding: 1px 6px; border-radius: 999px; background: var(--glass-control-fill); font-size: var(--fs-10); font-weight: 500; color: var(--glass-text-muted); }
 .chat-bot-chevron { width: 14px; height: 14px; color: var(--glass-text-muted); transform: rotate(-90deg); transition: transform .2s ease-out; }
-.chat-bot[data-open] .chat-bot-chevron { transform: none; }
+.chat-bot[data-state="open"] .chat-bot-chevron { transform: none; }
 .chat-new { display: inline-flex; align-items: center; gap: 4px; height: calc(1em + 13px); margin-right: 4px; padding: 0 9px 0 7px; flex-shrink: 0; border: none; border-radius: 999px;
   background: transparent; color: var(--glass-text-muted); font-size: var(--fs-11); font-weight: 500; white-space: nowrap;
   transition: background-color .15s ease-out, color .15s ease-out; }
@@ -4289,10 +4299,9 @@ form.files-path { flex: 1; min-width: 0; }
 :root[data-mobile-shell] .bot-profile-actions button, :root[data-mobile-shell] .bot-profile-dialog :is(input, button) { min-height: 44px; }
 :root[data-mobile-shell] .planner-dialog.bot-profile-dialog { padding-bottom: calc(16px + var(--m-safe-bottom)); }
 
-.chat-threads { list-style: none; margin: 2px 0 6px; padding: 0 0 0 18px; animation: chat-unfold .2s ease-out;
+.chat-threads { list-style: none; margin: 2px 0 6px; padding: 0 0 0 18px;
   background: linear-gradient(var(--border), var(--border)) 18px center / 1px calc(100% - 8px) no-repeat; }
-.chat-space > .chat-threads { max-height: calc(8 * var(--chat-thread-height)); overflow-y: auto; }
-@keyframes chat-unfold { from { opacity: 0; transform: translateY(-4px); } }
+.chat-space .chat-threads { max-height: calc(8 * var(--chat-thread-height)); overflow-y: auto; }
 .chat-thread { display: flex; align-items: center; gap: 8px; width: 100%; height: var(--chat-thread-height); padding: 0 8px 0 12px; border: none; border-radius: 8px;
   background: transparent; color: var(--foreground); font-size: var(--fs-12); text-align: left; transition: background-color .15s ease-out; }
 .chat-thread:hover { background: var(--glass-control-fill); }
@@ -4340,12 +4349,16 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-panel-button[aria-expanded="true"] { color: var(--foreground); }
 .chat-panel-button[data-asking]::after { content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--system-orange, #ff9f0a); box-shadow: 0 0 0 2px var(--background); }
 .chat-sidebar:focus { outline: none; }
-.chat-sections { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0,1fr); align-content: start; overflow-y: auto; }
+.chat-sections { --chat-head-height: 44px; display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0,1fr); align-content: start; overflow-y: auto; }
 .chat-sections > section { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-.chat-sections [data-slot="collapsible-content"]:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-sections:not(:has(.chat-divider:active)) { transition: grid-template-rows .2s ease-in-out; }
+}
+/* 영역의 높이는 그리드가 정하고 본문은 그 안에서 남은 높이만 채운다. */
+.chat-sections > section > [data-slot="collapsible-content"]:not([hidden]) { display: flex; flex-direction: column; flex: 1 1 0px; min-height: 0; }
 .chat-sections .chat-spaces { max-height: none; flex: 1; }
 .chat-sections .chat-empty-side, .chat-sections .chat-spaces-empty { min-height: 0; overflow-y: auto; justify-content: safe center; }
-.chat-divider { display: grid; align-items: center; cursor: row-resize; touch-action: none; user-select: none; }
+.chat-divider { position: relative; z-index: 1; height: 8px; align-self: center; display: grid; align-items: center; cursor: row-resize; touch-action: none; user-select: none; }
 .chat-divider::before { content: ""; height: 1px; background: var(--glass-border, var(--border)); }
 .chat-divider[aria-hidden] { pointer-events: none; cursor: default; }
 .chat-divider[role="separator"]:is(:hover,:focus-visible,:active)::before { height: 2px; background: var(--primary); }
@@ -5273,6 +5286,7 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 /* 손가락으로 누르는 화면: 누르는 자리를 키우고, 글 쓰는 칸은 16px 이상으로 둔다(작으면 iOS가 화면을 확대한다). */
 @media (pointer: coarse) {
   .chat-sidebar-head { padding-top: 10px; font-size: var(--fs-12); }
+  .chat-sections { --chat-head-height: 48px; }
   .chat-icon-button { width: 36px; height: 36px; border-radius: 10px; }
   .chat-icon-button svg { width: 17px; height: 17px; }
   .chat-bot + .chat-bot { margin-top: 4px; }
@@ -5308,7 +5322,7 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .chat-ask-actions [data-slot="button"] { height: 38px; padding-inline: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chat-msg, .chat-threads, .chat-jump, .chat-notice, .chat-away > svg { animation: none; }
+  .chat-msg, .chat-jump, .chat-notice, .chat-away > svg { animation: none; }
   .chat-typing i { animation: none; }
   .chat-dot[data-state="working"] { animation-duration: 2.4s; }
 }
@@ -5565,6 +5579,9 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
 .botset-card > [data-slot="collapsible-content"] { padding-inline: 16px; }
 .botset-card > [data-slot="collapsible-trigger"] > svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--muted-foreground); transition: rotate .15s ease-out; }
 .botset-card > [data-slot="collapsible-trigger"][data-state="open"] > svg { rotate: 90deg; }
+@media (prefers-reduced-motion: reduce) {
+  .chat-sections, [data-slot="collapsible-trigger"] > svg, .chat-sidebar-head > [data-slot="collapsible-trigger"] { transition-property: none !important; }
+}
 .botset-card > [data-slot="collapsible-trigger"] > strong { flex-shrink: 0; font-size: var(--fs-13); font-weight: 600; }
 .botset-card > [data-slot="collapsible-trigger"] > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: var(--fs-12); color: var(--muted-foreground); }
 .botset-card > [data-slot="collapsible-trigger"]:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }

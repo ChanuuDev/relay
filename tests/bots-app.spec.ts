@@ -194,11 +194,20 @@ test("Bots: 기본 스킬과 MCP 서버를 키보드로 펼치고 접어도 입�
   const skill = panel.getByRole("button", { name: "기본 스킬 보기" });
   await panel.getByRole("tab", { name: "성격" }).click();
   await expect(skill).toHaveAttribute("aria-expanded", "false");
+  const motion = await skill.evaluateHandle((button) => {
+    const states: string[] = [];
+    button.parentElement!.addEventListener("animationstart", (event) => {
+      const content = event.target as HTMLElement;
+      if (content.dataset.slot === "collapsible-content") states.push(content.dataset.state!);
+    });
+    return states;
+  });
   await skill.press("Enter");
   await expect(panel.locator(".botset-base-skill pre")).toBeVisible();
   await shot(page, "bots-skill-open");
   await skill.press("Space");
   await expect(panel.locator(".botset-base-skill pre")).toBeHidden();
+  expect(await motion.jsonValue()).toEqual(["open", "closed"]);
   await expect(skill).toBeFocused();
 
   await panel.getByRole("tab", { name: "설정" }).click();

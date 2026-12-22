@@ -3,6 +3,7 @@ import { Dialog } from "radix-ui";
 import { Check, ChevronDown, FolderInput, FolderOpen, Inbox, Layers, Plus, Settings2, SquarePen, Trash2, TriangleAlert, Users, X } from "lucide-react";
 import { MAX_SPACE_NAME, NATIVE_BOT_ENGINE_LABELS, type ChatSpace } from "@relay/core";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { browserMode } from "../../lib/browser-mode";
 import { ChatError, useChat, type ChatThread } from "../../lib/chat";
@@ -34,35 +35,38 @@ export function SpaceSection({ activeThread, activeSpace }: { activeThread: stri
 
 function SpaceGroup({ space, threads, open, activeThread, drafting, drag }: { space: ChatSpace; threads: ChatThread[]; open: boolean; activeThread: string | null; drafting: boolean; drag: ChatDrag }) {
   const working = threads.some((thread) => thread.state === "working"), asking = threads.some((thread) => thread.asking);
-  const listId = `chat-space-${space.id}`.replace(/[^A-Za-z0-9_-]/g, "_");
   const folder = workDirText(space);
-  return <li className="chat-bot chat-space" data-open={open ? "" : undefined} data-space={space.id}>
-    <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row}>
-      <button type="button" className="chat-bot-toggle" {...drag.handle} aria-expanded={open} aria-controls={listId} onClick={() => useSpaces.getState().toggle(space.id)}
-        data-tooltip={[space.name, folder ? `작업 디렉토리: ${folder}` : null, space.bots.length ? `배치된 봇: ${space.bots.map((bot) => bot.name).join(", ")}` : "배치된 봇 없음"].filter(Boolean).join("\n")}>
-        <span className="chat-space-mark" aria-hidden="true"><Layers /></span>
-        <span className="chat-bot-name">{space.name}</span>
-        {asking ? <AskingMark /> : working && <span className="chat-dot" data-state="working" aria-label="생각 중..." />}
-        {space.workDirIssue && <span className="chat-bot-tag" data-tone="warn" data-tooltip={space.workDirIssue.message}>폴더 확인</span>}
-        <ChevronDown className="chat-bot-chevron" aria-hidden="true" />
-      </button>
-      <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${space.name} 스페이스 설정`} data-tooltip="스페이스 설정: 이름·작업 디렉토리" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}><Settings2 aria-hidden="true" /></button>
-      <button type="button" className="chat-new" aria-label={`${space.name} 스페이스에서 새 채팅`} data-tooltip="새 채팅" onClick={() => useChat.getState().openSpace(space.id)}>
-        <SquarePen aria-hidden="true" /><span>새 채팅</span>
-      </button>
-    </div>
-    {open && <ul className="chat-threads" id={listId} aria-label={`${space.name} 스페이스의 채팅`}>
-      {threads.length ? threads.map((thread) => <li key={thread.id}>
-        <button type="button" className="chat-thread" aria-current={thread.id === activeThread ? "true" : undefined} data-state={thread.state}
-          onClick={() => useChat.getState().select(thread.id)} data-tooltip={`${thread.preview || thread.title}\n${thread.targetName}`}>
-          <span className="chat-thread-title">{thread.title}</span>
-          {thread.state === "idle" ? <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>
-            : thread.asking ? <AskingMark />
-            : <span className="chat-dot" data-state={thread.state} aria-label={thread.state === "working" ? "생각 중..." : "실패"} />}
+  return <Collapsible asChild open={open} onOpenChange={() => useSpaces.getState().toggle(space.id)}>
+    <li className="chat-bot chat-space" data-space={space.id}>
+      <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row}>
+        <CollapsibleTrigger className="chat-bot-toggle" {...drag.handle}
+          data-tooltip={[space.name, folder ? `작업 디렉토리: ${folder}` : null, space.bots.length ? `배치된 봇: ${space.bots.map((bot) => bot.name).join(", ")}` : "배치된 봇 없음"].filter(Boolean).join("\n")}>
+          <span className="chat-space-mark" aria-hidden="true"><Layers /></span>
+          <span className="chat-bot-name">{space.name}</span>
+          {asking ? <AskingMark /> : working && <span className="chat-dot" data-state="working" aria-label="생각 중..." />}
+          {space.workDirIssue && <span className="chat-bot-tag" data-tone="warn" data-tooltip={space.workDirIssue.message}>폴더 확인</span>}
+          <ChevronDown className="chat-bot-chevron" aria-hidden="true" />
+        </CollapsibleTrigger>
+        <button type="button" className="chat-icon-button chat-bot-gear" aria-label={`${space.name} 스페이스 설정`} data-tooltip="스페이스 설정: 이름·작업 디렉토리" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}><Settings2 aria-hidden="true" /></button>
+        <button type="button" className="chat-new" aria-label={`${space.name} 스페이스에서 새 채팅`} data-tooltip="새 채팅" onClick={() => useChat.getState().openSpace(space.id)}>
+          <SquarePen aria-hidden="true" /><span>새 채팅</span>
         </button>
-      </li>) : <li className="chat-threads-empty">아직 채팅이 없습니다</li>}
-    </ul>}
-  </li>;
+      </div>
+      <CollapsibleContent>
+        <ul className="chat-threads" aria-label={`${space.name} 스페이스의 채팅`}>
+          {threads.length ? threads.map((thread) => <li key={thread.id}>
+            <button type="button" className="chat-thread" aria-current={thread.id === activeThread ? "true" : undefined} data-state={thread.state}
+              onClick={() => useChat.getState().select(thread.id)} data-tooltip={`${thread.preview || thread.title}\n${thread.targetName}`}>
+              <span className="chat-thread-title">{thread.title}</span>
+              {thread.state === "idle" ? <span className="chat-thread-time">{agoOf(thread.lastMessageAt)}</span>
+                : thread.asking ? <AskingMark />
+                : <span className="chat-dot" data-state={thread.state} aria-label={thread.state === "working" ? "생각 중..." : "실패"} />}
+            </button>
+          </li>) : <li className="chat-threads-empty">아직 채팅이 없습니다</li>}
+        </ul>
+      </CollapsibleContent>
+    </li>
+  </Collapsible>;
 }
 
 /** 스페이스 창들. 채팅 창과 Messenger 창이 함께 둔다. */

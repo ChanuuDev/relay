@@ -21,6 +21,50 @@ async function open(page: Page) {
 const threads = async () => (await api<{ items: Array<{ id: string; spaceId?: string; targetName: string; title: string }> }>("/api/v1/chats")).items;
 const spaces = async () => (await api<{ supported?: boolean; items: Array<{ id: string; name: string; workDir: string | null; workDirName: string | null; bots: Array<{ name: string }>; workDirIssue?: { kind: string } }> }>("/api/v1/chats/spaces")).items;
 
+test("채팅 영역은 양방향으로 움직이고 접힌 제목과 도구가 가운데 정렬된다", async ({ page }) => {
+  const { chat, errors } = await open(page);
+  const sections = chat.locator(".chat-sections");
+  const bots = sections.getByRole("button", { name: "봇 목록", exact: true });
+  const recent = sections.getByRole("button", { name: "최근 대화", exact: true });
+  await expect(sections.locator("section")).toHaveCount(3);
+  await recent.click();
+  await bots.click();
+  const closed = sections.locator('section[data-state="closed"]');
+  await expect(closed).toHaveCount(2);
+  await expect(closed.locator('[data-slot="collapsible-content"]:visible')).toHaveCount(0);
+  const layout = await closed.evaluateAll((rows) => rows.map((row) => {
+    const box = row.getBoundingClientRect();
+    const offsets = Array.from(row.querySelectorAll(".chat-sidebar-head button"), (button) => {
+      const rect = button.getBoundingClientRect();
+      return Math.abs(rect.top + rect.height / 2 - box.top - box.height / 2);
+    });
+    return { height: box.height, offset: Math.max(...offsets) };
+  }));
+  expect(layout[0]!.height).toBe(layout[1]!.height);
+  expect(Math.max(...layout.map((row) => row.offset))).toBeLessThan(1);
+  for (const show of [true, false]) {
+    const frames = await bots.evaluate(async (button: HTMLButtonElement) => {
+      const row = button.closest("section")!;
+      const heights = [row.clientHeight];
+      button.click();
+      await new Promise(requestAnimationFrame);
+      const animations = row.parentElement!.getAnimations({ subtree: true });
+      await Promise.all(animations.map((animation) => animation.finished.catch(() => {})));
+      heights.push(row.clientHeight);
+      return { heights, grid: animations.some((a) => a instanceof CSSTransition && a.transitionProperty === "grid-template-rows") };
+    });
+    expect(frames.grid).toBe(true);
+    expect(frames.heights[1]! > frames.heights[0]!).toBe(show);
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await recent.click();
+  await expect(sections.locator(".chat-recent")).toBeVisible();
+  const motion = await sections.evaluate((el) => el.getAnimations({ subtree: true }).map((animation) =>
+    animation instanceof CSSTransition ? animation.transitionProperty : (animation as CSSAnimation).animationName));
+  expect(motion.filter((name) => ["grid-template-rows", "rotate", "relay-collapse", "relay-expand"].includes(name))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("사이드바에서 스페이스별 8행을 스크롤하고 목록 순서와 접힘을 기억한다", async ({ page }) => {
   for (const name of ["개발", "기획"]) {
     await api("/api/v1/bots/native", { name: name + " 봇", level: "work", projectPaths: [] });
@@ -50,7 +94,7 @@ test("사이드바에서 스페이스별 8행을 스크롤하고 목록 순서�
   for (const row of await chat.locator(".chat-space .chat-bot-toggle").all()) await row.click();
   await toggle("봇 목록").click();
   const spaceRows = chat.locator(".chat-space .chat-bot-toggle");
-  const botRows = chat.locator(".chat-bot:not(.chat-space) .chat-bot-toggle");
+  const botRows = chat.locator(".chat-bot:not(.chat-space) .chat-bot-toggle").filter({ hasText: /^(개발|기획) 봇/ });
   await expect(botRows).toHaveCount(2);
   const spaceNames = await spaceRows.allTextContents(), botNames = await botRows.allTextContents();
   await spaceRows.first().dragTo(spaceRows.last());

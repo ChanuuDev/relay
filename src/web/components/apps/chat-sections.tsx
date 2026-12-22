@@ -136,8 +136,12 @@ export function ChatSections({ spaces, spaceTools, bots, botTools, recent }: {
         save(e.key === "Home" ? defaults : move(sizes, e.key === "ArrowUp" ? -16 : 16, height()));
       }} />;
   }
-  const rows = visible.map((i) => open.includes(i) ? `minmax(72px, ${sizes[i]}fr)` : "max-content");
-  return <div ref={root} className="chat-sections" style={{ gridTemplateRows: rows.join(" 8px ") }}>
+  // 마지막 영역까지 접을 때도 같은 수의 트랙 사이에서 높이를 보간한다.
+  const rows = visible.map((i) => open.includes(i)
+    ? `minmax(72px, ${sizes[i]}fr)`
+    : "minmax(var(--chat-head-height), 0fr)");
+  const rest = open.length ? "0fr" : "100fr";
+  return <div ref={root} className="chat-sections" style={{ gridTemplateRows: rows.join(" 0px ") + " " + rest }}>
     {visible.map((i) => {
       const { id, label, tools, content } = sections[i]!;
       return <Fragment key={id}>
