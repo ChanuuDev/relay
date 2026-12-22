@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { say } from "./feedback";
 
 /** 크게 볼 그림 한 장. */
-export type Picture = { src: string; name: string };
+export type Picture = { src: string; name: string; draft?: string | null };
 /** 채팅에서 이미지를 오른쪽 클릭했을 때 띄우는 팝오버 정보. */
 export type PictureMenu = { picture: Picture; x: number; y: number };
 

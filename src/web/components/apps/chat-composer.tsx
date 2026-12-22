@@ -47,7 +47,7 @@ type ComposerState = {
   add(key: string, items: ChatAttachment[]): void;
   /** 보낸 글과 첨부만 걷는다. 보내는 동안 고쳐 쓴 글과 새로 붙인 것은 남긴다. */
   settle(key: string, text: string, attachments: readonly ChatAttachment[]): void;
-  upload(key: string, files: File[]): Promise<void>;
+  upload(key: string, files: File[]): Promise<boolean>;
 };
 /** 보내기 전의 첨부. 입력창의 `+`·붙여넣기와 대화 자리의 끌어 놓기가 함께 쓴다. */
 export const useComposer = create<ComposerState>((set, get) => ({
@@ -77,10 +77,14 @@ export const useComposer = create<ComposerState>((set, get) => ({
     keep(key);
   },
   async upload(key, files) {
-    if (!files.length) return;
+    if (!files.length) return false;
     const bump = (delta: number) => set((state) => ({ uploading: { ...state.uploading, [key]: Math.max(0, (state.uploading[key] ?? 0) + delta) } }));
     bump(files.length);
-    try { get().add(key, await uploadAttachments(files)); } finally { bump(-files.length); }
+    try {
+      const items = await uploadAttachments(files);
+      get().add(key, items);
+      return items.length === files.length && items.every((item) => get().attached[key]?.some((entry) => attachmentKey(entry) === attachmentKey(item)));
+    } finally { bump(-files.length); }
   },
 }));
 
@@ -355,7 +359,7 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
       <ChatEditor ref={editor} value={text} label="보낼 말" placeholder={placeholder} marks={tokens} maxLength={100_000} onChange={change} onCaret={setCaret} onKey={onKey} onSubmit={() => void submit()} onFiles={onFiles}
         attributes={trigger ? { "aria-autocomplete": "list", "aria-controls": listId, "aria-expanded": "true", "aria-activedescendant": activeId ?? undefined } : undefined} />
       <div className="chat-tools">
-        <AttachMenu threadId={threadId} attachments={attachments} onToggle={toggle} onUpload={(files) => void useComposer.getState().upload(draftKey, files)} />
+        <AttachMenu threadId={threadId} attachments={attachments} onToggle={toggle} onUpload={(files) => useComposer.getState().upload(draftKey, files)} />
         {spaceId ? <BotSelect spaceId={spaceId} threadId={threadId} botId={botId} activeBotId={route?.activeBot ?? null} engine={chosenEngine ?? null} chosen={Boolean(route?.chosen)}
           tuned={Boolean(ownBot && (chosenEngine !== ownBot.engine || tune.model || tune.effort))} onPick={pickBot} onEngine={pickBotEngine} onRestore={restoreBot} onClose={focusArea}
           tuning={relayBot && <>

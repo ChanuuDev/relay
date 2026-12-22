@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { openSketch } from "./sketch";
 import { Popover } from "radix-ui";
-import { ArrowLeft, Check, ChevronRight, File as FileIcon, FileText, Folder, FolderOpen, HardDrive, History, Image as ImageIcon, MessagesSquare, Paperclip, Plus, Search, Upload, Workflow, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, File as FileIcon, FileText, Folder, FolderOpen, HardDrive, History, Image as ImageIcon, MessagesSquare, Paperclip, PencilRuler, Plus, Search, Upload, Workflow, X, type LucideIcon } from "lucide-react";
 import { sharedChatImage, chatUploadIdOf, MAX_CHAT_ATTACHMENTS, MAX_CHAT_UPLOAD_BYTES, relativeTime, STATUS_LABELS, type Session } from "@relay/core";
 import { useBlueprints } from "../../lib/blueprint";
 import type { ListData } from "../../lib/queries";
@@ -8,7 +9,7 @@ import { getJson, listUrl, type FileEntry, type Listing, type Places } from "../
 import { childMap, labelOf, pathOf, search, useNotes, visibleRows, type Item } from "../../lib/notes";
 import { imageFilesOf } from "../../lib/note-images";
 import { openBlueprint, openLocalFile, openLocalFolder, openMemo, openSession } from "../../lib/chat-open";
-import { useChat, type ChatAttachment } from "../../lib/chat";
+import { draftKeyOf, useChat, type ChatAttachment } from "../../lib/chat";
 import { useImageMenu, useLightbox } from "../../lib/chat-lightbox";
 import { touchScreen } from "../../lib/touch";
 import { useMobileApp } from "../../mobile/slots";
@@ -62,10 +63,10 @@ function uploadUrl(item: ChatAttachment): string | null {
 }
 
 /** 첨부를 누르면: 올린 그림은 그 자리에서 크게, 메모는 메모 창에서, 파일은 뷰어 창에서, 블루프린트·세션은 그 창에서, 다른 채팅은 이 창에서 연다. */
-export function openAttachment(item: ChatAttachment) {
+export function openAttachment(item: ChatAttachment, draft?: string | null) {
   const say = useChat.getState().say;
   const picture = uploadUrl(item);
-  if (picture) { useLightbox.getState().show({ src: picture, name: item.name }); return; }
+  if (picture) { useLightbox.getState().show({ src: picture, name: item.name, draft }); return; }
   if (item.kind === "blueprint") {
     if (!item.id || !openBlueprint(item.id)) say("블루프린트를 찾지 못했습니다. 지워졌을 수 있습니다.");
     return;
@@ -102,7 +103,7 @@ export function AttachmentChips({ items, onRemove, pending = 0 }: { items: ChatA
       </>;
       return <li key={attachmentKey(item)} className="chat-chip" data-kind={item.kind} data-tooltip={`${ATTACHMENT_LABELS[item.kind]} · ${detail}`}>
         <button type="button" className="chat-chip-open" aria-label={`${ATTACHMENT_LABELS[item.kind]} ${item.name} ${picture ? "크게 보기" : "열기"}`}
-          onClick={() => openAttachment(item)}
+          onClick={(e) => openAttachment(item, e.currentTarget.closest(".chat-layout") ? draftKeyOf(useChat.getState().view) : null)}
           onContextMenu={picture ? (event) => {
             if (document.documentElement.hasAttribute("data-mobile-shell")) return;
             event.preventDefault();
@@ -401,7 +402,7 @@ const TITLES: Record<Exclude<View, "menu">, string> = { notes: "Relay 메모", b
 
 /** 입력창의 `+`. 누르면 위로 팝오버가 떠서 Relay 메모나 이 PC의 파일을 골라 붙인다. */
 export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId }: {
-  attachments: ChatAttachment[]; onToggle: (item: ChatAttachment) => void; onUpload: (files: File[]) => void; disabled?: boolean;
+  attachments: ChatAttachment[]; onToggle: (item: ChatAttachment) => void; onUpload: (files: File[]) => Promise<boolean>; disabled?: boolean;
   /** 지금 채팅. 「다른 채팅」에서 자신은 뺀다. */
   threadId?: string;
 }) {
@@ -425,7 +426,7 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId
 
   return <Popover.Root open={open} onOpenChange={(next) => { setOpen(next); if (next) setView("menu"); }}>
     <Popover.Trigger asChild>
-      <button type="button" className="chat-plus" data-open={open || undefined} aria-label="첨부" data-tooltip="메모·블루프린트·세션·채팅·파일 붙이기" disabled={disabled}><Plus aria-hidden="true" /></button>
+      <button type="button" className="chat-plus" data-open={open || undefined} aria-label="첨부" data-tooltip="메모·블루프린트·세션·채팅·파일·스케치 붙이기" disabled={disabled}><Plus aria-hidden="true" /></button>
     </Popover.Trigger>
     <input ref={picker} type="file" multiple hidden tabIndex={-1} aria-hidden="true"
       onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ""; if (files.length) onUpload(files); }} />
@@ -439,6 +440,15 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId
           {choice("sessions", History, "Relay 세션", "기록된 세션의 요약과 이력을 ID로 전합니다")}
           {choice("chats", MessagesSquare, "다른 채팅", "지난 대화를 기록 파일로 전합니다")}
           <hr className="chat-attach-rule" />
+          <button type="button" className="chat-attach-choice" role="menuitem" disabled={full} onClick={() => {
+            setOpen(false);
+            openSketch({ attach: async (file) => {
+              if (!await onUpload([file])) throw new Error("스케치를 첨부하지 못했습니다. 첨부 한도와 연결을 확인하세요.");
+            } });
+          }}>
+            <span className="chat-attach-icon" data-kind="sketch"><PencilRuler aria-hidden="true" /></span>
+            <span className="chat-attach-text"><strong>스케치 추가</strong><small>직접 그리거나 캡처한 그림 위에 표시합니다</small></span>
+          </button>
           {choice("files", FolderOpen, "파일 탐색기", "이 PC의 파일·폴더를 경로로 전합니다")}
           <button type="button" className="chat-attach-choice" role="menuitem" onClick={() => { setOpen(false); picker.current?.click(); }}>
             <span className="chat-attach-icon" data-kind="upload"><Upload aria-hidden="true" /></span>

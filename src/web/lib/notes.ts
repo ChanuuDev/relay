@@ -279,7 +279,7 @@ interface NotesState extends Saved {
   /** 탭을 index 자리(자기를 뺀 목록 기준)로 옮긴다. */
   moveTab: (id: string, index: number) => void;
   /** 새 메모를 parentId 폴더 맨 위에 만든다. init을 주면 그 제목·본문으로 시작한다(끌어 놓은 글 파일). init.file이 있으면 올린 파일 메모다. */
-  createNote: (parentId: string | null, init?: { title: string; body: string; file?: NoteFile }) => string;
+  createNote: (parentId: string | null, init?: { title: string; body: string; file?: NoteFile }, open?: boolean) => string;
   createFolder: (parentId: string | null) => string;
   startRename: (id: string | null) => void;
   rename: (id: string, name: string) => void;
@@ -354,14 +354,15 @@ export const useNotes = create<NotesState>((set, get) => ({
     const tabs = [...rest.slice(0, to), id, ...rest.slice(to)];
     return tabs.every((tab, position) => tab === state.tabs[position]) ? state : { tabs };
   }),
-  createNote: (parentId, init) => {
+  createNote: (parentId, init, open = true) => {
     const id = newId();
     const now = Date.now();
     set((state) => {
-      const items = leave(state.items, state.selected, id);
+      const items = open ? leave(state.items, state.selected, id) : state.items;
       const parent = parentId !== null && items[parentId]?.kind === "folder" ? parentId : null;
       // 새 메모는 그 폴더의 맨 위에 생긴다.
       const next = { ...items, [id]: { id, kind: "note", parentId: parent, title: init?.title.slice(0, MAX_TITLE) ?? "", body: init?.body.slice(0, MAX_BODY) ?? "", position: topPosition(items, parent), createdAt: now, updatedAt: now, ...(init?.file ? { file: init.file } : {}) } satisfies Note };
+      if (!open) return { items: next };
       return { items: next, selected: id, renaming: null, tabs: withTab(state.tabs, next, id, state.selected), expanded: reveal(next, state.expanded, parent) };
     });
     return id;

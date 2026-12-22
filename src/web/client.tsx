@@ -4,6 +4,7 @@ import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { RotateCw, X } from "lucide-react";
+import { SketchDialog } from "./components/apps/sketch";
 import { UpdateNotice } from "./components/update-notice";
 import { approvedBuild, refreshUpdate, useUpdate } from "./lib/update";
 import { useScreenInstall } from "./lib/web-install";
@@ -448,4 +449,4 @@ function Screen() {
   return popoutApp ? <PopoutShell app={popoutApp} /> : <Main />;
 }
 
-createRoot(document.getElementById("root")!).render(<StrictMode><QueryClientProvider client={queryClient}><TooltipProvider delayDuration={250}>{browserMode ? <BrowserGate /> : <Screen />}<TauriCaption /></TooltipProvider></QueryClientProvider></StrictMode>);
+createRoot(document.getElementById("root")!).render(<StrictMode><QueryClientProvider client={queryClient}><TooltipProvider delayDuration={250}>{browserMode ? <BrowserGate /> : <Screen />}<SketchDialog /><TauriCaption /></TooltipProvider></QueryClientProvider></StrictMode>);

@@ -280,6 +280,27 @@ function tinyPdf(): Buffer {
   return Buffer.from(body, "latin1");
 }
 
+test("스케치: 탐색기에서 연 PDF·문서·이미지를 배경으로 사용한다", async ({ page }) => {
+  const disk = await openFolder(page);
+  writeFileSync(path.join(disk, "문서.pdf"), tinyPdf());
+  await page.getByRole("button", { name: "새로 고침" }).click();
+  const viewer = page.locator(win("viewer")), canvas = page.locator(".sketch canvas");
+  for (const name of ["문서.pdf", "보고서.txt", "그림.png"]) {
+    await row(page, name).dblclick();
+    await viewer.getByRole("button", { name: "스케치", exact: true }).click();
+    await expect(canvas).toBeVisible();
+    if (name.endsWith(".pdf")) await expect(canvas).toHaveAttribute("width", "400");
+    if (name.endsWith(".txt")) expect(await canvas.evaluate((el: HTMLCanvasElement) => {
+      const pixels = el.getContext("2d")!.getImageData(0, 0, el.width, el.height).data;
+      return pixels.some((value, i) => i % 4 === 0 && value !== pixels[0]);
+    })).toBe(true);
+    if (name.endsWith(".png")) await expect(canvas).toHaveAttribute("width", "1200");
+    await page.getByRole("button", { name: "스케치 닫기" }).click();
+    await expect(canvas).toBeHidden();
+    await viewer.locator("[data-window-action=close]").click();
+  }
+});
+
 test("파일 탐색기: 미리 보기 창 폭을 끌어 바꾸고, PDF 첫 쪽을 그리며, 그림·글을 두 번 누르면 뷰어가 연다", async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
   const disk = await openFolder(page);

@@ -566,6 +566,28 @@ function tinyPdf(pages = 1): Buffer {
 }
 const PIXEL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
+test("스케치: 메모 본문과 PDF에서 그리기를 열고 원본을 유지한다", async ({ page }) => {
+  await seed(page, SAMPLE, { expanded: ["f-work", "f-idea"] });
+  const notes = page.locator(win("notes")), canvas = page.locator(".sketch canvas");
+  await item(page, "분기 계획").click();
+  await notes.getByRole("button", { name: "스케치", exact: true }).click();
+  await expect(canvas).toBeVisible();
+  await page.getByRole("button", { name: "스케치 닫기" }).click();
+  await expect(canvas).toBeHidden();
+  await item(page, "아이디어").click();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), notes.locator("#notes-upload").click()]);
+  await chooser.setFiles({ name: "배경.pdf", mimeType: "application/pdf", buffer: tinyPdf(4) });
+  await expect(notes.locator(".note-pdf-page canvas").first()).toBeVisible();
+  await notes.locator(".note-pdf").evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(notes.locator(".viewer-status")).not.toContainText("1 / 4쪽");
+  const pageNo = (await notes.locator(".viewer-status").innerText()).split(" ")[0];
+  await notes.getByRole("button", { name: "스케치", exact: true }).click();
+  await expect(canvas).toHaveAttribute("height", "240");
+  await expect(page.locator(".sketch header")).toContainText(pageNo + "쪽");
+  await page.getByRole("button", { name: "스케치 닫기" }).click();
+  await expect(notes.getByLabel("파일 이름")).toHaveValue("배경.pdf");
+});
+
 test("메모 창: 올린 소스 코드는 편집기에서 고치고, 그림과 PDF는 읽기 전용으로 본다", async ({ page }) => {
   const errors: string[] = []; page.on("pageerror", (error) => errors.push(error.message));
   await seed(page, SAMPLE, { expanded: ["f-work", "f-meet", "f-idea"] });

@@ -8,6 +8,9 @@ import { Button } from "../ui/button";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
+import { SketchButton } from "./sketch";
+import { documentPaper } from "../../lib/sketch-document";
+import { PdfFile } from "./note-file-view";
 import { ImageView } from "./image-view";
 import { markdownExtensions } from "./markdown";
 import { joinPath } from "./markdown/sanitize";
@@ -80,13 +83,14 @@ export function ViewerWindow() {
     </WindowTitleBar>}>
     <MobileOnly><ViewerPanels doc={doc} siblings={siblings} onSystem={(action) => doc && void system(doc.path, action)}
       onCopy={(value) => void navigator.clipboard.writeText(value).then(() => say("경로를 복사했습니다."), () => say("클립보드에 복사하지 못했습니다.", "error"))}
-      facts={doc ? [["종류", doc.kind === "image" ? "그림" : codeLanguage(doc.name)?.label ?? "글"], ["크기", doc.size !== null ? formatSize(doc.size) : "알 수 없음"], ["고친 때", formatDate(doc.modified) || "알 수 없음"]] : []} /></MobileOnly>
+      facts={doc ? [["종류", doc.kind === "image" ? "그림" : doc.kind === "pdf" ? "PDF" : codeLanguage(doc.name)?.label ?? "글"], ["크기", doc.size !== null ? formatSize(doc.size) : "알 수 없음"], ["고친 때", formatDate(doc.modified) || "알 수 없음"]] : []} /></MobileOnly>
     <div ref={bodyRef} className="viewer-stage" tabIndex={0} aria-label={doc ? `${doc.name} 내용` : "뷰어"} onKeyDown={onKey} data-kind={doc?.kind ?? "empty"}>
       {!doc
-        ? <div className="viewer-empty"><Images aria-hidden="true" /><strong>열린 파일이 없습니다</strong><span>파일 탐색기에서 그림·글·소스 코드 파일을 {mobile ? "누르면" : "두 번 누르면"} 여기에 열립니다.</span>
+        ? <div className="viewer-empty"><Images aria-hidden="true" /><strong>열린 파일이 없습니다</strong><span>파일 탐색기에서 그림·PDF·글·소스 코드 파일을 {mobile ? "누르면" : "두 번 누르면"} 여기에 열립니다.</span>
           {mobile && <Button type="button" onClick={() => useDesktop.getState().open("files")}><FolderOpen aria-hidden="true" />파일 탐색기 열기</Button>}</div>
         : doc.kind === "image"
           ? <ImageFile key={doc.path} doc={doc} say={say} />
+          : doc.kind === "pdf" ? <PdfFile key={doc.path} name={doc.name} file={doc} bar={(buttons) => <Tools>{buttons}</Tools>} />
           : <TextView key={doc.path} doc={doc} say={say} />}
     </div>
     {notice && <Floating><div className="files-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}><span>{notice.text}</span>
@@ -118,6 +122,7 @@ type Ask = { kind: "discard"; proceed: () => void } | { kind: "conflict" } | nul
 
 function TextView({ doc, say }: { doc: ViewerDoc; say: (text: string, tone?: "info" | "error") => void }) {
   const mobile = useMobileApp() !== null;
+  const content = useRef<HTMLDivElement>(null);
   const markdown = extensionOf(doc.name) === "md" || extensionOf(doc.name) === "markdown";
   const language = codeLanguage(doc.name);
   const [state, setState] = useState<TextState>({ status: "loading" });
@@ -193,6 +198,7 @@ function TextView({ doc, say }: { doc: ViewerDoc; say: (text: string, tone?: "in
   const modified = state.size !== undefined ? state.modified ?? null : doc.modified;
   return <>
     <Tools>
+      <SketchButton name={doc.name} disabled={state.status !== "ready"} background={() => documentPaper(content.current!)} />
       {markdown && <div className="files-segment" role="radiogroup" aria-label="보기 방식">
         <button type="button" role="radio" aria-checked={effective === "rich"} disabled={!richAllowed} data-tooltip={editing ? "편집 중에는 원문으로 봅니다" : richAllowed ? "서식 보기" : "파일이 너무 커서 원문으로만 봅니다"} onClick={() => setMode("rich")}>서식</button>
         <button type="button" role="radio" aria-checked={effective === "source"} data-tooltip="원문 보기" onClick={() => setMode("source")}>원문</button>
@@ -209,7 +215,7 @@ function TextView({ doc, say }: { doc: ViewerDoc; say: (text: string, tone?: "in
     </Tools>
     {mobile && <PanelSlot side="right"><TextTools wrap={wrap} wrappable={effective !== "rich"} onWrap={() => setWrap((now) => !now)} smaller={fontAt > 0} larger={fontAt < FONT_STEPS.length - 1}
       onSize={(step) => setFontAt((now) => Math.min(FONT_STEPS.length - 1, Math.max(0, now + step)))} onCopy={state.status === "ready" ? () => void copyAll() : undefined} /></PanelSlot>}
-    <div className="viewer-document" data-mode={effective} data-editing={editing ? "" : undefined} style={{ ["--viewer-font" as string]: `${FONT_STEPS[fontAt]}px` }} onKeyDown={onKey}>
+    <div ref={content} className="viewer-document" data-mode={effective} data-editing={editing ? "" : undefined} style={{ ["--viewer-font" as string]: `${FONT_STEPS[fontAt]}px` }} onKeyDown={onKey}>
       {state.status === "loading" ? <div className="viewer-empty" role="status"><LoaderCircle aria-hidden="true" className="viewer-spin" /><span>불러오는 중…</span></div>
         : state.status === "binary" ? <div className="viewer-empty" role="alert"><FileWarning aria-hidden="true" /><strong>글자로 읽을 수 없는 파일입니다</strong><span>이진 파일이거나 알 수 없는 인코딩입니다.</span></div>
           : state.status === "error" ? <div className="viewer-empty" role="alert"><FileWarning aria-hidden="true" /><strong>파일을 열 수 없습니다</strong><span>{state.message}</span></div>

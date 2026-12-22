@@ -233,10 +233,11 @@ export async function downloadPath(target: string, deviceId?: string) {
 export type Preview = "image" | "video" | "audio" | "text" | "pdf" | null;
 export type FileType = { label: string; icon: LucideIcon; tone: string; preview: Preview };
 /** 두 번 누르면 뷰어 창에서 여는 종류. 글·소스 코드는 모두 `text`이고, 그 밖의 파일은 기본 앱으로 연다. */
-export type ViewerKind = "image" | "text";
+export type ViewerKind = "image" | "text" | "pdf";
 export const viewerKind = (entry: Pick<FileEntry, "name" | "kind">): ViewerKind | null => {
   if (entry.kind === "directory") return null;
   const ext = extensionOf(entry.name);
+  if (ext === "pdf") return "pdf";
   if (IMAGE_EXT.has(ext)) return "image";
   return TEXT_EXT.has(ext) || BARE_TEXT_NAMES.has(entry.name.toLowerCase()) ? "text" : null;
 };

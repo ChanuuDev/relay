@@ -801,7 +801,7 @@ function RoomComposer({ room, detail, agenda, failed }: { room: ChatRoom; detail
       <ChatEditor ref={editor} value={text} label="방에 보낼 말" placeholder={placeholder} marks={marks} maxLength={100_000} onChange={change} onCaret={setCaret} onKey={onKey} onSubmit={() => void submit()} onFiles={onFiles}
         attributes={trigger && options.length ? { "aria-autocomplete": "list", "aria-controls": "msgr-mention-list", "aria-expanded": "true", "aria-activedescendant": `msgr-mention-${(options[active] ?? options[0]!).botId}` } : undefined} />
       <div className="chat-tools">
-        <AttachMenu attachments={attachments} onToggle={toggle} onUpload={(files) => void useComposer.getState().upload(key, files)} />
+        <AttachMenu attachments={attachments} onToggle={toggle} onUpload={(files) => useComposer.getState().upload(key, files)} />
         <Popover.Root open={choosing} onOpenChange={setChoosing}>
           <Popover.Trigger asChild><button type="button" className="chat-agent chat-bot-pick msgr-to" data-chosen={chosen.length > 0 || undefined} data-empty={blocked ? "" : undefined} aria-label={`이 말을 받을 봇: ${label}`} data-tooltip={receivers.map((bot) => bot.name).join(", ") || "이 말을 받을 봇"}>
             {receivers.length === 1 ? <BotProfile id={receivers[0]!.botId} engine={receivers[0]!.engine} size={17} /> : <Users aria-hidden="true" className="chat-bot-pick-icon" />}<span>{label}</span><ChevronDown aria-hidden="true" />

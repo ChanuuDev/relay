@@ -652,7 +652,7 @@ const ReplyBody = memo(function ReplyBody({ text, deviceId }: { text: string; de
 function enlarge(event: MouseEvent<HTMLElement>) {
   const image = event.target as HTMLElement;
   if (!(image instanceof HTMLImageElement) || !image.naturalWidth || image.closest("a")) return;
-  useLightbox.getState().show({ src: image.currentSrc || image.src, name: image.alt.trim() || pictureName(image.src) });
+  useLightbox.getState().show({ src: image.currentSrc || image.src, name: image.alt.trim() || pictureName(image.src), draft: draftKeyOf(useChat.getState().view) });
 }
 
 /** 데스크톱에서 답 속의 그림을 오른쪽 클릭하면 저장 팝오버를 띄운다. */

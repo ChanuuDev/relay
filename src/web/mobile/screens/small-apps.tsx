@@ -146,7 +146,7 @@ export const folderTitle = (listing: Listing | undefined, location: string | nul
 
 export function ViewerPanels({ doc, siblings, facts, onSystem, onCopy }: { doc: ViewerDoc | null; siblings: ViewerDoc[]; facts: Array<[string, ReactNode]>; onSystem(action: "open" | "reveal"): void; onCopy(value: string): void }) {
   // 이전·다음과 같은 묶음이다: 같은 폴더에서 같은 종류(그림끼리, 글끼리)만 잇는다.
-  const beside = doc ? `같은 폴더의 ${doc.kind === "image" ? "그림" : "글"}` : "파일";
+  const beside = doc ? `같은 폴더의 ${doc.kind === "image" ? "그림" : doc.kind === "pdf" ? "PDF" : "글"}` : "파일";
   return <>
     <Heading title={doc?.name ?? "뷰어"} subtitle={doc && siblings.length > 1 ? `${siblings.findIndex((item) => item.path === doc.path) + 1} / ${siblings.length}` : undefined} />
     <PanelSlot side="left" title={beside}><Rows label={beside}>

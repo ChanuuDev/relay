@@ -2,9 +2,12 @@ import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { AArrowDown, AArrowUp, Copy, Download, FileCode, FileImage, FileText, FileType, FileWarning, LoaderCircle, Lock, WrapText, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { Button } from "../ui/button";
+import { SketchButton } from "./sketch";
+import { documentPaper } from "../../lib/sketch-document";
+import { paper } from "../../lib/sketch";
 import { ImageView } from "./image-view";
 import { loadPdf } from "./files-pdf-preview";
-import { codeLanguage, extensionOf, formatSize } from "../../lib/files";
+import { codeLanguage, extensionOf, formatSize, readBytes } from "../../lib/files";
 import { renderCode } from "../../lib/highlight";
 import { MAX_TEXT, blobUrl, downloadFile, readBlob } from "../../lib/note-files";
 import { useNoteAlert } from "../../lib/note-images";
@@ -82,6 +85,7 @@ function loadCodePrefs(): CodePrefs {
  *  고친 내용은 메모처럼 저장 단추 없이 곧바로 저장소에 남는다. */
 function CodeFile({ note, bar }: { note: FileNote; bar: (tools: ReactNode) => ReactNode }) {
   const { update } = useNotes.getState();
+  const content = useRef<HTMLDivElement>(null);
   const language = codeLanguage(note.title);
   const [prefs, setPrefs] = useState(loadCodePrefs);
   const change = (patch: Partial<CodePrefs>) => setPrefs((now) => {
@@ -108,12 +112,13 @@ function CodeFile({ note, bar }: { note: FileNote; bar: (tools: ReactNode) => Re
   }
   return <>
     {bar(<>
+      <SketchButton name={note.title} background={() => documentPaper(content.current!)} />
       <Button type="button" variant="ghost" size="icon-sm" aria-label="줄 바꿈" title="줄 바꿈" aria-pressed={prefs.wrap} onClick={() => change({ wrap: !prefs.wrap })}><WrapText aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="글자 작게" title="글자 작게" disabled={prefs.font <= 0} onClick={() => change({ font: Math.max(0, prefs.font - 1) })}><AArrowDown aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="글자 크게" title="글자 크게" disabled={prefs.font >= FONT_STEPS.length - 1} onClick={() => change({ font: Math.min(FONT_STEPS.length - 1, prefs.font + 1) })}><AArrowUp aria-hidden="true" /></Button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="내용 복사" title="내용 복사" onClick={() => void copyAll()}><Copy aria-hidden="true" /></Button>
     </>)}
-    <div className="viewer-document note-code" style={{ ["--viewer-font" as string]: `${FONT_STEPS[prefs.font]}px` }}
+    <div ref={content} className="viewer-document note-code" style={{ ["--viewer-font" as string]: `${FONT_STEPS[prefs.font]}px` }}
       onMouseDown={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); document.getElementById("note-body")?.focus(); } }}>
       <div className="viewer-edit" data-wrap={prefs.wrap ? "" : undefined} style={{ ["--gutter" as string]: `${Math.max(2, String(rendered.lines).length)}ch` }}>
         <pre className="viewer-source viewer-code" aria-hidden="true" data-language={language?.language ?? "plaintext"} data-wrap={prefs.wrap ? "" : undefined}
@@ -142,7 +147,8 @@ type PdfState = { status: "loading" } | { status: "error"; message: string } | {
 
 /** PDF를 쪽마다 세로로 이어 보인다. 화면 가까이에 온 쪽만 그리고 멀어진 쪽의 그림은 버려, 쪽이 많은 문서도 메모리를 넘기지 않는다.
  *  배율은 기본이 폭 맞춤이고, 단추·Ctrl+휠·+·-·0 키로 바꾼다. */
-function PdfFile({ name, file, bar }: { name: string; file: BlobFile; bar: (tools: ReactNode) => ReactNode }) {
+export function PdfFile({ name, file, bar }: { name: string; file: BlobFile | { path: string; size: number | null }; bar: (tools: ReactNode) => ReactNode }) {
+  const source = "blob" in file ? file.blob : file.path;
   const [state, setState] = useState<PdfState>({ status: "loading" });
   const [zoom, setZoom] = useState<number | null>(null);
   const [width, setWidth] = useState(0);
@@ -154,7 +160,7 @@ function PdfFile({ name, file, bar }: { name: string; file: BlobFile; bar: (tool
     let task: { destroy: () => Promise<void> } | null = null;
     setState({ status: "loading" });
     (async () => {
-      const [pdf, data] = await Promise.all([loadPdf(), readBlob(file, controller.signal)]);
+      const [pdf, data] = await Promise.all([loadPdf(), "blob" in file ? readBlob(file, controller.signal) : readBytes(file.path, controller.signal)]);
       const loading = pdf.getDocument({ data });
       task = loading;
       const doc = await loading.promise;
@@ -169,7 +175,7 @@ function PdfFile({ name, file, bar }: { name: string; file: BlobFile; bar: (tool
         : error instanceof Error ? error.message : "PDF를 읽지 못했습니다." });
     });
     return () => { controller.abort(); void task?.destroy(); };
-  }, [file.blob]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [source]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const element = scrollRef.current;
     if (!element) return;
@@ -239,6 +245,14 @@ function PdfFile({ name, file, bar }: { name: string; file: BlobFile; bar: (tool
   });
   return <>
     {bar(<>
+      <SketchButton name={name + " · " + page + "쪽"} disabled={!ready} background={async () => {
+        const current = await ready!.doc.getPage(page);
+        const { width, height } = current.getViewport({ scale: 1 });
+        const viewport = current.getViewport({ scale: Math.min(2, 4096 / Math.max(width, height), Math.sqrt(10_000_000 / (width * height))) });
+        const canvas = paper(viewport.width, viewport.height);
+        await current.render({ canvas, viewport }).promise;
+        return canvas;
+      }} />
       <Button type="button" variant="ghost" size="icon-sm" aria-label="축소" title="축소 (-)" disabled={!ready || scale <= PDF_ZOOM_MIN} onClick={() => zoomTo(scale / PDF_ZOOM_STEP)}><ZoomOut aria-hidden="true" /></Button>
       <button type="button" className="viewer-zoom" aria-label="배율. 누르면 폭에 맞춤" data-tooltip="폭에 맞춤 (0)" disabled={!ready} onClick={() => zoomTo(null)}>{Math.round(scale * 100)}%</button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="확대" title="확대 (+)" disabled={!ready || scale >= PDF_ZOOM_MAX} onClick={() => zoomTo(scale * PDF_ZOOM_STEP)}><ZoomIn aria-hidden="true" /></Button>
@@ -251,7 +265,7 @@ function PdfFile({ name, file, bar }: { name: string; file: BlobFile; bar: (tool
         </div>}
     </div>
     <footer className="viewer-status" aria-live="polite">
-      <span>{ready ? `${page.toLocaleString("ko-KR")} / ${ready.sizes.length.toLocaleString("ko-KR")}쪽` : state.status === "loading" ? "불러오는 중…" : "읽을 수 없음"} · {formatSize(file.size)}</span>
+      <span>{ready ? `${page.toLocaleString("ko-KR")} / ${ready.sizes.length.toLocaleString("ko-KR")}쪽` : state.status === "loading" ? "불러오는 중…" : "읽을 수 없음"}{file.size !== null && " · " + formatSize(file.size)}</span>
     </footer>
   </>;
 }

@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { FileWarning, LoaderCircle, Maximize, Minus, Plus, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
+import { SketchButton } from "./sketch";
+import { imagePaper } from "../../lib/sketch";
 import { Button } from "../ui/button";
 
 const ZOOM_MIN = 0.05;
@@ -13,8 +15,9 @@ type ImageState = { fit: boolean; scale: number; turn: number };
  *  toolbar는 확대·회전 단추를 놓을 자리를 정한다. meta는 아래 줄에서 그림 크기 뒤에 붙는 글(파일 크기·시각), side는 오른쪽 글(경로)이고,
  *  broken은 그림을 읽지 못했을 때 안내 아래에 둘 단추다. focusable이면 그림 자리가 초점을 받아 +·-·0·1·R 키가 먹는다.
  *  simple이면 단추를 「− 100% +」만 두고, gap은 맞춤일 때 그림 둘레에 비울 자리(양쪽 합), onBackdrop은 그림 바깥을 눌렀을 때 할 일이다. */
-export function ImageView({ src, name, toolbar, meta, side, broken, focusable, simple, gap = 32, onBackdrop }: {
+export function ImageView({ src, name, toolbar, meta, side, broken, focusable, simple, gap = 32, onBackdrop, attach }: {
   src: string; name: string; toolbar: (buttons: ReactNode) => ReactNode; meta?: string; side?: string; broken?: ReactNode; focusable?: boolean;
+  attach?: (file: File) => Promise<void>;
   simple?: boolean; gap?: number; onBackdrop?: () => void;
 }) {
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
@@ -157,6 +160,7 @@ export function ImageView({ src, name, toolbar, meta, side, broken, focusable, s
   const [Out, In] = simple ? [Minus, Plus] : [ZoomOut, ZoomIn];
   return <>
     {toolbar(<>
+      <SketchButton name={name} disabled={!natural} attach={attach} background={() => imagePaper(scrollRef.current!.querySelector("img")!, view.turn)} />
       <Button type="button" variant="ghost" size="icon-sm" aria-label="축소" title="축소 (-)" disabled={!natural || scale <= ZOOM_MIN} onClick={() => zoomTo(scale / ZOOM_STEP)}><Out aria-hidden="true" /></Button>
       <button type="button" className="viewer-zoom" aria-label="배율. 누르면 창에 맞춤" data-tooltip="창에 맞춤 (0)" disabled={!natural} onClick={() => setView((now) => ({ ...now, fit: true }))}>{Math.round(scale * 100)}%</button>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="확대" title="확대 (+)" disabled={!natural || scale >= ZOOM_MAX} onClick={() => zoomTo(scale * ZOOM_STEP)}><In aria-hidden="true" /></Button>

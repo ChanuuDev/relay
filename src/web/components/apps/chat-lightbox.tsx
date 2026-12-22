@@ -5,6 +5,7 @@ import { Button } from "../ui/button";
 import { downloadPicture, useImageMenu, useLightbox, type Picture } from "../../lib/chat-lightbox";
 import { useSoleHost } from "../../lib/sole-host";
 import { useMobileApp } from "../../mobile/slots";
+import { useComposer } from "./chat-composer";
 import { ImageView } from "./image-view";
 
 /** 맞춤일 때 그림 둘레에 비우는 자리. 위의 이름·닫기와 아래의 배율 단추가 그림을 가리지 않는다. */
@@ -90,6 +91,10 @@ export function ChatLightbox() {
         onCloseAutoFocus={(event) => { event.preventDefault(); if (!mobile) document.querySelector<HTMLElement>(".chat-editor")?.focus({ preventScroll: true }); }}>
         {shown && <>
           <ImageView key={shown.src} src={shown.src} name={shown.name} simple focusable gap={GAP} onBackdrop={close}
+            attach={shown.draft ? async (file) => {
+              if (!await useComposer.getState().upload(shown.draft!, [file])) throw new Error("스케치를 첨부하지 못했습니다. 첨부 한도와 연결을 확인하세요.");
+              close();
+            } : undefined}
             toolbar={(buttons) => <div className="lightbox-zoom" role="group" aria-label="배율">{buttons}</div>} />
           <div className="lightbox-head">
             <Dialog.Title className="lightbox-name" data-tooltip={shown.name}>{shown.name}</Dialog.Title>
