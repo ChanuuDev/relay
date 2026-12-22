@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type MouseEvent, type RefObject } from "react";
 import { create } from "zustand";
 import { ArrowUp, FolderOpen, Square, TriangleAlert } from "lucide-react";
 import { chatCommandName, chatCommandTokens, chatMentionTokens, chatTrigger, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, type ChatBotTarget, type ChatContext, type NativeBotEngine, type NativeBotLevel } from "@relay/core";
@@ -122,8 +122,8 @@ const noFocus = () => {};
  * open은 봇이 답하는 중에도 말을 더할 수 있는 채팅이다(Relay 봇). relayBotId는 Relay 봇의 ID, agent는 봇을 돌리는 에이전트의 이름이다.
  * spaceId가 있으면 스페이스의 채팅이다. 질문마다 배치된 봇 가운데 하나를 골라 보낸다(relayBotId는 마지막으로 말을 맡긴 봇이고, 새 채팅에서는 고르기 전까지 null이다).
  */
-export function ChatComposer({ draftKey, botName: _botName, working, open, thread, relayBotId, spaceId, agent, model, effort, context, unsure }: {
-  draftKey: string; botName: string; working: boolean; open: boolean; thread?: ChatThread; relayBotId: string | null; spaceId?: string | null; agent?: string; context?: ChatContext;
+export function ChatComposer({ editor, draftKey, botName: _botName, working, open, thread, relayBotId, spaceId, agent, model, effort, context, unsure }: {
+  editor: RefObject<ChatEditorHandle | null>; draftKey: string; botName: string; working: boolean; open: boolean; thread?: ChatThread; relayBotId: string | null; spaceId?: string | null; agent?: string; context?: ChatContext;
   /** 앞의 답이 어떻게 끝났는지 몰라, 확인하기 전에는 보낼 수 없다. */
   unsure: boolean;
 } & ChatTune) {
@@ -145,7 +145,6 @@ export function ChatComposer({ draftKey, botName: _botName, working, open, threa
   const tune: ChatTune = target ? { model: target.model, effort: target.effort } : threadId ? { model, effort } : draftTune;
   const stoppable = Boolean(relayBotId);
   const posting = useChat((state) => state.posting);
-  const editor = useRef<ChatEditorHandle>(null);
   const attachments = useComposer((state) => state.attached[draftKey] ?? NONE);
   const uploading = useComposer((state) => state.uploading[draftKey] ?? 0);
   const routing = useRoute((state) => state.pending !== null);

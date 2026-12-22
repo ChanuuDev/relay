@@ -181,6 +181,11 @@ const byName = new Intl.Collator("ko-KR", { numeric: true, sensitivity: "base" }
 /** 탐색기에서 마지막으로 본 폴더. 팝오버를 다시 열어도 그 자리에서 시작한다. */
 let lastFolder: string | null = null;
 
+export type TreeEntry = Pick<FileEntry, "name" | "path" | "kind" | "size">;
+export const fileAttachment = (entry: TreeEntry): ChatAttachment => ({
+  kind: entry.kind === "directory" ? "directory" : "file", name: clip(entry.name || entry.path), path: entry.path, ...(entry.size !== null && entry.kind === "file" ? { size: entry.size } : {}),
+});
+
 /** 이 PC의 파일과 폴더를 고른다. 경로가 봇에게 간다. */
 function FilePicker({ has, toggle }: PickerProps) {
   const [location, setLocation] = useState<string | null>(lastFolder);
@@ -217,9 +222,6 @@ function FilePicker({ has, toggle }: PickerProps) {
   };
   const finder = (placeholder: string) => <label className="chat-pick-search"><Search aria-hidden="true" />
     <input type="search" value={filter} placeholder={placeholder} aria-label={placeholder} autoFocus={!touchScreen} onChange={(event) => setFilter(event.target.value)} onKeyDown={jump} /></label>;
-  const attachmentOf = (entry: Pick<FileEntry, "name" | "path" | "kind" | "size">): ChatAttachment => ({
-    kind: entry.kind === "directory" ? "directory" : "file", name: clip(entry.name || entry.path), path: entry.path, ...(entry.size !== null && entry.kind === "file" ? { size: entry.size } : {}),
-  });
 
   if (location === null) {
     const starts = places ? [...places.places.map((place) => ({ key: `p:${place.path}`, label: place.label, path: place.path, Icon: Folder })),
@@ -245,7 +247,7 @@ function FilePicker({ has, toggle }: PickerProps) {
   // 폴더 먼저, 이름 순(숫자는 크기대로).
   const entries = current ? current.entries.filter((entry) => !entry.hidden && onThisPc(entry.path) && (!needle || entry.name.toLocaleLowerCase("ko-KR").includes(needle)))
     .sort((a, b) => (a.kind !== b.kind ? (a.kind === "directory" ? -1 : 1) : byName.compare(a.name, b.name))) : [];
-  const here: ChatAttachment | null = current ? attachmentOf({ name: current.name, path: current.path, kind: "directory", size: null }) : null;
+  const here: ChatAttachment | null = current ? fileAttachment({ name: current.name, path: current.path, kind: "directory", size: null }) : null;
   return <>
     <div className="chat-pick-path">
       <button type="button" className="chat-pick-up" aria-label={current?.parent ? "위 폴더로" : "위치 목록으로"} data-tooltip={current?.parent ? "위 폴더로" : "위치 목록으로"}
@@ -260,7 +262,7 @@ function FilePicker({ has, toggle }: PickerProps) {
       {!error && !current && <p className="chat-pick-empty">폴더를 읽는 중…</p>}
       {current && entries.length === 0 && <p className="chat-pick-empty">{needle ? "찾는 항목이 없습니다." : "빈 폴더입니다."}</p>}
       {entries.map((entry) => {
-        const attachment = attachmentOf(entry);
+        const attachment = fileAttachment(entry);
         const on = has(attachment);
         if (entry.kind === "directory") {
           return <div key={entry.path} className="chat-pick-row" data-kind="directory">

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Ellipsis, FolderOpen, LoaderCircle, RefreshCw, Search, X } from "lucide-react";
 import { useSpaces, type ChatSpace } from "../../lib/chat-spaces";
@@ -8,16 +8,72 @@ import {
   type FileEntry, type Listing, type Places,
 } from "../../lib/files";
 import { DesktopMenu, type MenuEntry } from "../desktop/menu";
+import { savedSize, saveSize } from "../desktop/split-view";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/collapsible";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
+import type { TreeEntry } from "./chat-attach";
 import { useFileActions } from "./files-actions";
 import { RenameField } from "./files-rename-field";
 
 type Menu = { entry: FileEntry | null; left: number; top: number; anchor: HTMLElement; closing?: boolean };
 
-export function ChatFiles({ space, open, onClose }: { space: ChatSpace; open: boolean; onClose: () => void }) {
+type PanelProps = { open: boolean; available: number; overlay: boolean };
+const SIZE_KEY = "chat-files";
+export const CHAT_TREE_DRAG = "application/x-relay-chat-tree";
+
+/** 드래그 중에는 트리 내용을 다시 그리지 않고 바깥 폭만 바꾼다. */
+function FilePanel({ open, available, overlay, children }: PanelProps & { children: ReactNode }) {
+  const [preferred, setPreferred] = useState(() => savedSize(SIZE_KEY));
+  const drag = useRef<{ x: number; width: number; last?: number } | null>(null);
+  // 나란히 볼 때는 대화에 최소 480px을 남긴다. 창이 줄어도 저장한 폭은 바꾸지 않는다.
+  const max = Math.floor(overlay ? available * .94 : available - 480);
+  const min = Math.min(220, max);
+  const clamp = (value: number) => Math.max(min, Math.min(max, Math.round(value)));
+  const auto = overlay ? 310 : Math.min(340, Math.max(254, available * .28));
+  const width = clamp(preferred ?? auto);
+  function commit(value?: number) {
+    setPreferred(value);
+    saveSize(SIZE_KEY, value ?? null);
+  }
+  return <Collapsible open={open} className="chat-files-panel" data-overlay={overlay || undefined}
+    style={{ "--tree-width": width + "px" } as CSSProperties}>
+    {open && <div className="chat-files-handle" role="separator" tabIndex={0} aria-orientation="vertical"
+      aria-controls="chat-files" aria-label="파일 트리 너비 조절" aria-valuemin={min} aria-valuemax={max}
+      aria-valuenow={width} aria-valuetext={width + "px"} data-tooltip="끌어서 너비 조절 · 두 번 눌러 기본 너비로"
+      onPointerDown={(event) => {
+        if (event.button !== 0 || !event.isPrimary) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { x: event.clientX, width };
+      }}
+      onPointerMove={(event) => {
+        const from = drag.current;
+        if (!from || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+        const delta = from.x - event.clientX;
+        if (from.last === undefined && Math.abs(delta) < 2) return;
+        from.last = clamp(from.width + delta);
+        setPreferred(from.last);
+      }}
+      onLostPointerCapture={() => {
+        if (drag.current?.last !== undefined) commit(drag.current.last);
+        drag.current = null;
+      }}
+      onDoubleClick={() => commit()}
+      onKeyDown={(event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home"].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        commit(event.key === "Home" ? undefined : clamp(width + (event.key === "ArrowLeft" ? 16 : -16)));
+      }} />}
+    {children}
+  </Collapsible>;
+}
+
+type DragProps = { onTreeDrag: (item: TreeEntry | null) => void };
+
+export function ChatFiles({ space, open, onClose, available, overlay, onTreeDrag }: PanelProps & DragProps & { space: ChatSpace; onClose: () => void }) {
   const root = space.workDir;
-  return <Collapsible open={open} className="chat-files-panel">
+  return <FilePanel open={open} available={available} overlay={overlay}>
     <CollapsibleContent asChild>
       <aside id="chat-files" className="chat-files" aria-label="스페이스 파일" inert={!open}>
         <div className="chat-files-inner" onKeyDown={(event) => {
@@ -35,11 +91,11 @@ export function ChatFiles({ space, open, onClose }: { space: ChatSpace; open: bo
           {!root || space.workDirIssue || root.startsWith("relay-device://")
             ? <div className="chat-files-message">{space.workDirIssue?.message ?? (root ? "다른 PC에 있는 작업 폴더입니다." : "스페이스에 작업 폴더를 지정하세요.")}
               <button type="button" onClick={() => useSpaces.getState().show({ mode: "edit", id: space.id })}>스페이스 설정</button></div>
-            : <WorkspaceTree root={root} />}
+            : <WorkspaceTree root={root} onTreeDrag={onTreeDrag} />}
         </div>
       </aside>
     </CollapsibleContent>
-  </Collapsible>;
+  </FilePanel>;
 }
 
 function Loading({ text }: { text: string }) {
@@ -61,7 +117,7 @@ function Directory({ path, render }: { path: string; render: (entry: FileEntry) 
   </>;
 }
 
-function WorkspaceTree({ root }: { root: string }) {
+function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
   const client = useQueryClient();
   const hidden = useFiles((state) => state.hidden);
   const clipboard = useFiles((state) => state.clipboard);
@@ -155,6 +211,19 @@ function WorkspaceTree({ root }: { root: string }) {
     return list;
   }
 
+  function dragProps(entry: TreeEntry) {
+    return {
+      draggable: true,
+      onDragStart(event: DragEvent) {
+        // 경로는 이 창에만 남긴다. 외부에서 들어오는 드래그 데이터는 첨부로 해석하지 않는다.
+        event.dataTransfer.setData(CHAT_TREE_DRAG, entry.kind);
+        event.dataTransfer.effectAllowed = "copy";
+        onTreeDrag(entry);
+      },
+      onDragEnd: () => onTreeDrag(null),
+    };
+  }
+
   function row(entry: FileEntry, hit = false): ReactNode {
     const { path, name, kind } = entry;
     const folder = kind === "directory";
@@ -170,7 +239,7 @@ function WorkspaceTree({ root }: { root: string }) {
       return true;
     }} />;
     const branch = folder && !hit && !entry.link;
-    const button = <button type="button" key={path} className="chat-file-row" aria-label={name} data-tooltip={path}
+    const button = <button type="button" key={path} className="chat-file-row" {...dragProps(entry)} aria-label={name} data-tooltip={path}
       data-selected={selected === path || undefined} data-cut={clipboard?.mode === "cut" && clipboard.paths.includes(path) || undefined}
       onContextMenu={(event) => showMenu(event, entry)} onClick={() => {
         setSelected(path);
@@ -200,7 +269,7 @@ function WorkspaceTree({ root }: { root: string }) {
     </InputGroup>
     <div className="chat-files-tree" ref={tree} tabIndex={-1} onContextMenu={(event) => showMenu(event, null)}>
       <div className="chat-files-root">
-        <button type="button" className="chat-file-row" data-tooltip={root} aria-expanded={search ? undefined : expanded.has(root)}
+        <button type="button" className="chat-file-row" {...(!search && dragProps({ kind: "directory", path: root, name: root, size: null }))} data-tooltip={root} aria-expanded={search ? undefined : expanded.has(root)}
           onClick={() => search ? setText("") : toggle(root)}>
           {!search && <ChevronRight className="chat-file-chevron" />}<span className="chat-file-name">{search ? "검색 결과" : root.split(/[\\/]/).filter(Boolean).pop() || root}</span>
         </button>

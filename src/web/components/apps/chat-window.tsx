@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowDown, ArrowRight, AtSign, Bot, Check, ChevronDown, 
 import { Popover } from "radix-ui";
 import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAnswerInput, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
-import { ChatFiles } from "./chat-files";
+import { CHAT_TREE_DRAG, ChatFiles } from "./chat-files";
 import { ChatSections, useChatOrder, type ChatDrag } from "./chat-sections";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
@@ -18,7 +18,8 @@ import { localPathOfUrl, memoLinkOf, reservedMemoLink, resolveLocalPaths } from 
 import { checkNoteLink, openNote } from "../../lib/notes";
 import { pictureName, useImageMenu, useLightbox } from "../../lib/chat-lightbox";
 import { markdownExtensions } from "./markdown";
-import { AttachmentChips } from "./chat-attach";
+import { AttachmentChips, fileAttachment, type TreeEntry } from "./chat-attach";
+import type { ChatEditorHandle } from "./chat-editor";
 import { progressSegments } from "../../lib/chat-progress";
 import { draftKeyOf, groupThreads, useChat, type ChatBot, type ChatGroup, type ChatMessage, type ChatThread } from "../../lib/chat";
 import { useSpaces } from "../../lib/chat-spaces";
@@ -360,8 +361,12 @@ function ChatMain() {
   const bots = useChat((state) => state.bots);
   const mobile = useMobileApp() !== null;
   const dropKey = draftKeyOf(view);
+  const editor = useRef<ChatEditorHandle>(null);
+  const [treeDrag, setTreeDrag] = useState<TreeEntry | null>(null);
+  useEffect(() => setTreeDrag(null), [dropKey]);
   const workarea = useRef<HTMLDivElement>(null);
-  const [wide, setWide] = useState(false);
+  const [workWidth, setWorkWidth] = useState(0);
+  const wide = workWidth >= 810;
   const [filesPreference, setFilesPreference] = useState<boolean | null>(() => {
     try { const value = localStorage.getItem("relay-chat-files"); return value === null ? null : value === "open"; }
     catch { return null; }
@@ -370,7 +375,7 @@ function ChatMain() {
   const empty = view.kind === "none";
   useEffect(() => {
     if (!workarea.current || mobile) return;
-    const observer = new ResizeObserver(([entry]) => setWide(entry!.contentRect.width >= 810));
+    const observer = new ResizeObserver(([entry]) => setWorkWidth(entry!.contentRect.width));
     observer.observe(workarea.current);
     return () => observer.disconnect();
   }, [empty, mobile]);
@@ -407,6 +412,16 @@ function ChatMain() {
     try { localStorage.setItem("relay-chat-files", filesOpen ? "closed" : "open"); } catch { /* 이 창에서만 유지한다. */ }
   }
   const spaceId = view.kind === "space" ? view.id : space?.id ?? null;
+  function dropEntry(entry: TreeEntry) {
+    setTreeDrag(null);
+    if (entry.kind === "directory") {
+      if (!editor.current?.insertPath(entry.path)) useChat.getState().say("입력 길이를 초과해 폴더 경로를 넣지 못했습니다.");
+    } else {
+      useComposer.getState().add(key, [fileAttachment(entry)]);
+      editor.current?.focus();
+    }
+    if (!wide) setOverlay(false);
+  }
   const messages = view.kind === "thread" ? detail?.messages ?? [] : [];
   const working = thread?.state === "working";
   const pending = thread?.pendingTurn ?? null;
@@ -417,13 +432,13 @@ function ChatMain() {
     {mobile ? <ChatInfo key={`info:${key}`} thread={thread} bot={bot} messages={messages} space={space} />
       : <ChatHead key={`head:${key}`} thread={thread} bot={bot} draft={fresh} space={space?.name} filesOpen={filesOpen} toggleFiles={toggleFiles} />}
     <div className={mobile ? "contents" : "chat-workarea"} ref={workarea}>
-      <ChatStage key={`stage:${key}`} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={fresh} thread={thread} relayBotId={canConfigureBots ? relayBotId : null} space={view.kind === "space" ? space?.name ?? "스페이스" : undefined}>
+      <ChatStage key={`stage:${key}`} treeDrag={treeDrag} onTreeDrop={dropEntry} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={fresh} thread={thread} relayBotId={canConfigureBots ? relayBotId : null} space={view.kind === "space" ? space?.name ?? "스페이스" : undefined}>
         <ChatNotice />
         <ChatAwayBar />
-        <ChatComposer draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages.findLast(message => message.role === "assistant" && message.state === "working")?.activity?.open)} thread={thread} relayBotId={relayBotId} spaceId={spaceId}
+        <ChatComposer editor={editor} draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages.findLast(message => message.role === "assistant" && message.state === "working")?.activity?.open)} thread={thread} relayBotId={relayBotId} spaceId={spaceId}
           agent={bot.agent} model={thread?.model ?? null} effort={thread?.effort ?? null} unsure={pending?.state === "uncertain"} context={session.findLast((message) => message.activity?.context)?.activity?.context} />
       </ChatStage>
-      {space && !mobile && <ChatFiles key={space.id + ":" + space.workDir} space={space} open={filesOpen} onClose={toggleFiles} />}
+      {space && !mobile && <ChatFiles key={space.id + ":" + space.workDir} space={space} onTreeDrag={setTreeDrag} open={filesOpen} available={workWidth} overlay={!wide} onClose={toggleFiles} />}
     </div>
     <HandoffPreview onClosed={() => { if (!touchScreen) document.querySelector<HTMLElement>(".chat-main .chat-editor")?.focus({ preventScroll: true }); }} />
     {!mobile && <div className="chat-scrim" aria-hidden="true" onClick={() => useChatPanel.getState().tuck()} />}
@@ -504,7 +519,7 @@ function SwitchLine({ item, reply }: { item: ChatSwitch; reply?: ChatMessage }) 
 }
 
 /** 대화와 그 위에 떠 있는 입력부(children). 대화는 헤더 아래부터 채팅 칸의 맨 아래까지 하나로 구르고, 입력부 둘레에서 서서히 흐려진다. */
-function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, children }: { messages: ChatMessage[]; bot: Pick<ChatBot, "name" | "agent">; loading: boolean; draft: boolean; thread?: ChatThread; relayBotId: string | null; /** 스페이스에서 여는 새 채팅이면 그 스페이스의 이름. */ space?: string; children: ReactNode }) {
+function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, treeDrag, onTreeDrop, children }: { treeDrag: TreeEntry | null; onTreeDrop: (entry: TreeEntry) => void; messages: ChatMessage[]; bot: Pick<ChatBot, "name" | "agent">; loading: boolean; draft: boolean; thread?: ChatThread; relayBotId: string | null; /** 스페이스에서 여는 새 채팅이면 그 스페이스의 이름. */ space?: string; children: ReactNode }) {
   const segments = useMemo(() => progressSegments(messages), [messages]);
   const switches = useMemo(() => (canSwitch(thread) ? chatSwitches(messages) : NO_SWITCHES), [messages, thread]);
   const last = messages.findLast((message) => message.role === "assistant");
@@ -515,7 +530,20 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, c
     mark: `${messages.filter((message) => message.role === "assistant" && message.state !== "working").length}:${last?.activity?.asks?.length ?? 0}:${last?.activity?.rateLimit ? 1 : 0}`,
   });
 
-  return <div className="chat-stage" ref={view.stage}>
+  // 편집기가 자체 드롭을 처리하기 전에 이 창의 트리에서 시작한 끌기만 받는다.
+  return <div className="chat-stage" ref={view.stage}
+    onDragOverCapture={(event) => {
+      if (!treeDrag || !event.dataTransfer.types.includes(CHAT_TREE_DRAG)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.dataTransfer.dropEffect = "copy";
+    }}
+    onDropCapture={(event) => {
+      if (!treeDrag || !event.dataTransfer.types.includes(CHAT_TREE_DRAG)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onTreeDrop(treeDrag);
+    }}>
     <div className="chat-scroll" ref={view.scroller} onScroll={view.onScroll} onFocus={view.onFocus} tabIndex={-1}>
       <div className="chat-column" role="log" aria-label="대화 내용" aria-live="polite">
         {loading ? <div className="chat-empty chat-empty-inline"><span>불러오는 중…</span></div>
@@ -552,6 +580,7 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, c
     <div className="chat-fade" aria-hidden="true"><i /><i /><i /></div>
     {(view.away || view.fresh) && <button type="button" className="chat-jump material-control" data-fresh={view.fresh || undefined} aria-label={view.fresh ? "새 답 보기" : "맨 아래로"} data-tooltip="맨 아래로" onClick={view.toEnd}>{view.fresh && <span>새 답</span>}<ArrowDown aria-hidden="true" /></button>}
     <div className="chat-dock" ref={view.dock}>{children}</div>
+    {treeDrag && <div className="chat-drop chat-tree-drop" aria-hidden="true"><span><Upload />{treeDrag.kind === "directory" ? "폴더 경로 넣기" : "파일 첨부하기"}</span></div>}
   </div>;
 }
 

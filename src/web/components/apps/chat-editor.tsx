@@ -90,6 +90,7 @@ function decorate(state: EditorState, marks: readonly ChatMark[], focused: boole
 }
 export type ChatEditorHandle = {
   focus(): void;
+  insertPath(path: string): boolean;
   /** 글을 바꾸고 캐럿을 그 자리에 둔다. */
   rewrite(next: { text: string; caret: number }): void;
   /** 고른 글에 서식을 건다(도구의 단추). */
@@ -240,6 +241,16 @@ export const ChatEditor = forwardRef<ChatEditorHandle, Props>(function ChatEdito
     view.current = editor;
     handle.current = {
       focus: () => editor.focus(),
+      insertPath: (path) => {
+        const { text, from, to } = held();
+        const lead = from && !/\s/.test(text[from - 1]!) ? " " : "";
+        const tail = to < text.length && !/\s/.test(text[to]!) ? " " : "";
+        const body = lead + path + tail;
+        if (text.length - (to - from) + body.length > latest.current.maxLength) return false;
+        insert(body);
+        editor.focus();
+        return true;
+      },
       rewrite: ({ text, caret }) => { apply({ text, from: caret, to: caret }); editor.focus(); },
       format: (kind) => {
         const signs = { bold: "**", code: "`", strike: "~~" } as const;
@@ -252,7 +263,7 @@ export const ChatEditor = forwardRef<ChatEditorHandle, Props>(function ChatEdito
     return () => { view.current = null; editor.destroy(); };
   }, []);
 
-  useImperativeHandle(ref, () => ({ focus: () => handle.current?.focus(), rewrite: (next) => handle.current?.rewrite(next), format: (kind) => handle.current?.format(kind) }), []);
+  useImperativeHandle(ref, () => ({ focus: () => handle.current?.focus(), insertPath: (path) => handle.current?.insertPath(path) ?? false, rewrite: (next) => handle.current?.rewrite(next), format: (kind) => handle.current?.format(kind) }), []);
 
   // 밖에서 글이 바뀌었으면(보낸 뒤 비우기 등) 그대로 옮긴다.
   useLayoutEffect(() => {
