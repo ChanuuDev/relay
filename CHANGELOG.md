@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.16.2 (2026-12-22)
+
+- Inventory를 열면 실행 PC와 도구 목록을 불러오는 과정이 표시됩니다. 새로고침할 때는 기존 목록을 보면서 진행 상태를 확인할 수 있습니다.
+
 ## 3.16.1 (2026-12-22)
 
 - 채팅 사이드바를 접었을 때 제목과 버튼의 위아래 여백을 맞췄습니다. 채팅 목록과 봇 설정의 내용을 접고 펼칠 때 높이가 부드럽게 바뀝니다.

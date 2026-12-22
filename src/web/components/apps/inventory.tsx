@@ -4,6 +4,7 @@ import { Overlay } from "./tool-dialog";
 import { Button } from "../ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { Input } from "../ui/input";
+import { Skeleton } from "../ui/skeleton";
 import { Textarea } from "../ui/textarea";
 import { Checkbox } from "../ui/checkbox";
 import { OptionSelect } from "../ui/select";
@@ -15,6 +16,7 @@ import {
   Download,
   Ellipsis,
   Layers,
+  LoaderCircle,
   PackageOpen,
   History,
   Plus,
@@ -57,7 +59,40 @@ function StandaloneInventory() {
   return ready ? (
     <Inventory key={generation} edit={(name) => void openApp("bots", { act: "skills", name: name ?? "" })} />
   ) : (
-    <p className="inventory">실행 PC 확인 중…</p>
+    <InventoryLoading label="실행 PC 확인 중…" />
+  );
+}
+
+function LoadingStatus({ children }: { children: ReactNode }) {
+  return <div role="status" className="iv-loading-status"><LoaderCircle aria-hidden="true" />{children}</div>;
+}
+
+function InventoryLoading({ label }: { label: string }) {
+  return (
+    <div className="inventory iv-loading">
+      <LoadingStatus>{label}</LoadingStatus>
+      <div className="iv-grid" data-detail="false" aria-hidden="true">
+        <div className="iv-scroll">
+          {[64, 45, 72, 53, 60, 42, 68, 56].map((width) => (
+            <div className="iv-row" key={width}>
+              <div className="iv-name">
+                <Skeleton className="size-8 shrink-0" />
+                <Skeleton className="h-3" style={{ width: width + "%" }} />
+              </div>
+              <Skeleton className="h-3 w-2/3" />
+              <Skeleton className="h-3 w-1/2" />
+              <Skeleton className="h-3 w-2/3" />
+            </div>
+          ))}
+        </div>
+        <aside className="iv-scroll">
+          <div className="iv-name"><Skeleton className="size-8" /><Skeleton className="h-4 w-1/2" /></div>
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-3 w-2/3" />
+          <Skeleton className="h-8 w-full rounded-full" />
+        </aside>
+      </div>
+    </div>
   );
 }
 
@@ -180,6 +215,7 @@ function useLibrary(bot?: NativeBotView) {
     [view, setView] = useState<Effective>(),
     [error, setError] = useState("");
   const [review, setReview] = useState<Proposal>(),
+    [loading, setLoading] = useState(true),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const [editing, setEditing] = useState<Op[]>();
@@ -188,6 +224,7 @@ function useLibrary(bot?: NativeBotView) {
   const seq = useRef(0);
   async function load() {
     const id = ++seq.current;
+    setLoading(true);
     try {
       const [result, plan] = await Promise.all([call<Data>({ action: "list" }), bot ? effective(bot.id, bot.engine) : undefined]);
       if (seq.current === id) {
@@ -210,6 +247,8 @@ function useLibrary(bot?: NativeBotView) {
             : errorText(e)
         );
       }
+    } finally {
+      if (seq.current === id) setLoading(false);
     }
   }
   useEffect(() => {
@@ -394,7 +433,7 @@ function useLibrary(bot?: NativeBotView) {
       </>
     );
   }
-  return { data, view, error, busy, panel, load, plan, work, setReview, setError };
+  return { data, view, error, busy, loading, panel, load, plan, work, setReview, setError };
 }
 
 export function BotTools({ bot, manage, legacy }: { bot: NativeBotView; manage?: () => void; legacy: ReactNode }) {
@@ -455,7 +494,7 @@ export function BotTools({ bot, manage, legacy }: { bot: NativeBotView; manage?:
           기존 스킬 배정 관리 ({bot.skills?.length ?? 0})
         </Button>
         {view && !shown.length && <p>표시할 도구가 없습니다.</p>}
-        {!view && !lib.error && <p>도구 확인 중…</p>}
+        {!view && lib.loading && <LoadingStatus>도구 확인 중…</LoadingStatus>}
         {shown.map(({ tool: t, rule, status, reason }) => {
           const item = data?.state.items.find((i) => i.id === t.id);
           const value = edits[t.id]?.op ?? rule?.action ?? "inherit";
@@ -700,13 +739,9 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
       live = false;
     };
   }, [mode, manual, engine, project, account]);
-  if (!data)
-    return (
-      <div className="inventory">
-        {lib.panel(close)}
-        {!lib.error && "Inventory 불러오는 중…"}
-      </div>
-    );
+  if (!data) return lib.loading
+    ? <InventoryLoading label="도구 목록 불러오는 중…" />
+    : <div className="inventory">{lib.panel(close)}</div>;
   const { items, rules, groups } = data.state;
   const tools = [...items.map((i) => i.versions.at(-1)!), ...data.legacy.filter((t) => !items.some((i) => i.id === t.id))];
   const filtered = tools.filter(
@@ -839,7 +874,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
   const historyLabel = data.pending.length ? `변경 이력 · 검토 ${data.pending.length}개` : "변경 이력";
   return (
     <div
-      className={mobile ? "inventory m-inventory m-doc" : "inventory"}
+      className={mobile ? "inventory iv-ready m-inventory m-doc" : "inventory iv-ready"}
       onKeyDown={(e) => {
         if (e.key === "Escape" && current && !mode && !lib.busy) {
           e.stopPropagation();
@@ -852,8 +887,8 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
           <h2>
             보관한 도구 <span>{filtered.length}개</span>
           </h2>
-          <Button variant="ghost" size="icon" aria-label="새로고침" onClick={lib.load}>
-            <RefreshCw />
+          <Button variant="ghost" size="icon" aria-label="새로고침" disabled={lib.loading} onClick={lib.load}>
+            <RefreshCw className={lib.loading ? "iv-refreshing" : undefined} />
           </Button>
           <Button variant="outline" size="icon" aria-label="도구 관리" onClick={() => setMode("도구 관리")}>
             <Ellipsis />
@@ -863,8 +898,8 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
       )}
       {!mobile && (
         <WindowIcons id={windowId}>
-          <Button size="icon-sm" variant="ghost" aria-label="새로고침" title="새로고침" onClick={lib.load}>
-            <RefreshCw />
+          <Button size="icon-sm" variant="ghost" aria-label="새로고침" title="새로고침" disabled={lib.loading} onClick={lib.load}>
+            <RefreshCw className={lib.loading ? "iv-refreshing" : undefined} />
           </Button>
           <Button size="icon-sm" variant="ghost" aria-label={historyLabel} title={historyLabel} onClick={() => setMode("변경 이력")}>
             <History />
@@ -906,7 +941,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
         setPicked([]);
         setVersion("");
       })}
-      <div className="iv-grid" data-detail={!!current}>
+      <div className="iv-grid" data-detail={!!current} aria-busy={lib.loading}>
         <div className={mobile ? "iv-scroll m-page" : "iv-scroll"}>
           {mobile && tools.length > 0 && (
             <>
@@ -1316,7 +1351,7 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                       </p>
                     ))}
                     {!scan
-                      ? "확인 중…"
+                      ? <LoadingStatus>가져올 도구 확인 중…</LoadingStatus>
                       : !scan.candidates.length
                       ? "도구가 없습니다. 설치 위치와 계정을 확인하세요."
                       : !visible.length

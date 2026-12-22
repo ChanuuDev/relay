@@ -12,6 +12,23 @@
 .inventory .iv-foot { padding-block:8px; gap:4px; }
 .inventory .iv-foot small { margin-left:auto; font-size:var(--fs-11); }
 .inventory .iv-scroll:has(> [data-slot=empty]) { display:flex; flex-direction:column; }
+.inventory .iv-loading-status { display:flex; align-items:center; gap:10px; color:var(--muted-foreground); font-size:var(--fs-13); }
+.inventory .iv-loading-status svg { width:18px; height:18px; color:var(--primary); flex:none; }
+.inventory.iv-loading > .iv-loading-status { min-height:56px; padding:12px var(--iv-pad); border-bottom:1px solid var(--border); }
+.iv-loading .iv-scroll { overflow:hidden; mask-image:linear-gradient(to bottom,black 65%,transparent); }
+.iv-loading .iv-grid aside { display:flex; flex-direction:column; gap:16px; padding-top:20px; }
+.iv-loading [data-slot=skeleton] { background:var(--glass-control-border); }
+@container iv (max-width:610px) {
+  .iv-loading .iv-row > :nth-child(n+3) { display:none; }
+}
+@keyframes iv-appear { from { opacity:0; } }
+@media (prefers-reduced-motion:no-preference) {
+  .iv-loading-status svg,.iv-refreshing { animation:browser-spin .9s linear infinite; }
+  .iv-loading .iv-grid,.iv-ready { animation:iv-appear .18s ease-out; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .iv-loading [data-slot=skeleton] { animation:none; }
+}
 .bots-main .inventory[role=tabpanel] { --iv-pad:0px; }
 .bots-main .inventory[role=tabpanel] > header { padding-top:0; }
 .inventory :is(header,footer) svg { width:14px; height:14px; }
@@ -96,7 +113,7 @@
   .inventory .iv-rule > span:last-child { overflow-wrap:anywhere; }
   .inventory:not(.m-inventory) .iv-grid button.iv-row { grid-template-columns:minmax(0,1fr) auto auto; gap:2px 8px; padding:8px 12px; }
   .inventory .iv-grid .iv-row[aria-current=true] { color:inherit; }
-  .inventory:not(.m-inventory) .iv-grid .iv-name { grid-row:span 2; }
+  .inventory:not(.m-inventory,.iv-loading) .iv-grid .iv-name { grid-row:span 2; }
   .inventory:not(.m-inventory) .iv-grid .iv-source { grid-column:2 / -1; }
   .inventory:not(.m-inventory) .iv-grid .iv-row > span:not(.iv-name) { font-size:var(--fs-12); }
 

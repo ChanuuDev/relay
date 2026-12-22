@@ -8,8 +8,70 @@ import { binary, env, ready, spawnEnv } from "./web-helpers";
 
 useFakeAgents();
 const endpoint = "/api/v1/bots/native";
+
+test("Inventory 로딩과 재시도, 새로고침 중 기존 목록 유지", async ({ page }) => {
+  const first = Promise.withResolvers<void>(), retry = Promise.withResolvers<void>(), refresh = Promise.withResolvers<void>();
+  let calls = 0;
+  await page.route("**/api/v1/bots/native/inventory", async (route) => {
+    const attempt = ++calls;
+    if (attempt === 1) {
+      await first.promise;
+      return route.abort();
+    }
+    await (attempt === 2 ? retry : refresh).promise;
+    await route.continue();
+  });
+  await page.goto(env.url + "/?window=inventory");
+  const win = page.locator('[data-window="inventory"]');
+  const loading = win.locator(".iv-loading");
+  await expect(loading.getByRole("status")).toContainText("도구 목록");
+  await expect(loading.locator("aside")).toBeVisible();
+  await expect(loading.locator('[role="status"] svg')).toHaveCSS("animation-name", "browser-spin");
+  await expect(loading.locator('[data-slot="skeleton"]').first()).toHaveCSS("animation-name", "pulse");
+  await shot(page, "inventory-loading");
+  first.resolve();
+  await win.getByRole("button", { name: "다시 시도" }).click();
+  await expect(loading).toBeVisible();
+  await expect(win.getByRole("alert")).toHaveCount(0);
+  retry.resolve();
+  const grid = win.locator(".iv-ready .iv-grid");
+  await expect(grid).toBeVisible();
+  const reload = win.getByRole("button", { name: "새로고침" });
+  await reload.click();
+  await expect(reload).toBeDisabled();
+  await expect(grid).toHaveAttribute("aria-busy", "true");
+  await expect(grid).toBeVisible();
+  await expect(loading).toHaveCount(0);
+  refresh.resolve();
+  await expect(reload).toBeEnabled();
+  await expect(grid).toHaveAttribute("aria-busy", "false");
+});
+
 test.describe("mobile shortcuts", () => {
   test.use(phone());
+  test("Inventory 로딩은 작은 화면과 동작 줄이기를 따른다", async ({ page }) => {
+    const list = Promise.withResolvers<void>();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.route("**/api/v1/bots/native/inventory", async (route) => {
+      await list.promise;
+      await route.continue();
+    });
+    await openMobile(page);
+    await goApp(page, "Inventory", "inventory");
+    const loading = page.locator(".iv-loading");
+    await expect(loading.getByRole("status")).toContainText("도구 목록");
+    await expect(loading.locator("aside")).toBeHidden();
+    expect(await loading.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await loading.locator(".iv-row").first().evaluate(row => {
+      const [left, right] = Array.from(row.children, child => child.getBoundingClientRect());
+      return Math.abs(left!.top + left!.height / 2 - right!.top - right!.height / 2);
+    })).toBeLessThan(1);
+    await expect(loading.locator('[role="status"] svg')).toHaveCSS("animation-name", "none");
+    await expect(loading.locator('[data-slot="skeleton"]').first()).toHaveCSS("animation-name", "none");
+    await shot(page, "inventory-loading-mobile");
+    list.resolve();
+    await expect(page.locator(".iv-ready.m-inventory")).toBeVisible();
+  });
   test("Inventory mobile spacing for long import lists", async ({ page }) => {
     const home = (spawnEnv as Record<string, string | undefined>).RELAY_USER_HOME!;
     const names = ["accessibility-review", "api-docs", "browser-tests", "build-tools", "design-system", "frontend-design", "git-workflow"];
