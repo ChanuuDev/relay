@@ -89,6 +89,12 @@ if (scenario === "missing" && resume) {
 }
 if (scenario === "silent") { process.stderr.write("fatal: could not start\n"); process.exit(3); }
 
+if (said.includes("#notice")) {
+  // 앞 차례가 남긴 백그라운드 작업이 있으면 진짜 CLI(2.1.354)는 그 알림을 답 없는 차례로 먼저 끝낸 뒤 사용자의 말을 읽는다.
+  emit({ type: "system", subtype: "init", session_id: session, model: using, apiKeySource: "none", claude_code_version: "0.0.0-fake" });
+  emit({ type: "result", subtype: "success", is_error: false, result: "", num_turns: 0, total_cost_usd: 0, duration_ms: 0, session_id: session, permission_denials: [], origin: { kind: "task-notification" } });
+  await sleep(500);
+}
 emit({ type: "system", subtype: "init", session_id: session, model: using, apiKeySource: "none", claude_code_version: "0.0.0-fake" });
 emit({ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt: 1796964600, unifiedWindows: { five_hour: { utilization: 0.1 } } } });
 emit({ type: "assistant", message: { model: using, usage: { input_tokens: 2, cache_read_input_tokens: 70_000, cache_creation_input_tokens: 4_998 }, content: [{ type: "text", text: "살펴보겠습니다." }] }, parent_tool_use_id: null });

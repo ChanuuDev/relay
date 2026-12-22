@@ -361,6 +361,16 @@ describe("Claude: 에이전트의 질문", () => {
     expect(settledAsks(skipped.id)).toEqual(["cancelled"]);
   }, 60_000);
 
+  test("앞 차례가 남긴 백그라운드 작업의 알림이 먼저 끝나도 입력을 닫지 않아 질문이 열리고 답이 닿는다", async () => {
+    bot = store.update(bot.id, { level: "full" })!;
+    const { id, asks } = await asked("색을 골라 줘 #question #notice");
+    await chat.answer(id, pick(asks[0]!, "o1"));
+    await rested(id);
+    expect(reply(id).text).toContain("[답:파랑]");
+    expect(reply(id).activity?.denials).toBeUndefined();
+    expect(settledAsks(id)).toEqual(["answered"]);
+  }, 60_000);
+
   test("다른 종류의 답과 없는 선택지는 거절하고 물음은 그대로 남는다. 옛 허락 줄로는 질문을 닫지 못한다", async () => {
     env.FAKE_AGENT_AFTER = "300";
     const { id, asks } = await asked("색을 골라 줘 #question #count");
@@ -574,6 +584,15 @@ describe("옛 실행: 저장된 대로 끝까지 돈다", () => {
     expect(ended.state).toBe("done");
     expect(ended.reply).toContain("[응답:req_1×1]");
     expect(readFileSync(path.join(runner.dir(run), "out.jsonl"), "utf8")).not.toContain("relay.ask.");
+  }, 40_000);
+
+  test("백그라운드 작업의 알림이 먼저 끝나도 입력을 닫지 않는다", async () => {
+    const run = runner.enqueue({ bot, threadId: "cht_notice", sessionId: SESSION, resume: false, plan: plan("올려 줘 #ask #notice") });
+    await until(() => store.run(run.id)!.activity?.asks?.length);
+    expect(runner.answer(run.id, { ask: "req_1", answer: "allow" })).toMatchObject({ confirm: false });
+    const ended = await done(run.id);
+    expect(ended.state).toBe("done");
+    expect(ended.activity?.denials).toBeUndefined();
   }, 40_000);
 
   test("옛 실행의 물음은 실행기가 시간을 재어 거절한다", async () => {

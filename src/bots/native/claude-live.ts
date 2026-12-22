@@ -2,7 +2,7 @@ import type { Readable, Writable } from "node:stream";
 import { createInterface } from "node:readline";
 import { MAX_CHAT_ASK_QUESTIONS } from "@relay/core";
 import { answerText, askQuestion, parseAnswerLine, type AskDesk, type AskReply, type RunAsks } from "./asks";
-import { askDetail, controlResponse, permissionResponse } from "./claude.engine";
+import { askDetail, controlResponse, noticeResult, permissionResponse } from "./claude.engine";
 import { QUESTION_TOOL, suggestRule } from "./permissions";
 import { clip, isRecord, oneLine, textOf } from "./progress";
 
@@ -40,6 +40,8 @@ export type ClaudeLiveOptions = {
   feedMs: number;
   /** 답이 나온 뒤, 더한 말로 새 차례가 이어지는지 지켜보는 시간. */
   lingerMs: number;
+  /** 백그라운드 작업의 알림만 끝난 뒤, 사용자의 말을 읽기 시작하는지 지켜보는 시간. */
+  noticeMs: number;
   onActivity?: () => void;
 };
 
@@ -120,7 +122,7 @@ export function claudeLive(options: ClaudeLiveOptions): { stop: () => void; unco
       for (const block of event.message.content) if (isRecord(block) && block.type === "tool_result" && typeof block.tool_use_id === "string") desk.withdrawTool(block.tool_use_id);
     }
     // 더한 말이 답이 나온 뒤에 닿았으면 새 차례가 이어진다. 그 답까지 기다린다.
-    if (type === "result") { desk.end(); closeAt = Date.now() + (talked ? options.lingerMs : 0); }
+    if (type === "result") { desk.end(); closeAt = Date.now() + (noticeResult(event) ? options.noticeMs : talked ? options.lingerMs : 0); }
     else if (type === "assistant" || (type === "system" && event.subtype === "init")) closeAt = null;
   });
   reader.on("close", () => desk.end());

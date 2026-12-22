@@ -2,6 +2,7 @@ import { antigravityAcp, type AcpOutcome } from "./antigravity-acp";
 import { unconsumedSteeringCount } from "./antigravity-live";
 import { AskDesk, parseAnswerLine, type RunAsks } from "./asks";
 import { claudeLive } from "./claude-live";
+import { noticeResult } from "./claude.engine";
 import { codexLive, type CodexKept } from "./codex-live";
 import { acceptOffer, beatWarm, clearOffer, evicted, evictOtherIdle, leaveWarm, pendingOffers, readWarmPlan, refuseOffer, sealOf, WARM_POLL_MS, writeLease, type WarmLease, type WarmOffer, type WarmPlan, type WarmRefusal } from "./warm";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -76,6 +77,8 @@ export type RunSpec = {
 export const closedControl = (control: string) => `${control}.done`;
 /** 답이 나온 뒤, 더한 말로 새 차례가 이어지는지 지켜보는 시간. */
 const LINGER_MS = 700;
+/** 백그라운드 작업의 알림만 끝난 뒤, 사용자의 말을 읽기 시작하는지 지켜보는 시간. 실행기가 끝난 차례로 마무리하는 5초보다 짧아야 한다. */
+const NOTICE_MS = 4_000;
 const FEED_MS = 120;
 
 export type RunExit = {
@@ -185,10 +188,11 @@ function feedInput(stdin: Writable, first: string, control: string, outFile: str
     forward(control);
     for (const line of out.read(outFile)) {
       if (!line.includes('"type":"')) continue;
-      let type: unknown; let subtype: unknown;
-      try { ({ type, subtype } = JSON.parse(line) as { type?: unknown; subtype?: unknown }); } catch { continue; }
+      let event: Record<string, unknown>;
+      try { event = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
+      const { type, subtype } = event;
       // 더한 말이 답이 나온 뒤에 닿았으면 새 차례가 이어진다. 그 답까지 기다린다.
-      if (type === "result") closeAt = Date.now() + (talked ? LINGER_MS : 0);
+      if (type === "result") closeAt = Date.now() + (noticeResult(event) ? NOTICE_MS : talked ? LINGER_MS : 0);
       else if (type === "assistant" || (type === "system" && subtype === "init")) closeAt = null;
     }
     if (!closed && closeAt !== null && Date.now() >= closeAt) close();
@@ -346,7 +350,7 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
       const fed = claudeLive({
         stdin: child.stdin, stdout: child.stdout, first: readFileSync(path.join(dir, attempt.stdin), "utf8"), write: journal, desk, asks: spec.asks!,
         read: () => tail.read(file), seal: () => { try { renameSync(file, closedControl(file)); } catch { /* 줄 파일이 없다 */ } }, rest: () => tail.read(closedControl(file)),
-        feedMs: FEED_MS, lingerMs: LINGER_MS, onActivity: touch,
+        feedMs: FEED_MS, lingerMs: LINGER_MS, noticeMs: NOTICE_MS, onActivity: touch,
       });
       unfeed = fed.stop;
       unconsumed = (closedFile) => fed.unconsumed(tail.read(closedFile));

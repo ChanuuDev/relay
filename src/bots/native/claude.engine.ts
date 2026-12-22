@@ -108,6 +108,12 @@ const PLAN_TOOLS = ["EnterPlanMode", "ExitPlanMode"];
 export const userLine = (said: string): string =>
   `${JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "text", text: said }] }, parent_tool_use_id: null })}\n`;
 
+/**
+ * 사용자의 말이 아니라 백그라운드 작업의 알림으로 돈 차례의 `result`인가(2.1.354에서 확인).
+ * 앞 차례가 남긴 작업이 있으면 CLI는 이 줄을 먼저 내고 나서 사용자의 말을 읽는다. 답이 끝난 것으로 보고 표준 입력을 닫으면 그 뒤의 질문과 더한 말이 닿지 못한다.
+ */
+export const noticeResult = (event: Record<string, unknown>): boolean => isRecord(event.origin) && event.origin.kind === "task-notification";
+
 /** 허락을 묻는 요청에 돌려줄 답. always면 이번 차례가 끝날 때까지 같은 것을 다시 묻지 않게 한다. */
 export function permissionResponse(ask: { rule?: string; input: unknown }, answer: "allow" | "always" | "deny", message?: string): Record<string, unknown> {
   const rule = answer === "always" && ask.rule ? /^([A-Za-z][A-Za-z0-9_]*)(?:\((.*)\))?$/.exec(ask.rule) : null;
