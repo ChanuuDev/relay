@@ -611,6 +611,43 @@ describe("agy acp로 도는 채팅", () => {
     expect(chats.thread(id)!.externalRef?.sessionId).toBe("0acb0000-0000-4000-8000-000000000001");
   }, 120_000);
 
+  test("agy /compact는 기존 대화에 한 번만 실행하고 다음 메시지는 다시 ACP로 보낸다", async () => {
+    const id = await ran("첫 말");
+    const sessionId = runOf(id).sessionId;
+    const send = async (text: string) => {
+      await chat.send(id, { text, attachments: [] });
+      await chat.settled();
+      await rested(id);
+    };
+    await send("/compact");
+    const spec = specOf(id);
+    expect(spec.attempts).toHaveLength(1);
+    expect(spec.attempts[0]!.args).toEqual(expect.arrayContaining(["--conversation", sessionId, "--print", "/compact"]));
+    expect(spec.control).toBeUndefined();
+    expect(runOf(id)).toMatchObject({ resume: true, sessionId, state: "done" });
+    expect(reply(id).text).toContain("컨텍스트 정리 요청을 처리했습니다.");
+    await send("이어서");
+    expect(specOf(id).protocol).toBe("antigravity-acp");
+    expect(runOf(id)).toMatchObject({ resume: true, sessionId, state: "done" });
+
+    env.FAKE_AGENT_SCENARIO = "missing";
+    rebuild();
+    await send("/compact");
+    expect(runOf(id).state).toBe("failed");
+    expect(specOf(id).attempts).toHaveLength(1);
+    expect(journal(runOf(id))).not.toContain("relay_retry");
+  }, 90_000);
+
+  test("agy /compact 중 다른 대화나 중단된 결과를 성공으로 표시하지 않는다", () => {
+    for (const fields of [{ conversation_id: "other" }, { finished_reason: "TIMEOUT" }, { denied_actions: [{}] }]) {
+      const state = createEngineState();
+      state.compactSession = "original";
+      reduceAntigravity(state, JSON.stringify({ event: "result", result: { status: "SUCCESS", conversation_id: "original", ...fields } }));
+      expect(state.progress.failed).toBe(true);
+      expect(state.progress.reply).toBe("");
+    }
+  });
+
   test("이어 가려던 세션이 없다고 확정되면 새 세션에 앞선 대화를 실어 한 번 더 보낸다", async () => {
     const id = await ran("첫 말");
     env.FAKE_AGENT_SCENARIO = "missing";

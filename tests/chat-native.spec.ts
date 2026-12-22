@@ -568,6 +568,35 @@ test("Relay 봇: 예약을 만들어 지금 돌리면 답이 예약의 채팅에
   expect(errors).toEqual([]);
 });
 
+test("Antigravity 컨텍스트 정리는 사용량이 없어도 열리고 초안을 유지한다", async ({ page }, testInfo) => {
+  await ready(page);
+  const { chat, input } = await makeBot(page, async (dialog) => {
+    await dialog.getByRole("radio", { name: /Antigravity/ }).click();
+    await dialog.getByRole("radio", { name: /작업/ }).click();
+  });
+  const ring = chat.getByRole("button", { name: /컨텍스트 윈도우/ });
+  const compact = page.getByRole("button", { name: "컨텍스트 정리" });
+  await ring.click();
+  await expect(compact).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await input.fill("안녕하세요");
+  await input.press("Enter");
+  const replies = chat.locator('.chat-msg[data-role="assistant"]');
+  await expect(replies.first()).toContainText("안티그래비티가 받은 말:", { timeout: 20_000 });
+  await input.fill("남길 초안");
+  await ring.click();
+  await expect(page.getByRole("dialog", { name: "컨텍스트 윈도우" })).toContainText("현재 사용량을 확인할 수 없습니다.");
+  await expect(compact).toBeEnabled();
+  await settled(page.getByRole("dialog", { name: "컨텍스트 윈도우" }));
+  await page.screenshot({ path: testInfo.outputPath("agy-compact.png") });
+  await compact.click();
+  await expect(replies.nth(1)).toContainText("컨텍스트 정리 요청을 처리했습니다.", { timeout: 20_000 });
+  await expectTyped(input, "남길 초안");
+  await page.setViewportSize({ width: 430, height: 850 });
+  await chat.getByRole("button", { name: "도구 더 보기" }).click();
+  await expect(compact).toBeEnabled();
+});
+
 test("Relay 봇: 에이전트와 그 에이전트의 모델·추론 강도를 골라 봇을 만든다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

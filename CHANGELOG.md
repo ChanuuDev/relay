@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.20.0 (2026-12-22)
+
+- Antigravity(agy) 채팅에서도 컨텍스트 윈도우의 ‘컨텍스트 정리’ 버튼이나 `/compact`로 현재 대화를 요약할 수 있습니다.
+
 ## 3.19.0 (2026-12-22)
 
 - Codex와 Claude Code 채팅에서 컨텍스트 윈도우를 열고 ‘컨텍스트 정리’를 누르면 작성 중인 글과 첨부를 그대로 두고 대화를 요약할 수 있습니다.

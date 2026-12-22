@@ -13,7 +13,7 @@ const local: BotRunScope = { memory: true, workDir: null, room: null, space: nul
 export type GuideState = { summary?: ChatActivity["guide"]; scope: string; revision: string; own: string; refs: References; room: References; topic: string[] };
 type GuideFile = {
   policy: string; account: string; stamp: string; control: boolean; warm: string;
-  fresh?: GuideState; resumed?: GuideState;
+  fresh?: GuideState; resumed?: GuideState; compact?: boolean;
 };
 
 export function guideScope(bot: NativeBot, scope = local, digest: string, account: string) {
@@ -95,6 +95,7 @@ export function prepareTurnGuide(input: {
   const metadata: GuideFile = { policy: policy(bot), account: versionOf(input.account ?? ""), stamp: "", warm: "", control: !!control };
   const file = path.join(input.dir, "guide.json");
   if (control) {
+    if (bot.engine === "antigravity" && input.request.trim() === "/compact") metadata.compact = true;
     metadata.resumed = prior && { ...prior, summary: undefined };
     writeFileSync(file, JSON.stringify(metadata));
     return (text: string) => text;

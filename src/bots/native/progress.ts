@@ -73,6 +73,8 @@ type ToolStep = Extract<ChatStep, { kind: "tool" }>;
 
 /** 진행 상태와, 도구 호출 ID로 그 걸음을 찾는 표. */
 export type EngineState = {
+  /** Antigravity에서 정리 중인 기존 대화. 일반 답변은 빈 결과를 성공으로 보지 않는다. */
+  compactSession?: string;
   progress: EngineProgress; byTool: Map<string, { step: ToolStep; input: unknown }>; denied: Set<string>;
   /** 이미 답을 적은 물음. 서버가 다시 떠서 일지를 처음부터 읽어도 다시 묻지 않는다. */
   answered: Set<string>;

@@ -427,6 +427,9 @@ function ChatMain() {
   const pending = thread?.pendingTurn ?? null;
   // 마지막으로 새 세션을 시작한 답부터가 지금 세션이다. 그 앞의 컨텍스트 크기는 다른 세션의 것이다.
   const session = canSwitch(thread) ? messages.slice(Math.max(0, messages.findLastIndex((message) => Boolean(message.switchedFrom || message.handoff)))) : messages;
+  // 정리 후 새 사용량이 오기 전에는 정리 전 수치를 다시 표시하지 않는다.
+  const context = session.findLast((message, index) => message.activity?.context ||
+    (message.role === "assistant" && message.state === "done" && session[index - 1]?.text.trim() === "/compact"))?.activity?.context;
 
   return <section className="chat-main" aria-label="대화" data-dropping={dropping || undefined} {...dropHandlers}>
     {mobile ? <ChatInfo key={`info:${key}`} thread={thread} bot={bot} messages={messages} space={space} />
@@ -436,7 +439,7 @@ function ChatMain() {
         <ChatNotice />
         <ChatAwayBar />
         <ChatComposer editor={editor} draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages.findLast(message => message.role === "assistant" && message.state === "working")?.activity?.open)} thread={thread} relayBotId={relayBotId} spaceId={spaceId}
-          agent={bot.agent} model={thread?.model ?? null} effort={thread?.effort ?? null} unsure={pending?.state === "uncertain"} context={session.findLast((message) => message.activity?.context)?.activity?.context} />
+          agent={bot.agent} model={thread?.model ?? null} effort={thread?.effort ?? null} unsure={pending?.state === "uncertain"} context={context} />
       </ChatStage>
       {space && !mobile && <ChatFiles key={space.id + ":" + space.workDir} space={space} onTreeDrag={setTreeDrag} open={filesOpen} available={workWidth} overlay={!wide} onClose={toggleFiles} />}
     </div>

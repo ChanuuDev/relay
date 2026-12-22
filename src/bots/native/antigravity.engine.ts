@@ -42,9 +42,10 @@ export function antigravitySettings(bot: Pick<EngineTurn["bot"], "level" | "allo
   return { ...base, permissions: { allow: [...new Set([...translated([...RELAY_RULES, ...bot.allowedTools]), ...attached])], deny: [] } };
 }
 
-export function antigravityArguments(turn: Pick<EngineTurn, "bot" | "sessionId" | "resume" | "files">): string[] {
+export function antigravityArguments(turn: Pick<EngineTurn, "bot" | "sessionId" | "resume" | "files">, compact = false): string[] {
   const { bot } = turn;
-  const args = ["--input-format", "stream-json", "--output-format", "stream-json"];
+  const args = compact ? ["--print", "/compact"] : ["--input-format", "stream-json"];
+  args.push("--output-format", "stream-json");
   if (bot.level !== "full") args.push("--settings", turn.files.settings);
   if (turn.resume) args.push("--conversation", turn.sessionId);
   for (const folder of new Set(bot.projectPaths)) args.push("--add-dir", folder);
@@ -121,11 +122,13 @@ export function reduceAntigravity(state: EngineState, line: string): void {
   }
 
   if (event.event === "init") {
+    if (state.compactSession) return;
     progress.sessionId = textOf(event.conversation_id) ?? progress.sessionId;
     return;
   }
 
   if (event.event === "step_update") {
+    if (state.compactSession) return;
     const step = isRecord(event.step_update) ? event.step_update : {};
     const id = `step:${String(step.step_index)}`;
     const ended = step.state === "DONE" || step.state === "ERROR";
@@ -151,8 +154,22 @@ export function reduceAntigravity(state: EngineState, line: string): void {
   if (event.event !== "result") return;
   const result = isRecord(event.result) ? event.result : {};
   progress.finished = true;
-  progress.sessionId = textOf(result.conversation_id) ?? progress.sessionId;
   progress.usage = isRecord(result.usage) ? result.usage : null;
+  if (state.compactSession) {
+    const id = textOf(result.conversation_id) ?? textOf(event.conversation_id);
+    const stopped = /timeout|timed.out|cancel|interrupt|error|abort|limit|fail/i.test(textOf(result.finished_reason) ?? "");
+    if (result.status !== "SUCCESS" || id !== state.compactSession || stopped || result.error || (Array.isArray(result.denied_actions) && result.denied_actions.length)) {
+      progress.failed = true;
+      progress.reply = "";
+      progress.error = clip(textOf(result.error) ?? "현재 대화의 컨텍스트 정리 결과를 확인하지 못했습니다.", 1_000);
+      return;
+    }
+    progress.sessionId = id;
+    progress.accepted = true;
+    progress.reply = textOf(result.response)?.trim() || "컨텍스트 정리 요청을 처리했습니다.";
+    return;
+  }
+  progress.sessionId = textOf(result.conversation_id) ?? progress.sessionId;
   for (const action of Array.isArray(result.denied_actions) ? result.denied_actions : []) {
     if (isRecord(action)) denyAction(state, action);
   }
@@ -171,8 +188,10 @@ export const antigravityEngine: BotEngine = {
   testedVersion: ANTIGRAVITY_TESTED_VERSION,
   live: true,
   ownsSession: true,
-  command: (turn) => turn.transport === "acp" && turn.bot.level === "full"
-    ? { args: antigravityAcpArguments(turn), stdin: acpInput({ sessionId: turn.resume ? turn.sessionId : null, cwd: turn.cwd ?? turn.home, model: turn.bot.model, effort: turn.bot.model ? turn.bot.effort : null, text: turn.text }) }
-    : { args: antigravityArguments(turn), settings: antigravitySettings(turn.bot, turn.attachments), stdin: antigravityLine(turn.text) },
+  command: (turn) => {
+    if (turn.transport === "acp" && turn.bot.level === "full") return { args: antigravityAcpArguments(turn), stdin: acpInput({ sessionId: turn.resume ? turn.sessionId : null, cwd: turn.cwd ?? turn.home, model: turn.bot.model, effort: turn.bot.model ? turn.bot.effort : null, text: turn.text }) };
+    const compact = turn.resume && turn.text === "/compact";
+    return { args: antigravityArguments(turn, compact), settings: antigravitySettings(turn.bot, turn.attachments), stdin: compact ? "" : antigravityLine(turn.text) };
+  },
   reduce: reduceAntigravity,
 };

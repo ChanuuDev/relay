@@ -467,7 +467,9 @@ export class NativeBotAdapter implements BotAdapter {
     const sessionId = resume ? turn.sessionId! : randomUUID();
     const tries = [{ sessionId, resume, text: resume ? turn.text : turn.fresh }];
     if (resume && !control) tries.push({ sessionId: randomUUID(), resume: false, text: turn.fresh });
-    const acp = usesAcp(this.options.config, bot, turn.kind);
+    // agy 정리는 원래 전송 방식과 관계없이 같은 대화 ID에 단독으로 실행한다.
+    const agyCompact = bot.engine === "antigravity" && control && turn.text === "/compact";
+    const acp = !agyCompact && usesAcp(this.options.config, bot, turn.kind);
     const allowed = acp ? { permission: false, question: true } : nativeBotAsks(bot, turn.kind);
     const asks = { permission: (!hosted || turn.ask) && allowed.permission, question: turn.ask && allowed.question };
     return this.runner.enqueue({
@@ -493,7 +495,7 @@ export class NativeBotAdapter implements BotAdapter {
         const attempts = built(acp ? "acp" : undefined);
         const warm = !hosted && !control && !inventory.effective.digest && bot.engine === "codex" && turn.kind === "chat"
           ? { warm: { files: [path.join(home, "AGENTS.md")], paths: [home, ...bot.projectPaths] } } : {};
-        return { command: cli.path, cwd, live: engine.live, attempts, ...(acp ? { acpFallback: built() } : {}), ...(attempts[0]!.env ? { env: attempts[0]!.env } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}), ...warm };
+        return { command: cli.path, cwd, live: engine.live && !agyCompact, attempts, ...(acp ? { acpFallback: built() } : {}), ...(attempts[0]!.env ? { env: attempts[0]!.env } : {}), ...(attempts[0]!.mcp ? { mcp: attempts[0]!.mcp } : {}), ...(engine.live ? { asks: runAsks(bot, asks) } : {}), ...warm };
       },
     });
   }
@@ -514,7 +516,7 @@ export class NativeBotAdapter implements BotAdapter {
   private async worded(bot: NativeBot, composed: string, said: string | undefined, home?: string, inventory?: ReturnType<typeof inventoryRun>): Promise<CommandText> {
     const plain = { text: composed, again: composed };
     // 목록을 읽지 못해도 정리 요청을 일반 프롬프트로 보내거나 새 세션으로 재시도하지 않는다.
-    if (said?.trim() === "/compact" && (bot.engine === "codex" || bot.engine === "claude")) return { text: "/compact", again: composed, control: true };
+    if (said?.trim() === "/compact" && (bot.engine === "codex" || bot.engine === "claude" || bot.engine === "antigravity")) return { text: "/compact", again: composed, control: true };
     if (!said || !chatCommandTokens(said).length) return plain;
     try { return applyChatCommands(bot.engine, composed, said, (inventory ?? inventoryRun(this.inventoryEnvironment(), bot)).commands(await this.commands.list(bot, this.catalog.cli(bot.engine), home ?? this.homeOf(bot)))); } catch { return plain; }
   }
@@ -567,6 +569,7 @@ export class NativeBotAdapter implements BotAdapter {
   async sayTo(run: BotRun | null, request: Pick<BotChatSayRequest, "text" | "said" | "attachments">): Promise<{ ok: boolean; error?: string }> {
     const bot = run ? this.runner.settings(run) : null;
     if (!run || !bot) return { ok: false, error: "답이 방금 끝났습니다. 다시 보내 주세요." };
+    if (bot.engine === "antigravity" && request.said?.trim() === "/compact") return { ok: false, error: "답이 끝난 뒤 컨텍스트를 정리해 주세요." };
     if (!BOT_ENGINES[bot.engine].live) return { ok: false, error: "이 봇은 답하는 중에 말을 더할 수 없습니다. 답이 끝난 뒤에 보내 주세요." };
     // 첨부를 읽을 권한은 차례를 시작할 때 정한다. 도는 차례에는 새 경로를 열어 줄 수 없다.
     if (bot.level !== "full" && request.attachments.some((item) => item.path || item.kind === "chat")) return { ok: false, error: "답하는 중에는 파일·그림·폴더·채팅을 붙일 수 없습니다. 답이 끝난 뒤에 보내 주세요." };

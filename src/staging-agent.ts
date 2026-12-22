@@ -94,6 +94,10 @@ async function grok(args: string[]) {
 
 async function antigravity(args: string[]) {
   const id = flag(args, "--conversation") ?? crypto.randomUUID();
+  if (flag(args, "--print") === "/compact" && flag(args, "--conversation")) {
+    emit({ event: "result", result: { conversation_id: id, status: "SUCCESS", response: "" } });
+    return;
+  }
   const step = (value: object) => emit({ event: "step_update", step_update: { conversation_id: id, ...value } });
   for await (const line of lines()) {
     const said = String(line.message?.content?.[0]?.text ?? ""), what = scene(said);

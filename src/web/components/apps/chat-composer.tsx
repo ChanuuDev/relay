@@ -329,12 +329,12 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
 
   const placeholder = spaceId && !botId ? "Pick a bot, then ask anything..." : unsure ? "Check result above" : steering ? "Add a follow-up..." : queue ? "Queue next message..." : working && liveEngine && !elsewhere ? "Starting up..." : working ? "Waiting for reply..." : "Ask anything...";
   const measured = route && (route.switching || route.scope.mode !== "auto") ? undefined : context;
-  const hasRing = Boolean(relayBot && relayBot.engine !== "antigravity");
   // 정리는 현재 세션에만 보낸다. 쓰던 글과 첨부는 전송하거나 비우지 않는다.
   const canCompact = threadId && !working && !pending && !savingMode && !posting && !routing && !unsure && !offline && !blocked && !route?.switching && (!route || route.scope.mode === "auto");
-  const meter = hasRing ? {
+  const meter = relayBot ? {
     context: measured,
-    onCompact: chosenEngine !== "codex" && chosenEngine !== "claude" ? undefined : !canCompact ? null : () => {
+    unavailable: chosenEngine === "antigravity" && Boolean(threadId) && !measured,
+    onCompact: chosenEngine !== "codex" && chosenEngine !== "claude" && chosenEngine !== "antigravity" ? undefined : !canCompact ? null : () => {
       if (route) void useRoute.getState().start(threadId, { text: "/compact", attachments: [] });
       else void useChat.getState().send("/compact", []);
     },

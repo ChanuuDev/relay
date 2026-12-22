@@ -565,6 +565,7 @@ export class BotRunner {
     };
     // 서버가 다시 떠서 일지를 처음부터 읽을 때, 이미 답한 물음을 다시 묻지 않는다. 일지의 열림·닫힘과 줄 파일의 답을 견줘, 아직 답하지 않은 물음만 남긴다.
     try {
+      if (run.resume && entry.bot.id === "antigravity" && readGuide(dir)?.compact) entry.engine.compactSession = run.sessionId;
       for (const line of readFileSync(controlFile(this.options.botsDirectory, run.id), "utf8").split("\n")) {
         const id = /"type":"control_response".*"request_id":"([^"]+)"/.exec(line)?.[1] ?? parseAnswerLine(line)?.ask;
         if (id) entry.engine.answered.add(id);

@@ -77,12 +77,13 @@ function Bar({ ratio, label }: { ratio: number; label: string }) {
 
 const count = (value: number) => value.toLocaleString("ko-KR");
 
-type ContextMeter = { context?: ChatContext; onCompact?: (() => void) | null };
+type ContextMeter = { context?: ChatContext; onCompact?: (() => void) | null; unavailable?: boolean };
 
 /** 컨텍스트 윈도우를 얼마나 썼는지 보이는 링. 아직 답이 없어 모르면 빈 링이다. */
-export function ContextRing({ context, onCompact }: ContextMeter) {
+export function ContextRing(props: ContextMeter) {
+  const { context, unavailable } = props;
   const ratio = context?.window ? Math.min(1, context.used / context.window) : null;
-  const text = !context ? "첫 답이 오면 보입니다" : ratio === null ? `${count(context.used)}토큰` : `${percent(ratio)} 사용 (${count(context.used)} / ${count(context.window!)}토큰)`;
+  const text = unavailable ? "사용량 정보 없음" : !context ? "첫 답이 오면 보입니다" : ratio === null ? `${count(context.used)}토큰` : `${percent(ratio)} 사용 (${count(context.used)} / ${count(context.window!)}토큰)`;
   return <Popover.Root>
     <Popover.Trigger asChild>
       <button type="button" className="chat-ring" data-tone={ratio === null ? undefined : toneOf(ratio)} data-unknown={ratio === null || undefined} aria-label={`컨텍스트 윈도우: ${text}`} data-tooltip={`컨텍스트 윈도우: ${text}`}>
@@ -92,16 +93,16 @@ export function ContextRing({ context, onCompact }: ContextMeter) {
         </svg>
       </button>
     </Popover.Trigger>
-    <MeterCard label="컨텍스트 윈도우" className="chat-meter-context"><ContextRow context={context} onCompact={onCompact} /></MeterCard>
+    <MeterCard label="컨텍스트 윈도우" className="chat-meter-context"><ContextRow {...props} /></MeterCard>
   </Popover.Root>;
 }
 
-function ContextRow({ context, onCompact }: ContextMeter) {
+function ContextRow({ context, onCompact, unavailable }: ContextMeter) {
   const ratio = context?.window ? Math.min(1, context.used / context.window) : null;
   return <div className="chat-meter-row" data-tone={ratio === null ? undefined : toneOf(ratio)}>
     <span className="chat-meter-line"><strong>컨텍스트 윈도우</strong>{ratio !== null && <b>{percent(ratio)}</b>}</span>
     {ratio !== null && <Bar ratio={ratio} label="컨텍스트 윈도우" />}
-    <small>{!context ? "첫 답이 오면 이 대화가 얼마나 찼는지 보입니다." : ratio === null ? `${count(context.used)}토큰을 썼습니다.` : `${count(context.window!)}토큰 중 ${count(context.used)}토큰`}</small>
+    <small>{unavailable ? "현재 사용량을 확인할 수 없습니다." : !context ? "첫 답이 오면 이 대화가 얼마나 찼는지 보입니다." : ratio === null ? `${count(context.used)}토큰을 썼습니다.` : `${count(context.window!)}토큰 중 ${count(context.used)}토큰`}</small>
     {onCompact !== undefined && <Popover.Close asChild>
       <Button type="button" variant="outline" size="sm" className="chat-compact" disabled={!onCompact} onClick={onCompact ?? undefined}>
         <Minimize2 aria-hidden="true" />컨텍스트 정리

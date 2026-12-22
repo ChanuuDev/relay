@@ -271,12 +271,18 @@ if (value("--prompt-file")) {
   emit({ type: "result", subtype: "success", is_error: false, result: `그록이 받은 말: ${heardOf(said)}${where}`, num_turns: 2, stop_reason: "end_turn", session_id: session });
 } else {
   // Antigravity: 글은 표준 입력의 JSON 줄로 오고, 세션 ID는 CLI가 정한다.
-  let said = (JSON.parse((await Bun.stdin.text()).trim().split("\n")[0]!) as { message: { content: Array<{ text: string }> } }).message.content[0]!.text;
+  const input = await Bun.stdin.text();
   const resumed = value("--conversation");
   if (scenario === "missing" && resumed) {
     emit({ event: "result", result: { status: "ERROR", response: "", error: `conversation "${resumed}" not found` } });
     process.exit(1);
   }
+  if (value("--print") === "/compact") {
+    if (!resumed || input || args.includes("--input-format") || value("--output-format") !== "stream-json") throw new Error("invalid compact invocation");
+    emit({ event: "result", result: { conversation_id: resumed, status: "SUCCESS", response: "" } });
+    process.exit(0);
+  }
+  let said = (JSON.parse(input.trim().split("\n")[0]!) as { message: { content: Array<{ text: string }> } }).message.content[0]!.text;
   const id = resumed ?? "0a9e0000-0000-4000-8000-000000000001";
   const step = (update: Record<string, unknown>) => emit({ event: "step_update", step_update: { conversation_id: id, ...update } });
   emit({ event: "init", conversation_id: id, init: { permission_mode: "request-review" } });
