@@ -1459,7 +1459,6 @@ export function Inventory({ edit, windowId = "inventory" }: { windowId?: "bots" 
                 placeholder="Claude의 디자인 스킬을 기획 봇에 추가해 줘."
                 onChange={(e) => setPrompt(e.target.value)}
               />
-              <p>전체 액세스 봇과의 채팅에서 등록을 확인하세요. “알아서 설치해줘”라고 맡기면 도구 한 건을 바로 등록합니다. 비밀값은 적지 마세요.</p>
               <Button size="sm" disabled={!assistant || !prompt.trim()} onClick={send}>
                 Chat에서 요청 확인
               </Button>

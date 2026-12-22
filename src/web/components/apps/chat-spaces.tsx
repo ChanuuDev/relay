@@ -11,6 +11,7 @@ import { canSwitch } from "../../lib/chat-route";
 import { canConfigureBots, useNativeBots } from "../../lib/native-bots";
 import { useSoleHost } from "../../lib/sole-host";
 import { agoOf, AskingMark, useBotDialog } from "./chat-bots";
+import { useChatOrder, type ChatDrag } from "./chat-sections";
 import { BotProfile } from "./bot-profile";
 import { FolderPickerDialog } from "./folder-picker";
 
@@ -25,27 +26,19 @@ export function SpaceSection({ activeThread, activeSpace }: { activeThread: stri
   const items = useSpaces((state) => state.items);
   const closed = useSpaces((state) => state.closed);
   const threads = useChat((state) => state.threads);
-  const offline = useChat((state) => state.offline);
-  return <>
-    <div className="chat-sidebar-head">
-      <span>스페이스</span>
-      <div className="chat-sidebar-tools">
-        <button type="button" className="chat-icon-button" aria-label="새 스페이스" data-tooltip="새 스페이스" disabled={offline} onClick={() => useSpaces.getState().show({ mode: "create" })}><Plus aria-hidden="true" /></button>
-      </div>
-    </div>
-    {items.length ? <ul className="chat-bots chat-spaces" aria-label="스페이스">
-      {items.map((space) => <SpaceGroup key={space.id} space={space} threads={threadsOf(threads, space.id)} open={!closed[space.id]} activeThread={activeThread} drafting={activeSpace === space.id} />)}
-    </ul> : <p className="chat-spaces-empty">스페이스로 채팅을 묶고, 질문마다 배치한 봇을 골라 보냅니다.</p>}
-  </>;
+  const ordered = useChatOrder("spaces", items, (space) => space.id);
+  return items.length ? <ul className="chat-bots chat-spaces" aria-label="스페이스">
+    {ordered.map(({ id, item: space, drag }) => <SpaceGroup key={id} drag={drag} space={space} threads={threadsOf(threads, id)} open={!closed[id]} activeThread={activeThread} drafting={activeSpace === id} />)}
+  </ul> : <p className="chat-spaces-empty">스페이스로 채팅을 묶고, 질문마다 배치한 봇을 골라 보냅니다.</p>;
 }
 
-function SpaceGroup({ space, threads, open, activeThread, drafting }: { space: ChatSpace; threads: ChatThread[]; open: boolean; activeThread: string | null; drafting: boolean }) {
+function SpaceGroup({ space, threads, open, activeThread, drafting, drag }: { space: ChatSpace; threads: ChatThread[]; open: boolean; activeThread: string | null; drafting: boolean; drag: ChatDrag }) {
   const working = threads.some((thread) => thread.state === "working"), asking = threads.some((thread) => thread.asking);
   const listId = `chat-space-${space.id}`.replace(/[^A-Za-z0-9_-]/g, "_");
   const folder = workDirText(space);
   return <li className="chat-bot chat-space" data-open={open ? "" : undefined} data-space={space.id}>
-    <div className="chat-bot-row" data-active={drafting ? "" : undefined}>
-      <button type="button" className="chat-bot-toggle" aria-expanded={open} aria-controls={listId} onClick={() => useSpaces.getState().toggle(space.id)}
+    <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row}>
+      <button type="button" className="chat-bot-toggle" {...drag.handle} aria-expanded={open} aria-controls={listId} onClick={() => useSpaces.getState().toggle(space.id)}
         data-tooltip={[space.name, folder ? `작업 디렉토리: ${folder}` : null, space.bots.length ? `배치된 봇: ${space.bots.map((bot) => bot.name).join(", ")}` : "배치된 봇 없음"].filter(Boolean).join("\n")}>
         <span className="chat-space-mark" aria-hidden="true"><Layers /></span>
         <span className="chat-bot-name">{space.name}</span>

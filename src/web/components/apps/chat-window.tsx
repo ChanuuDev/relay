@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowDown, ArrowRight, AtSign, Bot, Check, ChevronDown, 
 import { Popover } from "radix-ui";
 import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAnswerInput, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
-import { ChatSections } from "./chat-sections";
+import { ChatSections, useChatOrder, type ChatDrag } from "./chat-sections";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
@@ -253,6 +253,7 @@ function ChatSidebar() {
   const spaced = useSpaces((state) => state.supported === true);
   const loose = useMemo(() => (spaced ? threads.filter((thread) => !thread.spaceId) : threads), [threads, spaced]);
   const groups = useMemo(() => groupThreads(listed, loose, botsLoaded), [listed, loose, botsLoaded]);
+  const ordered = useChatOrder("bots", groups, ({ bot }) => `${bot.adapterId}:${bot.id}`);
   const recent = useMemo(() => [...threads].sort((a, b) => b.lastMessageAt - a.lastMessageAt).slice(0, 30), [threads]);
   const make = () => useBotDialog.getState().open({ mode: "create" });
   const troubled = status === "offline" || status === "away";
@@ -264,16 +265,13 @@ function ChatSidebar() {
 
   return <aside className="chat-sidebar material-chrome" aria-label="봇과 지난 채팅" tabIndex={-1}>
     <ChatSections spaces={spaced && <SpaceSection activeThread={view.kind === "thread" ? view.id : null} activeSpace={view.kind === "space" ? view.id : null} />}
-    bots={<>
-    <div className="chat-sidebar-head">
-      <span>봇 목록</span>
-      <div className="chat-sidebar-tools">
+    spaceTools={<button type="button" className="chat-icon-button" aria-label="새 스페이스" data-tooltip="새 스페이스" disabled={offline} onClick={() => useSpaces.getState().show({ mode: "create" })}><Plus aria-hidden="true" /></button>}
+    botTools={<>
         {canMake && <button type="button" className="chat-icon-button" aria-label="봇 만들기" data-tooltip="Relay 봇 만들기" onClick={make}><Plus aria-hidden="true" /></button>}
         <button type="button" className="chat-icon-button" aria-label="봇 목록 새로 고침" data-tooltip="봇 목록 새로 고침" data-busy={refreshing ? "" : undefined} onClick={() => void refresh()}><RefreshCw aria-hidden="true" /></button>
-      </div>
-    </div>
-    {groups.length ? <ul className="chat-bots" aria-label="봇">
-      {groups.map((group) => <BotGroup key={`${group.bot.adapterId}:${group.bot.id}`} group={group} open={Boolean(expanded[group.bot.id])}
+    </>}
+    bots={groups.length ? <ul className="chat-bots" aria-label="봇">
+      {ordered.map(({ id, item: group, drag }) => <BotGroup key={id} drag={drag} group={group} open={Boolean(expanded[group.bot.id])}
         activeThread={view.kind === "thread" ? view.id : null} drafting={view.kind === "draft" && view.bot.id === group.bot.id} />)}
     </ul> : <div className="chat-empty chat-empty-side">
       <span className="chat-empty-icon"><Bot aria-hidden="true" /></span>
@@ -286,9 +284,7 @@ function ChatSidebar() {
         <Button type="button" variant="outline" size="xs" onClick={() => openApp("blueprint")}>블루프린트 열기</Button>
       </>)}
     </div>}
-    </>}
-    recent={<>
-      <div className="chat-sidebar-head"><span>최근 대화</span></div>
+    recent={
       <ul className="chat-recent" aria-label="최근 대화">
         {recent.map((thread) => <li key={thread.id}>
           <button type="button" className="chat-thread" aria-current={view.kind === "thread" && thread.id === view.id ? "true" : undefined}
@@ -300,7 +296,7 @@ function ChatSidebar() {
         </li>)}
         {!recent.length && <li className="chat-threads-empty">아직 대화가 없습니다</li>}
       </ul>
-    </>} />
+    } />
     <div className="notes-footer chat-footer">
       <span>{status === "offline" ? "서버 연결 대기" : status === "away" ? "PC 연결 대기" : `${pc ? `${pc.name} · ` : ""}봇 ${listed.length}개 · 채팅 ${threads.length}개`}</span>
       <span className="chat-footer-dot" data-state={troubled ? "warn" : "ok"} aria-hidden="true" />
@@ -308,15 +304,15 @@ function ChatSidebar() {
   </aside>;
 }
 
-function BotGroup({ group, open, activeThread, drafting }: { group: ChatGroup; open: boolean; activeThread: string | null; drafting: boolean }) {
+function BotGroup({ group, open, activeThread, drafting, drag }: { group: ChatGroup; open: boolean; activeThread: string | null; drafting: boolean; drag: ChatDrag }) {
   const { bot, threads, missing } = group;
   const working = threads.some((thread) => thread.state === "working");
   const asking = threads.some((thread) => thread.asking);
   const relayBot = bot.adapterId === NATIVE_ADAPTER && !missing;
   const listId = `chat-threads-${bot.adapterId}-${bot.id}`.replace(/[^A-Za-z0-9_-]/g, "_");
   return <li className="chat-bot" data-open={open ? "" : undefined} data-missing={missing ? "" : undefined} data-status={bot.status}>
-    <div className="chat-bot-row" data-active={drafting ? "" : undefined}>
-      <button type="button" className="chat-bot-toggle" aria-expanded={open} aria-controls={listId} onClick={() => useChat.getState().toggle(bot.id)}
+    <div className="chat-bot-row" data-active={drafting ? "" : undefined} {...drag.row}>
+      <button type="button" className="chat-bot-toggle" {...drag.handle} aria-expanded={open} aria-controls={listId} onClick={() => useChat.getState().toggle(bot.id)}
         data-tooltip={missing ? "봇 목록에 없는 봇입니다. 지난 채팅은 볼 수 있습니다." : bot.description || bot.name}>
         <BotMark id={bot.adapterId === NATIVE_ADAPTER ? nativeBotId(bot.id) : null} agent={bot.agent} size={22} />
         <span className="chat-bot-name">{bot.name}{bot.deviceName && <small className="chat-device" title={bot.deviceName}>{bot.deviceName}</small>}</span>

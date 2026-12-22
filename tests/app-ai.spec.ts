@@ -74,9 +74,11 @@ test("봇이 없으면 전송을 막고 별도 창에서 작성한 요청은 채
   await expect(dialog.getByText("봇 관리 열기")).toBeVisible();
   await dialog.getByText("메모 취합").click();
   await expect(dialog.getByText("Chat에서 요청 확인")).toBeDisabled();
+  await expect(dialog).not.toContainText("채팅에서 내용을 확인");
   await dialog.getByRole("button", { name: "닫기" }).click();
   await addBot("취합 봇");
   await button.click();
+  await shot(page, "ai-notes");
   await dialog.getByText("메모 취합").click();
   const popup = page.waitForEvent("popup");
   await dialog.getByText("Chat에서 요청 확인").click();

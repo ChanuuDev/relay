@@ -141,7 +141,6 @@ function RequestDialog({ app, context, close }: Props & { close: () => void }) {
       }}>{label}</Button>)}
     </div>
     <Textarea ref={input} aria-label="요청 내용" placeholder={menu.examples[0][1]} value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-    <small>채팅에서 내용을 확인하고 직접 보내세요. 비밀값은 적지 마세요.</small>
     <Button size="sm" disabled={loading || !!error || !available || !bot || !prompt.trim()} onClick={send}>Chat에서 요청 확인</Button>
   </Overlay>;
 }

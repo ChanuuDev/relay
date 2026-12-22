@@ -318,6 +318,7 @@ test("Inventory AI proposal, Chat draft and bot engine switch", async ({ page })
   await page.getByRole("combobox", { name: "변경안을 작성할 봇" }).click();
   await page.getByRole("option", { name: /도구 관리 봇/ }).click();
   await page.locator(".iv-modal textarea").fill("기획 도구를 검토해 줘");
+  await expect(page.locator(".iv-modal")).not.toContainText("비밀값은 적지 마세요");
   await page.locator(".iv-modal").getByText("Chat에서 요청 확인").click();
   const input = page.locator('.window[data-window="chat"] .chat-input');
   await expect.poll(async () => input.evaluate((e) => e.querySelector("textarea")?.value || e.textContent)).toContain("기획 도구를 검토해 줘");

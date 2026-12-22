@@ -21,6 +21,55 @@ async function open(page: Page) {
 const threads = async () => (await api<{ items: Array<{ id: string; spaceId?: string; targetName: string; title: string }> }>("/api/v1/chats")).items;
 const spaces = async () => (await api<{ supported?: boolean; items: Array<{ id: string; name: string; workDir: string | null; workDirName: string | null; bots: Array<{ name: string }>; workDirIssue?: { kind: string } }> }>("/api/v1/chats/spaces")).items;
 
+test("사이드바에서 스페이스별 8행을 스크롤하고 목록 순서와 접힘을 기억한다", async ({ page }) => {
+  for (const name of ["개발", "기획"]) {
+    await api("/api/v1/bots/native", { name: name + " 봇", level: "work", projectPaths: [] });
+    await api("/api/v1/chats/spaces", { name, workDir: null, workDirName: null, bots: [] });
+  }
+  const items = (await spaces()).flatMap((space) => Array.from({ length: 12 }, (_, i) => ({
+    id: space.id + "-" + i, spaceId: space.id, title: space.name + " 대화 " + (i + 1), state: "idle",
+    adapterId: "native", targetId: "test", targetName: "개발 봇", preview: "", messageCount: 1,
+    createdAt: 1, updatedAt: i + 1, lastMessageAt: i + 1,
+  })));
+  await page.route("**/api/v1/chats", (route) => route.fulfill({ json: { schemaVersion: 1, revision: 1, items } }));
+  const { chat, errors } = await open(page);
+  const toggle = (name: string) => chat.getByRole("button", { name, exact: true });
+  const lists = chat.locator(".chat-space .chat-threads");
+  await toggle("봇 목록").click();
+  await toggle("최근 대화").click();
+  await expect(lists).toHaveCount(2);
+  for (const list of await lists.all()) {
+    await expect(list.locator(".chat-thread-title").first()).toHaveText(/대화 12$/);
+    expect(await list.evaluate((el) => Math.round(el.clientHeight / el.firstElementChild!.getBoundingClientRect().height))).toBe(8);
+  }
+  await lists.first().locator(".chat-thread").first().hover();
+  await page.mouse.wheel(0, 110);
+  await expect.poll(() => lists.first().evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  expect(await lists.last().evaluate((el) => el.scrollTop)).toBe(0);
+  await shot(page, "space-scroll");
+  for (const row of await chat.locator(".chat-space .chat-bot-toggle").all()) await row.click();
+  await toggle("봇 목록").click();
+  const spaceRows = chat.locator(".chat-space .chat-bot-toggle");
+  const botRows = chat.locator(".chat-bot:not(.chat-space) .chat-bot-toggle");
+  await expect(botRows).toHaveCount(2);
+  const spaceNames = await spaceRows.allTextContents(), botNames = await botRows.allTextContents();
+  await spaceRows.first().dragTo(spaceRows.last());
+  await expect(spaceRows).toHaveText(spaceNames.reverse());
+  await botRows.last().dragTo(botRows.first());
+  await expect(botRows).toHaveText(botNames.reverse());
+  await toggle("스페이스").click();
+  await toggle("봇 목록").click();
+  await expect(chat.locator(".chat-sidebar ul")).toHaveCount(0);
+  await page.reload();
+  await expect(toggle("최근 대화")).toHaveAttribute("aria-expanded", "false");
+  for (const name of ["스페이스", "봇 목록", "최근 대화"]) await toggle(name).click();
+  await expect(spaceRows).toHaveText(spaceNames);
+  await expect(botRows).toHaveText(botNames);
+  await expect(chat.locator(".chat-recent")).toBeVisible();
+  await shot(page, "space-order");
+  expect(errors).toEqual([]);
+});
+
 test("스페이스를 만들고 봇을 배치한 뒤, 질문마다 봇을 골라 같은 채팅을 작업 디렉토리에서 이어 간다", async ({ page }) => {
   const work = path.join(env.dir, "웹 개편");
   mkdirSync(work, { recursive: true });
