@@ -21,7 +21,7 @@ import { RenameField, type RenameEntry } from "./files-rename-field";
 import { FilesTree, favoritesOf, PLACE_ICONS, type Favorite, type TreeTarget } from "./files-tree";
 import { useDesktop } from "../../lib/desktop-store";
 import {
-  BATCH_MAX, COLUMN_MIN, contentUrl, systemLinked, copyToSystemClipboard, createFolder, deleteItems, driveName, fileType, formatDate, formatSize, getJson, listUrl, openOnSystem, parentOf, pasteItems, readTextPreview, renameItem, sortEntries,
+  BATCH_MAX, COLUMN_MIN, contentUrl, downloadPath, systemLinked, copyToSystemClipboard, createFolder, deleteItems, driveName, fileType, formatDate, formatSize, getJson, listUrl, openOnSystem, parentOf, pasteItems, readTextPreview, renameItem, sortEntries,
   TEXT_PREVIEW_BYTES, useFiles, viewerKind, type Clipboard, type Drive, type FileEntry, type Listing, type Location, type PasteMode, type Places, type SortKey, type ColumnKey, type ColumnWidths,
 } from "../../lib/files";
 import { browserMode } from "../../lib/browser-mode";
@@ -244,31 +244,7 @@ export function FilesWindow() {
     catch { say("클립보드에 복사하지 못했습니다.", "error"); }
   }
   async function download(target: string) {
-    if (!browserMode) {
-      const link = document.createElement("a");
-      link.href = contentUrl(target, true); link.download = "";
-      document.body.append(link); link.click(); link.remove();
-      return;
-    }
-    try {
-      // 브라우저 모드에서는 <a download>가 서비스 워커를 거치지 않아 인증 없는 오류 JSON을 내려받을 수 있으므로 fetch로 받는다.
-      const response = await fetch(contentUrl(target, true), { cache: "no-store" });
-      if (!response.ok) {
-        const data = await response.json().catch(() => null) as { error?: { message?: string } } | null;
-        throw new Error(data?.error?.message ?? `HTTP ${response.status}`);
-      }
-      const headerMime = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
-      if (headerMime === "application/json" && !target.toLowerCase().endsWith(".json")) {
-        throw new Error("파일 대신 오류 응답을 받았습니다.");
-      }
-      const blob = await response.blob();
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = objectUrl;
-      link.download = target.split(/[\\/]/).filter(Boolean).at(-1) || "download";
-      document.body.append(link); link.click(); link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-    } catch (error) {
+    try { await downloadPath(target); } catch (error) {
       say(error instanceof Error ? error.message : "파일을 내려받지 못했습니다.", "error");
     }
   }

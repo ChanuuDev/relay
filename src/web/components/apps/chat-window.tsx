@@ -31,6 +31,9 @@ import { excludedText, HandoffPreview } from "./chat-handoff-preview";
 import { ChatComposer, prefillRequest, useComposer, useFileDrop } from "./chat-composer";
 import { BotSettingsDialog } from "./chat-bot-settings";
 import { ChatPictures } from "./chat-lightbox";
+import { ChatLinkMenu, replyLinkAt, type ReplyLink } from "./chat-link-menu";
+import { PropertiesDialog } from "./files-properties";
+import { copyText } from "../../lib/feedback";
 import { useSoleHost } from "../../lib/sole-host";
 import { useChatPanel } from "../../lib/chat-panel";
 import { UserBubble } from "./chat-text";
@@ -541,6 +544,8 @@ const replyExtensions = markdownExtensions({
 /** 봇의 답 한 편. 글이 같으면 다시 그리지 않는다(목록이 1초마다 새로 그려져도 그림과 펼친 접기가 유지된다). */
 const ReplyBody = memo(function ReplyBody({ text, deviceId }: { text: string; deviceId?: string }) {
   const content = useMemo(() => resolveLocalPaths(text, deviceId), [text, deviceId]);
+  const [link, setLink] = useState<ReplyLink | null>(null);
+  const [properties, setProperties] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ url: string; retry: boolean } | null>(null);
   const pending = useRef<{ url: string } | null>(null);
   useEffect(() => () => { pending.current = null; }, [content]);
@@ -562,11 +567,20 @@ const ReplyBody = memo(function ReplyBody({ text, deviceId }: { text: string; de
     else setFailure({ url, retry: result === "offline" });
   }
   return <>
-    <EditorContent editor={editor} className="chat-reply" onClick={enlarge} onContextMenu={openImageMenu}
+    <EditorContent editor={editor} className="chat-reply" onClick={enlarge} onContextMenu={(event) => {
+      if (document.documentElement.hasAttribute("data-mobile-shell")) return;
+      const target = replyLinkAt(event);
+      if (!target) return openImageMenu(event);
+      event.preventDefault();
+      event.stopPropagation();
+      setLink(target);
+    }}
       onClickCapture={(event) => {
         const url = (event.target as Element).closest<HTMLAnchorElement>("a[data-internal-link]")?.dataset.internalLink;
         if (url) { event.preventDefault(); event.stopPropagation(); void follow(url); }
       }} />
+    {link && <ChatLinkMenu link={link} deviceId={deviceId} follow={follow} properties={setProperties} close={() => setLink(null)} />}
+    {properties && <PropertiesDialog path={properties} onClose={() => setProperties(null)} onCopy={copyText} />}
     {failure && <div className="chat-link-failure" role="status">
       {failure.retry ? <>연결을 확인한 뒤 다시 시도해 주세요.<button type="button" onClick={() => void follow(failure.url)}>다시 시도</button></> : "이 메모를 열 수 없어요."}
     </div>}
@@ -582,7 +596,6 @@ function enlarge(event: MouseEvent<HTMLElement>) {
 
 /** 데스크톱에서 답 속의 그림을 오른쪽 클릭하면 저장 팝오버를 띄운다. */
 function openImageMenu(event: MouseEvent<HTMLElement>) {
-  if (document.documentElement.hasAttribute("data-mobile-shell")) return;
   const image = event.target as HTMLElement;
   if (!(image instanceof HTMLImageElement) || !image.naturalWidth) return;
   event.preventDefault();

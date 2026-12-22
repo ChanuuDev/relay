@@ -318,6 +318,73 @@ test("채팅: 답의 Markdown을 표·코드 강조·mermaid·수식·그림으�
   }
 });
 
+test("채팅: 결과 링크 우클릭 메뉴에서 파일 형식에 맞는 앱을 고르고 경로와 원본을 받는다", async ({ page, context }, testInfo) => {
+  const html = testInfo.outputPath("전체 미리 보기 (1).HTML");
+  const deck = testInfo.outputPath("편집용.pptx");
+  mkdirSync(path.dirname(html), { recursive: true });
+  writeFileSync(html, "<h1>결과</h1>");
+  const reply = [`[**미리 보기**](${html})`, `[발표 자료](${deck})`, `[스크립트](${deck}.cmd)`,
+    "[메모](relay/memo/n-results)", "[웹 문서](https://example.org/index.html)"].join("\n\n");
+  const bot = await startBot(() => ({ reply }));
+  const opened: unknown[] = [];
+  try {
+    await grantClipboard(context);
+    await page.route("**/api/v1/files/open", async (route) => {
+      const body = route.request().postDataJSON();
+      opened.push(body);
+      await route.fulfill({ json: body });
+    });
+    await ready(page);
+    await registerBot(page, bot.url);
+    const chat = await openChat(page);
+    await chat.locator(".chat-bot", { hasText: BOT }).getByRole("button", { name: /새 채팅/ }).click();
+    await chat.getByLabel("보낼 말").fill("결과를 보여 주세요");
+    await chat.getByLabel("보낼 말").press("Enter");
+    const menu = page.locator(".chat-link-menu");
+    const item = (name: string) => menu.getByRole("menuitem", { name, exact: true });
+    async function right(label: string) {
+      await expect(menu).toHaveCount(0);
+      await chat.locator(".chat-prose").getByText(label, { exact: true }).click({ button: "right" });
+      await expect(menu).toBeVisible();
+    }
+    await right("미리 보기");
+    await expect(item("Relay로 열기 (소스)")).toBeVisible();
+    await menu.screenshot({ path: testInfo.outputPath("html-menu.png") });
+    await item("브라우저에서 보기").click();
+    await right("발표 자료");
+    await expect(item("브라우저에서 보기")).toHaveCount(0);
+    await expect(item("기본 앱으로 보기")).toBeVisible();
+    await item("파일 탐색기로 열기").click();
+    await expect.poll(() => opened).toEqual([{ path: html, action: "open" }, { path: deck, action: "reveal" }]);
+    await right("스크립트");
+    await expect(item("기본 앱으로 보기")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await right("메모");
+    await expect(menu.getByRole("menuitem")).toHaveText(["Relay로 열기", "링크 복사"]);
+    await item("링크 복사").click();
+    await expect.poll(() => clipboardText(page)).toBe("relay/memo/n-results");
+    await right("웹 문서");
+    await expect(menu.getByRole("menuitem")).toHaveText(["브라우저에서 보기", "링크 복사"]);
+    await page.keyboard.press("Escape");
+    await right("미리 보기");
+    await item("경로 복사").click();
+    await expect.poll(() => clipboardText(page)).toBe(html);
+    await right("미리 보기");
+    const saving = page.waitForEvent("download");
+    await item("다운로드").click();
+    const saved = await saving;
+    expect(saved.suggestedFilename()).toBe(path.basename(html));
+    expect(readFileSync(await saved.path(), "utf8")).toBe("<h1>결과</h1>");
+    await right("미리 보기");
+    await item("파일 정보 보기").click();
+    await expect(page.locator(".properties-grid")).toContainText("HTML 문서");
+    await page.getByRole("button", { name: "속성 닫기" }).click();
+    await right("미리 보기");
+    await item("Relay로 열기 (소스)").click();
+    await expect(page.locator('.window[data-window="viewer"]')).toContainText(path.basename(html));
+  } finally { bot.server.close(); }
+});
+
 test("채팅: +에서 메모와 파일을 고르고 그림을 붙여 넣거나 끌어 놓으면, 봇에게 메모 ID와 경로가 간다", async ({ page }, testInfo) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));

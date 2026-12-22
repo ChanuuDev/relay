@@ -4419,6 +4419,8 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-prose.note-prose :is(td, th):has(a[data-internal-link]) { padding-block: 0; }
 .chat-prose.note-prose tr:has(a[data-internal-link]) > * { vertical-align: middle; }
 .chat-link-failure { color: var(--muted-foreground); font-size: var(--fs-13); }
+.chat-link-menu { width: 212px; max-height: calc(100dvh - 8px); overflow-y: auto; }
+.chat-link-menu .menu-label { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 22px; }
 .chat-link-failure button { color: var(--link); min-height: 44px; padding: 0 10px; text-decoration: underline; }
 .chat-prose.note-prose img { max-width: min(100%, 560px); max-height: 420px; border-radius: 10px; }
 .chat-copy { margin-left: 2px; opacity: 0; color: var(--muted-foreground); transition: opacity .12s ease-out; }

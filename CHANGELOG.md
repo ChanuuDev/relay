@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.15.2 (2026-12-22)
+
+- Chat과 Messenger에서 답변의 결과 링크를 우클릭하면 파일 형식에 따라 Relay, 파일 탐색기, 기본 앱으로 열거나 경로를 복사하고 다운로드할 수 있습니다. HTML은 브라우저 보기와 소스 보기를 선택할 수 있습니다.
+
 ## 3.15.1 (2026-12-21)
 
 - Bots와 Chat의 봇 설정에서 기본 스킬과 MCP 서버를 같은 모양의 화살표 버튼으로 펼치고 접을 수 있습니다.

@@ -201,6 +201,33 @@ export async function openOnSystem(target: string, action: "open" | "reveal"): P
   return data.action ?? action;
 }
 
+export async function downloadPath(target: string, deviceId?: string) {
+  const url = contentUrl(target, true) + (deviceId ? "&device=" + encodeURIComponent(deviceId) : "");
+  if (!browserMode) {
+    const link = document.createElement("a");
+    link.href = url; link.download = "";
+    document.body.append(link); link.click(); link.remove();
+    return;
+  }
+  // 브라우저 모드에서는 <a download>가 서비스 워커를 거치지 않아 인증 없는 오류 JSON을 내려받을 수 있으므로 fetch로 받는다.
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+    throw new Error(data?.error?.message ?? `HTTP ${response.status}`);
+  }
+  const headerMime = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (headerMime === "application/json" && !target.toLowerCase().endsWith(".json")) {
+    throw new Error("파일 대신 오류 응답을 받았습니다.");
+  }
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = target.split(/[\\/]/).filter(Boolean).at(-1) || "download";
+  document.body.append(link); link.click(); link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+}
+
 export type Preview = "image" | "video" | "audio" | "text" | "pdf" | null;
 export type FileType = { label: string; icon: LucideIcon; tone: string; preview: Preview };
 /** 두 번 누르면 뷰어 창에서 여는 종류. 글·소스 코드는 모두 `text`이고, 그 밖의 파일은 기본 앱으로 연다. */
