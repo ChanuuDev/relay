@@ -6,7 +6,7 @@ import { errorBody, RelayError } from "../errors";
 import { isStaging } from "../environment";
 import { trialAllows } from "../staging";
 import { guardRemote } from "./guard";
-import { deleteItems, fileResponse, listDirectory, makeFolder, pasteItems, places, renameItem, saveFile, statPath, systemRemover, type Remover } from "../files/files.service";
+import { deleteItems, fileResponse, listDirectory, searchDirectory, makeFolder, pasteItems, places, renameItem, saveFile, statPath, systemRemover, type Remover } from "../files/files.service";
 
 /*
  * 이 PC의 파일과 채팅을 원격 서버를 거쳐 브라우저 모드 화면(휴대폰·다른 PC)에서 쓰게 한다(서버 쪽은 server/src/pcs). 원격 모드의 `relay web`이
@@ -36,7 +36,7 @@ const parsed = (body: string | null) => {
 };
 
 /** 파일 요청. 로컬 서버(src/web/server.ts)의 파일 경로와 같은 검사를 거친다. */
-function fileJob(job: AgentJob, url: URL, remove: Remover): Response {
+async function fileJob(job: AgentJob, url: URL, remove: Remover): Promise<Response> {
   const onlyPath = () => {
     for (const key of url.searchParams.keys()) if (key !== "path") throw new RelayError("INVALID_ARGUMENT", `허용하지 않는 query key: ${key}`);
     if (url.searchParams.getAll("path").length !== 1) throw new RelayError("INVALID_ARGUMENT", "path를 한 번 주세요.");
@@ -48,7 +48,7 @@ function fileJob(job: AgentJob, url: URL, remove: Remover): Response {
     if (url.search) throw new RelayError("INVALID_ARGUMENT", "places는 query를 받지 않습니다.");
     return Response.json(places(), { headers });
   }
-  if (route === "GET /api/v1/files") return Response.json(listDirectory(onlyPath()), { headers });
+  if (route === "GET /api/v1/files") return Response.json(url.searchParams.has("q") ? await searchDirectory(url.searchParams) : listDirectory(onlyPath()), { headers });
   if (route === "GET /api/v1/files/stat") return Response.json(statPath(onlyPath()), { headers });
   if (route === "GET /api/v1/files/content") return fileResponse(new Request(url, { headers: job.headers.range ? { range: job.headers.range } : {} }), url, headers);
   if (job.method === "POST" && url.search) throw new RelayError("INVALID_ARGUMENT", "파일 정리 요청은 query를 받지 않습니다.");
@@ -90,7 +90,7 @@ export async function executeJob(job: AgentJob, { files = true, remove = systemR
     const url = new URL(`http://pc${job.path}${job.query ? `?${job.query}` : ""}`);
     if (url.pathname === FILES || url.pathname.startsWith(`${FILES}/`)) {
       if (!files) throw new RelayError("FORBIDDEN", "이 PC는 파일을 나누지 않습니다.", 2, 403);
-      return fileJob(job, url, remove);
+      return await fileJob(job, url, remove);
     }
     if (pcChatRequest(job.method, url.pathname)) {
       if (!chat) throw new RelayError("PC_NO_CHAT", "이 PC는 채팅을 나누지 않습니다.", 7, 503);

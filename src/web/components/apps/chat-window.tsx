@@ -1,9 +1,10 @@
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { AlertTriangle, ArrowDown, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, Copy, ExternalLink, FileText, FolderInput, Globe, Image as ImageIcon, MessageCircleQuestionMark, MonitorOff, PanelLeft, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, Copy, ExternalLink, FileText, FolderInput, Globe, Image as ImageIcon, MessageCircleQuestionMark, MonitorOff, PanelLeft, PanelRight, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAnswerInput, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
+import { ChatFiles } from "./chat-files";
 import { ChatSections, useChatOrder, type ChatDrag } from "./chat-sections";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
@@ -359,6 +360,21 @@ function ChatMain() {
   const bots = useChat((state) => state.bots);
   const mobile = useMobileApp() !== null;
   const dropKey = draftKeyOf(view);
+  const workarea = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  const [filesPreference, setFilesPreference] = useState<boolean | null>(() => {
+    try { const value = localStorage.getItem("relay-chat-files"); return value === null ? null : value === "open"; }
+    catch { return null; }
+  });
+  const [overlay, setOverlay] = useState(false);
+  const empty = view.kind === "none";
+  useEffect(() => {
+    if (!workarea.current || mobile) return;
+    const observer = new ResizeObserver(([entry]) => setWide(entry!.contentRect.width >= 810));
+    observer.observe(workarea.current);
+    return () => observer.disconnect();
+  }, [empty, mobile]);
+  useEffect(() => setOverlay(false), [dropKey, wide]);
   const spacesKnown = useSpaces((state) => state.supported !== null);
   const spaces = useSpaces((state) => state.items);
   // 보던 스페이스가 지워졌으면(다른 화면에서 지웠거나 PC가 바뀌었으면) 빈 화면으로 돌아간다.
@@ -384,6 +400,12 @@ function ChatMain() {
   const key = draftKeyOf(view)!;
   const fresh = view.kind !== "thread";
   const space = view.kind === "space" ? spaces.find((item) => item.id === view.id) : thread?.spaceId ? spaces.find((item) => item.id === thread.spaceId) : undefined;
+  const filesOpen = Boolean(space && !mobile && (wide ? filesPreference ?? Boolean(space.workDir && !space.workDirIssue) : overlay));
+  function toggleFiles() {
+    if (!wide) { setOverlay(!filesOpen); return; }
+    setFilesPreference(!filesOpen);
+    try { localStorage.setItem("relay-chat-files", filesOpen ? "closed" : "open"); } catch { /* 이 창에서만 유지한다. */ }
+  }
   const spaceId = view.kind === "space" ? view.id : space?.id ?? null;
   const messages = view.kind === "thread" ? detail?.messages ?? [] : [];
   const working = thread?.state === "working";
@@ -393,20 +415,23 @@ function ChatMain() {
 
   return <section className="chat-main" aria-label="대화" data-dropping={dropping || undefined} {...dropHandlers}>
     {mobile ? <ChatInfo key={`info:${key}`} thread={thread} bot={bot} messages={messages} space={space} />
-      : <ChatHead key={`head:${key}`} thread={thread} bot={bot} draft={fresh} space={space?.name} />}
-    <ChatStage key={`stage:${key}`} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={fresh} thread={thread} relayBotId={canConfigureBots ? relayBotId : null} space={view.kind === "space" ? space?.name ?? "스페이스" : undefined}>
-      <ChatNotice />
-      <ChatAwayBar />
-      <ChatComposer draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages.findLast(message => message.role === "assistant" && message.state === "working")?.activity?.open)} thread={thread} relayBotId={relayBotId} spaceId={spaceId}
-        agent={bot.agent} model={thread?.model ?? null} effort={thread?.effort ?? null} unsure={pending?.state === "uncertain"} context={session.findLast((message) => message.activity?.context)?.activity?.context} />
-    </ChatStage>
+      : <ChatHead key={`head:${key}`} thread={thread} bot={bot} draft={fresh} space={space?.name} filesOpen={filesOpen} toggleFiles={toggleFiles} />}
+    <div className={mobile ? "contents" : "chat-workarea"} ref={workarea}>
+      <ChatStage key={`stage:${key}`} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={fresh} thread={thread} relayBotId={canConfigureBots ? relayBotId : null} space={view.kind === "space" ? space?.name ?? "스페이스" : undefined}>
+        <ChatNotice />
+        <ChatAwayBar />
+        <ChatComposer draftKey={key} botName={bot.name} working={working} open={working && Boolean(messages.findLast(message => message.role === "assistant" && message.state === "working")?.activity?.open)} thread={thread} relayBotId={relayBotId} spaceId={spaceId}
+          agent={bot.agent} model={thread?.model ?? null} effort={thread?.effort ?? null} unsure={pending?.state === "uncertain"} context={session.findLast((message) => message.activity?.context)?.activity?.context} />
+      </ChatStage>
+      {space && !mobile && <ChatFiles key={space.id + ":" + space.workDir} space={space} open={filesOpen} onClose={toggleFiles} />}
+    </div>
     <HandoffPreview onClosed={() => { if (!touchScreen) document.querySelector<HTMLElement>(".chat-main .chat-editor")?.focus({ preventScroll: true }); }} />
     {!mobile && <div className="chat-scrim" aria-hidden="true" onClick={() => useChatPanel.getState().tuck()} />}
     {dropping && <div className="chat-drop" aria-hidden="true"><span><Upload />놓으면 이 말에 붙입니다</span></div>}
   </section>;
 }
 
-function ChatHead({ thread, bot, draft, space }: { thread?: ChatThread; bot: Pick<ChatBot, "name" | "agent" | "adapterId" | "id">; draft: boolean; /** 이 채팅이 속한 스페이스의 이름. */ space?: string }) {
+function ChatHead({ thread, bot, draft, space, filesOpen, toggleFiles }: { filesOpen: boolean; toggleFiles: () => void; thread?: ChatThread; bot: Pick<ChatBot, "name" | "agent" | "adapterId" | "id">; draft: boolean; /** 이 채팅이 속한 스페이스의 이름. */ space?: string }) {
   const known = useNativeBots((state) => (canConfigureBots && bot.adapterId === NATIVE_ADAPTER ? state.items.some((item) => item.id === nativeBotId(bot.id)) : false));
   const movable = useSpaces((state) => canMove(thread, state.supported));
   const [editing, setEditing] = useState(false);
@@ -431,7 +456,7 @@ function ChatHead({ thread, bot, draft, space }: { thread?: ChatThread; bot: Pic
         : <h2 className="chat-title" data-tooltip={thread?.title}>{draft ? "새 채팅" : thread?.title ?? "불러오는 중…"}</h2>}
       <p className="chat-subtitle">{[space, bot.name, bot.agent].filter(Boolean).join(" · ") || "봇을 골라 시작하세요"}</p>
     </div>
-    {(thread || known) && <div className="chat-head-actions">
+    {(thread || known || space) && <div className="chat-head-actions">
       {known && <button type="button" className="chat-icon-button" aria-label="봇 설정" data-tooltip="봇 설정: 권한·폴더·성격·기억·예약" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
       {thread && <>
       {!browserMode && thread.adapterId === "orca" && Boolean(thread.externalRef?.chatId) && <button type="button" className="chat-icon-button" aria-label="Orca에서 열기" data-tooltip="Orca에서 이 채팅 열기"
@@ -440,6 +465,8 @@ function ChatHead({ thread, bot, draft, space }: { thread?: ChatThread; bot: Pic
       <button type="button" ref={renameRef} className="chat-icon-button" aria-label="이름 바꾸기" data-tooltip="이름 바꾸기" onClick={() => setEditing(true)}><Pencil aria-hidden="true" /></button>
       <button type="button" className="chat-icon-button" aria-label="채팅 지우기" data-tooltip="채팅 지우기" onClick={() => setConfirming(true)}><Trash2 aria-hidden="true" /></button>
       </>}
+      {space && <button type="button" className="chat-icon-button" aria-label="스페이스 파일" aria-expanded={filesOpen} aria-controls="chat-files"
+        data-tooltip={filesOpen ? "파일 트리 닫기" : "파일 트리 열기"} onClick={toggleFiles}><PanelRight aria-hidden="true" /></button>}
     </div>}
     {thread && <ConfirmDialog open={confirming} title="이 채팅을 지울까요?" confirmLabel="지우기"
       description={<>「{thread.title}」의 대화 기록을 Relay에서 지웁니다. 되돌릴 수 없으며, 봇 쪽에 남은 채팅은 지워지지 않습니다.</>}

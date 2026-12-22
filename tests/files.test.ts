@@ -28,6 +28,18 @@ describe("File explorer API", () => {
   });
   afterEach(() => f.close());
 
+  test("작업 폴더 검색은 하위 경로와 숨김 설정, 조회 권한을 지킨다", async () => {
+    const sub = path.join(disk, "폴더 하나");
+    writeFileSync(path.join(sub, "Summary.MD"), "초안");
+    writeFileSync(path.join(sub, ".Summary.MD"), "숨김");
+    const base = `/api/v1/files?path=${q(disk)}&q=`;
+    const match = await (await request(base + q("폴더 하나/summary"))).json();
+    expect(match.entries.map((entry: { name: string }) => entry.name)).toEqual(["Summary.MD"]);
+    expect((await (await request(base + "summary&hidden=1")).json()).entries).toHaveLength(2);
+    expect((await request(base + "summary&q=again")).status).toBe(400);
+    expect((await request(base + "summary", { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+  });
+
   test("lists a folder with crumbs, kinds, sizes and hidden flags", async () => {
     const listing = await (await request(`/api/v1/files?path=${q(disk)}`)).json();
     expect(listing.schemaVersion).toBe(1);

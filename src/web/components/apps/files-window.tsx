@@ -7,10 +7,8 @@ import {
   ArrowUp, Check, ChevronLeft, ChevronRight, ChevronUp, Copy, Download, Eye, EyeOff, FileWarning, Folder, FolderOpen, HardDrive, LayoutGrid, List,
   Info, LoaderCircle, Minus, Monitor, PanelRight, RotateCw, Search, SquareArrowOutUpRight, TriangleAlert, X,
 } from "lucide-react";
-import { ConfirmDialog } from "../desktop/confirm-dialog";
+import { useFileActions } from "./files-actions";
 import { PdfPreview } from "./files-pdf-preview";
-import { PropertiesDialog } from "./files-properties";
-import { forgetFiles, useViewer } from "../../lib/viewer";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
 import { Window } from "../desktop/window";
@@ -21,13 +19,13 @@ import { RenameField, type RenameEntry } from "./files-rename-field";
 import { FilesTree, favoritesOf, PLACE_ICONS, type Favorite, type TreeTarget } from "./files-tree";
 import { useDesktop } from "../../lib/desktop-store";
 import {
-  BATCH_MAX, COLUMN_MIN, contentUrl, downloadPath, systemLinked, copyToSystemClipboard, createFolder, deleteItems, driveName, fileType, formatDate, formatSize, getJson, listUrl, openOnSystem, parentOf, pasteItems, readTextPreview, renameItem, sortEntries,
-  TEXT_PREVIEW_BYTES, useFiles, viewerKind, type Clipboard, type Drive, type FileEntry, type Listing, type Location, type PasteMode, type Places, type SortKey, type ColumnKey, type ColumnWidths,
+  COLUMN_MIN, contentUrl, systemLinked, createFolder, driveName, fileType, formatDate, formatSize, getJson, listUrl, parentOf, readTextPreview, sortEntries,
+  TEXT_PREVIEW_BYTES, useFiles, viewerKind, type Drive, type FileEntry, type Listing, type Location, type PasteMode, type Places, type SortKey, type ColumnKey, type ColumnWidths,
 } from "../../lib/files";
 import { browserMode } from "../../lib/browser-mode";
 import { openPanel } from "../../mobile/nav";
 import { FilesInfo, folderTitle } from "../../mobile/screens/small-apps";
-import { Floating, MobileOnly, useMobileApp } from "../../mobile/slots";
+import { MobileOnly, useMobileApp } from "../../mobile/slots";
 
 /** 격자 보기에서 섬네일을 그리는 그림 크기 상한. 큰 사진 수천 장이 한꺼번에 내려오지 않게 한다. */
 const THUMB_MAX_BYTES = 24 * 1024 * 1024;
@@ -37,7 +35,6 @@ const COLUMNS: { key: SortKey; label: string }[] = [{ key: "name", label: "이�
 
 /** 본문 항목(entry)·빈 곳(둘 다 없음)·왼쪽 트리 항목(tree)의 오른쪽 클릭 메뉴. */
 type Menu = { entry: FileEntry | null; tree?: TreeTarget; left: number; top: number; id: number };
-type Notice = { text: string; tone: "info" | "error"; id: number; pending?: boolean };
 
 /** Windows 디스크를 둘러보는 파일 탐색기. 서버는 읽기만 하고, 열기·탐색기에서 보기는 운영체제에 넘긴다. */
 export function FilesWindow() {
@@ -54,7 +51,7 @@ export function FilesWindow() {
   const sort = useFiles((state) => state.sort);
   const columns = useFiles((state) => state.columns);
   const clipboard = useFiles((state) => state.clipboard);
-  const { go, back, forward, select, toggle, selectRange, selectMany, setView, toggleHidden, togglePreview, sortBy, setClipboard } = useFiles.getState();
+  const { go, back, forward, select, toggle, selectRange, selectMany, setView, toggleHidden, togglePreview, sortBy } = useFiles.getState();
   const isOpen = useDesktop((state) => state.windows.files.open);
   const focused = useDesktop((state) => state.focused === "files");
   const [query, setQuery] = useState("");
@@ -62,13 +59,8 @@ export function FilesWindow() {
   const [menuLeaving, setMenuLeaving] = useState(false);
   // 닫는 트윈이 끝나기 전에 새 메뉴를 열면, 끝난 트윈이 새 메뉴를 닫지 않도록 실제로 닫는 중인지 따로 기억한다.
   const leavingRef = useRef(false);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  // 휴지통으로 옮길 항목(확인 창)과 속성 창에 보일 경로. busy는 붙여넣기·삭제가 서버에서 끝나기를 기다리는 중이다.
-  const [removing, setRemoving] = useState<FileEntry[] | null>(null);
-  const [properties, setProperties] = useState<string | null>(null);
   // 이름을 고치고 있는 항목의 경로. 그 항목의 이름 칸이 입력으로 바뀐다.
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const mobile = useMobileApp() !== null;
   const listRef = useRef<HTMLDivElement>(null);
   const typeahead = useRef({ text: "", at: 0 });
@@ -100,8 +92,8 @@ export function FilesWindow() {
   const picked = useMemo(() => entries.filter((entry) => pickedSet.has(entry.path)), [entries, pickedSet]);
   const checking = picked.length > 1 || (checkMode && picked.length > 0);
   const drives = places.data?.drives ?? [];
-  // 서버가 Windows면 삭제는 휴지통으로 옮기기다. 서버 정보가 아직 없으면 브라우저 플랫폼으로 짐작한다.
-  const RECYCLE = places.data ? places.data.platform === "win32" : /Win/.test(navigator.platform);
+  const { busy, setBusy, say, system, openFile, cutOrCopy, requestRemove, paste, changeName, copyPath, download, setProperties, dialogs } =
+    useFileActions(places.data?.platform, () => listRef.current?.focus({ preventScroll: true }), location);
   const favoritePaths = useFiles((state) => state.favorites);
   const favorites = favoritesOf(favoritePaths, places.data);
   const favoriteList = favorites.map((favorite) => favorite.path);
@@ -120,90 +112,15 @@ export function FilesWindow() {
   }, [focused, data?.path]); // eslint-disable-line react-hooks/exhaustive-deps
   // 고른 항목이 보이도록 스크롤한다.
   useEffect(() => { if (selectedIndex >= 0) document.getElementById(optionId(selectedIndex))?.scrollIntoView({ block: "nearest" }); }, [selectedIndex, view]);
-  useEffect(() => {
-    if (!notice || notice.pending) return;
-    const timer = setTimeout(() => setNotice((now) => (now?.id === notice.id ? null : now)), 3200);
-    return () => clearTimeout(timer);
-  }, [notice]);
-
-  const say = (text: string, tone: Notice["tone"] = "info") => setNotice({ text, tone, id: Date.now() });
   // 목록을 읽지 못한 위치(없거나 권한 없음)에서도 경로 글자로 상위 폴더를 찾아 올라간다.
   const up = () => { if (location !== null) go(data ? data.parent : parentOf(location), location); };
   const refresh = () => { void places.refetch(); if (location !== null) void listing.refetch(); };
 
-  async function system(target: string, action: "open" | "reveal") {
-    try {
-      const done = await openOnSystem(target, action);
-      say(done === "reveal" ? (action === "open" ? "실행 파일은 바로 열지 않고 탐색기에서 선택해 보여 줍니다." : "탐색기에서 보여 줍니다.") : "기본 앱으로 엽니다.");
-    } catch (error) { say(error instanceof Error ? error.message : "열지 못했습니다.", "error"); }
-  }
   function openEntry(entry: FileEntry) {
     if (entry.kind === "directory") go(entry.path);
-    else if (viewerKind(entry)) useViewer.getState().open(entry, entries);
-    else if (!systemLinked(entry.path)) download(entry.path);
-    else void system(entry.path, "open");
+    else openFile(entry, entries);
   }
   const inClipboard = (target: string, mode?: PasteMode) => Boolean(clipboard && (!mode || clipboard.mode === mode) && clipboard.paths.some((path) => path.toLowerCase() === target.toLowerCase()));
-  /** 여럿을 다룰 때 알림에 쓰는 말: 하나면 이름, 여럿이면 개수. */
-  const nameOf = (items: FileEntry[]) => (items.length === 1 ? `‘${items[0].name}’을(를)` : `항목 ${items.length.toLocaleString("ko-KR")}개를`);
-  async function cutOrCopy(items: FileEntry[], mode: PasteMode) {
-    if (!items.length) return;
-    if (items.length > BATCH_MAX) { say(`한 번에 ${BATCH_MAX}개까지만 ${mode === "cut" ? "잘라낼" : "복사할"} 수 있습니다.`, "error"); return; }
-    const next: Clipboard = { paths: items.map((item) => item.path), mode };
-    setClipboard(next);
-    if (mode === "copy" && next.paths.every(systemLinked) && (places.data ? places.data.platform === "win32" : /Win/.test(navigator.platform))) {
-      const id = Date.now();
-      setNotice({ id, tone: "info", text: "Windows 클립보드에 복사하는 중…", pending: true });
-      try {
-        await copyToSystemClipboard(next.paths);
-        setNotice((now) => now?.id === id ? { id: Date.now(), tone: "info", text: `${nameOf(items)} 복사했습니다. Windows 탐색기에서도 붙여넣을 수 있습니다.` } : now);
-      } catch (error) { say(`${error instanceof Error ? error.message : "Windows 클립보드에 복사하지 못했습니다."} Relay 안에서는 붙여넣을 수 있습니다.`, "error"); }
-    } else say(mode === "cut" ? `${nameOf(items)} 잘라냈습니다. 붙여넣을 폴더에서 Ctrl+V를 누르세요.` : `${nameOf(items)} 복사했습니다.`);
-  }
-  function requestRemove(items: FileEntry[]) {
-    if (!items.length) return;
-    if (items.length > BATCH_MAX) { say(`한 번에 ${BATCH_MAX}개까지만 삭제할 수 있습니다.`, "error"); return; }
-    setRemoving(items);
-  }
-  /** 폴더 목록 캐시를 버린다. 붙여넣기·삭제 뒤 바뀐 폴더와 그 상위(트리의 하위 폴더 수)를 다시 읽는다. */
-  const invalidate = (...folders: (string | null)[]) => {
-    for (const folder of folders) if (folder) void queryClient.invalidateQueries({ queryKey: ["files", "list", folder] });
-  };
-  async function paste(destination: string) {
-    if (!clipboard || busy) return;
-    setBusy(true);
-    try {
-      const result = await pasteItems(clipboard.paths, destination, clipboard.mode);
-      const sources = new Set(clipboard.paths.map((path) => parentOf(path)));
-      invalidate(destination, ...sources);
-      if (clipboard.mode === "cut") { setClipboard(null); if (result.done.length) forgetFiles(result.done.map((item) => item.from)); }
-      if (result.done.length && destination.toLowerCase() === (location ?? "").toLowerCase()) selectMany(result.done.map((item) => item.to));
-      if (result.failed.length) say(result.done.length ? `${result.done.length}개를 붙여 넣고 ${result.failed.length}개는 건너뛰었습니다: ${result.failed[0].message}` : result.failed[0].message, "error");
-      else say(clipboard.mode === "cut" ? `${result.done.length}개를 옮겼습니다.` : `${result.done.length}개를 붙여 넣었습니다.`);
-    } catch (error) { say(error instanceof Error ? error.message : "붙여 넣지 못했습니다.", "error"); }
-    finally { setBusy(false); }
-  }
-  async function confirmRemove() {
-    const items = removing;
-    setRemoving(null);
-    if (!items?.length || busy) return;
-    setBusy(true);
-    try {
-      const result = await deleteItems(items.map((item) => item.path));
-      invalidate(...new Set(items.map((item) => parentOf(item.path))));
-      if (result.done.length) {
-        const done = new Set(result.done);
-        forgetFiles(result.done);
-        if (clipboard?.paths.some((path) => done.has(path))) setClipboard(null);
-        if (useFiles.getState().picked.some((path) => done.has(path))) select(null);
-        const what = items.length === 1 ? nameOf(items) : `항목 ${result.done.length.toLocaleString("ko-KR")}개를`;
-        const text = `${what} ${result.recycled ? "휴지통으로 옮겼습니다." : "삭제했습니다."}`;
-        if (result.failed.length) say(`${text} ${result.failed.length.toLocaleString("ko-KR")}개는 지우지 못했습니다: ${result.failed[0].message}`, "error");
-        else say(text);
-      } else say(result.failed[0]?.message ?? "삭제하지 못했습니다.", "error");
-    } catch (error) { say(error instanceof Error ? error.message : "삭제하지 못했습니다.", "error"); }
-    finally { setBusy(false); }
-  }
   /** 지금 폴더에 `새 폴더`를 만들고, 목록에 나타나면 골라 바로 이름을 고치게 한다(탐색기와 같다). Esc로 그만두면 `새 폴더`로 남는다. */
   async function newFolder() {
     if (location === null || busy) return;
@@ -223,32 +140,12 @@ export function FilesWindow() {
     select(entry.path);
     setRenaming(entry.path);
   }
-  /** 목록과 트리가 같은 이름 변경 API와 경로 갱신을 쓴다. 실패하면 입력을 유지하도록 null을 돌려준다. */
-  async function changeName(entry: RenameEntry, name: string | null): Promise<string | null> {
-    if (name === null || !name.trim() || name.trim() === entry.name) return entry.path;
-    try {
-      const result = await renameItem(entry.path, name);
-      useFiles.getState().followRename(result.from, result.to);
-      await queryClient.invalidateQueries({ queryKey: ["files", "list", parentOf(entry.path)] });
-      return result.to;
-    } catch (error) { say(error instanceof Error ? error.message : "이름을 바꾸지 못했습니다.", "error"); return null; }
-  }
   async function finishRename(entry: RenameEntry, name: string | null, focus: boolean): Promise<boolean> {
     if (await changeName(entry, name) === null) return false;
     setRenaming(null);
     if (focus) listRef.current?.focus({ preventScroll: true });
     return true;
   }
-  async function copyPath(target: string) {
-    try { await navigator.clipboard.writeText(target); say("경로를 복사했습니다."); }
-    catch { say("클립보드에 복사하지 못했습니다.", "error"); }
-  }
-  async function download(target: string) {
-    try { await downloadPath(target); } catch (error) {
-      say(error instanceof Error ? error.message : "파일을 내려받지 못했습니다.", "error");
-    }
-  }
-
   function openMenu(entry: FileEntry | null, left: number, top: number, tree?: TreeTarget) {
     // 고른 묶음 안의 항목에서 열면 묶음을 그대로 두고 묶음 메뉴를 연다.
     if (entry && !pickedSet.has(entry.path)) select(entry.path);
@@ -539,13 +436,7 @@ export function FilesWindow() {
         main={main} side={<PreviewPane entry={picked.length > 1 ? null : current} many={picked} folder={data} onOpen={openEntry} onClear={() => select(null)} onSystem={(target, action) => void system(target, action)}
           onDownload={download} onCopy={(target) => void copyPath(target)} onProperties={setProperties} />} />; })()}
     </div>} />
-    <ConfirmDialog open={removing !== null} title={removing ? `${nameOf(removing)} ${RECYCLE ? "휴지통으로 옮길까요?" : "삭제할까요?"}` : ""}
-      description={<p>{RECYCLE ? "휴지통에서 되돌릴 수 있습니다. 휴지통이 없는 드라이브에서는 바로 지워집니다." : "이 작업은 되돌릴 수 없습니다."}</p>}
-      confirmLabel={RECYCLE ? "휴지통으로 이동" : "삭제"} confirmDisabled={busy} onConfirm={() => void confirmRemove()} onClose={() => setRemoving(null)}
-      onCloseFocus={() => listRef.current?.focus({ preventScroll: true })} />
-    <PropertiesDialog path={properties} onClose={() => setProperties(null)} onCopy={(target) => void copyPath(target)} />
-    {notice && <Floating><div className="files-toast material-toast" role={notice.tone === "error" ? "alert" : "status"} data-tone={notice.tone}><span>{notice.text}</span>
-      <Button type="button" variant="ghost" size="icon-xs" aria-label="알림 닫기" onClick={() => setNotice(null)}><X aria-hidden="true" /></Button></div></Floating>}
+    {dialogs}
     <MobileOnly><FilesInfo title={folderTitle(data, location)} status={status} entry={picked.length > 1 ? null : current} many={picked.length}
       entries={current || picked.length > 1 ? menuEntries({ id: 0, entry: current ?? picked[0]!, left: 0, top: 0 }) : []} folder={menuEntries({ id: 0, entry: null, left: 0, top: 0 })}
       columns={COLUMNS} onAll={entries.length > 1 && !allPicked ? pickAll : null} /></MobileOnly>

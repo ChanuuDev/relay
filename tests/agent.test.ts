@@ -17,6 +17,9 @@ const job = (method: AgentJob["method"], route: string, query: Record<string, st
 test("PC 중계 요청을 로컬 파일 API와 같은 함수로 처리한다: 목록·정보·범위 읽기·새 폴더", async () => {
   const listing = await (await executeJob(job("GET", "/api/v1/files", { path: dir }))).json() as { path: string; entries: { name: string }[] };
   expect(listing.path).toBe(dir);
+  const search = job("GET", "/api/v1/files", { path: dir, q: "a.txt" });
+  expect(await (await executeJob(search)).json()).toMatchObject({ entries: [{ name: "a.txt" }], truncated: false });
+  expect((await executeJob(search, { files: false })).status).toBe(403);
   expect(listing.entries.map((entry) => entry.name)).toContain("a.txt");
   expect((await (await executeJob(job("GET", "/api/v1/files/stat", { path: path.join(dir, "a.txt") }))).json() as { size: number }).size).toBe(10);
   const part = await executeJob(job("GET", "/api/v1/files/content", { path: path.join(dir, "a.txt") }, { headers: { range: "bytes=2-4" } }));

@@ -35,7 +35,7 @@ import { NoticeOutbox } from "../notify/outbox";
 import { CalculatorStore, parseHistoryAction } from "../calculator/calculator.store";
 import { parseBoardAction, parseEventBatch, parseEventFilter, parseTaskBatch, parseTaskFilter, PlannerStore } from "../planner/planner.store";
 import { startHolidaySync, syncLocalHolidays } from "../planner/holidays";
-import { copyToClipboard, deleteItems, fileResponse, listDirectory, makeFolder, openPath, pasteItems, places, renameItem, saveFile, statPath, systemLauncher, systemRemover, type FileClipboardWriter, type Launcher, type Remover } from "../files/files.service";
+import { copyToClipboard, deleteItems, fileResponse, listDirectory, searchDirectory, makeFolder, openPath, pasteItems, places, renameItem, saveFile, statPath, systemLauncher, systemRemover, type FileClipboardWriter, type Launcher, type Remover } from "../files/files.service";
 import { api, parseAction } from "./api";
 import { assets, buildId, mermaidFrameHtml, pageFor } from "./assets";
 import { FULL_SCREEN_PATH, isFullScreen } from "./full-screen";
@@ -300,7 +300,7 @@ export function handler(service: SessionService | null, config: Config, { notes,
     } catch (error) { return failed(error, "POST"); }
   };
   /** 파일 탐색기 조회. 디스크 내용이라 다른 사이트(같은 컴퓨터의 다른 포트 포함)가 넣는 요청은 받지 않는다. */
-  const readFiles = (request: Request, url: URL): Response => {
+  const readFiles = async (request: Request, url: URL): Promise<Response> => {
     const site = request.headers.get("sec-fetch-site");
     if (site !== null && site !== "same-origin" && site !== "none") throw new RelayError("FORBIDDEN", "이 화면에서 보낸 요청만 받습니다.", 2, 403);
     if (url.pathname === `${FILES_PATH}/content`) return fileResponse(request, url, headers);
@@ -308,13 +308,14 @@ export function handler(service: SessionService | null, config: Config, { notes,
       if (url.search) throw new RelayError("INVALID_ARGUMENT", "places는 query를 받지 않습니다.");
       return Response.json(places(), { headers });
     }
+    if (url.pathname === FILES_PATH && url.searchParams.has("q")) return Response.json(await searchDirectory(url.searchParams, request.signal), { headers });
     if (url.pathname !== FILES_PATH && url.pathname !== FILES_STAT_PATH) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
     for (const key of url.searchParams.keys()) if (key !== "path") throw new RelayError("INVALID_ARGUMENT", `허용하지 않는 query key: ${key}`);
     if (url.searchParams.getAll("path").length !== 1) throw new RelayError("INVALID_ARGUMENT", "path를 한 번 주세요.");
     const target = url.searchParams.get("path");
     return Response.json(url.pathname === FILES_STAT_PATH ? statPath(target) : listDirectory(target), { headers });
   };
-  const read = (request: Request): Response => {
+  const read = async (request: Request): Promise<Response> => {
     let allow: string | undefined;
     try {
       const url = new URL(request.url);
@@ -347,7 +348,7 @@ export function handler(service: SessionService | null, config: Config, { notes,
       if (plannerPath) return readPlanner(request, url);
       if (exportPath) return exportNotes(url);
       if (image) return readImage(request, url, image[1]!);
-      if (filesPath) return readFiles(request, url);
+      if (filesPath) return await readFiles(request, url);
       if (player) return new Response(playerHtml(playerTarget(url)), { headers: { ...playerHeaders(config.webPort), ...pid, "Content-Type": "text/html; charset=utf-8" } });
       if (url.pathname === MERMAID_FRAME_PATH) return new Response(mermaidFrameHtml, { headers: { ...diagramHeaders(), ...pid, "Content-Type": "text/html; charset=utf-8" } });
       if (url.pathname === FULL_SCREEN_PATH) return Response.json({ schemaVersion: 1, fullScreen: isFullScreen() }, { headers });

@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { constants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statfsSync, statSync, writeFileSync, type Dirent, type Stats } from "node:fs";
 import os from "node:os";
+import { readdir } from "node:fs/promises";
 import path from "node:path";
 import { attachmentName, byteRange, copyName as pickCopyName, itemName, MAX_ENTRIES, MAX_SAVE_BYTES, newFolderName as pickFolderName,
   type ClipboardResult, type Crumb, type DeleteResult, type Failure, type FileEntry, type FileInfo, type FolderResult, type Listing, type OpenAction,
@@ -172,6 +173,43 @@ export function listDirectory(raw: unknown): Listing {
     return { schemaVersion: 1, path: target, name: crumbsOf(target).at(-1)!.name, parent: parent === target ? null : parent,
       crumbs: crumbsOf(target), entries, total: names.length, truncated: names.length > MAX_ENTRIES };
   } catch (error) { throw fsError(error); }
+}
+
+/** 채팅의 작업 폴더 검색. 얕은 경로부터 읽고 링크는 따라가지 않는다. 큰 트리에서는 일부 결과임을 알린다. */
+export async function searchDirectory(params: URLSearchParams, signal?: AbortSignal) {
+  const query = params.get("q")?.trim().toLowerCase().replaceAll("\\", "/");
+  if (!query || query.length > 256 || params.getAll("path").length !== 1 || params.getAll("q").length !== 1 ||
+    [...params.keys()].some((key) => !["path", "q", "hidden"].includes(key)) ||
+    params.getAll("hidden").length > 1 || (params.has("hidden") && params.get("hidden") !== "1")) {
+    throw new RelayError("INVALID_ARGUMENT", "파일 검색 조건을 확인하세요.");
+  }
+  const root = localPath(params.get("path"));
+  const folders = [root];
+  const entries: FileEntry[] = [];
+  const deadline = Date.now() + 3000;
+  let truncated = false;
+  let visited = 0;
+  for (let i = 0; i < folders.length; i++) {
+    const folder = folders[i]!;
+    if (signal?.aborted || i >= 2000 || Date.now() > deadline) return { schemaVersion: 1, entries, truncated: true };
+    let children: Dirent[];
+    try { children = await readdir(folder, { withFileTypes: true }); }
+    catch (error) { if (!i) throw fsError(error); truncated = true; continue; }
+    for (const child of children) {
+      if (++visited > 50000 || Date.now() > deadline) return { schemaVersion: 1, entries, truncated: true };
+      const target = path.join(folder, child.name);
+      const match: string = query.includes("/") ? path.relative(root, target).replaceAll("\\", "/") : child.name;
+      const found = match.toLowerCase().includes(query);
+      if (!found && !child.isDirectory()) continue;
+      if (!params.has("hidden") && isHidden(child.name, target)) continue;
+      if (found) {
+        if (entries.length >= 200) return { schemaVersion: 1, entries, truncated: true };
+        entries.push(entryOf(folder, child.name));
+      }
+      if (child.isDirectory() && !child.isSymbolicLink()) folders.push(target);
+    }
+  }
+  return { schemaVersion: 1, entries, truncated };
 }
 
 const isDirectory = (target: string) => { try { return statSync(target).isDirectory(); } catch { return false; } };
