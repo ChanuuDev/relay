@@ -261,7 +261,7 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     {mobile && <Button type="button" size="icon-sm" variant="ghost" title="닫기" aria-label="스케치 닫기" onClick={dismiss}><X /></Button>}
   </>;
   const options = crop ? <>
-    <span>{framing ? "내보낼 영역 · " + sizeLabel : "모서리를 끌어 자를 영역을 정하세요"}</span>
+    {framing && <span>내보낼 영역 · {sizeLabel}</span>}
     {action(framing ? "영역 변경 취소" : "자르기 취소", X, cancelCrop)}
     {action(framing ? "내보낼 영역 적용" : "자르기 적용", Check, () => void applyCrop())}
   </> : text ? <>
@@ -324,8 +324,7 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     <footer className="material-chrome">
       {options && <div role="group" className="sketch-options" aria-label="선택 도구">{options}</div>}
       {error ? <span role="alert" title={error}>{error}</span> : <span role="status">
-        {notice || (busy ? "처리 중…" : crop || text ? "" : selected.length ? `${selected.length}개 선택 · 모서리를 끌어 크기 조절`
-          : tool === "hand" ? "드래그로 이동 · 휠로 확대 및 축소" : tool === "select" ? "클릭하거나 드래그해서 선택하세요" : tool === "text" ? "글자를 넣을 위치를 누르세요" : "Ctrl+V로 캡처한 그림을 붙여 넣을 수 있습니다")}
+        {notice || (busy ? "처리 중…" : !crop && !text && selected.length ? `${selected.length}개 선택` : "")}
       </span>}
       {!crop && <small data-tooltip="내보낼 이미지 크기">{sizeLabel}</small>}
       {action("축소", Minus, () => setView({ ...view, zoom: zoomLimit(zoom / 1.25) }), zoom <= .05)}
