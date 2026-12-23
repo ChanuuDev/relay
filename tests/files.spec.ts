@@ -289,13 +289,13 @@ test("스케치: 탐색기에서 연 PDF·문서·이미지를 배경으로 사�
     await row(page, name).dblclick();
     await viewer.getByRole("button", { name: "스케치", exact: true }).click();
     await expect(canvas).toBeVisible();
-    if (name.endsWith(".pdf")) await expect(canvas).toHaveAttribute("width", "400");
+    if (name.endsWith(".pdf")) await expect(canvas).toHaveAttribute("data-output-width", "400");
     if (name.endsWith(".txt")) expect(await canvas.evaluate((el: HTMLCanvasElement) => {
       const pixels = el.getContext("2d")!.getImageData(0, 0, el.width, el.height).data;
       return pixels.some((value, i) => i % 4 === 0 && value !== pixels[0]);
     })).toBe(true);
-    if (name.endsWith(".png")) await expect(canvas).toHaveAttribute("width", "1200");
-    await page.getByRole("button", { name: "스케치 닫기" }).click();
+    if (name.endsWith(".png")) await expect(canvas).toHaveAttribute("data-output-width", "1200");
+    await page.getByRole("button", { name: "스케치 창 닫기" }).click();
     await expect(canvas).toBeHidden();
     await viewer.locator("[data-window-action=close]").click();
   }

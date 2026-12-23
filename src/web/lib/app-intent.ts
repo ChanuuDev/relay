@@ -21,6 +21,7 @@ export type Intents = {
   messenger: { room: string };
   bots: { act: "bot"; id: string; tab?: "settings" | "soul" | "memory" | "skills" | "materials" | "connectors" | "schedules" } | { act: "skills"; name?: string };
   files: { path: string; select?: string };
+  sketch: { channel: string };
   viewer: { entry: FileEntry; around: FileEntry[] };
   settings: { anchor: string };
 };
@@ -46,12 +47,17 @@ export async function openApp<A extends PopoutApp>(app: A, intent?: A extends ke
     useDesktop.getState().open(app);
     return;
   }
+  await openAppWindow(app, intent);
+}
+
+export async function openAppWindow<A extends PopoutApp>(app: A, intent?: A extends keyof Intents ? Intents[A] : never) {
   const id = intent && box.send(app, intent);
   const notice = popoutNotice(await openPopout(app));
   if (notice) {
     if (id) box.cancel(app, id);
     say(notice);
   }
+  return !notice;
 }
 
 /** 다른 창들에 알린다(이 창은 부르는 쪽이 한다). */

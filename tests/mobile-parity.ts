@@ -1,4 +1,4 @@
-import type { AppId } from "../src/web/lib/app-config";
+import type { LauncherId } from "../src/web/lib/app-config";
 
 /* 기능 대응표: 데스크톱에서 할 수 있는 일마다 모바일에서 하는 길과, 그 길을 실제로 눌러 보는 시험을 적는다(설계 2.1절).
    tests/mobile-parity.test.ts가 코드에서 앱의 동작과 메뉴 항목을 모두 뽑아 이 표와 견준다. 새 동작이나 메뉴를 만들고 여기에 적지 않으면 검증이 멈춘다.
@@ -16,7 +16,7 @@ export type Parity = {
   call?: string[]; menu?: string[]; proof: Record<string, string>;
 };
 
-export const PARITY: Record<AppId | "shell", Parity[]> = {
+export const PARITY: Record<LauncherId | "shell", Parity[]> = {
   shell: [
     { id: "shell.open", name: "앱 열기", desktop: "독의 아이콘", mobile: "홈 바로가기와 왼쪽 패널 하단의 전체 앱", needs: "없음", ends: "보던 앱은 자리와 적던 글이 남는다", call: ["useDesktop.open", "useDesktop.focus"], menu: ["dock:open"], proof: { home: "바로가기 편집", shell: "전체 앱", keep: "읽던 자리" } },
     { id: "shell.back", name: "앞서 보던 것으로", desktop: "창 고르기·브라우저 뒤로", mobile: "뒤로 가기: 확인창 → 패널 → 앞 항목 → 앞 앱", needs: "없음", ends: "지워진 항목이면 그 앱의 목록이 보인다", call: ["useUI.syncLocation"], proof: { back: "사라진 항목으로 돌아가면", panels: "Escape" } },

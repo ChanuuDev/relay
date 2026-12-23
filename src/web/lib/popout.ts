@@ -3,7 +3,8 @@ import { APPS, DOCK_RESERVED, MENU_BAR_HEIGHT, type AppId } from "./app-config";
 /** 바탕화면 밖 별도 창으로 띄울 수 있는 앱. 주소 `/?window=<앱>`으로 열면 그 앱 하나만 창 전체에 그린다.
  *  별도 창은 운영체제 창이라 다른 모니터로 옮길 수 있고, 내용은 같은 Relay 저장소를 읽고 쓴다. */
 export const POPOUT_APPS = ["sessions", "activity", "office", "notes", "blueprint", "chat", "messenger", "bots", "inventory", "tasks", "board", "calendar", "files", "viewer", "calculator", "settings"] as const satisfies readonly AppId[];
-export type PopoutApp = (typeof POPOUT_APPS)[number];
+export const POPOUT_WINDOWS = [...POPOUT_APPS, "sketch"] as const;
+export type PopoutApp = (typeof POPOUT_WINDOWS)[number];
 export const canPopOut = (app: AppId): app is PopoutApp => (POPOUT_APPS as readonly AppId[]).includes(app);
 
 export const POPOUT_PARAM = "window";
@@ -25,7 +26,7 @@ export function popoutInfo(app: PopoutApp) {
 export function popoutOf(search: string): PopoutApp | null {
   const params = new URLSearchParams(search);
   const value = params.getAll(POPOUT_PARAM);
-  return value.length === 1 ? POPOUT_APPS.find((app) => app === value[0]) ?? null : null;
+  return value.length === 1 ? POPOUT_WINDOWS.find((app) => app === value[0]) ?? null : null;
 }
 /** 이 화면이 별도 창이면 그 앱, 바탕화면이면 null. 불러올 때 한 번 정하고 바뀌지 않는다. */
 export const popoutApp: PopoutApp | null = popoutOf(location.search);
@@ -48,7 +49,7 @@ function readBounds(app: PopoutApp): Bounds | null {
 
 /** 기억해 둔 자리를 모두 지운다(창 배치 초기화). */
 export function forgetBounds() {
-  try { for (const app of POPOUT_APPS) localStorage.removeItem(BOUNDS_KEY(app)); } catch { /* 저장소가 없으면 기억해 둔 것도 없다. */ }
+  try { for (const app of POPOUT_WINDOWS) localStorage.removeItem(BOUNDS_KEY(app)); } catch { /* 저장소가 없으면 기억해 둔 것도 없다. */ }
 }
 
 /** 별도 창 안에서 부른다. 창을 닫거나 가리거나 크기를 바꿀 때 자리와 크기를 남긴다(브라우저는 창을 옮기는 사건을 따로 알리지 않는다). */

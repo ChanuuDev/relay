@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useGSAP } from "@gsap/react";
 import { Moon, Sun } from "lucide-react";
-import { APPS, APP_IDS, type AppId } from "../../lib/app-config";
+import { APPS, WINDOW_IDS, type AppId } from "../../lib/app-config";
 import { setDesktopShell, useDesktopShell } from "../../lib/desktop-shell";
 import { useDesktop } from "../../lib/desktop-store";
 import { popScale, spinIn } from "../../lib/motion";
@@ -110,7 +110,7 @@ export function MenuBar({ connection, dark, mode }: { connection: Connection; da
     { kind: "item", id: "zoom", label: target && windows[target].maximized ? "복원" : "최대화", disabled: !target, onSelect: () => target && useDesktop.getState().toggleMaximize(target) },
     { kind: "item", id: "close", label: "닫기", disabled: !target, onSelect: () => target && useDesktop.getState().close(target) },
     { kind: "separator", id: "sep-w" },
-    ...APP_IDS.filter((id) => windows[id].open).map((id): MenuEntry => ({
+    ...WINDOW_IDS.filter((id) => windows[id].open).map((id): MenuEntry => ({
       kind: "radio", id: `win-${id}`, label: APPS[id].title, checked: focused === id, onSelect: () => useDesktop.getState().focus(id),
     })),
   ];

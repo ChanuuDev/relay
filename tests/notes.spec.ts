@@ -572,7 +572,7 @@ test("스케치: 메모 본문과 PDF에서 그리기를 열고 원본을 유지
   await item(page, "분기 계획").click();
   await notes.getByRole("button", { name: "스케치", exact: true }).click();
   await expect(canvas).toBeVisible();
-  await page.getByRole("button", { name: "스케치 닫기" }).click();
+  await page.getByRole("button", { name: "스케치 창 닫기" }).click();
   await expect(canvas).toBeHidden();
   await item(page, "아이디어").click();
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), notes.locator("#notes-upload").click()]);
@@ -582,9 +582,9 @@ test("스케치: 메모 본문과 PDF에서 그리기를 열고 원본을 유지
   await expect(notes.locator(".viewer-status")).not.toContainText("1 / 4쪽");
   const pageNo = (await notes.locator(".viewer-status").innerText()).split(" ")[0];
   await notes.getByRole("button", { name: "스케치", exact: true }).click();
-  await expect(canvas).toHaveAttribute("height", "240");
-  await expect(page.locator(".sketch header")).toContainText(pageNo + "쪽");
-  await page.getByRole("button", { name: "스케치 닫기" }).click();
+  await expect(canvas).toHaveAttribute("data-output-height", "240");
+  await expect(page.locator('[data-window="sketch"] .titlebar')).toContainText(pageNo + "쪽");
+  await page.getByRole("button", { name: "스케치 창 닫기" }).click();
   await expect(notes.getByLabel("파일 이름")).toHaveValue("배경.pdf");
 });
 

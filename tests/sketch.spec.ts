@@ -17,7 +17,7 @@ test("스케치: 개체 편집·붙여넣기 후 채팅 초안과 선택한 메�
   const { chat, errors } = await prepare(page);
   await chat.locator(".chat-plus").click();
   await page.getByRole("menuitem", { name: /스케치 추가/ }).click();
-  const editor = page.locator(".sketch"), canvas = editor.locator("canvas");
+  const editor = page.locator('[data-window="sketch"], .sketch-mobile'), canvas = editor.locator("canvas");
   const choose = (label: string) => button(editor, label).click();
   await expect(canvas).toBeVisible();
   await choose("빨강");
@@ -101,7 +101,7 @@ test("스케치: 개체 편집·붙여넣기 후 채팅 초안과 선택한 메�
   await button(page.locator(".lightbox"), "스케치").click();
   await expect(canvas).toBeVisible();
   await expect(button(editor, "첨부")).toBeEnabled();
-  await expect(canvas).toHaveAttribute("width", "1440");
+  await expect(canvas).toHaveAttribute("data-output-width", "1440");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => editor.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await shot(page, "sketch-narrow");
@@ -112,4 +112,183 @@ test("스케치: 개체 편집·붙여넣기 후 채팅 초안과 선택한 메�
   await expect(editor).toBeHidden();
   // 다른 Radix 대화상자와 같은 스크롤 잠금 스타일 경고만 제외한다(mobile-helpers.ts).
   expect(errors.filter((msg) => !msg.includes("Applying inline style violates the following Content Security Policy"))).toEqual([]);
+});
+
+async function sketch(page: Page) {
+  const prepared = await prepare(page);
+  await prepared.chat.locator(".chat-plus").click();
+  await page.getByRole("menuitem", { name: /스케치 추가/ }).click();
+  const editor = page.locator('[data-window="sketch"]'), canvas = editor.locator("canvas");
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => editor.locator(".window-frame").evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+  return { ...prepared, editor, canvas, choose: (name: string) => button(editor, name).click() };
+}
+
+test("스케치 창: 뒤 창 입력·복원, 무한 작업 영역과 점선 안의 PNG", async ({ page }) => {
+  const { editor, canvas, chat, input, choose, errors } = await sketch(page);
+  const before = (await editor.boundingBox())!;
+  await drag(page, editor.locator(".titlebar"), 150, 20, 100, 0);
+  expect((await editor.boundingBox())!.x).toBeGreaterThan(before.x + 80);
+  await drag(page, editor.locator('[data-window-resize-handle="se"]'), 4, 6, -120, -90);
+  expect((await editor.boundingBox())!.width).toBeLessThan(before.width - 90);
+  const slider = editor.getByRole("slider", { name: "선 굵기" });
+  const bar = (await slider.boundingBox())!, paper = editor.locator(".sketch-output");
+  expect(bar.x).toBeLessThan((await canvas.boundingBox())!.x);
+  expect(bar.height).toBeGreaterThan(bar.width);
+  await slider.press("ArrowUp");
+  await expect(slider).toHaveValue("5");
+  await button(editor, "손 도구").hover();
+  await expect(page.getByRole("tooltip")).toContainText("손 도구");
+  await choose("손 도구");
+  const start = (await paper.boundingBox())!;
+  await drag(page, canvas, 160, 220, 270, 20);
+  expect((await paper.boundingBox())!.x).toBeCloseTo(start.x + 270, 0);
+  const view = (await canvas.boundingBox())!;
+  const px = view.x + 420;
+  await page.mouse.move(px, view.y + 210);
+  await page.mouse.wheel(0, -150);
+  await expect(editor.locator(".viewer-zoom")).toHaveText("135%");
+  const scaled = (await paper.boundingBox())!;
+  expect((px - scaled.x) / scaled.width).toBeCloseTo((px - start.x - 270) / start.width, 3);
+  await page.mouse.wheel(0, 150);
+  await expect(editor.locator(".viewer-zoom")).toHaveText("100%");
+  await choose("빨강");
+  await choose("펜");
+  await drag(page, canvas, 90, 180, 70, 50);
+  await choose("녹색");
+  await drag(page, canvas, 390, 180, 70, 50);
+  await shot(page, "sketch-infinite");
+  await choose("스케치 창 닫기");
+  const confirm = page.getByRole("alertdialog");
+  await expect(button(confirm, "계속 그리기")).toBeFocused();
+  await shot(page, "sketch-confirm");
+  await page.keyboard.press("Escape");
+  await expect(confirm).toBeHidden();
+  await chat.click({ position: { x: 90, y: 24 } });
+  await expect(chat).toHaveAttribute("data-focused", "");
+  await expect(editor).toBeVisible();
+  await page.locator('[data-dock-item="sketch"]').click();
+  await choose("스케치 창 최소화");
+  await expect(editor).toBeHidden();
+  await input.fill("뒤 창에서도 입력");
+  await page.locator('[data-dock-item="sketch"]').click();
+  await expect(canvas).toBeVisible();
+  await choose("내보낼 영역 설정");
+  await drag(page, editor.locator(".sketch-trim"), 65, 100, 150, 180);
+  await choose("내보낼 영역 적용");
+  const width = Number(await canvas.getAttribute("data-output-width"));
+  expect(width).toBeLessThan(400);
+  await choose("첨부");
+  const thumb = chat.locator(".chat-chip-thumb");
+  await expect(thumb).toBeVisible();
+  const output = await thumb.evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const ctx = c.getContext("2d")!;
+    ctx.drawImage(img, 0, 0);
+    const p = ctx.getImageData(0, 0, c.width, c.height).data;
+    return { width: c.width, red: p.some((v, i) => i % 4 === 0 && v === 233 && p[i+1] === 52),
+      green: p.some((v, i) => i % 4 === 0 && v === 22 && p[i+1] === 163) };
+  });
+  expect(output).toEqual({ width, red: true, green: false });
+  expect(errors.filter((msg) => !msg.includes("Applying inline style violates"))).toEqual([]);
+});
+
+test("스케치 편집: 다중 개체 정렬·간격과 글상자 안의 가로·세로 정렬", async ({ page }) => {
+  const { editor, canvas, choose } = await sketch(page);
+  await choose("사각형");
+  await drag(page, canvas, 80, 100, 70, 50);
+  await drag(page, canvas, 215, 195, 120, 65);
+  await drag(page, canvas, 540, 400, 150, 75);
+  await choose("선택");
+  await drag(page, canvas, 40, 50, 680, 450);
+  const frame = editor.locator(".sketch-frame");
+  await choose("가로 간격 동일하게");
+  await choose("세로 간격 동일하게");
+  const pixel = (x: number, y: number) => canvas.evaluate((el: HTMLCanvasElement, p) => el.getContext("2d")!.getImageData(p.x, p.y, 1, 1).data[3], { x, y });
+  // 간격은 (610-70-120-150)/2=135, (375-50-65-75)/2=92.5.
+  expect(await pixel(285, 258)).toBeGreaterThan(0);
+  expect(await pixel(305, 242)).toBeGreaterThan(0);
+  await choose("왼쪽 정렬");
+  expect(await pixel(80, 265)).toBeGreaterThan(0);
+  await choose("가운데 정렬");
+  expect(await pixel(95, 265)).toBeGreaterThan(0);
+  await choose("오른쪽 정렬");
+  expect(await pixel(110, 265)).toBeGreaterThan(0);
+  await choose("선택 삭제");
+  await choose("텍스트");
+  await canvas.click({ position: { x: 300, y: 170 } });
+  await editor.getByLabel("스케치 텍스트").fill("한글");
+  await page.keyboard.press("Enter");
+  const box = (await frame.boundingBox())!;
+  const ink = () => canvas.evaluate((el: HTMLCanvasElement) => {
+    const p = el.getContext("2d")!.getImageData(0, 0, el.width, el.height).data;
+    let x = el.width, y = el.height;
+    for (let i = 3; i < p.length; i += 4) if (p[i]) {
+      x = Math.min(x, (i >> 2) % el.width);
+      y = Math.min(y, Math.floor((i >> 2) / el.width));
+    }
+    return { x, y };
+  });
+  const start = await ink();
+  await choose("텍스트 가운데 정렬");
+  await choose("텍스트 세로 가운데 정렬");
+  const center = await ink();
+  await choose("텍스트 오른쪽 정렬");
+  await choose("텍스트 아래쪽 정렬");
+  const end = await ink();
+  expect(end.x - start.x).toBeGreaterThan(box.width / 2);
+  expect(end.y - start.y).toBeGreaterThan(box.height / 3);
+  expect(Math.abs((end.x + start.x) / 2 - center.x)).toBeLessThan(2);
+  expect(Math.abs((end.y + start.y) / 2 - center.y)).toBeLessThan(2);
+  await shot(page, "sketch-text");
+  await choose("텍스트 왼쪽 정렬");
+  await choose("텍스트 위쪽 정렬");
+  expect(await ink()).toEqual(start);
+  await choose("스케치 창 닫기");
+  await button(page.getByRole("alertdialog"), "버리기").click();
+  await expect(editor).toHaveCount(0);
+});
+
+test("스케치 분리: 자른 이미지·실행 취소 이력과 원래 초안 첨부를 유지한다", async ({ page }) => {
+  const { editor, canvas, chat, choose } = await sketch(page);
+  const image = await page.evaluate(() => {
+    const c = document.createElement("canvas");
+    c.width = 240; c.height = 120;
+    const ctx = c.getContext("2d")!;
+    ctx.fillStyle = "#ff0000"; ctx.fillRect(0, 0, 120, 120);
+    ctx.fillStyle = "#0000ff"; ctx.fillRect(120, 0, 120, 120);
+    return c.toDataURL().split(",")[1];
+  });
+  await editor.locator('input[type="file"]').setInputFiles({ name: "자르기.png", mimeType: "image/png", buffer: Buffer.from(image, "base64") });
+  const frame = editor.locator(".sketch-frame");
+  await expect(frame).toBeVisible();
+  const original = (await frame.boundingBox())!;
+  await choose("이미지 자르기");
+  await shot(page, "sketch-crop");
+  await choose("자르기 취소");
+  await choose("이미지 자르기");
+  const b = (await canvas.boundingBox())!;
+  await drag(page, editor.locator(".sketch-trim"), original.x - b.x + 4, original.y - b.y + 5, original.width * .4, original.height * .9);
+  await choose("자르기 적용");
+  expect((await frame.boundingBox())!.width).toBeCloseTo(original.width * .4, -1);
+  const popup = page.waitForEvent("popup");
+  await choose("새 창으로 열기");
+  const child = await popup;
+  const win = child.locator('[data-window="sketch"][data-popout]');
+  await expect(win.locator("canvas")).toBeVisible({ timeout: 15000 });
+  await expect(editor).toBeHidden();
+  const blue = () => win.locator("canvas").evaluate((el: HTMLCanvasElement) => {
+    const pixels = el.getContext("2d")!.getImageData(0, 0, el.width, el.height).data;
+    return pixels.some((v, i) => i % 4 === 2 && v === 255);
+  });
+  expect(await blue()).toBe(false);
+  await button(win, "실행 취소").click();
+  expect(await blue()).toBe(true);
+  await button(win, "다시 실행").click();
+  expect(await blue()).toBe(false);
+  await button(win, "첨부").click();
+  await expect(chat.locator(".chat-chip-thumb")).toBeVisible();
+  await expect.poll(() => child.isClosed()).toBe(true);
 });

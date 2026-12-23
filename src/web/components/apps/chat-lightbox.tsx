@@ -88,12 +88,11 @@ export function ChatLightbox() {
       <Dialog.Content ref={setContentEl} className="lightbox dark" aria-describedby={undefined}
         onContextMenu={onContextMenu}
         onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).querySelector<HTMLElement>(".viewer-canvas")?.focus({ preventScroll: true }); }}
-        onCloseAutoFocus={(event) => { event.preventDefault(); if (!mobile) document.querySelector<HTMLElement>(".chat-editor")?.focus({ preventScroll: true }); }}>
+        onCloseAutoFocus={(event) => { event.preventDefault(); if (!mobile && !document.querySelector('[data-window="sketch"][data-focused]')) document.querySelector<HTMLElement>(".chat-editor")?.focus({ preventScroll: true }); }}>
         {shown && <>
           <ImageView key={shown.src} src={shown.src} name={shown.name} simple focusable gap={GAP} onBackdrop={close}
             attach={shown.draft ? async (file) => {
               if (!await useComposer.getState().upload(shown.draft!, [file])) throw new Error("스케치를 첨부하지 못했습니다. 첨부 한도와 연결을 확인하세요.");
-              close();
             } : undefined}
             toolbar={(buttons) => <div className="lightbox-zoom" role="group" aria-label="배율">{buttons}</div>} />
           <div className="lightbox-head">

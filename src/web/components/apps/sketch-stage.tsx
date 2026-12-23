@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
-import { around, bounds, contains, corners, hitTest, paint, textSize, transform, type Box, type Ink, type Point, type Shape, type Tool } from "../../lib/sketch";
+import { around, bounds, contains, corners, hitTest, paint, textSize, transform, zoomLimit, type Box, type Ink, type Point, type Shape, type Tool, type View } from "../../lib/sketch";
 
 type Drag = { pointer: number; start: Point; group: Shape[]; handle: number; points: Point[]; tool: Tool };
 const limit = (n: number, max: number) => Math.max(0, Math.min(n, max));
 
-export function SketchStage({ base, shapes, selected, tool, ink, zoom, commit, select, setTool }: {
-  base: HTMLCanvasElement; shapes: Shape[]; selected: Shape[]; tool: Tool; ink: Ink; zoom: number;
+export function SketchStage({ base, shapes, selected, tool, ink, view, setView, area, framing, commit, select, setTool, crop, setCrop }: {
+  base: ImageBitmap; shapes: Shape[]; selected: Shape[]; tool: Tool; ink: Ink; view: View; setView: (view: View) => void;
+  area: Box; framing: boolean;
+  crop: Box | null; setCrop: (area: Box) => void;
   commit: (next: Shape[], selection?: Shape[]) => void; select: (items: Shape[]) => void; setTool: (tool: Tool) => void;
 }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -13,32 +15,69 @@ export function SketchStage({ base, shapes, selected, tool, ink, zoom, commit, s
   const drag = useRef<Drag | null>(null);
   const [preview, setPreview] = useState<{ shapes: Shape[]; box?: Box } | null>(null);
   const [editing, setEditing] = useState<{ point: Point; shape?: Shape & { kind: "text" } } | null>(null);
-  const [fit, setFit] = useState(1);
-  const scale = fit * zoom;
-  const width = base.width, height = base.height;
+  const [size, resize] = useState({ w: 1, h: 1, dpr: 1 });
+  const pan = useRef<{ pointer: number; start: Point; view: View } | null>(null);
+  const scale = Math.max(.00001, Math.min((size.w - 48) / view.w, (size.h - 48) / view.h) * view.zoom);
+  const left = size.w / 2 - (view.x + view.w / 2) * scale;
+  const top = size.h / 2 - (view.y + view.h / 2) * scale;
+  const place = (b: Box) => ({ left: left + b.x * scale, top: top + b.y * scale, width: b.w * scale, height: b.h * scale });
   const box = selected.length ? around(selected) : undefined;
+  const extent = box ?? { x: 0, y: 0, w: base.width, h: base.height };
+  const trimming = useRef<{ id: number; area: Box; start: Point; handle: number } | null>(null);
   useLayoutEffect(() => {
     const element = stage.current!;
     const observer = new ResizeObserver(([entry]) => {
       const rect = entry.contentRect;
-      setFit(Math.max(.01, Math.min(rect.width / width, rect.height / height)));
+      if (rect.width && rect.height) resize({ w: rect.width, h: rect.height, dpr: window.devicePixelRatio || 1 });
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [width, height]);
+  }, []);
+  // 보이는 부분만 그린다. 개체와 내보내기 영역은 화면 밖과 음수 좌표에도 놓을 수 있다.
   useLayoutEffect(() => {
-    const ctx = canvas.current!.getContext("2d")!;
-    ctx.clearRect(0, 0, width, height);
+    const el = canvas.current!;
+    const ctx = el.getContext("2d")!;
+    ctx.clearRect(0, 0, el.width, el.height);
+    ctx.save();
+    ctx.scale(size.dpr, size.dpr);
+    ctx.translate(left, top);
+    ctx.scale(scale, scale);
     ctx.drawImage(base, 0, 0);
     paint(ctx, preview?.shapes ?? shapes);
-  }, [base, shapes, preview, width, height]);
+    ctx.restore();
+  }, [base, shapes, preview, size, left, top, scale]);
 
-  function point(e: PointerEvent<HTMLCanvasElement>): Point {
-    const rect = e.currentTarget.getBoundingClientRect();
-    return { x: limit((e.clientX - rect.left) * width / rect.width, width), y: limit((e.clientY - rect.top) * height / rect.height, height) };
+  function point(e: { clientX: number; clientY: number }): Point {
+    const rect = canvas.current!.getBoundingClientRect();
+    return { x: (e.clientX - rect.left - left) / scale, y: (e.clientY - rect.top - top) / scale };
   }
+  useLayoutEffect(() => {
+    const el = stage.current!;
+    function wheel(e: WheelEvent) {
+      if (editing || e.target instanceof HTMLTextAreaElement) return;
+      e.preventDefault();
+      if (!e.deltaY || drag.current || pan.current || trimming.current) return;
+      const anchor = point(e);
+      const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? size.h : 1);
+      const zoom = zoomLimit(view.zoom * Math.exp(-delta * .002));
+      const factor = 1 - view.zoom / zoom;
+      setView({ ...view, zoom, x: view.x + (anchor.x - view.x - view.w / 2) * factor,
+        y: view.y + (anchor.y - view.y - view.h / 2) * factor });
+    }
+    el.addEventListener("wheel", wheel, { passive: false });
+    return () => el.removeEventListener("wheel", wheel);
+  }, [view, scale, left, top, editing]);
+
   function begin(e: PointerEvent<HTMLCanvasElement>) {
-    if (e.button !== 0 || drag.current || editing) return;
+    if (drag.current || editing || pan.current) return;
+    if ((tool === "hand" && e.button === 0) || e.button === 1) {
+      e.preventDefault();
+      e.currentTarget.focus({ preventScroll: true });
+      e.currentTarget.setPointerCapture(e.pointerId);
+      pan.current = { pointer: e.pointerId, start: { x: e.clientX, y: e.clientY }, view };
+      return;
+    }
+    if (e.button !== 0) return;
     const start = point(e);
     const target = e.currentTarget;
     target.focus({ preventScroll: true });
@@ -61,6 +100,12 @@ export function SketchStage({ base, shapes, selected, tool, ink, zoom, commit, s
   }
 
   function update(e: PointerEvent<HTMLCanvasElement>, end = false) {
+    const move = pan.current;
+    if (move && move.pointer === e.pointerId) {
+      setView({ ...move.view, x: move.view.x - (e.clientX - move.start.x) / scale, y: move.view.y - (e.clientY - move.start.y) / scale });
+      if (end) pan.current = null;
+      return;
+    }
     const d = drag.current;
     if (!d || d.pointer !== e.pointerId) return;
     const { start, handle, group, tool: active } = d;
@@ -77,7 +122,7 @@ export function SketchStage({ base, shapes, selected, tool, ink, zoom, commit, s
         if (tiny) { setPreview(null); return; }
         const before = around(group);
         const after = handle < 0
-          ? { ...before, x: limit(before.x + dx, width - before.w), y: limit(before.y + dy, height - before.h) }
+          ? { ...before, x: before.x + dx, y: before.y + dy }
           : bounds([corners(before)[(handle + 2) % 4], p]);
         next = shapes.map((s) => {
           if (!group.includes(s)) return s;
@@ -87,7 +132,7 @@ export function SketchStage({ base, shapes, selected, tool, ink, zoom, commit, s
         });
         outline = after;
       }
-    } else if (active !== "text") {
+    } else if (active !== "text" && active !== "hand") {
       if (active === "pen") d.points.push(p);
       else if (tiny) { setPreview(null); return; }
       if (e.shiftKey && (active === "ellipse" || active === "rect")) {
@@ -109,28 +154,57 @@ export function SketchStage({ base, shapes, selected, tool, ink, zoom, commit, s
     const text = value.trim();
     if (!text || shape?.text === text) return;
     const size = textSize(canvas.current!.getContext("2d")!, text);
-    const ratio = Math.min(1, width / size.w, height / size.h);
-    const w = size.w * ratio, h = size.h * ratio;
-    const item: Shape = { ...ink, x: limit(point.x, width - w), y: limit(point.y, height - h), w, h, ...shape, kind: "text", text };
+    const item: Shape = { ...ink, ...point, w: Math.max(240, size.w), h: Math.max(100, size.h), ...shape, kind: "text", text };
     setTool("select");
     commit(shape ? shapes.map((s) => s === shape ? item : s) : [...shapes, item], [item]);
   }
 
-  const frame = preview ? preview.box : box;
+  function trimPoint(e: PointerEvent) {
+    const p = point(e);
+    return framing ? p : { x: extent.x + limit(p.x - extent.x, extent.w), y: extent.y + limit(p.y - extent.y, extent.h) };
+  }
+  function trim(e: PointerEvent) {
+    const d = trimming.current;
+    if (!d || d.id !== e.pointerId) return;
+    const p = trimPoint(e), a = d.area;
+    if (d.handle === -2) {
+      if (framing) { setCrop({ ...a, x: a.x + p.x - d.start.x, y: a.y + p.y - d.start.y }); return; }
+      setCrop({ ...a, x: extent.x + limit(a.x + p.x - d.start.x - extent.x, extent.w - a.w),
+        y: extent.y + limit(a.y + p.y - d.start.y - extent.y, extent.h - a.h) });
+    } else {
+      const start = d.handle < 0 ? d.start : corners(a)[(d.handle + 2) % 4];
+      if (Math.abs(p.x - start.x) >= 1 && Math.abs(p.y - start.y) >= 1) setCrop(bounds([start, p]));
+    }
+  }
+
+  const frame = crop ?? (preview ? preview.box : box);
   return <div ref={stage} className="sketch-stage">
-    <div className="sketch-page" style={{ width: width * scale, height: height * scale }}>
-      <canvas ref={canvas} width={width} height={height} tabIndex={0} aria-label="스케치 캔버스" data-tool={tool}
+    <div className="sketch-page" style={{ backgroundPosition: left + "px " + top + "px" }}>
+      <div className="sketch-output" aria-hidden="true" style={place(framing && crop ? crop : area)} />
+      <canvas ref={canvas} width={Math.round(size.w * size.dpr)} height={Math.round(size.h * size.dpr)} data-output-width={area.w} data-output-height={area.h} tabIndex={0} aria-label="스케치 캔버스" data-tool={tool}
         onPointerDown={begin} onPointerMove={(e) => update(e)} onPointerUp={(e) => update(e, true)}
-        onLostPointerCapture={(e) => { if (drag.current?.pointer === e.pointerId) { drag.current = null; setPreview(null); } }}
+        onLostPointerCapture={(e) => { if (pan.current?.pointer === e.pointerId) pan.current = null; if (drag.current?.pointer === e.pointerId) { drag.current = null; setPreview(null); } }}
         onDoubleClick={() => {
           const s = selected[0];
           if (tool === "select" && selected.length === 1 && s.kind === "text") setEditing({ point: s, shape: s });
         }} />
-      {frame && <div className="sketch-frame" style={{ left: frame.x * scale, top: frame.y * scale, width: frame.w * scale, height: frame.h * scale }}>
-        {selected.length > 0 && <><i /><i /><i /><i /></>}
+      {crop && <div className="sketch-trim" aria-label={framing ? "내보낼 영역" : "자를 영역"} role="group"
+        onPointerDown={(e) => {
+          if (e.button !== 0 || trimming.current) return;
+          const start = trimPoint(e);
+          const handle = corners(crop).findIndex((p) => Math.hypot(p.x - start.x, p.y - start.y) * scale < (e.pointerType === "touch" ? 20 : 10));
+          trimming.current = { id: e.pointerId, area: crop, start, handle: handle < 0 && contains(crop, start) ? -2 : handle };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          canvas.current?.focus({ preventScroll: true });
+        }}
+        onPointerMove={trim} onPointerUp={trim} onLostPointerCapture={() => { trimming.current = null; }}>
+        <div style={place(crop)} />
+      </div>}
+      {frame && <div className="sketch-frame" data-crop={crop ? "" : undefined} style={place(frame)}>
+        {(crop || selected.length > 0) && <><i /><i /><i /><i /></>}
       </div>}
       {editing && <textarea autoFocus aria-label="스케치 텍스트" placeholder="텍스트 입력" maxLength={2000} defaultValue={editing.shape?.text}
-        style={{ left: limit(editing.point.x * scale, width * scale - 220), top: limit(editing.point.y * scale, height * scale - 82) }}
+        style={{ left: limit(left + editing.point.x * scale, Math.max(0, size.w - 220)), top: limit(top + editing.point.y * scale, Math.max(0, size.h - 82)) }}
         onBlur={(e) => finishText(e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation();

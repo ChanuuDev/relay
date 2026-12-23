@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { POPOUT_APPS, popoutInfo } from "./popout";
+import { POPOUT_WINDOWS, popoutInfo } from "./popout";
 
 /* Windows 앱의 화면 모드(통합 화면·독바 분리)와 독바 설정을 잇는 자리(desktop-tauri/src/bridge.js).
    앱은 <html data-desktop-shell="desktop|dock" data-desktop-dock="top hide panel">로 지금 값을 적고, 화면은 relay:set-shell 이벤트로 바꿔 달라고 한다.
@@ -43,5 +43,5 @@ export const openDockSettings = () => { window.dispatchEvent(new CustomEvent("re
 
 /** 앱이 적어 둔 앱 창 자리를 지운다(창 배치 초기화). 앱 밖에서는 아무 일도 하지 않는다. */
 export function resetDesktopWindows() {
-  if (read()) window.dispatchEvent(new CustomEvent("relay:reset-windows", { detail: POPOUT_APPS.map(popoutInfo) }));
+  if (read()) window.dispatchEvent(new CustomEvent("relay:reset-windows", { detail: POPOUT_WINDOWS.map(popoutInfo) }));
 }

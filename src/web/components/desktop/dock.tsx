@@ -83,7 +83,7 @@ export function Dock() {
   const menuExited = () => { setMenu(null); setMenuLeaving(false); mouseX.set(Infinity); };
 
   return <nav className="dock" aria-label="Dock">
-    <DockView order={dockOrder} onReorder={setDockOrder} bar={barRef} mouseX={mouseX} size={mobile ? 32 : 48} mobile={mobile} held={menu !== null} menuFor={menuId}
+    <DockView order={windows.sketch.open ? [...dockOrder, "sketch"] : dockOrder} onReorder={(order) => setDockOrder(order.filter((id) => id !== "sketch"))} bar={barRef} mouseX={mouseX} size={mobile ? 32 : 48} mobile={mobile} held={menu !== null} menuFor={menuId}
       unread={inboxUnread} isOpen={isOpen} active={focused} hasMenu={(id) => canPopOut(id) && !mobile} onLaunch={focus} onMenu={openMenu} />
     {menu && <DesktopMenu items={menuEntries(menu.id)} position={{ left: menu.left, top: menu.top }} leaving={menuLeaving} onClose={closeMenu} onExited={menuExited} className="dock-menu" />}
   </nav>;

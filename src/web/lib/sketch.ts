@@ -1,13 +1,15 @@
 /** 그림판 좌표는 내보낼 PNG의 픽셀 기준이다. 선택선과 손잡이는 별도로 그린다. */
 export type Point = { x: number; y: number };
 export type Box = Point & { w: number; h: number };
-export type Tool = "select" | "pen" | "rect" | "ellipse" | "arrow" | "table" | "text";
+export type Tool = "select" | "hand" | "pen" | "rect" | "ellipse" | "arrow" | "table" | "text";
+export type View = Box & { zoom: number };
+export const zoomLimit = (zoom: number) => Math.max(.05, Math.min(32, zoom));
 export type Ink = { color: string; weight: number; cross: boolean; rows: number; cols: number };
 export type Shape = Ink & Box & (
   | { kind: "pen" | "arrow"; points: Point[] }
   | { kind: "ellipse" | "rect" | "table" }
-  | { kind: "text"; text: string }
-  | { kind: "image"; image: HTMLCanvasElement }
+  | { kind: "text"; text: string; align?: "left" | "center" | "right"; vertical?: "top" | "middle" | "bottom" }
+  | { kind: "image"; image: ImageBitmap; crop?: Box }
 );
 
 export function bounds(points: Point[]): Box {
@@ -29,6 +31,34 @@ export function transform(shape: Shape, from: Box, to: Box): Shape {
   const box = { ...point(shape), w: shape.w * sx, h: shape.h * sy };
   if ("points" in shape) return { ...shape, ...box, points: shape.points.map(point) };
   return { ...shape, ...box };
+}
+
+export type Arrangement = "left" | "center" | "right" | "horizontal" | "vertical";
+/** 선택한 개체의 바깥 경계를 유지하고, 크기가 다른 개체도 가장자리 사이의 간격을 맞춘다. */
+export function arrange(items: Shape[], mode: Arrangement) {
+  const box = around(items);
+  if (mode === "horizontal" || mode === "vertical") {
+    const axis = mode === "horizontal" ? "x" : "y", size = axis === "x" ? "w" : "h";
+    const gap = (box[size] - items.reduce((sum, s) => sum + s[size], 0)) / (items.length - 1);
+    let cursor = box[axis];
+    const positions = new Map<Shape, number>();
+    for (const s of [...items].sort((a, b) => a[axis] - b[axis])) {
+      positions.set(s, cursor);
+      cursor += s[size] + gap;
+    }
+    return items.map((s) => transform(s, s, { ...s, [axis]: positions.get(s)! }));
+  }
+  const factor = mode === "left" ? 0 : mode === "right" ? 1 : .5;
+  return items.map((s) => transform(s, s, { ...s, x: box.x + (box.w - s.w) * factor }));
+}
+
+/** 원본 픽셀을 보존해 연속 자르기와 실행 취소에서 다시 인코딩하지 않는다. */
+export function cropImage(s: Shape & { kind: "image" }, area: Box): Shape {
+  const src = s.crop ?? { x: 0, y: 0, w: s.image.width, h: s.image.height };
+  const sx = src.w / s.w, sy = src.h / s.h;
+  return { ...s, ...area, crop: {
+    x: src.x + (area.x - s.x) * sx, y: src.y + (area.y - s.y) * sy, w: area.w * sx, h: area.h * sy,
+  } };
 }
 
 function outline(s: Shape) {
@@ -92,12 +122,21 @@ export function paint(ctx: CanvasRenderingContext2D, shapes: Shape[]) {
   for (const s of shapes) {
     ctx.strokeStyle = ctx.fillStyle = s.color;
     ctx.lineWidth = s.weight;
-    if (s.kind === "image") ctx.drawImage(s.image, s.x, s.y, s.w, s.h);
+    if (s.kind === "image") {
+      const c = s.crop;
+      if (c) ctx.drawImage(s.image, c.x, c.y, c.w, c.h, s.x, s.y, s.w, s.h);
+      else ctx.drawImage(s.image, s.x, s.y, s.w, s.h);
+    }
     else if (s.kind === "text") {
       const size = textSize(ctx, s.text);
       ctx.save();
-      ctx.translate(s.x, s.y);
-      ctx.scale(s.w / size.w, s.h / size.h);
+      const scale = Math.min(1, s.w / size.w, s.h / size.h);
+      const left = s.align === "right" ? s.w : s.align === "center" ? s.w / 2 : 0;
+      const gap = s.h - size.h * scale;
+      const top = s.vertical === "bottom" ? gap : s.vertical === "middle" ? gap / 2 : 0;
+      ctx.textAlign = s.align ?? "left";
+      ctx.translate(s.x + left, s.y + top);
+      ctx.scale(scale, scale);
       s.text.split("\n").forEach((line, i) => ctx.fillText(line, 0, 32 + 42 * i));
       ctx.restore();
     } else ctx.stroke(outline(s));
@@ -123,11 +162,19 @@ export function imagePaper(image: HTMLImageElement, turn = 0) {
   return canvas;
 }
 
-export function exportPng(base: HTMLCanvasElement, shapes: Shape[], name: string) {
-  const canvas = paper(base.width, base.height);
+export function outputSize(area: Box) {
+  const scale = Math.min(1, 8192 / Math.max(area.w, area.h), Math.sqrt(16_000_000 / (area.w * area.h)));
+  return { w: Math.max(1, Math.round(area.w * scale)), h: Math.max(1, Math.round(area.h * scale)) };
+}
+
+export function exportPng(base: ImageBitmap, shapes: Shape[], area: Box, name: string) {
+  const { w, h } = outputSize(area);
+  const canvas = paper(w, h);
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.scale(w / area.w, h / area.h);
+  ctx.translate(-area.x, -area.y);
   ctx.drawImage(base, 0, 0);
   paint(ctx, shapes);
   return new Promise<File>((resolve, reject) => canvas.toBlob((blob) => {

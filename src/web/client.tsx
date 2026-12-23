@@ -4,7 +4,7 @@ import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { RotateCw, X } from "lucide-react";
-import { SketchDialog } from "./components/apps/sketch";
+import { SketchWindow } from "./components/apps/sketch";
 import { UpdateNotice } from "./components/update-notice";
 import { approvedBuild, refreshUpdate, useUpdate } from "./lib/update";
 import { useScreenInstall } from "./lib/web-install";
@@ -49,7 +49,7 @@ import { applyFontSize, FONT_SIZE_KEY, readFontSize } from "./lib/font-size";
 import { listCustomImages, readWallpaper, WALLPAPER_KEY } from "./lib/wallpaper";
 import { useInstall } from "./lib/install";
 import { setupPwa, syncTitlebarColor } from "./lib/pwa";
-import { popoutApp, rememberBounds, type PopoutApp, POPOUT_APPS, popoutInfo } from "./lib/popout";
+import { popoutApp, rememberBounds, type PopoutApp, POPOUT_WINDOWS, popoutInfo } from "./lib/popout";
 import { APPS, type AppId } from "./lib/app-config";
 import { currentShell, useAppGlass, useViewMode } from "./lib/view-mode";
 import { claimBrowser } from "./lib/account";
@@ -74,7 +74,7 @@ applyPalette(useUI.getState().palette, false);
 watchKeyboard();
 // 별도 창은 닫거나 옮긴 자리를 기억해 다음에 같은 자리(다른 모니터 포함)에 열린다.
 if ("relayPreview" in window) {
-  window.dispatchEvent(new CustomEvent("relay:preview-apps", { detail: POPOUT_APPS.map(popoutInfo) }));
+  window.dispatchEvent(new CustomEvent("relay:preview-apps", { detail: POPOUT_WINDOWS.map(popoutInfo) }));
   window.addEventListener("relay:preview-freeze", (event) => { if (held()) event.preventDefault(); });
   window.addEventListener("relay:update-freeze", (event) => { if (updateReason()) event.preventDefault(); });
   const app = popoutApp;
@@ -446,7 +446,7 @@ function BrowserGate() {
 /** 주소가 별도 창이면 그 앱만, 아니면 바탕화면 전체를 그린다. */
 function Screen() {
   useAppGlass();
-  return popoutApp ? <PopoutShell app={popoutApp} /> : <Main />;
+  return <>{popoutApp ? <PopoutShell app={popoutApp} /> : <Main />}<SketchWindow /></>;
 }
 
-createRoot(document.getElementById("root")!).render(<StrictMode><QueryClientProvider client={queryClient}><TooltipProvider delayDuration={250}>{browserMode ? <BrowserGate /> : <Screen />}<SketchDialog /><TauriCaption /></TooltipProvider></QueryClientProvider></StrictMode>);
+createRoot(document.getElementById("root")!).render(<StrictMode><QueryClientProvider client={queryClient}><TooltipProvider delayDuration={250}>{browserMode ? <BrowserGate /> : <Screen />}<TauriCaption /></TooltipProvider></QueryClientProvider></StrictMode>);

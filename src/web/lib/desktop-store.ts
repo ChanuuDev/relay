@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { APPS, APP_IDS, DOCK_RESERVED, MAX_Z, MOBILE_DOCK_HEIGHT, MOBILE_MAX_WIDTH, type AppId, type Box } from "./app-config";
+import { APPS, APP_IDS, WINDOW_IDS, DOCK_RESERVED, MAX_Z, MOBILE_DOCK_HEIGHT, MOBILE_MAX_WIDTH, type AppId, type Box } from "./app-config";
 import { resetDesktopWindows } from "./desktop-shell";
 import { DOCK_ORDER_KEY, readDockOrder, sameOrder, writeDockOrder } from "./dock-order";
 import { takeReturn } from "./install";
@@ -30,7 +30,7 @@ export function clampBox(box: Box, W: number, H: number, min: { w: number; h: nu
 function defaults(W: number, H: number): Windows {
   const make = (id: AppId, open: boolean, z: number): Win =>
     ({ ...clampBox(APPS[id].box(W, H), W, H, APPS[id].min), open, minimized: false, maximized: false, z });
-  return { sessions: make("sessions", true, 1), activity: make("activity", false, 0), chat: make("chat", false, 0), messenger: make("messenger", false, 0), bots: make("bots", false, 0), inventory: make("inventory", false, 0), tasks: make("tasks", false, 0), board: make("board", false, 0), calendar: make("calendar", false, 0), office: make("office", false, 0), command: make("command", false, 0), notes: make("notes", false, 0), blueprint: make("blueprint", false, 0), files: make("files", false, 0), viewer: make("viewer", false, 0), calculator: make("calculator", false, 0), settings: make("settings", false, 0), youtube: make("youtube", false, 0) };
+  return { sessions: make("sessions", true, 1), activity: make("activity", false, 0), chat: make("chat", false, 0), messenger: make("messenger", false, 0), bots: make("bots", false, 0), inventory: make("inventory", false, 0), tasks: make("tasks", false, 0), board: make("board", false, 0), calendar: make("calendar", false, 0), office: make("office", false, 0), command: make("command", false, 0), notes: make("notes", false, 0), blueprint: make("blueprint", false, 0), files: make("files", false, 0), viewer: make("viewer", false, 0), sketch: make("sketch", false, 0), calculator: make("calculator", false, 0), settings: make("settings", false, 0), youtube: make("youtube", false, 0) };
 }
 
 type Saved = Record<string, Partial<Win>>;
@@ -86,7 +86,7 @@ function restore(W: number, H: number, mobile: boolean): Windows {
 }
 
 const topmost = (windows: Windows, busy: Record<string, Partial<Record<AppId, boolean>>>, skip?: AppId): AppId | null => {
-  const visible = APP_IDS.filter((id) => id !== skip && !busy.closing[id] && !busy.minimizing[id] && windows[id].open && !windows[id].minimized);
+  const visible = WINDOW_IDS.filter((id) => id !== skip && !busy.closing[id] && !busy.minimizing[id] && windows[id].open && !windows[id].minimized);
   return visible.length ? visible.reduce((best, id) => (windows[id].z > windows[best].z ? id : best)) : null;
 };
 
@@ -130,7 +130,7 @@ function raise(state: DesktopState, id: AppId, patch: Partial<Win> = {}) {
   let windows: Windows = { ...state.windows, [id]: { ...state.windows[id], open: true, minimized: false, ...patch, z: nextZ } };
   nextZ += 1;
   if (nextZ > MAX_Z) {
-    const order = APP_IDS.filter((app) => windows[app].open).sort((a, b) => windows[a].z - windows[b].z);
+    const order = WINDOW_IDS.filter((app) => windows[app].open).sort((a, b) => windows[a].z - windows[b].z);
     windows = { ...windows };
     order.forEach((app, index) => { windows[app] = { ...windows[app], z: index + 1 }; });
     nextZ = order.length + 1;
@@ -165,7 +165,7 @@ function initialState() {
   // 별도 창은 그 앱 하나만 창 전체에 그린다. 바탕화면 배치는 읽지도 쓰지도 않고, 좁아져도 모바일 셸로 바꾸지 않는다(앱 안 레이아웃이 폭을 따른다).
   if (popoutApp) {
     const windows = defaults(W, H);
-    for (const id of APP_IDS) windows[id] = { ...windows[id], open: id === popoutApp, z: id === popoutApp ? 1 : 0 };
+    for (const id of WINDOW_IDS) windows[id] = { ...windows[id], open: id === popoutApp, z: id === popoutApp ? 1 : 0 };
     return { windows, focused: popoutApp as AppId | null, nextZ: 2, mobile: false, shell, closing: {} as Transient, minimizing: {} as Transient, dockOrder: readDockOrder() };
   }
   const mobile = isMobileWidth(W);
@@ -249,7 +249,7 @@ export const useDesktop = create<DesktopState>((set, get) => ({
     if (state.shell === shell) return;
     if (shell === "mobile") {
       if (saveTimer !== undefined) saveLayout();
-      const app = state.focused ?? readMobileApp() ?? "chat";
+      const app = (state.focused === "sketch" ? topmost(state.windows, { closing: state.closing, minimizing: state.minimizing }, "sketch") : state.focused) ?? readMobileApp() ?? "chat";
       set({ shell, mobile: true, windows: mobileWindows(app), focused: app, nextZ: 3, closing: {}, minimizing: {} });
       return;
     }
@@ -263,7 +263,7 @@ export const useDesktop = create<DesktopState>((set, get) => ({
   clampAll: (W, H) => set((state) => {
     if (state.mobile) return state;
     const windows = { ...state.windows };
-    for (const id of APP_IDS) windows[id] = { ...windows[id], ...clampBox(windows[id], W, H, APPS[id].min) };
+    for (const id of WINDOW_IDS) windows[id] = { ...windows[id], ...clampBox(windows[id], W, H, APPS[id].min) };
     return { windows };
   }),
   setDockOrder: (dockOrder) => set((state) => {
@@ -289,7 +289,7 @@ useDesktop.subscribe((state, previous) => {
   if (popoutApp) return;
   if (state.mobile) {
     if (state.focused === previous.focused) return;
-    try { if (state.focused) localStorage.setItem(MOBILE_APP_KEY, state.focused); else if (state.shell === "mobile") localStorage.removeItem(MOBILE_APP_KEY); } catch { /* 기억하지 못하면 세션 창으로 시작한다. */ }
+    try { if (state.focused && state.focused !== "sketch") localStorage.setItem(MOBILE_APP_KEY, state.focused); else if (state.shell === "mobile") localStorage.removeItem(MOBILE_APP_KEY); } catch { /* 기억하지 못하면 세션 창으로 시작한다. */ }
     return;
   }
   clearTimeout(saveTimer);

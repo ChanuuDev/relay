@@ -433,7 +433,7 @@ export function AttachMenu({ attachments, onToggle, onUpload, disabled, threadId
     <Popover.Portal>
       <Popover.Content className="chat-attach material-menu" data-view={view} side="top" align="start" sideOffset={10} alignOffset={-6} collisionPadding={12}
         aria-label={view === "menu" ? "붙일 것 고르기" : TITLES[view]}
-        onCloseAutoFocus={(event) => { event.preventDefault(); if (!touchScreen) document.querySelector<HTMLElement>(".chat-editor")?.focus({ preventScroll: true }); }}>
+        onCloseAutoFocus={(event) => { event.preventDefault(); if (!touchScreen && !document.querySelector('[data-window="sketch"][data-focused]')) document.querySelector<HTMLElement>(".chat-editor")?.focus({ preventScroll: true }); }}>
         {view === "menu" ? <div className="chat-attach-menu" role="menu" aria-label="붙일 것 고르기">
           {choice("notes", FileText, "Relay 메모", "메모나 폴더를 ID로 전합니다")}
           {choice("blueprints", Workflow, "블루프린트", "설계도를 ID로 전합니다")}
