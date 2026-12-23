@@ -121,7 +121,11 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
     const start = point(e);
     const target = e.currentTarget;
     target.focus({ preventScroll: true });
-    if (tool === "text" && e.pointerType !== "touch") { e.preventDefault(); setEditing({ point: start }); return; }
+    if (tool === "text") {
+      // 터치 뒤에 합성된 mousedown이 방금 연 입력칸의 초점을 캔버스로 돌려놓지 않게 한다.
+      e.preventDefault();
+      if (e.pointerType !== "touch") { setEditing({ point: start }); return; }
+    }
     let group: Shape[] = [], handle = -1;
     if (tool === "select") {
       const pad = (e.pointerType === "touch" ? 15 : 8) / scale;

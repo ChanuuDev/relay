@@ -55,6 +55,14 @@ test.describe("모바일 스케치", () => {
     await tap("실행 취소");
     await expect(button(editor, "첨부")).toBeDisabled();
     await tap("다시 실행");
+    await tap("텍스트");
+    await canvas.tap({ position: { x: 48, y: 112 } });
+    const text = editor.getByLabel("스케치 텍스트");
+    await expect(text).toBeFocused();
+    await text.fill("모바일 메모");
+    await text.press("Enter");
+    await expect(button(editor, "텍스트 가운데 정렬")).toBeVisible();
+    await tap("선택 삭제");
     await page.setViewportSize({ width: 320, height: 640 });
     await tap("도형");
     await menu.locator(".planner-switch").tap();
