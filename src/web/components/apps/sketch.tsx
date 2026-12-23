@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { Popover } from "radix-ui";
 import {
   AlignCenterVertical, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartVertical, AlignVerticalJustifyCenter,
   AlignVerticalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalSpaceBetween, ArrowUpRight, Check, Circle, Crop, FolderDown, Frame, Hand,
-  ImagePlus, Minus, MousePointer2, Paperclip, Pencil, PencilRuler, Plus, Redo2, Square, SquareArrowOutUpRight, SquareX,
+  Ellipsis, ImagePlus, Minus, MousePointer2, Paperclip, Pencil, PencilRuler, Plus, Redo2, Shapes, Square, SquareArrowOutUpRight, SquareX,
   Table2, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2, Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
 import { arrange, around, cropImage, exportPng, imagePaper, outputSize, transform, zoomLimit, type Box, type Ink, type Shape, type Tool, type View } from "../../lib/sketch";
@@ -54,12 +55,27 @@ const tools: [Tool, string, LucideIcon, string?][] = [
   ["select", "선택", MousePointer2, "V"], ["hand", "손 도구", Hand, "H"], ["pen", "펜", Pencil, "P"], ["rect", "사각형", Square, "R"],
   ["ellipse", "원", Circle], ["arrow", "화살표", ArrowUpRight, "A"], ["table", "표", Table2, "Shift+T"], ["text", "텍스트", Type, "T"],
 ];
+const figures = tools.filter(([id]) => id === "rect" || id === "ellipse" || id === "arrow" || id === "table");
 const palette = [
   ["검정", "#24262b"], ["빨강", "#e93448"], ["주황", "#f58b16"], ["노랑", "#ffce53"], ["녹색", "#16a361"],
   ["하늘색", "#49b5ff"], ["파랑", "#196fea"], ["보라", "#9051d7"], ["흰색", "#ffffff"],
 ];
 const message = (err: unknown) => err instanceof Error ? err.message : "그림을 처리하지 못했습니다.";
 const limit = (value: number) => Math.min(20, Math.max(1, Math.round(value) || 1));
+
+function ToolMenu({ label, icon, active, children }: { label: string; icon: ReactNode; active?: boolean; children: ReactNode }) {
+  return <Popover.Root>
+    <Popover.Trigger asChild>
+      <Button variant="ghost" size="icon-sm" type="button" aria-label={label} aria-pressed={active}>{icon}</Button>
+    </Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content className="sketch-menu material-menu" side="top" sideOffset={12} collisionPadding={8} aria-label={label}
+        onKeyDown={(e) => e.stopPropagation()}>
+        {children}
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>;
+}
 
 function Editor({ request, host }: { request: SketchRequest; host: HTMLElement | null }) {
   const draft = request.draft;
@@ -300,7 +316,6 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     <Button type="button" size="icon-sm" variant="ghost" title="메모에 저장 · Ctrl+Enter" aria-label="저장" aria-keyshortcuts="Control+Enter Control+S" disabled={!ready || !drawing || !!crop} onClick={save}><FolderDown /></Button>
     {request.attach && <Button type="button" size="icon-sm" title="채팅에 첨부" aria-label="첨부" disabled={!ready || !drawing || !!crop} onClick={() => void output()}><Paperclip /></Button>}
     {!mobile && !popoutApp && action("새 창으로 열기", SquareArrowOutUpRight, () => void detach(), !!crop)}
-    {mobile && <Button type="button" size="icon-sm" variant="ghost" title="닫기" aria-label="스케치 닫기" onClick={dismiss}><X /></Button>}
   </>;
   const options = crop ? <>
     {framing && <span>내보낼 영역 · {sizeLabel}</span>}
@@ -326,59 +341,111 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     const b = image ? around([image]) : { x: 0, y: 0, w: base.width, h: base.height };
     setCrop({ x: b.x + b.w * .1, y: b.y + b.h * .1, w: b.w * .8, h: b.h * .8 });
   }) : null;
+  const history = <>
+    {action("실행 취소", Undo2, () => undo(), !past.current.length, undefined, "Control+Z")}
+    {action("다시 실행", Redo2, () => undo(true), !future.current.length, undefined, "Control+Y Control+Shift+Z")}
+  </>;
+  const zoomControls = <>
+    {action("축소", Minus, () => setView({ ...view, zoom: zoomLimit(zoom / 1.25) }), zoom <= .05)}
+    <button type="button" className="viewer-zoom" aria-label="창에 맞춤" data-tooltip="창에 맞춤" disabled={!ready} onClick={() => setView(null)}>{Math.round(zoom * 100)}%</button>
+    {action("확대", Plus, () => setView({ ...view, zoom: zoomLimit(zoom * 1.25) }), zoom >= 32)}
+  </>;
+  const colors = <div className="sketch-colors">{palette.map(([label, value], index) =>
+    <button type="button" key={value} data-tooltip={label + " · " + (index + 1)} aria-label={label} aria-keyshortcuts={String(index + 1)}
+      aria-pressed={style.color === value} style={{ backgroundColor: value }} onClick={() => change({ color: value })} />)}
+    <input type="color" aria-label="직접 색상 선택" data-tooltip="직접 색상 선택" value={style.color} onChange={(e) => change({ color: e.target.value })} />
+  </div>;
+  const weight = <label className={mobile ? "sketch-weight-row" : "sketch-weight material-menu"} data-tooltip={`선 굵기 ${style.weight}px · [ / ]`}>
+    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor">
+      <rect x="2" y="2" width="16" height="5" rx="2.5" /><rect x="2" y="10" width="16" height="3" rx="1.5" /><rect x="2" y="16" width="16" height="1.5" rx=".75" />
+    </svg>
+    <input type="range" aria-label="선 굵기" aria-keyshortcuts="[ ]" aria-orientation={mobile ? "horizontal" : "vertical"} min="1" max="18" value={style.weight}
+      disabled={!ready || !!crop} onChange={(e) => change({ weight: +e.target.value })} />
+    <i style={{ width: style.weight, height: style.weight, backgroundColor: style.color }} />
+  </label>;
+  const figure = <div className="sketch-figure">
+    {mobile ? <label className="sketch-cross">도형에 X 표시
+      <span className="planner-switch"><input type="checkbox" role="switch" checked={style.cross}
+        onChange={(e) => change({ cross: e.target.checked })} /><span aria-hidden="true" /></span>
+    </label> : action("도형에 X 표시", SquareX, () => change({ cross: !style.cross }), false, style.cross)}
+    {table && (["rows", "cols"] as const).map((k) => <label key={k}>{k === "rows" ? "행" : "열"}
+      <input type="number" min={1} max={20} value={style[k]} onChange={(e) => change({ [k]: limit(+e.target.value) })} /></label>)}
+  </div>;
+  const addImage = action("그림 추가", ImagePlus, () => file.current?.click(), false, undefined, "Shift+P");
+  const frame = action("내보낼 영역 설정", Frame, startFraming, false, undefined, "Shift+E");
+  const erase = action("선택 삭제", Trash2, remove, !selected.length);
+  const toolButton = ([id, label, Icon, keys]: typeof tools[number]) => action(label, Icon, () => chooseTool(id), false, tool === id, keys);
+  const ShapeIcon = figures.find(([id]) => id === tool)?.[2];
+  const status = error ? <span role="alert" title={error}>{error}</span> : <span role="status">
+    {notice || (busy ? "처리 중…" : !mobile && !crop && !text && selected.length ? `${selected.length}개 선택` : "")}
+  </span>;
+  const context = <div role="group" className="sketch-options" aria-label="선택 도구">{options}{mobile && !crop && !!first && erase}</div>;
+  const mobileTools = mobile && <fieldset className="sketch-dock" aria-label="스케치 도구" disabled={!ready}>
+    {crop ? context : <>
+      {tools.filter(([id]) => id === "select" || id === "hand" || id === "pen").map(toolButton)}
+      <ToolMenu label="도형" icon={ShapeIcon ? <ShapeIcon /> : <Shapes />} active={!!ShapeIcon}>
+        <div className="sketch-figures">
+          {figures.map(([id, label, Icon]) => {
+            const button = <button key={id} type="button" aria-pressed={tool === id} onClick={() => chooseTool(id)}><Icon />{label}</button>;
+            return id === "table" ? button : <Popover.Close asChild key={id}>{button}</Popover.Close>;
+          })}
+        </div>
+        {figure}
+      </ToolMenu>
+      {tools.filter(([id]) => id === "text").map(toolButton)}
+      <ToolMenu label="색상 및 선 굵기" icon={<i className="sketch-swatch" style={{ backgroundColor: style.color }} />}>
+        {colors}{weight}
+      </ToolMenu>
+      <ToolMenu label="스케치 더보기" icon={<Ellipsis />}>
+        <div className="sketch-menu-list">
+          <Popover.Close asChild>{addImage}</Popover.Close>
+          <Popover.Close asChild>{frame}</Popover.Close>
+          {options && !first && <Popover.Close asChild>{options}</Popover.Close>}
+        </div>
+        <div className="sketch-menu-row"><span>{sizeLabel}</span>{zoomControls}</div>
+      </ToolMenu>
+    </>}
+  </fieldset>;
   const content = <div className="sketch-editor" ref={editor} tabIndex={-1} onKeyDown={key}
     onPaste={(e) => {
       if (saving || crop) return;
       const image = imageFilesOf(e.clipboardData, false)[0];
       if (image) { e.stopPropagation(); e.preventDefault(); void paste(image); }
     }}>
-    <fieldset className="sketch-tools material-chrome" aria-label="스케치 도구" disabled={!ready || !!crop}>
-      <div>{tools.map(([id, label, Icon, keys]) => action(label, Icon, () => chooseTool(id), false, tool === id, keys))}
-        {action("그림 추가", ImagePlus, () => file.current?.click(), false, undefined, "Shift+P")}
-        <input hidden type="file" accept="image/*" ref={file} onChange={(e) => {
-          const source = e.target.files?.[0]; e.target.value = ""; if (source) void paste(source);
-        }} />
-      </div>
-      <div>{action("도형에 X 표시", SquareX, () => change({ cross: !style.cross }), false, style.cross)}
-        {table && (["rows", "cols"] as const).map((k) => <label key={k}>{k === "rows" ? "행" : "열"}
-          <input type="number" min={1} max={20} value={style[k]} onChange={(e) => change({ [k]: limit(+e.target.value) })} /></label>)}
-      </div>
-      <div className="sketch-colors">{palette.map(([label, value], index) =>
-        <button type="button" key={value} data-tooltip={label + " · " + (index + 1)} aria-label={label} aria-keyshortcuts={String(index + 1)}
-          aria-pressed={style.color === value} style={{ backgroundColor: value }} onClick={() => change({ color: value })} />)}
-        <input type="color" aria-label="직접 색상 선택" data-tooltip="직접 색상 선택" value={style.color} onChange={(e) => change({ color: e.target.value })} />
-      </div>
-      <div>{action("내보낼 영역 설정", Frame, startFraming, false, undefined, "Shift+E")}
-        {action("실행 취소", Undo2, () => undo(), !past.current.length, undefined, "Control+Z")}
-        {action("다시 실행", Redo2, () => undo(true), !future.current.length, undefined, "Control+Y Control+Shift+Z")}
-        {action("선택 삭제", Trash2, remove, !selected.length)}</div>
-    </fieldset>
+    <input hidden type="file" accept="image/*" ref={file} onChange={(e) => {
+      const source = e.target.files?.[0]; e.target.value = ""; if (source) void paste(source);
+    }} />
+    {!mobile && <fieldset className="sketch-tools material-chrome" aria-label="스케치 도구" disabled={!ready || !!crop}>
+      <div>{tools.map(toolButton)}{addImage}</div>
+      {figure}{colors}
+      <div>{frame}{history}{erase}</div>
+    </fieldset>}
     <div className="sketch-work" inert={busy || discard}>
-      <label className="sketch-weight material-menu" data-tooltip={`선 굵기 ${style.weight}px · [ / ]`}>
-        <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor">
-          <rect x="2" y="2" width="16" height="5" rx="2.5" /><rect x="2" y="10" width="16" height="3" rx="1.5" /><rect x="2" y="16" width="16" height="1.5" rx=".75" />
-        </svg>
-        <input type="range" aria-label="선 굵기" aria-keyshortcuts="[ ]" aria-orientation="vertical" min="1" max="18" value={style.weight}
-          disabled={!ready || !!crop} onChange={(e) => change({ weight: +e.target.value })} />
-        <i style={{ width: style.weight, height: style.weight, backgroundColor: style.color }} />
-      </label>
+      {!mobile && weight}
       {base && region ? <SketchStage area={region} {...{ base, shapes, selected, tool, ink, view, setView, commit, select, setTool, crop, setCrop, framing, resizeOutput }} /> : !error && "그림을 준비하는 중…"}
     </div>
     <footer className="material-chrome">
-      {options && <div role="group" className="sketch-options" aria-label="선택 도구">{options}</div>}
-      {error ? <span role="alert" title={error}>{error}</span> : <span role="status">
-        {notice || (busy ? "처리 중…" : !crop && !text && selected.length ? `${selected.length}개 선택` : "")}
-      </span>}
-      {!crop && <small data-tooltip="내보낼 이미지 크기">{sizeLabel}</small>}
-      {action("축소", Minus, () => setView({ ...view, zoom: zoomLimit(zoom / 1.25) }), zoom <= .05)}
-      <button type="button" className="viewer-zoom" data-tooltip="창에 맞춤" disabled={!ready} onClick={() => setView(null)}>{Math.round(zoom * 100)}%</button>
-      {action("확대", Plus, () => setView({ ...view, zoom: zoomLimit(zoom * 1.25) }), zoom >= 32)}
+      {mobile ? <>
+        {first && !crop && context}
+        {status}
+        {mobileTools}
+      </> : <>
+        {options && context}
+        {status}
+        {!crop && <small data-tooltip="내보낼 이미지 크기">{sizeLabel}</small>}
+        {zoomControls}
+      </>}
     </footer>
   </div>;
   const title = request.name ? "스케치 · " + request.name : "스케치";
   return <>
     {mobile ? <section className="sketch sketch-mobile" aria-label="스케치 화면">
-      <header className="material-chrome"><PencilRuler size={18} /><span>{title}</span>{actions}</header>{content}
+      <header className="material-chrome">
+        <Button type="button" size="icon-sm" variant="ghost" aria-label="스케치 닫기" onClick={dismiss}><X /></Button>
+        {camera ? <button type="button" className="sketch-fit" disabled={!ready} aria-label="창에 맞춤" onClick={() => setView(null)}>{Math.round(zoom * 100)}%</button>
+          : <span>{title}</span>}
+        {!crop && history}{actions}
+      </header>{content}
     </section> : host && createPortal(<Window id="sketch" bodyClassName="sketch"
       header={<WindowTitleBar id="sketch" title={title} icons={actions} />}>{content}</Window>, host)}
     <ConfirmDialog open={discard} title="저장하지 않은 스케치를 닫을까요?" description="버리면 마지막으로 저장한 이후의 변경 사항이 사라집니다."

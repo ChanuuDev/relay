@@ -14,7 +14,7 @@ import { AppAi } from "./app-ai";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { AppIcon } from "../desktop/app-icons";
 import { DesktopMenu, type MenuEntry } from "../desktop/menu";
-import { SketchButton } from "./sketch";
+import { openSketch, SketchButton } from "./sketch";
 import { documentPaper } from "../../lib/sketch-document";
 import { NoteDocument } from "./note-editor";
 import { NoteFileView, fileLabel, isFileNote, noteIcon, type FileNote } from "./note-file-view";
@@ -1020,9 +1020,7 @@ function BackButton({ onBack, onGraph }: { onBack: () => void; onGraph?: () => v
 interface NoteEditorProps { note: Note; items: Items; onBack: () => void; onGraph?: () => void; onOpen: (id: string) => void; onCopyId: () => void; onMenu: (left: number, top: number) => void }
 function NoteEditor(props: NoteEditorProps) { return useMobileApp() ? <MobileNoteEditor {...props} /> : <DesktopNoteEditor {...props} />; }
 
-function NoteSketch({ note }: { note: Note }) {
-  return <SketchButton name={note.title} background={() => documentPaper(document.querySelector<HTMLElement>(".note-editor .note-scroll")!)} />;
-}
+const notePaper = () => documentPaper(document.querySelector<HTMLElement>(".note-editor .note-scroll")!);
 
 /** 모바일의 메모: 유형·제목·수정일이 본문과 함께 구르고, 서식 도구는 고치는 동안에만 아래에 나온다. */
 function MobileNoteEditor({ note, onBack, onGraph }: NoteEditorProps) {
@@ -1030,8 +1028,9 @@ function MobileNoteEditor({ note, onBack, onGraph }: NoteEditorProps) {
   return <div className="note-editor" data-editing={editing ? "" : undefined}>
     {onGraph && <div className="notes-content-bar"><BackButton onBack={onBack} onGraph={onGraph} /></div>}
     {isFileNote(note) ? <NoteFileView note={note} />
-      : <NoteDocument note={note} lead={<><NoteKind note={note} /><NoteSketch note={note} /></>} under={<NoteWhere note={note} />}
-          tools={(tools) => <NoteView tools={{ ...tools, find: () => { closePanel(); tools.find(); } }} />} />}
+      : <NoteDocument note={note} lead={<NoteKind note={note} />} under={<NoteWhere note={note} />}
+          tools={(tools) => <NoteView tools={{ ...tools, find: () => { closePanel(); tools.find(); } }}
+            onSketch={() => { closePanel(); openSketch({ name: note.title, background: notePaper }); }} />} />}
   </div>;
 }
 
@@ -1041,7 +1040,7 @@ function DesktopNoteEditor({ note, items, onBack, onGraph, onOpen, onCopyId, onM
       <BackButton onBack={onBack} onGraph={onGraph} />
       <Crumbs items={items} parentId={note.parentId} onOpen={onOpen} />
       <time className="note-time" dateTime={new Date(note.updatedAt).toISOString()}>{dateFormat.format(note.updatedAt)}</time>
-      {!isFileNote(note) && <NoteSketch note={note} />}
+      {!isFileNote(note) && <SketchButton name={note.title} background={notePaper} />}
       <AgendaButton key={note.id} target={{ kind: "note", id: note.id, title: labelOf(note) }} />
       <CopyIdButton kind="note" onCopy={onCopyId} />
     </div>

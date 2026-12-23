@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ArrowDown, ArrowUp, Copy, Download, FileUp, Folder as FolderIcon, FolderInput, FolderOpen, FolderPlus, ListTodo, PenLine, Search, SquarePen, Trash2, Workflow, X, type LucideIcon,
+  ArrowDown, ArrowUp, Copy, Download, FileUp, Folder as FolderIcon, FolderInput, FolderOpen, FolderPlus, ListTodo, PencilRuler, PenLine, Search, SquarePen, Trash2, Workflow, X, type LucideIcon,
 } from "lucide-react";
 import { DOC_STATUS_NAME, DOC_TYPE_NAME, type NoteMeta } from "@relay/core";
 import type { MenuEntry } from "../../components/desktop/menu";
@@ -81,7 +81,7 @@ export function MenuRows({ entries, icons = ACTIONS }: { entries: MenuEntry[]; i
 
 /** 오른쪽: 보기 설정. 편집기(note-editor.tsx)가 제 상태를 넘긴다. */
 export type NoteTools = { mode: NoteMode; setMode(mode: NoteMode): void; find(): void; download(): void; leading: number; leadings: readonly number[]; setLeading(value: number): void };
-export function NoteView({ tools }: { tools: NoteTools }) {
+export function NoteView({ tools, onSketch }: { tools: NoteTools; onSketch(): void }) {
   return <PanelSlot side="right"><div className="m-after"><InfoSection title="보기">
     <div className="m-segments" role="group" aria-label="보기">
       <button type="button" aria-pressed={tools.mode === "rich"} onClick={() => tools.setMode("rich")}>서식</button>
@@ -90,6 +90,7 @@ export function NoteView({ tools }: { tools: NoteTools }) {
     <label className="m-field-row"><span>줄간격</span><select value={tools.leading} onChange={(event) => tools.setLeading(Number(event.target.value))}>{tools.leadings.map((value) => <option key={value} value={value}>{value}%</option>)}</select></label>
     <ul className="m-rows">
       <li><InfoRow icon={Search} title="본문에서 찾기" go={false} onClick={tools.find} /></li>
+      <li><InfoRow icon={PencilRuler} title="스케치로 열기" go={false} onClick={onSketch} /></li>
       <li><InfoRow icon={Download} title="Markdown 파일로 저장" go={false} onClick={tools.download} /></li>
     </ul>
   </InfoSection></div></PanelSlot>;

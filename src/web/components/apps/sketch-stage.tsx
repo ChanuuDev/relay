@@ -26,6 +26,8 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
   const [editing, setEditing] = useState<{ point: Point; shape?: Shape & { kind: "text" } } | null>(null);
   const [size, resize] = useState({ w: 1, h: 1, dpr: 1 });
   const pan = useRef<{ pointer: number; start: Point; view: View } | null>(null);
+  const touches = useRef(new Map<number, Point>());
+  const pinch = useRef<{ anchor: Point; distance: number; view: View; scale: number } | null>(null);
   const scale = Math.max(.00001, Math.min((size.w - 48) / view.w, (size.h - 48) / view.h) * view.zoom);
   const left = size.w / 2 - (view.x + view.w / 2) * scale;
   const top = size.h / 2 - (view.y + view.h / 2) * scale;
@@ -41,7 +43,15 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
       if (rect.width && rect.height) resize({ w: rect.width, h: rect.height, dpr: window.devicePixelRatio || 1 });
     });
     observer.observe(element);
-    return () => observer.disconnect();
+    // 빠른 획이나 확대 직후의 첫 탭을 브라우저가 관성 스크롤 정지로 소비하지 않게 한다.
+    const preventFling = (event: TouchEvent) => {
+      if (event.cancelable && (touches.current.size || sizing.current || trimming.current)) event.preventDefault();
+    };
+    element.addEventListener("touchmove", preventFling, { passive: false });
+    return () => {
+      element.removeEventListener("touchmove", preventFling);
+      observer.disconnect();
+    };
   }, []);
   // 보이는 부분만 그린다. 개체와 내보내기 영역은 화면 밖과 음수 좌표에도 놓을 수 있다.
   useLayoutEffect(() => {
@@ -66,7 +76,7 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
     function wheel(e: WheelEvent) {
       if (editing || e.target instanceof HTMLTextAreaElement) return;
       e.preventDefault();
-      if (!e.deltaY || drag.current || pan.current || trimming.current || sizing.current) return;
+      if (!e.deltaY || drag.current || pan.current || pinch.current || trimming.current || sizing.current) return;
       const anchor = point(e);
       const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? size.h : 1);
       const zoom = zoomLimit(view.zoom * Math.exp(-delta * .002));
@@ -78,7 +88,27 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
     return () => el.removeEventListener("wheel", wheel);
   }, [view, scale, left, top, editing]);
 
+  function fingers() {
+    const [a, b] = touches.current.values();
+    return { clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+  }
+
   function begin(e: PointerEvent<HTMLCanvasElement>) {
+    if (e.pointerType === "touch" && !editing && !sizing.current) {
+      const points = touches.current;
+      if (points.size >= 2 || (!points.size && (drag.current || pan.current))) return;
+      points.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      e.currentTarget.setPointerCapture(e.pointerId);
+      if (points.size === 2) {
+        // 첫 손가락의 임시 획은 이력에 넣지 않는다. 한 손가락이 남아도 새 획을 시작하지 않는다.
+        drag.current = null;
+        pan.current = null;
+        setPreview(null);
+        const center = fingers();
+        pinch.current = { anchor: point(center), distance: center.distance, view, scale };
+        return;
+      }
+    }
     if (drag.current || editing || pan.current || sizing.current) return;
     if ((tool === "hand" && e.button === 0) || e.button === 1) {
       e.preventDefault();
@@ -91,7 +121,7 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
     const start = point(e);
     const target = e.currentTarget;
     target.focus({ preventScroll: true });
-    if (tool === "text") { e.preventDefault(); setEditing({ point: start }); return; }
+    if (tool === "text" && e.pointerType !== "touch") { e.preventDefault(); setEditing({ point: start }); return; }
     let group: Shape[] = [], handle = -1;
     if (tool === "select") {
       const pad = (e.pointerType === "touch" ? 15 : 8) / scale;
@@ -110,6 +140,20 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
   }
 
   function update(e: PointerEvent<HTMLCanvasElement>, end = false) {
+    if (touches.current.has(e.pointerId)) {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const start = pinch.current;
+      if (start) {
+        const center = fingers();
+        const rect = canvas.current!.getBoundingClientRect();
+        const zoom = zoomLimit(start.view.zoom * center.distance / start.distance);
+        const nextScale = start.scale * zoom / start.view.zoom;
+        setView({ ...start.view, zoom,
+          x: start.anchor.x - start.view.w / 2 - (center.clientX - rect.left - rect.width / 2) / nextScale,
+          y: start.anchor.y - start.view.h / 2 - (center.clientY - rect.top - rect.height / 2) / nextScale });
+        return;
+      }
+    }
     const move = pan.current;
     if (move && move.pointer === e.pointerId) {
       setView({ ...move.view, x: move.view.x - (e.clientX - move.start.x) / scale, y: move.view.y - (e.clientY - move.start.y) / scale });
@@ -124,6 +168,10 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
     const tiny = Math.hypot(dx, dy) * scale < 2;
     let next = shapes, outline: Box | undefined, picked: Shape[] = [];
     if (end) { drag.current = null; setPreview(null); }
+    if (active === "text") {
+      if (end) setEditing({ point: start });
+      return;
+    }
     if (active === "select") {
       if (!group.length) {
         outline = bounds([start, p]);
@@ -142,7 +190,7 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
         });
         outline = after;
       }
-    } else if (active !== "text" && active !== "hand") {
+    } else if (active !== "hand") {
       if (active === "pen") d.points.push(p);
       else if (tiny) { setPreview(null); return; }
       if (e.shiftKey && (active === "ellipse" || active === "rect")) {
@@ -211,7 +259,7 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
           return <button key={dir} type="button" data-output-handle={dir} aria-label={`내보낼 영역 ${edges[dir]} 크기 조절`}
             style={{ left: x * 100 + "%", top: y * 100 + "%", cursor: dir + "-resize" }}
             onPointerDown={(e) => {
-              if (e.button !== 0 || sizing.current || drag.current || pan.current || trimming.current) return;
+              if (e.button !== 0 || sizing.current || drag.current || pan.current || touches.current.size || trimming.current) return;
               e.preventDefault();
               e.currentTarget.focus({ preventScroll: true });
               e.currentTarget.setPointerCapture(e.pointerId);
@@ -233,7 +281,11 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
       </div>
       <canvas ref={canvas} width={Math.round(size.w * size.dpr)} height={Math.round(size.h * size.dpr)} data-output-width={area.w} data-output-height={area.h} tabIndex={0} aria-label="스케치 캔버스" data-tool={tool}
         onPointerDown={begin} onPointerMove={(e) => update(e)} onPointerUp={(e) => update(e, true)}
-        onLostPointerCapture={(e) => { if (pan.current?.pointer === e.pointerId) pan.current = null; if (drag.current?.pointer === e.pointerId) { drag.current = null; setPreview(null); } }}
+        onLostPointerCapture={(e) => {
+          if (touches.current.delete(e.pointerId)) pinch.current = null;
+          if (pan.current?.pointer === e.pointerId) pan.current = null;
+          if (drag.current?.pointer === e.pointerId) { drag.current = null; setPreview(null); }
+        }}
         onDoubleClick={() => {
           const s = selected[0];
           if (tool === "select" && selected.length === 1 && s.kind === "text") setEditing({ point: s, shape: s });

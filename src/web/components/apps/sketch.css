@@ -34,9 +34,9 @@
 }
 .sketch-tools > div { display: flex; align-items: center; gap: 2px; }
 :is(.sketch-tools, .sketch-options) [data-slot="button"] { width: 34px; height: 34px; color: inherit; border-radius: var(--radius-control); }
-:is(.sketch-tools, .sketch-options) [data-slot="button"][aria-pressed="true"] { color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 32%, transparent); }
-.sketch-tools label { display: flex; align-items: center; gap: 5px; font-size: var(--fs-12); margin-inline: 6px; }
-.sketch-tools input[type="number"] { width: 46px; padding: 3px 0 3px 7px; border-radius: 8px; background: var(--glass-control-fill); border: 1px solid var(--glass-control-border); }
+:is(.sketch-tools, .sketch-options, .sketch-dock, .sketch-menu) [data-slot="button"][aria-pressed="true"] { color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 32%, transparent); }
+.sketch-figure label { display: flex; align-items: center; gap: 5px; font-size: var(--fs-12); margin-inline: 6px; }
+.sketch-figure input[type="number"] { width: 46px; padding: 3px 0 3px 7px; border-radius: 8px; background: var(--glass-control-fill); border: 1px solid var(--glass-control-border); }
 .sketch-tools .sketch-colors { gap: 8px; }
 .sketch-colors button, .sketch-colors input {
   width: 21px; height: 21px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); cursor: pointer;
@@ -58,7 +58,7 @@
   padding: 14px 0; border-radius: var(--radius-control); color: var(--foreground); touch-action: none;
 }
 .sketch-weight input { writing-mode: vertical-lr; direction: rtl; width: 34px; height: 100%; min-height: 0; accent-color: var(--primary); cursor: ns-resize; touch-action: none; }
-.sketch-weight i { border-radius: 50%; box-shadow: 0 0 0 1px var(--glass-control-border); }
+.sketch-weight i, .sketch-weight-row i { border-radius: 50%; box-shadow: 0 0 0 1px var(--glass-control-border); }
 .sketch-stage { position: absolute; inset: 0 0 0 64px; overflow: hidden; overscroll-behavior: contain; }
 .sketch-page { position: absolute; inset: 0; background: #edf0f4 radial-gradient(#ccd1d8 1px, transparent 1px) 0 0 / 18px 18px; }
 .sketch-output { position: absolute; pointer-events: none; background: white; }
@@ -112,7 +112,6 @@
   .sketch-field input { font-size: 16px; }
 }
 @container sketch (max-width: 760px) {
-  .sketch-mobile > header { padding: 7px 10px; gap: 4px; }
   .sketch-tools { padding: 5px; gap: 4px 8px; max-height: 30dvh; overflow: auto; }
   :is(.sketch-tools, .sketch-options) [data-slot="button"] { width: 32px; }
   .sketch-stage { left: 46px; }
@@ -128,7 +127,51 @@
   .sketch-options i { margin-inline: 1px; }
   .sketch-editor .viewer-zoom { min-width: 36px; padding: 0; }
 }
+/* 휴대폰은 위에 문서와 이력, 아래에 그리는 도구만 한 줄씩 둔다. */
+.sketch-mobile > header { padding: 4px 8px; gap: 2px; }
+.sketch-mobile > header > span { color: var(--foreground); font: var(--font-action); }
+.sketch-fit { min-height: var(--touch); min-width: var(--touch); margin-right: auto; font: var(--font-meta); color: var(--link); }
+.sketch-mobile .sketch-stage { left: 0; }
+.sketch-mobile .sketch-output > button { width: 40px; height: 40px; }
+.sketch-mobile .sketch-editor > footer { position: relative; z-index: 4; justify-content: center; padding: 6px; }
+.sketch-dock { display: flex; align-items: center; justify-content: space-between; width: min(100%, 440px); min-width: 0; padding: 0; border: 0; margin: 0; }
+:is(.sketch-mobile, .sketch-menu) [data-slot="button"] { width: var(--touch); height: var(--touch); padding: 0; }
+:is(.sketch-mobile, .sketch-menu) [data-slot="button"] svg { width: var(--icon); height: var(--icon); }
+.sketch-dock [data-slot="button"] { flex-shrink: 1; }
+.sketch-mobile .sketch-dock [data-state="open"], :is(.sketch-mobile, .sketch-menu) [data-slot="button"][aria-pressed="true"], .sketch-figures [aria-pressed="true"] { background: var(--m-picked); color: var(--link); }
+.sketch-swatch { width: 24px; height: 24px; border-radius: 50%; box-shadow: 0 0 0 2px var(--card), 0 0 0 3px var(--muted-foreground); transition: background-color .15s; }
+.sketch-mobile .sketch-options { justify-content: center; gap: 0; margin: 0; max-width: 100%; }
+.sketch-mobile .sketch-options i { margin-inline: 2px; }
+.sketch-mobile .sketch-options [data-slot="button"] { flex-shrink: 1; }
+.sketch-mobile .sketch-dock .sketch-options { width: 100%; }
+.sketch-mobile .sketch-editor > footer > :is(span:not(:empty), .sketch-options) {
+  position: absolute; bottom: calc(100% + 8px); max-width: calc(100% - 12px); padding: 2px 5px;
+  background: var(--m-glass-strong); border: 1px solid var(--m-edge); border-radius: var(--radius-pill); backdrop-filter: blur(var(--m-panel-blur-px));
+}
+.sketch-mobile .sketch-editor > footer > span { flex: none; }
+.sketch-mobile .sketch-editor > footer > span:not(:empty) { padding: 8px 14px; pointer-events: none; }
+.sketch-mobile .sketch-editor > footer > .sketch-options + span:not(:empty) { bottom: calc(100% + 64px); }
+.sketch-menu {
+  z-index: 100; width: min(304px, var(--radix-popover-content-available-width)); max-height: var(--radix-popover-content-available-height);
+  overflow: auto; padding: 12px; outline: none; border-radius: var(--radius-card); font: var(--font-meta);
+  transform-origin: var(--radix-popover-content-transform-origin); animation: confirm-pop .16s ease-out;
+}
+.sketch-menu[data-state="closed"] { animation: confirm-drop .12s ease-in forwards; pointer-events: none; }
+.sketch-menu > :not(:first-child) { border-top: 1px solid var(--m-line); margin-top: 8px; padding-top: 8px; }
+.sketch-menu .sketch-menu-list [data-slot="button"] { width: 100%; justify-content: start; padding-inline: 10px; gap: 12px; font: var(--font-body); }
+.sketch-menu-list button::after { content: attr(aria-label); }
+.sketch-menu-row, .sketch-menu .sketch-figure { display: flex; align-items: center; justify-content: space-evenly; }
+.sketch-menu .sketch-figure { flex-wrap: wrap; }
+.sketch-figure .sketch-cross { width: 100%; justify-content: space-between; font: var(--font-body); }
+.sketch-menu-row span { color: var(--muted-foreground); font: var(--font-caption); }
+.sketch-menu-row .viewer-zoom, .sketch-menu .sketch-figure input { height: var(--touch); font-size: 16px; }
+.sketch-figures { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+.sketch-figures button { display: grid; justify-items: center; gap: 4px; padding: 8px 0; font: var(--font-caption); border-radius: var(--radius-item); transition: background-color .15s, color .15s; }
+.sketch-menu .sketch-colors { display: grid; grid-template-columns: repeat(5, 1fr); justify-items: center; row-gap: 6px; }
+.sketch-menu .sketch-colors :is(button, input) { width: var(--touch); height: var(--touch); border: 5px solid transparent; background-clip: padding-box; outline-offset: -3px; }
+.sketch-weight-row { display: grid; grid-template-columns: 24px 1fr 24px; gap: 10px; place-items: center; }
+.sketch-weight-row input { min-width: 0; width: 100%; height: var(--touch); touch-action: none; accent-color: var(--primary); }
 @media (prefers-reduced-motion: reduce) {
   .sketch-output > button::before { transition: none; }
-  .sketch-shade, .sketch, .sketch-save, .sketch-frame, .sketch-options, .sketch-trim, .sketch [data-slot="button"], .sketch-colors button, .sketch-paths button { animation: none !important; transition: none !important; }
+  .sketch-shade, .sketch, .sketch-save, .sketch-frame, .sketch-options, .sketch-trim, .sketch [data-slot="button"], .sketch-colors button, .sketch-paths button, .sketch-menu, .sketch-menu button, .sketch-swatch { animation: none !important; transition: none !important; }
 }

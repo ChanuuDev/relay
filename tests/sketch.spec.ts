@@ -1,7 +1,126 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { api, prepare, shot, useFakeAgents } from "./chat-helpers";
+import { appView, fingers, goApp, openMobile, openRight, phone, right, seedChat, watchErrors } from "./mobile-helpers";
 
 useFakeAgents();
+
+test.describe("모바일 스케치", () => {
+  test.use(phone(412, 856));
+
+  test("세로 종이와 하단 도구, 두 손가락 이동·확대 후 PNG 첨부", async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.addInitScript(() => localStorage.setItem("relay-theme", "light"));
+    const { id } = await seedChat(page);
+    await page.addInitScript((thread) => localStorage.setItem("relay-chat-v1", JSON.stringify({ expanded: [], thread })), id);
+    await openMobile(page);
+    const chat = appView(page, "chat");
+    await chat.locator(".chat-plus").tap();
+    await page.getByRole("menuitem", { name: /스케치 추가/ }).tap();
+    const editor = page.locator(".sketch-mobile"), canvas = editor.locator("canvas");
+    await expect(canvas).toBeVisible();
+    await expect.poll(() => editor.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+    await shot(page, "sketch-phone");
+    const paper = editor.locator(".sketch-output");
+    const initial = (await paper.boundingBox())!;
+    expect(initial.width).toBeGreaterThan(360);
+    expect(initial.height).toBeGreaterThan(550);
+    await expect(canvas).toHaveAttribute("data-output-width", "900");
+    await expect(canvas).toHaveAttribute("data-output-height", "1440");
+    const tap = (name: string) => button(editor, name).tap();
+    const hand = await fingers(page);
+    await hand.down(1, { x: 150, y: 390 });
+    await hand.down(2, { x: 250, y: 390 });
+    await hand.to({ 1: { x: 130, y: 430 }, 2: { x: 330, y: 430 } }, 6);
+    await hand.up(2);
+    await hand.up(1);
+    await expect(button(editor, "창에 맞춤")).toHaveText("200%");
+    const enlarged = (await paper.boundingBox())!;
+    expect(enlarged.width).toBeCloseTo(initial.width * 2, 0);
+    expect(enlarged.x).toBeCloseTo(230 - (200 - initial.x) * 2, 0);
+    expect(enlarged.y).toBeCloseTo(430 - (390 - initial.y) * 2, 0);
+    await expect(button(editor, "실행 취소")).toBeDisabled();
+    await tap("창에 맞춤");
+    await expect(editor.locator(".sketch-fit")).toHaveCount(0);
+    await tap("색상 및 선 굵기");
+    const menu = page.locator(".sketch-menu");
+    await button(menu, "빨강").tap();
+    await menu.getByLabel("선 굵기", { exact: true }).tap();
+    await shot(page, "sketch-phone-ink");
+    await tap("색상 및 선 굵기");
+    await expect(menu).toHaveCount(0);
+    await hand.down(1, { x: 90, y: 240 });
+    await hand.to({ 1: { x: 295, y: 415 } }, 6);
+    await hand.up(1);
+    await expect(button(editor, "첨부")).toBeEnabled();
+    await tap("실행 취소");
+    await expect(button(editor, "첨부")).toBeDisabled();
+    await tap("다시 실행");
+    await page.setViewportSize({ width: 320, height: 640 });
+    await tap("도형");
+    await menu.locator(".planner-switch").tap();
+    await expect(menu.getByRole("switch", { name: "도형에 X 표시" })).toBeChecked();
+    await shot(page, "sketch-phone-shapes");
+    await button(menu, "사각형").tap();
+    await expect(canvas).toHaveAttribute("data-tool", "rect");
+    await expect(menu).toHaveCount(0);
+    await hand.down(1, { x: 87, y: 330 });
+    await hand.to({ 1: { x: 233, y: 465 } }, 4);
+    await hand.up(1);
+    await tap("도형");
+    await button(menu, "표").tap();
+    await menu.getByLabel("행", { exact: true }).fill("4");
+    await expect(menu.getByLabel("행", { exact: true })).toHaveValue("4");
+    await tap("도형");
+    await expect(menu).toHaveCount(0);
+    await tap("스케치 더보기");
+    await shot(page, "sketch-phone-more");
+    await button(menu, "내보낼 영역 설정").tap();
+    await expect(editor.locator(".sketch-trim")).toBeVisible();
+    await tap("영역 변경 취소");
+    for (const [width, height] of [[320, 640], [856, 412]]) {
+      await page.setViewportSize({ width, height });
+      await expect(canvas).toHaveAttribute("data-output-width", "900");
+      await expect.poll(() => editor.locator(".sketch-dock").evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientHeight === 44)).toBe(true);
+      await shot(page, "sketch-phone-" + width);
+    }
+    await tap("첨부");
+    const thumb = chat.locator(".chat-composer .chat-chip-thumb");
+    await expect(thumb).toBeVisible();
+    expect(await thumb.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const ctx = c.getContext("2d")!;
+      ctx.drawImage(img, 0, 0);
+      const rgba = ctx.getImageData(0, 0, c.width, c.height).data;
+      return [c.width, c.height, rgba.some((v, i) => i % 4 === 0 && v === 233 && rgba[i + 1] === 52)];
+    })).toEqual([900, 1440, true]);
+    expect(errors).toEqual([]);
+  });
+
+  test("메모 제목 위에 버튼을 넣지 않고 상세에서 스케치로 연다", async ({ page }) => {
+    const errors = watchErrors(page);
+    await openMobile(page);
+    await goApp(page, "메모", "notes");
+    const notes = appView(page, "notes");
+    await notes.getByRole("button", { name: /^새 메모/ }).first().tap();
+    await expect(notes.locator(".note-title")).toBeVisible();
+    if (await page.locator(".m-panel[data-open]").count()) await page.keyboard.press("Escape");
+    await shot(page, "sketch-phone-note");
+    await expect(button(notes.locator(".note-scroll"), "스케치")).toHaveCount(0, { timeout: 1000 });
+    await notes.locator(".note-title").fill("모바일 메모");
+    await openRight(page);
+    await right(page).getByRole("button", { name: "스케치로 열기" }).scrollIntoViewIfNeeded();
+    await shot(page, "sketch-phone-detail");
+    await right(page).getByRole("button", { name: "스케치로 열기" }).tap();
+    const sketch = page.locator(".sketch-mobile");
+    await expect(sketch.locator("canvas")).toBeVisible();
+    await expect(right(page)).not.toHaveAttribute("data-open", "");
+    await button(sketch, "스케치 닫기").tap();
+    await expect(notes.locator(".note-title")).toHaveValue("모바일 메모");
+    expect(errors).toEqual([]);
+  });
+});
 
 const button = (root: Locator, name: string) => root.getByRole("button", { name, exact: true });
 async function drag(page: Page, canvas: Locator, x: number, y: number, dx: number, dy: number) {

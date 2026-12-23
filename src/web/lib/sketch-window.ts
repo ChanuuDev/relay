@@ -28,7 +28,9 @@ export function openSketch(source: SketchSource) {
   }
   // 확대창·문서가 닫히거나 다른 쪽으로 바뀌기 전에 현재 화면을 읽는다.
   const sheet = (async () => {
-    const base = await createImageBitmap(await (source.background?.() ?? paper()));
+    // 새 종이만 처음 열 때의 방향을 따른다. 회전하거나 원본을 불러와도 내보낼 범위는 바꾸지 않는다.
+    const portrait = desktop.shell === "mobile" && window.innerHeight > window.innerWidth;
+    const base = await createImageBitmap(await (source.background?.() ?? (portrait ? paper(900, 1440) : paper())));
     return { base, shapes: [], area: { x: 0, y: 0, w: base.width, h: base.height } };
   })();
   const request = { id: crypto.randomUUID(), name: source.name, background: !!source.background, attach: source.attach, sheet };
