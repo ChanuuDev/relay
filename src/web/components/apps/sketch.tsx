@@ -50,13 +50,13 @@ export function SketchWindow() {
   return <Editor key={request.id} request={request} host={host} />;
 }
 
-const tools: [Tool, string, LucideIcon][] = [
-  ["select", "선택", MousePointer2], ["hand", "손 도구", Hand], ["pen", "펜", Pencil], ["rect", "사각형", Square], ["ellipse", "원", Circle],
-  ["arrow", "화살표", ArrowUpRight], ["table", "표", Table2], ["text", "텍스트", Type],
+const tools: [Tool, string, LucideIcon, string?][] = [
+  ["select", "선택", MousePointer2, "V"], ["hand", "손 도구", Hand, "H"], ["pen", "펜", Pencil, "P"], ["rect", "사각형", Square, "R"],
+  ["ellipse", "원", Circle], ["arrow", "화살표", ArrowUpRight, "A"], ["table", "표", Table2, "Shift+T"], ["text", "텍스트", Type, "T"],
 ];
 const palette = [
-  ["검정", "#24262b"], ["빨강", "#e93448"], ["주황", "#f58b16"], ["녹색", "#16a361"],
-  ["파랑", "#196fea"], ["보라", "#9051d7"], ["흰색", "#ffffff"],
+  ["검정", "#24262b"], ["빨강", "#e93448"], ["주황", "#f58b16"], ["노랑", "#ffce53"], ["녹색", "#16a361"],
+  ["하늘색", "#49b5ff"], ["파랑", "#196fea"], ["보라", "#9051d7"], ["흰색", "#ffffff"],
 ];
 const message = (err: unknown) => err instanceof Error ? err.message : "그림을 처리하지 못했습니다.";
 const limit = (value: number) => Math.min(20, Math.max(1, Math.round(value) || 1));
@@ -76,7 +76,8 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
   const [saved, setSaved] = useState<Sheet | null>(draft?.saved ?? null);
   const [crop, setCrop] = useState<Box | null>(null);
   const [framing, setFraming] = useState(false);
-  const region = framing && crop ? crop : sheet?.area;
+  const [sizing, setSizing] = useState<Box | null>(null);
+  const region = sizing ?? (framing && crop ? crop : sheet?.area);
   const size = region && outputSize(region);
   const sizeLabel = size ? size.w + " × " + size.h + " px" : "";
   function cancelCrop() { setCrop(null); setFraming(false); }
@@ -91,7 +92,7 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
   const mobile = useDesktop((s) => s.shell === "mobile");
   const focused = useDesktop((s) => s.focused === "sketch");
   const [name] = useState(() => draft?.name ?? (request.name ? request.name.replace(/[\\/:*?"<>|]/g, "-").slice(0, 182) + " 스케치" : "스케치 " + new Date().toLocaleString("sv-SE").replaceAll(":", "-")));
-  const ready = !!base && !busy && !discard;
+  const ready = !!base && !busy && !discard && !sizing;
   const drawing = !!(shapes.length || request.background);
   const first = selected[0];
   const style = first ?? ink;
@@ -114,12 +115,12 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     return () => { active = false; };
   }, [request, draft]);
   useEffect(() => {
-    if (!focused && !mobile) return;
+    if ((!focused && !mobile) || saving || discard) return;
     const frame = requestAnimationFrame(() => {
       if (!editor.current?.contains(document.activeElement)) editor.current?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [focused, mobile, host]);
+  }, [focused, mobile, host, busy, framing, saving, discard]);
   useEffect(() => holdReload(() => (dirty || busy) && "저장하지 않은 스케치가 있습니다"), [dirty, busy]);
   useLayoutEffect(() => guardClose("sketch", (close) => {
     if (approved.current) return false;
@@ -166,13 +167,25 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     else finish();
   }
 
+  function commitArea(area: Box) {
+    const before = sheet?.area;
+    if (!before || (before.x === area.x && before.y === area.y && before.w === area.w && before.h === area.h)) return;
+    // 자동 맞춤 상태에서도 경계를 움직이는 동안의 배율과 위치를 유지한다.
+    setView(view);
+    commit(shapes, selected, base, area);
+  }
+  function resizeOutput(next: Box | null, end = false) {
+    setSizing(end ? null : next);
+    if (!end || !next) return;
+    if (framing) setCrop(next);
+    else commitArea(next);
+  }
   async function applyCrop() {
     if (!base || !crop || !ready) return;
     setBusy(true);
     try {
       if (framing) {
-        setView(view);
-        commit(shapes, selected, base, { x: Math.round(crop.x), y: Math.round(crop.y), w: Math.round(crop.w), h: Math.round(crop.h) });
+        commitArea({ x: Math.round(crop.x), y: Math.round(crop.y), w: Math.round(crop.w), h: Math.round(crop.h) });
       } else if (image) replace([cropImage(image, crop)]);
       else {
         const x = Math.floor(crop.x), y = Math.floor(crop.y);
@@ -236,26 +249,55 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     } catch (err) { setError(message(err)); }
     finally { setBusy(false); }
   }
+  function chooseTool(id: Tool) {
+    setTool(id);
+    if (id !== "select") select([]);
+  }
+  function startFraming() {
+    if (!sheet) return;
+    setFraming(true);
+    setCrop(sheet.area);
+  }
+  function save() {
+    if (!drawing) return;
+    setError("");
+    setSaving(true);
+  }
   function key(e: KeyboardEvent) {
     if (e.defaultPrevented || discard || saving) return;
     e.stopPropagation();
-    if (busy || e.nativeEvent.isComposing) return;
+    if (busy || sizing || e.nativeEvent.isComposing) return;
     if (e.key === "Escape") { e.preventDefault(); dismiss(); return; }
     if (crop) { if (e.key === "Enter") { e.preventDefault(); void applyCrop(); } return; }
-    if (!ready || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); remove(); }
+    if (!ready || e.altKey || e.target instanceof HTMLTextAreaElement ||
+      (e.target instanceof HTMLInputElement && e.target.type !== "range" && e.target.type !== "color")) return;
+    // 한글 자판에서도 같은 위치의 도구 키를 사용한다.
+    const k = /^(Key[A-Z]|Digit\d|Numpad\d)$/.test(e.code) ? e.code.slice(-1) : e.key.toUpperCase();
     if (e.ctrlKey || e.metaKey) {
-      const k = e.key.toLowerCase();
-      if (k === "z" || k === "y") { e.preventDefault(); undo(k === "y" || e.shiftKey); }
-      if (k === "a") { e.preventDefault(); setTool("select"); select(shapes); }
-      if (k === "s") { e.preventDefault(); if (drawing) setSaving(true); }
+      if (k === "Z" || k === "Y") { e.preventDefault(); undo(k === "Y" || e.shiftKey); }
+      if (k === "A") { e.preventDefault(); setTool("select"); select(shapes); }
+      if (k === "S" || e.key === "Enter") { e.preventDefault(); save(); }
+      return;
     }
+    const shortcut = e.shiftKey ? "Shift+" + k : k;
+    const picked = tools.find((entry) => entry[3] === shortcut);
+    if (picked) chooseTool(picked[0]);
+    else if (shortcut === "Shift+P") { if (!e.repeat) file.current?.click(); }
+    else if (shortcut === "Shift+E") startFraming();
+    else if (/^[1-9]$/.test(shortcut)) change({ color: palette[Number(shortcut) - 1][1] });
+    else if (shortcut === "[" || shortcut === "]") {
+      const weight = Math.max(1, Math.min(18, style.weight + (shortcut === "[" ? -1 : 1)));
+      if (weight !== style.weight) change({ weight });
+    } else if (e.key === "Delete" || e.key === "Backspace") remove();
+    else return;
+    e.preventDefault();
   }
-  const action = (label: string, Icon: LucideIcon, run: () => void, disabled = false, on?: boolean) =>
-    <Button key={label} type="button" size="icon-sm" variant="ghost" title={label} aria-label={label} aria-pressed={on}
+  const action = (label: string, Icon: LucideIcon, run: () => void, disabled = false, on?: boolean, keys?: string) =>
+    <Button key={label} type="button" size="icon-sm" variant="ghost" aria-label={label} aria-pressed={on}
+      title={keys ? label + " · " + keys.replaceAll("Control+", "Ctrl+").replace(" ", " / ") : label} aria-keyshortcuts={keys}
       disabled={!ready || disabled} onClick={run}><Icon aria-hidden="true" /></Button>;
   const actions = <>
-    <Button type="button" size="icon-sm" variant="ghost" title="메모에 저장" aria-label="저장" disabled={!ready || !drawing || !!crop} onClick={() => { setError(""); setSaving(true); }}><FolderDown /></Button>
+    <Button type="button" size="icon-sm" variant="ghost" title="메모에 저장 · Ctrl+Enter" aria-label="저장" aria-keyshortcuts="Control+Enter Control+S" disabled={!ready || !drawing || !!crop} onClick={save}><FolderDown /></Button>
     {request.attach && <Button type="button" size="icon-sm" title="채팅에 첨부" aria-label="첨부" disabled={!ready || !drawing || !!crop} onClick={() => void output()}><Paperclip /></Button>}
     {!mobile && !popoutApp && action("새 창으로 열기", SquareArrowOutUpRight, () => void detach(), !!crop)}
     {mobile && <Button type="button" size="icon-sm" variant="ghost" title="닫기" aria-label="스케치 닫기" onClick={dismiss}><X /></Button>}
@@ -291,8 +333,8 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
       if (image) { e.stopPropagation(); e.preventDefault(); void paste(image); }
     }}>
     <fieldset className="sketch-tools material-chrome" aria-label="스케치 도구" disabled={!ready || !!crop}>
-      <div>{tools.map(([id, label, Icon]) => action(label, Icon, () => { setTool(id); if (id !== "select") select([]); }, false, tool === id))}
-        {action("그림 추가", ImagePlus, () => file.current?.click())}
+      <div>{tools.map(([id, label, Icon, keys]) => action(label, Icon, () => chooseTool(id), false, tool === id, keys))}
+        {action("그림 추가", ImagePlus, () => file.current?.click(), false, undefined, "Shift+P")}
         <input hidden type="file" accept="image/*" ref={file} onChange={(e) => {
           const source = e.target.files?.[0]; e.target.value = ""; if (source) void paste(source);
         }} />
@@ -301,25 +343,26 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
         {table && (["rows", "cols"] as const).map((k) => <label key={k}>{k === "rows" ? "행" : "열"}
           <input type="number" min={1} max={20} value={style[k]} onChange={(e) => change({ [k]: limit(+e.target.value) })} /></label>)}
       </div>
-      <div className="sketch-colors">{palette.map(([label, value]) =>
-        <button type="button" key={value} data-tooltip={label} aria-label={label} aria-pressed={style.color === value} style={{ backgroundColor: value }} onClick={() => change({ color: value })} />)}
+      <div className="sketch-colors">{palette.map(([label, value], index) =>
+        <button type="button" key={value} data-tooltip={label + " · " + (index + 1)} aria-label={label} aria-keyshortcuts={String(index + 1)}
+          aria-pressed={style.color === value} style={{ backgroundColor: value }} onClick={() => change({ color: value })} />)}
         <input type="color" aria-label="직접 색상 선택" data-tooltip="직접 색상 선택" value={style.color} onChange={(e) => change({ color: e.target.value })} />
       </div>
-      <div>{action("내보낼 영역 설정", Frame, () => { if (sheet) { setFraming(true); setCrop(sheet.area); } })}
-        {action("실행 취소", Undo2, () => undo(), !past.current.length)}
-        {action("다시 실행", Redo2, () => undo(true), !future.current.length)}
+      <div>{action("내보낼 영역 설정", Frame, startFraming, false, undefined, "Shift+E")}
+        {action("실행 취소", Undo2, () => undo(), !past.current.length, undefined, "Control+Z")}
+        {action("다시 실행", Redo2, () => undo(true), !future.current.length, undefined, "Control+Y Control+Shift+Z")}
         {action("선택 삭제", Trash2, remove, !selected.length)}</div>
     </fieldset>
     <div className="sketch-work" inert={busy || discard}>
-      <label className="sketch-weight material-menu" data-tooltip={`선 굵기 ${style.weight}px`}>
+      <label className="sketch-weight material-menu" data-tooltip={`선 굵기 ${style.weight}px · [ / ]`}>
         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor">
           <rect x="2" y="2" width="16" height="5" rx="2.5" /><rect x="2" y="10" width="16" height="3" rx="1.5" /><rect x="2" y="16" width="16" height="1.5" rx=".75" />
         </svg>
-        <input type="range" aria-label="선 굵기" aria-orientation="vertical" min="1" max="18" value={style.weight}
+        <input type="range" aria-label="선 굵기" aria-keyshortcuts="[ ]" aria-orientation="vertical" min="1" max="18" value={style.weight}
           disabled={!ready || !!crop} onChange={(e) => change({ weight: +e.target.value })} />
         <i style={{ width: style.weight, height: style.weight, backgroundColor: style.color }} />
       </label>
-      {base && sheet ? <SketchStage area={sheet.area} {...{ base, shapes, selected, tool, ink, view, setView, commit, select, setTool, crop, setCrop, framing }} /> : !error && "그림을 준비하는 중…"}
+      {base && region ? <SketchStage area={region} {...{ base, shapes, selected, tool, ink, view, setView, commit, select, setTool, crop, setCrop, framing, resizeOutput }} /> : !error && "그림을 준비하는 중…"}
     </div>
     <footer className="material-chrome">
       {options && <div role="group" className="sketch-options" aria-label="선택 도구">{options}</div>}

@@ -195,6 +195,117 @@ test("스케치 창: 뒤 창 입력·복원, 무한 작업 영역과 점선 안�
   expect(errors.filter((msg) => !msg.includes("Applying inline style violates"))).toEqual([]);
 });
 
+test("스케치 내보내기: 점선의 여덟 지점에서 크기를 조절하고 한 번에 되돌린다", async ({ page }) => {
+  const { editor, canvas, chat, choose } = await sketch(page);
+  const paper = editor.locator(".sketch-output");
+  await choose("축소");
+  const start = (await paper.boundingBox())!;
+  const scale = start.width / 1440;
+  const dimensions = () => canvas.evaluate((el) => [Number(el.dataset.outputWidth), Number(el.dataset.outputHeight)]);
+  for (const dir of ["nw", "n", "ne", "e", "se", "s", "sw", "w"]) {
+    const x = dir.includes("w") ? 0 : dir.includes("e") ? 1 : .5;
+    const y = dir.includes("n") ? 0 : dir.includes("s") ? 1 : .5;
+    // 펜을 선택한 채 점선을 직접 잡는다. 변 중앙에서는 수직 방향으로만 움직인다.
+    await drag(page, paper, x * start.width, y * start.height, 24, 16);
+    const after = (await paper.boundingBox())!;
+    expect(after.x).toBeCloseTo(start.x + (x === 0 ? 24 : 0), 0);
+    expect(after.y).toBeCloseTo(start.y + (y === 0 ? 16 : 0), 0);
+    expect(after.width).toBeCloseTo(start.width + (2 * x - 1) * 24, 0);
+    expect(after.height).toBeCloseTo(start.height + (2 * y - 1) * 16, 0);
+    expect(await dimensions()).toEqual([1440 + (2 * x - 1) * Math.round(24 / scale), 900 + (2 * y - 1) * Math.round(16 / scale)]);
+    await expect(button(editor, "첨부")).toBeDisabled();
+    await choose("실행 취소");
+    expect(await dimensions()).toEqual([1440, 900]);
+    await expect(button(editor, "실행 취소")).toBeDisabled();
+  }
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 50, start.y + 45);
+  await expect(editor.locator("footer small")).not.toHaveText("1440 × 900 px");
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(editor.locator("footer small")).toHaveText("1440 × 900 px");
+  await expect(button(editor, "실행 취소")).toBeDisabled();
+  await drag(page, paper, start.width / 2, start.height / 2, 45, 20);
+  await drag(page, paper, 0, 0, -20, 30);
+  const [w, h] = await dimensions();
+  expect(w).toBeGreaterThan(1440);
+  expect(h).toBeLessThan(900);
+  await expect(editor.locator("footer small")).toHaveText(`${w} × ${h} px`);
+  await choose("실행 취소");
+  await choose("다시 실행");
+  await choose("첨부");
+  const thumb = chat.locator(".chat-chip-thumb");
+  await expect(thumb).toBeVisible();
+  expect(await thumb.evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    return [img.naturalWidth, img.naturalHeight];
+  })).toEqual([w, h]);
+});
+
+test("스케치 단축키: 도구·색·굵기·영역·이력·저장과 글자 입력을 구분한다", async ({ page }) => {
+  const { editor, canvas, input } = await sketch(page);
+  const press = (keys: string) => page.keyboard.press(keys);
+  const paper = editor.locator(".sketch-output");
+  for (const [keys, label] of [["h", "손 도구"], ["v", "선택"], ["r", "사각형"], ["a", "화살표"], ["Shift+t", "표"], ["p", "펜"]]) {
+    await press(keys);
+    await expect(button(editor, label)).toHaveAttribute("aria-pressed", "true");
+  }
+  await button(editor, "표").hover();
+  await expect(page.getByRole("tooltip")).toContainText("Shift+T");
+  const colors = editor.locator(".sketch-colors button");
+  await expect(colors).toHaveCount(9);
+  for (let i = 0; i < 9; i++) {
+    await press(String(i + 1));
+    await expect(colors.nth(i)).toHaveAttribute("aria-pressed", "true");
+  }
+  const weight = editor.getByRole("slider", { name: "선 굵기" });
+  await weight.focus();
+  await press("]");
+  await expect(weight).toHaveValue("5");
+  await press("[");
+  await expect(weight).toHaveValue("4");
+  await press("1");
+  await press("t");
+  await canvas.click({ position: { x: 240, y: 200 } });
+  const text = editor.getByLabel("스케치 텍스트");
+  await text.pressSequentially("test");
+  await press("Escape");
+  await expect(canvas).toBeFocused();
+  await expect(button(editor, "실행 취소")).toBeDisabled();
+  await canvas.click({ position: { x: 240, y: 200 } });
+  await text.pressSequentially("vhprat123[]");
+  await expect(text).toHaveValue("vhprat123[]");
+  await press("Enter");
+  await press("Shift+e");
+  await expect(editor.locator(".sketch-trim")).toBeVisible();
+  const box = (await paper.boundingBox())!;
+  await drag(page, paper, box.width, box.height / 2, -60, 25);
+  await press("Enter");
+  const width = await canvas.getAttribute("data-output-width");
+  expect(Number(width)).toBeLessThan(1440);
+  await expect(canvas).toHaveAttribute("data-output-height", "900");
+  for (const redo of ["Control+y", "Control+Shift+z"]) {
+    await press("Control+z");
+    await expect(canvas).toHaveAttribute("data-output-width", "1440");
+    await press(redo);
+    await expect(canvas).toHaveAttribute("data-output-width", width!);
+  }
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: 5000 }), press("Shift+p")]);
+  await chooser.setFiles([]);
+  await press("Control+Enter");
+  const save = page.locator(".sketch-save");
+  await expect(save).toBeVisible();
+  await save.getByLabel("파일 이름").fill("vhprat123[]");
+  await button(save, "취소").click();
+  await expect(save).toBeHidden();
+  await input.focus();
+  await input.pressSequentially("p123[");
+  await expect(input).toHaveText("p123[");
+  await expect(weight).toHaveValue("4");
+  await expect(button(editor, "선택")).toHaveAttribute("aria-pressed", "true");
+});
+
 test("스케치 편집: 다중 개체 정렬·간격과 글상자 안의 가로·세로 정렬", async ({ page }) => {
   const { editor, canvas, choose } = await sketch(page);
   await choose("사각형");

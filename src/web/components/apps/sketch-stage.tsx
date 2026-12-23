@@ -1,12 +1,21 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
 import { around, bounds, contains, corners, hitTest, paint, textSize, transform, zoomLimit, type Box, type Ink, type Point, type Shape, type Tool, type View } from "../../lib/sketch";
+import { RESIZE_DIRS, type ResizeDir } from "../desktop/use-window-behavior";
 
 type Drag = { pointer: number; start: Point; group: Shape[]; handle: number; points: Point[]; tool: Tool };
 const limit = (n: number, max: number) => Math.max(0, Math.min(n, max));
+const edges = { n: "위", s: "아래", e: "오른쪽", w: "왼쪽", nw: "왼쪽 위", ne: "오른쪽 위", sw: "왼쪽 아래", se: "오른쪽 아래" };
 
-export function SketchStage({ base, shapes, selected, tool, ink, view, setView, area, framing, commit, select, setTool, crop, setCrop }: {
+function resized(area: Box, dir: ResizeDir, dx: number, dy: number): Box {
+  const west = dir.includes("w"), north = dir.includes("n");
+  const w = Math.max(1, area.w + (west ? -dx : dir.includes("e") ? dx : 0));
+  const h = Math.max(1, area.h + (north ? -dy : dir.includes("s") ? dy : 0));
+  return { x: west ? area.x + area.w - w : area.x, y: north ? area.y + area.h - h : area.y, w, h };
+}
+
+export function SketchStage({ base, shapes, selected, tool, ink, view, setView, area, framing, commit, select, setTool, crop, setCrop, resizeOutput }: {
   base: ImageBitmap; shapes: Shape[]; selected: Shape[]; tool: Tool; ink: Ink; view: View; setView: (view: View) => void;
-  area: Box; framing: boolean;
+  area: Box; framing: boolean; resizeOutput: (area: Box | null, end?: boolean) => void;
   crop: Box | null; setCrop: (area: Box) => void;
   commit: (next: Shape[], selection?: Shape[]) => void; select: (items: Shape[]) => void; setTool: (tool: Tool) => void;
 }) {
@@ -24,6 +33,7 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
   const box = selected.length ? around(selected) : undefined;
   const extent = box ?? { x: 0, y: 0, w: base.width, h: base.height };
   const trimming = useRef<{ id: number; area: Box; start: Point; handle: number } | null>(null);
+  const sizing = useRef<{ id: number; area: Box; start: Point; dir: ResizeDir } | null>(null);
   useLayoutEffect(() => {
     const element = stage.current!;
     const observer = new ResizeObserver(([entry]) => {
@@ -56,7 +66,7 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
     function wheel(e: WheelEvent) {
       if (editing || e.target instanceof HTMLTextAreaElement) return;
       e.preventDefault();
-      if (!e.deltaY || drag.current || pan.current || trimming.current) return;
+      if (!e.deltaY || drag.current || pan.current || trimming.current || sizing.current) return;
       const anchor = point(e);
       const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? size.h : 1);
       const zoom = zoomLimit(view.zoom * Math.exp(-delta * .002));
@@ -69,7 +79,7 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
   }, [view, scale, left, top, editing]);
 
   function begin(e: PointerEvent<HTMLCanvasElement>) {
-    if (drag.current || editing || pan.current) return;
+    if (drag.current || editing || pan.current || sizing.current) return;
     if ((tool === "hand" && e.button === 0) || e.button === 1) {
       e.preventDefault();
       e.currentTarget.focus({ preventScroll: true });
@@ -177,10 +187,50 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
     }
   }
 
-  const frame = crop ?? (preview ? preview.box : box);
+  function resizeMove(e: PointerEvent, end = false) {
+    const d = sizing.current;
+    if (!d || d.id !== e.pointerId) return;
+    const p = point(e);
+    if (end) sizing.current = null;
+    resizeOutput(resized(d.area, d.dir, Math.round(p.x - d.start.x), Math.round(p.y - d.start.y)), end);
+  }
+  function cancelResize() {
+    sizing.current = null;
+    resizeOutput(null);
+  }
+  const frame = framing ? area : crop ?? (preview ? preview.box : box);
   return <div ref={stage} className="sketch-stage">
     <div className="sketch-page" style={{ backgroundPosition: left + "px " + top + "px" }}>
-      <div className="sketch-output" aria-hidden="true" style={place(framing && crop ? crop : area)} />
+      <div className="sketch-output" style={place(area)}>
+        {(!crop || framing) && !editing && RESIZE_DIRS.map((dir) => {
+          const x = dir.includes("w") ? 0 : dir.includes("e") ? 1 : .5;
+          const y = dir.includes("n") ? 0 : dir.includes("s") ? 1 : .5;
+          // 선택한 개체의 모서리와 겹치면 개체 손잡이를 먼저 잡을 수 있게 한다.
+          if (!framing && box && tool === "select" && !sizing.current && corners(box).some((p) =>
+            Math.hypot(p.x - area.x - area.w * x, p.y - area.y - area.h * y) * scale < 12)) return null;
+          return <button key={dir} type="button" data-output-handle={dir} aria-label={`내보낼 영역 ${edges[dir]} 크기 조절`}
+            style={{ left: x * 100 + "%", top: y * 100 + "%", cursor: dir + "-resize" }}
+            onPointerDown={(e) => {
+              if (e.button !== 0 || sizing.current || drag.current || pan.current || trimming.current) return;
+              e.preventDefault();
+              e.currentTarget.focus({ preventScroll: true });
+              e.currentTarget.setPointerCapture(e.pointerId);
+              sizing.current = { id: e.pointerId, start: point(e), area, dir };
+              resizeOutput(area);
+            }}
+            onPointerMove={(e) => resizeMove(e)} onPointerUp={(e) => resizeMove(e, true)}
+            onLostPointerCapture={(e) => { if (sizing.current?.id === e.pointerId) cancelResize(); }}
+            onKeyDown={(e) => {
+              if (sizing.current) {
+                if (e.key === "Escape") { e.preventDefault(); cancelResize(); }
+                return;
+              }
+              const dx = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+              const dy = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+              if (dx || dy) { e.preventDefault(); resizeOutput(resized(area, dir, dx, dy), true); }
+            }} />;
+        })}
+      </div>
       <canvas ref={canvas} width={Math.round(size.w * size.dpr)} height={Math.round(size.h * size.dpr)} data-output-width={area.w} data-output-height={area.h} tabIndex={0} aria-label="스케치 캔버스" data-tool={tool}
         onPointerDown={begin} onPointerMove={(e) => update(e)} onPointerUp={(e) => update(e, true)}
         onLostPointerCapture={(e) => { if (pan.current?.pointer === e.pointerId) pan.current = null; if (drag.current?.pointer === e.pointerId) { drag.current = null; setPreview(null); } }}
@@ -190,7 +240,7 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
         }} />
       {crop && <div className="sketch-trim" aria-label={framing ? "내보낼 영역" : "자를 영역"} role="group"
         onPointerDown={(e) => {
-          if (e.button !== 0 || trimming.current) return;
+          if (e.button !== 0 || trimming.current || sizing.current) return;
           const start = trimPoint(e);
           const handle = corners(crop).findIndex((p) => Math.hypot(p.x - start.x, p.y - start.y) * scale < (e.pointerType === "touch" ? 20 : 10));
           trimming.current = { id: e.pointerId, area: crop, start, handle: handle < 0 && contains(crop, start) ? -2 : handle };
@@ -198,10 +248,10 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
           canvas.current?.focus({ preventScroll: true });
         }}
         onPointerMove={trim} onPointerUp={trim} onLostPointerCapture={() => { trimming.current = null; }}>
-        <div style={place(crop)} />
+        <div style={place(framing ? area : crop)} />
       </div>}
       {frame && <div className="sketch-frame" data-crop={crop ? "" : undefined} style={place(frame)}>
-        {(crop || selected.length > 0) && <><i /><i /><i /><i /></>}
+        {!framing && (crop || selected.length > 0) && <><i /><i /><i /><i /></>}
       </div>}
       {editing && <textarea autoFocus aria-label="스케치 텍스트" placeholder="텍스트 입력" maxLength={2000} defaultValue={editing.shape?.text}
         style={{ left: limit(left + editing.point.x * scale, Math.max(0, size.w - 220)), top: limit(top + editing.point.y * scale, Math.max(0, size.h - 82)) }}
@@ -209,8 +259,12 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.nativeEvent.isComposing) return;
-          if (e.key === "Escape") { e.preventDefault(); setEditing(null); }
-          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.blur(); }
+          if (e.key === "Escape") {
+            e.preventDefault();
+            setEditing(null);
+            requestAnimationFrame(() => canvas.current?.focus({ preventScroll: true }));
+          }
+          if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); canvas.current?.focus({ preventScroll: true }); }
         }} />}
     </div>
   </div>;
