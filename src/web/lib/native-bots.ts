@@ -4,7 +4,7 @@ import type {
   AccountLoginSession, AgentAccount, AgentAccountDeleteResponse, AgentAccountLoginResponse, AgentAccountSelectResponse, AgentAccountSnapshotResponse, AgentAccountsResponse,
   AgentUsage, AgentUsageResponse, BotMemoryScope, BotMemoryScopesResponse, BotScheduleInput, BotScheduleListResponse, BotScheduleResponse, BotScheduleView, EngineAccountsView,
   NativeBotAssignedResponse, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotHistoryResponse, NativeBotInput, NativeBotListResponse, NativeBotMemoryFile, NativeBotMemoryResponse,
-  NativeBotModels, NativeBotModelsResponse, NativeBotRate, NativeBotResponse, NativeBotRevision, NativeBotRevisionResponse, NativeBotSkill, NativeBotSkillResponse, NativeBotSkillsResponse,
+  NativeBotModels, NativeBotModelsResponse, NativeBotPc, NativeBotRate, NativeBotResponse, NativeBotRevision, NativeBotRevisionResponse, NativeBotSkill, NativeBotSkillResponse, NativeBotSkillsResponse,
   NativeBotSoul, NativeBotSoulResponse, NativeBotTextResponse, NativeBotView, RateLimitResumeResponse,
 } from "@relay/core";
 import { browserMode } from "./browser-mode";
@@ -16,7 +16,7 @@ import { browserMode } from "./browser-mode";
 /** 봇을 만들고 설정할 수 있는 화면인지. 브라우저 모드에서도 연결된 PC로 중계해 설정할 수 있다. */
 export const canConfigureBots = true;
 
-export type { AccountLoginSession, AgentAccount, AgentUsage, BotMemoryScope, BotScheduleInput, BotScheduleView, EngineAccountsView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotRevision, NativeBotSkill, NativeBotSoul, NativeBotView };
+export type { AccountLoginSession, AgentAccount, AgentUsage, BotMemoryScope, BotScheduleInput, BotScheduleView, EngineAccountsView, NativeBotEffort, NativeBotEngine, NativeBotEngineStatus, NativeBotInput, NativeBotMemoryFile, NativeBotModels, NativeBotPc, NativeBotRevision, NativeBotSkill, NativeBotSoul, NativeBotView };
 
 const API = "/api/v1/bots/native";
 export type ProfileDraft = { base: string | null; data: string | null };
@@ -41,6 +41,13 @@ function pcIdOf(response: Response): string | null {
   try { return id ? decodeURIComponent(id) : null; } catch { return null; }
 }
 
+/** 봇이 아니라 PC를 짚는 요청의 주소. pc를 비우면 이 화면이 보는 PC다. */
+export const onPc = (url: string, pc?: string) => (pc ? `${url}${url.includes("?") ? "&" : "?"}owner=${encodeURIComponent(pc)}` : url);
+/** 모델 목록의 열쇠. 같은 에이전트라도 PC마다 로그인한 계정과 버전이 달라 목록이 다르다. */
+export const modelsKey = (engine: NativeBotEngine, pc?: string) => (pc ? `${pc}/${engine}` : engine);
+/** 그 PC의 에이전트 CLI 상태. 아직 모르거나 연결이 끊긴 PC면 null이다. */
+export const enginesOn = (state: Pick<NativeBotsState, "engines" | "pcs">, pc?: string) => (pc ? state.pcs.find((item) => item.id === pc)?.engines ?? null : state.engines);
+
 /** 기억의 범위를 요청에 싣는다. 봇 전체의 기억이면 아무것도 싣지 않아 범위를 모르는 옛 PC도 그대로 받는다. */
 const scopeQuery = (scope?: string) => (scope ? `&scope=${encodeURIComponent(scope)}` : "");
 const inScope = (scope?: string) => (scope ? { scope } : {});
@@ -48,7 +55,7 @@ const inScope = (scope?: string) => (scope ? { scope } : {});
 export async function request<T>(url: string, body?: unknown, pinPc = body !== undefined, receivedFrom?: (pc: string) => void): Promise<T> {
   const id = /^\/api\/v1\/bots\/native\/(bot_[a-f0-9]{12})(?:[/?]|$)/.exec(url)?.[1];
   const peer = id && useNativeBots.getState().items.find((item) => item.id === id)?.peer;
-  if (peer) url += `${url.includes("?") ? "&" : "?"}owner=${encodeURIComponent(peer.id)}`;
+  if (peer) url = onPc(url, peer.id);
   let response: Response;
   try {
     response = await fetch(url, {
@@ -81,8 +88,11 @@ interface NativeBotsState {
   items: NativeBotView[];
   /** 에이전트 CLI들의 상태. 아직 모르면 null이다. */
   engines: NativeBotEngineStatus[] | null;
-  /** 에이전트마다 쓸 수 있는 모델과 추론 강도. 아직 모르는 에이전트는 들어 있지 않다(설정 창을 열 때 읽는다). */
-  models: Partial<Record<NativeBotEngine, NativeBotModels>>;
+  /** 봇을 만들고 설정할 수 있는 다른 PC와, 이 화면이 보는 PC의 이름. 중앙 채팅을 함께 쓰는 PC가 없으면 비어 있다. */
+  pcs: NativeBotPc[];
+  pcName: string | null;
+  /** 에이전트마다 쓸 수 있는 모델과 추론 강도(열쇠는 modelsKey). 아직 모르는 에이전트는 들어 있지 않다(설정 창을 열 때 읽는다). */
+  models: Partial<Record<string, NativeBotModels>>;
   rate: NativeBotRate | null;
   apiKeySource: string | null;
   /** Bots에서 관리하는 스킬. 아직 읽지 않았으면 null, 스킬이 없는 옛 서버면 빈 목록이다. */
@@ -96,7 +106,8 @@ interface NativeBotsState {
   refresh(): Promise<void>;
   /** 다른 PC의 봇을 보게 됐다. 앞 PC의 봇·모델·사용량을 걷어 낸다. */
   forget(): void;
-  loadModels(engine: NativeBotEngine): Promise<void>;
+  /** pc를 주면 그 PC에서 쓸 수 있는 모델을 읽는다. */
+  loadModels(engine: NativeBotEngine, pc?: string): Promise<void>;
   loadUsage(engine: NativeBotEngine, options?: { accountId?: string; fresh?: boolean }): Promise<void>;
   loadAccounts(engine?: NativeBotEngine): Promise<void>;
   selectAccount(engine: NativeBotEngine, account: string, resumeWaiting?: boolean): Promise<AgentAccountSelectResponse>;
@@ -106,7 +117,8 @@ interface NativeBotsState {
   renameAccount(engine: NativeBotEngine, account: string, label: string): Promise<void>;
   deleteAccount(engine: NativeBotEngine, account: string): Promise<void>;
   resumeRateLimit(input: { threadId?: string; runId?: string; engine?: NativeBotEngine }): Promise<number>;
-  create(input: Partial<NativeBotInput> & { name: string; profile?: ProfileDraft }): Promise<NativeBotView & { profileError?: string }>;
+  /** pc를 주면 그 PC에 만든다. */
+  create(input: Partial<NativeBotInput> & { name: string; profile?: ProfileDraft }, pc?: string): Promise<NativeBotView & { profileError?: string }>;
   update(id: string, patch: Partial<NativeBotInput> & { profile?: ProfileDraft; expectedUpdatedAt?: number }): Promise<NativeBotView>;
   remove(id: string, purge: boolean): Promise<void>;
   /** 거부된 명령의 규칙을 그 봇의 허락 목록에 더한다. 이미 있으면 그대로 둔다. */
@@ -152,7 +164,7 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
   const one = (id: string) => `${API}/${encodeURIComponent(id)}`;
 
   return {
-    generation, available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, skills: null, usage: {}, accounts: {}, accountsLoaded: false,
+    generation, available: null, items: [], engines: null, pcs: [], pcName: null, models: {}, rate: null, apiKeySource: null, skills: null, usage: {}, accounts: {}, accountsLoaded: false,
 
     async refresh() {
       const seq = ++refreshId;
@@ -164,7 +176,7 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
           activePc = pc;
         });
         if (seq !== refreshId) return;
-        set({ generation, listError: undefined, available: true, items: data.items, engines: data.engines, rate: data.rate, apiKeySource: data.apiKeySource });
+        set({ generation, listError: undefined, available: true, items: data.items, engines: data.engines, pcs: data.pcs ?? [], pcName: data.pcName ?? null, rate: data.rate, apiKeySource: data.apiKeySource });
       } catch (error) {
         if (seq !== refreshId) return;
         if (error instanceof ApiError && [401, 403, 404].includes(error.status)) set({ available: false, items: [], listError: error.status === 401 ? "로그인이 필요합니다." : error.status === 403 ? "이 PC의 봇 목록에 접근할 권한이 없습니다." : undefined });
@@ -172,15 +184,16 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
       }
     },
 
-    forget() { generation++; refreshId++; activePc = null; set({ generation, listError: undefined, skillsError: undefined, usageErrors: {}, available: null, items: [], engines: null, models: {}, rate: null, apiKeySource: null, skills: null, usage: {}, accounts: {}, accountsLoaded: false }); },
+    forget() { generation++; refreshId++; activePc = null; set({ generation, listError: undefined, skillsError: undefined, usageErrors: {}, available: null, items: [], engines: null, pcs: [], pcName: null, models: {}, rate: null, apiKeySource: null, skills: null, usage: {}, accounts: {}, accountsLoaded: false }); },
 
-    async loadModels(engine) {
+    async loadModels(engine, pc) {
+      const key = modelsKey(engine, pc);
       let listed: NativeBotModels | undefined;
-      try { listed = (await request<NativeBotModelsResponse>(`${API}/engines?engine=${engine}`)).engines[0]; } catch (error) {
+      try { listed = (await request<NativeBotModelsResponse>(onPc(`${API}/engines?engine=${engine}`, pc))).engines[0]; } catch (error) {
         // 앞서 읽은 목록이 있으면 그대로 둔다.
-        listed = get().models[engine] ?? { engine, models: [], base: { efforts: [] }, error: errorText(error) };
+        listed = get().models[key] ?? { engine, models: [], base: { efforts: [] }, error: errorText(error) };
       }
-      if (listed) set((state) => ({ models: { ...state.models, [engine]: listed } }));
+      if (listed) set((state) => ({ models: { ...state.models, [key]: listed } }));
     },
 
     async loadUsage(engine, options) {
@@ -246,9 +259,9 @@ export const useNativeBots = create<NativeBotsState>((set, get) => {
       return data.resumed;
     },
 
-    async create({ profile, ...input }) {
+    async create({ profile, ...input }, pc) {
       const started = generation;
-      const { bot } = await request<NativeBotResponse>(API, input);
+      const { bot } = await request<NativeBotResponse>(onPc(API, pc), input);
       checkGeneration(started);
       refreshId++;
       put(bot);

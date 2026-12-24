@@ -6,7 +6,7 @@ import { Button } from "../ui/button";
 import { useChatUsage } from "../../lib/chat-usage";
 import { useChat, type ChatMessage } from "../../lib/chat";
 import { useRoute, type RouteView } from "../../lib/chat-route";
-import { mainRows, percent, usageRows, useNativeBots, type NativeBotView } from "../../lib/native-bots";
+import { enginesOn, mainRows, percent, usageRows, useNativeBots, type NativeBotView } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
 import { BotProfile } from "./bot-profile";
 
@@ -135,9 +135,9 @@ export function ScopePicker({ threadId, value, onChange }: { threadId: string; v
   </div>;
 }
 
-/** 새 채팅을 시작할 에이전트 목록. 아직 스레드가 없어 PC에 설치된 에이전트 상태를 그대로 보여 준다. */
+/** 새 채팅을 시작할 에이전트 목록. 아직 스레드가 없어 봇이 있는 PC에 설치된 에이전트 상태를 그대로 보여 준다. */
 function DraftAgentList({ bot, value, onPick }: { bot: NativeBotView; value: NativeBotEngine; onPick: (engine: NativeBotEngine) => void }) {
-  const statuses = useNativeBots((state) => state.engines);
+  const statuses = useNativeBots((state) => enginesOn(state, bot.peer?.id));
   useEffect(() => { if (!statuses) void useNativeBots.getState().refresh(); }, [statuses]);
   if (!statuses) return <div className="chat-agent-empty"><span>에이전트를 확인하는 중…</span></div>;
   const choices: ChatTargetOption[] = statuses.map((status) => ({

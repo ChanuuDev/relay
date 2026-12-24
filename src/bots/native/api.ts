@@ -7,7 +7,7 @@ import {
   type NativeBot, type NativeBotAssignedResponse, type NativeBotEngine, type NativeBotHistoryResponse, type NativeBotInput, type NativeBotListResponse, type NativeBotMemoryResponse, type NativeBotModelsResponse,
   type NativeBotResponse, type NativeBotRevisionResponse, type NativeBotSkillResponse, type NativeBotSkillsResponse, type NativeBotSoulResponse, type NativeBotTextResponse, type NativeBotView, type RateLimitResumeResponse,
 } from "@relay/core";
-import { peerBots, peerRequest } from "../../chat/peer-bots";
+import { peerBots, peerCreate, peerPcRequest, peerRequest, peersOf } from "../../chat/peer-bots";
 import { RelayError } from "../../errors";
 import { enableClaudeMcp } from "./commands";
 import { botHome, ensureHome, removeHome, removeRuns } from "./home";
@@ -200,9 +200,17 @@ export async function serveNativeBots(
 ): Promise<NativeBotApiResult | undefined> {
   const match = NATIVE_BOT_API.exec(pathname);
   if (!match) return undefined;
+  const link = context.hosted?.link;
+  /** 다른 PC를 짚은 요청이면 그 PC의 ID. */
+  const away = query.owner && query.owner !== link?.deviceId ? query.owner : null;
   if (pathname === `${NATIVE_BOTS_PATH}/inventory`) {
     post(method, "Inventory");
     const input = record(body) as InventoryRequest;
+    if (away) {
+      // 에이전트를 바꾸기 전에 무엇이 달라지는지 보는 것만 넘긴다. 설치와 배정은 그 PC에서 한다.
+      if (input.action !== "effective") throw new RelayError("FORBIDDEN", "다른 PC의 도구는 그 PC의 Bots에서 관리해 주세요.", 2, 403);
+      return { status: 200, body: (await peerPcRequest(link, away, pathname, {}, input)).data };
+    }
     const result = input.action==="external"
       ? await external(context.adapter.inventoryEnvironment(), (input as InventoryRequest & {external: ExternalInput}).external)
       : inventoryAction(context,input);
@@ -212,8 +220,9 @@ export async function serveNativeBots(
   if (pathname === `${NATIVE_BOTS_PATH}/engines`) {
     if (method !== "GET") throw new RelayError("METHOD_NOT_ALLOWED", "GET만 허용합니다.", 2, 405);
     // 목록을 읽는 데 걸리는 시간이 에이전트마다 달라, 화면은 하나씩(`?engine=grok`) 따로 묻는다.
-    const { engine, ...rest } = query;
+    const { engine, owner: _owner, ...rest } = query;
     none(rest, "에이전트 목록");
+    if (away) return { status: 200, body: (await peerPcRequest<NativeBotModelsResponse>(link, away, pathname, engine !== undefined ? { engine: engineOf(engine) } : {})).data };
     const { catalog } = context.adapter;
     return { status: 200, body: { schemaVersion: 1, engines: engine !== undefined ? [await catalog.models(engineOf(engine))] : await catalog.allModels() } satisfies NativeBotModelsResponse };
   }
@@ -225,7 +234,6 @@ export async function serveNativeBots(
     if (botId !== undefined || owner !== undefined) {
       if (!botId || !owner || account !== undefined || fresh !== undefined)
         throw new RelayError("INVALID_ARGUMENT", "봇과 실행 PC의 활성 계정 사용량만 조회할 수 있습니다.");
-      const link = context.hosted?.link;
       if (!link || link.local) throw new RelayError("NOT_FOUND", "봇이 있는 PC에 연결할 수 없습니다.", 3, 404);
       if (link.deviceId === owner) {
         if (!context.store.bot(botId)) throw new RelayError("NOT_FOUND", "이 PC에 해당 봇이 없습니다.", 3, 404);
@@ -307,11 +315,15 @@ export async function serveNativeBots(
     return { status: 200, body: { schemaVersion: 1, resumed } satisfies RateLimitResumeResponse };
   }
   const [, id, action, scheduleId, scheduleAction] = match;
-  const link = context.hosted?.link, localOnly = query.localOnly === "1";
+  const localOnly = query.localOnly === "1";
   const { localOnly: _localOnly, owner, ...params } = query;
   if (localOnly && (!link || link.local)) throw new RelayError("NOT_FOUND", "중앙 채팅을 사용하는 PC가 아닙니다.", 3, 404);
   if (id && !localOnly && link && !link.local && (method === "GET" || owner) && !context.store.bot(id)) {
     return peerRequest(link, id, pathname, query, body);
+  }
+  if (!id && method === "POST" && away && !localOnly && link && !link.local) {
+    none(params, "봇 만들기");
+    return { status: 201, body: await peerCreate(link, away, pathname, body) };
   }
   if (owner && owner !== link?.deviceId) throw new RelayError("CONFLICT", "봇의 실행 PC가 바뀌었습니다. 목록을 다시 확인해 주세요.", 2, 409);
   query = params;
@@ -323,8 +335,9 @@ export async function serveNativeBots(
     if (method === "GET") {
       const data = await nativeBotList(context);
       if (localOnly) return { status: 200, body: { ...data, deviceId: link!.deviceId } };
-      const peers = await peerBots(link);
-      data.items.push(...peers.filter((bot) => !context.store.bot(bot.id)));
+      const peers = await peersOf(link);
+      data.items.push(...peers.bots.filter((bot) => !context.store.bot(bot.id)));
+      if (peers.pcs.length) Object.assign(data, { pcs: peers.pcs, ...(peers.here ? { pcName: peers.here } : {}) } satisfies Partial<NativeBotListResponse>);
       return { status: 200, body: data };
     }
     const bot = createNativeBot(context, parseNativeBotInput(body) as NativeBotInput);

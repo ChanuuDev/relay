@@ -4,7 +4,7 @@ import { ArrowUp, FolderOpen, Square, TriangleAlert } from "lucide-react";
 import { chatCommandName, chatCommandTokens, chatMentionTokens, chatTrigger, MAX_CHAT_ATTACHMENTS, NATIVE_BOT_ENGINE_LABELS, type ChatBotTarget, type ChatContext, type NativeBotEngine, type NativeBotLevel } from "@relay/core";
 import { touchScreen } from "../../lib/touch";
 import { useChat, type ChatAttachment, type ChatThread, type ChatTune } from "../../lib/chat";
-import { canConfigureBots, effortsOf, errorText, NATIVE_ADAPTER, useNativeBots } from "../../lib/native-bots";
+import { canConfigureBots, effortsOf, errorText, modelsKey, NATIVE_ADAPTER, useNativeBots } from "../../lib/native-bots";
 import { useSpaces } from "../../lib/chat-spaces";
 import { commandToken, fileToken, folderToken, insertToken, rememberCommand, withoutMention } from "../../lib/chat-complete";
 import { commandsKey, useChatCommands } from "../../lib/chat-commands";
@@ -326,7 +326,7 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
   }
   /** 모델을 바꾸면, 그 모델이 받지 않는 추론 강도는 풀어 둔다. */
   function pickModel(next: string | null) {
-    const listed = relayBot && useNativeBots.getState().models[relayBot.engine];
+    const listed = relayBot && useNativeBots.getState().models[modelsKey(relayBot.engine, relayBot.peer?.id)];
     const kept = Boolean(tune.effort && listed && effortsOf(listed, next ?? relayBot.model).includes(tune.effort));
     void pickTune({ model: next, effort: kept ? tune.effort : null });
   }

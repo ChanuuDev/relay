@@ -642,11 +642,11 @@ test("Relay 봇: 에이전트와 그 에이전트의 모델·추론 강도를 �
   await expect(answer.locator(":scope > .chat-reply .chat-prose")).toContainText("안티그래비티가 받은 말:", { timeout: 20_000 });
   await expect(chat.locator(".chat-bot", { hasText: BOT })).toContainText(BOT);
 
-  // 만든 뒤에는 에이전트를 바꿀 수 없고, 모델과 추론 강도는 바꿀 수 있다.
+  // 만든 뒤에도 에이전트·모델·추론 강도를 바꿀 수 있다.
   await chat.locator(".chat-bot", { hasText: BOT }).hover();
   await chat.locator('button[aria-label*="설정"]').first().click();
   await expect(settings(page).locator(".botset-head").getByRole("img", { name: "Antigravity" })).toBeVisible();
-  await expect(settings(page).getByRole("radiogroup", { name: "에이전트" })).toHaveCount(0);
+  await expect(settings(page).getByRole("radiogroup", { name: "에이전트" })).toBeVisible();
   await expect(settings(page).getByLabel("모델", { exact: true })).toHaveText(/Gemini Fake/, { timeout: 20_000 });
   await expect(settings(page).getByLabel("추론 강도")).toHaveText("높음 (high)");
   expect(errors).toEqual([]);

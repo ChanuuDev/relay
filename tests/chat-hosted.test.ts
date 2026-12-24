@@ -355,6 +355,46 @@ test("다른 PC 봇의 구독 사용량은 실행 PC에서만 읽는다", async 
   } finally { await owner.close(); await viewer.close(); }
 }, 60000);
 
+test("다른 PC에 봇을 만들고, 그 PC의 모델을 읽고 에이전트를 바꾼다", async () => {
+  // 보는 PC에는 쓸 수 있는 에이전트가 없다. 목록이 어느 PC의 것인지 드러난다.
+  const viewer = new HostedPc("central", { enabled: false }), owner = new HostedPc("central");
+  try {
+    await viewer.open();
+    await owner.open(viewer);
+    const native = "/api/v1/bots/native", at = `owner=${owner.service.deviceId}`;
+    const seen = await until(() => viewer.call(native), (data) => data.pcs?.length === 1, "다른 PC 연결");
+    expect(seen.engines.some((item: { ok: boolean }) => item.ok)).toBe(false);
+    expect(seen.pcs[0]).toMatchObject({ id: owner.service.deviceId, name: "두 번째 PC" });
+    expect(seen.pcs[0].engines.find((item: { engine: string }) => item.engine === "codex").ok).toBe(true);
+
+    // 만든 봇은 고른 PC에만 있다.
+    const { bot } = await viewer.call(`${native}?${at}`, { name: "원격 개발", engine: "claude", level: "work", projectPaths: [owner.dir] });
+    expect(bot.peer).toEqual({ id: owner.service.deviceId, name: "두 번째 PC", ready: true });
+    expect((await owner.call(native)).items.map((item: NativeBotView) => [item.id, item.projectPaths, item.peer])).toEqual([[bot.id, [owner.dir], undefined]]);
+    expect(existsSync(path.join(owner.dir, "bots", bot.id))).toBe(true);
+    expect(existsSync(path.join(viewer.dir, "bots", bot.id))).toBe(false);
+    expect((await viewer.call(native)).items.map((item: NativeBotView) => item.id)).toEqual([bot.id]);
+
+    // 모델 목록은 봇이 도는 PC의 것이다.
+    const [mine, theirs, direct] = await Promise.all([viewer.call(`${native}/engines?engine=claude`), viewer.call(`${native}/engines?engine=claude&${at}`), owner.call(`${native}/engines?engine=claude`)]);
+    expect(mine.engines[0].error).toContain("꺼져 있습니다");
+    expect(theirs).toEqual(direct);
+
+    // 에이전트와 모델을 바꾼다. 바꾸기 전에 달라질 도구를 그 PC에서 확인한다.
+    expect((await viewer.call(`${native}/inventory?${at}`, { action: "effective", botId: bot.id, engine: "codex" })).blocked).toEqual([]);
+    const changed = (await viewer.call(`${native}/${bot.id}?${at}`, { switchEngine: "codex", model: "gpt-test", effort: "high" })).bot;
+    expect(changed).toMatchObject({ engine: "codex", model: "gpt-test", effort: "high", peer: { id: owner.service.deviceId } });
+    expect((await owner.call(`${native}/${bot.id}`)).bot).toMatchObject({ engine: "codex", model: "gpt-test", effort: "high" });
+
+    // 도구 설치·배정은 넘기지 않고, 모르는 PC를 짚으면 어디에도 만들지 않는다.
+    expect((await viewer.raw(`${native}/inventory?${at}`, { action: "list" })).status).toBe(403);
+    expect((await viewer.raw(`${native}?owner=dev_unknown`, { name: "갈 곳 없음" })).status).toBe(404);
+    await owner.stop();
+    expect((await viewer.raw(`${native}?${at}`, { name: "꺼진 PC" })).status).toBe(404);
+    expect((await viewer.call(native)).items).toEqual([]);
+  } finally { await owner.close(); await viewer.close(); }
+}, 60000);
+
 test("기기 통합: 두 Relay에서 목록·설정·채팅과 Messenger 실행을 공유한다", async () => {
   const a = new HostedPc("central"), b = new HostedPc("central");
   try {

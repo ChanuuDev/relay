@@ -4,6 +4,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { goApp, openMobile, phone } from "./mobile-helpers";
 import { api, shot, useFakeAgents } from "./chat-helpers";
+import { peerPath, peerPaths } from "../src/remote/paths";
 import { binary, env, ready, spawnEnv } from "./web-helpers";
 
 // Bots 앱: 봇의 원본을 만들고, 성격의 두 영역·기억·스킬을 고치고, 봇이 스스로 고친 것(relay self)과 부딪힐 때를 본다.
@@ -519,4 +520,88 @@ test("Bots: 같은 엔진의 두 봇 중 한 봇의 사진만 저장하고, 지�
   await page.unroute("**/api/v1/bots/native");
   await app.getByRole("alert").getByRole("button", { name: "다시 시도" }).click();
   await expect(app.getByRole("alert")).toHaveCount(0);
+});
+
+test("Bots: 다른 PC를 골라 봇을 만들고, 그 PC의 모델과 폴더로 고친다", async ({ page }) => {
+  // 다른 PC와 중앙 서버 대신, 이 서버의 봇과 폴더를 다른 PC의 것처럼 돌려준다(중계 자체는 chat-hosted.test.ts가 본다).
+  const pc = { id: "dev-desk", name: "작업실 PC" }, native = "/api/v1/bots/native";
+  const root = path.join(env.dir, "먼 작업");
+  mkdirSync(path.join(root, "키오스크"), { recursive: true });
+  const here = (await api(native, { name: "이 PC 봇", level: "read" })).bot as Bot;
+  const { engines } = await api<{ engines: Array<{ engine: string }> }>(native);
+  const theirs = engines.map((item) => (item.engine === "claude" ? { ...item, ok: false, reason: "작업실 PC에 Claude Code가 없습니다." } : { ...item, ok: true, version: "9.9.9" }));
+  const away = (bot: Bot) => (bot.id === here.id ? bot : { ...bot, peer: { ...pc, ready: true } });
+  const asked: string[] = [];
+  let online = true;
+  await page.route((url) => url.pathname.startsWith(native), async (route) => {
+    const request = route.request(), url = new URL(request.url()), owner = url.searchParams.get("owner");
+    if (owner) { asked.push(`${request.method()} ${url.pathname.slice(native.length)}`); expect(owner).toBe(pc.id); url.searchParams.delete("owner"); }
+    if (url.pathname === `${native}/engines`) {
+      const engine = url.searchParams.get("engine")!, side = owner ? "작업실" : "이 PC";
+      return route.fulfill({ json: { schemaVersion: 1, engines: [{ engine, models: [{ id: owner ? "desk-model" : "here-model", label: `${side} 모델`, efforts: ["low", "high"] }], base: { label: `${side} 기본`, efforts: ["low"] } }] } });
+    }
+    if (url.pathname === `${native}/inventory` && owner) return route.fulfill({ json: { rows: [], blocked: [], warnings: [], digest: "" } });
+    const response = await route.fetch({ url: url.href });
+    const data = await response.json().catch(() => null);
+    if (url.pathname === native && request.method() === "GET") return route.fulfill({ response, json: { ...data, items: data.items.map(away), pcName: "거실 PC", pcs: online ? [{ ...pc, engines: theirs }] : [] } });
+    return route.fulfill({ response, json: data?.bot ? { ...data, bot: away(data.bot) } : data });
+  });
+  const places = { schemaVersion: 1, platform: "win32", separator: path.sep, home: root, places: [{ id: "home", label: "작업실 사용자", path: root }], drives: [] };
+  await page.route(`**/api/v1/pcs/${pc.id}/files/places`, (route) => route.fulfill({ json: places }));
+  await page.route((url) => url.pathname === "/api/v1/files" && (url.searchParams.get("path") ?? "").startsWith("peer:"), async (route) => {
+    const url = new URL(route.request().url()), target = peerPath(url.searchParams.get("path"))!;
+    expect(target.device).toBe(pc.id);
+    url.searchParams.set("path", target.path);
+    const response = await route.fetch({ url: url.href });
+    return route.fulfill({ response, json: peerPaths(await response.json(), pc.id) });
+  });
+
+  await ready(page);
+  const app = await openBots(page);
+  await app.getByRole("button", { name: "내 봇 추가" }).click();
+  const form = pane(page), choose = async (label: string, option: string | RegExp) => { await form.getByLabel(label, { exact: true }).click(); await page.getByRole("option", { name: option }).click(); };
+  const card = (name: string) => form.getByRole("radio", { name: new RegExp(name) });
+  await expect(form.getByLabel("실행 PC")).toHaveText("거실 PC (이 PC)");
+  await form.getByLabel("이름").fill("먼 개발 봇");
+  await choose("모델", "이 PC 모델");
+
+  // PC를 바꾸면 그 PC에서 쓸 수 있는 에이전트와 모델로 바뀌고, 앞 PC에서 고른 모델은 남지 않는다.
+  await choose("실행 PC", pc.name);
+  await expect(card("Claude Code")).toBeDisabled();
+  await expect(card("Claude Code")).toHaveAttribute("aria-checked", "false");
+  await expect(form.getByLabel("모델", { exact: true })).toHaveText("기본 (작업실 기본)");
+  await card("Codex").click();
+  await choose("모델", "작업실 모델");
+  await form.getByRole("button", { name: "폴더 고르기" }).click();
+  const picker = page.getByRole("dialog", { name: `${pc.name}의 프로젝트 폴더 고르기` });
+  await expect(picker.getByRole("navigation", { name: "위치" })).toContainText("작업실 사용자");
+  await picker.getByRole("option", { name: /키오스크/ }).click();
+  await expect(picker.locator(".folder-picker-target")).toHaveText(path.join(root, "키오스크"));
+  await picker.getByRole("button", { name: "이 폴더 고르기" }).click();
+  await shot(page, "bots-create-away");
+
+  // 고른 PC가 끊기면 이 PC에 대신 만들지 않는다.
+  const submit = form.getByRole("button", { name: "봇 만들기" });
+  online = false;
+  await expect(submit).toBeDisabled({ timeout: 12_000 });
+  await expect(form.getByLabel("실행 PC")).toHaveText(`${pc.name} · 연결 끊김`);
+  online = true;
+  await expect(submit).toBeEnabled({ timeout: 12_000 });
+  await submit.click();
+  await expect(form.locator(".botset-byline")).toContainText(pc.name);
+  expect(asked).toContain("POST ");
+  const made = (await listed()).find((bot) => bot.name === "먼 개발 봇") as Bot & { engine: string; model: string; projectPaths: string[] };
+  expect(made).toMatchObject({ engine: "codex", model: "desk-model", projectPaths: [path.join(root, "키오스크")] });
+
+  // 만든 뒤에도 그 PC의 모델과 에이전트로 바꾼다.
+  await expect(form.getByLabel("실행 PC")).toHaveCount(0);
+  await choose("추론 강도", /높음/);
+  await form.getByRole("button", { name: "저장", exact: true }).click();
+  await expect(form.getByRole("status").filter({ hasText: "저장했습니다" })).toBeVisible();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await card("Grok").click();
+  await expect(card("Grok")).toHaveAttribute("aria-checked", "true");
+  await form.getByRole("button", { name: "저장", exact: true }).click();
+  await expect.poll(async () => (await listed()).find((bot) => bot.id === made.id)).toMatchObject({ engine: "grok", model: null });
+  await shot(page, "bots-edit-away");
 });

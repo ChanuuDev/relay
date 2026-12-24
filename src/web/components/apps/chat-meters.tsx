@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { openApp } from "../../lib/app-intent";
 import { useChatUsage } from "../../lib/chat-usage";
 import { agentProvider, useChat } from "../../lib/chat";
-import { EFFORT_LABELS, effortsOf, errorText, mainRows, percent, usageRows, useNativeBots, type EngineAccountsView, type NativeBotEffort, type NativeBotEngine, type NativeBotView } from "../../lib/native-bots";
+import { EFFORT_LABELS, effortsOf, errorText, mainRows, modelsKey, percent, usageRows, useNativeBots, type EngineAccountsView, type NativeBotEffort, type NativeBotEngine, type NativeBotView } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
 import { browserMode } from "../../lib/browser-mode";
 import type { ChatFormatKind } from "./chat-editor";
@@ -20,16 +20,20 @@ const toneOf = (ratio: number) => (ratio >= 0.9 ? "high" : ratio >= 0.7 ? "warm"
 /** 공통 Select는 빈 값을 받지 않는다. 「봇 설정을 따름」을 이 값으로 바꿔 넘긴다(모델 이름이 될 수 없는 글자다). */
 const BASE = "*";
 
-/** 그 에이전트가 쓸 수 있는 모델. 아직 모르면 읽어 온다. */
-function useModels(engine: NativeBotEngine) {
-  const listed = useNativeBots((state) => state.models[engine]);
-  useEffect(() => { if (!useNativeBots.getState().models[engine]) void useNativeBots.getState().loadModels(engine); }, [engine]);
+/** 그 봇이 있는 PC에서 그 에이전트가 쓸 수 있는 모델. 아직 모르거나 앞서 읽지 못했으면 읽어 온다. */
+function useModels({ engine, peer }: NativeBotView) {
+  const pc = peer?.id, key = modelsKey(engine, pc);
+  const listed = useNativeBots((state) => state.models[key]);
+  useEffect(() => {
+    const held = useNativeBots.getState().models[key];
+    if (!held || held.error) void useNativeBots.getState().loadModels(engine, pc);
+  }, [key]);
   return listed;
 }
 
 /** 이 채팅의 모델. 그 에이전트가 쓸 수 있는 것만 고를 수 있고, 목록을 모르면 보이지 않는다. null은 봇 설정을 따른다. */
 export function ModelSelect({ bot, value, onChange, onClose }: { bot: NativeBotView; value: string | null; onChange: (value: string | null) => void; onClose: () => void }) {
-  const listed = useModels(bot.engine);
+  const listed = useModels(bot);
   const models = listed?.models ?? [];
   if (!models.length && !value) return null;
   const nameOf = (id: string) => models.find((item) => item.id === id)?.label ?? id;
@@ -46,7 +50,7 @@ export function ModelSelect({ bot, value, onChange, onClose }: { bot: NativeBotV
 
 /** 이 채팅의 추론 강도. 이 채팅의 모델이 받는 것만 고를 수 있고, 받는 것이 없으면 보이지 않는다. null은 봇 설정(봇과 다른 모델이면 그 모델의 기본값)을 따른다. */
 export function EffortSelect({ bot, model, value, onChange, onClose }: { bot: NativeBotView; model: string | null; value: NativeBotEffort | null; onChange: (value: NativeBotEffort | null) => void; onClose: () => void }) {
-  const listed = useModels(bot.engine);
+  const listed = useModels(bot);
   const own = model ?? bot.model;
   const efforts = listed ? effortsOf(listed, own) : [];
   if (!efforts.length && !value) return null;
@@ -139,7 +143,7 @@ export function ComposerMore({ bot, model, effort, onEffort, context, onFormat }
 
 /** 더보기 안의 추론 강도. 한눈에 보고 누르는 단추 한 줄이다. */
 function EffortRow({ bot, model, value, onChange }: { bot: NativeBotView; model: string | null; value: NativeBotEffort | null; onChange: (value: NativeBotEffort | null) => void }) {
-  const listed = useModels(bot.engine), own = model ?? bot.model;
+  const listed = useModels(bot), own = model ?? bot.model;
   const efforts = listed ? effortsOf(listed, own) : [];
   if (!efforts.length && !value) return null;
   const base = own === bot.model ? bot.effort : null;

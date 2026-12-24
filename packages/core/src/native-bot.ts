@@ -157,9 +157,14 @@ export type AgentUsageWindow = { label: string; ratio: number; resetsAt?: number
 export type AgentUsage = { engine: NativeBotEngine; plan?: string; windows: AgentUsageWindow[]; at: number; reason?: string; accountId?: string; accountLabel?: string };
 export type AgentUsageResponse = { schemaVersion: 1; usage: AgentUsage };
 
+/** 봇을 만들고 설정할 수 있는 다른 PC. engines는 그 PC의 에이전트 CLI 상태다. */
+export type NativeBotPc = { id: string; name: string; engines: NativeBotEngineStatus[] };
 export type NativeBotListResponse = {
   schemaVersion: 1;
   items: NativeBotView[];
+  /** 채팅 공유를 켜고 연결돼 있는 다른 PC와, 이 목록을 준 PC의 이름. 중앙 채팅을 쓰지 않거나 옛 PC면 생략한다. */
+  pcs?: NativeBotPc[];
+  pcName?: string;
   /** 에이전트 CLI들의 상태. */
   engines: NativeBotEngineStatus[];
   /** Claude Code의 마지막 실행이 알려 준 구독 한도와 로그인 종류(apiKeySource가 none이 아니면 API 요금으로 나간다). */

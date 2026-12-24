@@ -78,8 +78,8 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       // 서버 파일은 중앙 서버에만 있다.
       if (config.remote!.local && (explicitFiles || url.pathname === "/api/v1/files/transfer")) throw new RelayError("NOT_FOUND", "원격 서버를 쓰지 않습니다.", 3, 404);
       const rename = url.pathname === "/api/v1/devices/rename" && request.method === "POST";
-      // 연결된 PC의 목록과, 그 PC만 아는 스페이스의 실제 작업 폴더.
-      const pcsApi = /^\/api\/v1\/pcs(?:\/[A-Za-z0-9_-]{1,100}\/chats\/spaces)?$/.test(url.pathname) && request.method === "GET";
+      // 연결된 PC의 목록과, 그 PC만 아는 스페이스의 실제 작업 폴더, 그 PC에서 폴더를 고르기 시작할 자리.
+      const pcsApi = /^\/api\/v1\/pcs(?:\/[A-Za-z0-9_-]{1,100}\/(?:chats\/spaces|files\/places))?$/.test(url.pathname) && request.method === "GET";
       const dataApi = rename || indexApi || blueprintApi || /^\/api\/v1\/(sessions(?:\/[^/]+(?:\/(?:updates|children|chain|actions))?)?|notes(?:\/export|\/import|\/(?:images|files)(?:\/[0-9a-f]{64})?)?|calculator\/history|tasks|board|events|holidays(?:\/sync)?|activity(?:\/day)?)$/.test(url.pathname);
       if (!["GET", "POST", "PUT"].includes(request.method)) throw new RelayError("METHOD_NOT_ALLOWED", "지원하지 않는 HTTP 메서드입니다.", 2, 405);
       const chatImage = /^\/api\/v1\/chats\/uploads\/[a-f0-9]{32}$/.test(url.pathname);

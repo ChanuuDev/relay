@@ -14,7 +14,7 @@ import { OptionSelect as BotSelect } from "../ui/select";
 export { BotSelect };
 import { Textarea } from "../ui/textarea";
 import { providerIcon } from "../../lib/planner";
-import { EFFORT_LABELS, effortsOf, errorText, percent, rateUsage, useNativeBots, type NativeBotInput, type NativeBotView } from "../../lib/native-bots";
+import { EFFORT_LABELS, effortsOf, enginesOn, errorText, modelsKey, percent, rateUsage, useNativeBots, type NativeBotInput, type NativeBotView } from "../../lib/native-bots";
 import { ChatError } from "../../lib/chat";
 import { useSpaces } from "../../lib/chat-spaces";
 import { setStartup, useStartup } from "../../lib/startup";
@@ -24,6 +24,7 @@ import { SchedulePanel } from "./chat-bot-schedules";
 import { MemoryPanel, SkillsPanel, SoulPanel } from "./chat-bot-self";
 import { say } from "../../lib/feedback";
 import { useMobileApp } from "../../mobile/slots";
+import { browserMode } from "../../lib/browser-mode";
 import { BotAgentSummary } from "./bot-agent-summary";
 import { BotProfile, ProfileEditor } from "./bot-profile";
 import type { ProfileDraft } from "../../lib/native-bots";
@@ -56,6 +57,9 @@ const LEVEL_SHORT: Record<NativeBotLevel, string> = {
   work: "허락한 폴더에서 고치고 실행합니다",
   full: "에이전트의 도구를 그대로 쓰고 승인 없이 실행합니다",
 };
+
+/** 봇이 도는 다른 PC. 이 화면이 보는 PC의 봇이면 없다. */
+type Away = { id: string; name: string };
 
 const TOOL_RULE = /^[A-Za-z][A-Za-z0-9_]*(\([^()"'`]+\))?$/;
 
@@ -95,7 +99,11 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
   const loaded = useNativeBots((state) => state.engines !== null);
   const [picked, setPicked] = useState<NativeBotEngine>(EMPTY.engine);
   const engine = bot?.engine ?? picked;
-  const broken = useNativeBots((state) => bot?.peer ? !bot.peer.ready : state.engines?.find((item) => item.engine === engine)?.ok === false);
+  // 있는 봇은 봇이 있는 PC, 새 봇은 고른 PC에서 돈다.
+  const [place, setPlace] = useState<Away>();
+  const away: Away | undefined = editing ? bot?.peer : place;
+  const pc = away?.id;
+  const broken = useNativeBots((state) => bot?.peer ? !bot.peer.ready : enginesOn(state, pc)?.find((item) => item.engine === engine)?.ok === false);
   const wanted = target.mode === "edit" ? target.tab : undefined;
   const [tab, setTab] = useState<BotTab>(wanted ?? "settings");
   function pick(tabId: BotTab) {
@@ -106,7 +114,7 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
   useEffect(() => { if (!pane) void useNativeBots.getState().refresh(); }, [pane]);
   // 새 봇을 만들 때는 에이전트를 바꿔 볼 수 있으니 모두 읽어 둔다.
   const known = bot?.engine;
-  useEffect(() => { for (const item of editing ? (known ? [known] : []) : NATIVE_BOT_ENGINES) void useNativeBots.getState().loadModels(item); }, [editing, known]);
+  useEffect(() => { for (const item of editing ? (known ? [known] : []) : NATIVE_BOT_ENGINES) void useNativeBots.getState().loadModels(item, pc); }, [editing, known, pc]);
 
   const title = editing ? bot?.name ?? "봇 설정" : "새 Relay 봇";
   return <>
@@ -118,7 +126,7 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
       {pane ? <h2 className="botset-title" data-tooltip={title}>{title}</h2> : <Dialog.Title className="botset-title">{title}</Dialog.Title>}
       <div className="botset-byline">
         {!desktop && <img src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt={NATIVE_BOT_ENGINE_LABELS[engine]} width={14} height={14} />}
-        {NATIVE_BOT_ENGINE_LABELS[engine]}{bot?.peer && ` · ${bot.peer.name}`}
+        {NATIVE_BOT_ENGINE_LABELS[engine]}{away && ` · ${away.name}`}
         {bot && (bot.running > 0 ? <span className="botset-running"><i aria-hidden="true" />답하는 중</span> :
           <span className="botset-off">{!bot.enabled ? "꺼짐" : broken ? "사용 불가" : "대기 중"}</span>)}
       </div></div>
@@ -135,10 +143,10 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
         <button key={id} type="button" role="tab" id={`botset-tab-${id}`} aria-selected={tab === id} aria-controls={`botset-panel-${id}`} tabIndex={tab === id ? 0 : -1}
           onClick={() => pick(id)}><Icon aria-hidden="true" />{label}</button>)}
     </div>}
-    {!bot?.peer && <EngineNotice engine={engine} compact={desktop && editing && tab === "settings"} />}
+    <EngineNotice engine={engine} pc={pc} compact={desktop && editing && tab === "settings"} />
     {editing && !bot ? <div className="botset-body"><p className="botset-empty">{!loaded ? "불러오는 중…" : "이 봇을 찾을 수 없습니다. 지워졌을 수 있습니다."}</p></div>
       : bot?.peer && (tab === "skills" || tab === "connectors") ? <div className="botset-body"><p className="botset-empty">{bot.peer.name}에서 사용하는 {tab === "skills" ? "도구는" : "계정은"} 해당 PC의 Bots에서 관리하세요.</p></div>
-      : tab === "settings" ? <SettingsPanel bot={bot} engine={engine} onEngine={setPicked} onClose={onClose} onChanged={onChanged} pane={pane} desktop={desktop} profile={profile} setProfile={setProfile} saving={saving} setSaving={setSaving} pick={pick} />
+      : tab === "settings" ? <SettingsPanel bot={bot} engine={engine} onEngine={setPicked} away={away} onPlace={setPlace} onClose={onClose} onChanged={onChanged} pane={pane} desktop={desktop} profile={profile} setProfile={setProfile} saving={saving} setSaving={setSaving} pick={pick} />
       : tab === "soul" ? <SoulPanel bot={bot!} /> : tab === "memory" ? <MemoryPanel bot={bot!} /> : tab === "skills" ? <BotTools bot={bot!} manage={onSkills} legacy={<SkillsPanel bot={bot!} onManage={onSkills} />} />
       : tab === "materials" ? <MaterialsPanel bot={bot!} />
       : tab === "connectors" ? <ConnectorsPanel bot={bot!} />
@@ -146,16 +154,16 @@ function BotSettings({ target, onClose, onChanged, onOpenChat, onSkills, pane = 
   </>;
 }
 
-/** 에이전트 CLI의 상태와 한도. 쓸 수 없거나 API 요금으로 나가면 먼저 알린다. */
-function EngineNotice({ engine, compact }: { engine: NativeBotEngine; compact: boolean }) {
-  const cli = useNativeBots((state) => state.engines?.find((item) => item.engine === engine));
+/** 에이전트 CLI의 상태와 한도. 쓸 수 없거나 API 요금으로 나가면 먼저 알린다. 다른 PC(pc)는 CLI 상태만 안다. */
+function EngineNotice({ engine, pc, compact }: { engine: NativeBotEngine; pc?: string; compact: boolean }) {
+  const cli = useNativeBots((state) => enginesOn(state, pc)?.find((item) => item.engine === engine));
   const rate = useNativeBots((state) => state.rate);
   const apiKeySource = useNativeBots((state) => state.apiKeySource);
   if (!cli) return null;
   if (!cli.ok) return <div className="botset-notice" data-tone="warn" role="status"><AlertTriangle aria-hidden="true" />
     <span><b>{NATIVE_BOT_ENGINE_OBJECTS[engine]} 쓸 수 없습니다.</b> {cli.reason ?? "설치했는지 확인해 주세요."}</span></div>;
   // 한도와 로그인 종류는 Claude Code만 알려 준다.
-  if (engine !== "claude") return null;
+  if (pc || engine !== "claude") return null;
   const paid = Boolean(apiKeySource && apiKeySource !== "none");
   const usage = rateUsage(rate);
   // Claude Code는 자주 올라오므로 끝자리만 다른 판은 알리지 않는다. 앞 두 자리가 다르면 줄 모양이 달라졌을 수 있다.
@@ -229,7 +237,7 @@ function LineList({ id, items, onChange, placeholder, addLabel, max, check, icon
 }
 
 /** 봇에게 열어 줄 프로젝트 폴더. 경로를 적지 않고 파일 탐색기에서 고른다. */
-function FolderList({ id, items, onChange }: { id: string; items: string[]; onChange: (items: string[]) => void }) {
+function FolderList({ id, items, away, onChange }: { id: string; items: string[]; away?: Away; onChange: (items: string[]) => void }) {
   const [picking, setPicking] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const full = items.length >= MAX_NATIVE_BOT_PATHS;
@@ -242,11 +250,10 @@ function FolderList({ id, items, onChange }: { id: string; items: string[]; onCh
       <Button ref={buttonRef} id={id} type="button" variant="outline" size="sm" disabled={full} onClick={() => setPicking(true)}><FolderOpen aria-hidden="true" />{items.length ? "폴더 더 고르기" : "폴더 고르기"}</Button>
       {full && <span className="botset-line-empty">{MAX_NATIVE_BOT_PATHS}개까지 고를 수 있습니다.</span>}
     </div>
-    <FolderPickerDialog open={picking} title="프로젝트 폴더 고르기" taken={items} onPick={(path) => onChange([...items, path])} onClose={() => setPicking(false)} onCloseFocus={() => buttonRef.current?.focus()} />
+    <FolderPickerDialog key={away?.id} open={picking} title={away ? `${away.name}의 프로젝트 폴더 고르기` : "프로젝트 폴더 고르기"} pc={away} taken={items} onPick={(path) => onChange([...items, path])} onClose={() => setPicking(false)} onCloseFocus={() => buttonRef.current?.focus()} />
   </div>;
 }
 
-/** 봇을 돌릴 에이전트. 만들 때만 고른다. 고른 에이전트의 모델과 추론 강도를 그 아래에 이어 고른다(children). */
 /** 이 봇을 배치한 스페이스. 켜고 끄면 바로 그 스페이스의 배치를 바꾼다(아래 「저장」과는 따로다). 스페이스가 없는 저장소에서는 보이지 않는다. */
 function PlacementCard({ bot }: { bot: NativeBotView }) {
   const supported = useSpaces((state) => state.supported);
@@ -286,8 +293,26 @@ function PlacementCard({ bot }: { bot: NativeBotView }) {
   </section>;
 }
 
-function EngineCards({ value, onChange, children }: { value: NativeBotEngine; onChange: (engine: NativeBotEngine) => void; children: ReactNode }) {
-  const engines = useNativeBots((state) => state.engines);
+/** 새 봇을 만들 PC. 함께 쓰는 PC가 연결돼 있을 때만 보인다. 봇의 기억과 폴더가 그 PC에 있으므로 만든 뒤에는 옮기지 못한다. */
+function PlaceCard({ value, onChange }: { value?: Away; onChange: (place?: Away) => void }) {
+  const pcs = useNativeBots((state) => state.pcs);
+  const here = useNativeBots((state) => state.pcName);
+  if (!pcs.length && !value) return null;
+  const lost = value && !pcs.some((item) => item.id === value.id);
+  return <section className="botset-card">
+    <Row label="실행 PC" hint="봇이 일할 PC입니다. 만든 뒤에는 바꿀 수 없습니다" htmlFor="botset-pc">
+      <BotSelect id="botset-pc" value={value?.id ?? ""} onChange={(id) => { const next = pcs.find((item) => item.id === id); onChange(next && { id: next.id, name: next.name }); }} options={[
+        { value: "", label: browserMode ? here ?? "지금 보는 PC" : here ? `${here} (이 PC)` : "이 PC" },
+        ...pcs.map((item) => ({ value: item.id, label: item.name })),
+        ...(lost ? [{ value: value.id, label: `${value.name} · 연결 끊김`, disabled: true }] : []),
+      ]} />
+    </Row>
+  </section>;
+}
+
+/** 봇을 돌릴 에이전트. 고른 에이전트의 모델과 추론 강도를 그 아래에 이어 고른다(children). 상태는 봇이 도는 PC(pc)의 것이다. */
+function EngineCards({ value, pc, onChange, children }: { value: NativeBotEngine; pc?: string; onChange: (engine: NativeBotEngine) => void; children: ReactNode }) {
+  const engines = useNativeBots((state) => enginesOn(state, pc));
   return <section className="botset-card" aria-labelledby="botset-engine-label">
     <div className="botset-section-head"><h3 id="botset-engine-label">에이전트</h3></div>
     <div className="botset-engines" role="radiogroup" aria-labelledby="botset-engine-label">
@@ -309,11 +334,11 @@ function EngineCards({ value, onChange, children }: { value: NativeBotEngine; on
 const CUSTOM = "\u0000custom";
 
 /** 모델과 추론 강도. 고를 수 있는 것은 에이전트가 알려 준 목록이고, 추론 강도는 고른 모델이 받는 것만 보인다. */
-function ModelFields({ engine, model, effort, onChange }: { engine: NativeBotEngine; model: string; effort: NativeBotEffort | ""; onChange: (patch: { model?: string; effort?: NativeBotEffort | "" }) => void }) {
-  const listed = useNativeBots((state) => state.models[engine]);
+function ModelFields({ engine, pc, model, effort, onChange }: { engine: NativeBotEngine; pc?: string; model: string; effort: NativeBotEffort | ""; onChange: (patch: { model?: string; effort?: NativeBotEffort | "" }) => void }) {
+  const listed = useNativeBots((state) => state.models[modelsKey(engine, pc)]);
   const loading = !listed;
   const [typing, setTyping] = useState(false);
-  useEffect(() => setTyping(false), [engine]);
+  useEffect(() => setTyping(false), [engine, pc]);
   const models = listed?.models ?? [];
   const known = models.find((item) => item.id === model);
   const effortsFor = (id: string) => effortsOf(listed, id);
@@ -366,8 +391,9 @@ function McpCard({ value, level, onChange }: { value: string; level: NativeBotLe
   </Collapsible>;
 }
 
-function SettingsPanel({ bot, engine: initialEngine, onEngine, onClose, onChanged, pane, desktop, profile, setProfile, saving, setSaving, pick }: {
+function SettingsPanel({ bot, engine: initialEngine, onEngine, away, onPlace, onClose, onChanged, pane, desktop, profile, setProfile, saving, setSaving, pick }: {
   desktop: boolean; profile?: ProfileDraft; setProfile(value?: ProfileDraft): void; saving: boolean; setSaving(value: boolean): void; pick(tab: BotTab): void;
+  away?: Away; onPlace: (place?: Away) => void;
   bot?: NativeBotView; engine: NativeBotEngine; onEngine: (engine: NativeBotEngine) => void; onClose: () => void; onChanged?: (bot: NativeBotView, what: "created" | "removed") => void; pane: boolean }) {
   const initial = useMemo(() => (bot ? draftOf(bot) : EMPTY), [bot]);
   const [draft, setDraft] = useState<Draft>(initial);
@@ -390,20 +416,29 @@ function SettingsPanel({ bot, engine: initialEngine, onEngine, onClose, onChange
 
   const set = (patch: Partial<Draft>) => { setDraft((current) => ({ ...current, ...patch })); setProblem(null); };
 
-  const status = useNativeBots((state) => state.engines?.find((item) => item.engine === engine));
-  const firstUsable = useNativeBots((state) => state.engines?.find((item) => item.ok)?.engine);
-  const ready = draft.name.trim().length > 0 && !saving && !conflict && (bot ? dirty : status?.ok !== false);
+  const pc = away?.id;
+  const status = useNativeBots((state) => enginesOn(state, pc)?.find((item) => item.engine === engine));
+  const firstUsable = useNativeBots((state) => enginesOn(state, pc)?.find((item) => item.ok)?.engine);
+  // 고른 PC의 연결이 끊기면 만들지 않는다. 이 PC에 대신 만들지도 않는다.
+  const lost = useNativeBots((state) => Boolean(!bot && pc && !state.pcs.some((item) => item.id === pc)));
+  const ready = draft.name.trim().length > 0 && !saving && !conflict && (bot ? dirty : !lost && status?.ok !== false);
   const features = NATIVE_BOT_ENGINE_FEATURES[engine];
   const note = nativeBotEngineNote(engine, draft.level);
   // 모델과 추론 강도는 에이전트마다 다르다. 에이전트를 바꾸면 기본값으로 돌린다.
   const pickEngine = async (next: NativeBotEngine) => {
     if (next === engine) return;
     if (bot && !await reviewSwitch(bot,engine,next,"봇 기본 설정")) return;
-    void useNativeBots.getState().loadModels(next);
+    void useNativeBots.getState().loadModels(next, pc);
     onEngine(next);
     set({ engine: next, model: "", effort: "", ...(NATIVE_BOT_ENGINE_FEATURES[next].ask ? {} : { ask: false }), ...(bot ? { allowedTools: [] } : {}) });
   };
-  // 처음 고른 에이전트를 이 PC에서 쓸 수 없으면 쓸 수 있는 것으로 시작한다.
+  // 모델과 폴더는 PC마다 다르다. PC를 바꾸면 비우고 그 PC의 것으로 다시 고른다.
+  const pickPlace = (next?: Away) => {
+    if (next?.id === pc) return;
+    onPlace(next);
+    set({ model: "", effort: "", projectPaths: [] });
+  };
+  // 처음 고른 에이전트를 그 PC에서 쓸 수 없으면 쓸 수 있는 것으로 시작한다.
   useEffect(() => { if (!bot && status?.ok === false && firstUsable) pickEngine(firstUsable); });
 
   async function submit(event: { preventDefault(): void }) {
@@ -418,7 +453,7 @@ function SettingsPanel({ bot, engine: initialEngine, onEngine, onClose, onChange
         const next = draftOf(stored);
         setBase(next); setDraft(next); setProfile(undefined); setSaved(true);
       } else {
-        const created = await useNativeBots.getState().create({ ...inputOf(draft), engine, profile });
+        const created = await useNativeBots.getState().create({ ...inputOf(draft), engine, profile }, pc);
         if (created.profileError) say(created.profileError);
         onChanged?.(created, "created"); onClose();
       }
@@ -429,13 +464,13 @@ function SettingsPanel({ bot, engine: initialEngine, onEngine, onClose, onChange
     try { await useNativeBots.getState().remove(bot.id, purge); onChanged?.(bot, "removed"); onClose(); } catch (error) { setProblem(errorText(error)); }
   }
 
-  const models = <ModelFields engine={engine} model={draft.model} effort={draft.effort} onChange={set} />;
+  const models = <ModelFields engine={engine} pc={pc} model={draft.model} effort={draft.effort} onChange={set} />;
 
   return <form className="botset-body" id="botset-panel-settings" role={bot ? "tabpanel" : undefined} aria-labelledby={bot ? "botset-tab-settings" : undefined} onSubmit={(event) => void submit(event)}>
     <div className="botset-scroll botset-config" inert={saving}>
     <div className="botset-fields">
-    {bot?.peer ? <p className="botset-engine-note">{bot.peer.name}에서 {NATIVE_BOT_ENGINE_LABELS[engine]}{bot.model ? ` · ${bot.model}` : ""} 사용 중입니다. 기본 엔진과 모델은 해당 PC에서 변경하세요.</p>
-      : <EngineCards value={engine} onChange={pickEngine}>{models}</EngineCards>}
+    {!bot && <PlaceCard value={away} onChange={pickPlace} />}
+    <EngineCards value={engine} pc={pc} onChange={pickEngine}>{models}</EngineCards>
     <section className="botset-card botset-basic">
       {desktop && <div className="botset-section-head"><h3>기본 정보</h3>
         {bot && <span className="bots-switch">{draft.enabled ? "사용 중" : "꺼짐"}<label className="planner-switch"><input type="checkbox" role="switch" checked={draft.enabled} aria-label="봇 켜기" onChange={(event) => set({ enabled: event.target.checked })} /><span aria-hidden="true" /></label></span>}
@@ -464,14 +499,13 @@ function SettingsPanel({ bot, engine: initialEngine, onEngine, onClose, onChange
         })}
       </div>
       {desktop && <p className="botset-level-hint">{LEVEL_SHORT[draft.level]}</p>}
-      {draft.level === "full" && <p className="botset-level-hint"><AlertTriangle aria-hidden="true" />{bot?.peer?.name ?? "이 PC"}에서 내가 할 수 있는 일을 모두 할 수 있습니다. 믿고 맡길 일에만 쓰세요.</p>}
+      {draft.level === "full" && <p className="botset-level-hint"><AlertTriangle aria-hidden="true" />{away?.name ?? "이 PC"}에서 내가 할 수 있는 일을 모두 할 수 있습니다. 믿고 맡길 일에만 쓰세요.</p>}
       {note && <p className="botset-engine-note"><Info aria-hidden="true" />{note}</p>}
       {draft.level !== "full" && nativeBotCanAsk(engine, draft.level) && <Row label="화면에서 허락받기" hint={engine === "codex" ? "샌드박스 밖에서 실행하려는 명령만 한 번씩 묻습니다" : undefined}>
         <label className="planner-switch"><input type="checkbox" role="switch" checked={draft.ask} aria-label="화면에서 허락받기" onChange={(event) => set({ ask: event.target.checked })} /><span aria-hidden="true" /></label>
       </Row>}
       <Row label="프로젝트 폴더">
-        {bot?.peer ? <span className="botset-engine-note">{draft.projectPaths.join(" · ") || "등록된 폴더 없음"} · 폴더 변경은 {bot.peer.name}에서 할 수 있습니다.</span>
-          : <FolderList id="botset-folders" items={draft.projectPaths} onChange={(projectPaths) => set({ projectPaths })} />}
+        <FolderList id="botset-folders" items={draft.projectPaths} away={away} onChange={(projectPaths) => set({ projectPaths })} />
       </Row>
       {draft.level === "work" && features.rules && <Row label="허락한 명령" hint="curl·powershell을 허락하면 「전체 액세스」와 같습니다" htmlFor="botset-tools">
         <LineList id="botset-tools" items={draft.allowedTools} onChange={(allowedTools) => set({ allowedTools })} placeholder="Bash(git status *)" addLabel="허락한 명령" max={MAX_NATIVE_BOT_TOOLS} icon={SquareTerminal}
@@ -483,7 +517,7 @@ function SettingsPanel({ bot, engine: initialEngine, onEngine, onClose, onChange
 
     {bot && <PlacementCard bot={bot} />}
 
-    {!bot?.peer && <StartupCard />}
+    {!away && <StartupCard />}
     {bot && <p className="botset-home" data-tooltip={bot.home}><FolderOpen aria-hidden="true" /><span>집 폴더</span><code>{bot.home}</code></p>}
     </div>
     {bot && !bot.peer && desktop && <BotAgentSummary bot={bot} pick={pick} />}

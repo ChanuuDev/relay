@@ -187,7 +187,8 @@ test("다른 PC의 파일은 그 PC로 중계하고 경로에 출처를 남긴�
   // 그 PC의 이름과 실제 작업 폴더. 다른 사이트에서 부르면 막고, 그 밖의 PC 채팅 경로는 중계하지 않는다.
   expect((await request("/api/v1/pcs")).status).toBe(200);
   expect((await request("/api/v1/pcs/dev-other/chats/spaces")).status).toBe(200);
-  expect(received.slice(sent).map((item) => item.route)).toEqual(["/api/v1/pcs", "/api/v1/pcs/dev-other/chats/spaces"]);
+  expect((await request("/api/v1/pcs/dev-other/files/places")).status).toBe(200);
+  expect(received.slice(sent).map((item) => item.route)).toEqual(["/api/v1/pcs", "/api/v1/pcs/dev-other/chats/spaces", "/api/v1/pcs/dev-other/files/places"]);
   expect((await request("/api/v1/pcs", undefined, { "sec-fetch-site": "cross-site" })).status).toBe(403);
   expect(await (await request("/api/v1/pcs/dev-other/chats")).json()).toEqual({ local: true });
 });

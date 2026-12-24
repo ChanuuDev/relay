@@ -32,7 +32,7 @@ import type { Catalog, Op, Proposal } from "../../../bots/native/inventory";
 import type { Effective } from "../../../bots/native/inventory-run";
 import type { Kind, Origin, Tool } from "../../../bots/native/inventory-scan";
 import type { InventoryRequest } from "../../../bots/native/inventory-api";
-import { request, errorText, useNativeBots, type NativeBotView } from "../../lib/native-bots";
+import { request, errorText, onPc, useNativeBots, type NativeBotView } from "../../lib/native-bots";
 import { providerIcon } from "../../lib/planner";
 import { openApp } from "../../lib/app-intent";
 import { Window } from "../desktop/window";
@@ -96,7 +96,7 @@ function InventoryLoading({ label }: { label: string }) {
   );
 }
 
-const call = <T,>(input: InventoryRequest) => request<T>("/api/v1/bots/native/inventory", input);
+const call = <T,>(input: InventoryRequest, pc?: string) => request<T>(onPc("/api/v1/bots/native/inventory", pc), input);
 const engineNames = { ...NATIVE_BOT_ENGINE_LABELS, pc: "이 PC", relay: "Relay" };
 const sources: Origin[] = ["codex", "claude", "antigravity", "pc", "relay", "grok"];
 const kindNames = { skill: "스킬", mcp: "MCP", cli: "CLI" };
@@ -120,12 +120,12 @@ function draftFor(data: Data, bot?: NativeBotView) {
 }
 const includes = (t: Tool, text: string) =>
   [t.name, t.description, t.origin, engineNames[t.engine]].join(" ").toLowerCase().includes(text.trim().toLowerCase());
-const effective = (botId: string, engine: NativeBotEngine) => call<Effective>({ action: "effective", botId, engine });
+const effective = (botId: string, engine: NativeBotEngine, pc?: string) => call<Effective>({ action: "effective", botId, engine }, pc);
 
 export async function reviewSwitch(bot: NativeBotView | undefined, from: NativeBotEngine, to: NativeBotEngine, scope: string) {
   if (!bot || from === to) return true;
   try {
-    const [before, after] = await Promise.all([effective(bot.id, from), effective(bot.id, to)]);
+    const [before, after] = await Promise.all([effective(bot.id, from, bot.peer?.id), effective(bot.id, to, bot.peer?.id)]);
     if (after.blocked.length) {
       window.alert("전환할 수 없습니다.\n" + after.blocked.join("\n"));
       return false;
