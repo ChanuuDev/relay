@@ -1,8 +1,8 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowRight, ChevronDown, ChevronUp, Columns2, Ellipsis, FileQuestion, FileWarning, FolderGit2, ImageOff, Rows2, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Columns2, Ellipsis, FileQuestion, FileWarning, FolderGit2, ImageOff, Rows2, SlidersHorizontal } from "lucide-react";
 import type { GitEncoding, GitEol, GitSide } from "@relay/core";
 import { contentUrl, fileType, formatSize } from "../../lib/files";
-import { blobUrl, fileAt, folderOf, nameOf, useGit, useGitContent, type GitContent, type GitFile } from "../../lib/git";
+import { blobUrl, fileAt, folderOf, nameOf, useGit, useGitContent, WORK, type GitContent, type GitFile, type Versions } from "../../lib/git";
 import { CHANGES } from "../../lib/git-rows";
 import { useDarkScreen } from "../../lib/theme";
 import { GitFileInfo } from "../../mobile/screens/git";
@@ -21,13 +21,18 @@ const EOLS: Record<GitEol, string> = { lf: "LF", crlf: "CRLF", mixed: "LF와 CRL
 /** step은 옮겼으면 true, 이 파일에서 더 갈 곳이 없으면 false다. */
 export type FilePaneHandle = { step(to: 1 | -1): boolean; focus(): void; /** 글을 비교하고 있을 때만 찾기를 열고 true */ find(): boolean };
 
-export function GitFilePane({ repo, file, head, start, actions, onStep, onMenu, ref }: {
-  repo: string; file: GitFile; head: string | null; start: { at: 0 | -1; focus: boolean };
+/** 비교하는 두 쪽의 이름. 앞이 왼쪽(옛것)이다. */
+type Names = readonly [before: string, after: string];
+
+export function GitFilePane({ repo, file, versions, names, start, actions, onStep, onMenu, onBack, ref }: {
+  repo: string; file: GitFile; versions: Versions; names: Names; start: { at: 0 | -1; focus: boolean };
   /** 휴대폰의 오른쪽 패널에 둘 일. 데스크톱이면 null이고 머리줄의 단추가 대신한다. */
   actions: MenuEntry[] | null;
-  onStep: (to: 1 | -1) => void; onMenu: (file: GitFile, anchor: HTMLElement, x: number, y: number) => void; ref?: Ref<FilePaneHandle>;
+  onStep: (to: 1 | -1) => void; onMenu: (file: GitFile, anchor: HTMLElement, x: number, y: number) => void;
+  /** 비교를 덮어 연 화면이면 그 화면으로 돌아간다. */
+  onBack?: () => void; ref?: Ref<FilePaneHandle>;
 }) {
-  const mobile = actions !== null, saved = useGit((state) => state.look), phoneWrap = useGit((state) => state.phoneWrap), look = mobile ? { ...saved, softWraps: phoneWrap } : saved, dark = useDarkScreen(), content = useGitContent(repo, file, head), data = content.data;
+  const mobile = actions !== null, saved = useGit((state) => state.look), phoneWrap = useGit((state) => state.phoneWrap), look = mobile ? { ...saved, softWraps: phoneWrap } : saved, dark = useDarkScreen(), content = useGitContent(repo, file, versions), data = content.data;
   const box = useRef<HTMLDivElement>(null), diff = useRef<DiffHandle>(null), [narrow, setNarrow] = useState(false), [count, setCount] = useState<number | null>(null);
   useLayoutEffect(() => {
     const el = box.current!, watch = new ResizeObserver(() => setNarrow(el.clientWidth < NARROW));
@@ -41,10 +46,13 @@ export function GitFilePane({ repo, file, head, start, actions, onStep, onMenu, 
   const text = data ? textsOf(data) : null, whole = text !== null && text.only;
   const shown: DiffLook = { ...look, mode: narrow || whole ? "unified" : look.mode };
   const name = nameOf(file.file), folder = folderOf(file.file), type = fileType({ name, kind: file.special ? "directory" : "file" }), now = data && [data.after, data.before].find((side) => side.kind === "text"), encoding = now?.encoding;
+  // 지금 파일은 고치는 중에도 보던 자리를 지키며 잇고, 커밋이 다르면 처음부터 그린다.
+  const identity = versions.after === WORK ? file.file : `${versions.before}:${versions.after}:${file.file}`;
   const amount = whole ? (data!.before.kind === "none" ? "새 파일" : "지운 파일") : text && count !== null ? `변경 ${count}곳` : "";
 
   return <section ref={box} className="git-file" aria-label={`${name} 비교`}>
     <header className="git-file-head">
+      {onBack && !mobile && <Button type="button" variant="ghost" size="icon-xs" className="git-back" aria-label="커밋 목록으로 돌아가기" title="커밋 목록으로 돌아가기 (Esc)" onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>}
       <type.icon className="files-icon" data-tone={type.tone} aria-hidden="true" />
       <span className="git-file-name" data-tooltip={file.oldFile ? `${file.oldFile} → ${file.file}` : file.file}><strong>{name}</strong>{folder && <small><PathText path={folder} /></small>}</span>
       {encoding && encoding !== "utf-8" && <span className="git-tag" data-tooltip="파일의 글자 인코딩">{ENCODINGS[encoding]}</span>}
@@ -64,9 +72,9 @@ export function GitFilePane({ repo, file, head, start, actions, onStep, onMenu, 
         </GitNotice>
         : content.error && !data ? <GitTrouble error={content.error} path={repo} onRetry={() => void content.refetch()} />
         : !data ? <GitWait>파일을 읽고 있습니다</GitWait>
-        : text ? <DiffView key={file.file} ref={diff} name={file.file} before={text.before} after={text.after} look={shown} dark={dark} compact={mobile} start={start} onChanges={setCount}
-            titles={whole || mobile ? undefined : [file.oldFile && !text.only ? `커밋된 글 · ${file.oldFile}` : "커밋된 글", "지금 파일"]} />
-        : <Other key={file.file} repo={repo} file={file} content={data} />}
+        : text ? <DiffView key={identity} ref={diff} name={file.file} names={names} before={text.before} after={text.after} look={shown} dark={dark} compact={mobile} start={start} onChanges={setCount}
+            titles={whole || mobile ? undefined : [file.oldFile && !text.only ? `${names[0]} · ${file.oldFile}` : names[0], names[1]]} />
+        : <Other key={identity} repo={repo} file={file} content={data} names={names} />}
     </div>
     {actions && <>
       <footer className="git-steps"><button type="button" onClick={() => onStep(-1)}><ChevronUp aria-hidden="true" />이전 변경</button><button type="button" onClick={() => onStep(1)}>다음 변경<ChevronDown aria-hidden="true" /></button></footer>
@@ -121,13 +129,13 @@ function LookMenu({ look, set }: { look: DiffLook; set: (next: Partial<DiffLook>
 }
 
 /** 글이 아니거나 글은 그대로인 파일. 무엇이 달라졌는지 두 칸으로 견준다. */
-function Other({ repo, file, content: { before, after } }: { repo: string; file: GitFile; content: GitContent }) {
+function Other({ repo, file, names, content: { before, after } }: { repo: string; file: GitFile; names: Names; content: GitContent }) {
   const sides = [before, after] as const, has = (kind: GitSide["kind"]) => sides.some((side) => side.kind === kind);
-  if (has("image")) return <Pictures repo={repo} file={file} sides={sides} />;
+  if (has("image")) return <Pictures repo={repo} file={file} sides={sides} names={names} />;
   if (before.kind === "text" && after.kind === "text") {
     const eol = before.eol !== after.eol, encoding = before.encoding !== after.encoding;
-    if (eol || encoding) return <Pair title={`${eol && encoding ? "줄바꿈과 인코딩" : eol ? "줄바꿈" : "인코딩"}만 바뀌었습니다`} about="글은 그대로입니다." cells={sides.map((side) => side.kind === "text" ? [EOLS[side.eol], ENCODINGS[side.encoding]].join(" · ") : "")} />;
-    if (file.oldFile) return <Pair title="이름만 바뀌었습니다" about="내용은 그대로입니다." cells={[file.oldFile, file.file]} />;
+    if (eol || encoding) return <Pair names={names} title={`${eol && encoding ? "줄바꿈과 인코딩" : eol ? "줄바꿈" : "인코딩"}만 바뀌었습니다`} about="글은 그대로입니다." cells={sides.map((side) => side.kind === "text" ? [EOLS[side.eol], ENCODINGS[side.encoding]].join(" · ") : "")} />;
+    if (file.oldFile) return <Pair names={names} title="이름만 바뀌었습니다" about="내용은 그대로입니다." cells={[file.oldFile, file.file]} />;
     return <GitNotice icon={<FileQuestion />} title="글은 그대로입니다"><p>파일 권한처럼 글이 아닌 것만 바뀌었습니다.</p></GitNotice>;
   }
   if (!has("submodule") && !has("link") && before.kind === "none" && after.kind === "none") return <GitNotice icon={<FileQuestion />} title="파일이 없습니다"><p>그 사이에 지워졌거나 옮겨졌습니다.</p></GitNotice>;
@@ -136,7 +144,7 @@ function Other({ repo, file, content: { before, after } }: { repo: string; file:
     : has("lfs") ? ["내용을 비교할 수 없는 파일입니다", "Git LFS로 따로 보관하는 파일입니다."]
     : has("large") ? ["5MB가 넘어 비교를 열지 않았습니다", "파일 메뉴의 「파일 열기」로 볼 수 있습니다."]
     : ["내용을 비교할 수 없는 파일입니다", ""];
-  return <Pair title={title!} about={about!} cells={sides.map(cellOf)} />;
+  return <Pair names={names} title={title!} about={about!} cells={sides.map(cellOf)} />;
 }
 
 function cellOf(side: GitSide): string {
@@ -147,19 +155,19 @@ function cellOf(side: GitSide): string {
   return formatSize(side.size);
 }
 
-function Pair({ title, about, cells }: { title: string; about: string; cells: string[] }) {
+function Pair({ title, about, cells, names }: { title: string; about: string; cells: string[]; names: Names }) {
   return <GitNotice icon={<FileWarning />} title={title}>{about && <p>{about}</p>}
-    <dl className="git-pair"><div><dt>커밋된 파일</dt><dd>{cells[0]}</dd></div><ArrowRight aria-hidden="true" /><div><dt>지금 파일</dt><dd>{cells[1]}</dd></div></dl>
+    <dl className="git-pair"><div><dt>{names[0]}</dt><dd>{cells[0]}</dd></div><ArrowRight aria-hidden="true" /><div><dt>{names[1]}</dt><dd>{cells[1]}</dd></div></dl>
   </GitNotice>;
 }
 
 /** 두 그림을 나란히. 투명한 부분은 바둑판으로 보인다. */
-function Pictures({ repo, file, sides }: { repo: string; file: GitFile; sides: readonly [GitSide, GitSide] }) {
+function Pictures({ repo, file, sides, names }: { repo: string; file: GitFile; sides: readonly [GitSide, GitSide]; names: Names }) {
   return <div className="git-pictures">{sides.map((side, i) => {
-    const label = i === 0 ? "커밋된 그림" : "지금 그림";
+    const label = names[i]!;
     // 작업 파일은 주소가 그대로면 브라우저가 앞의 그림을 다시 쓴다. 바뀐 때를 붙여 새로 받게 한다(서버는 이 값을 보지 않는다).
     const src = side.kind !== "image" ? null : side.blob ? blobUrl(repo, side.blob, side.type) : `${contentUrl(fileAt(repo, file.file))}&at=${encodeURIComponent(file.stamp)}`;
-    return <Picture key={`${label}:${src}`} label={label} src={src} about={cellOf(side)} name={i === 0 ? file.oldFile ?? file.file : file.file} />;
+    return <Picture key={`${i}:${src}`} label={label} src={src} about={cellOf(side)} name={i === 0 ? file.oldFile ?? file.file : file.file} />;
   })}</div>;
 }
 function Picture({ label, src, about, name }: { label: string; src: string | null; about: string; name: string }) {

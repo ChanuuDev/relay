@@ -11,6 +11,7 @@ export const win = '.window[data-window="git"]';
 export const row = (page: Page, file: string) => page.locator(`${win} .git-row[data-file="${file}"]`);
 export const picked = (page: Page) => page.locator(`${win} .git-row[aria-selected="true"]`);
 export const count = (page: Page) => page.locator(`${win} .git-file-count`);
+export const commitRow = (page: Page, subject: string) => page.locator(`${win} .git-commit-row`, { hasText: subject });
 export const git = (root: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", ...args], { cwd: root, encoding: "utf8", windowsHide: true });
 
 /** 한 가지 색으로 채운 그림 */
@@ -29,6 +30,28 @@ export function sample() {
   git(root, "init", "-q", "-b", "main"); git(root, "config", "core.autocrlf", "false"); git(root, "add", "-A"); git(root, "commit", "-q", "-m", "처음");
   put("assets/logo.png", png(32, 16)); put("data/lines.txt", "하나\r\n둘\r\n"); put("data/table.bin", Buffer.from([0, 1, 2, 3, 4])); renameSync(path.join(root, "docs/old.md"), path.join(root, "docs/new.md")); put("src/a.ts", "const a = 1;\nconst b = 3;\n"); put("src/many.ts", many(edited)); put("새 글.txt", "첫 줄\n");
   return { root, put };
+}
+
+/** 갈라졌다 합친 브랜치, 이름을 바꾼 파일, 태그가 든 저장소. 그 위에 다른 파일을 고친 커밋이 rest개 있고, 작업 폴더는 깨끗하다. */
+export function past(rest = 40) {
+  const root = path.join(realpathSync(env.dir), "past"), start = Math.floor(Date.now() / 1000) - 40 * 86_400, stream: string[] = [];
+  let mark = 0;
+  const data = (text: string) => `data ${Buffer.byteLength(text)}\n${text}\n`, put = (file: string, text: string) => `M 100644 inline ${file}\n${data(text)}`;
+  const commit = (branch: string, message: string, parents: number[], ...edits: string[]) => {
+    mark += 1;
+    stream.push(`commit refs/heads/${branch}\nmark :${mark}\ncommitter ${branch === "main" ? "김하나" : "이두리"} <sample@example.invalid> ${start + mark * 3600} +0900\n${data(message)}${parents.map((parent, at) => `${at ? "merge" : "from"} :${parent}\n`).join("")}${edits.join("")}\n`);
+    return mark;
+  };
+  const search = (edit = "") => Array.from({ length: 24 }, (_, i) => `export const find${i} = ${i};${i === 5 ? edit : ""}`).join("\n") + "\n";
+  const first = commit("main", "처음", [], put("README.md", "# 견본\n"), put("src/search.ts", search())), side = commit("feature/search", "찾기에 강조를 추가", [first], put("src/search.ts", search(" // 강조")));
+  const main = commit("main", "설명을 고침", [first], put("README.md", "# 견본\n\n설명\n")), merged = commit("main", "찾기 브랜치를 합침\n\n강조한 글자를 보인다.\n", [main, side], put("src/search.ts", search(" // 강조")));
+  let last = commit("main", "찾기 파일의 이름을 바꿈", [merged], "R src/search.ts src/find.ts\n");
+  for (let i = 1; i <= rest; i++) last = commit("main", `목록을 다듬음 ${i}`, [last], put("src/list.ts", `export const list = ${i};\n`));
+  stream.push(`reset refs/tags/v1.0.0\nfrom :${merged}\n\n`, "done\n");
+  mkdirSync(root); git(root, "init", "-q", "-b", "main"); git(root, "config", "core.autocrlf", "false");
+  execFileSync("git", ["fast-import", "--quiet", "--done"], { cwd: root, input: stream.join(""), windowsHide: true });
+  git(root, "reset", "-q", "--hard", "main");
+  return { root, put: (file: string, text: string) => writeFileSync(path.join(root, file), text), total: mark };
 }
 
 /** 저장소를 고른 채 연다. 콘솔 오류를 모아 돌려준다. */

@@ -42,7 +42,7 @@ import { copyText } from "../../lib/feedback";
 import { useSoleHost } from "../../lib/sole-host";
 import { useChatPanel } from "../../lib/chat-panel";
 import { UserBubble } from "./chat-text";
-import { attachHere } from "../../mobile/bridge/to-chat";
+import { attachHere, tellHere } from "../../mobile/bridge/to-chat";
 import { ChatInfo, ChatList, ChatStart } from "../../mobile/screens/chat";
 import { useMobileApp } from "../../mobile/slots";
 
@@ -128,6 +128,7 @@ function elapsed(since: number) {
 onIntent("chat", async (intent) => {
   // 별도 창에서도 초안은 채팅을 받는 창에 넣는다.
   if ("attach" in intent) { await attachHere(intent.attach); return; }
+  if ("text" in intent) { await tellHere(intent.text); return; }
   if ("bot" in intent) {
     if (intent.request) prefillRequest(intent.bot, intent.request);
     useChat.getState().draft({ id: `native:${intent.bot}`, adapterId: "native", name: intent.name, agent: intent.agent, status: "online" });

@@ -219,6 +219,7 @@ export function FilesWindow() {
         ...(viewer ? [{ kind: "item" as const, id: "system", label: "기본 앱으로 열기", onSelect: () => void system(entry.path, "open") }] : []),
         ...(entry.kind === "directory" ? [favoriteEntry(entry.path), ...gitEntry(entry.path)] : []),
         ...(changes && changeAt(changes, entry.path) ? [{ kind: "item" as const, id: "changes", label: "변경 보기", onSelect: () => void openApp("git", { path: changes.repo.path, file: entry.path }) }] : []),
+        ...(place?.inside && entry.kind === "file" ? [{ kind: "item" as const, id: "git-log", label: "파일 이력", onSelect: () => void openApp("git", { path: place.repos[0]!.path, view: "log", file: entry.path }) }] : []),
         { kind: "item", id: "reveal", label: "탐색기에서 보기", onSelect: () => void system(entry.path, "reveal") },
         ...(entry.kind === "file" ? [{ kind: "item" as const, id: "download", label: "내려받기", onSelect: () => download(entry.path) }] : []),
         // 손가락에는 Ctrl+클릭이 없어, 여기서 켜고 그다음부터는 누르는 대로 더하고 뺀다.

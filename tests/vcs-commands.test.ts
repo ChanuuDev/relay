@@ -1,50 +1,21 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { git, gitError, gitText, LITERAL } from "../src/vcs/git";
+import { git, gitText, LITERAL } from "../src/vcs/git";
 import { repoOf, stateOf } from "../src/vcs/repo";
+import { cleanUp, folder, fresh, SLOW } from "./vcs-helpers";
 
-/* 설계 메모 02의 명령 표에 적은 git 명령이 적힌 대로 답하는지. 이력·브랜치·원격·스태시·충돌 모듈을 만들 때 그 모듈의 시험으로 바꿔 간다. */
-const made: string[] = [];
-/** git을 여러 번 띄우므로 바쁜 PC에서는 오래 걸린다. */
-const SLOW = 90_000;
-afterAll(() => { for (const dir of made) { try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* 임시 폴더가 남을 뿐이다 */ } } });
-const folder = () => { const dir = mkdtempSync(path.join(tmpdir(), "relay-cmd-")); made.push(dir); return dir; };
-async function fresh(crlf = false) {
-  const dir = folder(), g = (...args: string[]) => gitText(dir, args), fail = async (...args: string[]) => { const reply = await git(dir, args); expect(reply.code).not.toBe(0); return gitError(reply).code; };
-  const put = (file: string, text: string) => writeFileSync(path.join(dir, file), text), commit = async (message: string, files: Record<string, string>) => { for (const [file, text] of Object.entries(files)) put(file, text); await g("add", "-A"); await g("commit", "-qm", message); return (await g("rev-parse", "HEAD")).trim(); };
-  await g("init", "-q", "-b", "main"); await g("config", "user.name", "Relay"); await g("config", "user.email", "relay@example.com"); await g("config", "core.autocrlf", String(crlf)); await g("config", "commit.gpgsign", "false");
-  return { dir, g, fail, put, commit, at: (file: string) => path.join(dir, file), read: (file: string) => readFileSync(path.join(dir, file), "utf8") };
-}
-const LOG = "%H%x00%P%x00%ct%x00%an%x00%ae%x00%s";
+/* 설계 메모 02의 명령 표에 적은 git 명령이 적힌 대로 답하는지. 브랜치·원격·스태시·충돌 모듈을 만들 때 그 모듈의 시험으로 바꿔 간다. */
+afterAll(cleanUp);
 
-describe("이력", () => {
-  test.concurrent("파일 이력은 이름을 바꾸기 전까지 따라가고, 커밋마다 그때의 경로를 알려 준다", async () => {
-    const r = await fresh(), body = "하나\n둘\n셋\n넷\n다섯\n";
-    const a = await r.commit("만듦", { "옛 이름.txt": body }); await r.g("mv", "옛 이름.txt", "새 이름.txt"); const b = await r.commit("옮김", {}), c = await r.commit("고침", { "새 이름.txt": body + "여섯\n" });
-    const parts = (await gitText(r.dir, ["log", "--follow", "-z", "--name-status", "--max-count=100", `--format=%x01${LOG}`, "HEAD", "--", "새 이름.txt"], { env: LITERAL })).split("\x01").slice(1).map((row) => row.split("\0"));
-    expect(parts.map((row) => row[0])).toEqual([c, b, a]);
-    expect(parts.map((row) => row.slice(6).map((x) => x.trim()).filter(Boolean))).toEqual([["M", "새 이름.txt"], ["R100", "옛 이름.txt", "새 이름.txt"], ["A", "옛 이름.txt"]]);
-  }, SLOW);
-  test.concurrent("첫 커밋 전에는 HEAD 없이 부르고, 없는 리비전은 해시로 풀리지 않는다", async () => {
-    const r = await fresh();
-    expect(await r.g("log", "-z", `--format=${LOG}`, "--branches", "--remotes", "--tags")).toBe("");
-    const id = await r.commit("처음", { a: "1\n" });
+describe("브랜치", () => {
+  test.concurrent("없는 리비전은 해시로 풀리지 않고, 브랜치 이름은 만들기 전에 검사한다", async () => {
+    const r = await fresh(), id = await r.commit("처음", { a: "1\n" });
     expect((await r.g("rev-parse", "-q", "--verify", "--end-of-options", "main^{commit}")).trim()).toBe(id);
     expect((await git(r.dir, ["rev-parse", "-q", "--verify", "--end-of-options", "--output=x^{commit}"])).code).not.toBe(0);
     expect((await git(r.dir, ["check-ref-format", "--branch", "기능/새 것"])).code).not.toBe(0);
     expect((await git(r.dir, ["check-ref-format", "--branch", "기능/새것"])).code).toBe(0);
   }, SLOW);
-  test.concurrent("커밋 상세", async () => {
-    const r = await fresh(); await r.commit("처음", { a: "1\n" }); const id = await r.commit("제목\n\n본문 하나\n본문 둘", { a: "2\n", b: "3\n" });
-    const show = (await r.g("show", "-s", `--format=${LOG}%x00%cn%x00%ct%x00%b`, id)).split("\0");
-    expect(show.slice(3, 7)).toEqual(["Relay", "relay@example.com", "제목", "Relay"]); expect(show[8]!.trim()).toBe("본문 하나\n본문 둘");
-    expect((await r.g("diff-tree", "-r", "-z", "-M", "--name-status", `${id}^`, id)).split("\0").slice(0, 4)).toEqual(["M", "a", "A", "b"]);
-  }, SLOW);
-});
-
-describe("브랜치", () => {
   test.concurrent("옮기기·만들기·이름 바꾸기·지우기", async () => {
     const r = await fresh(), first = await r.commit("처음", { a: "1\n" });
     await r.g("switch", "-q", "--no-track", "-c", "기능", first); await r.commit("기능", { a: "2\n" });

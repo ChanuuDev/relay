@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { api, shot, useFakeAgents } from "./chat-helpers";
-import { count, many, open, row, sample } from "./git-helpers";
+import { commitRow, count, many, open, past, row, sample } from "./git-helpers";
 import { appView, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, watchErrors } from "./mobile-helpers";
 import { useRelayServer } from "./web-helpers";
 
@@ -83,6 +83,65 @@ test.describe(() => {
     await openRight(page);
     await expect(panel("저장소 정보")).toBeVisible();
   });
+
+  test("git-log: 이력에서 커밋, 파일, 비교로 차례로 들어가고 뒤로 가면 하나씩 돌아온다", async ({ page }) => {
+    const { root } = past(12), errors = await open(page, root, "/"), title = page.locator(".git-commit h3"), log = page.locator(".git-log-list");
+    await goApp(page, "Git", "git");
+    await page.getByRole("tab", { name: "이력" }).tap();
+    await expect(commitRow(page, "목록을 다듬음 12")).toBeVisible();
+    expect(await overflow(page)).toEqual({ page: 0, body: [] });
+    await log.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await commitRow(page, "찾기에 강조를 추가").tap();
+    await expect(title).toHaveText("찾기에 강조를 추가");
+    await expect(log).toBeHidden();
+    await shot(page, "phone-commit");
+    await row(page, "src/search.ts").tap();
+    await expect(name(page)).toHaveText("search.ts");
+    await expect(count(page)).toHaveText("변경 1곳");
+    expect(await overflow(page)).toEqual({ page: 0, body: [] });
+    await openRight(page);
+    await right(page).getByRole("button", { name: "이 파일의 이력" }).tap();
+    // 그 뒤에 이름을 바꾼 파일이라 물은 커밋부터 거슬러 간다.
+    await expect(page.locator(".git-chip[data-kind=trace]")).toHaveText("search.ts");
+    await expect(page.locator(".git-commit-row")).toContainText(["찾기에 강조를 추가", "처음"]);
+    await commitRow(page, "처음").tap();
+    await expect(count(page)).toHaveText("새 파일");
+    // 비교 → 파일의 이력 → 앞서 보던 비교 → 커밋 → 이력(보던 자리) → 변경
+    await back(page);
+    await expect(commitRow(page, "처음")).toBeVisible();
+    await back(page);
+    await expect(count(page)).toHaveText("변경 1곳");
+    await back(page);
+    await expect(title).toHaveText("찾기에 강조를 추가");
+    await expect(compare(page).locator(".git-diff")).toHaveCount(0);
+    await back(page);
+    await expect(commitRow(page, "찾기에 강조를 추가")).toBeInViewport();
+    await back(page);
+    await expect(page.getByRole("tab", { name: "변경" })).toHaveAttribute("aria-selected", "true");
+    expect(errors).toEqual([]);
+  });
+
+  test("git-log-panels: 왼쪽 패널의 브랜치로 거르고, 커밋 정보에서 다른 커밋과 견준다", async ({ page }) => {
+    const { root } = past(3), errors = await open(page, root, "/"), chip = page.locator(".git-chip[data-kind=tip]");
+    await goApp(page, "Git", "git");
+    await page.getByRole("tab", { name: "이력" }).tap();
+    await openLeft(page);
+    await left(page).getByRole("button", { name: "feature/search" }).tap();
+    await expect(left(page)).not.toHaveAttribute("data-open", "");
+    await expect(chip).toHaveText("feature/search");
+    await expect(page.locator(".git-commit-row")).toContainText(["찾기에 강조를 추가", "처음"]);
+    await chip.getByRole("button", { name: "브랜치 거르기 끄기" }).tap();
+    await commitRow(page, "설명을 고침").tap();
+    await openRight(page);
+    await expect(right(page).getByRole("heading", { name: "커밋 정보", exact: true })).toBeVisible();
+    await expect(right(page)).toContainText("김하나");
+    await right(page).getByRole("button", { name: "지금 커밋과 비교" }).tap();
+    await expect(page.locator(".git-commit h3")).toHaveText("두 커밋의 차이");
+    await expect(row(page, "src/list.ts")).toBeVisible();
+    await back(page);
+    await expect(page.locator(".git-commit h3")).toHaveText("설명을 고침");
+    expect(errors).toEqual([]);
+  });
 });
 
 test.describe(() => {
@@ -108,6 +167,13 @@ test.describe(() => {
     // 뒤로 가면 보던 비교다.
     await page.getByRole("button", { name: "뒤로가기" }).tap();
     await expect(name(page)).toHaveText("a.ts");
+    // 커밋은 해시와 제목을 글로 넣는다.
+    await page.getByRole("button", { name: "뒤로가기" }).tap();
+    await page.getByRole("tab", { name: "이력" }).tap();
+    await commitRow(page, "처음").tap();
+    await openRight(page);
+    await right(page).getByRole("button", { name: "채팅에 붙이기" }).tap();
+    await expect(appView(page, "chat").locator(".chat-composer [contenteditable], .chat-composer textarea").first()).toContainText(/커밋 [0-9a-f]{40} 「처음」/);
     expect(errors).toEqual([]);
   });
 
@@ -121,8 +187,11 @@ test.describe(() => {
     // 바뀌지 않은 파일에는 「변경 보기」가 없다.
     let menu = await longPress(page, item("README.md"));
     await expect(menu.getByRole("menuitem", { name: "변경 보기" })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(menu).toHaveCount(0);
+    await menu.getByRole("menuitem", { name: "파일 이력" }).tap();
+    await expect(page.locator(".git-chip[data-kind=trace]")).toHaveText("README.md");
+    await expect(commitRow(page, "처음")).toBeVisible();
+    await page.getByRole("button", { name: "뒤로가기" }).tap();
+    await expect(item("README.md")).toBeVisible();
     menu = await longPress(page, item("src"));
     await menu.getByRole("menuitem", { name: "Git으로 열기" }).tap();
     await expect(row(page, "src/many.ts")).toBeVisible();

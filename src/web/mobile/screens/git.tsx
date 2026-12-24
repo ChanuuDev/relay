@@ -1,22 +1,23 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Copy, FileText, FolderGit2, FolderOpen, FolderTree, MessageCircle, RefreshCw, Search, SquareArrowOutUpRight, type LucideIcon } from "lucide-react";
+import { Copy, FileText, FolderGit2, FolderOpen, FolderTree, GitCommitHorizontal, GitCompare, History, MessageCircle, RefreshCw, Search, SquareArrowOutUpRight, type LucideIcon } from "lucide-react";
+import type { GitCommit } from "@relay/core";
 import type { MenuEntry } from "../../components/desktop/menu";
 import { openApp } from "../../lib/app-intent";
 import { copyText } from "../../lib/feedback";
-import { barePath } from "../../lib/files";
+import { barePath, formatDate } from "../../lib/files";
 import { aboutBranch, UNFINISHED, type GitStatus, type RepoRef } from "../../lib/git";
+import { shortId } from "../../lib/git-log";
 import { enter, exit } from "../../lib/motion";
 import { usePcOf } from "../../lib/pcs";
 import { closePanel } from "../nav";
 import { InfoFacts, InfoHead, InfoRow, InfoSection } from "../panel";
 import { Heading, MobileApp, PanelSlot, useMobileApp } from "../slots";
 import { MenuRows } from "./notes";
-import { closing } from "./small-apps";
 
-/* 모바일 Git. 본문은 바뀐 파일의 목록이고, 파일을 고르면 비교가 그 위로 들어온다. 왼쪽 패널의 저장소 목록은 git-repos.tsx의 것이고,
-   여기에는 두 화면의 자리와 오른쪽 패널의 정보(고른 파일, 고르지 않았으면 저장소)가 있다. */
+/* 모바일 Git. 본문은 바뀐 파일이나 커밋의 목록이고, 고르면 커밋과 비교가 차례로 그 위로 들어온다. 왼쪽 패널의 저장소·브랜치 목록은 git-repos.tsx와 git-branches.tsx의 것이고,
+   여기에는 화면의 자리와 오른쪽 패널의 정보(고른 파일이나 커밋, 고르지 않았으면 저장소)가 있다. */
 
-/** 목록과 그 위로 들어오는 비교. 목록은 붙여 둔 채 가리기만 해서 돌아오면 보던 자리가 그대로다. */
+/** 목록과 그 위로 들어오는 화면. 목록은 붙여 둔 채 가리기만 해서 돌아오면 보던 자리가 그대로다. 데스크톱의 이력도 비교를 이렇게 덮어 연다. */
 export function GitScreens({ list, compare }: { list: ReactNode; compare: ReactNode | null }) {
   const app = useMobileApp(), [phase, setPhase] = useState<"open" | "leaving" | "shut">(compare ? "open" : "shut"), under = useRef<HTMLDivElement>(null), over = useRef<HTMLDivElement>(null), last = useRef(compare), settled = useRef(false);
   if (compare) last.current = compare;
@@ -38,7 +39,9 @@ export function GitScreens({ list, compare }: { list: ReactNode; compare: ReactN
   </div>;
 }
 
-const ICONS: Record<string, LucideIcon> = { open: FileText, folder: FolderTree, reveal: SquareArrowOutUpRight, chat: MessageCircle, find: Search, "copy-path": Copy, "copy-inner": Copy };
+/** 고른 일을 먼저 하고 패널을 닫는다. 다른 자리로 가는 일이면 패널의 자리가 그 목적지로 바뀌므로, 뒤로 가면 패널을 열기 전의 화면이다(nav.ts). */
+const closing = (entries: MenuEntry[]) => entries.map((entry): MenuEntry => ("onSelect" in entry ? { ...entry, onSelect: () => { entry.onSelect(); closePanel(); } } : entry));
+const ICONS: Record<string, LucideIcon> = { trace: History, "open-now": FileText, whole: GitCommitHorizontal, between: GitCompare, "chat-commit": MessageCircle, "copy-hash": Copy, "copy-subject": Copy, open: FileText, folder: FolderTree, reveal: SquareArrowOutUpRight, chat: MessageCircle, find: Search, "copy-path": Copy, "copy-inner": Copy };
 
 /** 고른 파일의 정보와 보기 설정, 할 수 있는 일. 항목은 데스크톱의 메뉴와 같다. */
 export function GitFileInfo({ icon, name, folder, facts, look, actions }: { icon: ReactNode; name: string; folder: string; facts: Array<[string, ReactNode]>; look: MenuEntry[]; actions: MenuEntry[] }) {
@@ -64,6 +67,18 @@ function Look({ entries }: { entries: MenuEntry[] }) {
   return <>{groups.filter((group) => group.items.length).map(({ label, items }) => label
     ? <label key={label} className="m-field-row"><span>{label}</span><select value={items.find((item) => item.checked)?.id} onChange={(event) => items.find((item) => item.id === event.target.value)?.onSelect()}>{items.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
     : <div key="switches" className="m-segments" role="group" aria-label="보기">{items.map((item) => <button key={item.id} type="button" aria-pressed={item.checked} onClick={item.onSelect}>{item.label}</button>)}</div>)}</>;
+}
+
+/** 보고 있는 커밋의 정보와 할 수 있는 일. */
+export function GitCommitInfo({ commit, stash, items }: { commit: GitCommit; stash: boolean; items: MenuEntry[] }) {
+  return <>
+    <Heading title={`커밋 ${shortId(commit.id)}`} subtitle={commit.subject} />
+    <PanelSlot side="right" title="커밋 정보">
+      <InfoHead icon={<GitCommitHorizontal />} title={commit.subject}>{shortId(commit.id)}</InfoHead>
+      <InfoSection title="정보"><InfoFacts items={[["쓴 사람", commit.author], ["때", formatDate(new Date(commit.time * 1000).toISOString())], stash ? ["기준 커밋", shortId(commit.parents[0] ?? "")] : ["부모", commit.parents.map(shortId).join(", ") || "없음"]]} /></InfoSection>
+      <InfoSection title="할 수 있는 일"><MenuRows entries={closing(items)} icons={ICONS} /></InfoSection>
+    </PanelSlot>
+  </>;
 }
 
 /** 파일을 고르지 않았을 때: 저장소의 정보. */

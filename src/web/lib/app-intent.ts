@@ -8,6 +8,9 @@ import { openPopout, popoutApp, popoutNotice, type PopoutApp } from "./popout";
 /* 앱에서 다른 앱을 여는 일. 바탕화면에서는 그 앱의 창을 안에서 열고, 앱 창(운영체제 창)에서는 그 앱도 제 창으로 연다.
    무엇을 열지는 쪽지로 건넨다(intent-box.ts). 받는 일은 저마다의 저장소가 onIntent로 맡는다. */
 
+/** Git 창의 두 보기: 커밋하지 않은 변경과 지난 커밋 */
+export type GitView = "changes" | "log";
+
 /** 앱마다 시킬 수 있는 일. */
 export type Intents = {
   notes: { id: string };
@@ -16,14 +19,14 @@ export type Intents = {
   board: { project: string; bundle: string };
   calendar: { id: string };
   blueprint: { act: "select"; id: string } | { act: "inbox"; id: string } | { act: "add"; item: { kind: "note" | "folder"; id: string; label?: string } };
-  /** thread: 그 채팅을 연다. bot: 그 Relay 봇과 새 채팅을 연다. attach: 보고 있는 채팅에 붙인다. */
-  chat: { thread: string } | { bot: string; name: string; agent: string; request?: string } | { attach: ChatAttachment[] };
+  /** thread: 그 채팅을 연다. bot: 그 Relay 봇과 새 채팅을 연다. attach: 보고 있는 채팅에 붙인다. text: 보고 있는 채팅의 입력창에 글을 넣는다. */
+  chat: { thread: string } | { bot: string; name: string; agent: string; request?: string } | { attach: ChatAttachment[] } | { text: string };
   /** room: 그 대화방을 연다. */
   messenger: { room: string };
   bots: { act: "bot"; id: string; tab?: "settings" | "soul" | "memory" | "skills" | "materials" | "connectors" | "schedules" } | { act: "skills"; name?: string };
   files: { path: string; select?: string };
-  /** path는 저장소나 그 안의 폴더·파일, file은 고를 파일의 절대 경로다. */
-  git: { path: string; file?: string };
+  /** path는 저장소나 그 안의 폴더·파일, file은 고를 파일의 절대 경로다. 이력(log)이면 file은 그 파일의 이력, commit은 보일 커밋이다. */
+  git: { path: string; file?: string; view?: GitView; commit?: string };
   sketch: { channel: string };
   viewer: { entry: FileEntry; around: FileEntry[] };
   settings: { anchor: string };

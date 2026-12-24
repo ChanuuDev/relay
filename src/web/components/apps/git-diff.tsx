@@ -15,15 +15,17 @@ export type DiffLook = { mode: "side-by-side" | "unified"; ignorePolicy: IgnoreP
 /** 옮길 변경이 없으면 false. 그때 화면이 다음·이전 파일로 넘어간다. */
 export type DiffHandle = { next(): boolean; previous(): boolean; focus(): void; /** 찾기 막대를 연다. 열려 있으면 찾을 말로 초점을 옮긴다. */ find(): void };
 
-export function DiffView({ name, before, after, look, dark, compact = false, titles, start, picks, onPicks, onPickMenu, onChanges, ref }: {
+export function DiffView({ name, names, before, after, look, dark, compact = false, titles, start, picks, onPicks, onPickMenu, onChanges, ref }: {
   /** 언어를 고를 파일 이름. 이름이 바뀌면 다른 파일로 보고 처음부터 그린다. */
   name: string;
+  /** 두 쪽의 이름. 화면을 읽어 주는 프로그램과 찾기 막대가 쓴다. */
+  names: readonly [before: string, after: string];
   /** 줄바꿈을 LF로 맞춘 글 */
   before: string; after: string;
   look: DiffLook; dark: boolean;
   /** 좁은 화면(휴대폰). 줄 번호를 하나만 두고 상자를 손가락에 맞게 키운다. */
   compact?: boolean;
-  /** 두 칸의 제목(예: 「커밋된 글」과 「지금 파일」). 없으면 제목 줄을 두지 않는다. */
+  /** 두 칸의 제목 줄에 적을 글. 없으면 제목 줄을 두지 않는다. */
   titles?: readonly [before: string, after: string];
   /** 처음 그릴 때 보일 변경(-1이면 마지막). focus면 초점도 비교로 옮긴다. */
   start?: { at: 0 | -1; focus: boolean };
@@ -63,7 +65,7 @@ export function DiffView({ name, before, after, look, dark, compact = false, tit
       ...(titles ? { originalTitle: titles[0], modifiedTitle: titles[1] } : {}),
       sideExtensions: (side) => [
         side === "unified" ? bundle.unifiedColors(() => [now.current.before, now.current.after], tokenize) : bundle.codeColors(tokenize),
-        bundle.pickGutter(side, model), bundle.findMarks, bundle.paneLabel(side === "unified" ? "비교" : side === 0 ? "커밋된 글" : "지금 파일"),
+        bundle.pickGutter(side, model), bundle.findMarks, bundle.paneLabel(side === "unified" ? "비교" : names[side === 0 ? 0 : 1]),
       ],
     });
     viewer.current = made;
@@ -109,7 +111,7 @@ export function DiffView({ name, before, after, look, dark, compact = false, tit
   // 색 변수(--code-*)는 .viewer-code 안에서만 정해지므로 그 클래스를 함께 쓴다.
   return <div className="git-diff" data-compact={compact ? "" : undefined} data-picking={picking ? "" : undefined}>
     <div ref={host} className="git-diff-host viewer-code" key={name} />
-    {bundle && finding > 0 && viewer.current && <DiffFind bundle={bundle} viewer={viewer.current} ticket={finding} onClosed={() => setFinding(0)} />}
+    {bundle && finding > 0 && viewer.current && <DiffFind bundle={bundle} viewer={viewer.current} names={names} ticket={finding} onClosed={() => setFinding(0)} />}
     {!bundle && <div className="git-diff-wait" role="status">{failed
       ? <>비교 화면을 불러오지 못했습니다.<button type="button" onClick={() => setAttempt((n) => n + 1)}>다시 시도</button></>
       : <><LoaderCircle className="spin" aria-hidden="true" />비교 화면을 준비하고 있습니다</>}</div>}

@@ -41,6 +41,7 @@ function addToDraft(key: string, text: string, kind?: DroppedPath["kind"]) {
 }
 export const prefillRequest = (bot: string, request: string) => addToDraft("draft:native:" + bot, request);
 export const addPath = (key: string, path: string) => addToDraft(key, path, "file");
+export const addText = (key: string, text: string) => addToDraft(key, text);
 
 type ComposerState = {
   /** 채팅마다 아직 보내지 않은 첨부. */

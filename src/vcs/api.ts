@@ -1,10 +1,11 @@
 import { existsSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { GIT_MAX_FOLDERS, pcGitRequest, RelayError, type GitContent, type GitRepo, type GitStatus } from "@relay/core";
+import { GIT_MAX_COMMITS, GIT_MAX_FOLDERS, pcGitRequest, RelayError, type GitContent, type GitRepo, type GitStatus } from "@relay/core";
 import { localPath } from "../files/files.service";
 import { EMPTY, IMAGE_TYPES, readContent, WORK } from "./content";
 import { git, gitError } from "./git";
+import { readBranches, readCommit, readLog, readStashes } from "./history";
 import { innerPath, repoInfo, repoOf, type Repo } from "./repo";
 import { readStatus } from "./status";
 
@@ -38,6 +39,12 @@ function inside(value: unknown): string {
 /** 비교할 판. 커밋(또는 나무)의 전체 해시, 작업 파일, 없음 가운데 하나다. */
 function revision(value: string | undefined): string {
   if (value !== WORK && value !== EMPTY && !OID.test(value ?? "")) throw wrong("비교할 커밋이 올바르지 않습니다.");
+  return value!;
+}
+
+/** 커밋 하나의 전체 해시. 이름이나 짧은 해시는 받지 않는다. */
+function commitId(value: string | undefined): string {
+  if (!OID.test(value ?? "")) throw wrong("커밋의 해시가 올바르지 않습니다.");
   return value!;
 }
 
@@ -110,6 +117,22 @@ export async function serveGit(service: GitService, method: string, pathname: st
     const repo = await open(query.path, signal);
     const { mode: _, ...content } = await readContent(repo, { file: inside(query.file), ...(query.oldFile ? { oldFile: inside(query.oldFile) } : {}), before: revision(query.before), after: revision(query.after) }, signal);
     return { status: 200, body: content satisfies GitContent };
+  }
+  if (name === "log") {
+    only("path", "max", "file", "tip");
+    const max = Number(query.max);
+    if (!Number.isInteger(max) || max < 1 || max > GIT_MAX_COMMITS) throw wrong(`한 번에 읽을 커밋은 1개에서 ${GIT_MAX_COMMITS}개까지입니다.`);
+    const { log, etag } = await readLog(await open(query.path, signal), { max, ...(query.file ? { file: inside(query.file) } : {}), ...(query.tip ? { tip: commitId(query.tip) } : {}) }, match, signal);
+    return log ? { status: 200, body: log, etag } : { status: 304, body: null, etag };
+  }
+  if (name === "commit") {
+    only("path", "id", "base");
+    return { status: 200, body: await readCommit(await open(query.path, signal), commitId(query.id), query.base ? commitId(query.base) : null, signal) };
+  }
+  if (name === "branches" || name === "stashes") {
+    only("path");
+    const repo = await open(query.path, signal);
+    return { status: 200, body: name === "branches" ? await readBranches(repo, signal) : { items: await readStashes(repo, signal) } };
   }
   if (name === "blob") {
     only("path", "blob", "type");

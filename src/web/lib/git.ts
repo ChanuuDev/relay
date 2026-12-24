@@ -1,9 +1,9 @@
 import { useCallback, useMemo } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useIsFetching, useQueries, useQuery, type QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
-import type { GitContent, GitFile, GitRepo, GitState as Unfinished, GitStatus } from "@relay/core";
+import type { GitBranches, GitCommitDetail, GitContent, GitFile, GitLog, GitRef, GitRepo, GitStash, GitState as Unfinished, GitStatus } from "@relay/core";
 import type { DiffLook } from "../components/apps/git-diff";
-import { onIntent, type Intents } from "./app-intent";
+import { onIntent, type GitView, type Intents } from "./app-intent";
 import { barePath, peerPath } from "./files";
 import { ConnectionError } from "./queries";
 
@@ -12,6 +12,8 @@ import { ConnectionError } from "./queries";
 
 export type { GitContent, GitFile, GitRepo, GitStatus };
 export type RepoRef = { path: string; name: string };
+/** 이력을 거르는 브랜치. 이름으로 들고 있어 브랜치에 커밋이 쌓여도 따라간다. */
+export type Tip = Pick<GitRef, "kind" | "name">;
 
 const API = "/api/v1/git/", KEY = "relay-git-v1", MAX_RECENT = 12;
 export const DEFAULT_LOOK: DiffLook = { mode: "side-by-side", ignorePolicy: "DEFAULT", highlightPolicy: "BY_WORD", collapseUnchanged: true, softWraps: false, showWhitespaces: false };
@@ -35,13 +37,35 @@ interface GitState extends Prefs {
   wanted: string | null;
   /** 다른 앱이 마지막으로 연 때. 그보다 먼저 읽은 목록에 wanted가 없으면 새로 읽을 때까지 기다린다. */
   asked: number;
-  /** 고른 파일(저장소 안의 경로) */
+  view: GitView;
+  /** 변경에서 고른 파일(저장소 안의 경로) */
   file: string | null;
+  /** 이력에서 고른 커밋. null이면 데스크톱은 맨 앞의 커밋을 보이고 휴대폰은 목록을 보인다. */
+  commit: string | null;
+  /** 커밋 둘을 고르면 오래된 쪽. commit과의 차이를 보인다. */
+  base: string | null;
+  /** 고른 커밋에서 비교를 연 파일 */
+  target: string | null;
+  /** 이 파일의 이력만 보인다. */
+  trace: string | null;
+  /** trace를 물은 커밋. 그때의 이름으로 찾는다. null이면 지금 파일이다. */
+  origin: string | null;
+  /** 이 브랜치의 이력만 보인다. */
+  tip: Tip | null;
+  /** 저장소가 정해지면 이력에서 보일 것. file은 절대 경로다. */
+  seek: { file?: string; commit?: string } | null;
   open(intent: Intents["git"]): void;
   choose(repo: RepoRef): void;
   /** 찾던 폴더를 그만두고 보던 저장소로 돌아간다. */
   back(): void;
   select(file: string | null): void;
+  /** 보기를 바꾼다. fresh면 그 보기의 첫 화면(목록)부터 보인다. */
+  show(view: GitView, fresh?: boolean): void;
+  pick(commit: string | null, base?: string | null): void;
+  inspect(target: string | null): void;
+  /** 파일 하나의 이력으로 들어가거나(null이면) 나온다. 커밋에서 들어오면 origin이 그 커밋이고, commit은 그 이력에서 고를 것이다. */
+  follow(trace: string | null, origin?: string | null, commit?: string | null): void;
+  narrow(tip: Tip | null): void;
   setLook(next: Partial<DiffLook>): void;
   setPhoneWrap(on: boolean): void;
   setFolders(on: boolean): void;
@@ -67,6 +91,8 @@ function loadPrefs(): Prefs {
   return { repo: refOf(saved?.repo), look: lookOf(saved?.look), phoneWrap: saved?.phoneWrap !== false, folders: saved?.folders === true, recent: (Array.isArray(saved?.recent) ? saved.recent : []).map(refOf).filter((item) => item !== null).slice(0, MAX_RECENT) };
 }
 
+const NOWHERE = { commit: null, base: null, target: null, trace: null, origin: null } as const;
+
 export const useGit = create<GitState>((set, get) => {
   const keep = (next: Partial<GitState>) => {
     set(next);
@@ -74,19 +100,28 @@ export const useGit = create<GitState>((set, get) => {
     try { localStorage.setItem(KEY, JSON.stringify({ repo, look, phoneWrap, folders, recent } satisfies Prefs)); } catch { /* 기억하지 못해도 화면은 동작한다. */ }
   };
   return {
-    ...loadPrefs(), place: null, wanted: null, asked: 0, file: null,
-    open: ({ path, file }) => {
+    ...loadPrefs(), ...NOWHERE, place: null, wanted: null, asked: 0, view: "changes", file: null, tip: null, seek: null,
+    open: ({ path, file, view = "changes", commit }) => {
       const { repo, recent, choose } = get(), known = [repo, ...recent].find((item) => item !== null && samePath(item.path, path));
-      set({ wanted: file ?? null, asked: Date.now() });
+      set(view === "log" ? { wanted: null, asked: Date.now(), seek: { ...(file ? { file } : {}), ...(commit ? { commit } : {}) } } : { wanted: file ?? null, asked: Date.now(), seek: null, view });
       // 아는 저장소는 다시 찾지 않는다. 보던 저장소면 보던 비교도 그대로 남는다.
       if (known) choose(known); else set({ place: path });
     },
     choose: (repo) => {
-      const { path, name } = repo, { repo: now, file, recent } = get();
-      keep({ repo: { path, name }, place: null, file: samePath(now?.path ?? "", path) ? file : null, recent: [{ path, name }, ...recent.filter((item) => !samePath(item.path, path))].slice(0, MAX_RECENT) });
+      const { path, name } = repo, { repo: now, recent, seek } = get(), same = samePath(now?.path ?? "", path);
+      keep({
+        repo: { path, name }, place: null, recent: [{ path, name }, ...recent.filter((item) => !samePath(item.path, path))].slice(0, MAX_RECENT), ...(same ? {} : { ...NOWHERE, file: null, tip: null }),
+        ...(seek ? { ...NOWHERE, tip: null, seek: null, view: "log", commit: seek.commit ?? null, trace: seek.file ? insideRepo(path, seek.file) : null } : {}),
+      });
     },
-    back: () => set({ place: null, wanted: null }),
+    back: () => set({ place: null, wanted: null, seek: null }),
     select: (file) => set({ file }),
+    show: (view, fresh = false) => set({ view, ...(fresh ? { ...NOWHERE, file: null } : {}) }),
+    pick: (commit, base = null) => set({ commit, base, target: null }),
+    inspect: (target) => set({ target }),
+    follow: (trace, origin = null, commit = null) => set({ ...NOWHERE, view: "log", trace, origin, commit }),
+    // 다른 브랜치를 고르면 그 브랜치의 맨 앞 커밋부터 보인다.
+    narrow: (tip) => set({ ...NOWHERE, tip }),
     setLook: (next) => keep({ look: { ...get().look, ...next } }),
     setPhoneWrap: (phoneWrap) => keep({ phoneWrap }),
     setFolders: (folders) => keep({ folders }),
@@ -97,16 +132,23 @@ onIntent("git", (intent) => useGit.getState().open(intent));
 
 // ── 뒤로 가기(휴대폰) ──
 
-/** 지금 보는 자리. 목록이면 저장소의 경로이고, 비교면 그 다음 줄에 파일을 적는다. 저장소를 고르기 전이면 null이다. */
-export const gitPlace = ({ repo, place, file }: Pick<GitState, "repo" | "place" | "file">) => (!repo || place !== null ? null : file === null ? repo.path : `${repo.path}\n${file}`);
+/** 지금 보는 자리를 한 줄에 하나씩: 저장소, 보기, 그 보기에서 고른 것. 변경은 파일, 이력은 이력을 보는 파일·커밋·견줄 커밋·비교하는 파일이다(파일의 이력이면 마지막은 그것을 물은 커밋). 저장소를 고르기 전이면 null이다. */
+export function gitPlace({ repo, place, view, file, trace, origin, commit, base, target }: Pick<GitState, "repo" | "place" | "view" | "file" | "trace" | "origin" | "commit" | "base" | "target">): string | null {
+  if (!repo || place !== null) return null;
+  return [repo.path, ...(view === "log" ? [view, trace, commit, base, trace === null ? target : origin] : file === null ? [] : [view, file])].map((part) => part ?? "").join("\n").replace(/\n+$/, "");
+}
 export function showGitPlace(item: string | null) {
   if (item === null) return;
-  const [path = "", file = null] = item.split("\n"), { repo, place, recent, choose, select } = useGit.getState();
+  const [path = "", view, ...spot] = item.split("\n"), [one = null, two = null, three = null, four = null] = spot.map((part) => part || null), { repo, place, recent, choose } = useGit.getState();
   if (place !== null || !repo || !samePath(repo.path, path)) choose(recent.find((known) => samePath(known.path, path)) ?? { path, name: nameOf(flat(path)) });
-  select(file);
+  // 앞 버전이 브라우저의 방문 기록에 남긴 자리는 보기 없이 파일만 적혀 있다.
+  useGit.setState(view === "log" ? { view, trace: one, commit: two, base: three, target: one ? null : four, origin: one ? four : null } : { view: "changes", file: view === "changes" ? one : view ?? null });
 }
-/** 다음 변경을 따라 파일을 넘기는 동안은 한 걸음으로 친다. 뒤로 가면 앞 파일이 아니라 목록이다. */
-export const sameGitStep = (from: string, to: string) => from.includes("\n") && to.includes("\n") && from.split("\n")[0] === to.split("\n")[0];
+/** 다음 변경을 따라 파일을 넘기는 동안은 한 걸음으로 친다. 뒤로 가면 앞 파일이 아니라 그 파일들의 목록이다. */
+export function sameGitStep(from: string, to: string) {
+  const a = from.split("\n"), b = to.split("\n");
+  return a.length === b.length && a.length === (a[1] === "log" ? 6 : 3) && a.slice(0, -1).join("\n") === b.slice(0, -1).join("\n");
+}
 
 // ── 경로 ──
 
@@ -189,12 +231,42 @@ const statusQuery = (repo: string | null, live: boolean, every: number) => ({
 });
 export const useGitStatus = (repo: string | null, live: boolean) => useQuery<GitStatus>({ ...statusQuery(repo, live, repo && peerPath(repo) ? 5_000 : 3_000), refetchOnWindowFocus: "always" });
 
-/** 고른 파일의 두 글. 파일이나 지금 커밋이 바뀐 때만 다시 읽고, 읽는 동안에는 같은 파일의 앞 글을 그대로 둔다. */
-export const useGitContent = (repo: string, file: GitFile | null, head: string | null) => useQuery({
-  ...COMMON, queryKey: ["git", "content", repo, file?.file, file?.oldFile, head, file?.stamp], enabled: file !== null && file.special !== "repo", staleTime: Infinity, gcTime: 30_000, refetchOnWindowFocus: false,
-  placeholderData: (before: GitContent | undefined, query) => (query?.queryKey[2] === repo && query.queryKey[3] === file?.file ? before : undefined),
-  queryFn: async ({ signal }) => await (await ask(urlOf("content", { path: repo, file: file!.file, ...(file!.oldFile ? { oldFile: file!.oldFile } : {}), before: head ?? "empty", after: "work" }), { signal })).json() as GitContent,
+/** 견줄 두 판. before가 null이면 견줄 것이 없는 첫 커밋이고, after가 WORK면 지금 파일이다. */
+export type Versions = { before: string | null; after: string };
+export const WORK = "work";
+/** 고른 파일의 두 글. 파일이나 커밋이 바뀐 때만 다시 읽는다. 지금 파일을 다시 읽는 동안에는 같은 파일의 앞 글을 그대로 둔다. */
+export const useGitContent = (repo: string, file: GitFile | null, { before, after }: Versions) => useQuery({
+  ...COMMON, queryKey: ["git", "content", repo, file?.file, file?.oldFile, before, after, file?.stamp], enabled: file !== null && file.special !== "repo", staleTime: Infinity, gcTime: 30_000, refetchOnWindowFocus: false,
+  placeholderData: (last: GitContent | undefined, query) => (after === WORK && query?.queryKey[2] === repo && query.queryKey[3] === file?.file && query.queryKey[6] === WORK ? last : undefined),
+  queryFn: async ({ signal }) => await (await ask(urlOf("content", { path: repo, file: file!.file, ...(file!.oldFile ? { oldFile: file!.oldFile } : {}), before: before ?? "empty", after }), { signal })).json() as GitContent,
 });
+
+// ── 이력 ──
+
+/** 저절로 되풀이해 읽지 않는다. 화면이 새로 읽을 때를 알리고(git-log.tsx), 브라우저의 창으로 돌아올 때 읽는다. */
+const HISTORY = { ...COMMON, staleTime: Infinity, gcTime: 120_000, refetchOnWindowFocus: "always", structuralSharing: false } as const;
+type Known<T> = { etag: string | null; found: T };
+/** 이력. 브랜치와 태그가 그대로면 서버는 304로만 답하고, 받아 둔 것을 그대로 쓴다. 더 읽거나 브랜치를 바꾸는 동안에는 앞의 것을 보인다. */
+export const useGitLog = (repo: string, { max, file, tip }: { max: number; file: string | null; tip: string | null }, live: boolean) => useQuery({
+  ...HISTORY, queryKey: ["git", "log", repo, file, tip, max], enabled: live, select: ({ found }: Known<GitLog>) => found,
+  placeholderData: (last: Known<GitLog> | undefined, query) => (query?.queryKey[2] === repo && query.queryKey[3] === file ? last : undefined),
+  queryFn: async ({ client, queryKey, signal }): Promise<Known<GitLog>> => {
+    const known = client.getQueryData<Known<GitLog>>(queryKey);
+    const response = await ask(urlOf("log", { path: repo, max: String(max), ...(file ? { file } : {}), ...(tip ? { tip } : {}) }), { signal, headers: known?.etag ? { "If-None-Match": known.etag } : {} });
+    return response.status === 304 && known ? known : { etag: response.headers.get("etag"), found: await response.json() as GitLog };
+  },
+});
+const read = async <T>(name: string, query: Record<string, string>, signal: AbortSignal) => await (await ask(urlOf(name, query), { signal })).json() as T;
+export const useGitBranches = (repo: string, live: boolean) => useQuery({ ...HISTORY, queryKey: ["git", "branches", repo], enabled: live, queryFn: ({ signal }) => read<GitBranches>("branches", { path: repo }, signal) });
+export const useGitStashes = (repo: string, live: boolean) => useQuery({ ...HISTORY, queryKey: ["git", "stashes", repo], enabled: live, queryFn: async ({ signal }) => (await read<{ items: GitStash[] }>("stashes", { path: repo }, signal)).items });
+/** 커밋 하나. 커밋은 바뀌지 않으므로 한 번 읽은 것을 그대로 쓴다. */
+export const useGitCommit = (repo: string, id: string | null, base: string | null) => useQuery({
+  ...COMMON, queryKey: ["git", "commit", repo, id, base], enabled: id !== null, staleTime: Infinity, gcTime: 120_000, refetchOnWindowFocus: false,
+  queryFn: ({ signal }) => read<GitCommitDetail>("commit", { path: repo, id: id!, ...(base ? { base } : {}) }, signal),
+});
+/** 이 저장소에서 읽은 것을 모두 새로 읽는다. 보고 있지 않은 것은 다음에 볼 때 읽는다. */
+export const reloadRepo = (client: QueryClient, repo: string) => client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === "git" && queryKey[2] === repo });
+export const useRepoReading = (repo: string | null) => useIsFetching({ predicate: ({ queryKey }) => queryKey[0] === "git" && queryKey[2] === repo }) > 0;
 
 const reposQuery = (paths: string[]) => ({
   ...COMMON, queryKey: ["git", "repos", ...paths], enabled: paths.length > 0, staleTime: 30_000, refetchOnWindowFocus: false,

@@ -76,11 +76,20 @@ export interface GitContent {
 }
 
 // ── 이력 ──
-export interface GitCommit { id: string; parents: string[]; /** 커밋한 때(초) */ time: number; author: string; subject: string }
+/** 커밋이 바꾼 파일. 작업 파일이 아니므로 stamp가 없다. */
+export type GitCommitFile = Omit<GitFile, "stamp">;
+export interface GitCommit {
+  id: string; parents: string[]; /** 커밋한 때(초) */ time: number; author: string; subject: string;
+  /** 파일 하나의 이력에서만: 이 커밋이 그 파일에 한 일. 경로는 그때의 것이다. */
+  touched?: GitCommitFile;
+}
 export interface GitRef {
   kind: "branch" | "remote" | "tag";
   name: string; commit: string;
-  current?: true; time?: number;
+  /** 지금 있는 브랜치 */
+  current?: true;
+  /** 마지막 커밋이나 태그를 만든 때(초). 원격과의 차이와 함께 브랜치 목록에서만 온다 */
+  time?: number;
   upstream?: string; ahead?: number; behind?: number;
   /** 원격 브랜치가 지워졌다 */
   gone?: true;
@@ -89,7 +98,14 @@ export interface GitRef {
 }
 /** 커밋은 자식이 먼저 온다(date-order). 더 읽을 것이 있으면 more다. */
 export interface GitLog { commits: GitCommit[]; refs: GitRef[]; head: string | null; more: boolean }
-export interface GitCommitDetail { commit: GitCommit; email: string; body: string; committer: string; committedAt: number; files: Omit<GitFile, "stamp">[]; total: number }
+export interface GitCommitDetail {
+  commit: GitCommit; email: string; body: string; /** 쓴 때(초). 고쳐 쓰거나 옮긴 커밋은 커밋한 때와 다르다 */ authoredAt: number; committer: string;
+  /** 견준 커밋. 부르는 쪽이 고르지 않았으면 첫 부모이고, 첫 커밋이면 null이다 */
+  base: string | null;
+  files: GitCommitFile[]; total: number;
+}
+/** 브랜치·원격 브랜치·태그와 원격의 이름 */
+export interface GitBranches { refs: GitRef[]; head: string | null; remotes: string[] }
 export interface GitStash { /** 스태시 커밋의 해시 */ id: string; index: number; subject: string; time: number }
 
 /** 충돌한 파일. mine은 늘 내 변경, theirs는 받은 변경이다(리베이스에서 git의 2번·3번이 뒤바뀌는 것은 서버가 바로잡는다). */

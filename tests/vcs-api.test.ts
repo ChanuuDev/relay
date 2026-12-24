@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { GitContent, GitRepo, GitStatus, RelayError } from "@relay/core";
+import type { GitBranches, GitCommitDetail, GitContent, GitLog, GitRepo, GitStatus, RelayError } from "@relay/core";
 import { serveGit } from "../src/vcs/api";
 import { readContent } from "../src/vcs/content";
 import { git, gitError, gitText } from "../src/vcs/git";
@@ -80,6 +80,19 @@ describe("Git 읽기 API", () => {
     expect([image.status, image.headers.get("content-type"), image.headers.get("content-security-policy")]).toEqual([200, "image/png", "default-src 'none'; sandbox"]); expect(new Uint8Array(await image.arrayBuffer())).toEqual(PNG);
     expect((await ask(`blob?path=${q(one)}&blob=${picture.blob}&type=image/png`, { headers: { "if-none-match": image.headers.get("etag")! } })).status).toBe(304);
     expect(await Promise.all([code(ask(`blob?path=${q(one)}&blob=${picture.blob}&type=text/html`)), code(ask(`blob?path=${q(one)}&blob=HEAD&type=image/png`))])).toEqual(["400 INVALID_ARGUMENT", "400 INVALID_ARGUMENT"]);
+  }, SLOW);
+
+  test("이력과 커밋 하나, 브랜치와 스태시를 준다. 이력은 그대로면 304다", async () => {
+    const repo = await made("이력", { "a.txt": "1\n" }); put("이력/a.txt", "2\n"); await gitText(repo, ["commit", "-q", "-am", "둘째"]);
+    const get = <T>(name: string, query = "") => json<T>(ask(`${name}?path=${q(repo)}${query}`)), first = await get<GitLog>("log", "&max=10"), [second, root] = first.body.commits;
+    expect(first.body).toMatchObject({ commits: [{ subject: "둘째" }, { subject: "처음", parents: [] }], head: second!.id, more: false });
+    const same = await ask(`log?path=${q(repo)}&max=10`, { headers: { "if-none-match": first.etag! } }); expect([same.status, await same.text()]).toEqual([304, ""]);
+    expect((await get<GitLog>("log", "&max=1")).body).toMatchObject({ commits: { length: 1 }, more: true }); expect((await get<GitLog>("log", "&max=10&file=a.txt")).body.commits.map((commit) => commit.touched?.change)).toEqual(["modified", "added"]);
+    expect((await get<GitCommitDetail>("commit", `&id=${second!.id}`)).body).toMatchObject({ base: root!.id, files: [{ file: "a.txt", change: "modified" }] });
+    expect((await get<GitContent>("content", `&file=a.txt&before=${root!.id}&after=${second!.id}`)).body).toMatchObject({ before: { text: "1\n" }, after: { text: "2\n" } });
+    expect((await get<GitBranches>("branches")).body).toMatchObject({ refs: [{ kind: "branch", name: "main", current: true }], remotes: [] }); expect((await get<{ items: unknown[] }>("stashes")).body).toEqual({ items: [] });
+    const wrong = ["log?max=0", "log?max=50001", "log?max=x", "log?", "log?max=5&tip=main", "log?max=5&file=../a.txt", "commit?id=HEAD", "commit?", `commit?id=${second!.id}&base=main`, "branches?all=1"];
+    expect(new Set(await Promise.all(wrong.map((route) => code(ask(`${route}&path=${q(repo)}`)))))).toEqual(new Set(["400 INVALID_ARGUMENT"]));
   }, SLOW);
 
   test("저장소가 아닌 곳, 첫 커밋 전, git이 없는 PC, 소유자가 다른 폴더를 가려 답한다", async () => {

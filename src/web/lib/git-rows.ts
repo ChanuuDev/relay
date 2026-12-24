@@ -21,15 +21,15 @@ const GROUPS: readonly [id: GroupId, label: string, has: (change: GitChange) => 
 const folderOf = (file: string) => file.slice(0, Math.max(0, file.lastIndexOf("/")));
 
 /** closed에는 접은 묶음과 폴더의 key가 들어 있다. 거르는 말은 띄어 쓴 낱말이 경로에 모두 들어 있어야 한다. */
-export function rowsOf(files: readonly GitFile[], { folders, closed, filter }: { folders: boolean; closed: ReadonlySet<string>; filter: string }): Row[] {
+export function rowsOf(files: readonly GitFile[], { folders, closed, filter, groups = true }: { folders: boolean; closed: ReadonlySet<string>; filter: string; /** 거짓이면 「변경」·「새 파일」로 묶지 않고 한 목록으로 둔다(커밋이 바꾼 파일) */ groups?: boolean }): Row[] {
   const words = filter.toLowerCase().split(/\s+/).filter(Boolean), rows: Row[] = [];
   const shown = words.length ? files.filter((file) => { const path = file.file.toLowerCase(); return words.every((word) => path.includes(word)); }) : files;
-  for (const [id, label, has] of GROUPS) {
+  for (const [id, label, has] of groups ? GROUPS : [["changed", "", () => true]] satisfies typeof GROUPS) {
     const found = shown.filter((file) => has(file.change));
     if (!found.length) continue;
     // 거르는 동안에는 찾은 것이 접힌 묶음에 가려지지 않게 모두 편다.
-    const open = words.length > 0 || !closed.has(id);
-    rows.push({ kind: "group", key: id, id, label, count: found.length, open });
+    const open = !groups || words.length > 0 || !closed.has(id);
+    if (groups) rows.push({ kind: "group", key: id, id, label, count: found.length, open });
     if (!open) continue;
     if (!folders) { for (const file of found) rows.push({ kind: "file", key: file.file, file, inside: false }); continue; }
     const byFolder = Map.groupBy(found, (file) => folderOf(file.file));

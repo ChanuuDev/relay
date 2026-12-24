@@ -1,5 +1,5 @@
 import type { ChatAttachment } from "@relay/core";
-import { addPath, useComposer } from "../../components/apps/chat-composer";
+import { addPath, addText, useComposer } from "../../components/apps/chat-composer";
 import { browserMode } from "../../lib/browser-mode";
 import { agentProvider, draftKeyOf, useChat, type ChatBot } from "../../lib/chat";
 import { useDesktop } from "../../lib/desktop-store";
@@ -32,6 +32,12 @@ export async function attachHere(files: readonly ChatAttachment[]): Promise<void
     if (peer && peer.device !== here) addPath(key, peer.path);
     else useComposer.getState().add(key, [peer ? { ...file, path: peer.path } : file]);
   }
+}
+
+/** 다른 앱이 넘긴 글(커밋의 해시와 제목)을 보고 있는 대화의 입력창에 넣는다. 보고 있는 대화가 없으면 새 대화를 연다. */
+export async function tellHere(text: string): Promise<void> {
+  const key = draftKeyOf(useChat.getState().view) ?? await startDraft();
+  if (key !== null) addText(key, text);
 }
 
 /** 이 항목을 붙인 새 대화를 연다. 보내기 전이라 봇은 채팅 화면에서 바꿀 수 있고, 적어 둔 초안은 그대로다.

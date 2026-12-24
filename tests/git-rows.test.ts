@@ -15,6 +15,10 @@ describe("변경 목록의 줄", () => {
   test("폴더로 묶고, 접은 묶음과 폴더는 머리만 남긴다", () => {
     expect(list(rowsOf(FILES, { folders: true, closed: new Set(["conflict", "changed:src"]), filter: "" }))).toEqual(["group:충돌(1) 접힘", "group:변경(3)", "folder:(1)", "  README.md", "folder:src(2) 접힘", "group:새 파일(2)", "folder:(1)", "  새 글.txt", "folder:src/lib(1)", "  src/lib/d.ts"]);
   });
+  test("커밋의 파일은 묶음 머리 없이 한 목록으로 놓는다", () => {
+    expect(list(rowsOf(FILES.slice(0, 3), { folders: false, closed: new Set(["changed"]), filter: "", groups: false }))).toEqual(["README.md", "src/a.ts", "src/b.ts"]);
+    expect(list(rowsOf(FILES.slice(0, 3), { folders: true, closed: new Set(), filter: "", groups: false }))).toEqual(["folder:(1)", "  README.md", "folder:src(2)", "  src/a.ts", "  src/b.ts"]);
+  });
   test("거르는 동안에는 접힌 묶음도 펴고, 띄어 쓴 낱말이 모두 든 파일만 남긴다", () => {
     expect(list(rowsOf(FILES, { folders: false, closed: new Set(["fresh"]), filter: "LIB d" }))).toEqual(["group:새 파일(1)", "src/lib/d.ts"]);
     expect(rowsOf(FILES, { folders: false, closed: new Set(), filter: "없음" })).toEqual([]);

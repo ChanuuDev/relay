@@ -1159,12 +1159,6 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 @media (orientation: landscape) and (max-height: 480px) { .mobile .browser-viewport { aspect-ratio: auto; flex: 1; } }
 
 /* Git */
-/* 목록 위로 비교가 들어온다. 목록은 붙여 둔 채 가리기만 한다. 비교의 움직임은 lib/motion.ts가 맡으므로 전환을 겹치지 않는다. */
-.git-screens { position: relative; flex: 1; min-height: 0; }
-.git-screen { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; outline: none; }
-.git-screen:not([data-over]) { transition: opacity .2s ease-out, transform .24s cubic-bezier(.22, 1, .36, 1), visibility 0s; }
-.git-screen[data-under] { opacity: 0; transform: translateX(-16px); visibility: hidden; transition: opacity .14s ease-in, transform .16s ease-in, visibility 0s linear .16s; }
-@media (prefers-reduced-motion: reduce) { .git-screen:not([data-over]), .git-screen[data-under] { transform: none; transition: none; } }
 .mobile .m-window[data-window="git"] .titlebar { overflow: visible; }
 .mobile .m-window[data-window="git"] .window-toolbar { flex: 1 1 auto; min-width: 0; gap: 8px; overflow-x: auto; scrollbar-width: none; }
 .mobile .m-window[data-window="git"] .titlebar-right { flex: none; }
@@ -1203,7 +1197,41 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .mobile .git-row-head:active { background: var(--glass-control-hover); }
 .mobile .git-row-head > svg:first-child { width: 16px; height: 16px; }
 .mobile .git-row-head > b { margin-left: auto; }
+/* 이력: 제목 아래에 쓴 사람과 때를 둔다. 줄기는 다섯 개까지만 보인다. */
+.mobile .git-log-head { flex-wrap: wrap; }
+.mobile .git-log-head > .git-chip { max-width: 100%; }
+.mobile .git-chip > button { width: 44px; height: 44px; margin-right: -14px; border-radius: 50%; }
+.mobile .git-chip > button > svg { width: 17px; height: 17px; }
+.mobile .git-log-list { padding: 0 calc(var(--m-gap) - 8px) calc(20px + var(--m-safe-bottom)); scrollbar-width: none; }
+.mobile .git-commit-row { display: grid; grid-template: min-content min-content / minmax(0, 1fr) auto; align-content: center; gap: 2px 10px; height: calc(18px + 42px * var(--font-scale)); padding: 0 8px 0 calc(max(var(--git-graph), 4px) + 4px); border-radius: 18px; }
+.mobile .git-commit-row:hover { background: none; }
+.mobile .git-commit-row:active { background: var(--glass-control-hover); }
+.mobile .git-commit-row + .git-commit-row::before { content: ""; position: absolute; top: 0; left: calc(max(var(--git-graph), 4px) + 4px); right: 6px; height: 1px; background: var(--m-line); }
+.mobile .git-commit-subject { grid-column: 1 / -1; font-size: var(--fs-13); }
+.mobile .git-commit-author { grid-column: 1; display: block; width: auto; }
+.mobile .git-commit-when { display: block; width: auto; }
+.mobile .git-label { height: 20px; padding: 0 7px; border-radius: 10px; }
+.mobile .git-log-more { padding: 14px 4px; }
+.mobile .git-log-more > button { min-height: 44px; padding: 0 18px; border: 1px solid var(--m-edge); border-radius: 22px; background: var(--m-glass); }
+.mobile .git-commit { background: none; }
+.mobile .git-commit-head { max-height: 52%; padding: 6px var(--m-gap) 14px; gap: 12px; }
+.mobile .git-commit-head > h3 { font-size: var(--fs-14); }
+.mobile .git-commit-body { font-size: var(--fs-13); }
+.mobile .git-commit-facts > div { min-height: 30px; }
+.mobile .git-hash { min-height: 32px; padding: 0 10px; margin-left: -10px; border-radius: 16px; }
+.mobile .git-commit-files { padding: 8px var(--m-gap) 6px; border-color: var(--m-line); }
+.mobile .git-commit-list { padding: 0; }
+.mobile .git-refs { background: none; margin-bottom: 20px; }
+.mobile .git-refs-list { padding: 0; overflow: visible; }
+.mobile .git-refs .git-side-head { padding: 0 0 8px; }
+.mobile .git-ref { gap: 13px; min-height: 48px; padding: 4px 10px; border-radius: 18px; font-size: var(--fs-13); }
+.mobile .git-ref > svg { width: 18px; height: 18px; }
+.mobile .git-ref:hover { background: none; }
+.mobile .git-ref:active { background: var(--glass-control-hover); }
+.mobile .git-ref[aria-current] { background: var(--m-picked); box-shadow: inset 0 0 0 1px var(--m-picked-edge); color: inherit; }
+.mobile .git-refs-head { min-height: 44px; font-size: var(--fs-12); }
 .mobile .git-side-note { padding: 10px var(--m-gap) calc(10px + var(--m-safe-bottom)); border-color: var(--m-line); }
+.mobile .git-side-note .git-hash { padding: 0 6px; margin: 0 -4px; }
 /* 비교: 이름 아래에 폴더를 한 줄로 둔다. 나머지 도구는 아래 단추 둘과 오른쪽 패널에 있다. */
 .mobile .git-file-head { height: auto; min-height: 44px; gap: 10px; padding: 2px var(--m-gap) 8px; border: 0; }
 .mobile .git-file-head > .files-icon { width: 22px; height: 22px; }

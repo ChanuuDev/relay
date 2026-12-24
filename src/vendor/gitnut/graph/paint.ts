@@ -95,6 +95,8 @@ export function graphPaintMetrics(p: GraphPaintParams): GraphPaintMetrics {
   const rh = p.rowHeight;
   const width = p.laneWidth ?? scaleWithRowHeight(WIDTH_NODE, rh);
   const radius = p.nodeRadius ?? scaleWithRowHeight(CIRCLE_RADIUS, rh);
+  // The HEAD ring follows the node, not the row: with an explicit nodeRadius in a tall row the inner circle would get a negative size.
+  const delta = radius * (RADIUS_DELTA / CIRCLE_RADIUS);
   const pixel = 1 / s;
   const lineThickness = Math.max(alignToInt(p.lineThickness ?? scaleWithRowHeight(THICK_LINE, rh), s, "floor", "odd"), pixel);
   const selectedLineThickness = Math.max(
@@ -103,7 +105,7 @@ export function graphPaintMetrics(p: GraphPaintParams): GraphPaintMetrics {
   );
   const circleDiameter = alignToInt(2 * radius, s, "floor", "odd");
   const selectedCircleDiameter = circleDiameter + selectedLineThickness - lineThickness;
-  const outerCircleDiameter = alignToInt(2 * (radius + scaleWithRowHeight(RADIUS_DELTA, rh)), s, "floor", "odd");
+  const outerCircleDiameter = alignToInt(2 * (radius + delta), s, "floor", "odd");
   const selectedOuterCircleDiameter = outerCircleDiameter + selectedLineThickness - lineThickness;
   return {
     pixel,
@@ -121,7 +123,7 @@ export function graphPaintMetrics(p: GraphPaintParams): GraphPaintMetrics {
     outerCircleRadius: alignToInt(outerCircleDiameter / 2, s, "floor"),
     selectedOuterCircleDiameter,
     selectedOuterCircleRadius: alignToInt(selectedOuterCircleDiameter / 2, s, "floor"),
-    headDelta: alignToInt(scaleWithRowHeight(RADIUS_DELTA, rh), s, "floor"),
+    headDelta: alignToInt(delta, s, "floor"),
   };
 }
 

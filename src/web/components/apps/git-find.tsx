@@ -18,7 +18,7 @@ function pickedIn(pane: Pane) {
   return text.trim() && !text.includes("\n") ? text : "";
 }
 
-export function DiffFind({ bundle, viewer, ticket, onClosed }: { bundle: DiffBundle; viewer: DiffViewerHost; /** 찾기를 부를 때마다 늘어난다 */ ticket: number; onClosed: () => void }) {
+export function DiffFind({ bundle, viewer, names, ticket, onClosed }: { bundle: DiffBundle; viewer: DiffViewerHost; names: readonly [before: string, after: string]; /** 찾기를 부를 때마다 늘어난다 */ ticket: number; onClosed: () => void }) {
   const bar = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), closing = useRef(false), go = useRef(false), select = useRef(false);
   const [query, setQuery] = useState<Query>({ side: 1, text: lastText, caseSensitive: false, at: 0 }), [version, renew] = useReducer((n: number) => n + 1, 0);
   const { side, text, caseSensitive } = query, view = paneOf(viewer, side), two = viewer.getEditors().length > 1;
@@ -67,7 +67,7 @@ export function DiffFind({ bundle, viewer, ticket, onClosed }: { bundle: DiffBun
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  const none = text !== "" && total === 0, where = `${!two ? "비교" : side === 0 ? "커밋된 글" : "지금 파일"}에서 찾기`;
+  const none = text !== "" && total === 0, where = `${two ? names[side] : "비교"}에서 찾기`;
   return <div ref={bar} className="note-find material-menu" role="search" aria-label={where} data-none={none ? "" : undefined}
     onMouseDown={(event) => { if (event.target === event.currentTarget) { event.preventDefault(); input.current?.focus(); } }}>
     <Search className="note-find-icon" aria-hidden="true" />

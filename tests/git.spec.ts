@@ -170,4 +170,13 @@ test("다른 PC의 저장소를 열지 못하면 까닭마다 할 일이 다른 
   pcs = [];
   await page.reload();
   await expect(alert).toContainText("이 저장소의 PC가 기기 목록에 없습니다");
+  // 변경은 읽히는데 이력만 모르면 서버가 아니라 그 PC가 옛 버전이다.
+  pcs = [{ ...pc, online: true }];
+  await page.unroute("**/api/v1/git/status*");
+  await page.route("**/api/v1/git/status*", (route) => route.fulfill({ json: { repo: { path: "peer:dev_home/C:\\workspace\\sample", name: "sample", branch: "main", head: "a".repeat(40), state: null }, upstream: null, files: [], total: 0, stashes: 0, bots: [], took: 5 } }));
+  await page.route(/\/api\/v1\/git\/(?:log|commit|branches|stashes)\?/, (route) => route.fulfill({ status: 404, json: { schemaVersion: 1, error: { code: "NOT_FOUND", message: "요청한 경로가 없습니다." } } }));
+  await page.reload();
+  await page.getByRole("tab", { name: "이력" }).click();
+  await expect(alert.filter({ hasText: "집 PC의 Relay가 옛 버전입니다" })).toBeVisible();
+  await expect(page.locator(".git-log")).not.toContainText("원격 서버");
 });
