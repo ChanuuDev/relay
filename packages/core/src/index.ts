@@ -44,3 +44,5 @@ export * from "./notify.js";
 export * from "./pc-bridge.js";
 export * from "./chat-command.js";
 export * from "./storage-transfer.js";
+export * from "./git.js";
+export * from "./git-lines.js";

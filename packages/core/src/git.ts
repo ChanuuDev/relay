@@ -1,0 +1,152 @@
+/*
+ * Git 앱의 요청과 응답. 화면(src/web)·로컬 서버(src/vcs)·다른 PC 중계(src/remote, server/src/pcs)가 함께 쓴다.
+ *
+ * 이름 규칙: 다른 PC가 답한 글자 값은 키가 path·paths·parent·from·to·home·target·destination·sources·done이면 앞에 `peer:<기기>/`가 붙는다(src/remote/paths.ts).
+ * 그래서 저장소의 절대 경로만 path에 담는다. 저장소 안의 상대 경로는 file·oldFile에 두고, 그 밖의 글자 값에는 위 이름을 쓰지 않는다(수는 괜찮다).
+ */
+import type { LineRange } from "./git-lines.js";
+
+/** 한 번에 보내는 변경 파일, 글 하나의 크기, 한 번에 읽는 커밋, 저장소를 찾아 볼 폴더의 한도 */
+export const GIT_MAX_FILES = 5_000;
+export const GIT_MAX_TEXT = 5 * 1024 * 1024;
+export const GIT_MAX_COMMITS = 50_000;
+export const GIT_MAX_FOLDERS = 200;
+
+/** 하다가 멈춰 있는 일. 이 동안에는 「계속·건너뛰기·그만두기」와 충돌 풀기만 한다. */
+export type GitState = "merge" | "rebase" | "cherry-pick" | "revert";
+export interface GitRepo {
+  /** 작업 폴더의 절대 경로 */
+  path: string;
+  name: string;
+  /** 지금 브랜치. 브랜치를 벗어나 있으면 null */
+  branch: string | null;
+  /** 지금 커밋. 첫 커밋 전이면 null */
+  head: string | null;
+  state: GitState | null;
+}
+
+// ── 변경 ──
+export type GitChange = "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflict";
+export interface GitFile {
+  /** 저장소 기준 상대 경로(`/`로 나눔) */
+  file: string;
+  /** 이름을 바꿨으면 옛 경로 */
+  oldFile?: string;
+  change: GitChange;
+  /** 작업 파일의 크기와 고친 시각. 커밋·되돌리기를 부탁할 때 그대로 돌려보내, 그 사이에 바뀌었으면 서버가 거절한다. */
+  stamp: string;
+  /** 하위 모듈, 안에 든 다른 저장소. 비교를 열지 않고 이름만 보인다. repo는 커밋에 넣지 못한다. */
+  special?: "submodule" | "repo";
+}
+export interface GitStatus {
+  repo: GitRepo;
+  upstream: { name: string; ahead: number; behind: number; gone?: true } | null;
+  files: GitFile[];
+  /** 자르기 전의 수. files보다 크면 앞부분만 온 것이다. */
+  total: number;
+  stashes: number;
+  /** 이 저장소의 폴더에서 지금 일하고 있는 봇의 이름. 커밋이나 되돌리기를 하기 전에 한 번 묻는다. */
+  bots: string[];
+  /** git이 걸린 시간(ms). 화면이 다음에 물을 때를 정한다. ETag에는 넣지 않는다. */
+  took: number;
+}
+
+// ── 내용 ──
+export type GitEncoding = "utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be" | "euc-kr";
+export type GitEol = "lf" | "crlf" | "mixed" | "none";
+/** 비교의 한쪽. 글은 줄바꿈을 LF로 맞춰 보내고 원래 줄바꿈과 인코딩을 따로 알린다. */
+export type GitSide =
+  | { kind: "text"; text: string; eol: GitEol; encoding: GitEncoding }
+  | { kind: "none" }
+  /** blob이 null이면 작업 파일이라 파일 API로 읽는다. */
+  | { kind: "image"; size: number; type: string; blob: string | null }
+  | { kind: "binary" | "large" | "lfs"; size: number }
+  | { kind: "link"; text: string }
+  | { kind: "submodule"; commit: string | null };
+/** 줄마다 골라 커밋하지 못하는 까닭 */
+export type GitWhole = "new" | "deleted" | "binary" | "encoding" | "eol" | "filter" | "state";
+export interface GitContent {
+  file: string; oldFile?: string;
+  before: GitSide; after: GitSide;
+  stamp: string;
+  /** 두 글을 함께 줄인 값. 줄을 골라 커밋할 때 돌려보내면 서버가 같은 글인지 확인한다. */
+  digest: string;
+  /** 줄마다 고를 수 있으면 null */
+  whole: GitWhole | null;
+}
+
+// ── 이력 ──
+export interface GitCommit { id: string; parents: string[]; /** 커밋한 때(초) */ time: number; author: string; subject: string }
+export interface GitRef {
+  kind: "branch" | "remote" | "tag";
+  name: string; commit: string;
+  current?: true; time?: number;
+  upstream?: string; ahead?: number; behind?: number;
+  /** 원격 브랜치가 지워졌다 */
+  gone?: true;
+  /** 다른 작업 폴더(worktree)에 열려 있어 여기서 옮기거나 지울 수 없다 */
+  elsewhere?: true;
+}
+/** 커밋은 자식이 먼저 온다(date-order). 더 읽을 것이 있으면 more다. */
+export interface GitLog { commits: GitCommit[]; refs: GitRef[]; head: string | null; more: boolean }
+export interface GitCommitDetail { commit: GitCommit; email: string; body: string; committer: string; committedAt: number; files: Omit<GitFile, "stamp">[]; total: number }
+export interface GitStash { /** 스태시 커밋의 해시 */ id: string; index: number; subject: string; time: number }
+
+/** 충돌한 파일. mine은 늘 내 변경, theirs는 받은 변경이다(리베이스에서 git의 2번·3번이 뒤바뀌는 것은 서버가 바로잡는다). */
+export interface GitConflict { file: string; base: GitSide; mine: GitSide; theirs: GitSide; work: GitSide; names: { mine: string; theirs: string }; stamp: string }
+
+// ── 하는 일 ──
+export interface GitPick {
+  file: string; oldFile?: string; stamp: string;
+  /** 일부 줄만. 없으면 파일 전체 */
+  lines?: { digest: string; ranges: LineRange[] };
+}
+export type GitAction =
+  | { do: "commit"; message: string; amend: boolean; /** 화면이 본 지금 커밋 */ head: string | null; files: GitPick[]; push: boolean }
+  | { do: "discard"; files: GitPick[] }
+  | { do: "restore"; discard: string }
+  | { do: "fetch" }
+  | { do: "pull"; how: "ff" | "merge" | "rebase" }
+  | { do: "push"; /** 업스트림이 없고 스스로 정할 수 없을 때 사람이 고른 원격 */ remote?: string }
+  | { do: "switch"; branch: string; /** 새로 만들 때 갈라질 커밋 */ start?: string; remote?: boolean }
+  | { do: "branch-rename"; branch: string; name: string }
+  | { do: "branch-delete"; branch: string; force: boolean }
+  | { do: "stash"; message: string; untracked: boolean }
+  | { do: "stash-apply" | "stash-drop"; stash: string; keep?: boolean }
+  | { do: "merge" | "rebase"; branch: string }
+  | { do: "cherry-pick" | "revert"; commits: string[] }
+  | { do: "resolve"; file: string; stamp: string; how: "text" | "mine" | "theirs" | "delete"; text?: string }
+  | { do: "continue" | "skip" | "abort" };
+
+export const GIT_ERRORS = {
+  GIT_MISSING: "이 PC에 Git이 설치돼 있지 않습니다.", GIT_NOT_REPO: "Git 저장소가 아닙니다.", GIT_UNSAFE: "이 폴더의 소유자가 달라 Git이 열지 않습니다.",
+  GIT_BUSY: "다른 Git 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.", GIT_CHANGED: "그 사이 내용이 바뀌었습니다. 다시 확인해 주세요.", GIT_NOTHING: "커밋할 내용이 없습니다.",
+  GIT_IDENTITY: "커밋에 적을 이름과 이메일이 정해져 있지 않습니다.", GIT_HOOK: "저장소의 훅이 커밋을 막았습니다.", GIT_AUTH: "원격 저장소에 로그인하지 못했습니다.",
+  GIT_REJECTED: "원격에 새 커밋이 있어 보내지 못했습니다. 먼저 가져와 주세요.", GIT_DIVERGED: "내 커밋과 원격의 커밋이 갈라졌습니다. 합칠 방법을 골라 주세요.",
+  GIT_UNMERGED: "아직 합치지 않은 커밋이 있는 브랜치입니다.",
+  GIT_DIRTY: "커밋하지 않은 변경이 덮이게 됩니다. 커밋하거나 스태시에 넣은 뒤 다시 시도해 주세요.", GIT_CONFLICT: "충돌이 있습니다. 풀고 나서 계속해 주세요.",
+  GIT_TIMEOUT: "Git이 제때 끝나지 않아 멈췄습니다.", GIT_CANCELLED: "멈췄습니다.", GIT_FAILED: "Git이 일을 끝내지 못했습니다.",
+} as const;
+export type GitErrorCode = keyof typeof GIT_ERRORS;
+
+/** 쓰기는 모두 실행 하나로 남는다. 화면은 id를 스스로 만들어 보내고, 같은 id를 다시 보내면 같은 실행을 돌려받는다. */
+export interface GitRun {
+  id: string; path: string; action: GitAction["do"];
+  state: "running" | "done" | "failed" | "cancelled";
+  startedAt: number; endedAt: number | null;
+  /** git과 훅이 낸 글의 끝부분(64KB까지) */
+  output: string;
+  error: { code: GitErrorCode; message: string } | null;
+  /** 만든 커밋 */
+  commit?: string;
+  /** 되돌린 내용을 다시 살릴 때 쓰는 번호 */
+  discard?: string;
+  /** 일은 됐지만 알릴 것(커밋은 됐고 보내기는 거절됨 등) */
+  note?: string;
+}
+
+const READ = /^\/api\/v1\/git\/(?:repo|status|content|blob|log|commit|branches|stashes|conflict|runs(?:\/[A-Za-z0-9_-]{1,64})?)$/;
+const WRITE = /^\/api\/v1\/git\/(?:repos|runs(?:\/[A-Za-z0-9_-]{1,64}\/cancel)?)$/;
+export const GIT_API = /^\/api\/v1\/git\//;
+/** 다른 PC에 건네도 되는 Git 요청인지. 원격 서버·PC·브라우저가 같은 목록을 본다. */
+export const pcGitRequest = (method: string, pathname: string): boolean => (method === "GET" ? READ : method === "POST" ? WRITE : null)?.test(pathname) ?? false;

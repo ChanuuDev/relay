@@ -51,6 +51,27 @@ export const HIGHLIGHT_MAX_CHARS = 600_000;
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;" };
 export const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (char) => ESCAPES[char]);
 
+/** 코드 색 한 조각(글자 자리, 끝 제외) */
+export type CodeToken = { from: number; to: number; className: string };
+const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#x27;": "'", "&#39;": "'" };
+/** highlight.js가 낸 <span class>를 글자 자리로 바꾼다. 모르는 언어거나 너무 길면 비어 있다. */
+export function codeTokens(text: string, language: string | null): CodeToken[] {
+  if (!language || text.length > HIGHLIGHT_MAX_CHARS || !hljs.getLanguage(language)) return [];
+  let html: string;
+  try { html = hljs.highlight(text, { language, ignoreIllegals: true }).value; } catch { return []; }
+  const tokens: CodeToken[] = [], open: string[] = [], pattern = /<span class="([^"]*)">|<\/span>|&(?:amp|lt|gt|quot|#x27|#39);|[^<&]+/g;
+  let at = 0;
+  for (let match = pattern.exec(html); match; match = pattern.exec(html)) {
+    const [piece, className] = match;
+    if (className !== undefined) { open.push(className); continue; }
+    if (piece === "</span>") { open.pop(); continue; }
+    const length = piece.startsWith("&") ? (ENTITIES[piece] ?? piece).length : piece.length;
+    if (open.length) tokens.push({ from: at, to: at + length, className: open.join(" ") });
+    at += length;
+  }
+  return tokens;
+}
+
 /**
  * highlight.js가 낸 HTML(`<span class="…">`와 `</span>`, 이스케이프된 글자만 있다)을 줄 단위로 나눈다.
  * 주석처럼 여러 줄에 걸친 토큰은 줄마다 같은 class로 다시 열어 각 줄이 홀로 완전한 HTML이 되게 한다.

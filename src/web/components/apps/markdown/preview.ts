@@ -3,7 +3,7 @@ import { CodeBlock } from "@tiptap/extension-code-block";
 import type { Node as ProseNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type NodeView } from "@tiptap/pm/view";
-import { hljs } from "../../../lib/highlight";
+import { type CodeToken, codeTokens, hljs } from "../../../lib/highlight";
 import { renderMath, mathError } from "../../../lib/math";
 import { isDark, onThemeChange, renderDiagram } from "../../../lib/mermaid";
 import { renderGeo, type GeoPalette } from "./geo";
@@ -270,28 +270,13 @@ export function scrollToAnchor(editor: Editor, name: string) {
 // ── 코드 색 입히기 ──────────────────────────────────────────
 // highlight.js가 낸 <span class>를 글자 범위로 바꿔 ProseMirror 장식으로 입힌다. 같은 원문은 다시 계산하지 않는다.
 
-type Token = { from: number; to: number; className: string };
-const tokenCache = new Map<string, Token[]>();
-const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#x27;": "'", "&#39;": "'" };
+const tokenCache = new Map<string, CodeToken[]>();
 
-function tokensOf(text: string, language: string): Token[] {
+function tokensOf(text: string, language: string): CodeToken[] {
   const key = `${language}\n${text}`;
   const known = tokenCache.get(key);
   if (known) return known;
-  let html: string;
-  try { html = hljs.highlight(text, { language, ignoreIllegals: true }).value; } catch { return []; }
-  const tokens: Token[] = [];
-  const open: string[] = [];
-  let offset = 0;
-  const pattern = /<span class="([^"]*)">|<\/span>|&(?:amp|lt|gt|quot|#x27|#39);|[^<&]+/g;
-  for (let match = pattern.exec(html); match; match = pattern.exec(html)) {
-    const [piece, className] = match;
-    if (className !== undefined) { open.push(className); continue; }
-    if (piece === "</span>") { open.pop(); continue; }
-    const length = piece.startsWith("&") ? (ENTITIES[piece] ?? piece).length : piece.length;
-    if (open.length) tokens.push({ from: offset, to: offset + length, className: open.join(" ") });
-    offset += length;
-  }
+  const tokens = codeTokens(text, language);
   if (tokenCache.size > 300) tokenCache.delete(tokenCache.keys().next().value!);
   tokenCache.set(key, tokens);
   return tokens;

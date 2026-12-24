@@ -8,3 +8,4 @@ declare module "*dock.js" { const text: string; export default text; }
 declare module "*install.js" { const text: string; export default text; }
 declare module "*mermaid-frame.js" { const text: string; export default text; }
 declare module "*katex.js" { const text: string; export default text; }
+declare module "*diff.js" { const text: string; export default text; }

@@ -1,0 +1,34 @@
+/* 비교·병합 화면을 Relay 창에 맞춘다. 틀은 src/web/diff.css가 맡고, 여기서는 뷰어의 색 변수(--idd-*)를 Relay 토큰에 잇는다.
+   변경 색(추가 초록·수정 파랑·삭제 회색·충돌 붉은색)은 뷰어 값을 그대로 쓴다. */
+.git-diff { position: relative; flex: 1 1 0; height: 100%; min-width: 0; min-height: 0; overflow: hidden; background: var(--background); }
+/* .viewer-code는 색 변수만 빌린다. 뷰어 앱의 여백과 폭은 되돌린다. */
+.git-diff-host.viewer-code { position: absolute; inset: 0; width: auto; min-width: 0; padding: 0; animation: git-diff-in .16s ease-out; }
+@keyframes git-diff-in { from { opacity: 0; } }
+.git-diff .idd-root {
+  --idd-font-family: var(--font-mono); --idd-font-size: var(--fs-12); --idd-line-height: var(--lh-20); --idd-ui-font-family: var(--font-sans); --idd-ui-font-size: var(--fs-12);
+  --idd-editor-bg: var(--background); --idd-editor-fg: var(--foreground); --idd-gutter-bg: var(--background); --idd-divider-bg: var(--background);
+  --idd-panel-bg: var(--background); --idd-window-bg: var(--background); --idd-toolbar-bg: var(--background); --idd-border: var(--border);
+  --idd-fg: var(--foreground); --idd-fg-muted: var(--muted-foreground); --idd-fg-secondary: var(--muted-foreground); --idd-title-fg: var(--foreground); --idd-title-secondary-fg: var(--muted-foreground);
+  --idd-line-number: color-mix(in srgb, var(--muted-foreground) 72%, transparent); --idd-line-number-caret-row: var(--foreground); --idd-caret-row-bg: transparent; --idd-selection-bg: var(--selected);
+  --idd-hint-fg: var(--muted-foreground); --idd-hint-bg: var(--muted); --idd-diff-separator-wave: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+  --idd-popup-bg: var(--card); --idd-popup-border: var(--border); --idd-focus: var(--primary); --idd-accent: var(--primary); --idd-success-fg: var(--status-done);
+}
+.git-diff .cm-content { font-variant-ligatures: none; }
+.git-diff-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted-foreground); font-size: var(--fs-12); }
+
+/* 줄 고르기 상자. 체크 표시는 그림 없이 테두리로 그린다(data: 그림은 CSP에 막힌다). */
+.git-diff .git-picks { width: 24px; }
+.git-pick { position: relative; display: block; box-sizing: border-box; width: 14px; height: 14px; margin: calc((var(--idd-line-height) - 14px) / 2) auto 0; border: 1.5px solid var(--muted-foreground); border-radius: 4px; cursor: pointer;
+  transition: background-color .12s, border-color .12s; }
+.git-pick:hover { border-color: var(--primary); }
+.git-pick:not([aria-checked="false"]) { background: var(--primary); border-color: var(--primary); }
+.git-pick::after { content: ""; position: absolute; inset: 0; margin: auto; opacity: 0; }
+.git-pick[aria-checked="true"]::after { opacity: 1; width: 4px; height: 8px; top: -2px; border: solid var(--primary-foreground); border-width: 0 1.8px 1.8px 0; transform: rotate(45deg); }
+.git-pick[aria-checked="mixed"]::after { opacity: 1; width: 8px; height: 1.8px; background: var(--primary-foreground); }
+
+/* 좁은 화면: 새 줄 번호만 두고 상자의 누르는 자리를 넓힌다. CodeMirror의 칸은 display에 !important가 있어 폭으로 접는다(층 안의 !important는 층 밖보다 세다). */
+.git-diff[data-compact] .idd-linenumbers-1, .git-diff[data-compact] .idd-actions, .git-diff:not([data-picking]) .git-picks { width: 0; min-width: 0; }
+.git-diff[data-compact] .git-picks { width: 40px; }
+.git-diff[data-compact] .git-pick { width: 18px; height: 18px; margin-top: calc((var(--idd-line-height) - 18px) / 2); }
+.git-diff[data-compact] .git-picks .cm-gutterElement { cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .git-diff-host.viewer-code { animation: none; } .git-pick { transition: none; } }

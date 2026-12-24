@@ -16,7 +16,7 @@ const { MERMAID_FRAME_PATH } = await import("../src/web/lib/mermaid");
 
 rmSync(output, { recursive: true, force: true });
 /** 드물게 쓰거나 커서 미리 받지 않는 파일. 처음 쓸 때 같은 빌드의 자리(/v/<빌드>/)에서 받는다. */
-const LAZY = /^\/(?:mermaid-frame\.(?:js|html)|katex\.js|pdf\.worker\.mjs|wallpapers\/|icons\/stage\/(?:maskable-|app-512))/;
+const LAZY = /^\/(?:mermaid-frame\.(?:js|html)|katex\.js|diff\.js|pdf\.worker\.mjs|wallpapers\/|icons\/stage\/(?:maskable-|app-512))/;
 const files: Record<string, [hash: string, size: number, lazy?: 1]> = {};
 /** 서비스 워커가 빌드 하나를 통째로 보관할 때 대조하는 목록 */
 const note = (route: string, data: Uint8Array) => { files[route] = [createHash("sha256").update(data).digest("base64"), data.byteLength, ...(LAZY.test(route) ? [1 as const] : [])] as [string, number, 1?]; };

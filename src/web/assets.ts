@@ -11,6 +11,9 @@ import dockJs from "./generated/dock.js" with { type: "text" };
 import installJs from "./generated/install.js" with { type: "text" };
 import mermaidFrameJs from "./generated/mermaid-frame.js" with { type: "text" };
 import katexJs from "./generated/katex.js" with { type: "text" };
+import diffJs from "./generated/diff.js" with { type: "text" };
+import diffWave1 from "./public/diff-wave-1.svg" with { type: "file" };
+import diffWave2 from "./public/diff-wave-2.svg" with { type: "file" };
 import mermaidFrame from "./public/mermaid-frame.html" with { type: "text" };
 import css from "./generated/style.css" with { type: "text" };
 import wallpaperDark from "./public/wallpaper-dark.jpg" with { type: "file" };
@@ -96,7 +99,7 @@ export type Asset = { body: string; type: string } | { file: string; type: strin
 const image = (file: string, type: string): Asset => ({ file, type, cache: "public, max-age=86400" });
 
 /** 화면 자산과 실행 파일의 커밋 식별자. HTML과 health가 같은 값을 써 재설치 뒤 열린 화면을 새로 고친다. */
-export const buildId = Bun.hash(`${html as unknown as string}\0${dockHtml as unknown as string}\0${installHtml as unknown as string}\0${js}\0${dockJs}\0${installJs}\0${css}\0${serviceWorker}\0${mermaidFrameJs}\0${katexJs}\0${process.env.RELAY_BUILD_REVISION ?? ""}`).toString(36);
+export const buildId = Bun.hash(`${html as unknown as string}\0${dockHtml as unknown as string}\0${installHtml as unknown as string}\0${js}\0${dockJs}\0${installJs}\0${css}\0${serviceWorker}\0${mermaidFrameJs}\0${katexJs}\0${diffJs}\0${process.env.RELAY_BUILD_REVISION ?? ""}`).toString(36);
 
 /** 메모의 Mermaid 다이어그램을 그리는 숨은 틀. 서버가 이 틀에만 맞는 보안 헤더를 붙여 보낸다(security.ts의 diagramHeaders). */
 export const mermaidFrameHtml = mermaidFrame as unknown as string;
@@ -152,6 +155,9 @@ export const assets = new Map<string, Asset>([
   ["/app.js", { body: js, type: "text/javascript; charset=utf-8" }],
   ["/mermaid-frame.js", { body: mermaidFrameJs, type: "text/javascript; charset=utf-8" }],
   ["/katex.js", { body: katexJs, type: "text/javascript; charset=utf-8" }],
+  ["/diff.js", { body: diffJs, type: "text/javascript; charset=utf-8" }],
+  ["/diff-wave-1.svg", image(diffWave1, "image/svg+xml")],
+  ["/diff-wave-2.svg", image(diffWave2, "image/svg+xml")],
   ["/style.css", { body: css, type: "text/css; charset=utf-8" }],
   ["/wallpaper-dark.jpg", image(wallpaperDark, "image/jpeg")],
   ["/wallpaper-light.jpg", image(wallpaperLight, "image/jpeg")],

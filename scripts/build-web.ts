@@ -1,4 +1,9 @@
 import { mkdirSync } from "node:fs";
+import path from "node:path";
+import type { BunPlugin } from "bun";
+
+/** CodeMirror가 쓰는 style-mod를 CSP 안에서 규칙을 넣게 고친 것으로 바꿔 묶는다(src/vendor/README.md). */
+export const DIFF_PLUGIN: BunPlugin = { name: "relay-style-mod", setup(build) { build.onResolve({ filter: /^style-mod$/ }, () => ({ path: path.resolve("src/vendor/style-mod/style-mod.js") })); } };
 
 export async function buildWeb() {
   mkdirSync("src/web/generated", { recursive: true });
@@ -31,6 +36,12 @@ export async function buildWeb() {
     target: "browser", format: "esm", minify: true, define: { "process.env.NODE_ENV": '"production"' },
   });
   if (!math.success) throw new AggregateError(math.logs, "WEB math build failed");
+  // 비교·병합 화면(CodeMirror 포함)은 처음 비교할 때만 받는다.
+  const diff = await Bun.build({
+    entrypoints: ["src/web/diff-entry.ts"], outdir: "src/web/generated", naming: "diff.js",
+    target: "browser", format: "esm", minify: true, define: { "process.env.NODE_ENV": '"production"' }, plugins: [DIFF_PLUGIN],
+  });
+  if (!diff.success) throw new AggregateError(diff.logs, "WEB diff build failed");
   // 브라우저 모드(원격 서버가 내려준 화면)의 서비스 워커. 클래식 스크립트로 등록하므로 즉시 실행 함수로 묶는다.
   const worker = await Bun.build({
     entrypoints: ["src/web/sw-web.ts"], outdir: "src/web/generated", naming: "sw-web.js",
