@@ -4,7 +4,7 @@ import type { Readable } from "node:stream";
 import { RelayError, type PcFeature } from "@relay/core";
 
 /*
- * PC 중계(파일·채팅). 브라우저는 집·회사 PC에 직접 닿을 수 없으므로, PC에서 도는 relay.exe(원격 모드의 `relay web`)가
+ * PC 중계(파일·저장소·채팅). 브라우저는 집·회사 PC에 직접 닿을 수 없으므로, PC에서 도는 relay.exe(원격 모드의 `relay web`)가
  * `GET /api/v1/agent/next`로 먼저 기다리고 있다가 서버가 건네는 요청을 받아 처리하고, 응답 바이트를 `POST /api/v1/agent/reply/:id`로 흘려보낸다.
  * 서버는 그 흐름을 기다리던 브라우저 응답에 그대로 잇는다(버퍼에 담지 않는다). 서버 한 대라 기억 속 대기열이면 된다.
  */
@@ -45,9 +45,9 @@ export class PcBroker {
     return (this.waiters.get(deviceId)?.size ?? 0) > 0 || now - (this.seen.get(deviceId) ?? 0) < ONLINE_MS;
   }
 
-  /** 그 PC가 지금 채팅을 나누고 있다. 옛 Relay나 나누기를 끈 PC는 아니다. */
-  sharesChat(deviceId: string, now = Date.now()) {
-    return this.online(deviceId, now) && (this.features.get(deviceId)?.includes("chat") ?? false);
+  /** 그 PC가 지금 이것을 나누고 있다. 옛 Relay나 나누기를 끈 PC는 아니다. */
+  shares(deviceId: string, feature: PcFeature, now = Date.now()) {
+    return this.online(deviceId, now) && (this.features.get(deviceId)?.includes(feature) ?? false);
   }
 
   /** 브라우저 쪽: 요청을 PC에 맡기고, PC가 응답을 보내기 시작하면 deliver가 불린다. 돌려준 약속은 다 이은 뒤 끝난다. */

@@ -116,7 +116,7 @@ function record(app: AppId | null) {
   if (at && at.app === next.app && at.item === next.item && at.page === next.page) return;
   const sameApp = at?.app === next.app;
   if (!sameApp) arrived = performance.now();
-  const settling = sameApp && app && app !== "notes" && (PLACES[app]?.soft || at.item === null || renamed(at) || performance.now() - arrived < ARRIVING);
+  const settling = sameApp && app && app !== "notes" && (PLACES[app]?.soft || at.item === null || (next.item !== null && PLACES[app]?.sameStep?.(at.item, next.item)) || renamed(at) || performance.now() - arrived < ARRIVING);
   if (at && !at.root && pressed() && !settling) history.pushState(next, "");
   else history.replaceState(next, "");
 }

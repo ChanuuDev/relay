@@ -220,6 +220,40 @@ describe("PC 파일 중계", () => {
     expect((await old).status).toBe(204);
   });
 
+  test("저장소를 나누는 PC에는 정한 Git 요청만 건네고, 바뀌지 않았다는 답(304)도 그대로 돌려준다", async () => {
+    const at = `/api/v1/pcs/${device}/git`, query = `path=${encodeURIComponent("C:\\work")}`, waiting = poll(5, "files,git");
+    await online();
+    expect((await t.get("/api/v1/pcs").expect(200)).body.items[0]).toMatchObject({ id: device, online: true, chat: false, git: true });
+    for (const [method, sub] of [["get", "config"], ["get", "repos"], ["get", "runs/r_1/cancel"], ["post", "status"], ["post", "runs/r_1/other"], ["get", "a/b/c"]] as const) {
+      expect([sub, (await (method === "get" ? t.get(`${at}/${sub}`) : t.post(`${at}/${sub}`, {}))).status]).toEqual([sub, 404]);
+    }
+    expect((await t.get(`/api/v1/pcs/dev_unknown/git/status?${query}`)).status).toBe(404);
+    expect((await t.raw.get(`${at}/status?${query}`)).status).toBe(401);
+    const reading = start(t.get(`${at}/status?${query}`).set("If-None-Match", '"g1"')), job = (await waiting).body.job as { id: string };
+    expect(job).toMatchObject({ method: "GET", path: "/api/v1/git/status", query, headers: { "if-none-match": '"g1"' }, body: null });
+    await reply(job.id, 304, { etag: '"g1"' }, "").expect(204);
+    expect(await reading).toMatchObject({ status: 304, headers: { etag: '"g1"' } });
+    for (const [sub, body] of [["repos", { paths: ["C:\\work"] }], ["runs", { path: "C:\\work", id: "r_1", action: { do: "fetch" } }], ["runs/r_1/cancel", { path: "C:\\work" }]] as const) {
+      const wait = poll(5, "files,git"), sending = start(t.post(`${at}/${sub}`, body)), next = (await wait).body.job as { id: string; body: string };
+      expect(next).toMatchObject({ method: "POST", path: `/api/v1/git/${sub}` }); expect(JSON.parse(next.body)).toEqual(body);
+      await reply(next.id, 200, { "content-type": "application/json" }, "{}").expect(204);
+      expect((await sending).status).toBe(200);
+    }
+  });
+
+  test("저장소를 볼 수 없는 까닭을 나눠 알린다: 꺼진 PC, 옛 PC, 파일을 나누지 않는 PC", async () => {
+    const url = `/api/v1/pcs/${device}/git/status?path=x`, code = async () => { const response = await t.get(url); return [response.status, response.body.error.code]; };
+    expect(await code()).toEqual([503, "PC_OFFLINE"]);
+    for (const [features, reason] of [["files,chat", "PC_NO_GIT"], [undefined, "PC_NO_GIT"], ["chat", "PC_NO_FILES"]] as const) {
+      const waiting = poll(1, features);
+      // 앞의 대기가 끝난 뒤에도 잠시 연결된 것으로 보므로, 이번 대기가 서버에 닿을 때까지 기다린다.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect((await t.get("/api/v1/pcs").expect(200)).body.items[0]).toMatchObject({ online: true, git: false });
+      expect(await code()).toEqual([503, reason]);
+      expect((await waiting).status).toBe(204);
+    }
+  });
+
   test("기다리는 PC가 없으면 바로 알리고, 모르는 기기·기기 없는 대기·밖의 경로는 막는다", async () => {
     const offline = await t.get(`/api/v1/pcs/${device}/files/places`);
     expect(offline.status).toBe(503);

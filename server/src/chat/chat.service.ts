@@ -55,7 +55,7 @@ export class ChatService {
 
   /** PC 간 전달은 실행 PC가 채팅 공유를 켜고 연결 중일 때만 허용한다. */
   checkPeer(source: string | null, target: string) {
-    if (source && source !== target && !this.pcs.sharesChat(target))
+    if (source && source !== target && !this.pcs.shares(target, "chat"))
       throw targetUnsupported("실행 PC가 연결되지 않았거나 채팅 공유가 꺼져 있습니다. 해당 PC에서 Relay를 확인해 주세요.");
   }
 

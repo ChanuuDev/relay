@@ -7,6 +7,7 @@ import { NATIVE_BOTS_PATH } from "../src/bots/native/api";
 import type { ChatService } from "../src/chat/chat.service";
 import type { NativeBotApiContext } from "../src/bots/native/api";
 import type { Config } from "../src/config";
+import { gitText } from "../src/vcs/git";
 
 let dir = "";
 beforeEach(() => { dir = mkdtempSync(path.join(tmpdir(), "relay-agent-")); writeFileSync(path.join(dir, "a.txt"), "0123456789"); });
@@ -122,10 +123,35 @@ test("봇 설정 요청은 로컬 봇 API로 처리하고 MCP 설정도 보존�
   expect((await executeJob(job("GET", "/api/v1/files", { path: dir }), { ...services, files: false })).status).toBe(403);
 });
 
-test("무엇을 나눌지: 채팅은 따로 정하지 않으면 파일과 같다", () => {
+test("저장소 요청을 이 PC의 Git API로 처리하고, 다른 PC의 요청으로는 로그인 창을 띄우지 않는다", async () => {
+  const services = { git: { working: () => ["봇"] } }, g = (...args: string[]) => gitText(dir, args), saw = path.join(dir, ".git", "saw");
+  await g("init", "-q", "-b", "main"); await g("config", "user.name", "S"); await g("config", "user.email", "s@example.invalid"); await g("config", "commit.gpgsign", "false");
+  writeFileSync(path.join(dir, ".gitattributes"), "*.txt filter=saw\n"); await g("add", "-A"); await g("commit", "-qm", "처음");
+  // git이 띄운 명령이 물려받은 환경을 적어 두게 한다. 크기가 같아야 git이 내용을 읽으며 이 명령을 부른다.
+  await g("config", "filter.saw.clean", `env > "${saw.replaceAll("\\", "/")}"; cat`); writeFileSync(path.join(dir, "a.txt"), "012345678X");
+  const kept = { GIT_ASKPASS: process.env.GIT_ASKPASS, SSH_ASKPASS: process.env.SSH_ASKPASS };
+  Object.assign(process.env, { GIT_ASKPASS: "login-window", SSH_ASKPASS: "login-window" });
+  try {
+    const first = await executeJob(job("GET", "/api/v1/git/status", { path: dir }), services), etag = first.headers.get("etag")!;
+    expect([first.status, await first.json()]).toMatchObject([200, { repo: { path: dir, branch: "main" }, files: [{ file: "a.txt", change: "modified" }], bots: ["봇"] }]);
+    const env = readFileSync(saw, "utf8");
+    expect(env).not.toContain("login-window"); expect(env).toContain("GCM_INTERACTIVE=never"); expect(env).toContain("GIT_TERMINAL_PROMPT=0");
+    const again = await executeJob(job("GET", "/api/v1/git/status", { path: dir }, { headers: { "if-none-match": etag } }), services);
+    expect([again.status, again.headers.get("etag"), await again.text()]).toEqual([304, etag, ""]);
+  } finally { for (const [name, value] of Object.entries(kept)) if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  const repos = await executeJob(job("POST", "/api/v1/git/repos", {}, { body: JSON.stringify({ paths: [dir] }) }), services);
+  expect(await repos.json()).toMatchObject({ items: [{ path: dir, repos: [{ path: dir }] }] });
+  const codes = async (response: Response) => [response.status, (await response.json() as { error: { code: string } }).error.code];
+  // 파일을 나누지 않는 PC, 모르는 경로, 잘못된 입력
+  expect(await codes(await executeJob(job("GET", "/api/v1/git/status", { path: dir })))).toEqual([503, "PC_NO_FILES"]);
+  expect(await codes(await executeJob(job("GET", "/api/v1/git/config", { path: dir }), services))).toEqual([404, "NOT_FOUND"]);
+  expect(await codes(await executeJob(job("GET", "/api/v1/git/status", { path: dir, extra: "1" }), services))).toEqual([400, "INVALID_ARGUMENT"]);
+}, 60_000);
+
+test("무엇을 나눌지: 저장소는 늘 파일과 같고, 채팅은 따로 정하지 않으면 파일과 같다", () => {
   const of = (remote: Record<string, unknown>, mode = "remote") => sharedFeatures({ mode, remote: { url: "https://relay.example.com", token: "t", deviceId: "dev_1", ...remote } } as unknown as Config);
-  expect(of({})).toEqual(["files", "chat"]);
-  expect(of({ shareChat: false })).toEqual(["files"]);
+  expect(of({})).toEqual(["files", "git", "chat"]);
+  expect(of({ shareChat: false })).toEqual(["files", "git"]);
   expect(of({ shareFiles: false })).toEqual([]);
   expect(of({ shareFiles: false, shareChat: true })).toEqual(["chat"]);
   expect(of({ deviceId: null })).toEqual([]);
@@ -157,7 +183,7 @@ test("일꾼은 원격 모드·등록 기기·공유 켜짐일 때만 서버에 
       headers: JSON.parse(Buffer.from(headers.get("x-relay-headers") ?? "", "base64url").toString("utf8")), body: await new Response(init?.body).text() });
     return new Response(null, { status: 204 });
   }) as typeof fetch;
-  const agent = startAgent({ ...base, mode: "remote", remote: { url: "https://relay.example.com", token: "t".repeat(32), deviceId: "dev_1" } } as Config, { send, workers: 1, chat: fakeChat([]) });
+  const agent = startAgent({ ...base, mode: "remote", remote: { url: "https://relay.example.com", token: "t".repeat(32), deviceId: "dev_1" } } as Config, { send, workers: 1, chat: fakeChat([]), git: { working: () => [] } });
   try {
     for (let index = 0; index < 100 && !replies.length; index += 1) await new Promise((resolve) => setTimeout(resolve, 10));
   } finally { agent.stop(); }
@@ -168,5 +194,5 @@ test("일꾼은 원격 모드·등록 기기·공유 켜짐일 때만 서버에 
   expect(replies[0]!.headers["content-range"]).toBe("bytes 0-3/10");
   expect(replies[0]!.body).toBe("0123");
   // 무엇을 나누는지 서버에 알린다.
-  expect(features[0]).toBe("files,chat");
+  expect(features[0]).toBe("files,git,chat");
 });

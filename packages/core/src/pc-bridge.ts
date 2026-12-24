@@ -34,11 +34,11 @@ export function pcChatRequest(method: string, pathname: string): boolean {
   return false;
 }
 
-/** PC가 나눈다고 알리는 것(`X-Relay-Features`). 알리지 않는 옛 PC는 파일만 나눈다. */
-export type PcFeature = "files" | "chat";
+/** PC가 나눈다고 알리는 것(`X-Relay-Features`). 알리지 않는 옛 PC는 파일만 나눈다. git은 파일과 함께 켜고 끄므로, 파일은 나누는데 git이 없으면 Git을 모르는 옛 PC다. */
+export type PcFeature = "files" | "chat" | "git";
 export const PC_FEATURES_HEADER = "X-Relay-Features";
 
 export function parsePcFeatures(value: string | undefined): PcFeature[] {
   if (value === undefined) return ["files"];
-  return (["files", "chat"] as const).filter((feature) => value.split(",").some((item) => item.trim().toLowerCase() === feature));
+  return (["files", "chat", "git"] as const).filter((feature) => value.split(",").some((item) => item.trim().toLowerCase() === feature));
 }

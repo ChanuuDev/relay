@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
+import { goApp, left, longPress, openLeft, openRight, overflow, phone, right } from "./mobile-helpers";
 import { env, useRelayServer } from "./web-helpers";
 
 useRelayServer();
@@ -175,10 +176,120 @@ test("폴더에서 저장소를 찾아 열고, 열지 못하면 까닭과 할 �
   await browse(path.join(root, "src"));
   await expect(row(page, "src/a.ts")).toBeVisible();
   await expect(page.locator(".git-chip[data-kind=repo]")).toHaveText("sample");
-  await page.route("**/api/v1/git/status*", (route) => route.fulfill({ status: 409, json: { schemaVersion: 1, error: { code: "GIT_UNSAFE", message: "저장소의 주인이 다릅니다.", details: { output: "fatal: detected dubious ownership" } } } }));
+  await page.route("**/api/v1/git/status*", (route) => route.fulfill({ status: 409, json: { schemaVersion: 1, error: { code: "GIT_UNSAFE", message: "저장소의 주인이 다릅니다.", details: { detail: "fatal: detected dubious ownership" } } } }));
   await page.reload();
   await expect(page.getByRole("alert")).toContainText("git config --global --add safe.directory");
+  await page.getByText("Git이 낸 글").click();
+  await expect(page.getByText("fatal: detected dubious ownership")).toBeVisible();
   await page.unroute("**/api/v1/git/status*");
   await page.getByRole("button", { name: "다시 시도" }).click();
   await expect(row(page, "src/a.ts")).toBeVisible();
+});
+
+test("다른 PC의 저장소를 열지 못하면 까닭마다 할 일이 다른 안내를 보인다", async ({ page }) => {
+  const pc = { id: "dev_home", name: "집 PC", platform: "win32", online: false, lastSeenAt: null, files: true, chat: true, git: true };
+  let pcs = [pc], answer = { status: 503, code: "PC_OFFLINE" };
+  await page.addInitScript(() => localStorage.setItem("relay-git-v1", JSON.stringify({ repo: { path: "peer:dev_home/C:\\\\workspace\\\\sample", name: "sample" } })));
+  await page.route("**/api/v1/pcs", (route) => route.fulfill({ json: { schemaVersion: 1, items: pcs } }));
+  await page.route("**/api/v1/git/status*", (route) => route.fulfill({ status: answer.status, json: { schemaVersion: 1, error: { code: answer.code, message: "서버가 준 글" } } }));
+  await open(page, null);
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("집 PC에 연결할 수 없습니다");
+  await expect(alert).toContainText("Relay가 실행 중인지");
+  for (const [status, code, title, about] of [
+    [504, "PC_TIMEOUT", "집 PC에서 답이 오지 않습니다", "잠시 뒤 다시"],
+    [503, "PC_NO_GIT", "집 PC의 Relay가 옛 버전입니다", "업데이트하면"],
+    [503, "PC_NO_FILES", "집 PC의 파일 나누기가 꺼져 있습니다", "remote.shareFiles"],
+    [404, "NOT_FOUND", "원격 서버를 업데이트해 주세요", "옛 버전"],
+  ] as const) {
+    answer = { status, code };
+    await page.getByRole("button", { name: "다시 시도" }).click();
+    await expect(alert).toContainText(title);
+    await expect(alert).toContainText(about);
+  }
+  // 도구 줄의 저장소 이름 옆에 어느 PC인지 보인다.
+  await expect(page.locator(".git-chip[data-kind=repo]")).toHaveText("sample집 PC");
+  // 기기 목록에서 지운 PC면 서버가 아니라 그 PC의 일이다.
+  pcs = [];
+  await page.reload();
+  await expect(alert).toContainText("이 저장소의 PC가 기기 목록에 없습니다");
+});
+
+test.describe("휴대폰", () => {
+  test.use(phone(390));
+  const compare = (page: Page) => page.locator(".git-screen[data-over]"), name = (page: Page) => compare(page).locator(".git-file-name strong"), back = (page: Page) => page.getByRole("button", { name: "뒤로가기" }).tap();
+
+  test("목록에서 고르면 비교가 그 위에 열리고, 다음 파일로 넘긴 뒤에도 뒤로 한 번이면 보던 목록이다", async ({ page }) => {
+    const { root } = sample(), errors = await open(page, root, "/");
+    await goApp(page, "Git", "git");
+    await expect(page.locator(".git-chip[data-kind=repo]")).toHaveText("sample");
+    expect(await overflow(page)).toEqual({ page: 0, body: [] });
+    // 길게 누르면 메뉴만 열린다.
+    const menu = await longPress(page, row(page, "src/a.ts"));
+    await expect(menu.getByRole("menuitem", { name: "저장소 안의 경로 복사" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(compare(page)).toHaveCount(0);
+
+    await row(page, "src/a.ts").tap();
+    await expect(name(page)).toHaveText("a.ts");
+    await expect(page.locator(".git-list")).toBeHidden();
+    await expect(count(page)).toHaveText("변경 1곳");
+    await expect(page.locator(".git-diff .cm-editor")).toHaveCount(1);
+    expect(await overflow(page)).toEqual({ page: 0, body: [] });
+    await page.getByRole("button", { name: "다음 변경" }).tap();
+    await expect(name(page)).toHaveText("many.ts");
+    await expect(count(page)).toHaveText("변경 15곳");
+    await back(page);
+    await expect(compare(page)).toHaveCount(0);
+    await expect(row(page, "src/many.ts")).toBeInViewport();
+    await page.goForward();
+    await expect(name(page)).toHaveText("many.ts");
+    await back(page);
+    await back(page);
+    await expect(page.locator(".mh")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+  test("왼쪽 패널에서 저장소를 고르고, 오른쪽 패널에서 저장소나 파일의 정보와 보기를 다룬다", async ({ page }) => {
+    const { root, put } = sample(), panel = (name: string) => right(page).getByRole("heading", { name, exact: true }), close = () => page.locator(".m-panel[data-open]").getByRole("button", { name: "패널 닫기" }).tap();
+    await open(page, null, "/");
+    await goApp(page, "Git", "git");
+    await page.getByRole("button", { name: "폴더 고르기", exact: true }).tap();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("폴더 찾기").fill(root);
+    await dialog.getByLabel("폴더 찾기").press("Enter");
+    await dialog.getByRole("button", { name: "이 폴더 고르기" }).tap();
+    await expect(row(page, "src/many.ts")).toBeVisible();
+    await openLeft(page);
+    await expect(left(page).locator(".git-place-open[aria-current]")).toContainText("sample");
+    await left(page).locator(".git-place-open").first().tap();
+    await expect(left(page)).not.toHaveAttribute("data-open", "");
+    await openRight(page);
+    await expect(panel("저장소 정보")).toBeVisible();
+    await expect(right(page)).toContainText("아직 원격과 이어지지 않은 브랜치");
+    await close();
+
+    await row(page, "src/many.ts").tap();
+    await expect(count(page)).toHaveText("변경 15곳");
+    await openRight(page);
+    await expect(panel("파일 정보")).toBeVisible();
+    await expect(right(page)).toContainText("15곳");
+    await right(page).getByLabel("달라진 곳 강조").selectOption("highlight-char");
+    await right(page).getByRole("button", { name: "긴 줄 바꿔 보이기" }).tap();
+    await expect(page.locator(".git-diff .cm-lineWrapping")).toHaveCount(0);
+    // 줄을 바꿔 보일지는 휴대폰과 데스크톱이 따로 기억한다.
+    expect(await page.evaluate(() => { const { look, phoneWrap } = JSON.parse(localStorage.getItem("relay-git-v1")!); return [look.highlightPolicy, look.softWraps, phoneWrap]; })).toEqual(["BY_CHAR", false, false]);
+    await right(page).getByRole("button", { name: "비교에서 찾기" }).tap();
+    await page.getByLabel("찾을 말").fill("line40 ");
+    await expect(page.locator(".note-find-current")).toBeInViewport();
+    expect(await overflow(page)).toEqual({ page: 0, body: [] });
+
+    // 보던 파일의 변경이 없어지면 다른 파일로 바꿔치지 않고 목록으로 돌아간다.
+    put("src/many.ts", many());
+    await expect(page.getByText("보던 파일에 남은 변경이 없습니다.")).toBeVisible();
+    await expect(compare(page)).toHaveCount(0);
+    await openRight(page);
+    await expect(panel("저장소 정보")).toBeVisible();
+  });
 });

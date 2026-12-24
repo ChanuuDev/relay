@@ -1157,6 +1157,90 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .mobile .recent-remove svg { width: 16px; height: 16px; }
 @media (orientation: landscape) and (max-height: 480px) { .mobile .browser-viewport { aspect-ratio: auto; flex: 1; } }
 
+/* Git */
+/* 목록 위로 비교가 들어온다. 목록은 붙여 둔 채 가리기만 한다. 비교의 움직임은 lib/motion.ts가 맡으므로 전환을 겹치지 않는다. */
+.git-screens { position: relative; flex: 1; min-height: 0; }
+.git-screen { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; outline: none; }
+.git-screen:not([data-over]) { transition: opacity .2s ease-out, transform .24s cubic-bezier(.22, 1, .36, 1), visibility 0s; }
+.git-screen[data-under] { opacity: 0; transform: translateX(-16px); visibility: hidden; transition: opacity .14s ease-in, transform .16s ease-in, visibility 0s linear .16s; }
+@media (prefers-reduced-motion: reduce) { .git-screen:not([data-over]), .git-screen[data-under] { transform: none; transition: none; } }
+.mobile .m-window[data-window="git"] .titlebar { overflow: visible; }
+.mobile .m-window[data-window="git"] .window-toolbar { flex: 1 1 auto; min-width: 0; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.mobile .m-window[data-window="git"] .titlebar-right { flex: none; }
+.mobile .m-window[data-window="git"] .titlebar-right [data-slot="button"] { width: 44px; height: 44px; border-radius: 50%; }
+.mobile .m-window[data-window="git"] .titlebar-right svg { width: 19px; height: 19px; }
+.mobile .git-chip { flex: none; max-width: 62vw; height: 44px; padding: 0 14px; gap: 8px; border-color: var(--m-edge); border-radius: 22px; background: var(--m-glass); }
+.mobile .git-chip > svg { width: 17px; height: 17px; }
+.mobile .git-chip > .git-chip-open { width: 14px; height: 14px; }
+.mobile .git-chip[data-kind="branch"] { padding: 0 4px; border-color: transparent; background: none; }
+/* 줄은 모두 같은 높이다. 많은 파일은 보이는 줄만 그리며 높이로 자리를 센다. */
+.mobile .git-side { background: none; }
+.mobile .git-side-head { gap: 8px; padding: 0 var(--m-gap) 8px; }
+.mobile .git-filter { height: 46px; border: 1px solid var(--m-edge); border-radius: 23px; background: var(--m-glass); }
+.mobile .git-filter [data-slot="input-group-control"] { height: 44px; font-size: max(16px, var(--fs-13)); }
+.mobile .git-filter [data-slot="input-group-addon"] svg { width: 17px; height: 17px; }
+.mobile .git-filter [data-slot="input-group-addon"] [data-slot="button"] { width: 38px; height: 38px; border-radius: 50%; }
+.mobile .git-side-head > [data-slot="button"] { width: 46px; height: 46px; border: 1px solid var(--m-edge); border-radius: 50%; background: var(--m-glass); }
+.mobile .git-side-head > [data-slot="button"] > svg { width: 19px; height: 19px; }
+.mobile .git-side-head > [data-slot="button"][aria-pressed="true"] { border-color: var(--m-picked-edge); background: var(--m-picked); color: var(--m-picked-text); }
+.mobile .git-list { padding: 0 calc(var(--m-gap) - 6px) calc(20px + var(--m-safe-bottom)); scrollbar-width: none; }
+.mobile .git-row { height: calc(16px + 42px * var(--font-scale)); border-radius: 18px; }
+.mobile .git-row[data-kind="file"] { gap: 10px; padding: 0 8px; }
+.mobile .git-row[data-kind="file"][data-inside] { padding-left: 24px; }
+.mobile .git-row[data-kind="file"]:hover { background: none; }
+.mobile .git-row[data-kind="file"]:active { background: var(--glass-control-hover); }
+.mobile .git-row[data-kind="file"] + .git-row[data-kind="file"]::before { content: ""; position: absolute; top: 0; left: 45px; right: 6px; height: 1px; background: var(--m-line); }
+.mobile .git-row[data-kind="file"][data-inside] + .git-row[data-kind="file"]::before { left: 61px; }
+.mobile .git-row-file { display: grid; grid-template: min-content min-content / 24px minmax(0, 1fr); gap: 0 13px; align-content: center; }
+.mobile .git-row .files-icon { grid-row: 1 / -1; align-self: center; width: 24px; height: 24px; }
+.mobile .git-row-name { grid-column: 2; font-size: var(--fs-13); }
+.mobile .git-row-folder { grid-column: 2; }
+.mobile .git-row-mark { width: 22px; font-size: var(--fs-12); }
+.mobile .git-row-head { gap: 9px; padding: 0 10px 0 6px; border-radius: inherit; font-size: var(--fs-12); }
+.mobile .git-row[data-kind="folder"] .git-row-head { padding-left: 18px; }
+.mobile .git-row-head:hover { background: none; }
+.mobile .git-row-head:active { background: var(--glass-control-hover); }
+.mobile .git-row-head > svg:first-child { width: 16px; height: 16px; }
+.mobile .git-row-head > b { margin-left: auto; }
+.mobile .git-side-note { padding: 10px var(--m-gap) calc(10px + var(--m-safe-bottom)); border-color: var(--m-line); }
+/* 비교: 이름 아래에 폴더를 한 줄로 둔다. 나머지 도구는 아래 단추 둘과 오른쪽 패널에 있다. */
+.mobile .git-file-head { height: auto; min-height: 44px; gap: 10px; padding: 2px var(--m-gap) 8px; border: 0; }
+.mobile .git-file-head > .files-icon { width: 22px; height: 22px; }
+.mobile .git-file-name { flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 0; }
+.mobile .git-file-name > small { display: block; flex: none; }
+.mobile .git-file-count { display: block; }
+.mobile .git-file-body { border-block: 1px solid var(--m-line); }
+.mobile .git-diff .idd-root { --idd-font-size: var(--fs-11); --idd-line-height: calc(21px * var(--font-scale)); }
+.git-steps { flex: none; display: flex; gap: 8px; padding: 10px var(--m-gap) calc(10px + var(--m-safe-bottom)); }
+.git-steps > button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; border: 1px solid var(--m-edge); border-radius: 23px; background: var(--m-glass); color: var(--foreground); font-size: var(--fs-12); font-weight: 600; transition: background-color .15s ease-out; }
+.git-steps > button:active { background: color-mix(in srgb, var(--foreground) 12%, transparent); }
+.git-steps svg { width: 18px; height: 18px; color: var(--muted-foreground); }
+/* 저장소 고르기: 첫 화면과 왼쪽 패널이 같은 줄을 쓴다. */
+.mobile .git-start { justify-content: flex-start; padding: 28px var(--m-gap) calc(28px + var(--m-safe-bottom)); scrollbar-width: none; }
+.mobile .git-places { gap: 0; }
+.mobile .git-places + .git-places { margin-top: 20px; }
+.mobile .git-places > h3 { padding: 0 2px 6px; }
+.mobile .git-place { border-radius: 20px; }
+.mobile .git-place + .git-place::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--m-line); }
+.mobile .git-place-open, .mobile .git-start .git-place-open { gap: 13px; min-height: 64px; padding: 8px 2px; }
+.mobile .git-place-open:hover, .mobile .git-start .git-place-open:hover { background: none; }
+.mobile .git-place-open:active { background: var(--glass-control-hover); }
+.mobile .git-place-open > svg { width: 21px; height: 21px; }
+.mobile .git-place[data-current] > .git-place-open { padding-inline: 13px 12px; background: var(--m-picked); box-shadow: inset 0 0 0 1px var(--m-picked-edge); }
+.mobile .git-place:is([data-current], [data-current] + .git-place)::before { background: none; }
+.mobile .git-place-branch { max-width: 34%; }
+.mobile .git-place-drop { width: 44px; height: 44px; margin-right: -8px; border-radius: 50%; opacity: 1; }
+.mobile .git-place-drop > svg { width: 17px; height: 17px; }
+.mobile .git-menu-foot { gap: 13px; width: 100%; min-height: 52px; margin-top: 12px; padding: 8px 2px; font-size: var(--fs-12); }
+.mobile .git-menu-foot > svg { width: 21px; height: 21px; }
+.mobile .git-menu-foot:hover { background: none; }
+.mobile .git-places-note { padding: 12px 2px; }
+.mobile .git-places-note > button { min-height: 44px; padding-inline: 8px; }
+.mobile :is(.git-start, .git-notice-actions) > [data-slot="button"] { height: 46px; padding-inline: 20px; border-radius: 23px; font-size: var(--fs-12); }
+.mobile .git-notice { padding: 24px var(--m-gap); scrollbar-width: none; }
+.mobile .git-pictures { grid-template: 1fr 1fr / 1fr; }
+.mobile .git-pictures figcaption { padding-inline: var(--m-gap); }
+
 /* 공통 유리 표면. 긴 목록에는 행마다 필터를 만들지 않는다. */
 .mobile :is(.m-nav-pair, .m-top-actions .m-round, .m-switch, .m-week, .m-canvas-zoom, .m-canvas-eye) {
   background-image: linear-gradient(125deg, #ffffff14, transparent 58%, #ffffff05);

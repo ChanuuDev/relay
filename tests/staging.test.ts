@@ -96,7 +96,7 @@ test("예약·재전송·나누기·바깥 호출은 켜야만 한다", async ()
   allow({ on: ["schedules", "share"] });
   scheduler.tick(); scheduler.stop();
   expect([turns, due]).toEqual([1, 1]);
-  expect(sharedFeatures(config)).toEqual(["files"]);
+  expect(sharedFeatures(config)).toEqual(["files", "git"]);
   expect(sharedFeatures(remote())).toEqual([]);
 });
 

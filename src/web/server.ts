@@ -45,7 +45,7 @@ import { playerHtml, playerTarget } from "./youtube-player";
 import { parseUpdateAction, runUpdateAction } from "../update/api";
 import { UPDATE_PATH } from "../update/types";
 import { Updater } from "../update/updater";
-import { serveGit, type GitService } from "../vcs/api";
+import { gitResponse, serveGit, type GitService } from "../vcs/api";
 import { workingBots } from "../vcs/working";
 import { PLAYER_PATH } from "./youtube-shared";
 import { MERMAID_FRAME_PATH } from "./lib/mermaid";
@@ -437,10 +437,7 @@ export function handler(service: SessionService | null, config: Config, { notes,
       }
       const result = await serveGit(git!, request.method, url.pathname, queryOf(url), body, request.headers.get("if-none-match"));
       if (!result) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
-      const tag: Record<string, string> = result.etag ? { ETag: result.etag } : {};
-      if ("bytes" in result) return new Response(result.bytes, { headers: { ...headers, ...tag, "Content-Type": result.type, "Content-Security-Policy": "default-src 'none'; sandbox" } });
-      if (result.status === 304) return new Response(null, { status: 304, headers: { ...headers, ...tag } });
-      return Response.json(result.body, { status: result.status, headers: { ...headers, ...tag } });
+      return gitResponse(result, headers);
     } catch (error) { return failed(error, "GET, POST"); }
   };
   /** 내장 봇 API. 쓰기는 메모 저장과 같은 검사(같은 출처 JSON)를 거치고, 읽기도 이 화면에서 보낸 요청만 받는다(설정에 이 PC의 폴더 경로가 들어 있다). */
@@ -664,8 +661,8 @@ export function startServer(config: Config) {
   flush();
   const timer = setInterval(flush, 5 * 60_000);
   timer.unref();
-  // 원격 모드면 휴대폰이나 다른 PC의 브라우저 화면에서 이 PC의 파일과 채팅을 쓸 수 있게 서버에 연결해 둔다(remote.shareFiles·shareChat으로 끈다).
-  const agent = startAgent(config, { chat, nativeBots: nativeBotApi });
+  // 원격 모드면 휴대폰이나 다른 PC의 브라우저 화면에서 이 PC의 파일·저장소와 채팅을 쓸 수 있게 서버에 연결해 둔다(remote.shareFiles·shareChat으로 끈다).
+  const agent = startAgent(config, { chat, nativeBots: nativeBotApi, git });
   // 원격 모드면 이 PC의 봇을 서버에 보고하고, 받기로 한 봇(acceptRemote)이면 전달 요청을 가져가 실행한다.
   botDispatcher = startBotDispatcher(config, botRegistry);
   // 로컬 모드이고 공휴일 인증키가 있으면 매일 서울 00:00에 공휴일을 받는다.

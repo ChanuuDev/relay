@@ -224,6 +224,7 @@ export const EXCLUDED: Record<string, string> = {
   "useGit.back": TRY_GIT,
   "useGit.select": TRY_GIT,
   "useGit.setLook": TRY_GIT,
+  "useGit.setPhoneWrap": TRY_GIT,
   "useGit.setFolders": TRY_GIT,
   "useGit.drop": TRY_GIT,
   "git-changes:open": TRY_GIT,

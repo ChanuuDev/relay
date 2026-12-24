@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -316,6 +316,65 @@ test("원격 모드로 켜 둔 PC의 파일을 브라우저에서 보고, 그림
     const done = new Promise((resolve) => pc.once("exit", resolve));
     pc.kill("SIGTERM");
     await done;
+  }
+});
+
+test("원격 모드로 켜 둔 PC의 저장소를 휴대폰 브라우저에서 비교하고, 나누기를 끄거나 PC가 꺼지면 그 까닭을 보인다", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const pcDir = path.join(dir, "git-pc"), repo = path.join(pcDir, "sample"), git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", ...args], { cwd: repo, windowsHide: true });
+  mkdirSync(path.join(repo, "src"), { recursive: true });
+  writeFileSync(path.join(repo, "src", "a.ts"), "const a = 1;\nconst b = 2;\n"); writeFileSync(path.join(repo, "pixel.png"), PIXEL);
+  git("init", "-q", "-b", "main"); git("config", "core.autocrlf", "false"); git("add", "-A"); git("commit", "-q", "-m", "처음");
+  writeFileSync(path.join(repo, "src", "a.ts"), "const a = 1;\nconst b = 3;\n"); writeFileSync(path.join(repo, "pixel.png"), Buffer.concat([PIXEL, Buffer.from([0])]));
+  const { device } = await (await fetch(`${fixture.url}/api/v1/devices/register`, { method: "POST",
+    headers: { Authorization: `Bearer ${fixture.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ name: "git-pc", platform: process.platform }) })).json() as { device: { id: string } };
+  const port = await freePort();
+  let pc: ChildProcess | null = null;
+  const startPc = async (shareFiles: boolean) => {
+    writeFileSync(path.join(pcDir, "config.json"), JSON.stringify({ schemaVersion: 1, mode: "remote", remote: { url: fixture.url, token: fixture.token, deviceId: device.id, deviceName: "git-pc", shareFiles, shareChat: true } }));
+    pc = spawn(binary, ["web", "--data-dir", pcDir, "--port", String(port)], { cwd: pcDir, windowsHide: true, stdio: "pipe", env: { ...spawnEnv, RELAY_ALLOW_HTTP: "1" } });
+    const seen = async () => ((await (await fetch(`${fixture.url}/api/v1/pcs`, { headers: { Authorization: `Bearer ${fixture.token}` } })).json()) as { items: { id: string; online: boolean; git: boolean }[] }).items.find((item) => item.id === device.id);
+    await expect.poll(async () => { const item = await seen(); return [item?.online, item?.git]; }, { timeout: 30_000 }).toEqual([true, shareFiles]);
+  };
+  const stopPc = async () => { if (!pc || pc.exitCode !== null || pc.signalCode !== null) return; const done = new Promise((resolve) => pc!.once("exit", resolve)); pc.kill("SIGTERM"); await done; };
+  const context = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  try {
+    await startPc(true);
+    const phone = await context.newPage(), asked: string[] = [];
+    await context.addInitScript(() => localStorage.setItem("relay-try-git", "1"));
+    // 그림(<img>)은 서비스 워커가 그 PC의 주소로 바꿔 보내므로 여기서 세지 않는다. 그림이 뜨는지로 본다.
+    phone.on("request", (request) => { if (request.url().includes("/git/") && request.resourceType() !== "image") asked.push(new URL(request.url()).pathname); });
+    await login(phone);
+    await goApp(phone, "Git", "git");
+    const app = appView(phone, "git"), row = (file: string) => app.locator(`.git-row[data-file="${file}"]`);
+    // 바로 앞 시험의 PC가 아직 붙어 있는 것으로 보이면 PC마다 길이 하나씩 있다.
+    await app.getByRole("button", { name: /^(git-pc에서 )?폴더 고르기$/ }).tap();
+    const dialog = phone.getByRole("dialog");
+    await dialog.getByLabel("폴더 찾기").fill(path.join(repo, "src"));
+    await dialog.getByLabel("폴더 찾기").press("Enter");
+    await dialog.getByRole("button", { name: "이 폴더 고르기" }).tap();
+    await row("src/a.ts").tap();
+    await expect(app.locator(".git-diff .cm-line", { hasText: "const b" })).toHaveText(["const b = 2;", "const b = 3;"]);
+    await phone.getByRole("button", { name: "뒤로가기" }).tap();
+    // 그림은 화면의 fetch를 거치지 않는다. 앞의 그림(Git이 가진 것)과 지금 그림(파일) 모두 그 PC에서 온다.
+    await row("pixel.png").tap();
+    await expect(app.locator(".git-pictures figcaption")).toHaveText([/1×1/, /1×1/]);
+    await phone.getByRole("button", { name: "뒤로가기" }).tap();
+    await expect(app.locator(".git-chip[data-kind=repo]")).toHaveText("samplegit-pc");
+    // 요청은 모두 그 PC에만 간다.
+    expect(asked.length).toBeGreaterThan(3);
+    expect(asked.filter((url) => !url.startsWith(`/api/v1/pcs/${device.id}/git/`))).toEqual([]);
+
+    // 나누기를 끄고 다시 켠 PC와 꺼진 PC는 다른 안내다.
+    await stopPc();
+    await startPc(false);
+    await phone.reload();
+    await expect(app.getByRole("alert")).toContainText("git-pc의 파일 나누기가 꺼져 있습니다");
+    await stopPc();
+    await expect.poll(async () => { await app.getByRole("button", { name: "다시 시도" }).tap(); return app.getByRole("alert").textContent(); }, { timeout: 60_000, intervals: [1500] }).toContain("git-pc에 연결할 수 없습니다");
+  } finally {
+    await context.close();
+    await stopPc();
   }
 });
 

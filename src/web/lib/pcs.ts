@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { DEVICE_PATH, type ChatSpace, type ChatSpacesResponse } from "@relay/core";
-import { getJson, peerRef } from "./files";
+import { getJson, peerPath, peerRef } from "./files";
 import type { PcInfo } from "./remote-api";
 
 /* 같은 사용자의 다른 PC. 원격 서버가 기기 목록과 지금 연결돼 있는지를 알려 주고, 파일은 그 PC로 중계한다(src/remote/web.ts·remote-api.ts). */
@@ -12,6 +12,13 @@ export const usePcs = (enabled = true, refetchInterval = RETRY_MS) => useQuery({
   queryKey: ["relay", "/api/v1/pcs"], enabled, refetchInterval, retry: false, staleTime: 5_000,
   queryFn: async ({ signal }) => (await getJson<{ items: PcInfo[] }>("/api/v1/pcs", signal)).items,
 });
+
+export type PcOf = { id: string; /** 이름을 아직 모르면 null */ name: string | null; /** 기기 목록을 읽었는데 거기에 없다 */ missing: boolean };
+/** 경로가 다른 PC의 것이면(`peer:`) 그 PC, 아니면 null이다. */
+export function usePcOf(path: string | null): PcOf | null {
+  const id = path === null ? null : peerPath(path)?.device ?? null, { data } = usePcs(id !== null, 60_000), found = data?.find((item) => item.id === id);
+  return id === null ? null : { id, name: found?.name ?? null, missing: data !== undefined && !found };
+}
 
 /** 다른 PC의 스페이스인가. 저장소는 그 PC만 아는 폴더를 경로 대신 참조로 준다. */
 export const awaySpace = (space: Pick<ChatSpace, "workDir">) => Boolean(space.workDir?.startsWith(DEVICE_PATH));

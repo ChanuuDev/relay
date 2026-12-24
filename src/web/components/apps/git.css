@@ -14,6 +14,7 @@
 .git-chip > .git-chip-open { width: 12px; height: 12px; margin-left: -1px; transition: transform .18s ease-out; }
 .git-chip[data-state="open"] > .git-chip-open { transform: rotate(180deg); }
 .git-chip[data-kind="branch"] { border-color: transparent; background: transparent; padding: 0 4px; }
+.git-chip > small { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-11); font-weight: 500; line-height: 1.4; color: var(--muted-foreground); }
 .git-chip b { display: inline-flex; align-items: center; gap: 1px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--primary); }
 .git-chip b > svg { width: 12px; height: 12px; stroke-width: 2.4px; }
 .git-chip[data-kind="state"] { flex: none; border-color: transparent; background: color-mix(in srgb, var(--stale) 16%, transparent); color: var(--stale); font-weight: 600; }
@@ -21,6 +22,12 @@
 .git-chip[data-kind="bots"] > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: git-beat 1.6s ease-in-out infinite; }
 @keyframes git-beat { 50% { opacity: .35; } }
 @keyframes git-in { from { opacity: 0; } }
+
+/* 긴 경로는 가운데를 줄이고 마지막 폴더를 남긴다. */
+.git-path { display: flex; min-width: 0; white-space: nowrap; }
+.git-path > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.git-path > span:first-child { flex: 0 1 auto; }
+.git-path > span:last-child { flex: 0 0 auto; max-width: 100%; }
 
 /* 저장소 고르기 */
 .git-menu { z-index: 90; display: flex; flex-direction: column; width: min(380px, calc(100vw - 24px)); max-height: min(520px, var(--radix-popover-content-available-height)); padding: 6px; border-radius: 14px; color: var(--foreground); font-size: var(--fs-12); outline: none;
@@ -43,9 +50,11 @@
 .git-place-open > svg { width: 17px; height: 17px; flex: none; color: var(--muted-foreground); }
 .git-place-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .git-place-text > strong { font-size: var(--fs-13); font-weight: 600; }
-.git-place-text > :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
-/* 긴 경로는 앞을 줄이고 끝의 폴더를 남긴다. */
-.git-place-text > small { font-size: var(--fs-11); color: var(--muted-foreground); direction: rtl; unicode-bidi: plaintext; text-align: left; }
+.git-place-text > strong, .git-place-text > small > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-place-text > :is(strong, small) { line-height: 1.4; }
+/* 다른 PC의 저장소면 그 이름을 앞에 둔다. */
+.git-place-text > small { display: flex; gap: 6px; font-size: var(--fs-11); color: var(--muted-foreground); }
+.git-place-text > small > b { flex: none; max-width: 50%; font-weight: 600; }
 .git-place[data-lost] :is(strong, .git-place-open > svg) { opacity: .5; }
 .git-place-branch { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 40%; font-size: var(--fs-11); color: var(--muted-foreground); }
 .git-place-branch > svg { width: 12px; height: 12px; flex: none; }
@@ -109,10 +118,7 @@
 .git-row-name { flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
 .git-row-name > s { color: var(--muted-foreground); }
 .git-row[data-change="deleted"] .git-row-name { color: var(--muted-foreground); text-decoration: line-through; }
-.git-row-folder { flex: 1 1 0; min-width: 0; display: flex; font-size: var(--fs-11); line-height: 1.5; color: var(--muted-foreground); white-space: nowrap; }
-.git-row-folder > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.git-row-folder > span:first-child { flex: 0 1 auto; }
-.git-row-folder > span:last-child { flex: 0 0 auto; max-width: 100%; }
+.git-row-folder { flex: 1 1 0; min-width: 0; font-size: var(--fs-11); line-height: 1.5; color: var(--muted-foreground); }
 .git-row-mark { flex: none; width: 14px; text-align: center; font-size: var(--fs-11); font-weight: 700; color: var(--status-working); }
 .git-row:is([data-change="added"], [data-change="untracked"]) .git-row-mark { color: var(--status-done); }
 .git-row[data-change="deleted"] .git-row-mark { color: var(--muted-foreground); }
@@ -138,7 +144,7 @@
 .git-file-head > .files-icon { flex: none; }
 .git-file-name { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 7px; overflow: hidden; white-space: nowrap; line-height: 1.5; }
 .git-file-name > strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-13); font-weight: 600; }
-.git-file-name > small { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-11); color: var(--muted-foreground); }
+.git-file-name > small { flex: 0 1000 auto; min-width: 0; font-size: var(--fs-11); color: var(--muted-foreground); }
 .git-tag { flex: none; padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--stale) 15%, transparent); font-size: var(--fs-10); font-weight: 600; line-height: 1.6; color: var(--stale); }
 .git-file-count { flex: none; font-size: var(--fs-11); font-variant-numeric: tabular-nums; color: var(--muted-foreground); white-space: nowrap; }
 .git-file-tools { flex: none; display: flex; align-items: center; gap: 3px; margin-left: auto; }

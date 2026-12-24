@@ -71,6 +71,13 @@ function statusOf(service: GitService, folder: string, signal: AbortSignal) {
   return run;
 }
 
+/** 답을 내보낼 응답으로 만든다. 그림은 문서로 열어도 아무것도 실행하지 못하게 한다. */
+export function gitResponse(result: GitResult, base: Record<string, string>): Response {
+  const headers = { ...base, ...(result.etag ? { ETag: result.etag } : {}) };
+  if ("bytes" in result) return new Response(result.bytes, { headers: { ...headers, "Content-Type": result.type, "Content-Security-Policy": "default-src 'none'; sandbox" } });
+  return result.status === 304 ? new Response(null, { status: 304, headers }) : Response.json(result.body, { status: result.status, headers });
+}
+
 /** 모르는 경로면 null이다. match는 화면이 이미 받은 답의 ETag다. */
 export async function serveGit(service: GitService, method: string, pathname: string, query: Record<string, string>, body: unknown, match: string | null): Promise<GitResult | null> {
   if (!pcGitRequest(method, pathname)) return null;

@@ -4,6 +4,7 @@ import { botsPlace, showBotsPlace, useBotsApp } from "../../lib/bots-app";
 import { useCalendarView } from "../../lib/calendar-view";
 import { useChat } from "../../lib/chat";
 import { useFiles } from "../../lib/files";
+import { gitPlace, sameGitStep, showGitPlace, useGit } from "../../lib/git";
 import { messengerPlace, showMessengerPlace, useMessenger } from "../../lib/messenger";
 import { useNotes } from "../../lib/notes";
 import { usePlanner } from "../../lib/planner";
@@ -17,6 +18,8 @@ type Place = {
   read(): string | null; go(item: string | null): void; watch?(changed: () => void): () => void;
   /** 목록은 그대로 두고 고른 것만 바꾸는 앱. 고를 때마다 뒤로 갈 자리를 늘리지 않는다. */
   soft?: boolean;
+  /** 두 자리 사이를 옮긴 것이 한 걸음이면 참. 뒤로 갈 자리를 늘리지 않고 지금 자리만 바꾼다. */
+  sameStep?(from: string, to: string): boolean;
 };
 
 const sessionId = () => /^\/sessions\/([^/]+)$/.exec(location.pathname)?.[1] ?? null;
@@ -93,6 +96,13 @@ export const PLACES: Partial<Record<AppId, Place>> = {
     go: (item) => { if (item && item !== useFiles.getState().location) useFiles.getState().go(item); },
     // 서버가 경로를 정리해 바꿔 끼운 것(settle)은 옮겨 간 것이 아니다.
     watch: (changed) => useFiles.subscribe((state, before) => { if (state.index !== before.index || state.history.length !== before.history.length) changed(); }),
+  },
+  // 저장소의 목록과 그 안의 파일 비교. 비교에서 뒤로 가면 목록이다.
+  git: {
+    read: () => gitPlace(useGit.getState()),
+    go: showGitPlace,
+    sameStep: sameGitStep,
+    watch: (changed) => useGit.subscribe((state, before) => { if (gitPlace(state) !== gitPlace(before)) changed(); }),
   },
   settings: {
     soft: true,

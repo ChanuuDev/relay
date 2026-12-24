@@ -1,4 +1,4 @@
-import { pcChatRequest } from "@relay/core";
+import { pcChatRequest, pcGitRequest } from "@relay/core";
 import { barePath, barePaths, paths, PEER_MIXED, peerOf, peerPaths, REMOTE_PREFIX, remotePath, requestPaths } from "../../remote/paths";
 
 /* 브라우저 모드(원격 Relay를 브라우저로 직접 여는 화면)의 API 변환. 화면은 로컬 relay.exe가 내려줄 때와 같은 같은 출처 `/api/v1/*`를 부르고,
@@ -61,7 +61,7 @@ async function health(credentials: Credentials, options: ForwardOptions): Promis
 }
 
 /** 연결된 PC. 원격 서버의 `/api/v1/pcs`가 그 사용자의 기기와 지금 연결돼 있는지 알려 준다(server/src/pcs). */
-export interface PcInfo { id: string; name: string; platform: string | null; lastSeenAt: string | null; online: boolean; /** 채팅을 나누는 PC인지 */ chat?: boolean }
+export interface PcInfo { id: string; name: string; platform: string | null; lastSeenAt: string | null; online: boolean; /** 채팅을 나누는 PC인지 */ chat?: boolean; /** 저장소를 나누는 PC인지 */ git?: boolean }
 /** 고른 PC를 잠깐 기억한다. 페이지와 서비스 워커가 각자 기억한다. 못 찾았거나 꺼져 있으면 PC가 곧 붙을 수 있으므로 짧게만 기억한다. */
 const pcCache = new Map<string, { until: number; pc: PcInfo | null }>();
 const PC_CACHE_MS = 15_000;
@@ -84,12 +84,12 @@ export async function listPcs(credentials: Credentials, send: ForwardOptions["se
 
 /** 파일이나 채팅을 쓸 PC: 로그인 정보에 고른 PC가 있으면 그것, 없으면 채팅하던 PC, 그것도 없으면 지금 연결된 PC 중 가장 최근 것.
  *  고른 PC가 꺼져 있어도 그 PC로 보내 서버가 꺼져 있다고 알리게 한다. */
-async function choosePc(credentials: Credentials, options: ForwardOptions, need: "files" | "chat", only: string | null = null): Promise<PcInfo | null> {
+async function choosePc(credentials: Credentials, options: ForwardOptions, need: "files" | "chat" | "git", only: string | null = null): Promise<PcInfo | null> {
   const key = [credentials.url, credentials.token, credentials.pc ?? "", credentials.chatPc ?? "", need, only ?? ""].join("\n");
   const cached = pcCache.get(key);
   if (cached && Date.now() < cached.until) return cached.pc;
   const items = await listPcs(credentials, options.send, options.signal);
-  const usable = (item: PcInfo) => item.online && (need === "files" || item.chat !== false);
+  const usable = (item: PcInfo) => item.online && (need === "files" || (need === "git" ? item.git === true : item.chat !== false));
   const mine = items.find((item) => item.id === credentials.chatPc);
   const found = (only ? items.find((item) => item.id === only) : credentials.pc ? items.find((item) => item.id === credentials.pc)
     : mine && usable(mine) ? mine : items.find(usable) ?? (need === "chat" ? mine : undefined) ?? items.find((item) => item.online)) ?? null;
@@ -194,6 +194,25 @@ async function chats(credentials: Credentials, target: URL, verb: string, header
   return response;
 }
 
+/** Git: 저장소가 있는 PC로만 보낸다. 같은 경로가 여러 PC에 있을 수 있으므로 답의 경로에 늘 그 PC를 붙이고, 저장소를 바꾸는 요청은 그렇게 붙은 경로만 받는다. */
+async function git(credentials: Credentials, target: URL, verb: string, headers: Headers, body: BodyInit | null | undefined, options: ForwardOptions): Promise<Response> {
+  const { pathname } = target;
+  if (!pcGitRequest(verb, pathname)) return errorResponse(404, "NOT_FOUND", "요청한 경로가 없습니다.");
+  const search = new URLSearchParams(target.search), path = search.get("path");
+  let parsed: unknown = null;
+  if (verb === "POST" && typeof body === "string") { try { parsed = JSON.parse(body); } catch { /* PC가 JSON 오류를 알린다. */ } }
+  const peer = peerOf(path, parsed);
+  if (peer === "mixed") return errorResponse(403, "FORBIDDEN", "저장소는 PC마다 따로 물어야 합니다.");
+  if (requestPaths(path, parsed).some(remotePath)) return errorResponse(400, "INVALID_ARGUMENT", "서버의 파일은 Git으로 볼 수 없습니다.");
+  if (!peer && verb === "POST" && pathname !== "/api/v1/git/repos") return errorResponse(400, "INVALID_ARGUMENT", "어느 PC의 저장소인지 알 수 없습니다. 저장소를 다시 열어 주세요.");
+  // 고른 PC가 꺼져 있어도 같은 경로를 가진 다른 PC로 넘기지 않는다. 꺼져 있다는 말은 서버가 한다.
+  const device = peer?.device ?? credentials.pc ?? credentials.chatPc ?? (await choosePc(credentials, options, "git"))?.id;
+  if (!device) return errorResponse(503, "PC_OFFLINE", "연결된 PC가 없습니다. 저장소가 있는 PC에서 Relay를 원격 모드로 켜 두세요.");
+  if (path !== null) search.set("path", barePath(path));
+  return relay(credentials, `/api/v1/pcs/${encodeURIComponent(device)}${pathname.slice("/api/v1".length)}`, search, verb, headers, parsed === null ? body : JSON.stringify(barePaths(parsed)), options,
+    { encode: (data) => peerPaths(data, device), ...(pathname === "/api/v1/git/blob" ? { csp: IMAGE_CSP } : {}) });
+}
+
 /**
  * 화면의 API 요청 하나를 원격 서버로 보낸다. `body`는 POST면 JSON 문자열, PUT(파일 올리기)이면 Blob 같은 바이트다.
  * 파일·채팅 API가 아니면 첫 await 전에 보내므로, 페이지를 닫을 때 keepalive로 보내는 메모 저장도 끊기지 않는다.
@@ -207,6 +226,7 @@ export function forward(credentials: Credentials, target: URL, method: string, h
   }
   if (pathname === "/api/v1/files" || pathname.startsWith("/api/v1/files/")) return files(credentials, target, verb, headers, body, options);
   if (within(pathname, "/api/v1/chats") || within(pathname, "/api/v1/bots/native")) return chats(credentials, target, verb, headers, body, options);
+  if (within(pathname, "/api/v1/git")) return git(credentials, target, verb, headers, body, options);
   // 원격 서버에 파일 올리기: 화면이 `remote:`를 뗀 경로로 이 주소를 부른다.
   const explicit = pathname === "/api/v1/remote/files" || pathname.startsWith("/api/v1/remote/files/");
   const route = explicit ? pathname.replace("/api/v1/remote/files", "/api/v1/files") : pathname;

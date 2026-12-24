@@ -31,7 +31,7 @@
 
 /* 좁은 화면: 새 줄 번호만 두고 상자의 누르는 자리를 넓힌다. CodeMirror의 칸은 display에 !important가 있어 폭으로 접는다(층 안의 !important는 층 밖보다 세다). */
 .git-diff[data-compact] .idd-linenumbers-1, .git-diff[data-compact] .idd-actions, .git-diff:not([data-picking]) .git-picks { width: 0; min-width: 0; }
-.git-diff[data-compact] .git-picks { width: 40px; }
+.git-diff[data-compact][data-picking] .git-picks { width: 40px; }
 .git-diff[data-compact] .git-pick { width: 18px; height: 18px; margin-top: calc((var(--idd-line-height) - 18px) / 2); }
 .git-diff[data-compact] .git-picks .cm-gutterElement { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .git-diff-host.viewer-code { animation: none; } .git-pick { transition: none; } }

@@ -115,7 +115,7 @@ const FILE_ICONS: Record<string, LucideIcon> = {
 /** 미리 보기(PreviewPane)가 이미 단추로 두는 일. */
 const IN_PREVIEW = new Set(["open", "system", "reveal", "download", "path", "properties", "explorer", "clear"]);
 /** 패널을 닫고 하는 일. 이름 바꾸기는 본문의 이름 칸에서 하고, 확인창은 본문 위에 뜬다. */
-const closing = (entries: MenuEntry[]) => entries.map((entry): MenuEntry => ("onSelect" in entry ? { ...entry, onSelect: () => { closePanel(); entry.onSelect(); } } : entry));
+export const closing = (entries: MenuEntry[]) => entries.map((entry): MenuEntry => ("onSelect" in entry ? { ...entry, onSelect: () => { closePanel(); entry.onSelect(); } } : entry));
 
 /** 오른쪽의 미리 보기 아래: 고른 항목과 지금 폴더에서 할 수 있는 일. */
 export function FilesInfo({ title, status, entry, many, entries, folder, columns, onAll }: {

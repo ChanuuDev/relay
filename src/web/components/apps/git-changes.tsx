@@ -1,47 +1,48 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, CircleCheck, Folder, FolderTree, Search, SearchX, X } from "lucide-react";
-import type { GitChange } from "@relay/core";
 import { openApp } from "../../lib/app-intent";
 import { openLocalFile } from "../../lib/chat-open";
 import { copyText, say } from "../../lib/feedback";
 import { barePath, fileType, openOnSystem, parentOf, systemLinked } from "../../lib/files";
 import { fileAt, folderOf, insideRepo, nameOf, useGit, type GitFile, type GitStatus, type RepoRef } from "../../lib/git";
-import { rowsOf, stepFile, type Row } from "../../lib/git-rows";
+import { CHANGES, rowsOf, stepFile, type Row } from "../../lib/git-rows";
 import { captureRows, flipRows, pulse, type FlipSnapshot } from "../../lib/motion";
+import { GitRepoInfo, GitScreens } from "../../mobile/screens/git";
 import { DesktopMenu, type MenuEntry } from "../desktop/menu";
 import { SplitView } from "../desktop/split-view";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../ui/input-group";
 import { GitFilePane, type FilePaneHandle } from "./git-file";
 import { letterOf } from "./note-find";
-import { GitNotice } from "./git-repos";
+import { GitNotice, PathText } from "./git-repos";
 
 /* 변경 보기: 왼쪽은 바뀐 파일, 오른쪽은 고른 파일의 비교. */
 
-/** 상태 글자와 이름. 색만으로 구분하지 않는다. */
-export const CHANGES: Record<GitChange, readonly [mark: string, name: string]> = {
-  modified: ["M", "고침"], added: ["A", "새로 넣음"], deleted: ["D", "지움"], renamed: ["R", "이름 바꿈"], untracked: ["?", "아직 Git에 넣지 않은 새 파일"], conflict: ["!", "충돌"],
-};
 /** 이보다 줄이 많으면 보이는 줄만 그린다. */
 const WHOLE = 500, SPARE = 12;
 
 type Menu = { file: GitFile; left: number; top: number; anchor: HTMLElement; closing?: boolean };
 
-/** 파일에 할 수 있는 일. 목록의 우클릭과 비교 머리의 「더 보기」가 함께 쓴다. */
-function itemsOf(repo: string, { file, change, special }: GitFile, find: () => void): MenuEntry[] {
+/** 파일에 할 수 있는 일. 목록의 우클릭과 비교 머리의 「더 보기」, 휴대폰의 오른쪽 패널이 함께 쓴다. find는 비교가 열려 있을 때만 있다. */
+function itemsOf(repo: string, { file, change, special }: GitFile, find: (() => void) | null): MenuEntry[] {
   const path = fileAt(repo, file), gone = change === "deleted", system = (action: "open" | "reveal") => void openOnSystem(path, action).catch((error: Error) => say(error.message));
   return [
     { kind: "item", id: "open", label: "파일 열기", disabled: gone || special !== undefined, onSelect: () => openLocalFile(path) },
     { kind: "item", id: "folder", label: "Relay 파일 탐색기에서 보기", disabled: gone, onSelect: () => void openApp("files", { path: parentOf(path) ?? repo, select: path }) },
     ...(systemLinked(path) ? [{ kind: "item" as const, id: "reveal", label: "탐색기에서 보기", disabled: gone, onSelect: () => system("reveal") }] : []),
-    { kind: "item", id: "find", label: "비교에서 찾기", disabled: special !== undefined, onSelect: find },
+    ...(find ? [{ kind: "item" as const, id: "find", label: "비교에서 찾기", disabled: special !== undefined, onSelect: find }] : []),
     { kind: "separator", id: "paths" },
     { kind: "item", id: "copy-path", label: "경로 복사", onSelect: () => void copyText(barePath(path)) },
     { kind: "item", id: "copy-inner", label: "저장소 안의 경로 복사", onSelect: () => void copyText(file) },
   ];
 }
 
-export function GitChanges({ repo, status, stale, focused, mobile }: { repo: RepoRef; status: GitStatus; /** 앞의 목록을 보이는 동안 난 오류 */ stale: Error | null; focused: boolean; mobile: boolean }) {
+export function GitChanges({ repo, status, stale, focused, phone }: {
+  repo: RepoRef; status: GitStatus; /** 앞의 목록을 보이는 동안 난 오류 */ stale: Error | null; focused: boolean;
+  /** 휴대폰이면 목록 위에 얹을 도구 줄과 새로 고침 */
+  phone: { tools: ReactNode; reload: () => void } | null;
+}) {
+  const mobile = phone !== null;
   const { files, total } = status, file = useGit((state) => state.file), folders = useGit((state) => state.folders), wanted = useGit((state) => state.wanted);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set()), [filter, setFilter] = useState(""), [menu, setMenu] = useState<Menu | null>(null);
   const rows = useMemo(() => rowsOf(files, { folders, closed, filter }), [files, folders, closed, filter]);
@@ -64,12 +65,16 @@ export function GitChanges({ repo, status, stale, focused, mobile }: { repo: Rep
     else if (inner) say(`${nameOf(inner)}에는 커밋하지 않은 변경이 없습니다.`);
   }, [wanted, repo.path, files]);
 
+  // 휴대폰에서 보던 파일의 변경이 없어지면(커밋했거나 되돌림) 다른 파일로 바꿔치지 않고 목록으로 돌아간다.
+  const gone = mobile && file !== null && wanted === null && !shown;
+  useEffect(() => { if (gone) { useGit.getState().select(null); say("보던 파일에 남은 변경이 없습니다."); } }, [gone]);
+
   /** 다음·이전 변경. 파일의 끝이면 다음·이전 파일로 이어진다. */
   const step = (to: 1 | -1) => {
     if (pane.current?.step(to)) return;
     const next = stepFile(rows, shown?.file ?? null, to);
     if (next === null) say(to === 1 ? "마지막 변경입니다." : "첫 변경입니다.");
-    else select(next, { at: to === 1 ? 0 : -1, focus: true });
+    else select(next, { at: to === 1 ? 0 : -1, focus: !mobile });
   };
   const latest = useRef(step);
   latest.current = step;
@@ -106,9 +111,9 @@ export function GitChanges({ repo, status, stale, focused, mobile }: { repo: Rep
     setMenu({ file, anchor, left: x || box.left, top: Math.max(4, Math.min(y || box.bottom, window.innerHeight - 230)) });
   }
 
-  if (!files.length) return <GitNotice icon={<CircleCheck />} title="커밋하지 않은 변경이 없습니다"><p>파일이 바뀌면 여기에 바로 나타납니다.</p></GitNotice>;
-  return <>
-    <SplitView name="git" label="바뀐 파일" className="git-layout" defaultWidth={280} minWidth={200} maxWidth={560} minMain={320} side={<div className="git-side">
+  const find = () => requestAnimationFrame(() => pane.current?.find()), info = phone && !shown && <GitRepoInfo repo={repo} status={status} onReload={phone.reload} />;
+  if (!files.length) return <>{phone?.tools}<GitNotice icon={<CircleCheck />} title="커밋하지 않은 변경이 없습니다"><p>파일이 바뀌면 여기에 바로 나타납니다.</p></GitNotice>{info}</>;
+  const side = <div className="git-side">
       <div className="git-side-head">
         <InputGroup className="git-filter">
           <InputGroupAddon><Search aria-hidden="true" /></InputGroupAddon>
@@ -118,20 +123,24 @@ export function GitChanges({ repo, status, stale, focused, mobile }: { repo: Rep
         </InputGroup>
         <Button type="button" variant="ghost" size="icon-xs" aria-label="폴더로 묶어 보기" title="폴더로 묶어 보기" aria-pressed={folders} onClick={() => reshape(() => useGit.getState().setFolders(!folders))}><FolderTree aria-hidden="true" /></Button>
       </div>
-      <FileList ref={list} rows={rows} current={shown?.file ?? null} onSelect={(next) => select(next)} onToggle={toggle} onMenu={openMenu} onEnter={() => pane.current?.focus()} />
+      <FileList ref={list} rows={rows} current={shown?.file ?? null} mobile={mobile} onSelect={(next) => select(next)} onToggle={toggle} onMenu={openMenu} onEnter={() => pane.current?.focus()} />
       {total > files.length && <p className="git-side-note">파일이 많아 앞의 {files.length.toLocaleString()}개만 보입니다.</p>}
       {stale && <p className="git-side-note" role="status" data-tone="error">새로 읽지 못했습니다. {stale.message}</p>}
-    </div>} main={shown
-      ? <GitFilePane ref={pane} repo={repo.path} file={shown} head={status.repo.head} start={start} onStep={step} onMenu={openMenu} />
-      : <GitNotice icon={<SearchX />} title="찾는 파일이 없습니다"><p>거르는 말을 지우면 바뀐 파일이 모두 보입니다.</p></GitNotice>} />
-    {menu && <DesktopMenu key={`${menu.left}:${menu.top}`} items={itemsOf(repo.path, menu.file, () => requestAnimationFrame(() => pane.current?.find()))} position={menu} leaving={Boolean(menu.closing)}
+    </div>;
+  const compare = shown && <GitFilePane ref={pane} repo={repo.path} file={shown} head={status.repo.head} start={start} onStep={step} onMenu={openMenu} actions={phone && itemsOf(repo.path, shown, find)} />;
+  return <>
+    {phone ? <GitScreens list={<>{phone.tools}{side}</>} compare={compare} />
+      : <SplitView name="git" label="바뀐 파일" className="git-layout" defaultWidth={280} minWidth={200} maxWidth={560} minMain={320} side={side}
+        main={compare ?? <GitNotice icon={<SearchX />} title="찾는 파일이 없습니다"><p>거르는 말을 지우면 바뀐 파일이 모두 보입니다.</p></GitNotice>} />}
+    {info}
+    {menu && <DesktopMenu key={`${menu.left}:${menu.top}`} items={itemsOf(repo.path, menu.file, mobile ? null : find)} position={menu} leaving={Boolean(menu.closing)}
       onClose={(focus) => { setMenu({ ...menu, closing: true }); if (focus) menu.anchor.focus({ preventScroll: true }); }} onExited={() => setMenu((now) => (now?.closing ? null : now))} />}
   </>;
 }
 
 /** 바뀐 파일의 표. 초점은 표가 갖고 화살표로 줄을 고른다. 줄이 아주 많으면 보이는 줄만 그린다. */
-function FileList({ rows, current, onSelect, onToggle, onMenu, onEnter, ref: box }: {
-  rows: readonly Row[]; current: string | null; onSelect: (file: string) => void; onToggle: (key: string) => void;
+function FileList({ rows, current, mobile, onSelect, onToggle, onMenu, onEnter, ref: box }: {
+  rows: readonly Row[]; current: string | null; mobile: boolean; onSelect: (file: string) => void; onToggle: (key: string) => void;
   onMenu: (file: GitFile, anchor: HTMLElement, x: number, y: number) => void; onEnter: () => void; ref: React.RefObject<HTMLDivElement | null>;
 }) {
   const [view, setView] = useState({ top: 0, height: 600, line: 27 }), big = rows.length > WHOLE;
@@ -181,7 +190,8 @@ function FileList({ rows, current, onSelect, onToggle, onMenu, onEnter, ref: box
     const row = rows.find((row) => row.kind === "file" && row.key === key);
     if (row?.kind !== "file") return;
     event.preventDefault();
-    onSelect(row.key);
+    // 휴대폰에서는 고르는 것이 곧 비교를 여는 것이다. 메뉴만 연다.
+    if (!mobile) onSelect(row.key);
     onMenu(row.file, event.currentTarget, event.clientX, event.clientY);
   }
 
@@ -207,14 +217,12 @@ function HeadRow({ row, line, onToggle }: { row: Extract<Row, { kind: "group" | 
 
 function FileRow({ id, line, file, inside, selected, onSelect }: { id: string; line: number; file: GitFile; inside: boolean; selected: boolean; onSelect: (file: string) => void }) {
   const name = nameOf(file.file), folder = folderOf(file.file), type = fileType({ name, kind: file.special ? "directory" : "file" }), [mark, about] = CHANGES[file.change], from = file.oldFile ? nameOf(file.oldFile) : null;
-  const cut = folder.lastIndexOf("/");
   return <div id={id} className="git-row" data-kind="file" data-file={file.file} data-flip-id={file.file} data-inside={inside ? "" : undefined} data-change={file.change} role="row" aria-rowindex={line} aria-selected={selected}
     onClick={() => onSelect(file.file)} data-tooltip={file.oldFile ? `${file.oldFile} → ${file.file}` : file.file}>
     <div role="gridcell" className="git-row-file">
       <type.icon className="files-icon" data-tone={type.tone} aria-hidden="true" />
       <span className="git-row-name">{from && from !== name ? <><s>{from}</s> → </> : null}{name}</span>
-      {/* 긴 경로는 앞을 줄이고 마지막 폴더를 남긴다. */}
-      {!inside && folder && <span className="git-row-folder"><span>{folder.slice(0, Math.max(0, cut))}</span><span>{folder.slice(Math.max(0, cut))}</span></span>}
+      {!inside && folder && <span className="git-row-folder"><PathText path={folder} /></span>}
     </div>
     <div role="gridcell" className="git-row-mark" aria-label={about}>{mark}</div>
   </div>;

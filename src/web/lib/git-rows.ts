@@ -2,6 +2,11 @@ import type { GitChange, GitFile } from "@relay/core";
 
 /* 변경 목록에 그릴 줄. 화면(git-changes.tsx)은 이 줄을 높이가 같은 표로 그리고, 다음·이전 파일도 이 차례를 따른다. */
 
+/** 상태 글자와 이름. 색만으로 구분하지 않는다. */
+export const CHANGES: Record<GitChange, readonly [mark: string, name: string]> = {
+  modified: ["M", "고침"], added: ["A", "새로 넣음"], deleted: ["D", "지움"], renamed: ["R", "이름 바꿈"], untracked: ["?", "아직 Git에 넣지 않은 새 파일"], conflict: ["!", "충돌"],
+};
+
 export type GroupId = "conflict" | "changed" | "fresh";
 export type Row =
   | { kind: "group"; key: string; id: GroupId; label: string; count: number; open: boolean }
