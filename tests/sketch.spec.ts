@@ -433,6 +433,107 @@ test("스케치 단축키: 도구·색·굵기·영역·이력·저장과 글자
   await expect(button(editor, "선택")).toHaveAttribute("aria-pressed", "true");
 });
 
+test("스케치 자석: 드래그 중에만 안내선을 표시하고 위·중앙·아래와 좌우를 맞춘다", async ({ page }) => {
+  const { editor, canvas, choose, errors } = await sketch(page);
+  await choose("사각형");
+  await drag(page, canvas, 100, 120, 120, 100);
+  await drag(page, canvas, 320, 280, 80, 60);
+  await page.keyboard.press("v");
+  const origin = (await canvas.boundingBox())!;
+  const frame = editor.locator(".sketch-frame"), guide = editor.locator(".sketch-guide");
+  const move = (x: number, y: number) => page.mouse.move(origin.x + x + 40, origin.y + y + 30);
+  const check = async (x: number, y: number) => {
+    const rect = (await frame.boundingBox())!;
+    expect(rect.x - origin.x).toBeCloseTo(x, 0);
+    expect(rect.y - origin.y).toBeCloseTo(y, 0);
+  };
+  await move(320, 280);
+  await page.mouse.down();
+  await move(320, 124);
+  await check(320, 120);
+  await expect(guide).toHaveCount(1);
+  await move(320, 130);
+  await check(320, 130);
+  await expect(guide).toHaveCount(0);
+  await move(320, 137);
+  await check(320, 140);
+  await shot(page, "sketch-snap");
+  await move(320, 164);
+  await check(320, 160);
+  await move(104, 280);
+  await check(100, 280);
+  await move(137, 280);
+  await page.mouse.up();
+  await check(140, 280);
+  await expect(guide).toHaveCount(0);
+  await page.keyboard.press("Control+z");
+  await canvas.click({ position: { x: 360, y: 310 } });
+  await check(320, 280);
+  expect(errors).toEqual([]);
+});
+
+test("스케치 묶음 이동: 축소·확대해도 화면에서 같은 거리로 붙고 내부 간격을 유지한다", async ({ page }) => {
+  const { editor, canvas, choose } = await sketch(page);
+  const frame = editor.locator(".sketch-frame");
+  const origin = (await canvas.boundingBox())!;
+  for (const zoom of ["축소", "확대"]) {
+    await choose("창에 맞춤");
+    await choose(zoom);
+    await choose(zoom);
+    await choose("사각형");
+    await drag(page, canvas, 100, 140, 120, 100);
+    await drag(page, canvas, 320, 280, 80, 60);
+    await drag(page, canvas, 430, 280, 70, 40);
+    await choose("선택");
+    await drag(page, canvas, 300, 260, 220, 100);
+    await drag(page, canvas, 360, 310, 3, -133);
+    const free = (await frame.boundingBox())!;
+    expect(free.y - origin.y).toBeCloseTo(147, 0);
+    await drag(page, canvas, 363, 177, 0, -3);
+    const snapped = (await frame.boundingBox())!;
+    expect(snapped.y - origin.y).toBeCloseTo(140, 0);
+    expect(snapped.width).toBeCloseTo(180, 0);
+    expect(snapped.x - origin.x).toBeCloseTo(323, 0);
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Delete");
+  }
+});
+
+test("스케치 정렬 단축키: V로 선택한 개체의 네 방향과 가로·세로 간격을 맞춘다", async ({ page }) => {
+  const { editor, canvas, choose } = await sketch(page);
+  await choose("사각형");
+  await drag(page, canvas, 80, 100, 70, 50);
+  await drag(page, canvas, 215, 195, 120, 65);
+  await drag(page, canvas, 540, 400, 150, 75);
+  await page.keyboard.press("v");
+  await drag(page, canvas, 40, 50, 380, 260);
+  await expect(button(editor, "가로 간격 동일하게")).toBeDisabled();
+  await page.keyboard.press("Alt+v");
+  await expect(editor.locator(".sketch-frame")).toBeVisible();
+  await page.keyboard.press("Control+a");
+  await shot(page, "sketch-arrange");
+  const edge = async (x: number, y: number) => {
+    const alpha = await canvas.evaluate((el: HTMLCanvasElement, p) => el.getContext("2d")!.getImageData(p.x, p.y, 1, 1).data[3], { x, y });
+    expect(alpha).toBeGreaterThan(0);
+  };
+  for (const [key, x, y] of [["ArrowLeft", 80, 220], ["ArrowRight", 690, 220], ["ArrowUp", 265, 100], ["ArrowDown", 265, 475]] as const) {
+    await page.keyboard.press("Control+" + key);
+    await edge(x, y);
+    await page.keyboard.press("Control+z");
+    await page.keyboard.press("Control+a");
+  }
+  await page.keyboard.press("Alt+w");
+  await page.keyboard.press("Alt+v");
+  await edge(285, 258);
+  await edge(305, 242);
+  await choose("위쪽 정렬");
+  await edge(305, 100);
+  await choose("세로 가운데 정렬");
+  await edge(305, 105);
+  await choose("아래쪽 정렬");
+  await edge(305, 175);
+});
+
 test("스케치 편집: 다중 개체 정렬·간격과 글상자 안의 가로·세로 정렬", async ({ page }) => {
   const { editor, canvas, choose } = await sketch(page);
   await choose("사각형");

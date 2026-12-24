@@ -1,13 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Popover } from "radix-ui";
 import {
+  AlignCenterHorizontal, AlignEndHorizontal, AlignStartHorizontal,
   AlignCenterVertical, AlignEndVertical, AlignHorizontalSpaceBetween, AlignStartVertical, AlignVerticalJustifyCenter,
   AlignVerticalJustifyEnd, AlignVerticalJustifyStart, AlignVerticalSpaceBetween, ArrowUpRight, Check, Circle, Crop, FolderDown, Frame, Hand,
   Ellipsis, ImagePlus, Minus, MousePointer2, Paperclip, Pencil, PencilRuler, Plus, Redo2, Shapes, Square, SquareArrowOutUpRight, SquareX,
   Table2, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2, Type, Undo2, X, type LucideIcon,
 } from "lucide-react";
-import { arrange, around, cropImage, exportPng, imagePaper, outputSize, transform, zoomLimit, type Box, type Ink, type Shape, type Tool, type View } from "../../lib/sketch";
+import { arrange, around, cropImage, exportPng, imagePaper, outputSize, transform, zoomLimit, type Arrangement, type Box, type Ink, type Shape, type Tool, type View } from "../../lib/sketch";
 import { openSketch, sendSketch, useSketch, type Sheet, type SketchRequest, type SketchSource } from "../../lib/sketch-window";
 import { guardClose, useDesktop } from "../../lib/desktop-store";
 import { popoutApp } from "../../lib/popout";
@@ -56,6 +57,16 @@ const tools: [Tool, string, LucideIcon, string?][] = [
   ["ellipse", "원", Circle], ["arrow", "화살표", ArrowUpRight, "A"], ["table", "표", Table2, "Shift+T"], ["text", "텍스트", Type, "T"],
 ];
 const figures = tools.filter(([id]) => id === "rect" || id === "ellipse" || id === "arrow" || id === "table");
+const arrangements: [Arrangement, string, LucideIcon, string?][] = [
+  ["left", "왼쪽 정렬", AlignStartVertical, "Control+ArrowLeft"],
+  ["center", "가운데 정렬", AlignCenterVertical],
+  ["right", "오른쪽 정렬", AlignEndVertical, "Control+ArrowRight"],
+  ["top", "위쪽 정렬", AlignStartHorizontal, "Control+ArrowUp"],
+  ["middle", "세로 가운데 정렬", AlignCenterHorizontal],
+  ["bottom", "아래쪽 정렬", AlignEndHorizontal, "Control+ArrowDown"],
+  ["horizontal", "가로 간격 동일하게", AlignHorizontalSpaceBetween, "Alt+W"],
+  ["vertical", "세로 간격 동일하게", AlignVerticalSpaceBetween, "Alt+V"],
+];
 const palette = [
   ["검정", "#24262b"], ["빨강", "#e93448"], ["주황", "#f58b16"], ["노랑", "#ffce53"], ["녹색", "#16a361"],
   ["하늘색", "#49b5ff"], ["파랑", "#196fea"], ["보라", "#9051d7"], ["흰색", "#ffffff"],
@@ -171,6 +182,13 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     const changes = new Map(selected.map((s, i) => [s, items[i]]));
     commit(shapes.map((s) => changes.get(s) ?? s), items);
   }
+  function canArrange(mode: Arrangement) {
+    return tool === "select" && selected.length >= (mode === "horizontal" || mode === "vertical" ? 3 : 2);
+  }
+  function arrangeSelection(mode: Arrangement) {
+    const items = arrange(selected, mode);
+    if (items.some((s, i) => s.x !== selected[i].x || s.y !== selected[i].y)) replace(items);
+  }
   function change(patch: Partial<Ink>) {
     setInk({ ...ink, ...patch });
     if (selected.length) replace(selected.map((s) => ({ ...s, ...patch })));
@@ -285,10 +303,20 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     if (busy || sizing || e.nativeEvent.isComposing) return;
     if (e.key === "Escape") { e.preventDefault(); dismiss(); return; }
     if (crop) { if (e.key === "Enter") { e.preventDefault(); void applyCrop(); } return; }
-    if (!ready || e.altKey || e.target instanceof HTMLTextAreaElement ||
+    if (!ready || e.target instanceof HTMLTextAreaElement ||
       (e.target instanceof HTMLInputElement && e.target.type !== "range" && e.target.type !== "color")) return;
     // 한글 자판에서도 같은 위치의 도구 키를 사용한다.
     const k = /^(Key[A-Z]|Digit\d|Numpad\d)$/.test(e.code) ? e.code.slice(-1) : e.key.toUpperCase();
+    if (!e.shiftKey && !e.metaKey && e.ctrlKey !== e.altKey && !(e.target instanceof HTMLInputElement)) {
+      const keys = e.ctrlKey ? "Control+" + e.key : "Alt+" + k;
+      const match = arrangements.find((entry) => entry[3] === keys);
+      if (match && canArrange(match[0])) {
+        e.preventDefault();
+        if (!e.repeat) arrangeSelection(match[0]);
+        return;
+      }
+    }
+    if (e.altKey) return;
     if (e.ctrlKey || e.metaKey) {
       if (k === "Z" || k === "Y") { e.preventDefault(); undo(k === "Y" || e.shiftKey); }
       if (k === "A") { e.preventDefault(); setTool("select"); select(shapes); }
@@ -330,12 +358,10 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
     {action("텍스트 세로 가운데 정렬", AlignVerticalJustifyCenter, () => replace([{ ...text, vertical: "middle" }]), false, text.vertical === "middle")}
     {action("텍스트 아래쪽 정렬", AlignVerticalJustifyEnd, () => replace([{ ...text, vertical: "bottom" }]), false, text.vertical === "bottom")}
   </> : selected.length > 1 ? <>
-    {action("왼쪽 정렬", AlignStartVertical, () => replace(arrange(selected, "left")))}
-    {action("가운데 정렬", AlignCenterVertical, () => replace(arrange(selected, "center")))}
-    {action("오른쪽 정렬", AlignEndVertical, () => replace(arrange(selected, "right")))}
-    <i />
-    {action("가로 간격 동일하게", AlignHorizontalSpaceBetween, () => replace(arrange(selected, "horizontal")), selected.length < 3)}
-    {action("세로 간격 동일하게", AlignVerticalSpaceBetween, () => replace(arrange(selected, "vertical")), selected.length < 3)}
+    {arrangements.map(([mode, label, Icon, keys]) => <Fragment key={mode}>
+      {(mode === "top" || mode === "horizontal") && <i />}
+      {action(label, Icon, () => arrangeSelection(mode), !canArrange(mode), undefined, keys)}
+    </Fragment>)}
   </> : image || (!first && request.background) ? action("이미지 자르기", Crop, () => {
     if (!base) return;
     const b = image ? around([image]) : { x: 0, y: 0, w: base.width, h: base.height };

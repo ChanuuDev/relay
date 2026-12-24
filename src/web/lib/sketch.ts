@@ -33,7 +33,37 @@ export function transform(shape: Shape, from: Box, to: Box): Shape {
   return { ...shape, ...box };
 }
 
-export type Arrangement = "left" | "center" | "right" | "horizontal" | "vertical";
+/** 선택 전체를 한 덩어리로 옮긴다. 자석의 감도와 인접 범위는 화면 픽셀 기준이다. */
+export function snapMove(box: Box, targets: Box[], scale: number) {
+  const guides: Box[] = [];
+  function offset(axis: "x" | "y") {
+    const size = axis === "x" ? "w" : "h";
+    const cross = axis === "x" ? "y" : "x", extent = axis === "x" ? "h" : "w";
+    let best: { delta: number; gap: number; line: number; target: Box } | undefined;
+    for (const target of targets) {
+      const gap = Math.max(0, box[cross] - target[cross] - target[extent], target[cross] - box[cross] - box[extent]);
+      if (gap * scale > 240) continue;
+      for (const factor of [0, .5, 1]) {
+        const line = target[axis] + target[size] * factor;
+        const delta = line - (box[axis] + box[size] * factor);
+        const distance = Math.abs(delta);
+        if (distance * scale > 5) continue;
+        if (!best || distance < Math.abs(best.delta) || (distance === Math.abs(best.delta) && gap < best.gap)) {
+          best = { delta, gap, line, target };
+        }
+      }
+    }
+    if (!best) return 0;
+    const { target, line, delta } = best;
+    const start = Math.min(box[cross], target[cross]) - 8 / scale;
+    const end = Math.max(box[cross] + box[extent], target[cross] + target[extent]) + 8 / scale;
+    guides.push(axis === "x" ? { x: line, y: start, w: 0, h: end - start } : { x: start, y: line, w: end - start, h: 0 });
+    return delta;
+  }
+  return { box: { ...box, x: box.x + offset("x"), y: box.y + offset("y") }, guides };
+}
+
+export type Arrangement = "left" | "center" | "right" | "top" | "middle" | "bottom" | "horizontal" | "vertical";
 /** 선택한 개체의 바깥 경계를 유지하고, 크기가 다른 개체도 가장자리 사이의 간격을 맞춘다. */
 export function arrange(items: Shape[], mode: Arrangement) {
   const box = around(items);
@@ -48,8 +78,10 @@ export function arrange(items: Shape[], mode: Arrangement) {
     }
     return items.map((s) => transform(s, s, { ...s, [axis]: positions.get(s)! }));
   }
-  const factor = mode === "left" ? 0 : mode === "right" ? 1 : .5;
-  return items.map((s) => transform(s, s, { ...s, x: box.x + (box.w - s.w) * factor }));
+  const axis = mode === "left" || mode === "center" || mode === "right" ? "x" : "y";
+  const size = axis === "x" ? "w" : "h";
+  const factor = mode === "left" || mode === "top" ? 0 : mode === "right" || mode === "bottom" ? 1 : .5;
+  return items.map((s) => transform(s, s, { ...s, [axis]: box[axis] + (box[size] - s[size]) * factor }));
 }
 
 /** 원본 픽셀을 보존해 연속 자르기와 실행 취소에서 다시 인코딩하지 않는다. */

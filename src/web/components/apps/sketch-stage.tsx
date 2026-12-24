@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
-import { around, bounds, contains, corners, hitTest, paint, textSize, transform, zoomLimit, type Box, type Ink, type Point, type Shape, type Tool, type View } from "../../lib/sketch";
+import { around, bounds, contains, corners, hitTest, paint, snapMove, textSize, transform, zoomLimit, type Box, type Ink, type Point, type Shape, type Tool, type View } from "../../lib/sketch";
 import { RESIZE_DIRS, type ResizeDir } from "../desktop/use-window-behavior";
 
-type Drag = { pointer: number; start: Point; group: Shape[]; handle: number; points: Point[]; tool: Tool };
+type Drag = { pointer: number; start: Point; group: Set<Shape>; before?: Box; targets: Shape[]; handle: number; points: Point[]; tool: Tool };
 const limit = (n: number, max: number) => Math.max(0, Math.min(n, max));
 const edges = { n: "위", s: "아래", e: "오른쪽", w: "왼쪽", nw: "왼쪽 위", ne: "오른쪽 위", sw: "왼쪽 아래", se: "오른쪽 아래" };
 
@@ -22,7 +22,7 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const drag = useRef<Drag | null>(null);
-  const [preview, setPreview] = useState<{ shapes: Shape[]; box?: Box } | null>(null);
+  const [preview, setPreview] = useState<{ shapes: Shape[]; box?: Box; guides?: Box[] } | null>(null);
   const [editing, setEditing] = useState<{ point: Point; shape?: Shape & { kind: "text" } } | null>(null);
   const [size, resize] = useState({ w: 1, h: 1, dpr: 1 });
   const pan = useRef<{ pointer: number; start: Point; view: View } | null>(null);
@@ -140,7 +140,9 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
     }
     select(group);
     target.setPointerCapture(e.pointerId);
-    drag.current = { pointer: e.pointerId, start, group, handle, points: [start], tool };
+    const members = new Set(group);
+    const targets = members.size && handle < 0 ? shapes.filter((s) => !members.has(s)) : [];
+    drag.current = { pointer: e.pointerId, start, group: members, before: group.length ? around(group) : undefined, targets, handle, points: [start], tool };
   }
 
   function update(e: PointerEvent<HTMLCanvasElement>, end = false) {
@@ -166,28 +168,31 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
     }
     const d = drag.current;
     if (!d || d.pointer !== e.pointerId) return;
-    const { start, handle, group, tool: active } = d;
+    const { start, handle, group, before, tool: active } = d;
     const p = point(e);
     const dx = p.x - start.x, dy = p.y - start.y;
     const tiny = Math.hypot(dx, dy) * scale < 2;
-    let next = shapes, outline: Box | undefined, picked: Shape[] = [];
+    let next = shapes, outline: Box | undefined, guides: Box[] | undefined, picked: Shape[] = [];
     if (end) { drag.current = null; setPreview(null); }
     if (active === "text") {
       if (end) setEditing({ point: start });
       return;
     }
     if (active === "select") {
-      if (!group.length) {
+      if (!before) {
         outline = bounds([start, p]);
         if (end && !tiny) select(shapes.filter((s) => corners(s).every((corner) => contains(outline!, corner, 3 / scale))));
       } else {
         if (tiny) { setPreview(null); return; }
-        const before = around(group);
-        const after = handle < 0
-          ? { ...before, x: before.x + dx, y: before.y + dy }
-          : bounds([corners(before)[(handle + 2) % 4], p]);
+        let after: Box;
+        if (handle < 0) {
+          const snap = snapMove({ ...before, x: before.x + dx, y: before.y + dy }, d.targets, scale);
+          after = snap.box;
+          guides = snap.guides;
+          if (end && after.x === before.x && after.y === before.y) return;
+        } else after = bounds([corners(before)[(handle + 2) % 4], p]);
         next = shapes.map((s) => {
-          if (!group.includes(s)) return s;
+          if (!group.has(s)) return s;
           const moved = transform(s, before, after);
           picked.push(moved);
           return moved;
@@ -205,7 +210,7 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
       const shape = { ...ink, ...bounds(points) };
       next = [...shapes, active === "pen" || active === "arrow" ? { ...shape, kind: active, points } : { ...shape, kind: active }];
     }
-    if (!end) setPreview({ shapes: next, box: outline });
+    if (!end) setPreview({ shapes: next, box: outline, guides });
     else if (next !== shapes) commit(next, picked);
   }
 
@@ -309,6 +314,7 @@ export function SketchStage({ base, shapes, selected, tool, ink, view, setView, 
       {frame && <div className="sketch-frame" data-crop={crop ? "" : undefined} style={place(frame)}>
         {!framing && (crop || selected.length > 0) && <><i /><i /><i /><i /></>}
       </div>}
+      {preview?.guides?.map((guide) => <div key={guide.w ? "y" : "x"} className="sketch-guide" aria-hidden="true" style={place(guide)} />)}
       {editing && <textarea autoFocus aria-label="스케치 텍스트" placeholder="텍스트 입력" maxLength={2000} defaultValue={editing.shape?.text}
         style={{ left: limit(left + editing.point.x * scale, Math.max(0, size.w - 220)), top: limit(top + editing.point.y * scale, Math.max(0, size.h - 82)) }}
         onBlur={(e) => finishText(e.target.value)}
