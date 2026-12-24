@@ -321,12 +321,13 @@ test("원격 모드로 켜 둔 PC의 파일을 브라우저에서 보고, 그림
   }
 });
 
-test("원격 모드로 켜 둔 PC의 저장소와 그 PC의 봇이 바꾼 파일을 휴대폰 브라우저에서 비교하고, 나누기를 끄거나 PC가 꺼지면 그 까닭을 보인다", async ({ browser }) => {
+test("원격 모드로 켜 둔 PC의 저장소를 휴대폰 브라우저에서 비교해 커밋하고 보내며 그 PC의 봇이 바꾼 파일을 본다. 나누기를 끄거나 PC가 꺼지면 그 까닭을 보인다", async ({ browser }) => {
   test.setTimeout(200_000);
-  const pcDir = path.join(dir, "git-pc"), repo = path.join(pcDir, "sample"), git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", ...args], { cwd: repo, windowsHide: true });
+  const pcDir = path.join(dir, "git-pc"), repo = path.join(pcDir, "sample"), bare = path.join(pcDir, "remote.git"), git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", ...args], { cwd: repo, windowsHide: true });
   mkdirSync(path.join(repo, "src"), { recursive: true });
   writeFileSync(path.join(repo, "src", "a.ts"), "const a = 1;\nconst b = 2;\n"); writeFileSync(path.join(repo, "pixel.png"), PIXEL);
   git("init", "-q", "-b", "main"); git("config", "core.autocrlf", "false"); git("config", "user.name", "Sample"); git("config", "user.email", "sample@example.invalid"); git("add", "-A"); git("commit", "-q", "-m", "처음");
+  git("init", "-q", "--bare", "-b", "main", bare); git("remote", "add", "origin", bare); git("push", "-q", "-u", "origin", "main");
   writeFileSync(path.join(repo, "src", "a.ts"), "const a = 1;\nconst b = 3;\n"); writeFileSync(path.join(repo, "pixel.png"), Buffer.concat([PIXEL, Buffer.from([0])]));
   const { device } = await (await fetch(`${fixture.url}/api/v1/devices/register`, { method: "POST",
     headers: { Authorization: `Bearer ${fixture.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ name: "git-pc", platform: process.platform }) })).json() as { device: { id: string } };
@@ -384,6 +385,11 @@ test("원격 모드로 켜 둔 PC의 저장소와 그 PC의 봇이 바꾼 파일
     await doing.getByRole("button", { name: "합치기 마치기" }).tap();
     await expect(phone.locator(".copy-toast")).toContainText("모두 마쳤습니다");
     expect([String(git("show", "HEAD:src/a.ts")), String(git("rev-list", "--parents", "-1", "HEAD")).trim().split(" ").length]).toEqual(["const a = 1;\nconst b = 4;\n", 3]);
+    // 쌓인 커밋을 그 PC의 원격 저장소로 보낸다.
+    await app.locator('button.git-chip[data-kind="branch"]').tap();
+    await phone.getByRole("dialog", { name: "브랜치", exact: true }).getByRole("button", { name: /^보내기/ }).tap();
+    await expect(phone.locator(".copy-toast")).toHaveText("커밋 3개를 보냈습니다.");
+    expect(String(git("rev-parse", "HEAD"))).toBe(String(execFileSync("git", ["rev-parse", "main"], { cwd: bare, windowsHide: true })));
     // 그 PC의 봇이 답하는 동안 바뀐 파일도 답 아래에서 연다. 기록은 그 PC에 있다.
     const local = `http://127.0.0.1:${port}`;
     expect((await fetch(`${local}/api/v1/bots/native`, { method: "POST", headers: { Origin: local, "Content-Type": "application/json" }, body: JSON.stringify({ name: "작업실 조수", level: "work", projectPaths: [repo] }) })).status).toBeLessThan(300);
