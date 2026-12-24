@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { api, shot, useFakeAgents } from "./chat-helpers";
-import { commitRow, count, edited, git, many, open, past, remote, row, sample } from "./git-helpers";
+import { commitRow, count, edited, fee, git, many, open, past, png, remote, row, sample, split } from "./git-helpers";
 import { appView, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, watchErrors } from "./mobile-helpers";
 import { useRelayServer } from "./web-helpers";
 
@@ -196,6 +198,88 @@ test.describe(() => {
     await expect(row(page, "src/a.ts")).toBeVisible();
     expect(git(root, "stash", "list")).toBe("");
     expect(errors).toEqual([]);
+  });
+
+  test("git-merge: 충돌을 하나씩 카드로 풀고, 풀 때마다 목록의 막대에서 다음 파일로 간다", async ({ page }) => {
+    const { root, mine, theirs } = split(), errors = watchErrors(page), read = (file: string) => readFileSync(path.join(root, file)), left = page.locator(".git-doing-left"), doing = page.getByRole("region", { name: "하던 일" }), ask = page.getByRole("alertdialog"), toast = page.locator(".copy-toast"), card = (at: number) => page.getByRole("article", { name: `충돌 ${at}/2` });
+    let slow = false;
+    // 목록을 천천히 읽는다. 방금 푼 파일이 아직 충돌로 남아 있을 때 눌러도 다음 파일로 가야 한다.
+    await page.route("**/api/v1/git/status?*", async (route) => { if (slow) await new Promise((go) => setTimeout(go, 900)); await route.continue(); });
+    await open(page, root, "/");
+    await goApp(page, "Git", "git");
+    // 커밋을 되돌리는 것은 커밋 정보에 있다.
+    await page.getByRole("tab", { name: "이력" }).tap();
+    await commitRow(page, "기본 요금을 올림").tap();
+    await openRight(page);
+    await right(page).getByRole("button", { name: "이 커밋 되돌리기…" }).tap();
+    await ask.getByRole("button", { name: "되돌리기" }).tap();
+    await expect(toast).toHaveText(/^커밋을 되돌렸습니다 · [0-9a-f]{7}$/);
+    expect(read("src/fee.ts").toString()).toBe(fee());
+    git(root, "reset", "-q", "--hard", mine);
+    await back(page);
+
+    await page.locator('button.git-chip[data-kind="branch"]').tap();
+    const list = page.getByRole("dialog", { name: "브랜치", exact: true });
+    await list.getByRole("button", { name: "할 수 있는 일: feature/shipping" }).tap();
+    await list.getByRole("button", { name: "지금 브랜치에 합치기…" }).tap();
+    await ask.getByRole("button", { name: "합치기", exact: true }).tap();
+    await expect(toast).toContainText("같은 곳을 다르게 고친 파일이 있어 멈췄습니다.");
+    await expect(doing).toContainText("합치는 중");
+    await expect(left).toHaveText("충돌 4개 남음");
+    expect(await overflow(page)).toEqual({ page: 0, body: [] });
+    await left.tap();
+    await expect(name(page)).toHaveText("logo.png");
+    slow = true;
+    await compare(page).getByRole("button", { name: "받은 것 쓰기" }).tap();
+    await expect(compare(page)).toHaveCount(0);
+    await expect(left).toHaveText("충돌 4개 남음");
+    await left.tap();
+    await expect(name(page)).toHaveText("legacy.txt");
+    slow = false;
+    expect(read("assets/logo.png").equals(png(40, 24))).toBe(true);
+    const only = page.getByRole("article", { name: "충돌 1/1" });
+    await only.getByRole("button", { name: "둘 다" }).tap();
+    await expect(count(page)).toHaveText("모두 풀었습니다");
+    await page.getByRole("button", { name: "풀기 완료" }).tap();
+    await expect(compare(page)).toHaveCount(0);
+    await expect(left).toHaveText("충돌 2개 남음");
+    expect(read("data/legacy.txt").toString("hex")).toBe("b0a1b3aab6f30ab0a1b3aab4d90ab4d9b6f30a");
+    await left.tap();
+    await expect(name(page)).toHaveText("old.md");
+    await compare(page).getByRole("button", { name: "남기기" }).tap();
+    await expect(left).toHaveText("충돌 1개 남음");
+
+    // 카드마다 고르면 접히고 다음 카드로 간다. 뒤로 갔다 와도 고른 것이 남는다.
+    await left.tap();
+    await expect(name(page)).toHaveText("fee.ts");
+    await card(1).getByRole("button", { name: "받은 것" }).tap();
+    await expect(card(1)).toHaveAttribute("data-mode", "done");
+    await expect(card(2)).toBeInViewport();
+    await shot(page, "phone-git-merge");
+    expect(await overflow(page)).toEqual({ page: 0, body: [] });
+    await back(page);
+    await expect(compare(page)).toHaveCount(0);
+    await left.tap();
+    await expect(count(page)).toHaveText("충돌 1곳 남음");
+    await expect(card(1)).toHaveAttribute("data-mode", "done");
+    await openRight(page);
+    await expect(right(page)).toContainText("받은 변경");
+    await right(page).getByRole("button", { name: "간단한 충돌 자동으로 풀기" }).scrollIntoViewIfNeeded();
+    await expect(right(page).getByRole("button", { name: "간단한 충돌 자동으로 풀기" })).toBeDisabled();
+    await right(page).getByRole("button", { name: "처음부터 다시 풀기" }).tap();
+    await expect(count(page)).toHaveText("충돌 2곳 남음");
+    for (const at of [1, 2]) { await card(at).getByRole("button", { name: "내 것" }).tap(); await expect(card(at)).toHaveAttribute("data-mode", "done"); }
+    await page.getByRole("button", { name: "풀기 완료" }).tap();
+    await expect(doing).toContainText("모두 풀었습니다");
+    await expect(compare(page)).toHaveCount(0);
+    await shot(page, "phone-git-merge-solved");
+    await doing.getByRole("button", { name: "합치기 마치기" }).tap();
+    await expect(toast).toContainText("모두 마쳤습니다");
+    await expect(doing).toHaveCount(0);
+    expect(git(root, "rev-list", "--parents", "-1", "HEAD").trim().split(" ").slice(1)).toEqual([mine, theirs]);
+    expect([git(root, "status", "--porcelain"), read("src/fee.ts").toString()]).toEqual(["", fee({ base: 20, far: 2, only: 2, own: 2 })]);
+    expect(errors).toEqual([]);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 
   test("git-log: 이력에서 커밋, 파일, 비교로 차례로 들어가고 뒤로 가면 하나씩 돌아온다", async ({ page }) => {

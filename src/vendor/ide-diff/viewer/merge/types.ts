@@ -1,6 +1,7 @@
 // Public option/handle types of the 3-way merge viewer (see docs/CONTRACT.md).
 import type { Extension } from '@codemirror/state';
 import type { HighlightPolicy, IgnorePolicy } from '../../core/index';
+import type { ChangeState, ThreeSide } from './model';
 
 export interface MergeViewerOptions {
   /** "ours" / local changes (read-only) */
@@ -23,20 +24,34 @@ export interface MergeViewerOptions {
   highlightPolicy?: HighlightPolicy;
   /** extra CodeMirror extensions for all three editors */
   extensions?: Extension[];
+  /** extra CodeMirror extensions for one editor: 0 = left, 1 = result, 2 = right */
+  sideExtensions?: (side: ThreeSide) => Extension[];
 
   // ---- optional extras (not in the contract) ----
   /** initial result text (e.g. a partially resolved merge); resolved states are inferred. Default: `base` */
   result?: string;
+  /** the states `getState()` gave together with `result`: what was resolved is taken over as is instead of being inferred */
+  states?: readonly ChangeState[];
   /** default true */
   collapseUnchanged?: boolean;
   /** default 4 */
   contextLines?: number;
+  /** default false */
+  softWraps?: boolean;
+  /** default false */
+  showWhitespaces?: boolean;
   /** default true */
   syncScroll?: boolean;
   /** default true */
   showToolbar?: boolean;
-  /** "Automatically apply non-conflicting changes" (IntelliJ setting, default false) */
+  /** "Automatically apply non-conflicting changes" (IntelliJ setting, default false). They are part of the initial result, not an undoable step. */
   autoApplyNonConflicting?: boolean;
+}
+
+/** A merge that is not finished yet: the result text and what has been resolved in it. */
+export interface MergeProgress {
+  result: string;
+  states: ChangeState[];
 }
 
 export interface MergeStatus {
@@ -44,6 +59,8 @@ export interface MergeStatus {
   changes: number;
   /** unresolved conflicts */
   conflicts: number;
+  /** conflicts "Resolve simple conflicts" can take care of */
+  simple: number;
 }
 
 export interface MergeViewer {
@@ -62,8 +79,15 @@ export interface MergeViewer {
   acceptSide(side: 'left' | 'right'): void;
   /** "Revert conflict resolution": every resolved change goes back to base */
   revertResolution(): void;
-  goToNextChange(): void;
-  goToPreviousChange(): void;
+  /** true when there was a next / previous change to go to */
+  goToNextChange(): boolean;
+  goToPreviousChange(): boolean;
+  /** goes to the first (0) or last (-1) unresolved change; false when there is none */
+  revealChange(at: 0 | -1, focus?: boolean): boolean;
+  /** what `result` and `states` take back later */
+  getState(): MergeProgress;
+  /** replaces the whole result and what is resolved in it (one undoable step) */
+  setState(state: MergeProgress): void;
   getStatus(): MergeStatus;
   onDidUpdateStatus(cb: (status: MergeStatus) => void): () => void;
   layout(): void;

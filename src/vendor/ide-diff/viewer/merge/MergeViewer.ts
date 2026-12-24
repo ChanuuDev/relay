@@ -33,6 +33,7 @@ import {
   LEFT,
   RIGHT,
   MergeCommand,
+  cloneStates,
   computeMergeChanges,
   countUnresolved,
   diffType,
@@ -53,7 +54,7 @@ import {
 } from './model';
 import { MergeSyncScroll, type AnchorRange } from './syncScroll';
 import { mergeState, mergeStateField, setMergeState } from './state';
-import type { MergeStatus, MergeViewer, MergeViewerOptions } from './types';
+import type { MergeProgress, MergeStatus, MergeViewer, MergeViewerOptions } from './types';
 
 type MergeIgnorePolicy = 'DEFAULT' | 'TRIM_WHITESPACES' | 'IGNORE_WHITESPACES';
 type MergeHighlightPolicy = 'BY_LINE' | 'BY_WORD';
@@ -70,6 +71,7 @@ interface ResolvedMergeOptions {
   ignorePolicy: MergeIgnorePolicy;
   highlightPolicy: MergeHighlightPolicy;
   extensions: Extension[];
+  sideExtensions: MergeViewerOptions['sideExtensions'];
   collapseUnchanged: boolean;
   contextLines: number;
   syncScroll: boolean;
@@ -114,14 +116,15 @@ function resolveOptions(o: MergeViewerOptions): ResolvedMergeOptions {
     ignorePolicy: mergeIgnorePolicy(o.ignorePolicy),
     highlightPolicy: mergeHighlightPolicy(o.highlightPolicy),
     extensions: o.extensions ?? [],
+    sideExtensions: o.sideExtensions,
     collapseUnchanged: o.collapseUnchanged ?? true,
     contextLines: o.contextLines ?? 4,
     syncScroll: o.syncScroll ?? true,
     showToolbar: o.showToolbar ?? true,
     autoApplyNonConflicting: o.autoApplyNonConflicting ?? false,
-    showWhitespaces: false,
+    showWhitespaces: o.showWhitespaces ?? false,
     showLineNumbers: true,
-    softWraps: false,
+    softWraps: o.softWraps ?? false,
   };
 }
 
@@ -241,7 +244,7 @@ export class TextMergeViewer implements MergeViewer {
     this.resizeObserver = new ResizeObserver(() => this.schedulePaint());
     this.resizeObserver.observe(this.root);
 
-    this.restart(options.result ?? this.opts.base, options.result != null);
+    this.restart(options.result ?? this.opts.base, options.result != null, options.states);
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -271,6 +274,7 @@ export class TextMergeViewer implements MergeViewer {
       this.compartments.whitespace.of(o.showWhitespaces ? highlightWhitespace() : []),
       this.compartments.wrap.of(o.softWraps ? EditorView.lineWrapping : []),
       this.compartments.extensions.of(o.extensions),
+      ...(o.sideExtensions?.(side) ?? []),
       readOnlyExtension(side !== BASE),
       side === BASE ? mergeState() : [],
       EditorView.updateListener.of((u) => this.onEditorUpdate(side, u)),
@@ -321,9 +325,9 @@ export class TextMergeViewer implements MergeViewer {
   /**
    * Computes the merge fragments for (left, base, right) and installs `resultText` as the result.
    * `infer`: the result may differ from base — re-attach it to the new fragments (restoreStates) instead of
-   * assuming result == base.
+   * assuming result == base. `known`: the states that belong to `resultText`, when the caller kept them.
    */
-  private restart(resultText: string, infer: boolean): void {
+  private restart(resultText: string, infer: boolean, known?: readonly ChangeState[]): void {
     this.generation++;
     this.innerCache.clear();
     this.notice.replaceChildren();
@@ -337,8 +341,10 @@ export class TextMergeViewer implements MergeViewer {
       this.notice.append(e instanceof DiffTooBigError ? '내용이 너무 커서 비교하지 못했습니다' : '차이를 계산하지 못했습니다');
       this.notice.classList.add('idd-visible');
     }
-    const result = toText(resultText);
-    const states = infer ? restoreStates(changes, this.texts, result) : initialStates(changes);
+    const start = this.opening(changes);
+    const kept = infer ? toText(resultText) : null;
+    const result = kept ?? start.doc;
+    const states = !kept ? start.states : known?.length === changes.length ? cloneStates(known) : restoreStates(changes, this.texts, kept);
 
     // a fresh EditorState: resets undo history (IntelliJ: setInitialOutputContent is non-undoable)
     const view = this.resultView;
@@ -352,11 +358,14 @@ export class TextMergeViewer implements MergeViewer {
       const text = result.toString();
       this.changeListeners.forEach((cb) => cb(text));
     }
-
-    if (this.opts.autoApplyNonConflicting && !infer) {
-      this.execute((cmd) => cmd.applyNonConflictedChanges(BASE));
-    }
     this.refresh();
+  }
+
+  /** The result before anything is resolved: base, with the non-conflicting changes already in when the option says so. */
+  private opening(changes: readonly MergeChange[]): MergeCommand {
+    const cmd = new MergeCommand(this.texts, changes, this.texts.base, initialStates(changes));
+    if (this.opts.autoApplyNonConflicting) cmd.applyNonConflictedChanges(BASE);
+    return cmd;
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -638,10 +647,16 @@ export class TextMergeViewer implements MergeViewer {
     return true;
   }
 
-  private scrollToFirstUnresolved(): void {
+  revealChange(at: 0 | -1, focus = true): boolean {
     const { states } = this.model;
-    const i = states.findIndex((s) => !isResolved(s));
-    if (i >= 0) this.scrollToChange(i);
+    const open = (s: ChangeState) => !isResolved(s);
+    const i = at === 0 ? states.findIndex(open) : states.findLastIndex(open);
+    if (i >= 0) this.scrollToChange(i, focus);
+    return i >= 0;
+  }
+
+  private scrollToFirstUnresolved(): void {
+    this.revealChange(0);
   }
 
   applyNonConflicting(side: 'left' | 'right' | 'all' = 'all'): void {
@@ -700,7 +715,7 @@ export class TextMergeViewer implements MergeViewer {
   }
 
   /** ThreesideTextDiffViewerEx.doScrollToChange: caret to the change start in every editor, scroll the current one */
-  private scrollToChange(index: number): void {
+  private scrollToChange(index: number, focus = true): void {
     const side = this.lastFocused;
     this.views.forEach((view, s) => {
       const pos = lineStart(view.state.doc, this.changeLines(index, s as ThreeSide)[0]);
@@ -709,18 +724,20 @@ export class TextMergeViewer implements MergeViewer {
         effects: s === side ? EditorView.scrollIntoView(pos, { y: 'center' }) : [],
       });
     });
-    this.views[side].focus();
+    if (focus) this.views[side].focus();
     requestAnimationFrame(() => this.sync.sync(side));
   }
 
-  goToNextChange(): void {
+  goToNextChange(): boolean {
     const i = this.findChange(1, false);
     if (i >= 0) this.scrollToChange(i);
+    return i >= 0;
   }
 
-  goToPreviousChange(): void {
+  goToPreviousChange(): boolean {
     const i = this.findChange(-1, false);
     if (i >= 0) this.scrollToChange(i);
+    return i >= 0;
   }
 
   goToNextConflict(): void {
@@ -745,7 +762,7 @@ export class TextMergeViewer implements MergeViewer {
   // Status (MyMergeStatusPanel) + "All changes have been processed" balloon
 
   private updateStatus(probe: MergeCommand): void {
-    const counts = countUnresolved(probe.changes, probe.states);
+    const counts = this.countOf(probe);
     const done = counts.changes === 0 && counts.conflicts === 0;
     this.status.replaceChildren();
     if (done) this.status.appendChild(iconEl('generalGreenCheckmark', this.opts.theme));
@@ -763,7 +780,7 @@ export class TextMergeViewer implements MergeViewer {
     if (prev && (prev.changes !== counts.changes || prev.conflicts !== counts.conflicts)) {
       if (done && probe.changes.length > 0) this.showBalloon();
       this.statusListeners.forEach((cb) => cb({ ...counts }));
-    } else if (!prev) {
+    } else if (prev?.simple !== counts.simple) {
       this.statusListeners.forEach((cb) => cb({ ...counts }));
     }
     if (!done) this.hideBalloon();
@@ -791,9 +808,13 @@ export class TextMergeViewer implements MergeViewer {
     this.balloon.classList.remove('idd-visible');
   }
 
+  private countOf(probe: MergeCommand): MergeStatus {
+    return { ...countUnresolved(probe.changes, probe.states), simple: probe.changes.filter((c, i) => isConflict(c) && probe.canResolveChangeAutomatically(i, BASE)).length };
+  }
+
   getStatus(): MergeStatus {
     const { changes, states } = this.model;
-    return countUnresolved(changes, states);
+    return this.countOf(new MergeCommand(this.texts, changes, this.resultView.state.doc, states));
   }
 
   onDidUpdateStatus(cb: (status: MergeStatus) => void): () => void {
@@ -931,6 +952,23 @@ export class TextMergeViewer implements MergeViewer {
     return this.resultView.state.doc.toString();
   }
 
+  getState(): MergeProgress {
+    return { result: this.getResult(), states: cloneStates(this.model.states) };
+  }
+
+  setState({ result, states }: MergeProgress): void {
+    const view = this.resultView;
+    const { changes } = this.model;
+    if (states.length !== changes.length) return;
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: toText(result) },
+      selection: { anchor: 0 },
+      effects: setMergeState.of({ changes, states: cloneStates(states) }),
+      userEvent: 'input.merge',
+    });
+    this.revealChange(0);
+  }
+
   /** The three CodeMirror views (left, result, right) for advanced integrations. */
   getEditors(): [EditorView, EditorView, EditorView] {
     return this.views;
@@ -1013,9 +1051,12 @@ export class TextMergeViewer implements MergeViewer {
       this.toolbar.style.display = o.showToolbar ? '' : 'none';
     }
     if (o.autoApplyNonConflicting !== undefined) this.opts.autoApplyNonConflicting = o.autoApplyNonConflicting;
+    if (o.softWraps !== undefined || o.showWhitespaces !== undefined) {
+      this.setAppearance({ softWraps: o.softWraps ?? this.opts.softWraps, showWhitespaces: o.showWhitespaces ?? this.opts.showWhitespaces });
+    }
 
     if (o.result !== undefined) {
-      this.restart(o.result, true);
+      this.restart(o.result, true, o.states);
     } else if (restart === 'reset') {
       this.foldLevels.clear();
       this.restart(this.opts.base, false);

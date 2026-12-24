@@ -2,7 +2,7 @@ import { copyFile, lstat, rm } from "node:fs/promises";
 import path from "node:path";
 import { GIT_MAX_FILES, type GitFile, type GitStatus } from "@relay/core";
 import { git, gitText, LITERAL } from "./git";
-import { describe, remotesOf, type Repo } from "./repo";
+import { describe, doingOf, remotesOf, type Repo } from "./repo";
 
 /* 지금 커밋(HEAD)과 작업 파일의 차이 하나로 보이는 변경 목록. 스테이징한 것과 아닌 것을 나누지 않는다. */
 
@@ -82,5 +82,5 @@ export async function readStatus(repo: Repo, signal?: AbortSignal, bots: string[
   const parsed = parseStatus(await gitText(repo.root, ["status", "--porcelain=v2", "-z", "--branch", "--show-stash", "--untracked-files=all", "--find-renames"], { signal }));
   const rows = (parsed.head ? await pairRenames(repo, parsed.rows, signal) : parsed.rows).sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)), shown = rows.slice(0, GIT_MAX_FILES), files: GitFile[] = [];
   for (let i = 0; i < shown.length; i += 64) files.push(...await Promise.all(shown.slice(i, i + 64).map(async (row) => ({ ...row, stamp: await stampOf(repo, row.file) }))));
-  return { repo: describe(repo, parsed.head, parsed.branch), upstream: await upstreamOf(repo, parsed, signal), files, total: rows.length, stashes: parsed.stashes, remotes, bots, took: Math.round(performance.now() - from) };
+  return { repo: describe(repo, parsed.head, parsed.branch), upstream: await upstreamOf(repo, parsed, signal), files, total: rows.length, stashes: parsed.stashes, remotes, doing: await doingOf(repo, signal), bots, took: Math.round(performance.now() - from) };
 }

@@ -14,6 +14,8 @@ export const GIT_MAX_FOLDERS = 200;
 
 /** 하다가 멈춰 있는 일. 이 동안에는 「계속·건너뛰기·그만두기」와 충돌 풀기만 한다. */
 export type GitState = "merge" | "rebase" | "cherry-pick" | "revert";
+/** 하다가 멈춘 일의 두 쪽을 부르는 말. 합치기는 두 브랜치, 리베이스는 옮기던 내 커밋(mine)과 얹을 곳(theirs), 커밋을 가져오거나 되돌리던 것은 지금 브랜치와 그 커밋의 제목이다. 부를 이름이 없으면 빈 글이다. */
+export interface GitDoing { mine: string; theirs: string; /** 리베이스에서 모두 몇 개 가운데 몇 번째 커밋인지 */ step?: number; steps?: number }
 export interface GitRepo {
   /** 작업 폴더의 절대 경로 */
   path: string;
@@ -47,6 +49,8 @@ export interface GitStatus {
   stashes: number;
   /** 원격의 이름. 브랜치와 원격을 다루기 전의 Relay(3.29까지)는 보내지 않는다. */
   remotes?: string[];
+  /** 하다가 멈춘 일. 없으면 null이고, 충돌을 풀기 전의 Relay(3.30까지)는 보내지 않는다. */
+  doing?: GitDoing | null;
   /** 이 저장소의 폴더에서 지금 일하고 있는 봇의 이름. 작업 파일을 바꾸거나 커밋하기 전에 한 번 묻는다. */
   bots: string[];
   /** git이 걸린 시간(ms). 화면이 다음에 물을 때를 정한다. ETag에는 넣지 않는다. */
@@ -112,8 +116,21 @@ export interface GitBranches { refs: GitRef[]; head: string | null; remotes: str
 export const badBranchName = (name: string): boolean => !name || name.length > 250 || name === "@" || name === "HEAD" || /^[-/]|[/.]$|\/\/|\.\.|@\{|[\0-\x20\x7f~^:?*[\\]|(?:^|\/)\.|\.lock(?:\/|$)/.test(name);
 export interface GitStash { /** 스태시 커밋의 해시 */ id: string; index: number; subject: string; time: number }
 
-/** 충돌한 파일. mine은 늘 내 변경, theirs는 받은 변경이다(리베이스에서 git의 2번·3번이 뒤바뀌는 것은 서버가 바로잡는다). */
-export interface GitConflict { file: string; base: GitSide; mine: GitSide; theirs: GitSide; work: GitSide; names: { mine: string; theirs: string }; stamp: string }
+/** 충돌한 파일. mine은 늘 내 변경, theirs는 받은 변경이다(리베이스에서 git의 2번·3번이 뒤바뀌는 것은 서버가 바로잡는다). 한쪽이 지웠으면 그쪽은 none이다. */
+export interface GitConflict {
+  file: string; base: GitSide; mine: GitSide; theirs: GitSide;
+  /** 충돌한 뒤에 사람이 고친 작업 파일. git이 적어 둔 그대로면 null이다 */
+  edited: GitSide | null;
+  names: Pick<GitDoing, "mine" | "theirs">; stamp: string;
+  /** 세 쪽의 내용을 가리키는 값. 같으면 풀다 만 것을 이어 쓸 수 있다 */
+  key: string;
+}
+const MARK = /^(?:<{7,}|>{7,})(?: .*)?$/gm;
+/** 충돌 표시가 남았는지. 견준 글에 이미 있던 줄은 세지 않는다(충돌을 설명하는 문서에는 그런 줄이 있다). */
+export function hasMarks(text: string, sides: readonly GitSide[]): boolean {
+  const known = new Set(sides.flatMap((side) => (side.kind === "text" ? side.text.match(MARK) ?? [] : [])));
+  return (text.match(MARK) ?? []).some((line) => !known.has(line));
+}
 
 // ── 하는 일 ──
 export interface GitPick {
@@ -138,10 +155,18 @@ export type GitAction =
   | { do: "stash"; message: string; untracked: boolean }
   | { do: "stash-apply"; stash: string; /** 꺼낸 뒤에도 스태시를 남긴다 */ keep?: boolean }
   | { do: "stash-drop"; stash: string }
-  | { do: "merge" | "rebase"; branch: string }
+  /** 그 브랜치를 지금 브랜치에 합친다. remote면 원격 브랜치의 이름(origin/이름)이다. */
+  | { do: "merge"; branch: string; remote?: boolean }
+  /** 지금 브랜치의 커밋을 그 브랜치 뒤에 다시 얹는다. 이미 보낸 커밋이 있으면 GIT_PUSHED로 거절하고, force를 주면 그래도 한다. */
+  | { do: "rebase"; branch: string; remote?: boolean; force?: boolean }
+  /** 오래된 커밋부터 하나씩 가져오거나 되돌린다 */
   | { do: "cherry-pick" | "revert"; commits: string[] }
-  | { do: "resolve"; file: string; stamp: string; how: "text" | "mine" | "theirs" | "delete"; text?: string }
-  | { do: "continue" | "skip" | "abort" };
+  /** 충돌한 파일을 푼다. text는 푼 글, mine·theirs는 그쪽 그대로(그쪽이 지웠으면 지움), work는 지금 작업 파일 그대로다. */
+  | { do: "resolve"; file: string; stamp: string; how: "text" | "mine" | "theirs" | "delete" | "work"; text?: string }
+  /** 푼 파일을 다시 충돌한 모습으로 되돌린다 */
+  | { do: "unresolve"; file: string }
+  /** state는 화면이 본 하던 일이다. 그 사이 다른 일이 됐으면 하지 않는다. */
+  | { do: "continue" | "skip" | "abort"; state: GitState };
 
 export const GIT_ERRORS = {
   GIT_MISSING: "이 PC에 Git이 설치돼 있지 않습니다.", GIT_NOT_REPO: "Git 저장소가 아닙니다.", GIT_UNSAFE: "이 폴더의 소유자가 달라 Git이 열지 않습니다.",
@@ -150,7 +175,7 @@ export const GIT_ERRORS = {
   GIT_AUTH: "원격 저장소에 로그인하지 못했습니다.", GIT_OFFLINE: "원격 저장소에 연결하지 못했습니다.", GIT_REFUSED: "원격 저장소가 받지 않았습니다.",
   GIT_REJECTED: "원격에 새 커밋이 있어 보내지 못했습니다. 먼저 가져와 주세요.", GIT_DIVERGED: "내 커밋과 원격의 커밋이 갈라졌습니다. 합칠 방법을 골라 주세요.",
   GIT_TARGET: "이 브랜치를 어디로 보낼지 정할 수 없습니다. 보낼 곳을 골라 주세요.",
-  GIT_UNMERGED: "아직 합치지 않은 커밋이 있는 브랜치입니다.", GIT_EXISTS: "같은 이름의 브랜치가 이미 있습니다.",
+  GIT_PUSHED: "이미 원격에 보낸 커밋이 있습니다.", GIT_UNMERGED: "아직 합치지 않은 커밋이 있는 브랜치입니다.", GIT_EXISTS: "같은 이름의 브랜치가 이미 있습니다.",
   GIT_DIRTY: "커밋하지 않은 변경이 덮이게 됩니다. 커밋하거나 스태시에 넣은 뒤 다시 시도해 주세요.", GIT_CONFLICT: "충돌이 있습니다. 풀고 나서 계속해 주세요.",
   GIT_GONE: "되살릴 내용이 남아 있지 않습니다. 되돌린 기록은 Relay를 다시 켜면 사라집니다.",
   GIT_TIMEOUT: "Git이 제때 끝나지 않아 멈췄습니다.", GIT_CANCELLED: "멈췄습니다.", GIT_FAILED: "Git이 일을 끝내지 못했습니다.",
@@ -167,13 +192,13 @@ export interface GitRun {
   /** git과 훅이 낸 글의 끝부분(64KB까지, 목록에서는 4KB까지) */
   output: string;
   error: GitRunError | null;
-  /** 만든 커밋, 가져와서 옮겨 간 커밋, 지운 브랜치의 마지막 커밋, 넣은 스태시, 옮기며 두고 온 커밋(어느 브랜치에도 없을 때만) */
+  /** 만든 커밋, 가져오거나 합쳐서 옮겨 간 커밋, 지운 브랜치의 마지막 커밋, 넣은 스태시, 옮기며 두고 온 커밋(어느 브랜치에도 없을 때만) */
   commit?: string;
-  /** 가져오거나 보낸 커밋의 수 */
+  /** 가져오거나 보내거나 합친 커밋의 수. 리베이스는 다시 얹은 내 커밋의 수 */
   count?: number;
   /** 「커밋하고 보내기」에서 커밋은 됐지만 보내지 못한 까닭 */
   unsent?: GitRunError;
-  /** 되돌리기: 다시 살릴 때 쓰는 번호. 되살리기: 모두 되살린 번호(일부만 되살렸으면 없다) */
+  /** 되돌리기, 그리고 그만두거나 건너뛰며 지워진 다른 변경: 다시 살릴 때 쓰는 번호. 되살리기: 모두 되살린 번호(일부만 되살렸으면 없다) */
   discard?: string;
   /** 일은 됐지만 알릴 것 */
   note?: string;

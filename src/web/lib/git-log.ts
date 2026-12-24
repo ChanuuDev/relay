@@ -14,6 +14,16 @@ export type Label = {
 };
 /** 원격 브랜치(`origin/main`)에서 원격의 이름을 뺀 것 */
 export const plainName = (name: string) => name.slice(name.indexOf("/") + 1);
+/** 지금 커밋에서 닿는지. 표는 자식이 늘 부모보다 앞에 오므로, 지금 커밋이 표에 있으면 표에 있는 조상까지의 길도 모두 표에 있다. 지금 커밋이 표에 없으면 알 수 없어 null이다. */
+export function reachOf(byId: ReadonlyMap<string, GitCommit>, head: string | null): (id: string) => boolean | null {
+  let found: Set<string> | null = null;
+  const walk = () => {
+    const seen = new Set<string>(), next = [head!];
+    for (let id = next.pop(); id !== undefined; id = next.pop()) if (!seen.has(id)) { seen.add(id); for (const parent of byId.get(id)?.parents ?? []) if (byId.has(parent)) next.push(parent); }
+    return seen;
+  };
+  return (id) => (head === null || !byId.has(head) || !byId.has(id) ? null : (found ??= walk()).has(id));
+}
 export const shortId = (id: string) => id.slice(0, 7);
 
 /** 커밋마다 붙일 이름표. 지금 브랜치, 브랜치, 원격, 태그의 차례다. */

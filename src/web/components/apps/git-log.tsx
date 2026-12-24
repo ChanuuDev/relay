@@ -6,7 +6,7 @@ import { say } from "../../lib/feedback";
 import { formatDate } from "../../lib/files";
 import { nameOf, useGit, useGitBranches, useGitCommit, useGitLog, useGitStashes, type GitFile, type GitStatus, type RepoRef } from "../../lib/git";
 import { graphOf, graphWidth, paintGraph, type GraphShape, type LaidOutGraph } from "../../lib/git-graph";
-import { labelsOf, matching, shortId, whenOf, type Label } from "../../lib/git-log";
+import { labelsOf, matching, reachOf, shortId, whenOf, type Label } from "../../lib/git-log";
 import { stepFile } from "../../lib/git-rows";
 import { useGoing } from "../../lib/git-run";
 import { useSync } from "../../lib/git-sync";
@@ -127,7 +127,12 @@ export function GitLog({ repo, status, focused, live, phone }: { repo: RepoRef; 
     if (aim.current && table.current) { aim.current = false; table.current.focus({ preventScroll: true }); }
   }, [covered, trace, ready, mobile]);
 
-  const items = (item: GitCommit) => commitItems(repo, item, { chosen: mobile ? null : id, head: status.repo.head, between, branch: able ? () => sync.ask({ kind: "new", start: item.id, from: `커밋 ${shortId(item.id)}` }) : null }), menu = useItemMenu(items);
+  // 파일의 이력은 그 파일을 고친 커밋만 있어 이어지지 않는다.
+  const reach = useMemo(() => reachOf(trace === null ? byId : new Map(), status.repo.head), [byId, trace, status.repo.head]);
+  const items = (item: GitCommit) => commitItems(repo, item, {
+    chosen: mobile ? null : id, head: status.repo.head, between, branch: able ? () => sync.ask({ kind: "new", start: item.id, from: `커밋 ${shortId(item.id)}` }) : null,
+    carry: status.doing !== undefined && status.repo.branch && item.id !== stash?.id ? { sync, inside: reach(item.id), off: hold } : null,
+  }), menu = useItemMenu(items);
   const kept = stash && able ? stashItems(stash, sync, hold) : null;
   const findIn = () => requestAnimationFrame(() => pane.current?.find()), fileItems = (item: GitFile) => pastItems(repo.path, item, !mobile && file ? findIn : null, trace === null && id ? () => useGit.getState().follow(item.file, id, mobile ? null : id) : null), fileMenu = useItemMenu(fileItems);
   // 목록의 자리는 보이는 글이 바뀐 때만 새로 잡는다. 브랜치에 커밋이 쌓여 새로 읽는 동안에는 읽던 자리를 지킨다.

@@ -192,9 +192,12 @@ test("덮이게 되는 변경은 스태시에 넣고 옮긴다. 꺼내다 충돌
   await expect(card(page)).toHaveCount(0);
   expect([now(root), stashes(), git(root, "status", "--porcelain")]).toEqual(["정리", ["On main: 하던 변경"], ""]);
   await shot(page, "stash-moved");
-  // 같은 줄이 달라 충돌한다. 스태시는 그대로 있다.
+  // 같은 줄이 달라 충돌한다. 스태시는 그대로 있고, 실패가 아니라 풀 일로 이어진다. 충돌하지 않은 파일은 그대로 커밋할 수 있다.
   await toast(page).getByRole("button", { name: "스태시 꺼내기" }).click();
-  await expect(card(page)).toContainText("꺼낸 변경이 충돌했습니다");
+  await expect(toast(page)).toHaveText("꺼낸 변경이 지금 내용과 충돌했습니다. 스태시는 그대로 남아 있습니다.");
+  await expect(card(page)).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "하던 일" })).toContainText("충돌한 파일이 있습니다");
+  await expect(page.getByRole("region", { name: "a.ts 충돌 풀기" })).toBeVisible();
   await expect(page.locator(`${win} .git-row[data-kind="group"]`, { hasText: "충돌" })).toBeVisible();
   expect(stashes()).toEqual(["On main: 하던 변경"]);
   expect(readFileSync(path.join(root, "src/a.ts"), "utf8")).toContain("<<<<<<<");

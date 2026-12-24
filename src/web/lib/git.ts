@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useIsFetching, useQueries, useQuery, type QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
-import type { GitBranches, GitCommitDetail, GitContent, GitFile, GitLog, GitRef, GitRepo, GitRun, GitStash, GitState as Unfinished, GitStatus } from "@relay/core";
+import type { GitBranches, GitCommitDetail, GitConflict, GitContent, GitFile, GitLog, GitRef, GitRepo, GitRun, GitStash, GitState as Unfinished, GitStatus } from "@relay/core";
 import type { DiffLook } from "../components/apps/git-diff";
 import { onIntent, type GitView, type Intents } from "./app-intent";
 import { barePath, peerPath } from "./files";
@@ -182,7 +182,7 @@ export function marksOf({ repo, files }: GitStatus) {
   return { changed, folders };
 }
 /** 하다가 멈춘 일 */
-export const UNFINISHED: Record<Unfinished, string> = { merge: "합치는 중", rebase: "리베이스 중", "cherry-pick": "커밋을 가져오는 중", revert: "커밋을 되돌리는 중" };
+export const UNFINISHED: Record<Unfinished, string> = { merge: "합치는 중", rebase: "커밋을 다시 얹는 중", "cherry-pick": "커밋을 가져오는 중", revert: "커밋을 되돌리는 중" };
 /** 지금 브랜치가 원격 브랜치와 얼마나 다른지 */
 export function aboutBranch({ repo, upstream }: GitStatus): string {
   if (!repo.branch) return "브랜치를 벗어나 커밋 하나를 보고 있습니다(detached HEAD)";
@@ -195,6 +195,8 @@ export function splitRemote(name: string, remotes: readonly string[]): [remote: 
   const remote = remotes.filter((one) => name.startsWith(`${one}/`)).sort((a, b) => b.length - a.length)[0] ?? name.split("/")[0]!;
   return [remote, name.slice(remote.length + 1)];
 }
+/** 아직 풀지 않은 파일 */
+export const tornOf = ({ files }: Pick<GitStatus, "files">) => files.filter((file) => file.change === "conflict");
 export const nameOf = (file: string) => file.slice(file.lastIndexOf("/") + 1);
 export const folderOf = (file: string) => file.slice(0, Math.max(0, file.lastIndexOf("/")));
 
@@ -243,6 +245,12 @@ export const contentQuery = (repo: string, file: GitFile | null, { before, after
   ...COMMON, queryKey: ["git", "content", repo, file?.file, file?.oldFile, before, after, file?.stamp], staleTime: Infinity, gcTime: 30_000,
   queryFn: async ({ signal }: { signal: AbortSignal }) => await (await askGit(gitUrl("content", { path: repo, file: file!.file, ...(file!.oldFile ? { oldFile: file!.oldFile } : {}), before: before ?? "empty", after }), { signal })).json() as GitContent,
 });
+/** 충돌한 파일의 세 쪽. 파일이 바뀐 때만 다시 읽고, 읽는 동안에는 같은 파일의 앞의 것을 그대로 둔다. */
+export const useGitConflict = (repo: string, { file, stamp }: GitFile) => useQuery({
+  ...COMMON, queryKey: ["git", "conflict", repo, file, stamp], staleTime: Infinity, gcTime: 30_000, refetchOnWindowFocus: false,
+  queryFn: async ({ signal }: { signal: AbortSignal }) => await (await askGit(gitUrl("conflict", { path: repo, file }), { signal })).json() as GitConflict,
+  placeholderData: (last: GitConflict | undefined, query) => (query?.queryKey[2] === repo && query.queryKey[3] === file ? last : undefined),
+});
 /** 고른 파일의 두 글. 파일이나 커밋이 바뀐 때만 다시 읽는다. 지금 파일을 다시 읽는 동안에는 같은 파일의 앞 글을 그대로 둔다. */
 export const useGitContent = (repo: string, file: GitFile | null, versions: Versions) => useQuery({
   ...contentQuery(repo, file, versions), enabled: file !== null && file.special !== "repo", refetchOnWindowFocus: false,
@@ -276,7 +284,8 @@ export const useGitCommit = (repo: string, id: string | null, base: string | nul
 /** 이 저장소에서 한 일. 최근 것부터이고, Relay를 켜 둔 동안만 남는다. 쓰기가 생기기 전의 Relay면 404다. */
 export const useGitRunList = (repo: string | null, live: boolean) => useQuery({ ...HISTORY, queryKey: ["git", "runs", repo], enabled: repo !== null && live, queryFn: async ({ signal }) => (await read<{ items: GitRun[] }>("runs", { path: repo! }, signal)).items });
 /** 이 저장소에서 읽은 것을 모두 새로 읽는다. 보고 있지 않은 것은 다음에 볼 때 읽는다. */
-export const reloadRepo = (client: QueryClient, repo: string) => client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === "git" && queryKey[2] === repo });
+// 충돌한 내용은 목록에서 그 파일의 stamp가 달라지면 새로 읽으므로 뺀다. 방금 푼 파일을 물으면 충돌이 없다는 오류만 온다.
+export const reloadRepo = (client: QueryClient, repo: string) => client.invalidateQueries({ predicate: ({ queryKey: [app, kind, of], state }) => app === "git" && of === repo && (kind !== "conflict" || state.status === "error") });
 export const useRepoReading = (repo: string | null) => useIsFetching({ predicate: ({ queryKey }) => queryKey[0] === "git" && queryKey[2] === repo }) > 0;
 
 const reposQuery = (paths: string[]) => ({

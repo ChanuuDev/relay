@@ -11,6 +11,7 @@ import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { BranchMenu, GitBranches } from "./git-branches";
 import { GitChanges } from "./git-changes";
+import { GitDoingBar } from "./git-doing";
 import { useSeen } from "./git-links";
 import { GitLog } from "./git-log";
 import { GitPlace, GitStart, GitTrouble, GitWait, RepoPanel, RepoPicker } from "./git-repos";
@@ -40,11 +41,13 @@ export function GitWindow() {
     {path && repo && data && <Standing key={path} repo={repo} status={data} />}
   </WindowTitleBar>;
 
+  const bar = path && data && <GitDoingBar key={`doing:${path}`} repo={path} status={data} readAt={dataUpdatedAt} />;
   // 휴대폰의 도구 줄은 목록과 한 장이다. 커밋이나 비교가 올라오면 함께 가려 글에 자리를 준다.
-  const phone = mobile ? { tools: <>{tools}{views}</>, reload, runs: path && runs && runs.length > 0 ? <GitRunList repo={path} runs={runs} onRestore={closePanel} /> : null } : null;
+  const phone = mobile ? { tools: <>{tools}{views}{bar}</>, reload, runs: path && runs && runs.length > 0 ? <GitRunList repo={path} runs={runs} onRestore={closePanel} /> : null } : null;
   return <Window id="git" bodyClassName="git-body" header={mobile ? null : tools}>
     {mobile && <RepoPanel>{ready && view === "log" && <GitBranches repo={repo.path} status={data} live={live} onPick={closePanel} />}</RepoPanel>}
     {mobile && !ready && <><Heading title={repo?.name ?? "Git"} />{tools}</>}
+    {!mobile && bar}
     {place !== null ? <GitPlace key={place} path={place} />
       : !repo ? <GitStart />
       : data ? view === "log" ? <GitLog key={repo.path} repo={repo} status={data} focused={focused} live={live} phone={phone} />
@@ -63,12 +66,12 @@ function Views({ changes, mobile }: { changes: number; mobile: boolean }) {
   return <div className={mobile ? "m-segments m-views" : "files-segment git-views"} role="tablist" aria-label="Git 보기">{one("changes", "변경", FileDiff, changes)}{one("log", "이력", History)}</div>;
 }
 
-/** 지금 브랜치와 원격과의 차이, 하던 일, 일하는 봇. */
+/** 지금 브랜치와 원격과의 차이, 일하는 봇. 하던 일은 막대(git-doing.tsx)가 보이고, 충돌을 풀 줄 모르는 옛 버전의 PC면 여기에 이름만 둔다. */
 function Standing({ repo, status }: { repo: RepoRef; status: GitStatus }) {
-  const { repo: { state }, bots } = status, mobile = useMobileApp() !== null;
+  const { repo: { state }, bots, doing } = status, mobile = useMobileApp() !== null;
   return <>
     <BranchMenu repo={repo} status={status} />{!mobile && <SyncButtons repo={repo.path} status={status} />}
-    {state && <span className="git-chip" data-kind="state">{UNFINISHED[state]}</span>}
+    {state && doing === undefined && <span className="git-chip" data-kind="state">{UNFINISHED[state]}</span>}
     {bots.length > 0 && <span className="git-chip" data-kind="bots" role="status" data-tooltip={`지금 이 폴더에서 일하는 봇: ${bots.join(", ")}`}><i aria-hidden="true" /><span>{bots[0]}{bots.length > 1 ? ` 외 ${bots.length - 1}개` : ""} 작업 중</span></span>}
   </>;
 }

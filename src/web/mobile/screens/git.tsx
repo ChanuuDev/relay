@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "radix-ui";
-import { Archive, Copy, FileText, FolderGit2, FolderOpen, FolderTree, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompare, History, MessageCircle, PackageOpen, PencilLine, RefreshCw, Search, SquareArrowOutUpRight, SquareMinus, SquarePlus, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
+import { Archive, ArrowDownToLine, CircleUser, Copy, FileText, FolderGit2, FolderOpen, FolderTree, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompare, GitMerge, History, Inbox, ListChecks, ListEnd, MessageCircle, PackageOpen, PencilLine, RefreshCw, RotateCcw, Search, SquareArrowOutUpRight, SquareMinus, SquarePlus, Trash2, Undo2, WandSparkles, X, type LucideIcon } from "lucide-react";
 import type { GitCommit } from "@relay/core";
 import type { CommitLayout } from "../../components/apps/git-commit-box";
 import { andThen } from "../../components/apps/git-files";
@@ -49,6 +49,7 @@ export function GitScreens({ list, compare }: { list: ReactNode; compare: ReactN
 /** 고른 일을 먼저 하고 패널을 닫는다. 다른 자리로 가는 일이면 패널의 자리가 그 목적지로 바뀌므로, 뒤로 가면 패널을 열기 전의 화면이다(nav.ts). */
 const closing = (entries: MenuEntry[]) => andThen(entries, closePanel);
 export const ICONS: Record<string, LucideIcon> = {
+  "resolve-mine": CircleUser, "resolve-theirs": Inbox, "solve-simple": WandSparkles, "take-rest": ListChecks, "start-over": RotateCcw, merge: GitMerge, rebase: ListEnd, "cherry-pick": ArrowDownToLine, revert: Undo2,
   switch: GitBranch, "branch-new": GitBranchPlus, "branch-here": GitBranchPlus, look: History, "copy-name": Copy, rename: PencilLine, "branch-delete": Trash2, "stash-apply": PackageOpen, "stash-keep": Archive, "stash-drop": Trash2,
   "commit-in": SquarePlus, "commit-out": SquareMinus, discard: Undo2, trace: History, "open-now": FileText, whole: GitCommitHorizontal, between: GitCompare, "chat-commit": MessageCircle, "copy-hash": Copy, "copy-subject": Copy, open: FileText, folder: FolderTree, reveal: SquareArrowOutUpRight, chat: MessageCircle, find: Search, "copy-path": Copy, "copy-inner": Copy,
 };

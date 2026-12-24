@@ -50,9 +50,7 @@ export class Discards {
     // 남기는 동안에 바뀐 파일이 있으면 그만둔다. 아직 지운 것은 없다.
     const now = await Promise.all(picks.map(async (pick) => (await stampOf(repo, pick.file)) === pick.stamp));
     changed(picks.filter((_, at) => !now[at]));
-    this.kept.set(id, { dir: repo.dir, files });
-    for (const old of this.kept.keys()) if (this.kept.size > KEEP) this.kept.delete(old); else break;
-    say(files.map(({ file, blob }) => `${file} ← ${blob ?? "없던 파일"}\n`).join(""));
+    const settle = this.remember(repo, id, files, say);
 
     // 여기부터는 멈추지 않는다. 반만 되돌린 채로 두지 않기 위해서다.
     const notes: string[] = [];
@@ -73,8 +71,17 @@ export class Discards {
       const reset = [...written.keys()].filter((file) => rows.get(file)!.change === "modified");
       if (reset.length) await gitText(repo.root, ["restore", "--source=HEAD", "--staged", ...PATHS], { env: LITERAL, input: reset.join("\0") });
     } catch (error) { notes.push(`모두 되돌리지는 못했습니다. ${error instanceof Error ? error.message : ""}`.trim()); }
-    for (const item of files) item.after = await stampOf(repo, item.file);
+    await settle();
     return { discard: id, ...(notes.length ? { note: notes.join("\n") } : {}) };
+  }
+
+  /** 다른 일이 곧 지울 파일을 남긴다(그만두는 리베이스). 돌려준 것을 지운 뒤에 불러야 되살릴 수 있다. */
+  async hold(repo: Repo, id: string, names: readonly string[], { signal, say }: Required<Omit<Job, "ask">>): Promise<() => Promise<void>> { return this.remember(repo, id, await this.keep(repo, names, [], signal), say); }
+  private remember(repo: Repo, id: string, files: Kept[], say: (text: string) => unknown): () => Promise<void> {
+    this.kept.set(id, { dir: repo.dir, files });
+    for (const old of this.kept.keys()) if (this.kept.size > KEEP) this.kept.delete(old); else break;
+    say(files.map(({ file, blob }) => `${file} ← ${blob ?? "없던 파일"}\n`).join(""));
+    return async () => { for (const item of files) item.after = await stampOf(repo, item.file); };
   }
 
   /** 되돌리기 전의 내용을 되살린다. 그 뒤에 바뀐 파일은 덮지 않고 알린다. 스테이징했던 상태까지 되살리지는 않는다. 모두 되살렸으면 되살린 번호를 돌려준다. */

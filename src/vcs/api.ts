@@ -8,7 +8,8 @@ import { EMPTY, IMAGE_TYPES, readContent, WORK } from "./content";
 import { listOf, type Discards } from "./discard";
 import { git, gitError, gitText } from "./git";
 import { readBranches, readCommit, readLog, readStashes } from "./history";
-import { branchOf, innerPath, repoInfo, repoOf, type Repo } from "./repo";
+import { combine, readConflict, type MergeAction } from "./merge";
+import { branchOf, doingOf, innerPath, rebasingBranch, repoInfo, repoOf, type Repo } from "./repo";
 import { runError, type GitRuns, type Work } from "./runs";
 import { readStatus } from "./status";
 import { push, sync, type SyncAction } from "./sync";
@@ -22,7 +23,7 @@ export type GitResult = { status: number; body: unknown; etag?: string } | { sta
 const READ_MS = 50_000;
 /** 저장소가 아닌 폴더에서 저장소를 찾아 볼 아래 폴더의 수와, 답에 넣을 저장소의 수 */
 const LOOK = 1_000, SHOWN = 50;
-const MAX_IMAGE = 20 * 1024 * 1024, MAX_MESSAGE = 100_000, MAX_STASH = 500;
+const MAX_IMAGE = 20 * 1024 * 1024, MAX_MESSAGE = 100_000, MAX_STASH = 500, MAX_PICKS = 100;
 /** 실행을 시작한 답을 이만큼 미룬다. 그 안에 끝나면 끝난 모습으로 답해 다시 묻지 않게 한다. */
 const SETTLE_MS = 400;
 const OID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/, RUN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -69,7 +70,12 @@ function named(value: unknown): string {
   if (typeof value !== "string" || badBranchName(value)) throw wrong("브랜치나 원격의 이름이 올바르지 않습니다.");
   return value;
 }
-type Asked = SyncAction | Extract<GitAction, { do: "commit" | "discard" | "restore" }>;
+/** 켜고 끄는 값. 주지 않으면 끈 것이다. */
+function flag(value: unknown): boolean {
+  if (value !== undefined && typeof value !== "boolean") throw wrong("작업의 형식이 올바르지 않습니다.");
+  return value === true;
+}
+type Asked = SyncAction | MergeAction | Extract<GitAction, { do: "commit" | "discard" | "restore" }>;
 /** 화면이 부탁한 일을 검사한다. 모르는 일이면 404로 답한다. 그 일이 생기기 전의 Relay와 같은 답이라 화면이 옛 버전이라고 알릴 수 있다. */
 function actionOf(value: unknown): Asked {
   const { do: name, ...given } = (value ?? {}) as Record<string, unknown>;
@@ -127,12 +133,35 @@ function actionOf(value: unknown): Asked {
     if (given.keep !== undefined && typeof given.keep !== "boolean") throw wrong("스태시를 꺼내는 형식이 올바르지 않습니다.");
     return { do: name, stash: commitId(String(given.stash)), ...(given.keep ? { keep: true } : {}) };
   }
+  if (name === "merge") { only("branch", "remote"); return { do: name, branch: named(given.branch), remote: flag(given.remote) }; }
+  if (name === "rebase") { only("branch", "remote", "force"); return { do: name, branch: named(given.branch), remote: flag(given.remote), force: flag(given.force) }; }
+  if (name === "cherry-pick" || name === "revert") {
+    only("commits");
+    if (!Array.isArray(given.commits) || !given.commits.length || given.commits.length > MAX_PICKS) throw wrong(`커밋은 한 번에 1개에서 ${MAX_PICKS}개까지 고를 수 있습니다.`);
+    return { do: name, commits: given.commits.map((id: unknown) => commitId(String(id))) };
+  }
+  if (name === "resolve") {
+    only("file", "stamp", "how", "text");
+    const how = (["text", "mine", "theirs", "delete", "work"] as const).find((one) => one === given.how), { stamp, text } = given;
+    if (!how || typeof stamp !== "string" || (how === "text" ? typeof text !== "string" : text !== undefined)) throw wrong("충돌을 푸는 형식이 올바르지 않습니다.");
+    return { do: name, file: inside(given.file), stamp, how, ...(how === "text" ? { text: text as string } : {}) };
+  }
+  if (name === "unresolve") { only("file"); return { do: name, file: inside(given.file) }; }
+  if (name === "continue" || name === "skip" || name === "abort") {
+    only("state");
+    const state = (["merge", "rebase", "cherry-pick", "revert"] as const).find((one) => one === given.state);
+    if (!state) throw wrong("하던 일이 올바르지 않습니다.");
+    return { do: name, state };
+  }
   throw unknown("이 Relay가 모르는 작업입니다.");
 }
+const MERGES: ReadonlySet<string> = new Set<MergeAction["do"]>(["merge", "rebase", "cherry-pick", "revert", "resolve", "unresolve", "continue", "skip", "abort"]);
+const isMerge = (action: Asked): action is MergeAction => MERGES.has(action.do);
 /** ask는 이 PC의 화면에서 사람이 시켜, 로그인 창을 띄워도 된다는 뜻이다. */
 const workOf = ({ discards }: GitService, repo: Repo, id: string, action: Asked, ask: boolean): Work => async (job) => {
   if (action.do === "discard") return discards.discard(repo, id, action.files, job);
   if (action.do === "restore") return discards.restore(repo, action.discard, job);
+  if (isMerge(action)) return combine(repo, id, action, { ...job, ask }, discards);
   if (action.do !== "commit") return sync(repo, action, { ...job, ask });
   const made = await commitPicks(repo, action, { ...job, ask });
   // 커밋은 이미 됐다. 보내지 못해도 실패로 끝내지 않고 까닭을 따로 적는다.
@@ -141,11 +170,15 @@ const workOf = ({ discards }: GitService, repo: Repo, id: string, action: Asked,
 
 /** 실행 기록에 적을 한 줄. 되돌리기의 번호는 그 실행의 번호와 같다. */
 async function aboutOf({ runs }: GitService, repo: Repo, action: Asked): Promise<string> {
+  const subject = async (commit: string) => (await gitText(repo.root, ["log", "-1", "--no-show-signature", "--format=%s", commit, "--"]).catch(() => "")).trim().slice(0, 200);
   if (action.do === "commit") return action.message.split("\n")[0]!.slice(0, 200);
   if (action.do === "discard") return listOf(action.files.map((pick) => pick.file), 1);
   if (action.do === "restore") return runs.get(action.discard, repo)?.about ?? "";
   if (action.do === "stash") return action.message;
-  if (action.do === "stash-apply" || action.do === "stash-drop") return (await gitText(repo.root, ["log", "-1", "--no-show-signature", "--format=%s", action.stash]).catch(() => "")).trim().slice(0, 200);
+  if (action.do === "stash-apply" || action.do === "stash-drop") return subject(action.stash);
+  if ("commits" in action) return `${await subject(action.commits[0]!)}${action.commits.length > 1 ? ` 외 ${action.commits.length - 1}개` : ""}`;
+  if (action.do === "resolve" || action.do === "unresolve") return action.file;
+  if ("state" in action) return (action.state === "rebase" ? rebasingBranch(repo) : (await doingOf(repo))?.theirs) ?? "";
   if (action.do === "branch-rename") return `${action.branch} → ${action.name}`;
   if (action.do === "pull" || action.do === "push") return await branchOf(repo) ?? "";
   return action.do === "fetch" ? "" : action.branch;
@@ -242,6 +275,10 @@ export async function serveGit(service: GitService, method: string, pathname: st
     const repo = await open(query.path, signal);
     const { mode: _, ...content } = await readContent(repo, { file: inside(query.file), ...(query.oldFile ? { oldFile: inside(query.oldFile) } : {}), before: revision(query.before), after: revision(query.after) }, signal);
     return { status: 200, body: content satisfies GitContent };
+  }
+  if (name === "conflict") {
+    only("path", "file");
+    return { status: 200, body: await readConflict(await open(query.path, signal), inside(query.file), signal) };
   }
   if (name === "log") {
     only("path", "max", "file", "tip");

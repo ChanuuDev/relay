@@ -61,8 +61,8 @@ async function look(repo: string, id: string): Promise<GitRun> {
 
 /** 잘 끝났을 때 할 일. fresh는 저장소를 새로 읽고 나면 풀린다. */
 export type Done = (run: GitRun, fresh: Promise<void>) => void;
-/** 안 됐을 때 이어서 할 일을 스스로 보이면(합칠 방법을 묻는 창) true를 준다. 그러면 창의 카드를 띄우지 않는다. 커밋은 됐지만 보내지 못한 때에도 부른다. */
-export type Failed = (error: GitRunError) => boolean;
+/** 안 됐을 때 이어서 할 일을 스스로 보이면(합칠 방법을 묻는 창, 충돌 풀기) true를 준다. 그러면 창의 카드를 띄우지 않는다. 커밋은 됐지만 보내지 못한 때에도 부른다. next는 다 끝난 뒤에 두려던 단추다. */
+export type Failed = (error: GitRunError, fresh: Promise<void>, next: Toast["action"]) => boolean;
 /** 끝나면 한 번 할 일. 연결이 끊겼다가 나중에 끝난 것을 알게 돼도 그때 한다. */
 const after = new Map<string, { done: Done; failed: Failed | undefined; next: Toast["action"] }>();
 
@@ -83,6 +83,15 @@ function doneText({ action, about, commit, count }: GitRun): string {
     case "stash": return "변경을 스태시에 넣었습니다.";
     case "stash-apply": return "스태시를 꺼냈습니다.";
     case "stash-drop": return "스태시를 버렸습니다.";
+    case "merge": return count ? `커밋 ${count.toLocaleString()}개를 합쳤습니다${made ? ` · ${made}` : ""}` : "이미 모두 들어 있어 합칠 것이 없습니다.";
+    case "rebase": return count ? `내 커밋 ${count.toLocaleString()}개를 ${about} 뒤에 다시 얹었습니다.` : commit ? `${about} 브랜치까지 앞으로 옮겼습니다.` : `이미 ${about} 뒤에 있어 할 일이 없습니다.`;
+    case "cherry-pick": return `커밋을 가져왔습니다${made ? ` · ${made}` : ""}`;
+    case "revert": return `커밋을 되돌렸습니다${made ? ` · ${made}` : ""}`;
+    case "resolve": return "충돌을 풀었습니다.";
+    case "unresolve": return "다시 풀 수 있게 되돌렸습니다.";
+    case "continue": return made ? `모두 마쳤습니다 · ${made}` : "다음으로 넘어갔습니다.";
+    case "skip": return made ? `건너뛰고 마쳤습니다 · ${made}` : "커밋을 건너뛰었습니다.";
+    case "abort": return "그만두고 시작하기 전으로 돌아갔습니다.";
     default: return "끝났습니다.";
   }
 }
@@ -105,9 +114,9 @@ async function track(client: QueryClient, repo: string, { id, action }: Pick<Git
       run = await reach(() => look(repo, id), false, onCut);
     }
     const { done, failed } = after.get(id) ?? { done: (run: GitRun) => announce(run), failed: undefined }, trouble = run.state === "failed" ? run.error : run.unsent;
-    // 잘 끝났으면 알림으로, 안 된 것이 있으면 창의 카드로 알린다.
-    put(trouble && !failed?.(trouble) ? { run, cut: false } : null);
     const fresh = reloadRepo(client, repo);
+    // 잘 끝났으면 알림으로, 안 된 것이 있으면 창의 카드로 알린다.
+    put(trouble && !failed?.(trouble, fresh, after.get(id)?.next) ? { run, cut: false } : null);
     if (run.state === "done") done(run, fresh); else if (run.state === "cancelled") say("멈췄습니다.");
     void fresh.finally(() => after.delete(id));
   } catch (error) {

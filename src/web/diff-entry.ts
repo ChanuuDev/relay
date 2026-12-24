@@ -1,5 +1,5 @@
 import { RangeSetBuilder, StateEffect, StateField, type Extension } from "@codemirror/state";
-import { Decoration, EditorView, GutterMarker, gutter, type DecorationSet } from "@codemirror/view";
+import { Decoration, EditorView, GutterMarker, gutter, ViewPlugin, type DecorationSet } from "@codemirror/view";
 import { lineMapsOf, revealFold, setLineMaps, type DiffViewerHost } from "../vendor/ide-diff/viewer";
 
 /* 비교·병합 화면 묶음(/diff.js). 처음 비교할 때만 받는다(lib/diff.ts). app.js에는 이 파일의 타입만 들어간다.
@@ -7,6 +7,7 @@ import { lineMapsOf, revealFold, setLineMaps, type DiffViewerHost } from "../ven
 
 export { compareTexts } from "../vendor/ide-diff/core";
 export { createDiffViewer, createMergeViewer } from "../vendor/ide-diff/viewer";
+export { openMerge } from "./lib/merge-model";
 
 /** 색 한 조각(글자 자리, 끝 제외). app.js의 codeTokens(lib/highlight.ts)가 만든 것을 그대로 받아 언어 묶음을 또 넣지 않는다. */
 export type CodeToken = { from: number; to: number; className: string };
@@ -30,6 +31,24 @@ export const codeColors = (tokenize: Tokenize): Extension => colorField((state) 
   for (const { from, to, className } of tokenize(state.doc.toString())) if (to > from) out.add(from, to, markOf(className));
   return out.finish();
 });
+
+const RECOLOR = StateEffect.define<null>(), AT_ONCE = 40_000;
+/** 고칠 수 있는 칸의 코드 색. 긴 글은 한 글자마다 다시 읽으면 늦으므로, 있던 색을 옮겨 두고 손을 멈춘 뒤에 다시 칠한다. */
+export const typedColors = (tokenize: Tokenize): Extension => {
+  const paint = (state: EditorView["state"]) => Decoration.set(tokenize(state.doc.toString()).flatMap(({ from, to, className }) => (to > from ? [markOf(className).range(from, to)] : [])));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return [
+    StateField.define<DecorationSet>({
+      create: paint,
+      update: (value, tr) => ((tr.docChanged && tr.newDoc.length <= AT_ONCE) || tr.effects.some((effect) => effect.is(RECOLOR)) ? paint(tr.state) : tr.docChanged ? value.map(tr.changes) : value),
+      provide: (field) => EditorView.decorations.from(field),
+    }),
+    ViewPlugin.define((view) => ({
+      update(update) { if (!update.docChanged || update.state.doc.length <= AT_ONCE) return; clearTimeout(timer); timer = setTimeout(() => view.dispatch({ effects: RECOLOR.of(null) }), 300); },
+      destroy() { clearTimeout(timer); },
+    })),
+  ];
+};
 
 /** 통합 보기의 코드 색. 지운 줄과 새 줄이 섞인 글을 그대로 읽으면 여러 줄 주석·문자열이 어긋나므로, 두 글을 따로 읽어 줄마다 옮긴다. */
 export const unifiedColors = (texts: () => readonly [original: string, modified: string], tokenize: Tokenize): Extension => {
@@ -107,6 +126,9 @@ export const redrawPicks = (viewer: DiffViewerHost) => { for (const view of view
 
 /** 캐럿이 옮겨질 때마다 부른다. */
 export const watchCaret = (moved: () => void): Extension => EditorView.updateListener.of((update) => { if (update.selectionSet || update.focusChanged) moved(); });
+
+/** 글이 바뀌거나 뷰어가 상태를 바꿀 때마다 부른다. 한쪽만 무시한 것처럼 글과 수가 그대로인 것도 알 수 있다. */
+export const watchEdits = (edited: () => void): Extension => EditorView.updateListener.of((update) => { if (update.docChanged || update.transactions.some((tr) => tr.effects.length > 0)) edited(); });
 
 /** 칸의 이름(화면 읽기 프로그램) */
 export const paneLabel = (label: string): Extension => EditorView.contentAttributes.of({ "aria-label": label });

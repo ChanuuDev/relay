@@ -74,6 +74,25 @@ export function remote() {
   return { root, bare, other, put, save };
 }
 
+/** 충돌을 시험하는 글. 앞의 충돌은 서로 다른 낱말이라 저절로 합쳐지고, 뒤의 충돌은 사람이 골라야 한다. only와 own은 한쪽만 고친다. */
+export const fee = ({ free = 100, base = 10, far = 1, only = 1, own = 1 } = {}) => [`const free = ${free}, base = ${base};`, ...Array.from({ length: 12 }, (_, i) => `const gap${i} = ${i};`), `const far = ${far};`, ...Array.from({ length: 12 }, (_, i) => `const rest${i} = ${i};`), `const only = ${only};`, "const between = 0;", "const more = 0;", `const own = ${own};`].join("\n") + "\n";
+/** CP949로 적은 「가나」 뒤에 한 글자를 더한 줄과, 그대로인 「다라」 */
+export const legacy = (...more: number[]) => Buffer.from([0xb0, 0xa1, 0xb3, 0xaa, ...more, 0x0a, 0xb4, 0xd9, 0xb6, 0xf3, 0x0a]);
+
+/** main과 feature/shipping이 같은 곳을 다르게 고친 저장소. 충돌은 넷이다: 그림, CP949인 글, 내가 지운 파일, 두 곳에서 부딪히는 src/fee.ts. torn이면 합치다 멈춰 있다. */
+export function split(torn = false) {
+  const root = path.join(realpathSync(env.dir), "split"), put = (file: string, data: string | Buffer) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), data); };
+  const save = (subject: string) => { git(root, "add", "-A"); git(root, "commit", "-q", "-m", subject); return git(root, "rev-parse", "HEAD").trim(); };
+  mkdirSync(root); init(root);
+  put("assets/logo.png", png(16, 16)); put("data/legacy.txt", legacy()); put("docs/old.md", "# 옛 안내\n\n사흘 걸립니다.\n"); put("src/fee.ts", fee()); put("README.md", "# 견본\n"); save("처음");
+  git(root, "switch", "-q", "-c", "feature/shipping");
+  put("assets/logo.png", png(40, 24)); put("data/legacy.txt", legacy(0xb4, 0xd9)); put("docs/old.md", "# 옛 안내\n\n이틀 걸립니다.\n"); put("docs/new.md", "# 새 안내\n"); put("src/fee.ts", fee({ free: 200, far: 3, only: 2 })); const theirs = save("무료 기준을 올림");
+  git(root, "switch", "-q", "main");
+  put("assets/logo.png", png(32, 32)); put("data/legacy.txt", legacy(0xb6, 0xf3)); git(root, "rm", "-q", "docs/old.md"); put("src/fee.ts", fee({ base: 20, far: 2, own: 2 })); const mine = save("기본 요금을 올림");
+  if (torn) try { git(root, "merge", "feature/shipping"); } catch { /* 충돌하면 1로 끝난다. */ }
+  return { root, put, mine, theirs };
+}
+
 /** 저장소를 고른 채 연다. 콘솔 오류를 모아 돌려준다. */
 export async function open(page: Page, root: string | null, at = "/?window=git") {
   const errors: string[] = [];

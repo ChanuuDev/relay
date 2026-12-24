@@ -79,13 +79,15 @@ export function staggerIn(els: ArrayLike<Element>, opts: Opts & { step?: MotionK
   });
 }
 
+/** 고른 줄처럼 color-mix()로 칠한 바탕의 계산값은 color(srgb …)다. gsap은 이것을 흰색으로 읽으므로 rgba로 바꾼다. */
+const plainColor = (color: string) => { const [, r, g, b, a = "1"] = /^color\(srgb (\S+) (\S+) (\S+?)(?: \/ (\S+))?\)$/.exec(color) ?? []; return b === undefined ? color : `rgba(${[r, g, b].map((one) => Math.round(Number(one) * 255)).join(",")},${a})`; };
 /** 배경 하이라이트 한 번(§3-B4). 대상의 현재 배경색으로 되돌아간다. */
 export function pulse(el: HTMLElement | null | undefined) {
   if (!el || reduced()) return;
   const style = getComputedStyle(el);
   // gsap은 color-mix()를 읽지 못하므로 고른 주색에서 직접 옅은 색을 만든다.
   const tint = `rgba(${gsap.utils.splitColor(style.getPropertyValue("--primary").trim() || "#0a84ff").join(",")},.4)`;
-  const base = style.backgroundColor || "rgba(0,0,0,0)";
+  const base = plainColor(style.backgroundColor || "rgba(0,0,0,0)");
   gsap.killTweensOf(el, "backgroundColor");
   el.setAttribute("data-pulsing", "");
   const done = () => { gsap.set(el, { clearProps: "backgroundColor" }); el.removeAttribute("data-pulsing"); };

@@ -1,4 +1,4 @@
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Columns2, Ellipsis, FileQuestion, FileWarning, FolderGit2, ImageOff, Rows2, SlidersHorizontal, SquareMinus, SquarePlus } from "lucide-react";
 import type { GitEncoding, GitEol, GitPick, GitSide, GitWhole } from "@relay/core";
 import { contentUrl, fileType, formatSize } from "../../lib/files";
@@ -18,14 +18,44 @@ import { GitNotice, GitTrouble, GitWait, PathText } from "./git-repos";
 
 /** 이보다 좁으면 두 칸이 너무 좁아 통합 보기로 보인다. 사람이 고른 설정은 바꾸지 않는다. */
 const NARROW = 720;
-const ENCODINGS: Record<GitEncoding, string> = { "utf-8": "UTF-8", "utf-8-bom": "UTF-8 BOM", "utf-16le": "UTF-16 LE", "utf-16be": "UTF-16 BE", "euc-kr": "CP949" };
+/** 여러 칸을 나란히 두기에 좁은지. 아직 재지 않았으면 null이다. */
+export function useNarrow(box: RefObject<HTMLElement | null>): boolean | null {
+  const [narrow, setNarrow] = useState<boolean | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current!, measure = () => setNarrow(el.clientWidth < NARROW), watch = new ResizeObserver(measure);
+    watch.observe(el); measure();
+    return () => watch.disconnect();
+  }, [box]);
+  return narrow;
+}
+export const ENCODINGS: Record<GitEncoding, string> = { "utf-8": "UTF-8", "utf-8-bom": "UTF-8 BOM", "utf-16le": "UTF-16 LE", "utf-16be": "UTF-16 BE", "euc-kr": "CP949" };
 const EOLS: Record<GitEol, string> = { lf: "LF", crlf: "CRLF", mixed: "LF와 CRLF 섞임", none: "줄바꿈 없음" };
 
 /** step은 옮겼으면 true, 이 파일에서 더 갈 곳이 없으면 false다. */
 export type FilePaneHandle = { step(to: 1 | -1): boolean; focus(): void; /** 글을 비교하고 있을 때만 찾기를 열고 true */ find(): boolean };
 
-/** 비교하는 두 쪽의 이름. 앞이 왼쪽(옛것)이다. */
+/** 나란히 견주는 것들의 이름. 비교는 앞이 왼쪽(옛것)이고, 충돌은 내 것과 받은 것이다. */
 type Names = readonly [before: string, after: string];
+/** 파일의 이름과 그 정보. 나머지 도구는 뒤에 둔다. */
+export function FileHead({ file, encoding, count, before, children }: { file: GitFile; encoding?: GitEncoding; count?: ReactNode; before?: ReactNode; children?: ReactNode }) {
+  const name = nameOf(file.file), folder = folderOf(file.file), type = typeOf(file);
+  return <header className="git-file-head">
+    {before}
+    <type.icon className="files-icon" data-tone={type.tone} aria-hidden="true" />
+    <span className="git-file-name" data-tooltip={file.oldFile ? `${file.oldFile} → ${file.file}` : file.file}><strong>{name}</strong>{folder && <small><PathText path={folder} /></small>}</span>
+    {encoding && encoding !== "utf-8" && <span className="git-tag" data-tooltip="파일의 글자 인코딩">{ENCODINGS[encoding]}</span>}
+    <span className="git-file-count" aria-live="polite">{count}</span>
+    {children}
+  </header>;
+}
+export const typeOf = (file: GitFile) => fileType({ name: nameOf(file.file), kind: file.special ? "directory" : "file" });
+/** 앞·뒤 변경으로 가는 단추 */
+export const StepButtons = ({ what = "변경", onStep }: { what?: string; onStep: (to: 1 | -1) => void }) => <>
+  <Button type="button" variant="ghost" size="icon-xs" aria-label={`이전 ${what}`} title={`이전 ${what} (Shift+F7)`} onClick={() => onStep(-1)}><ChevronUp aria-hidden="true" /></Button>
+  <Button type="button" variant="ghost" size="icon-xs" aria-label={`다음 ${what}`} title={`다음 ${what} (F7)`} onClick={() => onStep(1)}><ChevronDown aria-hidden="true" /></Button>
+</>;
+export const MoreButton = ({ onOpen }: { onOpen: (anchor: HTMLElement, x: number, y: number) => void }) => <Button type="button" variant="ghost" size="icon-xs" aria-label="파일 메뉴" title="더 보기" aria-haspopup="menu"
+  onClick={(event) => { const at = event.currentTarget.getBoundingClientRect(); onOpen(event.currentTarget, at.right - 220, at.bottom + 4); }}><Ellipsis aria-hidden="true" /></Button>;
 
 /** 줄 번호가 맞는 글. 고른 줄과 늘 함께 보내, 그 사이 글이 바뀌었으면 서버가 거절하게 한다. */
 type Seen = Pick<LinePick, "stamp" | "digest">;
@@ -52,19 +82,14 @@ export function GitFilePane({ repo, file, versions, names, start, picking = null
   onBack?: () => void; ref?: Ref<FilePaneHandle>;
 }) {
   const mobile = actions !== null, saved = useGit((state) => state.look), phoneWrap = useGit((state) => state.phoneWrap), look = mobile ? { ...saved, softWraps: phoneWrap } : saved, dark = useDarkScreen(), content = useGitContent(repo, file, versions), data = content.data;
-  const box = useRef<HTMLDivElement>(null), diff = useRef<DiffHandle>(null), [narrow, setNarrow] = useState(false), [count, setCount] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const el = box.current!, watch = new ResizeObserver(() => setNarrow(el.clientWidth < NARROW));
-    watch.observe(el); setNarrow(el.clientWidth < NARROW);
-    return () => watch.disconnect();
-  }, []);
+  const box = useRef<HTMLDivElement>(null), diff = useRef<DiffHandle>(null), narrow = useNarrow(box) ?? false, [count, setCount] = useState<number | null>(null);
   // 읽는 중에 거듭 누르면 파일을 건너뛰지 않게, 다 읽을 때까지는 옮긴 것으로 친다.
   const reading = content.isPending && content.fetchStatus !== "idle";
   useImperativeHandle(ref, () => ({ step: (to) => reading || ((to === 1 ? diff.current?.next() : diff.current?.previous()) ?? false), focus: () => diff.current?.focus(), find: () => { diff.current?.find(); return diff.current !== null; } }), [reading]);
 
   const text = data ? textsOf(data) : null, whole = text !== null && text.only;
   const shown: DiffLook = { ...look, mode: narrow || whole ? "unified" : look.mode };
-  const name = nameOf(file.file), folder = folderOf(file.file), type = fileType({ name, kind: file.special ? "directory" : "file" }), now = data && [data.after, data.before].find((side) => side.kind === "text"), encoding = now?.encoding;
+  const name = nameOf(file.file), folder = folderOf(file.file), type = typeOf(file), now = data && [data.after, data.before].find((side) => side.kind === "text"), encoding = now?.encoding;
   // 지금 파일은 고치는 중에도 보던 자리를 지키며 잇고, 커밋이 다르면 처음부터 그린다.
   const identity = versions.after === WORK ? file.file : `${versions.before}:${versions.after}:${file.file}`;
   const amount = whole ? (data!.before.kind === "none" ? "새 파일" : "지운 파일") : text && count !== null ? `변경 ${count}곳` : "";
@@ -79,22 +104,16 @@ export function GitFilePane({ repo, file, versions, names, start, picking = null
   ]);
 
   return <section ref={box} className="git-file" aria-label={`${name} 비교`}>
-    <header className="git-file-head">
-      {onBack && !mobile && <Button type="button" variant="ghost" size="icon-xs" className="git-back" aria-label="커밋 목록으로 돌아가기" title="커밋 목록으로 돌아가기 (Esc)" onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>}
-      <type.icon className="files-icon" data-tone={type.tone} aria-hidden="true" />
-      <span className="git-file-name" data-tooltip={file.oldFile ? `${file.oldFile} → ${file.file}` : file.file}><strong>{name}</strong>{folder && <small><PathText path={folder} /></small>}</span>
-      {encoding && encoding !== "utf-8" && <span className="git-tag" data-tooltip="파일의 글자 인코딩">{ENCODINGS[encoding]}</span>}
-      <span className="git-file-count" aria-live="polite">{amount}</span>
+    <FileHead file={file} encoding={encoding} count={amount} before={onBack && !mobile && <Button type="button" variant="ghost" size="icon-xs" className="git-back" aria-label="커밋 목록으로 돌아가기" title="커밋 목록으로 돌아가기 (Esc)" onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>}>
       {mobile ? text && !whole && !narrow && <LookSwitch mode={shown.mode} narrow={false} /> : <div className="git-file-tools">
         {picking && text && <Button type="button" variant="ghost" size="icon-xs" className="git-pick-here" aria-label={inside ? "이 변경 빼기" : "이 변경 넣기"} aria-disabled={barred !== null || undefined} title={barred ?? (inside ? "이 변경을 커밋에서 빼기 (Space)" : "이 변경을 커밋에 넣기 (Space)")}
           onClick={() => { if (!barred) diff.current?.toggle(); }}>{inside ? <SquareMinus aria-hidden="true" /> : <SquarePlus aria-hidden="true" />}</Button>}
-        <Button type="button" variant="ghost" size="icon-xs" aria-label="이전 변경" title="이전 변경 (Shift+F7)" onClick={() => onStep(-1)}><ChevronUp aria-hidden="true" /></Button>
-        <Button type="button" variant="ghost" size="icon-xs" aria-label="다음 변경" title="다음 변경 (F7)" onClick={() => onStep(1)}><ChevronDown aria-hidden="true" /></Button>
+        <StepButtons onStep={onStep} />
         {text && !whole && <LookSwitch mode={shown.mode} narrow={narrow} />}
-        {text && <LookMenu look={look} set={useGit.getState().setLook} />}
-        <Button type="button" variant="ghost" size="icon-xs" aria-label="파일 메뉴" title="더 보기" aria-haspopup="menu" onClick={(event) => { const at = event.currentTarget.getBoundingClientRect(); onMenu(file, event.currentTarget, at.right - 220, at.bottom + 4); }}><Ellipsis aria-hidden="true" /></Button>
+        {text && <LookMenu items={lookItems(look, useGit.getState().setLook)} />}
+        <MoreButton onOpen={(...at) => onMenu(file, ...at)} />
       </div>}
-    </header>
+    </FileHead>
     <div className="git-file-body">
       {file.special === "repo" ? <GitNotice icon={<FolderGit2 />} title="이 저장소 안에 든 다른 저장소입니다">
           <p>따로 관리되는 저장소라 여기서는 비교하지 않습니다.</p>
@@ -132,7 +151,7 @@ function LookSwitch({ mode, narrow }: { mode: DiffLook["mode"]; narrow: boolean 
 }
 
 /** 공백·강조·접기 설정. 저장소와 상관없이 다음에도 그대로 쓴다. */
-function lookItems(look: DiffLook, set: (next: Partial<DiffLook>) => void): MenuEntry[] {
+export function lookItems(look: DiffLook, set: (next: Partial<DiffLook>) => void): MenuEntry[] {
   return [
     { kind: "label", id: "ignore", label: "공백" },
     { kind: "radio", id: "ignore-none", label: "공백까지 비교", checked: look.ignorePolicy === "DEFAULT", onSelect: () => set({ ignorePolicy: "DEFAULT" }) },
@@ -151,12 +170,12 @@ function lookItems(look: DiffLook, set: (next: Partial<DiffLook>) => void): Menu
     { kind: "radio", id: "space-marks", label: "공백 문자 보이기", checked: look.showWhitespaces, onSelect: () => set({ showWhitespaces: !look.showWhitespaces }) },
   ];
 }
-function LookMenu({ look, set }: { look: DiffLook; set: (next: Partial<DiffLook>) => void }) {
+export function LookMenu({ items }: { items: MenuEntry[] }) {
   const [at, setAt] = useState<{ left: number; top: number; closing?: boolean } | null>(null), button = useRef<HTMLButtonElement>(null);
   return <>
     <Button ref={button} type="button" variant="ghost" size="icon-xs" aria-label="보기 설정" title="보기 설정" aria-haspopup="menu" aria-expanded={at !== null && !at.closing}
       onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); setAt({ left: box.right - 220, top: Math.max(4, Math.min(box.bottom + 4, window.innerHeight - 470)) }); }}><SlidersHorizontal aria-hidden="true" /></Button>
-    {at && <DesktopMenu className="git-look-menu" items={lookItems(look, set)} position={at} leaving={Boolean(at.closing)} onClose={(focus) => { setAt({ ...at, closing: true }); if (focus) button.current?.focus({ preventScroll: true }); }} onExited={() => setAt((now) => (now?.closing ? null : now))} />}
+    {at && <DesktopMenu className="git-look-menu" items={items} position={at} leaving={Boolean(at.closing)} onClose={(focus) => { setAt({ ...at, closing: true }); if (focus) button.current?.focus({ preventScroll: true }); }} onExited={() => setAt((now) => (now?.closing ? null : now))} />}
   </>;
 }
 
@@ -179,7 +198,7 @@ function Other({ repo, file, names, content: { before, after } }: { repo: string
   return <Pair names={names} title={title!} about={about!} cells={sides.map(cellOf)} />;
 }
 
-function cellOf(side: GitSide): string {
+export function cellOf(side: GitSide): string {
   if (side.kind === "none") return "없음";
   if (side.kind === "text") return `글 · ${side.text ? side.text.split("\n").length.toLocaleString() : 0}줄`;
   if (side.kind === "link") return side.text;
@@ -187,14 +206,15 @@ function cellOf(side: GitSide): string {
   return formatSize(side.size);
 }
 
-function Pair({ title, about, cells, names }: { title: string; about: string; cells: string[]; names: Names }) {
+/** 앞에서 뒤로 바뀐 것이면 사이에 화살표를 둔다. apart면 둘 가운데 하나를 고를 것이라 두지 않는다. */
+export function Pair({ title, about, cells, names, apart = false }: { title: string; about: string; cells: string[]; names: Names; apart?: boolean }) {
   return <GitNotice icon={<FileWarning />} title={title}>{about && <p>{about}</p>}
-    <dl className="git-pair"><div><dt>{names[0]}</dt><dd>{cells[0]}</dd></div><ArrowRight aria-hidden="true" /><div><dt>{names[1]}</dt><dd>{cells[1]}</dd></div></dl>
+    <dl className="git-pair"><div><dt>{names[0]}</dt><dd>{cells[0]}</dd></div>{!apart && <ArrowRight aria-hidden="true" />}<div><dt>{names[1]}</dt><dd>{cells[1]}</dd></div></dl>
   </GitNotice>;
 }
 
 /** 두 그림을 나란히. 투명한 부분은 바둑판으로 보인다. */
-function Pictures({ repo, file, sides, names }: { repo: string; file: GitFile; sides: readonly [GitSide, GitSide]; names: Names }) {
+export function Pictures({ repo, file, sides, names }: { repo: string; file: GitFile; sides: readonly [GitSide, GitSide]; names: Names }) {
   return <div className="git-pictures">{sides.map((side, i) => {
     const label = names[i]!;
     // 작업 파일은 주소가 그대로면 브라우저가 앞의 그림을 다시 쓴다. 바뀐 때를 붙여 새로 받게 한다(서버는 이 값을 보지 않는다).

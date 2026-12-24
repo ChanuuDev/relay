@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import type { GitRepo, GitState } from "@relay/core";
+import type { GitDoing, GitRepo, GitState } from "@relay/core";
 import { git, gitError, gitFail, gitText } from "./git";
 
 /* 폴더가 속한 저장소와, 저장소 안의 경로 검사. 받은 폴더는 부르기 전에 files.service.ts의 localPath로 거른다(UNC·장치 경로·시험 환경). */
@@ -16,15 +16,42 @@ export async function repoOf(folder: string, signal?: AbortSignal): Promise<Repo
   return { root, dir, index, config };
 }
 
-/** 하다가 멈춘 일. 리베이스가 멈춘 동안에는 CHERRY_PICK_HEAD도 함께 있을 수 있어 리베이스를 먼저 본다. */
-export function stateOf({ dir }: Repo): GitState | null {
-  const has = (name: string) => existsSync(path.join(dir, name));
-  return has("rebase-merge") || has("rebase-apply") ? "rebase" : has("MERGE_HEAD") ? "merge" : has("CHERRY_PICK_HEAD") ? "cherry-pick" : has("REVERT_HEAD") ? "revert" : null;
+/** git 폴더 안의 글. 이름을 여럿 주면 있는 것을 읽고, 하나도 없으면 빈 글이다. */
+const note = ({ dir }: Repo, ...names: string[]) => { for (const name of names) { try { return readFileSync(path.join(dir, name), "utf8").trim(); } catch { /* 다음 것을 본다 */ } } return ""; };
+/** 여러 커밋을 옮기던 차례의 첫 줄: 하는 일, 짧은 해시, 제목 */
+const turnOf = (repo: Repo) => /^(pick|revert) \S+ (?:# )?(.*)/.exec(note(repo, "sequencer/todo"));
+/** 하다가 멈춘 일을 이어 갈 git 명령. 리베이스가 멈춘 동안에는 CHERRY_PICK_HEAD도 함께 있을 수 있어 리베이스를 먼저 본다. */
+export function toolOf(repo: Repo): GitState | "am" | null {
+  const has = (name: string) => existsSync(path.join(repo.dir, name));
+  // 패치를 적용하던 것(git am)은 리베이스와 같은 폴더를 쓴다.
+  if (has("rebase-apply/applying")) return "am";
+  if (has("rebase-merge") || has("rebase-apply")) return "rebase";
+  if (has("MERGE_HEAD")) return "merge";
+  if (has("CHERRY_PICK_HEAD")) return "cherry-pick";
+  if (has("REVERT_HEAD")) return "revert";
+  // 여러 커밋을 옮기다 멈춘 자리에서 사람이 직접 커밋하면 위의 표시가 사라지고 남은 차례만 있다.
+  const turn = turnOf(repo)?.[1];
+  return turn === "pick" ? "cherry-pick" : turn === "revert" ? "revert" : null;
 }
+/** 하다가 멈춘 일. 패치를 적용하던 것은 커밋을 가져오던 것과 같게 다룬다. */
+export const stateOf = (repo: Repo): GitState | null => { const tool = toolOf(repo); return tool === "am" ? "cherry-pick" : tool; };
 /** 리베이스 중에는 HEAD가 브랜치를 벗어나 있다. 하던 브랜치의 이름을 찾는다. */
-export function rebasingBranch({ dir }: Repo): string | null {
-  for (const folder of ["rebase-merge", "rebase-apply"]) { try { return readFileSync(path.join(dir, folder, "head-name"), "utf8").trim().replace(/^refs\/heads\//, ""); } catch { /* 다른 쪽을 본다 */ } }
-  return null;
+export const rebasingBranch = (repo: Repo): string | null => /^refs\/heads\/(.+)/.exec(note(repo, "rebase-merge/head-name", "rebase-apply/head-name"))?.[1] ?? null;
+/** 하다가 멈춘 일의 두 쪽을 부르는 말 */
+export async function doingOf(repo: Repo, signal?: AbortSignal): Promise<GitDoing | null> {
+  const tool = toolOf(repo), ask = async (...args: string[]) => { const reply = await git(repo.root, args, { signal }); return reply.code === 0 ? reply.out.toString("utf8").trim() : ""; };
+  if (!tool) return null;
+  const subject = (commit: string) => ask("log", "-1", "--no-show-signature", "--format=%s", commit, "--");
+  /** 그 커밋에 있는 브랜치. 내 브랜치를 먼저 보고, 없으면 짧은 해시로 부른다. */
+  const placed = async (commit: string) => (await ask("for-each-ref", `--points-at=${commit}`, "--format=%(refname:short)", "refs/heads", "refs/remotes")).split("\n").find((name) => name && name !== rebasingBranch(repo)) ?? await ask("rev-parse", "--short", commit);
+  if (tool === "rebase") {
+    const steps = Number(note(repo, "rebase-merge/end", "rebase-apply/last"));
+    return { mine: await subject("REBASE_HEAD"), theirs: await placed(note(repo, "rebase-merge/onto", "rebase-apply/onto")), ...(steps ? { step: Number(note(repo, "rebase-merge/msgnum", "rebase-apply/next")), steps } : {}) };
+  }
+  const theirs = tool === "am" ? note(repo, "rebase-apply/final-commit").split("\n", 1)[0]!
+    : tool === "merge" ? /^Merge (?:remote-tracking )?(?:branch|tag|commit) '([^']+)'/.exec(note(repo, "MERGE_MSG"))?.[1] ?? await placed("MERGE_HEAD")
+    : await subject(tool === "revert" ? "REVERT_HEAD" : "CHERRY_PICK_HEAD") || (turnOf(repo)?.[2] ?? "");
+  return { mine: await branchOf(repo, signal) ?? "", theirs };
 }
 export const describe = (repo: Repo, head: string | null, branch: string | null): GitRepo => ({ path: repo.root, name: path.basename(repo.root) || repo.root, head, branch: branch ?? rebasingBranch(repo), state: stateOf(repo) });
 /** 지금 브랜치의 이름. 브랜치를 벗어나 있으면 null이다. 첫 커밋 전에도 답한다. */

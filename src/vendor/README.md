@@ -19,6 +19,7 @@
 - 뷰어 설정에 `sideExtensions`·`softWraps`·`showWhitespaces`·`showLineNumbers`를, 밖으로 내는 함수에 `lineMapsOf`·`setLineMaps`·`getEditors`를 더했다. 다음·이전 변경으로 옮기는 함수는 옮겼는지를 돌려준다. 몇 번째 변경으로 바로 가는 `goToChange`와 캐럿이 든 변경을 알려 주는 `getChange`를 더했다.
 - 두 글을 한 번에 바꾸는 `setTexts`를 더했다. 달라진 줄만 바꾸고(`lineChanges`) 접힌 줄까지 다시 정한 뒤 맨 윗줄을 제자리에 되돌려(`keepPlace`) 읽던 자리를 지킨다. 통합 보기를 다시 만들 때도 같다.
 - 좌우와 통합을 오갈 때 보던 곳과 지금 변경을 잇는다(`getPlace`·`setPlace`).
+- 3단 병합: 풀던 것을 꺼내고 도로 넣는 `getState`·`setState`와 설정 `states`를 더해, 창을 닫았다 열어도 이어서 풀 수 있다. 충돌이 아닌 변경을 받아 둔 채로 열면 그것이 처음 모습이다(원본은 실행 취소의 한 걸음이었다). 첫 충돌이나 마지막 충돌로 가는 `revealChange`, 칸마다 확장을 주는 `sideExtensions`, `softWraps`·`showWhitespaces`를 더했고, 남은 수에 자동으로 합칠 수 있는 충돌의 수(`simple`)를 넣었다. 합치는 규칙(`merge/model.ts`)은 원본 그대로이고 좁은 창의 카드(`src/web/lib/merge-model.ts`)도 함께 쓴다.
 - 읽기 전용이어도 초점을 받아 키로 옮길 수 있다. CodeMirror의 영어 찾기 창은 빼고, 접힌 줄을 펴는 `revealFold`를 더해 찾기 막대(`git-find.tsx`)가 쓴다.
 - 화면에 보이는 문구를 한국어로, 아이콘을 lucide로 바꿨다.
 - 그래프에서 지금 커밋을 두르는 고리의 폭을 줄 높이가 아니라 점의 크기에 맞춘다. 줄이 높고 점이 작은 휴대폰에서 안쪽 원의 크기가 음수가 되어 그리다 멈췄다.

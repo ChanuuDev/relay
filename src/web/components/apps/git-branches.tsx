@@ -30,12 +30,15 @@ type Group = { id: string; label: string; items: Item[]; /** 머리에 두는 �
 const roaming = roam(".git-ref, .git-refs-head");
 const wordsOf = (find: string) => find.toLowerCase().split(/\s+/).filter(Boolean), when = (time?: number) => (time ? ` · ${relativeTime(new Date(time * 1000).toISOString())}` : "");
 
-/** 브랜치나 태그 하나로 할 수 있는 일. off는 지금 옮길 수 없는 까닭이고, look은 그 이력을 보러 가는 것이다(이미 이력의 목록이면 없다). */
-function refItems(ref: GitRef, short: string, sync: Sync, off: string | null, look: (() => void) | null): MenuEntry[] {
-  const { kind, name, commit, current, elsewhere } = ref;
+/** 브랜치나 태그 하나로 할 수 있는 일. off는 지금 옮길 수 없는 까닭이고, join은 지금 브랜치와 합칠 수 있는지다(null이면 두지 않는다). look은 그 이력을 보러 가는 것이다(이미 이력의 목록이면 없다). */
+function refItems(ref: GitRef, short: string, sync: Sync, off: string | null, join: boolean | null, look: (() => void) | null): MenuEntry[] {
+  const { kind, name, commit, current, elsewhere } = ref, given = { branch: name, remote: kind === "remote" };
   return [
     ...(kind === "tag" || current ? [] : [{ kind: "item" as const, id: "switch", label: "이 브랜치로 옮기기", disabled: off !== null, onSelect: () => (kind === "remote" ? sync.checkout(name, short) : sync.switchTo(name)) }]),
     { kind: "item", id: "branch-new", label: "여기서 새 브랜치…", onSelect: () => sync.ask({ kind: "new", start: commit, from: name }) },
+    ...(kind === "tag" || current || join === null ? [] : [
+      { kind: "item" as const, id: "merge", label: "지금 브랜치에 합치기…", disabled: !join, onSelect: () => sync.ask({ kind: "merge", ...given }) },
+      { kind: "item" as const, id: "rebase", label: "내 커밋을 이 뒤에 다시 얹기…", disabled: !join, onSelect: () => sync.ask({ kind: "rebase", ...given }) }]),
     ...(look ? [{ kind: "item" as const, id: "look", label: "이력 보기", onSelect: look }] : []),
     { kind: "item", id: "copy-name", label: "이름 복사", onSelect: () => void copyText(name) },
     ...(kind === "branch" ? [{ kind: "separator" as const, id: "own" },
@@ -52,6 +55,9 @@ export const stashItems = (stash: GitStash, sync: Sync, off: boolean): MenuEntry
 
 /** 지금 브랜치를 옮길 수 없는 까닭 */
 const stuckOf = ({ repo: { state } }: GitStatus, doing: boolean) => (state ? `${UNFINISHED[state]}에는 브랜치를 옮길 수 없습니다.` : doing ? "다른 Git 작업이 끝나면 옮길 수 있습니다." : null);
+
+/** 지금 브랜치에 다른 브랜치를 합칠 수 있는지. 하던 일이나 도는 일이 끝나야 하면 false이고, 합칠 줄 모르는 옛 버전의 PC이거나 브랜치를 벗어나 있으면 null이다. */
+const joinable = ({ doing, repo: { state, branch, head } }: GitStatus, going: boolean) => (doing === undefined || !branch || !head ? null : state === null && !going);
 
 /** 내 브랜치와 원격마다의 브랜치. 최근에 커밋한 것부터이고 지금 브랜치가 맨 앞이다. */
 function branchGroups({ refs, remotes }: Branches, make: (ref: GitRef, short: string) => Partial<Item> & Pick<Item, "on" | "go">): Group[] {
@@ -107,18 +113,18 @@ function RefRow({ item, spread, onSpread, onMenu, onPick }: { item: Item; /** �
 /** 이력을 거를 브랜치·태그와 스태시. onPick은 고른 뒤에 부른다. 휴대폰은 이때 패널을 닫는다. */
 export function GitBranches({ repo, status, live, onPick }: { repo: string; status: GitStatus; live: boolean; onPick?: () => void }) {
   const { data, error } = useGitBranches(repo, live), stashes = useGitStashes(repo, live).data, tip = useGit((state) => state.tip), commit = useGit((state) => state.commit), sync = useSync(repo), doing = useGoing(repo) !== null;
-  const [find, setFind] = useState(""), words = wordsOf(find), able = status.remotes !== undefined, stuck = stuckOf(status, doing), dirty = status.total > 0, hold = doing || status.repo.state !== null;
+  const [find, setFind] = useState(""), words = wordsOf(find), able = status.remotes !== undefined, stuck = stuckOf(status, doing), join = joinable(status, doing), dirty = status.total > 0, hold = doing || status.repo.state !== null;
   const groups = useMemo((): Group[] => {
     if (!data) return [];
     const { narrow, pick } = useGit.getState();
-    const make = (ref: GitRef, short: string) => ({ on: tip?.kind === ref.kind && tip.name === ref.name, go: () => narrow({ kind: ref.kind, name: ref.name }), ...(able ? { can: () => refItems(ref, short, sync, ref.elsewhere ? ELSEWHERE : stuck, null) } : {}) });
+    const make = (ref: GitRef, short: string) => ({ on: tip?.kind === ref.kind && tip.name === ref.name, go: () => narrow({ kind: ref.kind, name: ref.name }), ...(able ? { can: () => refItems(ref, short, sync, ref.elsewhere ? ELSEWHERE : stuck, join, null) } : {}) });
     return [
       ...branchGroups(data, make),
       { id: "tag", label: "태그", items: data.refs.filter((ref) => ref.kind === "tag").sort((a, b) => (b.time ?? 0) - (a.time ?? 0)).map((ref) => ({ key: `tag:${ref.name}`, name: ref.name, about: `${aboutRef(ref)}${when(ref.time)}`, icon: Tag, words: ref.name.toLowerCase(), ref, ...make(ref, ref.name) })) },
       { id: "stash", label: "스태시", items: (stashes ?? []).map((stash): Item => ({ key: `stash:${stash.id}`, name: stash.subject, about: `스태시 ${stash.index + 1}${when(stash.time)}`, icon: Archive, words: stash.subject.toLowerCase(), on: commit === stash.id, go: () => pick(stash.id), ...(able ? { can: () => stashItems(stash, sync, hold) } : {}) })),
         ...(able && dirty ? { add: { label: "모든 변경을 스태시에 넣기", off: hold ? stuck ?? "다른 Git 작업이 끝나면 넣을 수 있습니다." : null, run: () => sync.ask({ kind: "stash" }) } } : {}) },
     ];
-  }, [data, stashes, tip, commit, sync, able, stuck, dirty, hold]);
+  }, [data, stashes, tip, commit, sync, able, stuck, join, dirty, hold]);
   const shown = found(groups, words), menu = useItemMenu((item: Item) => (onPick ? andThen(item.can!(), onPick) : item.can!()));
 
   return <div className="git-refs">
@@ -175,11 +181,11 @@ function BranchChoice({ repo, status, onMenu, onPick, layout }: { repo: RepoRef;
   const { data, error, refetch } = useGitBranches(repo.path, true), sync = useSync(repo.path), doing = useGoing(repo.path) !== null, [find, setFind] = useState(""), words = wordsOf(find), list = useRef<HTMLElement>(null), { branch, head } = status.repo;
   // 터미널에서 만든 브랜치도 보이게 열 때마다 새로 읽는다.
   useEffect(() => { void refetch({ cancelRefetch: false }); }, [refetch]);
-  const stuck = stuckOf(status, doing), look = (ref: GitRef) => () => { const { show, narrow } = useGit.getState(); show("log", true); narrow({ kind: ref.kind, name: ref.name }); };
+  const stuck = stuckOf(status, doing), join = joinable(status, doing), look = (ref: GitRef) => () => { const { show, narrow } = useGit.getState(); show("log", true); narrow({ kind: ref.kind, name: ref.name }); };
   const groups = useMemo(() => (data ? branchGroups(data, (ref, short) => {
     const off = ref.current ? null : ref.elsewhere ? ELSEWHERE : stuck;
-    return { on: ref.current ?? false, off, go: () => { if (ref.kind === "remote") sync.checkout(ref.name, short); else if (!ref.current) sync.switchTo(ref.name); }, can: () => refItems(ref, short, sync, off, look(ref)) };
-  }) : []), [data, sync, stuck]);
+    return { on: ref.current ?? false, off, go: () => { if (ref.kind === "remote") sync.checkout(ref.name, short); else if (!ref.current) sync.switchTo(ref.name); }, can: () => refItems(ref, short, sync, off, join, look(ref)) };
+  }) : []), [data, sync, stuck, join]);
   const shown = found(groups, words), none = words.length > 0 && !shown.length;
   return layout({
     find: <div className="git-side-head"><FindBox value={find} label="브랜치 찾기" placeholder="브랜치 찾기" onChange={setFind} onDown={() => list.current?.querySelector<HTMLElement>(".git-ref")?.focus()} /></div>,

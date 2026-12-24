@@ -370,6 +370,18 @@ test("원격 모드로 켜 둔 PC의 저장소를 휴대폰 브라우저에서 �
     await expect(row("src/a.ts")).toHaveCount(0);
     await expect(row("pixel.png")).toBeVisible();
     expect(String(git("show", "--format=%s", "--name-only", "HEAD")).trim().split(/\n+/)).toEqual(["휴대폰에서 커밋", "src/a.ts"]);
+    // 그 PC에서 난 충돌도 여기서 푼다. 세 쪽을 읽고, 푼 글을 보내고, 합치는 커밋을 만드는 것까지 그 PC의 Git이 한다.
+    git("checkout", "-q", "--", "pixel.png"); git("switch", "-q", "-c", "다른-일", "HEAD~1"); writeFileSync(path.join(repo, "src", "a.ts"), "const a = 1;\nconst b = 4;\n"); git("commit", "-q", "-a", "-m", "다른 값"); git("switch", "-q", "main");
+    try { git("merge", "다른-일"); } catch { /* 충돌하면 1로 끝난다. */ }
+    const doing = app.getByRole("region", { name: "하던 일" });
+    await doing.getByRole("button", { name: "충돌 1개 남음" }).tap();
+    await expect(app.getByRole("article", { name: "충돌 1/1" })).toContainText("받은 변경 · 다른-일");
+    await app.getByRole("article", { name: "충돌 1/1" }).getByRole("button", { name: "받은 것" }).tap();
+    await app.getByRole("button", { name: "풀기 완료" }).tap();
+    await expect(doing).toContainText("모두 풀었습니다");
+    await doing.getByRole("button", { name: "합치기 마치기" }).tap();
+    await expect(phone.locator(".copy-toast")).toContainText("모두 마쳤습니다");
+    expect([String(git("show", "HEAD:src/a.ts")), String(git("rev-list", "--parents", "-1", "HEAD")).trim().split(" ").length]).toEqual(["const a = 1;\nconst b = 4;\n", 3]);
     // 요청은 모두 그 PC에만 간다.
     expect(asked.length).toBeGreaterThan(3);
     expect(asked.filter((url) => !url.startsWith(`/api/v1/pcs/${device.id}/git/`))).toEqual([]);

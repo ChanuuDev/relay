@@ -199,11 +199,20 @@ test("봇이 일하는 폴더면 한 번 묻고, 여기서 커밋할 수 없으�
   await expect(toast(page)).toContainText("커밋했습니다");
   expect(total(root)).toBe(2);
 
-  more = { state: "merge" };
+  const doing = page.getByRole("region", { name: "하던 일" }), chip = page.locator('.git-chip[data-kind="state"]');
+  more = { state: "merge", doing: { mine: "main", theirs: "feature/one" } };
   await page.getByRole("button", { name: "새로 고침" }).click();
-  await expect(page.locator(".git-side-note")).toHaveText("합치는 중에는 여기서 커밋하거나 되돌릴 수 없습니다. 터미널에서 마무리해 주세요.");
+  await expect(page.locator(".git-side-note")).toHaveText("합치는 중에는 여기서 커밋하거나 되돌릴 수 없습니다. 위의 단추로 마무리해 주세요.");
+  await expect(doing).toContainText("feature/one");
+  await expect(chip).toHaveCount(0);
   await expect(page.locator(`${win} .git-list input`)).toHaveCount(0);
   await expect(text(page)).toHaveCount(0);
+  // 3.30까지의 Relay는 하던 일을 잇거나 그만둘 줄 모른다. 할 수 없는 일의 단추를 두지 않는다.
+  more = { state: "merge", doing: undefined };
+  await page.getByRole("button", { name: "새로 고침" }).click();
+  await expect(page.locator(".git-side-note")).toHaveText("합치는 중에는 여기서 커밋하거나 되돌릴 수 없습니다. 터미널에서 마무리해 주세요.");
+  await expect(doing).toHaveCount(0);
+  await expect(chip).toHaveText("합치는 중");
   more = {}; old = true;
   await page.getByRole("button", { name: "새로 고침" }).click();
   await expect(page.locator(".git-side-note")).toContainText("Relay가 옛 버전이라 여기서 커밋할 수 없습니다");

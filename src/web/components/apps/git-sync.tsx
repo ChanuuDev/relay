@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Dialog } from "radix-ui";
-import { ArrowDown, ArrowUp, Bot, LoaderCircle, RefreshCw, X, type LucideIcon } from "lucide-react";
-import { badBranchName, relativeTime } from "@relay/core";
+import { ArrowDown, ArrowRight, ArrowUp, Bot, GitMerge, ListEnd, LoaderCircle, RefreshCw, SkipForward, Undo2, X, type LucideIcon } from "lucide-react";
+import { badBranchName, relativeTime, type GitState } from "@relay/core";
 import { aboutBranch, splitRemote, UNFINISHED, useGitBranches, type GitStatus } from "../../lib/git";
 import { shortId } from "../../lib/git-log";
 import { useGoing } from "../../lib/git-run";
@@ -64,17 +64,38 @@ export function RemoteBar({ repo, status, fetchedAt, onPick }: { repo: string; s
 
 type Asked = NonNullable<ReturnType<typeof useGitAsk.getState>["ask"]>;
 type Of<Kind extends GitAsk["kind"]> = Extract<Asked, { kind: Kind }>;
-type Sure = Of<"delete" | "drop" | "bots">;
-const isSure = (ask: Asked): ask is Sure => ask.kind === "delete" || ask.kind === "drop" || ask.kind === "bots";
+type Form = Of<"new" | "track" | "rename" | "stash" | "pull" | "push">;
+type Sure = Exclude<Asked, Form>;
+const FORMS: ReadonlySet<GitAsk["kind"]> = new Set(["new", "track", "rename", "stash", "pull", "push"] satisfies Form["kind"][]);
+const isSure = (ask: Asked): ask is Sure => !FORMS.has(ask.kind);
 
-/** 예·아니요로 묻는 말 */
-function sureOf(ask: Sure, bots: readonly string[], sync: Sync): { title: string; label: string; about: ReactNode; icon?: ReactNode; go: () => void } {
-  if (ask.kind === "bots") return { title: ask.title, label: ask.label, icon: <Bot />, go: ask.go, about: <p>지금 이 폴더에서 일하는 봇: {bots.join(", ") || "없음"}. 봇이 보던 파일이 일하는 도중에 바뀝니다.</p> };
-  if (ask.kind === "drop") return { title: "이 스태시를 버릴까요?", label: "버리기", go: () => sync.drop(ask.stash.id), about: <><ul className="git-ask-files"><li>{ask.stash.subject}</li></ul><p>넣어 둔 변경이 사라지고 되살릴 수 없습니다.</p></> };
-  const { branch, force } = ask, { name, upstream, gone, commit } = branch;
-  return force ? { title: "합치지 않은 커밋이 있습니다. 그래도 지울까요?", label: "그래도 지우기", go: () => sync.remove(branch, true), about: <p>{name} 브랜치에만 있는 커밋이 이력에서 사라집니다. 마지막 커밋은 {shortId(commit)}이고, Relay를 끄기 전에는 실행 기록에서 되살릴 수 있습니다.</p> }
-    : { title: `${name} 브랜치를 지울까요?`, label: "지우기", go: () => sync.remove(branch), about: <p>이 저장소의 브랜치만 지웁니다.{upstream && !gone ? ` 원격 브랜치(${upstream})는 그대로 있습니다.` : ""}</p> };
+/** 그만두면 무엇을 그만두는지 */
+const QUITS: Record<GitState, string> = { merge: "합치기를", rebase: "다시 얹기를", "cherry-pick": "커밋 가져오기를", revert: "커밋 되돌리기를" };
+/** 예·아니요로 묻는 말. plain이면 되돌릴 수 있는 일이다. */
+function sureOf(ask: Sure, { bots, repo: { branch: here }, doing }: GitStatus, sync: Sync): { title: string; label: string; about: ReactNode; icon?: ReactNode; plain?: true; go: () => void } {
+  const working = bots.length > 0 && <p>지금 이 폴더에서 일하는 봇: {bots.join(", ")}. 봇이 보던 파일이 일하는 도중에 바뀝니다.</p>, now = here ?? "지금 커밋";
+  switch (ask.kind) {
+    case "bots": return { title: ask.title, label: ask.label, icon: <Bot />, plain: true, go: ask.go, about: working || <p>봇의 일이 끝났습니다.</p> };
+    case "drop": return { title: "이 스태시를 버릴까요?", label: "버리기", go: () => sync.drop(ask.stash.id), about: <><ul className="git-ask-files"><li>{ask.stash.subject}</li></ul><p>넣어 둔 변경이 사라지고 되살릴 수 없습니다.</p></> };
+    case "delete": {
+      const { branch, force } = ask, { name, upstream, gone, commit } = branch;
+      return force ? { title: "합치지 않은 커밋이 있습니다. 그래도 지울까요?", label: "그래도 지우기", go: () => sync.remove(branch, true), about: <p>{name} 브랜치에만 있는 커밋이 이력에서 사라집니다. 마지막 커밋은 {shortId(commit)}이고, Relay를 끄기 전에는 실행 기록에서 되살릴 수 있습니다.</p> }
+        : { title: `${name} 브랜치를 지울까요?`, label: "지우기", go: () => sync.remove(branch), about: <p>이 저장소의 브랜치만 지웁니다.{upstream && !gone ? ` 원격 브랜치(${upstream})는 그대로 있습니다.` : ""}</p> };
+    }
+    case "merge": return { title: "지금 브랜치에 합칠까요?", label: "합치기", icon: <GitMerge />, plain: true, go: () => sync.merge(ask.branch, ask.remote),
+      about: <><Route from={ask.branch} to={now} /><p>{ask.branch} 브랜치에만 있는 커밋을 {now} 브랜치로 가져옵니다. 같은 곳을 다르게 고쳤으면 충돌을 풀고 마칩니다.</p>{working}</> };
+    case "rebase": return ask.sent ? { title: "이미 원격에 보낸 커밋입니다. 그래도 다시 얹을까요?", label: "그래도 다시 얹기", icon: <ListEnd />, go: () => sync.rebase(ask.branch, ask.remote, true), about: <><p>커밋을 새로 만들면 원격의 이력과 갈라져, 다음에 보낼 때 거절됩니다. 다른 사람과 함께 쓰는 브랜치면 합치기를 쓰는 편이 안전합니다.</p>{working}</> }
+      : { title: "내 커밋을 뒤에 다시 얹을까요?", label: "다시 얹기", icon: <ListEnd />, plain: true, go: () => sync.rebase(ask.branch, ask.remote),
+        about: <><Route from={now} to={ask.branch} /><p>{now} 브랜치에만 있는 커밋을 {ask.branch} 브랜치의 마지막 커밋 뒤에 새로 만들어 이력을 한 줄로 잇습니다. 커밋의 해시가 달라집니다.</p>{working}</> };
+    case "cherry-pick": return { title: "이 커밋을 지금 브랜치에 가져올까요?", label: "가져오기", icon: <ArrowDown />, plain: true, go: () => sync.cherryPick(ask.commit), about: <><Subject text={ask.commit.subject} /><p>이 커밋이 바꾼 것으로 {now} 브랜치에 새 커밋을 만듭니다.</p>{working}</> };
+    case "revert": return { title: "이 커밋을 되돌릴까요?", label: "되돌리기", icon: <Undo2 />, plain: true, go: () => sync.revert(ask.commit), about: <><Subject text={ask.commit.subject} /><p>이 커밋이 바꾼 것을 거꾸로 적용한 새 커밋을 만듭니다. 되돌린 커밋도 이력에 그대로 남습니다.</p>{working}</> };
+    case "skip": return { title: "이 커밋을 건너뛸까요?", label: "건너뛰기", icon: <SkipForward />, go: () => sync.skip(ask.state), about: <><Subject text={(ask.state === "rebase" ? doing?.mine : doing?.theirs) ?? ""} /><p>이 커밋이 바꾼 것을 넣지 않고 다음으로 넘어갑니다. 지금까지 푼 것은 사라집니다.</p>{working}</> };
+    case "abort": return { title: `${QUITS[ask.state]} 그만둘까요?`, label: "그만두기", icon: <Undo2 />, go: () => sync.abort(ask.state), about: <><p>시작하기 전으로 돌아갑니다. 지금까지 푼 것은 사라집니다.{ask.state === "rebase" ? " 멈춘 동안 고친 다른 파일은 실행 기록에서 되살릴 수 있습니다." : ""}</p>{working}</> };
+  }
 }
+/** 커밋이 어디에서 어디로 가는지. 갈 곳이 없으면 무엇인지만 적는다. */
+export const Route = ({ from, to }: { from: string; to: string }) => <span className="git-route"><span data-tooltip={from}>{from}</span>{to && <><ArrowRight aria-label="에서" /><span data-tooltip={to}>{to}</span></>}</span>;
+const Subject = ({ text }: { text: string }) => (text ? <ul className="git-ask-files"><li>{text}</li></ul> : null);
 
 /** 창에 한 번만 둔다. 물을 것이 바뀌면 그에 맞는 창을 보인다. */
 export function GitAsks({ repo, status }: { repo: string; status: GitStatus }) {
@@ -88,9 +109,9 @@ export function GitAsks({ repo, status }: { repo: string; status: GitStatus }) {
   const back = () => (opener.current?.isConnected && opener.current !== document.body ? opener.current : document.querySelector<HTMLElement>('button.git-chip[data-kind="branch"]'))?.focus({ preventScroll: true });
   // 하기로 한 일이 다시 물을 것을 열었으면 그것은 닫지 않는다.
   const close = (which: Asked | null) => { if (useGitAsk.getState().ask === which) useGitAsk.setState({ ask: null }); };
-  const asked = lastSure.current && sureOf(lastSure.current, status.bots, sync);
+  const asked = lastSure.current && sureOf(lastSure.current, status, sync);
   return <>
-    <ConfirmDialog open={sure !== null} title={asked?.title ?? ""} description={asked?.about} confirmLabel={asked?.label ?? ""} icon={asked?.icon} tone={lastSure.current?.kind === "bots" ? "plain" : "danger"} onConfirm={() => asked?.go()} onClose={() => close(sure)} onCloseFocus={back} />
+    <ConfirmDialog open={sure !== null} title={asked?.title ?? ""} description={asked?.about} confirmLabel={asked?.label ?? ""} icon={asked?.icon} tone={asked?.plain ? "plain" : "danger"} onConfirm={() => asked?.go()} onClose={() => close(sure)} onCloseFocus={back} />
     <Dialog.Root open={form !== null} onOpenChange={(next) => { if (!next) close(form); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="confirm-overlay" />
@@ -103,7 +124,7 @@ export function GitAsks({ repo, status }: { repo: string; status: GitStatus }) {
 }
 
 type FormProps<Kind extends GitAsk["kind"]> = { ask: Of<Kind>; repo: string; status: GitStatus; sync: Sync; mobile: boolean; /** 창을 닫고 일을 시작한다 */ onGo: (run: () => void) => void };
-function AskForm({ ask, ...given }: Omit<FormProps<GitAsk["kind"]>, "ask"> & { ask: Exclude<Asked, Sure> }) {
+function AskForm({ ask, ...given }: Omit<FormProps<GitAsk["kind"]>, "ask"> & { ask: Form }) {
   switch (ask.kind) {
     case "new": return <NewBranch ask={ask} {...given} />;
     case "track": return <TrackBranch ask={ask} {...given} />;

@@ -1275,6 +1275,42 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .git-steps svg { width: 18px; height: 18px; color: var(--muted-foreground); }
 .git-steps small { font-size: var(--fs-11); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
 .git-side > .git-steps { border-top: 1px solid var(--m-line); }
+.git-steps > button[data-small] { flex: 0 0 56px; }
+.git-steps > button[data-main] { border-color: transparent; background: var(--primary); color: var(--primary-foreground); }
+.git-steps > button[data-main] > svg { color: inherit; }
+.git-steps > button[aria-disabled] { opacity: .5; }
+/* 하던 일: 도구 줄 아래의 상자. 이름과 남은 수, 어디에서 어디로, 단추를 차례로 쌓는다. */
+.mobile .git-doing { flex-wrap: wrap; gap: 6px 10px; margin: 4px var(--m-gap) 12px; padding: 10px 12px 12px 16px; border: 1px solid var(--m-edge); border-radius: 24px; background: color-mix(in srgb, var(--stale) 12%, transparent); }
+.mobile .git-doing[data-calm] { background: color-mix(in srgb, var(--status-done) 11%, transparent); }
+.mobile .git-doing-icon { width: 19px; height: 19px; }
+.mobile .git-doing > strong { font-size: var(--fs-13); }
+.mobile .git-doing-left { min-height: 44px; padding: 0 10px; margin-right: -4px; border-radius: 22px; }
+.mobile .git-doing-left > svg { width: 17px; height: 17px; }
+.mobile .git-doing > .git-route { order: 1; display: inline-flex; flex: 0 1 auto; margin-top: -8px; }
+.mobile .git-doing > small { order: 1; flex: 1 1 100%; margin-top: -8px; white-space: normal; }
+.mobile .git-doing > div { order: 2; flex: 1 1 100%; gap: 8px; margin-top: 2px; }
+.mobile .git-doing > div > [data-slot="button"] { flex: 1 1 auto; height: 44px; border-radius: 22px; font-size: var(--fs-12); }
+.mobile .git-doing > div > [data-slot="button"]:not([data-main]) { border: 1px solid var(--m-edge); background: var(--m-glass); }
+/* 충돌 풀기 */
+.mobile .git-merge-note { gap: 12px; padding: 8px var(--m-gap); border-color: var(--m-line); background: color-mix(in srgb, var(--primary) 10%, transparent); font-size: var(--fs-12); }
+.mobile .git-merge-note > [data-slot="button"] { height: 44px; padding: 0 16px; border: 1px solid var(--m-edge); border-radius: 22px; background: var(--m-glass); font-size: var(--fs-12); }
+.mobile .git-merge-choice { padding: 2px var(--m-gap) 12px; border: 0; background: none; font-size: var(--fs-12); }
+.mobile .git-clashes { gap: 12px; padding: 12px var(--m-gap) 24px; background: none; scrollbar-width: none; }
+.mobile .git-clash { border-color: var(--m-edge); border-radius: 22px; }
+.mobile .git-clash > header { min-height: 46px; padding: 8px 16px; }
+.mobile .git-clash > header > strong { font-size: var(--fs-13); }
+.mobile .git-clash-chosen { font-size: var(--fs-12); }
+.mobile .git-clash h4 { padding: 9px 14px 1px 13px; font-size: var(--fs-12); }
+.mobile .git-clash-code.viewer-code { padding-block: 6px; font-size: var(--fs-11); scrollbar-width: none; }
+.mobile .git-clash-code .viewer-line, .mobile .git-clash-none { padding-inline: 13px 14px; }
+.mobile .git-clash-none { padding-bottom: 11px; font-size: var(--fs-12); }
+.mobile .git-clash-more { min-height: 44px; margin: 0 8px; padding: 0 10px 0 5px; font-size: var(--fs-12); }
+.mobile .git-clash-more > svg { width: 15px; height: 15px; }
+.mobile .git-clash-ways { gap: 8px; padding: 10px 12px 12px; }
+.mobile .git-clash-ways > [data-slot="button"] { flex: 1 1 calc(50% - 4px); height: 46px; border-radius: 23px; font-size: var(--fs-12); }
+.mobile .git-clash-ways > [data-slot="button"]:not([data-variant="default"]) { border: 1px solid var(--m-edge); background: var(--m-glass); }
+.mobile .git-clash-ways > [data-wide] { flex-basis: 100%; }
+.mobile .git-clash-text[data-slot="textarea"] { min-height: 132px; max-height: 42vh; margin: 6px 12px 0; padding: 12px 14px; border-color: var(--m-edge); border-radius: 18px; background: var(--m-glass); font-size: max(16px, var(--fs-12)); }
 
 /* 브랜치를 고르는 한 장. 목록은 한 장과 함께 구른다. */
 .git-sheet .git-side-head { padding: 0 0 8px; }

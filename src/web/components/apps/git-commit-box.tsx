@@ -26,9 +26,9 @@ export function countOf(picks: readonly GitPick[]): string {
   return `파일 ${picks.length.toLocaleString()}개${part ? `(일부 ${part.toLocaleString()}개)` : ""}`;
 }
 /** 여기서 커밋할 수 없는 저장소에서 커밋 칸을 대신하는 말. 커밋할 수 있으면 null이다. */
-export function noCommit({ repo: { state } }: GitStatus, old: boolean, pc: PcOf | null): string | null {
+export function noCommit({ repo: { state }, doing }: GitStatus, old: boolean, pc: PcOf | null): string | null {
   if (old) return `${pc?.name ?? "이 PC"}의 Relay가 옛 버전이라 여기서 커밋할 수 없습니다. 업데이트하면 할 수 있습니다.`;
-  return state && `${UNFINISHED[state]}에는 여기서 커밋하거나 되돌릴 수 없습니다. 터미널에서 마무리해 주세요.`;
+  return state && `${UNFINISHED[state]}에는 여기서 커밋하거나 되돌릴 수 없습니다. ${doing === undefined ? "터미널에서" : "위의 단추로"} 마무리해 주세요.`;
 }
 
 /** 커밋 칸의 조각을 놓는 법. push는 보낼 원격이 없으면 아무것도 그리지 않는다. */

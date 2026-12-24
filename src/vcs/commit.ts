@@ -21,6 +21,9 @@ export async function commitPicks(repo: Repo, action: Extract<GitAction, { do: "
   if (before !== action.head || (action.amend && !before)) throw gitFail("GIT_CHANGED");
   const moved = (await Promise.all(action.files.map(async (pick) => ((await stampOf(repo, pick.file)) === pick.stamp ? [] : [pick.file])))).flat();
   if (moved.length) throw gitFail("GIT_CHANGED", { files: moved.slice(0, 20) });
+  // 스태시를 꺼내다 난 충돌은 하던 일 없이 색인에만 남는다. 풀지 않은 파일은 충돌 표시째 커밋되므로 막는다.
+  const torn = new Set((await gitText(repo.root, ["diff", "--name-only", "--diff-filter=U", "-z"], { env: LITERAL, signal })).split("\0")), stuck = action.files.map((pick) => pick.file).filter((file) => torn.has(file));
+  if (stuck.length) throw gitFail("GIT_CONFLICT", { files: stuck.slice(0, 20) });
 
   const index = path.join(repo.dir, `relay-index-${crypto.randomUUID()}`), env = { GIT_INDEX_FILE: index };
   try {

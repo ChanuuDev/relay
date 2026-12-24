@@ -15,9 +15,11 @@ import { CommitBox, countOf, noCommit } from "./git-commit-box";
 import { discardable, useDiscard } from "./git-discard";
 import { GitFilePane, type FilePaneHandle, type LinePicking } from "./git-file";
 import { changeItems, FileList, FindBox, groupItems, useCompareKeys, useFileRows, useItemMenu, useListFocus, type Boxes, type Head, type Work } from "./git-files";
+import { GitMergePane } from "./git-merge";
 import { GitNotice } from "./git-repos";
+import type { MenuEntry } from "../desktop/menu";
 
-/* 변경 보기: 왼쪽은 바뀐 파일과 커밋 칸, 오른쪽은 고른 파일의 비교. */
+/* 변경 보기: 왼쪽은 바뀐 파일과 커밋 칸, 오른쪽은 고른 파일의 비교. 충돌한 파일이면 비교 대신 푸는 화면(git-merge.tsx)이다. */
 
 export function GitChanges({ repo, status, readAt, stale, old, focused, phone }: {
   repo: RepoRef; status: GitStatus; /** 목록을 읽은 때 */ readAt: number; /** 앞의 목록을 보이는 동안 난 오류 */ stale: Error | null; /** 저장소가 있는 PC의 Relay가 커밋을 모르는 옛 버전이다 */ old: boolean; focused: boolean;
@@ -27,7 +29,8 @@ export function GitChanges({ repo, status, readAt, stale, old, focused, phone }:
   const mobile = phone !== null;
   const { files, total } = status, file = useGit((state) => state.file), wanted = useGit((state) => state.wanted), asked = useGit((state) => state.asked);
   const [filter, setFilter] = useState(""), { rows, list, toggle, foldersButton } = useFileRows(files, { filter }), pane = useRef<FilePaneHandle>(null);
-  const [start, setStart] = useState<{ at: 0 | -1; focus: boolean }>({ at: 0, focus: false });
+  /** 고른 파일에서 처음 보일 변경. 다른 곳에서 파일을 바꿨으면(다음 충돌로 넘어감) 처음부터 보인다. */
+  const [from, setFrom] = useState<{ file: string | null; at: 0 | -1; focus: boolean }>({ file: null, at: 0, focus: false });
 
   // 고른 파일이 목록에서 사라지면(커밋했거나 되돌림) 그 자리에 온 파일을 잇는다. 휴대폰은 목록이 첫 화면이므로 저절로 고르지 않는다.
   const spot = useRef(0), names = rows.flatMap((row) => (row.kind === "file" ? [row.file.file] : []));
@@ -35,7 +38,9 @@ export function GitChanges({ repo, status, readAt, stale, old, focused, phone }:
   if (at >= 0) spot.current = at;
   const shown = files.find((item) => item.file === file) ?? (mobile ? null : files.find((item) => item.file === names[Math.min(spot.current, names.length - 1)]) ?? null);
 
-  const select = (next: string, from: { at: 0 | -1; focus: boolean } = { at: 0, focus: false }) => { setStart(from); useGit.getState().select(next); };
+  const select = (next: string, from: { at: 0 | -1; focus: boolean } = { at: 0, focus: false }) => { setFrom({ file: next, ...from }); useGit.getState().select(next); }, start = from.file === shown?.file ? from : TOP;
+  /** 여기서 풀 수 있는 충돌인지 */
+  const torn = (item: GitFile) => item.change === "conflict" && status.doing !== undefined;
   // 다른 앱에서 파일을 짚어 열었다. 앞서 읽어 둔 목록에 없으면 새로 읽을 때까지 기다린다.
   useEffect(() => {
     if (wanted === null) return;
@@ -59,7 +64,7 @@ export function GitChanges({ repo, status, readAt, stale, old, focused, phone }:
   };
   useCompareKeys(focused, step, () => pane.current?.find() ?? false);
   // 비교가 없는 파일로 넘어가면 앞의 비교에 있던 초점이 갈 곳을 잃는다. 목록에 두어 이어서 고르게 한다(비교가 오면 스스로 가져간다).
-  useEffect(() => { if (focused && !mobile && document.activeElement === document.body) list.current?.focus({ preventScroll: true }); }, [shown?.file]);
+  useEffect(() => { if (focused && !mobile && document.activeElement === document.body) list.current?.focus({ preventScroll: true }); }, [shown?.file, shown?.change]);
   useListFocus(list, focused && !mobile);
 
   // 커밋에 넣을 것 고르기와 되돌리기. 여기서 커밋할 수 없으면(하던 일이 있거나 옛 버전) 상자와 메뉴를 두지 않고 까닭을 적는다.
@@ -74,9 +79,14 @@ export function GitChanges({ repo, status, readAt, stale, old, focused, phone }:
     onDiscard: doing ? null : (lines) => discard.ask({ files: [shown], lines }),
   } : null;
 
-  const find = () => requestAnimationFrame(() => pane.current?.find()), itemsOf = (item: GitFile, find: (() => void) | null) => changeItems(repo.path, item, find, workOn([item])), menu = useItemMenu((item: GitFile) => itemsOf(item, mobile ? null : find));
+  const solveItems = (item: GitFile): MenuEntry[] => (!torn(item) ? [] : [
+    { kind: "item", id: "resolve-mine", label: "내 것으로 풀기", disabled: doing, onSelect: () => sync.resolve(item.file, item.stamp, "mine") },
+    { kind: "item", id: "resolve-theirs", label: "받은 것으로 풀기", disabled: doing, onSelect: () => sync.resolve(item.file, item.stamp, "theirs") }, { kind: "separator", id: "resolve" },
+  ]);
+  const find = () => requestAnimationFrame(() => pane.current?.find()), itemsOf = (item: GitFile, find: (() => void) | null) => [...solveItems(item), ...changeItems(repo.path, item, find, workOn([item]))], menu = useItemMenu((item: GitFile) => itemsOf(item, mobile ? null : find));
   const info = phone && !shown && <GitRepoInfo repo={repo} status={status} phone={phone} />;
-  if (!files.length) return <>{phone?.tools}<GitNotice icon={<CircleCheck />} title="커밋하지 않은 변경이 없습니다"><p>파일이 바뀌면 여기에 바로 나타납니다.</p><LastCommit repo={repo.path} head={status.repo.head} fresh={mobile} /></GitNotice>{info}{discard.node}</>;
+  if (!files.length) return <>{phone?.tools}{status.repo.state && status.doing !== undefined ? <GitNotice icon={<CircleCheck />} title="풀고 나니 지금 커밋과 같습니다"><p>남은 변경이 없습니다. 위의 단추로 마치면 됩니다.</p></GitNotice>
+    : <GitNotice icon={<CircleCheck />} title="커밋하지 않은 변경이 없습니다"><p>파일이 바뀌면 여기에 바로 나타납니다.</p><LastCommit repo={repo.path} head={status.repo.head} fresh={mobile} /></GitNotice>}{info}{discard.node}</>;
   const side = <div className="git-side">
       <div className="git-side-head">
         <FindBox value={filter} label="파일 거르기" placeholder={`바뀐 파일 ${total.toLocaleString()}개`} onChange={setFilter} onDown={() => list.current?.focus()} />
@@ -89,7 +99,7 @@ export function GitChanges({ repo, status, readAt, stale, old, focused, phone }:
         : mobile ? <GitCommitSheet count={picks.length ? countOf(picks) : "고른 파일 없음"}>{(layout, close) => <CommitBox repo={repo.path} status={status} picks={picks} onSend={close} layout={layout} />}</GitCommitSheet>
         : <CommitBox repo={repo.path} status={status} picks={picks} layout={({ field, count, commit, push }) => <section className="git-write" aria-label="커밋">{field}<footer><span>{count}</span>{push()}{commit()}</footer></section>} />}
     </div>;
-  const compare = shown && <GitFilePane ref={pane} repo={repo.path} file={shown} versions={{ before: status.repo.head, after: WORK }} names={["커밋된 파일", "지금 파일"]} start={start} picking={picking} onStep={step} onMenu={menu.open} actions={phone && itemsOf(shown, find)} />;
+  const compare = shown && (torn(shown) ? <GitMergePane ref={pane} repo={repo.path} file={shown} start={start} mobile={mobile} items={itemsOf(shown, find)} onStep={step} /> : <GitFilePane ref={pane} repo={repo.path} file={shown} versions={{ before: status.repo.head, after: WORK }} names={["커밋된 파일", "지금 파일"]} start={start} picking={picking} onStep={step} onMenu={menu.open} actions={phone && itemsOf(shown, find)} />);
   return <>
     {phone ? <GitScreens list={<>{phone.tools}{side}</>} compare={compare} />
       : <SplitView name="git" label="바뀐 파일" className="git-layout" defaultWidth={280} minWidth={200} maxWidth={560} minMain={320} side={side}
@@ -98,6 +108,8 @@ export function GitChanges({ repo, status, readAt, stale, old, focused, phone }:
     {menu.node}{headMenu.node}{discard.node}
   </>;
 }
+
+const TOP = { at: 0, focus: false } as const;
 
 /** 변경이 없을 때는 마지막 커밋이 무엇이었는지 보인다. 봇이 방금 커밋했는지 알 수 있다. */
 function LastCommit({ repo, head, fresh }: { repo: string; head: string | null; /** 휴대폰은 이력의 목록부터 보인다 */ fresh: boolean }) {

@@ -1,9 +1,9 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { LoaderCircle } from "lucide-react";
 import type { LineRange } from "@relay/core";
 import type { HighlightPolicy, IgnorePolicy } from "../../../vendor/ide-diff/core";
 import type { DiffViewerHost } from "../../../vendor/ide-diff/viewer";
-import { loadDiff, type DiffBundle } from "../../lib/diff";
+import { useDiffBundle } from "../../lib/diff";
 import { codeLanguage } from "../../lib/files";
 import { ALL_PICKED, boxAt, changeAt, changeOf, changeState, nonePicked, rangesOf, splitChange, toggleAt, toggleChange, type Change, type Picks, type PickState, type Side } from "../../lib/git-picks";
 import { codeTokens } from "../../lib/highlight";
@@ -15,6 +15,25 @@ import { DiffFind } from "./git-find";
 export type DiffLook = { mode: "side-by-side" | "unified"; ignorePolicy: IgnorePolicy; highlightPolicy: HighlightPolicy; collapseUnchanged: boolean; softWraps: boolean; showWhitespaces: boolean };
 /** 옮길 변경이 없으면 false. 그때 화면이 다음·이전 파일로 넘어간다. */
 export type DiffHandle = { next(): boolean; previous(): boolean; focus(): void; /** 찾기 막대를 연다. 열려 있으면 찾을 말로 초점을 옮긴다. */ find(): void; /** 캐럿이 든 변경을 커밋에서 빼거나 넣는다. 고를 것이 없으면 false */ toggle(): boolean };
+/** 뷰어를 다음 자리로 옮기며, 떠난 자리에서 미끄러져 오게 보인다. go가 옮기고, 옮길 곳이 없으면 false를 돌려준다. */
+export function travel(views: readonly { scrollDOM: HTMLElement }[], go: () => boolean): boolean {
+  const panes = views.map((view) => view.scrollDOM);
+  panes.forEach(stopGlide);
+  const from = panes.map((pane) => pane.scrollTop);
+  if (!go()) return false;
+  // 뷰어는 다음 프레임에 스크롤을 옮긴다. 같은 프레임에서 떠난 자리로 되돌려 놓고 미끄러뜨린다. 다른 칸은 뷰어가 따라오게 한다.
+  if (!reduced()) requestAnimationFrame(() => {
+    const lead = Math.max(0, panes.findIndex((pane) => pane.contains(document.activeElement)));
+    panes.forEach((pane, i) => { if (i !== lead) pane.scrollTop = from[i]!; });
+    glideScroll(panes[lead]!, from[lead]!);
+  });
+  return true;
+}
+/** 뷰어 묶음을 기다리는 동안이나 받지 못했을 때 */
+export const BundleWait = ({ failed, retry }: Pick<ReturnType<typeof useDiffBundle>, "failed" | "retry">) => <div className="git-diff-wait" role="status">{failed
+  ? <>비교 화면을 불러오지 못했습니다.<button type="button" onClick={retry}>다시 시도</button></>
+  : <><LoaderCircle className="spin" aria-hidden="true" />비교 화면을 준비하고 있습니다</>}</div>;
+
 /** 상자의 우클릭(길게 누르기). ranges는 그 변경 전체이고, split이면 줄마다 상자가 있다. */
 export type PickMenu = { x: number; y: number; ranges: LineRange[]; split: boolean; onSplit: () => void };
 
@@ -41,14 +60,7 @@ export function DiffView({ name, names, before, after, look, dark, compact = fal
   ref?: Ref<DiffHandle>;
 }) {
   const host = useRef<HTMLDivElement>(null), viewer = useRef<DiffViewerHost | null>(null);
-  const [bundle, setBundle] = useState<DiffBundle | null>(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
-  const [finding, setFinding] = useState(0);
-  useEffect(() => {
-    let live = true;
-    setFailed(false);
-    loadDiff().then((found) => { if (live) setBundle(found); }, () => { if (live) setFailed(true); });
-    return () => { live = false; };
-  }, [attempt]);
+  const { bundle, failed, retry } = useDiffBundle(), [finding, setFinding] = useState(0);
 
   const picking = Boolean(picks && onPicks) && look.ignorePolicy === "DEFAULT";
   const changes = useMemo<readonly Change[]>(() => (bundle && picking ? bundle.compareTexts(before, after, {}) : []), [bundle, picking, before, after]);
@@ -106,32 +118,18 @@ export function DiffView({ name, names, before, after, look, dark, compact = fal
   useLayoutEffect(() => { if (mode.current !== look.mode) enter(host.current?.firstElementChild, { y: 0, duration: "fast" }); mode.current = look.mode; }, [look.mode]);
   useLayoutEffect(() => { if (bundle && viewer.current) bundle.redrawPicks(viewer.current); setSpot(spotOf()); }, [bundle, name, chosen, changes, look.mode]);
   useImperativeHandle(ref, () => {
-    const travel = (step: 1 | -1) => {
-      const shown = viewer.current;
-      // 아직 그리는 중이면 옮긴 것으로 친다. 거듭 눌러도 파일을 건너뛰지 않는다.
-      if (!shown) return true;
-      const panes = shown.getEditors().map((view) => view.scrollDOM);
-      panes.forEach(stopGlide);
-      const from = panes.map((pane) => pane.scrollTop);
-      if (!(step === 1 ? shown.goToNextChange() : shown.goToPreviousChange())) return false;
-      // 뷰어는 다음 프레임에 스크롤을 옮긴다. 같은 프레임에서 떠난 자리로 되돌려 놓고 미끄러뜨린다. 다른 칸은 뷰어가 따라오게 한다.
-      if (!reduced()) requestAnimationFrame(() => {
-        const lead = Math.max(0, panes.findIndex((pane) => pane.contains(document.activeElement)));
-        panes.forEach((pane, i) => { if (i !== lead) pane.scrollTop = from[i]!; });
-        glideScroll(panes[lead]!, from[lead]!);
-      });
-      return true;
-    };
-    return { next: () => travel(1), previous: () => travel(-1), focus: () => viewer.current?.getEditors().at(-1)?.focus(), find: () => { if (viewer.current) setFinding((n) => n + 1); },
+    // 아직 그리는 중이면 옮긴 것으로 친다. 거듭 눌러도 파일을 건너뛰지 않는다.
+    const move = (to: 1 | -1) => { const shown = viewer.current; return !shown || travel(shown.getEditors(), () => (to === 1 ? shown.goToNextChange() : shown.goToPreviousChange())); };
+    return { next: () => move(1), previous: () => move(-1), focus: () => viewer.current?.getEditors().at(-1)?.focus(), find: () => { if (viewer.current) setFinding((n) => n + 1); },
       toggle: flip };
   }, []);
+  // 파일이 바뀌었거나 보기를 바꿨으면 새 글에서 다시 찾는다.
+  const panes = useCallback(() => viewer.current!.getEditors(), []), renewed = useCallback((again: () => void) => { const offs = [viewer.current!.onDidUpdateDiff(again), viewer.current!.onDidChangeMode(again)]; return () => offs.forEach((off) => off()); }, []);
 
   // 색 변수(--code-*)는 .viewer-code 안에서만 정해지므로 그 클래스를 함께 쓴다.
   return <div className="git-diff" data-compact={compact ? "" : undefined} data-picking={picking ? "" : undefined}>
     <div ref={host} className="git-diff-host viewer-code" key={name} onKeyDown={(event) => { if (event.key === " " && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && flip()) event.preventDefault(); }} />
-    {bundle && finding > 0 && viewer.current && <DiffFind bundle={bundle} viewer={viewer.current} names={names} ticket={finding} onClosed={() => setFinding(0)} />}
-    {!bundle && <div className="git-diff-wait" role="status">{failed
-      ? <>비교 화면을 불러오지 못했습니다.<button type="button" onClick={() => setAttempt((n) => n + 1)}>다시 시도</button></>
-      : <><LoaderCircle className="spin" aria-hidden="true" />비교 화면을 준비하고 있습니다</>}</div>}
+    {bundle && finding > 0 && viewer.current && <DiffFind bundle={bundle} panes={panes} onRenew={renewed} names={names} ticket={finding} onClosed={() => setFinding(0)} />}
+    {!bundle && <BundleWait failed={failed} retry={retry} />}
   </div>;
 }

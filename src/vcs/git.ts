@@ -138,7 +138,7 @@ export function gitError(reply: GitReply, fallback: GitErrorCode = "GIT_FAILED")
   // CONFLICT 줄은 표준 출력으로 나온다.
   const text = `${reply.err}\n${reply.out.subarray(-TAIL).toString("utf8")}`, [code, pattern] = REASONS.find(([, one]) => one.test(text)) ?? [fallback];
   const rows = reply.err.split("\n"), lines = rows.map((line) => line.trim()).filter(Boolean), detail = (pattern && lines.find((line) => pattern.test(line))) ?? lines.findLast((line) => /^(?:fatal|error):/.test(line)) ?? lines.at(-1) ?? "";
-  // 덮일 파일은 탭으로 들여 적는다.
-  const files = code === "GIT_DIRTY" ? rows.filter((line) => line.startsWith("\t")).map((line) => line.slice(1)) : [];
+  // 덮일 파일은 탭이나 빈칸 둘로 들여 적는다.
+  const files = code === "GIT_DIRTY" ? rows.flatMap((line) => /^(?:\t| {2})(\S.*)$/.exec(line)?.[1] ?? []) : [];
   return gitFail(code, { detail: detail.slice(0, 500), ...(files.length ? { files: files.slice(0, 20) } : {}) });
 }

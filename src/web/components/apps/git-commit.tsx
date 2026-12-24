@@ -6,6 +6,7 @@ import { copyText } from "../../lib/feedback";
 import { barePath, formatDate } from "../../lib/files";
 import { useGit, type GitFile, type RepoRef } from "../../lib/git";
 import { agoOf, shortId, type Label } from "../../lib/git-log";
+import type { Sync } from "../../lib/git-sync";
 import type { Row } from "../../lib/git-rows";
 import type { MenuEntry } from "../desktop/menu";
 import { Button } from "../ui/button";
@@ -27,13 +28,18 @@ export function RefLabels({ labels, limit = Infinity }: { labels: readonly Label
   </>;
 }
 
-/** 커밋에 할 수 있는 일. chosen은 지금 고른 커밋이고, 다른 커밋의 메뉴에서 둘을 견줄 때 쓴다. */
-export function commitItems(repo: RepoRef, commit: GitCommit, { chosen, head, between, branch }: { chosen: string | null; head: string | null; between: (one: string, other: string) => void; /** 옛 버전의 PC면 null */ branch: (() => void) | null }): MenuEntry[] {
+/** 커밋 하나를 지금 브랜치에 가져오거나 되돌리는 일. inside는 지금 브랜치에 이미 든 커밋인지로, 알 수 없으면 null이다. off면 지금은 할 수 없다. */
+export type Carry = { sync: Sync; inside: boolean | null; off: boolean };
+/** 커밋에 할 수 있는 일. chosen은 지금 고른 커밋이고, 다른 커밋의 메뉴에서 둘을 견줄 때 쓴다. 옛 버전의 PC면 branch와 carry가 null이다. 합치기 커밋은 어느 쪽을 기준으로 할지 정할 수 없어 가져오거나 되돌리지 않는다. */
+export function commitItems(repo: RepoRef, commit: GitCommit, { chosen, head, between, branch, carry }: { chosen: string | null; head: string | null; between: (one: string, other: string) => void; branch: (() => void) | null; carry: Carry | null }): MenuEntry[] {
   const other = chosen && chosen !== commit.id ? chosen : head !== commit.id ? head : null, trace = useGit.getState().trace;
   return [
     ...(trace !== null ? [{ kind: "item" as const, id: "whole", label: "이 커밋 전체 보기", onSelect: () => useGit.getState().follow(null, null, commit.id) }] : []),
     { kind: "item", id: "between", label: other !== null && other === chosen ? "고른 커밋과 비교" : "지금 커밋과 비교", disabled: other === null, onSelect: () => between(other!, commit.id) },
     ...(branch ? [{ kind: "item" as const, id: "branch-here", label: "여기서 새 브랜치…", onSelect: branch }] : []),
+    ...(carry && commit.parents.length < 2 ? [
+      { kind: "item" as const, id: "cherry-pick", label: "지금 브랜치에 가져오기…", disabled: carry.off || carry.inside === true, onSelect: () => carry.sync.ask({ kind: "cherry-pick", commit }) },
+      { kind: "item" as const, id: "revert", label: "이 커밋 되돌리기…", disabled: carry.off || carry.inside === false, onSelect: () => carry.sync.ask({ kind: "revert", commit }) }] : []),
     { kind: "item", id: "chat-commit", label: "채팅에 붙이기", onSelect: () => void openApp("chat", { text: `커밋 ${commit.id} 「${commit.subject}」 (저장소 ${barePath(repo.path)})` }) },
     { kind: "separator", id: "copies" },
     { kind: "item", id: "copy-hash", label: "해시 복사", onSelect: () => void copyText(commit.id) },
