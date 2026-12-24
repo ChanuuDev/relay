@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { RotateCw, X } from "lucide-react";
 import { SketchWindow } from "./components/apps/sketch";
+import { GitWindow } from "./components/apps/git-window";
 import { UpdateNotice } from "./components/update-notice";
 import { approvedBuild, refreshUpdate, useUpdate } from "./lib/update";
 import { useScreenInstall } from "./lib/web-install";
@@ -303,6 +304,7 @@ function AppView({ app, health }: { app: AppId; health: UseQueryResult<HealthDat
     case "board": return <BoardWindow copy={copyText} />;
     case "calendar": return <CalendarWindow />;
     case "files": return <FilesWindow />;
+    case "git": return <GitWindow />;
     case "viewer": return <ViewerWindow />;
     case "calculator": return <CalculatorWindow copy={copyText} />;
     case "settings": return <SettingsWindow health={health.data} healthError={health.error} connection={connectionOf([health], health)} />;
@@ -400,6 +402,7 @@ function App() {
       <BotsWindow />
       <InventoryWindow />
       <FilesWindow />
+      <GitWindow />
       <ViewerWindow />
       <CalculatorWindow copy={copyText} />
       <TasksWindow copy={copyText} />

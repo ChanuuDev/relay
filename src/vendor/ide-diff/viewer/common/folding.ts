@@ -170,3 +170,13 @@ export function unchangedFolding(): Extension {
     gutterWidgetClass.of((_view, widget) => (widget instanceof FoldWidget ? foldGutterMarker : null)),
   ];
 }
+
+/** Relay: pos가 접힌 줄에 가려져 있으면 보일 때까지 편다. */
+export function revealFold(view: EditorView, pos: number): void {
+  for (let i = 0; i < 4; i++) {
+    const hiding = view.state.field(foldField, false)?.iter(pos);
+    const widget: unknown = hiding?.value && hiding.from <= pos ? hiding.value.spec.widget : null;
+    if (!(widget instanceof FoldWidget)) return;
+    widget.onExpand(widget.groupId);
+  }
+}

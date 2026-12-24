@@ -1,0 +1,45 @@
+import type { GitChange, GitFile } from "@relay/core";
+
+/* 변경 목록에 그릴 줄. 화면(git-changes.tsx)은 이 줄을 높이가 같은 표로 그리고, 다음·이전 파일도 이 차례를 따른다. */
+
+export type GroupId = "conflict" | "changed" | "fresh";
+export type Row =
+  | { kind: "group"; key: string; id: GroupId; label: string; count: number; open: boolean }
+  | { kind: "folder"; key: string; folder: string; count: number; open: boolean }
+  | { kind: "file"; key: string; file: GitFile; /** 폴더 아래에 놓였다 */ inside: boolean };
+
+const GROUPS: readonly [id: GroupId, label: string, has: (change: GitChange) => boolean][] = [
+  ["conflict", "충돌", (change) => change === "conflict"],
+  ["changed", "변경", (change) => change !== "conflict" && change !== "untracked"],
+  ["fresh", "새 파일", (change) => change === "untracked"],
+];
+const folderOf = (file: string) => file.slice(0, Math.max(0, file.lastIndexOf("/")));
+
+/** closed에는 접은 묶음과 폴더의 key가 들어 있다. 거르는 말은 띄어 쓴 낱말이 경로에 모두 들어 있어야 한다. */
+export function rowsOf(files: readonly GitFile[], { folders, closed, filter }: { folders: boolean; closed: ReadonlySet<string>; filter: string }): Row[] {
+  const words = filter.toLowerCase().split(/\s+/).filter(Boolean), rows: Row[] = [];
+  const shown = words.length ? files.filter((file) => { const path = file.file.toLowerCase(); return words.every((word) => path.includes(word)); }) : files;
+  for (const [id, label, has] of GROUPS) {
+    const found = shown.filter((file) => has(file.change));
+    if (!found.length) continue;
+    // 거르는 동안에는 찾은 것이 접힌 묶음에 가려지지 않게 모두 편다.
+    const open = words.length > 0 || !closed.has(id);
+    rows.push({ kind: "group", key: id, id, label, count: found.length, open });
+    if (!open) continue;
+    if (!folders) { for (const file of found) rows.push({ kind: "file", key: file.file, file, inside: false }); continue; }
+    const byFolder = Map.groupBy(found, (file) => folderOf(file.file));
+    for (const folder of [...byFolder.keys()].sort((a, b) => (a < b ? -1 : 1))) {
+      const inner = byFolder.get(folder)!, key = `${id}:${folder}`, spread = words.length > 0 || !closed.has(key);
+      rows.push({ kind: "folder", key, folder, count: inner.length, open: spread });
+      if (spread) for (const file of inner) rows.push({ kind: "file", key: file.file, file, inside: true });
+    }
+  }
+  return rows;
+}
+
+/** 목록에 보이는 차례로 앞이나 뒤의 파일. 끝이면 null이다. */
+export function stepFile(rows: readonly Row[], file: string | null, step: 1 | -1): string | null {
+  const files = rows.flatMap((row) => (row.kind === "file" ? [row.file.file] : [])), at = file === null ? -1 : files.indexOf(file);
+  if (at < 0) return files.at(step === 1 ? 0 : -1) ?? null;
+  return files[at + step] ?? null;
+}

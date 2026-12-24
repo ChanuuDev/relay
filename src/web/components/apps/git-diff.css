@@ -14,6 +14,9 @@
   --idd-popup-bg: var(--card); --idd-popup-border: var(--border); --idd-focus: var(--primary); --idd-accent: var(--primary); --idd-success-fg: var(--status-done);
 }
 .git-diff .cm-content { font-variant-ligatures: none; }
+/* 고른 낱말과 같은 낱말. CodeMirror의 연두색은 「새로 넣음」으로 보이므로 테두리만 둔다. */
+.git-diff .cm-selectionMatch { background: transparent; border-radius: 3px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--muted-foreground) 55%, transparent); }
+.git-diff { --notes-accent: var(--primary); }
 .git-diff-wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted-foreground); font-size: var(--fs-12); }
 
 /* 줄 고르기 상자. 체크 표시는 그림 없이 테두리로 그린다(data: 그림은 CSP에 막힌다). */

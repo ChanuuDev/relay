@@ -25,13 +25,19 @@ import { SyncScroll } from './syncScroll';
 import { gutterOperations, setGutterOperations } from './gutterActions';
 import { DiffToolbar, type DiffMode } from '../toolbar/diffToolbar';
 import { closePopup, el, hideTooltip, iconEl } from '../toolbar/ui';
-import { innerType, installModifierListener, middleChange } from '../common/util';
+import { innerType, installModifierListener, keepPlace, lineChanges } from '../common/util';
 
 type Side = 0 | 1;
 
 /** Internal hooks used by the viewer host (mode switching). */
 export interface ViewerHooks {
   switchMode?: (mode: DiffMode) => void;
+}
+
+/** Relay: 보기를 바꿀 때 이을 자리. 둘 다 오른쪽 글의 줄이다. top은 위에서 3분의 1에 보이는 줄이며, 맨 위를 보고 있으면 null이다. */
+export interface ViewPlace {
+  caret: number;
+  top: number | null;
 }
 
 export class SideBySideDiffViewer implements DiffViewer {
@@ -429,7 +435,7 @@ export class SideBySideDiffViewer implements DiffViewer {
     return -1;
   }
 
-  private scrollToChange(index: number): void {
+  private scrollToChange(index: number, focus = true): void {
     const f = this.changes[index];
     if (!f) return;
     const side = this.lastFocused;
@@ -437,7 +443,7 @@ export class SideBySideDiffViewer implements DiffViewer {
     const line = side === 0 ? f.startLine1 : f.startLine2;
     const pos = lineStart(view.state.doc, line);
     view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
-    view.focus();
+    if (focus) view.focus();
     requestAnimationFrame(() => this.sync.sync(side));
   }
 
@@ -451,6 +457,14 @@ export class SideBySideDiffViewer implements DiffViewer {
     const i = this.findChange(-1);
     if (i >= 0) this.scrollToChange(i);
     return i >= 0;
+  }
+
+  /** Relay */
+  goToChange(index: number, focus = true): boolean {
+    const i = index < 0 ? this.changes.length + index : index;
+    if (!this.changes[i]) return false;
+    this.scrollToChange(i, focus);
+    return true;
   }
 
   private updateNavigationButtons(): void {
@@ -545,23 +559,60 @@ export class SideBySideDiffViewer implements DiffViewer {
   }
 
   setOriginal(text: string): void {
-    this.replaceDoc(0, text);
+    this.setTexts(text, this.getModified());
   }
 
   setModified(text: string): void {
-    this.replaceDoc(1, text);
+    this.setTexts(this.getOriginal(), text);
   }
 
-  private replaceDoc(side: Side, text: string): void {
-    const view = this.views[side];
-    view.dispatch({ changes: middleChange(view.state.doc.toString(), text) }); // Relay: 통째로 바꾸면 읽던 자리를 잃는다
+  /** Relay: 두 글을 한 번에 바꾼다. 보던 자리는 그대로 둔다. */
+  setTexts(original: string, modified: string): void {
+    const back = this.views.map((view, side) => {
+      const restore = keepPlace(view);
+      const edits = lineChanges(view.state.doc.toString(), side === 0 ? original : modified);
+      if (edits.length) view.dispatch({ changes: edits });
+      return () => restore(edits);
+    });
     this.rediff();
+    back.forEach((restore) => restore());
+    this.sync.sync(this.lastFocused);
+  }
+
+  /** Relay */
+  getPlace(): ViewPlace {
+    const view = this.views[1];
+    const { scrollTop, clientHeight } = view.scrollDOM;
+    return {
+      caret: this.lastFocused === 0 ? this.rightLine(this.caretLine(0)) : this.caretLine(1),
+      top: scrollTop < 1 ? null : view.state.doc.lineAt(view.lineBlockAtHeight(scrollTop + clientHeight / 3).from).number - 1,
+    };
+  }
+
+  /** Relay: 왼쪽 글의 줄이 오른쪽 글에서 놓이는 줄. 달라진 곳이면 그 첫 줄이다. */
+  private rightLine(line: number): number {
+    let shift = 0;
+    for (const f of this.changes) {
+      if (line < f.startLine1) break;
+      if (line === f.startLine1 || line < f.endLine1) return f.startLine2;
+      shift = f.endLine2 - f.endLine1;
+    }
+    return line + shift;
+  }
+
+  setPlace({ caret, top }: ViewPlace): void {
+    const view = this.views[1];
+    const at = (line: number) => lineStart(view.state.doc, line);
+    view.dispatch({
+      selection: { anchor: at(caret) },
+      effects: top === null ? [] : EditorView.scrollIntoView(at(top), { y: 'start', yMargin: view.scrollDOM.clientHeight / 3 }),
+    });
+    requestAnimationFrame(() => this.sync.sync(1));
   }
 
   setOptions(o: Partial<DiffViewerOptions>): void {
     let rediff = false;
-    if (o.original !== undefined) this.replaceDoc(0, o.original);
-    if (o.modified !== undefined) this.replaceDoc(1, o.modified);
+    if (o.original !== undefined || o.modified !== undefined) this.setTexts(o.original ?? this.getOriginal(), o.modified ?? this.getModified());
     if (o.theme && o.theme !== this.opts.theme) {
       this.root.classList.replace(`idd-theme-${this.opts.theme}`, `idd-theme-${o.theme}`);
       this.opts.theme = o.theme;

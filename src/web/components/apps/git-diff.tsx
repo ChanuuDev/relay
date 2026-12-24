@@ -6,14 +6,16 @@ import { loadDiff, type DiffBundle } from "../../lib/diff";
 import { codeLanguage } from "../../lib/files";
 import { boxAt, changeAt, toggleAt, type Change, type Picks, type Side } from "../../lib/git-picks";
 import { codeTokens } from "../../lib/highlight";
+import { enter, glideScroll, reduced, stopGlide } from "../../lib/motion";
+import { DiffFind } from "./git-find";
 
 /* 두 글의 비교. 좌우·통합 보기와 줄 고르기 상자를 보인다. 뷰어 묶음(/diff.js)은 처음 그릴 때 받는다. */
 
 export type DiffLook = { mode: "side-by-side" | "unified"; ignorePolicy: IgnorePolicy; highlightPolicy: HighlightPolicy; collapseUnchanged: boolean; softWraps: boolean; showWhitespaces: boolean };
 /** 옮길 변경이 없으면 false. 그때 화면이 다음·이전 파일로 넘어간다. */
-export type DiffHandle = { next(): boolean; previous(): boolean };
+export type DiffHandle = { next(): boolean; previous(): boolean; focus(): void; /** 찾기 막대를 연다. 열려 있으면 찾을 말로 초점을 옮긴다. */ find(): void };
 
-export function DiffView({ name, before, after, look, dark, compact = false, titles, picks, onPicks, onPickMenu, onChanges, ref }: {
+export function DiffView({ name, before, after, look, dark, compact = false, titles, start, picks, onPicks, onPickMenu, onChanges, ref }: {
   /** 언어를 고를 파일 이름. 이름이 바뀌면 다른 파일로 보고 처음부터 그린다. */
   name: string;
   /** 줄바꿈을 LF로 맞춘 글 */
@@ -23,6 +25,8 @@ export function DiffView({ name, before, after, look, dark, compact = false, tit
   compact?: boolean;
   /** 두 칸의 제목(예: 「커밋된 글」과 「지금 파일」). 없으면 제목 줄을 두지 않는다. */
   titles?: readonly [before: string, after: string];
+  /** 처음 그릴 때 보일 변경(-1이면 마지막). focus면 초점도 비교로 옮긴다. */
+  start?: { at: 0 | -1; focus: boolean };
   /** 줄 고르기. 없으면 상자를 두지 않는다. 공백을 무시하는 보기에서는 줄이 빠지므로 스스로 감춘다. */
   picks?: Picks; onPicks?: (next: Picks) => void;
   onPickMenu?: (index: number, at: { x: number; y: number }) => void;
@@ -31,6 +35,7 @@ export function DiffView({ name, before, after, look, dark, compact = false, tit
 }) {
   const host = useRef<HTMLDivElement>(null), viewer = useRef<DiffViewerHost | null>(null);
   const [bundle, setBundle] = useState<DiffBundle | null>(null), [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
+  const [finding, setFinding] = useState(0);
   useEffect(() => {
     let live = true;
     setFailed(false);
@@ -41,8 +46,8 @@ export function DiffView({ name, before, after, look, dark, compact = false, tit
   const picking = Boolean(picks && onPicks) && look.ignorePolicy === "DEFAULT";
   const changes = useMemo<readonly Change[]>(() => (bundle && picking ? bundle.compareTexts(before, after, {}) : []), [bundle, picking, before, after]);
   // 뷰어는 한 번 만들어 두고 쓰므로, 뷰어가 부르는 함수는 늘 지금 값을 여기서 읽는다.
-  const now = useRef({ before, after, changes, picks, picking, onPicks, onPickMenu, onChanges, unified: look.mode === "unified" });
-  now.current = { before, after, changes, picks, picking, onPicks, onPickMenu, onChanges, unified: look.mode === "unified" };
+  const now = useRef({ before, after, changes, start, picks, picking, onPicks, onPickMenu, onChanges, unified: look.mode === "unified" });
+  now.current = { before, after, changes, start, picks, picking, onPicks, onPickMenu, onChanges, unified: look.mode === "unified" };
 
   useLayoutEffect(() => {
     if (!bundle || !host.current) return;
@@ -58,31 +63,53 @@ export function DiffView({ name, before, after, look, dark, compact = false, tit
       ...(titles ? { originalTitle: titles[0], modifiedTitle: titles[1] } : {}),
       sideExtensions: (side) => [
         side === "unified" ? bundle.unifiedColors(() => [now.current.before, now.current.after], tokenize) : bundle.codeColors(tokenize),
-        bundle.pickGutter(side, model),
+        bundle.pickGutter(side, model), bundle.findMarks, bundle.paneLabel(side === "unified" ? "비교" : side === 0 ? "커밋된 글" : "지금 파일"),
       ],
     });
     viewer.current = made;
     now.current.onChanges?.(made.getChanges().length);
+    const { start } = now.current;
+    if (start && !made.goToChange(start.at, start.focus) && start.focus) made.getEditors().at(-1)?.focus();
     const off = made.onDidUpdateDiff((found) => now.current.onChanges?.(found.length));
-    return () => { off(); made.dispose(); viewer.current = null; };
+    return () => { off(); made.dispose(); viewer.current = null; setFinding(0); };
     // 글·모양은 아래 효과가 바꾼다. 여기서 다시 만들면 읽던 자리를 잃는다.
   }, [bundle, name]);
 
   // 같은 파일이 바뀌면(에이전트가 계속 고치는 중) 읽던 자리를 지킨 채 글만 바꾼다.
   useLayoutEffect(() => {
     const shown = viewer.current;
-    if (!shown) return;
-    if (shown.getOriginal() !== before) shown.setOriginal(before);
-    if (shown.getModified() !== after) shown.setModified(after);
+    if (shown && (shown.getOriginal() !== before || shown.getModified() !== after)) shown.setTexts(before, after);
   }, [before, after]);
   useLayoutEffect(() => { viewer.current?.setOptions({ ...look, theme: dark ? "dark" : "light", ...(titles ? { originalTitle: titles[0], modifiedTitle: titles[1] } : {}) }); },
     [dark, look.mode, look.ignorePolicy, look.highlightPolicy, look.collapseUnchanged, look.softWraps, look.showWhitespaces, titles?.[0], titles?.[1]]);
+  // 좌우와 통합을 오가면 화면이 통째로 바뀐다. 보던 곳은 뷰어가 잇고, 여기서는 짧게 스며들게 한다.
+  const mode = useRef(look.mode);
+  useLayoutEffect(() => { if (mode.current !== look.mode) enter(host.current?.firstElementChild, { y: 0, duration: "fast" }); mode.current = look.mode; }, [look.mode]);
   useLayoutEffect(() => { if (bundle && viewer.current) bundle.redrawPicks(viewer.current); }, [bundle, picks, picking, changes, look.mode]);
-  useImperativeHandle(ref, () => ({ next: () => viewer.current?.goToNextChange() ?? false, previous: () => viewer.current?.goToPreviousChange() ?? false }), []);
+  useImperativeHandle(ref, () => {
+    const travel = (step: 1 | -1) => {
+      const shown = viewer.current;
+      // 아직 그리는 중이면 옮긴 것으로 친다. 거듭 눌러도 파일을 건너뛰지 않는다.
+      if (!shown) return true;
+      const panes = shown.getEditors().map((view) => view.scrollDOM);
+      panes.forEach(stopGlide);
+      const from = panes.map((pane) => pane.scrollTop);
+      if (!(step === 1 ? shown.goToNextChange() : shown.goToPreviousChange())) return false;
+      // 뷰어는 다음 프레임에 스크롤을 옮긴다. 같은 프레임에서 떠난 자리로 되돌려 놓고 미끄러뜨린다. 다른 칸은 뷰어가 따라오게 한다.
+      if (!reduced()) requestAnimationFrame(() => {
+        const lead = Math.max(0, panes.findIndex((pane) => pane.contains(document.activeElement)));
+        panes.forEach((pane, i) => { if (i !== lead) pane.scrollTop = from[i]!; });
+        glideScroll(panes[lead]!, from[lead]!);
+      });
+      return true;
+    };
+    return { next: () => travel(1), previous: () => travel(-1), focus: () => viewer.current?.getEditors().at(-1)?.focus(), find: () => { if (viewer.current) setFinding((n) => n + 1); } };
+  }, []);
 
   // 색 변수(--code-*)는 .viewer-code 안에서만 정해지므로 그 클래스를 함께 쓴다.
   return <div className="git-diff" data-compact={compact ? "" : undefined} data-picking={picking ? "" : undefined}>
     <div ref={host} className="git-diff-host viewer-code" key={name} />
+    {bundle && finding > 0 && viewer.current && <DiffFind bundle={bundle} viewer={viewer.current} ticket={finding} onClosed={() => setFinding(0)} />}
     {!bundle && <div className="git-diff-wait" role="status">{failed
       ? <>비교 화면을 불러오지 못했습니다.<button type="button" onClick={() => setAttempt((n) => n + 1)}>다시 시도</button></>
       : <><LoaderCircle className="spin" aria-hidden="true" />비교 화면을 준비하고 있습니다</>}</div>}

@@ -216,7 +216,33 @@ export const PARITY: Record<LauncherId | "shell", Parity[]> = {
 };
 
 /** 모바일에 길이 없어도 되는 것과 그 까닭. 사람이 하는 일이 아니거나, 휴대폰에 그 대상이 없다. */
+/** 만드는 중인 Git 앱의 동작. 첫 출시 때 PARITY.git으로 옮기고 이 값을 지운다. */
+const TRY_GIT = "만드는 중인 Git 앱. 시험 스위치를 켠 브라우저에서만 보인다";
 export const EXCLUDED: Record<string, string> = {
+  "useGit.open": TRY_GIT,
+  "useGit.choose": TRY_GIT,
+  "useGit.back": TRY_GIT,
+  "useGit.select": TRY_GIT,
+  "useGit.setLook": TRY_GIT,
+  "useGit.setFolders": TRY_GIT,
+  "useGit.drop": TRY_GIT,
+  "git-changes:open": TRY_GIT,
+  "git-changes:folder": TRY_GIT,
+  "git-changes:reveal": TRY_GIT,
+  "git-changes:copy-path": TRY_GIT,
+  "git-changes:copy-inner": TRY_GIT,
+  "git-changes:find": TRY_GIT,
+  "git-file:ignore-none": TRY_GIT,
+  "git-file:ignore-trim": TRY_GIT,
+  "git-file:ignore-space": TRY_GIT,
+  "git-file:ignore-blank": TRY_GIT,
+  "git-file:highlight-line": TRY_GIT,
+  "git-file:highlight-word": TRY_GIT,
+  "git-file:highlight-split": TRY_GIT,
+  "git-file:highlight-char": TRY_GIT,
+  "git-file:collapse": TRY_GIT,
+  "git-file:wrap": TRY_GIT,
+  "git-file:space-marks": TRY_GIT,
   "useChatPanel.measure": "데스크톱 채팅 창의 너비 측정이며 모바일은 공통 패널을 쓴다.",
   "useChatPanel.toggle": "데스크톱 전용 채팅 목록 전환이다. 모바일에서는 왼쪽 메뉴를 연다.",
   "useChatPanel.tuck": "데스크톱 좁은 창의 목록 닫기다. 모바일은 공통 패널 닫기와 뒤로 가기를 쓴다.",

@@ -7,6 +7,7 @@ export { SideBySideDiffViewer } from './sideBySide/SideBySideViewer';
 export { UnifiedDiffViewer } from './unified/UnifiedViewer';
 export { DiffViewerHost } from './host';
 export { lineMapsOf, setLineMaps, type LineMaps } from './unified/lineNumbers';
+export { revealFold } from './common/folding';
 export { ideEditorTheme, ideHighlightStyle, ideSyntaxHighlighting } from './theme/editorTheme';
 export { icons, getIcon, type IconName } from './icons';
 

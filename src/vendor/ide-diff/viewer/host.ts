@@ -38,8 +38,10 @@ export class DiffViewerHost implements DiffViewer {
   setMode(mode: DiffMode): void {
     if (mode === this.mode) return;
     const opts = { ...this.impl.exportOptions(), mode };
+    const place = this.impl.getPlace(); // Relay: 보기를 바꿔도 보던 곳과 지금 변경을 잇는다
     this.impl.dispose();
     this.impl = this.create(opts);
+    this.impl.setPlace(place);
     this.modeListeners.forEach((cb) => cb(mode));
   }
 
@@ -75,6 +77,10 @@ export class DiffViewerHost implements DiffViewer {
     this.impl.setModified(text);
   }
 
+  setTexts(original: string, modified: string): void {
+    this.impl.setTexts(original, modified);
+  }
+
   setOptions(options: Partial<DiffViewerOptions>): void {
     const { mode, ...rest } = options;
     if (mode && mode !== this.mode) this.setMode(mode);
@@ -101,6 +107,10 @@ export class DiffViewerHost implements DiffViewer {
 
   goToPreviousChange(): boolean {
     return this.impl.goToPreviousChange();
+  }
+
+  goToChange(index: number, focus?: boolean): boolean {
+    return this.impl.goToChange(index, focus);
   }
 
   layout(): void {

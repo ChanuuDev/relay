@@ -1,6 +1,9 @@
 export type LauncherId = "sessions" | "activity" | "office" | "command" | "notes" | "blueprint" | "chat" | "messenger" | "bots" | "inventory" | "tasks" | "board" | "calendar" | "files" | "viewer" | "calculator" | "settings" | "youtube";
 
-export type AppId = LauncherId | "sketch";
+export type AppId = LauncherId | "sketch" | "git";
+
+/** 만드는 중인 Git 앱. 이 브라우저에서 켠 때만 보인다(localStorage "relay-try-git" = "1"). 첫 출시 때 이 값과 쓰는 곳을 지운다. */
+export const TRY_GIT = (() => { try { return localStorage.getItem("relay-try-git") === "1"; } catch { return false; } })();
 
 export const MENU_BAR_HEIGHT = 28;
 /** 창이 비워 두는 화면 아래 높이. Dock 아래 여백 12 + 막대 안쪽 여백 7 + 가장 커진 아이콘 80 = 99에 5px를 더해, 커진 아이콘이 창을 덮지 않는다. */
@@ -14,7 +17,7 @@ export const MAX_Z = 50;
 export type Box = { x: number; y: number; w: number; h: number };
 export type AppDef = { id: AppId; title: string; min: { w: number; h: number }; box: (W: number, H: number) => Box };
 
-export const APP_IDS: AppId[] = ["sessions", "activity", "office", "command", "notes", "blueprint", "chat", "messenger", "bots", "inventory", "tasks", "board", "calendar", "files", "viewer", "calculator", "settings", "youtube"];
+export const APP_IDS: AppId[] = ["sessions", "activity", "office", "command", "notes", "blueprint", "chat", "messenger", "bots", "inventory", "tasks", "board", "calendar", "files", ...(TRY_GIT ? ["git" as const] : []), "viewer", "calculator", "settings", "youtube"];
 
 /** 스케치는 열어 둔 동안에만 Dock과 창 목록에 나타난다. */
 export const WINDOW_IDS: AppId[] = [...APP_IDS, "sketch"];
@@ -50,6 +53,8 @@ export const APPS: Record<AppId, AppDef> = {
     box: (W, H) => { const w = Math.min(1120, W - 80); return { x: Math.round((W - w) / 2), y: 60, w, h: Math.min(740, free(H) - 20) }; } },
   files: { id: "files", title: "파일 탐색기", min: { w: 520, h: 360 },
     box: (W, H) => { const w = Math.min(1040, W - 80); return { x: Math.round((W - w) / 2), y: 64, w, h: Math.min(660, free(H) - 24) }; } },
+  git: { id: "git", title: "Git", min: { w: 760, h: 480 },
+    box: (W, H) => { const w = Math.min(1240, W - 60); return { x: Math.round((W - w) / 2), y: 52, w, h: Math.min(780, free(H) - 16) }; } },
   viewer: { id: "viewer", title: "뷰어", min: { w: 420, h: 320 },
     box: (W, H) => { const w = Math.min(960, W - 120); return { x: Math.round((W - w) / 2) + 24, y: 88, w, h: Math.min(680, free(H) - 40) }; } },
   sketch: { id: "sketch", title: "스케치", min: { w: 410, h: 340 },

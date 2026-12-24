@@ -19,9 +19,9 @@ import {
   type AppearanceOptions,
   type ResolvedOptions,
 } from '../common/settings';
-import { installModifierListener } from '../common/util';
+import { installModifierListener, keepPlace, lineChanges } from '../common/util';
 import { gutterOperations, type GutterOperation } from '../sideBySide/gutterActions';
-import type { ViewerHooks } from '../sideBySide/SideBySideViewer';
+import type { ViewerHooks, ViewPlace } from '../sideBySide/SideBySideViewer';
 import { DiffToolbar } from '../toolbar/diffToolbar';
 import { closePopup, el, hideTooltip, iconEl } from '../toolbar/ui';
 import { buildUnified, lineStarts, unifiedToRight, type UnifiedState } from './builder';
@@ -254,18 +254,9 @@ export class UnifiedDiffViewer implements DiffViewer {
   private apply(recompute: boolean): void {
     if (recompute) this.state = this.compute();
     const st = this.state;
-    const current = this.view.state.doc.toString();
     const next = st.text;
-    let start = 0;
-    const max = Math.min(current.length, next.length);
-    while (start < max && current.charCodeAt(start) === next.charCodeAt(start)) start++;
-    let endC = current.length;
-    let endN = next.length;
-    while (endC > start && endN > start && current.charCodeAt(endC - 1) === next.charCodeAt(endN - 1)) {
-      endC--;
-      endN--;
-    }
-    const changes = start === endC && start === endN ? [] : [{ from: start, to: endC, insert: next.slice(start, endN) }];
+    const changes = lineChanges(this.view.state.doc.toString(), next); // Relay: 달라진 줄만 바꿔 보던 자리를 지킨다
+    const restore = keepPlace(this.view);
 
     this.unifiedStarts = lineStarts(next);
     this.rightStarts = lineStarts(this.text2);
@@ -322,8 +313,9 @@ export class UnifiedDiffViewer implements DiffViewer {
         }),
       ],
     });
-    this.scrollbar.setMarks(marks);
     this.updateFolds(true);
+    restore(changes);
+    this.scrollbar.setMarks(marks);
     this.toolbar.setStatus(pluralDifferences(st.changes.length));
     this.updateNotice();
     this.updateNavigation();
@@ -428,12 +420,12 @@ export class UnifiedDiffViewer implements DiffViewer {
     return -1;
   }
 
-  private scrollToChange(index: number): void {
+  private scrollToChange(index: number, focus = true): void {
     const c = this.state.changes[index];
     if (!c) return;
     const pos = lineStart(this.view.state.doc, c.line1);
     this.view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'center' }) });
-    this.view.focus();
+    if (focus) this.view.focus();
   }
 
   goToNextChange(): boolean {
@@ -446,6 +438,14 @@ export class UnifiedDiffViewer implements DiffViewer {
     const i = this.findChange(-1);
     if (i >= 0) this.scrollToChange(i);
     return i >= 0;
+  }
+
+  /** Relay */
+  goToChange(index: number, focus = true): boolean {
+    const i = index < 0 ? this.state.changes.length + index : index;
+    if (!this.state.changes[i]) return false;
+    this.scrollToChange(i, focus);
+    return true;
   }
 
   private updateNavigation(): void {
@@ -515,13 +515,42 @@ export class UnifiedDiffViewer implements DiffViewer {
   }
 
   setOriginal(text: string): void {
-    this.text1 = text;
-    this.apply(true);
+    this.setTexts(text, this.text2);
   }
 
   setModified(text: string): void {
-    this.text2 = text;
+    this.setTexts(this.text1, text);
+  }
+
+  /** Relay: 두 글을 한 번에 바꾼다. */
+  setTexts(original: string, modified: string): void {
+    this.text1 = original;
+    this.text2 = modified;
     this.apply(true);
+  }
+
+  /** Relay */
+  getPlace(): ViewPlace {
+    const { scrollTop, clientHeight } = this.view.scrollDOM;
+    const { lineMap2 } = this.state;
+    // 지운 줄이면 그 아래의 첫 줄로 친다.
+    const right = (line: number) => {
+      while (line < lineMap2.length - 1 && lineMap2[line]! < 0) line++;
+      return Math.max(0, lineMap2[line] ?? 0);
+    };
+    const seen = () => this.view.state.doc.lineAt(this.view.lineBlockAtHeight(scrollTop + clientHeight / 3).from).number - 1;
+    return { caret: right(this.caretLine()), top: scrollTop < 1 ? null : right(seen()) };
+  }
+
+  setPlace({ caret, top }: ViewPlace): void {
+    const { changes, lineMap2 } = this.state;
+    const at = (line: number) => lineStart(this.view.state.doc, Math.max(0, line));
+    // 변경의 첫 줄이면 그 변경의 지운 줄부터 본다.
+    const change = changes.find((c) => c.fragment.startLine2 === caret);
+    this.view.dispatch({
+      selection: { anchor: at(change ? change.line1 : lineMap2.indexOf(caret)) },
+      effects: top === null ? [] : EditorView.scrollIntoView(at(lineMap2.indexOf(top)), { y: 'start', yMargin: this.view.scrollDOM.clientHeight / 3 }),
+    });
   }
 
   setOptions(o: Partial<DiffViewerOptions>): void {

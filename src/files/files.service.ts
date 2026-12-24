@@ -270,9 +270,10 @@ export function contentType(target: string): string {
   return "application/octet-stream";
 }
 
-/** 파일 내용. 미리 보기(이미지·영상·소리·글)와 내려받기에 쓰고, 영상 탐색을 위해 Range를 받는다. */
+/** 파일 내용. 미리 보기(이미지·영상·소리·글)와 내려받기에 쓰고, 영상 탐색을 위해 Range를 받는다.
+ *  at은 바뀐 파일을 브라우저가 앞의 것으로 다시 쓰지 않게 주소를 다르게 하는 값이라 여기서는 보지 않는다. */
 export function fileResponse(request: Request, url: URL, headers: Record<string, string>): Response {
-  for (const key of url.searchParams.keys()) if (key !== "path" && key !== "download") throw new RelayError("INVALID_ARGUMENT", `허용하지 않는 query key: ${key}`);
+  for (const key of url.searchParams.keys()) if (key !== "path" && key !== "download" && key !== "at") throw new RelayError("INVALID_ARGUMENT", `허용하지 않는 query key: ${key}`);
   if (url.searchParams.getAll("path").length !== 1 || url.searchParams.getAll("download").length > 1) throw new RelayError("INVALID_ARGUMENT", "path는 한 번만 줍니다.");
   const target = localPath(url.searchParams.get("path"));
   let size: number, modified: string;

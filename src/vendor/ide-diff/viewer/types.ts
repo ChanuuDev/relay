@@ -41,6 +41,8 @@ export interface DiffViewer {
   getModified(): string;
   setOriginal(text: string): void;
   setModified(text: string): void;
+  /** Relay: 두 글을 한 번에 바꾼다. 보던 자리는 그대로 둔다. */
+  setTexts(original: string, modified: string): void;
   setOptions(options: Partial<DiffViewerOptions>): void;
   onDidChange(cb: (modified: string) => void): () => void;
   onDidUpdateDiff(cb: (changes: LineFragment[]) => void): () => void;
@@ -48,6 +50,8 @@ export interface DiffViewer {
   /** Relay: 옮길 변경이 없으면 false */
   goToNextChange(): boolean;
   goToPreviousChange(): boolean;
+  /** Relay: index번째 변경으로 간다. 음수면 뒤에서 센다. focus가 false면 초점은 그대로 둔다. */
+  goToChange(index: number, focus?: boolean): boolean;
   layout(): void;
   dispose(): void;
 }

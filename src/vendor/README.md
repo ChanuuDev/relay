@@ -16,8 +16,10 @@
 - 패키지 이름을 상대 경로로, 시험의 `vitest`를 `bun:test`로 바꿨다.
 - 틀 CSS를 `src/web/diff.css`로, 접힌 줄의 물결 그림을 `src/web/public/diff-wave-*.svg`로 뺐다(화면의 CSP를 풀지 않으려고).
 - `style-mod`: 문서에서도 `adoptedStyleSheets`를 쓰고, 규칙을 `@layer codemirror`에 넣는다.
-- 뷰어 설정에 `sideExtensions`·`softWraps`·`showWhitespaces`·`showLineNumbers`를, 밖으로 내는 함수에 `lineMapsOf`·`setLineMaps`·`getEditors`를 더했다. 다음·이전 변경으로 옮기는 함수는 옮겼는지를 돌려준다.
-- 좌우 보기에서 글을 바꿀 때 달라진 가운데만 바꿔 읽던 자리를 지킨다.
+- 뷰어 설정에 `sideExtensions`·`softWraps`·`showWhitespaces`·`showLineNumbers`를, 밖으로 내는 함수에 `lineMapsOf`·`setLineMaps`·`getEditors`를 더했다. 다음·이전 변경으로 옮기는 함수는 옮겼는지를 돌려준다. 몇 번째 변경으로 바로 가는 `goToChange`를 더했다.
+- 두 글을 한 번에 바꾸는 `setTexts`를 더했다. 달라진 줄만 바꾸고(`lineChanges`) 접힌 줄까지 다시 정한 뒤 맨 윗줄을 제자리에 되돌려(`keepPlace`) 읽던 자리를 지킨다. 통합 보기를 다시 만들 때도 같다.
+- 좌우와 통합을 오갈 때 보던 곳과 지금 변경을 잇는다(`getPlace`·`setPlace`).
+- 읽기 전용이어도 초점을 받아 키로 옮길 수 있다. CodeMirror의 영어 찾기 창은 빼고, 접힌 줄을 펴는 `revealFold`를 더해 찾기 막대(`git-find.tsx`)가 쓴다.
 - 화면에 보이는 문구를 한국어로, 아이콘을 lucide로 바꿨다.
 - 쓰지 않는 값과 가져오기를 지워 Relay의 타입 검사를 통과시켰다. 시험 파일은 원본 그대로라 `tsconfig.json`의 `exclude`로 타입 검사에서만 뺀다(실행은 한다).
 

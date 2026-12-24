@@ -1,0 +1,177 @@
+/* Git 창. 비교 화면 안의 모양은 git-diff.css가 맡고, 여기서는 도구 줄·목록·머리줄·안내를 둔다. */
+.git-body { background: var(--background); color: var(--foreground); font-size: var(--fs-12); }
+.window[data-window="git"] .window-frame { container: git / inline-size; }
+.git-spin, .titlebar-icons svg[data-spinning] { animation: browser-spin 1s linear infinite; }
+
+/* 도구 줄: 저장소·브랜치·하던 일·일하는 봇 */
+.git-chip { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; max-width: 280px; height: calc(1em + 15px); padding: 0 9px; border: 1px solid var(--glass-control-border); border-radius: var(--radius-control);
+  background: var(--glass-control-fill); color: inherit; font-size: var(--fs-12); font-weight: 500; line-height: 1; white-space: nowrap; animation: git-in .16s ease-out; }
+.git-chip > svg { width: 14px; height: 14px; flex: none; color: var(--glass-text-muted); }
+.git-chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+.git-chip[data-kind="repo"] { font-weight: 600; transition: background-color .12s ease-out; }
+.git-chip[data-kind="repo"]:is(:hover, [data-state="open"]) { background: var(--glass-control-hover); }
+.git-chip[data-kind="repo"]:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.git-chip > .git-chip-open { width: 12px; height: 12px; margin-left: -1px; transition: transform .18s ease-out; }
+.git-chip[data-state="open"] > .git-chip-open { transform: rotate(180deg); }
+.git-chip[data-kind="branch"] { border-color: transparent; background: transparent; padding: 0 4px; }
+.git-chip b { display: inline-flex; align-items: center; gap: 1px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--primary); }
+.git-chip b > svg { width: 12px; height: 12px; stroke-width: 2.4px; }
+.git-chip[data-kind="state"] { flex: none; border-color: transparent; background: color-mix(in srgb, var(--stale) 16%, transparent); color: var(--stale); font-weight: 600; }
+.git-chip[data-kind="bots"] { border-color: transparent; background: color-mix(in srgb, var(--status-working) 13%, transparent); color: var(--status-working); font-weight: 600; }
+.git-chip[data-kind="bots"] > i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: git-beat 1.6s ease-in-out infinite; }
+@keyframes git-beat { 50% { opacity: .35; } }
+@keyframes git-in { from { opacity: 0; } }
+
+/* 저장소 고르기 */
+.git-menu { z-index: 90; display: flex; flex-direction: column; width: min(380px, calc(100vw - 24px)); max-height: min(520px, var(--radix-popover-content-available-height)); padding: 6px; border-radius: 14px; color: var(--foreground); font-size: var(--fs-12); outline: none;
+  transform-origin: var(--radix-popover-content-transform-origin); animation: chat-attach-in .16s cubic-bezier(.2, .8, .2, 1); }
+.git-menu[data-state="closed"] { animation: git-out .12s ease-in forwards; }
+@keyframes git-out { to { opacity: 0; transform: scale(.98); } }
+.git-menu > .git-places-all { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.git-menu-foot { display: flex; align-items: center; gap: 9px; flex: none; margin-top: 6px; padding: 9px 10px; border-radius: 8px; text-align: left; font-weight: 500; transition: background-color .12s ease-out; }
+.git-places-all:not(:empty) + .git-menu-foot { box-shadow: 0 -7px 0 -6px var(--border); }
+.git-menu-foot > svg { width: 15px; height: 15px; color: var(--glass-text-muted); }
+.git-menu-foot:is(:hover, :focus-visible) { background: var(--glass-control-hover); outline: none; }
+.git-places { display: flex; flex-direction: column; gap: 1px; }
+.git-places + .git-places { margin-top: 8px; }
+.git-places > h3 { padding: 4px 10px; font-size: var(--fs-11); font-weight: 600; color: var(--muted-foreground); }
+.git-place { position: relative; display: flex; align-items: center; border-radius: 8px; animation: git-in .16s ease-out; }
+.git-place-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: inherit; text-align: left; transition: background-color .12s ease-out; }
+.git-place-open:is(:hover, :focus-visible) { background: var(--glass-control-hover); outline: none; }
+.git-place-open:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
+.git-place[data-current] > .git-place-open { background: var(--selected); }
+.git-place-open > svg { width: 17px; height: 17px; flex: none; color: var(--muted-foreground); }
+.git-place-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.git-place-text > strong { font-size: var(--fs-13); font-weight: 600; }
+.git-place-text > :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.4; }
+/* 긴 경로는 앞을 줄이고 끝의 폴더를 남긴다. */
+.git-place-text > small { font-size: var(--fs-11); color: var(--muted-foreground); direction: rtl; unicode-bidi: plaintext; text-align: left; }
+.git-place[data-lost] :is(strong, .git-place-open > svg) { opacity: .5; }
+.git-place-branch { display: inline-flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 40%; font-size: var(--fs-11); color: var(--muted-foreground); }
+.git-place-branch > svg { width: 12px; height: 12px; flex: none; }
+.git-place-branch > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-place-open > .git-place-check { width: 15px; height: 15px; color: var(--primary); }
+.git-place-drop { display: grid; place-items: center; width: 24px; height: 24px; margin-right: 6px; flex: none; border-radius: 6px; color: var(--muted-foreground); opacity: 0; transition: opacity .12s ease-out, background-color .12s ease-out; }
+.git-place-drop > svg { width: 13px; height: 13px; }
+.git-place:is(:hover, :focus-within) > .git-place-drop { opacity: 1; }
+.git-place-drop:is(:hover, :focus-visible) { background: var(--glass-control-hover); color: var(--foreground); outline: none; }
+.git-places-note { display: flex; align-items: center; gap: 7px; padding: 8px 10px; color: var(--muted-foreground); line-height: 1.5; }
+.git-places-note > svg { width: 14px; height: 14px; }
+.git-places-note > button { color: var(--primary); }
+
+/* 저장소를 고르기 전 */
+.git-start { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 18px; padding: clamp(28px, 13dvh, 130px) 24px 28px; animation: git-rise .2s ease-out; }
+.git-start > header { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; word-break: keep-all; }
+.git-start > header > svg { width: 36px; height: 36px; margin-bottom: 6px; color: var(--primary); stroke-width: 1.5px; }
+.git-start h2 { font-size: var(--fs-14); font-weight: 650; }
+.git-start header p { max-width: 440px; color: var(--muted-foreground); line-height: 1.6; overflow-wrap: anywhere; }
+.git-start > .git-places-all { width: min(520px, 100%); }
+.git-start .git-place-open { padding: 9px 12px; }
+.git-start .git-place-open:hover { background: var(--accent); }
+.git-start > .git-places-all:empty { display: none; }
+@keyframes git-rise { from { opacity: 0; transform: translateY(6px); } }
+
+/* 가운데 안내(빈 화면·오류·비교할 수 없는 파일) */
+.git-notice { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 6px; padding: 24px; text-align: center; word-break: keep-all; animation: git-rise .2s ease-out; }
+.git-notice-icon > svg { width: 34px; height: 34px; margin-bottom: 4px; color: var(--muted-foreground); stroke-width: 1.4px; }
+.git-notice[data-tone="error"] .git-notice-icon > svg { color: var(--destructive); }
+.git-notice > strong { font-size: var(--fs-14); font-weight: 600; line-height: 1.5; }
+.git-notice > p { max-width: 460px; color: var(--muted-foreground); line-height: 1.65; overflow-wrap: anywhere; }
+.git-notice-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+.git-fix { max-width: 100%; margin-top: 6px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); font-family: var(--font-mono); font-size: var(--fs-11); line-height: 1.6; text-align: left; overflow-wrap: anywhere; user-select: all; }
+.git-output { width: min(560px, 100%); margin-top: 8px; text-align: left; }
+.git-output > summary { width: fit-content; margin: 0 auto; color: var(--muted-foreground); cursor: default; }
+.git-output > pre { max-height: 200px; margin-top: 6px; padding: 9px 12px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--muted); font-family: var(--font-mono); font-size: var(--fs-11); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+/* 금방 끝나는 읽기에서는 보이지 않게 조금 늦게 나타난다. */
+.git-wait { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted-foreground); animation: git-in .16s ease-out .25s both; }
+.git-wait > svg { width: 15px; height: 15px; }
+
+/* 바뀐 파일 목록 */
+.git-layout { min-height: 0; animation: git-in .16s ease-out; }
+.git-side { flex: 1; min-height: 0; display: flex; flex-direction: column; background: color-mix(in srgb, var(--muted) 46%, var(--background)); }
+.git-side-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 8px 6px; }
+.git-side-head > [data-slot="button"] { width: 26px; height: 26px; border-radius: var(--radius-control); color: var(--muted-foreground); }
+.git-side-head > [data-slot="button"] > svg { width: 15px; height: 15px; }
+.git-side-head > [data-slot="button"][aria-pressed="true"] { background: var(--selected); color: var(--primary); }
+.git-filter { flex: 1; min-width: 0; height: calc(1em + 15px); font-size: var(--fs-12); border-radius: var(--radius-control); background: var(--background); }
+.git-filter [data-slot="input-group-addon"] svg { width: 13px; height: 13px; }
+.git-filter [data-slot="input-group-control"] { min-width: 0; font-size: var(--fs-12); }
+.git-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 6px 10px; outline: none; }
+.git-row { position: relative; display: flex; align-items: center; height: calc(var(--fs-12) + 15px); border-radius: 6px; }
+.git-row[data-kind="file"] { gap: 8px; padding: 0 8px 0 9px; cursor: default; }
+.git-row[data-kind="file"][data-inside] { padding-left: 29px; }
+.git-row[data-kind="file"]:hover { background: var(--accent); }
+.git-row[aria-selected="true"] { background: var(--selected-inactive); }
+.window[data-focused] .git-row[aria-selected="true"], .git-row[aria-selected="true"]:hover { background: var(--selected); }
+.git-list:focus-visible .git-row[aria-selected="true"] { box-shadow: inset 0 0 0 1.5px var(--ring); }
+.git-row-file { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; }
+.git-row .files-icon { flex: none; width: 15px; height: 15px; }
+.git-row-name { flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
+.git-row-name > s { color: var(--muted-foreground); }
+.git-row[data-change="deleted"] .git-row-name { color: var(--muted-foreground); text-decoration: line-through; }
+.git-row-folder { flex: 1 1 0; min-width: 0; display: flex; font-size: var(--fs-11); line-height: 1.5; color: var(--muted-foreground); white-space: nowrap; }
+.git-row-folder > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.git-row-folder > span:first-child { flex: 0 1 auto; }
+.git-row-folder > span:last-child { flex: 0 0 auto; max-width: 100%; }
+.git-row-mark { flex: none; width: 14px; text-align: center; font-size: var(--fs-11); font-weight: 700; color: var(--status-working); }
+.git-row:is([data-change="added"], [data-change="untracked"]) .git-row-mark { color: var(--status-done); }
+.git-row[data-change="deleted"] .git-row-mark { color: var(--muted-foreground); }
+.git-row[data-change="renamed"] .git-row-mark { color: var(--tone-video); }
+.git-row[data-change="conflict"] :is(.git-row-mark, .git-row-name) { color: var(--destructive); }
+.git-row:not([data-kind="file"]) > div { flex: 1; min-width: 0; display: flex; }
+.git-row-head { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; height: 100%; padding: 0 8px 0 4px; border-radius: 6px; text-align: left; outline: none; }
+.git-row-head:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
+.git-row-head:hover { background: var(--accent); }
+.git-row-head > svg:first-child { flex: none; width: 12px; height: 12px; color: var(--muted-foreground); transition: rotate .18s ease-out; }
+.git-row-head[aria-expanded="true"] > svg:first-child { rotate: 90deg; }
+.git-row-head > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; direction: rtl; unicode-bidi: plaintext; }
+.git-row[data-kind="group"] .git-row-head { font-weight: 650; }
+.git-row[data-kind="folder"] .git-row-head { padding-left: 11px; font-size: var(--fs-11); color: var(--muted-foreground); }
+.git-row-head > b { flex: none; margin-left: 2px; font-size: var(--fs-11); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.git-list-empty { padding: 16px 12px; text-align: center; color: var(--muted-foreground); }
+.git-side-note { flex: none; padding: 7px 12px; border-top: 1px solid var(--border); font-size: var(--fs-11); line-height: 1.5; color: var(--muted-foreground); word-break: keep-all; }
+.git-side-note[data-tone="error"] { color: var(--destructive); }
+
+/* 고른 파일 */
+.git-file { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container: git-file / inline-size; }
+.git-file-head { flex: none; display: flex; align-items: center; gap: 8px; height: calc(var(--fs-12) + 26px); padding: 0 8px 0 14px; border-bottom: 1px solid var(--border); }
+.git-file-head > .files-icon { flex: none; }
+.git-file-name { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 7px; overflow: hidden; white-space: nowrap; line-height: 1.5; }
+.git-file-name > strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-13); font-weight: 600; }
+.git-file-name > small { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-11); color: var(--muted-foreground); }
+.git-tag { flex: none; padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--stale) 15%, transparent); font-size: var(--fs-10); font-weight: 600; line-height: 1.6; color: var(--stale); }
+.git-file-count { flex: none; font-size: var(--fs-11); font-variant-numeric: tabular-nums; color: var(--muted-foreground); white-space: nowrap; }
+.git-file-tools { flex: none; display: flex; align-items: center; gap: 3px; margin-left: auto; }
+.git-file-tools > [data-slot="button"] { width: 26px; height: 26px; border-radius: var(--radius-control); color: var(--muted-foreground); }
+.git-file-tools > [data-slot="button"]:is(:hover, [aria-expanded="true"]) { color: var(--foreground); }
+.git-file-tools > [data-slot="button"] > svg { width: 15px; height: 15px; }
+.git-file-tools > .files-segment { margin: 0 4px; }
+.git-file-tools > .files-segment button[aria-disabled] { opacity: .4; }
+.git-file-body { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.git-look-menu { max-height: calc(100dvh - 8px); overflow-y: auto; }
+@container git-file (width < 520px) { .git-file-name > small, .git-tag { display: none; } }
+@container git-file (width < 400px) { .git-file-count { display: none; } }
+
+/* 비교할 글이 없는 파일 */
+.git-pair { display: flex; align-items: center; gap: 12px; max-width: 100%; margin-top: 14px; }
+.git-pair > svg { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+.git-pair > div { min-width: 120px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--muted) 46%, var(--background)); }
+.git-pair dt { font-size: var(--fs-11); color: var(--muted-foreground); }
+.git-pair dd { margin-top: 3px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; user-select: text; }
+.git-pictures { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border); animation: git-in .16s ease-out; }
+.git-pictures > figure { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--background); }
+.git-pictures figcaption { flex: none; display: flex; align-items: baseline; gap: 8px; padding: 7px 14px; font-size: var(--fs-11); white-space: nowrap; overflow: hidden; }
+.git-pictures figcaption > strong { font-weight: 600; }
+.git-pictures figcaption > span { overflow: hidden; text-overflow: ellipsis; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.git-picture { flex: 1; min-height: 0; display: grid; place-items: center; padding: 12px; }
+.git-picture > img { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; border-radius: 3px; --square: color-mix(in srgb, var(--foreground) 9%, var(--background));
+  background: conic-gradient(var(--square) 25%, var(--background) 0 50%, var(--square) 0 75%, var(--background) 0) 0 0 / 16px 16px; box-shadow: 0 0 0 1px var(--border); animation: git-in .16s ease-out; }
+.git-picture > span { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--muted-foreground); }
+.git-picture > span > svg { width: 26px; height: 26px; stroke-width: 1.4px; }
+@container git-file (width < 520px) { .git-pictures { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .git-chip, .git-menu, .git-menu[data-state="closed"], .git-place, .git-start, .git-notice, .git-layout, .git-pictures, .git-picture > img, .git-chip[data-kind="bots"] > i { animation: none; }
+  .git-wait { animation-duration: 0s; }
+  .git-chip > .git-chip-open, .git-row-head > svg:first-child, .git-place-open, .git-place-drop { transition: none; }
+}

@@ -172,7 +172,7 @@ function viewOf(editor: Editor) {
 }
 
 /** 키의 글자. 한글 입력 상태에서 Ctrl과 함께 누르면 key가 자모일 수 있어 자리(code)로 읽는다. */
-const letterOf = (event: KeyboardEvent) => (/^[a-z]$/i.test(event.key) ? event.key.toLowerCase() : /^Key[A-Z]$/.test(event.code) ? event.code.slice(3).toLowerCase() : "");
+export const letterOf = (event: KeyboardEvent) => (/^[a-z]$/i.test(event.key) ? event.key.toLowerCase() : /^Key[A-Z]$/.test(event.code) ? event.code.slice(3).toLowerCase() : "");
 
 export type NoteFindController = ReturnType<typeof useNoteFind>;
 
@@ -409,7 +409,7 @@ export function useNoteFind({ mode, editor, sourceRef, scrollRef, body }: {
   };
 }
 
-function FindButton({ icon: Icon, label, keys, onClick, disabled, pressed, className }: {
+export function FindButton({ icon: Icon, label, keys, onClick, disabled, pressed, className }: {
   icon: LucideIcon; label: string; keys?: string; onClick: () => void; disabled?: boolean; pressed?: boolean; className?: string;
 }) {
   return <Tooltip>

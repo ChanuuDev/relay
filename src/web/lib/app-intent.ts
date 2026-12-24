@@ -21,6 +21,8 @@ export type Intents = {
   messenger: { room: string };
   bots: { act: "bot"; id: string; tab?: "settings" | "soul" | "memory" | "skills" | "materials" | "connectors" | "schedules" } | { act: "skills"; name?: string };
   files: { path: string; select?: string };
+  /** path는 저장소나 그 안의 폴더·파일, file은 고를 파일의 절대 경로다. */
+  git: { path: string; file?: string };
   sketch: { channel: string };
   viewer: { entry: FileEntry; around: FileEntry[] };
   settings: { anchor: string };

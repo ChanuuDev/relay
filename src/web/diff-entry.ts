@@ -1,6 +1,6 @@
 import { RangeSetBuilder, StateEffect, StateField, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, GutterMarker, gutter, type DecorationSet } from "@codemirror/view";
-import { lineMapsOf, setLineMaps, type DiffViewerHost } from "../vendor/ide-diff/viewer";
+import { lineMapsOf, revealFold, setLineMaps, type DiffViewerHost } from "../vendor/ide-diff/viewer";
 
 /* 비교·병합 화면 묶음(/diff.js). 처음 비교할 때만 받는다(lib/diff.ts). app.js에는 이 파일의 타입만 들어간다.
    CodeMirror의 CSS는 고친 style-mod(src/vendor/style-mod)로 넣으므로 반드시 scripts/build-web.ts의 DIFF_PLUGIN과 함께 묶는다. */
@@ -104,3 +104,26 @@ export function pickGutter(side: 0 | 1 | "unified", model: PickModel): Extension
 }
 /** 고른 것이 바뀌었을 때 상자만 다시 그린다. */
 export const redrawPicks = (viewer: DiffViewerHost) => { for (const view of viewer.getEditors()) view.dispatch({ effects: redraw.of(null) }); };
+
+/** 칸의 이름(화면 읽기 프로그램) */
+export const paneLabel = (label: string): Extension => EditorView.contentAttributes.of({ "aria-label": label });
+
+/* 찾기. 막대는 git-find.tsx가 그리고, 여기서는 찾은 곳을 칠하고 그 자리로 간다. */
+type Spot = { from: number; to: number };
+const setFound = StateEffect.define<{ matches: readonly Spot[]; at: number }>();
+const spotMark = Decoration.mark({ class: "note-find-match" }), hereMark = Decoration.mark({ class: "note-find-match note-find-current" });
+export const findMarks: Extension = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(value, tr) {
+    for (const effect of tr.effects) if (effect.is(setFound)) return Decoration.set(effect.value.matches.map(({ from, to }, i) => (i === effect.value.at ? hereMark : spotMark).range(from, to)));
+    return tr.docChanged ? value.map(tr.changes) : value;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+/** 찾은 곳을 칠한다. go면 at번째를 고르고, 접힌 줄에 가려졌으면 펴서 보인다. */
+export function showFound(view: EditorView, matches: readonly Spot[], at: number, go: boolean) {
+  const here = go ? matches[at] : undefined, effects: StateEffect<unknown>[] = [setFound.of({ matches, at })];
+  if (!here) { view.dispatch({ effects }); return; }
+  revealFold(view, here.from);
+  view.dispatch({ effects: [...effects, EditorView.scrollIntoView(here.from, { y: "center" })], selection: { anchor: here.from, head: here.to } });
+}

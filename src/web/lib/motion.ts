@@ -97,6 +97,16 @@ export function pulse(el: HTMLElement | null | undefined) {
 /** 트윈으로 남은 인라인 스타일을 치운다. */
 export function resetMotion(el: Target) { if (el) gsap.set(el, { clearProps: CLEAR }); }
 
+/** 이미 가 있는 스크롤을 from에서부터 미끄러져 오게 보인다. 너무 멀면 글이 흐려져 따라갈 수 없으므로 바로 옮긴다. 손으로 굴리면 그 자리에서 멈춘다. */
+export function glideScroll(el: HTMLElement, from: number) {
+  const to = el.scrollTop;
+  if (reduced() || Math.abs(to - from) < 2 || Math.abs(to - from) > el.clientHeight * 3) return;
+  const stop = () => stopGlide(el), clean = () => el.removeEventListener("wheel", stop);
+  el.addEventListener("wheel", stop, { passive: true });
+  gsap.fromTo(el, { scrollTop: from }, { scrollTop: to, duration: dur("base"), ease: EASE.move, onComplete: clean, onInterrupt: clean });
+}
+export const stopGlide = (el: HTMLElement) => gsap.killTweensOf(el, "scrollTop");
+
 // ── 창(§3-A) ──────────────────────────────────────────────
 
 const frames = new Map<string, HTMLElement>();
