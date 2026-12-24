@@ -5,6 +5,7 @@ import { say } from "../../lib/feedback";
 import { changeAt, insideRepo, nameOf, useGit, useGitLog, WORK, type GitFile, type GitStatus, type RepoRef } from "../../lib/git";
 import { stepFile } from "../../lib/git-rows";
 import { useGoing } from "../../lib/git-run";
+import { useSync } from "../../lib/git-sync";
 import { filesState, pickFiles, pickLines, picksOf, useChosen, useWorkCare } from "../../lib/git-work";
 import { usePcOf } from "../../lib/pcs";
 import { GitCommitSheet, GitRepoInfo, GitScreens, type GitPhone } from "../../mobile/screens/git";
@@ -66,7 +67,7 @@ export function GitChanges({ repo, status, readAt, stale, old, focused, phone }:
   const chosen = useChosen(repo.path), doing = useGoing(repo.path) !== null, barred = noCommit(status, old, usePcOf(repo.path)), picks = picksOf(chosen, files);
   const discard = useDiscard(repo.path, status, (lines) => { if (lines) pane.current?.focus(); else list.current?.focus({ preventScroll: true }); });
   const workOn = (own: readonly GitFile[]): Work | null => { const able = discardable(own); return barred ? null : { state: filesState(chosen, own), pick: (on) => pickFiles(repo.path, own, on), discard: doing || !able.length ? null : () => discard.ask({ files: able }) }; };
-  const headMenu = useItemMenu((row: Head) => { const work = workOn(row.files); return work ? groupItems(work) : []; });
+  const sync = useSync(repo.path), headMenu = useItemMenu((row: Head) => { const work = workOn(row.files); return work ? groupItems(work, row.kind === "group" && status.remotes !== undefined && !doing ? () => sync.ask({ kind: "stash" }) : null) : []; });
   const boxes: Boxes | null = barred ? null : { state: (own) => filesState(chosen, own), set: (own, on) => pickFiles(repo.path, own, on), onMenu: headMenu.open };
   const picked = shown && !barred ? filesState(chosen, [shown]) : null, picking: LinePicking | null = shown && picked ? {
     state: picked, part: chosen.lines[shown.file], onPick: (next, changes, seen) => pickLines(repo.path, shown, { head: status.repo.head, ...seen }, changes, next),
@@ -86,7 +87,7 @@ export function GitChanges({ repo, status, readAt, stale, old, focused, phone }:
       {stale && <p className="git-side-note" role="status" data-tone="error">새로 읽지 못했습니다. {stale.message}</p>}
       {barred ? <p className="git-side-note">{barred}</p>
         : mobile ? <GitCommitSheet count={picks.length ? countOf(picks) : "고른 파일 없음"}>{(layout, close) => <CommitBox repo={repo.path} status={status} picks={picks} onSend={close} layout={layout} />}</GitCommitSheet>
-        : <CommitBox repo={repo.path} status={status} picks={picks} layout={({ field, count, commit }) => <section className="git-write" aria-label="커밋">{field}<footer><span>{count}</span>{commit()}</footer></section>} />}
+        : <CommitBox repo={repo.path} status={status} picks={picks} layout={({ field, count, commit, push }) => <section className="git-write" aria-label="커밋">{field}<footer><span>{count}</span>{push()}{commit()}</footer></section>} />}
     </div>;
   const compare = shown && <GitFilePane ref={pane} repo={repo.path} file={shown} versions={{ before: status.repo.head, after: WORK }} names={["커밋된 파일", "지금 파일"]} start={start} picking={picking} onStep={step} onMenu={menu.open} actions={phone && itemsOf(shown, find)} />;
   return <>

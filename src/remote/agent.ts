@@ -74,7 +74,7 @@ function inputOf(job: AgentJob, url: URL): { query: Record<string, string>; body
 
 /** 저장소 요청. 로컬 서버와 같은 API로 처리한다. */
 async function gitJob(job: AgentJob, url: URL, git: GitService): Promise<Response> {
-  const { query, body } = inputOf(job, url), result = await serveGit(git, job.method, url.pathname, query, body, job.headers["if-none-match"] ?? null);
+  const { query, body } = inputOf(job, url), result = await serveGit(git, job.method, url.pathname, query, body, job.headers["if-none-match"] ?? null, "relay");
   if (!result) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
   return gitResponse(result, HEADERS);
 }

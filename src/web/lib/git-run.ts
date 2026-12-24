@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
-import type { GitAction, GitRun } from "@relay/core";
+import type { GitAction, GitRun, GitRunError } from "@relay/core";
 import { say, type Toast } from "./feedback";
 import { askGit, GitError, gitUrl, pathKey, reloadRepo } from "./git";
 import { shortId } from "./git-log";
@@ -18,6 +18,8 @@ export type Follow = {
   error: Error | null;
   /** 연결이 끊겨 다시 묻고 있다 */
   cut: boolean;
+  /** 같은 일을 다시 부탁한다. 화면을 다시 열어 따라가기만 하는 실행이면 무엇을 부탁했는지 모르므로 null이다. */
+  retry: ((next?: Toast["action"]) => void) | null;
 };
 export const useGitRuns = create<{ repos: Readonly<Record<string, Follow>> }>(() => ({ repos: {} }));
 
@@ -57,20 +59,44 @@ async function look(repo: string, id: string): Promise<GitRun> {
 
 // ── 따라가기 ──
 
+/** 잘 끝났을 때 할 일. fresh는 저장소를 새로 읽고 나면 풀린다. */
+export type Done = (run: GitRun, fresh: Promise<void>) => void;
+/** 안 됐을 때 이어서 할 일을 스스로 보이면(합칠 방법을 묻는 창) true를 준다. 그러면 창의 카드를 띄우지 않는다. 커밋은 됐지만 보내지 못한 때에도 부른다. */
+export type Failed = (error: GitRunError) => boolean;
 /** 끝나면 한 번 할 일. 연결이 끊겼다가 나중에 끝난 것을 알게 돼도 그때 한다. */
-const after = new Map<string, (run: GitRun) => void>();
-const DONE: Partial<Record<GitAction["do"], string>> = { commit: "커밋했습니다.", discard: "변경을 되돌렸습니다.", restore: "되돌린 내용을 되살렸습니다." };
-/** 끝난 일을 알린다. 일부만 됐거나 알아 둘 것이 있으면 그 말을 대신 보인다. */
-export const announce = (run: GitRun, text = run.commit ? `커밋했습니다 · ${shortId(run.commit)}` : DONE[run.action] ?? "끝났습니다.", action?: Toast["action"]) => say(run.note ?? text, run.note ? "note" : "done", action);
+const after = new Map<string, { done: Done; failed: Failed | undefined; next: Toast["action"] }>();
 
-async function track(client: QueryClient, repo: string, { id, action }: Pick<GitRun, "id" | "action">, start: () => Promise<GitRun>): Promise<void> {
+/** 끝난 일을 한 줄로 */
+function doneText({ action, about, commit, count }: GitRun): string {
+  const made = commit && shortId(commit);
+  switch (action) {
+    case "commit": return made ? `커밋했습니다 · ${made}` : "커밋했습니다.";
+    case "discard": return "변경을 되돌렸습니다.";
+    case "restore": return "되돌린 내용을 되살렸습니다.";
+    case "fetch": return "원격을 새로 확인했습니다.";
+    case "pull": return count ? `커밋 ${count.toLocaleString()}개를 가져왔습니다.` : "가져올 커밋이 없습니다. 이미 원격과 같습니다.";
+    case "push": return count ? `커밋 ${count.toLocaleString()}개를 보냈습니다.` : count === 0 ? "보낼 커밋이 없습니다. 이미 원격에 있습니다." : `${about} 브랜치를 보냈습니다.`;
+    case "switch": return `${about} 브랜치로 옮겼습니다.${made ? ` 있던 커밋(${made})은 어느 브랜치에도 없습니다.` : ""}`;
+    case "branch": return `${about} 브랜치를 만들었습니다.`;
+    case "branch-rename": return `브랜치의 이름을 바꿨습니다 · ${about}`;
+    case "branch-delete": return `${about} 브랜치를 지웠습니다.${made ? ` 마지막 커밋은 ${made}입니다.` : ""}`;
+    case "stash": return "변경을 스태시에 넣었습니다.";
+    case "stash-apply": return "스태시를 꺼냈습니다.";
+    case "stash-drop": return "스태시를 버렸습니다.";
+    default: return "끝났습니다.";
+  }
+}
+/** 끝난 일을 알린다. 일부만 됐거나 알아 둘 것이 있으면 그 말을 대신 보인다. 시작할 때 이어서 할 일을 정해 두었으면(스태시에 넣은 변경 꺼내기) action보다 그것이 먼저다. */
+export const announce = (run: GitRun, text = doneText(run), action?: Toast["action"]) => say(run.note ?? text, run.note ? "note" : "done", after.get(run.id)?.next ?? action);
+
+async function track(client: QueryClient, repo: string, { id, action }: Pick<GitRun, "id" | "action">, start: () => Promise<GitRun>, retry: Follow["retry"] = null): Promise<void> {
   const key = pathKey(repo);
   const put = (next: Partial<Follow> | null) => useGitRuns.setState(({ repos }) => {
     const { [key]: now, ...others } = repos;
     return now?.id !== id ? {} : { repos: next ? { ...others, [key]: { ...now, ...next } } : others };
   });
   const onCut = () => put({ cut: true });
-  useGitRuns.setState(({ repos }) => ({ repos: { ...repos, [key]: { id, action, begun: Date.now(), run: null, error: null, cut: false } } }));
+  useGitRuns.setState(({ repos }) => ({ repos: { ...repos, [key]: { id, action, begun: Date.now(), run: null, error: null, cut: false, retry } } }));
   try {
     let run = await reach(start, true, onCut);
     for (let gap = 300; run.state === "running"; gap = Math.min(gap * 1.4, 2_000)) {
@@ -78,23 +104,25 @@ async function track(client: QueryClient, repo: string, { id, action }: Pick<Git
       await pause(gap);
       run = await reach(() => look(repo, id), false, onCut);
     }
-    const then = after.get(id) ?? announce;
-    after.delete(id);
-    // 잘 끝났으면 알림으로, 실패했으면 창의 카드로 알린다.
-    put(run.state === "failed" ? { run, cut: false } : null);
-    if (run.state === "done") then(run); else if (run.state === "cancelled") say("멈췄습니다.");
+    const { done, failed } = after.get(id) ?? { done: (run: GitRun) => announce(run), failed: undefined }, trouble = run.state === "failed" ? run.error : run.unsent;
+    // 잘 끝났으면 알림으로, 안 된 것이 있으면 창의 카드로 알린다.
+    put(trouble && !failed?.(trouble) ? { run, cut: false } : null);
+    const fresh = reloadRepo(client, repo);
+    if (run.state === "done") done(run, fresh); else if (run.state === "cancelled") say("멈췄습니다.");
+    void fresh.finally(() => after.delete(id));
   } catch (error) {
     if (!cutOff(error)) after.delete(id);
     put({ error: error as Error, cut: false });
-  } finally { void reloadRepo(client, repo); }
+    void reloadRepo(client, repo);
+  }
 }
 
-/** 일을 하나 부탁한다. 끝나면 done을 부른다. 이미 도는 일이 있으면 시작하지 않는다. */
-export function act(client: QueryClient, repo: string, action: GitAction, done: (run: GitRun) => void = announce) {
+/** 일을 하나 부탁한다. 잘 끝나면 done을, 안 됐으면 failed를 부른다. next는 끝난 뒤의 알림에 둘 단추다. 이미 도는 일이 있으면 시작하지 않는다. */
+export function act(client: QueryClient, repo: string, action: GitAction, done: Done = (run) => announce(run), failed?: Failed, next?: Toast["action"]) {
   if (going(useGitRuns.getState().repos[pathKey(repo)])) { say("다른 Git 작업이 끝난 뒤 다시 시도해 주세요."); return; }
   const id = typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  after.set(id, done);
-  void track(client, repo, { id, action: action.do }, () => send("runs", { path: repo, id, action }));
+  after.set(id, { done, failed, next });
+  void track(client, repo, { id, action: action.do }, () => send("runs", { path: repo, id, action }), (then = next) => act(client, repo, action, done, failed, then));
 }
 /** 이미 도는 실행을 따라간다. 화면을 다시 열었거나, 연결이 끊겨 끝을 보지 못했을 때다. */
 export const resume = (client: QueryClient, repo: string, run: Pick<GitRun, "id" | "action">) => void track(client, repo, run, () => look(repo, run.id));

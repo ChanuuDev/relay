@@ -26,7 +26,7 @@ describe("커밋의 이름표", () => {
   test("원격과 얼마나 다른지 풀어 쓴다", () => {
     expect(aboutRef(ref("branch", "main", 1))).toBe("원격과 이어지지 않은 브랜치");
     expect(aboutRef(ref("branch", "main", 1, { upstream: "origin/main", ahead: 2, behind: 1 }))).toBe("origin/main보다 1개 뒤, 2개 앞");
-    expect(aboutRef(ref("branch", "main", 1, { upstream: "origin/main", gone: true, elsewhere: true }))).toBe("원격 브랜치(origin/main)가 지워졌습니다 · 다른 작업 폴더(worktree)에 열려 있습니다");
+    expect(aboutRef(ref("branch", "main", 1, { upstream: "origin/main", gone: true, elsewhere: true }))).toBe("원격 브랜치(origin/main)가 없습니다 · 다른 작업 폴더(worktree)에 열려 있습니다");
   });
 });
 

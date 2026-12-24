@@ -45,7 +45,9 @@ export interface GitStatus {
   /** 자르기 전의 수. files보다 크면 앞부분만 온 것이다. */
   total: number;
   stashes: number;
-  /** 이 저장소의 폴더에서 지금 일하고 있는 봇의 이름. 커밋이나 되돌리기를 하기 전에 한 번 묻는다. */
+  /** 원격의 이름. 브랜치와 원격을 다루기 전의 Relay(3.29까지)는 보내지 않는다. */
+  remotes?: string[];
+  /** 이 저장소의 폴더에서 지금 일하고 있는 봇의 이름. 작업 파일을 바꾸거나 커밋하기 전에 한 번 묻는다. */
   bots: string[];
   /** git이 걸린 시간(ms). 화면이 다음에 물을 때를 정한다. ETag에는 넣지 않는다. */
   took: number;
@@ -104,8 +106,10 @@ export interface GitCommitDetail {
   base: string | null;
   files: GitCommitFile[]; total: number;
 }
-/** 브랜치·원격 브랜치·태그와 원격의 이름 */
-export interface GitBranches { refs: GitRef[]; head: string | null; remotes: string[] }
+/** 브랜치·원격 브랜치·태그와 원격의 이름. fetchedAt은 원격을 마지막으로 확인한 때(ms)다. */
+export interface GitBranches { refs: GitRef[]; head: string | null; remotes: string[]; fetchedAt?: number }
+/** 브랜치에 쓸 수 없는 이름인지. git의 규칙(git check-ref-format)을 옮겼다. */
+export const badBranchName = (name: string): boolean => !name || name.length > 250 || name === "@" || name === "HEAD" || /^[-/]|[/.]$|\/\/|\.\.|@\{|[\0-\x20\x7f~^:?*[\\]|(?:^|\/)\.|\.lock(?:\/|$)/.test(name);
 export interface GitStash { /** 스태시 커밋의 해시 */ id: string; index: number; subject: string; time: number }
 
 /** 충돌한 파일. mine은 늘 내 변경, theirs는 받은 변경이다(리베이스에서 git의 2번·3번이 뒤바뀌는 것은 서버가 바로잡는다). */
@@ -123,12 +127,17 @@ export type GitAction =
   | { do: "restore"; discard: string }
   | { do: "fetch" }
   | { do: "pull"; how: "ff" | "merge" | "rebase" }
-  | { do: "push"; /** 업스트림이 없고 스스로 정할 수 없을 때 사람이 고른 원격 */ remote?: string }
-  | { do: "switch"; branch: string; /** 새로 만들 때 갈라질 커밋 */ start?: string; remote?: boolean }
+  /** 보낼 곳은 서버가 정한다. 정할 수 없으면(GIT_TARGET) 사람이 고른 원격과 그 원격에서 쓸 브랜치 이름을 준다. */
+  | { do: "push"; remote?: string; branch?: string }
+  /** start나 track을 주면 새로 만들어 옮긴다. start는 갈라질 커밋, track은 따라갈 원격 브랜치(origin/이름)다. */
+  | { do: "switch"; branch: string; start?: string; track?: string }
+  /** 옮기지 않고 만들기만 한다 */
+  | { do: "branch"; branch: string; start: string }
   | { do: "branch-rename"; branch: string; name: string }
   | { do: "branch-delete"; branch: string; force: boolean }
   | { do: "stash"; message: string; untracked: boolean }
-  | { do: "stash-apply" | "stash-drop"; stash: string; keep?: boolean }
+  | { do: "stash-apply"; stash: string; /** 꺼낸 뒤에도 스태시를 남긴다 */ keep?: boolean }
+  | { do: "stash-drop"; stash: string }
   | { do: "merge" | "rebase"; branch: string }
   | { do: "cherry-pick" | "revert"; commits: string[] }
   | { do: "resolve"; file: string; stamp: string; how: "text" | "mine" | "theirs" | "delete"; text?: string }
@@ -137,29 +146,36 @@ export type GitAction =
 export const GIT_ERRORS = {
   GIT_MISSING: "이 PC에 Git이 설치돼 있지 않습니다.", GIT_NOT_REPO: "Git 저장소가 아닙니다.", GIT_UNSAFE: "이 폴더의 소유자가 달라 Git이 열지 않습니다.",
   GIT_BUSY: "다른 Git 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.", GIT_CHANGED: "그 사이 내용이 바뀌었습니다. 다시 확인해 주세요.", GIT_NOTHING: "커밋할 내용이 없습니다.",
-  GIT_IDENTITY: "커밋에 적을 이름과 이메일이 정해져 있지 않습니다.", GIT_HOOK: "저장소의 훅이 커밋을 막았습니다.", GIT_AUTH: "원격 저장소에 로그인하지 못했습니다.",
+  GIT_IDENTITY: "커밋에 적을 이름과 이메일이 정해져 있지 않습니다.", GIT_HOOK: "저장소의 훅이 막았습니다.",
+  GIT_AUTH: "원격 저장소에 로그인하지 못했습니다.", GIT_OFFLINE: "원격 저장소에 연결하지 못했습니다.", GIT_REFUSED: "원격 저장소가 받지 않았습니다.",
   GIT_REJECTED: "원격에 새 커밋이 있어 보내지 못했습니다. 먼저 가져와 주세요.", GIT_DIVERGED: "내 커밋과 원격의 커밋이 갈라졌습니다. 합칠 방법을 골라 주세요.",
-  GIT_UNMERGED: "아직 합치지 않은 커밋이 있는 브랜치입니다.",
+  GIT_TARGET: "이 브랜치를 어디로 보낼지 정할 수 없습니다. 보낼 곳을 골라 주세요.",
+  GIT_UNMERGED: "아직 합치지 않은 커밋이 있는 브랜치입니다.", GIT_EXISTS: "같은 이름의 브랜치가 이미 있습니다.",
   GIT_DIRTY: "커밋하지 않은 변경이 덮이게 됩니다. 커밋하거나 스태시에 넣은 뒤 다시 시도해 주세요.", GIT_CONFLICT: "충돌이 있습니다. 풀고 나서 계속해 주세요.",
   GIT_GONE: "되살릴 내용이 남아 있지 않습니다. 되돌린 기록은 Relay를 다시 켜면 사라집니다.",
   GIT_TIMEOUT: "Git이 제때 끝나지 않아 멈췄습니다.", GIT_CANCELLED: "멈췄습니다.", GIT_FAILED: "Git이 일을 끝내지 못했습니다.",
 } as const;
 export type GitErrorCode = keyof typeof GIT_ERRORS;
 
+/** code는 GitErrorCode이거나 요청을 거절한 다른 코드다. detail은 git이 낸 말 가운데 까닭이 적힌 줄, files는 그 사이 바뀌었거나 덮일 파일이다. */
+export interface GitRunError { code: string; message: string; detail?: string; files?: string[] }
 /** 쓰기는 모두 실행 하나로 남는다. 화면은 id를 스스로 만들어 보내고, 같은 id를 다시 보내면 같은 실행을 돌려받는다. */
 export interface GitRun {
-  id: string; path: string; action: GitAction["do"]; /** 무엇에 대한 일인지 한 줄로: 커밋 글의 첫 줄, 되돌린 파일 */ about: string;
+  id: string; path: string; action: GitAction["do"]; /** 무엇에 대한 일인지 한 줄로: 커밋 글의 첫 줄, 되돌린 파일, 브랜치의 이름 */ about: string;
   state: "running" | "done" | "failed" | "cancelled";
   startedAt: number; endedAt: number | null;
   /** git과 훅이 낸 글의 끝부분(64KB까지, 목록에서는 4KB까지) */
   output: string;
-  /** code는 GitErrorCode이거나 요청을 거절한 다른 코드다. detail은 git이 낸 마지막 말, files는 그 사이 바뀐 파일이다. */
-  error: { code: string; message: string; detail?: string; files?: string[] } | null;
-  /** 만든 커밋 */
+  error: GitRunError | null;
+  /** 만든 커밋, 가져와서 옮겨 간 커밋, 지운 브랜치의 마지막 커밋, 넣은 스태시, 옮기며 두고 온 커밋(어느 브랜치에도 없을 때만) */
   commit?: string;
+  /** 가져오거나 보낸 커밋의 수 */
+  count?: number;
+  /** 「커밋하고 보내기」에서 커밋은 됐지만 보내지 못한 까닭 */
+  unsent?: GitRunError;
   /** 되돌리기: 다시 살릴 때 쓰는 번호. 되살리기: 모두 되살린 번호(일부만 되살렸으면 없다) */
   discard?: string;
-  /** 일은 됐지만 알릴 것(커밋은 됐고 보내기는 거절됨 등) */
+  /** 일은 됐지만 알릴 것 */
   note?: string;
 }
 

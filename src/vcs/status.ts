@@ -1,8 +1,8 @@
 import { copyFile, lstat, rm } from "node:fs/promises";
 import path from "node:path";
 import { GIT_MAX_FILES, type GitFile, type GitStatus } from "@relay/core";
-import { gitText, LITERAL } from "./git";
-import { describe, type Repo } from "./repo";
+import { git, gitText, LITERAL } from "./git";
+import { describe, remotesOf, type Repo } from "./repo";
 
 /* 지금 커밋(HEAD)과 작업 파일의 차이 하나로 보이는 변경 목록. 스테이징한 것과 아닌 것을 나누지 않는다. */
 
@@ -66,11 +66,21 @@ export async function stampOf(repo: Repo, file: string): Promise<string> {
   try { const found = await lstat(path.join(repo.root, file)); return found.isDirectory() ? "dir" : `${found.size}-${Math.round(found.mtimeMs)}`; } catch { return "-"; }
 }
 
+/** 원격 브랜치와의 차이. git은 첫 커밋 전이거나 원격 브랜치가 없으면 알려 주지 않아, 그때만 따로 본다. */
+async function upstreamOf({ root }: Repo, { head, upstream }: ParsedStatus, signal?: AbortSignal): Promise<GitStatus["upstream"]> {
+  if (!upstream?.gone) return upstream;
+  // 빈 저장소를 복제한 뒤 다른 곳에서 먼저 보냈으면 그 커밋이 모두 가져올 것이다.
+  const theirs = head ? null : await git(root, ["rev-list", "--count", "@{upstream}"], { signal });
+  if (theirs?.code === 0) return { name: upstream.name, ahead: 0, behind: Number(theirs.out.toString("utf8")) };
+  // 원격 브랜치가 하나도 없으면 지워진 것이 아니라 아직 아무것도 보내지 않은 것이다.
+  return (await git(root, ["for-each-ref", "--count=1", "refs/remotes"], { signal })).out.length ? upstream : null;
+}
+
 /** bots는 이 저장소에서 지금 일하는 봇의 이름이다. git이 아니라 부른 쪽(api.ts)이 안다. */
 export async function readStatus(repo: Repo, signal?: AbortSignal, bots: string[] = []): Promise<GitStatus> {
-  const from = performance.now();
+  const from = performance.now(), remotes = await remotesOf(repo, signal);
   const parsed = parseStatus(await gitText(repo.root, ["status", "--porcelain=v2", "-z", "--branch", "--show-stash", "--untracked-files=all", "--find-renames"], { signal }));
   const rows = (parsed.head ? await pairRenames(repo, parsed.rows, signal) : parsed.rows).sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)), shown = rows.slice(0, GIT_MAX_FILES), files: GitFile[] = [];
   for (let i = 0; i < shown.length; i += 64) files.push(...await Promise.all(shown.slice(i, i + 64).map(async (row) => ({ ...row, stamp: await stampOf(repo, row.file) }))));
-  return { repo: describe(repo, parsed.head, parsed.branch), upstream: parsed.upstream, files, total: rows.length, stashes: parsed.stashes, bots, took: Math.round(performance.now() - from) };
+  return { repo: describe(repo, parsed.head, parsed.branch), upstream: await upstreamOf(repo, parsed, signal), files, total: rows.length, stashes: parsed.stashes, remotes, bots, took: Math.round(performance.now() - from) };
 }

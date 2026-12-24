@@ -423,15 +423,17 @@ export function spinIn(el: Target) {
 
 /** 위에서 아래로 펼친다. 바깥(el)은 높이만 0→auto로 늘리고 안쪽(첫 자식)은 제 높이를 지켜, 윗줄부터 드러난다.
  *  안쪽을 아래 정렬한 채 그 높이를 줄이면 아랫부분만 잘려 보이고 패딩만큼 튀어나온다. 불투명도는 안쪽에 준다:
- *  바깥이 반투명하면 그 안의 유리(backdrop-filter)가 뒤를 비추지 못한다. 접히는 중이면 지금 높이에서 이어 펼친다. */
-export function expandHeight(el: HTMLElement | null) {
+ *  바깥이 반투명하면 그 안의 유리(backdrop-filter)가 뒤를 비추지 못한다. 접히는 중이면 지금 높이에서 이어 펼친다.
+ *  scroller를 주면 펴진 것이 그 아래로 넘치지 않게 목록을 함께 넘긴다. */
+export function expandHeight(el: HTMLElement | null, scroller?: HTMLElement | null) {
   if (!el) return;
   const content = el.firstElementChild;
   const running = gsap.isTweening(el);
+  const follow = scroller ? () => { const over = el.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom; if (over > 0) scroller.scrollTop += over; } : undefined;
   gsap.killTweensOf([el, content]);
-  if (reduced()) { gsap.set([el, content], { clearProps: "height,overflow,opacity,transform" }); return; }
+  if (reduced()) { gsap.set([el, content], { clearProps: "height,overflow,opacity,transform" }); follow?.(); return; }
   gsap.fromTo(el, { height: running ? el.offsetHeight : 0, overflow: "hidden" },
-    { height: "auto", duration: dur("base"), ease: EASE.move, clearProps: "height,overflow" });
+    { height: "auto", duration: dur("base"), ease: EASE.move, clearProps: "height,overflow", ...(follow ? { onUpdate: follow } : {}) });
   if (!content) return;
   const shown = { opacity: 1, y: 0, duration: dur("base"), ease: EASE.enter, clearProps: "opacity,transform" };
   if (running) gsap.to(content, shown); else gsap.fromTo(content, { opacity: 0, y: -6 }, shown);

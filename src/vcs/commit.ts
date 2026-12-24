@@ -4,17 +4,18 @@ import path from "node:path";
 import { applySelection, type GitAction } from "@relay/core";
 import { readContent, WORK } from "./content";
 import { git, gitError, gitFail, gitText, LITERAL } from "./git";
-import { headOf, stateOf, type Repo } from "./repo";
+import { hasHook, headOf, stateOf, type Repo } from "./repo";
 import { stampOf } from "./status";
 
 /*
  * 고른 파일과 고른 줄만 커밋한다. 지금 커밋(HEAD)에서 시작한 임시 색인에 고른 것만 올려 커밋하고, 끝난 뒤 진짜 색인에서 커밋한 경로만 맞춘다.
  * 그래서 고르지 않은 변경과 사용자가 미리 스테이징한 것이 그대로 남고, 훅은 고른 것만 본다. 도중에 멈추면 아무것도 바뀌지 않는다.
  */
-export interface Job { signal?: AbortSignal; /** 실행 기록에 남길 말과 git의 출력 */ say?: (text: string) => unknown }
+/** 일을 하는 동안 쓰는 것. 실행(runs.ts)이 signal과 say를 주고, api.ts가 ask를 더한다. */
+export interface Job { signal?: AbortSignal; /** 실행 기록에 남길 말과 git의 출력 */ say?: (text: string) => unknown; /** 이 PC 앞의 사람이 눌러, 로그인이나 서명의 암호를 창으로 물어도 된다 */ ask?: boolean }
 const COMMIT_MS = 30 * 60_000, HOOKS = ["pre-commit", "prepare-commit-msg", "commit-msg"];
 
-export async function commitPicks(repo: Repo, action: Extract<GitAction, { do: "commit" }>, { signal, say }: Job = {}): Promise<{ commit: string; note?: string }> {
+export async function commitPicks(repo: Repo, action: Extract<GitAction, { do: "commit" }>, { signal, say, ask }: Job = {}): Promise<{ commit: string; note?: string }> {
   if (stateOf(repo)) throw gitFail("GIT_CONFLICT");
   const before = await headOf(repo);
   if (before !== action.head || (action.amend && !before)) throw gitFail("GIT_CHANGED");
@@ -44,11 +45,8 @@ export async function commitPicks(repo: Repo, action: Extract<GitAction, { do: "
 
     await say?.("커밋을 만듭니다.\n");
     if (await headOf(repo) !== before) throw gitFail("GIT_CHANGED");
-    const made = await git(repo.root, ["commit", "-q", "--cleanup=whitespace", "-F", "-", ...(action.amend ? ["--amend"] : [])], { env, signal, long: true, ms: COMMIT_MS, input: action.message, onText: say });
-    if (made.code !== 0) {
-      const error = gitError(made), hooks = (await gitText(repo.root, ["rev-parse", "--path-format=absolute", "--git-path", "hooks"])).trim();
-      throw error.code === "GIT_FAILED" && HOOKS.some((name) => existsSync(path.join(hooks, name))) ? gitFail("GIT_HOOK", error.details) : error;
-    }
+    const made = await git(repo.root, ["commit", "-q", "--cleanup=whitespace", "-F", "-", ...(action.amend ? ["--amend"] : [])], { env, signal, ask, long: true, ms: COMMIT_MS, input: action.message, onText: say });
+    if (made.code !== 0) { const error = gitError(made); throw error.code === "GIT_FAILED" && await hasHook(repo, HOOKS) ? gitFail("GIT_HOOK", error.details) : error; }
     if (before && await yieldTo(repo, before, action.amend)) throw gitFail("GIT_CHANGED");
     const commit = (await headOf(repo))!, note = await settleIndex(repo, before, commit);
     return { commit, ...(note ? { note } : {}) };

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { api, shot, useFakeAgents } from "./chat-helpers";
-import { commitRow, count, edited, git, many, open, past, row, sample } from "./git-helpers";
+import { commitRow, count, edited, git, many, open, past, remote, row, sample } from "./git-helpers";
 import { appView, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, watchErrors } from "./mobile-helpers";
 import { useRelayServer } from "./web-helpers";
 
@@ -134,6 +134,70 @@ test.describe(() => {
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 
+  test("git-sync: 브랜치를 누르면 올라오는 한 장에서 만들고 가져오고 보내며, 스태시는 왼쪽 패널에서 꺼낸다", async ({ page }) => {
+    const { root, bare, put } = remote(), errors = watchErrors(page), toast = page.locator(".copy-toast"), chip = page.locator('button.git-chip[data-kind="branch"]'), sheet = (name: string) => page.getByRole("dialog", { name, exact: true });
+    const list = sheet("브랜치"), can = (name: string) => list.locator('section[aria-label="브랜치"]').getByRole("button", { name: `할 수 있는 일: ${name}` });
+    await open(page, root, "/");
+    await goApp(page, "Git", "git");
+    await expect(chip).toHaveAccessibleName("브랜치: main · 원격 브랜치(origin/main)보다 2개 뒤, 1개 앞");
+    await expect(chip).toBeInViewport({ ratio: 1 });
+    await chip.tap();
+    // 할 수 있는 일은 그 줄 아래에 편다. 다른 줄을 펴면 접힌다.
+    await can("feature/login").tap();
+    await expect(can("feature/login")).toHaveAttribute("aria-expanded", "true");
+    await can("정리").tap();
+    await expect(can("feature/login")).toHaveAttribute("aria-expanded", "false");
+    await expect(list.getByRole("button", { name: "여기서 새 브랜치…" })).toHaveCount(1);
+    expect(await overflow(page)).toEqual({ page: 0, body: [] });
+    await shot(page, "phone-branches");
+    await list.getByRole("button", { name: "여기서 새 브랜치…" }).tap();
+    await expect(list).toHaveCount(0);
+    await sheet("새 브랜치").getByRole("textbox", { name: "이름" }).fill("휴대폰에서");
+    await sheet("새 브랜치").getByRole("button", { name: "만들고 옮기기" }).tap();
+    await expect(toast).toContainText("휴대폰에서 브랜치를 만들고 옮겼습니다.");
+    expect(git(root, "branch", "--show-current").trim()).toBe("휴대폰에서");
+    await toast.getByRole("button", { name: "돌아가기" }).tap();
+    await expect(chip).toHaveAccessibleName(/^브랜치: main/);
+
+    // 뒤로 가기는 한 장만 닫는다.
+    await chip.tap();
+    await expect(list).toBeVisible();
+    await page.goBack();
+    await expect(list).toHaveCount(0);
+    await expect(appView(page, "git")).toBeVisible();
+    await chip.tap();
+    await list.getByRole("button", { name: /^가져오기/ }).tap();
+    await expect(sheet("어떻게 합칠까요?")).toContainText("내 커밋 1개와 원격의 커밋 2개가 따로 쌓였습니다.");
+    await sheet("어떻게 합칠까요?").getByRole("button", { name: /^합치기/ }).tap();
+    await expect(toast).toHaveText("커밋 2개를 합쳤습니다.");
+    await chip.tap();
+    await list.getByRole("button", { name: /^보내기/ }).tap();
+    await expect(toast).toHaveText("커밋 2개를 보냈습니다.");
+    expect(git(bare, "rev-parse", "main")).toBe(git(root, "rev-parse", "HEAD"));
+
+    // 스태시는 저장소 정보에서 넣고, 이력의 왼쪽 패널에서 꺼낸다.
+    put("src/a.ts", "const a = 10;\nconst b = 2;\nconst c = 3;\n");
+    await expect(row(page, "src/a.ts")).toBeVisible();
+    await openRight(page);
+    await right(page).getByRole("button", { name: "모든 변경을 스태시에 넣기…" }).tap();
+    await sheet("변경을 스태시에 넣을까요?").getByRole("textbox", { name: "적어 둘 말" }).fill("하던 것");
+    await sheet("변경을 스태시에 넣을까요?").getByRole("button", { name: "넣기" }).tap();
+    await expect(toast).toContainText("변경을 스태시에 넣었습니다.");
+    expect(git(root, "status", "--porcelain")).toBe("");
+    await toast.locator("span").tap();
+    await page.getByRole("tab", { name: "이력" }).tap();
+    await openLeft(page);
+    await left(page).getByRole("button", { name: "할 수 있는 일: On main: 하던 것" }).tap();
+    await expect(left(page).getByRole("button", { name: "버리기…" })).toBeInViewport();
+    await shot(page, "phone-stash");
+    await left(page).getByRole("button", { name: "꺼내기", exact: true }).tap();
+    await expect(left(page)).not.toHaveAttribute("data-open", "");
+    await toast.getByRole("button", { name: "변경 보기" }).tap();
+    await expect(row(page, "src/a.ts")).toBeVisible();
+    expect(git(root, "stash", "list")).toBe("");
+    expect(errors).toEqual([]);
+  });
+
   test("git-log: 이력에서 커밋, 파일, 비교로 차례로 들어가고 뒤로 가면 하나씩 돌아온다", async ({ page }) => {
     const { root } = past(12), errors = await open(page, root, "/"), title = page.locator(".git-commit h3"), log = page.locator(".git-log-list");
     await goApp(page, "Git", "git");
@@ -176,7 +240,7 @@ test.describe(() => {
     await goApp(page, "Git", "git");
     await page.getByRole("tab", { name: "이력" }).tap();
     await openLeft(page);
-    await left(page).getByRole("button", { name: "feature/search" }).tap();
+    await left(page).getByRole("button", { name: "feature/search", exact: true }).tap();
     await expect(left(page)).not.toHaveAttribute("data-open", "");
     await expect(chip).toHaveText("feature/search");
     await expect(page.locator(".git-commit-row")).toContainText(["찾기에 강조를 추가", "처음"]);

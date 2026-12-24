@@ -1,13 +1,16 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Dialog } from "radix-ui";
-import { Copy, FileText, FolderGit2, FolderOpen, FolderTree, GitCommitHorizontal, GitCompare, History, MessageCircle, RefreshCw, Search, SquareArrowOutUpRight, SquareMinus, SquarePlus, Undo2, X, type LucideIcon } from "lucide-react";
+import { Archive, Copy, FileText, FolderGit2, FolderOpen, FolderTree, GitBranch, GitBranchPlus, GitCommitHorizontal, GitCompare, History, MessageCircle, PackageOpen, PencilLine, RefreshCw, Search, SquareArrowOutUpRight, SquareMinus, SquarePlus, Trash2, Undo2, X, type LucideIcon } from "lucide-react";
 import type { GitCommit } from "@relay/core";
+import type { CommitLayout } from "../../components/apps/git-commit-box";
+import { andThen } from "../../components/apps/git-files";
 import type { MenuEntry } from "../../components/desktop/menu";
 import { openApp } from "../../lib/app-intent";
 import { copyText } from "../../lib/feedback";
 import { barePath, formatDate } from "../../lib/files";
 import { aboutBranch, UNFINISHED, type GitStatus, type RepoRef } from "../../lib/git";
 import { shortId } from "../../lib/git-log";
+import { useSync } from "../../lib/git-sync";
 import { enter, exit } from "../../lib/motion";
 import { usePcOf } from "../../lib/pcs";
 import { closePanel } from "../nav";
@@ -44,8 +47,11 @@ export function GitScreens({ list, compare }: { list: ReactNode; compare: ReactN
 }
 
 /** 고른 일을 먼저 하고 패널을 닫는다. 다른 자리로 가는 일이면 패널의 자리가 그 목적지로 바뀌므로, 뒤로 가면 패널을 열기 전의 화면이다(nav.ts). */
-const closing = (entries: MenuEntry[]) => entries.map((entry): MenuEntry => ("onSelect" in entry ? { ...entry, onSelect: () => { entry.onSelect(); closePanel(); } } : entry));
-const ICONS: Record<string, LucideIcon> = { "commit-in": SquarePlus, "commit-out": SquareMinus, discard: Undo2, trace: History, "open-now": FileText, whole: GitCommitHorizontal, between: GitCompare, "chat-commit": MessageCircle, "copy-hash": Copy, "copy-subject": Copy, open: FileText, folder: FolderTree, reveal: SquareArrowOutUpRight, chat: MessageCircle, find: Search, "copy-path": Copy, "copy-inner": Copy };
+const closing = (entries: MenuEntry[]) => andThen(entries, closePanel);
+export const ICONS: Record<string, LucideIcon> = {
+  switch: GitBranch, "branch-new": GitBranchPlus, "branch-here": GitBranchPlus, look: History, "copy-name": Copy, rename: PencilLine, "branch-delete": Trash2, "stash-apply": PackageOpen, "stash-keep": Archive, "stash-drop": Trash2,
+  "commit-in": SquarePlus, "commit-out": SquareMinus, discard: Undo2, trace: History, "open-now": FileText, whole: GitCommitHorizontal, between: GitCompare, "chat-commit": MessageCircle, "copy-hash": Copy, "copy-subject": Copy, open: FileText, folder: FolderTree, reveal: SquareArrowOutUpRight, chat: MessageCircle, find: Search, "copy-path": Copy, "copy-inner": Copy,
+};
 
 /** 고른 파일의 정보와 보기 설정, 할 수 있는 일. 항목은 데스크톱의 메뉴와 같다. */
 export function GitFileInfo({ icon, name, folder, facts, look, actions }: { icon: ReactNode; name: string; folder: string; facts: Array<[string, ReactNode]>; look: MenuEntry[]; actions: MenuEntry[] }) {
@@ -86,7 +92,7 @@ export function GitCommitInfo({ commit, stash, items }: { commit: GitCommit; sta
 }
 
 /** 목록 아래의 막대. 누르면 커밋 칸이 아래에서 올라온다. 커밋을 시작하면 한 장은 내려가고, 진행과 결과는 카드와 알림이 보인다. */
-export function GitCommitSheet({ count, children }: { count: string; children: (layout: (parts: { field: ReactNode; count: string; commit: (className?: string) => ReactNode }) => ReactNode, close: () => void) => ReactNode }) {
+export function GitCommitSheet({ count, children }: { count: string; children: (layout: CommitLayout, close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   return <>
     <footer className="git-steps"><button type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}><GitCommitHorizontal aria-hidden="true" />커밋<small>{count}</small></button></footer>
@@ -94,11 +100,11 @@ export function GitCommitSheet({ count, children }: { count: string; children: (
       <Dialog.Portal>
         <Dialog.Overlay className="confirm-overlay" />
         <Dialog.Content className="m-sheet git-sheet" aria-describedby={undefined}>
-          {children(({ field, count, commit }) => <>
+          {children(({ field, count, commit, push }) => <>
             <div className="m-sheet-head"><div><Dialog.Title>커밋</Dialog.Title><p>{count}</p></div>
               <Dialog.Close asChild><button type="button" className="m-close" aria-label="커밋 닫기"><X aria-hidden="true" /></button></Dialog.Close></div>
             <div className="m-sheet-scroll">{field}</div>
-            <div className="m-sheet-foot">{commit("m-primary")}</div>
+            <div className="m-sheet-foot">{push("m-secondary")}{commit("m-primary")}</div>
           </>, () => setOpen(false))}
         </Dialog.Content>
       </Dialog.Portal>
@@ -108,7 +114,7 @@ export function GitCommitSheet({ count, children }: { count: string; children: (
 
 /** 파일을 고르지 않았을 때: 저장소의 정보. */
 export function GitRepoInfo({ repo, status, phone: { runs, reload } }: { repo: RepoRef; status: GitStatus; phone: GitPhone }) {
-  const { repo: { branch, head, state }, total, stashes, bots } = status, pc = usePcOf(repo.path);
+  const { repo: { branch, head, state }, total, stashes, bots, remotes } = status, pc = usePcOf(repo.path), sync = useSync(repo.path);
   return <>
     <Heading title={repo.name} subtitle={branch ?? head?.slice(0, 7) ?? "커밋 없음"} />
     <PanelSlot side="right" title="저장소 정보">
@@ -116,6 +122,7 @@ export function GitRepoInfo({ repo, status, phone: { runs, reload } }: { repo: R
       <InfoSection title="정보"><InfoFacts items={[["PC", pc?.name], ["브랜치", branch ?? "없음"], ["지금 커밋", head?.slice(0, 7) ?? "아직 없음"], ["원격", aboutBranch(status)], ["하던 일", state && UNFINISHED[state]], ["바뀐 파일", `${total.toLocaleString()}개`], ["스태시", stashes ? `${stashes}개` : null], ["일하는 봇", bots.join(", ")]]} /></InfoSection>
       <InfoSection title="할 수 있는 일"><ul className="m-rows">
         <li><InfoRow icon={RefreshCw} title="새로 고침" go={false} onClick={() => { closePanel(); reload(); }} /></li>
+        {remotes !== undefined && total > 0 && !state && <li><InfoRow icon={Archive} title="모든 변경을 스태시에 넣기…" go={false} onClick={() => { sync.ask({ kind: "stash" }); closePanel(); }} /></li>}
         <li><InfoRow icon={FolderOpen} title="Relay 파일 탐색기에서 보기" onClick={() => openApp("files", { path: repo.path })} /></li>
         <li><InfoRow icon={Copy} title="경로 복사" go={false} onClick={() => void copyText(barePath(repo.path))} /></li>
       </ul></InfoSection>

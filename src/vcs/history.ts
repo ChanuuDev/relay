@@ -1,6 +1,8 @@
+import { stat } from "node:fs/promises";
+import path from "node:path";
 import { GIT_MAX_FILES, type GitBranches, type GitChange, type GitCommit, type GitCommitDetail, type GitLog, type GitRef, type GitStash } from "@relay/core";
 import { git, gitError, gitText, LITERAL } from "./git";
-import { headOf, type Repo } from "./repo";
+import { headOf, remotesOf, type Repo } from "./repo";
 
 /* 지난 커밋을 읽는다: 이력, 파일 하나의 이력, 커밋 하나, 브랜치와 태그, 스태시. */
 
@@ -31,8 +33,9 @@ async function readRefs(repo: Repo, fields: string[], signal?: AbortSignal): Pro
 }
 
 export async function readBranches(repo: Repo, signal?: AbortSignal): Promise<GitBranches> {
-  const [{ refs }, head, remotes] = await Promise.all([readRefs(repo, FULL, signal), headOf(repo, signal), gitText(repo.root, ["remote"], { signal })]);
-  return { refs, head, remotes: remotes.split("\n").filter(Boolean) };
+  const fetched = stat(path.join(repo.dir, "FETCH_HEAD")).then((found) => ({ fetchedAt: Math.round(found.mtimeMs) }), () => ({}));
+  const [{ refs }, head, remotes, when] = await Promise.all([readRefs(repo, FULL, signal), headOf(repo, signal), remotesOf(repo, signal), fetched]);
+  return { refs, head, remotes, ...when };
 }
 
 export async function readStashes(repo: Repo, signal?: AbortSignal): Promise<GitStash[]> {

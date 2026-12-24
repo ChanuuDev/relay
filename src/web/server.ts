@@ -437,7 +437,7 @@ export function handler(service: SessionService | null, config: Config, { notes,
         const site = request.headers.get("sec-fetch-site");
         if (site !== null && site !== "same-origin" && site !== "none") throw new RelayError("FORBIDDEN", "이 화면에서 보낸 요청만 받습니다.", 2, 403);
       }
-      const result = await serveGit(git!, request.method, url.pathname, queryOf(url), body, request.headers.get("if-none-match"));
+      const result = await serveGit(git!, request.method, url.pathname, queryOf(url), body, request.headers.get("if-none-match"), "screen");
       if (!result) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
       return gitResponse(result, headers);
     } catch (error) { return failed(error, "GET, POST"); }

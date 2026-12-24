@@ -26,9 +26,10 @@ const pickEntries = (work: Work | null, prefix: "commit" | "group", all = ""): M
   ...(work.state === "on" ? [] : [{ kind: "item" as const, id: `${prefix}-in`, label: `${all}커밋에 넣기`, onSelect: () => work.pick(true) }]),
   ...(work.state === "off" ? [] : [{ kind: "item" as const, id: `${prefix}-out`, label: `${all}커밋에서 빼기`, onSelect: () => work.pick(false) }]),
 ]);
-/** 묶음이나 폴더의 머리에서 그 안의 파일 모두에 할 수 있는 일 */
-export const groupItems = (work: Work): MenuEntry[] => [
+/** 묶음이나 폴더의 머리에서 그 안의 파일 모두에 할 수 있는 일. stash는 이 저장소의 모든 변경을 치워 두는 것이라 묶음에만 있다. */
+export const groupItems = (work: Work, stash: (() => void) | null): MenuEntry[] => [
   ...pickEntries(work, "group", "모두 "), ...(work.state ? [{ kind: "separator" as const, id: "work" }] : []),
+  ...(stash ? [{ kind: "item" as const, id: "group-stash", label: "모든 변경을 스태시에 넣기…", onSelect: stash }] : []),
   { kind: "item", id: "group-discard", label: "모두 되돌리기…", danger: true, disabled: !work.discard, onSelect: () => work.discard?.() },
 ];
 /** 커밋하지 않은 파일에 할 수 있는 일. 목록의 우클릭과 비교 머리의 「더 보기」, 휴대폰의 오른쪽 패널이 함께 쓴다. find는 비교가 열려 있을 때만 있고, work는 여기서 커밋할 수 없으면 null이다. */
@@ -59,6 +60,9 @@ const pathItems = (path: string, file: string): MenuEntry[] => [
   { kind: "item", id: "copy-path", label: "경로 복사", onSelect: () => void copyText(barePath(path)) },
   { kind: "item", id: "copy-inner", label: "저장소 안의 경로 복사", onSelect: () => void copyText(file) },
 ];
+
+/** 고른 일을 먼저 하고 then을 부른다. 메뉴가 든 패널이나 창을 닫을 때 쓴다. */
+export const andThen = (entries: MenuEntry[], then: () => void) => entries.map((entry): MenuEntry => ("onSelect" in entry ? { ...entry, onSelect: () => { entry.onSelect(); then(); } } : entry));
 
 export type OpenMenu<T> = (item: T, anchor: HTMLElement, x: number, y: number) => void;
 /** 줄 하나의 우클릭 메뉴. 닫으면 초점은 anchor로 돌아간다. */

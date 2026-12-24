@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { GIT_ERRORS, RelayError, type GitErrorCode } from "@relay/core";
 import { killTree } from "../bots/native/shim";
 import { leash } from "./leash";
@@ -19,7 +21,7 @@ export interface GitCall {
   ms?: number; max?: number; signal?: AbortSignal;
   /** 오래 걸릴 수 있는 쓰기. 읽기 자리를 차지하지 않는다. */
   long?: boolean;
-  /** 로그인 창을 띄워도 되는지. 이 PC의 화면에서 사람이 누른 가져오기·보내기에만 준다. */
+  /** 로그인 창을 띄워도 되는지. 이 PC의 화면에서 사람이 누른 일에만 준다. */
   ask?: boolean;
   /** 나오는 글을 그때그때 받는다(실행 기록). */
   onText?: (text: string) => void;
@@ -28,13 +30,33 @@ export interface GitReply { code: number; out: Buffer<ArrayBuffer>; err: string 
 /** 넘기는 경로를 글자 그대로 본다. 훅이 물려받으면 훅 속의 `*.ts`까지 글자로 보므로, 훅이 도는 명령(commit·merge·rebase·push 등)에는 넣지 않는다. */
 export const LITERAL = { GIT_LITERAL_PATHSPECS: "1" };
 
-function environment(call: GitCall): Record<string, string> {
+/** 아무것도 묻지 않고 바로 실패하게 한다. 다른 PC나 휴대폰에서 부른 일이 이 PC에 창을 띄우거나 대답을 기다리지 않는다.
+ *  Windows의 ssh.exe는 콘솔이 보이지 않아도 거기서 암호나 새 호스트를 묻고 기다린다. 묻는 프로그램을 늘 실패하는 것으로 정해 두면 어느 ssh든 바로 끝난다. */
+const NO_SSH = { SSH_ASKPASS: "false", SSH_ASKPASS_REQUIRE: "force" }, SILENT = { GIT_ASKPASS: "", GCM_INTERACTIVE: "never", ...NO_SSH };
+let helper: Promise<Record<string, string>> | undefined;
+/** 물어도 될 때 쓰는 창. Windows에서는 Git에 든 것을 쓰고, 다른 운영 체제에서는 ssh와 git이 정한 대로 둔다. */
+const asking = () => helper ??= process.platform !== "win32" ? Promise.resolve({}) : run(process.cwd(), ["--exec-path"], {}, SILENT).then(({ out }) => {
+  const at = path.join(out.toString("utf8").trim(), "../../bin/git-askpass.exe");
+  return existsSync(at) ? { ...NO_SSH, SSH_ASKPASS: at.replaceAll("\\", "/") } : NO_SSH;
+}, () => { helper = undefined; return NO_SSH; /* 이번에는 묻지 않고, 다음에 다시 찾는다. */ });
+
+let signer: string | undefined;
+/** 물을 사람이 없는 곳에서 부른 커밋의 서명(GPG). 암호를 기억해 둔 때만 서명하고, 물어야 하면 이 PC에 창을 띄우는 대신 실패한다. 서명할 프로그램은 저장소의 설정을 따른다. */
+function silentSigner(): string {
+  if (!signer || !existsSync(signer)) {
+    signer = path.join(mkdtempSync(path.join(tmpdir(), "relay-git-")), "gpg.sh").replaceAll("\\", "/");
+    writeFileSync(signer, '#!/bin/sh\nunset GIT_CONFIG_PARAMETERS\nexec "$(git config gpg.openpgp.program || git config gpg.program || echo gpg)" --pinentry-mode error "$@"\n', { mode: 0o700 });
+  }
+  return signer;
+}
+
+function environment(call: GitCall, ask: Record<string, string>): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [name, value] of Object.entries(process.env)) if (value !== undefined && (!/^GIT_/i.test(name) || KEPT.test(name))) env[name] = value;
   return {
     // 메시지를 영어로 받아야 오류를 알아볼 수 있다. 편집기는 열지 않는다.
     ...env, LC_ALL: "C", LANGUAGE: "", GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true", GIT_SEQUENCE_EDITOR: "true", GIT_MERGE_AUTOEDIT: "no",
-    ...(call.ask ? {} : { GIT_ASKPASS: "", SSH_ASKPASS: "", SSH_ASKPASS_REQUIRE: "never", GCM_INTERACTIVE: "never" }), ...call.env,
+    ...ask, ...call.env,
   };
 }
 /** 주소에 든 이름과 비밀번호를 지운다. 오류와 실행 기록에 남기지 않는다. */
@@ -55,7 +77,7 @@ const leave = () => { const next = waiting.shift(); if (next) next(); else busy-
 export async function git(cwd: string, args: readonly string[], call: GitCall = {}): Promise<GitReply> {
   if (call.signal?.aborted) throw gitFail(endedBy(call.signal));
   if (!call.long) await enter(call.signal);
-  try { return await run(cwd, args, call); } finally { if (!call.long) leave(); }
+  try { return await run(cwd, args, call, call.ask ? await asking() : SILENT); } finally { if (!call.long) leave(); }
 }
 /** 코드가 0이 아니면 오류로 바꿔 던지고, 0이면 출력을 글로 돌려준다. */
 export async function gitText(cwd: string, args: readonly string[], call: GitCall = {}): Promise<string> {
@@ -67,11 +89,11 @@ export async function gitText(cwd: string, args: readonly string[], call: GitCal
 /** 사람이 멈췄는지, 요청 전체의 제한 시간(AbortSignal.timeout)이 지났는지. */
 const endedBy = (signal?: AbortSignal): GitErrorCode => ((signal?.reason as { name?: unknown } | undefined)?.name === "TimeoutError" ? "GIT_TIMEOUT" : "GIT_CANCELLED");
 
-function run(cwd: string, args: readonly string[], call: GitCall): Promise<GitReply> {
+function run(cwd: string, args: readonly string[], call: GitCall, ask: Record<string, string>): Promise<GitReply> {
   return new Promise((resolve, reject) => {
     if (call.signal?.aborted) return reject(gitFail(endedBy(call.signal)));
     // Windows가 아니면 묶음의 우두머리로 띄워야 훅이 띄운 프로세스까지 함께 끝낼 수 있다.
-    const child = spawn("git", [...FLAGS, ...args], { cwd, env: environment(call), windowsHide: true, detached: process.platform !== "win32", stdio: [call.input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
+    const child = spawn("git", [...FLAGS, ...(call.long && !call.ask ? ["-c", `gpg.program=${silentSigner()}`] : []), ...args], { cwd, env: environment(call, ask), windowsHide: true, detached: process.platform !== "win32", stdio: [call.input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
     const held = call.long && child.pid ? leash(child.pid) : null, out: Buffer[] = [];
     let size = 0, err = "", stopped: GitErrorCode | null = null;
     const stop = (why: GitErrorCode) => { if (stopped) return; stopped = why; if (held) held.kill(); else if (child.pid) killTree(child.pid); };
@@ -101,16 +123,22 @@ const REASONS: [GitErrorCode, RegExp][] = [
   ["GIT_BUSY", /\.lock': File exists|Unable to create '[^']*\.lock'|Another git process seems to be running/],
   ["GIT_IDENTITY", /Please tell me who you are|unable to auto-detect email address|empty ident name/],
   ["GIT_AUTH", /could not read (?:Username|Password)|Authentication failed|Permission denied \(|terminal prompts disabled|Host key verification failed|returned error: 40[13]/],
+  ["GIT_OFFLINE", /Could not resolve host|Failed to connect to|Couldn't connect to server|Connection (?:refused|timed out|reset)|Operation timed out|(?:Network|Host) is unreachable/i],
   ["GIT_DIVERGED", /Not possible to fast-forward|Need to specify how to reconcile divergent branches/],
-  ["GIT_REJECTED", /\[(?:remote )?rejected\]|non-fast-forward|fetch first/],
+  // 원격의 규칙(보호한 브랜치, 서버의 훅)이 막은 것과 내가 뒤처진 것은 할 일이 다르다.
+  ["GIT_REFUSED", /\[remote rejected\]/],
+  ["GIT_REJECTED", /\[rejected\]|non-fast-forward|fetch first/],
   ["GIT_UNMERGED", /is not fully merged/],
+  ["GIT_EXISTS", /a branch named '.*' already exists/],
   ["GIT_DIRTY", /would be overwritten by|Please commit your changes or stash them|You have unstaged changes|Your index contains uncommitted changes/],
   ["GIT_CONFLICT", /^CONFLICT \(|needs merge|fix conflicts and then|could not apply|unmerged files/m],
   ["GIT_NOTHING", /nothing to commit|nothing added to commit/],
 ];
 export function gitError(reply: GitReply, fallback: GitErrorCode = "GIT_FAILED"): RelayError {
   // CONFLICT 줄은 표준 출력으로 나온다.
-  const text = `${reply.err}\n${reply.out.subarray(-TAIL).toString("utf8")}`, code = REASONS.find(([, pattern]) => pattern.test(text))?.[0] ?? fallback;
-  const lines = reply.err.split("\n").map((line) => line.trim()).filter(Boolean);
-  return gitFail(code, { detail: (lines.findLast((line) => /^(?:fatal|error):/.test(line)) ?? lines.at(-1) ?? "").slice(0, 500) });
+  const text = `${reply.err}\n${reply.out.subarray(-TAIL).toString("utf8")}`, [code, pattern] = REASONS.find(([, one]) => one.test(text)) ?? [fallback];
+  const rows = reply.err.split("\n"), lines = rows.map((line) => line.trim()).filter(Boolean), detail = (pattern && lines.find((line) => pattern.test(line))) ?? lines.findLast((line) => /^(?:fatal|error):/.test(line)) ?? lines.at(-1) ?? "";
+  // 덮일 파일은 탭으로 들여 적는다.
+  const files = code === "GIT_DIRTY" ? rows.filter((line) => line.startsWith("\t")).map((line) => line.slice(1)) : [];
+  return gitFail(code, { detail: detail.slice(0, 500), ...(files.length ? { files: files.slice(0, 20) } : {}) });
 }

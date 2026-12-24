@@ -1,16 +1,17 @@
 import { existsSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { GIT_MAX_COMMITS, GIT_MAX_FILES, GIT_MAX_FOLDERS, parseLineRanges, pcGitRequest, RelayError, type GitAction, type GitContent, type GitPick, type GitRepo, type GitStatus } from "@relay/core";
+import { badBranchName, GIT_MAX_COMMITS, GIT_MAX_FILES, GIT_MAX_FOLDERS, parseLineRanges, pcGitRequest, RelayError, type GitAction, type GitContent, type GitPick, type GitRepo, type GitStatus } from "@relay/core";
 import { localPath } from "../files/files.service";
 import { commitPicks } from "./commit";
 import { EMPTY, IMAGE_TYPES, readContent, WORK } from "./content";
 import { listOf, type Discards } from "./discard";
-import { git, gitError } from "./git";
+import { git, gitError, gitText } from "./git";
 import { readBranches, readCommit, readLog, readStashes } from "./history";
-import { innerPath, repoInfo, repoOf, type Repo } from "./repo";
-import type { GitRuns, Work } from "./runs";
+import { branchOf, innerPath, repoInfo, repoOf, type Repo } from "./repo";
+import { runError, type GitRuns, type Work } from "./runs";
 import { readStatus } from "./status";
+import { push, sync, type SyncAction } from "./sync";
 
 /* Git 요청을 검사하고 나누는 곳. 이 PC의 화면(src/web/server.ts)과 다른 PC의 화면(src/remote/agent.ts)이 같은 것을 부른다. */
 
@@ -21,7 +22,7 @@ export type GitResult = { status: number; body: unknown; etag?: string } | { sta
 const READ_MS = 50_000;
 /** 저장소가 아닌 폴더에서 저장소를 찾아 볼 아래 폴더의 수와, 답에 넣을 저장소의 수 */
 const LOOK = 1_000, SHOWN = 50;
-const MAX_IMAGE = 20 * 1024 * 1024, MAX_MESSAGE = 100_000;
+const MAX_IMAGE = 20 * 1024 * 1024, MAX_MESSAGE = 100_000, MAX_STASH = 500;
 /** 실행을 시작한 답을 이만큼 미룬다. 그 안에 끝나면 끝난 모습으로 답해 다시 묻지 않게 한다. */
 const SETTLE_MS = 400;
 const OID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/, RUN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -63,15 +64,21 @@ function picksOf(value: unknown): GitPick[] {
     return { file: inside(file), ...(oldFile === undefined ? {} : { oldFile: inside(oldFile) }), stamp, ...(found ? { lines: { digest: digest as string, ranges: found } } : {}) };
   });
 }
+/** 브랜치나 원격의 이름. 명령의 옵션이나 다른 뜻으로 읽힐 이름은 여기서 거른다. */
+function named(value: unknown): string {
+  if (typeof value !== "string" || badBranchName(value)) throw wrong("브랜치나 원격의 이름이 올바르지 않습니다.");
+  return value;
+}
+type Asked = SyncAction | Extract<GitAction, { do: "commit" | "discard" | "restore" }>;
 /** 화면이 부탁한 일을 검사한다. 모르는 일이면 404로 답한다. 그 일이 생기기 전의 Relay와 같은 답이라 화면이 옛 버전이라고 알릴 수 있다. */
-function actionOf(value: unknown): Extract<GitAction, { do: "commit" | "discard" | "restore" }> {
+function actionOf(value: unknown): Asked {
   const { do: name, ...given } = (value ?? {}) as Record<string, unknown>;
   const only = (...keys: string[]) => { const extra = Object.keys(given).filter((key) => !keys.includes(key)); if (extra.length) throw wrong(`허용하지 않는 값: ${extra.join(", ")}`); };
   if (name === "commit") {
     only("message", "amend", "head", "files", "push");
     const message = typeof given.message === "string" ? given.message.trim() : "", { amend, head, push } = given, files = picksOf(given.files);
     if (!message || message.length > MAX_MESSAGE) throw wrong(`커밋 글은 1자에서 ${MAX_MESSAGE.toLocaleString()}자까지입니다.`);
-    if (typeof amend !== "boolean" || push !== false || (head !== null && !OID.test(String(head)))) throw wrong("커밋의 형식이 올바르지 않습니다.");
+    if (typeof amend !== "boolean" || typeof push !== "boolean" || (head !== null && !OID.test(String(head)))) throw wrong("커밋의 형식이 올바르지 않습니다.");
     if (!files.length && !amend) throw wrong("커밋할 파일을 고르세요.");
     return { do: name, message, amend, head: head as string | null, files, push };
   }
@@ -86,14 +93,63 @@ function actionOf(value: unknown): Extract<GitAction, { do: "commit" | "discard"
     if (typeof given.discard !== "string" || !given.discard) throw wrong("되살릴 번호가 올바르지 않습니다.");
     return { do: name, discard: given.discard };
   }
+  if (name === "fetch") { only(); return { do: name }; }
+  if (name === "pull") {
+    only("how");
+    const how = (["ff", "merge", "rebase"] as const).find((one) => one === given.how);
+    if (!how) throw wrong("가져올 방법이 올바르지 않습니다.");
+    return { do: name, how };
+  }
+  if (name === "push") {
+    only("remote", "branch");
+    return { do: name, ...(given.remote === undefined ? {} : { remote: named(given.remote) }), ...(given.branch === undefined ? {} : { branch: named(given.branch) }) };
+  }
+  if (name === "switch") {
+    only("branch", "start", "track");
+    if (given.start !== undefined && given.track !== undefined) throw wrong("갈라질 커밋과 따라갈 원격 브랜치는 하나만 고르세요.");
+    return { do: name, branch: named(given.branch), ...(given.start === undefined ? {} : { start: commitId(String(given.start)) }), ...(given.track === undefined ? {} : { track: named(given.track) }) };
+  }
+  if (name === "branch") { only("branch", "start"); return { do: name, branch: named(given.branch), start: commitId(String(given.start)) }; }
+  if (name === "branch-rename") { only("branch", "name"); return { do: name, branch: named(given.branch), name: named(given.name) }; }
+  if (name === "branch-delete") {
+    only("branch", "force");
+    if (typeof given.force !== "boolean") throw wrong("브랜치를 지우는 형식이 올바르지 않습니다.");
+    return { do: name, branch: named(given.branch), force: given.force };
+  }
+  if (name === "stash") {
+    only("message", "untracked");
+    const message = typeof given.message === "string" ? given.message.trim().replace(/\s+/g, " ") : null;
+    if (message === null || message.length > MAX_STASH || typeof given.untracked !== "boolean") throw wrong(`스태시에 적을 글은 ${MAX_STASH}자까지입니다.`);
+    return { do: name, message, untracked: given.untracked };
+  }
+  if (name === "stash-apply" || name === "stash-drop") {
+    only("stash", ...(name === "stash-apply" ? ["keep"] : []));
+    if (given.keep !== undefined && typeof given.keep !== "boolean") throw wrong("스태시를 꺼내는 형식이 올바르지 않습니다.");
+    return { do: name, stash: commitId(String(given.stash)), ...(given.keep ? { keep: true } : {}) };
+  }
   throw unknown("이 Relay가 모르는 작업입니다.");
 }
-const workOf = ({ discards }: GitService, repo: Repo, id: string, action: ReturnType<typeof actionOf>): Work => (job) =>
-  action.do === "commit" ? commitPicks(repo, action, job) : action.do === "discard" ? discards.discard(repo, id, action.files, job) : discards.restore(repo, action.discard, job);
+/** ask는 이 PC의 화면에서 사람이 시켜, 로그인 창을 띄워도 된다는 뜻이다. */
+const workOf = ({ discards }: GitService, repo: Repo, id: string, action: Asked, ask: boolean): Work => async (job) => {
+  if (action.do === "discard") return discards.discard(repo, id, action.files, job);
+  if (action.do === "restore") return discards.restore(repo, action.discard, job);
+  if (action.do !== "commit") return sync(repo, action, { ...job, ask });
+  const made = await commitPicks(repo, action, { ...job, ask });
+  // 커밋은 이미 됐다. 보내지 못해도 실패로 끝내지 않고 까닭을 따로 적는다.
+  try { return action.push ? { ...made, ...await push(repo, {}, { ...job, ask }) } : made; } catch (error) { return { ...made, unsent: runError(error) }; }
+};
 
 /** 실행 기록에 적을 한 줄. 되돌리기의 번호는 그 실행의 번호와 같다. */
-const aboutOf = ({ runs }: GitService, repo: Repo, action: ReturnType<typeof actionOf>) =>
-  action.do === "commit" ? action.message.split("\n")[0]!.slice(0, 200) : action.do === "discard" ? listOf(action.files.map((pick) => pick.file), 1) : runs.get(action.discard, repo)?.about ?? "";
+async function aboutOf({ runs }: GitService, repo: Repo, action: Asked): Promise<string> {
+  if (action.do === "commit") return action.message.split("\n")[0]!.slice(0, 200);
+  if (action.do === "discard") return listOf(action.files.map((pick) => pick.file), 1);
+  if (action.do === "restore") return runs.get(action.discard, repo)?.about ?? "";
+  if (action.do === "stash") return action.message;
+  if (action.do === "stash-apply" || action.do === "stash-drop") return (await gitText(repo.root, ["log", "-1", "--no-show-signature", "--format=%s", action.stash]).catch(() => "")).trim().slice(0, 200);
+  if (action.do === "branch-rename") return `${action.branch} → ${action.name}`;
+  if (action.do === "pull" || action.do === "push") return await branchOf(repo) ?? "";
+  return action.do === "fetch" ? "" : action.branch;
+}
 
 /** 폴더에서 보일 저장소. 폴더가 저장소에 들어 있으면 그 저장소, 아니면 바로 아래 폴더에 있는 저장소들이다. */
 type Found = { /** 폴더가 저장소 안이다. repos는 그 저장소 하나다. */ inside: boolean; repos: GitRepo[] };
@@ -133,8 +189,8 @@ export function gitResponse(result: GitResult, base: Record<string, string>): Re
   return result.status === 304 ? new Response(null, { status: 304, headers }) : Response.json(result.body, { status: result.status, headers });
 }
 
-/** 모르는 경로면 null이다. match는 화면이 이미 받은 답의 ETag다. */
-export async function serveGit(service: GitService, method: string, pathname: string, query: Record<string, string>, body: unknown, match: string | null): Promise<GitResult | null> {
+/** 모르는 경로면 null이다. match는 화면이 이미 받은 답의 ETag다. from이 screen이면 이 PC의 화면에서 사람이 부른 것이고, relay면 다른 PC나 휴대폰에서 온 것이라 이 PC에 창을 띄우지 않는다. */
+export async function serveGit(service: GitService, method: string, pathname: string, query: Record<string, string>, body: unknown, match: string | null, from: "screen" | "relay" = "relay"): Promise<GitResult | null> {
   if (!pcGitRequest(method, pathname)) return null;
   const signal = AbortSignal.timeout(READ_MS), name = pathname.slice("/api/v1/git/".length);
   const only = (...keys: string[]) => { const extra = Object.keys(query).filter((key) => !keys.includes(key)); if (extra.length) throw wrong(`허용하지 않는 query: ${extra.join(", ")}`); };
@@ -166,9 +222,9 @@ export async function serveGit(service: GitService, method: string, pathname: st
       if (!run) throw unknown("그 실행의 기록이 없습니다.");
       return { status: 200, body: { run } };
     }
-    const wanted = actionOf(action), repo = await open(at, signal), work = workOf(service, repo, given as string, wanted);
+    const wanted = actionOf(action), repo = await open(at, signal), work = workOf(service, repo, given as string, wanted, from === "screen"), about = await aboutOf(service, repo, wanted);
     // 바꾸기 전에 묻기 시작한 목록을 바꾼 뒤의 화면과 나눠 쓰지 않는다.
-    const run = service.runs.start(given as string, repo, wanted.do, aboutOf(service, repo, wanted), async (job) => { try { return await work(job); } finally { asking.clear(); } });
+    const run = service.runs.start(given as string, repo, wanted.do, about, async (job) => { try { return await work(job); } finally { asking.clear(); } });
     await service.runs.settle(run.id, SETTLE_MS);
     return { status: 202, body: { run } };
   }

@@ -64,9 +64,9 @@ describe("실행", () => {
   test.concurrent("잘못된 부탁은 시작하지 않고, 모르는 일은 옛 Relay와 같은 답을 한다", async () => {
     const r = await fresh(), to = service(); await r.commit("처음", { a: "1\n" }); r.put("a", "2\n");
     const good = await commit(r, await picks(r.dir)), [pick] = good.files, ask = (action: unknown, more: Record<string, unknown> = {}, query: Record<string, string> = {}) => answer(serveGit(to, "POST", "/api/v1/git/runs", query, { path: r.dir, id: "x", action, ...more }, null));
-    for (const action of [{ do: "선물" }, {}, null, { do: "fetch" }]) expect(await ask(action)).toBe("404 NOT_FOUND");
+    for (const action of [{ do: "선물" }, {}, null, { do: "reset" }]) expect(await ask(action)).toBe("404 NOT_FOUND");
     const lines = { digest: "d", ranges: [{ from: 0, fromCount: 1, to: 0, toCount: 1 }] };
-    for (const action of [{ ...good, message: "  \n" }, { ...good, message: "x".repeat(100_001) }, { ...good, head: "HEAD" }, { ...good, amend: "yes" }, { ...good, push: true }, { ...good, more: 1 }, { ...good, files: [] }, { ...good, files: "a" },
+    for (const action of [{ ...good, message: "  \n" }, { ...good, message: "x".repeat(100_001) }, { ...good, head: "HEAD" }, { ...good, amend: "yes" }, { ...good, push: "yes" }, { ...good, more: 1 }, { ...good, files: [] }, { ...good, files: "a" },
       { ...good, files: [{ ...pick, file: "../밖" }] }, { ...good, files: [{ ...pick, file: ".git/config" }] }, { ...good, files: [{ ...pick, oldFile: "/밖" }] }, { ...good, files: [{ file: "a" }] }, { ...good, files: [{ ...pick, more: 1 }] },
       { ...good, files: [{ ...pick, lines: { ...lines, ranges: [] } }] }, { ...good, files: [{ ...pick, lines: { ...lines, ranges: [{ from: -1 }] } }] }, { ...good, files: [{ ...pick, lines: { ranges: lines.ranges } }] },
       { do: "discard", files: [] }, { do: "discard" }, { do: "discard", files: good.files, force: true }, { do: "restore" }, { do: "restore", discard: 1 }]) expect([action, await ask(action)]).toEqual([action, "400 INVALID_ARGUMENT"]);
@@ -80,7 +80,7 @@ describe("실행", () => {
   }, SLOW);
 
   test("출력은 끝부분만, 끝난 기록은 쉰 개까지 남긴다", async () => {
-    const runs = new GitRuns(), repo: Repo = { root: "r", dir: "r", index: "r" }, once = async (id: string, work: Parameters<GitRuns["start"]>[4]) => { const run = runs.start(id, repo, "commit", "커밋 글", work); await runs.settle(id, 1_000); return run; };
+    const runs = new GitRuns(), repo: Repo = { root: "r", dir: "r", index: "r", config: "r" }, once = async (id: string, work: Parameters<GitRuns["start"]>[4]) => { const run = runs.start(id, repo, "commit", "커밋 글", work); await runs.settle(id, 1_000); return run; };
     const long = await once("long", async ({ say }) => { for (let i = 0; i < 100; i++) say(`${i}`.padStart(1_000)); return {}; }); expect([long.output.length, long.output.endsWith(" 99")]).toEqual([64 * 1024, true]);
     // 목록에서는 더 짧게 준다. 전체는 하나씩 읽는다.
     expect(runs.list(repo).map(({ output, about }) => [output.length, output.endsWith(" 99"), about])).toEqual([[4 * 1024, true, "커밋 글"]]);

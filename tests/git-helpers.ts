@@ -59,6 +59,21 @@ export function past(rest = 40) {
   return { root, put: (file: string, text: string) => writeFileSync(path.join(root, file), text), total: mark };
 }
 
+/** 원격과 이어진 저장소. 내 커밋 하나와 원격의 커밋 둘이 따로 쌓였고, 작업 폴더는 깨끗하다. other는 같은 원격에 보내는 다른 사본이고, save는 파일 하나를 고쳐 커밋한다. */
+export function remote() {
+  const base = path.join(realpathSync(env.dir), "remote"), [root, bare, other] = ["sample", "origin.git", "other"].map((name) => path.join(base, name)) as [string, string, string];
+  const put = (file: string, text: string, at = root) => { mkdirSync(path.dirname(path.join(at, file)), { recursive: true }); writeFileSync(path.join(at, file), text); };
+  const save = (file: string, text: string, subject: string, at = root) => { put(file, text, at); git(at, "add", "-A"); git(at, "commit", "-q", "-m", subject); return git(at, "rev-parse", "HEAD").trim(); };
+  for (const at of [root, bare, other]) mkdirSync(at, { recursive: true });
+  git(bare, "init", "-q", "--bare", "-b", "main"); init(root); init(other);
+  put("src/a.ts", "const a = 1;\nconst b = 2;\nconst c = 3;\n"); save("README.md", "# 견본\n", "처음"); git(root, "branch", "feature/login"); git(root, "branch", "정리");
+  git(root, "remote", "add", "origin", bare); git(root, "push", "-q", "-u", "origin", "main", "feature/login");
+  git(other, "remote", "add", "origin", bare); git(other, "fetch", "-q"); git(other, "switch", "-q", "main");
+  save("docs/one.md", "하나\n", "원격의 커밋 하나", other); save("docs/two.md", "둘\n", "원격의 커밋 둘", other); git(other, "push", "-q");
+  save("mine.md", "내 것\n", "내 커밋"); git(root, "fetch", "-q");
+  return { root, bare, other, put, save };
+}
+
 /** 저장소를 고른 채 연다. 콘솔 오류를 모아 돌려준다. */
 export async function open(page: Page, root: string | null, at = "/?window=git") {
   const errors: string[] = [];

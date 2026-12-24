@@ -59,6 +59,6 @@ export const agoOf = (seconds: number, now = Date.now()) => (now - seconds * 100
 export function aboutRef({ kind, name, upstream, ahead = 0, behind = 0, gone, elsewhere }: GitRef): string {
   if (kind !== "branch") return kind === "tag" ? `태그 ${name}` : `원격 브랜치 ${name}`;
   const apart = [behind && `${behind}개 뒤`, ahead && `${ahead}개 앞`].filter(Boolean).join(", ");
-  const about = !upstream ? "원격과 이어지지 않은 브랜치" : gone ? `원격 브랜치(${upstream})가 지워졌습니다` : apart ? `${upstream}보다 ${apart}` : `${upstream}와 같습니다`;
+  const about = !upstream ? "원격과 이어지지 않은 브랜치" : gone ? `원격 브랜치(${upstream})가 없습니다` : apart ? `${upstream}보다 ${apart}` : `${upstream}와 같습니다`;
   return elsewhere ? `${about} · 다른 작업 폴더(worktree)에 열려 있습니다` : about;
 }

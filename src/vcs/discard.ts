@@ -25,7 +25,7 @@ export class Discards {
   constructor(private readonly remove: Remover) {}
 
   /** 고른 파일이나 줄을 지금 커밋의 내용으로 되돌린다. id는 되살릴 때 쓰는 번호다. */
-  async discard(repo: Repo, id: string, picks: readonly GitPick[], { signal, say }: Required<Job>): Promise<Pick<GitRun, "discard" | "note">> {
+  async discard(repo: Repo, id: string, picks: readonly GitPick[], { signal, say }: Required<Omit<Job, "ask">>): Promise<Pick<GitRun, "discard" | "note">> {
     if (stateOf(repo)) throw gitFail("GIT_CONFLICT");
     const status = await readStatus(repo, signal), rows = new Map(status.files.map((file) => [file.file, file]));
     const changed = (list: readonly GitPick[]) => { if (list.length) throw gitFail("GIT_CHANGED", { files: list.slice(0, 20).map((pick) => pick.file) }); };
@@ -78,7 +78,7 @@ export class Discards {
   }
 
   /** 되돌리기 전의 내용을 되살린다. 그 뒤에 바뀐 파일은 덮지 않고 알린다. 스테이징했던 상태까지 되살리지는 않는다. 모두 되살렸으면 되살린 번호를 돌려준다. */
-  async restore(repo: Repo, id: string, { signal, say }: Required<Job>): Promise<Pick<GitRun, "discard" | "note">> {
+  async restore(repo: Repo, id: string, { signal, say }: Required<Omit<Job, "ask">>): Promise<Pick<GitRun, "discard" | "note">> {
     const found = this.kept.get(id);
     if (!found || found.dir !== repo.dir) throw gitFail("GIT_GONE");
     // 이름의 크기만 바꾼 파일은 두 이름이 같은 파일이므로, 하나라도 고치기 전에 모두 확인한다.

@@ -1172,7 +1172,11 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .mobile .git-chip { flex: none; max-width: 62vw; height: 44px; padding: 0 14px; gap: 8px; border-color: var(--m-edge); border-radius: 22px; background: var(--m-glass); }
 .mobile .git-chip > svg { width: 17px; height: 17px; }
 .mobile .git-chip > .git-chip-open { width: 14px; height: 14px; }
-.mobile .git-chip[data-kind="branch"] { padding: 0 4px; border-color: transparent; background: none; }
+/* 저장소와 브랜치의 이름은 한 줄에 맞게 줄어든다. 저장소의 이름이 먼저 줄어든다. 하던 일이나 일하는 봇까지 보이면 옆으로 넘긴다. */
+.mobile .window-toolbar > .git-chip[data-kind="repo"] { flex: 0 9 auto; min-width: 112px; padding: 0 12px; gap: 7px; }
+.mobile .window-toolbar > .git-chip[data-kind="branch"] { flex: 0 1 auto; min-width: 124px; }
+.mobile .git-chip[data-kind="branch"] { gap: 5px; padding: 0 6px; border-color: transparent; background: none; }
+.mobile .git-chip > b { flex: none; }
 /* 줄은 모두 같은 높이다. 많은 파일은 보이는 줄만 그리며 높이로 자리를 센다. */
 .mobile .git-side { background: none; }
 .mobile .git-side-head { gap: 8px; padding: 0 var(--m-gap) 8px; }
@@ -1233,18 +1237,28 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .mobile .git-commit-head > h3 { font-size: var(--fs-14); }
 .mobile .git-commit-body { font-size: var(--fs-13); }
 .mobile .git-commit-facts > div { min-height: 30px; }
+.mobile .git-commit-tools > [data-slot="button"] { height: 44px; padding: 0 16px; border: 1px solid var(--m-edge); border-radius: 22px; background: var(--m-glass); font-size: var(--fs-12); }
 .mobile .git-hash { min-height: 32px; padding: 0 10px; margin-left: -10px; border-radius: 16px; }
 .mobile .git-commit-files { padding: 8px var(--m-gap) 6px; border-color: var(--m-line); }
 .mobile .git-commit-list { padding: 0; }
 .mobile .git-refs { background: none; margin-bottom: 20px; }
 .mobile .git-refs-list { padding: 0; overflow: visible; }
 .mobile .git-refs .git-side-head { padding: 0 0 8px; }
-.mobile .git-ref { gap: 13px; min-height: 48px; padding: 4px 10px; border-radius: 18px; font-size: var(--fs-13); }
-.mobile .git-ref > svg { width: 18px; height: 18px; }
-.mobile .git-ref:hover { background: none; }
-.mobile .git-ref:active { background: var(--glass-control-hover); }
-.mobile .git-ref[aria-current] { background: var(--m-picked); box-shadow: inset 0 0 0 1px var(--m-picked-edge); color: inherit; }
-.mobile .git-refs-head { min-height: 44px; font-size: var(--fs-12); }
+:is(.mobile, .git-sheet) .git-ref { gap: 13px; min-height: 48px; padding: 4px 10px; border-radius: 18px; font-size: var(--fs-13); }
+:is(.mobile, .git-sheet) .git-ref > svg { width: 18px; height: 18px; }
+:is(.mobile, .git-sheet) .git-ref > :is(small, b) { font-size: var(--fs-11); }
+:is(.mobile, .git-sheet) .git-ref > b > svg { width: 13px; height: 13px; }
+:is(.mobile, .git-sheet) .git-ref-row:is(:hover, :focus-within) > .git-ref:not([aria-current]) { background: none; }
+:is(.mobile, .git-sheet) .git-ref:active { background: var(--glass-control-hover); }
+:is(.mobile, .git-sheet) .git-ref[aria-current] { background: var(--m-picked); box-shadow: inset 0 0 0 1px var(--m-picked-edge); color: inherit; }
+:is(.mobile, .git-sheet) .git-refs-head { min-height: 44px; font-size: var(--fs-12); }
+/* 할 수 있는 일은 줄 끝의 단추로 그 아래에 편다. */
+:is(.mobile, .git-sheet) .git-ref-row > .git-ref { padding-right: 50px; }
+:is(.mobile, .git-sheet) .git-ref-more { width: 44px; height: 44px; border-radius: 50%; opacity: 1; }
+:is(.mobile, .git-sheet) .git-ref-row > .git-ref-more { top: 2px; right: 2px; }
+:is(.mobile, .git-sheet) .git-ref-more > svg { width: 19px; height: 19px; }
+.git-ref-can > .m-rows { margin: 2px 0 10px 24px; padding-left: 12px; border-left: 2px solid var(--m-line); }
+.git-ref-can .m-row { min-height: 48px; }
 .mobile .git-side-note { padding: 10px var(--m-gap) calc(10px + var(--m-safe-bottom)); border-color: var(--m-line); }
 .mobile .git-side-note .git-hash { padding: 0 6px; margin: 0 -4px; }
 /* 비교: 이름 아래에 폴더를 한 줄로 둔다. 나머지 도구는 아래 단추 둘과 오른쪽 패널에 있다. */
@@ -1262,13 +1276,42 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .git-steps small { font-size: var(--fs-11); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
 .git-side > .git-steps { border-top: 1px solid var(--m-line); }
 
+/* 브랜치를 고르는 한 장. 목록은 한 장과 함께 구른다. */
+.git-sheet .git-side-head { padding: 0 0 8px; }
+.git-sheet .git-filter { height: 46px; border: 1px solid var(--m-edge); border-radius: 23px; background: var(--m-glass); }
+.git-sheet .git-filter [data-slot="input-group-control"] { height: 44px; font-size: max(16px, var(--fs-13)); }
+.git-sheet .git-filter [data-slot="input-group-addon"] svg { width: 17px; height: 17px; }
+.git-sheet .git-filter [data-slot="input-group-addon"] [data-slot="button"] { width: 38px; height: 38px; border-radius: 50%; }
+.git-sheet .git-refs-list { padding: 0; overflow: visible; }
+.git-sheet .git-menu-foot { gap: 13px; width: 100%; min-height: 52px; margin-top: 8px; padding: 8px 10px; font-size: var(--fs-13); }
+.git-sheet .git-menu-foot > svg { width: 18px; height: 18px; }
+.git-sheet .git-remote { flex: 1; min-width: 0; margin: 0; padding: 0; box-shadow: none; }
+.git-sheet .git-remote > div { gap: 8px; }
+.git-sheet .git-remote .m-secondary { flex: 1 1 auto; min-height: 48px; padding: 6px 12px; gap: 7px; font-size: var(--fs-12); white-space: nowrap; }
+.git-sheet .git-remote .m-secondary > svg { width: 17px; height: 17px; }
+.git-sheet .git-remote .m-secondary[aria-disabled] { opacity: .45; }
+.git-sheet .git-remote-about { padding: 9px 4px 0; }
+/* 묻는 한 장 */
+.git-sheet > form { display: contents; }
+.git-sheet .git-ask-body { gap: 16px; font-size: var(--fs-12); line-height: 1.6; }
+.git-sheet .git-ask-body > p { color: var(--muted-foreground); }
+.git-sheet .git-ask-field > span { margin-bottom: 7px; }
+.git-sheet .git-ask-field > [data-slot="input"] { height: 52px; padding: 0 18px; border-color: var(--m-edge); border-radius: 26px; background: var(--m-glass); font-size: max(16px, var(--fs-13)); }
+.git-sheet .git-ask-check { min-height: 48px; gap: 12px; }
+.git-sheet .git-ask-check :is(span, input, svg) { width: 22px; height: 22px; border-radius: 7px; }
+.git-sheet .git-choice { gap: 5px; padding: 15px 18px; border-color: var(--m-edge); border-radius: 22px; background: var(--m-glass); }
+.git-sheet .git-choice > strong { font-size: var(--fs-13); }
+.git-sheet .git-choice > span { font-size: var(--fs-12); }
+
 /* 커밋 칸 한 장. 화면 키보드가 뜨면 그 위로 올라간다. */
 .git-sheet .git-message[data-slot="textarea"] { min-height: 124px; max-height: 38vh; padding: 14px 16px; border-color: var(--m-edge); border-radius: 20px; background: var(--m-glass); font-size: max(16px, var(--fs-13)); line-height: 1.55; }
 .git-sheet .git-write-options { min-height: 52px; font-size: var(--fs-12); }
 .git-sheet .git-write-options > label { min-height: 48px; gap: 12px; padding-right: 12px; }
 .git-sheet .git-write-options > label :is(span, input, svg) { width: 22px; height: 22px; border-radius: 7px; }
 .git-sheet .git-write-options > small, .git-sheet .git-write-about { font-size: var(--fs-11); }
-.git-sheet .m-sheet-foot > .m-primary { height: auto; }
+.git-sheet .m-sheet-foot > [data-slot="button"] { height: auto; }
+.git-sheet .m-sheet-foot > .m-primary { flex: 1 1 0; }
+.git-sheet .m-sheet-foot > .m-secondary { flex: 0 1 auto; padding-inline: 16px; font-size: calc(16px * var(--font-scale)); }
 html[data-mobile-shell][data-keyboard] .git-sheet { bottom: var(--keyboard-bottom, 0px); max-height: calc(100vh - 12px - var(--keyboard-top, 0px) - var(--keyboard-bottom, 0px)); }
 html[data-mobile-shell][data-keyboard] .git-sheet .m-sheet-foot { padding-bottom: 12px; }
 

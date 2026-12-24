@@ -8,10 +8,12 @@ import { nameOf, useGit, useGitBranches, useGitCommit, useGitLog, useGitStashes,
 import { graphOf, graphWidth, paintGraph, type GraphShape, type LaidOutGraph } from "../../lib/git-graph";
 import { labelsOf, matching, shortId, whenOf, type Label } from "../../lib/git-log";
 import { stepFile } from "../../lib/git-rows";
+import { useGoing } from "../../lib/git-run";
+import { useSync } from "../../lib/git-sync";
 import { useDarkScreen } from "../../lib/theme";
 import { GitCommitInfo, GitRepoInfo, GitScreens, type GitPhone } from "../../mobile/screens/git";
 import { SplitView } from "../desktop/split-view";
-import { GitBranches } from "./git-branches";
+import { GitBranches, stashItems } from "./git-branches";
 import { commitItems, CommitPane, RefLabels } from "./git-commit";
 import { GitFilePane, type FilePaneHandle } from "./git-file";
 import { FindBox, pastItems, useCompareKeys, useFileRows, useItemMenu, useLines, useListFocus } from "./git-files";
@@ -75,7 +77,7 @@ export function GitLog({ repo, status, focused, live, phone }: { repo: RepoRef; 
   const files = useMemo((): readonly GitFile[] => detail?.files.map((file) => ({ ...file, stamp: "" })) ?? NO_FILES, [detail]), past = useFileRows(files, { groups: false });
   // 스태시와 아직 읽지 않은 옛 커밋은 표에 없다. 그때는 읽은 내용에서 얻는다.
   const commitOf = (id: string | null) => (id === null ? null : byId.get(id) ?? (fresh?.commit.id === id ? fresh.commit : null)), chosen = commitOf(id), older = commitOf(base);
-  const stash = stashes.data?.some((item) => item.id === id) ?? false;
+  const stash = stashes.data?.find((item) => item.id === id) ?? null, sync = useSync(repo.path), able = status.remotes !== undefined, hold = useGoing(repo.path) !== null || status.repo.state !== null;
   const traced = useMemo((): GitFile | null => {
     if (trace === null || !chosen?.touched) return null;
     const { file, change, oldFile } = chosen.touched, before = older?.touched?.file ?? oldFile;
@@ -125,7 +127,8 @@ export function GitLog({ repo, status, focused, live, phone }: { repo: RepoRef; 
     if (aim.current && table.current) { aim.current = false; table.current.focus({ preventScroll: true }); }
   }, [covered, trace, ready, mobile]);
 
-  const items = (item: GitCommit) => commitItems(repo, item, { chosen: mobile ? null : id, head: status.repo.head, between }), menu = useItemMenu(items);
+  const items = (item: GitCommit) => commitItems(repo, item, { chosen: mobile ? null : id, head: status.repo.head, between, branch: able ? () => sync.ask({ kind: "new", start: item.id, from: `커밋 ${shortId(item.id)}` }) : null }), menu = useItemMenu(items);
+  const kept = stash && able ? stashItems(stash, sync, hold) : null;
   const findIn = () => requestAnimationFrame(() => pane.current?.find()), fileItems = (item: GitFile) => pastItems(repo.path, item, !mobile && file ? findIn : null, trace === null && id ? () => useGit.getState().follow(item.file, id, mobile ? null : id) : null), fileMenu = useItemMenu(fileItems);
   // 목록의 자리는 보이는 글이 바뀐 때만 새로 잡는다. 브랜치에 커밋이 쌓여 새로 읽는 동안에는 읽던 자리를 지킨다.
   const scope = `${trace ?? ""}|${tip ? `${tip.kind}:${tip.name}` : ""}`, shown = useRef(scope);
@@ -149,7 +152,7 @@ export function GitLog({ repo, status, focused, live, phone }: { repo: RepoRef; 
 
   const compare = file && id && <GitFilePane ref={pane} repo={repo.path} file={file} versions={{ before: against, after: id }} names={[against ? `이전 ${shortId(against)}` : "이전", `커밋 ${shortId(id)}`]} start={start} onStep={step} onMenu={fileMenu.open}
     actions={phone && fileItems(file)} {...(trace === null ? { onBack: back } : {})} />;
-  const about = id && trace === null && <CommitPane repo={repo.path} now={{ id, commit: chosen }} base={base ? { id: base, commit: older } : null} stash={stash} detail={detail} stale={detail !== null && detail !== fresh} error={reading.error} labels={labels.get(id) ?? NOBODY}
+  const about = id && trace === null && <CommitPane repo={repo.path} now={{ id, commit: chosen }} base={base ? { id: base, commit: older } : null} stash={stash !== null} tools={kept} detail={detail} stale={detail !== null && detail !== fresh} error={reading.error} labels={labels.get(id) ?? NOBODY}
     files={past} current={file?.file ?? null} mobile={mobile} onRetry={() => void reading.refetch()} onFile={(next) => inspect(next)} onOpenMenu={fileMenu.open} onEnter={() => { if (file) pane.current?.focus(); else { const first = stepFile(past.rows, null, 1); if (first !== null) inspect(first, { at: 0, focus: true }); } }}
     onCommit={(next) => useGit.getState().pick(next)} />;
 
@@ -160,8 +163,8 @@ export function GitLog({ repo, status, focused, live, phone }: { repo: RepoRef; 
     {screens ?? (trace !== null
       ? <SplitView name="git-trace" label="파일의 이력" className="git-layout" defaultWidth={400} minWidth={260} maxWidth={720} minMain={320} side={list} main={compare ?? (rows.length ? <GitNotice icon={<SearchX />} title="비교할 커밋을 골라 주세요" /> : null)} />
       : <SplitView name="git-commit" label="고른 커밋" className="git-layout" position="end" defaultWidth={320} minWidth={240} maxWidth={560} minMain={360} side={about || <div className="git-commit" />}
-          main={<GitScreens list={<SplitView name="git-branches" label="브랜치 목록" className="git-layout" defaultWidth={190} minWidth={130} maxWidth={380} minMain={220} side={<GitBranches repo={repo.path} live={live} />} main={list} />} compare={compare} />} />)}
-    {phone && !file && (chosen && trace === null ? <GitCommitInfo commit={chosen} stash={stash} items={items(chosen)} /> : <GitRepoInfo repo={repo} status={status} phone={phone} />)}
+          main={<GitScreens list={<SplitView name="git-branches" label="브랜치 목록" className="git-layout" defaultWidth={190} minWidth={130} maxWidth={380} minMain={220} side={<GitBranches repo={repo.path} status={status} live={live} />} main={list} />} compare={compare} />} />)}
+    {phone && !file && (chosen && trace === null ? <GitCommitInfo commit={chosen} stash={stash !== null} items={[...(kept ? [...kept, { kind: "separator" as const, id: "stash" }] : []), ...items(chosen)]} /> : <GitRepoInfo repo={repo} status={status} phone={phone} />)}
     {menu.node}{fileMenu.node}
   </>;
 }

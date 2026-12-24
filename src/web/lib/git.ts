@@ -190,6 +190,11 @@ export function aboutBranch({ repo, upstream }: GitStatus): string {
   const { name, ahead, behind, gone } = upstream, apart = [behind && `${behind}개 뒤`, ahead && `${ahead}개 앞`].filter(Boolean).join(", ");
   return gone ? `원격 브랜치(${name})가 없습니다` : apart ? `원격 브랜치(${name})보다 ${apart}` : `원격 브랜치(${name})와 같습니다`;
 }
+/** 원격 브랜치의 이름(origin/기능/새것)을 원격과 브랜치로 나눈다. 원격의 이름에도 빗금이 들 수 있어 아는 원격 가운데 가장 긴 것으로 가른다. */
+export function splitRemote(name: string, remotes: readonly string[]): [remote: string, branch: string] {
+  const remote = remotes.filter((one) => name.startsWith(`${one}/`)).sort((a, b) => b.length - a.length)[0] ?? name.split("/")[0]!;
+  return [remote, name.slice(remote.length + 1)];
+}
 export const nameOf = (file: string) => file.slice(file.lastIndexOf("/") + 1);
 export const folderOf = (file: string) => file.slice(0, Math.max(0, file.lastIndexOf("/")));
 
