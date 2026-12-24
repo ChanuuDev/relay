@@ -11,7 +11,7 @@ import { SessionService } from "../session/session.service";
 import { exportFileName, MAX_FILE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_BYTES, NOTE_FILES_PATH, NOTE_IMAGES_PATH, NoteStore, noteFileInfo, parseBatch, parseExport, parseExportImages, parseFileUpload, parseImageUpload } from "../notes/notes.store";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import { INDEX_API, MAX_CHAT_UPLOAD_BODY, MAX_INDEX_BODY_BYTES, serveIndex, type SemanticIndex } from "@relay/core";
+import { GIT_API, INDEX_API, MAX_CHAT_UPLOAD_BODY, MAX_INDEX_BODY_BYTES, serveIndex, type SemanticIndex } from "@relay/core";
 import { EmbedderHost, RemoteIndex, loadEmbedding, localIndex, startIndexWorker } from "../notes/embed";
 import { BlueprintStore } from "../blueprint/blueprint.store";
 import { BLUEPRINT_API, serveBlueprintLocal } from "../blueprint/blueprint-api";
@@ -45,6 +45,8 @@ import { playerHtml, playerTarget } from "./youtube-player";
 import { parseUpdateAction, runUpdateAction } from "../update/api";
 import { UPDATE_PATH } from "../update/types";
 import { Updater } from "../update/updater";
+import { serveGit, type GitService } from "../vcs/api";
+import { workingBots } from "../vcs/working";
 import { PLAYER_PATH } from "./youtube-shared";
 import { MERMAID_FRAME_PATH } from "./lib/mermaid";
 
@@ -104,11 +106,13 @@ export interface Features {
   notify?: NotifyBackend;
   /** 이 PC의 업데이트 확인(GET·POST /api/v1/update). 원격 모드에서도 이 PC가 답한다. */
   update?: Updater;
+  /** 이 PC의 Git 저장소(/api/v1/git/*). 원격 모드에서도 이 PC의 저장소는 이 PC가 답한다. */
+  git?: GitService;
   hasActiveWork?: () => boolean;
 }
 
 /** 세션 조회는 service(읽기 전용 연결)로 한다. 쓰기는 features에 준 저장소로만 하며 모두 같은 출처 JSON만 받는다. 자료를 PostgreSQL에 두면 service가 없고, 그 경로는 모두 원격 처리기가 데이터 서비스로 넘긴다. */
-export function handler(service: SessionService | null, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots, notify, update, hasActiveWork }: Features = {}) {
+export function handler(service: SessionService | null, config: Config, { notes, files, writer, calculator, planner, index, blueprints, chat, nativeBots, notify, update, git, hasActiveWork }: Features = {}) {
   // 보안 헤더에 이 프로세스의 ID를 더한다. `relay web --close`가 이 값으로 종료할 서버를 찾는다.
   const pid = identityHeaders();
   const data = environment().mark && readDataMark(config.dataDirectory);
@@ -420,6 +424,25 @@ export function handler(service: SessionService | null, config: Config, { notes,
       return Response.json(result.body, { status: result.status, headers: { ...headers, ...tag } });
     } catch (error) { return failed(error, "GET, POST"); }
   };
+  /** Git API. 저장소의 내용이 담기므로 읽기도 이 화면에서 보낸 요청만 받는다. */
+  const serveRepos = async (request: Request, url: URL) => {
+    try {
+      if (request.method !== "GET" && request.method !== "POST") throw new RelayError("METHOD_NOT_ALLOWED", "GET 조회와 POST만 허용합니다.", 2, 405);
+      let body: unknown;
+      if (request.method === "POST") { checkWrite(request, config.webPort); body = await readBody(request); }
+      else {
+        checkRequest(request, config.webPort);
+        const site = request.headers.get("sec-fetch-site");
+        if (site !== null && site !== "same-origin" && site !== "none") throw new RelayError("FORBIDDEN", "이 화면에서 보낸 요청만 받습니다.", 2, 403);
+      }
+      const result = await serveGit(git!, request.method, url.pathname, queryOf(url), body, request.headers.get("if-none-match"));
+      if (!result) throw new RelayError("NOT_FOUND", "요청한 경로가 없습니다.", 3, 404);
+      const tag: Record<string, string> = result.etag ? { ETag: result.etag } : {};
+      if ("bytes" in result) return new Response(result.bytes, { headers: { ...headers, ...tag, "Content-Type": result.type, "Content-Security-Policy": "default-src 'none'; sandbox" } });
+      if (result.status === 304) return new Response(null, { status: 304, headers: { ...headers, ...tag } });
+      return Response.json(result.body, { status: result.status, headers: { ...headers, ...tag } });
+    } catch (error) { return failed(error, "GET, POST"); }
+  };
   /** 내장 봇 API. 쓰기는 메모 저장과 같은 검사(같은 출처 JSON)를 거치고, 읽기도 이 화면에서 보낸 요청만 받는다(설정에 이 PC의 폴더 경로가 들어 있다). */
   const serveNative = async (request: Request, url: URL) => {
     try {
@@ -492,6 +515,7 @@ export function handler(service: SessionService | null, config: Config, { notes,
     if (INDEX_API.test(target.pathname)) return serveNotesIndex(request, target);
     if (blueprints?.store && BLUEPRINT_API.test(target.pathname)) return serveBlueprints(request, target);
     if (chat && CHAT_API.test(target.pathname)) return serveChats(request, target);
+    if (git && GIT_API.test(target.pathname)) return serveRepos(request, target);
     if (nativeBots && target.pathname === CONNECTOR_CALLBACK_PATH) return connectorCallback(request, target);
     if (nativeBots && NATIVE_BOT_API.test(target.pathname)) return serveNative(request, target);
     if (request.method === "POST") {
@@ -600,14 +624,17 @@ export function startServer(config: Config) {
     executor = running;
     chat = new RemoteChatService({ link: hosted!.link, registry: botRegistry, uploads, files, store: hosted!.store, botsDirectory: nativeBots.botsDirectory, sync: () => running.sync() });
   }
+  const git: GitService = { working: workingBots(nativeBots) };
   let server;
   // 봇을 만들거나 고치면 채팅의 봇 목록이 곧바로 따라오게 하고, 서버의 봇 목록(블루프린트 전달 대상)과 채팅 저장소에도 바로 알린다.
   nativeBotApi = { ...nativeBots, changed: async () => { await botRegistry.refreshAdapter(nativeBots.adapter.id); botDispatcher?.report(); await executor?.sync().catch(() => { /* 실행기가 곧 다시 알린다 */ }); } };
   try {
+    const serve = handler(local?.service ?? null, config, { ...local?.features, files: { launch: systemLauncher }, index: { engine: () => local?.index ?? null, host }, blueprints: { store: local?.blueprints ?? null, registry: botRegistry }, chat, nativeBots: nativeBotApi,
+        notify: localNotify ?? (hosted ? new HostedNotify(hosted.link) : undefined), update, git,
+        hasActiveWork: () => !!legacyChat?.busy || !!executor?.busy || nativeBots.store.liveCounts().size > 0 });
     server = Bun.serve({ hostname: config.webHost, port: config.webPort,
-      fetch: handler(local?.service ?? null, config, { ...local?.features, files: { launch: systemLauncher }, index: { engine: () => local?.index ?? null, host }, blueprints: { store: local?.blueprints ?? null, registry: botRegistry }, chat, nativeBots: nativeBotApi,
-        notify: localNotify ?? (hosted ? new HostedNotify(hosted.link) : undefined), update,
-        hasActiveWork: () => !!legacyChat?.busy || !!executor?.busy || nativeBots.store.liveCounts().size > 0 }),
+      // 큰 저장소의 변경 목록은 기본 제한(10초)보다 오래 걸릴 수 있다.
+      fetch: (request, server) => { if (GIT_API.test(new URL(request.url).pathname)) server.timeout(request, 120); return serve(request); },
       maxRequestBodySize: config.mode === "remote" ? 256 * 1024 * 1024 : MAX_IMPORT_BYTES, development: false, reusePort: false });
   } catch (error) {
     local?.close();

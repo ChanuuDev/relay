@@ -5,7 +5,7 @@ import { stageStatus } from "../stage/status";
 import { modeOf, type Config } from "../config";
 import { errorBody, RelayError } from "../errors";
 import { RemoteClient } from "./client";
-import { INDEX_API, MAX_FILE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_BYTES, MAX_INDEX_BODY_BYTES, parseSearch, type BotDelivery, type CompiledBlueprint } from "@relay/core";
+import { GIT_API, INDEX_API, MAX_FILE_UPLOAD_BYTES, MAX_IMAGE_UPLOAD_BYTES, MAX_INDEX_BODY_BYTES, parseSearch, type BotDelivery, type CompiledBlueprint } from "@relay/core";
 import { BLUEPRINT_API } from "../blueprint/blueprint-api";
 import { deliverHere } from "../bots/deliver-here";
 import type { BotRegistry } from "../bots/registry";
@@ -17,7 +17,7 @@ import { places } from "../files/files.service";
 import { version } from "../../package.json";
 import { buildId } from "../web/assets";
 import { transfer } from "./transfer";
-import { barePath, barePaths, paths, PEER_LINKED, PEER_MIXED, peerOf, peerPaths, REMOTE_PREFIX, remotePath } from "./paths";
+import { barePath, barePaths, paths, PEER_LINKED, PEER_MIXED, peerOf, peerPaths, REMOTE_PREFIX, remotePath, requestPaths } from "./paths";
 
 export { REMOTE_PREFIX };
 
@@ -73,6 +73,8 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       let body: unknown;
       const fileApi = url.pathname === "/api/v1/files" || url.pathname.startsWith("/api/v1/files/");
       const explicitFiles = url.pathname === "/api/v1/remote/files" || url.pathname.startsWith("/api/v1/remote/files/");
+      // 이 PC의 저장소는 이 PC가 답하고, 다른 PC의 저장소는 파일처럼 그 PC로 보낸다.
+      const gitApi = GIT_API.test(url.pathname);
       const indexApi = INDEX_API.test(url.pathname);
       const blueprintApi = BLUEPRINT_API.test(url.pathname);
       // 서버 파일은 중앙 서버에만 있다.
@@ -83,11 +85,11 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       const dataApi = rename || indexApi || blueprintApi || /^\/api\/v1\/(sessions(?:\/[^/]+(?:\/(?:updates|children|chain|actions))?)?|notes(?:\/export|\/import|\/(?:images|files)(?:\/[0-9a-f]{64})?)?|calculator\/history|tasks|board|events|holidays(?:\/sync)?|activity(?:\/day)?)$/.test(url.pathname);
       if (!["GET", "POST", "PUT"].includes(request.method)) throw new RelayError("METHOD_NOT_ALLOWED", "지원하지 않는 HTTP 메서드입니다.", 2, 405);
       const chatImage = /^\/api\/v1\/chats\/uploads\/[a-f0-9]{32}$/.test(url.pathname);
-      if ((fileApi || explicitFiles || image || chatImage || pcsApi) && request.method === "GET") {
+      if ((fileApi || gitApi || explicitFiles || image || chatImage || pcsApi) && request.method === "GET") {
         const site = request.headers.get("sec-fetch-site");
         if (site !== null && site !== "same-origin" && site !== "none") throw new RelayError("FORBIDDEN", "이 화면에서 보낸 파일 조회만 받습니다.", 2, 403);
       }
-      if (request.method === "POST" && (fileApi || explicitFiles || dataApi)) {
+      if (request.method === "POST" && (fileApi || gitApi || explicitFiles || dataApi)) {
         const limit = /\/(import|save)$/.test(url.pathname) ? MAX_IMPORT_BYTES : noteFile ? MAX_FILE_UPLOAD_BYTES : image ? MAX_IMAGE_UPLOAD_BYTES : indexApi ? MAX_INDEX_BODY_BYTES : 8 * 1024 * 1024;
         checkWrite(request, config.webPort, limit);
         const reader = request.body?.getReader();
@@ -122,7 +124,7 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       }
       // 검색: 이 PC에서 질의를 임베딩해 벡터를 싣는다. 임베딩하지 못하면 그대로 보내고, 서버가 낱말 검색으로 답한다.
       if (host && search) body = await host.attach(parseSearch(body), wait);
-      const peer = fileApi ? peerOf(url.searchParams.get("path"), body) : null;
+      const peer = fileApi || gitApi ? peerOf(url.searchParams.get("path"), body) : null;
       const imageDevice = request.method === "GET" && (url.pathname === "/api/v1/files/content" || chatImage) ? url.searchParams.get("device") : null;
       if (imageDevice) {
         if (!/^[A-Za-z0-9_-]{1,100}$/.test(imageDevice)) throw new RelayError("INVALID_ARGUMENT", "장치 정보를 확인하세요.");
@@ -143,6 +145,9 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
           body = barePaths(body);
           encode = (data) => peerPaths(data, peer.device);
         }
+      } else if (gitApi) {
+        if (requestPaths(url.searchParams.get("path"), body).some(remotePath)) throw new RelayError("INVALID_ARGUMENT", "서버의 파일은 Git으로 볼 수 없습니다.");
+        return fallback(request.method === "POST" ? new Request(request.url, { method: "POST", headers: request.headers, body: JSON.stringify(body) }) : request);
       } else if (fileApi && !explicitFiles) {
         const value = body as { path?: string; paths?: string[]; parent?: string; destination?: string; sources?: string[] } | undefined;
         if (url.pathname === "/api/v1/files/transfer" || (url.pathname.endsWith("/paste") && value?.sources?.some(source => remotePath(source) !== remotePath(value.destination)))) {
@@ -246,6 +251,7 @@ export function remoteHandler(config: Config, fallback: (request: Request) => Re
       }
       // 파일 HTML/SVG 같은 활성 콘텐츠에는 로컬 fileResponse와 같은 격리를 건다.
       if (url.pathname.endsWith("/content")) outgoing.set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
+      if (url.pathname === "/api/v1/git/blob") outgoing.set("Content-Security-Policy", "default-src 'none'; sandbox");
       // 메모 그림은 내용이 바뀌지 않으므로 원격 서버가 정한 보관 기간을 따르고, 문서로 열어도 아무것도 실행하지 않게 한다.
       if ((image || chatImage) && request.method === "GET") {
         const cache = response.headers.get("cache-control");

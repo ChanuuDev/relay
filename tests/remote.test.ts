@@ -52,6 +52,9 @@ beforeEach(() => {
       else if (route === "/api/v1/files/content") return new Response("abc", { status: request.headers.has("Range") ? 206 : 200, headers: { "Content-Type": "text/plain", "Content-Range": "bytes 0-2/6" } });
       else if (route === "/api/v1/pcs/dev-other/files") { const at = url.searchParams.get("path")!; result = { schemaVersion: 1, path: at, name: "work", parent: "C:\\", crumbs: [{ name: "C:", path: "C:\\" }, { name: "work", path: at }], entries: [{ name: "a.txt", path: at + "\\a.txt", kind: "file", size: 6 }], truncated: false }; }
       else if (route === "/api/v1/pcs/dev-other/files/content") return new Response("abc", { status: 206, headers: { "Content-Type": "text/html", "Content-Range": "bytes 0-2/6" } });
+      else if (route === "/api/v1/pcs/dev-other/git/status") return Response.json({ repo: { path: url.searchParams.get("path"), name: "work", branch: "main" }, files: [{ file: "src/a.ts", change: "modified" }] }, { headers: { ETag: '"g1"' } });
+      else if (route === "/api/v1/pcs/dev-other/git/repos") result = { items: [] };
+      else if (route === "/api/v1/pcs/dev-other/git/blob") return new Response("png", { headers: { "Content-Type": "image/png" } });
       else if (route === "/api/v1/pcs/dev-other/files/paste") result = { schemaVersion: 1, done: [{ from: body.sources[0], to: body.destination + "\\a.txt" }], failed: [] };
       else if (route === "/api/v1/import") result = { schemaVersion: 1 };
       else if (route === "/api/v1/notes" && request.method === "GET") result = { schemaVersion: 1, revision: 7, items: [
@@ -191,6 +194,26 @@ test("다른 PC의 파일은 그 PC로 중계하고 경로에 출처를 남긴�
   expect(received.slice(sent).map((item) => item.route)).toEqual(["/api/v1/pcs", "/api/v1/pcs/dev-other/chats/spaces", "/api/v1/pcs/dev-other/files/places"]);
   expect((await request("/api/v1/pcs", undefined, { "sec-fetch-site": "cross-site" })).status).toBe(403);
   expect(await (await request("/api/v1/pcs/dev-other/chats")).json()).toEqual({ local: true });
+});
+test("Git은 이 PC의 저장소를 이 PC가 답하고, 다른 PC의 저장소는 그 PC로 보낸다", async () => {
+  const here: { route: string; body: unknown }[] = [];
+  const handler = remoteHandler(config(), async (request) => { here.push({ route: new URL(request.url).pathname, body: request.method === "POST" ? await request.json() : null }); return Response.json({ local: true }); });
+  const request = (route: string, body?: unknown, headers: Record<string, string> = {}) => handler(new Request("http://127.0.0.1:7474/api/v1/git/" + route, body === undefined ? { headers: { host: "127.0.0.1:7474", ...headers } }
+    : { method: "POST", headers: { host: "127.0.0.1:7474", origin: "http://127.0.0.1:7474", "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) }));
+  const other = "peer:dev-other/C:\\work", q = encodeURIComponent;
+  expect(await (await request("status?path=" + q("C:\\work"))).json()).toEqual({ local: true });
+  expect(await (await request("repos", { paths: ["C:\\work"] })).json()).toEqual({ local: true });
+  expect(here).toEqual([{ route: "/api/v1/git/status", body: null }, { route: "/api/v1/git/repos", body: { paths: ["C:\\work"] } }]); expect(received).toHaveLength(0);
+  // 저장소의 경로에만 그 PC를 붙인다. 파일과 브랜치의 이름은 그대로다.
+  const status = await request("status?path=" + q(other)); expect(status.headers.get("etag")).toBe('"g1"');
+  expect(await status.json()).toEqual({ repo: { path: other, name: "work", branch: "main" }, files: [{ file: "src/a.ts", change: "modified" }] });
+  await request("repos", { paths: [other] }); expect(received.at(-1)).toEqual({ route: "/api/v1/pcs/dev-other/git/repos", key: null, body: { paths: ["C:\\work"] } });
+  const image = await request(`blob?path=${q(other)}&blob=${"a".repeat(40)}&type=image/png`); expect([image.headers.get("content-type"), image.headers.get("content-security-policy")]).toEqual(["image/png", "default-src 'none'; sandbox"]);
+  const sent = received.length, asked = here.length;
+  expect((await request("status?path=" + q("remote:/work"))).status).toBe(400);
+  for (const [body, headers] of [[{ paths: [other, "C:\\work"] }, {}], [{ paths: ["C:\\work"] }, { origin: "https://evil.test" }]] as const) expect((await request("repos", body, headers)).status).toBe(403);
+  expect((await request("status?path=" + q("C:\\work"), undefined, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+  expect([received.length, here.length]).toEqual([sent, asked]);
 });
 test("일반 자료를 이 PC에 두어도 다른 PC에는 채팅의 중앙 서버로 닿는다", async () => {
   const central = config().remote;
