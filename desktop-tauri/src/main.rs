@@ -5,6 +5,7 @@ mod backdrop;
 mod cli;
 mod digest;
 mod dock;
+mod frame;
 mod handoff;
 mod install;
 mod instance;
@@ -256,7 +257,7 @@ fn create_from(
         .build()
         .map_err(|_| "create")?;
     if matches!(label, "dock" | "stack") {
-        dock::install_frame(&window)?;
+        frame::install(&window)?;
     }
     appearance::initialize(&window);
     #[cfg(debug_assertions)]
@@ -367,6 +368,7 @@ async fn app_window(
     if action == "caption-ready" {
         check_origin(&window, "main")?;
         window.set_decorations(false).map_err(|_| "caption")?;
+        frame::install(&window)?;
         appearance::initialize(&window);
         return Ok(());
     }

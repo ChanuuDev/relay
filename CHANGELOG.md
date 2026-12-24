@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.23.4 (2026-12-24)
+
+- Windows에서 Relay 창을 최대화하거나 복원할 때 최소화·복원·닫기 버튼이 두 줄로 겹쳐 보이는 문제를 고쳤습니다.
+
 ## 3.23.3 (2026-12-24)
 
 - 휴대폰을 세로로 들고 새 스케치를 열면 세로 종이로 시작합니다. 하단 도구에서 색상과 선 굵기를 함께 조절하고 두 손가락으로 그림을 확대하거나 이동할 수 있습니다.

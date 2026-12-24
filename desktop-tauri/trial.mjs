@@ -804,6 +804,12 @@ async function check(previous, savedId) {
     const title = await notes.title();
     const state = () => JSON.parse(native(title));
     assert(state().extra < 20, "native title bar still visible: " + state().extra);
+    const singleCaption = async () => {
+      const frame = state();
+      assert.equal(frame.caption, false, "Windows caption under web controls: " + JSON.stringify(frame));
+      assert(frame.resizable);
+      assert.equal(await notes.locator(".relay-caption button").count(), 3);
+    };
     for (const id of ["blueprint", "settings"]) {
       assert.equal(await main.evaluate((id) => window.relayPreview.open(id), id), "opened");
       await wait(() => find("/?window=" + id), id);
@@ -875,11 +881,14 @@ async function check(previous, savedId) {
     await notes.locator(".relay-caption [aria-label='최대화']").click({ timeout: 3000 });
     await wait(() => state().max, "maximize");
     await notes.locator(".relay-caption [aria-label='이전 크기로 복원']").waitFor({ timeout: 3000 });
+    await singleCaption();
     await notes.locator("[data-popout-titlebar] .window-title").dblclick({ timeout: 3000 });
     await wait(() => !state().max, "double click restore");
+    await singleCaption();
     await notes.locator(".relay-caption [aria-label='최소화']").click({ timeout: 3000 });
     await wait(() => state().min, "minimize");
     native(title, "unminimize");
+    await singleCaption();
     await notes.locator(".relay-caption [aria-label='닫기']").click({ timeout: 3000 });
     await wait(() => notes.isClosed(), "caption close");
     // 세션을 고르면 화면이 창의 주소를 바꾼다. 그 자리에서도, 거기서 새로 고친 뒤에도 창 조작이 먹어야 한다.

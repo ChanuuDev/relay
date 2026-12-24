@@ -1,5 +1,3 @@
-mod frame;
-pub use frame::install as install_frame;
 pub mod layout;
 mod recovery;
 pub use recovery::{ensure, tick, Load};

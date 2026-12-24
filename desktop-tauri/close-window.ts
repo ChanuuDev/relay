@@ -60,7 +60,9 @@ if (action === "dismiss") {
   const rect = new Int32Array(4), client = new Int32Array(4);
   assert(symbols.GetWindowRect(hwnd, ptr(rect)));
   assert(symbols.GetClientRect(hwnd, ptr(client)));
-  console.log(JSON.stringify({ extra: rect[3] - rect[1] - client[3], max: !!symbols.IsZoomed(hwnd), min: !!symbols.IsIconic(hwnd) }));
+  const style = symbols.GetWindowLongW(hwnd, -16);
+  console.log(JSON.stringify({ extra: rect[3] - rect[1] - client[3], max: !!symbols.IsZoomed(hwnd), min: !!symbols.IsIconic(hwnd),
+    caption: !!(style & 0xc00000), resizable: !!(style & 0x40000) }));
 } else if (action === "unminimize") {
   assert(symbols.IsIconic(hwnd));
   symbols.ShowWindow(hwnd, 9);
