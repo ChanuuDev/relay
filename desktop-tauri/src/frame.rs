@@ -70,6 +70,13 @@ unsafe extern "system" fn frame(
     data: usize,
 ) -> LRESULT {
     let popup = data != 0;
+    #[cfg(debug_assertions)]
+    if message == WM_NCLBUTTONDOWN
+        && wp.0 == HTCAPTION as usize
+        && std::env::var_os("RELAY_TRIAL_DRAG").is_some()
+    {
+        eprintln!("native caption drag");
+    }
     if !popup && message == WM_GETMINMAXINFO {
         let result = DefSubclassProc(hwnd, message, wp, lp);
         if let (Some(bounds), Some(info)) = ((lp.0 as *mut MINMAXINFO).as_mut(), monitor_info(hwnd))

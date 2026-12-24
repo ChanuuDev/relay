@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.26.2 (2026-12-24)
+
+- Windows 통합 모드에서 상단 메뉴 막대의 빈 곳을 끌어 창을 옮기고, 두 번 눌러 최대화하거나 원래 크기로 되돌릴 수 있습니다.
+
 ## 3.26.1 (2026-12-24)
 
 - Windows에서 채팅 등 Relay 창을 최대화하거나 최대화한 채 다시 열어도 작업표시줄이 가려지지 않도록 고쳤습니다.

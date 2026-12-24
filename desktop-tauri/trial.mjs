@@ -119,6 +119,7 @@ async function check(previous, savedId) {
   const probeErase = process.argv.includes("--appearance") || process.argv.includes("--windows");
   const preview = launch("desktop-tauri/target/debug/relay-preview.exe", hidden ? ["--hidden"] : [], {
     RELAY_TRIAL_FIVE_WINDOWS: "1",
+    ...(process.argv.includes("--menubar-drag") ? { RELAY_TRIAL_DRAG: "1" } : {}),
     ...(probeErase ? { RELAY_TRIAL_ERASE: "1" } : {}),
     ...(hidden || displays || process.argv.includes("--inbox") || process.argv.includes("--dock-frame") || process.argv.includes("--panels") ? { RELAY_TRIAL_BALLOON: "1" } : {}),
     ...(displays ? { RELAY_TRIAL_DISPLAYS: "1" } : {}),
@@ -172,6 +173,31 @@ async function check(previous, savedId) {
     page.on("pageerror", () => errors.push("exception"));
   }
   await main.waitForFunction(() => window.relayPreview?.version === 1);
+  if (process.argv.includes("--menubar-drag")) {
+    await main.bringToFront();
+    await main.locator('html[data-titlebar="tauri"] .menubar').waitFor({ timeout: 5000 });
+    const x = await main.evaluate(() => (document.querySelector(".menubar-left").getBoundingClientRect().right
+      + document.querySelector(".menubar-right").getBoundingClientRect().left) / 2);
+    let log = "";
+    preview.stderr.on("data", (data) => { log += data; });
+    const drags = () => log.match(/native caption drag/g)?.length ?? 0;
+    await main.mouse.move(x, 16);
+    await main.mouse.down();
+    await main.mouse.move(x + 30, 22, { steps: 5 });
+    await main.mouse.up();
+    await wait(() => drags() === 1, "native menubar drag", 3000);
+    await main.locator(".menubar-mark").click();
+    await main.getByRole("menu").first().waitFor({ timeout: 3000 });
+    await main.keyboard.press("Escape");
+    await main.mouse.dblclick(x, 16);
+    await main.locator(".relay-caption [aria-label='이전 크기로 복원']").waitFor({ timeout: 3000 });
+    await main.locator(".relay-caption [aria-label='이전 크기로 복원']").click();
+    await main.locator(".relay-caption [aria-label='최대화']").waitFor({ timeout: 3000 });
+    assert.equal(drags(), 1);
+    console.log("main menubar drag, menu, double click maximize and restore OK");
+    await browser.close();
+    return;
+  }
   if (process.argv.includes("--work-area")) {
     await chat.bringToFront();
     await chat.locator(".relay-caption [aria-label='최대화']").waitFor({ timeout: 5000 });
@@ -3035,6 +3061,7 @@ try {
     process.argv.includes("--appearance") ||
     process.argv.includes("--caption") ||
     process.argv.includes("--work-area") ||
+    process.argv.includes("--menubar-drag") ||
     process.argv.includes("--viewer-close") ||
     process.argv.includes("--hidden-inbox") ||
     process.argv.includes("--icons") ||

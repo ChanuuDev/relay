@@ -240,7 +240,9 @@
         start = null;
         if (!e.isTrusted || e.button !== 0) return;
         const bar = e.target.closest(".menubar,[data-popout-titlebar]");
-        if (!bar || bar.contains(e.target.closest("button,input,select,textarea,a,label,[role],[contenteditable],.menu-overlay"))) return;
+        // 통합 창의 메뉴 막대 자체도 role="banner"다. 안쪽 조작 요소만 드래그에서 뺀다.
+        const control = e.target.closest("button,input,select,textarea,a,label,[role],[contenteditable],.menu-overlay");
+        if (!bar || (control !== bar && bar.contains(control))) return;
         if (e.detail === 2) command("maximize");
         else start = [e.screenX, e.screenY];
       });
