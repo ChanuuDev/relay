@@ -16,6 +16,7 @@ const { symbols } = dlopen("user32.dll", {
     returns: FFIType.i32,
   },
   PostMessageW: { args: [FFIType.u64, FFIType.u32, FFIType.u64, FFIType.u64], returns: FFIType.i32 },
+  SendMessageW: { args: [FFIType.u64, FFIType.u32, FFIType.u64, FFIType.i64], returns: FFIType.i64 },
 });
 assert.equal(process.env.RELAY_HIDDEN_DESKTOP, "1");
 const [pid, title, action] = process.argv.slice(2);
@@ -56,13 +57,20 @@ if (action === "dismiss") {
     direct: !!(symbols.GetWindowLongW(hwnd, -20) & 0x200000) }));
 } else if (tray) {
   assert(symbols.PostMessageW(hwnd, action === "resume" ? 0x218 : 0x7e, action === "resume" ? 18 : 32, 0));
-} else if (action === "caption") {
+} else if (action === "caption" || action === "repaint") {
+  if (action === "repaint") {
+    // 숨김 데스크톱에서는 포커스가 바뀌지 않을 수 있어 실제 HWND에 비활성화·다시 그리기·활성화를 보낸다.
+    assert(symbols.SendMessageW(hwnd, 0x86, 0, 0)); // WM_NCACTIVATE
+    symbols.SendMessageW(hwnd, 0x85, 1, 0); // WM_NCPAINT
+    symbols.SendMessageW(hwnd, 0x86, 1, 0);
+  }
   const rect = new Int32Array(4), client = new Int32Array(4);
   assert(symbols.GetWindowRect(hwnd, ptr(rect)));
   assert(symbols.GetClientRect(hwnd, ptr(client)));
   const style = symbols.GetWindowLongW(hwnd, -16);
   console.log(JSON.stringify({ extra: rect[3] - rect[1] - client[3], max: !!symbols.IsZoomed(hwnd), min: !!symbols.IsIconic(hwnd),
-    caption: !!(style & 0xc00000), resizable: !!(style & 0x40000) }));
+    caption: !!(style & 0xc00000), resizable: !!(style & 0x40000),
+    direct: !!(symbols.GetWindowLongW(hwnd, -20) & 0x200000) }));
 } else if (action === "unminimize") {
   assert(symbols.IsIconic(hwnd));
   symbols.ShowWindow(hwnd, 9);

@@ -26,12 +26,12 @@ unsafe extern "system" fn frame(
     data: usize,
 ) -> LRESULT {
     let popup = data != 0;
-    // 영역을 확장한 상태에서 활성화되면 DefWindowProc가 제목을 직접 그릴 수 있다.
-    // 활성화 상태 변경은 Tao에 전달하고 비클라이언트 영역 그리기만 생략한다.
-    if popup && message == WM_NCACTIVATE {
+    // WS_CAPTION을 제거해도 DefWindowProc가 포커스 전환 때 제목과 테두리를 덧그린다.
+    // 활성화 변경은 Tao에 전달하되 Windows의 비클라이언트 영역 그리기는 생략한다.
+    if message == WM_NCACTIVATE {
         return DefSubclassProc(hwnd, message, wp, LPARAM(-1));
     }
-    if popup && message == WM_NCPAINT {
+    if message == WM_NCPAINT {
         return LRESULT(0);
     }
     if message == WM_STYLECHANGING && wp.0 as i32 == GWL_STYLE.0 {

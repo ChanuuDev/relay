@@ -5,7 +5,8 @@ use ::windows::Win32::{
         HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow},
         WindowsAndMessaging::{
             GetWindowLongW, GetWindowPlacement, GWL_EXSTYLE, GWL_STYLE, WINDOWPLACEMENT,
-            WINDOW_EX_STYLE, WINDOW_STYLE, WPF_RESTORETOMAXIMIZED, WS_MAXIMIZE, WS_MINIMIZE,
+            WINDOW_EX_STYLE, WINDOW_STYLE, WPF_RESTORETOMAXIMIZED, WS_CAPTION, WS_MAXIMIZE,
+            WS_MINIMIZE,
         },
     },
 };
@@ -44,14 +45,15 @@ impl Place {
         };
         let mut frame = RECT::default();
         // 이동 직후 최대화해도 Windows는 복원할 바깥 사각형을 갖고 있다.
-        // 저장 형식은 화면 기준 좌상단과 WebView 안쪽 크기다.
+        // 다시 열 때는 웹 제목 표시줄이 준비되기 전, 기본 제목이 있는 창에 안쪽 크기를 적용한다.
+        // 저장할 때도 그 프레임을 빼야 열 때마다 제목과 테두리만큼 커지지 않는다.
         unsafe {
             GetWindowPlacement(hwnd, &mut placement).ok()?;
             let style = WINDOW_STYLE(GetWindowLongW(hwnd, GWL_STYLE) as u32);
             let ex = WINDOW_EX_STYLE(GetWindowLongW(hwnd, GWL_EXSTYLE) as u32);
             AdjustWindowRectExForDpi(
                 &mut frame,
-                style & !(WS_MAXIMIZE | WS_MINIMIZE),
+                (style | WS_CAPTION) & !(WS_MAXIMIZE | WS_MINIMIZE),
                 false,
                 ex,
                 GetDpiForWindow(hwnd),

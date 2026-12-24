@@ -804,11 +804,12 @@ async function check(previous, savedId) {
     const title = await notes.title();
     const state = () => JSON.parse(native(title));
     assert(state().extra < 20, "native title bar still visible: " + state().extra);
-    const singleCaption = async () => {
-      const frame = state();
+    const singleCaption = async (page = notes, action = "caption") => {
+      const frame = JSON.parse(native(await page.title(), action));
       assert.equal(frame.caption, false, "Windows caption under web controls: " + JSON.stringify(frame));
+      assert(frame.direct, "GDI frame can show through the title bar: " + await page.title());
       assert(frame.resizable);
-      assert.equal(await notes.locator(".relay-caption button").count(), 3);
+      assert.equal(await page.locator(".relay-caption button").count(), 3);
     };
     for (const id of ["blueprint", "settings"]) {
       assert.equal(await main.evaluate((id) => window.relayPreview.open(id), id), "opened");
@@ -834,6 +835,12 @@ async function check(previous, savedId) {
       assert(Math.abs(check[3]) <= 1, await page.title() + " caption offset " + check[3]);
     }
     assert.equal(await dock.locator(".relay-caption").count(), 0);
+    // 설정을 닫고 채팅으로 돌아와도 크기를 바꾸지 않고 웹 제목 표시줄만 남아야 한다.
+    const settings = find("/?window=settings");
+    await singleCaption(settings, "repaint");
+    await settings.locator(".relay-caption [aria-label='닫기']").click({ timeout: 3000 });
+    await wait(() => settings.isClosed(), "settings close");
+    await singleCaption(chat, "repaint");
     const hint = async (page, selector, label) => {
       await page.bringToFront();
       const button = page.locator(selector);

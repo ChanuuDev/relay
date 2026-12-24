@@ -192,6 +192,10 @@ fn create_from(
             .on_new_window(|_, _| NewWindowResponse::Deny)
             .inner_size(1000., 720.)
             .min_inner_size(420., 320.);
+    if label == "main" || label.starts_with("app-") {
+        // 웹 제목 표시줄로 바꾸기 전에 그려진 기본 테두리가 WebView2 아래에 남지 않게 한다.
+        builder = builder.no_redirection_bitmap(true);
+    }
     if appearance::eligible(label) || matches!(label, "dock" | "stack") {
         // WebView2 아래의 HWND도 WM_ERASEBKGND 때 투명 검정으로 지워야
         // 크기 변경과 독바 영역 확장 후 이전 프레임의 흰 배경이 남지 않는다.
