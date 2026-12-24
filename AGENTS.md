@@ -77,6 +77,12 @@ Relay의 버전은 SemVer(`MAJOR.MINOR.PATCH`, `X.Y.Z`)를 따르며, 루트 `pa
 5. **후보 확인**: 제품 코드를 올렸으면 `gh run list --workflow candidate.yml --limit 1`로 후보 작업이 끝났는지 보고, `bun scripts/release/manage.ts list`로 보관된 후보 ID를 확인한다. 실패하면 로그를 보고 고친다. 화면이나 앱 동작을 사람이 봐야 하는 변경이면 `manage.ts pull --candidate <ID>`로 받은 폴더를 `relay stage install <폴더> --use`로 시험 환경에 두고 `relay stage open`으로 연다(설치된 `relay`에 `stage` 명령이 없으면 후보 폴더의 `relay.exe`로 부른다). 시험 환경은 운영 Relay와 나란히 뜨고 운영을 바꾸지 않는다. 다 봤으면 `relay stage close`로 닫는다. 원격 스테이징 서버가 없으면 여기서 멈춘다.
 6. **보고**: 버전(`이전 → 이후` 또는 동결), 커밋 해시, 푸시 범위(`이전..이후`), **후보 ID와 스테이징 검증 결과, 지금 운영 버전**을 함께 알린다. 운영 버전은 `manage.ts list`의 첫 줄이다.
 
+### Relay 메모에 테스트 결과를 기록하고 보고할 때
+
+- 테스트 중 성공한 동작과 결과가 보이는 화면을 캡처한다. 민감한 정보가 노출되지 않는지 확인하고, 보고 메시지를 보내기 전에 `relay memo attach --note <메모ID> --image "<이미지 경로>" --alt "<확인한 동작과 결과>" --json`으로 해당 메모 본문에 첨부한다.
+- `relay memo --find <메모ID> --json`으로 메모를 다시 읽어 대상 ID와 첨부 이미지의 SHA-256을 대조한 뒤 보고 메시지에 메모 링크를 넣는다.
+- 화면이 없는 테스트이거나 이미지를 첨부할 수 없으면 사유와 실제로 확인한 결과를 기록한다. 실패 화면을 성공 근거로 쓰지 않는다.
+
 ### 운영에 공개하기
 
 공개는 사용자가 시킬 때만 한다. 개발을 마쳤다는 이유로 공개를 제안하거나 시작하지 않는다.
