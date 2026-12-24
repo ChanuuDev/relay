@@ -3,7 +3,12 @@ import type { ChatAttachment } from "@relay/core";
 /* 보내지 않은 채팅 글. 휴대폰은 다른 앱을 보고 오는 사이 화면을 버리는 일이 잦으므로, 글과 첨부를 이 브라우저에 남겼다가 되살린다.
    여러 창이 같은 열쇠를 쓰므로 이 창에서 만진 채팅만 고쳐 쓴다. 파일은 경로만 남기고 내용은 담지 않는다. */
 
-export interface ChatDraft { text: string; files: ChatAttachment[]; /** 글에 적은 `@경로`와 그것이 붙인 파일. */ links: [string, ChatAttachment][] }
+/** 첨부 없이 트리에서 넣은 경로. 원문에서의 위치만 보관한다. */
+export type DroppedPath = { start: number; end: number; kind: "directory" | "file" };
+export function validPaths(paths: unknown, length: number): DroppedPath[] {
+  return Array.isArray(paths) ? paths.filter((p) => p && (p.kind === "directory" || p.kind === "file") && Number.isInteger(p.start) && Number.isInteger(p.end) && p.start >= 0 && p.end > p.start && p.end <= length) : [];
+}
+export interface ChatDraft { text: string; files: ChatAttachment[]; paths?: DroppedPath[]; /** 글에 적은 `@경로`와 그것이 붙인 파일. */ links: [string, ChatAttachment][] }
 type Stored = ChatDraft & { at: number };
 
 export const DRAFTS_KEY = "relay-chat-drafts-v1";
@@ -24,7 +29,8 @@ export function parseDrafts(raw: string | null, now = Date.now()): Map<string, S
       if (!item || typeof item.at !== "number" || now - item.at > KEEP_MS) return [];
       const text = typeof item.text === "string" ? item.text : "", files = Array.isArray(item.files) ? item.files.filter(isFile) : [];
       const links = Array.isArray(item.links) ? item.links.filter((link): link is [string, ChatAttachment] => Array.isArray(link) && typeof link[0] === "string" && isFile(link[1])) : [];
-      return text || files.length ? [[key, { text, files, links, at: item.at }] as const] : [];
+      const paths = validPaths(item.paths, text.length);
+      return text || files.length ? [[key, { text, files, links, ...(paths.length ? { paths } : {}), at: item.at }] as const] : [];
     }));
   } catch { return new Map(); }
 }

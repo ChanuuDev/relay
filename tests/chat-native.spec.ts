@@ -1060,27 +1060,30 @@ test("Relay 봇: `@`를 치면 작업 폴더의 파일과 폴더를 찾아 붙�
   await expect(active).toContainText("chat-window.tsx");
   await expect(active).toContainText("src/web");
   await input.press("Enter");
-  await expectTyped(input, "@src/web/chat-window.tsx ");
+  await expectTyped(input, "chat-window.tsx ");
   await expect(chips).toHaveCount(1);
   await expect(chips.first()).toContainText("chat-window.tsx");
-  await expect(chat.locator(".chat-editor .chat-token")).toHaveText("@src/web/chat-window.tsx");
+  const paths = input.locator(".chat-path");
+  await expect(paths).toHaveAttribute("data-tooltip", path.join(folder, "src", "web", "chat-window.tsx"));
+  await expect(paths.locator("svg")).toBeVisible();
 
   // 폴더는 Tab으로 들어가고, 그 폴더를 통째로 붙일 수도 있다.
   await input.pressSequentially("와 @src/we");
   await expect(active).toContainText("web");
   await input.press("Tab");
-  await expectTyped(input, "@src/web/chat-window.tsx 와 @src/web/");
+  await expectTyped(input, "chat-window.tsx 와 @src/web/");
   await expect(options.first()).toContainText("이 폴더 붙이기");
   await expect(options).toHaveText([/이 폴더 붙이기/, /components/, /chat-complete\.tsx/, /chat-window\.tsx/, /styles\.css/]);
   await settled(popover);
   await page.screenshot({ path: testInfo.outputPath("at-folder.png") });
   await input.press("Enter");
-  await expectTyped(input, "@src/web/chat-window.tsx 와 @src/web ");
+  await expectTyped(input, "chat-window.tsx 와 web ");
+  await expect(paths.last()).toHaveAttribute("data-kind", "directory");
   await expect(chips).toHaveCount(2);
 
   // 첨부를 빼면 글에서도 지우고, 글에서 지우면 첨부도 빠진다.
   await chips.first().getByRole("button").last().click();
-  await expectTyped(input, "와 @src/web ");
+  await expectTyped(input, "와 web ");
   await expect(chips).toHaveCount(1);
   await clearEditor(input);
   await expect(chips).toHaveCount(0);
@@ -1089,13 +1092,15 @@ test("Relay 봇: `@`를 치면 작업 폴더의 파일과 폴더를 찾아 붙�
   await input.pressSequentially("@12월");
   await expect(active).toContainText("12월 회의록.docx");
   await input.press("Enter");
-  await expectTyped(input, '@"회의 자료/12월 회의록.docx" ');
+  await expectTyped(input, "12월 회의록.docx ");
   await input.pressSequentially("을 요약해 주세요");
   await page.screenshot({ path: testInfo.outputPath("at-token.png") });
   await input.press("Enter");
   const answer = chat.locator('.chat-msg[data-role="assistant"]').first();
   await expect(answer.locator(":scope > .chat-reply .chat-prose")).toContainText(path.join(folder, "회의 자료", "12월 회의록.docx"), { timeout: 20_000 });
-  await expect(chat.locator('.chat-msg[data-role="user"] .chat-token')).toHaveText('@"회의 자료/12월 회의록.docx"');
+  const sent = chat.locator('.chat-msg[data-role="user"] .chat-path');
+  await expect(sent).toHaveText("12월 회의록.docx");
+  await expect(sent).toHaveAttribute("data-tooltip", path.join(folder, "회의 자료", "12월 회의록.docx"));
   await expect(chips).toHaveCount(0);
 
   // 작업 폴더 밖도 절대 경로로 찾는다.

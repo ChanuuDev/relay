@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.25.3 (2026-12-24)
+
+- 채팅에서 파일 트리의 경로를 끌어 놓거나 `@`로 파일·폴더를 고르면 아이콘과 이름만 보입니다. 마우스를 올리면 전체 경로를 확인할 수 있습니다.
+
 ## 3.25.2 (2026-12-24)
 
 - Windows에서 설정이나 채팅을 별도 창으로 열면 포커스와 관계없이 반투명 배경이 단색으로 보이던 문제를 고쳤습니다.

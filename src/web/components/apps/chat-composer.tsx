@@ -8,7 +8,8 @@ import { canConfigureBots, effortsOf, errorText, modelsKey, NATIVE_ADAPTER, useN
 import { useSpaces } from "../../lib/chat-spaces";
 import { commandToken, fileToken, folderToken, insertToken, rememberCommand, withoutMention } from "../../lib/chat-complete";
 import { commandsKey, useChatCommands } from "../../lib/chat-commands";
-import { readDrafts, touchDraft } from "../../lib/chat-drafts";
+import { readDrafts, touchDraft, type DroppedPath } from "../../lib/chat-drafts";
+import { barePath } from "../../lib/files";
 import { holdReload } from "../../lib/hold";
 import { routeNow, useRoute, useRouteOf } from "../../lib/chat-route";
 import { AgentSelect, DraftAgentSelect, ModeSelect, RouteStrip } from "./chat-agent-select";
@@ -26,7 +27,8 @@ const left = readDrafts();
 const drafts = new Map(left.flatMap(([key, { text }]) => (text ? [[key, text] as const] : [])));
 /** 글에 적은 `@경로`와 그것이 붙인 파일(채팅마다). 글에서 지우면 첨부도 빠지고, 첨부를 빼면 글에서도 지운다. */
 const mentions = new Map(left.flatMap(([key, { links }]) => (links.length ? [[key, new Map(links)] as const] : [])));
-const keep = (key: string) => touchDraft(key, () => ({ text: drafts.get(key) ?? "", files: useComposer.getState().attached[key] ?? [], links: [...(mentions.get(key) ?? [])] }));
+const dropped = new Map(left.flatMap(([key, { paths }]) => paths ? [[key, paths] as const] : []));
+const keep = (key: string) => touchDraft(key, () => ({ text: drafts.get(key) ?? "", files: useComposer.getState().attached[key] ?? [], links: [...(mentions.get(key) ?? [])], paths: dropped.get(key) }));
 
 const NONE: ChatAttachment[] = [];
 export function prefillRequest(bot: string, request: string) {
@@ -70,7 +72,7 @@ export const useComposer = create<ComposerState>((set, get) => ({
     keep(key);
   },
   settle(key, text, attachments) {
-    if ((drafts.get(key) ?? "") === text) { drafts.delete(key); mentions.delete(key); }
+    if ((drafts.get(key) ?? "") === text) { drafts.delete(key); mentions.delete(key); dropped.delete(key); }
     draftTunes.delete(key);
     const gone = new Set(attachments.map(attachmentKey));
     set((state) => ({ attached: { ...state.attached, [key]: (state.attached[key] ?? NONE).filter((item) => !gone.has(attachmentKey(item))) }, sent: { ...state.sent, [key]: { text } } }));
@@ -200,7 +202,8 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
   const knownBefore = useKnown(before);
   const listed = useChatCommands((state) => Boolean(commandKey && state.lists[commandKey]?.at && !state.lists[commandKey]?.error));
   const missing = useMemo(() => (before && listed ? [...new Set(chatCommandTokens(text).flatMap(({ value }) => { const name = chatCommandName(value, knownBefore); return name && !chatCommandName(value, known) ? [name] : []; }))] : []), [before, listed, text, knownBefore, known]);
-  const tokens = useMemo(() => tokensOf(text, attachments, known), [text, attachments, known]);
+  const paths = dropped.get(draftKey);
+  const tokens = useMemo(() => tokensOf(text, attachments, known, paths), [text, attachments, known, paths]);
 
   const focusArea = () => { if (!touchScreen) editor.current?.focus(); };
   useEffect(focusArea, []);
@@ -210,7 +213,8 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
     return () => window.removeEventListener("relay-chat-draft", load);
   }, [draftKey]);
 
-  function change(value: string) {
+  function change(value: string, paths?: DroppedPath[]) {
+    if (paths?.length) dropped.set(draftKey, paths); else dropped.delete(draftKey);
     setText(value);
     if (value) drafts.set(draftKey, value); else drafts.delete(draftKey);
     keep(draftKey);
@@ -236,7 +240,11 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
     useComposer.getState().toggle(draftKey, item);
     if (!removing) return;
     const linked = mentions.get(draftKey);
-    for (const [at, entry] of linked ?? []) if (attachmentKey(entry) === key) { linked!.delete(at); change(withoutMention(text, at)); }
+    for (const [at, entry] of linked ?? []) if (attachmentKey(entry) === key) {
+      linked!.delete(at);
+      const next = withoutMention(text, at);
+      rewrite({ text: next, caret: next.length });
+    }
   }
   async function picked(pick: CompletePick) {
     if (!trigger) return;
@@ -245,7 +253,10 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
       if (pick.into) { rewrite(insertToken(text, trigger, folderToken(hit), false)); return; }
       const linked = mentions.get(draftKey) ?? new Map<string, ChatAttachment>();
       const item: ChatAttachment = { kind: hit.kind, name: hit.name, path: hit.path };
-      rewrite(insertToken(text, trigger, fileToken(hit)));
+      if (!editor.current?.insertPath(barePath(hit.path), hit.kind, { ...trigger, raw: fileToken(hit) })) {
+        useChat.getState().say("입력 길이를 초과해 경로를 넣지 못했습니다.");
+        return;
+      }
       linked.set(hit.at.replaceAll("\"", ""), item);
       mentions.set(draftKey, linked);
       useComposer.getState().add(draftKey, [item]);
@@ -265,7 +276,9 @@ export function ChatComposer({ editor, draftKey, botName: _botName, working, ope
     event?.preventDefault();
     if (!ready) return;
     const sent = { text, attachments };
-    const posted = route && threadId && !working ? useRoute.getState().start(threadId, { text: text.trim(), attachments }) : useChat.getState().send(text.trim(), attachments, draftTune, queue ? "queue" : "steer");
+    const trim = text.length - text.trimStart().length;
+    const ranges = paths?.map(({ start, end, kind }) => ({ start: start - trim, end: end - trim, kind }));
+    const posted = route && threadId && !working ? useRoute.getState().start(threadId, { text: text.trim(), attachments, paths: ranges }) : useChat.getState().send(text.trim(), attachments, draftTune, queue ? "queue" : "steer", ranges);
     if (await posted) useComposer.getState().settle(draftKey, sent.text, sent.attachments);
     focusArea();
   }

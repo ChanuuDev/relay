@@ -1,12 +1,14 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
-import { Fragment, Schema, Slice, type Node as Doc } from "@tiptap/pm/model";
+import { Schema, Slice, type Node as Doc } from "@tiptap/pm/model";
 import { EditorState, Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, EditorView } from "@tiptap/pm/view";
-import { history, redo, undo } from "@tiptap/pm/history";
+import { closeHistory, history, redo, undo } from "@tiptap/pm/history";
 import { baseKeymap } from "@tiptap/pm/commands";
 import { keydownHandler } from "@tiptap/pm/keymap";
 import { chatLines, chatSpans, continueLine, indentLines, inOpenFence, toggleList, toggleMark, type ChatEdit, type ChatLine } from "../../lib/chat-format";
 import { touchScreen } from "../../lib/touch";
+import type { DroppedPath } from "../../lib/chat-drafts";
+import { pathName, type PathToken } from "./chat-text";
 
 /*
  * 채팅 입력칸. 문서는 줄(line)의 나열이고, 줄을 줄바꿈으로 이으면 그대로 Markdown 원문이다. 서식은 글을 바꾸지 않고 꾸밈으로만 보인다
@@ -16,23 +18,72 @@ import { touchScreen } from "../../lib/touch";
 const schema = new Schema({
   nodes: {
     doc: { content: "line+" },
-    line: { content: "text*", whitespace: "pre", parseDOM: [{ tag: "p" }, { tag: "div" }, { tag: "li" }, { tag: "pre" }, { tag: "br", ignore: true }], toDOM: () => ["p", 0] },
+    line: { content: "(text | path)*", whitespace: "pre", parseDOM: [{ tag: "p" }, { tag: "div" }, { tag: "li" }, { tag: "pre" }, { tag: "br", ignore: true }], toDOM: () => ["p", 0] },
+    path: {
+      inline: true, atom: true, selectable: false, attrs: { raw: {}, path: {}, kind: {} },
+      leafText: (node) => node.attrs.raw,
+      toDOM: ({ attrs: { path, kind } }) => {
+        const d = kind === "directory" ? "M3 5a2 2 0 0 1 2-2h5l3 4h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" : "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8ZM14 2v6h6";
+        return ["span", { class: "chat-token chat-path", "data-kind": kind, "data-tooltip": path, "aria-label": path },
+          ["http://www.w3.org/2000/svg svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2, "stroke-linejoin": "round", "aria-hidden": "true" }, ["path", { d }]],
+          ["span", pathName(path)]];
+      },
+    },
     text: {},
   },
 });
 const lineType = schema.nodes.line!;
-const lineOf = (text: string) => lineType.create(null, text ? schema.text(text) : null);
-const docOf = (text: string) => schema.nodes.doc!.create(null, text.split("\n").map(lineOf));
+const pathNode = (raw: string, path: string, kind: DroppedPath["kind"]) => schema.nodes.path!.create({ raw, path, kind });
+function docOf(text: string, marks: readonly ChatMark[]) {
+  const paths = marks.filter((mark): mark is PathToken => !!mark.path);
+  let start = 0, index = 0;
+  return schema.nodes.doc!.create(null, text.split("\n").map((line) => {
+    const end = start + line.length, nodes: Doc[] = [];
+    let at = start;
+    while (index < paths.length && paths[index]!.start < end) {
+      const p = paths[index++]!;
+      if (p.start < at || p.end > end) continue;
+      if (p.start > at) nodes.push(schema.text(text.slice(at, p.start)));
+      nodes.push(pathNode(text.slice(p.start, p.end), p.path, p.kind));
+      at = p.end;
+    }
+    if (end > at) nodes.push(schema.text(text.slice(at, end)));
+    start = end + 1;
+    return lineType.create(null, nodes);
+  }));
+}
 
-const texts = new WeakMap<Doc, string>();
-const textOf = (doc: Doc): string => {
-  let text = texts.get(doc);
-  if (text === undefined) { const lines: string[] = []; doc.forEach((line) => { lines.push(line.textContent); }); text = lines.join("\n"); texts.set(doc, text); }
-  return text;
-};
+// 편집기 안에서 한 칸인 경로도 복사·초안·전송·서식 계산에서는 원문 길이로 센다.
+const contents = new WeakMap<Doc, { text: string; paths: PathToken[] }>();
+function contentOf(doc: Doc) {
+  const cached = contents.get(doc);
+  if (cached) return cached;
+  const paths: PathToken[] = [];
+  let text = "";
+  doc.forEach((line, _, index) => {
+    if (index) text += "\n";
+    line.forEach((node) => {
+      const start = text.length;
+      text += node.textContent;
+      if (!node.isText) paths.push({ start, end: text.length, kind: node.attrs.kind, path: node.attrs.path });
+    });
+  });
+  const result = { text, paths };
+  contents.set(doc, result);
+  return result;
+}
+const textOf = (doc: Doc) => contentOf(doc).text;
+function compact(doc: Doc, offset: number) {
+  let result = offset;
+  for (const { start, end } of contentOf(doc).paths) {
+    if (start >= offset) break;
+    result -= Math.min(end, offset) - start - 1;
+  }
+  return result;
+}
 /** 글자 자리와 문서 자리를 오간다. 줄마다 여닫는 자리가 하나씩 더 있다. */
 function posOf(doc: Doc, offset: number): number {
-  let pos = 0, left = offset;
+  let pos = 0, left = compact(doc, offset);
   for (let index = 0; index < doc.childCount; index += 1) {
     const line = doc.child(index);
     if (left <= line.content.size || index === doc.childCount - 1) return pos + 1 + Math.min(left, line.content.size);
@@ -41,7 +92,15 @@ function posOf(doc: Doc, offset: number): number {
   }
   return pos;
 }
-const offsetOf = (doc: Doc, pos: number): number => { const at = doc.resolve(pos); return at.depth ? pos - 1 - at.index(0) : Math.max(0, pos - at.index(0)); };
+function offsetOf(doc: Doc, pos: number) {
+  const at = doc.resolve(pos);
+  let offset = Math.max(0, pos - at.index(0) - (at.depth ? 1 : 0));
+  for (const { start, end } of contentOf(doc).paths) {
+    if (start >= offset) break;
+    offset += end - start - 1;
+  }
+  return offset;
+}
 /** 붙여 넣은 글의 줄바꿈과 끊김 없는 공백을 고른다. */
 const NBSP = String.fromCharCode(160);
 const clean = (text: string) => text.replace(/\r\n?/g, "\n").replaceAll(NBSP, " ");
@@ -54,13 +113,24 @@ function replaceText(state: EditorState, next: ChatEdit): Transaction {
     const limit = Math.min(now.length, text.length);
     while (head < limit && now[head] === text[head]) head += 1;
     while (tail < limit - head && now[now.length - 1 - tail] === text[text.length - 1 - tail]) tail += 1;
-    const body = text.slice(head, text.length - tail);
-    tr.replace(posOf(state.doc, head), posOf(state.doc, now.length - tail), body ? new Slice(Fragment.from(body.split("\n").map(lineOf)), 1, 1) : Slice.empty);
+    // 두 경로의 앞부분이 같아도 경로 한가운데에서 자르지 않는다. 서식으로 감싼 경로도 그대로 둔다.
+    const paths = contentOf(state.doc).paths;
+    for (const p of paths) {
+      if (p.start < head && head < p.end) head = p.start;
+      if (p.start < now.length - tail && now.length - tail < p.end) tail = now.length - p.end;
+    }
+    const body = text.slice(head, text.length - tail), kept: PathToken[] = [];
+    for (const p of paths) {
+      if (p.start < head || p.end > now.length - tail) continue;
+      const raw = now.slice(p.start, p.end), start = body.indexOf(raw, kept.at(-1)?.end ?? 0);
+      if (start >= 0) kept.push({ ...p, start, end: start + raw.length });
+    }
+    tr.replace(posOf(state.doc, head), posOf(state.doc, now.length - tail), body ? new Slice(docOf(body, kept).content, 1, 1) : Slice.empty);
   }
   return tr.setSelection(TextSelection.create(tr.doc, posOf(tr.doc, from), posOf(tr.doc, to)));
 }
 
-export type ChatMark = { start: number; end: number; kind: string };
+export type ChatMark = { start: number; end: number; kind: string; path?: string };
 type Shown = { set: DecorationSet };
 const shownKey = new PluginKey<Shown>("chat-shown");
 
@@ -70,27 +140,28 @@ function decorate(state: EditorState, marks: readonly ChatMark[], focused: boole
   const from = focused ? offsetOf(state.doc, state.selection.from) : -1, to = focused ? offsetOf(state.doc, state.selection.to) : -1;
   let pos = 0;
   lines.forEach((line, index) => {
-    const node = state.doc.child(index), base = pos + 1 - line.start;
+    const node = state.doc.child(index), base = pos + 1 - compact(state.doc, line.start);
+    const place = (offset: number) => base + compact(state.doc, offset);
     const around = (item: ChatLine | undefined) => item?.kind === "code" || item?.kind === "fence";
     if (line.kind !== "text") {
       const edge = line.kind === "code" || line.kind === "fence" ? { ...(!around(lines[index - 1]) || (line.kind === "fence" && !line.closes) ? { "data-first": "" } : {}), ...(!around(lines[index + 1]) || line.closes ? { "data-last": "" } : {}) }
         : line.kind === "quote" ? { ...(lines[index - 1]?.kind !== "quote" ? { "data-first": "" } : {}), ...(lines[index + 1]?.kind !== "quote" ? { "data-last": "" } : {}) } : {};
       list.push(Decoration.node(pos, pos + node.nodeSize, { class: "cf-line", "data-kind": line.kind, style: `--depth:${line.depth}`, ...(line.checked === undefined ? {} : { "data-checked": String(line.checked) }), ...edge }));
-      if (line.kind !== "rule" && line.body > line.start) list.push(Decoration.inline(base + line.start, base + line.body, { class: "cf-mark" }));
+      if (line.kind !== "rule" && line.body > line.start) list.push(Decoration.inline(place(line.start), place(line.body), { class: "cf-mark" }));
     }
     if (line.kind !== "code" && line.kind !== "fence" && line.kind !== "rule") for (const span of chatSpans(text, line.body, line.end)) {
       const inner = span.start + span.mark, outer = span.end - span.mark, near = to >= span.start && from <= span.end;
-      list.push(Decoration.inline(base + inner, base + outer, { class: `cf-${span.kind}`, ...(near && span.kind === "code" ? { "data-open": "" } : {}) }));
-      for (const [start, end] of [[span.start, inner], [outer, span.end]] as const) list.push(Decoration.inline(base + start, base + end, { class: "cf-sign", ...(near ? { "data-open": "" } : {}) }));
+      list.push(Decoration.inline(place(inner), place(outer), { class: `cf-${span.kind}`, ...(near && span.kind === "code" ? { "data-open": "" } : {}) }));
+      for (const [start, end] of [[span.start, inner], [outer, span.end]] as const) list.push(Decoration.inline(place(start), place(end), { class: "cf-sign", ...(near ? { "data-open": "" } : {}) }));
     }
     pos += node.nodeSize;
   });
-  for (const mark of marks) if (mark.end <= text.length) list.push(Decoration.inline(posOf(state.doc, mark.start), posOf(state.doc, mark.end), { class: "chat-token", "data-kind": mark.kind }));
+  for (const mark of marks) if (!mark.path && mark.end <= text.length) list.push(Decoration.inline(posOf(state.doc, mark.start), posOf(state.doc, mark.end), { class: "chat-token", "data-kind": mark.kind }));
   return DecorationSet.create(state.doc, list);
 }
 export type ChatEditorHandle = {
   focus(): void;
-  insertPath(path: string): boolean;
+  insertPath(path: string, kind: DroppedPath["kind"], mention?: { start: number; end: number; raw: string }): boolean;
   /** 글을 바꾸고 캐럿을 그 자리에 둔다. */
   rewrite(next: { text: string; caret: number }): void;
   /** 고른 글에 서식을 건다(도구의 단추). */
@@ -106,7 +177,7 @@ type Props = {
   marks: readonly ChatMark[];
   maxLength: number;
   attributes?: Record<string, string | undefined>;
-  onChange(text: string): void;
+  onChange(text: string, paths?: DroppedPath[]): void;
   /** 고른 글이 없으면 캐럿의 자리, 글을 골랐거나 초점이 없으면 null이다. */
   onCaret(caret: number | null): void;
   /** 팝오버가 먼저 받는 글쇠. 썼으면 true다. */
@@ -167,7 +238,7 @@ export const ChatEditor = forwardRef<ChatEditorHandle, Props>(function ChatEdito
     });
     const base = keydownHandler(baseKeymap);
     const editor: EditorView = new EditorView({ mount: element }, {
-      state: EditorState.create({ doc: docOf(latest.current.value), plugins: [history(), shown] }),
+      state: EditorState.create({ doc: docOf(latest.current.value, latest.current.marks), plugins: [history(), shown] }),
       attributes: () => {
         const { label, placeholder: hint, attributes } = latest.current;
         const set: Record<string, string> = { class: "chat-editor", role: "textbox", "aria-multiline": "true", "aria-label": label, "aria-placeholder": hint, ...(touchScreen ? { enterkeyhint: "enter" } : {}) };
@@ -178,7 +249,10 @@ export const ChatEditor = forwardRef<ChatEditorHandle, Props>(function ChatEdito
         const next = editor.state.apply(tr);
         editor.updateState(next);
         const text = textOf(next.doc);
-        if (tr.docChanged && text !== latest.current.value) latest.current.onChange(text);
+        if (tr.docChanged && text !== latest.current.value) {
+          const dropped = contentOf(next.doc).paths.filter((p) => text.slice(p.start, p.end) === p.path).map(({ start, end, kind }) => ({ start, end, kind }));
+          latest.current.onChange(text, dropped);
+        }
         if (tr.docChanged || tr.selectionSet) latest.current.onCaret(next.selection.empty ? offsetOf(next.doc, next.selection.from) : null);
       },
       handleKeyDown(_, event) {
@@ -241,13 +315,18 @@ export const ChatEditor = forwardRef<ChatEditorHandle, Props>(function ChatEdito
     view.current = editor;
     handle.current = {
       focus: () => editor.focus(),
-      insertPath: (path) => {
-        const { text, from, to } = held();
-        const lead = from && !/\s/.test(text[from - 1]!) ? " " : "";
-        const tail = to < text.length && !/\s/.test(text[to]!) ? " " : "";
-        const body = lead + path + tail;
-        if (text.length - (to - from) + body.length > latest.current.maxLength) return false;
-        insert(body);
+      insertPath: (path, kind, mention) => {
+        const current = held(), { text } = current;
+        const from = mention?.start ?? current.from, to = mention?.end ?? current.to, raw = mention?.raw ?? path;
+        const lead = !mention && from && !/\s/.test(text[from - 1]!) ? " " : "";
+        const tail = (mention || to < text.length) && !/\s/.test(text[to] ?? "") ? " " : "";
+        if (text.length - (to - from) + lead.length + raw.length + tail.length > latest.current.maxLength) return false;
+        const { doc, tr } = editor.state;
+        tr.replaceWith(posOf(doc, from), posOf(doc, to), [...(lead ? [schema.text(lead)] : []), pathNode(raw, path, kind), ...(tail ? [schema.text(tail)] : [])]);
+        const caret = from + lead.length + raw.length + (mention ? 1 : tail.length);
+        // 경로를 놓자마자 지워도 한 번의 실행 취소로 되살릴 수 있게 한다.
+        editor.dispatch(closeHistory(tr).setSelection(TextSelection.create(tr.doc, posOf(tr.doc, caret))).scrollIntoView());
+        editor.dispatch(closeHistory(editor.state.tr));
         editor.focus();
         return true;
       },
@@ -263,7 +342,7 @@ export const ChatEditor = forwardRef<ChatEditorHandle, Props>(function ChatEdito
     return () => { view.current = null; editor.destroy(); };
   }, []);
 
-  useImperativeHandle(ref, () => ({ focus: () => handle.current?.focus(), insertPath: (path) => handle.current?.insertPath(path) ?? false, rewrite: (next) => handle.current?.rewrite(next), format: (kind) => handle.current?.format(kind) }), []);
+  useImperativeHandle(ref, () => ({ focus: () => handle.current?.focus(), insertPath: (...args) => handle.current?.insertPath(...args) ?? false, rewrite: (next) => handle.current?.rewrite(next), format: (kind) => handle.current?.format(kind) }), []);
 
   // 밖에서 글이 바뀌었으면(보낸 뒤 비우기 등) 그대로 옮긴다.
   useLayoutEffect(() => {

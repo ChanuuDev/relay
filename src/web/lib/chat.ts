@@ -4,6 +4,7 @@ import type {
   ChatUploadResponse, HandoffScope, NativeBotEffort, NativeBotEngine,
 } from "@relay/core";
 import { browserMode } from "./browser-mode";
+import { validPaths, type DroppedPath } from "./chat-drafts";
 import { useNativeBots } from "./native-bots";
 
 /* Relay Chat 화면 상태. 채팅은 봇이 있는 PC의 Relay가 맡는다(`/api/v1/chats*`). 브라우저 모드(휴대폰·다른 PC)에서는 원격 서버가 그 PC로 이어 준다.
@@ -121,7 +122,25 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 /** 이 채팅에서만 쓰는 에이전트·모델·추론 강도. null이면 봇 설정을 따른다. */
 export type ChatTune = { engine?: NativeBotEngine | null; model: string | null; effort: NativeBotEffort | null };
 /** 에이전트와 넘길 범위를 정해 보내는 말. retryOf가 있으면 실패한 그 차례의 말을 다시 보낸다(글은 비워 둔다). */
-export type ChatTurnRequest = { text: string; attachments: ChatAttachment[]; target: ChatTargetChoice; scope: HandoffScope; retryOf?: string };
+export type ChatTurnRequest = { text: string; attachments: ChatAttachment[]; target: ChatTargetChoice; scope: HandoffScope; retryOf?: string; paths?: DroppedPath[] };
+/** 서버에는 원문을 보낸다. 이 기기에는 보낸 말의 ID와 경로 위치만 남긴다. */
+const PATHS_KEY = "relay-chat-paths-v1";
+function readPaths(): Map<string, DroppedPath[]> {
+  try { return new Map(JSON.parse(localStorage.getItem(PATHS_KEY) ?? "[]")); }
+  catch { return new Map(); }
+}
+const sentPaths = readPaths();
+export const pathsOf = (message: ChatMessage) => sentPaths.has(message.id) ? validPaths(sentPaths.get(message.id), message.text.length) : undefined;
+function rememberPaths(detail: ChatDetailResponse, text: string, paths?: DroppedPath[]) {
+  if (!paths?.length) return;
+  const message = detail.messages.findLast((item) => item.role === "user" && item.text === text);
+  if (!message) return;
+  const stored = readPaths();
+  for (const [id, ranges] of stored) if (!sentPaths.has(id)) sentPaths.set(id, ranges);
+  sentPaths.set(message.id, paths);
+  while (sentPaths.size > 200) sentPaths.delete(sentPaths.keys().next().value!);
+  try { localStorage.setItem(PATHS_KEY, JSON.stringify([...sentPaths])); } catch { /* 이 창에서만 표시한다. */ }
+}
 /** 그 채팅이 고를 수 있는 에이전트. error가 있으면 읽지 못한 것이다. */
 export type ChatTargets = { data: ChatTargetsResponse | null; error: string | null; at: number };
 
@@ -160,7 +179,7 @@ interface ChatState {
   openSpace(id: string, bot?: ChatBot | null): void;
   toggle(botId: string): void;
   /** tune(모델·추론 강도)은 새 채팅을 시작할 때만 쓴다(이미 있는 채팅은 setModel·setEffort로 바꿔 둔다). */
-  send(text: string, attachments: ChatAttachment[], tune?: ChatTune, intent?: "steer" | "queue"): Promise<boolean>;
+  send(text: string, attachments: ChatAttachment[], tune?: ChatTune, intent?: "steer" | "queue", paths?: DroppedPath[]): Promise<boolean>;
   /** 이 채팅의 모델. null이면 봇 설정을 따른다. 다음 말부터 적용된다. */
   setModel(id: string, model: string | null): Promise<boolean>;
   /** 이 채팅의 추론 강도. null이면 봇 설정을 따른다. 다음 말부터 적용된다. */
@@ -234,7 +253,7 @@ export const useChat = create<ChatState>((set, get) => {
   /** 멈추기와 허락은 지금 도는 실행에만 한다. 지난 실행의 단추가 다음 실행에 닿지 않는다. */
   const runOf = (id: string) => { const turn = threadOf(id)?.pendingTurn; return turn ? { turnId: turn.turnId, runId: turn.runId } : {}; };
   const routed = (id: string, input: ChatTurnRequest) => {
-    const { scope, retryOf, ...rest } = input;
+    const { scope, retryOf, paths: _paths, ...rest } = input;
     return { ...rest, expectedRouteVersion: threadOf(id)?.routeVersion ?? 0, handoff: scope, ...(retryOf ? { retryOf } : {}) };
   };
 
@@ -338,7 +357,7 @@ export const useChat = create<ChatState>((set, get) => {
       });
     },
 
-    async send(text, attachments, tune, intent = "steer") {
+    async send(text, attachments, tune, intent = "steer", paths) {
       const { view, posting, hosted } = get();
       if (posting || view.kind === "none") return false;
       if (view.kind === "space" && !view.bot) { set({ notice: "보낼 봇을 먼저 골라 주세요." }); return false; }
@@ -362,6 +381,7 @@ export const useChat = create<ChatState>((set, get) => {
         }
         const { data } = answer;
         if (!data) return false;
+        rememberPaths(data, text, paths);
         accept(answer);
         set((state) => {
           const expanded = data.thread.spaceId ? state.expanded : { ...state.expanded, [data.thread.targetId]: true };
@@ -400,6 +420,7 @@ export const useChat = create<ChatState>((set, get) => {
       const answer = await once<ChatReceipt>(`send:${id}`, JSON.stringify([input.text, input.attachments, input.target, input.scope, input.retryOf ?? null]), `${API}/${encodeURIComponent(id)}/turns`,
         ({ requestId }) => ({ ...body, requestId, handoff: { ...body.handoff, ...(previewId ? { previewId } : {}) } }), { pc: pcId() });
       if (!answer.data) throw new ChatError(UNSURE, answer.status);
+      rememberPaths(answer.data.detail, input.text, input.paths);
       accept({ ...answer, data: answer.data.detail });
       set({ listRevision: null });
       return answer.data;

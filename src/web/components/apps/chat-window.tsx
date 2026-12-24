@@ -22,7 +22,7 @@ import { markdownExtensions } from "./markdown";
 import { AttachmentChips, fileAttachment, type TreeEntry } from "./chat-attach";
 import type { ChatEditorHandle } from "./chat-editor";
 import { progressSegments } from "../../lib/chat-progress";
-import { draftKeyOf, groupThreads, useChat, type ChatBot, type ChatGroup, type ChatMessage, type ChatThread } from "../../lib/chat";
+import { draftKeyOf, groupThreads, pathsOf, useChat, type ChatBot, type ChatGroup, type ChatMessage, type ChatThread } from "../../lib/chat";
 import { useSpaces } from "../../lib/chat-spaces";
 import { canMove, SpaceDialogs, SpaceSection } from "./chat-spaces";
 import { canConfigureBots, costText, durationText, errorText, NATIVE_ADAPTER, nativeBotId, useNativeBots, type NativeBotView } from "../../lib/native-bots";
@@ -417,7 +417,7 @@ function ChatMain() {
     setTreeDrag(null);
     // 다른 PC의 파일은 이 PC에서 읽어 붙일 수 없다. 그 PC의 봇이 바로 여는 경로를 넣는다.
     if (entry.kind === "directory" || peerPath(entry.path)) {
-      if (!editor.current?.insertPath(barePath(entry.path))) useChat.getState().say("입력 길이를 초과해 경로를 넣지 못했습니다.");
+      if (!editor.current?.insertPath(barePath(entry.path), entry.kind)) useChat.getState().say("입력 길이를 초과해 경로를 넣지 못했습니다.");
     } else {
       useComposer.getState().add(key, [fileAttachment(entry)]);
       editor.current?.focus();
@@ -1160,7 +1160,7 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
 
   if (message.role === "user") return <article className="chat-msg" data-message-id={message.id} data-role="user" aria-label="내가 보낸 말">
     <AttachmentChips items={message.attachments} />
-    {message.text && <div className="chat-bubble-line"><CopyMessage text={message.text} sent /><UserBubble text={message.text} attachments={message.attachments} relayBotId={relayBotId} /></div>}
+    {message.text && <div className="chat-bubble-line"><CopyMessage text={message.text} sent /><UserBubble text={message.text} attachments={message.attachments} paths={pathsOf(message)} relayBotId={relayBotId} /></div>}
     {message.state === "working" && <span className="chat-send-state" role="status">전송 대기 · 현재 작업이 끝나면 전달됩니다</span>}
     {message.state === "failed" && <span className="chat-send-state" role="alert">미전송 · {message.error}</span>}
     {message.state === "done" && message.delivered === false && message.error && <span className="chat-send-state" data-tone="warn" role="status">전달 미확인 · {message.error}</span>}

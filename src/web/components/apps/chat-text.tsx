@@ -1,23 +1,35 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, File, Folder } from "lucide-react";
 import { chatCommandName, chatCommandTokens, chatMentionTokens } from "@relay/core";
 import type { ChatAttachment } from "../../lib/chat";
+import type { DroppedPath } from "../../lib/chat-drafts";
+import { barePath } from "../../lib/files";
 import { commandsKey, useChatCommands, type CommandOwner } from "../../lib/chat-commands";
 import { chatFormatted, chatLines, chatSpans, type ChatLine } from "../../lib/chat-format";
 import { useNativeBots } from "../../lib/native-bots";
 
 /* 사람이 쓴 말을 그린다. 입력창과 같은 규칙(lib/chat-format.ts)으로 서식을 읽고, 봇이 알아듣는 `/스킬`과 `@파일`을 표시한다. */
 
-export type TextToken = { start: number; end: number; kind: "command" | "file" };
+export type PathToken = DroppedPath & { path: string };
+export type TextToken = { start: number; end: number; kind: "command" } | PathToken;
+export const pathName = (path: string) => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
 
 /** 글 가운데 봇이 알아듣는 `/스킬`과 붙인 파일을 가리키는 `@경로`의 자리. */
-export function tokensOf(text: string, attachments: readonly ChatAttachment[], known: (name: string) => boolean): TextToken[] {
+export function tokensOf(text: string, attachments: readonly ChatAttachment[], known: (name: string) => boolean, paths: readonly DroppedPath[] = []): TextToken[] {
   const commands = chatCommandTokens(text).flatMap(({ start, value }) => {
     const name = chatCommandName(value, known);
     return name ? [{ start, end: start + 1 + name.length, kind: "command" as const }] : [];
   });
-  const names = new Set(attachments.flatMap((item) => (item.kind === "file" || item.kind === "directory" ? [item.name] : [])));
-  const files = chatMentionTokens(text).filter(({ value }) => names.has(value.replace(/\/+$/, "").split("/").pop() ?? "")).map(({ start, end }) => ({ start, end, kind: "file" as const }));
+  const files = paths.map((p) => ({ ...p, path: text.slice(p.start, p.end) }));
+  for (const { start, end, value } of chatMentionTokens(text)) {
+    const at = value.replaceAll("\\", "/").replace(/\/+$/, "");
+    const item = attachments.find((entry) => {
+      if (!entry.path || (entry.kind !== "file" && entry.kind !== "directory")) return false;
+      const path = barePath(entry.path).replaceAll("\\", "/").replace(/\/+$/, "");
+      return path === at || path.endsWith("/" + at);
+    });
+    if (item?.path && (item.kind === "file" || item.kind === "directory")) files.push({ start, end, kind: item.kind, path: barePath(item.path) });
+  }
   return [...commands, ...files].sort((a, b) => a.start - b.start);
 }
 
@@ -39,7 +51,12 @@ function drawn(text: string, from: number, to: number, pieces: readonly Piece[])
 }
 
 const TAGS = { code: "code", bold: "strong", italic: "em", strike: "s" } as const;
-const tokenPiece = ({ start, end, kind }: TextToken): Piece => ({ start, end, draw: (children, key) => <mark key={key} className="chat-token" data-kind={kind}>{children}</mark> });
+function tokenPiece(token: TextToken): Piece {
+  const { start, end, kind } = token;
+  if (token.kind === "command") return { start, end, draw: (children, key) => <mark key={key} className="chat-token" data-kind={kind}>{children}</mark> };
+  const Icon = kind === "directory" ? Folder : File;
+  return { start, end, draw: (_, key) => <mark key={key} className="chat-token chat-path" data-kind={kind} data-tooltip={token.path}><Icon aria-hidden="true" /><span>{pathName(token.path)}</span></mark> };
+}
 
 /** 한 줄의 글. */
 function inline(text: string, line: Pick<ChatLine, "start" | "end" | "body">, tokens: readonly TextToken[]): ReactNode {
@@ -92,11 +109,11 @@ export function useKnown(bot: CommandOwner | undefined) {
 const LONG_TEXT = 900;
 const LONG_LINES = 16;
 
-export function UserBubble({ text, attachments, relayBotId }: { text: string; attachments: readonly ChatAttachment[]; relayBotId: string | null }) {
+export function UserBubble({ text, attachments, relayBotId, paths }: { text: string; attachments: readonly ChatAttachment[]; relayBotId: string | null; paths?: DroppedPath[] }) {
   const long = text.length > LONG_TEXT || text.split("\n").length > LONG_LINES;
   const [open, setOpen] = useState(false);
   const known = useKnown(useNativeBots((state) => (relayBotId ? state.items.find((item) => item.id === relayBotId) : undefined)));
-  const body = useMemo(() => <ChatText text={text} tokens={tokensOf(text, attachments, known)} />, [text, attachments, known]);
+  const body = useMemo(() => <ChatText text={text} tokens={tokensOf(text, attachments, known, paths)} />, [text, attachments, known, paths]);
   if (!long) return <div className="chat-bubble">{body}</div>;
   return <div className="chat-bubble chat-bubble-long" data-open={open || undefined}>
     <div className="chat-bubble-text">{body}</div>

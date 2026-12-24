@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { NATIVE_BOT_ENGINE_PROVIDERS, NATIVE_BOT_ENGINES, type ChatPreviewResponse, type HandoffScope, type NativeBotEngine } from "@relay/core";
-import { agentProvider, ChatError, useChat, type ChatAttachment, type ChatMessage, type ChatTargetChoice, type ChatThread, type ChatTurnRequest } from "./chat";
+import { agentProvider, ChatError, useChat, type ChatMessage, type ChatTargetChoice, type ChatThread, type ChatTurnRequest } from "./chat";
 import { nativeBotId, useNativeBots, type NativeBotView } from "./native-bots";
 
 /* 채팅 하나에서 다음 말을 받을 에이전트와 넘길 범위. 고르기만 한 것은 이 화면의 메모리에만 있고(채팅도 세션도 그대로다),
@@ -46,7 +46,7 @@ interface RouteState {
   /** 고른 것을 물리고 쓰던 에이전트로 돌아간다. */
   reset(threadId: string): void;
   /** 보낸다. 확인이 필요하면 확인 창을 띄우고, 보냈으면 true로 끝난다. 실패한 까닭은 채팅 알림에 남긴다. */
-  start(threadId: string, body: { text: string; attachments: ChatAttachment[]; retryOf?: string }): Promise<boolean>;
+  start(threadId: string, body: Omit<ChatTurnRequest, "target" | "scope">): Promise<boolean>;
   /** 실패한 마지막 말을 다시 보낸다. 다른 에이전트로 넘기던 말이면 그 에이전트로 다시 넘긴다. */
   retry(threadId: string, failed: ChatMessage): Promise<boolean>;
   setScope(scope: HandoffScope): Promise<void>;

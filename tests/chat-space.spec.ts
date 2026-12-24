@@ -28,9 +28,10 @@ test("채팅 파일 트리의 왼쪽 경계를 조절하고 폴더 경로와 파
   mkdirSync(folder, { recursive: true });
   const file = path.join(folder, "문서.md");
   writeFileSync(file, "테스트");
-  for (const name of ["드롭 작업", "다른 작업"]) await api("/api/v1/chats/spaces", { name, workDir: root, workDirName: null, bots: [] });
+  const bot = (await api("/api/v1/bots/native", { name: "개발 봇", engine: "codex", level: "full", projectPaths: [root] })).bot;
+  for (const name of ["드롭 작업", "다른 작업"]) await api("/api/v1/chats/spaces", { name, workDir: root, workDirName: null, bots: [bot.id] });
   await page.setViewportSize({ width: 1380, height: 840 });
-  const { chat, errors, input } = await open(page);
+  const { chat, errors, input, picker, menu } = await open(page);
   const maximize = chat.getByRole("button", { name: /최대화/ }).first();
   if (await maximize.isVisible()) await maximize.click();
   const selectSpace = (name: string) => chat.getByRole("button", { name: name + " 스페이스에서 새 채팅" }).click();
@@ -67,7 +68,18 @@ test("채팅 파일 트리의 왼쪽 경계를 조절하고 폴더 경로와 파
   await expect.poll(width).toBe(initial);
   await input.press("End");
   await row("기획 자료").dragTo(input);
-  await expect(input).toHaveText("검토 요청 " + folder);
+  const paths = input.locator(".chat-path");
+  await expect(input).toHaveText("검토 요청 기획 자료");
+  await expect(paths).toHaveAttribute("data-tooltip", folder);
+  await expect(paths.locator("svg")).toBeVisible();
+  await input.press("Backspace");
+  await expect(input).toHaveText("검토 요청");
+  await input.press("Control+z");
+  await expect(paths).toHaveText("기획 자료");
+  await selectSpace("다른 작업");
+  await selectSpace("드롭 작업");
+  await expect(paths).toHaveAttribute("data-tooltip", folder);
+  await input.press("End");
   const chips = chat.locator(".chat-composer .chat-chip");
   await expect(chips).toHaveCount(0);
   await row("기획 자료").click();
@@ -78,7 +90,7 @@ test("채팅 파일 트리의 왼쪽 경계를 조절하고 폴더 경로와 파
   await expect(row("문서.md")).toContainText("기획 자료/");
   await row("문서.md").dragTo(input);
   await expect(chips).toHaveCount(1);
-  await expect(input).toHaveText("검토 요청 " + folder);
+  await expect(input).toHaveText("검토 요청 기획 자료");
   await expect(chat.locator(".chat-tree-drop")).toHaveCount(0);
   await shot(page, "tree-dropped");
   await row("검색 지우기").click();
@@ -96,7 +108,18 @@ test("채팅 파일 트리의 왼쪽 경계를 조절하고 폴더 경로와 파
   await expect(chat.locator(".chat-tree-drop")).toHaveText("폴더 경로 넣기");
   await page.mouse.up();
   await expect(handle).toBeHidden();
-  await expect(input).toHaveText("검토 요청 " + folder + " " + folder);
+  await expect(paths).toHaveText(["기획 자료", "기획 자료"]);
+  await expect(input).toHaveText("검토 요청 기획 자료 기획 자료");
+  await picker.click();
+  await menu.getByRole("radio", { name: /개발 봇/ }).click();
+  await page.keyboard.press("Escape");
+  await input.press("End");
+  await input.pressSequentially(" 확인");
+  await input.press("Enter");
+  await expect(chat.locator('.chat-msg[data-role="user"] .chat-path')).toHaveText(["기획 자료", "기획 자료"]);
+  const [thread] = await threads();
+  const detail = await api(`/api/v1/chats/${thread!.id}`);
+  expect(detail.messages[0].text).toBe(`검토 요청 ${folder} ${folder} 확인`);
   expect(errors).toEqual([]);
 });
 
@@ -234,7 +257,9 @@ test("다른 PC의 스페이스는 PC 이름과 파일을 그대로 보이고, �
   expect(existsSync(path.join(root, "문서", "최종.md"))).toBe(true);
   // 이 PC에서 읽어 붙일 수 없으므로 파일도 그 PC의 봇이 여는 경로로 들어간다.
   await row("최종.md").dragTo(input);
-  await expect(input).toHaveText(path.join(root, "문서", "최종.md"));
+  await expect(input).toHaveText("최종.md");
+  await expect(input.locator(".chat-path")).toHaveAttribute("data-tooltip", path.join(root, "문서", "최종.md"));
+  await expect(input.locator(".chat-path")).toHaveAttribute("data-kind", "file");
   await expect(chat.locator(".chat-composer .chat-chip")).toHaveCount(0);
   await row("최종.md").click();
   const viewer = page.locator('.window[data-window="viewer"]');
