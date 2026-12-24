@@ -1,5 +1,5 @@
 /* Git 창. 비교 화면 안의 모양은 git-diff.css가 맡고, 여기서는 도구 줄·목록·머리줄·안내를 둔다. */
-.git-body { background: var(--background); color: var(--foreground); font-size: var(--fs-12); }
+.git-body { position: relative; background: var(--background); color: var(--foreground); font-size: var(--fs-12); }
 .window[data-window="git"] .window-frame { container: git / inline-size; }
 .git-spin, .titlebar-icons svg[data-spinning] { animation: browser-spin 1s linear infinite; }
 
@@ -125,7 +125,7 @@
 .git-row[data-change="deleted"] .git-row-mark { color: var(--muted-foreground); }
 .git-row[data-change="renamed"] .git-row-mark { color: var(--tone-video); }
 .git-row[data-change="conflict"] :is(.git-row-mark, .git-row-name) { color: var(--destructive); }
-.git-row:not([data-kind="file"]) > div { flex: 1; min-width: 0; display: flex; }
+.git-row:not([data-kind="file"]) > div:not(.git-row-pick) { flex: 1; min-width: 0; display: flex; height: 100%; }
 .git-row-head { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; height: 100%; padding: 0 8px 0 4px; border-radius: 6px; text-align: left; outline: none; }
 .git-row-head:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
 .git-row-head:hover { background: var(--accent); }
@@ -135,9 +135,72 @@
 .git-row[data-kind="group"] .git-row-head { font-weight: 650; }
 .git-row[data-kind="folder"] .git-row-head { padding-left: 11px; font-size: var(--fs-11); color: var(--muted-foreground); }
 .git-row-head > b { flex: none; margin-left: 2px; font-size: var(--fs-11); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+/* 커밋에 넣기 상자는 묶음·폴더·파일 모두 맨 왼쪽 한 줄에 세우고, 들여쓰기는 그 뒤에서 한다. */
+.git-row-pick { flex: none; display: grid; place-items: center; width: 24px; height: 100%; }
+.git-row-pick:not(:empty), .git-row-pick input { cursor: pointer; }
+.git-row-pick > span, .git-row-pick :is(input, svg) { width: 14px; height: 14px; }
+.git-row-pick input { background: var(--background); border-color: color-mix(in srgb, var(--muted-foreground) 70%, transparent); transition: background-color .12s ease-out, border-color .12s ease-out; }
+.git-row-pick input:is(:checked, :indeterminate) { background: var(--primary); border-color: var(--primary); }
+.git-row-pick:hover input { border-color: var(--primary); }
+.git-list[data-boxes] .git-row[data-kind="file"] { gap: 4px; padding-left: 0; }
+.git-list[data-boxes] .git-row[data-kind="file"][data-inside] > .git-row-file { padding-left: 18px; }
 .git-list-empty { padding: 16px 12px; text-align: center; color: var(--muted-foreground); }
 .git-side-note { flex: none; padding: 7px 12px; border-top: 1px solid var(--border); font-size: var(--fs-11); line-height: 1.5; color: var(--muted-foreground); word-break: keep-all; }
 .git-side-note[data-tone="error"] { color: var(--destructive); }
+
+/* 커밋 칸 */
+.git-write { flex: none; display: flex; flex-direction: column; padding: 8px 8px 9px; border-top: 1px solid var(--border); }
+.git-message[data-slot="textarea"] { min-height: 60px; max-height: 200px; padding: 7px 10px; overflow-y: auto; border-radius: 10px; background: var(--background); box-shadow: none; font-size: var(--fs-12); line-height: 1.55; resize: none; }
+.git-write-options { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; padding: 0 2px; }
+.git-write-options > label { display: inline-flex; align-items: center; gap: 7px; min-width: 0; cursor: pointer; }
+.git-write-options > small { flex: none; margin-left: auto; font-size: var(--fs-11); font-variant-numeric: tabular-nums; color: var(--stale); animation: git-in .16s ease-out; }
+.git-write-about { padding: 0 2px 8px; font-size: var(--fs-11); line-height: 1.55; color: var(--stale); word-break: keep-all; }
+.git-write > footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.git-write > footer > span { min-width: 0; padding-left: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-11); font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.git-write > footer > [data-slot="button"] { height: 28px; padding: 0 14px; font-size: var(--fs-12); }
+:is(.git-write, .git-sheet, .git-file-tools) [data-slot="button"][aria-disabled="true"] { opacity: .45; cursor: default; }
+
+/* 되돌리기를 묻는 창 */
+.git-ask-files { max-width: 100%; margin: 0; padding: 0; list-style: none; font-family: var(--font-mono); font-size: var(--fs-11); line-height: 1.6; overflow-wrap: anywhere; color: var(--foreground); }
+.git-ask-bots { color: var(--stale); }
+
+/* 하는 일의 카드: 도는 동안과 실패했을 때 창 아래에 뜬다. */
+.git-run { position: absolute; right: 14px; bottom: 14px; z-index: 6; display: flex; flex-direction: column; gap: 8px; width: min(400px, calc(100% - 28px)); max-height: min(460px, calc(100% - 28px)); padding: 11px 12px 12px 14px; border-radius: 14px; line-height: 1.6; color: var(--foreground); }
+.git-run > header { flex: none; display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.git-run > header > svg { flex: none; width: 16px; height: 16px; color: var(--link); }
+.git-run[data-tone="error"] > header > svg { color: var(--destructive); }
+.git-run > header > strong { flex: 1; min-width: 0; font-weight: 600; }
+.git-run > p { color: var(--glass-text-muted); word-break: keep-all; overflow-wrap: anywhere; }
+.git-run > ul { margin: 0; padding: 0; list-style: none; font-family: var(--font-mono); font-size: var(--fs-11); overflow-wrap: anywhere; }
+.git-run > .git-fix { margin: 0; white-space: pre-wrap; }
+.git-run > footer { flex: none; display: flex; justify-content: flex-end; gap: 6px; }
+.git-run-output { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.git-run-more { flex: none; display: inline-flex; align-items: center; gap: 3px; align-self: flex-start; min-height: 24px; margin-left: -3px; padding-right: 6px; border-radius: 6px; font-size: var(--fs-11); color: var(--glass-text-muted); outline: none; transition: color .12s ease-out; }
+.git-run-more:hover { color: var(--foreground); }
+.git-run-more:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
+.git-run-more > svg { width: 12px; height: 12px; transition: rotate .18s ease-out; }
+:is(.git-run-more, .git-runs-more)[aria-expanded="true"] > svg { rotate: 90deg; }
+.git-run-output > pre { max-height: 220px; margin: 0; padding: 9px 12px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in srgb, var(--background) 72%, transparent); outline: none; font-family: var(--font-mono); font-size: var(--fs-11); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.git-run-output > pre:focus-visible { border-color: var(--ring); }
+
+/* 실행 기록 */
+.git-runs-open[data-state="open"] { background: var(--glass-control-hover); }
+.git-runs-about { flex: none; padding: 5px 10px 8px; font-size: var(--fs-11); line-height: 1.55; color: var(--muted-foreground); word-break: keep-all; overflow-wrap: anywhere; }
+.git-runs { flex: 1; min-height: 0; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.git-runs > li { padding: 6px 10px; border-radius: 8px; }
+.git-runs > li + li { box-shadow: 0 -1px 0 color-mix(in srgb, var(--border) 60%, transparent); }
+.git-runs-head { display: flex; align-items: flex-start; gap: 9px; }
+.git-runs-head > svg { flex: none; width: 15px; height: 15px; margin-top: 2px; color: var(--muted-foreground); }
+.git-runs > li[data-state="done"] > .git-runs-head > svg { color: var(--status-done); }
+.git-runs > li[data-state="failed"] > .git-runs-head > svg { color: var(--destructive); }
+.git-runs-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.5; }
+.git-runs-text > strong { display: flex; gap: 7px; min-width: 0; white-space: nowrap; font-weight: 600; }
+.git-runs-text > strong > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+.git-runs-text > small { font-size: var(--fs-11); color: var(--muted-foreground); word-break: keep-all; overflow-wrap: anywhere; }
+.git-runs-more { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin: -2px -6px 0 0; border-radius: 6px; color: var(--muted-foreground); outline: none; transition: background-color .12s ease-out; }
+.git-runs-more:is(:hover, :focus-visible) { background: var(--glass-control-hover); color: var(--foreground); }
+.git-runs-more > svg { width: 14px; height: 14px; transition: rotate .18s ease-out; }
+.git-runs .git-run-output > pre { margin-top: 7px; }
 
 /* 고른 파일 */
 .git-file { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container: git-file / inline-size; }
@@ -295,5 +358,6 @@
   .git-wait { animation-duration: 0s; }
   .chat-changes, .chat-changes > b, .git-chip > .git-chip-open, .git-row-head > svg:first-child, .git-refs-head > svg, .git-place-open, .git-place-drop, .git-screen:not([data-over]), .git-screen[data-under], .git-log-list, .git-commit-list { transition: none; }
   .git-screen[data-under] { transform: none; }
-  .git-ref, .git-commit-head { animation: none; }
+  .git-ref, .git-commit-head, .git-write-options > small { animation: none; }
+  .git-row-pick input, .git-run-more, :is(.git-run-more, .git-runs-more) > svg { transition: none; }
 }

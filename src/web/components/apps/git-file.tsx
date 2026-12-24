@@ -1,14 +1,17 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Columns2, Ellipsis, FileQuestion, FileWarning, FolderGit2, ImageOff, Rows2, SlidersHorizontal } from "lucide-react";
-import type { GitEncoding, GitEol, GitSide } from "@relay/core";
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Columns2, Ellipsis, FileQuestion, FileWarning, FolderGit2, ImageOff, Rows2, SlidersHorizontal, SquareMinus, SquarePlus } from "lucide-react";
+import type { GitEncoding, GitEol, GitPick, GitSide, GitWhole } from "@relay/core";
 import { contentUrl, fileType, formatSize } from "../../lib/files";
 import { blobUrl, fileAt, folderOf, nameOf, useGit, useGitContent, WORK, type GitContent, type GitFile, type Versions } from "../../lib/git";
+import type { Change, Picks, PickState } from "../../lib/git-picks";
 import { CHANGES } from "../../lib/git-rows";
+import type { LinePick } from "../../lib/git-work";
 import { useDarkScreen } from "../../lib/theme";
 import { GitFileInfo } from "../../mobile/screens/git";
 import { DesktopMenu, type MenuEntry } from "../desktop/menu";
 import { Button } from "../ui/button";
-import { DiffView, type DiffHandle, type DiffLook } from "./git-diff";
+import { DiffView, type DiffHandle, type DiffLook, type PickMenu } from "./git-diff";
+import { useItemMenu } from "./git-files";
 import { GitNotice, GitTrouble, GitWait, PathText } from "./git-repos";
 
 /* 고른 파일 하나. 머리줄에 경로와 보기 도구를, 아래에 비교나 비교할 수 없는 까닭을 둔다. */
@@ -24,8 +27,24 @@ export type FilePaneHandle = { step(to: 1 | -1): boolean; focus(): void; /** 글
 /** 비교하는 두 쪽의 이름. 앞이 왼쪽(옛것)이다. */
 type Names = readonly [before: string, after: string];
 
-export function GitFilePane({ repo, file, versions, names, start, actions, onStep, onMenu, onBack, ref }: {
-  repo: string; file: GitFile; versions: Versions; names: Names; start: { at: 0 | -1; focus: boolean };
+/** 줄 번호가 맞는 글. 고른 줄과 늘 함께 보내, 그 사이 글이 바뀌었으면 서버가 거절하게 한다. */
+type Seen = Pick<LinePick, "stamp" | "digest">;
+/** 커밋에 넣을 줄 고르기. 여기서 커밋할 수 있는 변경에만 있다. */
+export type LinePicking = {
+  /** 파일이 커밋에 들어 있는지와, 일부 줄만 골랐으면 그 줄 */
+  state: PickState; part: LinePick | undefined;
+  onPick: (picks: Picks, changes: readonly Change[], seen: Seen) => void;
+  /** 변경 하나만 되돌린다. 지금 되돌릴 수 없으면 null이다. */
+  onDiscard: ((what: Required<Pick<GitPick, "stamp" | "lines">>) => void) | null;
+};
+/** 줄마다 고르지 못하는 까닭 */
+const WHOLE: Record<GitWhole, string> = {
+  new: "새 파일은 통째로만 커밋할 수 있습니다", deleted: "지운 파일은 통째로만 커밋할 수 있습니다", binary: "글이 아닌 파일은 통째로만 커밋할 수 있습니다", encoding: "UTF-8로 적은 파일이 아니어서 통째로만 커밋할 수 있습니다",
+  eol: "줄바꿈이 섞여 있어 통째로만 커밋할 수 있습니다", filter: "저장할 때 Git이 내용을 바꾸는 파일이라 통째로만 커밋할 수 있습니다", state: "하던 일을 마쳐야 줄마다 고를 수 있습니다",
+};
+
+export function GitFilePane({ repo, file, versions, names, start, picking = null, actions, onStep, onMenu, onBack, ref }: {
+  repo: string; file: GitFile; versions: Versions; names: Names; start: { at: 0 | -1; focus: boolean }; picking?: LinePicking | null;
   /** 휴대폰의 오른쪽 패널에 둘 일. 데스크톱이면 null이고 머리줄의 단추가 대신한다. */
   actions: MenuEntry[] | null;
   onStep: (to: 1 | -1) => void; onMenu: (file: GitFile, anchor: HTMLElement, x: number, y: number) => void;
@@ -50,6 +69,15 @@ export function GitFilePane({ repo, file, versions, names, start, actions, onSte
   const identity = versions.after === WORK ? file.file : `${versions.before}:${versions.after}:${file.file}`;
   const amount = whole ? (data!.before.kind === "none" ? "새 파일" : "지운 파일") : text && count !== null ? `변경 ${count}곳` : "";
 
+  // 고른 줄은 그 줄을 고를 때의 글에서만 맞는다. 글이 바뀌었으면 쓰지 않는다(곧 git-work가 이어 주거나 푼다).
+  const lines = picking && data && text && data.whole === null ? picking : null, seen: Seen = { stamp: data?.stamp ?? "", digest: data?.digest ?? "" }, [spot, setSpot] = useState<PickState | null>(null);
+  const inside = lines !== null && spot === "on", barred = !picking || !text ? null : data!.whole !== null ? WHOLE[data!.whole] : look.ignorePolicy !== "DEFAULT" ? "공백까지 비교하는 보기에서 고를 수 있습니다" : spot === null ? "바뀐 줄에 커서를 두면 넣고 뺄 수 있습니다" : null;
+  // 메뉴가 열린 사이 파일이 바뀔 수 있어, 되돌릴 줄은 메뉴를 연 때의 글과 묶어 둔다. 줄바꿈이 섞인 파일은 줄만 되돌릴 수 없다.
+  const boxMenu = useItemMenu(({ ranges, split, onSplit, stamp, digest }: PickMenu & Seen): MenuEntry[] => [
+    { kind: "radio", id: "split-lines", label: "줄마다 고르기", checked: split, onSelect: onSplit }, { kind: "separator", id: "undo" },
+    { kind: "item", id: "discard-change", label: "이 변경 되돌리기…", danger: true, disabled: !lines?.onDiscard || now?.kind !== "text" || now.eol === "mixed", onSelect: () => lines?.onDiscard?.({ stamp, lines: { digest, ranges } }) },
+  ]);
+
   return <section ref={box} className="git-file" aria-label={`${name} 비교`}>
     <header className="git-file-head">
       {onBack && !mobile && <Button type="button" variant="ghost" size="icon-xs" className="git-back" aria-label="커밋 목록으로 돌아가기" title="커밋 목록으로 돌아가기 (Esc)" onClick={onBack}><ArrowLeft aria-hidden="true" /></Button>}
@@ -58,6 +86,8 @@ export function GitFilePane({ repo, file, versions, names, start, actions, onSte
       {encoding && encoding !== "utf-8" && <span className="git-tag" data-tooltip="파일의 글자 인코딩">{ENCODINGS[encoding]}</span>}
       <span className="git-file-count" aria-live="polite">{amount}</span>
       {mobile ? text && !whole && !narrow && <LookSwitch mode={shown.mode} narrow={false} /> : <div className="git-file-tools">
+        {picking && text && <Button type="button" variant="ghost" size="icon-xs" className="git-pick-here" aria-label={inside ? "이 변경 빼기" : "이 변경 넣기"} aria-disabled={barred !== null || undefined} title={barred ?? (inside ? "이 변경을 커밋에서 빼기 (Space)" : "이 변경을 커밋에 넣기 (Space)")}
+          onClick={() => { if (!barred) diff.current?.toggle(); }}>{inside ? <SquareMinus aria-hidden="true" /> : <SquarePlus aria-hidden="true" />}</Button>}
         <Button type="button" variant="ghost" size="icon-xs" aria-label="이전 변경" title="이전 변경 (Shift+F7)" onClick={() => onStep(-1)}><ChevronUp aria-hidden="true" /></Button>
         <Button type="button" variant="ghost" size="icon-xs" aria-label="다음 변경" title="다음 변경 (F7)" onClick={() => onStep(1)}><ChevronDown aria-hidden="true" /></Button>
         {text && !whole && <LookSwitch mode={shown.mode} narrow={narrow} />}
@@ -73,13 +103,15 @@ export function GitFilePane({ repo, file, versions, names, start, actions, onSte
         : content.error && !data ? <GitTrouble error={content.error} path={repo} onRetry={() => void content.refetch()} />
         : !data ? <GitWait>파일을 읽고 있습니다</GitWait>
         : text ? <DiffView key={identity} ref={diff} name={file.file} names={names} before={text.before} after={text.after} look={shown} dark={dark} compact={mobile} start={start} onChanges={setCount}
+            {...(lines ? { picks: lines.part ? lines.part.digest === data.digest ? lines.part.picks : "off" : lines.state === "on" ? "on" : "off", onPicks: (next, changes) => lines.onPick(next, changes, seen), onSpot: setSpot, onPickMenu: (menu) => boxMenu.open({ ...menu, ...seen }, Array.from(box.current!.querySelectorAll<HTMLElement>(".cm-content")).at(-1)!, menu.x, menu.y) } : {})}
             titles={whole || mobile ? undefined : [file.oldFile && !text.only ? `${names[0]} · ${file.oldFile}` : names[0], names[1]]} />
         : <Other key={identity} repo={repo} file={file} content={data} names={names} />}
     </div>
+    {boxMenu.node}
     {actions && <>
       <footer className="git-steps"><button type="button" onClick={() => onStep(-1)}><ChevronUp aria-hidden="true" />이전 변경</button><button type="button" onClick={() => onStep(1)}>다음 변경<ChevronDown aria-hidden="true" /></button></footer>
       <GitFileInfo icon={<type.icon />} name={name} folder={folder} actions={actions}
-        facts={[["상태", CHANGES[file.change][1]], ["변경", amount.replace("변경 ", "")], ["옛 이름", file.oldFile], ["줄바꿈", now && EOLS[now.eol]], ["인코딩", encoding && ENCODINGS[encoding]]]}
+        facts={[["상태", CHANGES[file.change][1]], ["변경", amount.replace("변경 ", "")], ["커밋", picking && (picking.state === "on" ? "넣음" : picking.state === "off" ? "뺌" : "일부 줄만")], ["옛 이름", file.oldFile], ["줄바꿈", now && EOLS[now.eol]], ["인코딩", encoding && ENCODINGS[encoding]]]}
         look={text ? lookItems(look, ({ softWraps, ...next }) => { if (softWraps !== undefined) useGit.getState().setPhoneWrap(softWraps); else useGit.getState().setLook(next); }) : []} />
     </>}
   </section>;

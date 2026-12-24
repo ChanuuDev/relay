@@ -1,10 +1,11 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { LoaderCircle } from "lucide-react";
+import type { LineRange } from "@relay/core";
 import type { HighlightPolicy, IgnorePolicy } from "../../../vendor/ide-diff/core";
 import type { DiffViewerHost } from "../../../vendor/ide-diff/viewer";
 import { loadDiff, type DiffBundle } from "../../lib/diff";
 import { codeLanguage } from "../../lib/files";
-import { boxAt, changeAt, toggleAt, type Change, type Picks, type Side } from "../../lib/git-picks";
+import { ALL_PICKED, boxAt, changeAt, changeOf, changeState, nonePicked, rangesOf, splitChange, toggleAt, toggleChange, type Change, type Picks, type PickState, type Side } from "../../lib/git-picks";
 import { codeTokens } from "../../lib/highlight";
 import { enter, glideScroll, reduced, stopGlide } from "../../lib/motion";
 import { DiffFind } from "./git-find";
@@ -13,9 +14,11 @@ import { DiffFind } from "./git-find";
 
 export type DiffLook = { mode: "side-by-side" | "unified"; ignorePolicy: IgnorePolicy; highlightPolicy: HighlightPolicy; collapseUnchanged: boolean; softWraps: boolean; showWhitespaces: boolean };
 /** 옮길 변경이 없으면 false. 그때 화면이 다음·이전 파일로 넘어간다. */
-export type DiffHandle = { next(): boolean; previous(): boolean; focus(): void; /** 찾기 막대를 연다. 열려 있으면 찾을 말로 초점을 옮긴다. */ find(): void };
+export type DiffHandle = { next(): boolean; previous(): boolean; focus(): void; /** 찾기 막대를 연다. 열려 있으면 찾을 말로 초점을 옮긴다. */ find(): void; /** 캐럿이 든 변경을 커밋에서 빼거나 넣는다. 고를 것이 없으면 false */ toggle(): boolean };
+/** 상자의 우클릭(길게 누르기). ranges는 그 변경 전체이고, split이면 줄마다 상자가 있다. */
+export type PickMenu = { x: number; y: number; ranges: LineRange[]; split: boolean; onSplit: () => void };
 
-export function DiffView({ name, names, before, after, look, dark, compact = false, titles, start, picks, onPicks, onPickMenu, onChanges, ref }: {
+export function DiffView({ name, names, before, after, look, dark, compact = false, titles, start, picks, onPicks, onPickMenu, onSpot, onChanges, ref }: {
   /** 언어를 고를 파일 이름. 이름이 바뀌면 다른 파일로 보고 처음부터 그린다. */
   name: string;
   /** 두 쪽의 이름. 화면을 읽어 주는 프로그램과 찾기 막대가 쓴다. */
@@ -29,9 +32,11 @@ export function DiffView({ name, names, before, after, look, dark, compact = fal
   titles?: readonly [before: string, after: string];
   /** 처음 그릴 때 보일 변경(-1이면 마지막). focus면 초점도 비교로 옮긴다. */
   start?: { at: 0 | -1; focus: boolean };
-  /** 줄 고르기. 없으면 상자를 두지 않는다. 공백을 무시하는 보기에서는 줄이 빠지므로 스스로 감춘다. */
-  picks?: Picks; onPicks?: (next: Picks) => void;
-  onPickMenu?: (index: number, at: { x: number; y: number }) => void;
+  /** 커밋에 넣기로 한 줄. 파일을 통째로 넣거나 뺐으면 "on"·"off"다. 없으면 상자를 두지 않는다. 공백을 무시하는 보기에서는 줄이 빠지므로 스스로 감춘다. */
+  picks?: Picks | "on" | "off"; onPicks?: (next: Picks, changes: readonly Change[]) => void;
+  onPickMenu?: (menu: PickMenu) => void;
+  /** 캐럿이 든 변경이 커밋에 들어 있는지. 변경이 아닌 줄에 있거나 고를 수 없으면 null이다. */
+  onSpot?: (state: PickState | null) => void;
   onChanges?: (count: number) => void;
   ref?: Ref<DiffHandle>;
 }) {
@@ -47,25 +52,37 @@ export function DiffView({ name, names, before, after, look, dark, compact = fal
 
   const picking = Boolean(picks && onPicks) && look.ignorePolicy === "DEFAULT";
   const changes = useMemo<readonly Change[]>(() => (bundle && picking ? bundle.compareTexts(before, after, {}) : []), [bundle, picking, before, after]);
+  const chosen = useMemo(() => (!picking || !picks ? null : picks === "on" ? ALL_PICKED : picks === "off" ? nonePicked(changes) : picks), [picking, picks, changes]);
   // 뷰어는 한 번 만들어 두고 쓰므로, 뷰어가 부르는 함수는 늘 지금 값을 여기서 읽는다.
-  const now = useRef({ before, after, changes, start, picks, picking, onPicks, onPickMenu, onChanges, unified: look.mode === "unified" });
-  now.current = { before, after, changes, start, picks, picking, onPicks, onPickMenu, onChanges, unified: look.mode === "unified" };
+  const now = useRef({ before, after, changes, start, picks: chosen, onPicks, onPickMenu, onChanges, unified: look.mode === "unified" });
+  now.current = { before, after, changes, start, picks: chosen, onPicks, onPickMenu, onChanges, unified: look.mode === "unified" };
+
+  // 캐럿이 든 변경. 머리줄의 단추와 Space가 이것을 넣고 뺀다.
+  const [spot, setSpot] = useState(-1), spotOf = () => { const found = viewer.current?.getChange(); return found ? changeOf(now.current.changes, found) : -1; };
+  const here = chosen && changes[spot] ? changeState(changes[spot], chosen) : null;
+  const flip = () => { const { picks, changes, onPicks } = now.current, index = spotOf(); if (!picks || !onPicks || index < 0) return false; onPicks(toggleChange(changes, picks, index), changes); return true; };
+  useEffect(() => { onSpot?.(here); }, [here]);
 
   useLayoutEffect(() => {
     if (!bundle || !host.current) return;
     const language = codeLanguage(name)?.language ?? null;
     const tokenize = (text: string) => codeTokens(text, language);
     const model = {
-      box: (side: Side, line: number) => { const { picks, picking, changes, unified } = now.current; return picks && picking ? boxAt(changes, picks, side, line, unified) : null; },
-      press: (side: Side, line: number) => { const { picks, changes, onPicks } = now.current; if (picks) onPicks?.(toggleAt(changes, picks, side, line)); },
-      menu: (side: Side, line: number, at: { x: number; y: number }) => { const { changes, onPickMenu } = now.current; onPickMenu?.(changeAt(changes, side, line), at); },
+      box: (side: Side, line: number) => { const { picks, changes, unified } = now.current; return picks ? boxAt(changes, picks, side, line, unified) : null; },
+      press: (side: Side, line: number) => { const { picks, changes, onPicks } = now.current; if (picks) onPicks?.(toggleAt(changes, picks, side, line), changes); },
+      menu: (side: Side, line: number, at: { x: number; y: number }) => {
+        const { picks, changes, onPickMenu } = now.current, index = changeAt(changes, side, line);
+        if (!picks || index < 0) return;
+        const split = picks.split.has(index);
+        onPickMenu?.({ ...at, split, ranges: rangesOf([changes[index]!], ALL_PICKED), onSplit: () => { const { picks, changes, onPicks } = now.current; if (picks) onPicks?.(splitChange(picks, index, !split), changes); } });
+      },
     };
     const made = bundle.createDiffViewer(host.current, {
       original: now.current.before, modified: now.current.after, theme: dark ? "dark" : "light", readOnly: true, showToolbar: false, contextLines: 4, ...look,
       ...(titles ? { originalTitle: titles[0], modifiedTitle: titles[1] } : {}),
       sideExtensions: (side) => [
         side === "unified" ? bundle.unifiedColors(() => [now.current.before, now.current.after], tokenize) : bundle.codeColors(tokenize),
-        bundle.pickGutter(side, model), bundle.findMarks, bundle.paneLabel(side === "unified" ? "비교" : names[side === 0 ? 0 : 1]),
+        bundle.pickGutter(side, model), bundle.watchCaret(() => setSpot(spotOf())), bundle.findMarks, bundle.paneLabel(side === "unified" ? "비교" : names[side === 0 ? 0 : 1]),
       ],
     });
     viewer.current = made;
@@ -87,7 +104,7 @@ export function DiffView({ name, names, before, after, look, dark, compact = fal
   // 좌우와 통합을 오가면 화면이 통째로 바뀐다. 보던 곳은 뷰어가 잇고, 여기서는 짧게 스며들게 한다.
   const mode = useRef(look.mode);
   useLayoutEffect(() => { if (mode.current !== look.mode) enter(host.current?.firstElementChild, { y: 0, duration: "fast" }); mode.current = look.mode; }, [look.mode]);
-  useLayoutEffect(() => { if (bundle && viewer.current) bundle.redrawPicks(viewer.current); }, [bundle, picks, picking, changes, look.mode]);
+  useLayoutEffect(() => { if (bundle && viewer.current) bundle.redrawPicks(viewer.current); setSpot(spotOf()); }, [bundle, name, chosen, changes, look.mode]);
   useImperativeHandle(ref, () => {
     const travel = (step: 1 | -1) => {
       const shown = viewer.current;
@@ -105,12 +122,13 @@ export function DiffView({ name, names, before, after, look, dark, compact = fal
       });
       return true;
     };
-    return { next: () => travel(1), previous: () => travel(-1), focus: () => viewer.current?.getEditors().at(-1)?.focus(), find: () => { if (viewer.current) setFinding((n) => n + 1); } };
+    return { next: () => travel(1), previous: () => travel(-1), focus: () => viewer.current?.getEditors().at(-1)?.focus(), find: () => { if (viewer.current) setFinding((n) => n + 1); },
+      toggle: flip };
   }, []);
 
   // 색 변수(--code-*)는 .viewer-code 안에서만 정해지므로 그 클래스를 함께 쓴다.
   return <div className="git-diff" data-compact={compact ? "" : undefined} data-picking={picking ? "" : undefined}>
-    <div ref={host} className="git-diff-host viewer-code" key={name} />
+    <div ref={host} className="git-diff-host viewer-code" key={name} onKeyDown={(event) => { if (event.key === " " && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && flip()) event.preventDefault(); }} />
     {bundle && finding > 0 && viewer.current && <DiffFind bundle={bundle} viewer={viewer.current} names={names} ticket={finding} onClosed={() => setFinding(0)} />}
     {!bundle && <div className="git-diff-wait" role="status">{failed
       ? <>비교 화면을 불러오지 못했습니다.<button type="button" onClick={() => setAttempt((n) => n + 1)}>다시 시도</button></>

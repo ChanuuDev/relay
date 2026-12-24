@@ -1,27 +1,33 @@
 import { existsSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { GIT_MAX_COMMITS, GIT_MAX_FOLDERS, pcGitRequest, RelayError, type GitContent, type GitRepo, type GitStatus } from "@relay/core";
+import { GIT_MAX_COMMITS, GIT_MAX_FILES, GIT_MAX_FOLDERS, parseLineRanges, pcGitRequest, RelayError, type GitAction, type GitContent, type GitPick, type GitRepo, type GitStatus } from "@relay/core";
 import { localPath } from "../files/files.service";
+import { commitPicks } from "./commit";
 import { EMPTY, IMAGE_TYPES, readContent, WORK } from "./content";
+import { listOf, type Discards } from "./discard";
 import { git, gitError } from "./git";
 import { readBranches, readCommit, readLog, readStashes } from "./history";
 import { innerPath, repoInfo, repoOf, type Repo } from "./repo";
+import type { GitRuns, Work } from "./runs";
 import { readStatus } from "./status";
 
 /* Git 요청을 검사하고 나누는 곳. 이 PC의 화면(src/web/server.ts)과 다른 PC의 화면(src/remote/agent.ts)이 같은 것을 부른다. */
 
-export interface GitService { /** 그 폴더에서 지금 일하는 봇의 이름 */ working(root: string): string[] }
+export interface GitService { /** 그 폴더에서 지금 일하는 봇의 이름 */ working(root: string): string[]; runs: GitRuns; discards: Discards }
 export type GitResult = { status: number; body: unknown; etag?: string } | { status: 200; bytes: Uint8Array<ArrayBuffer>; type: string; etag: string };
 
 /** 읽기 요청 하나에 주는 시간. git을 여러 번 부르는 요청도 이 안에 끝난다. 다른 PC로 가는 답은 60초 안에 시작돼야 한다. */
 const READ_MS = 50_000;
 /** 저장소가 아닌 폴더에서 저장소를 찾아 볼 아래 폴더의 수와, 답에 넣을 저장소의 수 */
 const LOOK = 1_000, SHOWN = 50;
-const MAX_IMAGE = 20 * 1024 * 1024;
-const OID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+const MAX_IMAGE = 20 * 1024 * 1024, MAX_MESSAGE = 100_000;
+/** 실행을 시작한 답을 이만큼 미룬다. 그 안에 끝나면 끝난 모습으로 답해 다시 묻지 않게 한다. */
+const SETTLE_MS = 400;
+const OID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/, RUN = /^[A-Za-z0-9_-]{1,64}$/;
 
 const wrong = (message: string) => new RelayError("INVALID_ARGUMENT", message, 2, 400);
+const unknown = (message: string) => new RelayError("NOT_FOUND", message, 3, 404);
 const codeOf = (error: unknown) => (error instanceof RelayError ? error.code : null);
 /** 파일을 가리키면 그 파일이 든 폴더에서 저장소를 찾는다. */
 const folderOf = (target: string) => { try { return statSync(target).isDirectory() ? target : path.dirname(target); } catch { return target; } };
@@ -47,6 +53,47 @@ function commitId(value: string | undefined): string {
   if (!OID.test(value ?? "")) throw wrong("커밋의 해시가 올바르지 않습니다.");
   return value!;
 }
+
+/** 커밋에 넣거나 되돌릴 파일들. 화면이 본 때(stamp)와 고른 줄이 함께 온다. */
+function picksOf(value: unknown): GitPick[] {
+  if (!Array.isArray(value) || value.length > GIT_MAX_FILES) throw wrong(`파일은 ${GIT_MAX_FILES}개까지 보낼 수 있습니다.`);
+  return value.map((item: unknown): GitPick => {
+    const { file, oldFile, stamp, lines, ...rest } = (item ?? {}) as Record<string, unknown>, { digest, ranges } = (lines ?? {}) as Record<string, unknown>, found = lines === undefined ? null : parseLineRanges(ranges);
+    if (Object.keys(rest).length || typeof stamp !== "string" || (lines !== undefined && (typeof digest !== "string" || !found?.length))) throw wrong("고른 파일의 형식이 올바르지 않습니다.");
+    return { file: inside(file), ...(oldFile === undefined ? {} : { oldFile: inside(oldFile) }), stamp, ...(found ? { lines: { digest: digest as string, ranges: found } } : {}) };
+  });
+}
+/** 화면이 부탁한 일을 검사한다. 모르는 일이면 404로 답한다. 그 일이 생기기 전의 Relay와 같은 답이라 화면이 옛 버전이라고 알릴 수 있다. */
+function actionOf(value: unknown): Extract<GitAction, { do: "commit" | "discard" | "restore" }> {
+  const { do: name, ...given } = (value ?? {}) as Record<string, unknown>;
+  const only = (...keys: string[]) => { const extra = Object.keys(given).filter((key) => !keys.includes(key)); if (extra.length) throw wrong(`허용하지 않는 값: ${extra.join(", ")}`); };
+  if (name === "commit") {
+    only("message", "amend", "head", "files", "push");
+    const message = typeof given.message === "string" ? given.message.trim() : "", { amend, head, push } = given, files = picksOf(given.files);
+    if (!message || message.length > MAX_MESSAGE) throw wrong(`커밋 글은 1자에서 ${MAX_MESSAGE.toLocaleString()}자까지입니다.`);
+    if (typeof amend !== "boolean" || push !== false || (head !== null && !OID.test(String(head)))) throw wrong("커밋의 형식이 올바르지 않습니다.");
+    if (!files.length && !amend) throw wrong("커밋할 파일을 고르세요.");
+    return { do: name, message, amend, head: head as string | null, files, push };
+  }
+  if (name === "discard") {
+    only("files");
+    const files = picksOf(given.files);
+    if (!files.length) throw wrong("되돌릴 파일을 고르세요.");
+    return { do: name, files };
+  }
+  if (name === "restore") {
+    only("discard");
+    if (typeof given.discard !== "string" || !given.discard) throw wrong("되살릴 번호가 올바르지 않습니다.");
+    return { do: name, discard: given.discard };
+  }
+  throw unknown("이 Relay가 모르는 작업입니다.");
+}
+const workOf = ({ discards }: GitService, repo: Repo, id: string, action: ReturnType<typeof actionOf>): Work => (job) =>
+  action.do === "commit" ? commitPicks(repo, action, job) : action.do === "discard" ? discards.discard(repo, id, action.files, job) : discards.restore(repo, action.discard, job);
+
+/** 실행 기록에 적을 한 줄. 되돌리기의 번호는 그 실행의 번호와 같다. */
+const aboutOf = ({ runs }: GitService, repo: Repo, action: ReturnType<typeof actionOf>) =>
+  action.do === "commit" ? action.message.split("\n")[0]!.slice(0, 200) : action.do === "discard" ? listOf(action.files.map((pick) => pick.file), 1) : runs.get(action.discard, repo)?.about ?? "";
 
 /** 폴더에서 보일 저장소. 폴더가 저장소에 들어 있으면 그 저장소, 아니면 바로 아래 폴더에 있는 저장소들이다. */
 type Found = { /** 폴더가 저장소 안이다. repos는 그 저장소 하나다. */ inside: boolean; repos: GitRepo[] };
@@ -102,6 +149,28 @@ export async function serveGit(service: GitService, method: string, pathname: st
       return { path: folder, ...await found };
     }));
     return { status: 200, body: { items } };
+  }
+  const [, id, cancel] = /^runs(?:\/([^/]+)(\/cancel)?)?$/.exec(name) ?? [];
+  if (name === "runs" || id) {
+    if (method === "GET") {
+      only("path");
+      const repo = await open(query.path, signal), run = id && service.runs.get(id, repo);
+      if (id && !run) throw unknown("그 실행의 기록이 없습니다.");
+      return { status: 200, body: id ? { run } : { items: service.runs.list(repo) } };
+    }
+    only();
+    const { path: at, id: given, action, ...rest } = (body ?? {}) as Record<string, unknown>;
+    if (Object.keys(rest).length || (cancel ? given !== undefined || action !== undefined : typeof given !== "string" || !RUN.test(given))) throw wrong("{ path, id, action } 형식으로 보내세요.");
+    if (cancel) {
+      const run = service.runs.cancel(id!, await open(at, signal));
+      if (!run) throw unknown("그 실행의 기록이 없습니다.");
+      return { status: 200, body: { run } };
+    }
+    const wanted = actionOf(action), repo = await open(at, signal), work = workOf(service, repo, given as string, wanted);
+    // 바꾸기 전에 묻기 시작한 목록을 바꾼 뒤의 화면과 나눠 쓰지 않는다.
+    const run = service.runs.start(given as string, repo, wanted.do, aboutOf(service, repo, wanted), async (job) => { try { return await work(job); } finally { asking.clear(); } });
+    await service.runs.settle(run.id, SETTLE_MS);
+    return { status: 202, body: { run } };
   }
   if (name === "repo") {
     only("path");

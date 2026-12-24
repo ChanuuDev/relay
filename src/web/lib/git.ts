@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useIsFetching, useQueries, useQuery, type QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
-import type { GitBranches, GitCommitDetail, GitContent, GitFile, GitLog, GitRef, GitRepo, GitStash, GitState as Unfinished, GitStatus } from "@relay/core";
+import type { GitBranches, GitCommitDetail, GitContent, GitFile, GitLog, GitRef, GitRepo, GitRun, GitStash, GitState as Unfinished, GitStatus } from "@relay/core";
 import type { DiffLook } from "../components/apps/git-diff";
 import { onIntent, type GitView, type Intents } from "./app-intent";
 import { barePath, peerPath } from "./files";
@@ -10,7 +10,7 @@ import { ConnectionError } from "./queries";
 /* Git 앱의 상태와 요청. 서버에서 읽는 것은 TanStack Query가, 사람이 고른 것은 useGit이 맡는다.
    path는 받은 그대로 둔다. 다른 PC의 저장소면 `peer:<기기>/<경로>`이고, 그대로 요청에 넣으면 그 PC로 간다. 보일 때만 barePath로 바꾼다. */
 
-export type { GitContent, GitFile, GitRepo, GitStatus };
+export type { GitContent, GitFile, GitRepo, GitRun, GitStatus };
 export type RepoRef = { path: string; name: string };
 /** 이력을 거르는 브랜치. 이름으로 들고 있어 브랜치에 커밋이 쌓여도 따라간다. */
 export type Tip = Pick<GitRef, "kind" | "name">;
@@ -197,22 +197,22 @@ export const folderOf = (file: string) => file.slice(0, Math.max(0, file.lastInd
 
 /** 서버가 거절한 까닭. 화면은 code로 다음에 할 일을 고르고, output은 git이 낸 마지막 말이다. */
 export class GitError extends Error {
-  constructor(message: string, readonly code: string, readonly output: string | null) { super(message); this.name = "GitError"; }
+  constructor(message: string, readonly code: string, readonly output: string | null, readonly status = 0) { super(message); this.name = "GitError"; }
 }
-async function ask(url: string, init: RequestInit): Promise<Response> {
+export async function askGit(url: string, init: RequestInit): Promise<Response> {
   let response: Response;
   try { response = await fetch(url, { cache: "no-store", ...init }); } catch (error) { if (error instanceof TypeError) throw new ConnectionError(error); throw error; }
   if (response.ok || response.status === 304) return response;
   const { error } = await response.json().catch(() => ({})) as { error?: { code?: string; message?: string; details?: { detail?: unknown } } };
-  throw new GitError(error?.message ?? `HTTP ${response.status}`, error?.code ?? "", text(error?.details?.detail) ? error.details.detail : null);
+  throw new GitError(error?.message ?? `HTTP ${response.status}`, error?.code ?? "", text(error?.details?.detail) ? error.details.detail : null, response.status);
 }
-const urlOf = (name: string, query: Record<string, string>) => `${API}${name}?${new URLSearchParams(query)}`;
-export const blobUrl = (repo: string, blob: string, type: string) => urlOf("blob", { path: repo, blob, type });
+export const gitUrl = (name: string, query?: Record<string, string>) => `${API}${name}${query ? `?${new URLSearchParams(query)}` : ""}`;
+export const blobUrl = (repo: string, blob: string, type: string) => gitUrl("blob", { path: repo, blob, type });
 
 /** 저장소마다 마지막으로 받은 변경 목록. 바뀌지 않았으면 서버가 304로만 답한다. */
 const seen = new Map<string, { etag: string; data: GitStatus }>();
 async function readStatus(repo: string, signal: AbortSignal): Promise<GitStatus> {
-  const known = seen.get(repo), response = await ask(urlOf("status", { path: repo }), { signal, headers: known ? { "If-None-Match": known.etag } : {} });
+  const known = seen.get(repo), response = await askGit(gitUrl("status", { path: repo }), { signal, headers: known ? { "If-None-Match": known.etag } : {} });
   if (response.status === 304 && known) return known.data;
   const data = await response.json() as GitStatus, etag = response.headers.get("etag");
   seen.delete(repo);
@@ -234,11 +234,14 @@ export const useGitStatus = (repo: string | null, live: boolean) => useQuery<Git
 /** 견줄 두 판. before가 null이면 견줄 것이 없는 첫 커밋이고, after가 WORK면 지금 파일이다. */
 export type Versions = { before: string | null; after: string };
 export const WORK = "work";
+export const contentQuery = (repo: string, file: GitFile | null, { before, after }: Versions) => ({
+  ...COMMON, queryKey: ["git", "content", repo, file?.file, file?.oldFile, before, after, file?.stamp], staleTime: Infinity, gcTime: 30_000,
+  queryFn: async ({ signal }: { signal: AbortSignal }) => await (await askGit(gitUrl("content", { path: repo, file: file!.file, ...(file!.oldFile ? { oldFile: file!.oldFile } : {}), before: before ?? "empty", after }), { signal })).json() as GitContent,
+});
 /** 고른 파일의 두 글. 파일이나 커밋이 바뀐 때만 다시 읽는다. 지금 파일을 다시 읽는 동안에는 같은 파일의 앞 글을 그대로 둔다. */
-export const useGitContent = (repo: string, file: GitFile | null, { before, after }: Versions) => useQuery({
-  ...COMMON, queryKey: ["git", "content", repo, file?.file, file?.oldFile, before, after, file?.stamp], enabled: file !== null && file.special !== "repo", staleTime: Infinity, gcTime: 30_000, refetchOnWindowFocus: false,
-  placeholderData: (last: GitContent | undefined, query) => (after === WORK && query?.queryKey[2] === repo && query.queryKey[3] === file?.file && query.queryKey[6] === WORK ? last : undefined),
-  queryFn: async ({ signal }) => await (await ask(urlOf("content", { path: repo, file: file!.file, ...(file!.oldFile ? { oldFile: file!.oldFile } : {}), before: before ?? "empty", after }), { signal })).json() as GitContent,
+export const useGitContent = (repo: string, file: GitFile | null, versions: Versions) => useQuery({
+  ...contentQuery(repo, file, versions), enabled: file !== null && file.special !== "repo", refetchOnWindowFocus: false,
+  placeholderData: (last: GitContent | undefined, query) => (versions.after === WORK && query?.queryKey[2] === repo && query.queryKey[3] === file?.file && query.queryKey[6] === WORK ? last : undefined),
 });
 
 // ── 이력 ──
@@ -252,25 +255,28 @@ export const useGitLog = (repo: string, { max, file, tip }: { max: number; file:
   placeholderData: (last: Known<GitLog> | undefined, query) => (query?.queryKey[2] === repo && query.queryKey[3] === file ? last : undefined),
   queryFn: async ({ client, queryKey, signal }): Promise<Known<GitLog>> => {
     const known = client.getQueryData<Known<GitLog>>(queryKey);
-    const response = await ask(urlOf("log", { path: repo, max: String(max), ...(file ? { file } : {}), ...(tip ? { tip } : {}) }), { signal, headers: known?.etag ? { "If-None-Match": known.etag } : {} });
+    const response = await askGit(gitUrl("log", { path: repo, max: String(max), ...(file ? { file } : {}), ...(tip ? { tip } : {}) }), { signal, headers: known?.etag ? { "If-None-Match": known.etag } : {} });
     return response.status === 304 && known ? known : { etag: response.headers.get("etag"), found: await response.json() as GitLog };
   },
 });
-const read = async <T>(name: string, query: Record<string, string>, signal: AbortSignal) => await (await ask(urlOf(name, query), { signal })).json() as T;
+const read = async <T>(name: string, query: Record<string, string>, signal: AbortSignal) => await (await askGit(gitUrl(name, query), { signal })).json() as T;
 export const useGitBranches = (repo: string, live: boolean) => useQuery({ ...HISTORY, queryKey: ["git", "branches", repo], enabled: live, queryFn: ({ signal }) => read<GitBranches>("branches", { path: repo }, signal) });
 export const useGitStashes = (repo: string, live: boolean) => useQuery({ ...HISTORY, queryKey: ["git", "stashes", repo], enabled: live, queryFn: async ({ signal }) => (await read<{ items: GitStash[] }>("stashes", { path: repo }, signal)).items });
 /** 커밋 하나. 커밋은 바뀌지 않으므로 한 번 읽은 것을 그대로 쓴다. */
-export const useGitCommit = (repo: string, id: string | null, base: string | null) => useQuery({
-  ...COMMON, queryKey: ["git", "commit", repo, id, base], enabled: id !== null, staleTime: Infinity, gcTime: 120_000, refetchOnWindowFocus: false,
-  queryFn: ({ signal }) => read<GitCommitDetail>("commit", { path: repo, id: id!, ...(base ? { base } : {}) }, signal),
+export const commitQuery = (repo: string, id: string | null, base: string | null) => ({
+  ...COMMON, queryKey: ["git", "commit", repo, id, base], staleTime: Infinity, gcTime: 120_000,
+  queryFn: ({ signal }: { signal: AbortSignal }) => read<GitCommitDetail>("commit", { path: repo, id: id!, ...(base ? { base } : {}) }, signal),
 });
+export const useGitCommit = (repo: string, id: string | null, base: string | null) => useQuery({ ...commitQuery(repo, id, base), enabled: id !== null, refetchOnWindowFocus: false });
+/** 이 저장소에서 한 일. 최근 것부터이고, Relay를 켜 둔 동안만 남는다. 쓰기가 생기기 전의 Relay면 404다. */
+export const useGitRunList = (repo: string | null, live: boolean) => useQuery({ ...HISTORY, queryKey: ["git", "runs", repo], enabled: repo !== null && live, queryFn: async ({ signal }) => (await read<{ items: GitRun[] }>("runs", { path: repo! }, signal)).items });
 /** 이 저장소에서 읽은 것을 모두 새로 읽는다. 보고 있지 않은 것은 다음에 볼 때 읽는다. */
 export const reloadRepo = (client: QueryClient, repo: string) => client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === "git" && queryKey[2] === repo });
 export const useRepoReading = (repo: string | null) => useIsFetching({ predicate: ({ queryKey }) => queryKey[0] === "git" && queryKey[2] === repo }) > 0;
 
 const reposQuery = (paths: string[]) => ({
   ...COMMON, queryKey: ["git", "repos", ...paths], enabled: paths.length > 0, staleTime: 30_000, refetchOnWindowFocus: false,
-  queryFn: async ({ signal }: { signal: AbortSignal }) => (await (await ask(`${API}repos`, { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paths }) })).json() as { items: { path: string; inside: boolean; repos: GitRepo[] }[] }).items,
+  queryFn: async ({ signal }: { signal: AbortSignal }) => (await (await askGit(gitUrl("repos"), { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paths }) })).json() as { items: { path: string; inside: boolean; repos: GitRepo[] }[] }).items,
 });
 /** 폴더에 든 저장소. 폴더가 저장소 안이면(inside) 그 저장소, 아니면 바로 아래에 있는 저장소들이다. 서버에 올린 파일(remote:)은 PC의 폴더가 아니므로 묻지 않는다. */
 export function useReposAt(path: string | null, live = true) {

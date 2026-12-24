@@ -13,6 +13,8 @@
 :root[data-mobile-shell] .update-notice { z-index: 59; width: min(340px, calc(100vw - 32px - var(--m-safe-left) - var(--m-safe-right))); border-radius: 24px; padding: 16px 8px 16px 16px; background: var(--popover); }
 :root[data-mobile-shell] .update-notice [data-slot="button"] { min-width: 44px; height: 44px; border-radius: 22px; }
 :root[data-mobile-shell] .update-notice > [data-slot="button"] { margin-top: -10px; }
+:root[data-mobile-shell] .copy-toast:has(> .toast-action) { padding-block: 4px; padding-right: 5px; }
+:root[data-mobile-shell] .toast-action { height: 40px; padding: 0 16px; }
 :root[data-mobile-shell] .copy-toast { min-height: 48px; height: auto; padding: 11px 20px; border-radius: 24px; background: var(--popover); font-size: var(--fs-12); line-height: 1.5; }
 /* 메뉴는 누른 자리가 아니라 엄지가 닿는 아래쪽에서 올라온다. 항목과 동작은 데스크톱 메뉴와 같다. */
 :root[data-mobile-shell] .menu-overlay { background: var(--m-scrim); }
@@ -716,6 +718,9 @@ html[data-mobile-shell][data-keyboard] :is(.planner-dialog, .planner-picker) { b
 /* 출력 미리보기: 아래에서 올라온 한 장 */
 .m-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 98; display: flex; flex-direction: column; max-width: 720px; max-height: calc(100vh - 24px - var(--m-safe-top)); max-height: calc(100dvh - 24px - var(--m-safe-top)); margin-inline: auto; border: 1px solid var(--m-edge); border-bottom: 0; border-radius: 30px 30px 0 0; background: var(--m-panel-solid); color: var(--foreground); box-shadow: var(--m-shadow); outline: none; animation: m-rise .24s cubic-bezier(.2, .8, .2, 1); }
 .m-sheet[data-state="closed"] { animation: m-fall .16s ease-in forwards; }
+/* 한 장 위에서 다시 묻는 창은 그 위에 뜬다. */
+.m-sheet ~ .confirm-overlay { z-index: 98; }
+.m-sheet ~ .confirm-dialog { z-index: 99; }
 @keyframes m-rise { from { transform: translateY(40px); opacity: 0; } }
 @keyframes m-fall { to { transform: translateY(40px); opacity: 0; } }
 .m-sheet-head { display: flex; align-items: center; gap: 12px; padding: 14px 12px 8px 22px; }
@@ -1191,6 +1196,16 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .mobile .git-row-name { grid-column: 2; font-size: var(--fs-13); }
 .mobile .git-row-folder { grid-column: 2; }
 .mobile .git-row-mark { width: 22px; font-size: var(--fs-12); }
+/* 커밋에 넣기 상자는 줄 높이 그대로 44px 폭을 누를 수 있다. */
+.mobile .git-row-pick { width: 44px; margin-left: -4px; }
+.mobile .git-row-pick > span, .mobile .git-row-pick :is(input, svg) { width: 20px; height: 20px; }
+.mobile .git-row-pick input { border-radius: 6px; }
+.mobile .git-list[data-boxes] .git-row[data-kind="file"] { gap: 4px; padding-left: 0; }
+.mobile .git-list[data-boxes] .git-row[data-kind="file"][data-inside] > .git-row-file { padding-left: 14px; }
+.mobile .git-list[data-boxes] .git-row[data-kind="file"] + .git-row[data-kind="file"]::before { left: 81px; }
+.mobile .git-list[data-boxes] .git-row[data-kind="file"][data-inside] + .git-row[data-kind="file"]::before { left: 95px; }
+.mobile .git-list[data-boxes] .git-row-head { padding-left: 0; }
+.mobile .git-list[data-boxes] .git-row[data-kind="folder"] .git-row-head { padding-left: 6px; }
 .mobile .git-row-head { gap: 9px; padding: 0 10px 0 6px; border-radius: inherit; font-size: var(--fs-12); }
 .mobile .git-row[data-kind="folder"] .git-row-head { padding-left: 18px; }
 .mobile .git-row-head:hover { background: none; }
@@ -1244,6 +1259,37 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .git-steps > button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 46px; border: 1px solid var(--m-edge); border-radius: 23px; background: var(--m-glass); color: var(--foreground); font-size: var(--fs-12); font-weight: 600; transition: background-color .15s ease-out; }
 .git-steps > button:active { background: color-mix(in srgb, var(--foreground) 12%, transparent); }
 .git-steps svg { width: 18px; height: 18px; color: var(--muted-foreground); }
+.git-steps small { font-size: var(--fs-11); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.git-side > .git-steps { border-top: 1px solid var(--m-line); }
+
+/* 커밋 칸 한 장. 화면 키보드가 뜨면 그 위로 올라간다. */
+.git-sheet .git-message[data-slot="textarea"] { min-height: 124px; max-height: 38vh; padding: 14px 16px; border-color: var(--m-edge); border-radius: 20px; background: var(--m-glass); font-size: max(16px, var(--fs-13)); line-height: 1.55; }
+.git-sheet .git-write-options { min-height: 52px; font-size: var(--fs-12); }
+.git-sheet .git-write-options > label { min-height: 48px; gap: 12px; padding-right: 12px; }
+.git-sheet .git-write-options > label :is(span, input, svg) { width: 22px; height: 22px; border-radius: 7px; }
+.git-sheet .git-write-options > small, .git-sheet .git-write-about { font-size: var(--fs-11); }
+.git-sheet .m-sheet-foot > .m-primary { height: auto; }
+html[data-mobile-shell][data-keyboard] .git-sheet { bottom: var(--keyboard-bottom, 0px); max-height: calc(100vh - 12px - var(--keyboard-top, 0px) - var(--keyboard-bottom, 0px)); }
+html[data-mobile-shell][data-keyboard] .git-sheet .m-sheet-foot { padding-bottom: 12px; }
+
+/* 하는 일의 카드와 실행 기록 */
+.mobile .git-run { left: var(--m-gap); right: var(--m-gap); bottom: calc(76px + var(--m-safe-bottom)); width: auto; max-height: min(66%, 460px); padding: 14px 12px 16px 18px; border: 1px solid var(--m-edge); border-radius: 26px; background: var(--popover); box-shadow: var(--m-shadow); }
+.mobile .git-run > header { min-height: 40px; }
+.mobile .git-run > header > svg { width: 20px; height: 20px; }
+.mobile .git-run > header > strong { font-size: var(--fs-13); }
+.mobile .git-run > header > [data-slot="button"] { width: 44px; height: 44px; margin: -2px -4px -2px 0; border-radius: 50%; }
+.mobile .git-run > header > [data-slot="button"] > svg { width: 19px; height: 19px; }
+.mobile .git-run > :is(header, footer) > [data-slot="button"][data-size="xs"], .mobile .git-runs-head > [data-slot="button"] { width: auto; height: 44px; padding: 0 18px; border-radius: 22px; font-size: var(--fs-12); }
+.mobile .git-run-more { min-height: 44px; font-size: var(--fs-12); }
+.mobile .git-run-more > svg { width: 16px; height: 16px; }
+.mobile .git-run-output > pre { border-color: var(--m-edge); border-radius: 16px; }
+.mobile .git-runs { overflow: visible; }
+.mobile .git-runs > li { padding: 10px 2px; border-radius: 0; }
+.mobile .git-runs > li + li { box-shadow: 0 -1px 0 var(--m-line); }
+.mobile .git-runs-head { gap: 13px; align-items: center; min-height: 44px; }
+.mobile .git-runs-head > svg { width: 20px; height: 20px; margin-top: 0; }
+.mobile .git-runs-more { width: 44px; height: 44px; margin: 0 -12px 0 -8px; border-radius: 50%; }
+.mobile .git-runs-more > svg { width: 18px; height: 18px; }
 /* 저장소 고르기: 첫 화면과 왼쪽 패널이 같은 줄을 쓴다. */
 .mobile .git-start { justify-content: flex-start; padding: 28px var(--m-gap) calc(28px + var(--m-safe-bottom)); scrollbar-width: none; }
 .mobile .git-places { gap: 0; }

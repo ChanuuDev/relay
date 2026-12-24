@@ -8,6 +8,7 @@ import type { ChatService } from "../src/chat/chat.service";
 import type { NativeBotApiContext } from "../src/bots/native/api";
 import type { Config } from "../src/config";
 import { gitText } from "../src/vcs/git";
+import { service } from "./vcs-helpers";
 
 let dir = "";
 beforeEach(() => { dir = mkdtempSync(path.join(tmpdir(), "relay-agent-")); writeFileSync(path.join(dir, "a.txt"), "0123456789"); });
@@ -124,7 +125,7 @@ test("봇 설정 요청은 로컬 봇 API로 처리하고 MCP 설정도 보존�
 });
 
 test("저장소 요청을 이 PC의 Git API로 처리하고, 다른 PC의 요청으로는 로그인 창을 띄우지 않는다", async () => {
-  const services = { git: { working: () => ["봇"] } }, g = (...args: string[]) => gitText(dir, args), saw = path.join(dir, ".git", "saw");
+  const services = { git: service({ working: () => ["봇"] }) }, g = (...args: string[]) => gitText(dir, args), saw = path.join(dir, ".git", "saw");
   await g("init", "-q", "-b", "main"); await g("config", "user.name", "S"); await g("config", "user.email", "s@example.invalid"); await g("config", "commit.gpgsign", "false");
   writeFileSync(path.join(dir, ".gitattributes"), "*.txt filter=saw\n"); await g("add", "-A"); await g("commit", "-qm", "처음");
   // git이 띄운 명령이 물려받은 환경을 적어 두게 한다. 크기가 같아야 git이 내용을 읽으며 이 명령을 부른다.
@@ -183,7 +184,7 @@ test("일꾼은 원격 모드·등록 기기·공유 켜짐일 때만 서버에 
       headers: JSON.parse(Buffer.from(headers.get("x-relay-headers") ?? "", "base64url").toString("utf8")), body: await new Response(init?.body).text() });
     return new Response(null, { status: 204 });
   }) as typeof fetch;
-  const agent = startAgent({ ...base, mode: "remote", remote: { url: "https://relay.example.com", token: "t".repeat(32), deviceId: "dev_1" } } as Config, { send, workers: 1, chat: fakeChat([]), git: { working: () => [] } });
+  const agent = startAgent({ ...base, mode: "remote", remote: { url: "https://relay.example.com", token: "t".repeat(32), deviceId: "dev_1" } } as Config, { send, workers: 1, chat: fakeChat([]), git: service() });
   try {
     for (let index = 0; index < 100 && !replies.length; index += 1) await new Promise((resolve) => setTimeout(resolve, 10));
   } finally { agent.stop(); }

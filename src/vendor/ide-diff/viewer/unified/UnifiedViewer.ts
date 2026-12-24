@@ -448,6 +448,12 @@ export class UnifiedDiffViewer implements DiffViewer {
     return true;
   }
 
+  /** Relay */
+  getChange(): LineFragment | null {
+    const line = this.caretLine();
+    return this.state.changes.find((c) => line >= c.line1 && line < c.line2)?.fragment ?? null;
+  }
+
   private updateNavigation(): void {
     this.toolbar?.setNavigation(this.findChange(-1) >= 0, this.findChange(1) >= 0);
   }

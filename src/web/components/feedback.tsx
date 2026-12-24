@@ -6,7 +6,7 @@ import { Textarea } from "./ui/textarea";
 import { useFeedback } from "../lib/feedback";
 import { enter, enterToast, exit, exitToast } from "../lib/motion";
 
-const SHOWN_MS = { done: 3000, note: 8000 };
+const SHOWN_MS = { done: 3000, note: 8000 }, ACTION_MS = 10_000;
 
 /** 복사했다는 알림과 복사하지 못했을 때의 원문 상자. 바탕화면과 앱 창이 하나씩 둔다. */
 export function Feedback() {
@@ -17,13 +17,16 @@ export function Feedback() {
 function ToastLine() {
   const toast = useFeedback((state) => state.toast);
   const [leaving, setLeaving] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  /** 단추에 손이 가 있는 알림의 번호 */
+  const [held, setHeld] = useState<number | null>(null);
+  const ref = useRef<HTMLDivElement>(null), holding = toast !== null && held === toast.id;
   useEffect(() => {
     if (!toast) return;
     setLeaving(false);
-    const timer = setTimeout(() => setLeaving(true), SHOWN_MS[toast.tone]);
+    if (holding) return;
+    const timer = setTimeout(() => setLeaving(true), toast.action ? ACTION_MS : SHOWN_MS[toast.tone]);
     return () => clearTimeout(timer);
-  }, [toast]);
+  }, [toast, holding]);
   useGSAP(() => {
     const element = ref.current;
     if (!toast || !element) return;
@@ -34,8 +37,12 @@ function ToastLine() {
     });
   }, { dependencies: [toast?.id, leaving] });
   if (!toast) return null;
-  return <div id="copy-status" className="copy-toast material-toast" role="status" ref={ref} data-tone={toast.tone} data-leaving={leaving ? "" : undefined}>
+  const { action } = toast, hold = () => setHeld(toast.id), letGo = () => setHeld(null);
+  // 할 일이 있는 알림은 오래 떠 있어 아래의 것을 가린다. 글자를 눌러도 걷힌다.
+  return <div id="copy-status" className="copy-toast material-toast" role="status" ref={ref} data-tone={toast.tone} data-leaving={leaving ? "" : undefined}
+    {...(action ? { onPointerEnter: hold, onPointerLeave: letGo, onFocus: hold, onBlur: letGo, onClick: () => { setHeld(null); setLeaving(true); } } : {})}>
     {toast.tone === "done" ? <Check aria-hidden="true" /> : <Info aria-hidden="true" />}<span>{toast.text}</span>
+    {action && <button type="button" className="toast-action" disabled={leaving} onClick={action.run}>{action.label}</button>}
   </div>;
 }
 

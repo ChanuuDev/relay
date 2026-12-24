@@ -113,6 +113,10 @@ export class DiffViewerHost implements DiffViewer {
     return this.impl.goToChange(index, focus);
   }
 
+  getChange(): LineFragment | null {
+    return this.impl.getChange();
+  }
+
   layout(): void {
     this.impl.layout();
   }

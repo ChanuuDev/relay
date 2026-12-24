@@ -9,8 +9,8 @@ export const CHANGES: Record<GitChange, readonly [mark: string, name: string]> =
 
 export type GroupId = "conflict" | "changed" | "fresh";
 export type Row =
-  | { kind: "group"; key: string; id: GroupId; label: string; count: number; open: boolean }
-  | { kind: "folder"; key: string; folder: string; count: number; open: boolean }
+  | { kind: "group"; key: string; id: GroupId; label: string; files: readonly GitFile[]; open: boolean }
+  | { kind: "folder"; key: string; folder: string; files: readonly GitFile[]; open: boolean }
   | { kind: "file"; key: string; file: GitFile; /** 폴더 아래에 놓였다 */ inside: boolean };
 
 const GROUPS: readonly [id: GroupId, label: string, has: (change: GitChange) => boolean][] = [
@@ -29,13 +29,13 @@ export function rowsOf(files: readonly GitFile[], { folders, closed, filter, gro
     if (!found.length) continue;
     // 거르는 동안에는 찾은 것이 접힌 묶음에 가려지지 않게 모두 편다.
     const open = !groups || words.length > 0 || !closed.has(id);
-    if (groups) rows.push({ kind: "group", key: id, id, label, count: found.length, open });
+    if (groups) rows.push({ kind: "group", key: id, id, label, files: found, open });
     if (!open) continue;
     if (!folders) { for (const file of found) rows.push({ kind: "file", key: file.file, file, inside: false }); continue; }
     const byFolder = Map.groupBy(found, (file) => folderOf(file.file));
     for (const folder of [...byFolder.keys()].sort((a, b) => (a < b ? -1 : 1))) {
       const inner = byFolder.get(folder)!, key = `${id}:${folder}`, spread = words.length > 0 || !closed.has(key);
-      rows.push({ kind: "folder", key, folder, count: inner.length, open: spread });
+      rows.push({ kind: "folder", key, folder, files: inner, open: spread });
       if (spread) for (const file of inner) rows.push({ kind: "file", key: file.file, file, inside: true });
     }
   }

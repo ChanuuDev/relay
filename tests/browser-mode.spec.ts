@@ -324,7 +324,7 @@ test("원격 모드로 켜 둔 PC의 저장소를 휴대폰 브라우저에서 �
   const pcDir = path.join(dir, "git-pc"), repo = path.join(pcDir, "sample"), git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", ...args], { cwd: repo, windowsHide: true });
   mkdirSync(path.join(repo, "src"), { recursive: true });
   writeFileSync(path.join(repo, "src", "a.ts"), "const a = 1;\nconst b = 2;\n"); writeFileSync(path.join(repo, "pixel.png"), PIXEL);
-  git("init", "-q", "-b", "main"); git("config", "core.autocrlf", "false"); git("add", "-A"); git("commit", "-q", "-m", "처음");
+  git("init", "-q", "-b", "main"); git("config", "core.autocrlf", "false"); git("config", "user.name", "Sample"); git("config", "user.email", "sample@example.invalid"); git("add", "-A"); git("commit", "-q", "-m", "처음");
   writeFileSync(path.join(repo, "src", "a.ts"), "const a = 1;\nconst b = 3;\n"); writeFileSync(path.join(repo, "pixel.png"), Buffer.concat([PIXEL, Buffer.from([0])]));
   const { device } = await (await fetch(`${fixture.url}/api/v1/devices/register`, { method: "POST",
     headers: { Authorization: `Bearer ${fixture.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ name: "git-pc", platform: process.platform }) })).json() as { device: { id: string } };
@@ -360,6 +360,16 @@ test("원격 모드로 켜 둔 PC의 저장소를 휴대폰 브라우저에서 �
     await expect(app.locator(".git-pictures figcaption")).toHaveText([/1×1/, /1×1/]);
     await phone.getByRole("button", { name: "뒤로가기" }).tap();
     await expect(app.locator(".git-chip[data-kind=repo]")).toHaveText("samplegit-pc");
+    // 고른 파일만 그 PC의 저장소에 커밋한다.
+    await row("pixel.png").locator(".git-row-pick").tap();
+    await app.locator(".git-steps button", { hasText: "커밋" }).tap();
+    const sheet = phone.getByRole("dialog", { name: "커밋" });
+    await sheet.getByRole("textbox", { name: "커밋 글" }).fill("휴대폰에서 커밋");
+    await sheet.getByRole("button", { name: "커밋", exact: true }).tap();
+    await expect(phone.locator(".copy-toast")).toContainText("커밋했습니다");
+    await expect(row("src/a.ts")).toHaveCount(0);
+    await expect(row("pixel.png")).toBeVisible();
+    expect(String(git("show", "--format=%s", "--name-only", "HEAD")).trim().split(/\n+/)).toEqual(["휴대폰에서 커밋", "src/a.ts"]);
     // 요청은 모두 그 PC에만 간다.
     expect(asked.length).toBeGreaterThan(3);
     expect(asked.filter((url) => !url.startsWith(`/api/v1/pcs/${device.id}/git/`))).toEqual([]);

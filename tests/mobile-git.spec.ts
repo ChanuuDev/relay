@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { api, shot, useFakeAgents } from "./chat-helpers";
-import { commitRow, count, many, open, past, row, sample } from "./git-helpers";
+import { commitRow, count, edited, git, many, open, past, row, sample } from "./git-helpers";
 import { appView, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, watchErrors } from "./mobile-helpers";
 import { useRelayServer } from "./web-helpers";
 
@@ -82,6 +82,56 @@ test.describe(() => {
     await expect(compare(page)).toHaveCount(0);
     await openRight(page);
     await expect(panel("저장소 정보")).toBeVisible();
+  });
+
+  test("git-commit: 고른 파일과 줄을 아래에서 올라온 한 장에서 커밋하고, 되돌린 것은 저장소 정보에서 되살린다", async ({ page }) => {
+    const { root } = sample(), errors = watchErrors(page), sheet = page.getByRole("dialog", { name: "커밋" }), ask = page.getByRole("alertdialog"), toast = page.locator(".copy-toast"), bar = page.locator(".git-steps button", { hasText: "커밋" });
+    // 봇이 이 폴더에서 일하는 것처럼 답을 꾸민다.
+    await page.route("**/api/v1/git/status?*", async (route) => { const response = await route.fetch({ maxRetries: 3, headers: { ...route.request().headers(), "if-none-match": "" } }); await route.fulfill({ json: { ...await response.json(), bots: ["개발 봇"] } }); });
+    await open(page, root, "/");
+    await goApp(page, "Git", "git");
+    // 상자를 누르면 고르기만 하고 비교는 열리지 않는다.
+    await row(page, "src/a.ts").locator(".git-row-pick").tap();
+    await expect(row(page, "src/a.ts").getByRole("checkbox")).not.toBeChecked();
+    await expect(compare(page)).toHaveCount(0);
+    await row(page, "src/many.ts").tap();
+    await page.locator(".git-diff .git-pick").first().tap();
+    await back(page);
+    await expect(bar).toContainText("파일 5개(일부 1개)");
+    await bar.tap();
+    await sheet.getByRole("textbox", { name: "커밋 글" }).fill("휴대폰에서 커밋");
+    expect(await overflow(page)).toEqual({ page: 0, body: [] });
+    await shot(page, "phone-commit-sheet");
+    await sheet.getByRole("button", { name: "커밋", exact: true }).tap();
+    // 묻는 창은 한 장 위에 뜬다. 그만두면 쓰던 글이 그대로다.
+    await expect(ask).toContainText("지금 이 폴더에서 일하는 봇: 개발 봇");
+    await ask.getByRole("button", { name: "취소" }).tap();
+    await expect(ask).toHaveCount(0);
+    await expect(sheet.getByRole("textbox", { name: "커밋 글" })).toHaveValue("휴대폰에서 커밋");
+    await sheet.getByRole("button", { name: "커밋", exact: true }).tap();
+    await ask.getByRole("button", { name: "커밋" }).tap();
+    await expect(sheet).toHaveCount(0);
+    await expect(toast).toContainText("커밋했습니다");
+    expect(git(root, "log", "-1", "--format=%s").trim()).toBe("휴대폰에서 커밋");
+    expect(git(root, "show", "HEAD:src/many.ts")).toBe(many((line, at) => (at === 20 ? line : edited(line, at))));
+    expect(git(root, "show", "HEAD:src/a.ts")).toContain("const b = 2;");
+
+    const menu = await longPress(page, row(page, "src/a.ts"));
+    await menu.getByRole("menuitem", { name: "되돌리기…" }).tap();
+    await ask.getByRole("button", { name: "되돌리기" }).tap();
+    await expect(row(page, "src/a.ts")).toHaveCount(0);
+    // 알림에도 「되살리기」가 있다. 아래의 것을 가리면 글자를 눌러 걷는다.
+    await expect(toast.getByRole("button", { name: "되살리기" })).toBeVisible();
+    await toast.locator("span").tap();
+    await expect(toast).toHaveCount(0);
+    await openRight(page);
+    await expect(right(page).locator(".git-runs > li")).toHaveCount(2);
+    await shot(page, "phone-runs");
+    await right(page).getByRole("button", { name: "되살리기" }).tap();
+    await expect(row(page, "src/a.ts")).toBeVisible();
+    await expect(right(page)).not.toHaveAttribute("data-open", "");
+    expect(errors).toEqual([]);
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 
   test("git-log: 이력에서 커밋, 파일, 비교로 차례로 들어가고 뒤로 가면 하나씩 돌아온다", async ({ page }) => {

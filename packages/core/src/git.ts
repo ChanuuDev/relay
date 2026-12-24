@@ -99,7 +99,7 @@ export interface GitRef {
 /** 커밋은 자식이 먼저 온다(date-order). 더 읽을 것이 있으면 more다. */
 export interface GitLog { commits: GitCommit[]; refs: GitRef[]; head: string | null; more: boolean }
 export interface GitCommitDetail {
-  commit: GitCommit; email: string; body: string; /** 쓴 때(초). 고쳐 쓰거나 옮긴 커밋은 커밋한 때와 다르다 */ authoredAt: number; committer: string;
+  commit: GitCommit; email: string; /** 제목 아래의 글 */ body: string; /** 커밋 글 전체. 앞 커밋을 고칠 때 그대로 채운다. 아주 길면 오지 않는다 */ message?: string; /** 쓴 때(초). 고쳐 쓰거나 옮긴 커밋은 커밋한 때와 다르다 */ authoredAt: number; committer: string;
   /** 견준 커밋. 부르는 쪽이 고르지 않았으면 첫 부모이고, 첫 커밋이면 null이다 */
   base: string | null;
   files: GitCommitFile[]; total: number;
@@ -141,21 +141,23 @@ export const GIT_ERRORS = {
   GIT_REJECTED: "원격에 새 커밋이 있어 보내지 못했습니다. 먼저 가져와 주세요.", GIT_DIVERGED: "내 커밋과 원격의 커밋이 갈라졌습니다. 합칠 방법을 골라 주세요.",
   GIT_UNMERGED: "아직 합치지 않은 커밋이 있는 브랜치입니다.",
   GIT_DIRTY: "커밋하지 않은 변경이 덮이게 됩니다. 커밋하거나 스태시에 넣은 뒤 다시 시도해 주세요.", GIT_CONFLICT: "충돌이 있습니다. 풀고 나서 계속해 주세요.",
+  GIT_GONE: "되살릴 내용이 남아 있지 않습니다. 되돌린 기록은 Relay를 다시 켜면 사라집니다.",
   GIT_TIMEOUT: "Git이 제때 끝나지 않아 멈췄습니다.", GIT_CANCELLED: "멈췄습니다.", GIT_FAILED: "Git이 일을 끝내지 못했습니다.",
 } as const;
 export type GitErrorCode = keyof typeof GIT_ERRORS;
 
 /** 쓰기는 모두 실행 하나로 남는다. 화면은 id를 스스로 만들어 보내고, 같은 id를 다시 보내면 같은 실행을 돌려받는다. */
 export interface GitRun {
-  id: string; path: string; action: GitAction["do"];
+  id: string; path: string; action: GitAction["do"]; /** 무엇에 대한 일인지 한 줄로: 커밋 글의 첫 줄, 되돌린 파일 */ about: string;
   state: "running" | "done" | "failed" | "cancelled";
   startedAt: number; endedAt: number | null;
-  /** git과 훅이 낸 글의 끝부분(64KB까지) */
+  /** git과 훅이 낸 글의 끝부분(64KB까지, 목록에서는 4KB까지) */
   output: string;
-  error: { code: GitErrorCode; message: string } | null;
+  /** code는 GitErrorCode이거나 요청을 거절한 다른 코드다. detail은 git이 낸 마지막 말, files는 그 사이 바뀐 파일이다. */
+  error: { code: string; message: string; detail?: string; files?: string[] } | null;
   /** 만든 커밋 */
   commit?: string;
-  /** 되돌린 내용을 다시 살릴 때 쓰는 번호 */
+  /** 되돌리기: 다시 살릴 때 쓰는 번호. 되살리기: 모두 되살린 번호(일부만 되살렸으면 없다) */
   discard?: string;
   /** 일은 됐지만 알릴 것(커밋은 됐고 보내기는 거절됨 등) */
   note?: string;

@@ -10,6 +10,7 @@ import { repoInfo, repoOf } from "../src/vcs/repo";
 import { readStatus } from "../src/vcs/status";
 import { handler } from "../src/web/server";
 import { fixture } from "./helpers";
+import { service } from "./vcs-helpers";
 
 const base = realpathSync.native(mkdtempSync(path.join(tmpdir(), "relay-vcs-api-"))), SLOW = 90_000, origin = "http://127.0.0.1:7474";
 const at = (...parts: string[]) => path.join(base, ...parts), q = encodeURIComponent;
@@ -30,7 +31,7 @@ beforeAll(async () => {
   put("gitconfig", "[user]\n\tname = S\n\temail = s@example.invalid\n[core]\n\tautocrlf = false\n");
   Object.assign(process.env, { GIT_CONFIG_GLOBAL: at("gitconfig"), GIT_CONFIG_NOSYSTEM: "1" });
   f = fixture();
-  const handle = handler(f.service, f.config, { git: { working: () => bots } });
+  const handle = handler(f.service, f.config, { git: service({ working: () => bots }) });
   ask = async (route, { body, headers = {} } = {}) => handle(new Request(`${origin}/api/v1/git/${route}`, body === undefined ? { headers: { host: "127.0.0.1:7474", ...headers } }
     : { method: "POST", headers: { host: "127.0.0.1:7474", origin, "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) }));
   one = await made("작업/하나", { "src/a.ts": "const a = 1;\nconst b = 2;\n", "그림.png": PNG, "지울 것.txt": "x\n" });
@@ -64,9 +65,9 @@ describe("Git 읽기 API", () => {
     bots = ["코덱스 봇"]; const busy = await json<GitStatus>(ask(route, { headers: { "if-none-match": first.etag! } })); bots = [];
     expect([busy.status, busy.body.bots]).toEqual([200, ["코덱스 봇"]]);
     put("작업/하나/새 파일.txt", "바뀜\n"); expect((await ask(route, { headers: { "if-none-match": first.etag! } })).status).toBe(200);
-    const service = { working: () => [] }, together = await Promise.all([1, 2, 3].map(() => serveGit(service, "GET", "/api/v1/git/status", { path: one }, null, null))) as { body: GitStatus }[];
+    const own = service(), together = await Promise.all([1, 2, 3].map(() => serveGit(own, "GET", "/api/v1/git/status", { path: one }, null, null))) as { body: GitStatus }[];
     expect(together.every((item) => item.body === together[0]!.body)).toBe(true);
-    expect((await serveGit(service, "GET", "/api/v1/git/status", { path: one }, null, null) as { body: GitStatus }).body).not.toBe(together[0]!.body);
+    expect((await serveGit(own, "GET", "/api/v1/git/status", { path: one }, null, null) as { body: GitStatus }).body).not.toBe(together[0]!.body);
   }, SLOW);
 
   test("두 판의 내용과 그림을 준다", async () => {

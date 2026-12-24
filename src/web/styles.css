@@ -847,6 +847,11 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 /* 알아 두어야 하는 말은 길어서 여러 줄로 보인다. */
 .copy-toast[data-tone="note"] { height: auto; min-height: 40px; width: max-content; max-width: min(520px, calc(100vw - 40px)); padding: 11px 18px 11px 16px; border-radius: 14px; line-height: 1.5; word-break: keep-all; }
 .copy-toast[data-tone="note"] svg { color: var(--primary); }
+/* 이어서 할 일(되살리기 등). 단추 쪽 여백을 줄여 가장자리에 붙인다. */
+.copy-toast:has(> .toast-action) { padding-right: 7px; }
+.toast-action { flex: none; height: 27px; margin-left: 4px; padding: 0 12px; border-radius: 999px; background: color-mix(in srgb, var(--primary) 13%, transparent); color: var(--link); font-weight: 600; white-space: nowrap; outline: none; transition: background-color .12s ease-out; }
+.toast-action:hover { background: color-mix(in srgb, var(--primary) 22%, transparent); }
+.toast-action:focus-visible { box-shadow: 0 0 0 2px var(--ring); }
 /* 서버가 새 빌드로 다시 떴는데 입력 중이라 바로 새로 고치지 않을 때: 메뉴바 아래 가운데 */
 .update-toast { z-index: 100; position: fixed; top: calc(var(--menubar-height) + 10px); left: 50%; translate: -50%; display: flex; align-items: center; gap: 10px;
   height: 40px; padding: 0 6px 0 16px; border-radius: 999px; color: var(--foreground); font-size: 13px; white-space: nowrap; animation: update-drop .22s cubic-bezier(.2, .8, .2, 1); }

@@ -9,7 +9,7 @@ import { graphOf, graphWidth, paintGraph, type GraphShape, type LaidOutGraph } f
 import { labelsOf, matching, shortId, whenOf, type Label } from "../../lib/git-log";
 import { stepFile } from "../../lib/git-rows";
 import { useDarkScreen } from "../../lib/theme";
-import { GitCommitInfo, GitRepoInfo, GitScreens } from "../../mobile/screens/git";
+import { GitCommitInfo, GitRepoInfo, GitScreens, type GitPhone } from "../../mobile/screens/git";
 import { SplitView } from "../desktop/split-view";
 import { GitBranches } from "./git-branches";
 import { commitItems, CommitPane, RefLabels } from "./git-commit";
@@ -38,7 +38,7 @@ function useSettled(value: string): string {
   return shown;
 }
 
-export function GitLog({ repo, status, focused, live, phone }: { repo: RepoRef; status: GitStatus; focused: boolean; live: boolean; phone: { tools: ReactNode; reload: () => void } | null }) {
+export function GitLog({ repo, status, focused, live, phone }: { repo: RepoRef; status: GitStatus; focused: boolean; live: boolean; phone: GitPhone | null }) {
   const mobile = phone !== null, { trace, origin, tip, commit, base, target } = useGit(useShallow(({ trace, origin, tip, commit, base, target }) => ({ trace, origin, tip, commit, base, target })));
   const [max, setMax] = useState(mobile ? FIRST.phone : FIRST.desktop), [find, setFind] = useState(""), words = useDeferredValue(find.trim());
   const table = useRef<HTMLDivElement>(null), box = useRef<HTMLInputElement>(null), pane = useRef<FilePaneHandle>(null);
@@ -125,8 +125,8 @@ export function GitLog({ repo, status, focused, live, phone }: { repo: RepoRef; 
     if (aim.current && table.current) { aim.current = false; table.current.focus({ preventScroll: true }); }
   }, [covered, trace, ready, mobile]);
 
-  const items = (item: GitCommit) => commitItems(repo, item, { chosen: mobile ? null : id, head: status.repo.head, between }), menu = useItemMenu(items, 220);
-  const findIn = () => requestAnimationFrame(() => pane.current?.find()), fileItems = (item: GitFile) => pastItems(repo.path, item, !mobile && file ? findIn : null, trace === null && id ? () => useGit.getState().follow(item.file, id, mobile ? null : id) : null), fileMenu = useItemMenu(fileItems, 200);
+  const items = (item: GitCommit) => commitItems(repo, item, { chosen: mobile ? null : id, head: status.repo.head, between }), menu = useItemMenu(items);
+  const findIn = () => requestAnimationFrame(() => pane.current?.find()), fileItems = (item: GitFile) => pastItems(repo.path, item, !mobile && file ? findIn : null, trace === null && id ? () => useGit.getState().follow(item.file, id, mobile ? null : id) : null), fileMenu = useItemMenu(fileItems);
   // 목록의 자리는 보이는 글이 바뀐 때만 새로 잡는다. 브랜치에 커밋이 쌓여 새로 읽는 동안에는 읽던 자리를 지킨다.
   const scope = `${trace ?? ""}|${tip ? `${tip.kind}:${tip.name}` : ""}`, shown = useRef(scope);
   if (!isPlaceholderData) shown.current = scope;
@@ -161,7 +161,7 @@ export function GitLog({ repo, status, focused, live, phone }: { repo: RepoRef; 
       ? <SplitView name="git-trace" label="파일의 이력" className="git-layout" defaultWidth={400} minWidth={260} maxWidth={720} minMain={320} side={list} main={compare ?? (rows.length ? <GitNotice icon={<SearchX />} title="비교할 커밋을 골라 주세요" /> : null)} />
       : <SplitView name="git-commit" label="고른 커밋" className="git-layout" position="end" defaultWidth={320} minWidth={240} maxWidth={560} minMain={360} side={about || <div className="git-commit" />}
           main={<GitScreens list={<SplitView name="git-branches" label="브랜치 목록" className="git-layout" defaultWidth={190} minWidth={130} maxWidth={380} minMain={220} side={<GitBranches repo={repo.path} live={live} />} main={list} />} compare={compare} />} />)}
-    {phone && !file && (chosen && trace === null ? <GitCommitInfo commit={chosen} stash={stash} items={items(chosen)} /> : <GitRepoInfo repo={repo} status={status} onReload={phone.reload} />)}
+    {phone && !file && (chosen && trace === null ? <GitCommitInfo commit={chosen} stash={stash} items={items(chosen)} /> : <GitRepoInfo repo={repo} status={status} phone={phone} />)}
     {menu.node}{fileMenu.node}
   </>;
 }

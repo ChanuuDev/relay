@@ -52,6 +52,8 @@ export interface DiffViewer {
   goToPreviousChange(): boolean;
   /** Relay: index번째 변경으로 간다. 음수면 뒤에서 센다. focus가 false면 초점은 그대로 둔다. */
   goToChange(index: number, focus?: boolean): boolean;
+  /** Relay: 캐럿이 든 변경. 변경이 아닌 줄에 있으면 null */
+  getChange(): LineFragment | null;
   layout(): void;
   dispose(): void;
 }

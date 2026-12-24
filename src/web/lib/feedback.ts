@@ -1,7 +1,11 @@
 import { create } from "zustand";
 
 /** 화면 아래에 잠깐 뜨는 알림 한 줄. done은 끝난 일, note는 알아 두어야 해서 조금 더 오래 보이는 말이다. */
-export type Toast = { id: number; text: string; tone: "done" | "note" };
+export type Toast = {
+  id: number; text: string; tone: "done" | "note";
+  /** 이어서 할 일. 누를 시간을 주려고 더 오래 보이고, 마우스나 초점이 올라가 있으면 사라지지 않는다. */
+  action?: { label: string; run: () => void };
+};
 /** 클립보드에 넣지 못해 손으로 복사해야 하는 글. trigger는 상자를 닫으면 초점을 돌려줄 곳이다. */
 export type CopyFallback = { text: string; trigger: HTMLElement | null };
 
@@ -9,8 +13,8 @@ export type CopyFallback = { text: string; trigger: HTMLElement | null };
 export const useFeedback = create<{ toast: Toast | null; fallback: CopyFallback | null }>(() => ({ toast: null, fallback: null }));
 
 let serial = 0;
-export function say(text: string, tone: Toast["tone"] = "note") {
-  useFeedback.setState({ toast: { id: ++serial, text, tone } });
+export function say(text: string, tone: Toast["tone"] = "note", action?: Toast["action"]) {
+  useFeedback.setState({ toast: { id: ++serial, text, tone, ...(action ? { action } : {}) } });
 }
 
 /** 글을 클립보드에 넣는다. 막혀 있으면 원문을 보여 손으로 복사하게 한다. */

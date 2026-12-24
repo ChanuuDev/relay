@@ -467,6 +467,17 @@ export class SideBySideDiffViewer implements DiffViewer {
     return true;
   }
 
+  /** Relay: 이쪽에 줄이 없는 변경(넣기만 했거나 지우기만 한 곳)은 그 자리의 줄로 친다. */
+  getChange(): LineFragment | null {
+    const side = this.lastFocused;
+    const line = this.caretLine(side);
+    const last = this.views[side].state.doc.lines - 1;
+    return this.changes.find((f) => {
+      const [start, end] = side === 0 ? [f.startLine1, f.endLine1] : [f.startLine2, f.endLine2];
+      return line >= Math.min(start, last) && line < Math.max(end, start + 1);
+    }) ?? null;
+  }
+
   private updateNavigationButtons(): void {
     this.toolbar?.setNavigation(this.findChange(-1) >= 0, this.findChange(1) >= 0);
   }

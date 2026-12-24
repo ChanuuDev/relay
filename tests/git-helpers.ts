@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { env } from "./web-helpers";
@@ -13,6 +13,11 @@ export const picked = (page: Page) => page.locator(`${win} .git-row[aria-selecte
 export const count = (page: Page) => page.locator(`${win} .git-file-count`);
 export const commitRow = (page: Page, subject: string) => page.locator(`${win} .git-commit-row`, { hasText: subject });
 export const git = (root: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", ...args], { cwd: root, encoding: "utf8", windowsHide: true });
+/** 빈 저장소를 만든다. 앱도 여기에 커밋하므로, 이 PC의 Git 설정(이름·줄바꿈·서명·훅)에 기대지 않게 저장소에 적어 둔다. */
+function init(root: string) {
+  git(root, "init", "-q", "-b", "main");
+  appendFileSync(path.join(root, ".git/config"), "[user]\n\tname = Sample\n\temail = sample@example.invalid\n[core]\n\tautocrlf = false\n\thooksPath = .git/hooks\n[commit]\n\tgpgsign = false\n");
+}
 
 /** 한 가지 색으로 채운 그림 */
 export function png(width: number, height: number) {
@@ -27,7 +32,7 @@ export const edited = (line: string, at: number) => (at % 40 === 20 ? `${line} /
 export function sample() {
   const root = path.join(realpathSync(env.dir), "sample"), put = (file: string, data: string | Buffer) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), data); };
   put("README.md", "# 견본\n"); put("assets/logo.png", png(24, 16)); put("data/lines.txt", "하나\n둘\n"); put("data/table.bin", Buffer.from([0, 1, 2])); put("docs/old.md", "# 옮길 글\n\n" + "같은 줄\n".repeat(9)); put("src/a.ts", "const a = 1;\nconst b = 2;\n"); put("src/many.ts", many());
-  git(root, "init", "-q", "-b", "main"); git(root, "config", "core.autocrlf", "false"); git(root, "add", "-A"); git(root, "commit", "-q", "-m", "처음");
+  init(root); git(root, "add", "-A"); git(root, "commit", "-q", "-m", "처음");
   put("assets/logo.png", png(32, 16)); put("data/lines.txt", "하나\r\n둘\r\n"); put("data/table.bin", Buffer.from([0, 1, 2, 3, 4])); renameSync(path.join(root, "docs/old.md"), path.join(root, "docs/new.md")); put("src/a.ts", "const a = 1;\nconst b = 3;\n"); put("src/many.ts", many(edited)); put("새 글.txt", "첫 줄\n");
   return { root, put };
 }
@@ -48,7 +53,7 @@ export function past(rest = 40) {
   let last = commit("main", "찾기 파일의 이름을 바꿈", [merged], "R src/search.ts src/find.ts\n");
   for (let i = 1; i <= rest; i++) last = commit("main", `목록을 다듬음 ${i}`, [last], put("src/list.ts", `export const list = ${i};\n`));
   stream.push(`reset refs/tags/v1.0.0\nfrom :${merged}\n\n`, "done\n");
-  mkdirSync(root); git(root, "init", "-q", "-b", "main"); git(root, "config", "core.autocrlf", "false");
+  mkdirSync(root); init(root);
   execFileSync("git", ["fast-import", "--quiet", "--done"], { cwd: root, input: stream.join(""), windowsHide: true });
   git(root, "reset", "-q", "--hard", "main");
   return { root, put: (file: string, text: string) => writeFileSync(path.join(root, file), text), total: mark };

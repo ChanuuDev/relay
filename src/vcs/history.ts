@@ -103,9 +103,9 @@ function changesOf(parts: string[]): [total: number, rows: Touched[]] {
 const MAX_BODY = 64 * 1024;
 /** 커밋 하나와 그 커밋이 바꾼 파일. base를 주면 그 커밋과 견주고, 아니면 첫 부모와 견준다. 첫 커밋은 빈 폴더와 견준다. */
 export async function readCommit(repo: Repo, id: string, base: string | null, signal?: AbortSignal): Promise<GitCommitDetail> {
-  const reply = await git(repo.root, ["log", "-1", "--no-show-signature", `--format=${COMMIT}%x00%ae%x00%at%x00%cn%x00%b`, `${id}^{commit}`, "--"], { signal });
+  const reply = await git(repo.root, ["log", "-1", "--no-show-signature", `--format=${COMMIT}%x00%ae%x00%at%x00%cn%x00%b%x00%B`, `${id}^{commit}`, "--"], { signal });
   if (reply.code !== 0) throw gitError(reply);
-  const parts = reply.out.toString("utf8").split("\0"), commit = commitOf(parts), [email = "", authoredAt, committer = "", body = ""] = parts.slice(5), against = base ?? commit.parents[0] ?? null;
+  const parts = reply.out.toString("utf8").split("\0"), commit = commitOf(parts), [email = "", authoredAt, committer = "", body = "", message = ""] = parts.slice(5), against = base ?? commit.parents[0] ?? null;
   const raw = await gitText(repo.root, ["diff-tree", "-r", "-z", "-M", "--raw", "--no-commit-id", ...(against ? [against, commit.id] : ["--root", commit.id])], { signal }), [total, files] = changesOf(raw.split("\0"));
-  return { commit, email, body: body.trimEnd().slice(0, MAX_BODY), authoredAt: Number(authoredAt), committer, base: against, files: files.sort((a, b) => (a.file < b.file ? -1 : 1)).slice(0, GIT_MAX_FILES), total };
+  return { commit, email, body: body.trimEnd().slice(0, MAX_BODY), ...(message.length <= MAX_BODY ? { message: message.trimEnd() } : {}), authoredAt: Number(authoredAt), committer, base: against, files: files.sort((a, b) => (a.file < b.file ? -1 : 1)).slice(0, GIT_MAX_FILES), total };
 }

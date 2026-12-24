@@ -46,6 +46,8 @@ import { parseUpdateAction, runUpdateAction } from "../update/api";
 import { UPDATE_PATH } from "../update/types";
 import { Updater } from "../update/updater";
 import { gitResponse, serveGit, type GitService } from "../vcs/api";
+import { Discards } from "../vcs/discard";
+import { GitRuns } from "../vcs/runs";
 import { workingBots } from "../vcs/working";
 import { PLAYER_PATH } from "./youtube-shared";
 import { MERMAID_FRAME_PATH } from "./lib/mermaid";
@@ -621,14 +623,14 @@ export function startServer(config: Config) {
     executor = running;
     chat = new RemoteChatService({ link: hosted!.link, registry: botRegistry, uploads, files, store: hosted!.store, botsDirectory: nativeBots.botsDirectory, sync: () => running.sync() });
   }
-  const git: GitService = { working: workingBots(nativeBots) };
+  const git: GitService = { working: workingBots(nativeBots), runs: new GitRuns(), discards: new Discards(systemRemover) };
   let server;
   // 봇을 만들거나 고치면 채팅의 봇 목록이 곧바로 따라오게 하고, 서버의 봇 목록(블루프린트 전달 대상)과 채팅 저장소에도 바로 알린다.
   nativeBotApi = { ...nativeBots, changed: async () => { await botRegistry.refreshAdapter(nativeBots.adapter.id); botDispatcher?.report(); await executor?.sync().catch(() => { /* 실행기가 곧 다시 알린다 */ }); } };
   try {
     const serve = handler(local?.service ?? null, config, { ...local?.features, files: { launch: systemLauncher }, index: { engine: () => local?.index ?? null, host }, blueprints: { store: local?.blueprints ?? null, registry: botRegistry }, chat, nativeBots: nativeBotApi,
         notify: localNotify ?? (hosted ? new HostedNotify(hosted.link) : undefined), update, git,
-        hasActiveWork: () => !!legacyChat?.busy || !!executor?.busy || nativeBots.store.liveCounts().size > 0 });
+        hasActiveWork: () => !!legacyChat?.busy || !!executor?.busy || nativeBots.store.liveCounts().size > 0 || git.runs.busy });
     server = Bun.serve({ hostname: config.webHost, port: config.webPort,
       // 큰 저장소의 변경 목록은 기본 제한(10초)보다 오래 걸릴 수 있다.
       fetch: (request, server) => { if (GIT_API.test(new URL(request.url).pathname)) server.timeout(request, 120); return serve(request); },

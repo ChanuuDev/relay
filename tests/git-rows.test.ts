@@ -5,7 +5,7 @@ import { lineChanges } from "../src/vendor/ide-diff/viewer/common/util";
 
 const file = (name: string, change: GitFile["change"] = "modified"): GitFile => ({ file: name, change, stamp: "1" });
 const FILES = [file("README.md"), file("src/a.ts"), file("src/b.ts", "deleted"), file("src/lib/c.ts", "conflict"), file("새 글.txt", "untracked"), file("src/lib/d.ts", "untracked")];
-const list = (rows: ReturnType<typeof rowsOf>) => rows.map((row) => (row.kind === "file" ? `${row.inside ? "  " : ""}${row.file.file}` : `${row.kind}:${row.kind === "group" ? row.label : row.folder}(${row.count})${row.open ? "" : " 접힘"}`));
+const list = (rows: ReturnType<typeof rowsOf>) => rows.map((row) => (row.kind === "file" ? `${row.inside ? "  " : ""}${row.file.file}` : `${row.kind}:${row.kind === "group" ? row.label : row.folder}(${row.files.length})${row.open ? "" : " 접힘"}`));
 
 describe("변경 목록의 줄", () => {
   test("충돌·변경·새 파일로 나누고, 없는 묶음은 두지 않는다", () => {

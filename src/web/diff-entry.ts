@@ -105,6 +105,9 @@ export function pickGutter(side: 0 | 1 | "unified", model: PickModel): Extension
 /** 고른 것이 바뀌었을 때 상자만 다시 그린다. */
 export const redrawPicks = (viewer: DiffViewerHost) => { for (const view of viewer.getEditors()) view.dispatch({ effects: redraw.of(null) }); };
 
+/** 캐럿이 옮겨질 때마다 부른다. */
+export const watchCaret = (moved: () => void): Extension => EditorView.updateListener.of((update) => { if (update.selectionSet || update.focusChanged) moved(); });
+
 /** 칸의 이름(화면 읽기 프로그램) */
 export const paneLabel = (label: string): Extension => EditorView.contentAttributes.of({ "aria-label": label });
 

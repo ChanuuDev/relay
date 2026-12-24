@@ -11,8 +11,15 @@ export type Picks = { off: readonly [ReadonlySet<number>, ReadonlySet<number>]; 
 export type PickState = "on" | "off" | "mixed";
 
 export const ALL_PICKED: Picks = { off: [new Set(), new Set()], split: new Set() };
+/** 모든 변경을 뺀 것 */
+export function nonePicked(changes: readonly Change[]): Picks {
+  const lines = (side: Side) => new Set(changes.flatMap((change) => { const [start, end] = span(change, side); return Array.from({ length: end - start }, (_, i) => start + i); }));
+  return { off: [lines(0), lines(1)], split: new Set() };
+}
 const span = (c: Change, side: Side): [start: number, end: number] => (side === 0 ? [c.startLine1, c.endLine1] : [c.startLine2, c.endLine2]);
 export const changeAt = (changes: readonly Change[], side: Side, line: number) => changes.findIndex((c) => { const [start, end] = span(c, side); return line >= start && line < end; });
+/** 뷰어가 보이는 변경이 든 변경의 번호. 강조를 잘게 나누면 뷰어의 변경은 여기의 변경보다 작다. 없으면 -1 */
+export const changeOf = (changes: readonly Change[], part: Change) => changes.findIndex((c) => c.startLine1 <= part.startLine1 && part.endLine1 <= c.endLine1 && c.startLine2 <= part.startLine2 && part.endLine2 <= c.endLine2);
 
 export function changeState(change: Change, picks: Picks): PickState {
   let on = 0, off = 0;
