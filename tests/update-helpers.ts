@@ -41,7 +41,7 @@ export function release(version: string, reason: string | null = null) {
   const item = candidate(version, { cli: version, app: version, web: version }, { notes: NOTES, ...(reason ? { kind: "hotfix" as const, fixes: ["test-fix"] } : { fixes: site.index!.requiredFixes }) });
   site.index = released(site.index!, item, undefined, reason);
 }
-/** 서버가 목록을 지금 다시 보게 한다(30분을 기다리지 않는다). */
+/** 서버가 목록을 지금 다시 보게 한다(정기 확인을 기다리지 않는다). */
 export const lookAgain = (page: Page) => page.evaluate(async () => (await fetch("/api/v1/update", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "check" }) })).json());
 export const notice = (page: Page) => page.locator("#update-notice");
 export async function announced(page: Page, version: string) {

@@ -6,7 +6,7 @@ import { approvedFile, offerFor, openIndex, ReleaseError, type Offer, type Relea
 import { fetchIndex, releaseBase, releaseKeys, type Fetched } from "../release/source";
 import { deviceInstalled, type DeviceInstall } from "./installed";
 import { BEAT_MS, beat, leave, noWindows, windowsReady, type Windows } from "./notice";
-import { dueAt, justTried, TICK_MS, woke, type Checks } from "./schedule";
+import { dueAt, EVERY_DEFAULT, everyOf, justTried, TICK_MS, woke, type Checks } from "./schedule";
 import type { BeatAnswer, UpdateView, WindowReport } from "./types";
 
 /*
@@ -14,7 +14,7 @@ import type { BeatAnswer, UpdateView, WindowReport } from "./types";
  * 확인은 뒤에서 하며 실패해도 앱 시작·읽기·저장을 막지 않는다. 확인과 알림은 설치를 시작하지 않는다.
  */
 
-interface Saved { schemaVersion: 1; sequence: number; checkedAt: number; closed: string[] }
+interface Saved { schemaVersion: 1; sequence: number; checkedAt: number; closed: string[]; every?: number }
 export interface UpdaterOptions {
   /** 상태를 두는 폴더(<자료 폴더>/update) */
   directory: string;
@@ -37,6 +37,7 @@ export class Updater {
   private closed: string[] = [];
   private sequence = 0;
   private checks: Checks = { checkedAt: 0, triedAt: 0, failures: 0 };
+  private every = EVERY_DEFAULT;
   private problem: string | null = null;
   private running: Promise<void> | null = null;
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -66,13 +67,14 @@ export class Updater {
       writeFileSync(next, text); renameSync(next, target);
     } catch { /* 적지 못해도 이번 실행에는 그대로 쓴다. */ }
   }
-  private save() { this.write("state.json", `${JSON.stringify({ schemaVersion: 1, sequence: this.sequence, checkedAt: this.checks.checkedAt, closed: this.closed } satisfies Saved)}\n`); }
+  private save() { this.write("state.json", `${JSON.stringify({ schemaVersion: 1, sequence: this.sequence, checkedAt: this.checks.checkedAt, closed: this.closed, every: this.every } satisfies Saved)}\n`); }
   private load() {
     if (this.off) return;
     try {
       const saved = JSON.parse(readFileSync(this.file("state.json"), "utf8")) as Saved;
       if (saved.schemaVersion === 1) {
         this.closed = Array.isArray(saved.closed) ? saved.closed.filter((id) => typeof id === "string") : [];
+        this.every = everyOf(saved.every);
         if (Number.isSafeInteger(saved.sequence) && saved.sequence > 0) this.sequence = saved.sequence;
         if (Number.isFinite(saved.checkedAt)) this.checks.checkedAt = Math.min(saved.checkedAt, this.now());
       }
@@ -94,10 +96,13 @@ export class Updater {
     const now = this.now(), slept = woke(this.lastTick, now);
     this.lastTick = now;
     if (slept) this.poke();
-    else if (now >= dueAt(this.checks)) void this.check();
+    else if (now >= dueAt(this.checks, this.every)) void this.check();
   }
   /** 절전에서 돌아왔거나 연결이 다시 이어졌다. 방금 보았으면 그냥 둔다. */
   poke() { if (!this.off && !justTried(this.checks, this.now())) void this.check(); }
+
+  /** 정기 확인 간격을 바꾼다. 줄여서 이미 볼 때가 지났으면 다음 시계에 바로 본다. */
+  setEvery(minutes: number) { if (this.off) return; this.every = everyOf(minutes); this.save(); }
 
   /** 목록을 다시 본다. 이미 보는 중이면 그 결과를 함께 기다린다. */
   check(): Promise<void> {
@@ -160,7 +165,7 @@ export class Updater {
   view(): UpdateView {
     return {
       schemaVersion: 1, scope: this.off ? "off" : "device", installed: { ...this.installed, web: null }, server: { build: this.options.build, approved: this.approved },
-      checkedAt: this.checks.checkedAt ? new Date(this.checks.checkedAt).toISOString() : null, checking: this.running !== null, problem: this.off ?? this.problem,
+      checkedAt: this.checks.checkedAt ? new Date(this.checks.checkedAt).toISOString() : null, checking: this.running !== null, every: this.every, problem: this.off ?? this.problem,
       offer: this.offer, closed: this.offer !== null && this.closed.includes(this.offer.release),
     };
   }

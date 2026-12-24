@@ -1,6 +1,6 @@
 import { offerFor, ReleaseError, type ReleaseIndex } from "../../release/offer";
 import { beat, leave, noWindows, type Windows } from "../../update/notice";
-import { dueAt, justTried, type Checks } from "../../update/schedule";
+import { dueAt, EVERY_DEFAULT, everyOf, justTried, type Checks } from "../../update/schedule";
 import type { BeatAnswer, UpdateAction, UpdateView } from "../../update/types";
 import { pageBuild } from "./build";
 import { pageEnvironment } from "./environment";
@@ -12,8 +12,8 @@ import { openSigned } from "./signed-index";
  */
 
 const STATE = "relay-update-v1", WINDOWS = "relay-update-windows-v1";
-interface Kept extends Checks { envelope: string; sequence: number; closed: string[]; problem: string | null }
-const empty = (): Kept => ({ envelope: "", sequence: 0, closed: [], problem: null, checkedAt: 0, triedAt: 0, failures: 0 });
+interface Kept extends Checks { envelope: string; sequence: number; closed: string[]; problem: string | null; every: number }
+const empty = (): Kept => ({ envelope: "", sequence: 0, closed: [], problem: null, every: EVERY_DEFAULT, checkedAt: 0, triedAt: 0, failures: 0 });
 const read = <T extends object>(key: string, fallback: T): T => { try { const value = JSON.parse(localStorage.getItem(key) ?? "null") as T | null; return value && typeof value === "object" ? { ...fallback, ...value } : fallback; } catch { return fallback; } };
 const write = (key: string, value: object) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 저장소가 가득 차도 이번 확인은 그대로 쓴다. */ } };
 /** 여러 탭이 같은 상태를 고치므로 차례를 세운다. 잠금이 없는 브라우저는 그냥 한다. */
@@ -49,10 +49,10 @@ function look(force: boolean): Promise<void> {
       const envelope = await response.text();
       found = { envelope, index: await openSigned(envelope, kept.sequence) };
     } catch (error) { problem = error instanceof ReleaseError ? error.message : "공개 목록을 받지 못했습니다. 인터넷 연결을 확인하세요."; }
-    // 받는 동안 다른 탭이 알림을 닫았을 수 있으므로 닫은 기록은 지금 것을 쓴다.
-    const { closed } = read(STATE, empty());
-    if (found) { opened = found; write(STATE, { ...kept, closed, envelope: found.envelope, sequence: found.index.sequence, problem: null, checkedAt: Date.now(), failures: 0 }); }
-    else write(STATE, { ...kept, closed, problem, failures: kept.failures + 1 });
+    // 받는 동안 다른 탭이 알림을 닫거나 간격을 바꿨을 수 있으므로 그 둘은 지금 것을 쓴다.
+    const { closed, every } = read(STATE, empty());
+    if (found) { opened = found; write(STATE, { ...kept, closed, every, envelope: found.envelope, sequence: found.index.sequence, problem: null, checkedAt: Date.now(), failures: 0 }); }
+    else write(STATE, { ...kept, closed, every, problem, failures: kept.failures + 1 });
   }).finally(() => { running = null; });
 }
 
@@ -74,7 +74,7 @@ async function view(): Promise<UpdateView> {
   const offer = index && version ? offerFor(index, { web: { version, build: pageBuild } }) : null;
   return {
     schemaVersion: 1, scope: off ? "off" : "web", installed: { cli: null, app: null, web: version }, server: { build: pageBuild, approved: true },
-    checkedAt: kept.checkedAt ? new Date(kept.checkedAt).toISOString() : null, checking: running !== null, problem: off ?? kept.problem, offer, closed: offer !== null && kept.closed.includes(offer.release),
+    checkedAt: kept.checkedAt ? new Date(kept.checkedAt).toISOString() : null, checking: running !== null, every: everyOf(kept.every), problem: off ?? kept.problem, offer, closed: offer !== null && kept.closed.includes(offer.release),
   };
 }
 
@@ -82,13 +82,15 @@ async function view(): Promise<UpdateView> {
 export async function webAction(action: UpdateAction): Promise<UpdateView> {
   if (action.action === "check") await look(true);
   else if (action.action === "online") await look(false);
+  else if (action.action === "every") write(STATE, { ...read(STATE, empty()), every: everyOf(action.minutes) });
   else if (action.action === "close") { const kept = read(STATE, empty()); if (!kept.closed.includes(action.release)) write(STATE, { ...kept, closed: [...kept.closed.slice(-20), action.release] }); }
   // 닫히는 탭은 잠금을 기다려 주지 않으므로 바로 적는다.
   else if (action.action === "leave") { const state = windowsNow(); leave(state, action.id); write(WINDOWS, state); }
   else if (action.action === "fold") await locked("relay-update-windows", () => { const state = read<Windows>(WINDOWS, noWindows()); state.folded = { release: action.release, at: Date.now() }; write(WINDOWS, state); });
   else {
     // 정기 확인. 절전에서 돌아오면 정한 때가 지나 있으므로 여기서 함께 본다.
-    if (!off && action.window.visible && Date.now() >= dueAt(read(STATE, empty()))) void look(false);
+    const kept = read(STATE, empty());
+    if (!off && action.window.visible && Date.now() >= dueAt(kept, everyOf(kept.every))) void look(false);
     const now = await view();
     const answer = await locked("relay-update-windows", () => {
       const state = read<Windows>(WINDOWS, noWindows());

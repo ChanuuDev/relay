@@ -94,6 +94,13 @@ export async function checkNow() {
   useUpdate.setState((state) => ({ view: state.view && { ...state.view, checking: true } }));
   try { await act({ action: "check" }); } catch { useUpdate.setState((state) => ({ view: state.view && { ...state.view, checking: false, problem: "Relay 서버에 물어볼 수 없습니다." } })); }
 }
+/** 정기 확인 간격(분)을 바꾼다. 고른 값을 바로 보이고, 저장하지 못했으면 되돌린 뒤 false를 답한다. */
+export async function setEvery(minutes: number): Promise<boolean> {
+  const before = useUpdate.getState().view?.every;
+  const show = (every: number | undefined) => useUpdate.setState((state) => ({ view: state.view && { ...state.view, every } }));
+  show(minutes);
+  try { await act({ action: "every", minutes }); return true; } catch { show(before); return false; }
+}
 /** ×: 이 기기에서 이 릴리스의 알림을 다시 띄우지 않는다. 설정의 표시는 남는다. */
 export function closeNotice(release: string) {
   useUpdate.setState({ notice: false });

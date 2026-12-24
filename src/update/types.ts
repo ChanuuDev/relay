@@ -28,6 +28,8 @@ export interface UpdateView {
   /** 마지막으로 목록을 확인한 시각 */
   checkedAt: string | null;
   checking: boolean;
+  /** 켜져 있는 동안 다시 보는 간격(분). 간격을 고를 수 없는 옛 서버는 답하지 않는다. */
+  every?: number;
   /** 마지막 확인이 실패한 까닭 */
   problem: string | null;
   offer: Offer | null;
@@ -50,5 +52,6 @@ export type UpdateAction =
   | { action: "leave"; id: string }
   | { action: "check" }
   | { action: "online" }
+  | { action: "every"; minutes: number }
   | { action: "close"; release: string }
   | { action: "fold"; release: string };

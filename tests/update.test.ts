@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { downloadSetup, setupFor } from "../src/release/setup";
 import path from "node:path";
 import { openIndex, ReleaseError, withdraw, type ReleaseIndex } from "../src/release/manifest";
 import { parseUpdateAction, runUpdateAction } from "../src/update/api";
 import { beat, FOLD_MS, heldBy, HIDDEN_MS, leave, LEASE_MS, noWindows, ownerOf } from "../src/update/notice";
-import { backoff, dueAt, EVERY_MS, GAP_MS, TICK_MS, woke } from "../src/update/schedule";
+import { backoff, dueAt, EVERY_DEFAULT, GAP_MS, TICK_MS, woke } from "../src/update/schedule";
 import type { WindowReport } from "../src/update/types";
 import { Updater, type UpdaterOptions } from "../src/update/updater";
 import { handler } from "../src/web/server";
@@ -129,9 +129,33 @@ describe("업데이트 확인", () => {
     now += GAP_MS; one.poke(); await one.check();
     expect(asked).toBe(2);
     expect([1, 2, 3, 7, 20].map((failures) => backoff(failures) / 60_000)).toEqual([1, 2, 4, 60, 60]);
-    expect(dueAt({ checkedAt: now, triedAt: now, failures: 0 })).toBe(now + EVERY_MS);
-    expect(dueAt({ checkedAt: 5, triedAt: now, failures: 2 })).toBe(now + 120_000);
+    expect(dueAt({ checkedAt: now, triedAt: now, failures: 0 }, 15)).toBe(now + 15 * 60_000);
+    expect(dueAt({ checkedAt: 5, triedAt: now, failures: 2 }, 5)).toBe(now + 120_000);
     expect([woke(now, now + TICK_MS), woke(now, now + TICK_MS * 4)]).toEqual([false, true]);
+  });
+
+  test("확인 간격은 기본 5분이고, 고른 간격은 다시 켜도 남으며 그때마다 다시 본다", async () => {
+    // 간격을 모르던 버전이 남긴 상태에서도 기본값으로 시작한다.
+    mkdirSync(path.join(dir, "update")); const file = path.join(dir, "update", "state.json");
+    writeFileSync(file, JSON.stringify({ schemaVersion: 1, sequence: 0, checkedAt: now, closed: ["r-2.12.0"] }));
+    const tick = async (one: Updater, minutes: number) => { (one as unknown as { lastTick: number }).lastTick = now += minutes * 60_000; (one as unknown as { tick(): void }).tick(); await (one as unknown as { running: Promise<void> | null }).running; };
+    const one = updater();
+    expect(one.view().every).toBe(EVERY_DEFAULT);
+    expect(EVERY_DEFAULT).toBe(5);
+    await tick(one, 4); expect(asked).toBe(0);
+    await tick(one, 1); expect(asked).toBe(1);
+    expect(await runUpdateAction(one, parseUpdateAction({ action: "every", minutes: 30 }))).toMatchObject({ every: 30, closed: true });
+    await tick(one, 29); expect(asked).toBe(1);
+    await tick(one, 1); expect(asked).toBe(2);
+    const two = updater();
+    expect(two.view()).toMatchObject({ every: 30 });
+    await tick(two, 10); expect(asked).toBe(2);
+    // 줄이면 이미 지난 만큼을 쳐서 다음 시계에 바로 본다.
+    two.setEvery(10); await tick(two, 0); expect(asked).toBe(3);
+    for (const minutes of [0, 1, 7, "5", null, Infinity]) expect(() => parseUpdateAction({ action: "every", minutes })).toThrow();
+    // 적힌 값이 망가졌으면 기본값을 쓴다.
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), every: 0 }));
+    expect(updater().view().every).toBe(EVERY_DEFAULT);
   });
 
   test("시험 환경과 주소가 없는 빌드는 목록을 받지 않는다", async () => {

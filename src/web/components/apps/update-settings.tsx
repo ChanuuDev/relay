@@ -1,16 +1,20 @@
 import { useEffect, useState } from "react";
 import type { Offer } from "../../../release/offer";
+import { EVERY_CHOICES } from "../../../update/schedule";
 import type { UpdateView } from "../../../update/types";
 import type { HealthData } from "../../lib/queries";
 import { pageEnvironment } from "../../lib/environment";
 import { cancelDevice, cancelWaiting, installDevice, setAutomatic, useDeviceInstall } from "../../lib/device-install";
-import { checkNow, installBlocked, installUpdate, startUpdates, UPDATE_ANCHOR, useUpdate } from "../../lib/update";
+import { checkNow, installBlocked, installUpdate, setEvery, startUpdates, UPDATE_ANCHOR, useUpdate } from "../../lib/update";
 import { cancelInstall, recallFailure, useScreenInstall } from "../../lib/web-install";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { OptionSelect } from "../ui/select";
 
 const megabytes = (bytes: number) => `${bytes < 10 * 1024 * 1024 ? (bytes / 1024 / 1024).toFixed(1) : Math.round(bytes / 1024 / 1024)}MB`;
 const when = (iso: string) => new Date(iso).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const span = (minutes: number) => (minutes % 60 ? `${minutes}분` : `${minutes / 60}시간`);
+const EVERY_OPTIONS = EVERY_CHOICES.map((minutes) => ({ value: String(minutes), label: span(minutes) }));
 
 /** 지금 이 기기에서 쓰는 버전. 앱과 CLI는 따로 바뀔 수 있어 다르면 둘 다 보인다. 답하는 서버의 버전으로 대신하지 않는다. */
 function current(view: UpdateView | null, health: HealthData | undefined) {
@@ -59,7 +63,7 @@ function TrialInfo({ health }: { health?: HealthData }) {
 
 export function UpdateSettings({ health }: { health?: HealthData }) {
   const view = useUpdate((state) => state.view);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState(false), [everyLost, setEveryLost] = useState(false);
   const { automatic, paused, queued, installing, cancelling, percent, failure, waiting, preferenceError } = useDeviceInstall();
   const offer = view?.offer ?? null, busy = asking || view?.checking === true;
   const device = pageEnvironment === "production" && view?.scope === "device" && view.installed.app && window.relayInstallUpdate;
@@ -91,6 +95,9 @@ export function UpdateSettings({ health }: { health?: HealthData }) {
         : device && offer && !offer.blocked
         ? <Button id="update-install" size="sm" disabled={busy || installing} onClick={() => void install()}>{installing ? "준비 중…" : problem ? "다시 시도" : "업데이트"}</Button>
         : <Button id="update-check" size="sm" variant="outline" disabled={busy} onClick={() => void check()}>{view.problem ? "다시 확인" : "지금 확인"}</Button>}</div>}
+    {view && view.scope !== "off" && view.every && <div className="settings-row"><span>자동 확인 간격</span>
+      <OptionSelect id="update-every" label="자동 확인 간격" value={String(view.every)} options={EVERY_OPTIONS} onChange={(value) => void setEvery(Number(value)).then((saved) => setEveryLost(!saved))} /></div>}
+    {everyLost && <p role="alert" className="settings-note settings-alert">자동 확인 간격을 저장하지 못했습니다. 다시 골라 주세요.</p>}
     {device && <>
       <div className="settings-row settings-toggle">
         <label htmlFor="update-auto">이 PC에서 자동 업데이트</label>
@@ -114,6 +121,6 @@ export function UpdateSettings({ health }: { health?: HealthData }) {
     </div>}
     {view && (view.scope === "off" ? <p className="settings-note">{view.problem}</p>
       : view.problem && !busy ? <p className="settings-note">{view.problem}{view.checkedAt ? ` 마지막으로 확인한 때: ${when(view.checkedAt)}` : ""}</p>
-      : !offer && view.checkedAt ? <p className="settings-note">{when(view.checkedAt)}에 확인했습니다. 켜져 있는 동안 30분마다 다시 봅니다.{device && automatic ? "" : " 새 버전이 나와도 스스로 설치하지 않습니다."}</p> : null)}
+      : !offer && view.checkedAt ? <p className="settings-note">{when(view.checkedAt)}에 확인했습니다. 켜져 있는 동안 {span(view.every ?? 30)}마다 다시 봅니다.{device && automatic ? "" : " 새 버전이 나와도 스스로 설치하지 않습니다."}</p> : null)}
   </section>;
 }

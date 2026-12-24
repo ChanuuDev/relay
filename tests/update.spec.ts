@@ -195,6 +195,34 @@ test("닫은 릴리스는 다시 켜도 알리지 않고 설정에는 남으며,
   await shot(page, "notice-hotfix");
 });
 
+test("자동 확인 간격은 기본 5분이고, 고른 간격은 다른 창과 다시 켠 뒤에도 남는다", async ({ page, context }) => {
+  await ready(page);
+  await page.locator('.dock-item[aria-label="설정"]').click();
+  const every = settings(page).locator("#update-every");
+  await expect(every).toHaveText("5분");
+  await expect(settings(page)).toContainText("켜져 있는 동안 5분마다 다시 봅니다");
+  await every.click();
+  await expect(page.getByRole("option")).toHaveText(["5분", "10분", "15분", "30분", "1시간"]);
+  await page.getByRole("option", { name: "1시간" }).click();
+  await expect(every).toHaveText("1시간");
+  await expect(settings(page)).toContainText("켜져 있는 동안 1시간마다 다시 봅니다");
+  await settings(page).screenshot({ path: test.info().outputPath("every.png") });
+  const other = await context.newPage();
+  await other.goto(`${env.url}/?window=settings`);
+  await expect(settings(other).locator("#update-every")).toHaveText("1시간");
+  await other.close();
+  await stop(); await launch();
+  await page.reload();
+  await expect(page.locator("#connection-state")).toContainText("연결됨");
+  if (!await every.isVisible()) await page.locator('.dock-item[aria-label="설정"]').click();
+  await expect(every).toHaveText("1시간");
+  // 저장하지 못하면 쓰던 간격으로 되돌리고 알린다.
+  await page.route("**/api/v1/update", (route) => (route.request().postDataJSON()?.action === "every" ? route.fulfill({ status: 500, json: { error: { message: "저장 실패" } } }) : route.continue()));
+  await every.click(); await page.getByRole("option", { name: "10분" }).click();
+  await expect(settings(page).getByRole("alert")).toHaveText("자동 확인 간격을 저장하지 못했습니다. 다시 골라 주세요.");
+  await expect(every).toHaveText("1시간");
+});
+
 test("시험용 목록, 서명이 틀린 목록, 철회한 버전, 이미 설치한 버전은 알리지 않고 확인 실패는 다시 눌러 볼 수 있다", async ({ page }) => {
   await ready(page);
   await page.locator('.dock-item[aria-label="설정"]').click();
@@ -278,6 +306,7 @@ test.describe("휴대폰", () => {
     await notice(page).getByRole("button", { name: "설정 열기" }).tap();
     await expect(settings(page)).toBeInViewport();
     await expect(settings(page).locator("#update-new")).toHaveText("새 버전 2.12.0");
+    await expect(settings(page).locator("#update-every")).toHaveText("5분");
     await page.waitForTimeout(300);
     await shot(page, "phone-settings");
   });

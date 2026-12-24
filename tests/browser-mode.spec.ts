@@ -530,6 +530,22 @@ test("서버에 새 화면이 올라와도 쓰던 화면을 그대로 열고, �
     await expect(settings.locator("#update-state")).toHaveText("최신 버전입니다");
     await expect(settings.locator("#update-current")).toHaveText("RELAY v2.11.1");
 
+    // 확인 간격은 이 브라우저에 남고, 고른 만큼 지났을 때만 스스로 다시 본다.
+    await expect(settings.locator("#update-every")).toHaveText("5분");
+    await settings.locator("#update-every").click();
+    await page.getByRole("option", { name: "10분" }).click();
+    await expect(settings.locator("#update-every")).toHaveText("10분");
+    let looks = 0;
+    const count = (request: { url(): string }) => { if (request.url().endsWith("/releases.json")) looks++; };
+    page.on("request", count);
+    const ago = (minutes: number) => page.evaluate((ms) => { const kept = JSON.parse(localStorage.getItem("relay-update-v1")!); localStorage.setItem("relay-update-v1", JSON.stringify({ ...kept, checkedAt: Date.now() - ms, triedAt: Date.now() - ms })); }, minutes * 60_000);
+    await ago(8); await page.waitForTimeout(6500);
+    expect(looks).toBe(0);
+    await ago(10);
+    await expect.poll(() => looks, { timeout: 12_000 }).toBe(1);
+    await expect.poll(() => page.evaluate(() => { const kept = JSON.parse(localStorage.getItem("relay-update-v1")!); return [kept.every, Date.now() - kept.checkedAt < 60_000]; })).toEqual([10, true]);
+    page.off("request", count);
+
     // 다른 기기나 관리자가 서버의 화면을 바꿨다. 새로 고치거나 새 탭을 열어도 쓰던 화면이 열린다.
     deploy("next1", "2.12.0");
     await page.reload();
