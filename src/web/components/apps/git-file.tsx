@@ -2,7 +2,7 @@ import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode,
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Columns2, Ellipsis, FileQuestion, FileWarning, FolderGit2, ImageOff, Rows2, SlidersHorizontal, SquareMinus, SquarePlus } from "lucide-react";
 import type { GitEncoding, GitEol, GitPick, GitSide, GitWhole } from "@relay/core";
 import { contentUrl, fileType, formatSize } from "../../lib/files";
-import { blobUrl, fileAt, folderOf, nameOf, useGit, useGitContent, WORK, type GitContent, type GitFile, type Versions } from "../../lib/git";
+import { blobUrl, endsOf, fileAt, folderOf, nameOf, useGit, useGitContent, WORK, type GitContent, type GitFile, type Versions } from "../../lib/git";
 import type { Change, Picks, PickState } from "../../lib/git-picks";
 import { CHANGES } from "../../lib/git-rows";
 import type { LinePick } from "../../lib/git-work";
@@ -91,7 +91,7 @@ export function GitFilePane({ repo, file, versions, names, start, picking = null
   const shown: DiffLook = { ...look, mode: narrow || whole ? "unified" : look.mode };
   const name = nameOf(file.file), folder = folderOf(file.file), type = typeOf(file), now = data && [data.after, data.before].find((side) => side.kind === "text"), encoding = now?.encoding;
   // 지금 파일은 고치는 중에도 보던 자리를 지키며 잇고, 커밋이 다르면 처음부터 그린다.
-  const identity = versions.after === WORK ? file.file : `${versions.before}:${versions.after}:${file.file}`;
+  const [before, after] = endsOf(versions), identity = after === WORK ? file.file : `${before}:${after}:${file.file}`;
   const amount = whole ? (data!.before.kind === "none" ? "새 파일" : "지운 파일") : text && count !== null ? `변경 ${count}곳` : "";
 
   // 고른 줄은 그 줄을 고를 때의 글에서만 맞는다. 글이 바뀌었으면 쓰지 않는다(곧 git-work가 이어 주거나 푼다).
@@ -124,7 +124,7 @@ export function GitFilePane({ repo, file, versions, names, start, picking = null
         : text ? <DiffView key={identity} ref={diff} name={file.file} names={names} before={text.before} after={text.after} look={shown} dark={dark} compact={mobile} start={start} onChanges={setCount}
             {...(lines ? { picks: lines.part ? lines.part.digest === data.digest ? lines.part.picks : "off" : lines.state === "on" ? "on" : "off", onPicks: (next, changes) => lines.onPick(next, changes, seen), onSpot: setSpot, onPickMenu: (menu) => boxMenu.open({ ...menu, ...seen }, Array.from(box.current!.querySelectorAll<HTMLElement>(".cm-content")).at(-1)!, menu.x, menu.y) } : {})}
             titles={whole || mobile ? undefined : [file.oldFile && !text.only ? `${names[0]} · ${file.oldFile}` : names[0], names[1]]} />
-        : <Other key={identity} repo={repo} file={file} content={data} names={names} />}
+        : <Other key={identity} repo={repo} file={file} content={data} names={names} turn={versions.turn} />}
     </div>
     {boxMenu.node}
     {actions && <>
@@ -180,9 +180,9 @@ export function LookMenu({ items }: { items: MenuEntry[] }) {
 }
 
 /** 글이 아니거나 글은 그대로인 파일. 무엇이 달라졌는지 두 칸으로 견준다. */
-function Other({ repo, file, names, content: { before, after } }: { repo: string; file: GitFile; names: Names; content: GitContent }) {
+function Other({ repo, file, names, turn, content: { before, after } }: { repo: string; file: GitFile; names: Names; turn: string | undefined; content: GitContent }) {
   const sides = [before, after] as const, has = (kind: GitSide["kind"]) => sides.some((side) => side.kind === kind);
-  if (has("image")) return <Pictures repo={repo} file={file} sides={sides} names={names} />;
+  if (has("image")) return <Pictures repo={repo} file={file} sides={sides} names={names} turn={turn} />;
   if (before.kind === "text" && after.kind === "text") {
     const eol = before.eol !== after.eol, encoding = before.encoding !== after.encoding;
     if (eol || encoding) return <Pair names={names} title={`${eol && encoding ? "줄바꿈과 인코딩" : eol ? "줄바꿈" : "인코딩"}만 바뀌었습니다`} about="글은 그대로입니다." cells={sides.map((side) => side.kind === "text" ? [EOLS[side.eol], ENCODINGS[side.encoding]].join(" · ") : "")} />;
@@ -214,11 +214,11 @@ export function Pair({ title, about, cells, names, apart = false }: { title: str
 }
 
 /** 두 그림을 나란히. 투명한 부분은 바둑판으로 보인다. */
-export function Pictures({ repo, file, sides, names }: { repo: string; file: GitFile; sides: readonly [GitSide, GitSide]; names: Names }) {
+export function Pictures({ repo, file, sides, names, turn }: { repo: string; file: GitFile; sides: readonly [GitSide, GitSide]; names: Names; /** 봇의 차례를 볼 때의 실행 번호 */ turn?: string }) {
   return <div className="git-pictures">{sides.map((side, i) => {
     const label = names[i]!;
     // 작업 파일은 주소가 그대로면 브라우저가 앞의 그림을 다시 쓴다. 바뀐 때를 붙여 새로 받게 한다(서버는 이 값을 보지 않는다).
-    const src = side.kind !== "image" ? null : side.blob ? blobUrl(repo, side.blob, side.type) : `${contentUrl(fileAt(repo, file.file))}&at=${encodeURIComponent(file.stamp)}`;
+    const src = side.kind !== "image" ? null : side.blob ? blobUrl(repo, side.blob, side.type, turn) : `${contentUrl(fileAt(repo, file.file))}&at=${encodeURIComponent(file.stamp)}`;
     return <Picture key={`${i}:${src}`} label={label} src={src} about={cellOf(side)} name={i === 0 ? file.oldFile ?? file.file : file.file} />;
   })}</div>;
 }

@@ -5,7 +5,7 @@ import { Popover } from "radix-ui";
 import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAnswerInput, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
 import { CHAT_TREE_DRAG, ChatFiles } from "./chat-files";
-import { ChatChanges } from "./git-links";
+import { ChatChanges, ReplyChanges } from "./git-links";
 import { ChatSections, useChatOrder, type ChatDrag } from "./chat-sections";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
@@ -1139,6 +1139,7 @@ export function RoomReply({ message, steps, historyAt, name, tag, actions, unsur
         <span>{message.error || "답을 받지 못했습니다."}</span>
       </div>}
       <MissedSteers message={message} />
+      {message.activity?.changes && <ReplyChanges message={message} deviceId={message.deviceId} />}
     </>}
   </article>;
 }
@@ -1196,6 +1197,7 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
         {last && threadId && <Button type="button" variant="outline" size="xs" disabled={sending} onClick={() => void (switchable ? useRoute.getState().retry(threadId, message) : useChat.getState().retry(threadId))}><RotateCcw aria-hidden="true" />다시 보내기</Button>}
       </div>}
       <MissedSteers message={message} />
+      {message.activity?.changes && <ReplyChanges message={message} deviceId={message.deviceId ?? thread?.deviceId} />}
       <RunFooter message={message} relayBotId={relayBotId} shown={Boolean(engine)} />
     </>}
   </article>;

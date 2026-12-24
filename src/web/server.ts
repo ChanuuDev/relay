@@ -23,6 +23,7 @@ import { ChatStore } from "../chat/chat.store";
 import { DeviceFiles } from "../chat/device-files";
 import { ChatUploads } from "../chat/uploads";
 import { ChatExecutor } from "../remote/chat-executor";
+import { turnsDirectory } from "../bots/native/home";
 import { createNativeBots, hostsChat } from "../bots/native/index";
 import { CONNECTOR_CALLBACK_PATH, NATIVE_BOT_API, serveNativeBots, type NativeBotApiContext } from "../bots/native/api";
 import { OrcaBotAdapter } from "../bots/orca.adapter";
@@ -623,7 +624,7 @@ export function startServer(config: Config) {
     executor = running;
     chat = new RemoteChatService({ link: hosted!.link, registry: botRegistry, uploads, files, store: hosted!.store, botsDirectory: nativeBots.botsDirectory, sync: () => running.sync() });
   }
-  const git: GitService = { working: workingBots(nativeBots), runs: new GitRuns(), discards: new Discards(systemRemover) };
+  const git: GitService = { working: workingBots(nativeBots), turns: turnsDirectory(nativeBots.botsDirectory), runs: new GitRuns(), discards: new Discards(systemRemover) };
   let server;
   // 봇을 만들거나 고치면 채팅의 봇 목록이 곧바로 따라오게 하고, 서버의 봇 목록(블루프린트 전달 대상)과 채팅 저장소에도 바로 알린다.
   nativeBotApi = { ...nativeBots, changed: async () => { await botRegistry.refreshAdapter(nativeBots.adapter.id); botDispatcher?.report(); await executor?.sync().catch(() => { /* 실행기가 곧 다시 알린다 */ }); } };

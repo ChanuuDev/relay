@@ -6,6 +6,8 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { currentRelease, withdraw, type ReleaseIndex } from "../src/release/manifest";
+import { shot } from "./chat-helpers";
+import { editInTurn } from "./git-helpers";
 import { appView, goApp, left, openLeft } from "./mobile-helpers";
 import { candidate, first, released, seal, testKey } from "./release-fixture";
 import { expectTyped, binary, freePort, keepChatPanel, root, spawnEnv } from "./web-helpers";
@@ -319,8 +321,8 @@ test("원격 모드로 켜 둔 PC의 파일을 브라우저에서 보고, 그림
   }
 });
 
-test("원격 모드로 켜 둔 PC의 저장소를 휴대폰 브라우저에서 비교하고, 나누기를 끄거나 PC가 꺼지면 그 까닭을 보인다", async ({ browser }) => {
-  test.setTimeout(150_000);
+test("원격 모드로 켜 둔 PC의 저장소와 그 PC의 봇이 바꾼 파일을 휴대폰 브라우저에서 비교하고, 나누기를 끄거나 PC가 꺼지면 그 까닭을 보인다", async ({ browser }) => {
+  test.setTimeout(200_000);
   const pcDir = path.join(dir, "git-pc"), repo = path.join(pcDir, "sample"), git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", ...args], { cwd: repo, windowsHide: true });
   mkdirSync(path.join(repo, "src"), { recursive: true });
   writeFileSync(path.join(repo, "src", "a.ts"), "const a = 1;\nconst b = 2;\n"); writeFileSync(path.join(repo, "pixel.png"), PIXEL);
@@ -332,7 +334,7 @@ test("원격 모드로 켜 둔 PC의 저장소를 휴대폰 브라우저에서 �
   let pc: ChildProcess | null = null;
   const startPc = async (shareFiles: boolean) => {
     writeFileSync(path.join(pcDir, "config.json"), JSON.stringify({ schemaVersion: 1, mode: "remote", remote: { url: fixture.url, token: fixture.token, deviceId: device.id, deviceName: "git-pc", shareFiles, shareChat: true } }));
-    pc = spawn(binary, ["web", "--data-dir", pcDir, "--port", String(port)], { cwd: pcDir, windowsHide: true, stdio: "pipe", env: { ...spawnEnv, RELAY_ALLOW_HTTP: "1" } });
+    pc = spawn(binary, ["web", "--data-dir", pcDir, "--port", String(port)], { cwd: pcDir, windowsHide: true, stdio: "pipe", env: { ...spawnEnv, RELAY_ALLOW_HTTP: "1", ...FAKE_AGENTS, RELAY_USER_HOME: pcDir } });
     const seen = async () => ((await (await fetch(`${fixture.url}/api/v1/pcs`, { headers: { Authorization: `Bearer ${fixture.token}` } })).json()) as { items: { id: string; online: boolean; git: boolean }[] }).items.find((item) => item.id === device.id);
     await expect.poll(async () => { const item = await seen(); return [item?.online, item?.git]; }, { timeout: 30_000 }).toEqual([true, shareFiles]);
   };
@@ -382,6 +384,25 @@ test("원격 모드로 켜 둔 PC의 저장소를 휴대폰 브라우저에서 �
     await doing.getByRole("button", { name: "합치기 마치기" }).tap();
     await expect(phone.locator(".copy-toast")).toContainText("모두 마쳤습니다");
     expect([String(git("show", "HEAD:src/a.ts")), String(git("rev-list", "--parents", "-1", "HEAD")).trim().split(" ").length]).toEqual(["const a = 1;\nconst b = 4;\n", 3]);
+    // 그 PC의 봇이 답하는 동안 바뀐 파일도 답 아래에서 연다. 기록은 그 PC에 있다.
+    const local = `http://127.0.0.1:${port}`;
+    expect((await fetch(`${local}/api/v1/bots/native`, { method: "POST", headers: { Origin: local, "Content-Type": "application/json" }, body: JSON.stringify({ name: "작업실 조수", level: "work", projectPaths: [repo] }) })).status).toBeLessThan(300);
+    await goApp(phone, "설정", "settings");
+    await openLeft(phone);
+    await left(phone).getByRole("button", { name: /^연결과 저장소/ }).tap();
+    await phone.locator("#settings-pc").selectOption(device.id);
+    await goApp(phone, "채팅", "chat");
+    await openLeft(phone);
+    await left(phone).getByRole("button", { name: "작업실 조수와 새 채팅" }).tap();
+    const chat = appView(phone, "chat");
+    await chat.getByLabel("보낼 말").fill("#edit 고쳐 줘");
+    await chat.getByRole("button", { name: "보내기" }).tap();
+    await editInTurn(repo, { "src/a.ts": "const a = 1;\nconst b = 5;\n" }, { data: pcDir });
+    await chat.getByRole("button", { name: "파일 1개 바뀜 1줄 더함 1줄 지움" }).tap({ timeout: 45_000 });
+    await expect(app.getByRole("heading", { name: "작업실 조수의 차례" })).toBeVisible();
+    await row("src/a.ts").tap();
+    await expect(app.locator(".git-diff .cm-line", { hasText: "const b" })).toHaveText(["const b = 4;", "const b = 5;"]);
+    await shot(phone, "phone-away-turn");
     // 요청은 모두 그 PC에만 간다.
     expect(asked.length).toBeGreaterThan(3);
     expect(asked.filter((url) => !url.startsWith(`/api/v1/pcs/${device.id}/git/`))).toEqual([]);

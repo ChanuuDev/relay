@@ -541,6 +541,8 @@ export class NativeBotAdapter implements BotAdapter {
   async chatSync(request: BotChatSyncRequest): Promise<BotChatUpdate | null> {
     const runId = typeof request.externalRef?.runId === "string" ? request.externalRef.runId : null;
     this.runner.poke();
+    // 방금 끝났으면 바뀐 파일까지 센 답을 건넨다. 끝난 답은 다시 고치지 않는다.
+    if (runId) await this.runner.counted(runId);
     const run = runId ? this.store.run(runId) : null;
     // 봇을 지우면 실행 기록도 함께 지워진다. 다시 보내면 「봇을 찾을 수 없습니다」로 알린다.
     if (!run) return { state: "failed", text: "", activity: EMPTY, error: "이 답의 실행 기록을 찾을 수 없습니다. 다시 보내 주세요." };

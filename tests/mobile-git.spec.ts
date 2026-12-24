@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { api, shot, useFakeAgents } from "./chat-helpers";
-import { commitRow, count, edited, fee, git, many, open, past, png, remote, row, sample, split } from "./git-helpers";
+import { botTurn, commitRow, count, edited, fee, git, many, open, past, png, remote, row, sample, split } from "./git-helpers";
 import { appView, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, watchErrors } from "./mobile-helpers";
 import { useRelayServer } from "./web-helpers";
 
@@ -372,6 +372,41 @@ test.describe(() => {
     await openRight(page);
     await right(page).getByRole("button", { name: "채팅에 붙이기" }).tap();
     await expect(appView(page, "chat").locator(".chat-composer [contenteditable], .chat-composer textarea").first()).toContainText(/커밋 [0-9a-f]{40} 「처음」/);
+    expect(errors).toEqual([]);
+  });
+
+  test("git-turn: 답 아래에서 그 차례에 바뀐 파일로 들어가고, 뒤로 가면 목록을 지나 대화로 돌아온다", async ({ page }) => {
+    const { root } = sample(), errors = watchErrors(page), turn = page.getByRole("tab", { name: "봇의 차례" });
+    await botTurn(page, root, { "src/a.ts": "const a = 1;\nconst b = 3;\nconst c = 4;\n", "docs/봇.md": "# 봇이 씀\n" });
+    await openMobile(page);
+    await goApp(page, "채팅", "chat");
+    const link = appView(page, "chat").getByRole("button", { name: "파일 2개 바뀜 2줄 더함" });
+    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+    await link.tap();
+    await expect(turn).toHaveAttribute("aria-selected", "true");
+    expect(await overflow(page)).toEqual({ page: 0, body: [] });
+    await shot(page, "phone-turn");
+    await row(page, "docs/봇.md").tap();
+    await expect(name(page)).toHaveText("봇.md");
+    await expect(count(page)).toHaveText("새 파일");
+    await page.getByRole("button", { name: "다음 변경" }).tap();
+    await expect(name(page)).toHaveText("a.ts");
+    await expect(page.locator(".git-diff .cm-line", { hasText: "const c" })).toHaveText(["const c = 4;"]);
+    await openRight(page);
+    await right(page).getByRole("button", { name: "이 파일의 이력" }).tap();
+    await expect(page.locator(".git-chip[data-kind=trace]")).toHaveText("a.ts");
+    await back(page);
+    await expect(name(page)).toHaveText("a.ts");
+    await back(page);
+    await expect(compare(page)).toHaveCount(0);
+    await expect(row(page, "src/a.ts")).toBeInViewport();
+    await back(page);
+    await expect(link).toBeVisible();
+    // 닫으면 지금 변경이다.
+    await link.tap();
+    await page.getByRole("button", { name: "봇의 차례 닫기" }).tap();
+    await expect(turn).toHaveCount(0);
+    await expect(row(page, "src/many.ts")).toBeVisible();
     expect(errors).toEqual([]);
   });
 

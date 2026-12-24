@@ -5,15 +5,15 @@ import { git, gitError, gitFail, gitText } from "./git";
 
 /* 폴더가 속한 저장소와, 저장소 안의 경로 검사. 받은 폴더는 부르기 전에 files.service.ts의 localPath로 거른다(UNC·장치 경로·시험 환경). */
 
-export interface Repo { /** 작업 폴더 */ root: string; /** 이 작업 폴더의 git 폴더(worktree면 .git/worktrees/이름) */ dir: string; index: string; /** 저장소의 설정 파일 */ config: string }
+export interface Repo { /** 작업 폴더 */ root: string; /** 이 작업 폴더의 git 폴더(worktree면 .git/worktrees/이름) */ dir: string; index: string; /** 저장소의 설정 파일 */ config: string; /** 객체가 모인 폴더(worktree면 본래 저장소의 것) */ objects: string }
 const native = (value: string) => path.normalize(value.trim());
 
 export async function repoOf(folder: string, signal?: AbortSignal): Promise<Repo> {
-  const reply = await git(folder, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-path", "index", "--git-path", "config"], { signal });
+  const reply = await git(folder, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-path", "index", "--git-path", "config", "--git-path", "objects"], { signal });
   if (reply.code !== 0) throw gitError(reply, "GIT_NOT_REPO");
-  const [root, dir, index, config] = reply.out.toString("utf8").split("\n").map(native);
-  if (!root || !dir || !index || !config) throw gitFail("GIT_NOT_REPO");
-  return { root, dir, index, config };
+  const [root, dir, index, config, objects] = reply.out.toString("utf8").split("\n").map(native);
+  if (!root || !dir || !index || !config || !objects) throw gitFail("GIT_NOT_REPO");
+  return { root, dir, index, config, objects };
 }
 
 /** git 폴더 안의 글. 이름을 여럿 주면 있는 것을 읽고, 하나도 없으면 빈 글이다. */

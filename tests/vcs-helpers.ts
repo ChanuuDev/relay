@@ -24,7 +24,7 @@ export async function fresh(crlf = false) {
 /** 시험용 Git 서비스. 되돌린 새 파일은 사용자의 휴지통에 넣지 않고 지우며, 그 경로를 gone에 남긴다. */
 export function service(more: Partial<GitService> = {}): GitService & { gone: string[] } {
   const gone: string[] = [], bin = (targets: string[]) => { for (const at of targets) { gone.push(at); rmSync(at, { force: true }); } return { recycled: true, failed: [] }; };
-  return { working: () => [], runs: new GitRuns(), discards: new Discards(bin), gone, ...more };
+  return { working: () => [], turns: "없는 폴더", runs: new GitRuns(), discards: new Discards(bin), gone, ...more };
 }
 /** 화면이 하듯 실행 하나를 부탁하고 끝날 때까지 기다린다. */
 export async function act(to: GitService, at: string, action: unknown, id: string = crypto.randomUUID()): Promise<GitRun> {

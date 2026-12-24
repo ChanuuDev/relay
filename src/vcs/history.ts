@@ -87,7 +87,7 @@ async function fileCommits(repo: Repo, file: string, from: string | null, count:
   return commits;
 }
 
-const LETTERS: Record<string, GitChange> = { A: "added", D: "deleted", R: "renamed", C: "added" };
+export const LETTERS: Record<string, GitChange> = { A: "added", D: "deleted", R: "renamed", C: "added" };
 /** `--name-status -z`나 `--raw -z`의 조각들을 바뀐 파일로 읽는다. raw이면 앞에 모드가 있어 하위 모듈을 가린다. */
 function changesOf(parts: string[]): [total: number, rows: Touched[]] {
   const rows: Touched[] = [];

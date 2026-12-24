@@ -60,12 +60,12 @@
 .m-primary:disabled { opacity: .5; }
 /* 둘 이상 가운데 하나. 많으면 다음 줄로 넘어간다. */
 .m-segments { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 10px; }
-.m-segments > button { flex: 1 1 auto; min-height: 44px; padding: 6px 14px; border: 1px solid var(--m-edge); border-radius: 22px; background: var(--m-glass); color: var(--muted-foreground); font: inherit; font-size: var(--fs-12); font-weight: 550; }
+.m-segments > button, .m-views > .git-view-more > button { flex: 1 1 auto; min-height: 44px; padding: 6px 14px; border: 1px solid var(--m-edge); border-radius: 22px; background: var(--m-glass); color: var(--muted-foreground); font: inherit; font-size: var(--fs-12); font-weight: 550; }
 .m-segments[aria-label="정렬"] > button { flex-basis: calc(50% - 4px); }
 .m-segments > button:disabled { opacity: .4; }
-.m-segments > button > svg { display: inline-block; width: 14px; height: 14px; margin: -2px -2px 0 4px; vertical-align: middle; }
+.m-segments > button > svg, .m-views > .git-view-more > button > svg { display: inline-block; width: 14px; height: 14px; margin: -2px -2px 0 4px; vertical-align: middle; }
 @media (max-width: 340px) { .m-segments:not(.m-views) > button { flex-basis: calc(50% - 4px); } }
-.m-segments > button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { border-color: var(--m-picked-edge); background: var(--m-picked); color: var(--m-picked-text); font-weight: 650; }
+.m-segments > button:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]), .m-views > .git-view-more > button[aria-selected="true"] { border-color: var(--m-picked-edge); background: var(--m-picked); color: var(--m-picked-text); font-weight: 650; }
 .m-field-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 56px; }
 .m-field-row > span { min-width: 0; }
 .m-field-row > small { color: var(--muted-foreground); }
@@ -633,9 +633,12 @@ html[data-mobile-shell][data-keyboard] :is(.planner-dialog, .planner-picker) { b
 
 /* 왼쪽: 설계도 · 노드 추가 · 메모 */
 .m-segments.m-views { flex: 0 0 auto; flex-wrap: nowrap; gap: 0; margin: 10px var(--m-gap) 8px; padding: 3px; border: 1px solid var(--m-edge); border-radius: 25px; background: var(--m-glass); }
-.m-segments.m-views > button { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 44px; padding: 4px 8px; border-color: transparent; border-radius: 22px; background: none; white-space: nowrap; }
-.m-segments.m-views > button[aria-selected="true"] { border-color: var(--m-picked-edge); background: var(--m-picked); }
+:is(.m-segments.m-views, .m-views > .git-view-more) > button { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 44px; padding: 4px 8px; border-color: transparent; border-radius: 22px; background: none; white-space: nowrap; }
+:is(.m-segments.m-views, .m-views > .git-view-more) > button[aria-selected="true"] { border-color: var(--m-picked-edge); background: var(--m-picked); }
 .m-views svg { width: 16px; height: 16px; }
+.m-views > .git-view-more { flex: 0 1 auto; min-width: 0; }
+.m-views > .git-view-more[data-on] { flex-grow: 1; }
+.m-views > .git-view-more:not([data-on]) > button { padding-inline: 0; border-inline-width: 0; }
 .m-palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(92px * var(--font-scale)), 1fr)); gap: 8px; margin-bottom: 6px; }
 .m-palette > button { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 46px; padding: 4px 12px; border: 1px solid var(--m-edge); border-radius: 16px; background: var(--m-glass); color: var(--foreground); font: inherit; font-size: var(--fs-12); font-weight: 550; letter-spacing: -.02em; white-space: nowrap; }
 .m-palette > button:active { background: color-mix(in srgb, var(--node-accent) 18%, transparent); }
@@ -1234,7 +1237,14 @@ html[data-mobile-shell][data-keyboard] .bp-picker-dialog { bottom: var(--keyboar
 .mobile .git-log-more > button { min-height: 44px; padding: 0 18px; border: 1px solid var(--m-edge); border-radius: 22px; background: var(--m-glass); }
 .mobile .git-commit { background: none; }
 .mobile .git-commit-head { max-height: 52%; padding: 6px var(--m-gap) 14px; gap: 12px; }
-.mobile .git-commit-head > h3 { font-size: var(--fs-14); }
+.mobile .git-commit-head h3 { font-size: var(--fs-14); }
+.mobile .git-turn-name { align-items: center; }
+.mobile .git-turn-name > [data-slot="button"] { width: 44px; height: 44px; margin: -6px -8px -6px 0; border-radius: 50%; }
+.mobile .git-turn-name > [data-slot="button"] > svg { width: 19px; height: 19px; }
+.mobile .chat-turns { gap: 8px; margin: 2px 0; }
+.mobile .chat-turn { height: 42px; gap: 9px; padding: 0 12px 0 15px; border-color: var(--m-edge); border-radius: 21px; background: var(--m-glass); }
+.mobile .chat-turn > svg { width: 16px; height: 16px; }
+.mobile .chat-turn > svg:last-child { width: 15px; height: 15px; }
 .mobile .git-commit-body { font-size: var(--fs-13); }
 .mobile .git-commit-facts > div { min-height: 30px; }
 .mobile .git-commit-tools > [data-slot="button"] { height: 44px; padding: 0 16px; border: 1px solid var(--m-edge); border-radius: 22px; background: var(--m-glass); font-size: var(--fs-12); }

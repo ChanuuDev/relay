@@ -80,7 +80,7 @@ describe("실행", () => {
   }, SLOW);
 
   test("출력은 끝부분만, 끝난 기록은 쉰 개까지 남긴다", async () => {
-    const runs = new GitRuns(), repo: Repo = { root: "r", dir: "r", index: "r", config: "r" }, once = async (id: string, work: Parameters<GitRuns["start"]>[4]) => { const run = runs.start(id, repo, "commit", "커밋 글", work); await runs.settle(id, 1_000); return run; };
+    const runs = new GitRuns(), repo: Repo = { root: "r", dir: "r", index: "r", config: "r", objects: "r" }, once = async (id: string, work: Parameters<GitRuns["start"]>[4]) => { const run = runs.start(id, repo, "commit", "커밋 글", work); await runs.settle(id, 1_000); return run; };
     const long = await once("long", async ({ say }) => { for (let i = 0; i < 100; i++) say(`${i}`.padStart(1_000)); return {}; }); expect([long.output.length, long.output.endsWith(" 99")]).toEqual([64 * 1024, true]);
     // 목록에서는 더 짧게 준다. 전체는 하나씩 읽는다.
     expect(runs.list(repo).map(({ output, about }) => [output.length, output.endsWith(" 99"), about])).toEqual([[4 * 1024, true, "커밋 글"]]);

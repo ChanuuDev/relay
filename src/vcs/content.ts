@@ -71,12 +71,12 @@ async function committed(repo: Repo, revision: string, file: string, signal?: Ab
   if (!row) return { side: { kind: "none" }, mode: null };
   return { side: await storedSide(repo, file, { mode: row[1]!, id: row[3]!, size: Number(row[4]) }, signal), mode: row[1]! };
 }
-/** 저장소에 든 내용 하나 */
-export async function storedSide(repo: Repo, file: string, { mode, id, size }: { mode: string; id: string; size: number }, signal?: AbortSignal): Promise<GitSide> {
+/** 저장소에 든 내용 하나. env는 저장소 밖에 따로 둔 객체를 함께 읽을 때 준다(turns.ts). */
+export async function storedSide(repo: Repo, file: string, { mode, id, size }: { mode: string; id: string; size: number }, signal?: AbortSignal, env?: Record<string, string>): Promise<GitSide> {
   if (mode === SUBMODULE) return { kind: "submodule", commit: id };
   if (imageType(file)) return { kind: "image", size, type: imageType(file)!, blob: id };
   if (size > GIT_MAX_TEXT) return { kind: "large", size };
-  const bytes = (await git(repo.root, ["cat-file", "blob", id], { signal })).out;
+  const bytes = (await git(repo.root, ["cat-file", "blob", id], { signal, ...(env ? { env } : {}) })).out;
   return mode === "120000" ? { kind: "link", text: bytes.toString("utf8") } : sideOf(file, bytes, id);
 }
 /** 작업 폴더에 있는 파일 */

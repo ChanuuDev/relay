@@ -132,6 +132,10 @@ export function hasMarks(text: string, sides: readonly GitSide[]): boolean {
   return (text.match(MARK) ?? []).some((line) => !known.has(line));
 }
 
+// ── 봇의 차례 ──
+/** 봇이 차례 하나를 도는 동안 이 저장소에서 바뀐 파일. 차례의 앞과 뒤를 견준 것이라, 그 사이에 사람이나 다른 봇이 고친 것도 들어 있다. 때는 모두 ms다. */
+export interface GitTurn { bot: string; startedAt: number; endedAt: number; files: GitCommitFile[]; total: number; /** 더하고 지운 줄 */ added: number; deleted: number }
+
 // ── 하는 일 ──
 export interface GitPick {
   file: string; oldFile?: string; stamp: string;
@@ -204,7 +208,7 @@ export interface GitRun {
   note?: string;
 }
 
-const READ = /^\/api\/v1\/git\/(?:repo|status|content|blob|log|commit|branches|stashes|conflict|runs(?:\/[A-Za-z0-9_-]{1,64})?)$/;
+const READ = /^\/api\/v1\/git\/(?:repo|status|content|blob|log|commit|branches|stashes|conflict|turn|runs(?:\/[A-Za-z0-9_-]{1,64})?)$/;
 const WRITE = /^\/api\/v1\/git\/(?:repos|runs(?:\/[A-Za-z0-9_-]{1,64}\/cancel)?)$/;
 export const GIT_API = /^\/api\/v1\/git\//;
 /** 다른 PC에 건네도 되는 Git 요청인지. 원격 서버·PC·브라우저가 같은 목록을 본다. */

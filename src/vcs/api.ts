@@ -5,6 +5,7 @@ import { badBranchName, GIT_MAX_COMMITS, GIT_MAX_FILES, GIT_MAX_FOLDERS, parseLi
 import { localPath } from "../files/files.service";
 import { commitPicks } from "./commit";
 import { EMPTY, IMAGE_TYPES, readContent, WORK } from "./content";
+import { BOT_RUN_ID } from "../bots/native/store";
 import { listOf, type Discards } from "./discard";
 import { git, gitError, gitText } from "./git";
 import { readBranches, readCommit, readLog, readStashes } from "./history";
@@ -13,10 +14,11 @@ import { branchOf, doingOf, innerPath, rebasingBranch, repoInfo, repoOf, type Re
 import { runError, type GitRuns, type Work } from "./runs";
 import { readStatus } from "./status";
 import { push, sync, type SyncAction } from "./sync";
+import { readTurn, turnContent, turnObjects } from "./turns";
 
 /* Git 요청을 검사하고 나누는 곳. 이 PC의 화면(src/web/server.ts)과 다른 PC의 화면(src/remote/agent.ts)이 같은 것을 부른다. */
 
-export interface GitService { /** 그 폴더에서 지금 일하는 봇의 이름 */ working(root: string): string[]; runs: GitRuns; discards: Discards }
+export interface GitService { /** 그 폴더에서 지금 일하는 봇의 이름 */ working(root: string): string[]; /** 봇의 차례마다 바뀐 파일의 기록이 모인 폴더 */ turns: string; runs: GitRuns; discards: Discards }
 export type GitResult = { status: number; body: unknown; etag?: string } | { status: 200; bytes: Uint8Array<ArrayBuffer>; type: string; etag: string };
 
 /** 읽기 요청 하나에 주는 시간. git을 여러 번 부르는 요청도 이 안에 끝난다. 다른 PC로 가는 답은 60초 안에 시작돼야 한다. */
@@ -54,6 +56,12 @@ function revision(value: string | undefined): string {
 function commitId(value: string | undefined): string {
   if (!OID.test(value ?? "")) throw wrong("커밋의 해시가 올바르지 않습니다.");
   return value!;
+}
+
+/** 봇의 차례 하나가 남긴 기록의 폴더. 없는 차례면 읽을 때 알린다. */
+function turnDir({ turns }: GitService, run: string | undefined): string {
+  if (!BOT_RUN_ID.test(run ?? "")) throw wrong("봇 차례의 번호가 올바르지 않습니다.");
+  return path.join(turns, run!);
 }
 
 /** 커밋에 넣거나 되돌릴 파일들. 화면이 본 때(stamp)와 고른 줄이 함께 온다. */
@@ -271,10 +279,16 @@ export async function serveGit(service: GitService, method: string, pathname: st
     return match === etag ? { status: 304, body: null, etag } : { status: 200, body: found, etag };
   }
   if (name === "content") {
-    only("path", "file", "oldFile", "before", "after");
+    only("path", "file", ...(query.turn ? ["turn"] : ["oldFile", "before", "after"]));
     const repo = await open(query.path, signal);
+    // 봇의 차례는 앞과 뒤의 내용을 기록이 안다.
+    if (query.turn) return { status: 200, body: await turnContent(repo, turnDir(service, query.turn), inside(query.file), signal) };
     const { mode: _, ...content } = await readContent(repo, { file: inside(query.file), ...(query.oldFile ? { oldFile: inside(query.oldFile) } : {}), before: revision(query.before), after: revision(query.after) }, signal);
     return { status: 200, body: content satisfies GitContent };
+  }
+  if (name === "turn") {
+    only("path", "run");
+    return { status: 200, body: await readTurn(await open(query.path, signal), turnDir(service, query.run)) };
   }
   if (name === "conflict") {
     only("path", "file");
@@ -297,12 +311,12 @@ export async function serveGit(service: GitService, method: string, pathname: st
     return { status: 200, body: name === "branches" ? await readBranches(repo, signal) : { items: await readStashes(repo, signal) } };
   }
   if (name === "blob") {
-    only("path", "blob", "type");
+    only("path", "blob", "type", "turn");
     const { blob = "", type = "" } = query, etag = `"${blob}"`;
     if (!OID.test(blob) || !IMAGE_TYPES.has(type)) throw wrong("그림의 번호나 형식이 올바르지 않습니다.");
     const repo = await open(query.path, signal);
     if (match === etag) return { status: 304, body: null, etag };
-    const reply = await git(repo.root, ["cat-file", "blob", blob], { signal, max: MAX_IMAGE });
+    const reply = await git(repo.root, ["cat-file", "blob", blob], { signal, max: MAX_IMAGE, ...(query.turn ? { env: await turnObjects(repo, turnDir(service, query.turn)) } : {}) });
     if (reply.code !== 0) throw gitError(reply);
     return { status: 200, bytes: reply.out, type, etag };
   }

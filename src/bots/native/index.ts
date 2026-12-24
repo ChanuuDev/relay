@@ -7,6 +7,7 @@ import type { Config } from "../../config";
 import { openDatabase } from "../../db/database";
 import { RelayError } from "../../errors";
 import { PlannerSource } from "../../planner/source";
+import { TurnWatch } from "../../vcs/turns";
 import { NativeBotAdapter, type NativeBotAdapterOptions } from "../native.adapter";
 import { AccountManager, type AccountManagerOptions } from "./accounts";
 import { Connectors } from "./connectors";
@@ -69,7 +70,7 @@ export function createNativeBots(config: Config, db: Database | null, options: N
     return { id: accountId, label: found?.label ?? accountId };
   };
   const limits = {
-    botsDirectory, dataDirectory: config.dataDirectory, launch,
+    botsDirectory, dataDirectory: config.dataDirectory, launch, ...(launch === false ? {} : { turns: new TurnWatch() }),
     inventoryEnvironment: () => adapterRef!.inventoryEnvironment(),
     accountKey: (engine: Parameters<AccountManager["selectedId"]>[0]) => accounts.selectedId(engine),
     inventoryDigest: (bot: NativeBot, cwd?: string) => inventoryRun(adapterRef!.inventoryEnvironment(cwd),bot).effective.digest,

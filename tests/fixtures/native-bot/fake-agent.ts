@@ -78,8 +78,8 @@ if (live) {
   await waitFor(() => words.length > 0);
 } else words.push((await Bun.stdin.text()).trim());
 const said = words[0] ?? "";
-// 화면 테스트에서는 보낸 말로 장면을 고른다: 말에 `#slow`·`#denied`·`#crash`·`#ask`·`#more`·`#later`·`#question`·`#multi`·`#both`·`#cancel`이 들어 있으면 그 장면이다.
-scenario = /#(slow|denied|crash|silent|ask|more|later|question|multi|both|cancel)\b/.exec(said)?.[1] ?? scenario;
+// 화면 테스트에서는 보낸 말로 장면을 고른다: 말에 `#slow`·`#denied`·`#crash`·`#limit`·`#ask`·`#more`·`#later`·`#question`·`#multi`·`#both`·`#cancel`이 들어 있으면 그 장면이다.
+scenario = /#(slow|denied|crash|limit|silent|ask|more|later|question|multi|both|cancel)\b/.exec(said)?.[1] ?? scenario;
 const emit = (event: unknown) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -100,6 +100,21 @@ emit({ type: "rate_limit_event", rate_limit_info: { status: "allowed", resetsAt:
 emit({ type: "assistant", message: { model: using, usage: { input_tokens: 2, cache_read_input_tokens: 70_000, cache_creation_input_tokens: 4_998 }, content: [{ type: "text", text: "살펴보겠습니다." }] }, parent_tool_use_id: null });
 emit({ type: "assistant", message: { model: using, content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "C:/relay/demo/SOUL.md" } }] }, parent_tool_use_id: null });
 await sleep(delay);
+if (said.includes("#edit")) {
+  // `#edit`: 작업 폴더의 저장소에 `.git/fake-edit.json`(경로마다 새 글, 지울 파일은 null)이 놓이기를 기다려 그대로 고친다. 차례마다 바뀐 파일을 세는 시험에 쓴다.
+  const { existsSync, readFileSync, rmSync, writeFileSync } = await import("node:fs");
+  const order = ".git/fake-edit.json", deadline = Date.now() + 90_000, ready = () => [process.cwd(), ...args.filter((_, index) => args[index - 1] === "--add-dir")].filter((folder) => existsSync(`${folder}/${order}`));
+  while (!ready().length && Date.now() < deadline) await sleep(20);
+  for (const folder of ready()) {
+    for (const [file, text] of Object.entries(JSON.parse(readFileSync(`${folder}/${order}`, "utf8")) as Record<string, string | null>)) { if (text === null) rmSync(`${folder}/${file}`); else writeFileSync(`${folder}/${file}`, text); }
+    rmSync(`${folder}/${order}`);
+  }
+}
+if (scenario === "limit") {
+  emit({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 3600 } });
+  emit({ type: "result", subtype: "error", is_error: true, result: "You've hit your limit", session_id: session });
+  process.exit(1);
+}
 if (scenario === "crash") { process.stderr.write("first line\nboom: agent crashed\n"); process.exit(3); }
 if (scenario === "slow") await sleep(60_000);
 if (scenario === "pulse") {

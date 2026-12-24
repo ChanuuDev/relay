@@ -82,6 +82,8 @@ export type ChatActivity = {
   asks?: ChatAsk[];
   /** 권한이 없어 거부된 도구 호출. rule은 봇 설정에 더하면 다음부터 허락되는 규칙이다(만들 수 있을 때만). */
   denials?: ChatDenial[];
+  /** 이 차례 동안 바뀐 파일. 저장소마다 하나이고, 바뀐 것이 없으면 없다(Relay 봇). */
+  changes?: ChatChanges[];
   /** 끝난 차례의 수치. costUsd는 CLI가 어림한 값이다. */
   stats?: ChatRunStats;
   /** 이 차례까지 쓴 컨텍스트 윈도우. 얼마나 썼는지 알려 주는 봇만 싣는다. */
@@ -91,6 +93,9 @@ export type ChatActivity = {
   /** 사용량 한도에 도달해 토큰 충전을 기다리는 상태. 기본값은 자동 재시작이며, 화면은 다른 에이전트/계정 인계 여부를 묻는다. */
   rateLimit?: ChatRateLimitWait;
 };
+
+/** 차례 하나가 저장소 하나에서 바꾼 것. run은 실행의 번호, path는 봇이 돈 PC에서 본 저장소의 절대 경로, added·deleted는 더하고 지운 줄이다. 파일은 Git 앱에서 이 둘로 읽는다. */
+export type ChatChanges = { run: string; path: string; files: number; added: number; deleted: number };
 
 /** 사용량 한도에 도달해 자동 재시작을 기다리는 상태. */
 export type ChatRateLimitWait = {

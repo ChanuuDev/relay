@@ -8,8 +8,8 @@ import { openPopout, popoutApp, popoutNotice, type PopoutApp } from "./popout";
 /* 앱에서 다른 앱을 여는 일. 바탕화면에서는 그 앱의 창을 안에서 열고, 앱 창(운영체제 창)에서는 그 앱도 제 창으로 연다.
    무엇을 열지는 쪽지로 건넨다(intent-box.ts). 받는 일은 저마다의 저장소가 onIntent로 맡는다. */
 
-/** Git 창의 두 보기: 커밋하지 않은 변경과 지난 커밋 */
-export type GitView = "changes" | "log";
+/** Git 창의 보기: 커밋하지 않은 변경, 지난 커밋, 봇이 차례 하나를 도는 동안 바뀐 파일 */
+export type GitView = "changes" | "log" | "turn";
 
 /** 앱마다 시킬 수 있는 일. */
 export type Intents = {
@@ -25,8 +25,8 @@ export type Intents = {
   messenger: { room: string };
   bots: { act: "bot"; id: string; tab?: "settings" | "soul" | "memory" | "skills" | "materials" | "connectors" | "schedules" } | { act: "skills"; name?: string };
   files: { path: string; select?: string };
-  /** path는 저장소나 그 안의 폴더·파일, file은 고를 파일의 절대 경로다. 이력(log)이면 file은 그 파일의 이력, commit은 보일 커밋이다. */
-  git: { path: string; file?: string; view?: GitView; commit?: string };
+  /** path는 저장소나 그 안의 폴더·파일, file은 고를 파일의 절대 경로다. 이력(log)이면 file은 그 파일의 이력, commit은 보일 커밋이다. turn이 있으면 그 실행의 「봇의 차례」를 연다. */
+  git: { path: string; file?: string; view?: Exclude<GitView, "turn">; commit?: string; turn?: string };
   sketch: { channel: string };
   viewer: { entry: FileEntry; around: FileEntry[] };
   settings: { anchor: string };

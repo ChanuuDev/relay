@@ -1,11 +1,13 @@
-import { expect, test } from "bun:test"; import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"; import { tmpdir } from "node:os"; import path from "node:path";
+import { expect, test } from "bun:test";
+import path from "node:path";
 import { workingBots } from "../src/vcs/working";
-test("그 폴더에서 도는 차례의 봇만", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "relay-working-")), repo = path.join(root, "repo");
-  try {
-    const run = (id: string, botId: string, state: string, cwd: string | null) => { const dir = path.join(root, id); mkdirSync(dir); if (cwd) writeFileSync(path.join(dir, "run.json"), JSON.stringify({ command: "x", cwd, attempts: [{}] })); return { id, botId, state }; };
-    const runs = [run("a", "one", "running", path.join(repo, "src")), run("b", "two", "queued", repo), run("c", "three", "running", path.join(root, "repo-2")), run("d", "four", "running", null), run("e", "one", "running", repo)];
-    const nativeBots = { store: { liveRuns: () => runs, bot: (id: string) => ({ name: `${id} 봇` }) }, runner: { dir: (item: { id: string }) => path.join(root, item.id) } } as never;
-    expect(workingBots(nativeBots)(repo)).toEqual(["one 봇"]);
-  } finally { rmSync(root, { recursive: true, force: true }); }
+
+test("그 폴더의 파일을 고칠 수 있는 차례를 도는 봇만", () => {
+  const repo = path.resolve("repo"), bot = (name: string, projectPaths: string[] = [], level = "work") => ({ name, projectPaths, level });
+  const bots = { one: bot("하나", ["C:/딴 곳", repo]), two: bot("둘", [repo]), three: bot("셋", [`${repo}-2`]), four: bot("넷", [repo], "read"), five: bot("다섯", [`${repo}-2`]), six: bot("여섯", [repo]) } as Record<string, ReturnType<typeof bot>>;
+  const run = (botId: string, state = "running", workDir?: string) => ({ botId, state, ...(workDir === undefined ? {} : { scope: { workDir } }) });
+  // 스페이스의 작업 디렉토리가 있으면 봇의 프로젝트 폴더가 아니라 거기서 일한다. 읽기만 하는 봇과 줄 서 있는 차례는 세지 않는다.
+  const runs = [run("one"), run("one"), run("two", "queued"), run("three"), run("four"), run("five", "running", path.join(repo, "src")), run("six", "running", `${repo}-2`), run("gone")];
+  const working = workingBots({ store: { liveRuns: () => runs }, runner: { settings: (item: { botId: string }) => bots[item.botId] ?? null } } as never);
+  expect(working(repo)).toEqual(["하나", "다섯"]);
 });

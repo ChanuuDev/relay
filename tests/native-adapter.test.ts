@@ -1,18 +1,21 @@
 import { botPlace, saveMemory, saveSoul } from "../src/bots/native/self";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CHAT_FIRST_NOTE, compileBlueprint, createDefaultGraph, type Blueprint, type BotDelivery, type ChatDetailResponse, type NativeBot } from "@relay/core";
 import { BlueprintStore } from "../src/blueprint/blueprint.store";
 import { loadConfig } from "../src/config";
 import { NativeBotAdapter, nativeTargetId, type NativeBotAdapterOptions } from "../src/bots/native.adapter";
+import { turnsDirectory } from "../src/bots/native/home";
 import { BotRunner, controlFile, type BotRunnerOptions } from "../src/bots/native/runner";
 import { killTree, readPids, type RunSpec } from "../src/bots/native/shim";
 import { NativeBotStore, type BotRun } from "../src/bots/native/store";
 import { BotRegistry } from "../src/bots/registry";
 import { ChatService } from "../src/chat/chat.service";
 import { ChatStore } from "../src/chat/chat.store";
+import { TurnWatch } from "../src/vcs/turns";
 import { cleanup, fixture, root, temporary } from "./helpers";
+import { cleanUp, fresh, SLOW } from "./vcs-helpers";
 
 // 진짜 실행기·지킴이·어댑터·채팅 서비스를 잇고, 에이전트 CLI만 가짜(줄을 천천히 쓰는 스크립트)로 바꾼다.
 const SHIM = [process.execPath, path.join(root, "src/index.ts"), "bot-run"];
@@ -509,6 +512,48 @@ describe("Relay 봇 어댑터", () => {
       .toMatchObject({ state: "failed", error: "이 답의 실행 기록을 찾을 수 없습니다. 다시 보내 주세요." });
     expect(await adapter.chatStop({ threadId: "cht_x", targetName: "조수", externalRef: null })).toEqual({ stopped: false });
   });
+});
+
+describe("답마다 바뀐 파일", () => {
+  afterAll(cleanUp);
+  const record = (run: BotRun, ...rest: string[]) => path.join(turnsDirectory(botsDirectory), run.id, ...rest);
+  /** 실행기를 새로 띄운다. 서버가 다시 뜬 것과 같다. */
+  const boot = async () => { await chat.settled(); chat.close(); runner.close(); build({ turns: new TurnWatch(SLOW) }); };
+  /** 가짜 에이전트(`#edit`)에게 고칠 것을 놓아 준다. 차례를 시작할 때의 모습을 다 남긴 뒤에 고치게 한다. */
+  const edit = async (id: string, repo: string, files: Record<string, string | null>) => {
+    const order = path.join(repo, ".git/fake-edit.json");
+    await until(() => existsSync(record(runOf(id), "turn.json")), SLOW);
+    writeFileSync(`${order}.tmp`, JSON.stringify(files)); renameSync(`${order}.tmp`, order);
+    await until(() => !existsSync(order), SLOW);
+  };
+  const changes = (id: string) => chats.messages(id).at(-1)!.activity!.changes;
+
+  test("봇이 고친 파일의 수가 끝난 답과 함께 적힌다. 바뀐 것이 없는 차례에는 없고, 채팅을 지우면 기록도 지운다", async () => {
+    const r = await fresh(); await r.commit("처음", { "a.txt": "1\n", "b.txt": "x\n" }); await boot(); bot = newBot({ projectPaths: [r.dir] });
+    const id = (await start("#edit 고쳐 줘")).thread.id, first = runOf(id);
+    await edit(id, r.dir, { "a.txt": "1\n2\n", "b.txt": null, "새 파일.md": "가\n나\n" }); await rested(id);
+    // 다른 기록(걸음과 수치)은 그대로 있다.
+    expect(chats.messages(id)[1]).toMatchObject({ state: "done", activity: { tools: 1, stats: { turns: 2 }, changes: [{ run: first.id, path: r.dir, files: 3, added: 3, deleted: 1 }] } });
+    await chat.send(id, { text: "그대로 둬", attachments: [] }); await chat.settled(); await rested(id);
+    expect(changes(id)).toBeUndefined(); expect(readdirSync(turnsDirectory(botsDirectory))).toEqual([first.id]);
+    chat.remove(id); await until(() => !existsSync(record(first)));
+  }, SLOW);
+
+  test("멈춘 답에는 그때까지 바뀐 것이, 한도에 걸려 다시 돈 답에는 처음부터 바뀐 것이 남는다. 도는 사이에 서버가 다시 떠도 센다", async () => {
+    const r = await fresh(); await r.commit("처음", { "a.txt": "1\n" }); await boot(); bot = newBot({ projectPaths: [r.dir] });
+    const id = (await start("#edit #slow")).thread.id;
+    await edit(id, r.dir, { "a.txt": "1\n2\n" }); expect((await chat.stop(id)).messages[1]).toMatchObject({ state: "failed", activity: { changes: [{ files: 1, added: 1, deleted: 0 }] } });
+
+    const limited = (await start("#edit #limit")).thread.id, waiting = () => until(() => { const run = runOf(limited); return run.state === "queued" && run.activity?.rateLimit ? run : null; }, SLOW);
+    await edit(limited, r.dir, { "b.txt": "1\n" }); await waiting();
+    await boot(); runner.start(); expect(runner.resumeRateLimited({ threadId: limited })).toBe(1); await until(() => runOf(limited).state === "running", SLOW);
+    await edit(limited, r.dir, { "c.txt": "1\n2\n" }); const run = await waiting();
+    expect((await chat.stop(limited)).messages.at(-1)!.activity!.changes).toEqual([{ run: run.id, path: r.dir, files: 2, added: 3, deleted: 0 }]);
+
+    const kept = (await start("#edit 이어서")).thread.id; await until(() => existsSync(record(runOf(kept), "turn.json")), SLOW);
+    await boot(); runner.start(); await edit(kept, r.dir, { "a.txt": null }); await until(() => chats.thread(kept)!.state === "idle", SLOW);
+    expect(changes(kept)).toMatchObject([{ files: 1, added: 0, deleted: 2 }]);
+  }, SLOW);
 });
 
 describe("블루프린트 전달", () => {

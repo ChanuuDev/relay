@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import { useIsFetching, useQueries, useQuery, type QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
-import type { GitBranches, GitCommitDetail, GitConflict, GitContent, GitFile, GitLog, GitRef, GitRepo, GitRun, GitStash, GitState as Unfinished, GitStatus } from "@relay/core";
+import type { GitBranches, GitCommitDetail, GitConflict, GitContent, GitFile, GitLog, GitRef, GitRepo, GitRun, GitStash, GitState as Unfinished, GitStatus, GitTurn } from "@relay/core";
 import type { DiffLook } from "../components/apps/git-diff";
 import { onIntent, type GitView, type Intents } from "./app-intent";
 import { barePath, peerPath } from "./files";
@@ -52,8 +52,12 @@ interface GitState extends Prefs {
   origin: string | null;
   /** 이 브랜치의 이력만 보인다. */
   tip: Tip | null;
-  /** 저장소가 정해지면 이력에서 보일 것. file은 절대 경로다. */
-  seek: { file?: string; commit?: string } | null;
+  /** 보고 있는 봇의 차례(실행의 번호). 있는 동안에만 보기에 「봇의 차례」가 있다. */
+  turn: string | null;
+  /** 봇의 차례에서 고른 파일. null이면 데스크톱은 첫 파일을, 휴대폰은 목록을 보인다. */
+  turned: string | null;
+  /** 저장소가 정해지면 보일 봇의 차례나, 이력에서 보일 것. file은 절대 경로다. */
+  seek: { turn?: string; file?: string; commit?: string } | null;
   open(intent: Intents["git"]): void;
   choose(repo: RepoRef): void;
   /** 찾던 폴더를 그만두고 보던 저장소로 돌아간다. */
@@ -66,6 +70,10 @@ interface GitState extends Prefs {
   /** 파일 하나의 이력으로 들어가거나(null이면) 나온다. 커밋에서 들어오면 origin이 그 커밋이고, commit은 그 이력에서 고를 것이다. */
   follow(trace: string | null, origin?: string | null, commit?: string | null): void;
   narrow(tip: Tip | null): void;
+  /** 봇의 차례에서 파일을 고른다. */
+  turnTo(file: string | null): void;
+  /** 봇의 차례를 닫고 변경으로 돌아간다. */
+  endTurn(): void;
   setLook(next: Partial<DiffLook>): void;
   setPhoneWrap(on: boolean): void;
   setFolders(on: boolean): void;
@@ -100,28 +108,30 @@ export const useGit = create<GitState>((set, get) => {
     try { localStorage.setItem(KEY, JSON.stringify({ repo, look, phoneWrap, folders, recent } satisfies Prefs)); } catch { /* 기억하지 못해도 화면은 동작한다. */ }
   };
   return {
-    ...loadPrefs(), ...NOWHERE, place: null, wanted: null, asked: 0, view: "changes", file: null, tip: null, seek: null,
-    open: ({ path, file, view = "changes", commit }) => {
+    ...loadPrefs(), ...NOWHERE, place: null, wanted: null, asked: 0, view: "changes", file: null, tip: null, turn: null, turned: null, seek: null,
+    open: ({ path, file, view = "changes", commit, turn }) => {
       const { repo, recent, choose } = get(), known = [repo, ...recent].find((item) => item !== null && samePath(item.path, path));
-      set(view === "log" ? { wanted: null, asked: Date.now(), seek: { ...(file ? { file } : {}), ...(commit ? { commit } : {}) } } : { wanted: file ?? null, asked: Date.now(), seek: null, view });
+      set(turn || view === "log" ? { wanted: null, asked: Date.now(), seek: turn ? { turn } : { ...(file ? { file } : {}), ...(commit ? { commit } : {}) } } : { wanted: file ?? null, asked: Date.now(), seek: null, view });
       // 아는 저장소는 다시 찾지 않는다. 보던 저장소면 보던 비교도 그대로 남는다.
       if (known) choose(known); else set({ place: path });
     },
     choose: (repo) => {
-      const { path, name } = repo, { repo: now, recent, seek } = get(), same = samePath(now?.path ?? "", path);
+      const { path, name } = repo, { repo: now, recent, seek, view } = get(), same = samePath(now?.path ?? "", path);
       keep({
-        repo: { path, name }, place: null, recent: [{ path, name }, ...recent.filter((item) => !samePath(item.path, path))].slice(0, MAX_RECENT), ...(same ? {} : { ...NOWHERE, file: null, tip: null }),
-        ...(seek ? { ...NOWHERE, tip: null, seek: null, view: "log", commit: seek.commit ?? null, trace: seek.file ? insideRepo(path, seek.file) : null } : {}),
+        repo: { path, name }, place: null, recent: [{ path, name }, ...recent.filter((item) => !samePath(item.path, path))].slice(0, MAX_RECENT), ...(same ? {} : { ...NOWHERE, file: null, tip: null, turn: null, turned: null, view: view === "turn" ? "changes" : view }),
+        ...(seek?.turn ? { seek: null, view: "turn", turn: seek.turn, turned: null } : seek ? { ...NOWHERE, tip: null, seek: null, view: "log", commit: seek.commit ?? null, trace: seek.file ? insideRepo(path, seek.file) : null } : {}),
       });
     },
     back: () => set({ place: null, wanted: null, seek: null }),
     select: (file) => set({ file }),
-    show: (view, fresh = false) => set({ view, ...(fresh ? { ...NOWHERE, file: null } : {}) }),
+    show: (view, fresh = false) => set({ view, ...(fresh ? { ...NOWHERE, file: null, turned: null } : {}) }),
     pick: (commit, base = null) => set({ commit, base, target: null }),
     inspect: (target) => set({ target }),
     follow: (trace, origin = null, commit = null) => set({ ...NOWHERE, view: "log", trace, origin, commit }),
     // 다른 브랜치를 고르면 그 브랜치의 맨 앞 커밋부터 보인다.
     narrow: (tip) => set({ ...NOWHERE, tip }),
+    turnTo: (turned) => set({ turned }),
+    endTurn: () => set({ turn: null, turned: null, view: get().view === "turn" ? "changes" : get().view }),
     setLook: (next) => keep({ look: { ...get().look, ...next } }),
     setPhoneWrap: (phoneWrap) => keep({ phoneWrap }),
     setFolders: (folders) => keep({ folders }),
@@ -132,22 +142,22 @@ onIntent("git", (intent) => useGit.getState().open(intent));
 
 // ── 뒤로 가기(휴대폰) ──
 
-/** 지금 보는 자리를 한 줄에 하나씩: 저장소, 보기, 그 보기에서 고른 것. 변경은 파일, 이력은 이력을 보는 파일·커밋·견줄 커밋·비교하는 파일이다(파일의 이력이면 마지막은 그것을 물은 커밋). 저장소를 고르기 전이면 null이다. */
-export function gitPlace({ repo, place, view, file, trace, origin, commit, base, target }: Pick<GitState, "repo" | "place" | "view" | "file" | "trace" | "origin" | "commit" | "base" | "target">): string | null {
+/** 지금 보는 자리를 한 줄에 하나씩: 저장소, 보기, 그 보기에서 고른 것. 변경은 파일, 이력은 이력을 보는 파일·커밋·견줄 커밋·비교하는 파일이고(파일의 이력이면 마지막은 그것을 물은 커밋), 봇의 차례는 실행과 파일이다. 저장소를 고르기 전이면 null이다. */
+export function gitPlace({ repo, place, view, file, trace, origin, commit, base, target, turn, turned }: Pick<GitState, "repo" | "place" | "view" | "file" | "trace" | "origin" | "commit" | "base" | "target" | "turn" | "turned">): string | null {
   if (!repo || place !== null) return null;
-  return [repo.path, ...(view === "log" ? [view, trace, commit, base, trace === null ? target : origin] : file === null ? [] : [view, file])].map((part) => part ?? "").join("\n").replace(/\n+$/, "");
+  return [repo.path, ...(view === "log" ? [view, trace, commit, base, trace === null ? target : origin] : view === "turn" ? [view, turn, turned] : file === null ? [] : [view, file])].map((part) => part ?? "").join("\n").replace(/\n+$/, "");
 }
 export function showGitPlace(item: string | null) {
   if (item === null) return;
   const [path = "", view, ...spot] = item.split("\n"), [one = null, two = null, three = null, four = null] = spot.map((part) => part || null), { repo, place, recent, choose } = useGit.getState();
   if (place !== null || !repo || !samePath(repo.path, path)) choose(recent.find((known) => samePath(known.path, path)) ?? { path, name: nameOf(flat(path)) });
   // 앞 버전이 브라우저의 방문 기록에 남긴 자리는 보기 없이 파일만 적혀 있다.
-  useGit.setState(view === "log" ? { view, trace: one, commit: two, base: three, target: one ? null : four, origin: one ? four : null } : { view: "changes", file: view === "changes" ? one : view ?? null });
+  useGit.setState(view === "log" ? { view, trace: one, commit: two, base: three, target: one ? null : four, origin: one ? four : null } : view === "turn" && one ? { view, turn: one, turned: two } : { view: "changes", file: view === "changes" ? one : view ?? null });
 }
 /** 다음 변경을 따라 파일을 넘기는 동안은 한 걸음으로 친다. 뒤로 가면 앞 파일이 아니라 그 파일들의 목록이다. */
 export function sameGitStep(from: string, to: string) {
   const a = from.split("\n"), b = to.split("\n");
-  return a.length === b.length && a.length === (a[1] === "log" ? 6 : 3) && a.slice(0, -1).join("\n") === b.slice(0, -1).join("\n");
+  return a.length === b.length && a.length === (a[1] === "log" ? 6 : a[1] === "turn" ? 4 : 3) && a.slice(0, -1).join("\n") === b.slice(0, -1).join("\n");
 }
 
 // ── 경로 ──
@@ -214,7 +224,8 @@ export async function askGit(url: string, init: RequestInit): Promise<Response> 
   throw new GitError(error?.message ?? `HTTP ${response.status}`, error?.code ?? "", text(error?.details?.detail) ? error.details.detail : null, response.status);
 }
 export const gitUrl = (name: string, query?: Record<string, string>) => `${API}${name}${query ? `?${new URLSearchParams(query)}` : ""}`;
-export const blobUrl = (repo: string, blob: string, type: string) => gitUrl("blob", { path: repo, blob, type });
+/** 그림의 주소. turn은 봇의 차례를 볼 때의 실행 번호다: 커밋하지 않은 그림은 저장소가 아니라 그 차례의 기록에 있다. */
+export const blobUrl = (repo: string, blob: string, type: string, turn?: string) => gitUrl("blob", { path: repo, blob, type, ...(turn ? { turn } : {}) });
 
 /** 저장소마다 마지막으로 받은 변경 목록. 바뀌지 않았으면 서버가 304로만 답한다. */
 const seen = new Map<string, { etag: string; data: GitStatus }>();
@@ -238,12 +249,14 @@ const statusQuery = (repo: string | null, live: boolean, every: number) => ({
 });
 export const useGitStatus = (repo: string | null, live: boolean) => useQuery<GitStatus>({ ...statusQuery(repo, live, repo && peerPath(repo) ? 5_000 : 3_000), refetchOnWindowFocus: "always" });
 
-/** 견줄 두 판. before가 null이면 견줄 것이 없는 첫 커밋이고, after가 WORK면 지금 파일이다. */
-export type Versions = { before: string | null; after: string };
+/** 견줄 두 판. before가 null이면 견줄 것이 없는 첫 커밋이고, after가 WORK면 지금 파일이다. turn이면 그 실행을 시작하기 전과 끝난 뒤다. */
+export type Versions = { before: string | null; after: string; turn?: undefined } | { turn: string };
+/** 두 판을 가리키는 이름 둘 */
+export const endsOf = (versions: Versions): [before: string | null, after: string] => (versions.turn !== undefined ? ["turn", versions.turn] : [versions.before, versions.after]);
 export const WORK = "work";
-export const contentQuery = (repo: string, file: GitFile | null, { before, after }: Versions) => ({
-  ...COMMON, queryKey: ["git", "content", repo, file?.file, file?.oldFile, before, after, file?.stamp], staleTime: Infinity, gcTime: 30_000,
-  queryFn: async ({ signal }: { signal: AbortSignal }) => await (await askGit(gitUrl("content", { path: repo, file: file!.file, ...(file!.oldFile ? { oldFile: file!.oldFile } : {}), before: before ?? "empty", after }), { signal })).json() as GitContent,
+export const contentQuery = (repo: string, file: GitFile | null, versions: Versions) => ({
+  ...COMMON, queryKey: ["git", "content", repo, file?.file, file?.oldFile, ...endsOf(versions), file?.stamp], staleTime: Infinity, gcTime: 30_000,
+  queryFn: async ({ signal }: { signal: AbortSignal }) => await (await askGit(gitUrl("content", { path: repo, file: file!.file, ...(versions.turn !== undefined ? { turn: versions.turn } : { ...(file!.oldFile ? { oldFile: file!.oldFile } : {}), before: versions.before ?? "empty", after: versions.after }) }), { signal })).json() as GitContent,
 });
 /** 충돌한 파일의 세 쪽. 파일이 바뀐 때만 다시 읽고, 읽는 동안에는 같은 파일의 앞의 것을 그대로 둔다. */
 export const useGitConflict = (repo: string, { file, stamp }: GitFile) => useQuery({
@@ -254,7 +267,7 @@ export const useGitConflict = (repo: string, { file, stamp }: GitFile) => useQue
 /** 고른 파일의 두 글. 파일이나 커밋이 바뀐 때만 다시 읽는다. 지금 파일을 다시 읽는 동안에는 같은 파일의 앞 글을 그대로 둔다. */
 export const useGitContent = (repo: string, file: GitFile | null, versions: Versions) => useQuery({
   ...contentQuery(repo, file, versions), enabled: file !== null && file.special !== "repo", refetchOnWindowFocus: false,
-  placeholderData: (last: GitContent | undefined, query) => (versions.after === WORK && query?.queryKey[2] === repo && query.queryKey[3] === file?.file && query.queryKey[6] === WORK ? last : undefined),
+  placeholderData: (last: GitContent | undefined, query) => (endsOf(versions)[1] === WORK && query?.queryKey[2] === repo && query.queryKey[3] === file?.file && query.queryKey[6] === WORK ? last : undefined),
 });
 
 // ── 이력 ──
@@ -281,6 +294,8 @@ export const commitQuery = (repo: string, id: string | null, base: string | null
   queryFn: ({ signal }: { signal: AbortSignal }) => read<GitCommitDetail>("commit", { path: repo, id: id!, ...(base ? { base } : {}) }, signal),
 });
 export const useGitCommit = (repo: string, id: string | null, base: string | null) => useQuery({ ...commitQuery(repo, id, base), enabled: id !== null, refetchOnWindowFocus: false });
+/** 봇의 차례 하나. 끝난 차례는 바뀌지 않는다. */
+export const useGitTurn = (repo: string, run: string) => useQuery({ ...COMMON, queryKey: ["git", "turn", repo, run], staleTime: Infinity, gcTime: 120_000, refetchOnWindowFocus: false, queryFn: ({ signal }) => read<GitTurn>("turn", { path: repo, run }, signal) });
 /** 이 저장소에서 한 일. 최근 것부터이고, Relay를 켜 둔 동안만 남는다. 쓰기가 생기기 전의 Relay면 404다. */
 export const useGitRunList = (repo: string | null, live: boolean) => useQuery({ ...HISTORY, queryKey: ["git", "runs", repo], enabled: repo !== null && live, queryFn: async ({ signal }) => (await read<{ items: GitRun[] }>("runs", { path: repo! }, signal)).items });
 /** 이 저장소에서 읽은 것을 모두 새로 읽는다. 보고 있지 않은 것은 다음에 볼 때 읽는다. */

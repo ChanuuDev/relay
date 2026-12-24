@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, linkSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { evicted, evictWarm, fileIdentity, MAX_WARM_IDLE_MS, offerState, overlaps, publishOffer, readLease, sealOf, WARM_FOLDER, WARM_HANDOFF_MS, WARM_POLL_MS, warmBeatAge, warmDirectory, withdrawOffer, writeWarmPlan } from "./warm";
 import path from "node:path";
-import { chatAnswerError, NATIVE_BOT_ENGINE_LABELS, type AgentUsage, type ChatActivity, type ChatAnswerInput, type ChatRateLimitWait, type NativeBot, type NativeBotEngine } from "@relay/core";
+import { chatAnswerError, NATIVE_BOT_ENGINE_LABELS, type AgentUsage, type ChatActivity, type ChatAnswerInput, type ChatChanges, type ChatRateLimitWait, type NativeBot, type NativeBotEngine } from "@relay/core";
 import { selfCommand } from "../../web/control";
 import { trialRefusal } from "../../staging";
 import { answerLine, APPROVAL_MS, parseAnswerLine, QUESTION_MS, type RunAsks } from "./asks";
@@ -12,6 +12,7 @@ import { InventoryChat } from "./inventory-chat";
 import type { Environment } from "./inventory-scan";
 import { permissionLine, userLine } from "./claude.engine";
 import { BOT_ENGINES, type BotEngine } from "./engines";
+import { turnsDirectory } from "./home";
 import { activityOf, botEnvironment, createEngineState, isRateLimited, parseRateLimitReset, replyOf, saysRateLimited, type ClosedAsk, type EngineAsk, type EngineState } from "./progress";
 import { BEAT_FILE, beatAge, closedControl, ERR_FILE, EXIT_FILE, killTree, OUT_FILE, PIDS_FILE, readExit, readPids, readRunSpec, RUN_FILE, tailText, type RunAttempt, type RunExit, type RunSpec } from "./shim";
 import { BOT_RUN_ID, NATIVE_BOT_ID, type BotRun, type BotRunKind, type BotRunPatch, type BotRunScope, type BotStorage } from "./store";
@@ -74,10 +75,24 @@ export type EnqueueInput = {
 /** 띄우기 직전의 허가. wait면 자리를 맡아 둔 채 다음에 다시 묻고, 글이면 그 까닭으로 시작하지 않는다. */
 export type LaunchVerdict = "go" | "wait" | { refuse: string };
 
+/** 차례 동안 바뀐 파일을 세는 곳(src/vcs/turns.ts). dir은 그 차례의 기록 폴더다. 모두 기다리지 않고 바로 돌아온다. */
+export interface TurnWatcher {
+  /** 방금 띄웠다. 지금의 작업 폴더를 남긴다. */
+  begin(dir: string, run: BotRun, bot: NativeBot | null): void;
+  /** 답이 왔다. 끝나기 전에 미리 센다. */
+  count(dir: string): void;
+  /** 끝나지 않고 이어서 돈다. 센 것을 버린다. */
+  again(dir: string): void;
+  /** 끝났다. keep이면 다음에 또 셀 수 있게 앞의 모습을 남기고, late면 끝난 지 오래라 새로 세지 않는다. 볼 것이 없으면 null이다. */
+  finish(dir: string, how?: { keep?: boolean; late?: boolean }): Promise<Omit<ChatChanges, "run">[]> | null;
+}
+
 export type BotRunnerOptions = {
   inventoryEnvironment?: () => Environment;
   inventoryDigest?: (bot: NativeBot, cwd?: string) => string;
   store: BotStorage;
+  /** 없으면 바뀐 파일을 세지 않는다. */
+  turns?: TurnWatcher;
   /** 줄 선 차례를 띄우기 직전에 묻는다. 채팅을 PostgreSQL에 두는 PC는 여기서 저장소의 시작 허가를 받는다. 없으면 바로 띄운다. */
   approve?: (run: BotRun) => LaunchVerdict;
   /** 봇들의 집 폴더가 모인 곳(`<저장소>/bots`). */
@@ -177,6 +192,8 @@ const RATE_LIMIT_POLL_MS = 2 * 60_000;
 const RATE_LIMIT_BUFFER_MS = 5_000;
 const UNANSWERED = "주인이 5분 안에 답하지 않아 거절했습니다. 다른 길로 돌아가지 말고, 무엇을 왜 하려 했는지 답에 적으세요.";
 const READ_CHUNK = 256 * 1024;
+/** 차례가 끝난 것을 이보다 늦게 알았으면(그 사이 서버가 꺼져 있었다) 지금의 파일은 그 차례의 것이 아니다. */
+const LATE_MS = 60_000;
 const CONTEXT_MS = 3_000;
 
 export const runDirectory = (botsDirectory: string, botId: string, runId: string) => path.join(botsDirectory, botId, "runs", runId);
@@ -226,6 +243,8 @@ export class BotRunner {
   private readonly settledAsks = new Map<string, Map<string, ClosedAsk>>();
   /** 이 서버가 워밍 대상으로 띄운 지킴이들. */
   private readonly warmers = new Map<string, Warmer>();
+  /** 끝났지만 바뀐 파일을 아직 세는 차례. 다 세면 끝났다고 알린다. */
+  private readonly counts = new Map<string, Promise<void>>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
   private lastCleanup = 0;
@@ -243,6 +262,7 @@ export class BotRunner {
   private get rateLimitPollMs() { return Math.max(50, this.options.rateLimitPollMs ?? RATE_LIMIT_POLL_MS); }
 
   dir(run: Pick<BotRun, "botId" | "id">) { return runDirectory(this.options.botsDirectory, run.botId, run.id); }
+  private turnDir(runId: string) { return path.join(turnsDirectory(this.options.botsDirectory), runId); }
 
   /** 차례가 끝날 때마다(성공·실패·멈춤·끊김) 불린다. */
   onSettled(listener: (run: BotRun) => void): () => void {
@@ -354,7 +374,8 @@ export class BotRunner {
       const activity = run.activity?.rateLimit ? { ...run.activity, queued: false, waiting: undefined, rateLimit: undefined } : run.activity;
       const stopped = this.store.updateRun(runId, { state: "stopped", endedAt: this.now(), error: null, ...(activity !== run.activity ? { activity } : {}) });
       this.dropControl(runId);
-      if (stopped) this.notify(stopped);
+      // 사용량 한도로 기다리던 차례면 그 전에 바꾼 파일이 있다.
+      if (stopped) this.ended(stopped, true);
       return true;
     }
     if (entry) {
@@ -518,6 +539,24 @@ export class BotRunner {
     this.store.updateRun(runId, { state: "running", endedAt: null, error: null });
     this.wake();
     return true;
+  }
+
+  /** 끝난 차례의 바뀐 파일을 세는 중이면 다 셀 때를 준다. 아니면 undefined다. */
+  counted(runId: string): Promise<void> | undefined { return this.counts.get(runId); }
+
+  /** 끝났다고 알린다. 바뀐 파일을 셀 차례면 다 센 뒤에 알린다: 대화를 두는 저장소는 끝났다는 알림 뒤에 답을 고치지 않는다. */
+  private ended(run: BotRun, late = false) {
+    const found = this.options.turns?.finish(this.turnDir(run.id), { keep: run.state === "interrupted", late });
+    if (!found) { this.notify(run); return; }
+    let last = run;
+    const counted: Promise<void> = found.then((changes) => {
+      if (changes.length) last = this.store.updateRun(run.id, { activity: { ...(run.activity ?? { tools: 0, notes: [], errors: [] }), changes: changes.map((item) => ({ run: run.id, ...item })) } }) ?? run;
+    }).catch(() => { /* 세지 못했으면 보이지 않을 뿐이다 */ }).then(() => {
+      if (this.counts.get(run.id) === counted) this.counts.delete(run.id);
+      // 끊긴 차례를 그 사이 다시 확인하기 시작했으면 끝난 것이 아니다.
+      if (!this.closed && !this.store.isLive(last)) this.notify(last);
+    });
+    this.counts.set(run.id, counted);
   }
 
   private notify(run: BotRun) {
@@ -738,6 +777,7 @@ export class BotRunner {
         const claimed = { ...run, state: "running" as const, startedAt: at, ...(clearedActivity ? { activity: clearedActivity } : {}) };
         const started = (clearedActivity ? this.store.updateRun(run.id, { activity: clearedActivity }) : this.store.run(run.id)) ?? claimed;
         this.attach(started, at).handoff = { warmer: match, at: Date.now(), warm };
+        this.options.turns?.begin(this.turnDir(run.id), started, bot);
         if (clearedActivity) this.emitProgress(started);
         return true;
       }
@@ -749,6 +789,7 @@ export class BotRunner {
     }
     const started = this.store.updateRun(run.id, { pid, ...(clearedActivity ? { activity: clearedActivity } : {}) }) ?? { ...run, state: "running" as const, pid, startedAt: at, ...(clearedActivity ? { activity: clearedActivity } : {}) };
     this.attach(started, at);
+    this.options.turns?.begin(this.turnDir(run.id), started, bot);
     if (clearedActivity) this.emitProgress(started);
     return true;
   }
@@ -918,7 +959,7 @@ export class BotRunner {
   private refuse(run: BotRun, error: string): false {
     const failed = this.store.updateRun(run.id, { state: "failed", endedAt: this.now(), error });
     this.dropControl(run.id);
-    if (failed) this.notify(failed);
+    if (failed) this.ended(failed, true);
     return false;
   }
 
@@ -1006,6 +1047,7 @@ export class BotRunner {
       this.live.delete(entry.run.id);
       this.inventoryChats.get(entry.run.id)?.close();
       this.inventoryChats.delete(entry.run.id);
+      this.options.turns?.finish(this.turnDir(entry.run.id), { late: true })?.catch(() => { /* 기록은 오래되면 지워진다 */ });
       return;
     }
     if (entry.handoff && !this.settleHandoff(entry)) return;
@@ -1025,7 +1067,8 @@ export class BotRunner {
       return;
     }
     if (progress.finished) {
-      // 답은 왔는데 지킴이가 아직 정리 중이다. 잠깐 기다렸다가 답으로 마무리한다.
+      // 답은 왔는데 지킴이가 아직 정리 중이다. 잠깐 기다렸다가 답으로 마무리한다. 그동안 바뀐 파일을 미리 센다.
+      if (entry.finishedSince === null) this.options.turns?.count(this.turnDir(entry.run.id));
       entry.finishedSince ??= at;
       if (at - entry.finishedSince > 5_000) {
         const outcome = this.outcome(entry, null);
@@ -1036,7 +1079,7 @@ export class BotRunner {
         this.settle(entry, outcome);
         return;
       }
-    } else entry.finishedSince = null;
+    } else if (entry.finishedSince !== null) { this.options.turns?.again(this.turnDir(entry.run.id)); entry.finishedSince = null; }
     // 지킴이가 물음을 맡는 실행은 답할 시간도 지킴이가 잰다.
     if (!progress.finished && this.inventoryChats.get(entry.run.id)?.poll(progress.asks, at)) {
       entry.dirty = true;
@@ -1119,6 +1162,8 @@ export class BotRunner {
       attempts,
     };
     this.live.delete(entry.run.id);
+    // 다시 돌기 전에 멈추면 여기까지 바꾼 것을 보인다. 다시 돌면 처음에 남긴 것과 견준다.
+    this.options.turns?.finish(this.turnDir(entry.run.id), { keep: true })?.catch(() => { /* 세지 못했으면 보이지 않을 뿐이다 */ });
     // 다음 자동 재시작이 깨끗한 일지로 시작하도록 앞 시도의 출력·종료 파일을 비운다(run.json과 지문은 유지).
     for (const file of [EXIT_FILE, OUT_FILE, ERR_FILE, PIDS_FILE, BEAT_FILE]) {
       try { rmSync(path.join(entry.dir, file), { force: true }); } catch { /* 무시 */ }
@@ -1177,9 +1222,10 @@ export class BotRunner {
       if (this.settledAsks.size > 20) this.settledAsks.delete(this.settledAsks.keys().next().value!);
     }
     this.dropControl(entry.run.id);
+    const left = readExit(entry.dir)?.endedAt, quiet = left ? this.now() - left : beatAge(entry.dir, this.now()) ?? 0;
     let settled: BotRun | null = null;
     try { settled = this.store.updateRun(entry.run.id, patch); } catch { /* 저장소가 닫혔다 */ }
-    if (settled) this.notify(settled);
+    if (settled) this.ended(settled, quiet > LATE_MS);
   }
 
   /**
@@ -1206,6 +1252,14 @@ export class BotRunner {
     const relative = path.relative(this.options.botsDirectory, dir).split(path.sep);
     if (relative.length !== 3 || !NATIVE_BOT_ID.test(relative[0]!) || relative[1] !== "runs" || !BOT_RUN_ID.test(relative[2]!)) return;
     try { rmSync(dir, { recursive: true, force: true }); } catch { /* 잠긴 파일은 다음에 지운다 */ }
+    this.removeTurn(relative[2]!);
+  }
+
+  /** 그 차례에 바뀐 파일의 기록을 지운다. 세는 중이면 다 센 뒤에 지운다. */
+  private removeTurn(runId: string) {
+    const remove = () => { try { rmSync(this.turnDir(runId), { recursive: true, force: true }); } catch { /* 다음에 지운다 */ } };
+    const counted = this.counts.get(runId);
+    if (counted) void counted.then(remove); else remove();
   }
 
   /** 끝난 지 오래된 일지를 지운다. 일지에는 봇이 읽은 파일 내용과 명령 출력이 그대로 들어 있다. 답과 걸음은 DB에 남는다. */
@@ -1220,6 +1274,10 @@ export class BotRunner {
       for (const name of readdirSync(path.join(this.options.botsDirectory, ".live"))) if (!live.has(name.split(".")[0]!)) rmSync(path.join(this.options.botsDirectory, ".live", name), { force: true });
     } catch { /* 줄 파일이 없다 */ }
     this.sweepWarm();
+    // 봇을 지우면 일지는 집 폴더와 함께 사라지고 이 기록만 남는다.
+    try {
+      for (const runId of readdirSync(turnsDirectory(this.options.botsDirectory))) if (BOT_RUN_ID.test(runId) && !live.has(runId) && this.now() - statSync(this.turnDir(runId)).mtimeMs >= keepMs) this.removeTurn(runId);
+    } catch { /* 아직 기록한 차례가 없다 */ }
     for (const botId of bots) {
       if (!NATIVE_BOT_ID.test(botId)) continue;
       let runs: string[] = [];

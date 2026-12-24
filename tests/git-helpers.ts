@@ -1,8 +1,9 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
+import { api, finished } from "./chat-helpers";
 import { env } from "./web-helpers";
 
 /* Git 앱 시험의 공용 도구: 여러 종류의 변경이 든 저장소와, 창 안의 자리. */
@@ -91,6 +92,26 @@ export function split(torn = false) {
   put("assets/logo.png", png(32, 32)); put("data/legacy.txt", legacy(0xb6, 0xf3)); git(root, "rm", "-q", "docs/old.md"); put("src/fee.ts", fee({ base: 20, far: 2, own: 2 })); const mine = save("기본 요금을 올림");
   if (torn) try { git(root, "merge", "feature/shipping"); } catch { /* 충돌하면 1로 끝난다. */ }
   return { root, put, mine, theirs };
+}
+
+/** 차례를 도는 가짜 에이전트(`#edit`)에게 고칠 것을 놓아 준다(null이면 지운다). 시작할 때의 모습을 다 남긴 뒤에 고치게 한다. data는 그 봇이 도는 Relay의 자료 폴더, also는 그때 함께 할 일이다. */
+export async function editInTurn(root: string, files: Record<string, string | null>, { data = env.dir, also }: { data?: string; also?: () => void } = {}) {
+  const turns = path.join(data, "bots", ".turns"), order = path.join(root, ".git/fake-edit.json");
+  const begun = (run: string) => { try { return (JSON.parse(readFileSync(path.join(turns, run, "turn.json"), "utf8")) as { endedAt?: number }).endedAt === undefined; } catch { return false; } };
+  await expect.poll(() => existsSync(turns) && readdirSync(turns).some(begun), { timeout: 30_000 }).toBe(true);
+  also?.();
+  writeFileSync(`${order}.tmp`, JSON.stringify(files)); renameSync(`${order}.tmp`, order);
+}
+/** 저장소를 프로젝트 폴더로 둔 가짜 봇이 차례 하나를 도는 동안 파일을 고치게 하고, 채팅 창이 그 대화를 열게 한다(useFakeAgents). 대화의 번호를 돌려준다. */
+export async function botTurn(page: Page, root: string, files: Record<string, string | null>, also?: () => void) {
+  const { bot } = await api("/api/v1/bots/native", { name: "개발 봇", level: "work", projectPaths: [root] });
+  let id = "";
+  // 봇이 저장소에 등록될 때까지 되풀이한다.
+  await expect(async () => { id = (await api("/api/v1/chats", { target: { adapterId: "native", targetId: `native:${bot.id}` }, text: "#edit 고쳐 줘" })).thread.id; }).toPass({ timeout: 20_000 });
+  await editInTurn(root, files, { also });
+  await finished(page, id);
+  await page.addInitScript((thread) => localStorage.setItem("relay-chat-v1", JSON.stringify({ expanded: [], thread })), id);
+  return id;
 }
 
 /** 저장소를 고른 채 연다. 콘솔 오류를 모아 돌려준다. */

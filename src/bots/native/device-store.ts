@@ -248,7 +248,8 @@ export class DeviceBotStore implements BotStorage {
     const current = this.fresh(id);
     if (!current) return null;
     const next = { ...current, ...patch };
-    if (DURABLE.some((key) => key in patch && next[key] !== current[key])) this.keep(next);
+    // 끝난 뒤에 고친 것은 다시 적을 때가 없다.
+    if (!isLiveRun(next) || DURABLE.some((key) => key in patch && next[key] !== current[key])) this.keep(next);
     else this.all().get(id)!.run = next;
     return { ...next };
   }

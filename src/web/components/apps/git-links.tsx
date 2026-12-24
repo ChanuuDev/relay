@@ -1,15 +1,15 @@
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { FileDiff } from "lucide-react";
-import type { ChatSpace } from "@relay/core";
+import { ChevronRight, FileDiff } from "lucide-react";
+import type { ChatMessage, ChatSpace } from "@relay/core";
 import type { Session } from "../../../session/session.types";
 import type { AppId } from "../../lib/app-config";
 import { openApp } from "../../lib/app-intent";
 import { browserMode, currentCredentials } from "../../lib/browser-mode";
 import { useChat } from "../../lib/chat";
 import { useDesktop } from "../../lib/desktop-store";
-import { parentOf, peerRef } from "../../lib/files";
-import { changeAt, useGitGlance } from "../../lib/git";
+import { barePath, parentOf, peerRef } from "../../lib/files";
+import { changeAt, nameOf, useGitGlance } from "../../lib/git";
 import { useSpaceFolder } from "../../lib/pcs";
 import { resource, type HealthData } from "../../lib/queries";
 import { useMobileNav } from "../../mobile/nav";
@@ -52,12 +52,35 @@ export function useFileChange(path: string | null, live: boolean): (() => void) 
   return repo && path !== null && changeAt(status, path) ? () => void openApp("git", { path: repo.path, file: path }) : null;
 }
 
-/** 세션이 일한 폴더를 Git으로 여는 일. 다른 PC에서 기록한 세션이면 그 PC의 폴더를 연다. 저장소에서 한 일이 아니면 null이다. */
-export function useSessionRepo({ git, deviceId, workingDirectory }: Session): (() => void) | null {
+/** 어느 PC에서 한 일의 경로를 여기서 여는 경로로. 다른 PC에서 한 일이면 그 PC를 앞에 적는다. */
+function usePcPath(deviceId: string | null | undefined): (path: string) => string {
   const { data: health } = useQuery(resource<HealthData>("/api/v1/health", false)), chatPc = useChat((state) => state.pc?.id);
-  if (!git) return null;
   const known = deviceId && deviceId !== "local" ? deviceId : null;
   // 브라우저로 연 화면에는 「이 PC」가 없으므로 늘 어느 PC인지 밝힌다.
   const pc = browserMode ? known ?? currentCredentials()?.pc ?? chatPc ?? null : health?.remote && known !== health.remote.deviceId ? known : null;
-  return () => void openApp("git", { path: pc ? peerRef(pc, workingDirectory) : workingDirectory });
+  return (path) => (pc ? peerRef(pc, path) : path);
+}
+
+/** 세션이 일한 폴더를 Git으로 여는 일. 다른 PC에서 기록한 세션이면 그 PC의 폴더를 연다. 저장소에서 한 일이 아니면 null이다. */
+export function useSessionRepo({ git, deviceId, workingDirectory }: Session): (() => void) | null {
+  const at = usePcPath(deviceId);
+  return git ? () => void openApp("git", { path: at(workingDirectory) }) : null;
+}
+
+/** 더하고 지운 줄의 수. 바뀐 줄이 없으면(그림이나 이름만 바뀜) 비운다. */
+export function LineCounts({ added, deleted }: { added: number; deleted: number }) {
+  const one = (count: number, sign: string, tone: string, what: string) => count > 0 && <span data-tone={tone}><span aria-hidden="true">{sign}{count.toLocaleString("ko-KR")}</span><span className="sr-only">{count.toLocaleString("ko-KR")}줄 {what}</span></span>;
+  return added > 0 || deleted > 0 ? <span className="git-lines">{one(added, "+", "add", "더함")}{one(deleted, "−", "cut", "지움")}</span> : null;
+}
+
+/** 끝난 답 아래: 그 답을 하는 동안 바뀐 파일의 수. 누르면 Git에서 그 차례의 비교가 열린다. 저장소가 여럿이면 이름과 함께 하나씩 둔다. */
+export function ReplyChanges({ message: { activity }, deviceId }: { message: ChatMessage; /** 그 답을 한 PC */ deviceId: string | null | undefined }) {
+  // 다른 버전의 Relay가 적은 답일 수 있어 아는 모양만 쓴다.
+  const at = usePcPath(deviceId), changes = (Array.isArray(activity?.changes) ? activity.changes : []).filter((item) => typeof item?.run === "string" && typeof item.path === "string" && item.files > 0);
+  return changes.length > 0 && <div className="chat-turns">{changes.map(({ run, path, files, added, deleted }) => {
+    const name = nameOf(path.replaceAll("\\", "/")), count = files.toLocaleString("ko-KR");
+    return <button key={path} type="button" className="chat-turn" data-tooltip={`답하는 동안 ${barePath(path)}에서 바뀐 파일을 비교합니다`} onClick={() => void openApp("git", { path: at(path), turn: run })}>
+      <FileDiff aria-hidden="true" />{changes.length > 1 && <strong>{name}</strong>}<span>파일 {count}개 바뀜</span><LineCounts added={added} deleted={deleted} /><ChevronRight aria-hidden="true" />
+    </button>;
+  })}</div>;
 }

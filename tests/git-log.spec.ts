@@ -113,6 +113,22 @@ test("커밋이 바꾼 파일을 비교하고 Esc로 돌아와 이어서 고른�
   expect(errors).toEqual([]);
 });
 
+test("앞의 알림이 사라지는 사이에 온 새 알림도 보인다", async ({ page }) => {
+  const { root } = past(), toast = page.locator(".copy-toast");
+  await open(page, root);
+  await toLog(page);
+  await page.locator(`${win} .git-hash`).first().click();
+  await expect(toast).toHaveText("복사했습니다.");
+  // 사라지기 시작하는 바로 그때 한 번 더 복사한다.
+  await page.evaluate(() => new Promise<void>((done) => new MutationObserver((_, seen) => {
+    if (!document.querySelector(".copy-toast[data-leaving]")) return;
+    seen.disconnect(); document.querySelector<HTMLElement>(".git-hash")!.click(); done();
+  }).observe(document.body, { subtree: true, attributes: true })));
+  await page.waitForTimeout(600);
+  await expect(toast).toHaveText("복사했습니다.");
+  await expect(toast).toHaveCSS("opacity", "1");
+});
+
 test("파일의 이력은 이름을 바꾸기 전까지 이어지고, 커밋이 쌓여도 읽던 자리를 지킨다", async ({ page }) => {
   const { root, put, total: all } = past(), errors = await open(page, root), chip = page.locator('.git-chip[data-kind="trace"]');
   await toLog(page);
@@ -121,7 +137,8 @@ test("파일의 이력은 이름을 바꾸기 전까지 이어지고, 커밋이 
   const top = () => page.evaluate(() => { const list = document.querySelector(".git-log-list")!, from = list.getBoundingClientRect().top, row = Array.from(list.querySelectorAll(".git-commit-row")).find((el) => el.getBoundingClientRect().bottom > from + 1)!; return `${row.textContent} @${Math.round(row.getBoundingClientRect().top - from)}`; });
   const before = await top();
   put("src/list.ts", "export const list = 0;\n"); git(root, "commit", "-qam", "밖에서 커밋");
-  await total(page, all + 1);
+  // 바쁜 PC에서는 목록을 뜸하게 다시 읽는다.
+  await expect(list(page)).toHaveAttribute("aria-rowcount", String(all + 1), { timeout: 30_000 });
   await expect.poll(top).toBe(before);
   await list(page).evaluate((el) => { el.scrollTop = 0; });
   await expect(rows(page).first()).toContainText("밖에서 커밋");

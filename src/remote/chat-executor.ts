@@ -697,6 +697,7 @@ export class ChatExecutor {
     if (!run) return "이 PC에 실행 기록이 남아 있지 않습니다. 파일을 직접 확인해 주세요.";
     if (run.state === "interrupted") {
       if (!this.runner.recheck(run.id)) return "일지가 지워져 다시 확인할 수 없습니다. 파일을 직접 확인해 주세요.";
+      await this.runner.counted(run.id);
       entry.run = this.store.run(run.id);
       // 지킴이가 이미 끝을 적어 두었으면 다시 읽는 자리에서 곧바로 끝난다.
       if (entry.run && isLiveRun(entry.run)) { entry.settled = false; this.show(entry); }
@@ -726,7 +727,8 @@ export class ChatExecutor {
       if (!entry.run || !isLiveRun(entry.run)) continue;
       const run = this.store.run(entry.ref.runId);
       // 이 PC의 다른 프로세스(`relay bot`)가 멈춘 차례는 실행기가 알리지 않는다.
-      if (run && !isLiveRun(run)) this.ended(run);
+      // 바뀐 파일을 세는 중인 차례는 다 센 뒤에 실행기가 알린다.
+      if (run && !isLiveRun(run)) { if (!this.runner.counted(run.id)) this.ended(run); }
       else if (run?.state === "queued" && (this.runner.waitingFor(run) ?? "") !== entry.waiting) { entry.run = run; this.show(entry); void this.flush(entry); }
     }
     // CLI에서 만든 봇과 권한 변경도 화면의 봇 목록과 함께 갱신한다.

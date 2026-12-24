@@ -16,15 +16,14 @@ export function Feedback() {
 /** D3 토스트: 등장은 back.out으로 튀어오르고, 잠시 뒤 종료 트윈이 끝나면 언마운트한다. */
 function ToastLine() {
   const toast = useFeedback((state) => state.toast);
-  const [leaving, setLeaving] = useState(false);
+  /** 사라지는 알림의 번호. 사라지는 사이에 새 알림이 오면 새것은 처음부터 들어온다. */
+  const [left, setLeft] = useState<number | null>(null);
   /** 단추에 손이 가 있는 알림의 번호 */
   const [held, setHeld] = useState<number | null>(null);
-  const ref = useRef<HTMLDivElement>(null), holding = toast !== null && held === toast.id;
+  const ref = useRef<HTMLDivElement>(null), leaving = toast !== null && left === toast.id, holding = toast !== null && held === toast.id;
   useEffect(() => {
-    if (!toast) return;
-    setLeaving(false);
-    if (holding) return;
-    const timer = setTimeout(() => setLeaving(true), toast.action ? ACTION_MS : SHOWN_MS[toast.tone]);
+    if (!toast || holding) return;
+    const timer = setTimeout(() => setLeft(toast.id), toast.action ? ACTION_MS : SHOWN_MS[toast.tone]);
     return () => clearTimeout(timer);
   }, [toast, holding]);
   useGSAP(() => {
@@ -33,14 +32,13 @@ function ToastLine() {
     if (!leaving) { enterToast(element); return; }
     void exitToast(element).then(() => {
       if (useFeedback.getState().toast?.id === toast.id) useFeedback.setState({ toast: null });
-      setLeaving(false);
     });
   }, { dependencies: [toast?.id, leaving] });
   if (!toast) return null;
   const { action } = toast, hold = () => setHeld(toast.id), letGo = () => setHeld(null);
   // 할 일이 있는 알림은 오래 떠 있어 아래의 것을 가린다. 글자를 눌러도 걷힌다.
   return <div id="copy-status" className="copy-toast material-toast" role="status" ref={ref} data-tone={toast.tone} data-leaving={leaving ? "" : undefined}
-    {...(action ? { onPointerEnter: hold, onPointerLeave: letGo, onFocus: hold, onBlur: letGo, onClick: () => { setHeld(null); setLeaving(true); } } : {})}>
+    {...(action ? { onPointerEnter: hold, onPointerLeave: letGo, onFocus: hold, onBlur: letGo, onClick: () => { setHeld(null); setLeft(toast.id); } } : {})}>
     {toast.tone === "done" ? <Check aria-hidden="true" /> : <Info aria-hidden="true" />}<span>{toast.text}</span>
     {action && <button type="button" className="toast-action" disabled={leaving} onClick={action.run}>{action.label}</button>}
   </div>;

@@ -9,7 +9,7 @@ import { historyRoot, latest, record, removeHistory, writeWhole } from "./histor
 import { filesIn, removeBotPlaces } from "./memory-place";
 import { connectorGuide, connectorsOfBots, type PickedAccount } from "./connectors";
 import { placeSkills, skillGuide } from "./skills";
-import { NATIVE_BOT_ID } from "./store";
+import { BOT_RUN_ID, NATIVE_BOT_ID } from "./store";
 
 /**
  * 봇의 집 폴더(`<저장소>/bots/<봇 ID>`). 에이전트 CLI는 여기를 작업 폴더로 돈다(스페이스에 작업 디렉토리를 정한 채팅만 그 폴더에서 돌고, 집 폴더는 지침과 기억의 자리로 남는다).
@@ -23,6 +23,8 @@ import { NATIVE_BOT_ID } from "./store";
  */
 
 export const botHome = (botsDirectory: string, botId: string) => path.join(botsDirectory, botId);
+/** 차례마다 바뀐 파일의 기록(vcs/turns.ts)이 모인 곳. 봇이 고치지 못하게 집 폴더 밖에 둔다. */
+export const turnsDirectory = (botsDirectory: string) => path.join(botsDirectory, ".turns");
 
 const MANAGED = "<!-- Relay가 관리하는 파일입니다. 고쳐도 다음 차례에 다시 쓰입니다. 봇의 성격과 규칙은 SOUL.md에 적습니다. -->";
 
@@ -212,17 +214,19 @@ function removeWorkspaces(botsDirectory: string, botId: string) {
 /** 봇을 지울 때 집 폴더(지침·기억·일지)를 함께 지운다. */
 export function removeHome(botsDirectory: string, botId: string): void {
   if (!NATIVE_BOT_ID.test(botId)) return;
-  removeWorkspaces(botsDirectory, botId);
+  removeRuns(botsDirectory, botId);
   removeHistory(botsDirectory, botId);
   removeBotPlaces(botsDirectory, botId);
   try { rmSync(botHome(botsDirectory, botId), { recursive: true, force: true }); } catch { /* 잠긴 파일은 남는다. 해롭지 않다 */ }
 }
 
-/** 봇을 지우되 성격과 기억은 남길 때: 일지 폴더(`runs/`)만 지운다. */
+/** 봇을 지우되 성격과 기억은 남길 때: 일지 폴더(`runs/`)와 그 차례들이 바꾼 파일의 기록만 지운다. */
 export function removeRuns(botsDirectory: string, botId: string): void {
   if (!NATIVE_BOT_ID.test(botId)) return;
   removeWorkspaces(botsDirectory, botId);
-  try { rmSync(path.join(botHome(botsDirectory, botId), "runs"), { recursive: true, force: true }); } catch { /* 잠긴 파일은 남는다. 해롭지 않다 */ }
+  const runs = path.join(botHome(botsDirectory, botId), "runs");
+  try { for (const runId of readdirSync(runs)) if (BOT_RUN_ID.test(runId)) rmSync(path.join(turnsDirectory(botsDirectory), runId), { recursive: true, force: true }); } catch { /* 남은 기록은 오래되면 지워진다 */ }
+  try { rmSync(runs, { recursive: true, force: true }); } catch { /* 잠긴 파일은 남는다. 해롭지 않다 */ }
 }
 
 export function readSoul(botsDirectory: string, bot: NativeBot): string {
