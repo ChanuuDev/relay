@@ -11,6 +11,8 @@ const { symbols } = dlopen("user32.dll", {
   IsZoomed: { args: [FFIType.u64], returns: FFIType.i32 },
   IsIconic: { args: [FFIType.u64], returns: FFIType.i32 },
   GetClientRect: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+  MonitorFromWindow: { args: [FFIType.u64, FFIType.u32], returns: FFIType.u64 },
+  GetMonitorInfoW: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
   ShowWindow: { args: [FFIType.u64, FFIType.i32], returns: FFIType.i32 },
   GetWindowRect: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
   SetWindowPos: {
@@ -93,6 +95,12 @@ if (action === "dismiss") {
 } else if (action === "unminimize") {
   assert(symbols.IsIconic(hwnd));
   symbols.ShowWindow(hwnd, 9);
+} else if (action === "work-area") {
+  const info = new Int32Array(10), rect = new Int32Array(4);
+  info[0] = info.byteLength;
+  assert(symbols.GetMonitorInfoW(symbols.MonitorFromWindow(hwnd, 2), ptr(info)));
+  assert(symbols.GetWindowRect(hwnd, ptr(rect)));
+  console.log(JSON.stringify({ max: !!symbols.IsZoomed(hwnd), rect: [...rect], work: [...info.slice(5, 9)], monitor: [...info.slice(1, 5)] }));
 } else if (action === "bounds") {
   const rect = new Int32Array(4);
   assert(symbols.GetWindowRect(hwnd, ptr(rect)));

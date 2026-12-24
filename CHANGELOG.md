@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.26.1 (2026-12-24)
+
+- Windows에서 채팅 등 Relay 창을 최대화하거나 최대화한 채 다시 열어도 작업표시줄이 가려지지 않도록 고쳤습니다.
+
 ## 3.26.0 (2026-12-24)
 
 - 스케치에서 개체를 끌면 주변 개체의 가장자리나 중심에 맞춰지고 안내선이 나타납니다. 선택 도구(V)에 위쪽·세로 가운데·아래쪽 정렬도 추가했습니다.

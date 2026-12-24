@@ -1,7 +1,10 @@
 use tauri::WebviewWindow;
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-    Graphics::Gdi::{ExcludeClipRect, GetWindowDC, PatBlt, ReleaseDC, BLACKNESS, RGN_ERROR},
+    Graphics::Gdi::{
+        ExcludeClipRect, GetMonitorInfoW, GetWindowDC, MonitorFromWindow, PatBlt, ReleaseDC,
+        BLACKNESS, MONITORINFO, MONITOR_DEFAULTTONEAREST, RGN_ERROR,
+    },
     UI::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::*,
@@ -46,6 +49,18 @@ fn without_caption(style: u32, popup: bool) -> u32 {
     }
 }
 
+// Tao는 최대화할 때 웹 콘텐츠만 작업 영역에 맞춘다. 제목을 뺀 창의 아크릴 배경도
+// 작업표시줄을 덮지 않도록 바깥 창의 최대화 위치와 크기를 같은 모니터에서 구한다.
+unsafe fn monitor_info(hwnd: HWND) -> Option<MONITORINFO> {
+    let mut info = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as _,
+        ..Default::default()
+    };
+    let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    GetMonitorInfoW(monitor, &mut info).ok().ok()?;
+    Some(info)
+}
+
 unsafe extern "system" fn frame(
     hwnd: HWND,
     message: u32,
@@ -55,6 +70,18 @@ unsafe extern "system" fn frame(
     data: usize,
 ) -> LRESULT {
     let popup = data != 0;
+    if !popup && message == WM_GETMINMAXINFO {
+        let result = DefSubclassProc(hwnd, message, wp, lp);
+        if let (Some(bounds), Some(info)) = ((lp.0 as *mut MINMAXINFO).as_mut(), monitor_info(hwnd))
+        {
+            let work = info.rcWork;
+            bounds.ptMaxPosition.x = work.left - info.rcMonitor.left;
+            bounds.ptMaxPosition.y = work.top - info.rcMonitor.top;
+            bounds.ptMaxSize.x = work.right - work.left;
+            bounds.ptMaxSize.y = work.bottom - work.top;
+        }
+        return result;
+    }
     // WS_CAPTION을 제거해도 DefWindowProc가 포커스 전환 때 제목과 테두리를 덧그린다.
     // 활성화 변경은 Tao에 전달하되 Windows의 비클라이언트 영역 그리기는 생략한다.
     if message == WM_NCACTIVATE {
@@ -91,15 +118,26 @@ pub fn install(window: &WebviewWindow) -> Result<(), &'static str> {
             let _ = SetWindowSubclass(hwnd, Some(frame), 1, usize::from(popup));
             let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
             SetWindowLongW(hwnd, GWL_STYLE, without_caption(style, popup) as i32);
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED,
-            );
+            // 저장된 최대화 상태는 웹 제목 표시줄이 준비되기 전에 기본 테두리로 복원된다.
+            let flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED;
+            let work = if !popup && IsZoomed(hwnd).as_bool() {
+                monitor_info(hwnd).map(|info| info.rcWork)
+            } else {
+                None
+            };
+            if let Some(r) = work {
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    flags,
+                );
+            } else {
+                let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, flags | SWP_NOMOVE | SWP_NOSIZE);
+            }
             if crate::role(&target).starts_with("app-") {
                 clear_border(hwnd);
             }

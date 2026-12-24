@@ -172,6 +172,39 @@ async function check(previous, savedId) {
     page.on("pageerror", () => errors.push("exception"));
   }
   await main.waitForFunction(() => window.relayPreview?.version === 1);
+  if (process.argv.includes("--work-area")) {
+    await chat.bringToFront();
+    await chat.locator(".relay-caption [aria-label='최대화']").waitFor({ timeout: 5000 });
+    const title = await chat.title();
+    const bounds = () => JSON.parse(execFileSync(resolve("node_modules/bun/bin/bun.exe"),
+      ["desktop-tauri/close-window.ts", String(preview.pid), title, "work-area"], { windowsHide: true }));
+    const before = bounds();
+    await chat.locator(".relay-caption [aria-label='최대화']").click();
+    await wait(() => bounds().max, "chat maximized");
+    await chat.locator(".relay-caption [aria-label='이전 크기로 복원']").waitFor({ timeout: 3000 });
+    const maximized = bounds();
+    console.log("maximized chat", maximized);
+    assert.deepEqual(maximized.rect, maximized.work);
+    await chat.locator("[data-popout-titlebar] .window-title").dblclick();
+    await wait(() => !bounds().max, "chat restored");
+    assert.deepEqual(bounds().rect, before.rect);
+    console.log("chat work area and restore OK");
+    await chat.locator(".relay-caption [aria-label='최대화']").click();
+    await wait(() => bounds().max, "chat maximized before close");
+    await chat.locator(".relay-caption [aria-label='닫기']").click();
+    await wait(() => chat.isClosed(), "maximized chat closed");
+    assert.equal(await main.evaluate(() => window.relayPreview.open("chat")), "opened");
+    const reopened = await wait(() => find("/?window=chat"), "chat reopened");
+    await reopened.locator(".relay-caption [aria-label='이전 크기로 복원']").waitFor({ timeout: 5000 });
+    const restored = bounds();
+    console.log("reopened chat", restored);
+    assert.deepEqual(restored.rect, restored.work);
+    await reopened.locator(".relay-caption [aria-label='이전 크기로 복원']").click();
+    await wait(() => !bounds().max, "reopened chat restored");
+    assert.deepEqual(bounds().rect, before.rect);
+    await browser.close();
+    return;
+  }
   if (process.argv.includes("--panels")) {
     const native = (title, action) => execFileSync(resolve("node_modules/bun/bin/bun.exe"),
       ["desktop-tauri/close-window.ts", String(preview.pid), title, action], { windowsHide: true }).toString().trim();
@@ -3001,6 +3034,7 @@ try {
     process.argv.includes("--desktop-glass") ||
     process.argv.includes("--appearance") ||
     process.argv.includes("--caption") ||
+    process.argv.includes("--work-area") ||
     process.argv.includes("--viewer-close") ||
     process.argv.includes("--hidden-inbox") ||
     process.argv.includes("--icons") ||
