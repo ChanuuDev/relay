@@ -112,6 +112,7 @@ pub fn app_icon(id: &str) -> Option<tauri::image::Image<'static>> {
         "board" => tauri::include_image!("../src/web/public/icons/board.png"),
         "calendar" => tauri::include_image!("../src/web/public/icons/calendar.png"),
         "files" => tauri::include_image!("../src/web/public/icons/files.png"),
+        "git" => tauri::include_image!("../src/web/public/icons/git.png"),
         "viewer" => tauri::include_image!("../src/web/public/icons/viewer.png"),
         "calculator" => tauri::include_image!("../src/web/public/icons/calculator.png"),
         "settings" => tauri::include_image!("../src/web/public/icons/settings.png"),

@@ -4,7 +4,7 @@ import { openApp } from "../../lib/app-intent";
 import { openLocalFile } from "../../lib/chat-open";
 import { copyText, say } from "../../lib/feedback";
 import { barePath, fileType, openOnSystem, parentOf, systemLinked } from "../../lib/files";
-import { fileAt, folderOf, insideRepo, nameOf, useGit, type GitFile, type GitStatus, type RepoRef } from "../../lib/git";
+import { changeAt, fileAt, folderOf, insideRepo, nameOf, useGit, type GitFile, type GitStatus, type RepoRef } from "../../lib/git";
 import { CHANGES, rowsOf, stepFile, type Row } from "../../lib/git-rows";
 import { captureRows, flipRows, pulse, type FlipSnapshot } from "../../lib/motion";
 import { GitRepoInfo, GitScreens } from "../../mobile/screens/git";
@@ -30,6 +30,7 @@ function itemsOf(repo: string, { file, change, special }: GitFile, find: (() => 
     { kind: "item", id: "open", label: "파일 열기", disabled: gone || special !== undefined, onSelect: () => openLocalFile(path) },
     { kind: "item", id: "folder", label: "Relay 파일 탐색기에서 보기", disabled: gone, onSelect: () => void openApp("files", { path: parentOf(path) ?? repo, select: path }) },
     ...(systemLinked(path) ? [{ kind: "item" as const, id: "reveal", label: "탐색기에서 보기", disabled: gone, onSelect: () => system("reveal") }] : []),
+    { kind: "item", id: "chat", label: "채팅에 붙이기", disabled: gone || special !== undefined, onSelect: () => void openApp("chat", { attach: [{ kind: "file", name: nameOf(file), path }] }) },
     ...(find ? [{ kind: "item" as const, id: "find", label: "비교에서 찾기", disabled: special !== undefined, onSelect: find }] : []),
     { kind: "separator", id: "paths" },
     { kind: "item", id: "copy-path", label: "경로 복사", onSelect: () => void copyText(barePath(path)) },
@@ -37,13 +38,13 @@ function itemsOf(repo: string, { file, change, special }: GitFile, find: (() => 
   ];
 }
 
-export function GitChanges({ repo, status, stale, focused, phone }: {
-  repo: RepoRef; status: GitStatus; /** 앞의 목록을 보이는 동안 난 오류 */ stale: Error | null; focused: boolean;
+export function GitChanges({ repo, status, readAt, stale, focused, phone }: {
+  repo: RepoRef; status: GitStatus; /** 목록을 읽은 때 */ readAt: number; /** 앞의 목록을 보이는 동안 난 오류 */ stale: Error | null; focused: boolean;
   /** 휴대폰이면 목록 위에 얹을 도구 줄과 새로 고침 */
   phone: { tools: ReactNode; reload: () => void } | null;
 }) {
   const mobile = phone !== null;
-  const { files, total } = status, file = useGit((state) => state.file), folders = useGit((state) => state.folders), wanted = useGit((state) => state.wanted);
+  const { files, total } = status, file = useGit((state) => state.file), folders = useGit((state) => state.folders), wanted = useGit((state) => state.wanted), asked = useGit((state) => state.asked);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set()), [filter, setFilter] = useState(""), [menu, setMenu] = useState<Menu | null>(null);
   const rows = useMemo(() => rowsOf(files, { folders, closed, filter }), [files, folders, closed, filter]);
   const pane = useRef<FilePaneHandle>(null), list = useRef<HTMLDivElement>(null);
@@ -56,14 +57,15 @@ export function GitChanges({ repo, status, stale, focused, phone }: {
   const shown = files.find((item) => item.file === file) ?? (mobile ? null : files.find((item) => item.file === names[Math.min(spot.current, names.length - 1)]) ?? null);
 
   const select = (next: string, from: { at: 0 | -1; focus: boolean } = { at: 0, focus: false }) => { setStart(from); useGit.getState().select(next); };
-  // 다른 앱에서 파일을 짚어 열었다.
+  // 다른 앱에서 파일을 짚어 열었다. 앞서 읽어 둔 목록에 없으면 새로 읽을 때까지 기다린다.
   useEffect(() => {
     if (wanted === null) return;
-    const inner = insideRepo(repo.path, wanted);
+    const found = changeAt(status, wanted), inner = insideRepo(repo.path, wanted);
+    if (!found && readAt < asked) return;
     useGit.setState({ wanted: null });
-    if (inner && files.some((item) => item.file === inner)) select(inner);
+    if (found) select(found.file);
     else if (inner) say(`${nameOf(inner)}에는 커밋하지 않은 변경이 없습니다.`);
-  }, [wanted, repo.path, files]);
+  }, [wanted, repo.path, status, readAt, asked]);
 
   // 휴대폰에서 보던 파일의 변경이 없어지면(커밋했거나 되돌림) 다른 파일로 바꿔치지 않고 목록으로 돌아간다.
   const gone = mobile && file !== null && wanted === null && !shown;

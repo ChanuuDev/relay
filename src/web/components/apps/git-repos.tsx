@@ -54,7 +54,8 @@ function useKnownRepos() {
 /** 한 줄에 둘 경로. 길면 가운데를 줄여 마지막 폴더를 남긴다. */
 export function PathText({ path }: { path: string }) {
   const cut = Math.max(0, path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return <span className="git-path"><span>{path.slice(0, cut)}</span><span>{path.slice(cut)}</span></span>;
+  // 빈 칸을 남기면 옆 글과 밑줄이 맞지 않는다.
+  return <span className="git-path">{cut > 0 && <span>{path.slice(0, cut)}</span>}<span>{path.slice(cut)}</span></span>;
 }
 
 /** 위아래 화살표로 줄 사이를 옮긴다. */
@@ -192,7 +193,7 @@ export function GitStart() {
 
 /** 고른 폴더에서 저장소를 찾는다. 하나면 바로 열고, 여럿이면 고르게 한다. */
 export function GitPlace({ path }: { path: string }) {
-  const found = useReposAt(path), repos = found.data, kept = useGit((state) => state.repo);
+  const found = useReposAt(path), repos = found.data?.repos, kept = useGit((state) => state.repo);
   const button = useRef<HTMLButtonElement>(null), { ways, dialog } = useFolderPick(() => button.current?.focus());
   const only = repos?.length === 1 ? repos[0]! : null;
   useEffect(() => { if (only) useGit.getState().choose(only); }, [only]);

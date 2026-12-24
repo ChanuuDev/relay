@@ -1,0 +1,42 @@
+import type { Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { crc32, deflateSync } from "node:zlib";
+import { env } from "./web-helpers";
+
+/* Git 앱 시험의 공용 도구: 여러 종류의 변경이 든 저장소와, 창 안의 자리. */
+
+export const win = '.window[data-window="git"]';
+export const row = (page: Page, file: string) => page.locator(`${win} .git-row[data-file="${file}"]`);
+export const picked = (page: Page) => page.locator(`${win} .git-row[aria-selected="true"]`);
+export const count = (page: Page) => page.locator(`${win} .git-file-count`);
+export const git = (root: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", ...args], { cwd: root, encoding: "utf8", windowsHide: true });
+
+/** 한 가지 색으로 채운 그림 */
+export function png(width: number, height: number) {
+  const part = (type: string, data: Buffer) => { const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8); out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body) >>> 0, body.length + 4); return out; };
+  const head = Buffer.alloc(13); head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4); head.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part("IHDR", head), part("IDAT", deflateSync(Buffer.alloc((width * 3 + 1) * height, 90))), part("IEND", Buffer.alloc(0))]);
+}
+export const many = (edit = (line: string, _at: number) => line) => Array.from({ length: 600 }, (_, i) => edit(`const line${i} = ${i};`, i)).join("\n") + "\n";
+export const edited = (line: string, at: number) => (at % 40 === 20 ? `${line} // 고침` : line);
+
+/** 바뀐 파일 일곱 개와 그대로인 README.md가 든 저장소. 목록의 차례는 경로 순이다. */
+export function sample() {
+  const root = path.join(realpathSync(env.dir), "sample"), put = (file: string, data: string | Buffer) => { mkdirSync(path.dirname(path.join(root, file)), { recursive: true }); writeFileSync(path.join(root, file), data); };
+  put("README.md", "# 견본\n"); put("assets/logo.png", png(24, 16)); put("data/lines.txt", "하나\n둘\n"); put("data/table.bin", Buffer.from([0, 1, 2])); put("docs/old.md", "# 옮길 글\n\n" + "같은 줄\n".repeat(9)); put("src/a.ts", "const a = 1;\nconst b = 2;\n"); put("src/many.ts", many());
+  git(root, "init", "-q", "-b", "main"); git(root, "config", "core.autocrlf", "false"); git(root, "add", "-A"); git(root, "commit", "-q", "-m", "처음");
+  put("assets/logo.png", png(32, 16)); put("data/lines.txt", "하나\r\n둘\r\n"); put("data/table.bin", Buffer.from([0, 1, 2, 3, 4])); renameSync(path.join(root, "docs/old.md"), path.join(root, "docs/new.md")); put("src/a.ts", "const a = 1;\nconst b = 3;\n"); put("src/many.ts", many(edited)); put("새 글.txt", "첫 줄\n");
+  return { root, put };
+}
+
+/** 저장소를 고른 채 연다. 콘솔 오류를 모아 돌려준다. */
+export async function open(page: Page, root: string | null, at = "/?window=git") {
+  const errors: string[] = [];
+  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await page.addInitScript((root) => { if (root && !localStorage.getItem("relay-git-v1")) localStorage.setItem("relay-git-v1", JSON.stringify({ repo: { path: root, name: "sample" } })); }, root);
+  await page.goto(env.url + at);
+  return errors;
+}

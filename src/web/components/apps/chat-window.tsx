@@ -5,6 +5,7 @@ import { Popover } from "radix-ui";
 import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAnswerInput, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
 import { CHAT_TREE_DRAG, ChatFiles } from "./chat-files";
+import { ChatChanges } from "./git-links";
 import { ChatSections, useChatOrder, type ChatDrag } from "./chat-sections";
 import { SplitView } from "../desktop/split-view";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
@@ -23,7 +24,7 @@ import { AttachmentChips, fileAttachment, type TreeEntry } from "./chat-attach";
 import type { ChatEditorHandle } from "./chat-editor";
 import { progressSegments } from "../../lib/chat-progress";
 import { draftKeyOf, groupThreads, pathsOf, useChat, type ChatBot, type ChatGroup, type ChatMessage, type ChatThread } from "../../lib/chat";
-import { useSpaces } from "../../lib/chat-spaces";
+import { useSpaces, type ChatSpace } from "../../lib/chat-spaces";
 import { canMove, SpaceDialogs, SpaceSection } from "./chat-spaces";
 import { canConfigureBots, costText, durationText, errorText, NATIVE_ADAPTER, nativeBotId, useNativeBots, type NativeBotView } from "../../lib/native-bots";
 import { useChatStage } from "../../lib/chat-stage";
@@ -41,6 +42,7 @@ import { copyText } from "../../lib/feedback";
 import { useSoleHost } from "../../lib/sole-host";
 import { useChatPanel } from "../../lib/chat-panel";
 import { UserBubble } from "./chat-text";
+import { attachHere } from "../../mobile/bridge/to-chat";
 import { ChatInfo, ChatList, ChatStart } from "../../mobile/screens/chat";
 import { useMobileApp } from "../../mobile/slots";
 
@@ -125,6 +127,7 @@ function elapsed(since: number) {
 // 다른 앱이 막 시작한 채팅이면 목록에 아직 없다. 목록을 받고 고른다.
 onIntent("chat", async (intent) => {
   // 별도 창에서도 초안은 채팅을 받는 창에 넣는다.
+  if ("attach" in intent) { await attachHere(intent.attach); return; }
   if ("bot" in intent) {
     if (intent.request) prefillRequest(intent.bot, intent.request);
     useChat.getState().draft({ id: `native:${intent.bot}`, adapterId: "native", name: intent.name, agent: intent.agent, status: "online" });
@@ -435,7 +438,7 @@ function ChatMain() {
 
   return <section className="chat-main" aria-label="대화" data-dropping={dropping || undefined} {...dropHandlers}>
     {mobile ? <ChatInfo key={`info:${key}`} thread={thread} bot={bot} messages={messages} space={space} />
-      : <ChatHead key={`head:${key}`} thread={thread} bot={bot} draft={fresh} space={space?.name} filesOpen={filesOpen} toggleFiles={toggleFiles} />}
+      : <ChatHead key={`head:${key}`} thread={thread} bot={bot} draft={fresh} space={space} working={working} filesOpen={filesOpen} toggleFiles={toggleFiles} />}
     <div className={mobile ? "contents" : "chat-workarea"} ref={workarea}>
       <ChatStage key={`stage:${key}`} treeDrag={treeDrag} onTreeDrop={dropEntry} messages={messages} bot={bot} loading={view.kind === "thread" && !detail} draft={fresh} thread={thread} relayBotId={canConfigureBots ? relayBotId : null} space={view.kind === "space" ? space?.name ?? "스페이스" : undefined}>
         <ChatNotice />
@@ -451,7 +454,7 @@ function ChatMain() {
   </section>;
 }
 
-function ChatHead({ thread, bot, draft, space, filesOpen, toggleFiles }: { filesOpen: boolean; toggleFiles: () => void; thread?: ChatThread; bot: Pick<ChatBot, "name" | "agent" | "adapterId" | "id">; draft: boolean; /** 이 채팅이 속한 스페이스의 이름. */ space?: string }) {
+function ChatHead({ thread, bot, draft, space, working, filesOpen, toggleFiles }: { filesOpen: boolean; toggleFiles: () => void; thread?: ChatThread; bot: Pick<ChatBot, "name" | "agent" | "adapterId" | "id">; draft: boolean; /** 이 채팅이 속한 스페이스. */ space?: ChatSpace; working: boolean }) {
   const known = useNativeBots((state) => (canConfigureBots && bot.adapterId === NATIVE_ADAPTER ? state.items.some((item) => item.id === nativeBotId(bot.id)) : false));
   const movable = useSpaces((state) => canMove(thread, state.supported));
   const [editing, setEditing] = useState(false);
@@ -474,7 +477,7 @@ function ChatHead({ thread, bot, draft, space, filesOpen, toggleFiles }: { files
         onChange={(event) => setTitle(event.target.value)} onBlur={() => void save()}
         onKeyDown={(event) => { if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void save(); } else if (event.key === "Escape") { event.stopPropagation(); setEditing(false); } }} />
         : <h2 className="chat-title" data-tooltip={thread?.title}>{draft ? "새 채팅" : thread?.title ?? "불러오는 중…"}</h2>}
-      <p className="chat-subtitle">{[space, bot.name, bot.agent].filter(Boolean).join(" · ") || "봇을 골라 시작하세요"}</p>
+      <p className="chat-subtitle">{[space?.name, bot.name, bot.agent].filter(Boolean).join(" · ") || "봇을 골라 시작하세요"}</p>
     </div>
     {(thread || known || space) && <div className="chat-head-actions">
       {known && <button type="button" className="chat-icon-button" aria-label="봇 설정" data-tooltip="봇 설정: 권한·폴더·성격·기억·예약" onClick={() => openBotSettings(bot.id)}><Settings2 aria-hidden="true" /></button>}
@@ -485,6 +488,7 @@ function ChatHead({ thread, bot, draft, space, filesOpen, toggleFiles }: { files
       <button type="button" ref={renameRef} className="chat-icon-button" aria-label="이름 바꾸기" data-tooltip="이름 바꾸기" onClick={() => setEditing(true)}><Pencil aria-hidden="true" /></button>
       <button type="button" className="chat-icon-button" aria-label="채팅 지우기" data-tooltip="채팅 지우기" onClick={() => setConfirming(true)}><Trash2 aria-hidden="true" /></button>
       </>}
+      {space && <ChatChanges space={space} working={working} />}
       {space && <button type="button" className="chat-icon-button" aria-label="스페이스 파일" aria-expanded={filesOpen} aria-controls="chat-files"
         data-tooltip={filesOpen ? "파일 트리 닫기" : "파일 트리 열기"} onClick={toggleFiles}><PanelRight aria-hidden="true" /></button>}
     </div>}

@@ -5,6 +5,7 @@ import { canMove, workDirText } from "../../components/apps/chat-spaces";
 import { useSpaces } from "../../lib/chat-spaces";
 import { agoOf, AskingMark, BotMark, openBotSettings, useBotDialog, useBotTrouble, useListedBots } from "../../components/apps/chat-bots";
 import { ATTACHMENT_ICONS, ATTACHMENT_LABELS, attachmentKey, openAttachment } from "../../components/apps/chat-attach";
+import { ChatChangesRow } from "../../components/apps/git-links";
 import { ConfirmDialog } from "../../components/desktop/confirm-dialog";
 import { Button } from "../../components/ui/button";
 import { openApp } from "../../lib/app-intent";
@@ -181,6 +182,7 @@ export function ChatInfo({ thread, bot, messages, space }: { thread?: ChatThread
       {space && <InfoSection title="스페이스"><InfoFacts items={[
         ["이름", space.name], ["작업 디렉토리", workDirText(space) ?? "봇 기본 위치"], ["배치된 봇", space.bots.filter((item) => !item.missing).map((item) => item.name).join(" · ") || "없음"],
       ]} /><ul className="m-rows">
+        <ChatChangesRow space={space} />
         <li><InfoRow icon={Users} title="봇 배치" note="이 스페이스에서 고를 수 있는 봇" onClick={() => { closePanel(); useSpaces.getState().show({ mode: "bots", id: space.id }); }} /></li>
         <li><InfoRow icon={Settings2} title="스페이스 설정" note="이름 · 작업 디렉토리" onClick={() => { closePanel(); useSpaces.getState().show({ mode: "edit", id: space.id }); }} /></li>
       </ul></InfoSection>}

@@ -7,23 +7,22 @@ import { Button } from "../ui/button";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { GitChanges } from "./git-changes";
+import { useSeen } from "./git-links";
 import { GitPlace, GitStart, GitTrouble, GitWait, RepoPanel, RepoPicker } from "./git-repos";
 
 /** Git 저장소의 바뀐 파일을 골라 비교하는 창. 틀과 도구 줄만 두고, 목록과 비교는 git-changes.tsx가 그린다. */
 export function GitWindow() {
-  const repo = useGit((state) => state.repo), place = useGit((state) => state.place);
-  const mobile = useMobileApp() !== null, focused = useDesktop((state) => state.focused === "git"), shown = useDesktop((state) => state.windows.git.open && !state.windows.git.minimized);
-  // 휴대폰은 다른 앱을 보는 동안에도 다녀온 앱을 열어 둔다. 보이는 동안에만 읽는다.
-  const live = mobile ? focused : shown;
-  const path = place === null ? repo?.path ?? null : null, status = useGitStatus(path, live), { data, error, refetch, isFetching } = status;
-  // 창을 다시 앞으로 가져오면 기다리지 않고 바로 읽는다.
-  useEffect(() => { if (focused && live && path) void refetch(); }, [focused, live, path, refetch]);
+  const repo = useGit((state) => state.repo), place = useGit((state) => state.place), asked = useGit((state) => state.asked);
+  const mobile = useMobileApp() !== null, focused = useDesktop((state) => state.focused === "git"), live = useSeen("git");
+  const path = place === null ? repo?.path ?? null : null, { data, error, refetch, isFetching, dataUpdatedAt } = useGitStatus(path, live);
+  // 창을 다시 앞으로 가져오거나 다른 앱에서 열면 기다리지 않고 바로 읽는다.
+  useEffect(() => { if (focused && live && path) void refetch(); }, [focused, live, path, asked, refetch]);
   // 되풀이해 읽는 것까지 돌면 단추가 늘 깜빡인다. 사람이 눌렀을 때만 돈다.
-  const [asked, setAsked] = useState(false);
-  useEffect(() => { if (!isFetching) setAsked(false); }, [isFetching]);
+  const [spinning, setSpinning] = useState(false);
+  useEffect(() => { if (!isFetching) setSpinning(false); }, [isFetching]);
 
-  const reload = () => { setAsked(true); void refetch(); };
-  const tools = <WindowTitleBar id="git" icons={path && <Button type="button" variant="ghost" size="icon-sm" aria-label="새로 고침" title="새로 고침" onClick={reload}><RefreshCw data-spinning={asked ? "" : undefined} aria-hidden="true" /></Button>}>
+  const reload = () => { setSpinning(true); void refetch(); };
+  const tools = <WindowTitleBar id="git" icons={path && <Button type="button" variant="ghost" size="icon-sm" aria-label="새로 고침" title="새로 고침" onClick={reload}><RefreshCw data-spinning={spinning ? "" : undefined} aria-hidden="true" /></Button>}>
     <RepoPicker />
     {path && data && <Standing status={data} />}
   </WindowTitleBar>;
@@ -35,7 +34,7 @@ export function GitWindow() {
     {mobile && !ready && <><Heading title={repo?.name ?? "Git"} />{tools}</>}
     {place !== null ? <GitPlace key={place} path={place} />
       : !repo ? <GitStart />
-      : data ? <GitChanges key={repo.path} repo={repo} status={data} stale={error} focused={focused} phone={mobile ? { tools, reload } : null} />
+      : data ? <GitChanges key={repo.path} repo={repo} status={data} readAt={dataUpdatedAt} stale={error} focused={focused} phone={mobile ? { tools, reload } : null} />
       : error ? <GitTrouble error={error} path={repo.path} onRetry={() => void refetch()} />
       : <GitWait>바뀐 파일을 찾고 있습니다</GitWait>}
   </Window>;

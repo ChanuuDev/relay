@@ -1,3 +1,4 @@
+import type { ChatAttachment } from "@relay/core";
 import { useDesktop } from "./desktop-store";
 import { say } from "./feedback";
 import type { FileEntry } from "./files";
@@ -15,8 +16,8 @@ export type Intents = {
   board: { project: string; bundle: string };
   calendar: { id: string };
   blueprint: { act: "select"; id: string } | { act: "inbox"; id: string } | { act: "add"; item: { kind: "note" | "folder"; id: string; label?: string } };
-  /** thread: 그 채팅을 연다. bot: 그 Relay 봇과 새 채팅을 연다. */
-  chat: { thread: string } | { bot: string; name: string; agent: string; request?: string };
+  /** thread: 그 채팅을 연다. bot: 그 Relay 봇과 새 채팅을 연다. attach: 보고 있는 채팅에 붙인다. */
+  chat: { thread: string } | { bot: string; name: string; agent: string; request?: string } | { attach: ChatAttachment[] };
   /** room: 그 대화방을 연다. */
   messenger: { room: string };
   bots: { act: "bot"; id: string; tab?: "settings" | "soul" | "memory" | "skills" | "materials" | "connectors" | "schedules" } | { act: "skills"; name?: string };

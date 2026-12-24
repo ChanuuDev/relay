@@ -166,6 +166,16 @@ export const PARITY: Record<LauncherId | "shell", Parity[]> = {
     { id: "files.tree", name: "폴더 트리", desktop: "왼쪽 트리", mobile: "왼쪽 패널", needs: "없음", ends: "지금 폴더가 펼쳐져 보인다", call: ["useFiles.setExpanded", "useFiles.expandAll", "useFiles.collapseAll"], menu: ["files-window:collapse"], proof: { files: "files-tree", "menus files-window": "files-tree" } },
     { id: "files.look", name: "정렬·보기 방식·숨김 항목·속성·미리 보기", desktop: "목록 머리글, 도구 줄, 우클릭", mobile: "오른쪽 패널, 길게 누르기", needs: "없음", ends: "고른 보기는 다음에도 그대로다", call: ["useFiles.sortBy", "useFiles.setView", "useFiles.toggleHidden"], menu: ["files-window:list", "files-window:grid", "files-window:hidden", "files-window:properties"], proof: { files: "미리 보기", "files-more": "숨김 항목 보기", "files-open": "정렬" } },
     { id: "files.out", name: "경로 복사·내려받기·기본 앱으로 열기", desktop: "우클릭", mobile: "길게 누르기, 오른쪽 패널", needs: "기본 앱과 탐색기는 이 PC의 화면일 때만", ends: "못 열면 까닭을 알린다", menu: ["files-window:path", "files-window:download", "files-window:system", "files-window:reveal", "files-window:explorer"], proof: { "files-more": "내려받기", "files-open": "탐색기에서 보기" } },
+    { id: "files.git", name: "저장소와 바뀐 파일을 Git에서 열기", desktop: "폴더·빈 곳·왼쪽 트리의 우클릭 「Git으로 열기」, 바뀐 파일의 「변경 보기」", mobile: "길게 누르기, 오른쪽 패널", needs: "Git 저장소 안의 폴더나 커밋하지 않은 파일", ends: "저장소가 아니거나 바뀌지 않은 파일에는 항목이 없다", menu: ["files-window:git", "files-window:changes"], proof: { "git-files": "Git으로 열기" } },
+  ],
+
+  git: [
+    { id: "git.open", name: "저장소 고르기", desktop: "저장소 이름을 누르는 목록, 「폴더 고르기」, 스페이스의 폴더", mobile: "왼쪽 패널의 「저장소」", needs: "Git 저장소가 든 폴더. 다른 PC는 파일 나누기를 켜 둔 PC", ends: "저장소가 아니거나 권한·소유자 문제면 까닭과 다음에 할 일을 보이고 보던 저장소로 돌아갈 수 있다", call: ["useGit.open", "useGit.choose", "useGit.back", "useGit.drop"], proof: { "git-panels": "폴더 고르기" } },
+    { id: "git.enter", name: "다른 앱에서 들어오기", desktop: "채팅 머리의 「변경」, 채팅의 파일 트리·파일 탐색기·뷰어의 「변경 보기」, 세션의 「Git으로 열기」", mobile: "대화 정보·뷰어의 「변경 보기」, 세션 정보의 「Git으로 열기」", needs: "저장소인 작업 폴더", ends: "그 저장소의 그 파일이 열리고 뒤로 가면 보던 앱이다", proof: { "git-links": "변경 보기", "git-files": "변경 보기" } },
+    { id: "git.compare", name: "바뀐 파일 고르고 비교하기", desktop: "왼쪽 목록, F7·Shift+F7", mobile: "목록에서 누르기, 아래의 이전·다음 변경", needs: "커밋하지 않은 변경", ends: "마지막 변경에서 다음 파일로 넘어가고, 끝이면 그렇게 알린다", call: ["useGit.select"], proof: { git: "다음 변경", "git-panels": "남은 변경이 없습니다" } },
+    { id: "git.look", name: "비교하는 방법", desktop: "비교 위의 보기 단추: 나란히·한 줄로, 빈칸, 강조, 접기, 줄 바꿈", mobile: "오른쪽 패널의 「보기」. 늘 한 줄로 본다", needs: "글 파일", ends: "고른 보기는 다음에도 그대로다", call: ["useGit.setLook", "useGit.setPhoneWrap", "useGit.setFolders"], menu: ["git-file:ignore-none", "git-file:ignore-trim", "git-file:ignore-space", "git-file:ignore-blank", "git-file:highlight-line", "git-file:highlight-word", "git-file:highlight-split", "git-file:highlight-char", "git-file:collapse", "git-file:wrap", "git-file:space-marks"], proof: { "git-panels": "달라진 곳 강조" } },
+    { id: "git.file", name: "바뀐 파일로 할 일", desktop: "우클릭, 비교 위의 「더 보기」", mobile: "길게 누르기, 오른쪽 패널", needs: "없음", ends: "지운 파일이면 열 수 없다고 알린다", menu: ["git-changes:open", "git-changes:folder", "git-changes:reveal", "git-changes:copy-path", "git-changes:copy-inner", "git-changes:find"], proof: { git: "저장소 안의 경로 복사", "git-panels": "비교에서 찾기" } },
+    { id: "git.attach", name: "바뀐 파일을 채팅에 붙이기", desktop: "우클릭의 「채팅에 붙이기」", mobile: "오른쪽 패널의 「채팅에 붙이기」", needs: "채팅할 수 있는 화면", ends: "보던 대화의 입력창에 붙고 보내지는 않는다. 다른 PC의 파일이면 경로를 글로 넣는다", menu: ["git-changes:chat"], proof: { "git-links": "채팅에 붙이기" } },
   ],
 
   viewer: [
@@ -212,38 +222,12 @@ export const PARITY: Record<LauncherId | "shell", Parity[]> = {
     { id: "settings.windows", name: "창 배치 초기화", desktop: "메뉴 막대, 설정", mobile: "설정의 「배경화면과 창」", needs: "없음", ends: "데스크톱 화면의 창이 기본 자리로 돌아간다", call: ["useDesktop.resetLayout"], menu: ["menu-bar:reset"], proof: { settings: "배경화면과 창" } },
     { id: "settings.notify", name: "이 기기에서 작업 알림 받기", desktop: "설정의 「알림」", mobile: "설정의 「알림」", needs: "Windows 앱이거나 홈 화면에 추가한 앱, 기기의 알림 권한", ends: "예약 실행 시작과 맡긴 일의 결과를 이 기기에 알린다. 브라우저 탭이나 권한을 받지 못한 기기에서는 까닭과 실행 기록으로 가는 길을 보인다", call: ["useTaskNotify.refresh", "useTaskNotify.enable", "useTaskNotify.disable", "useTaskNotify.setPrefs"], proof: { settings: "이 기기에서 작업 알림 받기" } },
     { id: "settings.connection", name: "연결과 저장소 보기", desktop: "메뉴 막대의 연결 표시, 설정", mobile: "설정의 「연결과 저장소」", needs: "없음", ends: "끊기면 화면 위에 알린다", proof: { settings: "연결됨" } },
+    { id: "settings.licenses", name: "오픈소스 라이선스 읽기", desktop: "설정 맨 아래의 「오픈소스 라이선스」", mobile: "설정의 「연결과 저장소」 맨 아래", needs: "없음", ends: "새 창 없이 설정 안에서 전문을 펼친다", proof: { settings: "라이선스 보기" } },
   ],
 };
 
 /** 모바일에 길이 없어도 되는 것과 그 까닭. 사람이 하는 일이 아니거나, 휴대폰에 그 대상이 없다. */
-/** 만드는 중인 Git 앱의 동작. 첫 출시 때 PARITY.git으로 옮기고 이 값을 지운다. */
-const TRY_GIT = "만드는 중인 Git 앱. 시험 스위치를 켠 브라우저에서만 보인다";
 export const EXCLUDED: Record<string, string> = {
-  "useGit.open": TRY_GIT,
-  "useGit.choose": TRY_GIT,
-  "useGit.back": TRY_GIT,
-  "useGit.select": TRY_GIT,
-  "useGit.setLook": TRY_GIT,
-  "useGit.setPhoneWrap": TRY_GIT,
-  "useGit.setFolders": TRY_GIT,
-  "useGit.drop": TRY_GIT,
-  "git-changes:open": TRY_GIT,
-  "git-changes:folder": TRY_GIT,
-  "git-changes:reveal": TRY_GIT,
-  "git-changes:copy-path": TRY_GIT,
-  "git-changes:copy-inner": TRY_GIT,
-  "git-changes:find": TRY_GIT,
-  "git-file:ignore-none": TRY_GIT,
-  "git-file:ignore-trim": TRY_GIT,
-  "git-file:ignore-space": TRY_GIT,
-  "git-file:ignore-blank": TRY_GIT,
-  "git-file:highlight-line": TRY_GIT,
-  "git-file:highlight-word": TRY_GIT,
-  "git-file:highlight-split": TRY_GIT,
-  "git-file:highlight-char": TRY_GIT,
-  "git-file:collapse": TRY_GIT,
-  "git-file:wrap": TRY_GIT,
-  "git-file:space-marks": TRY_GIT,
   "useChatPanel.measure": "데스크톱 채팅 창의 너비 측정이며 모바일은 공통 패널을 쓴다.",
   "useChatPanel.toggle": "데스크톱 전용 채팅 목록 전환이다. 모바일에서는 왼쪽 메뉴를 연다.",
   "useChatPanel.tuck": "데스크톱 좁은 창의 목록 닫기다. 모바일은 공통 패널 닫기와 뒤로 가기를 쓴다.",

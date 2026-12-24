@@ -1,6 +1,7 @@
-import { FileText, Layers, LogOut, MessageCircle, Pin, PinOff, Power, RotateCcw, SquareTerminal, Trash2, type LucideIcon } from "lucide-react";
+import { FileText, FolderGit2, Layers, LogOut, MessageCircle, Pin, PinOff, Power, RotateCcw, SquareTerminal, Trash2, type LucideIcon } from "lucide-react";
 import type { Session } from "../../../session/session.types";
 import type { MenuEntry } from "../../components/desktop/menu";
+import { useSessionRepo } from "../../components/apps/git-links";
 import { ProviderAvatar } from "../../components/session-list";
 import { Chain, PinMark, Relation, StaleBadge, StatusBadge, type SessionDetailProps } from "../../components/session-detail";
 import { EmptyState, ErrorNotice, Loading, Pager } from "../../components/session-common";
@@ -95,9 +96,16 @@ export function MobileSessionDetail({ detail, updates, children, chain, storeDir
         ["회사 / 에이전트", `${s.provider} / ${s.agent}`], ["모델", s.model ?? "미기록"], ["작업 상태", s.status ? statusLabel(s.status) : "미기록"], ["Git", gitLabel(s.git)], ["컨텍스트 압축", compactionLabel(s.compaction)],
         ["작업 경로", s.workingDirectory], ["처음 기록", timestamp(s.createdAt)], ["마지막 갱신", timestamp(s.updatedAt)], s.endedAt ? ["종료", timestamp(s.endedAt)] : null, ["원본 세션 ID", s.providerSessionId],
       ]} />
+        <SessionRepo session={s} />
         <button type="button" className="m-more" onClick={() => copy(s.providerSessionId)}>세션 ID 복사</button></InfoSection>
     </PanelSlot>
   </div>;
+}
+
+/** 저장소에서 일한 세션이면 그 폴더를 Git으로 연다. */
+function SessionRepo({ session }: { session: Session }) {
+  const openRepo = useSessionRepo(session);
+  return openRepo && <ul className="m-rows"><li><InfoRow icon={FolderGit2} title="Git으로 열기" note="작업 경로의 저장소와 바뀐 파일" onClick={openRepo} /></li></ul>;
 }
 
 /** 작업 상태 바꾸기와 종료·고정·삭제. 목록의 우클릭 메뉴와 같은 항목이다. */

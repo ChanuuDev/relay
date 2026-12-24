@@ -657,6 +657,7 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 .identity-grid strong { flex: 1; min-width: 0; font-size: var(--fs-12); font-weight: 600; line-height: var(--lh-16); overflow-wrap: anywhere; }
 .path-block > span { display: flex; align-items: center; gap: 6px; font-size: var(--fs-11); line-height: var(--lh-16); color: var(--muted-foreground); }
 .path-block svg { width: 12px; height: 12px; }
+.path-block > span > [data-slot="button"] { margin: -4px -6px -4px auto; color: var(--foreground); }
 .path-block code { display: block; margin-top: 8px; padding: 12px; background: var(--muted); border-radius: 6px; font-size: var(--fs-11); line-height: 1.7; overflow-wrap: anywhere; }
 .time-grid { display: flex; flex-direction: column; gap: 8px; margin-top: 24px; }
 .time-grid > div { display: flex; align-items: center; gap: 6px; font-size: var(--fs-11); line-height: var(--lh-16); }
@@ -772,6 +773,8 @@ img.agent-avatar { background: transparent; object-fit: contain; }
 .settings-note { padding: 4px 16px 8px; font-size: var(--fs-11); line-height: 1.6; color: var(--muted-foreground); text-wrap: pretty; }
 .settings-note.settings-alert { color: var(--destructive); }
 .settings-connection { display: inline-flex; align-items: center; gap: 6px; }
+/* 받는 동안과 받은 뒤의 높이가 같아 펼치는 움직임이 끊기지 않는다. */
+.settings-licenses { height: calc(300px * var(--font-scale)); margin: 0; padding: 12px 16px; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--border); font-family: var(--font-mono); font-size: var(--fs-11); line-height: 1.6; color: var(--muted-foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
 .app-install-state { display: inline-flex; align-items: center; gap: 8px; }
 .app-install-state img { width: 20px; height: 20px; flex-shrink: 0; }
 .theme-field { display: flex; align-items: center; gap: 16px; width: 100%; }

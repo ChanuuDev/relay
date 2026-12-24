@@ -449,6 +449,7 @@ test("settings: 글자 크기와 셸을 바꾸고, 창 배치를 초기화하고
   await expect(app).toContainText("홈 화면에 추가한 Relay를 열어 이 설정에서 켜 주세요."); await expect(app.getByRole("button", { name: "채팅에서 보기" })).toBeVisible(); await fits(page);
   await part(/^명령/); await app.getByRole("combobox").first().selectOption("bash");
   await part(/^연결과 저장소/); await expect(app).toContainText("RELAY v"); await expect(app).toContainText("연결됨"); await fits(page); await shot(page, "settings-connect");
+  await app.getByRole("button", { name: "라이선스 보기" }).tap(); await expect(app.getByLabel("라이선스 전문")).toContainText("GitNut by Flying Art"); await fits(page);
   await goApp(page, "명령", "command"); await openRight(page);
   await expect(right(page).getByRole("group", { name: "명령 셸" }).getByRole("button", { name: "Bash" })).toHaveAttribute("aria-pressed", "true");
   expect(errors).toEqual([]);

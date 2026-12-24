@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calculator, CalendarDays, ClipboardCopy, Copy, ExternalLink, Eraser, FileImage, FileText, FolderOpen, FolderPlus, House, Info, Layers, ListChecks, ListVideo, MessageCircle,
+  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Calculator, CalendarDays, ClipboardCopy, Copy, ExternalLink, Eraser, FileDiff, FileImage, FileText, FolderGit2, FolderOpen, FolderPlus, House, Info, Layers, ListChecks, ListVideo, MessageCircle,
   Pencil, RefreshCw, RotateCcw, RotateCw, Scissors, SquareArrowOutUpRight, SquarePlay, SquareTerminal, Star, StarOff, Trash2, type LucideIcon,
 } from "lucide-react";
 import type { ActivityDay, ActivityDayResult } from "@relay/core";
@@ -110,7 +110,7 @@ export function CommandPanels({ session, rows }: { session: Session | undefined;
 
 const FILE_ICONS: Record<string, LucideIcon> = {
   refresh: RefreshCw, "new-folder": FolderPlus, paste: ClipboardCopy, explorer: SquareArrowOutUpRight, pin: Star, unpin: StarOff, list: FileText, grid: FileImage, hidden: Info, properties: Info,
-  cut: Scissors, copy: Copy, rename: Pencil, delete: Trash2, clear: Eraser, path: Copy, check: ListChecks, open: FolderOpen,
+  cut: Scissors, copy: Copy, rename: Pencil, delete: Trash2, clear: Eraser, path: Copy, check: ListChecks, open: FolderOpen, git: FolderGit2, changes: FileDiff,
 };
 /** 미리 보기(PreviewPane)가 이미 단추로 두는 일. */
 const IN_PREVIEW = new Set(["open", "system", "reveal", "download", "path", "properties", "explorer", "clear"]);
@@ -144,7 +144,7 @@ export const folderTitle = (listing: Listing | undefined, location: string | nul
 
 // ── 뷰어 ────────────────────────────────────────────
 
-export function ViewerPanels({ doc, siblings, facts, onSystem, onCopy }: { doc: ViewerDoc | null; siblings: ViewerDoc[]; facts: Array<[string, ReactNode]>; onSystem(action: "open" | "reveal"): void; onCopy(value: string): void }) {
+export function ViewerPanels({ doc, siblings, facts, onCompare, onSystem, onCopy }: { doc: ViewerDoc | null; siblings: ViewerDoc[]; facts: Array<[string, ReactNode]>; /** 저장소의 바뀐 파일이면 그 비교를 연다. */ onCompare: (() => void) | null; onSystem(action: "open" | "reveal"): void; onCopy(value: string): void }) {
   // 이전·다음과 같은 묶음이다: 같은 폴더에서 같은 종류(그림끼리, 글끼리)만 잇는다.
   const beside = doc ? `같은 폴더의 ${doc.kind === "image" ? "그림" : doc.kind === "pdf" ? "PDF" : "글"}` : "파일";
   return <>
@@ -161,6 +161,7 @@ export function ViewerPanels({ doc, siblings, facts, onSystem, onCopy }: { doc: 
       <InfoHead icon={doc.kind === "image" ? <FileImage /> : <FileText />} title={doc.name}>{barePath(doc.path)}</InfoHead>
       <InfoSection title="정보"><InfoFacts items={facts} /></InfoSection>
       <InfoSection title="할 수 있는 일"><ul className="m-rows">
+        {onCompare && <li><InfoRow icon={FileDiff} title="변경 보기" note="커밋하지 않은 변경을 비교합니다" onClick={onCompare} /></li>}
         <li><InfoRow icon={MessageCircle} title="채팅에 첨부" note="이 파일의 경로를 전합니다" onClick={() => void takeToChat({ kind: "file", name: doc.name, path: doc.path })} /></li>
         <li><InfoRow icon={Copy} title="경로 복사" go={false} onClick={() => onCopy(doc.path)} /></li>
         {systemLinked(doc.path) && <><li><InfoRow icon={SquareArrowOutUpRight} title="기본 앱으로 열기" go={false} onClick={() => onSystem("open")} /></li>

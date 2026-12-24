@@ -341,7 +341,6 @@ test("원격 모드로 켜 둔 PC의 저장소를 휴대폰 브라우저에서 �
   try {
     await startPc(true);
     const phone = await context.newPage(), asked: string[] = [];
-    await context.addInitScript(() => localStorage.setItem("relay-try-git", "1"));
     // 그림(<img>)은 서비스 워커가 그 PC의 주소로 바꿔 보내므로 여기서 세지 않는다. 그림이 뜨는지로 본다.
     phone.on("request", (request) => { if (request.url().includes("/git/") && request.resourceType() !== "image") asked.push(new URL(request.url()).pathname); });
     await login(phone);

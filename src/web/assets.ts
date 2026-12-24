@@ -15,6 +15,7 @@ import diffJs from "./generated/diff.js" with { type: "text" };
 import diffWave1 from "./public/diff-wave-1.svg" with { type: "file" };
 import diffWave2 from "./public/diff-wave-2.svg" with { type: "file" };
 import mermaidFrame from "./public/mermaid-frame.html" with { type: "text" };
+import licenses from "../../THIRD_PARTY_NOTICES.txt" with { type: "text" };
 import css from "./generated/style.css" with { type: "text" };
 import wallpaperDark from "./public/wallpaper-dark.jpg" with { type: "file" };
 import wallpaperLight from "./public/wallpaper-light.jpg" with { type: "file" };
@@ -157,6 +158,8 @@ export const assets = new Map<string, Asset>([
   ["/mermaid-frame.js", { body: mermaidFrameJs, type: "text/javascript; charset=utf-8" }],
   ["/katex.js", { body: katexJs, type: "text/javascript; charset=utf-8" }],
   ["/diff.js", { body: diffJs, type: "text/javascript; charset=utf-8" }],
+  // 설정의 「오픈소스 라이선스」가 읽는다.
+  ["/licenses.txt", { body: licenses, type: "text/plain; charset=utf-8" }],
   ["/diff-wave-1.svg", image(diffWave1, "image/svg+xml")],
   ["/diff-wave-2.svg", image(diffWave2, "image/svg+xml")],
   ["/style.css", { body: css, type: "text/css; charset=utf-8" }],

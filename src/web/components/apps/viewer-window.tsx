@@ -1,13 +1,15 @@
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { EditorContent, useEditor } from "@tiptap/react";
 import {
-  AArrowDown, AArrowUp, ChevronLeft, ChevronRight, Copy, FilePen, FileWarning, FolderOpen, Images, LoaderCircle, Pencil, Save, SquareArrowOutUpRight, WrapText, X,
+  AArrowDown, AArrowUp, ChevronLeft, ChevronRight, Copy, FileDiff, FilePen, FileWarning, FolderOpen, Images, LoaderCircle, Pencil, Save, SquareArrowOutUpRight, WrapText, X,
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
+import { useFileChange, useSeen } from "./git-links";
 import { SketchButton } from "./sketch";
 import { documentPaper } from "../../lib/sketch-document";
 import { PdfFile } from "./note-file-view";
@@ -39,6 +41,7 @@ export function ViewerWindow() {
   const bodyRef = useRef<HTMLDivElement>(null);
   const mobile = useMobileApp() !== null;
   const at = doc ? siblings.findIndex((item) => item.path === doc.path) : -1;
+  const compare = useFileChange(doc?.path ?? null, useSeen("viewer"));
   const say = (text: string, tone: Notice["tone"] = "info") => setNotice({ text, tone, id: Date.now() });
   useEffect(() => {
     if (!notice) return;
@@ -78,10 +81,10 @@ export function ViewerWindow() {
   }
 
   return <Window id="viewer" bodyClassName="viewer-body" header={
-    <WindowTitleBar id="viewer" icons={systemTools} title={doc ? doc.name : undefined} right={<div className="viewer-tools" role="group" aria-label="보기 도구" id="viewer-tools" />}>
+    <WindowTitleBar id="viewer" icons={<>{compare && !mobile && <Button type="button" variant="ghost" size="icon-sm" className="git-link" aria-label="변경 보기" title="변경 보기" onClick={compare}><FileDiff aria-hidden="true" /></Button>}{systemTools}</>} title={doc ? doc.name : undefined} right={<div className="viewer-tools" role="group" aria-label="보기 도구" id="viewer-tools" />}>
       {nav}
     </WindowTitleBar>}>
-    <MobileOnly><ViewerPanels doc={doc} siblings={siblings} onSystem={(action) => doc && void system(doc.path, action)}
+    <MobileOnly><ViewerPanels doc={doc} siblings={siblings} onCompare={compare} onSystem={(action) => doc && void system(doc.path, action)}
       onCopy={(value) => void navigator.clipboard.writeText(value).then(() => say("경로를 복사했습니다."), () => say("클립보드에 복사하지 못했습니다.", "error"))}
       facts={doc ? [["종류", doc.kind === "image" ? "그림" : doc.kind === "pdf" ? "PDF" : codeLanguage(doc.name)?.label ?? "글"], ["크기", doc.size !== null ? formatSize(doc.size) : "알 수 없음"], ["고친 때", formatDate(doc.modified) || "알 수 없음"]] : []} /></MobileOnly>
     <div ref={bodyRef} className="viewer-stage" tabIndex={0} aria-label={doc ? `${doc.name} 내용` : "뷰어"} onKeyDown={onKey} data-kind={doc?.kind ?? "empty"}>
@@ -121,7 +124,7 @@ type TextMode = "rich" | "source";
 type Ask = { kind: "discard"; proceed: () => void } | { kind: "conflict" } | null;
 
 function TextView({ doc, say }: { doc: ViewerDoc; say: (text: string, tone?: "info" | "error") => void }) {
-  const mobile = useMobileApp() !== null;
+  const mobile = useMobileApp() !== null, client = useQueryClient();
   const content = useRef<HTMLDivElement>(null);
   const markdown = extensionOf(doc.name) === "md" || extensionOf(doc.name) === "markdown";
   const language = codeLanguage(doc.name);
@@ -183,6 +186,7 @@ function TextView({ doc, say }: { doc: ViewerDoc; say: (text: string, tone?: "in
     try {
       const result = await saveTextFile(doc.path, bytes, overwrite ? null : state.modified ?? null);
       setState((now) => ({ ...now, text: written, modified: result.modified, size: result.size }));
+      void client.invalidateQueries({ queryKey: ["git", "status"] });
       say("저장했습니다.");
     } catch (error) {
       if (error instanceof SaveError && error.code === "FILE_CHANGED") setAsk({ kind: "conflict" });

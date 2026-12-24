@@ -46,9 +46,11 @@ describe("Git 읽기 API", () => {
   test("폴더마다 저장소를 찾는다", async () => {
     await made("작업/둘", { "b.txt": "1\n" }); mkdirSync(at("작업/그냥")); mkdirSync(at("빈 곳"));
     const folders = [at("작업/하나/src"), at("작업/하나/src/a.ts"), at("작업"), at("빈 곳"), at("없는 곳"), at("작업")];
-    const { status, body } = await json<{ items: { path: string; repos: GitRepo[] }[] }>(ask("repos", { body: { paths: folders } }));
+    const { status, body } = await json<{ items: { path: string; inside: boolean; repos: GitRepo[] }[] }>(ask("repos", { body: { paths: folders } }));
     expect(status).toBe(200); expect(body.items.map((item) => item.path)).toEqual(folders);
     expect(body.items.map((item) => item.repos.map((repo) => repo.path))).toEqual([[one], [one], [at("작업/둘"), one], [], [], [at("작업/둘"), one]]);
+    // 저장소 안의 폴더인지, 저장소가 든 폴더인지 가린다.
+    expect(body.items.map((item) => item.inside)).toEqual([true, true, false, false, false, false]);
     expect(body.items[0]!.repos[0]).toMatchObject({ name: "하나", branch: "main", state: null, head: expect.stringMatching(/^[0-9a-f]{40}$/) });
     expect((await json<GitRepo>(ask(`repo?path=${q(at("작업/하나/src"))}`))).body).toEqual(body.items[0]!.repos[0]!);
   }, SLOW);

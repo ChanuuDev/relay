@@ -9,7 +9,7 @@ import { cli, env, ready, record, useRelayServer } from "./web-helpers";
 useRelayServer();
 
 /** 앱 창(바탕화면 밖 별도 창)으로 띄울 수 있는 앱. */
-const POPOUT: AppId[] = ["sessions", "activity", "office", "notes", "blueprint", "chat", "messenger", "bots", "inventory", "tasks", "board", "calendar", "files", "viewer", "calculator", "settings"];
+const POPOUT: AppId[] = ["sessions", "activity", "office", "notes", "blueprint", "chat", "messenger", "bots", "inventory", "tasks", "board", "calendar", "files", "git", "viewer", "calculator", "settings"];
 const dock = (id: AppId) => `.dock-item[aria-label="${APPS[id].title}"]`;
 const win = (id: AppId) => `.window[data-window="${id}"]`;
 

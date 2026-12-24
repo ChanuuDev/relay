@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, Ellipsis, FolderOpen, LoaderCircle, Monitor, RefreshCw, Search, X } from "lucide-react";
 import { useSpaces, type ChatSpace } from "../../lib/chat-spaces";
+import { openApp } from "../../lib/app-intent";
 import { openLocalFolder } from "../../lib/chat-open";
+import { marksOf, pathKey, useGitGlance } from "../../lib/git";
+import { CHANGES } from "../../lib/git-rows";
 import { useSpaceFolder } from "../../lib/pcs";
 import {
   barePath, createFolder, fileType, getJson, listUrl, parentOf, sortEntries, systemLinked, useFiles, viewerKind,
@@ -15,6 +18,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import type { TreeEntry } from "./chat-attach";
 import { useFileActions } from "./files-actions";
 import { RenameField } from "./files-rename-field";
+import { useSeen } from "./git-links";
 
 type Menu = { entry: FileEntry | null; left: number; top: number; anchor: HTMLElement; closing?: boolean };
 
@@ -135,6 +139,7 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
     queryFn: ({ signal }) => getJson<Places>("/api/v1/files/places", signal) });
   const actions = useFileActions(places.data?.platform, () => tree.current?.focus({ preventScroll: true }));
   const { busy, say } = actions;
+  const { repo, status, refresh } = useGitGlance(root, useSeen("chat")), marks = useMemo(() => status && marksOf(status), [status]);
   const search = text.trim();
   useEffect(() => {
     const timer = setTimeout(() => setQuery(search), 220);
@@ -192,6 +197,7 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
       item("download", "내려받기", () => actions.download(path));
     }
     if (linked) item("reveal", "탐색기에서 보기", () => actions.system(path, "reveal"));
+    if (repo && (!entry || marks?.changed.has(pathKey(path)))) item("changes", "변경 보기", () => void openApp("git", { path: repo.path, ...(entry ? { file: path } : {}) }));
     list.push({ kind: "separator", id: "edit" });
     if (entry) {
       item("cut", "잘라내기", () => actions.cutOrCopy([entry], "cut"), busy);
@@ -242,7 +248,9 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
       return true;
     }} />;
     const branch = folder && !hit && !entry.link;
-    const button = <button type="button" key={path} className="chat-file-row" {...dragProps(entry)} aria-label={name} data-tooltip={barePath(path)}
+    const change = folder ? undefined : marks?.changed.get(pathKey(path))?.change, inside = folder && Boolean(marks?.folders.has(pathKey(path)) || marks?.changed.has(pathKey(path)));
+    const button = <button type="button" key={path} className="chat-file-row" {...dragProps(entry)} aria-label={change ? `${name}, ${CHANGES[change][1]}` : name} data-tooltip={barePath(path)}
+      data-change={change} aria-description={inside ? "바뀐 파일이 들어 있음" : undefined}
       data-selected={selected === path || undefined} data-cut={clipboard?.mode === "cut" && clipboard.paths.includes(path) || undefined}
       onContextMenu={(event) => showMenu(event, entry)} onClick={() => {
         setSelected(path);
@@ -253,6 +261,7 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
       {branch ? <ChevronRight className="chat-file-chevron" /> : <span className="chat-file-chevron" />}
       <Icon className="files-icon" data-tone={type.tone} />
       <span className="chat-file-name">{name}{location && <small>{location}</small>}</span>
+      {change ? <span key={change} className="chat-file-mark" aria-hidden="true">{CHANGES[change][0]}</span> : inside && <span className="chat-file-mark" data-inside="" aria-hidden="true" />}
     </button>;
     if (!branch) return button;
     return <Collapsible key={path} open={opened} onOpenChange={() => toggle(path)}>
@@ -279,6 +288,7 @@ function WorkspaceTree({ root, onTreeDrag }: DragProps & { root: string }) {
         <button type="button" className="chat-icon-button" aria-label="파일 새로 고침" data-tooltip="새로 고침" onClick={() => {
           if (search && search === query) void results.refetch();
           else void client.invalidateQueries({ queryKey: ["files", "list"], predicate: ({ queryKey }) => expanded.has(String(queryKey[2])) });
+          refresh();
         }}><RefreshCw /></button>
         <button type="button" className="chat-icon-button" aria-label="작업 폴더 메뉴" aria-haspopup="menu" data-tooltip="작업 폴더 메뉴" onClick={(event) => showMenu(event, null)}><Ellipsis /></button>
       </div>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type CSSProperties } from "react";
 import { useGSAP } from "@gsap/react";
-import { ArrowLeft, ArrowUpRight, CalendarDays, Clock3, Copy, FileText, Folder, GitBranch, GitCommitHorizontal, Hash, LogOut, Pin, RotateCcw, Terminal } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CalendarDays, Clock3, Copy, FileText, Folder, FolderGit2, GitBranch, GitCommitHorizontal, Hash, LogOut, Pin, RotateCcw, Terminal } from "lucide-react";
 import type { ChainNode, Session } from "../../session/session.types";
 import type { BriefSession, ChainData, DetailData, HistoryData, ListData, QueryResult } from "../lib/queries";
 import { listLocation } from "../lib/store";
@@ -17,6 +17,7 @@ import { NativeSelect, NativeSelectOption } from "./ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { Separator } from "./ui/separator";
 import { FlipList } from "./transitions";
+import { useSessionRepo } from "./apps/git-links";
 import { CopyButton, ErrorNotice, Loading, NavLink, Pager, SessionLink } from "./session-common";
 import { SummaryText } from "./summary-text";
 import type { MenuEntry } from "./desktop/menu";
@@ -168,6 +169,7 @@ export function Relation({ session }: { session: BriefSession }) {
 }
 
 function SessionMetadata({ session: s, copy, resume }: { session: Session; copy: (value: string) => void; resume: string | null }) {
+  const openRepo = useSessionRepo(s);
   // C4 세션 식별자 펼침.
   const reveal = (event: { currentTarget: HTMLDetailsElement }) => {
     if (event.currentTarget.open) staggerIn(event.currentTarget.querySelectorAll(":scope > *:not(summary)"), { y: 4, duration: "fast", step: "tight" });
@@ -176,7 +178,7 @@ function SessionMetadata({ session: s, copy, resume }: { session: Session; copy:
     <div><span>작업 상태</span><strong data-testid="session-status">{statusLabel(s.status)}{s.pinned ? " · 고정" : ""}</strong></div>
     <div><span><GitCommitHorizontal />Git</span><strong data-testid="session-git" data-tooltip={s.git ? `읽은 시각 ${timestamp(s.git.at)}` : undefined}>{gitLabel(s.git)}</strong></div>
     <div><span>컨텍스트 압축</span><strong data-testid="session-compaction" data-tooltip={s.compaction ? "압축 전 대화의 세부는 기록에 없을 수 있습니다." : undefined}>{compactionLabel(s.compaction)}</strong></div></div>
-    <div className="path-block"><span><Folder />작업 경로</span><code>{s.workingDirectory}</code></div>
+    <div className="path-block"><span><Folder />작업 경로{openRepo && <Button type="button" variant="ghost" size="xs" onClick={openRepo}><FolderGit2 />Git으로 열기</Button>}</span><code>{s.workingDirectory}</code></div>
     <div className="time-grid"><div><CalendarDays /><span>최초 기록</span><time data-tooltip={s.createdAt}>{timestamp(s.createdAt)}</time></div><div><Clock3 /><span>마지막 갱신</span><time data-tooltip={s.updatedAt}>{timestamp(s.updatedAt)}</time></div><div><LogOut /><span>세션 종료</span><time data-tooltip={s.endedAt ?? "종료 기록 없음"} data-testid="session-end">{endLabel(s)}</time></div></div>
     {resume && <div className="path-block resume-block"><span><RotateCcw />원본 세션 재개</span><code data-testid="resume-command">{resume}</code></div>}
     <details className="technical-details" onToggle={reveal}><summary><Hash />세션 식별자</summary><dl><dt>Agent Session ID</dt><dd>{s.providerSessionId}</dd></dl><CopyButton value={s.providerSessionId} copy={copy} label="Agent Session ID만 복사" /><dl><dt>Relay 내부 ID</dt><dd>{s.id}</dd></dl></details></div>;

@@ -17,12 +17,15 @@ import { DesktopMenu, type MenuEntry } from "../desktop/menu";
 import { SplitView } from "../desktop/split-view";
 import { RenameField, type RenameEntry } from "./files-rename-field";
 import { FilesTree, favoritesOf, PLACE_ICONS, type Favorite, type TreeTarget } from "./files-tree";
+import { useSeen } from "./git-links";
 import { useDesktop } from "../../lib/desktop-store";
 import {
   barePath, COLUMN_MIN, contentUrl, systemLinked, createFolder, driveName, fileType, formatDate, formatSize, getJson, listUrl, parentOf, peerPath, peerRef, readTextPreview, sortEntries,
   TEXT_PREVIEW_BYTES, useFiles, viewerKind, type Drive, type FileEntry, type Listing, type Location, type PasteMode, type Places, type SortKey, type ColumnKey, type ColumnWidths,
 } from "../../lib/files";
+import { openApp } from "../../lib/app-intent";
 import { browserMode } from "../../lib/browser-mode";
+import { changeAt, insideRepo, samePath, useGit, useGitGlance, useReposAt } from "../../lib/git";
 import { usePcs } from "../../lib/pcs";
 import { openPanel } from "../../mobile/nav";
 import { FilesInfo, folderTitle } from "../../mobile/screens/small-apps";
@@ -99,6 +102,11 @@ export function FilesWindow() {
   const favorites = favoritesOf(favoritePaths, places.data);
   const favoriteList = favorites.map((favorite) => favorite.path);
   const isFavorite = (target: string) => favoriteList.some((path) => path.toLowerCase() === target.toLowerCase());
+  // 저장소 안의 폴더이거나 저장소인 폴더에서만 Git으로 여는 항목을 보인다. 왼쪽 트리의 먼 폴더는 최근에 연 저장소로 안다.
+  const seen = useSeen("files"), place = useReposAt(location, seen).data, { status: changes } = useGitGlance(location, seen), recentRepos = useGit((state) => state.recent);
+  const under = (folder: string, target: string) => samePath(folder, target) || insideRepo(folder, target) !== null;
+  const gitEntry = (target: string): MenuEntry[] => ((location !== null && place?.inside && under(location, target)) || [...(place?.repos ?? []), ...recentRepos].some(({ path }) => under(path, target))
+    ? [{ kind: "item", id: "git", label: "Git으로 열기", onSelect: () => void openApp("git", { path: target }) }] : []);
 
   // 왼쪽 트리는 Windows 탐색기처럼 지금 폴더까지 `이 PC` 아래를 펼친다.
   useEffect(() => {
@@ -186,6 +194,7 @@ export function FilesWindow() {
       ] : []),
       { kind: "separator", id: "sep" },
       { kind: "item", id: "explorer", label: "탐색기에서 열기", onSelect: () => void system(target, "open") },
+      ...gitEntry(target),
       { kind: "item", id: "copy", label: "경로 복사", onSelect: () => void copyPath(target) },
       { kind: "separator", id: "sep2" }, collapse,
     ];
@@ -208,7 +217,8 @@ export function FilesWindow() {
       return [
         { kind: "item", id: "open", label: entry.kind === "directory" ? "열기" : viewer ? "뷰어로 열기" : !systemLinked(entry.path) ? "내려받기" : "기본 앱으로 열기", onSelect: () => openEntry(entry) },
         ...(viewer ? [{ kind: "item" as const, id: "system", label: "기본 앱으로 열기", onSelect: () => void system(entry.path, "open") }] : []),
-        ...(entry.kind === "directory" ? [favoriteEntry(entry.path)] : []),
+        ...(entry.kind === "directory" ? [favoriteEntry(entry.path), ...gitEntry(entry.path)] : []),
+        ...(changes && changeAt(changes, entry.path) ? [{ kind: "item" as const, id: "changes", label: "변경 보기", onSelect: () => void openApp("git", { path: changes.repo.path, file: entry.path }) }] : []),
         { kind: "item", id: "reveal", label: "탐색기에서 보기", onSelect: () => void system(entry.path, "reveal") },
         ...(entry.kind === "file" ? [{ kind: "item" as const, id: "download", label: "내려받기", onSelect: () => download(entry.path) }] : []),
         // 손가락에는 Ctrl+클릭이 없어, 여기서 켜고 그다음부터는 누르는 대로 더하고 뺀다.
@@ -227,7 +237,7 @@ export function FilesWindow() {
     return [
       { kind: "item", id: "refresh", label: "새로 고침", onSelect: refresh },
       ...(location !== null ? [{ kind: "item" as const, id: "new-folder", label: "새 폴더", disabled: busy, onSelect: () => void newFolder() },
-        pasteEntry(location), { kind: "item" as const, id: "explorer", label: "탐색기에서 이 폴더 열기", onSelect: () => void system(location, "open") }, favoriteEntry(location)] : []),
+        pasteEntry(location), { kind: "item" as const, id: "explorer", label: "탐색기에서 이 폴더 열기", onSelect: () => void system(location, "open") }, ...gitEntry(location), favoriteEntry(location)] : []),
       { kind: "separator", id: "sep" },
       { kind: "radio", id: "list", label: "목록 보기", checked: view === "list", onSelect: () => setView("list") },
       { kind: "radio", id: "grid", label: "아이콘 보기", checked: view === "grid", onSelect: () => setView("grid") },

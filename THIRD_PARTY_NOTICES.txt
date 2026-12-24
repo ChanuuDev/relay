@@ -1,7 +1,8 @@
 Relay에 들어 있는 다른 프로젝트의 코드
 
-Relay의 Git 앱은 아래 오픈소스를 고쳐 쓴다. 고친 내용은 저장소의 src/vendor/README.md에 있다.
-이 프로젝트들과 JetBrains는 Relay를 만들거나 보증하지 않았다.
+Relay의 Git 앱에는 아래 오픈소스의 코드가 들어 있습니다. ide-diff와 GitNut, CodeMirror의 style-mod는 고쳐서 씁니다.
+고친 내용은 저장소의 src/vendor/README.md에 적어 두었습니다.
+이 프로젝트들과 JetBrains는 Relay를 만들거나 보증하지 않았습니다.
 
 1. ide-diff — 비교 엔진과 비교·병합 화면 (Apache License 2.0)
    https://github.com/akmalyf/ide-diff

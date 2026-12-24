@@ -66,9 +66,10 @@ export function useFileActions(platform: Places["platform"] | undefined, restore
     if (items.length > BATCH_MAX) { say(`한 번에 ${BATCH_MAX}개까지만 삭제할 수 있습니다.`, "error"); return; }
     setRemoving(items);
   }
-  /** 폴더 목록 캐시를 버린다. 붙여넣기·삭제 뒤 바뀐 폴더와 그 상위(트리의 하위 폴더 수)를 다시 읽는다. */
+  /** 폴더 목록 캐시를 버린다. 붙여넣기·삭제 뒤 바뀐 폴더와 그 상위(트리의 하위 폴더 수)를 다시 읽는다. 보이고 있는 Git 변경도 함께 읽는다. */
   const invalidate = (...folders: (string | null)[]) => {
     void queryClient.invalidateQueries({ queryKey: ["files", "search"] });
+    void queryClient.invalidateQueries({ queryKey: ["git", "status"] });
     for (const folder of folders) if (folder) void queryClient.invalidateQueries({ queryKey: ["files", "list", folder] });
   };
   async function paste(destination: string) {
@@ -113,7 +114,7 @@ export function useFileActions(platform: Places["platform"] | undefined, restore
       const result = await renameItem(entry.path, name);
       useFiles.getState().followRename(result.from, result.to);
       await queryClient.invalidateQueries({ queryKey: ["files", "list", parentOf(entry.path)] });
-      void queryClient.invalidateQueries({ queryKey: ["files", "search"] });
+      invalidate();
       return result.to;
     } catch (error) { say(error instanceof Error ? error.message : "이름을 바꾸지 못했습니다.", "error"); return null; }
   }

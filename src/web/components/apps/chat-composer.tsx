@@ -31,12 +31,16 @@ const dropped = new Map(left.flatMap(([key, { paths }]) => paths ? [[key, paths]
 const keep = (key: string) => touchDraft(key, () => ({ text: drafts.get(key) ?? "", files: useComposer.getState().attached[key] ?? [], links: [...(mentions.get(key) ?? [])], paths: dropped.get(key) }));
 
 const NONE: ChatAttachment[] = [];
-export function prefillRequest(bot: string, request: string) {
-  const key = "draft:native:" + bot;
-  drafts.set(key, [drafts.get(key), request].filter(Boolean).join("\n\n"));
+/** 적어 둔 글의 끝에 덧붙인다. kind를 주면 덧붙인 글이 경로라는 뜻이고, 입력창에는 아이콘과 이름으로 보인다. */
+function addToDraft(key: string, text: string, kind?: DroppedPath["kind"]) {
+  const before = drafts.get(key), start = before ? before.length + 2 : 0;
+  drafts.set(key, before ? `${before}\n\n${text}` : text);
+  if (kind) dropped.set(key, [...(dropped.get(key) ?? []), { start, end: start + text.length, kind }]);
   keep(key);
   window.dispatchEvent(new CustomEvent("relay-chat-draft", { detail: key }));
 }
+export const prefillRequest = (bot: string, request: string) => addToDraft("draft:native:" + bot, request);
+export const addPath = (key: string, path: string) => addToDraft(key, path, "file");
 
 type ComposerState = {
   /** 채팅마다 아직 보내지 않은 첨부. */

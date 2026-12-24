@@ -118,6 +118,7 @@
 .git-row-name { flex: 0 1 auto; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
 .git-row-name > s { color: var(--muted-foreground); }
 .git-row[data-change="deleted"] .git-row-name { color: var(--muted-foreground); text-decoration: line-through; }
+.git-row-file > :is(.git-row-name, .git-row-folder) { align-self: baseline; }
 .git-row-folder { flex: 1 1 0; min-width: 0; font-size: var(--fs-11); line-height: 1.5; color: var(--muted-foreground); }
 .git-row-mark { flex: none; width: 14px; text-align: center; font-size: var(--fs-11); font-weight: 700; color: var(--status-working); }
 .git-row:is([data-change="added"], [data-change="untracked"]) .git-row-mark { color: var(--status-done); }
@@ -176,8 +177,20 @@
 .git-picture > span > svg { width: 26px; height: 26px; stroke-width: 1.4px; }
 @container git-file (width < 520px) { .git-pictures { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
 
+/* 다른 앱에 놓는 단추 */
+.git-link { animation: git-in .16s ease-out; }
+.chat-changes { display: flex; align-items: center; gap: 5px; height: 26px; flex-shrink: 0; margin-right: 2px; padding: 0 8px; border: none; border-radius: 8px; background: transparent;
+  color: var(--glass-text-muted); font-size: var(--fs-12); font-weight: 500; line-height: 1; white-space: nowrap; transition: background-color .15s ease-out, color .15s ease-out; animation: git-in .16s ease-out; }
+.chat-changes:hover { background: var(--glass-control-hover); color: var(--foreground); }
+.chat-changes > svg { flex: none; width: 14px; height: 14px; }
+/* 수는 너비가 열리고 닫히며 드나들고, 달라지면 새 수가 잠깐 나타난다. */
+.chat-changes > b { display: grid; grid-template-columns: 0fr; margin-left: -5px; opacity: 0; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--foreground); transition: grid-template-columns .2s ease-out, margin-left .2s ease-out, opacity .2s ease-out; }
+.chat-changes > b[data-on] { grid-template-columns: 1fr; margin-left: 0; opacity: 1; }
+.chat-changes > b > span { min-width: 0; overflow: hidden; animation: git-in .2s ease-out; }
+@container chat (max-width: 44em) { .chat-changes > span { display: none; } }
+
 @media (prefers-reduced-motion: reduce) {
-  .git-chip, .git-menu, .git-menu[data-state="closed"], .git-place, .git-start, .git-notice, .git-layout, .git-pictures, .git-picture > img, .git-chip[data-kind="bots"] > i { animation: none; }
+  .git-link, .chat-changes, .chat-changes > b > span, .git-chip, .git-menu, .git-menu[data-state="closed"], .git-place, .git-start, .git-notice, .git-layout, .git-pictures, .git-picture > img, .git-chip[data-kind="bots"] > i { animation: none; }
   .git-wait { animation-duration: 0s; }
-  .git-chip > .git-chip-open, .git-row-head > svg:first-child, .git-place-open, .git-place-drop { transition: none; }
+  .chat-changes, .chat-changes > b, .git-chip > .git-chip-open, .git-row-head > svg:first-child, .git-place-open, .git-place-drop { transition: none; }
 }

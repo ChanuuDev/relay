@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { create } from "zustand";
 import type { GitContent, GitFile, GitRepo, GitState as Unfinished, GitStatus } from "@relay/core";
@@ -33,6 +33,8 @@ interface GitState extends Prefs {
   place: string | null;
   /** 저장소가 정해지면 고를 파일의 절대 경로 */
   wanted: string | null;
+  /** 다른 앱이 마지막으로 연 때. 그보다 먼저 읽은 목록에 wanted가 없으면 새로 읽을 때까지 기다린다. */
+  asked: number;
   /** 고른 파일(저장소 안의 경로) */
   file: string | null;
   open(intent: Intents["git"]): void;
@@ -72,8 +74,13 @@ export const useGit = create<GitState>((set, get) => {
     try { localStorage.setItem(KEY, JSON.stringify({ repo, look, phoneWrap, folders, recent } satisfies Prefs)); } catch { /* 기억하지 못해도 화면은 동작한다. */ }
   };
   return {
-    ...loadPrefs(), place: null, wanted: null, file: null,
-    open: ({ path, file }) => set({ place: path, wanted: file ?? null }),
+    ...loadPrefs(), place: null, wanted: null, asked: 0, file: null,
+    open: ({ path, file }) => {
+      const { repo, recent, choose } = get(), known = [repo, ...recent].find((item) => item !== null && samePath(item.path, path));
+      set({ wanted: file ?? null, asked: Date.now() });
+      // 아는 저장소는 다시 찾지 않는다. 보던 저장소면 보던 비교도 그대로 남는다.
+      if (known) choose(known); else set({ place: path });
+    },
     choose: (repo) => {
       const { path, name } = repo, { repo: now, file, recent } = get();
       keep({ repo: { path, name }, place: null, file: samePath(now?.path ?? "", path) ? file : null, recent: [{ path, name }, ...recent.filter((item) => !samePath(item.path, path))].slice(0, MAX_RECENT) });
@@ -104,8 +111,9 @@ export const sameGitStep = (from: string, to: string) => from.includes("\n") && 
 // ── 경로 ──
 
 const flat = (path: string) => path.replaceAll("\\", "/").replace(/\/+$/, "");
-/** Windows의 경로는 글자의 크기와 나누는 표시가 달라도 같은 곳이다. */
-export const samePath = (a: string, b: string) => flat(a).toLowerCase() === flat(b).toLowerCase();
+/** 견줄 때 쓰는 꼴. Windows의 경로는 글자의 크기와 나누는 표시가 달라도 같은 곳이다. */
+export const pathKey = (path: string) => flat(path).toLowerCase();
+export const samePath = (a: string, b: string) => pathKey(a) === pathKey(b);
 /** 저장소 안의 경로. 밖이면 null이다. */
 export function insideRepo(repo: string, target: string): string | null {
   const root = flat(repo), at = flat(target);
@@ -115,6 +123,21 @@ export function insideRepo(repo: string, target: string): string | null {
 export function fileAt(repo: string, file: string): string {
   const back = barePath(repo).includes("\\");
   return `${repo.replace(/[\\/]+$/, "")}${back ? "\\" : "/"}${back ? file.replaceAll("/", "\\") : file}`;
+}
+/** 이 절대 경로의 파일이 바뀌었으면 그 파일. */
+export function changeAt(status: GitStatus | null, path: string): GitFile | null {
+  const inner = status && insideRepo(status.repo.path, path);
+  return inner ? status.files.find((item) => samePath(item.file, inner)) ?? null : null;
+}
+/** 파일 나무에 칠할 표시: 바뀐 파일과, 바뀐 파일이 든 폴더. pathKey로 찾는다. */
+export function marksOf({ repo, files }: GitStatus) {
+  const root = pathKey(repo.path), changed = new Map<string, GitFile>(), folders = new Set<string>();
+  for (const file of files) {
+    let at = `${root}/${pathKey(file.file)}`;
+    changed.set(at, file);
+    while ((at = at.slice(0, at.lastIndexOf("/"))).length > root.length && !folders.has(at)) folders.add(at);
+  }
+  return { changed, folders };
 }
 /** 하다가 멈춘 일 */
 export const UNFINISHED: Record<Unfinished, string> = { merge: "합치는 중", rebase: "리베이스 중", "cherry-pick": "커밋을 가져오는 중", revert: "커밋을 되돌리는 중" };
@@ -159,11 +182,12 @@ async function readStatus(repo: string, signal: AbortSignal): Promise<GitStatus>
 const COMMON = { retry: false, networkMode: "always" } as const;
 
 /** 저장소의 변경 목록. live인 동안 되풀이해 읽는다. 큰 저장소일수록 뜸하게 묻는다. */
-export const useGitStatus = (repo: string | null, live: boolean) => useQuery<GitStatus>({
-  ...COMMON, queryKey: ["git", "status", repo], enabled: repo !== null && live, gcTime: 60_000, refetchOnWindowFocus: "always",
-  refetchInterval: ({ state }) => (state.error ? 10_000 : Math.max(repo && peerPath(repo) ? 5_000 : 3_000, (state.data?.took ?? 0) * 10)),
-  queryFn: ({ signal }) => readStatus(repo!, signal),
+const statusQuery = (repo: string | null, live: boolean, every: number) => ({
+  ...COMMON, queryKey: ["git", "status", repo], enabled: repo !== null && live, gcTime: 60_000,
+  refetchInterval: ({ state }: { state: { data: GitStatus | undefined; error: Error | null } }) => Math.max(every, state.error ? 10_000 : (state.data?.took ?? 0) * 10),
+  queryFn: ({ signal }: { signal: AbortSignal }) => readStatus(repo!, signal),
 });
+export const useGitStatus = (repo: string | null, live: boolean) => useQuery<GitStatus>({ ...statusQuery(repo, live, repo && peerPath(repo) ? 5_000 : 3_000), refetchOnWindowFocus: "always" });
 
 /** 고른 파일의 두 글. 파일이나 지금 커밋이 바뀐 때만 다시 읽고, 읽는 동안에는 같은 파일의 앞 글을 그대로 둔다. */
 export const useGitContent = (repo: string, file: GitFile | null, head: string | null) => useQuery({
@@ -174,10 +198,23 @@ export const useGitContent = (repo: string, file: GitFile | null, head: string |
 
 const reposQuery = (paths: string[]) => ({
   ...COMMON, queryKey: ["git", "repos", ...paths], enabled: paths.length > 0, staleTime: 30_000, refetchOnWindowFocus: false,
-  queryFn: async ({ signal }: { signal: AbortSignal }) => (await (await ask(`${API}repos`, { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paths }) })).json() as { items: { path: string; repos: GitRepo[] }[] }).items,
+  queryFn: async ({ signal }: { signal: AbortSignal }) => (await (await ask(`${API}repos`, { method: "POST", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ paths }) })).json() as { items: { path: string; inside: boolean; repos: GitRepo[] }[] }).items,
 });
-/** 폴더에 든 저장소. 폴더가 저장소 안이면 그 저장소, 아니면 바로 아래에 있는 저장소들이다. */
-export const useReposAt = (path: string) => useQuery({ ...reposQuery([path]), select: (items) => items[0]?.repos ?? [] });
+/** 폴더에 든 저장소. 폴더가 저장소 안이면(inside) 그 저장소, 아니면 바로 아래에 있는 저장소들이다. 서버에 올린 파일(remote:)은 PC의 폴더가 아니므로 묻지 않는다. */
+export function useReposAt(path: string | null, live = true) {
+  const query = reposQuery(path === null || path.startsWith("remote:") ? [] : [path]);
+  return useQuery({ ...query, enabled: query.enabled && live, select: (items) => items[0] });
+}
+
+/** 다른 앱이 곁눈으로 보는 변경. 폴더가 저장소 안이면 그 저장소와 변경 목록을 준다. 목록은 Git 창과 함께 쓴다.
+ *  보기 시작할 때와 reading인 동안 30초마다 읽고, 방금 읽은 것이 있으면 그것을 쓴다. */
+export function useGitGlance(folder: string | null, live: boolean, reading = live) {
+  const place = useReposAt(folder, live).data, repo = place?.inside ? place.repos[0] ?? null : null, path = repo?.path ?? null;
+  const { data, refetch } = useQuery<GitStatus>({ ...statusQuery(path, reading, 30_000), staleTime: ({ state }) => Math.max(5_000, (state.data?.took ?? 0) * 10) });
+  /** 바뀌었을 것을 알 때(봇의 차례가 끝났을 때) 기다리지 않고 읽는다. */
+  const refresh = useCallback(() => { if (path !== null && reading) void refetch({ cancelRefetch: false }); }, [path, reading, refetch]);
+  return { repo, status: data ?? null, refresh };
+}
 
 const pcOf = (path: string) => peerPath(path)?.device ?? "";
 /** 여러 폴더에 든 저장소. PC마다 따로 물어, 한 PC가 꺼져 있어도 나머지는 보인다. */

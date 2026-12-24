@@ -33,6 +33,15 @@
 .chat-file-children { margin-left: 10px; padding-left: 4px; border-left: 1px solid var(--border); }
 .chat-file-name, .chat-file-name small { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-file-name small { font-size: var(--fs-11); color: var(--muted-foreground); }
+/* 저장소의 바뀐 파일. 글자(M·A·?)를 함께 두어 색만으로 구분하지 않고, 바뀐 파일이 든 폴더에는 점을 찍는다. */
+.chat-file-row[data-change] { --change: var(--status-working); }
+.chat-file-row:is([data-change="added"], [data-change="untracked"]) { --change: var(--status-done); }
+.chat-file-row[data-change="renamed"] { --change: var(--tone-video); }
+.chat-file-row[data-change="conflict"] { --change: var(--destructive); }
+.chat-file-row .chat-file-name { transition: color .2s ease-out; }
+.chat-file-row[data-change] .chat-file-name { color: color-mix(in srgb, var(--change) 72%, var(--foreground)); }
+.chat-file-mark { flex: none; width: 14px; margin-left: auto; font-size: var(--fs-11); font-weight: 700; text-align: center; color: var(--change); animation: git-in .2s ease-out; }
+.chat-file-mark[data-inside]::before { content: ""; display: block; width: 6px; height: 6px; margin: 0 auto; border-radius: 50%; background: var(--status-working); opacity: .75; }
 .chat-files-message { padding: 9px 12px; font-size: var(--fs-12); color: var(--muted-foreground); overflow-wrap: anywhere; }
 .chat-files-message button { display: block; margin-top: 5px; color: var(--primary); }
 .chat-files-spin { display: inline-block; width: 14px; height: 14px; vertical-align: middle; margin-right: 6px; animation: browser-spin .9s linear infinite; }
@@ -49,6 +58,6 @@
   .chat-files-panel .chat-files[data-state="closed"] { animation: chat-files-out .18s ease-in-out; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chat-files-spin { animation: none; }
-  .chat-file-chevron, .chat-file-row, .chat-files-handle::before, .chat-files-pc { transition: none; }
+  .chat-files-spin, .chat-file-mark { animation: none; }
+  .chat-file-chevron, .chat-file-row, .chat-file-row .chat-file-name, .chat-files-handle::before, .chat-files-pc { transition: none; }
 }

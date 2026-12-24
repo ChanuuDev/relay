@@ -42,7 +42,8 @@ function revision(value: string | undefined): string {
 }
 
 /** 폴더에서 보일 저장소. 폴더가 저장소에 들어 있으면 그 저장소, 아니면 바로 아래 폴더에 있는 저장소들이다. */
-async function reposIn(folder: string, signal: AbortSignal): Promise<GitRepo[]> {
+type Found = { /** 폴더가 저장소 안이다. repos는 그 저장소 하나다. */ inside: boolean; repos: GitRepo[] };
+async function reposIn(folder: string, signal: AbortSignal): Promise<Found> {
   const info = async (at: string): Promise<GitRepo | null> => {
     try { return await repoInfo(await open(at, signal), signal); } catch (error) {
       if (codeOf(error) === "GIT_MISSING") throw error;
@@ -51,10 +52,10 @@ async function reposIn(folder: string, signal: AbortSignal): Promise<GitRepo[]> 
     }
   };
   const own = await info(folder);
-  if (own) return [own];
+  if (own) return { inside: true, repos: [own] };
   const inner = await readdir(folder, { withFileTypes: true }).catch(() => []);
   const found = inner.filter((entry) => entry.isDirectory()).slice(0, LOOK).map((entry) => path.join(folder, entry.name)).filter((at) => existsSync(path.join(at, ".git"))).slice(0, SHOWN);
-  return (await Promise.all(found.map(info))).filter((repo) => repo !== null);
+  return { inside: false, repos: (await Promise.all(found.map(info))).filter((repo) => repo !== null) };
 }
 
 /** 돌고 있는 변경 목록. 여러 화면이 한꺼번에 물으면 git을 한 번만 띄우고 답을 나눠 쓴다. */
@@ -87,11 +88,11 @@ export async function serveGit(service: GitService, method: string, pathname: st
     only();
     const paths = (body as { paths?: unknown } | null)?.paths;
     if (!Array.isArray(paths) || paths.length > GIT_MAX_FOLDERS) throw wrong(`{ paths } 형식으로 폴더를 ${GIT_MAX_FOLDERS}개까지 보내세요.`);
-    const seen = new Map<string, Promise<GitRepo[]>>();
+    const seen = new Map<string, Promise<Found>>();
     const items = await Promise.all(paths.map(async (value: unknown) => {
-      const folder = localPath(value), repos = seen.get(folder) ?? reposIn(folder, signal);
-      seen.set(folder, repos);
-      return { path: folder, repos: await repos };
+      const folder = localPath(value), found = seen.get(folder) ?? reposIn(folder, signal);
+      seen.set(folder, found);
+      return { path: folder, ...await found };
     }));
     return { status: 200, body: { items } };
   }

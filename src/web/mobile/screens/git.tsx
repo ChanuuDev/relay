@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Copy, FileText, FolderGit2, FolderOpen, FolderTree, RefreshCw, Search, SquareArrowOutUpRight, type LucideIcon } from "lucide-react";
+import { Copy, FileText, FolderGit2, FolderOpen, FolderTree, MessageCircle, RefreshCw, Search, SquareArrowOutUpRight, type LucideIcon } from "lucide-react";
 import type { MenuEntry } from "../../components/desktop/menu";
 import { openApp } from "../../lib/app-intent";
 import { copyText } from "../../lib/feedback";
@@ -38,7 +38,7 @@ export function GitScreens({ list, compare }: { list: ReactNode; compare: ReactN
   </div>;
 }
 
-const ICONS: Record<string, LucideIcon> = { open: FileText, folder: FolderTree, reveal: SquareArrowOutUpRight, find: Search, "copy-path": Copy, "copy-inner": Copy };
+const ICONS: Record<string, LucideIcon> = { open: FileText, folder: FolderTree, reveal: SquareArrowOutUpRight, chat: MessageCircle, find: Search, "copy-path": Copy, "copy-inner": Copy };
 
 /** 고른 파일의 정보와 보기 설정, 할 수 있는 일. 항목은 데스크톱의 메뉴와 같다. */
 export function GitFileInfo({ icon, name, folder, facts, look, actions }: { icon: ReactNode; name: string; folder: string; facts: Array<[string, ReactNode]>; look: MenuEntry[]; actions: MenuEntry[] }) {

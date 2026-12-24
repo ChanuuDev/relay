@@ -1,9 +1,6 @@
-export type LauncherId = "sessions" | "activity" | "office" | "command" | "notes" | "blueprint" | "chat" | "messenger" | "bots" | "inventory" | "tasks" | "board" | "calendar" | "files" | "viewer" | "calculator" | "settings" | "youtube";
+export type LauncherId = "sessions" | "activity" | "office" | "command" | "notes" | "blueprint" | "chat" | "messenger" | "bots" | "inventory" | "tasks" | "board" | "calendar" | "files" | "git" | "viewer" | "calculator" | "settings" | "youtube";
 
-export type AppId = LauncherId | "sketch" | "git";
-
-/** 만드는 중인 Git 앱. 이 브라우저에서 켠 때만 보인다(localStorage "relay-try-git" = "1"). 첫 출시 때 이 값과 쓰는 곳을 지운다. */
-export const TRY_GIT = (() => { try { return localStorage.getItem("relay-try-git") === "1"; } catch { return false; } })();
+export type AppId = LauncherId | "sketch";
 
 export const MENU_BAR_HEIGHT = 28;
 /** 창이 비워 두는 화면 아래 높이. Dock 아래 여백 12 + 막대 안쪽 여백 7 + 가장 커진 아이콘 80 = 99에 5px를 더해, 커진 아이콘이 창을 덮지 않는다. */
@@ -17,7 +14,7 @@ export const MAX_Z = 50;
 export type Box = { x: number; y: number; w: number; h: number };
 export type AppDef = { id: AppId; title: string; min: { w: number; h: number }; box: (W: number, H: number) => Box };
 
-export const APP_IDS: AppId[] = ["sessions", "activity", "office", "command", "notes", "blueprint", "chat", "messenger", "bots", "inventory", "tasks", "board", "calendar", "files", ...(TRY_GIT ? ["git" as const] : []), "viewer", "calculator", "settings", "youtube"];
+export const APP_IDS: AppId[] = ["sessions", "activity", "office", "command", "notes", "blueprint", "chat", "messenger", "bots", "inventory", "tasks", "board", "calendar", "files", "git", "viewer", "calculator", "settings", "youtube"];
 
 /** 스케치는 열어 둔 동안에만 Dock과 창 목록에 나타난다. */
 export const WINDOW_IDS: AppId[] = [...APP_IDS, "sketch"];

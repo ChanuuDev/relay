@@ -11,6 +11,7 @@ import { ErrorNotice } from "../session-common";
 import { AccountSettings } from "./account-settings";
 import { AppearanceSettings } from "./appearance-settings";
 import { ConnectorSettings } from "./connector-settings";
+import { LicenseSettings } from "./license-settings";
 import { NotifySettings } from "./notify-settings";
 import { UpdateSettings } from "./update-settings";
 import { WriteReview } from "./write-review";
@@ -76,7 +77,7 @@ export function SettingsWindow({ health, healthError, connection }: {
     : <StorageInfo health={health} healthError={healthError} connection={connection} />;
   const accounts = <AccountSettings />, connectors = <ConnectorSettings />, notify = <NotifySettings />;
   if (mobile) return <Window id="settings"><MobileSettings health={health} connection={connection} connectionText={CONNECTION_LABEL[connection]}
-    parts={{ accounts, connectors, notify, wallpaper: <><WallpaperSettings />{windows}</>, command, storage: <><UpdateSettings health={health} />{storage}</> }} /></Window>;
+    parts={{ accounts, connectors, notify, wallpaper: <><WallpaperSettings />{windows}</>, command, storage: <><UpdateSettings health={health} />{storage}<LicenseSettings /></> }} /></Window>;
   return <Window id="settings" bodyClassName="settings-body material-chrome">
     <AppearanceSettings />
     {accounts}
@@ -88,6 +89,7 @@ export function SettingsWindow({ health, healthError, connection }: {
     <AppSettings />
     <UpdateSettings health={health} />
     {storage}
+    <LicenseSettings />
   </Window>;
 }
 

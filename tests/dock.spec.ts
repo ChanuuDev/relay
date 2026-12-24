@@ -20,7 +20,7 @@ async function openDock(page: Page, size = SIZE) {
     window.addEventListener("relay:os-notify", (event) => { event.preventDefault(); told.push({ what: "notify", detail: (event as CustomEvent).detail }); });
   });
   await page.goto(`${env.url}/dock`);
-  await expect(page.locator(".dock-item")).toHaveCount(17);
+  await expect(page.locator(".dock-item")).toHaveCount(18);
 }
 const told = (page: Page, what: string) => page.evaluate((name) => (window as unknown as { told: Told[] }).told.filter((item) => item.what === name).map((item) => item.detail), what);
 const lastShape = async (page: Page) => ((await told(page, "shape")) as Rect[][]).at(-1);
@@ -34,12 +34,12 @@ async function shot(page: Page, name: string) {
   await page.evaluate(() => { document.documentElement.style.background = ""; });
 }
 
-test("독바: 앱 16개와 Relay 단추를 놓고, 순서를 바꿔도 통합 화면에만 있는 앱은 자리를 지킨다", async ({ page }) => {
+test("독바: 앱 17개와 Relay 단추를 놓고, 순서를 바꿔도 통합 화면에만 있는 앱은 자리를 지킨다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await ready(page);
   const before = await labels(page);
-  expect(before).toHaveLength(18);
+  expect(before).toHaveLength(19);
   const hidden = ["명령", "YouTube"].filter((label) => before.includes(label));
   expect(hidden).toHaveLength(2);
 
@@ -231,7 +231,8 @@ test("독바: 정한 가장자리와 맞춤대로 붙고, 안쪽으로 커지며
     await page.waitForTimeout(500);
     // 커진 아이콘은 붙은 쪽에 그대로 닿아 있고, 이름표는 그 안쪽에 뜬다.
     const grown = (await icon(page, "채팅").boundingBox())!, tip = (await page.locator(".dock-tip").boundingBox())!;
-    expect(grown.width, side).toBeGreaterThan(70);
+    // 앱이 많으면 아이콘을 줄여 화면에 맞추므로, 쉬고 있을 때의 크기(막대에서 양쪽 여백 8px을 뺀 것)와 견준다.
+    expect(grown.width / ((upright ? bar.width : bar.height) - 16), side).toBeGreaterThan(1.5);
     if (side === "left") { expect(grown.x).toBeCloseTo(bar.x + 8, 0); expect(tip.x).toBeGreaterThan(grown.x + grown.width); }
     if (side === "right") { expect(grown.x + grown.width).toBeCloseTo(bar.x + bar.width - 8, 0); expect(tip.x + tip.width).toBeLessThan(grown.x); }
     if (side === "top") { expect(grown.y).toBeCloseTo(bar.y + 8, 0); expect(tip.y).toBeGreaterThan(grown.y + grown.height); }
@@ -265,7 +266,7 @@ test("독바: 정한 가장자리와 맞춤대로 붙고, 안쪽으로 커지며
 test("독바: 모양 설정을 따르고 다음에 열 때도 그 모양으로 시작한다", async ({ page }) => {
   await openDock(page);
   await setLook(page, { size: 36, magnify: 100, fill: 40, labels: false, dots: false, hidden: ["files"] }, { open: ["chat"] });
-  await expect(page.locator(".dock-item")).toHaveCount(15);
+  await expect(page.locator(".dock-item")).toHaveCount(17);
   await expect(icon(page, "파일 탐색기")).toHaveCount(0);
   await icon(page, "채팅").hover();
   await page.waitForTimeout(400);
@@ -274,7 +275,7 @@ test("독바: 모양 설정을 따르고 다음에 열 때도 그 모양으로 �
   await expect(icon(page, "채팅").locator(".dock-dot")).toBeHidden();
   await shot(page, "dock-small-clear");
   // 앱 목록은 빼 둔 앱까지 알린다(트레이의 「앱 열기」에서 열 수 있게).
-  expect(((await told(page, "ready")).at(-1) as unknown[]).length).toBe(15);
+  expect(((await told(page, "ready")).at(-1) as unknown[]).length).toBe(17);
   await page.reload();
   await expect.poll(async () => Math.round((await icon(page, "채팅").boundingBox())!.width)).toBe(36);
 });
