@@ -132,7 +132,8 @@ async function check(previous, savedId) {
   const checkErase = (label) =>
     assert(eraseLog.includes("background cleared: " + label), "native background not cleared: " + label);
   await wait(() => fetch(endpoint + "/json/version").catch(() => null), "WebView2");
-  const browser = await chromium.connectOverCDP(endpoint);
+  // 포커스 전환 시험에서는 Playwright가 모든 탭을 활성 상태로 고정하지 않게 한다.
+  const browser = await chromium.connectOverCDP(endpoint, { noDefaults: process.argv.includes("--appearance") });
   console.log("WebView2", browser.version());
   const pages = () => browser.contexts().flatMap((context) => context.pages());
   const find = (path) => pages().find((page) => page.url() === base + path);
@@ -807,7 +808,7 @@ async function check(previous, savedId) {
     const singleCaption = async (page = notes, action = "caption") => {
       const frame = JSON.parse(native(await page.title(), action));
       assert.equal(frame.caption, false, "Windows caption under web controls: " + JSON.stringify(frame));
-      assert(frame.direct, "GDI frame can show through the title bar: " + await page.title());
+      assert.equal(frame.direct, false, "transparent window needs a redirection bitmap: " + await page.title());
       assert(frame.resizable);
       assert.equal(await page.locator(".relay-caption button").count(), 3);
     };
@@ -891,7 +892,7 @@ async function check(previous, savedId) {
     await singleCaption();
     await notes.locator("[data-popout-titlebar] .window-title").dblclick({ timeout: 3000 });
     await wait(() => !state().max, "double click restore");
-    await singleCaption();
+    await singleCaption(notes, "repaint");
     await notes.locator(".relay-caption [aria-label='최소화']").click({ timeout: 3000 });
     await wait(() => state().min, "minimize");
     native(title, "unminimize");
@@ -1017,14 +1018,16 @@ async function check(previous, savedId) {
       assert.equal((await read(page)).persistent, true);
     }
     const chrome = () => notes.locator("[data-popout-titlebar]").evaluate(el => getComputedStyle(el).backgroundColor);
+    // 숨김 데스크톱에서는 웹 포커스를 직접 전환한다. HWND 전환은 --caption에서 검사한다.
     const focus = await notes.context().newCDPSession(notes);
-    await focus.send("Emulation.setFocusEmulationEnabled", { enabled: false });
     await main.evaluate(() => window.relayPreview.open("notes"));
-    await notes.bringToFront();
+    await focus.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     await notes.waitForFunction(() => document.querySelector("[data-popout][data-focused]"), undefined, { timeout: 4000 });
     await delay(300);
     const active = await chrome();
+    assert.match(active, /^rgba\(.+, 0\.\d+\)$/, "opaque title bar");
     await main.evaluate(() => window.relayPreview.open("chat"));
+    await focus.send("Emulation.setFocusEmulationEnabled", { enabled: false });
     await notes.waitForFunction(() => document.querySelector("[data-popout]:not([data-focused])"), undefined, { timeout: 4000 });
     await delay(300);
     assert.equal(await chrome(), active);

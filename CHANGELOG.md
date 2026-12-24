@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.25.2 (2026-12-24)
+
+- Windows에서 설정이나 채팅을 별도 창으로 열면 포커스와 관계없이 반투명 배경이 단색으로 보이던 문제를 고쳤습니다.
+
 ## 3.25.1 (2026-12-24)
 
 - Windows에서 창을 닫거나 다른 창으로 전환하면 회색 제목 표시줄과 밝은 테두리가 겹쳐 보이던 문제를 고쳤습니다.

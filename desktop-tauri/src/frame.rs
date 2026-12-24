@@ -1,11 +1,40 @@
 use tauri::WebviewWindow;
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+    Graphics::Gdi::{ExcludeClipRect, GetWindowDC, PatBlt, ReleaseDC, BLACKNESS, RGN_ERROR},
     UI::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::*,
     },
 };
+
+// 웹 제목 표시줄로 전환할 때 투명 창의 비트맵에 남은 기본 테두리만 지운다.
+// rcWindow와 rcClient는 화면 좌표이고 창 DC의 원점은 rcWindow의 왼쪽 위다.
+unsafe fn clear_border(hwnd: HWND) {
+    let mut info = WINDOWINFO {
+        cbSize: std::mem::size_of::<WINDOWINFO>() as u32,
+        ..Default::default()
+    };
+    if GetWindowInfo(hwnd, &mut info).is_err() {
+        return;
+    }
+    let dc = GetWindowDC(Some(hwnd));
+    if dc.is_invalid() {
+        return;
+    }
+    let (w, c) = (info.rcWindow, info.rcClient);
+    let clip = ExcludeClipRect(
+        dc,
+        c.left - w.left,
+        c.top - w.top,
+        c.right - w.left,
+        c.bottom - w.top,
+    );
+    if clip != RGN_ERROR {
+        let _ = PatBlt(dc, 0, 0, w.right - w.left, w.bottom - w.top, BLACKNESS);
+    }
+    ReleaseDC(Some(hwnd), dc);
+}
 
 // Tao는 decorations(false)인 최상위 창에도 WS_CAPTION을 남긴다.
 // 독바와 스택만 팝업으로 만들고 웹 제목 표시줄을 쓰는 창은 크기 조절과 시스템 메뉴를 유지한다.
@@ -71,6 +100,9 @@ pub fn install(window: &WebviewWindow) -> Result<(), &'static str> {
                 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED,
             );
+            if crate::role(&target).starts_with("app-") {
+                clear_border(hwnd);
+            }
         })
         .map_err(|_| "window frame")
 }

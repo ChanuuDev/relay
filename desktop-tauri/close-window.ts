@@ -5,6 +5,8 @@ const { symbols } = dlopen("user32.dll", {
   FindWindowExW: { args: [FFIType.u64, FFIType.u64, FFIType.u64, FFIType.u64], returns: FFIType.u64 },
   GetWindowThreadProcessId: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.u32 },
   GetWindowLongW: { args: [FFIType.u64, FFIType.i32], returns: FFIType.u32 },
+  GetWindowDC: { args: [FFIType.u64], returns: FFIType.u64 },
+  ReleaseDC: { args: [FFIType.u64, FFIType.u64], returns: FFIType.i32 },
   IsWindowVisible: { args: [FFIType.u64], returns: FFIType.i32 },
   IsZoomed: { args: [FFIType.u64], returns: FFIType.i32 },
   IsIconic: { args: [FFIType.u64], returns: FFIType.i32 },
@@ -59,10 +61,27 @@ if (action === "dismiss") {
   assert(symbols.PostMessageW(hwnd, action === "resume" ? 0x218 : 0x7e, action === "resume" ? 18 : 32, 0));
 } else if (action === "caption" || action === "repaint") {
   if (action === "repaint") {
+    // 이 시험 창의 WebView 아래만 확인한다. 제목과 가장자리에 이전 프레임 색이 남으면 안 된다.
+    const { symbols: gdi } = dlopen("gdi32.dll", {
+      GetPixel: { args: [FFIType.u64, FFIType.i32, FFIType.i32], returns: FFIType.u32 },
+    });
+    const checkFrame = (phase: string) => {
+      const dc = symbols.GetWindowDC(hwnd);
+      assert(dc);
+      try {
+        const sample = (x: number, y: number) => gdi.GetPixel(dc, x, y);
+        assert.deepEqual([sample(180, 12), sample(4, 96), sample(96, 0)], [0, 0, 0], title + " " + phase);
+      } finally {
+        symbols.ReleaseDC(hwnd, dc);
+      }
+    };
+    checkFrame("initial");
     // 숨김 데스크톱에서는 포커스가 바뀌지 않을 수 있어 실제 HWND에 비활성화·다시 그리기·활성화를 보낸다.
     assert(symbols.SendMessageW(hwnd, 0x86, 0, 0)); // WM_NCACTIVATE
     symbols.SendMessageW(hwnd, 0x85, 1, 0); // WM_NCPAINT
+    checkFrame("inactive");
     symbols.SendMessageW(hwnd, 0x86, 1, 0);
+    checkFrame("active");
   }
   const rect = new Int32Array(4), client = new Int32Array(4);
   assert(symbols.GetWindowRect(hwnd, ptr(rect)));

@@ -192,8 +192,8 @@ fn create_from(
             .on_new_window(|_, _| NewWindowResponse::Deny)
             .inner_size(1000., 720.)
             .min_inner_size(420., 320.);
-    if label == "main" || label.starts_with("app-") {
-        // 웹 제목 표시줄로 바꾸기 전에 그려진 기본 테두리가 WebView2 아래에 남지 않게 한다.
+    if label == "main" {
+        // 불투명한 본 창만 직접 합성한다. 분리 창은 Tao의 투명 배경 초기화에 비트맵이 필요하다.
         builder = builder.no_redirection_bitmap(true);
     }
     if appearance::eligible(label) || matches!(label, "dock" | "stack") {
