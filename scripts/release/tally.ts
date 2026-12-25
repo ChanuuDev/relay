@@ -7,6 +7,8 @@ export interface Outcome {
   passed: number;
   failed: number;
   skipped: number;
+  /** 처음에는 실패했다가 다시 돌려 통과한 건수. passed에도 들어 있다. */
+  retried?: number;
   /** 결과를 믿을 수 없는 까닭(시간 초과, 결과 파일 없음, 종료 코드). */
   error?: string;
 }
@@ -21,11 +23,11 @@ export function fromJunit(xml: string): Omit<Outcome, "name"> | null {
   return [tests, failed, skipped].some(Number.isNaN) ? null : { passed: tests - failed - skipped, failed, skipped };
 }
 
-/** Playwright가 남긴 JSON 기록. 다시 돌려 통과한 것(flaky)은 통과로 센다. */
+/** Playwright가 남긴 JSON 기록. 다시 돌려 통과한 것(flaky)은 통과로 세되 몇 건인지 따로 알린다. */
 export function fromPlaywright(json: string): Omit<Outcome, "name"> | null {
   try {
     const { stats, errors } = JSON.parse(json) as { stats: { expected: number; unexpected: number; flaky: number; skipped: number }; errors?: unknown[] };
-    const counts = { passed: stats.expected + stats.flaky, failed: stats.unexpected, skipped: stats.skipped };
+    const counts = { passed: stats.expected + stats.flaky, failed: stats.unexpected, skipped: stats.skipped, retried: stats.flaky };
     if (Object.values(counts).some((count) => !Number.isInteger(count))) return null;
     return errors?.length ? { ...counts, error: `시험 밖에서 오류가 ${errors.length}건 났습니다.` } : counts;
   } catch { return null; }

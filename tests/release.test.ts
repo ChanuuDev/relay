@@ -155,7 +155,7 @@ test("시험 도구가 남긴 기록에서 건수를 읽고, 읽지 못하면 �
   expect(fromJunit(`<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="bun test" tests="9" assertions="20" failures="1" skipped="2" time="1.5">\n  <testsuite name="a" tests="9" failures="0" skipped="0">`)).toEqual({ passed: 6, failed: 1, skipped: 2 });
   for (const broken of ["", `<testsuites name="bun test">`, `<testsuite tests="1" failures="0" skipped="0">`]) expect(fromJunit(broken)).toBeNull();
   const report = (errors: unknown[] = []) => JSON.stringify({ stats: { expected: 4, unexpected: 1, flaky: 2, skipped: 3 }, errors });
-  expect(fromPlaywright(report())).toEqual({ passed: 6, failed: 1, skipped: 3 });
+  expect(fromPlaywright(report())).toEqual({ passed: 6, failed: 1, skipped: 3, retried: 2 });
   expect(fromPlaywright(report([{ message: "x" }]))).toMatchObject({ error: "시험 밖에서 오류가 1건 났습니다." });
   for (const broken of ["", "{}", JSON.stringify({ stats: { expected: 1 } })]) expect(fromPlaywright(broken)).toBeNull();
 });

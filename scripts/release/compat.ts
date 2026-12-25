@@ -173,17 +173,17 @@ const SCREENS = ["browser-mode"], FILE_LIMIT_MS = 15 * 60_000;
 /** 옛 시험 파일 하나. 실패해도 던지지 않아 다른 묶음과 뒷정리를 막지 않는다. 기록은 results에 남는다. */
 async function trial(old: string, name: string, results: string): Promise<Outcome> {
   const screen = SCREENS.includes(name), report = path.join(results, `${name}.${screen ? "json" : "xml"}`), began = Date.now();
-  // 이미 공개한 버전의 시험은 고칠 수 없다. 느린 실행기에서 차례가 어긋난 것은 한 번 더 돌리면 통과하고, 새 API와 맞지 않는 것은 두 번 다 실패한다.
+  // 이미 공개한 버전의 시험은 고칠 수 없다. 화면 시험만 실패하면 한 번 더 돌린다: 느린 실행기에서 차례가 어긋난 것은 통과하고, 새 API와 맞지 않는 것은 두 번 다 실패한다.
   const command = screen ? ["node", path.join("node_modules", "@playwright", "test", "cli.js"), "test", `tests/${name}.spec.ts`, "--retries=1", "--reporter=list,json"]
-    : [process.execPath, "test", "--timeout", "90000", "--retry=1", "--reporter=junit", `--reporter-outfile=${report}`, `./tests/${name}.test.ts`];
+    : [process.execPath, "test", "--timeout", "90000", "--reporter=junit", `--reporter-outfile=${report}`, `./tests/${name}.test.ts`];
   try {
     const { code, out, errors, late } = await launch(command, { cwd: old, limitMs: FILE_LIMIT_MS, ...(screen ? { env: { RELAY_TEST_WORKERS: "1", PLAYWRIGHT_JSON_OUTPUT_NAME: report } } : {}) });
     writeFileSync(path.join(results, `${name}.log`), out + errors);
     const seen = existsSync(report) ? (screen ? fromPlaywright : fromJunit)(readFileSync(report, "utf8")) : null;
     const error = late ? `${FILE_LIMIT_MS / 60_000}분 안에 끝나지 않았습니다.` : !seen ? "결과를 남기지 못했습니다." : seen.error ?? (code !== 0 && !seen.failed ? `종료 코드 ${code}로 끝났습니다.` : undefined);
     const outcome = { name, passed: 0, failed: 0, skipped: 0, ...seen, ...(error ? { error } : {}) };
-    say(`옛 시험 ${name} · 통과 ${outcome.passed}건 · 실패 ${outcome.failed}건 · ${Math.round((Date.now() - began) / 1000)}초`);
-    if (error || outcome.failed) console.error(`${name}의 마지막 출력\n${(out + errors).slice(-2500)}`);
+    say(`옛 시험 ${name} · 통과 ${outcome.passed}건${screen ? `(다시 돌려 통과 ${outcome.retried ?? 0}건)` : ""} · 실패 ${outcome.failed}건 · ${Math.round((Date.now() - began) / 1000)}초`);
+    if (error || outcome.failed || outcome.retried) console.error(`${name}의 마지막 출력\n${(out + errors).slice(-2500)}`);
     return outcome;
   } catch (error) { return { name, passed: 0, failed: 0, skipped: 0, error: `띄우지 못했습니다: ${(error as Error).message}` }; }
 }
