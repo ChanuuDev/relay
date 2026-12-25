@@ -1,3 +1,4 @@
+pub mod fullscreen;
 pub mod layout;
 mod recovery;
 pub use recovery::{ensure, tick, Load};

@@ -1,5 +1,5 @@
 use crate::{
-    dock::layout,
+    dock::{fullscreen, layout},
     role, valid,
     windows::{self, Preferences, Windows},
     Trial,
@@ -357,11 +357,16 @@ pub fn watch_edge(app: &AppHandle) {
     {
         let app = app.clone();
         thread::spawn(move || {
-            let mut last = false;
+            let mut exiting = false;
             loop {
-                thread::sleep(Duration::from_secs(2));
+                thread::sleep(Duration::from_millis(750));
                 let trial = app.state::<Trial>();
+                let Ok(_guard) = trial.opening.try_lock() else {
+                    exiting = false;
+                    continue;
+                };
                 if trial.switching() {
+                    exiting = false;
                     continue;
                 }
                 let state = app.state::<Windows>();
@@ -377,31 +382,15 @@ pub fn watch_edge(app: &AppHandle) {
                     break;
                 };
                 if !active_dock || (!always_on_top && !auto_hide) {
-                    if last {
-                        last = false;
-                        state.full_screen.store(false, Ordering::Release);
-                    }
+                    exiting = false;
+                    state.full_screen.store(false, Ordering::Release);
                     continue;
                 }
-                let runtime = trial.runtime();
-                if !runtime.active() {
-                    continue;
-                }
-                let url = format!("http://127.0.0.1:{}/api/local/full-screen", runtime.port);
-                let full = ureq::Agent::config_builder()
-                    .timeout_global(Some(Duration::from_millis(1200)))
-                    .build()
-                    .new_agent()
-                    .get(&url)
-                    .call()
-                    .ok()
-                    .and_then(|mut r| r.body_mut().read_to_string().ok())
-                    .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-                    .is_some_and(|v| v["fullScreen"] == Value::Bool(true));
-                if full != last {
-                    last = full;
+                let screen = trial.runtime().dock_load.lock().unwrap().display;
+                let current = state.full_screen.load(Ordering::Acquire);
+                let full = fullscreen::next(current, fullscreen::detect(screen), &mut exiting);
+                if full != current && dock.set_always_on_top(!full && always_on_top).is_ok() {
                     state.full_screen.store(full, Ordering::Release);
-                    let _ = dock.set_always_on_top(!full && always_on_top);
                 }
             }
         });

@@ -231,16 +231,21 @@ pub fn place(w: &WebviewWindow, dock: &Map<String, Value>) -> Result<(), &'stati
     let pos = PhysicalPosition::new(b.x, b.y);
     let size = PhysicalSize::new(b.width, b.height);
     for _ in 0..2 {
-        w.set_position(pos).map_err(|_| "position")?;
-        w.set_size(size).map_err(|_| "size")?;
         if w.outer_position().ok() == Some(pos) && w.outer_size().ok() == Some(size) {
             break;
         }
+        w.set_position(pos).map_err(|_| "position")?;
+        w.set_size(size).map_err(|_| "size")?;
     }
     runtime.dock_load.lock().unwrap().display = Some(target.screen);
     let top = dock.get("alwaysOnTop") != Some(&Value::Bool(false));
-    let away = app.state::<Windows>().full_screen.load(Ordering::Acquire);
-    w.set_always_on_top(top && !away).map_err(|_| "top")?;
+    let away = &app.state::<Windows>().full_screen;
+    // 처음 배치하거나 모니터가 바뀌어도 다음 감시 주기까지 전체 화면을 덮지 않는다.
+    if top && super::fullscreen::detect(Some(target.screen)) == Some(true) {
+        away.store(true, Ordering::Release);
+    }
+    w.set_always_on_top(top && !away.load(Ordering::Acquire))
+        .map_err(|_| "top")?;
     Ok(())
 }
 

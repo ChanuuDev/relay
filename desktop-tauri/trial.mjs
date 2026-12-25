@@ -96,7 +96,23 @@ async function check(previous, savedId) {
   const base = "http://127.0.0.1:" + http;
   const cli = join(dir, "relay.exe");
   if (!previous) await copyFile("dist/relay.exe", cli);
-  const server = launch(cli, ["web", "--port", String(http), "--data-dir", data]);
+  const fullscreen = process.argv.includes("--dock-fullscreen");
+  const sample = join(dir, "fullscreen.json");
+  let releases, checks = 0;
+  if (fullscreen) {
+    await writeFile(sample, "false");
+    await writeFile(join(dir, "relay-environment.json"), JSON.stringify({ schemaVersion: 1, environment: "build" }));
+    releases = httpServer((_req, res) => {
+      checks++;
+      setTimeout(() => res.writeHead(503).end(), checks === 1 ? 0 : 1600);
+    }).listen(0, "127.0.0.1");
+    await once(releases, "listening");
+  }
+  const server = launch(cli, ["web", "--port", String(http), "--data-dir", data], releases ? {
+    RELAY_TEST_RELEASE_BASE: "http://127.0.0.1:" + releases.address().port,
+    RELAY_TEST_INSTALLED: JSON.stringify({ cli: pkg.version, app: pkg.version }),
+  } : {});
+  server.once("exit", () => releases?.close());
   const health = await wait(
     () => fetch(base + "/api/v1/health", { redirect: "manual", signal: AbortSignal.timeout(1500) }).catch(() => null),
     "server",
@@ -110,7 +126,7 @@ async function check(previous, savedId) {
   console.log("isolated health", info.appVersion, info.build);
   const debug = await port();
   const endpoint = "http://127.0.0.1:" + debug;
-  const hidden = process.argv.includes("--hidden-inbox");
+  const hidden = fullscreen || process.argv.includes("--hidden-inbox");
   const displays = process.argv.includes("--displays");
   if (displays || process.argv.includes("--dock-frame")) {
     await writeFile(join(data, "preview-windows.json"),
@@ -119,6 +135,7 @@ async function check(previous, savedId) {
   const probeErase = process.argv.includes("--appearance") || process.argv.includes("--windows");
   const preview = launch("desktop-tauri/target/debug/relay-preview.exe", hidden ? ["--hidden"] : [], {
     RELAY_TRIAL_FIVE_WINDOWS: "1",
+    ...(fullscreen ? { RELAY_TRIAL_FULLSCREEN: sample } : {}),
     ...(process.argv.includes("--menubar-drag") ? { RELAY_TRIAL_DRAG: "1" } : {}),
     ...(probeErase ? { RELAY_TRIAL_ERASE: "1" } : {}),
     ...(hidden || displays || process.argv.includes("--inbox") || process.argv.includes("--dock-frame") || process.argv.includes("--panels") ? { RELAY_TRIAL_BALLOON: "1" } : {}),
@@ -144,6 +161,33 @@ async function check(previous, savedId) {
       timeout: 5000,
     });
     assert.equal(pages().length, 2);
+    if (fullscreen) {
+      const native = (label, action) => execFileSync(resolve("node_modules/bun/bin/bun.exe"),
+        ["desktop-tauri/close-window.ts", String(preview.pid), label, action], { windowsHide: true }).toString().trim();
+      const top = () => JSON.parse(native("dock", "frame")).topmost;
+      await wait(() => checks && top() && native("dock", "visible") === "1", "dock on top");
+      assert.equal(native("main", "visible"), "0");
+      await writeFile(sample, "true");
+      await wait(() => !top(), "dock behind fullscreen");
+      await writeFile(sample, "null");
+      native("dock", "display-change");
+      const before = checks;
+      const update = dock.evaluate(async () => (await fetch("/api/v1/update", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "check" }),
+      })).ok);
+      await wait(() => checks > before, "update check");
+      for (let i = 0; i < 10; i++) {
+        await delay(180);
+        assert.equal(top(), false, "dock rose over fullscreen");
+      }
+      assert(await update);
+      assert.equal(native("main", "visible"), "0");
+      await writeFile(sample, "false");
+      await wait(top, "dock restored after fullscreen");
+      console.log("tray-only dock: yielded, stayed behind during delayed update and unknown state, restored OK");
+      await browser.close();
+      return;
+    }
     await dock.evaluate(async () => {
       await window.__TAURI_INTERNALS__.invoke("inbox", { items: [] });
       dispatchEvent(new CustomEvent("relay:preview-inbox", { detail: [{ id: "cold", title: "완료", body: "새 창" }] }));
@@ -599,7 +643,8 @@ async function check(previous, savedId) {
     const reset = await adjust("reset");
     assert.equal(reset.settings.displayId, 77);
     assert.deepEqual(bounds(), second);
-    await adjust("set", { hidden: ["notes", "sessions", "activity", "office"], align: "start" });
+    // 화면 폭에 잘리지 않도록 앱 9개만 남겨 실제 재배치 폭을 확인한다.
+    await adjust("set", { hidden: ["notes", "sessions", "activity", "office", "messenger", "bots", "inventory", "git", "sketch"], align: "start" });
     assert.deepEqual(bounds(), [100, 402, 780, 148]);
     const edit = (action, data) => panel.evaluate(({ action, data }) =>
       window.__TAURI_INTERNALS__.invoke("panel", { action, data }), { action, data });
@@ -3064,6 +3109,7 @@ try {
     process.argv.includes("--panels") ||
     process.argv.includes("--displays") ||
     process.argv.includes("--dock-frame") ||
+    process.argv.includes("--dock-fullscreen") ||
     process.argv.includes("--recover-dock") ||
     process.argv.includes("--windows") ||
     process.argv.includes("--glass-modes") ||
