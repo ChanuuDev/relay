@@ -8,6 +8,7 @@ import { useGoing } from "../../lib/git-run";
 import { useSync } from "../../lib/git-sync";
 import { filesState, pickFiles, pickLines, picksOf, useChosen, useWorkCare } from "../../lib/git-work";
 import { usePcOf } from "../../lib/pcs";
+import { stepBack } from "../../lib/step-back";
 import { GitCommitSheet, GitRepoInfo, GitScreens, type GitPhone } from "../../mobile/screens/git";
 import { SplitView } from "../desktop/split-view";
 import { Button } from "../ui/button";
@@ -33,10 +34,11 @@ export function GitChanges({ repo, status, readAt, stale, old, focused, phone }:
   const [from, setFrom] = useState<{ file: string | null; at: 0 | -1; focus: boolean }>({ file: null, at: 0, focus: false });
 
   // 고른 파일이 목록에서 사라지면(커밋했거나 되돌림) 그 자리에 온 파일을 잇는다. 휴대폰은 목록이 첫 화면이므로 저절로 고르지 않는다.
-  const spot = useRef(0), names = rows.flatMap((row) => (row.kind === "file" ? [row.file.file] : []));
-  const at = file === null ? -1 : names.indexOf(file);
+  // 저절로 보인 파일(auto)은 읽는 동안 그대로 둔다. 봇이 앞자리에 새 파일을 만들어도 보던 비교가 바뀌지 않는다.
+  const spot = useRef(0), auto = useRef<string | null>(null), names = rows.flatMap((row) => (row.kind === "file" ? [row.file.file] : [])), fileOf = (name: string | null | undefined) => files.find((item) => item.file === name);
+  const shown = fileOf(file) ?? (mobile ? null : fileOf(!filter.trim() || names.includes(auto.current ?? "") ? auto.current : null) ?? fileOf(names[Math.min(spot.current, names.length - 1)]) ?? null), at = shown ? names.indexOf(shown.file) : -1;
   if (at >= 0) spot.current = at;
-  const shown = files.find((item) => item.file === file) ?? (mobile ? null : files.find((item) => item.file === names[Math.min(spot.current, names.length - 1)]) ?? null);
+  auto.current = shown?.file ?? null;
 
   const select = (next: string, from: { at: 0 | -1; focus: boolean } = { at: 0, focus: false }) => { setFrom({ file: next, ...from }); useGit.getState().select(next); }, start = from.file === shown?.file ? from : TOP;
   /** 여기서 풀 수 있는 충돌인지 */
@@ -53,7 +55,7 @@ export function GitChanges({ repo, status, readAt, stale, old, focused, phone }:
 
   // 휴대폰에서 보던 파일의 변경이 없어지면(커밋했거나 되돌림) 다른 파일로 바꿔치지 않고 목록으로 돌아간다.
   const gone = mobile && file !== null && wanted === null && !shown;
-  useEffect(() => { if (gone) { useGit.getState().select(null); say("보던 파일에 남은 변경이 없습니다."); } }, [gone]);
+  useEffect(() => { if (gone) { stepBack(() => useGit.getState().select(null)); say("보던 파일에 남은 변경이 없습니다."); } }, [gone]);
 
   /** 다음·이전 변경. 파일의 끝이면 다음·이전 파일로 이어진다. */
   const step = (to: 1 | -1) => {
@@ -85,8 +87,9 @@ export function GitChanges({ repo, status, readAt, stale, old, focused, phone }:
   ]);
   const find = () => requestAnimationFrame(() => pane.current?.find()), itemsOf = (item: GitFile, find: (() => void) | null) => [...solveItems(item), ...changeItems(repo.path, item, find, workOn([item]))], menu = useItemMenu((item: GitFile) => itemsOf(item, mobile ? null : find));
   const info = phone && !shown && <GitRepoInfo repo={repo} status={status} phone={phone} />;
+  const unread = stale && <p className="git-side-note" role="status" data-tone="error">새로 읽지 못했습니다. {stale.message}</p>;
   if (!files.length) return <>{phone?.tools}{status.repo.state && status.doing !== undefined ? <GitNotice icon={<CircleCheck />} title="풀고 나니 지금 커밋과 같습니다"><p>남은 변경이 없습니다. 위의 단추로 마치면 됩니다.</p></GitNotice>
-    : <GitNotice icon={<CircleCheck />} title="커밋하지 않은 변경이 없습니다"><p>파일이 바뀌면 여기에 바로 나타납니다.</p><LastCommit repo={repo.path} head={status.repo.head} fresh={mobile} /></GitNotice>}{info}{discard.node}</>;
+    : <GitNotice icon={<CircleCheck />} title="커밋하지 않은 변경이 없습니다"><p>파일이 바뀌면 여기에 바로 나타납니다.</p><LastCommit repo={repo.path} head={status.repo.head} fresh={mobile} /></GitNotice>}{unread}{info}{discard.node}</>;
   const side = <div className="git-side">
       <div className="git-side-head">
         <FindBox value={filter} label="파일 거르기" placeholder={`바뀐 파일 ${total.toLocaleString()}개`} onChange={setFilter} onDown={() => list.current?.focus()} />
@@ -94,7 +97,7 @@ export function GitChanges({ repo, status, readAt, stale, old, focused, phone }:
       </div>
       <FileList ref={list} rows={rows} label="바뀐 파일" current={shown?.file ?? null} mobile={mobile} boxes={boxes} onSelect={(next) => select(next)} onToggle={toggle} onMenu={menu.open} onEnter={() => pane.current?.focus()} />
       {total > files.length && <p className="git-side-note">파일이 많아 앞의 {files.length.toLocaleString()}개만 보입니다.</p>}
-      {stale && <p className="git-side-note" role="status" data-tone="error">새로 읽지 못했습니다. {stale.message}</p>}
+      {unread}
       {barred ? <p className="git-side-note">{barred}</p>
         : mobile ? <GitCommitSheet count={picks.length ? countOf(picks) : "고른 파일 없음"}>{(layout, close) => <CommitBox repo={repo.path} status={status} picks={picks} onSend={close} layout={layout} />}</GitCommitSheet>
         : <CommitBox repo={repo.path} status={status} picks={picks} layout={({ field, count, commit, push }) => <section className="git-write" aria-label="커밋">{field}<footer><span>{count}</span>{push()}{commit()}</footer></section>} />}

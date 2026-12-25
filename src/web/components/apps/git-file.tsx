@@ -1,6 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Columns2, Ellipsis, FileQuestion, FileWarning, FolderGit2, ImageOff, Rows2, SlidersHorizontal, SquareMinus, SquarePlus } from "lucide-react";
-import type { GitEncoding, GitEol, GitPick, GitSide, GitWhole } from "@relay/core";
+import { GIT_MAX_TEXT, type GitEncoding, type GitEol, type GitPick, type GitSide, type GitWhole } from "@relay/core";
 import { contentUrl, fileType, formatSize } from "../../lib/files";
 import { blobUrl, endsOf, fileAt, folderOf, nameOf, useGit, useGitContent, WORK, type GitContent, type GitFile, type Versions } from "../../lib/git";
 import type { Change, Picks, PickState } from "../../lib/git-picks";
@@ -94,8 +94,8 @@ export function GitFilePane({ repo, file, versions, names, start, picking = null
   const [before, after] = endsOf(versions), identity = after === WORK ? file.file : `${before}:${after}:${file.file}`;
   const amount = whole ? (data!.before.kind === "none" ? "새 파일" : "지운 파일") : text && count !== null ? `변경 ${count}곳` : "";
 
-  // 고른 줄은 그 줄을 고를 때의 글에서만 맞는다. 글이 바뀌었으면 쓰지 않는다(곧 git-work가 이어 주거나 푼다).
-  const lines = picking && data && text && data.whole === null ? picking : null, seen: Seen = { stamp: data?.stamp ?? "", digest: data?.digest ?? "" }, [spot, setSpot] = useState<PickState | null>(null);
+  // 고른 줄은 그 줄을 고를 때의 글에서만 맞는다. 글이 바뀌었으면 쓰지 않는다(곧 git-work가 이어 주거나 푼다). 다시 읽는 동안에 고른 줄은 앞의 글에서 고른 것이라, 때를 비워 다시 견주게 한다.
+  const lines = picking && data && text && data.whole === null ? picking : null, seen: Seen = { stamp: content.isPlaceholderData ? "" : data?.stamp ?? "", digest: data?.digest ?? "" }, [spot, setSpot] = useState<PickState | null>(null);
   const inside = lines !== null && spot === "on", barred = !picking || !text ? null : data!.whole !== null ? WHOLE[data!.whole] : look.ignorePolicy !== "DEFAULT" ? "공백까지 비교하는 보기에서 고를 수 있습니다" : spot === null ? "바뀐 줄에 커서를 두면 넣고 뺄 수 있습니다" : null;
   // 메뉴가 열린 사이 파일이 바뀔 수 있어, 되돌릴 줄은 메뉴를 연 때의 글과 묶어 둔다. 줄바꿈이 섞인 파일은 줄만 되돌릴 수 없다.
   const boxMenu = useItemMenu(({ ranges, split, onSplit, stamp, digest }: PickMenu & Seen): MenuEntry[] => [
@@ -124,7 +124,7 @@ export function GitFilePane({ repo, file, versions, names, start, picking = null
         : text ? <DiffView key={identity} ref={diff} name={file.file} names={names} before={text.before} after={text.after} look={shown} dark={dark} compact={mobile} start={start} onChanges={setCount}
             {...(lines ? { picks: lines.part ? lines.part.digest === data.digest ? lines.part.picks : "off" : lines.state === "on" ? "on" : "off", onPicks: (next, changes) => lines.onPick(next, changes, seen), onSpot: setSpot, onPickMenu: (menu) => boxMenu.open({ ...menu, ...seen }, Array.from(box.current!.querySelectorAll<HTMLElement>(".cm-content")).at(-1)!, menu.x, menu.y) } : {})}
             titles={whole || mobile ? undefined : [file.oldFile && !text.only ? `${names[0]} · ${file.oldFile}` : names[0], names[1]]} />
-        : <Other key={identity} repo={repo} file={file} content={data} names={names} turn={versions.turn} />}
+        : <Other key={identity} repo={repo} file={file} content={data} names={names} work={after === WORK} turn={versions.turn} />}
     </div>
     {boxMenu.node}
     {actions && <>
@@ -179,8 +179,8 @@ export function LookMenu({ items }: { items: MenuEntry[] }) {
   </>;
 }
 
-/** 글이 아니거나 글은 그대로인 파일. 무엇이 달라졌는지 두 칸으로 견준다. */
-function Other({ repo, file, names, turn, content: { before, after } }: { repo: string; file: GitFile; names: Names; turn: string | undefined; content: GitContent }) {
+/** 글이 아니거나 글은 그대로인 파일. 무엇이 달라졌는지 두 칸으로 견준다. work면 지금 파일과 견주는 중이다. */
+function Other({ repo, file, names, work, turn, content: { before, after } }: { repo: string; file: GitFile; names: Names; work: boolean; turn: string | undefined; content: GitContent }) {
   const sides = [before, after] as const, has = (kind: GitSide["kind"]) => sides.some((side) => side.kind === kind);
   if (has("image")) return <Pictures repo={repo} file={file} sides={sides} names={names} turn={turn} />;
   if (before.kind === "text" && after.kind === "text") {
@@ -193,14 +193,16 @@ function Other({ repo, file, names, turn, content: { before, after } }: { repo: 
   const [title, about] = has("submodule") ? ["하위 모듈이 가리키는 커밋이 바뀌었습니다", ""]
     : has("link") ? ["링크가 가리키는 곳이 바뀌었습니다", ""]
     : has("lfs") ? ["내용을 비교할 수 없는 파일입니다", "Git LFS로 따로 보관하는 파일입니다."]
-    : has("large") ? ["5MB가 넘어 비교를 열지 않았습니다", "파일 메뉴의 「파일 열기」로 볼 수 있습니다."]
+    : sides.some((side) => side.kind === "large" && side.size > GIT_MAX_TEXT) ? ["5MB가 넘어 비교를 열지 않았습니다", after.kind === "none" ? "" : work ? "파일 메뉴의 「파일 열기」로 볼 수 있습니다." : "지금의 내용은 파일 메뉴의 「지금 파일 열기」로 볼 수 있습니다."]
+    // 봇의 차례를 적을 때만 생긴다(turns.ts).
+    : has("large") ? ["비교할 내용이 남아 있지 않습니다", "봇이 일하던 때 다른 프로그램이 이 파일을 쓰고 있어 읽지 못했습니다."]
     : ["내용을 비교할 수 없는 파일입니다", ""];
   return <Pair names={names} title={title!} about={about!} cells={sides.map(cellOf)} />;
 }
 
 export function cellOf(side: GitSide): string {
   if (side.kind === "none") return "없음";
-  if (side.kind === "text") return `글 · ${side.text ? side.text.split("\n").length.toLocaleString() : 0}줄`;
+  if (side.kind === "text") return `글 · ${side.text ? side.text.replace(/\n$/, "").split("\n").length.toLocaleString() : 0}줄`;
   if (side.kind === "link") return side.text;
   if (side.kind === "submodule") return side.commit?.slice(0, 7) ?? "커밋 없음";
   return formatSize(side.size);
@@ -219,13 +221,13 @@ export function Pictures({ repo, file, sides, names, turn }: { repo: string; fil
     const label = names[i]!;
     // 작업 파일은 주소가 그대로면 브라우저가 앞의 그림을 다시 쓴다. 바뀐 때를 붙여 새로 받게 한다(서버는 이 값을 보지 않는다).
     const src = side.kind !== "image" ? null : side.blob ? blobUrl(repo, side.blob, side.type, turn) : `${contentUrl(fileAt(repo, file.file))}&at=${encodeURIComponent(file.stamp)}`;
-    return <Picture key={`${i}:${src}`} label={label} src={src} about={cellOf(side)} name={i === 0 ? file.oldFile ?? file.file : file.file} />;
+    return <Picture key={`${i}:${src}`} label={label} src={src} lack={side.kind === "none" ? "없음" : side.kind === "large" ? "내용을 남기지 않았습니다" : "그림이 아닙니다"} about={side.kind === "none" ? "" : cellOf(side)} name={i === 0 ? file.oldFile ?? file.file : file.file} />;
   })}</div>;
 }
-function Picture({ label, src, about, name }: { label: string; src: string | null; about: string; name: string }) {
+function Picture({ label, src, lack, about, name }: { label: string; src: string | null; /** src가 없는 까닭 */ lack: string; about: string; name: string }) {
   const [size, setSize] = useState<string | null>(null), [broken, setBroken] = useState(false);
   return <figure><figcaption><strong>{label}</strong><span>{[size, about].filter(Boolean).join(" · ")}</span></figcaption>
-    <div className="git-picture">{src === null || broken ? <span><ImageOff aria-hidden="true" />{src === null ? "없음" : "그림을 열 수 없습니다"}</span>
+    <div className="git-picture">{src === null || broken ? <span><ImageOff aria-hidden="true" />{src === null ? lack : "그림을 열 수 없습니다"}</span>
       : <img src={src} alt={`${label}: ${name}`} decoding="async" draggable={false} onError={() => setBroken(true)} onLoad={(event) => setSize(`${event.currentTarget.naturalWidth}×${event.currentTarget.naturalHeight}`)} />}</div>
   </figure>;
 }

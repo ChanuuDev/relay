@@ -118,6 +118,8 @@ describe("Grok 엔진", () => {
     expect(work.mode).toBe("dontAsk");
     for (const rule of ["Edit(C:/relay/bots/bot_0123456789ab/**)", "Write(C:/work/relay/**)", "Bash(relay *)", "Bash(git status *)"]) expect(work.allow).toContain(rule);
     for (const rule of ["Write(C:/relay/bots/bot_0123456789ab/runs/**)", "Edit(C:/relay/bots/bot_0123456789ab/.grok/**)"]) expect(work.deny).toContain(rule);
+    // 저장소의 설정과 훅에 적은 명령은 나중에 도는 git이 봇의 권한 밖에서 돌린다.
+    for (const rule of ["Write(C:/work/relay/.git/**)", "Edit(C:/work/relay/.git)", "Write(C:/relay/bots/bot_0123456789ab/.git/**)"]) expect(work.deny).toContain(rule);
     const read = grokPermissions(bot({ level: "read", projectPaths: ["C:/work/relay"], allowedTools: ["Bash(git status *)"] }), home);
     expect(read.allow).toContain("Write(C:/relay/bots/bot_0123456789ab/memory/**)");
     expect(read.allow).not.toContain("Write(C:/work/relay/**)");
@@ -128,7 +130,7 @@ describe("Grok 엔진", () => {
     expect(grokPermissions(full, home)).toEqual({ mode: "bypassPermissions", allow: [], deny: [] });
     // 작업 디렉토리에서 띄우면 그 폴더의 설정 파일도 고치지 못하게 한다(일지는 집 폴더에만 있다).
     const apart = grokPermissions(bot({ level: "work", projectPaths: ["C:\\work\\relay"] }), home, "C:\\work\\relay\\app");
-    for (const rule of ["Edit(C:/work/relay/app/.grok/**)", "Write(C:/work/relay/app/.mcp.json)", "Write(C:/relay/bots/bot_0123456789ab/runs/**)"]) expect(apart.deny).toContain(rule);
+    for (const rule of ["Edit(C:/work/relay/app/.grok/**)", "Write(C:/work/relay/app/.mcp.json)", "Write(C:/relay/bots/bot_0123456789ab/runs/**)", "Edit(C:/work/relay/.git/**)", "Edit(C:/work/relay/app/.git/**)"]) expect(apart.deny).toContain(rule);
     expect(apart.deny).not.toContain("Write(C:/work/relay/app/runs/**)");
     expect(BOT_ENGINES.grok.env?.(full)).toBeUndefined();
     expect(BOT_ENGINES.grok.env?.(bot())?.GROK_CLAUDE_MCPS_ENABLED).toBe("false");

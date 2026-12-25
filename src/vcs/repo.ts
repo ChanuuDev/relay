@@ -37,6 +37,14 @@ export function toolOf(repo: Repo): GitState | "am" | null {
 export const stateOf = (repo: Repo): GitState | null => { const tool = toolOf(repo); return tool === "am" ? "cherry-pick" : tool; };
 /** 리베이스 중에는 HEAD가 브랜치를 벗어나 있다. 하던 브랜치의 이름을 찾는다. */
 export const rebasingBranch = (repo: Repo): string | null => /^refs\/heads\/(.+)/.exec(note(repo, "rebase-merge/head-name", "rebase-apply/head-name"))?.[1] ?? null;
+/** 하던 일을 그만두면 돌아갈 커밋. 커밋 하나를 가져오거나 합치던 중이면 지금 커밋이다. */
+export const startOf = (repo: Repo): string => note(repo, "rebase-merge/orig-head", "rebase-apply/orig-head", "sequencer/head") || "HEAD";
+/** 이어 가면 다음에 옮길 커밋들. 커밋 여럿을 옮기던 중이 아니면 비어 있다. */
+export async function restOf(repo: Repo): Promise<string[]> {
+  const names = [...note(repo, "rebase-merge/git-rebase-todo", "sequencer/todo").matchAll(/^(?:p|pick|r|reword|e|edit|s|squash|f|fixup(?: -[cC])?|revert) ([0-9a-f]{4,64})\b/gm)].map((found) => found[1]!);
+  const reply = names.length ? await git(repo.root, ["rev-list", "--no-walk=unsorted", "--stdin"], { input: `${names.join("\n")}\n` }) : null;
+  return reply?.code === 0 ? reply.out.toString("utf8").split("\n").filter(Boolean) : [];
+}
 /** 하다가 멈춘 일의 두 쪽을 부르는 말 */
 export async function doingOf(repo: Repo, signal?: AbortSignal): Promise<GitDoing | null> {
   const tool = toolOf(repo), ask = async (...args: string[]) => { const reply = await git(repo.root, args, { signal }); return reply.code === 0 ? reply.out.toString("utf8").trim() : ""; };
@@ -67,7 +75,8 @@ export async function remotesOf({ root, config }: Repo, signal?: AbortSignal): P
 }
 /** 이 가운데 저장소에 있는 훅이 있는지. 실패한 까닭이 훅인지 가릴 때 본다. */
 export async function hasHook({ root }: Repo, names: readonly string[]): Promise<boolean> {
-  const folder = (await gitText(root, ["rev-parse", "--path-format=absolute", "--git-path", "hooks"])).trim();
+  // 읽는 호출은 훅의 폴더를 바꿔 부르므로 long으로 묻는다.
+  const folder = (await gitText(root, ["rev-parse", "--path-format=absolute", "--git-path", "hooks"], { long: true })).trim();
   return names.some((name) => existsSync(path.join(folder, name)));
 }
 /** 저장소 하나의 모습. 변경 목록을 읽지 않아 가볍다(repos·repo 요청). */

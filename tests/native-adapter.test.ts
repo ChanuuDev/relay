@@ -7,7 +7,7 @@ import { BlueprintStore } from "../src/blueprint/blueprint.store";
 import { loadConfig } from "../src/config";
 import { NativeBotAdapter, nativeTargetId, type NativeBotAdapterOptions } from "../src/bots/native.adapter";
 import { turnsDirectory } from "../src/bots/native/home";
-import { BotRunner, controlFile, type BotRunnerOptions } from "../src/bots/native/runner";
+import { BotRunner, controlFile, type BotRunnerOptions, type TurnWatcher } from "../src/bots/native/runner";
 import { killTree, readPids, type RunSpec } from "../src/bots/native/shim";
 import { NativeBotStore, type BotRun } from "../src/bots/native/store";
 import { BotRegistry } from "../src/bots/registry";
@@ -527,6 +527,43 @@ describe("답마다 바뀐 파일", () => {
     await until(() => !existsSync(order), SLOW);
   };
   const changes = (id: string) => chats.messages(id).at(-1)!.activity!.changes;
+  /** 바뀐 파일을 세는 데 오래 걸리는 저장소. tell을 부르면 다 센 것이다. countMs는 기다리는 한도다. */
+  const slowly = async (countMs: number) => {
+    const found = Promise.withResolvers<Awaited<ReturnType<TurnWatcher["finish"]>> & object>();
+    await chat.settled(); chat.close(); runner.close(); build({ countMs, turns: { begin() {}, count() {}, again() {}, finish: () => found.promise } }); bot = newBot({ projectPaths: [f.dir] });
+    return { tell: () => found.resolve([{ path: f.dir, files: 1, added: 2, deleted: 0 }]), found: [{ path: f.dir, files: 1, added: 2, deleted: 0 }] };
+  };
+  const states = (id: string) => chats.messages(id).map(({ role, state }) => `${role} ${state}`);
+
+  test("세는 데 오래 걸리면 한도까지만 기다리고 답을 알린다. 늦게 센 것은 쓰지 않는다", async () => {
+    const slow = await slowly(200), told: string[] = []; runner.onSettled((run) => told.push(run.state));
+    const id = (await start("고쳐 줘")).thread.id; await rested(id);
+    expect(states(id)).toEqual(["user done", "assistant done"]); expect(changes(id)).toBeUndefined();
+    slow.tell(); await Bun.sleep(50); expect(changes(id)).toBeUndefined(); expect(told).toEqual(["done"]);
+  }, SLOW);
+
+  test("세는 동안 목록과 채팅은 기다리지 않고 답한다. 그 사이 보낸 말은 거절하지 않고 새로 묻는다", async () => {
+    const slow = await slowly(SLOW), id = (await start("고쳐 줘")).thread.id; await until(() => runOf(id).state === "done");
+    expect((await chat.list(true)).items[0]).toMatchObject({ id, state: "working" }); expect((await chat.detail(id, true)).messages.map(({ state }) => state)).toEqual(["done", "working"]);
+    const sent = chat.send(id, { text: "이것도 해 줘", attachments: [] }); await Bun.sleep(100); expect(states(id)).toEqual(["user done", "assistant working"]);
+    slow.tell(); expect((await sent).messages.map(({ role, state }) => `${role} ${state}`)).toEqual(["user done", "assistant done", "user done", "assistant working"]);
+    expect(chats.messages(id)[1]!.activity!.changes).toMatchObject(slow.found);
+  }, SLOW);
+
+  test("멈추는 중에 보낸 말은 다 멈춘 뒤에 새로 묻는다", async () => {
+    const slow = await slowly(SLOW), id = (await start("#slow 오래 걸리는 일")).thread.id; await until(() => runOf(id).activity?.tools === 1);
+    const stopped = chat.stop(id); await until(() => runOf(id).state === "stopped"); const sent = chat.send(id, { text: "그럼 이렇게 해 줘", attachments: [] });
+    slow.tell(); expect((await stopped).messages[1]).toMatchObject({ state: "failed", activity: { changes: slow.found } });
+    expect((await sent).messages.map(({ role, state }) => `${role} ${state}`)).toEqual(["user done", "assistant failed", "user done", "assistant working"]);
+  }, SLOW);
+
+  test("세는 중에 서버를 닫으면 세지 않은 채로 끝을 알린다", async () => {
+    await slowly(SLOW); const told: string[] = []; runner.onSettled((run) => told.push(run.state));
+    const id = (await start("고쳐 줘")).thread.id; await until(() => runOf(id).state === "done"); await Bun.sleep(100); expect(told).toEqual([]);
+    chat.close(); runner.close(); expect(told).toEqual(["done"]);
+    // 다시 뜬 서버는 답을 받아 적되 끝난 것을 또 알리지 않는다.
+    build(); runner.onSettled((run) => told.push(run.state)); runner.start(); await chat.list(true); expect(states(id)).toEqual(["user done", "assistant done"]); expect(told).toEqual(["done"]);
+  }, SLOW);
 
   test("봇이 고친 파일의 수가 끝난 답과 함께 적힌다. 바뀐 것이 없는 차례에는 없고, 채팅을 지우면 기록도 지운다", async () => {
     const r = await fresh(); await r.commit("처음", { "a.txt": "1\n", "b.txt": "x\n" }); await boot(); bot = newBot({ projectPaths: [r.dir] });

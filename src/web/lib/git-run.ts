@@ -25,6 +25,12 @@ export const useGitRuns = create<{ repos: Readonly<Record<string, Follow>> }>(()
 
 export const going = (follow: Follow | undefined) => follow !== undefined && follow.error === null && (follow.run === null || follow.run.state === "running");
 export const useFollow = (repo: string) => useGitRuns((state) => state.repos[pathKey(repo)]);
+/** 다른 일이 돌고 있어 시작할 수 없으면 그렇게 알리고 true를 준다. */
+export function occupied(repo: string): boolean {
+  if (!going(useGitRuns.getState().repos[pathKey(repo)])) return false;
+  say("다른 Git 작업이 끝난 뒤 다시 시도해 주세요.");
+  return true;
+}
 /** 지금 도는 일. 없으면 null이다. */
 export const useGoing = (repo: string) => useGitRuns((state) => { const follow = state.repos[pathKey(repo)]; return follow && going(follow) ? follow.action : null; });
 if (typeof window !== "undefined") holdReload(() => Object.values(useGitRuns.getState().repos).some(going) && "끝나지 않은 Git 작업이 있습니다");
@@ -48,7 +54,11 @@ async function reach(ask: () => Promise<GitRun>, starting: boolean, onCut: () =>
     }
   }
 }
-const runOf = async (response: Promise<Response>) => (await (await response).json() as { run: GitRun }).run;
+async function runOf(asked: Promise<Response>): Promise<GitRun> {
+  const response = await asked;
+  // 답이 오다 끊긴 것도 닿지 못한 것이다. 시간이 다 된 것은 그대로 둔다.
+  try { return (await response.json() as { run: GitRun }).run; } catch (error) { throw error instanceof DOMException ? error : new ConnectionError(error); }
+}
 const send = (name: string, body: unknown) => runOf(askGit(gitUrl(name), { method: "POST", signal: AbortSignal.timeout(ANSWER_MS), headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
 async function look(repo: string, id: string): Promise<GitRun> {
   try { return await runOf(askGit(gitUrl(`runs/${id}`, { path: repo }), { signal: AbortSignal.timeout(ANSWER_MS) })); } catch (error) {
@@ -61,8 +71,8 @@ async function look(repo: string, id: string): Promise<GitRun> {
 
 /** 잘 끝났을 때 할 일. fresh는 저장소를 새로 읽고 나면 풀린다. */
 export type Done = (run: GitRun, fresh: Promise<void>) => void;
-/** 안 됐을 때 이어서 할 일을 스스로 보이면(합칠 방법을 묻는 창, 충돌 풀기) true를 준다. 그러면 창의 카드를 띄우지 않는다. 커밋은 됐지만 보내지 못한 때에도 부른다. next는 다 끝난 뒤에 두려던 단추다. */
-export type Failed = (error: GitRunError, fresh: Promise<void>, next: Toast["action"]) => boolean;
+/** 안 됐을 때 이어서 할 일을 스스로 보이면(합칠 방법을 묻는 창, 충돌 풀기) true를 준다. 그러면 창의 카드를 띄우지 않는다. 커밋은 됐지만 보내지 못한 때에도 부른다. next는 다 끝난 뒤에 두려던 단추이고, note는 까닭과 함께 알릴 말이다. */
+export type Failed = (error: GitRunError, fresh: Promise<void>, next: Toast["action"], note: string | undefined) => boolean;
 /** 끝나면 한 번 할 일. 연결이 끊겼다가 나중에 끝난 것을 알게 돼도 그때 한다. */
 const after = new Map<string, { done: Done; failed: Failed | undefined; next: Toast["action"] }>();
 
@@ -74,7 +84,7 @@ function doneText({ action, about, commit, count }: GitRun): string {
     case "discard": return "변경을 되돌렸습니다.";
     case "restore": return "되돌린 내용을 되살렸습니다.";
     case "fetch": return "원격을 새로 확인했습니다.";
-    case "pull": return count ? `커밋 ${count.toLocaleString()}개를 가져왔습니다.` : "가져올 커밋이 없습니다. 이미 원격과 같습니다.";
+    case "pull": return count ? `커밋 ${count.toLocaleString()}개를 가져왔습니다.` : "가져올 커밋이 없습니다.";
     case "push": return count ? `커밋 ${count.toLocaleString()}개를 보냈습니다.` : count === 0 ? "보낼 커밋이 없습니다. 이미 원격에 있습니다." : `${about} 브랜치를 보냈습니다.`;
     case "switch": return `${about} 브랜치로 옮겼습니다.${made ? ` 있던 커밋(${made})은 어느 브랜치에도 없습니다.` : ""}`;
     case "branch": return `${about} 브랜치를 만들었습니다.`;
@@ -107,7 +117,8 @@ async function track(client: QueryClient, repo: string, { id, action }: Pick<Git
   const onCut = () => put({ cut: true });
   useGitRuns.setState(({ repos }) => ({ repos: { ...repos, [key]: { id, action, begun: Date.now(), run: null, error: null, cut: false, retry } } }));
   try {
-    let run = await reach(start, true, onCut);
+    // 따라가기만 하는 실행은 이미 시작한 것이다. 닿지 못해도 시작하지 못했다고 하지 않는다.
+    let run = await reach(start, retry !== null, onCut);
     for (let gap = 300; run.state === "running"; gap = Math.min(gap * 1.4, 2_000)) {
       put({ run, cut: false });
       await pause(gap);
@@ -116,8 +127,8 @@ async function track(client: QueryClient, repo: string, { id, action }: Pick<Git
     const { done, failed } = after.get(id) ?? { done: (run: GitRun) => announce(run), failed: undefined }, trouble = run.state === "failed" ? run.error : run.unsent;
     const fresh = reloadRepo(client, repo);
     // 잘 끝났으면 알림으로, 안 된 것이 있으면 창의 카드로 알린다.
-    put(trouble && !failed?.(trouble, fresh, after.get(id)?.next) ? { run, cut: false } : null);
-    if (run.state === "done") done(run, fresh); else if (run.state === "cancelled") say("멈췄습니다.");
+    put(trouble && !failed?.(trouble, fresh, after.get(id)?.next, run.note) ? { run, cut: false } : null);
+    if (run.state === "done") done(run, fresh); else if (run.state === "cancelled") say(["멈췄습니다.", run.note].filter(Boolean).join(" "), "note", undoOf(client, repo, run));
     void fresh.finally(() => after.delete(id));
   } catch (error) {
     if (!cutOff(error)) after.delete(id);
@@ -128,7 +139,7 @@ async function track(client: QueryClient, repo: string, { id, action }: Pick<Git
 
 /** 일을 하나 부탁한다. 잘 끝나면 done을, 안 됐으면 failed를 부른다. next는 끝난 뒤의 알림에 둘 단추다. 이미 도는 일이 있으면 시작하지 않는다. */
 export function act(client: QueryClient, repo: string, action: GitAction, done: Done = (run) => announce(run), failed?: Failed, next?: Toast["action"]) {
-  if (going(useGitRuns.getState().repos[pathKey(repo)])) { say("다른 Git 작업이 끝난 뒤 다시 시도해 주세요."); return; }
+  if (occupied(repo)) return;
   const id = typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   after.set(id, { done, failed, next });
   void track(client, repo, { id, action: action.do }, () => send("runs", { path: repo, id, action }), (then = next) => act(client, repo, action, done, failed, then));
@@ -144,3 +155,5 @@ export function dismiss(repo: string, id: string) {
 }
 /** 되돌린 내용을 되살린다. */
 export const restore = (client: QueryClient, repo: string, discard: string) => act(client, repo, { do: "restore", discard });
+/** 이 일이 지운 변경을 되살리는 단추. 되살릴 것이 없으면 undefined다. */
+export const undoOf = (client: QueryClient, repo: string, { discard }: GitRun): Toast["action"] => (discard ? { label: "되살리기", run: () => restore(client, repo, discard) } : undefined);

@@ -9,7 +9,7 @@ import { ALL_PICKED, toggleChange, type Change } from "../src/web/lib/git-picks"
 // 불러올 때 브라우저의 창을 읽는 두 모듈은 여기서 쓰지 않으므로 비워 둔다.
 mock.module("../src/web/lib/app-intent", () => ({ onIntent: () => {} }));
 mock.module("../src/web/lib/queries", () => ({ ConnectionError: class extends Error {} }));
-const { contentQuery, WORK } = await import("../src/web/lib/git"), { checkLines, committed, fileState, filesState, forget, pickFiles, pickLines, picksOf, setAmend, tidy, useGitWork, workOf, writeMessage } = await import("../src/web/lib/git-work");
+const { contentQuery, WORK } = await import("../src/web/lib/git"), { checkLines, committed, fileState, filesState, fillMessage, forget, pickFiles, pickLines, picksOf, setAmend, tidy, useGitWork, workOf, writeMessage } = await import("../src/web/lib/git-work");
 
 const R = "C:\\sample", A = "a".repeat(40), B = "b".repeat(40);
 const file = (name: string, change: GitFile["change"] = "modified", stamp = "1-1"): GitFile => ({ file: name, change, stamp });
@@ -54,6 +54,20 @@ test("커밋한 뒤에는 넣은 것을 잊고, 일부러 뺀 줄이 남은 파�
   writeMessage(R, "다음 글"); committed(R, "첫 글", []); expect(workOf(R).message).toBe("다음 글");
 });
 
+test("커밋하고 목록을 새로 읽기 전에 켠 앞 커밋 고치기는 방금 만든 커밋을 고친다. 다 읽고 나면 목록의 커밋을 따른다", async () => {
+  const settle = (next: GitStatus) => { const found = tidy(workOf(R), next); if (found) useGitWork.getState().edit(R, () => found); }, now = () => { const { made, amend, dropped } = workOf(R); return [made, amend, dropped]; };
+  const C = "c".repeat(40), reading = Promise.withResolvers<void>();
+  settle(status([file("a")])); committed(R, "", [], B, reading.promise);
+  expect(now()).toEqual([B, null, false]);
+  setAmend(R, workOf(R).made); settle(status([file("a")])); expect(now()).toEqual([B, B, false]);
+  settle(status([], B)); expect(now()).toEqual([null, B, false]);
+  // 새 목록이 다른 커밋을 가리키면 그 사이 다른 데서 바꾼 것이다.
+  committed(R, "", [], C, new Promise(() => {})); setAmend(R, C); settle(status([], A)); expect(now()).toEqual([null, null, true]);
+  // 커밋하자마자 앞의 커밋에 있는 브랜치로 옮겼으면 목록의 커밋은 그대로다. 다 읽은 뒤에도 옛 커밋을 붙들면 다음 커밋이 계속 거절된다.
+  committed(R, "", [], B, reading.promise); settle(status([], A)); expect(now()[0]).toBe(B);
+  reading.resolve(); await Bun.sleep(5); expect(now()[0]).toBeNull();
+});
+
 test("커밋이 바뀌면 사라진 파일을 잊고, 앞 커밋 고치기를 끈다", () => {
   const files = [file("a"), file("b"), file("새것", "untracked")];
   pickFiles(R, [files[1]!], false); pickFiles(R, [files[2]!], true); setAmend(R, A);
@@ -65,6 +79,17 @@ test("커밋이 바뀌면 사라진 파일을 잊고, 앞 커밋 고치기를 �
   settle(status([files[0]!], B, 9_000)); expect([workOf(R).off.size, workOf(R).amend]).toEqual([1, null]);
   // 새 파일을 넣은 채로 다른 곳에서 커밋했으면 이제 새 파일이 아니다.
   settle(status([files[0]!, file("새것")], A)); expect([workOf(R).off, workOf(R).on]).toEqual([new Set(), new Set()]);
+});
+
+test("앞 커밋 고치기가 꺼지면 채워 준 글도 걷는다. 고친 글은 남기고, 저절로 꺼졌으면 그렇게 알린다", () => {
+  const amend = (text?: string) => { setAmend(R, A); fillMessage(R, "앞 커밋의 글"); if (text !== undefined) writeMessage(R, text); };
+  const now = () => { const { message, amend, filled, dropped } = workOf(R); return [message, amend, filled, dropped]; };
+  amend(); setAmend(R, null); expect(now()).toEqual(["", null, null, false]);
+  amend("고친 글"); setAmend(R, null); expect(now()).toEqual(["고친 글", null, null, false]);
+  // 다른 곳에서 커밋해 지금 커밋이 바뀌었다. 채워 준 글을 두면 새 커밋에 앞 커밋의 글이 붙는다.
+  const moved = (head: string) => useGitWork.getState().edit(R, () => tidy(workOf(R), status([], head))!);
+  amend(); moved(B); expect(now()).toEqual(["", null, null, true]); writeMessage(R, "새 글"); expect(now()).toEqual(["새 글", null, null, false]);
+  amend("고친 글"); moved("c".repeat(40)); expect(now()).toEqual(["고친 글", null, null, true]);
 });
 
 test("줄을 고른 파일이 바뀌면 글을 견주어, 같으면 잇고 다르면 풀어서 알린다", async () => {

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { RelayError } from "@relay/core";
+import { GIT_MAX_FILES, type RelayError } from "@relay/core";
 import { compareTexts } from "../src/vendor/ide-diff/core";
 import { commitPicks, yieldTo } from "../src/vcs/commit";
 import { decodeText, readContent, WORK } from "../src/vcs/content";
@@ -14,7 +14,12 @@ import { ALL_PICKED, rangesOf, toggleChange } from "../src/web/lib/git-picks";
 const base = realpathSync.native(mkdtempSync(path.join(tmpdir(), "relay-vcs-")));
 /** git을 여러 번 띄우므로 바쁜 PC에서는 오래 걸린다. */
 const SLOW = 90_000;
-afterAll(() => { try { rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* 임시 폴더가 남을 뿐이다 */ } });
+const kept = { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
+afterAll(() => {
+  // 다른 시험 파일도 같은 프로세스에서 돈다.
+  for (const [name, value] of Object.entries(kept)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+  try { rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* 임시 폴더가 남을 뿐이다 */ }
+});
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: path.join(base, "gitconfig"), GIT_CONFIG_NOSYSTEM: "1" });
 writeFileSync(path.join(base, "gitconfig"), "[user]\n\tname = S\n\temail = s@example.invalid\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = true\n");
 let count = 0;
@@ -45,6 +50,11 @@ describe.concurrent("상태", () => {
     expect(await rows(repo)).toEqual(["modified a.txt", "untracked 새.txt", "untracked 안 (repo)", "deleted 지움.txt", "renamed 폴더/옛 이름.txt → 폴더/새 이름.txt"]);
     expect(readFileSync(repo.index).equals(before)).toBe(true); expect(readdirSync(repo.dir).filter((name) => name.startsWith("relay-"))).toEqual([]);
     expect((await g("diff", "--cached", "--name-only")).trim()).toBe("");
+  }, SLOW);
+  test("너무 많아 잘라 보일 때도 충돌한 파일은 있고, 그 파일과 비슷한 지운 파일도 빠지지 않는다", async () => {
+    const { repo, g } = await made({ "힣.txt": "1\n" }), blob = (await g("rev-parse", "HEAD:힣.txt")).trim(), put = (rows: string[]) => gitText(repo.root, ["update-index", "-z", "--index-info"], { input: rows.map((row) => `${row}\0`).join("") });
+    await put(Array.from({ length: GIT_MAX_FILES + 1 }, (_, i) => `100644 ${blob} 0\t없음/${i}.txt`)); await g("commit", "-q", "-m", "많음"); await put([`0 ${"0".repeat(40)}\t힣.txt`, ...[1, 2, 3].map((stage) => `100644 ${blob} ${stage}\t힣.txt`)]);
+    const { files, total } = await readStatus(repo); expect([files.length, total]).toEqual([GIT_MAX_FILES, GIT_MAX_FILES + 2]); expect(files.at(-1)).toMatchObject({ file: "힣.txt", change: "conflict" });
   }, SLOW);
 });
 
@@ -88,10 +98,12 @@ describe.concurrent("커밋", () => {
   test("틈에 끼어든 커밋을 덮지 않기", async () => {
     for (const amend of [false, true]) {
       const { repo, put, g } = await made({ "a.txt": "1\n", "b.txt": "1\n" }); put("a.txt", "두 번째\n"); await g("commit", "-qam", "둘째");
-      const before = await head(repo), old = (await g("write-tree")).trim(); put("b.txt", "에이전트가 고침\n"); await g("commit", "-qam", "끼어든 커밋"); const other = await head(repo);
+      const before = await head(repo), up = amend ? (await g("rev-parse", "HEAD~1")).trim() : before!, old = (await g("write-tree")).trim(); put("b.txt", "에이전트가 고침\n"); await g("commit", "-qam", "끼어든 커밋"); const other = await head(repo);
       // 옛 내용(old)으로 만든 커밋이 끼어든 커밋 위에(고쳐 쓰기면 그 자리에) 올라간 상황
       const ours = (await g("commit-tree", old, "-p", amend ? before : other, "-m", "우리 커밋")).trim(); await g("update-ref", "HEAD", ours);
-      expect(await yieldTo(repo, before, amend)).toBe(true); expect(await head(repo)).toBe(other); expect(await yieldTo(repo, amend ? before : before, false)).toBe(false);
+      expect(await yieldTo(repo, ours, up, amend)).toBe(true); expect(await head(repo)).toBe(other); expect(await yieldTo(repo, other!, before!, false)).toBe(false);
+      // 그 위로 이미 더 나아갔으면 건드리지 않고 그렇다고만 알린다.
+      const further = (await g("commit-tree", old, "-p", ours, "-m", "훅이 만든 커밋")).trim(); await g("update-ref", "HEAD", further); expect(await yieldTo(repo, ours, up, amend)).toBeNull(); expect(await head(repo)).toBe(further);
     }
   }, SLOW);
   test("첫 커밋과 고쳐 쓰기", async () => {

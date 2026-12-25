@@ -10,6 +10,7 @@ import { labelsOf, matching, reachOf, shortId, whenOf, type Label } from "../../
 import { stepFile } from "../../lib/git-rows";
 import { useGoing } from "../../lib/git-run";
 import { useSync } from "../../lib/git-sync";
+import { stepBack } from "../../lib/step-back";
 import { useDarkScreen } from "../../lib/theme";
 import { GitCommitInfo, GitRepoInfo, GitScreens, type GitPhone } from "../../mobile/screens/git";
 import { SplitView } from "../desktop/split-view";
@@ -67,7 +68,10 @@ export function GitLog({ repo, status, focused, live, phone }: { repo: RepoRef; 
   const byId = useMemo(() => new Map(data?.commits.map((item) => [item.id, item])), [data]);
 
   // 고르지 않았으면 맨 앞의 커밋(보고 있는 브랜치나 지금 커밋)을 보인다. 휴대폰은 목록이 첫 화면이다.
-  const id = commit ?? (mobile || !data ? null : trace !== null ? rows[0]?.id ?? null : tipAt ?? data.head ?? rows[0]?.id ?? null);
+  // 파일의 이력은 고르지 않아도 비교가 열려 있다. 새 커밋이 와도 읽던 비교가 바뀌지 않게, 저절로 보인 커밋(auto)을 붙잡는다.
+  const auto = useRef<{ of: string; id: string } | null>(null), of = `${trace}|${origin}`;
+  if (trace !== null && rows[0] && !isPlaceholderData && (auto.current?.of !== of || !rows.some((item) => item.id === auto.current!.id))) auto.current = { of, id: rows[0].id };
+  const id = commit ?? (mobile || !data ? null : trace !== null ? (auto.current?.of === of ? auto.current.id : rows[0]?.id ?? null) : tipAt ?? data.head ?? rows[0]?.id ?? null);
   const settled = useSettled(id ?? ""), reading = useGitCommit(repo.path, trace === null && settled ? settled : null, base);
   const fresh = reading.data && reading.data.commit.id === id ? reading.data : null, last = useRef<GitCommitDetail | null>(null);
   if (fresh) last.current = fresh;
@@ -86,10 +90,11 @@ export function GitLog({ repo, status, focused, live, phone }: { repo: RepoRef; 
   const file = trace !== null ? traced : target !== null && fresh ? files.find((item) => item.file === target) ?? null : null;
   const against = trace !== null ? base ?? chosen?.parents[0] ?? null : fresh?.base ?? null;
   const [start, setStart] = useState<{ at: 0 | -1; focus: boolean }>({ at: 0, focus: false });
-  const inspect = (next: string, from: { at: 0 | -1; focus: boolean } = { at: 0, focus: false }) => { setStart(from); useGit.getState().inspect(next); };
+  /** 비교를 연다. 저절로 보이던 커밋이면 고른 것으로 적어, 새 커밋이 와도 읽던 비교가 바뀌지 않게 한다. */
+  const inspect = (next: string, from: { at: 0 | -1; focus: boolean } = { at: 0, focus: false }) => { setStart(from); if (commit === null && id) useGit.getState().pick(id); useGit.getState().inspect(next); };
   // 새로 읽은 커밋에 그 파일이 없으면(주소로 들어왔거나 저장소가 바뀜) 목록으로 돌아간다.
   const missing = target !== null && fresh !== null && !file;
-  useEffect(() => { if (missing) useGit.getState().inspect(null); }, [missing]);
+  useEffect(() => { if (missing) stepBack(() => useGit.getState().inspect(null)); }, [missing]);
 
   const between = (one: string, other: string) => {
     const at = (id: string) => rows.findIndex((item) => item.id === id), [a, b] = [at(one), at(other)];

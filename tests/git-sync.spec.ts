@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { shot } from "./chat-helpers";
 import { commitRow, git, open, remote, row, win } from "./git-helpers";
@@ -236,6 +236,22 @@ test("덮이게 되는 변경은 스태시에 넣고 옮긴다. 꺼내다 충돌
   expect(stashes()).toEqual(["On main: 다른 곳에서 넣은 것"]);
 });
 
+test("무시하는 파일이 덮이게 되면 옮기지 않고 그 파일을 알린다", async ({ page }) => {
+  const { root, put, save } = remote(), mine = () => readFileSync(path.join(root, ".env"), "utf8");
+  git(root, "switch", "-q", "정리"); save(".env", "보기 값\n", "설정을 올림"); git(root, "switch", "-q", "main"); save(".gitignore", ".env\n", "설정을 무시"); put(".env", "나만 아는 값\n");
+  await open(page, root);
+  await chip(page).click();
+  await list(page).locator('section[aria-label="브랜치"] .git-ref', { hasText: "정리" }).click();
+  await expect(card(page)).toContainText("Git이 무시하는 파일이 덮이게 됩니다.");
+  await expect(card(page).getByRole("listitem")).toHaveText([".env"]);
+  expect([now(root), mine()]).toEqual(["main", "나만 아는 값\n"]);
+  await shot(page, "switch-ignored");
+  renameSync(path.join(root, ".env"), path.join(root, "나만의.env"));
+  await card(page).getByRole("button", { name: "다시 시도" }).click();
+  await expect(chip(page)).toHaveAccessibleName("브랜치: 정리");
+  expect(mine()).toBe("보기 값\n");
+});
+
 test("브랜치를 벗어나 만든 커밋은 옮긴 뒤에 브랜치로 남길 수 있고, 커밋에서도 브랜치를 만든다", async ({ page }) => {
   const { root, save } = remote();
   git(root, "switch", "-q", "--detach"); const lost = save("loose.md", "떠도는 글\n", "떠도는 커밋");
@@ -288,6 +304,20 @@ test("봇이 일하는 폴더면 브랜치를 옮기기 전에 묻고, 옛 버�
   await ask(page).getByRole("button", { name: "취소" }).click();
   await expect(ask(page)).toHaveCount(0);
   expect(now(root)).toBe("main");
+  // 이름을 적은 뒤에 물으면, 그만뒀을 때 적은 그대로 돌아온다.
+  await chip(page).click();
+  await list(page).getByRole("textbox", { name: "브랜치 찾기" }).fill("새 기능");
+  await list(page).getByRole("button", { name: "새 브랜치 「새 기능」…" }).click();
+  const name = form(page, "새 브랜치").getByRole("textbox", { name: "이름" });
+  await name.fill("기능/고민해서-지은-이름");
+  await page.keyboard.press("Enter");
+  await expect(ask(page)).toContainText("지금 이 폴더에서 일하는 봇: 개발 봇");
+  await ask(page).getByRole("button", { name: "취소" }).click();
+  await expect(name).toHaveValue("기능/고민해서-지은-이름");
+  await expect(name).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(form(page, "새 브랜치")).toHaveCount(0);
+  await expect(chip(page)).toBeFocused();
   await chip(page).click();
   await list(page).locator('section[aria-label="브랜치"] .git-ref', { hasText: "정리" }).click();
   await ask(page).getByRole("button", { name: "옮기기" }).click();

@@ -17,7 +17,7 @@ import { DesktopMenu, type MenuEntry } from "../desktop/menu";
 import { SplitView } from "../desktop/split-view";
 import { RenameField, type RenameEntry } from "./files-rename-field";
 import { FilesTree, favoritesOf, PLACE_ICONS, type Favorite, type TreeTarget } from "./files-tree";
-import { useSeen } from "./git-links";
+import { useChosenGlance, useSeen } from "./git-links";
 import { useDesktop } from "../../lib/desktop-store";
 import {
   barePath, COLUMN_MIN, contentUrl, systemLinked, createFolder, driveName, fileType, formatDate, formatSize, getJson, listUrl, parentOf, peerPath, peerRef, readTextPreview, sortEntries,
@@ -25,7 +25,7 @@ import {
 } from "../../lib/files";
 import { openApp } from "../../lib/app-intent";
 import { browserMode } from "../../lib/browser-mode";
-import { changeAt, insideRepo, samePath, useGit, useGitGlance, useReposAt } from "../../lib/git";
+import { changeAt, insideRepo, samePath, useGit, useReposAt } from "../../lib/git";
 import { usePcs } from "../../lib/pcs";
 import { openPanel } from "../../mobile/nav";
 import { FilesInfo, folderTitle } from "../../mobile/screens/small-apps";
@@ -103,7 +103,7 @@ export function FilesWindow() {
   const favoriteList = favorites.map((favorite) => favorite.path);
   const isFavorite = (target: string) => favoriteList.some((path) => path.toLowerCase() === target.toLowerCase());
   // 저장소 안의 폴더이거나 저장소인 폴더에서만 Git으로 여는 항목을 보인다. 왼쪽 트리의 먼 폴더는 최근에 연 저장소로 안다.
-  const seen = useSeen("files"), place = useReposAt(location, seen).data, { status: changes } = useGitGlance(location, seen), recentRepos = useGit((state) => state.recent);
+  const seen = useSeen("files"), place = useReposAt(location, seen).data, { status: changes } = useChosenGlance(location, seen), recentRepos = useGit((state) => state.recent);
   const under = (folder: string, target: string) => samePath(folder, target) || insideRepo(folder, target) !== null;
   const gitEntry = (target: string): MenuEntry[] => ((location !== null && place?.inside && under(location, target)) || [...(place?.repos ?? []), ...recentRepos].some(({ path }) => under(path, target))
     ? [{ kind: "item", id: "git", label: "Git으로 열기", onSelect: () => void openApp("git", { path: target }) }] : []);

@@ -7,7 +7,7 @@ import { copyText } from "../../lib/feedback";
 import { barePath } from "../../lib/files";
 import { GitError, pathKey, useGit } from "../../lib/git";
 import { shortId } from "../../lib/git-log";
-import { cutOff, dismiss, going, restore, resume, stop, useFollow, useGitRuns, useGoing, type Follow } from "../../lib/git-run";
+import { cutOff, dismiss, going, resume, stop, undoOf, useFollow, useGitRuns, useGoing, type Follow } from "../../lib/git-run";
 import { useSync, type Sync } from "../../lib/git-sync";
 import { collapseHeight, enter, exit, expandHeight } from "../../lib/motion";
 import { usePcOf } from "../../lib/pcs";
@@ -54,9 +54,16 @@ function failureOf({ action: asked, run, error, retry }: Follow, away: boolean, 
   if (code === "GIT_AUTH") return { title, about: away ? "저장소가 있는 PC가 원격 저장소에 로그인하지 못했습니다. 다른 기기에서 부른 일로는 그 PC에 로그인 창을 띄우지 않습니다. 그 PC의 Relay에서 한 번 가져오거나 보내 로그인해 두면 여기서도 됩니다." : "원격 저장소에 로그인하지 못했습니다. 이 저장소에 권한이 있는 계정인지 확인하고 다시 시도해 주세요.", output, ...again };
   if (code === "GIT_OFFLINE") return { title, about: `${message} 네트워크와 원격 저장소의 주소를 확인해 주세요.`, output, ...again };
   if (code === "GIT_TIMEOUT") return { title, about: message, output, ...again };
+  // 커밋은 읽기만 하면 되므로, 막힌 파일을 빼면 나머지는 할 수 있다.
+  if (code === "GIT_LOCKED" && action === "commit") return { title, about: "다른 프로그램이 쓰고 있어 읽을 수 없는 파일이 있습니다. 그 프로그램에서 닫거나, 고른 것에서 빼고 다시 커밋해 주세요.", output: "", ...(files ? { files } : {}), ...again };
+  if (code === "GIT_LOCKED" || code === "GIT_IGNORED") return { title, about: message, output, ...(files ? { files } : {}), ...again };
+  if (code === "GIT_LONG_PATH") return { title, about: `${message} ${away ? "그 PC의 " : ""}저장소 폴더에서 아래 명령으로 긴 경로를 켠 뒤 다시 시도해 주세요.`, output: "", fix: "git config core.longpaths true", ...(files ? { files } : {}), ...again };
   if (code === "GIT_DIRTY" && ENDS.has(action)) return { title, about: "새로 만든 파일이 덮이게 됩니다. 그 파일을 다른 곳으로 옮긴 뒤 다시 해 주세요.", output: files ? "" : output, ...(files ? { files } : {}) };
+  if (code === "GIT_DIRTY" && action === "discard") return { title, about: "되돌릴 자리에 새로 만든 파일이 있어, 되돌리면 그 파일이 사라집니다. 먼저 그 파일을 지우거나 다른 곳으로 옮긴 뒤 다시 해 주세요.", output: "", ...(files ? { files } : {}) };
   // 고치던 파일이 덮이게 된다. 치워 두고 하던 일을 이어서 한 뒤, 끝난 알림에서 도로 꺼낼 수 있다.
   if (code === "GIT_DIRTY") return { title, about: `${!files ? "커밋하지 않은 변경이 있으면 할 수 없습니다." : action === "stash-apply" ? "꺼내면 지금 있는 파일이 덮입니다." : `${action === "switch" ? "옮기면" : action === "pull" || action === "cherry-pick" ? "가져오면" : action === "merge" ? "합치면" : action === "revert" ? "되돌리면" : "이대로 하면"} 커밋하지 않은 변경이 덮입니다.`} 커밋하거나 스태시에 넣은 뒤 다시 해 주세요.`, output: "", ...(files ? { files } : {}), ...(once ? { todo: { label: "스태시에 넣고 다시 하기", run: () => sync.ask({ kind: "stash", then: (held) => once(action === "stash-apply" ? undefined : { label: "스태시 꺼내기", run: () => sync.apply(held) }) }) } } : {}) };
+  // 하던 일이 있어 시작하지 않았다. 충돌한 것이면 파일이나 git이 낸 글이 함께 온다.
+  if (code === "GIT_CONFLICT" && !files && !output) return { title, about: "합치기처럼 하다가 멈춘 일이 있습니다. 먼저 마치거나 그만둔 뒤 다시 해 주세요.", output: "" };
   if (code === "GIT_CONFLICT") {
     const solves = sync.solves(), kept = action === "stash-apply";
     return {
@@ -94,7 +101,7 @@ export function GitRunCard({ repo }: { repo: string }) {
   useEffect(() => { if (!id) return; const timer = setTimeout(() => setLate(id), 400); return () => clearTimeout(timer); }, [id]);
   const { box, value, leaving } = usePresence(follow && (id === null || late === id) ? follow : null, (el) => enter(el, { y: 14 }), (el) => exit(el, { y: 10 }));
   if (!value) return null;
-  const busy = going(value), failure = busy ? null : failureOf(value, away, sync, () => resume(client, repo, value)), output = failure?.output ?? value.run?.output.trim() ?? "", { files, todo } = failure ?? {}, part = busy ? progressOf(output) : null;
+  const busy = going(value), failure = busy ? null : failureOf(value, away, sync, () => resume(client, repo, value)), output = failure?.output ?? value.run?.output.trim() ?? "", { files, todo } = failure ?? {}, { run } = value, undo = failure && run ? undoOf(client, repo, run) : undefined, part = busy ? progressOf(output) : null;
   // 도는 동안에는 접어 두고, 실패한 까닭이 출력에만 있으면 펼친다. 사람이 펴거나 접었으면 그대로 둔다.
   const at = `${value.id}:${busy}`, open = spread?.at === at ? spread.open : failure?.spread ?? false;
   return <div ref={box} className="git-run material-menu" role="group" aria-label="Git 작업" data-tone={failure ? "error" : undefined} inert={leaving}>
@@ -104,12 +111,14 @@ export function GitRunCard({ repo }: { repo: string }) {
         : STOPS.has(value.action) && <Button type="button" size="xs" variant="secondary" disabled={stopping === value.id} onClick={() => { setStopping(value.id); stop(repo, value.id); }}>{stopping === value.id ? "멈추는 중" : "멈추기"}</Button>}
     </header>
     {(failure || value.cut) && <p>{failure?.about ?? "연결이 끊겨 다시 묻고 있습니다."}</p>}
+    {failure && run?.note && <p>{run.note}</p>}
     {files && <ul>{files.slice(0, 5).map((file) => <li key={file}>{file}</li>)}{files.length > 5 && <li>외 {files.length - 5}개</li>}</ul>}
     {failure?.fix && <code className="git-fix">{failure.fix}</code>}
     {output && <button type="button" className="git-run-more" aria-expanded={open} onClick={() => setSpread({ at, open: !open })}><ChevronRight aria-hidden="true" />{open ? "출력 접기" : "출력 보기"}</button>}
     {output && <Output text={output} open={open} />}
-    {(failure?.fix || todo) && <footer>
+    {(failure?.fix || undo || todo) && <footer>
       {failure?.fix && <Button type="button" size="xs" variant="secondary" onClick={() => void copyText(failure.fix!)}>명령 복사</Button>}
+      {undo && <Button type="button" size="xs" variant="secondary" onClick={undo.run}>{undo.label}</Button>}
       {todo && <Button type="button" size="xs" onClick={todo.run}>{todo.label}</Button>}
     </footer>}
   </div>;
@@ -129,7 +138,7 @@ export function GitRunList({ repo, runs, onRestore }: { repo: string; runs: read
   /** 없던 일로 할 수 있으면 그 단추. 이미 되살렸으면 말로 적는다. runs는 최근 것부터이므로 앞에 있는 것이 나중에 한 일이다. */
   const backOf = (run: GitRun, at: number): "되살림" | Todo | null => {
     const since = runs.slice(0, at).filter((one) => one.state === "done");
-    if (run.action !== "restore" && run.discard) return runs.some((one) => one.action === "restore" && one.discard === run.discard) ? "되살림" : { label: "되살리기", run: () => restore(client, repo, run.discard!) };
+    if (run.action !== "restore" && run.discard) return runs.some((one) => one.action === "restore" && one.discard === run.discard) ? "되살림" : undoOf(client, repo, run)!;
     if (run.action === "branch-delete" && run.commit) return since.some((one) => one.action === "branch" && one.about === run.about) ? "되살림" : { label: "되살리기", run: () => sync.revive(run.about, run.commit!) };
     // 푼 것은 하던 일을 잇거나 커밋하기 전까지만 되돌릴 수 있다.
     if (run.action === "resolve" && run.state === "done" && since.every((one) => one.action === "fetch" || (["resolve", "unresolve"].includes(one.action) && one.about !== run.about))) return { label: "다시 풀기", run: () => sync.unresolve(run.about) };
@@ -139,7 +148,7 @@ export function GitRunList({ repo, runs, onRestore }: { repo: string; runs: read
     <div className="git-runs-head">
       {run.state === "running" ? <LoaderCircle className="git-spin" aria-label="도는 중" /> : run.state === "done" ? <Check aria-label="끝남" /> : run.state === "failed" ? <CircleAlert aria-label="실패" /> : <CircleSlash2 aria-label="멈춤" />}
       <span className="git-runs-text"><strong>{wordsOf(run.action)[0]}{run.about && <span>{run.about}</span>}</strong>
-        <small>{[relativeTime(new Date(run.startedAt).toISOString()), madeOf(run), run.error?.message ?? (run.unsent && `보내지 못함: ${run.unsent.message}`) ?? run.note, back === "되살림" && back].filter(Boolean).join(" · ")}</small></span>
+        <small>{[relativeTime(new Date(run.startedAt).toISOString()), madeOf(run), run.error?.message ?? (run.unsent && `보내지 못함: ${run.unsent.message}`), run.note, back === "되살림" && back].filter(Boolean).join(" · ")}</small></span>
       {back !== null && back !== "되살림" && <Button type="button" size="xs" variant="secondary" disabled={busy} onClick={() => { onRestore?.(); back.run(); }}>{back.label}</Button>}
       {output && <button type="button" className="git-runs-more" aria-expanded={spread} aria-label={`${spread ? "출력 접기" : "출력 보기"}: ${run.about || wordsOf(run.action)[0]}`} data-tooltip={spread ? "출력 접기" : "출력 보기"} onClick={() => setOpen(spread ? null : run.id)}><ChevronRight aria-hidden="true" /></button>}
     </div>

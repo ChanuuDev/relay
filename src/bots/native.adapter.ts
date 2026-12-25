@@ -541,8 +541,9 @@ export class NativeBotAdapter implements BotAdapter {
   async chatSync(request: BotChatSyncRequest): Promise<BotChatUpdate | null> {
     const runId = typeof request.externalRef?.runId === "string" ? request.externalRef.runId : null;
     this.runner.poke();
-    // 방금 끝났으면 바뀐 파일까지 센 답을 건넨다. 끝난 답은 다시 고치지 않는다.
-    if (runId) await this.runner.counted(runId);
+    // 방금 끝나 바뀐 파일을 세는 중이다. 다 세면 끝났다고 알린다. 그 끝을 기다리는 쪽(settle)이 아니면 붙잡지 않고, 아직 답하는 중이라고 한다.
+    const counting = runId ? this.runner.counted(runId) : undefined;
+    if (request.settle) await counting;
     const run = runId ? this.store.run(runId) : null;
     // 봇을 지우면 실행 기록도 함께 지워진다. 다시 보내면 「봇을 찾을 수 없습니다」로 알린다.
     if (!run) return { state: "failed", text: "", activity: EMPTY, error: "이 답의 실행 기록을 찾을 수 없습니다. 다시 보내 주세요." };
@@ -552,6 +553,7 @@ export class NativeBotAdapter implements BotAdapter {
       return { state: "working", text: "", activity: { ...activity, queued: true, ...(waiting ? { waiting } : {}) } };
     }
     if (run.state === "running") return { state: "working", text: "", activity: this.runner.canSay(run) ? { ...activity, open: true } : activity };
+    if (counting && !request.settle) return { state: "working", text: "", activity };
     const externalRef = this.ref(run);
     if (run.state === "done") return { state: "done", text: run.reply ?? "", activity, externalRef };
     return { state: "failed", text: "", activity, externalRef, error: run.error ?? (run.state === "stopped" ? "답을 멈췄습니다." : "봇이 답을 끝내지 못했습니다.") };

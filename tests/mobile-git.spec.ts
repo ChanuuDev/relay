@@ -39,6 +39,12 @@ test.describe(() => {
     await page.goForward();
     await expect(name(page)).toHaveText("many.ts");
     await back(page);
+    // 보던 파일의 변경이 없어지면 목록으로 물러난다. 없어진 자리로 되돌아가지 않으므로, 거기서도 뒤로 한 번이면 Git을 나간다.
+    await row(page, "src/a.ts").tap();
+    await expect(name(page)).toHaveText("a.ts");
+    git(root, "checkout", "-q", "--", "src/a.ts");
+    await expect(page.getByText("보던 파일에 남은 변경이 없습니다.")).toBeVisible();
+    await expect(compare(page)).toHaveCount(0);
     await back(page);
     await expect(page.locator(".mh")).toBeVisible();
     expect(errors).toEqual([]);

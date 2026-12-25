@@ -1,58 +1,76 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
 import { RelayError, type GitAction, type GitRun } from "@relay/core";
 import type { Job } from "./commit";
+import { listOf } from "./discard";
 import { git, gitFail, gitText, type GitCall } from "./git";
+import { between, devices, ensureClear, ensureWritable, incoming, inTheWay, noted, warned } from "./guard";
 import { readStashes } from "./history";
-import { branchOf, hasHook, headOf, remotesOf, type Repo } from "./repo";
+import { branchOf, hasHook, headOf, remotesOf, stateOf, type Repo } from "./repo";
 
 /* 브랜치를 옮기고, 원격에서 가져오고 보내고, 하던 변경을 스태시에 넣고 꺼낸다. 강제 푸시와 변경을 버리며 옮기는 길은 없다.
-   원격을 기다리는 동안에는 멈출 수 있지만, 작업 파일을 바꾸기 시작하면 멈추지 않는다. 도중에 끊으면 반쯤 바뀐 파일과 잠금 파일이 남는다. */
+   원격을 기다리는 동안에는 멈출 수 있지만, 작업 파일을 바꾸기 시작하면 멈추지 않는다. 도중에 끊으면 반쯤 바뀐 파일과 잠금 파일이 남는다.
+   그래서 바꿀 파일이 잡혀 있거나 덮이면 안 되는지는 시작하기 전에 본다(guard.ts). */
 
 export type SyncAction = Extract<GitAction, { do: "fetch" | "pull" | "push" | "switch" | "branch" | "branch-rename" | "branch-delete" | "stash" | "stash-apply" | "stash-drop" }>;
 type Done = Pick<GitRun, "commit" | "count" | "note">;
 type Run = (args: string[], call?: GitCall) => Promise<string>;
 
-/** 원격을 기다리거나 파일을 많이 바꾸는 일에 주는 시간. 옮기는 동안 LFS가 파일을 내려받을 수도 있다. */
-const SLOW_MS = 10 * 60_000;
+/** 원격을 기다리거나 파일을 많이 바꾸는 일에 주는 시간. 옮기는 동안 LFS가 파일을 내려받을 수도 있고, 시간이 다 되면 반쯤 바뀐 채 끊기므로 넉넉히 준다. */
+const SLOW_MS = 60 * 60_000;
 
 export async function sync(repo: Repo, action: SyncAction, { signal, say, ask }: Job): Promise<Done> {
-  const run: Run = (args, call = {}) => gitText(repo.root, args, { long: true, ms: SLOW_MS, onText: say, ask, ...call });
+  let told = "";
+  const run: Run = (args, call = {}) => gitText(repo.root, args, { long: true, ms: SLOW_MS, onText: (text) => { told += text; say?.(text); }, ask, ...call });
   switch (action.do) {
-    case "fetch": await run(["fetch", "--all", "--prune", "--progress"], { signal }); return {};
-    case "pull": return pull(repo, action.how, run, signal);
+    case "fetch": await run(["fetch", "--all", ...(await prunable(repo) ? ["--prune"] : []), "--progress"], { signal }); return {};
+    case "pull": return { ...await pull(repo, action.how, run, signal), ...noted(warned(told)) };
     case "push": return push(repo, action, { signal, say, ask });
     case "switch": {
-      const { branch, start, track } = action, left = await branchOf(repo) === null ? await headOf(repo) : null;
       // 원격 브랜치는 온전한 이름으로 가리킨다. 같은 이름의 내 브랜치(origin/이름)가 있어도 헷갈리지 않는다.
-      await run(["switch", "-q", ...(track ? ["--track", "-c", branch, `refs/remotes/${track}`] : start ? ["--no-track", "-c", branch, start] : ["--no-guess", branch])]);
-      if (left === null) return {};
+      const { branch, start, track } = action, was = await branchOf(repo), from = await headOf(repo), to = track ? `refs/remotes/${track}` : start ?? `refs/heads/${branch}`, notes: string[] = [];
+      if (start || track) await ensureNew(repo, branch);
+      await ensureClear(repo, await between(repo, from, to));
+      try { await run(["switch", "-q", "--no-overwrite-ignore", ...(track ? ["--track", "-c", branch, to] : start ? ["--no-track", "-c", branch, to] : ["--no-guess", branch])]); } catch (error) {
+        // 옮긴 뒤에 도는 훅이 실패하면(Git LFS를 쓰는 저장소인데 git-lfs가 없을 때 등) git은 옮겨 놓고도 실패로 끝난다.
+        if (was === branch || await branchOf(repo) !== branch) throw error;
+        notes.push(`${branch} 브랜치로 옮겼지만, 옮긴 뒤에 도는 저장소의 훅(post-checkout)이 실패했습니다. 실행 기록에서 까닭을 확인해 주세요.`);
+      }
+      const done = noted([...notes, ...warned(told)]);
+      if (was !== null || from === null) return done;
       // 브랜치를 벗어나 만든 커밋은 떠나고 나면 이력에 보이지 않는다. 어느 브랜치에도 없으면 그 커밋을 알린다.
-      const kept = await git(repo.root, ["for-each-ref", "--count=1", "--contains", left, "refs/heads", "refs/remotes", "refs/tags"]);
-      return kept.code === 0 && kept.out.length === 0 ? { commit: left } : {};
+      const kept = await git(repo.root, ["for-each-ref", "--count=1", "--contains", from, "refs/heads", "refs/remotes", "refs/tags"]);
+      return { ...done, ...(kept.code === 0 && kept.out.length === 0 ? { commit: from } : {}) };
     }
-    case "branch": await run(["branch", "--no-track", action.branch, action.start]); return {};
-    case "branch-rename": await run(["branch", "-m", action.branch, action.name]); return {};
+    case "branch": await ensureNew(repo, action.branch); await run(["branch", "--no-track", action.branch, action.start]); return {};
+    case "branch-rename": await ensureNew(repo, action.name, action.branch); await run(["branch", "-m", action.branch, action.name]); return {};
     case "branch-delete": {
       const commit = await commitOf(repo, `refs/heads/${action.branch}`);
       await run(["branch", action.force ? "-D" : "-d", action.branch]);
       return commit ? { commit } : {};
     }
     case "stash": {
-      const before = await commitOf(repo, "refs/stash");
-      await run(["stash", "push", ...(action.untracked ? ["--include-untracked"] : []), ...(action.message ? ["-m", action.message] : [])]);
+      // 합치던 중에 넣으면 하던 일이 말없이 없어진다.
+      if (stateOf(repo)) throw gitFail("GIT_CONFLICT");
+      const named = async (...args: string[]) => { const { code, out } = await git(repo.root, args); return code ? [] : out.toString("utf8").split("\0").filter(Boolean); };
+      const fresh = action.untracked ? await named("ls-files", "-z", "--others", "--exclude-standard") : [], unusable = devices(fresh), before = await commitOf(repo, "refs/stash");
+      if (unusable.length) throw new RelayError("INVALID_ARGUMENT", `Windows에서 쓸 수 없는 이름이라 Git이 스태시에 넣지 못하는 새 파일이 있습니다: ${listOf(unusable)}. 그 파일을 지우거나, 새 파일을 빼고 넣어 주세요.`, 2, 400);
+      await ensureWritable(repo, [...await named("diff", "-z", "--name-only", "--no-renames", "--ignore-submodules", "HEAD"), ...fresh]);
+      let failure: unknown = null;
+      try { await run(["stash", "push", ...(action.untracked ? ["--include-untracked"] : []), ...(action.message ? ["-m", action.message] : [])]); } catch (error) { failure = error; }
       const made = await commitOf(repo, "refs/stash");
-      if (!made || made === before) throw gitFail("GIT_NOTHING");
-      return { commit: made };
+      if (!made || made === before) throw failure ?? gitFail("GIT_NOTHING");
+      // 넣은 뒤에 작업 폴더를 치우다 막히면 git은 실패로 끝나지만 스태시는 만들어졌다.
+      return { commit: made, ...(failure ? { note: "변경을 스태시에 넣었지만 작업 폴더를 다 치우지는 못했습니다. 남아 있는 변경도 스태시에 들어 있습니다." } : {}) };
     }
     case "stash-apply": {
+      if (stateOf(repo)) throw gitFail("GIT_CONFLICT");
       // 새 파일이 이미 있으면 git은 고친 파일만 꺼내고 멈춘다. 반만 꺼내지 않도록 먼저 본다.
-      const held = await git(repo.root, ["ls-tree", "-r", "-z", "--name-only", "--full-tree", `${action.stash}^3`]);
-      const files = held.code === 0 ? held.out.toString("utf8").split("\0").filter((file) => file && existsSync(path.join(repo.root, file))) : [];
-      if (files.length) throw gitFail("GIT_DIRTY", { files: files.slice(0, 20) });
+      const fresh = await between(repo, null, `${action.stash}^3`), taken = await inTheWay(repo.root, [...fresh.keys()]);
+      if (taken.length) throw gitFail("GIT_DIRTY", { files: taken });
+      await ensureClear(repo, new Map([...await between(repo, `${action.stash}^1`, action.stash), ...fresh]));
       await run(["stash", "apply", action.stash]);
-      if (action.keep) return {};
-      try { await dropStash(repo, action.stash, run); return {}; } catch { return { note: "꺼냈지만 스태시의 목록에서 지우지 못했습니다. 남은 스태시는 직접 버려 주세요." }; }
+      const notes = warned(told);
+      if (!action.keep) try { await dropStash(repo, action.stash, run); } catch { notes.push("꺼냈지만 스태시의 목록에서 지우지 못했습니다. 남은 스태시는 직접 버려 주세요."); }
+      return noted(notes);
     }
     case "stash-drop": await dropStash(repo, action.stash, run); return {};
   }
@@ -60,14 +78,30 @@ export async function sync(repo: Repo, action: SyncAction, { signal, say, ask }:
 
 const commitOf = async (repo: Repo, name: string): Promise<string | null> => { const reply = await git(repo.root, ["rev-parse", "-q", "--verify", `${name}^{commit}`]); return reply.code === 0 ? reply.out.toString("utf8").trim() : null; };
 
-const HOW = { ff: ["merge", "--ff-only"], merge: ["merge", "--ff", "--no-edit"], rebase: ["rebase", "--fork-point"] };
+/** 원격에서 지워진 브랜치를 정리해도 되는지. 받는 자리가 refs/remotes가 아니면(거울로 복제한 저장소) 정리하면서 아직 보내지 않은 내 브랜치와 스태시까지 지운다. */
+async function prunable({ root }: Repo): Promise<boolean> {
+  const rows = (await git(root, ["config", "-z", "--get-regexp", "^remote\\..*\\.fetch$"])).out.toString("utf8").split("\0");
+  return rows.every((row) => { const to = row.slice(row.indexOf("\n") + 1).split(":")[1]; return !to || to.startsWith("refs/remotes/"); });
+}
+/** 대소문자만 다른 브랜치가 이미 있으면 만들지 않는다. Windows와 macOS에서는 두 이름이 같은 파일이라, 한쪽을 옮기면 다른 쪽이 가리키던 커밋을 잃는다. 빗금으로 나눈 앞부분도 폴더라 같다. */
+async function ensureNew({ root }: Repo, name: string, old?: string): Promise<void> {
+  if (process.platform === "linux") return;
+  const parts = name.split("/"), clash = (one: string) => { const others = one.split("/"), at = parts.findIndex((part, i) => part !== others[i]); return at >= 0 && parts[at]!.toLowerCase() === others[at]?.toLowerCase(); };
+  const found = (await gitText(root, ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"])).split("\n").find((one) => one !== old && clash(one));
+  if (found) throw new RelayError("GIT_EXISTS", `대소문자만 다른 브랜치가 이미 있습니다: ${found}. 이 PC에서는 두 이름을 가리지 못하니 다른 이름을 써 주세요.`, 2, 409);
+}
+
+/** 리베이스는 원격 브랜치의 옛 자리를 짐작해 내 커밋을 빼는 일(fork-point)을 하지 않는다. 원격이 고쳐 쓰였으면 보냈던 내 커밋이 어느 브랜치에도 남지 않는다. */
+const HOW = { ff: ["merge", "--ff-only"], merge: ["merge", "--ff", "--no-edit"], rebase: ["rebase", "--no-fork-point"] };
 /** git pull을 둘로 나눠 한다. 내려받는 동안에는 멈출 수 있고, 합치기 시작하면 끝까지 간다. */
 async function pull(repo: Repo, how: keyof typeof HOW, run: Run, signal?: AbortSignal): Promise<Done> {
   await run(["fetch", "--progress"], { signal });
-  const born = await headOf(repo, signal) !== null, count = Number(await gitText(repo.root, ["rev-list", "--count", `${born ? "HEAD.." : ""}@{upstream}`], { signal }));
+  const to = "@{upstream}", from = await headOf(repo, signal), counts = (await gitText(repo.root, ["rev-list", "--count", ...(from ? ["--left-right", `HEAD...${to}`] : [to])], { signal })).trim().split("\t").map(Number), count = counts.at(-1)!;
   if (!count) return { count };
+  // 갈라졌는데 앞으로 옮기기만 하려는 것이면 git이 거절하고, 화면이 합칠 방법을 묻는다.
+  if (how !== "ff" || !from || !counts[0]) await ensureClear(repo, from && how !== "rebase" ? await incoming(repo, to) : await between(repo, from, to));
   // 첫 커밋 전이면 합칠 것이 없어 그대로 받는다.
-  await run([...HOW[born ? how : "ff"], "@{upstream}"]);
+  await run([...HOW[from ? how : "ff"], to]);
   return { count, commit: (await headOf(repo))! };
 }
 

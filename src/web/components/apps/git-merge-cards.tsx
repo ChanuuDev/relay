@@ -21,10 +21,15 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
 const chosenOf = ({ now, mine, theirs, base }: MergeSpot) => (same(now, mine) ? "내 것" : same(now, theirs) ? "받은 것" : same(now, [...mine, ...theirs]) ? "둘 다" : same(now, base) ? "원래 글" : "합친 글");
 /** 모두 지웠으면 빈 줄 하나가 아니라 아무 줄도 없는 것이다. */
 const linesOf = (text: string) => (text ? text.split("\n") : []);
+/** 직접 고칠 때 처음 채워 두는 글 */
+const firstText = ({ done, now, mine, theirs }: MergeSpot) => (done ? now : [...mine, ...theirs]).join("\n");
+/** 카드마다 직접 고치고 있는 글. 여러 카드를 함께 고칠 수 있다. */
+type Writing = Readonly<Record<number, string>>;
 
 export function MergeCards({ name, titles, board, draft, wrap, start, onDraft, ref }: { name: string; titles: readonly [mine: string, theirs: string]; board: MergeBoard; draft: MergeDraft; wrap: boolean; start: MergeStart; onDraft: (draft: MergeDraft) => void; ref: Ref<SolveHandle> }) {
-  const list = useRef<HTMLDivElement>(null), spots = useMemo(() => board.spots(draft), [board, draft]), [writing, setWriting] = useState<{ index: number; text: string } | null>(null), latest = useRef({ draft, writing, onDraft });
+  const list = useRef<HTMLDivElement>(null), spots = useMemo(() => board.spots(draft), [board, draft]), [writing, setWriting] = useState<Writing>({}), latest = useRef({ draft, writing, onDraft });
   latest.current = { draft, writing, onDraft };
+  const write = (index: number, text: string | null) => setWriting(({ [index]: _, ...others }) => (text === null ? others : { ...others, [index]: text }));
   /** 단추로 옮겨 간 충돌. 손으로 굴리면 잊는다. */
   const here = useRef<number | null>(null), soon = useRef<ReturnType<typeof setTimeout>>(undefined);
   const cardOf = (index: number) => list.current?.querySelector<HTMLElement>(`[data-spot="${index}"]`) ?? null;
@@ -40,7 +45,7 @@ export function MergeCards({ name, titles, board, draft, wrap, start, onDraft, r
   };
   const settle = (index: number, way: MergeWay) => {
     const next = board.settle(latest.current.draft, index, way);
-    setWriting(null); onDraft(next); clearTimeout(soon.current);
+    write(index, null); onDraft(next); clearTimeout(soon.current);
     if (way === "again") return;
     // 접히고 펴지는 움직임이 끝나면 다음 충돌로 간다. 그 충돌이 이미 다 보이면 굴리지 않아 방금 정한 결과도 함께 보인다.
     const open = board.spots(next).filter((spot) => !spot.done), to = open.find((spot) => spot.index > index) ?? open[0];
@@ -52,12 +57,16 @@ export function MergeCards({ name, titles, board, draft, wrap, start, onDraft, r
   useLayoutEffect(() => {
     const open = spots.filter((spot) => !spot.done), to = start.at === 0 ? open[0] : open.at(-1);
     if (to) reveal(to.index, { glide: false, focus: start.focus });
-    // 고치던 글을 두고 떠나면(다른 파일을 고르거나 창이 넓어짐) 그 글로 정한 것으로 남긴다.
-    return () => { clearTimeout(soon.current); const { draft, writing, onDraft } = latest.current; if (writing) onDraft(board.settle(draft, writing.index, linesOf(writing.text))); };
+    // 고치던 글을 두고 떠나면(다른 파일을 고르거나 창이 넓어짐) 그 글로 정한 것으로 남긴다. 열기만 하고 고치지 않았으면 정하지 않은 채로 둔다.
+    return () => {
+      clearTimeout(soon.current);
+      const { draft, writing, onDraft } = latest.current, edited = board.spots(draft).filter((spot) => writing[spot.index] !== undefined && writing[spot.index] !== firstText(spot));
+      if (edited.length) onDraft(edited.reduce((now, { index }) => board.settle(now, index, linesOf(writing[index]!)), draft));
+    };
   }, []);
   useImperativeHandle(ref, () => ({
     now: () => latest.current.draft, find: () => false, focus: () => list.current?.focus({ preventScroll: true }),
-    held: () => { const at = latest.current.writing; if (at) { reveal(at.index); cardOf(at.index)?.querySelector("textarea")?.focus({ preventScroll: true }); } return at !== null; },
+    held: () => { const at = spots.find((spot) => latest.current.writing[spot.index] !== undefined); if (at) { reveal(at.index); cardOf(at.index)?.querySelector("textarea")?.focus({ preventScroll: true }); } return at !== undefined; },
     step: (to) => {
       // 손으로 굴렸으면 지금 맨 위에 보이는 카드에서 센다.
       const top = list.current!.getBoundingClientRect().top + GAP + 1, at = here.current ?? spots.find(({ index }) => (cardOf(index)?.getBoundingClientRect().bottom ?? 0) > top)?.index ?? -1;
@@ -68,8 +77,8 @@ export function MergeCards({ name, titles, board, draft, wrap, start, onDraft, r
   }), [spots]);
   const language = codeLanguage(name)?.language ?? null, moved = () => { here.current = null; clearTimeout(soon.current); };
   return <div ref={list} className="git-clashes" tabIndex={-1} onWheel={moved} onTouchMove={moved} onPointerDown={() => clearTimeout(soon.current)}>
-    {spots.map((spot, i) => <Card key={spot.index} spot={spot} title={`충돌 ${i + 1}/${spots.length}`} titles={titles} language={language} wrap={wrap} text={writing?.index === spot.index ? writing.text : null}
-      onWay={(way) => settle(spot.index, way)} onWrite={(text) => setWriting(text === null ? null : { index: spot.index, text })} />)}
+    {spots.map((spot, i) => <Card key={spot.index} spot={spot} title={`충돌 ${i + 1}/${spots.length}`} titles={titles} language={language} wrap={wrap} text={writing[spot.index] ?? null}
+      onWay={(way) => settle(spot.index, way)} onWrite={(text) => write(spot.index, text)} />)}
   </div>;
 }
 
@@ -90,7 +99,7 @@ function Card({ spot, title, titles, text, onWay, onWrite, ...look }: Look & { s
       <div className="git-clash-ways" role="group" aria-label="이 충돌을 푸는 방법">
         {simple && <Button type="button" size="sm" data-wide="" onClick={() => onWay("auto")}><WandSparkles aria-hidden="true" />자동으로 합치기</Button>}
         <Button type="button" size="sm" variant="secondary" onClick={() => onWay("mine")}>내 것</Button><Button type="button" size="sm" variant="secondary" onClick={() => onWay("theirs")}>받은 것</Button>
-        <Button type="button" size="sm" variant="secondary" onClick={() => onWay("both")}>둘 다</Button><Button type="button" size="sm" variant="secondary" onClick={() => onWrite([...mine, ...theirs].join("\n"))}>직접 고치기</Button>
+        <Button type="button" size="sm" variant="secondary" onClick={() => onWay("both")}>둘 다</Button><Button type="button" size="sm" variant="secondary" onClick={() => onWrite(firstText(spot))}>직접 고치기</Button>
       </div>
     </div></div>}
     {write.value !== null && <div ref={write.box}><div className="git-clash-part">
@@ -99,7 +108,7 @@ function Card({ spot, title, titles, text, onWay, onWrite, ...look }: Look & { s
     </div></div>}
     {done.value && <div ref={done.box}><div className="git-clash-part">
       <section data-side="now"><Code lines={done.value.now} none="이 자리에는 글이 남지 않습니다." {...look} /></section>
-      <div className="git-clash-ways" role="group" aria-label="정한 결과"><Button type="button" size="sm" variant="secondary" onClick={() => onWay("again")}><RotateCcw aria-hidden="true" />다시 고르기</Button><Button type="button" size="sm" variant="secondary" onClick={() => onWrite(spot.now.join("\n"))}><PencilLine aria-hidden="true" />직접 고치기</Button></div>
+      <div className="git-clash-ways" role="group" aria-label="정한 결과"><Button type="button" size="sm" variant="secondary" onClick={() => onWay("again")}><RotateCcw aria-hidden="true" />다시 고르기</Button><Button type="button" size="sm" variant="secondary" onClick={() => onWrite(firstText(spot))}><PencilLine aria-hidden="true" />직접 고치기</Button></div>
     </div></div>}
     <Code lines={spot.after} near {...look} />
   </article>;

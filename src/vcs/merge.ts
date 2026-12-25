@@ -3,18 +3,21 @@ import path from "node:path";
 import { hasMarks, RelayError, type GitAction, type GitConflict, type GitRun, type GitSide } from "@relay/core";
 import type { Job } from "./commit";
 import { decodeText, encodeText, readText, storedSide, SUBMODULE, workingSide } from "./content";
-import type { Discards } from "./discard";
-import { git, gitFail, gitText, LITERAL } from "./git";
-import { branchOf, doingOf, hasHook, headOf, stateOf, toolOf, type Repo } from "./repo";
+import { listOf, type Discards } from "./discard";
+import { git, gitFail, gitText, LITERAL, telling } from "./git";
+import { between, changedIn, ensureClear, ensureWritable, incoming, inTheWay, noted, warned } from "./guard";
+import { branchOf, doingOf, hasHook, headOf, restOf, startOf, stateOf, toolOf, type Repo } from "./repo";
 import { stampOf } from "./status";
 
 /* 브랜치를 합치거나 다시 얹고, 커밋을 가져오거나 되돌린다. 그러다 충돌하면 파일마다 풀어 이어 가거나, 건너뛰거나, 그만둔다.
-   멈춘 자리는 저장소에 남는다. 화면을 닫거나 Relay를 다시 켜도 거기서 이어진다. 작업 파일을 바꾸는 일이라 시작하면 도중에 끊지 않는다. */
+   멈춘 자리는 저장소에 남는다. 화면을 닫거나 Relay를 다시 켜도 거기서 이어진다. 작업 파일을 바꾸는 일이라 시작하면 도중에 끊지 않는다.
+   그래서 바꿀 파일이 잡혀 있거나 덮이면 안 되는지는 시작하기 전에 본다(guard.ts). */
 
 export type MergeAction = Extract<GitAction, { do: "merge" | "rebase" | "cherry-pick" | "revert" | "resolve" | "unresolve" | "continue" | "skip" | "abort" }>;
 type Done = Pick<GitRun, "commit" | "count" | "note" | "discard">;
 
-const SLOW_MS = 10 * 60_000, HOOKS = ["pre-merge-commit", "pre-commit", "prepare-commit-msg", "commit-msg"];
+/** 시간이 다 되면 반쯤 바뀐 채 끊기므로 넉넉히 준다. */
+const SLOW_MS = 60 * 60_000, HOOKS = ["pre-merge-commit", "pre-commit", "prepare-commit-msg", "commit-msg"];
 const codeOf = (error: unknown) => (error instanceof RelayError ? error.code : null);
 /** 이름이 NUL로 나뉘어 나오는 목록 */
 const listed = async ({ root }: Repo, [name, ...rest]: [string, ...string[]], signal?: AbortSignal) => (await gitText(root, [name, "-z", ...rest], { env: LITERAL, signal })).split("\0").filter(Boolean);
@@ -25,11 +28,13 @@ const tornOf = async (repo: Repo) => [...new Set((await listed(repo, ["ls-files"
 
 /** id는 이 실행의 번호다. 지워지는 변경을 남기면 이 번호로 되살린다. */
 export async function combine(repo: Repo, id: string, action: MergeAction, job: Required<Omit<Job, "ask">> & Pick<Job, "ask">, discards: Discards): Promise<Done> {
+  let told = "";
   const run = async (...args: string[]) => {
-    try { return await gitText(repo.root, args, { long: true, ms: SLOW_MS, onText: job.say, ask: job.ask }); } catch (error) {
+    try { return await gitText(repo.root, args, { long: true, ms: SLOW_MS, onText: (text) => { told += text; job.say(text); }, ask: job.ask }); } catch (error) {
       // 훅이 막으면 git은 커밋하지 않았다고만 하고 하던 자리에 멈춘다.
       const { details } = error as RelayError;
-      throw codeOf(error) === "GIT_FAILED" && (/hook refused/.test(String(details?.detail)) || (stateOf(repo) && !(await tornOf(repo)).length && await hasHook(repo, HOOKS))) ? gitFail("GIT_HOOK", details) : error;
+      if (codeOf(error) === "GIT_FAILED" && (/hook refused/.test(String(details?.detail)) || (stateOf(repo) && !(await tornOf(repo)).length && await hasHook(repo, HOOKS)))) throw gitFail("GIT_HOOK", details);
+      throw codeOf(error) === "GIT_LOCKED" ? error : telling(error, noted(warned(told)));
     }
   };
   /** 남는 변경이 없는 커밋은 건너뛰며 끝까지 간다. 건너뛴 수를 돌려준다. */
@@ -45,8 +50,9 @@ export async function combine(repo: Repo, id: string, action: MergeAction, job: 
     case "merge": {
       const { full, short } = await refOf(repo, action), before = await headOf(repo), fresh = await count(full, ...(before ? [`^${before}`] : []));
       if (!fresh) return { count: 0 };
+      await ensureClear(repo, before ? await incoming(repo, full) : await between(repo, null, full));
       await run("merge", "--no-edit", short);
-      return { count: fresh, commit: (await headOf(repo))! };
+      return { count: fresh, commit: (await headOf(repo))!, ...noted(warned(told)) };
     }
     case "rebase": {
       const { full } = await refOf(repo, action), own = ["--no-merges", "HEAD", `^${full}`];
@@ -54,13 +60,16 @@ export async function combine(repo: Repo, id: string, action: MergeAction, job: 
       if (!await count(full, "^HEAD")) return { count: 0 };
       // 이미 보낸 커밋을 새로 만들면 원격과 갈라져 다음에 보낼 때 거절된다. 알고 하는 것인지 화면이 묻는다.
       if (!action.force && await count(...own, "--not", "--remotes") < await count(...own)) throw gitFail("GIT_PUSHED");
+      await ensureClear(repo, await between(repo, "HEAD", full));
       await run("rebase", full);
-      return { count: await count("HEAD", `^${full}`), commit: (await headOf(repo))! };
+      return { count: await count("HEAD", `^${full}`), commit: (await headOf(repo))!, ...noted(warned(told)) };
     }
     case "cherry-pick": case "revert": {
-      const empty = await through(action.do, ...(action.do === "revert" ? ["--no-edit"] : []), ...action.commits), made = action.commits.length - empty;
+      const back = action.do === "revert";
+      await ensureClear(repo, await changedIn(repo, action.commits, back));
+      const empty = await through(action.do, ...(back ? ["--no-edit"] : []), ...action.commits), made = action.commits.length - empty;
       if (!made) throw gitFail("GIT_NOTHING");
-      return { count: made, commit: (await headOf(repo))!, ...(empty ? { note: `이미 들어 있는 커밋 ${empty.toLocaleString()}개는 건너뛰었습니다.` } : {}) };
+      return { count: made, commit: (await headOf(repo))!, ...noted([...(empty ? [`이미 들어 있는 커밋 ${empty.toLocaleString()}개는 건너뛰었습니다.`] : []), ...warned(told)]) };
     }
     case "resolve": await solve(repo, action); solved.set(spotOf(repo, action.file), await laidOf(repo, action.file)); return {};
     case "unresolve": await reopen(repo, action.file); solved.delete(spotOf(repo, action.file)); return {};
@@ -69,18 +78,20 @@ export async function combine(repo: Repo, id: string, action: MergeAction, job: 
       if (!tool || stateOf(repo) !== action.state) throw gitFail("GIT_CHANGED");
       if (going && torn.length) throw gitFail("GIT_CONFLICT", { files: torn.slice(0, 20) });
       if (tool === "merge" && action.do === "skip") throw new RelayError("INVALID_ARGUMENT", "합치기에는 건너뛸 커밋이 없습니다.", 2, 400);
-      // 리베이스는 변경이 없는 자리에서 시작하므로, 멈춘 동안 고친 것은 모두 이 커밋에 넣을 것으로 본다. 나머지는 시작하기 전부터 있던 변경일 수 있어 넣지 않는다.
-      const others = await gather(repo, torn, going && tool === "rebase");
-      // 리베이스를 그만두거나 건너뛰면 git이 상관없는 파일까지 모두 되돌린다. 되살릴 수 있게 남겨 둔다.
-      const settle = tool === "rebase" && !going && others.length ? await discards.hold(repo, id, others, job) : null;
+      const quit = action.do === "abort";
+      if (!quit) await ensureClear(repo, await changedIn(repo, await restOf(repo), tool === "revert"));
+      const swept = going ? await gather(repo, tool === "rebase") : [], settle = going ? null : await letGo(repo, id, { to: quit ? startOf(repo) : "HEAD", all: tool === "rebase", torn }, job, discards);
+      let failure: unknown = null;
       try { if (await through(tool, `--${action.do}`) && going) notes.push("남은 변경이 없는 커밋은 만들지 않았습니다."); } catch (error) {
-        // 이 커밋은 끝났고 다음 커밋에서 멈췄다.
-        if (codeOf(error) !== "GIT_CONFLICT") throw error;
-        notes.push("다음 커밋에서도 충돌했습니다. 이어서 풀어 주세요.");
-      } finally { await settle?.(); }
-      const left = stateOf(repo);
+        // 충돌이면 이 커밋은 끝났고 다음 커밋에서 멈춘 것이다.
+        if (codeOf(error) === "GIT_CONFLICT") notes.push("다음 커밋에서도 충돌했습니다. 이어서 풀어 주세요."); else failure = error;
+      }
+      const left = stateOf(repo), lost = await settle?.() ?? [], undo = lost.length ? { discard: id } : {};
       if (left && !notes.length) notes.push("다음 자리에서 다시 멈췄습니다.");
-      return { ...(left || action.do === "abort" ? {} : { commit: (await headOf(repo))! }), ...(settle ? { discard: id } : {}), ...(notes.length ? { note: notes.join(" ") } : {}) };
+      if (swept.length) notes.push(`멈춘 동안 고친 다른 파일도 커밋에 들어갔습니다: ${listOf(swept)}`);
+      if (lost.length) notes.push(`${quit ? "시작하기 전으로 돌아가면서" : "건너뛰면서"} 멈춘 동안 고친 다른 파일의 변경도 지워졌습니다: ${listOf(lost)}`);
+      if (failure) throw telling(failure, lost.length ? { ...undo, ...noted(notes.slice(-1)) } : {});
+      return { ...(left || quit ? {} : { commit: (await headOf(repo))! }), ...undo, ...noted([...notes, ...warned(told)]) };
     }
   }
 }
@@ -93,15 +104,38 @@ async function refOf(repo: Repo, { branch, remote }: { branch: string; remote?: 
   return { full, short };
 }
 
+/** 작업 폴더(--cached면 색인)와 to의 차이. to가 없으면 작업 폴더와 색인의 차이다. */
+const changed = (repo: Repo, ...args: string[]) => listed(repo, ["diff", "--name-only", "--no-renames", "--ignore-submodules", ...args]);
+const stage = (repo: Repo, files: readonly string[]) => (files.length ? order(repo, ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], files.join("\0")) : null);
+/** 하던 일이 바꾼 파일(own)과 그 일이 남긴 그대로의 모습(base). git은 합친 그대로를 AUTO_MERGE에 남긴다. 옛 git이거나 그 사이 커밋해 없으면 지금 커밋과 견주고, 스테이징된 것은 모두 하던 일의 것으로 본다. */
+async function workOf(repo: Repo, torn: readonly string[] = []): Promise<{ base: string; own: ReadonlySet<string>; /** 충돌했다가 푼 파일 */ solved: readonly string[] }> {
+  const kept = (await git(repo.root, ["rev-parse", "-q", "--verify", "AUTO_MERGE"])).code === 0;
+  const [made, solved] = await Promise.all([kept ? between(repo, "HEAD", "AUTO_MERGE").then((rows) => [...rows.keys()]) : changed(repo, "--cached"), listed(repo, ["ls-files", "--resolve-undo"]).then((rows) => rows.map((row) => entry(row).file))]);
+  return { base: kept ? "AUTO_MERGE" : "HEAD", own: new Set([...made, ...solved, ...torn]), solved };
+}
 /**
- * 합치며 바뀐 파일을 그 뒤에 또 고쳤으면 그것까지 올린다. 화면은 올린 것과 아닌 것을 나누어 보이지 않으므로 보이는 대로 커밋돼야 하고, 올려 두지 않으면 git이 그만두지도 못한다.
- * 하던 일과 상관없이 고친 파일을 돌려준다. all이면 그것도 올린다.
+ * 이어 가기 전에, 합치며 바뀐 파일을 그 뒤에 또 고쳤으면 그것까지 올린다. 화면은 올린 것과 아닌 것을 나누어 보이지 않으므로 보이는 대로 커밋돼야 한다.
+ * 리베이스(all)는 변경이 없는 자리에서 시작하므로, 멈춘 동안 고친 것은 모두 이 커밋에 넣을 것으로 본다. 나머지는 시작하기 전부터 있던 변경일 수 있어, 사람이 스테이징해 둔 것만 넣는다.
+ * 하던 일과 상관없는데 커밋에 들어가는 파일을 돌려준다.
  */
-async function gather(repo: Repo, torn: readonly string[], all: boolean): Promise<string[]> {
-  const [edited, staged, solved] = await Promise.all([listed(repo, ["diff", "--name-only", "--ignore-submodules"]), listed(repo, ["diff", "--cached", "--name-only"]), listed(repo, ["ls-files", "--resolve-undo"])]);
-  const own = new Set([...staged, ...solved.map((row) => entry(row).file)]), loose = edited.filter((file) => !torn.includes(file)), again = loose.filter((file) => all || own.has(file));
-  if (again.length) await gitText(repo.root, ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], { env: LITERAL, long: true, ms: SLOW_MS, input: again.join("\0") });
-  return loose.filter((file) => !own.has(file));
+async function gather(repo: Repo, all: boolean): Promise<string[]> {
+  const [{ own, solved }, loose, staged] = await Promise.all([workOf(repo), changed(repo), changed(repo, "--cached")]), taken = new Set([...staged, ...solved]), again = loose.filter((file) => all || taken.has(file));
+  await stage(repo, again);
+  return [...new Set([...staged, ...again])].filter((file) => !own.has(file));
+}
+/**
+ * 그만두거나 건너뛰면 git이 to의 모습으로 되돌린다. 리베이스(all)는 고친 파일을 모두, 나머지는 스테이징된 파일만 되돌린다.
+ * 하던 일과 상관없이 고친 것까지 지워지므로, 되돌아갈 파일 가운데 멈춘 뒤에 고친 것의 내용을 남겨 둔다. 돌려준 것을 끝난 뒤에 부르면 지워진 다른 파일의 이름을 준다. 푼 글은 해시만 적는다. 버린다고 물어보고 한 일이다.
+ */
+async function letGo(repo: Repo, id: string, { to, all, torn }: { to: string; all: boolean; torn: readonly string[] }, job: Required<Omit<Job, "ask">>, discards: Discards): Promise<() => Promise<string[]>> {
+  const { base, own } = await workOf(repo, torn), [mine, loose, back, fresh] = await Promise.all([changed(repo, base), changed(repo), changed(repo, ...(all ? [] : ["--cached"]), to), changed(repo, "--cached", "--diff-filter=D", to)]);
+  const going = new Set([...back, ...torn]);
+  await ensureWritable(repo, [...going]);
+  // 되돌아올 자리에 새로 만든 파일이 있으면 git이 멈추지만, 무시하는 파일이면 묻지 않고 덮는다.
+  const settle = await discards.hold(repo, id, [...new Set([...mine.filter((file) => going.has(file)), ...await inTheWay(repo.root, fresh, { most: 200 })])], job, (file) => !own.has(file) || fresh.includes(file));
+  // 스테이징한 뒤에 또 고친 파일이 있으면 git은 그만두지 못한다. 내용을 남겼으므로 그것까지 올린다.
+  if (!all) await stage(repo, loose.filter((file) => going.has(file) && !torn.includes(file)));
+  return settle;
 }
 
 // ── 충돌한 파일 ──

@@ -116,7 +116,8 @@ test("다른 PC의 스페이스에서도 「변경」으로 그 PC의 저장소�
 });
 
 test("파일 탐색기·뷰어·세션 기록에서 그 저장소와 파일을 연다", async ({ page }) => {
-  const { root, put } = sample();
+  const { root, put } = sample(), asked = new Set<string>();
+  page.on("request", (request) => { const found = /\/api\/v1\/git\/(\w+)/.exec(request.url()); if (found) asked.add(found[1]!); });
   cli(["record", "--provider", "openai", "--agent", "codex", "--session-id", "origin", "--session-name", "저장소 작업", "--cwd", root, "--summary", "첫 기록"]);
   cli(["record", "--provider", "openai", "--agent", "codex", "--session-id", "plain", "--session-name", "글 작업", "--cwd", env.dir, "--summary", "첫 기록"]);
   await page.setViewportSize({ width: 1380, height: 860 });
@@ -131,6 +132,8 @@ test("파일 탐색기·뷰어·세션 기록에서 그 저장소와 파일을 �
   await page.keyboard.press("Escape");
   await item("src").click({ button: "right" });
   await shot(page, "files-menu");
+  // 저장소의 설정에는 git이 돌리는 명령이 적혀 있을 수 있다. 들여다보기만 한 저장소에서는 자리만 찾고 git을 돌리지 않는다.
+  expect([...asked]).toEqual(["repos"]);
   await entry("Git으로 열기").click();
   await expect(page.locator(".git-chip[data-kind=repo]")).toHaveText("sample");
   await close(page);

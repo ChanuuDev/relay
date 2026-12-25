@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, FileDiff } from "lucide-react";
 import type { ChatMessage, ChatSpace } from "@relay/core";
@@ -7,10 +7,11 @@ import type { AppId } from "../../lib/app-config";
 import { openApp } from "../../lib/app-intent";
 import { browserMode, currentCredentials } from "../../lib/browser-mode";
 import { useChat } from "../../lib/chat";
+import { useSpaces } from "../../lib/chat-spaces";
 import { useDesktop } from "../../lib/desktop-store";
 import { barePath, parentOf, peerRef } from "../../lib/files";
-import { changeAt, nameOf, useGitGlance } from "../../lib/git";
-import { useSpaceFolder } from "../../lib/pcs";
+import { changeAt, nameOf, useGit, useGitGlance } from "../../lib/git";
+import { foldersOf, useSpaceFolder } from "../../lib/pcs";
 import { resource, type HealthData } from "../../lib/queries";
 import { useMobileNav } from "../../mobile/nav";
 import { InfoRow } from "../../mobile/panel";
@@ -46,9 +47,17 @@ export function ChatChangesRow({ space }: { space: ChatSpace }) {
   return repo && <li><InfoRow icon={FileDiff} title="변경 보기" note={!status ? "바뀐 파일을 세고 있습니다" : status.total ? `바뀐 파일 ${status.total.toLocaleString("ko-KR")}개` : "커밋하지 않은 변경이 없습니다"} onClick={() => void openApp("git", { path: repo.path })} /></li>;
 }
 
+/** 파일 탐색기와 뷰어가 곁눈으로 보는 변경. 저장소의 설정에는 git status가 돌리는 명령(filter.<이름>.clean)이 적혀 있을 수 있어, 들여다보기만 한 저장소의 변경은 읽지 않는다.
+ *  사람이 고른 저장소, 곧 Git 앱에서 연 적이 있거나 스페이스의 작업 폴더가 든 저장소만 읽는다. */
+export function useChosenGlance(folder: string | null, live: boolean) {
+  const repo = useGit((state) => state.repo), recent = useGit((state) => state.recent), spaces = useSpaces((state) => state.items);
+  const chosen = useMemo(() => [...(repo ? [repo] : []), ...recent].map(({ path }) => path).concat(foldersOf(spaces)), [repo, recent, spaces]);
+  return useGitGlance(folder, live, live, chosen);
+}
+
 /** 이 파일이 저장소의 바뀐 파일이면 그 비교를 여는 일. 아니면 null이다. */
 export function useFileChange(path: string | null, live: boolean): (() => void) | null {
-  const { repo, status } = useGitGlance(path === null ? null : parentOf(path), live);
+  const { repo, status } = useChosenGlance(path === null ? null : parentOf(path), live);
   return repo && path !== null && changeAt(status, path) ? () => void openApp("git", { path: repo.path, file: path }) : null;
 }
 

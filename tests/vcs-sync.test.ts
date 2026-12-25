@@ -18,13 +18,15 @@ const read = async <T>(to: GitService, at: string, name: string) => (await serve
 const code = async (run: Promise<unknown>) => { try { await run; return "됨"; } catch (error) { const { code, httpStatus } = error as RelayError; return `${httpStatus} ${code}`; } };
 const script = (at: string, body: string) => { mkdirSync(path.dirname(at), { recursive: true }); writeFileSync(at, `#!/bin/sh\n${body}\n`); chmodSync(at, 0o755); return at; };
 const subjects = async (r: { g: Made["g"] }, ...from: string[]) => (await r.g("log", "--format=%s", ...from)).trim().split("\n");
+/** 원격(작업 폴더가 없는 저장소)에서 부르는 git. Relay가 읽을 때 부르는 git은 그런 저장소를 열지 않는다. */
+const far = (at: string, ...args: string[]) => gitText(at, args, { long: true });
 /** 빈 원격 하나 */
 const bare = async () => { const at = folder(); await gitText(at, ["init", "-q", "--bare", "-b", "main"]); return at; };
 /** 첫 커밋을 보낸 저장소 a와, 같은 원격에 커밋을 보내는 남 */
 async function pair() {
   const remote = await bare(), a = await fresh(); await a.commit("처음", { a: "1\n" }); await a.g("remote", "add", "origin", slash(remote)); await a.g("push", "-qu", "origin", "main");
   const other = folder(), h = (...args: string[]) => gitText(other, args); await h("clone", "-q", remote, "."); await h("config", "user.name", "Other"); await h("config", "user.email", "other@example.com");
-  return { a, remote, h, theirs: async (file: string, text: string) => { writeFileSync(path.join(other, file), text); await h("add", file); await h("commit", "-qm", "남의 커밋"); await h("push", "-q"); }, tip: async (branch = "main") => (await gitText(remote, ["rev-parse", branch])).trim() };
+  return { a, remote, h, theirs: async (file: string, text: string) => { writeFileSync(path.join(other, file), text); await h("add", file); await h("commit", "-qm", "남의 커밋"); await h("push", "-q"); }, tip: async (branch = "main") => (await far(remote, "rev-parse", branch)).trim() };
 }
 
 describe("이름과 출력", () => {
@@ -112,15 +114,15 @@ describe("원격", () => {
     expect((await act(to, r.dir, { do: "push" })).error).toMatchObject({ code: "GIT_TARGET" }); expect((await act(to, r.dir, { do: "push", remote: "회사" })).state).toBe("done"); expect((await read<GitStatus>(to, r.dir, "status")).upstream?.name).toBe("회사/main");
     // 회사의 것을 따라가며 내 복사본으로 보내는 흐름이다. 따라가는 브랜치는 그대로 둔다.
     await r.g("config", "remote.pushDefault", "내것"); const id = await r.commit("둘째", { a: "2\n" }); expect((await act(to, r.dir, { do: "push" })).state).toBe("done");
-    expect([(await gitText(y, ["rev-parse", "main"])).trim(), (await read<GitStatus>(to, r.dir, "status")).upstream]).toEqual([id, { name: "회사/main", ahead: 1, behind: 0 }]);
+    expect([(await far(y, "rev-parse", "main")).trim(), (await read<GitStatus>(to, r.dir, "status")).upstream]).toEqual([id, { name: "회사/main", ahead: 1, behind: 0 }]);
     // 원격이 정한 이름으로 보내는 저장소(Gerrit의 refs/for)도 그대로 따른다.
-    await r.g("config", "remote.내것.push", "refs/heads/*:refs/for/*"); await r.commit("셋째", { a: "3\n" }); await act(to, r.dir, { do: "push" }); expect((await gitText(y, ["for-each-ref", "--format=%(refname)"])).trim().split("\n")).toEqual(["refs/for/main", "refs/heads/main"]);
+    await r.g("config", "remote.내것.push", "refs/heads/*:refs/for/*"); await r.commit("셋째", { a: "3\n" }); await act(to, r.dir, { do: "push" }); expect((await far(y, "for-each-ref", "--format=%(refname)")).trim().split("\n")).toEqual(["refs/for/main", "refs/heads/main"]);
     // 새로 더한 원격은 설정 파일이 바뀌었으므로 바로 보인다.
     await r.g("remote", "add", "origin", slash(x)); expect((await read<GitStatus>(to, r.dir, "status")).remotes).toEqual(["origin", "내것", "회사"].sort((a, b) => (a < b ? -1 : 1)));
   }, SLOW);
   test.concurrent("원격이 지운 브랜치는 다시 보낼 수 있고, 원격이 막은 것과 내 훅이 막은 것을 가린다", async () => {
-    const { a, remote } = await pair(), to = service(); await a.g("switch", "-qc", "기능"); await act(to, a.dir, { do: "push" }); await gitText(remote, ["branch", "-D", "기능"]); await act(to, a.dir, { do: "fetch" });
-    expect((await read<GitStatus>(to, a.dir, "status")).upstream).toMatchObject({ gone: true }); expect((await act(to, a.dir, { do: "push" })).state).toBe("done"); expect((await gitText(remote, ["branch", "--list", "기능"])).trim()).toBe("기능");
+    const { a, remote } = await pair(), to = service(); await a.g("switch", "-qc", "기능"); await act(to, a.dir, { do: "push" }); await far(remote, "branch", "-D", "기능"); await act(to, a.dir, { do: "fetch" });
+    expect((await read<GitStatus>(to, a.dir, "status")).upstream).toMatchObject({ gone: true }); expect((await act(to, a.dir, { do: "push" })).state).toBe("done"); expect((await far(remote, "branch", "--list", "기능")).trim()).toBe("기능");
     await a.commit("둘째", { a: "2\n" }); script(path.join(remote, "hooks", "pre-receive"), "echo '이 브랜치는 보호합니다' >&2; exit 1");
     const refused = await act(to, a.dir, { do: "push" }); expect(refused.error).toMatchObject({ code: "GIT_REFUSED" }); expect(refused.error!.detail).toContain("pre-receive hook declined"); expect(refused.output).toContain("이 브랜치는 보호합니다");
     script(a.at(".git/hooks/pre-push"), "echo '시험이 실패했습니다' >&2; exit 1"); const held = await act(to, a.dir, { do: "push" }); expect(held.error).toMatchObject({ code: "GIT_HOOK" }); expect(held.output).toContain("시험이 실패했습니다");

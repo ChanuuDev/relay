@@ -25,8 +25,11 @@ export interface AgentServices { files?: boolean; remove?: Remover; chat?: ChatA
 const REPLY_HEADERS = ["content-type", "content-length", "content-range", "accept-ranges", "etag", "content-disposition", "x-file-modified", "cache-control", "content-security-policy"];
 /** 봇 목록처럼 수십 초 걸리는 요청이 있어도 파일과 다른 채팅이 기다리지 않을 만큼 둔다. */
 const WORKERS = 6;
+/** 일꾼을 붙잡지 않고 따로 돌릴 저장소 요청의 수. 큰 저장소를 읽는 요청은 수십 초 걸릴 수 있다. */
+const BESIDE = 6;
 const WAIT_SECONDS = 25;
 const FILES = "/api/v1/files";
+const GIT = "/api/v1/git/";
 const HEADERS = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
 const failure = (error: unknown) => {
@@ -145,7 +148,7 @@ export function startAgent(config: Config, { workers = WORKERS, send = fetch, ch
   const services: AgentServices = { files: features.includes("files"), ...(features.includes("git") ? { git } : {}), ...(features.includes("chat") ? { chat, nativeBots } : {}) };
   const auth = { Authorization: `Bearer ${remote.token}`, "X-Relay-Device": remote.deviceId };
   const controllers = new Set<AbortController>();
-  let stopped = false;
+  let stopped = false, beside = 0;
   const pause = (ms: number) => new Promise<void>((resolve) => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
 
   async function reply(job: AgentJob, response: Response, signal: AbortSignal) {
@@ -172,7 +175,12 @@ export function startAgent(config: Config, { workers = WORKERS, send = fetch, ch
         const data = await response.json() as { job?: unknown };
         if (!validJob(data.job)) throw new Error("잘못된 요청");
         backoff = 1000;
-        await reply(data.job, await executeJob(data.job, services), controller.signal);
+        const { job } = data, answer = async (signal: AbortSignal) => reply(job, await executeJob(job, services), signal);
+        // 저장소 요청이 몰려도 파일과 채팅의 요청을 받을 일꾼이 남는다.
+        if (!job.path.startsWith(GIT) || beside >= BESIDE) { await answer(controller.signal); continue; }
+        const own = new AbortController();
+        beside += 1; controllers.add(own);
+        void answer(own.signal).catch(() => { /* 답하지 못하면 서버가 시간이 다 됐다고 알린다 */ }).finally(() => { beside -= 1; controllers.delete(own); });
       } catch {
         if (stopped) break;
         await pause(backoff);

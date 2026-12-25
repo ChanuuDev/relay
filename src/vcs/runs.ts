@@ -1,16 +1,19 @@
 import { RelayError, type GitAction, type GitRun, type GitRunError } from "@relay/core";
 import type { Job } from "./commit";
+import { UNDOS } from "./discard";
 import { gitFail } from "./git";
 import type { Repo } from "./repo";
 
 /* 저장소를 바꾸는 일은 모두 실행 하나로 남긴다. 오래 걸리고 도중에 연결이 끊길 수 있어, 화면은 시작만 부탁하고 진행은 따로 읽는다.
    메모리에만 두므로 Relay를 다시 켜면 사라진다. 그때 화면은 저장소의 상태를 새로 읽는다. */
 
-/** 남겨 둘 실행의 수와, 실행마다 남길 출력(끝부분)의 길이. 목록에는 더 짧게 싣는다. */
+/** 저장소마다 남겨 둘 실행의 수와, 실행마다 남길 출력(끝부분)의 길이. 목록에는 더 짧게 싣는다. */
 const KEEP = 50, TAIL = 64 * 1024, LISTED = 4 * 1024;
 export type Work = (job: Required<Omit<Job, "ask">>) => Promise<Pick<GitRun, "commit" | "count" | "unsent" | "discard" | "note">>;
 type Entry = { run: GitRun; dir: string; stop: AbortController; ended: Promise<void> };
 
+/** 끝내지 못했어도 알릴 것: 지워진 변경을 되살리는 번호와 까닭 */
+const leftOf = (error: unknown): Pick<GitRun, "discard" | "note"> => { const { discard, note } = ((error as Partial<RelayError> | null)?.details ?? {}) as Partial<GitRun>; return { ...(discard ? { discard } : {}), ...(note ? { note } : {}) }; };
 /** 실행에 적을 까닭 */
 export function runError(error: unknown): GitRunError {
   const { code, message, details } = error instanceof RelayError ? error : gitFail("GIT_FAILED", { detail: error instanceof Error ? error.message : String(error) }), { detail, files } = (details ?? {}) as Partial<GitRunError>;
@@ -40,7 +43,7 @@ export class GitRuns {
     const ended = (async () => {
       try { Object.assign(run, await work({ signal: stop.signal, say }), { state: "done" }); } catch (error) {
         run.error = runError(error);
-        run.state = run.error.code === "GIT_CANCELLED" ? "cancelled" : "failed";
+        Object.assign(run, leftOf(error), { state: run.error.code === "GIT_CANCELLED" ? "cancelled" : "failed" });
       }
       run.endedAt = Date.now();
       this.forget();
@@ -59,5 +62,14 @@ export class GitRuns {
     await Promise.race([this.entries.get(id)?.ended, new Promise<void>((go) => { timer = setTimeout(go, ms); })]);
     clearTimeout(timer);
   }
-  private forget() { for (const [id, { run }] of this.entries) { if (this.entries.size <= KEEP) return; if (run.state !== "running") this.entries.delete(id); } }
+  /** 저장소마다 최근 것만 남긴다. 지워진 변경을 되살릴 수 있는 실행은 되살릴 내용이 남아 있는 동안 함께 둔다. */
+  private forget() {
+    const counts = new Map<string, number>();
+    for (const [id, { run, dir }] of [...this.entries].reverse()) {
+      if (run.state === "running") continue;
+      const undo = run.discard !== undefined && run.action !== "restore", key = `${undo}\0${dir}`, count = (counts.get(key) ?? 0) + 1;
+      counts.set(key, count);
+      if (count > (undo ? UNDOS : KEEP)) this.entries.delete(id);
+    }
+  }
 }

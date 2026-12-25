@@ -25,7 +25,9 @@ export function grokPermissions(bot: EngineTurn["bot"], home: string, cwd?: stri
   const root = slashed(home);
   // 작업 디렉토리에서 띄우면 그 폴더의 설정도 다음 차례의 권한을 바꿀 수 있으므로 함께 막는다.
   const guarded = [root, ...(cwd && slashed(cwd) !== root ? [slashed(cwd)] : [])];
-  const denied = guarded.flatMap((folder) => GUARDED.filter((name) => folder === root || name !== "runs/**").flatMap((name) => writes(`${folder}/${name}`)));
+  // 저장소의 설정과 훅에 적은 명령은 다음에 도는 git이 봇의 권한 밖에서 돌린다. 봇은 git 명령으로만 바꾼다.
+  const repos = [...new Set([...guarded, ...bot.projectPaths.map(slashed)])].flatMap((folder) => [".git", ".git/**"].flatMap((name) => writes(`${folder}/${name}`)));
+  const denied = [...guarded.flatMap((folder) => GUARDED.filter((name) => folder === root || name !== "runs/**").flatMap((name) => writes(`${folder}/${name}`))), ...repos];
   const reading = [...RELAY_RULES, ...writes(`${root}/memory/**`)];
   if (bot.level === "read") return { mode: "dontAsk", allow: reading, deny: denied };
   const folders = [root, ...bot.projectPaths.map(slashed)].flatMap((folder) => writes(`${folder}/**`));

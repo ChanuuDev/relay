@@ -6,6 +6,7 @@ import type { GitFile, GitPick, GitStatus, LineRange } from "@relay/core";
 import { say } from "./feedback";
 import { contentQuery, nameOf, pathKey, WORK } from "./git";
 import { pickedState, rangesOf, type Change, type Picks, type PickState } from "./git-picks";
+import { useGoing } from "./git-run";
 import { holdReload } from "./hold";
 
 /* 커밋하려고 고른 것과 쓰던 글. 저장소마다 따로 두고, 줄 고르기를 뺀 나머지는 브라우저에 남겨 다시 열어도 잇는다. */
@@ -23,13 +24,19 @@ export type RepoWork = Chosen & {
   message: string;
   /** 고쳐 쓰기로 한 앞 커밋. 지금 커밋이 이것이 아니면 꺼진 것이다. */
   amend: string | null;
+  /** 그때 채워 준 앞 커밋의 글. 커밋 글이 이것 그대로면 끌 때 함께 걷는다. */
+  filled: string | null;
+  /** 지금 커밋이 바뀌어 고쳐 쓰기가 저절로 꺼졌다. 커밋 칸에 그렇게 적어 두고, 글을 고치거나 다시 켜면 잊는다. */
+  dropped: boolean;
   /** 고른 것을 마지막으로 정리한 커밋 */
   head: string | null;
+  /** 여기서 방금 만든 커밋. 변경 목록을 새로 읽을 때까지 목록은 그 앞의 커밋을 가리키므로, 그동안은 이것을 지금 커밋으로 본다. */
+  made: string | null;
 };
 type Repos = Readonly<Record<string, RepoWork>>;
 
 const KEY = "relay-git-work-v1", MAX_REPOS = 12;
-const NONE: RepoWork = { message: "", amend: null, off: new Set(), on: new Set(), lines: {}, head: null };
+const NONE: RepoWork = { message: "", amend: null, filled: null, dropped: false, off: new Set(), on: new Set(), lines: {}, head: null, made: null };
 
 // ── 고른 것 읽기 ──
 
@@ -59,7 +66,7 @@ export function picksOf(chosen: Chosen, files: readonly GitFile[]): GitPick[] {
 
 // ── 저장 ──
 
-type Saved = { message: string; amend: string | null; off: string[]; on: string[]; head: string | null };
+type Saved = { message: string; amend: string | null; filled: string | null; off: string[]; on: string[]; head: string | null };
 const texts = (value: unknown) => new Set(Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 const textOf = (value: unknown) => (typeof value === "string" ? value : null);
 function readSaved(): Record<string, Partial<Record<keyof Saved, unknown>>> {
@@ -70,14 +77,14 @@ function load(now: Repos): Repos {
   const keep = (old: ReadonlySet<string>, next: ReadonlySet<string>) => (old.size === next.size && [...next].every((item) => old.has(item)) ? old : next);
   return Object.fromEntries(Object.entries(readSaved()).map(([key, saved]) => {
     const old = now[key] ?? NONE;
-    return [key, { message: textOf(saved?.message) ?? "", amend: textOf(saved?.amend), off: keep(old.off, texts(saved?.off)), on: keep(old.on, texts(saved?.on)), head: textOf(saved?.head), lines: old.lines }];
+    return [key, { message: textOf(saved?.message) ?? "", amend: textOf(saved?.amend), filled: textOf(saved?.filled), off: keep(old.off, texts(saved?.off)), on: keep(old.on, texts(saved?.on)), head: textOf(saved?.head), made: old.made, dropped: old.dropped, lines: old.lines }];
   }));
 }
 /** 줄만 고른 파일은 뺀 것으로 남긴다. 줄 고르기는 남기지 않으므로, 다시 열었을 때 빼 둔 줄까지 딸려 가지 않게 한다. */
-function save(key: string, { message, amend, off, on, head, lines }: RepoWork) {
+function save(key: string, { message, amend, filled, off, on, head, lines }: RepoWork) {
   try {
     // 다른 창이 그 사이 고친 저장소를 덮지 않게, 고친 저장소만 바꿔 맨 뒤에 둔다.
-    const { [key]: _, ...others } = readSaved(), own = { message, amend, off: [...new Set([...off, ...Object.keys(lines).filter((file) => lines[file]!.state !== "on")])], on: [...on], head } satisfies Saved;
+    const { [key]: _, ...others } = readSaved(), own = { message, amend, filled, off: [...new Set([...off, ...Object.keys(lines).filter((file) => lines[file]!.state !== "on")])], on: [...on], head } satisfies Saved;
     localStorage.setItem(KEY, JSON.stringify(Object.fromEntries([...Object.entries(others), [key, own]].slice(-MAX_REPOS))));
   } catch { /* 기억하지 못해도 화면은 동작한다. */ }
 }
@@ -100,12 +107,19 @@ if (typeof window !== "undefined") {
 export const workOf = (repo: string): RepoWork => useGitWork.getState().repos[pathKey(repo)] ?? NONE;
 export const useChosen = (repo: string): Chosen => useGitWork(useShallow((state) => { const { off, on, lines } = state.repos[pathKey(repo)] ?? NONE; return { off, on, lines }; }));
 export const useMessage = (repo: string) => useGitWork((state) => (state.repos[pathKey(repo)] ?? NONE).message);
+/** 지금 커밋. head는 변경 목록이 아는 커밋이다. */
+export const useHead = (repo: string, head: string | null) => useGitWork((state) => (state.repos[pathKey(repo)] ?? NONE).made ?? head);
 export const useAmend = (repo: string, head: string | null) => useGitWork((state) => head !== null && (state.repos[pathKey(repo)] ?? NONE).amend === head);
+export const useDropped = (repo: string) => useGitWork((state) => (state.repos[pathKey(repo)] ?? NONE).dropped);
 
 // ── 고르기 ──
 
-export const writeMessage = (repo: string, message: string) => edit(repo, () => ({ message }));
-export const setAmend = (repo: string, amend: string | null) => edit(repo, () => ({ amend }));
+export const writeMessage = (repo: string, message: string) => edit(repo, () => ({ message, dropped: false }));
+/** 앞 커밋의 글을 채워 준다. */
+export const fillMessage = (repo: string, message: string) => edit(repo, () => ({ message, filled: message }));
+/** 「앞 커밋 고치기」를 끈 모습. 채워 준 글을 고치지 않았으면 함께 걷는다. 그대로 두면 새 커밋에 앞 커밋의 글이 붙는다. */
+const unamended = ({ message, filled }: RepoWork): Pick<RepoWork, "message" | "amend" | "filled"> => ({ amend: null, filled: null, message: message === filled ? "" : message });
+export const setAmend = (repo: string, amend: string | null) => edit(repo, (now) => ({ ...(amend === null ? unamended(now) : { amend }), dropped: false }));
 
 /** 파일을 통째로 넣거나 뺀다. */
 export function pickFiles(repo: string, files: readonly GitFile[], on: boolean) {
@@ -128,9 +142,11 @@ export function pickLines(repo: string, file: GitFile, seen: Pick<LinePick, "hea
 }
 const without = ({ off, lines }: RepoWork, files: readonly string[]): Pick<RepoWork, "off" | "lines"> =>
   ({ off: new Set([...off, ...files.filter((file) => lines[file] && lines[file].state !== "on")]), lines: Object.fromEntries(Object.entries(lines).filter(([file]) => !files.includes(file))) });
-/** 커밋한 뒤. 줄만 넣은 파일에 남은 것은 일부러 뺀 줄이므로 뺀 채로 둔다. 커밋하는 동안 글을 고쳤으면 고친 글을 남긴다. */
-export function committed(repo: string, message: string, files: readonly GitPick[]) {
-  edit(repo, (now) => ({ ...without(now, files.map((pick) => pick.file)), amend: null, ...(now.message === message ? { message: "" } : {}) }));
+/** 커밋한 뒤. 줄만 넣은 파일에 남은 것은 일부러 뺀 줄이므로 뺀 채로 둔다. 커밋하는 동안 글을 고쳤으면 고친 글을 남긴다. made는 만든 커밋이고, fresh는 저장소를 새로 읽고 나면 풀린다. */
+export function committed(repo: string, message: string, files: readonly GitPick[], made: string | null = null, fresh: Promise<void> = Promise.resolve()) {
+  edit(repo, (now) => ({ ...without(now, files.map((pick) => pick.file)), amend: null, filled: null, dropped: false, made, ...(now.message === message ? { message: "" } : {}) }));
+  // 새로 읽은 목록이 화면에 놓인 뒤에 지운다. 그 사이 다른 브랜치로 옮겨 앞의 커밋으로 돌아왔으면 tidy는 바뀐 것을 모른다.
+  if (made) void fresh.finally(() => setTimeout(() => edit(repo, (now) => (now.made === made ? { made: null } : {}))));
 }
 /** 고른 줄을 풀고 파일을 뺀다. 일부만 넣은 것을 풀었으면 true다. 옛 줄 번호를 새 글에 맞추면 엉뚱한 줄이 커밋될 수 있다. */
 export function loosen(repo: string, file: string): boolean {
@@ -149,11 +165,11 @@ export function forget(repo: string, files: readonly GitFile[]) {
 /** 커밋이 바뀌면 목록에서 사라진 파일을 잊는다. 커밋이 그대로인데 잠깐 사라진 파일(스태시에 넣었다 꺼냄 등)은 돌아와도 고른 대로다. */
 export function tidy(now: RepoWork, { repo: { head }, files, total }: GitStatus): Partial<RepoWork> | null {
   if (now.head === head) return null;
-  const amend = now.amend === head ? now.amend : null;
-  if (files.length < total) return { head, amend };
+  const kept = { made: null, ...(now.amend === null || now.amend === head ? {} : { ...unamended(now), dropped: true }) };
+  if (files.length < total) return { head, ...kept };
   const left = new Map(files.map((file) => [file.file, file.change]));
   return {
-    head, amend, lines: Object.fromEntries(Object.entries(now.lines).filter(([file]) => left.has(file))),
+    head, ...kept, lines: Object.fromEntries(Object.entries(now.lines).filter(([file]) => left.has(file))),
     off: new Set([...now.off].filter((file) => left.has(file))), on: new Set([...now.on].filter((file) => left.get(file) === "untracked")),
   };
 }
@@ -173,12 +189,12 @@ export async function checkLines(client: QueryClient, repo: string, { repo: { he
   }));
   if (loose.length) say(`파일이 바뀌어 줄 선택을 풀고 커밋에서 뺐습니다: ${loose.join(", ")}`);
 }
-/** 변경 목록을 새로 읽을 때마다 고른 것을 맞춘다. */
+/** 변경 목록을 새로 읽을 때마다 고른 것을 맞춘다. 일이 도는 동안에는 기다린다: 「커밋하고 보내기」는 보내는 동안에 커밋이 먼저 바뀌는데, 그때 맞추면 방금 커밋한 것을 다른 데서 바꾼 것으로 안다. */
 export function useWorkCare(repo: string, status: GitStatus) {
-  const client = useQueryClient(), lines = useGitWork((state) => (state.repos[pathKey(repo)] ?? NONE).lines);
+  const client = useQueryClient(), lines = useGitWork((state) => (state.repos[pathKey(repo)] ?? NONE).lines), still = useGoing(repo) === null;
   useEffect(() => {
-    const now = useGitWork.getState().repos[pathKey(repo)], next = now && tidy(now, status);
+    const now = useGitWork.getState().repos[pathKey(repo)], next = still && now ? tidy(now, status) : null;
     if (next) edit(repo, () => next);
-  }, [repo, status]);
-  useEffect(() => { void checkLines(client, repo, status); }, [client, repo, status, lines]);
+  }, [repo, status, still]);
+  useEffect(() => { if (still) void checkLines(client, repo, status); }, [client, repo, status, lines, still]);
 }

@@ -61,6 +61,8 @@ export interface BotChatSyncRequest {
   threadId: string;
   targetName: string;
   externalRef: Record<string, unknown> | null;
+  /** 답이 막 끝나 마무리하는 중이면 다 될 때까지 기다린다. 멈춘 뒤의 마지막 모습을 읽을 때 쓴다. */
+  settle?: boolean;
 }
 
 /** 봇이 답하는 중에 더한 말. text는 첨부 목록까지 붙인, 봇이 그대로 읽을 글이다. */

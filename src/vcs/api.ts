@@ -171,7 +171,7 @@ const workOf = ({ discards }: GitService, repo: Repo, id: string, action: Asked,
   if (action.do === "restore") return discards.restore(repo, action.discard, job);
   if (isMerge(action)) return combine(repo, id, action, { ...job, ask }, discards);
   if (action.do !== "commit") return sync(repo, action, { ...job, ask });
-  const made = await commitPicks(repo, action, { ...job, ask });
+  const made = await commitPicks(repo, action, { ...job, ask }, { id, hold: (names) => discards.hold(repo, id, names, job) });
   // 커밋은 이미 됐다. 보내지 못해도 실패로 끝내지 않고 까닭을 따로 적는다.
   try { return action.push ? { ...made, ...await push(repo, {}, { ...job, ask }) } : made; } catch (error) { return { ...made, unsent: runError(error) }; }
 };

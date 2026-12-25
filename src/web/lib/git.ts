@@ -196,6 +196,8 @@ export const UNFINISHED: Record<Unfinished, string> = { merge: "합치는 중", 
 /** 지금 브랜치가 원격 브랜치와 얼마나 다른지 */
 export function aboutBranch({ repo, upstream }: GitStatus): string {
   if (!repo.branch) return "브랜치를 벗어나 커밋 하나를 보고 있습니다(detached HEAD)";
+  // 다시 얹는 동안에는 HEAD가 브랜치를 벗어나 있어 git이 차이를 알려 주지 않는다.
+  if (repo.state === "rebase") return "커밋을 다시 얹는 중이라 원격과의 차이는 마친 뒤에 보입니다";
   if (!upstream) return "아직 원격과 이어지지 않은 브랜치";
   const { name, ahead, behind, gone } = upstream, apart = [behind && `${behind}개 뒤`, ahead && `${ahead}개 앞`].filter(Boolean).join(", ");
   return gone ? `원격 브랜치(${name})가 없습니다` : apart ? `원격 브랜치(${name})보다 ${apart}` : `원격 브랜치(${name})와 같습니다`;
@@ -254,9 +256,11 @@ export type Versions = { before: string | null; after: string; turn?: undefined 
 /** 두 판을 가리키는 이름 둘 */
 export const endsOf = (versions: Versions): [before: string | null, after: string] => (versions.turn !== undefined ? ["turn", versions.turn] : [versions.before, versions.after]);
 export const WORK = "work";
+/** 저장소에서만 뺀 파일(git rm --cached)은 작업 폴더에 남아 있다. 커밋하면 사라지는 파일이므로 지금 파일이 아니라 없는 것과 견준다. */
+const dropped = (file: GitFile | null, versions: Versions) => versions.turn === undefined && versions.after === WORK && file?.change === "deleted";
 export const contentQuery = (repo: string, file: GitFile | null, versions: Versions) => ({
-  ...COMMON, queryKey: ["git", "content", repo, file?.file, file?.oldFile, ...endsOf(versions), file?.stamp], staleTime: Infinity, gcTime: 30_000,
-  queryFn: async ({ signal }: { signal: AbortSignal }) => await (await askGit(gitUrl("content", { path: repo, file: file!.file, ...(versions.turn !== undefined ? { turn: versions.turn } : { ...(file!.oldFile ? { oldFile: file!.oldFile } : {}), before: versions.before ?? "empty", after: versions.after }) }), { signal })).json() as GitContent,
+  ...COMMON, queryKey: ["git", "content", repo, file?.file, file?.oldFile, ...endsOf(versions), file?.stamp, dropped(file, versions)], staleTime: Infinity, gcTime: 30_000,
+  queryFn: async ({ signal }: { signal: AbortSignal }) => await (await askGit(gitUrl("content", { path: repo, file: file!.file, ...(versions.turn !== undefined ? { turn: versions.turn } : { ...(file!.oldFile ? { oldFile: file!.oldFile } : {}), before: versions.before ?? "empty", after: dropped(file, versions) ? "empty" : versions.after }) }), { signal })).json() as GitContent,
 });
 /** 충돌한 파일의 세 쪽. 파일이 바뀐 때만 다시 읽고, 읽는 동안에는 같은 파일의 앞의 것을 그대로 둔다. */
 export const useGitConflict = (repo: string, { file, stamp }: GitFile) => useQuery({
@@ -314,9 +318,10 @@ export function useReposAt(path: string | null, live = true) {
 }
 
 /** 다른 앱이 곁눈으로 보는 변경. 폴더가 저장소 안이면 그 저장소와 변경 목록을 준다. 목록은 Git 창과 함께 쓴다.
- *  보기 시작할 때와 reading인 동안 30초마다 읽고, 방금 읽은 것이 있으면 그것을 쓴다. */
-export function useGitGlance(folder: string | null, live: boolean, reading = live) {
-  const place = useReposAt(folder, live).data, repo = place?.inside ? place.repos[0] ?? null : null, path = repo?.path ?? null;
+ *  보기 시작할 때와 reading인 동안 30초마다 읽고, 방금 읽은 것이 있으면 그것을 쓴다. chosen을 주면 그 폴더들이 든 저장소일 때만 변경을 읽는다. */
+export function useGitGlance(folder: string | null, live: boolean, reading = live, chosen?: readonly string[]) {
+  const place = useReposAt(folder, live).data, repo = place?.inside ? place.repos[0] ?? null : null;
+  const path = repo && (!chosen || chosen.some((at) => samePath(at, repo.path) || insideRepo(repo.path, at) !== null)) ? repo.path : null;
   const { data, refetch } = useQuery<GitStatus>({ ...statusQuery(path, reading, 30_000), staleTime: ({ state }) => Math.max(5_000, (state.data?.took ?? 0) * 10) });
   /** 바뀌었을 것을 알 때(봇의 차례가 끝났을 때) 기다리지 않고 읽는다. */
   const refresh = useCallback(() => { if (path !== null && reading) void refetch({ cancelRefetch: false }); }, [path, reading, refetch]);

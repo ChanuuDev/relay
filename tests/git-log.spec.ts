@@ -144,6 +144,17 @@ test("파일의 이력은 이름을 바꾸기 전까지 이어지고, 커밋이 
   await expect(rows(page).first()).toContainText("밖에서 커밋");
   await expect(chosen(page)).toContainText("밖에서 커밋");
 
+  // 파일의 이력에서 저절로 보인 비교도, 그 파일을 고친 커밋이 위에 쌓였다고 바뀌지 않는다.
+  await row(page, "src/list.ts").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "이 파일의 이력" }).click();
+  await expect(chip).toHaveText("list.ts");
+  await expect(page.locator(".git-diff .cm-line", { hasText: "list = 0;" })).toBeVisible();
+  put("src/list.ts", "export const list = 100;\n"); git(root, "commit", "-qam", "또 밖에서 고침");
+  await expect(rows(page).first()).toContainText("또 밖에서 고침", { timeout: 30_000 });
+  await expect(chosen(page)).toContainText("밖에서 커밋");
+  await expect(page.locator(".git-diff .cm-line", { hasText: "list = 0;" })).toBeVisible();
+  await page.getByRole("button", { name: "파일 이력 닫기" }).click();
+
   await bottom(page);
   await commitRow(page, "찾기에 강조를 추가").click();
   await row(page, "src/search.ts").click({ button: "right" });

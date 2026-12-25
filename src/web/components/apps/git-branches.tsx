@@ -168,9 +168,9 @@ export function BranchMenu({ repo, status }: { repo: RepoRef; status: GitStatus 
   </>;
 }
 /** 이름 옆에 적는 원격과의 차이. 아직 보내지 않은 브랜치는 수 없이 화살표만 둔다. */
-function Apart({ status: { upstream, remotes, repo: { branch, head } } }: { status: GitStatus }) {
+function Apart({ status: { upstream, remotes, repo: { branch, head, state } } }: { status: GitStatus }) {
   return <>
-    {upstream === null && branch && head && !!remotes?.length && <b aria-label="아직 보내지 않은 브랜치"><ArrowUp aria-hidden="true" /></b>}
+    {upstream === null && branch && head && state !== "rebase" && !!remotes?.length && <b aria-label="아직 보내지 않은 브랜치"><ArrowUp aria-hidden="true" /></b>}
     {!!upstream?.behind && <b aria-label={`원격보다 ${upstream.behind}개 뒤`}><ArrowDown aria-hidden="true" />{upstream.behind}</b>}
     {!!upstream?.ahead && <b aria-label={`원격보다 ${upstream.ahead}개 앞`}><ArrowUp aria-hidden="true" />{upstream.ahead}</b>}
   </>;

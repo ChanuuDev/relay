@@ -1,12 +1,12 @@
 import { useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { GitCommitHorizontal, LoaderCircle } from "lucide-react";
-import type { GitCommitDetail, GitPick } from "@relay/core";
+import type { GitPick } from "@relay/core";
 import { say } from "../../lib/feedback";
 import { commitQuery, UNFINISHED, type GitStatus } from "../../lib/git";
 import { useGoing } from "../../lib/git-run";
 import { useSync } from "../../lib/git-sync";
-import { committed, setAmend, useAmend, useMessage, workOf, writeMessage } from "../../lib/git-work";
+import { committed, fillMessage, setAmend, useAmend, useDropped, useHead, useMessage, workOf, writeMessage } from "../../lib/git-work";
 import { collapseHeight, expandHeight } from "../../lib/motion";
 import type { PcOf } from "../../lib/pcs";
 import { usePresence } from "../../lib/presence";
@@ -41,27 +41,20 @@ export function CommitBox({ repo, status, picks, autoFocus, onSend, layout }: {
   onSend?: () => void;
   layout: CommitLayout;
 }) {
-  const { repo: { head, branch }, upstream, bots, remotes } = status, message = useMessage(repo), amend = useAmend(repo, head), doing = useGoing(repo), client = useQueryClient(), sync = useSync(repo), text = useRef<HTMLTextAreaElement>(null);
+  const { repo: { head: listed, branch }, upstream, bots, remotes } = status, head = useHead(repo, listed), message = useMessage(repo), amend = useAmend(repo, head), dropped = useDropped(repo), doing = useGoing(repo), client = useQueryClient(), sync = useSync(repo), text = useRef<HTMLTextAreaElement>(null);
   const [asking, setAsking] = useState(false), pushing = useRef(false), able = !!remotes?.length && branch !== null;
-  const first = message.split("\n", 1)[0]!.length, sent = amend && upstream !== null && !upstream.gone && upstream.ahead === 0;
-  const about = usePresence(sent ? "이미 원격에 있는 커밋입니다. 고치면 다음에 보낼 때 거절될 수 있습니다." : null, expandHeight, collapseHeight);
+  const first = message.split("\n", 1)[0]!.length, sent = amend && head === listed && upstream !== null && !upstream.gone && upstream.ahead === 0;
+  const about = usePresence(sent ? "이미 원격에 있는 커밋입니다. 고치면 다음에 보낼 때 거절될 수 있습니다." : dropped ? "지금 커밋이 바뀌어 「앞 커밋 고치기」를 껐습니다." : null, expandHeight, collapseHeight);
   const reason = doing ? "다른 Git 작업이 끝나면 커밋할 수 있습니다." : !picks.length && !amend ? "커밋할 파일을 골라 주세요." : !message.trim() ? "커밋 글을 써 주세요." : null;
 
   async function fix(on: boolean) {
-    const query = commitQuery(repo, head, null);
-    if (!on) {
-      setAmend(repo, null);
-      // 채워 준 글을 고치지 않았으면 함께 걷는다.
-      if (client.getQueryData<GitCommitDetail>(query.queryKey)?.message === workOf(repo).message) writeMessage(repo, "");
-      return;
-    }
-    setAmend(repo, head);
-    if (workOf(repo).message.trim()) return;
-    const last = await client.fetchQuery(query).catch(() => null);
+    setAmend(repo, on ? head : null);
+    if (!on || workOf(repo).message.trim()) return;
+    const last = await client.fetchQuery(commitQuery(repo, head, null)).catch(() => null);
     // 읽는 사이에 글을 쓰기 시작했거나 도로 껐으면 그대로 둔다.
-    if (last?.message && workOf(repo).amend === head && !workOf(repo).message.trim()) writeMessage(repo, last.message);
+    if (last?.message && workOf(repo).amend === head && !workOf(repo).message.trim()) fillMessage(repo, last.message);
   }
-  const send = () => { sync.commit({ message, amend, head, files: picks, push: pushing.current }, () => committed(repo, message, picks)); onSend?.(); };
+  const send = () => { sync.commit({ message, amend, head, files: picks, push: pushing.current }, (made, fresh) => committed(repo, message, picks, made, fresh)); onSend?.(); };
   const commit = (push: boolean) => {
     pushing.current = push;
     if (push && !able) say("이어 둔 원격 저장소가 없어 보낼 수 없습니다.");

@@ -126,11 +126,17 @@ test("다시 얹을 때도 「내 변경」은 내 커밋이다. 그만두면 �
   await doing(page).getByRole("button", { name: "건너뛰기" }).click();
   await expect(ask(page)).toContainText("이 커밋을 건너뛸까요?");
   await ask(page).getByRole("button", { name: "취소" }).click();
+  // 멈춘 동안 고친 상관없는 파일. git은 그만두면서 이 글까지 지운다.
+  writeFileSync(path.join(root, "README.md"), "# 견본\n\n멈춘 동안 쓴 글\n");
   await doing(page).getByRole("button", { name: "그만두기" }).click();
   await ask(page).getByRole("button", { name: "그만두기" }).click();
-  await expect(toast(page)).toHaveText("그만두고 시작하기 전으로 돌아갔습니다.");
+  await expect(toast(page)).toContainText("멈춘 동안 고친 다른 파일의 변경도 지워졌습니다: README.md");
   await expect(doing(page)).toHaveCount(0);
   expect([head(root), status(root), git(root, "branch", "--show-current").trim()]).toEqual([mine, "", "main"]);
+  await shot(page, "merge-abort");
+  await toast(page).getByRole("button", { name: "되살리기" }).click();
+  await expect(row(page, "README.md")).toBeVisible();
+  expect(read(root, "README.md").toString()).toBe("# 견본\n\n멈춘 동안 쓴 글\n");
 });
 
 test("좁은 창에서는 충돌마다 카드로 풀고, 창을 넓히면 세 칸이 그대로 이어받는다", async ({ page }) => {
@@ -149,6 +155,12 @@ test("좁은 창에서는 충돌마다 카드로 풀고, 창을 넓히면 세 �
   await expect(text).toBeFocused();
   await expect(text).toHaveValue("const far = 2;\nconst far = 3;");
   await text.fill("const far = 5;");
+  // 다른 충돌을 함께 고쳐도 쓰던 글이 그대로 있다.
+  await clash(page, 1).getByRole("button", { name: "직접 고치기" }).click();
+  await expect(clash(page, 1).getByRole("textbox")).toHaveValue("const free = 200, base = 20;");
+  await expect(text).toHaveValue("const far = 5;");
+  await clash(page, 1).getByRole("button", { name: "이대로 정하기" }).click();
+  await expect(clash(page, 1).getByRole("textbox")).toHaveCount(0);
   // 고치던 글이 있으면 그것부터 정하게 한다.
   await done(page).click();
   await expect(toast(page)).toContainText("고치던 글을 먼저 정해 주세요.");

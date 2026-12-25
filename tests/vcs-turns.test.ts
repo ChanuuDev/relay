@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { GitContent, GitSide, GitTurn, NativeBot, RelayError } from "@relay/core";
@@ -7,7 +7,13 @@ import { serveGit, type GitResult } from "../src/vcs/api";
 import { TurnWatch } from "../src/vcs/turns";
 import { cleanUp, folder, fresh, service, SLOW } from "./vcs-helpers";
 
-afterAll(cleanUp);
+// 저장소에만 적힌 필터는 돌리지 않으므로, Git LFS를 이 PC에 설치한 것처럼 전역 설정을 준다. usual과 half는 사람이 이 PC에 둔 다른 필터다.
+const kept = process.env.GIT_CONFIG_GLOBAL;
+beforeAll(() => {
+  const at = path.join(folder(), "gitconfig");
+  writeFileSync(at, '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge --skip -- %f\n\tprocess = git-lfs filter-process --skip\n\trequired = true\n[filter "usual"]\n\tclean = tr a-z A-Z\n\trequired = true\n[filter "half"]\n\tclean = tr a-z A-Z\n\trequired = true\n'); process.env.GIT_CONFIG_GLOBAL = at;
+});
+afterAll(() => { if (kept === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = kept; cleanUp(); });
 type Made = Awaited<ReturnType<typeof fresh>>;
 const RUN = `run_${"a1".repeat(16)}`, answer = async (result: Promise<GitResult | null>) => { try { return (await result)!.status; } catch (error) { return (error as RelayError).httpStatus; } };
 /** 저장소의 .git에 든 것 전부(이름과 내용). 기록이 사용자의 저장소를 건드리지 않는지 본다. */
@@ -90,6 +96,13 @@ describe("봇의 차례 동안 바뀐 파일", () => {
     expect(after).toMatchObject({ kind: "image", size: 7 }); expect([...(await ask({ turn: RUN }) as { bytes: Uint8Array }).bytes]).toEqual([0x89, 0x50, 0x4e, 0x47, 0, 1, 2]); expect(await answer(ask({}))).toBe(409);
   }, SLOW);
 
+  test.skipIf(process.platform !== "win32")("다른 프로그램이 잡고 있어 읽지 못한 파일은 작아도 크기만 남긴다", async () => {
+    const r = await fresh(), one = turn([r.dir]); await r.commit("처음", { "잡힘.txt": "1\n", "다른 것.txt": "1\n" }); const watch = one.begin(); await one.ready(); r.put("잡힘.txt", "고친 글\n"); r.put("다른 것.txt", "2\n");
+    const held = Bun.spawn(["powershell", "-NoProfile", "-NonInteractive", "-Command", `$held = [IO.File]::Open('${r.at("잡힘.txt")}', 'Open', 'Read', 'None'); 'ok'; [void][Console]::In.ReadLine(); $held.Close()`], { stdin: "pipe", stdout: "pipe", windowsHide: true });
+    try { expect(new TextDecoder().decode((await held.stdout.getReader().read()).value)).toContain("ok"); expect(await watch.finish(one.dir)).toMatchObject([{ files: 2 }]); } finally { held.kill(); await held.exited; }
+    expect(await one.content(r.dir, "잡힘.txt")).toMatchObject({ before: { kind: "text", text: "1\n" }, after: { kind: "large", size: Buffer.byteLength("고친 글\n") } }); expect(await one.content(r.dir, "다른 것.txt")).toMatchObject({ after: { kind: "text", text: "2\n" } });
+  }, SLOW);
+
   test.concurrent("충돌한 채로, 하위 모듈과 함께, 안에 든 다른 저장소가 있어도 센다", async () => {
     const r = await fresh(), sub = await fresh(), one = turn([r.dir]); await sub.commit("하나", { s: "1\n" }); await sub.commit("둘", { s: "2\n" }); await r.commit("처음", { a: "1\n" });
     await r.g("-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.dir, "모듈"); await r.g("commit", "-qm", "모듈"); await r.g("switch", "-qc", "side"); await r.commit("곁", { a: "곁\n" }); await r.g("switch", "-q", "main"); await r.commit("본", { a: "본\n" }); await r.fail("merge", "side");
@@ -107,6 +120,21 @@ describe("봇의 차례 동안 바뀐 파일", () => {
     r.put(".gitignore", "기록/\n뺌.txt\n"); await r.g("rm", "-q", "--cached", "뺌.txt"); await r.g("add", ".gitignore"); await r.g("commit", "-qm", "무시"); unlinkSync(r.at("기록/y.log"));
     expect(await watch.finish(one.dir)).toMatchObject([{ files: 2, added: 2, deleted: 1 }]);
     expect((await one.read(r.dir)).files).toEqual([{ file: ".gitignore", change: "added" }, { file: "기록/y.log", change: "deleted" }]);
+  }, SLOW);
+
+  test.concurrent("저장소의 설정에 적힌 필터는 돌리지 않는다", async () => {
+    // 봇이 제 차례에 적어 둔 명령을 Relay가 돌리면, 명령을 돌릴 수 없는 봇도 돌린 것이 된다.
+    const r = await fresh(), one = turn([r.dir]); await r.commit("처음", { a: "1\n", b: "1\n", ".gitattributes": "a filter=mine\nb filter=other\n" }); await r.g("config", "extensions.worktreeConfig", "true"); const watch = one.begin(); await one.ready();
+    writeFileSync(r.at(".git/더"), '[filter "other"]\n\tprocess = touch 돌았음\n\trequired = true\n'); await r.g("config", "include.path", "더"); await r.g("config", "--worktree", "filter.mine.clean", "touch 돌았음; cat"); r.put("a", "봇이 고침\n"); r.put("b", "봇이 고침\n");
+    expect(await watch.finish(one.dir)).toMatchObject([{ files: 2 }]); expect(existsSync(r.at("돌았음"))).toBe(false); expect(text((await one.content(r.dir, "a")).after)).toBe("봇이 고침\n");
+  }, SLOW);
+
+  test.concurrent("같은 이름의 필터가 이 PC의 설정에도 있으면 저장소에 적힌 것 대신 그것을 돌린다", async () => {
+    const r = await fresh(), one = turn([r.dir]); await r.commit("처음", { a: "ONE\n", b: "one\n", ".gitattributes": "a filter=usual\nb filter=half\n" });
+    await r.g("config", "filter.usual.clean", "touch 돌았음; cat"); await r.g("config", "filter.half.process", "touch 돌았음"); const watch = one.begin(); await one.ready();
+    r.put("a", "two\n"); r.put("b", "two\n"); expect(await watch.finish(one.dir)).toMatchObject([{ files: 2 }]); expect(existsSync(r.at("돌았음"))).toBe(false);
+    // 저장소가 process를 적었으면 끌 길이 빈 글로 덮는 것뿐이고, git은 그때 clean도 돌리지 않는다. 파일에 든 그대로 남긴다.
+    expect([text((await one.content(r.dir, "a")).after), text((await one.content(r.dir, "b")).after)]).toEqual(["TWO\n", "two\n"]);
   }, SLOW);
 
   test.concurrent("이어서 돌면 다시 세고, 서버가 다시 떠도 이어지며, 늦게 안 차례는 새로 세지 않는다", async () => {

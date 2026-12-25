@@ -181,6 +181,8 @@ export const GIT_ERRORS = {
   GIT_TARGET: "이 브랜치를 어디로 보낼지 정할 수 없습니다. 보낼 곳을 골라 주세요.",
   GIT_PUSHED: "이미 원격에 보낸 커밋이 있습니다.", GIT_UNMERGED: "아직 합치지 않은 커밋이 있는 브랜치입니다.", GIT_EXISTS: "같은 이름의 브랜치가 이미 있습니다.",
   GIT_DIRTY: "커밋하지 않은 변경이 덮이게 됩니다. 커밋하거나 스태시에 넣은 뒤 다시 시도해 주세요.", GIT_CONFLICT: "충돌이 있습니다. 풀고 나서 계속해 주세요.",
+  GIT_LOCKED: "다른 프로그램이 쓰고 있어 읽거나 바꿀 수 없는 파일이 있습니다. 그 프로그램에서 파일을 닫고 다시 시도해 주세요.", GIT_LONG_PATH: "경로가 너무 길어 Windows에서 만들 수 없는 파일이 있습니다.",
+  GIT_IGNORED: "Git이 무시하는 파일이 덮이게 됩니다. 그 파일을 다른 곳으로 옮긴 뒤 다시 시도해 주세요.",
   GIT_GONE: "되살릴 내용이 남아 있지 않습니다. 되돌린 기록은 Relay를 다시 켜면 사라집니다.",
   GIT_TIMEOUT: "Git이 제때 끝나지 않아 멈췄습니다.", GIT_CANCELLED: "멈췄습니다.", GIT_FAILED: "Git이 일을 끝내지 못했습니다.",
 } as const;

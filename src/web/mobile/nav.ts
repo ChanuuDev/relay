@@ -4,13 +4,15 @@ import { useChat } from "../lib/chat";
 import { useNotes } from "../lib/notes";
 import { useNoteGraph } from "../lib/note-graph-prefs";
 import { useDesktop } from "../lib/desktop-store";
+import { steppingBack } from "../lib/step-back";
 import { PLACES, readItem, watchItems } from "./bridge/places";
 
 /* 모바일 화면의 이동(설계 3절). 뒤로 가기는 가장 위의 확인창 → 패널 → 앞서 보던 앱의 항목 차례다.
    패널을 열면 임시 히스토리를 하나 두고, 패널에서 무엇을 고르면 그 자리를 목적지로 바꿔 끼운다. 그래서 돌아올 때 닫은 패널이 다시 나타나지 않는다. */
 export type Side = "left" | "right";
-/** under: 패널을 열 때 그 아래에 있던 항목. 패널을 연 채 바꾼 것이 있는지 닫을 때 견준다. */
-type Entry = { relay: 1; root?: true; app: AppId | null; page?: HomePage; query?: string; item: string | null; panel?: Side; under?: string | null };
+/** under: 패널을 열 때 그 아래에 있던 항목. 패널을 연 채 바꾼 것이 있는지 닫을 때 견준다.
+ *  before: 같은 앱에서 바로 앞 자리의 항목. 보던 것이 없어졌을 때 그 자리로 돌아가면 되는지 안다. gone: 패널을 연 사이 그 아래에서 보던 것이 없어졌다. */
+type Entry = { relay: 1; root?: true; app: AppId | null; page?: HomePage; query?: string; item: string | null; panel?: Side; under?: string | null; before?: string | null; gone?: true };
 
 type HomePage = "home" | "apps" | "edit";
 export type Visit = { app: "chat" | "notes" | "tasks"; id: string; at: number };
@@ -80,7 +82,15 @@ let waiting: Array<() => void> = [];
 const settled = (run: () => void) => { if (ignored > 0) waiting.push(run); else run(); };
 /** 되돌릴 것이 없는 이동. 끝나면 then을 먼저 한다. */
 function travel(go: () => void, then?: () => void) { ignored += 1; if (then) waiting.unshift(then); go(); }
-const sync = () => { const at = entryOf(history.state); if (at?.app && !at.root && !at.panel && at.app === current() && at.item !== readItem(at.app)) history.replaceState(here(), ""); };
+const sync = () => { const at = entryOf(history.state); if (at?.app && !at.root && !at.panel && at.app === current() && at.item !== readItem(at.app)) history.replaceState({ ...here(), before: at.before }, ""); };
+/** 보던 것이 없어져 저절로 물러난 뒤. 바로 앞이 지금 보이는 자리면 그리로 돌아가고, 아니면 없어진 자리를 지금 자리로 바꿔 적는다. */
+const retreat = () => settled(() => {
+  const at = entryOf(history.state), next = here();
+  if (!at || at.root || at.app !== next.app || at.item === next.item) return;
+  if (at.panel) history.replaceState({ ...next, panel: at.panel, under: at.under, gone: true }, "");
+  else if (at.before === next.item) travel(() => history.back(), sync);
+  else history.replaceState({ ...next, before: at.before }, "");
+});
 /** 패널을 연 채 다른 항목으로 옮겼는가(수신함으로 바꾸기 등). 고를 때마다 자리를 늘리지 않는 앱과 아직 정해지지 않은 항목은 옮긴 것으로 치지 않는다. */
 const moved = (under: string | null | undefined) => {
   const app = current();
@@ -101,6 +111,7 @@ export function stay(run: () => void) { staying = true; try { run(); } finally {
 /** 지금 보고 있는 앱과 항목을 히스토리에 남긴다. */
 function record(app: AppId | null) {
   if (returning || app !== current()) return;
+  if (steppingBack()) { retreat(); return; }
   const at = entryOf(history.state);
   if (app === "notes" && (at?.app !== app || at.item !== readItem(app))) useMobileNav.setState({ query: "" });
   const next = here();
@@ -109,7 +120,7 @@ function record(app: AppId | null) {
   if (at?.panel && (staying || !pressed() || (next.item === null && at.app === next.app))) { history.replaceState({ ...next, panel: at.panel, under: at.under }, ""); return; }
   if (at?.panel) {
     if (at.app !== next.app) arrived = performance.now();
-    history.replaceState(next, "");
+    history.replaceState(at.app === next.app ? { ...next, before: at.under } : next, "");
     useMobileNav.setState({ panel: null });
     return;
   }
@@ -117,8 +128,8 @@ function record(app: AppId | null) {
   const sameApp = at?.app === next.app;
   if (!sameApp) arrived = performance.now();
   const settling = sameApp && app && app !== "notes" && (PLACES[app]?.soft || at.item === null || (next.item !== null && PLACES[app]?.sameStep?.(at.item, next.item)) || renamed(at) || performance.now() - arrived < ARRIVING);
-  if (at && !at.root && pressed() && !settling) history.pushState(next, "");
-  else history.replaceState(next, "");
+  if (at && !at.root && pressed() && !settling) history.pushState(sameApp ? { ...next, before: at.item } : next, "");
+  else history.replaceState(sameApp ? { ...next, before: at.before } : next, "");
 }
 
 export function openPanel(panel: Side) {
@@ -138,8 +149,9 @@ export function closePanel() {
   settled(() => {
     const at = entryOf(history.state);
     if (!at?.panel) return;
+    if (at.gone) { travel(() => history.back(), retreat); return; }
     // 패널에서 바꾼 것이 있으면 패널의 자리가 그 항목의 자리가 되고, 없으면 패널을 열기 전으로 돌아간다.
-    if (moved(at.under)) { history.replaceState(here(), ""); return; }
+    if (moved(at.under)) { history.replaceState({ ...here(), before: at.under }, ""); return; }
     travel(() => history.back(), sync);
   });
 }
@@ -164,8 +176,8 @@ function goBack(event: PopStateEvent) {
   if (entry.app && useMobileNav.getState().panel && !entry.panel && entry.app === current() && entry.item !== readItem(entry.app)) {
     // 패널을 연 채 항목을 바꿨다. 뒤로 가기는 패널만 닫고 지금 보는 항목에 머문다.
     useMobileNav.setState({ panel: null });
-    if (!moved(entry.item)) { history.replaceState(here(), ""); return; }
-    travel(() => history.forward(), () => history.replaceState(here(), ""));
+    if (!moved(entry.item)) { history.replaceState({ ...here(), before: entry.before }, ""); return; }
+    travel(() => history.forward(), () => history.replaceState({ ...here(), before: entry.item }, ""));
     return;
   }
   useMobileNav.setState({ panel: entry.panel ?? null, page: entry.page ?? "home", query: entry.query ?? "" });

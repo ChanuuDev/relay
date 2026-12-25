@@ -4,7 +4,7 @@ import path from "node:path";
 import type { GitPick, GitRun, GitStatus, LineRange, RelayError } from "@relay/core";
 import { serveGit } from "../src/vcs/api";
 import { readContent, WORK } from "../src/vcs/content";
-import { Discards } from "../src/vcs/discard";
+import { Discards, UNDOS } from "../src/vcs/discard";
 import { repoOf, type Repo } from "../src/vcs/repo";
 import { GitRuns } from "../src/vcs/runs";
 import { readStatus } from "../src/vcs/status";
@@ -79,7 +79,7 @@ describe("실행", () => {
     expect(await act(to, r.dir, { ...good, files: [{ ...pick, stamp: "1-1" }] })).toMatchObject({ state: "failed", error: { code: "GIT_CHANGED", files: ["a"] } });
   }, SLOW);
 
-  test("출력은 끝부분만, 끝난 기록은 쉰 개까지 남긴다", async () => {
+  test("출력은 끝부분만, 끝난 기록은 쉰 개까지 남긴다. 되살릴 수 있는 것은 되살릴 내용이 남아 있는 동안 둔다", async () => {
     const runs = new GitRuns(), repo: Repo = { root: "r", dir: "r", index: "r", config: "r", objects: "r" }, once = async (id: string, work: Parameters<GitRuns["start"]>[4]) => { const run = runs.start(id, repo, "commit", "커밋 글", work); await runs.settle(id, 1_000); return run; };
     const long = await once("long", async ({ say }) => { for (let i = 0; i < 100; i++) say(`${i}`.padStart(1_000)); return {}; }); expect([long.output.length, long.output.endsWith(" 99")]).toEqual([64 * 1024, true]);
     // 목록에서는 더 짧게 준다. 전체는 하나씩 읽는다.
@@ -87,6 +87,8 @@ describe("실행", () => {
     expect(await once("broken", async () => { throw new Error("깨짐"); })).toMatchObject({ state: "failed", error: { code: "GIT_FAILED", detail: "깨짐" } });
     for (let i = 0; i < 55; i++) await once(`r${i}`, async () => ({}));
     expect([runs.list(repo).length, runs.list(repo)[0]!.id, runs.get("long", repo)]).toEqual([50, "r54", null]);
+    const undo = (id: string) => once(id, async () => ({ discard: id })), first = await undo("u0"); for (let i = 0; i < 55; i++) await once(`s${i}`, async () => ({})); expect(runs.get("u0", repo)).toBe(first);
+    for (let i = 1; i < UNDOS; i++) await undo(`u${i}`); expect(runs.get("u0", repo)).toBe(first); await undo("끝"); expect([runs.get("u0", repo), runs.list(repo).length]).toEqual([null, UNDOS + 50]);
   });
 });
 
@@ -111,7 +113,7 @@ describe("되돌리기와 되살리기", () => {
   test.concurrent("옮긴 파일은 옛 이름으로 돌아가고, 되살리면 다시 옮겨진다", async () => {
     const r = await fresh(), to = service(), body = (name: string) => Array.from({ length: 20 }, (_, i) => `${name} ${i}`).join("\n") + "\n", files = () => readdirSync(r.dir).filter((name) => name !== ".git").sort();
     await r.commit("처음", { "옛 이름.txt": body("가"), "그냥.txt": body("나"), "Readme.md": body("다") }); const before = files();
-    // 스테이징하고 옮긴 것, 스테이징하지 않고 옮긴 뒤 고친 것, 글자의 크기만 바꾼 것
+    // 스테이징하고 옮긴 것, 스테이징하지 않고 옮긴 뒤 고친 것, 대소문자만 바꾼 것
     await r.g("mv", "옛 이름.txt", "새 이름.txt"); renameSync(r.at("그냥.txt"), r.at("옮김.txt")); r.put("옮김.txt", `${body("나")}끝\n`); await r.g("mv", "Readme.md", "README.md");
     const moved = ["renamed Readme.md → README.md", "renamed 옛 이름.txt → 새 이름.txt", "renamed 그냥.txt → 옮김.txt"], after = files(); expect((await shown(r.dir)).sort()).toEqual([...moved].sort());
     const run = await act(to, r.dir, { do: "discard", files: await picks(r.dir) }); expect(run).toMatchObject({ state: "done" }); expect(run.note).toBeUndefined(); expect([await shown(r.dir), files()]).toEqual([[], before]);
@@ -149,6 +151,6 @@ describe("되돌리기와 되살리기", () => {
     const to = service({ discards: new Discards((targets) => ({ recycled: true, failed: targets.map((at) => ({ path: at, message: "막힘" })) })) }), files = await picks(r.dir); expect(files.map(({ file }) => file).sort()).toEqual(["모듈", "안"].sort());
     for (const pick of files) expect(await act(to, r.dir, { do: "discard", files: [pick] })).toMatchObject({ state: "failed", error: { code: "INVALID_ARGUMENT" } });
     r.put("새것", "n\n"); await r.g("add", "새것"); const run = await act(to, r.dir, { do: "discard", files: await picks(r.dir, "새것") });
-    expect(run).toMatchObject({ state: "done", discard: run.id }); expect(run.note).toContain(": 새것"); expect(r.read("새것")).toBe("n\n"); expect(await shown(r.dir)).toContain("untracked 새것");
+    expect(run).toMatchObject({ state: "done", error: null }); expect(run.note).toContain(": 새것"); expect(run.discard).toBeUndefined(); expect(r.read("새것")).toBe("n\n"); expect(await shown(r.dir)).toContain("untracked 새것");
   }, SLOW);
 });

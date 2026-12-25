@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import { useQueries } from "@tanstack/react-query";
 import { Popover } from "radix-ui";
 import { Check, ChevronDown, CircleAlert, FolderGit2, FolderOpen, GitBranch, LoaderCircle, X } from "lucide-react";
-import type { ChatSpace, ChatSpacesResponse } from "@relay/core";
+import type { ChatSpacesResponse } from "@relay/core";
 import { browserMode } from "../../lib/browser-mode";
 import { useSpaces } from "../../lib/chat-spaces";
 import { barePath, getJson, peerPath, peerRef } from "../../lib/files";
 import { copyText } from "../../lib/feedback";
 import { GitError, samePath, useGit, useReposAt, useReposIn, type RepoRef } from "../../lib/git";
-import { awaySpace, usePcOf, usePcs, type PcOf } from "../../lib/pcs";
+import { awaySpace, foldersOf, knownFolder, usePcOf, usePcs, type PcOf } from "../../lib/pcs";
 import { closePanel, openPanel } from "../../mobile/nav";
 import { PanelSlot, useMobileApp } from "../../mobile/slots";
 import { Button } from "../ui/button";
@@ -23,16 +23,14 @@ function useSpaceFolders(): string[] {
   const spaces = useSpaces((state) => state.items);
   useEffect(() => { void useSpaces.getState().refresh(); }, []);
   const away = useMemo(() => [...new Set(spaces.filter(awaySpace).map((space) => space.deviceId))], [spaces]), { data: pcs } = usePcs(away.length > 0, 60_000);
-  const known = (space: ChatSpace) => space.workDir !== null && !space.workDirIssue && !awaySpace(space);
   const theirs = useQueries({
     queries: away.map((id) => ({
       queryKey: ["relay", "spaces-of", id], enabled: pcs?.some((pc) => pc.id === id && pc.online) ?? false, retry: false, staleTime: 60_000,
       queryFn: ({ signal }: { signal: AbortSignal }) => getJson<ChatSpacesResponse>(`/api/v1/pcs/${encodeURIComponent(id)}/chats/spaces`, signal),
     })),
-    combine: (answers) => answers.flatMap(({ data }, i) => (data?.items ?? []).filter(known).map((space) => peerRef(away[i]!, space.workDir!))),
+    combine: (answers) => answers.flatMap(({ data }, i) => (data?.items ?? []).filter(knownFolder).map((space) => peerRef(away[i]!, space.workDir!))),
   });
-  // 브라우저로 연 화면에는 「이 PC」가 없다. 답한 PC를 늘 붙여, 같은 경로를 가진 다른 PC의 저장소가 섞이지 않게 한다.
-  return useMemo(() => [...new Set([...spaces.filter(known).map((space) => (browserMode ? peerRef(space.deviceId, space.workDir!) : space.workDir!)), ...theirs])], [spaces, theirs]);
+  return useMemo(() => [...new Set([...foldersOf(spaces), ...theirs])], [spaces, theirs]);
 }
 
 /** 최근에 연 저장소와 스페이스의 폴더에서 찾은 저장소. 같은 저장소는 한 번만 보인다. */
@@ -82,9 +80,11 @@ function PlaceRow({ item, current, onPick }: { item: Found; current: boolean; on
 
 function Places({ onPick }: { onPick: (repo: RepoRef) => void }) {
   const { mine, others, loading, error, retry } = useKnownRepos(), now = useGit((state) => state.repo);
+  // 다른 앱이 열려던 폴더를 찾지 못해 여기서 다른 저장소를 골랐으면, 거기서 보려던 파일이나 봇의 차례를 이 저장소에서 찾지 않는다.
+  const pick = (repo: RepoRef) => { useGit.setState({ wanted: null, seek: null }); onPick(repo); };
   const list = (title: string, items: Found[]) => items.length > 0 && <section className="git-places" aria-label={title}>
     <h3>{title}</h3>
-    {items.map((item) => <PlaceRow key={item.path} item={item} current={now !== null && samePath(now.path, item.path)} onPick={onPick} />)}
+    {items.map((item) => <PlaceRow key={item.path} item={item} current={now !== null && samePath(now.path, item.path)} onPick={pick} />)}
   </section>;
   return <div className="git-places-all" onKeyDown={roamPlaces}>
     {list("최근", mine)}
@@ -157,6 +157,7 @@ function troubleOf(error: Error, pc: PcOf | null, known = false): { title: strin
   if (code === "GIT_MISSING") return { title: pc ? `${name}에서 Git을 찾을 수 없습니다` : error.message, about: `${pc ? "그 PC에 " : ""}Git을 설치한 뒤(git-scm.com) 다시 시도해 주세요. 설치하는 동안 Relay를 끄지 않아도 됩니다.` };
   if (code === "PC_OFFLINE") return pc ? { title: `${name}에 연결할 수 없습니다`, about: "그 PC가 켜져 있고 Relay가 실행 중인지 확인해 주세요. 파일과 채팅 나누기를 모두 꺼 둔 PC도 이렇게 보입니다." } : { title: "연결된 PC가 없습니다", about: "저장소가 있는 PC에서 Relay를 켜 두면 여기에서 볼 수 있습니다." };
   if (code === "PC_TIMEOUT") return { title: `${name}에서 답이 오지 않습니다`, about: "PC가 잠들었거나 연결이 끊겼을 수 있습니다. 잠시 뒤 다시 시도해 주세요." };
+  if (code === "GIT_LOCKED") return { title: "다른 프로그램이 쓰고 있는 파일입니다", about: `${pc ? "그 PC의 " : "그 "}프로그램에서 파일을 닫은 뒤 다시 시도해 주세요.` };
   // 저장소는 읽히는데 이 길만 모르면, 그 뒤에 생긴 기능을 모르는 PC다.
   if (code === "PC_NO_GIT" || (code === "NOT_FOUND" && known)) return { title: `${name}의 Relay가 옛 버전입니다`, about: "그 PC에서 Relay를 업데이트하면 볼 수 있습니다." };
   if (code === "PC_NO_FILES") return { title: `${name}의 파일 나누기가 꺼져 있습니다`, about: "그 PC의 config.json에서 remote.shareFiles를 true로 바꾸고 Relay를 다시 켜면 저장소를 볼 수 있습니다." };

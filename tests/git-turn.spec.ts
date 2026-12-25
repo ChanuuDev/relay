@@ -30,6 +30,8 @@ test("답 아래에서 그 차례에 바뀐 파일만 비교한다. 커밋한 �
   await expect(replies.first().locator(".chat-turn")).toHaveCount(1);
   await expect(replies.last().locator(".chat-turn")).toHaveCount(0);
   await shot(page, "turn-chat");
+  // 다른 프로그램이 잡고 있어 남기지 못한 작은 파일을 크다고 하지 않는다(vcs-turns.test.ts).
+  await page.route((url) => url.pathname === "/api/v1/git/content" && url.searchParams.get("file") === "README.md", async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...await response.json(), after: { kind: "large", size: 12 } } }); });
   await link.click();
   await expect(tab(page, "봇의 차례")).toHaveAttribute("aria-selected", "true");
   await expect(app(page).getByRole("heading", { name: "개발 봇의 차례" })).toBeVisible();
@@ -46,6 +48,9 @@ test("답 아래에서 그 차례에 바뀐 파일만 비교한다. 커밋한 �
   await expect(row(page, "docs/봇.md")).toHaveAttribute("aria-selected", "true");
   await row(page, "assets/logo.png").click();
   await expect(app(page).locator(".git-pictures figcaption")).toHaveText([/^고치기 전.*32×16/, /^고친 뒤.*48×20/]);
+  await row(page, "README.md").click();
+  await expect(app(page).locator(".git-file-body")).toContainText("비교할 내용이 남아 있지 않습니다");
+  await expect(app(page).locator(".git-file-body dd")).toHaveText(["글 · 1줄", "12 바이트"]);
 
   // 커밋하고 더 고쳐도 그 차례에 바뀐 것은 그대로다.
   git(root, "add", "-A"); git(root, "commit", "-q", "-m", "모두 커밋"); put("src/a.ts", "나중에 고침\n");

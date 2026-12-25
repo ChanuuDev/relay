@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect } from "bun:test";
-import type { GitRun } from "@relay/core";
+import type { GitPick, GitRun, GitStatus } from "@relay/core";
 import { serveGit, type GitService } from "../src/vcs/api";
 import { Discards } from "../src/vcs/discard";
 import { git, gitError, gitText } from "../src/vcs/git";
@@ -26,9 +26,34 @@ export function service(more: Partial<GitService> = {}): GitService & { gone: st
   const gone: string[] = [], bin = (targets: string[]) => { for (const at of targets) { gone.push(at); rmSync(at, { force: true }); } return { recycled: true, failed: [] }; };
   return { working: () => [], turns: "없는 폴더", runs: new GitRuns(), discards: new Discards(bin), gone, ...more };
 }
-/** 화면이 하듯 실행 하나를 부탁하고 끝날 때까지 기다린다. */
-export async function act(to: GitService, at: string, action: unknown, id: string = crypto.randomUUID()): Promise<GitRun> {
-  const { body } = await serveGit(to, "POST", "/api/v1/git/runs", {}, { path: at, id, action }, null) as { body: { run: GitRun } };
-  while (body.run.state === "running") await new Promise((go) => setTimeout(go, 20));
-  return body.run;
+/** 화면이 하듯 실행 하나를 부탁한다. 답은 끝날 때까지 바뀌는 그 실행이다. */
+export async function begin(to: GitService, at: string, action: unknown, id: string = crypto.randomUUID()): Promise<GitRun> {
+  return (await serveGit(to, "POST", "/api/v1/git/runs", {}, { path: at, id, action }, null) as { body: { run: GitRun } }).body.run;
 }
+export async function ended(run: GitRun): Promise<GitRun> { while (run.state === "running") await Bun.sleep(20); return run; }
+/** 부탁하고 끝날 때까지 기다린다. */
+export const act = async (to: GitService, at: string, action: unknown, id?: string) => ended(await begin(to, at, action, id));
+
+/** 이 파일들을 첫 커밋으로 담은 저장소와, 그것을 화면처럼 보고 고르고 부탁하는 손 */
+export async function desk(files: Record<string, string>, more: Partial<GitService> = {}) {
+  const r = await fresh(), to = service(more);
+  for (const file of Object.keys(files)) if (file.includes("/")) mkdirSync(r.at(file.slice(0, file.lastIndexOf("/"))), { recursive: true });
+  await r.commit("처음", files);
+  const get = async <T>(name: string, query: Record<string, string> = {}) => (await serveGit(to, "GET", `/api/v1/git/${name}`, { path: r.dir, ...query }, null, null) as { body: T }).body;
+  const seen = async () => (await get<GitStatus>("status")).files, head = async () => (await r.g("rev-parse", "HEAD")).trim();
+  const picks = async (...names: string[]): Promise<GitPick[]> => { const all = (await seen()).filter(({ file }) => !names.length || names.includes(file)); expect(all).toHaveLength(names.length || all.length); return all.map(({ file, oldFile, stamp }) => ({ file, stamp, ...(oldFile ? { oldFile } : {}) })); };
+  return {
+    r, to, get, head, picks, run: (action: unknown) => act(to, r.dir, action), begin: (action: unknown) => begin(to, r.dir, action),
+    stop: (run: GitRun) => serveGit(to, "POST", `/api/v1/git/runs/${run.id}/cancel`, {}, { path: r.dir }, null),
+    /** 변경 목록을 사람이 읽을 글로 */
+    list: async () => (await seen()).map(({ change, file, oldFile }) => `${change} ${oldFile ? `${oldFile} → ` : ""}${file}`).sort(),
+    commit: async (files: GitPick[], more: Record<string, unknown> = {}) => act(to, r.dir, { do: "commit", message: "고른 것", amend: false, head: await head(), files, push: false, ...more }),
+    discard: async (...names: string[]) => act(to, r.dir, { do: "discard", files: await picks(...names) }),
+    branch: async () => (await r.g("branch", "--show-current")).trim(),
+    /** 지금 커밋에 든 파일. 실행 권한이 있으면 뒤에 *를 붙인다. */
+    tree: async () => (await r.g("ls-tree", "-r", "HEAD")).trim().split("\n").map((line) => `${line.split("\t")[1]}${line.startsWith("100755") ? "*" : ""}`).sort(),
+    left: async () => (await r.g("status", "--porcelain")).split("\n").filter(Boolean).sort(),
+    disk: (at = ""): string[] => { const walk = (at: string): string[] => readdirSync(r.at(at || "."), { withFileTypes: true }).filter((one) => one.name !== ".git").flatMap((one) => (one.isDirectory() ? walk(`${at}${one.name}/`) : [`${at}${one.name}`])); return walk(at).sort(); },
+  };
+}
+export type Desk = Awaited<ReturnType<typeof desk>>;

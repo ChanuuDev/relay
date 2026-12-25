@@ -1,7 +1,7 @@
 import { lstat, readFile, readlink } from "node:fs/promises";
 import path from "node:path";
-import { GIT_MAX_TEXT, type GitContent, type GitEncoding, type GitEol, type GitSide, type GitWhole } from "@relay/core";
-import { git, gitText, LITERAL } from "./git";
+import { GIT_MAX_TEXT, RelayError, type GitContent, type GitEncoding, type GitEol, type GitSide, type GitWhole } from "@relay/core";
+import { git, gitFail, gitText, LITERAL } from "./git";
 import { stateOf, type Repo } from "./repo";
 import { stampOf } from "./status";
 
@@ -60,8 +60,8 @@ function sideOf(file: string, bytes: Uint8Array, blob: string | null): GitSide {
   if (type) return { kind: "image", size: bytes.length, type, blob };
   const found = decodeText(bytes);
   if (!found) return { kind: "binary", size: bytes.length };
-  // Git LFS가 저장소에 두는 쪽지. 실제 파일은 다른 곳에 있다.
-  const lfs = /^version https:\/\/git-lfs\.github\.com\/spec\/v1\n[^]*?^size (\d+)$/m.exec(found.text);
+  // Git LFS가 저장소에 두는 쪽지. 실제 파일은 다른 곳에 있다. 규격이 1KB보다 작게 정했다.
+  const lfs = bytes.length < 1024 && /^version https:\/\/git-lfs\.github\.com\/spec\/v1\n[^]*?^size (\d+)$/m.exec(found.text);
   return lfs ? { kind: "lfs", size: Number(lfs[1]) } : { kind: "text", ...found };
 }
 
@@ -88,7 +88,11 @@ export async function workingSide(repo: Repo, file: string, signal?: AbortSignal
     if (found.isDirectory()) { const head = await git(at, ["rev-parse", "-q", "--verify", "HEAD"], { signal }); return { kind: "submodule", commit: head.code === 0 ? head.out.toString("utf8").trim() : null }; }
     if (imageType(file)) return { kind: "image", size: found.size, type: imageType(file)!, blob: null };
     return found.size > GIT_MAX_TEXT ? { kind: "large", size: found.size } : sideOf(file, await readFile(at), null);
-  } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "none" }; throw error; }
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT") return { kind: "none" };
+    throw code === "EBUSY" ? gitFail("GIT_LOCKED", { files: [file] }) : code === "EACCES" || code === "EPERM" ? new RelayError("ACCESS_DENIED", "이 파일을 읽을 권한이 없습니다.", 2, 403) : error;
+  }
 }
 async function load(repo: Repo, revision: string, file: string, signal?: AbortSignal): Promise<Loaded> {
   return revision === EMPTY ? { side: { kind: "none" }, mode: null } : revision === WORK ? { side: await workingSide(repo, file, signal), mode: null } : committed(repo, revision, file, signal);

@@ -29,8 +29,8 @@ export class ChatService {
   private readonly jobs = new Set<Promise<void>>();
   private readonly syncing = new Map<string, Promise<void>>();
   private readonly syncedAt = new Map<string, number>();
-  /** 지금 멈추는 중인 채팅. 이 동안에는 뒤에서 온 「끝났다」 알림으로 답을 적지 않는다(멈춤이 적는다). */
-  private readonly stopping = new Set<string>();
+  /** 지금 멈추는 중인 채팅과 다 멈출 때. 이 동안에는 뒤에서 온 「끝났다」 알림으로 답을 적지 않는다(멈춤이 적는다). */
+  private readonly stopping = new Map<string, Promise<void>>();
   private readonly unsubscribe: () => void;
   private readonly uploads: ChatUploads;
 
@@ -44,8 +44,7 @@ export class ChatService {
     this.uploads = new ChatUploads(uploadsDirectory, now);
     // 봇이 답을 끝냈다고 알리면 화면이 묻지 않아도 바로 받아 적는다. 화면을 닫아 둔 채팅이 「답하는 중」으로 남지 않는다.
     this.unsubscribe = this.registry.onChatSettled((_adapterId, threadId) => {
-      this.syncedAt.delete(threadId);
-      const job = this.sync(threadId);
+      const job = this.settle(threadId);
       this.jobs.add(job);
       void job.finally(() => this.jobs.delete(job));
     });
@@ -94,8 +93,11 @@ export class ChatService {
 
   /** 있는 채팅에 이어 말한다. 봇이 답하는 중이면 그 차례에 말을 더한다(말을 더할 수 없는 봇이면 받지 않는다). */
   async send(id: string, input: ChatSendInput): Promise<ChatDetailResponse> {
-    const thread = this.store.need(id);
+    this.store.need(id);
     this.checkChats(input.attachments, id);
+    // 멈추는 중이면 다 멈춘 뒤에 새로 묻는다.
+    await this.stopping.get(id);
+    const thread = this.store.need(id);
     if (thread.state === "working") return this.say(thread, input);
     this.post(id, input);
     return this.snapshot(id);
@@ -112,7 +114,13 @@ export class ChatService {
       threadId: thread.id, targetName: thread.targetName, externalRef: withoutDispatch(thread.externalRef),
       text: composeChatMessage({ ...input, attachments: visible.attachments }) + visible.note, said: input.text, attachments: visible.attachments,
     });
-    if (!result.ok) throw new RelayError("CONFLICT", result.error ?? busy().message, 2, 409);
+    if (!result.ok) {
+      // 답이 막 끝나 더할 수 없었으면, 그 답을 받아 적고 새로 묻는다.
+      await this.settle(thread.id);
+      if (this.store.need(thread.id).state === "working") throw new RelayError("CONFLICT", result.error ?? busy().message, 2, 409);
+      this.post(thread.id, input);
+      return this.snapshot(thread.id);
+    }
     const message = { role: "user" as const, state: "done" as const, text: input.text, attachments };
     const pending = this.store.pending(thread.id);
     if (pending?.id === before.id) this.store.addMessageBefore(pending.id, { ...message, activity: steerActivity(before.id, before.activity) });
@@ -186,11 +194,12 @@ export class ChatService {
     if (thread.state !== "working") return this.snapshot(id);
     const ref = withoutDispatch(thread.externalRef);
     const request = { threadId: id, targetName: thread.targetName, externalRef: ref };
-    this.stopping.add(id);
+    let stopped!: () => void;
+    this.stopping.set(id, new Promise((go) => { stopped = go; }));
     try {
       const result = await this.registry.chatStop(thread.adapterId, request);
       // 멈춘 뒤의 마지막 모습(그때까지의 걸음)을 한 번 받아 둔다. 멈추기 직전에 답이 끝났으면 그 답을 적는다.
-      const last = result.supported ? await this.registry.chatSync(thread.adapterId, request) : null;
+      const last = result.supported ? await this.registry.chatSync(thread.adapterId, { ...request, settle: true }) : null;
       const current = this.store.thread(id);
       if (!current) throw new RelayError("NOT_FOUND", "채팅을 찾을 수 없습니다.", 3, 404);
       const pending = this.store.pending(id);
@@ -201,7 +210,7 @@ export class ChatService {
       const nextRef = last?.externalRef === undefined ? withoutDispatch(current.externalRef) : last.externalRef;
       this.store.updateThread(id, { state: "idle", error: null, externalRef: nextRef });
       this.syncedAt.delete(id);
-    } finally { this.stopping.delete(id); }
+    } finally { this.stopping.delete(id); stopped(); }
     return this.snapshot(id);
   }
 
@@ -311,15 +320,23 @@ export class ChatService {
   }
 
   /** 기다리는 답을 한 번 확인한다. 같은 채팅을 겹쳐 묻지 않고, 간격 안에 다시 물으면 건너뛴다. */
-  private sync(threadId: string): Promise<void> {
+  private sync(threadId: string, settle = false): Promise<void> {
     const running = this.syncing.get(threadId);
     if (running) return running;
-    const job = this.check(threadId).catch(() => { /* 확인하지 못했으면 다음에 다시 묻는다. */ }).finally(() => this.syncing.delete(threadId));
+    const job = this.check(threadId, settle).catch(() => { /* 확인하지 못했으면 다음에 다시 묻는다. */ }).finally(() => this.syncing.delete(threadId));
     this.syncing.set(threadId, job);
     return job;
   }
 
-  private async check(threadId: string): Promise<void> {
+  /** 막 끝난 답이면 마무리를 기다려 받아 적는다. 아직 답하는 중이면 그대로다. */
+  private async settle(threadId: string): Promise<void> {
+    // 묻고 있던 것은 끝나기 전의 모습을 읽었을 수 있다. 다 끝난 뒤에 새로 묻는다.
+    for (let running = this.syncing.get(threadId); running; running = this.syncing.get(threadId)) await running;
+    this.syncedAt.delete(threadId);
+    await this.sync(threadId, true);
+  }
+
+  private async check(threadId: string, settle = false): Promise<void> {
     const thread = this.store.thread(threadId);
     if (!thread || thread.state !== "working" || this.sending.has(threadId) || this.stopping.has(threadId)) return;
     const pending = this.store.pending(threadId);
@@ -331,7 +348,7 @@ export class ChatService {
     if (at - (this.syncedAt.get(threadId) ?? -Infinity) < SYNC_INTERVAL_MS) return;
     this.syncedAt.set(threadId, at);
 
-    const update = await this.registry.chatSync(thread.adapterId, { threadId, targetName: thread.targetName, externalRef: ref });
+    const update = await this.registry.chatSync(thread.adapterId, { threadId, targetName: thread.targetName, externalRef: ref, ...(settle ? { settle } : {}) });
     if (!update) return;
     // 묻는 사이 채팅을 지웠거나 기다리기를 그만두었으면 쓰지 않는다.
     const current = this.store.thread(threadId);

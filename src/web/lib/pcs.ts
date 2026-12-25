@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { DEVICE_PATH, type ChatSpace, type ChatSpacesResponse } from "@relay/core";
+import { browserMode } from "./browser-mode";
 import { getJson, peerPath, peerRef } from "./files";
 import type { PcInfo } from "./remote-api";
 
@@ -22,6 +23,10 @@ export function usePcOf(path: string | null): PcOf | null {
 
 /** 다른 PC의 스페이스인가. 저장소는 그 PC만 아는 폴더를 경로 대신 참조로 준다. */
 export const awaySpace = (space: Pick<ChatSpace, "workDir">) => Boolean(space.workDir?.startsWith(DEVICE_PATH));
+/** 작업 폴더의 경로를 바로 아는 스페이스인가. 다른 PC의 것은 그 PC에 물어야 안다. */
+export const knownFolder = (space: ChatSpace) => space.workDir !== null && !space.workDirIssue && !awaySpace(space);
+/** 바로 아는 작업 폴더들. 브라우저로 연 화면에는 「이 PC」가 없다. 답한 PC를 늘 붙여, 같은 경로를 가진 다른 PC의 저장소가 섞이지 않게 한다. */
+export const foldersOf = (spaces: readonly ChatSpace[]) => spaces.filter(knownFolder).map((space) => (browserMode ? peerRef(space.deviceId, space.workDir!) : space.workDir!));
 
 export type SpaceFolder = {
   /** 이 스페이스가 다른 PC의 것이면 그 PC. 이름을 아직 모르면 name이 null이다. */

@@ -649,7 +649,8 @@ export class ChatExecutor {
     const entry = this.entries.get(control.runId), over = "답이 방금 끝났습니다. 다시 보내 주세요.";
     if (!entry) return control.kind === "recheck" ? "이 PC에 실행 기록이 남아 있지 않습니다. 파일을 직접 확인해 주세요." : over;
     if (control.kind === "stop") {
-      if (entry.external) { if (!entry.outcome) await this.stopExternal(entry); } else { await entry.ready; this.runner.stop(control.runId); }
+      // 바뀐 파일을 다 세어 끝을 알린 뒤에 답한다. 그 전에 답하면 화면에는 아직 답하는 중으로 보인다.
+      if (entry.external) { if (!entry.outcome) await this.stopExternal(entry); } else { await entry.ready; this.runner.stop(control.runId); await this.runner.counted(control.runId); }
       await this.flush(entry, true);
       return null;
     }
@@ -658,7 +659,12 @@ export class ChatExecutor {
     if (control.kind === "recheck") return this.recheck(entry, run);
     if (control.kind === "steer") {
       const live = run && isLiveRun(run) ? run : null;
-      if (!entry.external && !live) return over;
+      if (!entry.external && !live) {
+        // 막 끝난 답이면 끝을 알린 뒤에 답한다. 다시 보낸 말이 또 거절되지 않는다.
+        await this.runner.counted(control.runId);
+        await this.flush(entry, true);
+        return over;
+      }
       const visible = live ? await this.options.adapter.visible(live.botId, control.attachments ?? []) : { attachments: control.attachments ?? [], note: "" };
       const { items, missing } = await this.openAttachments(visible.attachments);
       const bot = live ? this.runner.settings(live) : null;

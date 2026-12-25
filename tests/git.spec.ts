@@ -54,6 +54,11 @@ test("파일을 고르면 비교가 뜨고, F7이 파일 끝에서 다음 파일
 test("보는 동안 파일이 바뀌거나 보기를 바꿔도 읽던 자리를 지킨다", async ({ page }) => {
   const { root, put } = sample();
   await open(page, root);
+  // 고르지 않아 저절로 보인 첫 파일도, 봇이 그 앞에 새 파일을 만들었다고 바뀌지 않는다.
+  await expect(picked(page)).toHaveAttribute("data-file", "assets/logo.png");
+  put("a.txt", "맨 앞에 온다\n");
+  await expect(row(page, "a.txt")).toBeVisible();
+  await expect(picked(page)).toHaveAttribute("data-file", "assets/logo.png");
   await row(page, "src/many.ts").click();
   await expect(count(page)).toHaveText("변경 15곳");
   for (const mode of ["좌우로 나란히", "한 칸에 이어서"]) {

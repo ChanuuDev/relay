@@ -4,7 +4,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Bot, GitMerge, ListEnd, LoaderCircle, R
 import { badBranchName, relativeTime, type GitState } from "@relay/core";
 import { aboutBranch, splitRemote, UNFINISHED, useGitBranches, type GitStatus } from "../../lib/git";
 import { shortId } from "../../lib/git-log";
-import { useGoing } from "../../lib/git-run";
+import { occupied, useGoing } from "../../lib/git-run";
 import { lastJoin, useGitAsk, useSync, type GitAsk, type Join, type Sync } from "../../lib/git-sync";
 import { collapseHeight, enter, exit, expandHeight } from "../../lib/motion";
 import { usePresence } from "../../lib/presence";
@@ -21,7 +21,7 @@ function whyNot({ repo: { branch, head, state }, upstream }: GitStatus, doing: b
   const busy = doing ? "다른 Git 작업이 끝나면 할 수 있습니다." : null;
   return {
     pull: busy ?? (state ? `${UNFINISHED[state]}에는 가져올 수 없습니다.` : !branch ? "브랜치를 벗어나 있어 가져올 수 없습니다." : !upstream || upstream.gone ? "이 브랜치와 이어진 원격 브랜치가 없습니다. 보내면 이어집니다." : null),
-    push: busy ?? (!branch ? "브랜치를 벗어나 있어 보낼 수 없습니다." : !head ? "아직 보낼 커밋이 없습니다." : null),
+    push: busy ?? (state === "rebase" ? `${UNFINISHED[state]}에는 보낼 수 없습니다.` : !branch ? "브랜치를 벗어나 있어 보낼 수 없습니다." : !head ? "아직 보낼 커밋이 없습니다." : null),
   };
 }
 
@@ -33,8 +33,8 @@ function SyncButton({ on, icon: Icon, text, label, about, off, busy, onClick }: 
 }
 /** 도구 줄의 ↓·↑. 원격과 차이가 있을 때만 보이고, 누르면 가져오거나 보낸다. */
 export function SyncButtons({ repo, status }: { repo: string; status: GitStatus }) {
-  const { upstream, remotes, repo: { branch, head } } = status, doing = useGoing(repo), sync = useSync(repo), off = whyNot(status, doing !== null), linked = !!remotes?.length;
-  const behind = linked ? upstream?.behind ?? 0 : 0, ahead = linked ? upstream?.ahead ?? 0 : 0, fresh = linked && branch !== null && head !== null && upstream === null;
+  const { upstream, remotes, repo: { branch, head, state } } = status, doing = useGoing(repo), sync = useSync(repo), off = whyNot(status, doing !== null), linked = !!remotes?.length;
+  const behind = linked ? upstream?.behind ?? 0 : 0, ahead = linked ? upstream?.ahead ?? 0 : 0, fresh = linked && branch !== null && head !== null && upstream === null && state !== "rebase";
   return <>
     <SyncButton on={behind > 0} icon={ArrowDown} text={behind.toLocaleString()} label={`가져오기: 커밋 ${behind.toLocaleString()}개`} about={`원격의 커밋 ${behind.toLocaleString()}개를 이 브랜치로 가져옵니다(pull)`} off={off.pull} busy={doing === "pull"} onClick={() => sync.pull()} />
     <SyncButton on={ahead > 0 || fresh} icon={ArrowUp} text={fresh ? "보내기" : ahead.toLocaleString()} label={fresh ? "보내기: 아직 보내지 않은 브랜치" : `보내기: 커밋 ${ahead.toLocaleString()}개`}
@@ -69,6 +69,8 @@ type Sure = Exclude<Asked, Form>;
 const FORMS: ReadonlySet<GitAsk["kind"]> = new Set(["new", "track", "rename", "stash", "pull", "push"] satisfies Form["kind"][]);
 const isSure = (ask: Asked): ask is Sure => !FORMS.has(ask.kind);
 
+/** 건너뛰거나 그만두면 없어지는 것 */
+const LOST = "지금까지 푼 것은 사라집니다. 멈춘 동안 고친 다른 파일의 변경이 함께 지워지면 실행 기록에서 되살릴 수 있습니다.";
 /** 그만두면 무엇을 그만두는지 */
 const QUITS: Record<GitState, string> = { merge: "합치기를", rebase: "다시 얹기를", "cherry-pick": "커밋 가져오기를", revert: "커밋 되돌리기를" };
 /** 예·아니요로 묻는 말. plain이면 되돌릴 수 있는 일이다. */
@@ -89,8 +91,8 @@ function sureOf(ask: Sure, { bots, repo: { branch: here }, doing }: GitStatus, s
         about: <><Route from={now} to={ask.branch} /><p>{now} 브랜치에만 있는 커밋을 {ask.branch} 브랜치의 마지막 커밋 뒤에 새로 만들어 이력을 한 줄로 잇습니다. 커밋의 해시가 달라집니다.</p>{working}</> };
     case "cherry-pick": return { title: "이 커밋을 지금 브랜치에 가져올까요?", label: "가져오기", icon: <ArrowDown />, plain: true, go: () => sync.cherryPick(ask.commit), about: <><Subject text={ask.commit.subject} /><p>이 커밋이 바꾼 것으로 {now} 브랜치에 새 커밋을 만듭니다.</p>{working}</> };
     case "revert": return { title: "이 커밋을 되돌릴까요?", label: "되돌리기", icon: <Undo2 />, plain: true, go: () => sync.revert(ask.commit), about: <><Subject text={ask.commit.subject} /><p>이 커밋이 바꾼 것을 거꾸로 적용한 새 커밋을 만듭니다. 되돌린 커밋도 이력에 그대로 남습니다.</p>{working}</> };
-    case "skip": return { title: "이 커밋을 건너뛸까요?", label: "건너뛰기", icon: <SkipForward />, go: () => sync.skip(ask.state), about: <><Subject text={(ask.state === "rebase" ? doing?.mine : doing?.theirs) ?? ""} /><p>이 커밋이 바꾼 것을 넣지 않고 다음으로 넘어갑니다. 지금까지 푼 것은 사라집니다.</p>{working}</> };
-    case "abort": return { title: `${QUITS[ask.state]} 그만둘까요?`, label: "그만두기", icon: <Undo2 />, go: () => sync.abort(ask.state), about: <><p>시작하기 전으로 돌아갑니다. 지금까지 푼 것은 사라집니다.{ask.state === "rebase" ? " 멈춘 동안 고친 다른 파일은 실행 기록에서 되살릴 수 있습니다." : ""}</p>{working}</> };
+    case "skip": return { title: "이 커밋을 건너뛸까요?", label: "건너뛰기", icon: <SkipForward />, go: () => sync.skip(ask.state), about: <><Subject text={(ask.state === "rebase" ? doing?.mine : doing?.theirs) ?? ""} /><p>이 커밋이 바꾼 것을 넣지 않고 다음으로 넘어갑니다. {LOST}</p>{working}</> };
+    case "abort": return { title: `${QUITS[ask.state]} 그만둘까요?`, label: "그만두기", icon: <Undo2 />, go: () => sync.abort(ask.state), about: <><p>시작하기 전으로 돌아갑니다. {LOST}</p>{working}</> };
   }
 }
 /** 커밋이 어디에서 어디로 가는지. 갈 곳이 없으면 무엇인지만 적는다. */
@@ -106,24 +108,26 @@ export function GitAsks({ repo, status }: { repo: string; status: GitStatus }) {
   if (form) lastForm.current = form;
   // 닫으면 연 곳으로 돌아간다. 사라지는 메뉴나 다른 창에서 열었으면 브랜치 단추로 간다.
   useLayoutEffect(() => { const from = document.activeElement; if (now) opener.current = from instanceof HTMLElement && !from.closest("[role=dialog], [role=alertdialog], [role=menu]") ? from : null; }, [now?.at]);
-  const back = () => (opener.current?.isConnected && opener.current !== document.body ? opener.current : document.querySelector<HTMLElement>('button.git-chip[data-kind="branch"]'))?.focus({ preventScroll: true });
+  const back = () => { if (useGitAsk.getState().ask === null) (opener.current?.isConnected && opener.current !== document.body ? opener.current : document.querySelector<HTMLElement>('button.git-chip[data-kind="branch"]'))?.focus({ preventScroll: true }); };
   // 하기로 한 일이 다시 물을 것을 열었으면 그것은 닫지 않는다.
   const close = (which: Asked | null) => { if (useGitAsk.getState().ask === which) useGitAsk.setState({ ask: null }); };
+  /** 묻는 말에 답했는지. 봇이 일하는 중이라 묻는 말에서 그만두면, 이름을 적던 창을 적은 그대로 다시 연다. */
+  const said = useRef(false), leave = () => { const again = said.current ? undefined : sure?.kind === "bots" ? sure.back : undefined; said.current = false; close(sure); if (again) sync.ask(again); };
   const asked = lastSure.current && sureOf(lastSure.current, status, sync);
   return <>
-    <ConfirmDialog open={sure !== null} title={asked?.title ?? ""} description={asked?.about} confirmLabel={asked?.label ?? ""} icon={asked?.icon} tone={asked?.plain ? "plain" : "danger"} onConfirm={() => asked?.go()} onClose={() => close(sure)} onCloseFocus={back} />
+    <ConfirmDialog open={sure !== null} title={asked?.title ?? ""} description={asked?.about} confirmLabel={asked?.label ?? ""} icon={asked?.icon} tone={asked?.plain ? "plain" : "danger"} onConfirm={() => { said.current = true; asked?.go(); }} onClose={leave} onCloseFocus={back} />
     <Dialog.Root open={form !== null} onOpenChange={(next) => { if (!next) close(form); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="confirm-overlay" />
         <Dialog.Content className={mobile ? "m-sheet git-sheet" : "git-ask material-menu"} aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); back(); }}>
-          {lastForm.current && <AskForm key={lastForm.current.at} ask={lastForm.current} repo={repo} status={status} sync={sync} mobile={mobile} onGo={(run) => { close(lastForm.current); run(); }} />}
+          {lastForm.current && <AskForm key={lastForm.current.at} ask={lastForm.current} repo={repo} status={status} sync={sync} mobile={mobile} onGo={(run) => { if (occupied(repo)) return; close(lastForm.current); run(); }} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   </>;
 }
 
-type FormProps<Kind extends GitAsk["kind"]> = { ask: Of<Kind>; repo: string; status: GitStatus; sync: Sync; mobile: boolean; /** 창을 닫고 일을 시작한다 */ onGo: (run: () => void) => void };
+type FormProps<Kind extends GitAsk["kind"]> = { ask: Of<Kind>; repo: string; status: GitStatus; sync: Sync; mobile: boolean; /** 창을 닫고 일을 시작한다. 다른 일이 돌고 있으면 알리고 창을 그대로 둔다. */ onGo: (run: () => void) => void };
 function AskForm({ ask, ...given }: Omit<FormProps<GitAsk["kind"]>, "ask"> & { ask: Form }) {
   switch (ask.kind) {
     case "new": return <NewBranch ask={ask} {...given} />;
@@ -169,13 +173,13 @@ const Check = ({ on, off, children, onChange }: { on: boolean; off?: boolean; ch
 
 function NewBranch({ ask, repo, status: { repo: { state } }, sync, mobile, onGo }: FormProps<"new">) {
   const { name, ready, field } = useBranchName(repo, ask.name ?? ""), [move, setMove] = useState(!ask.here && !state);
-  return <Frame title="새 브랜치" about={`${ask.from}에서 갈라집니다.`} label={move ? "만들고 옮기기" : "만들기"} ready={ready} mobile={mobile} onSubmit={() => onGo(() => sync.create(name, ask.start, !move))}>
+  return <Frame title="새 브랜치" about={`${ask.from}에서 갈라집니다.`} label={move ? "만들고 옮기기" : "만들기"} ready={ready} mobile={mobile} onSubmit={() => onGo(() => sync.create(name, ask.start, !move, { ...ask, name }))}>
     {field}<Check on={move} off={state !== null} onChange={setMove}>만들고 바로 옮기기</Check>
   </Frame>;
 }
 function TrackBranch({ ask, repo, sync, mobile, onGo }: FormProps<"track">) {
-  const { name, ready, field } = useBranchName(repo, ask.name);
-  return <Frame title="어떤 이름으로 받을까요?" about={`${ask.remote} 브랜치를 따라가는 내 브랜치를 만듭니다. ${ask.name} 이름은 다른 브랜치가 쓰고 있습니다.`} label="만들고 옮기기" ready={ready} mobile={mobile} onSubmit={() => onGo(() => sync.track(name, ask.remote))}>{field}</Frame>;
+  const { name, ready, field } = useBranchName(repo, ask.typed ?? ask.name);
+  return <Frame title="어떤 이름으로 받을까요?" about={`${ask.remote} 브랜치를 따라가는 내 브랜치를 만듭니다. ${ask.name} 이름은 다른 브랜치가 쓰고 있습니다.`} label="만들고 옮기기" ready={ready} mobile={mobile} onSubmit={() => onGo(() => sync.track(name, ask.remote, { ...ask, typed: name }))}>{field}</Frame>;
 }
 function RenameBranch({ ask: { branch }, repo, sync, mobile, onGo }: FormProps<"rename">) {
   const { name, ready, field } = useBranchName(repo, branch.name, branch.name);
@@ -185,8 +189,8 @@ function RenameBranch({ ask: { branch }, repo, sync, mobile, onGo }: FormProps<"
 function StashIn({ ask, status: { files, total }, sync, mobile, onGo }: FormProps<"stash">) {
   // 안에 든 다른 저장소는 스태시에 들어가지 않는다.
   const fresh = files.filter((file) => file.change === "untracked" && file.special === undefined).length, known = total - files.filter((file) => file.change === "untracked").length;
-  const [message, setMessage] = useState(""), [untracked, setUntracked] = useState(true);
-  return <Frame title="변경을 스태시에 넣을까요?" about="커밋하지 않은 변경을 모두 치워 둡니다. 이력의 스태시에서 언제든 꺼낼 수 있습니다." label={ask.then ? "넣고 이어서 하기" : "넣기"} ready={known > 0 || (fresh > 0 && untracked)} mobile={mobile} onSubmit={() => onGo(() => sync.stash(message.trim(), untracked && fresh > 0, ask.then))}>
+  const [message, setMessage] = useState(ask.message ?? ""), [untracked, setUntracked] = useState(ask.untracked ?? true);
+  return <Frame title="변경을 스태시에 넣을까요?" about="커밋하지 않은 변경을 모두 치워 둡니다. 이력의 스태시에서 언제든 꺼낼 수 있습니다." label={ask.then ? "넣고 이어서 하기" : "넣기"} ready={known > 0 || (fresh > 0 && untracked)} mobile={mobile} onSubmit={() => onGo(() => sync.stash(message.trim(), untracked && fresh > 0, ask.then, { ...ask, message, untracked }))}>
     <label className="git-ask-field"><span>적어 둘 말</span><Input value={message} autoFocus maxLength={500} autoComplete="off" placeholder="비워 두면 지금 브랜치와 커밋이 적힙니다" onChange={(event) => setMessage(event.target.value)} /></label>
     {fresh > 0 && <Check on={untracked} onChange={setUntracked}>새 파일 {fresh.toLocaleString()}개도 함께 넣기</Check>}
   </Frame>;

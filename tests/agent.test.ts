@@ -197,3 +197,20 @@ test("일꾼은 원격 모드·등록 기기·공유 켜짐일 때만 서버에 
   // 무엇을 나누는지 서버에 알린다.
   expect(features[0]).toBe("files,git,chat");
 });
+
+test("저장소 요청이 오래 걸려도 그 뒤에 온 파일 요청에 답하고, 멈추면 함께 끊는다", async () => {
+  const slow = job("GET", "/api/v1/git/repo", { path: dir }), quick = job("GET", "/api/v1/files/places"), queue = [slow, quick], answered: string[] = [];
+  let held = false, cut = false;
+  const send = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input), next = url.includes("/agent/next") ? queue.shift() : undefined;
+    if (next) return Response.json({ schemaVersion: 1, job: next });
+    if (url.includes("/agent/next")) await new Promise((resolve) => setTimeout(resolve, 20));
+    // 저장소 요청의 답은 끝나지 않는다.
+    else if (url.endsWith(slow.id)) { held = true; await new Promise((_, stop) => init!.signal!.addEventListener("abort", () => { cut = true; stop(new Error("끊음")); })); }
+    else answered.push(url.split("/").at(-1)!);
+    return new Response(null, { status: 204 });
+  }) as typeof fetch;
+  const agent = startAgent({ ...({ port: 7474, dataDirectory: dir } as unknown as Config), mode: "remote", remote: { url: "https://relay.example.com", token: "t".repeat(32), deviceId: "dev_1" } } as Config, { send, workers: 1, git: service() });
+  try { for (let index = 0; index < 500 && !(held && answered.length); index += 1) await new Promise((resolve) => setTimeout(resolve, 10)); } finally { agent.stop(); }
+  expect(answered).toEqual([quick.id]); expect([held, cut]).toEqual([true, true]);
+});

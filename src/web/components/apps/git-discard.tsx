@@ -4,7 +4,7 @@ import { Trash2, Undo2 } from "lucide-react";
 import type { GitPick } from "@relay/core";
 import { barePath } from "../../lib/files";
 import { nameOf, type GitFile, type GitStatus } from "../../lib/git";
-import { act, announce, restore } from "../../lib/git-run";
+import { act, announce, undoOf } from "../../lib/git-run";
 import { forget, loosen } from "../../lib/git-work";
 import { ConfirmDialog } from "../desktop/confirm-dialog";
 
@@ -30,7 +30,7 @@ export function useDiscard(repo: string, { repo: { head }, bots }: GitStatus, ba
     // 되돌린 파일이 나중에 다시 바뀌면 처음 보는 변경으로 다룬다. 변경 하나만 되돌렸으면 줄 번호가 달라져 골라 둔 줄을 쓸 수 없다. 여기서 풀어야 따로 뜨는 알림이 「되살리기」를 덮지 않는다.
     const freed = lines !== undefined && loosen(repo, one!.file);
     if (!lines) forget(repo, files);
-    announce(run, freed ? "변경을 되돌리고, 커밋하려고 고른 줄을 풀었습니다." : fresh ? `새 파일${one ? "을" : ` ${count}개를`} 지웠습니다.` : one ? "변경을 되돌렸습니다." : `파일 ${count}개를 되돌렸습니다.`, { label: "되살리기", run: () => restore(client, repo, run.discard!) });
+    announce(run, freed ? "변경을 되돌리고, 커밋하려고 고른 줄을 풀었습니다." : fresh ? `새 파일${one ? "을" : ` ${count}개를`} 지웠습니다.` : one ? "변경을 되돌렸습니다." : `파일 ${count}개를 되돌렸습니다.`, undoOf(client, repo, run));
   });
   return {
     ask: setAsked,

@@ -1,12 +1,13 @@
 import { existsSync } from "node:fs";
-import { copyFile, lstat, mkdir, open, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { GIT_MAX_FILES, GIT_MAX_TEXT, RelayError, type ChatChanges, type GitCommitFile, type GitContent, type GitSide, type GitTurn, type NativeBot } from "@relay/core";
 import type { TurnWatcher } from "../bots/native/runner";
 import type { BotRun } from "../bots/native/store";
 import { localPath } from "../files/files.service";
 import { imageType, storedSide } from "./content";
-import { git, gitText } from "./git";
+import { aside, git, gitText, quoted } from "./git";
+import { readable } from "./guard";
 import { LETTERS } from "./history";
 import { repoOf, type Repo } from "./repo";
 import { stampOf } from "./status";
@@ -38,8 +39,25 @@ type Turn = { v: 1; bot: string; startedAt: number; endedAt?: number; repos: (En
 /** 이 차례가 고칠 수 있는 폴더. 스페이스에 작업 디렉토리가 있으면 그것, 없으면 봇의 프로젝트 폴더다. 읽기만 하는 봇은 바꾸는 것이 없다. */
 export const turnFolders = (run: Pick<BotRun, "scope">, bot: Pick<NativeBot, "level" | "projectPaths"> | null): string[] => (!bot || bot.level === "read" ? [] : run.scope?.workDir ? [run.scope.workDir] : bot.projectPaths);
 
-/** 객체 폴더의 목록에 넣을 꼴. 따옴표로 감싸면 나누는 글자(`;`나 `:`)가 든 폴더도 하나로 읽는다. */
-const quoted = (folder: string) => `"${process.platform === "win32" ? folder.replaceAll("\\", "/") : folder.replace(/["\\]/g, "\\$&")}"`;
+/**
+ * 저장소 자신의 설정이 정한 필터를 끄는 환경. 봇이 고칠 수 있는 파일에 적힌 명령을 Relay가 봇의 권한 밖에서 대신 돌리지 않는다.
+ * 사람이 이 PC에 설치한 필터(Git LFS)는 전역 설정에 있다. 저장소에도 같은 이름으로 적혀 있으면 전역의 것을 쓴다.
+ */
+async function ownFiltersOff({ root, dir, config }: Repo, signal: AbortSignal): Promise<Record<string, string>> {
+  const texts = await Promise.all([config, path.join(dir, "config.worktree")].map((file) => readFile(file, "utf8").catch(() => "")));
+  if (!texts.some((text) => /\[\s*(?:filter|include)/i.test(text))) return {};
+  const parts = (await git(root, ["config", "-z", "--show-scope", "--get-regexp", "^filter\\..*\\.(clean|process|required)$"], { signal })).out.toString("utf8").split("\0"), own = new Map<string, Set<string>>(), usual = new Map<string, string>();
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [key = ""] = parts[i + 1]!.split("\n", 1), dot = key.lastIndexOf("."), name = key.slice(0, dot);
+    if (parts[i] === "local" || parts[i] === "worktree") own.set(name, (own.get(name) ?? new Set<string>()).add(key.slice(dot + 1))); else usual.set(key, parts[i + 1]!.slice(key.length + 1));
+  }
+  const rows = [...own].flatMap(([name, keys]) => {
+    // 빈 글로 덮어 끈다. process는 비어 있어도 정해진 것이라 clean까지 돌지 않으므로, 저장소가 적은 것만 덮는다.
+    const [clean, process] = ["clean", "process"].map((key) => usual.get(`${name}.${key}`) ?? (keys.has(key) ? "" : undefined)), works = process ?? clean;
+    return [["clean", clean], ["process", process], ["required", works ? usual.get(`${name}.required`) ?? "false" : "false"]].flatMap(([key, value]) => (value === undefined ? [] : [[`${name}.${key}`, value] as const]));
+  });
+  return Object.fromEntries([["GIT_CONFIG_COUNT", String(rows.length)], ...rows.flatMap(([key, value], at) => [[`GIT_CONFIG_KEY_${at}`, key], [`GIT_CONFIG_VALUE_${at}`, value]])]) as Record<string, string>;
+}
 /** 차례의 기록에 든 객체까지 읽는 환경. 저장소에 없는 객체를 원격에서 받아 오지 않는다. */
 const reading = (at: string) => ({ GIT_ALTERNATE_OBJECT_DIRECTORIES: quoted(path.join(at, "objects")), GIT_NO_LAZY_FETCH: "1" });
 
@@ -48,7 +66,7 @@ const reading = (at: string) => ({ GIT_ALTERNATE_OBJECT_DIRECTORIES: quoted(path
  * 차례의 뒤(again)는 앞에서 만든 색인에서 이어 본다. 그 사이에 바뀐 파일만 읽으면 되고, 봇이 그 사이에 무시하게 한 파일을 지운 것으로 알지 않는다.
  */
 async function shoot(repo: Repo, at: string, signal: AbortSignal, again: boolean): Promise<Shot | null> {
-  const index = path.join(at, "index"), objects = path.join(at, "objects");
+  const { index, objects, flags, env: apart } = aside(at, repo.objects);
   await rm(`${index}.lock`, { force: true });
   await mkdir(objects, { recursive: true });
   if (!again) {
@@ -56,9 +74,7 @@ async function shoot(repo: Repo, at: string, signal: AbortSignal, again: boolean
     // 첫 커밋 전이면 색인이 아직 없다.
     await copyFile(repo.index, index).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
   }
-  const env = { GIT_INDEX_FILE: index, GIT_OBJECT_DIRECTORY: objects, GIT_ALTERNATE_OBJECT_DIRECTORIES: quoted(repo.objects), GIT_NO_LAZY_FETCH: "1" };
-  // 저장소의 훅(색인을 적을 때 도는 것)은 돌리지 않는다. Git LFS가 새 파일을 저장소에 쌓지 않게 자리도 옮긴다.
-  const ask = (args: string[], input?: string) => gitText(repo.root, ["-c", `core.hooksPath=${path.join(at, "hooks")}`, "-c", "core.splitIndex=false", "-c", "core.safecrlf=false", "-c", `lfs.storage=${path.join(at, "lfs")}`, ...args], { env, signal, ...(input === undefined ? {} : { input }) });
+  const env = { ...apart, ...await ownFiltersOff(repo, signal) }, ask = (args: string[], input?: string) => gitText(repo.root, [...flags, ...args], { env, signal, ...(input === undefined ? {} : { input }) });
   const dirty = (await ask(["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty"])).split("\0").flatMap((line) => {
     // 색인과 작업 파일이 같으면 색인에 든 것을 그대로 쓴다. 안에 든 다른 저장소는 `/`로 끝난다.
     if (line[0] === "1") return line[3] === "." ? [] : [{ file: line.split(" ").slice(8).join(" "), known: true }];
@@ -71,7 +87,7 @@ async function shoot(repo: Repo, at: string, signal: AbortSignal, again: boolean
   let bytes = 0;
   await Promise.all(dirty.map(async ({ file, known }) => {
     const full = path.join(repo.root, file), found = await lstat(full).catch(() => null);
-    const fits = !found?.isFile() || (found.size <= (imageType(file) ? MAX_IMAGE : GIT_MAX_TEXT) && await open(full, "r").then((held) => held.close().then(() => true), () => false));
+    const fits = !found?.isFile() || (found.size <= (imageType(file) ? MAX_IMAGE : GIT_MAX_TEXT) && await readable(full));
     if (fits) { taken.push(file); if (found?.isFile()) bytes += found.size; } else { large[file] = await stampOf(repo, file); if (known) left.push(file); }
   }));
   if (bytes > MAX_BYTES) return null;

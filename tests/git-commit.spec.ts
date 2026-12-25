@@ -86,10 +86,26 @@ test("훅이 막으면 쓴 글이 남고 까닭이 보인다. 앞 커밋 고치�
   // 고른 파일이 없어도 글만 고칠 수 있다.
   await group(page, "변경").getByRole("checkbox").click();
   await expect(page.locator(`${win} .git-write footer`)).toContainText("글만 고침");
+  // 큰 저장소나 다른 PC에서는 커밋한 뒤 변경 목록이 늦게 온다. 그 사이에 켜도 방금 만든 커밋을 고친다.
+  const status = "**/api/v1/git/status?*", late = page.waitForResponse(status);
+  await page.route(status, async (route) => { await new Promise((go) => setTimeout(go, 1_200)); await route.continue(); });
   await commit(page).click();
   await expect(toast(page)).toContainText("커밋했습니다");
   expect([total(root), git(root, "log", "-1", "--format=%B").trim()]).toEqual([1, "처음\n\n고쳐 쓴 글"]);
   await expect(amend).not.toBeChecked();
+  await amend.check();
+  await expect(text(page)).toHaveValue("처음\n\n고쳐 쓴 글");
+  await late;
+  await page.unroute(status);
+  await page.waitForTimeout(300);
+  await expect(amend).toBeChecked();
+  await expect(text(page)).toHaveValue("처음\n\n고쳐 쓴 글");
+  // 고치려던 커밋 위에 다른 곳에서 커밋했다. 채워 준 글을 두면 새 커밋에 앞 커밋의 글이 붙는다.
+  git(root, "commit", "-q", "--allow-empty", "-m", "밖에서 커밋");
+  await expect(page.locator(`${win} .git-write`)).toContainText("지금 커밋이 바뀌어 「앞 커밋 고치기」를 껐습니다.");
+  await expect(amend).not.toBeChecked();
+  await expect(text(page)).toHaveValue("");
+  await shot(page, "amend-dropped");
 });
 
 test("줄을 고른 뒤 파일이 바뀌면 고른 것을 풀고 알린다. 글이 그대로면 잇는다", async ({ page }) => {
@@ -152,6 +168,31 @@ test("되돌리기 전에 묻고, 되돌린 내용은 줄바꿈까지 되살린�
   await runs.getByRole("button", { name: "되살리기" }).click();
   await expect(toast(page)).toContainText("그대로 둔 파일이 있습니다: src/many.ts");
   expect(readFileSync(at("src/many.ts"), "utf8")).toBe("다른 글\n");
+});
+
+test("저장소에서만 뺀 파일은 지운 것으로 보이고 그대로 커밋된다. 되돌릴 자리에 새로 만든 파일이 있으면 알리고 멈춘다", async ({ page }) => {
+  const { root, put } = sample(), read = (file: string) => readFileSync(path.join(root, file), "utf8");
+  put(".gitignore", "README.md\n"); git(root, "rm", "-q", "--cached", "README.md"); git(root, "add", "docs"); put("docs/old.md", "같은 이름으로 다시 만든 글\n");
+  await open(page, root);
+  await row(page, "README.md").click();
+  await expect(count(page)).toHaveText("지운 파일");
+  await expect(page.locator(".git-diff .cm-line", { hasText: "# 견본" })).toBeVisible();
+  await group(page, "변경").getByRole("checkbox").click();
+  await box(page, "README.md").click();
+  await text(page).fill("README를 저장소에서 뺌");
+  await commit(page).click();
+  await expect(toast(page)).toContainText("커밋했습니다");
+  expect(git(root, "show", "--format=", "--name-status", "HEAD").trim()).toBe("D\tREADME.md");
+  expect(read("README.md")).toBe("# 견본\n");
+  await expect(row(page, "README.md")).toHaveCount(0);
+
+  await row(page, "docs/new.md").click({ button: "right" });
+  await choose(page, "되돌리기…");
+  await page.getByRole("alertdialog").getByRole("button", { name: "되돌리기" }).click();
+  await expect(card(page)).toContainText("되돌릴 자리에 새로 만든 파일이 있어");
+  await expect(card(page).locator("li")).toHaveText(["docs/old.md"]);
+  await shot(page, "discard-blocked");
+  expect([read("docs/old.md"), read("docs/new.md")]).toEqual(["같은 이름으로 다시 만든 글\n", "# 옮길 글\n\n" + "같은 줄\n".repeat(9)]);
 });
 
 test("답이 끊겨 같은 부탁을 다시 보내도 한 번만 커밋하고, 오래 걸리면 진행을 보이며 멈출 수 있다", async ({ page }) => {

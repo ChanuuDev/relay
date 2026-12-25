@@ -93,6 +93,8 @@ export type BotRunnerOptions = {
   store: BotStorage;
   /** 없으면 바뀐 파일을 세지 않는다. */
   turns?: TurnWatcher;
+  /** 차례가 끝난 뒤 바뀐 파일을 다 셀 때까지 알림을 미루는 한도(시험용). */
+  countMs?: number;
   /** 줄 선 차례를 띄우기 직전에 묻는다. 채팅을 PostgreSQL에 두는 PC는 여기서 저장소의 시작 허가를 받는다. 없으면 바로 띄운다. */
   approve?: (run: BotRun) => LaunchVerdict;
   /** 봇들의 집 폴더가 모인 곳(`<저장소>/bots`). */
@@ -195,6 +197,8 @@ const READ_CHUNK = 256 * 1024;
 /** 차례가 끝난 것을 이보다 늦게 알았으면(그 사이 서버가 꺼져 있었다) 지금의 파일은 그 차례의 것이 아니다. */
 const LATE_MS = 60_000;
 const CONTEXT_MS = 3_000;
+/** 차례가 끝난 뒤 바뀐 파일을 다 셀 때까지 답을 미루는 한도. */
+const COUNT_MS = 1_500;
 
 export const runDirectory = (botsDirectory: string, botId: string, runId: string) => path.join(botsDirectory, botId, "runs", runId);
 
@@ -243,8 +247,8 @@ export class BotRunner {
   private readonly settledAsks = new Map<string, Map<string, ClosedAsk>>();
   /** 이 서버가 워밍 대상으로 띄운 지킴이들. */
   private readonly warmers = new Map<string, Warmer>();
-  /** 끝났지만 바뀐 파일을 아직 세는 차례. 다 세면 끝났다고 알린다. */
-  private readonly counts = new Map<string, Promise<void>>();
+  /** 끝났지만 바뀐 파일을 아직 세는 차례. 다 세거나 cut을 부르면 끝났다고 알리고 done이 풀린다. */
+  private readonly counts = new Map<string, { done: Promise<void>; cut: () => void }>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
   private lastCleanup = 0;
@@ -293,6 +297,8 @@ export class BotRunner {
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    // 다시 뜬 서버는 이미 끝난 차례를 알리지 않는다. 바뀐 파일을 세던 차례는 세지 않은 채 지금 알린다.
+    for (const { cut } of [...this.counts.values()]) cut();
     for (const entry of this.live.values()) this.save(entry, true);
     this.live.clear();
     this.refreshGuide.clear();
@@ -541,22 +547,33 @@ export class BotRunner {
     return true;
   }
 
-  /** 끝난 차례의 바뀐 파일을 세는 중이면 다 셀 때를 준다. 아니면 undefined다. */
-  counted(runId: string): Promise<void> | undefined { return this.counts.get(runId); }
+  /** 끝난 차례의 바뀐 파일을 세는 중이면 끝났다고 알릴 때를 준다. 아니면 undefined다. */
+  counted(runId: string): Promise<void> | undefined { return this.counts.get(runId)?.done; }
 
-  /** 끝났다고 알린다. 바뀐 파일을 셀 차례면 다 센 뒤에 알린다: 대화를 두는 저장소는 끝났다는 알림 뒤에 답을 고치지 않는다. */
+  /**
+   * 끝났다고 알린다. 바뀐 파일을 셀 차례면 센 뒤에 알린다: 대화를 두는 저장소는 끝났다는 알림 뒤에 답을 고치지 않는다.
+   * 답이 오면 미리 세기 시작하므로 대개 바로 끝난다. 큰 저장소에서 오래 걸리면 답을 붙잡지 않고, 바뀐 파일 없이 알린다.
+   */
   private ended(run: BotRun, late = false) {
     const found = this.options.turns?.finish(this.turnDir(run.id), { keep: run.state === "interrupted", late });
     if (!found) { this.notify(run); return; }
-    let last = run;
-    const counted: Promise<void> = found.then((changes) => {
-      if (changes.length) last = this.store.updateRun(run.id, { activity: { ...(run.activity ?? { tools: 0, notes: [], errors: [] }), changes: changes.map((item) => ({ run: run.id, ...item })) } }) ?? run;
-    }).catch(() => { /* 세지 못했으면 보이지 않을 뿐이다 */ }).then(() => {
-      if (this.counts.get(run.id) === counted) this.counts.delete(run.id);
-      // 끊긴 차례를 그 사이 다시 확인하기 시작했으면 끝난 것이 아니다.
-      if (!this.closed && !this.store.isLive(last)) this.notify(last);
-    });
-    this.counts.set(run.id, counted);
+    let end!: () => void;
+    const counting = { done: new Promise<void>((go) => { end = go; }), cut: () => finish([]) }, timer = setTimeout(counting.cut, this.options.countMs ?? COUNT_MS);
+    const finish = (changes: Awaited<typeof found>) => {
+      clearTimeout(timer); end();
+      // 이미 알렸거나, 끊긴 차례를 다시 확인해 새로 세는 중이다.
+      if (this.counts.get(run.id) !== counting) return;
+      this.counts.delete(run.id);
+      let last = run;
+      try {
+        if (changes.length) last = this.store.updateRun(run.id, { activity: { ...(run.activity ?? { tools: 0, notes: [], errors: [] }), changes: changes.map((item) => ({ run: run.id, ...item })) } }) ?? run;
+        // 그 사이 다시 확인하기 시작했으면 끝난 것이 아니다.
+        if (this.store.isLive(this.store.run(run.id) ?? last)) return;
+      } catch { /* 저장소가 닫혔다. 끝난 것은 이미 적혀 있다 */ }
+      this.notify(last);
+    };
+    this.counts.set(run.id, counting);
+    void found.then(finish, () => finish([]));
   }
 
   private notify(run: BotRun) {
@@ -1258,8 +1275,8 @@ export class BotRunner {
   /** 그 차례에 바뀐 파일의 기록을 지운다. 세는 중이면 다 센 뒤에 지운다. */
   private removeTurn(runId: string) {
     const remove = () => { try { rmSync(this.turnDir(runId), { recursive: true, force: true }); } catch { /* 다음에 지운다 */ } };
-    const counted = this.counts.get(runId);
-    if (counted) void counted.then(remove); else remove();
+    const counting = this.counted(runId);
+    if (counting) void counting.then(remove); else remove();
   }
 
   /** 끝난 지 오래된 일지를 지운다. 일지에는 봇이 읽은 파일 내용과 명령 출력이 그대로 들어 있다. 답과 걸음은 DB에 남는다. */
