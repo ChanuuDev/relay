@@ -10,6 +10,19 @@ let permissionPrompted = false;
 /** Relay 봇이 끝낸 전달은 작업 상태 알림이 그 결과 한 건으로 알린다. 이 기기에서 그 알림을 받는 중이면 수신함 알림은 건너뛴다. 수신함에만 있는 완료(다른 앱의 봇·웹훅)는 그대로 알린다. */
 const covered = (message: InboxMessage) => message.adapterId === "native" && message.deliveryId !== null && taskNotifyOn();
 
+/** 독바가 떠 있는 동안 쥐고 있는 잠금의 이름. 창이 사라지면 브라우저가 푼다. */
+const WATCH = "relay-inbox-watch";
+/** 늘 보이는 독바 창이 뜰 때 한 번 부른다. 받은 편지함을 이 창이 맡는다고 다른 창에 알린다. */
+export function watchInbox() {
+  void navigator.locks?.request(WATCH, () => new Promise<void>(() => {})).catch(() => { /* 알리지 못하면 숨은 창도 함께 묻는다. 앱은 같은 알림을 한 번만 띄운다. */ });
+}
+/** 숨은 바탕화면 창이 받은 편지함을 이어서 물어야 하는가. Windows 앱에 맡아 줄 독바가 없을 때만이고, 브라우저의 가려진 탭은 쉰다. */
+export async function inboxUnwatched(): Promise<boolean> {
+  if (document.documentElement.dataset.previewInbox !== "1") return false;
+  const locks = await navigator.locks?.query().catch(() => null);
+  return !locks?.held?.some((lock) => lock.name === WATCH);
+}
+
 /** 브라우저에서 운영체제 알림 권한을 사용자가 누른 때에 묻는다(Windows 앱은 앱이 알림을 띄운다). */
 export function requestOsNotificationPermission() {
   if (typeof document === "undefined" || document.documentElement.dataset.desktopNotify === "1") return;

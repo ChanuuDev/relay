@@ -402,7 +402,7 @@ function Editor({ request, host }: { request: SketchRequest; host: HTMLElement |
   const erase = action("선택 삭제", Trash2, remove, !selected.length);
   const toolButton = ([id, label, Icon, keys]: typeof tools[number]) => action(label, Icon, () => chooseTool(id), false, tool === id, keys);
   const ShapeIcon = figures.find(([id]) => id === tool)?.[2];
-  const status = error ? <span role="alert" title={error}>{error}</span> : <span role="status">
+  const status = error ? <span role="alert" data-tooltip={error}>{error}</span> : <span role="status">
     {notice || (busy ? "처리 중…" : !mobile && !crop && !text && selected.length ? `${selected.length}개 선택` : "")}
   </span>;
   const context = <div role="group" className="sketch-options" aria-label="선택 도구">{options}{mobile && !crop && !!first && erase}</div>;

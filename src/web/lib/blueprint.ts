@@ -9,7 +9,7 @@ import {
   type InboxListResponse, type InboxMessage, type InboxState,
 } from "@relay/core";
 import { onIntent, openApp, whenReady } from "./app-intent";
-import { finishedWatcher, notifyFinished, requestOsNotificationPermission } from "./inbox-notify";
+import { finishedWatcher, inboxUnwatched, notifyFinished, requestOsNotificationPermission } from "./inbox-notify";
 import { holdUpdate } from "./hold";
 import { pendingBox } from "./pending-box";
 import { popoutApp } from "./popout";
@@ -849,6 +849,7 @@ async function start() {
     const st = useBlueprints.getState();
     const awaiting = st.deliveries.some((d) => ["requested", "claimed", "sent", "working", "waiting"].includes(d.state));
     if (!document.hidden || awaiting) void st.fetchInbox();
+    else void inboxUnwatched().then((alone) => { if (alone) void st.fetchInbox(); });
   }, INBOX_POLL_MS);
 }
 window.addEventListener("relay:open-inbox", (event) => {

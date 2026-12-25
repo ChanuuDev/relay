@@ -43,7 +43,7 @@ export type BotRun = {
   bot?: NativeBot;
   /** 이 차례의 자리. 저장소가 맡긴 차례에만 있다(SQLite 저장소의 실행에는 없다). */
   scope?: BotRunScope;
-  /** 에이전트가 이번 말을 처리하기 시작했다. SQLite 저장소는 적지 않는다. */
+  /** 에이전트가 이번 말을 처리하기 시작했다. SQLite 저장소는 따로 적지 않고, 받아들인 차례에만 남는 지침 요약(activity.guide)으로 안다. */
   accepted?: boolean;
 };
 
@@ -95,12 +95,14 @@ const toBot = (row: BotRow): NativeBot => ({
 });
 
 const toRun = (row: RunRow): BotRun => {
+  const activity = safeJson<ChatActivity | null>(row.activity_json, null);
   return {
     id: row.id, botId: row.bot_id, kind: row.kind, threadId: row.thread_id, deliveryId: row.delivery_id, sessionId: row.session_id,
     resume: row.resume === 1, state: row.state, pid: row.pid, limitMs: row.limit_ms, queuedAt: row.queued_at, startedAt: row.started_at,
-    endedAt: row.ended_at, reply: row.reply, activity: safeJson<ChatActivity | null>(row.activity_json, null), error: row.error,
+    endedAt: row.ended_at, reply: row.reply, activity, error: row.error,
     turns: row.turns, costUsd: row.cost_usd, usage: safeJson<Record<string, unknown> | null>(row.usage_json, null), model: row.model,
     cliVersion: row.cli_version, rate: safeJson<NativeBotRate | null>(row.rate_json, null), apiKeySource: row.api_key_source,
+    ...(activity?.guide ? { accepted: true } : {}),
   };
 };
 

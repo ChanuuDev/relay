@@ -46,8 +46,6 @@ import { directory } from "./validation";
 import { handoffMarkdown } from "./web/lib/handoff";
 import { sessionCommand } from "./web/lib/session-context";
 import { checkSameEnvironment, freePort, parseLaunchUrl, probe, reservedPortRange, runningDataDirectory, startDetached, stopServer } from "./web/control";
-import { buildId } from "./web/assets";
-import { startServer } from "./web/server";
 import { steeringSteps } from "./bots/native/antigravity-live";
 import { runShim } from "./bots/native/shim";
 import { inventoryCommands } from "./bots/native/inventory-cli";
@@ -561,7 +559,8 @@ registerStage(program);
 
 program.command("version").description("실행 파일의 버전·커밋·빌드 시각. 설치형 앱은 이 값으로 동봉한 relay.exe가 더 새것일 때만 설치를 바꾼다")
   .option("--capabilities", "JSON에 데스크톱 앱이 사용할 수 있는 서버·연결 기능 포함")
-  .action((options, c: Command) => {
+  .action(async (options, c: Command) => {
+    const { buildId } = await import("./web/assets");
     const info = { schemaVersion: 1, version, build: buildId, revision: process.env.RELAY_BUILD_REVISION || null, builtAt: process.env.RELAY_BUILT_AT || null,
       ...(options.capabilities ? { capabilities: { health: 1, previewBridge: 1, remoteTestStdin: 1, staging: 1 } } : {}) };
     process.stdout.write(c.optsWithGlobals().json ? `${JSON.stringify(info)}\n`
@@ -651,6 +650,8 @@ program.command("web").description("127.0.0.1 조회 서버 실행 (Ctrl+C 또�
       if (o.open) await openBrowser(url);
       return;
     }
+    // 화면 파일(12MB)과 서버는 여기서만 불러온다. 훅과 봇이 자주 부르는 다른 명령이 그것까지 읽고 시작하지 않게 한다.
+    const { startServer } = await import("./web/server");
     const running = startServer(config);
     process.stderr.write(`Relay ${version}: ${url}\n저장소: ${storePath(config)}\n종료: Ctrl+C 또는 relay web --close\n`);
     const stop = async () => { await running.stop(); process.off("SIGINT", stop); process.off("SIGTERM", stop); };

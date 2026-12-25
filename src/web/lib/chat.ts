@@ -6,6 +6,7 @@ import type {
 import { browserMode } from "./browser-mode";
 import { validPaths, type DroppedPath } from "./chat-drafts";
 import { useNativeBots } from "./native-bots";
+import { keepRecent } from "./recent";
 
 /* Relay Chat 화면 상태. 채팅은 봇이 있는 PC의 Relay가 맡는다(`/api/v1/chats*`). 브라우저 모드(휴대폰·다른 PC)에서는 원격 서버가 그 PC로 이어 준다.
    말을 보내면 서버가 곧바로 답하고 봇에게는 뒤에서 보내므로, 화면은 조회(sync=1)로 진행과 답을 본다. */
@@ -232,7 +233,7 @@ export const useChat = create<ChatState>((set, get) => {
     const known = state.threads.some((thread) => thread.id === detail.thread.id);
     const threads = (known ? state.threads.map((thread) => (thread.id === detail.thread.id ? detail.thread : thread)) : [detail.thread, ...state.threads])
       .sort((a, b) => b.lastMessageAt - a.lastMessageAt || (a.id < b.id ? 1 : -1));
-    return { details: { ...state.details, [detail.thread.id]: detail }, threads };
+    return { details: keepRecent(state.details, detail.thread.id, detail, state.view.kind === "thread" ? state.view.id : null), threads };
   });
   /** 닿지 못한 오류면 그 상태로 바꾼다. */
   const lost = (error: unknown) => {

@@ -3,6 +3,7 @@ import type { Offer } from "../../../release/offer";
 import { EVERY_CHOICES } from "../../../update/schedule";
 import type { UpdateView } from "../../../update/types";
 import type { HealthData } from "../../lib/queries";
+import { whileShown } from "../../lib/awake";
 import { pageEnvironment } from "../../lib/environment";
 import { cancelDevice, cancelWaiting, installDevice, setAutomatic, useDeviceInstall } from "../../lib/device-install";
 import { checkNow, installBlocked, installUpdate, setEvery, startUpdates, UPDATE_ANCHOR, useUpdate } from "../../lib/update";
@@ -33,7 +34,7 @@ function Install({ offer }: { offer: Offer }) {
   const { phase, done, total, ...last } = useScreenInstall(), problem = last.release === offer.release ? last.problem : null;
   const [busy, setBusy] = useState(installBlocked);
   useEffect(() => { void recallFailure(offer.release); }, [offer.release]);
-  useEffect(() => { const timer = setInterval(() => setBusy(installBlocked()), 1000); return () => clearInterval(timer); }, []);
+  useEffect(() => whileShown(() => setBusy(installBlocked()), 1000), []);
   if (phase) return <div className="update-action" data-phase={phase}>
     <div className="update-progress">
       <span id="update-step" role="status">{phase === "check" ? "업데이트해도 되는지 확인하는 중입니다…" : phase === "switch" ? "새 화면으로 바꾸는 중입니다…" : "새 화면을 받는 중입니다"}</span>

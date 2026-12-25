@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpCircle, ShieldAlert, X } from "lucide-react";
 import type { Offer } from "../../release/offer";
+import { whileShown } from "../lib/awake";
 import { EDGE, noticeBottom } from "../lib/update-place";
 import { closeNotice, openUpdateSettings, startUpdates, useUpdate } from "../lib/update";
 import { useDeviceInstall } from "../lib/device-install";
@@ -53,8 +54,8 @@ function Notice({ offer }: { offer: Offer }) {
     window.visualViewport?.addEventListener("resize", place);
     document.addEventListener("focusin", place);
     // 앱 창을 옮기거나 입력창이 자라는 것까지 따라간다.
-    const timer = setInterval(place, 500);
-    return () => { watch.disconnect(); clearInterval(timer); window.removeEventListener("resize", place); window.visualViewport?.removeEventListener("resize", place); document.removeEventListener("focusin", place); };
+    const rest = whileShown(place, 500);
+    return () => { watch.disconnect(); rest(); window.removeEventListener("resize", place); window.visualViewport?.removeEventListener("resize", place); document.removeEventListener("focusin", place); };
   }, []);
   const urgent = offer.kind === "hotfix";
   const { automatic, queued, installing, waiting, paused } = useDeviceInstall();

@@ -119,8 +119,9 @@ export function GitAsks({ repo, status }: { repo: string; status: GitStatus }) {
     <Dialog.Root open={form !== null} onOpenChange={(next) => { if (!next) close(form); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="confirm-overlay" />
-        <Dialog.Content className={mobile ? "m-sheet git-sheet" : "git-ask material-menu"} aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); back(); }}>
-          {lastForm.current && <AskForm key={lastForm.current.at} ask={lastForm.current} repo={repo} status={status} sync={sync} mobile={mobile} onGo={(run) => { if (occupied(repo)) return; close(lastForm.current); run(); }} />}
+        {/* 물을 때마다 새 창이다. 앞의 창이 사라지는 사이에 다시 열어도 처음 칸에 초점이 간다. */}
+        <Dialog.Content key={lastForm.current?.at} className={mobile ? "m-sheet git-sheet" : "git-ask material-menu"} aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); back(); }}>
+          {lastForm.current && <AskForm ask={lastForm.current} repo={repo} status={status} sync={sync} mobile={mobile} onGo={(run) => { if (occupied(repo)) return; close(lastForm.current); run(); }} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

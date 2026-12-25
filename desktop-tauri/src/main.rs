@@ -23,6 +23,7 @@ mod stage;
 mod switch;
 mod tray;
 mod update;
+mod visibility;
 mod windows;
 use serde_json::{json, Value};
 use std::{
@@ -277,6 +278,10 @@ fn create_from(
             window.show().map_err(|_| "show")?;
         }
         windows::observe(&window);
+    }
+    if label == "main" || appearance::eligible(label) {
+        // 잇지 못해도 창은 연다. 숨은 동안 덜 쉬는 것뿐이다.
+        let _ = visibility::follow(&window);
     }
     if label == "main" {
         // 운영 창과 작업 표시줄에서 한 묶음으로 겹치지 않게 시험 앱의 본 창에도 이름표를 붙인다.

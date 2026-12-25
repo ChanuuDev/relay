@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { FileWarning, LoaderCircle, Maximize, Minus, Plus, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
 import { SketchButton } from "./sketch";
 import { imagePaper } from "../../lib/sketch";
+import { keepNextTap } from "../../lib/touch";
 import { Button } from "../ui/button";
 
 const ZOOM_MIN = 0.05;
@@ -46,7 +47,10 @@ export function ImageView({ src, name, toolbar, meta, side, broken, focusable, s
     observer.observe(element);
     window.addEventListener("blur", reset);
     document.addEventListener("visibilitychange", reset);
+    // 그림 바깥을 누르고만 있을 때는 닫는 탭이 될 수 있으므로 그대로 둔다.
+    const release = keepNextTap(element, () => fingers.current.size > 0 && !pressed.current);
     return () => {
+      release();
       observer.disconnect();
       window.removeEventListener("blur", reset);
       document.removeEventListener("visibilitychange", reset);

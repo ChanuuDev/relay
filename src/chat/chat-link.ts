@@ -34,7 +34,7 @@ export class ChatLink {
     }
     const parts: Uint8Array[] = [];
     let total = 0;
-    for await (const part of response.body) {
+    for await (const part of response.body as unknown as AsyncIterable<Uint8Array>) {
       total += part.byteLength;
       if (total > MAX_CHAT_UPLOAD_BYTES) return null;
       parts.push(part);

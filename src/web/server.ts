@@ -664,6 +664,10 @@ export function startServer(config: Config) {
   flush();
   const timer = setInterval(flush, 5 * 60_000);
   timer.unref();
+  // 다른 앱의 봇(Orca)은 답이 끝났다고 알려 오지 않아 물어야 안다. 창을 숨긴 동안에는 화면이 묻지 않으므로 여기서 받아 적는다.
+  // 끝난 채팅이 「답하는 중」으로 남으면 자동 업데이트가 계속 기다린다. 원격 저장에서는 실행기가 스스로 묻는다.
+  const settle = setInterval(() => { if (legacyChat?.busy) void legacyChat.list(true).catch(() => { /* 다음에 다시 묻는다. */ }); }, 30_000);
+  settle.unref();
   // 원격 모드면 휴대폰이나 다른 PC의 브라우저 화면에서 이 PC의 파일·저장소와 채팅을 쓸 수 있게 서버에 연결해 둔다(remote.shareFiles·shareChat으로 끈다).
   const agent = startAgent(config, { chat, nativeBots: nativeBotApi, git });
   // 원격 모드면 이 PC의 봇을 서버에 보고하고, 받기로 한 봇(acceptRemote)이면 전달 요청을 가져가 실행한다.
@@ -676,6 +680,7 @@ export function startServer(config: Config) {
     if (stopped) return;
     stopped = true;
     clearInterval(timer);
+    clearInterval(settle);
     update.stop();
     localNotify?.close(); outbox?.stop();
     legacyChat?.close(); executor?.close(); nativeBots.scheduler.stop(); nativeBots.runner.close(); nativeBots.accounts.close(); agent.stop(); botDispatcher?.stop(); holidays.stop(); indexer?.stop(); host?.stop();

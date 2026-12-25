@@ -54,14 +54,17 @@ export function ChatLightbox() {
   const picture = useLightbox((state) => state.picture);
   const mobile = useMobileApp() !== null;
   const [contentEl, setContentEl] = useState<HTMLDivElement | null>(null);
-  // 이미 확대한 페이지에서도 도구가 보이는 화면 안에 남도록 한다. 페이지 배율은 바꾸지 않는다.
+  // 이미 확대한 페이지에서도 도구가 보이는 화면 안에 남도록 한다. 페이지 배율은 바꾸지 않고, 도구만 그만큼 줄여 본래 크기로 보인다(mobile/apps.css).
   useLayoutEffect(() => {
     const viewport = window.visualViewport;
     if (!mobile || !contentEl || !viewport) return;
-    const sync = () => Object.assign(contentEl.style, {
-      left: viewport.offsetLeft + "px", top: viewport.offsetTop + "px",
-      width: viewport.width + "px", height: viewport.height + "px",
-    });
+    const sync = () => {
+      Object.assign(contentEl.style, {
+        left: viewport.offsetLeft + "px", top: viewport.offsetTop + "px",
+        width: viewport.width + "px", height: viewport.height + "px",
+      });
+      contentEl.style.setProperty("--page-scale", String(viewport.scale));
+    };
     sync();
     viewport.addEventListener("resize", sync);
     viewport.addEventListener("scroll", sync);

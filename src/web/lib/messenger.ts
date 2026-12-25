@@ -3,6 +3,7 @@ import type { ChatAnswerInput, ChatDetailResponse, ChatRoom, ChatRoomDeleted, Ch
 import { onIntent } from "./app-intent";
 import { ChatError, chatRequest, useChat } from "./chat";
 import { holdReload } from "./hold";
+import { keepRecent } from "./recent";
 
 /* Messenger: 매니저 봇과 참여 봇이 한 방에서 안건을 처리하는 대화방. 채팅과 같은 길(`/api/v1/chats/rooms`)로 봇이 있는 PC의 Relay가 맡는다.
    방의 봇은 저마다 이 방만의 실행 채팅을 갖는다. 멈추기·허락·질문의 답은 그 채팅의 API로 보내고, 그 채팅은 채팅 앱의 목록에 보이지 않는다.
@@ -83,7 +84,7 @@ export const useMessenger = create<MessengerState>((set, get) => {
       const known = state.rooms.some((room) => room.id === detail.room.id);
       const rooms = (known ? state.rooms.map((room) => (room.id === detail.room.id ? detail.room : room)) : [detail.room, ...state.rooms])
         .sort((a, b) => b.lastMessageAt - a.lastMessageAt || (a.id < b.id ? 1 : -1));
-      return { details: { ...state.details, [detail.room.id]: detail }, rooms, supported: true };
+      return { details: keepRecent(state.details, detail.room.id, detail, state.selected), rooms, supported: true };
     });
   };
   const fail = (error: unknown) => set({ notice: messageOf(error), ...(error instanceof ChatError && error.status === 0 ? { offline: true } : {}) });

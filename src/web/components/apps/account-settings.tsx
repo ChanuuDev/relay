@@ -160,7 +160,7 @@ function EngineAccountCard({ engine, view, onError }: { engine: NativeBotEngine;
       <Button type="button" size="xs" disabled={busy} onClick={() => void submitAdd()}>
         {adding === "snapshot" ? "저장" : "로그인 시작"}
       </Button>
-      <Button type="button" size="xs" variant="ghost" onClick={() => setAdding(null)}><X aria-hidden="true" /></Button>
+      <Button type="button" size="xs" variant="ghost" aria-label="계정 추가 닫기" title="닫기" onClick={() => setAdding(null)}><X aria-hidden="true" /></Button>
     </div>}
 
     {login && <div className="account-login-box" data-status={login.status} role="status">

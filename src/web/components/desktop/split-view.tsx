@@ -72,8 +72,13 @@ function DesktopSplit({ name, label, side, main, defaultWidth, minWidth, maxWidt
     if (!element || collapsed === undefined) return;
     if (!settled.current) { settled.current = true; keepWidth(initial); return; }
     element.dataset.moving = "";
-    const timer = setTimeout(() => { delete element.dataset.moving; }, 320);
-    return () => clearTimeout(timer);
+    let turned = false;
+    // PC가 바쁘면 미끄러짐이 늦게 시작된다. 다 움직인 뒤에 폭을 놓는다.
+    const timer = setTimeout(() => {
+      const slides = element.firstElementChild?.getAnimations() ?? [];
+      void Promise.allSettled(slides.map((slide) => slide.finished)).then(() => { if (!turned) delete element.dataset.moving; });
+    }, 320);
+    return () => { turned = true; clearTimeout(timer); };
   }, [collapsed, initial]);
   const sidePanel = <ResizablePanel key="side" id={`${name}-side`} panelRef={panel} defaultSize={initial} minSize={minWidth} maxSize={maxWidth}
     groupResizeBehavior="preserve-pixel-size" className="split-pane" style={PANE}>{side}</ResizablePanel>;

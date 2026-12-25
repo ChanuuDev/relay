@@ -117,7 +117,7 @@ export class DeviceBotStore implements BotStorage {
     return this.change((data) => {
       const current = data.bots.find((bot) => bot.id === id);
       if (!current) return null;
-      // 에이전트는 만든 뒤에 바꾸지 않는다. 채팅에서 다른 에이전트를 부르는 일은 봇 설정을 건드리지 않는다.
+      // 에이전트를 바꿀 때의 도구 변화는 부르는 쪽(api.ts)이 먼저 확인한다. 채팅에서 다른 에이전트를 부르는 일은 봇 설정을 건드리지 않는다.
       const next: NativeBot = { ...current, ...patch, id, createdAt: current.createdAt, updatedAt: this.now() };
       return { data: { ...data, bots: data.bots.map((bot) => (bot.id === id ? next : bot)) }, result: next };
     });

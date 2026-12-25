@@ -18,16 +18,18 @@
 :root[data-mobile-shell] .copy-toast { min-height: 48px; height: auto; padding: 11px 20px; border-radius: 24px; background: var(--popover); font-size: var(--fs-12); line-height: 1.5; }
 /* 메뉴는 누른 자리가 아니라 엄지가 닿는 아래쪽에서 올라온다. 항목과 동작은 데스크톱 메뉴와 같다. */
 :root[data-mobile-shell] .menu-overlay { background: var(--m-scrim); }
-:root[data-mobile-shell] .lightbox-head { padding: calc(14px + var(--m-safe-top)) max(16px, var(--m-safe-right)) 0 max(18px, var(--m-safe-left)); }
+/* 페이지를 벌려 확대한 채로 그림을 열면 조작부도 함께 커져 화면 밖으로 밀려난다. 확대한 만큼 줄여 본래 크기로 둔다(--page-scale은 chat-lightbox.tsx). */
+:root[data-mobile-shell] .lightbox { --shrink: calc(1 / var(--page-scale, 1)); }
+:root[data-mobile-shell] .lightbox-head { right: auto; width: calc(100% * var(--page-scale, 1)); padding: calc(14px + var(--m-safe-top)) max(16px, var(--m-safe-right)) 0 max(18px, var(--m-safe-left)); transform: scale(var(--shrink)); transform-origin: 0 0; }
 /* 채팅·메신저의 그림은 .mobile 밖의 포털에 열린다. 확대 입력은 그림 영역에서만 직접 받는다. */
 :root[data-mobile-shell] .lightbox .viewer-canvas { touch-action: none; scrollbar-width: none; }
 :root[data-mobile-shell] .lightbox button { touch-action: manipulation; }
 :root[data-mobile-shell] .lightbox-close[data-slot="button"],
 :root[data-mobile-shell] .lightbox-zoom [data-slot="button"] { width: 44px; height: 44px; }
 :root[data-mobile-shell] .lightbox-download[data-slot="button"] { height: 44px; padding: 0 15px; }
-:root[data-mobile-shell] .lightbox-zoom { bottom: calc(12px + var(--m-safe-bottom)); right: max(12px, var(--m-safe-right)); }
+:root[data-mobile-shell] .lightbox-zoom { bottom: calc((12px + var(--m-safe-bottom)) * var(--shrink)); right: calc(max(12px, var(--m-safe-right)) * var(--shrink)); transform: scale(var(--shrink)); transform-origin: 100% 100%; }
 :root[data-mobile-shell] .lightbox-zoom .viewer-zoom { height: 44px; }
-:root[data-mobile-shell] .lightbox .viewer-status { left: max(12px, var(--m-safe-left)); bottom: calc(20px + var(--m-safe-bottom)); max-width: calc(100% - 200px); overflow: hidden; white-space: nowrap; }
+:root[data-mobile-shell] .lightbox .viewer-status { left: calc(max(12px, var(--m-safe-left)) * var(--shrink)); bottom: calc((20px + var(--m-safe-bottom)) * var(--shrink)); max-width: calc(100% * var(--page-scale, 1) - 200px); overflow: hidden; white-space: nowrap; transform: scale(var(--shrink)); transform-origin: 0 100%; }
 :root[data-mobile-shell] .desktop-menu { left: max(10px, var(--m-safe-left)) !important; right: max(10px, var(--m-safe-right)); top: auto !important; bottom: calc(10px + var(--m-safe-bottom)); min-width: 0; max-width: 520px; max-height: min(72vh, 620px); max-height: min(72dvh, 620px); margin-inline: auto;
   padding: 10px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--m-edge); border-radius: 28px; background: var(--popover); box-shadow: var(--m-shadow); scrollbar-width: none; }
 :root[data-mobile-shell] :is(.desktop-menu, .format-menu) .menu-item { min-height: 48px; height: auto; padding: 10px 14px; border-radius: 18px; font-size: var(--fs-13); line-height: calc(24px * var(--font-scale)); }

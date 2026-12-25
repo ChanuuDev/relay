@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { IndexStatus, LinkItem, LinksResponse, SearchResponse } from "@relay/core";
+import { whileShown } from "./awake";
 
 // 화면이 메모 의미 검색 API를 부르는 곳. 서버가 이 API를 모르거나(옛 원격 서버) 색인이 없으면 조용히 빈 값을 돌려주고, 화면은 낱말 기능만으로 돈다.
 
@@ -37,8 +38,8 @@ export function useSemanticLinks(enabled: boolean): { links: LinkItem[]; dismiss
     if (!enabled) { setLinks(EMPTY); return; }
     const controller = new AbortController();
     void load(controller.signal);
-    const timer = window.setInterval(() => void load(controller.signal), 30_000);
-    return () => { controller.abort(); window.clearInterval(timer); };
+    const rest = whileShown(() => void load(controller.signal), 30_000);
+    return () => { controller.abort(); rest(); };
   }, [enabled, load]);
   /** 「관련 없음」: 이 쌍을 다시 제안하지 않게 서버에 남기고, 화면에서는 바로 걷는다. */
   const dismiss = useCallback(async (a: string, b: string) => {
@@ -66,10 +67,14 @@ export function useIndexStatus(enabled: boolean): IndexStatus | null {
       try { next = await readStatus(controller.signal); } catch { /* 다음에 다시 본다. */ }
       if (controller.signal.aborted) return;
       setStatus(next);
-      timer = window.setTimeout(tick, next && next.summary.pending > 0 && next.embedderOnline ? 5000 : 60_000);
+      window.clearTimeout(timer);
+      if (!document.hidden) timer = window.setTimeout(tick, next && next.summary.pending > 0 && next.embedderOnline ? 5000 : 60_000);
     };
+    // 숨은 동안에는 쉬고, 다시 보이면 곧바로 묻는다.
+    const wake = () => { window.clearTimeout(timer); if (!document.hidden) void tick(); };
     void tick();
-    return () => { controller.abort(); window.clearTimeout(timer); };
+    document.addEventListener("visibilitychange", wake);
+    return () => { controller.abort(); window.clearTimeout(timer); document.removeEventListener("visibilitychange", wake); };
   }, [enabled]);
   return status;
 }

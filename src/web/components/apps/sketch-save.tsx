@@ -45,11 +45,11 @@ export function SketchSave({ name, open, busy, error, onClose, onSave }: {
               </button>)}
         </div>
         {error && <p role="alert">{error}</p>}
-        <footer><span title={chosen?.path}>{chosen?.path ?? "폴더를 다시 선택하세요"}</span>
+        <footer><span data-tooltip={chosen?.path}>{chosen?.path ?? "폴더를 다시 선택하세요"}</span>
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onClose}>취소</Button>
           <Button type="button" size="sm" disabled={!ready} onClick={() => onSave(folder, stem)}>{busy ? "저장 중…" : "저장"}</Button>
         </footer>
-        <button type="button" className="sketch-grip" aria-label="저장 창 크기 조절" title="드래그하거나 방향키로 크기 조절"
+        <button type="button" className="sketch-grip" aria-label="저장 창 크기 조절" data-tooltip="드래그하거나 방향키로 크기 조절"
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             e.preventDefault();

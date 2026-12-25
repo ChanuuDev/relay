@@ -25,6 +25,16 @@ export function keyboardWatcher() {
   };
 }
 
+/**
+ * 화면을 민 손가락을 떼면 브라우저는 관성 스크롤이 시작된 줄 알고, 다음 탭을 「관성을 멈추는 손가락」으로 여겨 click을 버린다.
+ * 스크롤 없이 직접 옮기는 화면(element)에 걸어, mine이 참인 동안 움직이는 손가락은 이 화면의 것이라고 알린다. 돌려주는 함수를 부르면 그만둔다.
+ */
+export function keepNextTap(element: HTMLElement, mine: () => boolean = () => true) {
+  const own = (event: TouchEvent) => { if (event.cancelable && mine()) event.preventDefault(); };
+  element.addEventListener("touchmove", own, { passive: false });
+  return () => element.removeEventListener("touchmove", own);
+}
+
 const typing = () => {
   const element = document.activeElement as HTMLElement | null;
   return Boolean(element && (element.isContentEditable || element.matches("input, textarea")));

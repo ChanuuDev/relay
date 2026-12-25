@@ -2880,7 +2880,8 @@ async function liveCheck(remote) {
   const before = await health.json();
   assert(serverPid > 0);
   await wait(() => fetch(endpoint + "/json/version").catch(() => null), "live WebView2");
-  const browser = await chromium.connectOverCDP(endpoint);
+  // 기본 연결은 모든 화면을 늘 보이는 상태로 붙잡아 두므로, 숨은 창이 쉬는지 볼 수 없다.
+  const browser = await chromium.connectOverCDP(endpoint, { noDefaults: true });
   const pages = () => browser.contexts().flatMap((context) => context.pages());
   const find = (path) => pages().find((page) => page.url() === base + path);
   const main = await wait(() => find("/"), "live main");
@@ -2945,6 +2946,15 @@ async function liveCheck(remote) {
   assert.equal(await main.evaluate(() => window.relayPreview.open("notes")), upgrade ? "focused" : "opened");
   const notes = await wait(() => find("/?window=notes"), "live notes");
   await notes.locator('[data-shell="popout"]').waitFor({ timeout: 7000 });
+  // 최소화한 창만 그리기를 멈춘다. 떠 있는 앱 창과, 숨은 채 알림을 맡는 독바는 그대로다.
+  const seen = () => Promise.all([main, notes, find("/dock")].map((page) => page.evaluate(() => document.visibilityState)));
+  const turn = (action, data = null) =>
+    main.evaluate((args) => window.__TAURI_INTERNALS__.invoke("app_window", args), { action, data });
+  await turn("minimize");
+  await wait(async () => (await seen())[0] === "hidden", "minimized main stops drawing");
+  assert.deepEqual(await seen(), ["hidden", "visible", "visible"]);
+  await turn("shell", { mode: "desktop" });
+  await wait(async () => (await seen())[0] === "visible", "restored main draws again");
   if (external) {
     await main.evaluate(() => window.relayPreview.open("settings"));
     const settings = await wait(() => find("/?window=settings"), "settings window");

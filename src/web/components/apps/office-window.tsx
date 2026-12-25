@@ -5,9 +5,11 @@ import type { ChatListResponse, ChatRoomsResponse, NativeBotListResponse } from 
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
 import { Button } from "../ui/button";
+import { whileShown } from "../../lib/awake";
 import { useDesktop } from "../../lib/desktop-store";
 import { resource } from "../../lib/queries";
 import { reduced } from "../../lib/motion";
+import { keepNextTap } from "../../lib/touch";
 import { BADGE_URL, BADGES, SIT_SECONDS, SPRITES, WORKER_URL } from "../../lib/office/office-data";
 import { BUILDINGS, buildingOf, storeBuilding, storedBuilding, storedSeats, storeSeats, type BuildingId } from "../../lib/office/buildings";
 import { assignDesks, BOT_STATE_HINTS, BOT_STATE_LABELS, castBodies, memberOf, officeBots, workLine, workStateLabel, type OfficeBot } from "../../lib/office/bots";
@@ -183,9 +185,7 @@ export function OfficeWindow() {
   }, [ready, crew, generation]);
 
   useEffect(() => {
-    if (!active) return;
-    const timer = setInterval(() => setClock(Date.now()), 20_000);
-    return () => clearInterval(timer);
+    if (active) return whileShown(() => setClock(Date.now()), 20_000);
   }, [active]);
 
   // 반려동물은 스스로 드나들므로 키보드로 부를 목록을 가끔 맞춘다.
@@ -196,8 +196,7 @@ export function OfficeWindow() {
       setPetRoster((previous) => (previous.length === pets.length && previous.every((pet, index) => pet.id === pets[index]!.id) ? previous : pets));
     };
     refresh();
-    const timer = setInterval(refresh, 1000);
-    return () => clearInterval(timer);
+    return whileShown(refresh, 1000);
   }, [ready, active, generation]);
 
   // 고른 봇이 지워지면 카드도 닫는다.
@@ -260,7 +259,9 @@ export function OfficeWindow() {
       zoomAt(camera.current.zoom * Math.exp(-event.deltaY * 0.0015), event.clientX - rect.left, event.clientY - rect.top);
     };
     stage.addEventListener("wheel", wheel, { passive: false });
-    return () => stage.removeEventListener("wheel", wheel);
+    // 봇 카드의 목록은 손가락으로 스크롤하므로, 바닥에 닿은 손가락만 막는다.
+    const settle = keepNextTap(stage, () => fingers.current.size > 0);
+    return () => { stage.removeEventListener("wheel", wheel); settle(); };
   }, [active]);
 
   // 움직임 줄이기 설정을 따른다.
@@ -587,7 +588,8 @@ export function OfficeWindow() {
         {BUILDINGS.map((entry) => {
           const Icon = BUILDING_ICONS[entry.id];
           const checked = entry.id === building;
-          return <button key={entry.id} type="button" role="radio" aria-checked={checked} tabIndex={checked ? 0 : -1} data-building={entry.id}
+          // 좁은 창에서는 아이콘만 남으므로 이름을 따로 둔다.
+          return <button key={entry.id} type="button" role="radio" aria-label={entry.name} aria-checked={checked} tabIndex={checked ? 0 : -1} data-building={entry.id}
             data-tooltip={entry.hint} onClick={() => chooseBuilding(entry.id)} onKeyDown={buildingKey}>
             <Icon aria-hidden="true" /><span>{entry.name}</span>
           </button>;

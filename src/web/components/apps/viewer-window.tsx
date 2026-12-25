@@ -282,6 +282,7 @@ const entryOf = (path: string): FileEntry => ({ name: path.split(/[\\/]/).pop() 
 
 /** Markdown을 메모 창과 같은 서식으로 그린다(읽기 전용 tiptap). GitHub처럼 상대 주소의 그림은 이 파일 옆에서 읽고, 상대 링크는 뷰어로 연다. */
 function MarkdownView({ text, path }: { text: string; path: string }) {
+  // 편집기마다 새 확장 묶음을 쓴다(문법 규칙이 편집기를 만들 때마다 쌓이지 않게).
   const extensions = useMemo(() => markdownExtensions({
     // 그림은 이 파일 옆의 파일 내용 주소로 바꾸고, 링크는 원래 주소를 두었다가 누를 때 openLink가 푼다.
     resolve: (url, kind) => {
@@ -293,7 +294,7 @@ function MarkdownView({ text, path }: { text: string; path: string }) {
       const target = joinPath(path, url);
       if (target) useViewer.getState().open(entryOf(target));
     },
-  }, ""), [path]);
+  }, ""), [path, text]);
   const editor = useEditor({
     extensions, content: text, contentType: "markdown", editable: false, injectCSS: false, immediatelyRender: true, shouldRerenderOnTransaction: false,
     editorProps: { attributes: { class: "note-prose viewer-prose", "aria-label": "본문" } },

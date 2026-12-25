@@ -69,8 +69,10 @@ export function createNativeBots(config: Config, db: Database | null, options: N
     const found = accounts.view(engine).accounts.find((item) => item.id === accountId);
     return { id: accountId, label: found?.label ?? accountId };
   };
+  // 바뀐 파일을 세는 한도. 화면 시험만 늘린다: CPU 상한에서 도는 시험은 git이 느려 본래의 한도에 걸린다.
+  const countMs = Number(process.env.RELAY_TEST_TURN_MS) || undefined;
   const limits = {
-    botsDirectory, dataDirectory: config.dataDirectory, launch, ...(launch === false ? {} : { turns: new TurnWatch() }),
+    botsDirectory, dataDirectory: config.dataDirectory, launch, ...(launch === false ? {} : { turns: new TurnWatch(countMs), ...(countMs ? { countMs } : {}) }),
     inventoryEnvironment: () => adapterRef!.inventoryEnvironment(),
     accountKey: (engine: Parameters<AccountManager["selectedId"]>[0]) => accounts.selectedId(engine),
     inventoryDigest: (bot: NativeBot, cwd?: string) => inventoryRun(adapterRef!.inventoryEnvironment(cwd),bot).effective.digest,

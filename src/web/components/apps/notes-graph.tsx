@@ -15,6 +15,7 @@ import { focusOf, GRAPH_VIEWS, type GraphView } from "../../lib/graph-layout";
 import { useNoteGraph, type GraphLinkKind } from "../../lib/note-graph-prefs";
 import { pathOf, previewOf, search, useNotes, type Items } from "../../lib/notes";
 import { addToBlueprint } from "../../lib/blueprint";
+import { keepNextTap } from "../../lib/touch";
 import { GraphScene, type Camera, type SceneData } from "./notes-graph-scene";
 import { ContextPanel, InsightPanel, PathPanel, TOOLS, ToolRail, type GraphTool, type PathSlot } from "./notes-graph-tools";
 
@@ -150,9 +151,10 @@ export function NotesGraph({ items, selected, leaving, resume, onSelect, onOpen,
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
     const wheel = (event: WheelEvent) => next.wheel(event);
     stage.addEventListener("wheel", wheel, { passive: false });
+    const release = keepNextTap(stage);
     void document.fonts?.ready.then(() => next.refreshTheme());
     setScene(next);
-    return () => { next.destroy(); resize.disconnect(); theme.disconnect(); stage.removeEventListener("wheel", wheel); };
+    return () => { next.destroy(); resize.disconnect(); theme.disconnect(); stage.removeEventListener("wheel", wheel); release(); };
   }, []);
 
   // 오른쪽 카드·위 막대·아래 범례에 가리지 않는 자리에 맞춘다(배치를 바꾸기 전에 알려 둔다).
@@ -505,7 +507,8 @@ function ViewSwitch({ view, onChange }: { view: GraphView; onChange: (view: Grap
     <span className="graph-views-thumb" aria-hidden="true" />
     {GRAPH_VIEWS.map((key, index) => {
       const { label, icon: Icon, hint } = VIEWS[key];
-      return <button key={key} type="button" role="radio" aria-checked={key === view} tabIndex={key === view ? 0 : -1} data-view={key}
+      // 좁은 창에서는 아이콘만 남으므로 이름을 따로 둔다.
+      return <button key={key} type="button" role="radio" aria-label={label} aria-checked={key === view} tabIndex={key === view ? 0 : -1} data-view={key}
         data-tooltip={`${label} (${index + 1}): ${hint}`} onClick={() => onChange(key)}>
         <Icon aria-hidden="true" /><span>{label}</span>
       </button>;

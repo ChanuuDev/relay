@@ -240,6 +240,8 @@ html:not([data-mobile-shell]) :is(.inventory, .botset-pane) [data-slot="select-t
 [data-slot="select-item-indicator"] { left: 10px; right: auto; width: 12px; height: 12px; }
 [data-slot="select-item-indicator"] svg { width: 12px; height: 12px; color: currentColor; }
 [data-slot="tooltip-content"] { max-width: 320px; z-index: 95; color: var(--foreground); height: 24px; padding: 0 10px; display: flex; align-items: center; font-size: 12px; }
+/* 말풍선은 누르는 것이 아니다. Radix가 자리를 잡으려고 두르는 바깥 상자도 그 아래의 단추를 가리지 않는다. */
+[data-radix-popper-content-wrapper]:has(> .button-tooltip.pointer-events-none) { pointer-events: none; }
 [data-slot="tooltip-content"].button-tooltip { height: auto; min-height: 24px; max-width: min(320px, var(--radix-tooltip-content-available-width)); padding-block: 4px; overflow-wrap: anywhere; }
 [data-slot="alert"] { margin: 12px; width: auto; background: var(--background); }
 [data-slot="badge"] { height: calc(1em + 9px); padding: 0 8px; line-height: 1; font-size: var(--fs-11); font-weight: 500; }
@@ -4342,6 +4344,8 @@ form.files-path { flex: 1; min-width: 0; }
 .chat-unavailable { background: var(--background); }
 
 /* 대화 */
+/* cqi는 값을 쓰는 요소에서 가장 가까운 컨테이너로 계산된다. 길이로 등록해 .chat-main에서 한 번만 계산해야 머리글·본문·입력창이 같은 세로선에 선다. */
+@property --chat-edge { syntax: "<length>"; inherits: true; initial-value: 24px; }
 .chat-main { --chat-edge: clamp(24px, 3cqi, 36px); flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--background); position: relative; }
 .chat-head { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 calc(var(--chat-edge) - 6px) 0 var(--chat-edge); flex-shrink: 0; border-bottom: 1px solid var(--border); }
 .chat-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }

@@ -9,11 +9,13 @@ import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { openApp } from "../../lib/app-intent";
+import { whileShown } from "../../lib/awake";
 import { browserMode } from "../../lib/browser-mode";
 import { ChatError, useChat, type ChatAttachment, type ChatMessage } from "../../lib/chat";
 import { roomTimeline } from "../../lib/chat-progress";
 import { useSpaces } from "../../lib/chat-spaces";
 import { useChatStage } from "../../lib/chat-stage";
+import { useDesktop } from "../../lib/desktop-store";
 import { withParticle } from "../../lib/format";
 import { useMessenger, type ChatRoom, type ChatRoomDetail, type ChatRoomMessage } from "../../lib/messenger";
 import { useNativeBots, type BotScheduleView } from "../../lib/native-bots";
@@ -63,27 +65,27 @@ const roomFacts = (room: ChatRoom) => [room.space?.name ?? null, hostOf(room) ? 
 
 const ROOM_ACTIONS: ReplyActions = { answer: (chatId, input) => useMessenger.getState().answer(chatId, input), resolve: (chatId, action) => useMessenger.getState().resolve(chatId, action) };
 
-/** 창이 열려 있는 동안 방 목록과 보고 있는 방을 주기적으로 맞춘다. 답하는 봇이 있으면 더 자주 묻는다. */
+/** 창이 보이는 동안 방 목록과 보고 있는 방을 주기적으로 맞춘다. 답하는 봇이 있으면 더 자주 묻는다. */
 function useMessengerPolling() {
   const selected = useMessenger((state) => state.selected);
   const working = useMessenger((state) => (state.selected ? (state.details[state.selected]?.room ?? state.rooms.find((room) => room.id === state.selected))?.state === "working" : false));
+  /** 통합 화면에서 내려 둔 창이다. 다시 펼치면 곧바로 맞춘다. */
+  const lowered = useDesktop((state) => state.windows.messenger.minimized);
   useEffect(() => {
-    const visible = () => document.visibilityState === "visible";
-    const parts = () => { if (visible()) { void useNativeBots.getState().refresh(); void useSpaces.getState().refresh(); } };
-    const list = () => { if (visible()) void useMessenger.getState().refresh(); };
+    if (lowered) return;
+    const parts = () => { void useNativeBots.getState().refresh(); void useSpaces.getState().refresh(); };
+    const list = () => { void useMessenger.getState().refresh(); };
     // 봇이 있는 PC를 아직 모르면 채팅 목록으로 먼저 알아 온다.
-    void (useChat.getState().pc ? Promise.resolve() : useChat.getState().refresh()).then(() => { list(); parts(); });
-    const timers = [window.setInterval(list, LIST_POLL_MS), window.setInterval(parts, PARTS_POLL_MS)];
-    document.addEventListener("visibilitychange", list);
-    return () => { for (const timer of timers) window.clearInterval(timer); document.removeEventListener("visibilitychange", list); };
-  }, []);
+    void (useChat.getState().pc ? Promise.resolve() : useChat.getState().refresh()).then(() => { if (!document.hidden) { list(); parts(); } });
+    const rests = [whileShown(list, LIST_POLL_MS), whileShown(parts, PARTS_POLL_MS)];
+    return () => { for (const rest of rests) rest(); };
+  }, [lowered]);
   useEffect(() => {
-    if (!selected) return;
-    const read = () => { if (document.visibilityState === "visible") void useMessenger.getState().load(selected); };
-    read();
-    const timer = window.setInterval(read, working ? WORKING_POLL_MS : IDLE_POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [selected, working]);
+    if (!selected || lowered) return;
+    const read = () => { void useMessenger.getState().load(selected); };
+    if (!document.hidden) read();
+    return whileShown(read, working ? WORKING_POLL_MS : IDLE_POLL_MS);
+  }, [selected, working, lowered]);
 }
 
 export function MessengerWindow() {
@@ -612,7 +614,7 @@ function RoomStage({ room, detail, topic, children }: { topic?: ChatRoomAgenda; 
               <li><Plus aria-hidden="true" />메모·파일 붙이기</li>
             </ul>
           </div>
-          : timeline.map(({ message, steps, history, key, at }) => {
+          : timeline.map(({ message, steps, from, history, key, at }) => {
             if (message.role === "notice") {
               before = undefined;
               if (message.notice?.kind === "poll" && message.agendaId) return <PollLine key={message.id} room={room} id={message.id} agendaId={message.agendaId} poll={message.notice} latest={message === latestPoll} />;
@@ -631,7 +633,7 @@ function RoomStage({ room, detail, topic, children }: { topic?: ChatRoomAgenda; 
               </div>
             </article>;
             const pending = !history && message.state === "working";
-            return <RoomReply key={key} steps={steps} historyAt={history ? at : undefined} message={replyOf(message)} name={message.botName ?? "봇"} unsure={message.pending?.state === "uncertain"} ownEngine={(message.botId && engines.get(message.botId)) || null}
+            return <RoomReply key={key} steps={steps} from={from} historyAt={history ? at : undefined} message={replyOf(message)} name={message.botName ?? "봇"} unsure={message.pending?.state === "uncertain"} ownEngine={(message.botId && engines.get(message.botId)) || null}
               tag={<>{message.botId === hostId && <span className="msgr-tag" data-kind="host"><Crown aria-hidden="true" />매니저</span>}{agenda !== undefined && <span className="msgr-tag">주제 #{agenda}</span>}</>}
               actions={pending && message.chatId ? <button type="button" className="msgr-stop" data-tooltip="이 봇의 답을 멈춥니다. 지금까지 한 일은 남습니다." onClick={() => void useMessenger.getState().stop(message)}><Square aria-hidden="true" />멈추기</button> : undefined} />;
           })}

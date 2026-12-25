@@ -29,7 +29,7 @@ export const useUpdate = create<UpdateStore>(() => ({ view: null, notice: false,
 
 const id = `w_${Math.random().toString(36).slice(2, 10)}${Math.random().toString(36).slice(2, 10)}`;
 let focusedAt = 0;
-/** 창이 실제로 보이는가. Windows 앱은 트레이로 숨긴 창도 보이는 것으로 알려 주므로 앱에 따로 묻는다(`bridge.js`). 답이 없으면 화면이 아는 대로 본다. */
+/** 창이 실제로 보이는가. 옛 Windows 앱(3.32.1까지)은 트레이로 숨긴 창도 보이는 것으로 알려 주므로 앱에 따로 묻는다(`bridge.js`). 답이 없으면 화면이 아는 대로 본다. */
 const shown = () => new Promise<boolean>((resolve) => {
   if (document.hidden) return resolve(false);
   const alone = window.dispatchEvent(new CustomEvent("relay:ask-shown", { cancelable: true, detail: resolve }));
