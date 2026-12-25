@@ -1,19 +1,12 @@
-import { mkdirSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { phone } from "./mobile-helpers";
-import { env, ready, stop, trialInstall, useRelayServer } from "./web-helpers";
+import { env, ready, shot, stop, trialInstall, useRelayServer } from "./web-helpers";
 
 /* 시험 환경의 화면. 시험 표식을 단 실행 파일로 진짜 서버를 띄워 본다. */
 useRelayServer(trialInstall);
 
-const shot = async (page: import("@playwright/test").Page, name: string) => {
-  const folder = process.env.RELAY_SHOTS;
-  if (!folder) return;
-  mkdirSync(folder, { recursive: true });
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: path.join(folder, `${name}.png`) });
-};
 
 test("설정에 시험 후보와 자료 세대, 검증 상태가 보인다", async ({ page }) => {
   await ready(page);

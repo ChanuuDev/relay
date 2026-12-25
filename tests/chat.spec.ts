@@ -4,8 +4,8 @@ import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
 import { CHAT_MEMO_LINKS } from "@relay/core";
-import { sentCopyButton, shot } from "./chat-helpers";
-import { clipboardText, expectTyped, cli, grantClipboard, ready, record, useRelayServer } from "./web-helpers";
+import { sentCopyButton } from "./chat-helpers";
+import { clipboardText, expectTyped, cli, grantClipboard, ready, record, shot, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -145,7 +145,8 @@ test("채팅: 봇의 새 채팅으로 말을 주고받고, 지난 채팅을 펼�
     const reopened = page.locator('.window[data-window="chat"]');
     await expect(reopened.locator(".chat-title")).toHaveText("배포 절차를 정리해 주세요");
     await expect(reopened.locator(".chat-msg")).toHaveCount(4);
-    await expect(reopened.locator(".chat-thread")).toHaveCount(2);
+    // 「최근 대화」에도 같은 채팅이 보인다. 펼친 봇의 목록만 센다.
+    await expect(reopened.locator(".chat-bot", { hasText: BOT }).locator(".chat-thread")).toHaveCount(2);
     expect(errors).toEqual([]);
   } finally { bot.server.close(); }
 });
@@ -349,7 +350,7 @@ test("채팅: 결과 링크 우클릭 메뉴에서 파일 형식에 맞는 앱�
     }
     await right("미리 보기");
     await expect(item("Relay로 열기 (소스)")).toBeVisible();
-    await menu.screenshot({ path: testInfo.outputPath("html-menu.png") });
+    await shot(menu, "html-menu");
     await item("브라우저에서 보기").click();
     await right("발표 자료");
     await expect(item("브라우저에서 보기")).toHaveCount(0);
@@ -421,7 +422,7 @@ test("채팅: +에서 메모와 파일을 고르고 그림을 붙여 넣거나 �
     const plusBox = (await plus.boundingBox())!;
     const popBox = (await popover.boundingBox())!;
     expect(popBox.y + popBox.height).toBeLessThanOrEqual(plusBox.y);
-    await expect(popover.getByRole("menuitem")).toHaveText([/Relay 메모/, /블루프린트/, /Relay 세션/, /다른 채팅/, /파일 탐색기/, /그림·파일 올리기/]);
+    await expect(popover.getByRole("menuitem")).toHaveText([/Relay 메모/, /블루프린트/, /Relay 세션/, /다른 채팅/, /스케치 추가/, /파일 탐색기/, /그림·파일 올리기/]);
 
     // 메모: 폴더를 펼쳐 메모를 고르고, 폴더도 통째로 붙인다.
     await popover.getByRole("menuitem", { name: /Relay 메모/ }).click();
@@ -595,6 +596,7 @@ test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중�
   page.on("pageerror", (error) => errors.push(error.message));
   const bot = await startBot(() => ({ reply: "장표를 만들었습니다.", delay: 3_500 }));
   // Webhook 봇은 진행 과정을 알려 주지 않으므로, 기다리는 답에 Orca 봇이 알려 주는 것과 같은 걸음을 끼워 넣는다.
+  let from = 0;
   const steps = [
     { kind: "tool", name: "Read", state: "done" },
     { kind: "tool", name: "Bash", state: "done" },
@@ -616,7 +618,7 @@ test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중�
     if (last?.role === "assistant") {
       last.deviceId = "pc_source";
       const working = last.state === "working";
-      last.activity = { tools: 5, lastTool: "Write", notes: [], errors: [], steps: working ? steps : steps.map((step) => (step.state === "running" ? { ...step, state: "done" } : step)) };
+      last.activity = { tools: 5, lastTool: "Write", notes: [], errors: [], steps: (working ? steps : steps.map((step) => (step.state === "running" ? { ...step, state: "done" } : step))).slice(from), ...(from ? { stepOffset: from } : {}) };
     }
     const out = { ...response.headers() };
     delete out.etag;
@@ -680,7 +682,18 @@ test("채팅: 답을 기다리는 동안 진행 과정을 펼쳐 도구와 중�
     await input.press("Enter");
     await expect(pending.getByRole("button", { name: /작업 중/ })).toHaveAttribute("aria-expanded", "true");
     await expect(pending.getByRole("list", { name: "진행 과정" }).locator(".chat-tool")).toHaveCount(4);
+    // 앞 걸음이 보관 범위에서 밀려나도 남은 글은 다시 그리지 않고, 펼쳐 둔 도구 묶음도 펼친 채로 둔다.
+    await groups.last().locator("summary").click();
+    const note = await pending.locator(".chat-step-note .chat-prose").elementHandle();
+    from = 3;
+    await expect(groups.locator("summary")).toHaveText(["도구 2회실패 1회"]);
+    await expect(groups).toHaveAttribute("open", "");
+    expect(await pending.locator(".chat-step-note .chat-prose").evaluate((node, before) => node === before, note)).toBe(true);
     await expect(chat.locator('.chat-msg[data-role="assistant"] > .chat-reply .chat-prose')).toHaveCount(2, { timeout: 15_000 });
+    // 본문마다 처리기가 따로다. 나눠 쓰면 편집기를 만들 때마다 문법 규칙이 쌓여 오래 볼수록 느려진다.
+    const parsers = await chat.locator(".chat-prose").evaluateAll((nodes) => nodes.map((node) => (node as unknown as { editor: { markdown: { instance: { defaults: { extensions: { inline: unknown[] } } } } } }).editor.markdown.instance)
+      .map((parser, index, all) => ({ own: all.indexOf(parser) === index, rules: parser.defaults.extensions.inline.length })));
+    expect(parsers.every((parser) => parser.own && parser.rules === parsers[0]!.rules)).toBe(true);
     expect(errors).toEqual([]);
   } finally {
     bot.server.close();
@@ -726,7 +739,7 @@ test("채팅: 새 창으로 열면 채팅만 담은 별도 창이 뜨고, 보던
     await expect(popped.locator('.chat-msg[data-role="assistant"] .chat-prose')).toHaveText(["답 1", "답 2"]);
     expect(bot.payloads[1]!.text).toContain("이어서 보냅니다");
     await popped.getByRole("button", { name: "첨부", exact: true }).click();
-    await expect(popup.locator(".chat-attach").getByRole("menuitem")).toHaveCount(6);
+    await expect(popup.locator(".chat-attach").getByRole("menuitem", { name: /Relay 메모/ })).toBeVisible();
     await popup.keyboard.press("Escape");
     await expect(popup.locator(".chat-attach")).toHaveCount(0);
 
@@ -734,14 +747,14 @@ test("채팅: 새 창으로 열면 채팅만 담은 별도 창이 뜨고, 보던
     await popup.setViewportSize({ width: 460, height: 640 });
     await expect(popped.locator(".chat-main")).toBeVisible();
     await expect(popped.locator(".chat-sidebar")).toBeHidden();
-    await popup.screenshot({ path: test.info().outputPath("chat-popout-narrow.png") });
+    await shot(popup, "chat-popout-narrow");
     expect(errors).toEqual([]);
   } finally {
     bot.server.close();
   }
 });
 
-test("채팅: 줄바꿈이 든 이름표와 따옴표를 빠뜨린 이름표의 다이어그램도 그리고, 그릴 수 없으면 몇 번째 줄인지 알린다", async ({ page }, testInfo) => {
+test("채팅: 줄바꿈이 든 이름표와 따옴표를 빠뜨린 이름표의 다이어그램도 그리고, 그릴 수 없으면 몇 번째 줄인지 알린다", async ({ page }) => {
   const reply = [
     "```mermaid", "flowchart LR", '  B["화면<br/>브라우저 STT"] <-->|"REST + WebSocket"| M["미들웨어 (트레이 상주)"]', '  M --> D["카드·얼굴·프린터<br/>TTS·음량·LED"]', "```", "",
     "```mermaid", "stateDiagram-v2", "  [*] --> 대기", "  note right of 대기", "    첫 줄<br>둘째 줄", "  end note", "```", "",
@@ -769,7 +782,7 @@ test("채팅: 줄바꿈이 든 이름표와 따옴표를 빠뜨린 이름표의 
     const scroller = chat.locator(".chat-scroll");
     const below = () => scroller.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight);
     await expect.poll(below).toBeLessThan(2);
-    await chat.screenshot({ path: testInfo.outputPath("chat-diagrams.png") });
+    await shot(chat, "chat-diagrams");
     await scroller.evaluate((element) => { element.scrollTop -= 300; });
     await expect(chat.locator(".chat-jump")).toBeVisible();
     expect(await below()).toBeGreaterThan(200);

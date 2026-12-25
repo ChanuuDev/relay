@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { env, ready, realClipboard, useRelayServer } from "./web-helpers";
+import { env, ready, realClipboard, shot, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -290,7 +290,7 @@ test("스케치: 탐색기에서 연 PDF·문서·이미지를 배경으로 사�
     await viewer.getByRole("button", { name: "스케치", exact: true }).click();
     await expect(canvas).toBeVisible();
     if (name.endsWith(".pdf")) await expect(canvas).toHaveAttribute("data-output-width", "400");
-    if (name.endsWith(".txt")) expect(await canvas.evaluate((el: HTMLCanvasElement) => {
+    if (name.endsWith(".txt")) await expect.poll(() => canvas.evaluate((el: HTMLCanvasElement) => {
       const pixels = el.getContext("2d")!.getImageData(0, 0, el.width, el.height).data;
       return pixels.some((value, i) => i % 4 === 0 && value !== pixels[0]);
     })).toBe(true);
@@ -866,7 +866,7 @@ test("파일 탐색기: 트리의 우클릭·F2로 폴더 이름을 바꾸고 �
   await expect(rename).toBeFocused();
   expect(await rename.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd])).toEqual([0, 5]);
   await expect(page.getByRole("menu")).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath("tree-rename.png") });
+  await shot(page, "tree-rename");
   await rename.fill("하위 변경");
   await page.keyboard.press("Enter");
   await expect(rename).toHaveCount(0);
@@ -890,8 +890,11 @@ test("파일 탐색기: 트리의 우클릭·F2로 폴더 이름을 바꾸고 �
   await rename.dispatchEvent("keydown", { key: "Enter", code: "Enter", isComposing: true });
   await expect(rename).toBeFocused();
   await rename.fill("열린 폴더");
-  await page.keyboard.press("Enter");
-  await expect(page.locator(".files-crumb[aria-current=location]")).toHaveText("열린 폴더");
+  // 백신처럼 다른 프로그램이 방금 만든 폴더를 잠깐 쥐고 있으면 Windows가 거절하고, 이름 칸은 적은 그대로 열려 있다. 사람처럼 다시 누른다.
+  await expect(async () => {
+    if (await rename.isVisible()) await rename.press("Enter");
+    await expect(page.locator(".files-crumb[aria-current=location]")).toHaveText("열린 폴더", { timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(row(page, "안쪽.md")).toBeVisible();
   await expect(node("열린 폴더")).toBeFocused();
 

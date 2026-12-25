@@ -22,13 +22,13 @@ describe("이 PC의 봇 저장소(local/bots.json)", () => {
     expect(existsSync(path.join(dir, "local", "bots.lock"))).toBe(false);
   }, 30_000);
 
-  test("죽은 프로세스가 남긴 잠금은 걷고 이어 쓴다. 에이전트는 바꾸지 못하고, 봇을 지우면 예약도 지운다", () => {
+  test("죽은 프로세스가 남긴 잠금은 걷고 이어 쓴다. 이름과 에이전트를 바꾸고, 봇을 지우면 예약도 지운다", () => {
     const store = new DeviceBotStore(dir);
     const bot = store.create(INPUT);
     const lock = path.join(dir, "local", "bots.lock");
     mkdirSync(lock);
     utimesSync(lock, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
-    expect(store.update(bot.id, { name: "새 이름", engine: "codex" })).toMatchObject({ name: "새 이름", engine: "claude" });
+    expect(store.update(bot.id, { name: "새 이름", engine: "codex" })).toMatchObject({ name: "새 이름", engine: "codex" });
     store.createSchedule(bot.id, { title: "아침", text: "점검", rule: { kind: "daily", time: "09:00", days: [] }, keep: false, enabled: true });
     expect(store.schedules()).toHaveLength(1);
     expect(store.remove(bot.id)).toBe(true);

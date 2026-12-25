@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import baseline from "../scripts/release/baseline.json";
 import { fixesIn, notesFor, sourceHash } from "../scripts/release/components";
+import { fromJunit, fromPlaywright, movedBase, shortfalls, type Outcome } from "../scripts/release/tally";
 import { approvedFile, breakingStatements, changedComponents, COMPONENTS, currentRelease, judge, offerFor, openIndex, sealIndex, sha256, withdraw,
   type Candidate, type ComponentName, type ReleaseIndex } from "../src/release/manifest";
 import { cleanup, root, temporary } from "./helpers";
@@ -131,6 +132,40 @@ test("버전 번호만 올린 커밋은 구성이 바뀐 것으로 보지 않는
 test("알림에 쓸 변경점은 그 버전의 줄만 뽑는다", () => {
   expect(notesFor("2.0.0", "# 변경\n\n## 2.0.0 (2026-01-01)\n- **하나** `둘`\n글\n- 셋\n\n## 1.9.0 (2025-01-01)\n- 옛것\n")).toEqual(["하나 둘", "셋"]);
   expect(notesFor("3.0.0", "## 2.0.0 (2026-01-01)\n- 하나")).toEqual([]);
+});
+
+// ── 후보 확인의 집계 ─────────────────────────────────────
+test("맡긴 시험 파일이 저마다 한 번씩 돌아 모두 통과했을 때만 통과로 친다", () => {
+  const ran = (name: string, change: Partial<Outcome> = {}): Outcome => ({ name, passed: 3, failed: 0, skipped: 0, ...change });
+  const expected = ["one", "two"];
+  expect(shortfalls(expected, [ran("two"), ran("one")])).toEqual([]);
+  const cases: [Outcome[], string][] = [
+    [[ran("one")], "two: 결과가 없습니다."],
+    [[ran("one"), ran("two"), ran("two")], "two: 결과가 2번 왔습니다."],
+    [[ran("one"), ran("two", { failed: 1 })], "two: 1건이 실패했습니다."],
+    [[ran("one"), ran("two", { skipped: 2 })], "two: 2건을 건너뛰었습니다."],
+    [[ran("one"), ran("two", { passed: 0 })], "two: 돈 시험이 없습니다."],
+    [[ran("one"), ran("two", { error: "종료 코드 1" })], "two: 종료 코드 1"],
+    [[ran("one"), ran("two"), ran("three")], "three: 맡기지 않은 시험입니다."],
+  ];
+  for (const [outcomes, problem] of cases) expect(shortfalls(expected, outcomes)).toEqual([problem]);
+});
+
+test("시험 도구가 남긴 기록에서 건수를 읽고, 읽지 못하면 결과가 없는 것으로 본다", () => {
+  expect(fromJunit(`<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="bun test" tests="9" assertions="20" failures="1" skipped="2" time="1.5">\n  <testsuite name="a" tests="9" failures="0" skipped="0">`)).toEqual({ passed: 6, failed: 1, skipped: 2 });
+  for (const broken of ["", `<testsuites name="bun test">`, `<testsuite tests="1" failures="0" skipped="0">`]) expect(fromJunit(broken)).toBeNull();
+  const report = (errors: unknown[] = []) => JSON.stringify({ stats: { expected: 4, unexpected: 1, flaky: 2, skipped: 3 }, errors });
+  expect(fromPlaywright(report())).toEqual({ passed: 6, failed: 1, skipped: 3 });
+  expect(fromPlaywright(report([{ message: "x" }]))).toMatchObject({ error: "시험 밖에서 오류가 1건 났습니다." });
+  for (const broken of ["", "{}", JSON.stringify({ stats: { expected: 1 } })]) expect(fromPlaywright(broken)).toBeNull();
+});
+
+test("확인하는 동안 운영이 바뀌었으면 그 결과를 새 운영의 것으로 적지 않는다", () => {
+  const started = first();
+  expect(movedBase(started, structuredClone(started))).toBeNull();
+  const published = released(started, candidate("2.13.0"));
+  expect(movedBase(started, published)).toContain("r-2.12.0에서 r-2.13.0로");
+  expect(movedBase(published, withdraw(published, "r-2.13.0", "문제", at))).toContain("r-2.13.0에서 r-2.12.0로");
 });
 
 // ── 설치 문지기 ─────────────────────────────────────────

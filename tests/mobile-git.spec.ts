@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { api, shot, useFakeAgents } from "./chat-helpers";
-import { botTurn, commitRow, count, edited, fee, git, many, open, past, png, remote, row, sample, split } from "./git-helpers";
+import { api, useFakeAgents } from "./chat-helpers";
+import { backTo, botTurn, commitRow, count, edited, fee, git, many, open, past, png, remote, row, sample, split } from "./git-helpers";
 import { appView, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, watchErrors } from "./mobile-helpers";
-import { useRelayServer } from "./web-helpers";
+import { shot, useRelayServer } from "./web-helpers";
 
 test.use(phone(390));
 const compare = (page: Page) => page.locator(".git-screen[data-over]"), name = (page: Page) => compare(page).locator(".git-file-name strong"), back = (page: Page) => page.getByRole("button", { name: "뒤로가기" }).tap();
@@ -43,7 +43,7 @@ test.describe(() => {
     await row(page, "src/a.ts").tap();
     await expect(name(page)).toHaveText("a.ts");
     git(root, "checkout", "-q", "--", "src/a.ts");
-    await expect(page.getByText("보던 파일에 남은 변경이 없습니다.")).toBeVisible();
+    await backTo(page, (soon) => expect(page.getByText("보던 파일에 남은 변경이 없습니다.")).toBeVisible(soon));
     await expect(compare(page)).toHaveCount(0);
     await back(page);
     await expect(page.locator(".mh")).toBeVisible();
@@ -86,7 +86,7 @@ test.describe(() => {
 
     // 보던 파일의 변경이 없어지면 다른 파일로 바꿔치지 않고 목록으로 돌아간다.
     put("src/many.ts", many());
-    await expect(page.getByText("보던 파일에 남은 변경이 없습니다.")).toBeVisible();
+    await backTo(page, (soon) => expect(page.getByText("보던 파일에 남은 변경이 없습니다.")).toBeVisible(soon));
     await expect(compare(page)).toHaveCount(0);
     await openRight(page);
     await expect(panel("저장소 정보")).toBeVisible();
@@ -185,7 +185,7 @@ test.describe(() => {
 
     // 스태시는 저장소 정보에서 넣고, 이력의 왼쪽 패널에서 꺼낸다.
     put("src/a.ts", "const a = 10;\nconst b = 2;\nconst c = 3;\n");
-    await expect(row(page, "src/a.ts")).toBeVisible();
+    await backTo(page, (soon) => expect(row(page, "src/a.ts")).toBeVisible(soon));
     await openRight(page);
     await right(page).getByRole("button", { name: "모든 변경을 스태시에 넣기…" }).tap();
     await sheet("변경을 스태시에 넣을까요?").getByRole("textbox", { name: "적어 둘 말" }).fill("하던 것");
@@ -274,7 +274,11 @@ test.describe(() => {
     await expect(right(page).getByRole("button", { name: "간단한 충돌 자동으로 풀기" })).toBeDisabled();
     await right(page).getByRole("button", { name: "처음부터 다시 풀기" }).tap();
     await expect(count(page)).toHaveText("충돌 2곳 남음");
-    for (const at of [1, 2]) { await card(at).getByRole("button", { name: "내 것" }).tap(); await expect(card(at)).toHaveAttribute("data-mode", "done"); }
+    await card(1).getByRole("button", { name: "내 것" }).tap();
+    // 하나를 정하면 목록이 저절로 다음 카드로 굴러간다. 그 전에 누르면 굴러가는 사이에 옆 단추가 눌린다.
+    await expect(card(2)).toBeFocused();
+    await card(2).getByRole("button", { name: "내 것" }).tap();
+    for (const at of [1, 2]) await expect(card(at)).toHaveAttribute("data-mode", "done");
     await page.getByRole("button", { name: "풀기 완료" }).tap();
     await expect(doing).toContainText("모두 풀었습니다");
     await expect(compare(page)).toHaveCount(0);

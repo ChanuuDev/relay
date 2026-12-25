@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { env, fakeBuild, ready, root, useRelayServer } from "./web-helpers";
+import { env, fakeBuild, ready, root, shot, useRelayServer } from "./web-helpers";
 
 // 독바 창의 화면(/dock). 창을 띄우고 앱 창을 다루는 일은 Windows 앱이 하므로 desktop/test/dock.spec.ts가 본다.
 useRelayServer();
@@ -28,9 +28,10 @@ const announce = (page: Page, what: string, detail?: unknown) => page.evaluate((
 const icon = (page: Page, title: string) => page.locator(`.dock-item[aria-label="${title}"]`);
 const labels = (page: Page) => page.locator(".dock-item").evaluateAll((items) => items.map((item) => item.getAttribute("aria-label") ?? ""));
 /** 바탕화면 위에 뜬 것처럼 찍는다. */
-async function shot(page: Page, name: string) {
+async function shotOver(page: Page, name: string) {
+  if (!process.env.RELAY_SHOTS) return;
   await page.evaluate(() => { document.documentElement.style.background = "linear-gradient(100deg, #27406b, #7c5c9c 45%, #e0a06a)"; });
-  await page.screenshot({ path: test.info().outputPath(`${name}.png`) });
+  await shot(page, name);
   await page.evaluate(() => { document.documentElement.style.background = ""; });
 }
 
@@ -73,7 +74,7 @@ test("독바: 막대만 포인터를 받다가 올려놓으면 넓어지고, 누
   // 막대는 아래에서 12px 떠 있고, 쉴 때는 그림자까지만 포인터를 받는다.
   expect(bar.y + bar.height).toBe(SIZE.height - 12);
   await expect.poll(() => lastShape(page)).toEqual([{ x: Math.floor(bar.x - 12), y: bar.y - 12, width: Math.ceil(bar.x + bar.width + 12) - Math.floor(bar.x - 12), height: bar.height + 24 }]);
-  await shot(page, "dock-rest-dark");
+  await shotOver(page, "dock-rest-dark");
 
   await icon(page, "채팅").hover();
   await expect.poll(async () => (await lastShape(page))![0]!.y).toBe(0);
@@ -90,8 +91,7 @@ test("독바: 막대만 포인터를 받다가 올려놓으면 넓어지고, 누
   expect(grown.x).toBeGreaterThanOrEqual(reach.x);
   expect(grown.x + grown.width).toBeLessThanOrEqual(reach.x + reach.width);
   await announce(page, "windows", { open: ["chat", "notes", "tasks"], minimized: ["tasks"], focused: "chat" });
-  await page.waitForTimeout(400);
-  await shot(page, "dock-hover-dark");
+  await shotOver(page, "dock-hover-dark");
 
   await icon(page, "채팅").click();
   expect(await told(page, "activate")).toEqual([{ app: "chat" }]);
@@ -134,7 +134,7 @@ test("독바: 열린 앱과 맨 앞 앱을 점으로, 안 읽은 응답을 배�
   expect(response.ok()).toBe(true);
   await expect(page.locator(".dock-badge")).toHaveText("1", { timeout: 10_000 });
   expect(await told(page, "notify")).toEqual([expect.objectContaining({ title: "[Relay] 점검 봇 작업 완료", body: "점검을 마쳤습니다 — 모두 정상입니다." })]);
-  await shot(page, "dock-badge-dark");
+  await shotOver(page, "dock-badge-dark");
 });
 
 test("독바: 서버와 끊기면 Relay 단추에 표시하고, 서버가 새 빌드로 바뀌면 한 번만 새로 고치며, 테마를 따라간다", async ({ page, context }) => {
@@ -142,7 +142,7 @@ test("독바: 서버와 끊기면 Relay 단추에 표시하고, 서버가 새 �
   await expect(icon(page, "Relay 메뉴")).toBeVisible();
   await page.route("**/api/v1/health", (route) => route.abort());
   await expect(icon(page, "Relay 메뉴 (서버와 연결이 끊겼습니다)")).toBeVisible({ timeout: 10_000 });
-  await shot(page, "dock-offline-dark");
+  await shotOver(page, "dock-offline-dark");
 
   // 설정 앱 창에서 테마를 바꾼다.
   const settings = await context.newPage();
@@ -150,8 +150,7 @@ test("독바: 서버와 끊기면 Relay 단추에 표시하고, 서버가 새 �
   await settings.getByLabel("라이트").check();
   await expect(page.locator("html")).toHaveClass(/\blight\b/);
   await icon(page, "캘린더").hover();
-  await page.waitForTimeout(500);
-  await shot(page, "dock-hover-light");
+  await shotOver(page, "dock-hover-light");
   await page.mouse.move(4, 4);
 
   let loads = 0;
@@ -240,7 +239,7 @@ test("독바: 정한 가장자리와 맞춤대로 붙고, 안쪽으로 커지며
       expect(box.x).toBeGreaterThanOrEqual(0); expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(size.width); expect(box.y + box.height).toBeLessThanOrEqual(size.height);
     }
-    await shot(page, `dock-${side}-hover`);
+    await shotOver(page, `dock-${side}-hover`);
     await page.mouse.move(size.width - 4, size.height - 4);
     await page.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent("pointerleave")));
     await setLook(page, { side, align: "start" });
@@ -273,7 +272,7 @@ test("독바: 모양 설정을 따르고 다음에 열 때도 그 모양으로 �
   expect((await icon(page, "채팅").boundingBox())!.width).toBe(36);
   await expect(page.locator(".dock-tip")).toHaveCount(0);
   await expect(icon(page, "채팅").locator(".dock-dot")).toBeHidden();
-  await shot(page, "dock-small-clear");
+  await shotOver(page, "dock-small-clear");
   // 앱 목록은 빼 둔 앱까지 알린다(트레이의 「앱 열기」에서 열 수 있게).
   expect(((await told(page, "ready")).at(-1) as unknown[]).length).toBe(17);
   await page.reload();
@@ -289,8 +288,7 @@ test("독바: 올려 둔 바로 가기와 폴더를 열고, 폴더에 담고, �
   const all = await labels(page);
   expect(all.slice(-4)).toEqual(["회의록", "내 문서", "자주 쓰는 것", "Relay 메뉴"]);
   await expect(icon(page, "자주 쓰는 것").locator(".dock-folder > *")).toHaveCount(3);
-  await page.waitForTimeout(400);
-  await shot(page, "dock-pins");
+  await shotOver(page, "dock-pins");
 
   await icon(page, "회의록").click();
   await icon(page, "자주 쓰는 것").click();
@@ -313,7 +311,7 @@ test("독바: 올려 둔 바로 가기와 폴더를 열고, 폴더에 담고, �
     await page.mouse.down();
     await page.mouse.move(start.x + 12, start.y, { steps: 3 });
     for (let turn = 0; turn < 24; turn++) { const target = await centre(to); await page.mouse.move(target.x, target.y, { steps: 2 }); await page.waitForTimeout(20); }
-    if (name) await shot(page, name);
+    if (name) await shotOver(page, name);
     await page.mouse.up();
   };
   await dragTo("설정", "자주 쓰는 것", "dock-into-folder");
@@ -338,7 +336,7 @@ test("독바: 올려 둔 바로 가기와 폴더를 열고, 폴더에 담고, �
   await expect(page.locator(".dock-gap")).toBeVisible();
   expect(await spot()).toBe("|0");
   await page.waitForTimeout(300);
-  await shot(page, "dock-drop");
+  await shotOver(page, "dock-drop");
   await drag("dragover", await centre("자주 쓰는 것"));
   await page.waitForTimeout(300);
   await drag("dragover", await centre("자주 쓰는 것"));
@@ -364,6 +362,6 @@ test("독바: 좁은 화면에서는 아이콘을 줄여 커져도 창 안에 �
       expect(bar.x, `${width} ${title}`).toBeGreaterThanOrEqual(0);
       expect(bar.x + bar.width, `${width} ${title}`).toBeLessThanOrEqual(width);
     }
-    await shot(page, `dock-${width}`);
+    await shotOver(page, `dock-${width}`);
   }
 });

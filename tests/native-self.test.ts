@@ -1,5 +1,3 @@
-import { openDatabase } from "../src/db/database";
-import { loadConfig } from "../src/config";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -21,6 +19,7 @@ import { placeSkills, skillsRoot } from "../src/bots/native/skills";
 import { NativeBotStore } from "../src/bots/native/store";
 import { handler } from "../src/web/server";
 import { cleanup, fixture, root, temporary } from "./helpers";
+import { insideRun } from "./support/bot-turn";
 
 /* Bots의 봇 원본 관리: SOUL.md의 고정·자율 영역, 기억의 버전 비교, 변경 이력과 되돌리기, 스킬 보관함과 배정, 봇이 쓰는 `relay self`. */
 
@@ -270,17 +269,6 @@ describe("relay self: 봇이 스스로 고친다", () => {
   };
   const file = (name: string, text: string) => { const target = path.join(dir, name); writeFileSync(target, text, "utf8"); return target; };
 
-  function insideRun(bot: NativeBotResponse["bot"]) {
-    const db = openDatabase(loadConfig(dir));
-    try {
-      const store = new NativeBotStore(db);
-      const run = store.createRun({ botId: bot.id, sessionId: "session", resume: false, limitMs: 60_000 });
-      store.claimRun(run.id, Date.now());
-      mkdirSync(path.join(bot.home, "runs", run.id), { recursive: true });
-      return { RELAY_BOT_ID: bot.id, RELAY_RUN_ID: run.id };
-    } finally { db.close(); }
-  }
-
   test("봇의 차례 밖에서는 쓸 수 없고, 없는 봇도 받지 않는다", () => {
     const outside = json(["self"]);
     expect(outside.code).toBe(2);
@@ -290,7 +278,7 @@ describe("relay self: 봇이 스스로 고친다", () => {
 
   test("자율 영역만 바꾸고, 고정 영역을 바꾸려는 글은 거절하며, 이력에서 자율 영역을 되돌린다", () => {
     const bot = json(["bot", "add", "조수", "--engine", "codex"]).data.bot as NativeBotResponse["bot"];
-    const inside = insideRun(bot);
+    const inside = insideRun(dir, bot.id);
     expect(json(["bot", "soul", "조수", "--fixed-file", file("fixed.md", "# 조수\n\n- 근거를 먼저 말한다.\n")]).data).toMatchObject({ fixed: "# 조수\n\n- 근거를 먼저 말한다.\n", own: "" });
 
     const me = json(["self"], inside);
@@ -329,7 +317,7 @@ describe("relay self: 봇이 스스로 고친다", () => {
 
   test("기억은 버전을 줘야 고쳐지고, 다른 세션이 먼저 고쳤으면 덮어쓰지 않는다", () => {
     const bot = json(["bot", "add", "조수"]).data.bot as NativeBotResponse["bot"];
-    const one = insideRun(bot), two = insideRun(bot);
+    const one = insideRun(dir, bot.id), two = insideRun(dir, bot.id);
     const made = json(["self", "memory", "write", "취향.md", "--text", "- 표를 좋아한다"], one);
     expect(made.data).toMatchObject({ name: "취향.md" });
     expect(json(["self", "memory"], one).data.files).toMatchObject([{ name: "취향.md", version: made.data.version }]);

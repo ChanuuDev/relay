@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { env, root, useRelayServer } from "./web-helpers";
+import { env, root, shot, useRelayServer } from "./web-helpers";
 
 // 「독바 설정」 창(/dock-settings)과 펼친 폴더(/dock-stack)의 화면. 창을 띄우는 일은 Windows 앱이 하므로 desktop/test/dock.spec.ts가 본다.
 useRelayServer();
@@ -29,7 +29,6 @@ const told = (page: Page, type: string) => page.evaluate((name) => ((window as u
 const last = async (page: Page, type: string) => (await told(page, type)).at(-1);
 const say = (page: Page, message: Message) => page.evaluate((detail) => { window.dispatchEvent(new CustomEvent("relay:panel-state", { detail })); }, message);
 const state = (page: Page, change: Record<string, unknown> = {}, settings: Record<string, unknown> = {}) => say(page, { type: "state", mode: "dock", settings: { ...SETTINGS, ...settings }, pins: PINS, displays: DISPLAYS, ...change });
-const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 const section = (page: Page, name: string) => page.getByRole("navigation", { name: "독바 설정" }).getByRole("button", { name, exact: true }).click();
 
 test("독바 설정: 위치·보이기·모양을 바꾸면 앱에 알리고 그림으로 보인다", async ({ page }) => {
@@ -82,13 +81,11 @@ test("독바 설정: 위치·보이기·모양을 바꾸면 앱에 알리고 그
   await page.getByText("다른 창 위에 두기").click();
   await expect.poll(() => last(page, "set")).toEqual({ type: "set", change: { alwaysOnTop: false } });
   await state(page, {}, { autoHide: true });
-  await page.waitForTimeout(2200);
   await shot(page, "show-dark");
 
   // 모양
   await section(page, "모양");
   await state(page);
-  await page.waitForTimeout(400);
   await shot(page, "look-dark");
   await page.getByLabel("아이콘 크기").fill("64");
   await expect.poll(() => last(page, "set")).toEqual({ type: "set", change: { size: 64 } });
@@ -109,7 +106,6 @@ test("독바 설정: 위치·보이기·모양을 바꾸면 앱에 알리고 그
   await expect(apps).toHaveCount(17);
   await page.getByRole("switch", { name: "메모", exact: true }).click();
   await expect.poll(() => last(page, "set")).toEqual({ type: "set", change: { hidden: ["notes"] } });
-  await page.waitForTimeout(300);
   await shot(page, "apps-dark");
   await page.getByRole("button", { name: "모두 놓기" }).click();
   await expect.poll(() => last(page, "set")).toEqual({ type: "set", change: { hidden: [] } });
@@ -121,7 +117,6 @@ test("독바 설정: 위치·보이기·모양을 바꾸면 앱에 알리고 그
   await state(page, { mode: "desktop" });
   await page.getByRole("button", { name: "켜기" }).click();
   expect(await last(page, "mode")).toEqual({ type: "mode", mode: "dock" });
-  await page.waitForTimeout(300);
   await shot(page, "apps-desktop-mode");
   await page.keyboard.press("Escape");
   expect(await told(page, "close")).toHaveLength(1);
@@ -145,7 +140,6 @@ test("독바 설정: 바로 가기와 폴더를 더하고, 이름을 고치고, 
   expect(await told(page, "rename")).toHaveLength(1);
   expect(await told(page, "close")).toHaveLength(0);
   await page.locator(".dockset-scroll").evaluate((element) => { element.scrollTop = 0; });
-  await page.waitForTimeout(300);
   await shot(page, "items-dark");
 
   await page.getByRole("button", { name: "앱·파일 고르기…" }).click();
@@ -215,7 +209,6 @@ test("독바 폴더: 펼쳐 보이고, 열고, 들어갔다 나오고, 이름을
   for (let index = 2; index < 9; index++) await say(page, { type: "icon", turn: 1, index, png: PICTURE });
   await say(page, { type: "icon", turn: 0, index: 0, png: PICTURE });
   await expect(page.locator(".stack-icon img")).toHaveCount(7);
-  await page.waitForTimeout(400);
   await shot(page, "stack-grid");
 
   await page.keyboard.press("ArrowRight");
@@ -242,7 +235,6 @@ test("독바 폴더: 펼쳐 보이고, 열고, 들어갔다 나오고, 이름을
   await page.getByLabel("폴더 이름").fill("업무");
   await page.keyboard.press("Enter");
   expect(await last(page, "rename")).toEqual({ type: "rename", name: "업무" });
-  await page.waitForTimeout(400);
   await shot(page, "stack-group");
   await page.keyboard.press("Escape");
   expect(await told(page, "fold")).toHaveLength(1);
@@ -254,6 +246,5 @@ test("독바 폴더: 펼쳐 보이고, 열고, 들어갔다 나오고, 이름을
   await stack(page, { turn: 4, layout: "list", side: "left" });
   for (let index = 2; index < 9; index++) await say(page, { type: "icon", turn: 4, index, png: PICTURE });
   expect(await page.locator(".stack-items").evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(0);
-  await page.waitForTimeout(400);
   await shot(page, "stack-list");
 });

@@ -121,6 +121,15 @@ export async function fakeBuild(page: Page) {
   return state;
 }
 
+/** 화면을 눈으로 볼 때만 찍는다: RELAY_SHOTS=<폴더>. 평소에는 찍지 않고 기다리지도 않는다. */
+export async function shot(target: Page | Locator, name: string, options: { clip?: { x: number; y: number; width: number; height: number }; fullPage?: boolean } = {}) {
+  const folder = process.env.RELAY_SHOTS;
+  if (!folder) return;
+  mkdirSync(folder, { recursive: true });
+  await ("page" in target ? target.page() : target).waitForTimeout(350);
+  await target.screenshot({ path: path.join(folder, `${name}.png`), ...options });
+}
+
 export async function ready(page: Page) {
   await page.goto(env.url);
   await expect(page.locator("#connection-state")).toContainText("연결됨");
@@ -251,8 +260,10 @@ export function useRelayServer(prepare?: () => Promise<() => Promise<void>>) {
     close = await prepare?.();
     await launch();
   });
-  test.afterEach(async () => {
+  test.afterEach(async ({ context }) => {
     releaseClipboard();
+    // 화면이 막 보낸 요청이 route.fetch로 답을 기다리는 중일 수 있다. 서버부터 내리면 그 요청이 끊겨 이 시험이나 같은 작업자의 다음 시험이 까닭 없이 실패한다.
+    await Promise.all([context, ...context.pages()].map((target) => target.unrouteAll({ behavior: "ignoreErrors" })));
     await stop();
     await close?.();
     close = undefined;

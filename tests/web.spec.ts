@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { spawnSync } from "node:child_process";
-import { binary, cli, clipboardText, env, grantClipboard, hook, launch, ready, record, spawnEnv, stop, useRelayServer, version } from "./web-helpers";
+import { binary, cli, clipboardText, env, grantClipboard, hook, launch, ready, record, shot, spawnEnv, stop, useRelayServer, version } from "./web-helpers";
 
 useRelayServer();
 
@@ -42,7 +42,7 @@ test("standalone binary outside source: CLI → table → detail/history → rec
   await page.getByRole("tab", { name: /기록 이력/ }).click();
   await expect(page.locator("#updates-content [data-testid=history-entry]")).toHaveCount(3);
   await expect(page.locator("#database-path")).toContainText("relay.db");
-  await page.screenshot({ path: test.info().outputPath("detail.png"), fullPage: true });
+  await shot(page, "detail", { fullPage: true });
   expect(errors).toEqual([]);
 });
 
@@ -72,7 +72,7 @@ test("filters, >100 records, pagination, keyboard navigation, parent/child and b
   cli(["update", "--session-id", "claude-parent", "--summary", "작업 인계"]);
   const child = cli(["continue", "claude-parent", "--parent-provider", "anthropic", "--provider", "openai", "--agent", "codex", "--session-id", "child", "--session-name", "Codex 후속 작업", "--summary", "재개"]);
   await ready(page); await expect(page.locator("#list-content .session-row")).toHaveCount(50);
-  await page.screenshot({ path: test.info().outputPath("table.png") });
+  await shot(page, "table");
   await expect(page.locator(".pager")).toContainText("총 107건");
   await page.getByRole("button", { name: "다음", exact: true }).click();
   await expect(page).toHaveURL(/offset=50/); await expect(page.locator("#list-content .session-row")).toHaveCount(50);
@@ -244,7 +244,7 @@ test("narrow layout keeps full detail readable without page overflow", async ({ 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${env.url}/sessions/${s.session.id}`);
   await expect(page.locator(".summary")).toContainText("긴 한국어 요약");
-  await page.screenshot({ path: test.info().outputPath("mobile.png"), fullPage: true });
+  await shot(page, "mobile", { fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
@@ -413,7 +413,7 @@ test("record discovery and warm responsive workspace stay usable at narrow width
     const copy = page.getByRole("complementary", { name: "세션 상세" }).getByRole("button", { name: "세션 컨텍스트 복사", exact: true });
     await expect(copy).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: test.info().outputPath(`desktop-detail-${width}.png`), fullPage: true });
+    await shot(page, `desktop-detail-${width}`, { fullPage: true });
     await page.getByRole("link", { name: "목록으로 돌아가기" }).click();
     await expect(page.getByRole("link", { name: "이전 디자인 작업" })).toBeFocused();
   }
@@ -453,7 +453,7 @@ test("the list's right-click menu sets the work state, ends, pins and deletes a 
   await expect(menu).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitemradio", { name: "작업 중" })).toBeFocused();
-  await page.screenshot({ path: test.info().outputPath("session-menu.png") });
+  await shot(page, "session-menu");
   await menu.getByRole("menuitemradio", { name: "완료" }).click();
   await expect(row.locator(".status-badge")).toHaveText("완료");
   await expect(notice).toContainText("‘정리할 작업’ 세션을 완료로 표시했습니다.");
@@ -488,7 +488,7 @@ test("the list's right-click menu sets the work state, ends, pins and deletes a 
   await expect(dialog).toContainText("‘정리할 작업’ 기록을 삭제할까요?");
   await expect(dialog).toContainText("이어받은 세션 1건");
   await expect(dialog.getByRole("button", { name: "취소" })).toBeFocused();
-  await page.screenshot({ path: test.info().outputPath("session-delete-confirm.png") });
+  await shot(page, "session-delete-confirm");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(row.locator(".session-name")).toBeFocused();

@@ -2,11 +2,11 @@ import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "no
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Blueprint } from "@relay/core";
-import { api, finished, officeCrew, shot, useFakeAgents } from "./chat-helpers";
+import { api, finished, officeCrew, useFakeAgents } from "./chat-helpers";
 import { appView, fingers, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
 import { buildingOf } from "../src/web/lib/office/buildings";
 import { cellCenter, seatNode } from "../src/web/lib/office/layout";
-import { cli, env, launch, spawnEnv, stop } from "./web-helpers";
+import { cli, env, launch, shot, spawnEnv, stop } from "./web-helpers";
 
 /* 앱마다의 나머지 기능 셋째 묶음: 자주 쓰지 않지만 데스크톱에서 할 수 있는 일. 시험 이름의 머리말이 기능 대응표(tests/mobile-parity.ts)의 시험 ID다. */
 

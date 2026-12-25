@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { Command } from "commander";
+import { forgetEnvironment } from "../src/environment";
+import { registerRelease } from "../src/release/cli";
 import { downloadSetup, setupFor } from "../src/release/setup";
 import path from "node:path";
 import { openIndex, ReleaseError, withdraw, type ReleaseIndex } from "../src/release/manifest";
@@ -158,12 +161,43 @@ describe("업데이트 확인", () => {
     expect(updater().view().every).toBe(EVERY_DEFAULT);
   });
 
-  test("시험 환경과 주소가 없는 빌드는 목록을 받지 않는다", async () => {
+  test("주소가 없는 빌드는 목록을 받지 않는다", async () => {
     const one = updater({ off: undefined });
     one.start(); await one.check();
     expect(asked).toBe(0);
     expect(one.view()).toMatchObject({ scope: "off", offer: null, problem: "개발 중인 빌드는 업데이트를 확인하지 않습니다." });
     expect(one.beat(at("window-1")).notice).toBe(false);
+  });
+
+  test("시험 환경은 공개 목록의 주소와 받아 둔 목록이 있어도 보지 않고, 권하지도 설치하지도 않는다", async () => {
+    await updater().check();
+    const seen: string[] = [], server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) { seen.push(new URL(request.url).pathname); return new Response(seal(index, key)); } });
+    const mark = path.join(dir, "mark.json"), place = (name: string) => path.join(dir, name);
+    writeFileSync(mark, JSON.stringify({ schemaVersion: 1, environment: "staging", id: "trial-one", root: place("stage"), candidate: "c-2.12.0-000000000000-1", production: { home: place("home"), local: place("local") }, avoid: [] }));
+    // 목록을 받는 자리를 바꿔 끼우지 않고, 제품이 실제로 받는 길을 쓴다.
+    const real = () => updater({ off: undefined, fetch: undefined });
+    process.env.RELAY_RELEASE_BASE = server.url.href;
+    try {
+      process.env.RELAY_TEST_INSTALL_MARK = mark; forgetEnvironment();
+      const trial = real();
+      trial.start(); trial.poke(); await trial.check();
+      expect(seen).toEqual([]);
+      expect(trial.view()).toMatchObject({ scope: "off", offer: null, checkedAt: null, problem: "시험 환경은 업데이트를 확인하지 않습니다." });
+      expect(trial.beat(at("window-1")).notice).toBe(false);
+      process.env.RELAY_RELEASE_BASE = "https://127.0.0.1:1/";
+      const program = new Command().exitOverride(); registerRelease(program);
+      await expect(program.parseAsync(["release", "prepare", "--release", "r-2.12.0", "--out", place("setup.exe")], { from: "user" })).rejects.toThrow("운영 Windows 앱에서만");
+      expect(existsSync(place("setup.exe"))).toBe(false);
+
+      // 같은 주소와 목록으로 시험 환경이 아니면 받고 권한다. 위의 0회가 받을 수 없어서 나온 것이 아니다.
+      process.env.RELAY_RELEASE_BASE = server.url.href;
+      delete process.env.RELAY_TEST_INSTALL_MARK; forgetEnvironment();
+      const device = real(); await device.check();
+      expect(seen).toEqual(["/production/releases.json"]);
+      expect(device.view()).toMatchObject({ scope: "device", offer: { version: "2.12.0" } });
+    } finally {
+      delete process.env.RELAY_RELEASE_BASE; delete process.env.RELAY_TEST_INSTALL_MARK; forgetEnvironment(); server.stop(true);
+    }
   });
 
   test("API는 이 화면의 요청만 받고, 모르는 동작을 거절한다", async () => {

@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { officeCrew, useFakeAgents } from "./chat-helpers";
-import { clipboardText, env, grantClipboard } from "./web-helpers";
+import { clipboardText, env, grantClipboard, shot } from "./web-helpers";
 import { appView, fingers, goApp, left, openLeft, openMobile, openRight, overflow, phone, right, seed, watchErrors } from "./mobile-helpers";
 
 /* 모바일의 나머지 앱: 잔디·사무실·명령·파일 탐색기·뷰어·계산기·YouTube. 본문은 데스크톱과 같은 구성 요소이므로
@@ -17,12 +17,6 @@ const closed = (page: Page) => expect(page.locator(".m-panel[data-open]")).toHav
 const title = (page: Page) => page.locator(".m-top h1");
 const fits = async (page: Page) => expect(await overflow(page)).toEqual({ page: 0, body: [] });
 
-/** 사진으로 견줄 때만 남긴다: RELAY_SHOTS=<폴더>. */
-async function shot(page: Page, name: string) {
-  if (!process.env.RELAY_SHOTS) return;
-  await page.waitForTimeout(350);
-  await page.screenshot({ path: path.join(process.env.RELAY_SHOTS, `${name}.png`) });
-}
 
 test("activity: 기록한 날을 왼쪽에서 고르고 그날의 세션을 오른쪽에서 연다", async ({ page }) => {
   const errors = watchErrors(page);

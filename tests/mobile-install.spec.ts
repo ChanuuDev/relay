@@ -1,7 +1,7 @@
 import { devices, expect, test, type Page } from "@playwright/test";
-import { api, finished, shot, useFakeAgents } from "./chat-helpers";
+import { api, finished, useFakeAgents } from "./chat-helpers";
 import { appView, goApp, left, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
-import { env, fakeBuild, launch, stop } from "./web-helpers";
+import { env, fakeBuild, launch, shot, stop } from "./web-helpers";
 
 /* 휴대폰 홈 화면 설치와 전체화면, 앱을 떠났다 돌아왔을 때의 초안 보호(설계 6.1절). 실제 설치 창과 OS 표시줄은 헤드리스에서 볼 수 없어
    브라우저가 주는 신호(beforeinstallprompt·display-mode)를 흉내 낸다. 실기기 확인은 따로 한다. */

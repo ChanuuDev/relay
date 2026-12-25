@@ -2,9 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { shot } from "./chat-helpers";
 import { commitRow, count, git, open, past, row, win } from "./git-helpers";
-import { env, useRelayServer } from "./web-helpers";
+import { env, shot, useRelayServer } from "./web-helpers";
 
 // Git 창의 이력 보기: 그래프 표, 고른 커밋, 비교, 파일의 이력.
 useRelayServer();

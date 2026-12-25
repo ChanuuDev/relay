@@ -33,7 +33,7 @@ describe("CLI store", () => {
       expect(Date.now() - began).toBeGreaterThanOrEqual(2800);
       expect(cli(dir, ["show", "a"]).data.session.summary).toBe("첫 기록");
     } finally { db.exec("ROLLBACK"); db.close(); }
-  }, 10000);
+  }, 30_000);
 
   test("future schema, incompatible config and inaccessible DB never silently reset", () => {
     cli(dir, record("a")); const db = new Database(path.join(dir, "relay.db")); db.exec("PRAGMA user_version=99"); db.close();

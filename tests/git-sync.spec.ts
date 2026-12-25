@@ -1,9 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { shot } from "./chat-helpers";
-import { commitRow, git, open, remote, row, win } from "./git-helpers";
-import { useRelayServer } from "./web-helpers";
+import { backTo, commitRow, git, open, remote, row, win } from "./git-helpers";
+import { shot, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -112,7 +111,7 @@ test("갈라진 가져오기는 합칠 방법을 묻고, 거절된 보내기는 
   // 그 사이 다른 곳에서 먼저 보냈다. 덮지 않고 가져오기로 잇는다.
   git(other, "pull", "-q", "--ff-only"); const theirs = save("late.md", "먼저\n", "먼저 보낸 커밋", other); git(other, "push", "-q");
   save("mine.md", "내 것 둘\n", "늦게 만든 커밋");
-  await expect(push(page)).toHaveAccessibleName("보내기: 커밋 1개");
+  await backTo(page, (soon) => expect(push(page)).toHaveAccessibleName("보내기: 커밋 1개", soon));
   await push(page).click();
   await expect(card(page)).toContainText("보내지 못했습니다");
   await expect(card(page)).toContainText("원격에 아직 받지 않은 커밋이 있습니다.");
@@ -137,6 +136,7 @@ test("갈라진 가져오기는 합칠 방법을 묻고, 거절된 보내기는 
   expect([at(root), subjects(root)[0]]).toEqual([at(bare, "main"), "나중에 보낸 커밋"]);
   // 다음에 물을 때는 마지막에 고른 방법이 앞에 온다.
   git(other, "commit", "-q", "--allow-empty", "-m", "원격 셋"); git(other, "push", "-q"); git(root, "commit", "-q", "--allow-empty", "-m", "내 셋"); git(root, "fetch", "-q");
+  await backTo(page, (soon) => expect(pull(page)).toBeVisible(soon));
   await pull(page).click();
   await expect(how.locator(".git-choice strong")).toHaveText(["내 커밋을 뒤에 다시 얹기rebase", "합치기merge"]);
 });
@@ -158,7 +158,7 @@ test("첫 보내기는 원격에 같은 이름으로 만들어 잇고, 보내지
   mkdirSync(path.join(root, ".git/hooks"), { recursive: true });
   writeFileSync(path.join(root, ".git/hooks/pre-push"), "#!/bin/sh\necho '시험이 끝나야 보낼 수 있습니다' >&2\nexit 1\n", { mode: 0o755 });
   put("src/a.ts", "const a = 1;\nconst b = 200;\nconst c = 3;\n");
-  await expect(row(page, "src/a.ts")).toBeVisible();
+  await backTo(page, (soon) => expect(row(page, "src/a.ts")).toBeVisible(soon));
   await text.fill("보내지 못할 커밋");
   await page.keyboard.press("Control+Shift+Enter");
   await expect(card(page)).toContainText("커밋했지만 보내지 못했습니다");
@@ -312,7 +312,8 @@ test("봇이 일하는 폴더면 브랜치를 옮기기 전에 묻고, 옛 버�
   await name.fill("기능/고민해서-지은-이름");
   await page.keyboard.press("Enter");
   await expect(ask(page)).toContainText("지금 이 폴더에서 일하는 봇: 개발 봇");
-  await ask(page).getByRole("button", { name: "취소" }).click();
+  // 이름을 적던 창이 사라지는 사이에 그만둬도 초점까지 돌아온다.
+  await page.keyboard.press("Escape");
   await expect(name).toHaveValue("기능/고민해서-지은-이름");
   await expect(name).toBeFocused();
   await page.keyboard.press("Escape");

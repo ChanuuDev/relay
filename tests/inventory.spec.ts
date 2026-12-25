@@ -2,9 +2,9 @@ import { test, expect } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { api, shot, useFakeAgents } from "./chat-helpers";
+import { api, useFakeAgents } from "./chat-helpers";
 import { goApp, openMobile, phone } from "./mobile-helpers";
-import { binary, env, ready, spawnEnv } from "./web-helpers";
+import { binary, env, ready, shot, spawnEnv } from "./web-helpers";
 
 useFakeAgents();
 const endpoint = "/api/v1/bots/native";
@@ -114,7 +114,6 @@ test.describe("mobile shortcuts", () => {
 
   test("Inventory public installation and removal", async ({ page }) => {
     test.skip(!process.env.RELAY_TEST_PUBLIC_INVENTORY, "공개 레지스트리 연결 시험");
-    test.setTimeout(120000);
     const bot = (await api(endpoint, { name: "설치 시험 봇", engine: "codex", level: "full", projectPaths: [] })).bot;
     await page.goto(env.url);
     await page.getByRole("button", { name: "전체 앱", exact: true }).tap();

@@ -19,6 +19,7 @@ import type { ChatApiService } from "../src/chat/chat-api";
 import { executeJob, type AgentJob } from "../src/remote/agent";
 import { handler } from "../src/web/server";
 import { cleanup, fixture, root, temporary } from "./helpers";
+import { insideRun } from "./support/bot-turn";
 
 /** 저장소 하나에 내장 봇 한 벌을 세운다. 에이전트 CLI는 「있다」고만 답하는 가짜다. */
 function bots(f: ReturnType<typeof fixture>, cli: { path: string | null; reason?: string } = { path: "claude-for-test" }): NativeBots {
@@ -365,7 +366,8 @@ describe("relay bot CLI와 훅", () => {
     const bot = added.data.bot as NativeBotResponse["bot"];
     expect(bot).toMatchObject({ name: "조수", description: "코드를 읽는다", level: "read", projectPaths: [project], allowedTools: ["Bash(git status *)"], engine: "claude", enabled: true,
       home: path.join(dir, "bots", bot.id) });
-    expect(readFileSync(path.join(bot.home, "CLAUDE.md"), "utf8")).toContain("권한 수준: **플랜**");
+    // 권한과 규칙은 차례마다 함께 보내고(botInstructions), 집 폴더에는 그 안내만 둔다.
+    expect(readFileSync(path.join(bot.home, "CLAUDE.md"), "utf8")).toStartWith("# 조수 — Relay 봇\n");
     // 한글이 든 JSON은 \uXXXX로 적혀 어느 셸에서 읽어도 같은 값이다.
     expect(added.stdout).not.toMatch(/[가-힣]/);
 
@@ -422,7 +424,7 @@ describe("relay bot CLI와 훅", () => {
     const me = add("조수", "--project", folder, "--allow", "Bash(git status *)", "--mcp-file", mcp);
     add("동료");
     json(["bot", "soul", "조수", "--fixed-file", rules]);
-    const inside = { RELAY_BOT_ID: me };
+    const inside = insideRun(dir, me);
     const refused = (...args: string[]) => { const result = json(["bot", ...args], inside); expect(result.code).toBe(2); expect(result.data.error.code).toBe("FORBIDDEN"); };
     const allowed = (...args: string[]) => expect(json(["bot", ...args], inside).code).toBe(0);
 
@@ -435,6 +437,9 @@ describe("relay bot CLI와 훅", () => {
     refused("soul", "조수", "--fixed-file", rules);
     expect(json(["bot", "show", "조수"]).data).toMatchObject({ bot: { level: "work", projectPaths: [folder], allowedTools: ["Bash(git status *)"] } });
     expect(json(["bot", "soul", "조수"]).data.fixed).toContain("주인이 정한 규칙");
+
+    // 도는 차례를 확인할 수 없으면 다른 봇의 지침도 고치지 못한다.
+    expect(json(["bot", "soul", "동료", "--fixed-file", rules], { RELAY_BOT_ID: me }).data.error.code).toBe("FORBIDDEN");
 
     // 줄이거나 빼는 일과 다른 봇의 일은 지금처럼 된다.
     allowed("edit", "조수", "--project", path.join(folder, "docs"), "--no-allows", "--description", "문서 담당");

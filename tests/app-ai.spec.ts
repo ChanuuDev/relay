@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { APPS } from "../src/web/lib/app-config";
-import { api, shot, useFakeAgents } from "./chat-helpers";
+import { api, useFakeAgents } from "./chat-helpers";
 import { goApp, openMobile, phone } from "./mobile-helpers";
-import { env, ready, record } from "./web-helpers";
+import { env, ready, record, shot } from "./web-helpers";
 
 useFakeAgents();
 const addBot = (name: string) => api("/api/v1/bots/native", { name, engine: "codex", level: "full", projectPaths: [] });

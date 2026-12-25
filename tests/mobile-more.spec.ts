@@ -1,9 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { api, finished, sentCopyButton, shot, useFakeAgents, useFakeGoogle } from "./chat-helpers";
+import { api, finished, sentCopyButton, useFakeAgents, useFakeGoogle } from "./chat-helpers";
 import { FAKE_CLIENT } from "./fixtures/fake-google";
-import { appView, dateKey, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
-import { clipboardText, env, grantClipboard } from "./web-helpers";
+import { appView, dateKey, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, slide, watchErrors } from "./mobile-helpers";
+import { clipboardText, env, grantClipboard, shot } from "./web-helpers";
 
 /* 앱마다의 나머지 기능. 앱의 주된 흐름은 mobile-apps·mobile-blueprint·mobile-small에 있고, 여기서는 데스크톱에서 할 수 있는 나머지 일을
    손가락으로 해 보고 그 결과를 확인한다. 시험 이름의 머리말이 기능 대응표(tests/mobile-parity.ts)의 시험 ID다. */
@@ -320,6 +320,8 @@ test("notes-view: 서식과 Markdown을 오가고, 본문에서 찾고, 내려�
   await expect(page.locator(".m-title h1")).toHaveText("메모 그래프");
   if ((await left(page).getAttribute("data-open")) !== null) await page.keyboard.press("Escape");
   await page.waitForTimeout(800); await fits(page); await shot(page, "notes-graph");
+  // 아래에 뜬 메모 카드 위쪽에서 그래프를 민 직후의 첫 탭도 먹는다.
+  const shape = app.getByRole("radio", { name: "구조" }); await slide(page, app.locator(".graph-stage"), .36); await shape.tap(); await expect(shape).toHaveAttribute("aria-checked", "true");
   expect(errors).toEqual([]);
 });
 

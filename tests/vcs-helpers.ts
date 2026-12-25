@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect } from "bun:test";
@@ -15,11 +15,13 @@ const made: string[] = [];
 export const SLOW = 90_000;
 export const cleanUp = () => { for (const dir of made) { try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* 임시 폴더가 남을 뿐이다 */ } } };
 export const folder = () => { const dir = mkdtempSync(path.join(tmpdir(), "relay-cmd-")); made.push(dir); return dir; };
+/** 시험용 저장소 하나. git을 한 번 띄우는 데 0.1초가 드므로, 준비하는 동안에는 파일로 할 수 있는 일(설정 적기, 방금 만든 커밋 읽기)에 git을 띄우지 않는다. */
 export async function fresh(crlf = false) {
   const dir = folder(), g = (...args: string[]) => gitText(dir, args), fail = async (...args: string[]) => { const reply = await git(dir, args); expect(reply.code).not.toBe(0); return gitError(reply).code; };
-  const put = (file: string, text: string) => writeFileSync(path.join(dir, file), text), commit = async (message: string, files: Record<string, string>) => { for (const [file, text] of Object.entries(files)) put(file, text); await g("add", "-A"); await g("commit", "-qm", message); return (await g("rev-parse", "HEAD")).trim(); };
-  await g("init", "-q", "-b", "main"); await g("config", "user.name", "Relay"); await g("config", "user.email", "relay@example.com"); await g("config", "core.autocrlf", String(crlf)); await g("config", "commit.gpgsign", "false");
-  return { dir, g, fail, put, commit, at: (file: string) => path.join(dir, file), read: (file: string) => readFileSync(path.join(dir, file), "utf8") };
+  const put = (file: string, text: string) => writeFileSync(path.join(dir, file), text), commit = async (message: string, files: Record<string, string>) => { for (const [file, text] of Object.entries(files)) put(file, text); await g("add", "-A"); await g("commit", "-qm", message); return tip(); };
+  const read = (file: string) => readFileSync(path.join(dir, file), "utf8"), tip = () => { const head = read(".git/HEAD").trim(); return head.startsWith("ref: ") ? read(`.git/${head.slice(5)}`).trim() : head; };
+  await g("init", "-q", "-b", "main"); appendFileSync(path.join(dir, ".git/config"), `[user]\n\tname = Relay\n\temail = relay@example.com\n[core]\n\tautocrlf = ${crlf}\n[commit]\n\tgpgsign = false\n`);
+  return { dir, g, fail, put, commit, read, at: (file: string) => path.join(dir, file) };
 }
 /** 시험용 Git 서비스. 되돌린 새 파일은 사용자의 휴지통에 넣지 않고 지우며, 그 경로를 gone에 남긴다. */
 export function service(more: Partial<GitService> = {}): GitService & { gone: string[] } {

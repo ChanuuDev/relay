@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { api, finished, shot, useFakeAgents } from "./chat-helpers";
+import { api, finished, useFakeAgents } from "./chat-helpers";
 import { appView, goApp, left, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
-import { env } from "./web-helpers";
+import { env, shot } from "./web-helpers";
 
 /* 모바일 화면의 한계: 좁은 폭, 큰 글자, 화면 키보드, 투명도 감소, 느린 기기, 빈 자료, 지워진 참조. 760/761 경계와 가로 회전은 mobile.spec.ts에,
    끊긴 연결은 mobile-install.spec.ts에, 색 여섯 쌍은 appearance.spec.ts에 있다. */
@@ -43,19 +43,31 @@ const spill = (page: Page) => page.evaluate(() => {
   return [...new Set(found)].slice(0, 6);
 });
 
-/** 앱마다 본문과 양쪽 패널을 열어 넘친 것을 모은다. */
-async function tour(page: Page, tag: string, pictures: readonly string[] = []) {
+const resize = async (page: Page, width: number) => {
+  await page.setViewportSize({ width, height: width < 380 ? 640 : 844 });
+  // 크기를 지켜보는 코드는 모두 다음 프레임 안에 따라온다.
+  await page.evaluate(() => new Promise<void>((resolve) => { let frames = 3; const next = () => { if (frames--) requestAnimationFrame(next); else resolve(); }; next(); }));
+};
+/** 앱마다 본문과 양쪽 패널을 열어 넘친 것을 모은다. 시간은 거의 앱과 패널을 여는 데 들므로, 폭이 여럿이면 다시 돌지 않고 연 자리마다 폭을 바꿔 가며 잰다. */
+async function tour(page: Page, key: string, pictures: readonly string[], widths: readonly number[] = []) {
   const bad: string[] = [];
-  const look = async (where: string) => {
-    const wide = await overflow(page), out = await spill(page);
-    if (wide.page > 0 || wide.body.length) bad.push(`${tag} ${where}: 가로 넘침 ${wide.page} ${wide.body.join(" ")}`);
-    bad.push(...out.map((one) => `${tag} ${where}: ${one}`));
+  const spilled = async () => { const wide = await overflow(page); return [...(wide.page > 0 || wide.body.length ? [`가로 넘침 ${wide.page} ${wide.body.join(" ")}`] : []), ...await spill(page)]; };
+  const look = async (place: string, where: string) => {
+    for (const width of widths.length ? widths : [0]) {
+      const tag = width ? `${key}-${width}` : key;
+      if (width) await resize(page, width);
+      let out = await spilled();
+      // 움직임이 있는 자리는 폭을 따라오는 중일 수 있다. 남아 있는 것만 넘친 것이다.
+      if (out.length) { await page.waitForTimeout(300); out = await spilled(); }
+      bad.push(...out.map((one) => `${tag} ${where}: ${one}`));
+      if (pictures.includes(place) && (!width || width === 320 || key === "large")) await shot(page, `${tag}-${place.replace(":", "-")}`);
+    }
+    if (widths.length) await resize(page, widths[0]!);
   };
   for (const [name, id] of APPS) {
-    await goApp(page, name, id); await page.waitForTimeout(350);
-    await look(name); if (pictures.includes(id)) await shot(page, `${tag}-${id}`);
-    await openLeft(page); await page.waitForTimeout(300); await look(`${name} 왼쪽`); if (pictures.includes(`${id}:left`)) await shot(page, `${tag}-${id}-left`); await hide(page);
-    if (await page.getByRole("button", { name: "상세 열기" }).count()) { await openRight(page); await page.waitForTimeout(300); await look(`${name} 오른쪽`); if (pictures.includes(`${id}:right`)) await shot(page, `${tag}-${id}-right`); await hide(page); }
+    await goApp(page, name, id); await page.waitForTimeout(350); await look(id, name);
+    await openLeft(page); await page.waitForTimeout(300); await look(`${id}:left`, `${name} 왼쪽`); await hide(page);
+    if (await page.getByRole("button", { name: "상세 열기" }).count()) { await openRight(page); await page.waitForTimeout(300); await look(`${id}:right`, `${name} 오른쪽`); await hide(page); }
   }
   return bad;
 }
@@ -67,20 +79,16 @@ async function fill(page: Page) {
   await seedChat(page, [`${LONG} \`${"code_without_space_".repeat(8)}\``]);
 }
 
-/** 폭마다 모든 앱을 돈다. 320px과 큰 글자는 화면도 남긴다. */
+/** 글자 크기마다 모든 앱을 한 번 돈다. 넘치기 가장 쉬운 폭에서 연다. */
 async function measure(page: Page, key: string, widths: readonly number[], size: number) {
   test.setTimeout(300_000);
-  const errors = watchErrors(page), bad: string[] = [];
+  const errors = watchErrors(page);
   await fill(page); if (size !== 13) await fontSize(page, size);
-  await page.setViewportSize({ width: widths[0], height: 700 }); await openMobile(page);
-  for (const width of widths) {
-    await page.setViewportSize({ width, height: width < 380 ? 640 : 844 });
-    bad.push(...await tour(page, `${key}-${width}`, width === 320 || key === "large" ? ["chat", "blueprint", "tasks", "calendar", "notes", "sessions", "board", "files", "settings", "chat:left", "tasks:right", "calendar:right", "files:right", "blueprint:right"] : []));
-  }
-  expect(bad).toEqual([]); expect(errors).toEqual([]);
+  await page.setViewportSize({ width: widths[0]!, height: 700 }); await openMobile(page);
+  expect(await tour(page, key, ["chat", "blueprint", "tasks", "calendar", "notes", "sessions", "board", "files", "settings", "chat:left", "tasks:right", "calendar:right", "files:right", "blueprint:right"], widths)).toEqual([]);
+  expect(errors).toEqual([]);
 }
-test("narrow: 320·360px에서 모든 앱과 양쪽 패널에 가로로 넘치는 것이 없다", ({ page }) => measure(page, "narrow", [320, 360], 13));
-test("widths: 390·430px에서 모든 앱과 양쪽 패널에 가로로 넘치는 것이 없다", ({ page }) => measure(page, "widths", [390, 430], 13));
+test("widths: 320·360·390·430px에서 모든 앱과 양쪽 패널에 가로로 넘치는 것이 없다", ({ page }) => measure(page, "widths", [320, 360, 390, 430], 13));
 test("large: 가장 큰 글자(18px)로 320·390px에서도 모든 앱과 양쪽 패널에 가로로 넘치는 것이 없다", ({ page }) => measure(page, "large", [320, 390], 18));
 
 test("composer-tone: 다크 모드 입력창은 포커스와 입력 중에도 어두운 배경을 유지한다", async ({ page }) => {

@@ -13,6 +13,8 @@ import { errorBody, RelayError } from "../src/errors";
 let f: ReturnType<typeof fixture>;
 let server: ReturnType<typeof Bun.serve>;
 let unavailable = false, reject = false, slow = false, clockSkew = 0;
+/** 느린 서버가 답하지 않고 끄는 시간. 원격 요청의 기본 한도(8초)보다 길다. */
+const SLOW_MS = 10_000;
 let searchApi = false;
 let redirectFrom = "";
 let received: { route: string; body: any; key: string | null }[];
@@ -20,13 +22,13 @@ let responses: Map<string, unknown>;
 beforeEach(() => {
   f = fixture(); clockSkew = 0; unavailable = false; reject = false; slow = false; received = []; responses = new Map(); redirectFrom = "";
   process.env.RELAY_ALLOW_HTTP = "1";
-  const current = f;
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
-    if (slow) {
-      await Bun.sleep(2300);
-      // 시간 초과로 연결이 닫혀도 이 핸들러가 다음 테스트의 세션 저장소와 요청 목록을 건드리지 않게 한다.
-      if (current !== f || request.signal.aborted) return new Response(null, { status: 504 });
-    }
+    // 부른 쪽이 그만둘 때까지 답하지 않는다. 세션 저장소와 요청 목록은 건드리지 않는다.
+    if (slow) return new Promise<Response>((answer) => {
+      const late = () => answer(new Response(null, { status: 504 }));
+      request.signal.addEventListener("abort", late, { once: true });
+      setTimeout(late, SLOW_MS);
+    });
     if (unavailable) return Response.json({ error: { code: "STORAGE_ERROR", message: "offline" } }, { status: 503 });
     if (new URL(request.url).pathname !== "/api/v1/health" && request.headers.get("Authorization") !== "Bearer test-token") return Response.json({}, { status: 401 });
     const url = new URL(request.url), route = url.pathname;
@@ -124,7 +126,7 @@ test("영구 오류는 failed로, 다른 목적지 요청은 원래 대기열에
   expect((await other.flush()).sent).toBe(0);
   expect(other.list().pending).toHaveLength(1);
 });
-test("실제 CLI와 훅은 원격 HTTP를 사용하고 지연 훅은 2초 안에 대기열에 넣는다", async () => {
+test("실제 CLI와 훅은 원격 HTTP를 사용하고, 서버가 느리면 훅은 답을 기다리지 않고 대기열에 넣는다", async () => {
   saveConfig();
   const result = await cliAsync(f.dir, ["record", "--provider", "openai", "--agent", "codex", "--session-id", "cli", "--summary", "CLI"]);
   expect(result.code).toBe(0); expect(result.data.session.providerSessionId).toBe("cli");
@@ -134,7 +136,8 @@ test("실제 CLI와 훅은 원격 HTTP를 사용하고 지연 훅은 2초 안에
   child.stdin.write(JSON.stringify({ session_id: "hook", cwd: root })); child.stdin.end();
   const [out] = await Promise.all([new Response(child.stdout).text(), child.exited]);
   expect(JSON.parse(out).hookSpecificOutput).toBeDefined();
-  expect(Date.now() - started).toBeLessThan(2200);
+  // 훅은 1.5초만 기다린다. 프로세스를 띄우는 시간이 붙으므로 기본 한도까지 기다리지 않았는지만 본다.
+  expect(Date.now() - started).toBeLessThan(7000);
   expect(new RemoteClient(config()).list().pending.length).toBeGreaterThan(0);
 });
 test("relay memo는 원격 모드에서 원격 서버의 메모를 읽는다", async () => {

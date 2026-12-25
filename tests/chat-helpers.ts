@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -14,6 +14,8 @@ const FAKE: Record<string, string> = {
   RELAY_ANTIGRAVITY_CLI: BUN, RELAY_ANTIGRAVITY_CLI_ARGS: fake("fake-engines.ts"),
   RELAY_GROK_CLI: path.join(root, "없는-grok.exe"),
   FAKE_AGENT_DELAY: "60", FAKE_AGENT_PLAIN: "1", RELAY_NO_AGENT_USAGE: "0", RELAY_AGENT_ACCOUNT: "시험 계정",
+  // 차례마다 바뀐 파일을 끝까지 센다. 본래의 한도는 native-adapter.test.ts와 vcs-turns.test.ts가 본다.
+  RELAY_TEST_TURN_MS: "30000",
 };
 const shared = spawnEnv as Record<string, string | undefined>;
 const before: Record<string, string | undefined> = {};
@@ -60,14 +62,6 @@ export async function sentCopyButton(message: Locator) {
   return copy;
 }
 
-/** 화면을 눈으로 볼 때만 켠다: RELAY_SHOTS=<폴더>. */
-export async function shot(page: Page, name: string) {
-  const folder = process.env.RELAY_SHOTS;
-  if (!folder) return;
-  mkdirSync(folder, { recursive: true });
-  await page.waitForTimeout(350);
-  await page.screenshot({ path: path.join(folder, `${name}.png`) });
-}
 export async function api<T = any>(route: string, body?: unknown): Promise<T> {
   const response = await fetch(`${env.url}${route}`, body === undefined ? {} : { method: "POST", headers: { Origin: env.url, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await response.json();
@@ -133,5 +127,20 @@ export async function finished(page: Page, id: string) {
     if (Date.now() > deadline) throw new Error(`답이 끝나지 않았습니다: ${JSON.stringify(detail.messages.at(-1))}`);
     await page.waitForTimeout(80);
   }
+}
+/**
+ * 봇의 차례 하나를 돌려 두고, 그 차례 안에서 부르는 `relay`의 환경 변수를 넘긴다. 기억과 자율 지침은 지금 도는 차례에서만 다룬다.
+ * 답을 오래 끄는 가짜 에이전트(#slow)를 쓰고, 맡긴 일이 끝나면 멈춘다.
+ */
+export async function insideTurn<T>(botId: string, work: (inside: { RELAY_BOT_ID: string; RELAY_RUN_ID: string }) => T | Promise<T>): Promise<T> {
+  const folder = path.join(env.dir, "local", "runs"), running = () => {
+    try { return readdirSync(folder).map((file) => JSON.parse(readFileSync(path.join(folder, file), "utf8")) as { id: string; botId: string; state: string }).find((run) => run.botId === botId && run.state === "running")?.id ?? ""; } catch { return ""; }
+  };
+  let thread = "", run = "";
+  // 봇이 저장소에 등록될 때까지 되풀이한다.
+  await expect(async () => { thread = (await api("/api/v1/chats", { target: { adapterId: "native", targetId: `native:${botId}` }, text: "#slow 기다려 줘" })).thread.id; }).toPass({ timeout: 20_000 });
+  await expect.poll(() => (run = running())).not.toBe("");
+  try { return await work({ RELAY_BOT_ID: botId, RELAY_RUN_ID: run }); }
+  finally { await api(`/api/v1/chats/${thread}/stop`, {}); await expect.poll(running).toBe(""); }
 }
 export const pick = async (page: Page, agent: Locator, name: string) => { await agent.click(); await page.locator(".chat-agent-menu").getByRole("radio", { name }).click(); await expect(page.locator(".chat-agent-menu")).toHaveCount(0); };

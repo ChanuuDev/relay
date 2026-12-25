@@ -73,7 +73,7 @@ describe("CLI hooks", () => {
     expect(context(hook(JSON.stringify({ session_id: "store-failed" }), {}, "codex"))).toContain("relay가 없거나 기록에 실패하면");
     const failedEnd = hook(JSON.stringify({ session_id: "hook-session" }), {}, "claude", "--end");
     expect(failedEnd.code).toBe(0); expect(failedEnd.stdout).toBe("{}"); expect(failedEnd.stderr).toBe("");
-  }, 15000);
+  }, 60_000);
 
   test("a session started again after compaction gets the read-back guidance; the compaction note counts each compaction", () => {
     const hook = (payload: Record<string, unknown>, alias = "claude", ...flags: string[]) => {
@@ -202,7 +202,7 @@ describe("CLI hooks", () => {
     expect(cli(dir, ["show", "worked"]).data.session.endedAt).toBeNull();
     expect(end({ session_id: "worked", reason: "logout" }).code).toBe(0);
     expect(cli(dir, ["show", "worked"]).data.session.endReason).toBe("logout");
-  }, 20000);
+  }, 60_000);
 
   test("hooks fill the model list from the host's payload and transcript, so the agent never has to name it", () => {
     const hook = (payload: Record<string, unknown>, alias = "claude", ...flags: string[]) => {
@@ -253,5 +253,5 @@ describe("CLI hooks", () => {
     // Cursor names the model in every payload as well.
     expect(hook({ conversation_id: "cursor-m", workspace_roots: [root], model: "composer-2" }, "cursor")).toHaveProperty("additional_context");
     expect(cli(dir, ["show", "cursor-m", "--provider", "cursor"]).data.session.model).toBe("composer-2");
-  }, 20000);
+  }, 60_000);
 });

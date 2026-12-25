@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { api, finished, seedBotProfile, shot, useFakeAgents } from "./chat-helpers";
-import { env, ready } from "./web-helpers";
+import { api, finished, seedBotProfile, useFakeAgents } from "./chat-helpers";
+import { env, ready, shot } from "./web-helpers";
 import { barePath, barePaths, peerPath, peerPaths } from "../src/remote/paths";
 
 // 스페이스: 채팅을 묶고, 봇을 배치하고, 질문마다 봇을 골라 보낸다. 저장소는 메모리 PGlite를 쓰는 진짜 데이터 서비스이고 에이전트 CLI만 가짜다.
@@ -229,6 +229,8 @@ test("다른 PC의 스페이스는 PC 이름과 파일을 그대로 보이고, �
     if (!response.headers()["content-type"]?.includes("json")) return route.fulfill({ response });
     return route.fulfill({ response, json: peerPaths(await response.json(), device) });
   });
+  // 이 폴더는 저장소가 아니다. 다른 PC의 저장소로 이어지는 길은 git-links.spec.ts가 본다.
+  await page.route("**/api/v1/git/repos", (route) => route.fulfill({ json: { schemaVersion: 1, items: (route.request().postDataJSON().paths as string[]).map((at) => ({ path: at, inside: false, repos: [] })) } }));
   await page.setViewportSize({ width: 1380, height: 840 });
   const { chat, errors, input } = await open(page);
   const maximize = chat.getByRole("button", { name: /최대화/ }).first();

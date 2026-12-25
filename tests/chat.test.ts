@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   CHAT_FIRST_NOTE, chatPreviewOf, chatStepsOf, chatTitleOf, chatTranscript, chatUploadName, composeChatMessage, isChatNoReply,
-  parseChatRename, parseChatSend, parseChatStart, parseChatUpload, steerActivity, type ChatMessage, type ChatRoomMessage,
+  parseChatRename, parseChatSend, parseChatStart, parseChatUpload, steerActivity, type ChatMessage, type ChatRoomMessage, type ChatStep,
 } from "@relay/core";
-import { progressSegments, roomTimeline } from "../src/web/lib/chat-progress";
+import { progressSegments, roomTimeline, stepRuns } from "../src/web/lib/chat-progress";
+import { keepRecent } from "../src/web/lib/recent";
 import { ChatStore } from "../src/chat/chat.store";
 import { fixture } from "./helpers";
 
@@ -31,9 +32,46 @@ describe("채팅 코어", () => {
       activity: steerActivity(reply.id, { tools: 0, errors: [], notes: ["추가 직전"], stepOffset: count - 1 }),
     });
     const parts = progressSegments([steer(1, 1), steer(2, 2), steer(3, 2), steer(4, 3), reply]);
-    expect([...parts].map(([id, part]) => [id, part.steps])).toEqual([
-      ["2", [{ kind: "note", text: "둘" }]], ["4", [{ kind: "note", text: "셋" }]], ["answer", [{ kind: "note", text: "넷" }]],
+    expect([...parts].map(([id, part]) => [id, part.from, part.steps])).toEqual([
+      ["2", 1, [{ kind: "note", text: "둘" }]], ["4", 2, [{ kind: "note", text: "셋" }]], ["answer", 3, [{ kind: "note", text: "넷" }]],
     ]);
+  });
+
+  test("오래된 걸음이 밀려나도 남은 진행 묶음은 같은 묶음으로 알아보고, 앞쪽 도구만 빠진 묶음도 그대로다", () => {
+    const all = Array.from({ length: 9 }, (_, i): ChatStep => (i % 4 === 0 ? { kind: "note", text: "글 " + i } : { kind: "tool", name: "Read", detail: "파일 " + i }));
+    const first = stepRuns(all.slice(0, 8));
+    expect(first.map((run) => [run.kind, run.key, run.end])).toEqual([["note", 0, 1], ["tools", 1, 4], ["note", 4, 5], ["tools", 5, 8]]);
+    // 두 걸음이 밀려나고 하나가 더해졌다. 0번 글은 사라지고, 1번 도구가 빠진 묶음은 key 1을 이어받는다.
+    const next = stepRuns(all.slice(2), 2, first);
+    expect(next.map((run) => [run.kind, run.key, run.end])).toEqual([["tools", 1, 4], ["note", 4, 5], ["tools", 5, 8], ["note", 8, 9]]);
+    expect(next[0]).toMatchObject({ items: [{ detail: "파일 2" }, { detail: "파일 3" }] });
+    expect(stepRuns(all.slice(3), 3, next)[0]!.key).toBe(1);
+    // 앞서 그린 것이 없으면 지금 첫 걸음의 번호로 시작한다.
+    expect(stepRuns(all.slice(2), 2)[0]!.key).toBe(2);
+    // 하는 일을 모르는 같은 도구는 횟수로 줄인다.
+    expect(stepRuns([{ kind: "tool", name: "Bash", state: "done" }, { kind: "tool", name: "Bash", state: "done" }, { kind: "tool", name: "Bash", state: "running" }])[0])
+      .toMatchObject({ items: [{ count: 2, state: "done" }, { count: 1, state: "running" }] });
+  });
+
+  test("나뉜 진행 기록은 앞 걸음이 밀려나도 같은 자리로 알아보고, 첫 걸음의 번호를 함께 준다", () => {
+    const steps = [10, 20, 30, 60].map((at, i): ChatStep => ({ kind: "note", text: String(i), at }));
+    const room = (offset: number): ChatRoomMessage => ({
+      id: "a", seq: 1, role: "bot", agendaId: null, text: "", state: "working", attachments: [], createdAt: 5, updatedAt: 70,
+      activity: { tools: 0, notes: [], errors: [], steps: steps.slice(offset), ...(offset ? { stepOffset: offset } : {}) },
+    });
+    const said: ChatRoomMessage = { ...room(0), id: "b", seq: 2, role: "user", createdAt: 40, updatedAt: 40, activity: null };
+    const lines = (offset: number) => roomTimeline([room(offset), said]).map((line) => [line.key, line.from, line.steps.length]);
+    expect(lines(0)).toEqual([["a:2", 0, 3], ["b", 0, 0], ["a", 3, 1]]);
+    expect(lines(2)).toEqual([["a:2", 2, 1], ["b", 0, 0], ["a", 3, 1]]);
+  });
+
+  test("상세는 최근 것만 들고, 보고 있는 채팅은 오래됐어도 내려놓지 않는다", () => {
+    let held: Record<string, number> = {};
+    for (const [index, id] of ["a", "b", "c", "d"].entries()) held = keepRecent(held, id, index, "a", 3);
+    expect(held).toEqual({ a: 0, c: 2, d: 3 });
+    // 다시 받은 것은 맨 뒤로 가서 가장 늦게 내려간다.
+    held = keepRecent(held, "c", 9, null, 3);
+    expect(Object.keys(keepRecent(held, "e", 4, null, 3))).toEqual(["d", "c", "e"]);
   });
 
   test("봇에게 가는 글은 사용자의 말 뒤에 첨부 목록을 붙이고, 메모는 본문 대신 ID와 읽는 방법만 싣는다", () => {

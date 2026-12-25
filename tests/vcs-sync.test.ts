@@ -12,6 +12,8 @@ import { act, cleanUp, folder, fresh, service, SLOW } from "./vcs-helpers";
 
 /* 브랜치·원격·스태시. 모두 화면이 부르는 API로 시키고, 원격은 임시 폴더의 빈 저장소다. */
 afterAll(cleanUp);
+// 에이전트의 셸이 넣어 둔 값이다. 그대로 두면 화면에서 부른 일도 창을 띄우지 않는다.
+delete process.env.GCM_INTERACTIVE;
 type Made = Awaited<ReturnType<typeof fresh>>;
 const slash = (at: string) => at.replaceAll("\\", "/");
 const read = async <T>(to: GitService, at: string, name: string) => (await serveGit(to, "GET", `/api/v1/git/${name}`, { path: at }, null, null) as { body: T }).body;

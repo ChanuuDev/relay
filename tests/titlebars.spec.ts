@@ -1,12 +1,10 @@
 import { test, expect } from "@playwright/test";
 import { APPS, APP_IDS } from "../src/web/lib/app-config";
-import { ready, useRelayServer } from "./web-helpers";
-import { shot } from "./chat-helpers";
+import { ready, shot, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
 test("데스크톱 앱 제목 표시줄은 채팅과 같은 높이와 간격을 쓴다", async ({ page }) => {
-  test.setTimeout(120000);
   await ready(page);
   for (const id of ["chat" as const, ...APP_IDS.filter(id => id !== "chat")]) {
     const win = page.locator('.window[data-window="' + id + '"]');

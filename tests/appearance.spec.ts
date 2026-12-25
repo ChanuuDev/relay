@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { env, ready, useRelayServer } from "./web-helpers";
-import { shot } from "./chat-helpers";
+import { env, ready, shot, useRelayServer } from "./web-helpers";
 
 // 주색·강조색 설정(설계 5.1절). 기존 설정 창에서 고르고 같은 저장 영역의 다른 창이 새로고침 없이 따라오는지 본다.
 useRelayServer();

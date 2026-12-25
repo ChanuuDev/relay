@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { api, prepare, shot, useFakeAgents } from "./chat-helpers";
+import { api, prepare, useFakeAgents } from "./chat-helpers";
 import { appView, fingers, goApp, openMobile, openRight, phone, right, seedChat, watchErrors } from "./mobile-helpers";
+import { shot } from "./web-helpers";
 
 useFakeAgents();
 

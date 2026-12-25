@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { env, launch, ready, record, stop, useRelayServer } from "./web-helpers";
+import { env, launch, ready, record, shot, stop, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -94,8 +94,7 @@ test("서버가 꺼져도 설치한 앱 화면이 열리고, 서버를 켜면 �
   await expect(page.locator("html")).toHaveAttribute("data-server-launch", `relay://web?port=${env.port}`);
   await expect(page.locator("#list-error").getByRole("button", { name: "서버 켜기" })).toBeVisible();
   expect(await page.evaluate(() => document.fonts.check('13px "Pretendard Variable"'))).toBe(true);
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: test.info().outputPath("offline-shell.png") });
+  await shot(page, "offline-shell");
 
   await launch();
   await expect(page.locator("#connection-state .connection-dot")).toHaveAttribute("data-state", "online", { timeout: 10000 });
@@ -201,7 +200,7 @@ test("설치한 앱이 제목 표시줄을 숨기면 메뉴바가 그 자리를 
   await expect(page.getByRole("menu")).toBeVisible();
   expect(await region(page, ".menu-overlay")).toBe("no-drag");
   await page.keyboard.press("Escape");
-  await page.screenshot({ path: test.info().outputPath("titlebar-overlay.png") });
+  await shot(page, "titlebar-overlay");
 
   // 창은 높아진 메뉴바 아래에서 시작한다.
   await page.getByRole("button", { name: "세션 창 최대화" }).click();

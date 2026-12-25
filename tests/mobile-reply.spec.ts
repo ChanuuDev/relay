@@ -81,6 +81,8 @@ test("chat-pinch: 이미지 첨부와 답변 그림의 포털에서만 사진을
   const saving = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "다운로드" }).tap();
   expect((await saving).suggestedFilename()).toMatch(/\.png$/);
+  // 누른 단추의 도움말이 사라지는 사이에 뒤로 가면 도움말이 먼저 받는다.
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   await page.goBack();
   await expect(dialog).toHaveCount(0);
   await expect(input).toHaveText("아직 안 보낸 말");

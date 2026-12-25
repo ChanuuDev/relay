@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { rmSync } from "node:fs";
 import path from "node:path";
-import { api, finished, shot, useFakeAgents } from "./chat-helpers";
+import { api, finished, useFakeAgents } from "./chat-helpers";
 import { botTurn, commitRow, count, editInTurn, git, png, row, sample, win } from "./git-helpers";
-import { env, ready } from "./web-helpers";
+import { env, ready, shot } from "./web-helpers";
 
 // 봇의 답 아래에서 그 차례에 바뀐 파일을 여는 길. 답은 가짜 에이전트가 하고, 세는 일은 vcs-turns.test.ts와 native-adapter.test.ts가 본다.
 useFakeAgents();

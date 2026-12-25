@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { dock, graph, openGraph, settled, win } from "./graph-helpers";
-import { cli, env, freePort, launch, ready, root, stop, useRelayServer } from "./web-helpers";
+import { cli, env, freePort, launch, ready, root, shot, stop, useRelayServer } from "./web-helpers";
 
 // 메모 의미 검색을 화면에서 본다. 임베딩 서버는 뜻을 흉내 내는 테스트용 서버(tests/support/fake-embedder.ts)를 쓴다.
 useRelayServer();
@@ -62,7 +62,7 @@ test("의미 검색: 낱말이 달라도 뜻이 가까운 메모를 검색 결�
   await expect(hit.locator(".notes-result-path")).toContainText("누락된 작업 재처리");
   await expect(hit.locator(".notes-result-snippet")).toContainText("밀린 변경을 다시 받아");
   await expect(notes.locator(".notes-tree-empty")).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath("semantic-search-dark.png") });
+  await shot(page, "semantic-search-dark");
   // 글자가 그대로 든 메모는 위(바로 뜨는 목록)에만 나오고 아래에 거듭 나오지 않는다.
   await search.fill("sync");
   await expect(notes.getByRole("list", { name: "검색 결과" }).locator(".notes-result")).toHaveText([/노트북을 열면 메모가 늦게 뜬다/]);
@@ -99,7 +99,7 @@ test("의미 검색: 낱말이 달라도 뜻이 가까운 메모를 검색 결�
   await settled(page);
   // 패널 안의 단추를 누르거나 초점을 옮겨도 그래프 영역이 밀리지 않는다(바탕의 빛이 영역 밖으로 번져 있어, 스크롤을 막지 않으면 패널과 카드가 통째로 밀려 잘린다).
   expect(await page.evaluate(() => { const area = document.querySelector(".notes-graph") as HTMLElement; area.scrollTop = 40; area.scrollLeft = 40; return [area.scrollTop, area.scrollLeft]; })).toEqual([0, 0]);
-  await page.screenshot({ path: test.info().outputPath("semantic-graph-dark.png") });
+  await shot(page, "semantic-graph-dark");
 
   // 「관련 없음」: 그 쌍을 다시 제안하지 않고 선도 걷는다. 서버에 남아 다시 열어도 그대로다.
   await suggestion.getByRole("button", { name: /관련 없음/ }).click();
@@ -190,7 +190,7 @@ test("뜻이 가까운 메모 칸은 경계를 위아래로 끌어 높이를 바
   const area = fitted + await height(results);
   const bottom = async () => { const box = (await related.boundingBox())!; return Math.round(box.y + box.height - (await footer.boundingBox())!.y); };
   expect(Math.abs(await bottom())).toBeLessThanOrEqual(1);
-  await page.screenshot({ path: test.info().outputPath("related-fit.png") });
+  await shot(page, "related-fit");
 
   // 경계를 아래로 끌면 아래 칸이 그만큼 줄고 위 목록이 늘며, 아래 칸은 제목을 둔 채 목록만 굴린다.
   await drag(160);
@@ -203,12 +203,12 @@ test("뜻이 가까운 메모 칸은 경계를 위아래로 끌어 높이를 바
   await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await expect(related.locator("h3")).toBeInViewport({ ratio: 1 });
   await expect(related.locator(".notes-result").last()).toBeInViewport({ ratio: 1 });
-  await page.screenshot({ path: test.info().outputPath("related-small.png") });
+  await shot(page, "related-small");
   // 위로 끌면 내용보다 넓게도 늘어난다(경계가 포인터를 따라온다).
   await drag(-260);
   await near(related, fitted + 100);
   await near(results, area - fitted - 100);
-  await page.screenshot({ path: test.info().outputPath("related-large.png") });
+  await shot(page, "related-large");
 
   // 다시 찾아도, 페이지를 다시 열어도 정한 높이가 남는다.
   await search.fill("");

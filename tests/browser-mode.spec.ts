@@ -6,11 +6,10 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { currentRelease, withdraw, type ReleaseIndex } from "../src/release/manifest";
-import { shot } from "./chat-helpers";
 import { editInTurn } from "./git-helpers";
 import { appView, goApp, left, openLeft } from "./mobile-helpers";
 import { candidate, first, released, seal, testKey } from "./release-fixture";
-import { expectTyped, binary, freePort, keepChatPanel, root, spawnEnv } from "./web-helpers";
+import { expectTyped, binary, freePort, keepChatPanel, root, shot, spawnEnv } from "./web-helpers";
 
 /* 브라우저 모드(원격 서버가 내려준 정적 화면)를 끝까지 확인한다. nginx(deploy/nginx/relay-web.conf)처럼 내보낸 화면을 내려주고
    /api/는 테스트용 원격 서버(NestJS + PGlite)로 넘기는 작은 서버를 띄운다. localhost는 보안 출처라 WebCrypto·서비스 워커가 그대로 돈다. */
@@ -261,7 +260,6 @@ test("내보낸 화면에서도 휴대폰 설치 안내가 로그인 없이 열�
 });
 
 test("원격 모드로 켜 둔 PC의 파일을 브라우저에서 보고, 그림·글도 그 PC에서 받아 온다", async ({ page }) => {
-  test.setTimeout(120_000);
   // PC 역할: 이 컴퓨터의 임시 폴더를 저장소로 쓰는 relay.exe를 원격 모드로 띄운다. 기기는 원격 서버에 먼저 등록한다.
   const pcDir = path.join(dir, "pc");
   const share = path.join(pcDir, "share");
@@ -437,7 +435,7 @@ const FAKE_AGENTS: Record<string, string> = {
   FAKE_AGENT_DELAY: "250", RELAY_NO_AGENT_USAGE: "0",
 };
 
-test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의 봇과 채팅하고, PC가 꺼졌다 켜지면 저절로 이어진다", async ({ browser, page }, testInfo) => {
+test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의 봇과 채팅하고, PC가 꺼졌다 켜지면 저절로 이어진다", async ({ browser, page }) => {
   test.setTimeout(300_000);
   const BOT = "집 PC 조수";
   const pcDir = path.join(dir, "chat-pc");
@@ -477,7 +475,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
   await expect(chat.getByText("봇이 있는 PC를 기다리고 있습니다")).toBeVisible();
   await openLeft(phone);
   await expect(left(phone).getByText("PC 연결을 기다리고 있습니다.")).toBeVisible();
-  await phone.screenshot({ path: testInfo.outputPath("phone-away.png") });
+  await shot(phone, "phone-away");
 
   let pc = await startPc();
   try {
@@ -508,7 +506,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     await expect(phoneDialog.getByRole("article", { name: "모바일 예약" })).toHaveCount(0);
     await phoneDialog.getByRole("button", { name: "닫기" }).tap();
     await expect(phoneDialog).toHaveCount(0);
-    await phone.screenshot({ path: testInfo.outputPath("phone-list.png") });
+    await shot(phone, "phone-list");
 
     await group.tap();
     await expect(left(phone)).not.toHaveAttribute("data-open", "");
@@ -538,14 +536,14 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     await phone.setViewportSize({ width: 390, height: 440 });
     await expect(phone.locator("html")).toHaveAttribute("data-keyboard", "");
     await expect.poll(async () => { const box = await send.boundingBox(); return box ? Math.round(440 - box.y - box.height) : -1; }).toBeLessThan(30);
-    await phone.screenshot({ path: testInfo.outputPath("phone-keyboard.png") });
+    await shot(phone, "phone-keyboard");
     await phone.setViewportSize({ width: 390, height: 780 });
     await expect(phone.locator("html")).not.toHaveAttribute("data-keyboard", "");
 
     await send.tap();
     await expect(replies.first().locator(":scope > .chat-reply .chat-prose")).toContainText("밖에서 보내는 말", { timeout: 30_000 });
     await expect(replies.first().locator(".chat-stats")).toContainText("opus");
-    await phone.screenshot({ path: testInfo.outputPath("phone-chat.png") });
+    await shot(phone, "phone-chat");
 
     // 그림을 붙이고, 봇이 묻는 일을 허락한다.
     await phone.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
@@ -556,7 +554,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     await send.tap();
     const ask = chat.locator(".chat-ask");
     await expect(ask).toContainText("git push origin main", { timeout: 30_000 });
-    await phone.screenshot({ path: testInfo.outputPath("phone-ask.png") });
+    await shot(phone, "phone-ask");
     await ask.getByRole("button", { name: "허락", exact: true }).tap();
     await expect(replies.nth(1).locator(":scope > .chat-reply .chat-prose")).toContainText("#ask 올려 주세요", { timeout: 30_000 });
 
@@ -578,7 +576,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     await wide.getByLabel("보낼 말").fill("웹에서 이어서");
     await wide.getByLabel("보낼 말").press("Enter");
     await expect(wide.locator('.chat-msg[data-role="assistant"]').nth(2).locator(":scope > .chat-reply .chat-prose")).toContainText("웹에서 이어서", { timeout: 30_000 });
-    await page.screenshot({ path: testInfo.outputPath("web-chat.png") });
+    await shot(page, "web-chat");
     // 웹에서도 봇 만들기·설정과 입력창 모드 전환을 쓸 수 있고, PC 화면의 외부 앱 열기만 막는다.
     await expect(wide.locator(`button[aria-label="${BOT} 설정"]`)).toBeVisible();
     await expect(wide.locator('button[aria-label="봇 만들기"]')).toBeVisible();
@@ -605,7 +603,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
     await stopPc(pc);
     await expect(chat.locator(".chat-away")).toBeVisible({ timeout: 60_000 });
     await expect(chat.locator(".chat-msg")).toHaveCount(6);
-    await phone.screenshot({ path: testInfo.outputPath("phone-lost.png") });
+    await shot(phone, "phone-lost");
     pc = await startPc();
     await expect(chat.locator(".chat-away")).toHaveCount(0, { timeout: 60_000 });
     await input.fill("다시 왔어요");
@@ -618,7 +616,7 @@ test("휴대폰과 다른 PC의 브라우저에서 원격 서버를 거쳐 PC의
   }
 });
 
-test("서버에 새 화면이 올라와도 쓰던 화면을 그대로 열고, 공개 목록을 보고 새 버전을 알린다", async ({ page, context }, testInfo) => {
+test("서버에 새 화면이 올라와도 쓰던 화면을 그대로 열고, 공개 목록을 보고 새 버전을 알린다", async ({ page, context }) => {
   test.setTimeout(150_000);
   const { current, build } = { current: hosted.current, build: manifestOf(hosted.current).build };
   try {
@@ -673,7 +671,7 @@ test("서버에 새 화면이 올라와도 쓰던 화면을 그대로 열고, �
     await page.waitForTimeout(1500);
     await expect(other.locator("#update-notice")).toHaveCount(0);
     await expect(settings).toContainText("이 브라우저의 Relay 화면만 새로 엽니다.");
-    await page.screenshot({ path: testInfo.outputPath("web-notice.png") });
+    await shot(page, "web-notice");
     // 알림을 닫으면 이 브라우저의 모든 탭에서 다시 보이지 않는다.
     await notice.getByRole("button", { name: "알림 닫기" }).click();
     await page.reload(); await page.waitForTimeout(6000);
@@ -701,7 +699,7 @@ test("서버에 새 화면이 올라와도 쓰던 화면을 그대로 열고, �
   } finally { hosted.current = current; hosted.releases = null; }
 });
 
-test("설정에서 업데이트를 누르면 이 브라우저의 화면만 바꾸고, 바쁘거나 취소했거나 파일이 다르면 쓰던 화면에 머문다", async ({ page, context }, testInfo) => {
+test("설정에서 업데이트를 누르면 이 브라우저의 화면만 바꾸고, 바쁘거나 취소했거나 파일이 다르면 쓰던 화면에 머문다", async ({ page, context }) => {
   test.setTimeout(150_000);
   const { current, build } = { current: hosted.current, build: manifestOf(hosted.current).build };
   try {
@@ -727,7 +725,7 @@ test("설정에서 업데이트를 누르면 이 브라우저의 화면만 바�
     await other.evaluate(() => { const field = document.createElement("textarea"); field.id = "draft"; document.body.append(field); field.value = "쓰던 글"; field.focus(); });
     await expect(why).toContainText("다른 탭: 입력 칸에 쓰던 글이 있습니다", { timeout: 15_000 });
     await expect(install).toBeDisabled();
-    await page.screenshot({ path: testInfo.outputPath("install-busy.png") });
+    await shot(page, "install-busy");
     // 끝나면 단추만 다시 열리고 스스로 설치하지 않는다.
     await other.evaluate(() => document.querySelector("#draft")!.remove());
     await expect(install).toBeEnabled({ timeout: 15_000 });
@@ -738,7 +736,7 @@ test("설정에서 업데이트를 누르면 이 브라우저의 화면만 바�
     hosted.slow = 2500;
     await install.click();
     await expect(step).toHaveText("새 화면을 받는 중입니다", { timeout: 10_000 });
-    await page.screenshot({ path: testInfo.outputPath("install-download.png") });
+    await shot(page, "install-download");
     await settings.locator("#update-cancel").click();
     await expect(install).toHaveText("업데이트");
     await page.reload();
@@ -750,7 +748,7 @@ test("설정에서 업데이트를 누르면 이 브라우저의 화면만 바�
     await open(); await install.click();
     await expect(why).toContainText("새 화면을 다 받지 못했습니다", { timeout: 15_000 });
     await expect(install).toHaveText("다시 시도");
-    await page.screenshot({ path: testInfo.outputPath("install-failed.png") });
+    await shot(page, "install-failed");
     expect(await now(page)).toBe(build);
     hosted.broken = "";
 

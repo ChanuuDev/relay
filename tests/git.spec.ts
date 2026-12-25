@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { count, edited, many, open, picked, png, row, sample, win } from "./git-helpers";
+import { backTo, count, edited, many, open, picked, png, row, sample, win } from "./git-helpers";
 import { env, useRelayServer } from "./web-helpers";
 
 useRelayServer();
@@ -57,7 +57,8 @@ test("보는 동안 파일이 바뀌거나 보기를 바꿔도 읽던 자리를 
   // 고르지 않아 저절로 보인 첫 파일도, 봇이 그 앞에 새 파일을 만들었다고 바뀌지 않는다.
   await expect(picked(page)).toHaveAttribute("data-file", "assets/logo.png");
   put("a.txt", "맨 앞에 온다\n");
-  await expect(row(page, "a.txt")).toBeVisible();
+  // 보고만 있어도 스스로 다시 읽는다. 그 간격은 PC가 바쁠수록 길어진다(lib/git.ts).
+  await expect(row(page, "a.txt")).toBeVisible({ timeout: 30_000 });
   await expect(picked(page)).toHaveAttribute("data-file", "assets/logo.png");
   await row(page, "src/many.ts").click();
   await expect(count(page)).toHaveText("변경 15곳");
@@ -69,10 +70,10 @@ test("보는 동안 파일이 바뀌거나 보기를 바꿔도 읽던 자리를 
     const before = await topLine(page);
     // 에이전트가 보는 곳의 위와 아래를 한꺼번에 고쳤다.
     put("src/many.ts", many((line, at) => (at === 3 ? `${line}\n// 끼운 줄\n// 끼운 줄` : at === 590 ? `${line} // 아래` : edited(line, at))));
-    await expect(count(page)).toHaveText("변경 17곳");
+    await backTo(page, (soon) => expect(count(page)).toHaveText("변경 17곳", soon));
     await expect.poll(() => topLine(page)).toBe(before);
     put("src/many.ts", many(edited));
-    await expect(count(page)).toHaveText("변경 15곳");
+    await backTo(page, (soon) => expect(count(page)).toHaveText("변경 15곳", soon));
     await expect.poll(() => topLine(page)).toBe(before);
   }
   // 바꾸기 전에 화면 3분의 1 자리에 있던 줄이 새 보기에도 보인다.
@@ -86,7 +87,7 @@ test("글이 아니거나 글은 그대로인 파일은 무엇이 달라졌는�
   await row(page, "assets/logo.png").click();
   await expect(body.locator("figcaption")).toHaveText([/24×16/, /32×16/]);
   put("assets/logo.png", png(48, 16));
-  await expect(body.locator("figcaption").last()).toContainText("48×16");
+  await backTo(page, (soon) => expect(body.locator("figcaption").last()).toContainText("48×16", soon));
   await row(page, "data/table.bin").click();
   await expect(body).toContainText("내용을 비교할 수 없는 파일입니다");
   await expect(body.locator("dd")).toHaveText(["3 바이트", "5 바이트"]);

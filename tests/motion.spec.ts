@@ -27,6 +27,17 @@ function clickTextAndCount(page: Page, selector: string, text: string, probe: st
   }, { selector, text, probe });
 }
 
+/**
+ * 화면의 시계를 멈춘다(그 전에 page.clock.install()로 띄운다). 그 뒤로는 page.clock.runFor로만 흘러, PC가 바빠도 움직임의 같은 자리를 본다.
+ * 화면이 뜨는 데 1초를 넘기면 테스트 쪽 시각으로는 이미 지난 때라 멈출 수 없으므로 화면의 시계에서 잰다. 잰 뒤에도 흐르므로, 멈추기 전에 그 1초가 지나 버리면 다시 잰다.
+ */
+async function stopClock(page: Page) {
+  for (let attempt = 0; ; attempt++) {
+    try { await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000); return; }
+    catch (error) { if (attempt >= 4 || !String(error).includes("to the past")) throw error; }
+  }
+}
+
 /** data-pulsing·data-entering이 붙는 순간을 세는 감시자를 심는다(gsap을 전역에 노출하지 않는다). */
 async function watchRows(page: Page) {
   await page.evaluate(() => {
@@ -89,15 +100,17 @@ test("최소화는 Dock으로 접히고 복원은 원래 자리로 되돌린다"
 
 test("최대화는 Flip으로 프레임을 늘린다", async ({ page }) => {
   record("max", "최대화 확인");
+  await page.clock.install();
   await ready(page);
+  await stopClock(page);
   const viewport = page.viewportSize()!;
   const start = (await boxOf(page, frame("sessions"))).width;
   await page.getByRole("button", { name: "세션 창 최대화" }).click();
-  await page.waitForTimeout(100);
+  await page.clock.runFor(100);
   const middle = (await boxOf(page, frame("sessions"))).width;
   expect(middle).toBeGreaterThan(start);
   expect(middle).toBeLessThan(viewport.width);
-  await page.waitForTimeout(500);
+  await page.clock.runFor(500);
   expect(Math.abs((await boxOf(page, frame("sessions"))).width - viewport.width)).toBeLessThanOrEqual(1);
 });
 
@@ -145,22 +158,20 @@ test("변화 없는 폴링에서는 아무것도 움직이지 않는다", async 
 
 test("메뉴는 페이드인하고 Esc에 종료 트윈 뒤 사라진다", async ({ page }) => {
   record("menu", "메뉴 확인");
+  await page.clock.install();
   await ready(page);
-  const opacity = await page.evaluate(() => {
-    document.querySelector<HTMLElement>(".menubar-mark")?.click();
-    return new Promise<number>((resolve) => {
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        const menu = document.querySelector("[role=menu]");
-        resolve(menu ? Number(getComputedStyle(menu).opacity) : -1);
-      }));
-    });
-  });
-  expect(opacity).toBeGreaterThanOrEqual(0);
-  expect(opacity).toBeLessThan(1);
-  await page.waitForTimeout(300);
-  expect(await page.locator("[role=menu]").evaluate(element => getComputedStyle(element).opacity)).toBe("1");
+  await stopClock(page);
+  const menu = page.locator("[role=menu]"), opacity = () => menu.evaluate((element) => Number(getComputedStyle(element).opacity));
+  await page.locator(".menubar-mark").click();
+  await page.clock.runFor(32);
+  expect(await opacity()).toBeLessThan(1);
+  await page.clock.runFor(300);
+  expect(await opacity()).toBe(1);
   await page.keyboard.press("Escape");
-  await expect(page.locator("[role=menu]")).toHaveCount(0, { timeout: 500 });
+  await page.clock.runFor(32);
+  expect(await opacity()).toBeLessThan(1);
+  await page.clock.runFor(500);
+  await expect(menu).toHaveCount(0);
   await expect(page.locator(".menubar-mark")).toBeFocused();
 });
 
@@ -169,12 +180,7 @@ test("상세 필터 행은 0에서 윗줄부터 펼쳐지고, 접히는 중에 �
   // 가짜 시계로 트윈을 멈춰 가며 본다. 예전에는 행 자체의 높이를 줄여 아래 정렬된 입력칸의 아랫부분만 잘려 보였다.
   await page.clock.install();
   await ready(page);
-  // 화면이 뜨는 데 1초를 넘기면(검증 전체를 돌릴 때 PC가 바쁘면) 테스트 쪽 시각으로는 이미 지난 때라 멈출 수 없다. 화면의 시계에서 잰다.
-  // 화면 시계는 잰 뒤에도 흐르므로, 멈추기 전에 그 1초가 다 지나 버리면 지금 시각에서 다시 잰다.
-  for (let attempt = 0; ; attempt++) {
-    try { await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000); break; }
-    catch (error) { if (attempt >= 4 || !String(error).includes("to the past")) throw error; }
-  }
+  await stopClock(page);
   const toggle = page.getByRole("button", { name: "상세 필터", exact: true });
   const box = () => page.evaluate(() => {
     const reveal = document.querySelector(".advanced-reveal")!.getBoundingClientRect();
@@ -229,27 +235,4 @@ test("reduced-motion에서는 열기·닫기·교체가 즉시 반영된다", as
   await expect(page.locator(".summary")).toHaveText("요약 비");
   await page.getByRole("button", { name: "세션 창 최소화" }).click();
   await expect(page.locator(win("sessions"))).toHaveAttribute("data-minimized", "", { timeout: 400 });
-});
-
-test("감사용 프레임 캡처: 창 열기와 세션 교체", async ({ page }) => {
-  record("shot-a", "캡처 세션 에이", "openai", "codex", "요약 에이");
-  record("shot-b", "캡처 세션 비", "anthropic", "claude-code", "요약 비");
-  await ready(page);
-  const frames = async (label: string, run: () => Promise<unknown>) => {
-    const started = Date.now();
-    await run();
-    for (const at of [0, 80, 160, 260]) {
-      const wait = at - (Date.now() - started);
-      if (wait > 0) await page.waitForTimeout(wait);
-      await page.screenshot({ path: test.info().outputPath(`motion-${label}-${at}.png`) });
-    }
-  };
-  await frames("window-open", () => page.evaluate((selector) => document.querySelector<HTMLElement>(selector)?.click(), dock("설정")));
-  await page.getByRole("button", { name: "설정 창 닫기" }).click();
-  await expect(page.locator(win("settings"))).toHaveCount(0);
-  await page.getByRole("link", { name: "캡처 세션 에이" }).click();
-  await expect(page.locator(".summary")).toHaveText("요약 에이");
-  await frames("session-swap", () => page.evaluate((text) =>
-    Array.from(document.querySelectorAll<HTMLElement>(".session-name")).find((node) => node.textContent === text)?.click(), "캡처 세션 비"));
-  await expect(page.locator(".summary")).toHaveText("요약 비");
 });

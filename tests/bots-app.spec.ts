@@ -3,9 +3,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { goApp, openMobile, phone } from "./mobile-helpers";
-import { api, shot, useFakeAgents } from "./chat-helpers";
+import { api, insideTurn, useFakeAgents } from "./chat-helpers";
 import { peerPath, peerPaths } from "../src/remote/paths";
-import { binary, env, ready, spawnEnv } from "./web-helpers";
+import { binary, env, ready, shot, spawnEnv } from "./web-helpers";
 
 // Bots 앱: 봇의 원본을 만들고, 성격의 두 영역·기억·스킬을 고치고, 봇이 스스로 고친 것(relay self)과 부딪힐 때를 본다.
 useFakeAgents();
@@ -16,11 +16,12 @@ const pane = (page: Page) => bots(page).locator(".botset-pane");
 type Bot = { id: string; name: string; skills?: string[] };
 const listed = async () => (await api<{ items: Bot[] }>("/api/v1/bots/native")).items;
 
-/** 봇이 차례 안에서 부르는 `relay self`. Relay가 봇 프로세스에 주는 RELAY_BOT_ID로 누구인지 안다. */
-function self(botId: string, args: string[]) {
-  const result = spawnSync(binary, ["self", ...args, "--data-dir", env.dir, "--json"], { cwd: env.dir, encoding: "utf8", timeout: 20_000, env: { ...spawnEnv, RELAY_BOT_ID: botId, RELAY_RUN_ID: "run-test" } });
+/** 봇이 차례 안에서 부르는 `relay self`. 봇의 차례 하나를 돌려 두고 work가 부르는 만큼 부른 뒤 멈춘다. */
+type Self = (...args: string[]) => { status: number | null; out: string; err: string };
+const asSelf = <T,>(botId: string, work: (self: Self) => T) => insideTurn(botId, (inside) => work((...args) => {
+  const result = spawnSync(binary, ["self", ...args, "--data-dir", env.dir, "--json"], { cwd: env.dir, encoding: "utf8", timeout: 20_000, env: { ...spawnEnv, ...inside } });
   return { status: result.status, out: result.stdout, err: result.stderr };
-}
+}));
 
 async function openBots(page: Page) {
   await page.locator('.dock-item[aria-label="Bots"]').click();
@@ -30,7 +31,7 @@ async function openBots(page: Page) {
 
 for (const mobile of [false, true]) test.describe(mobile ? "휴대폰" : "데스크톱", () => {
   if (mobile) test.use(phone());
-  test("Bots: 진행 대화와 고유 질문 수, 필터, 주제, 펼침과 초점", async ({ page }, info) => {
+  test("Bots: 진행 대화와 고유 질문 수, 필터, 주제, 펼침과 초점", async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     const make = async (name: string) => (await api("/api/v1/bots/native", { name, level: "full", projectPaths: [] })).bot as Bot;
@@ -64,7 +65,7 @@ for (const mobile of [false, true]) test.describe(mobile ? "휴대폰" : "데스
     await expect(card).toContainText("#4 봇 목록 표시 항목");
     await expect(card).not.toContainText("관련 없는 주제");
     await expect(card.locator(".bots-toggle")).toHaveAttribute("aria-expanded", "true");
-    await card.screenshot({ path: info.outputPath("bots-activity.png") });
+    await shot(card, "bots-activity");
     expect(await card.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     if (mobile) expect((await card.locator(".bots-toggle").boundingBox())!.height).toBeGreaterThanOrEqual(44);
     else expect(await card.locator(".bots-card-name strong").evaluate((node) => getComputedStyle(node).fontSize)).toBe("18px");
@@ -205,10 +206,12 @@ test("Bots: 기본 스킬과 MCP 서버를 키보드로 펼치고 접어도 입�
   });
   await skill.press("Enter");
   await expect(panel.locator(".botset-base-skill pre")).toBeVisible();
+  // 펼치는 움직임이 시작되기 전에 접으면 움직임 하나가 생략된다.
+  await expect.poll(() => motion.jsonValue()).toEqual(["open"]);
   await shot(page, "bots-skill-open");
   await skill.press("Space");
   await expect(panel.locator(".botset-base-skill pre")).toBeHidden();
-  expect(await motion.jsonValue()).toEqual(["open", "closed"]);
+  await expect.poll(() => motion.jsonValue()).toEqual(["open", "closed"]);
   await expect(skill).toBeFocused();
 
   await panel.getByRole("tab", { name: "설정" }).click();
@@ -281,10 +284,12 @@ test("Bots: 봇을 만들고 성격의 두 영역을 고치며, 봇이 먼저 �
   await shot(page, "bots-soul");
 
   // 봇은 자율 영역만 고친다. 고정 영역을 건드리는 글은 거절된다.
-  expect(self(bot!.id, ["soul", "add", "결론부터 말합니다."]).status).toBe(0);
-  const refused = self(bot!.id, ["soul", "set", "--text", "<!-- relay:self -->\n- 무엇이든 합니다."]);
-  expect(refused.status).not.toBe(0);
-  expect(refused.err).toContain("고정 영역은 주인만");
+  await asSelf(bot!.id, (self) => {
+    expect(self("soul", "add", "결론부터 말합니다.").status).toBe(0);
+    const refused = self("soul", "set", "--text", "<!-- relay:self -->\n- 무엇이든 합니다.");
+    expect(refused.status).not.toBe(0);
+    expect(refused.err).toContain("고정 영역은 주인만");
+  });
 
   // 그 사이 화면에서 고친 글을 저장하면 덮어쓰지 않고 알린다.
   await fixed.fill("- 한국어로 답합니다.");
@@ -313,7 +318,7 @@ test("Bots: 봇을 만들고 성격의 두 영역을 고치며, 봇이 먼저 �
   expect((await api(`/api/v1/bots/native/${bot!.id}/soul`)).own).toBe("- 짧게 말합니다.");
 
   // 내 글로 덮어쓰기: 알고도 내 글을 남긴다.
-  expect(self(bot!.id, ["soul", "add", "표로 정리합니다."]).status).toBe(0);
+  expect((await asSelf(bot!.id, (self) => self("soul", "add", "표로 정리합니다."))).status).toBe(0);
   await own.fill("- 길게 설명합니다.");
   await save.click();
   await pane(page).locator(".botset-conflict").getByRole("button", { name: "내 글로 덮어쓰기" }).click();
@@ -349,10 +354,12 @@ test("Bots: 기억의 지난 판을 되돌리고, 스킬 보관함에서 만든 
   const save = pane(page).getByRole("button", { name: "저장" });
   await save.click();
   await expect(save).toBeDisabled();
-  const read = JSON.parse(self(made.id, ["memory", "show", "규칙.md"]).out) as { version: string };
-  expect(self(made.id, ["memory", "write", "규칙.md", "--text", "커밋은 브랜치에 한다", "--base", read.version]).status).toBe(0);
-  // 옛 버전으로는 봇도 덮어쓰지 못한다.
-  expect(self(made.id, ["memory", "write", "규칙.md", "--text", "다시", "--base", read.version]).status).not.toBe(0);
+  await asSelf(made.id, (self) => {
+    const read = JSON.parse(self("memory", "show", "규칙.md").out) as { version: string };
+    expect(self("memory", "write", "규칙.md", "--text", "커밋은 브랜치에 한다", "--base", read.version).status).toBe(0);
+    // 옛 버전으로는 봇도 덮어쓰지 못한다.
+    expect(self("memory", "write", "규칙.md", "--text", "다시", "--base", read.version).status).not.toBe(0);
+  });
   await memory.fill("커밋은 main에 하고 푸시한다");
   await save.click();
   await expect(pane(page).locator(".botset-conflict")).toContainText("그 사이 이 글이 바뀌었습니다");
@@ -413,7 +420,7 @@ test("Bots: 기억의 지난 판을 되돌리고, 스킬 보관함에서 만든 
   const folder = path.join(env.dir, "daily-note");
   mkdirSync(folder);
   writeFileSync(path.join(folder, "SKILL.md"), "---\nname: daily-note\ndescription: 하루 기록을 남길 때 쓴다.\n---\n\n# 하루 기록\n");
-  expect(self(made.id, ["skill", "add", folder]).status).toBe(0);
+  expect((await asSelf(made.id, (self) => self("skill", "add", folder))).status).toBe(0);
   await app.getByRole("button", { name: "봇 목록 새로 고침" }).click();
   await expect(pane(page).locator('[data-skill="daily-note"]')).toHaveAttribute("data-placed", "true");
 

@@ -2,9 +2,9 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Blueprint } from "@relay/core";
-import { api, officeCrew, shot, useFakeAgents } from "./chat-helpers";
-import { appView, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, seed, watchErrors } from "./mobile-helpers";
-import { cli, clipboardText, env, grantClipboard } from "./web-helpers";
+import { api, officeCrew, useFakeAgents } from "./chat-helpers";
+import { appView, goApp, left, longPress, openLeft, openMobile, openRight, overflow, phone, right, seed, slide, watchErrors } from "./mobile-helpers";
+import { cli, clipboardText, env, grantClipboard, shot } from "./web-helpers";
 
 /* 앱마다의 나머지 기능 둘째 묶음: 파일·뷰어·계산기·YouTube·사무실·명령·블루프린트. 시험 이름의 머리말이 기능 대응표(tests/mobile-parity.ts)의 시험 ID다. */
 
@@ -141,7 +141,8 @@ test("office-more: 사옥을 바꾸고, 봇이 일하는 대화방과 봇 설정
   const errors = watchErrors(page);
   const crew = await officeCrew(page); await openMobile(page); await goApp(page, "사무실", "office");
   const app = appView(page, "office"); await expect(app.locator(".office-stage[data-ready]")).toBeVisible();
-  const themes = app.getByRole("radio"); await themes.nth(1).tap(); await expect(themes.nth(1)).toHaveAttribute("aria-checked", "true"); await fits(page); await shot(page, "office-birch");
+  // 아이콘만 보여도 이름은 남는다. 사무실을 민 직후의 첫 탭도 먹는다.
+  const birch = app.getByRole("radio", { name: "자작나무 사옥" }); await slide(page, app.locator(".office-stage")); await birch.tap(); await expect(birch).toHaveAttribute("aria-checked", "true"); await fits(page); await shot(page, "office-birch");
   const choose = async () => { await openLeft(page); await left(page).getByRole("list", { name: "사무실의 봇" }).getByRole("button", { name: /개발 봇/ }).tap(); await closed(page); await openRight(page); };
   // 일하는 대화방의 줄을 누르면 Messenger가 그 방을 연다.
   await choose(); await right(page).locator(`.office-work[data-work="room:${crew.room.id}"]`).tap();

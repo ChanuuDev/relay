@@ -137,3 +137,9 @@ export async function fingers(page: Page) {
     async cancel() { on = []; await send("touchCancel", []); },
   };
 }
+/** 손가락으로 끌어 옮기는 화면(그래프·사무실)을 한 번 민다. 그 직후의 첫 탭을 브라우저가 관성을 멈추는 탭으로 여겨 버리지 않는지 볼 때 쓴다. down은 화면의 위에서 얼마나 내려온 자리인지다. 그 위에 뜬 카드는 실제로 스크롤하는 곳이라 피한다. */
+export async function slide(page: Page, stage: Locator, down = .6) {
+  const { x, y, width, height } = (await stage.boundingBox())!, from = { x: x + width / 2 - 30, y: y + height * down }, hand = await fingers(page);
+  expect(await stage.evaluate((element, { x, y }) => element.contains(document.elementFromPoint(x, y)), from)).toBe(true);
+  await hand.down(1, from); await hand.to({ 1: { x: from.x + 70, y: from.y - 20 } }, 5); await hand.up(1);
+}

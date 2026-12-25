@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { api, shot, useFakeAgents, useFakeGoogle } from "./chat-helpers";
+import { api, useFakeAgents, useFakeGoogle } from "./chat-helpers";
 import { FAKE_CLIENT } from "./fixtures/fake-google";
-import { env, ready } from "./web-helpers";
+import { env, ready, shot } from "./web-helpers";
 
 // 연결 계정: 설정에서 내 외부 서비스 계정을 등록하고(같은 서비스의 계정 여럿), Bots의 「계정」 탭에서 봇마다 줄 계정과 허용할 일을 정한다.
 // Google은 가짜(tests/fixtures/fake-google.ts)이고 동의 화면은 곧바로 Relay의 콜백으로 돌아온다.

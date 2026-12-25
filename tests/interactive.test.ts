@@ -280,5 +280,5 @@ describe("Interactive terminal", () => {
       expect(stdout).toContain("총 1건");
       expect(stdout).not.toContain("\x1b[?1049h");
     } finally { cleanup(dir); }
-  }, 20_000);
+  }, 30_000);
 });

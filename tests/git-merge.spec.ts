@@ -1,9 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { shot } from "./chat-helpers";
-import { commitRow, count, fee, git, legacy, open, png, row, split, win } from "./git-helpers";
-import { useRelayServer } from "./web-helpers";
+import { backTo, commitRow, count, fee, git, legacy, open, png, row, split, win } from "./git-helpers";
+import { shot, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -197,7 +196,7 @@ test("커밋을 가져오다 난 충돌은 다른 편집기에서 고쳐도 이�
   await expect(count(page)).toHaveText("충돌 2곳 남음");
   const elsewhere = fee({ free: 200, base: 20, far: 4, only: 2, own: 2 });
   writeFileSync(path.join(root, "src/fee.ts"), elsewhere);
-  await expect(solving(page, "src/fee.ts")).toContainText("다른 곳에서 이 파일을 고쳤습니다.");
+  await backTo(page, (soon) => expect(solving(page, "src/fee.ts")).toContainText("다른 곳에서 이 파일을 고쳤습니다.", soon));
   await page.getByRole("button", { name: "그 내용 불러오기" }).click();
   await expect(side(page, 1)).toContainText("const far = 4;");
   await done(page).click();

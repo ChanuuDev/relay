@@ -14,6 +14,17 @@ export const picked = (page: Page) => page.locator(`${win} .git-row[aria-selecte
 export const count = (page: Page) => page.locator(`${win} .git-file-count`);
 export const commitRow = (page: Page, subject: string) => page.locator(`${win} .git-commit-row`, { hasText: subject });
 export const git = (root: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=Sample", "-c", "user.email=sample@example.invalid", ...args], { cwd: root, encoding: "utf8", windowsHide: true });
+/**
+ * 다른 프로그램에서 고치고 이 창으로 돌아온 것처럼 해, 고친 것이 보일 때까지 본다. 돌아오면 화면이 곧바로 다시 읽는다.
+ * 그대로 보고만 있어도 다시 읽지만, 그 간격은 PC가 바쁠수록 길어진다(lib/git.ts). 그 길은 git.spec.ts의 「보는 동안 …」이 본다.
+ */
+export const backTo = (page: Page, seen: (soon: { timeout: number }) => Promise<void>) => expect(async () => {
+  await page.evaluate(() => {
+    for (const hidden of [true, false]) { Object.defineProperty(document, "hidden", { configurable: true, value: hidden }); document.dispatchEvent(new Event("visibilitychange")); }
+    Reflect.deleteProperty(document, "hidden");
+  });
+  await seen({ timeout: 2_000 });
+}).toPass({ timeout: 30_000 });
 /** 빈 저장소를 만든다. 앱도 여기에 커밋하므로, 이 PC의 Git 설정(이름·줄바꿈·서명·훅)에 기대지 않게 저장소에 적어 둔다. */
 function init(root: string) {
   git(root, "init", "-q", "-b", "main");

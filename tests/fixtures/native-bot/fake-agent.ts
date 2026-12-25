@@ -1,6 +1,6 @@
 // 테스트용 가짜 에이전트 CLI. Claude Code의 stream-json 줄 모양을 흉내 내 천천히 쓴다.
 // 인자: --scenario <ok|slow|pulse|crash|missing|silent> [--resume <id> | --session-id <id>] [--delay <ms>]
-import { heardOf } from "./heard";
+import { askedOf, heardOf } from "./heard";
 
 const args = process.argv.slice(2);
 if (args[0] === "--version") { process.stdout.write("2.1.341 (Fake Code)\n"); process.exit(0); }
@@ -79,7 +79,7 @@ if (live) {
 } else words.push((await Bun.stdin.text()).trim());
 const said = words[0] ?? "";
 // 화면 테스트에서는 보낸 말로 장면을 고른다: 말에 `#slow`·`#denied`·`#crash`·`#limit`·`#ask`·`#more`·`#later`·`#question`·`#multi`·`#both`·`#cancel`이 들어 있으면 그 장면이다.
-scenario = /#(slow|denied|crash|limit|silent|ask|more|later|question|multi|both|cancel)\b/.exec(said)?.[1] ?? scenario;
+scenario = /#(slow|denied|crash|limit|silent|ask|more|later|question|multi|both|cancel)\b/.exec(askedOf(said))?.[1] ?? scenario;
 const emit = (event: unknown) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

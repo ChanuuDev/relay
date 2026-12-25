@@ -4,7 +4,7 @@ import { api, finished, prepare, useFakeAgents } from "./chat-helpers";
 import { openMobile, overflow, phone, seedChat } from "./mobile-helpers";
 import { announced, INSTALLED, key, lookAgain, notice, NOTES, release, releaseSite, site } from "./update-helpers";
 import { at, seal, testKey } from "./release-fixture";
-import { env, launch, ready, record, stop } from "./web-helpers";
+import { env, launch, ready, record, shot, stop } from "./web-helpers";
 
 /* 새 운영 버전 알림과 설정의 버전 항목. 공개 목록은 시험 서버가 내주고, 깔린 버전은 환경 변수로 정한다. */
 
@@ -30,7 +30,7 @@ test("Windows 설정에서 확인은 설치하지 않고 업데이트를 누른 
   await expect(button).toHaveText("업데이트");
   await expect(button).toBeEnabled();
   expect(calls).toEqual([]);
-  await panel.screenshot({ path: test.info().outputPath("windows-update.png") });
+  await shot(panel, "windows-update");
   await button.click();
   await expect(panel.locator("#update-state")).toHaveText("업데이트 대기 중");
   await expect(panel.locator("#update-auto")).not.toBeChecked();
@@ -46,7 +46,6 @@ test("Windows 설정에서 확인은 설치하지 않고 업데이트를 누른 
   expect(calls).toEqual(["r-2.12.0", "r-2.12.0"]);
 });
 test("Windows 자동 업데이트는 봇이 멈추고 전송이 끝난 뒤에만 실행하고 취소한 버전을 다시 받지 않는다", async ({ page }) => {
-  test.setTimeout(100_000);
   const calls: string[] = [];
   await page.exposeFunction("relayInstallUpdate", (release: string) => {
     calls.push(release);
@@ -65,7 +64,7 @@ test("Windows 자동 업데이트는 봇이 멈추고 전송이 끝난 뒤에만
   await panel.locator("#update-check").click();
   const state = panel.locator("#update-auto-note");
   await expect(state).toContainText("봇이 작업을 마칠 때까지", { timeout: 12_000 });
-  await panel.screenshot({ path: test.info().outputPath("automatic.png") });
+  await shot(panel, "automatic");
   let pending = 1;
   await page.route("**/api/v1/health", async (route) => {
     const response = await route.fetch();
@@ -87,7 +86,6 @@ test("Windows 자동 업데이트는 봇이 멈추고 전송이 끝난 뒤에만
 });
 
 test("Windows 자동 업데이트는 별도 설정 창을 닫아도 계속하고 설치 직전 새 작업이 시작되면 다시 기다린다", async ({ page, context }) => {
-  test.setTimeout(100_000);
   const calls: string[] = [];
   await page.exposeFunction("relayInstallUpdate", (release: string) => {
     calls.push(release);
@@ -115,7 +113,6 @@ test("Windows 자동 업데이트는 별도 설정 창을 닫아도 계속하고
 });
 
 const box = async (page: Page, selector: string) => (await page.locator(selector).first().boundingBox())!;
-const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 const bottomOf = (page: Page) => notice(page).evaluate((element) => window.innerHeight - element.getBoundingClientRect().bottom);
 /** 창이 가려지거나(트레이, 최소화) 다시 보인 것처럼 알린다. */
 const hide = (page: Page, hidden: boolean) => page.evaluate((hidden) => {
@@ -154,8 +151,7 @@ test("알림은 왼쪽 아래에 뜨고 한글 조합과 초점을 뺏지 않으
   await expect(search).toBeFocused();
   await shot(page, "notice-dark");
   const theme = (name: string) => page.evaluate((name) => { document.documentElement.classList.toggle("dark", name === "dark"); document.documentElement.classList.toggle("light", name === "light"); }, name);
-  await theme("light"); await page.waitForTimeout(300);
-  await shot(page, "notice-light"); await theme("dark");
+  await theme("light");  await shot(page, "notice-light"); await theme("dark");
   await page.waitForTimeout(8000);
   await expect(notice(page)).toBeVisible();
 
@@ -170,8 +166,7 @@ test("알림은 왼쪽 아래에 뜨고 한글 조합과 초점을 뺏지 않으
   await expect(settings(page).locator("#update-state")).toHaveText("새 버전이 나왔습니다");
   for (const note of NOTES) await expect(settings(page)).toContainText(note);
   await shot(page, "settings-dark");
-  await theme("light"); await page.waitForTimeout(300);
-  await shot(page, "settings-light");
+  await theme("light");  await shot(page, "settings-light");
   expect(asked.filter((line) => /install|apply|start/.test(line))).toEqual([]);
 });
 
@@ -206,7 +201,7 @@ test("자동 확인 간격은 기본 5분이고, 고른 간격은 다른 창과 
   await page.getByRole("option", { name: "1시간" }).click();
   await expect(every).toHaveText("1시간");
   await expect(settings(page)).toContainText("켜져 있는 동안 1시간마다 다시 봅니다");
-  await settings(page).screenshot({ path: test.info().outputPath("every.png") });
+  await shot(settings(page), "every");
   const other = await context.newPage();
   await other.goto(`${env.url}/?window=settings`);
   await expect(settings(other).locator("#update-every")).toHaveText("1시간");
@@ -307,7 +302,6 @@ test.describe("휴대폰", () => {
     await expect(settings(page)).toBeInViewport();
     await expect(settings(page).locator("#update-new")).toHaveText("새 버전 2.12.0");
     await expect(settings(page).locator("#update-every")).toHaveText("5분");
-    await page.waitForTimeout(300);
     await shot(page, "phone-settings");
   });
 });

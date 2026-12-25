@@ -10,74 +10,74 @@ import { CalculatorStore, MAX_HISTORY } from "../src/calculator/calculator.store
 
 describe("Local read-only HTTP API", () => {
   let f: ReturnType<typeof fixture>;
-  let request: (url: string, init?: RequestInit) => Response;
+  let request: (url: string, init?: RequestInit) => Promise<Response>;
   beforeEach(() => {
     f = fixture(); const handle = handler(f.service, f.config);
-    request = (url, init = {}) => handle(new Request(`http://127.0.0.1:7474${url}`, { ...init, headers: { host: "127.0.0.1:7474", ...init.headers } })) as Response;
+    request = async (url, init = {}) => handle(new Request(`http://127.0.0.1:7474${url}`, { ...init, headers: { host: "127.0.0.1:7474", ...init.headers } }));
   });
   afterEach(() => f.close());
 
   test("health, DTO contract, internal IDs, parent, children and history", async () => {
-    const health = await request("/api/v1/health").json(); expect(health.databasePath).toBe(f.config.databasePath);
+    const health = await (await request("/api/v1/health")).json(); expect(health.databasePath).toBe(f.config.databasePath);
     // 모든 응답이 서버 PID를 알려 준다. relay web --close가 이 값으로 끝낼 서버를 찾는다.
-    expect(request("/api/v1/health").headers.get("Relay-Pid")).toBe(String(process.pid));
-    expect(request("/missing").headers.get("Relay-Pid")).toBe(String(process.pid));
+    expect((await request("/api/v1/health")).headers.get("Relay-Pid")).toBe(String(process.pid));
+    expect((await request("/missing")).headers.get("Relay-Pid")).toBe(String(process.pid));
     // 화면 빌드 식별자는 HTML과 health가 같다. 열린 화면은 둘이 달라지면(서버가 새 빌드로 다시 뜨면) 스스로 새로 고친다.
     expect(health.build).toMatch(/^[0-9a-z]+$/);
-    for (const page of ["/", "/sessions/any"]) expect(await request(page).text()).toContain(`<meta name="relay-build" content="${health.build}">`);
+    for (const page of ["/", "/sessions/any"]) expect(await (await request(page)).text()).toContain(`<meta name="relay-build" content="${health.build}">`);
     const a = f.service.record(input("provider-a")).session;
     f.service.update("provider-a", "다음 대화에 필요한 맥락");
     const child = f.service.record(input("provider-b", { provider: "anthropic", agent: "claude-code" }), "provider-a").session;
-    const list = await request("/api/v1/sessions?provider=anthropic").json();
+    const list = await (await request("/api/v1/sessions?provider=anthropic")).json();
     expect(list.schemaVersion).toBe(1); expect(list.items[0].id).toBe(child.id); expect(list.page.total).toBe(1);
-    const detail = await request(`/api/v1/sessions/${child.id}`).json(); expect(detail.parentSession.id).toBe(a.id);
+    const detail = await (await request(`/api/v1/sessions/${child.id}`)).json(); expect(detail.parentSession.id).toBe(a.id);
     expect(detail.session.createdAt).toBeString(); expect(detail.session.endedAt).toBeNull();
     for (const row of [detail.session, list.items[0]]) {
       expect(row).not.toHaveProperty("startedAt");
       expect(row.status).toBeNull(); expect(row.pinned).toBe(false); expect(row.git).toBeNull();
     }
-    expect((await request(`/api/v1/sessions/${a.id}/children?limit=1`).json()).items[0].id).toBe(child.id);
-    const history = await request(`/api/v1/sessions/${a.id}/updates?offset=1`).json();
+    expect((await (await request(`/api/v1/sessions/${a.id}/children?limit=1`)).json()).items[0].id).toBe(child.id);
+    const history = await (await request(`/api/v1/sessions/${a.id}/updates?offset=1`)).json();
     expect(history.items[0].sequence).toBe(1);
     expect(history.items[0].summary).toBe(a.summary);
     expect(history.items[0]).not.toHaveProperty("type");
-    expect(request("/api/v1/sessions/provider-a").status).toBe(404);
-    expect(request(`/api/v1/sessions/${a.id}`).headers.get("Cache-Control")).toBe("no-store");
+    expect((await request("/api/v1/sessions/provider-a")).status).toBe(404);
+    expect((await request(`/api/v1/sessions/${a.id}`)).headers.get("Cache-Control")).toBe("no-store");
   });
 
   test("invalid filters, duplicate/unknown params and unknown routes are explicit errors", async () => {
     for (const query of ["nope=1", "status=bad", "limit=0", "offset=-1", "limit=101", "provider=x&provider=y", "cwd=relative", "limit=2.5"]) {
-      const response = request(`/api/v1/sessions?${query}`); expect(response.status).toBe(400);
+      const response = await request(`/api/v1/sessions?${query}`); expect(response.status).toBe(400);
       expect((await response.json()).error.code).toBe("INVALID_ARGUMENT");
     }
-    expect(request("/api/v1/health?q=x").status).toBe(400);
-    expect(request("/api/v1/nope").status).toBe(404);
-    expect(request("/api/v1/sessions/%ZZ").status).toBe(400);
-    expect(request("/api/v1/sessions/absent").status).toBe(404);
+    expect((await request("/api/v1/health?q=x")).status).toBe(400);
+    expect((await request("/api/v1/nope")).status).toBe(404);
+    expect((await request("/api/v1/sessions/%ZZ")).status).toBe(400);
+    expect((await request("/api/v1/sessions/absent")).status).toBe(404);
   });
 
-  test("loopback Host, same Origin and Fetch-Site checks apply to API and static assets", () => {
+  test("loopback Host, same Origin and Fetch-Site checks apply to API and static assets", async () => {
     for (const endpoint of ["/", "/app.js", "/api/v1/sessions"]) {
       const denied: Record<string, string>[] = [{ host: "evil.example:7474" }, { host: "[" }, { origin: "https://evil.example" }, { origin: "null" }, { "sec-fetch-site": "cross-site" }, { host: "127.0.0.1:7475" }];
       for (const headers of denied) {
-        expect(request(endpoint, { headers }).status).toBe(403);
+        expect((await request(endpoint, { headers })).status).toBe(403);
       }
-      expect(request(endpoint, { headers: { origin: "http://127.0.0.1:7474" } }).status).toBe(200);
-      expect(request(endpoint, { headers: { host: "localhost:7474", origin: "http://localhost:7474" } }).status).toBe(200);
-      expect(request(endpoint).headers.has("Access-Control-Allow-Origin")).toBe(false);
-      expect(request(endpoint).headers.get("X-Content-Type-Options")).toBe("nosniff");
-      expect(request(endpoint).headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+      expect((await request(endpoint, { headers: { origin: "http://127.0.0.1:7474" } })).status).toBe(200);
+      expect((await request(endpoint, { headers: { host: "localhost:7474", origin: "http://localhost:7474" } })).status).toBe(200);
+      expect((await request(endpoint)).headers.has("Access-Control-Allow-Origin")).toBe(false);
+      expect((await request(endpoint)).headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect((await request(endpoint)).headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
       // 유튜브 창은 localhost 출처의 플레이어 래퍼(iframe)·oEmbed만 바깥에서 받는다. 그림은 GitHub Markdown처럼 https 주소도 받지만 스크립트·인라인 스타일은 막는다.
-      expect(request(endpoint).headers.get("Content-Security-Policy")).toContain("frame-src 'self' http://localhost:7474");
-      expect(request(endpoint).headers.get("Content-Security-Policy")).toContain("img-src 'self' blob: https:;");
-      expect(request(endpoint).headers.get("Content-Security-Policy")).toContain("script-src 'self'; style-src 'self';");
-      expect(request(endpoint).headers.get("Content-Security-Policy")).toContain("connect-src 'self' https://www.youtube.com");
+      expect((await request(endpoint)).headers.get("Content-Security-Policy")).toContain("frame-src 'self' http://localhost:7474");
+      expect((await request(endpoint)).headers.get("Content-Security-Policy")).toContain("img-src 'self' blob: https:;");
+      expect((await request(endpoint)).headers.get("Content-Security-Policy")).toContain("script-src 'self'; style-src 'self';");
+      expect((await request(endpoint)).headers.get("Content-Security-Policy")).toContain("connect-src 'self' https://www.youtube.com");
     }
   });
 
   test("youtube player wrapper: localhost-origin page that embeds only the nocookie player", async () => {
     // 127.0.0.1 화면이 localhost 래퍼를 iframe으로 넣으면 브라우저가 cross-site로 표시하므로 이 경로만 허용한다.
-    const page = request("/youtube/player?v=dQw4w9WgXcQ&list=PLabc&start=65", { headers: { host: "localhost:7474", "sec-fetch-site": "cross-site" } });
+    const page = await request("/youtube/player?v=dQw4w9WgXcQ&list=PLabc&start=65", { headers: { host: "localhost:7474", "sec-fetch-site": "cross-site" } });
     expect(page.status).toBe(200);
     expect(page.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(page.headers.get("Content-Security-Policy")).toBe("default-src 'none'; frame-src https://www.youtube-nocookie.com; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors http://127.0.0.1:7474 http://localhost:7474");
@@ -86,27 +86,27 @@ describe("Local read-only HTTP API", () => {
     const html = await page.text();
     expect(html).toContain('src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&amp;rel=0&amp;playsinline=1&amp;list=PLabc&amp;start=65"');
     expect(html).not.toContain("<script");
-    expect(await request("/youtube/player?list=PLabc").text()).toContain("/embed/videoseries?autoplay=1&amp;rel=0&amp;playsinline=1&amp;list=PLabc");
+    expect(await (await request("/youtube/player?list=PLabc")).text()).toContain("/embed/videoseries?autoplay=1&amp;rel=0&amp;playsinline=1&amp;list=PLabc");
     for (const query of ["", "?v=short", "?v=dQw4w9WgXcQ&start=0", "?v=dQw4w9WgXcQ&x=1", "?v=dQw4w9WgXcQ&v=dQw4w9WgXcQ", "?list=a", "?v=%22%3E%3Cscript%3E"]) {
-      expect(request(`/youtube/player${query}`).status, query).toBe(400);
+      expect((await request(`/youtube/player${query}`)).status, query).toBe(400);
     }
-    expect(request("/api/v1/health", { headers: { "sec-fetch-site": "cross-site" } }).status).toBe(403);
-    expect(request("/youtube/player?v=dQw4w9WgXcQ", { headers: { host: "evil.example:7474" } }).status).toBe(403);
-    expect(request("/youtube/player?v=dQw4w9WgXcQ", { method: "POST" }).status).toBe(405);
+    expect((await request("/api/v1/health", { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+    expect((await request("/youtube/player?v=dQw4w9WgXcQ", { headers: { host: "evil.example:7474" } })).status).toBe(403);
+    expect((await request("/youtube/player?v=dQw4w9WgXcQ", { method: "POST" })).status).toBe(405);
   });
 
   test("no mutations or arbitrary static files; detail URL reload serves HTML", async () => {
-    for (const method of ["POST", "PATCH", "DELETE", "PUT", "OPTIONS", "HEAD"]) expect(request("/api/v1/sessions", { method }).status).toBe(405);
-    for (const path of ["/relay.db", "/config.json", "/src/index.ts", "/..%2frelay.db", "/api/v1/execute"]) expect(request(path).status).toBe(404);
-    const html = request("/sessions/ses_example"); expect(html.status).toBe(200);
+    for (const method of ["POST", "PATCH", "DELETE", "PUT", "OPTIONS", "HEAD"]) expect((await request("/api/v1/sessions", { method })).status).toBe(405);
+    for (const path of ["/relay.db", "/config.json", "/src/index.ts", "/..%2frelay.db", "/api/v1/execute"]) expect((await request(path)).status).toBe(404);
+    const html = await request("/sessions/ses_example"); expect(html.status).toBe(200);
     expect(await html.text()).toContain('<html lang="ko">');
     expect(f.service.list().page.total).toBe(0);
   });
 
   test("installed-app assets: manifest, service worker and app icons come from the executable", async () => {
-    const html = await request("/").text();
+    const html = await (await request("/")).text();
     expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest">');
-    const response = request("/manifest.webmanifest");
+    const response = await request("/manifest.webmanifest");
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("application/manifest+json; charset=utf-8");
     const manifest = await response.json();
@@ -114,17 +114,17 @@ describe("Local read-only HTTP API", () => {
     expect(manifest.display_override).toEqual(["window-controls-overlay"]);
     expect(manifest.icons.map((icon: { sizes: string }) => icon.sizes).sort()).toEqual(["192x192", "512x512"]);
     for (const icon of manifest.icons as { src: string; sizes: string; type: string }[]) {
-      const image = request(icon.src);
+      const image = await request(icon.src);
       expect(image.status).toBe(200); expect(image.headers.get("Content-Type")).toBe(icon.type);
       // PNG IHDR의 가로·세로가 매니페스트에 적은 크기와 같아야 브라우저가 설치 아이콘으로 쓴다.
       const header = new DataView(await image.arrayBuffer());
       expect(`${header.getUint32(16)}x${header.getUint32(20)}`).toBe(icon.sizes);
     }
     // 휴대폰 설치 안내는 같은 앱을 전체화면으로 여는 매니페스트를 쓴다.
-    const page = request("/mobile/install");
+    const page = await request("/mobile/install");
     expect(page.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(await page.text()).toContain('<link rel="manifest" href="/mobile.webmanifest">');
-    const mobile = await request("/mobile.webmanifest").json();
+    const mobile = await (await request("/mobile.webmanifest")).json();
     expect(mobile).toMatchObject({ id: "/", short_name: "Relay", start_url: "/", scope: "/", display: "standalone", background_color: "#101114" });
     expect(mobile.display_override).toBeUndefined();
     // 휴대폰은 공용 B4 Azure에 마스크용 아이콘도 제공한다.
@@ -134,39 +134,39 @@ describe("Local read-only HTTP API", () => {
       "maskable 192x192 /icons/mobile/maskable-192.png", "maskable 512x512 /icons/mobile/maskable-512.png",
     ]);
     for (const icon of mobileIcons) {
-      const image = request(icon.src);
+      const image = await request(icon.src);
       expect(image.headers.get("Content-Type")).toBe("image/png");
       const header = new DataView(await image.arrayBuffer());
       expect(`${header.getUint32(16)}x${header.getUint32(20)}`).toBe(icon.sizes);
     }
-    expect(await request("/mobile/install").text()).toContain('<link rel="apple-touch-icon" href="/icons/mobile/apple-touch-180.png">');
-    for (const src of ["/icons/mobile/apple-touch-180.png", "/icons/mobile/badge-96.png", "/icons/apple-touch-180.png", "/icons/maskable-192.png"]) expect(request(src).headers.get("Content-Type")).toBe("image/png");
+    expect(await (await request("/mobile/install")).text()).toContain('<link rel="apple-touch-icon" href="/icons/mobile/apple-touch-180.png">');
+    for (const src of ["/icons/mobile/apple-touch-180.png", "/icons/mobile/badge-96.png", "/icons/apple-touch-180.png", "/icons/maskable-192.png"]) expect((await request(src)).headers.get("Content-Type")).toBe("image/png");
     expect(manifest.icons).toEqual(mobileIcons.filter((icon) => icon.purpose === "any"));
-    for (const route of ["/", "/mobile/install", "/dock"]) expect(await request(route).text()).toContain('rel="icon" href="/icons/b4.svg"');
-    const logo = await request("/icons/b4.svg").text();
+    for (const route of ["/", "/mobile/install", "/dock"]) expect(await (await request(route)).text()).toContain('rel="icon" href="/icons/b4.svg"');
+    const logo = await (await request("/icons/b4.svg")).text();
     expect(logo).toContain("#143ED7");
     expect(logo).toContain("#66D9FF");
-    expect(await request("/icon.svg").text()).toBe(logo);
-    const ico = new DataView(await request("/favicon.ico").arrayBuffer());
+    expect(await (await request("/icon.svg")).text()).toBe(logo);
+    const ico = new DataView(await (await request("/favicon.ico")).arrayBuffer());
     expect(ico.getUint16(2, true)).toBe(1);
     expect(Array.from({ length: ico.getUint16(4, true) }, (_, i) => ico.getUint8(6 + 16 * i) || 256)).toEqual([256, 64, 48, 32, 24, 16]);
-    const worker = request("/sw.js");
+    const worker = await request("/sw.js");
     expect(worker.status).toBe(200);
     expect(worker.headers.get("Content-Type")).toBe("text/javascript; charset=utf-8");
     expect(worker.headers.get("Cache-Control")).toBe("no-store");
     // 서비스 워커가 미리 담는 셸은 모두 서버가 실제로 내주는 자산이어야 한다.
     const shell: string[] = JSON.parse(/const SHELL = (\[[^\]]+\])/.exec(await worker.text())![1]);
-    for (const path of shell) expect(request(path).status).toBe(200);
+    for (const path of shell) expect((await request(path)).status).toBe(200);
     expect(shell.some((path) => path.startsWith("/api/"))).toBe(false);
   });
 
   test("schema changes and busy errors produce structured 503, not empty data", async () => {
     f.db.exec("PRAGMA user_version=99");
-    expect(request("/api/v1/health").status).toBe(503);
-    const mismatch = request("/api/v1/sessions"); expect((await mismatch.json()).error.code).toBe("SCHEMA_MISMATCH");
+    expect((await request("/api/v1/health")).status).toBe(503);
+    const mismatch = await request("/api/v1/sessions"); expect((await mismatch.json()).error.code).toBe("SCHEMA_MISMATCH");
     const original = f.service.list;
     f.service.list = () => { throw new RelayError("DB_BUSY", "잠금", 5, 503); };
-    const busy = request("/api/v1/sessions"); expect(busy.status).toBe(503); expect(busy.headers.get("Retry-After")).toBe("3");
+    const busy = await request("/api/v1/sessions"); expect(busy.status).toBe(503); expect(busy.headers.get("Retry-After")).toBe("3");
     f.service.list = original;
   });
 
@@ -193,20 +193,20 @@ describe("Local read-only HTTP API", () => {
     const origin = f.service.record(input("root", { status: "done" })).session;
     const child = f.service.record(input("child", { provider: "anthropic", agent: "claude-code", status: "handoff" }), "root").session;
     f.service.pin("child", true);
-    const chain = await request(`/api/v1/sessions/${child.id}/chain`).json();
+    const chain = await (await request(`/api/v1/sessions/${child.id}/chain`)).json();
     expect(chain.schemaVersion).toBe(1); expect(chain.sessionId).toBe(child.id); expect(chain.truncated).toBe(false);
     expect(chain.items.map((n: { id: string; depth: number; current: boolean }) => [n.id, n.depth, n.current])).toEqual([[origin.id, 0, false], [child.id, 1, true]]);
-    expect(request(`/api/v1/sessions/${child.id}/chain?limit=1`).status).toBe(400);
-    expect(request("/api/v1/sessions/absent/chain").status).toBe(404);
-    const ids = async (query: string) => (await request(`/api/v1/sessions?${query}`).json()).items.map((s: { id: string }) => s.id);
+    expect((await request(`/api/v1/sessions/${child.id}/chain?limit=1`)).status).toBe(400);
+    expect((await request("/api/v1/sessions/absent/chain")).status).toBe(404);
+    const ids = async (query: string) => (await (await request(`/api/v1/sessions?${query}`)).json()).items.map((s: { id: string }) => s.id);
     expect(await ids("status=handoff")).toEqual([child.id]);
     expect(await ids("pinned=1")).toEqual([child.id]);
     expect(await ids("pinned=false")).toEqual([origin.id]);
-    expect(request("/api/v1/sessions?pinned=maybe").status).toBe(400);
-    const detail = await request(`/api/v1/sessions/${child.id}`).json();
+    expect((await request("/api/v1/sessions?pinned=maybe")).status).toBe(400);
+    const detail = await (await request(`/api/v1/sessions/${child.id}`)).json();
     expect(detail.session.status).toBe("handoff"); expect(detail.session.pinned).toBe(true);
     expect(detail.parentSession.agent).toBe("codex"); expect(detail.parentSession.status).toBe("done");
-    expect((await request(`/api/v1/sessions/${child.id}/updates`).json()).items[0].status).toBe("handoff");
+    expect((await (await request(`/api/v1/sessions/${child.id}/updates`)).json()).items[0].status).toBe("handoff");
   });
 
 });

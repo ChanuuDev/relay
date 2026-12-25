@@ -2,8 +2,8 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { env, expectTyped } from "./web-helpers";
-import { api, finished, pick, prepare, shot, useFakeAgents } from "./chat-helpers";
+import { env, expectTyped, shot } from "./web-helpers";
+import { api, finished, pick, prepare, useFakeAgents } from "./chat-helpers";
 
 // 대화 위에 떠 있는 입력부(설계 4.2절)와 1열 2행 입력창(4.3절). 봇과 저장소는 진짜이고 에이전트 CLI만 가짜다.
 useFakeAgents();
@@ -124,6 +124,8 @@ test("지난 말을 읽는 동안에는 첨부·여러 줄·새 답이 와도 �
   await expect.poll(async () => (await stageOf(chat)).distance).toBeLessThan(1);
   // 답하는 동안 위로 올려 두면 끌려 내려가지 않고 「새 답」이 뜬다.
   await api(`/api/v1/chats/${id}/messages`, { text: "한 번 더 #later" });
+  // 앞 답의 「답하는 중」이 아직 남아 있을 수 있으므로, 새 말이 화면에 온 뒤의 것을 본다.
+  await expect(chat.locator('.chat-msg[data-role="user"]')).toHaveCount(3);
   await expect(chat.locator('.chat-msg[data-state="working"]')).toBeVisible();
   await page.waitForTimeout(400);
   await scrollTo(chat, .2);

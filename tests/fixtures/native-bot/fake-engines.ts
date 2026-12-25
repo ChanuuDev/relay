@@ -39,7 +39,6 @@ if (args[0] === "app-server") {
   const finish = () => {
     const counted = said.includes("#count") ? ` [응답:${[...replies].map(([id, count]) => `${id}×${count}`).sort().join(",") || "없음"}]` : "";
     const proc = said.includes("#proc") ? ` [pid:${process.pid}/${turns}]` : "";
-    if (said.includes("#stderr")) process.stderr.write(`오류 출력 ${turns}\n`);
     item({ id: "item_2", type: "agentMessage", text: heardOf(said).endsWith("#mode") ? sandbox : '코덱스가 받은 말: ' + heardOf(said) + noted + counted + proc + (said.includes("#where") ? ` [cwd:${cwd}] [proc:${process.cwd()}]` : "") });
     emit({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: said.includes("#broken") ? "failed" : "completed", ...(said.includes("#broken") ? { error: { message: "model stopped" } } : {}) } } });
     // die: 답을 끝낸 뒤 쉬는 동안 CLI가 스스로 끝난다.
@@ -91,6 +90,8 @@ if (args[0] === "app-server") {
       if (said.includes("#refuse") && process.env.RELAY_USER_HOME && !existsSync(marker)) { writeFileSync(marker, "1"); fail("Error: model is not available"); } // 사용량 한도 오류는 실패가 아니라 기다렸다 다시 시작하므로(1.59.0), 받아들이기 전의 실패는 다른 오류로 낸다.
       emit({ id, result: { turn: { id: turnId } } });
       if (late) emit(late);
+      // 오류 출력은 답과 다른 관으로 가므로 답보다 늦게 닿을 수 있다. 실제 CLI처럼 일하는 중에 적고 답은 나중에 한다.
+      if (said.includes("#stderr")) { process.stderr.write(`오류 출력 ${turns}\n`); await Bun.sleep(500); }
       item({ id: "item_0", type: "agentMessage", text: "살펴보겠습니다." });
       item({ id: "item_1", type: "commandExecution", command: "git status", exitCode: 0, status: "completed" });
       const scene = /#(approve|input|asyncinput|secret|patch|perms|stray|resolved|policy)\b/.exec(said)?.[1];

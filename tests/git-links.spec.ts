@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { api, finished, shot, useFakeAgents } from "./chat-helpers";
-import { count, picked, row, sample, win } from "./git-helpers";
-import { cli, env, ready } from "./web-helpers";
+import { api, finished, useFakeAgents } from "./chat-helpers";
+import { backTo, count, picked, row, sample, win } from "./git-helpers";
+import { cli, env, ready, shot } from "./web-helpers";
 import { barePath, barePaths, peerPath, peerPaths } from "../src/remote/paths";
 
 // 다른 앱에서 Git 창으로 들어오는 길. 채팅은 가짜 에이전트가 답한다.
@@ -151,7 +151,7 @@ test("파일 탐색기·뷰어·세션 기록에서 그 저장소와 파일을 �
   await expect(picked(page)).toHaveAttribute("data-file", "src/a.ts");
   await expect(count(page)).toHaveText("변경 1곳");
   put("src/a.ts", "const a = 1;\nconst b = 2;\n");
-  await expect(row(page, "src/a.ts")).toHaveCount(0);
+  await backTo(page, (soon) => expect(row(page, "src/a.ts")).toHaveCount(0, soon));
   await close(page);
   await expect(compare).toHaveCount(0);
   // 저장소에서 기록한 세션에만 길이 있다.

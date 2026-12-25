@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { expectTyped, env, cli, launch, ready, root, spawnEnv, stop, useRelayServer } from "./web-helpers";
+import { expectTyped, env, cli, launch, ready, root, shot, spawnEnv, stop, useRelayServer } from "./web-helpers";
 
 // Relay 내장 봇의 화면. 진짜 Claude Code 대신 가짜 에이전트(tests/fixtures/native-bot/fake-agent.ts)를 돌린다.
 // 보낸 말에 #slow·#denied·#crash·#ask·#more가 있으면 그 장면을 흉내 낸다.
@@ -169,7 +169,7 @@ test("모바일 인벤토리 질문으로 취소·등록하고 명시한 다음 
   await expect(card).toHaveCount(0);
 });
 
-test("전체 액세스 Codex 비동기 질문에 선택하거나 직접 입력해 같은 차례에 답한다", async ({ page }, testInfo) => {
+test("전체 액세스 Codex 비동기 질문에 선택하거나 직접 입력해 같은 차례에 답한다", async ({ page }) => {
   await ready(page);
   const { chat, input } = await makeBot(page, (dialog) => dialog.getByRole("radio", { name: /Codex/ }).click());
   for (const text of ["빨강", "초록으로 해 주세요"]) {
@@ -190,14 +190,14 @@ test("전체 액세스 Codex 비동기 질문에 선택하거나 직접 입력�
     if (text !== "빨강") await card.locator("textarea").fill(text);
     const send = card.getByRole("button", { name: "답변 보내기" });
     await expect(send).toBeInViewport();
-    if (text === "빨강") await page.screenshot({ path: testInfo.outputPath("codex-async.png") });
+    if (text === "빨강") await shot(page, "codex-async");
     await send.click();
     await expect(card).toHaveCount(0);
     await expect(chat.locator('.chat-msg[data-role="assistant"]').last().locator(":scope > .chat-reply .chat-prose")).toContainText("답변: " + text, { timeout: 20_000 });
   }
 });
 
-test("Codex 봇은 전체 액세스로 시작하고 같은 대화에서 모드를 바꾸면 다음 실행에 적용한다", async ({ page }, testInfo) => {
+test("Codex 봇은 전체 액세스로 시작하고 같은 대화에서 모드를 바꾸면 다음 실행에 적용한다", async ({ page }) => {
   await ready(page);
   const { chat, input } = await makeBot(page, (dialog) => dialog.getByRole("radio", { name: /Codex/ }).click());
   const mode = chat.getByRole("button", { name: /^봇 모드/ });
@@ -208,7 +208,7 @@ test("Codex 봇은 전체 액세스로 시작하고 같은 대화에서 모드�
       const menu = page.getByRole("dialog", { name: "봇 모드" });
       // Codex는 작업 수준에서 샌드박스 밖의 명령을 한 번씩 물을 수 있어 「승인 요청」도 고를 수 있다.
       await expect(menu.getByRole("radio")).toHaveCount(4);
-      if (index === 1) await page.screenshot({ path: testInfo.outputPath("codex-mode.png") });
+      if (index === 1) await shot(page, "codex-mode");
       await menu.getByRole("radio", { name: new RegExp(`^${label}`) }).click();
     }
     await expect(mode).toHaveText(label);
@@ -230,7 +230,7 @@ test("Codex 봇은 전체 액세스로 시작하고 같은 대화에서 모드�
   await expect(card.locator(".chat-ask-note")).toContainText("샌드박스 밖에서 한 번 실행");
   await expect(card.locator(".chat-ask-left")).toContainText("남은 시간");
   await expect(card.getByRole("button", { name: /늘 허락/ })).toHaveCount(0);
-  await page.screenshot({ path: testInfo.outputPath("codex-approval.png") });
+  await shot(page, "codex-approval");
   await card.getByRole("button", { name: "한 번 허락" }).click();
   await expect(card).toHaveCount(0);
   await expect(answers.last()).toContainText("[결정:accept]", { timeout: 20_000 });
@@ -349,7 +349,7 @@ test("Relay 봇: 화면에서 허락·거절한 대로 돌고, 늘 허락한 명
   expect(errors).toEqual([]);
 });
 
-test("Relay 봇: 전체 액세스에서도 에이전트의 질문이 화면에 뜨고, 선택지·직접 입력·건너뛰기로 답한다", async ({ page }, testInfo) => {
+test("Relay 봇: 전체 액세스에서도 에이전트의 질문이 화면에 뜨고, 선택지·직접 입력·건너뛰기로 답한다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await ready(page);
@@ -373,7 +373,7 @@ test("Relay 봇: 전체 액세스에서도 에이전트의 질문이 화면에 �
   // 물음이 뜨면 답하는 단추까지 화면 안에 보인다(입력창에 가리지 않는다).
   await expect(send).toBeInViewport({ ratio: 1 });
   await card.getByRole("radio", { name: /빨강/ }).check();
-  await page.screenshot({ path: testInfo.outputPath("question-card.png") });
+  await shot(page, "question-card");
   await send.click();
   await expect(card).toHaveCount(0);
   await expect(reply).toContainText("[답:빨강]", { timeout: 20_000 });
@@ -568,7 +568,7 @@ test("Relay 봇: 예약을 만들어 지금 돌리면 답이 예약의 채팅에
   expect(errors).toEqual([]);
 });
 
-test("Antigravity 컨텍스트 정리는 사용량이 없어도 열리고 초안을 유지한다", async ({ page }, testInfo) => {
+test("Antigravity 컨텍스트 정리는 사용량이 없어도 열리고 초안을 유지한다", async ({ page }) => {
   await ready(page);
   const { chat, input } = await makeBot(page, async (dialog) => {
     await dialog.getByRole("radio", { name: /Antigravity/ }).click();
@@ -588,7 +588,7 @@ test("Antigravity 컨텍스트 정리는 사용량이 없어도 열리고 초안
   await expect(page.getByRole("dialog", { name: "컨텍스트 윈도우" })).toContainText("현재 사용량을 확인할 수 없습니다.");
   await expect(compact).toBeEnabled();
   await settled(page.getByRole("dialog", { name: "컨텍스트 윈도우" }));
-  await page.screenshot({ path: testInfo.outputPath("agy-compact.png") });
+  await shot(page, "agy-compact");
   await compact.click();
   await expect(replies.nth(1)).toContainText("컨텍스트 정리 요청을 처리했습니다.", { timeout: 20_000 });
   await expectTyped(input, "남길 초안");
@@ -652,7 +652,7 @@ test("Relay 봇: 에이전트와 그 에이전트의 모델·추론 강도를 �
   expect(errors).toEqual([]);
 });
 
-test("Relay 봇: 입력창에서 추론 강도를 바꾸고, 컨텍스트와 구독 사용량을 본다", async ({ page }, testInfo) => {
+test("Relay 봇: 입력창에서 추론 강도를 바꾸고, 컨텍스트와 구독 사용량을 본다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const effortOf = () => page.evaluate(async () => {
@@ -676,14 +676,14 @@ test("Relay 봇: 입력창에서 추론 강도를 바꾸고, 컨텍스트와 구
   const level = await box(chat.getByRole("button", { name: /^봇 모드/ }));
   expect(Math.abs(level.y + level.height / 2 - (meter.y + meter.height / 2))).toBeLessThanOrEqual(1);
   expect(level.x).toBeLessThan(field.x + 40);
-  await page.screenshot({ path: testInfo.outputPath("composer-foot.png") });
+  await shot(page, "composer-foot");
   await usage.click();
   const card = page.getByRole("dialog", { name: "Claude Code 구독 사용량" });
   await expect(card).toContainText("Max");
   await expect(card.getByRole("meter", { name: "7일 한도" })).toHaveAttribute("aria-valuenow", "92");
   await expect(card).toContainText("에 다시 시작");
   await settled(card);
-  await page.screenshot({ path: testInfo.outputPath("usage.png") });
+  await shot(page, "usage");
   await page.keyboard.press("Escape");
   await expect(card).toHaveCount(0);
 
@@ -707,14 +707,14 @@ test("Relay 봇: 입력창에서 추론 강도를 바꾸고, 컨텍스트와 구
   const context = page.getByRole("dialog", { name: "컨텍스트 윈도우" });
   await expect(context).toContainText("200,000토큰 중 75,000토큰");
   await settled(context);
-  await page.screenshot({ path: testInfo.outputPath("context.png") });
+  await shot(page, "context");
   await context.getByRole("button", { name: "컨텍스트 정리" }).click();
   await expect(answer.nth(1).locator(":scope > .chat-reply .chat-prose")).toHaveText("받은 말: /compact", { timeout: 20_000 });
 
   // 이미 있는 채팅에서도 바꾸고, 봇 설정으로 되돌린다. 새로 고쳐도 남는다.
   await effort.click();
   await settled(page.getByRole("listbox"));
-  await page.screenshot({ path: testInfo.outputPath("effort.png") });
+  await shot(page, "effort");
   await page.getByRole("option", { name: "낮음" }).click();
   await expect.poll(effortOf).toBe("low");
   await page.reload();
@@ -728,11 +728,11 @@ test("Relay 봇: 입력창에서 추론 강도를 바꾸고, 컨텍스트와 구
   await page.setViewportSize({ width: 520, height: 800 });
   await expect(usage).toBeVisible();
   await expect.poll(() => composer.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
-  await page.screenshot({ path: testInfo.outputPath("narrow.png") });
+  await shot(page, "narrow");
   expect(errors).toEqual([]);
 });
 
-test("Relay 봇: 입력창에서 모델을 고르면 그 모델로 답하고, 그 모델이 받는 추론 강도만 고른다", async ({ page }, testInfo) => {
+test("Relay 봇: 입력창에서 모델을 고르면 그 모델로 답하고, 그 모델이 받는 추론 강도만 고른다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const tuneOf = () => page.evaluate(async () => {
@@ -761,7 +761,7 @@ test("Relay 봇: 입력창에서 모델을 고르면 그 모델로 답하고, �
   // 추론 강도를 받지 않는 모델로 바꾸면 고른 강도가 풀리고 고르는 칸이 사라진다.
   await model.click();
   await settled(page.getByRole("listbox"));
-  await page.screenshot({ path: testInfo.outputPath("model.png") });
+  await shot(page, "model");
   await page.getByRole("option", { name: "Haiku Fake" }).click();
   await expect.poll(tuneOf).toEqual(["haiku", null]);
   await expect(effort).toHaveCount(0);
@@ -783,7 +783,7 @@ test("Relay 봇: 입력창에서 모델을 고르면 그 모델로 답하고, �
   await expect.poll(async () => (await input.boundingBox())!.width).toBeGreaterThan(280);
   expect((await model.boundingBox())!.y).toBeGreaterThanOrEqual((await input.boundingBox())!.y + (await input.boundingBox())!.height - 1);
   expect(await field.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
-  await page.screenshot({ path: testInfo.outputPath("phone.png") });
+  await shot(page, "phone");
   expect(errors).toEqual([]);
 });
 
@@ -795,7 +795,7 @@ test("Relay 봇: 구독 사용량을 알 수 없는 에이전트에서는 사용
   await expect(chat.getByRole("button", { name: /구독 사용량/ })).toHaveCount(0);
 });
 
-test("Relay 봇: 대화의 그림을 누르면 크게 보고, Ctrl+휠과 오른쪽 아래 단추로 확대한다", async ({ page }, testInfo) => {
+test("Relay 봇: 대화의 그림을 누르면 크게 보고, Ctrl+휠과 오른쪽 아래 단추로 확대한다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await ready(page);
@@ -848,7 +848,7 @@ test("Relay 봇: 대화의 그림을 누르면 크게 보고, Ctrl+휠과 오른
   const buttons = (await lightbox.getByRole("group", { name: "배율" }).boundingBox())!;
   expect(buttons.x + buttons.width).toBeGreaterThan(viewport.width - 40);
   expect(buttons.y + buttons.height).toBeGreaterThan(viewport.height - 40);
-  await page.screenshot({ path: testInfo.outputPath("lightbox-fit.png") });
+  await shot(page, "lightbox-fit");
 
   // Ctrl+휠: 그림만 커지고 화면 전체의 배율은 그대로다.
   await page.mouse.move(viewport.width / 2, viewport.height / 2);
@@ -857,7 +857,7 @@ test("Relay 봇: 대화의 그림을 누르면 크게 보고, Ctrl+휠과 오른
   await page.keyboard.up("Control");
   await expect.poll(scale).toBeGreaterThan(fit);
   expect(await page.evaluate(() => window.devicePixelRatio)).toBe(1);
-  await page.screenshot({ path: testInfo.outputPath("lightbox-zoomed.png") });
+  await shot(page, "lightbox-zoomed");
 
   // 단추: + 로 키우고 − 로 줄이고, 배율을 누르면 다시 맞춘다.
   const wheeled = await scale();
@@ -922,7 +922,7 @@ async function botWithFolder(page: Page) {
   return { ...made, folder };
 }
 
-test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 뜨고, 골라 보낸다", async ({ page }, testInfo) => {
+test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 뜨고, 골라 보낸다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await ready(page);
@@ -948,7 +948,7 @@ test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 �
   await expect(popover.locator(".chat-complete-section")).toHaveText(["스킬", "MCP 서버", "명령"]);
   await expect(options.first()).toContainText("/배포-점검");
   await expect(options.filter({ hasText: "/clear" })).toHaveCount(0);
-  await page.screenshot({ path: testInfo.outputPath("slash.png") });
+  await shot(page, "slash");
 
   // 종류로 거른다. 초점은 입력 칸에 남는다.
   await popover.getByRole("button", { name: /^MCP/ }).click();
@@ -961,7 +961,7 @@ test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 �
   await input.pressSequentially("회의");
   await expect(options).toHaveCount(1);
   await expect(active).toContainText("/회의록");
-  await page.screenshot({ path: testInfo.outputPath("slash-filter.png") });
+  await shot(page, "slash-filter");
   await input.press("Enter");
   await expectTyped(input, "/회의록 ");
   await expect(popover).toHaveCount(0);
@@ -969,9 +969,9 @@ test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 �
   await input.pressSequentially("오늘 회의를 정리해 주세요");
   await input.press("Enter");
   await expect(chat.locator('.chat-msg[data-role="user"] .chat-token')).toHaveText("/회의록");
-  // 맨 앞의 스킬은 CLI가 스스로 펼치도록 글 맨 앞에 그대로 간다.
+  // 이 봇의 지침이 글 앞에 붙는 차례라 CLI가 맨 앞의 `/`를 알아보지 못한다. 그래서 맨 앞에 쓴 스킬도 부르는 법을 함께 보낸다(3.15.0).
   await expect(replies.first().locator(":scope > .chat-reply .chat-prose")).toContainText("받은 말: /회의록 오늘 회의를 정리해 주세요", { timeout: 20_000 });
-  await expect(replies.first().locator(":scope > .chat-reply .chat-prose")).not.toContainText("[커맨드");
+  await expect(replies.first().locator(":scope > .chat-reply .chat-prose")).toContainText("/회의록: Skill 도구로 「회의록」 스킬을 불러");
 
   // 글 가운데에서도 부른다. 화살표로 고르고, Tab으로도 넣는다. 최근에 쓴 것이 맨 위에 온다.
   await input.fill("이 내용을 ");
@@ -987,7 +987,7 @@ test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 �
   await input.press("Tab");
   await expectTyped(input, "이 내용을 /pdf ");
   await input.pressSequentially("파일로 만들어 주세요");
-  await page.screenshot({ path: testInfo.outputPath("slash-token.png") });
+  await shot(page, "slash-token");
   await input.press("Enter");
   await expect(replies.nth(1).locator(":scope > .chat-reply .chat-prose")).toContainText("/pdf: Skill 도구로 「pdf」 스킬을 불러", { timeout: 20_000 });
 
@@ -1033,11 +1033,11 @@ test("Relay 봇: `/`를 치면 스킬·MCP 서버·명령이 입력창 위에 �
   expect(narrow.x).toBeGreaterThanOrEqual(0);
   expect(narrow.x + narrow.width).toBeLessThanOrEqual(390);
   expect(narrow.y).toBeGreaterThanOrEqual(0);
-  await page.screenshot({ path: testInfo.outputPath("slash-phone.png") });
+  await shot(page, "slash-phone");
   expect(errors).toEqual([]);
 });
 
-test("Relay 봇: `@`를 치면 작업 폴더의 파일과 폴더를 찾아 붙인다", async ({ page }, testInfo) => {
+test("Relay 봇: `@`를 치면 작업 폴더의 파일과 폴더를 찾아 붙인다", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const { chat, input, folder } = await botWithFolder(page);
@@ -1053,7 +1053,7 @@ test("Relay 봇: `@`를 치면 작업 폴더의 파일과 폴더를 찾아 붙�
   expect((await options.allTextContents()).slice(0, 5)).toEqual(["회의 자료", "docs", "src", "package.json", "README.md"]);
   await expect(popover.locator(".chat-complete-where")).toHaveText(folder);
   await settled(popover);
-  await page.screenshot({ path: testInfo.outputPath("at.png") });
+  await shot(page, "at");
 
   // 이름으로 찾아 고르면 글에 상대 경로가 들어가고 첨부로도 붙는다.
   await input.pressSequentially("chatwin");
@@ -1075,7 +1075,7 @@ test("Relay 봇: `@`를 치면 작업 폴더의 파일과 폴더를 찾아 붙�
   await expect(options.first()).toContainText("이 폴더 붙이기");
   await expect(options).toHaveText([/이 폴더 붙이기/, /components/, /chat-complete\.tsx/, /chat-window\.tsx/, /styles\.css/]);
   await settled(popover);
-  await page.screenshot({ path: testInfo.outputPath("at-folder.png") });
+  await shot(page, "at-folder");
   await input.press("Enter");
   await expectTyped(input, "chat-window.tsx 와 web ");
   await expect(paths.last()).toHaveAttribute("data-kind", "directory");
@@ -1094,7 +1094,7 @@ test("Relay 봇: `@`를 치면 작업 폴더의 파일과 폴더를 찾아 붙�
   await input.press("Enter");
   await expectTyped(input, "12월 회의록.docx ");
   await input.pressSequentially("을 요약해 주세요");
-  await page.screenshot({ path: testInfo.outputPath("at-token.png") });
+  await shot(page, "at-token");
   await input.press("Enter");
   const answer = chat.locator('.chat-msg[data-role="assistant"]').first();
   await expect(answer.locator(":scope > .chat-reply .chat-prose")).toContainText(path.join(folder, "회의 자료", "12월 회의록.docx"), { timeout: 20_000 });

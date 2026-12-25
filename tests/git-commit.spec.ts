@@ -1,9 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { shot } from "./chat-helpers";
-import { count, edited, git, many, open, picked, row, sample, win } from "./git-helpers";
-import { useRelayServer } from "./web-helpers";
+import { backTo, count, edited, git, many, open, picked, row, sample, win } from "./git-helpers";
+import { shot, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -102,7 +101,7 @@ test("훅이 막으면 쓴 글이 남고 까닭이 보인다. 앞 커밋 고치�
   await expect(text(page)).toHaveValue("처음\n\n고쳐 쓴 글");
   // 고치려던 커밋 위에 다른 곳에서 커밋했다. 채워 준 글을 두면 새 커밋에 앞 커밋의 글이 붙는다.
   git(root, "commit", "-q", "--allow-empty", "-m", "밖에서 커밋");
-  await expect(page.locator(`${win} .git-write`)).toContainText("지금 커밋이 바뀌어 「앞 커밋 고치기」를 껐습니다.");
+  await backTo(page, (soon) => expect(page.locator(`${win} .git-write`)).toContainText("지금 커밋이 바뀌어 「앞 커밋 고치기」를 껐습니다.", soon));
   await expect(amend).not.toBeChecked();
   await expect(text(page)).toHaveValue("");
   await shot(page, "amend-dropped");
@@ -120,7 +119,7 @@ test("줄을 고른 뒤 파일이 바뀌면 고른 것을 풀고 알린다. 글�
   await expect(page.locator(".titlebar-icons [data-spinning]")).toHaveCount(0);
   await expect(box(page, "src/many.ts")).toHaveJSProperty("indeterminate", true);
   put("src/many.ts", `// 맨 위에 넣은 줄\n${many(edited)}`);
-  await expect(toast(page)).toHaveText("파일이 바뀌어 줄 선택을 풀고 커밋에서 뺐습니다: many.ts");
+  await backTo(page, (soon) => expect(toast(page)).toHaveText("파일이 바뀌어 줄 선택을 풀고 커밋에서 뺐습니다: many.ts", soon));
   await expect(count(page)).toHaveText("변경 16곳");
   await expect(inside(page).first()).toHaveAttribute("aria-checked", "false");
   await expect(box(page, "src/many.ts")).not.toBeChecked();

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect, type Locator, type Page } from "@playwright/test";
-import { cli, env, grantClipboard, ready, realClipboard, useRelayServer } from "./web-helpers";
+import { cli, env, grantClipboard, ready, realClipboard, shot, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -752,8 +752,7 @@ test("메모 창: 모든 메모를 JSON 파일로 내보내고, 다른 PC에서 
     await expect(page.getByRole("menuitem", { name: "모든 메모 내보내기" })).toBeVisible();
   };
   await menu();
-  await page.waitForTimeout(250);
-  await page.screenshot({ path: test.info().outputPath("notes-transfer-menu.png") });
+  await shot(page, "notes-transfer-menu");
   const download = page.waitForEvent("download");
   await page.getByRole("menuitem", { name: "모든 메모 내보내기" }).click();
   const file = await download;
@@ -778,7 +777,7 @@ test("메모 창: 모든 메모를 JSON 파일로 내보내고, 다른 PC에서 
   await expect(item(page, "다른 PC 메모")).toBeVisible();
   await item(page, "주간 회의").click();
   await expect(page.getByLabel("본문", { exact: true })).toContainText("다른 PC에서 고친 본문");
-  await page.screenshot({ path: test.info().outputPath("notes-import.png") });
+  await shot(page, "notes-import");
 
   // 같은 파일을 다시 가져오면 바뀌는 것이 없다. 형식이 틀린 파일은 아무것도 바꾸지 않고 이유를 알린다.
   await page.locator("#notes-import-file").setInputFiles({ name: "again.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(changed)) });
@@ -787,7 +786,7 @@ test("메모 창: 모든 메모를 JSON 파일로 내보내고, 다른 PC에서 
   await expect(notes.locator(".notes-undo[data-tone=error]")).toContainText("가져오지 못했습니다: Relay에서 내보낸 메모 파일이 아닙니다.");
   await page.locator("#notes-import-file").setInputFiles({ name: "memo.txt", mimeType: "text/plain", buffer: Buffer.from("그냥 글") });
   await expect(notes.locator(".notes-undo[data-tone=error]")).toContainText("JSON 파일이 아닙니다");
-  await page.screenshot({ path: test.info().outputPath("notes-import-error.png") });
+  await shot(page, "notes-import-error");
   expect((await saved(page)).items).toHaveLength(5);
 });
 
@@ -843,7 +842,7 @@ test("메모 창: 좁은 화면에서는 목록과 내용을 번갈아 보인다
   await notes.getByRole("button", { name: "목록", exact: true }).click();
   await expect(notes.locator(".notes-sidebar")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: test.info().outputPath("notes-mobile.png") });
+  await shot(page, "notes-mobile");
 });
 
 test("메모 창: 새 창으로 열면 메모만 담은 별도 창이 뜨고, 고친 내용·테마가 바탕화면 창과 바로 맞으며 다시 누르면 그 창을 앞으로 가져온다", async ({ page, context }) => {
@@ -942,7 +941,7 @@ test("Dock: 메모 아이콘을 우클릭하면 Relay 안에서 열기·새 창�
   expect(await gap()).toBeLessThan(24);
   const [menuBox, iconBox] = [await menu.boundingBox(), await icon.boundingBox()];
   expect(Math.abs(menuBox!.x + menuBox!.width / 2 - (iconBox!.x + iconBox!.width / 2))).toBeLessThan(menuBox!.width / 2);
-  await page.screenshot({ path: test.info().outputPath("dock-menu.png"), clip: { x: iconBox!.x - 240, y: menuBox!.y - 40, width: 560, height: iconBox!.y + iconBox!.height - menuBox!.y + 60 } });
+  await shot(page, "dock-menu", { clip: { x: iconBox!.x - 240, y: menuBox!.y - 40, width: 560, height: iconBox!.y + iconBox!.height - menuBox!.y + 60 } });
   await menu.getByRole("menuitem", { name: "Relay 안에서 열기" }).click();
   await expect(menu).toHaveCount(0);
   await expect(notes).toBeVisible();
@@ -994,7 +993,7 @@ test("메모 창: 서버에 저장하지 못하면 내용 아래쪽 띠로 알�
   expect(band!.y).toBeGreaterThan(bar!.y + bar!.height);
   expect(Math.abs(band!.y - footer!.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(band!.height - footer!.height)).toBeLessThanOrEqual(1);
-  await page.screenshot({ path: test.info().outputPath("notes-status-bottom.png") });
+  await shot(page, "notes-status-bottom");
 
   await page.unroute("**/api/v1/notes");
   await expect(status).toHaveCount(0, { timeout: 15000 });
@@ -1024,63 +1023,6 @@ test("메모 창: 서버가 끊긴 동안 고친 창을 차례로 닫아도, 고
   await ready(page);
   await expect.poll(body).toContain("별도 창에서 씀");
   await expect.poll(() => page.evaluate(() => localStorage.getItem("relay-notes-pending-v1"))).toBeNull();
-});
-
-test("감사용 스크린샷: 별도 메모 창 다크·라이트", async ({ page }) => {
-  await seed(page, SAMPLE, { expanded: ["f-work", "f-meet", "f-idea"], selected: "n-weekly" });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  const opening = page.waitForEvent("popup");
-  await page.locator(win("notes")).getByRole("button", { name: "새 창으로 열기" }).click();
-  const popup = await opening;
-  await popup.setViewportSize({ width: 1100, height: 720 });
-  await expect(popup.locator(win("notes")).locator("#note-title")).toHaveValue("주간 회의");
-  await popup.waitForTimeout(500);
-  await popup.screenshot({ path: test.info().outputPath("notes-popout-dark.png") });
-  await page.getByRole("button", { name: "라이트 모드로 전환" }).click();
-  await expect(popup.locator("html")).toHaveClass(/\blight\b/);
-  await popup.waitForTimeout(500);
-  await popup.screenshot({ path: test.info().outputPath("notes-popout-light.png") });
-  await popup.setViewportSize({ width: 520, height: 720 });
-  await popup.waitForTimeout(300);
-  await popup.screenshot({ path: test.info().outputPath("notes-popout-narrow.png") });
-});
-
-test("감사용 스크린샷: 메모 창 다크·라이트", async ({ page }) => {
-  await seed(page, SAMPLE, { expanded: ["f-work", "f-meet", "f-idea"], selected: "n-weekly" });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.locator(win("notes")).locator(".titlebar").dblclick({ position: { x: 200, y: 20 } });
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: test.info().outputPath("notes-dark.png") });
-  await item(page, "업무").click();
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: test.info().outputPath("notes-folder-dark.png") });
-  await page.getByRole("button", { name: "라이트 모드로 전환" }).click();
-  await item(page, "주간 회의").click();
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: test.info().outputPath("notes-light.png") });
-  await item(page, "회의").click({ button: "right" });
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: test.info().outputPath("notes-menu-light.png") });
-  await page.keyboard.press("Escape");
-  // 보통 크기 창: 사이드바 유리 너머로 바탕화면이 비친다.
-  await page.locator(win("notes")).locator(".titlebar").dblclick({ position: { x: 200, y: 20 } });
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: test.info().outputPath("notes-window-light.png") });
-});
-
-test("감사용 스크린샷: 서식 편집기와 Markdown 원문", async ({ page }) => {
-  const body = "## 이번 주 목표\n\n**Relay 메모장**을 Markdown으로 바꾸고 *서식 도구*를 붙인다. `getMarkdown()`으로 저장.\n\n- 폴더 트리 정리\n- 끌어서 옮기기\n  - 하위 항목\n\n1. 첫째\n2. 둘째\n\n- [x] 서식 도구\n- [ ] 원문 보기\n\n> 인용문은 이렇게 보인다.\n\n```ts\nconst editor = useEditor({ extensions });\n```\n\n| 항목 | 상태 |\n| --- | --- |\n| 굵게 | 완료 |\n| 링크 | [문서](https://tiptap.dev) |";
-  await seed(page, [{ id: "n", kind: "note", parentId: null, title: "주간 회의", body }], { selected: "n" });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.locator(win("notes")).locator(".titlebar").dblclick({ position: { x: 200, y: 20 } });
-  await page.waitForTimeout(400);
-  await page.screenshot({ path: test.info().outputPath("notes-rich-dark.png") });
-  await page.getByRole("button", { name: "라이트 모드로 전환" }).click();
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: test.info().outputPath("notes-rich-light.png") });
-  await page.getByRole("button", { name: "Markdown", exact: true }).click();
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: test.info().outputPath("notes-source-light.png") });
 });
 
 /** 캔버스로 그린 PNG를 실제 클립보드에 넣는다. 색이 다르면 다른 그림(다른 id)이다. */
@@ -1548,7 +1490,7 @@ test("메모 창: Ctrl+F로 긴 본문 안에서 찾고, 결과 사이를 옮기
   expect((await current.allTextContents()).join("")).toBe("목표 지점");
   await expect(notes.locator(".note-prose .note-find-match")).toHaveCount(4);
   expect(await shownInScroll(current.first())).toBe(true);
-  await page.screenshot({ path: test.info().outputPath("note-find-rich.png") });
+  await shot(page, "note-find-rich");
 
   // Enter는 다음, Shift+Enter는 이전 결과로 가며, 결과가 보이도록 본문만 굴린다.
   await page.keyboard.press("Enter");
@@ -1640,7 +1582,7 @@ test("메모 창: Markdown 보기에서도 원문 칸 안에서 찾고, 칠한 �
   expect(mirrorBox).toEqual(sourceBox);
   const heights = await source.evaluate((element) => [element.scrollHeight, element.previousElementSibling!.scrollHeight]);
   expect(Math.abs(heights[0]! - heights[1]!)).toBeLessThanOrEqual(1);
-  await page.screenshot({ path: test.info().outputPath("note-find-source.png") });
+  await shot(page, "note-find-source");
 
   await page.keyboard.press("Enter");
   await expect(findCount(page)).toHaveText("2/3");
@@ -1697,7 +1639,7 @@ test("메모 창: 여러 메모를 탭으로 열어 오가고, 끌어서 순서�
   await item(page, "업무").click();
   await expect(notes.locator(".folder-head h3")).toHaveText("업무");
   await expect(tabBar(page).locator('[aria-selected="true"]')).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath("note-tabs.png") });
+  await shot(page, "note-tabs");
 
   // 끌어서 순서를 바꾼다(탭의 왼쪽 반에 놓으면 그 앞).
   await tab(page, "회고").dragTo(tab(page, "주간 회의"), { targetPosition: { x: 6, y: 12 } });
@@ -1764,7 +1706,7 @@ test("메모 창: 목록을 모두 접고, 탭을 바꿔도 목록은 접힌 채
   await expect(item(page, "보관")).toHaveAttribute("aria-expanded", "true");
   await expect(item(page, "업무")).toHaveAttribute("aria-expanded", "false");
   await expect(rows).toHaveCount(64);
-  await page.screenshot({ path: test.info().outputPath("note-locate.png") });
+  await shot(page, "note-locate");
   // 거듭 눌러도 행 바탕색은 그대로이고(위에 얹는 층만 깜박인다) 깜박임이 끝나면 층을 걷는다.
   // 예전에는 바탕색을 트윈해 깜박이는 도중의 색에서 다시 시작하며 서로 다른 색 형식을 섞어 진한 초록이 남았다.
   const located = notes.locator("#notes-row-a60 > .tree-row");

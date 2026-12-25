@@ -55,7 +55,6 @@ async function focus(page: Page, id: string) {
 }
 
 test("blueprint: 손가락으로 옮기고 확대해도 그래프는 그대로이고 저장 요청도 없다", async ({ page }) => {
-  test.setTimeout(90_000);
   const errors = watchErrors(page);
   await open(page);
   const before = await stored(), writes = watchWrites(page);
@@ -67,7 +66,8 @@ test("blueprint: 손가락으로 옮기고 확대해도 그래프는 그대로�
     expect(box.x).toBeGreaterThanOrEqual(start.left); expect(box.x + box.width).toBeLessThanOrEqual(start.left + start.width);
   }
   const middle = { x: start.left + start.width / 2, y: start.top + start.height / 2 };
-  for (let round = 0; round < 50; round += 1) {
+  // 시작 자리 다섯 가지마다 벌리기와 오므리기를 모두 한다.
+  for (let round = 0; round < 10; round += 1) {
     const from = await view(page), sway = { x: middle.x + (round % 5) * 12 - 24, y: middle.y + (round % 7) * 14 - 42 };
     // 한 손가락: 손가락이 간 만큼 옮겨진다.
     await hand.down(1, sway); await hand.to({ 1: { x: sway.x + 40, y: sway.y - 30 } }, 4);

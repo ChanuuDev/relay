@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { api, finished, shot, useFakeAgents } from "./chat-helpers";
+import { api, finished, useFakeAgents } from "./chat-helpers";
 import { appView, fingers, goApp, left, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
-import { env, ready } from "./web-helpers";
+import { env, ready, shot } from "./web-helpers";
 
 /* 모바일 화면(src/web/mobile)의 껍데기: 양쪽 패널, 앱 전환과 뒤로 가기, 앱을 오가는 동선, 설정. 앱마다의 동작은 mobile-apps.spec.ts에 있다. */
 

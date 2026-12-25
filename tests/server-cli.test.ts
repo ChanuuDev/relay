@@ -15,4 +15,5 @@ test("Ubuntu 토큰 CLI의 설치·인자 보존·입력 오류·Docker 실패�
   expect(result.stderr.toString()).toBe("");
   expect(result.exitCode).toBe(0);
   expect(result.stdout.toString()).toContain("기존 명령 보존 통과");
-});
+  // Windows의 sh는 명령마다 프로세스를 새로 만들어 한가한 PC에서도 10초쯤 걸린다.
+}, 60_000);

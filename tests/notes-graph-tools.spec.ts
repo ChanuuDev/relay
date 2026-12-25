@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { clipboardText, grantClipboard, record, useRelayServer } from "./web-helpers";
+import { clipboardText, grantClipboard, record, shot, useRelayServer } from "./web-helpers";
 import { GRAPH_KEY, SAMPLE, graph, openGraph, pointOf, seed, settled, win } from "./graph-helpers";
 
 useRelayServer();
@@ -73,7 +73,7 @@ test("메모 그래프 도구: 발견 패널이 제안 연결·중심 메모·�
   await settled(page);
   const box = (await panel.boundingBox())!;
   for (const id of ["n-weekly", "n-retro", "n-relay"]) expect((await pointOf(page, id))!.x).toBeGreaterThan(box.x + box.width);
-  await page.screenshot({ path: test.info().outputPath("tools-insight-dark.png") });
+  await shot(page, "tools-insight-dark");
 
   // 회고 본문에는 「주간 회의」 제목이 나오지만 링크가 아니다: 가장 앞선 제안이고, 잇기를 누르면 본문 끝에 링크가 적힌다.
   const first = panel.locator(".graph-suggest li").first();
@@ -116,7 +116,7 @@ test("메모 그래프 도구: 에이전트 맥락이 질의와 중심 메모로
   await expect(panel.locator(".graph-meter-text")).toContainText("/ 4,000 토큰");
   await expect(panel).not.toContainText("장보기");
   await settled(page);
-  await page.screenshot({ path: test.info().outputPath("tools-context-dark.png") });
+  await shot(page, "tools-context-dark");
   await panel.getByRole("button", { name: "참조 줄 복사" }).click();
   expect(await clipboardText(page)).toBe("Relay 그래프 맥락을 참조해 주세요. 질의: 서버 배포");
   await expect(panel.locator(".graph-context-status")).toHaveText("참조 줄을 복사했습니다. AI 에이전트에 붙여 넣으세요.");
@@ -192,7 +192,7 @@ test("메모 그래프 도구: 경로가 두 점 사이의 길을 그리고, 연
   expect(await steps.count()).toBeGreaterThanOrEqual(2);
   await expect(panel.locator(".graph-path-edge").first()).toHaveText(/링크|언급|비슷함|태그|폴더/);
   await settled(page);
-  await page.screenshot({ path: test.info().outputPath("tools-path-dark.png") });
+  await shot(page, "tools-path-dark");
   await panel.getByRole("button", { name: "처음과 끝 바꾸기" }).click();
   await expect(steps.first()).toContainText("서버 배포 절차");
   // 이어지지 않는 두 점.
@@ -246,7 +246,7 @@ test("메모 그래프 도구: 메모와 이어진 작업 세션이 육각형 �
   await expect(card.locator(".graph-card-meta")).toContainText("claude-code");
   await expect(card.locator(".graph-card-preview")).toContainText("서버 배포 순서를 스크립트로");
   await expect(card.locator(".graph-card-links")).toContainText("주간 회의");
-  await page.screenshot({ path: test.info().outputPath("tools-session-dark.png") });
+  await shot(page, "tools-session-dark");
 
   // 맥락 묶음에 세션이 따라온다.
   await notes.getByRole("button", { name: "에이전트 맥락" }).click();
@@ -284,7 +284,7 @@ test("메모 그래프 도구: 주제로 색 나누기, 시간 흐름 재생, �
   expect(await chips.count()).toBeGreaterThanOrEqual(2);
   await expect(notes.locator(".graph-chip[data-kind='folder']")).toHaveCount(0);
   await settled(page);
-  await page.screenshot({ path: test.info().outputPath("tools-topic-color-dark.png") });
+  await shot(page, "tools-topic-color-dark");
   expect(JSON.parse(await page.evaluate((key) => localStorage.getItem(key) ?? "{}", GRAPH_KEY))).toMatchObject({ colorBy: "topic" });
 
   // 재생: 만든 순서대로 다시 나타나고, 끝나면 모든 점이 돌아온다.
@@ -294,8 +294,7 @@ test("메모 그래프 도구: 주제로 색 나누기, 시간 흐름 재생, �
   await page.keyboard.press("r");
   await expect(graph(page)).toHaveAttribute("data-replaying", "");
   await expect(notes.getByRole("button", { name: "시간 흐름 재생" })).toBeDisabled();
-  await page.waitForTimeout(900);
-  await page.screenshot({ path: test.info().outputPath("tools-replay-dark.png") });
+  await shot(page, "tools-replay-dark");
   await expect(graph(page)).not.toHaveAttribute("data-replaying", "", { timeout: 20000 });
   await settled(page);
   expect(await page.evaluate(() => (document.querySelector(".notes-graph") as HTMLElement & { relayGraph: { visibleIds: () => string[] } }).relayGraph.visibleIds().length)).toBe(before);
@@ -313,7 +312,7 @@ test("메모 그래프 도구: 주제로 색 나누기, 시간 흐름 재생, �
   expect(mini).toMatchObject({ w: 222, h: 150 });
   expect(mini.x).toBeLessThan(stageArea.width / 4);
   expect(mini.y + mini.h).toBeGreaterThan(stageArea.height - 90);
-  await page.screenshot({ path: test.info().outputPath("tools-minimap-dark.png") });
+  await shot(page, "tools-minimap-dark");
   await page.keyboard.press("0");
   await expect.poll(miniShown).toBe(false);
 
@@ -333,7 +332,7 @@ test("메모 그래프 도구: 주제로 색 나누기, 시간 흐름 재생, �
   await stage.focus();
   await page.keyboard.press("i");
   await settled(page);
-  await page.screenshot({ path: test.info().outputPath("tools-insight-light.png") });
+  await shot(page, "tools-insight-light");
   await page.setViewportSize({ width: 430, height: 820 });
   const panel = notes.getByRole("complementary", { name: "발견" });
   await expect(panel).toBeVisible();
@@ -343,6 +342,6 @@ test("메모 그래프 도구: 주제로 색 나누기, 시간 흐름 재생, �
   const rail = (await notes.locator(".graph-rail").boundingBox())!;
   expect(rail.width).toBeGreaterThan(rail.height);
   await settled(page);
-  await page.screenshot({ path: test.info().outputPath("tools-mobile.png") });
+  await shot(page, "tools-mobile");
   expect(errors).toEqual([]);
 });

@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { api, seedBotProfile, shot, useFakeAgents } from "./chat-helpers";
-import { binary, cli, env, ready, spawnEnv } from "./web-helpers";
+import { api, seedBotProfile, useFakeAgents } from "./chat-helpers";
+import { binary, cli, env, ready, shot, spawnEnv } from "./web-helpers";
 
 // Messenger: 매니저와 참여 봇이 한 방에서 안건을 처리한다. 저장소는 메모리 PGlite를 쓰는 진짜 데이터 서비스이고 에이전트 CLI만 가짜다.
 useFakeAgents();
@@ -38,7 +38,11 @@ const makeRoom = (page: Page, name: string, spaceId: string | null, host: Bot, b
 async function settled(page: Page, id: string) {
   for (const deadline = Date.now() + 25_000; ; ) {
     const detail = await detailOf(id);
-    if (detail.room.state !== "working") return detail;
+    if (detail.room.state !== "working") {
+      // 화면도 끝난 것을 알 때까지 본다. 그 전에 쓰기 시작한 글은 쓰는 도중에 받을 봇이 바뀐 것이 되어 보내기가 잠긴다.
+      await expect(page.locator('.window[data-window="messenger"] .msgr-stop')).toHaveCount(0);
+      return detail;
+    }
     if (Date.now() > deadline) throw new Error(`답이 끝나지 않았습니다: ${JSON.stringify(detail.messages.at(-1))}`);
     await page.waitForTimeout(80);
   }

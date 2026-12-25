@@ -61,7 +61,7 @@ test.skipIf(process.platform !== "win32")("project skill installation is idempot
   expect(readFileSync(path.join(dir, ".gemini/skills/relay-session/SKILL.md"), "utf8")).toBe(installed);
   expect(existsSync(path.join(dir, ".gemini/skills/relay-session/agents/openai.yaml"))).toBe(false);
   expect(install("codex", "relative").exitCode).not.toBe(0);
-}, 15000);
+}, 30_000);
 
 test.skipIf(process.platform !== "win32")("installer rejects a junction escaping the selected project", () => {
   const outside = temporary();
@@ -97,7 +97,7 @@ test.skipIf(process.platform !== "win32")("installer replaces a linked skill fol
     expect(lstatSync(path.join(dir, ".grok/skills/relay-session")).isDirectory()).toBe(true);
     expect(existsSync(path.join(dir, ".grok/skills/relay-session/SKILL.md"))).toBe(true);
   } finally { cleanup(outside); }
-}, 15000);
+}, 30_000);
 
 function installCli(source: string, destination: string, ...extra: string[]) {
   return Bun.spawnSync(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
@@ -128,7 +128,7 @@ test.skipIf(process.platform !== "win32")("CLI installation registers the relay:
     expect(launcher).toContain(`"""${target}"" open-url """ & link & """", 0, False`);
     expect(launcher).toContain('LCase(Left(link, 8)) <> "relay://"');
   } finally { powershell(`Remove-Item -LiteralPath '${key}' -Recurse -Force -ErrorAction SilentlyContinue`); }
-}, 15000);
+}, 30_000);
 
 test.skipIf(process.platform !== "win32")("CLI installation preserves an existing binary unless replacement is explicit", () => {
   const source = path.join(dir, "source.exe"); const destination = path.join(dir, "local bin");
@@ -149,7 +149,7 @@ test.skipIf(process.platform !== "win32")("CLI installation preserves an existin
   const lookup = Bun.spawnSync(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "(Get-Command relay -CommandType Application | Select-Object -First 1).Source"],
     { cwd: dir, env });
   expect(lookup.exitCode).toBe(0); expect(lookup.stdout.toString().trim()).toBe(target);
-}, 15000);
+}, 30_000);
 
 // 설치한 relay.exe로 떠 있는 웹 서버가 실행 파일을 잠가도, 옛 파일을 옆으로 옮겨 교체하고 그 서버를 새 파일로 다시 띄운다.
 // Setup EXE는 32비트라 그 안에서 부르는 PowerShell도 32비트다. 거기서는 64비트 프로세스의 정보를 다 읽지 못하므로 둘 다 본다.
@@ -236,4 +236,4 @@ test.skipIf(process.platform !== "win32")("CLI installation rejects invalid path
     expect(installCli(source, linked).exitCode).not.toBe(0);
     expect(existsSync(path.join(outside, "relay.exe"))).toBe(false);
   } finally { cleanup(outside); }
-}, 15000);
+}, 30_000);

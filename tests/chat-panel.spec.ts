@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { useFakeAgents } from "./chat-helpers";
 import { seedChat } from "./mobile-helpers";
-import { chatPanel, env } from "./web-helpers";
+import { chatPanel, env, shot } from "./web-helpers";
 
 /* 채팅 왼쪽 패널: 대화를 읽을 때는 접혀 있고, 제목 왼쪽의 단추로 펼친다. 좁은 창에서는 대화 위로 나오는 서랍이다. */
 
@@ -11,7 +11,6 @@ useFakeAgents();
 
 const list = (page: Page) => page.locator(".chat-sidebar");
 const button = (page: Page) => page.locator(".chat-panel-button");
-const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 const width = (page: Page, selector: string) => page.locator(selector).evaluate((element) => Math.round(element.getBoundingClientRect().width));
 /** 미끄러지는 동안(0.26초)이 끝나기를 기다린다. */
 const still = (page: Page) => expect(page.locator(".chat-layout")).not.toHaveAttribute("data-moving", "");

@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { api, finished, shot, useFakeAgents } from "./chat-helpers";
+import { api, finished, useFakeAgents } from "./chat-helpers";
 import { appView, dateKey, goApp, left, openLeft, openMobile, openRight, overflow, phone, right, seed, seedChat, watchErrors } from "./mobile-helpers";
-import { grantClipboard } from "./web-helpers";
+import { grantClipboard, shot } from "./web-helpers";
 
 /* 모바일 화면에서 앱마다 하는 일. 데스크톱과 같은 저장소와 API를 쓰므로, 손가락으로 한 일이 서버에 똑같이 남는지를 본다.
    시험 이름의 머리말(chat:·notes: …)은 기능 대응표(tests/mobile-parity.ts)의 시험 ID다. */

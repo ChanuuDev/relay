@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
-import { api, officeCrew, shot, useFakeAgents } from "./chat-helpers";
-import { cli, ready, record } from "./web-helpers";
+import { api, officeCrew, useFakeAgents } from "./chat-helpers";
+import { cli, ready, record, shot } from "./web-helpers";
 import { buildingOf } from "../src/web/lib/office/buildings";
 import { cellCenter, seatNode } from "../src/web/lib/office/layout";
 
@@ -22,7 +22,6 @@ const painted = (page: Page) => win(page).locator(".office-canvas").evaluate((ca
 });
 
 test("사무실: 봇마다 캐릭터와 자기 책상이 있고, 고르면 대화방·채팅마다 하는 일이 보이며, 세션은 다루지 않는다", async ({ page }) => {
-  test.setTimeout(90_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
@@ -136,11 +135,14 @@ test("사무실: 봇마다 캐릭터와 자기 책상이 있고, 고르면 대�
   const screen = (x: number, y: number) => ({ x: area!.x + (area!.width - width * fitScale) / 2 + x * fitScale, y: area!.y + (area!.height - height * fitScale) / 2 + y * fitScale });
   const free = night.zones.working.seats.find((seat) => seat.cell && !seat.stand && !seat.lounge && !Object.values(seats).includes(seatNode(seat.id)))!;
   const floor = cellCenter(night.grid!, free.cell![0], free.cell![1]);
-  // 이름표는 발밑에 달리므로 그 위 몸통을 잡는다.
-  const tag = await win(page).locator(`.office-name[data-name="${crew.dev.id}"]`).boundingBox();
-  const start = { x: tag!.x + tag!.width / 2, y: tag!.y - 33 };
-  await page.mouse.move(start.x, start.y);
-  await expect(win(page).locator(".office-stage")).toHaveAttribute("data-hovering", "");
+  // 이름표는 발밑에 달리므로 그 위 몸통을 잡는다. 배율을 되돌린 것이 이름표에는 다음 프레임에야 따라오므로, 실제로 닿을 때까지 다시 잰다.
+  const start = { x: 0, y: 0 };
+  await expect(async () => {
+    const tag = (await win(page).locator(`.office-name[data-name="${crew.dev.id}"]`).boundingBox())!;
+    Object.assign(start, { x: tag.x + tag.width / 2, y: tag.y - 33 });
+    await page.mouse.move(start.x, start.y);
+    await expect(win(page).locator(".office-stage")).toHaveAttribute("data-hovering", "", { timeout: 500 });
+  }).toPass();
   await page.mouse.down();
   // 잡은 손에서 발밑 바닥까지 56px(옷깃 30 + 들린 높이 26)이다.
   const target = screen(floor[0], floor[1] - 56);

@@ -518,7 +518,7 @@ describe("답마다 바뀐 파일", () => {
   afterAll(cleanUp);
   const record = (run: BotRun, ...rest: string[]) => path.join(turnsDirectory(botsDirectory), run.id, ...rest);
   /** 실행기를 새로 띄운다. 서버가 다시 뜬 것과 같다. */
-  const boot = async () => { await chat.settled(); chat.close(); runner.close(); build({ turns: new TurnWatch(SLOW) }); };
+  const boot = async () => { await chat.settled(); chat.close(); runner.close(); build({ countMs: SLOW, turns: new TurnWatch(SLOW) }); };
   /** 가짜 에이전트(`#edit`)에게 고칠 것을 놓아 준다. 차례를 시작할 때의 모습을 다 남긴 뒤에 고치게 한다. */
   const edit = async (id: string, repo: string, files: Record<string, string | null>) => {
     const order = path.join(repo, ".git/fake-edit.json");

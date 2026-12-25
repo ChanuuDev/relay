@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { APPS, type AppId } from "../src/web/lib/app-config";
-import { cli, env, ready, record, useRelayServer } from "./web-helpers";
+import { cli, env, ready, record, shot, useRelayServer } from "./web-helpers";
 
 useRelayServer();
 
@@ -75,6 +75,16 @@ const collisions = (page: Page) => page.locator(".titlebar").evaluate((bar) => {
   if (document.documentElement.scrollWidth > window.innerWidth) found.push("가로로 넘침");
   return found;
 });
+/** 폭을 바꾸면 앱도 제목 표시줄의 자리를 다시 맞추므로, 그 뒤에 조작 버튼을 얹고 잰다. 바꾸는 사이에 겹쳐 보인 것은 다시 재고, 남아 있는 것만 돌려준다. */
+async function crowded(page: Page, width: number, height: number, wait: number) {
+  await page.setViewportSize({ width, height });
+  for (let attempt = 0; ; attempt++) {
+    await page.waitForTimeout(attempt ? 300 : wait);
+    await overlayTitlebar(page);
+    const found = await collisions(page);
+    if (!found.length || attempt === 2) return found;
+  }
+}
 
 test("앱 창: 16개 앱이 저마다 창 하나를 채우고, 가장 작은 크기에서도 상단바가 넘치지 않는다", async ({ page }) => {
   test.setTimeout(180_000);
@@ -96,21 +106,14 @@ test("앱 창: 16개 앱이 저마다 창 하나를 채우고, 가장 작은 크
     if (id === "blueprint") await view.getByRole("button", { name: "첫 설계도 만들기" }).click();
     const bad: string[] = [];
     for (const [name, width, height] of [["", size.w, size.h], ["-min", min.w, min.h]] as const) {
-      await page.setViewportSize({ width, height });
-      await page.waitForTimeout(200);
-      await overlayTitlebar(page);
-      await page.waitForTimeout(300);
-      await page.screenshot({ path: test.info().outputPath(`${id}${name}.png`) });
-      bad.push(...(await collisions(page)).map((what) => `${id}${name}: ${what}`));
+      bad.push(...(await crowded(page, width, height, 400)).map((what) => `${id}${name}: ${what}`));
+      await shot(page, `${id}${name}`);
     }
     // 블루프린트의 상단바는 폭에 따라 단추 글자·분량·탭 그림을 접는다. 접히는 폭마다, 세 화면 모두에서 확인한다.
     if (id === "blueprint") for (const tab of ["수신함", "봇 목록", "캔버스"]) {
       await view.getByRole("tab", { name: tab }).click();
       for (let width = min.w; width <= 1800; width += 40) {
-        await page.setViewportSize({ width, height: 600 });
-        await page.waitForTimeout(40);
-        await overlayTitlebar(page);
-        bad.push(...(await collisions(page)).map((what) => `${id} ${tab} ${width}px: ${what}`));
+        bad.push(...(await crowded(page, width, 600, 40)).map((what) => `${id} ${tab} ${width}px: ${what}`));
       }
     }
     expect.soft(bad).toEqual([]);
@@ -303,7 +306,6 @@ test("앱 창 사이: 메모를 블루프린트에 더하고, 수신함 알림�
 });
 
 test("앱 창 사이: 채팅에 붙인 메모·파일·폴더·세션·블루프린트를 누르면 저마다의 앱 창에서 열린다", async ({ page, context }) => {
-  test.setTimeout(90_000);
   const troubles = watchAll(context);
   const bot = createServer((request, response) => { request.resume(); request.on("end", () => { response.writeHead(200, { "Content-Type": "application/json" }); response.end(JSON.stringify({ reply: "확인했습니다." })); }); });
   await new Promise<void>((resolve) => bot.listen(0, "127.0.0.1", resolve));
@@ -440,6 +442,6 @@ test.describe("지원하지 않는 Windows 앱 브리지", () => {
     await expect(page.locator(win("calculator"))).toBeVisible();
     await expect(page.locator("#copy-status")).toContainText("설치한 Relay 앱이 옛 버전이라");
     expect(context.pages()).toHaveLength(1);
-    await page.screenshot({ path: test.info().outputPath("popout-outdated.png") });
+    await shot(page, "popout-outdated");
   });
 });

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { ready, useRelayServer } from "./web-helpers";
+import { ready, shot, useRelayServer } from "./web-helpers";
 import { GRAPH_KEY, SAMPLE, dock, graph, openGraph, pointOf, seed, settled, win, type GraphApi } from "./graph-helpers";
 
 useRelayServer();
@@ -18,7 +18,7 @@ test("메모 그래프: 그래프 단추로 열면 메모·폴더·태그가 점
   const options = notes.getByRole("option");
   await expect(options).toHaveCount(17 + 5 + 5);
   await expect(graph(page)).toHaveAttribute("data-view", "network");
-  await page.screenshot({ path: test.info().outputPath("graph-network-dark.png") });
+  await shot(page, "graph-network-dark");
 
   // 트리에서 고른 메모를 따라가 카드에 연결을 보인다.
   const card = notes.locator(".graph-card");
@@ -44,13 +44,13 @@ test("메모 그래프: 보기 다섯 가지를 오가며 점이 새 자리로 �
     await expect(graph(page)).toHaveAttribute("data-view", keys[index]!);
     // 전환 중에는 움직이고, 끝나면 멈춘다.
     await settled(page);
-    await page.screenshot({ path: test.info().outputPath(`graph-${keys[index]}-dark.png`) });
+    await shot(page, `graph-${keys[index]}-dark`);
   }
   await page.getByRole("button", { name: "라이트 모드로 전환" }).click();
   for (const key of ["network", "structure", "topics"]) {
     await page.locator(`.graph-views [data-view="${key}"]`).click();
     await settled(page);
-    await page.screenshot({ path: test.info().outputPath(`graph-${key}-light.png`) });
+    await shot(page, `graph-${key}-light`);
   }
 });
 
@@ -146,7 +146,7 @@ test("메모 그래프: 두 번 눌러 연 메모의 「그래프」를 누르�
   // 「그래프」로 돌아가면 같은 카메라·찾기어·도구·고른 점으로 열린다.
   const back = notes.getByRole("button", { name: "그래프", exact: true });
   await expect(back).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath("note-back-to-graph.png") });
+  await shot(page, "note-back-to-graph");
   await back.click();
   await expect(graph(page)).toBeVisible();
   await settled(page);
@@ -157,7 +157,7 @@ test("메모 그래프: 두 번 눌러 연 메모의 「그래프」를 누르�
   expect(after.k).toBeCloseTo(before.k, 2);
   expect(Math.abs(after.x - before.x)).toBeLessThan(2);
   expect(Math.abs(after.y - before.y)).toBeLessThan(2);
-  await page.screenshot({ path: test.info().outputPath("graph-return.png") });
+  await shot(page, "graph-return");
 
   // 트리에서 다른 메모로 옮겨 가면 「그래프」는 사라지고, 그래프 단추로 열면 처음처럼 전체에 맞춰 열린다.
   const again = (await pointOf(page, "n-weekly"))!;
@@ -213,7 +213,7 @@ test("메모 그래프: 찾기·보일 연결 고르기·집중 보기 다시 �
   await expect.poll(async () => Number(await graph(page).getAttribute("data-edges"))).toBeLessThan(before);
   await menu.getByRole("switch", { name: /^폴더/ }).click();
   await expect(notes.getByRole("option")).toHaveCount(17 + 5);
-  await page.screenshot({ path: test.info().outputPath("graph-filters-dark.png") });
+  await shot(page, "graph-filters-dark");
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   expect(JSON.parse(await page.evaluate((key) => localStorage.getItem(key) ?? "{}", GRAPH_KEY))).toMatchObject({ folders: false, links: { similar: false } });
@@ -246,7 +246,7 @@ test("메모 그래프: 찾기·보일 연결 고르기·집중 보기 다시 �
   await settled(page);
   expect(await offCenter("n-design")).toBeLessThan(40);
   await expect(page.getByRole("treeitem", { name: "그래프 디자인" })).toHaveAttribute("aria-selected", "true");
-  await page.screenshot({ path: test.info().outputPath("graph-focus-recentered.png") });
+  await shot(page, "graph-focus-recentered");
 
   // 숫자 키로 보기를 바꾼다.
   await page.locator(".graph-stage").focus();
@@ -309,7 +309,7 @@ test("메모 그래프: 닫으면 물러나고 편집기가 떠오르며, 움직
   const area = (await graph(page).boundingBox())!;
   expect(card.y + card.height).toBeGreaterThan(area.y + area.height - 80);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.screenshot({ path: test.info().outputPath("graph-mobile.png") });
+  await shot(page, "graph-mobile");
   await notes.getByRole("button", { name: "목록", exact: true }).click();
   await expect(notes.locator(".notes-sidebar")).toBeVisible();
 });
@@ -343,28 +343,4 @@ test("메모 그래프: 메모가 없으면 쓰는 방법을 알리고, 새 메�
   const link = notes.locator(".graph-card-links section").filter({ hasText: "링크" });
   await expect(link).toContainText("첫 메모");
   await expect(link).toContainText("가리킴");
-});
-
-test("감사용 스크린샷: 메모 그래프 전환 프레임", async ({ page }) => {
-  await seed(page, SAMPLE, { expanded: ["f-work"] });
-  await page.locator(win("notes")).locator(".titlebar").dblclick({ position: { x: 200, y: 20 } });
-  // 처음 피어나는 장면.
-  await page.locator("#notes-graph-toggle").click();
-  for (const [index, wait] of [120, 300, 400].entries()) {
-    await page.waitForTimeout(wait);
-    await page.screenshot({ path: test.info().outputPath(`graph-enter-${index}.png`) });
-  }
-  await settled(page);
-  // 관계망 → 구조 전환 중간.
-  await page.getByRole("radio", { name: "구조" }).click();
-  for (const [index, wait] of [220, 280].entries()) {
-    await page.waitForTimeout(wait);
-    await page.screenshot({ path: test.info().outputPath(`graph-morph-${index}.png`) });
-  }
-  await settled(page);
-  // 마우스를 올린 점과 이웃만 밝다.
-  const point = (await pointOf(page, "n-weekly"))!;
-  await page.mouse.move(point.x, point.y);
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: test.info().outputPath("graph-hover-structure.png") });
 });

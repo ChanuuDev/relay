@@ -1,8 +1,8 @@
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { api, finished, pick, prepare, shot, useFakeAgents } from "./chat-helpers";
-import { expectTyped, env, launch, stop } from "./web-helpers";
+import { api, finished, pick, prepare, useFakeAgents } from "./chat-helpers";
+import { expectTyped, env, launch, shot, stop } from "./web-helpers";
 
 // 채팅을 PostgreSQL에 둔 PC에서, 한 채팅 안에서 에이전트를 바꿔 이어 쓰는 화면. 저장소는 메모리 PGlite를 쓰는 진짜 데이터 서비스이고 에이전트 CLI만 가짜다.
 useFakeAgents();
