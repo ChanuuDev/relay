@@ -65,17 +65,20 @@ jobs:
         run: |
           gh release download production --pattern releases.json --output releases.json 2>/dev/null || rm -f releases.json
           gh release download "$CANDIDATE" --pattern candidate.json --output candidate.json
-          bun scripts/release/compat.ts clients --index releases.json --head "$(jq -r .commit candidate.json)"
+          # 시험은 세 묶음이 함께 돈다. 실행기가 버거워하면 저장소 변수 CLIENT_LANES를 1이나 2로 낮춘다.
+          bun scripts/release/compat.ts clients --index releases.json --head "$(jq -r .commit candidate.json)" --lanes "${{ vars.CLIENT_LANES || 3 }}"
       # 여기서만 실패하는 시험의 까닭을 본다. 시험이 만든 예시 자료뿐이다. 폴더 이름이 점으로 시작해 숨은 파일도 담게 한다.
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: clients-failure
-          path: .local/compat/*/test-results
+          path: |
+            .local/compat/results
+            .local/compat/*/test-results
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 3
-      - run: bun scripts/release/manage.ts record --candidate "$CANDIDATE" --name clients --result pass --note "옛 CLI·봇 실행기·화면을 새 API에서 돌림(CI)"
+      - run: bun scripts/release/manage.ts record --candidate "$CANDIDATE" --name clients --result pass --index releases.json --note "옛 CLI·봇 실행기·화면을 새 API에서 돌림(CI)"
 
   upgrade:
     runs-on: ubuntu-latest
@@ -119,4 +122,4 @@ jobs:
       - name: 확인 기록을 남긴다
         run: |
           [ -n "$SNAPSHOT" ] || { echo "통과한 자료의 이름이 없습니다."; exit 1; }
-          bun scripts/release/manage.ts record --candidate "$CANDIDATE" --name upgrade --result pass --snapshot "$SNAPSHOT" --note "운영 서버의 백업을 서버 안 일회용 DB에 풀어 옛 API와 견줌(CI)"
+          bun scripts/release/manage.ts record --candidate "$CANDIDATE" --name upgrade --result pass --index releases.json --snapshot "$SNAPSHOT" --note "운영 서버의 백업을 서버 안 일회용 DB에 풀어 옛 API와 견줌(CI)"

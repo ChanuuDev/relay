@@ -1,5 +1,5 @@
 # 공용 코어와 원격 서버의 검증. 루트(relay.exe·Playwright)는 Windows 전용이라 로컬 `npm run check`로 돈다.
-# main에 제품 코드가 올라오면 candidate.yml이 같은 시험을 하므로, 여기서는 PR과 시험만 바뀐 커밋을 본다.
+# main에 제품 코드가 올라오면 candidate.yml이 같은 시험을 하므로, 여기서는 PR과 시험만 바뀐 푸시를 본다.
 name: check
 
 on:
@@ -16,7 +16,32 @@ on:
       - "package-lock.json"
 
 jobs:
+  # 제품 코드와 시험을 함께 올리면 두 작업이 모두 뜬다. 같은 커밋의 후보 작업이 있으면 서버 시험은 거기서 한 번만 돈다. 알아내지 못하면 여기서 돌린다.
+  scope:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      candidate: ${{ steps.find.outputs.candidate }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # 같은 푸시의 작업들은 거의 동시에 만들어진다. 목록에 늦게 보일 수 있어 잠깐씩 두 번 더 묻는다.
+          for wait in 0 5 10; do
+            sleep "$wait"
+            found=$(gh run list --workflow candidate.yml --commit "$GITHUB_SHA" --json databaseId --jq length) || found=0
+            [ "$found" = 0 ] || break
+          done
+          echo "candidate=$found" >> "$GITHUB_OUTPUT"
+          [ "$found" = 0 ] || echo "이 커밋의 서버 시험은 candidate 작업에서 돕니다." >> "$GITHUB_STEP_SUMMARY"
+
   server:
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.candidate == '0') }}
     runs-on: ubuntu-latest
     # 잠금·동시성 시험은 진짜 PostgreSQL에서 돈다. 주소가 없으면 그 시험을 건너뛰므로 여기서는 늘 띄운다.
     services:

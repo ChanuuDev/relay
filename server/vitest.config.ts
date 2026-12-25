@@ -5,7 +5,10 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["test/**/*.spec.ts"],
-    fileParallelism: false,
+    // 시험 파일마다 데이터베이스가 따로라 함께 돌려도 섞이지 않는다. 개발하는 PC에서는 쓰던 Relay를 느리게 하지 않게 하나씩 돌린다.
+    fileParallelism: Boolean(process.env.CI),
+    maxWorkers: process.env.CI ? 2 : 1,
+    minWorkers: 1,
     testTimeout: 60_000,
     hookTimeout: 60_000,
   },

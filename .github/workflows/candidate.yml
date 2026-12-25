@@ -25,16 +25,16 @@ on:
       - "skills/**"
   workflow_dispatch:
 
-# 같은 브랜치에 더 새 커밋이 올라오면 앞 후보는 만들다 멈춘다. 이미 만든 후보는 그대로 남는다.
-concurrency:
-  group: candidate-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
 
+# 같은 브랜치에 더 새 커밋이 올라오면 앞 후보는 만들다 멈춘다. 그래서 만드는 작업에만 잠금을 건다.
+# 보관과 확인(record·verify)에는 걸지 않는다: 이미 만든 후보는 새 커밋이 올라와도 확인을 끝까지 마치고 기록을 남긴다.
 jobs:
   test:
+    concurrency:
+      group: candidate-test-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     # 잠금·동시성 시험은 진짜 PostgreSQL에서 돈다. 주소가 없으면 그 시험을 건너뛰므로 여기서는 늘 띄운다.
     services:
@@ -77,6 +77,9 @@ jobs:
   # 실제 자료로 하는 확인(upgrade)과 옛 클라이언트(clients)는 후보를 보관한 뒤 verify.yml이 한다.
   compat:
     needs: test
+    concurrency:
+      group: candidate-compat-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -108,6 +111,9 @@ jobs:
 
   image:
     needs: test
+    concurrency:
+      group: candidate-image-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -140,6 +146,9 @@ jobs:
           cache-to: type=gha,mode=max
 
   windows:
+    concurrency:
+      group: candidate-windows-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: windows-latest
     defaults:
       run:

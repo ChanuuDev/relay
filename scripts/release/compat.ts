@@ -8,21 +8,32 @@ import { currentRelease } from "../../src/release/manifest";
 import { git } from "./components";
 import { loadIndex } from "./index-file";
 import { Api, compare, crawl, fill } from "./sample";
+import { fromJunit, fromPlaywright, shortfalls, type Outcome } from "./tally";
 
 /* 후보를 공개하기 전에 지금 운영과 함께 쓸 수 있는지 본다. 운영 커밋과 후보 커밋을 저마다 따로 받아 빌드하고, 일회용 PostgreSQL과 임시 폴더에서만 돈다.
    bun scripts/full-speed.ts bun scripts/release/compat.ts upgrade [--dump <정제본>]   옛 API가 만든 자료를 새 API가 그대로 읽고, 되돌린 옛 API도 다시 읽는다
-   bun scripts/full-speed.ts bun scripts/release/compat.ts clients                      옛 CLI와 옛 화면이 새 API에서 그대로 돈다
+   bun scripts/full-speed.ts bun scripts/release/compat.ts clients [--lanes 1|2|3]      옛 CLI와 옛 화면이 새 API에서 그대로 돈다. 시험을 몇 묶음까지 함께 돌릴지 정한다(기본 3)
    --base <커밋>은 운영 커밋, --head <커밋>은 후보 커밋(기본 HEAD). RELAY_TEST_PG_URL이 있으면 그 PostgreSQL을, 없으면 Docker로 하나 띄워 쓴다. */
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { base: { type: "string" }, head: { type: "string", default: "HEAD" }, dump: { type: "string" }, index: { type: "string" } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { base: { type: "string" }, head: { type: "string", default: "HEAD" }, dump: { type: "string" }, index: { type: "string" }, lanes: { type: "string", default: "3" } } });
 const root = path.resolve(import.meta.dir, "../.."), windows = process.platform === "win32";
 const say = (text: string) => console.log(`· ${text}`);
 
-async function run(command: string[], options: { cwd: string; env?: Record<string, string | undefined> }) {
-  const child = spawn(command[0]!, command.slice(1), { cwd: options.cwd, env: { ...process.env, ...options.env }, shell: windows && command[0] === "npm", stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-  let out = "", errors = "";
+type Where = { cwd: string; env?: Record<string, string | undefined>; limitMs?: number };
+/** 명령 하나를 끝까지 돌린다. limitMs를 넘기면 그 명령이 띄운 것까지 끝낸다. */
+async function launch(command: string[], { cwd, env, limitMs }: Where) {
+  const child = spawn(command[0]!, command.slice(1), { cwd, env: { ...process.env, ...env }, shell: windows && command[0] === "npm", stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: !windows && limitMs !== undefined });
+  let out = "", errors = "", late = false;
   child.stdout.on("data", (chunk) => { out += chunk; }); child.stderr.on("data", (chunk) => { errors += chunk; });
-  const code = await new Promise<number>((resolve, reject) => { child.on("error", reject); child.on("close", (value) => resolve(value ?? 1)); });
+  const timer = limitMs === undefined ? undefined : setTimeout(() => {
+    late = true;
+    if (windows) spawn("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore", windowsHide: true }); else process.kill(-child.pid!, "SIGKILL");
+  }, limitMs);
+  const code = await new Promise<number>((resolve, reject) => { child.on("error", reject); child.on("close", (value) => resolve(value ?? 1)); }).finally(() => clearTimeout(timer));
+  return { code, out, errors, late };
+}
+async function run(command: string[], options: Where) {
+  const { code, out, errors } = await launch(command, options);
   if (code !== 0) throw new Error(`${command.slice(0, 4).join(" ")} 실패(${code})\n${(out + errors).slice(-2500)}`);
   return out;
 }
@@ -151,9 +162,35 @@ async function transcript(client: string, server: Running, commit: string): Prom
   return lines;
 }
 
-/** 옛 봇 실행기와 옛 화면이 쓰는 시험. 데이터 서비스만 새것으로 바꿔 그대로 돌린다. */
-const OLD_TESTS = ["chat-hosted", "materials", "native-acp", "room-memory", "schedule-events-hosted"], OLD_SPECS = ["browser-mode"];
+/**
+ * 옛 봇 실행기와 옛 화면이 쓰는 시험. 데이터 서비스만 새것으로 바꿔 그대로 돌린다.
+ * 파일마다 서버·포트·폴더가 따로라 묶음끼리는 함께 돌고, 묶음 안에서는 차례로 돈다. 세 묶음이 비슷한 시간에 끝나게 나눴다.
+ */
+const LANES = [["schedule-events-hosted"], ["browser-mode"], ["chat-hosted", "materials", "native-acp", "room-memory"]];
+/** 화면 시험은 이 저장소의 relay.exe를 함께 쓰므로 Windows에서만 돈다. */
+const SCREENS = ["browser-mode"], FILE_LIMIT_MS = 15 * 60_000;
+
+/** 옛 시험 파일 하나. 실패해도 던지지 않아 다른 묶음과 뒷정리를 막지 않는다. 기록은 results에 남는다. */
+async function trial(old: string, name: string, results: string): Promise<Outcome> {
+  const screen = SCREENS.includes(name), report = path.join(results, `${name}.${screen ? "json" : "xml"}`), began = Date.now();
+  // 이미 공개한 버전의 시험은 고칠 수 없다. 느린 실행기에서 차례가 어긋난 것은 한 번 더 돌리면 통과하고, 새 API와 맞지 않는 것은 두 번 다 실패한다.
+  const command = screen ? ["node", path.join("node_modules", "@playwright", "test", "cli.js"), "test", `tests/${name}.spec.ts`, "--retries=1", "--reporter=list,json"]
+    : [process.execPath, "test", "--timeout", "90000", "--retry=1", "--reporter=junit", `--reporter-outfile=${report}`, `./tests/${name}.test.ts`];
+  try {
+    const { code, out, errors, late } = await launch(command, { cwd: old, limitMs: FILE_LIMIT_MS, ...(screen ? { env: { RELAY_TEST_WORKERS: "1", PLAYWRIGHT_JSON_OUTPUT_NAME: report } } : {}) });
+    writeFileSync(path.join(results, `${name}.log`), out + errors);
+    const seen = existsSync(report) ? (screen ? fromPlaywright : fromJunit)(readFileSync(report, "utf8")) : null;
+    const error = late ? `${FILE_LIMIT_MS / 60_000}분 안에 끝나지 않았습니다.` : !seen ? "결과를 남기지 못했습니다." : seen.error ?? (code !== 0 && !seen.failed ? `종료 코드 ${code}로 끝났습니다.` : undefined);
+    const outcome = { name, passed: 0, failed: 0, skipped: 0, ...seen, ...(error ? { error } : {}) };
+    say(`옛 시험 ${name} · 통과 ${outcome.passed}건 · 실패 ${outcome.failed}건 · ${Math.round((Date.now() - began) / 1000)}초`);
+    if (error || outcome.failed) console.error(`${name}의 마지막 출력\n${(out + errors).slice(-2500)}`);
+    return outcome;
+  } catch (error) { return { name, passed: 0, failed: 0, skipped: 0, error: `띄우지 못했습니다: ${(error as Error).message}` }; }
+}
+
 async function clients(base: string, head: string): Promise<string[]> {
+  const width = Number(values.lanes);
+  if (![1, 2, 3].includes(width)) throw new Error("--lanes는 1, 2, 3 가운데 하나입니다.");
   const old = await checkout(base), next = await checkout(head), problems: string[] = [], outcomes: string[][] = [];
   for (const [folder, commit] of [[old, base], [next, head]] as const) {
     const server = await serve(folder, (await postgres()).url, commit, temporary("files"));
@@ -170,6 +207,10 @@ async function clients(base: string, head: string): Promise<string[]> {
   }
   say(`옛 CLI 명령 ${expected.length}개를 두 서버에서 견줬습니다. 달라진 것 ${problems.length}건`);
 
+  // 아래에서 시험 파일 하나를 바꿔 두므로 옛 relay.exe는 그 전에 만든다.
+  if (windows && !existsSync(path.join(old, "dist", "relay.exe"))) await run(["npm", "run", "build"], { cwd: old });
+  const results = path.join(root, ".local", "compat", "results"), lanes = LANES.filter((lane) => windows || !lane.some((name) => SCREENS.includes(name)));
+  rmSync(results, { recursive: true, force: true }); mkdirSync(results, { recursive: true });
   const swapped = path.join(old, "tests", "support", "remote-server.mjs"), original = readFileSync(swapped);
   const place = `file:///${path.join(next, "server").replace(/\\/g, "/").replace(/^\//, "")}/`;
   // local은 그 PC의 relay.exe에 든 데이터 서비스다. 옛 화면 서버는 자기와 다른 버전이 떠 있으면 바꿔 켜므로, 새 코드로 띄우되 옛 버전이라고 답하게 한다.
@@ -177,19 +218,9 @@ async function clients(base: string, head: string): Promise<string[]> {
   const pretend = `import ${JSON.stringify(`data:text/javascript,if(process.argv[4]==="local")process.env.RELAY_APP_VERSION=${JSON.stringify(was)}`)};\n`;
   writeFileSync(swapped, pretend + readFileSync(path.join(next, "tests", "support", "remote-server.mjs"), "utf8").replaceAll("../../server/", place));
   try {
-    for (const name of OLD_TESTS) {
-      try { await run([process.execPath, "test", "--timeout", "90000", `./tests/${name}.test.ts`], { cwd: old }); say(`옛 시험 ${name} 통과`); }
-      catch (error) { problems.push(`옛 시험 ${name}이 새 API에서 실패합니다.\n${(error as Error).message}`); }
-    }
-    // 화면 시험은 이 저장소의 relay.exe를 함께 쓰므로 Windows에서만 돈다.
-    if (windows) {
-      if (!existsSync(path.join(old, "dist", "relay.exe"))) await run(["npm", "run", "build"], { cwd: old });
-      // 이미 공개한 버전의 시험은 고칠 수 없다. 느린 실행기에서 차례가 어긋난 것은 한 번 더 돌리면 통과하고, 새 API와 맞지 않는 것은 두 번 다 실패한다.
-      for (const name of OLD_SPECS) {
-        try { await run(["node", path.join("node_modules", "@playwright", "test", "cli.js"), "test", `tests/${name}.spec.ts`, "--retries=1"], { cwd: old, env: { RELAY_TEST_WORKERS: "1" } }); say(`옛 화면 시험 ${name} 통과`); }
-        catch (error) { problems.push(`옛 화면 시험 ${name}이 새 API에서 실패합니다.\n${(error as Error).message}`); }
-      }
-    }
+    const waiting = [...lanes], outcomes: Outcome[] = [];
+    await Promise.all(Array.from({ length: width }, async () => { for (let lane = waiting.shift(); lane; lane = waiting.shift()) for (const name of lane) outcomes.push(await trial(old, name, results)); }));
+    problems.push(...shortfalls(lanes.flat(), outcomes).map((text) => `새 API에서 돌린 옛 시험 ${text}`));
   } finally { writeFileSync(swapped, original); }
   return problems;
 }

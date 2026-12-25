@@ -1,4 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { sql } from "drizzle-orm";
@@ -102,7 +103,7 @@ describe("서버 환경", () => {
       await expect(claimDatabase(used.url, "staging", "trial-one")).rejects.toMatchObject(refused);
       await claimDatabase(used.url, "production");
     } finally { await used.close(); }
-    const admin = new pg.Client({ connectionString: TEST_PG_URL! }), name = `relay_test_${"e".repeat(16)}`;
+    const admin = new pg.Client({ connectionString: TEST_PG_URL! }), name = `relay_test_${randomBytes(8).toString("hex")}`;
     await admin.connect();
     try {
       await admin.query(`CREATE DATABASE ${name}`);

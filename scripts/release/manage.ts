@@ -8,18 +8,19 @@ import { pour, POUR } from "../../src/load/pour";
 import { fileRecord } from "./components";
 import { loadIndex } from "./index-file";
 import { REQUIRED } from "./required";
+import { movedBase } from "./tally";
 
 /* 이 PC에서 후보와 운영을 다루는 명령. GitHub CLI(gh)의 로그인을 쓴다. 설치된 Relay는 건드리지 않는다.
    bun scripts/release/manage.ts list                                  지금 운영과 보관 중인 후보
    bun scripts/release/manage.ts show --candidate <ID>                 후보의 구성·확인 기록·공개할 수 있는지
    bun scripts/release/manage.ts pull --candidate <ID>                 후보의 파일을 dist/candidates/<ID>에 받는다(시험 설치용)
    bun scripts/release/manage.ts pull --production                     공개한 운영 파일을 installer/에 받는다
-   bun scripts/release/manage.ts record --candidate <ID> --name staging --result pass [--snapshot <세대>] [--note <글>]   확인 기록을 남긴다
+   bun scripts/release/manage.ts record --candidate <ID> --name staging --result pass [--snapshot <세대>] [--note <글>] [--index <파일>]   확인 기록을 남긴다. --index는 확인을 시작할 때 받은 운영 목록이며, 그 뒤 운영이 바뀌었으면 남기지 않는다
    bun scripts/release/manage.ts verify --candidate <ID>                  upgrade·clients 확인을 다시 부탁한다(후보를 만들 때 저절로 돌며, 통과하면 기록까지 남는다)
    bun scripts/release/manage.ts publish --candidate <ID> [--reason <글>]        공개를 부탁한다(GitHub에서 승인해야 바뀐다)
    bun scripts/release/manage.ts withdraw --release <ID> --reason <글>           철회를 부탁한다(GitHub에서 승인해야 바뀐다) */
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { candidate: { type: "string" }, production: { type: "boolean" }, release: { type: "string" }, name: { type: "string" }, result: { type: "string" }, snapshot: { type: "string" }, note: { type: "string" }, reason: { type: "string" }, scope: { type: "string", default: "auto" } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { candidate: { type: "string" }, production: { type: "boolean" }, release: { type: "string" }, name: { type: "string" }, result: { type: "string" }, snapshot: { type: "string" }, note: { type: "string" }, reason: { type: "string" }, index: { type: "string" }, scope: { type: "string", default: "auto" } } });
 const root = path.resolve(import.meta.dir, "../..");
 const gh = (args: string[]) => {
   const run = Bun.spawnSync(["gh", ...args], { cwd: root, stdout: "pipe", stderr: "pipe", windowsHide: true });
@@ -96,6 +97,8 @@ if (action === "list") {
 } else if (action === "record") {
   const id = candidateId(), index = await production();
   if (!["upgrade", "clients", "staging", "reproduce"].includes(values.name ?? "") || !["pass", "fail"].includes(values.result ?? "")) throw new Error("--name과 --result를 확인하세요.");
+  const moved = values.index ? movedBase(await loadIndex(values.index), index) : null;
+  if (moved) throw new Error(moved);
   const at = new Date().toISOString(), folder = mkdtempSync(path.join(tmpdir(), "relay-record-"));
   const record: Verification & { candidate: string } = { candidate: id, name: values.name!, passed: values.result === "pass", against: index.current, snapshot: values.snapshot ?? null, at, ...(values.note ? { note: values.note } : {}) };
   const file = path.join(folder, `verification-${values.name}-${at.replace(/\D/g, "").slice(0, 14)}.json`);
