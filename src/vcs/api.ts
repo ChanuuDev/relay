@@ -91,7 +91,7 @@ function actionOf(value: unknown): Asked {
   if (name === "commit") {
     only("message", "amend", "head", "files", "push");
     const message = typeof given.message === "string" ? given.message.trim() : "", { amend, head, push } = given, files = picksOf(given.files);
-    if (!message || message.length > MAX_MESSAGE) throw wrong(`커밋 글은 1자에서 ${MAX_MESSAGE.toLocaleString()}자까지입니다.`);
+    if (!message || message.length > MAX_MESSAGE) throw wrong(`커밋 메시지는 1자에서 ${MAX_MESSAGE.toLocaleString()}자까지입니다.`);
     if (typeof amend !== "boolean" || typeof push !== "boolean" || (head !== null && !OID.test(String(head)))) throw wrong("커밋의 형식이 올바르지 않습니다.");
     if (!files.length && !amend) throw wrong("커밋할 파일을 고르세요.");
     return { do: name, message, amend, head: head as string | null, files, push };

@@ -142,7 +142,7 @@ test("갈라진 가져오기는 합칠 방법을 묻고, 거절된 보내기는 
 });
 
 test("첫 보내기는 원격에 같은 이름으로 만들어 잇고, 보내지 못해도 커밋은 남는다", async ({ page }) => {
-  const { root, bare, put } = remote(), text = page.getByRole("textbox", { name: "커밋 글" }), both = page.getByRole("button", { name: "커밋하고 보내기" });
+  const { root, bare, put } = remote(), text = page.getByRole("textbox", { name: "커밋 메시지", exact: true }), both = page.getByRole("button", { name: "커밋하고 보내기" });
   git(root, "switch", "-q", "-c", "기능/첫 보내기".replace(" ", "-"));
   put("src/a.ts", "const a = 1;\nconst b = 20;\nconst c = 3;\n");
   await open(page, root);

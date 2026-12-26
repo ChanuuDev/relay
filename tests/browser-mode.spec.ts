@@ -365,7 +365,7 @@ test("원격 모드로 켜 둔 PC의 저장소를 휴대폰 브라우저에서 �
     await row("pixel.png").locator(".git-row-pick").tap();
     await app.locator(".git-steps button", { hasText: "커밋" }).tap();
     const sheet = phone.getByRole("dialog", { name: "커밋" });
-    await sheet.getByRole("textbox", { name: "커밋 글" }).fill("휴대폰에서 커밋");
+    await sheet.getByRole("textbox", { name: "커밋 메시지", exact: true }).fill("휴대폰에서 커밋");
     await sheet.getByRole("button", { name: "커밋", exact: true }).tap();
     await expect(phone.locator(".copy-toast")).toContainText("커밋했습니다");
     await expect(row("src/a.ts")).toHaveCount(0);

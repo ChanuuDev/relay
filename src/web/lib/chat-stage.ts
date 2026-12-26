@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
+import { reduced } from "./motion";
 
 /*
  * 대화와 그 위에 떠 있는 입력부의 배치. 대화는 채팅 칸의 맨 아래까지 구르고, 입력부의 실제 높이를 재서 끝 여백·맨 아래 단추·경계의 흐림을 맞춘다.
@@ -130,6 +131,6 @@ export function useChatStage({ signature, asked, mark }: {
     if (rect.bottom > limit) element.scrollTop += Math.min(rect.bottom - limit, Math.max(0, rect.top - element.getBoundingClientRect().top - CLEAR));
   }
 
-  const toEnd = useCallback(() => { const element = scroller.current; if (!element) return; pinned.current = true; setFresh(false); element.scrollTo({ top: element.scrollHeight, behavior: "smooth" }); }, []);
+  const toEnd = useCallback(() => { const element = scroller.current; if (!element) return; pinned.current = true; setFresh(false); element.scrollTo({ top: element.scrollHeight, behavior: reduced() ? "instant" : "smooth" }); }, []);
   return { stage, scroller, dock, away, fresh, onScroll, onFocus, toEnd };
 }

@@ -9,7 +9,7 @@ useRelayServer();
 /* 커밋과 되돌리기. 저장소는 모두 임시 폴더에 만든다. git이 하는 일의 나머지 경우는 tests/vcs.test.ts와 vcs-runs.test.ts가 본다. */
 
 const box = (page: Page, file: string) => row(page, file).getByRole("checkbox"), group = (page: Page, name: string) => page.locator(`${win} .git-row[data-kind="group"]`, { hasText: name }), inside = (page: Page) => page.locator(".git-diff .git-pick");
-const text = (page: Page) => page.getByRole("textbox", { name: "커밋 글" }), commit = (page: Page) => page.getByRole("button", { name: "커밋", exact: true }), card = (page: Page) => page.getByRole("group", { name: "Git 작업" }), toast = (page: Page) => page.locator(".copy-toast");
+const text = (page: Page) => page.getByRole("textbox", { name: "커밋 메시지", exact: true }), commit = (page: Page) => page.getByRole("button", { name: "커밋", exact: true }), card = (page: Page) => page.getByRole("group", { name: "Git 작업" }), toast = (page: Page) => page.locator(".copy-toast");
 const last = (root: string) => git(root, "-c", "core.quotepath=false", "show", "--format=%B", "--name-only", "HEAD").trim().split("\n").filter(Boolean), total = (root: string) => Number(git(root, "rev-list", "--count", "HEAD"));
 const hook = (root: string, body: string) => { mkdirSync(path.join(root, ".git/hooks"), { recursive: true }); writeFileSync(path.join(root, ".git/hooks/pre-commit"), `#!/bin/sh\n${body}\n`, { mode: 0o755 }); };
 /** 화면에 남은 메뉴를 닫지 않아도 되도록, 누른 뒤 사라질 때까지 기다린다. */
@@ -84,7 +84,7 @@ test("훅이 막으면 쓴 글이 남고 까닭이 보인다. 앞 커밋 고치�
   await text(page).fill("처음\n\n고쳐 쓴 글");
   // 고른 파일이 없어도 글만 고칠 수 있다.
   await group(page, "변경").getByRole("checkbox").click();
-  await expect(page.locator(`${win} .git-write footer`)).toContainText("글만 고침");
+  await expect(page.locator(`${win} .git-write footer`)).toContainText("메시지만 고침");
   // 큰 저장소나 다른 PC에서는 커밋한 뒤 변경 목록이 늦게 온다. 그 사이에 켜도 방금 만든 커밋을 고친다.
   const status = "**/api/v1/git/status?*", late = page.waitForResponse(status);
   await page.route(status, async (route) => { await new Promise((go) => setTimeout(go, 1_200)); await route.continue(); });

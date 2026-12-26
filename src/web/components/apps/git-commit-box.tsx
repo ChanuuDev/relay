@@ -41,7 +41,7 @@ export function CommitBox({ repo, status, picks, autoFocus, onSend, layout }: {
   const [asking, setAsking] = useState(false), pushing = useRef(false), able = !!remotes?.length && branch !== null;
   const first = message.split("\n", 1)[0]!.length, sent = amend && head === listed && upstream !== null && !upstream.gone && upstream.ahead === 0;
   const about = usePresence(sent ? "이미 원격에 있는 커밋입니다. 고치면 다음에 보낼 때 거절될 수 있습니다." : dropped ? "지금 커밋이 바뀌어 「앞 커밋 고치기」를 껐습니다." : null, expandHeight, collapseHeight);
-  const reason = doing ? "다른 Git 작업이 끝나면 커밋할 수 있습니다." : !picks.length && !amend ? "커밋할 파일을 골라 주세요." : !message.trim() ? "커밋 글을 써 주세요." : null;
+  const reason = doing ? "다른 Git 작업이 끝나면 커밋할 수 있습니다." : !picks.length && !amend ? "커밋할 파일을 골라 주세요." : !message.trim() ? "커밋 메시지를 입력해 주세요." : null;
 
   async function fix(on: boolean) {
     setAmend(repo, on ? head : null);
@@ -61,10 +61,10 @@ export function CommitBox({ repo, status, picks, autoFocus, onSend, layout }: {
 
   return <>
     {layout({
-      count: amend && !picks.length ? "글만 고침" : picks.length ? countOf(picks) : "고른 파일 없음",
+      count: amend && !picks.length ? "메시지만 고침" : picks.length ? countOf(picks) : "고른 파일 없음",
       field: <>
         <div className="git-message-field">
-          <Textarea ref={text} className="git-message" value={message} placeholder="커밋 글" aria-label="커밋 글" spellCheck={false} autoFocus={autoFocus} onChange={(event) => writeMessage(repo, event.target.value)}
+          <Textarea ref={text} className="git-message" value={message} placeholder="커밋 메시지" aria-label="커밋 메시지" spellCheck={false} autoFocus={autoFocus} onChange={(event) => writeMessage(repo, event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); commit(event.shiftKey); } }} />
           <GitAi repo={repo} status={status} field />
         </div>

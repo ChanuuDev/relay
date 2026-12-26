@@ -1,6 +1,6 @@
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
-import { AlertTriangle, ArrowDown, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, Copy, ExternalLink, FileText, FolderInput, Globe, Image as ImageIcon, MessageCircleQuestionMark, MonitorOff, PanelLeft, PanelRight, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, Copy, ExternalLink, FileText, FolderInput, Globe, Image as ImageIcon, MessageCircleQuestionMark, MessageSquareDot, MonitorOff, PanelLeft, PanelRight, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAnswerInput, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
@@ -28,6 +28,8 @@ import { useSpaces, type ChatSpace } from "../../lib/chat-spaces";
 import { canMove, SpaceDialogs, SpaceSection } from "./chat-spaces";
 import { canConfigureBots, costText, durationText, errorText, NATIVE_ADAPTER, nativeBotId, useNativeBots, type NativeBotView } from "../../lib/native-bots";
 import { useChatStage } from "../../lib/chat-stage";
+import { enter, exit } from "../../lib/motion";
+import { usePresence } from "../../lib/presence";
 import { canSwitch, useRoute } from "../../lib/chat-route";
 import { EngineMark, SCOPE_LABELS } from "./chat-agent-select";
 import { withParticle } from "../../lib/format";
@@ -587,9 +589,20 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, t
       {!loading && <SwitchStatus switches={switches} />}
     </div>
     <div className="chat-fade" aria-hidden="true"><i /><i /><i /></div>
-    {(view.away || view.fresh) && <button type="button" className="chat-jump material-control" data-fresh={view.fresh || undefined} aria-label={view.fresh ? "새 답 보기" : "맨 아래로"} data-tooltip="맨 아래로" onClick={view.toEnd}>{view.fresh && <span>새 답</span>}<ArrowDown aria-hidden="true" /></button>}
+    <ChatJump view={view} />
     <div className="chat-dock" ref={view.dock}>{children}</div>
     {treeDrag && <div className="chat-drop chat-tree-drop" aria-hidden="true"><span><Upload />{treeDrag.kind === "directory" ? "폴더 경로 넣기" : peerPath(treeDrag.path) ? "파일 경로 넣기" : "파일 첨부하기"}</span></div>}
+  </div>;
+}
+
+export function ChatJump({ view }: { view: ReturnType<typeof useChatStage> }) {
+  const { box, value: fresh, leaving } = usePresence(view.away || view.fresh ? view.fresh : null, enter, exit);
+  if (fresh === null) return null;
+  const label = fresh ? "새 답 보기" : "맨 아래로";
+  return <div className="chat-jump-wrap" ref={box} inert={leaving}>
+    <button type="button" className="chat-jump material-control" data-fresh={fresh || undefined} aria-label={label} data-tooltip={label} onClick={view.toEnd}>
+      <MessageSquareDot className="chat-jump-reply" aria-hidden="true" /><ArrowDown aria-hidden="true" />
+    </button>
   </div>;
 }
 

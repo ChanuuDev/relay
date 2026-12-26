@@ -104,10 +104,12 @@ test("대화가 입력부 뒤로 이어지고, 끝에서는 흐림이 걷혀 마
 });
 
 test("지난 말을 읽는 동안에는 첨부·여러 줄·새 답이 와도 읽던 자리가 그대로이고, 새 답은 단추로 알린다", async ({ page }) => {
-  const { chat, input, id } = await prepare(page, {}, [longTalk()]);
+  const { chat, input, id, errors } = await prepare(page, {}, [longTalk()]);
   await drawn(chat);
   await scrollTo(chat, .3);
-  await expect(chat.locator(".chat-jump")).toBeVisible();
+  const down = chat.getByRole("button", { name: "맨 아래로" });
+  await expect(down).toBeVisible();
+  await expect(down.locator(".chat-jump-reply")).toBeHidden();
   await drawn(chat);
   const before = await reading(chat);
   expect(before.text).not.toBe("");
@@ -131,12 +133,17 @@ test("지난 말을 읽는 동안에는 첨부·여러 줄·새 답이 와도 �
   await scrollTo(chat, .2);
   const held = await reading(chat);
   await finished(page, id);
-  await expect(chat.getByRole("button", { name: "새 답 보기" })).toBeVisible();
+  const jump = chat.getByRole("button", { name: "새 답 보기" });
+  await expect(jump).toHaveAttribute("data-tooltip", "새 답 보기");
+  await expect(jump).toHaveText("");
+  await expect(jump.locator(".chat-jump-reply")).toHaveCSS("opacity", "1");
+  await expect(jump.locator("svg:visible")).toHaveCount(2);
   await stayed(chat, held);
   await shot(page, "composer-fresh");
-  await chat.getByRole("button", { name: "새 답 보기" }).click();
+  await jump.click();
   await expect.poll(async () => (await stageOf(chat)).distance).toBeLessThan(1);
   await expect(chat.locator(".chat-jump")).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 test("가려진 링크에 초점이 가면 보이는 자리로 올라오고, 짧은 대화와 빈 대화에는 띠가 없다", async ({ page }) => {

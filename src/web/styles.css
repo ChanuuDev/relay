@@ -4404,11 +4404,19 @@ form.files-path { flex: 1; min-width: 0; }
 /* 입력부: 실제 조작부만 누를 수 있고, 그 바깥은 뒤의 대화가 그대로 구른다. */
 .chat-dock { position: absolute; left: 0; right: var(--chat-gutter); bottom: 0; z-index: 3; display: flex; flex-direction: column; pointer-events: none; }
 .chat-dock :is(.chat-notice, .chat-route, .chat-input, .chat-mode, .chat-usage, .chat-chip) { pointer-events: auto; }
-.chat-jump { position: absolute; left: calc(50% - var(--chat-gutter) / 2); bottom: calc(var(--chat-dock) + 10px); z-index: 2; translate: -50% 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 34px; height: 34px; padding: 0 9px; border-radius: 999px;
-  background: var(--float-fill); border: 1px solid var(--float-edge); backdrop-filter: var(--float-blur); color: var(--foreground); font: inherit; font-size: var(--fs-12); font-weight: 600; box-shadow: 0 8px 22px -8px rgba(0, 0, 0, .34); animation: chat-rise .2s ease-out; }
-.chat-jump > span { padding-left: 5px; }
-.chat-jump[data-fresh] > svg { color: var(--primary); }
-.chat-jump svg { width: 15px; height: 15px; }
+.chat-jump-wrap { position: absolute; left: 0; right: var(--chat-gutter); bottom: calc(var(--chat-dock) + 10px); z-index: 2; width: fit-content; margin-inline: auto; display: flex; }
+.chat-jump { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 34px; padding: 0 8px; border-radius: 999px;
+  background: var(--float-fill); border: 1px solid var(--float-edge); backdrop-filter: var(--float-blur); color: var(--foreground); box-shadow: 0 8px 22px -8px rgba(0, 0, 0, .34); }
+.chat-jump:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.chat-jump > svg { width: 16px; height: 16px; }
+.chat-jump .chat-jump-reply { width: 0; opacity: 0; color: var(--link); }
+.chat-jump-reply circle { fill: currentColor; }
+.chat-jump[data-fresh] .chat-jump-reply { width: 16px; margin-right: 5px; opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-jump { transition: background-color .12s ease-out, scale .12s ease-out; }
+  .chat-jump:active { scale: .94; }
+  .chat-jump-reply { transition: width .16s ease-out, margin-right .16s ease-out, opacity .12s ease-out; }
+}
 @keyframes chat-rise { from { opacity: 0; transform: translateY(6px); } }
 
 .chat-welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 32px 16px; text-align: center;
@@ -5347,7 +5355,7 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .chat-ask-actions [data-slot="button"] { height: 38px; padding-inline: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chat-msg, .chat-jump, .chat-notice, .chat-away > svg { animation: none; }
+  .chat-msg, .chat-notice, .chat-away > svg { animation: none; }
   .chat-typing i { animation: none; }
   .chat-dot[data-state="working"] { animation-duration: 2.4s; }
 }

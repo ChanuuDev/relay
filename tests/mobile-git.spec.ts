@@ -107,7 +107,7 @@ test.describe(() => {
     await back(page);
     await expect(bar).toContainText("파일 5개(일부 1개)");
     await bar.tap();
-    await sheet.getByRole("textbox", { name: "커밋 글" }).fill("휴대폰에서 커밋");
+    await sheet.getByRole("textbox", { name: "커밋 메시지", exact: true }).fill("휴대폰에서 커밋");
     expect(await overflow(page)).toEqual({ page: 0, body: [] });
     await shot(page, "phone-commit-sheet");
     await sheet.getByRole("button", { name: "커밋", exact: true }).tap();
@@ -115,7 +115,7 @@ test.describe(() => {
     await expect(ask).toContainText("지금 이 폴더에서 일하는 봇: 개발 봇");
     await ask.getByRole("button", { name: "취소" }).tap();
     await expect(ask).toHaveCount(0);
-    await expect(sheet.getByRole("textbox", { name: "커밋 글" })).toHaveValue("휴대폰에서 커밋");
+    await expect(sheet.getByRole("textbox", { name: "커밋 메시지", exact: true })).toHaveValue("휴대폰에서 커밋");
     await sheet.getByRole("button", { name: "커밋", exact: true }).tap();
     await ask.getByRole("button", { name: "커밋" }).tap();
     await expect(sheet).toHaveCount(0);

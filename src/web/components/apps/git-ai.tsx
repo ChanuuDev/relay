@@ -74,7 +74,7 @@ export function GitAi({ repo, status, old, field = false }: Props) {
     writeMessage(repo, result.message);
     useGit.getState().show("changes", mobile);
     close();
-    say("커밋 글에 넣었습니다. 내용을 확인한 뒤 커밋하세요.", "done");
+    say("커밋 메시지를 입력했습니다. 내용을 확인한 뒤 커밋하세요.", "done");
   };
 
   async function run() {
@@ -119,7 +119,7 @@ export function GitAi({ repo, status, old, field = false }: Props) {
     }
   }
 
-  const label = field ? "커밋 글 AI 도구" : "Git AI 도구";
+  const label = field ? "커밋 메시지 AI 도구" : "Git AI 도구";
   const trigger = <Popover.Trigger asChild><Button type="button" variant="ghost" size="icon-sm" className={field ? "git-message-ai" : mobile ? "m-round" : undefined} aria-label={label} title={open ? undefined : label}><Sparkles aria-hidden="true" /></Button></Popover.Trigger>;
   return <Popover.Root open={open} onOpenChange={toggle}>
     {field && <span className="git-message-progress" role="status" aria-hidden={writing !== repo} aria-label="커밋 메시지 생성 중"><LoaderCircle className="git-spin" aria-hidden="true" /></span>}
@@ -136,14 +136,14 @@ export function GitAi({ repo, status, old, field = false }: Props) {
             : <OptionSelect label="요청할 봇" value={bot?.id ?? ""} disabled={!!busy || !!draft} onChange={(id) => { choose({ repo, id }); setError(""); setThread(""); }}
               options={[{ value: "", label: "요청할 봇 선택", disabled: true }, ...items.map((item) => ({ value: item.id, label: `${item.name} · ${NATIVE_BOT_ENGINE_LABELS[item.engine]}` }))]} />}
           {busy ? <div className="git-ai-wait" role="status"><LoaderCircle className="git-spin" aria-hidden="true" />{busy}</div>
-            : draft ? <><p>기존 커밋 글을 아래 메시지로 바꿀까요?</p><Textarea className="git-message" aria-label="생성한 커밋 메시지" value={draft.message} onChange={(event) => setDraft({ ...draft, message: event.target.value })} /></>
+            : draft ? <><p>기존 커밋 메시지를 바꿀까요?</p><Textarea className="git-message" aria-label="생성한 커밋 메시지" value={draft.message} onChange={(event) => setDraft({ ...draft, message: event.target.value })} /></>
             : review ? <><Route from={review.upstream} to={review.branch} />
               <p>{noMerge ?? "원격 커밋을 가져와 봇이 양쪽 변경을 검토합니다. 병합해도 된다는 답을 받으면 현재 브랜치에 합칩니다. 충돌하면 멈추고 원격으로 보내지 않습니다."}</p>
               {status.bots.length > 0 && <p className="git-ask-bots">작업 중인 봇이 있습니다. 작업이 끝나면 병합할 수 있습니다.</p>}</>
             : <>
               <button type="button" className="git-choice" disabled={!ready || !!noMessage} onClick={() => void run()}>
                 <strong><GitCommitHorizontal aria-hidden="true" />커밋 메시지 생성</strong>
-                <span>{noMessage ?? `${amend ? "앞 커밋과 " : ""}${countOf(picks)}의 변경을 요약해 커밋 글에 넣습니다.`}</span>
+                <span>{noMessage ?? `${amend ? "앞 커밋과 " : ""}${countOf(picks)}의 변경을 요약해 커밋 메시지를 작성합니다.`}</span>
               </button>
               <button type="button" className="git-choice" disabled={!ready || !!noMerge} onClick={() => { if (head && branch && upstream) setReview({ branch, head, upstream: upstream.name }); setError(""); setThread(""); }}>
                 <strong><Sparkles aria-hidden="true" />스마트 병합</strong>
@@ -157,7 +157,7 @@ export function GitAi({ repo, status, old, field = false }: Props) {
           {thread && <Button type="button" size="sm" variant="ghost" onClick={() => { close(); void openApp("chat", { thread }); }}>채팅 보기</Button>}
           {!busy && (review || draft) && <>
             <Button type="button" size="sm" variant="outline" onClick={reset}>뒤로</Button>
-            <Button type="button" size="sm" disabled={!ready || (review ? !!noMerge || !!status.bots.length : !draft?.message.trim() || !!noMessage)} onClick={() => void run()}>{review ? "검토 후 병합" : "커밋 글 바꾸기"}</Button>
+            <Button type="button" size="sm" disabled={!ready || (review ? !!noMerge || !!status.bots.length : !draft?.message.trim() || !!noMessage)} onClick={() => void run()}>{review ? "검토 후 병합" : "커밋 메시지 바꾸기"}</Button>
           </>}
         </footer>}
       </Popover.Content>

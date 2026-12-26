@@ -7,11 +7,11 @@ import { shot } from "./web-helpers";
 useFakeAgents();
 const add = async (root: string, name: string) => (await api("/api/v1/bots/native", { name, engine: "claude", level: "read", projectPaths: [root] })).bot.id;
 const tools = (page: Page) => page.getByRole("button", { name: "Git AI 도구" });
-const fieldTools = (page: Page) => page.getByRole("button", { name: "커밋 글 AI 도구" });
+const fieldTools = (page: Page) => page.getByRole("button", { name: "커밋 메시지 AI 도구" });
 const progress = (page: Page) => page.getByRole("status", { name: "커밋 메시지 생성 중" });
 const generate = (page: Page) => page.getByRole("button", { name: /커밋 메시지 생성/ });
 const merge = (page: Page) => page.getByRole("button", { name: /스마트 병합/ });
-const text = (page: Page) => page.getByRole("textbox", { name: "커밋 글" });
+const text = (page: Page) => page.getByRole("textbox", { name: "커밋 메시지", exact: true });
 
 test("Git AI 도구에서 고른 봇에 선택한 파일과 줄만 요청하고 기존 글은 확인 후 바꾼다", async ({ page }) => {
   const { root } = sample(), head = git(root, "rev-parse", "HEAD");
@@ -22,6 +22,7 @@ test("Git AI 도구에서 고른 봇에 선택한 파일과 줄만 요청하고 
   await expect(count(page)).toHaveText("변경 15곳");
   await page.locator(`${win} .git-row[data-kind="group"]`, { hasText: "변경" }).getByRole("checkbox").click();
   await page.locator(".git-diff .git-pick").nth(1).click();
+  await expect(text(page)).toHaveAttribute("placeholder", "커밋 메시지");
   expect(await text(page).evaluate((el) => el.clientHeight)).toBeGreaterThan(100);
   await tools(page).click();
   await expect(generate(page)).toBeDisabled();
@@ -62,7 +63,7 @@ test("Git AI 도구에서 고른 봇에 선택한 파일과 줄만 요청하고 
   await expect(page.getByLabel("생성한 커밋 메시지")).toBeVisible({ timeout: 30000 });
   await expect(page.locator(".git-write textarea")).toHaveValue("직접 쓴 글");
   await page.getByLabel("생성한 커밋 메시지").fill("검토한 메시지");
-  await page.getByRole("button", { name: "커밋 글 바꾸기" }).click();
+  await page.getByRole("button", { name: "커밋 메시지 바꾸기" }).click();
   await expect(text(page)).toHaveValue("검토한 메시지");
   expect(git(root, "rev-parse", "HEAD")).toBe(head);
   expect(errors).toEqual([]);

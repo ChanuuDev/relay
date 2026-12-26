@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog, Popover } from "radix-ui";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, AtSign, CalendarClock, CalendarDays, Check, ChevronDown, CircleCheckBig, CircleDot, Crown, FileText, FolderOpen, Hand, History, Hourglass, Layers, ListTodo, MessageCircleQuestion, MessagesSquare, Plus, RefreshCw, Reply, ScrollText, Send, Settings2, Square, Trash2, TriangleAlert, Unlink, Upload, Users, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUp, AtSign, CalendarClock, CalendarDays, Check, ChevronDown, CircleCheckBig, CircleDot, Crown, FileText, FolderOpen, Hand, History, Hourglass, Layers, ListTodo, MessageCircleQuestion, MessagesSquare, Plus, RefreshCw, Reply, ScrollText, Send, Settings2, Square, Trash2, TriangleAlert, Unlink, Upload, Users, X } from "lucide-react";
 import { MAX_ROOM_AGENDA_TITLE, MAX_ROOM_BOTS, MAX_ROOM_NAME, MAX_ROOM_RESULT, MAX_ROOM_TARGETS, NATIVE_BOT_ENGINE_LABELS, roomMentions, type ChatRoomActor, type ChatRoomAgenda, type ChatRoomBot, type ChatRoomCallState, type ChatRoomLink, type ChatRoomNotice, type RoomPoll, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
 import { AppAi } from "./app-ai";
@@ -32,7 +32,7 @@ import { ChatEditor, type ChatEditorHandle, type ChatMark } from "./chat-editor"
 import { ChatPictures } from "./chat-lightbox";
 import { SpaceDialogs, workDirText } from "./chat-spaces";
 import { UserBubble } from "./chat-text";
-import { ReplyVia, RoomReply, type ReplyActions } from "./chat-window";
+import { ChatJump, ReplyVia, RoomReply, type ReplyActions } from "./chat-window";
 import { RoomRulesDialog } from "./messenger-rules";
 import { RoomSchedulesDialog } from "./messenger-schedules";
 
@@ -640,7 +640,7 @@ function RoomStage({ room, detail, topic, children }: { topic?: ChatRoomAgenda; 
       </div>
     </div>
     <div className="chat-fade" aria-hidden="true"><i /><i /><i /></div>
-    {(view.away || view.fresh) && <button type="button" className="chat-jump material-control" data-fresh={view.fresh || undefined} aria-label={view.fresh ? "새 답 보기" : "맨 아래로"} data-tooltip="맨 아래로" onClick={view.toEnd}>{view.fresh && <span>새 답</span>}<ArrowDown aria-hidden="true" /></button>}
+    <ChatJump view={view} />
     <div className="chat-dock" ref={view.dock}>{children}</div>
   </div>;
 }
