@@ -9,7 +9,7 @@ import { Heading, useMobileApp } from "../../mobile/slots";
 import { Button } from "../ui/button";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
-import { GitAi } from "./git-ai";
+import { GitAi, GitAiScope } from "./git-ai";
 import { BranchMenu, GitBranches } from "./git-branches";
 import { GitChanges } from "./git-changes";
 import { GitDoingBar } from "./git-doing";
@@ -47,7 +47,7 @@ export function GitWindow() {
   const bar = path && data && <GitDoingBar key={`doing:${path}`} repo={path} status={data} readAt={dataUpdatedAt} />;
   // 휴대폰의 도구 줄은 목록과 한 장이다. 커밋이나 비교가 올라오면 함께 가려 글에 자리를 준다.
   const phone = mobile ? { tools: <>{tools}{views}{bar}</>, reload, runs: path && runs && runs.length > 0 ? <GitRunList repo={path} runs={runs} onRestore={closePanel} /> : null } : null;
-  return <Window id="git" bodyClassName="git-body" header={mobile ? null : tools}>
+  return <GitAiScope><Window id="git" bodyClassName="git-body" header={mobile ? null : tools}>
     {mobile && <RepoPanel>{ready && view === "log" && <GitBranches repo={repo.path} status={data} live={live} onPick={closePanel} />}</RepoPanel>}
     {mobile && !ready && <><Heading title={repo?.name ?? "Git"} />{tools}</>}
     {!mobile && bar}
@@ -60,7 +60,7 @@ export function GitWindow() {
       : <GitWait>바뀐 파일을 찾고 있습니다</GitWait>}
     {path && <GitRunCard key={`run:${path}`} repo={path} />}
     {path && data && <GitAsks key={`ask:${path}`} repo={path} status={data} />}
-  </Window>;
+  </Window></GitAiScope>;
 }
 
 /** 「봇의 차례」가 마지막으로 보였는지. 휴대폰은 보기를 바꿀 때 이 단추들도 새로 그려지므로, 앞의 모습에서 이어 움직이게 기억한다. */

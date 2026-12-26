@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Dialog } from "radix-ui";
-import { GitCommitHorizontal, GitMerge, LoaderCircle, Sparkles, X } from "lucide-react";
+import { Popover } from "radix-ui";
+import { GitCommitHorizontal, LoaderCircle, Sparkles, X } from "lucide-react";
 import { NATIVE_BOT_ENGINE_LABELS, type GitReview } from "@relay/core";
 import { openApp } from "../../lib/app-intent";
 import { say } from "../../lib/feedback";
@@ -9,26 +9,39 @@ import { readStatus, useGit, type GitStatus } from "../../lib/git";
 import { askGitBot, gitBots, mergePrompt, messagePrompt } from "../../lib/git-ai";
 import { act, occupied, useGoing } from "../../lib/git-run";
 import { useSync } from "../../lib/git-sync";
-import { picksOf, useAmend, useChosen, useMessage, workOf, writeMessage } from "../../lib/git-work";
+import { countOf, picksOf, useAmend, useChosen, useMessage, workOf, writeMessage } from "../../lib/git-work";
 import { PanelSlot, useMobileApp } from "../../mobile/slots";
 import { Button } from "../ui/button";
 import { OptionSelect } from "../ui/select";
 import { Textarea } from "../ui/textarea";
-import { countOf } from "./git-commit-box";
 import { Route, whyNot } from "./git-sync";
 
-type Props = { repo: string; status: GitStatus; old: boolean };
+type Props = { repo: string; status: GitStatus; old?: boolean; field?: boolean };
 type Draft = { message: string; selection: string };
 const changed = "브랜치나 고른 변경이 달라졌습니다. 다시 확인해 주세요.";
+
+// 제목 표시줄과 커밋 칸의 팝오버가 같은 봇을 쓰고, 어느 쪽에서 시작해도 커밋 칸에 진행을 표시한다.
+function useAiState() {
+  const [choice, choose] = useState<{ repo: string; id: string } | null>(null);
+  const [writing, setWriting] = useState<string | null>(null);
+  return { choice, choose, writing, setWriting };
+}
+const AiContext = createContext<ReturnType<typeof useAiState> | null>(null);
+
+export function GitAiScope({ children }: { children: ReactNode }) {
+  return <AiContext.Provider value={useAiState()}>{children}</AiContext.Provider>;
+}
 
 function selectionOf(repo: string, { repo: { branch, head, state }, files }: GitStatus) {
   const work = workOf(repo);
   return JSON.stringify([branch, head, state, work.amend, work.made, work.message, picksOf(work, files)]);
 }
 
-export function GitAi({ repo, status, old }: Props) {
+export function GitAi({ repo, status, old, field = false }: Props) {
   const mobile = useMobileApp() !== null, client = useQueryClient(), sync = useSync(repo), doing = useGoing(repo);
-  const [open, setOpen] = useState(false), [chosen, setChosen] = useState(""), [review, setReview] = useState<GitReview | null>(null);
+  const { choice, choose, writing, setWriting } = useContext(AiContext)!;
+  const chosen = choice?.repo === repo ? choice.id : "";
+  const [open, setOpen] = useState(false), [review, setReview] = useState<GitReview | null>(null);
   const [busy, setBusy] = useState(""), [error, setError] = useState(""), [thread, setThread] = useState(""), [draft, setDraft] = useState<Draft | null>(null);
   const task = useRef<AbortController | null>(null);
   const bots = useQuery({ queryKey: ["git-ai-bots", repo], queryFn: () => gitBots(repo), enabled: open, retry: false, refetchOnWindowFocus: false });
@@ -41,13 +54,18 @@ export function GitAi({ repo, status, old }: Props) {
   const noMerge = blocked ?? whyNot(status, false).pull ?? (moved ? changed : !head ? "첫 커밋이 있어야 병합할 수 있습니다." : !status.remotes?.length ? "이어진 원격 저장소가 없습니다." : null);
   const ready = bot && !bots.error && !bots.isFetching && !busy;
   const reset = () => { setReview(null); setError(""); setThread(""); setDraft(null); setBusy(""); };
-  const toggle = (next: boolean) => {
-    task.current?.abort();
+  const cancel = () => {
+    if (!task.current) return;
+    task.current.abort();
     task.current = null;
+    setWriting(null);
+  };
+  const toggle = (next: boolean) => {
+    cancel();
     if (next) reset();
     setOpen(next);
   };
-  useEffect(() => () => task.current?.abort(), []);
+  useEffect(() => cancel, []);
   const close = () => toggle(false);
   const apply = async (result: Draft, signal: AbortSignal) => {
     const fresh = await readStatus(repo, signal);
@@ -69,6 +87,7 @@ export function GitAi({ repo, status, old }: Props) {
       setThread("");
       if (!review) {
         const selection = selectionOf(repo, status);
+        setWriting(repo);
         setBusy(`${bot.name} · 커밋 메시지를 작성하는 중`);
         const answer = await askGitBot(repo, bot.id, messagePrompt(repo, status, picks, amend), signal, setThread);
         if (typeof answer?.message !== "string" || !answer.message.trim()) throw new Error("커밋 메시지를 받지 못했습니다. 채팅을 확인해 주세요.");
@@ -96,24 +115,25 @@ export function GitAi({ repo, status, old }: Props) {
     } catch (err) {
       if (!signal.aborted) setError(err instanceof Error && !(err instanceof SyntaxError) ? err.message : "봇의 답을 읽지 못했습니다. 채팅을 확인해 주세요.");
     } finally {
-      if (task.current === controller) { task.current = null; setBusy(""); }
+      if (task.current === controller) { task.current = null; setBusy(""); setWriting(null); }
     }
   }
 
-  const trigger = <Dialog.Trigger asChild><Button type="button" variant="ghost" size="icon-sm" className={mobile ? "m-round" : undefined} aria-label="Git AI 도구" title="Git AI 도구"><Sparkles aria-hidden="true" /></Button></Dialog.Trigger>;
-  return <Dialog.Root open={open} onOpenChange={toggle}>
-    {mobile ? <PanelSlot side="top">{trigger}</PanelSlot> : trigger}
-    <Dialog.Portal>
-      <Dialog.Overlay className="confirm-overlay" />
-      <Dialog.Content className="git-ask git-ai material-menu" aria-describedby={undefined}>
-        <header><Dialog.Title className="git-ask-title"><Sparkles aria-hidden="true" />Git AI 도구</Dialog.Title>
-          <Dialog.Close asChild><Button type="button" size="icon-sm" variant="ghost" aria-label="닫기"><X /></Button></Dialog.Close></header>
+  const label = field ? "커밋 글 AI 도구" : "Git AI 도구";
+  const trigger = <Popover.Trigger asChild><Button type="button" variant="ghost" size="icon-sm" className={field ? "git-message-ai" : mobile ? "m-round" : undefined} aria-label={label} title={open ? undefined : label}><Sparkles aria-hidden="true" /></Button></Popover.Trigger>;
+  return <Popover.Root open={open} onOpenChange={toggle}>
+    {field && <span className="git-message-progress" role="status" aria-hidden={writing !== repo} aria-label="커밋 메시지 생성 중"><LoaderCircle className="git-spin" aria-hidden="true" /></span>}
+    {mobile && !field ? <PanelSlot side="top">{trigger}</PanelSlot> : trigger}
+    <Popover.Portal>
+      <Popover.Content className="git-menu git-ai material-menu" aria-label="Git AI 도구" side={field ? "top" : "bottom"} align={field ? "center" : "end"} sideOffset={6} collisionPadding={12}>
+        <header><h2 className="git-ask-title"><Sparkles aria-hidden="true" />Git AI 도구</h2>
+          <Popover.Close asChild><Button type="button" size="icon-sm" variant="ghost" aria-label="닫기"><X /></Button></Popover.Close></header>
         <div className="git-ask-body">
           <p>{name} · {branch ?? "브랜치 없음"}</p>
           {bots.isFetching ? <p role="status">봇을 불러오는 중…</p>
             : bots.error ? <><p role="alert">{bots.error.message}</p><Button variant="outline" size="sm" onClick={() => void bots.refetch()}>다시 시도</Button></>
             : !items.length ? <><p>이 저장소가 있는 PC에서 사용할 수 있는 봇이 없습니다.</p><Button variant="outline" size="sm" onClick={() => { close(); void openApp("bots"); }}>봇 관리 열기</Button></>
-            : <OptionSelect label="요청할 봇" value={bot?.id ?? ""} disabled={!!busy || !!draft} onChange={(id) => { setChosen(id); setError(""); setThread(""); }}
+            : <OptionSelect label="요청할 봇" value={bot?.id ?? ""} disabled={!!busy || !!draft} onChange={(id) => { choose({ repo, id }); setError(""); setThread(""); }}
               options={[{ value: "", label: "요청할 봇 선택", disabled: true }, ...items.map((item) => ({ value: item.id, label: `${item.name} · ${NATIVE_BOT_ENGINE_LABELS[item.engine]}` }))]} />}
           {busy ? <div className="git-ai-wait" role="status"><LoaderCircle className="git-spin" aria-hidden="true" />{busy}</div>
             : draft ? <><p>기존 커밋 글을 아래 메시지로 바꿀까요?</p><Textarea className="git-message" aria-label="생성한 커밋 메시지" value={draft.message} onChange={(event) => setDraft({ ...draft, message: event.target.value })} /></>
@@ -126,7 +146,7 @@ export function GitAi({ repo, status, old }: Props) {
                 <span>{noMessage ?? `${amend ? "앞 커밋과 " : ""}${countOf(picks)}의 변경을 요약해 커밋 글에 넣습니다.`}</span>
               </button>
               <button type="button" className="git-choice" disabled={!ready || !!noMerge} onClick={() => { if (head && branch && upstream) setReview({ branch, head, upstream: upstream.name }); setError(""); setThread(""); }}>
-                <strong><GitMerge aria-hidden="true" />AI 자동 병합</strong>
+                <strong><Sparkles aria-hidden="true" />스마트 병합</strong>
                 <span>{noMerge ?? `${upstream?.name}에서 가져와 검토한 뒤 ${branch}에 병합합니다.`}</span>
               </button>
             </>}
@@ -140,7 +160,7 @@ export function GitAi({ repo, status, old }: Props) {
             <Button type="button" size="sm" disabled={!ready || (review ? !!noMerge || !!status.bots.length : !draft?.message.trim() || !!noMessage)} onClick={() => void run()}>{review ? "검토 후 병합" : "커밋 글 바꾸기"}</Button>
           </>}
         </footer>}
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>;
 }

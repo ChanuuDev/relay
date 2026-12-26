@@ -6,13 +6,13 @@ import { changeAt, insideRepo, nameOf, useGit, useGitLog, WORK, type GitFile, ty
 import { stepFile } from "../../lib/git-rows";
 import { useGoing } from "../../lib/git-run";
 import { useSync } from "../../lib/git-sync";
-import { filesState, pickFiles, pickLines, picksOf, useChosen, useWorkCare } from "../../lib/git-work";
+import { countOf, filesState, pickFiles, pickLines, picksOf, useChosen, useWorkCare } from "../../lib/git-work";
 import { usePcOf } from "../../lib/pcs";
 import { stepBack } from "../../lib/step-back";
 import { GitCommitSheet, GitRepoInfo, GitScreens, type GitPhone } from "../../mobile/screens/git";
 import { SplitView } from "../desktop/split-view";
 import { Button } from "../ui/button";
-import { CommitBox, countOf, noCommit } from "./git-commit-box";
+import { CommitBox, noCommit } from "./git-commit-box";
 import { discardable, useDiscard } from "./git-discard";
 import { GitFilePane, type FilePaneHandle, type LinePicking } from "./git-file";
 import { changeItems, FileList, FindBox, groupItems, useCompareKeys, useFileRows, useItemMenu, useListFocus, type Boxes, type Head, type Work } from "./git-files";

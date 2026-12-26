@@ -159,6 +159,17 @@ button.git-chip[data-kind="sync"]:hover:not([aria-disabled]) { background: color
 /* 커밋 칸 */
 .git-write { flex: none; display: flex; flex-direction: column; max-height: 68%; overflow-y: auto; padding: 8px 8px 9px; border-top: 1px solid var(--border); }
 .git-message[data-slot="textarea"] { min-height: 116px; max-height: 240px; padding: 9px 10px; overflow-y: auto; border-radius: 10px; background: var(--background); box-shadow: none; font-size: var(--fs-13); line-height: 1.55; resize: none; }
+.git-message-field { position: relative; flex: none; }
+.git-message-field .git-message[data-slot="textarea"] { padding-right: 42px; }
+.git-message-field .git-message-ai { position: absolute; top: 4px; right: 5px; color: var(--link); border-radius: 8px; }
+.git-message-ai[data-state="open"] { background: var(--glass-control-hover); }
+.git-message-progress { position: absolute; inset: 1px; display: grid; place-items: center; border-radius: 9px; background: color-mix(in srgb, var(--background) 65%, transparent); color: var(--link); pointer-events: none; }
+.git-message-progress[aria-hidden="true"] { visibility: hidden; opacity: 0; }
+.git-message-progress[aria-hidden="true"] svg { animation-play-state: paused; }
+.git-message-progress svg { width: 22px; height: 22px; }
+.git-sheet .git-message-field .git-message[data-slot="textarea"] { padding-right: 54px; }
+.git-sheet .git-message-ai { width: 44px; height: 44px; border-radius: 50%; }
+.git-sheet .git-message-progress { border-radius: 19px; }
 .git-write-options { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; padding: 0 2px; }
 .git-write-options > label { display: inline-flex; align-items: center; gap: 7px; min-width: 0; cursor: pointer; }
 .git-write-options > small { flex: none; margin-left: auto; font-size: var(--fs-11); font-variant-numeric: tabular-nums; color: var(--stale); animation: git-in .16s ease-out; }
@@ -219,8 +230,9 @@ button.git-doing-left:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
 .git-ask-bots { color: var(--stale); }
 
 /* 선택한 봇이 검토하고 실제 변경은 Git 창에서만 적용한다. */
+.git-menu.git-ai { display: block; overflow-y: auto; overscroll-behavior: contain; padding: 15px 16px; line-height: 1.55; }
 .git-ai > header, .git-ai .git-ask-title, .git-ai .git-ai-wait { display: flex; align-items: center; gap: 8px; }
-.git-ai > header { justify-content: space-between; margin: -4px -5px 0 0; }
+.git-ai > header { justify-content: space-between; margin: -4px -5px 6px 0; }
 .git-ai .git-ask-title > svg, .git-ai .git-ai-wait > svg { color: var(--link); width: 16px; height: 16px; flex: none; }
 .git-ai [data-slot="select-trigger"] { width: 100%; min-width: 0; font-size: var(--fs-12); }
 .git-ai .git-choice > strong { align-items: center; }
@@ -228,13 +240,20 @@ button.git-doing-left:focus-visible { box-shadow: inset 0 0 0 2px var(--ring); }
 .git-ai .git-choice:disabled { opacity: .65; cursor: default; border-color: var(--border); background: var(--muted); }
 .git-ai .git-ask-body > [role="alert"] { color: var(--destructive); }
 .git-ai .git-ai-note { font-size: var(--fs-11); }
-.git-ai footer { flex-wrap: wrap; }
+.git-ai footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .git-ai footer > [data-variant="ghost"] { margin-right: auto; }
 @media (prefers-reduced-motion: no-preference) {
+  .git-message-progress { transition: opacity .16s ease-out, visibility .16s; }
   .git-ai .git-ask-body > :is(.git-ai-wait, .git-route, .git-choice, textarea, [role="alert"]) { animation: git-in .16s ease-out; }
 }
 html[data-mobile-shell] .git-ai :is([data-slot="button"], [data-slot="select-trigger"]) { min-height: 44px; }
-html[data-mobile-shell] .git-ai { max-height: calc(100dvh - 32px); }
+html[data-mobile-shell] .git-ai { z-index: 98; }
+@media (max-height: 640px) {
+  html[data-mobile-shell] .git-ai[data-side="top"] { padding: 6px 12px 10px; }
+  html[data-mobile-shell] .git-ai[data-side="top"] > header { margin-bottom: 0; }
+  html[data-mobile-shell] .git-ai[data-side="top"] .git-ask-body { gap: 8px; }
+  html[data-mobile-shell] .git-ai[data-side="top"] .git-choice { padding: 5px 10px; }
+}
 
 /* 하는 일의 카드: 도는 동안과 실패했을 때 창 아래에 뜬다. */
 .git-run { position: absolute; right: 14px; bottom: 14px; z-index: 6; display: flex; flex-direction: column; gap: 8px; width: min(400px, calc(100% - 28px)); max-height: min(460px, calc(100% - 28px)); padding: 11px 12px 12px 14px; border-radius: 14px; line-height: 1.6; color: var(--foreground); }
@@ -525,6 +544,7 @@ html[data-mobile-shell] .git-ai { max-height: calc(100dvh - 32px); }
 .chat-turn > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) {
+  .git-ai .git-spin, .git-message-progress .git-spin { animation: none; }
   .git-link, .chat-changes, .chat-changes > b > span, .chat-turns, .git-chip, .git-menu, .git-menu[data-state="closed"], .git-place, .git-start, .git-notice, .git-layout, .git-pictures, .git-picture > img, .git-chip[data-kind="bots"] > i { animation: none; }
   .git-wait { animation-duration: 0s; }
   .chat-changes, .chat-changes > b, .chat-turn, .chat-turn > svg:last-child, .git-view-more, .git-view-more[data-on], .git-view-more > button, .git-chip > .git-chip-open, .git-row-head > svg:first-child, .git-refs-head > svg, .git-place-open, .git-place-drop, .git-screen:not([data-over]), .git-screen[data-under], .git-log-list, .git-commit-list { transition: none; }

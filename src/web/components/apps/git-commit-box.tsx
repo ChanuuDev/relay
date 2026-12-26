@@ -6,7 +6,7 @@ import { say } from "../../lib/feedback";
 import { commitQuery, UNFINISHED, type GitStatus } from "../../lib/git";
 import { useGoing } from "../../lib/git-run";
 import { useSync } from "../../lib/git-sync";
-import { committed, fillMessage, setAmend, useAmend, useDropped, useHead, useMessage, workOf, writeMessage } from "../../lib/git-work";
+import { committed, countOf, fillMessage, setAmend, useAmend, useDropped, useHead, useMessage, workOf, writeMessage } from "../../lib/git-work";
 import { collapseHeight, expandHeight } from "../../lib/motion";
 import type { PcOf } from "../../lib/pcs";
 import { usePresence } from "../../lib/presence";
@@ -14,17 +14,13 @@ import { ConfirmDialog } from "../desktop/confirm-dialog";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Textarea } from "../ui/textarea";
+import { GitAi } from "./git-ai";
 
 /* 커밋 칸. 데스크톱은 목록 아래에 늘 있고, 휴대폰은 아래에서 올라온다(mobile/screens/git.tsx). */
 
 /** 이보다 길면 이력의 표에서 제목이 잘리기 쉽다. */
 const SUBJECT = 72;
 
-/** 커밋에 넣을 파일의 수 */
-export function countOf(picks: readonly GitPick[]): string {
-  const part = picks.filter((pick) => pick.lines).length;
-  return `파일 ${picks.length.toLocaleString()}개${part ? `(일부 ${part.toLocaleString()}개)` : ""}`;
-}
 /** 여기서 커밋할 수 없는 저장소에서 커밋 칸을 대신하는 말. 커밋할 수 있으면 null이다. */
 export function noCommit({ repo: { state }, doing }: GitStatus, old: boolean, pc: PcOf | null): string | null {
   if (old) return `${pc?.name ?? "이 PC"}의 Relay가 옛 버전이라 여기서 커밋할 수 없습니다. 업데이트하면 할 수 있습니다.`;
@@ -67,8 +63,11 @@ export function CommitBox({ repo, status, picks, autoFocus, onSend, layout }: {
     {layout({
       count: amend && !picks.length ? "글만 고침" : picks.length ? countOf(picks) : "고른 파일 없음",
       field: <>
-        <Textarea ref={text} className="git-message" value={message} placeholder="커밋 글" aria-label="커밋 글" spellCheck={false} autoFocus={autoFocus} onChange={(event) => writeMessage(repo, event.target.value)}
-          onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); commit(event.shiftKey); } }} />
+        <div className="git-message-field">
+          <Textarea ref={text} className="git-message" value={message} placeholder="커밋 글" aria-label="커밋 글" spellCheck={false} autoFocus={autoFocus} onChange={(event) => writeMessage(repo, event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) { event.preventDefault(); commit(event.shiftKey); } }} />
+          <GitAi repo={repo} status={status} field />
+        </div>
         <div className="git-write-options">
           {head && <label data-tooltip="새로 만들지 않고 마지막 커밋에 더합니다(amend)"><Checkbox checked={amend} onChange={(event) => void fix(event.target.checked)} />앞 커밋 고치기</label>}
           {first > SUBJECT && <small data-tooltip={`첫 줄이 ${SUBJECT}자를 넘으면 이력에서 제목이 잘릴 수 있습니다`}>첫 줄 {first}자</small>}

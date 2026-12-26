@@ -64,6 +64,12 @@ export function picksOf(chosen: Chosen, files: readonly GitFile[]): GitPick[] {
   });
 }
 
+/** 커밋에 넣을 파일의 수 */
+export function countOf(picks: readonly GitPick[]): string {
+  const part = picks.filter((pick) => pick.lines).length;
+  return `파일 ${picks.length.toLocaleString()}개${part ? `(일부 ${part.toLocaleString()}개)` : ""}`;
+}
+
 // ── 저장 ──
 
 type Saved = { message: string; amend: string | null; filled: string | null; off: string[]; on: string[]; head: string | null };

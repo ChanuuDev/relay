@@ -7,8 +7,10 @@ import { shot } from "./web-helpers";
 useFakeAgents();
 const add = async (root: string, name: string) => (await api("/api/v1/bots/native", { name, engine: "claude", level: "read", projectPaths: [root] })).bot.id;
 const tools = (page: Page) => page.getByRole("button", { name: "Git AI 도구" });
+const fieldTools = (page: Page) => page.getByRole("button", { name: "커밋 글 AI 도구" });
+const progress = (page: Page) => page.getByRole("status", { name: "커밋 메시지 생성 중" });
 const generate = (page: Page) => page.getByRole("button", { name: /커밋 메시지 생성/ });
-const merge = (page: Page) => page.getByRole("button", { name: /AI 자동 병합/ });
+const merge = (page: Page) => page.getByRole("button", { name: /스마트 병합/ });
 const text = (page: Page) => page.getByRole("textbox", { name: "커밋 글" });
 
 test("Git AI 도구에서 고른 봇에 선택한 파일과 줄만 요청하고 기존 글은 확인 후 바꾼다", async ({ page }) => {
@@ -26,13 +28,33 @@ test("Git AI 도구에서 고른 봇에 선택한 파일과 줄만 요청하고 
   await page.getByRole("combobox", { name: "요청할 봇" }).click();
   await page.getByRole("option", { name: /개발 봇/ }).click();
   await expect(merge(page)).toBeDisabled();
-  await shot(page.locator(".git-ai"), "git-ai-tools");
+  const panel = page.locator(".git-ai");
+  await expect(panel).toHaveAttribute("data-side", "bottom");
+  await expect(page.locator(".confirm-overlay")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(tools(page)).toBeFocused();
+  await fieldTools(page).click();
+  await expect(page.getByRole("combobox", { name: "요청할 봇" })).toContainText("개발 봇");
+  await expect(panel).toHaveAttribute("data-side", "top");
+  await shot(page, "git-ai-tools");
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/v1/chats", async (route) => {
+    if (route.request().method() === "POST") await wait;
+    await route.continue();
+  });
   const sent = page.waitForRequest((request) => request.url().endsWith("/api/v1/chats") && request.method() === "POST");
   await generate(page).click();
   const body = (await sent).postDataJSON();
+  await expect(progress(page)).toBeVisible();
+  await expect(progress(page).locator("svg")).toHaveCSS("animation-name", "browser-spin");
+  await shot(page, "git-ai-progress");
+  release();
   expect(body.target.targetId).toBe(`native:${id}`);
   expect(JSON.parse(body.text.split("\n").at(-1)).files).toEqual([{ file: "src/many.ts", ranges: [{ from: 60, fromCount: 1, to: 60, toCount: 1 }] }]);
   await expect(text(page)).toHaveValue("계산식 변경 이유를 주석으로 설명", { timeout: 30000 });
+  await expect(progress(page)).toHaveCount(0);
   await shot(page.locator(".git-side"), "git-ai-message");
   await text(page).fill("직접 쓴 글");
   await tools(page).click();
@@ -44,6 +66,37 @@ test("Git AI 도구에서 고른 봇에 선택한 파일과 줄만 요청하고 
   await expect(text(page)).toHaveValue("검토한 메시지");
   expect(git(root, "rev-parse", "HEAD")).toBe(head);
   expect(errors).toEqual([]);
+});
+
+test("상단에서 생성을 시작한 뒤 바깥을 누르면 진행 표시가 사라지고 늦은 답은 무시한다", async ({ page }) => {
+  const { root } = sample(), id = await add(root, "개발 봇");
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/v1/chats", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    await wait;
+    await route.fulfill({ json: { thread: { id: "test", targetId: `native:${id}`, state: "idle" },
+      messages: [{ role: "user" }, { role: "assistant", state: "done", text: JSON.stringify({ message: "늦은 답" }) }] } });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page, root);
+  await tools(page).click();
+  const sent = page.waitForRequest((req) => req.url().endsWith("/api/v1/chats") && req.method() === "POST");
+  await generate(page).click();
+  await sent;
+  await expect(progress(page)).toBeVisible();
+  await expect(progress(page).locator("svg")).toHaveCSS("animation-name", "none");
+  await text(page).click();
+  await expect(progress(page)).toHaveCount(0);
+  await expect(page.locator(".git-ai")).toHaveCount(0);
+  await text(page).fill("계속 작성한 글");
+  const answered = page.waitForResponse((res) => res.url().endsWith("/api/v1/chats") && res.request().method() === "POST");
+  release();
+  await answered;
+  await fieldTools(page).click();
+  await expect(generate(page)).toBeEnabled();
+  await expect(page.locator(".git-ai textarea")).toHaveCount(0);
+  await expect(text(page)).toHaveValue("계속 작성한 글");
 });
 
 test("변경이 없는 창에서도 선택한 봇 검토 후 원격 커밋을 합치고 푸시하지 않는다", async ({ page }) => {
@@ -95,6 +148,24 @@ test("검토를 거절하거나 대기 중에 창을 닫으면 병합하지 않�
 
 test.describe("모바일", () => {
   test.use(phone(320, 568));
+  test("커밋 칸의 팝오버를 닫아도 쓰던 글과 커밋 화면이 남는다", async ({ page }) => {
+    const { root } = sample(), errors = watchErrors(page);
+    await add(root, "개발 봇");
+    await open(page, root, "/");
+    await goApp(page, "Git", "git");
+    await page.locator(".git-steps button").tap();
+    await text(page).fill("쓰던 글");
+    await fieldTools(page).tap();
+    await expect(generate(page)).toBeEnabled();
+    await expect(page.locator(".git-ai")).toBeInViewport({ ratio: 1 });
+    await expect(merge(page)).toBeInViewport({ ratio: 1 });
+    await shot(page, "git-ai-mobile-field");
+    await page.locator(".git-ai").getByRole("button", { name: "닫기" }).tap();
+    await expect(page.locator(".git-ai")).toHaveCount(0);
+    await expect(text(page)).toHaveValue("쓰던 글");
+    expect(errors).toEqual([]);
+  });
+
   test("봇이 없으면 요청을 막고 관리 화면을 안내한다", async ({ page }) => {
     const { root } = sample(), errors = watchErrors(page);
     await open(page, root, "/");
