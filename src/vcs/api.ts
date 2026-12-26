@@ -107,11 +107,22 @@ function actionOf(value: unknown): Asked {
     if (typeof given.discard !== "string" || !given.discard) throw wrong("되살릴 번호가 올바르지 않습니다.");
     return { do: name, discard: given.discard };
   }
-  if (name === "fetch") { only(); return { do: name }; }
+  if (name === "fetch") {
+    only("review");
+    if (given.review === undefined) return { do: name };
+    const { branch, head, upstream, ...rest } = (given.review ?? {}) as Record<string, unknown>;
+    if (Object.keys(rest).length || typeof head !== "string") throw wrong("검토할 브랜치의 형식이 올바르지 않습니다.");
+    return { do: name, review: { branch: named(branch), head: commitId(head), upstream: named(upstream) } };
+  }
   if (name === "pull") {
-    only("how");
+    only("how", "reviewed");
     const how = (["ff", "merge", "rebase"] as const).find((one) => one === given.how);
     if (!how) throw wrong("가져올 방법이 올바르지 않습니다.");
+    if (given.reviewed !== undefined) {
+      const { branch, head, upstream, tip, ...rest } = (given.reviewed ?? {}) as Record<string, unknown>;
+      if (how !== "merge" || Object.keys(rest).length || typeof head !== "string" || typeof tip !== "string") throw wrong("검토한 커밋의 형식이 올바르지 않습니다.");
+      return { do: name, how, reviewed: { branch: named(branch), head: commitId(head), upstream: named(upstream), tip: commitId(tip) } };
+    }
     return { do: name, how };
   }
   if (name === "push") {

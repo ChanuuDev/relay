@@ -1,4 +1,4 @@
-import { RelayError, type GitAction, type GitRun } from "@relay/core";
+import { RelayError, type GitAction, type GitReview, type GitRun } from "@relay/core";
 import type { Job } from "./commit";
 import { listOf } from "./discard";
 import { git, gitFail, gitText, type GitCall } from "./git";
@@ -21,8 +21,15 @@ export async function sync(repo: Repo, action: SyncAction, { signal, say, ask }:
   let told = "";
   const run: Run = (args, call = {}) => gitText(repo.root, args, { long: true, ms: SLOW_MS, onText: (text) => { told += text; say?.(text); }, ask, ...call });
   switch (action.do) {
-    case "fetch": await run(["fetch", "--all", ...(await prunable(repo) ? ["--prune"] : []), "--progress"], { signal }); return {};
-    case "pull": return { ...await pull(repo, action.how, run, signal), ...noted(warned(told)) };
+    case "fetch": {
+      if (!action.review) { await run(["fetch", "--all", ...(await prunable(repo) ? ["--prune"] : []), "--progress"], { signal }); return {}; }
+      const { remote, ref } = await checkReview(repo, action.review, signal);
+      await run(["fetch", "--progress", "--no-tags", "--", remote, ref], { signal });
+      const commit = (await gitText(repo.root, ["rev-parse", "--verify", "FETCH_HEAD^{commit}"], { signal })).trim();
+      const count = Number(await gitText(repo.root, ["rev-list", "--count", `${action.review.head}..${commit}`], { signal }));
+      return { commit, count };
+    }
+    case "pull": return { ...await pull(repo, action, run, signal), ...noted(warned(told)) };
     case "push": return push(repo, action, { signal, say, ask });
     case "switch": {
       // 원격 브랜치는 온전한 이름으로 가리킨다. 같은 이름의 내 브랜치(origin/이름)가 있어도 헷갈리지 않는다.
@@ -92,16 +99,32 @@ async function ensureNew({ root }: Repo, name: string, old?: string): Promise<vo
 }
 
 /** 리베이스는 원격 브랜치의 옛 자리를 짐작해 내 커밋을 빼는 일(fork-point)을 하지 않는다. 원격이 고쳐 쓰였으면 보냈던 내 커밋이 어느 브랜치에도 남지 않는다. */
+/** 검토 대상은 지금 따라가는 원격으로 한정한다. 화면이나 봇이 준 이름을 명령의 인자로 쓰지 않는다. */
+async function checkReview(repo: Repo, review: GitReview, signal?: AbortSignal) {
+  if (stateOf(repo) || await branchOf(repo, signal) !== review.branch || await headOf(repo, signal) !== review.head) throw gitFail("GIT_CHANGED");
+  const format = "%(upstream:short)%00%(upstream:remotename)%00%(upstream:remoteref)";
+  const [name, remote, ref] = (await gitText(repo.root, ["for-each-ref", `--format=${format}`, `refs/heads/${review.branch}`], { signal })).trim().split("\0");
+  if (name !== review.upstream || !remote || remote === "." || !ref?.startsWith("refs/heads/")) throw gitFail("GIT_CHANGED");
+  return { remote, ref };
+}
+
 const HOW = { ff: ["merge", "--ff-only"], merge: ["merge", "--ff", "--no-edit"], rebase: ["rebase", "--no-fork-point"] };
 /** git pull을 둘로 나눠 한다. 내려받는 동안에는 멈출 수 있고, 합치기 시작하면 끝까지 간다. */
-async function pull(repo: Repo, how: keyof typeof HOW, run: Run, signal?: AbortSignal): Promise<Done> {
-  await run(["fetch", "--progress"], { signal });
-  const to = "@{upstream}", from = await headOf(repo, signal), counts = (await gitText(repo.root, ["rev-list", "--count", ...(from ? ["--left-right", `HEAD...${to}`] : [to])], { signal })).trim().split("\t").map(Number), count = counts.at(-1)!;
+async function pull(repo: Repo, { how, reviewed }: Extract<SyncAction, { do: "pull" }>, run: Run, signal?: AbortSignal): Promise<Done> {
+  if (reviewed) await checkReview(repo, reviewed, signal);
+  else await run(["fetch", "--progress"], { signal });
+  const to = reviewed?.tip ?? "@{upstream}", from = await headOf(repo, signal), counts = (await gitText(repo.root, ["rev-list", "--count", ...(from ? ["--left-right", `HEAD...${to}`] : [to])], { signal })).trim().split("\t").map(Number), count = counts.at(-1)!;
   if (!count) return { count };
   // 갈라졌는데 앞으로 옮기기만 하려는 것이면 git이 거절하고, 화면이 합칠 방법을 묻는다.
   if (how !== "ff" || !from || !counts[0]) await ensureClear(repo, from && how !== "rebase" ? await incoming(repo, to) : await between(repo, from, to));
-  // 첫 커밋 전이면 합칠 것이 없어 그대로 받는다.
-  await run([...HOW[from ? how : "ff"], to]);
+  // 검토하는 사이 다른 실행이 원격을 갱신했을 수 있다. 확인 뒤에도 이름 대신 검토한 해시로 합친다.
+  if (reviewed) {
+    if ((await gitText(repo.root, ["rev-parse", "--verify", "@{upstream}^{commit}"], { signal })).trim() !== to) throw gitFail("GIT_CHANGED");
+    await run([...HOW.merge, "--no-autostash", "--no-overwrite-ignore", "-m", `Merge remote-tracking branch '${reviewed.upstream}'`, to]);
+  } else {
+    // 첫 커밋 전이면 합칠 것이 없어 그대로 받는다.
+    await run([...HOW[from ? how : "ff"], to]);
+  }
   return { count, commit: (await headOf(repo))! };
 }
 

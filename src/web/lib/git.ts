@@ -231,7 +231,7 @@ export const blobUrl = (repo: string, blob: string, type: string, turn?: string)
 
 /** 저장소마다 마지막으로 받은 변경 목록. 바뀌지 않았으면 서버가 304로만 답한다. */
 const seen = new Map<string, { etag: string; data: GitStatus }>();
-async function readStatus(repo: string, signal: AbortSignal): Promise<GitStatus> {
+export async function readStatus(repo: string, signal: AbortSignal): Promise<GitStatus> {
   const known = seen.get(repo), response = await askGit(gitUrl("status", { path: repo }), { signal, headers: known ? { "If-None-Match": known.etag } : {} });
   if (response.status === 304 && known) return known.data;
   const data = await response.json() as GitStatus, etag = response.headers.get("etag");

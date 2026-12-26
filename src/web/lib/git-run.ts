@@ -108,7 +108,7 @@ function doneText({ action, about, commit, count }: GitRun): string {
 /** 끝난 일을 알린다. 일부만 됐거나 알아 둘 것이 있으면 그 말을 대신 보인다. 시작할 때 이어서 할 일을 정해 두었으면(스태시에 넣은 변경 꺼내기) action보다 그것이 먼저다. */
 export const announce = (run: GitRun, text = doneText(run), action?: Toast["action"]) => say(run.note ?? text, run.note ? "note" : "done", after.get(run.id)?.next ?? action);
 
-async function track(client: QueryClient, repo: string, { id, action }: Pick<GitRun, "id" | "action">, start: () => Promise<GitRun>, retry: Follow["retry"] = null): Promise<void> {
+async function track(client: QueryClient, repo: string, { id, action }: Pick<GitRun, "id" | "action">, start: () => Promise<GitRun>, retry: Follow["retry"] = null): Promise<GitRun | undefined> {
   const key = pathKey(repo);
   const put = (next: Partial<Follow> | null) => useGitRuns.setState(({ repos }) => {
     const { [key]: now, ...others } = repos;
@@ -130,6 +130,7 @@ async function track(client: QueryClient, repo: string, { id, action }: Pick<Git
     put(trouble && !failed?.(trouble, fresh, after.get(id)?.next, run.note) ? { run, cut: false } : null);
     if (run.state === "done") done(run, fresh); else if (run.state === "cancelled") say(["멈췄습니다.", run.note].filter(Boolean).join(" "), "note", undoOf(client, repo, run));
     void fresh.finally(() => after.delete(id));
+    return run;
   } catch (error) {
     if (!cutOff(error)) after.delete(id);
     put({ error: error as Error, cut: false });
@@ -138,11 +139,11 @@ async function track(client: QueryClient, repo: string, { id, action }: Pick<Git
 }
 
 /** 일을 하나 부탁한다. 잘 끝나면 done을, 안 됐으면 failed를 부른다. next는 끝난 뒤의 알림에 둘 단추다. 이미 도는 일이 있으면 시작하지 않는다. */
-export function act(client: QueryClient, repo: string, action: GitAction, done: Done = (run) => announce(run), failed?: Failed, next?: Toast["action"]) {
+export function act(client: QueryClient, repo: string, action: GitAction, done: Done = (run) => announce(run), failed?: Failed, next?: Toast["action"]): Promise<GitRun | undefined> | undefined {
   if (occupied(repo)) return;
   const id = typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   after.set(id, { done, failed, next });
-  void track(client, repo, { id, action: action.do }, () => send("runs", { path: repo, id, action }), (then = next) => act(client, repo, action, done, failed, then));
+  return track(client, repo, { id, action: action.do }, () => send("runs", { path: repo, id, action }), (then = next) => act(client, repo, action, done, failed, then));
 }
 /** 이미 도는 실행을 따라간다. 화면을 다시 열었거나, 연결이 끊겨 끝을 보지 못했을 때다. */
 export const resume = (client: QueryClient, repo: string, run: Pick<GitRun, "id" | "action">) => void track(client, repo, run, () => look(repo, run.id));

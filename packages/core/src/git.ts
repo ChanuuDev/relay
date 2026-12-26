@@ -142,12 +142,14 @@ export interface GitPick {
   /** 일부 줄만. 없으면 파일 전체 */
   lines?: { digest: string; ranges: LineRange[] };
 }
+/** 봇이 검토할 두 브랜치와 기준 커밋. 검토 후에는 가져온 쪽의 커밋도 고정한다. */
+export type GitReview = { branch: string; head: string; upstream: string };
 export type GitAction =
   | { do: "commit"; message: string; amend: boolean; /** 화면이 본 지금 커밋 */ head: string | null; files: GitPick[]; push: boolean }
   | { do: "discard"; files: GitPick[] }
   | { do: "restore"; discard: string }
-  | { do: "fetch" }
-  | { do: "pull"; how: "ff" | "merge" | "rebase" }
+  | { do: "fetch"; review?: GitReview }
+  | { do: "pull"; how: "ff" | "merge" | "rebase"; reviewed?: GitReview & { tip: string } }
   /** 보낼 곳은 서버가 정한다. 정할 수 없으면(GIT_TARGET) 사람이 고른 원격과 그 원격에서 쓸 브랜치 이름을 준다. */
   | { do: "push"; remote?: string; branch?: string }
   /** start나 track을 주면 새로 만들어 옮긴다. start는 갈라질 커밋, track은 따라갈 원격 브랜치(origin/이름)다. */

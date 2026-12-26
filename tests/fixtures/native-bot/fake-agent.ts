@@ -193,14 +193,16 @@ const where = said.includes("#where") ? ` [cwd:${process.cwd()}] [add-dir:${adde
 // `#count`: 요청마다 받은 답의 수를 답에 적는다(한 요청에 답은 한 번만 와야 한다).
 const counted = said.includes("#count") ? ` [응답:${[...replies].map(([id, count]) => `${id}×${count}`).sort().join(",") || "없음"}]` : "";
 const heard = heardOf(words.join(" + ")) + where + answered + counted;
+const result = said.includes("[Relay Git] 커밋 메시지 생성") ? JSON.stringify({ message: "계산식 변경 이유를 주석으로 설명" })
+  : said.includes("[Relay Git] 자동 병합 검토") ? JSON.stringify({ merge: true, reason: "서로 다른 파일을 고쳤습니다." }) : `받은 말: ${heard}`;
 // 여러 바이트 글자가 조각으로 나뉘어 와도 깨지지 않는지 보려고 한 줄을 둘로 나눠 쓴다.
-const line = `${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: `받은 말: ${heard}` }] }, parent_tool_use_id: null })}\n`;
+const line = `${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: result }] }, parent_tool_use_id: null })}\n`;
 const bytes = Buffer.from(line, "utf8");
 const cut = bytes.indexOf(Buffer.from("받", "utf8")) + 1;
 process.stdout.write(bytes.subarray(0, cut));
 await sleep(delay);
 process.stdout.write(bytes.subarray(cut));
-emit({ type: "result", subtype: "success", is_error: false, result: `받은 말: ${heard}`, num_turns: 2, total_cost_usd: 0.0012, duration_ms: 321, session_id: session, permission_denials: denials, usage: { input_tokens: 3, output_tokens: 5 }, modelUsage: { [using]: { contextWindow: 200_000 }, "fake-small": { contextWindow: 100_000 } } });
+emit({ type: "result", subtype: "success", is_error: false, result, num_turns: 2, total_cost_usd: 0.0012, duration_ms: 321, session_id: session, permission_denials: denials, usage: { input_tokens: 3, output_tokens: 5 }, modelUsage: { [using]: { contextWindow: 200_000 }, "fake-small": { contextWindow: 100_000 } } });
 // 답이 나온 뒤에 온 말은 새 차례로 이어진다. 표준 입력이 닫히면 끝난다.
 let spoken = words.length;
 while (live && (!ended || words.length > spoken)) {

@@ -85,9 +85,9 @@ function syncOf(client: QueryClient, repo: string) {
 
   // ── 원격 ──
   const pull = () => careful("원격의 커밋을 가져올까요?", "가져오기", () => go({ do: "pull", how: "ff" }, undefined, turnTo("GIT_DIVERGED", { kind: "pull" })));
-  const join = (how: Join) => {
-    keepJoin(repo, how);
-    go({ do: "pull", how }, (run) => announce(run, !run.count ? undefined : how === "merge" ? `커밋 ${run.count.toLocaleString()}개를 합쳤습니다.` : `커밋 ${run.count.toLocaleString()}개를 가져와 내 커밋을 그 뒤에 다시 얹었습니다.`), clash(CLASHED));
+  const join = (how: Join, reviewed?: Extract<GitAction, { do: "pull" }>["reviewed"]) => {
+    if (!reviewed) keepJoin(repo, how);
+    go({ do: "pull", how, ...(reviewed ? { reviewed } : {}) }, (run) => announce(run, !run.count ? undefined : how === "merge" ? `커밋 ${run.count.toLocaleString()}개를 합쳤습니다.` : `커밋 ${run.count.toLocaleString()}개를 가져와 내 커밋을 그 뒤에 다시 얹었습니다.`), clash(CLASHED));
   };
   const push = (to: { remote?: string; branch?: string } = {}) => go({ do: "push", ...to }, undefined, turnTo("GIT_TARGET", { kind: "push" }));
   /** 확인만 하고 가져오지는 않는다. 끝나면 이 브랜치에 가져올 것이 있는지 알린다. */

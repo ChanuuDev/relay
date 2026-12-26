@@ -118,6 +118,12 @@ async function once<T>(key: string, same: string, url: string, body: (ids: { req
   }
 }
 
+/** 다른 앱의 요청은 지금 보고 있거나 쓰던 채팅을 바꾸지 않고 새 대화로 보낸다. */
+export function startToolChat(key: string, bot: string, text: string, pc?: string) {
+  const body = { target: { adapterId: "native", targetId: `native:${bot}` }, text };
+  return once<ChatDetailResponse>(key, JSON.stringify([pc, body]), API, (ids) => ({ ...body, ...ids }), { pc });
+}
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "요청을 처리하지 못했습니다.");
 
 /** 이 채팅에서만 쓰는 에이전트·모델·추론 강도. null이면 봇 설정을 따른다. */

@@ -9,6 +9,7 @@ import { Heading, useMobileApp } from "../../mobile/slots";
 import { Button } from "../ui/button";
 import { Window } from "../desktop/window";
 import { WindowTitleBar } from "../desktop/window-title-bar";
+import { GitAi } from "./git-ai";
 import { BranchMenu, GitBranches } from "./git-branches";
 import { GitChanges } from "./git-changes";
 import { GitDoingBar } from "./git-doing";
@@ -35,6 +36,7 @@ export function GitWindow() {
   const reload = () => { if (path) { setSpinning(true); void reloadRepo(client, path); } };
   const ready = place === null && repo && data, views = ready && <Views changes={data.total} mobile={mobile} />;
   const tools = <WindowTitleBar id="git" right={mobile ? null : views} icons={path && <>
+    {data && <GitAi key={path} repo={path} status={data} old={old} />}
     {!mobile && runs && runs.length > 0 && <GitRunHistory repo={path} runs={runs} />}
     <Button type="button" variant="ghost" size="icon-sm" aria-label="새로 고침" title="새로 고침" onClick={reload}><RefreshCw data-spinning={spinning ? "" : undefined} aria-hidden="true" /></Button>
   </>}>

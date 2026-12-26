@@ -83,6 +83,37 @@ describe("브랜치", () => {
 });
 
 describe("원격", () => {
+  test("AI 자동 병합은 검토한 두 커밋만 합치고 작업 파일과 원격은 그대로 둔다", async () => {
+    const { a, theirs, tip } = await pair(), to = service(), head = await a.commit("내 커밋", { c: "local\n" });
+    const review = { branch: "main", upstream: "origin/main", head };
+    await theirs("b", "remote\n");
+    const fetched = await act(to, a.dir, { do: "fetch", review });
+    expect(fetched).toMatchObject({ state: "done", count: 1, commit: await tip() });
+    const reviewed = { ...review, tip: fetched.commit }, pull = () => act(to, a.dir, { do: "pull", how: "merge", reviewed });
+    expect(await code(act(to, a.dir, { do: "pull", how: "rebase", reviewed }))).toBe("400 INVALID_ARGUMENT");
+    await a.g("switch", "-qc", "other", "--track", "origin/main");
+    expect((await pull()).error?.code).toBe("GIT_CHANGED");
+    await a.g("switch", "-q", "main");
+    await theirs("d", "more\n"); await a.g("fetch", "-q");
+    expect((await pull()).error?.code).toBe("GIT_CHANGED");
+    expect((await a.g("rev-parse", "HEAD")).trim()).toBe(head);
+    reviewed.tip = await tip();
+    a.put("a", "고치는 중\n");
+    expect(await pull()).toMatchObject({ state: "done", count: 2 });
+    expect((await a.g("show", "-s", "--format=%P")).trim()).toBe(`${head} ${reviewed.tip}`);
+    expect([a.read("a"), a.read("b"), await tip()]).toEqual(["고치는 중\n", "remote\n", reviewed.tip!]);
+  }, SLOW);
+
+  test("AI 자동 병합 중 충돌한 파일은 한쪽을 덮어쓰지 않고 남긴다", async () => {
+    const { a, theirs } = await pair(), to = service(), head = await a.commit("내 커밋", { a: "mine\n" });
+    const review = { branch: "main", upstream: "origin/main", head };
+    await theirs("a", "theirs\n");
+    const { commit } = await act(to, a.dir, { do: "fetch", review });
+    const merged = await act(to, a.dir, { do: "pull", how: "merge", reviewed: { ...review, tip: commit } });
+    expect(merged.error?.code).toBe("GIT_CONFLICT");
+    expect(stateOf(await repoOf(a.dir))).toBe("merge");
+    expect(a.read("a")).toMatch(/mine[\s\S]*theirs/);
+  }, SLOW);
   test.concurrent("처음 보낼 때 이어 두고, 거절되면 억지로 보내지 않으며, 갈라지면 고른 방법으로 가져온다", async () => {
     const { a, theirs, tip } = await pair(), to = service(); await a.g("switch", "-qc", "기능"); await a.commit("기능", { f: "f\n" });
     expect(await act(to, a.dir, { do: "push" })).toMatchObject({ state: "done", about: "기능", error: null }); expect((await read<GitStatus>(to, a.dir, "status")).upstream).toEqual({ name: "origin/기능", ahead: 0, behind: 0 });

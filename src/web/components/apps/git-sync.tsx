@@ -17,7 +17,7 @@ import { Input } from "../ui/input";
 /* 원격과 주고받는 단추와, 브랜치·원격·스태시의 일을 하기 전에 묻는 창. 무엇을 할지는 lib/git-sync.ts가 정한다. */
 
 /** 지금 가져오거나 보낼 수 없는 까닭. 할 수 있으면 null이다. */
-function whyNot({ repo: { branch, head, state }, upstream }: GitStatus, doing: boolean): { pull: string | null; push: string | null } {
+export function whyNot({ repo: { branch, head, state }, upstream }: GitStatus, doing: boolean): { pull: string | null; push: string | null } {
   const busy = doing ? "다른 Git 작업이 끝나면 할 수 있습니다." : null;
   return {
     pull: busy ?? (state ? `${UNFINISHED[state]}에는 가져올 수 없습니다.` : !branch ? "브랜치를 벗어나 있어 가져올 수 없습니다." : !upstream || upstream.gone ? "이 브랜치와 이어진 원격 브랜치가 없습니다. 보내면 이어집니다." : null),
