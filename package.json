@@ -1,5 +1,5 @@
 {
-  "name": "relay-session-continuity",
+  "name": "relay",
   "version": "3.33.0",
   "private": true,
   "workspaces": [
