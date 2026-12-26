@@ -179,8 +179,8 @@ test.describe(() => {
     await sheet("어떻게 합칠까요?").getByRole("button", { name: /^합치기/ }).tap();
     await expect(toast).toHaveText("커밋 2개를 합쳤습니다.");
     await chip.tap();
-    await list.getByRole("button", { name: /^보내기/ }).tap();
-    await expect(toast).toHaveText("커밋 2개를 보냈습니다.");
+    await list.getByRole("button", { name: /^푸시/ }).tap();
+    await expect(toast).toHaveText("커밋 2개를 푸시했습니다.");
     expect(git(bare, "rev-parse", "main")).toBe(git(root, "rev-parse", "HEAD"));
 
     // 스태시는 저장소 정보에서 넣고, 이력의 왼쪽 패널에서 꺼낸다.

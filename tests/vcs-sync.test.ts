@@ -83,6 +83,38 @@ describe("브랜치", () => {
 });
 
 describe("원격", () => {
+  test("스마트 푸시는 검토한 커밋만 푸시하며 대상 변경과 검토 뒤의 새 커밋을 거절한다", async () => {
+    const { a, remote, tip, theirs } = await pair(), to = service(), base = await tip();
+    const head = await a.commit("첫 검토", { b: "local\n" });
+    const reviewed = { branch: "main", upstream: "origin/main", head, tip: base };
+    const push = () => act(to, a.dir, { do: "push", reviewed });
+    expect(await code(act(to, a.dir, { do: "push", reviewed, remote: "other" }))).toBe("400 INVALID_ARGUMENT");
+    await a.g("remote", "set-url", "--push", "origin", slash(await bare()));
+    expect((await push()).state).toBe("failed");
+    await a.g("config", "--unset", "remote.origin.pushurl");
+    await a.g("switch", "-qc", "other", "--track", "origin/main");
+    expect((await push()).error?.code).toBe("GIT_CHANGED");
+    await a.g("switch", "-q", "main");
+    const next = await a.commit("두 번째 검토", { c: "next\n" });
+    expect((await push()).error?.code).toBe("GIT_CHANGED");
+    expect(await tip()).toBe(base);
+    reviewed.head = next;
+    await theirs("d", "remote\n");
+    const moved = await tip();
+    expect((await push()).error?.code).toBe("GIT_CHANGED");
+    expect(await tip()).toBe(moved);
+    await a.g("fetch", "-q");
+    reviewed.tip = moved;
+    expect((await push()).error?.code).toBe("GIT_CHANGED");
+    await a.g("merge", "-q", "--no-edit", "origin/main");
+    reviewed.head = (await a.g("rev-parse", "HEAD")).trim();
+    await a.g("tag", "-a", "local-only", "-m", "로컬 태그");
+    await a.g("config", "push.followTags", "true");
+    expect(await push()).toMatchObject({ state: "done", commit: reviewed.head, count: 3 });
+    expect(await tip()).toBe(reviewed.head);
+    expect((await far(remote, "tag")).trim()).toBe("");
+  }, SLOW);
+
   test("AI 자동 병합은 검토한 두 커밋만 합치고 작업 파일과 원격은 그대로 둔다", async () => {
     const { a, theirs, tip } = await pair(), to = service(), head = await a.commit("내 커밋", { c: "local\n" });
     const review = { branch: "main", upstream: "origin/main", head };

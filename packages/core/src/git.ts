@@ -144,14 +144,15 @@ export interface GitPick {
 }
 /** 봇이 검토할 두 브랜치와 기준 커밋. 검토 후에는 가져온 쪽의 커밋도 고정한다. */
 export type GitReview = { branch: string; head: string; upstream: string };
+export type GitReviewed = GitReview & { tip: string };
 export type GitAction =
   | { do: "commit"; message: string; amend: boolean; /** 화면이 본 지금 커밋 */ head: string | null; files: GitPick[]; push: boolean }
   | { do: "discard"; files: GitPick[] }
   | { do: "restore"; discard: string }
   | { do: "fetch"; review?: GitReview }
-  | { do: "pull"; how: "ff" | "merge" | "rebase"; reviewed?: GitReview & { tip: string } }
+  | { do: "pull"; how: "ff" | "merge" | "rebase"; reviewed?: GitReviewed }
   /** 보낼 곳은 서버가 정한다. 정할 수 없으면(GIT_TARGET) 사람이 고른 원격과 그 원격에서 쓸 브랜치 이름을 준다. */
-  | { do: "push"; remote?: string; branch?: string }
+  | { do: "push"; remote?: string; branch?: string; reviewed?: GitReviewed }
   /** start나 track을 주면 새로 만들어 옮긴다. start는 갈라질 커밋, track은 따라갈 원격 브랜치(origin/이름)다. */
   | { do: "switch"; branch: string; start?: string; track?: string }
   /** 옮기지 않고 만들기만 한다 */
@@ -179,9 +180,9 @@ export const GIT_ERRORS = {
   GIT_BUSY: "다른 Git 작업이 진행 중입니다. 끝난 뒤 다시 시도해 주세요.", GIT_CHANGED: "그 사이 내용이 바뀌었습니다. 다시 확인해 주세요.", GIT_NOTHING: "커밋할 내용이 없습니다.",
   GIT_IDENTITY: "커밋에 적을 이름과 이메일이 정해져 있지 않습니다.", GIT_HOOK: "저장소의 훅이 막았습니다.",
   GIT_AUTH: "원격 저장소에 로그인하지 못했습니다.", GIT_OFFLINE: "원격 저장소에 연결하지 못했습니다.", GIT_REFUSED: "원격 저장소가 받지 않았습니다.",
-  GIT_REJECTED: "원격에 새 커밋이 있어 보내지 못했습니다. 먼저 가져와 주세요.", GIT_DIVERGED: "내 커밋과 원격의 커밋이 갈라졌습니다. 합칠 방법을 골라 주세요.",
-  GIT_TARGET: "이 브랜치를 어디로 보낼지 정할 수 없습니다. 보낼 곳을 골라 주세요.",
-  GIT_PUSHED: "이미 원격에 보낸 커밋이 있습니다.", GIT_UNMERGED: "아직 합치지 않은 커밋이 있는 브랜치입니다.", GIT_EXISTS: "같은 이름의 브랜치가 이미 있습니다.",
+  GIT_REJECTED: "원격에 새 커밋이 있어 푸시하지 못했습니다. 먼저 가져와 주세요.", GIT_DIVERGED: "내 커밋과 원격의 커밋이 갈라졌습니다. 합칠 방법을 골라 주세요.",
+  GIT_TARGET: "이 브랜치를 어디에 푸시할지 정할 수 없습니다. 푸시할 곳을 골라 주세요.",
+  GIT_PUSHED: "이미 원격에 푸시한 커밋이 있습니다.", GIT_UNMERGED: "아직 합치지 않은 커밋이 있는 브랜치입니다.", GIT_EXISTS: "같은 이름의 브랜치가 이미 있습니다.",
   GIT_DIRTY: "커밋하지 않은 변경이 덮이게 됩니다. 커밋하거나 스태시에 넣은 뒤 다시 시도해 주세요.", GIT_CONFLICT: "충돌이 있습니다. 풀고 나서 계속해 주세요.",
   GIT_LOCKED: "다른 프로그램이 쓰고 있어 읽거나 바꿀 수 없는 파일이 있습니다. 그 프로그램에서 파일을 닫고 다시 시도해 주세요.", GIT_LONG_PATH: "경로가 너무 길어 Windows에서 만들 수 없는 파일이 있습니다.",
   GIT_IGNORED: "Git이 무시하는 파일이 덮이게 됩니다. 그 파일을 다른 곳으로 옮긴 뒤 다시 시도해 주세요.",

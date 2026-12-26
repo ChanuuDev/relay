@@ -87,7 +87,7 @@ function syncOf(client: QueryClient, repo: string) {
   const pull = () => careful("원격의 커밋을 가져올까요?", "가져오기", () => go({ do: "pull", how: "ff" }, undefined, turnTo("GIT_DIVERGED", { kind: "pull" })));
   const join = (how: Join, reviewed?: Extract<GitAction, { do: "pull" }>["reviewed"]) => {
     if (!reviewed) keepJoin(repo, how);
-    go({ do: "pull", how, ...(reviewed ? { reviewed } : {}) }, (run) => announce(run, !run.count ? undefined : how === "merge" ? `커밋 ${run.count.toLocaleString()}개를 합쳤습니다.` : `커밋 ${run.count.toLocaleString()}개를 가져와 내 커밋을 그 뒤에 다시 얹었습니다.`), clash(CLASHED));
+    return go({ do: "pull", how, ...(reviewed ? { reviewed } : {}) }, (run) => announce(run, !run.count ? undefined : how === "merge" ? `커밋 ${run.count.toLocaleString()}개를 합쳤습니다.` : `커밋 ${run.count.toLocaleString()}개를 가져와 내 커밋을 그 뒤에 다시 얹었습니다.`), clash(CLASHED));
   };
   const push = (to: { remote?: string; branch?: string } = {}) => go({ do: "push", ...to }, undefined, turnTo("GIT_TARGET", { kind: "push" }));
   /** 확인만 하고 가져오지는 않는다. 끝나면 이 브랜치에 가져올 것이 있는지 알린다. */
@@ -168,7 +168,7 @@ function syncOf(client: QueryClient, repo: string) {
     const made = run.commit ? ` · ${shortId(run.commit)}` : "";
     // 보내지 못했으면 까닭을 적은 카드가 뜬다. 보낼 곳을 묻는 창이 뜰 때는 커밋이 됐다는 것을 알린다.
     if (run.unsent && run.unsent.code !== "GIT_TARGET") return;
-    announce(run, what.push && !run.unsent ? `커밋하고 보냈습니다${made}` : undefined, undoOf(client, repo, run) ?? (!what.push && status()?.remotes?.length ? { label: "보내기", run: () => push() } : undefined));
+    announce(run, what.push && !run.unsent ? `커밋하고 푸시했습니다${made}` : undefined, undoOf(client, repo, run) ?? (!what.push && status()?.remotes?.length ? { label: "푸시", run: () => push() } : undefined));
   }, turnTo("GIT_TARGET", { kind: "push" }));
 
   return {

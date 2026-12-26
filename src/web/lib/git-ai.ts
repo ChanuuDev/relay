@@ -1,4 +1,4 @@
-import { MAX_CHAT_TEXT, type ChatDetailResponse, type GitPick, type GitReview, type NativeBotListResponse } from "@relay/core";
+import { MAX_CHAT_TEXT, type ChatDetailResponse, type GitPick, type GitReviewed, type NativeBotListResponse } from "@relay/core";
 import { browserMode } from "./browser-mode";
 import { chatRequest, startToolChat } from "./chat";
 import { barePath, peerPath } from "./files";
@@ -33,7 +33,7 @@ export function messagePrompt(repo: string, status: GitStatus, picks: GitPick[],
   return text;
 }
 
-export function mergePrompt(repo: string, reviewed: GitReview & { tip: string }) {
+export function mergePrompt(repo: string, reviewed: GitReviewed) {
   return [
     "[Relay Git] 자동 병합 검토",
     "지정한 저장소에서 head와 원격에서 받은 tip의 공통 조상과 양쪽 변경, 커밋하지 않은 작업을 확인하세요.",
@@ -42,7 +42,16 @@ export function mergePrompt(repo: string, reviewed: GitReview & { tip: string })
   ].join("\n");
 }
 
-/** 다른 차례의 답이나 진행 중인 말을 병합 동의로 해석하지 않는다. */
+export function pushPrompt(repo: string, reviewed: GitReviewed) {
+  return [
+    "[Relay Git] 스마트 푸시 검토",
+    "지정한 저장소에서 tip..head 구간의 커밋과 최종 변경을 검토하세요. tip은 원격 브랜치, head는 푸시할 커밋입니다. 커밋하지 않은 변경은 제외하세요.",
+    '원격 이력을 보존하고 푸시해도 되면 {"push":true,"reason":"변경 요약"}, 비밀값이나 의도하지 않은 파일, 미해결 충돌 등 위험이 있거나 판단이 필요하면 {"push":false,"reason":"이유"}로 답하세요.',
+    ...rules, JSON.stringify({ repo: barePath(repo), ...reviewed }),
+  ].join("\n");
+}
+
+/** 다른 차례의 답이나 진행 중인 말을 검토 결과로 해석하지 않는다. */
 export async function askGitBot(repo: string, bot: string, text: string, signal: AbortSignal, opened: (id: string) => void) {
   const pc = peerPath(repo)?.device;
   const first = await startToolChat(`git:${repo}`, bot, text, pc);
@@ -65,7 +74,7 @@ export async function askGitBot(repo: string, bot: string, text: string, signal:
   if (thread.id !== id || thread.targetId !== `native:${bot}` || messages.length !== 2 || reply?.role !== "assistant" || reply.state !== "done")
     throw new Error("처음 요청한 답인지 확인할 수 없습니다. 채팅을 확인해 주세요.");
   const raw = reply.text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1");
-  const answer = JSON.parse(raw) as { message?: unknown; merge?: unknown; reason?: unknown; error?: unknown } | null;
+  const answer = JSON.parse(raw) as { message?: unknown; merge?: unknown; push?: unknown; reason?: unknown; error?: unknown } | null;
   if (!answer || typeof answer !== "object" || "error" in answer)
     throw new Error(typeof answer?.error === "string" && answer.error.trim() ? answer.error : "봇의 답을 확인할 수 없습니다.");
   return answer;

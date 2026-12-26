@@ -9,7 +9,7 @@ useRelayServer();
 /* 원격·브랜치·스태시. 원격은 임시 폴더의 빈 저장소다. git이 하는 일의 나머지 경우는 tests/vcs-sync.test.ts가 본다. */
 
 const chip = (page: Page) => page.locator('button.git-chip[data-kind="branch"]'), list = (page: Page) => page.getByRole("dialog", { name: "브랜치", exact: true }), card = (page: Page) => page.getByRole("group", { name: "Git 작업" }), toast = (page: Page) => page.locator(".copy-toast"), ask = (page: Page) => page.getByRole("alertdialog");
-const pull = (page: Page) => page.getByRole("button", { name: /^가져오기: / }), push = (page: Page) => page.getByRole("button", { name: /^보내기: / });
+const pull = (page: Page) => page.getByRole("button", { name: /^가져오기: / }), push = (page: Page) => page.getByRole("button", { name: /^푸시: / });
 const form = (page: Page, name: string) => page.getByRole("dialog", { name, exact: true }), inList = (page: Page, name: string) => list(page).locator(".git-ref-row", { hasText: name });
 const now = (root: string) => git(root, "branch", "--show-current").trim(), at = (root: string, name = "HEAD") => git(root, "rev-parse", name).trim(), subjects = (root: string, name = "HEAD") => git(root, "log", "--format=%s", name).trim().split("\n");
 /** 메뉴를 누른 뒤 사라질 때까지 기다린다. */
@@ -89,7 +89,7 @@ test("갈라진 가져오기는 합칠 방법을 묻고, 거절된 보내기는 
   const { root, bare, other, save } = remote();
   await open(page, root);
   await expect(pull(page)).toHaveAccessibleName("가져오기: 커밋 2개");
-  await expect(push(page)).toHaveAccessibleName("보내기: 커밋 1개");
+  await expect(push(page)).toHaveAccessibleName("푸시: 커밋 1개");
   await pull(page).click();
   const how = form(page, "어떻게 합칠까요?");
   await expect(how).toContainText("내 커밋 1개와 원격의 커밋 2개가 따로 쌓였습니다.");
@@ -104,16 +104,16 @@ test("갈라진 가져오기는 합칠 방법을 묻고, 거절된 보내기는 
   expect(git(root, "rev-list", "--parents", "-1", "HEAD").trim().split(" ")).toHaveLength(3);
   await expect(pull(page)).toHaveCount(0);
   await push(page).click();
-  await expect(toast(page)).toHaveText("커밋 2개를 보냈습니다.");
+  await expect(toast(page)).toHaveText("커밋 2개를 푸시했습니다.");
   await expect(push(page)).toHaveCount(0);
   expect(at(bare, "main")).toBe(at(root));
 
   // 그 사이 다른 곳에서 먼저 보냈다. 덮지 않고 가져오기로 잇는다.
   git(other, "pull", "-q", "--ff-only"); const theirs = save("late.md", "먼저\n", "먼저 보낸 커밋", other); git(other, "push", "-q");
   save("mine.md", "내 것 둘\n", "늦게 만든 커밋");
-  await backTo(page, (soon) => expect(push(page)).toHaveAccessibleName("보내기: 커밋 1개", soon));
+  await backTo(page, (soon) => expect(push(page)).toHaveAccessibleName("푸시: 커밋 1개", soon));
   await push(page).click();
-  await expect(card(page)).toContainText("보내지 못했습니다");
+  await expect(card(page)).toContainText("푸시하지 못했습니다");
   await expect(card(page)).toContainText("원격에 아직 받지 않은 커밋이 있습니다.");
   expect(at(bare, "main")).toBe(theirs);
   await shot(page, "push-refused");
@@ -123,7 +123,7 @@ test("갈라진 가져오기는 합칠 방법을 묻고, 거절된 보내기는 
   expect(subjects(root).slice(0, 2)).toEqual(["늦게 만든 커밋", "먼저 보낸 커밋"]);
   await expect(card(page)).toHaveCount(0);
   await push(page).click();
-  await expect(toast(page)).toHaveText("커밋 1개를 보냈습니다.");
+  await expect(toast(page)).toHaveText("커밋 1개를 푸시했습니다.");
   expect(at(bare, "main")).toBe(at(root));
 
   // 새로 확인하면 가져올 것이 있는지 알리고, 갈라지지 않았으면 묻지 않고 가져온다.
@@ -142,15 +142,15 @@ test("갈라진 가져오기는 합칠 방법을 묻고, 거절된 보내기는 
 });
 
 test("첫 보내기는 원격에 같은 이름으로 만들어 잇고, 보내지 못해도 커밋은 남는다", async ({ page }) => {
-  const { root, bare, put } = remote(), text = page.getByRole("textbox", { name: "커밋 메시지", exact: true }), both = page.getByRole("button", { name: "커밋하고 보내기" });
+  const { root, bare, put } = remote(), text = page.getByRole("textbox", { name: "커밋 메시지", exact: true }), both = page.getByRole("button", { name: "커밋하고 푸시" });
   git(root, "switch", "-q", "-c", "기능/첫 보내기".replace(" ", "-"));
   put("src/a.ts", "const a = 1;\nconst b = 20;\nconst c = 3;\n");
   await open(page, root);
-  await expect(push(page)).toHaveAccessibleName("보내기: 아직 보내지 않은 브랜치");
+  await expect(push(page)).toHaveAccessibleName("푸시: 아직 푸시하지 않은 브랜치");
   await text.fill("값을 고침");
   await shot(page, "commit-and-push");
   await both.click();
-  await expect(toast(page)).toHaveText(/^커밋하고 보냈습니다 · [0-9a-f]{7}$/);
+  await expect(toast(page)).toHaveText(/^커밋하고 푸시했습니다 · [0-9a-f]{7}$/);
   expect([subjects(bare, "기능/첫-보내기")[0], git(root, "rev-parse", "--abbrev-ref", "@{u}").trim()]).toEqual(["값을 고침", "origin/기능/첫-보내기"]);
   await expect(push(page)).toHaveCount(0);
 
@@ -161,14 +161,14 @@ test("첫 보내기는 원격에 같은 이름으로 만들어 잇고, 보내지
   await backTo(page, (soon) => expect(row(page, "src/a.ts")).toBeVisible(soon));
   await text.fill("보내지 못할 커밋");
   await page.keyboard.press("Control+Shift+Enter");
-  await expect(card(page)).toContainText("커밋했지만 보내지 못했습니다");
+  await expect(card(page)).toContainText("커밋했지만 푸시하지 못했습니다");
   await expect(card(page).locator("pre")).toContainText("시험이 끝나야 보낼 수 있습니다");
   await expect(text).toHaveCount(0);
   expect([subjects(root)[0], subjects(bare, "기능/첫-보내기")[0]]).toEqual(["보내지 못할 커밋", "값을 고침"]);
   await shot(page, "commit-not-pushed");
   writeFileSync(path.join(root, ".git/hooks/pre-push"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   await push(page).click();
-  await expect(toast(page)).toHaveText("커밋 1개를 보냈습니다.");
+  await expect(toast(page)).toHaveText("커밋 1개를 푸시했습니다.");
   await expect(card(page)).toHaveCount(0);
   expect(at(bare, "기능/첫-보내기")).toBe(at(root));
 });
@@ -259,7 +259,7 @@ test("브랜치를 벗어나 만든 커밋은 옮긴 뒤에 브랜치로 남길 
   await expect(chip(page)).toHaveAccessibleName(`브랜치: ${lost.slice(0, 7)}`);
   await expect(push(page)).toHaveCount(0);
   await chip(page).click();
-  for (const name of ["가져오기", "보내기"]) await expect(list(page).getByRole("button", { name, exact: true })).toHaveAttribute("aria-disabled", "true");
+  for (const name of ["가져오기", "푸시"]) await expect(list(page).getByRole("button", { name, exact: true })).toHaveAttribute("aria-disabled", "true");
   await list(page).locator('section[aria-label="브랜치"] .git-ref', { hasText: "main" }).click();
   await expect(toast(page)).toContainText(`main 브랜치로 옮겼습니다. 있던 커밋(${lost.slice(0, 7)})은 어느 브랜치에도 없습니다.`);
   await toast(page).getByRole("button", { name: "브랜치로 남기기" }).click();
@@ -333,7 +333,7 @@ test("봇이 일하는 폴더면 브랜치를 옮기기 전에 묻고, 옛 버�
   await expect(plain.locator("b")).toHaveText(["2", "1"]);
   await expect(chip(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "커밋", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "커밋하고 보내기" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "커밋하고 푸시" })).toHaveCount(0);
   await page.getByRole("tab", { name: /이력/ }).click();
   await expect(page.locator('section[aria-label="브랜치"] .git-ref')).toHaveCount(3);
   await expect(page.getByRole("button", { name: /^할 수 있는 일/ })).toHaveCount(0);

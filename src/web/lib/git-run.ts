@@ -85,7 +85,7 @@ function doneText({ action, about, commit, count }: GitRun): string {
     case "restore": return "되돌린 내용을 되살렸습니다.";
     case "fetch": return "원격을 새로 확인했습니다.";
     case "pull": return count ? `커밋 ${count.toLocaleString()}개를 가져왔습니다.` : "가져올 커밋이 없습니다.";
-    case "push": return count ? `커밋 ${count.toLocaleString()}개를 보냈습니다.` : count === 0 ? "보낼 커밋이 없습니다. 이미 원격에 있습니다." : `${about} 브랜치를 보냈습니다.`;
+    case "push": return count ? `커밋 ${count.toLocaleString()}개를 푸시했습니다.` : count === 0 ? "푸시할 커밋이 없습니다. 이미 원격에 있습니다." : `${about} 브랜치를 푸시했습니다.`;
     case "switch": return `${about} 브랜치로 옮겼습니다.${made ? ` 있던 커밋(${made})은 어느 브랜치에도 없습니다.` : ""}`;
     case "branch": return `${about} 브랜치를 만들었습니다.`;
     case "branch-rename": return `브랜치의 이름을 바꿨습니다 · ${about}`;

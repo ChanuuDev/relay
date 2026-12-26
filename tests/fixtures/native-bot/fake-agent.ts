@@ -194,6 +194,7 @@ const where = said.includes("#where") ? ` [cwd:${process.cwd()}] [add-dir:${adde
 const counted = said.includes("#count") ? ` [응답:${[...replies].map(([id, count]) => `${id}×${count}`).sort().join(",") || "없음"}]` : "";
 const heard = heardOf(words.join(" + ")) + where + answered + counted;
 const result = said.includes("[Relay Git] 커밋 메시지 생성") ? JSON.stringify({ message: "계산식 변경 이유를 주석으로 설명" })
+  : said.includes("[Relay Git] 스마트 푸시 검토") ? JSON.stringify({ push: true, reason: "문서 변경과 로컬 커밋을 확인했습니다." })
   : said.includes("[Relay Git] 자동 병합 검토") ? JSON.stringify({ merge: true, reason: "서로 다른 파일을 고쳤습니다." }) : `받은 말: ${heard}`;
 // 여러 바이트 글자가 조각으로 나뉘어 와도 깨지지 않는지 보려고 한 줄을 둘로 나눠 쓴다.
 const line = `${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: result }] }, parent_tool_use_id: null })}\n`;

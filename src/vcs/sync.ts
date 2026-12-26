@@ -1,4 +1,4 @@
-import { RelayError, type GitAction, type GitReview, type GitRun } from "@relay/core";
+import { RelayError, type GitAction, type GitReview, type GitReviewed, type GitRun } from "@relay/core";
 import type { Job } from "./commit";
 import { listOf } from "./discard";
 import { git, gitFail, gitText, type GitCall } from "./git";
@@ -30,7 +30,7 @@ export async function sync(repo: Repo, action: SyncAction, { signal, say, ask }:
       return { commit, count };
     }
     case "pull": return { ...await pull(repo, action, run, signal), ...noted(warned(told)) };
-    case "push": return push(repo, action, { signal, say, ask });
+    case "push": return action.reviewed ? pushReviewed(repo, action.reviewed, { signal, say, ask }) : push(repo, action, { signal, say, ask });
     case "switch": {
       // 원격 브랜치는 온전한 이름으로 가리킨다. 같은 이름의 내 브랜치(origin/이름)가 있어도 헷갈리지 않는다.
       const { branch, start, track } = action, was = await branchOf(repo), from = await headOf(repo), to = track ? `refs/remotes/${track}` : start ?? `refs/heads/${branch}`, notes: string[] = [];
@@ -132,7 +132,7 @@ const ROUTE = ["%(upstream:remotename)", "%(upstream:remoteref)", "%(upstream:tr
 /** 지금 브랜치를 보낸다. 어디로 보낼지 저장소의 설정으로 정할 수 없으면 GIT_TARGET으로 거절하고, 화면이 물어 picked와 name을 준다. */
 export async function push(repo: Repo, { remote: picked, branch: name }: { remote?: string; branch?: string }, { signal, say, ask }: Job): Promise<Done> {
   const branch = await branchOf(repo, signal), mine = `refs/heads/${branch}`;
-  if (!branch) throw gitFail("GIT_FAILED", { detail: "브랜치를 벗어나 있어 보낼 브랜치가 없습니다." });
+  if (!branch) throw gitFail("GIT_FAILED", { detail: "브랜치를 벗어나 있어 푸시할 브랜치가 없습니다." });
   const [from = "", follows = "", track = "", usual = "", mapped = ""] = (await gitText(repo.root, ["for-each-ref", `--format=${ROUTE}`, mine], { signal })).trim().split("\0");
   // 내 다른 브랜치를 따라가거나(.) 원격에서 지워졌으면 아직 보내지 않은 브랜치로 본다.
   const tracked = from !== "" && from !== "." && track !== "gone";
@@ -149,12 +149,34 @@ export async function push(repo: Repo, { remote: picked, branch: name }: { remot
     else if (tracked && to === from && follows !== mine) throw gitFail("GIT_TARGET");
     else join = !tracked;
   }
-  try { await gitText(repo.root, ["push", "--progress", ...(join ? ["-u"] : []), to, `${mine}:${at}`], { long: true, ms: SLOW_MS, signal, ask, onText: say }); } catch (error) {
+  await runPush(repo, [...(join ? ["-u"] : []), to, `${mine}:${at}`], { signal, say, ask });
+  return tracked && to === from ? { count: Number(/ahead (\d+)/.exec(track)?.[1] ?? 0) } : {};
+}
+
+/** 검토한 원격 한 곳에만, 확인한 커밋까지 푸시한다. 검토 뒤의 새 커밋은 다음 검토에 남긴다. */
+async function pushReviewed(repo: Repo, reviewed: GitReviewed, job: Job): Promise<Done> {
+  const { signal, ask } = job, { head, tip } = reviewed;
+  const { remote, ref } = await checkReview(repo, reviewed, signal);
+  const read = async (...args: string[]) => (await gitText(repo.root, args, { signal })).trim();
+  // 별도 pushurl이나 여러 푸시 목적지가 있으면 검토한 원격과 같다고 볼 수 없다.
+  const url = await read("remote", "get-url", "--", remote);
+  if (!url || url.includes("\n") || await read("remote", "get-url", "--push", "--all", "--", remote) !== url)
+    throw gitFail("GIT_FAILED", { detail: "가져오기와 푸시 대상이 다릅니다. 원격 설정을 확인해 주세요." });
+  const [behind, count] = (await read("rev-list", "--left-right", "--count", `${tip}...${head}`)).split("\t").map(Number);
+  if (behind !== 0 || !count || await read("rev-parse", "--verify", "@{upstream}^{commit}") !== tip) throw gitFail("GIT_CHANGED");
+  const now = await gitText(repo.root, ["ls-remote", "--refs", "--", remote, ref], { long: true, ms: SLOW_MS, signal, ask });
+  if (now.trim() !== `${tip}\t${ref}`) throw gitFail("GIT_CHANGED");
+  await checkReview(repo, reviewed, signal);
+  await runPush(repo, ["--no-follow-tags", "--recurse-submodules=no", "--", remote, `${head}:${ref}`], job);
+  return { count, commit: head };
+}
+
+async function runPush(repo: Repo, args: string[], { signal, say, ask }: Job) {
+  try { await gitText(repo.root, ["push", "--progress", ...args], { long: true, ms: SLOW_MS, signal, ask, onText: say }); } catch (error) {
     // 훅이 막으면 git은 보내지 못했다고만 한다.
     const { code, details } = error as RelayError;
     throw code === "GIT_FAILED" && /^error: failed to push/.test(String(details?.detail)) && await hasHook(repo, ["pre-push"]) ? gitFail("GIT_HOOK", details) : error;
   }
-  return tracked && to === from ? { count: Number(/ahead (\d+)/.exec(track)?.[1] ?? 0) } : {};
 }
 
 /** 스태시를 해시로 찾아 버린다. git은 번호로만 버리는데, 찾은 뒤에 다른 곳에서 스태시를 더하면 번호가 밀린다. 버린 것이 다르면 도로 넣고 다시 찾는다. */

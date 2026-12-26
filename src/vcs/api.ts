@@ -114,15 +114,18 @@ function actionOf(value: unknown): Asked {
     if (Object.keys(rest).length || typeof head !== "string") throw wrong("검토할 브랜치의 형식이 올바르지 않습니다.");
     return { do: name, review: { branch: named(branch), head: commitId(head), upstream: named(upstream) } };
   }
+  if ((name === "pull" || name === "push") && given.reviewed !== undefined) {
+    if (name === "push") only("reviewed");
+    else only("how", "reviewed");
+    const { branch, head, upstream, tip, ...rest } = (given.reviewed ?? {}) as Record<string, unknown>;
+    if ((name === "pull" && given.how !== "merge") || Object.keys(rest).length || typeof head !== "string" || typeof tip !== "string") throw wrong("검토한 커밋의 형식이 올바르지 않습니다.");
+    const reviewed = { branch: named(branch), head: commitId(head), upstream: named(upstream), tip: commitId(tip) };
+    return name === "push" ? { do: name, reviewed } : { do: name, how: "merge", reviewed };
+  }
   if (name === "pull") {
-    only("how", "reviewed");
+    only("how");
     const how = (["ff", "merge", "rebase"] as const).find((one) => one === given.how);
     if (!how) throw wrong("가져올 방법이 올바르지 않습니다.");
-    if (given.reviewed !== undefined) {
-      const { branch, head, upstream, tip, ...rest } = (given.reviewed ?? {}) as Record<string, unknown>;
-      if (how !== "merge" || Object.keys(rest).length || typeof head !== "string" || typeof tip !== "string") throw wrong("검토한 커밋의 형식이 올바르지 않습니다.");
-      return { do: name, how, reviewed: { branch: named(branch), head: commitId(head), upstream: named(upstream), tip: commitId(tip) } };
-    }
     return { do: name, how };
   }
   if (name === "push") {

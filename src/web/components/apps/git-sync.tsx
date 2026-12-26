@@ -20,8 +20,8 @@ import { Input } from "../ui/input";
 export function whyNot({ repo: { branch, head, state }, upstream }: GitStatus, doing: boolean): { pull: string | null; push: string | null } {
   const busy = doing ? "다른 Git 작업이 끝나면 할 수 있습니다." : null;
   return {
-    pull: busy ?? (state ? `${UNFINISHED[state]}에는 가져올 수 없습니다.` : !branch ? "브랜치를 벗어나 있어 가져올 수 없습니다." : !upstream || upstream.gone ? "이 브랜치와 이어진 원격 브랜치가 없습니다. 보내면 이어집니다." : null),
-    push: busy ?? (state === "rebase" ? `${UNFINISHED[state]}에는 보낼 수 없습니다.` : !branch ? "브랜치를 벗어나 있어 보낼 수 없습니다." : !head ? "아직 보낼 커밋이 없습니다." : null),
+    pull: busy ?? (state ? `${UNFINISHED[state]}에는 가져올 수 없습니다.` : !branch ? "브랜치를 벗어나 있어 가져올 수 없습니다." : !upstream || upstream.gone ? "이 브랜치와 이어진 원격 브랜치가 없습니다. 푸시하면 연결됩니다." : null),
+    push: busy ?? (state === "rebase" ? `${UNFINISHED[state]}에는 푸시할 수 없습니다.` : !branch ? "브랜치를 벗어나 있어 푸시할 수 없습니다." : !head ? "아직 푸시할 커밋이 없습니다." : null),
   };
 }
 
@@ -37,15 +37,15 @@ export function SyncButtons({ repo, status }: { repo: string; status: GitStatus 
   const behind = linked ? upstream?.behind ?? 0 : 0, ahead = linked ? upstream?.ahead ?? 0 : 0, fresh = linked && branch !== null && head !== null && upstream === null && state !== "rebase";
   return <>
     <SyncButton on={behind > 0} icon={ArrowDown} text={behind.toLocaleString()} label={`가져오기: 커밋 ${behind.toLocaleString()}개`} about={`원격의 커밋 ${behind.toLocaleString()}개를 이 브랜치로 가져옵니다(pull)`} off={off.pull} busy={doing === "pull"} onClick={() => sync.pull()} />
-    <SyncButton on={ahead > 0 || fresh} icon={ArrowUp} text={fresh ? "보내기" : ahead.toLocaleString()} label={fresh ? "보내기: 아직 보내지 않은 브랜치" : `보내기: 커밋 ${ahead.toLocaleString()}개`}
-      about={fresh ? "아직 원격에 없는 브랜치입니다. 원격으로 보냅니다(push)" : `내 커밋 ${ahead.toLocaleString()}개를 원격으로 보냅니다(push)`} off={off.push} busy={doing === "push"} onClick={() => sync.push()} />
+    <SyncButton on={ahead > 0 || fresh} icon={ArrowUp} text={fresh ? "푸시" : ahead.toLocaleString()} label={fresh ? "푸시: 아직 푸시하지 않은 브랜치" : `푸시: 커밋 ${ahead.toLocaleString()}개`}
+      about={fresh ? "아직 원격에 없는 브랜치입니다. 원격에 푸시합니다." : `내 커밋 ${ahead.toLocaleString()}개를 원격에 푸시합니다.`} off={off.push} busy={doing === "push"} onClick={() => sync.push()} />
   </>;
 }
 
 /** 브랜치 목록 아래의 원격 단추 셋. onPick은 일을 시작한 뒤에 부른다. */
 export function RemoteBar({ repo, status, fetchedAt, onPick }: { repo: string; status: GitStatus; fetchedAt: number | undefined; onPick: () => void }) {
   const mobile = useMobileApp() !== null, doing = useGoing(repo), sync = useSync(repo), off = whyNot(status, doing !== null), { upstream, remotes } = status;
-  if (!remotes?.length) return <p className="git-remote-about">이어 둔 원격 저장소가 없습니다. 터미널에서 <code>git remote add origin 주소</code>로 이으면 여기서 가져오고 보낼 수 있습니다.</p>;
+  if (!remotes?.length) return <p className="git-remote-about">이어 둔 원격 저장소가 없습니다. 터미널에서 <code>git remote add origin 주소</code>로 이으면 여기서 가져오기와 푸시를 할 수 있습니다.</p>;
   const one = (name: string, title: string, Icon: LucideIcon, count: number, why: string | null, run: () => void) => {
     const inside = <><Icon aria-hidden="true" />{name}{count > 0 && <b>{count.toLocaleString()}</b>}</>, press = () => { if (why === null) { run(); onPick(); } }, given = { type: "button" as const, "aria-disabled": why !== null || undefined, title: why ?? title, onClick: press };
     return mobile ? <button {...given} className="m-secondary">{inside}</button> : <Button {...given} size="xs" variant="secondary">{inside}</Button>;
@@ -54,7 +54,7 @@ export function RemoteBar({ repo, status, fetchedAt, onPick }: { repo: string; s
     <div>
       {one("새로 확인", "원격의 새 커밋을 확인합니다(fetch)", RefreshCw, 0, doing ? off.push : null, sync.fetch)}
       {one("가져오기", "원격의 커밋을 이 브랜치로 가져옵니다(pull)", ArrowDown, upstream?.behind ?? 0, off.pull, sync.pull)}
-      {one("보내기", "내 커밋을 원격으로 보냅니다(push)", ArrowUp, upstream?.ahead ?? 0, off.push, () => sync.push())}
+      {one("푸시", "내 커밋을 원격에 푸시합니다.", ArrowUp, upstream?.ahead ?? 0, off.push, () => sync.push())}
     </div>
     <p className="git-remote-about">{aboutBranch(status)}{fetchedAt ? ` · ${relativeTime(new Date(fetchedAt).toISOString())}에 확인` : " · 아직 확인하지 않음"}</p>
   </div>;
@@ -86,7 +86,7 @@ function sureOf(ask: Sure, { bots, repo: { branch: here }, doing }: GitStatus, s
     }
     case "merge": return { title: "지금 브랜치에 합칠까요?", label: "합치기", icon: <GitMerge />, plain: true, go: () => sync.merge(ask.branch, ask.remote),
       about: <><Route from={ask.branch} to={now} /><p>{ask.branch} 브랜치에만 있는 커밋을 {now} 브랜치로 가져옵니다. 같은 곳을 다르게 고쳤으면 충돌을 풀고 마칩니다.</p>{working}</> };
-    case "rebase": return ask.sent ? { title: "이미 원격에 보낸 커밋입니다. 그래도 다시 얹을까요?", label: "그래도 다시 얹기", icon: <ListEnd />, go: () => sync.rebase(ask.branch, ask.remote, true), about: <><p>커밋을 새로 만들면 원격의 이력과 갈라져, 다음에 보낼 때 거절됩니다. 다른 사람과 함께 쓰는 브랜치면 합치기를 쓰는 편이 안전합니다.</p>{working}</> }
+    case "rebase": return ask.sent ? { title: "이미 원격에 푸시한 커밋입니다. 그래도 다시 얹을까요?", label: "그래도 다시 얹기", icon: <ListEnd />, go: () => sync.rebase(ask.branch, ask.remote, true), about: <><p>커밋을 새로 만들면 원격의 이력과 갈라져, 다음에 푸시할 때 거절됩니다. 다른 사람과 함께 쓰는 브랜치면 합치기를 쓰는 편이 안전합니다.</p>{working}</> }
       : { title: "내 커밋을 뒤에 다시 얹을까요?", label: "다시 얹기", icon: <ListEnd />, plain: true, go: () => sync.rebase(ask.branch, ask.remote),
         about: <><Route from={now} to={ask.branch} /><p>{now} 브랜치에만 있는 커밋을 {ask.branch} 브랜치의 마지막 커밋 뒤에 새로 만들어 이력을 한 줄로 잇습니다. 커밋의 해시가 달라집니다.</p>{working}</> };
     case "cherry-pick": return { title: "이 커밋을 지금 브랜치에 가져올까요?", label: "가져오기", icon: <ArrowDown />, plain: true, go: () => sync.cherryPick(ask.commit), about: <><Subject text={ask.commit.subject} /><p>이 커밋이 바꾼 것으로 {now} 브랜치에 새 커밋을 만듭니다.</p>{working}</> };
@@ -117,10 +117,10 @@ export function GitAsks({ repo, status }: { repo: string; status: GitStatus }) {
   return <>
     <ConfirmDialog open={sure !== null} title={asked?.title ?? ""} description={asked?.about} confirmLabel={asked?.label ?? ""} icon={asked?.icon} tone={asked?.plain ? "plain" : "danger"} onConfirm={() => { said.current = true; asked?.go(); }} onClose={leave} onCloseFocus={back} />
     <Dialog.Root open={form !== null} onOpenChange={(next) => { if (!next) close(form); }}>
-      <Dialog.Portal>
+      {/* 새 양식을 열 때 배경과 본문을 함께 교체해 모바일에서 배경이 본문을 덮지 않게 한다. */}
+      <Dialog.Portal key={lastForm.current?.at}>
         <Dialog.Overlay className="confirm-overlay" />
-        {/* 물을 때마다 새 창이다. 앞의 창이 사라지는 사이에 다시 열어도 처음 칸에 초점이 간다. */}
-        <Dialog.Content key={lastForm.current?.at} className={mobile ? "m-sheet git-sheet" : "git-ask material-menu"} aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); back(); }}>
+        <Dialog.Content className={mobile ? "m-sheet git-sheet" : "git-ask material-menu"} aria-describedby={undefined} onCloseAutoFocus={(event) => { event.preventDefault(); back(); }}>
           {lastForm.current && <AskForm ask={lastForm.current} repo={repo} status={status} sync={sync} mobile={mobile} onGo={(run) => { if (occupied(repo)) return; close(lastForm.current); run(); }} />}
         </Dialog.Content>
       </Dialog.Portal>
@@ -212,7 +212,7 @@ function JoinHow({ repo, status: { upstream }, sync, mobile, onGo }: FormProps<"
 function SendTo({ repo, status: { repo: { branch }, remotes = [], upstream }, sync, mobile, onGo }: FormProps<"push">) {
   const there = new Set(useGitBranches(repo, true).data?.refs.flatMap((ref) => (ref.kind === "remote" ? [ref.name] : []))), followed = upstream && !upstream.gone ? splitRemote(upstream.name, remotes) : null;
   const order = [...remotes].sort((a, b) => Number(b === followed?.[0]) - Number(a === followed?.[0]));
-  return <Frame title="어디로 보낼까요?" about={followed && followed[1] !== branch ? `이 브랜치는 이름이 다른 ${upstream!.name} 브랜치를 따라가고 있습니다.` : "원격 저장소가 여럿이라 보낼 곳을 정할 수 없습니다."} mobile={mobile}>
+  return <Frame title="어디에 푸시할까요?" about={followed && followed[1] !== branch ? `이 브랜치는 이름이 다른 ${upstream!.name} 브랜치를 따라가고 있습니다.` : "원격 저장소가 여럿이라 푸시할 곳을 정할 수 없습니다."} mobile={mobile}>
     {branch && order.map((remote) => <Choice key={remote} title={`${remote}/${branch}`} about={there.has(`${remote}/${branch}`) ? "이미 있는 원격 브랜치에 더합니다." : "원격에 새 브랜치로 만듭니다."} onClick={() => onGo(() => sync.push({ remote, branch }))} />)}
     {followed && followed[1] !== branch && <Choice title={upstream!.name} about="따라가고 있는 브랜치에 바로 더합니다." onClick={() => onGo(() => sync.push({ remote: followed[0], branch: followed[1] }))} />}
   </Frame>;

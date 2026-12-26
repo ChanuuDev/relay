@@ -18,7 +18,7 @@ import { Button } from "../ui/button";
 
 const WORDS: Partial<Record<GitAction["do"], readonly [name: string, doing: string, failed: string]>> = {
   commit: ["커밋", "커밋하는 중", "커밋하지 못했습니다"], discard: ["되돌리기", "변경을 되돌리는 중", "변경을 되돌리지 못했습니다"], restore: ["되살리기", "되돌린 내용을 되살리는 중", "되살리지 못했습니다"],
-  fetch: ["새로 확인", "원격을 확인하는 중", "원격을 확인하지 못했습니다"], pull: ["가져오기", "원격의 커밋을 가져오는 중", "가져오지 못했습니다"], push: ["보내기", "커밋을 보내는 중", "보내지 못했습니다"],
+  fetch: ["새로 확인", "원격을 확인하는 중", "원격을 확인하지 못했습니다"], pull: ["가져오기", "원격의 커밋을 가져오는 중", "가져오지 못했습니다"], push: ["푸시", "커밋을 푸시하는 중", "푸시하지 못했습니다"],
   switch: ["브랜치 옮기기", "브랜치를 옮기는 중", "브랜치를 옮기지 못했습니다"], branch: ["새 브랜치", "브랜치를 만드는 중", "브랜치를 만들지 못했습니다"],
   "branch-rename": ["브랜치 이름 바꾸기", "브랜치의 이름을 바꾸는 중", "브랜치의 이름을 바꾸지 못했습니다"], "branch-delete": ["브랜치 지우기", "브랜치를 지우는 중", "브랜치를 지우지 못했습니다"],
   merge: ["합치기", "브랜치를 합치는 중", "합치지 못했습니다"], rebase: ["다시 얹기", "내 커밋을 다시 얹는 중", "다시 얹지 못했습니다"],
@@ -37,21 +37,21 @@ type Todo = { label: string; run: () => void };
 type Failure = { title: string; about: ReactNode; files?: readonly string[]; output: string; /** 까닭이 출력에만 있어 펼쳐 둔다 */ spread?: boolean; /** 터미널에서 할 일 */ fix?: string; /** 이어서 할 일 */ todo?: Todo };
 /** 왜 안 됐고 무엇을 하면 되는지. ask는 끝났는지 다시 물어 보는 것이다. */
 function failureOf({ action: asked, run, error, retry }: Follow, away: boolean, sync: Sync, ask: () => void): Failure {
-  // 「커밋하고 보내기」에서 커밋은 됐으면 남은 것은 보내기뿐이다. 다시 시도해도 커밋을 되풀이하지 않는다.
+  // 「커밋하고 푸시」에서 커밋은 됐으면 남은 것은 푸시뿐이다. 다시 시도해도 커밋을 되풀이하지 않는다.
   const unsent = run?.unsent, action = unsent ? "push" : asked, why = unsent ?? run?.error;
-  const title = unsent ? "커밋했지만 보내지 못했습니다" : wordsOf(action)[2], unsure = "결과를 확인하지 못했습니다";
+  const title = unsent ? "커밋했지만 푸시하지 못했습니다" : wordsOf(action)[2], unsure = "결과를 확인하지 못했습니다";
   if (error && cutOff(error)) return { title: unsure, about: "연결이 끊겼습니다. 작업은 저장소가 있는 PC에서 끝났을 수 있습니다.", output: "", todo: { label: "다시 확인", run: ask } };
   const code = why?.code ?? (error instanceof GitError ? error.code : ""), message = why?.message ?? error?.message ?? "", files = why?.files, output = run?.output.trim() || why?.detail || (error instanceof GitError ? error.output : null) || "";
   const once: Follow["retry"] = unsent ? () => sync.push() : retry, again = once && { todo: { label: "다시 시도", run: () => once() } }, stash = action.startsWith("stash");
   if (code === "RUN_GONE") return { title: unsure, about: "Relay가 다시 켜져 이 작업의 기록이 사라졌습니다. 변경 목록과 이력에서 되었는지 확인해 주세요.", output };
   if (code === "NOT_FOUND") return { title, about: away ? "그 PC의 Relay가 이 일을 모르는 옛 버전입니다. 업데이트한 뒤 다시 시도해 주세요." : message, output };
-  if (code === "GIT_HOOK") return { title, about: action === "commit" ? "저장소의 훅이 커밋을 막았습니다. 아래 글을 보고 고친 뒤 다시 커밋해 주세요." : action === "push" ? "저장소의 훅이 막았습니다. 아래 글을 보고 고친 뒤 다시 보내 주세요." : "저장소의 훅이 막아 하던 자리에서 멈췄습니다. 아래 글을 보고 고친 뒤 이어서 해 주세요.", output, spread: true };
+  if (code === "GIT_HOOK") return { title, about: action === "commit" ? "저장소의 훅이 커밋을 막았습니다. 아래 글을 보고 고친 뒤 다시 커밋해 주세요." : action === "push" ? "저장소의 훅이 막았습니다. 아래 글을 보고 고친 뒤 다시 푸시해 주세요." : "저장소의 훅이 막아 하던 자리에서 멈췄습니다. 아래 글을 보고 고친 뒤 이어서 해 주세요.", output, spread: true };
   if (code === "GIT_REFUSED") return { title, about: "원격 저장소의 규칙이 막았습니다. 보호하는 브랜치이거나 권한이 모자랄 수 있습니다. 아래 글에서 까닭을 확인해 주세요.", output, spread: true };
-  if (code === "GIT_REJECTED") return { title, about: "원격에 아직 받지 않은 커밋이 있습니다. 먼저 가져온 뒤 다시 보내 주세요.", output, todo: { label: "가져오기", run: sync.pull } };
+  if (code === "GIT_REJECTED") return { title, about: "원격에 아직 받지 않은 커밋이 있습니다. 먼저 가져온 뒤 다시 푸시해 주세요.", output, todo: { label: "가져오기", run: sync.pull } };
   if (code === "GIT_DIVERGED" && action === "merge") return { title, about: "두 브랜치가 갈라져 있는데, 이 저장소는 한 줄로 이어질 때만 합치게 설정돼 있습니다(merge.ff=only). 내 커밋을 그 브랜치 뒤에 다시 얹거나 설정을 바꿔 주세요.", output: "" };
   if (code === "GIT_DIVERGED") return { title, about: "내 커밋과 원격의 커밋이 갈라졌습니다.", output: "", todo: { label: "합칠 방법 고르기", run: () => sync.ask({ kind: "pull" }) } };
-  if (code === "GIT_TARGET") return { title, about: message, output: "", todo: { label: "보낼 곳 고르기", run: () => sync.ask({ kind: "push" }) } };
-  if (code === "GIT_AUTH") return { title, about: away ? "저장소가 있는 PC가 원격 저장소에 로그인하지 못했습니다. 다른 기기에서 부른 일로는 그 PC에 로그인 창을 띄우지 않습니다. 그 PC의 Relay에서 한 번 가져오거나 보내 로그인해 두면 여기서도 됩니다." : "원격 저장소에 로그인하지 못했습니다. 이 저장소에 권한이 있는 계정인지 확인하고 다시 시도해 주세요.", output, ...again };
+  if (code === "GIT_TARGET") return { title, about: message, output: "", todo: { label: "푸시할 곳 고르기", run: () => sync.ask({ kind: "push" }) } };
+  if (code === "GIT_AUTH") return { title, about: away ? "저장소가 있는 PC가 원격 저장소에 로그인하지 못했습니다. 다른 기기에서 부른 일로는 그 PC에 로그인 창을 띄우지 않습니다. 그 PC의 Relay에서 한 번 가져오거나 푸시해 로그인해 두면 여기서도 됩니다." : "원격 저장소에 로그인하지 못했습니다. 이 저장소에 권한이 있는 계정인지 확인하고 다시 시도해 주세요.", output, ...again };
   if (code === "GIT_OFFLINE") return { title, about: `${message} 네트워크와 원격 저장소의 주소를 확인해 주세요.`, output, ...again };
   if (code === "GIT_TIMEOUT") return { title, about: message, output, ...again };
   // 커밋은 읽기만 하면 되므로, 막힌 파일을 빼면 나머지는 할 수 있다.
@@ -148,7 +148,7 @@ export function GitRunList({ repo, runs, onRestore }: { repo: string; runs: read
     <div className="git-runs-head">
       {run.state === "running" ? <LoaderCircle className="git-spin" aria-label="도는 중" /> : run.state === "done" ? <Check aria-label="끝남" /> : run.state === "failed" ? <CircleAlert aria-label="실패" /> : <CircleSlash2 aria-label="멈춤" />}
       <span className="git-runs-text"><strong>{wordsOf(run.action)[0]}{run.about && <span>{run.about}</span>}</strong>
-        <small>{[relativeTime(new Date(run.startedAt).toISOString()), madeOf(run), run.error?.message ?? (run.unsent && `보내지 못함: ${run.unsent.message}`), run.note, back === "되살림" && back].filter(Boolean).join(" · ")}</small></span>
+        <small>{[relativeTime(new Date(run.startedAt).toISOString()), madeOf(run), run.error?.message ?? (run.unsent && `푸시 실패: ${run.unsent.message}`), run.note, back === "되살림" && back].filter(Boolean).join(" · ")}</small></span>
       {back !== null && back !== "되살림" && <Button type="button" size="xs" variant="secondary" disabled={busy} onClick={() => { onRestore?.(); back.run(); }}>{back.label}</Button>}
       {output && <button type="button" className="git-runs-more" aria-expanded={spread} aria-label={`${spread ? "출력 접기" : "출력 보기"}: ${run.about || wordsOf(run.action)[0]}`} data-tooltip={spread ? "출력 접기" : "출력 보기"} onClick={() => setOpen(spread ? null : run.id)}><ChevronRight aria-hidden="true" /></button>}
     </div>

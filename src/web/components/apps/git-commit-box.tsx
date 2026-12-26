@@ -40,7 +40,7 @@ export function CommitBox({ repo, status, picks, autoFocus, onSend, layout }: {
   const { repo: { head: listed, branch }, upstream, bots, remotes } = status, head = useHead(repo, listed), message = useMessage(repo), amend = useAmend(repo, head), dropped = useDropped(repo), doing = useGoing(repo), client = useQueryClient(), sync = useSync(repo), text = useRef<HTMLTextAreaElement>(null);
   const [asking, setAsking] = useState(false), pushing = useRef(false), able = !!remotes?.length && branch !== null;
   const first = message.split("\n", 1)[0]!.length, sent = amend && head === listed && upstream !== null && !upstream.gone && upstream.ahead === 0;
-  const about = usePresence(sent ? "이미 원격에 있는 커밋입니다. 고치면 다음에 보낼 때 거절될 수 있습니다." : dropped ? "지금 커밋이 바뀌어 「앞 커밋 고치기」를 껐습니다." : null, expandHeight, collapseHeight);
+  const about = usePresence(sent ? "이미 원격에 있는 커밋입니다. 고치면 다음에 푸시할 때 거절될 수 있습니다." : dropped ? "지금 커밋이 바뀌어 「앞 커밋 고치기」를 껐습니다." : null, expandHeight, collapseHeight);
   const reason = doing ? "다른 Git 작업이 끝나면 커밋할 수 있습니다." : !picks.length && !amend ? "커밋할 파일을 골라 주세요." : !message.trim() ? "커밋 메시지를 입력해 주세요." : null;
 
   async function fix(on: boolean) {
@@ -53,7 +53,7 @@ export function CommitBox({ repo, status, picks, autoFocus, onSend, layout }: {
   const send = () => { sync.commit({ message, amend, head, files: picks, push: pushing.current }, (made, fresh) => committed(repo, message, picks, made, fresh)); onSend?.(); };
   const commit = (push: boolean) => {
     pushing.current = push;
-    if (push && !able) say("이어 둔 원격 저장소가 없어 보낼 수 없습니다.");
+    if (push && !able) say("이어 둔 원격 저장소가 없어 푸시할 수 없습니다.");
     else if (reason) { if (!message.trim() && !doing) text.current?.focus(); say(reason); }
     // 봇이 고치던 도중의 내용이 커밋될 수 있어 한 번 묻는다.
     else if (bots.length) setAsking(true); else send();
@@ -76,9 +76,9 @@ export function CommitBox({ repo, status, picks, autoFocus, onSend, layout }: {
       </>,
       commit: (className) => <Button type="button" size="sm" className={className} aria-disabled={reason !== null || undefined} title={reason ?? "커밋 (Ctrl+Enter)"} onClick={() => commit(false)}>
         {doing === "commit" ? <><LoaderCircle className="git-spin" aria-hidden="true" />커밋하는 중</> : "커밋"}</Button>,
-      push: (className) => able && doing !== "commit" && <Button type="button" size="sm" variant="secondary" className={className} aria-disabled={reason !== null || undefined} title={reason ?? "커밋하고 원격으로 보내기 (Ctrl+Shift+Enter)"} onClick={() => commit(true)}>커밋하고 보내기</Button>,
+      push: (className) => able && doing !== "commit" && <Button type="button" size="sm" variant="secondary" className={className} aria-disabled={reason !== null || undefined} title={reason ?? "커밋하고 푸시 (Ctrl+Shift+Enter)"} onClick={() => commit(true)}>커밋하고 푸시</Button>,
     })}
-    <ConfirmDialog open={asking} tone="plain" icon={<GitCommitHorizontal />} title="봇이 작업하고 있습니다. 고른 내용만 커밋할까요?" confirmLabel={pushing.current ? "커밋하고 보내기" : "커밋"} onConfirm={send} onClose={() => setAsking(false)} onCloseFocus={() => text.current?.focus()}
+    <ConfirmDialog open={asking} tone="plain" icon={<GitCommitHorizontal />} title="봇이 작업하고 있습니다. 고른 내용만 커밋할까요?" confirmLabel={pushing.current ? "커밋하고 푸시" : "커밋"} onConfirm={send} onClose={() => setAsking(false)} onCloseFocus={() => text.current?.focus()}
       description={<p>지금 이 폴더에서 일하는 봇: {bots.join(", ")}. 고치던 파일이 있으면 지금까지 고친 만큼만 커밋됩니다.</p>} />
   </>;
 }

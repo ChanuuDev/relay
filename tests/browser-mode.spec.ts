@@ -385,8 +385,8 @@ test("원격 모드로 켜 둔 PC의 저장소를 휴대폰 브라우저에서 �
     expect([String(git("show", "HEAD:src/a.ts")), String(git("rev-list", "--parents", "-1", "HEAD")).trim().split(" ").length]).toEqual(["const a = 1;\nconst b = 4;\n", 3]);
     // 쌓인 커밋을 그 PC의 원격 저장소로 보낸다.
     await app.locator('button.git-chip[data-kind="branch"]').tap();
-    await phone.getByRole("dialog", { name: "브랜치", exact: true }).getByRole("button", { name: /^보내기/ }).tap();
-    await expect(phone.locator(".copy-toast")).toHaveText("커밋 3개를 보냈습니다.");
+    await phone.getByRole("dialog", { name: "브랜치", exact: true }).getByRole("button", { name: /^푸시/ }).tap();
+    await expect(phone.locator(".copy-toast")).toHaveText("커밋 3개를 푸시했습니다.");
     expect(String(git("rev-parse", "HEAD"))).toBe(String(execFileSync("git", ["rev-parse", "main"], { cwd: bare, windowsHide: true })));
     // 그 PC의 봇이 답하는 동안 바뀐 파일도 답 아래에서 연다. 기록은 그 PC에 있다.
     const local = `http://127.0.0.1:${port}`;

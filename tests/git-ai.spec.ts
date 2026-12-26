@@ -11,6 +11,7 @@ const fieldTools = (page: Page) => page.getByRole("button", { name: "커밋 메�
 const progress = (page: Page) => page.getByRole("status", { name: "커밋 메시지 생성 중" });
 const generate = (page: Page) => page.getByRole("button", { name: /커밋 메시지 생성/ });
 const merge = (page: Page) => page.getByRole("button", { name: /스마트 병합/ });
+const push = (page: Page) => page.getByRole("button", { name: /스마트 푸시/ });
 const text = (page: Page) => page.getByRole("textbox", { name: "커밋 메시지", exact: true });
 
 test("Git AI 도구에서 고른 봇에 선택한 파일과 줄만 요청하고 기존 글은 확인 후 바꾼다", async ({ page }) => {
@@ -29,6 +30,7 @@ test("Git AI 도구에서 고른 봇에 선택한 파일과 줄만 요청하고 
   await page.getByRole("combobox", { name: "요청할 봇" }).click();
   await page.getByRole("option", { name: /개발 봇/ }).click();
   await expect(merge(page)).toBeDisabled();
+  await expect(push(page)).toBeDisabled();
   const panel = page.locator(".git-ai");
   await expect(panel).toHaveAttribute("data-side", "bottom");
   await expect(page.locator(".confirm-overlay")).toHaveCount(0);
@@ -119,6 +121,75 @@ test("변경이 없는 창에서도 선택한 봇 검토 후 원격 커밋을 �
   expect(errors).toEqual([]);
 });
 
+test("스마트 푸시는 원격 변경을 먼저 병합한 뒤 최종 커밋을 검토하고 확인을 기다린다", async ({ page }) => {
+  const { root, bare } = remote(), errors = watchErrors(page);
+  const before = git(root, "rev-parse", "HEAD").trim(), tip = () => git(bare, "rev-parse", "main").trim(), upstream = tip();
+  const requests: { head: string; tip: string }[] = [];
+  page.on("request", (req) => {
+    if (req.url().endsWith("/api/v1/chats") && req.method() === "POST") requests.push(JSON.parse(req.postDataJSON().text.split("\n").at(-1)));
+  });
+  await add(root, "검토 봇");
+  await open(page, root);
+  await tools(page).click();
+  const panel = page.locator(".git-ai");
+  await expect(push(page)).toBeEnabled();
+  await shot(panel, "smart-push-tools");
+  await push(page).click();
+  await expect(panel.locator(".git-route")).toContainText("origin/main");
+  await panel.getByRole("button", { name: "병합 및 푸시 검토" }).click();
+  const confirm = panel.getByRole("button", { name: "푸시", exact: true });
+  await expect(confirm).toBeEnabled({ timeout: 50000 });
+  const merged = git(root, "rev-parse", "HEAD").trim();
+  expect(git(root, "show", "-s", "--format=%P").trim()).toBe(`${before} ${upstream}`);
+  expect(requests.map(({ head, tip }) => [head, tip])).toEqual([[before, upstream], [merged, upstream]]);
+  expect(tip()).toBe(upstream);
+  await expect(panel).toContainText("커밋 2개를 푸시할까요?");
+  await expect(panel).toContainText(merged.slice(0, 7));
+  await expect(panel).toContainText("문서 변경과 로컬 커밋을 확인했습니다.");
+  await shot(panel, "smart-push-confirm");
+  await confirm.click();
+  await expect(page.locator(".copy-toast")).toContainText("커밋 2개를 푸시했습니다.", { timeout: 20000 });
+  expect(tip()).toBe(merged);
+  await shot(page, "smart-push-done");
+  expect(errors).toEqual([]);
+});
+
+test("스마트 푸시는 원격이 뒤에 있으면 병합하지 않고 검토 거절과 확인 취소를 존중한다", async ({ page }) => {
+  const { root, bare, save } = remote(), tip = git(bare, "rev-parse", "main").trim();
+  git(root, "merge", "--no-edit", "origin/main");
+  const head = git(root, "rev-parse", "HEAD").trim(), id = await add(root, "개발 봇");
+  let calls = 0;
+  await page.route("**/api/v1/chats", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    expect(route.request().postDataJSON().text).toContain("[Relay Git] 스마트 푸시 검토");
+    const reply = ++calls === 1 ? { push: false, reason: "검토가 더 필요합니다." } : { push: true, reason: "검토를 마쳤습니다." };
+    await route.fulfill({ json: { thread: { id: "test", targetId: `native:${id}`, state: "idle" },
+      messages: [{ role: "user" }, { role: "assistant", state: "done", text: JSON.stringify(reply) }] } });
+  });
+  await open(page, root);
+  await tools(page).click();
+  await push(page).click();
+  const panel = page.locator(".git-ai"), go = panel.getByRole("button", { name: "병합 및 푸시 검토" });
+  const confirm = panel.getByRole("button", { name: "푸시", exact: true });
+  await go.click();
+  await expect(panel.getByRole("alert")).toHaveText("검토가 더 필요합니다.");
+  await expect(confirm).toHaveCount(0);
+  await go.click();
+  await expect(confirm).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  expect(git(root, "rev-parse", "HEAD").trim()).toBe(head);
+  expect(git(bare, "rev-parse", "main").trim()).toBe(tip);
+  await tools(page).click();
+  await push(page).click();
+  await go.click();
+  await expect(confirm).toBeEnabled();
+  save("other.md", "새 변경\n", "검토 뒤 추가한 커밋");
+  await confirm.click();
+  await expect(panel.getByRole("alert").first()).toContainText("달라졌습니다");
+  expect(git(bare, "rev-parse", "main").trim()).toBe(tip);
+});
+
 test("검토를 거절하거나 대기 중에 창을 닫으면 병합하지 않는다", async ({ page }) => {
   const { root } = remote(), before = git(root, "rev-parse", "HEAD"), id = await add(root, "검토 봇");
   let calls = 0, release!: () => void;
@@ -175,6 +246,7 @@ test.describe("모바일", () => {
     await expect(page.getByRole("button", { name: "봇 관리 열기" })).toBeVisible();
     await expect(generate(page)).toBeDisabled();
     await expect(merge(page)).toBeDisabled();
+    await expect(push(page)).toBeDisabled();
     await expect(page.locator(".git-ai")).toBeInViewport({ ratio: 1 });
     await shot(page, "git-ai-mobile");
     await page.getByRole("button", { name: "닫기", exact: true }).tap();
