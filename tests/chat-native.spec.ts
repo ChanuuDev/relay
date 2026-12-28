@@ -787,6 +787,36 @@ test("Relay 봇: 입력창에서 모델을 고르면 그 모델로 답하고, �
   expect(errors).toEqual([]);
 });
 
+test("Relay 봇: 스페이스 없는 채팅에서 구독 조회가 비어도 실행 중 사용량을 본다", async ({ page }) => {
+  await stop();
+  shared.FAKE_EMPTY_USAGE = "1";
+  try { await launch(); } finally { delete shared.FAKE_EMPTY_USAGE; }
+  await ready(page);
+  const { chat, input } = await makeBot(page);
+  const check = chat.getByRole("button", { name: "Claude Code 구독 사용량 확인" });
+  await check.click();
+  await expect(page.getByRole("dialog", { name: "Claude Code 구독 사용량" })).toContainText("읽지 못했습니다");
+  await page.keyboard.press("Escape");
+  await input.fill("진행 상황을 확인해 주세요 #slow");
+  await input.press("Enter");
+  await expect(chat.locator(".chat-pending")).toContainText("Read", { timeout: 20_000 });
+  const usage = chat.getByRole("button", { name: "Claude Code 구독 사용량: 5시간 10%" });
+  await expect(usage).toBeVisible({ timeout: 15_000 });
+  await shot(chat.locator(".chat-composer"), "usage-unclassified");
+  await usage.click();
+  await expect(page.getByRole("dialog", { name: "Claude Code 구독 사용량" })).toContainText("앞서 읽은 값");
+  await page.keyboard.press("Escape");
+  const opening = page.waitForEvent("popup");
+  await chat.getByRole("button", { name: "새 창으로 열기" }).click();
+  const popup = await opening;
+  await popup.setViewportSize({ width: 760, height: 420 });
+  const compact = popup.getByRole("button", { name: "Claude Code 구독 사용량: 5시간 10%" });
+  await expect(compact).toBeInViewport({ ratio: 1 });
+  await shot(popup.locator(".chat-composer"), "usage-unclassified-compact");
+  await popup.getByRole("button", { name: "답 멈추기" }).click({ timeout: 10_000 });
+  await expect(popup.locator('.chat-error[data-tone="stopped"]')).toBeVisible({ timeout: 20_000 });
+});
+
 test("Relay 봇: 구독 사용량을 알 수 없는 에이전트에서는 사용량을 보이지 않는다", async ({ page }) => {
   await ready(page);
   const { chat } = await makeBot(page, (dialog) => dialog.getByRole("radio", { name: /Grok/ }).click());

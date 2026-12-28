@@ -5308,9 +5308,8 @@ button.chat-handoff-row:not(:disabled):hover { background: var(--glass-control-f
   .chat-tools > .chat-agent { flex-shrink: 0; gap: 3px; max-width: none; }
   .chat-tools > .chat-agent > span { display: none; }
 }
-/* 낮은 화면(가로로 든 휴대폰)에서는 사용량을 걷어 대화 자리를 남긴다. */
+/* 낮은 화면에서도 권한과 사용량은 같은 줄에 두고 입력창 여백을 줄인다. */
 @media (max-height: 460px) {
-  .chat-composer-foot > .chat-usage { display: none; }
   .chat-composer { gap: 4px; padding-bottom: calc(6px + env(safe-area-inset-bottom) * var(--chat-safe, 0)); }
   .chat-field { max-height: max(calc(var(--chat-line) * 1 + 10px), min(calc(var(--chat-line) * var(--chat-lines) + 10px), calc(var(--chat-room) * .46))); }
   .chat-editor { min-height: calc(var(--chat-line) + 10px); padding: 7px 8px 3px; }

@@ -10,6 +10,7 @@ import {
 import { peerBots, peerCreate, peerPcRequest, peerRequest, peersOf } from "../../chat/peer-bots";
 import { RelayError } from "../../errors";
 import { enableClaudeMcp } from "./commands";
+import { versionOf } from "./history";
 import { botHome, ensureHome, removeHome, removeRuns } from "./home";
 import type { NativeBots } from "./index";
 import { allMaterials, botMaterials, forgetMaterials, setMaterials } from "./materials";
@@ -17,6 +18,7 @@ import { filesIn, placesOf, scopeOf, type MemoryPlace } from "./memory-place";
 import { decodeProfile, profileVersion, readProfile, removeProfile, saveProfile } from "./profile";
 import { botPlace, copyMemory, dropMemory, memoryHistory, memoryRevision, memoryState, restoreMemory, restoreSoul, saveMemory, saveSoul, soulHistory, soulRevision, soulState, type Author, type SoulState } from "./self";
 import { assignedSkills, assignSkills, forgetSkills, listSkills, readSkill, removeSkill, writeSkill } from "./skills";
+import { readGuide } from "./turn-guide";
 
 import { inventoryAction, type InventoryRequest } from "./inventory-api";
 import { external, type ExternalInput } from "./inventory-external";
@@ -249,7 +251,16 @@ export async function serveNativeBots(
       status: 200,
       body: {
         schemaVersion: 1,
-        usage: await context.adapter.catalog.usage(target, { ...(account ? { accountId: account } : {}), ...(fresh === "1" ? { fresh: true } : {}) }),
+        usage: await context.adapter.catalog.usage(target, {
+          ...(account ? { accountId: account } : {}), ...(fresh === "1" ? { fresh: true } : {}),
+          claudeRate(accountId) {
+            const run = context.store.latestWithRate();
+            if (!run?.rate || run.apiKeySource !== "none") return null;
+            try {
+              return readGuide(context.runner.dir(run))?.account === versionOf(accountId) ? run.rate : null;
+            } catch { return null; } // 실행 기록을 확인할 수 없으면 다른 계정의 값일 수 있다.
+          },
+        }),
       } satisfies AgentUsageResponse,
     };
   }

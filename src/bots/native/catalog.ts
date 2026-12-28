@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import {
   NATIVE_BOT_EFFORTS, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES,
-  type AgentUsage, type NativeBotEffort, type NativeBotEngine, type NativeBotEngineStatus, type NativeBotModel, type NativeBotModels,
+  type AgentUsage, type NativeBotEffort, type NativeBotEngine, type NativeBotEngineStatus, type NativeBotModel, type NativeBotModels, type NativeBotRate,
 } from "@relay/core";
 import type { NativeBotConfig } from "../../config";
 import { NO_TRIAL_ACCOUNT, trial, trialCli } from "../../staging";
@@ -11,7 +11,7 @@ import { selfCommand } from "../../web/control";
 import { ask, CLAUDE_ASK, isRecord, jsonLine, type EngineCli } from "./ask";
 import { engineAccount } from "./binding";
 import { BOT_ENGINES } from "./engines";
-import { readUsage, type UsageRead } from "./usage";
+import { claudeRunWindows, readUsage, type UsageRead } from "./usage";
 
 export type { EngineCli } from "./ask";
 
@@ -268,7 +268,7 @@ export class EngineCatalog {
   }
 
   /** 그 에이전트에 로그인한 구독의 사용량. 잠깐 읽지 못하면 앞서 읽은 값을 돌려주고, 알 수 없으면 reason에 까닭을 적는다. */
-  async usage(engine: NativeBotEngine, options?: { accountId?: string; fresh?: boolean }): Promise<AgentUsage> {
+  async usage(engine: NativeBotEngine, options?: { accountId?: string; fresh?: boolean; claudeRate?: (accountId: string) => NativeBotRate | null }): Promise<AgentUsage> {
     const label = NATIVE_BOT_ENGINE_LABELS[engine];
     const meta = this.options.accountMeta?.(engine, options?.accountId);
     const accountTag = meta ? { accountId: meta.id, accountLabel: meta.label } : {};
@@ -284,6 +284,17 @@ export class EngineCatalog {
     const bucket = `${engine}\n${meta?.id ?? "system"}`;
     const read = await this.cached(this.usages, bucket, cli, USAGE_TTL_MS, () => (this.options.readUsage ?? readUsage)(engine, cli, env), meta?.id ?? "", options?.fresh === true);
     const last = this.lastUsage.get(bucket);
+    // 화면 조회에서만 실행 기록을 보완한다. 한도 대기 해제 판정에는 쓰지 않는다.
+    if (!read && engine === "claude" && meta && options?.claudeRate) {
+      const rate = options.claudeRate(meta.id);
+      const now = this.now();
+      const reason = "지금은 읽지 못해 앞서 읽은 값입니다.";
+      if (rate && now - rate.at < USAGE_KEEP_MS && (!last?.windows.length || rate.at >= last.at)) {
+        const windows = claudeRunWindows(rate, now);
+        if (windows.length) return { engine, windows, at: rate.at, ...accountTag, reason };
+      }
+      if (last?.windows.length && now - last.at < USAGE_KEEP_MS) return { ...last, reason };
+    }
     if (!read) return last && this.now() - last.at < USAGE_KEEP_MS ? last : none(`${label} 구독 사용량을 읽지 못했습니다.`);
     const usage: AgentUsage = { engine, ...read, at: this.usages.get(bucket)!.at, ...accountTag, ...(read.windows.length ? {} : { reason: `${label}에 로그인한 계정은 구독 한도를 알려 주지 않습니다.` }) };
     this.lastUsage.set(bucket, usage);

@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.34.1 (2026-12-28)
+
+- 스페이스를 지정하지 않은 채팅에서도 Claude Code 구독 조회가 일시적으로 비면 같은 계정에서 최근 확인한 사용량을 표시합니다. 낮은 창에서도 사용량을 볼 수 있습니다.
+
 ## 3.34.0 (2026-12-26)
 
 - Git AI 도구에 ‘스마트 푸시’를 추가했습니다. 원격에 새 커밋이 있으면 검토 후 병합하고, 최종 커밋과 푸시할 브랜치를 확인한 뒤 푸시할 수 있습니다.

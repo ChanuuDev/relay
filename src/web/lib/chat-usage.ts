@@ -18,25 +18,41 @@ export function useChatUsage(bot: NativeBotView | undefined, engine: NativeBotEn
     let seq = 0;
     const load = async () => {
       if (document.hidden) return;
-      if (!key) return useNativeBots.getState().loadUsage(engine);
+      if (!key) {
+        await useNativeBots.getState().loadUsage(engine);
+        return useNativeBots.getState().usage[engine];
+      }
       const current = ++seq;
       try {
         const { usage } = await request<AgentUsageResponse>("/api/v1/bots/native/usage?" + key, undefined, true);
         if (current === seq) setRemote(usage.engine === engine ? { key, usage } : undefined);
+        return usage;
       } catch {
         if (current === seq) setRemote(undefined);
       }
     };
-    void load();
+    // 작업 시작 직후에는 첫 한도 이벤트가 아직 오지 않을 수 있다. 빈 경우 한 번 더 확인한다.
+    let retry: number | undefined;
+    let closed = false;
+    void load().then((usage) => {
+      if (closed || !working || engine !== "claude" || usage?.windows.length) return;
+      retry = window.setTimeout(load, 5000);
+    });
     // 목록은 열릴 때, 입력창은 답변 시작·완료와 화면 복귀 때도 갱신한다.
     const timer = working === undefined ? undefined : window.setInterval(load, USAGE_POLL_MS);
     document.addEventListener("visibilitychange", load);
     return () => {
+      closed = true;
+      window.clearTimeout(retry);
       seq++;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", load);
     };
   }, [key, engine, working, reload]);
 
-  return { usage: owner ? (remote?.key === key ? remote.usage : undefined) : local, refresh: () => setReload(n => n + 1) };
+  const usage = owner ? (remote?.key === key ? remote.usage : undefined) : local;
+  return { usage, refresh: () => {
+    if (!owner && engine === "claude" && !usage?.windows.length) void useNativeBots.getState().loadUsage(engine, { fresh: true });
+    else setReload(n => n + 1);
+  } };
 }

@@ -215,12 +215,14 @@ export function UsageMeter({ bot, agent, model, working }: { bot?: NativeBotView
   const main = mainRows(rows, model);
   const activeAccount = accountsView?.accounts.find((item) => item.active);
   const hasManaged = Boolean(accountsView?.accounts.some((item) => !item.system));
-  if (!main.length && !hasManaged) return null;
+  const missing = engine === "claude" && on && !main.length;
+  if (!main.length && !hasManaged && !missing) return null;
 
   const name = NATIVE_BOT_ENGINE_LABELS[engine];
   const plan = planText(usage?.plan ?? activeAccount?.plan);
   const sections = [...new Set(rows.map((row) => row.group))];
   const accountBadge = activeAccount && activeAccount.id !== SYSTEM_ACCOUNT_ID ? activeAccount.label : null;
+  const title = main.length || missing ? `${name} 구독 사용량` : `${name} 계정`;
 
   return <Popover.Root onOpenChange={(next) => {
     if (!next) return;
@@ -228,15 +230,17 @@ export function UsageMeter({ bot, agent, model, working }: { bot?: NativeBotView
     if (supportsUsage) refresh();
   }}>
     <Popover.Trigger asChild>
-      <button type="button" className="chat-usage" aria-label={main.length ? `${name} 구독 사용량: ${main.map((row) => `${row.label} ${percent(row.ratio)}`).join(", ")}${accountBadge ? ` · 계정 ${accountBadge}` : ""}` : `${name} 계정: ${activeAccount?.label ?? "시스템 기본"}`} data-tooltip={peer ? `${peer.name} · ${name} 구독 사용량` : main.length ? `${name} 구독 사용량 및 계정 전환` : `${name} 계정 전환`}>
-        {(accountBadge || !main.length) && <span className="chat-usage-account"><User aria-hidden="true" /><span>{activeAccount?.label ?? "시스템 기본"}</span></span>}
+      <button type="button" className="chat-usage" aria-label={main.length ? `${title}: ${main.map((row) => `${row.label} ${percent(row.ratio)}`).join(", ")}${accountBadge ? ` · 계정 ${accountBadge}` : ""}` : missing ? `${title} 확인` : `${title}: ${activeAccount?.label ?? "시스템 기본"}`} data-tooltip={peer ? `${peer.name} · ${title}` : missing ? `${title} 확인` : main.length ? `${title} 및 계정 전환` : `${title} 전환`}>
+        {(accountBadge || (!main.length && !missing)) && <span className="chat-usage-account"><User aria-hidden="true" /><span>{activeAccount?.label ?? "시스템 기본"}</span></span>}
+        {missing && <span className="chat-usage-item">사용량 확인</span>}
         {main.map((row) => <span key={row.label} className="chat-usage-item" data-tone={toneOf(row.ratio)}>
           <span>{row.label}</span><span className="chat-usage-bar" aria-hidden="true"><i style={{ width: `${Math.round(row.ratio * 100)}%` }} /></span><b>{percent(row.ratio)}</b>
         </span>)}
       </button>
     </Popover.Trigger>
-    <MeterCard label={main.length ? `${name} 구독 사용량` : `${name} 계정`}>
-      <div className="chat-meter-head"><img src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt="" width={20} height={20} draggable={false} /><strong>{name}{main.length ? " 구독 사용량" : " 계정"}</strong>{plan && <span>{plan}</span>}</div>
+    <MeterCard label={title}>
+      <div className="chat-meter-head"><img src={providerIcon(NATIVE_BOT_ENGINE_PROVIDERS[engine])} alt="" width={20} height={20} draggable={false} /><strong>{title}</strong>{plan && <span>{plan}</span>}</div>
+      {missing && <p className="chat-meter-foot"><Gauge aria-hidden="true" />{usage?.reason ?? "아직 사용량을 확인하지 못했습니다."}</p>}
       {sections.map((group) => <div key={group ?? ""} className="chat-meter-group">
         {group && <h4>{group}</h4>}
         {rows.filter((row) => row.group === group).map((row) => <div key={row.label} className="chat-meter-row" data-tone={toneOf(row.ratio)}>

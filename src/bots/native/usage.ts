@@ -1,4 +1,4 @@
-import type { AgentUsageWindow, NativeBotEngine } from "@relay/core";
+import type { AgentUsageWindow, NativeBotEngine, NativeBotRate } from "@relay/core";
 import { ask, CLAUDE_ASK, isRecord, jsonLine, type EngineCli } from "./ask";
 
 /**
@@ -30,9 +30,12 @@ export function windowLabel(minutes: number): string {
   return minutes % 60 === 0 ? `${minutes / 60}시간` : `${minutes}분`;
 }
 
+const usageResponse = (event: Record<string, unknown> | null) =>
+  event?.type === "control_response" && isRecord(event.response) && event.response.request_id === "usage" ? event.response : null;
+
 /** Claude Code의 `get_usage` 응답. utilization은 0–100이고, 모델마다 따로 둔 7일 한도는 이름 뒤에 모델이 붙는다. */
 export function claudeUsage(event: Record<string, unknown>): UsageRead | null {
-  const outer = event.type === "control_response" && isRecord(event.response) && event.response.request_id === "usage" ? event.response : null;
+  const outer = usageResponse(event);
   if (!outer) return null;
   const body = isRecord(outer.response) ? outer.response : {};
   const windows: AgentUsageWindow[] = [];
@@ -43,7 +46,19 @@ export function claudeUsage(event: Record<string, unknown>): UsageRead | null {
     const model = name[2] ? name[2][0]!.toUpperCase() + name[2].slice(1) : undefined;
     windows.push(windowOf(name[1] === "five_hour" ? "5시간" : "7일", ratio, (value as Record<string, unknown>).resets_at, model));
   }
+  // 구독 한도가 있지만 이번 조회에서 받지 못했다. 한도가 없는 API 키 계정과 구분한다.
+  if (outer.subtype === "error" || (body.rate_limits_available === true && !windows.length)) return null;
   return { ...planOf(body.subscription_type), windows };
+}
+
+/** 실행 중 받은 utilization은 이미 0–1이다. 초기화된 구간은 다시 쓰지 않는다. */
+export function claudeRunWindows(rate: NativeBotRate, now: number): AgentUsageWindow[] {
+  const windows: AgentUsageWindow[] = [];
+  for (const [label, item] of [["5시간", rate.fiveHour], ["7일", rate.sevenDay]] as const) {
+    const ratio = ratioOf(item?.utilization);
+    if (ratio !== null && (item?.resetsAt === undefined || item.resetsAt * 1000 > now)) windows.push(windowOf(label, ratio, item?.resetsAt));
+  }
+  return windows;
 }
 
 /** Codex의 `account/rateLimits/read` 응답. usedPercent는 0–100이고 구간의 길이는 분으로 온다. */
@@ -80,10 +95,16 @@ const lines = (...items: unknown[]) => items.map((item) => `${JSON.stringify(ite
 
 export async function readUsage(engine: NativeBotEngine, cli: EngineCli, env?: Record<string, string>): Promise<UsageRead | null> {
   switch (engine) {
-    case "claude": return ask(cli, CLAUDE_ASK, {
-      input: lines({ type: "control_request", request_id: "init", request: { subtype: "initialize" } }, { type: "control_request", request_id: "usage", request: { subtype: "get_usage" } }), waitMs: WAIT_MS, env,
-      until: (line) => { const event = jsonLine(line); return event ? claudeUsage(event) : null; },
-    });
+    case "claude": {
+      const response = await ask(cli, CLAUDE_ASK, {
+        input: lines({ type: "control_request", request_id: "init", request: { subtype: "initialize" } }, { type: "control_request", request_id: "usage", request: { subtype: "get_usage" } }), waitMs: WAIT_MS, env,
+        until: (line) => {
+          const event = jsonLine(line);
+          return usageResponse(event) ? event : null;
+        },
+      });
+      return response && claudeUsage(response);
+    }
     case "codex": return ask(cli, ["app-server"], {
       input: lines({ jsonrpc: "2.0", id: "init", method: "initialize", params: { clientInfo: { name: "relay", title: "Relay", version: "1" } } }, { jsonrpc: "2.0", method: "initialized" }, { jsonrpc: "2.0", id: "usage", method: "account/rateLimits/read" }), waitMs: WAIT_MS, env,
       until: (line) => { const event = jsonLine(line); return event ? codexUsage(event) : null; },

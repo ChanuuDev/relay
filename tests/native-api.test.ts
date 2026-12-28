@@ -6,6 +6,8 @@ import { pcChatRequest } from "@relay/core";
 import type { AgentUsageResponse, ChatCommandsResponse, ChatFilesResponse, NativeBotListResponse, NativeBotMemoryResponse, NativeBotModelsResponse, NativeBotResponse, NativeBotTextResponse } from "@relay/core";
 import { NativeBotAdapter } from "../src/bots/native.adapter";
 import { AccountManager } from "../src/bots/native/accounts";
+import { serveNativeBots } from "../src/bots/native/api";
+import { versionOf } from "../src/bots/native/history";
 import { Connectors } from "../src/bots/native/connectors";
 import { forgetBotFiles } from "../src/bots/native/files";
 import { CLAUDE_TESTED_VERSION } from "../src/bots/native/claude.engine";
@@ -212,6 +214,29 @@ describe("내장 봇 API", () => {
     for (const query of ["", "?engine=cursor", "?engine=claude&x=1"]) expect((await call("GET", `/api/v1/bots/native/usage${query}`)).status).toBe(400);
     expect((await call("POST", "/api/v1/bots/native/usage", {})).status).toBe(405);
     expect((await call("GET", "/api/v1/bots/native/usage?engine=claude", undefined, { "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
+  });
+
+  test("Claude 구독 조회 실패 시 같은 계정의 최근 실행에서 유효한 구간만 보인다", async () => {
+    const bot = await create();
+    const run = native.store.createRun({ botId: bot.id, sessionId: "usage-test", resume: false, limitMs: 60_000 });
+    const dir = native.runner.dir(run);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, "guide.json"), JSON.stringify({ account: versionOf("first") }));
+    const at = Date.now();
+    const rate = { at, fiveHour: { utilization: 0.6, resetsAt: Math.floor(at / 1000) - 1 }, sevenDay: { utilization: 0.32 } };
+    native.store.updateRun(run.id, { rate, apiKeySource: "none" });
+    const adapter = new NativeBotAdapter({
+      ...native, resolveCli: () => ({ path: "claude-for-test" }), readVersion: async () => "2.1.341",
+      accountMeta: (_, id = "first") => ({ id, label: id }), readUsage: async () => null,
+    });
+    const ask = async (account: string) => {
+      const result = await serveNativeBots({ ...native, adapter }, "GET", "/api/v1/bots/native/usage", { engine: "claude", account }, undefined);
+      return (result!.body as AgentUsageResponse).usage.windows;
+    };
+    expect(await ask("first")).toEqual([{ label: "7일", ratio: 0.32 }]);
+    expect(await ask("second")).toEqual([]);
+    native.store.updateRun(run.id, { rate: { ...rate, at: at - 31 * 60_000 } });
+    expect(await ask("first")).toEqual([]);
   });
 
   test("에이전트를 골라 봇을 만들고, 만든 뒤에는 바꾸지 못한다", async () => {
