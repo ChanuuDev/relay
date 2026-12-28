@@ -224,8 +224,11 @@ export class ExecutionService {
    * 건너뛰었으면 받지 않는다. 끝난 차례에 늦게 온 결과는 채팅을 바꾸지 않는다.
    */
   async report(userId: string, deviceId: string, input: ExecutionReport): Promise<ExecutionReceipt> {
-    const { event } = input, digest = digestOf(event);
+    const digest = digestOf(input.event);
     const receipt = await this.db.transaction(async (tx): Promise<ExecutionReceipt> => {
+      let { event } = input;
+      const notes = event.kind !== "accepted" && event.activity?.earlierNotes
+        ? { noteCount: (event.noteBase ?? 0) + event.activity.earlierNotes.length } : {};
       const { thread, turn, dispatch } = await this.held(tx, userId, deviceId, input);
       const run = and(eq(botRuns.userId, userId), eq(botRuns.id, input.runId));
       const [known] = await tx.select({ last: botRuns.lastEventSeq }).from(botRuns).where(run).for("update").limit(1);
@@ -233,10 +236,20 @@ export class ExecutionService {
       if (input.seq <= known.last) {
         const [seen] = await tx.select({ digest: chatExecutionEvents.digest }).from(chatExecutionEvents)
           .where(and(eq(chatExecutionEvents.userId, userId), eq(chatExecutionEvents.runId, input.runId), eq(chatExecutionEvents.generation, input.generation), eq(chatExecutionEvents.eventSeq, input.seq))).limit(1);
-        if (seen && seen.digest === digest) return { schemaVersion: 1, applied: false, lastSeq: known.last, done: dispatch.state === "settled" };
+        if (seen && seen.digest === digest) return { schemaVersion: 1, applied: false, lastSeq: known.last, done: dispatch.state === "settled", ...notes };
         throw new RelayError("EVENT_ORDER", "이미 받은 순번입니다.", 4, 409, { lastSeq: known.last, retryable: true });
       }
       if (input.seq !== known.last + 1) throw new RelayError("EVENT_ORDER", "앞의 순번이 빠졌습니다.", 4, 409, { lastSeq: known.last, retryable: true });
+      // 원래 보고의 digest로 재전송을 걸러 낸 뒤, 이 답에서 확인한 글만 이어 붙인다.
+      if (event.kind !== "accepted" && event.noteBase && event.activity) {
+        const [reply] = await tx.select({ activity: chatMessages.activity }).from(chatMessages).where(oneMessage(turn, turn.replyId));
+        const prefix = reply?.activity?.earlierNotes?.slice(0, event.noteBase);
+        const next = event.activity.earlierNotes;
+        if (!next || prefix?.length !== event.noteBase || prefix.at(-1)!.index >= (next[0]?.index ?? event.activity.stepOffset!)) {
+          throw new RelayError("NOTE_ORDER", "앞선 중간 글부터 다시 보내 주세요.", 4, 409);
+        }
+        event = { ...event, activity: { ...event.activity, earlierNotes: prefix.concat(next) } };
+      }
       const settled = event.kind === "settled";
       await tx.update(botRuns).set({ lastEventSeq: input.seq }).where(run);
       await tx.insert(chatExecutionEvents).values({ userId, runId: input.runId, generation: input.generation, eventSeq: input.seq, kind: event.kind, digest });
@@ -244,11 +257,11 @@ export class ExecutionService {
       await tx.delete(chatExecutionEvents).where(and(eq(chatExecutionEvents.userId, userId), eq(chatExecutionEvents.runId, input.runId), lt(chatExecutionEvents.eventSeq, input.seq - 1)));
       if (dispatch.state === "held" && !settled) await this.revive(tx, thread, turn, dispatch);
       if (dispatch.state !== "settled") await this.apply(tx, thread, turn, dispatch, event);
-      else if (settled) await tx.update(botRuns).set({ reply: event.text, activity: event.activity }).where(run);
+      else if (event.kind === "settled") await tx.update(botRuns).set({ reply: event.text, activity: event.activity }).where(run);
       await bump(tx, userId);
-      return { schemaVersion: 1, applied: true, lastSeq: input.seq, done: settled && event.state !== "interrupted" };
+      return { schemaVersion: 1, applied: true, lastSeq: input.seq, done: event.kind === "settled" && event.state !== "interrupted", ...notes };
     });
-    if (receipt.applied) this.signals.notify(ChatSignals.thread(userId, input.threadId), ...(event.kind === "settled" ? [ChatSignals.device(userId, deviceId)] : []));
+    if (receipt.applied) this.signals.notify(ChatSignals.thread(userId, input.threadId), ...(input.event.kind === "settled" ? [ChatSignals.device(userId, deviceId)] : []));
     return receipt;
   }
 

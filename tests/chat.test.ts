@@ -6,6 +6,7 @@ import {
 import { progressSegments, roomTimeline, stepRuns } from "../src/web/lib/chat-progress";
 import { keepRecent } from "../src/web/lib/recent";
 import { ChatStore } from "../src/chat/chat.store";
+import { activityOf, createEngineState, pushNote, pushTool } from "../src/bots/native/progress";
 import { fixture } from "./helpers";
 
 describe("채팅 코어", () => {
@@ -218,6 +219,42 @@ describe("채팅 저장소", () => {
   let store: ChatStore;
   beforeEach(() => { f = fixture(); clock = 1_000; store = new ChatStore(f.db, () => (clock += 10)); });
   afterEach(() => f.close());
+
+  test("긴 실행의 중간 글은 80걸음 경계를 넘어도 추가 입력 사이에 남고 최종 답은 중복되지 않는다", () => {
+    const { id } = store.createThread({ adapterId: "native", targetId: "bot", targetName: "봇", title: "장시간 작업" });
+    store.addMessage(id, { role: "user", state: "done", text: "시작" });
+    const reply = store.addMessage(id, { role: "assistant", state: "working", text: "" });
+    const state = createEngineState();
+    const tool = () => pushTool(state, null, "Read", {});
+    const cuts: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      pushNote(state, "같은 글");
+      const activity = activityOf(state.progress);
+      const cut = store.addMessageBefore(reply.id, { role: "user", state: "done", text: String(i), activity: steerActivity(reply.id, activity) });
+      cuts.push(cut.id);
+      expect(cut.activity?.steer?.afterSteps).toBe(i * 251 + 1);
+      for (let j = 0; j < 250; j++) tool();
+    }
+    for (let j = 1; j <= 170; j++) {
+      tool();
+      if (j % 10 === 0) pushNote(state, `진행 ${j / 10}`);
+    }
+    for (const final of [false, true]) {
+      if (final) { pushNote(state, "완료"); Object.assign(state.progress, { finished: true, reply: "완료" }); }
+      const activity = activityOf(state.progress, { final });
+      expect(activity.tools).toBe(1670);
+      expect(activity.steps).toHaveLength(80);
+      expect(activity.notes).toHaveLength(12);
+      store.updateMessage(reply.id, { activity, ...(final ? { state: "done", text: "완료" } : {}) });
+      const rows = new ChatStore(f.db).messages(id);
+      const parts = progressSegments(rows);
+      expect(rows.filter((row) => row.role === "user")).toHaveLength(7);
+      expect(cuts.map((cut) => parts.get(cut)?.steps)).toEqual(cuts.map((_, i) => [{ kind: "note", text: "같은 글", index: i * 251 }]));
+      const tail = parts.get(reply.id)!;
+      expect(stepRuns(tail.steps, tail.from).filter((run) => run.kind === "note").map((run) => run.text))
+        .toEqual(Array.from({ length: 17 }, (_, i) => `진행 ${i + 1}`));
+    }
+  });
 
   test("채팅을 만들고 말을 차례로 더하면 미리 보기·말 수·마지막 시각이 따라오고, 쓸 때마다 저장 번호가 오른다", () => {
     expect(store.revision()).toBe(0);

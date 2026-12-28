@@ -185,6 +185,16 @@ if (scenario === "question" || scenario === "multi" || scenario === "both" || sc
 }
 // 말을 더 받을 때까지 기다린다.
 if (scenario === "more") await waitFor(() => words.length > 1);
+if (askedOf(said).includes("#longprogress")) {
+  await waitFor(() => words.length > 1);
+  // 같은 실행에서 옛 글이 최근 80걸음 밖으로 밀려난 뒤 다시 말을 더한다.
+  for (let i = 2; i <= 1670; i++) {
+    emit({ type: "assistant", message: { content: [{ type: "tool_use", id: `t${i}`, name: "Read", input: {} }] } });
+    emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: `t${i}` }] } });
+    if (i === 1500) emit({ type: "assistant", message: { content: [{ type: "text", text: "중간 검토를 마쳤습니다." }] } });
+  }
+  await waitFor(() => words.length > 2);
+}
 // 조금 있다가 답한다. 그사이 사용자가 지난 말을 읽는 장면에 쓴다.
 if (scenario === "later") await new Promise((done) => setTimeout(done, 3000));
 // `#where`: 어느 폴더에서 떴고 어떤 폴더와 설정을 받았는지 답에 적는다(스페이스의 작업 디렉토리 시험).

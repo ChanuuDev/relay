@@ -536,7 +536,7 @@ function ChatStage({ messages, bot, loading, draft, thread, relayBotId, space, t
   const last = messages.findLast((message) => message.role === "assistant");
   const view = useChatStage({
     // 바뀐 것을 한 값으로: 말 수, 마지막 말의 상태·길이·진행 과정.
-    signature: `${messages.length}:${last?.state}:${last?.text.length}:${last?.activity?.tools}:${last?.activity?.notes.length}:${last?.activity?.steps?.length}:${last?.activity?.asks?.length}:${last?.activity?.rateLimit?.since ?? ""}:${last?.activity?.rateLimit?.resetsAt ?? ""}`,
+    signature: `${messages.length}:${last?.state}:${last?.text.length}:${last?.activity?.tools}:${last?.activity?.notes.length}:${last?.activity?.steps?.length}:${last?.activity?.stepOffset ?? 0}:${last?.activity?.asks?.length}:${last?.activity?.rateLimit?.since ?? ""}:${last?.activity?.rateLimit?.resetsAt ?? ""}`,
     asked: messages.findLast((message) => message.role === "user")?.id,
     mark: `${messages.filter((message) => message.role === "assistant" && message.state !== "working").length}:${last?.activity?.asks?.length ?? 0}:${last?.activity?.rateLimit ? 1 : 0}`,
   });

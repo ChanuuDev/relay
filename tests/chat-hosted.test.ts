@@ -136,6 +136,22 @@ describe.each(["local", "central"] as const)("PostgreSQL에 둔 채팅을 이 PC
     expect((await pc.call<ChatSpacesResponse>("/api/v1/chats/spaces")).items).toEqual([]);
   }, 90_000);
 
+  test("장시간 채팅에서 앞서 보낸 글은 추가 입력과 최종 보고 뒤에도 같은 자리에 남는다", async () => {
+    const { thread: { id } } = await start("#longprogress 검토");
+    const live = await until(() => read(id), (detail) => last(detail).activity?.open === true && last(detail).activity?.tools === 1, "첫 진행 글");
+    const { turnId, runId } = live.thread.pendingTurn!;
+    const more = (text: string) => pc.call(`/api/v1/chats/${id}/messages`, { text, intent: "steer", turnId, runId, requestId: requestId() });
+    await more("중간 보고");
+    const working = await until(() => read(id), (detail) => last(detail).activity?.tools === 1670, "긴 작업 진행");
+    const notes = last(working).activity?.earlierNotes;
+    expect(notes?.map((item) => item.text)).toEqual(["살펴보겠습니다.", "중간 검토를 마쳤습니다."]);
+    await more("마무리");
+    const done = await idle(id);
+    expect(last(done).state).toBe("done");
+    expect(last(done).activity?.earlierNotes).toEqual(notes);
+    expect(done.messages.slice(1, 3).map((row) => row.activity?.steer?.afterSteps)).toEqual([2, 1672]);
+  }, 60_000);
+
   test("답하는 중에 말을 더하고, 허락하고, 멈춘다", async () => {
     const more = await start("#more 함께 들어 주세요");
     const live = await until(() => read(more.thread.id), (detail) => detail.messages.at(-1)?.activity?.open === true, "말을 더할 수 있기");

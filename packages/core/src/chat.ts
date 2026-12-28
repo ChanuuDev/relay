@@ -48,11 +48,18 @@ export type ChatStepState = (typeof CHAT_STEP_STATES)[number];
  * 진행 과정의 한 걸음(일어난 순서). tool은 도구 호출 하나, note는 답 앞의 중간 글, error는 오류 줄이다.
  * detail은 그 도구가 한 일의 한 줄(실행한 명령, 읽은 파일)이며, 도구에 넘긴 값을 아는 봇(Relay 봇)만 싣는다.
  */
-export type ChatStep = { /** 대화방에서 다른 봇의 말과 섞어 보일 시각(epoch ms). */ at?: number } & (
+export type ChatStep = {
+  /** 대화방에서 다른 봇의 말과 섞어 보일 시각(epoch ms). */
+  at?: number;
+  /** 오래된 도구 호출을 제외하고도 원래 순서를 알 수 있도록 처음부터 센 번호. */
+  index?: number;
+} & (
   | { kind: "tool"; name: string; state?: ChatStepState; detail?: string }
   | { kind: "note"; text: string }
   | { kind: "error"; text: string }
 );
+
+export type EarlierNote = Extract<ChatStep, { kind: "note" }> & { index: number };
 
 /**
  * 봇이 답을 만드는 동안 한 일. 답의 마지막 글을 뺀 중간 글(notes)과 도구 호출 수, 방금 쓴 도구, 오류 줄이다.
@@ -68,6 +75,8 @@ export type ChatActivity = {
   notes: string[];
   errors: string[];
   steps?: ChatStep[];
+  /** 최근 걸음 앞에 있던 중간 글. 도구 호출이 밀려나도 원래 자리에 보인다. */
+  earlierNotes?: EarlierNote[];
   /** 긴 작업에서 보관 범위 앞쪽으로 밀려난 걸음 수. */
   stepOffset?: number;
   /** 작업 중 사용자가 보낸 말에만 기록한다. 봇의 답은 한 메시지로 유지한다. */
@@ -155,12 +164,17 @@ export type ChatRunStats = { turns?: number; costUsd?: number; durationMs?: numb
 /** steps가 없는 옛 기록은 중간 글과 오류 줄로 걸음을 만든다(도구는 횟수만 남아 있어 걸음에 넣지 않는다). */
 export function chatStepsOf(activity: ChatActivity | null | undefined): ChatStep[] {
   if (!activity) return [];
+  if (activity.earlierNotes?.length && activity.steps) {
+    const offset = activity.stepOffset ?? 0;
+    return [...activity.earlierNotes, ...activity.steps.map((step, index) => ({ ...step, index: offset + index }))];
+  }
   if (activity.steps) return activity.steps;
   return [...activity.notes.map((text): ChatStep => ({ kind: "note", text })), ...activity.errors.map((text): ChatStep => ({ kind: "error", text }))];
 }
 
 export function steerActivity(replyId: string, activity: ChatActivity | null): ChatActivity {
-  const afterSteps = (activity?.stepOffset ?? 0) + chatStepsOf(activity).length;
+  // 앞에 따로 보관한 글은 stepOffset에 이미 포함되어 있다.
+  const afterSteps = (activity?.stepOffset ?? 0) + (activity?.steps ?? chatStepsOf(activity)).length;
   return { tools: 0, notes: [], errors: [], steer: { replyId, afterSteps } };
 }
 

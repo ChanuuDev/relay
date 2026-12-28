@@ -1,4 +1,4 @@
-import type { ChatDetailResponse, ChatPreviewResponse, ExecutionPlan, NativeBotEngine } from "@relay/core";
+import { executionNoteBatch, type ChatDetailResponse, type ChatPreviewResponse, type ExecutionPlan, type NativeBotEngine } from "@relay/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ACCOUNT, BOT, FakePc, binding, hex } from "./chat-kit.js";
 import { testApp, type TestApp } from "./helpers.js";
@@ -148,6 +148,35 @@ for (const [name, open] of [["PGlite", null], ["PostgreSQL", temporaryPostgres]]
     expect((await other.post("/api/v1/execution/events", { ...pc.ref(fresh), seq: 1, event: pc.accepted(fresh) })).body.error.code).toBe("STALE_RUN");
     expect((await other.claim()).plan).toBeNull();
     expect((await detail(id)).messages[1]).toMatchObject({ state: "working", text: "" });
+  });
+
+  it("장시간 실행의 밀린 중간 글을 나눠 받아 재전송과 완료 뒤에도 한 번씩 보존한다", async () => {
+    const { thread: { id } } = await pc.start("검토");
+    const plan = await pc.plan();
+    await pc.go(plan);
+    await pc.event(plan, 1, pc.accepted(plan));
+    const earlierNotes = Array.from({ length: 520 }, (_, index) => ({ kind: "note" as const, index: index * 2, text: index + "가".repeat(1996) }));
+    const activity = { tools: 1670, notes: [], errors: [], earlierNotes, stepOffset: 1600, steps: [{ kind: "note" as const, text: "마지막 확인" }] };
+    const final = pc.settled(plan, "완료", { activity });
+    let confirmed = 0, seq = 2;
+    while (confirmed < earlierNotes.length) {
+      const { event, more } = executionNoteBatch(final, confirmed);
+      if (event.kind === "accepted") throw new Error("잘못된 보고");
+      expect(event.noteBase).toBe(confirmed);
+      expect(event.activity?.earlierNotes?.[0]?.index).toBe(confirmed * 2);
+      expect(JSON.stringify(event.activity).length).toBeLessThan(1_000_000);
+      const receipt = await pc.event(plan, seq, event);
+      expect(receipt.done).toBe(!more);
+      expect(receipt.noteCount).toBeGreaterThan(confirmed);
+      expect(await pc.event(plan, seq, event)).toMatchObject({ applied: false, noteCount: receipt.noteCount });
+      confirmed = receipt.noteCount!;
+      seq++;
+    }
+    expect(seq).toBeGreaterThan(3);
+    const answer = (await detail(id)).messages.at(-1)!;
+    expect(answer.state).toBe("done");
+    expect(answer.activity?.earlierNotes).toEqual(earlierNotes);
+    expect(answer.activity?.steps).toEqual(activity.steps);
   });
 
   it("이벤트는 순번대로 한 번만 반영한다", async () => {

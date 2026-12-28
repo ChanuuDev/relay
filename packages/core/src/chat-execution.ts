@@ -79,16 +79,30 @@ export type SessionReport = { key: string; accountScope: string | null; workspac
 export type ExecutionEvent =
   /** 대상이 이번 말을 처리하기 시작했다는 근거(답·도구 호출·허락 물음)가 있다. */
   | { kind: "accepted"; model: string | null; session: SessionReport | null }
-  | { kind: "progress"; activity: ChatActivity; model: string | null; externalRef?: Record<string, unknown> | null }
+  | { kind: "progress"; activity: ChatActivity; model: string | null; externalRef?: Record<string, unknown> | null; noteBase?: number }
   | {
     kind: "settled"; state: "done" | "failed" | "stopped" | "interrupted"; accepted: boolean; text: string; activity: ChatActivity | null; error: string | null;
-    model: string | null; session: SessionReport | null; externalRef?: Record<string, unknown> | null;
+    model: string | null; session: SessionReport | null; externalRef?: Record<string, unknown> | null; noteBase?: number;
     attempt: 1 | 2; turns: number | null; costUsd: number | null; usage: Record<string, unknown> | null; cliVersion: string | null; apiKeySource: string | null; rate: NativeBotRate | null;
   };
 export type ExecutionRef = { threadId: string; turnId: string; runId: string; generation: number };
 export type ExecutionReport = ExecutionRef & { seq: number; event: ExecutionEvent };
 /** applied가 false면 이미 받은 순번이다. lastSeq 다음부터 보내면 된다. done이면 이 실행의 일은 끝났다. */
-export type ExecutionReceipt = { schemaVersion: 1; applied: boolean; lastSeq: number; done: boolean };
+export type ExecutionReceipt = { schemaVersion: 1; applied: boolean; lastSeq: number; done: boolean; noteCount?: number };
+
+/** 확인받은 앞부분은 다시 보내지 않는다. 재접속으로 밀린 글은 진행 보고로 나눠 보내고 마지막에만 완료를 알린다. */
+export function executionNoteBatch(event: ExecutionEvent, confirmed: number) {
+  if (event.kind === "accepted" || !event.activity?.earlierNotes?.length) return { event, more: false };
+  const notes = event.activity.earlierNotes;
+  const noteBase = Math.min(confirmed, notes.length);
+  let end = noteBase;
+  // 진행 보고 상한(100만 자)에서 최근 걸음과 질문 등에 쓸 자리를 남긴다.
+  for (let size = 0; end < notes.length && size < 250_000; end++) size += JSON.stringify(notes[end]).length + 1;
+  const activity = { ...event.activity, earlierNotes: notes.slice(noteBase, end) };
+  const more = end < notes.length;
+  const part: ExecutionEvent = more ? { kind: "progress", model: event.model, noteBase, activity } : { ...event, noteBase, activity };
+  return { event: part, more };
+}
 
 /** 블루프린트 전달과 예약이 채팅에 차례를 만든다. requestId가 같으면 같은 차례를 돌려준다. */
 export type ExecutionOpenInput = {
@@ -196,6 +210,16 @@ function parseActivity(value: unknown): ChatActivity | null {
   const item = object(value, "activity", 1_000_000);
   if (!item) return null;
   if (!Array.isArray(item.notes) || !Array.isArray(item.errors) || typeof item.tools !== "number") invalid("activity: 진행 과정 형식이 아닙니다.");
+  if (item.earlierNotes !== undefined) {
+    const offset = integer(item.stepOffset, "activity.stepOffset");
+    let previous = -1;
+    for (const value of list(item.earlierNotes, "activity.earlierNotes", 30_000)) {
+      const note = record(value, "앞선 중간 글");
+      const index = integer(note.index, "글 순번");
+      if (note.kind !== "note" || index <= previous || index >= offset || typeof note.text !== "string") invalid("앞선 중간 글의 형식이나 순서가 잘못되었습니다.");
+      previous = index;
+    }
+  }
   return item as unknown as ChatActivity;
 }
 
@@ -203,7 +227,10 @@ export function parseExecutionReport(value: unknown): ExecutionReport {
   const body = record(value), event = record(body.event, "event");
   const model = optionalText(event.model, "event.model", 200);
   const base = { ...parseExecutionRef(value), seq: integer(body.seq, "seq", 1) };
-  const ref = "externalRef" in event ? { externalRef: object(event.externalRef, "event.externalRef") } : {};
+  const ref = {
+    ...("externalRef" in event ? { externalRef: object(event.externalRef, "event.externalRef") } : {}),
+    ...("noteBase" in event ? { noteBase: integer(event.noteBase, "event.noteBase") } : {}),
+  };
   if (event.kind === "accepted") return { ...base, event: { kind: "accepted", model, session: parseSession(event.session) } };
   if (event.kind === "progress") {
     const activity = parseActivity(event.activity);

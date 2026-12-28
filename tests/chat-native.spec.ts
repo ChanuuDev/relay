@@ -134,6 +134,31 @@ test("Relay 봇: 화면에서 봇을 만들어 채팅하고, 걸음과 비용을
   expect(errors).toEqual([]);
 });
 
+test("Relay 봇: 도구 1670회 뒤에도 추가 입력 사이의 중간 글을 실행 중과 재조회 때 한 번씩 보인다", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await ready(page);
+  const { chat, input } = await makeBot(page);
+  const send = async (text: string) => { await input.fill(text); await input.press("Enter"); };
+  await send("검토를 시작해 주세요 #longprogress");
+  const notes = chat.locator(".chat-step-note");
+  await expect(notes).toHaveText(["살펴보겠습니다."]);
+  await send("중간 결과도 알려 주세요");
+  await expect(chat.locator(".chat-pending")).toContainText("도구 1670회", { timeout: 30_000 });
+  const expected = ["살펴보겠습니다.", "중간 검토를 마쳤습니다."];
+  await expect(notes).toHaveText(expected);
+  await shot(chat.locator(".chat-stage"), "long-chat-working");
+  await send("검토를 마쳐 주세요");
+  const final = chat.locator('.chat-msg[data-role="assistant"] > .chat-reply');
+  await expect(final).toContainText("검토를 마쳐 주세요");
+  await page.reload();
+  await expect(final).toContainText("검토를 마쳐 주세요");
+  await expect(notes).toHaveText(expected);
+  await expect(chat.locator('.chat-before-steer + [data-role="user"]')).toContainText(["중간 결과도 알려 주세요", "검토를 마쳐 주세요"]);
+  await shot(chat.locator(".chat-stage"), "long-chat-reopened");
+  expect(errors).toEqual([]);
+});
+
 test("모바일 인벤토리 질문으로 취소·등록하고 명시한 다음 도구는 바로 위임한다", async ({ page }) => {
   await ready(page);
   const { chat, input } = await makeBot(page);

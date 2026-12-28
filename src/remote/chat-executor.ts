@@ -2,7 +2,7 @@ import { acceptedGuide } from "../bots/native/turn-guide";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import {
-  CHAT_GAVE_UP_TEXT, composeChatMessage, EXECUTION_BEAT_MS, NATIVE_BOT_ENGINES, parseChatAnswer, ROOM_PREFACE_HEAD,
+  CHAT_GAVE_UP_TEXT, composeChatMessage, EXECUTION_BEAT_MS, executionNoteBatch, NATIVE_BOT_ENGINES, parseChatAnswer, ROOM_PREFACE_HEAD,
   type BotSchedule, type ChatActivity, type ChatAnswerInput, type ChatAttachment, type ChatDetailResponse, type ControlResult, type ExecutionBeatResponse, type ExecutionClaim, type ExecutionControl, type ExecutionEngine, type ExecutionEvent, type ExecutionPlan,
   type ExecutionReceipt, type ExecutionRef, type ExecutionRegister, type ExecutionRunsResponse, type ExecutionStartResponse, type NativeBot, type NativeBotEngine, type SessionReport, type TurnKind,
 } from "@relay/core";
@@ -59,6 +59,8 @@ type Ledger = {
   /** 스페이스의 작업 디렉토리에서 띄웠으면 그 폴더. */
   cwd?: string | null;
   gate: "ask" | "go" | { refused: string }; seq: number; accepted: boolean;
+  /** 저장소가 확인한 앞선 중간 글 수. 옛 저장소에는 전체 진행을 보낸다. */
+  noteCount?: number | null;
   /** 실행기가 스스로 정한 끝(준비 실패, 다른 앱의 답). 없으면 실행 기록이 말한다. */
   outcome: Settled | null;
   /** 끝을 알렸다. 끊긴 실행만 이 상태로 남아 사람의 확인을 기다린다. */
@@ -598,23 +600,30 @@ export class ChatExecutor {
 
   private async send(entry: Entry) {
     while (!this.closed && !entry.closed) {
-      const event = this.next(entry);
-      if (!event) return;
-      const wait = event.kind === "progress" && !entry.urgent ? entry.sentAt + (this.options.progressMs ?? PROGRESS_MS) - this.now() : 0;
+      const pending = this.next(entry);
+      if (!pending) return;
+      const wait = pending.kind === "progress" && !entry.urgent ? entry.sentAt + (this.options.progressMs ?? PROGRESS_MS) - this.now() : 0;
       if (wait > 0) return this.again(entry, wait);
+      const { event, more } = entry.noteCount === null ? { event: pending, more: false } : executionNoteBatch(pending, entry.noteCount ?? 0);
       const { progress } = entry;
       try {
         const receipt = await this.link.call<ExecutionReceipt>(`${API}/events`, { ...entry.ref, seq: entry.seq + 1, event }, { timeoutMs: 20_000 });
         Object.assign(entry, { seq: receipt.lastSeq, failures: 0, sentAt: this.now() });
+        if (event.kind !== "accepted" && entry.noteCount !== null) {
+          entry.noteCount = event.noteBase === undefined ? 0 : receipt.noteCount ?? null;
+        }
+        if (more) continue;
         if (event.kind === "accepted") { entry.accepted = true; this.keep(entry); }
         if (event.kind === "progress") { if (entry.progress === progress) { entry.progress = null; entry.urgent = false; } }
         if (event.kind === "settled") { if (receipt.done) return this.drop(entry); entry.settled = true; this.keep(entry); }
       } catch (error) {
         const last = error instanceof RelayError && error.code === "EVENT_ORDER" ? (error.details as { lastSeq?: unknown } | undefined)?.lastSeq : undefined;
         if (typeof last === "number" && last !== entry.seq) { entry.seq = last; continue; }
+        if (error instanceof RelayError && error.code === "NOTE_ORDER" && entry.noteCount) { entry.noteCount = 0; continue; }
         if (error instanceof RelayError && error.code === "STALE_RUN") return this.lose(entry);
         if (isTransient(error) || typeof last === "number") { this.again(entry, RETRY_MS[Math.min(entry.failures++, RETRY_MS.length - 1)]!); return; }
         // 저장소가 이 내용을 받지 않는다. 진행은 건너뛰고, 끝은 글 없이라도 알린다.
+        if (more) { entry.noteCount = null; continue; }
         if (event.kind === "accepted") entry.accepted = true;
         else if (event.kind === "progress") entry.progress = null;
         else if (event.activity || event.usage || event.rate) entry.outcome = { ...event, activity: null, usage: null, rate: null };

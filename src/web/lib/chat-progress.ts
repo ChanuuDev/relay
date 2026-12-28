@@ -12,7 +12,7 @@ export type StepRun = { key: number; end: number } & ({ kind: "tools"; items: To
 export function stepRuns(steps: readonly ChatStep[], from = 0, before: readonly StepRun[] = []): StepRun[] {
   const runs: StepRun[] = [];
   for (const [index, step] of steps.entries()) {
-    const at = from + index;
+    const at = step.index ?? from + index;
     if (step.kind !== "tool") { runs.push({ ...step, key: at, end: at + 1 }); continue; }
     let run = runs.at(-1);
     if (run?.kind !== "tools") {
@@ -47,14 +47,16 @@ export function progressSegments(messages: readonly ChatMessage[]) {
     if (!group || message.role !== "assistant") continue;
     const steps = chatStepsOf(message.activity);
     const offset = message.activity?.stepOffset ?? 0;
+    const position = (index: number) => steps[index]?.index ?? offset + index;
     let start = 0;
     for (const cut of group) {
-      const end = Math.min(steps.length, cut.end - offset);
-      if (end <= start) continue;
-      segments.set(cut.id, { reply: message, steps: steps.slice(start, end), from: offset + start });
+      let end = start;
+      while (end < steps.length && position(end) < cut.end) end++;
+      if (end === start) continue;
+      segments.set(cut.id, { reply: message, steps: steps.slice(start, end), from: position(start) });
       start = end;
     }
-    segments.set(message.id, { reply: message, steps: steps.slice(start), from: offset + start });
+    segments.set(message.id, { reply: message, steps: steps.slice(start), from: position(start) });
   }
   return segments;
 }
@@ -76,7 +78,7 @@ export function roomTimeline(messages: readonly ChatRoomMessage[]): RoomLine[] {
     for (const [index, step] of chatStepsOf(activity).entries()) {
       // PC와 서버의 시계가 달라도 요청 전이나 답 뒤로 넘어가지 않는다. 옛 기록은 답과 함께 둔다.
       at = Math.max(at, Math.min(end, step.at ?? end));
-      events.push({ message, at, step, index: (activity?.stepOffset ?? 0) + index });
+      events.push({ message, at, step, index: step.index ?? (activity?.stepOffset ?? 0) + index });
     }
     events.push({ message, at: message.state === "working" ? at : end });
   }

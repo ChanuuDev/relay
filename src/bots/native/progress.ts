@@ -1,4 +1,4 @@
-import { CHAT_ANSWERS, type ChatActivity, type ChatAnswer, type ChatAsk, type ChatAskQuestion, type ChatContext, type ChatDenial, type ChatStep, type NativeBotRate } from "@relay/core";
+import { CHAT_ANSWERS, type ChatActivity, type ChatAnswer, type ChatAsk, type ChatAskQuestion, type ChatContext, type ChatDenial, type ChatStep, type EarlierNote, type NativeBotRate } from "@relay/core";
 import { ASK_OUTCOMES, type AskOutcome } from "./asks";
 import { denialOf } from "./permissions";
 
@@ -22,6 +22,7 @@ export const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
 export type EngineProgress = {
   steps: ChatStep[];
   stepOffset: number;
+  noteSteps: EarlierNote[];
   tools: number;
   lastTool: string | null;
   notes: string[];
@@ -92,7 +93,7 @@ export function createEngineState(options: { suggestRules?: boolean; timestampSt
     timestampSteps: Boolean(options.timestampSteps),
     suggestRules: options.suggestRules !== false,
     progress: {
-      steps: [], stepOffset: 0, tools: 0, lastTool: null, notes: [], errors: [], denials: [], asks: [], answers: [], finished: false, failed: false, reply: "", error: null,
+      steps: [], stepOffset: 0, noteSteps: [], tools: 0, lastTool: null, notes: [], errors: [], denials: [], asks: [], answers: [], finished: false, failed: false, reply: "", error: null,
       sessionMissing: false, sessionId: null, model: null, cliVersion: null, apiKeySource: null, rate: null, turns: null, costUsd: null,
       durationMs: null, usage: null, context: null, lines: 0, restarted: false, accepted: false, missedSteers: 0,
     },
@@ -140,6 +141,7 @@ export function toolDetail(name: string, input: unknown): string | undefined {
 
 export function pushStep(state: EngineState, step: ChatStep) {
   if (state.timestampSteps) step.at = Date.now();
+  if (step.kind === "note") state.progress.noteSteps.push({ ...step, index: state.progress.stepOffset + state.progress.steps.length });
   state.progress.steps.push(step);
   // 표에 든 걸음은 객체로 이어져 있어, 앞을 잘라 내도 뒤에 오는 결과가 제 걸음을 찾는다.
   if (state.progress.steps.length > STEPS_KEPT * 2) {
@@ -154,6 +156,8 @@ export function pushNote(state: EngineState, said: string, own = true) {
   if (own) state.progress.accepted = true;
   pushStep(state, { kind: "note", text: clip(said, STEP_TEXT) });
   state.progress.notes.push(clip(said, 4_000));
+  // 옛 화면용 목록은 마지막 답을 뺄 자리 하나만 더 둔다.
+  if (state.progress.notes.length > NOTES_KEPT + 1) state.progress.notes.shift();
 }
 
 /** 도중에 더한 말이 작업 종료 직전이거나 입력 거절로 에이전트에 닿지 못했다. */
@@ -357,6 +361,9 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
   }
   const stepOffset = progress.stepOffset + Math.max(0, steps.length - STEPS_KEPT);
   steps = steps.slice(-STEPS_KEPT);
+  // 최근 걸음 안의 글은 원래 걸음으로 한 번만 보낸다. 완료 시 마지막 답을 뺀 뒤 경계를 잰다.
+  let earlier = progress.noteSteps.length;
+  while (earlier && progress.noteSteps[earlier - 1]!.index >= stepOffset) earlier--;
   const stats = {
     ...(progress.turns !== null ? { turns: progress.turns } : {}), ...(progress.costUsd !== null ? { costUsd: progress.costUsd } : {}),
     ...(progress.durationMs !== null ? { durationMs: progress.durationMs } : {}), ...(progress.model ? { model: progress.model } : {}),
@@ -367,6 +374,7 @@ export function activityOf(progress: EngineProgress, options: { final?: boolean;
     notes: notes.slice(-NOTES_KEPT),
     errors: progress.errors.slice(-ERRORS_KEPT),
     steps,
+    ...(earlier ? { earlierNotes: progress.noteSteps.slice(0, earlier) } : {}),
     ...(stepOffset ? { stepOffset } : {}),
     ...(options.queued ? { queued: true } : {}),
     ...(!options.final && shown(progress.asks).length ? { asks: shown(progress.asks) } : {}),
