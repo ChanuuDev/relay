@@ -4727,10 +4727,24 @@ span.chat-pick-caret { display: inline-block; width: 12px; height: 12px; margin-
 .chat-line[data-kind="heading"] { font-weight: 700; font-size: 1.08em; }
 .chat-line[data-kind="heading"]:not(:first-child) { margin-top: .4em; }
 .chat-quote { margin: 4px 0; padding: 1px 0 1px 11px; border-left: 3px solid color-mix(in srgb, currentColor 46%, transparent); opacity: .92; }
-.chat-code { margin: 6px 0; padding: 9px 12px; border-radius: 11px; overflow-x: auto; background: rgba(0, 0, 0, .24); font-family: var(--font-mono); font-size: var(--fs-12); line-height: 1.6; white-space: pre; letter-spacing: 0; tab-size: 2; }
-.chat-code:first-child { margin-top: 2px; } .chat-code:last-child { margin-bottom: 2px; }
-.chat-code:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
-.chat-text .chat-code code { padding: 0; background: none; font-size: inherit; }
+.chat-code-block { position: relative; min-width: 0; }
+.chat-text > .chat-code-block { margin: 6px 0; }
+.chat-text > .chat-code-block:first-child { margin-top: 2px; }
+.chat-text > .chat-code-block:last-child { margin-bottom: 2px; }
+.chat-code-block .chat-code-copy { position: absolute; top: 5px; right: 5px; color: inherit; opacity: .8; }
+.chat-code-block .chat-code-copy:is(:hover, :focus-visible) { opacity: 1; background: color-mix(in srgb, currentColor 12%, transparent); }
+.chat-prose .chat-code-block { color: var(--terminal-fg); }
+.chat-prose .chat-code-block pre, .chat-text .chat-code { margin: 0; padding-right: 44px; min-height: 42px; }
+@media (hover: none) {
+  .chat-code-block .chat-code-copy { width: 40px; height: 40px; top: 1px; right: 1px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-code-copy svg { animation: chat-copy-in .14s ease-out; }
+  @keyframes chat-copy-in { from { opacity: 0; transform: scale(.75); } }
+}
+.chat-code { padding: 9px 12px; border-radius: 11px; overflow-x: auto; background: rgba(0, 0, 0, .24); font-family: var(--font-mono); font-size: var(--fs-12); line-height: 1.6; white-space: pre; letter-spacing: 0; tab-size: 2; }
+.chat-code code:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.chat-text .chat-code code { display: block; overflow-x: auto; padding: 0; background: none; font-size: inherit; }
 .chat-rule { width: 100%; margin: 8px 0; border: 0; border-top: 1px solid color-mix(in srgb, currentColor 34%, transparent); }
 
 /* 도구: 왼쪽에 첨부와 에이전트, 오른쪽에 모델·추론 강도·컨텍스트와 보내기. 본문과 같은 폭으로 입력창 바닥에 머문다. */

@@ -327,7 +327,11 @@ export const NoteCodeBlock = CodeBlock.extend({
   },
   addNodeView() {
     const context = (this.options as { context?: MarkdownContext }).context ?? {};
-    return ({ node, editor, getPos }) => (rendererOf(node) ? new PreviewView(node, editor, getPos, context) : new CodeView(node));
+    return (props) => {
+      const { node, editor, getPos } = props;
+      if (rendererOf(node)) return new PreviewView(node, editor, getPos, context);
+      return context.codeBlockView?.(props) ?? new CodeView(node);
+    };
   },
   addProseMirrorPlugins() { return [...(this.parent?.() ?? []), codeHighlight()]; },
   addKeyboardShortcuts() {

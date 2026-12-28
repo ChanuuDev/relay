@@ -1,7 +1,8 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { ChevronDown, File, Folder } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Check, ChevronDown, Copy, File, Folder } from "lucide-react";
 import { chatCommandName, chatCommandTokens, chatMentionTokens } from "@relay/core";
-import type { ChatAttachment } from "../../lib/chat";
+import { Button } from "../ui/button";
+import { useChat, type ChatAttachment } from "../../lib/chat";
 import type { DroppedPath } from "../../lib/chat-drafts";
 import { barePath } from "../../lib/files";
 import { commandsKey, useChatCommands, type CommandOwner } from "../../lib/chat-commands";
@@ -65,6 +66,24 @@ function inline(text: string, line: Pick<ChatLine, "start" | "end" | "body">, to
   return drawn(text, line.body, line.end, pieces);
 }
 
+export function CopyMessage({ text, kind = "reply" }: { text: string; kind?: "reply" | "sent" | "code" }) {
+  const code = kind === "code";
+  const label = code ? "코드 복사" : kind === "sent" ? "보낸 말 복사" : "답 복사";
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setCopied(true); }
+    catch { useChat.getState().say("클립보드에 복사하지 못했습니다."); }
+  };
+  return <Button type="button" variant="ghost" size={code ? "icon-sm" : "icon-xs"} className={code ? "chat-code-copy" : "chat-copy"} aria-label={copied ? "복사했습니다" : label} title={copied ? "복사했습니다" : kind === "reply" ? "답 복사(Markdown 원문)" : label} onClick={() => void copy()}>
+    {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+  </Button>;
+}
+
 /** 서식을 입힌 글. 서식이 없으면 줄바꿈까지 글 그대로다. */
 export function ChatText({ text, tokens }: { text: string; tokens: readonly TextToken[] }) {
   const lines = useMemo(() => chatLines(text), [text]);
@@ -76,7 +95,11 @@ export function ChatText({ text, tokens }: { text: string; tokens: readonly Text
       let last = index + 1;
       while (last < lines.length && lines[last]!.kind === "code") last += 1;
       const body = lines.slice(index + 1, last);
-      blocks.push(<pre key={line.start} className="chat-code" tabIndex={0}><code>{body.length ? text.slice(body[0]!.start, body[body.length - 1]!.end) : ""}</code></pre>);
+      const code = body.length ? text.slice(body[0]!.start, body[body.length - 1]!.end) : "";
+      blocks.push(<div key={line.start} className="chat-code-block">
+        <pre className="chat-code"><code tabIndex={0}>{code}</code></pre>
+        <CopyMessage text={code} kind="code" />
+      </div>);
       index = lines[last]?.closes ? last : last - 1;
       continue;
     }

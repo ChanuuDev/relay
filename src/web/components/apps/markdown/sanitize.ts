@@ -1,3 +1,4 @@
+import type { NodeViewRenderer } from "@tiptap/core";
 import { peerPath, peerRef } from "../../../../remote/paths";
 
 /* Markdown 안의 원문 HTML을 GitHub처럼 허용한 태그·속성만 남겨 다시 만든다.
@@ -6,6 +7,8 @@ import { peerPath, peerRef } from "../../../../remote/paths";
 
 /** 문서 해석 맥락. resolve는 상대 주소를 실제 주소로 바꾼다(파일 뷰어는 그 파일 옆의 파일을 가리키게 한다). */
 export type MarkdownContext = {
+  /** 일반 코드 블록에 화면별 도구를 붙일 때 쓴다. */
+  codeBlockView?: NodeViewRenderer;
   /** 현재 화면에서 직접 여는 링크의 목적지. 브라우저에 상대 경로를 넘기지 않는다. */
   internalLink?: (url: string) => string | null;
   resolve?: (url: string, kind: "image" | "link") => string | null;

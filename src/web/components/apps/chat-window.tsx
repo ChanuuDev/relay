@@ -1,6 +1,6 @@
 import { createContext, Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { EditorContent, useEditor } from "@tiptap/react";
-import { AlertTriangle, ArrowDown, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, Copy, ExternalLink, FileText, FolderInput, Globe, Image as ImageIcon, MessageCircleQuestionMark, MessageSquareDot, MonitorOff, PanelLeft, PanelRight, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
+import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, type NodeViewProps } from "@tiptap/react";
+import { AlertTriangle, ArrowDown, ArrowRight, AtSign, Bot, Check, ChevronDown, CircleHelp, CircleStop, Clock, ExternalLink, FileText, FolderInput, Globe, Image as ImageIcon, MessageCircleQuestionMark, MessageSquareDot, MonitorOff, PanelLeft, PanelRight, Pin, Plus, Table2, MessagesSquare, Pencil, RefreshCw, RotateCcw, Search, Settings2, ShieldAlert, ShieldQuestion, Slash, Sparkles, SquarePen, SquareTerminal, Trash2, Upload, User, Wrench, type LucideIcon } from "lucide-react";
 import { Popover } from "radix-ui";
 import { CHAT_GAVE_UP_TEXT, CHAT_HALTED_TEXT, chatStepsOf, chatSwitches, MAX_CHAT_ASK_OTHER, NATIVE_BOT_ENGINE_LABELS, NATIVE_BOT_ENGINES, type ChatAnswer, type ChatAnswerInput, type ChatAsk, type ChatQuestionAnswer, type ChatRateLimitWait, type ChatStep, type ChatStepState, type ChatSwitch, type NativeBotEngine } from "@relay/core";
 import { Window } from "../desktop/window";
@@ -45,7 +45,7 @@ import { useSoleHost } from "../../lib/sole-host";
 import { useChatPanel } from "../../lib/chat-panel";
 import { whileShown } from "../../lib/awake";
 import { useDesktop } from "../../lib/desktop-store";
-import { UserBubble } from "./chat-text";
+import { CopyMessage, UserBubble } from "./chat-text";
 import { attachHere, tellHere } from "../../mobile/bridge/to-chat";
 import { ChatInfo, ChatList, ChatStart } from "../../mobile/screens/chat";
 import { useMobileApp } from "../../mobile/slots";
@@ -613,8 +613,16 @@ function openReplyLink(url: string) {
   if (filePath) openLocalFile(filePath);
 }
 
+function ReplyCodeBlock({ node }: NodeViewProps) {
+  return <NodeViewWrapper className="chat-code-block">
+    <NodeViewContent<"pre"> as="pre" data-language={node.attrs.language || undefined} />
+    <CopyMessage text={node.textContent} kind="code" />
+  </NodeViewWrapper>;
+}
+
 // 답은 메모 창과 같은 서식으로 그린다(표·코드 강조·mermaid·수식·알림 상자·그림). 상대 주소의 그림은 어디를 가리키는지 알 수 없어 그리지 않는다.
 const replyExtensions = () => markdownExtensions({
+  codeBlockView: ReactNodeViewRenderer(ReplyCodeBlock, { contentDOMElementTag: "code" }),
   resolve: (url, kind) => (kind === "link" ? url : null), openLink: openReplyLink,
   internalLink: (url) => reservedMemoLink(url) ? (memoLinkOf(url)?.kind === "folder" ? "폴더 열기" : "메모 열기") : null,
 }, "");
@@ -681,24 +689,6 @@ function openImageMenu(event: MouseEvent<HTMLElement>) {
   event.preventDefault();
   event.stopPropagation();
   useImageMenu.getState().open({ picture: { src: image.currentSrc || image.src, name: image.alt.trim() || pictureName(image.src) }, x: event.clientX, y: event.clientY });
-}
-
-/** 말풍선의 꾸밈과 첨부를 제외하고 메시지 원문만 복사한다. */
-function CopyMessage({ text, sent = false }: { text: string; sent?: boolean }) {
-  const label = sent ? "보낸 말 복사" : "답 복사";
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 1600);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(text); setCopied(true); }
-    catch { useChat.getState().say("클립보드에 복사하지 못했습니다."); }
-  };
-  return <Button type="button" variant="ghost" size="icon-xs" className="chat-copy" aria-label={copied ? "복사했습니다" : label} title={sent ? label : "답 복사(Markdown 원문)"} onClick={() => void copy()}>
-    {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-  </Button>;
 }
 
 /** 도구 이름으로 고르는 작은 그림. 이름은 봇을 돌리는 에이전트마다 다르므로 머리 낱말로 가린다. */
@@ -1164,7 +1154,7 @@ function MessageView({ message, bot, last, thread, relayBotId, segment }: { segm
 
   if (message.role === "user") return <article className="chat-msg" data-message-id={message.id} data-role="user" aria-label="내가 보낸 말">
     <AttachmentChips items={message.attachments} />
-    {message.text && <div className="chat-bubble-line"><CopyMessage text={message.text} sent /><UserBubble text={message.text} attachments={message.attachments} paths={pathsOf(message)} relayBotId={relayBotId} /></div>}
+    {message.text && <div className="chat-bubble-line"><CopyMessage text={message.text} kind="sent" /><UserBubble text={message.text} attachments={message.attachments} paths={pathsOf(message)} relayBotId={relayBotId} /></div>}
     {message.state === "working" && <span className="chat-send-state" role="status">전송 대기 · 현재 작업이 끝나면 전달됩니다</span>}
     {message.state === "failed" && <span className="chat-send-state" role="alert">미전송 · {message.error}</span>}
     {message.state === "done" && message.delivered === false && message.error && <span className="chat-send-state" data-tone="warn" role="status">전달 미확인 · {message.error}</span>}

@@ -220,6 +220,36 @@ test("채팅: 보낸 말 아래에 시각과 복사 버튼이 항상 보이고 �
   } finally { bot.server.close(); }
 });
 
+test("채팅: 코드 복사는 주고받은 블록별로 들여쓰기와 빈 줄을 보존한다", async ({ page, context }) => {
+  const code = 'if (ready) {\n  console.log("준비 완료");\n\n  start();\n}';
+  const reply = ["실행 예시입니다. `start`를 호출합니다.", "", "```ts", code, "```", "", "```", "npm run start", "```"].join("\n");
+  const bot = await startBot(() => ({ reply }));
+  try {
+    await grantClipboard(context);
+    await ready(page);
+    await registerBot(page, bot.url);
+    const chat = await openChat(page);
+    await chat.locator(".chat-bot", { hasText: BOT }).getByRole("button", { name: /새 채팅/ }).click();
+    const input = chat.getByLabel("보낼 말");
+    await input.fill("사용 예시를 보여주세요.\n```ts\nstart();\n```");
+    await input.press("Enter");
+    const prose = chat.locator(".chat-prose");
+    const buttons = prose.getByRole("button", { name: "코드 복사" });
+    await expect(buttons).toHaveCount(2);
+    await expect(prose.locator('pre[data-language="ts"] .hljs-keyword')).toHaveText("if");
+    await shot(prose, "code-copy");
+    await buttons.first().click();
+    await expect.poll(() => clipboardText(page)).toBe(code);
+    await expect(prose.getByRole("button", { name: "복사했습니다" })).toBeVisible();
+    await shot(prose, "code-copied");
+    await expect(buttons).toHaveCount(2);
+    await buttons.last().press("Enter");
+    await expect.poll(() => clipboardText(page)).toBe("npm run start");
+    await chat.locator(".chat-bubble").getByRole("button", { name: "코드 복사" }).click();
+    await expect.poll(() => clipboardText(page)).toBe("start();");
+  } finally { bot.server.close(); }
+});
+
 test("채팅: 전달되지 못한 스티어링(missedSteers)과 전달 미확인(delivered: false) 안내가 화면에 보인다", async ({ page }) => {
   const bot = await startBot(() => ({ reply: "첫 답입니다." }));
   try {
