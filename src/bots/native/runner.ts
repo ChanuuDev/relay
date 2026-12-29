@@ -9,6 +9,7 @@ import { selfCommand } from "../../web/control";
 import { trialRefusal } from "../../staging";
 import { answerLine, APPROVAL_MS, parseAnswerLine, QUESTION_MS, type RunAsks } from "./asks";
 import { InventoryChat } from "./inventory-chat";
+import { codexProfile } from "./agent-homes";
 import type { Environment } from "./inventory-scan";
 import { permissionLine, userLine } from "./claude.engine";
 import { BOT_ENGINES, type BotEngine } from "./engines";
@@ -813,10 +814,13 @@ export class BotRunner {
 
   /** 지킴이를 분리해 띄운다. warm이면 답이 끝난 뒤 쉬며 다음 차례를 받을 자리를 함께 준다. 띄우지 못했으면 undefined다. */
   private spawnShim(run: BotRun, dir: string, bot: NativeBot | null, warm: WarmLaunch | null): number | undefined {
+    if (!bot) return undefined;
     const env = botEnvironment(this.options.env ?? process.env, {
-      ...(bot && BOT_ENGINES[bot.engine].env?.(bot)),
-      ...(bot && this.options.accountEnv?.(bot.engine)),
-      RELAY_BOT_ID: run.botId, RELAY_RUN_ID: run.id, RELAY_SKIP_HOOK_INSTALL: "1",
+      ...BOT_ENGINES[bot.engine].env?.(bot),
+      ...this.options.accountEnv?.(bot.engine),
+      RELAY_BOT_ID: run.botId, RELAY_RUN_ID: run.id, RELAY_SKIP_HOOK_INSTALL: "1", RELAY_BOT_ENGINE: bot.engine,
+      ...(bot.engine === "antigravity" ? { RELAY_BOT_ACCOUNT: this.options.accountMeta?.(bot.engine)?.id ?? "default" } : {}),
+      ...(run.resume ? { RELAY_BOT_RESUME: run.sessionId } : {}),
       ...(run.threadId ? { RELAY_CHAT_ID: run.threadId } : {}),
       ...(this.options.dataDirectory ? { RELAY_DATA_DIR: this.options.dataDirectory } : {}),
     });
@@ -1025,7 +1029,12 @@ export class BotRunner {
     const at = this.now();
     if (entry.bot.readContext && progress.sessionId && (final || at - entry.contextAt >= CONTEXT_MS)) {
       entry.contextAt = at;
-      try { progress.context = entry.bot.readContext(progress.sessionId) ?? progress.context; } catch { /* 기록을 읽지 못하면 보이지 않을 뿐이다 */ }
+      try {
+        const profile = codexProfile(this.options.dataDirectory ?? path.dirname(this.options.botsDirectory), {
+          ...(this.options.env ?? process.env), ...this.options.accountEnv?.("codex"),
+        });
+        progress.context = entry.bot.readContext(progress.sessionId, profile.home) ?? progress.context;
+      } catch { /* 기록을 읽지 못하면 보이지 않을 뿐이다 */ }
     }
     if (!progress.context || progress.context.window || !progress.model) return;
     const window = this.store.contextWindow(progress.model);

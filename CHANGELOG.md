@@ -2,6 +2,10 @@
 
 Relay의 버전은 [SemVer](https://semver.org/lang/ko/) (`MAJOR.MINOR.PATCH`)를 따릅니다. 모든 워크스페이스 패키지(`relay-session-continuity`, `@relay/core`, `@relay/server`, `@relay/desktop`)는 단일 버전으로 동기화됩니다.
 
+## 3.37.1 (2026-12-29)
+
+- Relay 봇이 시작한 대화와 인벤토리 안내가 개인 Codex·Claude Code·Antigravity 대화 목록에 새로 표시되지 않습니다. 이미 표시된 대화는 그대로 두고, Relay에서 이어갈 때는 전용 사본을 사용합니다.
+
 ## 3.37.0 (2026-12-29)
 
 - Relay 어디서나 Ctrl과 + 또는 -로 글자와 버튼, 여백을 함께 조절하고 Ctrl+0으로 기본 크기를 복원할 수 있습니다. 설정의 글자 크기는 8~32px까지 고를 수 있습니다.

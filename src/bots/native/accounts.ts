@@ -17,8 +17,8 @@ import type { EngineCli } from "./catalog";
  * 에이전트 다중 계정 저장소 및 격리 관리(Claude Code · Codex · Antigravity · Grok).
  *
  * - 저장 위치: `<dataDirectory>/local/accounts/` (로컬 전용, 원격 DB·브라우저로 토큰을 절대 보내지 않는다).
- * - Claude Code(`CLAUDE_CONFIG_DIR`), Codex(`CODEX_HOME`), Grok(`GROK_HOME`)은 스킬·설정·세션 폴더는
- *   사용자 기본 폴더와 연결하고 인증 파일만 계정별로 격리한다.
+ * - Claude Code(`CLAUDE_CONFIG_DIR`), Codex(`CODEX_HOME`), Grok(`GROK_HOME`)은
+ *   사용자 기본 설정을 바탕으로 계정별 인증 폴더를 만든다.
  * - Antigravity(`agy`)는 OS 자격 증명 저장소(`gemini:antigravity`)를 전역으로 쓰므로,
  *   현재 로그인 스냅샷을 OS 사용자 암호화(Windows DPAPI)로 저장해 두고 전환 시 OS 자격 증명을 교체한다.
  */
@@ -342,13 +342,13 @@ export class AccountManager {
     } finally { rmSync(lock, { recursive: true, force: true }); }
   }
 
-  /** 계정별 격리 폴더를 준비한다. 스킬·설정·세션은 사용자 기본 폴더와 공유하고 인증 파일만 분리한다. */
+  /** 계정별 인증 폴더를 준비한다. 봇의 대화 저장소는 실행 시 분리한다. */
   prepareAccountDir(engine: NativeBotEngine, accountId: string): string {
     const dir = this.accountDir(engine, accountId);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (engine === "claude") {
       const src = path.join(this.home, ".claude");
-      for (const folder of ["skills", "plugins", "agents", "commands", "projects", "themes", "hooks"]) {
+      for (const folder of ["skills", "plugins", "agents", "commands", "themes", "hooks"]) {
         linkDirIfMissing(path.join(src, folder), path.join(dir, folder));
       }
       for (const file of ["settings.json", "keybindings.json", "CLAUDE.md"]) {
@@ -356,7 +356,7 @@ export class AccountManager {
       }
     } else if (engine === "codex") {
       const src = path.join(this.home, ".codex");
-      for (const folder of ["skills", "rules", "sessions", "agents", "plugins", "memories", "memories_v2"]) {
+      for (const folder of ["skills", "rules", "agents", "plugins", "memories", "memories_v2"]) {
         linkDirIfMissing(path.join(src, folder), path.join(dir, folder));
       }
       for (const file of ["hooks.json", "AGENTS.md", "models_cache.json"]) {

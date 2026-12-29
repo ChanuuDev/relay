@@ -488,7 +488,7 @@ describe("agy acp로 도는 채팅", () => {
     f = fixture();
     store = new NativeBotStore(f.db);
     botsDirectory = path.join(f.dir, "bots");
-    env = { ...process.env, FAKE_AGENT_SCENARIO: "ok", FAKE_AGENT_AFTER: "0" };
+    env = { ...process.env, USERPROFILE: f.dir, HOME: f.dir, FAKE_AGENT_SCENARIO: "ok", FAKE_AGENT_AFTER: "0" };
     bot = newBot();
     build();
   });

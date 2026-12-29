@@ -103,6 +103,8 @@ describe("다중 계정 관리 (4종 에이전트)", () => {
   });
 
   test("Claude·Codex·Grok 스냅샷 저장·격리 환경·전환·이름 변경·삭제가 동작한다", () => {
+    mkdirSync(path.join(home, ".claude", "projects"), { recursive: true });
+    mkdirSync(path.join(home, ".codex", "sessions"), { recursive: true });
     writeFileSync(path.join(home, ".claude", "settings.json"), '{"theme":"dark"}');
     writeFileSync(path.join(home, ".claude", ".credentials.json"), JSON.stringify({
       claudeAiOauth: { accessToken: "tok-a", accountUuid: "u-a", organizationUuid: "o-a", subscriptionType: "max" },
@@ -127,6 +129,7 @@ describe("다중 계정 관리 (4종 에이전트)", () => {
     const claudeEnv = mgr.envFor("claude");
     expect(claudeEnv.CLAUDE_CONFIG_DIR).toBe(mgr.accountDir("claude", c1.account.id));
     expect(existsSync(path.join(claudeEnv.CLAUDE_CONFIG_DIR!, "settings.json"))).toBe(true);
+    expect(existsSync(path.join(claudeEnv.CLAUDE_CONFIG_DIR!, "projects"))).toBe(false);
 
     // 두 번째 Claude 계정 스냅샷
     writeFileSync(path.join(home, ".claude", ".credentials.json"), JSON.stringify({
@@ -151,6 +154,7 @@ describe("다중 계정 관리 (4종 에이전트)", () => {
     const x1 = mgr.snapshotCurrent("codex", { label: "코덱스1" });
     const codexEnv = mgr.envFor("codex");
     expect(codexEnv.CODEX_HOME).toBe(mgr.accountDir("codex", x1.account.id));
+    expect(existsSync(path.join(codexEnv.CODEX_HOME!, "sessions"))).toBe(false);
     expect(readFileSync(path.join(codexEnv.CODEX_HOME!, "config.toml"), "utf8")).toContain('cli_auth_credentials_store = "file"');
 
     // Grok GROK_HOME 격리
@@ -215,10 +219,19 @@ describe("한도 도달 자동 대기·재시작 및 계정 전환 재개", () =
     const flag = path.join(f.dir, "phase.txt");
     writeFileSync(flag, "limit");
     const fakeCli = path.join(f.dir, "fake-claude.mjs");
+    const userHome = path.join(f.dir, "user");
+    const settings = (dir: string, account: string) => {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ account }));
+    };
+    settings(path.join(userHome, ".claude"), "system");
     writeFileSync(fakeCli, `
       import { readFileSync } from "node:fs";
+      import path from "node:path";
       const phase = readFileSync(${JSON.stringify(flag)}, "utf8").trim();
-      const cfg = process.env.CLAUDE_CONFIG_DIR || "system";
+      const home = process.env.CLAUDE_CONFIG_DIR;
+      if (path.dirname(home) !== path.join(process.env.RELAY_DATA_DIR, "local", "claude")) throw Error("개인 폴더 사용");
+      const cfg = JSON.parse(readFileSync(path.join(home, "settings.json"), "utf8")).account;
       if (phase === "limit") {
         console.log(JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: Math.floor(Date.now() / 1000) + 3600 } }));
         console.log(JSON.stringify({ type: "result", subtype: "error", is_error: true, result: "You've hit your limit" }));
@@ -240,6 +253,7 @@ describe("한도 도달 자동 대기·재시작 및 계정 전환 재개", () =
       tickMs: 40,
       idleMs: 60,
       rateLimitPollMs: 80,
+      env: { ...process.env, RELAY_USER_HOME: userHome, CLAUDE_CONFIG_DIR: undefined },
       shimCommand: [process.execPath, "run", path.resolve("src/index.ts"), "bot-run"],
       accountEnv: (): Record<string, string> => (currentAccount === "system" ? {} : { CLAUDE_CONFIG_DIR: currentAccount }),
       accountMeta: () => ({ id: currentAccount, label: currentAccount === "system" ? "시스템 기본" : "전환 계정" }),
@@ -295,6 +309,7 @@ describe("한도 도달 자동 대기·재시작 및 계정 전환 재개", () =
       expect(waiting2?.activity?.rateLimit?.engine).toBe("claude");
 
       currentAccount = path.join(f.dir, "acc-switched");
+      settings(currentAccount, "switched");
       writeFileSync(flag, "ok");
       expect(runner.resumeRateLimited({ threadId: "cht_rl_2" })).toBe(1);
       const deadline4 = Date.now() + 8_000;
@@ -304,7 +319,7 @@ describe("한도 도달 자동 대기·재시작 및 계정 전환 재개", () =
         done2 = store.run(run2.id);
       }
       expect(done2?.state).toBe("done");
-      expect(done2?.reply).toBe(`복구됨:${currentAccount}`);
+      expect(done2?.reply).toBe("복구됨:switched");
     } finally {
       runner.close();
     }

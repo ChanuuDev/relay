@@ -1,4 +1,5 @@
 import { antigravityAcp, type AcpOutcome } from "./antigravity-acp";
+import { prepareAgentHome, type AgentHome } from "./agent-homes";
 import { unconsumedSteeringCount } from "./antigravity-live";
 import { AskDesk, parseAnswerLine, type RunAsks } from "./asks";
 import { claudeLive } from "./claude-live";
@@ -225,7 +226,7 @@ export const fallbackMarker = () => JSON.stringify({ type: "relay.transport", tr
 /** 답을 적고 표준 입력을 닫았는데도 `agy acp`가 남아 있으면 끝낼 때까지 두는 시간. */
 const ACP_EXIT_MS = 3_000;
 
-function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: number | null, idleLimitMs: number | null, onChild: (pid: number) => void): Promise<Ended> {
+function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: number | null, idleLimitMs: number | null, onChild: (pid: number) => void, home: AgentHome): Promise<Ended> {
   return new Promise((resolve) => {
     let input: number | undefined; let output: number | undefined; let errors: number | undefined;
     const closeAll = () => { for (const fd of [input, output, errors]) if (fd !== undefined) { try { closeSync(fd); } catch { /* 이미 닫혔다 */ } } };
@@ -266,10 +267,10 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
       : null;
     // Windows 밖에서는 자식을 제 프로세스 묶음의 머리로 띄워, 멈출 때 그 묶음만 끝낼 수 있게 한다.
     // `agy acp`에는 줄 파일의 자리를 넘기지 않는다. 집 폴더에 남아 있는 말 더하기 훅이 같은 말을 한 번 더 넣지 않게 한다.
-    const env = agy || acp || spec.env ? { ...process.env, ...spec.env, ...(agy ? { RELAY_BOT_CONTROL: spec.control } : {}) } : process.env;
+    const env = { ...process.env, ...spec.env, ...home.env, ...(agy ? { RELAY_BOT_CONTROL: spec.control } : {}) };
     if (acp) delete env.RELAY_BOT_CONTROL;
     const piped = codex || claude || acp;
-    const child = spawn(spec.command, attempt.args, { cwd: spec.cwd, env,
+    const child = spawn(spec.command, [...attempt.args, ...home.args(Boolean(acp))], { cwd: spec.cwd, env,
       stdio: [spec.control && !agy ? "pipe" : input, piped ? "pipe" : output, errors], windowsHide: true, detached: process.platform !== "win32" });
     let timedOut: "timeout" | "idle_timeout" | null = null;
     if (deadline !== null) {
@@ -367,7 +368,7 @@ function runAttempt(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: n
  * 답이 온전히 끝나면 CLI를 닫지 않고 `session`으로 돌려준다. 그 밖에는 CLI가 끝난 뒤에 돌아온다.
  * 시간 제한·무응답 제한·물음·말 더하기는 차례마다 새로 건다. 앞 차례의 것은 남지 않는다.
  */
-function runWarmTurn(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: number | null, idleLimitMs: number | null, session: WarmSession | null, onChild: (pid: number) => void): Promise<Ended> {
+function runWarmTurn(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: number | null, idleLimitMs: number | null, source: WarmSession | AgentHome, onChild: (pid: number) => void): Promise<Ended> {
   return new Promise((resolve) => {
     let output: number | undefined; let errors: number | undefined; let first = "";
     const closeAll = () => { for (const fd of [output, errors]) if (fd !== undefined) { try { closeSync(fd); } catch { /* 이미 닫혔다 */ } } };
@@ -376,13 +377,14 @@ function runWarmTurn(dir: string, spec: RunSpec, attempt: RunAttempt, deadline: 
       output = openSync(path.join(dir, OUT_FILE), "a");
       errors = openSync(path.join(dir, ERR_FILE), "a");
     } catch (error) { closeAll(); resolve({ code: null, timedOut: null, error: (error as Error).message }); return; }
+    const session = "child" in source ? source : null;
     const sink = session?.sink ?? { fd: null };
     sink.fd = errors;
     let child: ChildProcess;
-    if (session) child = session.child;
+    if ("child" in source) child = source.child;
     else {
       // 오류 출력을 파일에 바로 잇지 않는다. 다음 차례에는 그 차례의 파일로 가야 한다.
-      child = spawn(spec.command, attempt.args, { cwd: spec.cwd, env: spec.env ? { ...process.env, ...spec.env } : process.env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+      child = spawn(spec.command, [...attempt.args, ...source.args(false)], { cwd: spec.cwd, env: { ...process.env, ...spec.env, ...source.env }, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
       child.stderr?.on("data", (chunk: Buffer) => { try { if (sink.fd !== null) writeSync(sink.fd, chunk); } catch { /* 폴더가 지워졌다 */ } });
     }
     let done = false;
@@ -563,6 +565,14 @@ export async function runShim(dir: string, warmDir?: string): Promise<number> {
   let spec: RunSpec;
   try { spec = readRunSpec(dir); } catch (error) { leave({ reason: "spawn_failed", code: null, error: (error as Error).message, endedAt: Date.now() }); return 1; }
   if (existsSync(exitFile)) return 0;
+  // 대화 기록은 지킴이가 한 번 준비한다. 재시도와 ACP 대체 실행도 같은 저장소를 쓴다.
+  let home: AgentHome;
+  try {
+    home = prepareAgentHome(process.env.RELAY_DATA_DIR || path.resolve(dir, "../../../.."), process.env);
+  } catch {
+    leave({ reason: "spawn_failed", code: null, error: "Relay 전용 대화 폴더를 준비하지 못했습니다. 저장소 쓰기 권한과 설정 파일 연결 권한을 확인하세요.", endedAt: Date.now() });
+    return 1;
+  }
   const warm = warmDir && spec.protocol === "codex" && spec.control && !spec.fallback ? readWarmPlan(warmDir) : null;
   const ownLease = (state: WarmLease["state"]): WarmLease => ({ state, shim: process.pid, child: null, run: state === "active" ? path.basename(dir) : null, last: null, sessionId: null, idleUntil: null, at: Date.now() });
   if (warm && warmDir) { writeLease(warmDir, ownLease("active")); beatWarm(warmDir); }
@@ -580,7 +590,7 @@ export async function runShim(dir: string, warmDir?: string): Promise<number> {
       const onChild = (pid: number) => {
         try { writeFileSync(path.join(dir, PIDS_FILE), JSON.stringify({ shim: process.pid, child: pid, ...(warm && warmDir ? { warm: warmDir } : {}) })); } catch { /* 알려 주지 못해도 돈다 */ }
       };
-      last = warm ? await runWarmTurn(dir, ran, attempt, deadline, idleLimitMs, null, onChild) : await runAttempt(dir, ran, attempt, deadline, idleLimitMs, onChild);
+      last = warm ? await runWarmTurn(dir, ran, attempt, deadline, idleLimitMs, home, onChild) : await runAttempt(dir, ran, attempt, deadline, idleLimitMs, onChild, home);
       // `agy acp`는 세션이 없다는 것을 브리지가 확정해 알려 준다. 출력의 글에서 짐작하지 않는다.
       const missing = ran.protocol === "antigravity-acp"
         ? last.acp === "missing"

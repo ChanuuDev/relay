@@ -237,7 +237,7 @@ describe("워밍 지킴이", () => {
     store = new NativeBotStore(f.db);
     botsDirectory = path.join(f.dir, "bots");
     logFile = path.join(f.dir, "agent.log");
-    env = { ...process.env, FAKE_AGENT_SCENARIO: "ok", FAKE_AGENT_LOG: logFile };
+    env = { ...process.env, CODEX_HOME: path.join(f.dir, "personal"), FAKE_AGENT_SCENARIO: "ok", FAKE_AGENT_LOG: logFile };
     spawned.clear();
     bot = newBot();
     build();
@@ -262,6 +262,7 @@ describe("워밍 지킴이", () => {
     const first = runOf(id), one = procOf(last(id).text);
     expect(one.turn).toBe(1);
     expect(first).toMatchObject({ state: "done", resume: false });
+    expect(log().some(line => line.startsWith("home " + path.join(f.dir, "local", "codex") + path.sep))).toBe(true);
     expect(readPids(dirOf(first)).warm).toBeTruthy();
     await idleLease(id);
 

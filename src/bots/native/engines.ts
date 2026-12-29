@@ -46,7 +46,7 @@ export type BotEngine = {
   /** 받은 줄 하나를 진행 상태에 반영한다. */
   reduce(state: EngineState, line: string): void;
   /** 줄에 적히지 않는 컨텍스트 사용량을 CLI가 남긴 세션 기록에서 읽는다. */
-  readContext?(sessionId: string): ChatContext | null;
+  readContext?(sessionId: string, home?: string): ChatContext | null;
 };
 
 export const BOT_ENGINES: Record<NativeBotEngine, BotEngine> = { claude: claudeEngine, codex: codexEngine, antigravity: antigravityEngine, grok: grokEngine };

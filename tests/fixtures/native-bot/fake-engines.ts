@@ -26,6 +26,8 @@ if (args[0] === "app-server") {
   let turnId = "turn-live", turns = 0, previous = "";
   const log = (line: string) => { if (process.env.FAKE_AGENT_LOG) appendFileSync(process.env.FAKE_AGENT_LOG, `${line}\n`); };
   log(`start ${process.pid}`);
+  if (process.env.CODEX_HOME && process.env.CODEX_HOME === process.env.CODEX_SQLITE_HOME &&
+      args.includes("sqlite_home=" + JSON.stringify(process.env.CODEX_HOME))) log("home " + process.env.CODEX_HOME);
   const item = (value: object) => emit({ method: "item/completed", params: { threadId, turnId, item: value } });
   /** 우리가 보낸 요청(승인·질문)마다 받은 답의 수와 첫 답. 한 요청에 답은 한 번만 와야 한다. */
   const replies = new Map<string, number>();
@@ -140,6 +142,7 @@ if (args[0] === "app-server") {
   process.exit(0);
 }
 if (args[0] === "acp") {
+  if (!value("--app_data_dir")?.startsWith("relay-") || args.includes("--no-server")) fail("ACP 대화 저장 위치 확인 실패");
   if (scenario === "noacp") fail("unknown command \"acp\" for \"agy\"");
   const send = (message: Record<string, unknown>) => emit({ jsonrpc: "2.0", ...message });
   const options = (model: string, effort: string) => [
@@ -272,6 +275,7 @@ if (value("--prompt-file")) {
   emit({ type: "result", subtype: "success", is_error: false, result: `그록이 받은 말: ${heardOf(said)}${where}`, num_turns: 2, stop_reason: "end_turn", session_id: session });
 } else {
   // Antigravity: 글은 표준 입력의 JSON 줄로 오고, 세션 ID는 CLI가 정한다.
+  if (!value("--app_data_dir")?.startsWith("relay-") || !args.includes("--no-server")) fail("Antigravity 대화 저장 위치 확인 실패");
   const input = await Bun.stdin.text();
   const resumed = value("--conversation");
   if (scenario === "missing" && resumed) {
